@@ -44,6 +44,10 @@ description: DeepSeek-Reasonix fork 开发指南——fork 定位与上游协作
 - **release notes 两种基线（2026-09-21 修订，权威=release-notes/WRITING-GUIDE.md）**：**发版级**（GitHub Release）基线=**上一个发布的版本**（非上一包，否则大特性漏写）；**过程包**（内部验证）基线=上一时间戳包。文件名与包版本同名（精确到分）。
 - **出包收尾三件套**：①产物落 `desktop/build/bin/` ②**铺 staging**（`%LOCALAPPDATA%\Programs\Reasonix\staging\` 四件套：reasonix-desktop.exe/reasonix-cli.exe/reasonix-update-helper.exe/version.txt）③台账+notes。**验证**=`cat staging/version.txt`==新版本号；切换成功痕迹=`versions/<旧>.replaced-<ts>/`。
 - 每次出包留档台账（`docs/reasonix/handoff/fork开发-出包台账-*.md` 持续追加）。
+- **出包收尾 checklist 三步**（2026-10-31 双写令，2026-11-28 欠账 8 包后钉进 AGENTS 第 8 条）：①release notes ②`docs-site/changelog/<当月>.md` 日期分节 + `index.md` 统计行与分页表计数 ③出包台账——**三处齐才算出包收尾**。
+- **发版验收硬门四步**（2026-11-28 用户钉）：出包 → **装机验收**（实测本版主件，操作卡形式）→ 无问题才 release；有问题先返修 → 再验收 → 才 release。「编队齐/出包完成」≠ 可以 release。
+- **发滚合令/合并令前必过三证核验**（复盘 S1）：①`git merge-base --is-ancestor <分支> main-v2-stable`（回板 DONE 不作证据）②`git -C <wt> status --porcelain` 为空 ③`rev-list --count main-v2-stable..HEAD > 0`——三证不齐不发令。
+- **r2/r3 返修件升 verified 前必须复现用户原始报障路径一次**（复盘 S3：测试绿≠用户场景覆盖，1255/归档 5+ 轮判例）；新特性交付带一条「破坏即红」对偶用例（复盘 S5：nil map/merge 丢失/预算越线判例）。
 
 ## 5. 构建与预算
 
