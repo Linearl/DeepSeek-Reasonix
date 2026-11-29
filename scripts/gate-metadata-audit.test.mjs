@@ -1,9 +1,10 @@
-// gate-metadata-audit 自测（node --test scripts/gate-metadata-audit.test.mjs；tl1756）。
+// gate-metadata-audit 自测（node --test scripts/gate-metadata-audit.test.mjs；tl1756，tl1864 扩展）。
 // 覆盖（只测正向等于没测，红路径实测）：
 //   ① 纯函数层：出处抽取 / blame porcelain 解析（含空行与短头组）/ 行映射数量对齐 CHECKS
 //      / tsc 判级四态（needed/stale/dangling/unverified）/ fork 判级三态（ok/missing-*）
-//      / 钉龄分桶 / 抽样排序
-//   ② CLI 真实仓机械层跑通：exit 0 + 两源都出报告 + 「只列不删」声明在场
+//      / 钉龄分桶 / 抽样排序 / 锚命中数计数 / 弱定位聚合（tl1864①）/
+//      空白归一化与漂移判级（tl1864②）
+//   ② CLI 真实仓机械层跑通：exit 0 + 两源都出报告 + 「只列不删」声明在场 + 弱定位清单段在场
 //   ③ 防复发断言：盘点端不得接进 CI/Makefile/package.json（政策 §6 non-goal，接线候拍板）
 import { test } from "node:test";
 import assert from "node:assert/strict";
@@ -15,8 +16,9 @@ import { fileURLToPath } from "node:url";
 
 import { CHECKS } from "./check-fork-integrity.mjs";
 import {
-  ageBuckets, countLines, extractRefs, judgeForkChecks, judgeReachabilityEntries, judgeTscEntries,
-  mapChecksToLines, parseBlamePorcelain, pickSample, refsSummary,
+  ageBuckets, aggregateWeakAnchors, countLines, countOccurrences, extractRefs, judgeAnchor,
+  judgeForkChecks, judgeReachabilityEntries, judgeTscEntries,
+  mapChecksToLines, normalizeWsText, parseBlamePorcelain, pickSample, refsSummary,
 } from "./gate-metadata-audit.mjs";
 
 const repoRoot = resolve(dirname(fileURLToPath(import.meta.url)), "..");
@@ -103,6 +105,94 @@ test("① judgeForkChecks：绿/锚失效/文件缺失 + 未知钉龄", () => {
   }
 });
 
+test("① countOccurrences（tl1864①）：非重叠计数、零命中、空串恒真，与门禁 includes 同口径", () => {
+  assert.equal(countOccurrences("aXbXc", "X"), 2);
+  assert.equal(countOccurrences("aaa", "aa"), 1); // 非重叠：split 计数，锚匹配口径与 includes 一致
+  assert.equal(countOccurrences("abc", "zz"), 0); // 0 ⟺ includes 为假（missing 判定不漂移）
+  assert.equal(countOccurrences("abc", ""), 4);   // 空串按 includes("") 恒真语义（防御性对齐）
+});
+
+test("① judgeForkChecks 锚命中数（tl1864①）：每锚 hits 记录、文件缺失=空数组不读数", () => {
+  const root = mkdtempSync(join(tmpdir(), "gate-audit-hits-"));
+  try {
+    mkdirSync(join(root, "src"), { recursive: true });
+    writeFileSync(join(root, "src", "multi.ts"), "anchorA;\nanchorA;\nanchorA;\n");
+    const records = judgeForkChecks(
+      [
+        { feature: "任务1 多命中", file: "src/multi.ts", patterns: ["anchorA", "absent"] },
+        { feature: "#9222 文件缺失", file: "src/nope.ts", patterns: ["anchorA"] },
+      ],
+      root, new Map(), [1, 2], "2026-11-29",
+    );
+    assert.deepEqual(records[0].anchorHits, [
+      { pattern: "anchorA", hits: 3, normalizedHits: 0, verdict: "ok" },
+      { pattern: "absent", hits: 0, normalizedHits: 0, verdict: "missing" },
+    ]);
+    assert.deepEqual(records[0].missingPatterns, ["absent"]);
+    assert.equal(records[0].verdict, "missing-pattern");
+    assert.deepEqual(records[1].anchorHits, []);
+    assert.equal(records[1].verdict, "missing-file");
+  } finally {
+    rmSync(root, { recursive: true, force: true });
+  }
+});
+
+test("① normalizeWsText（tl1864②）：连续空白折叠+行首尾去空白+行结构/CRLF 保留", () => {
+  assert.equal(normalizeWsText("a  b\t\tc"), "a b c");
+  assert.equal(normalizeWsText("  foo  \n\tbar baz \n"), "foo\nbar baz\n");
+  assert.equal(normalizeWsText("x\r\ny"), "x\ny");
+  assert.equal(normalizeWsText("a\n\nb"), "a\n\nb"); // 空行结构保留（多行锚判级不失真）
+});
+
+test("① judgeAnchor（tl1864②）三态：ok / space-drift / missing", () => {
+  assert.equal(judgeAnchor(2, 0), "ok");
+  assert.equal(judgeAnchor(0, 5), "space-drift");
+  assert.equal(judgeAnchor(0, 0), "missing");
+});
+
+test("① judgeForkChecks 空白漂移哨兵（tl1864②）：原文断+归一化通=space-drift；混合判级取更重 missing", () => {
+  const root = mkdtempSync(join(tmpdir(), "gate-audit-drift-"));
+  try {
+    mkdirSync(join(root, "src"), { recursive: true });
+    // 任务347 形态：锚含多空格字面串，目标行空白被格式化器/人工编辑改动 → 原文断、归一化通
+    writeFileSync(join(root, "src", "spaced.ts"), "value   =   1;\nanchorB;\n");
+    const records = judgeForkChecks(
+      [
+        { feature: "任务1 纯漂移", file: "src/spaced.ts", patterns: ["value = 1"] },
+        { feature: "任务2 混合", file: "src/spaced.ts", patterns: ["value = 1", "totally-gone"] },
+        { feature: "任务3 原文在", file: "src/spaced.ts", patterns: ["anchorB"] },
+      ],
+      root, new Map(), [1, 2, 3], "2026-11-29",
+    );
+    assert.equal(records[0].verdict, "space-drift");
+    assert.deepEqual(records[0].anchorHits, [{ pattern: "value = 1", hits: 0, normalizedHits: 1, verdict: "space-drift" }]);
+    assert.deepEqual(records[0].missingPatterns, []); // 漂移锚不混入 missingPatterns（missing=内容真没了）
+    assert.equal(records[1].verdict, "missing-pattern"); // 混合取更重判级；漂移仍逐锚可查
+    assert.deepEqual(records[1].anchorHits[0].verdict, "space-drift");
+    assert.deepEqual(records[1].missingPatterns, ["totally-gone"]);
+    assert.equal(records[2].verdict, "ok");
+    assert.deepEqual(records[2].anchorHits, [{ pattern: "anchorB", hits: 1, normalizedHits: 0, verdict: "ok" }]);
+  } finally {
+    rmSync(root, { recursive: true, force: true });
+  }
+});
+
+test("① aggregateWeakAnchors（tl1864①）：直方图整数键升序、命中数降序、极端≥20、文件缺失不进清单", () => {
+  const records = [
+    { index: 0, feature: "任务1", file: "b.go", anchorHits: [{ pattern: "alpha", hits: 1 }, { pattern: "beta", hits: 3 }] },
+    { index: 1, feature: "任务2", file: "a.css", anchorHits: [{ pattern: "white-space: nowrap", hits: 25 }, { pattern: "gamma", hits: 2 }] },
+    { index: 2, feature: "任务3", file: "gone.go", anchorHits: [] }, // 文件缺失：无锚读数
+  ];
+  const weak = aggregateWeakAnchors(records);
+  assert.equal(weak.totalAnchors, 4);
+  assert.equal(weak.weakTotal, 3);
+  assert.equal(weak.weakRatio, "75.0%");
+  assert.deepEqual(weak.histogram, [[2, 1], [3, 1], [25, 1]]);
+  assert.deepEqual(weak.top10.map((a) => a.hits), [25, 3, 2]);
+  assert.deepEqual(weak.extreme.map((a) => a.hits), [25]);
+  assert.deepEqual(weak.list.map((a) => a.file), ["a.css", "b.go", "a.css"]); // 同分按文件稳序
+});
+
 test("① ageBuckets 分桶边界", () => {
   const buckets = ageBuckets([
     { ageDays: 0 }, { ageDays: 29 }, { ageDays: 30 }, { ageDays: 89 },
@@ -127,17 +217,42 @@ test("① pickSample：fork 按钉龄最旧优先、未知殿后；tsc 候选优
   assert.deepEqual(sample.tsc.map((r) => r.file), ["gone.ts", "a.ts"]); // 悬空最优先，其余稳序
 });
 
+/** tsc 基线 entries 实算（SSOT=desktop/frontend/scripts/tsc-test-baseline.json）。
+ * tl1864 修复：原先硬编码 380 文件/572 对，tl1756 批次拍板 6e925b9287 把基线刷到 388/586 后
+ * 断言过时成预存红——改为动态取数，批次刷新不再打断自测。 */
+function tscBaselineCounts() {
+  const baseline = JSON.parse(readFileSync(join(repoRoot, "desktop", "frontend", "scripts", "tsc-test-baseline.json"), "utf8"));
+  let files = 0;
+  let pairs = 0;
+  for (const codes of Object.values(baseline.entries ?? {})) {
+    files += 1;
+    pairs += codes.length;
+  }
+  return { files, pairs };
+}
+
 test("② CLI 真实仓机械层跑通：exit 0、两源在场、只列不删声明在场", () => {
+  const { files, pairs } = tscBaselineCounts();
   const run = spawnSync(process.execPath, [scriptPath, "--sample=3"], { cwd: repoRoot, encoding: "utf8", timeout: 120000 });
   assert.equal(run.status, 0, `exit ${run.status}; stderr: ${run.stderr?.slice(0, 800)}`);
-  assert.ok(run.stdout.includes("[tsc] 380 文件 / 572 对"), `tsc 段缺失: ${run.stdout.slice(0, 400)}`);
+  assert.ok(run.stdout.includes(`[tsc] ${files} 文件 / ${pairs} 对`), `tsc 段缺失: ${run.stdout.slice(0, 400)}`);
   assert.ok(run.stdout.includes("[fork-integrity]"), "fork-integrity 段缺失");
   assert.ok(run.stdout.includes("只列不删"), "退役候拍板声明缺失");
   assert.ok(run.stdout.includes("[抽样]"), "抽样段缺失");
   assert.ok(!run.stdout.includes("CHECKS 行映射错位"), "映射错位守卫不应触发");
 });
 
+test("② CLI tl1864 弱定位清单段：fork-integrity 源跑通且弱定位段+Top10+哨兵段在场", () => {
+  const run = spawnSync(process.execPath, [scriptPath, "--source=fork-integrity"], { cwd: repoRoot, encoding: "utf8", timeout: 120000 });
+  assert.equal(run.status, 0, `exit ${run.status}; stderr: ${run.stderr?.slice(0, 800)}`);
+  assert.ok(run.stdout.includes("[fork-integrity]"), "fork-integrity 段缺失");
+  assert.ok(run.stdout.includes("弱定位清单"), "弱定位清单段缺失");
+  assert.ok(run.stdout.includes("Top 弱锚"), "Top10 弱锚段缺失");
+  assert.ok(run.stdout.includes("空白漂移哨兵"), "空白漂移哨兵段缺失");
+});
+
 test("② CLI --json 落盘结构可解析且两源 summary 在场", () => {
+  const { pairs } = tscBaselineCounts();
   const out = join(mkdtempSync(join(tmpdir(), "gate-audit-json-")), "audit.json");
   try {
     const run = spawnSync(process.execPath, [scriptPath, `--json=${out}`, "--source=tsc"], { cwd: repoRoot, encoding: "utf8", timeout: 120000 });
@@ -145,7 +260,7 @@ test("② CLI --json 落盘结构可解析且两源 summary 在场", () => {
     const report = JSON.parse(readFileSync(out, "utf8"));
     assert.equal(report.tool, "gate-metadata-audit");
     assert.equal(report.sources.length, 1);
-    assert.equal(report.sources[0].pairs, 572);
+    assert.equal(report.sources[0].pairs, pairs);
     assert.ok(report.sources[0].summary);
   } finally {
     rmSync(dirname(out), { recursive: true, force: true });
