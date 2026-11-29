@@ -23,6 +23,12 @@ bench/results.json
 bench/app-memory-results.json
 bench/app-memory-artifacts/
 
+# Visual-diff gate run artifacts (tl1865): diff/actual/expected PNGs and the
+# html report are per-run outputs. The baselines themselves live in
+# bench/visual/snapshots/ and ARE committed — see bench/visual/README.md.
+test-results/
+playwright-report-visual/
+
 # Build caches: eslint --cache and tsc --incremental both write one file next to the
 # project. They exist to make a repeat build fast and must never be committed.
 .eslintcache
