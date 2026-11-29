@@ -992,9 +992,7 @@ export default function App() {
   //「搜索历史提问」项与 Ctrl+Shift+F 快捷键继续受它门控（关 = 不渲染/不生效）。
   const [questionSearchEnabled, setQuestionSearchEnabled] = useState(labFlagEnabled("questionSearch"));
   useEffect(() => onLabFlagsChange(() => setQuestionSearchEnabled(labFlagEnabled("questionSearch"))), []);
-  // tl1746：任务面板入口门控（与面板/实验室卡同一开关 tasklistPanel）。
-  const [tasklistPanelEntryEnabled, setTasklistPanelEntryEnabled] = useState(labFlagEnabled("tasklistPanel"));
-  useEffect(() => onLabFlagsChange(() => setTasklistPanelEntryEnabled(labFlagEnabled("tasklistPanel"))), []);
+  // tl1746 撤开关常开（1870）：任务面板入口门控随开关拆除——入口恒开。
   // 任务 704: the trajectory view rides the lab-flag snapshot (铁律 2 default
   // off) and the per-session surface selection re-points at every tab change.
   const [trajectoryViewEnabled, setTrajectoryViewEnabled] = useState(labFlagEnabled("trajectoryView"));
@@ -1682,7 +1680,7 @@ export default function App() {
   }, []);
 
   const applyDesktopPreferences = useCallback(
-    (settings: Pick<SettingsView, "desktopTheme" | "desktopThemeStyle" | "desktopTerminalTheme" | "desktopLayoutStyle" | "desktopLanguage" | "checkUpdates" | "statusBarStyle" | "statusBarItems" | "conversationWidth" | "quickCommands"> & { autopilot?: boolean; reasoningDisplayMode?: string; reasoningDisplayModeExplicit?: boolean; experimentalRestartUpdate?: boolean; experimentalSessionMonitor?: boolean; experimentalSplitView?: boolean; experimentalFeedback?: boolean; experimentalTodoSidebar?: boolean; experimentalSubagentPanel?: boolean; experimentalPromptHistoryPicker?: boolean; experimentalQuestionSearch?: boolean; experimentalSubagentTps?: boolean; experimentalSubagentPolicy?: boolean; experimentalCompletionSummary?: boolean; experimentalQuickCommands?: boolean; experimentalComposerDraft?: boolean; experimentalSelectionActions?: boolean; experimentalMimoTts?: boolean; experimentalSessionWall?: boolean; experimentalTabCompress?: boolean; tabPermissionIndicator?: string; experimentalSubagentDetail?: boolean; experimentalCollabGroupView?: boolean; experimentalCollabHub?: boolean; experimentalSessionCollabAutoFold?: boolean; experimentalTrajectoryView?: boolean; experimentalSidebarHoverLeft?: boolean; experimentalSidebarHoverRight?: boolean; experimentalApprovalSelect?: boolean; experimentalTableWrap?: boolean; experimentalSendTargetSelect?: boolean; experimentalSmoothScrollFollow?: boolean; experimentalWorkflowPanel?: boolean; experimentalWorkflowTemplates?: boolean; experimentalPerfMonitor?: boolean; experimentalDraftRewrite?: boolean; experimentalEditResend?: boolean; experimentalComposerToolsFold?: boolean; experimentalTasklistPanel?: boolean; experimentalTasklistTools?: boolean; goalBudgetConfirm?: boolean; goalTokenBudget?: number }) => {
+    (settings: Pick<SettingsView, "desktopTheme" | "desktopThemeStyle" | "desktopTerminalTheme" | "desktopLayoutStyle" | "desktopLanguage" | "checkUpdates" | "statusBarStyle" | "statusBarItems" | "conversationWidth" | "quickCommands"> & { autopilot?: boolean; reasoningDisplayMode?: string; reasoningDisplayModeExplicit?: boolean; experimentalRestartUpdate?: boolean; experimentalSessionMonitor?: boolean; experimentalSplitView?: boolean; experimentalFeedback?: boolean; experimentalTodoSidebar?: boolean; experimentalSubagentPanel?: boolean; experimentalPromptHistoryPicker?: boolean; experimentalQuestionSearch?: boolean; experimentalSubagentTps?: boolean; experimentalSubagentPolicy?: boolean; experimentalCompletionSummary?: boolean; experimentalQuickCommands?: boolean; experimentalComposerDraft?: boolean; experimentalSelectionActions?: boolean; experimentalMimoTts?: boolean; experimentalSessionWall?: boolean; experimentalTabCompress?: boolean; tabPermissionIndicator?: string; experimentalSubagentDetail?: boolean; experimentalCollabGroupView?: boolean; experimentalCollabHub?: boolean; experimentalSessionCollabAutoFold?: boolean; experimentalTrajectoryView?: boolean; experimentalSidebarHoverLeft?: boolean; experimentalSidebarHoverRight?: boolean; experimentalApprovalSelect?: boolean; experimentalTableWrap?: boolean; experimentalSendTargetSelect?: boolean; experimentalSmoothScrollFollow?: boolean; experimentalWorkflowPanel?: boolean; experimentalWorkflowTemplates?: boolean; experimentalPerfMonitor?: boolean; experimentalDraftRewrite?: boolean; experimentalEditResend?: boolean; experimentalComposerToolsFold?: boolean; goalBudgetConfirm?: boolean; goalTokenBudget?: number }) => {
       const nextTheme = normalizeThemePreference(settings.desktopTheme);
       const nextStyle = normalizeThemeStyleForTheme(settings.desktopThemeStyle, nextTheme);
       applyConfiguredBaseAppearance(nextTheme, nextStyle);
@@ -1744,8 +1742,6 @@ export default function App() {
         // tl1746: embedded read-only tasklist panel (default-false — 铁律 2,
         // off keeps the palette item list byte-for-byte unchanged; re-applied
         // on settings save, no restart).
-        tasklistPanel: settings.experimentalTasklistPanel ?? false,
-        tasklistTools: settings.experimentalTasklistTools ?? false,
         // 任务 704: trajectory view switch (default-false — 铁律 2, off keeps
         // the transcript as the only surface); re-applied on settings save.
         trajectoryView: settings.experimentalTrajectoryView ?? false,
@@ -5464,7 +5460,7 @@ export default function App() {
     setSettingsTarget("models");
   }, [closeTransientOverlays, setSettingsFocus, setSettingsTarget]);
   useGlobalShortcut("panel.resourceManager", () => setResourcePanelOpen(true));
-  useGlobalShortcut("panel.tasklist", () => setTasklistPanelOpen(true), [], tasklistPanelEntryEnabled);
+  useGlobalShortcut("panel.tasklist", () => setTasklistPanelOpen(true));
   useGlobalShortcut("panel.collabHub", () => setCollabHubOpen(true));
   useGlobalShortcut("view.rightDock", () => toggleWorkspacePanel(), [toggleWorkspacePanel]);
   useGlobalShortcut("app.newSession", () => void handleNewTab(), [handleNewTab]);
@@ -5670,13 +5666,10 @@ export default function App() {
       //     图标 onClick 用的就是它），不复制逻辑。
       // 追加在 toolsCmds 字面量末尾（tl1456 资源管理器同组并行加项，追加式便于
       // 主会话合并）。
-        // tl1746：任务面板接入命令面板（Ctrl+K 搜「任务/面板/tasklist」直达）。
-      // 与侧栏入口同一开关 tasklistPanelEntryEnabled（labFlagEnabled("tasklistPanel")，
-      // collabHub 951 行同款门控）——开关关 = 本项不进面板（铁律 2 零痕迹）；
-      // 打开函数 = setTasklistPanelOpen（与挂载点同源，CollabHub setCollabHubOpen
-      // 同款接线）。
-      ...(tasklistPanelEntryEnabled
-        ? [
+        // tl1746 撤开关常开（1870）：任务面板接入命令面板（Ctrl+K 搜「任务/面板/
+      // tasklist」直达）——入口门控随开关拆除，本项恒进面板；打开函数 =
+      // setTasklistPanelOpen（与挂载点同源）。
+      ...([
             {
               id: "cmd-tasklist-panel",
               group: t("palette.group.tools"),
@@ -5687,8 +5680,7 @@ export default function App() {
               keywords: ["tasklist", "panel", "tasks", "task", "任务", "任务面板", "面板", "看板"],
               run: () => setTasklistPanelOpen(true),
             } satisfies PaletteItem,
-          ]
-        : []),
+          ]),
       {
         id: "cmd-collab-hub",
         group: t("palette.group.tools"),
@@ -5845,7 +5837,7 @@ export default function App() {
       },
     } as (typeof cmdsWithWorkflow)[number]);
     return cmdsWithWorkflow;
-  }, [t, paletteSessions, paletteExtensionActions, remoteHosts, remoteStatuses, activeTab?.id, handleNewTab, openTrash, onResumeSession, openRemoteWorkspaceFromStatus, connectAndOpenRemoteWorkspace, openRightDockMode, showToast, sessionWallEnabled, questionSearchEnabled, tasklistPanelEntryEnabled, desktopPlatform]);
+  }, [t, paletteSessions, paletteExtensionActions, remoteHosts, remoteStatuses, activeTab?.id, handleNewTab, openTrash, onResumeSession, openRemoteWorkspaceFromStatus, connectAndOpenRemoteWorkspace, openRightDockMode, showToast, sessionWallEnabled, questionSearchEnabled, desktopPlatform]);
   // Delete / rename act on disk, then re-fetch so the panel reflects the change.
   const onDeleteSession = useCallback(
     async (path: string) => {

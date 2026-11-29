@@ -160,9 +160,15 @@ console.log("\ntl1809 panel shortcuts: source pins");
     return appSource.slice(start, next === -1 ? undefined : next);
   };
 
-  // The tasklist chord rides the same lab flag as its palette entry.
-  const gatedTail = /,\s*\[\]\s*,\s*tasklistPanelEntryEnabled\s*\)\s*;/;
-  ok(gatedTail.test(registrationSlice("panel.tasklist")), "App.tsx: panel.tasklist passes tasklistPanelEntryEnabled as enabled");
+  // tl1746 撤开关常开（1870）：tasklist chord 不再传 enabled——注册为
+  // 两参形态（与 resourceManager/collabHub 同款），入口恒开。
+  const bareTail = /\)\s*;/;
+  ok(
+    registrationSlice("panel.tasklist").includes("() => setTasklistPanelOpen(true));") &&
+      !registrationSlice("panel.tasklist").includes("tasklistPanelEntryEnabled"),
+    "App.tsx: panel.tasklist registers bare (no lab-gate enabled arg)",
+  );
+  void bareTail;
 
   // Idempotency guards live in the real handler bodies (source pins).
   ok(registrationSlice("panel.trash").includes('page.kind === "trash"'), "App.tsx: panel.trash handler guards on trash page");

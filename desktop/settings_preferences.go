@@ -356,21 +356,6 @@ func (a *App) SetExperimentalSessionCollabAutoFold(enabled bool) error {
 	return a.applyConfigOnly(func(c *config.Config) error { return c.SetExperimentalSessionCollabAutoFold(enabled) })
 }
 
-// SetExperimentalTasklistPanel toggles the embedded read-only tasklist panel
-// (tl1746 phase 1). Pure frontend gate: the palette entry and the lab card
-// re-appear on the next settings refresh — no restart. The panel's queries
-// open the DB mode=ro only, regardless of this switch.
-func (a *App) SetExperimentalTasklistPanel(enabled bool) error {
-	return a.applyConfigOnly(func(c *config.Config) error { return c.SetExperimentalTasklistPanel(enabled) })
-}
-
-// SetExperimentalTasklistTools toggles the agent tasklist read tool (tl1746
-// phase 2). Pure registration gate: off = boot never adds the tool; restart
-// applies (boot snapshot), same as every tool-registration switch.
-func (a *App) SetExperimentalTasklistTools(enabled bool) error {
-	return a.applyConfigOnly(func(c *config.Config) error { return c.SetExperimentalTasklistTools(enabled) })
-}
-
 // SetTasklistDBPath sets the tasklist database path override (tl1746 phase 1;
 // empty = the built-in default under the global workspace). The panel resolves
 // the path at query time, so a change applies without a restart.

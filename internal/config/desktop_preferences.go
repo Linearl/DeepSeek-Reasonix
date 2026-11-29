@@ -120,19 +120,6 @@ type DesktopConfig struct {
 	// Pure projection preference: the view only consumes the existing read
 	// projections (no storage reads, no backend writes; 597 调研纪律).
 	ExperimentalTrajectoryView bool `toml:"experimental_trajectory_view"`
-	// ExperimentalTasklistPanel gates the desktop tasklist panel (tl1746 phase
-	// 1: read-only direct sqlite read of the tasklist DB, mode=ro — the panel
-	// never writes; writes stay with tl.py as the SSOT). It ships off per 铁律
-	// 2: with it off no palette entry and no lab card render, and the existing
-	// three-piece surface (tl serve / tl export / tl.py) is byte-for-byte
-	// unchanged — the panel is a third, embedded entry.
-	ExperimentalTasklistPanel bool `toml:"experimental_tasklist_panel"`
-	// ExperimentalTasklistTools gates the agent-facing tasklist READ tool
-	// (tl1746 phase 2 双通道 20261125 定稿：rx=工具列表或技能脚本，外部=
-	// 技能脚本). Off per 铁律 2 = boot never registers the tool (schema not
-	// visible to the model); writes never live here — they stay in tl.py /
-	// the ll-tasklist-management skill script (db=authority).
-	ExperimentalTasklistTools bool `toml:"experimental_tasklist_tools"`
 	// TasklistDBPath overrides which tasklist database the panel reads (tl1746
 	// phase 1, read-only; decision_pattern_file_path family-key precedent).
 	// Empty = the built-in default under %APPDATA%/reasonix/global-workspace.

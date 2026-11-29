@@ -513,7 +513,8 @@ export const LAB_LAYOUT_DEFAULT: StrictLabLayout = {
           id: "tasklistPanel",
           labelKey: "settings.tasklistPanel",
           tier: "unstable",
-          onKeys: ["tasklistPanel"],
+          // tl1746 撤开关常开（1870）：面板恒在，onKeys 清空=无开关行。
+          onKeys: [],
         },
       ],
     },

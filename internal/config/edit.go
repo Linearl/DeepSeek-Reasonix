@@ -1057,25 +1057,6 @@ func (c *Config) SetExperimentalCollabGroupView(enabled bool) error {
 // tl1741：SetExperimentalCollabHub 随撤开关退役——协作中心入口常显
 // （键自 struct 退役，deprecated 清单承接存量手写键）。
 
-// SetExperimentalTasklistPanel toggles the desktop tasklist panel (tl1746
-// phase 1: embedded read-only view of the tasklist DB). Pure frontend gate:
-// the palette entry and the lab card re-appear on the next settings refresh,
-// no restart. The panel's data channel opens the DB mode=ro only — this key
-// never unlocks a write path (writes stay with tl.py as the SSOT).
-func (c *Config) SetExperimentalTasklistPanel(enabled bool) error {
-	c.Desktop.ExperimentalTasklistPanel = enabled
-	return nil
-}
-
-// SetExperimentalTasklistTools toggles the agent tasklist read tool (tl1746
-// phase 2). Pure registration gate: off = boot never adds the tool to any
-// session registry; this key never unlocks a write path (writes stay with
-// tl.py / the skill script as the SSOT).
-func (c *Config) SetExperimentalTasklistTools(enabled bool) error {
-	c.Desktop.ExperimentalTasklistTools = enabled
-	return nil
-}
-
 // tl1796 r2：SetExperimentalAutopilotComposer 随撤开关退役——composer 模式条
 // autopilot 档恒显（装机实测打回：opt-in 默认关=选项默认缺失），键自 struct
 // 退役，deprecated 清单承接存量手写键。

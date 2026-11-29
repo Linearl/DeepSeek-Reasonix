@@ -562,16 +562,11 @@ groups:
       # 面板读库走 mode=ro，绝不写库（写仍 tl.py SSOT）。路径子项为家族
       # 子键 tasklist_db_path（decision_pattern_file_path 先例），改路径即
       # 生效（面板查询时解析，免重启），pane 含测试连接 + 打开所在位置。
+      # tl1746 撤开关常开（1870）：面板恒在，卡仅作数据库路径配置载体。
       - id: tasklistPanel
         labelKey: settings.tasklistPanel
         tier: unstable
-        onKeys: [tasklistPanel]
-      # tl1746 phase 2：agent 任务列表读工具（双通道）——关=boot 不注册、
-      # 模型不可见；写面永远在 tl.py / ll-tasklist-management 技能脚本。
-      - id: tasklistTools
-        labelKey: settings.tasklistTools
-        tier: unstable
-        onKeys: [tasklistTools]
+        onKeys: []
 
   # ── 开发调试（1 项）─────────────────────────────────────────
   - key: dev-debug

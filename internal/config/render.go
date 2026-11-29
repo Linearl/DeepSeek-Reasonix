@@ -240,10 +240,8 @@ var labFeatureTiers = []labFeatureTier{
 	// 板/实验室两入口零渲染，tl serve/export/tl.py 三件套照常）。路径覆盖为
 	// 家族子键（decision_pattern_file_path 先例）；未稳定档——一期纯只读
 	// 无写路径，二期（项目分库+工具内嵌）候拍板。
-	{"tasklistPanel", LabTierUnstable, []string{"experimental_tasklist_panel", "tasklist_db_path"}},
-	// tl1746 phase 2（双通道 20261125 定稿）：agent 任务列表读工具——未稳定
-	// 档默认关；关=boot 不注册工具（模型不可见），写面永远不在本键。
-	{"tasklistTools", LabTierUnstable, []string{"experimental_tasklist_tools"}},
+	// tl1746 撤开关常开（1870）：面板无开关，卡仅保留 dbPath 家族子键（路径配置非开关）。
+	{"tasklistPanel", LabTierUnstable, []string{"tasklist_db_path"}},
 	// ── dev-debug（开发调试，1 项）───────────────────────────────
 	// tl1741：cdpDebugPort 条目随撤开关退役（用户 20261121 三拍）——CDP
 	// endpoint 无条件起（loopback-only 随机端口不变），deprecated 清单承接。
@@ -622,13 +620,8 @@ func RenderTOMLForScope(c *Config, scope RenderScope) string {
 		// Task 704: fixed-key-set rule (same as above) — the trajectory view
 		// switch must survive every settings save.
 		fmt.Fprintf(&b, "experimental_trajectory_view = %v   # desktop: topicbar transcript|trajectory view switch + trajectory surface (task 704; off = transcript only)\n", c.Desktop.ExperimentalTrajectoryView)
-		// tl1746: fixed-key-set rule — the tasklist-panel switch must survive
-		// every settings save. Off (default) renders no palette entry and no
-		// lab card; the panel's data channel is mode=ro only when on.
-	fmt.Fprintf(&b, "experimental_tasklist_panel = %v   # desktop: embedded read-only tasklist panel (tl1746 phase 1; off = no entries, tl serve/export/tl.py untouched)\n", c.Desktop.ExperimentalTasklistPanel)
-	// tl1746 phase 2: agent tasklist read tool — off (default) never registers
-	// the tool; writes stay in tl.py / the skill script regardless.
-	fmt.Fprintf(&b, "experimental_tasklist_tools = %v   # agent: tasklist read tool (show/list/search; off = tool not registered)\n", c.Desktop.ExperimentalTasklistTools)
+	// tl1746 撤开关常开（1870）：面板开关渲染行随撤——面板恒在（读库恒 mode=ro）；
+	// 存量 experimental_tasklist_panel 键由 config_key_warn deprecated 承接。
 	// tl1796 r2：experimental_autopilot_composer 渲染行随撤开关退役
 	// （autopilot 档恒显，deprecated 清单承接存量键；tl1741 collab_hub 同款）。
 	// tl1746: conditionally rendered — written only once the override is

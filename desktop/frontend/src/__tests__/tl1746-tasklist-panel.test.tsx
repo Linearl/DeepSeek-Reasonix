@@ -276,11 +276,10 @@ console.log("\ntl1746 tasklist panel: overview/list behavior + lab gate + wiring
   const closeCalls = { n: 0 };
   const trash: PaletteItem = { id: "cmd-trash", group: zh["palette.group.tools"], title: zh["palette.cmd.trash"], icon: null, compact: true, run: () => {} };
 
-  applyLabFlags({});
-  ok(labFlagEnabled("tasklistPanel") === false, "labFlags defaults tasklistPanel to off");
-  applyLabFlags({ tasklistPanel: true });
-  ok(labFlagEnabled("tasklistPanel") === true, "applyLabFlags feeds the tasklistPanel switch");
-  applyLabFlags({});
+  // tl1746 撤开关常开（1870）：tasklistPanel flag 已随开关退役——labFlags
+  // 不再含该成员（源码钉代替行为钉）。②段无 read 助手，内联取源。
+  const labFlagsSrc = readFileSync(fileURLToPath(new URL("../lib/labFlags.ts", import.meta.url)), "utf8");
+  ok(!labFlagsSrc.includes("tasklistPanel"), "labFlags no longer carries the tasklistPanel flag");
 
   // 开关关 = 命令项不进 items（复现 App.tsx 条件展开的关分支）→ 搜「任务面板」走 empty 态。
   // 放回收站条目占位：query 生效时最多剩一枚 chip（typing 坏了 query 恒空 → 两枚，断言即红）。
@@ -323,9 +322,9 @@ console.log("\ntl1746 tasklist panel: overview/list behavior + lab gate + wiring
   const blockEnd = appTsx.indexOf("satisfies PaletteItem", at);
   const block = at > 0 && blockEnd > 0 ? appTsx.slice(at, blockEnd) : "";
 
-  // 同一开关：命令项挂 tasklistPanelEntryEnabled 条件展开（与实验室卡同一开关语义）。
-  ok(appTsx.includes("...(tasklistPanelEntryEnabled\n        ? ["), "palette entry rides the tasklistPanelEntryEnabled conditional spread");
-  ok(appTsx.includes('const [tasklistPanelEntryEnabled, setTasklistPanelEntryEnabled] = useState(labFlagEnabled("tasklistPanel"));'), "tasklistPanelEntryEnabled derives from labFlagEnabled(tasklistPanel)");
+  // 撤开关常开（1870）：命令项恒进 items（无条件 spread，无 state 门控）。
+  ok(appTsx.includes("...(["), "palette entry spreads unconditionally (no gate)");
+  ok(!appTsx.includes("tasklistPanelEntryEnabled"), "no lab-gate state remains for the tasklist entry");
 
   // 同一打开函数：palette run 与挂载点同源 setTasklistPanelOpen。
   ok(block.includes("run: () => setTasklistPanelOpen(true)"), "palette run calls setTasklistPanelOpen(true)");
@@ -338,12 +337,12 @@ console.log("\ntl1746 tasklist panel: overview/list behavior + lab gate + wiring
   }
   ok(!block.includes("任務"), "keywords follow the EN+simplified convention (traditional comes from the locale title)");
 
-  // deps 补 tasklistPanelEntryEnabled（条件展开引用 state）。
+  // 撤开关常开（1870）：deps 不再引用已删的门控 state。
   const depsLine = appTsx.split("\n").find((l) => l.startsWith("  }, [t, paletteSessions") && l.includes("desktopPlatform]);"));
-  ok(Boolean(depsLine && depsLine.includes("tasklistPanelEntryEnabled")), "useMemo deps include tasklistPanelEntryEnabled");
+  ok(Boolean(depsLine && !depsLine.includes("tasklistPanelEntryEnabled")), "useMemo deps drop tasklistPanelEntryEnabled");
 
-  // boot 快照应用：applyLabFlags 映射 tasklistPanel 行存在。
-  ok(appTsx.includes("tasklistPanel: settings.experimentalTasklistPanel ?? false"), "boot snapshot maps experimentalTasklistPanel into labFlags");
+  // 撤开关常开（1870）：boot 快照不再映射已退役的 experimentalTasklistPanel。
+  ok(!appTsx.includes("experimentalTasklistPanel"), "boot snapshot no longer maps experimentalTasklistPanel");
 
   // 实验室 yaml：可观测性组内 tasklistPanel 卡，unstable + onKeys [tasklistPanel]。
   const obsAt = yaml.indexOf("- key: observability");
@@ -353,11 +352,11 @@ console.log("\ntl1746 tasklist panel: overview/list behavior + lab gate + wiring
   const nextGroupAt = yaml.indexOf("- key: dev-debug", entryAt);
   const entryBlock = entryAt > 0 && nextGroupAt > entryAt ? yaml.slice(entryAt, nextGroupAt) : "";
   ok(entryBlock.includes("tier: unstable"), "tasklistPanel card is the unstable tier");
-  ok(entryBlock.includes("onKeys: [tasklistPanel]"), "tasklistPanel card light key is tasklistPanel");
+  ok(entryBlock.includes("onKeys: []"), "tasklistPanel card carries no switch (onKeys empty, 常开)");
 
-  // 三登记齐：灯键谓词 / pane 白名单 / 档位注册表。
+  // 三登记齐：pane 白名单 / 档位注册表（灯键谓词随开关退役，1870）。
   const lightKeys = read("src/lab/labLightKeys.ts");
-  ok(lightKeys.includes("tasklistPanel: (s: SettingsView) => Boolean(s.experimentalTasklistPanel)"), "labLightKeys registers the tasklistPanel predicate");
+  ok(!lightKeys.includes("tasklistPanel"), "labLightKeys dropped the tasklistPanel predicate (常开无需灯)");
   const paneRegistry = read("src/lab/labPaneRegistry.ts");
   ok(paneRegistry.includes('"tasklistPanel"'), "LAB_PANE_IDS whitelists tasklistPanel");
   const tiers = read("src/lib/experimentTiers.ts");
@@ -372,7 +371,7 @@ console.log("\ntl1746 tasklist panel: overview/list behavior + lab gate + wiring
 
   // Go 侧同档登记（对账另一半）：render.go tasklistPanel 条目 unstable + 家族子键。
   const goRender = read("../../internal/config/render.go");
-  ok(goRender.includes('{"tasklistPanel", LabTierUnstable, []string{"experimental_tasklist_panel", "tasklist_db_path"}}'), "Go labFeatureTiers carries the tasklistPanel entry with the family key");
+  ok(goRender.includes('{"tasklistPanel", LabTierUnstable, []string{"tasklist_db_path"}}'), "Go labFeatureTiers keeps the card with dbPath-only renderKeys (开关键随撤)");
 
   // 三语键齐 + 关键读数（palette 标题三语；面板状态词锚点）。
   ok(zh["palette.cmd.tasklistPanel"] === "任务面板", "zh palette key");

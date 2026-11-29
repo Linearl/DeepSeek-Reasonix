@@ -70,9 +70,11 @@ func TestAutopilotComposerOptionAlwaysOffered(t *testing.T) {
 	c := loadStableTierTOML(t, "")
 	rendered := RenderTOMLForScope(c, RenderScopeUser)
 	// 相邻键仍在位（撤行只撤一行，不牵连渲染表其余键——81/123 教验的反向
-	// 断言：本次是收缩而非漂移）。
+	// 断言：本次是收缩而非漂移）。tl1746 撤开关（1870）：panel 开关键退役，
+	// 锚改指同族仍无条件渲染的 feedback（dbPath 条件渲染、空 fixture 不落盘，
+	// 不能作锚）。
 	for _, anchor := range []string{
-		"experimental_tasklist_panel = ",
+		"experimental_feedback = ",
 		"experimental_trajectory_view = ",
 	} {
 		if !strings.Contains(rendered, anchor) {

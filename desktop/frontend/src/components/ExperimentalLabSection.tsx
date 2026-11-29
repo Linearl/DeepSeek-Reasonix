@@ -277,40 +277,6 @@ function TasklistPanelLabPane({ s, busy, apply }: { s: SettingsView; busy: boole
   const draftPath = pathDraft ?? savedPath;
   return (
     <>
-      <SettingsField testId="lab-toggle-tasklistPanel" label={<>
-        {t("settings.tasklistPanel")}
-        <TierBadge tier={EXPERIMENT_FEATURE_TIERS.tasklistPanel} translator={t} />
-      </>} hint={t("settings.tasklistPanel.hint")} icon={<Activity size={18} />}>
-        <SettingsOptions layout="field" className="set-seg">
-          {[false, true].map((on) => (
-            <button
-              key={String(on)}
-              className={`set-seg__btn${Boolean(s.experimentalTasklistPanel) === on ? " set-seg__btn--on" : ""}`}
-              disabled={busy}
-              onClick={() => void apply(() => app.SetExperimentalTasklistPanel(on))}
-            >
-              {t(on ? "settings.tasklistPanel.on" : "settings.tasklistPanel.off")}
-            </button>
-          ))}
-        </SettingsOptions>
-      </SettingsField>
-      <SettingsField testId="lab-toggle-tasklistTools" label={<>
-        {t("settings.tasklistTools")}
-        <TierBadge tier={EXPERIMENT_FEATURE_TIERS.tasklistTools} translator={t} />
-      </>} hint={t("settings.tasklistTools.hint")} icon={<Activity size={18} />}>
-        <SettingsOptions layout="field" className="set-seg">
-          {[false, true].map((on) => (
-            <button
-              key={String(on)}
-              className={`set-seg__btn${Boolean(s.experimentalTasklistTools) === on ? " set-seg__btn--on" : ""}`}
-              disabled={busy}
-              onClick={() => void apply(() => app.SetExperimentalTasklistTools(on))}
-            >
-              {t(on ? "settings.tasklistTools.on" : "settings.tasklistTools.off")}
-            </button>
-          ))}
-        </SettingsOptions>
-      </SettingsField>
       <SettingsField testId="lab-toggle-tasklistDbPath" label={t("settings.tasklistPanel.dbPath")} hint={t("settings.tasklistPanel.dbPathHint")} icon={<Folder size={18} />} stacked>
         <input
           type="text"
