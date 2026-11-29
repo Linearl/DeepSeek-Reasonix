@@ -382,7 +382,7 @@
   min-height: 28px;
   padding: 6px 0 2px 8px;
   color: var(--fg-faint);
-  font-size: 14px;
+  font-size: calc(14px * var(--font-scale));
   font-weight: 620;
   letter-spacing: 0;
   text-transform: none;
@@ -391,7 +391,7 @@
 :root[data-theme-style] .sidebar--workbench .project-tree__header {
   min-height: 28px;
   padding: 6px 0 2px 8px;
-  font-size: 14px;
+  font-size: calc(14px * var(--font-scale));
   font-weight: 620;
   letter-spacing: 0;
   text-transform: none;
@@ -546,7 +546,7 @@
   min-height: 28px;
   padding: 6px 0 2px 8px;
   color: var(--fg-faint);
-  font-size: 14px;
+  font-size: calc(14px * var(--font-scale));
   font-weight: 620;
   line-height: 1.35;
 }
@@ -554,7 +554,7 @@
 :root[data-theme-style] .sidebar--workbench .project-tree__section-title {
   min-height: 28px;
   padding: 6px 0 2px 8px;
-  font-size: 14px;
+  font-size: calc(14px * var(--font-scale));
   font-weight: 620;
   letter-spacing: 0;
   text-transform: none;
@@ -569,7 +569,7 @@
   min-height: 32px;
   padding: 0 0 0 8px;
   color: var(--fg-dim);
-  font-size: 15px;
+  font-size: calc(15px * var(--font-scale));
   font-weight: 500;
 }
 
@@ -589,7 +589,7 @@
   margin: 2px 0 0;
   border-radius: var(--radius-md);
   color: var(--fg-dim);
-  font-size: 15px;
+  font-size: calc(15px * var(--font-scale));
   font-weight: 500;
 }
 
@@ -599,7 +599,7 @@
    the workbench value wins regardless of rule order. */
 :root .sidebar--workbench,
 :root[data-theme-style] .sidebar--workbench {
-  --project-tree-project-font: 15px;
+  --project-tree-project-font: calc(15px * var(--font-scale));
 }
 /* Task 827 ③: the workbench project row uses an 8px icon-to-label gap;
    the group row follows it so both titles share one column. */
@@ -611,7 +611,7 @@
   height: 32px;
   min-height: 32px;
   margin: 2px 0 0;
-  font-size: 15px;
+  font-size: calc(15px * var(--font-scale));
   font-weight: 500;
 }
 
@@ -640,7 +640,7 @@
 
 .sidebar--workbench .project-tree__folder-main {
   gap: 8px;
-  font-size: 15px;
+  font-size: calc(15px * var(--font-scale));
   font-weight: 500;
 }
 
@@ -722,7 +722,7 @@
   border: 0;
   border-radius: var(--radius-md);
   color: var(--fg-dim);
-  font-size: 14px;
+  font-size: calc(14px * var(--font-scale));
 }
 
 .sidebar--workbench .project-tree__topic:hover {
@@ -759,7 +759,7 @@
 
 .sidebar--workbench .project-tree__topic-label {
   color: currentColor;
-  font-size: 14px;
+  font-size: calc(14px * var(--font-scale));
   font-weight: 500;
 }
 
