@@ -30,6 +30,8 @@ import {
   type TasklistTaskRow,
 } from "../lib/bridge";
 import type { SettingsView } from "../lib/settingsViewTypes";
+import type { ProjectNode, TabMeta } from "../lib/types";
+import { findProjectNodeForTab } from "../lib/tabHoverCard";
 import { useAppNavigationStore } from "../store/appNavigation";
 import { useT } from "../lib/i18n";
 import { useMountTransition } from "../lib/useMountTransition";
@@ -101,17 +103,24 @@ export function TasklistPanel({
   open,
   onClose,
   bindings,
+  activeTab,
 }: {
   open: boolean;
   onClose: () => void;
   /** 缺省走真实 bridge；harness 注入 fixture。 */
   bindings?: TasklistPanelBindings;
+  /** tl1871：前台会话 tab——打开时据此推默认项目数据源（按前台项目默认）。 */
+  activeTab?: TabMeta;
 }) {
   const t = useT();
   const b = bindings ?? REAL_BINDINGS;
   const { mounted, status } = useMountTransition(open, 200);
   const [tab, setTab] = useState<Tab>("overview");
   const [dbPath, setDbPath] = useState(""); // 设置里的覆盖路径（"" = 默认）
+  // tl1871 项目切换：selRoot=""=全局（走设置 dbPath/内置默认）；非空=项目级
+  // <root>/.reasonix/tasklist/tasklist.db（首任务由 tl.py --db 懒创建）。
+  const [selRoot, setSelRoot] = useState("");
+  const [projectOptions, setProjectOptions] = useState<{ root: string; label: string }[]>([]);
   const [overview, setOverview] = useState<TasklistOverview | null>(null);
   const [overviewError, setOverviewError] = useState("");
   const [list, setList] = useState<TasklistQueryResult | null>(null);
@@ -132,11 +141,45 @@ export function TasklistPanel({
     };
   }, []);
 
+  // tl1871：打开时拉项目树（下拉选项）+ 按前台会话推默认选中；fixture 环境
+  // （bindings 注入）跳过——1746 harness 保持全局默认语义零变化。
+  useEffect(() => {
+    if (!open || bindings) return;
+    let alive = true;
+    void app.ListProjectTree()
+      .then((nodes) => {
+        if (!alive) return;
+        const opts: { root: string; label: string }[] = [];
+        const walk = (ns?: ProjectNode[]) => {
+          for (const n of ns ?? []) {
+            if (n.kind === "project" && n.root) opts.push({ root: n.root, label: n.label });
+            walk(n.children);
+          }
+        };
+        walk(nodes);
+        setProjectOptions(opts);
+        const cur = activeTab ? findProjectNodeForTab(nodes, activeTab) : undefined;
+        setSelRoot(cur?.root ?? "");
+      })
+      .catch(() => {});
+    return () => {
+      alive = false;
+    };
+  }, [open, bindings, activeTab]);
+
+  // 数据源路径：全局态=设置 dbPath/内置默认；项目态=项目级懒建路径。
+  const activePath = selRoot
+    ? `${selRoot.replace(/[\\/]+$/, "")}/.reasonix/tasklist/tasklist.db`
+    : dbPath;
+  // scope 切换重拉：loadOverview/loadList 的 deps 含 activePath——引用变化
+  // 会触发下方 [open, loadOverview] / [open, tab, loadList] 两个既有 effect
+  // 自动重查（无需单独 effect，代号栅栏防错乱）。
+
   const loadOverview = useCallback(async (refresh: boolean) => {
     const seq = ++seqRef.current;
     setLoadingOverview(true);
     try {
-      const ov = await b.getOverview(dbPath, refresh);
+      const ov = await b.getOverview(activePath, refresh);
       if (!mountedRef.current || seq !== seqRef.current) return;
       setOverview(ov);
       setOverviewError("");
@@ -147,12 +190,12 @@ export function TasklistPanel({
     } finally {
       if (mountedRef.current && seq === seqRef.current) setLoadingOverview(false);
     }
-  }, [b, dbPath]);
+  }, [b, activePath]);
 
   const loadList = useCallback(async () => {
     const seq = ++seqRef.current;
     try {
-      const res = await b.queryTasks(dbPath, filters);
+      const res = await b.queryTasks(activePath, filters);
       if (!mountedRef.current || seq !== seqRef.current) return;
       setList(res);
       setListError("");
@@ -161,7 +204,7 @@ export function TasklistPanel({
       setList(null);
       setListError(err instanceof Error ? err.message : String(err));
     }
-  }, [b, dbPath, filters]);
+  }, [b, activePath, filters]);
 
   // 首开：读一次设置拿路径 → 拉总览（30s 缓存窗口内命中缓存，秒开）。
   useEffect(() => {
@@ -208,7 +251,7 @@ export function TasklistPanel({
   // 过期只在面板提示（不自动跑 export——子进程生命周期不在本期）。
   const openBoard = useCallback(async () => {
     try {
-      const res = await b.openBoard(dbPath);
+      const res = await b.openBoard(activePath);
       if (!mountedRef.current) return;
       if (res.error) {
         setBoardHint({ kind: "error", text: res.error });
@@ -221,7 +264,7 @@ export function TasklistPanel({
       if (!mountedRef.current) return;
       setBoardHint({ kind: "error", text: err instanceof Error ? err.message : String(err) });
     }
-  }, [b, dbPath, t]);
+  }, [b, activePath, t]);
 
   const maxStatus = useMemo(() => Math.max(1, ...(overview?.byStatus ?? []).map((c) => c.count)), [overview]);
   const maxDomain = useMemo(() => Math.max(1, ...(overview?.openByDomain ?? []).map((c) => c.count)), [overview]);
@@ -239,6 +282,19 @@ export function TasklistPanel({
             <Activity size={15} />
             <span className="wf-panel__name">{t("tasklist.title")}</span>
           </span>
+          {/* tl1871：数据源切换——默认前台会话所在项目，可切全局/任一项目。 */}
+          <select
+            className="set-seg__btn"
+            data-testid="tl-scope"
+            aria-label={t("tasklist.scope.label")}
+            value={selRoot}
+            onChange={(e) => setSelRoot(e.target.value)}
+          >
+            <option value="">{t("tasklist.scope.global")}</option>
+            {projectOptions.map((p) => (
+              <option key={p.root} value={p.root}>{p.label}</option>
+            ))}
+          </select>
           <span className="res-panel__interval" role="tablist" aria-label={t("tasklist.tabGroup")}>
             <button type="button" role="tab" aria-selected={tab === "overview"} data-testid="tl-tab-overview"
               className={`set-seg__btn${tab === "overview" ? " set-seg__btn--on" : ""}`} onClick={() => setTab("overview")}>

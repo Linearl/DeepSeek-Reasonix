@@ -2959,6 +2959,8 @@ export const zh: Record<DictKey, string> = {
   "settings.tasklistPanel.readOnlyNote": "面板只读：数据库以 mode=ro 打开，绝不写库——任务增改仍走 tl.py（含备份与变更日志）。",
   "palette.cmd.tasklistPanel": "任务面板",
   "tasklist.title": "任务面板",
+  "tasklist.scope.label": "数据源",
+  "tasklist.scope.global": "全局",
   "tasklist.tabGroup": "视图",
   "tasklist.tab.overview": "总览",
   "tasklist.tab.list": "任务列表",

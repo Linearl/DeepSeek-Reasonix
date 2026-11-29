@@ -328,7 +328,7 @@ console.log("\ntl1746 tasklist panel: overview/list behavior + lab gate + wiring
 
   // 同一打开函数：palette run 与挂载点同源 setTasklistPanelOpen。
   ok(block.includes("run: () => setTasklistPanelOpen(true)"), "palette run calls setTasklistPanelOpen(true)");
-  ok(appTsx.includes("{tasklistPanelOpen && (") && appTsx.includes("<TasklistPanel open onClose={() => setTasklistPanelOpen(false)} />"), "panel mounts from the same tasklistPanelOpen state");
+  ok(appTsx.includes("{tasklistPanelOpen && (") && appTsx.includes("<TasklistPanel open onClose={() => setTasklistPanelOpen(false)} activeTab={activeTab} />"), "panel mounts from the same tasklistPanelOpen state (with activeTab for tl1871 default scope)");
 
   // 分组与搜索词：工具与诊断组；中文词 + 英文词齐（繁体走 t() 标题，惯例同 cmd-goto-tab）。
   ok(block.includes('group: t("palette.group.tools")'), "entry belongs to the tools group (工具与诊断)");

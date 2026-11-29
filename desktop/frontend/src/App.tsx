@@ -7686,7 +7686,7 @@ export default function App() {
       {/* tl1456：资源管理器——开才挂载、关即卸载；快照轮询 interval 挂在
           面板的 [open, refreshMs] 上，关闭后零定时器零在途请求。 */}
       {tasklistPanelOpen && (
-        <TasklistPanel open onClose={() => setTasklistPanelOpen(false)} />
+        <TasklistPanel open onClose={() => setTasklistPanelOpen(false)} activeTab={activeTab} />
       )}
       {resourcePanelOpen && (
         <ResourcePanel open onClose={() => setResourcePanelOpen(false)} />

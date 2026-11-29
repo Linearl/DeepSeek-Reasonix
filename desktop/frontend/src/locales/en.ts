@@ -2981,6 +2981,8 @@ export const en = {
   "settings.tasklistPanel.readOnlyNote": "Read-only: the database opens with mode=ro and is never written — edits stay with tl.py (changelog + backups).",
   "palette.cmd.tasklistPanel": "Tasklist Panel",
   "tasklist.title": "Tasklist Panel",
+  "tasklist.scope.label": "Data source",
+  "tasklist.scope.global": "Global",
   "tasklist.tabGroup": "View",
   "tasklist.tab.overview": "Overview",
   "tasklist.tab.list": "Tasks",

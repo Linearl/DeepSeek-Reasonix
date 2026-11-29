@@ -2273,6 +2273,8 @@ export const zhTW: Record<DictKey, string> = {
   "settings.tasklistPanel.readOnlyNote": "面板唯讀：資料庫以 mode=ro 開啟，絕不寫庫——任務增改仍走 tl.py（含備份與變更日誌）。",
   "palette.cmd.tasklistPanel": "任務面板",
   "tasklist.title": "任務面板",
+  "tasklist.scope.label": "資料來源",
+  "tasklist.scope.global": "全域",
   "tasklist.tabGroup": "視圖",
   "tasklist.tab.overview": "總覽",
   "tasklist.tab.list": "任務列表",
