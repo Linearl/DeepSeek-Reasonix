@@ -895,7 +895,9 @@ export function ProjectTreeGroupRows({
       // the session catalog by the backend), not the windowed render list —
       // collapsed groups render no member rows, so the badge is the only
       // signal and must not shrink with classic preview / pagination (#9518).
-      const memberCount = group.topicIds?.length ?? 0;
+      // tl1869: nested groups aggregate descendants too (A[B4+C5] must show 9,
+      // not 0) — inheritedMemberIDs = own topicIds + every descendant's.
+      const memberCount = inheritedMemberIDs(groups, group.id).length;
       // Task 950: members paint in the persisted topicIds order (the order a
       // group-internal drag writes and a move-to-group appends to), not the
       // flat children order — otherwise the reorder lands on disk and the
@@ -996,7 +998,7 @@ export function ProjectTreeGroupRows({
             setMenuGroup(null);
             if (!migrationSource) return;
             void (async () => {
-              const memberCount = (group.topicIds ?? []).length;
+              const memberCount = inheritedMemberIDs(groups, group.id).length;
               const confirmed = await confirmDelete({
                 title: t("projectTree.migrateGroupTitle"),
                 message: <p>{t("projectTree.migrateGroupConfirm", { title: group.title, count: String(memberCount), project: target.label })}</p>,
