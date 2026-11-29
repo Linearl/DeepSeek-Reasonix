@@ -358,11 +358,16 @@
   --motion-pop-scale: 0.98; /* enter-from scale for popovers/palette */
   --motion-rise: 4px; /* enter-from translateY for popovers/menus */
 
-  --radius: 9px;
+  /* tl1863 条2：--radius 收口到 md 档（原 9px 独立漂移值），主题变体不再
+     覆盖本 token（graphite 8px/aurora 12px 等值或对齐删除，见 833 注释）。
+     消费方（remote 面板/设置输入框等）经 var 引用自动跟随档位。 */
+  --radius: var(--radius-md);
   /* 833 圆角三档收敛：small=紧凑控件/徽章，medium=按钮/卡片/菜单/浮层，pill=全圆胶囊。
-     布局档位常量，不随主题变（主题语义圆角仍走 --radius / --button-radius）。
+     布局档位常量，不随主题变。tl1863 起主题语义圆角 --radius 亦钉在 md 档，
+     不再允许主题风格覆盖漂移（--button-radius 语义另行）。
      迁移映射：6px→sm（等价）、4/5px→sm（±1-2px 归档）、8px→md（等价）、7/9/10px→md（±1-2px 归档）、999px→pill（等价）；
-     3px 及以下（近直角微件/滚动条/描边）、12px 及以上（大容器/主题风格覆盖变体）不归档，行内 833-radius-wl 白名单注释。 */
+     3px 及以下（近直角微件/滚动条/描边）不归档，行内 833-radius-wl 白名单注释；
+     12px 及以上大容器仍不归档（tl1863 已删 aurora --radius:12px 覆盖，组件级行内值不在此列）。 */
   --radius-sm: 6px;
   --radius-md: 8px;
   --radius-pill: 999px;
@@ -694,7 +699,7 @@
   --r-s: 5px;
   --r: 8px;
   --r-l: 11px;
-  --radius: 8px;
+  /* tl1863：graphite --radius:8px 覆盖删除——与 md 档等值，继承 :root 的 var(--radius-md) */
 }
 :root[data-theme="light"][data-theme-style="graphite"] {
   --stage: #e6e6e1;
@@ -902,7 +907,8 @@
   --r-s: 10px;
   --r: 15px;
   --r-l: 22px;
-  --radius: 12px;
+  /* tl1863：aurora --radius:12px 覆盖删除——语义圆角收口到 md 档（8px），
+     大圆语言仍由 --r/--r-l 承载（该组不在本次收口范围） */
 }
 :root[data-theme="light"][data-theme-style="aurora"] {
   --stage: #e7e2f3;
@@ -30691,6 +30697,17 @@ button.statusbar__mcp:focus-visible {
 .project-tree__project-wrapper:has(.project-tree__folder-main[aria-expanded="true"]):has(.project-tree__children) {
   margin-bottom: 6px;
 }
+/* tl1863 条1（分组呼吸感）：组间 > 组内。侧栏列表组内行距为 0/1px 级，
+   相邻项目块（分组标题行即块首 folder）之间此前也是 0px——「组间>组内」
+   不成立。给相邻项目块顶部拉开 10px（首个项目块与列表 header 之间不动）；
+   与上方展开块的 margin-bottom:6px 相邻折叠取 max，不叠加。列表行密度不动。 */
+.project-tree__project-wrapper + .project-tree__project-wrapper {
+  margin-top: 10px;
+}
+/* 同语义：项目内自定义分组行（group-main 为分组标题行）之间拉开同档组间距。 */
+.project-tree__group + .project-tree__group {
+  margin-top: 10px;
+}
 
 /* Topic action icons (pin, archive): clean, no background, no border */
 :root[data-theme-style] .sidebar--workbench .project-tree__topic-action,
@@ -33880,7 +33897,7 @@ button.statusbar__mcp:focus-visible {
   --ok: #76c878;
   --warn: #d9a441;
   --button-radius: 7px;
-  --radius: 8px;
+  /* tl1863：--radius:8px 覆盖删除——与 md 档等值，继承 :root 的 var(--radius-md) */
   --sans: var(--font-ui);
 }
 
@@ -34412,7 +34429,7 @@ button.statusbar__mcp:focus-visible {
   --r-s: 5px;
   --r: 8px;
   --r-l: 11px;
-  --radius: 8px;
+  /* tl1863：--radius:8px 覆盖删除——与 md 档等值，继承 :root 的 var(--radius-md) */
   --dur-fast: 130ms;
   --dur-normal: 220ms;
   --dur-slow: 320ms;
