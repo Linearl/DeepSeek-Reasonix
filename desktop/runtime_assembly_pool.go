@@ -72,11 +72,14 @@ func (a *App) storeRuntimeAssembly(key string, assembly *boot.ReusedAssembly) {
 
 // DropRuntimeAssemblyPools empties the pool (tests). Stale entries were never
 // reachable through a cold key, so this is hygiene rather than correctness.
+// tl1868: 随池一并复位同 root 装配 gate——池清了而 gate 还挂着上一场景的
+// leader 注册时，下一个同键构建会白等满超时（仅测试卫生，生产不经过）。
 func DropRuntimeAssemblyPools() {
 	runtimeAssemblies.mu.Lock()
-	defer runtimeAssemblies.mu.Unlock()
 	runtimeAssemblies.entries = map[string]*boot.ReusedAssembly{}
 	runtimeAssemblies.generation++
+	runtimeAssemblies.mu.Unlock()
+	resetRuntimeAssemblyGateForTest()
 }
 
 // runtimeAssemblyKeyForTab derives the pool key for a tab snapshot in one
