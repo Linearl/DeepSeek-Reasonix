@@ -18,6 +18,10 @@ description: tasklist（tl）操作速查——agent 无内置 tasklist 工具�
 
 ## 2. 子命令速查（注意：没有 `get` 和 `sql`）
 
+> **`--dir` / `--db` 是全局参数，放在子命令之前**：`python tl.py --db <path> add …`（写在 `add` 后面会报 unrecognized arguments，20261129 实锤）。`--db` 指向新路径时**首任务自动开库**（写路径 makedirs+最小 schema；读路径不建，未建库读=报错属预期）。
+>
+> **脚本三处同步纪律**（本技能带脚本后新增）：改 `tl.py` 必须同步三份——①workspace `docs/reasonix/tasklist/scripts/`（主用）②仓 `internal/skill/builtincontent/ll-tasklist-management/`（随包 embed）③本机 `%APPDATA%/reasonix/skills/ll-tasklist-management/`（物化副本）。只改①=技能副本滞后（20261130 实锤：exe 内嵌旧版缺懒创建）。
+
 | 命令 | 用途 |
 |---|---|
 | `add "标题" --prio P1 --domain 领域 --body "$(cat file)"` | 立项。**prio 取值 P0-P3**（写数字 2 会被拒）；正文含 shell 反引号/长文用 `--body-file` |
@@ -27,7 +31,7 @@ description: tasklist（tl）操作速查——agent 无内置 tasklist 工具�
 | `stats` | 按状态/优先级/领域统计 |
 | `edit <num> --title/--prio/--body-file` | 改正文字段 |
 | `log` | changelog 最近 40 条 |
-| `commit -m "…"` | 提交 db+changelog 到 workspace 仓（回写后必做） |
+| `commit -m "…"` | 提交（1746 Q2 数据迁 .reasonix 后**降级为滚动备份**，追溯用 `tl log`；旧行为=提交 workspace 仓） |
 | `doctor` | 自检 |
 
 ## 3. 状态语义 v2（全会话遵守）
