@@ -11,6 +11,11 @@
 //   ③ reachability-freeze 冻结基线  desktop/frontend/scripts/reachability-baseline.json（tl1861，104 文件）
 //      复用 check-reachability-freeze.mjs 导出的 reachableClosure 只读复算闭包；
 //      已删/已接线 = 可退役候选，减行记进度（C-3 手术口径）。
+//   ④ fork-integrity 断钉体检两维度（tl1864，随 fork 盘点产出，机械只读不阻断）：
+//      ①弱定位清单——每锚在目标文件的 includes 命中数（≥2=弱定位、≥20=极端弱锚，阈值定档依据见
+//        调研报告 tl1864 §3.1 直方图：2×271 起步为主体力度的退化面，17→20 自然断档），直方图+Top10；
+//      ②空白漂移哨兵——锚原文匹配失败但空白归一化后命中 =「空格漂移」（判例=任务347 空格漂移曾被
+//        integrity 锚拦下），常态读数应为 0，>0 即有锚被格式化/人工编辑动了空白。
 //
 // 本脚本【不是门禁】：不接 CI/Makefile（self-test 有防复发断言），exit 0 = 盘点跑通。
 // 候选清单是产出物，不阻断任何流程；退役动作（改 baseline / 删 CHECKS 行）候拍板，本脚本从不写回各份元数据。
@@ -131,16 +136,63 @@ export function judgeTscEntries(entries, diagnostics, fileExists) {
   return records;
 }
 
-/** fork-integrity 判例逐条判级（与 runIntegrityChecks 同构的只读复算 + 钉龄）。 */
+/** 子串出现次数（split 非重叠计数，与门禁 `content.includes(p)` 同口径：>0 ⟺ includes 为真）。
+ * 空串 pattern 按 includes("") 恒真语义返回 content.length+1（防御性对齐，正常锚不会为空串）。 */
+export function countOccurrences(content, pattern) {
+  if (pattern === "") return content.length + 1;
+  return content.split(pattern).length - 1;
+}
+
+// tl1864 弱定位阈值（定档依据=调研报告 tl1864 §3.1 直方图实测：hits=2 桶 271 条为弱定位主体起点；
+// 极端弱锚取直方图自然断档 17→20 的 ≥20，实测 5 条）。改动阈值须先过调研报告对账。
+export const WEAK_HITS_THRESHOLD = 2;
+export const EXTREME_WEAK_HITS_THRESHOLD = 20;
+
+/** 弱定位清单聚合（tl1864 维度①）：每锚在目标文件的 includes 命中数 → ≥2=弱定位、≥20=极端弱锚。
+ * 返回按命中数降序的清单（Top10/极端/全量），全量 list 的 pattern 截断 120 字符控 JSON 体积（原文在 CHECKS）。 */
+export function aggregateWeakAnchors(records, {
+  weakThreshold = WEAK_HITS_THRESHOLD,
+  extremeThreshold = EXTREME_WEAK_HITS_THRESHOLD,
+} = {}) {
+  const shorten = (a) => ({ ...a, pattern: a.pattern.length > 120 ? `${a.pattern.slice(0, 120)}…` : a.pattern });
+  const anchors = [];
+  for (const r of records) {
+    for (const a of r.anchorHits ?? []) {
+      anchors.push({ index: r.index, feature: r.feature, file: r.file, pattern: a.pattern, hits: a.hits });
+    }
+  }
+  const weak = anchors
+    .filter((a) => a.hits >= weakThreshold)
+    .sort((x, y) => y.hits - x.hits
+      || (x.file < y.file ? -1 : x.file > y.file ? 1 : 0)
+      || (x.pattern < y.pattern ? -1 : x.pattern > y.pattern ? 1 : 0));
+  const histogram = {};
+  for (const a of weak) histogram[a.hits] = (histogram[a.hits] ?? 0) + 1;
+  return {
+    weakThreshold,
+    extremeThreshold,
+    totalAnchors: anchors.length,
+    weakTotal: weak.length,
+    weakRatio: anchors.length ? `${((weak.length * 100) / anchors.length).toFixed(1)}%` : "n/a",
+    histogram: Object.entries(histogram).map(([hits, count]) => [Number(hits), count]),
+    extreme: weak.filter((a) => a.hits >= extremeThreshold).map(shorten),
+    top10: weak.slice(0, 10).map(shorten),
+    list: weak.map(shorten),
+  };
+}
+
+/** fork-integrity 判例逐条判级（与 runIntegrityChecks 同构的只读复算 + 钉龄）。
+ * tl1864 起 records 附带 anchorHits（每锚命中数，文件缺失=空数组不读数），供弱定位清单聚合。 */
 export function judgeForkChecks(checks, root, blameDates, entryLines, todayISO) {
   return checks.map((check, index) => {
     const path = join(root, check.file);
     const fileExists = existsSync(path);
-    let missingPatterns = [];
+    let anchorHits = [];
     if (fileExists) {
       const content = readFileSync(path, "utf8").replace(/\r\n/g, "\n");
-      missingPatterns = check.patterns.filter((p) => !content.includes(p));
+      anchorHits = check.patterns.map((p) => ({ pattern: p, hits: countOccurrences(content, p) }));
     }
+    const missingPatterns = anchorHits.filter((a) => a.hits === 0).map((a) => a.pattern);
     const since = blameDates.get(entryLines[index]) ?? null;
     return {
       index,
@@ -148,6 +200,7 @@ export function judgeForkChecks(checks, root, blameDates, entryLines, todayISO) 
       feature: check.feature,
       file: check.file,
       fileExists,
+      anchorHits,
       missingPatterns,
       verdict: !fileExists ? "missing-file" : missingPatterns.length ? "missing-pattern" : "ok",
       since,
@@ -267,6 +320,7 @@ async function auditForkIntegrity(repoRoot, todayISO) {
     total: records.length,
     patterns: CHECKS.reduce((sum, c) => sum + c.patterns.length, 0),
     distinctFiles: new Set(CHECKS.map((c) => c.file)).size,
+    weakAnchors: aggregateWeakAnchors(records),
     summary: {
       ok: records.length - reds.length,
       missingPattern: records.filter((r) => r.verdict === "missing-pattern").length,
@@ -370,6 +424,14 @@ function renderHuman(report) {
       lines.push(`[fork-integrity] ${source.total} 条判例 / ${source.patterns} 锚 / ${source.distinctFiles} 文件（钉龄=登记行 git blame 日期）`);
       lines.push(`  判级：绿 ${source.summary.ok}｜锚失效 ${source.summary.missingPattern}｜文件缺失 ${source.summary.missingFile}｜未知钉龄 ${source.summary.unknownAge}｜钉龄≥180 天 ${source.summary.over180}`);
       lines.push(`  钉龄分桶：${Object.entries(source.ageBuckets).map(([k, v]) => `${k}=${v}`).join("  ")}`);
+      const weak = source.weakAnchors;
+      if (weak) {
+        lines.push(`  弱定位清单（tl1864①，单锚命中≥${weak.weakThreshold}=弱定位）：${weak.weakTotal}/${weak.totalAnchors} = ${weak.weakRatio}；直方图 ${weak.histogram.map(([h, c]) => `×${h}=${c}`).join(" ") || "无"}；极端弱锚（≥${weak.extremeThreshold}）${weak.extreme.length} 条（全量清单见 --json）`);
+        for (const a of weak.top10) {
+          const pat = a.pattern.length > 60 ? `${a.pattern.slice(0, 60)}…` : a.pattern;
+          lines.push(`    Top 弱锚 ×${a.hits}  ${a.file}  ${JSON.stringify(pat)}  (${a.feature})`);
+        }
+      }
       if (source.reds.length) {
         lines.push("  门禁红条目（人工分辨：有意删除→退役候选；合并事故→走恢复流程）：");
         for (const red of source.reds) lines.push(`    ${red.verdict}  ${red.file}  (${red.feature})`);
