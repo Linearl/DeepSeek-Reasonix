@@ -143,6 +143,23 @@ export function countOccurrences(content, pattern) {
   return content.split(pattern).length - 1;
 }
 
+/** 空白归一化（tl1864 维度②哨兵的比对基准）：\r\n→\n 后逐行「连续空格/Tab 折叠为单空格 + 去行首尾空白」，
+ * 行数与空行结构保留（多行锚判级不失真）。语义：两文本归一化后相等 ⟺ 只差空白形态（缩进/对齐/行尾空格），
+ * 判例=任务347：锚含多空格字面串被格式化器/人工编辑动空白后断锚。 */
+export function normalizeWsText(text) {
+  return text.replace(/\r\n/g, "\n")
+    .split("\n")
+    .map((line) => line.replace(/[ \t]+/g, " ").trim())
+    .join("\n");
+}
+
+/** 单锚判级（tl1864②）：exact 命中>0=ok；原文断但归一化命中>0=space-drift（空白漂移，门禁同样红，
+ * 但换代动作不同——改空白不换内容）；两者皆 0=missing。 */
+export function judgeAnchor(exactHits, normalizedHits) {
+  if (exactHits > 0) return "ok";
+  return normalizedHits > 0 ? "space-drift" : "missing";
+}
+
 // tl1864 弱定位阈值（定档依据=调研报告 tl1864 §3.1 直方图实测：hits=2 桶 271 条为弱定位主体起点；
 // 极端弱锚取直方图自然断档 17→20 的 ≥20，实测 5 条）。改动阈值须先过调研报告对账。
 export const WEAK_HITS_THRESHOLD = 2;
@@ -182,7 +199,11 @@ export function aggregateWeakAnchors(records, {
 }
 
 /** fork-integrity 判例逐条判级（与 runIntegrityChecks 同构的只读复算 + 钉龄）。
- * tl1864 起 records 附带 anchorHits（每锚命中数，文件缺失=空数组不读数），供弱定位清单聚合。 */
+ * tl1864 起 records 附带 anchorHits（每锚 {pattern, hits, normalizedHits, verdict}，文件缺失=空数组不读数）：
+ * hits 供弱定位清单聚合（维度①），verdict 含 space-drift（维度②哨兵，归一化扫描只在有原文缺失时才跑）。
+ * 判级优先级：missing-file > missing-pattern（有完全缺失锚）> space-drift（仅空白漂移锚）> ok；
+ * missingPatterns=完全缺失锚清单（漂移锚不混入：missing=内容没了需换代/退役，drift=空白动了重新对格式），
+ * 漂移明细看 anchorHits（verdict=space-drift）与本源 spaceDrift 聚合段。 */
 export function judgeForkChecks(checks, root, blameDates, entryLines, todayISO) {
   return checks.map((check, index) => {
     const path = join(root, check.file);
@@ -190,9 +211,17 @@ export function judgeForkChecks(checks, root, blameDates, entryLines, todayISO) 
     let anchorHits = [];
     if (fileExists) {
       const content = readFileSync(path, "utf8").replace(/\r\n/g, "\n");
-      anchorHits = check.patterns.map((p) => ({ pattern: p, hits: countOccurrences(content, p) }));
+      const needsNormalized = check.patterns.some((p) => countOccurrences(content, p) === 0);
+      const normalizedContent = needsNormalized ? normalizeWsText(content) : null;
+      anchorHits = check.patterns.map((p) => {
+        const hits = countOccurrences(content, p);
+        const normalizedHits = hits > 0 || normalizedContent === null ? 0
+          : countOccurrences(normalizedContent, normalizeWsText(p));
+        return { pattern: p, hits, normalizedHits, verdict: judgeAnchor(hits, normalizedHits) };
+      });
     }
-    const missingPatterns = anchorHits.filter((a) => a.hits === 0).map((a) => a.pattern);
+    const missingPatterns = anchorHits.filter((a) => a.verdict === "missing").map((a) => a.pattern);
+    const hasDrift = anchorHits.some((a) => a.verdict === "space-drift");
     const since = blameDates.get(entryLines[index]) ?? null;
     return {
       index,
@@ -202,7 +231,9 @@ export function judgeForkChecks(checks, root, blameDates, entryLines, todayISO) 
       fileExists,
       anchorHits,
       missingPatterns,
-      verdict: !fileExists ? "missing-file" : missingPatterns.length ? "missing-pattern" : "ok",
+      verdict: !fileExists ? "missing-file"
+        : missingPatterns.length ? "missing-pattern"
+        : hasDrift ? "space-drift" : "ok",
       since,
       ageDays: since ? ageDays(since, todayISO) : null,
       refs: refsSummary(check.feature),
@@ -314,6 +345,16 @@ async function auditForkIntegrity(repoRoot, todayISO) {
   const blameDates = runBlame(repoRoot, "scripts/check-fork-integrity.mjs");
   const records = judgeForkChecks(CHECKS, repoRoot, blameDates, entryLines, todayISO);
   const reds = records.filter((r) => r.verdict !== "ok");
+  // tl1864 维度②：空白漂移哨兵聚合（原文断+归一化通）。常态读数应为 0，>0 即有锚被格式化/人工编辑动了空白。
+  const spaceDriftRecords = [];
+  let spaceDriftAnchors = 0;
+  for (const r of records) {
+    const drifted = (r.anchorHits ?? []).filter((a) => a.verdict === "space-drift").map((a) => a.pattern);
+    if (drifted.length) {
+      spaceDriftRecords.push({ index: r.index, feature: r.feature, file: r.file, patterns: drifted });
+      spaceDriftAnchors += drifted.length;
+    }
+  }
   return {
     source: "fork-integrity",
     manifestPath: "scripts/check-fork-integrity.mjs",
@@ -321,10 +362,12 @@ async function auditForkIntegrity(repoRoot, todayISO) {
     patterns: CHECKS.reduce((sum, c) => sum + c.patterns.length, 0),
     distinctFiles: new Set(CHECKS.map((c) => c.file)).size,
     weakAnchors: aggregateWeakAnchors(records),
+    spaceDrift: { totalRecords: spaceDriftRecords.length, totalAnchors: spaceDriftAnchors, records: spaceDriftRecords },
     summary: {
       ok: records.length - reds.length,
       missingPattern: records.filter((r) => r.verdict === "missing-pattern").length,
       missingFile: records.filter((r) => r.verdict === "missing-file").length,
+      spaceDrift: records.filter((r) => r.verdict === "space-drift").length,
       unknownAge: records.filter((r) => r.ageDays === null).length,
       over180: records.filter((r) => (r.ageDays ?? 0) >= 180).length,
     },
@@ -422,7 +465,7 @@ function renderHuman(report) {
       if (source.candidates.length > 40) lines.push(`    …另 ${source.candidates.length - 40} 文件见 JSON`);
     } else {
       lines.push(`[fork-integrity] ${source.total} 条判例 / ${source.patterns} 锚 / ${source.distinctFiles} 文件（钉龄=登记行 git blame 日期）`);
-      lines.push(`  判级：绿 ${source.summary.ok}｜锚失效 ${source.summary.missingPattern}｜文件缺失 ${source.summary.missingFile}｜未知钉龄 ${source.summary.unknownAge}｜钉龄≥180 天 ${source.summary.over180}`);
+      lines.push(`  判级：绿 ${source.summary.ok}｜锚失效 ${source.summary.missingPattern}｜空白漂移 ${source.summary.spaceDrift ?? 0}｜文件缺失 ${source.summary.missingFile}｜未知钉龄 ${source.summary.unknownAge}｜钉龄≥180 天 ${source.summary.over180}`);
       lines.push(`  钉龄分桶：${Object.entries(source.ageBuckets).map(([k, v]) => `${k}=${v}`).join("  ")}`);
       const weak = source.weakAnchors;
       if (weak) {
@@ -431,6 +474,10 @@ function renderHuman(report) {
           const pat = a.pattern.length > 60 ? `${a.pattern.slice(0, 60)}…` : a.pattern;
           lines.push(`    Top 弱锚 ×${a.hits}  ${a.file}  ${JSON.stringify(pat)}  (${a.feature})`);
         }
+      }
+      const drift = source.spaceDrift;
+      if (drift) {
+        lines.push(`  空白漂移哨兵（tl1864②，原文断+空白归一化通=空格漂移，判例=任务347）：${drift.totalRecords} 判例 / ${drift.totalAnchors} 锚${drift.totalAnchors ? "（明细见 --json）" : "（常态应为 0，>0 即有锚被格式化/人工编辑动了空白）"}`);
       }
       if (source.reds.length) {
         lines.push("  门禁红条目（人工分辨：有意删除→退役候选；合并事故→走恢复流程）：");

@@ -16,9 +16,9 @@ import { fileURLToPath } from "node:url";
 
 import { CHECKS } from "./check-fork-integrity.mjs";
 import {
-  ageBuckets, aggregateWeakAnchors, countLines, countOccurrences, extractRefs,
+  ageBuckets, aggregateWeakAnchors, countLines, countOccurrences, extractRefs, judgeAnchor,
   judgeForkChecks, judgeReachabilityEntries, judgeTscEntries,
-  mapChecksToLines, parseBlamePorcelain, pickSample, refsSummary,
+  mapChecksToLines, normalizeWsText, parseBlamePorcelain, pickSample, refsSummary,
 } from "./gate-metadata-audit.mjs";
 
 const repoRoot = resolve(dirname(fileURLToPath(import.meta.url)), "..");
@@ -124,11 +124,54 @@ test("① judgeForkChecks 锚命中数（tl1864①）：每锚 hits 记录、文
       ],
       root, new Map(), [1, 2], "2026-11-29",
     );
-    assert.deepEqual(records[0].anchorHits, [{ pattern: "anchorA", hits: 3 }, { pattern: "absent", hits: 0 }]);
+    assert.deepEqual(records[0].anchorHits, [
+      { pattern: "anchorA", hits: 3, normalizedHits: 0, verdict: "ok" },
+      { pattern: "absent", hits: 0, normalizedHits: 0, verdict: "missing" },
+    ]);
     assert.deepEqual(records[0].missingPatterns, ["absent"]);
     assert.equal(records[0].verdict, "missing-pattern");
     assert.deepEqual(records[1].anchorHits, []);
     assert.equal(records[1].verdict, "missing-file");
+  } finally {
+    rmSync(root, { recursive: true, force: true });
+  }
+});
+
+test("① normalizeWsText（tl1864②）：连续空白折叠+行首尾去空白+行结构/CRLF 保留", () => {
+  assert.equal(normalizeWsText("a  b\t\tc"), "a b c");
+  assert.equal(normalizeWsText("  foo  \n\tbar baz \n"), "foo\nbar baz\n");
+  assert.equal(normalizeWsText("x\r\ny"), "x\ny");
+  assert.equal(normalizeWsText("a\n\nb"), "a\n\nb"); // 空行结构保留（多行锚判级不失真）
+});
+
+test("① judgeAnchor（tl1864②）三态：ok / space-drift / missing", () => {
+  assert.equal(judgeAnchor(2, 0), "ok");
+  assert.equal(judgeAnchor(0, 5), "space-drift");
+  assert.equal(judgeAnchor(0, 0), "missing");
+});
+
+test("① judgeForkChecks 空白漂移哨兵（tl1864②）：原文断+归一化通=space-drift；混合判级取更重 missing", () => {
+  const root = mkdtempSync(join(tmpdir(), "gate-audit-drift-"));
+  try {
+    mkdirSync(join(root, "src"), { recursive: true });
+    // 任务347 形态：锚含多空格字面串，目标行空白被格式化器/人工编辑改动 → 原文断、归一化通
+    writeFileSync(join(root, "src", "spaced.ts"), "value   =   1;\nanchorB;\n");
+    const records = judgeForkChecks(
+      [
+        { feature: "任务1 纯漂移", file: "src/spaced.ts", patterns: ["value = 1"] },
+        { feature: "任务2 混合", file: "src/spaced.ts", patterns: ["value = 1", "totally-gone"] },
+        { feature: "任务3 原文在", file: "src/spaced.ts", patterns: ["anchorB"] },
+      ],
+      root, new Map(), [1, 2, 3], "2026-11-29",
+    );
+    assert.equal(records[0].verdict, "space-drift");
+    assert.deepEqual(records[0].anchorHits, [{ pattern: "value = 1", hits: 0, normalizedHits: 1, verdict: "space-drift" }]);
+    assert.deepEqual(records[0].missingPatterns, []); // 漂移锚不混入 missingPatterns（missing=内容真没了）
+    assert.equal(records[1].verdict, "missing-pattern"); // 混合取更重判级；漂移仍逐锚可查
+    assert.deepEqual(records[1].anchorHits[0].verdict, "space-drift");
+    assert.deepEqual(records[1].missingPatterns, ["totally-gone"]);
+    assert.equal(records[2].verdict, "ok");
+    assert.deepEqual(records[2].anchorHits, [{ pattern: "anchorB", hits: 1, normalizedHits: 0, verdict: "ok" }]);
   } finally {
     rmSync(root, { recursive: true, force: true });
   }
@@ -199,12 +242,13 @@ test("② CLI 真实仓机械层跑通：exit 0、两源在场、只列不删声
   assert.ok(!run.stdout.includes("CHECKS 行映射错位"), "映射错位守卫不应触发");
 });
 
-test("② CLI tl1864 弱定位清单段：fork-integrity 源跑通且弱定位段+Top10 在场", () => {
+test("② CLI tl1864 弱定位清单段：fork-integrity 源跑通且弱定位段+Top10+哨兵段在场", () => {
   const run = spawnSync(process.execPath, [scriptPath, "--source=fork-integrity"], { cwd: repoRoot, encoding: "utf8", timeout: 120000 });
   assert.equal(run.status, 0, `exit ${run.status}; stderr: ${run.stderr?.slice(0, 800)}`);
   assert.ok(run.stdout.includes("[fork-integrity]"), "fork-integrity 段缺失");
   assert.ok(run.stdout.includes("弱定位清单"), "弱定位清单段缺失");
   assert.ok(run.stdout.includes("Top 弱锚"), "Top10 弱锚段缺失");
+  assert.ok(run.stdout.includes("空白漂移哨兵"), "空白漂移哨兵段缺失");
 });
 
 test("② CLI --json 落盘结构可解析且两源 summary 在场", () => {
