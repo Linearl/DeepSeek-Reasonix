@@ -144,7 +144,7 @@
      font" equal to whatever the skin already renders project rows at, so the
      group title is always exactly one step larger than the project title. */
   --project-tree-icon-col: 16px;
-  --project-tree-project-font: 13.5px;
+  --project-tree-project-font: calc(13.5px * var(--font-scale));
   --project-tree-group-font: calc(var(--project-tree-project-font) + 1px);
   --statusbar-dock-height: max(30px, calc(28px * var(--font-scale)));
   --font-ui: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto,
@@ -34722,9 +34722,11 @@ button.statusbar__mcp:focus-visible {
 }
 
 /* Task 827 ②: this skin renders project titles at 12.5px — keep the token in
-   step so the group title stays exactly one step larger here too. */
+   step so the group title stays exactly one step larger here too. The scale
+   factor composes here as on the base token (text-size档位 20261129 修：
+   此前裸 px 不乘 --font-scale，项目树字号不随字体档位变化). */
 :root[data-theme-style] {
-  --project-tree-project-font: 12.5px;
+  --project-tree-project-font: calc(12.5px * var(--font-scale));
 }
 
 :root[data-theme-style] .project-tree__folder--active,
