@@ -1,7 +1,7 @@
 # 包124 release notes — v1.38.3-20261129-1252
 
 > 基线：包123（v1.38.3-20261129-0010，构建点 `4653fb2b9e`）
-> 构建点：`bb830e21c9`+notes commit（四分支滚合全推讫；**r1 一次过 rc=0**，integrity+ancestry 门全过）
+> 构建点：`ab1258b5e5`+notes commit（四分支滚合+**rx 侧三支直提修正**；r1 一次过 rc=0）
 > 执行线：zcode 开发线（含 zcode 新 GC 线首批后的第二条产线节奏：调研立项→拍板→实施→滚合同日内闭环）
 > <!-- claims: feat-tl1863,feat-tl1864,feat-tl1868,feat-tl1865 -->
 
@@ -32,7 +32,14 @@
 - 分组呼吸感：项目块/自定义分组相邻 margin-top:10px（改前组间=组内=0px；组内密度与行高 28/34 不动）
 - 圆角档位归一：--radius 9px→var(--radius-md)，删 graphite/aurora/:root 4 处主题覆盖漂移；消费方 14 处全走 var(--radius) 引用（aurora 实测 12px→8px，改 token 全局生效）
 
-## 四、文档（他线/随件）
+## 四、rx 侧测试修正（直提三支，zcode 复验全绿）
+
+- **tl1869 会话分组嵌套顶层计数**（63370adbb7，P2 用户 Mac 实测报障 20:00 当晚修）：badge/迁移框 memberCount 只计直属 topicIds 不聚合子组（A[B4+C5] 显示 0 应为 9）→ 改 inheritedMemberIDs 递归聚合（工具已存在未接线）；organization PASS+races 14/0+tl1260 20/0 全绿；Mac 实测候装机
+- **项目树字号接 text-size 档位**（f2671c0746）：project-tree-project-font 裸 px 改 calc(var(--font-scale))（13.5/12.5 两处，注释声称 compose 实际漏乘）；Mac 实测档位切换项目树不变
+- **预存红清理④**（ab1258b5e5）：typography 20 红清零（177/177）——tl1450 删 mode-creation.css 时测试漏跟 20 断言；metric 幽灵类 6 条+creation 专属 14 条删除，共享保证保留；对齐 tl1424③ 先例
+- zcode 主线复验：三门禁绿（棘轮 122=122/token 契约 379/tsc clean）+tsx runner 三件全绿（typography 177/177+organization PASS+races 14/0——node:assert 族用 tsx runner 非 vitest，判例「tsx-test 不展开 glob」再现）
+
+## 五、文档（他线/随件）
 
 - v8 changelog 定稿回填（e0dcea3aa6）+包123 版本号注册（cbe20b878a）+release 秒开口径勘误（28341f20f5，随 tl1865 分支）
 
