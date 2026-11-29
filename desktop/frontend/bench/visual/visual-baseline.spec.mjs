@@ -119,7 +119,11 @@ settingsDescribed("settings-pass", () => {
   let page;
 
   test.beforeAll(async () => {
-    browser = await chromium.launch({ headless: !headed });
+    // channel "chromium" = the full playwright-managed chromium (rev 1255 in
+    // .pw-browsers) in new-headless mode; pins the exact binary so baselines
+    // compare against the same renderer, not whichever headless shell variant
+    // happens to be installed.
+    browser = await chromium.launch({ headless: !headed, channel: "chromium" });
     // Sequence matters and it is empirical: opening settings too early after
     // boot leaves every overlay shot on the main-surface frame (v6/v7/v8 at
     // 300ms-2s); the verified v3 run idled ~15s after the composer mounted.
@@ -185,7 +189,7 @@ mainDescribed("main-pass", () => {
   let page;
 
   test.beforeAll(async () => {
-    browser = await chromium.launch({ headless: !headed });
+    browser = await chromium.launch({ headless: !headed, channel: "chromium" }); // same pinned binary as settings-pass
     page = await bootToShell(browser);
   });
 
