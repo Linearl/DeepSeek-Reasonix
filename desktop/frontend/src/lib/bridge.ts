@@ -2348,6 +2348,7 @@ export interface AppBindings extends ToolRecoveryBindings, ModelSettingsBindings
   // tl1775: 在系统默认浏览器打开 tl.py export 静态看板（非阻塞、无终端窗口）。
   OpenTasklistBoard(path: string): Promise<TasklistBoardOpenResult>;
   SetExperimentalTasklistPanel(enabled: boolean): Promise<void>;
+  SetExperimentalTasklistTools(enabled: boolean): Promise<void>;
   SetTasklistDBPath(path: string): Promise<void>;
   // tl1796 r2：SetExperimentalAutopilotComposer 随撤开关退役（autopilot 档
   // 恒显）——生成面与手写契约同步收口，_CheckGenToApp 防漂移面两侧一致。
@@ -7619,6 +7620,7 @@ function makeMockApp(): AppBindings {
     async OpenTasklistDBLocation() { console.info("mock OpenTasklistDBLocation"); },
     async OpenTasklistBoard() { console.info("mock OpenTasklistBoard"); return { path: "", stale: false, opened: false, error: "browser mock cannot open the exported board" }; },
     async SetExperimentalTasklistPanel() {},
+    async SetExperimentalTasklistTools() {},
     async SetTasklistDBPath() {},
     async ScanDagMigration() { return { sessions: [], scanned: 0, backups: 0, elapsedMs: 0 }; },
     async RunDagMigration() { return { sessions: [], migrated: 0, active: 0, skipped: 0, failed: 0, elapsedMs: 0 }; },

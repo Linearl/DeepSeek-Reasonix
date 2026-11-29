@@ -7,12 +7,14 @@ description: tasklist（tl）操作速查——agent 无内置 tasklist 工具�
 
 > 权威全文=`docs/reasonix/tasklist/README.md`（接口与状态语义）+ workspace `AGENTS.md`「tasklist（tl）」节（回写纪律）；本技能=agent 速查层，冲突时以 README 为准。
 > 适用：宿主工具列表**没有**内置 tasklist 工具的会话；有内置工具时优先用工具。
+>
+> **技能自带脚本**（1746 双通道定稿：外部 agent 用技能中的脚本）：本技能目录随包内置 `tl.py` + `_tl_lock.py`——外部 agent（zcode/Codex 等）拿到技能即可直接运行，无需另装：`python <技能目录>/tl.py <子命令>`。数据路径自动定位 `<workspace>/.reasonix/tasklist`（1746 Q2 迁移后），跨机用 `TL_DIR`/`TL_DB` 或 `--dir/--db` 指定；写操作（add/set/edit/commit）全部走此脚本，与本机 tl.py 同源同语义。
 
 ## 1. 定位与路径
 
-- **db=唯一权威源**（`docs/reasonix/tasklist/tasklist.db`）；xlsx=给人编辑的视图（`tl sync` 会用 xlsx 覆写 status，跑前想清楚）；changelog=`changelog.tsv`（`tl log` 查，进 git）。
+- **db=唯一权威源**（`<workspace>/.reasonix/tasklist/tasklist.db`，1746 Q2 迁移后；xlsx/changelog/备份同目录）；xlsx=给人编辑的视图（`tl sync` 会用 xlsx 覆写 status，跑前想清楚）；changelog=`changelog.tsv`（`tl log` 查，随数据目录脱离 git）。
 - **回写一律走 `tl.py`**（自带 changelog+backup）；**禁裸 sqlite3 / 自写脚本直改 db**（20261028 漂移事件：1068 条状态被打回）。改完跑 `tl.py doctor` 自检。
-- 全部命令在 `docs/reasonix/tasklist/` 目录下执行：`python scripts/tl.py <cmd>`。
+- 仓内执行：`cd docs/reasonix/tasklist && python scripts/tl.py <cmd>`；或直接跑本技能目录自带的 `tl.py`（同一实现）。
 
 ## 2. 子命令速查（注意：没有 `get` 和 `sql`）
 

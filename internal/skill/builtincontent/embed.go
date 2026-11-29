@@ -31,7 +31,7 @@ import (
 //go:embed ll-update
 //go:embed ll-workflow-core
 //go:embed ll-cdp-reasonix-debug/SKILL.md
-//go:embed ll-tasklist-management/SKILL.md
+//go:embed ll-tasklist-management
 //go:embed react-best-practices
 //go:embed feature-boundary-planner
 //go:embed dogfood

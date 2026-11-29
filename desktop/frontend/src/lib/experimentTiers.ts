@@ -194,6 +194,9 @@ export type TierFeatureId =
   // tl1746: 可观测性组「任务面板」卡 id（Go 渲染表有同名条目，unstable，
   // 默认关=两入口零渲染）——开关 + 数据库路径子项 + 测试连接/打开所在位置。
   | "tasklistPanel"
+  // tl1746 phase 2: agent 任务列表读工具（Go 渲染表同名条目，unstable，
+  // 默认关=boot 不注册工具、模型不可见；写面永远在 tl.py/技能脚本）。
+  | "tasklistTools"
   // 任务 789: 编辑证据门宽松模式（toolOptimizations 卡成员；默认关=严格
   // 行为逐字节一致）。lab-layout.yaml members + 本表双登记（562 口径）。
   | "editEvidenceRelaxed"
@@ -395,6 +398,9 @@ export const EXPERIMENT_FEATURE_TIERS: Readonly<Record<TierFeatureId, LabTier>> 
   // 渲染表同名条目同档（未稳定，家族子键 experimental_tasklist_panel +
   // tasklist_db_path）。
   tasklistPanel: "unstable",
+  // tl1746 phase 2: agent 任务列表读工具——Go 渲染表同名条目同档（未稳定，
+  // 键 experimental_tasklist_tools）；关=boot 不注册（模型不可见）。
+  tasklistTools: "unstable",
   // tl 1097: 日志管理（logManagement）——告警日志时间/大小档位参数卡（纯前端
   // rail 容器 id，无配置键，同 tabManagement/usageMonitoring 豁免口径）。档位
   // 按任务书建议 optional（不开启只影响日志留存，不影响主流程）。

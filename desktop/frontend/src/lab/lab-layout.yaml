@@ -566,6 +566,12 @@ groups:
         labelKey: settings.tasklistPanel
         tier: unstable
         onKeys: [tasklistPanel]
+      # tl1746 phase 2：agent 任务列表读工具（双通道）——关=boot 不注册、
+      # 模型不可见；写面永远在 tl.py / ll-tasklist-management 技能脚本。
+      - id: tasklistTools
+        labelKey: settings.tasklistTools
+        tier: unstable
+        onKeys: [tasklistTools]
 
   # ── 开发调试（1 项）─────────────────────────────────────────
   - key: dev-debug

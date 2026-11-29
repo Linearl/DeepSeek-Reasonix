@@ -52,6 +52,9 @@ const (
 var forkCollabToolNames = []string{
 	"adopt_session_version",
 	"channel_cancel",
+	// tl1721 补登记（20261129 预存红修复）：channel_invite 交付时漏进本清单，
+	// boot 诊断身份门禁全量首跑即报 missing。
+	"channel_invite",
 	"channel_list",
 	"channel_read",
 	"channel_send",
@@ -67,6 +70,9 @@ var forkCollabToolNames = []string{
 	"read_collab_status",
 	"session_remind",
 	"set_session_purpose",
+	// tl1746 phase 2：agent tasklist 读工具（实验开关门控注册）——开关开时
+	// 进 registry，身份必须可查（同 session_remind 先例）。
+	"tasklist",
 	"talk_to_session",
 	"task_card",
 }

@@ -1207,6 +1207,13 @@ func build(ctx context.Context, opts Options) (*BuildResult, error) {
 	// the mcp stage's wall clock, but builtin registration is invisible in
 	// the per-spec lines — time it so a 21s stage decomposes.
 	builtinsStart := time.Now()
+	// tl1746 phase 2: tasklist read tool behind the lab switch (unstable,
+	// default off) — off = never registered, schema never visible to the
+	// model (ExperimentalUIDriver shape below). Registered before addBuiltins
+	// so both the workspace-bound and process-cwd paths carry it.
+	if cfg.Desktop.ExperimentalTasklistTools {
+		reg.Add(builtin.TasklistTool{})
+	}
 	addBuiltins(reg, enabledBuiltins, writeRoots, writeRootSet, bashSpec, bashTimeout, searchSpec, stderr, root, proxySpec, forbidReadRoots, readPathResolver, sessionGuard, managedConfig, opts.FileOverlay, opts.TerminalRunner, sessionTemp, fileWriteReceipt, cfg.ToolOptimizationsEnabled(), cfg.MultiEditSkipFailedEnabled())
 	// Task 233 batch 2: controlled UI driving, gated by iron-rule-2 config —
 	// with the switch off the tool does not exist in the registry at all.

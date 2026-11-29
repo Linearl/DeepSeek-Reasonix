@@ -5,7 +5,7 @@
 
 import { reportFrontendLog } from "./frontendLog";
 
-export type LabFeatureFlag = "questionSearch" | "subagentTps" | "completionSummary" | "quickCommands" | "subagentPolicy" | "subagentPanel" | "sessionWall" | "tabCompress" | "subagentDetail" | "trajectoryView" | "sidebarHoverLeft" | "sidebarHoverRight" | "perfMonitor" | "approvalSelect" | "tableWrap" | "sendTargetSelect" | "smoothScrollFollow" | "draftRewrite" | "editResend" | "composerToolsFold" | "tasklistPanel"
+export type LabFeatureFlag = "questionSearch" | "subagentTps" | "completionSummary" | "quickCommands" | "subagentPolicy" | "subagentPanel" | "sessionWall" | "tabCompress" | "subagentDetail" | "trajectoryView" | "sidebarHoverLeft" | "sidebarHoverRight" | "perfMonitor" | "approvalSelect" | "tableWrap" | "sendTargetSelect" | "smoothScrollFollow" | "draftRewrite" | "editResend" | "composerToolsFold" | "tasklistPanel" | "tasklistTools"
 
 const defaults: Record<LabFeatureFlag, boolean> = {
   questionSearch: true,
@@ -87,6 +87,9 @@ const defaults: Record<LabFeatureFlag, boolean> = {
   // tl export / tl.py) is the only access path. A flip applies on settings
   // save (no restart); the panel's queries stay mode=ro regardless.
   tasklistPanel: false,
+  // tl1746 phase 2: agent tasklist read tool — off keeps it out of the
+  // registry entirely (boot snapshot; restart applies).
+  tasklistTools: false,
 };
 
 // Task 651: the tab permission indicator is a three-mode setting, not a bool,

@@ -35,6 +35,7 @@ import (
 	"time"
 
 	"reasonix/internal/proc"
+	"reasonix/internal/tasklist"
 
 	_ "modernc.org/sqlite" // 纯 Go 零 CGO（仓内既有依赖，projectiondb/memory 同驱动）
 )
@@ -128,22 +129,12 @@ var tasklistOverviewCache = struct {
 // tl.py writes proceed concurrently.
 var tasklistHandles sync.Map // map[string]*sql.DB
 
-// defaultTasklistDBPath builds the built-in default database location:
-// %APPDATA%/reasonix/global-workspace/docs/reasonix/tasklist/tasklist.db
-// (方案 §三.2 定稿：写死默认值+可配置覆盖，不做首开探测).
+// defaultTasklistDBPath builds the built-in default database location —
+// delegated to internal/tasklist (1746 Q2 single source: the agent tool and
+// this panel share one path implementation so the readers cannot drift).
+// 方案 §三.2 定稿：写死默认值+可配置覆盖，不做首开探测.
 func defaultTasklistDBPath() string {
-	appdata := os.Getenv("APPDATA")
-	if appdata == "" {
-		// Non-Windows / stripped env: os.UserConfigDir is the same directory
-		// on Windows and a sane fallback elsewhere (dev machines).
-		if dir, err := os.UserConfigDir(); err == nil && dir != "" {
-			appdata = dir
-		}
-	}
-	if appdata == "" {
-		return ""
-	}
-	return filepath.Join(appdata, "reasonix", "global-workspace", "docs", "reasonix", "tasklist", "tasklist.db")
+	return tasklist.DefaultPath()
 }
 
 // resolveTasklistDBPath applies the override precedence: explicit argument

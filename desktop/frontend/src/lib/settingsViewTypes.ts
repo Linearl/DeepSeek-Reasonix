@@ -57,6 +57,9 @@ export interface SettingsView {
   experimentalTrajectoryView?: boolean;
   // tl1746: gates the embedded read-only tasklist panel (lab switch, default off).
   experimentalTasklistPanel?: boolean;
+  // tl1746 phase 2: gates the agent tasklist READ tool (default off; boot
+  // snapshot — a flip applies on the next restart).
+  experimentalTasklistTools?: boolean;
   // tl1796 r2：experimentalAutopilotComposer 读回字段随撤开关退役——
   // autopilot 档恒显，无键可读。
   // tl1746: tasklist database path override (empty = built-in default; the panel resolves at query time).
