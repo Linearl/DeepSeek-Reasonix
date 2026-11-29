@@ -30640,30 +30640,30 @@ button.statusbar__mcp:focus-visible {
 }
 /* tl1863 条1（分组呼吸感）：组间 > 组内。侧栏列表组内行距为 0/1px 级，
    相邻项目块（分组标题行即块首 folder）之间此前也是 0px——「组间>组内」
-   不成立。给相邻项目块顶部拉开 6px（20261129 用户拍板：项目间 6，原 10）；
+   不成立。给相邻项目块顶部拉开 4px（20261129 二次拍板：项目间 4，原 6→10）；
    与上方展开块的 margin-bottom:6px 相邻折叠取 max，不叠加。列表行密度不动。 */
 .project-tree__project-wrapper + .project-tree__project-wrapper {
-  margin-top: 6px;
+  margin-top: 4px;
 }
-/* 20261129 用户拍板间距三档：顶层项目分组间 8（原 10）、项目间 6（上条）、
-   会话分组/会话间任意相邻 5（原 group 10 / topic 0-1）。同选择器两值靠
-   children 作用域区分：项目内会话域在 .project-tree__children 里，
+/* 20261129 二次拍板间距三档 6/4/2：顶层项目分组间 6、项目间 4（上条）、
+   会话分组/会话间任意相邻 2（原 group 10→8→6 / topic 0-1→5→2）。同选择器
+   两值靠 children 作用域区分：项目内会话域在 .project-tree__children 里，
    顶层项目分组（renderGroupRow level 0）不在。 */
 .project-tree__group + .project-tree__group {
-  margin-top: 8px;
+  margin-top: 6px;
 }
 .project-tree__children .project-tree__group + .project-tree__group {
-  margin-top: 5px;
+  margin-top: 2px;
 }
 .project-tree__topic + .project-tree__topic,
 .project-tree__group + .project-tree__topic,
 .project-tree__topic + .project-tree__group {
-  margin-top: 5px;
+  margin-top: 2px;
 }
-/* 项目与首个会话域元素之间同 5（inner 首子；折叠态被 inner overflow
+/* 项目与首个会话域元素之间同 2（inner 首子；折叠态被 inner overflow
    裁掉不露缝——children 0fr 动画结构已核）。 */
 .project-tree__children-inner > :first-child {
-  margin-top: 5px;
+  margin-top: 2px;
 }
 
 /* Topic action icons (pin, archive): clean, no background, no border */
