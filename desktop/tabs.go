@@ -4893,6 +4893,16 @@ func (a *App) buildTabControllerWithContextCore(tab *WorkspaceTab, loadedSession
 	// tl1859（方案A）：key identity=root-only——同项目换模型/effort 打开对话
 	// 命中同一池条目，不再全额冷建（persona 由 boot 复用后 strip+prepend 重贴）。
 	assemblyKey := runtimeAssemblyKeyForTab(root)
+	// tl1868 同 root 冷装配错峰串行化：这里是所有 tab 构建路径（启动节流 leg、
+	// 懒构建、deferred rebuild、新建 tab）的唯一汇流点，也是装配入口等待点的
+	// 最小侵入面。同 root 首个到场者成为 leader 直接冷建（首个 tab 可用时间
+	// 不回退）；其余同 root 构建有界等待首个 store 后转 hit——20261129 08:49
+	// 日志实证的「3 tab 并行全 miss、各付 ~30s prompt 冷路径」形态在此消失。
+	// release 覆盖本函数全部退路（boot 失败/被取代/panic），等待方永不悬挂；
+	// 跨 root 不受影响（gate 按池键隔离，non-goal 不做跨 root 串行）。
+	gateRelease, _ := a.enterRuntimeAssemblyGate(assemblyKey)
+	defer gateRelease()
+	gateReuse := a.acquireRuntimeAssembly(assemblyKey)
 	ctrl, assembly, err := a.buildTabControllerBootFenced(buildCtx, extensionGen, boot.Options{
 		Model: model,
 		// 任务 824 ②: 回填 boot 内部 stage 串（total/config/.../mcp/prompt/
@@ -4961,9 +4971,11 @@ func (a *App) buildTabControllerWithContextCore(tab *WorkspaceTab, loadedSession
 		OnManageSessions:          a.AgentManageSessions,
 		// ReuseAssembly lives on the embedded RuntimeReload; promoted names
 		// cannot appear in the outer literal, so name the embedded struct
-		// (same shape as the rebind chain in app.go).
+		// (same shape as the rebind chain in app.go). tl1868: 读自 gate 进入
+		// 之后——等待方醒来时池里已有 leader 的 store，这里即转 hit；leader
+		// 池冷时为 nil，BuildWithAssembly 与 boot.Build 同形（tl1741x）。
 		RuntimeReload: boot.RuntimeReload{
-			ReuseAssembly: a.acquireRuntimeAssembly(assemblyKey),
+			ReuseAssembly: gateReuse,
 			PreviousPlan:  boot.FullReusePlan(),
 		},
 	})
