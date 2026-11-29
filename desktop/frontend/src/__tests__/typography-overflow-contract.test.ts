@@ -238,9 +238,11 @@ for (const selector of [
   ".workspace-files__scope-title",
   ".workspace-files__scope-meta",
   ".context-panel__section-head span",
-  ".context-panel__metric span",
-  ".context-panel__metric strong",
-  ".app--creation .context-panel__mini-stat-label",
+  // 预存红清理 20261129 (typography 20红): ".context-panel__metric span/strong"
+  // 是幽灵选择器——metric 类已重构为 mini-stat（ContextPanel.tsx:1194），四合并
+  // 源零命中；".app--creation .context-panel__mini-stat-label" 随 mode-creation.css
+  // 整体删除（tl1450 步骤②，三布局→两布局）。共享保证由基础版
+  // .context-panel__mini-stat* 断言承担（下方 282 等），不丢契约。
   // tl1424③ 预存红清理: ".app--creation .context-panel__mini-stat strong" was
   // removed from the clip group — stale since tl1129 (c5c5e0220). The value row
   // deliberately stopped clipping ("费用不可估算" / "196分5秒" were hard-cut by
@@ -255,32 +257,8 @@ for (const selector of [
   clipsSingleLine(selector);
 }
 
-eq(
-  finalDeclaration(".app--creation .layout.layout--workspace-open", "transition"),
-  "grid-template-columns 0s, min-width 0s",
-  "creation dock skips zero-width grid interpolation on open",
-);
-eq(
-  finalDeclaration(".app--creation .context-panel__usage", "animation"),
-  "none",
-  "creation overview usage card disables inherited entrance animation",
-);
-ok(
-  finalDeclaration(".app--creation .context-panel__mini-stat", "justify-content") !== "space-between",
-  "creation overview rows avoid edge-pinned value alignment",
-);
-ok(
-  finalDeclaration(".app--creation .context-panel__mini-stat", "grid-template-columns") !== "minmax(0, 1fr) auto",
-  "creation overview rows avoid the spacer grid that pushes values to the edge",
-);
-ok(
-  finalDeclaration(".app--creation .context-panel__mini-stat strong", "max-width") !== "14ch",
-  "creation overview values are not capped to a fixed 14ch width",
-);
-// tl1129: overview value rows wrap long amounts instead of silently clipping
-// them (base rule and creation override stay in sync — see both CSS comments).
+// tl1129: overview value rows wrap long amounts instead of silently clipping them.
 eq(finalDeclaration(".context-panel__mini-stat strong", "overflow-wrap"), "anywhere", "session metric values wrap instead of clipping");
-eq(finalDeclaration(".app--creation .context-panel__mini-stat strong", "overflow-wrap"), "anywhere", "creation metric values wrap instead of clipping");
 eq(finalDeclaration(".context-panel__mini-stat-head", "display"), "flex", "session metric labels and rate badges share a compact header row");
 eq(finalDeclaration(".context-panel__rate-band", "flex"), "0 0 auto", "rate badges remain visible without truncating the amount row");
 eq(finalDeclaration(".context-panel__rate-band", "white-space"), "nowrap", "rate badge labels stay intact");
@@ -308,29 +286,9 @@ eq(finalDeclaration(".composer-task-mode-trigger:focus-visible", "box-shadow"), 
 eq(finalDeclaration(".composer-meta .modelsw__trigger:focus-visible", "box-shadow"), "var(--focus-ring)", "model and effort selectors use the shared keyboard focus ring");
 eq(finalDeclaration(":root[data-theme-style] .composer-modebar__item--active:focus-visible", "box-shadow"), "var(--focus-ring)", "active permission options retain keyboard focus feedback");
 eq(
-  finalDeclaration(".app--creation .msg--assistant .msg__body", "font-size"),
-  "var(--font-content)",
-  "creation assistant body text follows the conversation text size",
-);
-eq(
   finalDeclaration(":root[data-theme-style] .msg--assistant .msg__body", "font-size"),
   "var(--font-content)",
   "themed assistant body text follows the conversation text size",
-);
-eq(
-  finalDeclaration(".app--creation .msg--assistant .msg__body", "font-family"),
-  "var(--font-content-family)",
-  "creation assistant body follows the conversation font family",
-);
-eq(
-  finalDeclaration(".app--creation .md", "font-family"),
-  "var(--font-content-family)",
-  "creation markdown follows the conversation font family",
-);
-eq(
-  finalDeclaration(".app--creation .composer__input", "font-size"),
-  "var(--font-content)",
-  "creation composer input follows the composer text size",
 );
 eq(
   finalDeclaration("body", "--text-base"),
@@ -404,20 +362,6 @@ eq(
   "live preview renders the selected region's exact size",
 );
 eq(
-  finalDeclaration(".app--creation .reasoning__body", "font-family"),
-  "var(--font-content-family)",
-  "creation reasoning keeps the conversation font",
-);
-eq(
-  finalDeclaration(".app--creation .tool__name", "font-family"),
-  "var(--font-code-family)",
-  "creation tool names keep the code font",
-);
-ok(
-  !/\.app--creation[^{]*\{[^}]*font-size:\s*[0-9.]+px\s*(?:!important\s*)?;/.test(styles),
-  "creation rules do not hardcode bare px font sizes (except font-size:0)",
-);
-eq(
   finalDeclaration(".context-ring-popover__title", "font-size"),
   "calc(14px * var(--font-scale))",
   "creation context-ring popover (portaled to body) follows interface text size",
@@ -425,16 +369,6 @@ eq(
 ok(
   !/\.context-ring-popover[^{]*\{[^}]*font-size:\s*[0-9.]+px\s*(?:!important\s*)?;/.test(styles),
   "context-ring popover rules do not hardcode bare px font sizes (except font-size:0)",
-);
-eq(
-  finalDeclaration(".app--creation .tool:not(.tool--open) > .tool__body", "height"),
-  "0 !important",
-  "collapsed creation tool bodies keep mounted content clipped",
-);
-eq(
-  finalDeclaration(".app--creation .tool:not(.tool--open) > .tool__body", "visibility"),
-  "hidden",
-  "collapsed creation tool bodies do not paint hidden tool text",
 );
 ok(
   /@container\s*\(max-width:\s*760px\)[\s\S]*?\.composer-meta__control--model\s*\{[\s\S]*?flex\s*:\s*0 1 auto[\s\S]*?width\s*:\s*fit-content[\s\S]*?max-width\s*:\s*min\(240px,\s*42vw\)[\s\S]*?\.composer-meta__control--intent\s*\{[\s\S]*?max-width\s*:\s*128px[\s\S]*?\.composer-meta__control--effort\s*\{[\s\S]*?display\s*:\s*none[\s\S]*?\.composer-meta__control--more\s*\{[\s\S]*?display\s*:\s*inline-flex/.test(styles),
