@@ -27,10 +27,37 @@ const here = path.dirname(fileURLToPath(import.meta.url));
 const frontendRoot = path.resolve(here, "..", "..");
 const port = Number(process.env.REASONIX_VISUAL_PORT ?? 4693);
 const baseURL = `http://127.0.0.1:${port}`;
-// 业界惯例容噪 0.01（调研报告 §3.1）：0 = 逐像素相等，0.01 = 允许 1% 像素差。
-const maxDiffRatio = Number(process.env.REASONIX_VISUAL_MAX_DIFF_RATIO ?? "0.01");
+// Per-pixel strict by default (0): the red/green verification measured a real
+// 12px sidebar-padding shift as only 0.76% of pixels (12,219/1.6M) — the
+// industry-conventional 0.01 tolerance swallows exactly the localized
+// geometric regressions this gate exists to catch. Loosen via
+// REASONIX_VISUAL_MAX_DIFF_RATIO only for a measured, registered reason.
+const maxDiffRatio = Number(process.env.REASONIX_VISUAL_MAX_DIFF_RATIO ?? "0");
 const group = process.env.REASONIX_VISUAL_GROUP ?? "all"; // all | settings | main
 const headed = process.env.REASONIX_VISUAL_HEADED === "1";
+// Fixed wall-clock for the rendered page. The demo mock seeds message
+// timestamps as `t0 - offset` with t0 = boot instant, and the session list
+// renders relative labels ("3m ago") from the same clock — with a live clock
+// the baseline drifts between runs (measured: two transcript timestamps cost
+// a 58-pixel diff). Freezing Date inside the page makes every time-derived
+// render deterministic without touching product code. Epoch is arbitrary; it
+// only fixes the deltas' rendering, so pick once and never change it (a
+// change = every timestamp-bearing baseline must be regenerated).
+const VISUAL_EPOCH = Number(process.env.REASONIX_VISUAL_EPOCH ?? 1_764_336_000_000); // 2025-11-28T12:00:00Z
+const CLOCK_FREEZE_SCRIPT = `
+  const Fixed = ${VISUAL_EPOCH};
+  const RealDate = Date;
+  class FrozenDate extends RealDate {
+    constructor(...args) {
+      if (args.length === 0) super(Fixed);
+      else super(...args);
+    }
+    static now() { return Fixed; }
+  }
+  FrozenDate.parse = RealDate.parse;
+  FrozenDate.UTC = RealDate.UTC;
+  Object.defineProperty(window, "Date", { value: FrozenDate, configurable: true, writable: true });
+`;
 
 const settle = (page, frames = 3) => page.evaluate((k) => new Promise((r) => {
   let i = 0;
@@ -77,6 +104,7 @@ async function bootToShell(browser) {
     deviceScaleFactor: 1,
   });
   const page = await context.newPage();
+  await page.addInitScript(CLOCK_FREEZE_SCRIPT);
   await page.goto(`${baseURL}/?mock=deepseek_upgrade&bench=1&platform=windows`, { waitUntil: "domcontentloaded" });
   await page.locator("textarea.composer__input:not([aria-hidden=true])").waitFor({ timeout: 30000 });
   await page.locator(".startup-splash").waitFor({ state: "detached", timeout: 20000 });

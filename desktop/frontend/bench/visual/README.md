@@ -47,7 +47,8 @@ node node_modules/playwright/cli.js show-report playwright-report-visual
 
 | 变量 | 默认 | 含义 |
 |---|---|---|
-| `REASONIX_VISUAL_MAX_DIFF_RATIO` | `0.01` | 单张截图允许的最大差异像素比例（业界惯例 0.01）。调低=更严，0=逐像素相等 |
+| `REASONIX_VISUAL_MAX_DIFF_RATIO` | `0` | 单张截图允许的最大差异像素比例。**默认逐像素严格**：红绿对照实测 12px 侧栏内边距位移仅改变 0.35% 像素（pixelmatch 口径 5,565/1.6M），业界惯例 0.01 会把它吞掉——而这类局部几何回归正是本门要拦的主面。放宽须有实测依据并登记 |
+| `REASONIX_VISUAL_EPOCH` | `1764336000000` | 页内冻结时钟的纪元毫秒（2025-11-28T12:00:00Z）。mock 消息时间戳按启动时刻播种、侧栏有「3m ago」类相对标签——墙钟一走基线就漂（实测一次 58px 差异）。页内冻结 `Date` 后所有时间派生渲染确定化，零产品码改动。**改这个值=所有含时间渲染的基线必须重生成** |
 | `REASONIX_VISUAL_GROUP` | `all` | `settings` / `main` 只跑单 pass |
 | `REASONIX_VISUAL_PORT` | `4693` | preview server 端口 |
 | `REASONIX_VISUAL_HEADED` | （空） | `1` = 开真实窗口（排障用） |
@@ -62,6 +63,7 @@ node node_modules/playwright/cli.js show-report playwright-report-visual
 | 体积 | 26-28 张 × 100-300KB ≈ 3-8MB，一次性（git 首次提交）；日常增量只有真正变化的几张 |
 | **更新流程** | 合法视觉改动（你自己改的 UI）→ 重新 build → 跑 `--update-snapshots` → **基线变更与代码改动放同一个 commit**（与 check-css-color-ratchet 的「同 commit 降基线」同款纪律） |
 | **假红（误报）治理** | 环境漂移（chromium 升级、Windows 字体渲染变化）会导致批量假红：先跑 `--update-snapshots` 确认全部差异为环境级（同批全红、diff 分布均匀），再统一刷基线并在 commit message 注明「环境漂移刷基线」。真异常（个别红、局部块状 diff）走修复流程 |
+| **动态内容冻结（已内置）** | ① 页内 `Date` 冻结（`REASONIX_VISUAL_EPOCH`，见上表）；② `toHaveScreenshot` 自带禁 CSS 动画+等连续两帧一致；③ 截图链既有 stale-frame 治理（两 pass 隔离/viewport 双切/12s settle）原样在役。验收读数：同基线容噪 0 连跑三次全绿（50.0s/50.1s/50.5s），逐像素零 diff |
 | 不入库 | `test-results/`（红测的 actual/expected/diff 工件）、`playwright-report-visual/`（html 报告）——均为单次运行产物，已在 `desktop/frontend/.gitignore` 登记 |
 | 已知软肋 | 本门比对的是 `dist` 构建产物，**dist 过期时静默比旧 UI**。靠 §2-1 的 build 纪律兜底 |
 
