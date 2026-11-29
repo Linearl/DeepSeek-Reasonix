@@ -1,7 +1,7 @@
-# 包124 release notes — v1.38.3-20261129-1252
+# 包124 release notes — v1.38.3-20261129-2033
 
 > 基线：包123（v1.38.3-20261129-0010，构建点 `4653fb2b9e`）
-> 构建点：`ab1258b5e5`+notes commit（四分支滚合+**rx 侧三支直提修正**；r1 一次过 rc=0）
+> 构建点：`ab1258b5e5`+notes commit（四分支滚合+**rx 侧三支直提修正**；r1 integrity 拦 #9518 锚漂移→tl1869 随件换代 1c9acacef0+r2 bundle 恰等触线→棘轮+1.0→**r3 rc=0**——两轮门禁真实拦截全为 rx 直提漏随件）
 > 执行线：zcode 开发线（含 zcode 新 GC 线首批后的第二条产线节奏：调研立项→拍板→实施→滚合同日内闭环）
 > <!-- claims: feat-tl1863,feat-tl1864,feat-tl1868,feat-tl1865 -->
 
