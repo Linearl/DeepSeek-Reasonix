@@ -423,6 +423,7 @@ type SettingsView struct {
 	// lab card's 数据库路径 sub-item; rendered in both views for the same
 	// permanently-off lesson).
 	ExperimentalTasklistPanel bool   `json:"experimentalTasklistPanel"`
+	ExperimentalTasklistTools bool   `json:"experimentalTasklistTools"`
 	TasklistDBPath            string `json:"tasklistDbPath"`
 	// tl1796 r2：ExperimentalAutopilotComposer 读回字段随撤开关退役——
 	// autopilot 档恒显，无键可读（tl1741 撤 Autopilot 镜像同款收场）。
@@ -821,6 +822,7 @@ type DesktopStartupSettingsView struct {
 	// lab card's 数据库路径 sub-item; rendered in both views for the same
 	// permanently-off lesson).
 	ExperimentalTasklistPanel bool   `json:"experimentalTasklistPanel"`
+	ExperimentalTasklistTools bool   `json:"experimentalTasklistTools"`
 	TasklistDBPath            string `json:"tasklistDbPath"`
 	// tl1796 r2：ExperimentalAutopilotComposer 读回字段随撤开关退役——
 	// autopilot 档恒显，无键可读（tl1741 撤 Autopilot 镜像同款收场）。
@@ -1744,6 +1746,9 @@ func (a *App) DesktopStartupSettings() (view DesktopStartupSettingsView) {
 		view.ExperimentalMimoTts = cfg.Desktop.ExperimentalMimoTts
 		// tl1746: tasklist-panel switch + db-path family key readback.
 		view.ExperimentalTasklistPanel = cfg.Desktop.ExperimentalTasklistPanel
+		// tl1746 phase 2: agent tasklist tool readback (开关写后读回——缺此行
+		// 前端永远读 undefined，开关点了弹回「无法切换」，20261129 实锤).
+		view.ExperimentalTasklistTools = cfg.Desktop.ExperimentalTasklistTools
 		view.TasklistDBPath = cfg.Desktop.TasklistDBPath
 		// Task 705: cross-session message auto-fold readback.
 		view.ExperimentalSessionCollabAutoFold = cfg.Desktop.ExperimentalSessionCollabAutoFold
@@ -2053,6 +2058,7 @@ func (a *App) Settings() SettingsView {
 		ExperimentalSessionMonitor:   cfg.Desktop.ExperimentalSessionMonitor,
 		ExperimentalSplitView:        cfg.Desktop.ExperimentalSplitView,
 		ExperimentalTasklistPanel:    cfg.Desktop.ExperimentalTasklistPanel,  // tl1746 tasklist panel switch
+		ExperimentalTasklistTools:    cfg.Desktop.ExperimentalTasklistTools,  // tl1746 phase 2 agent tasklist tool switch
 		TasklistDBPath:               cfg.Desktop.TasklistDBPath,             // tl1746 db-path family key
 		ExperimentalTrajectoryView:   cfg.Desktop.ExperimentalTrajectoryView, // task 704 trajectory view switch
 		// Task 705, readback fixed by 759: the field was mapped only in
