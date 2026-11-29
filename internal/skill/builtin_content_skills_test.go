@@ -63,6 +63,28 @@ func TestLlForkGuideRegistered(t *testing.T) {
 	}
 }
 
+// ll-tasklist-management: agent 无内置 tasklist 工具时的操作速查（含
+// 外部 agent zcode 参考面）——20261129 用户令封装内置。
+func TestLlTasklistManagementRegistered(t *testing.T) {
+	store := skill.New(skill.Options{HomeDir: t.TempDir()})
+	sk, ok := store.Read("ll-tasklist-management")
+	if !ok {
+		t.Fatal("ll-tasklist-management must be a builtin")
+	}
+	if sk.Scope != skill.ScopeBuiltin {
+		t.Fatalf("scope = %s", sk.Scope)
+	}
+	if !strings.Contains(sk.Body, "tl.py") {
+		t.Fatal("tasklist skill body missing tl.py usage")
+	}
+	if !strings.Contains(sk.Body, "verified") {
+		t.Fatal("tasklist skill body missing status semantics")
+	}
+	if !strings.Contains(sk.Body, "外部 agent") {
+		t.Fatal("tasklist skill body missing external-agent section")
+	}
+}
+
 func TestLlUpdateRegistered(t *testing.T) {
 	store := skill.New(skill.Options{HomeDir: t.TempDir()})
 	sk, ok := store.Read("ll-update")

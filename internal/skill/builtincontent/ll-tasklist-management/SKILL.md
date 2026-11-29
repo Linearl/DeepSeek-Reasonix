@@ -1,0 +1,78 @@
+---
+name: ll-tasklist-management
+description: tasklist（tl）操作速查——agent 无内置 tasklist 工具时用本技能操作任务库：子命令（add/set/show/list/search/doctor/commit）、状态语义 v2（pending→in_progress→done→verified，关闭=verified 取消=cancelled）、回写纪律与禁裸 sqlite、禁预写件号、判 done 真伪的查重三查、常见踩坑。当用户说"更新 tl / 回写任务状态 / 立项 / tl add / 查任务 / 关闭任务"或需要管理任务清单时使用。
+---
+
+# ll-tasklist-management（tasklist/tl 操作速查）
+
+> 权威全文=`docs/reasonix/tasklist/README.md`（接口与状态语义）+ workspace `AGENTS.md`「tasklist（tl）」节（回写纪律）；本技能=agent 速查层，冲突时以 README 为准。
+> 适用：宿主工具列表**没有**内置 tasklist 工具的会话；有内置工具时优先用工具。
+
+## 1. 定位与路径
+
+- **db=唯一权威源**（`docs/reasonix/tasklist/tasklist.db`）；xlsx=给人编辑的视图（`tl sync` 会用 xlsx 覆写 status，跑前想清楚）；changelog=`changelog.tsv`（`tl log` 查，进 git）。
+- **回写一律走 `tl.py`**（自带 changelog+backup）；**禁裸 sqlite3 / 自写脚本直改 db**（20261028 漂移事件：1068 条状态被打回）。改完跑 `tl.py doctor` 自检。
+- 全部命令在 `docs/reasonix/tasklist/` 目录下执行：`python scripts/tl.py <cmd>`。
+
+## 2. 子命令速查（注意：没有 `get` 和 `sql`）
+
+| 命令 | 用途 |
+|---|---|
+| `add "标题" --prio P1 --domain 领域 --body "$(cat file)"` | 立项。**prio 取值 P0-P3**（写数字 2 会被拒）；正文含 shell 反引号/长文用 `--body-file` |
+| `set <num> <status> --note "…"` | 改状态+追加备注（status 必须英文枚举）；只给 `--note` 不给 status=只补备注 |
+| `show <num>` | 看单条（**没有 `get` 子命令**） |
+| `list --status pending` / `search 关键词` | 列表/搜索 |
+| `stats` | 按状态/优先级/领域统计 |
+| `edit <num> --title/--prio/--body-file` | 改正文字段 |
+| `log` | changelog 最近 40 条 |
+| `commit -m "…"` | 提交 db+changelog 到 workspace 仓（回写后必做） |
+| `doctor` | 自检 |
+
+## 3. 状态语义 v2（全会话遵守）
+
+`pending → in_progress → done → **verified**（最终态）`
+
+- **done=做完非终态**；verified=验收通过（由用户验收升级）。
+- **「关闭/关闭吧」= verified**（不是 cancelled！用户 20261006 纠偏）；**只有「取消/不做了」才 = cancelled**。
+- **r2/r3 返修件（同域 ≥2 轮打回）升 verified 前必须复现用户原始报障路径一次**（复盘 S3：测试绿≠用户场景覆盖，1255「41/0 全绿用户实锤仍跳」判例）。
+- blocked=冻结/候前置；cancelled=不需要/被取代（附决策依据）。
+
+## 4. 禁预写件号（硬纪律）
+
+`tl add` **返回件号之前**，任何文档/note/commit 里不得写死该件号——用占位后回填（20261129 实锤：曾笔误 1856）。add 成功后拿到真实号再引用。
+
+## 5. 判 done 真伪：查重三查（派单/汇报前）
+
+tl 状态可能失真（回板 DONE≠主线已含）。三查：
+1. `git log --all --oneline --grep="tl<num>"` —— 有无 commit/merge；
+2. `ls worktrees/*<num>*` —— wt 是否存在；
+3. in_progress/pending 件：wt 内 dirty/ahead 判进度。
+
+三查通过才认 done（20261129 实锤：11 件 pending 中 6 件实为已交付）。
+
+## 6. 常见踩坑
+
+- `--prio` 别名才是 `--priority` 不认（反向：参数名就是 `--prio`）。
+- status 参数必须英文（`done/verified/…`），中文显示名只在输出层。
+- 长正文/含反引号：**必须 `--body-file`**（shell 会吞反引号）。
+- 改完提示 `tl export 刷新视图` 属正常（xlsx 视图需手动刷新）。
+- 立项正文必含 **Non-goals 段**（DP-0019）。
+- 两通道查重（DP-0020）：先 `search` 查 tl 是否已有同款，再决定补证据还是新立。
+
+## 7. 典型流程
+
+```bash
+cd docs/reasonix/tasklist
+# 立项（正文先写文件）
+python scripts/tl.py add "标题" --prio P1 --domain UI与交互 --body "$(cat /tmp/body.md)"
+# 回写
+python scripts/tl.py set <num> done --note "已装机125,验证点=…"
+python scripts/tl.py commit -m "回写 <num> done"
+```
+
+## 8. 外部 agent（zcode / Codex CLI 等）使用
+
+- **同一套接口**：外部 agent 在同机工作区直接跑 `python docs/reasonix/tasklist/scripts/tl.py …`（路径以 `global-workspace` 根为基准），子命令/状态语义/禁裸 sqlite/禁预写件号全部同样适用——本技能即为「宿主未内置 tasklist 工具」的 agent（含 zcode）提供的参考。
+- **分工惯例**：交付方（如 zcode）交付时可直接 `set done --note` 回写自己的件并 `commit`；**verified（验收）通常由验收方升级**——r2/r3 件升 verified 前仍须复现用户报障路径。
+- **跨方一致**：回写后 `git status` 确认 db+changelog 已提交，避免单方未提交造成对方 pull 冲突；note 里注明证据（commit 号/装机版本），供对方三查验真。
+
