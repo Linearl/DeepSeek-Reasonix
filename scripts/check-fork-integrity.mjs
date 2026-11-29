@@ -74,7 +74,7 @@ export const CHECKS = [
   { feature: "task 192 驻留豁免开关（store 策略）", file: "desktop/frontend/src/lib/transcriptStore.ts", patterns: ["setResidentPolicy", "shouldRetainOnSwitch", "ResidentExemptLimit", "noteResidentBudgetOver"] },
   { feature: "#9221 颜色筛选 TSX（筛选控件重构后换代：colorFilter state 过滤 + color-opt 渲染形态，renderColorFilterControl 函数已并入行内）", file: "desktop/frontend/src/components/ProjectTree.tsx", patterns: ["colorFilter", "project-tree__color-opt--on", "colorFilter.includes((node.projectColor || \"\")"] },
   { feature: "#9222 分组 TSX + 持久化（上游等价实现）", file: "desktop/frontend/src/components/ProjectTreeOrganization.tsx", patterns: ["ProjectTreeGroupRows", "useProjectTreeOrganization", "persistSessionGroupCollapsed"] },
-  { feature: "#9518 分组计数后端权威", file: "desktop/frontend/src/components/ProjectTreeOrganization.tsx", patterns: ["memberCount", "group.topicIds?.length ?? 0"] },
+  { feature: "#9518 分组计数后端权威（tl1869 换代：badge/迁移框 memberCount 改 inheritedMemberIDs 递归聚合，直直属 topicIds 形态随件退役）", file: "desktop/frontend/src/components/ProjectTreeOrganization.tsx", patterns: ["memberCount", "inheritedMemberIDs(groups, group.id)"] },
   { feature: "projectGroups 存储层", file: "desktop/frontend/src/lib/projectGroups.ts", patterns: ["loadProjectGroupCollapsed", "persistProjectGroupCollapsed", "dropProjectGroupCollapsed"] },
   // #9222 的项目级分组 UI 接线（2026-09-10 恢复）：上游的会话级分组占用了同一渲染位置，
   // 每次 merge 都要确认这四处调用点还在，而不是被上游实现悄悄顶掉。
