@@ -66,6 +66,8 @@ description: DeepSeek-Reasonix fork 开发指南——fork 定位与上游协作
 | 保存设置回弹 | applyConfigChange 的 rebuild 失败拖垮已保存值（374 方案 B：保存成功即 UI 成功） |
 | 合并后测试红 | 先基线对照归因（预存 vs 引入），预存记 REASONIX.md `## Pre-existing failures` |
 | worktree 前端炸 | 缺四件套环境（junction node_modules + wailsjs 生成物） |
+| 出包被 bridge-signatures 门拦（N drift） | 新增 App 方法后 wailsjs 过期——`cd desktop && wails generate module` 重生成（wailsjs 被 ignore 不入库，每次本地生成；tl1746 实战 2drift→978/978） |
+| boot golden 测试漂移红 | 宿主 prompt/tool 描述演进属既定漂移——`REASONIX_UPDATE_GOLDEN=1 go test ./internal/boot/ -run TestGoldenBaseline` 重生成并核 diff（tasklist 类新工具应0 混入=开关关不注册） |
 | 中文乱码 | 禁 PowerShell Set-Content；用 write_file 或 python UTF-8 |
 
 ## 7. 实验室结构、三档与生效时机（2026-10-18 任务 992 重组后）
