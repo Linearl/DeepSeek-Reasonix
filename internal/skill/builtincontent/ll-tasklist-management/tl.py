@@ -128,9 +128,60 @@ def _log_change(num, field, old, new):
 def conn(write: bool = False):
     if write:
         _tl_lock.acquire("tl.py")
+        # 1746 Q2 首任务懒创建：写路径（add/set/…）遇新目录先建——项目级
+        # tasklist 首次落任务时在 <项目根>/.reasonix/tasklist/ 自动开库；
+        # 读路径不建（不存在即报错，空库状态只由真实首建产生）。
+        parent = os.path.dirname(DB_PATH)
+        if parent and not os.path.isdir(parent):
+            os.makedirs(parent, exist_ok=True)
     c = sqlite3.connect(DB_PATH)
     c.row_factory = sqlite3.Row
+    if write and not _table_exists(c):
+        # 新库补最小 schema（CREATE IF NOT EXISTS 幂等；无 DROP——绝不动既有
+        # 数据。列集与 tasklist_db.py SCHEMA 对齐，tl.py 只读写 tasks 表）。
+        c.executescript(_MIN_SCHEMA)
+        c.commit()
     return c
+
+
+def _table_exists(c) -> bool:
+    row = c.execute(
+        "SELECT name FROM sqlite_master WHERE type='table' AND name='tasks'"
+    ).fetchone()
+    return row is not None
+
+
+_MIN_SCHEMA = """
+CREATE TABLE IF NOT EXISTS tasks (
+  num             INTEGER PRIMARY KEY,
+  title           TEXT NOT NULL,
+  status          TEXT NOT NULL,
+  domain          TEXT,
+  priority        TEXT,
+  prio_mark       TEXT,
+  created_at      TEXT,
+  done_at         TEXT,
+  leftover        TEXT,
+  watching_since  TEXT,
+  watch_days      INTEGER,
+  watch_until     TEXT,
+  block_reason    TEXT,
+  group_tag       TEXT,
+  deps            TEXT,
+  upstream_ref    TEXT,
+  commit_ref      TEXT,
+  report_path     TEXT,
+  is_experimental INTEGER DEFAULT 0,
+  source_file     TEXT,
+  line            INTEGER,
+  dup_files       TEXT,
+  body            TEXT,
+  scanned_at      TEXT
+);
+CREATE INDEX IF NOT EXISTS idx_status ON tasks(status);
+CREATE INDEX IF NOT EXISTS idx_domain ON tasks(domain);
+CREATE INDEX IF NOT EXISTS idx_prio   ON tasks(priority);
+"""
 
 
 def close(c, write: bool = False):
