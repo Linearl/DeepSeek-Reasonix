@@ -1,7 +1,7 @@
-# 包124 release notes — v1.38.3-20261129-1251
+# 包124 release notes — v1.38.3-20261129-1252
 
 > 基线：包123（v1.38.3-20261129-0010，构建点 `4653fb2b9e`）
-> 构建点：`bb830e21c9`（main-v2-stable；四分支滚合全推讫；r1 门禁预核验=三绿+ancestry 干净）
+> 构建点：`bb830e21c9`+notes commit（四分支滚合全推讫；**r1 一次过 rc=0**，integrity+ancestry 门全过）
 > 执行线：zcode 开发线（含 zcode 新 GC 线首批后的第二条产线节奏：调研立项→拍板→实施→滚合同日内闭环）
 > <!-- claims: feat-tl1863,feat-tl1864,feat-tl1868,feat-tl1865 -->
 
