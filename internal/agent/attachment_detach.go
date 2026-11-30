@@ -137,10 +137,11 @@ func IsAttachmentRef(s string) bool {
 // detachedCopy is the write-site adapter: private copy + conditional detach
 // (gate off = pure copy, byte-identical to pre-tl1875 behavior). Every event
 // record that carries messages funnels through it — transcript/events 同源
-// 一处剥离双受益.
-func detachedCopy(msgs []provider.Message) []provider.Message {
+// 一处剥离双受益. tl1896 root 参：落盘路径按会话 workspace 绝对路径解析
+//（原 "." 相对进程 cwd，跨路径时引用悬空）；fold 临时副本不落盘传 "." 即可。
+func detachedCopy(msgs []provider.Message, root string) []provider.Message {
 	cp := append([]provider.Message(nil), msgs...)
-	detachDataURLs(cp, ".")
+	detachDataURLs(cp, root)
 	return cp
 }
 

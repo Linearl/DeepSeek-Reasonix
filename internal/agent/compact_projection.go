@@ -457,7 +457,8 @@ func (a *Agent) prepareVisibleCompression(ctx context.Context, trigger string, f
 	// tl1875 fold 前剥离：折叠域内 >256KiB 的附件 data URL 临时转引用——
 	// 摘要请求不再携带 60MB 级附件（tl1770「fold 对附件生效」主诉）；gate 关
 	// = 纯副本行为不变。折叠域随后被摘要替换，引用不外泄出投影。
-	fold = detachedCopy(fold)
+	// tl1896：fold 副本仅进摘要请求不落盘，root 传 "."（无持久化悬空问题）。
+	fold = detachedCopy(fold, ".")
 	if a.svc.hooks != nil {
 		if hookInstructions := a.svc.hooks.PreCompact(ctx, trigger); hookInstructions != "" {
 			if instructions != "" {
