@@ -27,11 +27,15 @@
    ```
    装到仓内 `.pw-browsers/`（已 gitignore，约 200MB；与 bench 其余浏览器测试同一目录约定）。CI 已有同款安装步骤（ci.yml `Install browser runtimes`）。
 
-## 3. 跑法（三步）
+## 3. 跑法（三步 + 首装检查）
 
 都在 `desktop/frontend/` 目录下执行：
 
 ```bash
+# ⓪ 首装检查（.pw-browsers 被摘/新机首跑必做——否则撞 playwright exe 不存在，
+#    tl1881 实测闭环；已装会秒过）
+[ -d .pw-browsers ] || PLAYWRIGHT_BROWSERS_PATH=.pw-browsers node node_modules/playwright/cli.js install chromium
+
 # ① 首跑 / 合法视觉改动后刷基线（--update-snapshots = 重写基线并全绿）
 pnpm test:visual -- --update-snapshots
 # 等价展开：node node_modules/playwright/cli.js test -c bench/visual/playwright.config.mjs --update-snapshots

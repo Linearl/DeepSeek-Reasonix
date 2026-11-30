@@ -45399,7 +45399,9 @@ button.statusbar__mcp:focus-visible {
 .screenshot-overlay__count {
   min-width: 18px;
   padding: 0 4px;
-  border-radius: 9px;
+  /* tl1881：9px 独立字面量收口到 --radius 主档（tl1863 归一后主档 8px），
+     消费面随定义面扫净。 */
+  border-radius: var(--radius-md, 8px);
   background: color-mix(in srgb, var(--fg) 15%, transparent);
   color: var(--fg);
   font: 11px/18px system-ui, sans-serif;
