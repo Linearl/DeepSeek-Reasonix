@@ -231,7 +231,10 @@ func seedPriorRead(t *testing.T, a *Agent, path string) {
 	a.recordModelTextObservationValue(obs)
 }
 
-func TestReadEvidenceBlockClearsOnlyAfterPreviousRoundDelivery(t *testing.T) {
+// tl1892 state gate: a read recorded earlier in this same round clears the
+// requirement immediately — there is no previous-round delivery wait left on
+// this face (the execution-time gate reads the live ledger).
+func TestReadEvidenceBlockClearsOnSameRoundRead(t *testing.T) {
 	w := evidenceWriter{target: tool.EvidenceTargetInfo{Path: "/w/a", Ranges: []tool.ReadRange{{Start: 0, End: 1}}, Hashes: hashesFor("alpha")}}
 	a, ledger := newEvidenceAgent(t, w, true)
 	a.svc.tools.Add(undeclaredWriter{name: "bash"})
@@ -241,8 +244,8 @@ func TestReadEvidenceBlockClearsOnlyAfterPreviousRoundDelivery(t *testing.T) {
 	boundary := ledger.ObservationBoundary()
 	ledger.RecordTextObservation(evidence.TextObservation{Path: "/w/a", StartLine: 1, LineHashes: hashesFor("alpha")})
 	plan := &toolCallPlan{call: provider.ToolCall{Name: "bash", Arguments: `{"command":"echo changed > /w/a"}`}}
-	if _, blocked := a.applyEvidenceGates(withObservationBoundary(context.Background(), boundary), plan); !blocked {
-		t.Fatal("same-batch read cleared the requirement")
+	if _, blocked := a.applyEvidenceGates(withObservationBoundary(context.Background(), boundary), plan); blocked {
+		t.Fatal("same-batch read must clear the requirement (tl1892)")
 	}
 	if out, blocked := a.applyEvidenceGates(context.Background(), plan); blocked {
 		t.Fatalf("completed earlier read did not clear the requirement: %s", out.output)
@@ -252,7 +255,10 @@ func TestReadEvidenceBlockClearsOnlyAfterPreviousRoundDelivery(t *testing.T) {
 	}
 }
 
-func TestReadPipelineEditsRequirePreviousRound(t *testing.T) {
+// tl1892 state gate: a read in the same batch pays for the edit exactly like
+// a read from a previous round — both shapes must write (the loop keeps both
+// paths covered under the one verdict).
+func TestReadPipelineEditsCountSameRoundReads(t *testing.T) {
 	for _, sameBatch := range []bool{true, false} {
 		t.Run(fmt.Sprint(sameBatch), func(t *testing.T) {
 			path := makeShortPagedReadFixture(t, "edit.txt", 3, 2, "alpha")
@@ -260,7 +266,7 @@ func TestReadPipelineEditsRequirePreviousRound(t *testing.T) {
 			edit := toolCallChunk("edit", "edit_file", fmt.Sprintf(`{"path":%q,"old_string":"alpha","new_string":"beta"}`, path))
 			turns := [][]provider.Chunk{{read, {Type: provider.ChunkDone}}, {edit, {Type: provider.ChunkDone}}, textTurn("Finished the attempt.")}
 			if sameBatch {
-				turns = [][]provider.Chunk{{read, edit, {Type: provider.ChunkDone}}, textTurn("The edit needs a previous read.")}
+				turns = [][]provider.Chunk{{read, edit, {Type: provider.ChunkDone}}, textTurn("The edit needs a read.")}
 			}
 			writer, ok := tool.LookupBuiltin("edit_file")
 			if !ok {
@@ -273,8 +279,8 @@ func TestReadPipelineEditsRequirePreviousRound(t *testing.T) {
 				t.Fatal(err)
 			}
 			got, _ := os.ReadFile(path)
-			if strings.Contains(string(got), "beta") == sameBatch {
-				t.Fatalf("wrong write outcome (sameBatch=%v): %q %s", sameBatch, got, toolResultByID(a.Session(), "edit"))
+			if !strings.Contains(string(got), "beta") {
+				t.Fatalf("the edit must apply under the state gate (sameBatch=%v): %q %s", sameBatch, got, toolResultByID(a.Session(), "edit"))
 			}
 		})
 	}

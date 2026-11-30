@@ -1608,8 +1608,9 @@ func (a *Agent) partitionFoldForProjection(region []provider.Message) (kept, fol
 // much NEW verbatim content the [head:start] region would fold (previous
 // digests merge into the new digest and yield no view benefit, so they do not
 // count), and the billed size of the view the round would shrink. The region
-// boundary must already carry the tl1587 segment cap — that cap is where the
-// 20261119 collapse lives.
+// boundary is the same maximumSafe fold point the execution uses (tl1892's
+// predecessor tl1889 made gate and execution share one planner; the tl1587
+// segment cap this comment once pinned is retired).
 func (a *Agent) roundFoldYield(msgs []provider.Message, head, start int, carriers map[int]bool) (yieldTokens, sourceTokens int) {
 	_, fold, _ := a.partitionFoldForProjectionAt(msgs[head:start], head, carriers)
 	fresh := make([]provider.Message, 0, len(fold))

@@ -145,7 +145,9 @@ func TestEvidenceGateNeverStitchesAcrossSnapshots(t *testing.T) {
 	}
 }
 
-func TestEvidenceGateIgnoresSameBatchReads(t *testing.T) {
+// tl1892 state gate: a read recorded earlier in this same batch counts as
+// valid evidence — no round/batch variable remains on this face.
+func TestEvidenceGateCountsSameBatchReads(t *testing.T) {
 	writer := evidenceWriter{target: tool.EvidenceTargetInfo{
 		Path: "/w/a.go", WholeFile: true, Hashes: hashesFor("alpha"),
 	}}
@@ -157,8 +159,8 @@ func TestEvidenceGateIgnoresSameBatchReads(t *testing.T) {
 	ctx := withObservationBoundary(context.Background(), boundary)
 
 	plan := &toolCallPlan{call: provider.ToolCall{Name: "write_file", Arguments: `{"path":"/w/a.go"}`}}
-	if out, blocked := a.applyEvidenceGates(ctx, plan); !blocked {
-		t.Fatalf("a read from the same batch must not count: %+v", out)
+	if out, blocked := a.applyEvidenceGates(ctx, plan); blocked {
+		t.Fatalf("a read from the same batch must count (tl1892 state gate): %+v", out)
 	}
 }
 

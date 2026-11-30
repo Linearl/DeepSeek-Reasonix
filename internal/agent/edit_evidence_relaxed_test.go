@@ -41,12 +41,11 @@ func relaxedEvidenceRound(t *testing.T, a *Agent, calls []provider.ToolCall) []s
 	return b.results
 }
 
-// TestRelaxedGateCountsSameBatchRead pins scenario 1 (task 789): with the
-// relaxed switch on, a read that already completed earlier in the same
-// provider batch satisfies the write evidence check. The strict counterpart —
-// the same ledger state with the switch off — stays blocked, so the switch
-// itself is the only difference between the two verdicts.
-func TestRelaxedGateCountsSameBatchRead(t *testing.T) {
+// TestStateGateCountsSameBatchRead pins tl1892: evidence is state-gated —
+// a read recorded earlier in this same batch counts as valid evidence
+// regardless of the task-789 switch (which now only controls the shell-write
+// downgrade in blockUndeclaredWriter).
+func TestStateGateCountsSameBatchRead(t *testing.T) {
 	writer := evidenceWriter{target: tool.EvidenceTargetInfo{
 		Path: "/w/a.go", WholeFile: true, Hashes: hashesFor("alpha"),
 	}}
@@ -59,17 +58,19 @@ func TestRelaxedGateCountsSameBatchRead(t *testing.T) {
 
 	plan := &toolCallPlan{call: provider.ToolCall{Name: "write_file", Arguments: `{"path":"/w/a.go"}`}}
 	if out, blocked := a.applyEvidenceGates(ctx, plan); blocked {
-		t.Fatalf("relaxed mode: a completed same-batch read must count as evidence: %+v", out)
+		t.Fatalf("state gate: a completed same-batch read must count as evidence: %+v", out)
 	}
 
+	// tl1892: the switch no longer changes this verdict — off counts too
+	// (the boundary reads the live ledger, ignoring any frozen ctx value).
 	b, strictLedger := newRelaxedEvidenceAgent(t, false, writer)
 	boundary = strictLedger.ObservationBoundary()
 	strictLedger.RecordTextObservation(evidence.TextObservation{
 		Path: "/w/a.go", StartLine: 1, Snapshot: "ss2:1", LineHashes: hashesFor("alpha"),
 	})
 	plan = &toolCallPlan{call: provider.ToolCall{Name: "write_file", Arguments: `{"path":"/w/a.go"}`}}
-	if out, blocked := b.applyEvidenceGates(withObservationBoundary(context.Background(), boundary), plan); !blocked {
-		t.Fatalf("strict mode must keep ignoring the same-batch read (byte-identical baseline): %+v", out)
+	if out, blocked := b.applyEvidenceGates(withObservationBoundary(context.Background(), boundary), plan); blocked {
+		t.Fatalf("state gate with the switch off must count the same-batch read (tl1892): %+v", out)
 	}
 }
 
@@ -125,31 +126,30 @@ func TestRelaxedGateDoesNotBlockShellWrite(t *testing.T) {
 	}
 }
 
-// TestRelaxedPreflightLeavesTheVerdictToExecution pins the batch-face change:
-// strict mode reports the missing evidence before anything runs; relaxed mode
-// defers to the execution-time gate, where a same-batch read that already ran
-// can pay for the write.
-func TestRelaxedPreflightLeavesTheVerdictToExecution(t *testing.T) {
+// TestStateGatePreflightNeverVerdicts pins the batch-face change (tl1892):
+// preflight only reconciles and memoizes; every verdict lives at the
+// execution-time gate, regardless of the task-789 switch.
+func TestStateGatePreflightNeverVerdicts(t *testing.T) {
 	writer := evidenceWriter{target: tool.EvidenceTargetInfo{
 		Path: "/w/a.go", WholeFile: true, Hashes: hashesFor("alpha"),
 	}}
 	relaxed, _ := newRelaxedEvidenceAgent(t, true, writer)
 	calls := []provider.ToolCall{{ID: "c1", Name: "write_file", Arguments: `{"path":"/w/a.go"}`}}
 	if blocked := relaxed.preflightEvidenceBatch(context.Background(), calls); len(blocked) != 0 {
-		t.Fatalf("relaxed preflight must not hard-block: %v", blocked)
+		t.Fatalf("state gate preflight must not hard-block: %v", blocked)
 	}
 
+	// tl1892: switch off behaves the same — no batch-face verdict.
 	strict, _ := newRelaxedEvidenceAgent(t, false, writer)
-	if blocked := strict.preflightEvidenceBatch(context.Background(), calls); len(blocked) != 1 {
-		t.Fatalf("strict preflight must keep blocking before the batch runs: %v", blocked)
+	if blocked := strict.preflightEvidenceBatch(context.Background(), calls); len(blocked) != 0 {
+		t.Fatalf("state gate preflight with the switch off must not hard-block either: %v", blocked)
 	}
 }
 
-// TestRelaxedGateSameBatchReadPaysForEdit is the end-to-end scenario 1: one
-// provider batch [read_file, edit_file]. Relaxed mode lets the read that ran
-// earlier in the batch pay for the edit; strict mode blocks the edit before it
-// starts (the pre-789 baseline) and leaves the file untouched.
-func TestRelaxedGateSameBatchReadPaysForEdit(t *testing.T) {
+// TestStateGateSameBatchReadPaysForEdit is the end-to-end tl1892 scenario:
+// one provider batch [read_file, edit_file] — the read that ran earlier in
+// the batch pays for the edit regardless of the task-789 switch.
+func TestStateGateSameBatchReadPaysForEdit(t *testing.T) {
 	build := func(relaxed bool) (*Agent, string) {
 		path := filepath.Join(t.TempDir(), "script.sh")
 		if err := os.WriteFile(path, []byte("alpha\nbeta\ngamma\n"), 0o600); err != nil {
@@ -181,29 +181,18 @@ func TestRelaxedGateSameBatchReadPaysForEdit(t *testing.T) {
 		}
 	}
 
-	a, path := build(true)
-	results := relaxedEvidenceRound(t, a, args(path))
-	if strings.Contains(results[1], "blocked") {
-		t.Fatalf("relaxed mode: the same-batch read must pay for the edit: %q", results[1])
-	}
-	content, err := os.ReadFile(path)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if string(content) != "alpha\nchanged\ngamma\n" {
-		t.Fatalf("relaxed mode: the edit must have applied, file = %q", content)
-	}
-
-	b, strictPath := build(false)
-	results = relaxedEvidenceRound(t, b, args(strictPath))
-	if !strings.Contains(results[1], "evidence required") {
-		t.Fatalf("strict mode: the edit must stay blocked before it starts (baseline): %q", results[1])
-	}
-	content, err = os.ReadFile(strictPath)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if string(content) != "alpha\nbeta\ngamma\n" {
-		t.Fatalf("strict mode: the file must stay untouched, file = %q", content)
+	for _, relaxed := range []bool{true, false} {
+		a, path := build(relaxed)
+		results := relaxedEvidenceRound(t, a, args(path))
+		if strings.Contains(results[1], "blocked") {
+			t.Fatalf("state gate (relaxed=%v): the same-batch read must pay for the edit: %q", relaxed, results[1])
+		}
+		content, err := os.ReadFile(path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if string(content) != "alpha\nchanged\ngamma\n" {
+			t.Fatalf("state gate (relaxed=%v): the edit must have applied, file = %q", relaxed, content)
+		}
 	}
 }

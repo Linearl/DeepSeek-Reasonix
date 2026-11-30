@@ -199,52 +199,48 @@ func TestPagedReadEnvelopeKeepsPagingStateUnderCitation(t *testing.T) {
 	}
 }
 
-// TestSameRoundReadRejectionGuidesNextRoundCitation pins the tl1762 recovery
-// copy: the two shapes a model actually hits must each name the way out — the
-// same-round trap (read and edit in one batch) must say the round has to end
-// before the read counts, and an unresolvable token must point at the literal
-// [source_token ...] line the host prints.
-func TestSameRoundReadRejectionGuidesNextRoundCitation(t *testing.T) {
+// TestSameRoundReadPaysForEditStateGate pins the tl1892 state gate: a read
+// recorded earlier in this same round pays for the edit (no round/batch
+// variable remains), while an unresolvable source_token still points at the
+// literal [source_token ...] line the host prints (tl1762 contract intact).
+func TestSameRoundReadPaysForEditStateGate(t *testing.T) {
 	a, path := newSourceTokenGateAgent(t)
 	read, err := json.Marshal(map[string]any{"path": path})
 	if err != nil {
 		t.Fatal(err)
 	}
+	// old_string mode needs no source_token citation (line_range does — that
+	// is the edit_file tool's own contract, independent of the tl1892 state
+	// gate), so it is the shape that pins same-round evidence end to end.
 	editNoToken, err := json.Marshal(map[string]any{
-		"path": path, "line_range": "2-2", "new_string": "changed", "anchor_head": "beta",
+		"path": path, "old_string": "beta", "new_string": "changed",
 	})
 	if err != nil {
 		t.Fatal(err)
 	}
-	// Same batch [read, edit]: the fresh read cannot pay for the edit — the
-	// rejection must tell the model the round has to end first, not just
-	// restate the rule it already tripped over.
+	// Same round [read, edit]: the fresh read pays for the edit (tl1892
+	// state gate) — the file must change, with no rejection.
 	results := relaxedEvidenceRound(t, a, []provider.ToolCall{
 		{ID: "r1", Name: "read_file", Arguments: string(read)},
 		{ID: "e1", Name: "edit_file", Arguments: string(editNoToken)},
 	})
-	for _, want := range []string{
-		"reads from the same batch do not count",
-		"a read issued in this same round does not either",
-		"end this round",
-		"cite the source_token that read prints",
-	} {
-		if !strings.Contains(results[1], want) {
-			t.Fatalf("same-round rejection must guide the way out (%q): %q", want, results[1])
-		}
+	if strings.Contains(results[1], "evidence required") || strings.Contains(results[1], "blocked") {
+		t.Fatalf("state gate: a same-round read must pay for the edit: %q", results[1])
 	}
 	content, err := os.ReadFile(path)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if string(content) != "alpha\nbeta\ngamma\n" {
-		t.Fatalf("the blocked edit must leave the file untouched, file = %q", content)
+	if string(content) != "alpha\nchanged\ngamma\n" {
+		t.Fatalf("the same-round edit must have applied, file = %q, results[1] = %q", content, results[1])
 	}
 
-	// A token that resolves to nothing must point at the printed line.
+	// A token that resolves to nothing must point at the printed line. Line 1
+	// is untouched by the edit above, so the anchor check passes and the
+	// rejection comes from the unknown token itself.
 	editFabricated, err := json.Marshal(map[string]any{
-		"path": path, "line_range": "2-2", "new_string": "changed",
-		"anchor_head": "beta", "source_token": "r_made_up",
+		"path": path, "line_range": "1-1", "new_string": "changed",
+		"anchor_head": "alpha", "source_token": "r_made_up",
 	})
 	if err != nil {
 		t.Fatal(err)

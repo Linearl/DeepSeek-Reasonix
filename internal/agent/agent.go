@@ -1980,12 +1980,13 @@ type Options struct {
 	// ReadPipeline carries the internal read-pipeline rollout switches; both are
 	// off by default, fixed per run, and never enter provider bytes.
 	ReadPipeline ReadPipelineOptions
-	// EditEvidenceRelaxed lights the task-789 relaxed edit evidence gate:
-	// a read that already completed earlier in the same provider batch counts
-	// as valid edit evidence, and an outstanding read requirement no longer
-	// hard-blocks bash/shell writes (downgraded to a host-side warning). Off
-	// by default (铁律 2); off keeps every gate verdict byte-identical to the
-	// pre-789 baseline. Fixed for the run; never enters provider bytes.
+	// EditEvidenceRelaxed lights the task-789 relaxed shell-write downgrade:
+	// an outstanding read requirement no longer hard-blocks bash/shell writes
+	// (downgraded to a host-side warning). tl1892 narrowed this switch — the
+	// edit evidence face is now an unconditional state gate (same-round reads
+	// count regardless of this switch); only the bash/shell downgrade remains
+	// switch-controlled. Off by default (铁律 2). Fixed for the run; never
+	// enters provider bytes.
 	EditEvidenceRelaxed bool
 	// MultiEditErrorDetail lights the tl-1218 ① evidence error-detail face:
 	// evidence-class blocks append the current on-disk content of the

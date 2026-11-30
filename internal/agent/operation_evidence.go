@@ -46,18 +46,17 @@ type evidenceCheck struct {
 const maxEvidenceReadPages = 16
 
 // evidenceObservationBoundary returns the observation boundary the write
-// evidence checks run against. Strict mode (the default) returns the frozen
-// batch boundary, so a read from the same provider batch never counts — the
-// pre-789 baseline, byte for byte. Relaxed mode (task 789) widens the check to
-// the ledger's current sequence, so a read that already completed earlier in
-// this same batch counts as valid evidence; a read the model has not received
-// yet (later in the batch) still cannot pay for an earlier write.
+// evidence checks run against. tl1892 (20261130 user拍板): state gate — the
+// check reads the ledger's CURRENT sequence, so a read recorded earlier in
+// this same turn counts as valid evidence; there is no round/batch variable
+// left on this face. The task-789 relaxed switch keeps controlling only the
+// shell-write downgrade (blockUndeclaredWriter), not this boundary.
+// Anchor/read-delivery faces keep their own frozen boundaries untouched
+// (tl1892 non-goal: source_token contract stays tl1762).
+// Trust note: task-789 relaxed already counted same-batch reads behind its
+// switch with no trust incident; tl1892 makes that the default state gate.
 func (a *Agent) evidenceObservationBoundary(ctx context.Context) uint64 {
-	frozen := observationBoundary(ctx, a.task.ledger.ObservationBoundary())
-	if a.editEvidenceRelaxed {
-		return a.task.ledger.ObservationBoundary()
-	}
-	return frozen
+	return a.task.ledger.ObservationBoundary()
 }
 
 // checkOperationEvidence asks the real writer what it is about to replace and
@@ -139,7 +138,7 @@ func (a *Agent) checkOperationEvidence(ctx context.Context, call provider.ToolCa
 		// read the file in THIS round, retried immediately, and burned the
 		// retry budget on a rejection that will not lift until the round ends.
 		// Name the trap and the way out instead of restating the rule.
-		check.Recovery = fmt.Sprintf("read %s in a previous provider round, then retry; reads from the same batch do not count — a read issued in this same round does not either: end this round, then re-send the same edit and cite the source_token that read prints", info.Path)
+		check.Recovery = fmt.Sprintf("read %s first, then retry — evidence is state-gated (tl1892): a read recorded earlier in this turn counts while the file is unchanged; stale or missing reads still block", info.Path)
 		return check
 	}
 	if satisfied, missing := evidenceCoversTarget(observations, info); satisfied {
@@ -663,13 +662,13 @@ func (a *Agent) rebuildAuthorized(path string) bool {
 	return slices.Contains(a.turn.constraints.RebuildPaths, filepath.Clean(path))
 }
 
-// preflightEvidenceBatch evaluates every writer's declared evidence once for
-// the batch. A blocked call is reported without ever starting, so a batch that
-// mixes a read with a write cannot let the read pay for the write. Relaxed
-// mode (task 789) keeps the reconciliation and the memo but skips the verdict:
-// interception moves to the execution-time gate, where a read that already ran
-// earlier in this same batch can pay for the write — a batch without such a
-// read is still blocked there, with the identical diagnostic.
+// preflightEvidenceBatch reconciles every writer's declared evidence once for
+// the batch and memoizes the check. tl1892 state gate: it never verdicts —
+// interception moved entirely to the execution-time gate, where a read that
+// already ran earlier in this same batch is on the live ledger and counts;
+// a batch without such a read is still blocked there, with the identical
+// diagnostic. (Task-789 relaxed did this behind its switch; tl1892 makes it
+// unconditional.)
 func (a *Agent) preflightEvidenceBatch(ctx context.Context, calls []provider.ToolCall) map[int]toolOutcome {
 	blocked := map[int]toolOutcome{}
 	if a == nil || !a.reads.gates || a.task.ledger == nil || a.svc.tools == nil {
@@ -677,7 +676,7 @@ func (a *Agent) preflightEvidenceBatch(ctx context.Context, calls []provider.Too
 	}
 	boundary := a.evidenceObservationBoundary(ctx)
 	a.outstandingReadEvidence(ctx, boundary)
-	for i, call := range calls {
+	for _, call := range calls {
 		resolved, _, ambiguous := a.svc.tools.ResolveCall(call.Name)
 		if resolved == nil || len(ambiguous) > 0 || resolved.ReadOnly() {
 			continue
@@ -688,14 +687,7 @@ func (a *Agent) preflightEvidenceBatch(ctx context.Context, calls []provider.Too
 		}
 		check := a.checkOperationEvidence(ctx, call, resolved, boundary)
 		a.turn.evidenceBlocked.memoCheck(call, boundary, check)
-		if !check.Supported || check.Satisfied || check.NativeError != nil {
-			continue
-		}
-		if a.editEvidenceRelaxed {
-			continue
-		}
-		a.turn.evidenceBlocked.record(check, call, boundary)
-		blocked[i] = a.blockedEvidenceOutcome(ctx, check, call)
+		// tl1892 state gate: no verdict here — see the function comment.
 	}
 	return blocked
 }
