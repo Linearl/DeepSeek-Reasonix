@@ -4145,6 +4145,13 @@ a[href] {
   box-shadow: 0 18px 60px color-mix(in srgb, var(--shadow-color) 45%, transparent);
   overflow: hidden;
 }
+/* tl1886 D-1：lab-pick 弹窗遮罩修饰（modal-backdrop 基类之上确保层级与
+   可点关——缺定义时白名单占位且遮罩行为依赖裸基类，误操作风险面）。 */
+.lab-pick-dialog__backdrop {
+  z-index: 1200;
+  background: color-mix(in srgb, var(--scrim-color) 62%, transparent);
+  pointer-events: auto;
+}
 .lab-pick-dialog__bar {
   display: flex;
   align-items: center;
@@ -7205,6 +7212,29 @@ button.reasoning-summary:focus-visible {
 }
 .md-status-list {
   display: none;
+}
+/* tl1886 D-2：status-list 子类补齐（容器默认隐藏但 JSX 引用在案——显示态
+   由父级 display 切换时子类必须有真实布局）。 */
+.md-status-list__item {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-size: var(--text-sm);
+  line-height: 1.6;
+  color: var(--fg-dim);
+}
+.md-status-list__dot {
+  flex: none;
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: var(--accent);
+}
+.md-status-list__text {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 /* ── code (editor seam fallback) ─────────────────────────────────────────── */
@@ -21397,6 +21427,15 @@ button.statusbar__mcp:focus-visible {
 }
 .lab-subitem__ops .settings-actions {
   margin: 0;
+}
+/* tl1886 D-2：settings-actions 定义补齐（Dag 备份/迁移与本地服务页 6 处
+   引用的按钮行容器此前无定义——按钮靠 .btn 自身样式，行布局缺失）。 */
+.settings-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  margin-top: 10px;
 }
 .lab-subitem__ops .settings-field__hint-line {
   white-space: normal;
