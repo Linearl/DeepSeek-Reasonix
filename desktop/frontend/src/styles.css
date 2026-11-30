@@ -46611,6 +46611,30 @@ button.statusbar__mcp:focus-visible {
   outline: 2px solid var(--accent-soft);
   outline-offset: -1px;
 }
+/* tl1874 ③：全仓裸 select 作用域补丁（20261130 系统扫描 16 处 select：
+   5 有类已核 CSS、4 裸补此、structured-form-control 在 MCPInteractionCard.css
+   已核）。统一 __filter 观感（边框/圆角/背景/字号），作用域限定容器防牵连。 */
+.collab-inbox-panel__maint select,
+.agent-import__policy select,
+.taskmonitor__filters select,
+.set-gates__item select {
+  padding: 4px 8px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  background: var(--bg);
+  color: var(--fg);
+  font-size: var(--text-sm);
+  font-family: inherit;
+  cursor: pointer;
+  transition: border-color 0.12s, background 0.12s;
+}
+.collab-inbox-panel__maint select:focus-visible,
+.agent-import__policy select:focus-visible,
+.taskmonitor__filters select:focus-visible,
+.set-gates__item select:focus-visible {
+  outline: 2px solid var(--accent-soft);
+  outline-offset: -1px;
+}
 .tlpanel__search {
   flex: 1 1 180px;
   min-width: 140px;
