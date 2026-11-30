@@ -277,24 +277,8 @@ function TasklistPanelLabPane({ s, busy, apply }: { s: SettingsView; busy: boole
   const draftPath = pathDraft ?? savedPath;
   return (
     <>
-      {/* tl1875：附件 base64 剥离开关（存储组·未稳定·boot 快照）。 */}
-      <SettingsField testId="lab-toggle-attachmentDetach" label={<>
-        {t("settings.attachmentDetach")}
-        <TierBadge tier={EXPERIMENT_FEATURE_TIERS.attachmentDetach} translator={t} />
-      </>} hint={t("settings.attachmentDetachHint")} icon={<Folder size={18} />}>
-        <SettingsOptions layout="field" className="set-seg">
-          {[false, true].map((on) => (
-            <button
-              key={String(on)}
-              className={`set-seg__btn${Boolean(s.experimentalAttachmentDetach) === on ? " set-seg__btn--on" : ""}`}
-              disabled={busy}
-              onClick={() => void apply(() => app.SetExperimentalAttachmentDetach(on))}
-            >
-              {t(on ? "settings.attachmentDetach.on" : "settings.attachmentDetach.off")}
-            </button>
-          ))}
-        </SettingsOptions>
-      </SettingsField>
+      {/* tl1875：附件 base64 剥离开关已迁出本 pane——归位存储组独立卡
+          （selected === "attachmentDetach"，20261130 归位修复）。 */}
       <SettingsField testId="lab-toggle-tasklistDbPath" label={t("settings.tasklistPanel.dbPath")} hint={t("settings.tasklistPanel.dbPathHint")} icon={<Folder size={18} />} stacked>
         <input
           type="text"
@@ -1037,6 +1021,28 @@ const [selected, setSelected] = useState<ExperimentFeatureId>("autopilot");
               注册表；只读红线说明行常驻）。 */}
           {selected === "tasklistPanel" && (
             <TasklistPanelLabPane s={s} busy={busy} apply={apply} />
+          )}
+          {/* tl1875：附件 base64 剥离卡（存储组·未稳定·boot 快照）——20261130
+              归位修复：原误挂 TasklistPanelLabPane 且卡排 observability 组、
+              未登记 LAB_PANE_IDS 触发整份回退（双错），现独立卡入存储组。 */}
+          {selected === "attachmentDetach" && (
+            <SettingsField testId="lab-toggle-attachmentDetach" label={<>
+              {t("settings.attachmentDetach")}
+              <TierBadge tier={EXPERIMENT_FEATURE_TIERS.attachmentDetach} translator={t} />
+            </>} hint={t("settings.attachmentDetachHint")} icon={<Folder size={18} />}>
+              <SettingsOptions layout="field" className="set-seg">
+                {[false, true].map((on) => (
+                  <button
+                    key={String(on)}
+                    className={`set-seg__btn${Boolean(s.experimentalAttachmentDetach) === on ? " set-seg__btn--on" : ""}`}
+                    disabled={busy}
+                    onClick={() => void apply(() => app.SetExperimentalAttachmentDetach(on))}
+                  >
+                    {t(on ? "settings.attachmentDetach.on" : "settings.attachmentDetach.off")}
+                  </button>
+                ))}
+              </SettingsOptions>
+            </SettingsField>
           )}
           {/* tl1287：dagMigration 独立 pane 退役——动作卡转正进会话存储卡
               （sessionStore 分支内），不再占实验室 rail。 */}

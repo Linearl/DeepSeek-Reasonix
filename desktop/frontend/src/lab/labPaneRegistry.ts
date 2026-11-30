@@ -144,6 +144,9 @@ export type ExperimentFeatureId =
   // 同款「专用 pane 超出通用参数渲染器」先例）；路径字段仍走 labParamFields
   // 注册表读写。
   | "tasklistPanel"
+  // tl1875：附件 base64 剥离卡（存储组独立卡；未稳定，键
+  // experimental_attachment_detach；20261130 归位——原未登记触发整份回退）。
+  | "attachmentDetach"
   // 任务 783：「用量监测」合并卡（可观测性组）——GLM Plan 用量 + OpenCode
   // Go 用量（opencodeGoUsage 独立 pane 并入此卡，742 先例）。
   | "usageMonitoring";
@@ -190,6 +193,8 @@ export const LAB_PANE_IDS: ReadonlySet<string> = new Set([
   "inputSelection",
   "usageMonitoring",
   "updateFeedback",
+  // tl1875：附件剥离卡入白名单（存储组；原未登记致整份回退，20261130 修复）。
+  "attachmentDetach",
   // tl1309 卡②：monitoring 独立 pane 退役——「运行可观测」合并卡成员行
   // （961 先例）；容器 id 入表。
   "runtimeObservability",

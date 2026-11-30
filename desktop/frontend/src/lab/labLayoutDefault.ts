@@ -545,6 +545,15 @@ export const LAB_LAYOUT_DEFAULT: StrictLabLayout = {
       // 右操作行）；数据目录（homePointer）与冷压缩（jsonlZstd）维持域内
       // 独立卡。成员归属与 yaml 同构同值，无搬移。
       entries: [
+        // tl1875：附件 base64 剥离（存储组独立卡·未稳定）——与 yaml 同构同值
+        // （724 安全网约束；原 yaml 误排 observability 且未登记白名单致整份
+        // 回退，20261130 归位存储组）。
+        {
+          id: "attachmentDetach",
+          labelKey: "settings.attachmentDetach",
+          tier: "unstable",
+          onKeys: ["attachmentDetach"],
+        },
         {
           id: "sessionStore",
           labelKey: "settings.sessionStore",
