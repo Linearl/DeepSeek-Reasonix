@@ -4275,7 +4275,7 @@ a[href] {
 /* tl1886 D-1：lab-pick 弹窗遮罩修饰（modal-backdrop 基类之上确保层级与
    可点关——缺定义时白名单占位且遮罩行为依赖裸基类，误操作风险面）。 */
 .lab-pick-dialog__backdrop {
-  z-index: 1200;
+  z-index: var(--z-modal);
   background: color-mix(in srgb, var(--scrim-color) 62%, transparent);
   pointer-events: auto;
 }
