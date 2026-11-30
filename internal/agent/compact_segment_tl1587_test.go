@@ -157,8 +157,10 @@ func TestFullWindowSummaryInputStaysWithinSegmentBound(t *testing.T) {
 		t.Fatal("no summary requests reached the provider")
 	}
 	// tl1770 拍板②（用户 20261123 15:05）取代了本验收的请求侧口径：摘要请求
-	// 改全量送（整个视图+追加指令），不再受 25% 分段上限约束——分段上限继续
-	// 管住的是折叠区（boundedSummaryPrefixEnd 规划面不变）。请求侧的新上限
+	// 改全量送（整个视图+追加指令），不再受 25% 分段上限约束。
+	// tl1889（用户 20261130 拍板）：fold 规划面的段预算同批退役——
+	// boundedSummaryPrefixEnd 不再裁折叠区（maximumSafe #9572 only），
+	// summarySegmentInputBudget 仅保留给分块恢复道。请求侧的新上限
 	// = safe prompt budget（preFoldFullSendInput 的准入门）。
 	safe, enforce := a.safeSummaryPromptTokenLimit()
 	if !enforce {
@@ -176,6 +178,11 @@ func TestFullWindowSummaryInputStaysWithinSegmentBound(t *testing.T) {
 	}
 	if r := a.sess.compactionState.LastReceipt; r == nil || r.Status != "applied" || latestDigest(a.sess.compactionState.Projection.Messages) == "" {
 		t.Fatalf("receipt = %+v, want an applied summary with a digest", r)
+	}
+	// tl1889 fold 侧断言：813K 视图（window/4=250K 段界）的折叠区不得被 1/4
+	// 裁死——若仍被 0.25 裁，saved 只有 ~200K 级；放开后应省 400K+。
+	if r := a.sess.compactionState.LastReceipt; r != nil && r.Status == "applied" && r.SavedTokens > 0 && r.SavedTokens < 300_000 {
+		t.Fatalf("compaction only saved %d tokens — segment budget still clipping the fold region", r.SavedTokens)
 	}
 }
 

@@ -1296,7 +1296,9 @@ func (a *Agent) compactToProjectionLocked(ctx context.Context, trigger, instruct
 		if a.lowYieldParkBlocks(msgs) {
 			return CompactionNoop, nil
 		}
-		if gateStart := a.boundedSummaryPrefixEnd(msgs, head, start, instructions); gateStart > head {
+		// tl1889：判定区与实际 fold 裁剪同源（maximumSafe，#9572 only）——
+		// 段预算退役后不再有 1/4 前缀可供判定。
+		if gateStart := a.maximumSafeSummaryPrefixEnd(msgs, head, start, instructions); gateStart > head {
 			if yieldTokens, sourceTokens := a.roundFoldYield(msgs, head, gateStart, latestContext); lowYieldRound(yieldTokens, sourceTokens, a.roundFoldYieldFloor()) {
 				a.sess.compaction.lowYieldParkEst.Store(int64(sourceTokens))
 				slog.Warn("agent: compaction declined — fold yield too low for this view",
@@ -1337,12 +1339,13 @@ func (a *Agent) compactToProjectionLocked(ctx context.Context, trigger, instruct
 	// Cap every automatic summary input (#9572), including pressure folds after
 	// projection invalidation. mustFree also covers the over-ceiling manual rescue
 	// merged in #9474; ordinary manual compaction keeps its requested range.
-	// tl1587: boundedSummaryPrefixEnd tightens that cap to the segment budget —
-	// a full-window session's summary request rides a quarter-window segment
-	// instead of a near-window single prefill; the ladder's later rounds (and
-	// the next pass) fold the remaining middle segment by segment.
+	// tl1889（用户 20261130 拍板）：tl1587 的 1/4 段预算从 fold 规划退役——
+	// tl1770 全量送后摘要请求本身已安全（实测 850K 视图 input=851K 正常完成），
+	// fold 仍被 0.25 裁死只会留下 middle/tail 逐字投影（压不到位+park 循环）。
+	// 保留 #9572 safe 预算（防真超模型窗口的物理边界）；分块恢复道的段预算
+	// （summarySegmentInputBudget）不动，仅超长摘要请求才进。
 	if req.mustFree || !IsManualClassTrigger(trigger) {
-		start = a.boundedSummaryPrefixEnd(msgs, head, start, instructions)
+		start = a.maximumSafeSummaryPrefixEnd(msgs, head, start, instructions)
 		if start <= head {
 			a.emitCompactionAborted(trigger)
 			return CompactionNoop, fmt.Errorf("%w: no balanced prefix leaves enough room for a summary response", errCheckpointRejected)
