@@ -1275,8 +1275,11 @@ export function ProjectTreeGroupRows({
                   // false，整条链在确认处静默折返（实测「点了没效果」）。改用本
                   // 组件已有的应用内确认对话框（与上方解散流程同一载体、同 danger）。
                   void (async () => {
-                    const members = (group.topicIds ?? []).slice();
-                    if (members.length > 0) {
+                    // tl1880：子树语义（与「全部已读」的 inheritedMemberIDs 对齐，
+                    // tl1869 同族第四处）——嵌套组 A[B4+C5] 显 9 删 9 不再显 0；
+                    // 空组也走确认（count=0）不再静默删壳。
+                    const members = inheritedMemberIDs(groups, group.id);
+                    {
                       const confirmed = await confirmDelete({
                         title: t("projectTree.deleteGroupSessions"),
                         message: <>

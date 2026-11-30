@@ -1,4 +1,6 @@
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
+import { fileURLToPath } from "node:url";
 import { manualTopicOrder, moveTopicInRoster, projectTreeFolderHasActiveRuntime, reorderedTopicIDs } from "../components/ProjectTreeOrganization";
 import type { ProjectNode } from "../lib/types";
 
@@ -42,5 +44,16 @@ assert.equal(projectTreeFolderHasActiveRuntime({ key: "folder", kind: "project",
 assert.equal(projectTreeFolderHasActiveRuntime({ key: "folder", kind: "project", label: "Folder", children: [
   { key: "idle", kind: "topic", label: "Idle", status: "paused" },
 ]}), false);
+
+// tl1880：delete-sessions 子树语义源码钉（与「全部已读」同用
+// inheritedMemberIDs；不得再用直属 topicIds——嵌套组显 0 删 0 判例）。
+{
+  const src = readFileSync(fileURLToPath(new URL("../components/ProjectTreeOrganization.tsx", import.meta.url)), "utf8");
+  const at = src.indexOf('key: "delete-sessions"');
+  assert.ok(at > 0, "delete-sessions menu entry exists");
+  const seg = src.slice(at, at + 1200);
+  assert.ok(seg.includes("inheritedMemberIDs(groups, group.id)"), "delete-sessions uses subtree members (tl1880)");
+  assert.ok(!seg.includes("(group.topicIds ?? []).slice()"), "delete-sessions no longer uses direct-only topicIds");
+}
 
 console.log("  PASS  project tree organization");
