@@ -2786,6 +2786,22 @@ a[href] {
   color: var(--warn);
   border-bottom: 1px solid var(--border-soft);
 }
+/* tl1886 D2：settings 横幅/错误族补齐（错误提示与普通文字此前不可区分）。 */
+.settings-load-error {
+  font-weight: 600;
+}
+.settings-restart-banner {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  background: color-mix(in srgb, var(--warn) 12%, var(--bg-elev));
+  color: var(--warn);
+  border-bottom: 1px solid var(--border-soft);
+}
+.settings-restart-banner__action {
+  margin-left: auto;
+  flex: none;
+}
 .banner--success {
   background: color-mix(in srgb, var(--ok) 10%, var(--bg-elev));
   color: var(--ok);
@@ -17207,6 +17223,11 @@ button.statusbar__mcp:focus-visible {
   color: var(--fg-faint);
   font-family: var(--mono);
   word-break: break-all;
+}
+/* tl1886 D2：mem-hint 错误态（校验失败与提示态区分）。 */
+.mem-hint--error {
+  color: var(--err);
+  font-weight: 600;
 }
 .mem-empty {
   font-size: var(--text-sm);
@@ -40566,6 +40587,23 @@ button.statusbar__mcp:focus-visible {
 .taskmonitor__confirm .taskmonitor__confirm-stop:hover:not(:disabled),.taskmonitor__confirm .taskmonitor__confirm-stop:focus-visible { border-color:var(--danger,#ef4444); outline-color:color-mix(in srgb,var(--danger,#ef4444) 42%,transparent); }
 .taskmonitor__error { color:var(--status-error); margin-top:6px; }
 .taskmonitor__message { color:var(--status-ok-bright); margin-top:6px; }
+/* tl1886 D1：事件/错误/状态族 14 类补齐（43 引用仅 31 定义——事件历史与
+   错误摘要此前无布局）。抄仓内同类形态：事件=collab-inbox 行式、错误=
+   error-banner 系（--status-error），单行紧凑与本面板既有风格一致。 */
+.taskmonitor__events-head { display:flex; align-items:center; gap:8px; margin-top:6px; font-size:var(--text-xs); color:var(--muted,#888); }
+.taskmonitor__events-count { margin-left:auto; font-family:var(--mono); color:var(--fg); }
+.taskmonitor__event-list { list-style:none; margin:4px 0 0; padding:0; max-height:180px; overflow-y:auto; }
+.taskmonitor__event-seq { flex:none; min-width:3ch; font-family:var(--mono); font-size:var(--text-xs); color:var(--fg-faint,#666); }
+.taskmonitor__event-type { flex:none; min-width:72px; font-size:var(--text-xs); color:var(--fg-dim); }
+.taskmonitor__event-time { margin-left:auto; font-size:var(--text-xs); color:var(--muted,#888); font-family:var(--mono); }
+.taskmonitor__err { color:var(--status-error); font-family:var(--mono); font-size:var(--text-xs); }
+.taskmonitor__err-summary { margin:4px 0 0; padding:6px 8px; border:1px solid color-mix(in srgb,var(--status-error) 35%,var(--border,#333)); border-radius:6px; background:color-mix(in srgb,var(--status-error) 8%,transparent); color:var(--status-error); font-size:var(--text-xs); line-height:1.5; }
+.taskmonitor__indexing { margin-top:6px; font-size:var(--text-xs); color:var(--muted,#888); }
+.taskmonitor__spinner { display:inline-block; vertical-align:-3px; color:var(--muted,#888); animation:taskmonitor-spin 0.9s linear infinite; }
+@keyframes taskmonitor-spin { to { transform:rotate(360deg); } }
+.taskmonitor__project { margin-left:6px; padding:1px 6px; border:1px solid var(--border,#333); border-radius:999px; font-size:var(--text-xs); color:var(--fg-dim); }
+.taskmonitor__terminal { color:var(--status-error); vertical-align:-2px; }
+.taskmonitor__state--empty { opacity:.75; font-style:italic; }
 
 /* Integrated terminal */
 :root {
