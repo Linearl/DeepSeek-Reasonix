@@ -2912,6 +2912,23 @@ a[href] {
   text-overflow: ellipsis;
   white-space: nowrap;
 }
+.pinned-files-shelf__title {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  margin-right: 4px;
+  font-weight: 600;
+  font-size: var(--text-xs);
+  color: var(--fg-dim);
+}
+.pinned-files-shelf__icon {
+  color: var(--fg-faint);
+}
+.pinned-files-shelf__icon:hover { color: var(--fg); }
+.pinned-files-shelf__meta {
+  font-size: 10px;
+  color: var(--fg-faint);
+}
 .banner--success {
   background: color-mix(in srgb, var(--ok) 10%, var(--bg-elev));
   color: var(--ok);

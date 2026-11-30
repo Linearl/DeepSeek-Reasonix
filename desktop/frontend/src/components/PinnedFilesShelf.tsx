@@ -45,7 +45,7 @@ export function PinnedFilesShelf({
       role="region"
       aria-label={t("pinnedFiles.shelfTitle")}
     >
-      <div className="flex items-center gap-1 text-muted font-medium mr-1 text-[11px]">
+      <div className="pinned-files-shelf__title">
         <Pin size={12} className="text-accent" />
         <span>{t("pinnedFiles.shelfTitle")}</span>
       </div>
@@ -61,11 +61,11 @@ export function PinnedFilesShelf({
             {file.error ? (
               <AlertTriangle size={11} className="text-red-500" aria-label={file.error} />
             ) : (
-              <FileText size={11} className="text-muted-foreground group-hover:text-foreground transition-colors" />
+              <FileText size={11} className="pinned-files-shelf__icon" />
             )}
             <span className="pinned-files-shelf__name">{basename}</span>
             {file.tokenEstimate > 0 && (
-              <span className="text-[10px] text-muted-foreground">
+              <span className="pinned-files-shelf__meta">
                 ~{file.tokenEstimate}t
               </span>
             )}
