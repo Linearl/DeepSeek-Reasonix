@@ -281,12 +281,6 @@ func loadSessionMessagesFromJSONLContext(ctx context.Context, path string, hashe
 		}
 		msgs = append(msgs, m)
 	}
-	// tl1896 读侧统一 hydrate：短引用还原为 data URL 后才进哈希——内存恒
-	// data URL 形态、sidecar 哈希口径零变化（写侧存什么形态都不影响校验）。
-	// root=会话 workspace 绝对路径（防跨路径悬空，不依赖进程 cwd）。
-	if len(msgs) > 0 {
-		hydrateDataURLs(msgs, sessionWorkspaceRoot(path, filepath.Dir(path)))
-	}
 	for i := range msgs {
 		msgs[i] = hasher.add(msgs[i])
 	}

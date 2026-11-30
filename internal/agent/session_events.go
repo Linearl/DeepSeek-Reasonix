@@ -816,10 +816,7 @@ func decodeSessionEventMessages(
 	if _, err := dec.Token(); err != nil {
 		return nil, existingCollectionItems, err
 	}
-	// tl1875 读盘 hydrate：引用还原为 data URL（gate 关=纯跳过）——内存形态
-	// 与现网一致，provider/显示/估算零改动。tl1896 root 修：会话 workspace
-	// 绝对路径（原 "." 相对进程 cwd，跨路径时引用悬空）。
-	hydrateDataURLs(msgs, sessionWorkspaceRoot(path, filepath.Dir(path)))
+	// tl1875 读盘 hydrate 随特性退役（tl1904 方案B彻底删，20261201 用户拍板）。
 	return msgs, collectionItems, nil
 }
 
@@ -987,7 +984,7 @@ func appendSessionReplaceEvent(sessionPath string, msgs []provider.Message, dige
 		Revision:      baseRevision + 1,
 		BaseRevision:  baseRevision,
 		MessageIndex:  0,
-		Messages:      detachedCopy(msgs, sessionWorkspaceRoot(sessionPath, filepath.Dir(sessionPath))),
+		Messages:      msgs,
 		ContentDigest: digestString(digest),
 		Reason:        reason,
 	}, true)
@@ -1002,7 +999,7 @@ func appendSessionAppendEvent(sessionPath string, messageIndex int, msgs []provi
 		Revision:      baseRevision + 1,
 		BaseRevision:  baseRevision,
 		MessageIndex:  messageIndex,
-		Messages:      detachedCopy(msgs, sessionWorkspaceRoot(sessionPath, filepath.Dir(sessionPath))),
+		Messages:      msgs,
 		ContentDigest: digestString(digest),
 	}, true)
 }
@@ -1053,7 +1050,7 @@ func compactSessionEventLog(sessionPath string, msgs []provider.Message, digest 
 		Type:          sessionEventTypeReplace,
 		Revision:      baseRevision + 1,
 		BaseRevision:  baseRevision,
-		Messages:      detachedCopy(msgs, sessionWorkspaceRoot(sessionPath, filepath.Dir(sessionPath))),
+		Messages:      msgs,
 		ContentDigest: digestString(digest),
 		WriterID:      SessionWriterID(),
 		Reason:        reason,
