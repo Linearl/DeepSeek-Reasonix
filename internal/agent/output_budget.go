@@ -472,6 +472,12 @@ func imageEstimateTokensOf(req provider.Request) int {
 		for _, img := range msg.Images {
 			n += imageEstimateTokens(img)
 		}
+		// tl1882：prompt 拆分（promptTokens−imageTokens）同补 Video——
+		// video 计入 imageTokens 档，textTokens 才不再把视频 payload 算进
+		// 文本比例（tokPerChar 校准的分子分母同源）。
+		for _, v := range msg.Video {
+			n += videoEstimateTokens(v)
+		}
 	}
 	return n
 }

@@ -274,3 +274,27 @@ func absFloat(v float64) float64 {
 	}
 	return v
 }
+
+// TestVideoEstimateMonotonic（tl1882 验收）：60MB 视频 payload 估算 >0 且与
+// 字节数单调——字节启发式量级计价（错 2-3 倍无害，从 0 到量级即质变）。
+func TestVideoEstimateMonotonic(t *testing.T) {
+	mk := func(decodedBytes int) string {
+		// base64 文本长度 ≈ 解码字节 ×4/3。
+		return "data:video/mp4;base64," + string(make([]byte, (decodedBytes*4/3)))
+	}
+	small := videoEstimateTokens(mk(1 << 20))   // 1 MiB
+	large := videoEstimateTokens(mk(60 << 20))  // 60 MiB
+	if small <= 0 {
+		t.Fatalf("1MiB video estimate = %d, want > 0", small)
+	}
+	if large <= small {
+		t.Fatalf("60MiB (%d) not greater than 1MiB (%d) — monotonicity broken", large, small)
+	}
+	if large < 40_000 {
+		t.Fatalf("60MiB video estimate = %d, want ~45K token magnitude", large)
+	}
+	// 不可解析 ref 走保守兜底（不失明）。
+	if got := videoEstimateTokens("not-a-data-url"); got != videoEstimateFallbackTokens {
+		t.Fatalf("fallback = %d, want %d", got, videoEstimateFallbackTokens)
+	}
+}

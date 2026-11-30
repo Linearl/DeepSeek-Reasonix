@@ -220,15 +220,17 @@ const minFoldTokens = 400
 
 // tl1713 低收益拒绝门阈值（阈值与判据候拍板标注：docs/reasonix/report/
 // tl1713-1714 报告，现场 16 轮全表反演 20261119）：
+//
 //   - 收纳量（本轮真正折掉的新原文；旧摘要并入新摘要、不产生视图收益，不计入）
 //     低于 max(绝对下限, source×比率)，且
+//
 //   - 预计残留（source − 收纳量）高于 source 的 maxRoundResidualRatio
 //
-//   ⇒ 本次自动压缩放弃（宁不压也不产出高残留投影，tl1644 F2 锚门同思想：
-//   判据不达就不武装），停车等新增长。现场反演：21:34→22:28 八轮 folded=1
-//   （fold_tokens≈旧摘要重写 14-17K，source≈850K）收纳比 1.7-2%、残留
-//   78-81%，全部落进门内；21:02/21:25（收纳 25K/50K）同在门内；22:51
-//   manual（165K/693K=24%）在门外（manual 旁路）。
+//     ⇒ 本次自动压缩放弃（宁不压也不产出高残留投影，tl1644 F2 锚门同思想：
+//     判据不达就不武装），停车等新增长。现场反演：21:34→22:28 八轮 folded=1
+//     （fold_tokens≈旧摘要重写 14-17K，source≈850K）收纳比 1.7-2%、残留
+//     78-81%，全部落进门内；21:02/21:25（收纳 25K/50K）同在门内；22:51
+//     manual（165K/693K=24%）在门外（manual 旁路）。
 const (
 	minRoundFoldYieldRatio     = 0.10 // 收纳量需 ≥ source 的 10% 才值得打断用户
 	minRoundFoldYieldTokens    = 8192 // 收纳量绝对下限（窗口 ≥64K 时生效）
@@ -311,6 +313,11 @@ func estimateMessagesTokens(msgs []provider.Message) int {
 				total += estimateTextTokens(s)
 			})
 		}
+		// tl1882：Video 零计量修复——60MB 视频 payload 此前对 fold 预算/
+		// tail 边界/prompt 拆分全盲（字节启发式量级计价，同图片族）。
+		for _, v := range m.Video {
+			total += videoEstimateTokens(v)
+		}
 	}
 	return total
 }
@@ -354,6 +361,10 @@ func estimateTailMessagesTokens(msgs []provider.Message) int {
 		}
 		for _, img := range m.Images {
 			total += imageEstimateTokens(img)
+		}
+		// tl1882：tail 台账同补 Video（与 Images 同族计价）。
+		for _, v := range m.Video {
+			total += videoEstimateTokens(v)
 		}
 	}
 	return total

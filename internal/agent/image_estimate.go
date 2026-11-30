@@ -48,6 +48,11 @@ const (
 	// 已把它定位为保守端并由测试钉死（TestSniffRejectsUnreadableHeaders /
 	// TestImageEstimateIndependentOfEncodingLength）。
 	imageEstimateFallbackTokens = requestImageEstimateByteCap / 4
+
+	// tl1882：视频计价兜底与 floor（字节启发式同族；不可解析的 ref 走
+	// fallback=与图片 1010 口径同档的保守值，避免视频计零失明态）。
+	videoEstimateTokenFloor     = 256
+	videoEstimateFallbackTokens = requestImageEstimateByteCap / 4
 )
 
 // imageEstimateTokens prices one stored image reference the way vision
@@ -74,6 +79,21 @@ func imageEstimateTokens(imageRef string) int {
 	tokens := (w*h + imageEstimateAreaDivisor - 1) / imageEstimateAreaDivisor
 	tokens = (tokens*(100+imageEstimateUpliftPct) + 99) / 100
 	return max(tokens, imageEstimateTokenFloor)
+}
+
+// videoEstimateTokens（tl1882，B-4）：视频 payload 的字节启发式计价——与
+// imageEstimateTokens 同族的本地预算估算，服务「压不压这条」决策，错 2-3 倍
+// 无害（provider 黑盒不阻塞，从 0 到量级即质变）。base64 解码字节 ÷1024 以
+// KB 数作 token 量级（60MB ≈ 45K token），floor 256 与图片口径对齐；不引入
+// ffprobe 硬依赖（报告②帧锚校准为可选二级，后置）。
+func videoEstimateTokens(videoRef string) int {
+	_, payload, ok := provider.ParseImageDataURL(videoRef)
+	if !ok {
+		return videoEstimateFallbackTokens
+	}
+	// payload 是 base64 文本：解码字节 ≈ len×3/4；再 ÷1024 得 KB 量级。
+	decoded := len(payload) * 3 / 4
+	return max((decoded+1023)/1024, videoEstimateTokenFloor)
 }
 
 // imageEstimateScaledDims clamps the longest side to imageEstimateMaxDim —
