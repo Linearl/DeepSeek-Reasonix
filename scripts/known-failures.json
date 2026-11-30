@@ -11,11 +11,11 @@
       "source": "tl1862 / 用户四项拍板 20261128 M5"
     },
     {
-      "package": "reasonix/desktop",
+      "package": "reasonix/desktop/cmd/windows-resource",
       "test": "TestStampExecutableSupportsWindowsReleaseArchitectures",
       "reason": "已知巨慢（挂死排查三轮取样实测 56.97s，出包族多架构重编译），病态变慢环境下的时敏 victim 候选；非断言红",
       "registered": "2026-11-28",
-      "source": "tl1862 / 挂死排查报告 20261128 §复现取样表（round1.log）"
+      "source": "tl1862 / 挂死排查报告 20261128 §复现取样表（round1.log）；tl1879 包归属修正（实际在 desktop/cmd/windows-resource，原值精确匹配永不命中=防线空挂）"
     },
     {
       "package": "reasonix/desktop",
@@ -53,9 +53,9 @@
       "source": "tl1862 / 挂死排查报告 20261128 §复现取样表（round3.log）"
     },
     {
-      "package": "reasonix/desktop",
+      "package": "reasonix/internal/control",
       "test": "TestRunShell_HeredocCancelReleasesTurn",
-      "reason": "主线同红实证（tl1607 回板 2026-11-15：本轮实证主线同红，建议补进在案清单）。tl1862 口径修正 2026-11-28：package 由 desktop 改为 reasonix/desktop——checker 精确匹配 go test -json 的 Package 字段（module path），原值永不命中（死条目）；spot 实证 desktop 嵌套 module 输出 reasonix/desktop",
+      "reason": "主线同红实证（tl1607 回板 2026-11-15）。tl1879 包归属修正 2026-11-30：实际在 internal/control（包124巡检 grep 实证），原值精确匹配永不命中=防线空挂。",
       "registered": "2026-11-15",
       "source": "to-main tl1607 DONE 块"
     }
