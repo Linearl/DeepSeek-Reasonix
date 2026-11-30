@@ -1009,6 +1009,9 @@ func build(ctx context.Context, opts Options) (*BuildResult, error) {
 	// first Load — capabilityGroups boot-snapshot precedent, restart to apply.
 	// Default off keeps the legacy full-body pinned injection byte-for-byte.
 	memory.SetPinnedIndexMode(cfg.Agent.ExperimentalPinnedIndex)
+	// tl1875: 附件剥离 gate（实验特性·存储组·未稳定，boot 快照，重启生效）。
+	// 关 = detach/hydrate 全链纯跳过，行为与引入前逐字节一致。
+	agent.SetAttachmentDetach(cfg.Desktop.ExperimentalAttachmentDetach)
 	// tl1733: resolve the injection-slimming lab switch (agent
 	// experimental_memory_index_slim) the same way — ON is the emergency
 	// bypass (background index stops injecting, pinned only), OFF keeps the

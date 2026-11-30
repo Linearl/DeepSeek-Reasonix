@@ -126,6 +126,10 @@ type DesktopConfig struct {
 	// Resolved at query time (no restart needed), and the panel opens it
 	// mode=ro regardless of the value — never a write surface.
 	TasklistDBPath string `toml:"tasklist_db_path"`
+	// tl1875 附件 base64 剥离（实验特性·存储组·未稳定，默认关）：开启后
+	// >256KiB 的 Images/Audio/Video data URL 在落盘时转为附件引用（transcript/
+	// events 同源剥离），读盘还原、fold 前临时剥离；关=行为与引入前逐字节一致。
+	ExperimentalAttachmentDetach bool `toml:"experimental_attachment_detach"`
 	// tl1796 r2：ExperimentalAutopilotComposer（tl1796 一期的 composer 模式条
 	// autopilot 档显隐 opt-in 键）随撤开关退役——装机实测打回（开关默认关=
 	// 选项默认缺失，「任何时候都应该出现」）；autopilot 档恒显，键自 struct

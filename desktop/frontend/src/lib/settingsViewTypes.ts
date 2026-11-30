@@ -57,6 +57,8 @@ export interface SettingsView {
   experimentalTrajectoryView?: boolean;
   // tl1746: gates the embedded read-only tasklist panel (lab switch, default off).
   experimentalTasklistPanel?: boolean;
+  // tl1875: attachment base64 detach lane (lab storage, unstable; boot snapshot).
+  experimentalAttachmentDetach?: boolean;
   // tl1746 phase 2: gates the agent tasklist READ tool (default off; boot
   // snapshot — a flip applies on the next restart).
   experimentalTasklistTools?: boolean;

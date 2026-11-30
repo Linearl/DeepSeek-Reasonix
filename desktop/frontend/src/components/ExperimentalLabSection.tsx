@@ -277,6 +277,24 @@ function TasklistPanelLabPane({ s, busy, apply }: { s: SettingsView; busy: boole
   const draftPath = pathDraft ?? savedPath;
   return (
     <>
+      {/* tl1875：附件 base64 剥离开关（存储组·未稳定·boot 快照）。 */}
+      <SettingsField testId="lab-toggle-attachmentDetach" label={<>
+        {t("settings.attachmentDetach")}
+        <TierBadge tier={EXPERIMENT_FEATURE_TIERS.attachmentDetach} translator={t} />
+      </>} hint={t("settings.attachmentDetachHint")} icon={<Folder size={18} />}>
+        <SettingsOptions layout="field" className="set-seg">
+          {[false, true].map((on) => (
+            <button
+              key={String(on)}
+              className={`set-seg__btn${Boolean(s.experimentalAttachmentDetach) === on ? " set-seg__btn--on" : ""}`}
+              disabled={busy}
+              onClick={() => void apply(() => app.SetExperimentalAttachmentDetach(on))}
+            >
+              {t(on ? "settings.attachmentDetach.on" : "settings.attachmentDetach.off")}
+            </button>
+          ))}
+        </SettingsOptions>
+      </SettingsField>
       <SettingsField testId="lab-toggle-tasklistDbPath" label={t("settings.tasklistPanel.dbPath")} hint={t("settings.tasklistPanel.dbPathHint")} icon={<Folder size={18} />} stacked>
         <input
           type="text"

@@ -246,7 +246,11 @@ var labFeatureTiers = []labFeatureTier{
 	// tl1741：cdpDebugPort 条目随撤开关退役（用户 20261121 三拍）——CDP
 	// endpoint 无条件起（loopback-only 随机端口不变），deprecated 清单承接。
 	{"lifecycleNoiseGate", LabTierUnstable, []string{"experimental_lifecycle_noise_gate"}},
-	// ── storage（存储，4 项；846 增 homePointer，tl-1174 增 jsonlZstd）───────
+	// ── storage（存储，5 项；846 增 homePointer，tl-1174 增 jsonlZstd，
+	// tl1875 增 attachmentDetach）───────
+	// tl1875：附件 base64 剥离——落盘转引用+读盘还原+fold 前临时剥离。
+	// 未稳定档默认关；关=行为与引入前逐字节一致。
+	{"attachmentDetach", LabTierUnstable, []string{"experimental_attachment_detach"}},
 	// tl 1172：experimental_events_slim_oversize 以家族子键并入本卡（477
 	// ask-timeout / 575 bash_heavy_guard 先例）——events 超限三级降级瘦身
 	// （L1 折叠保留 10% 门槛；L2 整文件 zstd 归档无损可逆；L3 超大 tool 结果
@@ -630,6 +634,9 @@ func RenderTOMLForScope(c *Config, scope RenderScope) string {
 		if p := c.Desktop.TasklistDBPath; p != "" {
 			fmt.Fprintf(&b, "tasklist_db_path = %q   # desktop: tasklist database the panel reads (tl1746 phase 1, read-only; empty = built-in default)\n", p)
 		}
+		// tl1875: attachment detach lab switch (unstable, default off) — fixed
+		// key-set rule: always rendered so a save never flips it back.
+		fmt.Fprintf(&b, "experimental_attachment_detach = %v   # desktop: detach >256KiB inline attachment data URLs to references on write (tl1875; off = byte-identical pre-feature behavior)\n", c.Desktop.ExperimentalAttachmentDetach)
 		fmt.Fprintf(&b, "experimental_feedback = %v   # desktop: agent submit_feedback tool + feedback inbox panel (task 121)\n", c.Desktop.ExperimentalFeedback)
 		// Task 172: fixed-key-set rule — an unlisted key would be dropped on
 		// every save and the touchpoint switch would flip itself back off.

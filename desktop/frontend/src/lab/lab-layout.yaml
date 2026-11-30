@@ -567,6 +567,11 @@ groups:
         labelKey: settings.tasklistPanel
         tier: unstable
         onKeys: []
+      # tl1875：附件 base64 剥离（存储组·未稳定）——落盘转引用+读盘还原。
+      - id: attachmentDetach
+        labelKey: settings.attachmentDetach
+        tier: unstable
+        onKeys: [attachmentDetach]
 
   # ── 开发调试（1 项）─────────────────────────────────────────
   - key: dev-debug

@@ -5,7 +5,7 @@
 
 import { reportFrontendLog } from "./frontendLog";
 
-export type LabFeatureFlag = "questionSearch" | "subagentTps" | "completionSummary" | "quickCommands" | "subagentPolicy" | "subagentPanel" | "sessionWall" | "tabCompress" | "subagentDetail" | "trajectoryView" | "sidebarHoverLeft" | "sidebarHoverRight" | "perfMonitor" | "approvalSelect" | "tableWrap" | "sendTargetSelect" | "smoothScrollFollow" | "draftRewrite" | "editResend" | "composerToolsFold"
+export type LabFeatureFlag = "questionSearch" | "subagentTps" | "completionSummary" | "quickCommands" | "subagentPolicy" | "subagentPanel" | "sessionWall" | "tabCompress" | "subagentDetail" | "trajectoryView" | "sidebarHoverLeft" | "sidebarHoverRight" | "perfMonitor" | "approvalSelect" | "tableWrap" | "sendTargetSelect" | "smoothScrollFollow" | "draftRewrite" | "editResend" | "composerToolsFold" | "attachmentDetach"
 
 const defaults: Record<LabFeatureFlag, boolean> = {
   questionSearch: true,
@@ -19,6 +19,8 @@ const defaults: Record<LabFeatureFlag, boolean> = {
   // Task 505: the session graph wall (palette 跳转会话 entry + grid wall)
   // ships off — with it off the palette item list is byte-for-byte unchanged.
   sessionWall: false,
+  // tl1875：附件剥离（存储组·未稳定，boot 快照）。
+  attachmentDetach: false,
   // Task 506: tab-strip adaptive compression (tiered tab width once >8 tabs,
   // floor 84px) ships off — with it off the strip keeps the exact fixed widths.
   tabCompress: false,

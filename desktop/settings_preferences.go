@@ -370,6 +370,13 @@ func (a *App) SetExperimentalTrajectoryView(enabled bool) error {
 	return a.applyConfigOnly(func(c *config.Config) error { return c.SetExperimentalTrajectoryView(enabled) })
 }
 
+// SetExperimentalAttachmentDetach toggles the attachment base64 detach lane
+// (tl1875, lab · storage · unstable). Boot snapshot: restart to apply; off
+// (default) keeps every write byte-identical to pre-feature behavior.
+func (a *App) SetExperimentalAttachmentDetach(enabled bool) error {
+	return a.applyConfigOnly(func(c *config.Config) error { return c.SetExperimentalAttachmentDetach(enabled) })
+}
+
 // SetExperimentalFeedback toggles the agent submit_feedback tool surface and the
 // desktop feedback inbox panel (task 121).
 func (a *App) SetExperimentalFeedback(enabled bool) error {

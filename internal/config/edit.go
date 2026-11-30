@@ -1070,6 +1070,13 @@ func (c *Config) SetTasklistDBPath(path string) error {
 	return nil
 }
 
+// SetExperimentalAttachmentDetach toggles the attachment base64 detach lane
+// (tl1875, lab · storage · unstable; boot snapshot, restart to apply).
+func (c *Config) SetExperimentalAttachmentDetach(enabled bool) error {
+	c.Desktop.ExperimentalAttachmentDetach = enabled
+	return nil
+}
+
 // SetExperimentalSessionCollabAutoFold folds over-long cross-session messages
 // into a summary bar (task 705). Pure display preference: off (default) keeps
 // the transcript rendering every cross-session message in full.

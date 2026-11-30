@@ -816,6 +816,9 @@ func decodeSessionEventMessages(
 	if _, err := dec.Token(); err != nil {
 		return nil, existingCollectionItems, err
 	}
+	// tl1875 读盘 hydrate：引用还原为 data URL（gate 关=纯跳过）——内存形态
+	// 与现网一致，provider/显示/估算零改动。
+	hydrateDataURLs(msgs, ".")
 	return msgs, collectionItems, nil
 }
 
@@ -983,7 +986,7 @@ func appendSessionReplaceEvent(sessionPath string, msgs []provider.Message, dige
 		Revision:      baseRevision + 1,
 		BaseRevision:  baseRevision,
 		MessageIndex:  0,
-		Messages:      append([]provider.Message(nil), msgs...),
+		Messages:      detachedCopy(msgs),
 		ContentDigest: digestString(digest),
 		Reason:        reason,
 	}, true)
@@ -998,7 +1001,7 @@ func appendSessionAppendEvent(sessionPath string, messageIndex int, msgs []provi
 		Revision:      baseRevision + 1,
 		BaseRevision:  baseRevision,
 		MessageIndex:  messageIndex,
-		Messages:      append([]provider.Message(nil), msgs...),
+		Messages:      detachedCopy(msgs),
 		ContentDigest: digestString(digest),
 	}, true)
 }
@@ -1049,7 +1052,7 @@ func compactSessionEventLog(sessionPath string, msgs []provider.Message, digest 
 		Type:          sessionEventTypeReplace,
 		Revision:      baseRevision + 1,
 		BaseRevision:  baseRevision,
-		Messages:      append([]provider.Message(nil), msgs...),
+		Messages:      detachedCopy(msgs),
 		ContentDigest: digestString(digest),
 		WriterID:      SessionWriterID(),
 		Reason:        reason,

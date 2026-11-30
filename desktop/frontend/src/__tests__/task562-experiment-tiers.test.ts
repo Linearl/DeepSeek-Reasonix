@@ -560,10 +560,10 @@ console.log("\ntask 562 lab three-tier badges");
     // LocalServerPage 承接，下方专属断言把守徽章——opencodeGoUsage 卡先例）。
     // resourceGovernance=tl1855 豁免：卡头聚合说明行随件③①下架（组头已
     // 表达），卡徽章由 rail 聚合面承载（safetyCostControl 同款豁免）。
-    // tl1746 phase 2 豁免：tasklistTools 与 tasklistPanel 同族专用开关行
-    // （ExperimentalLabSection 显式 SettingsField，非 labLabel 包装模式）。
+    // tl1746 phase 2 豁免：tasklistTools/attachmentDetach 与 tasklistPanel 同族
+    // 专用开关行（ExperimentalLabSection 显式 SettingsField，非 labLabel 包装）。
     if (["opencodeGoUsage", "modelCapabilityFilter", "logManagement",
-         "tasklistPanel", "tasklistTools", "safetyCostControl", "acpListen", "resourceGovernance"].includes(id)) continue;
+         "tasklistPanel", "tasklistTools", "attachmentDetach", "safetyCostControl", "acpListen", "resourceGovernance"].includes(id)) continue;
     if (!wrapped.has(id)) missing.push(id);
 
   }

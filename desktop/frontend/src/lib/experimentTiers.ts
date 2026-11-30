@@ -194,6 +194,8 @@ export type TierFeatureId =
   // tl1746 撤开关常开（1870）：任务面板卡保留（仅 dbPath 配置载体），
   // 徽章仍按 Go 渲染表同名条目（unstable 档位语义不再影响开关——无开关）。
   | "tasklistPanel"
+  // tl1875：附件 base64 剥离（存储组·未稳定，键 experimental_attachment_detach）。
+  | "attachmentDetach"
   // 任务 789: 编辑证据门宽松模式（toolOptimizations 卡成员；默认关=严格
   // 行为逐字节一致）。lab-layout.yaml members + 本表双登记（562 口径）。
   | "editEvidenceRelaxed"
@@ -394,6 +396,7 @@ export const EXPERIMENT_FEATURE_TIERS: Readonly<Record<TierFeatureId, LabTier>> 
   // tl1746 撤开关常开（1870）：任务面板卡保留（仅 dbPath 配置载体），
   // 徽章仍按 Go 渲染表同名条目（unstable 档位语义不再影响开关——无开关）。
   tasklistPanel: "unstable",
+  attachmentDetach: "unstable",
   // tl 1097: 日志管理（logManagement）——告警日志时间/大小档位参数卡（纯前端
   // rail 容器 id，无配置键，同 tabManagement/usageMonitoring 豁免口径）。档位
   // 按任务书建议 optional（不开启只影响日志留存，不影响主流程）。
