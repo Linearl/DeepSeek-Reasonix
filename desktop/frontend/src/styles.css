@@ -46572,6 +46572,26 @@ button.statusbar__mcp:focus-visible {
   align-items: center;
   gap: 6px;
 }
+/* tl1874 ②：筛选行全部控件等高对齐（搜索 input / 三个筛选 select / 两个
+   date input）——此前各自原生默认高度参差（20261130 用户实测）。28px 与
+   toolbar 按钮/下拉同高。 */
+.tlpanel__filters input,
+.tlpanel__filters select {
+  height: 28px;
+  box-sizing: border-box;
+  padding: 0 8px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm, 6px);
+  background: var(--bg-elev, var(--bg));
+  color: var(--fg);
+  font-size: var(--text-xs);
+  font-family: inherit;
+}
+.tlpanel__filters input:focus-visible,
+.tlpanel__filters select:focus-visible {
+  outline: 2px solid var(--accent-soft);
+  outline-offset: -1px;
+}
 /* tl1874：面板内 select 统一样式（toolbar 数据源下拉 + 列表筛选下拉同款）。
    原生 select 无面板观感；set-seg__btn 是分段按钮类，套在 select 上更错位
    （20261130 用户实测）。高度/边框/圆角对齐面板按钮，字号随 text-xs。 */
