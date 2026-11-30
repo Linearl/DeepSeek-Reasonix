@@ -806,6 +806,20 @@ function selfTest() {
 const mode = process.argv[2];
 if (mode === "--self-test") {
   process.exit(selfTest() ? 0 : 1);
+} else if (mode === "--audit-stale") {
+  // tl1888（巡检 D-4）：白名单活跃性对账——只报不改，输出「已无 JSX 引用」
+  // 的退役候选（自动反向腐烂防护；known-failures/gate-metadata 同族）。
+  const files = listSourceFiles(sourceRoot);
+  const refs = collectReferences(files);
+  const stale = [...BASELINE_WHITELIST].filter((n) => !refs.has(n)).sort();
+  process.stdout.write(JSON.stringify({
+    mode: "audit-stale",
+    whitelistTotal: BASELINE_WHITELIST.size,
+    staleCount: stale.length,
+    stale,
+  }, null, 2) + "\n");
+  // 只报不改：stale 存在不算失败（人工裁决后退役）。
+  process.exit(0);
 } else if (mode === "--emit-baseline") {
   const result = scan(sourceRoot);
   const payload = {
