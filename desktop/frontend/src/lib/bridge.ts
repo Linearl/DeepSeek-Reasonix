@@ -7789,6 +7789,11 @@ function makeMockApp(): AppBindings {
     async ChannelInvite(_ref: string, _contactIDs: string[]) {
       throw new Error("channel storage is unavailable in the dev shell");
     },
+    // tl1883：15 必选方法的第 15 个（Go/wailsjs 两层都有，漏实现=dev shell
+    // 「移除成员」按钮 TypeError——判例「频道面板会断」活体）。
+    async ChannelRemoveMember(_ref: string, _contactID: string) {
+      throw new Error("channel storage is unavailable in the dev shell");
+    },
     async ChannelSetDeputy(_ref: string, _contactID: string) {
       throw new Error("channel storage is unavailable in the dev shell");
     },
