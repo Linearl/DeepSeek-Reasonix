@@ -282,9 +282,9 @@ export function TasklistPanel({
             <Activity size={15} />
             <span className="wf-panel__name">{t("tasklist.title")}</span>
           </span>
-          {/* tl1871：数据源切换——默认前台会话所在项目，可切全局/任一项目。 */}
+          {/* tl1871：数据源切换——默认前台会话所在项目，可切全局/任一项目。
+              样式走 .tlpanel select 统一规则（tl1874），不套 set-seg__btn。 */}
           <select
-            className="set-seg__btn"
             data-testid="tl-scope"
             aria-label={t("tasklist.scope.label")}
             value={selRoot}
