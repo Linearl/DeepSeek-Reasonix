@@ -135,6 +135,8 @@ export interface SettingsView {
   experimentalModelRangesCompact?: boolean;
   modelRangesFoldWindowMinutes?: number;
   modelRangesFoldWindowMax?: number;
+  // tl1899: 轮末本地切割开关读数（默认关）。
+  experimentalLiveCompact?: boolean;
   // tl1787 续作: pre-repair 分叉后台元信息拼接开关读数（默认关）。
   experimentalPrepairAutosplice?: boolean;
   // Task 262: gates the whole quick-commands surface (ships off).

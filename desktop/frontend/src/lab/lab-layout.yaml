@@ -172,6 +172,10 @@ groups:
           - id: modelRangesCompact
             labelKey: settings.modelRangesCompact
             tier: unstable
+          # tl1899：轮末本地切割行（提效-上下文治理卡成员，未稳定档）。
+          - id: liveCompact
+            labelKey: settings.liveCompact
+            tier: unstable
           - id: cacheTuning
             labelKey: settings.cacheTuning
             tier: optional

@@ -3671,6 +3671,11 @@ export const zh: Record<DictKey, string> = {
   "settings.modelRangesCompact.on": "开",
   "settings.modelRangesCompact.off": "关",
   "settings.modelRangesCompact.windowMax": "窗口内折叠次数上限",
+  // tl1899：轮末本地切割（边做边压，未稳定档）。
+  "settings.liveCompact": "轮末本地压缩（live compact 指针化）",
+  "settings.liveCompactHint": "每个 agent 轮次收尾时，把折叠地板（最新摘要卡片）与保留尾（最近 3 个用户轮）之间的超大工具结果在投影层替换为指针占位文本——canonical 与渲染零改动，无模型调用零费用。单刀上限 32K token；估算视图达窗口 90% 时停切交官方压缩；官方摘要后 1 回合内不切。未稳定档：轮末切割会从切点起重写投影前缀（provider 缓存从切点失效）。",
+  "settings.liveCompact.on": "开",
+  "settings.liveCompact.off": "关",
   // tl1787 续作：pre-repair 分叉后台元信息拼接（events idle sweep 独立 pass；
   // 拼接判据/档案袋登记/校验值重算全在元信息层，投影零改动零额度）。
   "settings.prepairAutosplice": "备份分叉自愈拼接（后台元信息）",
