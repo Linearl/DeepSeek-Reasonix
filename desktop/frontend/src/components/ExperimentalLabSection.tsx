@@ -326,6 +326,76 @@ function TasklistPanelLabPane({ s, busy, apply }: { s: SettingsView; busy: boole
   );
 }
 
+// tl1875②：存量附件迁移区（附件卡内）——扫描（dry-run）→ 执行（confirm
+// 门，逐文件自动备份 → 迁移 → 自动校验）→ 结果行。与剥离开关无关（显式
+// 动作，gate 不参与；附件本体按各会话 meta 的 workspace_root 落位）。
+function AttachmentMigrateSection({ busy }: { busy: boolean }) {
+  const t = useT();
+  const { confirm: confirmMigrate, dialog: migrateDialog } = useConfirmDialog();
+  const [scanning, setScanning] = useState(false);
+  const [migrating, setMigrating] = useState(false);
+  const [scan, setScan] = useState<{ filesScanned: number; filesWithEmbedded: number; dataUrls: number; estimatedBytes: number } | null>(null);
+  const [result, setResult] = useState<{ filesMigrated: number; dataUrlsMigrated: number; bytesFreed: number; backupDir: string; verifiedFiles: number; errors?: string[] } | null>(null);
+  const runScan = async () => {
+    setScanning(true);
+    try {
+      setScan(await app.ScanAttachmentMigration());
+    } finally {
+      setScanning(false);
+    }
+  };
+  const runMigrate = async () => {
+    const ok = await confirmMigrate({
+      title: t("settings.attachmentDetach.migrateTitle"),
+      message: t("settings.attachmentDetach.migrateConfirm"),
+      confirmLabel: t("settings.attachmentDetach.migrateRun"),
+      cancelLabel: t("common.cancel"),
+      tone: "danger",
+    });
+    if (!ok) return;
+    setMigrating(true);
+    try {
+      const ws = await app.LatestSessionWorkspace();
+      if (!ws.usable || !ws.path) {
+        throw new Error("no usable workspace to resolve attachment bodies against");
+      }
+      setResult(await app.MigrateAttachments(true, ws.path));
+      setScan(null);
+    } catch (err) {
+      window.alert(String(err));
+    } finally {
+      setMigrating(false);
+    }
+  };
+  const mb = (n: number) => (n / (1024 * 1024)).toFixed(1);
+  return (
+    <SettingsField label={t("settings.attachmentDetach.migrateTitle")} hint={t("settings.attachmentDetach.migrateHint")} icon={<Folder size={18} />} stacked>
+      <div className="set-seg" role="group">
+        <button type="button" className="btn btn--secondary btn--small" disabled={busy || scanning || migrating} onClick={() => void runScan()}>
+          {t("settings.attachmentDetach.migrateScan")}
+        </button>
+        <button type="button" className="btn btn--secondary btn--small" disabled={busy || scanning || migrating || !scan || scan.dataUrls === 0} onClick={() => void runMigrate()}>
+          {t("settings.attachmentDetach.migrateRun")}
+        </button>
+      </div>
+      {scan && (
+        <p className="settings-field__hint" data-testid="attachment-migrate-scan" role="status">
+          {scan.dataUrls === 0
+            ? t("settings.attachmentDetach.migrateNone")
+            : t("settings.attachmentDetach.migrateScanResult", { files: String(scan.filesScanned), n: String(scan.dataUrls), mb: mb(scan.estimatedBytes) })}
+        </p>
+      )}
+      {result && (
+        <p className="settings-field__hint" data-testid="attachment-migrate-result" role="status">
+          {t("settings.attachmentDetach.migrateRunResult", { files: String(result.filesMigrated), n: String(result.dataUrlsMigrated), mb: mb(result.bytesFreed), verified: String(result.verifiedFiles), backup: result.backupDir })}
+          {result.errors && result.errors.length > 0 ? ` — ${result.errors.join("; ")}` : ""}
+        </p>
+      )}
+      {migrateDialog}
+    </SettingsField>
+  );
+}
+
 /** tl 1134 — rail 行 memo 化：行 props 全为纯值（feature 引用随 features useMemo
  * 稳定、active 布尔、onSelect 为 setState 引用稳定），selected 切换/他卡开合时
  * 未受影响的行不再重渲——63 行的 rail 在高频点击导航下避免全列表 reconciliation。
@@ -1026,6 +1096,7 @@ const [selected, setSelected] = useState<ExperimentFeatureId>("autopilot");
               归位修复：原误挂 TasklistPanelLabPane 且卡排 observability 组、
               未登记 LAB_PANE_IDS 触发整份回退（双错），现独立卡入存储组。 */}
           {selected === "attachmentDetach" && (
+            <>
             <SettingsField testId="lab-toggle-attachmentDetach" label={<>
               {t("settings.attachmentDetach")}
               <TierBadge tier={EXPERIMENT_FEATURE_TIERS.attachmentDetach} translator={t} />
@@ -1043,6 +1114,8 @@ const [selected, setSelected] = useState<ExperimentFeatureId>("autopilot");
                 ))}
               </SettingsOptions>
             </SettingsField>
+            <AttachmentMigrateSection busy={busy} />
+            </>
           )}
           {/* tl1287：dagMigration 独立 pane 退役——动作卡转正进会话存储卡
               （sessionStore 分支内），不再占实验室 rail。 */}

@@ -304,3 +304,52 @@ func TestSessionInfoToolsReadOnlyContract(t *testing.T) {
 		t.Fatal("tool names drifted from the task-285 contract")
 	}
 }
+
+// tl (agent file-location gap, 20261130): filePaths companion map — the main
+// record's sibling files and directories with existence flags, so an agent can
+// locate events/turns/attachments for one conversation without sweeping the
+// whole projects tree.
+func TestGetSessionInfoFilePaths(t *testing.T) {
+	cfg, refs := infoFixture(t)
+	cfg.ResolveSessionPath = func() string { return refs.sessionPath }
+	// one companion created, one deliberately absent → existence must differ.
+	events := filepath.Join(filepath.Dir(refs.sessionPath), refs.sessionID+".events.jsonl")
+	if err := os.WriteFile(events, []byte("{}\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	exec := NewGetSessionInfoTool(cfg)
+	raw, err := exec.Execute(t.Context(), []byte(`{"fields":["filePaths"]}`))
+	if err != nil {
+		t.Fatalf("get_session_info: %v", err)
+	}
+	var payload struct {
+		Session map[string]any `json:"session"`
+	}
+	if err := json.Unmarshal([]byte(raw), &payload); err != nil {
+		t.Fatalf("payload is not JSON: %v\n%s", err, raw)
+	}
+	fp, ok := payload.Session["filePaths"].(map[string]any)
+	if !ok {
+		t.Fatalf("filePaths field missing from %s", raw)
+	}
+	if fp["main"] != refs.sessionPath {
+		t.Fatalf("main = %v, want %s", fp["main"], refs.sessionPath)
+	}
+	if fp["events"] != events {
+		t.Fatalf("events = %v, want %s", fp["events"], events)
+	}
+	exists, ok := fp["exists"].(map[string]any)
+	if !ok {
+		t.Fatalf("exists map missing from %v", fp)
+	}
+	if exists["events"] != true {
+		t.Fatalf("created companion must report exists=true: %v", exists)
+	}
+	if exists["turns"] == true {
+		t.Fatalf("absent companion must report exists=false: %v", exists)
+	}
+	wantAttachments := filepath.Join(cfg.WorkspaceRoot, ".reasonix", "attachments")
+	if fp["attachmentsDir"] != wantAttachments {
+		t.Fatalf("attachmentsDir = %v, want %s", fp["attachmentsDir"], wantAttachments)
+	}
+}

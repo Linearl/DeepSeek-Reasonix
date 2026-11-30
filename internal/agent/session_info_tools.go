@@ -18,6 +18,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"os"
+	"path/filepath"
 	"strings"
 	"time"
 
@@ -41,7 +42,7 @@ type SessionVersionInfo struct {
 
 // sessionInfoKnownFields is the field contract get_session_info answers with —
 // also the error text when a filter matches nothing (the next step must exist).
-const sessionInfoKnownFields = "sessionPath contactId topicId title purpose scope workspaceRoot model archived updatedAt createdAt sizeBytes modelRef provider group versionCount recoveryRole recoveryVersionKind recoverySelected"
+const sessionInfoKnownFields = "sessionPath filePaths contactId topicId title purpose scope workspaceRoot model archived updatedAt createdAt sizeBytes modelRef provider group versionCount recoveryRole recoveryVersionKind recoverySelected"
 
 // ── shared target resolution ─────────────────────────────────────────────────
 
@@ -158,6 +159,10 @@ func (t getSessionInfoTool) sessionInfo(id sessioncollab.Identity) map[string]an
 	if size, err := os.Stat(id.SessionPath); err == nil {
 		info["sizeBytes"] = size.Size()
 	}
+	// tl (agent file-location gap, 20261130): companion files + directories for
+	// this session, stat'd — agents otherwise resort to full-tree finds to locate
+	// events/turns/attachments for a conversation.
+	info["filePaths"] = sessionFilePaths(id.SessionPath, id.Workspace)
 	if metaErr != nil {
 		info["metaRegistered"] = false
 	}
@@ -186,6 +191,40 @@ func (t getSessionInfoTool) sessionInfo(id sessioncollab.Identity) map[string]an
 		}
 	}
 	return info
+}
+
+// sessionFilePaths maps a session's main record to its companion files and
+// directories (agent file-location gap, 20261130): the layout the host stores
+// next to <stem>.jsonl plus the workspace attachment dir. Every path is stat'd
+// into `exists` so a caller sees which companions are actually present instead
+// of probing one by one or sweeping the whole projects tree.
+func sessionFilePaths(sessionPath, workspace string) map[string]any {
+	dir := filepath.Dir(sessionPath)
+	stem := strings.TrimSuffix(sessionPath, filepath.Ext(sessionPath))
+	paths := map[string]any{
+		"main":         sessionPath,
+		"dir":          dir,
+		"events":       stem + ".events.jsonl",
+		"turns":        stem + ".turns.jsonl",
+		"displayIndex": stem + ".display-index.json",
+		"eventIndex":   stem + ".event-index.json",
+		"meta":         stem + ".jsonl.meta",
+		"inboxDir":     stem + ".inbox",
+		"recovery":     stem + ".recovery.json",
+	}
+	if ws := strings.TrimSpace(workspace); ws != "" {
+		paths["attachmentsDir"] = filepath.Join(ws, ".reasonix", "attachments")
+	}
+	exists := make(map[string]bool, len(paths))
+	for key, value := range paths {
+		if s, ok := value.(string); ok {
+			if _, err := os.Stat(s); err == nil {
+				exists[key] = true
+			}
+		}
+	}
+	paths["exists"] = exists
+	return paths
 }
 
 // applyInfoFieldFilter keeps only the requested keys in place and returns the

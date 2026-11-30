@@ -2348,6 +2348,9 @@ export interface AppBindings extends ToolRecoveryBindings, ModelSettingsBindings
   CreateTasklistDB(path: string): Promise<string>;
   // tl1875: 附件剥离开关（boot 快照，重启生效）。
   SetExperimentalAttachmentDetach(enabled: boolean): Promise<void>;
+  // tl1875②: 存量附件迁移——扫描（dry-run）/ 执行（confirm 门 + 自动备份）。
+  ScanAttachmentMigration(): Promise<{ filesScanned: number; filesWithEmbedded: number; dataUrls: number; estimatedBytes: number }>;
+  MigrateAttachments(confirm: boolean, workspaceRoot: string): Promise<{ filesMigrated: number; dataUrlsMigrated: number; bytesFreed: number; backupDir: string; verifiedFiles: number; errors?: string[] }>;
   OpenTasklistDBLocation(path: string): Promise<void>;
   // tl1775: 在系统默认浏览器打开 tl.py export 静态看板（非阻塞、无终端窗口）。
   OpenTasklistBoard(path: string): Promise<TasklistBoardOpenResult>;
@@ -7621,6 +7624,8 @@ function makeMockApp(): AppBindings {
     async TestTasklistDB() { return { path: "", ok: false, tasks: 0, error: "browser mock has no tasklist database", readOnly: true }; },
     async CreateTasklistDB() { return ""; },
     async SetExperimentalAttachmentDetach() {},
+    async ScanAttachmentMigration() { return { filesScanned: 0, filesWithEmbedded: 0, dataUrls: 0, estimatedBytes: 0 }; },
+    async MigrateAttachments() { return { filesMigrated: 0, dataUrlsMigrated: 0, bytesFreed: 0, backupDir: "", verifiedFiles: 0 }; },
     async OpenTasklistDBLocation() { console.info("mock OpenTasklistDBLocation"); },
     async OpenTasklistBoard() { console.info("mock OpenTasklistBoard"); return { path: "", stale: false, opened: false, error: "browser mock cannot open the exported board" }; },
     async SetTasklistDBPath() {},
