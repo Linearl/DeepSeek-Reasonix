@@ -61,10 +61,12 @@ func (a *App) enterRuntimeAssemblyGate(key string) (release func(), led bool) {
 		select {
 		case <-done:
 		case <-time.After(runtimeAssemblyGateWaitTimeout):
+			obsEmit("gate_wait_timeout", key)
 			slog.Warn("desktop: runtime assembly gate wait timed out; building cold",
 				"key", key, "waited_ms", time.Since(waitedAt).Milliseconds())
 			return noop, false
 		}
+		obsEmit("gate_wait_hit", key)
 		slog.Info("desktop: runtime assembly gate waited for first store",
 			"key", key, "waited_ms", time.Since(waitedAt).Milliseconds())
 		return noop, false

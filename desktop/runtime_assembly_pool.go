@@ -65,6 +65,11 @@ func (a *App) storeRuntimeAssembly(key string, assembly *boot.ReusedAssembly) {
 	}
 	runtimeAssemblies.mu.Lock()
 	defer runtimeAssemblies.mu.Unlock()
+	// tl1878：同 key 覆盖=第二个链的 build 白付（并行双付实证，last-writer-wins
+	// 语义不变，纯计数观测）。
+	if _, existed := runtimeAssemblies.entries[key]; existed {
+		obsEmit("assembly_overwrite", key)
+	}
 	runtimeAssemblies.entries[key] = assembly
 	runtimeAssemblies.generation++
 	slog.Info("desktop: runtime assembly stored", "key", key, "pool_size", len(runtimeAssemblies.entries))
