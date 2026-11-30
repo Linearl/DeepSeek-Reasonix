@@ -392,10 +392,12 @@ export type UpdateChimePlayOptions = {
  */
 export async function playUpdateChimeSound(volume: number, tune: UpdateChimeTune, ctxFactory?: () => AudioContext): Promise<void> {
   const ctx = ctxFactory ? ctxFactory() : new AudioContext();
+  let playMs = 0;
   try {
     const url = await resolveUpdateChimeUrl(tune);
     const buf = await loadBuffer(ctx, url);
     if (buf) {
+      playMs = (buf.duration / UPDATE_CHIME_PLAYBACK_RATE) * 1000;
       playUpdateChimeBuffer(ctx, buf, volume);
     } else {
       playSynthSuccess(ctx, volume);
@@ -403,7 +405,11 @@ export async function playUpdateChimeSound(volume: number, tune: UpdateChimeTune
   } catch {
     playSynthSuccess(ctx, volume);
   }
-  setTimeout(() => ctx.close(), 2000);
+  // Close only after the buffer has actually finished: the old fixed 2 s
+  // window cut longer tunes (mario @1.25x still runs past 2 s) even with no
+  // pointer event — the "nobody around, play it out" case the 10 s hard cap
+  // below is meant to protect. Short tunes keep the 2 s floor.
+  setTimeout(() => ctx.close(), Math.max(2000, playMs + 600));
 }
 
 function playUpdateChimeBuffer(ctx: AudioContext, buffer: AudioBuffer, volume: number): void {
