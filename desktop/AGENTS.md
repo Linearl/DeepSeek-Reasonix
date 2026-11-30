@@ -228,8 +228,16 @@ the only one of the eight with **no gate at all**:
 56033 on 20261130) and then drive the live UI over 127.0.0.1 — a local
 privilege-escalation / automation-abuse path that the other seven forced-on
 features do not create (two are UI-visibility only, one is an internal pool, one
-keeps a `max_runtime` guard: `desktop/app_tabs.go:242`). Restoring the switch is
-tl1901; the retired-key WARN entry for it
+keeps a `max_runtime` guard: `desktop/app_tabs.go:242`). The user ruled on
+20261130 that the other seven stay forced-on with no further change.
+
+Restoring the switch is tl1901, and the user placed it **outside the lab**:
+the lab's stable tier is the "always on, UI locked" display surface, so a
+default-off switch does not belong there. It lands in the **local-server page**
+(`desktop/frontend/src/components/LocalServerPage.tsx`), directly below the
+resident-ACP-listener section, default off, carrying the stable tier badge —
+the same page already hosts the equivalent ACP listener switch. The retired-key
+WARN entry for it
 (`internal/config/config_key_warn.go:49`) comes back out of the deprecated list
 with it, because a live key must not warn.
 
