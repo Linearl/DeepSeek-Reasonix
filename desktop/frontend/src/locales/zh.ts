@@ -2973,6 +2973,8 @@ export const zh: Record<DictKey, string> = {
   "tasklist.retry": "重试",
   "tasklist.error.title": "任务数据库读取失败",
   "tasklist.error.goSettings": "去实验室设置",
+  "tasklist.error.createDb": "创建任务库",
+  "tasklist.error.createDbFailed": "创建失败：{reason}",
   "tasklist.overview.total": "总任务",
   "tasklist.overview.pending": "待办",
   "tasklist.overview.done": "已完成",

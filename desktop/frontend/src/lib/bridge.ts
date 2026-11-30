@@ -2344,6 +2344,8 @@ export interface AppBindings extends ToolRecoveryBindings, ModelSettingsBindings
   GetTasklistOverview(path: string, refresh: boolean): Promise<TasklistOverview>;
   QueryTasks(path: string, filters: TasklistQueryFilters): Promise<TasklistQueryResult>;
   TestTasklistDB(path: string): Promise<TestTasklistDBResult>;
+  // tl1872: 面板错误卡「创建任务库」——建空库文件（幂等，不插任务行）。
+  CreateTasklistDB(path: string): Promise<string>;
   OpenTasklistDBLocation(path: string): Promise<void>;
   // tl1775: 在系统默认浏览器打开 tl.py export 静态看板（非阻塞、无终端窗口）。
   OpenTasklistBoard(path: string): Promise<TasklistBoardOpenResult>;
@@ -7615,6 +7617,7 @@ function makeMockApp(): AppBindings {
     },
     async QueryTasks() { return { path: "", rows: [], total: 0, limited: false, elapsedMs: 0 }; },
     async TestTasklistDB() { return { path: "", ok: false, tasks: 0, error: "browser mock has no tasklist database", readOnly: true }; },
+    async CreateTasklistDB() { return ""; },
     async OpenTasklistDBLocation() { console.info("mock OpenTasklistDBLocation"); },
     async OpenTasklistBoard() { console.info("mock OpenTasklistBoard"); return { path: "", stale: false, opened: false, error: "browser mock cannot open the exported board" }; },
     async SetTasklistDBPath() {},

@@ -2287,6 +2287,8 @@ export const zhTW: Record<DictKey, string> = {
   "tasklist.retry": "重試",
   "tasklist.error.title": "任務資料庫讀取失敗",
   "tasklist.error.goSettings": "前往實驗室設定",
+  "tasklist.error.createDb": "建立任務庫",
+  "tasklist.error.createDbFailed": "建立失敗：{reason}",
   "tasklist.overview.total": "總任務",
   "tasklist.overview.pending": "待辦",
   "tasklist.overview.done": "已完成",

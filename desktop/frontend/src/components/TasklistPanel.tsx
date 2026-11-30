@@ -339,6 +339,25 @@ export function TasklistPanel({
               <p className="tlpanel__error-title">{t("tasklist.error.title")}</p>
               <p className="tlpanel__error-reason">{overviewError}</p>
               <div className="tlpanel__error-actions">
+                {/* tl1872：库不存在类错误提供一键建空库（幂等；建后自动重拉）。 */}
+                {(overviewError.includes("不存在") || overviewError.includes("not found")) && (
+                  <button
+                    type="button"
+                    className="btn btn--secondary btn--small"
+                    data-testid="tl-error-create-db"
+                    onClick={() => {
+                      void app.CreateTasklistDB(activePath)
+                        .then(() => {
+                          setOverviewError("");
+                          void loadOverview(true);
+                          if (tab === "list") void loadList();
+                        })
+                        .catch((err: unknown) => setOverviewError(t("tasklist.error.createDbFailed", { reason: err instanceof Error ? err.message : String(err) })));
+                    }}
+                  >
+                    {t("tasklist.error.createDb")}
+                  </button>
+                )}
                 <button
                   type="button"
                   className="btn btn--secondary btn--small"

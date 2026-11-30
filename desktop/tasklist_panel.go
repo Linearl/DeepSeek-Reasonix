@@ -402,6 +402,14 @@ func (a *App) TestTasklistDB(path string) TestTasklistDBResult {
 	return res
 }
 
+// CreateTasklistDB bootstraps an EMPTY tasklist database at path (tl1872：
+// 面板错误卡「创建任务库」按钮）。MkdirAll + schema 全幂等——已存在即原样
+// 返回。写的是空文件本身，不插入任何任务行（只读红线保持：任务数据仍走
+// tl.py / 技能脚本 SSOT）。
+func (a *App) CreateTasklistDB(path string) (string, error) {
+	return tasklist.Create(path)
+}
+
 // OpenTasklistDBLocation reveals the resolved database file in the system
 // file manager (lab sub-item 打开所在位置; revealPath launches detached and
 // never waits — OpenLogDir precedent).

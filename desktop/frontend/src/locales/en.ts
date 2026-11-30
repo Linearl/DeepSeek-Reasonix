@@ -2995,6 +2995,8 @@ export const en = {
   "tasklist.retry": "Retry",
   "tasklist.error.title": "Failed to read the tasklist database",
   "tasklist.error.goSettings": "Open lab settings",
+  "tasklist.error.createDb": "Create database",
+  "tasklist.error.createDbFailed": "Create failed: {reason}",
   "tasklist.overview.total": "Total",
   "tasklist.overview.pending": "Open",
   "tasklist.overview.done": "Completed",
