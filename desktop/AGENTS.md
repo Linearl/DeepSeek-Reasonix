@@ -184,3 +184,70 @@ contracts when touching anything that can move the transcript viewport.
   deterministic event sequence in `frontend/src/__tests__/transcript-kernel.test.ts`
   and, when relevant, a viewport/projection case. Run `pnpm test:transcript`
   before committing transcript changes.
+
+## Lab feature switch retirement criterion (tl1901, 20261130)
+
+Authority: `CONSTITUTION.md` 宪法 IV（减法优先，开关转正即删开关）and its
+three terminal states. This section supplies the *entry test* for choosing
+between terminal state 1 (转正 → 删开关) and terminal state 2 (保留 → 登记
+owner + 守护用例); it does not add a third terminal state.
+
+When a feature graduates to the `stable` tier in the lab (`experimentTiers.ts`
+mirrored by `internal/config/render.go`'s `labFeatureTiers`), deciding whether
+to **keep its switch** or **retire it into an unconditional-on path** is not a
+matter of tier alone. tl1741 retired eight stable switches in one batch under
+the assumption that only `fullAccess` deserved a switch; the user reviewed that
+judgment on 20261130 and ruled it a **misjudgment of the criterion, not an
+execution slip** ("1741 执行时我没看那么细…当时我认为只有完全访问这条需要保留
+开关"). The rule that survives review:
+
+- **Stable feature → clean the false branch and force it on.** Subtraction
+  first. Keeping both a true and a false path means every later change has to
+  maintain two code paths and two test sets for a capability the user is
+  expected to run always.
+- **Capability with a local attack surface, or with non-universal demand →
+  keep the switch as Constitution IV's second terminal state ("保留 → 登记
+  owner + 守护用例"), default off.** The owner is the class of users who need
+  it (developer / automation tooling), not the shipping team. This is *not* the
+  "永远默认关" that Constitution IV forbids — that clause targets switches
+  nobody owns and nobody can turn on; a switch with a named owner class and a
+  guard test is a registered retention.
+
+Apply the second rule before the first when a feature matches it. The two
+exceptions are independent of how stable the feature is: a feature can be fully
+mature and still be wrong to enable unconditionally for every user.
+
+**CDP debug endpoint is the worked example.** It was batched with the others as
+"同上（开发者向，本就低频）" — but low frequency and developer-facing is exactly
+why a switch belongs there, not why it should be deleted. After tl1741 it became
+the only one of the eight with **no gate at all**:
+`desktop/main.go:118` calls `prepareCDPDebugEndpoint()` unconditionally and
+`desktop/cdp_debug_port.go:50-52` unconditionally returns
+`--remote-debugging-port=0`. Every local process can read
+`%APPDATA%\reasonix-desktop.exe\EBWebView/DevToolsActivePort` (observed port
+56033 on 20261130) and then drive the live UI over 127.0.0.1 — a local
+privilege-escalation / automation-abuse path that the other seven forced-on
+features do not create (two are UI-visibility only, one is an internal pool, one
+keeps a `max_runtime` guard: `desktop/app_tabs.go:242`). Restoring the switch is
+tl1901; the retired-key WARN entry for it
+(`internal/config/config_key_warn.go:49`) comes back out of the deprecated list
+with it, because a live key must not warn.
+
+Two cautions when applying this criterion:
+
+- **Do not use "同上" in such a table.** A candidate list that groups items by
+  "same as above" silently merges items with different natures. The CDP row was
+  grouped with genuinely always-on capabilities and inherited their treatment.
+- **Forced-on needs a guard, not just a deleted branch.** Retiring a switch
+  means the capability's own safety rails must carry the load (autopilot's
+  `max_runtime` check is the existing example). A retirement that leaves a
+  feature bare is the defect this section exists to prevent.
+- **A retained switch owes the registration Constitution IV demands.** Keeping
+  it is only legitimate with a registered owner class and a guard test that
+  fails if the switch silently reverts to unconditional-on (tl1901's test
+  rewrite is exactly that guard: it pins the *switched* form, where the
+  retired form pinned the opposite).
+
+Related: the "stable tier" definition in `docs/PROJECT-BACKGROUND.zh-CN.md`
+(推荐／可选／未稳定 three-badge display) is a *display* concern and does not
+decide switch retirement; this section is the switch-retirement criterion.
