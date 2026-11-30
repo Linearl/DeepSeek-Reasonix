@@ -661,3 +661,36 @@ func containsCanonical(a *Agent, needle string) bool {
 	}
 	return false
 }
+
+// 方案 Z 持久化半边：指针表随 sidecar 落盘、重启加载时重新播种——重启后
+// rebuild 的 fold 输入剥离照常工作（不只是进程内存活）。
+func TestLiveCompactTableRoundTripsAcrossRestart(t *testing.T) {
+	home := isolateLiveCompactConfigAt(t, true, false, false)
+	sessDir := filepath.Join(home, "projects", "-C-tmp-proj", "sessions")
+	if err := os.MkdirAll(sessDir, 0o700); err != nil {
+		t.Fatalf("mkdir sessions: %v", err)
+	}
+	sess := liveCompactSession(6, 4)
+	a, _ := liveCompactAgent(t, sess)
+	sessionPath := filepath.Join(sessDir, "roundtrip-test.jsonl")
+	a.BindSessionPath(sessionPath, false)
+	a.liveCompactTurnSettlement(time.Now())
+	if a.sess.liveCompactTable.Load() == nil {
+		t.Fatal("precondition: no cut installed")
+	}
+
+	// 重启形态：新 Agent 从 sidecar 播种。
+	reborn := New(&rangesScriptProvider{fallback: strings.Repeat("D", 20000)}, tool.NewRegistry(),
+		&Session{Messages: canonicalOf(a)}, Options{ContextWindow: 1_000_000, CompactRatio: 0.8, RecentKeep: 2}, event.Discard)
+	reborn.BindSessionPath(sessionPath, true)
+	table := reborn.sess.liveCompactTable.Load()
+	if table == nil || table.CutCount == 0 {
+		t.Fatal("round-trip: the pointer table was not re-seeded from the sidecar on load")
+	}
+	// 播种后 strip 照常工作（canonical 侧剥离命中）。
+	stripped := reborn.liveCompactStripRegion([]provider.Message{{Role: provider.RoleTool, Name: "read",
+		Content: bigToolResult("B") + "\n" + tagLine("BIGa")}})
+	if !liveCompactIsPointerNote(stripped[0].Content) {
+		t.Fatal("round-trip: the re-seeded table did not strip canonical content")
+	}
+}
