@@ -598,13 +598,6 @@ groups:
   - key: storage
     labelKey: settings.labGroup.storage
     entries:
-      # tl1875：附件 base64 剥离（存储组独立卡·未稳定·boot 快照）——落盘转
-      # 引用+读盘还原。原误排 observability 组且未登记 LAB_PANE_IDS 触发
-      # 整份回退（卡不显示），20261130 归位存储组。
-      - id: attachmentDetach
-        labelKey: settings.attachmentDetach
-        tier: unstable
-        onKeys: [attachmentDetach]
       - id: sessionStore
         labelKey: settings.sessionStore
         # tl1309 卡②：eventsRotation（events 瘦身）迁出本卡成员表，入可观测
