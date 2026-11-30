@@ -493,6 +493,13 @@ func (m *Manager) Invalidate(id string) {
 		p.state = "degraded"
 		p.port = 0
 		p.failures++
+		// tl1877 ①：crash 不走 stopLocked——此处补 serveLog 处置，否则
+		// drainer+句柄泄漏且文件被占（Windows 无 FILE_SHARE_DELETE → 新实例
+		// rotate 全失败 → writeChunk 逐块 dropped，J 类排查静默失效）。
+		if p.serveLog != nil {
+			p.serveLog.Close()
+			p.serveLog = nil
+		}
 	}
 }
 
@@ -647,6 +654,11 @@ func (m *Manager) spawn(p *project) error {
 				p.err = ""
 				// tl1867: the outlet lives as long as the serve does; every
 				// stop path closes it via stopLocked.
+				// tl1877 ②：覆写前清旧值——crash→respawn 轮旧 drainer/句柄不关
+				// 会随轮泄漏（同上 FILE_SHARE_DELETE 连带）。
+				if p.serveLog != nil {
+					p.serveLog.Close()
+				}
 				p.serveLog = serveLog
 				m.mu.Unlock()
 				ready = true
