@@ -979,6 +979,14 @@ func build(ctx context.Context, opts Options) (*BuildResult, error) {
 			memReused = true
 		}
 	}
+	// tl1876 断言②③：memory 指纹失配（standing docs/facts 任一变更）时整个
+	// prompt 复用作废——否则下方 !reusePrompt 恒跳过 Compose，回写「新指纹+
+	// 旧 prompt」黏性（1022 只看 reusePrompt 的三断言实锤）。置 false 后走
+	// 全新组装（Load 重载 + Compose 重组），新 prompt 自然含新文档内容。
+	// Memory==nil（首建/禁用）不在此列——原语义 prompt 自带段照常复用。
+	if reusePrompt && opts.ReuseAssembly.Memory != nil && !memReused {
+		reusePrompt = false
+	}
 	if !memReused {
 		if _, err := memory.StoreFor(config.MemoryUserDir(), root).MigrateV2(); err != nil {
 			sink.Emit(event.Event{Kind: event.Notice, Level: event.LevelWarn, Text: "Memory metadata migration did not complete.", Detail: err.Error()})

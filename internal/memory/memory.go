@@ -62,7 +62,26 @@ func FingerprintFor(opts Options) string {
 	if cwd == "" {
 		cwd = "."
 	}
-	return StoreFor(opts.UserDir, cwd).Fingerprint()
+	base := StoreFor(opts.UserDir, cwd).Fingerprint()
+	// tl1876：standing docs（AGENTS.md/REASONIX.md）纳入指纹——改文档后
+	// 复用判断（boot reusePrompt/回写黏性）必须失配重组 prompt，否则端池
+	// 旧 prompt 黏性（三断言实锤：facts-only 指纹看不见文档变更）。stat 与
+	// facts 同构（name:size:mtime）；候选路径覆盖 cwd/UserDir 双根，缺席记
+	// absent 标记保持稳定（无该文档的机器指纹不变）。不动 Store.Fingerprint
+	// 本身——recall 缓存键仍只关心 facts（文档变更不应废掉 recall 索引）。
+	for _, p := range []string{
+		filepath.Join(cwd, "AGENTS.md"),
+		filepath.Join(cwd, "REASONIX.md"),
+		filepath.Join(opts.UserDir, "REASONIX.md"),
+		filepath.Join(opts.UserDir, "AGENTS.md"),
+	} {
+		if fi, err := os.Stat(p); err == nil {
+			base += fmt.Sprintf("|%s:%d:%d", filepath.Base(p), fi.Size(), fi.ModTime().UnixNano())
+		} else {
+			base += "|absent:" + filepath.Base(p)
+		}
+	}
+	return base
 }
 
 // Load discovers all memory for a session: the hierarchical docs and the
