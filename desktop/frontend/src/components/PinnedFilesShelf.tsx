@@ -41,7 +41,7 @@ export function PinnedFilesShelf({
 
   return (
     <div
-      className="pinned-files-shelf flex items-center flex-wrap gap-1.5 px-3 py-1.5 border-b border-border/40 bg-surface-raised/40 text-xs select-none transition-all"
+      className="pinned-files-shelf"
       role="region"
       aria-label={t("pinnedFiles.shelfTitle")}
     >
@@ -55,7 +55,7 @@ export function PinnedFilesShelf({
           <div
             key={file.path}
             onClick={() => handleOpenFile(file.path)}
-            className={`group flex items-center gap-1.5 px-2 py-0.5 rounded-full bg-surface hover:bg-surface-hover border text-foreground cursor-pointer transition-colors shadow-2xs ${file.error ? "border-red-500/60" : "border-border/60"}`}
+            className={`pinned-files-shelf__item${file.error ? " pinned-files-shelf__item--error" : ""}`}
             title={file.error || `${file.path} (${file.sizeBytes} B · ~${file.tokenEstimate} tok)`}
           >
             {file.error ? (
@@ -63,7 +63,7 @@ export function PinnedFilesShelf({
             ) : (
               <FileText size={11} className="text-muted-foreground group-hover:text-foreground transition-colors" />
             )}
-            <span className="font-mono text-[11px] max-w-[160px] truncate">{basename}</span>
+            <span className="pinned-files-shelf__name">{basename}</span>
             {file.tokenEstimate > 0 && (
               <span className="text-[10px] text-muted-foreground">
                 ~{file.tokenEstimate}t
@@ -72,7 +72,7 @@ export function PinnedFilesShelf({
             <button
               type="button"
               onClick={(e) => handleUnpin(file.path, e)}
-              className="p-0.5 hover:bg-surface-raised rounded-full text-muted-foreground hover:text-foreground transition-colors"
+              className="pinned-files-shelf__btn"
               aria-label={`${t("pinnedFiles.unpin")} ${basename}`}
             >
               <X size={11} />

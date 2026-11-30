@@ -2802,6 +2802,116 @@ a[href] {
   margin-left: auto;
   flex: none;
 }
+/* tl1886 D-2（A 类剩余簇集中补齐）：settings-error / bot-detail 分区 /
+   workspace-tree-menu / md-plain-block__diagram / readonly-batch__label /
+   badge--neutral / transcript__window——各处此前零定义（真视觉回退），
+   抄仓内同类形态，token 全部走主题变量。 */
+.settings-error {
+  margin-top: 6px;
+  padding: 8px 12px;
+  border: 1px solid color-mix(in srgb, var(--err) 40%, var(--border));
+  border-radius: 8px;
+  background: color-mix(in srgb, var(--err) 8%, transparent);
+  color: var(--err);
+  font-size: var(--text-sm);
+  line-height: 1.55;
+}
+.settings-error__detail {
+  margin-top: 4px;
+  font-family: var(--mono);
+  font-size: var(--text-xs);
+  opacity: .85;
+  word-break: break-all;
+}
+.bot-detail__panel--access,
+.bot-detail__panel--facts {
+  padding: 10px 12px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--bg-elev);
+}
+.bot-detail__panel--facts {
+  margin-top: 8px;
+}
+.workspace-tree-menu {
+  min-width: 200px;
+  padding: 4px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--bg-elev);
+  box-shadow: 0 10px 30px color-mix(in srgb, var(--shadow-color) 35%, transparent);
+}
+.md-plain-block__diagram {
+  padding: 8px 10px;
+  border: 1px dashed var(--border);
+  border-radius: 8px;
+  background: var(--bg-soft);
+  overflow-x: auto;
+}
+.readonly-batch__label {
+  display: inline-block;
+  padding: 1px 8px;
+  border: 1px solid var(--border);
+  border-radius: 999px;
+  font-size: var(--text-xs);
+  color: var(--fg-dim);
+}
+.badge--neutral {
+  background: color-mix(in srgb, var(--fg) 8%, transparent);
+  color: var(--fg-dim);
+}
+.transcript__window {
+  position: relative;
+  pointer-events: none;
+}
+/* tl1886 C 类：PinnedFilesShelf 的 Tailwind 形残留改真实类（PinnedFilesShelf
+   事件同族——原 flex/gap/padding/border 类无本仓 CSS 定义=零样式，引用侧
+   换成真实类名并在此补齐原意图的布局）。 */
+.pinned-files-shelf {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px;
+  padding: 6px 12px;
+  border-bottom: 1px solid var(--border-soft);
+  font-size: var(--text-xs);
+  user-select: none;
+}
+.pinned-files-shelf__btn {
+  padding: 2px;
+  border: 0;
+  border-radius: 999px;
+  background: transparent;
+  color: var(--fg-dim);
+  cursor: pointer;
+}
+.pinned-files-shelf__btn:hover {
+  background: var(--bg-elev);
+  color: var(--fg);
+}
+.pinned-files-shelf__item {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 2px 8px;
+  border: 1px solid var(--border);
+  border-radius: 999px;
+  background: var(--bg-elev);
+  color: var(--fg);
+  cursor: pointer;
+  max-width: 220px;
+}
+.pinned-files-shelf__item--error {
+  border-color: color-mix(in srgb, var(--err) 60%, var(--border));
+}
+.pinned-files-shelf__name {
+  font-family: var(--mono);
+  font-size: 11px;
+  max-width: 160px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
 .banner--success {
   background: color-mix(in srgb, var(--ok) 10%, var(--bg-elev));
   color: var(--ok);

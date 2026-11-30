@@ -55,9 +55,6 @@ const BASELINE_WHITELIST = new Set([
   "tool-group__title",
   "tool-group__head",
   "badge--", // B类语义钩子：MemoryPanel:1926 字符串拼接动态前缀（badge--{scope}），后续清洗改模板字面量
-  "settings-error",
-  "readonly-batch__label",
-  "md-plain-block__diagram",
 // 206 entries emitted by --emit-baseline at the task-578 tier-1 landing
 // (2026-10-07, baseline 2dc519eb7 + tier-1 CSS). Pre-existing debt from the
 // audit; do not add entries — a new reference needs a real definition.
@@ -65,13 +62,10 @@ const BASELINE_WHITELIST = new Set([
   "app-chrome__tab-strip--native",
   "appearance-overview__segmented--text-size",
   "appearance-overview__segmented--theme",
-  "badge--neutral",
   "bg-surface-raised/40",
   "border-b",
   "border-border/40",
   "bot-detail-section--runtime-primary",
-  "bot-detail__panel--access",
-  "bot-detail__panel--facts",
   "bot-gateway-panel",
   "bot-global-access-panel",
   "bot-routes-panel",
@@ -138,7 +132,6 @@ const BASELINE_WHITELIST = new Set([
   "msg-meta__copy",
   "muted",
   "p-0.5",
-  "pinned-files-shelf",
   "project-tree__action-slot--add",
   "project-tree__action-slot--collapse",
   "project-tree__folder-action--menu",
@@ -227,12 +220,10 @@ const BASELINE_WHITELIST = new Set([
   "tool__search-summary-text",
   "tool__subagent-preview-section",
   "transcript-question-jump-overlay",
-  "transcript__window",
   "transition-all",
   "transition-colors",
   "truncate",
   "turn-result-summary__changes",
-  "workspace-tree-menu",
   "workspace-tree__sizer",
 ]);
 // Assertion 2: files still carrying Tailwind classes from before this contract
