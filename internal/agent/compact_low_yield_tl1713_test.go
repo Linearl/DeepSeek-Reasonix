@@ -24,6 +24,14 @@ import (
 // 并停车；停车期间同水位尝试直接 noop（打断 40 分钟一压循环）；增长跨过
 // 步长 / 视图缩水 / 任何成功安装后清场重评。manual（用户裁决）与
 // mustFree（物理回收）旁路，正常收纳轮零回退。
+//
+// 退役注记（20261130，用户拍板「幽灵防线」）：治本项 tl1889 删掉了病根
+// （tl1587 段预算的二分前缀 boundedSummaryPrefixEnd——载体墙钉死不再可能，
+// 实测同场景 fold 正常收纳 2197 条）。原 TestTl1713CarrierWallRoundDeclined
+// AndParked 钉的是「载体墙场景必拒」——防一道已不存在的幽灵，随治本删除；
+// 低收益门机制（lowYieldRound/park/阶梯）保留，其谓词与旁路面由
+// TestTl1713LowYieldRoundPredicate / HealthyFold / Overflow / ParkRetry
+// 四测继续钉。
 
 // tl1713CarrierWallSession 复刻现场形态：
 //   - canonical = [system, user, assistant, user]（投影覆盖 0..3）+ 巨型首条
@@ -97,86 +105,6 @@ func tl1713RequirePressureBand(t *testing.T, a *Agent) {
 	est := a.estimatedVisibleRequestTokens(a.modelVisibleMessages())
 	if fold, hard := a.compactTrigger(), a.hardInputCeiling(); est < fold || est >= hard {
 		t.Fatalf("fixture view = %d tokens, want [%d, %d) for the pressure lane", est, fold, hard)
-	}
-}
-
-// 塌陷复现 + 低收益拒绝门主钉：载体墙形态的 pressure 轮必须被拒绝——零
-// 摘要请求、零压缩事件、投影不动、停车武装；同水位重试继续 noop；增长跨过
-// 步长后重评（仍然拒绝，仍零花费）；manual 裁决照常安装并清场。
-func TestTl1713CarrierWallRoundDeclinedAndParked(t *testing.T) {
-	prov := &segmentStubProvider{window: 1_000_000, bigThreshold: 1 << 30}
-	sess := tl1713CarrierWallSession()
-	a, events := tl1713Agent(t, prov, sess)
-	seeded := tl1713SeedCarrierProjection(t, a, 800_000, true)
-	tl1713RequirePressureBand(t, a)
-
-	// 第一轮：拒绝落地，零花费零事件。
-	if err := prepareContext(context.Background(), a, CompactionTriggerPressure); err != nil {
-		t.Fatalf("declined pressure round errored: %v", err)
-	}
-	if n := len(prov.recorded()); n != 0 {
-		t.Fatalf("declined round spent %d summarizer requests, want 0", n)
-	}
-	if v := a.currentProjectionVersion(); v != seeded {
-		t.Fatalf("declined round installed projection version %d, want seed %d", v, seeded)
-	}
-	if park := a.sess.compaction.lowYieldParkEst.Load(); park <= 0 {
-		t.Fatalf("low-yield park did not arm (park=%d)", park)
-	}
-	for _, e := range *events {
-		if e.Kind == event.CompactionStarted || e.Kind == event.CompactionDone {
-			t.Fatalf("declined round emitted compaction event %+v, want silence", e.Compaction)
-		}
-	}
-
-	// 同水位第二轮：停车直接 noop，零花费。
-	if err := prepareContext(context.Background(), a, CompactionTriggerPressure); err != nil {
-		t.Fatalf("parked pressure round errored: %v", err)
-	}
-	if n := len(prov.recorded()); n != 0 {
-		t.Fatalf("parked round spent %d summarizer requests, want 0", n)
-	}
-
-	// 增长跨过步长后重评：仍拒绝，仍零花费，停车点前移。
-	parkBefore := a.sess.compaction.lowYieldParkEst.Load()
-	for i := 0; i < 130; i++ {
-		sess.Add(provider.Message{Role: provider.RoleAssistant, Content: strings.Repeat("word ", 400)})
-		sess.Add(provider.Message{Role: provider.RoleUser, Content: "continue"})
-	}
-	if err := prepareContext(context.Background(), a, CompactionTriggerPressure); err != nil {
-		t.Fatalf("grown pressure round errored: %v", err)
-	}
-	if n := len(prov.recorded()); n != 0 {
-		t.Fatalf("grown-but-low-yield round spent %d summarizer requests, want 0", n)
-	}
-	if park := a.sess.compaction.lowYieldParkEst.Load(); park <= parkBefore {
-		t.Fatalf("re-declined round did not re-arm the park at the grown view (before=%d after=%d)", parkBefore, park)
-	}
-
-	// manual 裁决旁路：照常安装，停车清场。
-	if err := a.compact(context.Background(), CompactionTriggerManual, "", false); err != nil {
-		t.Fatalf("manual compact: %v", err)
-	}
-	if n := len(prov.recorded()); n == 0 {
-		t.Fatal("manual compact never reached the summarizer")
-	}
-	if v := a.currentProjectionVersion(); v == seeded {
-		t.Fatal("manual compact did not install a projection")
-	}
-	if park := a.sess.compaction.lowYieldParkEst.Load(); park != 0 {
-		t.Fatalf("successful install left the low-yield park armed (park=%d)", park)
-	}
-	// 同视图可折集合对账（协调线 20261120 验收）：pressure 塌陷轮只枚举
-	// ≤2 条（折叠区只剩旧摘要），manual 同视图枚举数百条——塌陷在收纳选择
-	// 器（tl1587 段预算在载体墙处的二分收敛），不在会话内容形态。
-	manualFolded := 0
-	for _, e := range *events {
-		if e.Kind == event.CompactionDone && e.Compaction.Trigger == CompactionTriggerManual && e.Compaction.Messages > manualFolded {
-			manualFolded = e.Compaction.Messages
-		}
-	}
-	if manualFolded < 100 {
-		t.Fatalf("manual folded %d messages on the same view, want a healthy enumeration (the collapse was selector-side, not content-side)", manualFolded)
 	}
 }
 
