@@ -258,7 +258,10 @@ export const CHECKS = [
   // 段内装不下回退 safe 上限），机制语义未变：锚点随实际形态同步（任务 1002 改锚先例）。
   // tl1719（4f23aadec3，trigger-labels）把 manual 类判据归一为 IsManualClassTrigger（ui/slash/serve
   // 入口标签进 trigger 串，13 处 manual 类分支同步）——锚点随判据换代，#9572 语义本体未变。
-  { feature: "#9572 摘要安全前缀", file: "internal/agent/compact_projection.go", patterns: ["req.mustFree || !IsManualClassTrigger(trigger)", "boundedSummaryPrefixEnd"] },
+  // tl1889（20261130 用户拍板）：fold 侧 1/4 段预算退役——boundedSummaryPrefixEnd 调用
+  // 换代为 maximumSafeSummaryPrefixEnd（#9572 safe 预算保留，segment 分支只留分块恢复道）；
+  // 锚随调用形态同步，#9572「摘要安全前缀」语义本体未变。
+  { feature: "#9572 摘要安全前缀", file: "internal/agent/compact_projection.go", patterns: ["req.mustFree || !IsManualClassTrigger(trigger)", "maximumSafeSummaryPrefixEnd"] },
   // parked: fork 分支不含该实现（1f8c3fe50 对齐时移除 / 上游另有设计）
   // { feature: "#9572 Unknown 网关回退", file: "internal/agent/compact_projection.go", patterns: ["a.lastAdmission().ObservedWindow > 0 || a.contextWindow > 0"] },
   // parked: fork 分支不含该实现（1f8c3fe50 对齐时移除 / 上游另有设计）
