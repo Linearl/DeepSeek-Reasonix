@@ -20,7 +20,7 @@ const styles = readFileSync(resolve(src, "styles.css"), "utf8").replace(/\/\*[\s
 const classic = readFileSync(resolve(src, "styles/mode-classic.css"), "utf8").replace(/\/\*[\s\S]*?\*\//g, "");
 const workbench = readFileSync(resolve(src, "styles/mode-workbench.css"), "utf8").replace(/\/\*[\s\S]*?\*\//g, "");
 const connections = readFileSync(resolve(src, "components/ProviderConnections.css"), "utf8").replace(/\/\*[\s\S]*?\*\//g, "");
-const web = readFileSync(resolve(src, "web/web.css"), "utf8").replace(/\/\*[\s\S]*?\*\//g, "");
+// tl701 (e73b2e8f1a) retired src/web/web.css along with the web shell frontend bundle.
 
 let passed = 0;
 let failed = 0;
@@ -68,11 +68,7 @@ console.log("\ntl1575 hover minimum tier (tl1558 B list)");
   ok(cssBlocks(styles, ".icon-btn:hover").length > 0, "B1-5: icon-btn dead class has hover feedback");
   ok(cssBlocks(styles, ".project-tree__remote-status:hover").length > 0, "B1-6: project-tree__remote-status dead class has hover feedback");
   ok(cssBlocks(styles, ".taskmonitor__load-more:hover").length > 0, "B1-7: taskmonitor__load-more dead class has hover feedback");
-  ok(cssBlocks(web, ".web-icon-btn:hover").length > 0 &&
-     cssBlocks(web, ".web-new-btn:hover").length > 0 &&
-     cssBlocks(web, ".web-composer .web-stop:not(:disabled):hover").length > 0 &&
-     cssBlocks(web, ".web-sidebar li button:not(.active):hover").length > 0,
-    "B1-2: web shell hover family added (icon/new/session-row/stop; web.css had zero :hover rules)");
+  // B1-2 (web/web.css) retired by tl701 (e73b2e8f1a).
 }
 
 // ── B2 逐项（23 行；span 类按 B3 口径落在行级父按钮）───────────────────
@@ -110,7 +106,7 @@ console.log("\ntl1575 hover minimum tier (tl1558 B list)");
     ["styles", ".project-tree__batchbar-report-dismiss:hover", "B2-22 batchbar report dismiss"],
     ["styles", ".question-search__index:hover", "B2-23 question search index"],
   ];
-  const sources: Record<string, string> = { styles, connections, web };
+  const sources: Record<string, string> = { styles, connections };
   for (const [source, selector, label] of b2) {
     ok(sources[source].includes(selector), `B2: hover rule present — ${label}`);
   }

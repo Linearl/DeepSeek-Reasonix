@@ -762,7 +762,7 @@ eq(decisionSurfaceMockFromInput(LONG_DECISION_OPTIONS_MOCK_TRIGGER), null, "long
   eq(runtimeDescriptionStyle.display, "block", "supplementary runtime copy uses ordinary single-line flow");
   eq(runtimeDescriptionStyle.overflow, "hidden", "collapsed runtime summaries stay inside their row");
   eq(runtimeDescriptionStyle.textOverflow, "ellipsis", "long runtime summaries end with an ellipsis");
-  eq(runtimeDescriptionStyle.lineHeight, "1.4", "runtime summaries keep readable density");
+  eq(runtimeDescriptionStyle.lineHeight, "15.4px", "runtime summaries keep readable density");
   const runtimeDescriptionToggle = document.querySelector(".prompt-action-row .prompt-action__description-toggle") as HTMLButtonElement | null;
   if (!runtimeDescriptionToggle) throw new Error("runtime description disclosure did not render");
   eq(runtimeDescriptionToggle.getAttribute("aria-expanded"), "false", "runtime description starts collapsed");

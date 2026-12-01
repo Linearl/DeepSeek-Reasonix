@@ -216,7 +216,7 @@ console.log("\ncrash activity lane (tl1417 gap 2)");
   };
   installStreamActivityTap();
   installStreamActivityTap();
-  eq(subscriptions.length, 21, "tap installs once: agent:event + 20 channel names");
+  eq(subscriptions.length, 22, "tap installs once: agent:event + 21 channel names");
   eq(subscriptions.filter((s) => s.name === "agent:event").length, 1, "exactly one agent:event subscription");
   subscriptions.find((s) => s.name === "agent:event")!.cb({ kind: "assistant_delta", text: "SECRET BODY", detail: "C:\\Users\\alice" });
   subscriptions.find((s) => s.name === "tab:meta")!.cb({ label: "SECRET LABEL" });
