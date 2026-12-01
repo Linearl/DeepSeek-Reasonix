@@ -282,8 +282,10 @@ console.log("\ntl1415e acceptance: identity (hash) on every row, one exclusive w
 
   ok(spies.activated.length === 1 && spies.activated[0] === COLLAB_PATH,
     "①c the switch reached the backend with the row's own file");
-  ok(Boolean(document.querySelector(".rc-versions__health")?.textContent?.includes("20261005-213108-collab")),
-    "①c the receipt names the file identity (same chain the row renders)");
+  ok(
+    Array.from(document.querySelectorAll(".rc-versions__health")).some((node) => node.textContent?.includes("20261005-213108-collab")),
+    "①c the receipt names the file identity (same chain the row renders)",
+  );
 
   await act(async () => root.unmount());
 }

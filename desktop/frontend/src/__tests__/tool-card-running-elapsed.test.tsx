@@ -144,9 +144,9 @@ eq(running?.startedAt, 100_000, "dispatch stamps startedAt from the frontend clo
   eq(durationText(), "0s", "running card shows a live elapsed label at dispatch");
   eq(intervals.size, 1, "running card registers exactly one ticker");
   await advance(83_000);
-  eq(durationText(), "1m23s", "live elapsed label advances with the clock");
+  eq(durationText(), "1m 23s", "live elapsed label advances with the clock");
   await advance(60_000);
-  eq(durationText(), "2m23s", "live elapsed label keeps advancing");
+  eq(durationText(), "2m 23s", "live elapsed label keeps advancing");
   await ui.cleanup();
   eq(intervals.size, 0, "unmount clears the ticker");
   fakeNow = 100_000;

@@ -281,7 +281,7 @@ console.log("\npre-repair cleanup feedback + long-path verdict (tl1658)");
   });
   await flush();
   ok(
-    toastText().includes("2 backups sent to the recycle bin") && toastText().includes("staging dir"),
+    toastText().includes("2 backups sent to the system recycle bin") && toastText().includes("staging dir"),
     `①b-1 the all-ok toast counts the trashed and discloses the staged restore location (${toastText()})`,
   );
   ok(!query("[data-pre-repair-progress]"), "①b-1 the progress line is cleared once the batch completes");
@@ -309,7 +309,7 @@ console.log("\npre-repair cleanup feedback + long-path verdict (tl1658)");
   });
   await flush();
   ok(
-    toastText().includes("1 backups sent to the recycle bin") && toastText().includes("1 refused"),
+    toastText().includes("1 backups sent to the system recycle bin") && toastText().includes("1 refused"),
     `①b-2 the partial toast aggregates success and refusal counts in one line (${toastText()})`,
   );
   ok(
@@ -452,7 +452,7 @@ console.log("\npre-repair cleanup feedback + long-path verdict (tl1658)");
     "②b a staged delete never touches the permanent bridge",
   );
   ok(
-    toastText().includes("1 backups sent to the recycle bin") && toastText().includes("staging dir"),
+    toastText().includes("1 backups sent to the system recycle bin") && toastText().includes("staging dir"),
     `②b the staged delete toast keeps the recycle-bin claim and discloses the transit restore (${toastText()})`,
   );
   await act(async () => root.unmount());

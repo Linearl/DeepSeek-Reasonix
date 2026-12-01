@@ -296,13 +296,12 @@ console.log("\ntl1414 copy-delete feedback toasts");
   if (!groupBox) throw new Error("group checkbox missing");
   await act(async () => { groupBox.click(); });
   await flush();
-  const convBtn = Array.from(document.querySelectorAll<HTMLButtonElement>("button"))
-    .find((b) => b.textContent?.trim().startsWith("Delete selected conversations"));
+  const convBtn = document.querySelector<HTMLButtonElement>("button[data-conversation-archive]");
   if (!convBtn) throw new Error("conversation delete button missing");
   await act(async () => { convBtn.click(); });
   await flush();
   const confirmBtn = Array.from(document.querySelectorAll<HTMLButtonElement>(".reasonix-confirm-dialog button"))
-    .find((b) => b.textContent?.trim() === "Delete selected conversations");
+    .find((b) => b.textContent?.trim() === "Archive to Recycle Bin (with every copy)");
   if (!confirmBtn) throw new Error("conversation confirm button missing");
   await act(async () => { confirmBtn.click(); });
   await flush();
@@ -334,12 +333,11 @@ console.log("\ntl1414 copy-delete feedback toasts");
   const groupBox = document.querySelector<HTMLInputElement>(".rc-row--group input[type=checkbox]");
   await act(async () => { groupBox?.click(); });
   await flush();
-  const convBtn = Array.from(document.querySelectorAll<HTMLButtonElement>("button"))
-    .find((b) => b.textContent?.trim().startsWith("Delete selected conversations"));
+  const convBtn = document.querySelector<HTMLButtonElement>("button[data-conversation-archive]");
   await act(async () => { convBtn?.click(); });
   await flush();
   const confirmBtn = Array.from(document.querySelectorAll<HTMLButtonElement>(".reasonix-confirm-dialog button"))
-    .find((b) => b.textContent?.trim() === "Delete selected conversations");
+    .find((b) => b.textContent?.trim() === "Archive to Recycle Bin (with every copy)");
   await act(async () => { confirmBtn?.click(); });
   await flush();
   await flush();

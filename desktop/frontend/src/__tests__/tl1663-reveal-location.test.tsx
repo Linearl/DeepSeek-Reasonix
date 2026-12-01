@@ -45,12 +45,13 @@ console.log("\ntl1663 settings reveal-location rows contract (source)");
 // ③ 源码契约：三行接同一共用钩子。
 ok(revealHook.includes("ResolveRevealablePathForTab") && revealHook.includes("RevealPath"),
   "shared hook probes ResolveRevealablePathForTab and reveals through RevealPath");
-ok(labSection.includes('useRevealLocation(s.decisionPatternFilePath ?? "")'),
-  "decision-patterns file-location row runs the reveal probe on the resolved path");
-ok(labSection.includes('disabled={busy || decisionReveal.target === ""}'),
-  "decision-patterns reveal button greys out while the probe is empty (missing file)");
-ok(labSection.includes('{t("settings.revealLocation")}'),
-  "decision-patterns row labels the button 打开位置");
+// tl1673: 决策模式文件位置行升级为 useRevealLocationWithParentFallback（文件缺失但父目录存在时回落到打开目录）。
+ok(labSection.includes('useRevealLocationWithParentFallback(s.decisionPatternFilePath ?? "")'),
+  "decision-patterns file-location row runs the reveal probe on the resolved path (with parent fallback)");
+ok(labSection.includes('disabled={busy || (decisionReveal.target === "" && decisionReveal.fallbackTarget === "")}'),
+  "decision-patterns reveal button greys out while both file and parent probes are empty");
+ok(labSection.includes('t("settings.revealLocation")') && labSection.includes('t("settings.revealLocationOpenFolder")'),
+  "decision-patterns row labels the button 打开位置 / 打开目录");
 ok(settingsPanel.includes('useRevealLocation(view?.path ?? "")'),
   "hooks settings-file row runs the same reveal probe");
 ok(settingsPanel.includes('disabled={busy || !view?.path || reveal.target === ""}'),

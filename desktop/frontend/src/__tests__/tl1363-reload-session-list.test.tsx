@@ -104,7 +104,7 @@ function makeHarness(backend: (call: ReloadCall) => Promise<unknown>) {
   const harness = makeHarness(async () => { throw new Error("reload backend exploded"); });
   await harness.run("project", "D:/work/proj", "project_key");
   eq(harness.refreshes.length, 1, "a backend failure does NOT block the canonical reload");
-  eq(harness.toasts, [{ text: "reload backend exploded", level: "error" }], "the backend failure surfaces as an error toast");
+  eq(harness.toasts, [{ text: "Reload session list failed: reload backend exploded", level: "error" }], "the backend failure surfaces as an error toast");
 }
 
 // case D：老 mock（方法缺失）→ optional chaining 兜底，重拉照常

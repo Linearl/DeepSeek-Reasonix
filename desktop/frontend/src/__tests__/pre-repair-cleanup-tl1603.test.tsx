@@ -345,7 +345,7 @@ console.log("\npre-repair backups cleanup (tl1603)");
   await act(async () => { dialogConfirm()?.click(); });
   await flush();
   ok(
-    toastText().includes("1 backups sent to the recycle bin"),
+    toastText().includes("1 backups sent to the system recycle bin"),
     "③c the receipt toast reports what went to the bin (counting trashed only)",
   );
   ok(

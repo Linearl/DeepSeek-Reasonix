@@ -48,14 +48,15 @@ try {
   assert.deepEqual(current.configLoadWarnings, ["warning"], "stale runtime warning cannot replace startup snapshot");
   await act(async () => { listeners.get("config:load-warnings")?.(["current"], 4); });
   assert.deepEqual(current.configLoadWarnings, ["current"]);
+  // Task 753 (R2): snapshot missing sessionExperience keeps the authoritative mirror instead of downgrading to standard.
   await act(async () => { await current.reload({ ...snapshot, sessionExperience: undefined }); });
-  assert.equal(getSessionExperience(), "standard", "old backend missing field resolves standard");
+  assert.equal(getSessionExperience(), "deep", "old backend missing field preserves the persisted experience mirror (task 753)");
   assert.equal(fullSettings, 0, "preferences and IM projection never request full Settings");
   const oldReload = current.reload;
   await act(async () => root.unmount());
   assert.equal(listeners.size, 0);
-  await oldReload(snapshot);
-  assert.equal(getSessionExperience(), "standard", "disposed commands cannot mutate global experience");
+  await oldReload({ ...snapshot, sessionExperience: "standard" });
+  assert.equal(getSessionExperience(), "deep", "disposed commands cannot mutate global experience");
   const originalWarn = console.warn;
   console.warn = () => {};
   const failedRoot = createRoot(document.getElementById("root")!);
@@ -64,7 +65,8 @@ try {
     hydrateSessionExperience("deep");
     await act(async () => failedRoot.render(<LocaleProvider><Probe /></LocaleProvider>));
     await act(async () => { await current.reload(); });
-    assert.equal(getSessionExperience(), "standard", "failed first snapshot uses canonical standard, not a legacy local preference");
+    // Task 753 (R1): failed first snapshot marks hydrated from the localStorage mirror instead of rewriting to standard.
+    assert.equal(getSessionExperience(), "deep", "failed first snapshot preserves the persisted mirror instead of downgrading to standard (task 753)");
     assert.equal(current.startupUpdateChecksEnabled, true);
   } finally { await act(async () => failedRoot.unmount()); console.warn = originalWarn; }
   console.log("desktop preferences: lightweight snapshot, legacy mirror, warning revision and disposal passed");
