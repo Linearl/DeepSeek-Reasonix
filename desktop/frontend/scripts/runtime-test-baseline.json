@@ -6,7 +6,7 @@
     "task": "tl1909",
     "plan": "docs/reasonix/issues/reports/前端全量测试门禁欠账盘点-20261201.md",
     "scope": "desktop/frontend/src/__tests__/*.test.ts[x] + src/components/TaskMonitorPanel.test.tsx（规范化 tsx-test 入口，suiteArgv 同构 run-tests/run-ci-tests）",
-    "count": 66,
+    "count": 55,
     "topCategories": "product-boundary×1 literal-drift×61 registry-yaml×3 missing-file×1",
     "runnerFaces": [
       "run-tests.mjs (pnpm test)",
@@ -28,6 +28,27 @@
         "action": "revise",
         "count": 66,
         "note": "全量复核修订：①剔除 transcript-process-fold（wailsjs 生成物缺失的 worktree 环境税假红，补拷 wailsjs 后实测绿）②补登 use-controller-send-fallback（110 清单外真断言红）③同批确认 settings-cdp-debug-port / settings-lifecycle-noise-gate / tl1434-workflow-node-trace 三件同为 wailsjs 环境税假红不入账——fresh worktree 跑全量前须先补 wailsjs 生成物（tl1756 机制发现先例），run-tests.mjs 预检已加缺失警示。全量复核覆盖=1005 发现套件+TaskMonitorPanel 共 1006 无遗漏。终版 66 条。"
+      },
+      {
+        "date": "2026-12-01",
+        "task": "tl1908",
+        "action": "shrink",
+        "removed": 11,
+        "remaining": 55,
+        "suites": [
+          "src/__tests__/crash-activity-lane.test.ts",
+          "src/__tests__/decision-surface.test.tsx",
+          "src/__tests__/task427-lab-merge.test.tsx",
+          "src/__tests__/task722-lab-layout-mechanism.test.ts",
+          "src/__tests__/task775-lab-param-cards.test.ts",
+          "src/__tests__/tl1309-lab-card-consolidation.test.ts",
+          "src/__tests__/tl1575-hover-minimum-tier.test.ts",
+          "src/__tests__/workspace-context-menu.test.tsx",
+          "src/__tests__/workspace-file-ops.test.tsx",
+          "src/__tests__/workspace-preview-css.test.ts",
+          "src/__tests__/workspace-resize-interaction.test.tsx"
+        ],
+        "note": "feat-tl1908 已清簇合并后收缩(12文件实测绿)"
       }
     ]
   },
@@ -53,18 +74,6 @@
     "src/__tests__/context-panel-breakdown.test.ts": {
       "category": "literal-drift",
       "reason": "盘点报告 20261201 实测红（3 FAIL：quote 结构多字段）；tl1909 初账当日复核",
-      "registered": "2026-12-01",
-      "source": "tl1909 / docs/reasonix/issues/reports/前端全量测试门禁欠账盘点-20261201.md"
-    },
-    "src/__tests__/crash-activity-lane.test.ts": {
-      "category": "literal-drift",
-      "reason": "盘点报告 20261201 实测红（channel 21→22）；tl1909 初账当日复核",
-      "registered": "2026-12-01",
-      "source": "tl1909 / docs/reasonix/issues/reports/前端全量测试门禁欠账盘点-20261201.md"
-    },
-    "src/__tests__/decision-surface.test.tsx": {
-      "category": "literal-drift",
-      "reason": "盘点报告 20261201 实测红（density 1.4→15.4px）；tl1909 初账当日复核",
       "registered": "2026-12-01",
       "source": "tl1909 / docs/reasonix/issues/reports/前端全量测试门禁欠账盘点-20261201.md"
     },
@@ -170,12 +179,6 @@
       "registered": "2026-12-01",
       "source": "tl1909 / docs/reasonix/issues/reports/前端全量测试门禁欠账盘点-20261201.md"
     },
-    "src/__tests__/task427-lab-merge.test.tsx": {
-      "category": "literal-drift",
-      "reason": "盘点报告 20261201 实测红（期望字面量/断言腐化待清偿）；tl1909 初账当日复核",
-      "registered": "2026-12-01",
-      "source": "tl1909 / docs/reasonix/issues/reports/前端全量测试门禁欠账盘点-20261201.md"
-    },
     "src/__tests__/task465-two-axis-matrix.test.ts": {
       "category": "literal-drift",
       "reason": "盘点报告 20261201 实测红（Go 源码 regex 不匹配）；tl1909 初账当日复核",
@@ -212,21 +215,9 @@
       "registered": "2026-12-01",
       "source": "tl1909 / docs/reasonix/issues/reports/前端全量测试门禁欠账盘点-20261201.md"
     },
-    "src/__tests__/task722-lab-layout-mechanism.test.ts": {
-      "category": "registry-yaml",
-      "reason": "盘点报告 20261201 实测红（yaml≠default）；tl1909 初账当日复核",
-      "registered": "2026-12-01",
-      "source": "tl1909 / docs/reasonix/issues/reports/前端全量测试门禁欠账盘点-20261201.md"
-    },
     "src/__tests__/task758-steer-collab-card.test.tsx": {
       "category": "literal-drift",
       "reason": "盘点报告 20261201 实测红（期望字面量/断言腐化待清偿）；tl1909 初账当日复核",
-      "registered": "2026-12-01",
-      "source": "tl1909 / docs/reasonix/issues/reports/前端全量测试门禁欠账盘点-20261201.md"
-    },
-    "src/__tests__/task775-lab-param-cards.test.ts": {
-      "category": "registry-yaml",
-      "reason": "盘点报告 20261201 实测红（yaml≠default）；tl1909 初账当日复核",
       "registered": "2026-12-01",
       "source": "tl1909 / docs/reasonix/issues/reports/前端全量测试门禁欠账盘点-20261201.md"
     },
@@ -272,12 +263,6 @@
       "registered": "2026-12-01",
       "source": "tl1909 / docs/reasonix/issues/reports/前端全量测试门禁欠账盘点-20261201.md"
     },
-    "src/__tests__/tl1309-lab-card-consolidation.test.ts": {
-      "category": "registry-yaml",
-      "reason": "盘点报告 20261201 实测红（yaml≠default）；tl1909 初账当日复核",
-      "registered": "2026-12-01",
-      "source": "tl1909 / docs/reasonix/issues/reports/前端全量测试门禁欠账盘点-20261201.md"
-    },
     "src/__tests__/tl1363-reload-session-list.test.tsx": {
       "category": "literal-drift",
       "reason": "盘点报告 20261201 实测红（期望字面量/断言腐化待清偿）；tl1909 初账当日复核",
@@ -299,12 +284,6 @@
     "src/__tests__/tl1459-goal-notice-localization.test.ts": {
       "category": "literal-drift",
       "reason": "盘点报告 20261201 实测红（3 FAIL）；tl1909 初账当日复核",
-      "registered": "2026-12-01",
-      "source": "tl1909 / docs/reasonix/issues/reports/前端全量测试门禁欠账盘点-20261201.md"
-    },
-    "src/__tests__/tl1575-hover-minimum-tier.test.ts": {
-      "category": "missing-file",
-      "reason": "盘点报告 20261201 实测红（ENOENT web/web.css）；tl1909 初账当日复核",
       "registered": "2026-12-01",
       "source": "tl1909 / docs/reasonix/issues/reports/前端全量测试门禁欠账盘点-20261201.md"
     },
@@ -380,18 +359,6 @@
       "registered": "2026-12-01",
       "source": "tl1909 / docs/reasonix/issues/reports/前端全量测试门禁欠账盘点-20261201.md"
     },
-    "src/__tests__/workspace-context-menu.test.tsx": {
-      "category": "literal-drift",
-      "reason": "盘点报告 20261201 实测红（期望字面量/断言腐化待清偿）；tl1909 初账当日复核",
-      "registered": "2026-12-01",
-      "source": "tl1909 / docs/reasonix/issues/reports/前端全量测试门禁欠账盘点-20261201.md"
-    },
-    "src/__tests__/workspace-file-ops.test.tsx": {
-      "category": "literal-drift",
-      "reason": "盘点报告 20261201 实测红（期望字面量/断言腐化待清偿）；tl1909 初账当日复核",
-      "registered": "2026-12-01",
-      "source": "tl1909 / docs/reasonix/issues/reports/前端全量测试门禁欠账盘点-20261201.md"
-    },
     "src/__tests__/workspace-html-preview.test.tsx": {
       "category": "literal-drift",
       "reason": "盘点报告 20261201 实测红（期望字面量/断言腐化待清偿）；tl1909 初账当日复核",
@@ -399,18 +366,6 @@
       "source": "tl1909 / docs/reasonix/issues/reports/前端全量测试门禁欠账盘点-20261201.md"
     },
     "src/__tests__/workspace-panel-commands.test.tsx": {
-      "category": "literal-drift",
-      "reason": "盘点报告 20261201 实测红（期望字面量/断言腐化待清偿）；tl1909 初账当日复核",
-      "registered": "2026-12-01",
-      "source": "tl1909 / docs/reasonix/issues/reports/前端全量测试门禁欠账盘点-20261201.md"
-    },
-    "src/__tests__/workspace-preview-css.test.ts": {
-      "category": "literal-drift",
-      "reason": "盘点报告 20261201 实测红（2 FAIL：CSS 变量解析成字面量）；tl1909 初账当日复核",
-      "registered": "2026-12-01",
-      "source": "tl1909 / docs/reasonix/issues/reports/前端全量测试门禁欠账盘点-20261201.md"
-    },
-    "src/__tests__/workspace-resize-interaction.test.tsx": {
       "category": "literal-drift",
       "reason": "盘点报告 20261201 实测红（期望字面量/断言腐化待清偿）；tl1909 初账当日复核",
       "registered": "2026-12-01",
