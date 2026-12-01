@@ -70,6 +70,16 @@ Object.defineProperty(dom.window.HTMLElement.prototype, "offsetHeight", {
     return this.classList.contains("md-table-virtual") ? 480 : 36;
   },
 });
+// 既有红修复（20261201 同批 feedback）：与 virtual-menu-identity 同缺口——
+// tanstack virtualizer 经滚动容器 clientHeight 计算视口，JSDOM 默认 0 且
+// 此前只 mock rect/offsetHeight/offsetWidth，缺 clientHeight → 视口 0 →
+// 展开后 body 0 行（3 条 FAIL 同根）。与 offsetHeight 同构补齐。
+Object.defineProperty(dom.window.HTMLElement.prototype, "clientHeight", {
+  configurable: true,
+  get(this: HTMLElement) {
+    return this.classList.contains("md-table-virtual") ? 480 : 36;
+  },
+});
 Object.defineProperty(dom.window.HTMLElement.prototype, "offsetWidth", {
   configurable: true,
   get() {
