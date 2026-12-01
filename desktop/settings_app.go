@@ -515,10 +515,13 @@ type SettingsView struct {
 	ExperimentalModelRangesCompact bool `json:"experimentalModelRangesCompact"`
 	ModelRangesFoldWindowMinutes   int  `json:"modelRangesFoldWindowMinutes"`
 	ModelRangesFoldWindowMax       int  `json:"modelRangesFoldWindowMax"`
-	// tl1741x：Task 342 CDP endpoint switch 注释随撤开关退役摘除——endpoint
-	// 无条件武装（desktop/cdp_debug_port.go 承载安全姿态），本视图无字段。
+	// tl1901：Task 342 CDP endpoint 开关读数随开关恢复回归（ships off；boot
+	// 条件武装——desktop/cdp_debug_port.go 承载安全姿态，「设置 → 本地服务」
+	// 页承载设置行，experimentalCDPDebugPort）。双视图同载（81/123 教训：
+	// 缺任一视图的 readback 都会把该行钉死在关）。
 	// Task 385a: lab 「回答风格」 gate (default false; 铁律 2) plus the persisted
 	// [agent] output_style value the selector reads back.
+	ExperimentalCDPDebugPort  bool   `json:"experimentalCDPDebugPort"`
 	ExperimentalOutputStyleUI bool   `json:"experimentalOutputStyleUI"`
 	OutputStyle               string `json:"outputStyle"`
 	// Task 231: managed-path pre-approval — master switch + four independent
@@ -902,10 +905,13 @@ type DesktopStartupSettingsView struct {
 	// (task 651): badge (default) | off | background. The frontend re-applies
 	// it on settings save, no restart needed.
 	TabPermissionIndicator string `json:"tabPermissionIndicator"`
-	// tl1741x：Task 342 CDP endpoint switch 注释随撤开关退役摘除——endpoint
-	// 无条件武装（desktop/cdp_debug_port.go 承载安全姿态），本视图无字段。
+	// tl1901：Task 342 CDP endpoint 开关读数随开关恢复回归（ships off；boot
+	// 条件武装——desktop/cdp_debug_port.go 承载安全姿态，「设置 → 本地服务」
+	// 页承载设置行，experimentalCDPDebugPort）。双视图同载（81/123 教训：
+	// 缺任一视图的 readback 都会把该行钉死在关）。
 	// Task 385a: lab 「回答风格」 gate (default false; 铁律 2) plus the persisted
 	// [agent] output_style value the selector reads back.
+	ExperimentalCDPDebugPort  bool   `json:"experimentalCDPDebugPort"`
 	ExperimentalOutputStyleUI bool   `json:"experimentalOutputStyleUI"`
 	OutputStyle               string `json:"outputStyle"`
 	// Task 265 lab intake: nil-means-on switches, resolved server-side.
@@ -1809,6 +1815,10 @@ func (a *App) DesktopStartupSettings() (view DesktopStartupSettingsView) {
 		view.ModelRangesFoldWindowMinutes = cfg.Agent.ModelRangesFoldWindowMinutes
 		view.ModelRangesFoldWindowMax = cfg.Agent.ModelRangesFoldWindowMax
 		// Task 385a: lab 回答风格 gate + persisted output_style readback.
+		// tl1901: CDP debug-port switch readback (two-view lesson — omitting
+		// this line pins the Local-server row at 关 even when the endpoint is
+		// armed).
+		view.ExperimentalCDPDebugPort = cfg.Desktop.ExperimentalCDPDebugPort
 		view.ExperimentalOutputStyleUI = cfg.Desktop.ExperimentalOutputStyleUI
 		view.OutputStyle = cfg.Agent.OutputStyle
 		// Task 231: managed-path pre-approval readback (five default-false flags).
@@ -2110,6 +2120,9 @@ func (a *App) Settings() SettingsView {
 		ModelRangesFoldWindowMinutes:   cfg.Agent.ModelRangesFoldWindowMinutes,
 		ModelRangesFoldWindowMax:       cfg.Agent.ModelRangesFoldWindowMax,
 		// Task 385a: lab 回答风格 gate + persisted output_style readback.
+		// tl1901: CDP debug-port switch readback rides the same block (ships
+		// off; the Local-server section renders the stored value verbatim).
+		ExperimentalCDPDebugPort:  cfg.Desktop.ExperimentalCDPDebugPort,
 		ExperimentalOutputStyleUI: cfg.Desktop.ExperimentalOutputStyleUI,
 		OutputStyle:               cfg.Agent.OutputStyle,
 		// Task 231: managed-path pre-approval readback (five default-false flags).

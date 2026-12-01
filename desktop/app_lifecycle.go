@@ -145,7 +145,12 @@ func (a *App) startup(ctx context.Context) {
 	a.watchCollabMailArrivals()
 	a.startupRegisterProcessHelpers()
 	a.startWindowsWebView2StartupFallback(ctx)
-	publishCDPDebugEndpoint()
+	// tl1901：条件武装——仅开关开时才有 endpoint 可发布；关时 pending 文件
+	// 已被 prepareCDPDebugEndpoint 清除，publish 内部读不到 DevToolsActivePort
+	// 的真实端口（浏览器没带调试参数），20 秒轮询空转不可接受，按开关跳过。
+	if cdpDebugEnabledForBoot() {
+		publishCDPDebugEndpoint()
+	}
 	a.webView2Recovery.startGuidance(ctx)
 	a.desktopShell.coordinator.start(ctx)
 	a.lifecycle.tracker.markAsync("ready")
