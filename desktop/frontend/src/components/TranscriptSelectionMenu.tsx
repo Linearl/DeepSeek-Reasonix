@@ -54,6 +54,58 @@ type SelectionAction =
   | { kind: "logical"; snapshotId: number; sourceTabId: string; point: ContextMenuPoint };
 
 const ACTION_EDGE_GAP = 8;
+const QUICK_CARD_FLIP_OFFSET = 8;
+
+function clampCoord(value: number, min: number, max: number): number {
+  return Math.min(Math.max(value, min), max);
+}
+
+/**
+ * tl1898: Clamp a floating card coordinate inside the current viewport using
+ * the same EDGE_GAP = 8 contract as AnchoredPopover.
+ */
+export function clampQuickCardPoint(
+  point: ContextMenuPoint,
+  cardSize: { width: number; height: number },
+  viewport: { width: number; height: number },
+  edgeGap = ACTION_EDGE_GAP,
+): ContextMenuPoint {
+  const maxLeft = Math.max(edgeGap, viewport.width - cardSize.width - edgeGap);
+  const maxTop = Math.max(edgeGap, viewport.height - cardSize.height - edgeGap);
+  return {
+    left: clampCoord(point.left, edgeGap, maxLeft),
+    top: clampCoord(point.top, edgeGap, maxTop),
+  };
+}
+
+/**
+ * tl1898: Flip-then-clamp positioning for the quick-action result card
+ * (mirrors AnchoredPopover's "flip" placement): prefer below the anchor, flip
+ * above when the bottom edge would overflow and above has room, otherwise clamp
+ * inside the viewport so low-resolution screens never clip the card.
+ */
+export function computeQuickCardPosition(
+  anchor: ContextMenuPoint,
+  cardSize: { width: number; height: number },
+  viewport: { width: number; height: number },
+  edgeGap = ACTION_EDGE_GAP,
+  flipOffset = QUICK_CARD_FLIP_OFFSET,
+): ContextMenuPoint {
+  const maxLeft = Math.max(edgeGap, viewport.width - cardSize.width - edgeGap);
+  const maxTop = Math.max(edgeGap, viewport.height - cardSize.height - edgeGap);
+  const left = clampCoord(anchor.left, edgeGap, maxLeft);
+  const fitsBelow = anchor.top + cardSize.height <= viewport.height - edgeGap;
+  const aboveTop = anchor.top - cardSize.height - flipOffset;
+  const rawTop = fitsBelow
+    ? anchor.top
+    : aboveTop >= edgeGap
+    ? aboveTop
+    : maxTop;
+  return {
+    left,
+    top: clampCoord(rawTop, edgeGap, maxTop),
+  };
+}
 
 type SelectionActionOverlayState = {
   phase: "closed" | "positioning" | "open";
@@ -191,6 +243,14 @@ export function TranscriptSelectionMenu({
   const [quickResult, setQuickResult] = useState("");
   const [quickError, setQuickError] = useState(false);
   const [quickPinned, setQuickPinned] = useState(false);
+  // tl1898: independent viewport-clamped position for the result card so it
+  // never overflows low-resolution screens, plus manual drag override state.
+  const quickCardRef = useRef<HTMLDivElement>(null);
+  const [quickCardAnchor, setQuickCardAnchor] = useState<ContextMenuPoint | null>(null);
+  const [quickCardPos, setQuickCardPos] = useState<ContextMenuPoint | null>(null);
+  const quickCardPosRef = useRef<ContextMenuPoint | null>(null);
+  quickCardPosRef.current = quickCardPos;
+  const quickCardDraggedRef = useRef(false);
   // tl1709: read-aloud toggle state. Ref mirrors the state so the click
   // handler never acts on a stale closure while an utterance is playing.
   const [speaking, setSpeaking] = useState(false);
@@ -216,6 +276,8 @@ export function TranscriptSelectionMenu({
   const QUICK_CONTEXT_CAP = 3000; // ~3k CJK tokens (task 369 spec)
 
   const runQuickAction = useCallback(async (kind: "translate" | "explain", selection: SelectionAction) => {
+    quickCardDraggedRef.current = false;
+    setQuickCardAnchor(selection.point);
     const text = selection.kind === "native"
       ? selection.text
       : await resolveLogical(selection);
@@ -262,6 +324,9 @@ export function TranscriptSelectionMenu({
     // tl1817: the MiMo playback element cancels with the same close.
     cancelSpeech();
     cancelMimoTts();
+    quickCardDraggedRef.current = false;
+    setQuickCardAnchor(null);
+    setQuickCardPos(null);
     setQuickAction(null);
     setQuickResult("");
     setQuickError(false);
@@ -284,6 +349,8 @@ export function TranscriptSelectionMenu({
       return;
     }
     if (!selection) return;
+    quickCardDraggedRef.current = false;
+    setQuickCardAnchor(selection.point);
     void (async () => {
       const text = selection.kind === "native"
         ? selection.text
@@ -397,6 +464,41 @@ export function TranscriptSelectionMenu({
       cancelMimoTts();
     };
   }, []);
+
+  const repositionQuickCard = useCallback(() => {
+    if (quickAction == null) return;
+    const card = quickCardRef.current;
+    const rect = card?.getBoundingClientRect();
+    const cardSize = {
+      width: rect?.width ?? 0,
+      height: rect?.height ?? 0,
+    };
+    const viewport = {
+      width: window.innerWidth,
+      height: window.innerHeight,
+    };
+    if (quickCardDraggedRef.current && quickCardPosRef.current) {
+      const clamped = clampQuickCardPoint(quickCardPosRef.current, cardSize, viewport);
+      if (clamped.left !== quickCardPosRef.current.left || clamped.top !== quickCardPosRef.current.top) {
+        setQuickCardPos(clamped);
+      }
+      return;
+    }
+    const anchor = quickCardAnchor ?? actionOverlayStateRef.current.point;
+    const next = computeQuickCardPosition(anchor, cardSize, viewport);
+    setQuickCardPos((prev) => (prev && prev.left === next.left && prev.top === next.top ? prev : next));
+  }, [quickAction, quickCardAnchor]);
+
+  useLayoutEffect(() => {
+    if (quickAction == null) return;
+    repositionQuickCard();
+  }, [quickAction, quickResult, quickError, repositionQuickCard]);
+
+  useEffect(() => {
+    if (quickAction == null) return;
+    window.addEventListener("resize", repositionQuickCard);
+    return () => window.removeEventListener("resize", repositionQuickCard);
+  }, [quickAction, repositionQuickCard]);
 
   useEffect(() => {
     if (quickAction == null) return;
@@ -871,13 +973,14 @@ export function TranscriptSelectionMenu({
      */}
     {quickAction != null && createPortal(
       <div
+        ref={quickCardRef}
         className="transcript-selection-result-card"
         data-pinned={quickPinned ? "true" : undefined}
         role="dialog"
         aria-label={t(QUICK_ACTION_TITLES[quickAction])}
         style={{
-          left: actionOverlay.point.left,
-          top: actionOverlay.point.top,
+          left: quickCardPos?.left ?? quickCardAnchor?.left ?? actionOverlay.point.left,
+          top: quickCardPos?.top ?? quickCardAnchor?.top ?? actionOverlay.point.top,
         }}
       >
         <div className="transcript-selection-result-card__head">
