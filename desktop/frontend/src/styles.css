@@ -9297,6 +9297,21 @@ body > .mermaid-diagram--fullscreen {
   color: var(--fg-dim);
   font-variant-numeric: tabular-nums;
 }
+/* tl1890 Batch 3: 恢复等待横幅倒计时/进度/原因码——meta 行内三段子的
+   语义样式（倒计时强调、进度弱化、原因码等宽）。 */
+.recovery-wait-banner__countdown {
+  font-weight: 600;
+  color: var(--warn);
+}
+.recovery-wait-banner__progress {
+  color: var(--fg-faint);
+}
+.recovery-wait-banner__code {
+  font-family: var(--mono, ui-monospace, SFMono-Regular, Menlo, monospace);
+  font-size: var(--text-xs);
+  color: var(--fg-dim);
+  word-break: break-all;
+}
 .recovery-wait-banner__hint {
   color: var(--fg-faint);
 }
@@ -12254,6 +12269,24 @@ button.statusbar__mcp:focus-visible {
    offers the cascade option as a checkbox row. */
 .reasonix-confirm-dialog__message p { margin: 0 0 6px; }
 .reasonix-confirm-dialog__message p:last-child { margin-bottom: 0; }
+/* tl1890 Batch 3: 确认弹窗内错误行（会话接管不可用/操作失败）——错误态配色
+   对齐 settings-error 族的 token 口径（--err）。 */
+.reasonix-confirm-dialog__message-error {
+  display: block;
+  margin-top: 6px;
+  color: var(--err);
+  font-size: var(--text-sm);
+  line-height: 1.5;
+  word-break: break-word;
+}
+/* tl1890 Batch 3: 会话接管弹窗状态行与弹窗标识钩子 */
+.session-takeover-dialog__state {
+  display: block;
+  margin-top: 4px;
+  color: var(--fg);
+  font-weight: 600;
+  font-size: var(--text-sm);
+}
 .reasonix-confirm-dialog__cascade {
   display: flex;
   align-items: flex-start;
@@ -40306,6 +40339,39 @@ button.statusbar__mcp:focus-visible {
   gap: 6px;
   flex-shrink: 0;
 }
+/* tl1890 Batch 3: 远程主机导入面板补齐布局（remote-import 引用零定义） */
+.remote-import {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  max-width: 480px;
+}
+.remote-import__list {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+.remote-import__list label {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 6px 8px;
+  border: 1px solid var(--border-soft);
+  border-radius: var(--radius);
+  background: var(--bg-elev);
+  color: var(--fg-dim);
+  font-size: var(--text-sm);
+  cursor: pointer;
+}
+.remote-import__list label:hover {
+  color: var(--fg);
+}
+.remote-import__list input[type="checkbox"] {
+  accent-color: var(--accent);
+}
 .remote-chip {
   display: inline-flex;
   align-items: center;
@@ -40371,6 +40437,27 @@ button.statusbar__mcp:focus-visible {
   gap: 8px;
   flex-wrap: wrap;
   align-items: center;
+}
+/* tl1890 Batch 3: RemotePanel 三个标签页根容器补齐布局（remote-file-view /
+   remote-ports / remote-server 引用零定义，内部子元素已有样式仅缺容器形态） */
+.remote-file-view {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  height: 100%;
+  min-height: 0;
+}
+.remote-ports {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  max-width: 640px;
+}
+.remote-server {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  max-width: 640px;
 }
 .remote-host-form__credential {
   display: flex;
@@ -40491,7 +40578,27 @@ button.statusbar__mcp:focus-visible {
   gap: 10px;
   height: 100%;
 }
+.remote-files__tree {
+  flex: 0 0 auto;
+  min-width: 0;
+  overflow: auto;
+}
 .remote-files__tree ul {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+.remote-files__view {
+  flex: 1;
+  min-height: 0;
+  min-width: 0;
+  overflow: auto;
+}
+.remote-tree__item {
+  list-style: none;
+  min-width: 0;
+}
+.remote-tree__item ul {
   list-style: none;
   margin: 0;
   padding: 0;
@@ -42780,6 +42887,20 @@ button.statusbar__mcp:focus-visible {
 .rc-outcome--ok { color: var(--ok, inherit); }
 .rc-outcome--blocked { opacity: 0.75; }
 .rc-outcome--failed { color: var(--danger, inherit); }
+/* tl1890 Batch 3: 副本操作结果原因清单——逐行堆叠的失败原因列表（预览失败
+   弹窗与结果行共用），弱化正文色。 */
+.rc-outcome__reasons {
+  flex: 1 1 100%;
+  margin: 2px 0 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  color: var(--fg-faint);
+  font-size: var(--text-sm);
+  line-height: 1.5;
+  overflow-wrap: anywhere;
+}
 
 /* The row a merge would leave as the canonical transcript. Named in advance so
    "which transcript do I end up with" is answered before the merge, not after. */

@@ -95,6 +95,13 @@ const BASELINE_WHITELIST = new Set([
   "effortsw", // 语义钩子：.modelsw 承载视觉；bench/app-browser 与 bench/composer-toolbar-wrap-hit 用 .effortsw__trigger 排除模型选择器
   "hljs", // 语义钩子：highlight.js 库约定根类（.hljs-* token 上色选择器前缀），测试用 pre.code.hljs 定位；视觉由 .code 承载
   "msg-meta__copy", // 语义钩子：.msg-meta__btn 承载视觉；4 个测试用其区分复制/编辑按钮
+// tl1890 Batch 3 弹窗钩子登记区（视觉由兄弟承载类承担，防止误删钩子）
+  "prompt-shelf--clear-context", // 语义钩子：PromptShelf 基类承载视觉，ClearContextCard 决策面身份标记（titleId 同源）
+  "recovery-lineage-backdrop", // 语义钩子：.management-modal-backdrop 承载遮罩视觉，血统弹窗身份标记
+  "remote-connection-error-dialog", // 语义钩子：.remote-hostkey-dialog 承载弹窗视觉，__summary/__records 子类在此命名空间下
+  "remote-wizard-backdrop", // 语义钩子：.modal-backdrop 承载遮罩视觉，远程向导身份标记
+  "session-takeover-dialog", // 语义钩子：.modal/.reasonix-confirm-dialog 承载视觉，session-takeover-ui.test.tsx 定位选择器
+  "history-modal-backdrop", // 语义钩子：.management-modal-backdrop 承载遮罩视觉，历史弹窗身份标记
 // 待逐批判定清理区（tl1890 处理中）
   "cap-skill-badge--builtin",
   "capsule-panel__elapsed",
@@ -131,31 +138,15 @@ const BASELINE_WHITELIST = new Set([
   "project-tree__action-slot--collapse",
   "project-tree__folder-action--menu",
   "project-tree__section--projects",
-  "prompt-shelf--clear-context",
   "prov-card--edit",
-  "rc-outcome__reasons",
   "reasonix-confirm-dialog__message-error",
-  "recovery-lineage-backdrop",
   "recovery-wait-banner__code",
   "recovery-wait-banner__countdown",
   "recovery-wait-banner__progress",
-  "remote-connection-error-dialog",
-  "remote-file-view",
-  "remote-files__view",
-  "remote-import",
-  "remote-import__list",
-  "remote-ports",
-  "remote-server",
   "remote-surface--ready",
-  "remote-tree__item",
-  "remote-wizard-backdrop",
-  "remote-wizard__rail-label",
   "rewind__files-tooltip",
-  "session-takeover-dialog",
   "session-takeover-dialog__state",
   "shortcuts-cheatsheet-backdrop",
-  "slashmenu__item--search",
-  "slashmenu__search",
   "subagents-effort-picker",
   "subagents-panel__icon",
   "subagents-panel__section",
