@@ -1399,8 +1399,15 @@ func (c *Config) SetExperimentalQuickCommands(enabled bool) error {
 	return nil
 }
 
-// tl1741：SetExperimentalCDPDebugPort 随撤开关退役——CDP endpoint 无条件起
-// （loopback-only 随机端口语义不变），键自 struct 退役，deprecated 清单承接。
+// SetExperimentalCDPDebugPort toggles the task-342 / tl1901 WebView2 CDP debug
+// endpoint. It ships off (铁律 2): the zero value leaves browser arguments and
+// network behaviour byte-for-byte unchanged. The endpoint is armed once at
+// desktop boot before WebView2 initializes, so a flip applies on the next
+// restart — the Local server settings section communicates that.
+func (c *Config) SetExperimentalCDPDebugPort(enabled bool) error {
+	c.Desktop.ExperimentalCDPDebugPort = enabled
+	return nil
+}
 
 // SetExperimentalOutputStyleUI toggles the lab's 「回答风格」 section (task
 // 385a). It ships off (new-capability rule); off hides the selector and every

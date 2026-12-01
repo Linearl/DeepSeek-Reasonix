@@ -516,10 +516,16 @@ type DesktopConfig struct {
 	// the general-page entry and the lab pane all hide, and nothing about the
 	// stored snippets changes.
 	ExperimentalQuickCommands bool `toml:"experimental_quick_commands"`
-	// tl1741：cdpDebugPort 实验室开关随「稳定档不再提供开关」退役（用户
-	// 20261121 三拍；本机 config 实测该键显式 true，撤开关=本机行为零变化）。
-	// CDP endpoint 无条件起：loopback-only 随机端口 + endpoint 文件落盘语义
-	// 不变。存量手写 experimental_cdp_debug_port 键由 deprecated 清单承接。
+	// ExperimentalCDPDebugPort is the task-342 / tl1901 switch for the embedded
+	// WebView2 CDP (Chrome DevTools Protocol) debug endpoint. It ships OFF
+	// (铁律 2 / 宪法判据 D13): with the zero value no browser argument is passed
+	// and no endpoint file is written — browser arguments and network behaviour
+	// stay byte-for-byte unchanged. When ON, desktop boot exports
+	// `--remote-debugging-port=0` (loopback 127.0.0.1 only, ephemeral random
+	// port) and writes the resolved endpoint to logs/desktop/cdp-endpoint.txt.
+	// Read once at desktop boot (restart to apply); the switch lives in
+	// Settings → Local server (below ACP resident listener), not in Lab.
+	ExperimentalCDPDebugPort bool `toml:"experimental_cdp_debug_port"`
 	// ExperimentalOutputStyleUI gates the lab's 「回答风格」 section (task 385a).
 	// It ships OFF (铁律 2): with the zero value the desktop exposes no
 	// output-style UI at all. It gates the UI surface only — prompt injection

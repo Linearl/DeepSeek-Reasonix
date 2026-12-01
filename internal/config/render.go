@@ -247,9 +247,11 @@ var labFeatureTiers = []labFeatureTier{
 	// 无写路径，二期（项目分库+工具内嵌）候拍板。
 	// tl1746 撤开关常开（1870）：面板无开关，卡仅保留 dbPath 家族子键（路径配置非开关）。
 	{"tasklistPanel", LabTierUnstable, []string{"tasklist_db_path"}},
-	// ── dev-debug（开发调试，1 项）───────────────────────────────
-	// tl1741：cdpDebugPort 条目随撤开关退役（用户 20261121 三拍）——CDP
-	// endpoint 无条件起（loopback-only 随机端口不变），deprecated 清单承接。
+	// ── dev-debug（开发调试，2 项）───────────────────────────────
+	// tl1901（用户 20261130 四拍 / 宪法判据 D13）：恢复 CDP 调试端口开关——
+	// 有本机攻击面且非普遍需求，默认关、归位「设置 → 本地服务」页（不进实验
+	// 室），标识等级稳定（loopback-only 随机端口姿态不变）。
+	{"cdpDebugPort", LabTierStable, []string{"experimental_cdp_debug_port"}},
 	{"lifecycleNoiseGate", LabTierUnstable, []string{"experimental_lifecycle_noise_gate"}},
 	// ── storage（存储，5 项；846 增 homePointer，tl-1174 增 jsonlZstd，
 	// tl1875 增 attachmentDetach 已随特性退役（tl1904 方案B彻底删，20261201）。
@@ -707,8 +709,9 @@ func RenderTOMLForScope(c *Config, scope RenderScope) string {
 		fmt.Fprintf(&b, "experimental_subagent_tps = %v   # desktop: ~N tok/s readouts on sub-agent cards and the job table (task 265; boot snapshot)\n", c.DesktopSubagentTpsEnabled())
 		fmt.Fprintf(&b, "experimental_completion_summary = %v   # desktop: per-turn result notice on the transcript (task 265; boot snapshot)\n", c.DesktopCompletionSummaryEnabled())
 		fmt.Fprintf(&b, "experimental_quick_commands = %v   # desktop: gate the whole quick-commands surface (task 262; boot snapshot)\n", c.Desktop.ExperimentalQuickCommands)
-		// tl1741：experimental_cdp_debug_port 渲染行随撤开关退役（endpoint
-		// 无条件起，deprecated 清单承接存量键）。
+		// Task 342 / tl1901: fixed-key-set rule — an unlisted key would be dropped
+		// on every save and the switch would flip itself back off.
+		fmt.Fprintf(&b, "experimental_cdp_debug_port = %v   # desktop: WebView2 CDP debug endpoint (task 342 / tl1901; ships off; loopback-only random port; restart to apply)\n", c.Desktop.ExperimentalCDPDebugPort)
 		// Task 385a: fixed-key-set rule — an unlisted key would be dropped on
 		// every save and the lab switch would flip itself back off.
 		fmt.Fprintf(&b, "experimental_output_style_ui = %v   # desktop: gate the lab 回答风格 (output style) section (task 385a; UI surface only)\n", c.Desktop.ExperimentalOutputStyleUI)

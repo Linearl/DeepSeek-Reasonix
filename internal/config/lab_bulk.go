@@ -235,8 +235,12 @@ var labBulkSetters = map[string]func(*Config, bool) error{
 //     （键退役或档位行撤出实验室 UI，无批量面）。
 //   - tl1816：safetyCostControl 总开关退役（setter 随之撤销，卡片唯一控制
 //     面=722 三细粒度子开关）——排除条目登记退役原因（批面无总闸可翻）。
+//   - tl1901：cdpDebugPort 开关恢复（归位「本地服务」页，不进实验室）——本机
+//     loopback 调试端口具备本地攻击面且非普遍需求，必须默认关并单项手动开启，
+//     绝不可被实验室批量开（stable/recommended/optional 档）静默打开。
 var labBulkExcluded = map[string]string{
 	"fullAccess":        LabBulkSkipDangerGate,
+	"cdpDebugPort":      LabBulkSkipDangerGate,
 	"tabModeTint":       LabBulkSkipNotBool,
 	"messageMerge":      LabBulkSkipNotBool,
 	"eventsRotation":    LabBulkSkipNotBool,
