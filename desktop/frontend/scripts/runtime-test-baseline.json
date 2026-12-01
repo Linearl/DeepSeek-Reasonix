@@ -6,7 +6,7 @@
     "task": "tl1909",
     "plan": "docs/reasonix/issues/reports/前端全量测试门禁欠账盘点-20261201.md",
     "scope": "desktop/frontend/src/__tests__/*.test.ts[x] + src/components/TaskMonitorPanel.test.tsx（规范化 tsx-test 入口，suiteArgv 同构 run-tests/run-ci-tests）",
-    "count": 55,
+    "count": 54,
     "topCategories": "product-boundary×1 literal-drift×61 registry-yaml×3 missing-file×1",
     "runnerFaces": [
       "run-tests.mjs (pnpm test)",
@@ -49,16 +49,21 @@
           "src/__tests__/workspace-resize-interaction.test.tsx"
         ],
         "note": "feat-tl1908 已清簇合并后收缩(12文件实测绿)"
+      },
+      {
+        "date": "2026-12-01",
+        "task": "tl1910",
+        "action": "shrink",
+        "removed": 1,
+        "remaining": 54,
+        "suites": [
+          "src/__tests__/composer-focus-heal.test.tsx"
+        ],
+        "note": "composer focus-heal 禁用逐焦区分+自愈修复"
       }
     ]
   },
   "entries": {
-    "src/__tests__/composer-focus-heal.test.tsx": {
-      "category": "product-boundary",
-      "reason": "盘点报告 20261201 实测红（产品边界，见上）；tl1909 初账当日复核",
-      "registered": "2026-12-01",
-      "source": "tl1909 / docs/reasonix/issues/reports/前端全量测试门禁欠账盘点-20261201.md"
-    },
     "src/__tests__/composer-image-capability.test.tsx": {
       "category": "literal-drift",
       "reason": "盘点报告 20261201 实测红（missing message image thumbnail）；tl1909 初账当日复核",
