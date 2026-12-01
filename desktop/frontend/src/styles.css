@@ -2921,9 +2921,17 @@ a[href] {
   font-size: var(--text-xs);
   color: var(--fg-dim);
 }
+.pinned-files-shelf__pin {
+  color: var(--accent);
+}
+.pinned-files-shelf__error-icon {
+  color: var(--err);
+}
 .pinned-files-shelf__icon {
   color: var(--fg-faint);
+  transition: color 0.12s ease;
 }
+.pinned-files-shelf__item:hover .pinned-files-shelf__icon,
 .pinned-files-shelf__icon:hover { color: var(--fg); }
 .pinned-files-shelf__meta {
   font-size: 10px;

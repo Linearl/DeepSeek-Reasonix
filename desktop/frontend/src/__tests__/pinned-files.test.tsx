@@ -119,7 +119,8 @@ async function run() {
 
   const shelf = document.querySelector(".pinned-files-shelf");
   ok(shelf !== null, "PinnedFilesShelf renders container when files are present");
-  const chips = document.querySelectorAll(".pinned-files-shelf .group");
+  ok(shelf?.querySelector(".pinned-files-shelf__pin") !== null, "PinnedFilesShelf renders pin icon with real class");
+  const chips = document.querySelectorAll(".pinned-files-shelf .pinned-files-shelf__item");
   ok(chips.length === 2, "PinnedFilesShelf renders correct number of chips");
   ok(chips[0]?.textContent?.includes("api.md") === true, "First chip renders filename");
 
@@ -158,9 +159,9 @@ async function run() {
     );
     await flushTimers();
   });
-  const errorChip = document.querySelector<HTMLElement>(".pinned-files-shelf .group");
+  const errorChip = document.querySelector<HTMLElement>(".pinned-files-shelf .pinned-files-shelf__item--error");
   ok(errorChip?.title === grownError, "Pinned file chip exposes the backend read error");
-  ok(errorChip?.querySelector(`[aria-label="${grownError}"]`) !== null, "Pinned file chip renders a warning icon");
+  ok(errorChip?.querySelector(`.pinned-files-shelf__error-icon[aria-label="${grownError}"]`) !== null, "Pinned file chip renders a warning icon with real class");
 
   // Test 3: WorkspaceTreeMenu Pin action for unpinned file
   await act(async () => {

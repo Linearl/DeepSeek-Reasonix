@@ -46,7 +46,7 @@ export function PinnedFilesShelf({
       aria-label={t("pinnedFiles.shelfTitle")}
     >
       <div className="pinned-files-shelf__title">
-        <Pin size={12} className="text-accent" />
+        <Pin size={12} className="pinned-files-shelf__pin" />
         <span>{t("pinnedFiles.shelfTitle")}</span>
       </div>
       {pinnedFiles.map((file) => {
@@ -59,7 +59,7 @@ export function PinnedFilesShelf({
             title={file.error || `${file.path} (${file.sizeBytes} B · ~${file.tokenEstimate} tok)`}
           >
             {file.error ? (
-              <AlertTriangle size={11} className="text-red-500" aria-label={file.error} />
+              <AlertTriangle size={11} className="pinned-files-shelf__error-icon" aria-label={file.error} />
             ) : (
               <FileText size={11} className="pinned-files-shelf__icon" />
             )}
