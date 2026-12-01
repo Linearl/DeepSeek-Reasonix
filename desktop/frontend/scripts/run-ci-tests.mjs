@@ -1,12 +1,30 @@
 import { spawn } from "node:child_process";
 import { createRequire } from "node:module";
-import { closeSync, mkdtempSync, openSync, readFileSync, rmSync } from "node:fs";
+import { closeSync, mkdtempSync, openSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
-import { fileURLToPath } from "node:url";
 import { discoveredTests, testPlan } from "./ci-test-plan.mjs";
+import {
+  DEFAULT_BASELINE_PATH,
+  FRONTEND_ROOT,
+  buildReportPayload,
+  classifyResults,
+  isRegisteredSuite,
+  loadBaseline,
+  printClassificationReport,
+  validateBaseline,
+} from "./runtime-test-baseline.mjs";
 
-process.chdir(path.resolve(path.dirname(fileURLToPath(import.meta.url)), ".."));
+// Resolve caller-supplied paths BEFORE chdir into desktop/frontend.
+const noBaseline = process.argv.includes("--no-baseline") || process.env.REASONIX_TEST_BASELINE === "0";
+const baselineArg = process.argv.find(arg => arg.startsWith("--baseline="));
+const baselinePath = baselineArg ? path.resolve(baselineArg.slice("--baseline=".length)) : DEFAULT_BASELINE_PATH;
+const filterArg = process.argv.find(arg => arg.startsWith("--filter="));
+const filter = filterArg ? filterArg.slice("--filter=".length) : null;
+const reportJsonArg = process.argv.find(arg => arg.startsWith("--report-json="));
+const reportJsonPath = reportJsonArg ? path.resolve(reportJsonArg.slice("--report-json=".length)) : null;
+
+process.chdir(FRONTEND_ROOT);
 const scripts = JSON.parse(readFileSync("package.json", "utf8")).scripts;
 const plan = testPlan(scripts, discoveredTests());
 if (process.argv.includes("--list")) {
@@ -31,11 +49,31 @@ if (process.argv.includes("--list")) {
     console.error("The pnpm link structure backing this checkout is broken; fix node_modules (reinstall deps in the real checkout this worktree links to) and re-run. Aborting instead of mass-red.");
     process.exit(1);
   }
+  // tl1909 runtime baseline preflight (same module as run-tests.mjs): fail-closed
+  // on invalid/unmatchable baseline BEFORE scheduling any test worker.
+  let baseline = null;
+  if (!noBaseline) {
+    try {
+      baseline = loadBaseline(baselinePath);
+    } catch (err) {
+      console.error(`run-ci-tests: preflight failed — ${err.message}`);
+      process.exit(1);
+    }
+    const check = validateBaseline(baseline, FRONTEND_ROOT);
+    if (!check.ok) {
+      console.error(`run-ci-tests: preflight failed — runtime baseline has ${check.issues.length} unmatchable/invalid entry(s):`);
+      for (const issue of check.issues) console.error(`  INVALID_BASELINE  ${issue.suite ?? "(_meta)"}: ${issue.reason}`);
+      process.exit(1);
+    }
+  }
+  const selectedPlan = filter ? plan.filter(entry => entry.key.includes(filter)) : plan;
   const commands = { tsx: require.resolve("tsx/cli"), tsc: require.resolve("typescript/bin/tsc") };
   const logs = mkdtempSync(path.join(tmpdir(), "reasonix-ci-tests-"));
   let failed = false;
   let completed = 0;
   const envFlaky = [];
+  const ranKeys = [];
+  const failedKeys = [];
   const children = new Set();
   for (const signal of ["SIGTERM", "SIGINT"]) process.on(signal, () => {
     failed = true;
@@ -60,12 +98,18 @@ if (process.argv.includes("--list")) {
     return { result, log, durationMs: Math.round(performance.now() - started) };
   }
   function reportFailure(entry, attempt, confirmed) {
+    failedKeys.push(entry.key);
+    if (isRegisteredSuite(entry.key, baseline)) {
+      console.log(`REGISTERED_FAIL ${entry.key} (${attempt.durationMs}ms)${confirmed ? " — re-run confirmed red" : ""} — known debt in runtime-test-baseline.json (does not block)`);
+      return;
+    }
     failed = true;
-    console.error(`${entry.key} FAILED (${attempt.durationMs}ms)${confirmed ? " — re-run confirmed red" : ""}`);
+    console.error(`UNREGISTERED_FAIL ${entry.key} FAILED (${attempt.durationMs}ms)${confirmed ? " — re-run confirmed red" : ""}`);
     console.error(attempt.result.error ?? attempt.result.signal ?? `exit ${attempt.result.code}`);
     console.error(readFileSync(attempt.log, "utf8"));
   }
   async function run(entry) {
+    ranKeys.push(entry.key);
     const first = await runOnce(entry);
     if (first.result.code === 0 && !first.result.error) {
       completed++;
@@ -90,19 +134,34 @@ if (process.argv.includes("--list")) {
     reportFailure(entry, first, false);
   }
   try {
-    const queue = plan.filter(entry => !entry.serial);
-    console.log(`CI: ${plan.length} unique commands; concurrency=${concurrency}; performance benchmark runs alone; re-verify=${reverify ? "on" : "off"}`);
+    const queue = selectedPlan.filter(entry => !entry.serial);
+    console.log(
+      `CI: ${selectedPlan.length}/${plan.length} commands${filter ? ` (filter="${filter}")` : ""}; ` +
+        `concurrency=${concurrency}; performance benchmark runs alone; re-verify=${reverify ? "on" : "off"}; ` +
+        `baseline=${noBaseline ? "off" : `${baseline.keys.size} registered`}`,
+    );
     await Promise.all(Array.from({ length: concurrency }, async () => {
       while (queue.length && !failed) await run(queue.shift());
     }));
-    for (const entry of plan.filter(entry => entry.serial)) if (!failed) await run(entry);
+    for (const entry of selectedPlan.filter(entry => entry.serial)) if (!failed) await run(entry);
   } finally {
     if (envFlaky.length > 0) {
-      console.log(`CI: ${envFlaky.length}/${plan.length} ENV-FLAKY (failed under concurrency, green on serial re-run — environment noise, NOT red):`);
+      console.log(`CI: ${envFlaky.length}/${selectedPlan.length} ENV-FLAKY (failed under concurrency, green on serial re-run — environment noise, NOT red):`);
       for (const key of envFlaky) console.log(`  ENV-FLAKY ${key}`);
     }
     rmSync(logs, { recursive: true, force: true });
   }
-  console.log(`CI: ${completed}/${plan.length} commands completed`);
-  if (failed || completed !== plan.length) process.exitCode = 1;
+  const classification = classifyResults(ranKeys, failedKeys, baseline);
+  if (reportJsonPath) {
+    const payload = buildReportPayload("run-ci-tests", classification, {
+      filter,
+      baselineEnabled: !noBaseline,
+      baselinePath: noBaseline ? null : baselinePath,
+      envFlaky,
+    });
+    writeFileSync(reportJsonPath, `${JSON.stringify(payload, null, 2)}\n`, "utf8");
+  }
+  printClassificationReport("CI", classification, baseline);
+  console.log(`CI: ${completed}/${selectedPlan.length} commands completed`);
+  if (failed || classification.unregistered.length > 0 || completed !== selectedPlan.length) process.exitCode = 1;
 }

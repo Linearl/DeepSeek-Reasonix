@@ -3,11 +3,17 @@
 // 包级失败匹配 / 子测试路径精确匹配 / 重复登记与坏 JSON fail-closed / exit 语义。
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { mkdtempSync, writeFileSync } from "node:fs";
+import { spawnSync } from "node:child_process";
+import { mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { dirname, join, resolve } from "node:path";
+import { fileURLToPath } from "node:url";
 
-import { classify, loadRegistry, parseGoTestJSON } from "./check-known-failures.mjs";
+import { classify, loadRegistry, parseGoTestJSON, validateRegistryLocations } from "./check-known-failures.mjs";
+
+const HERE = dirname(fileURLToPath(import.meta.url));
+const REPO_ROOT = resolve(HERE, "..");
+const CLI_PATH = join(HERE, "check-known-failures.mjs");
 
 const ev = (action, pkg, test) =>
   JSON.stringify({ Time: "2026-11-15T00:00:00Z", Action: action, Package: pkg, ...(test ? { Test: test } : {}) });
@@ -113,4 +119,73 @@ test("registry fail-closed：坏 JSON / 重复条目 / 缺 package 均抛错", (
   assert.throws(() => loadRegistry(path), /duplicate entry/);
   writeFileSync(path, JSON.stringify({ entries: [{ test: "T" }] }), "utf8");
   assert.throws(() => loadRegistry(path), /missing "package"/);
+});
+
+// tl1909 静态可匹配校验：真仓 known-failures.json 全量条目须能在声明 Go 包位置匹配到。
+test("in-repo scripts/known-failures.json 全部条目在声明 Go 包位置静态可匹配（防 tl1879 包错位空挂）", () => {
+  const reg = loadRegistry();
+  const check = validateRegistryLocations(reg, REPO_ROOT);
+  assert.equal(check.ok, true, check.issues.map((i) => `${i.entry?.package}::${i.entry?.test ?? "(pkg)"}: ${i.reason}`).join("\n"));
+});
+
+test("静态可匹配校验破坏即红：包错位 / 缺模块前缀 / 函数不存在均拦截，子测试匹配顶层函数放行", () => {
+  const root = mkdtempSync(join(tmpdir(), "knownfail-loc-"));
+  writeFileSync(join(root, "go.mod"), "module example/app\n\ngo 1.24\n", "utf8");
+  mkdirSync(join(root, "internal", "control"), { recursive: true });
+  writeFileSync(join(root, "internal", "control", "shell.go"), "package control\n", "utf8");
+  writeFileSync(join(root, "internal", "control", "shell_test.go"), "package control\nfunc TestRunShell(t *testing.T) {}\n", "utf8");
+  mkdirSync(join(root, "desktop"), { recursive: true });
+  writeFileSync(join(root, "desktop", "go.mod"), "module example/app/desktop\n\ngo 1.24\n", "utf8");
+  writeFileSync(join(root, "desktop", "main.go"), "package main\n", "utf8");
+  writeFileSync(join(root, "desktop", "main_test.go"), "package main\nfunc TestDesktop(t *testing.T) {}\n", "utf8");
+
+  // 合法：包级条目 + 精确测试 + 子测试路径均通过
+  const valid = registryOf([
+    { package: "example/app/desktop" },
+    { package: "example/app/internal/control", test: "TestRunShell" },
+    { package: "example/app/internal/control", test: "TestRunShell/SubCase" },
+  ]);
+  assert.equal(validateRegistryLocations(valid, root).ok, true);
+
+  // 破坏①（tl1879 判例）：测试声明在错误包下 → 静态校验必红
+  const wrongPkg = registryOf([{ package: "example/app/desktop", test: "TestRunShell" }]);
+  const wrongPkgRes = validateRegistryLocations(wrongPkg, root);
+  assert.equal(wrongPkgRes.ok, false);
+  assert.match(wrongPkgRes.issues[0].reason, /not declared/);
+
+  // 破坏②（tl1862 判例）：裸目录名缺 go.mod 模块前缀 → 静态校验必红
+  const bareDir = registryOf([{ package: "desktop", test: "TestDesktop" }]);
+  const bareDirRes = validateRegistryLocations(bareDir, root);
+  assert.equal(bareDirRes.ok, false);
+  assert.match(bareDirRes.issues[0].reason, /does not match any go\.mod/);
+
+  // 破坏③：包目录不存在 → 静态校验必红
+  const missingDir = registryOf([{ package: "example/app/internal/ghost" }]);
+  const missingDirRes = validateRegistryLocations(missingDir, root);
+  assert.equal(missingDirRes.ok, false);
+  assert.match(missingDirRes.issues[0].reason, /does not exist/);
+});
+
+test("CLI 静态可匹配校验 fail-closed：--validate-locations 与 --from-file --repo-root 对错位条目均 exit 1", () => {
+  const dir = mkdtempSync(join(tmpdir(), "knownfail-cli-"));
+  const badReg = join(dir, "bad.json");
+  writeFileSync(
+    badReg,
+    JSON.stringify({ entries: [{ package: "reasonix/desktop", test: "TestRunShell_HeredocCancelReleasesTurn" }] }),
+    "utf8",
+  );
+  const emptyLog = join(dir, "gotest.json");
+  writeFileSync(emptyLog, `${ev("pass", "reasonix/desktop", "TestSomething")}\n`, "utf8");
+
+  const r1 = spawnSync(process.execPath, [CLI_PATH, "--validate-locations", "--registry", badReg, "--repo-root", REPO_ROOT], {
+    encoding: "utf8",
+  });
+  assert.equal(r1.status, 1);
+  assert.match(r1.stderr, /INVALID_LOCATION/);
+
+  const r2 = spawnSync(process.execPath, [CLI_PATH, "--from-file", emptyLog, "--registry", badReg, "--repo-root", REPO_ROOT], {
+    encoding: "utf8",
+  });
+  assert.equal(r2.status, 1);
+  assert.match(r2.stderr, /INVALID_LOCATION/);
 });
