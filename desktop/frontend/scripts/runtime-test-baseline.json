@@ -1,13 +1,13 @@
 {
   "_meta": {
-    "note": "tl1909 运行时测试 baseline 初账（2026-12-01，基点 2f7015a9eb，规范 tsx-test 入口全量复核实跑重建）：登记 desktop/frontend 运行时测试现存已知红。本批构成=66 套件（盘点报告标题 110 项中 44 项在规范 tsx-test 入口下实测已绿=裸 tsx 环境误报，未登记；正文 104 项中 66 项单跑+串行复核双红确认）。登记判据=规范化入口（suiteArgv：CSS/SVG stub + tsconfig.tsx-runner + LANG=en_US.UTF-8）双跑红。known-failures 判例教训已内置：runtime-test-baseline.mjs validate 静态校验每条登记精确指向真实存在的非空测试文件（tl1879 包错位空挂对偶防线），悬空即门禁预检红。门禁判据=run-tests.mjs / run-ci-tests.mjs：baseline 外新增红 exit 1 阻断（UNREGISTERED_FAIL）；baseline 内红报告不中断（REGISTERED_FAIL）；本轮实跑转绿提示收缩（RECOVERED，未跑不误报）。与 tl1908 清偿件联动：每批清偿后 shrink（--verify 或 --from-report），条目只减不增，无自动增项通道——新红先修或经人工 review 后显式登记。已知盲区（刻意取舍）：按文件粒度登记——文件内新增第二处断言红会被同条目吸收（与 tsc baseline 同款盲区），清偿对应文件后整条删除。",
+    "note": "tl1909 运行时测试 baseline 初账（2026-12-01，基点 2f7015a9eb，规范 tsx-test 入口全量复核实跑重建）：登记 desktop/frontend 运行时测试现存已知红。终版构成=66 套件（盘点报告标题 110 项中 44 项规范入口下实测已绿=裸 tsx 环境误报未登记；正文 104 项中 65 项单跑+串行复核双红登记；另 1 项 use-controller-send-fallback 为 110 清单外全量复核新发现真红）。登记判据=规范化入口（suiteArgv：CSS/SVG stub + tsconfig.tsx-runner + LANG=en_US.UTF-8，与 run-tests/run-ci-tests 同构）双跑红，且 wailsjs 生成物在位（详见 history revise 条）。known-failures 判例教训已内置：validate 静态校验每条登记精确指向真实存在的非空测试文件（tl1879 空挂对偶防线），悬空即门禁预检红。门禁判据=run-tests.mjs / run-ci-tests.mjs：baseline 外新增红 exit 1 阻断（UNREGISTERED_FAIL）；baseline 内红报告不中断（REGISTERED_FAIL）；本轮实跑转绿提示收缩（RECOVERED，未跑不误报）。与 tl1908 清偿件联动：每批清偿后 shrink（--verify 或 --from-report），条目只减不增，无自动增项通道。已知盲区（刻意取舍）：按文件粒度登记——文件内新增第二处断言红会被同条目吸收（与 tsc baseline 同款盲区），清偿对应文件后整条删除。环境前提：src/__tests__ 下 settings-cdp-debug-port / settings-lifecycle-noise-gate / tl1434-workflow-node-trace 三个套件 import 生成的 wailsjs 绑定，fresh worktree 缺该生成物时 ENOENT 假红（非产品/测试红，不入账）；run-tests.mjs 预检已加缺失警示。",
     "generated": "2026-12-01",
     "commit": "2f7015a9eb",
     "task": "tl1909",
     "plan": "docs/reasonix/issues/reports/前端全量测试门禁欠账盘点-20261201.md",
     "scope": "desktop/frontend/src/__tests__/*.test.ts[x] + src/components/TaskMonitorPanel.test.tsx（规范化 tsx-test 入口，suiteArgv 同构 run-tests/run-ci-tests）",
     "count": 66,
-    "topCategories": "literal-drift×61 registry-yaml×3 missing-file×1 product-boundary×1",
+    "topCategories": "product-boundary×1 literal-drift×61 registry-yaml×3 missing-file×1",
     "runnerFaces": [
       "run-tests.mjs (pnpm test)",
       "run-ci-tests.mjs (CI desktop-frontend 面)"
@@ -20,6 +20,14 @@
         "action": "init",
         "count": 66,
         "note": "tl1909 初账：盘点报告标题 110 项经规范入口全量复核，66 项双跑确认红登记；44 项实测已绿未登记（裸 tsx 环境误报，对照 PASSED_UNDER_CANONICAL 实测清单）"
+      },
+      {
+        "date": "2026-12-01",
+        "commit": "1648956f96",
+        "task": "tl1909",
+        "action": "revise",
+        "count": 66,
+        "note": "全量复核修订：①剔除 transcript-process-fold（wailsjs 生成物缺失的 worktree 环境税假红，补拷 wailsjs 后实测绿）②补登 use-controller-send-fallback（110 清单外真断言红）③同批确认 settings-cdp-debug-port / settings-lifecycle-noise-gate / tl1434-workflow-node-trace 三件同为 wailsjs 环境税假红不入账——fresh worktree 跑全量前须先补 wailsjs 生成物（tl1756 机制发现先例），run-tests.mjs 预检已加缺失警示。全量复核覆盖=1005 发现套件+TaskMonitorPanel 共 1006 无遗漏。终版 66 条。"
       }
     ]
   },
@@ -354,17 +362,17 @@
       "registered": "2026-12-01",
       "source": "tl1909 / docs/reasonix/issues/reports/前端全量测试门禁欠账盘点-20261201.md"
     },
-    "src/__tests__/transcript-process-fold.test.ts": {
-      "category": "literal-drift",
-      "reason": "盘点报告 20261201 实测红（deep reasoning mounts full Markdown）；tl1909 初账当日复核",
-      "registered": "2026-12-01",
-      "source": "tl1909 / docs/reasonix/issues/reports/前端全量测试门禁欠账盘点-20261201.md"
-    },
     "src/__tests__/use-controller-identity-retry.test.tsx": {
       "category": "literal-drift",
       "reason": "盘点报告 20261201 实测红（期望字面量/断言腐化待清偿）；tl1909 初账当日复核",
       "registered": "2026-12-01",
       "source": "tl1909 / docs/reasonix/issues/reports/前端全量测试门禁欠账盘点-20261201.md"
+    },
+    "src/__tests__/use-controller-send-fallback.test.tsx": {
+      "category": "literal-drift",
+      "reason": "盘点110清单外、tl1909 全量复核新发现断言红（failed exact answer preserves the pending Ask: expected \"ask-retry\", got undefined）；wailsjs 在位环境双跑确认",
+      "registered": "2026-12-01",
+      "source": "tl1909 全量复核（875 文件并发 sweep + 串行复核，规范 suiteArgv 入口）"
     },
     "src/__tests__/workspace-changes-errors.test.tsx": {
       "category": "literal-drift",

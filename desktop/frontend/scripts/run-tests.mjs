@@ -13,7 +13,7 @@
 // RECOVERED for tl1908 shrinkage. Pass --no-baseline or REASONIX_TEST_BASELINE=0
 // to disable baseline absorption (strict zero-red mode).
 import { spawnSync } from "node:child_process";
-import { readdirSync, writeFileSync } from "node:fs";
+import { existsSync, readdirSync, writeFileSync } from "node:fs";
 import { createRequire } from "node:module";
 import { join, resolve } from "node:path";
 import {
@@ -136,6 +136,17 @@ try {
   console.error("run-tests: preflight failed — jsdom does not resolve from desktop/frontend/node_modules.");
   console.error("The pnpm link structure backing this checkout is broken; fix node_modules (reinstall deps in the real checkout this worktree links to) and re-run. Aborting instead of mass-red.");
   process.exit(1);
+}
+
+// tl1909: three suites import the GENERATED wailsjs bindings (settings-cdp-
+// debug-port / settings-lifecycle-noise-gate / tl1434-workflow-node-trace).
+// wailsjs/ is gitignored, so a fresh worktree lacks it and exactly those suites
+// die with ENOENT — environment tax, not test debt (tl1756 "worktree 环境税"
+// precedent; they are deliberately NOT in runtime-test-baseline.json). Warn so
+// the three ENOENT reds are never misread as unregistered regressions: copy
+// wailsjs/ from the main checkout or run wails generate first.
+if (!existsSync(join("wailsjs", "go", "main", "App.d.ts"))) {
+  console.error("run-tests: WARNING — wailsjs/go/main/App.d.ts missing (generated artifact, gitignored). Suites importing wailsjs bindings (settings-cdp-debug-port / settings-lifecycle-noise-gate / tl1434-workflow-node-trace) will fail with ENOENT — copy wailsjs/ from the main checkout or run wails generate first.");
 }
 
 // tl1909 baseline preflight: load + static matchability check BEFORE running
