@@ -267,6 +267,12 @@ function applySubagentProgress(s: State, t: WireTool): State {
       if (!SUBAGENT_PROGRESS_PHASES.has(phase)) return s; // unknown phase: ignore
       sp.phase = phase as SubagentPhase;
       if (isTerminalSubagentPhase(phase) && typeof t.durationMs === "number") sp.durationMs = t.durationMs;
+      // TPS heartbeat (tl1912 / #9521): only live streaming phases carry a
+      // positive sampled rate; tool/terminal/stalled frames omit or zero it so
+      // a card never renders a stale tok/s.
+      sp.tokensPerSec = !isTerminalSubagentPhase(phase) && typeof t.tokensPerSec === "number" && t.tokensPerSec > 0
+        ? t.tokensPerSec
+        : undefined;
       break;
     }
     case SUBAGENT_PROGRESS_REASONING:
@@ -295,7 +301,7 @@ function touchSubagentParent(next: Item[], parentId: string): void {
   if (idx < 0) return;
   const it = next[idx];
   if (it.kind !== "tool" || !it.subagentProgress || isTerminalSubagentPhase(it.subagentProgress.phase)) return;
-  next[idx] = { ...it, subagentProgress: { ...it.subagentProgress, phase: "tool", lastActivityAt: Date.now() } };
+  next[idx] = { ...it, subagentProgress: { ...it.subagentProgress, phase: "tool", lastActivityAt: Date.now(), tokensPerSec: undefined } };
 }
 export type LiveStream = {
   id: string;
@@ -6975,6 +6981,19 @@ export function useController() {
   const setModel = useCallback((name: string) => activeTabId ? setModelForTab(activeTabId, name) : Promise.resolve(false), [activeTabId, setModelForTab]);
   const setEffort = useCallback((level: string) => activeTabId ? setEffortForTab(activeTabId, level) : Promise.resolve(), [activeTabId, setEffortForTab]);
 
+  // refreshJobs re-pulls the active tab's background-job table (tl1912 / #9521)
+  // while the status-bar jobs popover is open so elapsed time and ~N tok/s stay fresh.
+  const refreshJobs = useCallback(async (): Promise<void> => {
+    const tabId = activeTabId;
+    if (!tabId) return;
+    try {
+      const jobs = asArray(await app.JobsForTab(tabId));
+      dispatchTo(tabId, { type: "jobs", jobs });
+    } catch {
+      // Best-effort: the popover keeps showing the last snapshot.
+    }
+  }, [activeTabId, dispatchTo]);
+
   const cancelJob = useCallback(async (jobID: string): Promise<boolean> => {
     const tabId = activeTabId;
     if (!tabId || !jobID.trim()) return false;
@@ -7717,7 +7736,7 @@ export function useController() {
     newSession, clearSession, listSessions, listTrashedSessions, retrySessionHistory, resumeSession, openChannelSession, previewSession, deleteSession, restoreSession, purgeTrashedSession, renameSession,
     loadOlderHistory,
     requestHistoryFullContent,
-    refreshMeta, pickWorkspace, switchWorkspace, compact, rewind, rewindForTab, rewindForTabDetailed, undoRewindForTab, editAndResendForTab, setModel, setModelForTab, setEffort, setEffortForTab, cancelJob,
+    refreshMeta, pickWorkspace, switchWorkspace, compact, rewind, rewindForTab, rewindForTabDetailed, undoRewindForTab, editAndResendForTab, setModel, setModelForTab, setEffort, setEffortForTab, cancelJob, refreshJobs,
     fetchMemory, remember, forget, saveDoc,
     switchTab, switchRemoteTab, openProjectTab, openGlobalTab, openTopicSession, ensureBlankTab, activateTopic, ensureBlankSurface, createIsolatedWorktree, commitSingleSurfaceNavigation, closeTab, reorderTabs,
     // Invalidate in-flight navigation completions (activateTopic's stale

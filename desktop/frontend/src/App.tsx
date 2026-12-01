@@ -811,6 +811,7 @@ export default function App() {
     setModel,
     setEffort,
     cancelJob,
+    refreshJobs,
     switchTab,
     openProjectTab,
     createIsolatedWorktree,
@@ -1542,6 +1543,11 @@ export default function App() {
       // Keep the previous snapshot; the next tick retries.
     }
   }, []);
+
+  const handleJobsRefresh = useCallback(() => {
+    void refreshJobs();
+    void refreshBackgroundRuntimes();
+  }, [refreshJobs, refreshBackgroundRuntimes]);
 
   useEffect(() => {
     let disposed = false;
@@ -7522,6 +7528,7 @@ export default function App() {
             restartUpdateAvailable={restartUpdateEnabled}
             onRestartUpdate={() => void handleOpenVersionSwitch()}
             onCancelJob={cancelJob}
+            onJobsRefresh={handleJobsRefresh}
             backgroundRuntimes={backgroundRuntimes}
             onCancelRuntimeJob={cancelRuntimeJob}
             onRevealRuntime={revealBackgroundRuntime}

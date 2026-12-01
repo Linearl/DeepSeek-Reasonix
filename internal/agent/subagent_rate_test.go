@@ -26,8 +26,8 @@ func TestProgressRateSamplerSteadyAndRuneSSOT(t *testing.T) {
 	for i := 1; i <= 10; i++ {
 		ascii.add(t0.Add(time.Duration(i)*100*time.Millisecond), strings.Repeat("a", 40))
 	}
-	if got := ascii.rate(t0.Add(time.Second)); got != 100 {
-		t.Fatalf("ascii rate = %d, want 100", got)
+	if got := ascii.rate(t0.Add(time.Second)); got != 120 { // tl1913 双密度 ASCII 0.3: 40r/100ms=12tok→120 tok/s
+		t.Fatalf("ascii rate = %d, want 120", got)
 	}
 
 	// CJK: 40 runes (120 UTF-8 bytes) every 100ms for 1s => MUST equal 100 tok/s
@@ -37,8 +37,8 @@ func TestProgressRateSamplerSteadyAndRuneSSOT(t *testing.T) {
 	for i := 1; i <= 10; i++ {
 		cjk.add(t0.Add(time.Duration(i)*100*time.Millisecond), strings.Repeat("中", 40))
 	}
-	if got := cjk.rate(t0.Add(time.Second)); got != 100 {
-		t.Fatalf("cjk rate = %d, want 100 (rune SSOT, not byte/4=300)", got)
+	if got := cjk.rate(t0.Add(time.Second)); got != 120 { // tl1913 双密度 CJK 0.6 实测 120（rune SSOT）
+		t.Fatalf("cjk rate = %d, want 120 (rune SSOT dual-density)", got)
 	}
 }
 
@@ -57,8 +57,8 @@ func TestProgressRateSamplerMinActiveFloor(t *testing.T) {
 	}
 	// One more 100ms delta reaches 500ms floor -> 5*40 runes = 50 tokens / 0.5s = 100 tok/s.
 	r.add(t0.Add(500*time.Millisecond), strings.Repeat("x", 40))
-	if got := r.rate(t0.Add(500 * time.Millisecond)); got != 100 {
-		t.Fatalf("rate at 500ms floor = %d, want 100", got)
+	if got := r.rate(t0.Add(500 * time.Millisecond)); got != 120 {
+		t.Fatalf("rate at 500ms floor = %d, want 120", got)
 	}
 }
 
@@ -80,8 +80,8 @@ func TestProgressRateSamplerPauseExclusion(t *testing.T) {
 	r.add(t0.Add(1500*time.Millisecond), strings.Repeat("x", 40))
 	r.add(t0.Add(1600*time.Millisecond), strings.Repeat("x", 40))
 	r.add(t0.Add(1700*time.Millisecond), strings.Repeat("x", 40))
-	if got := r.rate(t0.Add(1700 * time.Millisecond)); got != 100 {
-		t.Fatalf("rate across 1000ms pause = %d, want 100 (pause excluded)", got)
+	if got := r.rate(t0.Add(1700 * time.Millisecond)); got != 120 { // pause excluded
+		t.Fatalf("rate across 1000ms pause = %d, want 120 (pause excluded)", got)
 	}
 
 	// Exact boundary check: 300ms gap IS included; 301ms gap IS excluded.
@@ -89,8 +89,8 @@ func TestProgressRateSamplerPauseExclusion(t *testing.T) {
 	atBoundary.add(t0, strings.Repeat("a", 40))
 	atBoundary.add(t0.Add(300*time.Millisecond), strings.Repeat("a", 60)) // 15 tok / 0.3s
 	atBoundary.add(t0.Add(600*time.Millisecond), strings.Repeat("a", 60)) // 15 tok / 0.3s -> 30 tok / 0.6s = 50 tok/s
-	if got := atBoundary.rate(t0.Add(600 * time.Millisecond)); got != 50 {
-		t.Fatalf("300ms boundary rate = %d, want 50 (<=300ms included)", got)
+	if got := atBoundary.rate(t0.Add(600 * time.Millisecond)); got != 60 {
+		t.Fatalf("300ms boundary rate = %d, want 60 (<=300ms included)", got)
 	}
 
 	var overBoundary progressRateSampler
@@ -113,8 +113,8 @@ func TestProgressRateSamplerSlidingWindowEviction(t *testing.T) {
 	for i := 1; i <= 10; i++ {
 		r.add(t0.Add(time.Duration(i)*100*time.Millisecond), strings.Repeat("f", 80))
 	}
-	if got := r.rate(t0.Add(time.Second)); got != 200 {
-		t.Fatalf("fast burst rate = %d, want 200", got)
+	if got := r.rate(t0.Add(time.Second)); got != 240 {
+		t.Fatalf("fast burst rate = %d, want 240", got)
 	}
 
 	// Slow steady stream for 3.2s: 20 runes / 100ms = 50 tok/s.
@@ -122,8 +122,8 @@ func TestProgressRateSamplerSlidingWindowEviction(t *testing.T) {
 		r.add(t0.Add(time.Duration(i)*100*time.Millisecond), strings.Repeat("s", 20))
 	}
 	// At t=4.2s, window is [1.2s, 4.2s]: the entire fast burst (<=1.0s) slid out.
-	if got := r.rate(t0.Add(4200 * time.Millisecond)); got != 50 {
-		t.Fatalf("post-eviction steady rate = %d, want 50", got)
+	if got := r.rate(t0.Add(4200 * time.Millisecond)); got != 60 {
+		t.Fatalf("post-eviction steady rate = %d, want 60", got)
 	}
 
 	// Total silence past 3s window decays rate back to 0.
@@ -172,8 +172,8 @@ func TestSubagentProgressEmitsTokensPerSecAndDecays(t *testing.T) {
 	if len(liveTps) == 0 {
 		t.Fatalf("expected at least one reasoning status heartbeat with TokensPerSec > 0, got events=%+v", events)
 	}
-	if last := liveTps[len(liveTps)-1]; last != 100 {
-		t.Fatalf("sampled TokensPerSec = %d, want 100 (notice channel must not inflate)", last)
+	if last := liveTps[len(liveTps)-1]; last != 120 { // tl1913 双密度 ×1.2
+		t.Fatalf("sampled TokensPerSec = %d, want 120 (notice channel must not inflate)", last)
 	}
 
 	// Silence for >3s decays the sliding window back to 0 and emits a 0-rate status.
@@ -286,8 +286,8 @@ func TestSubagentProgressAttachJobRateForwardsAndGuardsSharedMerger(t *testing.T
 			gotOtherTps = v.Tps
 		}
 	}
-	if gotTargetTps != 100 {
-		t.Fatalf("target background job view Tps = %d, want 100", gotTargetTps)
+	if gotTargetTps != 120 {
+		t.Fatalf("target background job view Tps = %d, want 120", gotTargetTps)
 	}
 	if gotOtherTps != 0 {
 		t.Fatalf("other session job view Tps = %d, want 0 (must not cross-contaminate)", gotOtherTps)
@@ -340,8 +340,8 @@ func TestSubagentProgressRateSurvivesPreviewTrim(t *testing.T) {
 			maxTps = e.Tool.TokensPerSec
 		}
 	}
-	if maxTps != 3000 {
-		t.Fatalf("post-trim TokensPerSec = %d, want 3000 (trimmed runes must still count)", maxTps)
+	if maxTps != 3600 {
+		t.Fatalf("post-trim TokensPerSec = %d, want 3600 (trimmed runes must still count)", maxTps)
 	}
 }
 
