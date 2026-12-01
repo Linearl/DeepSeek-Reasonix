@@ -88,9 +88,10 @@ const lastCompaction = (s: State) =>
     React.createElement(CompactionMetricsCard, { item: { kind: "compaction", id: "c", pending: false, trigger: "auto", messages: 7, summary: "", archive: "", startedAt: now - 26_600, endedAt: now, tokens: 976, tokensPerSec: 19, sourceTokens: 821_800, projectionTokens: 215_600, summaryHitTokens: 800_000, summaryMissTokens: 21_800, durationMs: 26_600 } as CompactionItem })));
   ok((full.match(/tooltip__thoughtcard-row/g) ?? []).length === 6, `full data renders 6 rows (耗时/吞吐/消息/释放/输入/输出), got ${(full.match(/tooltip__thoughtcard-row/g) ?? []).length}`);
   ok(/26\.\d/.test(full), `duration renders the 26.6s-shaped figure: ${full}`);
-  ok(full.includes("19"), "tps figure present");
-  ok(full.includes("821.8K") && full.includes("215.6K"), "release figures render formatted (821.8K → 215.6K)");
-  ok(full.includes("800K") && full.includes("21.8K"), "summary input hit/miss render formatted");
+  ok(full.includes("~19 tokens/s"), `tps figure carries ~ estimate prefix (tl1911): ${full}`);
+  ok(full.includes("~976 tokens"), `summary output carries ~ estimate prefix (tl1911): ${full}`);
+  ok(full.includes("821.8K") && full.includes("215.6K") && !full.includes("~821.8K"), "release figures render formatted without ~ (821.8K → 215.6K)");
+  ok(full.includes("800K") && full.includes("21.8K") && !full.includes("~800K"), "summary input hit/miss render as actuals without ~");
 
   const partial = renderToStaticMarkup(React.createElement(LocaleProvider, null,
     React.createElement(CompactionMetricsCard, { item: { kind: "compaction", id: "c", pending: false, trigger: "auto", messages: 7, summary: "", archive: "", startedAt: now - 1_000, endedAt: now } as CompactionItem })));

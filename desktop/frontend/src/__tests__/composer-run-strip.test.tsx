@@ -534,11 +534,11 @@ console.log("\ncomposer run strip");
   });
 
   const ticker = await readRunMetrics();
-  ok(ticker.includes("10 tokens/s"), "streaming TPS uses provider-output time instead of full turn age");
-  ok(ticker.includes("18 tokens"), "streaming token total adds the current request estimate to completed usage");
+  ok(ticker.includes("~10 tokens/s"), "streaming TPS carries ~ prefix and uses provider-output time instead of full turn age");
+  ok(ticker.includes("~18 tokens"), "streaming token total carries ~ prefix and adds the current request estimate to completed usage");
   const stripMetrics = document.querySelector(".composer-run-strip__metrics")?.textContent ?? "";
-  ok(stripMetrics.includes("10 tokens/s"), "running strip shows the throughput reading inline");
-  ok(stripMetrics.includes("18 tokens"), "running strip shows the token total inline");
+  ok(stripMetrics.includes("~10 tokens/s"), "running strip shows the ~-marked throughput reading inline");
+  ok(stripMetrics.includes("~18 tokens"), "running strip shows the ~-marked token total inline");
 
   await act(async () => {
     root.unmount();
@@ -556,16 +556,20 @@ console.log("\ncomposer run strip");
     turnOutputTokens: 20, turnModelActiveMs: 2_000,
   });
   await rerender({ pendingApprovalLabel: "Run command", disabled: true });
-  ok((await readRunMetrics()).includes("100 tokens"), "approval wait retains turn tokens");
+  ok((await readRunMetrics()).includes("~100 tokens"), "approval wait retains in-flight ~-marked turn tokens");
   await rerender({ pendingApprovalLabel: null, disabled: false,
     retry: { attempt: 1, max: 3 } });
-  ok((await readRunMetrics()).includes("10 tokens/s"), "retry retains throughput");
+  ok((await readRunMetrics()).includes("~10 tokens/s"), "retry retains in-flight ~-marked throughput");
   await rerender({ running: false, retry: undefined, turnDoneAt: start + 20_000,
-    lastTurnOutputTokens: 24, turnWaitAccumMs: 0 });
+    lastTurnOutputTokens: 24, lastTurnOutputEstimated: false, turnWaitAccumMs: 0 });
   const completed = await readRunMetrics();
   ok(/19s|20s/.test(completed), `completed duration uses the controller timestamp minus local wait (got "${completed}")`);
-  ok(completed.includes("104 tokens"), "completion keeps final in-flight token estimates");
-  await rerender({ lastTurnWaitAccumMs: 0, turnWaitAccumMs: 60_000 });
+  ok(completed.includes("104 tokens") && !completed.includes("~104 tokens"), "settled actual completion drops ~ prefix");
+  ok(completed.includes("12 tokens/s") && !completed.includes("~12 tokens/s"), "settled actual throughput drops ~ prefix");
+  await rerender({ lastTurnOutputEstimated: true });
+  const completedEst = await readRunMetrics();
+  ok(completedEst.includes("~104 tokens") && completedEst.includes("~12 tokens/s"), "settled estimated completion retains ~ prefix");
+  await rerender({ lastTurnOutputEstimated: false, lastTurnWaitAccumMs: 0, turnWaitAccumMs: 60_000 });
   ok((await readRunMetrics()).includes("20s"), "later wait accounting cannot change the frozen completion duration");
   await rerender({ sessionKey: "completed-tab", tabId: "completed-tab" });
   ok((await readRunMetrics()).includes("20s"), "switching to a completed tab preserves its duration");

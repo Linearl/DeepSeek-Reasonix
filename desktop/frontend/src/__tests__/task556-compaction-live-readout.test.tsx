@@ -157,8 +157,8 @@ try {
   act(() => renderHeader(live));
   let label = headerLabel();
   ok(label.includes("2/4"), `pending label keeps the N/M progress: ${JSON.stringify(label)}`);
-  ok(label.includes("12.3K tokens"), `readout shows formatted tokens: ${JSON.stringify(label)}`);
-  ok(label.includes("45 tokens/s"), `readout shows tps: ${JSON.stringify(label)}`);
+  ok(label.includes("~12.3K tokens"), `readout shows ~-marked formatted tokens: ${JSON.stringify(label)}`);
+  ok(label.includes("~45 tokens/s"), `readout shows ~-marked tps: ${JSON.stringify(label)}`);
 
   // tokens=0（后端 500ms 噪声底前）→ 只显示基础标签，无读数。
   const noTokens: Item = { kind: "compaction", id: "c1", pending: true, trigger: "auto", messages: 0, summary: "", archive: "" };

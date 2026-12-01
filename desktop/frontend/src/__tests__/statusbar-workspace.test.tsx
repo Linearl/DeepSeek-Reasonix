@@ -230,7 +230,7 @@ console.log("\nstatus bar workspace");
     lastTurnModelMs: 5_000,
     lastTurnOutputEstimated: true,
   });
-  ok(estimated.includes("≈20 t/s"), "fallback TPS is visibly marked as estimated");
+  ok(estimated.includes("~20 t/s"), "fallback TPS is visibly marked with ~ per tl1911 contract");
 
   const perRequest = renderStatusBar({
     items: ["turn_tps"],
@@ -238,7 +238,21 @@ console.log("\nstatus bar workspace");
     lastTurnOutputTokens: 100,
     lastTurnModelMs: 5_000,
   });
-  ok(perRequest.includes("35 t/s"), "per-request TPS wins over the completed turn value");
+  ok(perRequest.includes("35 t/s") && !perRequest.includes("~35 t/s"), "per-request actual TPS wins without ~ prefix");
+
+  const estimatedPerRequest = renderStatusBar({
+    items: ["turn_tps"],
+    lastRequestTps: 35,
+    usage: {
+      promptTokens: 100,
+      completionTokens: 70,
+      totalTokens: 170,
+      cacheHitTokens: 0,
+      cacheMissTokens: 100,
+      estimated: true,
+    },
+  });
+  ok(estimatedPerRequest.includes("~35 t/s"), "estimated per-request usage fallback carries ~ prefix");
 
   const slowRequest = renderStatusBar({
     items: ["turn_tps"], lastRequestTps: 1 / 3, lastTurnOutputTokens: 100, lastTurnModelMs: 5_000,

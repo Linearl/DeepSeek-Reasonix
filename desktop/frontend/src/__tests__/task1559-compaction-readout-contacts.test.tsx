@@ -67,16 +67,16 @@ const t: Translator = ((key: keyof typeof en, vars?: Record<string, string | num
     "TTFT window: bare elapsed upgrades to elapsed + estimating leg",
   );
 
-  // tokens 已到 → 实数腿照常，绝不出现估算占位。
+  // tokens 已到 → 实数腿照常（带 ~ 估算标记），绝不出现估算占位。
   eq(
     compactionLiveReadout({ pending: true, startedAt: now - 40_000, tokens: 12300, tokensPerSec: 45 }, now, t, { estimatingWhenEmpty: true }),
-    " · 40s · 12.3K tokens · 45 tokens/s",
-    "tokens present: full readout, no estimating leg",
+    " · 40s · ~12.3K tokens · ~45 tokens/s",
+    "tokens present: full ~-marked readout, no estimating leg",
   );
   eq(
     compactionLiveReadout({ pending: true, startedAt: now - 5_000, tokens: 800, tokensPerSec: 0 }, now, t, { estimatingWhenEmpty: true }),
-    " · 5s · 800 tokens",
-    "tokens below tps noise floor: tokens leg without tps, no estimating leg",
+    " · 5s · ~800 tokens",
+    "tokens below tps noise floor: ~-marked tokens leg without tps, no estimating leg",
   );
 
   // 水合 pending 卡（无内存戳）→ 空串零残值，降级不复活静态卡。
@@ -167,7 +167,7 @@ try {
   const withTokens: Item = { kind: "compaction", id: "c1559b", pending: true, trigger: "auto", messages: 0, summary: "", archive: "", startedAt: Date.now() - 40_000, tokens: 12300, tokensPerSec: 45 };
   act(() => renderHeader(withTokens));
   label = headerLabel();
-  ok(label.includes("12.3K tokens") && label.includes("45 tokens/s"), `tokens landed: strip shows the real readout: ${JSON.stringify(label)}`);
+  ok(label.includes("~12.3K tokens") && label.includes("~45 tokens/s"), `tokens landed: strip shows the ~-marked readout: ${JSON.stringify(label)}`);
   ok(!estimatingShapes.some((shape) => label.includes(shape)), `tokens landed: estimating placeholder gone: ${JSON.stringify(label)}`);
 
   // 水合态（无戳无 tokens）→ 无读数（与 556 基线一致，降级不越界）。
