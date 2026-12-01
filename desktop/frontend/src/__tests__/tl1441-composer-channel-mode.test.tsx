@@ -74,6 +74,14 @@ Object.defineProperty(dom.window.HTMLElement.prototype, "offsetHeight", {
     return 0;
   },
 });
+Object.defineProperty(dom.window.HTMLElement.prototype, "clientHeight", {
+  configurable: true,
+  get(this: HTMLElement) {
+    if (this.classList.contains("slashmenu")) return 360;
+    if (this.classList.contains("slashmenu__row")) return 34;
+    return 0;
+  },
+});
 Object.defineProperty(dom.window.HTMLElement.prototype, "attachEvent", { configurable: true, value: () => {} });
 Object.defineProperty(dom.window.HTMLElement.prototype, "detachEvent", { configurable: true, value: () => {} });
 window.matchMedia = (() => ({
@@ -267,7 +275,8 @@ await act(async () => { await flush(); });
 const composerSrc = fs.readFileSync(path.join(import.meta.dirname, "..", "components", "Composer.tsx"), "utf-8");
 for (const needle of [
   "channelMode = false",
-  "!heroMode && !channelMode && (",
+  // tl1450: heroMode retired alongside creation layout; channelMode gate stays on Composer.
+  "{!channelMode && (",
   "!channelMode && <div className=\"composer-meta__control composer-meta__control--model\">",
   "await app.RewriteDraftForChannel(current, recent, contextBudgetKB)",
   "channelMode ? app.SaveChannelAttachment(dataUrl) : app.SavePastedImage(dataUrl)",

@@ -39,6 +39,7 @@ console.log("\ntask 412 classic rail + switch timing");
   const { createElement } = React;
   const { SidebarRegion } = await import("../app-shell/SidebarRegion");
   const { LocaleProvider } = await import("../lib/i18n");
+  const { UpdaterProvider } = await import("../lib/useUpdater");
 
   const base = {
     className: "sidebar", workbench: false, collapsed: false,
@@ -51,7 +52,10 @@ console.log("\ntask 412 classic rail + switch timing");
     onOpenSettings: () => {},
   };
   const render = (overrides: Partial<typeof base>) =>
-    renderToStaticMarkup(createElement(LocaleProvider, null, createElement(SidebarRegion, { ...base, ...overrides })));
+    renderToStaticMarkup(
+      createElement(UpdaterProvider, null,
+        createElement(LocaleProvider, null, createElement(SidebarRegion, { ...base, ...overrides }))),
+    );
 
   // classic (the v1520 complaint): utility-row present, vertical nav items gone
   const classic = render({});

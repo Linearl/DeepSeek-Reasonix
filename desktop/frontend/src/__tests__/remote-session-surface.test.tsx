@@ -1,4 +1,4 @@
-import { act } from "react";
+import { act, type ReactNode } from "react";
 import { RemoteNavigationHarness } from "./helpers/RemoteNavigationHarness";
 import { JSDOM } from "jsdom";
 import type { AppBindings } from "../lib/bridge";
@@ -212,6 +212,8 @@ window.go = { main: { App: {
   async SetActiveTab(tabID: string) {
     tape.push(`setActive:${tabID}`);
   },
+  async HistoryLoadPhase() { return null; },
+  async ListAddressableSessions() { return []; },
 } as Partial<AppBindings> as AppBindings } };
 
 const [{ createRoot }, { RemoteSessionSurface }, { LocaleProvider }, { useRemoteSession }, { __emitMockRemoteTab }, { remoteRuntimeCommand }] = await Promise.all([
@@ -239,9 +241,19 @@ const remoteTab: TabMeta = {
   remote: { hostId: "gpu-box", workspace: "~/app" },
 };
 
-async function flush(ticks = 4) {
+async function flush(ticks = 6) {
   for (let i = 0; i < ticks; i++) await Promise.resolve();
-  await new Promise((resolve) => setTimeout(resolve, 40));
+  await new Promise((resolve) => setTimeout(resolve, 80));
+  for (let i = 0; i < ticks; i++) await Promise.resolve();
+}
+
+async function mountAndFlush(targetRoot: ReturnType<typeof createRoot>, node: ReactNode) {
+  await act(async () => {
+    targetRoot.render(node);
+  });
+  await act(async () => {
+    await flush();
+  });
 }
 
 // The surface takes its session from the hook — the same wiring the app
@@ -478,7 +490,7 @@ await act(async () => root.unmount());
 let restoredShellProbe: RemoteSessionApi | undefined;
 function RestoredShellProbe() { restoredShellProbe = useRemoteSession("tab-restored-shell", "disconnected"); return null; }
 const restoredShellRoot = createRoot(document.getElementById("root")!);
-await act(async () => { restoredShellRoot.render(<RestoredShellProbe />); await flush(); });
+await mountAndFlush(restoredShellRoot, <RestoredShellProbe />);
 ok(restoredShellProbe?.state === "ready" && restoredShellProbe.hydrated, "restored shells recover through the authoritative snapshot when the ready event is missed");
 ok(tape.includes("setActive:tab-restored-shell"), "restored disconnected shells trigger backend revival");
 await act(async () => restoredShellRoot.unmount());
@@ -487,7 +499,7 @@ await act(async () => restoredShellRoot.unmount());
 let probe: RemoteSessionApi | undefined;
 function HookProbe({ tabId = "tab-remote-2" }: { tabId?: string }) { probe = useRemoteSession(tabId); return null; }
 const probeRoot = createRoot(document.createElement("div"));
-await act(async () => { probeRoot.render(<LocaleProvider><HookProbe /></LocaleProvider>); await flush(); });
+await mountAndFlush(probeRoot, <LocaleProvider><HookProbe /></LocaleProvider>);
 ok(probe?.state === "ready", "a successful fenced snapshot recovers a ready event missed before listener mount");
 ok(probe?.composerProfile?.collaborationMode === "plan" && probe?.composerProfile?.toolApprovalMode === "auto" && probe.goalRuntime?.tokensUsed === 321,
   "snapshot status hydrates the authoritative remote composer profile");
@@ -646,10 +658,7 @@ function FallbackProbe() {
   return null;
 }
 const fallbackRoot = createRoot(document.createElement("div"));
-await act(async () => {
-  fallbackRoot.render(<LocaleProvider><FallbackProbe /></LocaleProvider>);
-  await flush();
-});
+await mountAndFlush(fallbackRoot, <LocaleProvider><FallbackProbe /></LocaleProvider>);
 ok(fallbackProbe?.hydrated === true && fallbackProbe.composerProfile?.collaborationMode === "plan"
   && fallbackProbe.composerProfile.toolApprovalMode === "yolo"
   && tape.includes("status:tab-status-fallback"),
@@ -662,10 +671,7 @@ function ToolProbe() {
   return null;
 }
 const toolRoot = createRoot(document.createElement("div"));
-await act(async () => {
-  toolRoot.render(<LocaleProvider><ToolProbe /></LocaleProvider>);
-  await flush();
-});
+await mountAndFlush(toolRoot, <LocaleProvider><ToolProbe /></LocaleProvider>);
 const remoteTool = toolProbe?.transcript.items.find((item) => item.kind === "tool" && item.id === "remote-tool");
 ok(remoteTool?.kind === "tool" && remoteTool.args.includes("go test ./...")
   && remoteTool.output === "remote tool output" && remoteTool.dataArchived !== true,
@@ -702,10 +708,7 @@ function RaceProbe() {
 	return null;
 }
 const raceRoot = createRoot(document.createElement("div"));
-await act(async () => {
-	raceRoot.render(<LocaleProvider><RaceProbe /></LocaleProvider>);
-	await Promise.resolve();
-});
+await mountAndFlush(raceRoot, <LocaleProvider><RaceProbe /></LocaleProvider>);
 await act(async () => {
 	__emitMockRemoteTab("tab-race", "event", { kind: "turn_started" });
 	__emitMockRemoteTab("tab-race", "event", { kind: "text", text: "arrived during hydration" });
@@ -724,10 +727,7 @@ function StateRaceProbe() {
 	return null;
 }
 const stateRaceRoot = createRoot(document.createElement("div"));
-await act(async () => {
-	stateRaceRoot.render(<LocaleProvider><StateRaceProbe /></LocaleProvider>);
-	await Promise.resolve();
-});
+await mountAndFlush(stateRaceRoot, <LocaleProvider><StateRaceProbe /></LocaleProvider>);
 await act(async () => {
 	__emitMockRemoteTab("tab-state-race", "state", { state: "reconnecting" });
 	__emitMockRemoteTab("tab-state-race", "state", { state: "ready" });
@@ -755,7 +755,7 @@ await act(async () => stateRaceRoot.unmount());
 let rotationProbe: RemoteSessionApi | undefined;
 function RotationProbe() { rotationProbe = useRemoteSession("tab-reconcile-rotation"); return null; }
 const rotationRoot = createRoot(document.createElement("div"));
-await act(async () => { rotationRoot.render(<LocaleProvider><RotationProbe /></LocaleProvider>); await flush(); });
+await mountAndFlush(rotationRoot, <LocaleProvider><RotationProbe /></LocaleProvider>);
 await act(async () => {
 	__emitMockRemoteTab("tab-reconcile-rotation", "event", { kind: "turn_started" });
 	__emitMockRemoteTab("tab-reconcile-rotation", "event", { kind: "turn_done" });
@@ -783,10 +783,7 @@ await act(async () => rotationRoot.unmount());
 let replayProbe: RemoteSessionApi | undefined;
 function ReplayProbe() { replayProbe = useRemoteSession("tab-replay"); return null; }
 const replayRoot = createRoot(document.createElement("div"));
-await act(async () => {
-	replayRoot.render(<LocaleProvider><ReplayProbe /></LocaleProvider>);
-	await flush();
-});
+await mountAndFlush(replayRoot, <LocaleProvider><ReplayProbe /></LocaleProvider>);
 ok(replayProbe?.transcript.approval?.id === "replayed-approval", "snapshot replays a prompt emitted while the remote tab was inactive");
 ok(replayProbe?.transcript.extensionForm?.pluginId === "replayed-plugin" && replayProbe.transcript.extensionForm.surfaceId === "replayed-form", "snapshot replays an extension form emitted while the remote tab was inactive");
 await act(async () => { replayProbe?.drainApprovals(["different-approval"]); await flush(); });

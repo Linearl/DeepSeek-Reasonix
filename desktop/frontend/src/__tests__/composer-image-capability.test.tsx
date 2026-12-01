@@ -7,6 +7,8 @@ import { act } from "react";
 import { createRoot } from "react-dom/client";
 import { Composer } from "../components/Composer";
 import { UserMessage } from "../components/Message";
+// Preload React.lazy MessageAttachments module so JSDOM renders do not race the dynamic import.
+import "../components/MessageAttachments";
 import { LocaleProvider } from "../lib/i18n";
 import { ToastProvider } from "../lib/toast";
 import { setCollabContactDirectory } from "../lib/collabContactNames";

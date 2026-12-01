@@ -24,7 +24,8 @@ export async function runRemoteRuntimeCases({ remoteTab, ok, tape, flush, setSna
   const runtimeNode = document.createElement("div");
   document.body.append(runtimeNode);
   const runtimeRoot = createRoot(runtimeNode);
-  await act(async () => { runtimeRoot.render(<LocaleProvider><RuntimeProbe /></LocaleProvider>); await flush(); });
+  await act(async () => { runtimeRoot.render(<LocaleProvider><RuntimeProbe /></LocaleProvider>); });
+  await act(async () => { await flush(); });
   let runtimeRevision = 0;
   async function publishRuntime(phase: "idle" | "executing" | "finishing", turnId = "lost-turn", freshness: "synced" | "unknown" = "synced", sessionPath = "/runtime-session") {
     await act(async () => {

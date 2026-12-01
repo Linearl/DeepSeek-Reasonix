@@ -74,6 +74,7 @@ Object.assign(window, {
         async HeartbeatTriggerNow() {},
         async HeartbeatGenerateID() { nextID += 1; return `draft-${nextID}`; },
         async ListWorkspaces() { return [{ name: "Project One", path: "/project-one", current: true }]; },
+        async ListAddressableSessions() { return []; },
         async Settings() { return { providers: [] }; },
       },
     },
@@ -172,7 +173,8 @@ await act(async () => {
 const badges = Array.from(document.querySelectorAll<HTMLElement>(".heartbeat-reuse-badge"));
 ok(badges.length === 2, "only reuse tasks carry the resume badge");
 const badgeTexts = badges.map((badge) => badge.textContent ?? "");
-ok(badgeTexts.includes("Resume resume"), "bound badge shows the bound conversation short id");
+// tl1851: unresolved bound topics fall back to the raw topicId instead of 6-char truncation.
+ok(badgeTexts.includes("Resume resume1"), "bound badge shows the bound conversation id");
 ok(badgeTexts.includes("Resume (unbound)"), "unbound badge says so instead of an empty id");
 ok((badges[0]?.getAttribute("title") ?? "").length > 0, "badge carries an explaining tooltip");
 ok(document.querySelector(".worktree-node--task:not(.heartbeat-reuse-badge)") !== null, "normal tasks still render in the list");

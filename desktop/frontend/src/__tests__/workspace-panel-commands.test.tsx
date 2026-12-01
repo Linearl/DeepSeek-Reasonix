@@ -21,8 +21,8 @@ const globalRoot = "/fixture/global-workspace";
 let navigation!: ReturnType<typeof useSessionNavigationCommands>;
 let navigationRequest: unknown;
 const setTreeWidth = (width: number) => { restoredWidth = width; };
-function Probe({ workspace, creation, visible }: { workspace: string; creation: boolean; visible: boolean }) {
-  commands = useWorkspacePanelCommands({ workspaceRoot: workspace, creation, visible, closeOverlays, clearLiveWidth,
+function Probe({ workspace, visible }: { workspace: string; visible: boolean }) {
+  commands = useWorkspacePanelCommands({ workspaceRoot: workspace, visible, closeOverlays, clearLiveWidth,
     availableWidth: 800, clampTreeWidth: (width) => width, setTreeWidth });
   navigation = useSessionNavigationCommands({
     activeTab: { id: "fixture", scope: workspace === globalRoot ? "global" : "project", workspaceRoot: workspace },
@@ -31,7 +31,7 @@ function Probe({ workspace, creation, visible }: { workspace: string; creation: 
   } as SessionNavigationCommandsInput);
   return null;
 }
-const paint = (workspace: string, creation = false, visible = false) => act(async () => root.render(<Probe workspace={workspace} creation={creation} visible={visible} />));
+const paint = (workspace: string, visible = false) => act(async () => root.render(<Probe workspace={workspace} visible={visible} />));
 try {
   saveWorkspacePanelOpen(false, "A"); saveWorkspacePanelOpen(true, "B");
   await paint("A");
@@ -39,7 +39,7 @@ try {
   assert.equal(useLayoutStore.getState().workspacePanelOpen, false);
   await act(async () => commands.openRightDockMode("changed"));
   assert.equal(loadWorkspacePanelOpen("A"), true);
-  await paint("A", false, true);
+  await paint("A", true);
   await act(async () => { commands.toggleWorkspaceMaximized(); commands.handleWorkspacePreviewModeChange(true); });
   assert.equal(useLayoutStore.getState().workspacePanelMaximized, true);
   await act(async () => commands.openRightDockMode("context"));
@@ -50,13 +50,14 @@ try {
   assert.equal(widthClears, 1);
   await paint("B");
   assert.equal(useLayoutStore.getState().workspacePanelOpen, true, "different project restores its own preference");
-  await paint("A", true);
+  // tl1450: creation layout retired; switching back to A restores A's saved dock mode ("context") and closed state.
+  await paint("A");
   assert.equal(useLayoutStore.getState().workspacePanelOpen, false);
-  assert.equal(useLayoutStore.getState().rightDockMode, "files", "Creation cannot leave a hidden overview selected");
+  assert.equal(useLayoutStore.getState().rightDockMode, "context", "returning to project A restores its saved right dock mode");
   assert.equal(commands.closeWorkspacePanel, first.closeWorkspacePanel);
   assert.equal(commands.openRightDockMode, first.openRightDockMode);
   await act(async () => commands.toggleWorkspacePanel());
-  assert.equal(useLayoutStore.getState().rightDockMode, "files");
+  assert.equal(useLayoutStore.getState().rightDockMode, "context");
   const hosts = [{ id: "offline" }, { id: "online" }] as RemoteHostView[];
   await act(async () => {
     useRemoteStore.getState().setHosts(hosts);
