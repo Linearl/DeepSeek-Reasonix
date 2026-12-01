@@ -76,9 +76,13 @@ function formatTurnCount(turns: number | undefined, t: Translator): string {
   if (typeof turns !== "number" || turns < 0) return "-";
   return t(turns === 1 ? "history.turnOne" : "history.turnOther", { n: turns });
 }
+// tl1911 契约 C1：速率族估算值统一 `~` 前缀（真值裸值）——与子代理读数
+// （~N tok/s）及压缩/run-strip 读数面同一符号族；token/费用计数芯片的 ≈
+// 属另一既有标注族，不在此改（契约 docs/superpowers/specs/2026-12-01-
+// tps-dual-caliber-contract.md）。
 function formatTps(tps?: number | null, estimated = false): string | null {
   if (!tps || tps <= 0) return null;
-  const prefix = estimated ? "≈" : "";
+  const prefix = estimated ? "~" : "";
   if (tps < 1) return `${prefix}<1 t/s`;
   return `${prefix}${Math.round(tps)} t/s`;
 }
@@ -349,7 +353,7 @@ export function StatusBar({
   const planExhausted = planFiveHourExhausted(planView);
   const tpsLabel = lastRequestTps === undefined
     ? formatTps(lastTurnOutputTokens && lastTurnModelMs ? lastTurnOutputTokens / (lastTurnModelMs / 1_000) : null, lastTurnOutputEstimated)
-    : formatTps(lastRequestTps);
+    : formatTps(lastRequestTps, Boolean(usage?.estimated));
   const formatUsageToken = (value: number) => `${usage?.estimated ? "≈" : ""}${value.toLocaleString()}`;
   const outputTokensLabel = usage && typeof usage.completionTokens === "number"
     ? formatUsageToken(usage.completionTokens)

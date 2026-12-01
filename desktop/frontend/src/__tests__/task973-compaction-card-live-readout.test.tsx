@@ -109,18 +109,18 @@ const t: Translator = ((key: keyof typeof en, vars?: Record<string, string | num
   process.stdout.write("compactionLiveReadout: legs and degradation\n");
   const now = 1_000_000;
 
-  // 全腿：elapsed + tokens + tps。
+  // 全腿：elapsed + ~tokens + ~tps（tl1911 契约 C1：压缩实时读数属估算，双腿带 ~）。
   eq(
     compactionLiveReadout({ pending: true, startedAt: now - 40_000, tokens: 12300, tokensPerSec: 45 }, now, t),
-    " · 40s · 12.3K tokens · 45 tokens/s",
-    "full readout: elapsed · tokens · tps",
+    " · 40s · ~12.3K tokens · ~45 tokens/s",
+    "full readout: elapsed · ~tokens · ~tps",
   );
 
-  // tps=0（后端 500ms 噪声底前）→ 隐藏 tps 腿，保留 tokens 腿。
+  // tps=0（后端 500ms 噪声底前）→ 隐藏 tps 腿，保留 ~tokens 腿。
   eq(
     compactionLiveReadout({ pending: true, startedAt: now - 5_000, tokens: 800, tokensPerSec: 0 }, now, t),
-    " · 5s · 800 tokens",
-    "tps hidden below the noise floor",
+    " · 5s · ~800 tokens",
+    "tps hidden below the noise floor (tokens leg keeps ~ estimate mark)",
   );
 
   // 无戳无 tokens（水合 pending 卡理论态）→ 空串，卡片保持静态文案。
@@ -184,8 +184,8 @@ try {
   act(() => renderCard(pending));
   let text = container.textContent ?? "";
   ok(text.includes("2/4"), `pending card keeps the N/M progress: ${JSON.stringify(text)}`);
-  ok(text.includes("12.3K tokens"), `pending card shows formatted tokens: ${JSON.stringify(text)}`);
-  ok(text.includes("45 tokens/s"), `pending card shows tps: ${JSON.stringify(text)}`);
+  ok(text.includes("~12.3K tokens"), `pending card shows ~-marked formatted tokens: ${JSON.stringify(text)}`);
+  ok(text.includes("~45 tokens/s"), `pending card shows ~-marked tps: ${JSON.stringify(text)}`);
   ok(/\b40s\b/.test(text), `pending card shows the elapsed leg: ${JSON.stringify(text)}`);
 
   // 无 tokens 但有戳 → 仅 elapsed（3s 验收态）。

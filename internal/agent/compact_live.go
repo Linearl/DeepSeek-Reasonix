@@ -28,15 +28,33 @@ const (
 	compactionLiveEmitInterval = time.Second
 	// compactionLiveCharsPerToken is the chars→tokens estimate ratio. It is
 	// the SAME ÷4 fallback the frontend run-strip uses for in-flight output
-	// (Composer runMetrics: Math.round(inFlightChars / 4)); reusing it keeps
-	// the compaction readout visually consistent with the turn readout and
-	// avoids a second, divergent estimation algorithm. Rune count (not bytes)
-	// mirrors the JS-side UTF-16 length the ratio was calibrated against.
+	// (lib/tokenEstimate.ts: CHARS_PER_TOKEN / estimateTokensFromChars);
+	// reusing it keeps the compaction readout visually consistent with the
+	// turn readout and avoids a second, divergent estimation algorithm. Rune
+	// count (not bytes) mirrors the JS-side UTF-16 length the ratio was
+	// calibrated against. tl1911: the ratio's single-source contract lives in
+	// docs/superpowers/specs/2026-12-01-tps-dual-caliber-contract.md —
+	// TestCompactionLiveCharsPerTokenMatchesFrontendContract reads the TS file
+	// and fails if the two sides drift, so a ratio change must land on BOTH
+	// sides in the same change (TPS-B's algorithm swap included).
 	compactionLiveCharsPerToken = 4
 	// compactionLiveTpsMinElapsedMs mirrors the run-strip's ≥500ms guard
 	// before showing a tokens/s figure: sub-500ms averages read as noise.
 	compactionLiveTpsMinElapsed = 500 * time.Millisecond
 )
+
+// estimateLiveTokensFromRunes is the single Go-side entry point converting a
+// live streaming rune count into an estimated token count (tl1911 / TPS-A).
+// Floor division preserves the wire zero-suppression contract: fewer than
+// compactionLiveCharsPerToken runes yield 0 ("not emitted yet").
+// TPS-C (sub-agent streaming TPS) and TPS-B (dual-density algorithm swap)
+// converge here so Go-side live estimates never diverge across surfaces.
+func estimateLiveTokensFromRunes(runes int) int {
+	if runes <= 0 {
+		return 0
+	}
+	return runes / compactionLiveCharsPerToken
+}
 
 // compactionLiveMeter accumulates one in-flight compaction pass's live
 // readout. Zero value is ready; all methods are safe for concurrent use —
@@ -177,7 +195,7 @@ func (m *compactionLiveMeter) setFoldProgress(done, total int) bool {
 func (m *compactionLiveMeter) tryEmitLocked(respectInterval bool) bool {
 	now := m.clock()
 	changed := m.chars != m.lastEmitChars || m.done != m.lastEmitDone || m.total != m.lastEmitTotal
-	invisible := m.chars < compactionLiveCharsPerToken && m.done == 0 && m.total == 0
+	invisible := estimateLiveTokensFromRunes(m.chars) == 0 && m.done == 0 && m.total == 0
 	if !changed || invisible {
 		return false
 	}
@@ -208,7 +226,7 @@ func (m *compactionLiveMeter) snapshot() (compactionLiveReadout, bool) {
 	if !m.active {
 		return compactionLiveReadout{}, false
 	}
-	tokens := m.chars / compactionLiveCharsPerToken
+	tokens := estimateLiveTokensFromRunes(m.chars)
 	var tps int
 	if elapsed := m.clock().Sub(m.started); elapsed >= compactionLiveTpsMinElapsed && elapsed > 0 {
 		tps = int(float64(tokens) / elapsed.Seconds())
@@ -236,10 +254,10 @@ func (m *compactionLiveMeter) snapshot() (compactionLiveReadout, bool) {
 func (m *compactionLiveMeter) sealReadout() (compactionLiveReadout, bool) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
-	if !m.active || m.chars < compactionLiveCharsPerToken {
+	tokens := estimateLiveTokensFromRunes(m.chars)
+	if !m.active || tokens == 0 {
 		return compactionLiveReadout{}, false
 	}
-	tokens := m.chars / compactionLiveCharsPerToken
 	var tps int
 	if elapsed := m.clock().Sub(m.started); elapsed > 0 {
 		tps = int(float64(tokens) / elapsed.Seconds())

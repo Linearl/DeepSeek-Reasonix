@@ -7,11 +7,11 @@ import type { CompactionItem } from "../lib/transcriptRows";
 // .tooltip__thoughtcard 行族）。数据取自压缩卡既有字段：
 //   耗时——durationMs（tl1689 补强 Done 直带，水合卡也可用）优先，
 //        回退 startedAt→endedAt 内存戳；
-//   平均吞吐——tokensPerSec（seal 帧落卡）；
+//   平均吞吐——tokensPerSec（seal 帧落卡，chars÷4 估算；tl1911 契约 C1 模板带 ~）；
 //   折叠消息——messages；
-//   摘要输出——tokens（chars÷4 估算）；
+//   摘要输出——tokens（chars÷4 估算；tl1911 契约 C1 模板带 ~）；
 //   释放量——sourceTokens→projectionTokens（tl1689 补强 Done 直带）；
-//   摘要输入——summaryHitTokens/summaryMissTokens（tl1689 补强 Done 直带）。
+//   摘要输入——summaryHitTokens/summaryMissTokens（tl1689 补强 Done 直带，provider 真值不带 ~）。
 // 缺数据的行整行隐藏（水合历史卡/legacy 后端只显有值行），不造 0 值噪音。
 // 挂点：CompactionCard 终局卡头部按钮（终局卡才挂——pending 卡已有内联
 // 实时读数，failed 卡的失败事实另有其面）。

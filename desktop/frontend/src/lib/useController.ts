@@ -43,6 +43,8 @@ import { recordFrontendDiagnostic } from "./frontendDiagnosticBridge";
 import { setDraftRewriteTraceSink } from "./draftRewriteTraceBridge";
 import { uiPerfTracker } from "./uiPerf";
 import { getLocale, t } from "./i18n";
+// tl1911 唯一真相源：显示读数族的 chars→tokens 折算只经此入口（禁裸 `/ 4`）。
+import { estimateTokensFromChars } from "./tokenEstimate";
 import {
   appendNoticeItem,
   deliveryReadinessDetail,
@@ -1573,7 +1575,7 @@ function snapshotCompletedTurnTelemetry(s: State, now = Date.now()): State {
   const inFlightChars = settled.turnOutputTokens > 0
     ? Math.max(0, liveChars - settled.turnOutputCharsAtUsage) + settled.turnArgChars
     : settled.turnOutputChars + settled.turnArgChars;
-  const estimatedInFlightTokens = Math.round(inFlightChars / 4);
+  const estimatedInFlightTokens = estimateTokensFromChars(inFlightChars);
   return {
     ...settled,
     turnDoneAt: now,

@@ -1238,7 +1238,7 @@ export const en = {
   "composer.turnPhaseChecking": "Checking…",
   "composer.turnPhaseVerifying": "Verifying…",
   "composer.turnPhaseReviewing": "Reviewing…",
-  "composer.runStripEstimateHint": "Streaming estimates based on character count. Final values are reported after each request and may differ.",
+  "composer.runStripEstimateHint": "Values marked with ~ are streaming character estimates; after completion they calibrate to actual provider usage (without ~).",
   "composer.guidanceQueue": "Queued guidance",
   "composer.guidanceCount": "Queued guidance {n}",
   "composer.guidanceRemaining": "{n} more queued",
@@ -1392,7 +1392,7 @@ export const en = {
   "status.turnTokensLabel": "turn tokens",
   "status.turnTokensTitle": "Model tokens spent in the current or most recent turn.",
   "status.tpsLabel": "tps",
-  "status.tpsTitle": "Output token throughput for the most recent request (completion + reasoning tokens per second).",
+  "status.tpsTitle": "Actual output token throughput for the most recent request from provider usage (completion + reasoning tokens/s; ~ indicates an estimated fallback).",
   "status.outputTokensLabel": "out",
   "status.outputTokensTitle": "Completion tokens generated in the most recent request.",
   "status.cacheTokensLabel": "cache",
@@ -3787,7 +3787,7 @@ export const en = {
 "settings.subagentPolicy.on": "On",
 "settings.subagentPolicy.off": "Off",
 "settings.subagentTps": "Sub-agent throughput",
-"settings.subagentTpsHint": "While a sub-agent streams, its tool card and the status-bar job table show a live ~N tok/s heartbeat to tell \"generating\" from \"stuck\"; 0 during tool phases is normal. Off hides the readouts only; backend events are unchanged.",
+"settings.subagentTpsHint": "While a sub-agent streams, its tool card and the status-bar job table show a live estimated throughput (~N tok/s) to tell \"generating\" from \"stuck\"; 0 during tool phases is normal. Off hides the readouts only; backend events are unchanged.",
 "settings.subagentTps.on": "On",
 "settings.subagentTps.off": "Off",
 "settings.completionSummary": "Turn completion summary",
@@ -6422,8 +6422,8 @@ export const en = {
   "mock.changedFile1Path": "docs/dev-standard.md",
   "mock.changedFile2Path": ".reasonix/project.md",
   "compaction.progress": "Compacting chunk {done}/{total}",
-  // 任务 556: live compaction readout (run-strip look)
-  "compaction.liveReadout": "{tokens} tokens · {tps} tokens/s",
+  // 任务 556 / tl1911: live compaction readout (chars÷4 estimate, marked with ~)
+  "compaction.liveReadout": "~{tokens} tokens · ~{tps} tokens/s",
   // tl1689: compaction-card hover metrics (mirrors the tl1671 thinking
   // metrics card; data comes from the card's own fields — the seal frame's
   // final readout plus the in-memory started/ended stamps). Rows without
@@ -6431,11 +6431,11 @@ export const en = {
   "compaction.metricsDurationLabel": "Compaction time",
   "compaction.metricsDurationValue": "{s} s",
   "compaction.metricsTpsLabel": "Avg throughput",
-  "compaction.metricsTpsValue": "{n} tokens/s",
+  "compaction.metricsTpsValue": "~{n} tokens/s",
   "compaction.metricsMessagesLabel": "Folded messages",
   "compaction.metricsMessagesValue": "{n} messages",
   "compaction.metricsTokensLabel": "Summary output",
-  "compaction.metricsTokensValue": "{n} tokens",
+  "compaction.metricsTokensValue": "~{n} tokens",
   "compaction.metricsReleasedLabel": "Released",
   "compaction.metricsReleasedValue": "{from} → {to}",
   "compaction.metricsInputLabel": "Summary input",
