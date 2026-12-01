@@ -4636,6 +4636,31 @@ a[href] {
   color: var(--fg-faint);
   font-style: italic;
 }
+.completion-report__row dd > .md {
+  color: inherit;
+  font-size: inherit;
+  line-height: inherit;
+  white-space: normal;
+}
+.completion-report__row dd > .md > * {
+  content-visibility: visible;
+  contain-intrinsic-size: none;
+}
+.completion-report__row dd > .md p,
+.completion-report__row dd > .md ul,
+.completion-report__row dd > .md ol {
+  margin: 0 0 4px;
+}
+.completion-report__row dd > .md > :last-child {
+  margin-bottom: 0;
+}
+.completion-report__row dd > .md ul,
+.completion-report__row dd > .md ol {
+  padding-left: 18px;
+}
+.completion-report__row dd > .md li {
+  margin: 1px 0;
+}
 /* ── collaboration task card (task 19 / 145) ─────────────────────────────────
    Same family as the completion report: it is a task-shaped record the reader
    scans, not prose. A failed card earns a distinct border because "this broke"
