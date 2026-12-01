@@ -39,6 +39,15 @@ function eq(actual: unknown, expected: unknown, label: string) {
   else ok(false, `${label}: expected ${JSON.stringify(expected)}, got ${JSON.stringify(actual)}`);
 }
 
+function eqScale(transform: string, expectedZoom: number, label: string) {
+  // 新版 JSDOM/cssstyle 将 CSS 浮点数序列化为 6 位有效数字（如 scale(1.16183)），
+  // 按解析后的缩放系数比对（误差 < 1e-4）保持对缩放因子的精确校验。
+  const m = /^scale\(([+-]?\d+(?:\.\d+)?(?:e[+-]?\d+)?)\)$/.exec(transform.trim());
+  const actual = m ? Number(m[1]) : Number.NaN;
+  if (Number.isFinite(actual) && Math.abs(actual - expectedZoom) < 1e-4) ok(true, label);
+  else ok(false, `${label}: expected scale(${expectedZoom}), got ${JSON.stringify(transform)}`);
+}
+
 // ── 纯函数面：长按手势判定 ──────────────────────────────────────────
 console.log("\ntl933 workflow viewport: pan + anchored zoom + persistence");
 {
@@ -230,18 +239,18 @@ installScrollStub();
     fireWheel(view, { clientX: 130, clientY: 90, deltaY: -100, ctrlKey: true });
   });
   const ratio = expectedNext / WORKFLOW_ZOOM_DEFAULT;
-  eq(canvas.style.transform, `scale(${expectedNext})`, "ctrl+wheel scales the canvas by the wheel factor");
+  eqScale(canvas.style.transform, expectedNext, "ctrl+wheel scales the canvas by the wheel factor");
   eq(view.scrollLeft, anchoredScroll(40, ratio, 130), "zoom keeps the content point under the cursor anchored (x)");
   eq(view.scrollTop, anchoredScroll(30, ratio, 90), "zoom keeps the content point under the cursor anchored (y)");
   const frameW = Number.parseFloat(frame.style.width);
   const canvasW = Number.parseFloat(canvas.style.width);
-  ok(Math.abs(frameW / canvasW - expectedNext) < 1e-9, "the frame tracks the scaled size (real scrollable range)");
+  ok(Math.abs(frameW / canvasW - expectedNext) < 1e-4, "the frame tracks the scaled size (real scrollable range)");
 
   // 无 Ctrl 不接管：普通滚轮保持原生滚动（缩放不变）。
   await act(async () => {
     fireWheel(view, { clientX: 130, clientY: 90, deltaY: -100 });
   });
-  eq(canvas.style.transform, `scale(${expectedNext})`, "plain wheel (no ctrl) never zooms — native scroll stays");
+  eqScale(canvas.style.transform, expectedNext, "plain wheel (no ctrl) never zooms — native scroll stays");
 
   // 边界：连滚 40 次放大顶到 300%，再连滚 80 次缩小落回 25%。
   for (let i = 0; i < 40; i += 1) {
@@ -285,7 +294,7 @@ installScrollStub();
   await act(async () => {
     fireWheel(first.view, { clientX: 20, clientY: 20, deltaY: -100, ctrlKey: true });
   });
-  eq(canvas1.style.transform, `scale(${savedZoom})`, "viewport adjust before save (zoom applied)");
+  eqScale(canvas1.style.transform, savedZoom, "viewport adjust before save (zoom applied)");
   await act(async () => { await sleep(400); }); // 越过 250ms 防抖窗
   // 缩放锚点调整会重写滚动值（锚 @ (20,20)）——落盘的是调整后的最终视角。
   const savedX = anchoredScroll(120, savedZoom / WORKFLOW_ZOOM_DEFAULT, 20);
@@ -300,7 +309,7 @@ installScrollStub();
   const second = await mountPanel();
   const canvas2 = document.querySelector<HTMLElement>(".wf-panel__canvas");
   if (!canvas2) throw new Error("canvas did not render after reopen");
-  eq(canvas2.style.transform, `scale(${savedZoom})`, "reopening restores the saved zoom level");
+  eqScale(canvas2.style.transform, savedZoom, "reopening restores the saved zoom level");
   eq(second.view.scrollLeft, savedX, "reopening restores the saved pan offset (x)");
   eq(second.view.scrollTop, savedY, "reopening restores the saved pan offset (y)");
 

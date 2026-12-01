@@ -298,13 +298,14 @@ async function renderTabBar(opts: { resolver?: (tab: TabMeta) => Promise<unknown
 // ── ④ CSS 落点钉：anywhere 断词 + pointer-events:none（tl1769 同款） ───────
 {
   process.stdout.write("④ CSS 落点钉\n");
-  const cssPath = join(dirname(fileURLToPath(import.meta.url)), "..", "styles.css");
-  const css = readFileSync(cssPath, "utf8");
+  // 2ff58dcb5d 将 .tabbar__hover-card* 经典族 8 块从 styles.css 搬入 styles/mode-classic.css。
+  const cssDir = join(dirname(fileURLToPath(import.meta.url)), "..");
+  const css = readFileSync(join(cssDir, "styles.css"), "utf8") + "\n" + readFileSync(join(cssDir, "styles", "mode-classic.css"), "utf8");
   const start = css.indexOf(".tabbar__hover-card {");
   const titleStart = css.indexOf(".tabbar__hover-card-title");
   const sectionStart = css.indexOf(".tabbar__hover-card-section");
   const valueStart = css.indexOf(".tabbar__hover-card-row-value");
-  ok(start > 0 && titleStart > start, "styles.css 存在 tl1797 卡片段");
+  ok(start > 0 && titleStart > start, "mode-classic.css/styles.css 存在 tl1797 卡片段");
   const cardBlock = css.slice(start, titleStart);
   ok(cardBlock.includes("pointer-events: none"), "卡片 pointer-events:none（不抢悬停）");
   ok(cardBlock.includes("position: fixed"), "卡片 position:fixed（body portal 定位层）");

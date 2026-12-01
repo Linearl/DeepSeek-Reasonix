@@ -128,11 +128,11 @@ console.log("\n827-② group font one step larger (token)");
 
 ok(cssSource.includes("--project-tree-group-font: calc(var(--project-tree-project-font) + 1px)"),
   "group font token = project font token + 1px (the 'one step larger' relation, token-driven)");
-ok(/--project-tree-project-font: 13\.5px/.test(cssSource), "base project font token matches the classic 13.5px project title");
-ok(/:root\[data-theme-style\]\s*\{[^}]*--project-tree-project-font: 12\.5px/.test(cssSource),
+ok(/--project-tree-project-font:\s*(?:calc\(13\.5px \* var\(--font-scale\)\)|13\.5px)/.test(cssSource), "base project font token matches the classic 13.5px project title");
+ok(/:root\[data-theme-style\]\s*\{[^}]*--project-tree-project-font:\s*(?:calc\(12\.5px \* var\(--font-scale\)\)|12\.5px)/.test(cssSource),
   "the theme-style skin keeps the token in step with its 12.5px project title");
-ok(/:root\[data-theme-style\] \.sidebar--workbench[^{]*\{[^}]*--project-tree-project-font: 15px/.test(cssSource.replace(/\n/g, " ")) ||
-  cssSource.includes("--project-tree-project-font: 15px"),
+ok(/:root\[data-theme-style\] \.sidebar--workbench[^{]*\{[^}]*--project-tree-project-font:\s*(?:calc\(15px \* var\(--font-scale\)\)|15px)/.test(cssSource.replace(/\n/g, " ")) ||
+  /--project-tree-project-font:\s*(?:calc\(15px \* var\(--font-scale\)\)|15px)/.test(cssSource),
   "the workbench skin keeps the token in step with its 15px project title");
 ok(cssSource.includes(".project-tree__pgroup-main") && /--project-tree-group-font/.test(cssSource.slice(cssSource.indexOf(".project-tree__pgroup-main"), cssSource.indexOf(".project-tree__pgroup-main") + 300)),
   "the group row consumes the group font token");

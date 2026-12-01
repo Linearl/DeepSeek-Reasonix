@@ -2950,7 +2950,7 @@ a[href] {
 }
 .pinned-files-shelf__icon {
   color: var(--fg-faint);
-  transition: color 0.12s ease;
+  transition: color var(--dur-fast) ease;
 }
 .pinned-files-shelf__item:hover .pinned-files-shelf__icon,
 .pinned-files-shelf__icon:hover { color: var(--fg); }
@@ -47345,7 +47345,7 @@ button.statusbar__mcp:focus-visible {
   font-size: var(--text-sm);
   font-family: inherit;
   cursor: pointer;
-  transition: border-color 0.12s, background 0.12s;
+  transition: border-color var(--dur-fast), background var(--dur-fast);
 }
 .collab-inbox-panel__maint select:focus-visible,
 .agent-import__policy select:focus-visible,
