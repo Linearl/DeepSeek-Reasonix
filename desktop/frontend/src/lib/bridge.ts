@@ -2188,9 +2188,11 @@ export interface AppBindings extends ToolRecoveryBindings, ModelSettingsBindings
   // （回执带 applied + needsRestart，前端据此给重启两选项）。
   LabBulkPlan(scope: string, on: boolean): Promise<LabBulkPlanView>;
   LabBulkApply(scope: string, on: boolean): Promise<LabBulkPlanView>;
-  // Task 342's WebView2 CDP debug endpoint switch is retired (App setter gone from
-  // the Go bridge); the lab card keeps its config-level persistence pins only.
+  // Task 342 / tl1901: the WebView2 CDP debug endpoint switch is back (ships
+  // off; endpoint arms at desktop boot — restart to apply). Lives on the
+  // Local-server settings page, below the resident ACP listener.
   // Task 790: resident ACP listener (lab switch; listener arms at boot).
+  SetExperimentalCDPDebugPort(enabled: boolean): Promise<void>;
   SetExperimentalACPListen(enabled: boolean): Promise<void>;
   SetACPListenPort(port: number): Promise<void>;
   ACPListenStatus(): Promise<ACPListenStatusView>;
@@ -7495,6 +7497,7 @@ function makeMockApp(): AppBindings {
     async GetActivePlanFamily(_tabID?: string) { return ""; },
     async SetExperimentalSubagentTps() {},
     async SetExperimentalCompletionSummary() {},
+    async SetExperimentalCDPDebugPort() {},
     async SetExperimentalACPListen() {},
     async SetACPListenPort() {},
     async ACPListenStatus() {

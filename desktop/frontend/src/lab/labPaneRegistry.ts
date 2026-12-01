@@ -14,7 +14,8 @@ export type ExperimentFeatureId =
   //                        compressOpt + cacheTuning)
   //   subagentSuite      = M4 子代理族   (subagentPanel + subagentDetail +
   //                        subagentPolicy + subagentTps)
-  //   devDebug           = M5 开发调试族 (cdpDebugPort + lifecycleNoiseGate)
+  //   devDebug           = M5 开发调试族 (lifecycleNoiseGate; cdpDebugPort
+  //                        moved to the Local-server settings page since tl1901)
   //   updateFeedback     = M6 更新/反馈族 (restartUpdate + feedback)
   //   sessionStore       = M7 会话存储族 (sessionStorage + eventsRotation)
   //   （任务 517：M1 autonomousRunGuard 与 standalone eventWaitRecheck 已并入

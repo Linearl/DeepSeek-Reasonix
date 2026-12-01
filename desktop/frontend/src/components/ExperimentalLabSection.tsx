@@ -14,7 +14,7 @@ import LabBulkToggleDialog from "./LabBulkToggleDialog";
 import { useProviderT as useT } from "../lib/providerSettingsLocale";
 import { QuickCommandsManagerDialog } from "./QuickCommandsManagerDialog";
 import { lazy, memo, Suspense, useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { Activity, FlaskConical, Folder, FolderLock, RefreshCw, Server, ShieldAlert, ShieldCheck, SlidersHorizontal, Sparkles, Terminal, Volume2, Zap } from "lucide-react";
+import { Activity, FlaskConical, Folder, FolderLock, RefreshCw, Server, ShieldAlert, ShieldCheck, SlidersHorizontal, Sparkles, Volume2, Zap } from "lucide-react";
 import { setCollabInboxOpen } from "./CollabInboxPanel";
 import { app } from "../lib/bridge";
 import { setSessionMonitorEnabled, setSessionMonitorOpen } from "../lib/sessionMonitor";
@@ -3745,20 +3745,14 @@ const [selected, setSelected] = useState<ExperimentFeatureId>("autopilot");
               )}
             </>
           )}
-          {/* Task 561 M5 开发调试族: CDP endpoint + lifecycle noise triage fold into
-              ONE card — both are developer-facing diagnostics; each switch
-              keeps its own setter (81/123 lost-save rule). */}
+          {/* Task 561 M5 开发调试族: lifecycle noise triage card (tl1901:
+              cdpDebugPort row moved out of Lab to Settings → Local server —
+              a default-off switch does not belong on the lab stable shelf). */}
           {selected === "devDebug" && (
             <>
-              {/* 成员行 1：CDP 调试端口（原独立行，稳定档）。tl1741 返修：
-                  无开关展示行——endpoint 无条件起（主键退役，loopback-only
-                  随机端口不变；glmPlanUsage 展示行先例）。 */}
-              <SettingsField testId="lab-toggle-cdpDebugPort" label={labLabel("cdpDebugPort", t("settings.cdpDebugPort"))} icon={<Terminal size={18} />} stacked>
-                <p className="settings-field__hint">{t("settings.cdpDebugPortHint")}</p>
-              </SettingsField>
               {/* Task 377: crash-report lifecycle noise triage. Startup
                   diagnostics read the gate once per process, so the flip lands on
-                  restart — same boot-snapshot rule as the CDP endpoint above. */}
+                  restart. */}
               <SettingsField testId="lab-toggle-lifecycleNoiseGate" label={labLabel("lifecycleNoiseGate", t("settings.lifecycleNoiseGate"))} hint={t("settings.lifecycleNoiseGateHint")} icon={<Volume2 size={18} />}>
                 <SettingsOptions layout="field" className="set-seg">
                   {[false, true].map((on) => (

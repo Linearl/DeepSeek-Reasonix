@@ -2848,8 +2848,8 @@ export interface DesktopStartupSettingsView {
   experimentalPrepairAutosplice?: boolean;
   /** Task 262: gates the whole quick-commands surface; ships off; boot snapshot. */
   experimentalQuickCommands?: boolean;
-  // tl1741x：experimentalCDPDebugPort 镜像字段随撤开关退役——CDP endpoint
-  // 无条件起（loopback-only 随机端口），无状态可读。
+  /** Task 342 / tl1901: WebView2 CDP debug endpoint (loopback-only random port); ships off; restart to apply. */
+  experimentalCDPDebugPort?: boolean;
   /** Task 385a: lab 回答风格 gate; ships off; UI surface only. */
   experimentalOutputStyleUI?: boolean;
   /** Task 385a: persisted [agent] output_style ("" = default, no style). */

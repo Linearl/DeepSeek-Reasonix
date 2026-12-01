@@ -689,7 +689,9 @@ export function SettingsPanel({
     // Task 130: the local-server page stays hidden until the experiment is on.
     // tl1855 件②：本页新增承载 ACP 常驻监听行——监听已开的用户在
     // experimental_local_server 关闭时仍可达本页（旧行为能力不因移组丢失）。
-    .filter((id) => id !== "localserver" || Boolean(s?.experimentalLocalServer) || Boolean(s?.experimentalACPListen))
+    // tl1901：本页再承载 CDP 调试端口行——开关已开的用户同样必须保持可达
+    // （否则关掉 local server 后永远无法从 UI 把 CDP 关回去）。
+    .filter((id) => id !== "localserver" || Boolean(s?.experimentalLocalServer) || Boolean(s?.experimentalACPListen) || Boolean(s?.experimentalCDPDebugPort))
     .map((id) => ({
     id,
     label: settingsTabLabel(id, t),
