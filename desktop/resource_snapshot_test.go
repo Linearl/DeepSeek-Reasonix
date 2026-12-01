@@ -105,10 +105,45 @@ func TestSortResourceChildrenOrderCapAndSelfFilter(t *testing.T) {
 	for i := 0; i < resourceMaxChildren+10; i++ {
 		flood = append(flood, ResourceProcessRow{PID: 1000 + i, MemoryBytes: uint64(i) << 20})
 	}
-	if got := sortResourceChildren(flood); len(got) != resourceMaxChildren {
-		t.Fatalf("cap broken: got %d rows, want %d", len(got), resourceMaxChildren)
+		if got := sortResourceChildren(flood); len(got) != resourceMaxChildren {
+			t.Fatalf("cap broken: got %d rows, want %d", len(got), resourceMaxChildren)
+		}
 	}
-}
+
+	// TestSortResourceChildrenPreservesGrandchildKind 是 tl1900 的破坏即红对偶用例：
+	// 若 sortResourceChildren 退回无条件覆写 row.Kind = "child"，孙进程标注会被静默抹平。
+	func TestSortResourceChildrenPreservesGrandchildKind(t *testing.T) {
+		rows := []ResourceProcessRow{
+			{Name: "msedgewebview2.exe", PID: 38644, MemoryBytes: 54 << 20, Kind: "child", Measured: true},
+			{Name: "msedgewebview2.exe", PID: 39696, MemoryBytes: 612 << 20, Kind: "grandchild", Measured: true},
+			{Name: "msedgewebview2.exe", PID: 32472, MemoryBytes: 40 << 20, Kind: "grandchild", Measured: true},
+			{Name: "legacy-empty.exe", PID: 1001, MemoryBytes: 12 << 20, Measured: true},
+			{Name: "mislabelled-main.exe", PID: 1002, MemoryBytes: 10 << 20, Kind: "main", Measured: true},
+			{Name: "deep-node.exe", PID: 1003, MemoryBytes: 8 << 20, Kind: "descendant", Measured: true},
+		}
+		sorted := sortResourceChildren(rows)
+		if len(sorted) != 6 {
+			t.Fatalf("sorted len = %d, want 6", len(sorted))
+		}
+		if sorted[0].PID != 39696 || sorted[0].Kind != "grandchild" {
+			t.Fatalf("heaviest grandchild lost order or kind: %+v", sorted[0])
+		}
+		if sorted[1].PID != 38644 || sorted[1].Kind != "child" {
+			t.Fatalf("direct child lost order or kind: %+v", sorted[1])
+		}
+		if sorted[2].PID != 32472 || sorted[2].Kind != "grandchild" {
+			t.Fatalf("second grandchild lost kind: %+v", sorted[2])
+		}
+		if sorted[3].PID != 1001 || sorted[3].Kind != "child" {
+			t.Fatalf("empty kind should default to child: %+v", sorted[3])
+		}
+		if sorted[4].PID != 1002 || sorted[4].Kind != "child" {
+			t.Fatalf("main kind in children slice must normalize to child: %+v", sorted[4])
+		}
+		if sorted[5].PID != 1003 || sorted[5].Kind != "descendant" {
+			t.Fatalf("descendant kind should be preserved: %+v", sorted[5])
+		}
+	}
 
 func TestResourceSubagentRowsOldestFirst(t *testing.T) {
 	base := time.Date(2026, 11, 6, 12, 0, 0, 0, time.UTC)
