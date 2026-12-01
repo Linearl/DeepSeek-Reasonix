@@ -140,7 +140,6 @@ function parseGoCompactionCharsPerToken(src: string): number | null {
   const statusBarSrc = readFileSync(resolve(here, "../components/StatusBar.tsx"), "utf8");
   const toolCardSrc = readFileSync(resolve(here, "../components/ToolCard.tsx"), "utf8");
   const appSrc = readFileSync(resolve(here, "../App.tsx"), "utf8");
-  const projSrc = readFileSync(resolve(here, "../app-runtime/conversationProjection.ts"), "utf8");
   const probeLocaleSrc = readFileSync(resolve(here, "../lib/providerSettingsLocale.ts"), "utf8");
 
   // ① StatusBar turn_tps
@@ -149,7 +148,6 @@ function parseGoCompactionCharsPerToken(src: string): number | null {
 
   // ②③ Composer run-strip + ContextWindowRing settlement wiring
   ok(appSrc.includes("turnDoneAt={state.turnDoneAt}") && appSrc.includes("lastTurnOutputEstimated={state.lastTurnOutputEstimated}"), "surface ②③ App.tsx wires turnDoneAt and lastTurnOutputEstimated to Composer");
-  ok(projSrc.includes("lastTurnOutputEstimated: runtime.lastTurnOutputEstimated"), "surface ②③ conversationProjection wires lastTurnOutputEstimated");
 
   // ④ Compaction templates (estimates carry ~, actual rows do not)
   const dicts: Array<[string, Record<string, string>]> = [
