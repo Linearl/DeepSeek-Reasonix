@@ -356,7 +356,7 @@ export function AppearanceOverview({
           <div id="appearance-theme-mode-label" className="appearance-overview__row-label">{t("settings.theme")}</div>
           <SettingsOptions
             layout="field"
-            className="set-seg appearance-overview__segmented appearance-overview__segmented--theme"
+            className="set-seg appearance-overview__segmented"
             role="radiogroup"
             aria-labelledby="appearance-theme-mode-label"
           >
@@ -379,7 +379,7 @@ export function AppearanceOverview({
           <div id="appearance-terminal-theme-label" className="appearance-overview__row-label">{t("settings.terminalTheme")}</div>
           <SettingsOptions
             layout="field"
-            className="set-seg appearance-overview__segmented appearance-overview__segmented--theme"
+            className="set-seg appearance-overview__segmented"
             role="radiogroup"
             aria-labelledby="appearance-terminal-theme-label"
           >
@@ -463,7 +463,7 @@ export function AppearanceOverview({
           <div id="appearance-text-size-label" className="appearance-overview__row-label">{t("settings.textSize")}</div>
           <SettingsOptions
             layout="field"
-            className="set-seg appearance-overview__segmented appearance-overview__segmented--text-size"
+            className="set-seg appearance-overview__segmented"
             role="radiogroup"
             aria-labelledby="appearance-text-size-label"
           >

@@ -30,6 +30,11 @@
   flex-wrap: wrap;
   justify-content: flex-end;
 }
+.provider-access-more {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+}
 .provider-access-more__trigger {
   width: var(--button-small-height);
   padding-inline: 0;

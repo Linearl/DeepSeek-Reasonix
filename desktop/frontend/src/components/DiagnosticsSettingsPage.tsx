@@ -207,7 +207,7 @@ export function DiagnosticsSettingsPage({
         </section>
       )}
 
-      <section className="diag-section diag-section--frontend" data-testid="frontend-diagnostics-settings">
+      <section className="diag-section" data-testid="frontend-diagnostics-settings">
         <div className="diag-section__body diag-section__body--frontend">
           <div className="diag-frontend-recording__copy">
             <strong>{frontendCopy.title}</strong>

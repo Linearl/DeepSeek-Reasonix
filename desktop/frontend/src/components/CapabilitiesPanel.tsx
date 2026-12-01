@@ -565,7 +565,7 @@ function SkillSources({
                     <div className="cap-source__side">
                       {root.removable && (
                         <input
-                          className="provider-capability-row__switch cap-source__switch"
+                          className="provider-capability-row__switch"
                           type="checkbox"
                           role="switch"
                           checked={root.enabled !== false}
@@ -3009,8 +3009,8 @@ function MCPServerSettingsEditor({
 						<span>{t("caps.name")}</span>
 						<input className="mem-input" value={draft.name} disabled={busy || Boolean(server)} onChange={(event) => updateDraft({ name: event.target.value })} placeholder={t("caps.namePlaceholder")} />
 					</label>
-					<label className="cap-mcp-field cap-mcp-field--transport">
-						<span>{t("caps.transport")}</span>
+						<label className="cap-mcp-field">
+							<span>{t("caps.transport")}</span>
 						<SettingsSelect className="mem-select" value={draft.transport} disabled={busy} onValueChange={(value) => updateDraft({ transport: normalizeTransportValue(value) })}>
 							<option value="stdio">stdio</option>
 							<option value="http">http</option>
@@ -3424,7 +3424,7 @@ export function SkillsSettingsPage({ activeWorkspaceKey = "" }: { activeWorkspac
 					onChange={(e) => setSkillQuery(e.target.value)}
 				/>
 			</div>
-			<label className="provider-capability-row cap-skill-policy">
+				<label className="provider-capability-row">
 				<span className="provider-capability-row__copy">
 					<span className="provider-capability-row__title">{t("caps.skillImplicitInvocation")}</span>
 					<span className="cap-skill-policy__hint">{t("caps.skillImplicitInvocationHint")}</span>

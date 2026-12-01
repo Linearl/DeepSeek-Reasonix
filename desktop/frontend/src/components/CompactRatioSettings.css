@@ -32,6 +32,10 @@
   cursor: pointer;
 }
 
+.compact-ratio-choice__row--custom {
+  cursor: default;
+}
+
 .compact-ratio-choice__row input[type="radio"] {
   width: 14px;
   height: 14px;

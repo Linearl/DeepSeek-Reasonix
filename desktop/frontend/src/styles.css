@@ -3871,6 +3871,13 @@ a[href] {
   border-radius: var(--radius-md);
   background: color-mix(in srgb, var(--bg-soft) 70%, var(--bg-elev));
 }
+/* tl1890 Batch 1: 沙箱可写根目录介绍头部容器补齐布局 */
+.sandbox-write-roots__intro {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
 .sandbox-write-roots__title {
   color: var(--fg);
   font-weight: 600;
@@ -4539,6 +4546,18 @@ a[href] {
   position: relative;
   z-index: var(--z-theme-bg);
 }
+/* tl1890 Batch 1: Fork 特性墙模式去除顶部冗余分割线，补齐标题/分组容器布局 */
+.experimental-intro--wall {
+  margin-top: 0;
+  padding-top: 0;
+  border-top: 0;
+}
+.experimental-intro__head {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  margin-bottom: 4px;
+}
 .experimental-intro__title {
   color: var(--fg);
   font-size: var(--text-lg);
@@ -4550,6 +4569,12 @@ a[href] {
   color: var(--fg-dim);
   font-size: var(--text-md);
   line-height: 1.5;
+}
+.experimental-intro__group {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  min-width: 0;
 }
 .experimental-intro__group-title {
   color: var(--fg-dim);
@@ -17351,7 +17376,8 @@ button.statusbar__mcp:focus-visible {
   gap: 6px;
 }
 .mem-select,
-.mem-input {
+.mem-input,
+.set-input {
   background: var(--bg);
   border: 1px solid var(--border);
   border-radius: var(--radius-md);
@@ -17362,10 +17388,21 @@ button.statusbar__mcp:focus-visible {
 }
 .mem-select:focus,
 .mem-input:focus,
+.set-input:focus,
 .mem-textarea:focus {
   border-color: var(--accent);
   outline: none;
   box-shadow: 0 0 0 2px var(--accent-soft);
+}
+.set-input {
+  min-width: 0;
+}
+.set-input:disabled {
+  opacity: 0.6;
+  cursor: not-allowed;
+}
+.provider-url-input {
+  font-family: var(--mono);
 }
 .provider-name-input:disabled {
   opacity: 0.6;
@@ -17394,10 +17431,16 @@ button.statusbar__mcp:focus-visible {
   color: var(--err);
   font-weight: 600;
 }
-.mem-empty {
+.mem-empty,
+.empty {
   font-size: var(--text-sm);
   color: var(--fg-faint);
   padding: 8px 0;
+}
+.muted {
+  color: var(--fg-faint);
+  font-size: var(--text-sm);
+  margin: 0;
 }
 .mem-empty--trash {
   min-height: 220px;
@@ -19435,6 +19478,13 @@ button.statusbar__mcp:focus-visible {
   gap: 4px;
   flex-wrap: wrap;
 }
+.cap-source__side {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  flex-shrink: 0;
+  justify-self: end;
+}
 .cap-source-badge {
   flex-shrink: 0;
   padding: 1px 6px;
@@ -21293,6 +21343,48 @@ button.statusbar__mcp:focus-visible {
   color: var(--fg-dim);
   font-size: var(--font-caption);
   line-height: 1.45;
+}
+/* tl1890 Batch 1: LocalServerPage 节标题/字段值/复选开关行补齐基线形态 */
+.settings-section__header {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  margin-bottom: 12px;
+  min-width: 0;
+}
+.settings-section__header h3 {
+  margin: 0;
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  font-size: var(--font-control);
+  font-weight: 700;
+  color: var(--fg);
+}
+.settings-section__header p {
+  margin: 0;
+  color: var(--fg-dim);
+  font-size: var(--font-caption);
+  line-height: 1.45;
+}
+.settings-field__value {
+  color: var(--fg);
+  font-size: var(--font-control);
+  line-height: 1.45;
+  min-width: 0;
+  word-break: break-word;
+}
+.settings-toggle {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  cursor: pointer;
+  color: var(--fg);
+  font-size: var(--font-control);
+  font-weight: 500;
+}
+.settings-toggle input[type="checkbox"] {
+  accent-color: var(--accent);
 }
 
 .settings-section__actions,
@@ -23493,6 +23585,12 @@ button.statusbar__mcp:focus-visible {
 .set-rules {
   margin-bottom: 10px;
 }
+.set-rules--readonly {
+  opacity: 0.92;
+}
+.set-rules--readonly .set-rules__chips {
+  margin-bottom: 0;
+}
 .set-rules-grid {
   display: grid;
   grid-template-columns: repeat(3, minmax(0, 1fr));
@@ -25493,6 +25591,9 @@ button.statusbar__mcp:focus-visible {
 .bot-secret-row--qq {
   grid-template-columns: minmax(110px, 0.85fr) minmax(130px, 0.9fr) minmax(150px, 1fr) auto auto;
 }
+.bot-secret-row--dingtalk {
+  grid-template-columns: minmax(110px, 0.85fr) minmax(130px, 0.9fr) minmax(150px, 1fr) auto;
+}
 .bot-list-grid--qq {
   grid-template-columns: repeat(2, minmax(0, 1fr));
 }
@@ -26505,6 +26606,9 @@ button.statusbar__mcp:focus-visible {
 }
 .settings-config-path {
   margin-top: 18px;
+}
+.settings-config-path--shadowed {
+  color: var(--warn);
 }
 
 @media (max-width: 1180px) {
