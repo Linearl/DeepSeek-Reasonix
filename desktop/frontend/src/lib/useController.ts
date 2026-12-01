@@ -37,7 +37,7 @@ import { currentSwitchSeq, noteBeginSwitch, noteEviction, noteHydrateDecision, n
 import { applyLiveSegments, coalesceStreamDeltas, completeLiveReasoning, type StreamDeltaEntry, type StreamSegment } from "./streamDeltaBatch";
 import { assistantHasContent, ensureActiveAssistant, ensureAssistant, removeEmptyAssistantItems } from "./assistantItems";
 // tl1802: 消息渲染通道归一化单一准入闸——七 case 准入判定与行身份 SSOT 的唯一入口。
-import { historyRevisionIsOlder, isHostAnnouncedTwin, judgeEventSeq, judgeGuidanceBubble, judgeHistoryRevision, judgeOptimisticUser, judgeSteerNoticeArrival, judgeStreamSegments, pageUserTextSet, replayDuplicatesRenderedTurn, userInputRowWithItemIdRendered } from "./surfaceAdmission";
+import { historyRevisionIsOlder, judgeEventSeq, judgeGuidanceBubble, judgeHistoryRevision, judgeOptimisticUser, judgeSteerNoticeArrival, judgeStreamSegments, pageUserTextSet, replayDuplicatesRenderedTurn, userInputRowWithItemIdRendered, userLiveRowPageTwin } from "./surfaceAdmission";
 import { getTranscriptStore } from "./transcriptStore";
 import { recordFrontendDiagnostic } from "./frontendDiagnosticBridge";
 import { setDraftRewriteTraceSink } from "./draftRewriteTraceBridge";
@@ -3201,7 +3201,14 @@ export function reducer(s: State, a: Action): State {
     case "history_page": {
       if (!judgeHistoryRevision(s, a.page.revision).admit) return s;
       const { items, seq, firstTurn } = historyPageItems(a.page);
-      const nextItems = a.mode === "prepend" ? [...items, ...s.items] : items;
+      // tl1902: 页面到达方向的 user 同文互认（统一判定 userLiveRowPageTwin，
+      // 与 rebase/prepend 同一入口收口）——只折 live 尾（historyPrefixCount
+      // 之后），前缀行原样（同文历史消息合法，绝不折叠）。
+      const nextPagePrefixLen = a.mode === "prepend" ? Math.min(s.historyPrefixCount ?? 0, s.items.length) : 0;
+      const nextPageUserTexts = pageUserTextSet(items);
+      const nextItems = a.mode === "prepend"
+        ? [...items, ...s.items.slice(0, nextPagePrefixLen), ...s.items.slice(nextPagePrefixLen).filter((it) => !userLiveRowPageTwin(it, nextPageUserTexts))]
+        : items;
       return {
         ...s,
         items: compactArchivedToolItems(nextItems),
@@ -3260,8 +3267,12 @@ export function reducer(s: State, a: Action): State {
       // duplicates on the tail are untouched.
       // tl1802: 折叠「判定」内迁 surfaceAdmission（isHostAnnouncedTwin），
       // 过滤动作留在本 case（方案 §6.1 只收判定）。
+      // tl1902: 判定升级为 userLiveRowPageTwin（路径归一）——不只盖
+      // hostAnnounced 行，乐观行/带 itemId announce 行的同文页面孪生一并收口
+      // （W2×W5 空白格，20261201 00:02 双份现场）；retainedLiveTail 已 scope
+      // live 尾，前缀行不受影响。
       const rebasePageUserTexts = pageUserTextSet(a.items);
-      const retainedTail = retainedLiveTail(liveTail, a.items).filter((item) => !isHostAnnouncedTwin(item, rebasePageUserTexts));
+      const retainedTail = retainedLiveTail(liveTail, a.items).filter((item) => !userLiveRowPageTwin(item, rebasePageUserTexts));
       return {
         ...s,
         items: compactArchivedToolItems([...a.items, ...retainedTail]),
@@ -3289,13 +3300,18 @@ export function reducer(s: State, a: Action): State {
       // row's `u<seq>` id never collides with the page's `h<turn>-<n>` ids, so
       // the id union alone would keep both faces of one persisted message.
       // tl1802: 折叠「判定」内迁 surfaceAdmission（isHostAnnouncedTwin）。
+      // tl1902: 同文互认只折 live 尾（userLiveRowPageTwin 统一判定）——前缀
+      // 行走 316 id-drop，同文前缀行是历史消息绝不动；live 尾 = drop 筛选后
+      // 再折孪生。分段与原整串 filter(keep) 等价（keep 对两段同效）。
       const drop = new Set(a.removeIds);
       for (const item of a.items) if (item.id) drop.add(item.id);
       const keep = (item: { id?: string }) => !item.id || !drop.has(item.id);
       const prependPageUserTexts = pageUserTextSet(a.items);
-      const rest = (drop.size > 0 ? s.items.filter(keep) : s.items).filter((item) => !isHostAnnouncedTwin(item, prependPageUserTexts));
       const prefix = s.items.slice(0, Math.min(s.historyPrefixCount, s.items.length));
+      const liveTail = s.items.slice(prefix.length);
       const retainedPrefix = drop.size > 0 ? prefix.filter(keep) : prefix;
+      const retainedLive = (drop.size > 0 ? liveTail.filter(keep) : liveTail).filter((item) => !userLiveRowPageTwin(item, prependPageUserTexts));
+      const rest = [...retainedPrefix, ...retainedLive];
       return {
         ...s,
         items: compactArchivedToolItems([...a.items, ...rest]),

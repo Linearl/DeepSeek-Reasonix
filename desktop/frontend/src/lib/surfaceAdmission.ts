@@ -13,8 +13,8 @@
 // （每次变更产生新数组），故 memo 命中即 O(1)、失手即一次 O(n) 派生且结果与
 // 现状全表扫描逐字节一致——不可能漂移（无需在任何行创建/移除点维护索引），
 // 语义等价性由构造保证。行身份唯一断言门禁（acceptance 3）：
-// src/__tests__/surface-admission-uniqueness.test.ts 守卫「装配层行 id 集合
-// 派生只允许出现在本模块」。
+// src/__tests__/surface-admission-gate.test.ts 守卫「装配层行 id 集合
+// 派生只允许出现在本模块」（含 stableItemIdSet 引用扫描）。
 //
 // W1×W2 交叉窗收口依据（评审共识）：reducer 单线程同步落位天然原子——
 // dispatchTo 串行应用 action（useController dispatchTo：reducer(prev, a) 后
@@ -204,6 +204,26 @@ export function pageUserTextSet(pageItems: readonly Item[]): Set<string> {
 // 无标记，打字重复不受影响（判定收敛，语义与 useController 原 hostTwin 一致）。
 export function isHostAnnouncedTwin(item: Item, pageUserTexts: ReadonlySet<string>): boolean {
   return item.kind === "user" && Boolean(item.hostAnnounced) && pageUserTexts.has(item.text);
+}
+
+// tl1902: user 行「页面-live 同一消息」统一判定——W2×W5 空白格收口（用户
+// 20261201 定调「路径归一化」：一个多通道入列判定，全部页面到达合并点共用）。
+//
+// 方向性（为什么可以按同文折叠 live 行）：乐观行（case "user"）与 announce 行
+// 都先于本条消息的持久化页面行存在（send/announce → 落盘 → 页面行随
+// rebase/prepend/history_page 到达），故「页面行到达时表面有同文 live user
+// 行」= 同一消息的两个渲染面 → 折叠 live 行、保页面行（durable 身份在页面行
+// 上）。反方向（live 入列时同文页面已在）是用户重复发同文新消息，由入列路径
+// 自身的判定保留（1712 族钉 580 case 5 typed-as-typed）——本函数只在页面到达
+// 方向调用。
+//
+// 折叠的短暂让位无损：页面行本身在屏；live 行对应的消息落盘后由其页面行接管
+// （最迟下一次页面到达归位），不存在漏渲染终态。
+//
+// scope 纪律：只作用于 live 尾行（historyPrefixCount 之后）——前缀行走
+// task-316 id-drop，同文前缀行是历史消息（同文不同消息合法），绝不可折叠。
+export function userLiveRowPageTwin(item: Item, pageUserTexts: ReadonlySet<string>): boolean {
+  return item.kind === "user" && pageUserTexts.has(item.text);
 }
 
 // ── 行 id 集合派生（W2 装配层消费者共用）────────────────────────────────────
