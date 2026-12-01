@@ -212,7 +212,7 @@ window.go = { main: { App: {
   async SetActiveTab(tabID: string) {
     tape.push(`setActive:${tabID}`);
   },
-  async HistoryLoadPhase() { return null; },
+  async HistoryLoadPhase() { return ""; },
   async ListAddressableSessions() { return []; },
 } as Partial<AppBindings> as AppBindings } };
 
