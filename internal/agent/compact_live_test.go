@@ -7,6 +7,10 @@ package agent
 
 import (
 	"context"
+	"os"
+	"path/filepath"
+	"regexp"
+	"strconv"
 	"strings"
 	"sync"
 	"testing"
@@ -416,5 +420,72 @@ func TestCompactAbortStopsLiveEvents(t *testing.T) {
 	}
 	if a.compactionLive.addOutput("late") {
 		t.Fatal("meter emitted after the abort — the window is not sealed")
+	}
+}
+
+// TestEstimateLiveTokensFromRunes pins the single Go-side live token estimator
+// (tl1911 / TPS-A): non-positive inputs clamp to 0, sub-threshold rune counts
+// stay 0 (preserving the wire zero-suppression contract), and multiples of
+// compactionLiveCharsPerToken scale linearly.
+func TestEstimateLiveTokensFromRunes(t *testing.T) {
+	cases := []struct {
+		runes int
+		want  int
+	}{
+		{-5, 0},
+		{0, 0},
+		{compactionLiveCharsPerToken - 1, 0},
+		{compactionLiveCharsPerToken, 1},
+		{compactionLiveCharsPerToken*2 - 1, 1},
+		{compactionLiveCharsPerToken * 2, 2},
+		{compactionLiveCharsPerToken * 25, 25},
+	}
+	for _, tc := range cases {
+		if got := estimateLiveTokensFromRunes(tc.runes); got != tc.want {
+			t.Fatalf("estimateLiveTokensFromRunes(%d) = %d, want %d", tc.runes, got, tc.want)
+		}
+	}
+}
+
+var frontendCharsPerTokenRe = regexp.MustCompile(`export\s+const\s+CHARS_PER_TOKEN\s*=\s*(\d+)\b`)
+
+func parseFrontendCharsPerToken(src string) (int, bool) {
+	m := frontendCharsPerTokenRe.FindStringSubmatch(src)
+	if len(m) < 2 {
+		return 0, false
+	}
+	n, err := strconv.Atoi(m[1])
+	if err != nil {
+		return 0, false
+	}
+	return n, true
+}
+
+// TestCompactionLiveCharsPerTokenMatchesFrontendContract is the cross-language
+// drift guard (tl1911 / TPS-A): changing compactionLiveCharsPerToken without
+// updating desktop/frontend/src/lib/tokenEstimate.ts (or vice versa) breaks
+// this test immediately so compaction cards and the composer run-strip never
+// silently diverge.
+func TestCompactionLiveCharsPerTokenMatchesFrontendContract(t *testing.T) {
+	// Dual-fail check: verify the parser catches drifted or missing literals
+	// rather than passing vacantly.
+	if got, ok := parseFrontendCharsPerToken("export const CHARS_PER_TOKEN = 99;"); !ok || got == compactionLiveCharsPerToken {
+		t.Fatalf("parser self-check failed: got=%d ok=%v", got, ok)
+	}
+	if _, ok := parseFrontendCharsPerToken("const unrelated = 4;"); ok {
+		t.Fatal("parser self-check must reject missing export const CHARS_PER_TOKEN")
+	}
+
+	tsPath := filepath.Join("..", "..", "desktop", "frontend", "src", "lib", "tokenEstimate.ts")
+	raw, err := os.ReadFile(tsPath)
+	if err != nil {
+		t.Fatalf("read frontend tokenEstimate SSOT %s: %v", tsPath, err)
+	}
+	frontendRatio, ok := parseFrontendCharsPerToken(string(raw))
+	if !ok {
+		t.Fatalf("CHARS_PER_TOKEN literal not found in %s", tsPath)
+	}
+	if frontendRatio != compactionLiveCharsPerToken {
+		t.Fatalf("chars/token drift: frontend CHARS_PER_TOKEN=%d != Go compactionLiveCharsPerToken=%d (update both sides together per tl1911 contract)", frontendRatio, compactionLiveCharsPerToken)
 	}
 }

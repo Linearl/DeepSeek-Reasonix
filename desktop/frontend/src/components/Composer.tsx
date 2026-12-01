@@ -63,6 +63,7 @@ import {
   type StructuredInvocationSubmit,
 } from "../lib/invocationDisplay";
 import { formatTokens } from "../lib/format";
+import { estimateTokensFromChars } from "../lib/tokenEstimate";
 import type { CancelOutcome } from "../lib/inboxCancel";
 import type { JobView, BackgroundRuntimeView } from "../lib/types";
 import { CapsuleIndicator } from "./CapsulePanel";
@@ -5614,7 +5615,8 @@ export function Composer({
         // Include streaming tool-call args in the estimate so TPS stays
         // meaningful while the model streams a write_file / long tool body.
         const inFlightChars = Math.max(0, liveTextChars - (turnOutputCharsAtUsage ?? 0)) + (turnArgChars ?? 0);
-        const estimatedChars = !turnDoneAt ? Math.round(inFlightChars / 4)
+        // tl1911 唯一真相源：折算比只经 lib/tokenEstimate（禁裸 `/ 4`）。
+        const estimatedChars = !turnDoneAt ? estimateTokensFromChars(inFlightChars)
           : Math.max(0, (lastTurnOutputTokens ?? turnOutputTokens ?? 0) - (turnOutputTokens ?? 0));
         const liveTokens = usageTokens + estimatedChars;
         const outTok: number = (turnOutputTokens ?? 0) + estimatedChars;
