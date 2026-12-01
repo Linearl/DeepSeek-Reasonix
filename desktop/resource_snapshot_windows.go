@@ -9,14 +9,21 @@ import (
 	"golang.org/x/sys/windows"
 )
 
-// tl1456 资源管理器的 Windows 数据源：系统内存（GlobalMemoryStatusEx，任务
-// 管理器同源）+ 本进程直接子进程枚举（Toolhelp32Snapshot 按父 PID 过滤——
-// 只认我们自己派生的进程，不做全系统枚举）。
+// tl1456 / tl1900 资源管理器的 Windows 数据源：系统内存（GlobalMemoryStatusEx，
+// 任务管理器同源）+ 本进程后代进程树枚举（Toolhelp32Snapshot 按父子 PID 关系
+// 广度优先收集，默认到孙进程 depth=2，对齐 WebView2 的 宿主→browser→renderer/
+// gpu/utility 进程模型；只认我们自己派生的进程树，不做全系统枚举，也不按进程名
+// 硬编码过滤）。
 //
-// 权限姿态：子进程内存读数走 OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION)
+// 权限姿态：子/孙进程内存读数走 OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION)
 // + GetProcessMemoryInfo，与 perf_monitor_windows.go 读自身用的同一组 Win32
-// 调用；打不开（权限/已退出/杀软拦截）的子进程保留行但 Measured=false——
+// 调用；打不开（权限/已退出/杀软拦截）的进程保留行但 Measured=false——
 // 行在、读数诚实，绝不静默丢行。
+
+// resourceDefaultChildMaxDepth bounds the default Windows descendant walk:
+// depth=1 captures direct children (e.g. WebView2 browser, shells) and depth=2
+// captures grandchildren (WebView2 renderer, gpu-process, utility, crashpad).
+const resourceDefaultChildMaxDepth = 2
 
 // MEMORYSTATUSEX mirrors the Win32 structure for GlobalMemoryStatusEx.
 type memoryStatusEx struct {
@@ -113,28 +120,99 @@ func defaultResourceChildProbe(pid int) resourceChildProbeResult {
 	return out
 }
 
-// listChildProcesses returns the directly spawned child rows (parent = this
-// process), heaviest first (sortResourceChildren applies the order + cap).
-// A child that vanished between the snapshot and the detail read keeps its
+// resourceCurrentPID is the injectable seam for the root PID of the descendant
+// walk. Production reads windows.GetCurrentProcessId().
+var resourceCurrentPID = func() int {
+	return int(windows.GetCurrentProcessId())
+}
+
+type resourceDescendantEntry struct {
+	entry resourceChildEntry
+	depth int
+}
+
+// resourceProcessKindForDepth labels descendant rows so grandchildren are never
+// misread as directly spawned children of the host process.
+func resourceProcessKindForDepth(depth int) string {
+	switch {
+	case depth <= 1:
+		return "child"
+	case depth == 2:
+		return "grandchild"
+	default:
+		return "descendant"
+	}
+}
+
+// collectResourceDescendants walks a single Toolhelp process snapshot
+// breadth-first from rootPID up to maxDepth hops. Cycles (e.g. from PID reuse
+// or PID-0 self links) and duplicate PIDs are guarded by visited.
+func collectResourceDescendants(entries []resourceChildEntry, rootPID int, maxDepth int) []resourceDescendantEntry {
+	if len(entries) == 0 || rootPID <= 0 || maxDepth <= 0 {
+		return nil
+	}
+	byParent := make(map[int][]resourceChildEntry, len(entries))
+	for _, entry := range entries {
+		if entry.pid <= 0 || entry.pid == rootPID || entry.parentPID <= 0 || entry.parentPID == entry.pid {
+			continue
+		}
+		byParent[entry.parentPID] = append(byParent[entry.parentPID], entry)
+	}
+	visited := make(map[int]struct{}, 16)
+	visited[rootPID] = struct{}{}
+	frontier := []int{rootPID}
+	out := make([]resourceDescendantEntry, 0, 16)
+	for depth := 1; depth <= maxDepth && len(frontier) > 0; depth++ {
+		var nextFrontier []int
+		for _, parentPID := range frontier {
+			for _, entry := range byParent[parentPID] {
+				if _, seen := visited[entry.pid]; seen {
+					continue
+				}
+				visited[entry.pid] = struct{}{}
+				out = append(out, resourceDescendantEntry{entry: entry, depth: depth})
+				if depth < maxDepth {
+					nextFrontier = append(nextFrontier, entry.pid)
+				}
+			}
+		}
+		frontier = nextFrontier
+	}
+	return out
+}
+
+// listChildProcesses returns descendant process rows up to
+// resourceDefaultChildMaxDepth (direct children + grandchildren), which
+// sortResourceChildren later orders heaviest-first and caps.
+// A process that vanished between the snapshot and the detail read keeps its
 // row with Measured=false: the next tick converges, and a flaky read must
 // never look like the process disappeared.
 func listChildProcesses() []ResourceProcessRow {
+	return listChildProcessesWithMaxDepth(resourceDefaultChildMaxDepth)
+}
+
+// listChildProcessesWithMaxDepth collects descendants up to maxDepth hops from
+// the current process using a single Toolhelp snapshot.
+func listChildProcessesWithMaxDepth(maxDepth int) []ResourceProcessRow {
+	if maxDepth <= 0 {
+		return nil
+	}
 	entries := resourceChildSnapshot()
 	if len(entries) == 0 {
 		return nil
 	}
-	self := int(windows.GetCurrentProcessId())
+	descendants := collectResourceDescendants(entries, resourceCurrentPID(), maxDepth)
+	if len(descendants) == 0 {
+		return nil
+	}
 	now := time.Now().Unix()
-	children := make([]ResourceProcessRow, 0, 8)
-	for _, entry := range entries {
-		if entry.parentPID != self || entry.pid <= 0 || entry.pid == self {
-			continue
-		}
-		details := resourceChildProbe(entry.pid)
+	children := make([]ResourceProcessRow, 0, len(descendants))
+	for _, item := range descendants {
+		details := resourceChildProbe(item.entry.pid)
 		row := ResourceProcessRow{
-			Name:     entry.name,
-			PID:      entry.pid,
-			Kind:     "child",
+			Name:     item.entry.name,
+			PID:      item.entry.pid,
+			Kind:     resourceProcessKindForDepth(item.depth),
 			Measured: details.measured,
 		}
 		if details.measured {

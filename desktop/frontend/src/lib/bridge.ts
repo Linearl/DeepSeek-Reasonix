@@ -303,7 +303,7 @@ export interface ResourceProcessRow {
   pid: number;
   memoryBytes: number;
   uptimeSeconds: number;
-  kind: string; // "main" | "child"
+  kind: string; // "main" | "child" | "grandchild" | "descendant"
   measured: boolean;
 }
 

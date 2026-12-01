@@ -38,7 +38,9 @@ type ResourceProcessRow struct {
 	PID           int     `json:"pid"`
 	MemoryBytes   uint64  `json:"memoryBytes"`
 	UptimeSeconds float64 `json:"uptimeSeconds"`
-	// Kind is "main" for this process, "child" for a directly spawned one.
+	// Kind is "main" for this process, "child" for a directly spawned one,
+	// "grandchild" for depth-2 descendants (e.g. WebView2 renderer/gpu/utility
+	// on Windows), or "descendant" for deeper hops when configured.
 	Kind string `json:"kind"`
 	// Measured reports whether the OS actually reported the memory counter.
 	Measured bool `json:"measured"`
@@ -160,14 +162,17 @@ func assembleResourceSnapshot(now time.Time, bootAt time.Time, counters procCoun
 }
 
 // sortResourceChildren orders the child table heaviest-memory first (the row
-// the user is hunting for lands on top) and caps it.
+// the user is hunting for lands on top) and caps it. Caller-assigned descendant
+// kinds (e.g. "grandchild") are preserved; empty/main rows normalize to "child".
 func sortResourceChildren(children []ResourceProcessRow) []ResourceProcessRow {
 	out := make([]ResourceProcessRow, 0, len(children))
 	for _, row := range children {
 		if row.PID <= 0 || row.PID == os.Getpid() {
 			continue
 		}
-		row.Kind = "child"
+		if row.Kind == "" || row.Kind == "main" {
+			row.Kind = "child"
+		}
 		out = append(out, row)
 	}
 	sort.SliceStable(out, func(i, j int) bool {
