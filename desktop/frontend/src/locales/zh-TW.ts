@@ -6370,6 +6370,8 @@ export const zhTW: Record<DictKey, string> = {
   "compaction.metricsMessagesValue": "{n} 條",
   "compaction.metricsTokensLabel": "摘要輸出",
   "compaction.metricsTokensValue": "~{n} tokens",
+  "compaction.metricsTokensReconciledValue": "估算 ~{est} / 實際 {actual} / 偏差 {delta}",
+  "compaction.metricsTokensActualValue": "{n} tokens",
   "compaction.metricsReleasedLabel": "釋放量",
   "compaction.metricsReleasedValue": "{from} → {to}",
   "compaction.metricsInputLabel": "摘要輸入",

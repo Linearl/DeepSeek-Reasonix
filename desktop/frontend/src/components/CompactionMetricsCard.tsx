@@ -1,5 +1,6 @@
 import { useI18n } from "../lib/i18n";
 import { formatTokens } from "../lib/format";
+import { computeEstimateReconciliation } from "../lib/tokenEstimate";
 import type { CompactionItem } from "../lib/transcriptRows";
 
 // tl1689: 压缩卡 hover 指标卡（对标 tl1671 思考指标卡 ReasoningMetricsCard：
@@ -27,6 +28,7 @@ export function compactionHasMetrics(item: CompactionItem): boolean {
   return timed
     || (item.tokensPerSec ?? 0) > 0
     || (item.tokens ?? 0) > 0
+    || (item.summaryOutputTokens ?? 0) > 0
     || released
     || input;
 }
@@ -70,8 +72,21 @@ export function CompactionMetricsCard({ item }: { item: CompactionItem }) {
     });
   }
   const tokens = item.tokens ?? 0;
-  if (tokens > 0) {
+  const actualOutput = item.summaryOutputTokens ?? 0;
+  const reconciled = computeEstimateReconciliation(tokens, actualOutput);
+  if (reconciled) {
+    rows.push({
+      label: t("compaction.metricsTokensLabel"),
+      value: t("compaction.metricsTokensReconciledValue", {
+        est: formatTokens(reconciled.estimatedTokens),
+        actual: formatTokens(reconciled.actualTokens),
+        delta: reconciled.deltaPercentText,
+      }),
+    });
+  } else if (tokens > 0) {
     rows.push({ label: t("compaction.metricsTokensLabel"), value: t("compaction.metricsTokensValue", { n: formatTokens(tokens) }) });
+  } else if (actualOutput > 0) {
+    rows.push({ label: t("compaction.metricsTokensLabel"), value: t("compaction.metricsTokensActualValue", { n: formatTokens(actualOutput) }) });
   }
   if (rows.length === 0) return null;
   return (
