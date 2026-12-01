@@ -83,6 +83,21 @@ Object.defineProperty(dom.window.HTMLElement.prototype, "offsetHeight", {
     return 0;
   },
 });
+// tl1902 后续发现的既有红修复（feedback-20261201-023417）：VirtualMenu 的
+// tanstack virtualizer 经 getScrollElement 读滚动容器的 clientHeight 计算
+// 视口窗口——JSDOM 默认 0 且此前只 mock 了 rect/offsetHeight/offsetWidth，
+// 缺 clientHeight → 窗口 0 行 → 过滤后 DOM 0 行（slashMenuRows 行构造层
+// 单测正常 rows=5，断点在渲染层）。与 offsetHeight 同构补齐。
+Object.defineProperty(dom.window.HTMLElement.prototype, "clientHeight", {
+  configurable: true,
+  get(this: HTMLElement) {
+    if (this.classList.contains("slashmenu")) return 360;
+    if (this.classList.contains("slashmenu__row")) {
+      return this.firstElementChild?.classList.contains("slashmenu__group") ? 26 : 34;
+    }
+    return 0;
+  },
+});
 
 const initialItems: CommandInfo[] = [
   { name: "documentation", description: "Documentation", kind: "skill" },
@@ -135,11 +150,11 @@ await act(async () => {
 const positions = rowPositions();
 ok(
   JSON.stringify(positions) === JSON.stringify([
-    { label: "group", position: 0, transform: "translate3d(0, 0px, 0)" },
-    { label: "/documentation", position: 26, transform: "translate3d(0, 26px, 0)" },
-    { label: "/tencent-docs", position: 60, transform: "translate3d(0, 60px, 0)" },
-    { label: "group", position: 94, transform: "translate3d(0, 94px, 0)" },
-    { label: "/docs", position: 120, transform: "translate3d(0, 120px, 0)" },
+    { label: "group", position: 0, transform: "translate3d(0px, 0px, 0px)" },
+    { label: "/documentation", position: 26, transform: "translate3d(0px, 26px, 0px)" },
+    { label: "/tencent-docs", position: 60, transform: "translate3d(0px, 60px, 0px)" },
+    { label: "group", position: 94, transform: "translate3d(0px, 94px, 0px)" },
+    { label: "/docs", position: 120, transform: "translate3d(0px, 120px, 0px)" },
   ]),
   `filtered rows keep contiguous semantic positions: got ${JSON.stringify(positions)}`,
 );
