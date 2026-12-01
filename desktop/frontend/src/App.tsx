@@ -7091,6 +7091,7 @@ export default function App() {
               turnTokens={state.turnTokens}
               turnOutputTokens={state.turnOutputTokens}
               turnOutputCharsAtUsage={state.turnOutputCharsAtUsage}
+              turnOutputEstAtUsage={state.turnOutputEstAtUsage}
               turnModelActiveAt={state.turnModelActiveAt}
               turnModelActiveMs={state.turnModelActiveMs}
               liveStore={liveStore}

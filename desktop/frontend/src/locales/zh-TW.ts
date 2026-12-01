@@ -882,7 +882,7 @@ export const zhTW: Record<DictKey, string> = {
   "composer.turnPhaseChecking": "檢查…",
   "composer.turnPhaseVerifying": "驗證…",
   "composer.turnPhaseReviewing": "複審…",
-  "composer.runStripEstimateHint": "帶 ~ 的數值為串流字元估算；請求結束後按實際用量校準，無 ~ 表示實際值。",
+  "composer.runStripEstimateHint": "帶 ~ 的數值為串流雙密度估算（含工具參數，不含服務端工具呼叫模板開銷，工具回合常略低於實際）；請求結束後按實際用量校準，無 ~ 表示實際值。",
   "composer.guidanceQueue": "待處理引導",
   "composer.guidanceCount": "待處理引導 {n}",
   "composer.guidanceRemaining": "還有 {n} 條",

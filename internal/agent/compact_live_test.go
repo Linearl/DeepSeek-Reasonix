@@ -148,40 +148,54 @@ func TestCompactionLiveMeterFoldProgressBypassesGate(t *testing.T) {
 	}
 }
 
-// TestCompactionLiveMeterReadoutMath pins the estimate semantics against the
-// run-strip fallback: tokens = runes÷4, tps = tokens ÷ elapsed, tps hidden
-// (0) below the 500ms noise floor — the same formula and guard Composer uses
-// for the turn readout, so both readouts look alike.
+// TestCompactionLiveMeterReadoutMath pins the dual-density estimate semantics
+// against the run-strip fallback: ASCII 0.3 / CJK 0.6 tok/char, tps = tokens ÷
+// elapsed, tps hidden (0) below the 500ms noise floor — the same formula and
+// guard Composer uses for the turn readout, so both readouts look alike.
 func TestCompactionLiveMeterReadoutMath(t *testing.T) {
 	clk := newFakeClock()
 	var m compactionLiveMeter
 	m.now = clk.Now
 	m.begin("auto", 0)
 
-	// 4000 runes → 1000 tokens. tps stays hidden before 500ms.
+	// 4000 ASCII runes → 4000 × 0.3 = 1200 tokens. tps stays hidden before 500ms.
 	if !m.addOutput(strings.Repeat("x", 4000)) {
 		t.Fatal("first chunk must emit")
 	}
 	r, _ := m.snapshot()
-	if r.Tokens != 1000 {
-		t.Fatalf("tokens = %d, want 1000 (runes÷4)", r.Tokens)
+	if r.Tokens != 1200 {
+		t.Fatalf("tokens = %d, want 1200 (4000 ASCII × 0.3)", r.Tokens)
 	}
 	if r.TokensPerSec != 0 {
 		t.Fatalf("tps before the 500ms floor = %d, want 0", r.TokensPerSec)
 	}
 
-	// 2s elapsed → 1000 tokens / 2s = 500 tok/s, cumulative average.
+	// 2s elapsed → 1200 tokens / 2s = 600 tok/s, cumulative average.
 	clk.Advance(2 * time.Second)
 	r, _ = m.snapshot()
-	if r.TokensPerSec != 500 {
-		t.Fatalf("tps = %d, want 500", r.TokensPerSec)
+	if r.TokensPerSec != 600 {
+		t.Fatalf("tps = %d, want 600", r.TokensPerSec)
 	}
 	// Throughput decays as elapsed grows with no new output — an honest
 	// cumulative average, same as the run-strip's elapsed-based rate.
 	clk.Advance(8 * time.Second)
 	r, _ = m.snapshot()
-	if r.TokensPerSec != 100 {
-		t.Fatalf("tps after 10s = %d, want 100", r.TokensPerSec)
+	if r.TokensPerSec != 120 {
+		t.Fatalf("tps after 10s = %d, want 120", r.TokensPerSec)
+	}
+
+	// CJK readout: 1000 Chinese runes → 1000 × 0.6 = 600 tokens (vs 250 under ÷4).
+	m.begin("manual", 1)
+	if !m.addOutput(strings.Repeat("汉", 1000)) {
+		t.Fatal("first CJK chunk must emit")
+	}
+	clk.Advance(2 * time.Second)
+	r, _ = m.snapshot()
+	if r.Tokens != 600 {
+		t.Fatalf("CJK tokens = %d, want 600 (1000 CJK × 0.6)", r.Tokens)
+	}
+	if r.TokensPerSec != 300 {
+		t.Fatalf("CJK tps = %d, want 300", r.TokensPerSec)
 	}
 }
 
@@ -243,7 +257,7 @@ func TestCompactionLiveMeterConcurrentSumSExact(t *testing.T) {
 	if !ok {
 		t.Fatal("snapshot must be available while active")
 	}
-	wantTokens := workers * perWorker * runesPerChunk / compactionLiveCharsPerToken
+	wantTokens := estimateLiveTokensFromCounts(workers*perWorker*runesPerChunk, 0)
 	if r.Tokens != wantTokens {
 		t.Fatalf("tokens = %d, want exact parallel sum %d", r.Tokens, wantTokens)
 	}
@@ -423,69 +437,152 @@ func TestCompactAbortStopsLiveEvents(t *testing.T) {
 	}
 }
 
-// TestEstimateLiveTokensFromRunes pins the single Go-side live token estimator
-// (tl1911 / TPS-A): non-positive inputs clamp to 0, sub-threshold rune counts
-// stay 0 (preserving the wire zero-suppression contract), and multiples of
-// compactionLiveCharsPerToken scale linearly.
+// TestEstimateLiveTokensFromRunes pins the Go-side dual-density live token
+// estimator (tl1911 / tl1913): non-positive inputs clamp to 0, sub-1-token
+// streams stay 0 (preserving wire zero-suppression: <4 ASCII or <2 CJK), CJK
+// text scales at 0.6 tok/char (2.4x higher than old ÷4), ASCII scales at 0.3,
+// and chunk-by-chunk accumulation matches one-shot estimation with zero drift.
 func TestEstimateLiveTokensFromRunes(t *testing.T) {
-	cases := []struct {
+	runeCases := []struct {
 		runes int
 		want  int
 	}{
 		{-5, 0},
 		{0, 0},
-		{compactionLiveCharsPerToken - 1, 0},
-		{compactionLiveCharsPerToken, 1},
-		{compactionLiveCharsPerToken*2 - 1, 1},
-		{compactionLiveCharsPerToken * 2, 2},
-		{compactionLiveCharsPerToken * 25, 25},
+		{3, 0},   // 0.9 -> 0 (zero-suppression)
+		{4, 1},   // 1.2 -> 1
+		{6, 1},   // 1.8 -> 1
+		{7, 2},   // 2.1 -> 2
+		{10, 3},  // 3.0 -> 3 (no IEEE-754 floor drift)
+		{100, 30},
 	}
-	for _, tc := range cases {
+	for _, tc := range runeCases {
 		if got := estimateLiveTokensFromRunes(tc.runes); got != tc.want {
 			t.Fatalf("estimateLiveTokensFromRunes(%d) = %d, want %d", tc.runes, got, tc.want)
 		}
 	}
+
+	textCases := []struct {
+		name string
+		text string
+		want int
+	}{
+		{"empty", "", 0},
+		{"sub-threshold-ascii", "abc", 0},
+		{"threshold-ascii", "abcd", 1},
+		{"sub-threshold-cjk", "你", 0},
+		{"threshold-cjk", "你好", 1},
+		{"10-cjk", "一二三四五六七八九十", 6},
+		{"100-cjk", strings.Repeat("中", 100), 60},
+		{"cjk-fullwidth-punct", "你好，世界！", 3}, // 6 × 0.6 = 3.6 -> floor 3
+		{"mixed-cn-en", "Go语言token估算", 4},    // 7 ASCII(2.1) + 4 CJK(2.4) = 4.5 -> floor 4
+	}
+	for _, tc := range textCases {
+		if got := estimateLiveTokensFromText(tc.text); got != tc.want {
+			t.Fatalf("estimateLiveTokensFromText(%s %q) = %d, want %d", tc.name, tc.text, got, tc.want)
+		}
+	}
+
+	// Chunk-by-chunk accumulation must match one-shot estimation (no per-chunk rounding drift).
+	clk := newFakeClock()
+	var m compactionLiveMeter
+	m.now = clk.Now
+	m.begin("auto", 0)
+	full := "请帮我重构 tokenEstimate 模块，确保 ASCII 0.3 与 CJK 0.6 两侧完全一致！"
+	for _, r := range full {
+		m.addOutput(string(r))
+	}
+	snap, ok := m.snapshot()
+	if !ok {
+		t.Fatal("snapshot must be active")
+	}
+	if want := estimateLiveTokensFromText(full); snap.Tokens != want {
+		t.Fatalf("per-rune streaming sum = %d, want one-shot %d", snap.Tokens, want)
+	}
 }
 
-var frontendCharsPerTokenRe = regexp.MustCompile(`export\s+const\s+CHARS_PER_TOKEN\s*=\s*(\d+)\b`)
+var (
+	frontendASCIITokensPerCharRe = regexp.MustCompile(`export\s+const\s+ASCII_TOKENS_PER_CHAR\s*=\s*([0-9]+(?:\.[0-9]+)?)\b`)
+	frontendCJKTokensPerCharRe   = regexp.MustCompile(`export\s+const\s+CJK_TOKENS_PER_CHAR\s*=\s*([0-9]+(?:\.[0-9]+)?)\b`)
+	cjkRangeLiteralRe            = regexp.MustCompile(`0x[0-9a-fA-F]+\b`)
+)
 
-func parseFrontendCharsPerToken(src string) (int, bool) {
-	m := frontendCharsPerTokenRe.FindStringSubmatch(src)
+func parseFrontendFloatConst(re *regexp.Regexp, src string) (float64, bool) {
+	m := re.FindStringSubmatch(src)
 	if len(m) < 2 {
 		return 0, false
 	}
-	n, err := strconv.Atoi(m[1])
+	v, err := strconv.ParseFloat(m[1], 64)
 	if err != nil {
 		return 0, false
 	}
-	return n, true
+	return v, true
 }
 
-// TestCompactionLiveCharsPerTokenMatchesFrontendContract is the cross-language
-// drift guard (tl1911 / TPS-A): changing compactionLiveCharsPerToken without
-// updating desktop/frontend/src/lib/tokenEstimate.ts (or vice versa) breaks
-// this test immediately so compaction cards and the composer run-strip never
-// silently diverge.
-func TestCompactionLiveCharsPerTokenMatchesFrontendContract(t *testing.T) {
-	// Dual-fail check: verify the parser catches drifted or missing literals
-	// rather than passing vacantly.
-	if got, ok := parseFrontendCharsPerToken("export const CHARS_PER_TOKEN = 99;"); !ok || got == compactionLiveCharsPerToken {
-		t.Fatalf("parser self-check failed: got=%d ok=%v", got, ok)
+func extractCJKRangeHexLiterals(src, fnHeader string) string {
+	idx := strings.Index(src, fnHeader)
+	if idx < 0 {
+		return ""
 	}
-	if _, ok := parseFrontendCharsPerToken("const unrelated = 4;"); ok {
-		t.Fatal("parser self-check must reject missing export const CHARS_PER_TOKEN")
+	rest := src[idx:]
+	end := strings.Index(rest, "}")
+	if end < 0 {
+		return ""
+	}
+	matches := cjkRangeLiteralRe.FindAllString(rest[:end], -1)
+	return strings.ToLower(strings.Join(matches, ","))
+}
+
+// TestCompactionLiveDualDensityMatchesFrontendContract is the cross-language
+// drift guard (tl1911 / tl1913): changing ASCII/CJK weights or CJK Unicode
+// ranges on either Go (compact_live.go) or TS (tokenEstimate.ts) alone fails
+// immediately so compaction cards and the composer run-strip never diverge.
+func TestCompactionLiveDualDensityMatchesFrontendContract(t *testing.T) {
+	// Dual-fail self-check: verify the parsers catch drifted or missing literals
+	// rather than passing vacantly.
+	if got, ok := parseFrontendFloatConst(frontendASCIITokensPerCharRe, "export const ASCII_TOKENS_PER_CHAR = 0.99;"); !ok || got == compactionLiveASCIITokensPerChar {
+		t.Fatalf("ASCII parser self-check failed: got=%v ok=%v", got, ok)
+	}
+	if _, ok := parseFrontendFloatConst(frontendASCIITokensPerCharRe, "const unrelated = 0.3;"); ok {
+		t.Fatal("ASCII parser self-check must reject missing export const ASCII_TOKENS_PER_CHAR")
+	}
+	if got, ok := parseFrontendFloatConst(frontendCJKTokensPerCharRe, "export const CJK_TOKENS_PER_CHAR = 0.99;"); !ok || got == compactionLiveCJKTokensPerChar {
+		t.Fatalf("CJK parser self-check failed: got=%v ok=%v", got, ok)
+	}
+	if _, ok := parseFrontendFloatConst(frontendCJKTokensPerCharRe, "const unrelated = 0.6;"); ok {
+		t.Fatal("CJK parser self-check must reject missing export const CJK_TOKENS_PER_CHAR")
 	}
 
 	tsPath := filepath.Join("..", "..", "desktop", "frontend", "src", "lib", "tokenEstimate.ts")
-	raw, err := os.ReadFile(tsPath)
+	rawTS, err := os.ReadFile(tsPath)
 	if err != nil {
 		t.Fatalf("read frontend tokenEstimate SSOT %s: %v", tsPath, err)
 	}
-	frontendRatio, ok := parseFrontendCharsPerToken(string(raw))
+	tsSrc := string(rawTS)
+
+	frontendASCII, ok := parseFrontendFloatConst(frontendASCIITokensPerCharRe, tsSrc)
 	if !ok {
-		t.Fatalf("CHARS_PER_TOKEN literal not found in %s", tsPath)
+		t.Fatalf("ASCII_TOKENS_PER_CHAR literal not found in %s", tsPath)
 	}
-	if frontendRatio != compactionLiveCharsPerToken {
-		t.Fatalf("chars/token drift: frontend CHARS_PER_TOKEN=%d != Go compactionLiveCharsPerToken=%d (update both sides together per tl1911 contract)", frontendRatio, compactionLiveCharsPerToken)
+	if frontendASCII != compactionLiveASCIITokensPerChar {
+		t.Fatalf("ASCII weight drift: frontend=%v != Go=%v (update both sides together per tl1911/tl1913 contract)", frontendASCII, compactionLiveASCIITokensPerChar)
+	}
+
+	frontendCJK, ok := parseFrontendFloatConst(frontendCJKTokensPerCharRe, tsSrc)
+	if !ok {
+		t.Fatalf("CJK_TOKENS_PER_CHAR literal not found in %s", tsPath)
+	}
+	if frontendCJK != compactionLiveCJKTokensPerChar {
+		t.Fatalf("CJK weight drift: frontend=%v != Go=%v (update both sides together per tl1911/tl1913 contract)", frontendCJK, compactionLiveCJKTokensPerChar)
+	}
+
+	goRaw, err := os.ReadFile("compact_live.go")
+	if err != nil {
+		t.Fatalf("read compact_live.go: %v", err)
+	}
+	tsRanges := extractCJKRangeHexLiterals(tsSrc, "export function isCJKCodePoint(")
+	goRanges := extractCJKRangeHexLiterals(string(goRaw), "func isCJKCodePoint(")
+	if tsRanges == "" || goRanges == "" || tsRanges != goRanges {
+		t.Fatalf("CJK Unicode range drift: frontend=%q != Go=%q", tsRanges, goRanges)
 	}
 }

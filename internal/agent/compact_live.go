@@ -11,9 +11,9 @@ package agent
 
 import (
 	"log/slog"
+	"math"
 	"sync"
 	"time"
-	"unicode/utf8"
 
 	"reasonix/internal/event"
 )
@@ -26,34 +26,89 @@ const (
 	// criteria require. Fold-progress changes (rare, bounded by
 	// maxChunkedSummaryCalls) bypass this gate so the final N/M always lands.
 	compactionLiveEmitInterval = time.Second
-	// compactionLiveCharsPerToken is the chars→tokens estimate ratio. It is
-	// the SAME ÷4 fallback the frontend run-strip uses for in-flight output
-	// (lib/tokenEstimate.ts: CHARS_PER_TOKEN / estimateTokensFromChars);
-	// reusing it keeps the compaction readout visually consistent with the
-	// turn readout and avoids a second, divergent estimation algorithm. Rune
-	// count (not bytes) mirrors the JS-side UTF-16 length the ratio was
-	// calibrated against. tl1911: the ratio's single-source contract lives in
-	// docs/superpowers/specs/2026-12-01-tps-dual-caliber-contract.md —
-	// TestCompactionLiveCharsPerTokenMatchesFrontendContract reads the TS file
-	// and fails if the two sides drift, so a ratio change must land on BOTH
-	// sides in the same change (TPS-B's algorithm swap included).
-	compactionLiveCharsPerToken = 4
+	// compactionLiveASCIITokensPerChar and compactionLiveCJKTokensPerChar are
+	// the dual-density chars→tokens weights (tl1913 / TPS-B Level 1, replacing
+	// the coarse ÷4 fallback). They MUST match the frontend SSOT in
+	// desktop/frontend/src/lib/tokenEstimate.ts (ASCII_TOKENS_PER_CHAR /
+	// CJK_TOKENS_PER_CHAR); TestCompactionLiveDualDensityMatchesFrontendContract
+	// and desktop/frontend/src/__tests__/tl1911-tps-dual-caliber.test.ts parse
+	// each other's source files and fail immediately if either side drifts.
+	// Contract: docs/superpowers/specs/2026-12-01-tps-dual-caliber-contract.md.
+	compactionLiveASCIITokensPerChar = 0.3
+	compactionLiveCJKTokensPerChar   = 0.6
+	// compactionLiveFloatEpsilon guards floor truncation of exact tenths
+	// (e.g. 10*0.3 or chunk sums) against IEEE-754 negative drift like 2.9999999999999996.
+	compactionLiveFloatEpsilon = 1e-9
 	// compactionLiveTpsMinElapsedMs mirrors the run-strip's ≥500ms guard
 	// before showing a tokens/s figure: sub-500ms averages read as noise.
 	compactionLiveTpsMinElapsed = 500 * time.Millisecond
 )
 
-// estimateLiveTokensFromRunes is the single Go-side entry point converting a
-// live streaming rune count into an estimated token count (tl1911 / TPS-A).
-// Floor division preserves the wire zero-suppression contract: fewer than
-// compactionLiveCharsPerToken runes yield 0 ("not emitted yet").
-// TPS-C (sub-agent streaming TPS) and TPS-B (dual-density algorithm swap)
-// converge here so Go-side live estimates never diverge across surfaces.
-func estimateLiveTokensFromRunes(runes int) int {
-	if runes <= 0 {
+// isCJKCodePoint classifies whether a Unicode rune belongs to CJK blocks
+// (Han ideographs, CJK symbols/punctuation, Hiragana/Katakana, Hangul syllables,
+// compatibility ideographs, and fullwidth forms). Must stay identical to
+// isCJKCodePoint in desktop/frontend/src/lib/tokenEstimate.ts.
+func isCJKCodePoint(r rune) bool {
+	return (r >= 0x4e00 && r <= 0x9fff) ||
+		(r >= 0x3400 && r <= 0x4dbf) ||
+		(r >= 0x3000 && r <= 0x30ff) ||
+		(r >= 0xac00 && r <= 0xd7af) ||
+		(r >= 0xf900 && r <= 0xfaff) ||
+		(r >= 0xff00 && r <= 0xffef) ||
+		(r >= 0x20000 && r <= 0x2fa1f)
+}
+
+// countDualDensityRunes splits text into non-CJK (ASCII/Latin/symbols) and CJK
+// rune counts without retaining any content.
+func countDualDensityRunes(text string) (asciiRunes, cjkRunes int) {
+	for _, r := range text {
+		if isCJKCodePoint(r) {
+			cjkRunes++
+		} else {
+			asciiRunes++
+		}
+	}
+	return asciiRunes, cjkRunes
+}
+
+// estimateLiveRawTokensFromCounts computes the unrounded dual-density token
+// estimate from accumulated non-CJK and CJK rune counts. Accumulating integer
+// rune counts across chunks preserves exact fractional sums without per-chunk
+// rounding drift.
+func estimateLiveRawTokensFromCounts(asciiRunes, cjkRunes int) float64 {
+	if asciiRunes < 0 {
+		asciiRunes = 0
+	}
+	if cjkRunes < 0 {
+		cjkRunes = 0
+	}
+	return float64(asciiRunes)*compactionLiveASCIITokensPerChar +
+		float64(cjkRunes)*compactionLiveCJKTokensPerChar
+}
+
+// estimateLiveTokensFromCounts converts accumulated non-CJK and CJK rune counts
+// into a display-ready integer token count (tl1913 / TPS-B Level 1).
+// Floor truncation preserves the wire zero-suppression contract: sub-1-token
+// streams (<4 ASCII runes or <2 CJK runes) yield 0 ("not emitted yet").
+func estimateLiveTokensFromCounts(asciiRunes, cjkRunes int) int {
+	raw := estimateLiveRawTokensFromCounts(asciiRunes, cjkRunes)
+	if raw <= 0 {
 		return 0
 	}
-	return runes / compactionLiveCharsPerToken
+	return int(math.Floor(raw + compactionLiveFloatEpsilon))
+}
+
+// estimateLiveTokensFromText is the single Go-side entry point converting live
+// streaming text into an estimated token count via dual-density weights.
+func estimateLiveTokensFromText(text string) int {
+	asciiRunes, cjkRunes := countDualDensityRunes(text)
+	return estimateLiveTokensFromCounts(asciiRunes, cjkRunes)
+}
+
+// estimateLiveTokensFromRunes is the count-only fallback (ASCII weight) for
+// callers that only have a rune count without text content.
+func estimateLiveTokensFromRunes(runes int) int {
+	return estimateLiveTokensFromCounts(runes, 0)
 }
 
 // compactionLiveMeter accumulates one in-flight compaction pass's live
@@ -63,7 +118,7 @@ func estimateLiveTokensFromRunes(runes int) int {
 // the combined throughput of the whole pass, not a single lane.
 //
 // The meter is deliberately coarse: it never sees transcript content, only
-// rune counts, so nothing sensitive rides the progress events.
+// non-CJK / CJK rune counts, so nothing sensitive rides the progress events.
 type compactionLiveMeter struct {
 	mu      sync.Mutex
 	active  bool
@@ -87,18 +142,20 @@ type compactionLiveMeter struct {
 	// now is swappable for tests; real code never assigns it.
 	now func() time.Time
 
-	chars int // cumulative output runes (ChunkText + ChunkReasoning)
+	asciiRunes int // cumulative non-CJK output runes (ChunkText + ChunkReasoning)
+	cjkRunes   int // cumulative CJK output runes (ChunkText + ChunkReasoning)
 
 	// Chunked-fold progress, written by the chunkedFoldSummary callback.
 	done, total int
 
 	// Throttle bookkeeping: last emitted snapshot + wall clock.
-	hasLastEmit   bool
-	lastEmit      time.Time
-	lastEmitChars int
-	lastEmitDone  int
-	lastEmitTotal int
-	emittedCount  int // diagnostics/tests: total emissions this pass
+	hasLastEmit        bool
+	lastEmit           time.Time
+	lastEmitASCIIRunes int
+	lastEmitCJKRunes   int
+	lastEmitDone       int
+	lastEmitTotal      int
+	emittedCount       int // diagnostics/tests: total emissions this pass
 }
 
 func (m *compactionLiveMeter) clock() time.Time {
@@ -121,11 +178,12 @@ func (m *compactionLiveMeter) begin(trigger string, pass int) {
 	m.started = m.clock()
 	m.beginAt = m.started
 	m.streamStarted = false
-	m.chars = 0
+	m.asciiRunes, m.cjkRunes = 0, 0
 	m.done, m.total = 0, 0
 	m.hasLastEmit = false
 	m.lastEmit = time.Time{}
-	m.lastEmitChars, m.lastEmitDone, m.lastEmitTotal = 0, 0, 0
+	m.lastEmitASCIIRunes, m.lastEmitCJKRunes = 0, 0
+	m.lastEmitDone, m.lastEmitTotal = 0, 0
 	m.emittedCount = 0
 }
 
@@ -147,6 +205,7 @@ func (m *compactionLiveMeter) addOutput(text string) bool {
 	if text == "" {
 		return false
 	}
+	asciiRunes, cjkRunes := countDualDensityRunes(text)
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	if !m.active {
@@ -156,7 +215,8 @@ func (m *compactionLiveMeter) addOutput(text string) bool {
 		m.streamStarted = true
 		m.started = m.clock()
 	}
-	m.chars += utf8.RuneCountInString(text)
+	m.asciiRunes += asciiRunes
+	m.cjkRunes += cjkRunes
 	return m.tryEmitLocked(true)
 }
 
@@ -184,18 +244,18 @@ func (m *compactionLiveMeter) setFoldProgress(done, total int) bool {
 // they must reach the card immediately, including the final N/M after the
 // last fragment). Callers hold m.mu.
 //
-// tl1657 zero-suppression: an all-invisible snapshot (tokens=0 — fewer than
-// compactionLiveCharsPerToken runes so far — and no fold progress 0/0) never
-// emits, including as the FIRST emission. The 20261117 incident's first and
-// only emission was exactly that all-zero shape: it burned the throttled slot
-// on a readout every frontend hides anyway (wire contract: 0 = "not emitted
-// yet") and the queued pass then stayed silent for its whole streaming tail.
-// Once visible, snapshots never regress (chars only grow), so the plain
-// changed-check takes over.
+// tl1657 zero-suppression: an all-invisible snapshot (tokens=0 — sub-1-token
+// dual-density total so far, i.e. <4 ASCII runes or <2 CJK runes — and no fold
+// progress 0/0) never emits, including as the FIRST emission. The 20261117
+// incident's first and only emission was exactly that all-zero shape: it burned
+// the throttled slot on a readout every frontend hides anyway (wire contract:
+// 0 = "not emitted yet") and the queued pass then stayed silent for its whole
+// streaming tail. Once visible, snapshots never regress (rune counts only grow),
+// so the plain changed-check takes over.
 func (m *compactionLiveMeter) tryEmitLocked(respectInterval bool) bool {
 	now := m.clock()
-	changed := m.chars != m.lastEmitChars || m.done != m.lastEmitDone || m.total != m.lastEmitTotal
-	invisible := estimateLiveTokensFromRunes(m.chars) == 0 && m.done == 0 && m.total == 0
+	changed := m.asciiRunes != m.lastEmitASCIIRunes || m.cjkRunes != m.lastEmitCJKRunes || m.done != m.lastEmitDone || m.total != m.lastEmitTotal
+	invisible := estimateLiveTokensFromCounts(m.asciiRunes, m.cjkRunes) == 0 && m.done == 0 && m.total == 0
 	if !changed || invisible {
 		return false
 	}
@@ -204,7 +264,8 @@ func (m *compactionLiveMeter) tryEmitLocked(respectInterval bool) bool {
 	}
 	m.hasLastEmit = true
 	m.lastEmit = now
-	m.lastEmitChars, m.lastEmitDone, m.lastEmitTotal = m.chars, m.done, m.total
+	m.lastEmitASCIIRunes, m.lastEmitCJKRunes = m.asciiRunes, m.cjkRunes
+	m.lastEmitDone, m.lastEmitTotal = m.done, m.total
 	m.emittedCount++
 	return true
 }
@@ -226,7 +287,7 @@ func (m *compactionLiveMeter) snapshot() (compactionLiveReadout, bool) {
 	if !m.active {
 		return compactionLiveReadout{}, false
 	}
-	tokens := estimateLiveTokensFromRunes(m.chars)
+	tokens := estimateLiveTokensFromCounts(m.asciiRunes, m.cjkRunes)
 	var tps int
 	if elapsed := m.clock().Sub(m.started); elapsed >= compactionLiveTpsMinElapsed && elapsed > 0 {
 		tps = int(float64(tokens) / elapsed.Seconds())
@@ -248,13 +309,13 @@ func (m *compactionLiveMeter) snapshot() (compactionLiveReadout, bool) {
 // streamed entirely inside one throttle interval (the 20261118 08:50 shape:
 // 26s pass, the ONLY progress frame read tokens=1 tps=0) would otherwise
 // never show a throughput figure at all. ② A pass that accumulated nothing
-// visible (chars below the ÷4 floor) seals nothing — the zero-suppression
-// contract (wire 0 = "not emitted yet") stays intact. ok is false when no
-// pass is active or nothing visible accumulated.
+// visible (below the dual-density 1-token floor) seals nothing — the
+// zero-suppression contract (wire 0 = "not emitted yet") stays intact. ok is
+// false when no pass is active or nothing visible accumulated.
 func (m *compactionLiveMeter) sealReadout() (compactionLiveReadout, bool) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
-	tokens := estimateLiveTokensFromRunes(m.chars)
+	tokens := estimateLiveTokensFromCounts(m.asciiRunes, m.cjkRunes)
 	if !m.active || tokens == 0 {
 		return compactionLiveReadout{}, false
 	}

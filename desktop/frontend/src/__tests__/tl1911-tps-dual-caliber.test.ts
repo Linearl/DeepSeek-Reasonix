@@ -1,25 +1,34 @@
 // Run: tsx --tsconfig tsconfig.tsx-runner.json src/__tests__/tl1911-tps-dual-caliber.test.ts
 //
-// tl1911 (TPS-A) acceptance & drift-guard suite:
-//   1. ÷4 single source of truth + cross-language mirror guard (Go compact_live.go
-//      compactionLiveCharsPerToken === frontend CHARS_PER_TOKEN) + anti-regression
-//      scan ensuring Composer/useController no longer inline bare `/ 4`.
-//   2. C3 estimate-vs-actual reconciliation math (positive/negative/zero delta and
+// tl1911 (TPS-A) + tl1913 (TPS-B Level 1) acceptance & drift-guard suite:
+//   1. Dual-density SSOT (ASCII 0.3 / CJK 0.6) + cross-language mirror guard
+//      (Go compact_live.go weights + CJK Unicode ranges === frontend
+//      tokenEstimate.ts) + anti-regression scan ensuring Composer/useController
+//      no longer inline bare `/ 4`.
+//   2. Quantitative dual-density accuracy checks (Chinese improvement over ÷4,
+//      English non-regression, incremental chunk sum === one-shot full text).
+//   3. C3 estimate-vs-actual reconciliation math (positive/negative/zero delta and
 //      honest null degradation when actual or estimate is absent).
-//   3. All 7 TPS display surfaces honor C1 (estimates carry `~`, actuals do not),
+//   4. All 7 TPS display surfaces honor C1 (estimates carry `~`, actuals do not),
 //      including compaction liveReadout (both full and sub-500ms tokens-only legs),
 //      compaction hover metrics templates, StatusBar formatTps, Composer runMetrics,
 //      provider probe actuals, and sub-agent readouts.
-//   4. Three-locale copy alignment around "估算 vs 实际" (estimate vs actual) with
-//      `~` semantics explicitly stated and no stale "精确值/精確值" mix-ups.
+//   5. Three-locale copy alignment around "估算 vs 实际" (estimate vs actual) with
+//      `~` semantics & tool-call template deviation explicitly stated and no
+//      stale "精确值/精確值" mix-ups.
 
 import { readFileSync } from "node:fs";
 import { dirname, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import {
-  CHARS_PER_TOKEN,
+  ASCII_TOKENS_PER_CHAR,
+  CJK_TOKENS_PER_CHAR,
   computeEstimateReconciliation,
+  countDualDensityChars,
+  estimateRawTokensFromText,
   estimateTokensFromChars,
+  estimateTokensFromText,
+  roundEstimatedTokens,
 } from "../lib/tokenEstimate";
 import { compactionLiveReadout } from "../lib/compactionLive";
 import type { Translator } from "../lib/i18n";
@@ -63,38 +72,109 @@ function makeTranslator(dict: Record<string, string>): Translator {
   }) as Translator;
 }
 
-function parseGoCompactionCharsPerToken(src: string): number | null {
-  const m = src.match(/compactionLiveCharsPerToken\s*=\s*(\d+)\b/);
+function parseGoFloatConst(src: string, name: string): number | null {
+  const m = src.match(new RegExp(`${name}\\s*=\\s*([0-9]+(?:\\.[0-9]+)?)\\b`));
   return m ? Number(m[1]) : null;
 }
 
-// ── 1. ÷4 single source of truth & Go/TS mirror drift guard ──────────────────
+function extractCJKRangeHexLiterals(src: string, fnHeader: string): string {
+  const idx = src.indexOf(fnHeader);
+  if (idx < 0) return "";
+  const rest = src.slice(idx);
+  const end = rest.indexOf("}");
+  if (end < 0) return "";
+  const matches = rest.slice(0, end).match(/0x[0-9a-fA-F]+\b/g) ?? [];
+  return matches.map((s) => s.toLowerCase()).join(",");
+}
+
+// ── 1. Dual-density SSOT & Go/TS mirror drift guard ──────────────────────────
 {
-  process.stdout.write("SSOT: CHARS_PER_TOKEN + Go/TS mirror guard\n");
-  eq(CHARS_PER_TOKEN, 4, "frontend CHARS_PER_TOKEN equals 4");
+  process.stdout.write("SSOT: dual-density weights + Go/TS mirror guard (tl1911/tl1913)\n");
+  eq(ASCII_TOKENS_PER_CHAR, 0.3, "frontend ASCII_TOKENS_PER_CHAR equals 0.3");
+  eq(CJK_TOKENS_PER_CHAR, 0.6, "frontend CJK_TOKENS_PER_CHAR equals 0.6");
   eq(estimateTokensFromChars(-4), 0, "negative chars clamp to 0");
   eq(estimateTokensFromChars(0), 0, "zero chars return 0");
   eq(estimateTokensFromChars(Number.NaN), 0, "NaN chars clamp to 0");
   eq(estimateTokensFromChars(Number.POSITIVE_INFINITY), 0, "Infinity chars clamp to 0");
-  eq(estimateTokensFromChars(1), 0, "1 char rounds to 0 tokens");
-  eq(estimateTokensFromChars(2), 1, "2 chars round up to 1 token (Math.round)");
-  eq(estimateTokensFromChars(4), 1, "4 chars equal 1 token");
-  eq(estimateTokensFromChars(40), 10, "40 chars equal 10 tokens");
+  eq(estimateTokensFromChars(1), 0, "1 ASCII char (0.3) rounds to 0 tokens");
+  eq(estimateTokensFromChars(2), 1, "2 ASCII chars (0.6) round up to 1 token");
+  eq(estimateTokensFromChars(4), 1, "4 ASCII chars (1.2) round to 1 token");
+  eq(estimateTokensFromChars(40), 12, "40 ASCII chars equal 12 tokens (0.3 tok/char)");
 
-  // Dual-fail self-check: parser must catch drifted or missing Go constants.
-  ok(parseGoCompactionCharsPerToken("compactionLiveCharsPerToken = 99") !== CHARS_PER_TOKEN, "dual-fail: drifted Go literal is detected");
-  eq(parseGoCompactionCharsPerToken("const unrelated = 4"), null, "dual-fail: missing Go literal returns null");
+  // Dual-density text estimation: Chinese vs old ÷4 and English non-regression.
+  eq(estimateTokensFromText(""), 0, "empty text returns 0");
+  eq(estimateTokensFromText("你好"), 1, "2 CJK chars (1.2) round to 1 token");
+  eq(estimateTokensFromText("你好，世界！"), 4, "6 CJK chars + fullwidth punct (3.6) round to 4 tokens (vs 2 under ÷4)");
+  const cn100 = "中".repeat(100);
+  const cn100Est = estimateTokensFromText(cn100);
+  const cn100Legacy = Math.round(cn100.length / 4);
+  eq(cn100Est, 60, "100 Chinese chars estimate 60 tokens (0.6 tok/char)");
+  ok(cn100Est > cn100Legacy * 2, `100 Chinese chars dual-density (${cn100Est}) is >2x legacy ÷4 (${cn100Legacy})`);
+
+  // Quantitative reconciliation against typical BPE ground truth:
+  // Chinese prose (~27 chars, real DeepSeek/o200k BPE ~17 tokens):
+  //   legacy ÷4 = 7 (-59% error), dual-density = 16 (-6% error).
+  const cnSample = "请帮我重构这个模块，确保前端和后端的估算口径完全一致。";
+  const cnDual = estimateTokensFromText(cnSample);
+  const cnLegacy = Math.round(cnSample.length / 4);
+  const cnActual = 17;
+  const cnDualRec = computeEstimateReconciliation(cnDual, cnActual)!;
+  const cnLegacyRec = computeEstimateReconciliation(cnLegacy, cnActual)!;
+  ok(
+    Math.abs(cnDualRec.deltaPercent) < Math.abs(cnLegacyRec.deltaPercent),
+    `Chinese prose error shrinks dramatically: dual-density ${cnDual} (${cnDualRec.deltaPercentText}) vs legacy ÷4 ${cnLegacy} (${cnLegacyRec.deltaPercentText}) against BPE ~${cnActual}`,
+  );
+
+  // Mixed Chinese + code (~52 chars, real BPE ~24 tokens):
+  const mixedSample = "修改 Composer.tsx 的 runMetrics 函数，把估算偏差降到最低。";
+  const mixedDual = estimateTokensFromText(mixedSample);
+  const mixedLegacy = Math.round(mixedSample.length / 4);
+  ok(mixedDual > mixedLegacy, `mixed CN+code estimate improves (${mixedDual} vs legacy ${mixedLegacy})`);
+
+  // Pure English prose / code non-regression: 0.3 tok/char stays close to real BPE (~0.25-0.32).
+  const enCode = 'export function estimateTokensFromText(text: string): number { return 0; }';
+  const enDual = estimateTokensFromText(enCode);
+  const enLegacy = Math.round(enCode.length / 4);
+  ok(enDual >= enLegacy && enDual <= Math.round(enCode.length * 0.35), `English code does not regress (${enDual} vs legacy ${enLegacy})`);
+
+  // Unrounded incremental chunk accumulation === one-shot estimation (zero per-chunk drift).
+  const streamText = "第一段中文输出，配合 TypeScript code snippet 与 JSON {\"key\":\"value\"}。";
+  let rawSum = 0;
+  for (const ch of streamText) {
+    rawSum += estimateRawTokensFromText(ch);
+  }
+  eq(roundEstimatedTokens(rawSum), estimateTokensFromText(streamText), "per-char unrounded accumulation matches one-shot full-text estimate");
+
+  // Surrogate pair (Extension B Han character U+20000) counted as 1 CJK code point, not 2 UTF-16 units.
+  const extB = "\u{20000}\u{20001}";
+  const extBCounts = countDualDensityChars(extB);
+  eq(extBCounts.cjkChars, 2, "CJK Extension B surrogate pairs count as 2 CJK code points");
+  eq(extBCounts.asciiChars, 0, "CJK Extension B surrogate pairs have 0 ASCII count");
+
+  // Dual-fail self-check: parsers must catch drifted or missing Go constants.
+  ok(parseGoFloatConst("compactionLiveASCIITokensPerChar = 0.99", "compactionLiveASCIITokensPerChar") !== ASCII_TOKENS_PER_CHAR, "dual-fail: drifted Go ASCII literal is detected");
+  eq(parseGoFloatConst("const unrelated = 0.3", "compactionLiveASCIITokensPerChar"), null, "dual-fail: missing Go ASCII literal returns null");
+  ok(parseGoFloatConst("compactionLiveCJKTokensPerChar = 0.99", "compactionLiveCJKTokensPerChar") !== CJK_TOKENS_PER_CHAR, "dual-fail: drifted Go CJK literal is detected");
+  eq(parseGoFloatConst("const unrelated = 0.6", "compactionLiveCJKTokensPerChar"), null, "dual-fail: missing Go CJK literal returns null");
 
   const goCompactLive = readFileSync(resolve(repoRoot, "internal/agent/compact_live.go"), "utf8");
-  const goRatio = parseGoCompactionCharsPerToken(goCompactLive);
-  eq(goRatio, CHARS_PER_TOKEN, "Go compactionLiveCharsPerToken matches frontend CHARS_PER_TOKEN");
-  ok(goCompactLive.includes("estimateLiveTokensFromRunes("), "Go compact_live.go routes conversion through estimateLiveTokensFromRunes");
+  const tsTokenEstimate = readFileSync(resolve(here, "../lib/tokenEstimate.ts"), "utf8");
+  const goASCII = parseGoFloatConst(goCompactLive, "compactionLiveASCIITokensPerChar");
+  const goCJK = parseGoFloatConst(goCompactLive, "compactionLiveCJKTokensPerChar");
+  eq(goASCII, ASCII_TOKENS_PER_CHAR, "Go compactionLiveASCIITokensPerChar matches frontend ASCII_TOKENS_PER_CHAR");
+  eq(goCJK, CJK_TOKENS_PER_CHAR, "Go compactionLiveCJKTokensPerChar matches frontend CJK_TOKENS_PER_CHAR");
+  ok(goCompactLive.includes("estimateLiveTokensFromCounts("), "Go compact_live.go routes conversion through estimateLiveTokensFromCounts");
+
+  const tsRanges = extractCJKRangeHexLiterals(tsTokenEstimate, "export function isCJKCodePoint(");
+  const goRanges = extractCJKRangeHexLiterals(goCompactLive, "func isCJKCodePoint(");
+  ok(tsRanges.length > 0 && tsRanges === goRanges, `Go and TS isCJKCodePoint Unicode ranges match (${tsRanges})`);
 
   const composerSrc = readFileSync(resolve(here, "../components/Composer.tsx"), "utf8");
   const controllerSrc = readFileSync(resolve(here, "../lib/useController.ts"), "utf8");
-  ok(composerSrc.includes("estimateTokensFromChars("), "Composer.tsx consumes estimateTokensFromChars SSOT");
+  ok(composerSrc.includes("estimateRawTokensFromText("), "Composer.tsx consumes dual-density estimateRawTokensFromText SSOT");
+  ok(composerSrc.includes('title={t("composer.runStripEstimateHint")}'), "Composer.tsx surfaces runStripEstimateHint tooltip on run-strip metrics");
   ok(!/Math\.round\([^)]*\/\s*4\s*\)/.test(composerSrc), "Composer.tsx has no bare inline `/ 4` estimate");
-  ok(controllerSrc.includes("estimateTokensFromChars("), "useController.ts consumes estimateTokensFromChars SSOT");
+  ok(controllerSrc.includes("estimateRawTokensFromText("), "useController.ts consumes dual-density estimateRawTokensFromText SSOT");
   ok(!/Math\.round\([^)]*\/\s*4\s*\)/.test(controllerSrc), "useController.ts has no bare inline `/ 4` estimate");
 }
 
@@ -175,9 +255,9 @@ function parseGoCompactionCharsPerToken(src: string): number | null {
 // ── 5. Three-locale copy alignment ("估算 vs 实际") ──────────────────────────
 {
   process.stdout.write("i18n: unified estimate-vs-actual copy across en / zh / zh-TW\n");
-  ok(en["composer.runStripEstimateHint"].includes("~") && /estimate/i.test(en["composer.runStripEstimateHint"]) && /actual/i.test(en["composer.runStripEstimateHint"]), "en runStripEstimateHint states ~ estimate vs actual");
-  ok(zh["composer.runStripEstimateHint"].includes("~") && zh["composer.runStripEstimateHint"].includes("估算") && zh["composer.runStripEstimateHint"].includes("实际") && !zh["composer.runStripEstimateHint"].includes("精确值"), "zh runStripEstimateHint uses 估算 vs 实际 (no 精确值 mix-up)");
-  ok(zhTW["composer.runStripEstimateHint"].includes("~") && zhTW["composer.runStripEstimateHint"].includes("估算") && zhTW["composer.runStripEstimateHint"].includes("實際") && !zhTW["composer.runStripEstimateHint"].includes("精確值"), "zh-TW runStripEstimateHint uses 估算 vs 實際 (no 精確值 mix-up)");
+  ok(en["composer.runStripEstimateHint"].includes("~") && /estimate/i.test(en["composer.runStripEstimateHint"]) && /actual/i.test(en["composer.runStripEstimateHint"]) && /tool/i.test(en["composer.runStripEstimateHint"]), "en runStripEstimateHint states ~ estimate, tool-call deviation, and actual calibration");
+  ok(zh["composer.runStripEstimateHint"].includes("~") && zh["composer.runStripEstimateHint"].includes("估算") && zh["composer.runStripEstimateHint"].includes("实际") && zh["composer.runStripEstimateHint"].includes("工具") && !zh["composer.runStripEstimateHint"].includes("精确值"), "zh runStripEstimateHint uses 估算 vs 实际 and notes tool-call template deviation (no 精确值 mix-up)");
+  ok(zhTW["composer.runStripEstimateHint"].includes("~") && zhTW["composer.runStripEstimateHint"].includes("估算") && zhTW["composer.runStripEstimateHint"].includes("實際") && zhTW["composer.runStripEstimateHint"].includes("工具") && !zhTW["composer.runStripEstimateHint"].includes("精確值"), "zh-TW runStripEstimateHint uses 估算 vs 實際 and notes tool-call template deviation (no 精確值 mix-up)");
 
   ok(en["status.tpsTitle"].includes("~") && /actual/i.test(en["status.tpsTitle"]) && /estimated/i.test(en["status.tpsTitle"]), "en status.tpsTitle explains actual vs ~ estimated");
   ok(zh["status.tpsTitle"].includes("~") && zh["status.tpsTitle"].includes("实际") && zh["status.tpsTitle"].includes("估算"), "zh status.tpsTitle explains 实际 vs ~ 估算");

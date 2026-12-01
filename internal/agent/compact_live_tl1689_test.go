@@ -43,17 +43,17 @@ func TestCompactionLiveSealFrame(t *testing.T) {
 	if m.addOutput("abcdef") {
 		t.Fatal("chunk inside the interval must stay throttled")
 	}
-	// Seal bypasses BOTH gates: 2 tokens over 0.2s → 10 tok/s on the final
-	// frame — the figure the card would otherwise never show.
+	// Seal bypasses BOTH gates: 10 ASCII × 0.3 = 3 tokens over 0.2s → 15 tok/s
+	// on the final frame — the figure the card would otherwise never show.
 	r, ok := m.sealReadout()
 	if !ok {
 		t.Fatal("seal must report the final readout while the pass is active")
 	}
-	if r.Tokens != 2 {
-		t.Fatalf("seal tokens = %d, want 2 (10 runes ÷ 4)", r.Tokens)
+	if r.Tokens != 3 {
+		t.Fatalf("seal tokens = %d, want 3 (10 ASCII × 0.3)", r.Tokens)
 	}
-	if r.TokensPerSec != 10 {
-		t.Fatalf("seal tps = %d, want 10 (2 tokens / 0.2s — 500ms floor does not apply)", r.TokensPerSec)
+	if r.TokensPerSec != 15 {
+		t.Fatalf("seal tps = %d, want 15 (3 tokens / 0.2s — 500ms floor does not apply)", r.TokensPerSec)
 	}
 	if r.Pass != 1 {
 		t.Fatalf("seal pass = %d, want 1", r.Pass)
@@ -82,7 +82,7 @@ func TestCompactionLiveSealFrame(t *testing.T) {
 // and carries the pass's final token estimate, even though every chunk after
 // the first was interval-throttled (buffered burst fixture).
 func TestCompactSealFrameCarriesFinalReadout(t *testing.T) {
-	prov := &chunkSpamProvider{chunks: 300, text: "compact digest slice "} // 21 runes ×300 → 1575 tokens
+	prov := &chunkSpamProvider{chunks: 300, text: "compact digest slice "} // 21 ASCII ×300 ×0.3 → 1890 tokens
 	sess := longASCIISession(6)
 	var mu sync.Mutex
 	var progress []event.Compaction

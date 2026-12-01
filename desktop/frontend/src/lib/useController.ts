@@ -43,8 +43,12 @@ import { recordFrontendDiagnostic } from "./frontendDiagnosticBridge";
 import { setDraftRewriteTraceSink } from "./draftRewriteTraceBridge";
 import { uiPerfTracker } from "./uiPerf";
 import { getLocale, t } from "./i18n";
-// tl1911 唯一真相源：显示读数族的 chars→tokens 折算只经此入口（禁裸 `/ 4`）。
-import { estimateTokensFromChars } from "./tokenEstimate";
+// tl1911/tl1913 唯一真相源：显示读数族的双密度估算只经此入口（禁裸 `/ 4`）。
+import {
+  estimateRawTokensFromChars,
+  estimateRawTokensFromText,
+  roundEstimatedTokens,
+} from "./tokenEstimate";
 import {
   appendNoticeItem,
   deliveryReadinessDetail,
@@ -626,9 +630,15 @@ export interface State extends ReadStatusHost {
   // current turn. ReasoningTokens is a subset of CompletionTokens.
   turnOutputTokens: number;
   turnOutputChars: number;
+  // Unrounded dual-density token estimate accumulated across the current turn
+  // (tl1913: ASCII 0.3 / CJK 0.6) so multi-request turns without usage preserve
+  // fractional accuracy across chunks and round once on display/settlement.
+  turnOutputEst: number;
   // Live text/reasoning characters already covered by the accumulated usage.
   // This lets the composer estimate only the in-flight provider request.
   turnOutputCharsAtUsage: number;
+  // Dual-density unrounded token estimate of live text/reasoning at last usage.
+  turnOutputEstAtUsage: number;
   // True when any output-token count in the current turn is estimated.
   turnOutputEstimated: boolean;
   // Active provider-output intervals for the current turn. Tool execution and
@@ -785,7 +795,9 @@ export const initialState: State = {
   turnDoneAt: 0,
   turnOutputTokens: 0,
   turnOutputChars: 0,
+  turnOutputEst: 0,
   turnOutputCharsAtUsage: 0,
+  turnOutputEstAtUsage: 0,
   turnOutputEstimated: false,
   turnModelActiveMs: 0,
   turnWaitAccumMs: 0,
@@ -1475,7 +1487,13 @@ function applyDeltaSegments(s: State, segments: StreamSegment[]): State {
   const base = active.live?.id === id ? active.live : { id, text: "", reasoning: "", reasoningComplete: false };
   const now = Date.now();
   const deltaChars = segments.reduce((total, segment) => total + segment.delta.length, 0);
-  const next = { ...active, live: applyLiveSegments(base, segments, now), turnOutputChars: active.turnOutputChars + deltaChars };
+  const deltaEst = segments.reduce((total, segment) => total + estimateRawTokensFromText(segment.delta), 0);
+  const next = {
+    ...active,
+    live: applyLiveSegments(base, segments, now),
+    turnOutputChars: active.turnOutputChars + deltaChars,
+    turnOutputEst: active.turnOutputEst + deltaEst,
+  };
   return deltaChars > 0 ? beginTurnModelActivity(next, now) : next;
 }
 
@@ -1529,7 +1547,7 @@ function endPromptWaitIfIdle(s: State, now = Date.now()): State {
   return endPromptWait(s, now);
 }
 
-function resetTurnTiming(now = Date.now()): Pick<State, "turnStartAt" | "turnDoneAt" | "turnWaitAccumMs" | "promptWaitStartedAt" | "turnTokens" | "turnTotalTokens" | "turnInputTokens" | "turnOutputTokens" | "turnOutputChars" | "turnOutputCharsAtUsage" | "turnOutputEstimated" | "turnModelActiveAt" | "turnModelActiveMs" | "turnCost" | "turnRateBand" | "turnArgChars" | "pendingRequestModelMs"> {
+function resetTurnTiming(now = Date.now()): Pick<State, "turnStartAt" | "turnDoneAt" | "turnWaitAccumMs" | "promptWaitStartedAt" | "turnTokens" | "turnTotalTokens" | "turnInputTokens" | "turnOutputTokens" | "turnOutputChars" | "turnOutputEst" | "turnOutputCharsAtUsage" | "turnOutputEstAtUsage" | "turnOutputEstimated" | "turnModelActiveAt" | "turnModelActiveMs" | "turnCost" | "turnRateBand" | "turnArgChars" | "pendingRequestModelMs"> {
   return {
     turnStartAt: now,
     turnDoneAt: 0,
@@ -1540,7 +1558,9 @@ function resetTurnTiming(now = Date.now()): Pick<State, "turnStartAt" | "turnDon
     turnInputTokens: 0,
     turnOutputTokens: 0,
     turnOutputChars: 0,
+    turnOutputEst: 0,
     turnOutputCharsAtUsage: 0,
+    turnOutputEstAtUsage: 0,
     turnOutputEstimated: false,
     turnModelActiveAt: undefined,
     turnModelActiveMs: 0, pendingRequestModelMs: undefined,
@@ -1571,11 +1591,12 @@ function endTurnModelActivity(s: State, now = Date.now(), stashForUsage = false)
 function snapshotCompletedTurnTelemetry(s: State, now = Date.now()): State {
   if (!s.turnStartAt || s.turnDoneAt > 0) return s;
   const settled = endPromptWait(endTurnModelActivity(s, now), now);
-  const liveChars = (settled.live?.text.length ?? 0) + (settled.live?.reasoning.length ?? 0);
-  const inFlightChars = settled.turnOutputTokens > 0
-    ? Math.max(0, liveChars - settled.turnOutputCharsAtUsage) + settled.turnArgChars
-    : settled.turnOutputChars + settled.turnArgChars;
-  const estimatedInFlightTokens = estimateTokensFromChars(inFlightChars);
+  const liveEst = estimateRawTokensFromText(settled.live?.text ?? "")
+    + estimateRawTokensFromText(settled.live?.reasoning ?? "");
+  const inFlightEst = settled.turnOutputTokens > 0
+    ? Math.max(0, liveEst - settled.turnOutputEstAtUsage) + estimateRawTokensFromChars(settled.turnArgChars)
+    : settled.turnOutputEst + estimateRawTokensFromChars(settled.turnArgChars);
+  const estimatedInFlightTokens = roundEstimatedTokens(inFlightEst);
   return {
     ...settled,
     turnDoneAt: now,
@@ -2076,7 +2097,7 @@ function applyEvent(s: State, e: WireEvent, preserveToolPayloads = false): State
           existingAssistant && existingAssistant.text.trim() === "" && existingAssistant.reasoning.trim() === "" && !keepEmpty
             ? s.items.filter((it) => !(it.kind === "assistant" && it.id === existingAssistant.id))
             : s.items;
-        return { ...endTurnModelActivity(s, Date.now(), true), items, live: undefined, currentAssistant: undefined, turnOutputCharsAtUsage: 0 };
+        return { ...endTurnModelActivity(s, Date.now(), true), items, live: undefined, currentAssistant: undefined, turnOutputCharsAtUsage: 0, turnOutputEstAtUsage: 0 };
       }
       const now = Date.now();
       const settled = endTurnModelActivity(s, now, true);
@@ -2091,12 +2112,19 @@ function applyEvent(s: State, e: WireEvent, preserveToolPayloads = false): State
         const items = existingAssistant && existingAssistant.id !== redelivered.id
           ? settled.items.filter((it) => !(it.kind === "assistant" && it.id === existingAssistant.id))
           : settled.items;
-        return { ...settled, items, live: undefined, currentAssistant: undefined, turnOutputCharsAtUsage: 0 };
+        return { ...settled, items, live: undefined, currentAssistant: undefined, turnOutputCharsAtUsage: 0, turnOutputEstAtUsage: 0 };
       }
       const active = ensureAssistant(settled);
       const id = active.currentAssistant!;
       const streamedChars = active.live?.id === id ? active.live.text.length + active.live.reasoning.length : 0;
       const turnOutputChars = Math.max(0, settled.turnOutputChars - streamedChars + text.length + reasoning.length);
+      const streamedEst = active.live?.id === id
+        ? estimateRawTokensFromText(active.live.text) + estimateRawTokensFromText(active.live.reasoning)
+        : 0;
+      const turnOutputEst = Math.max(
+        0,
+        settled.turnOutputEst - streamedEst + estimateRawTokensFromText(text) + estimateRawTokensFromText(reasoning),
+      );
       const completedLive = active.live?.id === id ? completeLiveReasoning({ ...active.live, text, reasoning }, now) : undefined;
       const reasoningDurationMs = liveReasoningDurationMs(completedLive);
       const workDurationMs = currentTurnDurationMs(settled, now);
@@ -2117,7 +2145,7 @@ function applyEvent(s: State, e: WireEvent, preserveToolPayloads = false): State
             })()
           : it,
       );
-      return { ...active, items: next, live: undefined, currentAssistant: undefined, turnOutputChars, turnOutputCharsAtUsage: 0 };
+      return { ...active, items: next, live: undefined, currentAssistant: undefined, turnOutputChars, turnOutputEst, turnOutputCharsAtUsage: 0, turnOutputEstAtUsage: 0 };
     }
     case "tool_dispatch": {
       const t = e.tool;
@@ -2299,6 +2327,9 @@ function applyEvent(s: State, e: WireEvent, preserveToolPayloads = false): State
       const turnOutputCharsAtUsage = updateContextGauge
         ? (settled.live?.text.length ?? 0) + (settled.live?.reasoning.length ?? 0)
         : settled.turnOutputCharsAtUsage;
+      const turnOutputEstAtUsage = updateContextGauge
+        ? estimateRawTokensFromText(settled.live?.text ?? "") + estimateRawTokensFromText(settled.live?.reasoning ?? "")
+        : settled.turnOutputEstAtUsage;
       const turnOutputEstimated = updateContextGauge
         ? settled.turnOutputEstimated || Boolean(e.usage?.estimated)
         : settled.turnOutputEstimated;
@@ -2313,7 +2344,7 @@ function applyEvent(s: State, e: WireEvent, preserveToolPayloads = false): State
       const usage = updateContextGauge ? e.usage : settled.usage;
       // The completed round's usage now accounts for the streamed tool-call
       // arguments, so drop the live estimate rather than double-count it.
-      return { ...settled, usage, context: { ...settled.context, sessionTokens }, turnTokens, turnInputTokens, turnOutputTokens, turnOutputCharsAtUsage, turnOutputEstimated, turnTotalTokens, turnCost, turnRateBand, turnArgChars: updateContextGauge ? 0 : settled.turnArgChars, sessionTokens, sessionCost, sessionCurrency, usageSeq: settled.usageSeq + 1, lastRequestTps, pendingRequestModelMs: updateContextGauge ? undefined : settled.pendingRequestModelMs };
+      return { ...settled, usage, context: { ...settled.context, sessionTokens }, turnTokens, turnInputTokens, turnOutputTokens, turnOutputCharsAtUsage, turnOutputEstAtUsage, turnOutputEstimated, turnTotalTokens, turnCost, turnRateBand, turnArgChars: updateContextGauge ? 0 : settled.turnArgChars, sessionTokens, sessionCost, sessionCurrency, usageSeq: settled.usageSeq + 1, lastRequestTps, pendingRequestModelMs: updateContextGauge ? undefined : settled.pendingRequestModelMs };
     }
     case "read_status":
       return applyReadStatusEvent(s, e);

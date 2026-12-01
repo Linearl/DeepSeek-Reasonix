@@ -509,6 +509,18 @@ function ev(s: typeof initialState, e: WireEvent) {
     eq(s.lastTurnOutputTokens, 1, "idle reconciliation snapshots fallback output telemetry");
     eq(s.lastTurnModelMs, 1_000, "idle reconciliation closes the active provider interval");
     eq(s.lastTurnOutputEstimated, true, "idle reconciliation preserves the estimated marker");
+
+    // tl1913: Chinese fallback settlement uses CJK density (0.6 tok/char),
+    // not legacy ÷4 (10 Chinese chars -> 6 tokens, not 3).
+    now = 25_000;
+    s = ev({ ...initialState }, { kind: "turn_started" } as WireEvent);
+    now = 25_100;
+    s = ev(s, { kind: "text", text: "你好世界测试" } as WireEvent);
+    s = ev(s, { kind: "text", text: "中文估算" } as WireEvent);
+    now = 26_100;
+    s = ev(s, { kind: "turn_done" } as WireEvent);
+    eq(s.lastTurnOutputTokens, 6, "Chinese fallback settlement uses dual-density 0.6 tok/char across chunks (10 CJK -> 6 tokens)");
+    eq(s.lastTurnOutputEstimated, true, "Chinese fallback settlement preserves estimated marker");
   } finally {
     Date.now = originalNow;
   }

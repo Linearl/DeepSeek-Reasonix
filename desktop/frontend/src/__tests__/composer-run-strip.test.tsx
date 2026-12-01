@@ -515,9 +515,11 @@ console.log("\ncomposer run strip");
 }
 
 // Streaming TPS combines completed usage with only the current request's live
-// character estimate, and divides by provider-output time rather than turn age.
+// dual-density estimate (ASCII 0.3 / CJK 0.6), and divides by provider-output
+// time rather than turn age.
 {
   const dom = installDom();
+  // 40 ASCII chars × 0.3 = 12 estimated tokens -> liveTokens = 8+12 = 20, outTok = 10+12 = 22 -> 11 tok/s over 2s.
   const live = { id: "assistant-1", text: "x".repeat(40), reasoning: "", reasoningComplete: false };
   const { root } = await renderComposer({
     running: true,
@@ -534,11 +536,43 @@ console.log("\ncomposer run strip");
   });
 
   const ticker = await readRunMetrics();
-  ok(ticker.includes("~10 tokens/s"), "streaming TPS carries ~ prefix and uses provider-output time instead of full turn age");
-  ok(ticker.includes("~18 tokens"), "streaming token total carries ~ prefix and adds the current request estimate to completed usage");
-  const stripMetrics = document.querySelector(".composer-run-strip__metrics")?.textContent ?? "";
-  ok(stripMetrics.includes("~10 tokens/s"), "running strip shows the ~-marked throughput reading inline");
-  ok(stripMetrics.includes("~18 tokens"), "running strip shows the ~-marked token total inline");
+  ok(ticker.includes("~11 tokens/s"), `streaming ASCII TPS carries ~ prefix and uses dual-density 0.3 (got "${ticker}")`);
+  ok(ticker.includes("~20 tokens"), `streaming ASCII token total carries ~ prefix and adds 40*0.3=12 to completed usage 8 (got "${ticker}")`);
+  const stripMetricsEl = document.querySelector(".composer-run-strip__metrics");
+  const stripMetrics = stripMetricsEl?.textContent ?? "";
+  ok(stripMetrics.includes("~11 tokens/s"), "running strip shows the ~-marked throughput reading inline");
+  ok(stripMetrics.includes("~20 tokens"), "running strip shows the ~-marked token total inline");
+  ok((stripMetricsEl?.getAttribute("title") ?? "").length > 0, "running strip metrics carries estimate/tool-deviation tooltip");
+
+  await act(async () => {
+    root.unmount();
+  });
+  dom.window.close();
+}
+
+// tl1913: Chinese streaming text uses CJK density (0.6 tok/char) instead of
+// legacy ÷4 (0.25 tok/char) — 40 Hanzi estimate 24 tokens (not 10).
+{
+  const dom = installDom();
+  const liveCN = { id: "assistant-cn", text: "汉".repeat(40), reasoning: "", reasoningComplete: false };
+  const { root } = await renderComposer({
+    running: true,
+    tabId: "tab-tps-cn",
+    turnStartAt: Date.now() - 60_000,
+    turnTokens: 8,
+    turnOutputTokens: 10,
+    turnOutputCharsAtUsage: 0,
+    turnModelActiveMs: 2_000,
+    liveStore: {
+      subscribe: () => () => {},
+      getSnapshot: () => liveCN,
+    },
+  });
+
+  const ticker = await readRunMetrics();
+  // 40 CJK × 0.6 = 24 -> liveTokens = 8+24 = 32, outTok = 10+24 = 34 -> 17 tok/s over 2s.
+  ok(ticker.includes("~17 tokens/s"), `streaming CJK TPS uses 0.6 tok/char density (got "${ticker}")`);
+  ok(ticker.includes("~32 tokens"), `streaming CJK token total adds 40*0.6=24 to completed usage 8 (got "${ticker}")`);
 
   await act(async () => {
     root.unmount();
