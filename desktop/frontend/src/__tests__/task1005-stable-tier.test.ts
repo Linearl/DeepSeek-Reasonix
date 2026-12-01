@@ -98,14 +98,17 @@ console.log("\ntask 1005 lab stable tier (batch-1 transfer + locked display + de
   ok(four.every((id) => !suggestEnable(EXPERIMENT_FEATURE_TIERS[id], false) && !suggestEnable(EXPERIMENT_FEATURE_TIERS[id], true)),
     "stable never suggests (off and on both constructed)");
   // tl1741：Go 表条目退役——autopilot/sessionCollab/runtimeReuse 三条 stable
-  // 行出表（撤开关），fullAccess 行保留；LabTierStable 枚举保留。
+  // 行出表（撤开关），fullAccess 行保留；tl1901（用户 20261130 四拍 / 宪法
+  // 判据 D13）：cdpDebugPort 开关恢复并回归 Go 表 stable 行（归「本地服务」
+  // 页，不进实验室）；LabTierStable 枚举保留。
   const goRender = readRepo("internal/config/render.go");
   ok(!goRender.includes('{"autopilot", LabTierStable,') &&
      !goRender.includes('{"sessionCollab", LabTierStable,') &&
      goRender.includes('{"fullAccess", LabTierStable,') &&
+     goRender.includes('{"cdpDebugPort", LabTierStable,') &&
      !goRender.includes('{"runtimeReuse", LabTierStable,') &&
      goRender.includes('LabTierStable      LabTier = "stable"'),
-    "Go labFeatureTiers retires three stable rows and keeps fullAccess (tl1741)");
+    "Go labFeatureTiers retires three stable rows and keeps fullAccess + restored cdpDebugPort (tl1741 + tl1901)");
   // tl1741 打回返修（20261122 用户裁定「stable 清主选项、子选项保留配置」）：
   // 布局数据（yaml+默认）重新承载四项卡体（无主开关形态），Go 表退役面不回
   // （三键出表维持）——卡片展示面与撤开关语义并存。

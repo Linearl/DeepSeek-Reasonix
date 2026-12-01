@@ -284,12 +284,13 @@ console.log("\ntask 562 lab three-tier badges");
   // tl1718：composerToolsFold 两侧共享入表——70→71。
   // tl1772：decisionPatternsLayered 两侧共享入表——71→72。tl1787 续作：
   // prepairAutosplice 两侧共享入表——72→73（并集解 20261124）。tl1817：
-  // mimoTts 两侧共享入表——73→74。
+  // mimoTts 两侧共享入表——73→74。tl1855：startupSplash 条目随撤开关退役
+  // ——74→73。tl1901（用户 20261130 四拍）：cdpDebugPort 开关恢复入 Go 表
+  // ——73→74（恢复形：stable 条目回归，键 experimental_cdp_debug_port）。
   // tl1844 换代：原快照钉「恰 74 条」跨语言登记窗口每件必跟 → 下界棘轮（811/
   // task705「计数不倒退」先例）：跌破即 Go 注册表解析丢条目（③ goOnly/feOnly
   // 精确清单同红双保险）；有意的退役批次在退役 commit 内随件下调本下界。
-  // tl1855：startupSplash 条目随撤开关退役——74→73。
-  ok(Object.keys(goTiers).length >= 73, `Go registry parses to >= 73 entries (tl1844 ratchet, exact 73 @ tl1855; got ${Object.keys(goTiers).length})`);
+  ok(Object.keys(goTiers).length >= 74, `Go registry parses to >= 74 entries (tl1844 ratchet, exact 74 @ tl1901; got ${Object.keys(goTiers).length})`);
 
   const feIds = Object.keys(EXPERIMENT_FEATURE_TIERS).sort();
   const goIds = Object.keys(goTiers).sort();
@@ -321,7 +322,9 @@ console.log("\ntask 562 lab three-tier badges");
   // id 出 feOnly——两侧注册表同步退役，清单 27→25。随件收口预存红：tl1835
   // goalTokenBudgetM 入注册表时本清单漏跟（goal_token_budget 为裸 token 键、
   // Go 渲染表无条目，本属 feOnly——992 漏同步 drift 收口同款）。
-  ok(JSON.stringify(feOnly) === JSON.stringify(["autopilot", "cdpDebugPort", "coldCacheCompact", "collabHub", "fallbackModel", "gcPercent", "glmPlanUsage", "goalTokenBudgetM", "heartbeatRotation", "idleReleaseMinutes", "inputSelection", "interactionPresentation", "logManagement", "opencodeGoUsage", "resourceGovernance", "runtimeObservability", "searchHistory", "sessionCollab", "sessionStorage", "sessionTaskPanels", "smartAutomation", "tabManagement", "usageMonitoring", "viewLayout", "workflowPanel", "workflowTemplates"]),
+  // tl1901：cdpDebugPort 出 feOnly——开关恢复，Go 表 stable 条目回归（两侧
+  // 共享），清单 25→24。
+  ok(JSON.stringify(feOnly) === JSON.stringify(["autopilot", "coldCacheCompact", "collabHub", "fallbackModel", "gcPercent", "glmPlanUsage", "goalTokenBudgetM", "heartbeatRotation", "idleReleaseMinutes", "inputSelection", "interactionPresentation", "logManagement", "opencodeGoUsage", "resourceGovernance", "runtimeObservability", "searchHistory", "sessionCollab", "sessionStorage", "sessionTaskPanels", "smartAutomation", "tabManagement", "usageMonitoring", "viewLayout", "workflowPanel", "workflowTemplates"]),
     `frontend-only ids are exactly the display/json-bridge/container exemptions (got ${JSON.stringify(feOnly)})`);
   let mismatch = 0;
   for (const id of feIds) {
@@ -382,8 +385,10 @@ console.log("\ntask 562 lab three-tier badges");
   // tl1844 换代：原快照钉「恰 70 成员」布局登记窗口每件必跟 → 下界棘轮（同
   // ③ Go 条目钉口径）：跌破即有卡成员行被删（有意退役批次随件下调）；成员
   // ⊆ 注册表由下方 covered 自洽断言把守。tl1855：startupSplash/runtimeReuse
-  // 两成员行下架 + acpListen 行移组本地服务页——70→67。
-  ok(members.length >= 67, `merged cards carry >= 67 member features (tl1844 ratchet, exact 67 @ tl1855; got ${members.length})`);  ok(members.every((id) => isTierFeatureId(id)), "every merged member is a registered 表A feature");
+  // 两成员行下架 + acpListen 行移组本地服务页——70→67。tl1901：cdpDebugPort
+  // 成员行随开关恢复移出实验室（归「本地服务」页）——devDebug 卡成员 2→1，
+  // 67→66。
+  ok(members.length >= 66, `merged cards carry >= 66 member features (tl1844 ratchet, exact 66 @ tl1901; got ${members.length})`);  ok(members.every((id) => isTierFeatureId(id)), "every merged member is a registered 表A feature");
   const covered = new Set([...members, ...Object.keys(EXPERIMENT_FEATURE_TIERS).filter((id) => !members.includes(id as TierFeatureId))]);
   // 任务 782 三容器 → 56；任务 783 用量监测容器+子项 → 58；任务 815
   // 登记窗口收口（sidebarHover×2 + editEvidenceRelaxed + homePointer 计入）
@@ -485,9 +490,10 @@ console.log("\ntask 562 lab three-tier badges");
   ok(JSON.stringify(railTiersForDefault("sessionTaskPanels")) === JSON.stringify(["stable", "recommended"]) && agg("sessionTaskPanels") === "stable",
     `sessionTaskPanels: tl1741r2 input [稳定,推荐] aggregates to the single 稳定 badge (got ${JSON.stringify(railTiersForDefault("sessionTaskPanels"))})`);
   // tl1487 五组 → tl1741r2：cdpDebugPort 成员行（稳定展示行）回归——devDebug
-  // 聚合输入 [稳定, 未稳定] → 卡头单枚 稳定。
-  ok(JSON.stringify(railTiersForDefault("devDebug")) === JSON.stringify(["stable", "unstable"]) && agg("devDebug") === "stable",
-    `devDebug: tl1741r2 input [稳定,未稳定] aggregates to the single 稳定 badge (got ${JSON.stringify(railTiersForDefault("devDebug"))})`);
+  // 聚合输入 [稳定, 未稳定] → 卡头单枚 稳定。tl1901：cdpDebugPort 行随开关
+  // 恢复移出实验室（归「本地服务」页）——聚合输入只剩 [未稳定] → 单枚 未稳定。
+  ok(JSON.stringify(railTiersForDefault("devDebug")) === JSON.stringify(["unstable"]) && agg("devDebug") === "unstable",
+    `devDebug: tl1901 input [未稳定] aggregates to the single 未稳定 badge (got ${JSON.stringify(railTiersForDefault("devDebug"))})`);
   // 任务 782：界面组三张合并卡逐卡钉聚合终值——容器徽章 = 成员最高档
   // （searchHistory 三成员 tl1487 二组⑥ 后全推荐 → 推荐；inputSelection
   // 全可选成员 → 可选）。
@@ -558,20 +564,24 @@ console.log("\ntask 562 lab three-tier badges");
     // 宿主）随方案A 退役，卡徽章由 rail 聚合面承载（labEntryBadgeTier）。
     // acpListen=tl1855 豁免：行移组「本地服务」页（设置面板常规 tab，
     // LocalServerPage 承接，下方专属断言把守徽章——opencodeGoUsage 卡先例）。
+    // cdpDebugPort=tl1901 豁免：开关恢复随行移组「本地服务」页（ACP 行下方，
+    // 同 acpListen 口径——下方 LocalServerPage 徽章断言把守）。
     // resourceGovernance=tl1855 豁免：卡头聚合说明行随件③①下架（组头已
     // 表达），卡徽章由 rail 聚合面承载（safetyCostControl 同款豁免）。
     // tl1746 phase 2 豁免：tasklistTools 与 tasklistPanel 同族
     // 专用开关行（ExperimentalLabSection 显式 SettingsField，非 labLabel 包装）。
     if (["opencodeGoUsage", "modelCapabilityFilter", "logManagement",
-         "tasklistPanel", "tasklistTools", "safetyCostControl", "acpListen", "resourceGovernance"].includes(id)) continue;
+         "tasklistPanel", "tasklistTools", "safetyCostControl", "acpListen", "cdpDebugPort", "resourceGovernance"].includes(id)) continue;
     if (!wrapped.has(id)) missing.push(id);
 
   }
   ok(missing.length === 0, `pane labels wrap every non-card id in SettingsPanel + the usage card covers opencodeGoUsage (missing: ${JSON.stringify(missing)})`);
   // tl1855：acpListen 徽章随「本地服务」页自带（opencodeGoUsage 卡同款契约
-  // ——TierBadge 直读注册表，两视图同源）。
+  // ——TierBadge 直读注册表，两视图同源）。tl1901：cdpDebugPort 徽章随行
+  // 移组同页同契约。
   const localServerPage = readFileSync(fileURLToPath(new URL("../components/LocalServerPage.tsx", import.meta.url)), "utf8");
   ok(localServerPage.includes("EXPERIMENT_FEATURE_TIERS.acpListen"), "local services page badges the resident ACP listener (tl1855)");
+  ok(localServerPage.includes("EXPERIMENT_FEATURE_TIERS.cdpDebugPort"), "local services page badges the CDP debug port (tl1901)");
   // 任务 774：rail 行渲染单枚聚合徽章（features 表预解析 badgeTier），
   // 多枚 .map 渲染必须消失——卡头不再出现两枚档位徽章。
   ok(panel.includes("badgeTier: labEntryBadgeTier(labLayoutResolved.layout, entry.id)"),

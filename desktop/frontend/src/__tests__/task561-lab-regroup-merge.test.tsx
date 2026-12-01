@@ -236,10 +236,10 @@ const families: Array<{ id: string; endMarker: string; members: Array<{ label: s
   ] },
   // tl-1048：zcodeTaskBus pane 随 8787 任务总线退役——devDebug 的 endMarker
   // 随迁到物理下一个卡（旧 marker 不存在会让 cardSlice 返回空、测试假红/假
-  // 绿）。tl1741 返修：cdpDebugPort 成员行回归为无开关展示行（主键退役）——
-  // field 断言改钉展示行 hint，负钉 setter 不回归（见 M8 撤开关清单）。
+  // 绿）。tl1741 返修：cdpDebugPort 成员行回归为无开关展示行（主键退役）。
+  // tl1901：cdpDebugPort 行随开关恢复移出实验室（归「本地服务」页）——
+  // devDebug 卡只剩 lifecycleNoiseGate（撤开关负钉仍在 M8 清单）。
   { id: "devDebug", endMarker: '{selected === "toolOptimizations" && (', members: [
-    { label: "M5 cdpDebugPort (read-only row)", field: "settings.cdpDebugPortHint", setter: "" },
     { label: "M5 lifecycleNoiseGate", field: "s.experimentalLifecycleNoiseGate", setter: "app.SetExperimentalLifecycleNoiseGate(on)" },
   ] },
   // 任务 785：S1 常驻底座开关详情卡退役——endMarker 随迁到物理下一个卡

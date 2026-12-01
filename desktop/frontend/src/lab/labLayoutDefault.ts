@@ -529,9 +529,9 @@ export const LAB_LAYOUT_DEFAULT: StrictLabLayout = {
         {
           id: "devDebug",
           labelKey: "settings.devDebug",
-          // tl1901：cdpDebugPort 展示行随开关恢复移出实验室（归位「设置 →
-          // 本地服务」页 ACP 常驻监听下方，默认关 + stable 徽章——默认关的
-          // 开关不属实验室 stable 档「默认开+UI锁定」语义）。
+          // tl1901：CDP 展示行随开关恢复移出实验室（归位「设置 → 本地服务」
+          // 页 ACP 常驻监听下方，默认关 + stable 徽章——默认关的开关不属
+          // 实验室 stable 档「默认开+UI锁定」语义）。
           onKeys: ["experimentalLifecycleNoiseGate"],
           members: [
             { id: "lifecycleNoiseGate", labelKey: "settings.lifecycleNoiseGate", tier: "unstable" },
