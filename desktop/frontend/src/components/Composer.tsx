@@ -63,7 +63,11 @@ import {
   type StructuredInvocationSubmit,
 } from "../lib/invocationDisplay";
 import { formatTokens } from "../lib/format";
-import { estimateTokensFromChars } from "../lib/tokenEstimate";
+import {
+  estimateRawTokensFromChars,
+  estimateRawTokensFromText,
+  roundEstimatedTokens,
+} from "../lib/tokenEstimate";
 import type { CancelOutcome } from "../lib/inboxCancel";
 import type { JobView, BackgroundRuntimeView } from "../lib/types";
 import { CapsuleIndicator } from "./CapsulePanel";
@@ -712,6 +716,7 @@ export function Composer({
   turnTokens,
   turnOutputTokens,
   turnOutputCharsAtUsage,
+  turnOutputEstAtUsage,
   turnModelActiveAt,
   turnModelActiveMs = 0,
   liveStore,
@@ -881,10 +886,12 @@ export function Composer({
   lastTurnOutputEstimated?: boolean;
   // Live text+reasoning characters already covered by turnOutputTokens.
   turnOutputCharsAtUsage?: number;
+  // Dual-density unrounded token estimate already covered by turnOutputTokens (tl1913).
+  turnOutputEstAtUsage?: number;
   // Active provider-output time for the current turn; excludes tool gaps.
   turnModelActiveAt?: number;
   turnModelActiveMs?: number;
-  // Live-stream subscription for the character-count TPS fallback (chars ÷ 4)
+  // Live-stream subscription for the dual-density TPS fallback (ASCII 0.3 / CJK 0.6)
   // when the provider does not emit per-chunk usage events with token counts
   // during streaming. Subscribing here keeps text deltas off the main state
   // tree — only the composer re-renders, matching the controller's live-store
@@ -5567,18 +5574,20 @@ export function Composer({
     setShowPastChats(false);
     closeIntentMenu();
   }, [suspendedByDecision, closeIntentMenu]);
-  // Live text+reasoning character count for the run-strip TPS fallback. Reads
-  // through the live store's own subscription so stream deltas re-render only
+  // Live text+reasoning dual-density token estimate for the run-strip TPS fallback.
+  // Reads through the live store's own subscription so stream deltas re-render only
   // this component — the controller's bump path stays text-delta-free.
   const subscribeLiveText = useCallback(
     (cb: () => void) => liveStore?.subscribe(tabId, cb) ?? (() => {}),
     [liveStore, tabId],
   );
-  const liveTextChars = useSyncExternalStore(
+  const liveTextRawTokens = useSyncExternalStore(
     subscribeLiveText,
     () => {
       const live = liveStore?.getSnapshot(tabId);
-      return live ? live.text.length + live.reasoning.length : 0;
+      return live
+        ? estimateRawTokensFromText(live.text) + estimateRawTokensFromText(live.reasoning)
+        : 0;
     },
   );
   const liveModelActiveAt = useSyncExternalStore(
@@ -5620,9 +5629,17 @@ export function Composer({
         const usageTokens = turnTokens ?? 0;
         // Include streaming tool-call args in the estimate so TPS stays
         // meaningful while the model streams a write_file / long tool body.
-        const inFlightChars = Math.max(0, liveTextChars - (turnOutputCharsAtUsage ?? 0)) + (turnArgChars ?? 0);
-        // tl1911 唯一真相源：折算比只经 lib/tokenEstimate（禁裸 `/ 4`）。
-        const estimatedChars = !turnDoneAt ? estimateTokensFromChars(inFlightChars)
+        // Tool-call deviation caliber (tl1913): provider billing templates add
+        // ~40-60 tokens (1 tool) / ~70-80 tokens (2 tools) server-side; we count
+        // streamed arg chars without fabricating template overhead and disclose
+        // this in composer.runStripEstimateHint.
+        const usageEstBaseline = turnOutputEstAtUsage !== undefined
+          ? turnOutputEstAtUsage
+          : estimateRawTokensFromChars(turnOutputCharsAtUsage ?? 0);
+        const inFlightRawTokens = Math.max(0, liveTextRawTokens - usageEstBaseline)
+          + estimateRawTokensFromChars(turnArgChars ?? 0);
+        // tl1911/tl1913 唯一真相源：双密度折算只经 lib/tokenEstimate（禁裸 `/ 4`）。
+        const estimatedChars = !turnDoneAt ? roundEstimatedTokens(inFlightRawTokens)
           : Math.max(0, (lastTurnOutputTokens ?? turnOutputTokens ?? 0) - (turnOutputTokens ?? 0));
         const liveTokens = usageTokens + estimatedChars;
         const outTok: number = (turnOutputTokens ?? 0) + estimatedChars;
@@ -6357,7 +6374,7 @@ export function Composer({
               </button>
             )}
             <div className="composer-run-strip__detail" hidden={!runStripExpanded}>
-              {runMetrics && (runMetrics.tps || runMetrics.tokens) && <span className="composer-run-strip__metrics">{`${runMetrics.elapsed}${runMetrics.tokens ? ` · ${runMetrics.tokens}` : ""}${runMetrics.tps ? ` · ${runMetrics.tps}` : ""}`}</span>}
+              {runMetrics && (runMetrics.tps || runMetrics.tokens) && <span className="composer-run-strip__metrics" title={t("composer.runStripEstimateHint")}>{`${runMetrics.elapsed}${runMetrics.tokens ? ` · ${runMetrics.tokens}` : ""}${runMetrics.tps ? ` · ${runMetrics.tps}` : ""}`}</span>}
               {/* 任务 1082：本轮工具/文件/检索汇总。零工具轮（纯对话）
                   runTallyLabel 为 null，整段不渲染。tl1508：移入展开层后是该
                   信息的唯一在场，撤掉原 aria-hidden（折叠头之外的唯一可见面）。 */}

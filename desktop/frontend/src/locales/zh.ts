@@ -1226,7 +1226,7 @@ export const zh: Record<DictKey, string> = {
   "composer.turnPhaseChecking": "检查…",
   "composer.turnPhaseVerifying": "验证…",
   "composer.turnPhaseReviewing": "复审…",
-  "composer.runStripEstimateHint": "带 ~ 的数值为流式字符估算；请求结束后按实际用量校准，无 ~ 表示实际值。",
+  "composer.runStripEstimateHint": "带 ~ 的数值为流式双密度估算（含工具参数，不含服务端工具调用模板开销，工具回合常略低于实际）；请求结束后按实际用量校准，无 ~ 表示实际值。",
   "composer.guidanceQueue": "待处理引导",
   "composer.guidanceCount": "待处理引导 {n}",
   "composer.guidanceRemaining": "还有 {n} 条",

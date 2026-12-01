@@ -41,22 +41,23 @@ provider 的 usage **只在流结束时**给出 completion tokens（`internal/pr
 - token/费用计数芯片（session_tokens / turn_tokens / cost 等）沿用既有 `≈` 估算标注族（tl1729 双面同源钉），**不在**本契约改造范围；本契约的 `~` 只约束 TPS 速率读数族与其所在显示面的 token 计数腿。
 - 两族并存是有意为之：`≈` = 计数估算（历史族），`~` = 速率/流式读数估算（本契约族）。若未来统一符号，须单独立项过 tl1729 同源测试族回归，不随 TPS 件顺带改。
 
-## 三、÷4 折算比唯一真相源
+## 三、双密度估算唯一真相源（tl1911 收口 → tl1913 升级）
 
-估算折算比（chars→tokens，当前 = 4）的**单点维护约束**：
+估算算法由 tl1911 收口为单点维护，tl1913（TPS-B 一级）由 ÷4 升级为**双密度字符折算**（ASCII `0.3` / CJK `0.6` token/char，逐段保留未取整值累加，展示时统一取整，零依赖零资产）：
 
 | 侧 | 唯一符号 | 位置 |
 |---|---|---|
-| 前端 | `CHARS_PER_TOKEN` + `estimateTokensFromChars()` + `computeEstimateReconciliation()` | `desktop/frontend/src/lib/tokenEstimate.ts` |
-| Go（压缩 meter） | `compactionLiveCharsPerToken` + `estimateLiveTokensFromRunes()` | `internal/agent/compact_live.go` |
+| 前端 | `ASCII_TOKENS_PER_CHAR = 0.3` / `CJK_TOKENS_PER_CHAR = 0.6` + `isCJKCodePoint()` + `estimateRawTokensFromText()` / `estimateTokensFromText()` / `estimateTokensFromChars()` + `computeEstimateReconciliation()` | `desktop/frontend/src/lib/tokenEstimate.ts` |
+| Go（压缩 meter） | `compactionLiveASCIITokensPerChar = 0.3` / `compactionLiveCJKTokensPerChar = 0.6` + `isCJKCodePoint()` + `estimateLiveTokensFromCounts()` / `estimateLiveTokensFromText()` | `internal/agent/compact_live.go` |
 
-- 前端全部 ÷4 估算点（Composer run-strip、useController 回合收尾快照）只允许经 `estimateTokensFromChars()` 调用，禁止再写裸 `/ 4`。
-- Go 压缩 meter 只经 `compactionLiveCharsPerToken` 引用。
+- 前端全部流式估算点（Composer run-strip、useController 回合收尾快照）只允许经 `lib/tokenEstimate.ts` 调用，禁止再写裸 `/ 4` 或内联系数。
+- Go 压缩 meter 只经 `compactionLiveASCIITokensPerChar` / `compactionLiveCJKTokensPerChar` 引用，按 chunk 累加 `(asciiRunes, cjkRunes)` 整数计数（零浮点漂移、保留未取整和）。
+- **工具调用偏差口径（tl1913 对齐 dsh-live-token-stats）**：服务端官方计费模板在工具调用时会额外计入模板与 call id 开销（竞品实测单工具约 +40~60 token、双工具约 +70~80 token）。前端 ② run-strip 通过 `turnArgChars` 将流式工具参数计入分子（不伪造模板开销），并在 `composer.runStripEstimateHint`（② run-strip 与 ③ 上下文环 popover 悬停提示）明示该偏差；请求结束后由 provider usage 实际值校准。
 - **跨端漂移防线（破坏即红对偶钉）**：
-  - Go 测试读前端 `tokenEstimate.ts` 抽取 `CHARS_PER_TOKEN` 与 `compactionLiveCharsPerToken` 比对（`internal/agent/compact_live_test.go`）；
-  - 前端测试读 `compact_live.go` 抽取 Go 常量与 `CHARS_PER_TOKEN` 比对（`desktop/frontend/src/__tests__/tl1911-tps-dual-caliber.test.ts`）。
-  - 任一侧单独改值，另一侧测试立即红——B 件换算法时两侧同改才可能全绿。
-- 其他语义不同的 ÷4 点（计费遥测 `run_usage.go`/`agent.go estimateTokensFromBytes`、缓存画像 `cache_shape.go`、置顶文件 `pinned_files.go` 等）是**计费/预算**口径，非显示读数口径，不并入本真相源；但 TPS-B 换算法时需自行评估是否联动。
+  - Go 测试读前端 `tokenEstimate.ts` 抽取 `ASCII_TOKENS_PER_CHAR`、`CJK_TOKENS_PER_CHAR` 与 `isCJKCodePoint` 范围，与 Go 侧比对（`internal/agent/compact_live_test.go`）；
+  - 前端测试读 `compact_live.go` 抽取 Go 常量与 CJK 范围，与前端比对（`desktop/frontend/src/__tests__/tl1911-tps-dual-caliber.test.ts`）。
+  - 任一侧单独改值，另一侧测试立即红——未来换算法时两侧同改才可能全绿。
+- 其他语义不同的 ÷4 点（计费遥测 `run_usage.go`/`agent.go estimateTokensFromBytes`、缓存画像 `cache_shape.go`、置顶文件 `pinned_files.go` 等）是**计费/预算**口径，非显示读数口径，不并入本真相源。
 
 ## 四、7 显示点的契约落点（全量扫查结论）
 

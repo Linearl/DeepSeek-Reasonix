@@ -42,6 +42,7 @@ export function projectConversation({ local, remote, tab, activeTabId, backgroun
     turnWaitAccumMs: runtime.turnWaitAccumMs, promptWaitStartedAt: runtime.promptWaitStartedAt,
     turnTokens: runtime.turnTokens, turnOutputTokens: runtime.turnOutputTokens,
     turnOutputCharsAtUsage: runtime.turnOutputCharsAtUsage,
+    turnOutputEstAtUsage: runtime.turnOutputEstAtUsage,
     turnModelActiveAt: runtime.turnModelActiveAt, turnModelActiveMs: runtime.turnModelActiveMs,
     turnArgChars: runtime.turnArgChars, retry: runtime.retry,
     readStatuses: runtime.readStatuses,

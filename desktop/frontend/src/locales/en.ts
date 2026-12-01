@@ -1238,7 +1238,7 @@ export const en = {
   "composer.turnPhaseChecking": "Checking…",
   "composer.turnPhaseVerifying": "Verifying…",
   "composer.turnPhaseReviewing": "Reviewing…",
-  "composer.runStripEstimateHint": "Values marked with ~ are streaming character estimates; after completion they calibrate to actual provider usage (without ~).",
+  "composer.runStripEstimateHint": "Values marked with ~ are streaming dual-density estimates (includes tool arguments, excludes server tool-call template overhead, so tool turns often read slightly below actual); after completion they calibrate to actual provider usage (without ~).",
   "composer.guidanceQueue": "Queued guidance",
   "composer.guidanceCount": "Queued guidance {n}",
   "composer.guidanceRemaining": "{n} more queued",
