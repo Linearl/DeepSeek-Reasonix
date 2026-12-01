@@ -141,9 +141,11 @@ export interface SettingsView {
   experimentalPrepairAutosplice?: boolean;
   // Task 262: gates the whole quick-commands surface (ships off).
   experimentalQuickCommands?: boolean;
-  // tl1741：experimentalCDPDebugPort 随撤开关退役——CDP endpoint 无条件起。
+  // tl1901：experimentalCDPDebugPort 随开关恢复回归——ships off，endpoint 在
+  // 桌面启动时武装，「本地服务」页承载设置行（重启生效）。
   // Task 790: resident ACP listener (ships off; the listener arms at desktop
   // boot — restart to apply).
+  experimentalCDPDebugPort?: boolean;
   experimentalACPListen?: boolean;
   // Task 385a: lab 回答风格 gate (ships off) + the persisted [agent]
   // output_style the selector reads back ("" = default, no style).

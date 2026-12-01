@@ -68,6 +68,9 @@ func TestLabBulkScopeBoundary(t *testing.T) {
 	if skipBy["fullAccess"] != LabBulkSkipDangerGate {
 		t.Errorf("stable scope must skip fullAccess with danger_gate, got %q", skipBy["fullAccess"])
 	}
+	if skipBy["cdpDebugPort"] != LabBulkSkipDangerGate {
+		t.Errorf("stable scope must skip cdpDebugPort with danger_gate (tl1901), got %q", skipBy["cdpDebugPort"])
+	}
 	for _, s := range p.Skipped {
 		if s.Reason == "" {
 			t.Errorf("skipped %q carries no reason — 静默跳过零提示（tl 1037 禁止）", s.ID)

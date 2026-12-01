@@ -35,20 +35,21 @@ var deprecatedConfigKeys = map[string]string{
 	// tl1487 七组③：路径规则（task-134）整卡移除——过时技术，生产沿用
 	// confine + allow_write + 写入审批；机制存档 docs/archive/。
 	"desktop.experimental_path_rules": "retired key (tl1487): the task-134 path-scope rules card was removed (never wired; confine + allow_write + approval unchanged)",
-	// tl1741 实验室瘦身（用户 20261121 三拍）：8 项 stable 卡撤开关——稳定档
-	// 不再提供开关，功能常开（非写死 true：false 分支与 config 读取项一并清）。
+	// tl1741 实验室瘦身（用户 20261121 三拍）→ tl1901（用户 20261130 四拍）：
+	// 其余 7 项稳定功能维持撤开关常开（非写死 true：false 分支与 config 读取项
+	// 一并清）；cdpDebugPort 因有本机攻击面且非普遍需求，由 tl1901 恢复开关
+	// （默认关、归位「本地服务」页），不再列入 deprecated 清单；
 	// fullAccess 保留（外部目录访问控制有真实需求，手写 false 仍生效）；
 	// session_storage 是 916 特例：键保留（宽容往返防替升级用户做降级决定），
 	// 只撤实验室 UI 行，不在此登记。
-	"desktop.autopilot":                          "retired key (tl1741): new desktop sessions always default to autopilot (requires autopilot_max_runtime); per-session autopilot state is unaffected",
-	"agent.experimental_session_collab":          "retired key (tl1741): multi-session collaboration is now always on — the switch was removed",
-	"desktop.experimental_session_collab":        "retired key (tl1741): [desktop] mirror of the collaboration switch; the [agent] key retired with it",
-	"desktop.experimental_collab_hub":            "retired key (tl1741): the collaboration-hub entry is now always shown — the switch was removed",
-	"desktop.experimental_workflow_panel":        "retired key (tl1741): the workflow panel is now always available — the switch was removed",
-	"desktop.experimental_workflow_templates":    "retired key (tl1741): workflow templates are now always available — the switch was removed",
-	"desktop.experimental_cdp_debug_port":        "retired key (tl1741): the WebView2 CDP debug endpoint (loopback-only random port) now starts unconditionally",
-	"agent.experimental_runtime_reuse":           "retired key (tl1741): the runtime assembly reuse pool is now always on — the switch was removed",
-	"desktop.experimental_runtime_reuse":         "retired key (tl1741): [desktop] mirror of the runtime-reuse switch; the [agent] key retired with it",
+	"desktop.autopilot":                       "retired key (tl1741): new desktop sessions always default to autopilot (requires autopilot_max_runtime); per-session autopilot state is unaffected",
+	"agent.experimental_session_collab":       "retired key (tl1741): multi-session collaboration is now always on — the switch was removed",
+	"desktop.experimental_session_collab":     "retired key (tl1741): [desktop] mirror of the collaboration switch; the [agent] key retired with it",
+	"desktop.experimental_collab_hub":         "retired key (tl1741): the collaboration-hub entry is now always shown — the switch was removed",
+	"desktop.experimental_workflow_panel":     "retired key (tl1741): the workflow panel is now always available — the switch was removed",
+	"desktop.experimental_workflow_templates": "retired key (tl1741): workflow templates are now always available — the switch was removed",
+	"agent.experimental_runtime_reuse":        "retired key (tl1741): the runtime assembly reuse pool is now always on — the switch was removed",
+	"desktop.experimental_runtime_reuse":      "retired key (tl1741): [desktop] mirror of the runtime-reuse switch; the [agent] key retired with it",
 	// tl1796 r2（装机实测打回）：一期 opt-in 键随撤开关退役——composer 模式条
 	// autopilot 档恒显（用户口径「任何时候都应该出现」），存量手写键
 	// （true/false 皆然）由本清单承接：WARN 可见不阻断，fixed-key-set 渲染

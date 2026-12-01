@@ -13,18 +13,25 @@ import (
 // Task 342: WebView2 CDP (Chrome DevTools Protocol) debug endpoint.
 //
 // The WebView2 browser environment is created exactly once per process with a
-// fixed argument list, so the endpoint cannot be toggled live. tl1741（用户
-// 20261121 三拍）：experimental_cdp_debug_port 实验室开关随「稳定档不再提供
-// 开关」退役——endpoint 无条件武装（本机 config 实测该键此前已显式 true，
-// 常开=本机行为零变化；新装用户从 ships-off 变为常开，按拍板执行）。
+// fixed argument list, so the endpoint cannot be toggled live: the [desktop]
+// experimental_cdp_debug_port switch is read once at desktop boot and a flip
+// applies on the next restart (the Local-server settings section communicates
+// this with the restart banner).
+//
+// tl1901（用户 20261130 四拍 / 宪法判据 D13）：开关恢复——tl1741 撤开关让
+// endpoint 无条件常开，把本机可利用的攻击面摊给了每个用户；恢复后的正确默认
+// 是关（ships off，铁律 2），归位「设置 → 本地服务」页。开启时安全姿态不变。
 //
 // Security posture (user ruling 2026-09-27, plan B "完整产品化"):
-//   - the browser receives `--remote-debugging-port=0`: Chromium picks a free
-//     ephemeral port (random, so the classic fixed 9222 collision is
+//   - ships OFF: with the zero value no browser argument is appended, no
+//     endpoint file is written, and the process behaves byte-for-byte like a
+//     build without the feature (关时不 setenv、不写 endpoint 文件);
+//   - when ON the browser receives `--remote-debugging-port=0`: Chromium picks
+//     a free ephemeral port (random, so the classic fixed 9222 collision is
 //     impossible) and binds it to loopback (127.0.0.1) only, which is not
 //     reachable from other machines. A token/credential layer is not part of
-//     the WebView2 CDP surface, so the posture rests on loopback-only +
-//     random port + the endpoint file being user-readable only;
+//     the WebView2 CDP surface, so the posture rests on default off +
+//     loopback-only + random port (ruling recorded in the task-342 body);
 //   - the resolved endpoint is written to
 //     <REASONIX_HOME>/logs/desktop/cdp-endpoint.txt so tooling can read the
 //     actual port instead of guessing; the file is removed on shutdown.
@@ -44,25 +51,40 @@ const (
 )
 
 // cdpDebugPortBrowserArg returns the WebView2 browser argument that enables
-// the CDP debug endpoint（tl1741：无条件启用）. The extra environment channel
-// (REASONIX_WEBVIEW2_EXTRA_ARGS) is appended separately by the vendored
-// loader, so an operator can always widen the local debug surface by hand.
-func cdpDebugPortBrowserArg() string {
+// the CDP debug endpoint, or "" when the switch is off (zero behaviour). The
+// extra environment channel (REASONIX_WEBVIEW2_EXTRA_ARGS) is appended
+// separately by the vendored loader, so an operator can always widen the
+// local debug surface by hand without this switch.
+func cdpDebugPortBrowserArg(enabled bool) string {
+	if !enabled {
+		return ""
+	}
 	return "--remote-debugging-port=0"
 }
 
 // prepareCDPDebugEndpoint arms the task-342 endpoint for this boot:
 //
-//  1. export REASONIX_WEBVIEW2_EXTRA_ARGS with `--remote-debugging-port=0`
-//     so the vendored loader appends it to the browser arguments
-//     (loopback-only random port, see NewChromium) — tl1741 起无条件；
-//  2. pre-write the pending marker (port 0 removes any stale endpoint line)
-//     so a port from a previous boot can never be mistaken for a live one.
+//  1. decide from the user-global config (default off — a load failure keeps
+//     every earlier behaviour; never project files: an untrusted checkout must
+//     not be able to open a debug port in a trusted desktop);
+//  2. when on, export REASONIX_WEBVIEW2_EXTRA_ARGS with
+//     `--remote-debugging-port=0` so the vendored loader appends it to the
+//     browser arguments (loopback-only random port, see NewChromium);
+//  3. when off, touch nothing: no env var, no endpoint file (byte-for-byte
+//     the pre-task-342 baseline);
+//  4. pre-write the pending marker (port 0 removes any stale endpoint line)
+//     so a port from a previous boot can never be mistaken for a live one
+//     (armed path only — off writes nothing and removes any stale file).
 //
 // The remote web child path never reaches here (preparePrimaryDesktopRuntime
 // is skipped for remoteWindowTicket processes).
 func prepareCDPDebugEndpoint() {
-	arg := cdpDebugPortBrowserArg()
+	enabled := cdpDebugEnabledForBoot()
+	if !enabled {
+		removeCDPDebugEndpointFile()
+		return
+	}
+	arg := cdpDebugPortBrowserArg(true)
 	if current := strings.TrimSpace(os.Getenv("REASONIX_WEBVIEW2_EXTRA_ARGS")); current != "" {
 		arg = current + " " + arg
 	}
@@ -109,4 +131,15 @@ func removeCDPDebugEndpointFile() {
 	}
 }
 
-// tl1741：cdpDebugEnabledForBoot 配置门随撤开关删除——endpoint 无条件武装。
+// cdpDebugEnabledForBoot reports whether THIS process should enable the CDP
+// debug endpoint. It reads the user-global config only (never project files:
+// an untrusted checkout must not be able to open a debug port in a trusted
+// desktop) and defaults to false on any load error — a failed config load can
+// never silently open a local attack surface.
+func cdpDebugEnabledForBoot() bool {
+	cfg, err := config.LoadUserConfigReadOnly()
+	if err != nil || cfg == nil {
+		return false
+	}
+	return cfg.Desktop.ExperimentalCDPDebugPort
+}

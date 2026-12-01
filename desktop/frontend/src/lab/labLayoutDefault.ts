@@ -529,13 +529,11 @@ export const LAB_LAYOUT_DEFAULT: StrictLabLayout = {
         {
           id: "devDebug",
           labelKey: "settings.devDebug",
-          // tl1741 返修：cdpDebugPort 成员行回归为无开关展示行——CDP endpoint
-          // 无条件起（主键已退役，loopback-only 随机端口不变）。
+          // tl1901：CDP 展示行随开关恢复移出实验室（归位「设置 → 本地服务」
+          // 页 ACP 常驻监听下方，默认关 + stable 徽章——默认关的开关不属
+          // 实验室 stable 档「默认开+UI锁定」语义）。
           onKeys: ["experimentalLifecycleNoiseGate"],
           members: [
-            // tl1487 五组：CDP 调试端口稳定档（tl1741 返修：档位展示行保留，
-            // 开关行不回归）。
-            { id: "cdpDebugPort", labelKey: "settings.cdpDebugPort", tier: "stable" },
             { id: "lifecycleNoiseGate", labelKey: "settings.lifecycleNoiseGate", tier: "unstable" },
           ],
         },

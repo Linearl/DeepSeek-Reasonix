@@ -3779,7 +3779,7 @@ export const zh: Record<DictKey, string> = {
 "settings.lifecycleNoiseGate.on": "开",
 "settings.lifecycleNoiseGate.off": "关",
 "settings.cdpDebugPort": "CDP 调试端口",
-"settings.cdpDebugPortHint": "重启后在内置 WebView2 浏览器上打开 Chrome DevTools Protocol 调试端口，供脚本化界面验证（connectOverCDP）驱动真实界面。仅绑定 127.0.0.1 回环地址并使用随机端口，其他机器无法访问。端口写入 logs/desktop/cdp-endpoint.txt。默认关闭：浏览器参数与网络行为与没有此功能的版本完全一致。",
+"settings.cdpDebugPortHint": "默认关闭。开启后在重启生效：内置 WebView2 浏览器打开 Chrome DevTools Protocol 调试端口，供脚本化界面验证（connectOverCDP）驱动真实界面。开启后仅绑定 127.0.0.1 回环地址并使用随机端口，其他机器无法访问；端口写入 logs/desktop/cdp-endpoint.txt。关闭时浏览器参数与网络行为逐字节不变。",
 "settings.cdpDebugPort.on": "开",
 "settings.cdpDebugPort.off": "关",
 "settings.acpListen": "ACP 常驻监听",

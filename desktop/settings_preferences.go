@@ -577,6 +577,15 @@ func (a *App) SetExperimentalACPListen(enabled bool) error {
 	return a.applyConfigOnly(func(c *config.Config) error { return c.SetExperimentalACPListen(enabled) })
 }
 
+// SetExperimentalCDPDebugPort toggles the WebView2 CDP debug endpoint
+// (task 342 / tl1901). Ships off (zero behaviour — browser arguments stay
+// byte-for-byte unchanged); the endpoint arms at desktop boot before WebView2
+// initializes, so a flip needs a restart — the Local-server section carries
+// the restart banner.
+func (a *App) SetExperimentalCDPDebugPort(enabled bool) error {
+	return a.applyConfigOnly(func(c *config.Config) error { return c.SetExperimentalCDPDebugPort(enabled) })
+}
+
 // SetACPListenPort records the resident ACP listener's loopback port (task
 // 790). Read once at desktop boot; 0 keeps the 8790 default.
 func (a *App) SetACPListenPort(port int) error {

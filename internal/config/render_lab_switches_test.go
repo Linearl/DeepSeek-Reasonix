@@ -92,6 +92,7 @@ func TestRenderTOMLRoundTripsLabSwitches(t *testing.T) {
 	// tl1746 撤开关常开（1870）：panel 开关往返面随字段退役；tasklist_db_path
 	// 为家族子键（条件渲染：非空才落盘，fixture 给非空值验证往返面）。
 	orig.Desktop.TasklistDBPath = "D:/tmp/tasklist.db" // tasklistPanel family key
+	orig.Desktop.ExperimentalCDPDebugPort = true       // M5 (tl1901 restored)
 	orig.Desktop.ExperimentalLifecycleNoiseGate = true // M5
 
 	// storage（存储）
@@ -161,7 +162,7 @@ func TestRenderTOMLRoundTripsLabSwitches(t *testing.T) {
 		"experimental_subagent_tps", // rendered from the nil-means-on helper; presence only
 		"experimental_completion_summary = true",
 		"experimental_quick_commands = true",
-		// (cdp_debug_port absent: tl1741 retired the switch — endpoint arms unconditionally.)
+		"experimental_cdp_debug_port = true",
 		"experimental_output_style_ui = true",
 		// tl1817：朗读 MiMo TTS 传输层键无条件渲染（fixed-key-set rule）。
 		"experimental_mimo_tts = true",
@@ -284,6 +285,7 @@ func TestRenderTOMLRoundTripsLabSwitches(t *testing.T) {
 		// (retired from render — task 473 single-key fold.)
 		"desktop.experimental_restart_update":       got.Desktop.ExperimentalRestartUpdate,
 		"desktop.experimental_feedback":             got.Desktop.ExperimentalFeedback,
+		"desktop.experimental_cdp_debug_port":       got.Desktop.ExperimentalCDPDebugPort,
 		"desktop.experimental_lifecycle_noise_gate": got.Desktop.ExperimentalLifecycleNoiseGate,
 		"desktop.experimental_acp_listen":           got.Desktop.ExperimentalACPListen,
 		"desktop.experimental_local_server":         got.Desktop.ExperimentalLocalServer,

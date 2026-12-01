@@ -112,6 +112,11 @@ export function LocalServerPage({ s }: { s?: SettingsView | null } = {}) {
   // 乐观显示态：本页不走 SettingsPageShell 的 apply 链，s 快照不随翻转刷新
   // ——成功落值后本地记忆，防开关控件视觉态卡旧值导致重复请求旧值。
   const [acpOnLocal, setAcpOnLocal] = useState<boolean | null>(null);
+  // tl1901：CDP 调试端口行（任务 342 开关恢复；同一「本地服务」页语义——
+  // ships off、重启生效、乐观显示态）。CDP 无运行时状态可查（endpoint 文件
+  // 是唯一落盘信号），显示态 = 快照 ⊕ 乐观翻转。
+  const [cdpRestartNeeded, setCdpRestartNeeded] = useState(false);
+  const [cdpOnLocal, setCdpOnLocal] = useState<boolean | null>(null);
 
   // failWith renders the classified cause and keeps the raw text beside it: the
   // category is what the user acts on, the detail is what they paste in a report.
@@ -177,6 +182,22 @@ export function LocalServerPage({ s }: { s?: SettingsView | null } = {}) {
       } catch {
         setAcpStatus(null);
       }
+    } catch (e) {
+      failWith(e);
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  // tl1901：CDP 开关落值（键/SetExperimentalCDPDebugPort/重启语义与 ACP 行
+  // 同款——endpoint 在桌面启动时武装，翻转需重启生效）。
+  const setCdpDebugPort = async (next: boolean) => {
+    if (busy) return;
+    setBusy(true);
+    try {
+      await app.SetExperimentalCDPDebugPort(next);
+      setCdpOnLocal(next);
+      setCdpRestartNeeded(true);
     } catch (e) {
       failWith(e);
     } finally {
@@ -269,6 +290,9 @@ export function LocalServerPage({ s }: { s?: SettingsView | null } = {}) {
       : acpOn && acpStatus && !acpStatus.running
         ? t("settings.acpListen.awaitRestart")
         : t("settings.acpListenHint");
+  // tl1901：CDP 行派生态（快照 ⊕ 乐观翻转；无运行时状态查询面）。
+  const cdpSnapshotOn = Boolean(s?.experimentalCDPDebugPort);
+  const cdpOn = cdpOnLocal ?? cdpSnapshotOn;
   // tl1536: candidate hosts come from ServePoolStatus.lan_hosts (best-first,
   // see lanHostsForQR). hostIdx may go stale after a refresh narrows the list,
   // so clamp before reading.
@@ -491,6 +515,49 @@ export function LocalServerPage({ s }: { s?: SettingsView | null } = {}) {
                 onClick={() => void setAcpListen(on)}
               >
                 {t(on ? "settings.acpListen.on" : "settings.acpListen.off")}
+              </button>
+            ))}
+          </SettingsOptions>
+        </SettingsField>
+      </div>
+
+      {/* tl1901（用户 20261130 四拍 / 宪法判据 D13）：CDP 调试端口开关恢复
+          ——有本机攻击面且非普遍需求，默认关 + stable 徽章；归位本页（ACP
+          常驻监听下方），不进实验室（默认关的开关不属实验室 stable 档
+          「默认开+UI锁定」语义）。配置键 experimental_cdp_debug_port，重启
+          生效（endpoint 在桌面启动时武装）。 */}
+      <div className="settings-section" data-testid="cdp-debug-port-section">
+        <div className="settings-section__header">
+          <h3>
+            {t("settings.cdpDebugPort")}
+            <TierBadge tier={EXPERIMENT_FEATURE_TIERS.cdpDebugPort} translator={t} />
+          </h3>
+        </div>
+
+        {cdpRestartNeeded ? (
+          <div className="banner settings-restart-banner" role="status">
+            <span>{t("settings.restartRequired")}</span>
+            <button
+              type="button"
+              className="btn btn--primary btn--sm settings-restart-banner__action"
+              disabled={busy}
+              onClick={() => void app.RestartDesktop()}
+            >
+              {t("settings.restartNow")}
+            </button>
+          </div>
+        ) : null}
+
+        <SettingsField testId="cdp-debug-port-toggle" label={t("settings.cdpDebugPort")} hint={t("settings.cdpDebugPortHint")}>
+          <SettingsOptions layout="field" className="set-seg">
+            {[false, true].map((on) => (
+              <button
+                key={String(on)}
+                className={`set-seg__btn${cdpOn === on ? " set-seg__btn--on" : ""}`}
+                disabled={busy}
+                onClick={() => void setCdpDebugPort(on)}
+              >
+                {t(on ? "settings.cdpDebugPort.on" : "settings.cdpDebugPort.off")}
               </button>
             ))}
           </SettingsOptions>

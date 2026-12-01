@@ -78,6 +78,16 @@ const badge = readFileSync(fileURLToPath(new URL("../components/TierBadge.tsx", 
       // tl1741r2：档位成员行随卡体回归（稳定展示行）+ sessionStore 卡内
       // 「存储版本」行（916 面板锁迁移工具面）——恰好 1 允许。
       if (n !== 1) dupes.push(`${id}×${n}`);
+    } else if (id === "acpListen" || id === "resourceGovernance") {
+      // tl1855（随件收口，tl1901 顺手修 tip 预存红）：acpListen 行移组
+      // 「本地服务」页（LocalServerPage 承接）、resourceGovernance 卡头聚合
+      // 说明行随件③①下架（卡徽章由 rail 聚合面承载）——562 ⑤ 同款豁免，
+      // 徽章由 562 ⑤ LocalServerPage/rail 专属断言把守。
+      if (n !== 0) dupes.push(`${id}×${n}`);
+    } else if (id === "cdpDebugPort") {
+      // tl1901：开关恢复，CDP 行随开关移组「本地服务」页（ACP 行下方，
+      // TierBadge=stable）——acpListen 同口径，562 ⑤ 专属断言把守徽章。
+      if (n !== 0) dupes.push(`${id}×${n}`);
     } else if (LAB1741_RETIRED.has(id)) {
       // tl1741r2：豁免集合清空——全部恢复 labLabel 包装，走通用恰一枚校验。
       if (n !== 0) dupes.push(`${id}×${n}`);
