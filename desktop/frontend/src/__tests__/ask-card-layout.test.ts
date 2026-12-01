@@ -298,7 +298,9 @@ console.log("\nask card layout");
   const copy = firstOption?.querySelector(".prompt-action__copy") as HTMLElement | null;
   const toggle = document.querySelector(".prompt-action__description-toggle") as HTMLButtonElement | null;
   if (!firstOption || !label || !copy || !toggle) throw new Error("long label fallback did not render");
-  eq(window.getComputedStyle(copy).gridTemplateColumns, "minmax(0, 1fr)", "label-only decisions use the full copy width before truncating");
+  // 既有红修复（20261201 同批）：JSDOM/CSS 序列化将 0 单位化输出 0px（与
+  // virtual-menu transform 同族），期望对齐实际序列化形态。
+  eq(window.getComputedStyle(copy).gridTemplateColumns, "minmax(0px, 1fr)", "label-only decisions use the full copy width before truncating");
   eq(window.getComputedStyle(label).textOverflow, "ellipsis", "overflowing legacy labels keep the stable compact row");
   eq(firstOption.getAttribute("title"), longLabel, "overflowing labels retain their complete native tooltip");
   eq(toggle.getAttribute("aria-expanded"), "false", "overflowing label detail starts collapsed");
