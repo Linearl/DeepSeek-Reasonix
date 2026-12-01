@@ -38,6 +38,8 @@ export function projectConversation({ local, remote, tab, activeTabId, backgroun
   const timing = {
     turnPhase: runtime.turnPhase, turnStartAt: runtime.turnStartAt,
     turnDoneAt: runtime.turnDoneAt, lastTurnOutputTokens: runtime.lastTurnOutputTokens,
+    // tl1911 契约 C1：结算面精度标志随 run-strip 读数面透传（~ 面判定）。
+    lastTurnOutputEstimated: runtime.lastTurnOutputEstimated,
     lastTurnWaitAccumMs: runtime.lastTurnWaitAccumMs,
     turnWaitAccumMs: runtime.turnWaitAccumMs, promptWaitStartedAt: runtime.promptWaitStartedAt,
     turnTokens: runtime.turnTokens, turnOutputTokens: runtime.turnOutputTokens,

@@ -703,6 +703,9 @@ export function Composer({
   turnStartAt,
   turnDoneAt,
   lastTurnOutputTokens,
+  // tl1911 契约 C1：结算面精度标志——true 表示最终读数含估算成分（usage 缺失
+  // 的收尾尾巴），读数面补 `~`；false（usage 全量校准）保持裸值。
+  lastTurnOutputEstimated = false,
   lastTurnWaitAccumMs,
   turnWaitAccumMs = 0,
   promptWaitStartedAt,
@@ -873,6 +876,9 @@ export function Composer({
   // Completion + reasoning tokens accumulated this turn — feeds the streaming
   // TPS readout in the run ticker (composer-run-strip).
   turnOutputTokens?: number;
+  // tl1911 契约 C1：结算后的最终读数是否含估算成分（usage 校准失败的收尾
+  // 尾巴）。true → run-strip 读数面带 `~`；false → 裸值（真值面）。
+  lastTurnOutputEstimated?: boolean;
   // Live text+reasoning characters already covered by turnOutputTokens.
   turnOutputCharsAtUsage?: number;
   // Active provider-output time for the current turn; excludes tool gaps.
@@ -5623,7 +5629,11 @@ export function Composer({
         const modelActiveAt = liveModelActiveAt ?? turnModelActiveAt;
         const modelElapsedMs = Math.max(0, turnModelActiveMs + (modelActiveAt && modelActiveAt > 0 ? Math.max(0, metricsNow - modelActiveAt) : 0));
         const tps = outTok > 0 && modelElapsedMs >= 500 ? Math.round(outTok / (modelElapsedMs / 1000)) : null;
-        return { elapsed: fmtElapsed(elapsedMs, t), tokens: liveTokens > 0 ? `${formatTokens(liveTokens)} ${t("status.tokens")}` : null, tps: tps !== null ? `${tps} tokens/s` : null };
+        // tl1911 契约 C1：在飞 = 估算（~）；结算后仅当收尾含估算成分
+        // （lastTurnOutputEstimated）才保留 ~，usage 全量校准的结算面为裸真值。
+        const estimatedFace = !turnDoneAt || lastTurnOutputEstimated;
+        const mark = estimatedFace ? "~" : "";
+        return { elapsed: fmtElapsed(elapsedMs, t), tokens: liveTokens > 0 ? `${mark}${formatTokens(liveTokens)} ${t("status.tokens")}` : null, tps: tps !== null ? `${mark}${tps} tokens/s` : null };
       })()
     : null;
   const submitEmpty = !text.trim() && attachments.length === 0 && workspaceRefs.length === 0 &&

@@ -7082,6 +7082,10 @@ export default function App() {
               decisionPending={rewindCommitting || state.messageAction != null || Boolean(decisionSurface)}
               ready={controllerReady}
               turnStartAt={state.turnStartAt}
+              turnDoneAt={state.turnDoneAt}
+              lastTurnOutputTokens={state.lastTurnOutputTokens}
+              lastTurnOutputEstimated={state.lastTurnOutputEstimated}
+              lastTurnWaitAccumMs={state.lastTurnWaitAccumMs}
               turnWaitAccumMs={state.turnWaitAccumMs}
               promptWaitStartedAt={state.promptWaitStartedAt}
               turnTokens={state.turnTokens}

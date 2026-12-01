@@ -38,10 +38,11 @@ export interface CompactionLiveReadoutOptions {
   estimatingWhenEmpty?: boolean;
 }
 
-// compactionLiveReadout renders the " · 40s · 12.3K tokens · 45 tokens/s"
-// suffix for a PENDING compaction item, or "" when there is nothing live to
-// show (resolved card / no data yet). Elapsed leads because it appears the
-// moment compaction_started lands — acceptance ① wants a live number within
+// compactionLiveReadout renders the " · 40s · ~12.3K tokens · ~45 tokens/s"
+// suffix for a PENDING compaction item (tl1911 C1: compaction live numbers are
+// chars÷4 estimates and carry `~` on both legs), or "" when there is nothing
+// live to show (resolved card / no data yet). Elapsed leads because it appears
+// the moment compaction_started lands — acceptance ① wants a live number within
 // 3s, and the first token estimate can lag behind the provider's queue time.
 // tps stays hidden until the backend's 500ms noise floor passes (it sends 0).
 export function compactionLiveReadout(
@@ -62,7 +63,7 @@ export function compactionLiveReadout(
     parts.push(
       tps > 0
         ? t("compaction.liveReadout", { tokens: formatTokens(tokens), tps })
-        : `${formatTokens(tokens)} ${t("status.tokens")}`,
+        : `~${formatTokens(tokens)} ${t("status.tokens")}`,
     );
   } else if (opts?.estimatingWhenEmpty && hasStamp) {
     parts.push(t("compaction.liveEstimating"));
