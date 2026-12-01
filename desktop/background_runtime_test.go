@@ -106,6 +106,28 @@ func TestBackgroundRuntimeAPIsKeepDetachedJobsActionable(t *testing.T) {
 	}
 }
 
+func TestBackgroundRuntimesForwardJobTps(t *testing.T) {
+	ctrl := &backgroundRuntimeController{
+		status: control.RuntimeStatus{BackgroundJobs: 1},
+		jobs:   []jobs.View{{ID: "task-1", Kind: "task", Label: "subagent", Status: "running", StartedAt: 100, Tps: 37, ParentToolCallID: "call-1"}},
+	}
+	app := &App{
+		tabs:        map[string]*WorkspaceTab{"tab-1": {ID: "tab-1", TopicTitle: "Main", Ctrl: ctrl}},
+		tabOrder:    []string{"tab-1"},
+		activeTabID: "tab-1",
+	}
+	runtimes := app.BackgroundRuntimes()
+	if len(runtimes) != 1 || len(runtimes[0].Jobs) != 1 {
+		t.Fatalf("BackgroundRuntimes = %+v, want 1 runtime with 1 job", runtimes)
+	}
+	if got := runtimes[0].Jobs[0].Tps; got != 37 {
+		t.Fatalf("BackgroundRuntimes job Tps = %d, want 37", got)
+	}
+	if got := runtimes[0].Jobs[0].ParentToolCallID; got != "call-1" {
+		t.Fatalf("BackgroundRuntimes job ParentToolCallID = %q, want call-1", got)
+	}
+}
+
 func TestCancelJobForLocalRuntimeByExplicitTab(t *testing.T) {
 	localCtrl := &backgroundRuntimeController{
 		status: control.RuntimeStatus{BackgroundJobs: 1},

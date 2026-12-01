@@ -68,7 +68,8 @@ func activeWorkForController(ctrl control.SessionAPI) ActiveWorkView {
 		}
 		view.Jobs = append(view.Jobs, JobView{
 			ID: job.ID, Kind: job.Kind, Label: job.Label, Detail: job.Detail,
-			Status: job.Status, StartedAt: job.StartedAt,
+			Status: job.Status, StartedAt: job.StartedAt, Tps: job.Tps,
+			ParentToolCallID: job.ParentToolCallID,
 		})
 	}
 	return view
@@ -111,6 +112,7 @@ func (a *App) remoteActiveWorkForTab(tabID string) (ActiveWorkView, error) {
 			Detail    string `json:"detail"`
 			Status    string `json:"status"`
 			StartedAt int64  `json:"startedAt"`
+			Tps       int    `json:"tps,omitempty"`
 		} `json:"jobs"`
 	}
 	if err := json.Unmarshal(raw, &status); err != nil {
@@ -122,7 +124,7 @@ func (a *App) remoteActiveWorkForTab(tabID string) (ActiveWorkView, error) {
 	for _, job := range status.Jobs {
 		view.Jobs = append(view.Jobs, JobView{
 			ID: job.ID, Kind: job.Kind, Label: job.Label, Detail: job.Detail,
-			Status: job.Status, StartedAt: job.StartedAt,
+			Status: job.Status, StartedAt: job.StartedAt, Tps: job.Tps,
 		})
 	}
 	return view, nil

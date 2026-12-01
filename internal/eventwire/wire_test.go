@@ -412,6 +412,30 @@ func TestToWireToolCarriesSubagentOutcomeMetadata(t *testing.T) {
 	}
 }
 
+func TestToWireToolCarriesSubagentTokensPerSecAndOmitsZero(t *testing.T) {
+	live := ToWire(event.Event{Kind: event.ToolProgress, Tool: event.Tool{
+		ID: "task-1", Name: event.SubagentProgressStatusName, Output: "responding", TokensPerSec: 42,
+	}})
+	b, err := json.Marshal(live)
+	if err != nil {
+		t.Fatalf("marshal live: %v", err)
+	}
+	if !strings.Contains(string(b), `"tokensPerSec":42`) {
+		t.Fatalf("live tool_progress JSON = %s, want tokensPerSec:42", b)
+	}
+
+	zero := ToWire(event.Event{Kind: event.ToolProgress, Tool: event.Tool{
+		ID: "task-1", Name: event.SubagentProgressStatusName, Output: "tool", TokensPerSec: 0,
+	}})
+	zb, err := json.Marshal(zero)
+	if err != nil {
+		t.Fatalf("marshal zero: %v", err)
+	}
+	if strings.Contains(string(zb), `"tokensPerSec"`) {
+		t.Fatalf("zero tool_progress JSON = %s, want tokensPerSec omitted", zb)
+	}
+}
+
 func TestToWireToolOmitsHostOnlyWorkspaceMutationMetadata(t *testing.T) {
 	privatePath := "/Users/private/secret-project/file.go"
 	w := ToWire(event.Event{Kind: event.ToolResult, Tool: event.Tool{
