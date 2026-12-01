@@ -24,6 +24,7 @@ import { zh } from "../locales/zh";
 import { zhTW } from "../locales/zh-TW";
 import { en } from "../locales/en";
 import type { TasklistOverview, TasklistQueryFilters, TasklistQueryResult } from "../lib/bridge";
+import type { SettingsView } from "../lib/settingsViewTypes";
 import type { ProjectNode, TabMeta } from "../lib/types";
 
 let passed = 0;
@@ -136,6 +137,7 @@ const PROJECT_TREE: ProjectNode[] = [
 const TAB_PROJECT_A: TabMeta = {
   id: "tab-a1",
   scope: "project",
+  cwd: PROJECT_A,
   workspaceRoot: PROJECT_A,
   workspaceName: "Proj Alpha",
   topicId: "topic-a1",
@@ -215,7 +217,7 @@ function makeBindings(
       };
       return Promise.resolve(result);
     },
-    settings: () => Promise.resolve({ tasklistDbPath: "" }),
+    settings: () => Promise.resolve({ tasklistDbPath: "" } as SettingsView),
     openBoard: () => Promise.resolve({ path: "D:/fixture/tasklist.html", stale: false, opened: true, error: "" }),
   };
   if (options.withProjects) {
