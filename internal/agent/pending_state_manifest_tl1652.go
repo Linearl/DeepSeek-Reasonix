@@ -138,7 +138,7 @@ var pendingStateManifest = []pendingStateEntry{
 	{"internal\\agent\\context_manager.go:119", "compactionProgress.overflowDietDeferredAt", dispExplicitDrop, "tl1644：压缩进度内的 defer 时间戳，进度态重启重建；757 行重置"},
 	{"internal\\agent\\subagent_progress.go:125", "progressSlot.dirty", dispExplicitDrop, "未发送进度预览（UI 瞬态）"},
 	{"internal\\agent\\subagent_progress.go:136", "progressStatusSlot.dirty", dispExplicitDrop, "未发送 phase 预览（UI 瞬态）"},
-	{"internal\\agent\\subagent_progress.go:176", "subagentProgressMerger.truncatedPending", dispExplicitDrop, "进度节流瞬态"},
+	{"internal\\agent\\subagent_progress.go:179", "subagentProgressMerger.truncatedPending", dispExplicitDrop, "进度节流瞬态"},
 	{"internal\\bot\\gateway.go:189", "BotGateway.pendingReactionCleanups", dispExplicitDrop, "reaction 清理在途；平台侧可重触发"},
 	{"internal\\bot\\gateway.go:232", "sessionState.pendingAsks", dispExplicitDrop, "bot 平台在途问询；用户在聊天重发"},
 	{"internal\\bot\\gateway.go:233", "sessionState.pendingApprovals", dispExplicitDrop, "bot 平台在途审批；同上"},
