@@ -1080,6 +1080,9 @@ func (t *TaskTool) runBackgroundProfileSpec(ctx context.Context, spec ProfileExe
 		return FormatSubagentRunResult(answer, run, false, formatSubagentUsageLine(trk.usageSummary())), nil
 	})
 	releaseStart()
+	// Publish the sampled streaming rate into the jobs entry so the
+	// status-bar jobs popover shows a live "~N tok/s" heartbeat (tl1912 / #9521).
+	trk.attachJobRate(func(tps int) { jm.SetJobRate(job.ID, tps) })
 	queuedNote := ""
 	if t.scheduler != nil {
 		queuedNote = " It may wait in the session queue until a concurrency/write slot is free."

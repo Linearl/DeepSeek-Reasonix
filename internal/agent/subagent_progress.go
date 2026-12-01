@@ -132,10 +132,13 @@ type progressSlot struct {
 // fleet of phase-flapping children must not exceed the 32 events/s contract);
 // only the initial queued/running states and the terminal event bypass it.
 type progressStatusSlot struct {
-	phase    subagentProgressPhase
-	dirty    bool
-	dueAt    time.Time
-	lastSend time.Time
+	phase      subagentProgressPhase
+	dirty      bool
+	dueAt      time.Time
+	lastSend   time.Time
+	lastTps    int
+	tpsSent    time.Time
+	tpsChecked time.Time
 }
 
 // subagentProgressMerger paces and bounds progress previews for one parent
@@ -174,6 +177,13 @@ type subagentProgressMerger struct {
 	// budget trim while no event carried the Truncated flag yet; the flag is
 	// propagated to the next actually-emitted preview channel.
 	truncatedPending map[string]bool
+
+	// rates tracks per-child streaming throughput (tl1912 / #9521) in a 3s
+	// sliding window with >300ms pause exclusion. rateSink forwards live
+	// samples into the owning background task's jobs entry (owned-merger only;
+	// shared fleet mergers keep rateSink nil).
+	rates    map[string]*progressRateSampler
+	rateSink func(tps int)
 }
 
 func newSubagentProgressMerger(clock progressClock, sink event.Sink, groupParentID string) *subagentProgressMerger {
@@ -191,6 +201,7 @@ func newSubagentProgressMerger(clock progressClock, sink event.Sink, groupParent
 		done:             make(chan struct{}),
 		timer:            clock.NewTimer(0),
 		truncatedPending: make(map[string]bool),
+		rates:            make(map[string]*progressRateSampler),
 	}
 	m.wg.Add(1)
 	go m.run()
@@ -307,6 +318,16 @@ func (m *subagentProgressMerger) deltaEvent(childID string, ch subagentProgressC
 		m.slots[childID] = make(map[subagentProgressChannel]*progressSlot)
 		m.ensureOrderLocked(childID)
 	}
+	// Sample live model output at the receive point (before preview trims) so
+	// truncated runes still count toward throughput; notices are excluded.
+	if ch == subagentProgressChanReasoning || ch == subagentProgressChanText {
+		rate := m.rates[childID]
+		if rate == nil {
+			rate = &progressRateSampler{}
+			m.rates[childID] = rate
+		}
+		rate.add(m.clock.Now(), delta)
+	}
 	sl := m.slots[childID][ch]
 	if sl == nil {
 		sl = &progressSlot{}
@@ -351,12 +372,13 @@ func (m *subagentProgressMerger) flushChild(childID string, terminal subagentPro
 	// Truncated flag is surfaced as a truncated notice so frontends still know
 	// some preview content was lost.
 	if m.truncatedPending[childID] {
-		m.emitToolProgressLocked(childID, event.SubagentProgressNoticeName, "", true, 0)
+		m.emitToolProgressLocked(childID, event.SubagentProgressNoticeName, "", true, 0, 0)
 	}
 	// Release per-child state; later events for this child are ignored by the
 	// tracker's own done flag, and the flusher has nothing left to wake for.
 	delete(m.status, childID)
 	delete(m.slots, childID)
+	delete(m.rates, childID)
 	delete(m.refs, childID)
 	delete(m.truncatedPending, childID)
 	m.removeOrderLocked(childID)
@@ -422,9 +444,33 @@ func (m *subagentProgressMerger) stepLocked() bool {
 			phase := st.phase
 			st.dirty = false
 			st.lastSend = now
+			st.tpsSent = now
+			st.tpsChecked = now
 			m.tokens--
-			m.emitStatusLocked(childID, phase, 0)
+			st.lastTps = m.emitStatusLocked(childID, phase, 0)
 			return true
+		}
+		// TPS heartbeat refresh (tl1912 / #9521): live streaming phases
+		// re-publish the status with the freshly sampled sliding-window rate
+		// (or 0 once output stalls past the window). Bounded by min-interval
+		// and delta threshold, sharing the group's round-robin budget.
+		if st := m.status[childID]; st != nil && !st.dirty &&
+			isSubagentStreamingPhase(st.phase) &&
+			!now.Before(st.tpsSent.Add(subagentRateMinInterval)) {
+			var tps int
+			if rate := m.rates[childID]; rate != nil {
+				tps = rate.rate(now)
+			}
+			if subagentRateChanged(st.lastTps, tps) {
+				m.rr = (idx + 1) % n
+				st.lastTps = tps
+				st.tpsSent = now
+				st.tpsChecked = now
+				m.tokens--
+				m.emitStatusLocked(childID, st.phase, 0)
+				return true
+			}
+			st.tpsChecked = now
 		}
 		for c := subagentProgressChanReasoning; c <= subagentProgressChanNotice; c++ {
 			if sl := m.slots[childID][c]; sl != nil && sl.dirty && !now.Before(sl.dueAt) {
@@ -438,9 +484,21 @@ func (m *subagentProgressMerger) stepLocked() bool {
 	return false
 }
 
+func (m *subagentProgressMerger) needsRateTickLocked(childID string, st *progressStatusSlot, now time.Time) bool {
+	if st == nil || st.dirty || !isSubagentStreamingPhase(st.phase) {
+		return false
+	}
+	if st.lastTps > 0 {
+		return true
+	}
+	rate := m.rates[childID]
+	return rate != nil && rate.hasActiveWindow(now)
+}
+
 func (m *subagentProgressMerger) allCleanLocked() bool {
-	for _, st := range m.status {
-		if st.dirty {
+	now := m.clock.Now()
+	for childID, st := range m.status {
+		if st.dirty || m.needsRateTickLocked(childID, st, now) {
 			return false
 		}
 	}
@@ -464,9 +522,17 @@ func (m *subagentProgressMerger) nextDeadlineLocked() time.Duration {
 			next = t
 		}
 	}
-	for _, st := range m.status {
+	for childID, st := range m.status {
 		if st.dirty {
 			consider(st.dueAt)
+			continue
+		}
+		if m.needsRateTickLocked(childID, st, now) {
+			base := st.tpsSent
+			if st.tpsChecked.After(base) {
+				base = st.tpsChecked
+			}
+			consider(base.Add(subagentRateMinInterval))
 		}
 	}
 	for _, chs := range m.slots {
@@ -501,8 +567,38 @@ func (m *subagentProgressMerger) refillLocked() {
 	}
 }
 
-func (m *subagentProgressMerger) emitStatusLocked(childID string, phase subagentProgressPhase, durationMs int64) {
-	m.emitToolProgressLocked(childID, event.SubagentProgressStatusName, string(phase), false, durationMs)
+// setRateSink installs the background-job TPS heartbeat sink (tl1912 / #9521).
+// Called only for single-child owned mergers (task runs); shared fleet mergers
+// leave rateSink nil so per-job semantics stay unambiguous.
+func (m *subagentProgressMerger) setRateSink(fn func(tps int)) {
+	m.mu.Lock()
+	m.rateSink = fn
+	var initial int
+	if fn != nil {
+		for _, st := range m.status {
+			if st.lastTps > initial {
+				initial = st.lastTps
+			}
+		}
+	}
+	m.mu.Unlock()
+	if fn != nil && initial > 0 {
+		fn(initial)
+	}
+}
+
+func (m *subagentProgressMerger) emitStatusLocked(childID string, phase subagentProgressPhase, durationMs int64) int {
+	var tps int
+	if isSubagentStreamingPhase(phase) {
+		if rate := m.rates[childID]; rate != nil {
+			tps = rate.rate(m.clock.Now())
+		}
+		if tps > 0 && m.rateSink != nil {
+			m.rateSink(tps)
+		}
+	}
+	m.emitToolProgressLocked(childID, event.SubagentProgressStatusName, string(phase), false, durationMs, tps)
+	return tps
 }
 
 func (m *subagentProgressMerger) emitDeltaLocked(childID string, ch subagentProgressChannel, sl *progressSlot) {
@@ -518,10 +614,10 @@ func (m *subagentProgressMerger) emitDeltaLocked(childID string, ch subagentProg
 	}
 	sl.buf, sl.truncated, sl.dirty = "", false, false
 	sl.lastSend = m.clock.Now()
-	m.emitToolProgressLocked(childID, ch.name(), buf, truncated, 0)
+	m.emitToolProgressLocked(childID, ch.name(), buf, truncated, 0, 0)
 }
 
-func (m *subagentProgressMerger) emitToolProgressLocked(childID, name, output string, truncated bool, durationMs int64) {
+func (m *subagentProgressMerger) emitToolProgressLocked(childID, name, output string, truncated bool, durationMs int64, tokensPerSec int) {
 	parentID := m.groupParentID
 	if parentID == childID {
 		parentID = ""
@@ -531,7 +627,8 @@ func (m *subagentProgressMerger) emitToolProgressLocked(childID, name, output st
 		Tool: event.Tool{
 			ID: childID, Name: name, ParentID: parentID,
 			Output: output, Truncated: truncated, DurationMs: durationMs,
-			SubagentRef: m.refs[childID],
+			TokensPerSec: tokensPerSec,
+			SubagentRef:  m.refs[childID],
 		},
 	})
 }
@@ -730,6 +827,18 @@ func (t *subagentProgressTracker) setPhaseLocked(p subagentProgressPhase) {
 	}
 	t.phase = p
 	t.merger.statusEvent(t.childID, p)
+}
+
+// attachJobRate wires the tracker's sampled streaming rate into a background
+// task job's jobs entry (tl1912 / #9521 popover heartbeat). Only meaningful
+// when this tracker owns its merger (single-child task runs); shared fleet
+// mergers keep rateSink nil.
+func (t *subagentProgressTracker) attachJobRate(fn func(tps int)) {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	if t.ownsMerger && t.merger != nil {
+		t.merger.setRateSink(fn)
+	}
 }
 
 // wrap returns the sink the child agent emits into: reasoning/text/notice/
