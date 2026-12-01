@@ -5444,7 +5444,7 @@ export const zhTW: Record<DictKey, string> = {
 "settings.lifecycleNoiseGate.on": "開",
 "settings.lifecycleNoiseGate.off": "關",
 "settings.cdpDebugPort": "CDP 除錯連接埠",
-"settings.cdpDebugPortHint": "重啟後在內建 WebView2 瀏覽器上開啟 Chrome DevTools Protocol 除錯連接埠，供腳本化介面驗證（connectOverCDP）驅動真實介面。僅繫結 127.0.0.1 回環位址並使用隨機連接埠，其他機器無法存取。連接埠寫入 logs/desktop/cdp-endpoint.txt。預設關閉：瀏覽器參數與網路行為與沒有此功能的版本完全一致。",
+"settings.cdpDebugPortHint": "預設關閉。開啟後需重啟生效：內建 WebView2 瀏覽器開啟 Chrome DevTools Protocol 除錯連接埠，供腳本化介面驗證（connectOverCDP）驅動真實介面。開啟後僅繫結 127.0.0.1 回環位址並使用隨機連接埠，其他機器無法存取；連接埠寫入 logs/desktop/cdp-endpoint.txt。關閉時瀏覽器參數與網路行為逐位元組不變。",
 "settings.cdpDebugPort.on": "開",
 "settings.cdpDebugPort.off": "關",
 "settings.acpListen": "ACP 常駐監聽",

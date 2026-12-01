@@ -3803,7 +3803,7 @@ export const en = {
 "settings.lifecycleNoiseGate.on": "On",
 "settings.lifecycleNoiseGate.off": "Off",
 "settings.cdpDebugPort": "CDP debug endpoint",
-"settings.cdpDebugPortHint": "Opens a Chrome DevTools Protocol debug endpoint on the embedded WebView2 browser after a restart, so scripted UI verification (connectOverCDP) can drive the real interface. Loopback (127.0.0.1) only with a random port — not reachable from other machines. The endpoint file is written to logs/desktop/cdp-endpoint.txt. Off (default) keeps the browser arguments and network behavior unchanged.",
+"settings.cdpDebugPortHint": "Off by default. When turned on, a restart applies it: the embedded WebView2 browser opens a Chrome DevTools Protocol debug endpoint so scripted UI verification (connectOverCDP) can drive the real interface. When on, it binds the 127.0.0.1 loopback only with a random port — not reachable from other machines; the port is written to logs/desktop/cdp-endpoint.txt. When off, browser arguments and network behavior stay byte-for-byte unchanged.",
 "settings.cdpDebugPort.on": "On",
 "settings.cdpDebugPort.off": "Off",
 "settings.acpListen": "resident ACP listener",
