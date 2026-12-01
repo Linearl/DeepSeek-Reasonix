@@ -71,6 +71,12 @@ function installDom() {
   (dom.window.HTMLElement.prototype as unknown as Record<string, unknown>).detachEvent = () => {};
   Object.defineProperty(dom.window.HTMLElement.prototype, "scrollIntoView", { configurable: true, value: () => {} });
   Object.defineProperty(dom.window.HTMLElement.prototype, "offsetWidth", { configurable: true, get: () => 320 });
+  Object.defineProperty(dom.window.HTMLElement.prototype, "clientHeight", {
+    configurable: true,
+    get: function clientHeight(this: HTMLElement) {
+      return this.classList.contains("workspace-tree") ? 300 : this.dataset.index ? 24 : 0;
+    },
+  });
   Object.defineProperty(dom.window.HTMLElement.prototype, "offsetHeight", {
     configurable: true,
     get: function offsetHeight(this: HTMLElement) {
@@ -114,6 +120,10 @@ async function clickRow(path: string, modifiers: { ctrl?: boolean; shift?: boole
       metaKey: false,
     }));
     await flushTimers();
+    if (!modifiers.ctrl && !modifiers.shift) {
+      // tl1108: plain file click debounces 200ms to distinguish single-click preview from double-click pin.
+      await new Promise((resolve) => setTimeout(resolve, 220));
+    }
   });
 }
 
