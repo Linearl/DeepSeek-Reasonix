@@ -219,7 +219,7 @@ export function ResourcePanel({
                 </div>
               </section>
 
-              {/* —— 进程表：本进程 + 直接子进程（非全系统枚举） —— */}
+              {/* —— 进程表：本进程 + 自家子进程树（Windows 递归到孙进程以覆盖 WebView2，非全系统枚举） —— */}
               <section className="res-panel__section" data-testid="res-processes">
                 <h3 className="res-panel__section-title">
                   <List size={14} />
@@ -236,10 +236,18 @@ export function ResourcePanel({
                   </thead>
                   <tbody>
                     {rows.map((row) => (
-                      <tr key={row.kind === "main" ? "main" : row.pid} data-testid={row.kind === "main" ? "res-row-main" : undefined} data-res-pid={row.pid}>
+                      <tr
+                        key={row.kind === "main" ? "main" : row.pid}
+                        data-testid={row.kind === "main" ? "res-row-main" : undefined}
+                        data-res-pid={row.pid}
+                        data-res-kind={row.kind}
+                      >
                         <td className="res-panel__name">
                           {row.name}
                           {row.kind === "main" ? <span className="res-panel__badge">{t("resourcePanel.processes.mainBadge")}</span> : null}
+                          {row.kind === "grandchild" || row.kind === "descendant" ? (
+                            <span className="res-panel__badge res-panel__badge--sub">{t("resourcePanel.processes.grandchildBadge")}</span>
+                          ) : null}
                         </td>
                         <td className="res-panel__mono">{row.pid > 0 ? row.pid : "—"}</td>
                         <td className="res-panel__mono" data-testid={row.kind === "main" ? "res-main-memory" : undefined}>

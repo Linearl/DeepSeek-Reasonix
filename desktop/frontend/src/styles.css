@@ -16825,6 +16825,10 @@ button.statusbar__mcp:focus-visible {
   padding: 1px 8px;
   white-space: nowrap;
 }
+.res-panel__badge--sub {
+  border-color: var(--border);
+  color: var(--fg-dim);
+}
 .res-panel__mono {
   font-family: var(--mono);
 }

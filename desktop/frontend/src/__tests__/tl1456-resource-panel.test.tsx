@@ -171,6 +171,7 @@ console.log("\ntl1456 resource manager: palette reachability + render honesty + 
     "resourcePanel.col.memory",
     "resourcePanel.col.uptime",
     "resourcePanel.processes.mainBadge",
+    "resourcePanel.processes.grandchildBadge",
     "resourcePanel.processes.noChildren",
     "resourcePanel.subagents.title",
     "resourcePanel.subagents.empty",
@@ -502,6 +503,63 @@ console.log("\ntl1456 resource manager: palette reachability + render honesty + 
     await flush();
   });
   ok(closes === 2, "pointer-down on the backdrop closes the panel");
+
+  await act(async () => {
+    root.unmount();
+  });
+  dom.window.close();
+}
+
+// ── ⑦ tl1900：孙进程（WebView2 renderer/utility）徽章区分 + 诚实降级 ──
+{
+  const dom = installDom();
+  const MB = 1024 * 1024;
+  const rootEl = document.getElementById("root");
+  if (!rootEl) throw new Error("missing root");
+  const root = createRoot(rootEl);
+  await act(async () => {
+    root.render(
+      <LocaleProvider>
+        <ResourcePanel
+          open
+          onClose={() => {}}
+          load={async () => ({
+            ts: "2026-12-01T10:00:00.000Z",
+            uptimeSeconds: 300,
+            main: { name: "reasonix-desktop.exe", pid: 48280, memoryBytes: 458 * MB, uptimeSeconds: 300, kind: "main", measured: true },
+            children: [
+              { name: "msedgewebview2.exe", pid: 39696, memoryBytes: 612 * MB, uptimeSeconds: 295, kind: "grandchild", measured: true },
+              { name: "msedgewebview2.exe", pid: 38644, memoryBytes: 54 * MB, uptimeSeconds: 299, kind: "child", measured: true },
+              { name: "msedgewebview2.exe", pid: 33648, memoryBytes: 0, uptimeSeconds: 0, kind: "grandchild", measured: false },
+            ],
+            runtime: { heapAllocBytes: 100 * MB, heapSysBytes: 200 * MB, heapObjects: 500_000, sysBytes: 250 * MB, goroutines: 50, numGC: 10, lastGCPauseMs: 0.3 },
+            system: { totalBytes: 16 * 1024 * MB, availableBytes: 8 * 1024 * MB, available: true },
+            subagents: [],
+          })}
+        />
+      </LocaleProvider>,
+    );
+    await flush();
+  });
+
+  const rows = [...document.querySelectorAll('[data-testid="res-processes"] tbody tr')];
+  ok(rows.length === 4, `tl1900 renders main + child + 2 grandchildren (got ${rows.length})`);
+
+  const childRow = document.querySelector<HTMLTableRowElement>('tr[data-res-pid="38644"]');
+  ok(childRow?.getAttribute("data-res-kind") === "child", "direct child row carries data-res-kind=child");
+  ok(childRow?.querySelector(".res-panel__badge") === null, "direct child row carries no extra badge (existing behavior preserved)");
+
+  const rendererRow = document.querySelector<HTMLTableRowElement>('tr[data-res-pid="39696"]');
+  ok(rendererRow?.getAttribute("data-res-kind") === "grandchild", "grandchild renderer row carries data-res-kind=grandchild");
+  const subBadge = rendererRow?.querySelector(".res-panel__badge--sub");
+  ok(subBadge != null && (subBadge.textContent?.trim().length ?? 0) > 0, "grandchild row renders the grandchild badge");
+  ok(rendererRow?.querySelectorAll("td")[2]?.textContent === "612 MB", `grandchild memory renders accurately (got ${rendererRow?.querySelectorAll("td")[2]?.textContent})`);
+
+  const vanishedGrandchildRow = document.querySelector<HTMLTableRowElement>('tr[data-res-pid="33648"]');
+  ok(vanishedGrandchildRow?.getAttribute("data-res-kind") === "grandchild", "vanished grandchild row stays visible with kind=grandchild");
+  ok(vanishedGrandchildRow?.querySelector(".res-panel__badge--sub") !== null, "vanished grandchild still shows the grandchild badge");
+  ok(vanishedGrandchildRow?.querySelectorAll("td")[2]?.textContent === "—", "vanished grandchild memory stays honest (—)");
+  ok(vanishedGrandchildRow?.querySelectorAll("td")[3]?.textContent === "—", "vanished grandchild uptime stays honest (—)");
 
   await act(async () => {
     root.unmount();
