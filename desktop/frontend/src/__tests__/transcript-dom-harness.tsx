@@ -274,6 +274,12 @@ export async function createTranscriptHarness(options: TranscriptHarnessOptions 
   if (options.deterministic) {
     const markdown = await server.ssrLoadModule("/src/components/Markdown.tsx");
     await markdown.preloadMarkdownHistory();
+    // 既有红修复（20261201，feedback 同批）：TranscriptQuestionNavigator 是
+    // React.lazy（Transcript.tsx:98，580c45c9f7 改 lazy）——fake-clock flush
+    // 不推进真 setTimeout 调度，lazy 首次 import 未预热时 Suspense 永不
+    // resolve，question rail（[role="slider"]）waitFor 3 秒超时。与 Markdown
+    // 同法：先经同一 SSR 模块图预载，后续 lazy() 命中缓存即 resolve。
+    await server.ssrLoadModule("/src/components/TranscriptQuestionNavigator.tsx");
   }
   const { TranscriptTestSurface } = await server.ssrLoadModule("/src/__tests__/transcript-test-surface.tsx");
   const { LocaleProvider } = await server.ssrLoadModule("/src/lib/i18n.tsx");

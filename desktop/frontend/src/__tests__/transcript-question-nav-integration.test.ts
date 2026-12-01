@@ -49,7 +49,10 @@ try {
   };
 
   const dots = () => Array.from(harness.container.querySelectorAll<HTMLElement>(".jump-dot"));
-  ok(dots().length === 8, "question navigator renders one marker per question");
+  // tl1698 底部锚（Transcript 恒传 onJumpBottom，total>0 即渲染 jump-dot--bottom）
+  // 不是 per-question marker——按语义排除后再数，防锚点回归误伤本断言。
+  const questionMarkers = () => dots().filter((d) => !d.classList.contains("jump-dot--bottom"));
+  ok(questionMarkers().length === 8, "question navigator renders one marker per question");
 
   setAnchorPositions(5);
   await act(async () => {
