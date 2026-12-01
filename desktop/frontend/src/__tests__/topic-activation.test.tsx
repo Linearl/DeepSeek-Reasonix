@@ -11,6 +11,8 @@ import { act } from "react";
 import { createRoot } from "react-dom/client";
 import type { AppBindings } from "../lib/bridge";
 import { useController } from "../lib/useController";
+// Preload dynamic import used inside restoreNavigationSource so rollback does not race single-tick flushes.
+import "../lib/controllerSwitchNotices";
 import { historySliceFromMessages } from "./mockHistorySlice";
 import type {
   BalanceInfo,
@@ -49,10 +51,11 @@ function flushPromises(): Promise<void> {
   return new Promise((resolve) => setTimeout(resolve, 0));
 }
 
-async function waitFor(label: string, predicate: () => boolean) {
-  for (let attempt = 0; attempt < 30; attempt += 1) {
+async function waitFor(label: string, predicate: () => boolean, timeoutMs = 3000) {
+  const deadline = Date.now() + timeoutMs;
+  while (Date.now() < deadline) {
     await act(async () => {
-      await flushPromises();
+      await new Promise((resolve) => setTimeout(resolve, 20));
     });
     if (predicate()) return;
   }
@@ -295,6 +298,7 @@ await act(async () => {
   emitActivation({ requestId: requestIdByTab.get("tab-a") ?? "", tabId: "tab-a", phase: "failed", error: "session failed to start" });
   await flushPromises();
 });
+await waitFor("failed activation restores source tab", () => controller?.activeTabId === "tab-c");
 eq(controller?.activeTabId, "tab-c", "failed activation restores the previously committed source tab");
 eq(controller?.state.hydrating, false, "restored source is immediately usable");
 ok(hasHistory("tab-c"), "failed activation retains the source transcript");

@@ -47,7 +47,8 @@ try {
   assert.equal(calls.at(-1), "worktree:B", "synchronous command receives the rendered source identity");
   await paint({ ...view, title: { ...view.title, editing: true } });
   const input = document.querySelector<HTMLInputElement>("input")!;
-  assert.equal(input.value, "Draft A"); assert.equal(input.size, 12);
+  // tl1450(5eddbd9508): TopicbarRegion removed creation-only input size attribute.
+  assert.equal(input.value, "Draft A");
   assert.equal(input.selectionStart, 0); assert.equal(input.selectionEnd, input.value.length);
   await act(async () => {
     Object.getOwnPropertyDescriptor(dom.window.HTMLInputElement.prototype, "value")!.set!.call(input, "Renamed A");

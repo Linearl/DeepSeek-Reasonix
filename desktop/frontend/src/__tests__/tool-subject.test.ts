@@ -30,15 +30,21 @@ eq(
 eq(subjectOf("use_capability", JSON.stringify({ action: "list" })), "list", "use_capability list falls back to action");
 
 const capabilityArgs = JSON.stringify({ action: "call", capability_id: "mcp-tool:db/write" });
+// tl1450(5eddbd9508): ToolGroup narrowed to shell-only (creation-only explore/modify groups retired).
 eq(
   toolGroupKind({ kind: "tool", id: "reader", name: "use_capability", args: capabilityArgs, readOnly: true, status: "done" }),
-  "explore",
-  "resolved read-only MCP groups as research",
+  null,
+  "resolved read-only MCP is not grouped after tl1450 shell-only ToolGroup narrowing",
 );
 eq(
   toolGroupKind({ kind: "tool", id: "writer", name: "use_capability", args: capabilityArgs, readOnly: false, status: "done" }),
-  "modify",
-  "resolved writer MCP stays in the modify group",
+  null,
+  "resolved writer MCP is not grouped after tl1450 shell-only ToolGroup narrowing",
+);
+eq(
+  toolGroupKind({ kind: "tool", id: "sh1", name: "bash", args: `{"command":"ls"}`, readOnly: false, status: "done" }),
+  "shell",
+  "shell tools remain in the shell group",
 );
 eq(
   toolGroupKind({ kind: "tool", id: "s1", name: "web_search", args: `{"query":"bitcoin"}`, readOnly: true, status: "done" }),

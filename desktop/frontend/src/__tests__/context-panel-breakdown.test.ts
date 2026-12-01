@@ -220,98 +220,102 @@ eq(
   { amount: 1.5, currency: "¥", estimated: true, complete: true, labelKind: "estimated" },
   "locally accumulated session cost still renders",
 );
+const incompleteStructuredQuote = {
+  original: { amount: "7", currency: "CNY" },
+  selected: { amount: "1", currency: "USD" },
+  estimated: true,
+  complete: false,
+  incompleteReason: "incomplete_valuations",
+};
 const incompleteStructured = contextCostDisplay({
   info: {
     sessionCost: 1,
     sessionCurrency: "USD",
     sessionCostComplete: false,
-    sessionCostQuote: {
-      original: { amount: "7", currency: "CNY" },
-      selected: { amount: "1", currency: "USD" },
-      estimated: true,
-      complete: false,
-      incompleteReason: "incomplete_valuations",
-    },
+    sessionCostQuote: incompleteStructuredQuote,
   },
   sessionCost: 1,
   sessionCurrency: "USD",
 });
 eq(
   incompleteStructured,
-  { amount: 0, currency: "USD", estimated: true, complete: false, labelKind: "unavailable" },
+  { amount: 0, currency: "USD", estimated: true, complete: false, labelKind: "unavailable", quote: incompleteStructuredQuote },
   "an incomplete structured quote never renders a partial selected total",
 );
 
 // tl1379 口径：partial_priced 与 complete 零价都是权威金额，不再落「不可估算」。
+const partialPricedZeroQuote = {
+  original: { amount: "0", currency: "CNY" },
+  selected: { amount: "0", currency: "CNY" },
+  estimated: true,
+  costComplete: true,
+  displayComplete: true,
+  complete: true,
+  displayStatus: "partial_priced" as const,
+  partialPricedCount: 2,
+};
 const partialPricedZero = contextCostDisplay({
   info: {
     sessionCost: 0,
     sessionCurrency: "CNY",
     sessionCostComplete: true,
-    sessionCostQuote: {
-      original: { amount: "0", currency: "CNY" },
-      selected: { amount: "0", currency: "CNY" },
-      estimated: true,
-      costComplete: true,
-      displayComplete: true,
-      complete: true,
-      displayStatus: "partial_priced",
-      partialPricedCount: 2,
-    },
+    sessionCostQuote: partialPricedZeroQuote,
   },
   sessionCost: 0,
   sessionCurrency: "CNY",
 });
 eq(
   partialPricedZero,
-  { amount: 0, currency: "CNY", estimated: true, complete: true, labelKind: "partial_priced", partialPricedCount: 2 },
+  { amount: 0, currency: "CNY", estimated: true, complete: true, labelKind: "partial_priced", partialPricedCount: 2, quote: partialPricedZeroQuote },
   "a partial-priced zero quote renders as an authoritative zero with its count",
 );
+const mixedPartialSumQuote = {
+  original: { amount: "1", currency: "CNY" },
+  selected: { amount: "1", currency: "CNY" },
+  estimated: true,
+  costComplete: true,
+  displayComplete: true,
+  complete: true,
+  displayStatus: "partial_priced" as const,
+  partialPricedCount: 1,
+};
 const mixedPartialSum = contextCostDisplay({
   info: {
     sessionCost: 1,
     sessionCurrency: "CNY",
     sessionCostComplete: true,
-    sessionCostQuote: {
-      original: { amount: "1", currency: "CNY" },
-      selected: { amount: "1", currency: "CNY" },
-      estimated: true,
-      costComplete: true,
-      displayComplete: true,
-      complete: true,
-      displayStatus: "partial_priced",
-      partialPricedCount: 1,
-    },
+    sessionCostQuote: mixedPartialSumQuote,
   },
   sessionCost: 1,
   sessionCurrency: "CNY",
 });
 eq(
   mixedPartialSum,
-  { amount: 1, currency: "CNY", estimated: true, complete: true, labelKind: "partial_priced", partialPricedCount: 1 },
+  { amount: 1, currency: "CNY", estimated: true, complete: true, labelKind: "partial_priced", partialPricedCount: 1, quote: mixedPartialSumQuote },
   "a priced-plus-partial aggregate keeps the priced sum under the partial label",
 );
+const resetZeroQuoteInput = {
+  original: { amount: "0", currency: "CNY" },
+  selected: { amount: "0", currency: "CNY" },
+  estimated: true,
+  costComplete: true,
+  displayComplete: true,
+  complete: true,
+  displayStatus: "matched" as const,
+};
 const resetZeroQuote = contextCostDisplay({
   info: {
     sessionCost: 0,
     sessionCurrency: "CNY",
     sessionCostComplete: true,
-    sessionCostQuote: {
-      original: { amount: "0", currency: "CNY" },
-      selected: { amount: "0", currency: "CNY" },
-      estimated: true,
-      costComplete: true,
-      displayComplete: true,
-      complete: true,
-      displayStatus: "matched",
-    },
+    sessionCostQuote: resetZeroQuoteInput,
   },
   sessionCost: 0,
   sessionCurrency: "CNY",
 });
 eq(
   resetZeroQuote,
-  { amount: 0, currency: "CNY", estimated: true, complete: true, labelKind: "estimated" },
+  { amount: 0, currency: "CNY", estimated: true, complete: true, labelKind: "estimated", quote: resetZeroQuoteInput },
   "a matched zero total (post-reset) renders as an estimated zero instead of unavailable",
 );
 const legacyUnavailableZero = contextCostDisplay({

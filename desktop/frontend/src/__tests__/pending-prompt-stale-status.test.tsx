@@ -386,6 +386,7 @@ function metaForTab(): Meta {
     ready: true,
     runtime: { phase: "ready", epoch: projectedRuntimeEpoch },
     eventChannel: "agent:event",
+    sessionPath: "/repo/sessions/tab-a.jsonl",
     cwd: "/repo",
     workspaceRoot: "/repo",
     workspaceName: "repo",
@@ -439,6 +440,7 @@ window.go = {
       CheckpointsForTab: async () => [],
       HistoryForTab: async () => [],
       HistoryPageForTab: async () => ({ messages: [], startTurn: 0, endTurn: 0, totalTurns: 0, hasOlder: false }),
+      HistorySliceForTab: async () => ({ entries: [], startTurn: 0, endTurn: 0, totalTurns: 0, hasOlder: false, revision: 1, digest: "empty" }),
       HistoryCheckpointTurnsForTab: async () => [],
       ReplayPendingPrompts: async () => {},
       SetActiveTab: async () => {},
@@ -540,6 +542,13 @@ await act(async () => {
 });
 eq(controller?.state.approval?.id, undefined, "a snapshot fetched after the prompt event still reconciles a dead prompt");
 eq(controller?.state.running, false, "fresh idle snapshot releases the blocked state");
+
+// Let the 150ms stale-prompt reconcile timer scheduled by the previous case settle
+// before starting the independent #6432 backstop case.
+await act(async () => {
+  await new Promise((resolvePromise) => setTimeout(resolvePromise, 200));
+  await flushPromises();
+});
 
 // #6432 backstop (reviewer round 2): after navigation drops the prompt anchor
 // (backend_activation_start on a rapid A→B→A, or single-surface state wipe), a

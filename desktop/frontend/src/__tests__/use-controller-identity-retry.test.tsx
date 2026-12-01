@@ -92,8 +92,8 @@ const tab: TabMeta = {
   topicId: "topic-retry",
   topicTitle: "General",
   sessionPath: "/repo/sessions/retry.jsonl",
-  sessionRevision: 1,
-  sessionDigest: "digest-v1",
+  sessionRevision: 2,
+  sessionDigest: "digest-v2",
   label: "model",
   ready: true,
   running: false,
@@ -142,7 +142,7 @@ window.go = {
       JobsForTab: async () => [],
       CheckpointsForTab: async () => [],
       HistorySliceForTab: async (_tabId: string, req: { cursor?: string; turns?: number }) =>
-        historySliceFromMessages(tab.id, historyMessages, req, { revision: 1, digest: "digest-v1" }),
+        historySliceFromMessages(tab.id, historyMessages, req, { revision: 2, digest: "digest-v2" }),
       HistoryCheckpointTurnsForTab: async () => [],
       ReplayPendingPrompts: async () => {},
     } as Partial<AppBindings> as AppBindings,
@@ -196,20 +196,20 @@ await act(async () => {
   const request = controller!.loadOlderHistory(tab.id);
   await flushPromises();
   ok(loadOlderCalls.length === 1, "first page request issued");
-  // The model switch lands while the page is in flight; the backend serves
-  // the page under the NEW revision (revision 2) — a generation mismatch
-  // against the revision-1 fingerprint the request captured.
+  // Task 523 allows monotonic tail-growth (revision >= expected), so stage a
+  // stale-era revision (1 < expected 2) to trigger the Task 445 identity-retry
+  // path and verify the retry bypasses the outer loading gate.
   releaseInFlightPage({
     kind: "prepend",
-    prependItems: [{ kind: "user", id: "era-page-0", text: "page served after the model switch" }],
+    prependItems: [{ kind: "user", id: "era-page-0", text: "page served from stale era" }],
     removeIds: [],
     startTurn: 8,
     endTurn: 67,
     totalTurns: 67,
     hasOlder: true,
     revisionKnown: true,
-    revision: 2,
-    digest: "digest-v2",
+    revision: 1,
+    digest: "digest-v1",
   });
   retryOutcome = await request;
   await flushPromises();
