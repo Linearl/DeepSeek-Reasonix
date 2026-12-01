@@ -2561,20 +2561,31 @@ export function Composer({
     });
   };
 
-  // 任务 276 修复 b（禁用翻转自愈）：runtimeState.unknown 等瞬时态把 textarea
-  // 置 disabled 时，浏览器会静默夺走焦点且通常不派发 blur——重新可用后没有
-  // 任何机制把焦点还回来，用户必须手点才能输入（调研类高频会话的典型失焦
-  // 面）。仅当失焦前焦点确在输入框（没有 blur 事件 = 非用户主动离开）、重新
-  // 可用且当前焦点空闲（body 或仍停在输入框自身）时才归还，帧内有界重试。
+  // 任务 276 修复 b / tl 1910（禁用翻转自愈）：runtimeState.unknown 等瞬时态把
+  // textarea 置 disabled 时，现代 Chromium（WebView2）与新版 JSDOM 均按 HTML
+  // 焦点修正规则把焦点逐至 body 并异步派发 blur（ta.disabled === true 且
+  // relatedTarget == null）。仅在非禁用逐焦的 blur（用户主动离开或焦点显式
+  // 转往其他控件）时清曾聚焦标记；重新可用且当前焦点空闲（body 或仍停在输入
+  // 框自身）时在帧内有界重试归还，绝不与用户抢焦点。
   const COMPOSER_INPUT_DISABLE_HEAL_FRAMES = 3;
   const composerInputWasFocusedRef = useRef(false);
-  const composerInputDisabled = disabled || readOnly;
+  const composerInputWasDisabledRef = useRef(false);
+  const composerInputDisabled = Boolean(disabled || readOnly);
   useEffect(() => {
     const ta = taRef.current;
     if (!ta) return;
+    if (document.activeElement === ta) {
+      composerInputWasFocusedRef.current = true;
+    }
     const onFocus = () => { composerInputWasFocusedRef.current = true; };
-    const onBlur = () => {
-      composerInputWasFocusedRef.current = false;
+    const onBlur = (event: FocusEvent) => {
+      // tl 1910：区分「禁用逐焦 blur」与「用户主动失焦 blur」——目标处于禁用态
+      // 且无新焦点目标（relatedTarget == null）为浏览器/JSDOM 禁用逐焦，保留
+      // 曾聚焦标记待重新可用时自愈；其余 blur 均清标记。
+      const isDisableEviction = ta.disabled && event.relatedTarget == null;
+      if (!isDisableEviction) {
+        composerInputWasFocusedRef.current = false;
+      }
       // tl 1273: blurring the composer dismisses the quick-command popup the
       // same way Esc does. Raw DOM listener because React's synthetic blur
       // does not deliver when React boots with canUseDOM=false (the test
@@ -2591,12 +2602,19 @@ export function Composer({
     // invocations 0↔n 会卸载/重挂普通 textarea，监听器跟着重挂。
   }, [invocations.length]);
   useEffect(() => {
-    if (composerInputDisabled) return;
+    if (composerInputDisabled) {
+      composerInputWasDisabledRef.current = true;
+      return;
+    }
+    if (!composerInputWasDisabledRef.current) return;
+    composerInputWasDisabledRef.current = false;
     if (!composerInputWasFocusedRef.current) return;
     // 只看 body 与普通 textarea 自身（rich input 永不被禁用，无翻转自愈面；
     // richInputRef 是 imperative handle，不能与 activeElement 比较）。
     const active = document.activeElement;
     if (active && active !== document.body && active !== taRef.current) {
+      // 用户已在禁用期间切走焦点，立即清旧标记避免后续禁用循环误抢焦点。
+      composerInputWasFocusedRef.current = false;
       return;
     }
     composerInputWasFocusedRef.current = false;
@@ -2613,6 +2631,11 @@ export function Composer({
       const target = invocationsRef.current.length > 0 ? richInputRef.current : taRef.current;
       target?.focus();
       if (document.activeElement === target) {
+        if (target === taRef.current) {
+          // 快翻周期中焦点若未离开 textarea，target.focus() 不重发 focus 事件，
+          // 显式补回标记保证连续下一次禁用翻转仍可自愈。
+          composerInputWasFocusedRef.current = true;
+        }
         reportFrontendLog("composer-focus", "focus restored after disable flip");
         return;
       }
