@@ -118,6 +118,8 @@ ok(panel.includes('{selected === "contextGovernance" && ('), "pane branch render
     // bd0046978f 预存红，tl1816 双树对照实锤后顺手收口）。
     "experimentalRangesCompact",
     "experimentalModelRangesCompact",
+    // tl1899：轮末本地切割灯（提效-上下文治理族新成员）。
+    "experimentalLiveCompact",
     "experimentalColdCacheCompact",
     "experimentalCurateContext",
     "experimentalReviewHint",

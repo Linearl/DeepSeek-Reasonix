@@ -70,6 +70,10 @@ const badge = readFileSync(fileURLToPath(new URL("../components/TierBadge.tsx", 
       // tl1816：总开关行（原 labLabel 宿主行）随方案A 退役——卡徽章改由
       // rail 聚合面承载（labEntryBadgeTier），pane 内不再挂行级徽章。
       if (n !== 0) dupes.push(`${id}×${n}`);
+    } else if (id === "acpListen" || id === "resourceGovernance") {
+      // tl1855：acpListen 移组「本地服务」页（LocalServerPage 自带徽章）；
+      // resourceGovernance 聚合说明行下架（卡徽章改由 rail 聚合面承载）。
+      if (n !== 0) dupes.push(`${id}×${n}`);
     } else if (id === "sessionStorage") {
       // tl1741r2：档位成员行随卡体回归（稳定展示行）+ sessionStore 卡内
       // 「存储版本」行（916 面板锁迁移工具面）——恰好 1 允许。
