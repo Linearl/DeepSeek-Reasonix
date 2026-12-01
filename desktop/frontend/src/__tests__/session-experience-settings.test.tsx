@@ -9,6 +9,8 @@ import { getToolGroupingEnabled } from "../lib/toolGroupingPreference";
 import type { SettingsView } from "../lib/types";
 
 const dom = new JSDOM("<div id='root'></div>", { url: "http://localhost" });
+Object.defineProperty(dom.window.navigator, "language", { configurable: true, value: "en-US" });
+Object.defineProperty(globalThis, "navigator", { configurable: true, value: dom.window.navigator });
 Object.assign(globalThis, { window: dom.window, document: dom.window.document, localStorage: dom.window.localStorage,
   CustomEvent: dom.window.CustomEvent, IS_REACT_ACT_ENVIRONMENT: true });
 let backend: SettingsView = { sessionExperience: "standard" } as SettingsView;
