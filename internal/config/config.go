@@ -2364,6 +2364,17 @@ type AgentConfig struct {
 	// tl1419: max model-driven ranges folds allowed inside the sliding
 	// window. 0 = built-in default (2).
 	ModelRangesFoldWindowMax int `toml:"model_ranges_fold_window_max"`
+	// tl1899 (实验档, 铁律 2 默认关): live compact — 轮末本地切割（边做边压，
+	// 移植自 dsh-live-compact 的触发时机+切点纪律，方案 Z 定案）。开关开启后
+	// 每个 agent 轮次收尾时做一次纯本地切割：把折叠地板（最新摘要卡片/系统
+	// 头）与保留尾（最近 3 个用户轮）之间的大工具结果在**投影层**指针化，
+	// canonical 与渲染零改动；切割状态持久化进 sidecar 指针表，投影 rebuild
+	// 的 fold 输入先按指针表剥离（复用 tl1875 fold 前剥离同构管线），防止
+	// 循环做工。单刀上限 32K token；估算视图 ≥ 90%×窗口时停切交官方压缩；
+	// 官方摘要安装后的 1 回合内不切。off = 触发器不接线、切割函数不进路径，
+	// 与引入前逐字节一致。风险：轮末切割从切点起重写投影前缀（provider
+	// 前缀缓存从切点失效）——故单刀设上限且候选只认 ≥8K token 的大结果。
+	ExperimentalLiveCompact bool `toml:"experimental_live_compact"`
 	// Task 318.3: persist composer drafts across restarts (localStorage
 	// cold-start layer, #9580). Off by default (iron rule 2): drafts are
 	// runtime-memory only, exactly the pre-#9580 contract.

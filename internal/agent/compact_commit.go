@@ -69,10 +69,15 @@ func (a *Agent) summaryProjectionState(commit summaryProjectionCommit) Compactio
 	coveredHash := coveredPrefixHash(commit.canonical, commit.covered)
 	// tl1691: a pointer fold is not a summary — the receipt must say which
 	// lane produced the checkpoint, or the token account reads as if the
-	// full-prefill summary request was spent when it was not.
+	// full-prefill summary request was spent when it was not. tl1899: the
+	// same discipline for the live-compact cut lane (zero provider spend,
+	// projection-side pointer notes — its receipt must not read "summary").
 	action := "summary"
-	if commit.result.Mode == CompactionModePointer {
+	switch commit.result.Mode {
+	case CompactionModePointer:
 		action = "pointer"
+	case CompactionModeLiveCut:
+		action = "live_cut"
 	}
 	receipt := &ContextMaintenanceReceipt{
 		OperationID: fmt.Sprintf("summary-%d-%s", projectionVersion, commit.outputHash), Status: "applied",
@@ -87,9 +92,18 @@ func (a *Agent) summaryProjectionState(commit summaryProjectionCommit) Compactio
 	}
 	// LastReceipt is authoritative; do not mirror last_trigger/last_mode/token
 	// counters or top-level blocked_* fields (stripped again on save).
+	// tl1899 (协同点①): the new state CARRIES the live-compact pointer table
+	// forward — every fold commit (pressure/manual/ranges/overflow) re-persists
+	// the lane's accounting, so neither this commit nor the ranges lane's
+	// bookkeeping can overwrite the other's sidecar state. The strip that ran
+	// on this fold's input (summaryRequest) already absorbed the entries under
+	// the new coverage into the digest; entries below the new covered prefix
+	// are pruned against the table's own floor discipline (the cut lane never
+	// re-cuts left of the newest summary card, so stale low entries are inert).
 	return CompactionState{
 		SchemaVersion: compactionStateSchemaCurrent, TranscriptVersion: commit.transcriptVersion,
 		Generation: commit.generation + 1, PromptCacheKey: a.currentPromptCacheKey(),
+		LiveCompact: a.sess.liveCompactTable.Load(),
 		Projection: ContextProjection{
 			Messages: commit.projected, TranscriptVersion: commit.transcriptVersion,
 			ProjectionVersion: projectionVersion, CoveredCount: commit.covered, CoveredPrefixHash: coveredHash,

@@ -51,6 +51,8 @@ export const LAB_LIGHT_KEYS = {
   // 登记而前端灯键缺位——设置页入口落地补齐）。
   experimentalRangesCompact: (s: SettingsView) => Boolean(s.experimentalRangesCompact),
   experimentalModelRangesCompact: (s: SettingsView) => Boolean(s.experimentalModelRangesCompact),
+  // tl1899：轮末本地切割灯（提效-上下文治理族成员，保存即生效——轮末活读）。
+  experimentalLiveCompact: (s: SettingsView) => Boolean(s.experimentalLiveCompact),
   // tl1787 续作：pre-repair 分叉后台元信息拼接灯（events idle sweep 独立
   // pass；默认关）。
   experimentalPrepairAutosplice: (s: SettingsView) => Boolean(s.experimentalPrepairAutosplice),

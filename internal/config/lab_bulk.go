@@ -112,6 +112,8 @@ var labBulkSetters = map[string]func(*Config, bool) error{
 	"compactModel":       func(c *Config, on bool) error { return c.SetExperimentalCompactModel(on) },
 	// tl1397: ranges 小段增量压缩（未稳定档，默认关）。
 	"rangesCompact": func(c *Config, on bool) error { return c.SetExperimentalRangesCompact(on) },
+	// tl1899: 轮末本地切割 live compact（未稳定档，默认关）。
+	"liveCompact": func(c *Config, on bool) error { return c.SetExperimentalLiveCompact(on) },
 	// tl1691: 零摘要折叠道（未稳定档，默认关）。
 	"zeroSummaryCompact": func(c *Config, on bool) error { return c.SetExperimentalZeroSummaryCompact(on) },
 	// tl1691: recall 回读工具注册（boot 门控，默认关）。

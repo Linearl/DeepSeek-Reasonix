@@ -3694,6 +3694,11 @@ export const en = {
   "settings.modelRangesCompact.on": "On",
   "settings.modelRangesCompact.off": "Off",
   "settings.modelRangesCompact.windowMax": "Folds per window",
+  // tl1899: live compact — turn-end local cut (unstable tier).
+  "settings.liveCompact": "Live compact (turn-end pointerization)",
+  "settings.liveCompactHint": "At each agent turn's end, oversized tool results between the cut floor (newest summary card) and the verbatim tail (last 3 user turns) are replaced with pointer notes in the projection layer — canonical and rendering stay untouched, no model call, zero cost. A single cut is capped at 32K tokens; past 90% of the window the lane stands down and hands over to the official fold; one turn of cooldown after any official summary. Unstable tier: a cut rewrites the projection prefix from the cut point onward (provider cache invalidated past it).",
+  "settings.liveCompact.on": "On",
+  "settings.liveCompact.off": "Off",
   // tl1787 continuation: pre-repair fork background metadata splice (an
   // events-idle-sweep pass; projection content stays byte-for-byte untouched).
   "settings.prepairAutosplice": "Backup fork self-heal splice (background metadata)",
