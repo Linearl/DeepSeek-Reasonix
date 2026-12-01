@@ -139,6 +139,7 @@ func ToWire(e event.Event) Event {
 			FoldInstalled: e.Compaction.FoldInstalled, LastSuccessAt: e.Compaction.LastSuccessAt,
 			SourceTokens: e.Compaction.SourceTokens, ProjectionTokens: e.Compaction.ProjectionTokens,
 			SummaryHitTokens: e.Compaction.SummaryHitTokens, SummaryMissTokens: e.Compaction.SummaryMissTokens,
+			SummaryOutputTokens: e.Compaction.SummaryOutputTokens,
 			DurationMs: e.Compaction.DurationMs,
 		}
 	case event.ContextMaintenanceEvent:
@@ -369,11 +370,14 @@ type Compaction struct {
 	// (summarizer cache hit/miss split), 耗时 (pass begin→Done). omitempty
 	// keeps Started/Progress payloads byte-identical to the pre-补强 wire
 	// shape; 0 = not carried and the frontend hides the row.
-	SourceTokens      int   `json:"sourceTokens,omitempty"`
-	ProjectionTokens  int   `json:"projectionTokens,omitempty"`
-	SummaryHitTokens  int   `json:"summaryHitTokens,omitempty"`
-	SummaryMissTokens int   `json:"summaryMissTokens,omitempty"`
-	DurationMs        int64 `json:"durationMs,omitempty"`
+	SourceTokens        int   `json:"sourceTokens,omitempty"`
+	ProjectionTokens    int   `json:"projectionTokens,omitempty"`
+	SummaryHitTokens    int   `json:"summaryHitTokens,omitempty"`
+	SummaryMissTokens   int   `json:"summaryMissTokens,omitempty"`
+	// tl1914 (Done-ok only): provider-reported completion tokens for
+	// estimate-vs-actual reconciliation on the compaction metrics card.
+	SummaryOutputTokens int   `json:"summaryOutputTokens,omitempty"`
+	DurationMs          int64 `json:"durationMs,omitempty"`
 }
 
 // AskOption is one JSON-formatted choice in a structured ask request.
