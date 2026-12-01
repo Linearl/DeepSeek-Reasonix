@@ -124,13 +124,18 @@ console.log("\ntl1611 steer render (↪ 标识 + 时间戳)");
     });
   };
   try {
+    const todayAt = (h: number, m: number) => {
+      const d = new Date();
+      d.setHours(h, m, 0, 0);
+      return d.getTime();
+    };
     // steer 出身行：↪ 标记在位 + 时间戳在位。
-    await render(<UserMessage id="u-a" text="记得写板" steerMark={true} createdAt={new Date(2026, 10, 15, 19, 56).getTime()} onEdit={() => {}} />);
+    await render(<UserMessage id="u-a" text="记得写板" steerMark={true} createdAt={todayAt(19, 56)} onEdit={() => {}} />);
     ok(Boolean(document.querySelector(".msg__steer-mark")), "steerProvenance 行渲染 .msg__steer-mark（↪ 标识）");
     ok(document.querySelector<HTMLElement>(".msg-meta__time")?.textContent?.trim() === "19:56", "steerProvenance 行时间戳显示（同日档 HH:mm）");
 
     // 普通用户行：无 ↪ 元素、时间戳照旧（零回退）。
-    await render(<UserMessage id="u-b" text="普通消息" steerMark={false} createdAt={new Date(2026, 10, 15, 19, 57).getTime()} onEdit={() => {}} />);
+    await render(<UserMessage id="u-b" text="普通消息" steerMark={false} createdAt={todayAt(19, 57)} onEdit={() => {}} />);
     ok(document.querySelector(".msg__steer-mark") === null, "普通用户行不渲染 ↪ 元素（验收④）");
     ok(document.querySelector<HTMLElement>(".msg-meta__time")?.textContent?.trim() === "19:57", "普通用户行时间戳规则不变");
 

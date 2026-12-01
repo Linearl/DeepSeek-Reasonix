@@ -61,10 +61,11 @@ const FROM_ID = "sc_aaaa1111bbbb2222cccc3333";
 const TO_ID = "sc_dddd4444eeee5555ffff6666";
 
 // 后端 sessionCollabDeliveryText 的 stamping 形态：header (+hop) + 正文 +
-// `---` 元数据尾（threadId / 回复方式）。
+// `---` 元数据尾（threadId / 回复方式）。tl1566 后 COLLAB_MSG_PREFIX 为族前缀
+// "[跨会话消息"（不含闭括号），直发样本需补全闭括号 "]"。
 function stampedText(body: string): string {
   return [
-    `${COLLAB_MSG_PREFIX} 来自 contact_id=${FROM_ID} → 发至 contact_id=${TO_ID} (hop=1)`,
+    `${COLLAB_MSG_PREFIX}] 来自 contact_id=${FROM_ID} → 发至 contact_id=${TO_ID} (hop=1)`,
     "",
     body,
     "",
@@ -92,7 +93,7 @@ console.log("\ntask758 steer collab card");
   ok(fromBom !== null && fromBom.sender === FROM_ID, "BOM/zero-width prefixed text parses identically (hardening)");
 
   // 收件箱 preview 重建形态：PreviewText 空白折叠 + 120 rune 截断 → 整条一行。
-  const collapsedPreview = `${COLLAB_MSG_PREFIX} 来自 contact_id=${FROM_ID} → 发至 contact_id=${TO_ID} (hop=1) 正文第一行被折叠进同一行…`;
+  const collapsedPreview = `${COLLAB_MSG_PREFIX}] 来自 contact_id=${FROM_ID} → 发至 contact_id=${TO_ID} (hop=1) 正文第一行被折叠进同一行…`;
   const fromPreview = collabAsImSource(collapsedPreview);
   ok(fromPreview !== null && fromPreview.sender === FROM_ID && fromPreview.chat === TO_ID, "the single-line whitespace-collapsed preview form parses");
   ok(fromPreview !== null && fromPreview.text === "正文第一行被折叠进同一行…", "the single-line form keeps the inline remainder as body (hop tail stripped)");
@@ -101,7 +102,7 @@ console.log("\ntask758 steer collab card");
   const plain = "先跑测试再改";
   ok(collabAsImSource(plain) === null, "plain steer text is not collab");
   ok(collabAsImSource(`${STEER_NOTICE_PREFIX}${plain}`) === null, "↪-prefixed plain steer text is not collab");
-  ok(collabAsImSource(`${COLLAB_MSG_PREFIX} 来自 contact_id=only-one-side`) === null, "an incomplete header does not cardify");
+  ok(collabAsImSource(`${COLLAB_MSG_PREFIX}] 来自 contact_id=only-one-side`) === null, "an incomplete header does not cardify");
 }
 
 // ── B/C. SteerCard 组件：卡片化 + 723 折叠占位兼容 ──────────────────────────

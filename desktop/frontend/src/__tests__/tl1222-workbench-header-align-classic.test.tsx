@@ -109,13 +109,13 @@ ok(createItemsSlice.includes('key: "create-project"') && createItemsSlice.includ
 console.log("\ntl1222-③ classic path unchanged (tl1157 shape intact)");
 
 // 组织方式分区以 mode === "workbench" 门控——classic 渲染不含该分支输出；
-// 分区仅插在排序区与清除区之间，classic 面板各分区标记原样。
-ok(filterPanel.indexOf('{mode === "workbench" && (') > filterPanel.indexOf('t("projectTree.sortByCreatedAt")') && filterPanel.indexOf('{mode === "workbench" && (') < filterPanel.indexOf('t("projectTree.clearTimeFilter")}'),
-  "the organize section sits between sort and clear, gated on mode === \"workbench\"");
-ok(filterPanel.includes('<div className="project-tree__time-filter-title">{t("projectTree.timeFilter")}</div>')
-  && filterPanel.includes('<div className="project-tree__time-filter-title">{t("projectTree.filterByColor")}</div>')
+// tl1170 将清除区置顶、时间/颜色区改为折叠按钮后，组织方式区落在排序区与时间区之间。
+ok(filterPanel.indexOf('{mode === "workbench" && (') > filterPanel.indexOf('t("projectTree.sortByCreatedAt")') && filterPanel.indexOf('{mode === "workbench" && (') < filterPanel.indexOf('t("projectTree.timeFilter")}'),
+  "the organize section sits between sort and time, gated on mode === \"workbench\"");
+ok(filterPanel.includes('t("projectTree.timeFilter")')
+  && filterPanel.includes('t("projectTree.filterByColor")')
   && filterPanel.includes('<div className="project-tree__time-filter-title">{t("projectTree.sortCriteria")}</div>'),
-  "classic panel sections (time / colour / sort) keep their tl1157 markup");
+  "classic panel sections (time / colour / sort) keep their tl1170 markup");
 ok(filterPanel.includes('className={`project-tree__header-action-btn${classicFilterActive ? " project-tree__header-action-btn--active" : ""}`}')
   && filterPanel.includes('<Filter size={14} aria-hidden="true" />')
   && filterPanel.includes('project-tree__filter-badge'),
@@ -134,7 +134,8 @@ for (const cls of ["project-tree__collapse-all", "project-tree__add-project", "p
 console.log("\ntl1222-⑤ three-language keys: none missing, none dangling");
 
 const headerKeys = [
-  "projectTree.workspaceTitle", "projectTree.filterMenu", "projectTree.createMenu",
+  // tl1170(9ce6b238c9): filterMenu retired in favor of filterAndSort.
+  "projectTree.workspaceTitle", "projectTree.filterAndSort", "projectTree.createMenu",
   "projectTree.timeFilter", "projectTree.timeFilterAll", "projectTree.timeFilter10", "projectTree.timeFilter20",
   "projectTree.timeFilter1h", "projectTree.timeFilter3h", "projectTree.timeFilter5h", "projectTree.timeFilter1d",
   "projectTree.filterByColor", "projectTree.filterByColorAll", "projectTree.filterColorCount", "projectTree.clearTimeFilter",
@@ -149,7 +150,7 @@ for (const [name, source] of [["zh", zh], ["zh-TW", zhTW], ["en", en]] as const)
   ok(missing.length === 0, `${name}: all ${headerKeys.length} header keys exist (missing: ${missing.join(", ") || "none"})`);
 }
 for (const [name, source] of [["zh", zh], ["zh-TW", zhTW], ["en", en]] as const) {
-  const dangling = ["projectTree.moreActions", "projectTree.archiveAllConversations", "projectTree.moveSectionDown", "projectTree.collapseAllWorkbench", "projectTree.restoreCollapsedWorkbench", "projectTree.filterAndSort"]
+  const dangling = ["projectTree.moreActions", "projectTree.archiveAllConversations", "projectTree.moveSectionDown", "projectTree.collapseAllWorkbench", "projectTree.restoreCollapsedWorkbench", "projectTree.filterMenu"]
     .filter((key) => source.includes(`"${key}"`));
   ok(dangling.length === 0, `${name}: all 6 retired keys removed (dangling: ${dangling.join(", ") || "none"})`);
 }

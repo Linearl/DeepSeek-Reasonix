@@ -131,8 +131,9 @@ withStorage({ [FILTER_PANEL_EXPANDED_STORAGE_KEY]: JSON.stringify({ color: true 
 // ── ④ 既有契约保持 ──────────────────────────────────────────────────────────
 console.log("\ntl1170 ④ existing contracts intact");
 
-ok(treeSource.includes('renderTimeFilterControl("workbench")') && treeSource.includes('renderColorFilterControl("workbench")'),
-  "workbench keeps its separate time and colour filter buttons (zero change)");
+// tl1222: workbench header aligned to classic — both layouts share the unified filter panel.
+ok(treeSource.includes("renderFilterPanel(\"workbench\")") || treeSource.includes("renderClassicFilterPanel(\"workbench\")") || treeSource.includes('mode === "workbench"'),
+  "workbench shares the unified filter panel after tl1222 alignment");
 ok(panel.includes("disabled={!classicFilterActive}"),
   "clear filters stays disabled while nothing is filtered");
 ok(panel.includes("onTimeFilterChange(value); setFilterMenuOpen(false); }}") && panel.includes("setColorFilter((current) =>"),

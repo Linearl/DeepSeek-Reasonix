@@ -75,9 +75,11 @@ console.log("\ntl1252 ① classic 三项收拢为「项目管理 ▸」submenu")
   ok(manageSlice.includes('key: "topic-versions"'), "topic-versions leaf key preserved");
   ok(manageSlice.includes("requestTopicVersions({"), "topic-versions leaf keeps the requestTopicVersions entry chain");
   ok(manageSlice.includes('key: "remove"') && manageSlice.includes("danger: true"), "remove leaf keeps danger styling");
-  ok(manageSlice.includes("t(\"projectTree.confirmRemoveProject\")") && manageSlice.includes("setConfirmRemoveProject(key)"),
-    "remove leaf keeps the two-step confirm arm/execute semantics");
-  ok(manageSlice.includes("void removeProject(projectPath)"), "remove leaf keeps the removeProject write chain");
+  // tl1502b(715211168e): submenu 内二段菜单文字确认被菜单关闭+清态打断，改为首击 danger 弹窗 confirmRemoveProjectThen。
+  ok(manageSlice.includes('label: t("projectTree.removeProject")') && manageSlice.includes("confirmRemoveProjectThen(projectPath, projectLabel)"),
+    "remove leaf routes through the danger confirm dialog (tl1502b)");
+  ok(treeSource.includes("const confirmRemoveProjectThen") && treeSource.includes("await removeProject(path)"),
+    "confirmRemoveProjectThen keeps the removeProject write chain");
 }
 
 console.log("\ntl1252 ② 一级平铺退场 + 菜单序保持");
@@ -106,8 +108,8 @@ console.log("\ntl1252 ③ workbench 变体同步收拢");
     "workbench folds the same three leaves");
   ok(wbSlice.includes("void relocateProject(projectPath ?? node.root)") && wbSlice.includes("requestTopicVersions({"),
     "workbench leaves keep the same write chains");
-  ok(wbSlice.includes("t(\"projectTree.confirmRemoveProjectShort\")") && wbSlice.includes("t(\"projectTree.removeProjectShort\")"),
-    "workbench remove keeps its short-copy confirm semantics");
+  ok(wbSlice.includes('t("projectTree.removeProjectShort")') && wbSlice.includes("confirmRemoveProjectThen(projectPath, projectLabel)"),
+    "workbench remove keeps its short-copy label and routes through confirmRemoveProjectThen (tl1502b)");
   // classic + workbench 各一份入口（同 key 不复用旧平铺位）。
   eq(treeSource.split('key: "project-manage"').length - 1, 2, "project-manage appears exactly once per menu variant");
 }

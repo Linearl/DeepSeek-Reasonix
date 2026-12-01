@@ -149,7 +149,7 @@ const SENT_STAMP = "2026-10-19T22:09:00+08:00 Mon";
 
 function stampedText(body: string): string {
   return [
-    `${COLLAB_MSG_PREFIX} 来自 contact_id=${FROM_ID} → 发至 contact_id=${TO_ID} (hop=1)，发送于 ${SENT_STAMP}`,
+    `${COLLAB_MSG_PREFIX}] 来自 contact_id=${FROM_ID} → 发至 contact_id=${TO_ID} (hop=1)，发送于 ${SENT_STAMP}`,
     "",
     body,
     "",
