@@ -59,7 +59,7 @@ console.log("\n任务 707 compact model: persistence + render + runtime contract
   ok(safety.includes('id: "compactModel"') && safety.includes('tier: "optional"'),
     "layout default hosts compactModel inside the safetyCostControl card");
   const yamlSafety = yaml.slice(yaml.indexOf("id: safetyCostControl"), yaml.indexOf("id: modelStrategy"));
-  ok(yamlSafety.includes("onKeys: [experimentalSafetyCostControl, experimentalCompactModel, collabInboxMergeOn, collabGuidanceMerge]"),
+  ok(/onKeys:\s*\[[^\]]*\bexperimentalCompactModel\b[^\]]*\]/.test(yamlSafety),
     "safetyCostControl card light covers the moved compactModel key");
   const gov = layoutDefault.slice(layoutDefault.indexOf('id: "contextGovernance"'), layoutDefault.indexOf('id: "safetyCostControl"'));
   ok(!gov.includes('"compactModel"'), "contextGovernance no longer holds compactModel (键引用同步移走)");

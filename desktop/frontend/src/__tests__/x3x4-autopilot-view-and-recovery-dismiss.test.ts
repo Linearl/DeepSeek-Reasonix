@@ -32,9 +32,10 @@ assert.equal(normalizeCollaborationMode(undefined), "normal");
 assert.equal(normalizeCollaborationMode("autopilot", "objective"), "autopilot",
   "an explicit autopilot wire value wins over the goal fallback (backend already ordered plan>goal>autopilot)");
 
-// 2. 任务 519：核实交互键三语退役（dismiss/inspect/confirm/reject/retry/resume）。
+// 2. 任务 519：核实交互键三语退役（inspect/confirm/reject/retry/resume）；
+//    任务 1061/1089 仅以纯前端形态回归 dismiss/dismissAll（不调 ResolveToolRecovery）。
 for (const [name, dict] of [["en", en], ["zh", zh], ["zh-TW", zhTW]] as const) {
-  for (const key of ["toolRecovery.dismiss", "toolRecovery.inspect", "toolRecovery.confirm",
+  for (const key of ["toolRecovery.inspect", "toolRecovery.confirm",
     "toolRecovery.reject", "toolRecovery.retry", "toolRecovery.resume", "toolRecovery.resumePrompt"]) {
     assert.ok(!(key in dict), `${name} must no longer carry the review-interaction key ${key} (task 519)`);
   }
@@ -44,13 +45,16 @@ for (const [name, dict] of [["en", en], ["zh", zh], ["zh-TW", zhTW]] as const) {
     `${name} panel title must read as a passive record, not a review request`);
 }
 
-// 3. 面板源码不再含任何动作按钮 / resolve 调用（519 降级为不可交互记录行）。
+// 3. 面板源码不再含任何后端核实/resolve 调用（519 降级为记录行；1061/1089 仅保留纯前端 dismiss 按钮）。
 const testDir = dirname(fileURLToPath(import.meta.url));
 const panel = readFileSync(resolve(testDir, "../components/ToolRecoveryPanel.tsx"), "utf-8");
 assert.doesNotMatch(panel, /act\(call/, "panel must not wire any per-call action (task 519)");
-assert.doesNotMatch(panel, /<button/, "panel must render no buttons (task 519)");
 assert.doesNotMatch(panel, /ResolveToolRecoveryForTab/, "panel must not call the resolve action API (task 519)");
 assert.doesNotMatch(panel, /onResume/, "panel must not take an onResume prop (task 519)");
+// 按钮仅限纯前端 dismiss / dismissAll（不引入核实/重试等后端交互）。
+const buttonClasses = [...panel.matchAll(/<button[^>]*className="([^"]*)"/g)].map((m) => m[1]);
+assert.ok(buttonClasses.every((c) => c.includes("tool-recovery-panel__dismiss")),
+  "panel buttons are restricted to pure-frontend dismiss controls (task 1061/1089)");
 // 记录行的只读展示件仍在：标题、结果未知行、操作详情展开。
 for (const part of ['t("toolRecovery.title")', 't("toolRecovery.unknown")', 't("toolRecovery.details")']) {
   assert.ok(panel.includes(part), `panel must keep the passive record part ${part}`);

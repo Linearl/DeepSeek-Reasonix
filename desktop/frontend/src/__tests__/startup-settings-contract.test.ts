@@ -60,8 +60,8 @@ ok(
   "each fresh model focus object can re-target the same subtab again",
 );
 ok(
-  /setSettingsFocus\(\(current\) => \(\{[\s\S]*?target: "model-stats",[\s\S]*?requestId: \(current\?\.requestId \?\? 0\) \+ 1,[\s\S]*?\}\)\)/.test(paletteSource) &&
-    /initialFocus\?\.requestId/.test(settingsSource),
+  /setSettingsFocus\(\(current\) => \(\{[\s\S]*?target: "model-stats",[\s\S]*?requestId: settingsFocusRequestId\(current\) \+ 1,[\s\S]*?\}\)\)/.test(paletteSource) &&
+    /settingsFocusRequestId\(initialFocus\)/.test(settingsSource),
   "usage statistics commands derive a monotonic request id from the shared focus state",
 );
 ok(

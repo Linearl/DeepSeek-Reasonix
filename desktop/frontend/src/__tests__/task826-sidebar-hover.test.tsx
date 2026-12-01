@@ -210,10 +210,11 @@ const panel = readFileSync(`${frontendRoot}/src/components/SettingsPanel.tsx`, "
   // trajectoryView 迁出本卡入「运行可观测」卡,灯键随迁出。现八键:
   // splitView/sidebarHover 双键/approvalSelect/tableWrap/sendTargetSelect/
   // smoothScrollFollow/draftRewrite。yaml 与内置默认同构同值(724 硬约束)。
-  const expected826 = ["experimentalSplitView", "experimentalSidebarHoverLeft", "experimentalSidebarHoverRight", "experimentalApprovalSelect", "experimentalTableWrap", "experimentalSendTargetSelect", "experimentalSmoothScrollFollow", "experimentalDraftRewrite"];
+  // tl1544(editResend) + tl1718(composerToolsFold) 随成员入卡补灯 → 现十键。
+  const expected826 = ["experimentalSplitView", "experimentalSidebarHoverLeft", "experimentalSidebarHoverRight", "experimentalApprovalSelect", "experimentalTableWrap", "experimentalSendTargetSelect", "experimentalSmoothScrollFollow", "experimentalDraftRewrite", "experimentalEditResend", "experimentalComposerToolsFold"];
   ok(yamlText.includes("onKeys: [" + expected826.join(", ") + "]") &&
      labDefault.includes('onKeys: [' + expected826.map((k) => '"' + k + '"').join(", ") + "]"),
-    "② layout data: the viewLayout card light covers its eight current keys in yaml AND the built-in default");
+    "② layout data: the viewLayout card light covers its current keys in yaml AND the built-in default");
   ok(yamlText.includes('- id: sidebarHoverLeft') && yamlText.includes('- id: sidebarHoverRight') &&
      labDefault.includes('{ id: "sidebarHoverLeft", labelKey: "settings.sidebarHoverLeft", tier: "recommended" }') &&
      labDefault.includes('{ id: "sidebarHoverRight", labelKey: "settings.sidebarHoverRight", tier: "recommended" }'),

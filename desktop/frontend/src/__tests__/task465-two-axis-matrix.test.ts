@@ -179,15 +179,16 @@ assert.ok(notices.includes('autopilot_assumed_yolo: "notice.autopilotAssumedYolo
 const entrySrc = readFileSync(resolve(wtRoot, "desktop/tabs_persistence_types.go"), "utf8");
 assert.match(entrySrc, /Autopilot bool\s+`json:"autopilot,omitempty"`/, "X4 断点 C：desktopTabEntry 补 autopilot 列");
 assert.match(entrySrc, /Autopilot:\s+tab\.autopilot/, "持久化写入裸旗");
-const appSrc = readFileSync(resolve(wtRoot, "desktop/app.go"), "utf8");
-assert.match(appSrc, /if entry\.Autopilot \|\| tabSessionAutopilot\(tab\.SessionPath\)/, "恢复路径双源（entry 列 + goal sidecar）");
-assert.match(appSrc, /"assumed_yolo", assumedYolo/, "X4 判据锚带 assumed_yolo 决策字段");
-assert.match(appSrc, /NoticeCodeAutopilotAssumedYolo, autopilotAssumedYoloText/, "档位自动满足 yolo 的用户可见留痕");
-assert.match(appSrc, /effectiveApproval = control\.ToolApprovalYolo/, "自动满足前置的落点");
+const appTabsSrc = readFileSync(resolve(wtRoot, "desktop/app_tabs.go"), "utf8");
+const appModesSrc = readFileSync(resolve(wtRoot, "desktop/app_modes.go"), "utf8");
+assert.match(appTabsSrc, /sidecarAutopilot := tabSessionAutopilot\([\s\S]*?entry\.Autopilot \|\| sidecarAutopilot/, "恢复路径双源（entry 列 + goal sidecar）");
+assert.match(appModesSrc, /"assumed_yolo", assumedYolo/, "X4 判据锚带 assumed_yolo 决策字段");
+assert.match(appModesSrc, /NoticeCodeAutopilotAssumedYolo, autopilotAssumedYoloText/, "档位自动满足 yolo 的用户可见留痕");
+assert.match(appModesSrc, /effectiveApproval = control\.ToolApprovalYolo/, "自动满足前置的落点");
 const gateSrc = readFileSync(resolve(wtRoot, "desktop/autopilot_gate.go"), "utf8");
 assert.ok(gateSrc.includes('"autopilot_assumed_yolo"'), "门文件定义新 notice 码");
 // 325 反向联动不变：离开 yolo 仍 fail-closed 关 autopilot。
-assert.ok(appSrc.includes("closeAutopilotForOffYolo(tab, toolApprovalMode)"), "SetComposerProfileForTab 反向联动保留");
-assert.ok(appSrc.includes("closeAutopilotForOffYolo(tab, mode)"), "SetToolApprovalModeForTab 反向联动保留");
+assert.ok(appModesSrc.includes("closeAutopilotForOffYolo(tab, toolApprovalMode)"), "SetComposerProfileForTab 反向联动保留");
+assert.ok(appModesSrc.includes("closeAutopilotForOffYolo(tab, mode)"), "SetToolApprovalModeForTab 反向联动保留");
 
 console.log("  PASS  task 465 两维矩阵：profile 裸旗/goal×autopilot 同开/owner 分支/第四档锚/断点 C/留痕三语");

@@ -79,7 +79,7 @@ ok(/\{"trajectoryView", LabTierOptional, \[\]string\{"experimental_trajectory_vi
 
 // 4. Both settings views carry the field (81/123: a view that omits it would
 //    read permanently off) and the boot snapshot fills it.
-const structFields = settingsApp.split('ExperimentalTrajectoryView bool   `json:"experimentalTrajectoryView"`').length - 1;
+const structFields = (settingsApp.match(/ExperimentalTrajectoryView\s+bool\s+`json:"experimentalTrajectoryView"`/g) ?? []).length;
 ok(structFields === 2, `both SettingsView and DesktopStartupSettingsView carry the field (got ${structFields})`);
 ok(settingsApp.includes("view.ExperimentalTrajectoryView = cfg.Desktop.ExperimentalTrajectoryView"),
   "boot snapshot readback fills ExperimentalTrajectoryView");
