@@ -6,7 +6,7 @@
     "task": "tl1909",
     "plan": "docs/reasonix/issues/reports/前端全量测试门禁欠账盘点-20261201.md",
     "scope": "desktop/frontend/src/__tests__/*.test.ts[x] + src/components/TaskMonitorPanel.test.tsx（规范化 tsx-test 入口，suiteArgv 同构 run-tests/run-ci-tests）",
-    "count": 54,
+    "count": 8,
     "topCategories": "product-boundary×1 literal-drift×61 registry-yaml×3 missing-file×1",
     "runnerFaces": [
       "run-tests.mjs (pnpm test)",
@@ -52,21 +52,87 @@
       },
       {
         "date": "2026-12-01",
-        "task": "tl1910",
+        "task": "tl1908",
         "action": "shrink",
-        "removed": 1,
-        "remaining": 54,
+        "removed": 15,
+        "remaining": 40,
         "suites": [
-          "src/__tests__/composer-focus-heal.test.tsx"
+          "src/__tests__/composer-image-capability.test.tsx",
+          "src/__tests__/heartbeat-maxruns.test.tsx",
+          "src/__tests__/heartbeat-reuse-session.test.tsx",
+          "src/__tests__/pinned-files.test.tsx",
+          "src/__tests__/remote-session-surface.test.tsx",
+          "src/__tests__/session-experience-settings.test.tsx",
+          "src/__tests__/task1097-log-management.test.tsx",
+          "src/__tests__/task412-classic-rail-switch-timing.test.tsx",
+          "src/__tests__/task621-lab-tier-badges.test.ts",
+          "src/__tests__/tl1441-composer-channel-mode.test.tsx",
+          "src/__tests__/use-controller-send-fallback.test.tsx",
+          "src/__tests__/workspace-changes-errors.test.tsx",
+          "src/__tests__/workspace-html-preview.test.tsx",
+          "src/__tests__/workspace-panel-commands.test.tsx",
+          "src/__tests__/workspace-selection-isolation.test.tsx"
         ],
-        "note": "composer focus-heal 禁用逐焦区分+自愈修复"
+        "note": "阶段4+收缩(1/3: 自然恢复7+session-experience+Cluster A 7=15条)"
+      },
+      {
+        "date": "2026-12-01",
+        "task": "tl1908",
+        "action": "shrink",
+        "removed": 16,
+        "remaining": 24,
+        "suites": [
+          "src/__tests__/pre-repair-cleanup-tl1603.test.tsx",
+          "src/__tests__/pre-repair-cleanup-tl1658.test.tsx",
+          "src/__tests__/project-group-four-optimizations.test.tsx",
+          "src/__tests__/recovery-identity-and-word-table-tl1415e.test.tsx",
+          "src/__tests__/startup-settings-contract.test.ts",
+          "src/__tests__/task465-two-axis-matrix.test.ts",
+          "src/__tests__/task637-comment-leak.test.ts",
+          "src/__tests__/task704-trajectory-view.test.ts",
+          "src/__tests__/task707-compact-model.test.ts",
+          "src/__tests__/task826-sidebar-hover.test.tsx",
+          "src/__tests__/task895-sentinel-penetration-guard.test.tsx",
+          "src/__tests__/tl1363-reload-session-list.test.tsx",
+          "src/__tests__/tl1797-tab-hover-card.test.tsx",
+          "src/__tests__/tl1798-motion-tokens.test.ts",
+          "src/__tests__/tl933-workflow-viewport.test.tsx",
+          "src/__tests__/x3x4-autopilot-view-and-recovery-dismiss.test.ts"
+        ],
+        "note": "阶段4+收缩(2/3: Cluster B 8+Cluster C 4+Cluster D前半 4=16条)"
+      },
+      {
+        "date": "2026-12-01",
+        "task": "tl1908",
+        "action": "shrink",
+        "removed": 16,
+        "remaining": 8,
+        "suites": [
+          "src/__tests__/context-panel-breakdown.test.ts",
+          "src/__tests__/desktop-preferences-lifecycle.test.tsx",
+          "src/__tests__/pending-prompt-stale-status.test.tsx",
+          "src/__tests__/task758-steer-collab-card.test.tsx",
+          "src/__tests__/tl1121-1122-message-layout.test.tsx",
+          "src/__tests__/tl1170-filter-panel-order.test.tsx",
+          "src/__tests__/tl1222-workbench-header-align-classic.test.tsx",
+          "src/__tests__/tl1252-project-manage-submenu.test.tsx",
+          "src/__tests__/tl1414-delete-toast.test.tsx",
+          "src/__tests__/tl1611-steer-render.test.tsx",
+          "src/__tests__/tl1663-reveal-location.test.tsx",
+          "src/__tests__/tool-card-running-elapsed.test.tsx",
+          "src/__tests__/tool-subject.test.ts",
+          "src/__tests__/topic-activation.test.tsx",
+          "src/__tests__/topicbar-region.test.tsx",
+          "src/__tests__/use-controller-identity-retry.test.tsx"
+        ],
+        "note": "阶段4+收缩(3/3: Cluster D后半 4+Cluster E 6+Cluster F 6=16条)"
       }
     ]
   },
   "entries": {
-    "src/__tests__/composer-image-capability.test.tsx": {
-      "category": "literal-drift",
-      "reason": "盘点报告 20261201 实测红（missing message image thumbnail）；tl1909 初账当日复核",
+    "src/__tests__/composer-focus-heal.test.tsx": {
+      "category": "product-boundary",
+      "reason": "盘点报告 20261201 实测红（产品边界，见上）；tl1909 初账当日复核",
       "registered": "2026-12-01",
       "source": "tl1909 / docs/reasonix/issues/reports/前端全量测试门禁欠账盘点-20261201.md"
     },
@@ -76,87 +142,9 @@
       "registered": "2026-12-01",
       "source": "tl1909 / docs/reasonix/issues/reports/前端全量测试门禁欠账盘点-20261201.md"
     },
-    "src/__tests__/context-panel-breakdown.test.ts": {
-      "category": "literal-drift",
-      "reason": "盘点报告 20261201 实测红（3 FAIL：quote 结构多字段）；tl1909 初账当日复核",
-      "registered": "2026-12-01",
-      "source": "tl1909 / docs/reasonix/issues/reports/前端全量测试门禁欠账盘点-20261201.md"
-    },
     "src/__tests__/delivery-parked-turn-done.test.ts": {
       "category": "literal-drift",
       "reason": "盘点报告 20261201 实测红（3 FAIL）；tl1909 初账当日复核",
-      "registered": "2026-12-01",
-      "source": "tl1909 / docs/reasonix/issues/reports/前端全量测试门禁欠账盘点-20261201.md"
-    },
-    "src/__tests__/desktop-preferences-lifecycle.test.tsx": {
-      "category": "literal-drift",
-      "reason": "盘点报告 20261201 实测红（期望字面量/断言腐化待清偿）；tl1909 初账当日复核",
-      "registered": "2026-12-01",
-      "source": "tl1909 / docs/reasonix/issues/reports/前端全量测试门禁欠账盘点-20261201.md"
-    },
-    "src/__tests__/heartbeat-maxruns.test.tsx": {
-      "category": "literal-drift",
-      "reason": "盘点报告 20261201 实测红（期望字面量/断言腐化待清偿）；tl1909 初账当日复核",
-      "registered": "2026-12-01",
-      "source": "tl1909 / docs/reasonix/issues/reports/前端全量测试门禁欠账盘点-20261201.md"
-    },
-    "src/__tests__/heartbeat-reuse-session.test.tsx": {
-      "category": "literal-drift",
-      "reason": "盘点报告 20261201 实测红（期望字面量/断言腐化待清偿）；tl1909 初账当日复核",
-      "registered": "2026-12-01",
-      "source": "tl1909 / docs/reasonix/issues/reports/前端全量测试门禁欠账盘点-20261201.md"
-    },
-    "src/__tests__/pending-prompt-stale-status.test.tsx": {
-      "category": "literal-drift",
-      "reason": "盘点报告 20261201 实测红（期望字面量/断言腐化待清偿）；tl1909 初账当日复核",
-      "registered": "2026-12-01",
-      "source": "tl1909 / docs/reasonix/issues/reports/前端全量测试门禁欠账盘点-20261201.md"
-    },
-    "src/__tests__/pinned-files.test.tsx": {
-      "category": "literal-drift",
-      "reason": "盘点报告 20261201 实测红（期望字面量/断言腐化待清偿）；tl1909 初账当日复核",
-      "registered": "2026-12-01",
-      "source": "tl1909 / docs/reasonix/issues/reports/前端全量测试门禁欠账盘点-20261201.md"
-    },
-    "src/__tests__/pre-repair-cleanup-tl1603.test.tsx": {
-      "category": "literal-drift",
-      "reason": "盘点报告 20261201 实测红（期望字面量/断言腐化待清偿）；tl1909 初账当日复核",
-      "registered": "2026-12-01",
-      "source": "tl1909 / docs/reasonix/issues/reports/前端全量测试门禁欠账盘点-20261201.md"
-    },
-    "src/__tests__/pre-repair-cleanup-tl1658.test.tsx": {
-      "category": "literal-drift",
-      "reason": "盘点报告 20261201 实测红（期望字面量/断言腐化待清偿）；tl1909 初账当日复核",
-      "registered": "2026-12-01",
-      "source": "tl1909 / docs/reasonix/issues/reports/前端全量测试门禁欠账盘点-20261201.md"
-    },
-    "src/__tests__/project-group-four-optimizations.test.tsx": {
-      "category": "literal-drift",
-      "reason": "盘点报告 20261201 实测红（期望字面量/断言腐化待清偿）；tl1909 初账当日复核",
-      "registered": "2026-12-01",
-      "source": "tl1909 / docs/reasonix/issues/reports/前端全量测试门禁欠账盘点-20261201.md"
-    },
-    "src/__tests__/recovery-identity-and-word-table-tl1415e.test.tsx": {
-      "category": "literal-drift",
-      "reason": "盘点报告 20261201 实测红（期望字面量/断言腐化待清偿）；tl1909 初账当日复核",
-      "registered": "2026-12-01",
-      "source": "tl1909 / docs/reasonix/issues/reports/前端全量测试门禁欠账盘点-20261201.md"
-    },
-    "src/__tests__/remote-session-surface.test.tsx": {
-      "category": "literal-drift",
-      "reason": "盘点报告 20261201 实测红（期望字面量/断言腐化待清偿）；tl1909 初账当日复核",
-      "registered": "2026-12-01",
-      "source": "tl1909 / docs/reasonix/issues/reports/前端全量测试门禁欠账盘点-20261201.md"
-    },
-    "src/__tests__/session-experience-settings.test.tsx": {
-      "category": "literal-drift",
-      "reason": "盘点报告 20261201 实测红（期望字面量/断言腐化待清偿）；tl1909 初账当日复核",
-      "registered": "2026-12-01",
-      "source": "tl1909 / docs/reasonix/issues/reports/前端全量测试门禁欠账盘点-20261201.md"
-    },
-    "src/__tests__/startup-settings-contract.test.ts": {
-      "category": "literal-drift",
-      "reason": "盘点报告 20261201 实测红（期望字面量/断言腐化待清偿）；tl1909 初账当日复核",
       "registered": "2026-12-01",
       "source": "tl1909 / docs/reasonix/issues/reports/前端全量测试门禁欠账盘点-20261201.md"
     },
@@ -172,61 +160,7 @@
       "registered": "2026-12-01",
       "source": "tl1909 / docs/reasonix/issues/reports/前端全量测试门禁欠账盘点-20261201.md"
     },
-    "src/__tests__/task1097-log-management.test.tsx": {
-      "category": "literal-drift",
-      "reason": "盘点报告 20261201 实测红（期望字面量/断言腐化待清偿）；tl1909 初账当日复核",
-      "registered": "2026-12-01",
-      "source": "tl1909 / docs/reasonix/issues/reports/前端全量测试门禁欠账盘点-20261201.md"
-    },
-    "src/__tests__/task412-classic-rail-switch-timing.test.tsx": {
-      "category": "literal-drift",
-      "reason": "盘点报告 20261201 实测红（期望字面量/断言腐化待清偿）；tl1909 初账当日复核",
-      "registered": "2026-12-01",
-      "source": "tl1909 / docs/reasonix/issues/reports/前端全量测试门禁欠账盘点-20261201.md"
-    },
-    "src/__tests__/task465-two-axis-matrix.test.ts": {
-      "category": "literal-drift",
-      "reason": "盘点报告 20261201 实测红（Go 源码 regex 不匹配）；tl1909 初账当日复核",
-      "registered": "2026-12-01",
-      "source": "tl1909 / docs/reasonix/issues/reports/前端全量测试门禁欠账盘点-20261201.md"
-    },
-    "src/__tests__/task621-lab-tier-badges.test.ts": {
-      "category": "literal-drift",
-      "reason": "盘点报告 20261201 实测红（缺 acpListen/resourceGovernance）；tl1909 初账当日复核",
-      "registered": "2026-12-01",
-      "source": "tl1909 / docs/reasonix/issues/reports/前端全量测试门禁欠账盘点-20261201.md"
-    },
-    "src/__tests__/task637-comment-leak.test.ts": {
-      "category": "literal-drift",
-      "reason": "盘点报告 20261201 实测红（期望字面量/断言腐化待清偿）；tl1909 初账当日复核",
-      "registered": "2026-12-01",
-      "source": "tl1909 / docs/reasonix/issues/reports/前端全量测试门禁欠账盘点-20261201.md"
-    },
     "src/__tests__/task704-trajectory-switch.test.ts": {
-      "category": "literal-drift",
-      "reason": "盘点报告 20261201 实测红（期望字面量/断言腐化待清偿）；tl1909 初账当日复核",
-      "registered": "2026-12-01",
-      "source": "tl1909 / docs/reasonix/issues/reports/前端全量测试门禁欠账盘点-20261201.md"
-    },
-    "src/__tests__/task704-trajectory-view.test.ts": {
-      "category": "literal-drift",
-      "reason": "盘点报告 20261201 实测红（期望字面量/断言腐化待清偿）；tl1909 初账当日复核",
-      "registered": "2026-12-01",
-      "source": "tl1909 / docs/reasonix/issues/reports/前端全量测试门禁欠账盘点-20261201.md"
-    },
-    "src/__tests__/task707-compact-model.test.ts": {
-      "category": "literal-drift",
-      "reason": "盘点报告 20261201 实测红（期望字面量/断言腐化待清偿）；tl1909 初账当日复核",
-      "registered": "2026-12-01",
-      "source": "tl1909 / docs/reasonix/issues/reports/前端全量测试门禁欠账盘点-20261201.md"
-    },
-    "src/__tests__/task758-steer-collab-card.test.tsx": {
-      "category": "literal-drift",
-      "reason": "盘点报告 20261201 实测红（期望字面量/断言腐化待清偿）；tl1909 初账当日复核",
-      "registered": "2026-12-01",
-      "source": "tl1909 / docs/reasonix/issues/reports/前端全量测试门禁欠账盘点-20261201.md"
-    },
-    "src/__tests__/task826-sidebar-hover.test.tsx": {
       "category": "literal-drift",
       "reason": "盘点报告 20261201 实测红（期望字面量/断言腐化待清偿）；tl1909 初账当日复核",
       "registered": "2026-12-01",
@@ -238,153 +172,9 @@
       "registered": "2026-12-01",
       "source": "tl1909 / docs/reasonix/issues/reports/前端全量测试门禁欠账盘点-20261201.md"
     },
-    "src/__tests__/task895-sentinel-penetration-guard.test.tsx": {
-      "category": "literal-drift",
-      "reason": "盘点报告 20261201 实测红（期望字面量/断言腐化待清偿）；tl1909 初账当日复核",
-      "registered": "2026-12-01",
-      "source": "tl1909 / docs/reasonix/issues/reports/前端全量测试门禁欠账盘点-20261201.md"
-    },
-    "src/__tests__/tl1121-1122-message-layout.test.tsx": {
-      "category": "literal-drift",
-      "reason": "盘点报告 20261201 实测红（期望字面量/断言腐化待清偿）；tl1909 初账当日复核",
-      "registered": "2026-12-01",
-      "source": "tl1909 / docs/reasonix/issues/reports/前端全量测试门禁欠账盘点-20261201.md"
-    },
-    "src/__tests__/tl1170-filter-panel-order.test.tsx": {
-      "category": "literal-drift",
-      "reason": "盘点报告 20261201 实测红（期望字面量/断言腐化待清偿）；tl1909 初账当日复核",
-      "registered": "2026-12-01",
-      "source": "tl1909 / docs/reasonix/issues/reports/前端全量测试门禁欠账盘点-20261201.md"
-    },
-    "src/__tests__/tl1222-workbench-header-align-classic.test.tsx": {
-      "category": "literal-drift",
-      "reason": "盘点报告 20261201 实测红（期望字面量/断言腐化待清偿）；tl1909 初账当日复核",
-      "registered": "2026-12-01",
-      "source": "tl1909 / docs/reasonix/issues/reports/前端全量测试门禁欠账盘点-20261201.md"
-    },
-    "src/__tests__/tl1252-project-manage-submenu.test.tsx": {
-      "category": "literal-drift",
-      "reason": "盘点报告 20261201 实测红（期望字面量/断言腐化待清偿）；tl1909 初账当日复核",
-      "registered": "2026-12-01",
-      "source": "tl1909 / docs/reasonix/issues/reports/前端全量测试门禁欠账盘点-20261201.md"
-    },
-    "src/__tests__/tl1363-reload-session-list.test.tsx": {
-      "category": "literal-drift",
-      "reason": "盘点报告 20261201 实测红（期望字面量/断言腐化待清偿）；tl1909 初账当日复核",
-      "registered": "2026-12-01",
-      "source": "tl1909 / docs/reasonix/issues/reports/前端全量测试门禁欠账盘点-20261201.md"
-    },
-    "src/__tests__/tl1414-delete-toast.test.tsx": {
-      "category": "literal-drift",
-      "reason": "盘点报告 20261201 实测红（期望字面量/断言腐化待清偿）；tl1909 初账当日复核",
-      "registered": "2026-12-01",
-      "source": "tl1909 / docs/reasonix/issues/reports/前端全量测试门禁欠账盘点-20261201.md"
-    },
-    "src/__tests__/tl1441-composer-channel-mode.test.tsx": {
-      "category": "literal-drift",
-      "reason": "盘点报告 20261201 实测红（期望字面量/断言腐化待清偿）；tl1909 初账当日复核",
-      "registered": "2026-12-01",
-      "source": "tl1909 / docs/reasonix/issues/reports/前端全量测试门禁欠账盘点-20261201.md"
-    },
     "src/__tests__/tl1459-goal-notice-localization.test.ts": {
       "category": "literal-drift",
       "reason": "盘点报告 20261201 实测红（3 FAIL）；tl1909 初账当日复核",
-      "registered": "2026-12-01",
-      "source": "tl1909 / docs/reasonix/issues/reports/前端全量测试门禁欠账盘点-20261201.md"
-    },
-    "src/__tests__/tl1611-steer-render.test.tsx": {
-      "category": "literal-drift",
-      "reason": "盘点报告 20261201 实测红（期望字面量/断言腐化待清偿）；tl1909 初账当日复核",
-      "registered": "2026-12-01",
-      "source": "tl1909 / docs/reasonix/issues/reports/前端全量测试门禁欠账盘点-20261201.md"
-    },
-    "src/__tests__/tl1663-reveal-location.test.tsx": {
-      "category": "literal-drift",
-      "reason": "盘点报告 20261201 实测红（期望字面量/断言腐化待清偿）；tl1909 初账当日复核",
-      "registered": "2026-12-01",
-      "source": "tl1909 / docs/reasonix/issues/reports/前端全量测试门禁欠账盘点-20261201.md"
-    },
-    "src/__tests__/tl1797-tab-hover-card.test.tsx": {
-      "category": "literal-drift",
-      "reason": "盘点报告 20261201 实测红（期望字面量/断言腐化待清偿）；tl1909 初账当日复核",
-      "registered": "2026-12-01",
-      "source": "tl1909 / docs/reasonix/issues/reports/前端全量测试门禁欠账盘点-20261201.md"
-    },
-    "src/__tests__/tl1798-motion-tokens.test.ts": {
-      "category": "literal-drift",
-      "reason": "盘点报告 20261201 实测红（76>75 基线）；tl1909 初账当日复核",
-      "registered": "2026-12-01",
-      "source": "tl1909 / docs/reasonix/issues/reports/前端全量测试门禁欠账盘点-20261201.md"
-    },
-    "src/__tests__/tl933-workflow-viewport.test.tsx": {
-      "category": "literal-drift",
-      "reason": "盘点报告 20261201 实测红（期望字面量/断言腐化待清偿）；tl1909 初账当日复核",
-      "registered": "2026-12-01",
-      "source": "tl1909 / docs/reasonix/issues/reports/前端全量测试门禁欠账盘点-20261201.md"
-    },
-    "src/__tests__/tool-card-running-elapsed.test.tsx": {
-      "category": "literal-drift",
-      "reason": "盘点报告 20261201 实测红（期望字面量/断言腐化待清偿）；tl1909 初账当日复核",
-      "registered": "2026-12-01",
-      "source": "tl1909 / docs/reasonix/issues/reports/前端全量测试门禁欠账盘点-20261201.md"
-    },
-    "src/__tests__/tool-subject.test.ts": {
-      "category": "literal-drift",
-      "reason": "盘点报告 20261201 实测红（MCP 分组 2 FAIL）；tl1909 初账当日复核",
-      "registered": "2026-12-01",
-      "source": "tl1909 / docs/reasonix/issues/reports/前端全量测试门禁欠账盘点-20261201.md"
-    },
-    "src/__tests__/topic-activation.test.tsx": {
-      "category": "literal-drift",
-      "reason": "盘点报告 20261201 实测红（期望字面量/断言腐化待清偿）；tl1909 初账当日复核",
-      "registered": "2026-12-01",
-      "source": "tl1909 / docs/reasonix/issues/reports/前端全量测试门禁欠账盘点-20261201.md"
-    },
-    "src/__tests__/topicbar-region.test.tsx": {
-      "category": "literal-drift",
-      "reason": "盘点报告 20261201 实测红（期望字面量/断言腐化待清偿）；tl1909 初账当日复核",
-      "registered": "2026-12-01",
-      "source": "tl1909 / docs/reasonix/issues/reports/前端全量测试门禁欠账盘点-20261201.md"
-    },
-    "src/__tests__/use-controller-identity-retry.test.tsx": {
-      "category": "literal-drift",
-      "reason": "盘点报告 20261201 实测红（期望字面量/断言腐化待清偿）；tl1909 初账当日复核",
-      "registered": "2026-12-01",
-      "source": "tl1909 / docs/reasonix/issues/reports/前端全量测试门禁欠账盘点-20261201.md"
-    },
-    "src/__tests__/use-controller-send-fallback.test.tsx": {
-      "category": "literal-drift",
-      "reason": "盘点110清单外、tl1909 全量复核新发现断言红（failed exact answer preserves the pending Ask: expected \"ask-retry\", got undefined）；wailsjs 在位环境双跑确认",
-      "registered": "2026-12-01",
-      "source": "tl1909 全量复核（875 文件并发 sweep + 串行复核，规范 suiteArgv 入口）"
-    },
-    "src/__tests__/workspace-changes-errors.test.tsx": {
-      "category": "literal-drift",
-      "reason": "盘点报告 20261201 实测红（期望字面量/断言腐化待清偿）；tl1909 初账当日复核",
-      "registered": "2026-12-01",
-      "source": "tl1909 / docs/reasonix/issues/reports/前端全量测试门禁欠账盘点-20261201.md"
-    },
-    "src/__tests__/workspace-html-preview.test.tsx": {
-      "category": "literal-drift",
-      "reason": "盘点报告 20261201 实测红（期望字面量/断言腐化待清偿）；tl1909 初账当日复核",
-      "registered": "2026-12-01",
-      "source": "tl1909 / docs/reasonix/issues/reports/前端全量测试门禁欠账盘点-20261201.md"
-    },
-    "src/__tests__/workspace-panel-commands.test.tsx": {
-      "category": "literal-drift",
-      "reason": "盘点报告 20261201 实测红（期望字面量/断言腐化待清偿）；tl1909 初账当日复核",
-      "registered": "2026-12-01",
-      "source": "tl1909 / docs/reasonix/issues/reports/前端全量测试门禁欠账盘点-20261201.md"
-    },
-    "src/__tests__/workspace-selection-isolation.test.tsx": {
-      "category": "literal-drift",
-      "reason": "盘点报告 20261201 实测红（期望字面量/断言腐化待清偿）；tl1909 初账当日复核",
-      "registered": "2026-12-01",
-      "source": "tl1909 / docs/reasonix/issues/reports/前端全量测试门禁欠账盘点-20261201.md"
-    },
-    "src/__tests__/x3x4-autopilot-view-and-recovery-dismiss.test.ts": {
-      "category": "literal-drift",
-      "reason": "盘点报告 20261201 实测红（期望字面量/断言腐化待清偿）；tl1909 初账当日复核",
       "registered": "2026-12-01",
       "source": "tl1909 / docs/reasonix/issues/reports/前端全量测试门禁欠账盘点-20261201.md"
     }
