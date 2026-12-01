@@ -67,6 +67,12 @@ globalThis.requestAnimationFrame = dom.window.requestAnimationFrame.bind(dom.win
 globalThis.cancelAnimationFrame = dom.window.cancelAnimationFrame.bind(dom.window);
 Object.defineProperty(dom.window.HTMLElement.prototype, "scrollIntoView", { configurable: true, value: () => {} });
 Object.defineProperty(dom.window.HTMLElement.prototype, "offsetWidth", { configurable: true, get: () => 800 });
+Object.defineProperty(dom.window.HTMLElement.prototype, "clientHeight", {
+  configurable: true,
+  get: function clientHeight(this: HTMLElement) {
+    return this.classList.contains("workspace-tree") ? 300 : this.dataset.index ? 24 : 0;
+  },
+});
 Object.defineProperty(dom.window.HTMLElement.prototype, "offsetHeight", {
   configurable: true,
   get: function offsetHeight(this: HTMLElement) {
