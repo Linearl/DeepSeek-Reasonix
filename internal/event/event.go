@@ -563,11 +563,15 @@ type Compaction struct {
 	// SummaryHit/SummaryMissTokens split the summarizer request's input by
 	// cache outcome; DurationMs is the pass's begin→Done wall time. 0 =
 	// not carried (legacy sender / unknown) — frontends hide the row.
-	SourceTokens      int
-	ProjectionTokens  int
-	SummaryHitTokens  int
-	SummaryMissTokens int
-	DurationMs        int64
+	SourceTokens        int
+	ProjectionTokens    int
+	SummaryHitTokens    int
+	SummaryMissTokens   int
+	// tl1914 (Done-ok only): provider-reported completion tokens of the
+	// summarizer request (tele.OutputTokens). 0 = provider did not report
+	// usage or legacy sender — frontend degrades to estimate-only (~N).
+	SummaryOutputTokens int
+	DurationMs          int64
 }
 
 // ContextMaintenance is the typed wire-safe receipt for snip/prune/noop/

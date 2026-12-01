@@ -128,6 +128,9 @@ export interface WireCompaction {
   projectionTokens?: number;
   summaryHitTokens?: number;
   summaryMissTokens?: number;
+  // tl1914 (done-ok only): provider-reported completion tokens of the
+  // summarizer request for estimate-vs-actual reconciliation (contract C3).
+  summaryOutputTokens?: number;
   durationMs?: number;
 }
 export interface WireProfile {

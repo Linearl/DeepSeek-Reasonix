@@ -345,6 +345,7 @@ func (a *Agent) emitCompactionSucceeded(trigger string, messages int, summary, a
 		Trigger: trigger, Pass: pass, Messages: messages, Summary: summary, Archive: archive, Outcome: "ok",
 		SourceTokens: tele.SourceTokens, ProjectionTokens: tele.ProjectionTokens,
 		SummaryHitTokens: tele.CacheHitTokens, SummaryMissTokens: tele.CacheMissTokens,
+		SummaryOutputTokens: tele.OutputTokens,
 		DurationMs: a.compactionLiveElapsedMs(),
 	}})
 }

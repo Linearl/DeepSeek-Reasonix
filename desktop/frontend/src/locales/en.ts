@@ -6436,6 +6436,8 @@ export const en = {
   "compaction.metricsMessagesValue": "{n} messages",
   "compaction.metricsTokensLabel": "Summary output",
   "compaction.metricsTokensValue": "~{n} tokens",
+  "compaction.metricsTokensReconciledValue": "est. ~{est} / actual {actual} / delta {delta}",
+  "compaction.metricsTokensActualValue": "{n} tokens",
   "compaction.metricsReleasedLabel": "Released",
   "compaction.metricsReleasedValue": "{from} → {to}",
   "compaction.metricsInputLabel": "Summary input",

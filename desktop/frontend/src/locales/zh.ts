@@ -6381,6 +6381,8 @@ export const zh: Record<DictKey, string> = {
   "compaction.metricsMessagesValue": "{n} 条",
   "compaction.metricsTokensLabel": "摘要输出",
   "compaction.metricsTokensValue": "~{n} tokens",
+  "compaction.metricsTokensReconciledValue": "估算 ~{est} / 实际 {actual} / 偏差 {delta}",
+  "compaction.metricsTokensActualValue": "{n} tokens",
   "compaction.metricsReleasedLabel": "释放量",
   "compaction.metricsReleasedValue": "{from} → {to}",
   "compaction.metricsInputLabel": "摘要输入",

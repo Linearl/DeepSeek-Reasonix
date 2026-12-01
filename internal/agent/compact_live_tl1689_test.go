@@ -136,6 +136,11 @@ func TestCompactSealFrameCarriesFinalReadout(t *testing.T) {
 	if donePayload.SummaryHitTokens+donePayload.SummaryMissTokens <= 0 {
 		t.Fatalf("summary input split = hit %d / miss %d, want a measurable request", donePayload.SummaryHitTokens, donePayload.SummaryMissTokens)
 	}
+	// tl1914: CompactionDone must also carry provider-reported completion tokens
+	// (tele.OutputTokens) so the frontend can reconcile its live estimate.
+	if donePayload.SummaryOutputTokens <= 0 {
+		t.Fatalf("SummaryOutputTokens = %d, want > 0 (provider completion tokens)", donePayload.SummaryOutputTokens)
+	}
 	if donePayload.DurationMs < 0 {
 		t.Fatalf("DurationMs = %d, want >= 0", donePayload.DurationMs)
 	}
