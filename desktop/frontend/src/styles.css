@@ -3619,6 +3619,10 @@ a[href] {
   margin-left: auto;
   margin-right: auto;
 }
+.chat-older {
+  display: flex;
+  margin: 6px auto;
+}
 .transcript__older-status {
   display: flex;
   align-items: center;
@@ -6752,8 +6756,29 @@ button.reasoning-summary:focus-visible {
   color: var(--fg);
   overflow-wrap: anywhere;
 }
+.tool__search-summary-text {
+  color: var(--fg-dim);
+  font-size: var(--text-sm);
+  line-height: 1.5;
+  overflow-wrap: anywhere;
+}
 .tool__search-count {
   color: var(--fg-faint);
+}
+/* tl1890 Batch 2: ToolCard 错误详情折叠与 MCP App 容器补齐样式 */
+.tool__error-details {
+  margin-top: 6px;
+  font-size: var(--text-sm);
+}
+.tool__error-details summary {
+  cursor: pointer;
+  color: var(--err);
+  font-weight: 500;
+  user-select: none;
+}
+.tool__mcp-app {
+  margin-top: 8px;
+  min-width: 0;
 }
 
 .msg-memory-citations {
@@ -8456,6 +8481,12 @@ body > .mermaid-diagram--fullscreen {
   font-variant-numeric: tabular-nums;
   text-align: right;
 }
+.diff__line--old {
+  opacity: 0.85;
+}
+.diff__line--new {
+  opacity: 1;
+}
 .diff__sign {
   width: 0.7em;
   flex-shrink: 0;
@@ -8887,7 +8918,26 @@ body > .mermaid-diagram--fullscreen {
 .notice--warn .notice__body {
   color: color-mix(in srgb, var(--warn) 78%, var(--fg));
 }
-.compaction__summary {
+.compaction__head {
+  box-sizing: border-box;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  width: 100%;
+  padding: 4px 8px;
+  background: none;
+  border: none;
+  color: var(--fg-faint);
+  font: inherit;
+  font-size: var(--text-sm);
+  text-align: left;
+  cursor: pointer;
+}
+.compaction__head:hover {
+  color: var(--fg);
+}
+.compaction__summary,
+.compaction__body {
   margin: 0;
   padding: 12px 16px;
   color: var(--fg-dim);
@@ -9382,6 +9432,27 @@ body > .mermaid-diagram--fullscreen {
   opacity: 0.62;
 }
 .slashmenu__item--disabled .slashmenu__name {
+  color: var(--fg-faint);
+}
+.slashmenu__item--search {
+  align-items: center;
+  cursor: default;
+  border-bottom: 1px solid var(--border-soft);
+  border-radius: 0;
+  margin-bottom: 4px;
+}
+.slashmenu__search {
+  flex: 1;
+  min-width: 0;
+  background: transparent;
+  border: none;
+  outline: none;
+  color: var(--fg);
+  font: inherit;
+  font-size: var(--font-control-small);
+  padding: 0;
+}
+.slashmenu__search::placeholder {
   color: var(--fg-faint);
 }
 .slashmenu__name {
@@ -10037,6 +10108,34 @@ body > .mermaid-diagram--fullscreen {
   align-items: center;
 }
 
+/* tl1890 Batch 2: 语义修饰类补齐基线定义（--capsule/--fold/--target 同族分支） */
+.composer-meta__control--capsule {
+  flex: 0 0 auto;
+  display: flex;
+  align-items: center;
+}
+.composer-meta__control--fold {
+  flex: 0 0 auto;
+  display: flex;
+  align-items: center;
+}
+.composer-meta__control--target {
+  flex: 0 1 auto;
+  min-width: 0;
+  display: flex;
+  align-items: center;
+  max-width: min(320px, 34vw);
+}
+/* 分栏目标三态条（task 959/tl1487 默认按钮组态）——复用 modebar 基线并固定列宽 */
+.composer-modebar--split-target {
+  width: auto;
+  min-width: 264px;
+}
+/* tl1890 Batch 2: 交付质量档移除触发按钮（composer-task-mode-trigger 可移除变体） */
+.composer-delivery-trigger .composer-task-mode-trigger__remove {
+  display: inline;
+}
+
 /* Task 269 B: the collapse-all chevron in the composer meta band. Project
    baseline tokens only (fg-dim idle, fg+accent on hover, soft border). */
 .composer-meta__collapse-all {
@@ -10064,7 +10163,6 @@ body > .mermaid-diagram--fullscreen {
 }
 
 .composer-meta__control--approval {
-  flex: 0 1 auto;
   /* 任务 465 布局收敛：四档后审批条加宽（232→264），所加宽度由中段弹性
      空白吸收（params gap 8→6），单行不换行。 */
   min-width: 224px;
@@ -14260,6 +14358,7 @@ button.statusbar__mcp:focus-visible {
   margin-top: 4px;
 }
 .turn-result-summary { display: grid; gap: 6px; margin-top: 6px; color: var(--fg); }
+.turn-result-summary__changes { display: flex; flex-wrap: wrap; align-items: center; gap: 4px; color: var(--fg-dim); font-size: var(--text-sm); }
 .turn-result-summary__checks { display: flex; align-items: center; gap: 6px; color: var(--fg-dim); }
 .turn-result-summary__checks svg { flex: 0 0 auto; }
 .turn-result-added, .turn-result-summary__checks--passed { color: var(--ok); }
@@ -37471,6 +37570,14 @@ button.statusbar__mcp:focus-visible {
   display: flex;
   flex-direction: column;
   gap: 3px;
+}
+.context-ring-popover__turn-metrics {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  margin-top: 6px;
+  padding-top: 6px;
+  border-top: 1px solid var(--border-soft);
 }
 .context-ring-popover__row {
   display: flex;
