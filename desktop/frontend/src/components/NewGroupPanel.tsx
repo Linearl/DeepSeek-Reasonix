@@ -53,7 +53,7 @@ export function NewGroupPanel({
   };
 
   return (
-    <div className="move-group-panel move-group-panel--new" ref={panelRef} role="dialog" aria-label={t("projectGroup.createNew")}>
+    <div className="move-group-panel" ref={panelRef} role="dialog" aria-label={t("projectGroup.createNew")}>
       <div className="move-group__header">
         <FolderInput size={15} aria-hidden="true" />
         <span className="move-group__title">{t("projectGroup.createNew")}</span>

@@ -3296,7 +3296,7 @@ export function ProjectTree({
       </span>
       <span className="project-tree__header-actions">
         {renderClassicFilterControl(mode)}
-        <Tooltip label={collapseToggleLabel} className="project-tree__action-slot project-tree__header-action-slot project-tree__action-slot--collapse">
+        <Tooltip label={collapseToggleLabel} className="project-tree__action-slot project-tree__header-action-slot">
           <button
             type="button"
             className={`project-tree__collapse-all${canRestoreCollapsedView ? " project-tree__collapse-all--restore" : ""}`}
@@ -3567,7 +3567,7 @@ export function ProjectTree({
     };
     const topGroups = groups.filter((group) => !group.parent || !groups.some((candidate) => candidate.id === group.parent));
     return (
-      <div className="project-tree__section project-tree__section--projects">
+      <div className="project-tree__section">
         {topGroups.map((group) => renderGroupRow(group, 0))}
         {pinnedTreeSections.projects
           .filter((node) => !groupForProjectRoot(node.root))

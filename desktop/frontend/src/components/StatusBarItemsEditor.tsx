@@ -261,7 +261,7 @@ export function StatusBarItemsEditor({
       </div>
       {expanded && (
         <div className="status-bar-items-editor__workspace" id={panelId}>
-          <section className="status-bar-items-editor__pane status-bar-items-editor__pane--visible" aria-label={visiblePaneLabel}>
+          <section className="status-bar-items-editor__pane" aria-label={visiblePaneLabel}>
             <div className="status-bar-items-editor__pane-title">{visiblePaneLabel}</div>
             <div className="status-bar-items-editor__list">{visibleItems.map((id, index) => renderRow(id, true, index))}</div>
           </section>

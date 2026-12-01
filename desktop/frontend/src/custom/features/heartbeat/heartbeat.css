@@ -350,6 +350,12 @@
   gap: 0;
 }
 
+/* tl1890 Batch 4: 心跳平铺列表视图（listView=flat 分支）——继承 worktree-tree
+   基线，补平铺模式的分组间距。 */
+.heartbeat-flat {
+  gap: 2px;
+}
+
 .worktree-node {
   display: flex;
   align-items: center;
@@ -968,6 +974,13 @@
   margin-left: auto;
   flex-shrink: 0;
 }
+/* tl1890 Batch 4: 筛选菜单选项列表容器（role=listbox 包装层） */
+.heartbeat-filter-menu__list {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
 
 /* ── editor ─────────────────────────────────────────────────────── */
 
@@ -1013,6 +1026,11 @@
 
 .heartbeat-editor__status--on {
   color: var(--accent);
+}
+/* tl1890 Batch 4: 新建任务状态徽标（非按钮态，弱强调） */
+.heartbeat-editor__status--new {
+  color: var(--accent);
+  cursor: default;
 }
 
 .heartbeat-editor__close {

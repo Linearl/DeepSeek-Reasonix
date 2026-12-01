@@ -58,108 +58,11 @@ const BASELINE_WHITELIST = new Set([
 // 206 entries emitted by --emit-baseline at the task-578 tier-1 landing
 // (2026-10-07, baseline 2dc519eb7 + tier-1 CSS). Pre-existing debt from the
 // audit; do not add entries — a new reference needs a real definition.
+// tl1890 固定保留区：平台分支钩子（视觉由 .app-chrome__tab-strip 承担，--darwin/--native 为 OS 分支标记）
   "app-chrome__tab-strip--darwin",
   "app-chrome__tab-strip--native",
-  "appearance-overview__segmented--text-size",
-  "appearance-overview__segmented--theme",
-  "bot-detail-section--runtime-primary",
-  "bot-gateway-panel",
-  "bot-global-access-panel",
-  "bot-routes-panel",
-  "bot-secret-row--dingtalk",
-  "cap-mcp-field--name",
-  "cap-mcp-field--transport",
-  "cap-plugin-fields--git",
-  "cap-plugin-fields--local",
-  "cap-skill-badge--builtin",
-  "cap-skill-policy",
-  "cap-source__side",
-  "cap-source__switch",
-  "capsule-panel__elapsed",
-  "chat-older",
-  "collab-card__node",
-  "collab-card__title",
-  "collab-inbox-panel__dupcount",
-  "collab-inbox-panel__note",
-  "collab-inbox-panel__revision",
-  "compact-ratio-choice__row--custom",
-  "compaction__body",
-  "compaction__head",
-  "composer-delivery-trigger",
-  "composer-meta__control--capsule",
-  "composer-meta__control--fold",
-  "composer-meta__control--target",
-  "composer-modebar--split-target",
-  "context-panel__mcp-list",
-  "context-ring-popover__turn-metrics",
-  "diag-section--frontend",
-  "diff__line--new",
-  "diff__line--old",
-  "effortsw",
-  "empty",
-  "experimental-intro--wall",
-  "experimental-intro__group",
-  "experimental-intro__head",
-  "export-media-placeholder",
-  "feedback-panel__time",
-  "group-hover:text-foreground",
-  "heartbeat-editor__status--new",
-  "heartbeat-filter-menu__list",
-  "heartbeat-flat",
-  "history-load-error",
-  "history-modal-backdrop",
-  "history-modal__actions",
-  "history-modal__summary",
-  "history-search-results",
-  "hljs",
-  "mem-fact__name",
-  "mem-fact__text",
-  "move-group-panel--new",
-  "mr-1",
-  "msg-meta__copy",
-  "muted",
-  "project-tree__action-slot--add",
-  "project-tree__action-slot--collapse",
-  "project-tree__folder-action--menu",
-  "project-tree__section--projects",
-  "prompt-shelf--clear-context",
-  "prov-card--edit",
-  "provider-access-more",
-  "provider-url-input",
-  "rc-outcome__reasons",
-  "reasonix-confirm-dialog__message-error",
-  "recovery-lineage-backdrop",
-  "recovery-wait-banner__code",
-  "recovery-wait-banner__countdown",
-  "recovery-wait-banner__progress",
-  "remote-connection-error-dialog",
-  "remote-file-view",
-  "remote-files__view",
-  "remote-import",
-  "remote-import__list",
-  "remote-ports",
-  "remote-server",
-  "remote-surface--ready",
-  "remote-tree__item",
-  "remote-wizard-backdrop",
-  "remote-wizard__rail-label",
-  "rewind__files-tooltip",
-  "sandbox-write-roots__intro",
-  "session-export-page",
-  "session-takeover-dialog",
-  "session-takeover-dialog__state",
-  "set-input",
-  "set-rules--readonly",
-  "settings-config-path--shadowed",
-  "settings-field__value",
-  "settings-page--localserver",
-  "settings-section__header",
-  "settings-toggle",
-  "shortcuts-cheatsheet-backdrop",
-  "slashmenu__item--search",
-  "slashmenu__search",
+// tl1890 固定保留区（决策 A）：StatusBar 语义钩子 26 条（视觉由内层 .stat / .statusbar__group 承担，外层用于 Tooltip className 传参与指标语义标识）
   "stat--balance",
-  "status-bar-items-editor__pane--visible",
   "statusbar__avg",
   "statusbar__cache-tokens",
   "statusbar__ctx",
@@ -185,22 +88,25 @@ const BASELINE_WHITELIST = new Set([
   "statusbar__turn-cost",
   "statusbar__turn-tokens",
   "statusbar__turns",
-  "subagents-effort-picker",
-  "subagents-panel__icon",
-  "subagents-panel__section",
-  "text-accent",
-  "text-muted",
-  "text-muted-foreground",
-  "text-red-500",
-  "theme-gallery__detail-copy",
-  "theme-gallery__open-preview",
-  "tool__error-details",
-  "tool__mcp-app",
-  "tool__search-summary-text",
-  "tool__subagent-preview-section",
-  "transcript-question-jump-overlay",
-  "turn-result-summary__changes",
-  "workspace-tree__sizer",
+// tl1890 语义钩子登记区（视觉由兄弟承载类承担，用于测试/bench/第三方库选择钩子）
+  "cap-mcp-field--name", // 语义钩子：.cap-mcp-field 承载视觉，capabilities-panel-actions.test.ts 定位选择器
+  "cap-plugin-fields--git", // 语义钩子：.cap-plugin-fields 承载视觉，plugin-settings-actions.test.tsx 模式分支选择器
+  "cap-plugin-fields--local", // 语义钩子：.cap-plugin-fields 承载视觉，plugin-settings-actions.test.tsx 模式分支选择器
+  "effortsw", // 语义钩子：.modelsw 承载视觉；bench/app-browser 与 bench/composer-toolbar-wrap-hit 用 .effortsw__trigger 排除模型选择器
+  "hljs", // 语义钩子：highlight.js 库约定根类（.hljs-* token 上色选择器前缀），测试用 pre.code.hljs 定位；视觉由 .code 承载
+  "msg-meta__copy", // 语义钩子：.msg-meta__btn 承载视觉；4 个测试用其区分复制/编辑按钮
+// tl1890 Batch 3 弹窗钩子登记区（视觉由兄弟承载类承担，防止误删钩子）
+  "prompt-shelf--clear-context", // 语义钩子：PromptShelf 基类承载视觉，ClearContextCard 决策面身份标记（titleId 同源）
+  "recovery-lineage-backdrop", // 语义钩子：.management-modal-backdrop 承载遮罩视觉，血统弹窗身份标记
+  "remote-connection-error-dialog", // 语义钩子：.remote-hostkey-dialog 承载弹窗视觉，__summary/__records 子类在此命名空间下
+  "remote-wizard-backdrop", // 语义钩子：.modal-backdrop 承载遮罩视觉，远程向导身份标记
+  "session-takeover-dialog", // 语义钩子：.modal/.reasonix-confirm-dialog 承载视觉，session-takeover-ui.test.tsx 定位选择器
+  "history-modal-backdrop", // 语义钩子：.management-modal-backdrop 承载遮罩视觉，历史弹窗身份标记
+// tl1890 Batch 3/4 语义钩子登记区（视觉由兄弟承载类/内层元素承担）
+  "workspace-tree__sizer", // 语义钩子：虚拟列表测量容器（virtualizer.containerRef），尺寸走内联 style，workspace-changes-errors.test.tsx 定位选择器
+  "remote-surface--ready", // 语义钩子：.remote-surface 承载视觉，bench/app-browser 与 runtime-state bench 就绪态判定钩子
+  "shortcuts-cheatsheet-backdrop", // 语义钩子：.drawer-backdrop 承载遮罩视觉，快捷键速查身份标记
+  "project-tree__folder-action--menu", // 语义钩子：.project-tree__folder-action 承载视觉（两布局分册），菜单钮身份标记
 ]);
 // Assertion 2: files still carrying Tailwind classes from before this contract
 // existed (PinnedFilesShelf 型). Tier-2 cleanup removes the file from here.
@@ -211,7 +117,6 @@ const TAILWIND_EXEMPT_FILES = new Set([
   "app-shell/SidebarRegion.tsx",
   "components/Composer.tsx",
   "components/ModelImageInputControl.tsx",
-  "components/PinnedFilesShelf.tsx",
   "components/ProjectTree.tsx",
   "components/SettingsPanel.tsx",
 ]);
@@ -494,7 +399,7 @@ function collectDefinedClasses(files) {
         for (const name of classNamesInSelector(rule.selector)) defined.add(name);
       }
     }
-    for (const constant of text.matchAll(/const\s+\w*[Ss]tyles?\w*\s*=\s*`([^`]*)`/g)) {
+    for (const constant of text.matchAll(/const\s+\w*(?:[Ss]tyle|STYLE)[sS]?\w*\s*=\s*(?:[\w.]+\s*\(\s*)?`([^`]*)`/g)) {
       const css = constant[1].replace(/\$\{[\s\S]*?\}/g, " ");
       for (const rule of extractCssRules(stripCssComments(css))) {
         for (const name of classNamesInSelector(rule.selector)) defined.add(name);

@@ -820,7 +820,7 @@ export function ThemeGallery({
                   </button>
                 ) : null}
                 <div className="theme-gallery__detail-actions">
-                  <button type="button" className="btn btn--primary btn--small theme-gallery__open-preview" disabled={busy} onClick={() => setImmersive(true)}>
+                  <button type="button" className="btn btn--primary btn--small" disabled={busy} onClick={() => setImmersive(true)}>
                     {t("settings.themeGallery.openPreview")}
                   </button>
                   {themePackKind(selectedPack) === "user" ? (
@@ -834,7 +834,7 @@ export function ThemeGallery({
                     </div>
                   ) : null}
                   {themePackKind(selectedPack) !== "plugin" ? (
-                    <button type="button" className="btn btn--secondary btn--small theme-gallery__detail-copy" disabled={busy} onClick={() => void copySelected()}>
+                    <button type="button" className="btn btn--secondary btn--small" disabled={busy} onClick={() => void copySelected()}>
                       <Copy size={12} /> {t("settings.themeLibrary.copyFrom")}
                     </button>
                   ) : null}

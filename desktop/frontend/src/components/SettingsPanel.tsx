@@ -3130,7 +3130,7 @@ function BotsSection({ s, busy, apply, initialFocus }: BotsSectionProps) {
         </div>
       </section>
 
-      <section className="bot-detail-section bot-detail-section--runtime-primary">
+      <section className="bot-detail-section">
         <SettingsField label={t("settings.botEnableBot")} hint={t("settings.botGatewayEnabled")}>
           <ToggleSegment
             value={draft.qq.enabled}
@@ -3309,7 +3309,7 @@ function BotsSection({ s, busy, apply, initialFocus }: BotsSectionProps) {
         </div>
       </section>
 
-      <section className="bot-detail-section bot-detail-section--runtime-primary">
+      <section className="bot-detail-section">
         <SettingsField label={t("settings.botEnableBot")} hint={t("settings.botGatewayEnabled")}>
           <ToggleSegment
             value={draft.dingtalk.enabled}
@@ -3535,7 +3535,7 @@ function BotsSection({ s, busy, apply, initialFocus }: BotsSectionProps) {
         </div>
       </section>
 
-      <section className="bot-detail-section bot-detail-section--runtime-primary">
+      <section className="bot-detail-section">
         <SettingsField label={t("settings.botEnableBot")} hint={t("settings.botGatewayEnabled")}>
           <ToggleSegment
             value={selectedConnection.enabled}
@@ -3910,7 +3910,7 @@ function BotsSection({ s, busy, apply, initialFocus }: BotsSectionProps) {
           </span>
 	        </summary>
 	        <div className="bot-simple-advanced__body">
-	          <details className="bot-access-panel bot-global-access-panel">
+	          <details className="bot-access-panel">
 	            <summary className="bot-access-panel__summary">
 	              <span>
 	                <strong>{t("settings.botGlobalAllowlist")}</strong>
@@ -4020,7 +4020,7 @@ function BotsSection({ s, busy, apply, initialFocus }: BotsSectionProps) {
 	              </details>
 	            </div>
 	          </details>
-	          <details className="bot-access-panel bot-gateway-panel">
+	          <details className="bot-access-panel">
             <summary className="bot-access-panel__summary">
               <span>
                 <strong>{t("settings.botGatewayDefaults")}</strong>
@@ -4159,7 +4159,7 @@ function BotsSection({ s, busy, apply, initialFocus }: BotsSectionProps) {
             </div>
           </details>
 
-          <details className="bot-access-panel bot-routes-panel">
+          <details className="bot-access-panel">
             <summary className="bot-access-panel__summary">
               <span>
                 <strong>{t("settings.botRoutes")}</strong>

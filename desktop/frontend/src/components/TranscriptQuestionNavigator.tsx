@@ -20,6 +20,6 @@ export default forwardRef<TranscriptQuestionNavigatorHandle,
         scrollToBottom 是 hook 级函数，不在 kernel 类上）。 */}
     <QuestionJumpBar loadedQuestions={questions} totalQuestions={totalQuestions} activeTurn={activeTurn} onJump={navigate}
       onJumpBottom={onJumpBottom} />
-    {pendingQuestion && <div className="transcript-navigation-overlay transcript-question-jump-overlay" data-question-jump-mask="true" data-question-jump-phase="loading" role="status" aria-live="polite"><span className="transcript-navigation-overlay__spinner" aria-hidden="true" /><span>{t("common.loading")}</span></div>}
+    {pendingQuestion && <div className="transcript-navigation-overlay" data-question-jump-mask="true" data-question-jump-phase="loading" role="status" aria-live="polite"><span className="transcript-navigation-overlay__spinner" aria-hidden="true" /><span>{t("common.loading")}</span></div>}
   </>;
 });

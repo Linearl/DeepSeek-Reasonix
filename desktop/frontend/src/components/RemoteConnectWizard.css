@@ -57,6 +57,12 @@
   background: var(--shell-accent, #22c55e);
   color: var(--text-on-color);
 }
+.remote-wizard__rail-label {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
 .remote-wizard__body {
   display: flex;
   flex: 1;

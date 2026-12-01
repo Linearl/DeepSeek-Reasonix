@@ -288,7 +288,7 @@ export function LocalServerPage({ s }: { s?: SettingsView | null } = {}) {
     : "";
 
   return (
-    <div className="settings-page settings-page--localserver">
+    <div className="settings-page">
       <style>{`
         .token-display {
           display: flex; align-items: center; justify-content: space-between;
