@@ -4,11 +4,27 @@
 // on failure), so adding a test file needs no package.json registration.
 // Suites owned by a dedicated pnpm script are excluded here, named with their
 // owner, and their absence fails the run so a rename cannot silently drop
-// coverage. Fail-fast by default; --keep-going runs everything and summarizes.
+// coverage.
+//
+// Runtime baseline gate (tl1909): known red suites live in
+// scripts/runtime-test-baseline.json. Any UNREGISTERED failure still fails
+// fast (unless --keep-going) and exits non-zero; REGISTERED failures are
+// reported without aborting; baseline entries that run and pass surface as
+// RECOVERED for tl1908 shrinkage. Pass --no-baseline or REASONIX_TEST_BASELINE=0
+// to disable baseline absorption (strict zero-red mode).
 import { spawnSync } from "node:child_process";
-import { readdirSync } from "node:fs";
+import { readdirSync, writeFileSync } from "node:fs";
 import { createRequire } from "node:module";
-import { join } from "node:path";
+import { join, resolve } from "node:path";
+import {
+  DEFAULT_BASELINE_PATH,
+  buildReportPayload,
+  classifyResults,
+  isRegisteredSuite,
+  loadBaseline,
+  printClassificationReport,
+  validateBaseline,
+} from "./runtime-test-baseline.mjs";
 import { suiteArgv } from "./tsx-test.mjs";
 
 const TESTS_DIR = "src/__tests__";
@@ -71,6 +87,12 @@ const keepGoing = process.argv.includes("--keep-going");
 const filterArg = process.argv.find(arg => arg.startsWith("--filter="));
 const filter = filterArg ? filterArg.slice("--filter=".length) : null;
 
+const noBaseline = process.argv.includes("--no-baseline") || process.env.REASONIX_TEST_BASELINE === "0";
+const baselineArg = process.argv.find(arg => arg.startsWith("--baseline="));
+const baselinePath = baselineArg ? resolve(baselineArg.slice("--baseline=".length)) : DEFAULT_BASELINE_PATH;
+const reportJsonArg = process.argv.find(arg => arg.startsWith("--report-json="));
+const reportJsonPath = reportJsonArg ? resolve(reportJsonArg.slice("--report-json=".length)) : null;
+
 // Per-suite wall-clock ceiling. Some suites print all their assertions and
 // then never exit (timer/jsdom handles surviving under multi-layer output
 // redirection), which would block this sequential runner on spawnSync
@@ -116,6 +138,27 @@ try {
   process.exit(1);
 }
 
+// tl1909 baseline preflight: load + static matchability check BEFORE running
+// suites (fail-closed if any registered entry is missing/misplaced on disk).
+let baseline = null;
+if (!noBaseline) {
+  try {
+    baseline = loadBaseline(baselinePath);
+  } catch (err) {
+    console.error(`run-tests: preflight failed — ${err.message}`);
+    process.exit(1);
+  }
+  const check = validateBaseline(baseline, process.cwd());
+  if (!check.ok) {
+    console.error(`run-tests: preflight failed — runtime baseline has ${check.issues.length} unmatchable/invalid entry(s):`);
+    for (const issue of check.issues) console.error(`  INVALID_BASELINE  ${issue.suite ?? "(_meta)"}: ${issue.reason}`);
+    process.exit(1);
+  }
+  console.log(`run-tests: runtime baseline active (${baseline.keys.size} registered suites; unregistered red blocks, registered red reports without aborting)`);
+} else {
+  console.log("run-tests: runtime baseline disabled (--no-baseline / REASONIX_TEST_BASELINE=0); strict zero-red mode");
+}
+
 // tl1788 env-noise triage switch (same face as run-ci-tests.mjs): a failed
 // suite gets exactly one immediate single re-run with identical argv. Green
 // there means environment noise (ENV-FLAKY, recorded and reported, does not
@@ -126,9 +169,23 @@ const reverify = process.env.REASONIX_TEST_REVERIFY !== "0";
 if (!reverify) console.log("run-tests: env-noise re-verify disabled (REASONIX_TEST_REVERIFY=0)");
 const envFlaky = [];
 
+const ranSuites = [];
 const failures = [];
+function writeReportIfRequested(classification) {
+  if (!reportJsonPath) return;
+  const payload = buildReportPayload("run-tests", classification, {
+    filter,
+    baselineEnabled: !noBaseline,
+    baselinePath: noBaseline ? null : baselinePath,
+    envFlaky,
+  });
+  writeFileSync(reportJsonPath, `${JSON.stringify(payload, null, 2)}\n`, "utf8");
+}
+
 for (const name of suites) {
+  const suiteKey = `${TESTS_DIR}/${name}`;
   const path = join(TESTS_DIR, name);
+  ranSuites.push(suiteKey);
   console.log(`\n▶ ${path}`);
   // English locale mirrors the Go convention (LANG=en_US.UTF-8 go test):
   // Node's built-in navigator.language follows the machine's ICU locale, and
@@ -150,30 +207,44 @@ for (const name of suites) {
     console.error(`run-tests: ${path} failed once — re-running alone with identical argv (env-noise triage)`);
     const second = spawnSync(process.execPath, suiteArgv(path), spawnOpts);
     if (second.status === 0 && !second.error) {
-      envFlaky.push(path);
-      console.log(`ENV-FLAKY ${path} (failed once, green on single re-run — environment noise, NOT red)`);
+      envFlaky.push(suiteKey);
+      console.log(`ENV-FLAKY ${suiteKey} (failed once, green on single re-run — environment noise, NOT red)`);
       continue;
     }
     result = second;
   }
   if (result.status !== 0) {
     const secondTimedOut = result.error?.code === "ETIMEDOUT";
+    failures.push({ key: suiteKey, name, timedOut: secondTimedOut });
+    if (isRegisteredSuite(suiteKey, baseline)) {
+      console.log(`REGISTERED_FAIL ${suiteKey}${secondTimedOut ? " (TIMEOUT)" : ""} — known debt in runtime-test-baseline.json (reported, not aborting)`);
+      continue;
+    }
+    console.error(`\nrun-tests: UNREGISTERED_${secondTimedOut ? "TIMEOUT" : "FAIL"} at ${suiteKey}`);
     if (!keepGoing) {
-      console.error(`\nrun-tests: ${secondTimedOut ? "TIMED OUT" : "FAILED"} at ${path}`);
+      const partial = classifyResults(ranSuites, failures, baseline);
+      writeReportIfRequested(partial);
+      printClassificationReport("run-tests", partial, baseline);
       process.exit(result.status ?? 1);
     }
-    failures.push({ name, timedOut: secondTimedOut });
   }
 }
 
 if (envFlaky.length > 0) {
   console.log(`\nrun-tests: ${envFlaky.length}/${suites.length} ENV-FLAKY (failed once, green on single re-run — environment noise, NOT red):`);
-  for (const path of envFlaky) console.log(`  ENV-FLAKY ${path}`);
+  for (const key of envFlaky) console.log(`  ENV-FLAKY ${key}`);
 }
-if (failures.length > 0) {
-  const timedOutCount = failures.filter((failure) => failure.timedOut).length;
-  console.error(`\nrun-tests: ${failures.length}/${suites.length} suites failed (${timedOutCount} timed out):`);
-  for (const { name, timedOut } of failures) console.error(`  ${timedOut ? "TIMEOUT" : "FAIL"} ${name}`);
+
+const classification = classifyResults(ranSuites, failures, baseline);
+writeReportIfRequested(classification);
+printClassificationReport("run-tests", classification, baseline);
+
+if (classification.unregistered.length > 0) {
   process.exit(1);
 }
-console.log(`\nrun-tests: all ${suites.length} suites passed${envFlaky.length > 0 ? ` (${envFlaky.length} env-flaky re-verified green, see list above)` : ""}`);
+console.log(
+  `\nrun-tests: gate PASSED (${classification.passed.length}/${suites.length} passed` +
+    `${classification.registered.length > 0 ? `, ${classification.registered.length} registered baseline debt` : ""}` +
+    `${classification.recovered.length > 0 ? `, ${classification.recovered.length} recovered` : ""}` +
+    `${envFlaky.length > 0 ? `, ${envFlaky.length} env-flaky` : ""})`,
+);
