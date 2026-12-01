@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useReducer, useRef, useState, useSyncExternalStore } from "react";
+import type { PointerEvent as ReactPointerEvent } from "react";
 import { createPortal } from "react-dom";
 import { ExternalLink, FolderOpen, MessageSquare, Languages, Pin, Sparkles, Volume2, X } from "lucide-react";
 import { app } from "../lib/bridge";
@@ -55,6 +56,9 @@ type SelectionAction =
 
 const ACTION_EDGE_GAP = 8;
 const QUICK_CARD_FLIP_OFFSET = 8;
+export const QUICK_CARD_LONG_PRESS_MS = 220;
+const QUICK_CARD_LONG_PRESS_TOLERANCE_PX = 6;
+const QUICK_CARD_INTERACTIVE_SELECTOR = "button, a, input, textarea, select, [role='button']";
 
 function clampCoord(value: number, min: number, max: number): number {
   return Math.min(Math.max(value, min), max);
@@ -251,6 +255,33 @@ export function TranscriptSelectionMenu({
   const quickCardPosRef = useRef<ContextMenuPoint | null>(null);
   quickCardPosRef.current = quickCardPos;
   const quickCardDraggedRef = useRef(false);
+  const [quickCardDragging, setQuickCardDragging] = useState(false);
+  const quickCardDragSessionRef = useRef<{
+    pointerId: number;
+    startX: number;
+    startY: number;
+    originLeft: number;
+    originTop: number;
+    active: boolean;
+    timerId: number | null;
+    cleanupListeners: (() => void) | null;
+  } | null>(null);
+
+  const stopQuickCardDragSession = useCallback(() => {
+    const session = quickCardDragSessionRef.current;
+    if (!session) return;
+    if (session.timerId !== null) window.clearTimeout(session.timerId);
+    session.cleanupListeners?.();
+    if (session.active) {
+      try {
+        if (quickCardRef.current?.hasPointerCapture?.(session.pointerId)) {
+          quickCardRef.current.releasePointerCapture(session.pointerId);
+        }
+      } catch { /* pointer capture is best-effort */ }
+    }
+    quickCardDragSessionRef.current = null;
+    setQuickCardDragging(false);
+  }, []);
   // tl1709: read-aloud toggle state. Ref mirrors the state so the click
   // handler never acts on a stale closure while an utterance is playing.
   const [speaking, setSpeaking] = useState(false);
@@ -324,6 +355,7 @@ export function TranscriptSelectionMenu({
     // tl1817: the MiMo playback element cancels with the same close.
     cancelSpeech();
     cancelMimoTts();
+    stopQuickCardDragSession();
     quickCardDraggedRef.current = false;
     setQuickCardAnchor(null);
     setQuickCardPos(null);
@@ -460,10 +492,11 @@ export function TranscriptSelectionMenu({
     primeSpeechVoices();
     // tl1817: the MiMo playback element stops with the menu surface too.
     return () => {
+      stopQuickCardDragSession();
       cancelSpeech();
       cancelMimoTts();
     };
-  }, []);
+  }, [stopQuickCardDragSession]);
 
   const repositionQuickCard = useCallback(() => {
     if (quickAction == null) return;
@@ -493,6 +526,82 @@ export function TranscriptSelectionMenu({
     if (quickAction == null) return;
     repositionQuickCard();
   }, [quickAction, quickResult, quickError, repositionQuickCard]);
+
+  const handleQuickCardPointerDown = useCallback((event: ReactPointerEvent<HTMLDivElement>) => {
+    if (event.pointerType === "mouse" && event.button !== 0) return;
+    const target = event.target instanceof Element ? event.target : null;
+    if (target?.closest(QUICK_CARD_INTERACTIVE_SELECTOR)) return;
+    stopQuickCardDragSession();
+    const card = quickCardRef.current;
+    const rect = card?.getBoundingClientRect();
+    const origin = quickCardPosRef.current ?? {
+      left: rect?.left ?? 0,
+      top: rect?.top ?? 0,
+    };
+    const pointerId = event.pointerId;
+    const startX = event.clientX;
+    const startY = event.clientY;
+    const session = {
+      pointerId,
+      startX,
+      startY,
+      originLeft: origin.left,
+      originTop: origin.top,
+      active: false,
+      timerId: null as number | null,
+      cleanupListeners: null as (() => void) | null,
+    };
+
+    const onMove = (moveEvent: PointerEvent) => {
+      if (moveEvent.pointerId !== pointerId) return;
+      const dx = moveEvent.clientX - session.startX;
+      const dy = moveEvent.clientY - session.startY;
+      if (!session.active) {
+        if (Math.hypot(dx, dy) > QUICK_CARD_LONG_PRESS_TOLERANCE_PX) {
+          stopQuickCardDragSession();
+        }
+        return;
+      }
+      moveEvent.preventDefault();
+      const cardRect = quickCardRef.current?.getBoundingClientRect();
+      const next = clampQuickCardPoint(
+        { left: session.originLeft + dx, top: session.originTop + dy },
+        { width: cardRect?.width ?? 0, height: cardRect?.height ?? 0 },
+        { width: window.innerWidth, height: window.innerHeight },
+      );
+      setQuickCardPos(next);
+    };
+
+    const onEnd = (endEvent: PointerEvent) => {
+      if (endEvent.pointerId !== pointerId) return;
+      stopQuickCardDragSession();
+    };
+
+    window.addEventListener("pointermove", onMove, { passive: false });
+    window.addEventListener("pointerup", onEnd);
+    window.addEventListener("pointercancel", onEnd);
+    session.cleanupListeners = () => {
+      window.removeEventListener("pointermove", onMove);
+      window.removeEventListener("pointerup", onEnd);
+      window.removeEventListener("pointercancel", onEnd);
+    };
+
+    session.timerId = window.setTimeout(() => {
+      if (quickCardDragSessionRef.current !== session) return;
+      session.timerId = null;
+      session.active = true;
+      quickCardDraggedRef.current = true;
+      setQuickCardDragging(true);
+      try {
+        quickCardRef.current?.setPointerCapture?.(pointerId);
+      } catch { /* pointer capture is best-effort */ }
+      try {
+        document.getSelection()?.removeAllRanges();
+      } catch { /* ignore */ }
+    }, QUICK_CARD_LONG_PRESS_MS);
+
+    quickCardDragSessionRef.current = session;
+  }, [stopQuickCardDragSession]);
 
   useEffect(() => {
     if (quickAction == null) return;
@@ -759,6 +868,7 @@ export function TranscriptSelectionMenu({
       if (event.button !== 0) return;
       const target = event.target instanceof Element ? event.target : null;
       if (target?.closest(".transcript-selection-action")) return;
+      if (target?.closest(".transcript-selection-result-card")) return;
       const snapshot = transcriptSelectionStore.getSnapshot();
       if (snapshot.mode === "logical-dragging" || snapshot.mode === "logical-settled") {
         transcriptSelectionStore.clear("new-pointer");
@@ -976,8 +1086,10 @@ export function TranscriptSelectionMenu({
         ref={quickCardRef}
         className="transcript-selection-result-card"
         data-pinned={quickPinned ? "true" : undefined}
+        data-dragging={quickCardDragging ? "true" : undefined}
         role="dialog"
         aria-label={t(QUICK_ACTION_TITLES[quickAction])}
+        onPointerDown={handleQuickCardPointerDown}
         style={{
           left: quickCardPos?.left ?? quickCardAnchor?.left ?? actionOverlay.point.left,
           top: quickCardPos?.top ?? quickCardAnchor?.top ?? actionOverlay.point.top,

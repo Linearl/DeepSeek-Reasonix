@@ -31464,12 +31464,19 @@ button.statusbar__mcp:focus-visible {
   animation: menu-pop-in var(--dur-normal) var(--ease-out) both;
 }
 
+.transcript-selection-result-card[data-dragging="true"] {
+  cursor: grabbing;
+  user-select: none;
+  touch-action: none;
+}
+
 .transcript-selection-result-card__head {
   display: flex;
   flex: 0 0 auto;
   align-items: center;
   gap: 4px;
   margin-bottom: 6px;
+  cursor: grab;
 }
 
 .transcript-selection-result-card__title {
