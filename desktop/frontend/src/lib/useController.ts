@@ -3462,7 +3462,13 @@ export function reducer(s: State, a: Action): State {
       // state already folded in; re-applying them re-enqueues ghost segments.
       // A valid seq at or below the watermark is adjudicated here as a no-op.
       // tl1802: 判定收拢到 surfaceAdmission 单一入口（语义逐字节沿现状）。
-      if (!judgeEventSeq(s, a.e.seq).admit) return s;
+      // tl1906 探针：事件到达但被 seq 水位线拒收——此前静默 return 零痕迹，
+      // 是候选根因A（水位线卡死拒收一切增量）的直接证据点。重放拒收属常态，
+      // info 级走 4MB 横滚通道不刷屏；复发时看「心跳在+此处拒」即可定位。
+      if (!judgeEventSeq(s, a.e.seq).admit) {
+        reportFrontendLog("event-seq", "event rejected by seq watermark", `kind=${a.e.kind} seq=${a.e.seq ?? "none"} watermark=${s.appliedEventSeq}`, "info");
+        return s;
+      }
       const seq = a.e.seq;
       const next = applyEvent(s, a.e, a.remote);
       const applied = typeof seq === "number" && seq > 0 ? { ...next, appliedEventSeq: seq } : next;
@@ -3478,6 +3484,10 @@ export function reducer(s: State, a: Action): State {
       // apply: they bypass the projector by design.
       // tl1802: 逐段判定收拢到 surfaceAdmission 单一入口（语义逐字节沿现状）。
       const fresh = judgeStreamSegments(s, a.segments);
+      // tl1906 探针：同 case "event" 的水位线拒收证据（流式段侧）。
+      if (fresh.length < a.segments.length) {
+        reportFrontendLog("event-seq", "stream segments rejected by seq watermark", `rejected=${a.segments.length - fresh.length}/${a.segments.length} watermark=${s.appliedEventSeq}`, "info");
+      }
       if (fresh.length === 0) return s;
       const next = applyStreamBatch(s, fresh);
       let appliedEventSeq = s.appliedEventSeq;
@@ -5431,6 +5441,13 @@ export function useController() {
       // leaks the previous session's approval/ask gate into the new composer.
       const targetTabId = e.tabId || backendActiveTabIdRef.current || activeTabIdRef.current;
       if (!targetTabId) return;
+      // tl1906 探针：关键事件到达心跳——断流三分支一次定位：①心跳停=wire/
+      // 订阅断；②心跳在+event-seq 拒收日志在=水位线问题；③心跳在+无拒收+
+      // UI 不更新=渲染层问题。只打关键 kind（工具起/完成、turn_done 对照
+      // watchdog、user_input 消息面、steer），stream text 海量不打。
+      if (e.kind === "tool_dispatch" || e.kind === "tool_result" || e.kind === "turn_done" || e.kind === "user_input" || e.kind === "steer") {
+        reportFrontendLog("event-heartbeat", "critical wire event arrived", `kind=${e.kind} seq=${e.seq ?? "none"} tab=${targetTabId}`, "info");
+      }
       // 任务469: the epoch/generation fences sit upstream of the 428 gate and
       // the P16 receipt row, so a prompt event swallowed here left no trace
       // and no recovery — the exact "ask arrived at the webview but the panel
