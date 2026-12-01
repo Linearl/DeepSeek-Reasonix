@@ -11,19 +11,27 @@
 //   RECOVERED          清单条目本轮包已实际运行且未见失败 → 提示退役（棘轮向下）
 //
 // 用法：
-//   go test -json ./... | node scripts/check-known-failures.mjs
 //   node scripts/check-known-failures.mjs --from-file gotest.json
 //   node scripts/check-known-failures.mjs --registry path/to/known-failures.json
+//   node scripts/check-known-failures.mjs --validate-locations [--repo-root <dir>]
+//
+// 静态可匹配校验（tl1909，防 tl1879 包错位空挂判例）：
+//   每条登记必须在声明 Go 包目录内真实存在（package 匹配仓库内 go.mod module
+//   前缀且目录含 .go 文件；声明 test 时顶层函数 `func <RootTest>(` 必须在对应包
+//   *_test.go 内存在）。默认清单运行 `--from-file` 前自动执行校验，失配即 exit 1。
 //
 // 语义边界（有意不做）：不做通配匹配（精确 package+test，含 "/" 子测试路径）；
 // 不改 go test 本身；skip 视同「未见失败」参与 RECOVERED 提示（提示语义，不阻断）。
 
-import { readFileSync } from "node:fs";
-import { dirname, resolve } from "node:path";
+import { existsSync, readdirSync, readFileSync, statSync } from "node:fs";
+import { dirname, join, relative, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 
 const here = dirname(fileURLToPath(import.meta.url));
+const DEFAULT_REPO_ROOT = resolve(here, "..");
 const DEFAULT_REGISTRY = resolve(here, "known-failures.json");
+
+const SKIP_DIRS = new Set([".git", "node_modules", "vendor", "dist", "dist-web", "tmp", "worktrees"]);
 
 export const EXIT_OK = 0;
 export const EXIT_UNREGISTERED = 1;
@@ -142,15 +150,161 @@ function formatFailure(failure) {
   return failure.test ? `${failure.package} :: ${failure.test}` : `${failure.package} :: (package-level)`;
 }
 
+function escapeRegExp(text) {
+  return text.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+}
+
+/** 扫描仓库内 go.mod（最深 3 层），返回按 modulePath 长度降序排列的模块表（最长前缀优先）。 */
+export function discoverGoModules(repoRoot = DEFAULT_REPO_ROOT, maxDepth = 3) {
+  const modules = [];
+  function walk(dir, depth) {
+    let entries;
+    try {
+      entries = readdirSync(dir, { withFileTypes: true });
+    } catch {
+      return;
+    }
+    for (const item of entries) {
+      if (item.isFile() && item.name === "go.mod") {
+        const text = readFileSync(join(dir, item.name), "utf8");
+        const match = /^\s*module\s+(\S+)/m.exec(text);
+        if (match) {
+          modules.push({
+            modulePath: match[1].replace(/^["']|["']$/g, ""),
+            dir,
+            relDir: relative(repoRoot, dir).replaceAll("\\", "/") || ".",
+          });
+        }
+      } else if (item.isDirectory() && depth < maxDepth) {
+        if (SKIP_DIRS.has(item.name) || item.name.startsWith("_recycle")) continue;
+        walk(join(dir, item.name), depth + 1);
+      }
+    }
+  }
+  walk(resolve(repoRoot), 0);
+  modules.sort((a, b) => b.modulePath.length - a.modulePath.length);
+  return modules;
+}
+
+/**
+ * 静态可匹配校验（tl1909，防 tl1879 包错位防线空挂）：
+ * 核验每条登记的 package 对应真实 Go 包目录（含 *.go），且声明 test 时其顶层
+ * 函数（subtest 取 "/" 前首段）在该包 *_test.go 中真实声明。
+ */
+export function validateRegistryLocations(registry, repoRoot = DEFAULT_REPO_ROOT) {
+  const root = resolve(repoRoot);
+  const modules = discoverGoModules(root);
+  const issues = [];
+  if (modules.length === 0) {
+    issues.push({ entry: null, reason: `no go.mod found under ${root}` });
+    return { ok: false, issues };
+  }
+  const testFileCache = new Map();
+  function readPackageTestSources(pkgDir) {
+    if (testFileCache.has(pkgDir)) return testFileCache.get(pkgDir);
+    const names = readdirSync(pkgDir);
+    const goFiles = names.filter((n) => n.endsWith(".go"));
+    const testSources = goFiles
+      .filter((n) => n.endsWith("_test.go"))
+      .map((n) => readFileSync(join(pkgDir, n), "utf8"));
+    const info = { goFiles, testSources };
+    testFileCache.set(pkgDir, info);
+    return info;
+  }
+
+  for (const entry of registry.entries) {
+    const matchedMod = modules.find(
+      (mod) => entry.package === mod.modulePath || entry.package.startsWith(`${mod.modulePath}/`),
+    );
+    if (!matchedMod) {
+      issues.push({
+        entry,
+        reason: `package "${entry.package}" does not match any go.mod module prefix (${modules.map((m) => m.modulePath).join(", ")})`,
+      });
+      continue;
+    }
+    const suffix = entry.package === matchedMod.modulePath ? "" : entry.package.slice(matchedMod.modulePath.length + 1);
+    const pkgDir = suffix ? resolve(matchedMod.dir, suffix) : matchedMod.dir;
+    const relPkgDir = relative(root, pkgDir).replaceAll("\\", "/") || ".";
+    if (!existsSync(pkgDir) || !statSync(pkgDir).isDirectory()) {
+      issues.push({ entry, reason: `package directory does not exist: ${relPkgDir}` });
+      continue;
+    }
+    const { goFiles, testSources } = readPackageTestSources(pkgDir);
+    if (goFiles.length === 0) {
+      issues.push({ entry, reason: `package directory contains no .go files: ${relPkgDir}` });
+      continue;
+    }
+    if (typeof entry.test === "string" && entry.test.length > 0) {
+      const rootTest = entry.test.split("/")[0];
+      if (testSources.length === 0) {
+        issues.push({ entry, reason: `declared test "${entry.test}" but ${relPkgDir} has no *_test.go files` });
+        continue;
+      }
+      const declPattern = new RegExp(`^func\\s+${escapeRegExp(rootTest)}\\s*\\(`, "m");
+      const found = testSources.some((src) => declPattern.test(src));
+      if (!found) {
+        issues.push({
+          entry,
+          reason: `test "${rootTest}" (from "${entry.test}") not declared in ${relPkgDir}/*_test.go (possible package mismatch)`,
+        });
+      }
+    }
+  }
+  return { ok: issues.length === 0, issues };
+}
+
 function main(argv) {
   let fromFile = null;
   let registryPath = DEFAULT_REGISTRY;
+  let repoRoot = DEFAULT_REPO_ROOT;
+  let explicitRepoRoot = false;
+  let validateOnly = false;
+  let skipLocationValidation = false;
   for (let i = 0; i < argv.length; i += 1) {
     if (argv[i] === "--from-file") fromFile = argv[++i] ?? null;
     else if (argv[i] === "--registry") registryPath = argv[++i] ?? null;
+    else if (argv[i] === "--repo-root") {
+      repoRoot = argv[++i] ?? null;
+      explicitRepoRoot = true;
+    } else if (argv[i] === "--validate-locations") validateOnly = true;
+    else if (argv[i] === "--no-validate-locations") skipLocationValidation = true;
     else {
       process.stderr.write(`check-known-failures: unknown argument ${argv[i]}\n`);
       process.exitCode = EXIT_USAGE;
+      return;
+    }
+  }
+  if (!registryPath || !repoRoot) {
+    process.stderr.write("check-known-failures: missing value for --registry or --repo-root\n");
+    process.exitCode = EXIT_USAGE;
+    return;
+  }
+  let registry;
+  try {
+    registry = loadRegistry(registryPath);
+  } catch (err) {
+    process.stderr.write(`check-known-failures: ${err.message}\n`);
+    process.exitCode = EXIT_USAGE;
+    return;
+  }
+  const shouldValidateLocations =
+    validateOnly || (!skipLocationValidation && (explicitRepoRoot || resolve(registryPath) === DEFAULT_REGISTRY));
+  if (shouldValidateLocations) {
+    const check = validateRegistryLocations(registry, repoRoot);
+    if (!check.ok) {
+      for (const issue of check.issues) {
+        const label = issue.entry ? formatFailure(issue.entry) : "(registry)";
+        process.stderr.write(`  INVALID_LOCATION  ${label}: ${issue.reason}\n`);
+      }
+      process.stderr.write(
+        `check-known-failures: ${check.issues.length} registry entry location check(s) failed — fix package/test mapping before gating\n`,
+      );
+      process.exitCode = EXIT_UNREGISTERED;
+      return;
+    }
+    if (validateOnly) {
+      process.stdout.write(`check-known-failures: all ${registry.entries.length} registry entries statically matched under ${resolve(repoRoot)}\n`);
       return;
     }
   }
@@ -164,14 +318,6 @@ function main(argv) {
     text = readFileSync(fromFile, "utf8");
   } catch (err) {
     process.stderr.write(`check-known-failures: cannot read input: ${err.message}\n`);
-    process.exitCode = EXIT_USAGE;
-    return;
-  }
-  let registry;
-  try {
-    registry = loadRegistry(registryPath);
-  } catch (err) {
-    process.stderr.write(`check-known-failures: ${err.message}\n`);
     process.exitCode = EXIT_USAGE;
     return;
   }
