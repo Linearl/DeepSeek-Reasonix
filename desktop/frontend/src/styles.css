@@ -2823,6 +2823,27 @@ a[href] {
   opacity: .85;
   word-break: break-all;
 }
+/* tl1890 Batch 4: 历史会话加载/导航超时错误横幅（App.tsx 降级逃生口）——
+   抄 .settings-error 告警配色，补横向 flex 对齐文案与重试/诊断/关闭按钮。 */
+.history-load-error {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  margin: 8px 16px;
+  padding: 8px 12px;
+  border: 1px solid color-mix(in srgb, var(--err) 40%, var(--border));
+  border-radius: var(--radius-md);
+  background: color-mix(in srgb, var(--err) 8%, var(--bg-elev));
+  color: var(--err);
+  font-size: var(--text-sm);
+  line-height: 1.5;
+}
+.history-load-error > span {
+  flex: 1 1 auto;
+  min-width: 0;
+  word-break: break-word;
+}
 .bot-detail__panel--access,
 .bot-detail__panel--facts {
   padding: 10px 12px;
@@ -3536,6 +3557,7 @@ a[href] {
   height: 100%;
 }
 .transcript-navigation-overlay {
+
   position: absolute;
   inset: 0;
   z-index: var(--z-inline-sticky);
@@ -4699,6 +4721,10 @@ a[href] {
   color: var(--fg);
   font-weight: 600;
 }
+/* tl1890 Batch 4: 协作卡标题——head 行内的任务名（status 徽章右、name 左） */
+.collab-card__title {
+  font-size: var(--text-md);
+}
 .collab-card__head svg {
   color: var(--fg-faint);
 }
@@ -4774,6 +4800,11 @@ a[href] {
   padding-left: 16px;
   display: grid;
   gap: 4px;
+}
+/* tl1890 Batch 4: 协作链节点行（li 载体，who+note 两个子 span 已有样式） */
+.collab-card__node {
+  min-width: 0;
+  line-height: 1.5;
 }
 .collab-card__node-who {
   color: var(--fg-dim);
@@ -5926,6 +5957,17 @@ a[href] {
   padding: 5px 9px;
   color: var(--fg-dim);
   font-size: var(--text-xs);
+}
+/* tl1890 Batch 4: 回退菜单文件清单 tooltip——逐行文件名列表 */
+.rewind__files-tooltip {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  max-width: 260px;
+  color: var(--fg-dim);
+  font-size: var(--text-xs);
+  line-height: 1.45;
+  overflow-wrap: anywhere;
 }
 .rewind__menu-hint {
   color: var(--warn);
@@ -11548,6 +11590,16 @@ button.statusbar__mcp:focus-visible {
 /* 任务 440：跨 tab/分离会话条目的来源标签（沿用状态栏 chip 的 runtime 标题口径）。 */
 .capsule-panel__origin {
   color: var(--fg-faint);
+}
+/* tl1890 Batch 4: 胶囊面板已运行时长——行内 small 语义（等宽弱化） */
+.capsule-panel__elapsed {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  color: var(--fg-faint);
+  font-size: var(--text-xs);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
 }
 .capsule-panel__group + .capsule-panel__group {
   margin-top: 6px;
@@ -17826,6 +17878,22 @@ button.statusbar__mcp:focus-visible {
   overflow: hidden;
   transition: border-color 0.12s, background 0.12s, transform 0.12s cubic-bezier(0.34, 1.4, 0.5, 1), box-shadow 0.12s;
 }
+/* tl1890 Batch 4: 紧凑事实行（savedMemories 列表）——名称/正文两行结构 */
+.mem-fact__text {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+  flex: 1;
+}
+.mem-fact__name {
+  color: var(--fg);
+  font-size: var(--text-sm);
+  font-weight: 600;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
 .mem-fact:hover {
   border-color: var(--border);
   transform: translateY(-1px);
@@ -20274,6 +20342,11 @@ button.statusbar__mcp:focus-visible {
   background: color-mix(in srgb, var(--accent) 7%, var(--bg-soft));
   color: var(--accent);
 }
+/* tl1890 Batch 4: 内置技能徽章（弱化中性态，与 --project 强调态对照） */
+.cap-skill-badge--builtin {
+  color: var(--fg-faint);
+  background: color-mix(in srgb, var(--bg-elev) 70%, transparent);
+}
 .cap-skill-badge--run {
   color: var(--fg-faint);
 }
@@ -20818,6 +20891,18 @@ button.statusbar__mcp:focus-visible {
 }
 .history-modal {
   width: min(1360px, calc(100vw - 96px));
+}
+/* tl1890 Batch 4: 历史弹窗动作行/搜索结果区（management-modal 基类承载
+   视觉，本类补历史专属间距钩子）。 */
+.history-modal__actions {
+  flex-wrap: wrap;
+}
+.history-modal__summary {
+  flex: 1 1 100%;
+  min-width: 0;
+}
+.history-search-results {
+  margin-top: 10px;
 }
 
 .management-modal__head {
@@ -22868,6 +22953,11 @@ button.statusbar__mcp:focus-visible {
   margin-bottom: 8px;
   background: var(--bg-elev-2);
   box-shadow: 0 8px 20px color-mix(in srgb, var(--shadow-color) 8%, transparent);
+}
+/* tl1890 Batch 4: 子代理编辑态卡片——强调边框区分「编辑中」与只读列表卡 */
+.prov-card--edit {
+  border-color: color-mix(in srgb, var(--accent) 45%, var(--border));
+  background: color-mix(in srgb, var(--accent) 4%, var(--bg-elev-2));
 }
 .prov-card__head {
   display: flex;
@@ -31823,6 +31913,33 @@ button.statusbar__mcp:focus-visible {
   padding: 6px 2px;
   color: var(--fg-faint);
   font-size: var(--text-sm);
+}
+
+/* tl1890 Batch 4: 子代理面板分区与状态图标——分区承载段间距（icon 的
+   状态配色由 --done/--failed/--cancelled 修饰类承担）。 */
+.subagents-panel__section {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  min-width: 0;
+}
+.subagents-panel__icon {
+  flex: none;
+}
+
+/* tl1890 Batch 4: 子代理努力度选择器——settings-model-picker 承载视觉，
+   本类为 subagent-effort-domain.test.tsx 定位钩子 + 未来局部布局挂点。 */
+.subagents-effort-picker {
+  min-width: 0;
+}
+
+/* tl1890 Batch 4: 工具卡子代理预览分区（SubagentDetails.css 承载 label/text
+   样式，本类补分区容器间距）。 */
+.tool__subagent-preview-section {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  min-width: 0;
 }
 
 .subagents-panel__section-title {
@@ -42902,6 +43019,27 @@ button.statusbar__mcp:focus-visible {
   overflow-wrap: anywhere;
 }
 
+/* tl1890 Batch 4: 协作收件箱脚注族（rev/note/dupcount 三个语义 span） */
+.collab-inbox-panel__revision {
+  color: var(--fg-faint);
+  font-size: var(--text-xs);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+.collab-inbox-panel__note {
+  color: var(--fg-faint);
+  font-size: var(--text-xs);
+}
+.collab-inbox-panel__dupcount {
+  padding: 0 6px;
+  border-radius: var(--radius-pill);
+  border: 1px solid color-mix(in srgb, var(--warn) 45%, var(--border));
+  color: var(--warn);
+  font-size: var(--text-xs);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
 /* The row a merge would leave as the canonical transcript. Named in advance so
    "which transcript do I end up with" is answered before the merge, not after. */
 .rc-row--winner {
@@ -43323,6 +43461,12 @@ button.statusbar__mcp:focus-visible {
 .feedback-panel__kind {
   font-weight: 600;
   color: var(--accent);
+}
+/* tl1890 Batch 4: 反馈条目时间——meta 行内弱化等宽时间戳 */
+.feedback-panel__time {
+  font-family: var(--mono, ui-monospace, SFMono-Regular, Menlo, monospace);
+  font-size: var(--text-xs);
+  white-space: nowrap;
 }
 .feedback-panel__tag {
   padding: 0 6px;

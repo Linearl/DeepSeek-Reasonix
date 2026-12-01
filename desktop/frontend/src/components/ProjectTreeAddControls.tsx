@@ -60,7 +60,7 @@ export function ProjectTreeHeaderAddControl({
 }) {
   return (
     <span className="project-tree__header-menu-wrap">
-      <Tooltip label={label} className="project-tree__action-slot project-tree__header-action-slot project-tree__action-slot--add">
+      <Tooltip label={label} className="project-tree__action-slot project-tree__header-action-slot">
         <button
           type="button"
           className={`project-tree__add-project${open ? " project-tree__header-icon-btn--active" : ""}`}

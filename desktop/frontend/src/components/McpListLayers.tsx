@@ -6,7 +6,7 @@ export function McpListLayers({ items, t }: { items?: Item[]; t: Translator }) {
   const counts: McpListAttribution = mcpListAttribution(items ?? []);
   const total = counts.sharedHost + counts.diskCache + counts.remote;
   return (
-    <section className="context-panel__section context-panel__mcp-list">
+    <section className="context-panel__section">
       <div className="context-panel__section-head">
         <h3>{t("context.mcpListTitle")}</h3>
       </div>

@@ -102,57 +102,11 @@ const BASELINE_WHITELIST = new Set([
   "remote-wizard-backdrop", // 语义钩子：.modal-backdrop 承载遮罩视觉，远程向导身份标记
   "session-takeover-dialog", // 语义钩子：.modal/.reasonix-confirm-dialog 承载视觉，session-takeover-ui.test.tsx 定位选择器
   "history-modal-backdrop", // 语义钩子：.management-modal-backdrop 承载遮罩视觉，历史弹窗身份标记
-// 待逐批判定清理区（tl1890 处理中）
-  "cap-skill-badge--builtin",
-  "capsule-panel__elapsed",
-  "chat-older",
-  "collab-card__node",
-  "collab-card__title",
-  "collab-inbox-panel__dupcount",
-  "collab-inbox-panel__note",
-  "collab-inbox-panel__revision",
-  "compaction__body",
-  "compaction__head",
-  "composer-delivery-trigger",
-  "composer-meta__control--capsule",
-  "composer-meta__control--fold",
-  "composer-meta__control--target",
-  "composer-modebar--split-target",
-  "context-panel__mcp-list",
-  "context-ring-popover__turn-metrics",
-  "diff__line--new",
-  "diff__line--old",
-  "feedback-panel__time",
-  "heartbeat-editor__status--new",
-  "heartbeat-filter-menu__list",
-  "heartbeat-flat",
-  "history-load-error",
-  "history-modal-backdrop",
-  "history-modal__actions",
-  "history-modal__summary",
-  "history-search-results",
-  "mem-fact__name",
-  "mem-fact__text",
-  "move-group-panel--new",
-  "project-tree__action-slot--add",
-  "project-tree__action-slot--collapse",
-  "project-tree__folder-action--menu",
-  "project-tree__section--projects",
-  "prov-card--edit",
-  "reasonix-confirm-dialog__message-error",
-  "recovery-wait-banner__code",
-  "recovery-wait-banner__countdown",
-  "recovery-wait-banner__progress",
-  "remote-surface--ready",
-  "rewind__files-tooltip",
-  "session-takeover-dialog__state",
-  "shortcuts-cheatsheet-backdrop",
-  "subagents-effort-picker",
-  "subagents-panel__icon",
-  "subagents-panel__section",
-  "tool__subagent-preview-section",
-  "transcript-question-jump-overlay",
-  "workspace-tree__sizer",
+// tl1890 Batch 3/4 语义钩子登记区（视觉由兄弟承载类/内层元素承担）
+  "workspace-tree__sizer", // 语义钩子：虚拟列表测量容器（virtualizer.containerRef），尺寸走内联 style，workspace-changes-errors.test.tsx 定位选择器
+  "remote-surface--ready", // 语义钩子：.remote-surface 承载视觉，bench/app-browser 与 runtime-state bench 就绪态判定钩子
+  "shortcuts-cheatsheet-backdrop", // 语义钩子：.drawer-backdrop 承载遮罩视觉，快捷键速查身份标记
+  "project-tree__folder-action--menu", // 语义钩子：.project-tree__folder-action 承载视觉（两布局分册），菜单钮身份标记
 ]);
 // Assertion 2: files still carrying Tailwind classes from before this contract
 // existed (PinnedFilesShelf 型). Tier-2 cleanup removes the file from here.
