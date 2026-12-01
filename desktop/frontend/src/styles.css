@@ -47401,6 +47401,13 @@ button.statusbar__mcp:focus-visible {
   flex: 1 1 180px;
   min-width: 140px;
 }
+/* tl1907：筛选栏重置按钮——与筛选行 input/select 等高对齐（28px / text-xs），
+   复用 .btn--secondary 视觉语言，避免另起炉灶。 */
+.tlpanel__reset-filters {
+  height: 28px;
+  font-size: var(--text-xs);
+  border-radius: var(--radius-sm, 6px);
+}
 .tlpanel__table-wrap {
   flex: 1;
   min-height: 0;

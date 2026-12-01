@@ -2324,6 +2324,7 @@ export const zhTW: Record<DictKey, string> = {
   "tasklist.list.allDomains": "全部領域",
   "tasklist.list.dateFrom": "建立日期起",
   "tasklist.list.dateTo": "建立日期止",
+  "tasklist.list.resetFilters": "重設篩選",
   "tasklist.list.empty": "沒有命中的任務。",
   "tasklist.list.limited": "共 {total} 條命中，顯示前 {n} 條（收窄篩選查看更多）。",
   "tasklist.list.col.status": "狀態",

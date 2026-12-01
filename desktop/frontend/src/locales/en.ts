@@ -3030,6 +3030,7 @@ export const en = {
   "tasklist.list.allDomains": "All domains",
   "tasklist.list.dateFrom": "Created from",
   "tasklist.list.dateTo": "Created to",
+  "tasklist.list.resetFilters": "Reset filters",
   "tasklist.list.empty": "No matching tasks.",
   "tasklist.list.limited": "{total} matches, showing the first {n} (narrow the filters to see more).",
   "tasklist.list.col.status": "Status",
