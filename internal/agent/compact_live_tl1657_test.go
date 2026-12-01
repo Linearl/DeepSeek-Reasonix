@@ -58,15 +58,15 @@ func TestCompactionLiveMeterTpsExcludesQueueWindow(t *testing.T) {
 
 	// 101s of queue/admission/TTFT silence (the 20261117 incident window).
 	clk.Advance(101 * time.Second)
-	if !m.addOutput(strings.Repeat("x", 4000)) { // first chunk: 1000 tokens
+	if !m.addOutput(strings.Repeat("x", 4000)) { // first chunk: 4000 × 0.3 = 1200 tokens
 		t.Fatal("first visible chunk must emit")
 	}
-	// 2s of streaming → 1000 tokens / 2s = 500 tok/s. The old begin-anchored
-	// denominator would have read 1000/103s ≈ 9 tok/s.
+	// 2s of streaming → 1200 tokens / 2s = 600 tok/s. The old begin-anchored
+	// denominator would have read 1200/103s ≈ 11 tok/s.
 	clk.Advance(2 * time.Second)
 	r, _ := m.snapshot()
-	if r.TokensPerSec != 500 {
-		t.Fatalf("tps = %d, want 500 (streaming-window denominator, queue excluded)", r.TokensPerSec)
+	if r.TokensPerSec != 600 {
+		t.Fatalf("tps = %d, want 600 (streaming-window denominator, queue excluded)", r.TokensPerSec)
 	}
 }
 
@@ -100,7 +100,7 @@ func TestCompactionLiveStateQueryFace(t *testing.T) {
 	a := New(&chunkSpamProvider{chunks: 1, text: "x"}, tool.NewRegistry(), &Session{}, Options{}, event.Discard)
 	a.compactionLive.now = newFakeClock().Now
 	a.compactionLiveBegin("pressure", 4)
-	a.compactionLiveAddOutput(strings.Repeat("y", 400)) // 100 tokens, visible
+	a.compactionLiveAddOutput(strings.Repeat("y", 400)) // 400 × 0.3 = 120 tokens, visible
 
 	st := a.CompactionLiveState()
 	if !st.Running {
@@ -109,8 +109,8 @@ func TestCompactionLiveStateQueryFace(t *testing.T) {
 	if st.Pass != 4 || st.Trigger != "pressure" {
 		t.Fatalf("query = %+v, want pass 4 trigger pressure", st)
 	}
-	if st.Tokens != 100 {
-		t.Fatalf("query tokens = %d, want 100", st.Tokens)
+	if st.Tokens != 120 {
+		t.Fatalf("query tokens = %d, want 120", st.Tokens)
 	}
 	a.compactionLiveStop()
 	st = a.CompactionLiveState()
