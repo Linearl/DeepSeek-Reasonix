@@ -23,7 +23,7 @@ func TestAssembleResourceSnapshotMainRowAndRuntime(t *testing.T) {
 		Available:       true,
 	}
 	view := assembleResourceSnapshot(now, bootAt, counters,
-		ResourceRuntimeMemory{HeapAllocBytes: 1 << 30, Goroutines: 77, NumGC: 5},
+		ResourceRuntimeMemory{HeapAllocBytes: 1 << 30, HeapInuseBytes: 1536 << 20, Goroutines: 77, NumGC: 5},
 		ResourceSystemMemory{TotalBytes: 16 << 30, AvailableBytes: 8 << 30, Available: true},
 		nil, nil)
 
@@ -39,7 +39,7 @@ func TestAssembleResourceSnapshotMainRowAndRuntime(t *testing.T) {
 	if view.UptimeSeconds < 5399 || view.UptimeSeconds > 5401 {
 		t.Fatalf("uptime = %.1f, want ~5400 (90min)", view.UptimeSeconds)
 	}
-	if view.Runtime.Goroutines != 77 || view.Runtime.HeapAllocBytes != 1<<30 {
+	if view.Runtime.Goroutines != 77 || view.Runtime.HeapAllocBytes != 1<<30 || view.Runtime.HeapInuseBytes != 1536<<20 {
 		t.Fatalf("runtime view not passed through: %+v", view.Runtime)
 	}
 	if !view.System.Available || view.System.TotalBytes != 16<<30 {
@@ -190,7 +190,7 @@ func TestResourceSnapshotLiveContract(t *testing.T) {
 		t.Fatal("main row name must not be empty")
 	}
 	// runtime 面：heap 系统读数在真实进程里不可能全零。
-	if view.Runtime.HeapAllocBytes == 0 || view.Runtime.SysBytes == 0 {
+	if view.Runtime.HeapAllocBytes == 0 || view.Runtime.HeapInuseBytes == 0 || view.Runtime.SysBytes == 0 {
 		t.Fatalf("runtime memstats look fake: %+v", view.Runtime)
 	}
 	if view.Runtime.Goroutines <= 0 {
@@ -216,5 +216,12 @@ func TestResourceSnapshotLiveContract(t *testing.T) {
 	}
 	if back["children"] == nil || back["subagents"] == nil {
 		t.Fatal("empty tables must serialize as [] not null")
+	}
+	rtMap, ok := back["runtime"].(map[string]any)
+	if !ok {
+		t.Fatalf("runtime json payload not an object: %T", back["runtime"])
+	}
+	if _, hasHeapInuse := rtMap["heapInuseBytes"]; !hasHeapInuse {
+		t.Fatalf("runtime json payload missing heapInuseBytes (tl1937): %+v", rtMap)
 	}
 }

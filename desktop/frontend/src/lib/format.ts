@@ -154,3 +154,27 @@ export function formatBytesInUnit(bytes: number | undefined, unit: BytesUnit): s
   const v = bytes / divisor;
   return `${unit === "B" ? Math.round(v) : v.toFixed(1)} ${unit}`;
 }
+
+/**
+ * Format a positive ratio `numerator / denominator` as a 1-decimal percentage
+ * (aligned with the tl1925 share/ratio caliber; never artificially clamped at
+ * 100% so paging cases like HeapInuse > WorkingSet stay honest).
+ *
+ * Returns `null` when either operand is missing, non-finite, or `<= 0`.
+ */
+export function formatRatioPercent(
+  numerator: number | null | undefined,
+  denominator: number | null | undefined,
+): string | null {
+  if (
+    typeof numerator !== "number" ||
+    typeof denominator !== "number" ||
+    !Number.isFinite(numerator) ||
+    !Number.isFinite(denominator) ||
+    numerator <= 0 ||
+    denominator <= 0
+  ) {
+    return null;
+  }
+  return `${((numerator / denominator) * 100).toFixed(1)}%`;
+}

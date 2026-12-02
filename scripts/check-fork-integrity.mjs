@@ -1656,6 +1656,11 @@ export const CHECKS = [
   { feature: "tl1925 设置页默认模型 effort 走 EffortMenuDomain", file: "desktop/app_effort.go", patterns: ["func desktopDefaultModelEffortDomain(", "config.EffortMenuDomain(entry)"] },
   { feature: "tl1925 选项 C 显示一致性防回退门禁接线", file: "desktop/frontend/scripts/check-all-parallel.mjs", patterns: ["check:display-consistency", "scripts/check-display-consistency.mjs"] },
 
+  // ── tl1937 监控页规划——HeapInuseMB 指标呈现（双曲线 + 资源面板堆在用）──
+  { feature: "tl1937 监控页 WS+Go HeapInuse 双曲线与断流降级", file: "desktop/frontend/src/components/PerfMemorySection.tsx", patterns: ["export function buildPerfMemoryChartModel(", "data-series=\"heapInuse\"", "data-testid=\"perf-chart-error\""] },
+  { feature: "tl1937 资源面板 Go 运行时堆在用（HeapInuse）与占比呈现", file: "desktop/frontend/src/components/ResourcePanel.tsx", patterns: ["resourcePanel.runtime.heapInuse", "res-runtime-heap-inuse", "formatRatioPercent"] },
+  { feature: "tl1937 Go ResourceRuntimeMemory 补齐 HeapInuseBytes 透出", file: "desktop/resource_snapshot.go", patterns: ["HeapInuseBytes uint64", "HeapInuseBytes: mem.HeapInuse"] },
+
 ];
 
 // Run the checklist against `root` (defaults to the full CHECKS manifest).

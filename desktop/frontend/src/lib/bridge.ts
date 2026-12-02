@@ -309,6 +309,7 @@ export interface ResourceProcessRow {
 
 export interface ResourceRuntimeMemory {
   heapAllocBytes: number;
+  heapInuseBytes?: number;
   heapSysBytes: number;
   heapObjects: number;
   sysBytes: number;
@@ -7602,7 +7603,7 @@ function makeMockApp(): AppBindings {
         uptimeSeconds: 0,
         main: { name: "reasonix (dev)", pid: 0, memoryBytes: 0, uptimeSeconds: 0, kind: "main", measured: false },
         children: [],
-        runtime: { heapAllocBytes: 0, heapSysBytes: 0, heapObjects: 0, sysBytes: 0, goroutines: 0, numGC: 0, lastGCPauseMs: 0 },
+        runtime: { heapAllocBytes: 0, heapInuseBytes: 0, heapSysBytes: 0, heapObjects: 0, sysBytes: 0, goroutines: 0, numGC: 0, lastGCPauseMs: 0 },
         system: { totalBytes: 0, availableBytes: 0, available: false },
         subagents: [],
       };

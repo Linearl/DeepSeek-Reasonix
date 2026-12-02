@@ -28,3 +28,14 @@
    cut) and keep the row itself unclipped. */
 .perf-memory-section__pie { overflow: hidden; }
 .perf-memory-section__pie-row { overflow: visible; }
+
+/* tl1937: dual-series legend row above WS / Go HeapInuse chart. */
+.perf-memory-section__series-legend { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 16px; font-size: var(--text-xs); font-variant-numeric: tabular-nums; }
+.perf-memory-section__series-item { display: inline-flex; align-items: center; gap: 6px; min-width: 0; color: var(--fg-dim); }
+.perf-memory-section__series-line { width: 14px; height: 0; border-top: 2px solid var(--fg-dim); flex-shrink: 0; }
+.perf-memory-section__series-line--ws { border-top-color: var(--accent); }
+.perf-memory-section__series-line--heap { border-top-color: var(--ok); border-top-style: dashed; }
+.perf-memory-section__series-name { color: var(--fg-dim); }
+.perf-memory-section__series-value { color: var(--fg); font-weight: var(--font-weight-medium); }
+.perf-memory-section__series-share { color: var(--fg-dim); }
+.perf-memory-section__series-peak { color: var(--fg-dim); }
