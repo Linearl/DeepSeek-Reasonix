@@ -6071,13 +6071,28 @@ export default function App() {
       />
     </Suspense>
   ) : null;
-  // tl1664: the subagent replay surface replaces the primary transcript the
-  // same way the trajectory surface does — the surface owns the main area
+  // tl1664 / tl1928: the subagent replay surface replaces the primary transcript
+  // the same way the trajectory surface does — the surface owns the main area
   // until the user closes it (or switches tab; the effect above clears it).
-  const primarySubagentReplay = subagentReplay ? (
+  // Bind live SubagentProgress and live running state from the active session
+  // directory so running subagents stream incrementally in the replay surface too.
+  const replayDirectoryEntry = useMemo(() => {
+    if (!subagentReplay) return undefined;
+    return subagentDirectory.running.find((entry) => entry.ref === subagentReplay.ref)
+      ?? subagentDirectory.ended.find((entry) => entry.ref === subagentReplay.ref);
+  }, [subagentReplay, subagentDirectory]);
+  const effectiveSubagentReplayTarget = useMemo(() => {
+    if (!subagentReplay) return null;
+    if (!replayDirectoryEntry || replayDirectoryEntry.running === subagentReplay.running) {
+      return subagentReplay;
+    }
+    return { ...subagentReplay, running: replayDirectoryEntry.running };
+  }, [subagentReplay, replayDirectoryEntry]);
+  const primarySubagentReplay = effectiveSubagentReplayTarget ? (
     <Suspense fallback={null}>
       <SubagentReplaySurface
-        target={subagentReplay}
+        target={effectiveSubagentReplayTarget}
+        liveProgress={replayDirectoryEntry?.item.subagentProgress}
         onReadSubagent={capsuleReadSubagent}
         onClose={() => setSubagentReplay(null)}
       />

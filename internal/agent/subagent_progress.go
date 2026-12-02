@@ -37,14 +37,18 @@ const (
 	subagentPhaseCancelled  subagentProgressPhase = "cancelled"
 )
 
-// Progress pacing and memory bounds. Preview slots merge for up to
-// subagentProgressMergeWindow before one event per (child, channel) is emitted;
-// a parent task group caps non-terminal preview events at
-// subagentProgressGroupEventsPerSec, round-robined across children. Terminal
-// events and the pre-terminal synchronous flush bypass both limits — the flush
-// is inherently bounded by the per-child pending budget below.
+// Progress pacing and memory bounds. Status transitions merge for up to
+// subagentProgressMergeWindow (250ms) to debounce rapid phase flips, while
+// text/reasoning/notice deltas flush on subagentProgressDeltaWindow (50ms,
+// ~20fps, tl1928) so live sub-agent views stream smoothly like the main
+// transcript instead of jumping in quarter-second chunks. A parent task group
+// still caps non-terminal preview events at subagentProgressGroupEventsPerSec,
+// round-robined across children. Terminal events and the pre-terminal
+// synchronous flush bypass both limits — the flush is inherently bounded by the
+// per-child pending budget below.
 const (
 	subagentProgressMergeWindow       = 250 * time.Millisecond
+	subagentProgressDeltaWindow       = 50 * time.Millisecond
 	subagentProgressGroupEventsPerSec = 32
 	subagentProgressGroupBurst        = subagentProgressGroupEventsPerSec
 
@@ -335,7 +339,7 @@ func (m *subagentProgressMerger) deltaEvent(childID string, ch subagentProgressC
 	}
 	if !sl.dirty {
 		sl.dirty = true
-		sl.dueAt = m.clock.Now().Add(subagentProgressMergeWindow)
+		sl.dueAt = m.clock.Now().Add(subagentProgressDeltaWindow)
 	}
 	sl.buf += delta
 	if len(sl.buf) > ch.cap() {
@@ -444,19 +448,26 @@ func (m *subagentProgressMerger) stepLocked() bool {
 			phase := st.phase
 			st.dirty = false
 			st.lastSend = now
-			st.tpsSent = now
 			st.tpsChecked = now
 			m.tokens--
 			st.lastTps = m.emitStatusLocked(childID, phase, 0)
+			if st.lastTps > 0 {
+				st.tpsSent = now
+			} else if !isSubagentStreamingPhase(phase) {
+				st.tpsSent = time.Time{}
+			}
 			return true
 		}
 		// TPS heartbeat refresh (tl1912 / #9521): live streaming phases
 		// re-publish the status with the freshly sampled sliding-window rate
 		// (or 0 once output stalls past the window). Bounded by min-interval
-		// and delta threshold, sharing the group's round-robin budget.
+		// and delta threshold, sharing the group's round-robin budget. Before
+		// the first non-zero rate is published in a streaming burst, allow the
+		// initial sample to publish as soon as the 500ms min-active floor is
+		// crossed instead of blocking behind an earlier 0-rate phase transition.
 		if st := m.status[childID]; st != nil && !st.dirty &&
 			isSubagentStreamingPhase(st.phase) &&
-			!now.Before(st.tpsSent.Add(subagentRateMinInterval)) {
+			(st.tpsSent.IsZero() || !now.Before(st.tpsSent.Add(subagentRateMinInterval))) {
 			var tps int
 			if rate := m.rates[childID]; rate != nil {
 				tps = rate.rate(now)
@@ -528,11 +539,15 @@ func (m *subagentProgressMerger) nextDeadlineLocked() time.Duration {
 			continue
 		}
 		if m.needsRateTickLocked(childID, st, now) {
-			base := st.tpsSent
-			if st.tpsChecked.After(base) {
-				base = st.tpsChecked
+			if st.tpsSent.IsZero() {
+				consider(st.tpsChecked.Add(subagentProgressMergeWindow))
+			} else {
+				base := st.tpsSent
+				if st.tpsChecked.After(base) {
+					base = st.tpsChecked
+				}
+				consider(base.Add(subagentRateMinInterval))
 			}
-			consider(base.Add(subagentRateMinInterval))
 		}
 	}
 	for _, chs := range m.slots {

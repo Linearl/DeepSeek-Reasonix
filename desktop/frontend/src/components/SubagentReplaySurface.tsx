@@ -15,7 +15,8 @@
 import { lazy, Suspense, useEffect, useMemo, useRef, useState } from "react";
 import { ArrowLeft, Eye } from "lucide-react";
 import { useT } from "../lib/i18n";
-import { historyMessagesToItems } from "../lib/useController";
+import { historyMessagesToItems, type SubagentProgress } from "../lib/useController";
+import { appendSubagentLiveItem, resolveSubagentLiveStream } from "../lib/subagentLiveStream";
 import type { HistoryMessage } from "../lib/types";
 
 const LazyTranscript = lazy(async () => ({ default: (await import("./Transcript")).Transcript }));
@@ -51,10 +52,14 @@ export function SubagentReplaySurface({
   target,
   onReadSubagent,
   onClose,
+  liveProgress,
 }: {
   target: SubagentReplayTarget;
   onReadSubagent?: (sessionPath: string, ref: string) => Promise<HistoryMessage[]>;
   onClose: () => void;
+  /** tl1928: real-time SubagentProgress from the active session transcript,
+   *  streamed via Transcript's native `live` channel while the child runs. */
+  liveProgress?: SubagentProgress;
 }) {
   const t = useT();
   const [state, setState] = useState<ReplayState>(() =>
@@ -104,6 +109,17 @@ export function SubagentReplaySurface({
     };
   }, [onReadSubagent, target.sessionPath, target.ref, target.running, attempt]);
   const items = useMemo(() => historyMessagesToItems(state.messages, "subagent-replay").items, [state.messages]);
+  const liveStream = useMemo(
+    () => resolveSubagentLiveStream(items, liveProgress, target.running, "subagent-replay"),
+    [items, liveProgress, target.running],
+  );
+  const liveStreamId = liveStream?.id;
+  const liveStreamReasoningComplete = liveStream?.reasoningComplete ?? false;
+  const displayItems = useMemo(
+    () => appendSubagentLiveItem(items, liveStreamId, liveStreamReasoningComplete),
+    [items, liveStreamId, liveStreamReasoningComplete],
+  );
+  const hasLiveContent = displayItems.length > 0;
   return (
     <div className="subagent-replay" role="region" aria-label={t("subagentPanel.replayTitle")}>
       <div className="subagent-replay__head">
@@ -117,23 +133,30 @@ export function SubagentReplaySurface({
         </span>
         <span className="subagent-replay__title" data-subagent-replay-title="true">{target.title}</span>
       </div>
-      <div className="subagent-replay__body" data-subagent-replay-state={state.loading ? "loading" : state.failed ? "failed" : state.pending ? "pending" : items.length === 0 ? "empty" : "ready"}>
-        {state.loading ? (
+      <div className="subagent-replay__body" data-subagent-replay-state={state.loading && !hasLiveContent ? "loading" : state.failed && !hasLiveContent ? "failed" : state.pending && !hasLiveContent ? "pending" : !hasLiveContent ? "empty" : "ready"}>
+        {state.loading && !hasLiveContent ? (
           <div className="subagent-replay__note">{t("composer.capsuleHistoryLoading")}</div>
-        ) : state.failed ? (
+        ) : state.failed && !hasLiveContent ? (
           <>
             <div className="subagent-replay__note">{t("composer.capsuleHistoryFailed")}</div>
             <button type="button" className="subagents-panel__retry" onClick={() => setAttempt((n) => n + 1)}>
               {t("composer.capsuleHistoryRetry")}
             </button>
           </>
-        ) : state.pending ? (
+        ) : state.pending && !hasLiveContent ? (
           <div className="subagent-replay__note">{t("composer.capsuleHistoryPending")}</div>
-        ) : items.length === 0 ? (
+        ) : !hasLiveContent ? (
           <div className="subagent-replay__note">{t("composer.capsuleHistoryEmpty")}</div>
         ) : (
           <Suspense fallback={<div className="subagent-replay__note">{t("composer.capsuleHistoryLoading")}</div>}>
-            <LazyTranscript items={items} onPrompt={() => {}} questionNavigator={false} rewindDisabled />
+            <LazyTranscript
+              items={displayItems}
+              live={liveStream}
+              running={target.running}
+              onPrompt={() => {}}
+              questionNavigator={false}
+              rewindDisabled
+            />
           </Suspense>
         )}
       </div>
