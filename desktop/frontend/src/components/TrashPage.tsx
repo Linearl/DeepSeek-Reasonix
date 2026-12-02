@@ -106,7 +106,7 @@ export function TrashPage({ active, onBack, list, restore, purge }: {
     {busy && progress && progress.total > 1 && <div className="trash-batch-progress" role="status">
       <span className="trash-batch-progress__label">{m(lastKind === "restore" ? "restoreProgress" : "clearProgress", { done: progress.done, total: progress.total })}</span>
       <div className="trash-batch-progress__track" role="progressbar" aria-valuemin={0} aria-valuemax={progress.total} aria-valuenow={progress.done}>
-        <div className="trash-batch-progress__fill" style={{ width: `${Math.round((progress.done / progress.total) * 100)}%` }} />
+        <div className="trash-batch-progress__fill" style={{ width: `${Math.min(100, Math.max(0, Math.round((progress.done / progress.total) * 100)))}%` }} />
       </div>
     </div>}
     {loading && <div className="management-notice" role="status">{m("loading")}</div>}

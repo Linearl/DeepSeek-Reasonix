@@ -139,14 +139,17 @@ export function PlanUsageCard({ tabId }: { tabId?: string }) {
           {windows.map((w) => {
             const tone = planUsageTone(w.percent);
             const labelKey = planWindowLabelKey(w.window) as DictKey;
+            const hasPercent = typeof w.percent === "number" && Number.isFinite(w.percent);
+            const usedPct = hasPercent ? Math.max(0, Math.round(w.percent as number)) : null;
+            const barPct = hasPercent ? Math.max(0, Math.min(100, w.percent as number)) : 0;
             return (
               <div key={w.window} className="plan-usage__row" data-window={w.window}>
                 <div className="plan-usage__row-head">
                   <span className="plan-usage__window">{t(labelKey)}</span>
-                  <strong className={tone ? `plan-usage__percent--${tone}` : undefined}>{Math.round(w.percent ?? 0)}%</strong>
+                  <strong className={tone ? `plan-usage__percent--${tone}` : undefined}>{usedPct === null ? "—" : `${usedPct}%`}</strong>
                 </div>
                 <div className="plan-usage__track" aria-hidden="true">
-                  <span className={`plan-usage__fill${tone ? ` plan-usage__fill--${tone}` : ""}`} style={{ width: `${Math.max(0, Math.min(100, w.percent ?? 0))}%` }} />
+                  <span className={`plan-usage__fill${tone ? ` plan-usage__fill--${tone}` : ""}`} style={{ width: `${barPct}%` }} />
                 </div>
                 <span className="plan-usage__reset">
                   {/* tick participates so the interval re-render refreshes this line */}

@@ -5267,7 +5267,7 @@ export default function App() {
       metaModel: node?.metaModel ?? undefined,
       effortLabel,
       context: context && context.window > 0
-        ? { used: context.used, window: context.window, compactRatio: context.compactRatio }
+        ? { used: context.used, window: context.window, compactRatio: context.compactRatio, maintenance: context.maintenance }
         : undefined,
       sessionCost: context?.sessionCost,
       sessionCurrency: context?.sessionCurrency,

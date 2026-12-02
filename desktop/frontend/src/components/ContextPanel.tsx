@@ -4,7 +4,7 @@ import { lazy, Suspense, useCallback, useEffect, useId, useRef, useState, type R
 import { ChevronDown, ChevronUp, RotateCcw } from "lucide-react";
 import { asArray } from "../lib/array";
 import { app } from "../lib/bridge";
-import { contextWindowPercentages, capacityPinLayout } from "../lib/contextWindow";
+import { capacityPinLayout } from "../lib/contextWindow";
 import { useI18n, type Locale, type Translator } from "../lib/i18n";
 import { resolveSessionCostReadout, resolveSourceCostReadout } from "../lib/costReadout";
 import { formatMoneyBuckets, formatMoneyLocalized } from "../lib/money";
@@ -20,7 +20,7 @@ import { useConfirmDialog } from "./ConfirmDialog";
 import { PlanUsageCard } from "./PlanUsageCard";
 import { OpenCodeGoUsageSidebarCard } from "./OpenCodeGoUsageSidebarCard";
 import type { Item } from "../lib/useController";
-import { contextWindowStatus, contextReadoutSourceResolved, contextReadoutSourceKey, formatCacheHitRate, compactionWindowOverride, projectionStaleAnnotation, contextDisplayCaliber } from "../lib/contextPanelUtils";
+import { cacheHitRateTone, contextWindowStatus, contextReadoutSourceResolved, contextReadoutSourceKey, formatCacheHitRate, compactionWindowOverride, resolveContextDisplayMetrics } from "../lib/contextPanelUtils";
 import { resolveSessionGroupTitle, sessionRecoveryDisplay, type SessionPanelIdentity, type SessionRecoveryStatus } from "../lib/sessionInfoPanel";
 import { normalizeRecoveryLineageView } from "../lib/sessionRecoveryVersions";
 // tl1500: 会话指标卡折叠偏好（纯前端、localStorage 单键、默认展开）。
@@ -101,12 +101,7 @@ export function contextUsageRefreshKey(usage?: ContextUsageRefreshFields): strin
 }
 
 export function cacheHitTone(hitTokens: number, missTokens: number): MetricTone | undefined {
-  const denom = hitTokens + missTokens;
-  if (denom <= 0) return undefined;
-  const pct = (hitTokens / denom) * 100;
-  if (pct >= 80) return "good";
-  if (pct >= 60) return "notice";
-  return "warn";
+  return cacheHitRateTone(hitTokens, missTokens);
 }
 
 export function formatSharePercent(value: number, total: number): string {
@@ -557,15 +552,24 @@ export function ContextPanel({
   //  时 maintenance.readoutMeasured=true 随数同来——标签与数字同一判定源，
   //  重启后（锚自 .jsonl.meta 回读）与压缩后（首轮请求重锚）即刻翻「实测」；
   //  旧后端无此字段时回退 legacy observedPrompt 链（contextReadoutSourceResolved）。
-  const projectedTokens = context?.maintenance?.projectedTokens ?? 0;
-  const usedTokens = projectedTokens > 0
-    ? projectedTokens
-    : context?.used && context.used > 0 ? context.used : info?.usedTokens ?? 0;
+  const contextMetrics = resolveContextDisplayMetrics(context, info);
+  const {
+    usedTokens,
+    displayUsedTokens,
+    windowTokens,
+    compactPct,
+    canonicalTokens,
+    projectionStale,
+    canonicalOverride,
+    caliberNote,
+    rawUsagePct,
+    displayUsagePct: usagePct,
+    tokensUntilCompact,
+  } = contextMetrics;
   const observedPrompt = info?.contextBudget?.observedPrompt ?? context?.contextBudget?.observedPrompt ?? context?.maintenance?.contextBudget?.observedPrompt ?? 0;
   const readoutSource = contextReadoutSourceResolved(context?.maintenance?.readoutMeasured, observedPrompt);
   const readoutSourceLabel = t(contextReadoutSourceKey(readoutSource));
   const readoutSourceTitle = t("context.readoutSourceTitle");
-  const windowTokens = context?.window && context.window > 0 ? context.window : info?.windowTokens ?? 0;
   // Prefer live usage props (updated in real-time by the reducer during streaming)
   // over the async-fetched info snapshot (only refreshed on turn_done). Multi-
   // attempt stream recovery reports billable aggregates on prompt/completion
@@ -603,44 +607,6 @@ export function ContextPanel({
   const readFiles = asArray(info?.readFiles);
   const changedFiles = asArray(info?.changedFiles);
 
-  const compactRatio = context?.compactRatio && context.compactRatio > 0 ? context.compactRatio : 0.80;
-  const compactPct = Math.round(compactRatio * 100);
-  const reportedTriggerTokens = context?.maintenance?.triggerTokens ?? 0;
-  const triggerTokens = reportedTriggerTokens > 0
-    ? reportedTriggerTokens
-    : windowTokens > 0
-      ? Math.round(windowTokens * compactRatio)
-      : 0;
-  // 任务549: canonical 超限且投影未生效时单独标注，让「全量回退」的读数可见。
-  // 旧后端不带 projectionValid 字段（undefined），保持无标注的旧行为。
-  // tl1653: 门提纯为 projectionStaleAnnotation（contextPanelUtils）并扩出
-  // 第二形态——投影失效后视图退化为尾部梯队，读数远小于真实占用
-  // （20261116 事故：95 轮会话投影拒收，读数 2%，原门永不命中 → 零降级
-  // 标注，纯误导）。同一标注位点亮，标题给出 canonical 实数。
-  const maintenanceInfo = context?.maintenance ?? null;
-  const canonicalTokens = maintenanceInfo?.canonicalTokens ?? 0;
-  const projectionStale = projectionStaleAnnotation(
-    maintenanceInfo?.projectionValid,
-    usedTokens,
-    triggerTokens,
-    canonicalTokens,
-  );
-  // tl1656: 降级读数偏差门——projectionStale 且 canonical 超显示读数 30%
-  // 以上时，主读数（含百分比、距压缩、状态行、分段条）切换到 canonical，
-  // 与压缩判据的物理占用口径对齐（20261117 09:40 现场：读数 23%·距压缩
-  // 47 万，压缩按 canonical 941485 触发，同屏互相矛盾）。投影有效时不切：
-  // 健康压缩会话 used<canonical 是压缩的目的本身，不是失真。旧侧报文无
-  // canonicalTokens 时门自动安静（contextDisplayCaliber）。
-  // tl1670: 常态面的同一把尺——两态共用 contextDisplayCaliber。降级态切
-  // canonical（tl1656 已交付面，语义逐字不变）；常态态（投影有效）canonical
-  // 是整段历史体积，切过去等于把历史谎报成窗口占用，改为在面板上明示口径：
-  // 主读数是「下一请求发送量」，canonical 是「全量记录」，日志里的 compaction
-  // src= 用的就是后者（20261117 18:34 现场：面板 381.9K vs src=1050159，
-  // 2.7 倍差却零口径标注）。
-  const tl1656Caliber = contextDisplayCaliber(projectionStale, usedTokens, canonicalTokens);
-  const displayUsedTokens = tl1656Caliber.tokens;
-  const canonicalOverride = tl1656Caliber.canonicalOverride;
-  const caliberNote = tl1656Caliber.note;
   const projectionStaleTitle = projectionStale && canonicalTokens > 0
     ? canonicalOverride
       ? t("context.estimateUnderreadsTitle", { canonical: formatTokens(canonicalTokens), used: formatTokens(usedTokens) })
@@ -653,11 +619,6 @@ export function ContextPanel({
   const historyVolumeTitle = caliberNote === "historyVolume" && canonicalTokens > 0
     ? t("context.historyVolumeTitle", { canonical: formatTokens(canonicalTokens), used: formatTokens(usedTokens) })
     : undefined;
-  const usagePercentages = contextWindowPercentages(displayUsedTokens, windowTokens);
-  const rawUsagePct = usagePercentages.raw;
-  const usagePct = usagePercentages.display;
-  const compactTokens = triggerTokens > 0 ? triggerTokens : (windowTokens > 0 ? Math.round(windowTokens * compactRatio) : 0);
-  const tokensUntilCompact = compactTokens > displayUsedTokens ? compactTokens - displayUsedTokens : 0;
   const breakdown = contextBreakdown(displayUsedTokens, windowTokens, promptTokens, completionTokens, reasoningTokens);
   const eventTimes = [
     ...readFiles.map((file) => file.time),

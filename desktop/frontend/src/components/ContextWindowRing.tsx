@@ -1,8 +1,9 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { ChevronRight } from "lucide-react";
 import { app } from "../lib/bridge";
-import { contextWindowPercentages } from "../lib/contextWindow";
-import { contextReadoutSourceResolved, contextReadoutSourceKey } from "../lib/contextPanelUtils";
+import { directoryWarnPercent } from "../lib/contextWindow";
+import { contextReadoutSourceResolved, contextReadoutSourceKey, contextWindowStatus, formatCacheHitRate, resolveContextDisplayMetrics } from "../lib/contextPanelUtils";
+import { contextSessionCache } from "../lib/contextSessionCache";
 import { useI18n } from "../lib/i18n";
 import type { DictKey } from "../locales/en";
 import { resolveSessionCostReadout, resolveTurnCostReadout } from "../lib/costReadout";
@@ -12,7 +13,6 @@ import { formatDurationLabel } from "../lib/durationFormat";
 import type { BalanceInfo, ContextInfo, ContextPanelInfo } from "../lib/types";
 import { AnchoredPopover } from "./AnchoredPopover";
 import { useConfirmDialog } from "./ConfirmDialog";
-import { contextWindowStatus, formatCacheHitRate } from "../lib/contextPanelUtils";
 import { compositionSegments, compositionThreeSections, isOpencodeGoProvider, requestContextOverview } from "../lib/contextGaugePopup";
 import {
   OPENCODE_GO_OFFICIAL_BASE,
@@ -130,13 +130,12 @@ export function ContextWindowRing({ enabled = true, context, tabId, turnCost, tu
   const enterTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const leaveTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
 
-  const used = context?.used ?? 0;
-  const windowTokens = context?.window ?? 0;
-  const usagePercentages = contextWindowPercentages(used, windowTokens);
-  const rawUsagePct = usagePercentages.raw;
-  const usagePct = usagePercentages.display;
-  const compactRatio = context?.compactRatio && context.compactRatio > 0 ? context.compactRatio : 0.80;
-  const compactPct = Math.round(compactRatio * 100);
+  const metrics = resolveContextDisplayMetrics(context, info);
+  const used = metrics.displayUsedTokens;
+  const windowTokens = metrics.windowTokens;
+  const rawUsagePct = metrics.rawUsagePct;
+  const usagePct = metrics.displayUsagePct;
+  const compactPct = metrics.compactPct;
   const status = contextWindowStatus(rawUsagePct, compactPct);
 
   const loadInfo = useCallback((force = false) => {
@@ -235,7 +234,7 @@ export function ContextWindowRing({ enabled = true, context, tabId, turnCost, tu
   const sections = detailView ? compositionThreeSections(info?.composition) : [];
   const directoryBytes = info?.composition?.directoryBytes ?? 0;
   const overInjectLine = directoryBytes > DIRECTORY_WARN_BYTES;
-  const injectPct = windowTokens > 0 ? Math.min(100, (DIRECTORY_WARN_BYTES / windowTokens) * 100) : 0;
+  const injectPct = directoryWarnPercent(DIRECTORY_WARN_BYTES, windowTokens);
 
   useEffect(() => () => {
     requestSeq.current += 1;
@@ -311,8 +310,8 @@ export function ContextWindowRing({ enabled = true, context, tabId, turnCost, tu
 
   if (!enabled) return null;
 
-  const compactTokens = windowTokens > 0 ? Math.round(windowTokens * compactRatio) : 0;
-  const tokensToCompact = compactTokens > used ? compactTokens - used : 0;
+  const tokensToCompact = metrics.tokensUntilCompact;
+  const { hit: sessionCacheHit, miss: sessionCacheMiss } = contextSessionCache(info, context);
   const ringOffset = RING_C * (1 - usagePct / 100);
   // 任务1025: 读数来源标记——「实测」=上次响应已校准；「估算」=新会话首轮/
   // 切 provider 首轮。与右栏容量卡同一权威值口径与标记。
@@ -557,7 +556,7 @@ export function ContextWindowRing({ enabled = true, context, tabId, turnCost, tu
             <div className="context-ring-popover__row">
               <span className="context-ring-popover__label">{t("context.avgCacheHitRate")}</span>
               <span className="context-ring-popover__value">
-                {formatCacheHitRate(info?.sessionCacheHitTokens ?? 0, info?.sessionCacheMissTokens ?? 0)}
+                {formatCacheHitRate(sessionCacheHit, sessionCacheMiss)}
               </span>
             </div>
             {!turnCostReadout.isEmpty && (
@@ -589,14 +588,13 @@ export function ContextWindowRing({ enabled = true, context, tabId, turnCost, tu
                 {OPENCODE_GO_WINDOW_KEYS.map((windowKey) => {
                   const tier = quota.tiers.find((candidate) => candidate.window === windowKey);
                   if (!tier) return null;
-                  const used = tier.percent ?? null;
-                  const left = used == null ? null : Math.max(0, Math.round(100 - used));
+                  const used = typeof tier.percent === "number" && Number.isFinite(tier.percent) ? Math.max(0, Math.round(tier.percent)) : null;
                   const labelKey: DictKey = QUOTA_WINDOW_LABEL[windowKey] ?? "settings.opencodeGoUsage.window.monthly";
                   return (
                     <div className="context-quota__card" key={windowKey} data-window={windowKey}>
                       <span className="context-quota__window">{t(labelKey)}</span>
                       <span className="context-quota__value">
-                        {left == null ? "—" : `${t("context.quotaRemaining")} ${left}%`}
+                        {used == null ? "—" : `${t("context.quotaUsed")} ${used}%`}
                       </span>
                       <span className="context-quota__resets">
                         {tier.resetsAt

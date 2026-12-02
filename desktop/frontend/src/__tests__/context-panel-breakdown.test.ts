@@ -376,8 +376,8 @@ eq(formatMoneyLocalized(0, "USD", { locale: "en", empty: "dash" }), "-", "locali
 
 console.log("\ncontext panel cache rate");
 
-eq(formatCacheHitRate(99_950, 50), "99.95%", "cache hit rate preserves two decimal places");
-eq(formatCacheHitRate(0, 10_000), "0.00%", "cache hit rate shows zero when usage data exists");
+eq(formatCacheHitRate(94_320, 5_680), "94.3%", "cache hit rate uses unified one decimal place (tl1925)");
+eq(formatCacheHitRate(0, 10_000), "0.0%", "cache hit rate shows zero when usage data exists");
 eq(formatCacheHitRate(0, 0), "-", "cache hit rate stays empty before usage data exists");
 eq(cacheHitTone(8700, 1300), "good", "healthy cache hit rate uses positive tone");
 eq(cacheHitTone(6000, 4000), "notice", "mid cache hit rate uses notice tone");

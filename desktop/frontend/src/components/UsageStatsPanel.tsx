@@ -16,6 +16,7 @@ import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } fr
 import { Activity, CalendarDays, ChevronDown, ChevronRight, Coins, Cpu, MessageSquare, MessagesSquare } from "lucide-react";
 import { useI18n } from "../lib/i18n";
 import { app } from "../lib/bridge";
+import { cacheHitRatePercent, formatCacheHitRate } from "../lib/contextPanelUtils";
 import type { DailyTokenUsage, ModelTokenUsage, UsageStatsRange, UsageStatsRequest } from "../lib/types";
 import { formatUsageTokens as formatTokens } from "../lib/usageStatsFormat";
 import "./UsageStatsPanel.css";
@@ -993,15 +994,15 @@ function formatCompact(n: number): string {
 }
 
 function formatPercent(p: number): string {
+  if (!Number.isFinite(p) || p <= 0) return "0.0%";
+  if (p < 0.1) return "<0.1%";
   return (Math.round(p * 10) / 10).toFixed(1) + "%";
 }
 
 // cacheRate returns the prompt-cache hit ratio as 0..100 from cached/missed
 // input tokens, or null when there is no usage to judge (0/0).
 function cacheRate(hit: number, miss: number): number | null {
-  const total = hit + miss;
-  if (total <= 0) return null;
-  return (hit / total) * 100;
+  return cacheHitRatePercent(hit, miss);
 }
 
 // smoothPath builds a Catmull-Rom spline through the points, converted to
@@ -1028,8 +1029,7 @@ function smoothPath(pts: Array<{ x: number; y: number }>): string {
 
 // cacheRateText formats a hit ratio for display; no data renders as "—".
 function cacheRateText(hit: number, miss: number): string {
-  const r = cacheRate(hit, miss);
-  return r === null ? "—" : formatPercent(r);
+  return formatCacheHitRate(hit, miss, { empty: "—" });
 }
 
 // daysBetween produces local-calendar date strings (no UTC shift) so the keys

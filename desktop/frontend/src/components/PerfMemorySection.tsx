@@ -216,7 +216,7 @@ export function PerfMemorySection({ busy, apply }: { busy: boolean; apply: Apply
                   const end = index === categories.length - 1 ? 100 : (cursor / total) * 100;
                   return (
                     <path key={category.key} d={pieArc(start, end)} fill={CATEGORY_COLORS[category.key] ?? "var(--fg-dim)"} stroke="var(--bg-elev)" strokeWidth={1}>
-                      <title>{`${category.name} ${category.percent}%`}</title>
+                      <title>{`${category.name} ${category.percent.toFixed(1)}%`}</title>
                     </path>
                   );
                 });
@@ -229,7 +229,7 @@ export function PerfMemorySection({ busy, apply }: { busy: boolean; apply: Apply
                   <span className="perf-memory-section__legend-name">
                     {t(`settings.perfHeap.cat.${category.key as HeapCatKey}`)}
                   </span>
-                  <span className="perf-memory-section__legend-value">{`${category.percent}% · ${formatBytes(category.bytes)}`}</span>
+                  <span className="perf-memory-section__legend-value">{`${category.percent.toFixed(1)}% · ${formatBytes(category.bytes)}`}</span>
                 </li>
               ))}
             </ul>
