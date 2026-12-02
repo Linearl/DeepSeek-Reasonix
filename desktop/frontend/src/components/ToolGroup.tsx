@@ -9,18 +9,12 @@ import { useWorkProcessPresentation } from "../lib/sessionExperience";
 
 type ToolItem = Extract<Item, { kind: "tool" }>;
 
-// tl1450: the explore/modify/delegate grouping kinds were reachable only from
-// the retired creation layout; the surviving feature is the shell tool batch,
-// available in every layout behind the task-668 grouping toggle.
-export type ToolGroupKind = "shell";
-
-const SHELL_TOOLS = new Set(["bash", "bash_output", "wait", "waitJob", "kill_shell"]);
-
-export function toolGroupKind(item: ToolItem): ToolGroupKind | null {
-  if (item.parentId || item.name === "todo_write" || item.name === "exit_plan_mode" || item.name === "web_search" || item.name === "run_skill") return null;
-  if (SHELL_TOOLS.has(item.name)) return "shell";
-  return null;
-}
+// tl1943：toolGroupKind/ToolGroupKind 下沉到 lib/toolGroupKind.ts（纯判定逻辑
+// 归位内核库，解除 transcriptRows 对本组件的反向依赖）。这里 re-export 保持
+// 既有消费面（含测试）不变。
+import type { ToolGroupKind } from "../lib/toolGroupKind";
+export { toolGroupKind } from "../lib/toolGroupKind";
+export type { ToolGroupKind };
 
 function count(items: ToolItem[], names: readonly string[]): number {
   return items.filter((item) => names.includes(item.name)).length;
