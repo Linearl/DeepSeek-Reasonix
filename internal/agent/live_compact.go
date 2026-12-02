@@ -62,10 +62,13 @@ package agent
 //	卡片，观测面=telemetry Notice+tl1837 metrics 侧车+slog）。
 
 import (
+	"context"
 	"crypto/sha256"
 	"encoding/hex"
+	"errors"
 	"fmt"
 	"log/slog"
+	"math"
 	"strings"
 	"time"
 
@@ -107,6 +110,80 @@ const (
 // 形态）：planner 靠它跳过已指针化的消息，strip 靠它跳过已是占位的投影体。
 const liveCompactPointerLead = "[live-compact pointer]"
 
+// tl1934: 轮末切割留痕日志锚点与原因码（不切与切错同级——每次切割与每次放弃
+// 均落 Info/Warn 级带归因 slog，消灭安静放弃与 slog.Debug 静默吞没）。
+const (
+	liveCompactLogCutInstalled = "agent: live compact cut installed at turn end"
+	liveCompactLogDeclined     = "agent: live compact declined"
+
+	liveCompactReasonTurnFailed          = "turn_failed"
+	liveCompactReasonNoConversation      = "no_conversation"
+	liveCompactReasonFeatureDisabled     = "feature_disabled"
+	liveCompactReasonAblationDisabled    = "ablation_disabled"
+	liveCompactReasonYieldMaintaining    = "yield_maintaining"
+	liveCompactReasonOfficialCooldown    = "official_cooldown"
+	liveCompactReasonYieldRunLock        = "yield_run_lock"
+	liveCompactReasonNoProvider          = "no_provider"
+	liveCompactReasonNoWindow            = "no_window"
+	liveCompactReasonStopLine            = "stop_line"
+	liveCompactReasonEmptyWindow         = "empty_window"
+	liveCompactReasonNoCandidates        = "no_candidates"
+	liveCompactReasonBelowMinTokens      = "below_min_tokens"
+	liveCompactReasonEmptyCut            = "empty_cut"
+	liveCompactReasonShadowCircuitBroken = "shadow_circuit_broken"
+	liveCompactReasonShadowBackupFailed  = "shadow_backup_failed"
+	liveCompactReasonPinnedRebaseFailed  = "pinned_rebase_failed"
+	liveCompactReasonBelowEconomicsFloor = "below_economics_floor"
+	liveCompactReasonBelowSavingsFloor   = "below_savings_floor"
+	liveCompactReasonCheckpointRace      = "checkpoint_race"
+)
+
+// liveCompactOutcome carries the structured result of one liveCompactCutLocked
+// attempt so the settlement log emits both the machine-readable reason code and
+// the numeric attribution readouts (candidate size, thresholds, window ratio).
+type liveCompactOutcome struct {
+	installed bool
+	level     slog.Level
+	reason    string
+	detail    string
+	fields    []any
+}
+
+func (a *Agent) liveCompactSessionRef() string {
+	if a == nil || a.sess.conversation == nil {
+		return ""
+	}
+	return a.sessionLogRef()
+}
+
+func (a *Agent) logLiveCompactDeclined(level slog.Level, reason, detail string, fields ...any) {
+	args := make([]any, 0, 6+len(fields))
+	args = append(args, "session", a.liveCompactSessionRef(), "reason", reason)
+	if detail != "" {
+		args = append(args, "detail", detail)
+	}
+	args = append(args, fields...)
+	slog.Log(context.Background(), level, liveCompactLogDeclined, args...)
+}
+
+// liveCompactTurnSkippedOnError records when Agent.Run exited with an error so
+// turn-end live-compact settlement was skipped (tl1934: 消灭安静放弃).
+func (a *Agent) liveCompactTurnSkippedOnError(runErr error) {
+	if runErr == nil {
+		return
+	}
+	a.logLiveCompactDeclined(slog.LevelInfo, liveCompactReasonTurnFailed,
+		"turn-failed: turn ended with error before live-compact settlement",
+		"armed", liveCompactArmed(), "err", runErr.Error())
+}
+
+func liveCompactWindowRatio(tokens, window int) float64 {
+	if window <= 0 {
+		return 0
+	}
+	return math.Round(float64(tokens)/float64(window)*10000) / 10000
+}
+
 // liveCompactPointerNote 渲染模型可读的指针占位文本。简短、如实、给恢复
 // 路径（原文仍在 canonical；需要精确输出就让用户重跑）。占位成本 ~40
 // token，相对被删的 ≥8K 忽略不计。
@@ -141,8 +218,10 @@ func liveCompactArmed() bool {
 }
 
 // liveCompactTurnSettlement is the turn-end trigger, wired at the end of
-// Agent.Run. 全部软门槛：任何不满足都安静放弃（切割是可选优化，失败/放弃
-// 的代价只是「本轮没省」，下轮末自然重估）——主动通道的放弃不配影响轮次。
+// Agent.Run. 全部软门槛：任何不满足都放弃本轮（切割是可选优化，失败/放弃的
+// 代价只是「本轮没省」，下轮末自然重估）——主动通道的放弃不配影响轮次；但
+// tl1934 定调「不切与切错同级」，每次放弃与每次切割都必须落带归因的 slog
+// （Info/Warn 级，消灭安静放弃）。
 //
 // 串行与协作（协同点①+④）：
 //   - maintaining > 0：官方维护在途，不竞争；
@@ -151,46 +230,75 @@ func liveCompactArmed() bool {
 //     让路（不阻塞轮次返回），本轮放弃、下轮末重估。
 func (a *Agent) liveCompactTurnSettlement(turnStart time.Time) {
 	if a == nil || a.sess.conversation == nil {
+		a.logLiveCompactDeclined(slog.LevelInfo, liveCompactReasonNoConversation,
+			"no-conversation: agent or session conversation is nil",
+			"agent_nil", a == nil,
+			"conversation_nil", a == nil || a.sess.conversation == nil)
 		return
 	}
 	if !liveCompactArmed() {
+		a.logLiveCompactDeclined(slog.LevelInfo, liveCompactReasonFeatureDisabled,
+			"feature-disabled: experimental_live_compact is off",
+			"switch", "experimental_live_compact", "armed", false)
 		return
 	}
 	if a.ablation.Off(ablation.Compaction) {
+		a.logLiveCompactDeclined(slog.LevelInfo, liveCompactReasonAblationDisabled,
+			"ablation-disabled: compaction subsystem switched off by ablation",
+			"ablation", string(ablation.Compaction))
 		return
 	}
-	if a.maintaining.Load() > 0 {
+	if maintaining := a.maintaining.Load(); maintaining > 0 {
+		a.logLiveCompactDeclined(slog.LevelInfo, liveCompactReasonYieldMaintaining,
+			"yield-maintaining: official compaction maintenance is in flight",
+			"maintaining", maintaining)
 		return
 	}
 	// 官方摘要后冷却窗（默认 1 回合）：任何官方折叠在本回合内安装成功
 	// （lastCompactionSuccessAt 晚于本回合起点）→ 本轮末不切。防止本地切割
 	// 与 LLM compact 同窗竞争（主报告 §三协作约束）。
-	if !turnStart.IsZero() && a.sess.lastCompactionSuccessAt.Load() > turnStart.UnixMilli() {
-		return
+	if !turnStart.IsZero() {
+		turnStartMs := turnStart.UnixMilli()
+		if lastSuccessMs := a.sess.lastCompactionSuccessAt.Load(); lastSuccessMs > turnStartMs {
+			a.logLiveCompactDeclined(slog.LevelInfo, liveCompactReasonOfficialCooldown,
+				"official-cooldown: an official compaction installed during this turn",
+				"turn_start_ms", turnStartMs,
+				"last_compaction_success_ms", lastSuccessMs,
+				"since_turn_start_ms", lastSuccessMs-turnStartMs)
+			return
+		}
 	}
 	// 协同点①（硬约束）：与 ranges fold / 官方压缩同锁串行。TryLock 而非
 	// Lock：锁被占用说明一个分钟级摘要事务在途，轮末切割绝不排队等它——
 	// 放弃本轮，下一轮末重新评估（成本护栏：不因本道拉长轮次收尾）。
 	if !a.sess.compactionRunMu.TryLock() {
-		slog.Debug("agent: live compact skipped — another compaction transaction holds the run lock")
+		a.logLiveCompactDeclined(slog.LevelInfo, liveCompactReasonYieldRunLock,
+			"yield-run-lock: another compaction transaction holds compactionRunMu",
+			"maintaining", a.maintaining.Load())
 		return
 	}
 	defer a.sess.compactionRunMu.Unlock()
-	installed, reason := a.liveCompactCutLocked()
-	if installed {
-		slog.Info("agent: live compact cut installed at turn end",
-			"session", a.sessionLogRef(), "reason", reason)
+	outcome := a.liveCompactCutLocked()
+	if outcome.installed {
+		args := make([]any, 0, 4+len(outcome.fields))
+		args = append(args, "session", a.liveCompactSessionRef(), "reason", outcome.detail)
+		args = append(args, outcome.fields...)
+		slog.Info(liveCompactLogCutInstalled, args...)
 		return
 	}
-	slog.Debug("agent: live compact declined", "reason", reason)
+	a.logLiveCompactDeclined(outcome.level, outcome.reason, outcome.detail, outcome.fields...)
 }
 
-// liveCompactCut is the planner+executor. Caller holds compactionRunMu.
-// 返回 (installed, reason)：reason 在放弃出口带机器可读拒因（与 ranges
-// foldReport 的失败可见性同纪律），安装出口带刀数摘要。
-func (a *Agent) liveCompactCutLocked() (bool, string) {
+// liveCompactCutLocked is the planner+executor. Caller holds compactionRunMu.
+// 返回 liveCompactOutcome：放弃出口必带机器可读 reason 码 + 关键归因读数
+// （tl1934：不切与切错同级），安装出口带刀数、体积与窗口占用读数。
+func (a *Agent) liveCompactCutLocked() liveCompactOutcome {
 	if a.svc.prov == nil {
-		return false, "no-provider"
+		return liveCompactOutcome{
+			level:  slog.LevelInfo,
+			reason: liveCompactReasonNoProvider,
+			detail: "no-provider",
+		}
 	}
 	canonical, transcriptVersion := a.sess.conversation.snapshotMessagesVersion()
 	a.sess.compactionMu.Lock()
@@ -201,21 +309,47 @@ func (a *Agent) liveCompactCutLocked() (bool, string) {
 	msgs, onProjection := a.visibleInputForFold(stateSnapshot, canonical, transcriptVersion)
 	window := a.effectiveContextWindow()
 	if window <= 0 {
-		return false, "no-window"
+		return liveCompactOutcome{
+			level:  slog.LevelInfo,
+			reason: liveCompactReasonNoWindow,
+			detail: "no-window",
+			fields: []any{
+				"window", window,
+				"view_messages", len(msgs),
+				"on_projection", onProjection,
+			},
+		}
 	}
 	sourceTokens := a.estimatedVisibleRequestTokens(msgs)
+	windowRatio := liveCompactWindowRatio(sourceTokens, window)
+	stopLineTokens := int(float64(window) * liveCompactStopLineRatio)
 	// 停切线（验收⑤）：视图 ≥ 90%×窗口 → 交官方。这是 dsh bigGate 绝对值
 	// 的窗口比例映射——比例制在 128K 窗正常触发、在 1M 窗不过早停。
-	if sourceTokens >= int(float64(window)*liveCompactStopLineRatio) {
-		return false, "stop-line: view estimate is at or past 90% of the window; recovery belongs to the official compaction lane"
+	if sourceTokens >= stopLineTokens {
+		return liveCompactOutcome{
+			level:  slog.LevelInfo,
+			reason: liveCompactReasonStopLine,
+			detail: "stop-line: view estimate is at or past 90% of the window; recovery belongs to the official compaction lane",
+			fields: []any{
+				"source_tokens", sourceTokens,
+				"window", window,
+				"stop_line_tokens", stopLineTokens,
+				"window_ratio", windowRatio,
+				"stop_line_ratio", liveCompactStopLineRatio,
+				"view_messages", len(msgs),
+				"on_projection", onProjection,
+			},
+		}
 	}
 	// 切割地板（验收②/协同点②）：视图里最新一条压缩摘要卡片之后；raw 会话
 	// （无卡片）= 系统头之后。IsCompactionSummary 既有识别复用——官方卡片
 	// 与 ranges 笔记卡片同为地板，永不被小切卷走。
 	floor := a.pinnedPrefixLen(msgs)
+	hasSummaryFloor := false
 	for i := len(msgs) - 1; i >= 0; i-- {
 		if isCompactionSummary(msgs[i]) {
 			floor = i + 1
+			hasSummaryFloor = true
 			break
 		}
 	}
@@ -223,7 +357,22 @@ func (a *Agent) liveCompactCutLocked() (bool, string) {
 	// 用户轮的起始消息之前的内容才可切；最近的轮次逐字保留。
 	tailBoundary := tailTurnBoundary(msgs, floor)
 	if tailBoundary <= floor {
-		return false, "empty-window: no completed exchange between the cut floor and the verbatim tail"
+		return liveCompactOutcome{
+			level:  slog.LevelInfo,
+			reason: liveCompactReasonEmptyWindow,
+			detail: "empty-window: no completed exchange between the cut floor and the verbatim tail",
+			fields: []any{
+				"floor", floor,
+				"tail_boundary", tailBoundary,
+				"view_messages", len(msgs),
+				"keep_rounds", recentTailMaxTurns,
+				"has_summary_floor", hasSummaryFloor,
+				"source_tokens", sourceTokens,
+				"window", window,
+				"window_ratio", windowRatio,
+				"on_projection", onProjection,
+			},
+		}
 	}
 	table := a.sess.liveCompactTable.Load()
 	existing := map[string]bool{}
@@ -236,20 +385,36 @@ func (a *Agent) liveCompactCutLocked() (bool, string) {
 	// LocalOnly、空内容跳过。计价用计费尺（estimatedPromptTokens，tl1395
 	// 统一计费尺纪律——协同点③的共享收益尺）。
 	var cands []liveCompactCutRecord
+	var (
+		toolScanned         int
+		skippedPointerNote  int
+		skippedBelowMin     int
+		maxBelowMinTokens   int
+		belowMinTotalTokens int
+		skippedInTable      int
+	)
 	bodyLen := len(stateSnapshot.Projection.Messages)
 	for i := floor; i < tailBoundary && i < len(msgs); i++ {
 		m := msgs[i]
 		if m.Role != provider.RoleTool || m.LocalOnly || m.Content == "" {
 			continue
 		}
+		toolScanned++
 		if liveCompactIsPointerNote(m.Content) {
+			skippedPointerNote++
 			continue
 		}
 		tok := a.estimatedPromptTokens([]provider.Message{m})
 		if tok < liveCompactPointerMinTokens {
+			skippedBelowMin++
+			belowMinTotalTokens += tok
+			if tok > maxBelowMinTokens {
+				maxBelowMinTokens = tok
+			}
 			continue
 		}
 		if existing[liveCompactContentHash(m.Content)] {
+			skippedInTable++
 			continue
 		}
 		canonicalIdx := -1
@@ -261,7 +426,34 @@ func (a *Agent) liveCompactCutLocked() (bool, string) {
 		cands = append(cands, liveCompactCutRecord{viewIdx: i, tokens: tok, canonicalIdx: canonicalIdx})
 	}
 	if len(cands) == 0 {
-		return false, "no-candidates: no oversized tool result between the cut floor and the verbatim tail"
+		reason := liveCompactReasonNoCandidates
+		detail := "no-candidates: no oversized tool result between the cut floor and the verbatim tail"
+		if skippedBelowMin > 0 {
+			reason = liveCompactReasonBelowMinTokens
+			detail = fmt.Sprintf("below-min-tokens: %d tool result(s) in cuttable span all below %d-token floor (max %d, sum %d)",
+				skippedBelowMin, liveCompactPointerMinTokens, maxBelowMinTokens, belowMinTotalTokens)
+		}
+		return liveCompactOutcome{
+			level:  slog.LevelInfo,
+			reason: reason,
+			detail: detail,
+			fields: []any{
+				"floor", floor,
+				"tail_boundary", tailBoundary,
+				"view_messages", len(msgs),
+				"tool_scanned", toolScanned,
+				"skipped_pointer_note", skippedPointerNote,
+				"skipped_in_table", skippedInTable,
+				"below_min_count", skippedBelowMin,
+				"max_tool_tokens", maxBelowMinTokens,
+				"below_min_total_tokens", belowMinTotalTokens,
+				"min_tokens", liveCompactPointerMinTokens,
+				"source_tokens", sourceTokens,
+				"window", window,
+				"window_ratio", windowRatio,
+				"on_projection", onProjection,
+			},
+		}
 	}
 	// 单刀组装（验收②）：按视图序贪心累加，累计 ≤ 单刀上限；首个候选单独
 	// 超上限时允许它独刀成刀（最大价值目标不因上限报废——上限约束的是
@@ -279,7 +471,18 @@ func (a *Agent) liveCompactCutLocked() (bool, string) {
 		}
 	}
 	if len(cut) == 0 {
-		return false, "no-candidates: candidate pricing produced an empty cut"
+		return liveCompactOutcome{
+			level:  slog.LevelInfo,
+			reason: liveCompactReasonEmptyCut,
+			detail: "no-candidates: candidate pricing produced an empty cut",
+			fields: []any{
+				"candidates", len(cands),
+				"cut_max_tokens", liveCompactCutMaxTokens,
+				"source_tokens", sourceTokens,
+				"window", window,
+				"window_ratio", windowRatio,
+			},
+		}
 	}
 	// 阶段 2 接口位：shadow 审计备份（可选件，liveCompactShadowBackupFn）。
 	// 阶段 1 形态=审计件未启用，备份成功恒真——切割是投影层操作且原文在
@@ -287,7 +490,30 @@ func (a *Agent) liveCompactCutLocked() (bool, string) {
 	// 指针表承担）。fail-closed 纪律（验收③）：备份失败=该刀不切+原文保留
 	// +熔断跳刀——var 形态让该断言在阶段 1 即可钉死，阶段 2 实现直接换入。
 	if err := liveCompactShadowBackupFn(a, cut, canonical, msgs); err != nil {
-		return false, "shadow-backup-failed: " + err.Error()
+		reason := liveCompactReasonShadowBackupFailed
+		level := slog.LevelWarn
+		shadowBroken := liveCompactShadowBroken.Load()
+		if errors.Is(err, errLiveCompactShadowBroken) {
+			reason = liveCompactReasonShadowCircuitBroken
+			level = slog.LevelInfo
+			shadowBroken = true
+		}
+		return liveCompactOutcome{
+			level:  level,
+			reason: reason,
+			detail: "shadow-backup-failed: " + err.Error(),
+			fields: []any{
+				"shadow_broken", shadowBroken,
+				"cut_count", len(cut),
+				"candidates", len(cands),
+				"cut_tokens", total,
+				"cut_max_tokens", liveCompactCutMaxTokens,
+				"source_tokens", sourceTokens,
+				"window", window,
+				"window_ratio", windowRatio,
+				"err", err.Error(),
+			},
+		}
 	}
 	// 投影体：视图拷贝 + 候选占位。只动 Content/RawContent/ProviderContent
 	// 三字段——Role/ToolCallID/Name 原样（工具配对、sanitize、角色门全不
@@ -306,21 +532,63 @@ func (a *Agent) liveCompactCutLocked() (bool, string) {
 	covEnd := len(canonical)
 	projection, pinnedCheckpoint, err := rebasePinnedContextProjection(projectionMessagesPreservingPinnedContext(body), canonical, covEnd)
 	if err != nil {
-		return false, "pinned-rebase: " + err.Error()
+		return liveCompactOutcome{
+			level:  slog.LevelWarn,
+			reason: liveCompactReasonPinnedRebaseFailed,
+			detail: "pinned-rebase: " + err.Error(),
+			fields: []any{
+				"cut_count", len(cut),
+				"cut_tokens", total,
+				"source_tokens", sourceTokens,
+				"window", window,
+				"window_ratio", windowRatio,
+				"err", err.Error(),
+			},
+		}
 	}
 	if pinnedCheckpoint {
 		slog.Warn("agent: live compact kept a pinned-context checkpoint that prevents shrinking", "trigger", CompactionTriggerLiveCompact)
 	}
 	spliced := append(append([]provider.Message(nil), projection...), canonical[covEnd:]...)
 	projTokens := a.estimatedVisibleRequestTokens(spliced)
+	netSavings := sourceTokens - projTokens
 	// 收益门（验收②/协同点③共享尺）：净节省（计费尺）低于 minFoldTokens
 	// 地板 → 拒装。acceptCheckpointCandidate 复用——「投影必须真缩小」对
 	// 所有触发源一视同仁。
 	if err := a.acceptCheckpointCandidate(CompactionTriggerLiveCompact, sourceTokens, projTokens); err != nil {
-		return false, "below-economics-floor: " + err.Error()
+		return liveCompactOutcome{
+			level:  slog.LevelInfo,
+			reason: liveCompactReasonBelowEconomicsFloor,
+			detail: "below-economics-floor: " + err.Error(),
+			fields: []any{
+				"source_tokens", sourceTokens,
+				"projection_tokens", projTokens,
+				"net_savings", netSavings,
+				"cut_count", len(cut),
+				"cut_tokens", total,
+				"pinned_checkpoint", pinnedCheckpoint,
+				"window", window,
+				"window_ratio", windowRatio,
+				"err", err.Error(),
+			},
+		}
 	}
-	if sourceTokens-projTokens < minFoldTokens {
-		return false, fmt.Sprintf("below-savings-floor: net savings %d < %d", sourceTokens-projTokens, minFoldTokens)
+	if netSavings < minFoldTokens {
+		return liveCompactOutcome{
+			level:  slog.LevelInfo,
+			reason: liveCompactReasonBelowSavingsFloor,
+			detail: fmt.Sprintf("below-savings-floor: net savings %d < %d", netSavings, minFoldTokens),
+			fields: []any{
+				"source_tokens", sourceTokens,
+				"projection_tokens", projTokens,
+				"net_savings", netSavings,
+				"min_fold_tokens", minFoldTokens,
+				"cut_count", len(cut),
+				"cut_tokens", total,
+				"window", window,
+				"window_ratio", windowRatio,
+			},
+		}
 	}
 	// 指针表（方案 Z 持久化半边）：新条目 + 硬帽淘汰 + 计数。先 Store 内存
 	// 权威副本再 commit——commit 的 summaryProjectionState 会把最新表带进
@@ -361,8 +629,22 @@ func (a *Agent) liveCompactCutLocked() (bool, string) {
 		sourceTokens: sourceTokens, projectionTokens: projTokens, covered: covEnd,
 		result: foldSummary{Mode: CompactionModeLiveCut, FoldTokens: total},
 	}); err != nil {
-		slog.Info("agent: live compact lost the checkpoint race", "err", err)
-		return false, "checkpoint-race: " + err.Error()
+		return liveCompactOutcome{
+			level:  slog.LevelWarn,
+			reason: liveCompactReasonCheckpointRace,
+			detail: "checkpoint-race: " + err.Error(),
+			fields: []any{
+				"stale_context", errors.Is(err, errCompressStaleContext),
+				"cut_count", len(cut),
+				"cut_tokens", total,
+				"source_tokens", sourceTokens,
+				"projection_tokens", projTokens,
+				"net_savings", netSavings,
+				"window", window,
+				"window_ratio", windowRatio,
+				"err", err.Error(),
+			},
+		}
 	}
 	// 观测面（Non-goal: 不做日志 UI——不发 Started/Done 事件卡片）：telemetry
 	// Notice + tl1837 metrics 侧车 + 一行 slog。RequestCount=0=零 provider
@@ -382,7 +664,30 @@ func (a *Agent) liveCompactCutLocked() (bool, string) {
 		Reason: fmt.Sprintf("live_cut=%d cuts_total=%d elided_total=%d",
 			len(cut), newTable.CutCount, newTable.ElidedTotal),
 	})
-	return true, fmt.Sprintf("cut=%d elided=%d tokens (source %d -> projected %d)", len(cut), total, sourceTokens, projTokens)
+	return liveCompactOutcome{
+		installed: true,
+		level:     slog.LevelInfo,
+		detail:    fmt.Sprintf("cut=%d elided=%d tokens (source %d -> projected %d)", len(cut), total, sourceTokens, projTokens),
+		fields: []any{
+			"outcome", "installed",
+			"cut_count", len(cut),
+			"candidates", len(cands),
+			"elided_tokens", total,
+			"cut_max_tokens", liveCompactCutMaxTokens,
+			"min_tokens", liveCompactPointerMinTokens,
+			"source_tokens", sourceTokens,
+			"projection_tokens", projTokens,
+			"saved_tokens", netSavings,
+			"window", window,
+			"window_ratio", windowRatio,
+			"floor", floor,
+			"tail_boundary", tailBoundary,
+			"view_messages", len(msgs),
+			"on_projection", onProjection,
+			"cuts_total", newTable.CutCount,
+			"elided_total", newTable.ElidedTotal,
+		},
+	}
 }
 
 // liveCompactShadowBackupFn is the phase-2 seam for the shadow audit backup
