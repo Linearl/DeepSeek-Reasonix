@@ -16,7 +16,7 @@ import { createRoot, type Root } from "react-dom/client";
 import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { dirname, resolve } from "node:path";
-import { LocaleProvider } from "../lib/i18n";
+import { LocaleProvider, preloadLocale, tFor } from "../lib/i18n";
 import type { BackgroundRuntimeView, ForegroundSubagentView, HistoryMessage, JobView, SubagentArtifactView } from "../lib/types";
 
 let passed = 0;
@@ -262,11 +262,16 @@ function hoverTrigger(el: Element) {
 
 section("formatCapsuleElapsed");
 const t0 = 1_700_000_000_000;
-eq(formatCapsuleElapsed(t0, t0), "0s", "刚启动显示 0s");
-eq(formatCapsuleElapsed(t0, t0 + 59_000), "59s", "59s 保持秒格式");
-eq(formatCapsuleElapsed(t0, t0 + 60_000), "1m00s", "60s 进位为 1m00s");
-eq(formatCapsuleElapsed(t0, t0 + 95 * 60_000 + 14_000), "1h35m", "95m14s 进位为 1h35m");
-eq(formatCapsuleElapsed(t0 + 5_000, t0), "0s", "时钟偏差钳制为 0s");
+const tEn = tFor("en");
+await preloadLocale("zh");
+const tZh = tFor("zh");
+eq(formatCapsuleElapsed(t0, t0, tEn), "0s", "刚启动显示 0s");
+eq(formatCapsuleElapsed(t0, t0 + 59_000, tEn), "59s", "59s 保持秒格式");
+eq(formatCapsuleElapsed(t0, t0 + 60_000, tEn), "1m 0s", "60s 进位为 1m 0s（统一 durationFormat）");
+eq(formatCapsuleElapsed(t0, t0 + 95 * 60_000 + 14_000, tEn), "1h 35m 14s", "95m14s 进位为 1h 35m 14s（统一 durationFormat）");
+eq(formatCapsuleElapsed(t0 + 5_000, t0, tEn), "0s", "时钟偏差钳制为 0s");
+eq(formatCapsuleElapsed(t0, t0 + 65_000, tZh), "1分5秒", "zh 65s 走三语时长（零裸英文）");
+eq(formatCapsuleElapsed(t0, t0 + 95 * 60_000 + 14_000, tZh), "1小时35分14秒", "zh 95m14s 走三语时长");
 
 // --- pure: groupCapsuleJobs ---
 
@@ -610,19 +615,20 @@ section("时长实时跳动：面板打开且运行中每秒刷新（任务 440 
     await clickTrigger(30);
     eq(intervals.size, 1, "面板打开且有运行任务时恰好注册一个秒级刷新定时器");
     const elapsed = () => document.querySelector('[data-capsule-job-id="bash-tick"] .capsule-panel__elapsed')?.getAttribute("data-elapsed") ?? "";
-    eq(elapsed(), "1m04s", "打开时刻显示已运行时长（62s 命令 + 2s 打开基准）");
+    const started = BASE - 62_000;
+    eq(elapsed(), formatCapsuleElapsed(started, BASE + 2_000), "打开时刻显示已运行时长（62s 命令 + 2s 打开基准）");
     Date.now = () => BASE + 5_000;
     await act(async () => {
       for (const fire of [...intervals.values()]) fire();
       await flush();
     });
-    eq(elapsed(), "1m07s", "定时器触发后时长标签实时跳动（+3s）");
+    eq(elapsed(), formatCapsuleElapsed(started, BASE + 5_000), "定时器触发后时长标签实时跳动（+3s）");
     Date.now = () => BASE + 8_000;
     await act(async () => {
       for (const fire of [...intervals.values()]) fire();
       await flush();
     });
-    eq(elapsed(), "1m10s", "时长标签随秒级定时器持续推进（再 +3s）");
+    eq(elapsed(), formatCapsuleElapsed(started, BASE + 8_000), "时长标签随秒级定时器持续推进（再 +3s）");
     await clickTrigger(300);
     eq(intervals.size, 0, "面板关闭时清理秒级刷新定时器");
   } finally {

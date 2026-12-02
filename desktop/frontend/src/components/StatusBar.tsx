@@ -743,14 +743,11 @@ function McpStatusBarItem({ summary, onOpen }: { summary: McpStatusSummary & { s
   );
 }
 
-function formatJobElapsed(startedAt: number, now: number): string {
+// tl1924: job elapsed routes through the unified three-locale formatDurationLabel
+// (same band contract as the status bar's session elapsed chip).
+function formatJobElapsed(startedAt: number, now: number, t: Translator): string {
   const total = Math.max(0, Math.floor((now - startedAt) / 1000));
-  if (total < 60) return `${total}s`;
-  const m = Math.floor(total / 60);
-  const s = total % 60;
-  if (m < 60) return `${m}m${String(s).padStart(2, "0")}s`;
-  const h = Math.floor(m / 60);
-  return `${h}h${String(m % 60).padStart(2, "0")}m`;
+  return formatDurationLabel(total, t);
 }
 
 function JobsStatusBarChip({
@@ -874,7 +871,7 @@ function JobsStatusBarChip({
                         </Tooltip>
                         <small>
                           {job.kind} · {job.status}
-                          {open ? ` · ${formatJobElapsed(job.startedAt, now)}` : ""}
+                          {open ? ` · ${formatJobElapsed(job.startedAt, now, t)}` : ""}
                           {labFlagEnabled("subagentTps") && job.tps ? ` · ~${job.tps} tok/s` : ""}
                         </small>
                       </span>

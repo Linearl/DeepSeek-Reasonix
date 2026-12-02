@@ -33,7 +33,8 @@ import { AnchoredPopover } from "./AnchoredPopover";
 import { InlineConfirmButton } from "./InlineConfirmButton";
 import { Tooltip } from "./Tooltip";
 import { BashJobOutputDetail } from "./BashJobOutputDetail";
-import { useT, type DictKey } from "../lib/i18n";
+import { t as defaultT, useT, type DictKey, type Translator } from "../lib/i18n";
+import { formatDurationLabel } from "../lib/durationFormat";
 import { historyMessagesToItems } from "../lib/useController";
 import { hasJobTwin } from "../lib/subagentDirectory";
 import {
@@ -54,15 +55,14 @@ const LazyTranscript = lazy(async () => ({ default: (await import("./Transcript"
 
 // formatCapsuleElapsed renders a live elapsed label from the job's StartedAt
 // (unix ms). Negative deltas (clock skew) clamp to zero so the label never
-// ticks backwards. Same shape as the task-440 panel clock.
-export function formatCapsuleElapsed(startedAtMs: number, nowMs: number): string {
+// ticks backwards. tl1924: unified through formatDurationLabel (three-locale).
+export function formatCapsuleElapsed(
+  startedAtMs: number,
+  nowMs: number,
+  translator: Translator = defaultT,
+): string {
   const total = Math.max(0, Math.floor((nowMs - startedAtMs) / 1000));
-  if (total < 60) return `${total}s`;
-  const m = Math.floor(total / 60);
-  const s = total % 60;
-  if (m < 60) return `${m}m${String(s).padStart(2, "0")}s`;
-  const h = Math.floor(m / 60);
-  return `${h}h${String(m % 60).padStart(2, "0")}m`;
+  return formatDurationLabel(total, translator);
 }
 
 // groupCapsuleJobs splits jobs into the two running sections. "bash" jobs
@@ -638,9 +638,9 @@ export function CapsuleIndicator({
                 <Tooltip label={entry.job.detail || entry.job.label || entry.job.kind} wrap fill>
                   <strong>{entry.job.label || entry.job.kind}</strong>
                 </Tooltip>
-                <small className="capsule-panel__elapsed" data-elapsed={formatCapsuleElapsed(entry.job.startedAt, now)}>
+                <small className="capsule-panel__elapsed" data-elapsed={formatCapsuleElapsed(entry.job.startedAt, now, t)}>
                   {entry.origin && <span className="capsule-panel__origin">{entry.origin} · </span>}
-                  {formatCapsuleElapsed(entry.job.startedAt, now)}
+                  {formatCapsuleElapsed(entry.job.startedAt, now, t)}
                 </small>
               </span>
               {canStop && (
@@ -797,7 +797,7 @@ export function CapsuleIndicator({
   // format so the row reads like its neighbours.
   const renderWorkflowRow = (view: WorkflowRunRowView, ended: boolean) => {
     const until = ended ? view.endedAt : now;
-    const elapsed = view.startedAt !== undefined && until !== undefined ? formatCapsuleElapsed(view.startedAt, until) : "";
+    const elapsed = view.startedAt !== undefined && until !== undefined ? formatCapsuleElapsed(view.startedAt, until, t) : "";
     const meta = [
       ended ? "" : view.currentNode,
       t("workflowPanel.progress", { done: String(view.doneCount), total: String(view.totalCount) }),
