@@ -557,7 +557,7 @@ jobs:
           done
           xvfb-run -a env WEBKIT_DISABLE_COMPOSITING_MODE=1 go run -tags reasonix_transcript_smoke ./cmd/transcript-native-smoke \
             -url 'http://127.0.0.1:4173/?mock=bench&bench=1' \
-            -script transcript_native_smoke_contract.js
+            -script cmd/transcript-native-smoke/transcript_native_smoke_contract.js
 
       - name: vet
         run: go vet ./...
@@ -671,7 +671,7 @@ jobs:
           done
           go run -tags reasonix_transcript_smoke ./cmd/transcript-native-smoke \
             -url 'http://127.0.0.1:4173/?mock=bench&bench=1' \
-            -script transcript_native_smoke_contract.js
+            -script cmd/transcript-native-smoke/transcript_native_smoke_contract.js
 
       - name: Test integrated terminal, PTY, and FSEvents lifecycle
         run: go test -race -run 'Test(DarwinWorkspaceWatcher|WorkspaceChangeHub|ResolveTerminal|Terminal|EmptyTerminal|UnixTerminalProcess)' .
@@ -775,7 +775,7 @@ jobs:
           done
           go run -tags reasonix_transcript_smoke ./cmd/transcript-native-smoke \
             -url 'http://127.0.0.1:4173/?mock=bench&bench=1&nativeComposer=1' \
-            -script transcript_native_smoke_contract.js
+            -script cmd/transcript-native-smoke/transcript_native_smoke_contract.js
 
       - name: Test WebView2 native smoke state machine
         shell: pwsh

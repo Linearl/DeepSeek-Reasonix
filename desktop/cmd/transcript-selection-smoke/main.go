@@ -85,7 +85,7 @@ func init() {
 
 func main() {
 	url := flag.String("url", "http://127.0.0.1:4173/?mock=bench&bench=1", "built Reasonix bench URL")
-	scriptPath := flag.String("script", "transcript_selection_smoke_contract.js", "selection assertion contract")
+	scriptPath := flag.String("script", "cmd/transcript-selection-smoke/transcript_selection_smoke_contract.js", "selection assertion contract")
 	artifacts := flag.String("artifacts", "transcript-selection-smoke-artifacts", "PNG and JSON artifact directory")
 	resultPath := flag.String("result-file", "", "optional result JSON path")
 	iterations := flag.Int("iterations", 3, "native multi-click iterations")

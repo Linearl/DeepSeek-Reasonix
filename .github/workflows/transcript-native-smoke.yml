@@ -10,7 +10,6 @@ on:
       - "desktop/frontend/src/lib/transcript*.ts"
       - "desktop/frontend/src/lib/useTranscript*.ts"
       - "desktop/frontend/src/styles.css"
-      - "desktop/transcript_native_smoke_contract.js"
   workflow_dispatch:
 
 permissions:
@@ -69,4 +68,4 @@ jobs:
           done
           go run -tags reasonix_transcript_smoke ./cmd/transcript-native-smoke \
             -url 'http://127.0.0.1:4173/?mock=bench&bench=1' \
-            -script transcript_native_smoke_contract.js
+            -script cmd/transcript-native-smoke/transcript_native_smoke_contract.js

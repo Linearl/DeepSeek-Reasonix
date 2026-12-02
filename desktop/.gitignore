@@ -42,8 +42,9 @@
 /reasonix.toml
 /.env
 
-# `go build` binary produced in-tree (module reasonix/desktop → "desktop")
+# `go build` binary produced in-tree (module reasonix/desktop → "desktop" / "desktop.exe")
 /desktop
+/desktop.exe
 # Wails dependency-change cache
 /frontend/package.json.md5
 

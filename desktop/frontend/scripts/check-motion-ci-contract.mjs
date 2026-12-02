@@ -14,7 +14,7 @@ const desktopMainSource = readFileSync(resolve(repoRoot, "desktop/main.go"), "ut
 const transcriptScrollBenchSource = readFileSync(resolve(repoRoot, "desktop/frontend/bench/transcript-scroll-stability.mjs"), "utf8");
 const transcriptSelectionBenchSource = readFileSync(resolve(repoRoot, "desktop/frontend/bench/transcript-selection.mjs"), "utf8");
 const transcriptSelectionComponentSource = readFileSync(resolve(repoRoot, "desktop/frontend/src/components/TranscriptSelectionMenu.tsx"), "utf8");
-const transcriptSelectionSmokeSource = readFileSync(resolve(repoRoot, "desktop/transcript_selection_smoke_contract.js"), "utf8");
+const transcriptSelectionSmokeSource = readFileSync(resolve(repoRoot, "desktop/cmd/transcript-selection-smoke/transcript_selection_smoke_contract.js"), "utf8");
 const transcriptSelectionHostSource = readFileSync(resolve(repoRoot, "desktop/cmd/transcript-selection-smoke/host_windows.go"), "utf8");
 
 function jobBody(name) {
@@ -88,7 +88,7 @@ for (const [path, source] of [
 }
 for (const requiredPath of [
   "desktop/cmd/transcript-selection-smoke/main.go",
-  "desktop/transcript_selection_smoke_contract.js",
+  "desktop/cmd/transcript-selection-smoke/transcript_selection_smoke_contract.js",
   "scripts/test-transcript-selection-webview2.ps1",
 ]) {
   if (!existsSync(resolve(repoRoot, requiredPath))) {
