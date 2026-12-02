@@ -34,6 +34,7 @@ import {
 import { Tooltip } from "./Tooltip";
 import { BashJobOutputDetail, jobStatusLabel } from "./BashJobOutputDetail";
 import { historyMessagesToItems, type Item } from "../lib/useController";
+import { appendSubagentLiveItem, resolveSubagentLiveStream } from "../lib/subagentLiveStream";
 import { subjectOf } from "../lib/tools";
 import { formatToolArgChars, toolCallArgsDetailText, toolCallArgsState, toolCallSummaryLine } from "../lib/toolCallSummary";
 import type { HistoryMessage, JobOutputView, JobView } from "../lib/types";
@@ -794,6 +795,23 @@ function SubagentDetailView({
   // Value-keyed projection: a poll returning identical content re-renders the
   // wrapper but not the transcript tree.
   const liveItems = useMemo(() => historyMessagesToItems(live.messages, "subagent-dock").items, [live.messages]);
+  // tl1928: overlay the active LLM turn's real-time SubagentProgress deltas
+  // through Transcript's native `live` channel so running details stream
+  // incrementally like the main conversation instead of jumping in whole turns
+  // on each 1.5s autosave + 2s poll. Memoize displayItems on (liveItems,
+  // liveStreamId, reasoningComplete) so 50ms token deltas never rebuild the
+  // items array identity or turn models.
+  const liveStream = useMemo(
+    () => resolveSubagentLiveStream(liveItems, progress, entry.running, "subagent-dock"),
+    [liveItems, progress, entry.running],
+  );
+  const liveStreamId = liveStream?.id;
+  const liveStreamReasoningComplete = liveStream?.reasoningComplete ?? false;
+  const displayLiveItems = useMemo(
+    () => appendSubagentLiveItem(liveItems, liveStreamId, liveStreamReasoningComplete),
+    [liveItems, liveStreamId, liveStreamReasoningComplete],
+  );
+  const hasLiveContent = displayLiveItems.length > 0;
   // tl1361: the running child's live tool-call stream, projected from the
   // transcript the window already holds. The progress preview above only
   // carries the child's reasoning/text/notice — a tool-heavy child (fetch /
@@ -867,11 +885,11 @@ function SubagentDetailView({
           <div
             className="subagents-panel__live"
             data-subagents-live={entry.running ? "running" : "ended"}
-            data-subagents-live-state={live.loading ? "loading" : live.failed ? "failed" : liveItems.length === 0 ? "empty" : "ready"}
+            data-subagents-live-state={live.loading && !hasLiveContent ? "loading" : live.failed && !hasLiveContent ? "failed" : !hasLiveContent ? "empty" : "ready"}
           >
-            {live.loading ? (
+            {live.loading && !hasLiveContent ? (
               <div className="subagents-panel__detailview-note">{t("composer.capsuleHistoryLoading")}</div>
-            ) : live.failed ? (
+            ) : live.failed && !hasLiveContent ? (
               <>
                 <div className="subagents-panel__detailview-note">{t("composer.capsuleHistoryFailed")}</div>
                 {/* tl1202: a failed read is retryable, not a dead red note. */}
@@ -879,7 +897,7 @@ function SubagentDetailView({
                   {t("composer.capsuleHistoryRetry")}
                 </button>
               </>
-            ) : liveItems.length === 0 ? (
+            ) : !hasLiveContent ? (
               entry.running ? (
                 /* tl1537: the pre-first-snapshot window (the backend writes
                     mid-run snapshots every 1.5s) — the honest pending note,
@@ -893,7 +911,14 @@ function SubagentDetailView({
             ) : (
               <>
                 <Suspense fallback={<div className="subagents-panel__detailview-note">{t("composer.capsuleHistoryLoading")}</div>}>
-                  <LazyTranscript items={liveItems} onPrompt={() => {}} questionNavigator={false} rewindDisabled />
+                  <LazyTranscript
+                    items={displayLiveItems}
+                    live={liveStream}
+                    running={entry.running}
+                    onPrompt={() => {}}
+                    questionNavigator={false}
+                    rewindDisabled
+                  />
                 </Suspense>
                 {entry.running ? (
                   /* tl1537: live-follow hint while the child runs — same
