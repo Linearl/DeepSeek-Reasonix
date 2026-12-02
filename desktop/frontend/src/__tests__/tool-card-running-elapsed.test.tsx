@@ -181,10 +181,10 @@ eq(running?.startedAt, 100_000, "dispatch stamps startedAt from the frontend clo
   const done = s.items.find((it): it is ToolItem => it.kind === "tool" && it.id === "run-bash");
   eq(done?.status, "done", "tool_result settles the card");
   const ui = await renderCard(done!);
-  eq(durationText(), "83421 ms", "completed card shows the final duration");
+  eq(durationText(), "1m 23s", "completed card shows the final human-readable duration (no raw ms cliff)");
   eq(intervals.size, 0, "completed card registers no ticker");
   await advance(10_000);
-  eq(durationText(), "83421 ms", "completed card's duration does not drift with the clock");
+  eq(durationText(), "1m 23s", "completed card's duration does not drift with the clock");
   await ui.cleanup();
   fakeNow = 100_000;
 }

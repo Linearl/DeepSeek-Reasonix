@@ -130,7 +130,7 @@ eq(settledAsk?.status, "done", "tool_result settles the ask card");
   const ui = await renderCard(settledAsk!);
   const summary = document.querySelector(".tool__summary")?.textContent ?? "";
   ok(summary !== "waiting for your answer…", "settled ask card no longer shows the waiting placeholder");
-  eq(document.querySelector(".tool__duration")?.textContent, "1234 ms", "settled ask card shows the final duration");
+  eq(document.querySelector(".tool__duration")?.textContent, "1.2s", "settled ask card shows the final compact duration");
   await ui.cleanup();
 }
 

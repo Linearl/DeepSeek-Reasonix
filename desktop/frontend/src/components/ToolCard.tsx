@@ -6,7 +6,7 @@ import { ChevronRight, Compass } from "lucide-react";
 import { CodeViewer } from "./CodeViewer";
 import { DiffView } from "./DiffView";
 import { useT } from "../lib/i18n";
-import { formatDurationLabel, formatRelativeAgeLabel } from "../lib/durationFormat";
+import { formatCompactDurationMs, formatDurationLabel, formatRelativeAgeLabel } from "../lib/durationFormat";
 import { diffsFor, languageForToolArgs, shellCommandOf, streamingToolSubject, subjectOf, summarize, summarizeFileDiff } from "../lib/tools";
 import { capabilityInspectSchema } from "../lib/capabilityInspect";
 import { useShellExpand } from "../lib/shellExpand";
@@ -97,9 +97,11 @@ function pretty(json: string): string {
   }
 }
 
-function formatToolDuration(ms?: number): string {
-  if (typeof ms !== "number" || !Number.isFinite(ms) || ms < 0) return "";
-  return `${Math.round(ms)} ms`;
+// tl1924: settled tool duration routes through formatCompactDurationMs so
+// running ("1m 23s" / "1分23秒") no longer cliffs to raw "83421 ms" on finish.
+function formatToolDuration(ms: number | undefined, t: Translator): string {
+  if (typeof ms !== "number") return "";
+  return formatCompactDurationMs(ms, t);
 }
 
 function shellDisplayName(execution?: { shell?: string; shellVersion?: string }): string {
@@ -131,7 +133,7 @@ function shellSettledSummary(
   }
   const ms = execution.durationMs || durationMs;
   if (typeof ms === "number" && Number.isFinite(ms) && ms >= 0) {
-    parts.push(formatToolDuration(ms));
+    parts.push(formatToolDuration(ms, t));
   }
   return parts.join(" · ");
 }
@@ -412,7 +414,7 @@ export const ToolCard = memo(function ToolCard({ item, subcalls, tabId, displayN
   const quiet =
     item.readOnly && item.name !== "web_search" && !hasNested && item.status !== "error" && item.status !== "stopped";
 
-  const duration = askPending ? "" : (item.status === "running" ? liveElapsed : (shellSummary || formatToolDuration(item.durationMs)));
+  const duration = askPending ? "" : (item.status === "running" ? liveElapsed : (shellSummary || formatToolDuration(item.durationMs, t)));
   // While the model is still streaming this call's arguments (partial
   // dispatch), show the received volume as the live subject so a long
   // write_file body reads as progress instead of a silent stall.
