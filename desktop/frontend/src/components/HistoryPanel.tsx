@@ -3,9 +3,9 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { MouseEvent as ReactMouseEvent } from "react";
 import { Archive, GitBranch, Pencil, Search, Trash2, RotateCcw } from "lucide-react";
 import { app } from "../lib/bridge";
-import { t, useT } from "../lib/i18n";
+import { useT } from "../lib/i18n";
 import { historyIndexedTitle, historySearchHitDisplayTitle, historySessionDisplayTitle, sessionActivityTime } from "../lib/session";
-import { formatCalendarDate } from "../lib/messageTimestamp";
+import { formatDayLabel } from "../lib/messageTimestamp";
 import type { HistoryMessage, HistorySearchContextLine, HistorySearchHit, RecoveryLineageView, SessionMeta } from "../lib/types";
 import { historyMessagesToItems, type Item } from "../lib/useController";
 import { useHistoryCatalog } from "../lib/useHistoryCatalog";
@@ -214,7 +214,7 @@ export function HistoryPanel({
   // (Today / Yesterday / a date) while preserving that order.
   const groups: { label: string; items: SessionMeta[] }[] = [];
   for (const s of displayedSessions) {
-    const label = dayLabel(sessionTimeForGrouping(s, isTrash));
+    const label = formatDayLabel(sessionTimeForGrouping(s, isTrash), tr);
     const last = groups[groups.length - 1];
     if (last && last.label === label) last.items.push(s);
     else groups.push({ label, items: [s] });
@@ -797,20 +797,6 @@ export function HistoryPanel({
   return <div className="management-modal-backdrop history-modal-backdrop" data-state={status} onMouseDown={(e) => { if (e.target === e.currentTarget) requestClose(); }}>
     <section className="management-modal history-modal" data-state={status} aria-label={tr(isTrash ? "history.trashTitle" : "history.title")} onClick={(e) => e.stopPropagation()}>{content}</section>
   </div>;
-}
-
-// dayLabel buckets a timestamp into "Today", "Yesterday", or a calendar date.
-// It's module-level (not a component), so it uses the non-reactive translator;
-// the panel re-renders on a locale switch via its parent, picking up the new
-// strings. tl1547 (B2): the date tail is the 1012 hyphen convention
-// (YYYY-MM-DD, byte-identical across locales) instead of toLocaleDateString
-// slashes that drifted per locale.
-function dayLabel(ms: number): string {
-  const startOfDay = (d: Date) => new Date(d.getFullYear(), d.getMonth(), d.getDate()).getTime();
-  const days = Math.round((startOfDay(new Date()) - startOfDay(new Date(ms))) / 86_400_000);
-  if (days <= 0) return t("history.today");
-  if (days === 1) return t("history.yesterday");
-  return formatCalendarDate(ms);
 }
 
 function timeLabel(ms: number): string {
