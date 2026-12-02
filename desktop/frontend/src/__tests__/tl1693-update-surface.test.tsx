@@ -188,6 +188,9 @@ const rows = document.querySelectorAll(".fork-releases__row");
 ok(rows.length === 1, `release list renders exactly ONE row from a multi-release channel (got ${rows.length})`);
 ok(document.querySelector(".fork-releases__tag")?.textContent === "desktop-v1.38.3-20261117-1800",
   "the single row is the newest release (its tag renders)");
+const publishedText = document.querySelector(".fork-releases__date")?.textContent ?? "";
+ok(/^\d{4}-\d{2}-\d{2}$/.test(publishedText),
+  `published date follows YYYY-MM-DD hyphen convention (tl1547/tl1924, got ${JSON.stringify(publishedText)})`);
 ok(!document.querySelector(".fork-releases__current"),
   "no per-row current badge: the running row is no longer listed (tl1737)");
 const download = document.querySelector(".fork-releases__download") as HTMLButtonElement | null;

@@ -8,6 +8,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { FilePlus2, History, Play, ShieldAlert, ShieldCheck } from "lucide-react";
 import { useT } from "../lib/i18n";
+import { formatIsoTimestamp } from "../lib/messageTimestamp";
 import { app } from "../lib/bridge";
 import { reportFrontendLog } from "../lib/frontendLog";
 import { contractFailureKey, diagKindKey, lineColumnOffset, NEW_TEMPLATE_SKELETON } from "../lib/workflowTemplates";
@@ -270,7 +271,7 @@ export function WorkflowTemplatesView({ onRunStarted }: { onRunStarted: (runId: 
                   history.map((h) => (
                     <div key={h.fingerprint + h.savedAt} className="wf-tpl__history-row">
                       <span className="wf-tpl__item-meta">{h.version}</span>
-                      <span className="wf-tpl__item-meta">{new Date(h.savedAt).toLocaleString()}</span>
+                      <span className="wf-tpl__item-meta">{formatIsoTimestamp(h.savedAt)}</span>
                       <button type="button" className="wf-panel__action" onClick={() => void loadVersion(h.version)}>
                         {t("workflowPanel.templates.historyLoad")}
                       </button>

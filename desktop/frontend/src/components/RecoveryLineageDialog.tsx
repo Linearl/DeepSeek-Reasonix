@@ -6,6 +6,7 @@ import { recordFrontendDiagnostic } from "../lib/frontendDiagnosticBridge";
 import type { ProjectTopicKey } from "../lib/sessionCatalogTypes";
 import type { RecoveryLineageMember, RecoveryLineageView } from "../lib/types";
 import { useT, type DictKey } from "../lib/i18n";
+import { formatTimestampMs } from "../lib/messageTimestamp";
 import { useToast } from "../lib/toast";
 import { normalizeRecoveryLineageView, userVisibleRecoveryVersions } from "../lib/sessionRecoveryVersions";
 
@@ -194,7 +195,7 @@ export function RecoveryLineageDialog({ topic, initial, onClose, onChanged, onOp
                   <div className="recovery-lineage-dialog__preview">{member.preview?.trim() || t("recovery.versionPreviewEmpty")}</div>
                   <div className="recovery-lineage-dialog__member-meta">
                     <span>{t(member.turns === 1 ? "history.turnOne" : "history.turnOther", { n: member.turns })}</span>
-                    {activityAt > 0 && <span>{new Date(activityAt).toLocaleString()}</span>}
+                    {activityAt > 0 && <span>{formatTimestampMs(activityAt)}</span>}
                   </div>
                 </div>
                 <div className="recovery-lineage-dialog__member-actions">

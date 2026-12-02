@@ -241,7 +241,7 @@ export function OpenCodeGoUsageSidebarCard({ tabId }: { tabId?: string }) {
                 </div>
                 <span className="plan-usage__reset">
                   {/* tick participates so the interval re-render refreshes this line */}
-                  {tier.resetsAt ? `${t("settings.opencodeGoUsage.resetsIn")} ${resetCountdown(tier.resetsAt) || "—"}` : ""}
+                  {tier.resetsAt ? `${t("settings.opencodeGoUsage.resetsIn")} ${resetCountdown(tier.resetsAt, Date.now(), t) || "—"}` : ""}
                 </span>
               </div>
             );

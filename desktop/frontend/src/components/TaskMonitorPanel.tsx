@@ -12,6 +12,7 @@ import {
 } from "lucide-react";
 import { app } from "../lib/bridge";
 import { useT } from "../lib/i18n";
+import { formatIsoTimestamp } from "../lib/messageTimestamp";
 // tl1483: task list refresh semantics (stale-while-revalidate + refresh
 // reason classification) live in this module so they stay unit-testable.
 import { applyTaskMonitorRefresh, sortTaskMonitorRows, type TaskListRefreshReason, type TaskListRow } from "../lib/taskMonitorList";
@@ -479,7 +480,7 @@ export function TaskMonitorPanel({
                         <dt>{t("summary.runtime")}</dt>
                         <dd>{runtime.label}</dd>
                         <dt>{t("summary.updated")}</dt>
-                        <dd>{new Date(task.updated_at).toLocaleString()}</dd>
+                        <dd>{formatIsoTimestamp(task.updated_at)}</dd>
                         {task.error_code && (
                           <>
                             <dt>{t("summary.errorCode")}</dt>

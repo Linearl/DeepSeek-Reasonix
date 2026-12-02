@@ -22,7 +22,7 @@ import { MENU_HOVER_OPEN_DELAY_MS } from "../lib/motion";
 import { reportFrontendLog } from "../lib/frontendLog";
 import { paletteSessionDisplayTitle, paletteSessionHint, sessionActivityTime } from "../lib/session";
 import { topicActivityLabel } from "../lib/projectTreeTopic";
-import { formatCalendarDate } from "../lib/messageTimestamp";
+import { formatDayLabel } from "../lib/messageTimestamp";
 import {
   applySessionWallQuery,
   applySessionWallOpenOnly,
@@ -33,8 +33,6 @@ import {
 } from "../lib/sessionWall";
 import { loadSessionWallCollapsed, loadSessionWallOpenOnly, saveSessionWallCollapsed, saveSessionWallOpenOnly } from "../lib/sessionWallPrefs";
 import type { SessionMeta } from "../lib/types";
-
-const startOfDay = (d: Date) => new Date(d.getFullYear(), d.getMonth(), d.getDate()).getTime();
 
 export function SessionWallPanel({
   open,
@@ -200,15 +198,7 @@ export function SessionWallPanel({
     }, MENU_HOVER_OPEN_DELAY_MS);
   }, []);
 
-  const dayLabel = useCallback(
-    (ms: number) => {
-      const days = Math.round((startOfDay(new Date()) - startOfDay(new Date(ms))) / 86_400_000);
-      if (days <= 0) return t("history.today");
-      if (days === 1) return t("history.yesterday");
-      return formatCalendarDate(ms);
-    },
-    [t],
-  );
+  const dayLabel = useCallback((ms: number) => formatDayLabel(ms, t), [t]);
 
   // tl 1177b 方案B: cards the list field cannot answer pull their excerpts on
   // first hover/focus. The ref dedupes requests synchronously (one fetch per

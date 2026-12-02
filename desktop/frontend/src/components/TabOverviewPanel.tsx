@@ -5,15 +5,14 @@
 // 面板壳复用 fork 的 AnchoredPopover(与模型切换/胶囊面板同一弹层体系),
 // 搜索算法在 lib/tabOverviewSearch.ts(AND 过滤+五档加权+稳定排序),
 // 最近关闭栈在 lib/tabOverviewModel.ts(上限 8/同身份去重置顶/重开即剪除)。
-// 相对时间复用 heartbeat 的 formatRelativeTime;刷新 interval 只在面板打开时
+// 相对时间统一走 lib/durationFormat.formatRelativeAgeLabel(tl1924);刷新 interval 只在面板打开时
 // 挂载(60s),关闭即清。
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import type { KeyboardEvent as ReactKeyboardEvent } from "react";
 import { ChevronsDown, FileText, MessageSquare, X } from "lucide-react";
 import { ANCHORED_POPOVER_CLOSE_MS, AnchoredPopover } from "./AnchoredPopover";
 import { useT } from "../lib/i18n";
-import { useHeartbeatT } from "../custom/features/heartbeat/heartbeat.i18n";
-import { formatRelativeTime } from "../custom/features/heartbeat/heartbeat.presentation";
+import { formatRelativeAgeLabel } from "../lib/durationFormat";
 import {
   buildTabSearchFields,
   filterAndRankTabSearchItems,
@@ -57,7 +56,6 @@ export function TabOverviewPanel({
   variant?: "tools" | "workbench";
 }) {
   const t = useT();
-  const hbT = useHeartbeatT();
   const [open, setOpen] = useState(false);
   const [closing, setClosing] = useState(false);
   const [query, setQuery] = useState("");
@@ -130,7 +128,7 @@ export function TabOverviewPanel({
     return recentClosedTabs.map((entry) => ({
       key: `closed-${tabReopenKey(entry)}`,
       title: tabOverviewTitle(entry.tab),
-      timeLabel: formatRelativeTime(entry.closedAt, now, hbT),
+      timeLabel: formatRelativeAgeLabel(Math.max(0, Math.round((now - entry.closedAt) / 1000)), t),
       icon: entry.tab.tabType === "file" || entry.tab.scope === "file" ? "file" : "session",
       active: false,
       searchFields: buildTabSearchFields(
@@ -143,7 +141,7 @@ export function TabOverviewPanel({
         closePanel();
       },
     }));
-  }, [closePanel, hbT, now, onReopenClosedTab, recentClosedTabs, t]);
+  }, [closePanel, now, onReopenClosedTab, recentClosedTabs, t]);
 
   const queryParts = useMemo(() => normalizeTabSearchQuery(query), [query]);
   const filteredOpenRows = useMemo(() => filterAndRankTabSearchItems(openRows, queryParts), [openRows, queryParts]);

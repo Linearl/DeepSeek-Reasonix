@@ -3,7 +3,7 @@ import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
-import { formatIsoTimestamp, formatTimestampMs } from "../lib/messageTimestamp";
+import { formatIsoTimestamp, formatTimestampMs, resolveTimestampLocale } from "../lib/messageTimestamp";
 
 // tl1758 (C6) — single-source absolute-timestamp family. Pins the behaviour of
 // the two lib exports that replaced five scattered private `formatTime`
@@ -30,7 +30,7 @@ describe("formatTimestampMs", () => {
     assert.equal(formatTimestampMs(Number.NaN), "");
   });
 
-  it("is byte-identical to toLocaleString for positive and negative ms", () => {
+  it("uses the active app locale (tl1924) for positive and negative ms", () => {
     const samples = [
       1,
       1_000,
@@ -40,9 +40,13 @@ describe("formatTimestampMs", () => {
       -1, // guard only blocks falsy — negative ms still renders (原实现同)
       86_400_000, // epoch + 1d
     ];
+    const tag = resolveTimestampLocale();
     for (const ms of samples) {
-      assert.equal(formatTimestampMs(ms), new Date(ms).toLocaleString(), `ms=${ms}`);
+      assert.equal(formatTimestampMs(ms), new Date(ms).toLocaleString(tag), `ms=${ms}`);
     }
+    assert.equal(formatTimestampMs(1_795_000_000_000, "zh"), new Date(1_795_000_000_000).toLocaleString("zh-CN"));
+    assert.equal(formatTimestampMs(1_795_000_000_000, "zh-TW"), new Date(1_795_000_000_000).toLocaleString("zh-TW"));
+    assert.equal(formatTimestampMs(1_795_000_000_000, "en"), new Date(1_795_000_000_000).toLocaleString("en"));
   });
 
   it("agrees with formatIsoTimestamp for the same instant (ms vs iso forms)", () => {
@@ -52,16 +56,20 @@ describe("formatTimestampMs", () => {
 });
 
 describe("formatIsoTimestamp", () => {
-  it("is byte-identical to toLocaleString for parseable input", () => {
+  it("uses the active app locale (tl1924) for parseable input", () => {
     const samples = [
       "2026-11-23T10:30:00Z",
       "2026-11-23T10:30:00.123Z",
       "2020-02-29T00:00:00Z", // leap day
       new Date().toISOString(),
     ];
+    const tag = resolveTimestampLocale();
     for (const iso of samples) {
-      assert.equal(formatIsoTimestamp(iso), new Date(iso).toLocaleString(), `iso=${iso}`);
+      assert.equal(formatIsoTimestamp(iso), new Date(iso).toLocaleString(tag), `iso=${iso}`);
     }
+    assert.equal(formatIsoTimestamp("2026-11-23T10:30:00Z", "zh"), new Date("2026-11-23T10:30:00Z").toLocaleString("zh-CN"));
+    assert.equal(formatIsoTimestamp("2026-11-23T10:30:00Z", "zh-TW"), new Date("2026-11-23T10:30:00Z").toLocaleString("zh-TW"));
+    assert.equal(formatIsoTimestamp("2026-11-23T10:30:00Z", "en"), new Date("2026-11-23T10:30:00Z").toLocaleString("en"));
   });
 
   it("echoes the original string back for unparseable input", () => {

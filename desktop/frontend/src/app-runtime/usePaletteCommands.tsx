@@ -13,7 +13,7 @@ import { useRemoteStore } from "../store/remote";
 import { activeTabMirror } from "./activeTabMirror";
 import type { RemoteHostView, SessionMeta } from "../lib/types";
 import type { Translator } from "../lib/i18n";
-import { formatCalendarDate } from "../lib/messageTimestamp";
+import { formatDayLabel } from "../lib/messageTimestamp";
 import type { PaletteItem } from "../components/CommandPalette";
 
 export type PaletteCommandsInput = {
@@ -143,20 +143,13 @@ export function usePaletteCommands(input: PaletteCommandsInput) {
         },
       },
     ];
-    const startOfDay = (d: Date) => new Date(d.getFullYear(), d.getMonth(), d.getDate()).getTime();
-    const dayLabel = (ms: number) => {
-      const days = Math.round((startOfDay(new Date()) - startOfDay(new Date(ms))) / 86_400_000);
-      if (days <= 0) return t("history.today");
-      if (days === 1) return t("history.yesterday");
-      return formatCalendarDate(ms);
-    };
     const sessionItems: PaletteItem[] = paletteSessions.slice(0, 12).map((s) => ({
       id: `sess-${s.path}`,
       group: t("palette.group.sessions"),
       title: paletteSessionDisplayTitle(s, t("history.emptySession")),
       hint: paletteSessionHint(s),
       keywords: paletteSessionKeywords(s),
-      meta: dayLabel(sessionActivityTime(s)),
+      meta: formatDayLabel(sessionActivityTime(s), t),
       badge: t(s.turns === 1 ? "history.turnOne" : "history.turnOther", { n: s.turns }),
       run: () => void ports.onResumeSession(s),
     }));

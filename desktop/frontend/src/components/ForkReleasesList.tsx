@@ -2,6 +2,7 @@ import { useEffect, useState } from "react";
 import { ArrowDownToLine, CircleDot, ExternalLink } from "lucide-react";
 import { app, openExternal } from "../lib/bridge";
 import { useT } from "../lib/i18n";
+import { formatCalendarDate } from "../lib/messageTimestamp";
 import type { ForkReleaseAsset, ForkReleaseList } from "../lib/types";
 import { FORK_RELEASES_URL } from "../lib/forkLinks";
 
@@ -21,11 +22,12 @@ import { FORK_RELEASES_URL } from "../lib/forkLinks";
 // the same neutral silence the check face degrades to, never an error banner.
 // One fetch per mount; Settings re-mounts the section per visit, so the list
 // is fresh whenever the user opens the updates tab (no background polling).
+// tl1924: use formatCalendarDate (YYYY-MM-DD, tl1547 convention) instead of bare toLocaleDateString().
 function formatPublished(value: string): string {
   if (!value) return "";
   const date = new Date(value);
   if (Number.isNaN(date.getTime())) return "";
-  return date.toLocaleDateString();
+  return formatCalendarDate(date.getTime());
 }
 
 // pickInstallerAsset prefers this machine's platform artifact, then any

@@ -1,5 +1,6 @@
 import type { HeartbeatTask } from "./heartbeat.types";
 import type { HeartbeatTranslator } from "./heartbeat.i18n";
+import { formatRelativeAgeLabel } from "../../../lib/durationFormat";
 import { heartbeatNextRunAt as calendarHeartbeatNextRunAt, parseCalendarSchedule, nextCalendarRunImpl } from "./heartbeat.schedule";
 
 const WEEKDAYS = [
@@ -74,17 +75,12 @@ export function formatInterval(interval: string, t: HeartbeatTranslator): string
 
 // isCronExpr returns true when s looks like a 5-field cron expression
 // (e.g. "0 * * * *", "*/15 * * * *", "0 9 * * 1-5").
-// formatRelativeTime renders how long ago something happened: "just now",
-// "N minutes ago", "N hours ago", "N days ago".
+// formatRelativeTime delegates to lib/durationFormat.formatRelativeAgeLabel (tl1924)
+// so heartbeat run history shares the single relative-age vocabulary across the app
+// (<1s just now / <60s Ns ago / <1h Nm ago / <1d Hh Mm ago / >=1d Nd ago).
 export function formatRelativeTime(at: number, now: number, t: HeartbeatTranslator): string {
-  const diff = Math.max(0, now - at);
-  const min = Math.floor(diff / 60000);
-  if (min < 1) return t("heartbeat.justNow");
-  if (min < 60) return t("heartbeat.minutesAgo", { n: min });
-  const hr = Math.floor(min / 60);
-  if (hr < 24) return t("heartbeat.hoursAgo", { n: hr });
-  const d = Math.floor(hr / 24);
-  return t("heartbeat.daysAgo", { n: d });
+  const seconds = Math.max(0, Math.round((now - at) / 1000));
+  return formatRelativeAgeLabel(seconds, t);
 }
 
 export function isCronExpr(s: string): boolean {

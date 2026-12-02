@@ -5889,7 +5889,7 @@ export function Composer({
                       turnsUsed: goalRuntime.turnsUsed,
                       tokensUsed: formatTokens(goalRuntime.tokensUsed),
                       requestsUsed: goalRuntime.requestsUsed ?? 0,
-                      workTime: formatGoalWorkTime(goalRuntime.workDurationMs),
+                      workTime: formatGoalWorkTime(goalRuntime.workDurationMs, t),
                     })}
                   </span>
                 )}

@@ -25,7 +25,7 @@ import { parseAttachmentRefsForDisplay } from "../lib/attachmentDisplay";
 import { HUMAN_LOCAL } from "./ChannelChatPanel";
 import { getLocale, useT } from "../lib/i18n";
 // 任务1012：消息列表时间戳补日期——与消息气泡同一三档契约（lib/messageTimestamp.ts）。
-import { formatMessageTimestamp } from "../lib/messageTimestamp";
+import { formatMessageTimestamp, formatTimestampMs } from "../lib/messageTimestamp";
 
 // 任务1066 同款 lazy 模式：MessageAttachments 挂 ImageViewer（lightbox），
 // 只在消息真带附件引用时才进包。
@@ -229,7 +229,7 @@ export function ChannelMessageStream({
               <span className={`channel-chat__typebadge channel-chat__typebadge--${own ? "human" : "session"}`}>
                 {own ? t("collabGroup.identity.human") : t("collabGroup.chat.typeSession")}
               </span>
-              <span className="channel-chat__time" title={new Date(m.at).toLocaleString()}>{formatChatTimestamp(m.at)}</span>
+              <span className="channel-chat__time" title={formatTimestampMs(m.at)}>{formatChatTimestamp(m.at)}</span>
             </div>
             {dispatchRecipients ? (
               <div
