@@ -170,6 +170,13 @@ func recordHistoryDisplayEvent(buffer *displayTurnBuffer, e event.Event) {
 			ToolResultError: errPreview,
 		}})
 	case event.Notice:
+		// tl1923: transient notices are live-only — the live wire event already
+		// reached the frontend via emitRuntimeEvent; recording them here would
+		// land them in the planner-display sidecar at flushDisplay and replay
+		// on every reload of the session. Skip before the buffer ever sees it.
+		if e.Transient {
+			return
+		}
 		if strings.TrimSpace(e.Text) != "" {
 			level := "info"
 			if e.Level == event.LevelWarn {

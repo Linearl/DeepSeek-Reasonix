@@ -16,8 +16,10 @@ import (
 
 	"reasonix/internal/agent"
 	"reasonix/internal/config"
+	"reasonix/internal/event"
 	"reasonix/internal/filelock"
 	"reasonix/internal/fileutil"
+	"reasonix/internal/i18n"
 	"reasonix/internal/store"
 )
 
@@ -1592,13 +1594,55 @@ func sessionPlannerDisplayTurns(dir, sessionPath string) []plannerDisplayTurn {
 		if strings.TrimSpace(turn.UserHash) == "" || len(turn.Messages) == 0 {
 			continue
 		}
+		messages := cloneHistoryMessages(turn.Messages)
+		// tl1923 存量处置：transient 化之前落盘的 sentinel 禁用/恢复告知行
+		// 仍留在 sidecar 里，读侧在此剔除（显示面自然消失，sidecar 不写回
+		// ——显示数据可再生，写回要过 filelock 并发面，风险大于收益）。
+		// 匹配集合与发射方同源：禁用告知是 boot 发射方硬编码的中文固定文案
+		// （不走 i18n，任何语言同值）；恢复告知引用 i18n 三语 catalog 现值。
+		var filtered []HistoryMessage
+		for _, msg := range messages {
+			if isSentinelTransientNoticeRow(msg) {
+				continue
+			}
+			filtered = append(filtered, msg)
+		}
+		if len(filtered) == 0 {
+			continue
+		}
 		out = append(out, plannerDisplayTurn{
 			TurnID:   turn.TurnID,
 			UserHash: turn.UserHash,
-			Messages: cloneHistoryMessages(turn.Messages),
+			Messages: filtered,
 		})
 	}
 	return out
+}
+
+// isSentinelTransientNoticeRow reports whether a persisted history row is one
+// of the [sentinel].disabled_rules notices that tl1923 made transient. Rows
+// written before the change carry no Notice Code, so the match is by exact
+// content: the disabled notice's fixed Chinese text (the emitter hard-codes
+// it, every language sees the same string) and the restored notice's three
+// catalogue values (emitted under whichever language the process ran with).
+// Exact equality only — no prefix/substring — so tool outputs or user messages
+// quoting the wording can never be caught by this filter.
+func isSentinelTransientNoticeRow(msg HistoryMessage) bool {
+	if msg.Role != "notice" {
+		return false
+	}
+	if msg.Code == event.NoticeCodeSentinelDisabledRules || msg.Code == event.NoticeCodeSentinelDisabledRulesRestored {
+		return true
+	}
+	if msg.Content == "Sentinel 硬规则已被配置禁用。" {
+		return true
+	}
+	for _, catalog := range []i18n.Messages{i18n.English, i18n.Chinese, i18n.ChineseTraditional} {
+		if msg.Content == catalog.SentinelDisabledRulesRestored {
+			return true
+		}
+	}
+	return false
 }
 
 func saveSessionDisplays(dir string, m sessionDisplayMap) error {
