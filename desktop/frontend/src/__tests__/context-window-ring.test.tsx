@@ -205,8 +205,8 @@ console.log("\ncontext window ring");
     .find((row) => row.querySelector(".context-ring-popover__label")?.textContent === "turn cost");
   eq(
     turnCostRow?.querySelector(".context-ring-popover__value")?.textContent,
-    "$0.1250",
-    "turn cost uses the session currency before panel info is available",
+    "≈$0.1250",
+    "turn cost uses the session currency with ≈ before panel info is available",
   );
 
   await act(async () => {
@@ -351,6 +351,7 @@ console.log("\ncontext window ring");
   const dom = installDom();
   const resetCalls: string[] = [];
   const panelFetches: string[] = [];
+  const contextRefreshes: string[] = [];
   (window as unknown as { go: { main: { App: Record<string, unknown> } } }).go = {
     main: {
       App: {
@@ -364,7 +365,7 @@ console.log("\ncontext window ring");
       },
     },
   };
-  const { root } = await renderRing();
+  const { root } = await renderRing({ refreshContextForTab: (id) => { contextRefreshes.push(id); } });
   await act(async () => { await wait(250); });
   await act(async () => {
     (document.querySelector(".context-ring") as HTMLButtonElement).click();
@@ -378,6 +379,8 @@ console.log("\ncontext window ring");
   eq(resetCalls.length, 1, "confirmed reset calls the desktop command once");
   eq(resetCalls[0], "tab-a", "reset targets the popover's tab");
   ok(panelFetches.length >= 2, "panel data refreshes after a confirmed reset");
+  eq(contextRefreshes.length, 1, "confirmed reset also refreshes the runtime context once");
+  eq(contextRefreshes[0], "tab-a", "confirmed reset refreshes the runtime context for the popover's tab");
 
   await act(async () => {
     root.unmount();
@@ -386,25 +389,26 @@ console.log("\ncontext window ring");
 }
 
 {
-  // tl1386: partial 态显示简化——0 元权威总额（全无定价按 0）在弹层里渲染
-  // ¥0.00 而非「≈-」，且不再出现「incl. N unpriced」行标注；tl1379 数据层
-  // 口径（partialPricedCount 等）不动。
+  // tl1386 + tl1922 (Cost-A): partial 态显示简化——0 元权威总额（全无定价按 0）
+  // 走 runtime context props 在弹层里渲染裸零 ¥0.00（不带 ≈、非「≈-」），
+  // 且不再出现「incl. N unpriced」行标注；tl1379 数据层口径不动。
   const dom = installDom();
+  const partialZeroQuote = {
+    original: { amount: "0", currency: "CNY" },
+    selected: { amount: "0", currency: "CNY" },
+    estimated: true,
+    costComplete: true,
+    displayComplete: true,
+    complete: true,
+    displayStatus: "partial_priced",
+    partialPricedCount: 8,
+  };
   installContextPanelMock(async () => ({
     ...contextPanelInfo(3),
     sessionCost: 0,
     sessionCurrency: "CNY",
     sessionCostComplete: true,
-    sessionCostQuote: {
-      original: { amount: "0", currency: "CNY" },
-      selected: { amount: "0", currency: "CNY" },
-      estimated: true,
-      costComplete: true,
-      displayComplete: true,
-      complete: true,
-      displayStatus: "partial_priced",
-      partialPricedCount: 8,
-    },
+    sessionCostQuote: partialZeroQuote,
   }));
   // Wait out the bridge's 200ms query-coalesce window first — the previous
   // block's ContextPanel("tab-a") response is still cached and my fixture
@@ -412,7 +416,18 @@ console.log("\ncontext window ring");
   // reset-cost block above). tl1424: deterministic reset replaces the
   // cache-expiry purpose of that wait (UI timers still need the wait).
   resetQueryCoalescing();
-  const { root } = await renderRing();
+  const { root } = await renderRing({
+    context: {
+      used: 10,
+      window: 100,
+      sessionTokens: 10,
+      compactRatio: 0.8,
+      sessionCost: 0,
+      sessionCurrency: "CNY",
+      sessionCostComplete: true,
+      sessionCostQuote: partialZeroQuote,
+    },
+  });
   await act(async () => { await wait(250); });
   const button = document.querySelector(".context-ring") as HTMLButtonElement | null;
   if (!button) throw new Error("missing context ring button");
@@ -424,7 +439,7 @@ console.log("\ncontext window ring");
   // (the en-label row lookups above are the known zh-machine reds), so pin
   // the VALUE and the annotation absence on the popover text itself.
   const popoverText = document.querySelector(".context-ring-popover")?.textContent ?? "";
-  ok(popoverText.includes("≈¥0.00"), `partial-priced zero total renders ≈¥0.00 (popover: ${popoverText.slice(0, 160) || "EMPTY"})`);
+  ok(popoverText.includes("¥0.00") && !popoverText.includes("≈¥0.00"), `partial-priced zero total renders bare ¥0.00 without ≈ (popover: ${popoverText.slice(0, 160) || "EMPTY"})`);
   ok(!popoverText.includes("≈-") && !popoverText.includes("-（") && !popoverText.includes("- ("), "zero total never renders the dash face");
   ok(!popoverText.includes("unpriced") && !popoverText.includes("无定价"), "the incl-N-unpriced annotation is gone from the ring popover");
   await act(async () => { root.unmount(); });
