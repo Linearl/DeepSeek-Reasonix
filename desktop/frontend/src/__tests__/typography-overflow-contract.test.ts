@@ -229,7 +229,7 @@ eq(finalDeclaration(".compact-ratio-choice__inline-input > span", "flex"), "0 0 
 
 eq(finalDeclaration(".statusbar", "white-space"), "nowrap", "status bar keeps metrics on one row");
 eq(finalDeclaration(".statusbar", "overflow-y"), "hidden", "status bar hides vertical overflow");
-clipsSingleLine(".statusbar__model");
+// tl1926: .statusbar__model removed alongside dead footer model CSS (8c37347591 retired StatusBar model entry).
 
 for (const selector of [
   ".sidebar-im__summary-label",

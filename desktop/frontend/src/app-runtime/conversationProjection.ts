@@ -87,7 +87,7 @@ export function projectConversation({ local, remote, tab, activeTabId, backgroun
       lastTurnOutputTokens: runtime.lastTurnOutputTokens, lastTurnModelMs: runtime.lastTurnModelMs,
       lastTurnOutputEstimated: runtime.lastTurnOutputEstimated, lastRequestTps: runtime.lastRequestTps,
       turnCost: runtime.turnCost, turnRateBand: runtime.turnRateBand, cost: runtime.sessionCost,
-      currency: runtime.sessionCurrency, modelLabel,
+      currency: runtime.sessionCurrency,
       workspacePath: remote ? tab?.remote?.workspace : local.meta?.workspacePath || local.meta?.workspaceRoot || local.meta?.cwd,
       workspaceName: remote ? tab?.workspaceName : local.meta?.workspaceName,
       gitBranch: remote ? undefined : local.meta?.gitBranch,

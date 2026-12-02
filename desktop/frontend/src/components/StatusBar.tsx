@@ -240,7 +240,6 @@ export function StatusBar({
   turnRateBand?: string;
   cost?: number;
   currency?: string;
-  modelLabel?: string;
   labelStyle?: StatusBarLabelStyle;
   items?: readonly string[];
   workspacePath?: string;

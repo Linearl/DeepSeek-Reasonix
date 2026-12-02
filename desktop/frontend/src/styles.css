@@ -11982,35 +11982,10 @@ button.statusbar__mcp:focus-visible {
   color: var(--fg-faint);
   font-weight: 500;
 }
-.statusbar__dot {
-  width: 7px;
-  height: 7px;
-  border-radius: 50%;
-  background: var(--ok);
-  flex-shrink: 0;
-}
-.statusbar__dot--busy {
-  background: var(--accent);
-  animation: pulse 1.2s ease-in-out infinite;
-}
 @keyframes pulse {
   50% {
     opacity: 0.35;
   }
-}
-.stat--model {
-  flex: 0 1 132px;
-  max-width: 132px;
-  min-width: 0;
-}
-.statusbar__model {
-  display: block;
-  color: var(--fg-dim);
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-  min-width: 0;
-  font-family: inherit;
 }
 .statusbar__tooltip-stack {
   display: inline-flex;
@@ -12254,23 +12229,6 @@ button.statusbar__mcp:focus-visible {
   text-transform: uppercase;
   letter-spacing: 0.6px;
   color: var(--accent);
-}
-
-/* effort switcher: same status-bar affordance as the model switcher */
-.effortsw__trigger {
-  --wails-draggable: no-drag;
-  width: 100%;
-}
-.effortsw__trigger:disabled {
-  cursor: not-allowed;
-  opacity: 0.55;
-}
-.effortsw__trigger--explicit {
-  color: var(--accent);
-}
-.effortsw__menu {
-  min-width: 112px;
-  max-width: 160px;
 }
 
 /* ── approval modal ──────────────────────────────────────────────────────── */
@@ -34854,10 +34812,6 @@ button.statusbar__mcp:focus-visible {
   gap: 10px;
 }
 
-.statusbar__dot {
-  background: var(--accent-3, var(--ok));
-}
-
 .statusbar__balance,
 .statusbar__cost {
   color: var(--ok);
@@ -35973,22 +35927,8 @@ button.statusbar__mcp:focus-visible {
   margin: 0 8px;
 }
 
-:root[data-theme-style] .statusbar .stat--model {
-  flex-basis: auto;
-  max-width: min(150px, 22vw);
-}
-
 :root[data-theme-style] .statusbar .stat {
   gap: 5px;
-}
-
-:root[data-theme-style] .statusbar__dot {
-  background: var(--ok);
-}
-
-:root[data-theme-style] .statusbar__dot--busy {
-  background: var(--accent);
-  box-shadow: 0 0 0 4px var(--accent-soft);
 }
 
 :root[data-theme-style] .statusbar__cache b {

@@ -7543,7 +7543,6 @@ export default function App() {
             turnRateBand={state.turnRateBand}
             cost={state.sessionCost}
             currency={state.sessionCurrency}
-            modelLabel={state.meta?.label}
             labelStyle={statusBarStyle}
             items={statusBarItems}
             extensionStatuses={extensionStatusList}
