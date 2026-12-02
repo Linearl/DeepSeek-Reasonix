@@ -6,6 +6,9 @@ export interface SettingsView {
   defaultModel: string;
   /** Task 1042: reasoning-effort level assigned to the default model; "" = auto. */
   defaultEffort?: string;
+  /** tl1925 I4-1: wire-legal effort menu domain of the default model (config.EffortMenuDomain). */
+  defaultEffortLevels?: string[];
+  defaultEffortAliasFold?: boolean;
   /** Task 1053: per-model default effort levels, keyed by "provider/model" ref; missing/"" = auto. */
   modelEfforts?: Record<string, string>;
   plannerModel: string;

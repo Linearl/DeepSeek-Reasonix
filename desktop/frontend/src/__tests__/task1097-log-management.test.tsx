@@ -153,8 +153,8 @@ const paneIds = new Set<string>();
     "zh size label carries the 警告与错误 qualifier (逐字)");
   ok(zh.includes("\"settings.logManagement.foreverUnlimitedWarning\": \"⚠️ 当前设置为「永久 + 无限制」，警告与错误日志将持续累积，不自动清理。\""),
     "zh forever+unlimited warning copy is verbatim per spec");
-  ok(zh.includes("\"settings.logManagement.usage\": \"当前占用：{size} MB（{n} 个文件）\""),
-    "zh usage placeholder copy is verbatim per spec");
+  ok(zh.includes("\"settings.logManagement.usage\": \"当前占用：{size}（{n} 个文件）\""),
+    "zh usage placeholder copy delegates unit to formatBytes (tl1925)");
   ok(zh.includes("\"settings.logManagement.openDir\": \"打开日志目录\""),
     "zh open-directory button copy is verbatim per spec");
 }

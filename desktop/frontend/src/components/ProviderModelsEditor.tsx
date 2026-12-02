@@ -4,6 +4,8 @@ import type { ModelDetailsDraft } from "./ProviderModelDialog";
 import { Plus, Plug, RefreshCw, Search, SlidersHorizontal, Trash2 } from "lucide-react";
 
 import type { ProviderModelCapabilityView, ProviderModelOverrideView, ProviderView } from "../lib/types";
+import { formatTokens } from "../lib/format";
+import { formatModelNameOnly } from "../lib/modelRefLabel";
 import { applyModelDraft } from "../lib/providerModelDraft";
 import { providerVisionModelsForView } from "../lib/providerVisionCapability";
 import { ModelImageInputControl } from "./ModelImageInputControl";
@@ -117,10 +119,11 @@ export function ProviderModelsEditor({ provider, disabled, canFetch, onChange, o
         const override = overrides.find((item) => item.model === matchingModelKey(overrides.map((item) => item.model), model ?? ""));
         const result = tests[model];
         const modelEfforts = effortLevelsFor(model);
+        const modelDisplay = formatModelNameOnly(provider.name ? `${provider.name}/${model}` : model);
         return <div className="provider-model-row" key={model}>
-          <div className="provider-model-row__main"><span className="provider-model-row__name">{model}</span>
-            <span className="badge badge--neutral" title={t("providerUI.context")}>{override?.contextWindow ? override.contextWindow.toLocaleString() : t("providerUI.auto")}</span>
-            <span className="badge badge--neutral" title={t(override?.supportedEfforts?.length ? "settings.modelEffortLevelsCustom" : "settings.modelEffortLevelsInheritTitle")}>{modelEfforts.length ? modelEfforts.join("|") : t("providerUI.auto")}</span>
+          <div className="provider-model-row__main"><span className="provider-model-row__name" title={modelDisplay !== model ? model : undefined}>{modelDisplay}</span>
+            <span className="badge badge--neutral" title={t("providerUI.context")}>{override?.contextWindow ? formatTokens(override.contextWindow) : t("providerUI.auto")}</span>
+            <span className="badge badge--neutral" title={t(override?.supportedEfforts?.length ? "settings.modelEffortLevelsCustom" : modelEfforts.length ? "settings.modelEffortLevelsInheritTitle" : "settings.modelEffortLevelsNone")}>{modelEfforts.length ? modelEfforts.join(" | ") : t("settings.modelEffortLevelsUnset")}</span>
             <span className="badge badge--neutral">{t(vision.includes(model) ? "providerUI.image" : "providerUI.text")}</span>
             <button type="button" className="btn btn--small" aria-label={`${t("providerUI.test")} ${model}`} title={t("providerUI.test")} disabled={disabled || !canFetch || result?.busy} onClick={() => void test(model)}><Plug size={14} /></button>
             {/* tl 1104: 图标/tooltip 与上区 ProviderEditorModelPicker 对齐——

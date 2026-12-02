@@ -333,7 +333,7 @@ console.log("\ntask 442 — context gauge popup");
   const rowValue = (label: string) =>
     rows.find((row) => row.querySelector(".context-ring-popover__label")?.textContent === label)
       ?.querySelector(".context-ring-popover__value")?.textContent;
-  eq(rowValue(t("context.avgCacheHitRate")), "99.95%", "the session-wide average cache hit rate renders beside the per-turn one");
+  eq(rowValue(t("context.avgCacheHitRate")), "100.0%", "the session-wide average cache hit rate renders at 1 decimal place beside the per-turn one");
   eq(rowValue(t("status.cacheLabel")), "-", "the per-turn cache row stays, reading its own request (none yet)");
 
   await act(async () => { root.unmount(); });
@@ -392,10 +392,9 @@ console.log("\ntask 442 — context gauge popup");
     cards.find((card) => card.getAttribute("data-window") === win)?.querySelector(".context-quota__value")?.textContent;
   const cardResets = (win: string) =>
     cards.find((card) => card.getAttribute("data-window") === win)?.querySelector(".context-quota__resets")?.textContent;
-  eq(cardValue("rolling"), `${t("context.quotaRemaining")} 97%`, "the 5-hour window reports the remaining share (3% used)");
-  eq(cardValue("weekly"), `${t("context.quotaRemaining")} 4%`, "the weekly window reports the remaining share (96% used)");
-  eq(cardValue("monthly"), `${t("context.quotaRemaining")} 100%`, "an untouched monthly window reads 100%");
-  const rollingReset = cardResets("rolling") ?? "";
+  eq(cardValue("rolling"), `${t("context.quotaUsed")} 3%`, "the 5-hour window reports the used share aligned with sidebar/statusbar (tl1925)");
+  eq(cardValue("weekly"), `${t("context.quotaUsed")} 96%`, "the weekly window reports the used share (96% used)");
+  eq(cardValue("monthly"), `${t("context.quotaUsed")} 0%`, "an untouched monthly window reads 0% used");
   eq(
     rollingReset.startsWith(`${t("settings.opencodeGoUsage.resetsIn")} `)
       && /(3h 1[12]m|3小时1[12]分|3小時1[12]分)/.test(rollingReset),

@@ -5,7 +5,7 @@ import { useProviderT as useT } from "../lib/providerSettingsLocale";
 import { imageInputHardBlocked, imageInputState } from "../lib/providerImageInput";
 import { audioInputHardBlocked, audioInputState } from "../lib/providerAudioInput";
 import { videoInputHardBlocked, videoInputState } from "../lib/providerVideoInput";
-import { EFFORT_PRESETS } from "../lib/effortTiers";
+import { EFFORT_PRESETS, sortEffortLevels } from "../lib/effortTiers";
 import { ModalCloseButton } from "./ModalCloseButton";
 import type { ProviderModelCapabilityView } from "../lib/types";
 import { modelDraftError } from "../lib/providerModelDraft";
@@ -80,7 +80,7 @@ export default function ProviderModelDialog({ initial, candidates, contextDefaul
               <button key={level} type="button" aria-selected={efforts.includes(level)}
                 className={`provider-add-segmented__item${efforts.includes(level) ? " provider-add-segmented__item--active" : ""}`}
                 disabled={busy}
-                onClick={() => setEfforts((prev) => prev.includes(level) ? prev.filter((item) => item !== level) : [...prev, level])}>
+                onClick={() => setEfforts((prev) => sortEffortLevels(prev.includes(level) ? prev.filter((item) => item !== level) : [...prev, level], { excludeAuto: true }))}>
                 {level}
               </button>
             ))}
@@ -92,7 +92,7 @@ export default function ProviderModelDialog({ initial, candidates, contextDefaul
             </label>
           ))}
           <input className="mem-input" placeholder={t("settings.supportedEffortsCustomPlaceholder")} disabled={busy}
-            onKeyDown={(e) => { if (e.key === "Enter") { e.preventDefault(); const normalized = e.currentTarget.value.toLowerCase().trim(); if (normalized && normalized !== "auto" && !efforts.includes(normalized)) setEfforts((prev) => [...prev, normalized]); e.currentTarget.value = ""; } }} />
+            onKeyDown={(e) => { if (e.key === "Enter") { e.preventDefault(); const normalized = e.currentTarget.value.toLowerCase().trim(); if (normalized && normalized !== "auto" && !efforts.includes(normalized)) setEfforts((prev) => sortEffortLevels([...prev, normalized], { excludeAuto: true })); e.currentTarget.value = ""; } }} />
           <small>{efforts.length ? t("settings.modelEffortLevelsCustom") : connectionEfforts?.length ? t("settings.modelEffortLevelsInherit", { levels: connectionEfforts.join(" | ") }) : t("settings.modelEffortLevelsNone")}</small>
         </section>
         <aside><h3>{t("settings.modelDialog.capabilities")}</h3>

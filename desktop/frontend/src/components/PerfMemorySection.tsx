@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useState } from "react";
 
 import { app, type HeapBreakdownView, type PerfTimeSeriesView } from "../lib/bridge";
-import { formatBytes } from "../lib/format";
+import { formatBytes, formatBytesInUnit, pickBytesUnit } from "../lib/format";
 import { useT } from "../lib/i18n";
 import { SettingsOptions } from "./SettingsOptions";
 
@@ -70,7 +70,7 @@ function pieArc(startPercent: number, endPercent: number): string {
  */
 export function PerfMemorySection({ busy, apply }: { busy: boolean; apply: ApplyFn }) {
   const t = useT();
-  const [windowMinutes, setWindowMinutes] = useState(180);
+  const [windowMinutes, setWindowMinutes] = useState(60);
   const [series, setSeries] = useState<PerfTimeSeriesView | null>(null);
   const [breakdown, setBreakdown] = useState<HeapBreakdownView | null>(null);
   const [exportPath, setExportPath] = useState("");
@@ -115,6 +115,13 @@ export function PerfMemorySection({ busy, apply }: { busy: boolean; apply: Apply
   const wsValues = (series?.points ?? []).map((point) => point.workingSetMb);
   const wsMin = wsValues.length ? Math.min(...wsValues) : 0;
   const wsMax = wsValues.length ? Math.max(...wsValues) : 0;
+  const wsMaxBytes = wsMax * 1024 * 1024;
+  const wsMidBytes = ((wsMax + wsMin) / 2) * 1024 * 1024;
+  const wsMinBytes = wsMin * 1024 * 1024;
+  const wsUnit = pickBytesUnit(Math.max(wsMaxBytes, 1024 * 1024));
+  const wsMaxLabel = formatBytesInUnit(wsMaxBytes, wsUnit);
+  const wsMidLabel = formatBytesInUnit(wsMidBytes, wsUnit);
+  const wsMinLabel = formatBytesInUnit(wsMinBytes, wsUnit);
   const categories = (breakdown?.categories ?? []).filter((category) => category.bytes > 0);
 
   return (
@@ -154,9 +161,9 @@ export function PerfMemorySection({ busy, apply }: { busy: boolean; apply: Apply
                   before this, the series had only the min/max footer note and
                   no way to read an arbitrary point. */}
               <div className="perf-memory-section__yaxis" aria-hidden="true">
-                <span>{`${wsMax.toFixed(1)} MB`}</span>
-                <span>{((wsMax + wsMin) / 2).toFixed(1)}</span>
-                <span>{wsMin.toFixed(1)}</span>
+                <span>{wsMaxLabel}</span>
+                <span>{wsMidLabel}</span>
+                <span>{wsMinLabel}</span>
               </div>
               <svg className="perf-memory-section__chart" viewBox="0 0 600 120" preserveAspectRatio="none" role="img" aria-label={t("settings.perfMonitor.chartTitle")}>
                 <line className="perf-memory-section__grid" x1="0" y1="6" x2="600" y2="6" vectorEffect="non-scaling-stroke" />
@@ -171,9 +178,9 @@ export function PerfMemorySection({ busy, apply }: { busy: boolean; apply: Apply
               </svg>
             </div>
             <div className="perf-memory-section__axis">
-              <span>{`max ${wsMax.toFixed(1)} MB`}</span>
+              <span>{`max ${wsMaxLabel}`}</span>
               <span>{`${series.points.length} × ${series.intervalSeconds}s`}</span>
-              <span>{`min ${wsMin.toFixed(1)} MB`}</span>
+              <span>{`min ${wsMinLabel}`}</span>
             </div>
           </>
         )}
@@ -209,7 +216,7 @@ export function PerfMemorySection({ busy, apply }: { busy: boolean; apply: Apply
                   const end = index === categories.length - 1 ? 100 : (cursor / total) * 100;
                   return (
                     <path key={category.key} d={pieArc(start, end)} fill={CATEGORY_COLORS[category.key] ?? "var(--fg-dim)"} stroke="var(--bg-elev)" strokeWidth={1}>
-                      <title>{`${category.name} ${category.percent}%`}</title>
+                      <title>{`${category.name} ${category.percent.toFixed(1)}%`}</title>
                     </path>
                   );
                 });
@@ -222,7 +229,7 @@ export function PerfMemorySection({ busy, apply }: { busy: boolean; apply: Apply
                   <span className="perf-memory-section__legend-name">
                     {t(`settings.perfHeap.cat.${category.key as HeapCatKey}`)}
                   </span>
-                  <span className="perf-memory-section__legend-value">{`${category.percent}% · ${formatBytes(category.bytes)}`}</span>
+                  <span className="perf-memory-section__legend-value">{`${category.percent.toFixed(1)}% · ${formatBytes(category.bytes)}`}</span>
                 </li>
               ))}
             </ul>

@@ -36,6 +36,8 @@ import { BashJobOutputDetail } from "./BashJobOutputDetail";
 import { SubagentMailComposer } from "./SubagentMailComposer";
 import { t as defaultT, useT, type DictKey, type Translator } from "../lib/i18n";
 import { formatDurationLabel } from "../lib/durationFormat";
+import { useT, type DictKey } from "../lib/i18n";
+import { formatModelRefFull } from "../lib/modelRefLabel";
 import { historyMessagesToItems } from "../lib/useController";
 import { hasJobTwin } from "../lib/subagentDirectory";
 import {
@@ -600,7 +602,7 @@ export function CapsuleIndicator({
   const endedRows = ended.map((view) => {
     const statusKey = endedCapsuleStatusKey(view.status);
     const statusLabel = statusKey ? t(statusKey) : view.status;
-    const metaBits = [statusLabel, view.model, capsuleTimeLabel(view.createdAt)].filter(Boolean);
+    const metaBits = [statusLabel, view.model ? formatModelRefFull(view.model) : "", capsuleTimeLabel(view.createdAt)].filter(Boolean);
     return (
       <div
         className="capsule-panel__row capsule-panel__row--ended"
@@ -686,7 +688,7 @@ export function CapsuleIndicator({
           {nested && <span className="capsule-panel__sub-badge">{t("workflowPanel.kind.subagent")}</span>}
           <span className="capsule-panel__copy">
             <strong>{view.description || view.name || view.kind || view.ref}</strong>
-            <small>{[t("subagent.phase.running"), view.model, capsuleTimeLabel(view.createdAt)].filter(Boolean).join(" · ")}</small>
+            <small>{[t("subagent.phase.running"), view.model ? formatModelRefFull(view.model) : "", capsuleTimeLabel(view.createdAt)].filter(Boolean).join(" · ")}</small>
           </span>
         {view.pendingMail > 0 && (
           <span className="capsule-panel__mail-badge" title={t("composer.capsuleMailPending", { n: view.pendingMail })}>

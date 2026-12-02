@@ -334,6 +334,7 @@ export interface ResourceSubagentRow {
 export interface ResourceSnapshotView {
   ts: string;
   uptimeSeconds: number;
+  memoryMetric?: string;
   main: ResourceProcessRow;
   children: ResourceProcessRow[];
   runtime: ResourceRuntimeMemory;
@@ -3949,6 +3950,8 @@ function makeMockApp(): AppBindings {
   const settings: SettingsView = {
     modelSettingsFingerprint: "mock-model-settings-0",
     defaultModel: "deepseek",
+    defaultEffortLevels: ["auto", "disabled", "low", "high", "max"],
+    defaultEffortAliasFold: false,
     plannerModel: "",
     guardianModel: "",
     // tl1741：autopilot 偏好随撤开关退役（fixture 不再携带）。
@@ -4748,7 +4751,12 @@ function makeMockApp(): AppBindings {
     const byModel = mockModelCatalog.find((model) => model.model === trimmed);
     return byModel?.ref ?? trimmed;
   };
-  const mockModelLabel = (ref: string): string => mockModelCatalog.find((model) => model.ref === mockModelRef(ref))?.model ?? ref.split("/").pop() ?? ref;
+  const mockModelLabel = (ref: string): string => {
+    const found = mockModelCatalog.find((model) => model.ref === mockModelRef(ref))?.model;
+    if (found) return found;
+    const slash = ref.indexOf("/");
+    return slash > 0 ? ref.slice(slash + 1) : ref;
+  };
   const mockTabModelRef = (tab?: TabMeta): string => mockModelRef(tab?.label ?? "");
   let mockTerminalSessions: TerminalSessionView[] = [];
   const mockTerminalOutput = new Map<string, string>();

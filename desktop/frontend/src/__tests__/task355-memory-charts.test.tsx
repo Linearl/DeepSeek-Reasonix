@@ -26,10 +26,11 @@ const css = read("../components/PerfMemorySection.css");
 
 console.log("\ntask 355 memory charts: Y axis + unclipped pie");
 
-// ② Y axis: max/mid/min MB ticks beside the curve.
+// ② Y axis: max/mid/min ticks beside the curve (adaptive MB/GB via formatBytesInUnit, tl1925).
 ok(section.includes("perf-memory-section__yaxis"), "Y axis column renders beside the chart");
-ok(section.includes("`${wsMax.toFixed(1)} MB`") && section.includes("{wsMin.toFixed(1)}"), "Y ticks read the series max/min in MB (2-3 ticks)");
+ok(section.includes("wsMaxLabel") && section.includes("wsMidLabel") && section.includes("wsMinLabel"), "Y ticks render formatted max/mid/min labels with unit");
 ok(section.includes("((wsMax + wsMin) / 2)"), "mid tick = (max+min)/2 so at least three gradations exist");
+ok(section.includes("pickBytesUnit") && section.includes("formatBytesInUnit"), "Y axis scales automatically between MB and GB via lib/format");
 ok(section.includes("perf-memory-section__chart-row"), "Chart and Y axis share one row (grid layout)");
 ok(css.includes(".perf-memory-section__chart-row") && css.includes("grid-template-columns: auto minmax(0, 1fr)"), "Row is a grid that cannot squash the curve (minmax(0,1fr))");
 ok(css.includes(".perf-memory-section__yaxis") && css.includes("font-variant-numeric: tabular-nums"), "Y axis styled with tabular numerals");

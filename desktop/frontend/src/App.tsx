@@ -251,6 +251,8 @@ import {
 } from "./lib/types";
 // tl1797：tab 悬停卡片补充数据 resolver 的树查找与载荷类型。
 import { findProjectNodeForTab, type TabHoverExtra } from "./lib/tabHoverCard";
+import { foldEffortCurrent } from "./lib/effortTiers";
+import { registerModelRefLabels } from "./lib/modelRefLabel";
 import { useComposerProfileStore } from "./app-runtime/composerProfileStore";
 import { useTabOrderSync } from "./app-runtime/tabOrderSync";
 import { useSidebarHoverBehavior } from "./app-runtime/useSidebarHoverBehavior";
@@ -5255,7 +5257,8 @@ export default function App() {
     const effort = tab.id === activeTabId ? state.effort : undefined;
     let effortLabel: string | undefined;
     if (effort?.supported) {
-      const current = effort.current || "auto";
+      const rawLevels = effort.options ? effort.options.map((option) => option.id) : (effort.levels ?? []);
+      const current = foldEffortCurrent(rawLevels, effort.current || "auto", Boolean(effort.aliasFold));
       effortLabel = current === "auto"
         ? t("common.auto")
         : effort.options?.find((option) => option.id === current)?.name || current;
@@ -5267,7 +5270,7 @@ export default function App() {
       metaModel: node?.metaModel ?? undefined,
       effortLabel,
       context: context && context.window > 0
-        ? { used: context.used, window: context.window, compactRatio: context.compactRatio }
+        ? { used: context.used, window: context.window, compactRatio: context.compactRatio, maintenance: context.maintenance }
         : undefined,
       sessionCost: context?.sessionCost,
       sessionCurrency: context?.sessionCurrency,
@@ -5276,6 +5279,24 @@ export default function App() {
       estimated: context?.estimated,
     };
   }, [activeTabId, state.effort, t]);
+
+  // tl1925 I3-5: pre-warm the model display-name registry on startup and on
+  // catalog changes so ProjectTree / TabBar / Settings / UsageStats resolve
+  // connection and per-model display names even before ModelSwitcher mounts.
+  useEffect(() => {
+    let alive = true;
+    const warm = () => {
+      void app.Models?.().then((list) => {
+        if (alive) registerModelRefLabels(asArray(list));
+      }).catch(() => {});
+    };
+    warm();
+    window.addEventListener("reasonix:model-catalog-changed", warm);
+    return () => {
+      alive = false;
+      window.removeEventListener("reasonix:model-catalog-changed", warm);
+    };
+  }, []);
 
 
   const handleNewTabInWorkspace = useCallback(async (hint: LastSessionWorkspaceInfo) => {

@@ -4,7 +4,7 @@ import { Brain, Check, ChevronDown, Cpu, Search, Settings } from "lucide-react";
 import { asArray } from "../lib/array";
 import { app } from "../lib/bridge";
 import { useT } from "../lib/i18n";
-import { modelRefDisplayLabel, registerModelRefLabels } from "../lib/modelRefLabel";
+import { formatModelCompactTrigger, formatModelNameOnly, formatModelTriggerTooltip, registerModelRefLabels } from "../lib/modelRefLabel";
 import { providerDefaultLabel } from "../lib/providerLabel";
 import type { ModelInfo } from "../lib/types";
 import { AnchoredPopover } from "./AnchoredPopover";
@@ -124,15 +124,14 @@ export function ModelSwitcher({
       }));
   }, [filtered, t]);
 
-  const currentProvider = useMemo(() => {
-    const cur = models.find((m) => m.current) ?? models.find((m) => m.model === label || m.ref === label);
-    return cur ? (cur.providerLabel?.trim() || providerDefaultLabel(cur.provider)) : null;
-  }, [label, models, t]);
-  // tl1547 (A1/A3): the trigger used to render the raw routing ref; it now
-  // shows the display form (connection label / model display name) while the
-  // matching logic below keeps comparing the raw value.
-  const triggerModelLabel = modelRefDisplayLabel(label);
-  const triggerLabel = [triggerModelLabel, currentProvider, detailLabel].filter(Boolean).join(" · ");
+  const currentModel = useMemo(() => {
+    return models.find((m) => m.current) ?? models.find((m) => m.model === label || m.ref === label) ?? null;
+  }, [label, models]);
+  // tl1925 C3: resolve per-model displayName via currentModel/registry even
+  // when Go sends bare entry.Model, disambiguate only on multi-connection
+  // collision, and never duplicate the connection label in the tooltip.
+  const triggerModelLabel = formatModelCompactTrigger(label, { currentModel, catalog: models });
+  const triggerLabel = formatModelTriggerTooltip(label, { currentModel, detailLabel });
 
   const pick = (model: ModelInfo) => {
     setOpen(false);
@@ -234,9 +233,8 @@ export function ModelSwitcher({
                   onClick={() => pick(m)}
                 >
                   <span className="modelsw__copy">
-                    {/* tl1547 (A3): the per-model display name the backend
-                        already provides wins over the bare model id. */}
-                    <span className="modelsw__model">{m.displayName?.trim() || m.model}</span>
+                    {/* tl1547 (A3) / tl1925 (C2): grouped short name form. */}
+                    <span className="modelsw__model">{formatModelNameOnly(m.ref || m.model, m.displayName)}</span>
                   </span>
                   {m.contextWindow ? <span className="badge badge--neutral">{formatTokens(m.contextWindow)}</span> : null}
                   {m.vision && <span className="badge badge--neutral">{t("providerUI.image")}</span>}

@@ -136,3 +136,8 @@ func linuxSystemUptime() float64 {
 	}
 	return uptime
 }
+
+// processMemoryMetric identifies the Linux /proc counter read by this platform.
+func processMemoryMetric() string {
+	return "rss"
+}

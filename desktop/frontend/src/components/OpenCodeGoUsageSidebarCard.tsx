@@ -230,14 +230,17 @@ export function OpenCodeGoUsageSidebarCard({ tabId }: { tabId?: string }) {
             // falls back to a literal so the Translator's key type stays
             // satisfied (same rule as the settings detail card).
             const labelKey = (WINDOW_LABEL_KEY[tier.window] ?? "settings.opencodeGoUsage.window.monthly") as DictKey;
+            const hasPercent = typeof tier.percent === "number" && Number.isFinite(tier.percent);
+            const usedPct = hasPercent ? Math.max(0, Math.round(tier.percent as number)) : null;
+            const barPct = hasPercent ? Math.max(0, Math.min(100, tier.percent as number)) : 0;
             return (
               <div key={tier.window} className="plan-usage__row" data-window={tier.window}>
                 <div className="plan-usage__row-head">
                   <span className="plan-usage__window">{t(labelKey)}</span>
-                  <strong>{Math.round(tier.percent ?? 0)}%</strong>
+                  <strong>{usedPct === null ? "—" : `${usedPct}%`}</strong>
                 </div>
                 <div className="plan-usage__track" aria-hidden="true">
-                  <span className="plan-usage__fill" style={{ width: `${Math.max(0, Math.min(100, tier.percent ?? 0))}%` }} />
+                  <span className="plan-usage__fill" style={{ width: `${barPct}%` }} />
                 </div>
                 <span className="plan-usage__reset">
                   {/* tick participates so the interval re-render refreshes this line */}

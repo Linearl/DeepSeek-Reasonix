@@ -654,7 +654,9 @@ export const CHECKS = [
   // 任务549 content_edit rewind 触发者字段锚随 save_dag_plan.go 整删退役（DAG 写路径慢车道退役：tl1227 链裁决，tl1280① b69c9d53c 删核心 10 文件）；失效观测/重建面由 549 preflight 两锚继续把守。
   { feature: "任务549 面板失效标注（后端字段；742 波 gofmt 对齐后三空格形态）", file: "internal/agent/context_status.go", patterns: ["ProjectionValid   bool"] },
   { feature: "任务549 桌面桥接 projectionValid", file: "desktop/context_maintenance.go", patterns: ["json:\"projectionValid\""] },
-  { feature: "任务549 面板主读数 projected+失效徽标", file: "desktop/frontend/src/components/ContextPanel.tsx", patterns: ["context-panel__projection-stale", "context?.maintenance?.projectedTokens ?? 0"] },
+  // 任务549 锚换代（tl1925 随件）：projectedTokens 读取上提进共享纯函数 resolveContextDisplayMetrics（lib/contextPanelUtils.ts），四面共用；面板仍守失效徽标与单源接入。
+  { feature: "任务549 面板主读数 projected+失效徽标（tl1925 换代至共享单源）", file: "desktop/frontend/src/components/ContextPanel.tsx", patterns: ["context-panel__projection-stale", "resolveContextDisplayMetrics(context, info)"] },
+  { feature: "任务549 共享 projectedTokens 单源实现（tl1925 拆分承接）", file: "desktop/frontend/src/lib/contextPanelUtils.ts", patterns: ["export function resolveContextDisplayMetrics", "context?.maintenance?.projectedTokens ?? 0"] },
   { feature: "任务549 失效标注三语文案", file: "desktop/frontend/src/locales/zh.ts", patterns: ["context.projectionInvalid", "context.projectionInvalidTitle"] },
   // ── 任务 545：会话 cwd 跟随会话（2026-10-06）────────────────────
   // 共享解析（546 同源）+ 实验开关（默认关，渲染表防静默丢）+ CLI/serve 两处接线。
@@ -1645,6 +1647,14 @@ export const CHECKS = [
   { feature: "tl1837 归档白名单补登 compactmetrics（转正先归档后换位）", file: "internal/agent/session_selfheal.go", patterns: ["strings.TrimPrefix(store.SessionCompactMetricsLogSuffix, \".\")"] },
   { feature: "tl1837 sidecarsweep 形态表接 compactmetrics（孤儿扫描面）", file: "internal/sidecarsweep/classify.go", patterns: ["compact-metrics-log"] },
   { feature: "tl1837 指标写点（fold done+buckets 落侧车；计划/拒绝/失败同族）", file: "internal/agent/compact_install.go", patterns: ["foldDoneMetricsRecord(in.trigger, tele, in.sourceTokens,", "recordCompactMetrics"] },
+
+  // ── tl1925 资源单位与模型显示选项 A+C 收口（四族唯一真相源 + 静态防回退门禁）──
+  { feature: "tl1925 字节单位唯一真相源与固定刻度辅助", file: "desktop/frontend/src/lib/format.ts", patterns: ["export function formatBytes(", "export function pickBytesUnit(", "export function formatBytesInUnit("] },
+  { feature: "tl1925 进程表 WS/RSS 平台口径与合计行", file: "desktop/frontend/src/components/ResourcePanel.tsx", patterns: ["resourcePanel.col.memoryWs", "resourcePanel.col.memoryRss", "res-row-total"] },
+  { feature: "tl1925 上下文/64KB 同量纲刻度/缓存1位80-60 单源", file: "desktop/frontend/src/lib/contextPanelUtils.ts", patterns: ["export function resolveContextDisplayMetrics(", "export function cacheHitPercentTone(", "if (pct >= 60) return \"notice\""] },
+  { feature: "tl1925 模型名三档 API（多斜杠保护+触发钮消歧）", file: "desktop/frontend/src/lib/modelRefLabel.ts", patterns: ["export function parseModelRef(", "export function formatModelRefFull(", "export function formatModelNameOnly(", "export function formatModelCompactTrigger("] },
+  { feature: "tl1925 设置页默认模型 effort 走 EffortMenuDomain", file: "desktop/app_effort.go", patterns: ["func desktopDefaultModelEffortDomain(", "config.EffortMenuDomain(entry)"] },
+  { feature: "tl1925 选项 C 显示一致性防回退门禁接线", file: "desktop/frontend/scripts/check-all-parallel.mjs", patterns: ["check:display-consistency", "scripts/check-display-consistency.mjs"] },
 
 ];
 

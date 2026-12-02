@@ -10,6 +10,7 @@
     "check:bridge-tags": "node ../../scripts/check-bridge-json-tags.mjs ../..",
     "check:bundle": "node scripts/check-bundle-budget.mjs",
     "check:comment-leak": "node scripts/check-comment-leak.mjs",
+    "check:display-consistency": "node scripts/check-display-consistency.mjs",
     "check:color-ratchet": "node scripts/check-css-color-ratchet.mjs",
     "check:reachability-freeze": "node scripts/check-reachability-freeze.mjs",
     "check:swatch-sync": "node scripts/check-theme-swatch-sync.mjs",

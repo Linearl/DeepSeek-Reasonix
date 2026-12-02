@@ -212,7 +212,7 @@ console.log("\nring turn cache single source (tl1730)");
   installContextPanelMock(async () => contextPanelInfo({ cacheHitTokens: 100, cacheMissTokens: 900 }));
   const handle = await renderRing({ cacheHitTokens: 800, cacheMissTokens: 200 });
   await openPopover();
-  eq(turnCacheRateRow(), "80.00%", "the displayed rate is byte-identical to the event pair (800/200)");
+  eq(turnCacheRateRow(), "80.0%", "the displayed rate is byte-identical to the event pair (800/200)");
   await act(async () => { handle.root.unmount(); });
   dom.window.close();
 }
@@ -238,7 +238,7 @@ console.log("\nring turn cache single source (tl1730)");
   // 改前（per-field ??）会拼成 800/(800+900) ≈ 47.06%。
   const handle = await renderRing({ cacheHitTokens: 800 });
   await openPopover();
-  eq(turnCacheRateRow(), "100.00%", "a partial live pair never mixes with snapshot values inside one rate");
+  eq(turnCacheRateRow(), "100.0%", "a partial live pair never mixes with snapshot values inside one rate");
   await act(async () => { handle.root.unmount(); });
   dom.window.close();
 }
@@ -257,7 +257,7 @@ console.log("\nring turn cache single source (tl1730)");
   try {
     const handle = await renderRing({ cacheHitTokens: 800, cacheMissTokens: 200 });
     await openPopover();
-    eq(turnCacheRateRow(), "80.00%", "under divergence the display still shows the event pair");
+    eq(turnCacheRateRow(), "80.0%", "under divergence the display still shows the event pair");
     ok(warnCalls.some((line) => line.includes("authority/shadow mismatch")), "the structured divergence warning fired");
     await act(async () => { handle.root.unmount(); });
   } finally {
@@ -278,7 +278,7 @@ console.log("\nring turn cache single source (tl1730)");
   try {
     const handle = await renderRing({ cacheHitTokens: 800, cacheMissTokens: 200 });
     await openPopover();
-    eq(turnCacheRateRow(), "80.00%", "agreement keeps the event-pair rate on screen");
+    eq(turnCacheRateRow(), "80.0%", "agreement keeps the event-pair rate on screen");
     eq(warnCalls.length, 0, "no divergence warning when the clocks agree");
     await act(async () => { handle.root.unmount(); });
   } finally {

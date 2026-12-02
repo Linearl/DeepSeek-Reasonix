@@ -1,3 +1,4 @@
+import { sortEffortLevels } from "./effortTiers";
 import { matchingModelKey } from "./providerImageInput";
 import type { ProviderModelOverrideView } from "./types";
 
@@ -59,7 +60,7 @@ export function applyModelDraft(overrides: ProviderModelOverrideView[], draft: M
  *  The model dialog has no default-effort picker of its own — that lives on
  *  the model settings effort rows (task 1053). */
 export function normalizedEffortSelection(efforts: string[], previousDefault = ""): { supportedEfforts: string[]; defaultEffort: string } {
-  const supportedEfforts = efforts.map((level) => level.toLowerCase().trim()).filter((level) => level && level !== "auto");
+  const supportedEfforts = sortEffortLevels(efforts, { excludeAuto: true });
   if (supportedEfforts.length === 0) return { supportedEfforts, defaultEffort: previousDefault };
   const storedDefault = previousDefault.trim();
   let defaultEffort = "";

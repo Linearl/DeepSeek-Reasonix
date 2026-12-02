@@ -88,7 +88,7 @@ const DEEPSEEK_DOMAIN = ["auto", "disabled", "low", "high", "max"];
     subagentEffortAliasFold: true,
     subagentEffortApplies: true,
   });
-  const trigger = await openSelect(["Subagent reasoning effort", "子代理推理强度"]);
+  const trigger = await openSelect(["Subagent reasoning effort", "子代理推理力度"]);
   const values = optionValues();
   assert.deepEqual(values, ["", "none", "low", "medium", "high"],
     "MiMo domain folds to the four honest tiers (no max/xhigh/ultra/minimal)");
@@ -104,7 +104,7 @@ const DEEPSEEK_DOMAIN = ["auto", "disabled", "low", "high", "max"];
     subagentEffortAliasFold: false,
     subagentEffortApplies: true,
   });
-  const trigger = await openSelect(["Subagent reasoning effort", "子代理推理强度"]);
+  const trigger = await openSelect(["Subagent reasoning effort", "子代理推理力度"]);
   assert.deepEqual(optionValues(), ["", "disabled", "low", "high", "max"],
     "an honest max set passes through verbatim with auto first");
   ok(true, "deepseek-shaped domain keeps max selectable");
@@ -120,7 +120,7 @@ const DEEPSEEK_DOMAIN = ["auto", "disabled", "low", "high", "max"];
     subagentEffortAliasFold: false,
     subagentEffortApplies: false,
   });
-  const trigger = await openSelect(["Subagent reasoning effort", "子代理推理强度"]);
+  const trigger = await openSelect(["Subagent reasoning effort", "子代理推理力度"]);
   const values = optionValues();
   ok(values.includes("max"), "the saved-but-dropped level stays visible as a disabled option");
   const disabledOption = Array.from(document.querySelectorAll<HTMLElement>('[role="option"]'))
@@ -141,7 +141,7 @@ const DEEPSEEK_DOMAIN = ["auto", "disabled", "low", "high", "max"];
     subagentEffortAliasFold: true,
     subagentEffortApplies: true,
   });
-  let trigger = await openSelect(["Subagent reasoning effort", "子代理推理强度"]);
+  let trigger = await openSelect(["Subagent reasoning effort", "子代理推理力度"]);
   assert.deepEqual(optionValues(), ["", "none", "low", "medium", "high"], "before the switch the menu matches the main model's domain");
   await closeSelect(trigger);
   // apply() reloads the SettingsView after every save; the next view carries
@@ -152,7 +152,7 @@ const DEEPSEEK_DOMAIN = ["auto", "disabled", "low", "high", "max"];
     subagentEffortAliasFold: false,
     subagentEffortApplies: true,
   });
-  trigger = await openSelect(["Subagent reasoning effort", "子代理推理强度"]);
+  trigger = await openSelect(["Subagent reasoning effort", "子代理推理力度"]);
   assert.deepEqual(optionValues(), ["", "disabled", "low", "high", "max"], "after the switch the menu matches the new model's domain");
   ok(true, "switching the main model updates the subagent effort menu");
   await closeSelect(trigger);
@@ -167,7 +167,7 @@ const DEEPSEEK_DOMAIN = ["auto", "disabled", "low", "high", "max"];
     subagentEffortAliasFold: true,
     subagentEffortApplies: true,
   });
-  const trigger = await openSelect(["Subagent reasoning effort", "子代理推理强度"]);
+  const trigger = await openSelect(["Subagent reasoning effort", "子代理推理力度"]);
   const selected = Array.from(document.querySelectorAll<HTMLElement>('[role="option"]'))
     .find((option) => option.getAttribute("aria-selected") === "true" || option.dataset.selected === "true");
   ok((selected?.dataset.value ?? "") === "" || (trigger.textContent ?? "").includes("auto"),
@@ -215,7 +215,7 @@ const DEEPSEEK_DOMAIN = ["auto", "disabled", "low", "high", "max"];
     </LocaleProvider>,
   ));
   await waitFor("skills list", () => Boolean(document.querySelector(".subagents-effort-picker")));
-  const rowTrigger = await openSelect(["explore: Reasoning effort", "explore: 推理强度"]);
+  const rowTrigger = await openSelect(["explore: Reasoning effort", "explore: 推理力度"]);
   assert.deepEqual(optionValues(), ["", "none", "low", "medium", "high"],
     "the builtin row's picker renders the SkillView domain folded");
   ok(true, "row picker matches the effective model's domain");
@@ -230,7 +230,7 @@ const DEEPSEEK_DOMAIN = ["auto", "disabled", "low", "high", "max"];
     await waitFor("profile form", () => Boolean(document.querySelector(".prov-card--edit")));
     await waitFor("inherit-chain domain query", () => domainRequests.includes(""));
     const formTrigger = Array.from(document.querySelectorAll<HTMLButtonElement>("button"))
-      .find((button) => (button.getAttribute("aria-label") ?? "").includes("Subagent effort") || (button.textContent ?? "").trim() === "auto (provider default)");
+      .find((button) => (button.getAttribute("aria-label") ?? "").includes("Subagent reasoning effort") || (button.textContent ?? "").trim() === "Inherit default (provider default)");
     assert.ok(formTrigger, "the form's effort select renders");
     await act(async () => formTrigger.click());
     await act(async () => new Promise((r) => setTimeout(r, 0)));
@@ -279,7 +279,7 @@ const DEEPSEEK_DOMAIN = ["auto", "disabled", "low", "high", "max"];
     </LocaleProvider>,
   ));
   await waitFor("fallback skills list", () => Boolean(Array.from(document.querySelectorAll("button")).find((button) => (button.getAttribute("aria-label") ?? "").startsWith("fallback:"))));
-  const rowTrigger = await openSelect(["fallback: Reasoning effort", "fallback: 推理强度"]);
+  const rowTrigger = await openSelect(["fallback: Reasoning effort", "fallback: 推理力度"]);
   assert.deepEqual(optionValues(), ["", "none", "minimal", "low", "medium", "high", "xhigh", "max"],
     "the no-domain fallback offers the seven union presets (tl1538)");
   const selected = Array.from(document.querySelectorAll<HTMLElement>('[role="option"]'))

@@ -8,12 +8,13 @@
 
 import type { Translator } from "./i18n";
 import { resolveSessionCostReadout } from "./costReadout";
+import { resolveContextDisplayMetrics } from "./contextPanelUtils";
 import { formatDurationLabel, formatRelativeAgeLabel } from "./durationFormat";
 import { formatTokens } from "./format";
 import { modelRefDisplayLabel } from "./modelRefLabel";
 import { sessionModelHover } from "./sessionModelHover";
 import { normalizeCollaborationMode, normalizeMode, normalizeToolApprovalMode } from "./types";
-import type { CostQuote, ProjectNode, TabMeta } from "./types";
+import type { ContextInfo, CostQuote, ProjectNode, TabMeta } from "./types";
 
 /** tl1797 数据源核对表（逐字段 file:line 见实施报告）：
  *  - TabMeta 直读（desktop/tab_meta.go）：标题/工作区/分支/running/turnStartedAt/
@@ -33,7 +34,7 @@ export interface TabHoverExtra {
   /** 仅活跃会话：useController state.effort 的展示名（预格式化）。 */
   effortLabel?: string;
   /** ContextUsageForTab 快照（context_maintenance.go:13-18）。 */
-  context?: { used: number; window: number; compactRatio?: number };
+  context?: { used: number; window: number; compactRatio?: number; maintenance?: ContextInfo["maintenance"] };
   sessionCost?: number;
   sessionCurrency?: string;
   sessionCostQuote?: CostQuote;
@@ -141,18 +142,21 @@ function consumptionFace(extra: TabHoverExtra | undefined, t: Translator, locale
   const rows: TabHoverCardRow[] = [];
   const ctx = extra?.context;
   if (ctx && ctx.window > 0) {
-    const usagePct = Math.min(100, Math.max(0, Math.round((ctx.used / ctx.window) * 100)));
-    const compactPct = ctx.compactRatio && ctx.compactRatio > 0 ? Math.round(ctx.compactRatio * 100) : null;
-    // StatusBar.tsx:278 同口径：compactRatio 为 0-1 分数。
+    // tl1925 B1: 共用唯一真相源 resolveContextDisplayMetrics（projectedTokens +
+    // tl1656 canonicalOverride + contextWindowPercentages 不截顶 >100% +
+    // triggerTokens 权威距压缩余量），消除与右栏/圆环/状态栏的三路分裂。
+    const metrics = resolveContextDisplayMetrics(ctx);
+    const usagePct = metrics.rawUsagePct;
+    const compactPct = ctx.compactRatio && ctx.compactRatio > 0 ? metrics.compactPct : null;
     const value = compactPct != null
       ? t("tabBar.hoverCard.contextWithHeadroom", {
-          used: formatTokens(ctx.used),
-          window: formatTokens(ctx.window),
+          used: formatTokens(metrics.displayUsedTokens),
+          window: formatTokens(metrics.windowTokens),
           pct: usagePct,
-          headroom: formatTokens(Math.max(0, Math.round(ctx.window * (compactPct / 100)) - ctx.used)),
+          headroom: formatTokens(metrics.tokensUntilCompact),
           compactPct,
         })
-      : t("tabBar.hoverCard.context", { used: formatTokens(ctx.used), window: formatTokens(ctx.window), pct: usagePct });
+      : t("tabBar.hoverCard.context", { used: formatTokens(metrics.displayUsedTokens), window: formatTokens(metrics.windowTokens), pct: usagePct });
     const tone: TabHoverCardTone | undefined =
       usagePct >= 90 ? "attention" : compactPct != null && usagePct >= compactPct ? "attention" : undefined;
     rows.push({ key: "context", label: t("tabBar.hoverCard.labelContext"), value, tone });

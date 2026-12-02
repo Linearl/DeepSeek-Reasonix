@@ -124,6 +124,21 @@ export function ResourcePanel({
   const sysPercent = sys?.available && sys.totalBytes > 0 ? Math.min(100, Math.round((sysUsed / sys.totalBytes) * 100)) : 0;
   const runtime = snapshot?.runtime;
   const rows = snapshot ? [snapshot.main, ...snapshot.children] : [];
+  const measuredRows = rows.filter((row) => row.measured);
+  const processTreeTotalBytes = measuredRows.reduce((sum, row) => sum + row.memoryBytes, 0);
+  const memoryMetric = snapshot?.memoryMetric;
+  const memoryColLabel =
+    memoryMetric === "ws"
+      ? t("resourcePanel.col.memoryWs")
+      : memoryMetric === "rss"
+        ? t("resourcePanel.col.memoryRss")
+        : t("resourcePanel.col.memory");
+  const memoryColTitle =
+    memoryMetric === "ws"
+      ? t("resourcePanel.col.memoryWsTitle")
+      : memoryMetric === "rss"
+        ? t("resourcePanel.col.memoryRssTitle")
+        : undefined;
   const snapshotTsMs = snapshot ? Date.parse(snapshot.ts) : 0;
 
   return (
@@ -230,7 +245,7 @@ export function ResourcePanel({
                     <tr>
                       <th scope="col">{t("resourcePanel.col.name")}</th>
                       <th scope="col">{t("resourcePanel.col.pid")}</th>
-                      <th scope="col">{t("resourcePanel.col.memory")}</th>
+                      <th scope="col" title={memoryColTitle} data-testid="res-col-memory">{memoryColLabel}</th>
                       <th scope="col">{t("resourcePanel.col.uptime")}</th>
                     </tr>
                   </thead>
@@ -257,6 +272,20 @@ export function ResourcePanel({
                       </tr>
                     ))}
                   </tbody>
+                  {rows.length > 0 ? (
+                    <tfoot>
+                      <tr className="res-panel__total-row" data-testid="res-row-total" title={t("resourcePanel.processes.totalTitle")}>
+                        <td className="res-panel__name">
+                          {t("resourcePanel.processes.totalLabel", { count: rows.length })}
+                        </td>
+                        <td className="res-panel__mono">—</td>
+                        <td className="res-panel__mono" data-testid="res-total-memory">
+                          {measuredRows.length > 0 ? formatBytes(processTreeTotalBytes) : "—"}
+                        </td>
+                        <td>—</td>
+                      </tr>
+                    </tfoot>
+                  ) : null}
                 </table>
                 {snapshot.children.length === 0 ? (
                   <p className="settings-field__hint-line">{t("resourcePanel.processes.noChildren")}</p>

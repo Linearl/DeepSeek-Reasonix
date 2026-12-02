@@ -1,4 +1,6 @@
 import type { DictKey } from "../locales/en";
+import { contextWindowPercentages } from "./contextWindow";
+import type { ContextInfo, ContextPanelInfo } from "./types";
 import type { Item } from "./useController";
 
 export interface ContextWindowStatus {
@@ -33,10 +35,40 @@ export function compactionWindowOverride(items: Item[] | undefined): CompactionW
   return null;
 }
 
-export function formatCacheHitRate(hitTokens: number, missTokens: number): string {
+export type CacheHitTone = "good" | "notice" | "warn";
+
+/** Numeric prompt-cache hit percentage (0..100), or null when denom <= 0. */
+export function cacheHitRatePercent(hitTokens: number, missTokens: number): number | null {
   const denom = hitTokens + missTokens;
-  if (denom <= 0) return "-";
-  return `${((hitTokens / denom) * 100).toFixed(2)}%`;
+  if (!Number.isFinite(denom) || denom <= 0) return null;
+  return Math.max(0, Math.min(100, (hitTokens / denom) * 100));
+}
+
+/**
+ * Shared prompt-cache hit rate formatter (tl1925 B2):
+ * unified 1-decimal precision ("85.2%", "0.0%") across StatusBar,
+ * ContextPanel, ContextWindowRing, and UsageStatsPanel.
+ */
+export function formatCacheHitRate(
+  hitTokens: number,
+  missTokens: number,
+  options?: { empty?: string },
+): string {
+  const pct = cacheHitRatePercent(hitTokens, missTokens);
+  if (pct === null) return options?.empty ?? "-";
+  return `${pct.toFixed(1)}%`;
+}
+
+/** Unified cache-hit color-tier thresholds (tl1925 B2): >=80 good, >=60 notice, <60 warn. */
+export function cacheHitPercentTone(pct: number | null | undefined): CacheHitTone | undefined {
+  if (typeof pct !== "number" || !Number.isFinite(pct)) return undefined;
+  if (pct >= 80) return "good";
+  if (pct >= 60) return "notice";
+  return "warn";
+}
+
+export function cacheHitRateTone(hitTokens: number, missTokens: number): CacheHitTone | undefined {
+  return cacheHitPercentTone(cacheHitRatePercent(hitTokens, missTokens));
 }
 
 export function contextWindowStatus(rawUsagePct: number, compactPct: number): ContextWindowStatus {
@@ -146,4 +178,77 @@ export function contextDisplayCaliber(
   }
   if (projectionStale) return { tokens: canonicalTokens, canonicalOverride: true, note: "degradedCanonical" };
   return { tokens: usedTokens, canonicalOverride: false, note: "historyVolume" };
+}
+
+export interface ResolvedContextDisplayMetrics {
+  usedTokens: number;
+  displayUsedTokens: number;
+  windowTokens: number;
+  compactRatio: number;
+  compactPct: number;
+  triggerTokens: number;
+  compactTokens: number;
+  tokensUntilCompact: number;
+  canonicalTokens: number;
+  projectionStale: boolean;
+  canonicalOverride: boolean;
+  caliberNote: ContextCaliberNote;
+  rawUsagePct: number;
+  displayUsagePct: number;
+}
+
+/**
+ * Single source of truth for context-window occupancy & compact-headroom
+ * across ContextPanel, ContextWindowRing, StatusBar, and TabHoverCard (tl1925 B1).
+ * Applies projectedTokens priority, stale-projection canonical override (tl1656),
+ * un-clamped >100% raw percentage (`contextWindowPercentages`), and authoritative
+ * `triggerTokens` headroom without double-rounding.
+ */
+export function resolveContextDisplayMetrics(
+  context?: Pick<ContextInfo, "used" | "window" | "compactRatio" | "maintenance"> | null,
+  info?: Pick<ContextPanelInfo, "usedTokens" | "windowTokens"> | null,
+): ResolvedContextDisplayMetrics {
+  const projectedTokens = context?.maintenance?.projectedTokens ?? 0;
+  const usedTokens = projectedTokens > 0
+    ? projectedTokens
+    : context?.used && context.used > 0
+      ? context.used
+      : info?.usedTokens ?? 0;
+  const windowTokens = context?.window && context.window > 0 ? context.window : info?.windowTokens ?? 0;
+  const compactRatio = context?.compactRatio && context.compactRatio > 0 ? context.compactRatio : 0.80;
+  const compactPct = Math.round(compactRatio * 100);
+  const reportedTriggerTokens = context?.maintenance?.triggerTokens ?? 0;
+  const triggerTokens = reportedTriggerTokens > 0
+    ? reportedTriggerTokens
+    : windowTokens > 0
+      ? Math.round(windowTokens * compactRatio)
+      : 0;
+  const canonicalTokens = context?.maintenance?.canonicalTokens ?? 0;
+  const projectionStale = projectionStaleAnnotation(
+    context?.maintenance?.projectionValid,
+    usedTokens,
+    triggerTokens,
+    canonicalTokens,
+  );
+  const caliber = contextDisplayCaliber(projectionStale, usedTokens, canonicalTokens);
+  const displayUsedTokens = caliber.tokens;
+  const percentages = contextWindowPercentages(displayUsedTokens, windowTokens);
+  const compactTokens = triggerTokens > 0 ? triggerTokens : (windowTokens > 0 ? Math.round(windowTokens * compactRatio) : 0);
+  const tokensUntilCompact = compactTokens > displayUsedTokens ? compactTokens - displayUsedTokens : 0;
+  return {
+    usedTokens,
+    displayUsedTokens,
+    windowTokens,
+    compactRatio,
+    compactPct,
+    triggerTokens,
+    compactTokens,
+    tokensUntilCompact,
+    canonicalTokens,
+    projectionStale,
+    canonicalOverride: caliber.canonicalOverride,
+    caliberNote: caliber.note,
+    rawUsagePct: percentages.raw,
+    displayUsagePct: percentages.display,
+  };
 }

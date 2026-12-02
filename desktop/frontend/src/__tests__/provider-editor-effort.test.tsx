@@ -106,11 +106,11 @@ async function clickSave() {
 // ── ① Protocol-defaults baseline ────────────────────────────────────────────
 await renderEditor(baseProvider);
 await openAdvanced();
-const behaviorSelect = () => document.querySelector<HTMLButtonElement>('button[aria-label="Effort behavior"],button[aria-label="effort 行为"]')!;
+const behaviorSelect = () => document.querySelector<HTMLButtonElement>('button[aria-label="Reasoning effort behavior"],button[aria-label="推理力度行为"]')!;
 ok(Boolean(behaviorSelect()), "advanced section exposes the effort-behavior select");
 ok(behaviorSelect().querySelector(".settings-select__value")?.textContent === "Protocol defaults",
   "a provider with no declared levels starts on protocol defaults");
-ok(document.querySelector('button[aria-label="Supported efforts"]') === null,
+ok(document.querySelector('button[aria-label="Supported reasoning effort levels"]') === null,
   "no level editor renders while on protocol defaults");
 await clickSave();
 assert.equal(saved.supportedEfforts.length, 0, "protocol defaults saves an empty list");
@@ -124,7 +124,7 @@ const customOption = Array.from(document.querySelectorAll<HTMLElement>('[role="o
   .find((option) => option.dataset.value === "custom")!;
 ok(Boolean(customOption), "customize-levels option exists");
 await act(async () => customOption.click());
-const presetGroup = () => document.querySelector<HTMLElement>('[role="group"][aria-label="Supported efforts"],[role="group"][aria-label="支持的 effort 等级"]')!;
+const presetGroup = () => document.querySelector<HTMLElement>('[role="group"][aria-label="Supported reasoning effort levels"],[role="group"][aria-label="支持的推理力度等级"]')!;
 ok(Boolean(presetGroup()), "picking customize expands the preset tier group");
 const highButton = Array.from(presetGroup().querySelectorAll<HTMLButtonElement>("button"))
   .find((button) => button.textContent?.trim() === "high")!;
@@ -156,7 +156,7 @@ const noneOption = Array.from(document.querySelectorAll<HTMLElement>('[role="opt
 ok(Boolean(noneOption), "plain-chat (none) option exists in the capability-mode select");
 await act(async () => noneOption.click());
 await act(async () => new Promise((r) => setTimeout(r, 0)));
-ok(document.querySelector('[role="group"][aria-label="Supported efforts"]') === null,
+ok(document.querySelector('[role="group"][aria-label="Supported reasoning effort levels"]') === null,
   "a none-protocol provider never offers the level editor");
 await clickSave();
 assert.equal(saved.reasoningProtocol, "none", "capability mode reflects the plain-chat pick");
@@ -194,8 +194,8 @@ assert.equal(saved.defaultEffort, "", "none protocol clears the default on save"
   ));
   const disabledRow = document.querySelector<HTMLButtonElement>('button[aria-label="Reasoning effort"],button[aria-label="推理力度"]')!;
   ok(disabledRow.disabled, "an effort row without a declared vocabulary is disabled");
-  ok(document.body.textContent?.includes("does not declare an effort vocabulary") === true ||
-    document.body.textContent?.includes("未声明 effort 等级") === true,
+  ok(document.body.textContent?.includes("does not offer a reasoning effort vocabulary") === true ||
+    document.body.textContent?.includes("未提供推理力度词表") === true,
     "the disabled row explains how to enable it");
 }
 

@@ -5,7 +5,7 @@ import { AnchoredPopover } from "./AnchoredPopover";
 import { McpFailureAdvicePopover } from "./McpFailureAdvicePopover";
 import { RemoteConnectionErrorDialog } from "./RemoteConnectionErrorDialog";
 import { Tooltip } from "./Tooltip";
-import { contextWindowPercentages } from "../lib/contextWindow";
+import { cacheHitPercentTone, cacheHitRatePercent, formatCacheHitRate, resolveContextDisplayMetrics } from "../lib/contextPanelUtils";
 import { useI18n, type DictKey, type Translator } from "../lib/i18n";
 import { summarizeMcpServers, type McpStatusSummary } from "../lib/mcpStatus";
 import { resolveSessionCostReadout, resolveTurnCostReadout } from "../lib/costReadout";
@@ -23,16 +23,16 @@ import { useRemoteStore } from "../store/remote";
 
 type StatusBarLabelStyle = "icon" | "text";
 
-function formatRate(hit: number, denom: number): string | null {
-  return denom > 0 ? ((hit / denom) * 100).toFixed(2) : null;
+function formatRate(hit: number, miss: number): string | null {
+  const pct = cacheHitRatePercent(hit, miss);
+  return pct !== null ? pct.toFixed(1) : null;
 }
 
 // nowRate is the SINGLE-TURN prompt cache-hit % (latest turn) — the higher,
 // steeper number on a non-compacting DeepSeek session. null when nothing yet.
 function nowRate(u?: WireUsage): string | null {
   if (!u) return null;
-  const denom = u.cacheHitTokens + u.cacheMissTokens;
-  return formatRate(u.cacheHitTokens, denom);
+  return formatRate(u.cacheHitTokens, u.cacheMissTokens);
 }
 
 // avgRate is the SESSION-AGGREGATE cache-hit % — Σhit/Σ(hit+miss) across every
@@ -42,8 +42,7 @@ function nowRate(u?: WireUsage): string | null {
 // contextAvgRate below, so the "session average" label reports one scope.
 function avgRate(u?: WireUsage): string | null {
   if (!u) return null;
-  const denom = u.sessionCacheHitTokens + u.sessionCacheMissTokens;
-  return formatRate(u.sessionCacheHitTokens, denom);
+  return formatRate(u.sessionCacheHitTokens, u.sessionCacheMissTokens);
 }
 
 // contextAvgRate computes the session-aggregate cache-hit % from ContextInfo
@@ -52,18 +51,16 @@ function avgRate(u?: WireUsage): string | null {
 // boundaries. Preferred over avgRate: it matches the 会话费用 tooltip's
 // "includes main model, subagents and auxiliary calls" scope.
 function contextAvgRate(ctx: ContextInfo): string | null {
-  const hit = ctx.cacheHitTokens ?? 0;
-  const miss = ctx.cacheMissTokens ?? 0;
-  return formatRate(hit, hit + miss);
+  return formatRate(ctx.cacheHitTokens ?? 0, ctx.cacheMissTokens ?? 0);
 }
 
 function rateValueClass(rate: string | null): string {
   if (rate === null) return "stat__value--empty";
-  const pct = Number.parseFloat(rate);
-  if (!Number.isFinite(pct)) return "";
-  if (pct >= 80) return "statusbar__rate-value--good";
-  if (pct >= 50) return "statusbar__rate-value--notice";
-  return "statusbar__rate-value--critical";
+  const tone = cacheHitPercentTone(Number.parseFloat(rate));
+  if (tone === "good") return "statusbar__rate-value--good";
+  if (tone === "notice") return "statusbar__rate-value--notice";
+  if (tone === "warn") return "statusbar__rate-value--critical";
+  return "";
 }
 
 function formatTokenCount(tokens?: number): string {
@@ -137,8 +134,7 @@ function sourceCacheTooltip(t: Translator, title: string, context: ContextInfo):
     <span className="statusbar__tooltip-stack">
       <span>{title}</span>
       {rows.map(({ source, stats }) => {
-        const denom = stats.cacheHitTokens + stats.cacheMissTokens;
-        const rate = denom > 0 ? `${formatRate(stats.cacheHitTokens, denom)}%` : t("context.cacheNotReported");
+        const rate = formatCacheHitRate(stats.cacheHitTokens, stats.cacheMissTokens, { empty: t("context.cacheNotReported") });
         return (
           <span key={source}>
             {sourceLabel(source, t)}: {rate} · {t("context.sourceInput")} {formatTokenCount(stats.promptTokens)}
@@ -278,8 +274,9 @@ export function StatusBar({
   sessionMetrics?: SessionMetricsSnapshot;
 }) {
   const { locale, t } = useI18n();
-  const pct = context.window > 0 ? contextWindowPercentages(context.used, context.window).raw : null;
-  const compactPct = context.compactRatio ? Math.round(context.compactRatio * 100) : null;
+  const contextMetrics = resolveContextDisplayMetrics(context);
+  const pct = contextMetrics.windowTokens > 0 ? contextMetrics.rawUsagePct : null;
+  const compactPct = context.compactRatio ? contextMetrics.compactPct : null;
   const compactNear = pct !== null && compactPct !== null && pct >= Math.max(0, compactPct - 10);
   const compactReached = pct !== null && compactPct !== null && pct >= compactPct;
   const nowPct = nowRate(usage);

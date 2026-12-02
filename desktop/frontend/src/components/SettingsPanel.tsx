@@ -6,6 +6,8 @@ import { providerProtocolLabel, providerProtocolChoices } from "../lib/providerP
 import { providerSupportsServerWebSearch } from "../lib/providerSearch";
 import { providerDefaultLabel, providerDisplayLabel } from "../lib/providerLabel";
 import { labFlagEnabled } from "../lib/labFlags";
+import { formatBytes, formatTokens } from "../lib/format";
+import { formatModelCompactTrigger, formatModelNameOnly, formatModelRefFull, parseModelRef } from "../lib/modelRefLabel";
 import { CopyButton } from "./CopyButton";
 import { reportFrontendLog } from "../lib/frontendLog";
 
@@ -1093,7 +1095,7 @@ const PROXY_MODES = ["auto", "custom", "off"] as const;
 // Re-exported here because the subagent pickers import them from this module.
 // 任务 1151：foldEffortMenu 支撑子代理 effort 行的动态档位域渲染。
 export { EFFORT_PRESETS, normalizeEffortForMenu } from "../lib/effortTiers";
-import { EFFORT_PRESETS, foldEffortMenu } from "../lib/effortTiers";
+import { EFFORT_PRESETS, foldEffortCurrent, foldEffortMenu, sortEffortLevels } from "../lib/effortTiers";
 const COMPACT_RATIO_PRESETS = [
   [0.7, "settings.compactRatioPreset.70", "settings.compactRatioPresetEffect.70"],
   [0.8, "settings.compactRatioPreset.80", "settings.compactRatioPresetEffect.80"],
@@ -4721,20 +4723,30 @@ export function ModelsSection({ s, busy, apply, backgroundApply, subtab, onboard
             {(() => {
               const defaultOption = modelOptionFromRef(defaultRef, s);
               const defaultOverride = defaultOption?.providerView?.modelOverrides?.find((item) => item.model === defaultOption.model);
-              const effortLevels = defaultRef
-                ? (defaultOverride?.supportedEfforts?.length ? defaultOverride.supportedEfforts : defaultOption?.providerView?.supportedEfforts ?? [])
-                : [];
+              // tl1925 I4-1: prefer the backend EffortMenuDomain (s.defaultEffortLevels)
+              // so built-in protocol-default connections stay selectable; fall back
+              // to declared supportedEfforts only for legacy fixtures without the field.
+              const rawDefaultEfforts = Array.isArray(s.defaultEffortLevels)
+                ? s.defaultEffortLevels
+                : defaultRef
+                  ? (defaultOverride?.supportedEfforts?.length ? defaultOverride.supportedEfforts : defaultOption?.providerView?.supportedEfforts ?? [])
+                  : [];
+              const defaultFold = Boolean(s.defaultEffortAliasFold);
+              const effortLevels = foldEffortMenu(rawDefaultEfforts, defaultFold).filter((level) => level !== "auto");
+              const displayedDefaultEffort = s.defaultEffort
+                ? foldEffortCurrent(rawDefaultEfforts, s.defaultEffort, defaultFold)
+                : "";
               return (
             <SettingsField className="model-assignment-effort" label={<ModelSettingHelp label={t("settings.modelEffort")} text={t("settings.modelEffortHint")} />}>
               <SettingsSelect
                 className="mem-select set-grow"
                 aria-label={t("settings.modelEffort")}
-                value={s.defaultEffort || ""}
+                value={displayedDefaultEffort}
                 disabled={busy || effortLevels.length === 0}
                 onValueChange={(value) => void apply(() => saveModelSettings(s, {kind: "preference", field: "default_effort", ref: value}))}
               >
                 <option value="">{t("common.auto")}</option>
-                {s.defaultEffort && !effortLevels.includes(s.defaultEffort) && <option value={s.defaultEffort} disabled>{s.defaultEffort}</option>}
+                {displayedDefaultEffort && !effortLevels.includes(displayedDefaultEffort) && <option value={displayedDefaultEffort} disabled>{displayedDefaultEffort}</option>}
                 {effortLevels.map((level) => (
                   <option key={level} value={level}>
                     {level}
@@ -4798,10 +4810,10 @@ export function ModelsSection({ s, busy, apply, backgroundApply, subtab, onboard
                   disabled={busy} ariaLabel={t("settings.webSearchModel")} autoOptionLabel={t("common.auto")}
                   onPick={(ref) => void apply(() => saveModelSettings(s, {kind: "preference", field: "search", ref: ref}))} />
                 {(s.webSearchModelStatus === "invalid" || Boolean(s.webSearchModel && s.webSearchModel !== "auto" && !(s.webSearchModels ?? []).includes(s.webSearchModel))) && <p role="status" className="web-search-assignment-hint">{t("settings.webSearchModelUnavailable")} {s.webSearchModelReason}</p>}
-                {s.webSearchModelOverridden && <p className="web-search-assignment-hint">{t("settings.webSearchModelOverride", { model: s.effectiveWebSearchModel || t("common.auto") })}</p>}
+                {s.webSearchModelOverridden && <p className="web-search-assignment-hint">{t("settings.webSearchModelOverride", { model: s.effectiveWebSearchModel ? formatModelRefFull(s.effectiveWebSearchModel) : t("common.auto") })}</p>}
                 {(s.webSearchModels ?? []).length === 0 && <p className="web-search-assignment-hint">{t("settings.webSearchModelEmpty")} {onOpenProviders && <button type="button" className="btn btn--secondary btn--small" onClick={onOpenProviders}>{t("settings.webSearchModelConnections")}</button>}</p>}
               </div>
-              <span className="model-assignment-connection">{!s.webSearchModel || s.webSearchModel === "auto" ? t("settings.webSearchModelAutomatic") : providerViewLabel(s.providers.find(p => p.name === s.webSearchModel?.split("/")[0]), s.webSearchModel.split("/")[0])}</span>
+              <span className="model-assignment-connection">{!s.webSearchModel || s.webSearchModel === "auto" ? t("settings.webSearchModelAutomatic") : (() => { const provider = parseModelRef(s.webSearchModel).provider; return providerViewLabel(s.providers.find(p => p.name === provider), provider); })()}</span>
             </SettingsField>
 
             {/* Task 242: the fallback target — shown only while the switch is on. */}
@@ -4852,21 +4864,28 @@ export function ModelsSection({ s, busy, apply, backgroundApply, subtab, onboard
             </SettingsField>
 
             <SettingsField className="model-assignment-effort" label={<ModelSettingHelp label={t("settings.subagentReasoning")} text={t("providerUI.subagentEffortHelp")} />}>
+              {(() => {
+                const displayedSubagentEffort = s.subagentEffort
+                  ? foldEffortCurrent(s.subagentEffortLevels ?? [], s.subagentEffort, Boolean(s.subagentEffortAliasFold))
+                  : "";
+                return (
               <SettingsSelect
                 className="mem-select set-grow"
                 aria-label={t("settings.subagentReasoning")}
-                value={s.subagentEffort || ""}
+                value={displayedSubagentEffort}
                 disabled={busy}
                 onValueChange={(value) => void apply(() => saveModelSettings(s, {kind: "preference", field: "subagent_effort", ref: value}))}
               >
                 <option value="">{t("settings.subagentEffortDefault")}</option>
-                {s.subagentEffort && !subagentLevels.includes(s.subagentEffort) && <option value={s.subagentEffort} disabled>{s.subagentEffort}</option>}
+                {displayedSubagentEffort && !subagentLevels.includes(displayedSubagentEffort) && <option value={displayedSubagentEffort} disabled>{displayedSubagentEffort}</option>}
                 {subagentLevels.map((level) => (
                   <option key={level} value={level}>
                     {level}
                   </option>
                 ))}
               </SettingsSelect>
+                );
+              })()}
               {/* 任务 1151：后端判定已保存档位会被 dispatch 丢弃时给出解释；
                   仍以 disabled 项保留原值——换回支持的模型会自动恢复生效。 */}
               {s.subagentEffort && s.subagentEffortApplies === false && (
@@ -5099,19 +5118,6 @@ export function ModelPicker({
   const autoLabel = autoOptionLabel;
   const autoHint = autoOptionHint;
   const selected = refs.includes(value) ? modelOptionFromRef(value, s) : null;
-  const selectedLabel = value === "auto" && autoLabel
-    ? autoLabel
-    : value === "" && emptyLabel
-    ? emptyLabel
-    : selected?.model || value || t("common.none");
-  const selectedMeta = value === "auto" && autoLabel
-    ? autoHint || ""
-    : value === "" && emptyLabel
-    ? emptyMeta || ""
-    : selected
-    ? modelOptionMeta(selected, t)
-    : t("settings.noModelsConfigured");
-
   const groups = useMemo(() => {
     const providerOrder: string[] = [];
     const providerSeen = new Set<string>();
@@ -5125,8 +5131,7 @@ export function ModelPicker({
     }
     const options = refs
       .map((ref) => modelOptionFromRef(ref, s))
-      .filter((opt): opt is ModelPickerOption => Boolean(opt))
-;
+      .filter((opt): opt is ModelPickerOption => Boolean(opt));
     for (const opt of options) {
       const groupID = modelOptionGroupID(opt);
       if (!providerSeen.has(groupID)) {
@@ -5149,6 +5154,32 @@ export function ModelPicker({
       .filter((group) => group.options.length > 0);
   }, [refs, s, t]);
 
+  const pickerCatalog = useMemo(
+    () => groups.flatMap((group) => group.options.map((opt) => ({
+      ref: opt.ref,
+      provider: opt.provider,
+      providerLabel: group.label,
+      model: opt.model,
+    }))),
+    [groups],
+  );
+  const selectedLabel = value === "auto" && autoLabel
+    ? autoLabel
+    : value === "" && emptyLabel
+    ? emptyLabel
+    : selected
+    ? formatModelCompactTrigger(selected.ref, { catalog: pickerCatalog })
+    : value
+    ? formatModelCompactTrigger(value, { catalog: pickerCatalog })
+    : t("common.none");
+  const selectedMeta = value === "auto" && autoLabel
+    ? autoHint || ""
+    : value === "" && emptyLabel
+    ? emptyMeta || ""
+    : selected
+    ? modelOptionMeta(selected, t)
+    : t("settings.noModelsConfigured");
+
   return (
     <div className="settings-model-picker">
       <SettingsSelect
@@ -5163,13 +5194,16 @@ export function ModelPicker({
         options={[
           ...(emptyLabel ? [{ value: "", label: emptyLabel, hint: emptyHint }] : []),
           ...(autoLabel ? [{ value: "auto", label: autoLabel, hint: autoHint }] : []),
-          ...groups.flatMap(group => group.options.map(opt => ({
-            value: opt.ref,
-            label: opt.model,
-            group: group.groupID,
-            groupLabel: group.requiresKey && !group.keySet ? `${group.label} · ${t("settings.noKey")}` : group.label,
-            searchText: `${opt.ref} ${modelProviderLabel(opt.provider, opt.providerView, t)}`,
-          }))),
+          ...groups.flatMap(group => group.options.map(opt => {
+            const displayLabel = formatModelNameOnly(opt.ref);
+            return {
+              value: opt.ref,
+              label: displayLabel,
+              group: group.groupID,
+              groupLabel: group.requiresKey && !group.keySet ? `${group.label} · ${t("settings.noKey")}` : group.label,
+              searchText: `${opt.ref} ${displayLabel} ${modelProviderLabel(opt.provider, opt.providerView, t)}`,
+            };
+          })),
         ]}
       />
     </div>
@@ -5178,12 +5212,11 @@ export function ModelPicker({
 
 function modelOptionFromRef(ref: string, s: SettingsView): ModelPickerOption | null {
   if (!ref) return null;
-  const [provider, ...modelParts] = ref.split("/");
-  const model = modelParts.join("/") || ref;
+  const { provider, model } = parseModelRef(ref);
   return {
     ref,
     provider,
-    model,
+    model: model || ref,
     providerView: s.providers.find((p) => p.name === provider),
   };
 }
@@ -6621,6 +6654,7 @@ function parseBotListInput(value: string): string[] {
 const ProviderModelDialog = lazy(() => import("./ProviderModelDialog"));
 
 export const ProviderEditorModelPicker = memo(function ProviderEditorModelPicker({
+  providerName,
   actions,
   candidates,
   selectedModels,
@@ -6637,6 +6671,7 @@ export const ProviderEditorModelPicker = memo(function ProviderEditorModelPicker
   onSelectAll,
   onClear,
 }: {
+  providerName?: string;
   actions?: ReactNode;
   candidates: string[];
   selectedModels: string[];
@@ -6717,16 +6752,18 @@ export const ProviderEditorModelPicker = memo(function ProviderEditorModelPicker
           const meta = modelCapabilityForModel(modelCapabilities, model);
           const videoState = videoInputState(videoInputModeForModel(videoModes, model), meta);
           const audioState = audioInputState(audioInputModeForModel(audioModes, model), meta);
+          const modelDisplay = formatModelNameOnly(providerName ? `${providerName}/${model}` : model);
+          const resolvedContextWindow = Number(contextWindows[model]) || inheritedContextWindow;
           return (
             <div className="provider-model-draft__option" key={model} role="listitem">
-              <label className="provider-model-draft__model">
+              <label className="provider-model-draft__model" title={modelDisplay !== model ? model : undefined}>
                 <input
                   type="checkbox"
                   checked={enabled}
                   disabled={disabled}
                   onChange={() => onToggleModel(model)}
                 />
-                <span>{model}</span>
+                <span>{modelDisplay}</span>
               </label>
               <div className="provider-model-draft__capabilities" aria-label={t("settings.modelCapabilitiesAria", { model })}>
                 {capability === "supported" && <span>{t("settings.visionModel")}</span>}
@@ -6739,7 +6776,7 @@ export const ProviderEditorModelPicker = memo(function ProviderEditorModelPicker
                   </span>
                 )}
               </div>
-              <span className="provider-context-badge">{Number(contextWindows[model]) || inheritedContextWindow ? new Intl.NumberFormat("en", {notation:"compact",maximumFractionDigits:1}).format(Number(contextWindows[model]) || inheritedContextWindow!) : t("settings.models.inherit")}</span>
+              <span className="provider-context-badge">{resolvedContextWindow ? formatTokens(resolvedContextWindow) : t("settings.models.inherit")}</span>
               <button type="button" className="btn provider-icon-action" title={t("settings.models.options")} aria-label={`${t("settings.models.options")}: ${model}`} aria-haspopup="dialog" disabled={disabled || !onEditModel} onClick={()=>onEditModel?.(model)}><SlidersHorizontal size={17}/></button>
             </div>
           );
@@ -6905,11 +6942,7 @@ export function ProviderEditor({
   // reasoning protocol still collapses them to empty so a "none" provider can
   // never save a phantom list that contradicts its own protocol.
   const cleanedSupportedEfforts = reasoningProtocol !== "none"
-    ? uniqueStrings(
-        supportedEfforts
-          .map((level) => level.toLowerCase().trim())
-          .filter((level) => level && level !== "auto")
-      )
+    ? sortEffortLevels(supportedEfforts, { excludeAuto: true })
     : [];
   const normalizedDefaultEffort = defaultEffort.toLowerCase().trim();
   const cleanDefaultEffort = cleanedSupportedEfforts.includes(normalizedDefaultEffort) ? normalizedDefaultEffort : "";
@@ -6917,19 +6950,24 @@ export function ProviderEditor({
   // Task 1042: the advanced-section effort editor. "auto" is never stored —
   // it is the composer-level alias for "provider default", which the wire
   // represents as an empty supported_efforts list, not a stored level.
+  // tl1925 I4-3: canonical intensity ordering via sortEffortLevels prevents
+  // click-order drift from reordering Composer menus or hijacking supported[0].
   const presetEfforts = reasoningProtocol === "none" ? [] : [...EFFORT_PRESETS];
   const customEfforts = cleanedSupportedEfforts.filter((level) => !presetEfforts.includes(level));
   const toggleEffortLevel = (level: string) => {
-    const next = cleanedSupportedEfforts.includes(level)
-      ? cleanedSupportedEfforts.filter((item) => item !== level)
-      : [...cleanedSupportedEfforts, level];
+    const next = sortEffortLevels(
+      cleanedSupportedEfforts.includes(level)
+        ? cleanedSupportedEfforts.filter((item) => item !== level)
+        : [...cleanedSupportedEfforts, level],
+      { excludeAuto: true },
+    );
     setSupportedEfforts(next);
     if (cleanDefaultEffort && !next.includes(cleanDefaultEffort)) setDefaultEffort("");
   };
   const addCustomEffort = (level: string) => {
     const normalized = level.toLowerCase().trim();
     if (!normalized || normalized === "auto" || cleanedSupportedEfforts.includes(normalized)) return;
-    setSupportedEfforts([...cleanedSupportedEfforts, normalized]);
+    setSupportedEfforts(sortEffortLevels([...cleanedSupportedEfforts, normalized], { excludeAuto: true }));
   };
 
   const fetchModels = async () => {
@@ -7345,6 +7383,7 @@ export function ProviderEditor({
         capability={modelCapabilities.find(item=>item.model === modelDialog)} busy={busy || fetchingModels}
         onClose={()=>setModelDialog(null)} onApply={applyModelDetails} onDelete={deleteModel}/></Suspense>}
       <ProviderEditorModelPicker
+        providerName={modelProvider.name}
         actions={<>
         <button type="button" className="btn provider-icon-action" title={t("settings.fetchModels")} aria-label={t(fetchingModels ? "settings.fetchingModels" : "settings.fetchModels")} disabled={busy || fetchingModels || !canFetch || extraBodyInvalid} onClick={() => void fetchModels()}>{fetchingModels ? <Loader2 size={17} /> : <RefreshCw size={17} />}</button>
         <button className="btn btn--secondary btn--small" disabled={busy || fetchingModels} onClick={() => setModelDialog("")}>{t("settings.models.add")}</button>
@@ -8081,9 +8120,6 @@ function GlobalWriteRootsSection({ t, busy }: { t: ReturnType<typeof useT>; busy
   );
 }
 
-const MB = 1024 * 1024;
-const mb = (n: number) => (n / MB).toFixed(1);
-
 // UpdatesSection is the manual side of the auto-updater: it shows the startup
 // check preference, running version, and a Check button, then the same state
 // machine the top banner uses (useUpdater) — a single "update and restart"
@@ -8125,9 +8161,9 @@ function UpdatesSection({
     status.kind === "unavailable" ? t("updater.checkUnavailable") :
     status.kind === "available" ? t("updater.available", { v: status.info.latest }) :
     status.kind === "downloading" ? t("updater.downloading", {
-      done: mb(status.received),
-      total: mb(status.total),
-      pct: status.total > 0 ? Math.round((status.received / status.total) * 100) : 0,
+      done: formatBytes(status.received, { zeroLabel: "0 B" }),
+      total: formatBytes(status.total),
+      pct: status.total > 0 ? Math.min(100, Math.max(0, Math.round((status.received / status.total) * 100))) : 0,
     }) :
     status.kind === "verifying" ? t("updater.verifying") :
     status.kind === "authorizing" ? t("updater.authorizing") :

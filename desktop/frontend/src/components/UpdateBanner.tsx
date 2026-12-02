@@ -1,10 +1,9 @@
 import { useEffect, useState } from "react";
+import { formatBytes } from "../lib/format";
 import { useT } from "../lib/i18n";
 import { useUpdater } from "../lib/useUpdater";
 
-const MB = 1024 * 1024;
 const UPDATE_REFRESH_INTERVAL_MS = 60 * 60 * 1000;
-const mb = (n: number) => (n / MB).toFixed(1);
 
 export function subscribeToUpdateRefresh(
   refresh: () => void,
@@ -77,11 +76,15 @@ export function UpdateBanner({
       );
     }
     case "downloading": {
-      const pct = status.total > 0 ? Math.round((status.received / status.total) * 100) : 0;
+      const pct = status.total > 0 ? Math.min(100, Math.max(0, Math.round((status.received / status.total) * 100))) : 0;
       return (
         <div className="banner banner--update">
           <span className="banner__msg">
-            {t("updater.downloading", { done: mb(status.received), total: mb(status.total), pct })}
+            {t("updater.downloading", {
+              done: formatBytes(status.received, { zeroLabel: "0 B" }),
+              total: formatBytes(status.total),
+              pct,
+            })}
           </span>
           <span className="banner__spacer" />
           <progress className="banner__progress" value={status.received} max={status.total || undefined} />

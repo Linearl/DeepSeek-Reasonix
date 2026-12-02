@@ -2,9 +2,10 @@ import { useRef, useState, type ReactNode } from "react";
 import { Check, ChevronDown } from "lucide-react";
 import { AnchoredPopover } from "./AnchoredPopover";
 
-export function ComposerChoice({ label, ariaLabel, icon, showChevron, value, options, disabled, onPick, tone }: {
+export function ComposerChoice({ label, ariaLabel, title, icon, showChevron, value, options, disabled, onPick, tone }: {
   label: string;
   ariaLabel?: string;
+  title?: string;
   showChevron?: boolean;
   icon?: ReactNode;
   value: string;
@@ -17,7 +18,7 @@ export function ComposerChoice({ label, ariaLabel, icon, showChevron, value, opt
   const anchor = useRef<HTMLButtonElement>(null);
   return <>
     <button ref={anchor} type="button" className={`composer-choice ${tone || ""}`} disabled={disabled}
-      aria-label={ariaLabel || label} aria-haspopup="menu" aria-expanded={open && !disabled} onClick={() => setOpen(!open)}>
+      title={title} aria-label={ariaLabel || label} aria-haspopup="menu" aria-expanded={open && !disabled} onClick={() => setOpen(!open)}>
       {icon}<span>{label}</span>{(showChevron ?? !icon) && <ChevronDown size={12} />}
     </button>
     <AnchoredPopover open={open && !disabled} anchorRef={anchor} onClose={() => setOpen(false)} className="composer-access-menu composer-menu-surface" align="start">

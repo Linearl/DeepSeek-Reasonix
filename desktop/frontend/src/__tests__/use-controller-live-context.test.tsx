@@ -321,8 +321,8 @@ ok(
   await settleUntil(() => controller?.state.context.cacheHitTokens === 900),
   "executor usage refreshes all-source context before turn_done",
 );
-eq(renderedAverage(), "90.00%", "status bar renders the live executor-era session average");
-eq(renderedPanelAverage(), "90.00%", "panel ignores its stale private snapshot and matches the status bar");
+eq(renderedAverage(), "90.0%", "status bar renders the live executor-era session average");
+eq(renderedPanelAverage(), "90.0%", "panel ignores its stale private snapshot and matches the status bar");
 ok(contextCalls > initialContextCalls, "usage triggers a new ContextUsageForTab snapshot");
 
 const rendersBeforeTextBurst = controllerProbeRenders;
@@ -357,8 +357,8 @@ ok(
   await settleUntil(() => controller?.state.context.cacheHitTokens === 960),
   "subagent usage also refreshes the shared all-source context",
 );
-eq(renderedAverage(), "96.00%", "status bar renders the live all-source session average");
-eq(renderedPanelAverage(), "96.00%", "panel stays aligned after a burst usage update");
+eq(renderedAverage(), "96.0%", "status bar renders the live all-source session average");
+eq(renderedPanelAverage(), "96.0%", "panel stays aligned after a burst usage update");
 eq(controller?.state.usage?.source, "executor", "subagent usage does not replace the executor latest-request metric");
 
 // tl1726: the usage event must NOT locally rewrite context.used. The
@@ -416,8 +416,8 @@ ok(
   await settleUntil(() => controller?.state.context.cacheHitTokens === 990),
   "newest usage snapshot wins",
 );
-eq(renderedAverage(), "99.00%", "status bar follows the newest usage snapshot");
-eq(renderedPanelAverage(), "99.00%", "panel follows the same newest usage snapshot");
+eq(renderedAverage(), "99.0%", "status bar follows the newest usage snapshot");
+eq(renderedPanelAverage(), "99.0%", "panel follows the same newest usage snapshot");
 
 staleSnapshot.resolve({
   used: 100,
@@ -430,8 +430,8 @@ await act(async () => {
   await flushPromises();
 });
 eq(controller?.state.context.cacheHitTokens, 990, "late stale snapshot cannot regress the status bar");
-eq(renderedAverage(), "99.00%", "late stale snapshot cannot regress the rendered average");
-eq(renderedPanelAverage(), "99.00%", "late stale snapshot cannot regress the panel average");
+eq(renderedAverage(), "99.0%", "late stale snapshot cannot regress the rendered average");
+eq(renderedPanelAverage(), "99.0%", "late stale snapshot cannot regress the panel average");
 contextLoader = undefined;
 
 const staleBalance = deferred<BalanceInfo>();

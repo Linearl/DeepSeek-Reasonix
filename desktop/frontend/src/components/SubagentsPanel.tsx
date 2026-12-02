@@ -13,6 +13,7 @@ import { InlineConfirmButton } from "./InlineConfirmButton";
 import { CopyButton } from "./CopyButton";
 import { allRefs, EFFORT_PRESETS, ModelPicker, toRef } from "./SettingsPanel";
 import { foldEffortCurrent, foldEffortMenu } from "../lib/effortTiers";
+import { formatModelNameOnly, formatModelRefFull } from "../lib/modelRefLabel";
 import { Tooltip } from "./Tooltip";
 
 const NAME_PATTERN = /^[a-zA-Z0-9][a-zA-Z0-9._-]{0,63}$/;
@@ -50,11 +51,6 @@ function builtinDescription(name: string, fallback: string, t: ReturnType<typeof
     default:
       return fallback;
   }
-}
-
-function shortModelRef(ref: string): string {
-  const parts = ref.split("/");
-  return parts[parts.length - 1] || ref;
 }
 
 // SubagentsSettingsPage is a self-contained subagent-profile management page
@@ -325,7 +321,7 @@ function BuiltinSubagentRow({
 }) {
   const t = useT();
   const toolsLabel = toolsSummaryLabel(skill.allowedTools, t);
-  const inheritedModel = shortModelRef(toRef(s.subagentModel || s.defaultModel, s)) || t("common.auto");
+  const inheritedModel = formatModelNameOnly(toRef(s.subagentModel || s.defaultModel, s)) || t("common.auto");
   const inheritedEffort = s.subagentEffort || t("common.auto");
   const overridden = Boolean(skill.configuredModel || skill.configuredEffort);
   return (
@@ -417,7 +413,7 @@ function CustomSubagentRow({
             <span className="cap-skill-card__command">/{skill.name}</span>
             <span className="cap-skill-card__badges">
               <span className={`cap-skill-badge cap-skill-badge--${skill.scope}`}>{subagentScopeLabel(skill.scope, t)}</span>
-              {skill.model && <span className="cap-skill-badge">{skill.model}</span>}
+              {skill.model && <span className="cap-skill-badge">{formatModelRefFull(skill.model)}</span>}
               <Tooltip label={(skill.allowedTools ?? []).join(", ") || t("subagents.allTools")}>
                 <span className="cap-skill-badge">{toolsLabel}</span>
               </Tooltip>
@@ -650,9 +646,16 @@ function SubagentProfileForm({
       />
 
       <label className="set-label">{t("settings.subagentEffort")}</label>
-      {/* tl1538：显示值逐字——MiMo 别名折叠只在带身份域的 foldEffortMenu 路径
-          生效；无域回退的七档预设本身是诚实档位，存储 xhigh 显示 xhigh。 */}
-      <SettingsSelect className="mem-select set-grow" value={effort} disabled={busy} onValueChange={(value) => setEffort(value)}>
+      {/* tl1925 I4-4: fold displayed value through foldEffortCurrent when the
+          backend effort domain marks MiMo aliasFold, matching BuiltinSubagentRow
+          and Composer. Without a domain, preserve the literal tier (tl1538). */}
+      <SettingsSelect
+        className="mem-select set-grow"
+        aria-label={t("settings.subagentEffort")}
+        value={effort && effortDomain ? foldEffortCurrent(effortDomain.levels, effort, effortDomain.aliasFold) : effort}
+        disabled={busy}
+        onValueChange={(value) => setEffort(value)}
+      >
         <option value="">{t("settings.subagentEffortDefault")}</option>
         {(effortDomain ? foldEffortMenu(effortDomain.levels, effortDomain.aliasFold) : [...EFFORT_PRESETS]).filter((level) => level !== "auto").map((level) => (
           <option key={level} value={level}>

@@ -16,6 +16,8 @@ import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } fr
 import { Activity, CalendarDays, ChevronDown, ChevronRight, Coins, Cpu, MessageSquare, MessagesSquare } from "lucide-react";
 import { useI18n } from "../lib/i18n";
 import { app } from "../lib/bridge";
+import { cacheHitRatePercent, formatCacheHitRate } from "../lib/contextPanelUtils";
+import { formatModelNameOnly, formatModelRefFull, parseModelRef, providerConnectionLabel } from "../lib/modelRefLabel";
 import type { DailyTokenUsage, ModelTokenUsage, UsageStatsRange, UsageStatsRequest } from "../lib/types";
 import { formatUsageTokens as formatTokens } from "../lib/usageStatsFormat";
 import "./UsageStatsPanel.css";
@@ -39,6 +41,7 @@ const USAGE_STATS_TRANSLATIONS = {
   en: {
     "common.loading": "Loading…",
     "common.none": "none",
+    "common.default": "Default",
     "settings.stats.range": "Time range",
     "settings.stats.rangePreset.7": "Last 7 days",
     "settings.stats.rangePreset.14": "Last 14 days",
@@ -81,6 +84,7 @@ const USAGE_STATS_TRANSLATIONS = {
   zh: {
     "common.loading": "加载中…",
     "common.none": "无",
+    "common.default": "默认",
     "settings.stats.range": "时间范围",
     "settings.stats.rangePreset.7": "最近 7 天",
     "settings.stats.rangePreset.14": "最近 14 天",
@@ -123,6 +127,7 @@ const USAGE_STATS_TRANSLATIONS = {
   "zh-TW": {
     "common.loading": "載入中…",
     "common.none": "無",
+    "common.default": "預設",
     "settings.stats.range": "時間範圍",
     "settings.stats.rangePreset.7": "最近 7 天",
     "settings.stats.rangePreset.14": "最近 14 天",
@@ -407,7 +412,7 @@ export function UsageStatsPanel() {
 // ── Section 2+3: numeric cards ────────────────────────────────────────────
 
 function StatCards({ stats, t }: { stats: UsageStatsRange; t: UsageStatsTranslator }) {
-  const topModel = stats.topModel || t("common.none");
+  const topModel = stats.topModel ? formatModelRefFull(stats.topModel) : t("common.none");
   // The model name is the longest value: it may wrap to a second line on
   // narrow windows instead of being shrunk or truncated; tokens shows the
   // exact number and stays on one line (FitText shrinks it if needed).
@@ -801,10 +806,10 @@ function DailyTrend({ daily, modelOrder, t, colorForModel }: { daily: GroupedDai
             <div className="usage-stats__tip-title">{tip.day}</div>
             <div>{t("settings.stats.total")}: {formatTokens(tip.total)}</div>
             {modelOrder.filter((m) => tip.byModel[m] !== undefined).map((m) => (
-              <div key={m} className="usage-stats__tip-row"><i className="usage-stats__legend-swatch" style={{ background: colorForModel(m) }} />{m === OTHER_MODEL ? t("settings.stats.other") : m}: {formatTokens(tip.byModel[m])}</div>
+              <div key={m} className="usage-stats__tip-row"><i className="usage-stats__legend-swatch" style={{ background: colorForModel(m) }} />{m === OTHER_MODEL ? t("settings.stats.other") : formatModelRefFull(m)}: {formatTokens(tip.byModel[m])}</div>
             ))}
             {tipOtherVisible.map(([m, v]) => (
-              <div key={m} className="usage-stats__tip-row usage-stats__tip-row--other"><i className="usage-stats__legend-swatch" style={{ background: OTHER_COLOR }} />{m}: {formatTokens(v)}</div>
+              <div key={m} className="usage-stats__tip-row usage-stats__tip-row--other"><i className="usage-stats__legend-swatch" style={{ background: OTHER_COLOR }} />{formatModelRefFull(m)}: {formatTokens(v)}</div>
             ))}
             {tipOtherRemaining > 0 && <div className="usage-stats__tip-more">+{tipOtherRemaining} {t("settings.stats.moreModels")}</div>}
             <div>{t("settings.stats.cacheHitRate")}: {cacheRateText(tip.cacheHit, tip.cacheMiss)}</div>
@@ -814,7 +819,7 @@ function DailyTrend({ daily, modelOrder, t, colorForModel }: { daily: GroupedDai
           {legendModels.map((model) => (
             <span key={model} className="usage-stats__legend-item" onMouseEnter={() => setHover(model)} onMouseLeave={() => setHover(null)}>
               <i className="usage-stats__legend-swatch" style={{ background: colorForModel(model) }} />
-              {model === OTHER_MODEL ? t("settings.stats.other") : model}
+              {model === OTHER_MODEL ? t("settings.stats.other") : formatModelRefFull(model)}
             </span>
           ))}
           <span className="usage-stats__legend-item" aria-hidden="true">
@@ -898,13 +903,13 @@ function ModelUsage({ models, t, colorForModel }: { models: GroupedModel[]; t: U
           </svg>
           {tip && (
             <div className="usage-stats__tip usage-stats__tip--chart" style={{ transform: `translate(${tipX}px, ${tipY}px) translate(-50%, ${tipAbove ? "-100%" : "0"})` }}>
-              <div className="usage-stats__tip-title">{tip.model === OTHER_MODEL ? t("settings.stats.other") : tip.model}</div>
+              <div className="usage-stats__tip-title">{tip.model === OTHER_MODEL ? t("settings.stats.other") : formatModelRefFull(tip.model)}</div>
               <div>{t("settings.stats.total")}: {formatTokens(tip.tokens)}</div>
               <div>{t("settings.stats.percent")}: {formatPercent(tip.percent)}</div>
               {tipItems.length > 0 && (
                 <div className="usage-stats__tip-breakdown">
                   {tipItemsVisible.map((it) => (
-                    <div key={it.model} className="usage-stats__tip-row usage-stats__tip-row--other"><i className="usage-stats__legend-swatch" style={{ background: OTHER_COLOR }} />{it.model}: {formatTokens(it.tokens)}</div>
+                    <div key={it.model} className="usage-stats__tip-row usage-stats__tip-row--other"><i className="usage-stats__legend-swatch" style={{ background: OTHER_COLOR }} />{formatModelRefFull(it.model)}: {formatTokens(it.tokens)}</div>
                   ))}
                   {tipItemsRemaining > 0 && <div className="usage-stats__tip-more">+{tipItemsRemaining} {t("settings.stats.moreModels")}</div>}
                 </div>
@@ -924,9 +929,9 @@ function ModelUsage({ models, t, colorForModel }: { models: GroupedModel[]; t: U
                       {expandedOther ? <ChevronDown size={12} /> : <ChevronRight size={12} />}
                     </span>
                   )}
-                  {isOther ? t("settings.stats.other") : m.model}
+                  {isOther ? t("settings.stats.other") : formatModelNameOnly(m.model)}
                 </span>
-                <span className="usage-stats__model-provider">{isOther ? "" : providerOf(m.model)}</span>
+                <span className="usage-stats__model-provider">{isOther ? "" : providerLabelForUsageModel(m.model, t)}</span>
                 <span className="usage-stats__model-tokens">{formatTokens(m.tokens)}</span>
                 <span className="usage-stats__model-pct">{formatPercent(m.percent)}</span>
               </>
@@ -964,8 +969,8 @@ function ModelUsage({ models, t, colorForModel }: { models: GroupedModel[]; t: U
                 {other.items.map((it) => (
                   <li key={it.model} className="usage-stats__model-row usage-stats__model-row--sub">
                     <i className="usage-stats__legend-swatch" style={{ background: OTHER_COLOR }} />
-                    <span className="usage-stats__model-name">{it.model}</span>
-                    <span className="usage-stats__model-provider">{providerOf(it.model)}</span>
+                    <span className="usage-stats__model-name">{formatModelNameOnly(it.model)}</span>
+                    <span className="usage-stats__model-provider">{providerLabelForUsageModel(it.model, t)}</span>
                     <span className="usage-stats__model-tokens">{formatTokens(it.tokens)}</span>
                     <span className="usage-stats__model-pct">{formatPercent(it.percent)}</span>
                   </li>
@@ -981,8 +986,9 @@ function ModelUsage({ models, t, colorForModel }: { models: GroupedModel[]; t: U
 
 // ── formatting helpers ────────────────────────────────────────────────────
 
-function providerOf(model: string): string {
-  return model.includes("/") ? model.split("/")[0] : "default";
+function providerLabelForUsageModel(model: string, t: UsageStatsTranslator): string {
+  const { provider } = parseModelRef(model);
+  return provider ? providerConnectionLabel(provider) : t("common.default");
 }
 
 function formatCompact(n: number): string {
@@ -993,15 +999,15 @@ function formatCompact(n: number): string {
 }
 
 function formatPercent(p: number): string {
+  if (!Number.isFinite(p) || p <= 0) return "0.0%";
+  if (p < 0.1) return "<0.1%";
   return (Math.round(p * 10) / 10).toFixed(1) + "%";
 }
 
 // cacheRate returns the prompt-cache hit ratio as 0..100 from cached/missed
 // input tokens, or null when there is no usage to judge (0/0).
 function cacheRate(hit: number, miss: number): number | null {
-  const total = hit + miss;
-  if (total <= 0) return null;
-  return (hit / total) * 100;
+  return cacheHitRatePercent(hit, miss);
 }
 
 // smoothPath builds a Catmull-Rom spline through the points, converted to
@@ -1028,8 +1034,7 @@ function smoothPath(pts: Array<{ x: number; y: number }>): string {
 
 // cacheRateText formats a hit ratio for display; no data renders as "—".
 function cacheRateText(hit: number, miss: number): string {
-  const r = cacheRate(hit, miss);
-  return r === null ? "—" : formatPercent(r);
+  return formatCacheHitRate(hit, miss, { empty: "—" });
 }
 
 // daysBetween produces local-calendar date strings (no UTC shift) so the keys

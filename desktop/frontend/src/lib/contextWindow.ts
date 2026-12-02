@@ -1,3 +1,5 @@
+import { estimateTokensFromChars } from "./tokenEstimate";
+
 export interface ContextWindowPercentages {
   raw: number;
   display: number;
@@ -10,6 +12,20 @@ export function contextWindowPercentages(usedTokens: number, windowTokens: numbe
   const rounded = Math.max(0, Math.round((usedTokens / windowTokens) * 100));
   const raw = usedTokens > windowTokens ? Math.max(101, rounded) : rounded;
   return { raw, display: Math.min(100, raw) };
+}
+
+/**
+ * Position of the capability-directory byte warning line on a token-scale
+ * context window bar: converts UTF-8 bytes into estimated tokens via the
+ * shared `tokenEstimate` SSOT before dividing by `windowTokens` (fixes tl1925
+ * I2-3 bytes-divided-by-tokens dimensional mismatch).
+ */
+export function directoryWarnPercent(warnBytes: number, windowTokens: number): number {
+  if (!Number.isFinite(warnBytes) || !Number.isFinite(windowTokens) || warnBytes <= 0 || windowTokens <= 0) {
+    return 0;
+  }
+  const estTokens = estimateTokensFromChars(warnBytes);
+  return Math.max(0, Math.min(100, (estTokens / windowTokens) * 100));
 }
 
 export interface CapacityPinLayout {
