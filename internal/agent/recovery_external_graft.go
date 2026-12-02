@@ -60,15 +60,26 @@ type GraftExternalPrefixReport struct {
 // 与接回执行核的既有假设一致。
 func GraftSessionExternalPrefix(mainPath, externalTranscript string) (GraftExternalPrefixReport, error) {
 	report := GraftExternalPrefixReport{ForkIndex: -1}
-	canonical, canonicalOK := LoadSessionContentSnapshot(mainPath)
-	copied, copiedOK := LoadSessionContentSnapshot(externalTranscript)
-	if !canonicalOK || !copiedOK {
-		return report, fmt.Errorf("content snapshot unavailable; the merge decision needs both sides readable: %s", mainPath)
+	// tl1918: 复用 readPrepairSpliceSide（与 prepair_splice.go 同源的消费侧读道）
+	// ——严格快照优先，失败后仅放行经 SHA-256 确定性自证的 load-time 格式迁移
+	// （LPC / NormalizeSession），eventLogDamaged / 损坏不可读 / digest 失败继续
+	// 100% fail-closed（tl1315 严格快照一字不动，GC/catalog 清理授权不受影响）。
+	// 拒绝时点名侧别（main line / backup）与原因归因，消除诊断盲点。
+	canonical, ownerRead, ownerRefusal := readPrepairSpliceSide(mainPath)
+	copied, backupRead, backupRefusal := readPrepairSpliceSide(externalTranscript)
+	if ownerRead == spliceReadRefused || backupRead == spliceReadRefused {
+		return report, fmt.Errorf("content snapshot unavailable; the merge decision needs both sides readable (%s): %s",
+			spliceRefusalReason(ownerRefusal, backupRefusal), mainPath)
 	}
-	gap := prefixGapForMessages(
-		trimLeadingSystemMessages(canonical.messages),
-		trimLeadingSystemMessages(copied.messages),
-	)
+	ownerTrim := trimLeadingSystemMessages(canonical.messages)
+	backupTrim := trimLeadingSystemMessages(copied.messages)
+	gap := prefixGapForMessages(ownerTrim, backupTrim)
+	if !gap.HasForkPoint() {
+		// tl1918 消费侧兼容：当所有重合轮次均因 Diet strip_images 把 data-URL
+		// 替换为 sha8 占位导致逐字节指纹失配时，经 SHA-256 shortSHA8 密码学
+		// 等价证明恢复真实分叉点（无关/篡改链仍返回 ForkIndex=-1 拒绝）。
+		gap = prefixGapForMessagesDietStripEquiv(ownerTrim, backupTrim)
+	}
 	if !gap.HasForkPoint() {
 		// 备份与主线无任何交点：两条无关链，把整份备份接进主线上是破坏性的
 		// （promote 的 HasForkPoint 判据同语义）。
@@ -77,11 +88,10 @@ func GraftSessionExternalPrefix(mainPath, externalTranscript string) (GraftExter
 	if len(gap.Messages) == 0 {
 		// 主线已包含备份全部轮次：无事可做（幂等出口，merged=false）。
 		report.ForkIndex = gap.ForkIndex
-		if snap, snapOK := LoadSessionContentSnapshot(mainPath); snapOK {
-			report.AfterMessages = snap.Len()
-		}
+		report.AfterMessages = canonical.Len()
 		return report, nil
 	}
+	degraded := spliceDegradedSides(ownerRead, backupRead)
 
 	guard, err := TryAcquireSessionRemovalGuard(mainPath)
 	if err != nil {
@@ -128,8 +138,58 @@ func GraftSessionExternalPrefix(mainPath, externalTranscript string) (GraftExter
 		return GraftExternalPrefixReport{Grafted: len(gap.Messages), ForkIndex: gap.ForkIndex, AfterMessages: len(mergedMsgs)}, nil
 	}
 	slog.Info("graft: external backup prefix merged onto the main line",
-		"main", mainPath, "messages", len(gap.Messages), "forkIndex", gap.ForkIndex)
+		"main", mainPath, "messages", len(gap.Messages), "forkIndex", gap.ForkIndex, "degraded", degraded)
 	return GraftExternalPrefixReport{Grafted: len(gap.Messages), ForkIndex: gap.ForkIndex, AfterMessages: len(mergedMsgs)}, nil
+}
+
+// prefixGapForMessagesDietStripEquiv is the consumer-side Diet strip_images
+// fallback for GraftSessionExternalPrefix when exact prefixGapForMessages finds
+// no fork point because every overlapping turn carries an image stripped to its
+// deterministic shortSHA8 placeholder. It does NOT modify prefixGapForMessages
+// itself; only messages proven equivalent by messagesDietStripEquivalent
+// (bit-identical after deterministic stripMessageImages AND paired data-URL <->
+// exact sha8 placeholder) may establish a fork point.
+func prefixGapForMessagesDietStripEquiv(winner, copy []provider.Message) PrefixGap {
+	stripKnown := make(map[string][]provider.Message)
+	for _, m := range winner {
+		if !messageHasDataOrStrippedImage(m) {
+			continue
+		}
+		norm := stripMessageImages([]provider.Message{m})[0]
+		if sfp := messageFingerprint(norm); sfp != "" {
+			stripKnown[sfp] = append(stripKnown[sfp], m)
+		}
+	}
+	if len(stripKnown) == 0 {
+		return PrefixGap{Messages: copy, ForkIndex: -1}
+	}
+	turns := turnsOf(copy)
+	messageOffset := 0
+	for turnIndex, turn := range turns {
+		present := false
+		for _, m := range turn {
+			if !messageHasDataOrStrippedImage(m) {
+				continue
+			}
+			norm := stripMessageImages([]provider.Message{m})[0]
+			if sfp := messageFingerprint(norm); sfp != "" {
+				for _, cand := range stripKnown[sfp] {
+					if messagesDietStripEquivalent(cand, m) {
+						present = true
+						break
+					}
+				}
+			}
+			if present {
+				break
+			}
+		}
+		if present {
+			return PrefixGap{Messages: flattenTurns(turns[:turnIndex]), ForkIndex: messageOffset}
+		}
+		messageOffset += len(turn)
+	}
+	return PrefixGap{Messages: flattenTurns(turns), ForkIndex: -1}
 }
 
 // trimLeadingSystemMessages 裁掉快照开头的 system 消息（身份前导）：gap 对
