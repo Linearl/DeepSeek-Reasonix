@@ -1098,3 +1098,48 @@ func TestParallelTasksGroupLifecycleFailedOnValidation(t *testing.T) {
 func isTerminalStatusOutput(out string) bool {
 	return out == string(subagentPhaseCompleted) || out == string(subagentPhaseFailed) || out == string(subagentPhaseCancelled)
 }
+
+// TestSubagentProgressDeltaStreamsBeforeStatusWindow (tl1928) pins that content
+// deltas flush on the fast subagentProgressDeltaWindow (50ms) rather than
+// batching for the 250ms status debounce window, while preserving status
+// debouncing and tl1912 TPS heartbeat accuracy.
+func TestSubagentProgressDeltaStreamsBeforeStatusWindow(t *testing.T) {
+	if subagentProgressDeltaWindow >= subagentProgressMergeWindow {
+		t.Fatalf("delta window (%v) must stay strictly faster than status merge window (%v)",
+			subagentProgressDeltaWindow, subagentProgressMergeWindow)
+	}
+	clock := newFakeProgressClock(time.Unix(200, 0))
+	ch := make(chan event.Event, 64)
+	trk := newTestTracker(t, clock, chanSink{ch: ch}, "child-stream")
+	trk.running()
+	waitEvent(t, ch, "running status")
+
+	wrap := trk.wrap()
+	wrap.Emit(event.Event{Kind: event.Text, Text: "仓库主页已抓到。"})
+	// Advance only the delta window (50ms < 250ms status window): the text chunk
+	// must arrive incrementally without waiting a full 250ms, while the status
+	// phase change still respects the 250ms debounce.
+	clock.Advance(subagentProgressDeltaWindow)
+	first := waitEvent(t, ch, "first streaming text delta")
+	if first.Tool.Name != event.SubagentProgressTextName || first.Tool.Output != "仓库主页已抓到。" {
+		t.Fatalf("first delta = %+v, want text delta at %v", first.Tool, subagentProgressDeltaWindow)
+	}
+	if first.Tool.TokensPerSec != 0 {
+		t.Fatalf("text delta carried TokensPerSec=%d, want 0", first.Tool.TokensPerSec)
+	}
+
+	wrap.Emit(event.Event{Kind: event.Text, Text: "接下来搜索代码。"})
+	clock.Advance(subagentProgressDeltaWindow)
+	second := waitEvent(t, ch, "second streaming text delta")
+	if second.Tool.Name != event.SubagentProgressTextName || second.Tool.Output != "接下来搜索代码。" {
+		t.Fatalf("second delta = %+v, want incremental text chunk", second.Tool)
+	}
+
+	// Status debounce remains 250ms: advancing the remaining time delivers responding.
+	clock.Advance(subagentProgressMergeWindow - 2*subagentProgressDeltaWindow)
+	st := waitEvent(t, ch, "debounced responding status")
+	if st.Tool.Name != event.SubagentProgressStatusName || st.Tool.Output != string(subagentPhaseResponding) {
+		t.Fatalf("status after debounce = %+v, want responding", st.Tool)
+	}
+}
+
