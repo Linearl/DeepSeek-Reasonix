@@ -3961,6 +3961,7 @@ export const zhTW: Record<DictKey, string> = {
   "context.sessionCostDetailPartialCount": "{n} 條",
   "context.sessionCostDetailSources": "分來源費用",
   "context.sessionCostDetailHint": "右鍵該項可重置本會話費用",
+  "context.sessionCostDetailDisclosure": "按本地價表與請求完成時刻估算，非供應商實扣帳單",
   "settings.config": "設定檔：{path}",
   "settings.configShadowed": "被工作區設定覆蓋：{path}（這裡的修改可能不會生效）",
 
@@ -4997,6 +4998,7 @@ export const zhTW: Record<DictKey, string> = {
   "billing.rateBand.offPeak": "低峰",
   "billing.rateBand.mixed": "混合費率",
   "billing.rateBand.tooltip": "按請求完成時刻估算。北京時間高峰為 09:00–12:00、14:00–18:00。",
+  "billing.estimateBothHint": "用量與費用均為估算。",
   "status.compactLabel": "壓縮閾值",
   "status.compactTitle": "上下文達到該比例時會嘗試自動壓縮",
   "status.cacheLabel": "本次命中",
