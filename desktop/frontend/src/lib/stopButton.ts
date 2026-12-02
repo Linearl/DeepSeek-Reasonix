@@ -32,6 +32,15 @@ export type StopButtonView = {
 /** tl1420: how long 「已终止」 stays on the button after the turn ends. */
 export const STOP_SETTLE_LINGER_MS = 1500;
 
+/** tl1931 档②: the local arming bound. The backend auto-escalates an
+ * unacknowledged L1 stop at stopAutoGraceAfter (30s) and fires force at
+ * +stopForceGrace (15s) — an armed press older than that envelope with the
+ * mirror still showing no escalation means the mirror pushes are wedged (the
+ * tl1514 publish-lane shape), so the view reads the terminal tier locally
+ * instead of pulsing 「停止中」 forever. Mirrors internal/control
+ * stopAutoGraceAfter + stopForceGrace + 1s delivery margin. */
+export const STOP_ARMED_ESCALATION_ENVELOPE_MS = 46_000;
+
 export function stopButtonView(input: {
   stopLevel: number;
   stopDeadlineUnix: number;
@@ -47,9 +56,13 @@ export function stopButtonView(input: {
   stopSettledAt?: number | null;
   /** How long 「已终止」 holds after settle (default STOP_SETTLE_LINGER_MS). */
   settleLingerMs?: number;
+  /** tl1931 档②: the local armed-state bound (default
+   * STOP_ARMED_ESCALATION_ENVELOPE_MS). Tests shrink it. */
+  armedEscalationEnvelopeMs?: number;
 }): StopButtonView {
   const armAfterMs = input.armAfterMs ?? 1000;
   const settleLingerMs = input.settleLingerMs ?? STOP_SETTLE_LINGER_MS;
+  const armedEscalationEnvelopeMs = input.armedEscalationEnvelopeMs ?? STOP_ARMED_ESCALATION_ENVELOPE_MS;
   if (!input.running) {
     // tl1420 L3 定格: after an engaged stop settles the turn, hold 「已终止」
     // for a beat so the outcome is legible, then fall back to idle (button
@@ -81,6 +94,18 @@ export function stopButtonView(input: {
       return { phase: "force", countdownSeconds: null };
     }
     return { phase: "grace", countdownSeconds: remaining };
+  }
+  // tl1931 档②兜底: a locally-armed L1 that outlived the backend's whole
+  // auto-escalation envelope without any mirror escalation reads the terminal
+  // tier locally — the same no-dead-view discipline as the tl1514 branch
+  // above, one level earlier in the ladder. The next click routes through
+  // onEscalateStop and the backend re-asserts whatever level it truly holds
+  // (idempotent: force at L3, opens the grace at L1, re-cancels at None).
+  if (
+    input.stopInitiatedAt != null &&
+    input.now - input.stopInitiatedAt >= armedEscalationEnvelopeMs
+  ) {
+    return { phase: "force", countdownSeconds: null };
   }
   const armed = input.stopInitiatedAt != null && input.now - input.stopInitiatedAt >= armAfterMs;
   return { phase: armed ? "armed" : "normal", countdownSeconds: null };

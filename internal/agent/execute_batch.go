@@ -658,6 +658,49 @@ func parallelisableCall(r *tool.Registry, call provider.ToolCall) bool {
 // of keeping the whole turn wedged behind one call that ignores its context.
 var parallelStragglerGrace = 15 * time.Second
 
+// tl1931 档③: bounded host-tool execution watchdog and serial cancel straggler
+// grace. Thresholds are vars so tests can shrink them deterministically;
+// production runs on conservative defaults that never false-kill healthy calls.
+var (
+	// hostToolWatchdogTimeout bounds how long a non-exempt host tool may run
+	// without returning before the executor cancels its call context.
+	hostToolWatchdogTimeout = 5 * time.Minute
+	// hostToolWatchdogCancelGrace bounds how long the executor waits for a
+	// watchdog-cancelled host tool to exit cooperatively before quarantining
+	// its goroutine into a.stragglers and releasing the turn.
+	hostToolWatchdogCancelGrace = 5 * time.Second
+	// serialCancelStragglerGrace bounds how long a cancelled serial tool without
+	// WithStopForce (CLI, subagents, direct Agent runs) may ignore ctx.Done
+	// before being abandoned into a.stragglers (mirrors parallelStragglerGrace).
+	serialCancelStragglerGrace = 15 * time.Second
+	// forceCancelFallbackGrace is the outer ceiling when WithStopForce IS
+	// present (desktop L1→L2→L3 = 30s + 15s = 45s): if a host cancels ctx but
+	// never closes forceDone, the executor still refuses to wait forever.
+	forceCancelFallbackGrace = 60 * time.Second
+)
+
+// isHostToolWatchdogExempt reports tools that own their own long-blocking
+// timeout/lifecycle (shell commands, explicit wait tools, subagent turns,
+// compaction passes, workflows, MCP proxy calls, budgeted reads). They are
+// exempt from the 5m general host-tool watchdog, while still bounded by
+// forceDone / cancel straggler grace once cancelled.
+func isHostToolWatchdogExempt(name string) bool {
+	switch name {
+	case "bash", "wait", "event_wait",
+		"task", "read_only_task", "parallel_tasks", "fleet",
+		"compress", "compress_ranges", "workflow_run",
+		"use_capability", "read_file":
+		return true
+	default:
+		return false
+	}
+}
+
+func watchdogTimedOutToolOutput(toolName string, timeout time.Duration) string {
+	return fmt.Sprintf("watchdog-timeout: host tool %q did not finish within %s and was abandoned; its effect is unknown",
+		toolName, timeout.Round(time.Second))
+}
+
 // forcedToolOutput is the 任务461-P7 L3 abandon face, mirroring the parallel
 // batch's abandon: the executor stopped waiting after the termination
 // escalation fired, the call's effect is unknown, and the tool goroutine is
@@ -665,19 +708,24 @@ var parallelStragglerGrace = 15 * time.Second
 // never waited on here).
 const forcedToolOutput = "force-stopped: the executor stopped waiting because the tool ignored termination; its effect is unknown"
 
-// executeOneWithForce runs one tool call under the 任务461-P7 L3
-// force-abandon watchdog. The call executes on its own goroutine so the
-// executor can stop waiting the moment the host's force signal fires instead
-// of wedging the turn behind a tool that ignores cancellation. L1 (the
-// ordinary cancel) does NOT abandon: the tool keeps its graceful-exit window
-// and the escalation policy decides when force comes. Hosts without the
-// force half (WithStopForce absent) keep the pre-P7 wait-forever behavior
-// byte for byte.
+// executeOneWithForce runs one tool call under the 任务461-P7 L3 force-abandon
+// signal AND the tl1931 档③ host-tool watchdog + bounded cancel straggler grace.
+// The call executes on its own goroutine registered with a.stragglers so the
+// executor can stop waiting when:
+//  1. L3 forceDone fires (immediate abandon, P7 semantics preserved),
+//  2. a non-exempt host tool hangs past hostToolWatchdogTimeout (cancels tool
+//     ctx, waits up to hostToolWatchdogCancelGrace, then quarantines), or
+//  3. ctx.Done() fires and the tool ignores cancellation past the bounded
+//     cancel straggler grace (serialCancelStragglerGrace without WithStopForce,
+//     forceCancelFallbackGrace with WithStopForce).
+//
+// Healthy cooperative tools return immediately with zero extra wait and leave
+// a.stragglers.live == 0.
 func (a *Agent) executeOneWithForce(ctx context.Context, turn *turnRuntime, call provider.ToolCall) toolOutcome {
 	forceDone := stopForceDone(ctx)
-	if forceDone == nil {
-		return a.executeOne(ctx, turn, call)
-	}
+	toolCtx, cancelTool := context.WithCancel(ctx)
+	defer cancelTool()
+
 	type execResult struct{ outcome toolOutcome }
 	done := make(chan execResult, 1)
 	go func() {
@@ -686,20 +734,101 @@ func (a *Agent) executeOneWithForce(ctx context.Context, turn *turnRuntime, call
 		// (记录+隔离 — 执行器不等它，UI 立即释放).
 		a.stragglers.enter()
 		defer a.stragglers.leave()
-		done <- execResult{a.executeOne(ctx, turn, call)}
+		done <- execResult{a.executeOne(toolCtx, turn, call)}
 	}()
 	select {
 	case r := <-done:
 		return r.outcome
 	default:
 	}
+
+	var watchdogCh <-chan time.Time
+	var watchdogTimer *time.Timer
+	if !isHostToolWatchdogExempt(call.Name) && hostToolWatchdogTimeout > 0 {
+		watchdogTimer = time.NewTimer(hostToolWatchdogTimeout)
+		defer watchdogTimer.Stop()
+		watchdogCh = watchdogTimer.C
+	}
+
+	emitWatchdogNotice := func(reason string, elapsed time.Duration) {
+		if a.svc.sink == nil {
+			return
+		}
+		a.svc.sink.Emit(event.Event{
+			Kind:   event.Notice,
+			Code:   event.NoticeCodeToolWatchdogTimeout,
+			Level:  event.LevelWarn,
+			Text:   fmt.Sprintf("Host tool %q timed out (%s) after %s and was abandoned; its effect is unknown.", call.Name, reason, elapsed.Round(time.Second)),
+			Detail: fmt.Sprintf("tool=%s timeout=%s reason=%s", call.Name, elapsed.Round(time.Second), reason),
+		})
+	}
+
 	select {
 	case r := <-done:
 		return r.outcome
 	case <-forceDone:
+		cancelTool()
 		slog.Warn("agent: forced stop abandoned a tool that ignored termination",
 			"tool", call.Name, "call", call.ID, "session", a.recoveryLogSessionName())
 		return toolOutcome{output: forcedToolOutput, errMsg: forcedToolOutput, executed: true}
+	case <-watchdogCh:
+		timeout := hostToolWatchdogTimeout
+		cancelTool()
+		grace := hostToolWatchdogCancelGrace
+		if grace <= 0 {
+			grace = time.Millisecond
+		}
+		graceTimer := time.NewTimer(grace)
+		defer graceTimer.Stop()
+		select {
+		case r := <-done:
+			emitWatchdogNotice("watchdog_cancelled", timeout)
+			if r.outcome.errMsg == "" && r.outcome.output == "" {
+				msg := watchdogTimedOutToolOutput(call.Name, timeout)
+				return toolOutcome{output: msg, errMsg: msg, executed: true}
+			}
+			return r.outcome
+		case <-forceDone:
+			slog.Warn("agent: forced stop abandoned a watchdog-cancelled tool",
+				"tool", call.Name, "call", call.ID, "session", a.recoveryLogSessionName())
+			return toolOutcome{output: forcedToolOutput, errMsg: forcedToolOutput, executed: true}
+		case <-graceTimer.C:
+			slog.Warn("agent: host tool watchdog abandoned a hung tool that ignored cancellation (tl1931 档③)",
+				"tool", call.Name, "call", call.ID, "timeout", timeout, "grace", grace,
+				"session", a.recoveryLogSessionName())
+			emitWatchdogNotice("watchdog_abandoned", timeout)
+			msg := watchdogTimedOutToolOutput(call.Name, timeout)
+			return toolOutcome{output: msg, errMsg: msg, executed: true}
+		}
+	case <-ctx.Done():
+		// L1 graceful cancel (or non-force host cancel): keep the cooperative
+		// exit window, but NEVER wait unboundedly if the tool ignores ctx.Done.
+		grace := serialCancelStragglerGrace
+		if forceDone != nil {
+			grace = forceCancelFallbackGrace
+		}
+		if grace <= 0 {
+			cancelTool()
+			return toolOutcome{output: abandonedToolOutput, errMsg: abandonedToolOutput, executed: true}
+		}
+		graceTimer := time.NewTimer(grace)
+		defer graceTimer.Stop()
+		select {
+		case r := <-done:
+			return r.outcome
+		case <-forceDone:
+			cancelTool()
+			slog.Warn("agent: forced stop abandoned a tool that ignored termination",
+				"tool", call.Name, "call", call.ID, "session", a.recoveryLogSessionName())
+			return toolOutcome{output: forcedToolOutput, errMsg: forcedToolOutput, executed: true}
+		case <-graceTimer.C:
+			cancelTool()
+			slog.Warn("agent: cancel straggler watchdog abandoned a tool that ignored cancellation (tl1931 档③)",
+				"tool", call.Name, "call", call.ID, "grace", grace, "has_force_signal", forceDone != nil,
+				"session", a.recoveryLogSessionName())
+			emitWatchdogNotice("cancel_grace_expired", grace)
+			return toolOutcome{output: abandonedToolOutput, errMsg: abandonedToolOutput, executed: true}
+		}
 	}
 }
 

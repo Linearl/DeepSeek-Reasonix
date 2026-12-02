@@ -578,5 +578,168 @@ console.log("\ncomposer stop entry under unknown runtime state (task 510)");
   ok(!css.includes(".composer__stop-countdown"), "tl1847 the dead .composer__stop-countdown rule stays removed");
 }
 
+// ── tl1931 档①：停止请求送达失败可见化（warn toast + 结算门释放）──
+// 契约：onCancel 拒绝或永不落定（桥随被停回合一起楔死）时，此前
+// cancelSettling 永不清、停止出口永久禁用且零反馈；现在一次 warn toast +
+// 门释放（按钮可再点、下一击走升级阶梯）。
+{
+  const dom = installDom();
+  runtimeStateStore.commit(projection("synced"));
+  runtimeStateStore.flush();
+  let cancelCalls = 0;
+  const { root } = await renderComposer({
+    running: true,
+    tabId: "tl1931-delivery-reject",
+    onCancel: async () => {
+      cancelCalls += 1;
+      throw new Error("bridge wedged");
+    },
+  });
+  await act(async () => {
+    stopButton()?.click();
+    await flushTimers();
+  });
+  eq(cancelCalls, 1, "tl1931 t1 reject pre: the first stop press went out");
+  const deliveryToast = [...document.querySelectorAll(".toast--warn .toast__text")]
+    .map((node) => node.textContent ?? "")
+    .find((text) => text === en["composer.stopDeliveryFailed"]);
+  ok(deliveryToast !== undefined, "tl1931 t1 a rejected stop delivery surfaces the warn toast");
+  eq(stopButton()?.disabled, false, "tl1931 t1 the settling gate releases after a failed delivery (exit stays usable)");
+  await act(async () => {
+    stopButton()?.click();
+    await flushTimers();
+  });
+  eq(cancelCalls, 2, "tl1931 t1 the stop exit accepts a retry press after the failure");
+  await act(async () => { root.unmount(); });
+  dom.window.close();
+}
+{
+  const dom = installDom();
+  runtimeStateStore.commit(projection("synced"));
+  runtimeStateStore.flush();
+  const { root } = await renderComposer({
+    running: true,
+    tabId: "tl1931-delivery-hang",
+    stopDeliveryTimeoutMs: 50,
+    onCancel: () => new Promise(() => {}), // never settles — the wedged-bridge shape
+  });
+  await act(async () => {
+    stopButton()?.click();
+    await flushTimers();
+  });
+  const hangToast = [...document.querySelectorAll(".toast--warn .toast__text")]
+    .map((node) => node.textContent ?? "")
+    .find((text) => text === en["composer.stopDeliveryFailed"]);
+  ok(hangToast === undefined, "tl1931 t1 hang pre: no toast before the bound elapses");
+  await act(async () => { await new Promise((r) => setTimeout(r, 90)); });
+  const hangToastAfter = [...document.querySelectorAll(".toast--warn .toast__text")]
+    .map((node) => node.textContent ?? "")
+    .find((text) => text === en["composer.stopDeliveryFailed"]);
+  ok(hangToastAfter !== undefined, "tl1931 t1 an unsettled delivery reports the failure at the bound (无界等待禁止)");
+  eq(stopButton()?.disabled, false, "tl1931 t1 the stop exit releases even though the promise never settles");
+  await act(async () => { root.unmount(); });
+  dom.window.close();
+}
+
+// tl1931 档①b：useController.cancelTab 内部 catch 并返回 { failed: true, error }
+// （而非 reject）时，Composer 同样弹出可见 toast（不会因 Promise resolve 而静默）。
+{
+  const dom = installDom();
+  runtimeStateStore.commit(projection("synced"));
+  runtimeStateStore.flush();
+  const { root } = await renderComposer({
+    running: true,
+    tabId: "tl1931-delivery-outcome-failed",
+    onCancel: async () => ({
+      discardedItemIds: [],
+      failed: true,
+      error: "Cancel failed: another process owns the turn",
+    }),
+  });
+  await act(async () => {
+    stopButton()?.click();
+    await flushTimers();
+  });
+  const outcomeToast = [...document.querySelectorAll(".toast--warn .toast__text")]
+    .map((node) => node.textContent ?? "")
+    .find((text) => text.includes("another process owns the turn"));
+  ok(outcomeToast !== undefined, "tl1931 t1 outcome.failed surfaces the localized controller error via warn toast");
+  eq(stopButton()?.disabled, false, "tl1931 t1 outcome.failed releases the settling gate");
+  await act(async () => { root.unmount(); });
+  dom.window.close();
+}
+
+// tl1931 档①c：L2/L3 升级停止（onEscalateStop）送达失败 → 弹出 warn toast，不再静默吞错。
+{
+  const dom = installDom();
+  runtimeStateStore.commit(projection("synced"));
+  runtimeStateStore.flush();
+  let escalateAttempts = 0;
+  const { root } = await renderComposer({
+    running: true,
+    tabId: "tl1931-escalate-reject",
+    stopLevel: 2,
+    stopDeadlineUnix: Math.floor(Date.now() / 1000) + 12,
+    onEscalateStop: async () => {
+      escalateAttempts += 1;
+      throw new Error("controller unavailable");
+    },
+  });
+  await act(async () => {
+    stopButton()?.click();
+    await flushTimers();
+  });
+  eq(escalateAttempts, 1, "tl1931 t1c pre: grace click routed to onEscalateStop");
+  const escToast = [...document.querySelectorAll(".toast--warn .toast__text")]
+    .map((node) => node.textContent ?? "")
+    .find((text) => text === en["composer.stopEscalateFailed"]);
+  ok(escToast !== undefined, "tl1931 t1c rejected escalation press surfaces composer.stopEscalateFailed warn toast");
+  eq(stopButton()?.disabled, false, "tl1931 t1c button stays clickable for retry after escalation failure");
+  await act(async () => { root.unmount(); });
+  dom.window.close();
+}
+
+// ── tl1931 档②：本地武装上限（镜像推送被楔死时按钮不得永远「停止中」）──
+// 契约：armed 超过 stopArmedEnvelopeMs（测试收缩；生产 46s=后端 30s 保底+15s
+// 宽限+1s 余量）且镜像仍无升级 → 视图本地读 force 档 + 一次性 warn toast +
+// 下一击路由 onEscalateStop（后端幂等再断言）。
+{
+  const dom = installDom();
+  runtimeStateStore.commit(projection("synced"));
+  runtimeStateStore.flush();
+  let escalateCalls = 0;
+  const { root } = await renderComposer({
+    running: true,
+    tabId: "tl1931-envelope",
+    stopLevel: 0,
+    stopDeadlineUnix: 0,
+    stopArmedEnvelopeMs: 1400,
+    onEscalateStop: () => { escalateCalls += 1; },
+  });
+  await act(async () => {
+    stopButton()?.click();
+    await new Promise((r) => setTimeout(r, 1150));
+    await flushTimers();
+  });
+  ok(Boolean(stopButton()?.classList.contains("composer__btn--stop-armed")), "tl1931 t2 pre: armed tier 1.15s after the press (still within 1.4s envelope)");
+  const envelopeToastEarly = [...document.querySelectorAll(".toast--warn .toast__text")]
+    .map((node) => node.textContent ?? "")
+    .filter((text) => text === en["composer.stopEscalatedLocally"]);
+  eq(envelopeToastEarly.length, 0, "tl1931 t2 no escalation toast within the envelope");
+  await act(async () => { await new Promise((r) => setTimeout(r, 950)); });
+  ok(Boolean(stopButton()?.classList.contains("composer__btn--stop-force")), "tl1931 t2 past the envelope with a silent mirror the view reads force locally (无界「停止中」禁止)");
+  const envelopeToast = [...document.querySelectorAll(".toast--warn .toast__text")]
+    .map((node) => node.textContent ?? "")
+    .filter((text) => text === en["composer.stopEscalatedLocally"]);
+  eq(envelopeToast.length, 1, "tl1931 t2 the escalation bound announces itself exactly once per engagement");
+  await act(async () => {
+    stopButton()?.click();
+    await flushTimers();
+  });
+  eq(escalateCalls, 1, "tl1931 t2 the bounded-force press routes through onEscalateStop (backend re-assert)");
+  await act(async () => { root.unmount(); });
+  dom.window.close();
+}
+
 process.stdout.write(`\ncomposer stop unknown: ${passed} passed, ${failed} failed\n`);
 if (failed > 0) process.exit(1);

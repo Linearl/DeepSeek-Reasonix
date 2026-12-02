@@ -2,6 +2,8 @@ package control
 
 import (
 	"context"
+	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -235,3 +237,54 @@ func TestCancelStopL1ArmsExactlyOneFallbackTimer(t *testing.T) {
 		t.Fatalf("L1 stop armed %d fallback timers, want exactly 1", timers)
 	}
 }
+
+// tl1931 档②：后端停止超时自动升级（L1→L2 宽限 / L2→L3 强制）必须发射
+// NoticeCodeStopEscalated 告警，不再仅靠 slog 静默记录。
+// 破坏即红对偶：移除 stop_escalation.go 中任一 c.sink.Emit(NoticeCodeStopEscalated)
+// → 对应 level=grace / level=force 断言立即 FAIL。
+func TestStopAutoEscalationEmitsVisibleTimeoutNotices(t *testing.T) {
+	shrinkStopEscalationForTest(t, 60*time.Millisecond, 60*time.Millisecond)
+	var mu sync.Mutex
+	var notices []event.Event
+	sink := event.FuncSink(func(e event.Event) {
+		if e.Kind == event.Notice && e.Code == event.NoticeCodeStopEscalated {
+			mu.Lock()
+			notices = append(notices, e)
+			mu.Unlock()
+		}
+	})
+	c := New(Options{Sink: sink})
+	t.Cleanup(c.Close)
+	started := make(chan struct{})
+	release := make(chan struct{})
+	t.Cleanup(func() { close(release) })
+	c.runGuarded(func(ctx context.Context) error {
+		close(started)
+		<-ctx.Done()
+		<-release
+		return ctx.Err()
+	})
+	<-started
+
+	c.CancelStop()
+	waitStopLevel(t, c, StopLevelNormal, time.Second)
+	waitStopLevel(t, c, StopLevelGrace, 2*time.Second)
+	waitStopLevel(t, c, StopLevelForce, 2*time.Second)
+
+	mu.Lock()
+	got := append([]event.Event(nil), notices...)
+	mu.Unlock()
+	var sawGrace, sawForce bool
+	for _, n := range got {
+		if strings.Contains(n.Detail, "level=grace") {
+			sawGrace = true
+		}
+		if strings.Contains(n.Detail, "level=force") {
+			sawForce = true
+		}
+	}
+	if !sawGrace || !sawForce {
+		t.Fatalf("expected both level=grace and level=force stop_escalated notices, got %+v", got)
+	}
+}
+

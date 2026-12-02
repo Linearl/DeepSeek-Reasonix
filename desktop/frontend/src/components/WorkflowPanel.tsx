@@ -18,6 +18,7 @@
 import { lazy, Suspense, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import { GitBranch, LayoutTemplate, List, Pause, Play, RotateCcw, Square, X } from "lucide-react";
 import { useT } from "../lib/i18n";
+import { useToast } from "../lib/toast";
 import { formatDurationLabel } from "../lib/durationFormat";
 import type { DictKey } from "../locales/en";
 import { useMountTransition } from "../lib/useMountTransition";
@@ -338,6 +339,7 @@ export function WorkflowPanel({
   focusNonce?: number;
 }) {
   const t = useT();
+  const { showToast } = useToast();
   const { mounted, status } = useMountTransition(open, 200);
   const [selectedId, setSelectedId] = useState<string | null>(null);
   // tl1454 → tl1741：模板视图开关随撤开关退役——模板面常显（flag 不再读）。
@@ -411,9 +413,12 @@ export function WorkflowPanel({
 
   const stopLiveRun = useCallback(() => {
     if (!liveView) return;
-    void app.WorkflowCancelRun(liveView.run.runId).catch(() => {});
+    void app.WorkflowCancelRun(liveView.run.runId).catch((err) => {
+      // tl1931 档①同机制扫描：不静默吞掉停止工作流失败。
+      showToast(t("workflowPanel.cancelFailed", { error: err instanceof Error ? err.message : String(err) }), "warn", { durationMs: 6000 });
+    });
     reportFrontendLog("workflowPanel", "cancel requested", liveView.run.runId);
-  }, [liveView]);
+  }, [liveView, showToast, t]);
 
   // tl1335：主动暂停（running 态可见，与停止并列）。暂停等当前节点跑完在
   // 节点边界挂起（落 paused 可续态）；要立即砍就用停止钮（落 interrupted）。

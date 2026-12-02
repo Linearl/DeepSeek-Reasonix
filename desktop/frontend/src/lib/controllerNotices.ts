@@ -262,6 +262,18 @@ export function localizedNoticeText(text: string, code?: string, detail?: string
       return t("recovery.noticeCompactionBreaker", params);
     }
   }
+  // tl1931 档③: host tool watchdog abandonment carries tool & timeout in Detail.
+  if (code === "tool_watchdog_timeout") {
+    const params = detailParams(detail);
+    if (params.tool && params.timeout) {
+      return t("notice.toolWatchdogTimeout", { tool: params.tool, timeout: params.timeout });
+    }
+  }
+  // tl1931 档②: stop escalation timeout notice (L1→L2 grace / L2→L3 force).
+  if (code === "stop_escalated") {
+    const params = detailParams(detail);
+    return t(params.level === "force" ? "notice.stopEscalatedForce" : "notice.stopEscalatedGrace");
+  }
   const streamReasonKey = code ? streamInterruptReasonCodeKeys[code] : undefined;
   if (streamReasonKey) {
     return t("notice.streamInterruptReason", { reason: t(streamReasonKey) });

@@ -7031,7 +7031,11 @@ export default function App() {
               currentToolLabel={currentToolLabel}
               lastTurnEventAt={state.lastTurnEventAt}
               onEscalateStop={() => {
-                if (typeof app.CancelStopForTab === "function" && activeTabId) void app.CancelStopForTab(activeTabId);
+                // tl1931 档①: propagate the rejection — the Composer's press
+                // handler catches and surfaces it (a swallowed rejection here
+                // used to make escalation presses vanish silently).
+                if (typeof app.CancelStopForTab !== "function" || !activeTabId) return;
+                return app.CancelStopForTab(activeTabId);
               }}
               // B3 finishing-followup fix: the durable-followup path keys
               // submitPendingKey on these (Composer.tsx inbox_not_submitted

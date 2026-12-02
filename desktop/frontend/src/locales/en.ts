@@ -1311,6 +1311,11 @@ export const en = {
   "composer.stopForceCountdown": "Force stop · {n}s",
   "composer.stopTerminated": "Terminated",
   "composer.stopUnknownState": "State unknown — a stop can still be requested",
+  // tl1931 tiers 1-2: visible receipts for stop-chain abnormal states (warn
+  // toast via the existing showToast channel).
+  "composer.stopDeliveryFailed": "The stop request may not have been delivered: press stop again (repeated presses escalate to force stop).",
+  "composer.stopEscalatedLocally": "The stop request timed out waiting and was treated as a force stop; press stop again if the turn is still running.",
+  "composer.stopEscalateFailed": "The force-stop command failed to send: press stop again to retry.",
   "composer.stopCompactStopping": "Stop…",
   "composer.stopCompactGrace": "{n}s",
   "composer.stopCompactTerminated": "Ended",
@@ -5958,6 +5963,12 @@ export const en = {
   "notice.reasoningOnlyRetryPrompt": "Your previous reply contained only a thinking process and the visible answer was empty. Answer my previous question again with the user-facing reply directly; do not output any further thinking.",
   "notice.turnStalled": "No progress for a while. The turn is still running; if it looks stuck, press Stop.",
   "notice.turnStalledCompacting": "Context compaction is still running: the turn is waiting on its result; do not stop.",
+  // tl1931 tiers 2-3: visible receipts for automatic stop escalation and
+  // host-tool watchdog abandonment.
+  "notice.toolWatchdogTimeout": "Host tool {tool} did not finish within {timeout} and ignored cancellation; the executor abandoned waiting (its effect is unknown).",
+  "notice.stopEscalatedGrace": "Stop timed out waiting for the turn to settle; automatically escalating to the force-stop grace window (press Stop again to force immediately).",
+  "notice.stopEscalatedForce": "Force-stop grace expired; abandoning tools that ignored termination.",
+  "workflowPanel.cancelFailed": "Failed to stop workflow: {error}",
   "questionNav.label": "Question navigation",
   "questionNav.progress": "Question {current} / {total}",
   "questionNav.jump": "Jump to question {n}",

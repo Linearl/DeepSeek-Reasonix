@@ -225,6 +225,15 @@ const (
 	// degraded shape is slower and bills more cache-miss tokens), not a failure
 	// outcome; the failed face stays with 任务 867's failed card.
 	NoticeCodeCompactionChunkedFallback = "compaction_chunked_fallback"
+	// NoticeCodeToolWatchdogTimeout (tl1931 档③): a host tool execution hit the
+	// executor's bounded watchdog (hung during normal execution or ignored
+	// cancellation past the straggler grace) and was abandoned/quarantined so
+	// the turn never waits unboundedly.
+	NoticeCodeToolWatchdogTimeout = "tool_watchdog_timeout"
+	// NoticeCodeStopEscalated (tl1931 档②): a stop request timed out waiting for
+	// the turn to settle and automatically escalated (L1→L2 force grace or
+	// L2→L3 force-abandon).
+	NoticeCodeStopEscalated = "stop_escalated"
 )
 
 // 任务1079: high-frequency failure notices now carry an actionable next step
