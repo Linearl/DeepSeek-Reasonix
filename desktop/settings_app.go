@@ -422,7 +422,7 @@ type SettingsView struct {
 	// tl1746: tasklist-panel lab switch + db-path family key readback (the
 	// lab card's 数据库路径 sub-item; rendered in both views for the same
 	// permanently-off lesson).
-	TasklistDBPath            string `json:"tasklistDbPath"`
+	TasklistDBPath string `json:"tasklistDbPath"`
 	// tl1796 r2：ExperimentalAutopilotComposer 读回字段随撤开关退役——
 	// autopilot 档恒显，无键可读（tl1741 撤 Autopilot 镜像同款收场）。
 	SessionStorage string `json:"sessionStorage"`
@@ -666,9 +666,13 @@ type SettingsView struct {
 	SafetyEventWaitRecheck *bool `json:"safetyEventWaitRecheck"`
 	// 任务 895: sentinel 穿透封堵实验开关（[sentinel] penetration_guard），
 	// 快照给的是解析后的生效值（缺省 = sentinel.PenetrationGuardDefault）。
-	SentinelPenetrationGuard bool   `json:"sentinelPenetrationGuard"`
-	CollabInboxMerge         string `json:"collabInboxMerge"`
-	CollabGuidanceMerge      bool   `json:"collabGuidanceMerge"`
+	SentinelPenetrationGuard bool `json:"sentinelPenetrationGuard"`
+	// tl1923: [sentinel].disabled_rules 集合只读回读——设置页「已禁用 N 条
+	// 硬规则」常驻指示的数据源（知情面移设置页；只读，不提供 setter，配置
+	// 增删仍走 user-global config.toml）。
+	SentinelDisabledRules []string `json:"sentinelDisabledRules,omitempty"`
+	CollabInboxMerge      string   `json:"collabInboxMerge"`
+	CollabGuidanceMerge   bool     `json:"collabGuidanceMerge"`
 	// Task 173: the collaboration panel gates (settings → 实验特性 → 跨会话通信).
 	SessionCollabAllowDelete       bool `json:"sessionCollabAllowDelete"`
 	SessionCollabAllowRequireReply bool `json:"sessionCollabAllowRequireReply"`
@@ -824,7 +828,7 @@ type DesktopStartupSettingsView struct {
 	// tl1746: tasklist-panel lab switch + db-path family key readback (the
 	// lab card's 数据库路径 sub-item; rendered in both views for the same
 	// permanently-off lesson).
-	TasklistDBPath            string `json:"tasklistDbPath"`
+	TasklistDBPath string `json:"tasklistDbPath"`
 	// tl1796 r2：ExperimentalAutopilotComposer 读回字段随撤开关退役——
 	// autopilot 档恒显，无键可读（tl1741 撤 Autopilot 镜像同款收场）。
 	SessionStorage string `json:"sessionStorage"`
@@ -1020,6 +1024,9 @@ type DesktopStartupSettingsView struct {
 	// 任务 895: sentinel 穿透封堵实验开关的生效值（both-views：启动快照与
 	// 设置快照同字段，缺 UI 读到 undefined=关 是「开不了」根因）。
 	SentinelPenetrationGuard bool `json:"sentinelPenetrationGuard"`
+	// tl1923: [sentinel].disabled_rules 集合只读回读（both-views 同款：启动
+	// 快照与设置快照同字段；空集合 = 未禁用任何硬底线规则）。
+	SentinelDisabledRules []string `json:"sentinelDisabledRules,omitempty"`
 	// CollabInboxMerge exposes the inbox drain merge tri-state (task 221):
 	// off | same_sender | all. The runtime value lives on [agent].
 	CollabInboxMerge string `json:"collabInboxMerge"`
@@ -1859,6 +1866,10 @@ func (a *App) DesktopStartupSettings() (view DesktopStartupSettingsView) {
 		view.SafetyEventWaitRecheck = cfg.Agent.SafetyEventWaitRecheck
 		// 任务 895: 穿透封堵开关生效值（缺省跟随 sentinel.PenetrationGuardDefault）。
 		view.SentinelPenetrationGuard = sentinelPenetrationGuardForView(cfg)
+		// tl1923: sentinel 禁用硬规则集合只读回读——设置页常驻指示的数据源
+		// （tl896「静默关底线最危险」的知情诉求移设置页被动可见；本视图不改
+		// 配置语义，集合增删仍走 user-global config.toml）。
+		view.SentinelDisabledRules = append([]string(nil), cfg.Sentinel.DisabledRules...)
 		view.ExperimentalOrphanHandling = cfg.Agent.ExperimentalOrphanHandling
 
 		view.ExperimentalPerfMonitor = cfg.Desktop.ExperimentalPerfMonitor || cfg.Agent.ExperimentalPerfMonitor
@@ -2184,6 +2195,9 @@ func (a *App) Settings() SettingsView {
 		SafetyEventWaitRecheck: cfg.Agent.SafetyEventWaitRecheck,
 		// 任务 895: 穿透封堵开关生效值（缺省跟随 sentinel.PenetrationGuardDefault）。
 		SentinelPenetrationGuard: sentinelPenetrationGuardForView(cfg),
+		// tl1923: sentinel 禁用硬规则集合只读回读（both-views 纪律：启动快照
+		// 与设置快照同字段，与 SentinelPenetrationGuard 同款）。
+		SentinelDisabledRules: append([]string(nil), cfg.Sentinel.DisabledRules...),
 		// Task 449: merged orphan switch readback (folds task 244 B5 + B4).
 		ExperimentalOrphanHandling:     cfg.Desktop.ExperimentalOrphanHandling || cfg.Agent.ExperimentalOrphanHandling,
 		ExperimentalPerfMonitor:        cfg.Desktop.ExperimentalPerfMonitor || cfg.Agent.ExperimentalPerfMonitor,

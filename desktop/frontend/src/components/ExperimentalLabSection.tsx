@@ -2513,6 +2513,19 @@ const [selected, setSelected] = useState<ExperimentFeatureId>("autopilot");
                   ))}
                 </SettingsOptions>
               </SettingsField>
+              {/* tl1923：sentinel 禁用硬规则常驻指示——[sentinel].disabled_rules
+                  集合的只读回读（tl896「静默关底线最危险」的知情诉求移设置页被
+                  动可见；会话 Notice 已 transient 化不落盘不重放）。紧贴穿透封
+                  堵开关之下、同卡成员行（UI 纪律：现有载体承载，零新增入口）；
+                  无 setter，集合增删走用户全局 config.toml，重开设置页同步。
+                  样式复用现成 settings-field__value，零新增 CSS 面。 */}
+              <SettingsField testId="lab-readout-sentinelDisabledRules" label={t("settings.sentinelDisabledRules", { n: s.sentinelDisabledRules?.length ?? 0 })} hint={t("settings.sentinelDisabledRulesHint")} icon={<ShieldCheck size={18} />}>
+                <span className="settings-field__value" data-testid="sentinel-disabled-rules-value">
+                  {(s.sentinelDisabledRules?.length ?? 0) > 0
+                    ? (s.sentinelDisabledRules ?? []).join(", ")
+                    : t("settings.sentinelDisabledRules.empty")}
+                </span>
+              </SettingsField>
               {/* tl1772（原 tl1733 独立卡移组）：记忆注入瘦身——独立入口并入本卡
                   为成员行（用户拍板「从提效组移到安全/成本控制组」）；键
                   experimental_memory_index_slim 与 setter 零变化，boot 快照

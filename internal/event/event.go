@@ -563,10 +563,10 @@ type Compaction struct {
 	// SummaryHit/SummaryMissTokens split the summarizer request's input by
 	// cache outcome; DurationMs is the pass's begin→Done wall time. 0 =
 	// not carried (legacy sender / unknown) — frontends hide the row.
-	SourceTokens        int
-	ProjectionTokens    int
-	SummaryHitTokens    int
-	SummaryMissTokens   int
+	SourceTokens      int
+	ProjectionTokens  int
+	SummaryHitTokens  int
+	SummaryMissTokens int
 	// tl1914 (Done-ok only): provider-reported completion tokens of the
 	// summarizer request (tele.OutputTokens). 0 = provider did not report
 	// usage or legacy sender — frontend degrades to estimate-only (~N).
@@ -690,14 +690,24 @@ type Event struct {
 	Guardian           GuardianResult
 	DecisionReceipt    *provider.DecisionReceipt // Notice: durable user decision receipt
 	WriteIntent        bool                      // local write-ahead checkpoint, not a user notice
-	Recovery           *RecoveryStatus           // optional local recovery details
-	RetryAttempt       int                       // Retrying/Connecting: 1-based attempt (0 on the Connecting clear frame)
-	RetryMax           int                       // Retrying/Connecting: total attempts before giving up
-	RetryScope         RetryScope                // Retrying/Connecting: "connect" | "headers" | "stream" | "protocol"; empty for older emitters
-	StreamAttempt      StreamAttemptInfo         // StreamAttempt lifecycle
-	ReadStatus         *ReadStatusPayload        // ReadStatus: one logical read's delivery state
-	ReadPause          *provider.ReadPause       // TurnDone: durable display-only pause receipt
-	ItemID             string                    // correlates durable inbox events
+	// Transient (tl1923) marks a Notice as in-memory only, following the
+	// hostAnnounced in-memory-only precedent (tl1712): the sink still delivers
+	// it live — frontends show it exactly once, now — but every persistence
+	// and replay face skips it. The turn-event ledger does not append it
+	// (control/turn_events.go) and the desktop display buffer does not record
+	// it (display_turn_buffer.go), so it never lands in the transcript files
+	// and never replays when a historical session is reopened. Emission and
+	// dedup logic are unchanged; only the disk face is cut. Zero (default)
+	// preserves the existing persist-and-replay contract.
+	Transient     bool                // Notice: live-only, never persisted or replayed (tl1923)
+	Recovery      *RecoveryStatus     // optional local recovery details
+	RetryAttempt  int                 // Retrying/Connecting: 1-based attempt (0 on the Connecting clear frame)
+	RetryMax      int                 // Retrying/Connecting: total attempts before giving up
+	RetryScope    RetryScope          // Retrying/Connecting: "connect" | "headers" | "stream" | "protocol"; empty for older emitters
+	StreamAttempt StreamAttemptInfo   // StreamAttempt lifecycle
+	ReadStatus    *ReadStatusPayload  // ReadStatus: one logical read's delivery state
+	ReadPause     *provider.ReadPause // TurnDone: durable display-only pause receipt
+	ItemID        string              // correlates durable inbox events
 	// At (tl 1152) is the event's domain wall clock (unix milliseconds) — the
 	// moment the payload's durable record was created, NOT the emit/serialize
 	// instant. UserInput/Steer carry the inbox item's CreatedAt so a delayed or

@@ -97,6 +97,14 @@ api_key_env = "REASONIX_TEST_KEY_UNSET"
 		if !strings.Contains(n.Detail, "force_push_protected") || !strings.Contains(n.Detail, "exfil_credentials") {
 			t.Errorf("notice must name every disabled rule, got detail: %s", n.Detail)
 		}
+		// tl1923: the notice is transient — live-only, never persisted or
+		// replayed. Emission itself is unchanged (this test still receives it).
+		if !n.Transient {
+			t.Errorf("disabled-rules notice must be transient (in-memory only), got %+v", n)
+		}
+		if n.Code != event.NoticeCodeSentinelDisabledRules {
+			t.Errorf("disabled-rules notice code = %q, want %q", n.Code, event.NoticeCodeSentinelDisabledRules)
+		}
 	}
 	if matched != 1 {
 		t.Fatalf("disabled-rules notice count = %d, want 1; notices: %+v", matched, notices)
@@ -139,6 +147,14 @@ api_key_env = "REASONIX_TEST_KEY_UNSET"
 		}
 		if !strings.Contains(n.Detail, "force_push_protected") || !strings.Contains(n.Detail, "exfil_credentials") {
 			t.Errorf("restored notice must name every previously disabled rule, got detail: %s", n.Detail)
+		}
+		// tl1923: the restored notice follows the same transient semantics as
+		// the disabled notice (验收 4 — 恢复告知沿 tl1400 语义，transient).
+		if !n.Transient {
+			t.Errorf("restored notice must be transient (in-memory only), got %+v", n)
+		}
+		if n.Code != event.NoticeCodeSentinelDisabledRulesRestored {
+			t.Errorf("restored notice code = %q, want %q", n.Code, event.NoticeCodeSentinelDisabledRulesRestored)
 		}
 	}
 	if restored != 1 {

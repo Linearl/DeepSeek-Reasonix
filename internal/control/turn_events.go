@@ -190,6 +190,15 @@ func (s *turnEventSink) persistAndPublish(e event.Event) error {
 	if e.Kind == event.TurnStarted && ledger.CurrentStatus() == event.TurnInProgress {
 		return nil
 	}
+	// tl1923: transient notices are live-only (event.Event.Transient) — they
+	// must never enter the turn ledger, or the replay projection would render
+	// them again on every reload of the session. Publish straight through
+	// without touching ledger state; the live wire fan-out below is unchanged.
+	if e.Kind == event.Notice && e.Transient {
+		s.c.refreshRuntimeState(e)
+		s.publishInner(e)
+		return nil
+	}
 	status := e.Status
 	if status == "" {
 		status = ledger.CurrentStatus()
