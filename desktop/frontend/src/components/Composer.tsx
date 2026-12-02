@@ -5532,11 +5532,18 @@ export function Composer({
   // luna) can never be folded — and the current level follows the same rule.
   const rawEffortLevels = effort?.options ? effortOptions.map((option) => option.id) : asArray(effort?.levels);
   const aliasFold = Boolean(effort?.aliasFold);
-  const menuEffortLevels = foldEffortMenu(rawEffortLevels, aliasFold);
+  // tl1925 I4-2: strip any "auto" already in the raw levels before prepending
+  // the canonical top-level "auto" option so remote hosts that omit `options`
+  // can never produce duplicate "自动" menu items.
+  const menuEffortLevels = foldEffortMenu(rawEffortLevels, aliasFold).filter((level) => level !== "auto");
   const effortLevels = (effort?.options || rawEffortLevels.includes("auto"))
     ? ["auto", ...menuEffortLevels]
     : menuEffortLevels;
   const currentEffort = foldEffortCurrent(rawEffortLevels, effort?.current || "auto", aliasFold);
+  const defaultEffortLabel = effort?.default
+    ? effortLabel(foldEffortCurrent(rawEffortLevels, effort.default, aliasFold))
+    : "";
+  const effortAutoTitle = defaultEffortLabel ? t("status.effortAutoTitle", { def: defaultEffortLabel }) : undefined;
   const hasEffort = Boolean(effort?.supported && effortLevels.length > 0);
   const chooseEffortLevel = (level: string) => {
     if (level !== currentEffort) onSetEffort(level);
@@ -6852,11 +6859,12 @@ export function Composer({
               {modelApplying && <span className="composer-effort-applying" role="status">{t("composer.modelApplying")}</span>}
               {hasEffort && <div className="composer-effort-control">
                 <ComposerChoice key={`effort-${tabId}`} label={effortLabel(currentEffort)}
+                  title={currentEffort === "auto" ? effortAutoTitle : undefined}
                   ariaLabel={`${t("status.effortTitle")}: ${effortLabel(currentEffort)}`}
                   icon={<Brain size={16} />} showChevron
                   value={currentEffort} disabled={disabled || readOnly || running || effortApplying}
                   onPick={chooseEffortLevel}
-                  options={effortLevels.map(level => ({ value: level, label: effortLabel(level) }))} />
+                  options={effortLevels.map(level => ({ value: level, label: effortLabel(level), title: level === "auto" ? effortAutoTitle : undefined }))} />
                 {/* 任务1301：fallback 重建在飞（recovery-fork 会话实测 ~2.4s）——控件旁过渡态提示，重建完成由 settle/runtime:rebuilt 清除。 */}
                 {effortApplying && <span className="composer-effort-applying" role="status">{t("composer.effortApplying")}</span>}
               </div>}

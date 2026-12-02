@@ -847,3 +847,33 @@ func desktopSubagentEffortDomain(cfg *config.Config, explicitRef, stored string)
 	}
 	return levels, aliasFold, applies
 }
+
+// desktopDefaultModelEffortDomain projects the effort menu domain of the
+// default model for SettingsView (tl1925 I4-1), using the same
+// config.EffortMenuDomain authority as Composer and subagent effort so
+// built-in protocol-default connections (empty stored supported_efforts) stay
+// selectable instead of disabled.
+func desktopDefaultModelEffortDomain(cfg *config.Config) (levels []string, aliasFold bool) {
+	levels, aliasFold = []string{}, false
+	if cfg == nil {
+		return levels, aliasFold
+	}
+	ref := strings.TrimSpace(cfg.DefaultModel)
+	if ref == "" || strings.EqualFold(ref, "auto") {
+		if resolved, _, ok := cfg.ResolveNewSessionChatModel(); ok {
+			ref = resolved
+		}
+	}
+	if ref == "" {
+		return levels, aliasFold
+	}
+	entry, ok := cfg.ResolveModel(ref)
+	if !ok {
+		return levels, aliasFold
+	}
+	menu, fold := config.EffortMenuDomain(entry)
+	if menu != nil {
+		levels = menu
+	}
+	return levels, fold
+}

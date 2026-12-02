@@ -646,9 +646,16 @@ function SubagentProfileForm({
       />
 
       <label className="set-label">{t("settings.subagentEffort")}</label>
-      {/* tl1538：显示值逐字——MiMo 别名折叠只在带身份域的 foldEffortMenu 路径
-          生效；无域回退的七档预设本身是诚实档位，存储 xhigh 显示 xhigh。 */}
-      <SettingsSelect className="mem-select set-grow" value={effort} disabled={busy} onValueChange={(value) => setEffort(value)}>
+      {/* tl1925 I4-4: fold displayed value through foldEffortCurrent when the
+          backend effort domain marks MiMo aliasFold, matching BuiltinSubagentRow
+          and Composer. Without a domain, preserve the literal tier (tl1538). */}
+      <SettingsSelect
+        className="mem-select set-grow"
+        aria-label={t("settings.subagentEffort")}
+        value={effort && effortDomain ? foldEffortCurrent(effortDomain.levels, effort, effortDomain.aliasFold) : effort}
+        disabled={busy}
+        onValueChange={(value) => setEffort(value)}
+      >
         <option value="">{t("settings.subagentEffortDefault")}</option>
         {(effortDomain ? foldEffortMenu(effortDomain.levels, effortDomain.aliasFold) : [...EFFORT_PRESETS]).filter((level) => level !== "auto").map((level) => (
           <option key={level} value={level}>

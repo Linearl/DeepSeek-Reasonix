@@ -334,3 +334,69 @@ func TestEffortAndModelSwitchesStayOffFallback(t *testing.T) {
 // toolRegistryFor1161 builds the minimal registry the executor agent needs
 // (same shape activeTabApp uses, minus the MCP probe).
 func toolRegistryFor1161() *tool.Registry { return tool.NewRegistry() }
+
+// TestDesktopDefaultModelEffortDomain_tl1925 verifies that SettingsView's
+// default-model effort domain resolves through config.EffortMenuDomain (not
+// raw stored SupportedEfforts), so built-in protocol-default providers stay
+// selectable in Settings instead of grayed out, while reasoning_protocol="none"
+// honestly stays empty.
+func TestDesktopDefaultModelEffortDomain_tl1925(t *testing.T) {
+	cfg := &config.Config{
+		DefaultModel: "deepseek/deepseek-v4-flash",
+		Providers: []config.ProviderEntry{
+			{
+				Name:    "deepseek",
+				Kind:    "openai",
+				BaseURL: "https://api.deepseek.com/v1",
+				Model:   "deepseek-v4-flash",
+				Models:  []string{"deepseek-v4-flash"},
+				// Protocol defaults intentionally store SupportedEfforts empty.
+			},
+			{
+				Name:    "mimo",
+				Kind:    "openai",
+				BaseURL: "https://api.xiaomimimo.com/v1",
+				Model:   "mimo-v2.6-flash",
+				Models:  []string{"mimo-v2.6-flash"},
+			},
+			{
+				Name:              "plain",
+				Kind:              "openai",
+				BaseURL:           "https://plain.example.com/v1",
+				Model:             "plain-chat",
+				Models:            []string{"plain-chat"},
+				ReasoningProtocol: "none",
+			},
+		},
+	}
+
+	dsLevels, dsFold := desktopDefaultModelEffortDomain(cfg)
+	if len(dsLevels) == 0 {
+		t.Fatalf("expected non-empty protocol-default domain for deepseek/deepseek-v4-flash, got empty")
+	}
+	if dsFold {
+		t.Fatalf("expected aliasFold=false for deepseek, got true")
+	}
+
+	cfg.DefaultModel = "mimo/mimo-v2.6-flash"
+	mimoLevels, mimoFold := desktopDefaultModelEffortDomain(cfg)
+	if len(mimoLevels) == 0 {
+		t.Fatalf("expected non-empty protocol-default domain for mimo, got empty")
+	}
+	if !mimoFold {
+		t.Fatalf("expected aliasFold=true for mimo, got false")
+	}
+
+	// Dual regression guard: reasoning_protocol="none" must stay empty.
+	cfg.DefaultModel = "plain/plain-chat"
+	plainLevels, plainFold := desktopDefaultModelEffortDomain(cfg)
+	if len(plainLevels) != 0 || plainFold {
+		t.Fatalf("expected empty domain for none protocol, got levels=%v fold=%v", plainLevels, plainFold)
+	}
+
+	// Dual regression guard: nil config never panics.
+	nilLevels, nilFold := desktopDefaultModelEffortDomain(nil)
+	if len(nilLevels) != 0 || nilFold {
+		t.Fatalf("expected empty domain for nil config, got levels=%v fold=%v", nilLevels, nilFold)
+	}
+}

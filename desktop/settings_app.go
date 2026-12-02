@@ -354,6 +354,11 @@ type SettingsView struct {
 	// the panel come from the connection's declared supported_efforts, the
 	// same ProviderView round-trip the subagent effort row already uses.
 	DefaultEffort string `json:"defaultEffort"`
+	// tl1925 I4-1: wire-legal effort menu domain of the default model from
+	// config.EffortMenuDomain (same authority as Composer and subagent effort),
+	// so built-in protocol-default providers are selectable in Settings.
+	DefaultEffortLevels    []string `json:"defaultEffortLevels"`
+	DefaultEffortAliasFold bool     `json:"defaultEffortAliasFold"`
 	// ModelEfforts maps every configured "provider/model" ref (the same refs
 	// the panel's model pickers offer) to its per-model default effort level
 	// (task 1053 — the model-level sibling of DefaultEffort). "" / a missing
@@ -2043,11 +2048,14 @@ func (a *App) Settings() SettingsView {
 	// model the setting applies to (explicit subagent model, else the main
 	// model), computed from the same capability mapping dispatch validates
 	// against — never from a static preset list.
+	defaultEffortLevels, defaultEffortFold := desktopDefaultModelEffortDomain(cfg)
 	subEffortLevels, subEffortFold, subEffortApplies := desktopSubagentEffortDomain(cfg, "", cfg.Agent.SubagentEffort)
 	v := SettingsView{
 		ModelSettingsFingerprint:             modelSettingsEditFingerprint(cfg),
 		DefaultModel:                         cfg.DefaultModel,
 		DefaultEffort:                        desktopDefaultModelEffort(cfg),
+		DefaultEffortLevels:                  defaultEffortLevels,
+		DefaultEffortAliasFold:               defaultEffortFold,
 		ModelEfforts:                         desktopModelEfforts(cfg),
 		PlannerModel:                         cfg.Agent.PlannerModel,
 		GuardianModel:                        cfg.Agent.GuardianModel,

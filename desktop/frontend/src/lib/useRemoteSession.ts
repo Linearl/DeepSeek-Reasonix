@@ -131,6 +131,20 @@ function remoteComposerState(status: unknown) {
           current: typeof effort.current === "string" ? effort.current : "auto",
           default: typeof effort.default === "string" ? effort.default : "",
           levels: Array.isArray(effort.levels) ? effort.levels.filter((level): level is string => typeof level === "string") : [],
+          ...(Array.isArray(effort.options)
+            ? {
+                options: effort.options.flatMap((opt) => {
+                  const candidate = opt as { id?: unknown; name?: unknown; description?: unknown } | null | undefined;
+                  if (!candidate || typeof candidate.id !== "string" || !candidate.id) return [];
+                  return [{
+                    id: candidate.id,
+                    name: typeof candidate.name === "string" && candidate.name ? candidate.name : candidate.id,
+                    ...(typeof candidate.description === "string" ? { description: candidate.description } : {}),
+                  }];
+                }),
+              }
+            : {}),
+          ...(typeof effort.aliasFold === "boolean" ? { aliasFold: effort.aliasFold } : {}),
         }
       : undefined,
   };

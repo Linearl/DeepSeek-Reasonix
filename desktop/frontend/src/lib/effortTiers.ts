@@ -11,6 +11,41 @@
 /** The seven honest tiers the settings pickers advertise (tl1538). */
 export const EFFORT_PRESETS: readonly string[] = ["none", "minimal", "low", "medium", "high", "xhigh", "max"];
 
+/**
+ * Canonical effort level ordering (tl1925 I4-3):
+ *  - Normalizes case/whitespace, deduplicates, and drops empty values.
+ *  - Levels belonging to `EFFORT_PRESETS` are ordered ascending by intensity
+ *    (`none < minimal < low < medium < high < xhigh < max`), never by click order.
+ *  - Non-preset custom levels (e.g. `adaptive`, `enabled`, `disabled`) retain
+ *    their relative order after presets.
+ *  - If `"auto"` is present and not excluded, it stays first.
+ */
+export function sortEffortLevels(
+  levels: readonly string[],
+  options?: { excludeAuto?: boolean },
+): string[] {
+  const seen = new Set<string>();
+  let hasAuto = false;
+  const presets = new Set<string>();
+  const custom: string[] = [];
+  for (const raw of levels) {
+    const level = raw.toLowerCase().trim();
+    if (!level || seen.has(level)) continue;
+    seen.add(level);
+    if (level === "auto") {
+      if (!options?.excludeAuto) hasAuto = true;
+      continue;
+    }
+    if (EFFORT_PRESETS.includes(level)) {
+      presets.add(level);
+    } else {
+      custom.push(level);
+    }
+  }
+  const orderedPresets = EFFORT_PRESETS.filter((tier) => presets.has(tier));
+  return hasAuto ? ["auto", ...orderedPresets, ...custom] : [...orderedPresets, ...custom];
+}
+
 /** Fold a stored /effort level onto the MiMo alias tiers. Aliases keep
  * working on the wire; the picker shows the tier they mean. Unknown values are
  * returned as-is so a hand-edited level is never silently rewritten. */

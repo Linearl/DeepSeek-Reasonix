@@ -1095,7 +1095,7 @@ const PROXY_MODES = ["auto", "custom", "off"] as const;
 // Re-exported here because the subagent pickers import them from this module.
 // 任务 1151：foldEffortMenu 支撑子代理 effort 行的动态档位域渲染。
 export { EFFORT_PRESETS, normalizeEffortForMenu } from "../lib/effortTiers";
-import { EFFORT_PRESETS, foldEffortMenu } from "../lib/effortTiers";
+import { EFFORT_PRESETS, foldEffortCurrent, foldEffortMenu, sortEffortLevels } from "../lib/effortTiers";
 const COMPACT_RATIO_PRESETS = [
   [0.7, "settings.compactRatioPreset.70", "settings.compactRatioPresetEffect.70"],
   [0.8, "settings.compactRatioPreset.80", "settings.compactRatioPresetEffect.80"],
@@ -4723,20 +4723,30 @@ export function ModelsSection({ s, busy, apply, backgroundApply, subtab, onboard
             {(() => {
               const defaultOption = modelOptionFromRef(defaultRef, s);
               const defaultOverride = defaultOption?.providerView?.modelOverrides?.find((item) => item.model === defaultOption.model);
-              const effortLevels = defaultRef
-                ? (defaultOverride?.supportedEfforts?.length ? defaultOverride.supportedEfforts : defaultOption?.providerView?.supportedEfforts ?? [])
-                : [];
+              // tl1925 I4-1: prefer the backend EffortMenuDomain (s.defaultEffortLevels)
+              // so built-in protocol-default connections stay selectable; fall back
+              // to declared supportedEfforts only for legacy fixtures without the field.
+              const rawDefaultEfforts = Array.isArray(s.defaultEffortLevels)
+                ? s.defaultEffortLevels
+                : defaultRef
+                  ? (defaultOverride?.supportedEfforts?.length ? defaultOverride.supportedEfforts : defaultOption?.providerView?.supportedEfforts ?? [])
+                  : [];
+              const defaultFold = Boolean(s.defaultEffortAliasFold);
+              const effortLevels = foldEffortMenu(rawDefaultEfforts, defaultFold).filter((level) => level !== "auto");
+              const displayedDefaultEffort = s.defaultEffort
+                ? foldEffortCurrent(rawDefaultEfforts, s.defaultEffort, defaultFold)
+                : "";
               return (
             <SettingsField className="model-assignment-effort" label={<ModelSettingHelp label={t("settings.modelEffort")} text={t("settings.modelEffortHint")} />}>
               <SettingsSelect
                 className="mem-select set-grow"
                 aria-label={t("settings.modelEffort")}
-                value={s.defaultEffort || ""}
+                value={displayedDefaultEffort}
                 disabled={busy || effortLevels.length === 0}
                 onValueChange={(value) => void apply(() => saveModelSettings(s, {kind: "preference", field: "default_effort", ref: value}))}
               >
                 <option value="">{t("common.auto")}</option>
-                {s.defaultEffort && !effortLevels.includes(s.defaultEffort) && <option value={s.defaultEffort} disabled>{s.defaultEffort}</option>}
+                {displayedDefaultEffort && !effortLevels.includes(displayedDefaultEffort) && <option value={displayedDefaultEffort} disabled>{displayedDefaultEffort}</option>}
                 {effortLevels.map((level) => (
                   <option key={level} value={level}>
                     {level}
@@ -4854,21 +4864,28 @@ export function ModelsSection({ s, busy, apply, backgroundApply, subtab, onboard
             </SettingsField>
 
             <SettingsField className="model-assignment-effort" label={<ModelSettingHelp label={t("settings.subagentReasoning")} text={t("providerUI.subagentEffortHelp")} />}>
+              {(() => {
+                const displayedSubagentEffort = s.subagentEffort
+                  ? foldEffortCurrent(s.subagentEffortLevels ?? [], s.subagentEffort, Boolean(s.subagentEffortAliasFold))
+                  : "";
+                return (
               <SettingsSelect
                 className="mem-select set-grow"
                 aria-label={t("settings.subagentReasoning")}
-                value={s.subagentEffort || ""}
+                value={displayedSubagentEffort}
                 disabled={busy}
                 onValueChange={(value) => void apply(() => saveModelSettings(s, {kind: "preference", field: "subagent_effort", ref: value}))}
               >
                 <option value="">{t("settings.subagentEffortDefault")}</option>
-                {s.subagentEffort && !subagentLevels.includes(s.subagentEffort) && <option value={s.subagentEffort} disabled>{s.subagentEffort}</option>}
+                {displayedSubagentEffort && !subagentLevels.includes(displayedSubagentEffort) && <option value={displayedSubagentEffort} disabled>{displayedSubagentEffort}</option>}
                 {subagentLevels.map((level) => (
                   <option key={level} value={level}>
                     {level}
                   </option>
                 ))}
               </SettingsSelect>
+                );
+              })()}
               {/* 任务 1151：后端判定已保存档位会被 dispatch 丢弃时给出解释；
                   仍以 disabled 项保留原值——换回支持的模型会自动恢复生效。 */}
               {s.subagentEffort && s.subagentEffortApplies === false && (
@@ -6925,11 +6942,7 @@ export function ProviderEditor({
   // reasoning protocol still collapses them to empty so a "none" provider can
   // never save a phantom list that contradicts its own protocol.
   const cleanedSupportedEfforts = reasoningProtocol !== "none"
-    ? uniqueStrings(
-        supportedEfforts
-          .map((level) => level.toLowerCase().trim())
-          .filter((level) => level && level !== "auto")
-      )
+    ? sortEffortLevels(supportedEfforts, { excludeAuto: true })
     : [];
   const normalizedDefaultEffort = defaultEffort.toLowerCase().trim();
   const cleanDefaultEffort = cleanedSupportedEfforts.includes(normalizedDefaultEffort) ? normalizedDefaultEffort : "";
@@ -6937,19 +6950,24 @@ export function ProviderEditor({
   // Task 1042: the advanced-section effort editor. "auto" is never stored —
   // it is the composer-level alias for "provider default", which the wire
   // represents as an empty supported_efforts list, not a stored level.
+  // tl1925 I4-3: canonical intensity ordering via sortEffortLevels prevents
+  // click-order drift from reordering Composer menus or hijacking supported[0].
   const presetEfforts = reasoningProtocol === "none" ? [] : [...EFFORT_PRESETS];
   const customEfforts = cleanedSupportedEfforts.filter((level) => !presetEfforts.includes(level));
   const toggleEffortLevel = (level: string) => {
-    const next = cleanedSupportedEfforts.includes(level)
-      ? cleanedSupportedEfforts.filter((item) => item !== level)
-      : [...cleanedSupportedEfforts, level];
+    const next = sortEffortLevels(
+      cleanedSupportedEfforts.includes(level)
+        ? cleanedSupportedEfforts.filter((item) => item !== level)
+        : [...cleanedSupportedEfforts, level],
+      { excludeAuto: true },
+    );
     setSupportedEfforts(next);
     if (cleanDefaultEffort && !next.includes(cleanDefaultEffort)) setDefaultEffort("");
   };
   const addCustomEffort = (level: string) => {
     const normalized = level.toLowerCase().trim();
     if (!normalized || normalized === "auto" || cleanedSupportedEfforts.includes(normalized)) return;
-    setSupportedEfforts([...cleanedSupportedEfforts, normalized]);
+    setSupportedEfforts(sortEffortLevels([...cleanedSupportedEfforts, normalized], { excludeAuto: true }));
   };
 
   const fetchModels = async () => {

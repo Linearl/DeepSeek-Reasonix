@@ -241,7 +241,14 @@ export const ToolCard = memo(function ToolCard({ item, subcalls, tabId, displayN
   const askPending = item.name === "ask" && item.status === "running";
   const profileText =
     isSubagent && item.profile
-      ? [item.profile.model ? formatModelRefFull(item.profile.model) : "", item.profile.effort ? `effort ${item.profile.effort}` : ""].filter(Boolean).join(" · ")
+      ? [
+          item.profile.model ? formatModelRefFull(item.profile.model) : "",
+          item.profile.effort
+            ? t("tabBar.hoverCard.effortValue", {
+                effort: item.profile.effort === "auto" ? t("common.auto") : item.profile.effort,
+              })
+            : "",
+        ].filter(Boolean).join(" · ")
       : "";
 
   // One 1s ticker per live card feeds both the sub-agent chip and the plain

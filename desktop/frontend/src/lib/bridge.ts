@@ -3950,6 +3950,8 @@ function makeMockApp(): AppBindings {
   const settings: SettingsView = {
     modelSettingsFingerprint: "mock-model-settings-0",
     defaultModel: "deepseek",
+    defaultEffortLevels: ["auto", "disabled", "low", "high", "max"],
+    defaultEffortAliasFold: false,
     plannerModel: "",
     guardianModel: "",
     // tl1741：autopilot 偏好随撤开关退役（fixture 不再携带）。

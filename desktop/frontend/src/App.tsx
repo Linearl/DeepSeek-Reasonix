@@ -251,6 +251,7 @@ import {
 } from "./lib/types";
 // tl1797：tab 悬停卡片补充数据 resolver 的树查找与载荷类型。
 import { findProjectNodeForTab, type TabHoverExtra } from "./lib/tabHoverCard";
+import { foldEffortCurrent } from "./lib/effortTiers";
 import { registerModelRefLabels } from "./lib/modelRefLabel";
 import { useComposerProfileStore } from "./app-runtime/composerProfileStore";
 import { useTabOrderSync } from "./app-runtime/tabOrderSync";
@@ -5256,7 +5257,8 @@ export default function App() {
     const effort = tab.id === activeTabId ? state.effort : undefined;
     let effortLabel: string | undefined;
     if (effort?.supported) {
-      const current = effort.current || "auto";
+      const rawLevels = effort.options ? effort.options.map((option) => option.id) : (effort.levels ?? []);
+      const current = foldEffortCurrent(rawLevels, effort.current || "auto", Boolean(effort.aliasFold));
       effortLabel = current === "auto"
         ? t("common.auto")
         : effort.options?.find((option) => option.id === current)?.name || current;
