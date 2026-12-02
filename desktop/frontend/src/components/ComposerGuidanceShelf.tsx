@@ -15,7 +15,7 @@ import { Tooltip } from "./Tooltip";
 import { estimateUserMessageLines } from "../lib/messageFold";
 // 任务998：队列行补入队时刻——复用 1012 messageTimestamp 三档，与消息气泡
 // 同一格式化函数（不另起格式化逻辑）。
-import { formatMessageTimestamp } from "../lib/messageTimestamp";
+import { formatMessageTimestamp, formatTimestampMs } from "../lib/messageTimestamp";
 import { useTick } from "../lib/workStatus";
 
 export type PendingGuidance = {
@@ -584,7 +584,7 @@ export function ComposerGuidanceShelf({
                   {(() => {
                     const sentAt = item.createdAt == null ? null : new Date(item.createdAt);
                     return sentAt ? (
-                      <time className="composer-guidance-item__time" dateTime={sentAt.toISOString()} title={sentAt.toLocaleString()}>
+                      <time className="composer-guidance-item__time" dateTime={sentAt.toISOString()} title={formatTimestampMs(sentAt.getTime())}>
                         {formatMessageTimestamp(sentAt, new Date(now), getLocale())}
                       </time>
                     ) : null;

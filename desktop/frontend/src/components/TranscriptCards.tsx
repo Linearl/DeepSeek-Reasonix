@@ -20,7 +20,7 @@ const MessageAttachments = lazy(() => import("./MessageAttachments").then((modul
 // 任务998：引导块/steer 块补时间戳——复用 1012 的 messageTimestamp 三档契约
 // （同日 HH:mm / 跨天 MM-DD HH:mm / 跨年 YYYY-MM-DD HH:mm），与消息气泡
 // 同一函数、同一 useTick 渲染时刻源，不另起格式化逻辑。
-import { formatMessageTimestamp } from "../lib/messageTimestamp";
+import { formatMessageTimestamp, formatTimestampMs } from "../lib/messageTimestamp";
 // 任务811: steer 卡复用 705 的折叠门（同一开关/阈值/首行预览），让 ↪ notice
 // 实体与 user row 实体折叠行为一致。
 import { useCollabDisplayStore } from "../store/collabDisplay";
@@ -48,7 +48,7 @@ export function CardTime({ createdAt, className }: { createdAt: number | undefin
   const now = useTick(sentAt !== null);
   if (!sentAt) return null;
   return (
-    <time className={className} dateTime={sentAt.toISOString()} title={sentAt.toLocaleString()}>
+    <time className={className} dateTime={sentAt.toISOString()} title={formatTimestampMs(sentAt.getTime())}>
       {formatMessageTimestamp(sentAt, new Date(now), getLocale())}
     </time>
   );

@@ -96,7 +96,7 @@ import { applyLabFlags, applyTabPermissionIndicator, labFlagEnabled, onLabFlagsC
 import { useToast } from "./lib/toast";
 import { useGoalActionHandler } from "./lib/goalAction";
 import { clearWailsResizeEdge, useWailsResizeFix } from "./lib/useWailsResizeFix";
-import { formatCalendarDate } from "./lib/messageTimestamp";
+import { formatCalendarDate, formatTimestampMs } from "./lib/messageTimestamp";
 import { asArray } from "./lib/array";
 import { activeLeaseBlockedTab, createBoundedRefreshCoordinator, sameTabMetaLists, shouldRefreshTabMetaForEvent, TAB_META_MAX_IN_FLIGHT } from "./lib/tabMetaRefresh";
 import { useRuntimeStateSync } from "./lib/useRuntimeState";
@@ -7884,7 +7884,7 @@ export default function App() {
           setVersionSwitch((prev) => ({ ...prev, open: false }));
           void handleRestartUpdate();
         }}
-        formatTime={(unix) => new Date(unix * 1000).toLocaleString()}
+        formatTime={(unix) => formatTimestampMs(unix * 1000)}
       />
       {/* Task 121/123: the panels must live at the App root. Settings is a
           ManagementSurface overlay that replaces the shell, so the old mount

@@ -6,6 +6,7 @@ import { countUnhandled, markHandledTurns, readHandledTurns, useUnfiledInputs } 
 import { runBulkResend } from "../lib/resendFeedback";
 import { useToast } from "../lib/toast";
 import { useI18n } from "../lib/i18n";
+import { formatTimestampMs } from "../lib/messageTimestamp";
 import { ModalCloseButton } from "./ModalCloseButton";
 import type { UnfiledInputView } from "../lib/types";
 
@@ -447,7 +448,7 @@ function UnfiledEntryCard({
   const [resendPending, setResendPending] = useState(false);
   // tl1758 改名消歧：局部变量旧名 formatTime 与 lib 时间戳族撞名；本处回退语义
   // 不同源（i18n 文案 timeUnknown，非空串），不并入族，仅改名（行为零变化）。
-  const timeLabel = entry.time > 0 ? new Date(entry.time).toLocaleString() : t.timeUnknown;
+  const timeLabel = entry.time > 0 ? formatTimestampMs(entry.time) : t.timeUnknown;
   const handleResend = useCallback(async () => {
     if (!onResend || resendPending) return;
     setResendPending(true);

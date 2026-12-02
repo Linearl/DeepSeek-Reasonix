@@ -30,7 +30,7 @@ import { ChannelChatPanel, HUMAN_LOCAL } from "./ChannelChatPanel";
 import { CollabGroupPanel } from "./CollabGroupPanel";
 import { getLocale, useT } from "../lib/i18n";
 // 任务1012：回放视图时间戳补日期——与消息气泡同一三档契约（lib/messageTimestamp.ts）。
-import { formatMessageTimestamp } from "../lib/messageTimestamp";
+import { formatMessageTimestamp, formatTimestampMs } from "../lib/messageTimestamp";
 // tl1439 修②：「上次打开」记忆（tab/对话链/群聊三键，读侧恢复均先校验列表）。
 import {
   readCollabChatTab,
@@ -312,7 +312,7 @@ export function CollabChatView() {
                           <div className="collab-chat-view__msgmeta">
                             <span className="collab-chat-view__msgfrom" title={e.from}>{displayName(e.from)}</span>
                             <span className="collab-chat-view__typebadge">{t("collabGroup.chat.typeSession")}</span>
-                            <span className="collab-chat-view__msgtime" title={new Date(e.at).toLocaleString()}>{formatMessageTimestamp(new Date(e.at), new Date(), getLocale())}</span>
+                            <span className="collab-chat-view__msgtime" title={formatTimestampMs(e.at)}>{formatMessageTimestamp(new Date(e.at), new Date(), getLocale())}</span>
                           </div>
                           <div className="collab-chat-view__bubble" title={t("collabHub.directs.jumpHint")}>{e.preview}</div>
                           <span className="collab-chat-view__msgpeer">→ {displayName(other)}</span>

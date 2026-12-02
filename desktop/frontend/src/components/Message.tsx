@@ -266,7 +266,7 @@ import { COLLAB_MSG_FOLD_LINE_THRESHOLD, USER_MSG_FOLD_LINE_THRESHOLD, estimateU
 // 任务1012: 消息时间补日期（同日 HH:mm / 跨天 MM-DD HH:mm / 跨年 YYYY-MM-DD
 // HH:mm）。分档与拼接规则与协作聊天面共用一份（lib/messageTimestamp.ts），
 // 此处只负责把消息发送时刻与渲染时刻（useTick 的 now）喂进去。
-import { formatMessageTimestamp } from "../lib/messageTimestamp";
+import { formatMessageTimestamp, formatTimestampMs } from "../lib/messageTimestamp";
 import { useTick } from "../lib/workStatus";
 import { useCollabDisplayStore } from "../store/collabDisplay";
 export {
@@ -823,7 +823,7 @@ export const UserMessage = memo(function UserMessage({
             <time
               className="msg-meta__time"
               dateTime={(imSource ? collabSentAt : sentAt)!.toISOString()}
-              title={(imSource ? collabSentAt : sentAt)!.toLocaleString()}
+              title={formatTimestampMs((imSource ? collabSentAt : sentAt)!.getTime())}
             >
               {formatMessageTimestamp(imSource ? collabSentAt! : sentAt!, new Date(imSource ? collabNow : now), getLocale())}
             </time>

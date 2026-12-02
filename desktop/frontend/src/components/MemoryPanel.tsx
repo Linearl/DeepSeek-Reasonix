@@ -3,6 +3,7 @@ import { Activity, AlertTriangle, ArchiveRestore, Check, ChevronDown, ChevronRig
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { app } from "../lib/bridge";
 import { useT } from "../lib/i18n";
+import { formatIsoTimestamp } from "../lib/messageTimestamp";
 import type { MemoryArchive, MemoryFact, MemorySuggestion, MemorySuggestionsView, MemoryView, SkillSuggestion, TabMeta } from "../lib/types";
 import { AnchoredPopover } from "./AnchoredPopover";
 import { ResizableDrawer } from "./ResizableDrawer";
@@ -23,10 +24,7 @@ function memoryFactKey(fact: MemoryFact): string {
 }
 
 function formatMemoryTime(value?: string): string {
-  if (!value) return "";
-  const date = new Date(value);
-  if (Number.isNaN(date.getTime())) return value;
-  return date.toLocaleString();
+  return value ? formatIsoTimestamp(value) : "";
 }
 
 function freshnessLabel(value: string, t: ReturnType<typeof useT>): string {
@@ -52,10 +50,7 @@ function archiveKey(fact: MemoryArchive): string {
 }
 
 function formatArchivedAt(value?: string): string {
-  if (!value) return "";
-  const date = new Date(value);
-  if (Number.isNaN(date.getTime())) return value;
-  return date.toLocaleString();
+  return value ? formatIsoTimestamp(value) : "";
 }
 
 function ArchivedMemoryList({
@@ -243,10 +238,7 @@ function suggestionTotal(view: MemorySuggestionsView | null): number {
 }
 
 function suggestionStamp(value?: string): string {
-  if (!value) return "";
-  const date = new Date(value);
-  if (Number.isNaN(date.getTime())) return value;
-  return date.toLocaleString();
+  return value ? formatIsoTimestamp(value) : "";
 }
 
 // MemoryPanel is the desktop memory manager: a right-side drawer over the loaded
