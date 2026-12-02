@@ -13,7 +13,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { Cpu, Gauge, List, MemoryStick, RefreshCw, Users, X } from "lucide-react";
 import { app, type ResourceSnapshotView } from "../lib/bridge";
-import { formatBytes } from "../lib/format";
+import { formatBytes, formatRatioPercent } from "../lib/format";
 import { useT } from "../lib/i18n";
 import { formatDurationLabel } from "../lib/durationFormat";
 import { useMountTransition } from "../lib/useMountTransition";
@@ -33,9 +33,9 @@ function processElapsed(seconds: number | undefined, measured: boolean, t: Retur
   return formatDurationLabel(Math.round(seconds), t);
 }
 
-function StatItem({ label, value, title }: { label: string; value: string; title?: string }) {
+function StatItem({ label, value, title, testId }: { label: string; value: string; title?: string; testId?: string }) {
   return (
-    <div className="res-panel__stat" title={title}>
+    <div className="res-panel__stat" title={title} data-testid={testId}>
       <span className="res-panel__stat-label">{label}</span>
       <span className="res-panel__stat-value">{value}</span>
     </div>
@@ -123,6 +123,10 @@ export function ResourcePanel({
   const sysUsed = sys?.available ? Math.max(0, sys.totalBytes - sys.availableBytes) : 0;
   const sysPercent = sys?.available && sys.totalBytes > 0 ? Math.min(100, Math.round((sysUsed / sys.totalBytes) * 100)) : 0;
   const runtime = snapshot?.runtime;
+  const heapInuseShare = formatRatioPercent(runtime?.heapInuseBytes, runtime?.heapSysBytes);
+  const heapInuseTitle = heapInuseShare
+    ? t("resourcePanel.runtime.heapInuseTitle", { percent: heapInuseShare })
+    : t("resourcePanel.runtime.heapInuseTooltip");
   const rows = snapshot ? [snapshot.main, ...snapshot.children] : [];
   const measuredRows = rows.filter((row) => row.measured);
   const processTreeTotalBytes = measuredRows.reduce((sum, row) => sum + row.memoryBytes, 0);
@@ -222,6 +226,12 @@ export function ResourcePanel({
                 </h3>
                 <div className="res-panel__stats">
                   <StatItem label={t("resourcePanel.runtime.heapAlloc")} value={formatBytes(runtime?.heapAllocBytes)} />
+                  <StatItem
+                    label={t("resourcePanel.runtime.heapInuse")}
+                    title={heapInuseTitle}
+                    value={formatBytes(runtime?.heapInuseBytes)}
+                    testId="res-runtime-heap-inuse"
+                  />
                   <StatItem label={t("resourcePanel.runtime.heapSys")} value={formatBytes(runtime?.heapSysBytes)} />
                   <StatItem label={t("resourcePanel.runtime.heapObjects")} value={runtime?.heapObjects ? String(runtime.heapObjects) : "—"} />
                   <StatItem label={t("resourcePanel.runtime.totalSys")} value={formatBytes(runtime?.sysBytes)} />

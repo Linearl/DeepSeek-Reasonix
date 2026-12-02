@@ -51,6 +51,7 @@ type ResourceProcessRow struct {
 // OS working set which includes non-heap pages.
 type ResourceRuntimeMemory struct {
 	HeapAllocBytes uint64  `json:"heapAllocBytes"`
+	HeapInuseBytes uint64  `json:"heapInuseBytes"`
 	HeapSysBytes   uint64  `json:"heapSysBytes"`
 	HeapObjects    uint64  `json:"heapObjects"`
 	SysBytes       uint64  `json:"sysBytes"`
@@ -106,6 +107,7 @@ var readRuntimeMemStats = func() ResourceRuntimeMemory {
 	}
 	return ResourceRuntimeMemory{
 		HeapAllocBytes: mem.HeapAlloc,
+		HeapInuseBytes: mem.HeapInuse,
 		HeapSysBytes:   mem.HeapSys,
 		HeapObjects:    mem.HeapObjects,
 		SysBytes:       mem.Sys,

@@ -79,7 +79,7 @@ func TestPerfTimeSeriesIsPureRead(t *testing.T) {
 	// the zero-overhead proof is "the read neither creates nor removes files",
 	// not "the dir happens to be absent here".
 	writePerfSampleLines(t, perfDir, "perf-sample-x.jsonl",
-		`{"ts":"`+time.Now().Add(-2*time.Hour).UTC().Format(time.RFC3339Nano)+`","workingSetMb":42,"eventsMb":733.1}`)
+		`{"ts":"`+time.Now().Add(-2*time.Hour).UTC().Format(time.RFC3339Nano)+`","workingSetMb":42,"heapInuseMb":18.5,"eventsMb":733.1}`)
 	before, err := os.ReadDir(perfDir)
 	if err != nil {
 		t.Fatal(err)
@@ -88,6 +88,10 @@ func TestPerfTimeSeriesIsPureRead(t *testing.T) {
 	view := perfTestApp().PerfTimeSeries(180) // 3h window contains the 2h-old point
 	if !view.Available || len(view.Points) != 1 || view.Points[0].WorkingSetMB != 42 {
 		t.Fatalf("one-sample view wrong: %+v", view)
+	}
+	// tl1937: heapInuseMb 必须随点投影供监控页双曲线消费。
+	if view.Points[0].HeapInuseMB != 18.5 {
+		t.Fatalf("heapInuseMb projection = %v, want 18.5 (tl1937)", view.Points[0].HeapInuseMB)
 	}
 	// 任务 932: eventsMb 必须随点投影（样本 jsonl 里一直有该字段）——概览
 	// 面板的 events 大小行读的就是这个投影。
