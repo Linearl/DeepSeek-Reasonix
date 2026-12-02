@@ -4251,6 +4251,8 @@ export const zhTW: Record<DictKey, string> = {
   "notice.goalStopped": "目標已停止：{cause}。它不會再自動繼續——重新開啟目標即可重新開始。",
   "notice.goalCleared": "目標已清除。",
   "notice.goalAutoContinueHalted": "目標的自動續跑因錯誤停下了。目標仍處於開啟狀態——傳送一則訊息即可繼續。",
+  "notice.goalCreated": "目標已建立。",
+  "notice.goalDisarmed": "你傳送了新訊息，目標自動續跑已暫停。目標仍處於開啟狀態——繼續傳送訊息即可推進。",
   "notice.goalCause.reportBlocked": "助手回報需要你介入才能繼續",
   "notice.goalCause.evaluatorBlocked": "完成度檢查判定為阻塞",
   "notice.goalCause.budgetSpend": "已達到花費預算",

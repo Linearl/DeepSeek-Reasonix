@@ -183,6 +183,8 @@ const goalNoticeKeys: Record<string, DictKey> = {
   goal_stopped: "notice.goalStopped",
   goal_cleared: "notice.goalCleared",
   goal_auto_continue_halted: "notice.goalAutoContinueHalted",
+  goal_created: "notice.goalCreated",
+  goal_disarmed: "notice.goalDisarmed",
 };
 
 const goalCauseKeys: Record<string, DictKey> = {
