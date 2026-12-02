@@ -13,9 +13,9 @@ const styles = readFileSync(resolve(testDir, "../styles.css"), "utf8");
 const appGo = readFileSync(resolve(testDir, "../../../app.go"), "utf8");
 const appMiscUIGo = readFileSync(resolve(testDir, "../../../app_misc_ui.go"), "utf8");
 const localeNotices = [
-  [readFileSync(resolve(testDir, "../locales/en.ts"), "utf8"), '"workspace.truncated": "Preview truncated to the first 2 MiB."'],
-  [readFileSync(resolve(testDir, "../locales/zh.ts"), "utf8"), '"workspace.truncated": "预览已截断到前 2 MiB。"'],
-  [readFileSync(resolve(testDir, "../locales/zh-TW.ts"), "utf8"), '"workspace.truncated": "預覽已截斷到前 2 MiB。"'],
+  [readFileSync(resolve(testDir, "../locales/en.ts"), "utf8"), '"workspace.truncated": "Preview truncated to the first 2 MB."'],
+  [readFileSync(resolve(testDir, "../locales/zh.ts"), "utf8"), '"workspace.truncated": "预览已截断到前 2 MB。"'],
+  [readFileSync(resolve(testDir, "../locales/zh-TW.ts"), "utf8"), '"workspace.truncated": "預覽已截斷到前 2 MB。"'],
 ];
 const localeSearchLabels = [
   [readFileSync(resolve(testDir, "../locales/en.ts"), "utf8"), '"workspace.searchPlaceholder": "Find"'],

@@ -2,6 +2,7 @@ import { useCallback } from "react";
 import { AlertTriangle, FileText, Pin, X } from "lucide-react";
 import { app } from "../lib/bridge";
 import { formatActionError } from "../lib/actionErrors";
+import { formatBytes } from "../lib/format";
 import { useT } from "../lib/i18n";
 import { useToast } from "../lib/toast";
 import type { PinnedFileInfo } from "../lib/pinnedContextBridge";
@@ -56,7 +57,7 @@ export function PinnedFilesShelf({
             key={file.path}
             onClick={() => handleOpenFile(file.path)}
             className={`pinned-files-shelf__item${file.error ? " pinned-files-shelf__item--error" : ""}`}
-            title={file.error || `${file.path} (${file.sizeBytes} B · ~${file.tokenEstimate} tok)`}
+            title={file.error || `${file.path} (${formatBytes(file.sizeBytes, { zeroLabel: "0 B" })} · ~${file.tokenEstimate} tok)`}
           >
             {file.error ? (
               <AlertTriangle size={11} className="pinned-files-shelf__error-icon" aria-label={file.error} />

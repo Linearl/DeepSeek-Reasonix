@@ -17,3 +17,7 @@ func readSystemMemory() ResourceSystemMemory {
 func listChildProcesses() []ResourceProcessRow {
 	return nil
 }
+
+func processMemoryMetric() string {
+	return ""
+}

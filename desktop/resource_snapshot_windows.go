@@ -225,3 +225,8 @@ func listChildProcessesWithMaxDepth(maxDepth int) []ResourceProcessRow {
 	}
 	return children
 }
+
+// processMemoryMetric identifies the Win32 counter read by this platform.
+func processMemoryMetric() string {
+	return "ws"
+}

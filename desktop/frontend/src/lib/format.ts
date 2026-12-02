@@ -111,14 +111,46 @@ export function formatOptionalTokens(tokens?: number | null, options?: TokenForm
  *  formatBytes(5 * 1024 ** 3) // "5.0 GB"
  *  formatBytes(undefined)     // "—"
  */
-export function formatBytes(n: number | undefined): string {
-  if (typeof n !== "number" || !Number.isFinite(n) || n <= 0) return "—";
-  const units = ["B", "KB", "MB", "GB"];
+export type BytesUnit = "B" | "KB" | "MB" | "GB";
+
+const BYTES_UNITS: readonly BytesUnit[] = ["B", "KB", "MB", "GB"];
+
+export interface FormatBytesOptions {
+  /** Override returned label when input is `0` (default `"—"`). Useful for progress readouts like `"0 B / 85.0 MB"`. */
+  zeroLabel?: string;
+}
+
+export function formatBytes(n: number | undefined, options?: FormatBytesOptions): string {
+  if (typeof n !== "number" || !Number.isFinite(n) || n < 0) return "—";
+  if (n === 0) return options?.zeroLabel ?? "—";
   let v = n;
   let i = 0;
-  while (v >= 1024 && i < units.length - 1) {
+  while (v >= 1024 && i < BYTES_UNITS.length - 1) {
     v /= 1024;
     i += 1;
   }
-  return `${v >= 100 || i === 0 ? Math.round(v) : v.toFixed(1)} ${units[i]}`;
+  return `${v >= 100 || i === 0 ? Math.round(v) : v.toFixed(1)} ${BYTES_UNITS[i]}`;
+}
+
+/**
+ * Pick the highest binary unit (`B` / `KB` / `MB` / `GB`) suitable for an axis
+ * or paired comparison whose ceiling is `maxBytes`.
+ */
+export function pickBytesUnit(maxBytes: number): BytesUnit {
+  if (!Number.isFinite(maxBytes) || maxBytes < 1024) return "B";
+  if (maxBytes >= 1024 ** 3) return "GB";
+  if (maxBytes >= 1024 ** 2) return "MB";
+  return "KB";
+}
+
+/**
+ * Format a byte count into a fixed binary unit (`B` / `KB` / `MB` / `GB`) so
+ * every tick on a chart Y-axis shares one scale and carries its unit.
+ */
+export function formatBytesInUnit(bytes: number | undefined, unit: BytesUnit): string {
+  if (typeof bytes !== "number" || !Number.isFinite(bytes) || bytes < 0) return "—";
+  const index = BYTES_UNITS.indexOf(unit);
+  const divisor = 1024 ** Math.max(0, index);
+  const v = bytes / divisor;
+  return `${unit === "B" ? Math.round(v) : v.toFixed(1)} ${unit}`;
 }

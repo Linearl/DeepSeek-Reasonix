@@ -6,6 +6,7 @@ import { providerProtocolLabel, providerProtocolChoices } from "../lib/providerP
 import { providerSupportsServerWebSearch } from "../lib/providerSearch";
 import { providerDefaultLabel, providerDisplayLabel } from "../lib/providerLabel";
 import { labFlagEnabled } from "../lib/labFlags";
+import { formatBytes } from "../lib/format";
 import { CopyButton } from "./CopyButton";
 import { reportFrontendLog } from "../lib/frontendLog";
 
@@ -8081,9 +8082,6 @@ function GlobalWriteRootsSection({ t, busy }: { t: ReturnType<typeof useT>; busy
   );
 }
 
-const MB = 1024 * 1024;
-const mb = (n: number) => (n / MB).toFixed(1);
-
 // UpdatesSection is the manual side of the auto-updater: it shows the startup
 // check preference, running version, and a Check button, then the same state
 // machine the top banner uses (useUpdater) — a single "update and restart"
@@ -8125,9 +8123,9 @@ function UpdatesSection({
     status.kind === "unavailable" ? t("updater.checkUnavailable") :
     status.kind === "available" ? t("updater.available", { v: status.info.latest }) :
     status.kind === "downloading" ? t("updater.downloading", {
-      done: mb(status.received),
-      total: mb(status.total),
-      pct: status.total > 0 ? Math.round((status.received / status.total) * 100) : 0,
+      done: formatBytes(status.received, { zeroLabel: "0 B" }),
+      total: formatBytes(status.total),
+      pct: status.total > 0 ? Math.min(100, Math.max(0, Math.round((status.received / status.total) * 100))) : 0,
     }) :
     status.kind === "verifying" ? t("updater.verifying") :
     status.kind === "authorizing" ? t("updater.authorizing") :

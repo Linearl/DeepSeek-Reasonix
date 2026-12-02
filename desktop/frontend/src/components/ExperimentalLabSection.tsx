@@ -17,6 +17,7 @@ import { lazy, memo, Suspense, useCallback, useEffect, useMemo, useRef, useState
 import { Activity, FlaskConical, Folder, FolderLock, RefreshCw, Server, ShieldAlert, ShieldCheck, SlidersHorizontal, Sparkles, Volume2, Zap } from "lucide-react";
 import { setCollabInboxOpen } from "./CollabInboxPanel";
 import { app } from "../lib/bridge";
+import { formatBytes } from "../lib/format";
 import { setSessionMonitorEnabled, setSessionMonitorOpen } from "../lib/sessionMonitor";
 import { setAutoLoadOlderEnabled } from "../lib/autoLoadOlderPreference";
 import { setCollabGuidanceMergeEnabled } from "../lib/collabGuidanceMergePreference";
@@ -193,9 +194,8 @@ function LogManagementLabPane({ s, busy, apply }: { s: SettingsView; busy: boole
   // 语义③：「永久（-1）+ 无限制（-1）」= 真无限增长 ⇒ 必须显示警示行；只选其
   // 一「无限」时不显示（另一个维度仍在兜底）。
   const foreverUnlimited = (s.desktopAlertLogRetentionDays ?? 0) === -1 && (s.desktopAlertLogMaxTotalMB ?? 0) === -1;
-  const usageMB = usage ? (usage.bytes / (1024 * 1024)) : 0;
   const usageText = usage
-    ? t("settings.logManagement.usage", { size: usageMB.toFixed(1), n: String(usage.files) })
+    ? t("settings.logManagement.usage", { size: formatBytes(usage.bytes, { zeroLabel: "0 B" }), n: String(usage.files) })
     : "";
   return (
     <>

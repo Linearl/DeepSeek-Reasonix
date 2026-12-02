@@ -84,11 +84,15 @@ type ResourceSubagentRow struct {
 type ResourceSnapshotView struct {
 	TS            string                `json:"ts"`
 	UptimeSeconds float64               `json:"uptimeSeconds"`
-	Main          ResourceProcessRow    `json:"main"`
-	Children      []ResourceProcessRow  `json:"children"`
-	Runtime       ResourceRuntimeMemory `json:"runtime"`
-	System        ResourceSystemMemory  `json:"system"`
-	Subagents     []ResourceSubagentRow `json:"subagents"`
+	// MemoryMetric declares the OS process memory counter reported in
+	// Main/Children ("ws" on Windows WorkingSetSize, "rss" on Linux RSS,
+	// empty when unimplemented).
+	MemoryMetric string                `json:"memoryMetric,omitempty"`
+	Main         ResourceProcessRow    `json:"main"`
+	Children     []ResourceProcessRow  `json:"children"`
+	Runtime      ResourceRuntimeMemory `json:"runtime"`
+	System       ResourceSystemMemory  `json:"system"`
+	Subagents    []ResourceSubagentRow `json:"subagents"`
 }
 
 // readRuntimeMemStats is a seam for tests (ReadMemStats stops the world).
@@ -145,6 +149,7 @@ func assembleResourceSnapshot(now time.Time, bootAt time.Time, counters procCoun
 	view := ResourceSnapshotView{
 		TS:            now.UTC().Format(time.RFC3339Nano),
 		UptimeSeconds: uptime,
+		MemoryMetric:  processMemoryMetric(),
 		Main: ResourceProcessRow{
 			Name:          mainProcessName(),
 			PID:           os.Getpid(),

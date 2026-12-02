@@ -17010,6 +17010,11 @@ button.statusbar__mcp:focus-visible {
 .res-panel__table tr:last-child td {
   border-bottom: 0;
 }
+.res-panel__total-row td {
+  border-top: 1px solid var(--border);
+  border-bottom: 0;
+  font-weight: 600;
+}
 .res-panel__name {
   display: flex;
   align-items: center;

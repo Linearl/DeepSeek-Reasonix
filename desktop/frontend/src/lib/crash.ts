@@ -4,6 +4,7 @@
 import { addBreadcrumb, dumpBreadcrumbs, snapshotActivity, snapshotBreadcrumbs, type ActivityEntry, type Breadcrumb } from "./breadcrumbs";
 import { writeClipboardText } from "./clipboard";
 import { app, installStreamActivityTap } from "./bridge";
+import { formatBytes } from "./format";
 import { t } from "./i18n";
 import { sessionPipelineDiagnostics, type SessionPipelineDiagnostics } from "./sessionDiagnostics";
 import { isWailsRuntimeOnlyCrashEvent } from "./wailsRuntimeCrash";
@@ -430,8 +431,8 @@ function fmtNumber(n: number, digits = 0): string {
   return Number.isFinite(n) ? n.toFixed(digits) : "0";
 }
 
-function fmtMb(n: number): string {
-  return `${fmtNumber(n, 1)} MB`;
+function fmtBytesFromMb(mb: number): string {
+  return formatBytes(mb * 1024 * 1024, { zeroLabel: "0 B" });
 }
 
 function readHeapSnapshot(): PerformanceSnapshot["jsHeap"] | undefined {
@@ -527,7 +528,7 @@ export function formatPerformanceContext(snapshot: PerformanceSnapshot): string 
     const pct =
       snapshot.jsHeap.usagePercent !== undefined ? `, ${fmtNumber(snapshot.jsHeap.usagePercent)}% of limit` : "";
     lines.push(
-      `js heap: ${fmtMb(snapshot.jsHeap.usedMb)} used, ${fmtMb(snapshot.jsHeap.totalMb)} allocated, ${fmtMb(snapshot.jsHeap.limitMb)} limit${pct}`,
+      `js heap: ${fmtBytesFromMb(snapshot.jsHeap.usedMb)} used, ${fmtBytesFromMb(snapshot.jsHeap.totalMb)} allocated, ${fmtBytesFromMb(snapshot.jsHeap.limitMb)} limit${pct}`,
     );
   }
   if (snapshot.eventLoopLag) {
@@ -614,7 +615,7 @@ export function formatPerformanceContext(snapshot: PerformanceSnapshot): string 
   if (pipeline?.history) {
     const h = pipeline.history;
     lines.push(
-      `history page: ${h.entries} entries, ${fmtNumber(h.inlineBytes / 1024, 1)} KiB inline, ${fmtNumber(h.durationMs)}ms, source ${h.source || "unknown"}${h.stale ? ", stale" : ""} ` +
+      `history page: ${h.entries} entries, ${formatBytes(h.inlineBytes, { zeroLabel: "0 B" })} inline, ${fmtNumber(h.durationMs)}ms, source ${h.source || "unknown"}${h.stale ? ", stale" : ""} ` +
         `(pages ${h.pages}, stale ${h.staleCount}, index hits ${h.indexHits}, misses ${h.indexMisses})`,
     );
   }
@@ -632,8 +633,8 @@ export function formatPerformanceContext(snapshot: PerformanceSnapshot): string 
     const c = pipeline.transcriptCache;
     lines.push(
       `transcript cache: ${c.residentSessions}/${c.maxResidentSessions} resident sessions, ` +
-        `bodies ${fmtMb(c.bodyBytes / 1048576)} of ${fmtMb(c.bodyBudgetBytes / 1048576)}, ` +
-        `markdown ${fmtMb(c.markdownBytes / 1048576)} of ${fmtMb(c.markdownBudgetBytes / 1048576)}, ` +
+        `bodies ${formatBytes(c.bodyBytes, { zeroLabel: "0 B" })} of ${formatBytes(c.bodyBudgetBytes, { zeroLabel: "0 B" })}, ` +
+        `markdown ${formatBytes(c.markdownBytes, { zeroLabel: "0 B" })} of ${formatBytes(c.markdownBudgetBytes, { zeroLabel: "0 B" })}, ` +
         `evictions ${c.historyEvictions} history + ${c.markdownEvictions} markdown`,
     );
   }

@@ -7,7 +7,8 @@ import { app } from "../lib/bridge";
 import { contextWindowPercentages, capacityPinLayout } from "../lib/contextWindow";
 import { useI18n, type Locale, type Translator } from "../lib/i18n";
 import { resolveSessionCostReadout, resolveSourceCostReadout } from "../lib/costReadout";
-import { formatTokens } from "../lib/format";
+import { formatMoneyBuckets, formatMoneyLocalized } from "../lib/money";
+import { formatBytes, formatTokens } from "../lib/format";
 import { formatDurationLabel } from "../lib/durationFormat";
 import { normalizeRateBand, rateBandLabel, type DisplayRateBand } from "../lib/costRateBand";
 import type { ContextInfo, ContextPanelInfo, CostQuote, Money, UsageSourceStats, WireUsage } from "../lib/types";
@@ -329,15 +330,12 @@ export { contextWindowStatus } from "../lib/contextPanelUtils";
 // eventsMb——perf 采样器同一遍 walk 的读数，零新增 IO；当前对话走
 // TabSessionEventsSize——Go 侧单文件 stat，零遍历）。
 
-/** Human-readable MB→KB/MB/GB rendering for the events file size card
- *  (task 932 KB/MB floor; task 997 adds the GB step so a multi-GB total
- *  never reads as "1423.0 MB"). Values below 1 MB render in KB so a small
- *  log never reads as "0.0 MB". */
+/** Human-readable MB→B/KB/MB/GB rendering for the events file size card,
+ *  delegated to the shared `formatBytes` source of truth (tl1925) while
+ *  preserving ContextPanel's "-" empty-state convention. */
 export function formatEventsSize(mb: number): string {
   if (!Number.isFinite(mb) || mb <= 0) return "-";
-  if (mb < 1) return `${(mb * 1024).toFixed(0)} KB`;
-  if (mb >= 1024) return `${(mb / 1024).toFixed(1)} GB`;
-  return `${mb.toFixed(1)} MB`;
+  return formatBytes(mb * 1024 * 1024);
 }
 
 // Task 443: the Token composition rows are latest-turn shaped (prompt may be a
@@ -1112,7 +1110,7 @@ export function EventsSizeCard({ tabId, refreshKey }: { tabId?: string; refreshK
     : allStatus === "error" ? t("context.eventsSizeError")
     : "-"; // loading
   const curValue =
-    curStatus === "ready" ? (currentBytes === null ? "-" : formatEventsSize(currentBytes / (1 << 20)))
+    curStatus === "ready" ? (currentBytes === null ? "-" : formatBytes(currentBytes))
     : curStatus === "error" ? t("context.eventsSizeError")
     : "-"; // loading / unavailable 不适用当前对话源
   return (

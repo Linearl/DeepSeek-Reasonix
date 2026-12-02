@@ -334,6 +334,7 @@ export interface ResourceSubagentRow {
 export interface ResourceSnapshotView {
   ts: string;
   uptimeSeconds: number;
+  memoryMetric?: string;
   main: ResourceProcessRow;
   children: ResourceProcessRow[];
   runtime: ResourceRuntimeMemory;

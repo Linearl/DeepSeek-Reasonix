@@ -6,6 +6,8 @@ import { contextReadoutSourceResolved, contextReadoutSourceKey } from "../lib/co
 import { useI18n } from "../lib/i18n";
 import type { DictKey } from "../locales/en";
 import { resolveSessionCostReadout, resolveTurnCostReadout } from "../lib/costReadout";
+import { formatMoneyBuckets, formatMoneyLocalized } from "../lib/money";
+import { formatBytes } from "../lib/format";
 import { formatDurationLabel } from "../lib/durationFormat";
 import type { BalanceInfo, ContextInfo, ContextPanelInfo } from "../lib/types";
 import { AnchoredPopover } from "./AnchoredPopover";
@@ -447,7 +449,7 @@ export function ContextWindowRing({ enabled = true, context, tabId, turnCost, tu
                 <span
                   className={`context-ring-popover__mark context-ring-popover__mark--inject${overInjectLine ? " context-ring-popover__mark--inject-over" : ""}`}
                   style={{ left: `${injectPct}%` }}
-                  title={t("context.injectMarkTitle", { size: fmtCompact(directoryBytes), line: "64k" })}
+                  title={t("context.injectMarkTitle", { size: formatBytes(directoryBytes, { zeroLabel: "0 B" }), line: formatBytes(DIRECTORY_WARN_BYTES) })}
                 />
               )}
             </div>
