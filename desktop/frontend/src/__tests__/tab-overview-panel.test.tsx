@@ -161,7 +161,8 @@ section("面板打开:两组齐备 + 当前 tab 高亮");
   ok(Array.from(titles).some((el) => el.textContent === "Recently closed"), "「最近关闭的标签页」组头");
   ok(items().length === 3, "两组共 3 行(2 打开 + 1 最近关闭)");
   ok(document.querySelector(".tab-overview__item--active") !== null, "当前 tab 有高亮行");
-  ok(document.querySelector(".tab-overview__item-time")?.textContent === "just now", "最近关闭条目显示相对时间(just now)");
+  const closedTimeText = document.querySelector(".tab-overview__item-time")?.textContent ?? "";
+  ok(/^[456]s ago$/.test(closedTimeText), `最近关闭条目显示统一相对时间(5s ago, got ${JSON.stringify(closedTimeText)})`);
 
   // 点击打开组第 2 行 → 切换,不触发关闭
   activated.length = 0;
