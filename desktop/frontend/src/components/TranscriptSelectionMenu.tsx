@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useReducer, useRef, useState, useSyncExternalStore } from "react";
+import type { PointerEvent as ReactPointerEvent } from "react";
 import { createPortal } from "react-dom";
 import { ExternalLink, FolderOpen, MessageSquare, Languages, Pin, Sparkles, Volume2, X } from "lucide-react";
 import { app } from "../lib/bridge";
@@ -54,6 +55,67 @@ type SelectionAction =
   | { kind: "logical"; snapshotId: number; sourceTabId: string; point: ContextMenuPoint };
 
 const ACTION_EDGE_GAP = 8;
+const QUICK_CARD_FLIP_OFFSET = 8;
+export const QUICK_CARD_LONG_PRESS_MS = 220;
+// tl1929 (tl1898 打回真机复盘): pointer slop is per-input-type. A mouse never
+// drifts 6px between down and the timer, but a real finger on a scaled
+// WebView2 touchscreen routinely does — the shared 6px slop used to cancel the
+// pending session before the long-press timer ever fired (synthetic tests
+// dispatch exact coordinates and never tremor, so they could not catch it).
+const QUICK_CARD_LONG_PRESS_TOLERANCE_PX = 6;
+const QUICK_CARD_LONG_PRESS_TOLERANCE_PX_TOUCH = 12;
+const QUICK_CARD_INTERACTIVE_SELECTOR = "button, a, input, textarea, select, [role='button']";
+
+function clampCoord(value: number, min: number, max: number): number {
+  return Math.min(Math.max(value, min), max);
+}
+
+/**
+ * tl1898: Clamp a floating card coordinate inside the current viewport using
+ * the same EDGE_GAP = 8 contract as AnchoredPopover.
+ */
+export function clampQuickCardPoint(
+  point: ContextMenuPoint,
+  cardSize: { width: number; height: number },
+  viewport: { width: number; height: number },
+  edgeGap = ACTION_EDGE_GAP,
+): ContextMenuPoint {
+  const maxLeft = Math.max(edgeGap, viewport.width - cardSize.width - edgeGap);
+  const maxTop = Math.max(edgeGap, viewport.height - cardSize.height - edgeGap);
+  return {
+    left: clampCoord(point.left, edgeGap, maxLeft),
+    top: clampCoord(point.top, edgeGap, maxTop),
+  };
+}
+
+/**
+ * tl1898: Flip-then-clamp positioning for the quick-action result card
+ * (mirrors AnchoredPopover's "flip" placement): prefer below the anchor, flip
+ * above when the bottom edge would overflow and above has room, otherwise clamp
+ * inside the viewport so low-resolution screens never clip the card.
+ */
+export function computeQuickCardPosition(
+  anchor: ContextMenuPoint,
+  cardSize: { width: number; height: number },
+  viewport: { width: number; height: number },
+  edgeGap = ACTION_EDGE_GAP,
+  flipOffset = QUICK_CARD_FLIP_OFFSET,
+): ContextMenuPoint {
+  const maxLeft = Math.max(edgeGap, viewport.width - cardSize.width - edgeGap);
+  const maxTop = Math.max(edgeGap, viewport.height - cardSize.height - edgeGap);
+  const left = clampCoord(anchor.left, edgeGap, maxLeft);
+  const fitsBelow = anchor.top + cardSize.height <= viewport.height - edgeGap;
+  const aboveTop = anchor.top - cardSize.height - flipOffset;
+  const rawTop = fitsBelow
+    ? anchor.top
+    : aboveTop >= edgeGap
+    ? aboveTop
+    : maxTop;
+  return {
+    left,
+    top: clampCoord(rawTop, edgeGap, maxTop),
+  };
+}
 
 type SelectionActionOverlayState = {
   phase: "closed" | "positioning" | "open";
@@ -191,6 +253,42 @@ export function TranscriptSelectionMenu({
   const [quickResult, setQuickResult] = useState("");
   const [quickError, setQuickError] = useState(false);
   const [quickPinned, setQuickPinned] = useState(false);
+  // tl1898: independent viewport-clamped position for the result card so it
+  // never overflows low-resolution screens, plus manual drag override state.
+  const quickCardRef = useRef<HTMLDivElement>(null);
+  const [quickCardAnchor, setQuickCardAnchor] = useState<ContextMenuPoint | null>(null);
+  const [quickCardPos, setQuickCardPos] = useState<ContextMenuPoint | null>(null);
+  const quickCardPosRef = useRef<ContextMenuPoint | null>(null);
+  quickCardPosRef.current = quickCardPos;
+  const quickCardDraggedRef = useRef(false);
+  const [quickCardDragging, setQuickCardDragging] = useState(false);
+  const quickCardDragSessionRef = useRef<{
+    pointerId: number;
+    pointerType: string;
+    startX: number;
+    startY: number;
+    originLeft: number;
+    originTop: number;
+    active: boolean;
+    timerId: number | null;
+    cleanupListeners: (() => void) | null;
+  } | null>(null);
+
+  const stopQuickCardDragSession = useCallback(() => {
+    const session = quickCardDragSessionRef.current;
+    if (!session) return;
+    if (session.timerId !== null) window.clearTimeout(session.timerId);
+    session.cleanupListeners?.();
+    if (session.active) {
+      try {
+        if (quickCardRef.current?.hasPointerCapture?.(session.pointerId)) {
+          quickCardRef.current.releasePointerCapture(session.pointerId);
+        }
+      } catch { /* pointer capture is best-effort */ }
+    }
+    quickCardDragSessionRef.current = null;
+    setQuickCardDragging(false);
+  }, []);
   // tl1709: read-aloud toggle state. Ref mirrors the state so the click
   // handler never acts on a stale closure while an utterance is playing.
   const [speaking, setSpeaking] = useState(false);
@@ -216,6 +314,8 @@ export function TranscriptSelectionMenu({
   const QUICK_CONTEXT_CAP = 3000; // ~3k CJK tokens (task 369 spec)
 
   const runQuickAction = useCallback(async (kind: "translate" | "explain", selection: SelectionAction) => {
+    quickCardDraggedRef.current = false;
+    setQuickCardAnchor(selection.point);
     const text = selection.kind === "native"
       ? selection.text
       : await resolveLogical(selection);
@@ -262,6 +362,10 @@ export function TranscriptSelectionMenu({
     // tl1817: the MiMo playback element cancels with the same close.
     cancelSpeech();
     cancelMimoTts();
+    stopQuickCardDragSession();
+    quickCardDraggedRef.current = false;
+    setQuickCardAnchor(null);
+    setQuickCardPos(null);
     setQuickAction(null);
     setQuickResult("");
     setQuickError(false);
@@ -284,6 +388,8 @@ export function TranscriptSelectionMenu({
       return;
     }
     if (!selection) return;
+    quickCardDraggedRef.current = false;
+    setQuickCardAnchor(selection.point);
     void (async () => {
       const text = selection.kind === "native"
         ? selection.text
@@ -393,10 +499,127 @@ export function TranscriptSelectionMenu({
     primeSpeechVoices();
     // tl1817: the MiMo playback element stops with the menu surface too.
     return () => {
+      stopQuickCardDragSession();
       cancelSpeech();
       cancelMimoTts();
     };
-  }, []);
+  }, [stopQuickCardDragSession]);
+
+  const repositionQuickCard = useCallback(() => {
+    if (quickAction == null) return;
+    const card = quickCardRef.current;
+    const rect = card?.getBoundingClientRect();
+    const cardSize = {
+      width: rect?.width ?? 0,
+      height: rect?.height ?? 0,
+    };
+    const viewport = {
+      width: window.innerWidth,
+      height: window.innerHeight,
+    };
+    if (quickCardDraggedRef.current && quickCardPosRef.current) {
+      const clamped = clampQuickCardPoint(quickCardPosRef.current, cardSize, viewport);
+      if (clamped.left !== quickCardPosRef.current.left || clamped.top !== quickCardPosRef.current.top) {
+        setQuickCardPos(clamped);
+      }
+      return;
+    }
+    const anchor = quickCardAnchor ?? actionOverlayStateRef.current.point;
+    const next = computeQuickCardPosition(anchor, cardSize, viewport);
+    setQuickCardPos((prev) => (prev && prev.left === next.left && prev.top === next.top ? prev : next));
+  }, [quickAction, quickCardAnchor]);
+
+  useLayoutEffect(() => {
+    if (quickAction == null) return;
+    repositionQuickCard();
+  }, [quickAction, quickResult, quickError, repositionQuickCard]);
+
+  const handleQuickCardPointerDown = useCallback((event: ReactPointerEvent<HTMLDivElement>) => {
+    if (event.pointerType === "mouse" && event.button !== 0) return;
+    const target = event.target instanceof Element ? event.target : null;
+    if (target?.closest(QUICK_CARD_INTERACTIVE_SELECTOR)) return;
+    stopQuickCardDragSession();
+    const card = quickCardRef.current;
+    const rect = card?.getBoundingClientRect();
+    const origin = quickCardPosRef.current ?? {
+      left: rect?.left ?? 0,
+      top: rect?.top ?? 0,
+    };
+    const pointerId = event.pointerId;
+    const pointerType = event.pointerType;
+    const startX = event.clientX;
+    const startY = event.clientY;
+    const session = {
+      pointerId,
+      pointerType,
+      startX,
+      startY,
+      originLeft: origin.left,
+      originTop: origin.top,
+      active: false,
+      timerId: null as number | null,
+      cleanupListeners: null as (() => void) | null,
+    };
+
+    const onMove = (moveEvent: PointerEvent) => {
+      if (moveEvent.pointerId !== pointerId) return;
+      const dx = moveEvent.clientX - session.startX;
+      const dy = moveEvent.clientY - session.startY;
+      if (!session.active) {
+        const tolerance = session.pointerType === "touch"
+          ? QUICK_CARD_LONG_PRESS_TOLERANCE_PX_TOUCH
+          : QUICK_CARD_LONG_PRESS_TOLERANCE_PX;
+        if (Math.hypot(dx, dy) > tolerance) {
+          stopQuickCardDragSession();
+        }
+        return;
+      }
+      moveEvent.preventDefault();
+      const cardRect = quickCardRef.current?.getBoundingClientRect();
+      const next = clampQuickCardPoint(
+        { left: session.originLeft + dx, top: session.originTop + dy },
+        { width: cardRect?.width ?? 0, height: cardRect?.height ?? 0 },
+        { width: window.innerWidth, height: window.innerHeight },
+      );
+      setQuickCardPos(next);
+    };
+
+    const onEnd = (endEvent: PointerEvent) => {
+      if (endEvent.pointerId !== pointerId) return;
+      stopQuickCardDragSession();
+    };
+
+    window.addEventListener("pointermove", onMove, { passive: false });
+    window.addEventListener("pointerup", onEnd);
+    window.addEventListener("pointercancel", onEnd);
+    session.cleanupListeners = () => {
+      window.removeEventListener("pointermove", onMove);
+      window.removeEventListener("pointerup", onEnd);
+      window.removeEventListener("pointercancel", onEnd);
+    };
+
+    session.timerId = window.setTimeout(() => {
+      if (quickCardDragSessionRef.current !== session) return;
+      session.timerId = null;
+      session.active = true;
+      quickCardDraggedRef.current = true;
+      setQuickCardDragging(true);
+      try {
+        quickCardRef.current?.setPointerCapture?.(pointerId);
+      } catch { /* pointer capture is best-effort */ }
+      try {
+        document.getSelection()?.removeAllRanges();
+      } catch { /* ignore */ }
+    }, QUICK_CARD_LONG_PRESS_MS);
+
+    quickCardDragSessionRef.current = session;
+  }, [stopQuickCardDragSession]);
+
+  useEffect(() => {
+    if (quickAction == null) return;
+    window.addEventListener("resize", repositionQuickCard);
+    return () => window.removeEventListener("resize", repositionQuickCard);
+  }, [quickAction, repositionQuickCard]);
 
   useEffect(() => {
     if (quickAction == null) return;
@@ -584,6 +807,13 @@ export function TranscriptSelectionMenu({
   useEffect(() => {
     const onContextMenu = (event: MouseEvent) => {
       if (!enabled || typeof window === "undefined" || !window.runtime) return;
+      // tl1929: while a long-press drag session is live, the Windows touch
+      // long-press context menu (~500ms stationary) must not pop over the
+      // card mid-drag — the drag owns the gesture from 220ms onward.
+      if (quickCardDragSessionRef.current?.active) {
+        event.preventDefault();
+        return;
+      }
       const snapshot = transcriptSelectionStore.getSnapshot();
       const rowKey = rowKeyForNode(event.target instanceof Node ? event.target : null);
       if (
@@ -657,6 +887,7 @@ export function TranscriptSelectionMenu({
       if (event.button !== 0) return;
       const target = event.target instanceof Element ? event.target : null;
       if (target?.closest(".transcript-selection-action")) return;
+      if (target?.closest(".transcript-selection-result-card")) return;
       const snapshot = transcriptSelectionStore.getSnapshot();
       if (snapshot.mode === "logical-dragging" || snapshot.mode === "logical-settled") {
         transcriptSelectionStore.clear("new-pointer");
@@ -871,13 +1102,16 @@ export function TranscriptSelectionMenu({
      */}
     {quickAction != null && createPortal(
       <div
+        ref={quickCardRef}
         className="transcript-selection-result-card"
         data-pinned={quickPinned ? "true" : undefined}
+        data-dragging={quickCardDragging ? "true" : undefined}
         role="dialog"
         aria-label={t(QUICK_ACTION_TITLES[quickAction])}
+        onPointerDown={handleQuickCardPointerDown}
         style={{
-          left: actionOverlay.point.left,
-          top: actionOverlay.point.top,
+          left: quickCardPos?.left ?? quickCardAnchor?.left ?? actionOverlay.point.left,
+          top: quickCardPos?.top ?? quickCardAnchor?.top ?? actionOverlay.point.top,
         }}
       >
         <div className="transcript-selection-result-card__head">
