@@ -80,17 +80,30 @@ func (t *WorkspaceTab) clearSessionCost() *resetCostSnapshot {
 			usd:      t.usageTelemetry.SessionCostUsd,
 		}
 	}
+	activeCurrency := billing.NormalizeCurrency(t.runtimeCostDisplayCurrency)
+	if activeCurrency == "" {
+		activeCurrency = billing.NormalizeCurrency(t.usageTelemetry.SessionCurrency)
+	}
+	if activeCurrency == "" && t.usageTelemetry.SessionCostQuote != nil {
+		if t.usageTelemetry.SessionCostQuote.Selected != nil {
+			activeCurrency = billing.NormalizeCurrency(t.usageTelemetry.SessionCostQuote.Selected.Currency)
+		}
+		if activeCurrency == "" {
+			activeCurrency = billing.NormalizeCurrency(t.usageTelemetry.SessionCostQuote.Original.Currency)
+		}
+	}
 	t.usageTelemetry.SessionCost = 0
 	t.usageTelemetry.SessionCurrency = ""
 	t.usageTelemetry.SessionCostUsd = 0
 	t.usageTelemetry.SessionCostComplete = true
 	t.usageTelemetry.CostLedger = billing.NewLedger()
-	quote := resetZeroCostQuote()
+	quote := resetZeroCostQuote(activeCurrency)
 	t.usageTelemetry.SessionCostQuote = &quote
 	for name, src := range t.usageTelemetry.Sources {
 		src.SessionCost = 0
 		src.SessionCostUsd = 0
 		src.SessionCurrency = ""
+		src.CostQuote = nil
 		t.usageTelemetry.Sources[name] = src
 	}
 	t.runtimeCostQuote = nil
@@ -99,14 +112,19 @@ func (t *WorkspaceTab) clearSessionCost() *resetCostSnapshot {
 }
 
 // resetZeroCostQuote is the explicit post-reset quote: a complete, matched zero
-// so surfaces render ¥0.00 instead of「不可估算」— a deliberate reset is a cost
-// fact, unlike a fresh session that merely has no estimate yet.
-func resetZeroCostQuote() billing.CostQuote {
-	zero := billing.MoneyOf(billing.Zero, "CNY")
+// in the session's active currency (defaulting to CNY when none was established)
+// so surfaces render ¥0.00 / $0.00 instead of「不可估算」— a deliberate reset is
+// a cost fact, unlike a fresh session that merely has no estimate yet.
+func resetZeroCostQuote(currency string) billing.CostQuote {
+	code := billing.NormalizeCurrency(currency)
+	if code == "" {
+		code = "CNY"
+	}
+	zero := billing.MoneyOf(billing.Zero, code)
 	return billing.CostQuote{
 		Original: zero,
 		Valuations: map[string]billing.Valuation{
-			"CNY": {Money: zero, Basis: billing.BasisIdentity, Source: "session_cost_reset", AsOf: time.Now().UTC().Format("2006-01-02")},
+			code: {Money: zero, Basis: billing.BasisIdentity, Source: "session_cost_reset", AsOf: time.Now().UTC().Format("2006-01-02")},
 		},
 		Selected:        &zero,
 		Estimated:       true,

@@ -273,19 +273,69 @@ type sessionUsageStats struct {
 }
 
 type usageSourceStats struct {
-	PromptTokens           int     `json:"promptTokens"`
-	CompletionTokens       int     `json:"completionTokens"`
-	TotalTokens            int     `json:"totalTokens"`
-	ReasoningTokens        int     `json:"reasoningTokens"`
-	CacheHitTokens         int     `json:"cacheHitTokens"`
-	CacheMissTokens        int     `json:"cacheMissTokens"`
-	CacheWriteTokens       int     `json:"cacheWriteTokens,omitempty"`
-	CacheWriteBilledTokens float64 `json:"cacheWriteBilledTokens,omitempty"`
-	Estimated              bool    `json:"estimated,omitempty"`
-	RequestCount           int     `json:"requestCount"`
-	SessionCost            float64 `json:"sessionCost,omitempty"`
-	SessionCurrency        string  `json:"sessionCurrency,omitempty"`
-	SessionCostUsd         float64 `json:"sessionCostUsd,omitempty"`
+	PromptTokens           int                `json:"promptTokens"`
+	CompletionTokens       int                `json:"completionTokens"`
+	TotalTokens            int                `json:"totalTokens"`
+	ReasoningTokens        int                `json:"reasoningTokens"`
+	CacheHitTokens         int                `json:"cacheHitTokens"`
+	CacheMissTokens        int                `json:"cacheMissTokens"`
+	CacheWriteTokens       int                `json:"cacheWriteTokens,omitempty"`
+	CacheWriteBilledTokens float64            `json:"cacheWriteBilledTokens,omitempty"`
+	Estimated              bool               `json:"estimated,omitempty"`
+	RequestCount           int                `json:"requestCount"`
+	SessionCost            float64            `json:"sessionCost,omitempty"`
+	SessionCurrency        string             `json:"sessionCurrency,omitempty"`
+	SessionCostUsd         float64            `json:"sessionCostUsd,omitempty"`
+	CostQuote              *billing.CostQuote `json:"costQuote,omitempty"`
+}
+
+// rebindSourcesFromLedger projects per-source cost stats directly from the
+// occurrence-time CostLedger via EntriesBySource() for the given display
+// currency. This guarantees that switching display currency or applying a
+// runtime wallet hint keeps per-source totals strictly bound to the session
+// total, uses ISO currency codes, and never sums mixed currencies as float64.
+func rebindSourcesFromLedger(usage *sessionUsageStats, display string) {
+	if usage == nil || usage.CostLedger == nil || len(usage.CostLedger.Entries) == 0 {
+		return
+	}
+	bySource := usage.CostLedger.EntriesBySource()
+	if len(usage.Sources) == 0 && len(bySource) == 0 {
+		return
+	}
+	if usage.Sources == nil {
+		usage.Sources = make(map[string]usageSourceStats, len(bySource))
+	}
+	display = billing.NormalizeCurrency(display)
+	for source, src := range usage.Sources {
+		entries := bySource[source]
+		if len(entries) == 0 {
+			src.CostQuote = nil
+			src.SessionCost = 0
+			src.SessionCostUsd = 0
+			src.SessionCurrency = ""
+			usage.Sources[source] = src
+			continue
+		}
+		sort.Slice(entries, func(i, j int) bool {
+			return entries[i].Key < entries[j].Key
+		})
+		quotes := make([]billing.CostQuote, 0, len(entries))
+		for _, ent := range entries {
+			quotes = append(quotes, ent.Quote)
+		}
+		sq := billing.AggregateQuotes(quotes, display)
+		src.CostQuote = &sq
+		if sq.Selected != nil {
+			src.SessionCost = sq.Selected.Float64()
+			src.SessionCostUsd = src.SessionCost
+			src.SessionCurrency = sq.LegacyCurrencyCode()
+		} else {
+			src.SessionCost = 0
+			src.SessionCostUsd = 0
+			src.SessionCurrency = ""
+		}
+		usage.Sources[source] = src
+	}
 }
 
 type sourceSessionCacheCounters struct {
@@ -1046,49 +1096,49 @@ func (t *WorkspaceTab) recordUsage(e event.Event) {
 			CacheWriteBilledTokens: u.CacheWriteBilledTokens,
 			Estimated:              u.Estimated,
 		}
-		t.usageTelemetry.CostLedger.Add(*q, tokens, time.Now().UTC())
-		display := billing.NormalizeCurrency(t.runtimeCostDisplayCurrency)
-		if display == "" {
-			display = billing.NormalizeCurrency(t.usageTelemetry.SessionCurrency)
-		}
-		if display == "" && q.Selected != nil {
-			display = billing.NormalizeCurrency(q.Selected.Currency)
-		}
-		if display == "" {
-			display = billing.NormalizeCurrency(q.Original.Currency)
-		}
-		total := t.usageTelemetry.CostLedger.Total(display)
-		if t.runtimeCostDisplayCurrency != "" {
-			t.runtimeCostQuote = &total
+			t.usageTelemetry.CostLedger.Add(*q, tokens, time.Now().UTC())
+			persistedDisplay := billing.NormalizeCurrency(t.usageTelemetry.SessionCurrency)
+			if persistedDisplay == "" && q.Selected != nil {
+				persistedDisplay = billing.NormalizeCurrency(q.Selected.Currency)
+			}
+			if persistedDisplay == "" {
+				persistedDisplay = billing.NormalizeCurrency(q.Original.Currency)
+			}
+			display := billing.NormalizeCurrency(t.runtimeCostDisplayCurrency)
+			if display == "" {
+				display = persistedDisplay
+			}
+			total := t.usageTelemetry.CostLedger.Total(display)
+			if t.runtimeCostDisplayCurrency != "" {
+				t.runtimeCostQuote = &total
+			} else {
+				t.usageTelemetry.SessionCostQuote = &total
+				t.usageTelemetry.SessionCostComplete = total.Complete
+			}
+			if total.Selected != nil {
+				if t.runtimeCostDisplayCurrency == "" {
+					t.usageTelemetry.SessionCost = total.Selected.Float64()
+					t.usageTelemetry.SessionCurrency = total.LegacyCurrencyCode()
+					t.usageTelemetry.SessionCostUsd = t.usageTelemetry.SessionCost
+				}
+			} else {
+				// tl1379: zero-priced (partial_priced) totals arrive here with
+				// Selected set, so this branch now only fires for true anomalies
+				// (unrecoverable records). Keep the last-known amounts — wiping
+				// them would erase accrued history — and mark the quote incomplete
+				// so surfaces render「不可估算」instead of a stale number.
+				if t.runtimeCostDisplayCurrency == "" {
+					t.usageTelemetry.SessionCostComplete = false
+				}
+			}
+			t.usageTelemetry.Sources[source] = src
+			// tl1922 (Cost-B): derive per-source cost stats from CostLedger via
+			// EntriesBySource() instead of raw float64 addition + currency symbol.
+			rebindSourcesFromLedger(&t.usageTelemetry, persistedDisplay)
 		} else {
-			t.usageTelemetry.SessionCostQuote = &total
-			t.usageTelemetry.SessionCostComplete = total.Complete
+			t.usageTelemetry.Sources[source] = src
 		}
-		if total.Selected != nil {
-			if t.runtimeCostDisplayCurrency == "" {
-				t.usageTelemetry.SessionCost = total.Selected.Float64()
-				t.usageTelemetry.SessionCurrency = total.LegacyCurrencyCode()
-				t.usageTelemetry.SessionCostUsd = t.usageTelemetry.SessionCost
-			}
-			src.SessionCost += q.LegacyCostFloat()
-			src.SessionCostUsd = src.SessionCost
-			src.SessionCurrency = total.LegacyCurrencySymbol()
-		} else {
-			// tl1379: zero-priced (partial_priced) totals arrive here with
-			// Selected set, so this branch now only fires for true anomalies
-			// (unrecoverable records). Keep the last-known amounts — wiping
-			// them would erase accrued history — and mark the quote incomplete
-			// so surfaces render「不可估算」instead of a stale number.
-			if t.runtimeCostDisplayCurrency == "" {
-				t.usageTelemetry.SessionCostComplete = false
-			}
-			if q.Selected == nil {
-				src.SessionCurrency = billing.CurrencySymbol(q.Original.Currency)
-			}
-		}
-	}
-	t.usageTelemetry.Sources[source] = src
-	t.telemMu.Unlock()
+		t.telemMu.Unlock()
 }
 
 func (a *App) repriceTabUsageForCurrentCurrency(tab *WorkspaceTab) {
@@ -1140,6 +1190,7 @@ func (t *WorkspaceTab) displayTelemetrySnapshot() tabTelemetrySnapshot {
 	snapshot := t.telemetrySnapshot()
 	t.telemMu.Lock()
 	quote := t.runtimeCostQuote
+	runtimeDisplay := t.runtimeCostDisplayCurrency
 	t.telemMu.Unlock()
 	if quote == nil {
 		return snapshot
@@ -1155,6 +1206,10 @@ func (t *WorkspaceTab) displayTelemetrySnapshot() tabTelemetrySnapshot {
 		// them; SessionCostComplete=false drives the「不可估算」rendering.
 		snapshot.Usage.SessionCostComplete = false
 	}
+	// tl1922 (Cost-B): rebind per-source stats on the display copy so wallet
+	// hints keep Sources strictly consistent with the top-line session total
+	// without mutating persisted telemetry.
+	rebindSourcesFromLedger(&snapshot.Usage, runtimeDisplay)
 	return snapshot
 }
 
