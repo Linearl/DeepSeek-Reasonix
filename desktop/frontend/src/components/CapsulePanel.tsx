@@ -28,11 +28,12 @@
 // of merging.
 
 import { lazy, Suspense, useEffect, useMemo, useRef, useState } from "react";
-import { Activity, ArrowLeft, Bot, ChevronDown, GitBranch, SendHorizontal, Sparkles, Square, TerminalSquare } from "lucide-react";
+import { Activity, ArrowLeft, Bot, ChevronDown, GitBranch, Sparkles, Square, TerminalSquare } from "lucide-react";
 import { AnchoredPopover } from "./AnchoredPopover";
 import { InlineConfirmButton } from "./InlineConfirmButton";
 import { Tooltip } from "./Tooltip";
 import { BashJobOutputDetail } from "./BashJobOutputDetail";
+import { SubagentMailComposer } from "./SubagentMailComposer";
 import { t as defaultT, useT, type DictKey, type Translator } from "../lib/i18n";
 import { formatDurationLabel } from "../lib/durationFormat";
 import { historyMessagesToItems } from "../lib/useController";
@@ -194,97 +195,6 @@ interface CapsuleDetailState {
 }
 
 const EMPTY_DETAIL: CapsuleDetailState = { loading: false, failed: false, messages: [] };
-
-// 任务616: the capsule's message composer for one sub-agent. Persist-first:
-// the backend writes the mailbox file before attempting the live steer, so
-// every receipt (steered / queued / parked) means the message is on disk;
-// disabled means the messaging switch is off and nothing was written.
-function CapsuleMailComposer({
-  sessionPath,
-  target,
-  onSendMessage,
-}: {
-  sessionPath?: string;
-  target: SubagentArtifactView;
-  onSendMessage?: (sessionPath: string, ref: string, summary: string, text: string) => Promise<SubagentSendReceiptView>;
-}) {
-  const t = useT();
-  const [summary, setSummary] = useState("");
-  const [text, setText] = useState("");
-  const [sending, setSending] = useState(false);
-  const [receipt, setReceipt] = useState<SubagentSendReceiptView | null>(null);
-  const [error, setError] = useState<string | null>(null);
-  const canSend = Boolean(onSendMessage && sessionPath && text.trim() && !sending);
-  const send = async () => {
-    if (!onSendMessage || !sessionPath || !text.trim() || sending) return;
-    setSending(true);
-    setError(null);
-    try {
-      const view = await onSendMessage(sessionPath, target.ref, summary.trim(), text.trim());
-      setReceipt(view);
-      if (view.disposition !== "disabled") setText("");
-      setSummary("");
-    } catch (e) {
-      setReceipt(null);
-      setError(String((e as Error)?.message ?? e));
-    } finally {
-      setSending(false);
-    }
-  };
-  const receiptKey: DictKey | null = receipt
-    ? receipt.disposition === "steered" ? "composer.capsuleMailSteered"
-    : receipt.disposition === "queued" ? "composer.capsuleMailQueued"
-    : receipt.disposition === "parked" ? "composer.capsuleMailParked"
-    : "composer.capsuleMailDisabled"
-    : null;
-  return (
-    <div className="capsule-panel__mail" data-capsule-mail-target={target.ref}>
-      <div className="capsule-panel__mail-row">
-        <input
-          type="text"
-          className="capsule-panel__mail-summary"
-          value={summary}
-          placeholder={t("composer.capsuleMailSummary")}
-          aria-label={t("composer.capsuleMailSummary")}
-          disabled={sending}
-          onChange={(e) => setSummary(e.target.value)}
-        />
-      </div>
-      <div className="capsule-panel__mail-row">
-        <textarea
-          className="capsule-panel__mail-text"
-          value={text}
-          rows={2}
-          placeholder={t("composer.capsuleMailPlaceholder")}
-          aria-label={t("composer.capsuleMailSend")}
-          disabled={sending}
-          onChange={(e) => setText(e.target.value)}
-        />
-        <button
-          type="button"
-          className="capsule-panel__mail-send"
-          disabled={!canSend}
-          aria-label={t("composer.capsuleMailSend")}
-          title={t("composer.capsuleMailSend")}
-          onClick={() => void send()}
-        >
-          <SendHorizontal size={13} aria-hidden="true" />
-          <span>{sending ? t("composer.capsuleMailSending") : t("composer.capsuleMailSend")}</span>
-        </button>
-      </div>
-      {receiptKey && (
-        <div className="capsule-panel__mail-receipt" role="status" data-capsule-mail-disposition={receipt?.disposition}>
-          {t(receiptKey)}
-        </div>
-      )}
-      {error && (
-        <div className="capsule-panel__mail-receipt capsule-panel__mail-receipt--error" role="alert">
-          {t("composer.capsuleMailError")} {error}
-        </div>
-      )}
-    </div>
-  );
-}
 
 export function CapsuleIndicator({
   jobs = [],
@@ -877,7 +787,7 @@ export function CapsuleIndicator({
                 <strong className="capsule-panel__detail-title">{selected.description || selected.name || selected.ref}</strong>
               </header>
               {onSendMessage && sessionPath && (
-                <CapsuleMailComposer sessionPath={sessionPath} target={selected} onSendMessage={onSendMessage} />
+                <SubagentMailComposer key={selected.ref} sessionPath={sessionPath} targetRef={selected.ref} onSendMessage={onSendMessage} />
               )}
               <div
                 className="capsule-panel__history"
