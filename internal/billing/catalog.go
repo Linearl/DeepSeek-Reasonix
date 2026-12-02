@@ -138,11 +138,14 @@ var beijingLocal = time.FixedZone("Asia/Shanghai", 8*60*60)
 // chineseStatutoryHolidays lists the PRC public-holiday dates (Beijing local
 // dates) on which DeepSeek bills everything off-peak, per the pricing page
 // ("peak hours are weekdays only, excluding Chinese public holidays"). Dates
-// come from the State Council's annual notice; extend the table each year
-// when the next notice is published (the 2027 one is due around November
-// 2026). Make-up workdays (调休上班的周末) are deliberately not listed: they
-// are calendar weekends, and the same page keeps weekends off-peak in full.
+// come from the State Council's annual notice (2027: 国办发明电〔2026〕10 号,
+// published 2026-11-05); extend the table each year when the next notice is
+// published (the 2028 one is due around November 2027). Make-up workdays
+// (调休上班的周末, e.g. 2027-01-31 / 02-14 / 05-08 / 09-26 / 10-09) are
+// deliberately not listed: they are calendar weekends, and the same page keeps
+// weekends off-peak in full.
 var chineseStatutoryHolidays = map[string]struct{}{
+	// 2026
 	// 元旦 (New Year's Day): Jan 1-3.
 	"2026-01-01": {}, "2026-01-02": {}, "2026-01-03": {},
 	// 春节 (Spring Festival): Feb 15-23.
@@ -161,6 +164,23 @@ var chineseStatutoryHolidays = map[string]struct{}{
 	// 国庆节 (National Day): Oct 1-7.
 	"2026-10-01": {}, "2026-10-02": {}, "2026-10-03": {}, "2026-10-04": {},
 	"2026-10-05": {}, "2026-10-06": {}, "2026-10-07": {},
+
+	// 2027 (国办发明电〔2026〕10 号, 2026-11-05)
+	// 元旦 (New Year's Day): Jan 1.
+	"2027-01-01": {},
+	// 春节 (Spring Festival, 除夕至初四): Feb 5-9.
+	"2027-02-05": {}, "2027-02-06": {}, "2027-02-07": {}, "2027-02-08": {},
+	"2027-02-09": {},
+	// 清明节 (Qingming Festival): Apr 5.
+	"2027-04-05": {},
+	// 劳动节 (Labor Day): May 1.
+	"2027-05-01": {},
+	// 端午节 (Dragon Boat Festival): Jun 9.
+	"2027-06-09": {},
+	// 中秋节 (Mid-Autumn Festival): Sep 15.
+	"2027-09-15": {},
+	// 国庆节 (National Day): Oct 1-3.
+	"2027-10-01": {}, "2027-10-02": {}, "2027-10-03": {},
 }
 
 // DeepSeekRateBand selects the documented Beijing weekday peak windows by

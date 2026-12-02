@@ -92,6 +92,77 @@ func TestDeepSeekRateBandMakeupWorkdayWeekendStaysOffPeak(t *testing.T) {
 	}
 }
 
+// tl1922 (Cost-D): 2027 PRC statutory holidays (国办发明电〔2026〕10 号) must bill
+// off-peak (1x) during weekday peak windows, make-up workdays must NOT enter the
+// statutory-holiday table (still off-peak 1x via weekend rule), and ordinary 2027
+// weekdays must still bill peak (2x).
+func TestDeepSeekRateBand2027HolidaysAndMakeupWorkdays(t *testing.T) {
+	holidays := []struct {
+		name string
+		at   time.Time
+	}{
+		{"new_year_friday_morning", time.Date(2027, 1, 1, 2, 0, 0, 0, time.UTC)},
+		{"spring_festival_eve_friday", time.Date(2027, 2, 5, 2, 0, 0, 0, time.UTC)},
+		{"spring_festival_day3_monday", time.Date(2027, 2, 8, 7, 0, 0, 0, time.UTC)},
+		{"spring_festival_day4_tuesday", time.Date(2027, 2, 9, 2, 0, 0, 0, time.UTC)},
+		{"qingming_monday", time.Date(2027, 4, 5, 2, 0, 0, 0, time.UTC)},
+		{"labor_day_saturday", time.Date(2027, 5, 1, 2, 0, 0, 0, time.UTC)},
+		{"dragon_boat_wednesday", time.Date(2027, 6, 9, 2, 0, 0, 0, time.UTC)},
+		{"mid_autumn_wednesday", time.Date(2027, 9, 15, 7, 0, 0, 0, time.UTC)},
+		{"national_day_friday", time.Date(2027, 10, 1, 2, 0, 0, 0, time.UTC)},
+	}
+	for _, tc := range holidays {
+		t.Run(tc.name, func(t *testing.T) {
+			if got := DeepSeekRateBand(tc.at); got != RateBandOffPeak {
+				t.Fatalf("DeepSeekRateBand(%s) = %q, want %q", tc.at, got, RateBandOffPeak)
+			}
+		})
+	}
+
+	// Make-up workdays (调休补班日) must never be registered in chineseStatutoryHolidays.
+	makeupDates := []string{"2027-01-31", "2027-02-14", "2027-05-08", "2027-09-26", "2027-10-09"}
+	for _, d := range makeupDates {
+		if _, listed := chineseStatutoryHolidays[d]; listed {
+			t.Fatalf("make-up workday %s must not be listed in chineseStatutoryHolidays", d)
+		}
+		parsed, err := time.Parse("2006-01-02", d)
+		if err != nil {
+			t.Fatalf("parse %s: %v", d, err)
+		}
+		// Calendar weekend keeps DeepSeek off-peak (1x) in Beijing 10:00 window.
+		at := time.Date(parsed.Year(), parsed.Month(), parsed.Day(), 2, 0, 0, 0, time.UTC)
+		if got := DeepSeekRateBand(at); got != RateBandOffPeak {
+			t.Fatalf("make-up weekend %s DeepSeekRateBand = %q, want %q", d, got, RateBandOffPeak)
+		}
+	}
+
+	// Ordinary 2027 weekday inside peak window still bills peak (2x).
+	ordinaryWeekday := time.Date(2027, 1, 4, 2, 0, 0, 0, time.UTC) // Monday Beijing 10:00
+	if got := DeepSeekRateBand(ordinaryWeekday); got != RateBandPeak {
+		t.Fatalf("ordinary 2027 weekday %s DeepSeekRateBand = %q, want %q", ordinaryWeekday, got, RateBandPeak)
+	}
+
+	// End-to-end quote check: 2027-01-01 (off-peak 1x) bills exactly half of 2027-01-04 (peak 2x).
+	usage := UsageTokens{CacheHitTokens: 1_000_000, CacheMissTokens: 1_000_000, CompletionTokens: 1_000_000}
+	anchor := RateCard{CacheHit: 0.04, Input: 2, Output: 8, Currency: "CNY"}
+	qHoliday := BuildQuote(QuoteInput{
+		Usage: usage, Rates: anchor, OccurredAt: time.Date(2027, 1, 1, 2, 0, 0, 0, time.UTC),
+		ProviderKind: "deepseek", ModelID: "deepseek-v4-flash", ScheduleID: ScheduleDeepSeekV4Flash2026September,
+		BillingMode: BillingModePAYG,
+	})
+	qWeekday := BuildQuote(QuoteInput{
+		Usage: usage, Rates: anchor, OccurredAt: ordinaryWeekday,
+		ProviderKind: "deepseek", ModelID: "deepseek-v4-flash", ScheduleID: ScheduleDeepSeekV4Flash2026September,
+		BillingMode: BillingModePAYG,
+	})
+	if qHoliday.RateBand != RateBandOffPeak || qHoliday.Original.Amount != "5.02" {
+		t.Fatalf("2027-01-01 quote = %+v, want off_peak amount 5.02", qHoliday)
+	}
+	if qWeekday.RateBand != RateBandPeak || qWeekday.Original.Amount != "10.04" {
+		t.Fatalf("2027-01-04 quote = %+v, want peak amount 10.04", qWeekday)
+	}
+}
+
 func TestDeepSeekRateBandOrdinaryWeekdayStillPeaks(t *testing.T) {
 	// Control: a normal weekday inside both peak windows keeps billing peak.
 	for _, at := range []time.Time{
