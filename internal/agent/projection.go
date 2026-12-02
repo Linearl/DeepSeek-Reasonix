@@ -1,12 +1,14 @@
 package agent
 
 import (
+	"bytes"
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
 	"fmt"
 	"log/slog"
 	"os"
+	"reflect"
 	"strconv"
 	"strings"
 	"time"
@@ -424,11 +426,12 @@ func RemoveCompactionState(sessionPath string) error {
 }
 
 // summaryContentHash fingerprints a compaction summary for projection metadata.
+// tl1938: normalize UTF-8 before hashing (tl1459F2 parity, zero-alloc on valid UTF-8).
 func summaryContentHash(summary string) string {
 	if summary == "" {
 		return ""
 	}
-	sum := sha256.Sum256([]byte(summary))
+	sum := sha256.Sum256([]byte(NormalizeDigestInput(summary)))
 	return hex.EncodeToString(sum[:16])
 }
 
@@ -601,6 +604,7 @@ func diagnoseProjectionMismatch(st CompactionState, msgs, preRepair []provider.M
 		preFP := coveredMessageFingerprints(preRepair, n)
 		ev.StoredMsgLen = len(preFP)
 		ev.StoredMsgHash, ev.DiffIndex, ev.DiffCanonicalIndex, ev.DiffRole, ev.DiffOrigin = firstFingerprintDivergence(preFP, currentFP, visible, canonIdx)
+		ev.CurrentMsgHash = storedHashOr(currentFP, ev.DiffIndex)
 		return ev
 	}
 	// B2: persisted per-message hashes from the sidecar.
@@ -608,6 +612,7 @@ func diagnoseProjectionMismatch(st CompactionState, msgs, preRepair []provider.M
 		ev.Source = "persisted_hashes"
 		ev.StoredMsgLen = len(stored)
 		ev.StoredMsgHash, ev.DiffIndex, ev.DiffCanonicalIndex, ev.DiffRole, ev.DiffOrigin = firstFingerprintDivergence(stored, currentFP, visible, canonIdx)
+		ev.CurrentMsgHash = storedHashOr(currentFP, ev.DiffIndex)
 		return ev
 	}
 	// B3: no corpus — the whole-prefix pair is all the evidence available.
@@ -1012,62 +1017,105 @@ func projectionRepairDriftKeep(st CompactionState, msgs []provider.Message) []in
 	return projectionRepairDriftKeepVerdict(st, msgs).keep
 }
 
+type wireFingerprintCall struct {
+	ID               string `json:"id,omitempty"`
+	Name             string `json:"name,omitempty"`
+	Arguments        string `json:"args,omitempty"`
+	ThoughtSignature string `json:"ts,omitempty"`
+}
+
+type wireFingerprintMsg struct {
+	Role               string                      `json:"r"`
+	Content            string                      `json:"c,omitempty"`
+	Images             []string                    `json:"img,omitempty"`
+	Audio              []string                    `json:"aud,omitempty"`
+	Video              []string                    `json:"vid,omitempty"`
+	ReasoningContent   string                      `json:"rc,omitempty"`
+	ReasoningID        string                      `json:"rid,omitempty"`
+	ReasoningStatus    string                      `json:"rst,omitempty"`
+	ReasoningSignature string                      `json:"rsig,omitempty"`
+	ToolCallID         string                      `json:"tid,omitempty"`
+	Name               string                      `json:"n,omitempty"`
+	ToolCalls          []wireFingerprintCall       `json:"tc,omitempty"`
+	ThinkingBlocks     []provider.ThinkingBlock    `json:"tb,omitempty"`
+	ResponsesItems     []json.RawMessage           `json:"ri,omitempty"`
+	ServerSearch       []provider.ServerSearchCall `json:"ss,omitempty"`
+}
+
+func normalizeDigestStringSlice(src []string) []string {
+	if len(src) == 0 {
+		return nil
+	}
+	out := make([]string, len(src))
+	for i, s := range src {
+		out[i] = NormalizeDigestInput(s)
+	}
+	return out
+}
+
+// buildWireFingerprintMsg constructs the provider-visible fingerprint record
+// for one message with pre-marshal UTF-8 normalization (tl1938, reusing the
+// tl1459F2 NormalizeDigestInput ruling). Go's encoding/json writes `\ufffd`
+// (6 ASCII bytes) for raw invalid UTF-8 bytes in memory, whereas after a JSONL
+// save/reload cycle json.Unmarshal decodes `\ufffd` into literal UTF-8 U+FFFD
+// (3 bytes EF BF BD) which json.Marshal then emits verbatim. Without
+// normalizing invalid UTF-8 to literal U+FFFD before json.Marshal, any live
+// session whose tool output carried non-UTF-8 bytes (e.g. Windows GBK stdout)
+// sealed a sidecar hash that could never match after restart. Valid UTF-8
+// strings take NormalizeDigestInput's zero-alloc fast path and keep byte-for-
+// byte identical hashes.
+func buildWireFingerprintMsg(m provider.Message) wireFingerprintMsg {
+	wm := wireFingerprintMsg{
+		Role:               NormalizeDigestInput(string(m.Role)),
+		Content:            NormalizeDigestInput(m.Content),
+		Images:             normalizeDigestStringSlice(m.Images),
+		Audio:              normalizeDigestStringSlice(m.Audio),
+		Video:              normalizeDigestStringSlice(m.Video),
+		ReasoningContent:   NormalizeDigestInput(m.ReasoningContent),
+		ReasoningID:        NormalizeDigestInput(m.ReasoningID),
+		ReasoningStatus:    NormalizeDigestInput(m.ReasoningStatus),
+		ReasoningSignature: NormalizeDigestInput(m.ReasoningSignature),
+		ToolCallID:         NormalizeDigestInput(m.ToolCallID),
+		Name:               NormalizeDigestInput(m.Name),
+	}
+	for _, tc := range m.ToolCalls {
+		wm.ToolCalls = append(wm.ToolCalls, wireFingerprintCall{
+			ID:               NormalizeDigestInput(tc.ID),
+			Name:             NormalizeDigestInput(tc.Name),
+			Arguments:        NormalizeDigestInput(tc.Arguments),
+			ThoughtSignature: NormalizeDigestInput(tc.ThoughtSignature),
+		})
+	}
+	if len(m.ThinkingBlocks) > 0 {
+		tb := append([]provider.ThinkingBlock(nil), m.ThinkingBlocks...)
+		normalizeDigestStrings(reflect.ValueOf(&tb).Elem(), 0)
+		wm.ThinkingBlocks = tb
+	}
+	if len(m.ResponsesItems) > 0 {
+		wm.ResponsesItems = make([]json.RawMessage, len(m.ResponsesItems))
+		for i, item := range m.ResponsesItems {
+			wm.ResponsesItems[i] = append(json.RawMessage(nil), item...)
+		}
+	}
+	if len(m.ServerSearch) > 0 {
+		ss := make([]provider.ServerSearchCall, len(m.ServerSearch))
+		for i, item := range m.ServerSearch {
+			if len(item.Results) > 0 {
+				item.Results = append([]provider.ServerSearchHit(nil), item.Results...)
+			}
+			ss[i] = item
+		}
+		normalizeDigestStrings(reflect.ValueOf(&ss).Elem(), 0)
+		wm.ServerSearch = ss
+	}
+	return wm
+}
+
 // providerVisibleFingerprint is the stable hash of fields that reach a provider.
 func providerVisibleFingerprint(msgs []provider.Message) string {
-	type wireCall struct {
-		ID               string `json:"id,omitempty"`
-		Name             string `json:"name,omitempty"`
-		Arguments        string `json:"args,omitempty"`
-		ThoughtSignature string `json:"ts,omitempty"`
-	}
-	type wireMsg struct {
-		Role               string                      `json:"r"`
-		Content            string                      `json:"c,omitempty"`
-		Images             []string                    `json:"img,omitempty"`
-		Audio              []string                    `json:"aud,omitempty"`
-		Video              []string                    `json:"vid,omitempty"`
-		ReasoningContent   string                      `json:"rc,omitempty"`
-		ReasoningID        string                      `json:"rid,omitempty"`
-		ReasoningStatus    string                      `json:"rst,omitempty"`
-		ReasoningSignature string                      `json:"rsig,omitempty"`
-		ToolCallID         string                      `json:"tid,omitempty"`
-		Name               string                      `json:"n,omitempty"`
-		ToolCalls          []wireCall                  `json:"tc,omitempty"`
-		ThinkingBlocks     []provider.ThinkingBlock    `json:"tb,omitempty"`
-		ResponsesItems     []json.RawMessage           `json:"ri,omitempty"`
-		ServerSearch       []provider.ServerSearchCall `json:"ss,omitempty"`
-	}
-	wire := make([]wireMsg, 0, len(msgs))
+	wire := make([]wireFingerprintMsg, 0, len(msgs))
 	for _, m := range msgs {
-		wm := wireMsg{
-			Role:               string(m.Role),
-			Content:            m.Content,
-			Images:             append([]string(nil), m.Images...),
-			Audio:              append([]string(nil), m.Audio...),
-			Video:              append([]string(nil), m.Video...),
-			ReasoningContent:   m.ReasoningContent,
-			ReasoningID:        m.ReasoningID,
-			ReasoningStatus:    m.ReasoningStatus,
-			ReasoningSignature: m.ReasoningSignature,
-			ThinkingBlocks:     m.ThinkingBlocks,
-			ToolCallID:         m.ToolCallID,
-			Name:               m.Name,
-		}
-		for _, tc := range m.ToolCalls {
-			wm.ToolCalls = append(wm.ToolCalls, wireCall{
-				ID: tc.ID, Name: tc.Name, Arguments: tc.Arguments, ThoughtSignature: tc.ThoughtSignature,
-			})
-		}
-		if len(m.ResponsesItems) > 0 {
-			wm.ResponsesItems = make([]json.RawMessage, len(m.ResponsesItems))
-			for i, item := range m.ResponsesItems {
-				wm.ResponsesItems[i] = append(json.RawMessage(nil), item...)
-			}
-		}
-		if len(m.ServerSearch) > 0 {
-			wm.ServerSearch = append([]provider.ServerSearchCall(nil), m.ServerSearch...)
-		}
-		wire = append(wire, wm)
+		wire = append(wire, buildWireFingerprintMsg(m))
 	}
 	b, err := json.Marshal(wire)
 	if err != nil {
@@ -1075,6 +1123,110 @@ func providerVisibleFingerprint(msgs []provider.Message) string {
 	}
 	sum := sha256.Sum256(b)
 	return hex.EncodeToString(sum[:16])
+}
+
+var (
+	utf8ReplacementBytes = []byte("\uFFFD")
+	jsonEscapedFFFDBytes = []byte(`\ufffd`)
+)
+
+// migrateInvalidUTF8PrefixHash (tl1938) provides consumer-side compatibility for
+// pre-fix sidecars whose hashes were sealed while in-memory tool outputs held
+// raw invalid UTF-8 bytes (which Go's json.Marshal encoded as `\ufffd`, whereas
+// the reloaded transcript holds literal U+FFFD `EF BF BD`).
+//
+// Security / fail-closed proof (two independent 128-bit SHA-256 checks):
+//  1. Per-slot corpus proof: every diverging slot in CoveredMessageHashes must
+//     match bit-for-bit when literal UTF-8 U+FFFD in its marshaled wire record
+//     is replaced with `\ufffd` (non-U+FFFD edits can never pass).
+//  2. Whole-prefix proof: reassembling the full JSON array with `\ufffd`
+//     applied ONLY to those proven diverging slots and literal UTF-8 kept on
+//     unchanged slots must match st.Projection.CoveredPrefixHash bit-for-bit.
+//
+// Only when both proofs match does the lane re-anchor the sidecar's hashes to
+// the canonical UTF-8 form, avoiding an unnecessary stale-keep/fallback/rebuild
+// cycle across upgrades. Any genuine content or structural edit fails closed.
+func migrateInvalidUTF8PrefixHash(st *CompactionState, current []provider.Message) bool {
+	if st == nil {
+		return false
+	}
+	n := st.Projection.CoveredCount
+	if n <= 0 || n > len(current) {
+		return false
+	}
+	stored := st.Projection.CoveredPrefixHash
+	corpus := st.Projection.CoveredMessageHashes
+	if stored == "" || len(corpus) == 0 {
+		return false
+	}
+	visible := sanitizedPipeline(current, n)
+	if len(visible) != len(corpus) {
+		return false
+	}
+	curFP := perMessageFingerprints(visible)
+	diverging := make(map[int]bool)
+	for i := range corpus {
+		if corpus[i] != curFP[i] {
+			diverging[i] = true
+		}
+	}
+	if len(diverging) == 0 {
+		return false
+	}
+
+	// Proof 1: every diverging slot must match corpus[i] under U+FFFD -> \ufffd.
+	for i := range diverging {
+		slotJSON, err := json.Marshal([]wireFingerprintMsg{buildWireFingerprintMsg(visible[i])})
+		if err != nil || !bytes.Contains(slotJSON, utf8ReplacementBytes) {
+			return false
+		}
+		escaped := bytes.ReplaceAll(slotJSON, utf8ReplacementBytes, jsonEscapedFFFDBytes)
+		sum := sha256.Sum256(escaped)
+		if hex.EncodeToString(sum[:16]) != corpus[i] {
+			return false
+		}
+	}
+
+	// Proof 2: hybrid whole-prefix JSON array (escaped ONLY on proven diverging
+	// slots, verbatim UTF-8 on unchanged slots) must equal stored prefix hash.
+	var buf bytes.Buffer
+	buf.WriteByte('[')
+	for i := range visible {
+		if i > 0 {
+			buf.WriteByte(',')
+		}
+		elemJSON, err := json.Marshal(buildWireFingerprintMsg(visible[i]))
+		if err != nil {
+			return false
+		}
+		if diverging[i] {
+			elemJSON = bytes.ReplaceAll(elemJSON, utf8ReplacementBytes, jsonEscapedFFFDBytes)
+		}
+		buf.Write(elemJSON)
+	}
+	buf.WriteByte(']')
+	hybridSum := sha256.Sum256(buf.Bytes())
+	if hex.EncodeToString(hybridSum[:16]) != stored {
+		return false
+	}
+
+	currentHash := coveredPrefixHash(current, n)
+	if currentHash == "" || currentHash == stored {
+		return false
+	}
+	st.Projection.CoveredPrefixHash = currentHash
+	st.Projection.CoveredMessageHashes = curFP
+	if st.LastReceipt != nil && st.LastReceipt.CoveredPrefixHash == stored {
+		receipt := *st.LastReceipt
+		receipt.CoveredPrefixHash = currentHash
+		st.LastReceipt = &receipt
+	}
+	slog.Info("agent: invalid-utf8 round-trip covered prefix migrated",
+		"writer", SessionWriterID(),
+		"covered_count", n,
+		"migrated_slots", len(diverging),
+		"msgs", len(current))
+	return true
 }
 
 // projectionValid reports whether st can be reused for the current transcript.

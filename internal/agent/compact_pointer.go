@@ -117,9 +117,10 @@ func buildFoldPointerText(canonical []provider.Message, from, to, foldLen int) (
 }
 
 // foldPointerID names the folded region by the hash of its verbatim render.
+// tl1938: normalize UTF-8 before hashing (tl1459F2 parity, zero-alloc on valid UTF-8).
 func foldPointerID(canonical []provider.Message, from, to int) string {
 	from, to = clampSpan(len(canonical), from, to)
-	sum := sha256.Sum256([]byte(renderRecallSpan(canonical[from:to])))
+	sum := sha256.Sum256([]byte(NormalizeDigestInput(renderRecallSpan(canonical[from:to]))))
 	return "fold-" + hex.EncodeToString(sum[:])[:6]
 }
 

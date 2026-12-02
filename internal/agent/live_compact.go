@@ -124,8 +124,11 @@ func liveCompactIsPointerNote(s string) bool {
 // whole message: the rebuild strip must match by canonical bytes regardless
 // of position drift (sanitize/LocalOnly shifts), and a tool result's Content
 // is exactly the bytes the lane shed.
+// tl1938: normalize invalid UTF-8 to literal U+FFFD before hashing (tl1459F2
+// parity) so an entry sealed in memory over Windows GBK bytes still matches
+// after a JSONL reload round-trip.
 func liveCompactContentHash(content string) string {
-	sum := sha256.Sum256([]byte(content))
+	sum := sha256.Sum256([]byte(NormalizeDigestInput(content)))
 	return hex.EncodeToString(sum[:16])
 }
 

@@ -510,6 +510,14 @@ func (a *Agent) LoadProjectionSidecar(sessionPath string) {
 			contentValid = true
 			needsNormalization = true
 		}
+		// tl1938: consumer-side migration for pre-fix sidecars whose stored
+		// hashes were sealed over raw invalid UTF-8 bytes (`\ufffd` JSON escape
+		// vs post-reload literal U+FFFD). Dual 128-bit SHA-256 proof stays
+		// fail-closed against real content rewrites.
+		if !contentValid && migrateInvalidUTF8PrefixHash(&st, msgs) {
+			contentValid = true
+			needsNormalization = true
+		}
 		if contentValid {
 			normalized, keyOK = key, true
 		}
@@ -575,6 +583,13 @@ func (a *Agent) LoadProjectionSidecar(sessionPath string) {
 	// serves the wire and the normalized sidecar is republished below via
 	// persistCompactionStateLocked.
 	if failReason != projectionFailNone && migrateLoadRepairedPrefixHash(&st, msgs, preRepair) {
+		needsNormalization = true
+		failReason = projectionInvalidReason(st, msgs)
+	}
+	// tl1938: consumer-side migration for pre-fix sidecars whose hashes drifted
+	// solely from Go json.Marshal's `\ufffd` vs literal U+FFFD asymmetry on
+	// invalid UTF-8 tool outputs.
+	if failReason == projectionFailHashMismatch && migrateInvalidUTF8PrefixHash(&st, msgs) {
 		needsNormalization = true
 		failReason = projectionInvalidReason(st, msgs)
 	}
