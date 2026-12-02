@@ -4607,6 +4607,7 @@ func (c *Controller) PauseGoal() bool {
 	c.persistGoalState(path, data, ok)
 	c.emitGoalNotice(event.NoticeCodeGoalPaused, event.LevelInfo, i18n.M.GoalPaused,
 		goalNoticeDetail(stopCauseManual, GoalStatusBlocked, ""))
+	c.traceGoalNotice(slog.LevelInfo, event.NoticeCodeGoalPaused, stopCauseManual, GoalStatusBlocked)
 	return true
 }
 

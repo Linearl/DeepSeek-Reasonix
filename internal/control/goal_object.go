@@ -345,9 +345,11 @@ func (c *Controller) disarmGoalForIncomingMessage(channel string) bool {
 	}
 	path, data, ok := c.goals.disarm(goalActivationActorUser, "user_message", c.goalTodos())
 	c.persistGoalState(path, data, ok)
+	status := c.goals.statusForDisplay()
 	c.emitGoalNotice(event.NoticeCodeGoalDisarmed, event.LevelInfo,
 		i18n.M.GoalDisarmed,
-		goalNoticeDetail("user_message", c.goals.statusForDisplay(), channel))
+		goalNoticeDetail("user_message", status, channel))
+	c.traceGoalNotice(slog.LevelInfo, event.NoticeCodeGoalDisarmed, "user_message", status)
 	return true
 }
 
@@ -383,5 +385,6 @@ func (c *Controller) CreateGoalByModel(text, summary string) (string, error) {
 	c.emitGoalNotice(event.NoticeCodeGoalCreated, event.LevelInfo,
 		fmt.Sprintf(i18n.M.GoalCreatedFmt, ShortGoalForNotice(summaryShown)),
 		goalNoticeDetail("model_created", GoalStatusRunning, ""))
+	c.traceGoalNotice(slog.LevelInfo, event.NoticeCodeGoalCreated, "model_created", GoalStatusRunning)
 	return "create_goal: the goal is now active and armed — the host continues it automatically after this turn ends. Do not call update_goal for the turn that created the goal (no goal turn was bound); pursue the goal from the next automatic turn onward. The sidebar shows the summary: " + summaryShown, nil
 }

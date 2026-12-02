@@ -275,9 +275,15 @@ func (c *Controller) noticeStopReviewContinued(rules []stopReviewRule, n, max in
 	text := fmt.Sprintf("stop review: continuing (%d/%d) — %s.", n, max, rules[0].Summary)
 	c.emitGoalNotice(event.NoticeCodeStopReviewContinued, event.LevelInfo, text,
 		stopReviewNoticeDetail(names, n, max, ""))
+	// tl1940: the two stop_review emit sites log through their own anchor; the
+	// code/cause/status fields bring them onto the same attribution contract as
+	// the goal_* sites (see goal_notice.go traceGoalNotice).
 	slog.Info(stopReviewLogMessage,
 		"action", "continue",
 		"session", agent.BranchID(c.SessionPath()),
+		"code", event.NoticeCodeStopReviewContinued,
+		"cause", "stop_review",
+		"status", goalStatusLabel(c.goals.statusForDisplay()),
 		"rules", strings.Join(names, "+"),
 		"continuation", fmt.Sprintf("%d/%d", n, max))
 }
@@ -303,6 +309,9 @@ func (c *Controller) noticeStopReviewCapped(rules []stopReviewRule, facts stopRe
 	slog.Warn(stopReviewLogMessage,
 		"action", "capped_stop",
 		"session", agent.BranchID(c.SessionPath()),
+		"code", event.NoticeCodeStopReviewCapped,
+		"cause", "stop_review",
+		"status", goalStatusLabel(c.goals.statusForDisplay()),
 		"rules", strings.Join(names, "+"),
 		"todos_pending", len(facts.TodosPending))
 }
