@@ -7,7 +7,6 @@ import { app } from "../lib/bridge";
 import { capacityPinLayout } from "../lib/contextWindow";
 import { useI18n, type Locale, type Translator } from "../lib/i18n";
 import { resolveSessionCostReadout, resolveSourceCostReadout } from "../lib/costReadout";
-import { formatMoneyBuckets, formatMoneyLocalized } from "../lib/money";
 import { formatBytes, formatTokens } from "../lib/format";
 import { formatDurationLabel } from "../lib/durationFormat";
 import { normalizeRateBand, rateBandLabel, type DisplayRateBand } from "../lib/costRateBand";

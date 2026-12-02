@@ -36,7 +36,6 @@ import { BashJobOutputDetail } from "./BashJobOutputDetail";
 import { SubagentMailComposer } from "./SubagentMailComposer";
 import { t as defaultT, useT, type DictKey, type Translator } from "../lib/i18n";
 import { formatDurationLabel } from "../lib/durationFormat";
-import { useT, type DictKey } from "../lib/i18n";
 import { formatModelRefFull } from "../lib/modelRefLabel";
 import { historyMessagesToItems } from "../lib/useController";
 import { hasJobTwin } from "../lib/subagentDirectory";

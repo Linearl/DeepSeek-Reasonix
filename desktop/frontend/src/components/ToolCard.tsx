@@ -7,7 +7,6 @@ import { CodeViewer } from "./CodeViewer";
 import { DiffView } from "./DiffView";
 import { useT } from "../lib/i18n";
 import { formatCompactDurationMs, formatDurationLabel, formatRelativeAgeLabel } from "../lib/durationFormat";
-import { formatDurationLabel, formatRelativeAgeLabel } from "../lib/durationFormat";
 import { formatModelRefFull } from "../lib/modelRefLabel";
 import { diffsFor, languageForToolArgs, shellCommandOf, streamingToolSubject, subjectOf, summarize, summarizeFileDiff } from "../lib/tools";
 import { capabilityInspectSchema } from "../lib/capabilityInspect";

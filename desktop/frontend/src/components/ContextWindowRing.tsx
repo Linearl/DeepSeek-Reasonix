@@ -7,7 +7,6 @@ import { contextSessionCache } from "../lib/contextSessionCache";
 import { useI18n } from "../lib/i18n";
 import type { DictKey } from "../locales/en";
 import { resolveSessionCostReadout, resolveTurnCostReadout } from "../lib/costReadout";
-import { formatMoneyBuckets, formatMoneyLocalized } from "../lib/money";
 import { formatBytes } from "../lib/format";
 import { formatDurationLabel } from "../lib/durationFormat";
 import type { BalanceInfo, ContextInfo, ContextPanelInfo } from "../lib/types";
