@@ -33,6 +33,7 @@ import {
 } from "../store/layout";
 import { Tooltip } from "./Tooltip";
 import { BashJobOutputDetail, jobStatusLabel } from "./BashJobOutputDetail";
+import { SubagentMailComposer } from "./SubagentMailComposer";
 import { historyMessagesToItems, type Item } from "../lib/useController";
 import { subjectOf } from "../lib/tools";
 import { formatToolArgChars, toolCallArgsDetailText, toolCallArgsState, toolCallSummaryLine } from "../lib/toolCallSummary";
@@ -674,6 +675,7 @@ function SubagentDetailView({
   onBack,
   sessionPath,
   onReadSubagent,
+  onSendMessage,
   onOpenInMain,
   transcriptItems,
 }: {
@@ -681,6 +683,10 @@ function SubagentDetailView({
   onBack: () => void;
   sessionPath?: string;
   onReadSubagent?: (sessionPath: string, ref: string) => Promise<HistoryMessage[]>;
+  /** tl1927: persist-first message send bridge (App.SendSubagentMessage),
+   *  reused directly from the left capsule composer. Rendered only while the
+   *  subagent is running with a persisted ref; ended entries remain read-only. */
+  onSendMessage?: (sessionPath: string, ref: string, summary: string, text: string) => Promise<SubagentSendReceiptView>;
   /** tl1109: 「在主区打开」出口 —— 大屏/长文阅读走主区 ReadOnly tab。 */
   onOpenInMain?: (entry: SubagentDirectoryEntry) => void;
   /** tl1361: the session transcript items — the source of the running child's
@@ -715,8 +721,15 @@ function SubagentDetailView({
   // retry button; the effect re-subscribes and pulls again).
   const [liveAttempt, setLiveAttempt] = useState(0);
   const liveSeq = useRef(0);
+  // tl1927: lets a post-send refresh invoke the active subscription's pull
+  // directly (skipping the first-pull loading reset so the transcript never
+  // flickers after sending a message).
+  const pullRef = useRef<(() => void) | null>(null);
   useEffect(() => {
-    if (!ref || !onReadSubagent || !sessionPath) return;
+    if (!ref || !onReadSubagent || !sessionPath) {
+      pullRef.current = null;
+      return;
+    }
     const seq = ++liveSeq.current;
     let cancelled = false;
     let busy = false;
@@ -771,6 +784,7 @@ function SubagentDetailView({
           busy = false;
         });
     };
+    pullRef.current = pull;
     pull();
     if (!entry.running) {
       // The transcript is final once the child has ended — a single read
@@ -778,6 +792,7 @@ function SubagentDetailView({
       // effect re-subscribes on that transition).
       return () => {
         cancelled = true;
+        pullRef.current = null;
       };
     }
     // tl1537: while the child runs, follow the autosave's snapshots — the
@@ -788,9 +803,19 @@ function SubagentDetailView({
     const iv = setInterval(pull, SUBAGENT_DOCK_LIVE_POLL_MS);
     return () => {
       cancelled = true;
+      pullRef.current = null;
       clearInterval(iv);
     };
   }, [ref, sessionPath, onReadSubagent, entry.running, liveAttempt]);
+  // tl1927: only running subagents with a persisted ref and wired bridge
+  // accept mid-turn messages; ended (completed/failed/stopped) entries stay
+  // strictly read-only.
+  const canSendMessage = Boolean(entry.running && ref && sessionPath && onSendMessage);
+  const handleMessageSent = useCallback((receipt: SubagentSendReceiptView) => {
+    if (receipt.disposition !== "disabled") {
+      pullRef.current?.();
+    }
+  }, []);
   // Value-keyed projection: a poll returning identical content re-renders the
   // wrapper but not the transcript tree.
   const liveItems = useMemo(() => historyMessagesToItems(live.messages, "subagent-dock").items, [live.messages]);
@@ -862,6 +887,15 @@ function SubagentDetailView({
         {startedClock ? <span>{t("subagentPanel.startedAt", { time: startedClock })}</span> : null}
         {durationSeconds > 0 ? <span>{t("subagent.phase.elapsed", { n: formatDurationLabel(durationSeconds, t) })}</span> : null}
       </p>
+      {canSendMessage && ref ? (
+        <SubagentMailComposer
+          key={ref}
+          sessionPath={sessionPath}
+          targetRef={ref}
+          onSendMessage={onSendMessage}
+          onSent={handleMessageSent}
+        />
+      ) : null}
       {liveEnabled ? (
         <>
           <div
@@ -970,7 +1004,9 @@ function SubagentDetailView({
           ) : null}
         </>
       )}
-      <p className="subagents-panel__readonly">{t("subagentPanel.detailReadOnly")}</p>
+      {!entry.running ? (
+        <p className="subagents-panel__readonly">{t("subagentPanel.detailReadOnly")}</p>
+      ) : null}
     </div>
   );
 }
@@ -982,6 +1018,7 @@ export function SubagentsDockPanel({
   onToggleWide,
   sessionPath,
   onReadSubagent,
+  onSendMessage,
   onListPersisted,
   onOpenInMain,
   onTerminateSubagent,
@@ -1010,6 +1047,10 @@ export function SubagentsDockPanel({
    *  with the same callback the capsule detail uses. Without it the live
    *  view stays off and rows render the preview blocks. */
   onReadSubagent?: (sessionPath: string, ref: string) => Promise<HistoryMessage[]>;
+  /** tl1927: persist-first message send bridge (App.SendSubagentMessage),
+   *  reused directly from the left capsule composer. Optional so fallback
+   *  views (WorkspaceDockRegion) keep their byte-for-byte read-only shape. */
+  onSendMessage?: (sessionPath: string, ref: string, summary: string, text: string) => Promise<SubagentSendReceiptView>;
   /** 任务495 剩余项: the persisted ended directory (desktop
    * ListSubagentsByParent — the sidecar records survive restart, compaction
    * and archived outputs). Merged into the ended section; without it the
@@ -1509,6 +1550,7 @@ export function SubagentsDockPanel({
             onBack={() => setSelectedId(null)}
             sessionPath={sessionPath}
             onReadSubagent={onReadSubagent}
+            onSendMessage={onSendMessage}
             onOpenInMain={onOpenInMain}
             transcriptItems={transcriptItems}
           />
