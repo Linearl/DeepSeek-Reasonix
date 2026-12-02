@@ -201,7 +201,9 @@ export const CHECKS = [
   // parked: fork 分支不含该实现（1f8c3fe50 对齐时移除 / 上游另有设计）
   // { feature: "#9570 Markdown 门控放宽", file: "desktop/frontend/src/components/MarkdownHistory.tsx", patterns: ["markerInView", "MARKDOWN_TAIL_BLOCKS) {"] },
   { feature: "#9567 接管钉尾（已按上游 kernel 适配）", file: "desktop/frontend/src/components/Transcript.tsx", patterns: ["Fork (#9567)", "setScrollMode(\"tail-follow\")"] },
-  { feature: "#9521 TPS chip", file: "desktop/frontend/src/components/ToolCard.tsx", patterns: ["tok/s"] },
+  // tl1928-live3 换代：字面量 "tok/s" 移入 lib/subagentLiveStream.ts（formatSubagentTps），
+  // ToolCard 只剩消费点（import+调用+chip className）——锚随实际形态同步（任务 1002/1831 措辞换代先例）。
+  { feature: "#9521 TPS chip", file: "desktop/frontend/src/components/ToolCard.tsx", patterns: ["formatSubagentTps", "tool__subagent-chip"] },
   { feature: "#9521 TPS 状态字段", file: "desktop/frontend/src/lib/useController.ts", patterns: ["tokensPerSec"] },
   // 任务 556：压缩实时读数（meter/事件/前端渲染三段都锁——历史教训：#9082 的
   // CompactionProgress 发射器在 session_extract.go 迁址重构中被静默丢成 nil
