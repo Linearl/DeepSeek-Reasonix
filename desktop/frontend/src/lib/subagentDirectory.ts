@@ -11,6 +11,7 @@
 // what has to be fetched.
 
 import { parseSubagentOutcomeText } from "./subagentOutcome";
+import { lookupSubagentLiveProgress, type SubagentLiveProgressMap } from "./subagentLiveStream";
 import type { ForegroundSubagentView, JobView, SubagentArtifactView } from "./types";
 import { isTerminalSubagentPhase, type Item, type SubagentPhase, type ToolStatus } from "./useController";
 
@@ -114,6 +115,9 @@ export type SubagentDirectoryEntry = {
    *  transcript 卡经 mergeRegistryRunningSubagents 与登记孪行碰撞时继承
    *  该值；缺省（job 行/transcript 卡无孪行）= 无活跃面，不参与静默判定。 */
   lastActivityAt?: number;
+  /** tl1928 live3: live streaming throughput (tok/s) from wire
+   *  SubagentProgress or background JobView.tps; omitted when zero/terminal. */
+  tps?: number;
 };
 
 export type SubagentDirectory = {
@@ -175,6 +179,9 @@ export function buildSubagentDirectory(items: readonly Item[] | undefined): Suba
       phase: isRunning || isTerminalSubagentPhase(phase) ? phase : undefined,
       status: item.status,
       ref: entryRef(item),
+      ...(isRunning && item.subagentProgress?.tokensPerSec && item.subagentProgress.tokensPerSec > 0
+        ? { tps: item.subagentProgress.tokensPerSec }
+        : {}),
     };
     (entry.running ? running : ended).push(entry);
   }
@@ -349,7 +356,7 @@ export function registryRunningEntries(source: RegistryRunningSource | undefined
   const out: SubagentDirectoryEntry[] = [];
   if (!source) return out;
   const seen = new Set<string>();
-  const push = (id: string, label: string, startedAt: number | undefined, ref: string | undefined, callId?: string, lastActivityAt?: number) => {
+  const push = (id: string, label: string, startedAt: number | undefined, ref: string | undefined, callId?: string, lastActivityAt?: number, tps?: number) => {
     if (!id || seen.has(id)) return;
     seen.add(id);
     // tl1664: a bare tool name ("task") is not a label — leave the item
@@ -375,11 +382,12 @@ export function registryRunningEntries(source: RegistryRunningSource | undefined
       // tl1447: 活跃面只来自前台登记行（Go lastActivity 权威）；job 行无此面，
       // 不参与静默判定（后台任务自有一族看门狗链）。
       ...(lastActivityAt ? { lastActivityAt } : {}),
+      ...(tps && tps > 0 ? { tps } : {}),
     });
   };
   for (const job of source.jobs ?? []) {
     if (!job || job.kind === "bash") continue;
-    push(`${REGISTRY_JOB_ID_PREFIX}${job.id}`, job.label, job.startedAt, undefined, job.parentToolCallId || undefined);
+    push(`${REGISTRY_JOB_ID_PREFIX}${job.id}`, job.label, job.startedAt, undefined, job.parentToolCallId || undefined, undefined, job.tps);
   }
   for (const entry of source.foreground ?? []) {
     if (!entry) continue;
@@ -417,9 +425,19 @@ export function mergeRegistryRunningSubagents(directory: SubagentDirectory, regi
     const twin = (entry.ref && twinByKey.get(entry.ref))
       || (entry.callId && twinByKey.get(entry.callId))
       || twinByKey.get(entry.item.id);
-    if (twin?.lastActivityAt && twin.lastActivityAt !== entry.lastActivityAt) {
+    const nextLastActivity = twin?.lastActivityAt && twin.lastActivityAt !== entry.lastActivityAt
+      ? twin.lastActivityAt
+      : entry.lastActivityAt;
+    const nextTps = entry.item.subagentProgress?.tokensPerSec
+      ?? entry.tps
+      ?? twin?.tps;
+    if (nextLastActivity !== entry.lastActivityAt || nextTps !== entry.tps) {
       enriched = true;
-      return { ...entry, lastActivityAt: twin.lastActivityAt };
+      return {
+        ...entry,
+        ...(nextLastActivity !== undefined ? { lastActivityAt: nextLastActivity } : {}),
+        ...(nextTps !== undefined ? { tps: nextTps } : {}),
+      };
     }
     return entry;
   });
@@ -476,4 +494,51 @@ export function sidecarOnlyRunningEntries(
     && entry.item.id.startsWith(PERSISTED_ENTRY_ID_PREFIX)
     && !(entry.ref && registryRefs.has(entry.ref))
     && !hasJobTwin(entry.item.startedAt, jobStarts));
+}
+
+/**
+ * tl1928 live3: enriches running directory entries (including persisted
+ * `ListSubagentsByParent` sidecar rows and registry rows that lack a live
+ * transcript card) with the real-time wire `SubagentProgress` and live TPS
+ * from the active controller's in-memory progress map. Pure: returns the input
+ * array unchanged when no entry changes.
+ */
+export function enrichRunningSubagentsWithLiveProgress(
+  running: readonly SubagentDirectoryEntry[],
+  liveProgressByKey: SubagentLiveProgressMap | undefined,
+): SubagentDirectoryEntry[] {
+  if (!liveProgressByKey || running.length === 0) return running as SubagentDirectoryEntry[];
+  let changed = false;
+  const next = running.map((entry) => {
+    const progress = lookupSubagentLiveProgress(
+      liveProgressByKey,
+      { ref: entry.ref, callId: entry.callId, itemId: entry.item.id },
+      entry.item.subagentProgress,
+    );
+    if (!progress) return entry;
+    const isTerminal = isTerminalSubagentPhase(progress.phase);
+    const nextRunning = entry.running && !isTerminal;
+    const nextPhase = nextRunning || isTerminal ? progress.phase : entry.phase;
+    const nextRef = entry.ref ?? progress.ref;
+    const nextTps = nextRunning ? (progress.tokensPerSec ?? entry.tps) : undefined;
+    if (
+      progress === entry.item.subagentProgress
+      && nextRunning === entry.running
+      && nextPhase === entry.phase
+      && nextRef === entry.ref
+      && nextTps === entry.tps
+    ) {
+      return entry;
+    }
+    changed = true;
+    return {
+      ...entry,
+      item: progress === entry.item.subagentProgress ? entry.item : { ...entry.item, subagentProgress: progress },
+      running: nextRunning,
+      phase: nextPhase,
+      ref: nextRef,
+      tps: nextTps,
+    };
+  });
+  return changed ? next : (running as SubagentDirectoryEntry[]);
 }

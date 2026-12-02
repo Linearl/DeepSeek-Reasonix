@@ -15,6 +15,9 @@ import { useTick, resolveRunningDurationMs, workStatusLabel } from "../lib/workS
 import { compactionLiveReadout } from "../lib/compactionLive";
 import { clampLine, hasLiveAssistant, latestReasoningText, latestRunningTool, LIVE_TEXT_THROTTLE_MS, useThrottledValue } from "../lib/workProcessLiveStatus";
 import { useWorkProcessPresentation } from "../lib/sessionExperience";
+import { labFlagEnabled } from "../lib/labFlags";
+import { formatSubagentTps, subagentLivePreviewTail } from "../lib/subagentLiveStream";
+import { isTerminalSubagentPhase } from "../lib/useController";
 import { subjectOf } from "../lib/tools";
 import { LiveStreamContext } from "./LiveStreamContext";
 import { ReasoningSummary } from "./ReasoningSummary";
@@ -97,7 +100,7 @@ export function ProcessFoldHeader({
     if (toolCount > 0) countParts.push(t("transcript.toolCount", { n: toolCount }));
     if (thoughtCount > 0) countParts.push(t("transcript.thoughtCount", { n: thoughtCount }));
   }
-  const label = hasCompaction
+  const baseSegmentLabel = hasCompaction
     ? baseLabel + readout
     : segment.labelStyle === "counts"
       ? (countParts.length > 0 ? countParts.join(" · ") : t("transcript.processed"))
@@ -109,6 +112,22 @@ export function ProcessFoldHeader({
   // 渲染输出与本节引入前逐字节一致（不叠状态行）。
   const presentation = useWorkProcessPresentation();
   const conciseLive = presentation.experience === "concise" && !open && hasRunningWork;
+  const runningTool = useMemo(
+    () => (!open && hasRunningWork ? latestRunningTool(displayItems) : undefined),
+    [open, hasRunningWork, displayItems],
+  );
+  const runningSubagentProgress = runningTool?.subagentProgress && !isTerminalSubagentPhase(runningTool.subagentProgress.phase)
+    ? runningTool.subagentProgress
+    : undefined;
+  const subagentTpsLabel = runningSubagentProgress
+    ? formatSubagentTps(runningSubagentProgress.tokensPerSec, labFlagEnabled("subagentTps"))
+    : "";
+  // tl1928 live3: when a running process fold is collapsed in standard/deep
+  // mode, surface the active sub-agent's live TPS on the fold header label
+  // without mounting [data-live-status] (preserving tl1141 contract D).
+  const label = !hasCompaction && !open && !conciseLive && subagentTpsLabel
+    ? `${baseSegmentLabel} · ${subagentTpsLabel}`
+    : baseSegmentLabel;
   // 帧预算约束①：扫描只在此渲染期发生，useMemo 以 displayItems 引用为依赖
   // ——仅工具/思考事件到达（行模型重建）时重算；秒 tick 重渲染引用不变，
   // 缓存命中零扫描。纯函数从尾部倒序首中即返，与千步会话规模无关。
@@ -125,13 +144,16 @@ export function ProcessFoldHeader({
   }, [conciseLive, displayItems, live?.id, live?.reasoning]);
   const throttledReasoning = useThrottledValue(liveReasoning, LIVE_TEXT_THROTTLE_MS);
   const liveActionText = useMemo(() => {
-    if (!conciseLive) return "";
-    const tool = latestRunningTool(displayItems);
-    if (!tool) return "";
-    const base = t("transcript.liveAction", { name: tool.resolvedName || tool.name });
-    const subject = tool.subject || subjectOf(tool.name, tool.args);
-    return clampLine(subject ? `${base} · ${subject}` : base);
-  }, [conciseLive, displayItems, t]);
+    if (!conciseLive || !runningTool) return "";
+    const base = t("transcript.liveAction", { name: runningTool.resolvedName || runningTool.name });
+    const subject = runningTool.subject || subjectOf(runningTool.name, runningTool.args);
+    const parts = [subject ? `${base} · ${subject}` : base, subagentTpsLabel].filter(Boolean);
+    return clampLine(parts.join(" · "));
+  }, [conciseLive, runningTool, subagentTpsLabel, t]);
+  const subagentLiveTail = useMemo(
+    () => (conciseLive ? subagentLivePreviewTail(runningSubagentProgress, Boolean(runningTool), 160) : ""),
+    [conciseLive, runningSubagentProgress, runningTool],
+  );
   // tl 1212: 思考腿第三态——「思考进行中但暂无任何文本」。1160 修复覆盖了快照
   // 存在时的空缓冲指针挂；本腿覆盖快照也不在的窗口（恢复/重连/采样回滚清缓冲
   // 后、首 delta 前）：live 指针挂在本段流式 assistant 上、缓冲与落盘皆空。
@@ -147,7 +169,7 @@ export function ProcessFoldHeader({
     }
     return false;
   }, [conciseLive, live?.id, live?.reasoning, live?.text, live?.reasoningComplete, segment.processItems]);
-  const showLiveStatus = conciseLive && Boolean(liveActionText || throttledReasoning || thinkingPending);
+  const showLiveStatus = conciseLive && Boolean(liveActionText || subagentLiveTail || throttledReasoning || thinkingPending);
   return (
     <div className={`turn-collapse${open ? " turn-collapse--open" : ""}`} data-kind="reasoning" data-entrance={displayItems[0]?.id || undefined}>
       <button
@@ -166,6 +188,11 @@ export function ProcessFoldHeader({
           {liveActionText && (
             <div className="turn-collapse__live-row">
               <span className="turn-collapse__live-action">{liveActionText}</span>
+            </div>
+          )}
+          {subagentLiveTail && (
+            <div className="turn-collapse__live-row" data-subagent-fold-live="true">
+              <span className="turn-collapse__live-summary">{subagentLiveTail}</span>
             </div>
           )}
           {(throttledReasoning || thinkingPending) && (

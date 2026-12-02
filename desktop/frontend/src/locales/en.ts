@@ -3565,12 +3565,12 @@ export const en = {
 "subagentPanel.detailSummary": "Result summary",
 "subagentPanel.detailReadOnly": "Subagent has ended and cannot receive messages.",
 // tl1537: live-follow promise for the running detail's on-disk process stream (same shape as workflowPanel.detail.processLive).
-"subagentPanel.liveFollow": "Sub-agent is running — work already written to disk shows here; new writes are followed automatically.",
+"subagentPanel.liveFollow": "Sub-agent is running — live streaming output and saved steps follow automatically.",
 "subagentPanel.detailNoPreview": "No preview content: only the name and status survive a restart.",
 // tl1387 二轮: running entries never read the restart copy above — this is
 // their honest stand-in until the live tool stream (or the pending note)
 // fills the pane.
-"subagentPanel.runningNoPreview": "The sub-agent is running: nothing to show yet — its tool calls will appear here as they happen.",
+"subagentPanel.runningNoPreview": "The sub-agent is running: nothing to show yet — streaming output and tool calls will appear here live.",
 // tl1664: the unnamed-row fallback (bare tool names no longer stand in as titles) + the open-in-main replay surface.
 "subagentPanel.unnamed": "Subagent",
 "subagentPanel.unnamedAt": "Subagent ({time})",
@@ -3794,7 +3794,7 @@ export const en = {
 "settings.subagentPolicy.on": "On",
 "settings.subagentPolicy.off": "Off",
 "settings.subagentTps": "Sub-agent throughput",
-"settings.subagentTpsHint": "While a sub-agent streams, its tool card and the status-bar job table show a live estimated throughput (~N tok/s) to tell \"generating\" from \"stuck\"; 0 during tool phases is normal. Off hides the readouts only; backend events are unchanged.",
+"settings.subagentTpsHint": "While a sub-agent streams, its tool card, the Tasks & Subagents panel, the composer sub-agent popover, and the status-bar job table show a live estimated throughput (~N tok/s) to tell \"generating\" from \"stuck\"; 0 during tool phases is normal. Off hides the readouts only; backend events are unchanged.",
 "settings.subagentTps.on": "On",
 "settings.subagentTps.off": "Off",
 "settings.completionSummary": "Turn completion summary",

@@ -478,7 +478,10 @@ process.stdout.write("5. Dual-fail wiring guards\n");
   ok(replaySrc.includes("resolveSubagentLiveStream") && replaySrc.includes("live={liveStream}"), "ReplaySurface: wires live={liveStream} into LazyTranscript");
 
   const appSrc = read("desktop/frontend/src/App.tsx");
-  ok(appSrc.includes("liveProgress={replayDirectoryEntry?.item.subagentProgress}"), "App.tsx: forwards liveProgress to SubagentReplaySurface");
+  ok(
+    appSrc.includes("liveProgress={replayLiveProgress}") && appSrc.includes("replayDirectoryEntry?.item.subagentProgress"),
+    "App.tsx: forwards liveProgress to SubagentReplaySurface",
+  );
 }
 
 process.stdout.write(`\ntl1928 subagent live stream: ${passed} passed, ${failed} failed\n`);

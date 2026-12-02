@@ -46,6 +46,7 @@ function MCPAppCardLazy({
 }
 import { useCollapseAnimation } from "../lib/useCollapseAnimation";
 import { isBatchedReadOnlyTool, isTerminalSubagentPhase, type Item, type SubagentPhase } from "../lib/useController";
+import { formatSubagentTps, resolveSubagentLiveStream } from "../lib/subagentLiveStream";
 import type { Translator } from "../lib/i18n";
 import { ReadOnlyBatch } from "./ReadOnlyBatch";
 import { useWorkProcessPresentation } from "../lib/sessionExperience";
@@ -271,15 +272,18 @@ export const ToolCard = memo(function ToolCard({ item, subcalls, tabId, displayN
           const ms = sp.durationMs ?? item.durationMs ?? 0;
           return `${label} · ${t("subagent.phase.elapsed", { n: formatDurationLabel(Math.max(0, Math.round(ms / 1000)), t) })}`;
         }
+        const tpsLabel = formatSubagentTps(sp.tokensPerSec, labFlagEnabled("subagentTps"));
         return `${label} · ${t("subagent.phase.elapsed", { n: formatDurationLabel(Math.max(0, Math.round((nowTick - sp.startedAt) / 1000)), t) })} · ${t("subagent.activity.ago", { n: formatRelativeAgeLabel(Math.max(0, Math.round((nowTick - sp.lastActivityAt) / 1000)), t) })}` +
           // TPS heartbeat (#9521): shown only while output is flowing; a zero
           // rate during tool phases is normal and must not read as "stalled".
           // Task 265: the readout itself is behind the lab flag.
-          (labFlagEnabled("subagentTps") && sp.tokensPerSec && sp.tokensPerSec > 0 ? ` · ~${sp.tokensPerSec} tok/s` : "");
+          (tpsLabel ? ` · ${tpsLabel}` : "");
       })()
     : "";
   const presentation = useWorkProcessPresentation();
-  const hasSubagentPreview = Boolean(sp && ((sp.reasoning && presentation.showWhileRunning) || sp.text || sp.notice));
+  const subagentLive = sp
+    ? resolveSubagentLiveStream([], sp, item.status === "running", `tool-${item.id}`)
+    : undefined;
 
   // All tools default to collapsed. Sub-agent tools open while running so the
   // user sees nested calls; they collapse when done. Reasoning (AssistantMessage)
@@ -293,6 +297,17 @@ export const ToolCard = memo(function ToolCard({ item, subcalls, tabId, displayN
   const open = userOpen ?? defaultOpen;
   const openRef = useRef(open);
   openRef.current = open;
+  // tl1928 live3: allow explicit manual expand to view live reasoning even in
+  // concise mode, while keeping auto-expand semantics intact.
+  const showSubagentReasoning = presentation.showWhileRunning || userOpen === true;
+  const hasSubagentPreview = Boolean(
+    sp && (
+      ((sp.reasoning || subagentLive?.reasoning) && showSubagentReasoning)
+      || sp.text
+      || subagentLive?.text
+      || sp.notice
+    ),
+  );
   const [showAll, setShowAll] = useState(false);
   // tl1365: the command has its own three-state surface, decoupled from the
   // card toggle — clamped to 3 lines by default, "expand command" shows it in
@@ -531,7 +546,9 @@ export const ToolCard = memo(function ToolCard({ item, subcalls, tabId, displayN
           <Suspense fallback={null}>
             <SubagentPreview
               progress={sp}
-              showReasoning={presentation.showWhileRunning}
+              running={item.status === "running"}
+              liveStream={subagentLive}
+              showReasoning={showSubagentReasoning}
               reasoningOpen={subagentReasoningOpen}
               onReasoningToggle={() => {
                 beginUserResize();

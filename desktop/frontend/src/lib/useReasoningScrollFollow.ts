@@ -10,11 +10,11 @@ import { SmoothTailFollower } from "./smoothTailFollow";
  * no extra listeners (byte-for-byte); on, tail writes ride the DSH ScrollFollow
  * guards — native smooth motion, an outstanding target finishes before another
  * is issued, reader gestures cancel the animation, reduced motion jumps. */
-export function useReasoningScrollFollow(
+export function useReasoningScrollFollow<T extends HTMLElement = HTMLDivElement>(
   content: string,
   active: boolean,
 ) {
-  const elementRef = useRef<HTMLDivElement>(null);
+  const elementRef = useRef<T>(null);
   const followRef = useRef(true);
   const tracerRef = useRef<ScrollBounceTracer | null>(null);
   if (!tracerRef.current) tracerRef.current = createScrollBounceTracer();
