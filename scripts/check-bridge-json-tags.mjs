@@ -102,8 +102,12 @@ const CROSS_NAME_MIRROR_DEVIATIONS = {
     tsOnly: [
       "heads", "suggestedHeadId", "selectedHeadId", "projectionTokens", "windowTokens",
       "materializedMsgs", "eventChainMsgs", "logSchema", "headCount", "loadTimeout", "loadMillis",
+      // tl1938 Diet 三值打点透出（Go omitempty，前端尚未消费先声明对齐）
+      "actualContextTokens", "estimatedProjectionTokens",
     ],
-    goOnly: ["projection_tokens", "window_tokens", "token_source", "compact_fail_streak"],
+    goOnly: ["projection_tokens", "window_tokens", "token_source", "compact_fail_streak",
+      // tl1938 随件登记
+      "actual_context_tokens", "estimated_projection_tokens"],
   },
   SelfHealOverflowWarningView: {
     go: "agent.SelfHealOverflowWarning",
