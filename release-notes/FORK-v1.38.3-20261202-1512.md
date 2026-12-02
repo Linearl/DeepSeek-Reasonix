@@ -1,8 +1,8 @@
-# Fork v1.38.3-20261202-1512（内部包 · 包134）
+# 包134 release notes — v1.38.3-20261202-1620
 
 - 日期：2026-12-02
 - 基线：v1.38.3-20261202-1107（包133）
-- 构建：`scripts/build-local-installer.sh`
+- 构建：`scripts/build-local-installer.sh`（**rc=0 staged v1.38.3-20261202-1620**；r2 raw 棘轮自抬 3474.7 终版+tl1898 md 渲染接入增量）
 - <!-- claims: feat-tl1921,feat-tl1922,feat-tl1924,feat-tl1925,feat-tl1926,feat-tl1923,feat-tl1927,feat-tl1928,feat-tl1898,feat-tl1914 -->
 
 ## 概览
