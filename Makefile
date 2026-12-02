@@ -10,7 +10,7 @@ GOEXE := $(shell go env GOEXE)
 GOLANGCI_VERSION := $(shell cat .golangci-version)
 WAILS_VERSION := $(shell tr -d '[:space:]' < .wails-version)
 
-.PHONY: build vet fmt lint lint-go lint-install lint-cross lint-update wails-install test test-triage desktop-test desktop-test-short desktop-test-times desktop-test-triage sdk-test sdk-test-race hooks cross clean
+.PHONY: build vet fmt lint lint-go lint-install lint-cross lint-update vulncheck vulncheck-install wails-install test test-triage desktop-test desktop-test-short desktop-test-times desktop-test-triage sdk-test sdk-test-race hooks cross clean
 
 build:
 	CGO_ENABLED=0 go build -ldflags "$(LDFLAGS)" -o bin/reasonix$(GOEXE) ./cmd/reasonix
@@ -30,6 +30,7 @@ lint: lint-go
 	node scripts/check-architecture.mjs
 	node scripts/check-injection-entrypoints.mjs
 	node scripts/check-docs-links.mjs
+	node scripts/check-govulncheck.mjs --validate
 	bash scripts/check-wails-pin.sh
 	bash scripts/check-wails-pin.test.sh
 
@@ -46,6 +47,20 @@ lint-install:
 
 lint-update:
 	go run ./tools/repolint -update
+
+# tl1945: govulncheck 分级阻断门禁（与 CI govulncheck job 同源同门）
+GOVULNCHECK_LAST_LOG := govulncheck-last.json
+
+vulncheck-install:
+	CGO_ENABLED=0 go install golang.org/x/vuln/cmd/govulncheck@latest
+
+vulncheck:
+	@command -v govulncheck >/dev/null || { echo "govulncheck not installed; run: make vulncheck-install"; exit 1; }
+	@echo "== make vulncheck: govulncheck -json -> $(GOVULNCHECK_LAST_LOG); verdict by scripts/check-govulncheck.mjs"
+	@govulncheck -json ./... > "$(GOVULNCHECK_LAST_LOG)"
+	@if [ ! -s "$(GOVULNCHECK_LAST_LOG)" ]; then \
+		echo "make vulncheck: govulncheck produced no JSON output — refusing to pass (fail-closed)"; exit 1; fi
+	@node scripts/check-govulncheck.mjs --from-file "$(GOVULNCHECK_LAST_LOG)"
 
 wails-install:
 	bash scripts/check-wails-pin.sh

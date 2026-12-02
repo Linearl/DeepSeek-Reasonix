@@ -25,6 +25,8 @@ cpu.prof
 mem.prof
 # tl1819: make test 的 go test -json 落盘（check-known-failures.mjs 取证用）
 /gotest-last.json
+# tl1945: make vulncheck 的 govulncheck -json 落盘（check-govulncheck.mjs 取证用）
+/govulncheck-last.json
 
 # Wails desktop artifacts
 /desktop/build/*
