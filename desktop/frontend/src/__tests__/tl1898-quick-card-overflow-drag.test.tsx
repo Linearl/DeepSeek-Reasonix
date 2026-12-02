@@ -305,6 +305,67 @@ eq(parseFloat(card!.style.left), touchStartLeft - 100, "touch drag moves card ho
 eq(parseFloat(card!.style.top), touchStartTop - 100, "touch drag moves card vertically by -100px");
 eq(card!.dataset.dragging, undefined, "touch pointerup ends dragging state");
 
+// ── 3. tl1929 (tl1898 打回) real-device form: rest-state CSS + touch slop ───
+// 真机 vs 合成事件差异点：UA 在 pointerdown 时刻按当时的 effective
+// touch-action 决定整条手势归滚动还是归 pointer 流；touch-action 只写在
+// [data-dragging]（220ms 后才翻转）等于真机上从未生效——WebView2 在手势
+// 起点就把手指声明为滚动，微动即 pointercancel 杀掉 pending 会话。因此
+// rest 态（pointerdown 前）卡片本体必须已携带 touch-action: none。
+{
+  const { readFileSync } = await import("node:fs");
+  const { fileURLToPath } = await import("node:url");
+  const stylesPath = fileURLToPath(new URL("../styles.css", import.meta.url));
+  const css = readFileSync(stylesPath, "utf8").replace(/\/\*[\s\S]*?\*\//g, "");
+  const blockOf = (selector: string): string => {
+    const start = css.indexOf(selector);
+    if (start < 0) return "";
+    const open = css.indexOf("{", start);
+    let depth = 0;
+    for (let i = open; i < css.length; i++) {
+      if (css[i] === "{") depth++;
+      if (css[i] === "}") { depth--; if (depth === 0) return css.slice(open + 1, i); }
+    }
+    return "";
+  };
+  const cardBlock = blockOf(".transcript-selection-result-card {");
+  const draggingBlock = blockOf(".transcript-selection-result-card[data-dragging=\"true\"]");
+  const headBlock = blockOf(".transcript-selection-result-card__head {");
+  ok(/\btouch-action:\s*none\b/.test(cardBlock), "card carries touch-action:none at REST (UA consults it at pointerdown, before data-dragging exists)");
+  ok(!/touch-action/.test(draggingBlock), "touch-action is not deferred to the [data-dragging] block (too late for the UA gesture decision)");
+  ok(/\buser-select:\s*none\b/.test(headBlock), "card head blocks native touch text-selection handles (user-select:none)");
+  ok(/\bcursor:\s*grab\b/.test(headBlock) && /\bcursor:\s*grabbing\b/.test(draggingBlock), "grab/grabbing cursor contract retained on head and dragging");
+}
+
+// Positive test 3: real touch tremor — a 10px drift (between the 6px mouse
+// slop and the 12px touch slop) during the long-press hold must NOT cancel the
+// pending session; this is the exact gesture WebView2 produces with a resting
+// finger and the exact case the shared 6px slop killed on real hardware.
+const tremorLeft = parseFloat(card!.style.left);
+await act(async () => {
+  card!.dispatchEvent(new MockPointerEvent("pointerdown", { bubbles: true, button: 0, pointerId: 40, pointerType: "touch", clientX: 300, clientY: 300 }));
+  window.dispatchEvent(new MockPointerEvent("pointermove", { bubbles: true, pointerId: 40, pointerType: "touch", clientX: 310, clientY: 300 }));
+  await sleep(QUICK_CARD_LONG_PRESS_MS + 30);
+});
+eq(card!.dataset.dragging, "true", "touch tremor (10px, within 12px touch slop) keeps the long-press alive");
+
+await act(async () => {
+  window.dispatchEvent(new MockPointerEvent("pointermove", { bubbles: true, pointerId: 40, pointerType: "touch", clientX: 240, clientY: 280 }));
+  window.dispatchEvent(new MockPointerEvent("pointerup", { bubbles: true, pointerId: 40, pointerType: "touch", clientX: 240, clientY: 280 }));
+});
+eq(parseFloat(card!.style.left), tremorLeft - 60, "post-activation drag still tracks from the original press origin");
+
+// Dual/negative test 4: touch drift beyond the 12px touch slop before the
+// threshold still cancels (preserves scroll/selection gestures on the card).
+await act(async () => {
+  card!.dispatchEvent(new MockPointerEvent("pointerdown", { bubbles: true, button: 0, pointerId: 41, pointerType: "touch", clientX: 300, clientY: 300 }));
+  window.dispatchEvent(new MockPointerEvent("pointermove", { bubbles: true, pointerId: 41, pointerType: "touch", clientX: 325, clientY: 300 }));
+  await sleep(QUICK_CARD_LONG_PRESS_MS + 30);
+});
+eq(card!.dataset.dragging, undefined, "touch drift beyond 12px slop before threshold still cancels long-press drag");
+await act(async () => {
+  window.dispatchEvent(new MockPointerEvent("pointerup", { bubbles: true, pointerId: 41, pointerType: "touch", clientX: 325, clientY: 300 }));
+});
+
 await act(async () => {
   root.unmount();
 });

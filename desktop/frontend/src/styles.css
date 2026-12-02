@@ -31462,12 +31462,19 @@ button.statusbar__mcp:focus-visible {
   box-shadow: 0 12px 30px color-mix(in srgb, var(--shadow-color) 28%, transparent);
   backdrop-filter: blur(12px);
   animation: menu-pop-in var(--dur-normal) var(--ease-out) both;
+  /* tl1929 (tl1898 打回): touch-action must hold at REST, not only mid-drag.
+     The UA consults the effective touch-action at pointerdown to decide
+     scroll-vs-pointer for the whole gesture; with the card at `auto`, WebView2
+     claims the finger for scrolling, fires pointercancel, and the 220ms
+     long-press timer dies before the drag can ever activate. A floating
+     overlay never has a meaningful page-scroll gesture on itself, so `none`
+     at rest is safe. */
+  touch-action: none;
 }
 
 .transcript-selection-result-card[data-dragging="true"] {
   cursor: grabbing;
   user-select: none;
-  touch-action: none;
 }
 
 .transcript-selection-result-card__head {
@@ -31477,6 +31484,9 @@ button.statusbar__mcp:focus-visible {
   gap: 4px;
   margin-bottom: 6px;
   cursor: grab;
+  /* tl1929: the head is the declared drag hotspot — block the native touch
+     text-selection handles from claiming the same long-press there. */
+  user-select: none;
 }
 
 .transcript-selection-result-card__title {

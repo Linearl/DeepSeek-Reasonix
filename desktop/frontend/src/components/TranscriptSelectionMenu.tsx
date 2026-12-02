@@ -57,7 +57,13 @@ type SelectionAction =
 const ACTION_EDGE_GAP = 8;
 const QUICK_CARD_FLIP_OFFSET = 8;
 export const QUICK_CARD_LONG_PRESS_MS = 220;
+// tl1929 (tl1898 打回真机复盘): pointer slop is per-input-type. A mouse never
+// drifts 6px between down and the timer, but a real finger on a scaled
+// WebView2 touchscreen routinely does — the shared 6px slop used to cancel the
+// pending session before the long-press timer ever fired (synthetic tests
+// dispatch exact coordinates and never tremor, so they could not catch it).
 const QUICK_CARD_LONG_PRESS_TOLERANCE_PX = 6;
+const QUICK_CARD_LONG_PRESS_TOLERANCE_PX_TOUCH = 12;
 const QUICK_CARD_INTERACTIVE_SELECTOR = "button, a, input, textarea, select, [role='button']";
 
 function clampCoord(value: number, min: number, max: number): number {
@@ -258,6 +264,7 @@ export function TranscriptSelectionMenu({
   const [quickCardDragging, setQuickCardDragging] = useState(false);
   const quickCardDragSessionRef = useRef<{
     pointerId: number;
+    pointerType: string;
     startX: number;
     startY: number;
     originLeft: number;
@@ -539,10 +546,12 @@ export function TranscriptSelectionMenu({
       top: rect?.top ?? 0,
     };
     const pointerId = event.pointerId;
+    const pointerType = event.pointerType;
     const startX = event.clientX;
     const startY = event.clientY;
     const session = {
       pointerId,
+      pointerType,
       startX,
       startY,
       originLeft: origin.left,
@@ -557,7 +566,10 @@ export function TranscriptSelectionMenu({
       const dx = moveEvent.clientX - session.startX;
       const dy = moveEvent.clientY - session.startY;
       if (!session.active) {
-        if (Math.hypot(dx, dy) > QUICK_CARD_LONG_PRESS_TOLERANCE_PX) {
+        const tolerance = session.pointerType === "touch"
+          ? QUICK_CARD_LONG_PRESS_TOLERANCE_PX_TOUCH
+          : QUICK_CARD_LONG_PRESS_TOLERANCE_PX;
+        if (Math.hypot(dx, dy) > tolerance) {
           stopQuickCardDragSession();
         }
         return;
@@ -795,6 +807,13 @@ export function TranscriptSelectionMenu({
   useEffect(() => {
     const onContextMenu = (event: MouseEvent) => {
       if (!enabled || typeof window === "undefined" || !window.runtime) return;
+      // tl1929: while a long-press drag session is live, the Windows touch
+      // long-press context menu (~500ms stationary) must not pop over the
+      // card mid-drag — the drag owns the gesture from 220ms onward.
+      if (quickCardDragSessionRef.current?.active) {
+        event.preventDefault();
+        return;
+      }
       const snapshot = transcriptSelectionStore.getSnapshot();
       const rowKey = rowKeyForNode(event.target instanceof Node ? event.target : null);
       if (
