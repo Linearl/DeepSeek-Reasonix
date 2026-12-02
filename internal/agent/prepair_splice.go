@@ -264,6 +264,24 @@ func spliceSnapshotFrom(msgs []provider.Message) (SessionContentSnapshot, error)
 	return SessionContentSnapshot{messages: msgs, digest: digestString(digest)}, nil
 }
 
+// isDeterministicLoadNormalization verifies via SHA-256 transcript digest that
+// a dirty session's in-memory view equals the exact deterministic result of
+// NormalizeSession + migrateLegacyProviderContent over the raw on-disk bytes.
+// Keeps benign load-time migrations (LPC / interrupted-turn repair) distinct
+// from any non-deterministic or unattributed mutation.
+func isDeterministicLoadNormalization(sess *Session) bool {
+	if sess == nil || !sess.normalizedDirty || len(sess.rawMessages) == 0 {
+		return false
+	}
+	recomputed := migrateLegacyProviderContent(NormalizeSession(sess.rawMessages))
+	gotDigest, err1 := digestSessionMessages(sess.Messages)
+	wantDigest, err2 := digestSessionMessages(recomputed)
+	if err1 != nil || err2 != nil {
+		return false
+	}
+	return gotDigest == wantDigest
+}
+
 // readPrepairSpliceSide 读拼接判据的一侧：先走严格快照（ok=strict，历史形态
 // 不变）；严格拒了再区分「确定性 load 时修复」（降级可判）与真不可读（拒，
 // 人话附缺什么）。
@@ -289,6 +307,9 @@ func readPrepairSpliceSide(path string) (SessionContentSnapshot, prepairSpliceRe
 	if !sess.normalizedDirty {
 		// 干净历史但严格面拒了（digest 竞态等瞬态）：按严格形态放行。
 		return snap, spliceReadStrict, ""
+	}
+	if !isDeterministicLoadNormalization(sess) {
+		return SessionContentSnapshot{}, spliceReadRefused, "non-deterministic transcript normalization mismatch"
 	}
 	prepairSpliceMemoPut(key, snap)
 	return snap, spliceReadDegraded, ""
@@ -364,8 +385,9 @@ func CheckPreRepairSplice(ownerPath, backupTranscript string, repairAt int64) (P
 		return sides(PreRepairSplicePlan{Reason: "backup fully contained in the main line (covered; nothing was lost)"}), nil
 	}
 
-	// 形态②分叉长链：精确公共前缀（回退到轮边界）+ 备份独有段非空。
-	k := exactCommonPrefixLength(ownerMsgs, backupMsgs)
+	// 形态②分叉长链：精确公共前缀或 Diet strip_images SHA-8 等价公共前缀
+	// （回退到轮边界）+ 备份独有段非空。
+	k := commonPrefixLengthDietAware(ownerMsgs, backupMsgs)
 	k = lastTurnStartAtOrBefore(backupMsgs, k)
 	if k > 0 && k < len(backupMsgs) {
 		return sides(PreRepairSplicePlan{
@@ -378,8 +400,24 @@ func CheckPreRepairSplice(ownerPath, backupTranscript string, repairAt int64) (P
 		}), nil
 	}
 
-	// 形态③折叠续接：无公共前缀，但有改写锚点（调用方已验时间线）——整条
-	// 旧链接在新链之前。
+	// 形态③a（tl1918 Diet 折叠续接内容连续性证明）：主线头部经 Diet fold 变为
+	// 确定性本地折叠占位（[本地折叠] 已省略 N 条早期消息…），导致共享头前缀
+	// k=0，但备份尾部仍在折叠占位之后与主线精确或 strip_images(SHA-8) 等价
+	// 重接。即使缺少 repairlog 锚点（repairAt==0），重接指纹已证明同一会话
+	// 连续性；只登记丢失的折叠前段 [0, forkIdx)，绝不放行无关/篡改链。
+	if forkIdx, ok := dietFoldRejoinPoint(ownerMsgs, backupMsgs); ok {
+		return sides(PreRepairSplicePlan{
+			Kind:            PreRepairSpliceFoldContinuation,
+			SharedPrefix:    0,
+			SegmentStart:    0,
+			SegmentEnd:      forkIdx,
+			SegmentMessages: forkIdx,
+			SplicePoint:     0,
+		}), nil
+	}
+
+	// 形态③b 折叠续接（强锚点）：无公共前缀且连重接尾段也已被后续折叠替换，
+	// 凭改写记录锚点（调用方已验时间线）登记整条旧链接在新链之前。
 	if repairAt > 0 {
 		return sides(PreRepairSplicePlan{
 			Kind:            PreRepairSpliceFoldContinuation,
@@ -424,6 +462,180 @@ func exactCommonPrefixLength(a, b []provider.Message) int {
 		i++
 	}
 	return i
+}
+
+// isDietFoldPlaceholderMessage reports whether m is the deterministic user-role
+// local-fold placeholder emitted by foldProjectionTail (no tool calls/images).
+func isDietFoldPlaceholderMessage(m provider.Message) bool {
+	return m.Role == provider.RoleUser &&
+		len(m.ToolCalls) == 0 &&
+		len(m.Images) == 0 &&
+		IsFoldPlaceholderContent(m.Content)
+}
+
+// messageHasDataOrStrippedImage reports whether m carries either an embedded
+// data-URL image or a deterministic strip_images placeholder.
+func messageHasDataOrStrippedImage(m provider.Message) bool {
+	for _, img := range m.Images {
+		if strings.HasPrefix(img, "data:") || IsStrippedImagePlaceholder(img) {
+			return true
+		}
+	}
+	return false
+}
+
+// messagesDietStripEquivalent (tl1918) provides a cryptographic equivalence proof
+// for Diet's deterministic strip_images transform. Two messages that differ
+// verbatim are proven equivalent ONLY when:
+//  1. Both have the same non-zero image count, and at least one image slot is a
+//     proven (data-URL <-> [image: embedded payload stripped, sha8=<SHA256[:8]>, ...])
+//     pair (every non-identical image slot must be such a pair — arbitrary edits
+//     or forged sha8 tags fail closed);
+//  2. After applying deterministic stripMessageImages to both messages, their
+//     full canonical wire fingerprints (messageFingerprint) match bit-for-bit.
+//
+// Any real edit to text, role, tool calls, reasoning, or even 1 byte of the
+// original image payload changes either the SHA-256 sha8 tag or the normalized
+// wire fingerprint and returns false (fail-closed, tl1203 parity).
+func messagesDietStripEquivalent(a, b provider.Message) bool {
+	if messageFingerprint(a) == messageFingerprint(b) {
+		return true
+	}
+	if len(a.Images) == 0 || len(a.Images) != len(b.Images) {
+		return false
+	}
+	pairedStrip := false
+	for i := range a.Images {
+		ai, bi := a.Images[i], b.Images[i]
+		if ai == bi {
+			continue
+		}
+		switch {
+		case strings.HasPrefix(ai, "data:") && bi == strippedImagePlaceholderFor(ai):
+			pairedStrip = true
+		case strings.HasPrefix(bi, "data:") && ai == strippedImagePlaceholderFor(bi):
+			pairedStrip = true
+		default:
+			return false
+		}
+	}
+	if !pairedStrip {
+		return false
+	}
+	aNorm := stripMessageImages([]provider.Message{a})[0]
+	bNorm := stripMessageImages([]provider.Message{b})[0]
+	return messageFingerprint(aNorm) == messageFingerprint(bNorm)
+}
+
+// commonPrefixLengthDietAware extends exactCommonPrefixLength with the
+// cryptographic strip_images equivalence proof.
+func commonPrefixLengthDietAware(a, b []provider.Message) int {
+	n := len(a)
+	if len(b) < n {
+		n = len(b)
+	}
+	i := 0
+	for i < n && messagesDietStripEquivalent(a[i], b[i]) {
+		i++
+	}
+	return i
+}
+
+// dietFoldRejoinPoint (tl1918) proves content continuity when Diet's
+// foldProjectionTail folded the head of ownerMsgs into a deterministic local
+// fold placeholder (breaking head-prefix equality k==0) while backupMsgs still
+// shares the kept tail after the fold boundary.
+//
+// Fail-closed gates (guarding tl1203 against unrelated or tampered chains):
+//  1. Structural fold signature: ownerMsgs must start with a deterministic
+//     local-fold placeholder (isDietFoldPlaceholderMessage(ownerMsgs[0])).
+//  2. Post-fold cryptographic overlap: matching runs strictly against
+//     ownerMsgs[1:] (the post-fold kept+new tail, never matching the placeholder
+//     itself), using either exact messageFingerprint or proven
+//     messagesDietStripEquivalent (SHA-256 sha8).
+//  3. Turn-aligned non-empty lost prefix: the first overlapping turn starts at
+//     forkIdx > 0, so [0, forkIdx) is the genuinely lost pre-fold segment.
+//  4. Anti-collision floor: at least 2 distinct messages in backupMsgs[forkIdx:]
+//     must match ownerMsgs[1:] (or, when the kept tail has only 1 message, that
+//     single message must be a non-trivial exact/strip-equiv match with at
+//     least 16 bytes of content or tool calls).
+func dietFoldRejoinPoint(ownerMsgs, backupMsgs []provider.Message) (int, bool) {
+	if len(ownerMsgs) < 2 || len(backupMsgs) < 2 {
+		return 0, false
+	}
+	if !isDietFoldPlaceholderMessage(ownerMsgs[0]) {
+		return 0, false
+	}
+	postFold := ownerMsgs[1:]
+	exactKnown := make(map[string]struct{}, len(postFold))
+	stripKnown := make(map[string][]provider.Message)
+	for _, m := range postFold {
+		if fp := messageFingerprint(m); fp != "" {
+			exactKnown[fp] = struct{}{}
+		}
+		if messageHasDataOrStrippedImage(m) {
+			norm := stripMessageImages([]provider.Message{m})[0]
+			if sfp := messageFingerprint(norm); sfp != "" {
+				stripKnown[sfp] = append(stripKnown[sfp], m)
+			}
+		}
+	}
+	matchesOwner := func(b provider.Message) bool {
+		if fp := messageFingerprint(b); fp != "" {
+			if _, ok := exactKnown[fp]; ok {
+				return true
+			}
+		}
+		if len(stripKnown) > 0 && messageHasDataOrStrippedImage(b) {
+			norm := stripMessageImages([]provider.Message{b})[0]
+			if sfp := messageFingerprint(norm); sfp != "" {
+				for _, cand := range stripKnown[sfp] {
+					if messagesDietStripEquivalent(cand, b) {
+						return true
+					}
+				}
+			}
+		}
+		return false
+	}
+
+	turns := turnsOf(backupMsgs)
+	msgOffset := 0
+	forkIdx := -1
+	for _, turn := range turns {
+		for _, m := range turn {
+			if matchesOwner(m) {
+				forkIdx = msgOffset
+				break
+			}
+		}
+		if forkIdx >= 0 {
+			break
+		}
+		msgOffset += len(turn)
+	}
+	if forkIdx <= 0 || forkIdx >= len(backupMsgs) {
+		return 0, false
+	}
+
+	tail := backupMsgs[forkIdx:]
+	matched := 0
+	var singleMatch provider.Message
+	for _, m := range tail {
+		if matchesOwner(m) {
+			matched++
+			singleMatch = m
+		}
+	}
+	if matched >= 2 {
+		return forkIdx, true
+	}
+	if matched == 1 && len(tail) == 1 {
+		if len(strings.TrimSpace(singleMatch.Content)) >= 16 || len(singleMatch.ToolCalls) > 0 || len(singleMatch.Images) > 0 {
+			return forkIdx, true
+		}
+	}
+	return 0, false
 }
 
 // PreRepairSpliceRequest 是登记入参：判据结果 + 备份身份 + 来源标记（校验值

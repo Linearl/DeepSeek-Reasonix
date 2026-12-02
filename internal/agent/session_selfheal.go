@@ -627,6 +627,53 @@ func actsAllSkipped(actions []SelfHealAction) bool {
 	return true
 }
 
+// tl1918: Diet 产物形态识别的单一来源。fold/strip 占位是确定性文案——
+// pre-repair 拼接判据（prepair_splice.go）与 graft 消费侧等价证明靠它们
+// 把「机制性改写」与「内容篡改」区分开，生成面与判定面必须同源拼写。
+const (
+	foldPlaceholderPrefix          = "[本地折叠] 已省略 "
+	foldPlaceholderInfix           = "条早期消息"
+	strippedImagePlaceholderPrefix = "[image: embedded payload stripped, sha8="
+	strippedImagePlaceholderSuffix = ", original in repair backup]"
+)
+
+// FoldPlaceholderContent returns the deterministic local-fold placeholder body.
+func FoldPlaceholderContent(foldedCount int) string {
+	return fmt.Sprintf("%s%d %s以恢复会话可用（投影超窗应急，纯本地操作，未调用模型）；原文未删——整目录备份在会话文件旁的 pre-repair 目录（含改写前日志段），可在「设置 → 存储与路径 → 工作阶段版本与副本」面板的「改写前备份」分区查看。", foldPlaceholderPrefix, foldedCount, foldPlaceholderInfix)
+}
+
+// IsFoldPlaceholderContent reports whether s matches the deterministic
+// local-fold placeholder family (prefix/infix match so wording refinements
+// across builds stay recognized while arbitrary user text never matches).
+func IsFoldPlaceholderContent(s string) bool {
+	return strings.HasPrefix(strings.TrimSpace(s), foldPlaceholderPrefix) && strings.Contains(s, foldPlaceholderInfix)
+}
+
+// strippedImagePlaceholderFor returns the exact deterministic placeholder
+// produced by stripMessageImages for an embedded data-URL image payload.
+func strippedImagePlaceholderFor(dataURL string) string {
+	return strippedImagePlaceholderPrefix + shortSHA8(dataURL) + strippedImagePlaceholderSuffix
+}
+
+// IsStrippedImagePlaceholder reports whether img is a deterministic
+// strip_images placeholder reference with a valid 8-hex-char SHA-256 prefix.
+func IsStrippedImagePlaceholder(img string) bool {
+	if !strings.HasPrefix(img, strippedImagePlaceholderPrefix) || !strings.HasSuffix(img, strippedImagePlaceholderSuffix) {
+		return false
+	}
+	sha := img[len(strippedImagePlaceholderPrefix) : len(img)-len(strippedImagePlaceholderSuffix)]
+	if len(sha) != 8 {
+		return false
+	}
+	for i := 0; i < len(sha); i++ {
+		c := sha[i]
+		if !((c >= '0' && c <= '9') || (c >= 'a' && c <= 'f')) {
+			return false
+		}
+	}
+	return true
+}
+
 // stripMessageImages replaces embedded data-URL payloads with a short local
 // placeholder reference. http(s) refs and Files-API ids stay: they are tiny
 // and still resolvable. The originals live in the repair backup and in the
@@ -643,7 +690,7 @@ func stripMessageImages(msgs []provider.Message) []provider.Message {
 		strippedAny := false
 		for j, img := range out[i].Images {
 			if strings.HasPrefix(img, "data:") {
-				images[j] = fmt.Sprintf("[image: embedded payload stripped, sha8=%s, original in repair backup]", shortSHA8(img))
+				images[j] = strippedImagePlaceholderFor(img)
 				strippedAny = true
 			} else {
 				images[j] = img
@@ -710,7 +757,8 @@ func foldProjectionTail(msgs []provider.Message, budgetTokens int) ([]provider.M
 		// tl1572: 面板能力=「改写前备份」分区只读查看（备份树不在 catalog
 		// lineage，切回/adopt 会被后端拒绝）——文案据此收口，不再承诺「切回」
 		// （tl1504 自愈通知族同一口径；tl1516 的面板路径/备份位置两钉不变）。
-		Content: fmt.Sprintf("[本地折叠] 已省略 %d 条早期消息以恢复会话可用（投影超窗应急，纯本地操作，未调用模型）；原文未删——整目录备份在会话文件旁的 pre-repair 目录（含改写前日志段），可在「设置 → 存储与路径 → 工作阶段版本与副本」面板的「改写前备份」分区查看。", foldedCount),
+		// tl1918: 文案收敛到 FoldPlaceholderContent（生成面与判定面同源）。
+		Content: FoldPlaceholderContent(foldedCount),
 	}
 	out := make([]provider.Message, 0, sysEnd+len(msgs)-keep+1)
 	out = append(out, msgs[:sysEnd]...)
