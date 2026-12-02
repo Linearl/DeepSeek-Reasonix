@@ -5271,6 +5271,9 @@ export default function App() {
         : undefined,
       sessionCost: context?.sessionCost,
       sessionCurrency: context?.sessionCurrency,
+      sessionCostQuote: context?.sessionCostQuote,
+      sessionCostComplete: context?.sessionCostComplete,
+      estimated: context?.estimated,
     };
   }, [activeTabId, state.effort, t]);
 
@@ -7109,11 +7112,15 @@ export default function App() {
               guidanceQueuePreviewItems={guidanceQueueMockItems}
               context={state.context}
               turnCost={state.turnCost}
+              turnCostByCurrency={state.turnCostByCurrency}
               turnRateBand={state.turnRateBand}
+              usageEstimated={state.usage?.estimated === true}
+              sessionCost={state.sessionCost}
               currency={state.sessionCurrency}
               cacheHitTokens={state.usage?.cacheHitTokens}
               cacheMissTokens={state.usage?.cacheMissTokens}
               balance={state.balance}
+              refreshContextForTab={refreshContextForTab}
             />
             </div>
           </footer>
@@ -7533,6 +7540,7 @@ export default function App() {
             lastTurnOutputEstimated={state.lastTurnOutputEstimated}
             lastRequestTps={state.lastRequestTps}
             turnCost={state.turnCost}
+            turnCostByCurrency={state.turnCostByCurrency}
             turnRateBand={state.turnRateBand}
             cost={state.sessionCost}
             currency={state.sessionCurrency}

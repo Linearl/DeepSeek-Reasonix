@@ -18,6 +18,7 @@ import { hydrateQueuedGuidanceBubbles, missingQueuedGuidanceBubbles } from "./in
 import { settleForkConversationForTab } from "./forkWorktree";
 import type { MessageActionScope, MessageActionState } from "./messageActions";
 import { mergeRateBand, type AggregatedRateBand } from "./costRateBand";
+import { accumulateTurnCost, normalizeTurnCurrencyCode, sumTurnCostBuckets } from "./costReadout";
 import { requestSessionCancel, type CancelOutcome } from "./inboxCancel";
 import { answerPromptForActiveTurn, normalizeTurnSubmit, resolveActiveTurnId, resolvePromptForTab } from "./inboxSubmit";
 import { findTabAfterSubmitFailure, reduceManagementConfirmation, reduceSubmitDegraded, reduceSubmitFailure } from "./turnSubmissionFailure";
@@ -699,6 +700,7 @@ export interface State extends ReadStatusHost {
   // Snapshot onto the turn's last assistant item at turn_done, then reset.
   turnInputTokens: number;
   turnCost: number;
+  turnCostByCurrency: Record<string, number>;
   turnRateBand?: AggregatedRateBand;
   // Cumulative argument characters of the tool call currently streaming its
   // args (partial dispatch progress). Folded into the composer pill as an
@@ -820,6 +822,7 @@ export const initialState: State = {
   turnTotalTokens: 0,
   turnInputTokens: 0,
   turnCost: 0,
+  turnCostByCurrency: {},
   turnRateBand: undefined,
   turnArgChars: 0,
   sessionTokens: 0,
@@ -1556,7 +1559,7 @@ function endPromptWaitIfIdle(s: State, now = Date.now()): State {
   return endPromptWait(s, now);
 }
 
-function resetTurnTiming(now = Date.now()): Pick<State, "turnStartAt" | "turnDoneAt" | "turnWaitAccumMs" | "promptWaitStartedAt" | "turnTokens" | "turnTotalTokens" | "turnInputTokens" | "turnOutputTokens" | "turnOutputChars" | "turnOutputEst" | "turnOutputCharsAtUsage" | "turnOutputEstAtUsage" | "turnOutputEstimated" | "turnModelActiveAt" | "turnModelActiveMs" | "turnCost" | "turnRateBand" | "turnArgChars" | "pendingRequestModelMs"> {
+function resetTurnTiming(now = Date.now()): Pick<State, "turnStartAt" | "turnDoneAt" | "turnWaitAccumMs" | "promptWaitStartedAt" | "turnTokens" | "turnTotalTokens" | "turnInputTokens" | "turnOutputTokens" | "turnOutputChars" | "turnOutputEst" | "turnOutputCharsAtUsage" | "turnOutputEstAtUsage" | "turnOutputEstimated" | "turnModelActiveAt" | "turnModelActiveMs" | "turnCost" | "turnCostByCurrency" | "turnRateBand" | "turnArgChars" | "pendingRequestModelMs"> {
   return {
     turnStartAt: now,
     turnDoneAt: 0,
@@ -1574,6 +1577,7 @@ function resetTurnTiming(now = Date.now()): Pick<State, "turnStartAt" | "turnDon
     turnModelActiveAt: undefined,
     turnModelActiveMs: 0, pendingRequestModelMs: undefined,
     turnCost: 0,
+    turnCostByCurrency: {},
     turnRateBand: undefined,
     turnArgChars: 0,
   };
@@ -2346,14 +2350,20 @@ function applyEvent(s: State, e: WireEvent, preserveToolPayloads = false): State
       const turnTotalTokens = settled.turnTotalTokens + usageTokens;
       const sessionTokens = settled.sessionTokens + usageTokens;
       const usageCost = e.usage?.cost ?? e.usage?.costUsd ?? 0;
-      const turnCost = settled.turnCost + usageCost;
+      const turnCostByCurrency = accumulateTurnCost(settled.turnCostByCurrency, e.usage, settled.sessionCurrency);
+      const turnCost = sumTurnCostBuckets(turnCostByCurrency);
       const turnRateBand = mergeRateBand(settled.turnRateBand, e.usage?.costQuote?.rateBand);
-      const sessionCost = settled.sessionCost + usageCost;
-      const sessionCurrency = e.usage?.currency || settled.sessionCurrency || "¥";
+      const usageCurrency = e.usage?.currencyCode || e.usage?.currency || e.usage?.costQuote?.selected?.currency;
+      const sameSessionCurrency =
+        !usageCurrency ||
+        settled.sessionCost <= 0 ||
+        normalizeTurnCurrencyCode(usageCurrency) === normalizeTurnCurrencyCode(settled.sessionCurrency);
+      const sessionCost = sameSessionCurrency ? settled.sessionCost + usageCost : settled.sessionCost;
+      const sessionCurrency = (sameSessionCurrency && usageCurrency) || settled.sessionCurrency || "¥";
       const usage = updateContextGauge ? e.usage : settled.usage;
       // The completed round's usage now accounts for the streamed tool-call
       // arguments, so drop the live estimate rather than double-count it.
-      return { ...settled, usage, context: { ...settled.context, sessionTokens }, turnTokens, turnInputTokens, turnOutputTokens, turnOutputCharsAtUsage, turnOutputEstAtUsage, turnOutputEstimated, turnTotalTokens, turnCost, turnRateBand, turnArgChars: updateContextGauge ? 0 : settled.turnArgChars, sessionTokens, sessionCost, sessionCurrency, usageSeq: settled.usageSeq + 1, lastRequestTps, pendingRequestModelMs: updateContextGauge ? undefined : settled.pendingRequestModelMs };
+      return { ...settled, usage, context: { ...settled.context, sessionTokens }, turnTokens, turnInputTokens, turnOutputTokens, turnOutputCharsAtUsage, turnOutputEstAtUsage, turnOutputEstimated, turnTotalTokens, turnCost, turnCostByCurrency, turnRateBand, turnArgChars: updateContextGauge ? 0 : settled.turnArgChars, sessionTokens, sessionCost, sessionCurrency, usageSeq: settled.usageSeq + 1, lastRequestTps, pendingRequestModelMs: updateContextGauge ? undefined : settled.pendingRequestModelMs };
     }
     case "read_status":
       return applyReadStatusEvent(s, e);
@@ -3160,10 +3170,25 @@ export function reducer(s: State, a: Action): State {
       const sessionTokens = typeof a.context.sessionTokens === "number"
         ? Math.max(0, a.context.sessionTokens)
         : s.sessionTokens;
-      const sessionCost = typeof a.context.sessionCost === "number" && a.context.sessionCost > 0
-        ? a.context.sessionCost
-        : s.sessionCost;
-      const sessionCurrency = a.context.sessionCurrency || s.sessionCurrency;
+      // tl1922 (Cost-A): authoritative zero (post-reset / partial_priced zero)
+      // and bucketed/unavailable quotes must overwrite stale scalar sessionCost
+      // to 0 so the status bar never retains pre-reset amounts.
+      const incomingQuote = a.context.sessionCostQuote;
+      const authoritativeZero =
+        incomingQuote?.complete === true &&
+        incomingQuote?.selected?.amount !== undefined &&
+        Number(incomingQuote.selected.amount) === 0;
+      const explicitNonScalar =
+        incomingQuote?.displayStatus === "bucketed" ||
+        incomingQuote?.aggregateMode === "currency_buckets" ||
+        incomingQuote?.displayStatus === "unavailable" ||
+        a.context.sessionCostComplete === false;
+      const sessionCost = authoritativeZero || explicitNonScalar
+        ? 0
+        : typeof a.context.sessionCost === "number" && a.context.sessionCost > 0
+          ? a.context.sessionCost
+          : s.sessionCost;
+      const sessionCurrency = a.context.sessionCurrency || incomingQuote?.selected?.currency || s.sessionCurrency;
       // Mid-turn snapshot refreshes can race a rebuilt executor whose
       // LastUsage is still nil: the backend then reports used=0 for a session
       // that visibly holds tokens, and the gauge collapses to "0/1M" until the

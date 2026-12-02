@@ -7,13 +7,13 @@
 // 不另造第二把尺子。
 
 import type { Translator } from "./i18n";
+import { resolveSessionCostReadout } from "./costReadout";
 import { formatDurationLabel, formatRelativeAgeLabel } from "./durationFormat";
 import { formatTokens } from "./format";
-import { formatMoneyLocalized } from "./money";
 import { modelRefDisplayLabel } from "./modelRefLabel";
 import { sessionModelHover } from "./sessionModelHover";
 import { normalizeCollaborationMode, normalizeMode, normalizeToolApprovalMode } from "./types";
-import type { ProjectNode, TabMeta } from "./types";
+import type { CostQuote, ProjectNode, TabMeta } from "./types";
 
 /** tl1797 数据源核对表（逐字段 file:line 见实施报告）：
  *  - TabMeta 直读（desktop/tab_meta.go）：标题/工作区/分支/running/turnStartedAt/
@@ -36,6 +36,9 @@ export interface TabHoverExtra {
   context?: { used: number; window: number; compactRatio?: number };
   sessionCost?: number;
   sessionCurrency?: string;
+  sessionCostQuote?: CostQuote;
+  sessionCostComplete?: boolean;
+  estimated?: boolean;
 }
 
 export type TabHoverCardTone = "running" | "attention" | "idle";
@@ -134,7 +137,7 @@ function modelFace(tab: TabMeta, extra: TabHoverExtra | undefined, t: Translator
   return hover.kind === "createdAt" ? t("projectTree.modelHover.createdAt", { model: label }) : label;
 }
 
-function consumptionFace(extra: TabHoverExtra | undefined, t: Translator): TabHoverCardRow[] {
+function consumptionFace(extra: TabHoverExtra | undefined, t: Translator, locale?: string): TabHoverCardRow[] {
   const rows: TabHoverCardRow[] = [];
   const ctx = extra?.context;
   if (ctx && ctx.window > 0) {
@@ -154,14 +157,34 @@ function consumptionFace(extra: TabHoverExtra | undefined, t: Translator): TabHo
       usagePct >= 90 ? "attention" : compactPct != null && usagePct >= compactPct ? "attention" : undefined;
     rows.push({ key: "context", label: t("tabBar.hoverCard.labelContext"), value, tone });
   }
-  if (extra && typeof extra.sessionCost === "number" && extra.sessionCost > 0) {
-    // 数据源核对表申报：桥上无「本轮成本」wire 字段（ContextInfo 只有会话
-    // 累计 sessionCost），本轮成本不可得 → 渲染会话累计成本并如实命名。
-    rows.push({
-      key: "cost",
-      label: t("tabBar.hoverCard.labelSessionCost"),
-      value: formatMoneyLocalized(extra.sessionCost, extra.sessionCurrency),
-    });
+  if (extra) {
+    // tl1922 (Cost-A): project via costReadout.ts so Tab hover card shares the
+    // exact same ≈/precision/bucketed rules as StatusBar, ContextPanel, and
+    // ContextWindowRing, hides on authoritative zero / unavailable, and never
+    // leaks stale scalars on mixed-currency or incomplete sessions.
+    const costReadout = resolveSessionCostReadout(
+      {
+        context: {
+          sessionCost: extra.sessionCost,
+          sessionCurrency: extra.sessionCurrency,
+          sessionCostComplete: extra.sessionCostComplete,
+          sessionCostQuote: extra.sessionCostQuote,
+          estimated: extra.estimated,
+        },
+        sessionCost: extra.sessionCost,
+        sessionCurrency: extra.sessionCurrency,
+        slot: "detail",
+      },
+      t,
+      locale,
+    );
+    if (!costReadout.isEmpty && !costReadout.authoritativeZero) {
+      rows.push({
+        key: "cost",
+        label: t("tabBar.hoverCard.labelSessionCost"),
+        value: costReadout.text,
+      });
+    }
   }
   const turns = extra?.turns ?? 0;
   if (turns > 0) {
@@ -175,7 +198,7 @@ function consumptionFace(extra: TabHoverExtra | undefined, t: Translator): TabHo
 }
 
 /** 三区块模型。now 仅参与已耗时/相对时间换算（运行中由调用方每秒重算）。 */
-export function tabHoverCardModel(tab: TabMeta, extra: TabHoverExtra | undefined, t: Translator, now: number): TabHoverCardSections {
+export function tabHoverCardModel(tab: TabMeta, extra: TabHoverExtra | undefined, t: Translator, now: number, locale?: string): TabHoverCardSections {
   const identityRows: TabHoverCardRow[] = [];
   const scopeLabel = tab.scope === "global"
     ? t("tabBar.hoverCard.scopeGlobal")
@@ -225,7 +248,7 @@ export function tabHoverCardModel(tab: TabMeta, extra: TabHoverExtra | undefined
     identityTitle: tabFullTitle(tab),
     identityRows,
     runtimeRows,
-    consumptionRows: consumptionFace(extra, t),
+    consumptionRows: consumptionFace(extra, t, locale),
     running: face.tone === "running",
   };
 }

@@ -746,11 +746,15 @@ export function Composer({
   rewriteContextProvider,
   context,
   turnCost,
+  turnCostByCurrency,
   turnRateBand,
+  usageEstimated,
+  sessionCost,
   currency,
   cacheHitTokens,
   cacheMissTokens,
   balance,
+  refreshContextForTab,
   pinnedFiles,
   capsuleJobs,
   capsuleRuntimes,
@@ -933,11 +937,15 @@ export function Composer({
   rewriteContextProvider?: () => Promise<string>;
   context?: ContextInfo;
   turnCost?: number;
+  turnCostByCurrency?: Record<string, number>;
   turnRateBand?: string;
+  usageEstimated?: boolean;
+  sessionCost?: number;
   currency?: string;
   cacheHitTokens?: number;
   cacheMissTokens?: number;
   balance?: BalanceInfo;
+  refreshContextForTab?: (tabId: string) => void;
   pinnedFiles?: import("../lib/pinnedContextBridge").PinnedFileInfo[];
   // Task 447 capsule: running background jobs snapshot feeding the capsule
   // floating panel, plus the existing stop chain and the active tab's
@@ -6825,11 +6833,15 @@ export function Composer({
                   context={context}
                   tabId={tabId}
                   turnCost={turnCost}
+                  turnCostByCurrency={turnCostByCurrency}
                   turnRateBand={turnRateBand}
+                  usageEstimated={usageEstimated}
+                  sessionCost={sessionCost}
                   currency={currency}
                   cacheHitTokens={cacheHitTokens}
                   cacheMissTokens={cacheMissTokens}
                   balance={balance}
+                  refreshContextForTab={refreshContextForTab}
                 />
               )}
               <Suspense fallback={<span className="modelsw__label">{modelRefDisplayLabel(modelLabel)}</span>}><ModelSwitcher composerMenu label={modelLabel} tabId={tabId} ready={ready} sessionKey={sessionKey} onPick={onSwitchModel} onManage={() => {

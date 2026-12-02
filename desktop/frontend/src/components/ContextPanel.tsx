@@ -6,7 +6,7 @@ import { asArray } from "../lib/array";
 import { app } from "../lib/bridge";
 import { contextWindowPercentages, capacityPinLayout } from "../lib/contextWindow";
 import { useI18n, type Locale, type Translator } from "../lib/i18n";
-import { formatMoneyBuckets, formatMoneyLocalized } from "../lib/money";
+import { resolveSessionCostReadout, resolveSourceCostReadout } from "../lib/costReadout";
 import { formatTokens } from "../lib/format";
 import { formatDurationLabel } from "../lib/durationFormat";
 import { normalizeRateBand, rateBandLabel, type DisplayRateBand } from "../lib/costRateBand";
@@ -144,8 +144,9 @@ export function contextCostDisplay({
   /** tl1556: per-currency bucket totals shown alongside the bucketed label so the amounts never disappear. */
   buckets?: Money[];
 } {
-  // Prefer structured session quote, then per-usage quote.
-  const quote = info?.sessionCostQuote || usage?.costQuote;
+  // tl1922 (Cost-A): only session-scoped structured quotes may drive session
+  // cost; never fall back to single-request `usage?.costQuote`.
+  const quote = info?.sessionCostQuote;
   if (quote?.displayStatus === "bucketed" || quote?.aggregateMode === "currency_buckets") {
     return {
       amount: 0,
@@ -403,6 +404,7 @@ export interface ContextSourceRow {
   totalTokens: number;
   cost: number;
   currency?: string;
+  costQuote?: CostQuote;
   requests: number;
   estimated: boolean;
 }
@@ -417,7 +419,8 @@ export function contextSourceRows(info: ContextPanelInfo | null, sessionCurrency
       (stats.completionTokens ?? 0) > 0 ||
       (stats.cacheHitTokens ?? 0) > 0 ||
       (stats.cacheMissTokens ?? 0) > 0 ||
-      sourceCost(stats) > 0
+      sourceCost(stats) > 0 ||
+      stats.costQuote?.displayStatus === "bucketed"
     )
     .sort(([a], [b]) => {
       const ia = SOURCE_ORDER.indexOf(a);
@@ -435,6 +438,7 @@ export function contextSourceRows(info: ContextPanelInfo | null, sessionCurrency
       totalTokens: stats.totalTokens ?? 0,
       cost: sourceCost(stats),
       currency: stats.sessionCurrency || sessionCurrency || info?.sessionCurrency,
+      costQuote: stats.costQuote,
       requests: stats.requestCount ?? 0,
       estimated: stats.estimated === true,
     }));
@@ -679,45 +683,17 @@ export function ContextPanel({
     : t("compaction.failed");
   const capacityTone = compactionOverride ? (compactionOverride.phase === "running" ? "notice" : "warn") : windowStatus.tone;
   const capacityStatusLabel = compactionOverride ? compactionOverrideLabel : t(windowStatus.key);
-  // tl1729: the session "estimated" mark follows the runtime props only
-  // (context.estimated — the same flag the status bar marks with). The
-  // self-fetched snapshot's sessionEstimated no longer feeds any readout here,
-  // so the ≈ decoration cannot disagree between the two surfaces.
   const sessionEstimated = context?.estimated === true;
   const markEstimated = (value: string, estimated: boolean) => estimated && value !== "-" ? `≈${value}` : value;
-  const rawSessionCostLabel = cost.labelKind === "bucketed"
-    ? // tl1556: 混合币种不再吞数字——分桶金额逐币种上屏（"$0.0123 + ¥0.85"），
-      // 「多币种」标签只当前缀；旧宿主无 originalTotals 时回退纯文案。
-      (() => {
-        const bucketsLabel = formatMoneyBuckets(cost.buckets, { locale });
-        return bucketsLabel === "-"
-          ? t("context.sessionCostBucketed")
-          : `${t("context.sessionCostBucketed")} ${bucketsLabel}`;
-      })()
-    : cost.labelKind === "unavailable"
-      ? t("context.sessionCostUnavailable")
-      : cost.labelKind === "partial_priced"
-        // tl1386: 去「含 N 条无定价按 0」后缀（明细不再占版面）；0 元权威
-        // 总额直接上 ¥0.00 而非「-」——tl1379 数据层口径不动，只改显示。
-        ? markEstimated(
-            cost.amount > 0
-              ? formatMoneyLocalized(cost.amount, cost.currency, { locale })
-              : formatMoneyLocalized(0, cost.currency, { locale, fractionDigits: 2 }),
-            sessionEstimated,
-          )
-        : cost.labelKind === "fallback"
-          ? `${markEstimated(formatMoneyLocalized(cost.amount, cost.currency, { locale, empty: "dash" }), sessionEstimated)} (${t("context.sessionCostFallback")})`
-          // tl1557/tl1379 口径补漏：complete 零价（重置/恰好为零）是权威金额，
-          // ¥0.00 上屏而非「-」（圆环弹层同款处理；deliberate reset is a cost
-          // fact，读成「不可估算」违背重置语义）。0 元权威不带 ≈（同圆环）。
-          : cost.amount === 0 && cost.complete
-            ? formatMoneyLocalized(0, cost.currency, { locale, fractionDigits: 2 })
-            : markEstimated(formatMoneyLocalized(cost.amount, cost.currency, { locale, empty: "dash" }), sessionEstimated);
-  const sessionCostLabel = rawSessionCostLabel;
-  // tl1729: the rate-band badge annotates the quote that actually drove the
-  // readout above (cost.quote), not whichever quote the self-fetched snapshot
-  // happened to carry.
-  const sessionRateBand = normalizeRateBand(cost.quote?.rateBand);
+  // tl1922 (Cost-A): unified session cost projection via lib/costReadout.ts so
+  // ContextPanel, StatusBar, ContextWindowRing, and TabHoverCard never diverge.
+  const sessionCostReadout = resolveSessionCostReadout(
+    { context, sessionCost, sessionCurrency, slot: "detail", appendFallbackSuffix: true },
+    t,
+    locale,
+  );
+  const sessionCostLabel = sessionCostReadout.text;
+  const sessionRateBand = sessionCostReadout.rateBand;
   const sessionRateBandTitle = sessionRateBand ? t("billing.rateBand.tooltip") : undefined;
   const sessionRateBandBadge = sessionRateBand
     ? { label: rateBandLabel(sessionRateBand, t) ?? sessionRateBand, tone: sessionRateBand, title: sessionRateBandTitle }
@@ -753,7 +729,7 @@ export function ContextPanel({
     const totalMetric = formatMetricTokens(sourceTokenTotal(row), locale);
     const cacheReported = row.cacheHitTokens + row.cacheMissTokens > 0;
     const cacheRate = cacheReported ? formatCacheHitRate(row.cacheHitTokens, row.cacheMissTokens) : t("context.cacheNotReported");
-    const costLabel = markEstimated(formatMoneyLocalized(row.cost, row.currency, { locale, empty: "dash" }), row.estimated);
+    const costLabel = resolveSourceCostReadout({ cost: row.cost, currency: row.currency, costQuote: row.costQuote }, t, locale).text;
     return (
       <div className="context-panel__source-row" key={row.source}>
         <div className="context-panel__source-head">
@@ -1313,7 +1289,12 @@ function SessionCostStat({
           ? t("context.sessionCostUnavailable")
           : t("context.sessionCostEstimated");
   const partialCount = costPartialPricedCount ?? quote?.partialPricedCount ?? 0;
-  const pricedSources = (sourceRows ?? []).filter((row) => row.cost > 0);
+  const pricedSources = (sourceRows ?? [])
+    .map((row) => ({
+      row,
+      readout: resolveSourceCostReadout({ cost: row.cost, currency: row.currency, costQuote: row.costQuote }, t, locale),
+    }))
+    .filter((entry) => entry.readout.hasCost);
 
   return (
     <>
@@ -1373,19 +1354,20 @@ function SessionCostStat({
           {pricedSources.length > 0 && (
             <div className="session-cost-popover__sources" role="group" aria-label={t("context.sessionCostDetailSources")}>
               <div className="session-cost-popover__sources-head">{t("context.sessionCostDetailSources")}</div>
-              {pricedSources.map((row) => (
+              {pricedSources.map(({ row, readout }) => (
                 <div className="session-cost-popover__row" key={row.source}>
                   <span className="session-cost-popover__label">
                     <i className={`context-panel__source-dot context-panel__source-tone--${sourceTone(row.source)}`} aria-hidden="true" />
                     {sourceLabel(row.label, t)}
                   </span>
                   <span className="session-cost-popover__value">
-                    {formatMoneyLocalized(row.cost, row.currency, { locale, empty: "dash" })}
+                    {readout.text}
                   </span>
                 </div>
               ))}
             </div>
           )}
+          <p className="session-cost-popover__hint">{t("context.sessionCostDetailDisclosure")}</p>
           <p className="session-cost-popover__hint">{t("context.sessionCostDetailHint")}</p>
         </div>
       </AnchoredPopover>

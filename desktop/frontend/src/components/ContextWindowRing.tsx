@@ -5,9 +5,8 @@ import { contextWindowPercentages } from "../lib/contextWindow";
 import { contextReadoutSourceResolved, contextReadoutSourceKey } from "../lib/contextPanelUtils";
 import { useI18n } from "../lib/i18n";
 import type { DictKey } from "../locales/en";
-import { formatMoneyBuckets, formatMoneyLocalized } from "../lib/money";
+import { resolveSessionCostReadout, resolveTurnCostReadout } from "../lib/costReadout";
 import { formatDurationLabel } from "../lib/durationFormat";
-import { appendRateBand, rateBandLabel } from "../lib/costRateBand";
 import type { BalanceInfo, ContextInfo, ContextPanelInfo } from "../lib/types";
 import { AnchoredPopover } from "./AnchoredPopover";
 import { useConfirmDialog } from "./ConfirmDialog";
@@ -47,11 +46,15 @@ interface ContextWindowRingProps {
   context?: ContextInfo;
   tabId?: string;
   turnCost?: number;
+  turnCostByCurrency?: Record<string, number>;
   turnRateBand?: string;
+  usageEstimated?: boolean;
+  sessionCost?: number;
   currency?: string;
   cacheHitTokens?: number;
   cacheMissTokens?: number;
   balance?: BalanceInfo;
+  refreshContextForTab?: (tabId: string) => void;
 }
 
 const RING = 18;
@@ -115,7 +118,7 @@ export function reportTurnCacheShadow(
   return "diverge";
 }
 
-export function ContextWindowRing({ enabled = true, context, tabId, turnCost, turnRateBand, currency, cacheHitTokens, cacheMissTokens, balance, turnMetrics }: ContextWindowRingProps) {
+export function ContextWindowRing({ enabled = true, context, tabId, turnCost, turnCostByCurrency, turnRateBand, usageEstimated, sessionCost, currency, cacheHitTokens, cacheMissTokens, balance, turnMetrics, refreshContextForTab }: ContextWindowRingProps) {
   const { locale, t } = useI18n();
   const [open, setOpen] = useState(false);
   const [info, setInfo] = useState<ContextPanelInfo | null>(null);
@@ -166,10 +169,11 @@ export function ContextWindowRing({ enabled = true, context, tabId, turnCost, tu
     try {
       await app.ClearSessionCostForTab(tabId);
       loadInfo(true);
+      refreshContextForTab?.(tabId);
     } finally {
       setResettingCost(false);
     }
-  }, [confirm, resettingCost, tabId, t, loadInfo]);
+  }, [confirm, resettingCost, tabId, t, loadInfo, refreshContextForTab]);
 
   // Reset when tabId changes so an older panel request cannot paint a new session.
   useEffect(() => {
@@ -317,46 +321,43 @@ export function ContextWindowRing({ enabled = true, context, tabId, turnCost, tu
   const readoutSourceLabel = t(contextReadoutSourceKey(readoutSource));
   const readoutSourceTitle = t("context.readoutSourceTitle");
   const elapsed = info?.elapsedMs && info.elapsedMs > 0 ? fmtDuration(info.elapsedMs, t) : undefined;
-  const quoteStatus = info?.sessionCostQuote?.displayStatus;
-  const sessionCostBucketed = quoteStatus === "bucketed" || info?.sessionCostQuote?.aggregateMode === "currency_buckets";
-  const sessionCostFallback = quoteStatus === "fallback_original";
-  const sessionCostComplete = (sessionCostFallback || info?.sessionCostComplete !== false) && quoteStatus !== "unavailable";
-  // tl1379 口径：无定价按 0 段是权威金额——0 也要上屏。tl1386：显示简化，
-  // 弹层不再给 partial 态单独的「含 N 条无定价按 0」行标签（并入估算行），
-  // 0 元权威总额渲染 ¥0.00 而非「≈-」；数据层（partialPricedCount）不动。
-  const sessionCostPartial = quoteStatus === "partial_priced" || (info?.sessionCostQuote?.partialPricedCount ?? 0) > 0;
-  // tl1556: 混合币种吞数字修复——bucketed 时用分桶金额逐币种上屏
-  // （"≈$0.01 + ¥0.85"），数字不再被静态「多币种」标签整体替换。
-  const sessionCostBucketsLabel = sessionCostBucketed
-    ? formatMoneyBuckets(info?.sessionCostQuote?.originalTotals, { locale })
-    : undefined;
-  const sessionCostRaw = info?.sessionCostQuote?.selected
-    ? Number(info.sessionCostQuote.selected.amount)
-    : info?.sessionCost;
-  const sessionCostCurrency = info?.sessionCostQuote?.selected?.currency || info?.sessionCurrency;
-  const sessionCost =
-    sessionCostBucketed
-      ? sessionCostBucketsLabel && sessionCostBucketsLabel !== "-"
-        ? `≈${sessionCostBucketsLabel}`
-        : undefined
-      : sessionCostComplete && typeof sessionCostRaw === "number" && (sessionCostRaw > 0 || ((sessionCostPartial || info?.sessionCostQuote?.complete === true) && info?.sessionCostQuote?.selected))
-        ? `≈${(sessionCostRaw > 0
-            ? formatMoneyLocalized(sessionCostRaw, sessionCostCurrency, { locale })
-            : formatMoneyLocalized(0, sessionCostCurrency, { locale, fractionDigits: 2 })
-          ).replace(/^≈/, "")}`
-        : undefined;
-  const sessionCostHint =
-    info?.sessionBillingMode === "subscription_equivalent"
-        ? "payg_equivalent"
-        : sessionCostFallback
-          ? "fallback_original"
-        : sessionCost
-          ? "estimated"
-        : undefined;
-  const turnCostLabel = appendRateBand(formatMoneyLocalized(turnCost, info?.sessionCurrency || currency, { locale, empty: "dash" }), turnRateBand, t);
-  const sessionCostLabel = sessionCost ? appendRateBand(sessionCost, info?.sessionCostQuote?.rateBand, t) : undefined;
-  const turnRateBandTitle = rateBandLabel(turnRateBand, t) ? t("billing.rateBand.tooltip") : undefined;
-  const sessionRateBandTitle = rateBandLabel(info?.sessionCostQuote?.rateBand, t) ? t("billing.rateBand.tooltip") : undefined;
+  // tl1922 (Cost-A / tl1729 follow-up): session cost reads only runtime props
+  // (`context` / `sessionCost` / `currency`) via the unified costReadout.ts
+  // projector, keeping the ring popover on the exact same clock and format as
+  // StatusBar, ContextPanel, and TabHoverCard.
+  const sessionCostReadout = resolveSessionCostReadout(
+    {
+      context,
+      sessionCost,
+      sessionCurrency: currency,
+      sessionBillingMode: info?.sessionBillingMode,
+      slot: "detail",
+      appendRateBandText: true,
+    },
+    t,
+    locale,
+  );
+  const turnCostReadout = resolveTurnCostReadout(
+    {
+      turnCost,
+      turnCostByCurrency,
+      currency: context?.sessionCurrency || currency,
+      turnRateBand,
+      usage: usageEstimated ? { estimated: true } : undefined,
+      slot: "detail",
+      appendRateBandText: true,
+    },
+    t,
+    locale,
+  );
+  const sessionCostLabelKey: DictKey =
+    sessionCostReadout.kind === "payg_equivalent"
+      ? "context.sessionCostPaygEquivalent"
+      : sessionCostReadout.kind === "fallback"
+        ? "context.sessionCostFallback"
+        : sessionCostReadout.kind === "bucketed"
+          ? "context.sessionCost"
+          : "context.sessionCostEstimated";
 
   return (
     <>
@@ -557,34 +558,16 @@ export function ContextWindowRing({ enabled = true, context, tabId, turnCost, tu
                 {formatCacheHitRate(info?.sessionCacheHitTokens ?? 0, info?.sessionCacheMissTokens ?? 0)}
               </span>
             </div>
-            {turnCost != null && turnCost > 0 && (
+            {!turnCostReadout.isEmpty && (
               <div className="context-ring-popover__row">
                 <span className="context-ring-popover__label">{t("status.turnCostLabel")}</span>
-                <span className="context-ring-popover__value" title={turnRateBandTitle}>{turnCostLabel}</span>
+                <span className="context-ring-popover__value" title={turnCostReadout.tooltip}>{turnCostReadout.text}</span>
               </div>
             )}
-            {sessionCostLabel && (
+            {(!sessionCostReadout.isEmpty || sessionCostReadout.kind === "unavailable") && (
               <div className="context-ring-popover__row">
-                <span className="context-ring-popover__label">
-                  {sessionCostHint === "payg_equivalent"
-                    ? t("context.sessionCostPaygEquivalent")
-                    : sessionCostHint === "fallback_original"
-                      ? t("context.sessionCostFallback")
-                    : t("context.sessionCostEstimated")}
-                </span>
-                <span className="context-ring-popover__value" title={sessionRateBandTitle}>{sessionCostLabel}</span>
-              </div>
-            )}
-            {!sessionCost && sessionCostBucketed && (
-              <div className="context-ring-popover__row">
-                <span className="context-ring-popover__label">{t("context.sessionCost")}</span>
-                <span className="context-ring-popover__value">{t("context.sessionCostBucketed")}</span>
-              </div>
-            )}
-            {!sessionCost && !sessionCostBucketed && info?.sessionCostComplete === false && (
-              <div className="context-ring-popover__row">
-                <span className="context-ring-popover__label">{t("context.sessionCostEstimated")}</span>
-                <span className="context-ring-popover__value">—</span>
+                <span className="context-ring-popover__label">{t(sessionCostLabelKey)}</span>
+                <span className="context-ring-popover__value" title={sessionCostReadout.tooltip}>{sessionCostReadout.text}</span>
               </div>
             )}
             {balance?.available && balance.display && (

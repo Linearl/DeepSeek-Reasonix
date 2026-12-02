@@ -8,7 +8,7 @@ import { CheckCheck, ChevronDown, FileText, FolderSymlink, Plus, Search, X } fro
 import { normalizeCollaborationMode, normalizeMode, normalizeToolApprovalMode, type CollaborationMode, type LastSessionWorkspaceInfo, type Mode, type TabMeta, type ToolApprovalMode } from "../lib/types";
 import { projectColorValue } from "../lib/projectColors";
 import { prefetchTabTranscript } from "../lib/transcriptPrefetch";
-import { useT } from "../lib/i18n";
+import { useI18n } from "../lib/i18n";
 import { Tooltip } from "./Tooltip";
 import { ContextMenu, contextMenuPointFromEvent, type ContextMenuItem, type ContextMenuPoint } from "./ContextMenu";
 import { WorktreeBadge } from "./WorktreeBadge";
@@ -220,7 +220,7 @@ export function TabBar({ tabs, activeTabId, onTabChange, onTabClose, onTabsClose
     if (!bar || !strip) return;
     setMeasuredAvailWidth(measureTabStripAvailWidth(bar, strip));
   }, []);
-  const t = useT();
+  const { t, locale } = useI18n();
   const [draggingTabId, setDraggingTabId] = useState<string | null>(null);
   const [dropTarget, setDropTarget] = useState<{ id: string; side: DropSide } | null>(null);
   const [menuTabId, setMenuTabId] = useState<string | null>(null);
@@ -594,7 +594,7 @@ export function TabBar({ tabs, activeTabId, onTabChange, onTabClose, onTabsClose
   const hoverCardTab = hoverCard ? orderedTabs.find((tab) => tab.id === hoverCard.tabId) : undefined;
   const hoverNow = useTick(Boolean(hoverCardTab?.running));
   const hoverSections: TabHoverCardSections | null = hoverCard && hoverCardTab
-    ? tabHoverCardModel(hoverCardTab, hoverCard.extra ?? undefined, t, hoverNow)
+    ? tabHoverCardModel(hoverCardTab, hoverCard.extra ?? undefined, t, hoverNow, locale)
     : null;
   const hoverAnchorRect = hoverCard?.anchor.isConnected ? hoverCard.anchor.getBoundingClientRect() : null;
   // 水平钳位：卡片最宽 360px + 8px 边距；窗口过窄退到左缘 8px。

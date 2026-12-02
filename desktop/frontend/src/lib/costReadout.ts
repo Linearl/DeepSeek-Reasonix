@@ -15,7 +15,7 @@
 //     bucketed label in detail slots).
 
 import type { Translator } from "./i18n";
-import { appendRateBand, normalizeRateBand, rateBandLabel, type AggregatedRateBand } from "./costRateBand";
+import { appendRateBand, normalizeRateBand, rateBandLabel, type DisplayRateBand } from "./costRateBand";
 import { formatMoneyBuckets, formatMoneyLocalized } from "./money";
 import type { ContextInfo, CostQuote, Money, WireUsage } from "./types";
 
@@ -62,7 +62,7 @@ export interface SessionCostReadout {
   currency?: string;
   billingMode?: string;
   partialPricedCount?: number;
-  rateBand?: AggregatedRateBand;
+  rateBand?: DisplayRateBand;
   quote?: CostQuote;
   buckets?: Money[];
   tooltip: string;
@@ -85,7 +85,7 @@ export interface TurnCostReadout {
   estimated: boolean;
   tokensEstimated: boolean;
   isEmpty: boolean;
-  rateBand?: AggregatedRateBand;
+  rateBand?: DisplayRateBand;
   buckets?: Money[];
   tooltip: string;
 }
@@ -282,7 +282,7 @@ export function resolveSessionCostReadout(
   }
 
   const selected = quote?.selected;
-  if (selected?.amount !== undefined && quote?.costComplete !== false) {
+  if (quote && selected?.amount !== undefined && quote.costComplete !== false) {
     const n = Number(selected.amount);
     const currency = selected.currency || ctx?.sessionCurrency || input.sessionCurrency;
     const mode = quote.billingMode || input.sessionBillingMode;

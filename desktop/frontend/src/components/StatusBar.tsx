@@ -8,11 +8,10 @@ import { Tooltip } from "./Tooltip";
 import { contextWindowPercentages } from "../lib/contextWindow";
 import { useI18n, type DictKey, type Translator } from "../lib/i18n";
 import { summarizeMcpServers, type McpStatusSummary } from "../lib/mcpStatus";
-import { formatMoneyBuckets, formatMoneyLocalized } from "../lib/money";
+import { resolveSessionCostReadout, resolveTurnCostReadout } from "../lib/costReadout";
 import { normalizeStatusBarItems, type StatusBarItemId } from "../lib/statusBarItems";
 import { useSessionMetricsSnapshot, type SessionMetricsSnapshot } from "../lib/sessionMetricsSnapshot";
 import { formatDurationLabel } from "../lib/durationFormat";
-import { appendRateBand, rateBandLabel } from "../lib/costRateBand";
 import { isRemoteDegradedWarning, isRemoteHostKeyMismatch, isRemoteTerminalFailure, remoteConnectionErrorSummaryKey } from "../lib/remoteErrors";
 import { planFiveHourExhausted, planUsageTone, planWindowLabelKey } from "../lib/planUsage";
 import { ensurePlanUsagePolling, usePlanUsageStore } from "../store/planUsage";
@@ -199,6 +198,7 @@ export function StatusBar({
   lastTurnOutputEstimated = false,
   lastRequestTps,
   turnCost,
+  turnCostByCurrency,
   turnRateBand,
   cost,
   currency,
@@ -237,6 +237,7 @@ export function StatusBar({
   lastTurnOutputEstimated?: boolean;
   lastRequestTps?: number | null; // Null means the latest request was not measurable.
   turnCost?: number;
+  turnCostByCurrency?: Record<string, number>;
   turnRateBand?: string;
   cost?: number;
   currency?: string;
@@ -288,8 +289,14 @@ export function StatusBar({
   const turnEstimated = usage?.estimated === true;
   const sessionEstimated = context.estimated === true;
   const markEstimated = (value: string, estimated: boolean) => estimated && value !== "-" ? `≈${value}` : value;
-  const turnCostLabel = appendRateBand(markEstimated(formatMoneyLocalized(turnCost, currency, { locale, fractionDigits: 2 }), turnEstimated), turnRateBand, t);
-  const costLabel = markEstimated(formatMoneyLocalized(cost, currency, { locale }), sessionEstimated);
+  // tl1922 (Cost-A / Cost-B): unified projection via lib/costReadout.ts so
+  // StatusBar matches ContextPanel, ContextWindowRing, and TabHoverCard.
+  const turnCostReadout = resolveTurnCostReadout(
+    { turnCost, turnCostByCurrency, currency, turnRateBand, usage, slot: "compact", appendRateBandText: true },
+    t,
+    locale,
+  );
+  const turnCostLabel = turnCostReadout.text;
   const displayWorkspacePath = (workspacePath || workspaceName || "").trim();
   const workspaceLabel = compactPath(displayWorkspacePath, workspaceName);
   const branchLabel = (gitBranch || "").trim();
@@ -297,31 +304,14 @@ export function StatusBar({
   const turnLabel = formatTurnCount(sessionTurns, t);
   const tokenLabel = markEstimated(formatTokenCount(sessionTokens), sessionEstimated);
   const turnTokenLabel = markEstimated(formatTokenCount(turnTokens), turnEstimated);
-  const statusQuote = context.sessionCostQuote;
-  const statusBucketed = statusQuote?.displayStatus === "bucketed" || statusQuote?.aggregateMode === "currency_buckets";
-  const statusUnavailable = context.sessionCostComplete === false || statusQuote?.displayStatus === "unavailable" || statusQuote?.costComplete === false;
-  const statusSelectedAmount = statusQuote?.selected?.amount ? Number(statusQuote.selected.amount) : NaN;
-  // tl1379 口径：partial_priced（无定价按 0 段）是权威金额，0 也要上屏。
-  // 状态栏空间有限，只上金额；「含 N 条」解释放在右栏与圆环弹层。
-  const statusPartialPriced = statusQuote?.displayStatus === "partial_priced" || (statusQuote?.partialPricedCount ?? 0) > 0;
-  const rawStatusCostLabel = statusBucketed
-    ? // tl1556: 混合币种吞数字修复——状态栏同样上分桶金额（"$0.01 + ¥0.85"），
-      // 「多币种」降为前缀；旧宿主无 originalTotals 时回退纯文案。
-      (() => {
-        const bucketsLabel = formatMoneyBuckets(statusQuote?.originalTotals, { locale });
-        return bucketsLabel === "-"
-          ? t("context.sessionCostBucketed")
-          : `${t("context.sessionCostBucketed")} ${bucketsLabel}`;
-      })()
-    : statusUnavailable
-      ? "-"
-      : Number.isFinite(statusSelectedAmount) && (statusSelectedAmount > 0 || (statusPartialPriced && statusQuote?.complete === true))
-        ? markEstimated(formatMoneyLocalized(statusSelectedAmount, statusQuote?.selected?.currency || context.sessionCurrency || currency, { locale }), statusQuote?.estimated !== false)
-        : costLabel;
-  const statusCostLabel = appendRateBand(rawStatusCostLabel, statusQuote?.rateBand, t);
-  const rateBandTooltip = t("billing.rateBand.tooltip");
-  const turnCostTooltip = rateBandLabel(turnRateBand, t) ? `${t("status.turnCostTitle")} ${rateBandTooltip}` : t("status.turnCostTitle");
-  const sessionCostTooltip = rateBandLabel(statusQuote?.rateBand, t) ? `${t("status.spendTitle")} ${rateBandTooltip}` : t("status.spendTitle");
+  const sessionCostReadout = resolveSessionCostReadout(
+    { context, sessionCost: cost, sessionCurrency: currency, slot: "compact", appendRateBandText: true },
+    t,
+    locale,
+  );
+  const statusCostLabel = sessionCostReadout.text;
+  const turnCostTooltip = turnCostReadout.tooltip;
+  const sessionCostTooltip = sessionCostReadout.tooltip;
   const balanceLabel = balance?.available && balance.display ? balance.display : "-";
   const balanceTitle = balance?.available
     ? (balance.detail
@@ -427,7 +417,7 @@ export function StatusBar({
       <Tooltip label={turnCostTooltip} className="statusbar__metric statusbar__metric--turn-cost">
         <span className="stat statusbar__turn-cost">
           <MetricLabel style={metricLabelStyle} icon={<CircleDollarSign size={12} />} label={t("status.turnCostLabel")} />
-          <b>{turnCostLabel}</b>
+          <b className={turnCostReadout.isEmpty ? "stat__value--empty" : undefined}>{turnCostLabel}</b>
         </span>
       </Tooltip>
     ),
@@ -498,7 +488,7 @@ export function StatusBar({
       <Tooltip label={sessionCostTooltip} className="statusbar__metric statusbar__metric--cost">
         <span className="stat statusbar__cost">
           <MetricLabel style={metricLabelStyle} icon={<CircleDollarSign size={12} />} label={t("status.costLabel")} />
-          <b>{statusCostLabel}</b>
+          <b className={sessionCostReadout.isEmpty ? "stat__value--empty" : undefined}>{statusCostLabel}</b>
         </span>
       </Tooltip>
     ),
