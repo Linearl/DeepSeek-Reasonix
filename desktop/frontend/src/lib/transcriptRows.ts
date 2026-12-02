@@ -13,7 +13,7 @@ import { isBatchedReadOnlyTool, isSteerNoticeText, type ExtensionItem, type Item
 import { appendTurnActionCopyText } from "./turnActionCopy";
 // 任务 1155：回合尾部统计复用输入框状态行的同一计数库（同库同口径，勿另算）。
 import { turnTally, turnTailInfo, type TurnTailInfo, type TurnTally } from "./turnToolTally";
-import { toolGroupKind, type ToolGroupKind } from "../components/ToolGroup";
+import { toolGroupKind, type ToolGroupKind } from "./toolGroupKind";
 import type { SessionExperience } from "./sessionExperience";
 import type { ProcessFoldPreference } from "./processFoldPreference";
 import type { ResolvedReasoningDisplayMode } from "./reasoningDisplayPreference";

@@ -1,7 +1,7 @@
 // Run: tsx src/__tests__/tool-subject.test.ts
 
 import { subjectOf } from "../lib/tools";
-import { toolGroupKind } from "../components/ToolGroup";
+import { toolGroupKind } from "../lib/toolGroupKind";
 import { historyMessagesToItems, isBatchedReadOnlyTool, isReadOnlyTool } from "../lib/useController";
 import type { HistoryMessage } from "../lib/types";
 
