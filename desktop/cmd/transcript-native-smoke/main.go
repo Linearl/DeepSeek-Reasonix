@@ -61,7 +61,7 @@ func init() {
 
 func main() {
 	url := flag.String("url", "http://127.0.0.1:4173/?mock=bench&bench=1", "built Reasonix bench URL")
-	scriptPath := flag.String("script", "transcript_native_smoke_contract.js", "shared JavaScript assertion contract")
+	scriptPath := flag.String("script", "cmd/transcript-native-smoke/transcript_native_smoke_contract.js", "shared JavaScript assertion contract")
 	resultPath := flag.String("result-file", "", "optional result file for app-bundle launchers")
 	flag.Parse()
 	if runtime.GOOS == "darwin" &&

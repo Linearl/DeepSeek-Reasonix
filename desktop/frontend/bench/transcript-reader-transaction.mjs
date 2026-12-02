@@ -404,7 +404,7 @@ async function runNativeMeasurementCommit(browser, label) {
   const page = await browser.newPage({ viewport: { width: 1200, height: 800 } });
   try {
     await page.goto(url, { waitUntil: "domcontentloaded" });
-    await page.addScriptTag({ path: path.join(frontendDir, "..", "transcript_native_smoke_contract.js") });
+    await page.addScriptTag({ path: path.join(frontendDir, "..", "cmd", "transcript-native-smoke", "transcript_native_smoke_contract.js") });
     await page.waitForFunction(() => window.__reasonixNativeTranscriptSmokeState?.phase === "ready",
       undefined, { timeout: 90_000 });
     await page.evaluate(() => {

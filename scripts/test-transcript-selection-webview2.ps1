@@ -87,7 +87,7 @@ try {
             -ArgumentList @(
                 "run", "-tags", "reasonix_transcript_smoke", "./cmd/transcript-selection-smoke",
                 "-url", "`"$url`"",
-                "-script", "transcript_selection_smoke_contract.js",
+                "-script", "cmd/transcript-selection-smoke/transcript_selection_smoke_contract.js",
                 "-artifacts", "`"$artifactRoot`"",
                 "-result-file", "`"$resultPath`"",
                 "-iterations", "$Iterations",

@@ -3,6 +3,9 @@ package transcriptsmoke
 import (
 	"image"
 	"image/color"
+	"os"
+	"path/filepath"
+	"strings"
 	"testing"
 )
 
@@ -71,5 +74,50 @@ func paint(target *image.RGBA, bounds image.Rectangle) {
 		for x := bounds.Min.X; x < bounds.Max.X; x++ {
 			target.SetRGBA(x, y, color.RGBA{R: 255, A: 255})
 		}
+	}
+}
+
+// TestSmokeContractLocations pins the relocated smoke contract JS paths under
+// desktop/cmd/<tool>/ (tl1941) so neither the files nor the default CLI flags
+// drift back to loose desktop/ root files.
+func TestSmokeContractLocations(t *testing.T) {
+	desktopRoot := filepath.Join("..", "..")
+	cases := []struct {
+		name     string
+		cmdDir   string
+		fileName string
+	}{
+		{"native", "transcript-native-smoke", "transcript_native_smoke_contract.js"},
+		{"selection", "transcript-selection-smoke", "transcript_selection_smoke_contract.js"},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			relTarget := filepath.ToSlash(filepath.Join("cmd", tc.cmdDir, tc.fileName))
+			targetPath := filepath.Join(desktopRoot, "cmd", tc.cmdDir, tc.fileName)
+			info, err := os.Stat(targetPath)
+			if err != nil {
+				t.Fatalf("expected smoke contract at %s: %v", targetPath, err)
+			}
+			if info.Size() == 0 {
+				t.Fatalf("smoke contract at %s is empty", targetPath)
+			}
+
+			staleRootPath := filepath.Join(desktopRoot, tc.fileName)
+			if _, err := os.Stat(staleRootPath); err == nil {
+				t.Fatalf("stale root smoke contract still exists at %s", staleRootPath)
+			} else if !os.IsNotExist(err) {
+				t.Fatalf("stat stale root smoke contract %s: %v", staleRootPath, err)
+			}
+
+			mainPath := filepath.Join(desktopRoot, "cmd", tc.cmdDir, "main.go")
+			src, err := os.ReadFile(mainPath)
+			if err != nil {
+				t.Fatalf("read %s: %v", mainPath, err)
+			}
+			wantFlag := `flag.String("script", "` + relTarget + `"`
+			if !strings.Contains(string(src), wantFlag) {
+				t.Fatalf("%s default -script flag does not reference %s", mainPath, relTarget)
+			}
+		})
 	}
 }
