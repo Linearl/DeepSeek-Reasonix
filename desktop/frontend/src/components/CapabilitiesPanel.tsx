@@ -6,6 +6,7 @@ import { asArray } from "../lib/array";
 import { app } from "../lib/bridge";
 import { activeWorkBusyNoticeText, installMCPServer } from "../lib/capabilityMutations";
 import { useT } from "../lib/i18n";
+import { formatModelRefFull } from "../lib/modelRefLabel";
 import { mcpServerLifecycleActions, mcpServerRetryableFromAvailableList } from "../lib/mcpServerLifecycle";
 import { mcpSessionStateLabel, mcpSettingsSearchText } from "../lib/mcpSessionStatus";
 import { canUseNativeMCPOAuth } from "../lib/mcpOAuthEligibility";
@@ -2199,7 +2200,7 @@ function PluginAgentList({ agents }: { agents: PluginAgentView[] }) {
 					<div className="cap-plugin-capability__item" key={`${agent.name}-${agent.path || ""}`}>
 						<div className="cap-plugin-capability__line">
 							<span className="cap-plugin-capability__name">{agent.invocation || agent.name}</span>
-							{agent.model && <span className="cap-source-badge">{agent.model}</span>}
+								{agent.model && <span className="cap-source-badge">{formatModelRefFull(agent.model)}</span>}
 						</div>
 						<div className="cap-plugin-capability__desc">{agent.description || t("caps.pluginNoDescription")}</div>
 					</div>

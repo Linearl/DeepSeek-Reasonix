@@ -7,6 +7,8 @@ import { CodeViewer } from "./CodeViewer";
 import { DiffView } from "./DiffView";
 import { useT } from "../lib/i18n";
 import { formatCompactDurationMs, formatDurationLabel, formatRelativeAgeLabel } from "../lib/durationFormat";
+import { formatDurationLabel, formatRelativeAgeLabel } from "../lib/durationFormat";
+import { formatModelRefFull } from "../lib/modelRefLabel";
 import { diffsFor, languageForToolArgs, shellCommandOf, streamingToolSubject, subjectOf, summarize, summarizeFileDiff } from "../lib/tools";
 import { capabilityInspectSchema } from "../lib/capabilityInspect";
 import { useShellExpand } from "../lib/shellExpand";
@@ -239,7 +241,7 @@ export const ToolCard = memo(function ToolCard({ item, subcalls, tabId, displayN
   const askPending = item.name === "ask" && item.status === "running";
   const profileText =
     isSubagent && item.profile
-      ? [item.profile.model, item.profile.effort ? `effort ${item.profile.effort}` : ""].filter(Boolean).join(" · ")
+      ? [item.profile.model ? formatModelRefFull(item.profile.model) : "", item.profile.effort ? `effort ${item.profile.effort}` : ""].filter(Boolean).join(" · ")
       : "";
 
   // One 1s ticker per live card feeds both the sub-agent chip and the plain

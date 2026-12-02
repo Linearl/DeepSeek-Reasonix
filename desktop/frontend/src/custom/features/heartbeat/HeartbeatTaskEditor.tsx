@@ -4,6 +4,7 @@ import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react
 import { Check, ChevronsUpDown, CirclePause, Play, Trash2, X } from "lucide-react";
 import { Tooltip } from "../../../components/Tooltip";
 import { app } from "../../../lib/bridge";
+import { formatModelNameOnly } from "../../../lib/modelRefLabel";
 import { providerDisplayLabel } from "../../../lib/providerLabel";
 import type { WorkspaceView } from "../../../lib/types";
 import { CycleEditor } from "./HeartbeatCycleEditor";
@@ -469,7 +470,11 @@ export function TaskEditor({
               onChange={(e) => set("model", e.target.value)}
             >
               <option value="">{t("heartbeat.modelPlaceholder")}</option>
-              {modelOptions.map((model) => <option key={model} value={model}>{model}</option>)}
+              {modelOptions.map((model) => (
+                <option key={model} value={model}>
+                  {formatModelNameOnly(draft.provider ? `${draft.provider}/${model}` : model)}
+                </option>
+              ))}
             </select>
           ) : (
             <input

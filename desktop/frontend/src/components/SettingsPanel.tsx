@@ -6,7 +6,8 @@ import { providerProtocolLabel, providerProtocolChoices } from "../lib/providerP
 import { providerSupportsServerWebSearch } from "../lib/providerSearch";
 import { providerDefaultLabel, providerDisplayLabel } from "../lib/providerLabel";
 import { labFlagEnabled } from "../lib/labFlags";
-import { formatBytes } from "../lib/format";
+import { formatBytes, formatTokens } from "../lib/format";
+import { formatModelCompactTrigger, formatModelNameOnly, formatModelRefFull, parseModelRef } from "../lib/modelRefLabel";
 import { CopyButton } from "./CopyButton";
 import { reportFrontendLog } from "../lib/frontendLog";
 
@@ -4799,10 +4800,10 @@ export function ModelsSection({ s, busy, apply, backgroundApply, subtab, onboard
                   disabled={busy} ariaLabel={t("settings.webSearchModel")} autoOptionLabel={t("common.auto")}
                   onPick={(ref) => void apply(() => saveModelSettings(s, {kind: "preference", field: "search", ref: ref}))} />
                 {(s.webSearchModelStatus === "invalid" || Boolean(s.webSearchModel && s.webSearchModel !== "auto" && !(s.webSearchModels ?? []).includes(s.webSearchModel))) && <p role="status" className="web-search-assignment-hint">{t("settings.webSearchModelUnavailable")} {s.webSearchModelReason}</p>}
-                {s.webSearchModelOverridden && <p className="web-search-assignment-hint">{t("settings.webSearchModelOverride", { model: s.effectiveWebSearchModel || t("common.auto") })}</p>}
+                {s.webSearchModelOverridden && <p className="web-search-assignment-hint">{t("settings.webSearchModelOverride", { model: s.effectiveWebSearchModel ? formatModelRefFull(s.effectiveWebSearchModel) : t("common.auto") })}</p>}
                 {(s.webSearchModels ?? []).length === 0 && <p className="web-search-assignment-hint">{t("settings.webSearchModelEmpty")} {onOpenProviders && <button type="button" className="btn btn--secondary btn--small" onClick={onOpenProviders}>{t("settings.webSearchModelConnections")}</button>}</p>}
               </div>
-              <span className="model-assignment-connection">{!s.webSearchModel || s.webSearchModel === "auto" ? t("settings.webSearchModelAutomatic") : providerViewLabel(s.providers.find(p => p.name === s.webSearchModel?.split("/")[0]), s.webSearchModel.split("/")[0])}</span>
+              <span className="model-assignment-connection">{!s.webSearchModel || s.webSearchModel === "auto" ? t("settings.webSearchModelAutomatic") : (() => { const provider = parseModelRef(s.webSearchModel).provider; return providerViewLabel(s.providers.find(p => p.name === provider), provider); })()}</span>
             </SettingsField>
 
             {/* Task 242: the fallback target — shown only while the switch is on. */}
@@ -5100,19 +5101,6 @@ export function ModelPicker({
   const autoLabel = autoOptionLabel;
   const autoHint = autoOptionHint;
   const selected = refs.includes(value) ? modelOptionFromRef(value, s) : null;
-  const selectedLabel = value === "auto" && autoLabel
-    ? autoLabel
-    : value === "" && emptyLabel
-    ? emptyLabel
-    : selected?.model || value || t("common.none");
-  const selectedMeta = value === "auto" && autoLabel
-    ? autoHint || ""
-    : value === "" && emptyLabel
-    ? emptyMeta || ""
-    : selected
-    ? modelOptionMeta(selected, t)
-    : t("settings.noModelsConfigured");
-
   const groups = useMemo(() => {
     const providerOrder: string[] = [];
     const providerSeen = new Set<string>();
@@ -5126,8 +5114,7 @@ export function ModelPicker({
     }
     const options = refs
       .map((ref) => modelOptionFromRef(ref, s))
-      .filter((opt): opt is ModelPickerOption => Boolean(opt))
-;
+      .filter((opt): opt is ModelPickerOption => Boolean(opt));
     for (const opt of options) {
       const groupID = modelOptionGroupID(opt);
       if (!providerSeen.has(groupID)) {
@@ -5150,6 +5137,32 @@ export function ModelPicker({
       .filter((group) => group.options.length > 0);
   }, [refs, s, t]);
 
+  const pickerCatalog = useMemo(
+    () => groups.flatMap((group) => group.options.map((opt) => ({
+      ref: opt.ref,
+      provider: opt.provider,
+      providerLabel: group.label,
+      model: opt.model,
+    }))),
+    [groups],
+  );
+  const selectedLabel = value === "auto" && autoLabel
+    ? autoLabel
+    : value === "" && emptyLabel
+    ? emptyLabel
+    : selected
+    ? formatModelCompactTrigger(selected.ref, { catalog: pickerCatalog })
+    : value
+    ? formatModelCompactTrigger(value, { catalog: pickerCatalog })
+    : t("common.none");
+  const selectedMeta = value === "auto" && autoLabel
+    ? autoHint || ""
+    : value === "" && emptyLabel
+    ? emptyMeta || ""
+    : selected
+    ? modelOptionMeta(selected, t)
+    : t("settings.noModelsConfigured");
+
   return (
     <div className="settings-model-picker">
       <SettingsSelect
@@ -5164,13 +5177,16 @@ export function ModelPicker({
         options={[
           ...(emptyLabel ? [{ value: "", label: emptyLabel, hint: emptyHint }] : []),
           ...(autoLabel ? [{ value: "auto", label: autoLabel, hint: autoHint }] : []),
-          ...groups.flatMap(group => group.options.map(opt => ({
-            value: opt.ref,
-            label: opt.model,
-            group: group.groupID,
-            groupLabel: group.requiresKey && !group.keySet ? `${group.label} · ${t("settings.noKey")}` : group.label,
-            searchText: `${opt.ref} ${modelProviderLabel(opt.provider, opt.providerView, t)}`,
-          }))),
+          ...groups.flatMap(group => group.options.map(opt => {
+            const displayLabel = formatModelNameOnly(opt.ref);
+            return {
+              value: opt.ref,
+              label: displayLabel,
+              group: group.groupID,
+              groupLabel: group.requiresKey && !group.keySet ? `${group.label} · ${t("settings.noKey")}` : group.label,
+              searchText: `${opt.ref} ${displayLabel} ${modelProviderLabel(opt.provider, opt.providerView, t)}`,
+            };
+          })),
         ]}
       />
     </div>
@@ -5179,12 +5195,11 @@ export function ModelPicker({
 
 function modelOptionFromRef(ref: string, s: SettingsView): ModelPickerOption | null {
   if (!ref) return null;
-  const [provider, ...modelParts] = ref.split("/");
-  const model = modelParts.join("/") || ref;
+  const { provider, model } = parseModelRef(ref);
   return {
     ref,
     provider,
-    model,
+    model: model || ref,
     providerView: s.providers.find((p) => p.name === provider),
   };
 }
@@ -6622,6 +6637,7 @@ function parseBotListInput(value: string): string[] {
 const ProviderModelDialog = lazy(() => import("./ProviderModelDialog"));
 
 export const ProviderEditorModelPicker = memo(function ProviderEditorModelPicker({
+  providerName,
   actions,
   candidates,
   selectedModels,
@@ -6638,6 +6654,7 @@ export const ProviderEditorModelPicker = memo(function ProviderEditorModelPicker
   onSelectAll,
   onClear,
 }: {
+  providerName?: string;
   actions?: ReactNode;
   candidates: string[];
   selectedModels: string[];
@@ -6718,16 +6735,18 @@ export const ProviderEditorModelPicker = memo(function ProviderEditorModelPicker
           const meta = modelCapabilityForModel(modelCapabilities, model);
           const videoState = videoInputState(videoInputModeForModel(videoModes, model), meta);
           const audioState = audioInputState(audioInputModeForModel(audioModes, model), meta);
+          const modelDisplay = formatModelNameOnly(providerName ? `${providerName}/${model}` : model);
+          const resolvedContextWindow = Number(contextWindows[model]) || inheritedContextWindow;
           return (
             <div className="provider-model-draft__option" key={model} role="listitem">
-              <label className="provider-model-draft__model">
+              <label className="provider-model-draft__model" title={modelDisplay !== model ? model : undefined}>
                 <input
                   type="checkbox"
                   checked={enabled}
                   disabled={disabled}
                   onChange={() => onToggleModel(model)}
                 />
-                <span>{model}</span>
+                <span>{modelDisplay}</span>
               </label>
               <div className="provider-model-draft__capabilities" aria-label={t("settings.modelCapabilitiesAria", { model })}>
                 {capability === "supported" && <span>{t("settings.visionModel")}</span>}
@@ -6740,7 +6759,7 @@ export const ProviderEditorModelPicker = memo(function ProviderEditorModelPicker
                   </span>
                 )}
               </div>
-              <span className="provider-context-badge">{Number(contextWindows[model]) || inheritedContextWindow ? new Intl.NumberFormat("en", {notation:"compact",maximumFractionDigits:1}).format(Number(contextWindows[model]) || inheritedContextWindow!) : t("settings.models.inherit")}</span>
+              <span className="provider-context-badge">{resolvedContextWindow ? formatTokens(resolvedContextWindow) : t("settings.models.inherit")}</span>
               <button type="button" className="btn provider-icon-action" title={t("settings.models.options")} aria-label={`${t("settings.models.options")}: ${model}`} aria-haspopup="dialog" disabled={disabled || !onEditModel} onClick={()=>onEditModel?.(model)}><SlidersHorizontal size={17}/></button>
             </div>
           );
@@ -7346,6 +7365,7 @@ export function ProviderEditor({
         capability={modelCapabilities.find(item=>item.model === modelDialog)} busy={busy || fetchingModels}
         onClose={()=>setModelDialog(null)} onApply={applyModelDetails} onDelete={deleteModel}/></Suspense>}
       <ProviderEditorModelPicker
+        providerName={modelProvider.name}
         actions={<>
         <button type="button" className="btn provider-icon-action" title={t("settings.fetchModels")} aria-label={t(fetchingModels ? "settings.fetchingModels" : "settings.fetchModels")} disabled={busy || fetchingModels || !canFetch || extraBodyInvalid} onClick={() => void fetchModels()}>{fetchingModels ? <Loader2 size={17} /> : <RefreshCw size={17} />}</button>
         <button className="btn btn--secondary btn--small" disabled={busy || fetchingModels} onClick={() => setModelDialog("")}>{t("settings.models.add")}</button>

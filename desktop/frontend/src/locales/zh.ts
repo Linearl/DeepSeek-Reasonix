@@ -148,6 +148,7 @@ export const zh: Record<DictKey, string> = {
   "common.collapse": "收起",
   "common.none": "无",
   "common.auto": "自动",
+  "common.default": "默认",
   "common.busyHint": "请先完成或停止当前回合",
   "common.loading": "加载中…",
   "composer.readOnlyChannel": "渠道会话只读",

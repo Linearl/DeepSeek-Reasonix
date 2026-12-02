@@ -155,6 +155,7 @@ export const en = {
   "common.collapse": "Collapse",
   "common.none": "none",
   "common.auto": "auto",
+  "common.default": "Default",
   "common.busyHint": "Finish or stop the current turn first",
   "common.loading": "Loading…",
   "composer.readOnlyChannel": "Channel conversation is read-only",

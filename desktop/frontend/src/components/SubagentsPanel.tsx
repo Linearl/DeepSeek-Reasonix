@@ -13,6 +13,7 @@ import { InlineConfirmButton } from "./InlineConfirmButton";
 import { CopyButton } from "./CopyButton";
 import { allRefs, EFFORT_PRESETS, ModelPicker, toRef } from "./SettingsPanel";
 import { foldEffortCurrent, foldEffortMenu } from "../lib/effortTiers";
+import { formatModelNameOnly, formatModelRefFull } from "../lib/modelRefLabel";
 import { Tooltip } from "./Tooltip";
 
 const NAME_PATTERN = /^[a-zA-Z0-9][a-zA-Z0-9._-]{0,63}$/;
@@ -50,11 +51,6 @@ function builtinDescription(name: string, fallback: string, t: ReturnType<typeof
     default:
       return fallback;
   }
-}
-
-function shortModelRef(ref: string): string {
-  const parts = ref.split("/");
-  return parts[parts.length - 1] || ref;
 }
 
 // SubagentsSettingsPage is a self-contained subagent-profile management page
@@ -325,7 +321,7 @@ function BuiltinSubagentRow({
 }) {
   const t = useT();
   const toolsLabel = toolsSummaryLabel(skill.allowedTools, t);
-  const inheritedModel = shortModelRef(toRef(s.subagentModel || s.defaultModel, s)) || t("common.auto");
+  const inheritedModel = formatModelNameOnly(toRef(s.subagentModel || s.defaultModel, s)) || t("common.auto");
   const inheritedEffort = s.subagentEffort || t("common.auto");
   const overridden = Boolean(skill.configuredModel || skill.configuredEffort);
   return (
@@ -417,7 +413,7 @@ function CustomSubagentRow({
             <span className="cap-skill-card__command">/{skill.name}</span>
             <span className="cap-skill-card__badges">
               <span className={`cap-skill-badge cap-skill-badge--${skill.scope}`}>{subagentScopeLabel(skill.scope, t)}</span>
-              {skill.model && <span className="cap-skill-badge">{skill.model}</span>}
+              {skill.model && <span className="cap-skill-badge">{formatModelRefFull(skill.model)}</span>}
               <Tooltip label={(skill.allowedTools ?? []).join(", ") || t("subagents.allTools")}>
                 <span className="cap-skill-badge">{toolsLabel}</span>
               </Tooltip>
