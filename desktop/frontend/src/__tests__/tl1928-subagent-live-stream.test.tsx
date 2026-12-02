@@ -144,18 +144,18 @@ process.stdout.write("1. Reducer: per-turn live buffers, turn reset, and TPS coe
 {
   let s = dispatch(initialState, [
     { kind: "tool_dispatch", tool: { id: "sub-1", name: "task", args: "{}", readOnly: true } },
-    { kind: "tool_progress", tool: { id: "sub-1", name: SUBAGENT_PROGRESS_STATUS, output: "reasoning", tokensPerSec: 45, subagentRef: "sa_1928" } },
-    { kind: "tool_progress", tool: { id: "sub-1", name: SUBAGENT_PROGRESS_REASONING, output: "先查主页" } },
-    { kind: "tool_progress", tool: { id: "sub-1", name: SUBAGENT_PROGRESS_REASONING, output: "再看目录" } },
+    { kind: "tool_progress", tool: { id: "sub-1", name: SUBAGENT_PROGRESS_STATUS, output: "reasoning", readOnly: true, tokensPerSec: 45, subagentRef: "sa_1928" } },
+    { kind: "tool_progress", tool: { id: "sub-1", name: SUBAGENT_PROGRESS_REASONING, output: "先查主页", readOnly: true } },
+    { kind: "tool_progress", tool: { id: "sub-1", name: SUBAGENT_PROGRESS_REASONING, output: "再看目录", readOnly: true } },
   ]);
   let sp = toolById(s, "sub-1").subagentProgress!;
   eq(sp.liveReasoning, "先查主页再看目录", "turn 1 reasoning deltas accumulate in liveReasoning");
   eq(sp.tokensPerSec, 45, "tl1912 tokensPerSec preserved alongside liveReasoning deltas");
 
   s = dispatch(s, [
-    { kind: "tool_progress", tool: { id: "sub-1", name: SUBAGENT_PROGRESS_STATUS, output: "responding", tokensPerSec: 60 } },
-    { kind: "tool_progress", tool: { id: "sub-1", name: SUBAGENT_PROGRESS_TEXT, output: "仓库主页已抓到。" } },
-    { kind: "tool_progress", tool: { id: "sub-1", name: SUBAGENT_PROGRESS_TEXT, output: "接下来获取文件树。" } },
+    { kind: "tool_progress", tool: { id: "sub-1", name: SUBAGENT_PROGRESS_STATUS, output: "responding", readOnly: true, tokensPerSec: 60 } },
+    { kind: "tool_progress", tool: { id: "sub-1", name: SUBAGENT_PROGRESS_TEXT, output: "仓库主页已抓到。", readOnly: true } },
+    { kind: "tool_progress", tool: { id: "sub-1", name: SUBAGENT_PROGRESS_TEXT, output: "接下来获取文件树。", readOnly: true } },
   ]);
   sp = toolById(s, "sub-1").subagentProgress!;
   eq(sp.liveText, "仓库主页已抓到。接下来获取文件树。", "turn 1 text deltas accumulate in liveText");
@@ -175,7 +175,7 @@ process.stdout.write("1. Reducer: per-turn live buffers, turn reset, and TPS coe
   // Turn 2 starts: live buffers reset cleanly and liveTurnSeq increments, while
   // legacy cumulative `text` still retains history for SubagentPreview.
   s = dispatch(s, [
-    { kind: "tool_progress", tool: { id: "sub-1", name: SUBAGENT_PROGRESS_TEXT, output: "文件树已拿到。" } },
+    { kind: "tool_progress", tool: { id: "sub-1", name: SUBAGENT_PROGRESS_TEXT, output: "文件树已拿到。", readOnly: true } },
   ]);
   sp = toolById(s, "sub-1").subagentProgress!;
   eq(sp.liveText, "文件树已拿到。", "turn 2 text delta resets liveText without turn 1 bleed");
@@ -186,7 +186,7 @@ process.stdout.write("1. Reducer: per-turn live buffers, turn reset, and TPS coe
 
   // Reasoning after text (without an intervening tool) also starts a new turn.
   s = dispatch(s, [
-    { kind: "tool_progress", tool: { id: "sub-1", name: SUBAGENT_PROGRESS_REASONING, output: "第三轮思考" } },
+    { kind: "tool_progress", tool: { id: "sub-1", name: SUBAGENT_PROGRESS_REASONING, output: "第三轮思考", readOnly: true } },
   ]);
   sp = toolById(s, "sub-1").subagentProgress!;
   eq(sp.liveReasoning, "第三轮思考", "reasoning after text resets per-turn buffer for new turn");
@@ -195,7 +195,7 @@ process.stdout.write("1. Reducer: per-turn live buffers, turn reset, and TPS coe
 
   // Terminal clears live buffers.
   s = dispatch(s, [
-    { kind: "tool_progress", tool: { id: "sub-1", name: SUBAGENT_PROGRESS_STATUS, output: "completed", durationMs: 2500 } },
+    { kind: "tool_progress", tool: { id: "sub-1", name: SUBAGENT_PROGRESS_STATUS, output: "completed", readOnly: true, durationMs: 2500 } },
   ]);
   sp = toolById(s, "sub-1").subagentProgress!;
   eq(sp.liveReasoning, undefined, "terminal status clears liveReasoning");
