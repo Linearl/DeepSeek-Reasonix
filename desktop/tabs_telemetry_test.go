@@ -177,6 +177,100 @@ func TestRuntimeWalletHintDoesNotPersistTelemetry(t *testing.T) {
 	}
 }
 
+// tl1922 (Cost-B): Sources must be projected from CostLedger.EntriesBySource()
+// so display currency switches and runtime wallet hints rebind per-source totals
+// alongside the session total, store ISO currency codes (not symbols), and
+// never float-sum mixed currencies.
+func TestSourcesRebindFromLedgerOnDisplayCurrencyAndWalletHint(t *testing.T) {
+	tab := &WorkspaceTab{}
+	tab.recordUsage(event.Event{
+		ModelRef:    "deepseek/deepseek-v4-flash",
+		UsageSource: event.UsageSourceExecutor,
+		Usage:       &provider.Usage{PromptTokens: 1_000_000, TotalTokens: 1_000_000},
+		Pricing:     &provider.Pricing{CacheHit: 0.014, Input: 0.44, Output: 1.32, Currency: "USD"},
+	})
+	tab.recordUsage(event.Event{
+		ModelRef:    "deepseek/deepseek-v4-flash",
+		UsageSource: event.UsageSourceSubagent,
+		Usage:       &provider.Usage{PromptTokens: 500_000, TotalTokens: 500_000},
+		Pricing:     &provider.Pricing{CacheHit: 0.014, Input: 0.44, Output: 1.32, Currency: "USD"},
+	})
+
+	persisted := tab.telemetrySnapshot().Usage
+	execSrc := persisted.Sources[event.UsageSourceExecutor]
+	subSrc := persisted.Sources[event.UsageSourceSubagent]
+	if execSrc.SessionCurrency != "USD" || subSrc.SessionCurrency != "USD" {
+		t.Fatalf("persisted source currencies must be ISO USD, got exec=%q sub=%q", execSrc.SessionCurrency, subSrc.SessionCurrency)
+	}
+	if execSrc.CostQuote == nil || subSrc.CostQuote == nil {
+		t.Fatalf("persisted sources missing CostQuote: exec=%+v sub=%+v", execSrc, subSrc)
+	}
+	if diff := (execSrc.SessionCost + subSrc.SessionCost) - persisted.SessionCost; diff < -1e-9 || diff > 1e-9 {
+		t.Fatalf("persisted source sum (%f + %f) != total (%f)", execSrc.SessionCost, subSrc.SessionCost, persisted.SessionCost)
+	}
+
+	// Runtime wallet hint to CNY: display copy rebinds BOTH total and Sources;
+	// persisted snapshot stays on original USD.
+	if !tab.selectRuntimeDisplayCurrency("CNY") {
+		t.Fatal("runtime wallet hint rejected")
+	}
+	displayed := tab.displayTelemetrySnapshot().Usage
+	dExec := displayed.Sources[event.UsageSourceExecutor]
+	dSub := displayed.Sources[event.UsageSourceSubagent]
+	if dExec.SessionCurrency != "CNY" || dSub.SessionCurrency != "CNY" {
+		t.Fatalf("runtime display source currencies must rebind to ISO CNY, got exec=%q sub=%q", dExec.SessionCurrency, dSub.SessionCurrency)
+	}
+	if diff := (dExec.SessionCost + dSub.SessionCost) - displayed.SessionCost; diff < -1e-9 || diff > 1e-9 {
+		t.Fatalf("runtime display source sum (%f + %f) != total (%f)", dExec.SessionCost, dSub.SessionCost, displayed.SessionCost)
+	}
+	afterHintPersisted := tab.telemetrySnapshot().Usage
+	if afterHintPersisted.Sources[event.UsageSourceExecutor].SessionCurrency != "USD" {
+		t.Fatalf("runtime hint mutated persisted source currency: %+v", afterHintPersisted.Sources[event.UsageSourceExecutor])
+	}
+
+	// Explicit display currency switch rebinds persisted Sources too.
+	if !tab.selectDisplayCurrency("CNY") {
+		t.Fatal("explicit display currency switch rejected")
+	}
+	switched := tab.telemetrySnapshot().Usage
+	sExec := switched.Sources[event.UsageSourceExecutor]
+	sSub := switched.Sources[event.UsageSourceSubagent]
+	if sExec.SessionCurrency != "CNY" || sSub.SessionCurrency != "CNY" {
+		t.Fatalf("explicit switch source currencies = %q/%q, want CNY/CNY", sExec.SessionCurrency, sSub.SessionCurrency)
+	}
+	if diff := (sExec.SessionCost + sSub.SessionCost) - switched.SessionCost; diff < -1e-9 || diff > 1e-9 {
+		t.Fatalf("explicit switch source sum (%f + %f) != total (%f)", sExec.SessionCost, sSub.SessionCost, switched.SessionCost)
+	}
+}
+
+func TestSourcesMixedCurrencyDoesNotSumAcrossCurrencies(t *testing.T) {
+	tab := &WorkspaceTab{}
+	tab.recordUsage(event.Event{
+		ModelRef:    "custom/usd-model",
+		UsageSource: event.UsageSourceExecutor,
+		Usage:       &provider.Usage{PromptTokens: 1_000_000, TotalTokens: 1_000_000},
+		Pricing:     &provider.Pricing{Input: 1.5, Currency: "USD"},
+	})
+	tab.recordUsage(event.Event{
+		ModelRef:    "custom/cny-model",
+		UsageSource: event.UsageSourceExecutor,
+		Usage:       &provider.Usage{PromptTokens: 1_000_000, TotalTokens: 1_000_000},
+		Pricing:     &provider.Pricing{Input: 2.0, Currency: "CNY"},
+	})
+
+	got := tab.telemetrySnapshot().Usage
+	execSrc := got.Sources[event.UsageSourceExecutor]
+	if execSrc.SessionCost != 0 || execSrc.SessionCurrency != "" {
+		t.Fatalf("mixed-currency source must not float-sum scalar: cost=%f currency=%q", execSrc.SessionCost, execSrc.SessionCurrency)
+	}
+	if execSrc.CostQuote == nil || execSrc.CostQuote.DisplayStatus != billing.DisplayStatusBucketed {
+		t.Fatalf("mixed-currency source quote = %+v, want bucketed", execSrc.CostQuote)
+	}
+	if len(execSrc.CostQuote.OriginalTotals) != 2 {
+		t.Fatalf("mixed-currency source originalTotals = %+v, want 2 currency buckets", execSrc.CostQuote.OriginalTotals)
+	}
+}
+
 func TestWorkspaceTabRepricesCacheWritesWithoutLosingBillingTier(t *testing.T) {
 	tab := &WorkspaceTab{}
 	tab.recordUsage(event.Event{

@@ -138,38 +138,38 @@ const panelCostValue = () =>
 const statusCostValue = () =>
   document.querySelector<HTMLElement>("[data-statusbar-item='cost'] b")?.textContent ?? "";
 
-// ── ① quote 权威路径：同 props → 两面同值；RPC 过期 $9.99 不泄漏 ──
+// ── ① quote 权威路径（真实生产形态 estimated: true）：同 props → 两面同值；RPC 过期 $9.99 不泄漏 ──
 const quote125 = {
   original: { amount: "1.25", currency: "USD" },
   selected: { amount: "1.25", currency: "USD" },
-  estimated: false,
+  estimated: true,
   costComplete: true,
   displayComplete: true,
   complete: true,
   displayStatus: "matched",
   aggregateMode: "single_currency",
 };
-await mountBoth({ context: { used: 100, window: 1000, sessionTokens: 0, sessionCostQuote: quote125, sessionCostComplete: true } });
+await mountBoth({ context: { used: 100, window: 1000, sessionTokens: 0, estimated: false, sessionCostQuote: quote125, sessionCostComplete: true } });
 const panel1 = panelCostValue();
 const status1 = statusCostValue();
-ok(panel1 === "$1.25", `panel session cost reads the props quote (${panel1})`);
-ok(status1 === "$1.25", `status bar chip reads the same props quote (${status1})`);
+ok(panel1 === "≈$1.25", `panel session cost reads the props quote with ≈ (${panel1})`);
+ok(status1 === "≈$1.25", `status bar chip reads the same props quote with ≈ (${status1})`);
 ok(panel1 === status1, "same screen, same readout: panel and status bar agree");
 ok(!panel1.includes("9.99") && !status1.includes("9.99"), "the stale self-fetched snapshot cost ($9.99) no longer leaks to either surface");
 ok(fetches.contextPanel > 0, "the panel still self-fetches info for the non-cost faces (sources/elapsed)");
 await unmountAll();
 
-// ── ② scalar 兜底路径：quote 缺席时两面同走 props 标量 ──
+// ── ② scalar 兜底路径：quote 缺席时两面同走 props 标量（Cost-A 本地价表估算一律带 ≈） ──
 await mountBoth({ context: { used: 100, window: 1000, sessionTokens: 0 }, sessionCost: 1.25, sessionCurrency: "USD" });
 const panel2 = panelCostValue();
 const status2 = statusCostValue();
-ok(panel2 === "$1.25", `panel scalar fallback reads the sessionCost prop (${panel2})`);
-ok(status2 === "$1.25", `status bar scalar fallback reads the same prop (${status2})`);
+ok(panel2 === "≈$1.25", `panel scalar fallback reads the sessionCost prop (${panel2})`);
+ok(status2 === "≈$1.25", `status bar scalar fallback reads the same prop (${status2})`);
 ok(panel2 === status2, "scalar path keeps the two surfaces on one value");
 ok(!panel2.includes("9.99"), "stale snapshot cost stays out of the scalar path too");
 await unmountAll();
 
-// ── ③ ≈ 标记同源：context.estimated=true → 两面同挂 ≈ ──
+// ── ③ ≈ 标记同源：context.estimated=true → 两面同挂单 ≈（不叠 ≈≈） ──
 await mountBoth({ context: { used: 100, window: 1000, sessionTokens: 0, estimated: true }, sessionCost: 1.25, sessionCurrency: "USD" });
 const panel3 = panelCostValue();
 const status3 = statusCostValue();

@@ -168,3 +168,46 @@ func TestClearSessionCostThenNewUsageAccrues(t *testing.T) {
 		t.Fatalf("tokens must keep accruing across reset: %d", got.TotalTokens)
 	}
 }
+
+// tl1922 (Cost-A/B): resetZeroCostQuote preserves the session's active display
+// currency (e.g. USD stays $0.00 instead of hardcoding CNY) and keeps it across
+// idempotent re-resets while falling back to CNY when no currency was established.
+func TestClearSessionCostPreservesActiveCurrency(t *testing.T) {
+	app, tab, _ := newCostTrackingTab(t)
+	tab.recordUsage(event.Event{
+		Usage:       &provider.Usage{PromptTokens: 1_000_000, TotalTokens: 1_000_000},
+		Pricing:     &provider.Pricing{Input: 2, Currency: "USD"},
+		UsageSource: event.UsageSourceExecutor,
+	})
+	if err := app.ClearSessionCostForTab(tab.ID); err != nil {
+		t.Fatalf("reset USD session: %v", err)
+	}
+	got := tab.telemetrySnapshot().Usage
+	if got.SessionCostQuote == nil || got.SessionCostQuote.Selected == nil {
+		t.Fatalf("post-reset quote missing Selected: %+v", got.SessionCostQuote)
+	}
+	if got.SessionCostQuote.Selected.Currency != "USD" || got.SessionCostQuote.Selected.Amount != "0" {
+		t.Fatalf("post-reset USD quote = %+v, want 0 USD", got.SessionCostQuote.Selected)
+	}
+	if got.Sources[event.UsageSourceExecutor].CostQuote != nil {
+		t.Fatalf("post-reset source quote must be cleared: %+v", got.Sources[event.UsageSourceExecutor].CostQuote)
+	}
+	// Idempotent second reset preserves USD.
+	if err := app.ClearSessionCostForTab(tab.ID); err != nil {
+		t.Fatalf("second reset USD session: %v", err)
+	}
+	got2 := tab.telemetrySnapshot().Usage
+	if got2.SessionCostQuote == nil || got2.SessionCostQuote.Selected == nil || got2.SessionCostQuote.Selected.Currency != "USD" {
+		t.Fatalf("second reset drifted currency: %+v", got2.SessionCostQuote)
+	}
+
+	// Fresh session with no currency falls back to CNY.
+	app2, tab2, _ := newCostTrackingTab(t)
+	if err := app2.ClearSessionCostForTab(tab2.ID); err != nil {
+		t.Fatalf("reset fresh session: %v", err)
+	}
+	fresh := tab2.telemetrySnapshot().Usage
+	if fresh.SessionCostQuote == nil || fresh.SessionCostQuote.Selected == nil || fresh.SessionCostQuote.Selected.Currency != "CNY" {
+		t.Fatalf("fresh reset currency = %+v, want CNY default", fresh.SessionCostQuote)
+	}
+}

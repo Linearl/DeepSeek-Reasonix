@@ -981,6 +981,7 @@ export interface UsageSourceStats {
   sessionCost?: number;
   sessionCurrency?: string;
   sessionCostUsd?: number;
+  costQuote?: CostQuote;
 }
 
 export interface ReadFileRecord {

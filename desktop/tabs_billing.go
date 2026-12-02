@@ -81,6 +81,7 @@ func (t *WorkspaceTab) selectDisplayCurrency(display string) bool {
 	total := t.usageTelemetry.CostLedger.SelectDisplay(display)
 	t.usageTelemetry.SessionCostQuote = &total
 	t.usageTelemetry.SessionCostComplete = total.Complete
+	rebindSourcesFromLedger(&t.usageTelemetry, display)
 	if total.Selected == nil {
 		// tl1379: only true anomalies land here now; keep accrued amounts and
 		// let SessionCostComplete=false drive the「不可估算」rendering.
