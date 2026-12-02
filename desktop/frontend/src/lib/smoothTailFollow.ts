@@ -20,12 +20,37 @@ export const SMOOTH_FOLLOW_NEAR_BOTTOM_PX = 4;
 /** A scroll this close to the outstanding target settles the animation. */
 export const SMOOTH_FOLLOW_SETTLE_PX = 4;
 
+export type SmoothFollowTraceEvent = {
+  action:
+    | "smooth-start"
+    | "smooth-settled"
+    | "skipped-animating"
+    | "near-bottom-instant"
+    | "reduced-motion-instant"
+    | "interrupted";
+  scrollTop: number;
+  scrollHeight: number;
+  clientHeight: number;
+  floor: number;
+  target: number | null;
+};
+
 export class SmoothTailFollower {
   private target: number | null = null;
+  private readonly onTrace?: (event: SmoothFollowTraceEvent) => void;
+
+  constructor(options: { onTrace?: (event: SmoothFollowTraceEvent) => void } = {}) {
+    this.onTrace = options.onTrace;
+  }
 
   /** Whether a native smooth follow animation has an outstanding target. */
   get animating(): boolean {
     return this.target !== null;
+  }
+
+  /** tl1939: read-only visibility into the outstanding smooth target for tracing. */
+  get outstandingTarget(): number | null {
+    return this.target;
   }
 
   private static reducedMotion(): boolean {
@@ -44,8 +69,17 @@ export class SmoothTailFollower {
     const target = this.target;
     if (target === null) return;
     const top = element.scrollTop;
-    if (top >= Math.min(target, SmoothTailFollower.floorOf(element)) - SMOOTH_FOLLOW_SETTLE_PX) {
+    const floor = SmoothTailFollower.floorOf(element);
+    if (top >= Math.min(target, floor) - SMOOTH_FOLLOW_SETTLE_PX) {
       this.target = null;
+      this.onTrace?.({
+        action: "smooth-settled",
+        scrollTop: top,
+        scrollHeight: element.scrollHeight,
+        clientHeight: element.clientHeight,
+        floor,
+        target,
+      });
     }
   }
 
@@ -54,9 +88,19 @@ export class SmoothTailFollower {
    * unconditional gesture-entry calls stay byte-for-byte inert with the
    * switch off. */
   interrupt(element: HTMLElement): void {
-    if (this.target === null) return;
+    const cancelledTarget = this.target;
+    if (cancelledTarget === null) return;
     this.target = null;
-    element.scrollTo({ top: element.scrollTop, behavior: "instant" });
+    const top = element.scrollTop;
+    element.scrollTo({ top, behavior: "instant" });
+    this.onTrace?.({
+      action: "interrupted",
+      scrollTop: top,
+      scrollHeight: element.scrollHeight,
+      clientHeight: element.clientHeight,
+      floor: SmoothTailFollower.floorOf(element),
+      target: cancelledTarget,
+    });
   }
 
   /** Drop all state (surface generation change / unmount). */
@@ -72,15 +116,49 @@ export class SmoothTailFollower {
     const top = element.scrollTop;
     if (top >= floor || (!this.animating && floor - top <= SMOOTH_FOLLOW_NEAR_BOTTOM_PX)) {
       this.jump(element, floor);
+      this.onTrace?.({
+        action: "near-bottom-instant",
+        scrollTop: top,
+        scrollHeight: element.scrollHeight,
+        clientHeight: element.clientHeight,
+        floor,
+        target: floor,
+      });
       return;
     }
     if (SmoothTailFollower.reducedMotion()) {
       this.jump(element, floor);
+      this.onTrace?.({
+        action: "reduced-motion-instant",
+        scrollTop: top,
+        scrollHeight: element.scrollHeight,
+        clientHeight: element.clientHeight,
+        floor,
+        target: floor,
+      });
       return;
     }
-    if (this.animating) return;
+    if (this.animating) {
+      this.onTrace?.({
+        action: "skipped-animating",
+        scrollTop: top,
+        scrollHeight: element.scrollHeight,
+        clientHeight: element.clientHeight,
+        floor,
+        target: this.target,
+      });
+      return;
+    }
     this.target = floor;
     element.scrollTo({ top: floor, behavior: "smooth" });
+    this.onTrace?.({
+      action: "smooth-start",
+      scrollTop: top,
+      scrollHeight: element.scrollHeight,
+      clientHeight: element.clientHeight,
+      floor,
+      target: floor,
+    });
   }
 
   /** Position immediately; an in-flight animation is cancelled with a native

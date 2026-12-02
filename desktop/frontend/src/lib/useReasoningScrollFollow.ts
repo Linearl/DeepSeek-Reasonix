@@ -1,5 +1,6 @@
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { labFlagEnabled, onLabFlagsChange } from "./labFlags";
+import { createScrollBounceTracer, type ScrollBounceTracer } from "./scrollBounceTrace";
 import { SmoothTailFollower } from "./smoothTailFollow";
 
 /** Keeps a running reasoning pane at its own tail until the reader scrolls up.
@@ -15,14 +16,49 @@ export function useReasoningScrollFollow(
 ) {
   const elementRef = useRef<HTMLDivElement>(null);
   const followRef = useRef(true);
+  const tracerRef = useRef<ScrollBounceTracer | null>(null);
+  if (!tracerRef.current) tracerRef.current = createScrollBounceTracer();
   const followerRef = useRef<SmoothTailFollower | null>(null);
-  if (!followerRef.current) followerRef.current = new SmoothTailFollower();
+  if (!followerRef.current) {
+    const tracer = tracerRef.current;
+    followerRef.current = new SmoothTailFollower({
+      onTrace: (event) => {
+        if (event.action === "interrupted") return;
+        tracer.recordAutoFollow({
+          source: "reasoning.follower",
+          outcome: event.action === "skipped-animating" ? "smooth-follow-pending" : event.action,
+          owner: "reasoning-follow",
+          geometry: {
+            scrollTop: event.scrollTop,
+            scrollHeight: event.scrollHeight,
+            clientHeight: event.clientHeight,
+          },
+          smoothEnabled: true,
+          smoothAnimating: event.action === "smooth-start" || event.action === "skipped-animating",
+          smoothTarget: event.target,
+          intent: followRef.current ? "tail" : "reader",
+        });
+      },
+    });
+  }
   const [smoothEnabled, setSmoothEnabled] = useState(() => labFlagEnabled("smoothScrollFollow"));
 
   useEffect(() => onLabFlagsChange(() => setSmoothEnabled(labFlagEnabled("smoothScrollFollow"))), []);
 
   const onScroll = () => {
     const element = elementRef.current!;
+    const tracer = tracerRef.current!;
+    const geometry = {
+      scrollTop: element.scrollTop,
+      scrollHeight: element.scrollHeight,
+      clientHeight: element.clientHeight,
+    };
+    tracer.observeHeight(geometry, "reasoning.scroll", {
+      intent: followRef.current ? "tail" : "reader",
+      smoothEnabled,
+      smoothAnimating: followerRef.current!.animating,
+      smoothTarget: followerRef.current!.outstandingTarget,
+    });
     // Native follow motion is not reader movement: only settle the animation
     // on arrival and leave the follow intent alone until the gesture entries
     // below have cancelled it (DSH sample semantics).
@@ -30,16 +66,52 @@ export function useReasoningScrollFollow(
       followerRef.current!.noteScroll(element);
       return;
     }
-    followRef.current = element.scrollHeight - element.scrollTop - element.clientHeight <= 8;
+    const prevFollow = followRef.current;
+    const nextFollow = element.scrollHeight - element.scrollTop - element.clientHeight <= 8;
+    followRef.current = nextFollow;
+    if (prevFollow !== nextFollow) {
+      tracer.recordAtBottomFlip({
+        source: "reasoning.scroll",
+        geometry,
+        prevIntent: prevFollow ? "tail" : "reader",
+        nextIntent: nextFollow ? "tail" : "reader",
+        prevAtBottom: prevFollow,
+        nextAtBottom: nextFollow,
+        measuredAtBottom: nextFollow,
+        smoothEnabled,
+        smoothAnimating: followerRef.current!.animating,
+        smoothTarget: followerRef.current!.outstandingTarget,
+      });
+    }
   };
 
   useLayoutEffect(() => {
     if (!active || !followRef.current) return;
     const element = elementRef.current;
     if (!element) return;
+    const tracer = tracerRef.current!;
+    tracer.observeHeight(
+      { scrollTop: element.scrollTop, scrollHeight: element.scrollHeight, clientHeight: element.clientHeight },
+      "reasoning.layout",
+      {
+        intent: "tail",
+        smoothEnabled,
+        smoothAnimating: followerRef.current!.animating,
+        smoothTarget: followerRef.current!.outstandingTarget,
+      },
+    );
     // This is the reasoning pane's own nested scroller, not the transcript.
     if (!smoothEnabled) {
       element.scrollTop = element.scrollHeight;
+      tracer.recordAutoFollow({
+        source: "reasoning.instant",
+        outcome: "accepted",
+        owner: "reasoning-follow",
+        geometry: { scrollTop: element.scrollTop, scrollHeight: element.scrollHeight, clientHeight: element.clientHeight },
+        smoothEnabled: false,
+        smoothAnimating: false,
+        intent: "tail",
+      });
       return;
     }
     followerRef.current!.follow(element);
@@ -53,7 +125,26 @@ export function useReasoningScrollFollow(
     if (!smoothEnabled || !active) return;
     const element = elementRef.current;
     if (!element) return;
-    const cancel = () => followerRef.current!.interrupt(element);
+    const cancel = (event: Event) => {
+      const wasAnimating = followerRef.current!.animating;
+      const cancelledTarget = followerRef.current!.outstandingTarget;
+      const deltaY = "deltaY" in event && typeof (event as WheelEvent).deltaY === "number"
+        ? (event as WheelEvent).deltaY
+        : undefined;
+      followerRef.current!.interrupt(element);
+      if (wasAnimating || (deltaY !== undefined && deltaY !== 0)) {
+        tracerRef.current!.recordUserInterrupt({
+          source: `reasoning.${event.type}`,
+          geometry: { scrollTop: element.scrollTop, scrollHeight: element.scrollHeight, clientHeight: element.clientHeight },
+          deltaY,
+          wasAnimating,
+          cancelledTarget,
+          smoothEnabled: true,
+          intent: followRef.current ? "tail" : "reader",
+          outcome: wasAnimating ? "smooth-interrupted" : "gesture-input",
+        });
+      }
+    };
     const options = { passive: true, capture: true } as const;
     element.addEventListener("wheel", cancel, options);
     element.addEventListener("touchstart", cancel, options);

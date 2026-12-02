@@ -1,6 +1,7 @@
 import { noteTranscriptScrollWrite, recordTranscriptScrollDiagnostic } from "./transcriptScrollProbe";
 import { labFlagEnabled } from "./labFlags";
 import { SmoothTailFollower } from "./smoothTailFollow";
+import type { ScrollBounceTracer } from "./scrollBounceTrace";
 import type { TranscriptWriteRequest, TranscriptWriteResult } from "./transcriptKernel";
 
 /** The only production owner allowed to mutate the native Transcript scroll
@@ -16,8 +17,9 @@ export class TranscriptViewportWriter {
   private element: HTMLElement | null = null;
   private generation = 0;
   private frozen = false;
-  private readonly follower = new SmoothTailFollower();
+  private readonly follower: SmoothTailFollower;
   private readonly smoothFollow: () => boolean;
+  private readonly trace?: ScrollBounceTracer;
   // tl 1776: the floor this writer last aimed a tail-class write at (the
   // measured maximum at that moment). This is the streaming tail-follow race
   // witness: while output streams, the follow engine pins the floor once per
@@ -31,8 +33,31 @@ export class TranscriptViewportWriter {
   // about this one.
   private tailFloor: number | null = null;
 
-  constructor(options: { smoothFollow?: () => boolean } = {}) {
+  constructor(options: { smoothFollow?: () => boolean; trace?: ScrollBounceTracer } = {}) {
     this.smoothFollow = options.smoothFollow ?? (() => labFlagEnabled("smoothScrollFollow"));
+    this.trace = options.trace;
+    this.follower = new SmoothTailFollower({
+      onTrace: (event) => {
+        if (event.action === "smooth-settled") {
+          this.trace?.recordAutoFollow({
+            source: "follower.note-scroll",
+            outcome: "smooth-settled",
+            owner: "tail-follow",
+            generation: this.generation,
+            geometry: {
+              scrollTop: event.scrollTop,
+              scrollHeight: event.scrollHeight,
+              clientHeight: event.clientHeight,
+            },
+            smoothEnabled: true,
+            smoothAnimating: false,
+            smoothTarget: event.target,
+            lastTailFloor: this.tailFloor,
+            intent: "tail",
+          });
+        }
+      },
+    });
   }
 
   /** tl 1776: the floor of the most recent tail-follow-class write (null
@@ -53,6 +78,11 @@ export class TranscriptViewportWriter {
    * (second witness leg); the write path stays the single owner. */
   get smoothFollowPending(): boolean { return this.follower.animating; }
 
+  /** tl1939: read-only visibility into the active smooth follow target and flag
+   * state for bounce diagnostics. */
+  get smoothFollowTarget(): number | null { return this.follower.outstandingTarget; }
+  get smoothFollowEnabled(): boolean { return this.smoothFollow(); }
+
   attach(element: HTMLElement | null, generation: number): void {
     this.element = element;
     this.generation = generation;
@@ -66,10 +96,28 @@ export class TranscriptViewportWriter {
 
   /** Cancel an outstanding smooth follow before reader motion owns the
    * viewport (gesture entries). Inert with the switch off or while idle. */
-  interruptViewport = (): void => {
+  interruptViewport = (trigger = "viewport-interrupt", skipTrace = false): void => {
     const element = this.element;
     if (!element || this.frozen || !this.smoothFollow()) return;
+    const wasAnimating = this.follower.animating;
+    const cancelledTarget = this.follower.outstandingTarget;
     this.follower.interrupt(element);
+    if (!skipTrace && wasAnimating) {
+      this.trace?.recordUserInterrupt({
+        source: `writer.interrupt:${trigger}`,
+        generation: this.generation,
+        geometry: {
+          scrollTop: element.scrollTop,
+          scrollHeight: element.scrollHeight,
+          clientHeight: element.clientHeight,
+        },
+        wasAnimating,
+        cancelledTarget,
+        smoothEnabled: true,
+        lastTailFloor: this.tailFloor,
+        outcome: "smooth-interrupted",
+      });
+    }
   };
 
   write = (request: TranscriptWriteRequest): TranscriptWriteResult => {
@@ -85,21 +133,47 @@ export class TranscriptViewportWriter {
       ? Math.max(0, Math.min(maximum, request.offset))
       : maximum;
     const before = element.scrollTop;
+    const smoothOn = this.smoothFollow();
+    const isTailClass = !Number.isFinite(request.offset);
+    this.trace?.observeHeight(
+      { scrollTop: before, scrollHeight: element.scrollHeight, clientHeight: element.clientHeight },
+      "writer.write",
+      {
+        generation: request.generation,
+        intent: request.intent,
+        smoothEnabled: smoothOn,
+        smoothAnimating: this.follower.animating,
+        smoothTarget: this.follower.outstandingTarget,
+        lastTailFloor: this.tailFloor,
+      },
+    );
     // tl 1776: a non-finite request IS the tail class — every one of them aims
     // at the current floor, instant or smooth, accepted or no-op alike. Record
     // it after the reject gates so a refused write (frozen/stale) never claims
     // a floor the viewport never received.
-    if (!Number.isFinite(request.offset)) this.tailFloor = maximum;
+    if (isTailClass) this.tailFloor = maximum;
     // tl 1165: smooth tail follow. Only the tail-class write (the non-finite
     // floor request behind the `tail-follow` owner) is eligible; everything
     // else keeps the pre-1165 instant write below.
-    if (!Number.isFinite(request.offset) && this.smoothFollow()) {
+    if (isTailClass && smoothOn) {
       // Lazy settle first: a delivery that already reached the earlier target
       // frees the gate even without scroll events between two writes.
       this.follower.noteScroll(element);
       if (this.follower.animating) {
         // An outstanding smooth target finishes before another is issued
         // (DSH gate 2); the kernel's follow-up stream re-requests next frame.
+        this.trace?.recordAutoFollow({
+          source: "writer.smooth-pending",
+          outcome: "smooth-follow-pending",
+          owner: request.owner,
+          generation: request.generation,
+          geometry: { scrollTop: before, scrollHeight: element.scrollHeight, clientHeight: element.clientHeight },
+          smoothEnabled: true,
+          smoothAnimating: true,
+          smoothTarget: this.follower.outstandingTarget,
+          lastTailFloor: this.tailFloor,
+          intent: request.intent,
+        });
         noteTranscriptScrollWrite({
           session: request.session,
           transaction: request.transactionId,
@@ -124,6 +198,18 @@ export class TranscriptViewportWriter {
       const floorGap = maximum - before;
       if (floorGap > 4) {
         this.follower.follow(element);
+        this.trace?.recordAutoFollow({
+          source: "writer.smooth-follow",
+          outcome: "smooth-follow",
+          owner: request.owner,
+          generation: request.generation,
+          geometry: { scrollTop: before, scrollHeight: element.scrollHeight, clientHeight: element.clientHeight },
+          smoothEnabled: true,
+          smoothAnimating: this.follower.animating,
+          smoothTarget: this.follower.outstandingTarget,
+          lastTailFloor: this.tailFloor,
+          intent: request.intent,
+        });
         noteTranscriptScrollWrite({
           session: request.session,
           transaction: request.transactionId,
@@ -152,6 +238,35 @@ export class TranscriptViewportWriter {
     if (!noOp) element.scrollTop = accepted;
     const landed = element.scrollTop;
     const acceptedByNative = Math.abs(landed - accepted) <= 4;
+    const outcome = noOp ? "no-op" : acceptedByNative ? "accepted" : "native-clamp";
+    if (isTailClass || request.owner === "tail-follow") {
+      this.trace?.recordAutoFollow({
+        source: smoothOn ? "writer.smooth-near-instant" : "writer.instant-tail",
+        outcome,
+        owner: request.owner,
+        generation: request.generation,
+        geometry: { scrollTop: landed, scrollHeight: element.scrollHeight, clientHeight: element.clientHeight },
+        smoothEnabled: smoothOn,
+        smoothAnimating: this.follower.animating,
+        smoothTarget: this.follower.outstandingTarget,
+        lastTailFloor: this.tailFloor,
+        intent: request.intent,
+      });
+    } else if (!noOp) {
+      this.trace?.recordNonTailWrite({
+        source: "writer.non-tail-write",
+        owner: request.owner,
+        outcome,
+        beforeTop: before,
+        acceptedTop: landed,
+        geometry: { scrollTop: landed, scrollHeight: element.scrollHeight, clientHeight: element.clientHeight },
+        intent: request.intent,
+        generation: request.generation,
+        smoothAnimating: this.follower.animating,
+        smoothTarget: this.follower.outstandingTarget,
+        lastTailFloor: this.tailFloor,
+      });
+    }
     noteTranscriptScrollWrite({
       session: request.session,
       transaction: request.transactionId,
@@ -159,7 +274,7 @@ export class TranscriptViewportWriter {
       intent: request.intent,
       requestedOffset: request.offset,
       acceptedOffset: landed,
-      outcome: noOp ? "no-op" : acceptedByNative ? "accepted" : "native-clamp",
+      outcome,
       kind: request.owner === "tail-follow" ? "pinTail" : "scrollTo",
       top: request.offset,
       scrollTop: landed,
@@ -176,6 +291,23 @@ export class TranscriptViewportWriter {
 
   private reject(request: TranscriptWriteRequest, reason: string): TranscriptWriteResult {
     const offset = this.element?.scrollTop ?? 0;
+    if (!Number.isFinite(request.offset) || request.owner === "tail-follow") {
+      const el = this.element;
+      this.trace?.recordAutoFollow({
+        source: "writer.rejected",
+        outcome: reason,
+        owner: request.owner,
+        generation: request.generation,
+        geometry: el && Number.isFinite(el.scrollHeight) && Number.isFinite(el.clientHeight)
+          ? { scrollTop: offset, scrollHeight: el.scrollHeight, clientHeight: el.clientHeight }
+          : null,
+        smoothEnabled: this.smoothFollow(),
+        smoothAnimating: this.follower.animating,
+        smoothTarget: this.follower.outstandingTarget,
+        lastTailFloor: this.tailFloor,
+        intent: request.intent,
+      });
+    }
     recordTranscriptScrollDiagnostic("scroll-write-rejected", {
       session: request.session,
       generation: request.generation,
