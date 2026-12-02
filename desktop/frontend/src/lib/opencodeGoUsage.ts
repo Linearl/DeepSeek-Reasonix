@@ -4,6 +4,9 @@
 // Go side (desktop/opencode_go_usage.go); this module only formats what comes
 // back and names the degradation notes, so the card stays a pure view.
 
+import { formatDurationLabel } from "./durationFormat";
+import { t as defaultT, type Translator } from "./i18n";
+
 /** Official preset base — the Go side allow-lists this host before any request. */
 export const OPENCODE_GO_OFFICIAL_BASE = "https://opencode.ai/zen/go/v1";
 
@@ -22,20 +25,22 @@ export type OpenCodeGoUsageResult = {
 export const OPENCODE_GO_WINDOW_KEYS = ["rolling", "weekly", "monthly"] as const;
 
 /**
- * resetCountdown renders the remaining time until an ISO reset instant as a
- * compact countdown ("42m", "3h 12m", "2d 4h"). Expired/invalid instants
- * return "" so the card never shows a bogus zero.
+ * resetCountdown renders the remaining time until an ISO reset instant via
+ * formatDurationLabel (three-locale, zero bare English). Sub-minute remaining
+ * time rounds up to at least 1s (fixing the legacy "0m" glitch). Expired /
+ * invalid instants return "" so the card never shows a bogus zero.
  */
-export function resetCountdown(iso: string, now: number = Date.now()): string {
+export function resetCountdown(
+  iso: string,
+  now: number = Date.now(),
+  translator: Translator = defaultT,
+): string {
   const at = Date.parse(iso);
   if (!Number.isFinite(at)) return "";
   const ms = at - now;
   if (ms <= 0) return "";
-  const totalMinutes = Math.floor(ms / 60_000);
-  if (totalMinutes < 60) return `${totalMinutes}m`;
-  const hours = Math.floor(totalMinutes / 60);
-  if (hours < 24) return `${hours}h ${totalMinutes % 60}m`;
-  return `${Math.floor(hours / 24)}d ${hours % 24}h`;
+  const seconds = Math.max(1, Math.ceil(ms / 1000));
+  return formatDurationLabel(seconds, translator);
 }
 
 /**

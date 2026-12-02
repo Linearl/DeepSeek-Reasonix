@@ -150,7 +150,7 @@ export function PlanUsageCard({ tabId }: { tabId?: string }) {
                 </div>
                 <span className="plan-usage__reset">
                   {/* tick participates so the interval re-render refreshes this line */}
-                  {w.resetsAt ? `${t("planUsage.resetsIn")} ${resetCountdown(w.resetsAt) || "—"}` : ""}
+                  {w.resetsAt ? `${t("planUsage.resetsIn")} ${resetCountdown(w.resetsAt, Date.now(), t) || "—"}` : ""}
                 </span>
               </div>
             );

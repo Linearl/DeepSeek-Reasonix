@@ -395,10 +395,12 @@ console.log("\ntask 442 — context gauge popup");
   eq(cardValue("rolling"), `${t("context.quotaRemaining")} 97%`, "the 5-hour window reports the remaining share (3% used)");
   eq(cardValue("weekly"), `${t("context.quotaRemaining")} 4%`, "the weekly window reports the remaining share (96% used)");
   eq(cardValue("monthly"), `${t("context.quotaRemaining")} 100%`, "an untouched monthly window reads 100%");
+  const rollingReset = cardResets("rolling") ?? "";
   eq(
-    (cardResets("rolling") ?? "").startsWith(`${t("settings.opencodeGoUsage.resetsIn")} 3h`),
+    rollingReset.startsWith(`${t("settings.opencodeGoUsage.resetsIn")} `)
+      && /(3h 1[12]m|3小时1[12]分|3小時1[12]分)/.test(rollingReset),
     true,
-    "the countdown line carries the reset instant",
+    "the countdown line carries the localized reset instant (tl1924)",
   );
   eq(cardResets("monthly"), "", "a window without a reset instant renders no countdown text");
   eq(

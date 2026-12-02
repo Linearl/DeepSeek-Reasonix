@@ -519,7 +519,7 @@ export function StatusBar({
             {planWindows.map((w) => (
               <span key={w.window}>
                 {t(planWindowLabelKey(w.window) as DictKey)}: {Math.round(w.percent ?? 0)}%
-                {w.resetsAt ? ` · ${t("planUsage.resetsIn")} ${resetCountdown(w.resetsAt) || "—"}` : ""}
+                {w.resetsAt ? ` · ${t("planUsage.resetsIn")} ${resetCountdown(w.resetsAt, Date.now(), t) || "—"}` : ""}
               </span>
             ))}
             {planExhausted && <span>{t("planUsage.exhausted")}</span>}

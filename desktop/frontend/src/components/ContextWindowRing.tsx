@@ -615,7 +615,7 @@ export function ContextWindowRing({ enabled = true, context, tabId, turnCost, tu
                       </span>
                       <span className="context-quota__resets">
                         {tier.resetsAt
-                          ? `${t("settings.opencodeGoUsage.resetsIn")} ${resetCountdown(tier.resetsAt) || "—"}`
+                          ? `${t("settings.opencodeGoUsage.resetsIn")} ${resetCountdown(tier.resetsAt, Date.now(), t) || "—"}`
                           : ""}
                       </span>
                     </div>

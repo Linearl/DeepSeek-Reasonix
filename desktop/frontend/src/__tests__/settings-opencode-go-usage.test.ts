@@ -104,8 +104,10 @@ const now = Date.parse("2026-09-25T12:00:00Z");
 eqCountdown("", "", "empty iso stays empty");
 eqCountdown("not-a-date", "", "invalid iso stays empty");
 eqCountdown("2026-09-25T11:00:00Z", "", "past reset shows nothing");
-eqCountdown("2026-09-25T12:42:00Z", "42m", "under an hour renders minutes");
-eqCountdown("2026-09-25T15:12:00Z", "3h 12m", "under a day renders hours+minutes");
+eqCountdown("2026-09-25T12:00:30Z", "30s", "under a minute renders seconds instead of 0m (tl1924)");
+eqCountdown("2026-09-25T12:00:00.200Z", "1s", "sub-second remaining rounds up to 1s (tl1924)");
+eqCountdown("2026-09-25T12:42:00Z", "42m 0s", "under an hour routes through formatDurationLabel");
+eqCountdown("2026-09-25T15:12:00Z", "3h 12m 0s", "under a day routes through formatDurationLabel");
 eqCountdown("2026-09-27T16:00:00Z", "2d 4h", "over a day renders days+hours");
 
 const t = (key: string) => key;
