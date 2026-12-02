@@ -2919,6 +2919,8 @@ export interface DesktopStartupSettingsView {
   safetyEventWaitRecheck?: boolean | null;
   /** 任务 895: sentinel 穿透封堵实验开关的生效值（缺省开）。 */
   sentinelPenetrationGuard?: boolean;
+  /** tl1923: [sentinel].disabled_rules 集合只读回读（空/缺省 = 未禁用）。 */
+  sentinelDisabledRules?: string[];
   /** merged orphan switch (task 449; folds task 244 B5 lease reclaim + B4 recovery sweep); off unless the user opts in. */
   experimentalOrphanHandling?: boolean;
   // tl1741x：experimentalRuntimeReuse 镜像字段随撤开关退役——运行时复用池

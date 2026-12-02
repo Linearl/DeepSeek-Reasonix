@@ -331,6 +331,9 @@ export interface SettingsView {
   safetyEventWaitRecheck?: boolean | null;
   // 任务 895: sentinel 穿透封堵实验开关的生效值（缺省开）。
   sentinelPenetrationGuard?: boolean;
+  // tl1923: [sentinel].disabled_rules 集合只读回读——设置页「已禁用 N 条硬
+  // 规则」常驻指示的数据源（空/缺省 = 未禁用；只读，无 setter）。
+  sentinelDisabledRules?: string[];
   // Task 449: merged orphan switch (folds task 244 B5 lease reclaim + B4
   // recovery sweep into one key).
   experimentalOrphanHandling?: boolean;
