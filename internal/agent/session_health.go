@@ -31,6 +31,9 @@ const (
 	// to the window before the session counts as overflowing. Below the ratio
 	// a large-but-fitting transcript is the user's own choice, not a fault.
 	projectionOverflowRatio = 0.95
+	// HealthProjectionOverflowRatio exports projectionOverflowRatio for host/
+	// control Diet verdict observability logs (tl1938, SSOT).
+	HealthProjectionOverflowRatio = projectionOverflowRatio
 	// defaultHealthWindowTokens backs callers that do not know the bound
 	// model's window (startup scan before any provider round-trip).
 	defaultHealthWindowTokens = 1_000_000
@@ -78,6 +81,11 @@ type SessionHealthReport struct {
 	// bound it is judged against.
 	ProjectionTokens int `json:"projection_tokens,omitempty"`
 	WindowTokens     int `json:"window_tokens,omitempty"`
+	// ActualContextTokens and EstimatedProjectionTokens (tl1938) record both
+	// candidate readings alongside ProjectionTokens so Diet verdict logs always
+	// carry the three-value tuple (actual / estimate / window).
+	ActualContextTokens       int `json:"actual_context_tokens,omitempty"`
+	EstimatedProjectionTokens int `json:"estimated_projection_tokens,omitempty"`
 	// TokenSource names which caliber produced ProjectionTokens
 	// (HealthTokenSourceUsageActual / HealthTokenSourceProjectionEstimate).
 	TokenSource string `json:"token_source,omitempty"`
@@ -162,7 +170,10 @@ func InspectSessionHealthContext(ctx context.Context, path string, opts HealthIn
 		return report
 	}
 
-	tokens, tokenSource := healthProjectionCriterionTokens(msgs, opts)
+	estimatedTokens := estimateProjectionTokens(msgs)
+	tokens, tokenSource := healthProjectionCriterionTokensWithEstimate(estimatedTokens, opts)
+	report.ActualContextTokens = opts.ActualContextTokens
+	report.EstimatedProjectionTokens = estimatedTokens
 	report.ProjectionTokens = tokens
 	report.TokenSource = tokenSource
 	if float64(tokens) >= float64(window)*projectionOverflowRatio {
@@ -197,6 +208,13 @@ func healthProjectionCriterionTokens(msgs []provider.Message, opts HealthInspect
 		return opts.ActualContextTokens, HealthTokenSourceUsageActual
 	}
 	return estimateProjectionTokens(msgs), HealthTokenSourceProjectionEstimate
+}
+
+func healthProjectionCriterionTokensWithEstimate(estimatedTokens int, opts HealthInspectOptions) (int, string) {
+	if opts.ActualContextTokens > 0 {
+		return opts.ActualContextTokens, HealthTokenSourceUsageActual
+	}
+	return estimatedTokens, HealthTokenSourceProjectionEstimate
 }
 
 // estimateProjectionTokens prices the transcript's provider-visible plane in

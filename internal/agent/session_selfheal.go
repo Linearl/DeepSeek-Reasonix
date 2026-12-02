@@ -305,6 +305,20 @@ func SelfHealSessionContext(ctx context.Context, path string, opts SelfHealOptio
 	// 动作 3：饮食（剥图 → 折叠）。只对仍然超窗的投影执行；执行走
 	// Rewrite + SaveRewriteCompact 的 CAS 通路，旧字节保留在备份与旧日志段。
 	if opts.Diet {
+		for _, issue := range before.Issues {
+			if issue.Code == HealthProjectionOverflow || issue.Code == HealthCompactFailStreak {
+				slog.Warn("selfheal: diet overflow verdict",
+					"path", path,
+					"actual_tokens", before.ActualContextTokens,
+					"estimate_tokens", before.EstimatedProjectionTokens,
+					"criterion_tokens", before.ProjectionTokens,
+					"window_tokens", before.WindowTokens,
+					"token_source", before.TokenSource,
+					"ratio_threshold", HealthProjectionOverflowRatio,
+					"issue", issue.Code)
+				break
+			}
+		}
 		acted, detail := dietSessionProjection(ctx, path, opts.WindowTokens)
 		if acted == nil {
 			report.Actions = append(report.Actions, SelfHealAction{Action: HealActionStripImages, Status: "skipped", Detail: detail})

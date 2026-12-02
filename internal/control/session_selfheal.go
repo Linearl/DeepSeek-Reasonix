@@ -122,6 +122,18 @@ func (c *Controller) SelfHealOpenSession(windowTokens int) SelfHealOpenOutcome {
 	// 判据 projection_overflow / compact_fail_streak：投影饮食。先备份整
 	// 目录（与文件级自愈同一备份形态），再走 CAS 重写。
 	if needsDiet(report.Issues) {
+		// tl1938 补强②：Diet 超窗判定三值（actual/estimate/window）+
+		// TokenSource + ratio 阈值可观测性打点。20261202 16:42 现场只有
+		// repair done 行而无判定行，无法归因超窗数值来源。
+		slog.Warn("selfheal: diet overflow verdict",
+			"path", path,
+			"actual_tokens", report.ActualContextTokens,
+			"estimate_tokens", report.EstimatedProjectionTokens,
+			"criterion_tokens", report.ProjectionTokens,
+			"window_tokens", report.WindowTokens,
+			"token_source", report.TokenSource,
+			"ratio_threshold", agent.HealthProjectionOverflowRatio,
+			"issues", issueCodesOf(report))
 		// tl1738: the diet rewrite lands via RewriteAndSaveCompact →
 		// Session.Rewrite — a canonical write OUTSIDE the tl1669
 		// compaction-await funnel. Landing it while a compaction pass is in
