@@ -64,6 +64,9 @@ export function resolveToolCardDefaultOpen(
   nestedCount: number,
   reasoningDisplayMode: ResolvedReasoningDisplayMode | SessionExperience | WorkProcessPresentation,
 ): boolean {
+  // tl1947: run_skill renders as a flat, non-expandable skill-activation row;
+  // it must never claim expanded tool geometry (even in deep mode).
+  if (item.name === "run_skill") return false;
   const experience = typeof reasoningDisplayMode === "object"
     ? reasoningDisplayMode.experience
     : reasoningDisplayMode === "deep" || reasoningDisplayMode === "expanded"

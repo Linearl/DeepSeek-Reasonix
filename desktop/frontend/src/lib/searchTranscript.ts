@@ -82,7 +82,7 @@ export function attachSearchSources<T extends SearchState>(s: T, sources: Search
 }
 
 export function isBatchedReadOnlyTool(name: string, readOnly: boolean): boolean {
-  return readOnly && name !== "todo_write" && name !== "web_search";
+  return readOnly && name !== "todo_write" && name !== "web_search" && name !== "run_skill";
 }
 
 export function attachWebSearchOutput<T extends SearchState>(s: T, name: string, output?: string, err?: string, toolId?: string): T {

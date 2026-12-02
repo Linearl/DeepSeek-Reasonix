@@ -250,18 +250,22 @@ function segmentsForSelection(
   return segments;
 }
 
-// hydratedSlashFallbackSegments restores badges for a hydrated structured
-// message: session reload resolves the recorded display — the serialized
-// slash form ("/name task") — while the submit side is the composed model
-// text with no slash tokens, so the display/submit pairing above never
-// matches. Only the dominant serialized shape is restored: consecutive
-// known-command tokens at the very start followed by the task text. Prose
-// slashes, unknown names, and mid-text entities all bail to plain text.
+// hydratedSlashFallbackSegments restores badges for a hydrated or verbatim
+// slash-form message: session reload resolves the recorded display — the
+// serialized slash form ("/name task") — while the submit side is the composed
+// model text with no slash tokens, and short/no-arg skill invocations arrive
+// with submit === display, so the display/submit pairing above never matches.
+// Only the dominant serialized shape is restored: consecutive known-command
+// tokens at the very start followed by the task text. Path segments like
+// "src/foo.ts" (slash not preceded by whitespace) are ignored; unknown names
+// and mid-text slash tokens bail to plain text.
 function hydratedSlashFallbackSegments(
   display: string,
   invocationMetadata: InvocationMetadataMap,
 ): InvocationTextSegment[] | null {
-  const matches = slashMatches(display);
+  const matches = slashMatches(display).filter(
+    (match) => match.start === 0 || /\s/.test(display[match.start - 1]),
+  );
   if (matches.length === 0 || matches.length > 10) return null;
   const leading: SlashMatch[] = [];
   let cursor = 0;
@@ -294,7 +298,9 @@ export function invocationSegmentsFromMessage(
 ): InvocationTextSegment[] {
   const display = displayText.trim();
   const submit = invocationBody(submitText?.trim() ?? "");
-  if (!submit || submit === display) return [{ type: "text", content: display, start: 0 }];
+  if (!submit || submit === display) {
+    return hydratedSlashFallbackSegments(display, invocationMetadata) ?? [{ type: "text", content: display, start: 0 }];
+  }
 
   const matches = slashMatches(submit);
   if (matches.length > 0 && matches.length <= 10) {

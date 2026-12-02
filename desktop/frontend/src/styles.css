@@ -3699,6 +3699,7 @@ a[href] {
 .transcript__row .msg,
 .transcript__row .turn-collapse,
 .transcript__row .tool,
+.transcript__row .skill-activation,
 .transcript__row .process-card,
 .transcript__row .readonly-batch,
 .transcript__row .tool-group,
@@ -27315,6 +27316,86 @@ button.statusbar__mcp:focus-visible {
    .tool--open .tool__body. */
 .tool--subagent .tool__body {
   padding-left: 24px;
+}
+
+/* ── tl1947: dedicated skill activation row (non-expandable flat marker) ──── */
+.skill-activation {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  margin: 6px 0;
+  padding: 5px 10px;
+  min-width: 0;
+  border: 1px solid color-mix(in srgb, var(--accent) 28%, var(--border-soft));
+  border-radius: var(--radius-sm);
+  background: color-mix(in srgb, var(--accent) 7%, var(--bg-soft));
+  color: var(--fg);
+  font-size: var(--font-code);
+  line-height: 1.4;
+  content-visibility: auto;
+  contain-intrinsic-size: 1px 32px;
+}
+.skill-activation--inline {
+  display: inline-flex;
+  margin: 2px 0;
+  padding: 2px 6px;
+  border: none;
+  background: transparent;
+}
+.skill-activation--error {
+  border-color: color-mix(in srgb, var(--err) 36%, var(--border-soft));
+  background: color-mix(in srgb, var(--err) 8%, var(--bg-soft));
+}
+.skill-activation--stopped {
+  border-color: var(--border-soft);
+  background: var(--bg-soft);
+}
+.skill-activation__icon {
+  flex: 0 0 auto;
+  color: var(--accent);
+}
+.skill-activation--error .skill-activation__icon {
+  color: var(--err);
+}
+.skill-activation--stopped .skill-activation__icon {
+  color: var(--fg-faint);
+}
+.skill-activation__name {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-family: var(--font-code-family);
+  font-weight: 600;
+  color: var(--fg);
+}
+.skill-activation__status {
+  flex: 0 0 auto;
+  padding: 1px 7px;
+  border-radius: var(--radius-pill);
+  background: color-mix(in srgb, var(--accent) 14%, transparent);
+  color: var(--accent);
+  font-size: var(--text-xs);
+  font-weight: 500;
+  line-height: 1.35;
+  white-space: nowrap;
+}
+.skill-activation--error .skill-activation__status {
+  background: color-mix(in srgb, var(--err) 14%, transparent);
+  color: var(--err);
+}
+.skill-activation--stopped .skill-activation__status {
+  background: color-mix(in srgb, var(--fg) 8%, transparent);
+  color: var(--fg-dim);
+}
+.skill-activation__error {
+  flex: 1 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--err);
+  font-size: var(--text-xs);
 }
 .tool__nested {
   margin: 8px 0;
