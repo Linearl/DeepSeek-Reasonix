@@ -6,7 +6,7 @@
     "task": "tl1909",
     "plan": "docs/reasonix/issues/reports/前端全量测试门禁欠账盘点-20261201.md",
     "scope": "desktop/frontend/src/__tests__/*.test.ts[x] + src/components/TaskMonitorPanel.test.tsx（规范化 tsx-test 入口，suiteArgv 同构 run-tests/run-ci-tests）",
-    "count": 8,
+    "count": 5,
     "topCategories": "product-boundary×1 literal-drift×61 registry-yaml×3 missing-file×1",
     "runnerFaces": [
       "run-tests.mjs (pnpm test)",
@@ -126,6 +126,19 @@
           "src/__tests__/use-controller-identity-retry.test.tsx"
         ],
         "note": "阶段4+收缩(3/3: Cluster D后半 4+Cluster E 6+Cluster F 6=16条)"
+      },
+      {
+        "date": "2026-12-02",
+        "task": "tl1921",
+        "action": "shrink",
+        "removed": 3,
+        "remaining": 5,
+        "suites": [
+          "src/__tests__/task704-trajectory-switch.test.ts",
+          "src/__tests__/task860-ask-countdown-visual.test.tsx",
+          "src/__tests__/tl1459-goal-notice-localization.test.ts"
+        ],
+        "note": "收缩已清偿测试 3 项"
       }
     ]
   },
@@ -157,24 +170,6 @@
     "src/__tests__/tab-switch-session-rebind.test.tsx": {
       "category": "literal-drift",
       "reason": "盘点报告 20261201 实测红（期望字面量/断言腐化待清偿）；tl1909 初账当日复核",
-      "registered": "2026-12-01",
-      "source": "tl1909 / docs/reasonix/issues/reports/前端全量测试门禁欠账盘点-20261201.md"
-    },
-    "src/__tests__/task704-trajectory-switch.test.ts": {
-      "category": "literal-drift",
-      "reason": "盘点报告 20261201 实测红（期望字面量/断言腐化待清偿）；tl1909 初账当日复核",
-      "registered": "2026-12-01",
-      "source": "tl1909 / docs/reasonix/issues/reports/前端全量测试门禁欠账盘点-20261201.md"
-    },
-    "src/__tests__/task860-ask-countdown-visual.test.tsx": {
-      "category": "literal-drift",
-      "reason": "盘点报告 20261201 实测红（期望字面量/断言腐化待清偿）；tl1909 初账当日复核",
-      "registered": "2026-12-01",
-      "source": "tl1909 / docs/reasonix/issues/reports/前端全量测试门禁欠账盘点-20261201.md"
-    },
-    "src/__tests__/tl1459-goal-notice-localization.test.ts": {
-      "category": "literal-drift",
-      "reason": "盘点报告 20261201 实测红（3 FAIL）；tl1909 初账当日复核",
       "registered": "2026-12-01",
       "source": "tl1909 / docs/reasonix/issues/reports/前端全量测试门禁欠账盘点-20261201.md"
     }
