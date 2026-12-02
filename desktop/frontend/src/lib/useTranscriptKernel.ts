@@ -12,6 +12,7 @@ import {
 } from "./transcriptKernel";
 import { TranscriptViewportWriter } from "./transcriptViewportWriter";
 import { observeTranscriptGeometry } from "./transcriptGeometryObserver";
+import { createScrollBounceTracer, type ScrollBounceTracer } from "./scrollBounceTrace";
 
 const SCROLL_KEYS = new Set(["ArrowUp", "ArrowDown", "PageUp", "PageDown", "Home", "End", " "]);
 /** tl 1699: the viewport facts captured BEFORE a width rewrap — the width
@@ -336,16 +337,21 @@ export function useTranscriptKernel({
   const [scrollElement, setScrollElement] = useState<HTMLDivElement | null>(null);
   const kernelRef = useRef<TranscriptKernel | null>(null);
   const writerRef = useRef<TranscriptViewportWriter | null>(null);
+  const tracerRef = useRef<ScrollBounceTracer | null>(null);
   const [, setRevision] = useState(0);
   if (!kernelRef.current) {
+    const trace = createScrollBounceTracer({ now: clock?.now });
+    tracerRef.current = trace;
     kernelRef.current = new TranscriptKernel({
       clock,
       emit: (event) => recordTranscriptScrollDiagnostic("kernel", event),
+      trace,
     });
-    writerRef.current = new TranscriptViewportWriter();
+    writerRef.current = new TranscriptViewportWriter({ trace });
   }
   const kernel = kernelRef.current;
   const writer = writerRef.current!;
+  const tracer = tracerRef.current!;
   // 0 = idle, 1 = content pointer, 2 = native scrollbar thumb. The shared
   // state deduplicates PointerEvent + compatibility MouseEvent delivery.
   const pointerGestureRef = useRef(0);
@@ -423,6 +429,7 @@ export function useTranscriptKernel({
     // atBottom/intent are exactly what bottomBySession is about to record.
     const swapFrom = { surface: kernel.surface, atBottom: kernel.atBottom, intent: kernel.intent };
     const restored = kernel.replaceSurface(sessionKey);
+    tracer.resetSurface(restored.generation);
     // tl 1241: one surface-swap event per switch carrying the verdict triplet
     // the restore consumes — the stale-snapshot family (tl 1219 §1) becomes
     // reproducible from the exported trace instead of static inference.
@@ -459,7 +466,7 @@ export function useTranscriptKernel({
     // refuses on the switch tick's geometry and arms its single rAF fallback).
     kernel.restoreLanding();
     refresh();
-  }, [kernel, refresh, sessionKey, writer]);
+  }, [kernel, refresh, sessionKey, tracer, writer]);
 
   const setScroller = useCallback((element: HTMLDivElement | null) => {
     scrollRef.current = element;
@@ -490,6 +497,15 @@ export function useTranscriptKernel({
       }
       kernel.reportHealthyGeometry();
       kernel.advanceGeometry();
+      tracer.observeHeight(geometry, "hook.settle", {
+        generation: kernel.generation,
+        intent: kernel.intent,
+        userGesture: kernel.userGestureActive,
+        smoothEnabled: writer.smoothFollowEnabled,
+        smoothAnimating: writer.smoothFollowPending,
+        smoothTarget: writer.smoothFollowTarget,
+        lastTailFloor: writer.lastTailFloor,
+      });
       // tl 1341: a switch-back tail landing whose synchronous pass read the
       // outgoing surface's geometry is still pending. Discharge it only once
       // a LATER observation differs from the switch tick (the incoming
@@ -534,7 +550,7 @@ export function useTranscriptKernel({
       const cancel = kernel.afterCurrentGenerationPaint(commit);
       geometryWork.current = { generation: kernel.generation, cancel };
     }
-  }, [geometryFreshSinceSwap, kernel, refresh, restoreLandingRef, snapshot]);
+  }, [geometryFreshSinceSwap, kernel, refresh, restoreLandingRef, snapshot, tracer, writer]);
 
   const commitViewportGeometry = useCallback((covered?: boolean, beforePaint = false) => {
     if (covered !== undefined) coverageRef.current = covered;
@@ -685,6 +701,24 @@ export function useTranscriptKernel({
         smoothFollowPending: writer.smoothFollowPending,
       });
     }
+    if (facts && facts.atBottom !== verdict.atBottom) {
+      tracer.recordAtBottomFlip({
+        source: "hook.pre-reflow",
+        generation: kernel.generation,
+        geometry,
+        prevIntent: kernel.intent,
+        nextIntent: kernel.intent,
+        prevAtBottom: facts.atBottom,
+        nextAtBottom: verdict.atBottom,
+        measuredAtBottom: verdict.atBottom && !verdict.witnessed,
+        witnessed: verdict.witnessed,
+        userGesture: kernel.userGestureActive,
+        smoothEnabled: writer.smoothFollowEnabled,
+        smoothAnimating: writer.smoothFollowPending,
+        smoothTarget: writer.smoothFollowTarget,
+        lastTailFloor: writer.lastTailFloor,
+      });
+    }
     const next: PreReflowFacts = {
       width,
       atBottom: verdict.atBottom,
@@ -693,7 +727,7 @@ export function useTranscriptKernel({
     };
     preReflowRef.current = next;
     return next;
-  }, [captureLineAnchor, kernel, snapshot, visibleAnchorOf, writer]);
+  }, [captureLineAnchor, kernel, snapshot, tracer, visibleAnchorOf, writer]);
 
   // The width epoch advanced (a rewrap was compensated): the next rewrap's
   // pre-state must be measured in the new width.
@@ -867,6 +901,15 @@ export function useTranscriptKernel({
         // delivery-time truth far enough apart to poison the 753 drift gate.
         // Drop the per-frame merge cache so the commit reads live facts.
         frameSnapshot = null;
+        tracer.observeHeight(element, "hook.resize-width", {
+          generation: kernel.generation,
+          intent: kernel.intent,
+          userGesture: kernel.userGestureActive,
+          smoothEnabled: writer.smoothFollowEnabled,
+          smoothAnimating: writer.smoothFollowPending,
+          smoothTarget: writer.smoothFollowTarget,
+          lastTailFloor: writer.lastTailFloor,
+        });
         // tl 1699: the compensation TARGET comes from the PRE-rewrap facts
         // (the frozen intent, the pre-rewrap first visible line), never from
         // a post-rewrap measurement: after the rewrap the browser's own scroll
@@ -887,10 +930,19 @@ export function useTranscriptKernel({
         return;
       }
       // Height-only (and unclassified) deliveries keep the 267 R3 semantics.
+      tracer.observeHeight(element, "hook.resize-height", {
+        generation: kernel.generation,
+        intent: kernel.intent,
+        userGesture: kernel.userGestureActive,
+        smoothEnabled: writer.smoothFollowEnabled,
+        smoothAnimating: writer.smoothFollowPending,
+        smoothTarget: writer.smoothFollowTarget,
+        lastTailFloor: writer.lastTailFloor,
+      });
       kernel.scheduleTailSync();
       compensatedWidthRef.current = element.clientWidth;
     }, undefined, { deliverSync: (change) => change?.widthChanged === true });
-  }, [kernel, scrollElement, commitViewportGeometry, refresh, refreshPreReflowFacts, resolveWidthTarget]);
+  }, [kernel, scrollElement, commitViewportGeometry, refresh, refreshPreReflowFacts, resolveWidthTarget, tracer, writer]);
 
   const beginGesture = useCallback((owner: "selection" | "native" = "native") => {
     const current = snapshot();
@@ -898,7 +950,7 @@ export function useTranscriptKernel({
     inputRevisionRef.current += 1;
     // tl 1165: cancel an outstanding smooth follow before reader motion owns
     // the viewport (DSH interrupt) — inert while the lab switch is off.
-    writer.interruptViewport();
+    writer.interruptViewport("gesture-begin");
     kernel.beginUserGesture(current, owner);
     refresh();
   }, [kernel, refresh, snapshot, writer]);
@@ -926,7 +978,7 @@ export function useTranscriptKernel({
     inputRevisionRef.current += 1;
     // tl 1165: keyboard and React-capture wheel entries cancel an outstanding
     // smooth follow too (inert with the switch off or while idle).
-    writer.interruptViewport();
+    writer.interruptViewport("native-input");
     renewGestureLease();
   }, [renewGestureLease, writer]);
 
@@ -939,6 +991,15 @@ export function useTranscriptKernel({
   const onScroll = useCallback(() => {
     const current = snapshot();
     if (!current) return null;
+    tracer.observeHeight(current, "hook.scroll", {
+      generation: kernel.generation,
+      intent: kernel.intent,
+      userGesture: kernel.userGestureActive,
+      smoothEnabled: writer.smoothFollowEnabled,
+      smoothAnimating: writer.smoothFollowPending,
+      smoothTarget: writer.smoothFollowTarget,
+      lastTailFloor: writer.lastTailFloor,
+    });
     // tl 1699: a scroll observation that belongs to a width rewrap must not
     // re-derive the reader's intent (see compensatedWidthRef), and it must
     // refresh the pre-rewrap facts of the CURRENT width epoch.
@@ -956,7 +1017,7 @@ export function useTranscriptKernel({
     if (kernel.nativeGestureLeaseActive) renewGestureLease();
     refresh();
     return towardHistory && kernel.userGestureActive;
-  }, [capturePreReflowFacts, kernel, refresh, renewGestureLease, snapshot]);
+  }, [capturePreReflowFacts, kernel, refresh, renewGestureLease, snapshot, tracer, writer]);
 
   // Fork (task 160): while the viewport is parked at the top it stops emitting
   // scroll events, so `current.scrollTop < observedTopRef.current` can never be
@@ -990,10 +1051,25 @@ export function useTranscriptKernel({
       // Renew-only: intent is still derived from the actual displacement in
       // observeNativeScroll, never from the wheel event itself.
       if (event.deltaY !== 0) {
+        const wasAnimating = writer.smoothFollowPending;
+        const cancelledTarget = writer.smoothFollowTarget;
         // tl 1165: a reader wheel also cancels an outstanding smooth follow
         // before the browser delivers the displaced scroll events (DSH
         // interrupt) — inert with the lab switch off or while idle.
-        writer.interruptViewport();
+        writer.interruptViewport("hook.wheel", true);
+        tracer.recordUserInterrupt({
+          source: "hook.wheel",
+          generation: kernel.generation,
+          geometry: { scrollTop: element.scrollTop, scrollHeight: element.scrollHeight, clientHeight: element.clientHeight },
+          deltaY: event.deltaY,
+          wasAnimating,
+          cancelledTarget,
+          smoothEnabled: writer.smoothFollowEnabled,
+          userGesture: true,
+          intent: kernel.intent,
+          lastTailFloor: writer.lastTailFloor,
+          outcome: wasAnimating ? "smooth-interrupted" : "wheel-lease-renew",
+        });
         renewGestureLease();
       }
       if (event.deltaY < 0) {
@@ -1007,7 +1083,7 @@ export function useTranscriptKernel({
     };
     element.addEventListener("wheel", onWheel, { passive: true });
     return () => element.removeEventListener("wheel", onWheel);
-  }, [kernel, renewGestureLease, requestOlderAtTop, scrollElement, writer]);
+  }, [kernel, renewGestureLease, requestOlderAtTop, scrollElement, tracer, writer]);
 
   const onPointerDownCapture = useCallback((event: { clientX: number; pointerType?: string }) => {
     // Touch has its own start/end stream. Its compatibility pointerup must
@@ -1056,7 +1132,7 @@ export function useTranscriptKernel({
     // tl 1165: an outstanding smooth follow would gate the explicit jump's
     // write, so cancel it first — the button then issues a fresh target (or
     // an instant near-bottom landing) through the normal tail write.
-    writer.interruptViewport();
+    writer.interruptViewport("jump-to-bottom");
     kernel.cancelActive("jump-to-bottom");
     kernel.scrollToTail();
     refresh();

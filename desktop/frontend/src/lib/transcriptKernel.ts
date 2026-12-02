@@ -1,3 +1,5 @@
+import type { ScrollBounceTracer } from "./scrollBounceTrace";
+
 export type ViewportIntent = "tail" | "reader";
 
 export type LogicalAnchor =
@@ -174,6 +176,7 @@ function transactionPriority(kind: ScrollTransactionKind): number {
 export class TranscriptKernel {
   private readonly clock: TranscriptKernelClock;
   private readonly emit: (event: TranscriptKernelEvent) => void;
+  private readonly trace?: ScrollBounceTracer;
   private write: ((request: TranscriptWriteRequest) => TranscriptWriteResult) | null = null;
   private session = "";
   private generationValue = 0;
@@ -220,9 +223,10 @@ export class TranscriptKernel {
   // correction for that key, or superseded by real user displacement.
   private surfaceRestoreKey: string | null = null;
 
-  constructor(options: { clock?: TranscriptKernelClock; emit?: (event: TranscriptKernelEvent) => void } = {}) {
+  constructor(options: { clock?: TranscriptKernelClock; emit?: (event: TranscriptKernelEvent) => void; trace?: ScrollBounceTracer } = {}) {
     this.clock = options.clock ?? defaultClock();
     this.emit = options.emit ?? (() => {});
+    this.trace = options.trace;
   }
 
   get generation(): number { return this.generationValue; }
@@ -368,12 +372,13 @@ export class TranscriptKernel {
     // transition (the forced-restart report). An unexpired upward-wheel
     // timestamp (see noteWheelScrollUp) passes the observation through to the
     // ordinary derivation below.
+    let wheelIntentFresh: boolean | undefined;
     if (options?.reflowed === true) {
       this.lastScrollTop = snapshot.scrollTop;
       // tl 1740: record WHY the reflow-scoped branch took (or waived) the
       // suppression, so a field report can tell a real reader gesture from an
       // anchoring shift without a reproduction session.
-      const wheelIntentFresh = this.wheelScrollUpAt !== null
+      wheelIntentFresh = this.wheelScrollUpAt !== null
         && this.clock.now() - this.wheelScrollUpAt <= WHEEL_INTENT_WINDOW_MS;
       const reflowSuppressed = !wheelIntentFresh;
       this.emit({
@@ -392,6 +397,8 @@ export class TranscriptKernel {
     // expresses user intent, so gate the verdict on displacement; otherwise
     // streaming silently corrupts "was at the bottom" and the next tab switch
     // restores a stale block anchor instead of the tail.
+    const prevIntent = this.intentValue;
+    const prevAtBottom = this.atBottomValue;
     const displaced = snapshot.scrollTop !== this.lastScrollTop;
     if (displaced) {
       this.lastScrollTop = snapshot.scrollTop;
@@ -403,6 +410,22 @@ export class TranscriptKernel {
     // Task 931: real displacement supersedes any pending surface-restore
     // exemption — the reader has moved, the restored key is no longer special.
     this.surfaceRestoreKey = null;
+    if (prevIntent !== this.intentValue || prevAtBottom !== this.atBottomValue) {
+      this.trace?.recordAtBottomFlip({
+        source: "kernel.observe-scroll",
+        generation: this.generationValue,
+        geometry: snapshot,
+        prevIntent,
+        nextIntent: this.intentValue,
+        prevAtBottom,
+        nextAtBottom: this.atBottomValue,
+        measuredAtBottom: atBottom,
+        displaced,
+        reflowed: options?.reflowed === true,
+        wheelIntentFresh,
+        userGesture: this.userGesture,
+      });
+    }
     return true;
   }
 
@@ -492,11 +515,24 @@ export class TranscriptKernel {
     measuredViewport?: { scrollTop: number; scrollHeight: number; clientHeight: number },
   ): boolean {
     if (measuredViewport && this.anchorValue.kind !== "tail" && this.isViewportAtBottom(measuredViewport)) {
+      const prevIntent = this.intentValue;
+      const prevAtBottom = this.atBottomValue;
       this.anchorValue = { kind: "tail" };
       this.intentValue = "tail";
       this.atBottomValue = true;
       this.anchors.set(this.session, this.anchorValue);
       this.surfaceRestoreKey = null;
+      this.trace?.recordAtBottomFlip({
+        source: "kernel.restore-landing",
+        generation: this.generationValue,
+        geometry: measuredViewport,
+        prevIntent,
+        nextIntent: "tail",
+        prevAtBottom,
+        nextAtBottom: true,
+        measuredAtBottom: true,
+        userGesture: this.userGesture,
+      });
     }
     if (this.anchorValue.kind === "block") {
       const transaction = this.begin("restore", this.anchorValue);
@@ -530,9 +566,18 @@ export class TranscriptKernel {
     } else {
       this.cancelActive("user-gesture");
     }
+    this.trace?.recordUserInterrupt({
+      source: `kernel.gesture-begin:${owner}`,
+      generation: this.generationValue,
+      geometry: snapshot,
+      userGesture: true,
+      intent: this.intentValue,
+      outcome: "gesture-started",
+    });
   }
 
   endUserGesture(): ScrollTransaction | null {
+    const wasActive = this.userGesture;
     this.clearNativeGestureLease();
     this.userGesture = false;
     if (this.active?.transaction.kind === "selection") this.finish(this.active.transaction.id, "committed", "selection-ended");
@@ -554,6 +599,15 @@ export class TranscriptKernel {
     // subsidy so streaming growth the gesture swallowed catches up next frame.
     // A reader intent (real upward displacement) is never touched here.
     if (this.intentValue === "tail") this.scheduleTailSync();
+    if (wasActive) {
+      this.trace?.recordUserInterrupt({
+        source: "kernel.gesture-end",
+        generation: this.generationValue,
+        userGesture: false,
+        intent: this.intentValue,
+        outcome: resumed ? `resumed:${resumed.kind}` : "gesture-ended",
+      });
+    }
     return resumed;
   }
 
@@ -614,9 +668,22 @@ export class TranscriptKernel {
       retryUsed: false,
       timeout,
     };
+    const prevIntent = this.intentValue;
     this.anchorValue = anchor;
     this.intentValue = anchor.kind === "tail" ? "tail" : "reader";
     this.anchors.set(this.session, anchor);
+    if (prevIntent !== this.intentValue) {
+      this.trace?.recordAtBottomFlip({
+        source: `kernel.begin:${kind}`,
+        generation: this.generationValue,
+        prevIntent,
+        nextIntent: this.intentValue,
+        prevAtBottom: this.atBottomValue,
+        nextAtBottom: this.atBottomValue,
+        userGesture: this.userGesture,
+        outcome: kind,
+      });
+    }
     this.emitEvent(transaction, undefined, undefined, undefined, "active");
     return transaction;
   }
@@ -770,9 +837,21 @@ export class TranscriptKernel {
 
   scrollToTail(): boolean {
     this.interactionVersion += 1;
+    const prevIntent = this.intentValue;
     this.intentValue = "tail";
     this.anchorValue = { kind: "tail" };
     this.anchors.set(this.session, this.anchorValue);
+    if (prevIntent !== "tail") {
+      this.trace?.recordAtBottomFlip({
+        source: "kernel.scroll-to-tail",
+        generation: this.generationValue,
+        prevIntent,
+        nextIntent: "tail",
+        prevAtBottom: this.atBottomValue,
+        nextAtBottom: this.atBottomValue,
+        userGesture: this.userGesture,
+      });
+    }
     // tl 1241: the sticky bottom verdict (`atBottomValue`) is a CONDITIONAL
     // snapshot — only a real user displacement rewrites it (tl 1219 §1). A
     // programmatic bottom write must NOT rewrite it here (that is leak A,
@@ -783,7 +862,19 @@ export class TranscriptKernel {
   }
 
   scheduleTailSync(): void {
-    if (this.intentValue !== "tail" || this.userGesture || this.tailFrame !== null) return;
+    if (this.intentValue !== "tail" || this.userGesture || this.tailFrame !== null) {
+      if (this.intentValue === "tail" && this.userGesture) {
+        this.trace?.recordAutoFollow({
+          source: "kernel.schedule-tail-sync",
+          outcome: "deferred-user-gesture",
+          owner: "tail-follow",
+          generation: this.generationValue,
+          intent: this.intentValue,
+          userGesture: true,
+        });
+      }
+      return;
+    }
     const generation = this.generationValue;
     this.tailFrame = this.clock.requestAnimationFrame(() => {
       this.tailFrame = null;
