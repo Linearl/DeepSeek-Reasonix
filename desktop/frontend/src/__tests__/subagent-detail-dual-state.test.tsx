@@ -188,7 +188,10 @@ async function mountPanel(props: Record<string, unknown>) {
   await widePanel.unmount();
 }
 
-// 5. ON state (plan A): row click → read-only detail view; running vs ended.
+// 5. ON state (plan A): row click → detail view; running vs ended (tl1927:
+//    running entries without a ref/send bridge render zero inputs and never
+//    falsely claim the child has ended; ended entries carry the ended
+//    read-only notice and zero inputs).
 {
   const panel = await mountPanel({ detailEnabled: true });
   // Running entry first: detail shows the in-memory progress preview.
@@ -197,10 +200,10 @@ async function mountPanel(props: Record<string, unknown>) {
     "on: row click opens the detail view");
   eq(panel.container.querySelector(".subagents-panel__back") !== null, true,
     "on: the detail view carries a back button");
-  eq(panel.container.querySelector(".subagents-panel__readonly") !== null, true,
-    "on: the detail view carries the read-only notice");
+  eq(panel.container.querySelector(".subagents-panel__readonly"), null,
+    "on: running entry never renders the ended read-only notice (tl1927)");
   eq(panel.container.querySelectorAll("input, textarea").length, 0,
-    "on: the detail view renders zero input elements (硬边界)");
+    "on: running entry without ref/send bridge renders zero input elements");
   eq(panel.container.querySelectorAll(".subagents-panel__detailview-text").length >= 2, true,
     "on: running entry shows the progress preview blocks");
 
@@ -211,12 +214,16 @@ async function mountPanel(props: Record<string, unknown>) {
   eq(panel.container.querySelectorAll(".subagents-panel__row").length, 3,
     "on: the list is intact after back");
 
-  // Ended hydrated entry (name+status only): the no-preview fallback note.
+  // Ended hydrated entry (name+status only): the no-preview fallback note + ended read-only notice.
   const rows = panel.container.querySelectorAll(".subagents-panel__list .subagents-panel__row");
   const endedRow = rows[rows.length - 1] as HTMLButtonElement;
   await act(async () => { endedRow.click(); });
   eq(panel.container.querySelector(".subagents-panel__detailview") !== null, true,
     "on: an ended hydrated row also opens the detail view");
+  eq(panel.container.querySelector(".subagents-panel__readonly") !== null, true,
+    "on: ended entry carries the ended read-only notice (tl1927)");
+  eq(panel.container.querySelectorAll("input, textarea").length, 0,
+    "on: ended entry renders zero input elements (tl1927 语义守卫)");
   eq(panel.container.querySelectorAll(".subagents-panel__detailview-text").length, 0,
     "on: a hydrated entry has no preview blocks");
   eq(panel.container.querySelector(".subagents-panel__detailview-note") !== null, true,
