@@ -7385,6 +7385,9 @@ export default function App() {
                     onTerminateSubagent={(ref) => cancelSubagent(activeTabId ?? "", ref)}
                     /* tl1447: 「继续」续轮桥——静默越阈的运行行出两步确认入口。 */
                     onContinueSubagent={continueSubagentForSession}
+                    /* tl1927: 运行中子代理详情发消息注入——直接复用左侧胶囊同一
+                       capsuleSendSubagentMessage（App.SendSubagentMessage）桥。 */
+                    onSendMessage={capsuleSendSubagentMessage}
                     /* tl1548: 后台命令区（运行中 bash job）+ 输出详情——同一
                        输出桥（capsuleJobOutput / App.JobOutputForTab 非消费
                        快照读），不新增桥方法；数据与出口同源注入。 */
