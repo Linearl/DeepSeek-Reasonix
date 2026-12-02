@@ -115,8 +115,52 @@ try {
   assert(afterTap.dragging === "" && Math.round(afterTap.styleLeft) === Math.round(beforeTap.styleLeft) && Math.round(afterTap.styleTop) === Math.round(beforeTap.styleTop),
     "quick tap-drift below the threshold never activates or moves the card");
 
-  assert(pageErrors.length === 0, `no page errors during the touch gesture run (${JSON.stringify(pageErrors)})`);
-  process.stdout.write("\nquick-card real-browser touch drag gate passed\n");
+  // ── Real mouse drag via Playwright mouse API (tl1898r2) ────────────────────
+  // 1. Rest-state grab cursor on head
+  const beforeMouse = await state();
+  assert(beforeMouse.headCursor === "grab", `mouse hover face on card head is grab (got "${beforeMouse.headCursor}")`);
+
+  // 2. Immediate mouse drag on head (NO 220ms stationary wait)
+  const mx = beforeMouse.rectLeft + 16;
+  const my = beforeMouse.rectTop + 14;
+  await page.mouse.move(mx, my);
+  await page.mouse.down();
+  await page.mouse.move(mx + 70, my + 35, { steps: 5 });
+  await sleep(40);
+  const midMouse = await state();
+  assert(midMouse.dragging === "true" && midMouse.cardCursor === "grabbing",
+    `real mouse immediate drag activates data-dragging & grabbing cursor (dragging="${midMouse.dragging}", cursor="${midMouse.cardCursor}")`);
+  assert(Math.round(midMouse.styleLeft) === Math.round(beforeMouse.styleLeft + 70),
+    `card followed real mouse drag horizontally (+70px; got ${midMouse.styleLeft} from ${beforeMouse.styleLeft})`);
+  assert(Math.round(midMouse.styleTop) === Math.round(beforeMouse.styleTop + 35),
+    `card followed real mouse drag vertically (+35px; got ${midMouse.styleTop} from ${beforeMouse.styleTop})`);
+
+  await page.mouse.up();
+  await sleep(40);
+  const afterMouse = await state();
+  assert(afterMouse.dragging === "", "mouse up ends mouse dragging state");
+  assert(Math.round(afterMouse.styleLeft) === Math.round(beforeMouse.styleLeft + 70)
+    && Math.round(afterMouse.styleTop) === Math.round(beforeMouse.styleTop + 35),
+    "card preserves dragged position after mouse release");
+
+  // 3. Mouse drag inside card body selects text without moving the card
+  const bx = afterMouse.bodyLeft + 6;
+  const by = afterMouse.bodyTop + 10;
+  await page.mouse.move(bx, by);
+  await page.mouse.down();
+  await page.mouse.move(bx + 90, by, { steps: 5 });
+  await page.mouse.up();
+  await sleep(40);
+  const afterBodySelect = await state();
+  assert(afterBodySelect.dragging === ""
+    && Math.round(afterBodySelect.styleLeft) === Math.round(afterMouse.styleLeft)
+    && Math.round(afterBodySelect.styleTop) === Math.round(afterMouse.styleTop),
+    "mouse drag on card body does not move card");
+  assert(String(afterBodySelect.selectionText).trim().length > 0,
+    `mouse drag on card body selects text (got "${afterBodySelect.selectionText}")`);
+
+  assert(pageErrors.length === 0, `no page errors during the touch+mouse gesture run (${JSON.stringify(pageErrors)})`);
+  process.stdout.write("\nquick-card real-browser touch+mouse drag gate passed\n");
 } finally {
   await browser?.close();
   await server?.httpServer?.close();

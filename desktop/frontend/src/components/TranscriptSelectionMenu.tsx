@@ -64,7 +64,14 @@ export const QUICK_CARD_LONG_PRESS_MS = 220;
 // dispatch exact coordinates and never tremor, so they could not catch it).
 const QUICK_CARD_LONG_PRESS_TOLERANCE_PX = 6;
 const QUICK_CARD_LONG_PRESS_TOLERANCE_PX_TOUCH = 12;
+// tl1898r2: Mouse drag on the non-body chrome (head / card padding) activates
+// immediately once pointer movement crosses this small slop — desktop users
+// see `cursor: grab` and drag straight away without holding stationary for
+// 220ms. Body text still requires stationary hold so normal mouse text
+// selection inside the card is never hijacked.
+const QUICK_CARD_MOUSE_DRAG_THRESHOLD_PX = 4;
 const QUICK_CARD_INTERACTIVE_SELECTOR = "button, a, input, textarea, select, [role='button']";
+const QUICK_CARD_BODY_SELECTOR = ".transcript-selection-result-card__body";
 
 function clampCoord(value: number, min: number, max: number): number {
   return Math.min(Math.max(value, min), max);
@@ -547,6 +554,8 @@ export function TranscriptSelectionMenu({
     };
     const pointerId = event.pointerId;
     const pointerType = event.pointerType;
+    const isBodyTarget = Boolean(target?.closest(QUICK_CARD_BODY_SELECTOR));
+    const immediateMouseDrag = pointerType === "mouse" && !isBodyTarget;
     const startX = event.clientX;
     const startY = event.clientY;
     const session = {
@@ -561,18 +570,41 @@ export function TranscriptSelectionMenu({
       cleanupListeners: null as (() => void) | null,
     };
 
+    const activateSession = () => {
+      if (quickCardDragSessionRef.current !== session || session.active) return;
+      if (session.timerId !== null) {
+        window.clearTimeout(session.timerId);
+        session.timerId = null;
+      }
+      session.active = true;
+      quickCardDraggedRef.current = true;
+      setQuickCardDragging(true);
+      try {
+        quickCardRef.current?.setPointerCapture?.(pointerId);
+      } catch { /* pointer capture is best-effort; window listeners stay active */ }
+      try {
+        document.getSelection()?.removeAllRanges();
+      } catch { /* ignore */ }
+    };
+
     const onMove = (moveEvent: PointerEvent) => {
       if (moveEvent.pointerId !== pointerId) return;
       const dx = moveEvent.clientX - session.startX;
       const dy = moveEvent.clientY - session.startY;
       if (!session.active) {
-        const tolerance = session.pointerType === "touch"
-          ? QUICK_CARD_LONG_PRESS_TOLERANCE_PX_TOUCH
-          : QUICK_CARD_LONG_PRESS_TOLERANCE_PX;
-        if (Math.hypot(dx, dy) > tolerance) {
-          stopQuickCardDragSession();
+        const dist = Math.hypot(dx, dy);
+        if (immediateMouseDrag) {
+          if (dist < QUICK_CARD_MOUSE_DRAG_THRESHOLD_PX) return;
+          activateSession();
+        } else {
+          const tolerance = session.pointerType === "touch"
+            ? QUICK_CARD_LONG_PRESS_TOLERANCE_PX_TOUCH
+            : QUICK_CARD_LONG_PRESS_TOLERANCE_PX;
+          if (dist > tolerance) {
+            stopQuickCardDragSession();
+          }
+          return;
         }
-        return;
       }
       moveEvent.preventDefault();
       const cardRect = quickCardRef.current?.getBoundingClientRect();
@@ -589,27 +621,23 @@ export function TranscriptSelectionMenu({
       stopQuickCardDragSession();
     };
 
+    const onBlur = () => {
+      stopQuickCardDragSession();
+    };
+
     window.addEventListener("pointermove", onMove, { passive: false });
     window.addEventListener("pointerup", onEnd);
     window.addEventListener("pointercancel", onEnd);
+    window.addEventListener("blur", onBlur);
     session.cleanupListeners = () => {
       window.removeEventListener("pointermove", onMove);
       window.removeEventListener("pointerup", onEnd);
       window.removeEventListener("pointercancel", onEnd);
+      window.removeEventListener("blur", onBlur);
     };
 
     session.timerId = window.setTimeout(() => {
-      if (quickCardDragSessionRef.current !== session) return;
-      session.timerId = null;
-      session.active = true;
-      quickCardDraggedRef.current = true;
-      setQuickCardDragging(true);
-      try {
-        quickCardRef.current?.setPointerCapture?.(pointerId);
-      } catch { /* pointer capture is best-effort */ }
-      try {
-        document.getSelection()?.removeAllRanges();
-      } catch { /* ignore */ }
+      activateSession();
     }, QUICK_CARD_LONG_PRESS_MS);
 
     quickCardDragSessionRef.current = session;
