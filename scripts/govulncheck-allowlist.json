@@ -1,0 +1,67 @@
+{
+  "_meta": {
+    "note": "tl1945 govulncheck 分级阻断例外清单：high/critical（及无法定级的 unknown，fail-closed）命中即阻断 CI；确需临时豁免的高危/未知漏洞必须登记在此，且每条强制带 expires 到期日（YYYY-MM-DD，单次豁免上限 90 天，到期自动失效回阻断，防例外清单反向腐烂）。medium/low 仅提示不阻断，无需入清单。禁止无理由豁免、禁止无到期日、禁止自动增项（只允许人工核验登记与 shrink 收缩退役）。",
+    "generated": "2026-12-02",
+    "commit": "657b29ca0f",
+    "task": "tl1945",
+    "action": "init",
+    "policy": {
+      "blocking_severities": [
+        "critical",
+        "high",
+        "unknown"
+      ],
+      "warning_severities": [
+        "medium",
+        "low"
+      ],
+      "max_exemption_days": 90,
+      "scan_level": "symbol",
+      "expiry_rule": "today > expires => EXPIRED (automatically reverts to blocking)"
+    },
+    "baseline_scan": {
+      "date": "2026-12-02",
+      "go_version": "go1.26.11",
+      "scanner": "govulncheck@v1.10.0",
+      "db": "https://vuln.go.dev",
+      "db_last_modified": "2026-11-24T15:56:00Z",
+      "summary": {
+        "root": {
+          "called_total": 1,
+          "blocking": 0,
+          "warning": 1,
+          "uncalled": 0,
+          "findings": [
+            {
+              "id": "GO-2026-6278",
+              "aliases": [
+                "GHSA-w67g-5rqw-f597"
+              ],
+              "module": "github.com/gorilla/websocket@v1.5.3",
+              "fixed_version": "v1.5.4-0.20240701034025-d67f41855da4",
+              "severity": "medium",
+              "cvss": "CVSS:4.0 6.9 (MODERATE)",
+              "disposition": "warn (non-blocking; no exemption entry required)"
+            }
+          ]
+        },
+        "desktop": {
+          "called_total": 1,
+          "blocking": 0,
+          "warning": 1,
+          "uncalled": 0,
+          "note": "同根模块仅命中 GO-2026-6278（medium），无 desktop 独有漏洞"
+        },
+        "sdk": {
+          "called_total": 0,
+          "blocking": 0,
+          "warning": 0,
+          "note": "stdlib-only 模块，符号级 0 命中"
+        }
+      }
+    },
+    "count": 0,
+    "history": []
+  },
+  "entries": {}
+}

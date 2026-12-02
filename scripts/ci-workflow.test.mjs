@@ -132,3 +132,25 @@ test("split gates are independent jobs whose verdicts still gate lint", () => {
   }
   assert.notEqual(run({}), 0, "missing gate results must fail the aggregate");
 });
+
+// tl1945: govulncheck must enforce tiered blocking (high/critical/unknown block,
+// medium/low warn, time-bounded allowlist auto-reverts on expiry) — never silently
+// bypassed with continue-on-error: true.
+test("govulncheck job enforces tiered blocking without continue-on-error bypass", () => {
+  const body = job(ci, "govulncheck");
+  assert.ok(!/continue-on-error\s*:\s*true/.test(body), "govulncheck job must not set continue-on-error: true");
+  assert.ok(body.includes("govulncheck -json ./... > \"$RUNNER_TEMP/govulncheck.json\""), "govulncheck must capture JSON output");
+  assert.ok(body.includes("node scripts/check-govulncheck.mjs --from-file \"$RUNNER_TEMP/govulncheck.json\""), "govulncheck must invoke tiered gate script");
+  assert.ok(body.includes('if [ ! -s "$RUNNER_TEMP/govulncheck.json" ]'), "govulncheck must fail-closed on empty output");
+
+  const skipped = { github: { event_name: "pull_request" }, needs: { changes: { outputs: { code: "false" } } } };
+  const codeChanged = { github: { event_name: "pull_request" }, needs: { changes: { outputs: { code: "true" } } } };
+  const push = { github: { event_name: "push" }, needs: { changes: { outputs: {} } } };
+  assert.equal(condition(body, skipped), false, "govulncheck skips docs/desktop-only PRs");
+  assert.equal(condition(body, codeChanged), true, "govulncheck runs on code PRs");
+  assert.equal(condition(body, push), true, "govulncheck always runs on pushes");
+
+  const lintBody = job(ci, "lint");
+  assert.ok(lintBody.includes("scripts/check-govulncheck.test.mjs"), "lint job must run check-govulncheck.test.mjs");
+});
+

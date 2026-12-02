@@ -936,8 +936,8 @@ jobs:
             .github/workflows/transcript-native-smoke.yml \
             .github/workflows/ci.yml
           # tl1819：fork-integrity / known-failures 两门成为出包硬门后，其冒烟
-          # 测试随本行进 CI（自测红=门本身坏了，先修门）。
-          node --test scripts/desktop-release-artifacts.test.mjs scripts/ci-workflow.test.mjs scripts/check-architecture.test.mjs scripts/check-fork-integrity.test.mjs scripts/check-known-failures.test.mjs
+          # 测试随本行进 CI（自测红=门本身坏了，先修门）；tl1945 补入 govulncheck 分级阻断门单测。
+          node --test scripts/desktop-release-artifacts.test.mjs scripts/ci-workflow.test.mjs scripts/check-architecture.test.mjs scripts/check-fork-integrity.test.mjs scripts/check-known-failures.test.mjs scripts/check-govulncheck.test.mjs
           bash scripts/release-workflows.test.sh
           node scripts/check-single-release-public-contract.mjs
 
@@ -1010,11 +1010,16 @@ jobs:
   # upstream-legacy site/ directory moved to docs/_archive/site/ (deployment
   # and maintenance had already been retired by task 1270 / docs-site).
 
+  # tl1945：移除 continue-on-error: true（原全放行=安全门空转），改由
+  # scripts/check-govulncheck.mjs 按严重度分级阻断：
+  #   - high / critical / unknown(fail-closed) → 阻断 CI（exit 1）
+  #   - 例外清单(scripts/govulncheck-allowlist.json) 内未过期条目 → 放行，到期自动回阻断
+  #   - medium / low → 提示不阻断（exit 0）
   govulncheck:
     needs: changes
     if: always() && (github.event_name != 'pull_request' || needs.changes.outputs.code != 'false')
+    timeout-minutes: 15
     runs-on: ubuntu-latest
-    continue-on-error: true # informational — stdlib vulns need a Go patch release
     steps:
       - uses: actions/checkout@v7
 
@@ -1023,11 +1028,23 @@ jobs:
           go-version-file: go.mod
           cache: true
 
+      - uses: actions/setup-node@v7
+        with:
+          node-version: "24"
+
       - name: install govulncheck
         run: go install golang.org/x/vuln/cmd/govulncheck@latest
 
-      - name: govulncheck
-        run: govulncheck ./...
+      - name: govulncheck (tiered gate)
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          govulncheck -json ./... > "$RUNNER_TEMP/govulncheck.json"
+          if [ ! -s "$RUNNER_TEMP/govulncheck.json" ]; then
+            echo "govulncheck produced no JSON output — refusing to pass (fail-closed)"
+            exit 1
+          fi
+          node scripts/check-govulncheck.mjs --from-file "$RUNNER_TEMP/govulncheck.json"
 
   coverage:
     needs: changes
