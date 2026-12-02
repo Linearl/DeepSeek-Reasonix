@@ -205,6 +205,15 @@ export type SubagentProgress = {
   // In-memory only like the rest of the preview; the dock live view reads the
   // transcript through it.
   ref?: string;
+  // tl1928: per-turn live streaming buffers for the dock detail and main-area
+  // replay Transcript surfaces. Unlike the cumulative `reasoning`/`text`
+  // previews, these reset when a new LLM turn starts after a tool/retry
+  // boundary so already-persisted turns from ReadSubagentSession are never
+  // duplicated while the active turn streams incrementally.
+  liveReasoning?: string;
+  liveText?: string;
+  liveTurnSeq?: number;
+  liveTurnSettled?: boolean;
 };
 export function isSubagentProgressName(name: string | undefined): boolean {
   return !!name && name.startsWith(SUBAGENT_PROGRESS_PREFIX);
@@ -266,7 +275,17 @@ function applySubagentProgress(s: State, t: WireTool): State {
       const phase = t.output ?? "";
       if (!SUBAGENT_PROGRESS_PHASES.has(phase)) return s; // unknown phase: ignore
       sp.phase = phase as SubagentPhase;
-      if (isTerminalSubagentPhase(phase) && typeof t.durationMs === "number") sp.durationMs = t.durationMs;
+      if (isTerminalSubagentPhase(phase)) {
+        if (typeof t.durationMs === "number") sp.durationMs = t.durationMs;
+        sp.liveReasoning = undefined;
+        sp.liveText = undefined;
+        sp.liveTurnSettled = undefined;
+      } else if ((phase === "tool" || phase === "retrying") && (sp.liveReasoning || sp.liveText)) {
+        // Hold the just-finished turn's buffer until autosave+poll persists it
+        // (or the next turn's first delta resets it) so the detail view never
+        // blanks across the 0~3.5s autosave window.
+        sp.liveTurnSettled = true;
+      }
       // TPS heartbeat (tl1912 / #9521): only live streaming phases carry a
       // positive sampled rate; tool/terminal/stalled frames omit or zero it so
       // a card never renders a stale tok/s.
@@ -275,14 +294,38 @@ function applySubagentProgress(s: State, t: WireTool): State {
         : undefined;
       break;
     }
-    case SUBAGENT_PROGRESS_REASONING:
-      sp.reasoning = tailPreview(sp.reasoning + (t.output ?? ""), SUBAGENT_PREVIEW_REASONING_LIMIT);
+    case SUBAGENT_PROGRESS_REASONING: {
+      const delta = t.output ?? "";
+      sp.reasoning = tailPreview(sp.reasoning + delta, SUBAGENT_PREVIEW_REASONING_LIMIT);
+      if (delta) {
+        // A reasoning delta after a settled turn or after answer text always
+        // begins a new LLM turn; reset per-turn buffers and bump the turn id.
+        if (sp.liveTurnSettled || (sp.liveText ?? "") !== "") {
+          sp.liveReasoning = "";
+          sp.liveText = "";
+          sp.liveTurnSettled = false;
+          sp.liveTurnSeq = (sp.liveTurnSeq ?? 0) + 1;
+        }
+        sp.liveReasoning = tailPreview((sp.liveReasoning ?? "") + delta, SUBAGENT_PREVIEW_REASONING_LIMIT);
+      }
       sp.truncated = sp.truncated || !!t.truncated;
       break;
-    case SUBAGENT_PROGRESS_TEXT:
-      sp.text = tailPreview(sp.text + (t.output ?? ""), SUBAGENT_PREVIEW_TEXT_LIMIT);
+    }
+    case SUBAGENT_PROGRESS_TEXT: {
+      const delta = t.output ?? "";
+      sp.text = tailPreview(sp.text + delta, SUBAGENT_PREVIEW_TEXT_LIMIT);
+      if (delta) {
+        if (sp.liveTurnSettled) {
+          sp.liveReasoning = "";
+          sp.liveText = "";
+          sp.liveTurnSettled = false;
+          sp.liveTurnSeq = (sp.liveTurnSeq ?? 0) + 1;
+        }
+        sp.liveText = tailPreview((sp.liveText ?? "") + delta, SUBAGENT_PREVIEW_TEXT_LIMIT);
+      }
       sp.truncated = sp.truncated || !!t.truncated;
       break;
+    }
     case SUBAGENT_PROGRESS_NOTICE:
       sp.notice = tailPreview(sp.notice + (t.output ?? ""), SUBAGENT_PREVIEW_NOTICE_LIMIT);
       sp.truncated = sp.truncated || !!t.truncated;
@@ -301,7 +344,17 @@ function touchSubagentParent(next: Item[], parentId: string): void {
   if (idx < 0) return;
   const it = next[idx];
   if (it.kind !== "tool" || !it.subagentProgress || isTerminalSubagentPhase(it.subagentProgress.phase)) return;
-  next[idx] = { ...it, subagentProgress: { ...it.subagentProgress, phase: "tool", lastActivityAt: Date.now(), tokensPerSec: undefined } };
+  const settled = it.subagentProgress.liveTurnSettled || Boolean(it.subagentProgress.liveReasoning || it.subagentProgress.liveText);
+  next[idx] = {
+    ...it,
+    subagentProgress: {
+      ...it.subagentProgress,
+      phase: "tool",
+      lastActivityAt: Date.now(),
+      tokensPerSec: undefined,
+      ...(settled ? { liveTurnSettled: true } : {}),
+    },
+  };
 }
 export type LiveStream = {
   id: string;
