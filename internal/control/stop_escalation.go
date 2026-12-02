@@ -104,16 +104,25 @@ func (c *Controller) armStopEscalation() {
 	}
 	c.stopLevel = StopLevelNormal
 	c.stopDeadline = time.Time{}
-	c.stopTimers = append(c.stopTimers, time.AfterFunc(stopAutoGraceAfter, func() {
-		c.mu.Lock()
-		stale := c.stopLevel != StopLevelNormal || c.cancel == nil
-		c.mu.Unlock()
-		if stale {
-			return
-		}
-		slog.Info("control: stop unacknowledged; opening the force grace automatically (任务461-P7 ④)")
-		c.openStopGrace()
-	}))
+		c.stopTimers = append(c.stopTimers, time.AfterFunc(stopAutoGraceAfter, func() {
+			c.mu.Lock()
+			stale := c.stopLevel != StopLevelNormal || c.cancel == nil
+			c.mu.Unlock()
+			if stale {
+				return
+			}
+			slog.Info("control: stop unacknowledged; opening the force grace automatically (任务461-P7 ④)")
+			// tl1931 档②: surface automatic escalation due to stop timeout so
+			// desktop/CLI/ACP observers see why the stop entered force grace.
+			c.sink.Emit(event.Event{
+				Kind:   event.Notice,
+				Code:   event.NoticeCodeStopEscalated,
+				Level:  event.LevelWarn,
+				Text:   "Stop timed out waiting for the turn to settle; escalating to force stop grace.",
+				Detail: "level=grace",
+			})
+			c.openStopGrace()
+		}))
 	// refreshRuntimeState takes c.mu itself — unlock first (never defer it
 	// across this call).
 	c.mu.Unlock()
@@ -147,6 +156,15 @@ func (c *Controller) openStopGrace() {
 		}
 		// The countdown ran out: force (ruling ②'s automatic escalation).
 		slog.Info("control: force grace expired; firing the executor force-abandon (任务461-P7)")
+		// tl1931 档②: the countdown's automatic force escalation is also a
+		// stop-timeout face; give it the same visible receipt as the L1→L2 hop.
+		c.sink.Emit(event.Event{
+			Kind:   event.Notice,
+			Code:   event.NoticeCodeStopEscalated,
+			Level:  event.LevelWarn,
+			Text:   "Force-stop grace expired; the executor is abandoning tools that ignored termination.",
+			Detail: "level=force",
+		})
 		c.fireStopForce()
 	}))
 	c.mu.Unlock()

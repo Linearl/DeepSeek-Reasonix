@@ -6377,11 +6377,17 @@ export function useController() {
         turnId = await resolveActiveTurnId(app, tabId);
       }
       const result = await requestSessionCancel(app, tabId, inboxItemIDs, turnId);
-      if (result.warning) dispatchTo(tabId, { type: "local_notice", level: "warn", text: result.warning });
+      if (result.warning) dispatchTo(tabId, { type: "local_notice", level: "warn", text: result.warning, preserveRuntime: true });
       return result;
     } catch (error) {
-      dispatchTo(tabId, { type: "local_notice", level: "warn", text: formatInboxCancelError(error, getLocale()) });
-      return { discardedItemIds: [] };
+      // tl1931 档①: a failed stop MUST NOT flip running=false locally
+      // (preserveRuntime: true) — otherwise the stop button vanishes while the
+      // turn is still running on the backend. Also return failed/error so
+      // Composer surfaces an immediate top-center toast in addition to the
+      // transcript notice.
+      const text = formatInboxCancelError(error, getLocale());
+      dispatchTo(tabId, { type: "local_notice", level: "warn", text, preserveRuntime: true });
+      return { discardedItemIds: [], failed: true, error: text };
     } finally {
       scheduleCancelReconcile(tabId, 0);
     }

@@ -19,10 +19,12 @@ import {
   stopButtonTitleSpec,
   STOP_COMPACT_LABEL_MAX_CHARS,
   STOP_SETTLE_LINGER_MS,
+  STOP_ARMED_ESCALATION_ENVELOPE_MS,
 } from "../lib/stopButton";
 import { en } from "../locales/en";
 import { zh } from "../locales/zh";
 import { zhTW } from "../locales/zh-TW";
+import { localizedNoticeText } from "../lib/controllerNotices";
 
 let passed = 0;
 let failed = 0;
@@ -71,6 +73,23 @@ ok(stopButtonView({ stopLevel: 3, stopDeadlineUnix: 0, stopInitiatedAt: null, ru
 
 // The backend level wins over the local arm: a surface re-attached mid-grace.
 ok(stopButtonView({ stopLevel: 2, stopDeadlineUnix: (NOW + 5_000) / 1000, stopInitiatedAt: NOW - 900, running: true, now: NOW }).phase === "grace", "an attached surface shows grace, not the local arm");
+
+// tl1931 档②: the local armed state is bounded — past the backend's whole
+// auto-escalation envelope (30s 保底 + 15s grace) with the mirror still
+// showing no escalation (wedged publish lane), the view reads the terminal
+// tier locally instead of pulsing 「停止中」 forever. Next click escalates.
+{
+  const shrunk = 1_000;
+  ok(stopButtonView({ stopLevel: 0, stopDeadlineUnix: 0, stopInitiatedAt: NOW - shrunk - 1, running: true, now: NOW, armAfterMs: 100, armedEscalationEnvelopeMs: shrunk }).phase === "force", "tl1931 armed past the envelope with no mirror escalation reads force (无界等待禁止)");
+  ok(stopButtonView({ stopLevel: 0, stopDeadlineUnix: 0, stopInitiatedAt: NOW - shrunk + 1, running: true, now: NOW, armAfterMs: 100, armedEscalationEnvelopeMs: shrunk }).phase === "armed", "tl1931 armed within the envelope keeps the armed tier");
+  ok(stopButtonView({ stopLevel: 1, stopDeadlineUnix: 0, stopInitiatedAt: NOW - shrunk - 1, running: true, now: NOW, armAfterMs: 100, armedEscalationEnvelopeMs: shrunk }).phase === "force", "tl1931 the bound also applies with a stale backend L1 mirror");
+  ok(stopButtonView({ stopLevel: 2, stopDeadlineUnix: (NOW + 10_000) / 1000, stopInitiatedAt: NOW - shrunk - 1, running: true, now: NOW, armAfterMs: 100, armedEscalationEnvelopeMs: shrunk }).phase === "grace", "tl1931 a live grace countdown outranks the local bound (mirror wins)");
+  ok(stopButtonView({ stopLevel: 3, stopDeadlineUnix: 0, stopInitiatedAt: NOW - shrunk - 1, running: true, now: NOW, armAfterMs: 100, armedEscalationEnvelopeMs: shrunk }).phase === "force", "tl1931 backend L3 stays force under the bound");
+  const envelopeCase = stopButtonView({ stopLevel: 0, stopDeadlineUnix: 0, stopInitiatedAt: NOW - STOP_ARMED_ESCALATION_ENVELOPE_MS - 1, running: true, now: NOW });
+  ok(envelopeCase.phase === "force", "tl1931 default envelope (46s) reads force past the backend escalation ceiling");
+  const settledNotForced = stopButtonView({ stopLevel: 0, stopDeadlineUnix: 0, stopInitiatedAt: NOW - STOP_ARMED_ESCALATION_ENVELOPE_MS - 1, running: false, now: NOW, stopEverEngaged: true, stopSettledAt: NOW });
+  ok(settledNotForced.phase === "settled", "tl1931 a settled turn is untouched by the envelope bound");
+}
 
 // tl1420 档位显形: tier → CSS modifier class pairing (三色阶).
 ok(stopButtonTier("normal") === "stopping" && stopButtonTier("armed") === "stopping", "L1 normal/armed → stopping tier (琥珀)");
@@ -161,6 +180,23 @@ for (const [localeName, dict] of [["en", en], ["zh", zh], ["zh-TW", zhTW]] as co
     ok(units <= STOP_COMPACT_LABEL_MAX_CHARS, `tl1582 ${localeName} ${key} fits the width budget: "${rendered}" = ${units}/${STOP_COMPACT_LABEL_MAX_CHARS} half-width units`);
   }
 }
+
+// tl1931 档②③: backend notice localization for stop_escalated & tool_watchdog_timeout.
+ok(
+  localizedNoticeText("fallback", "tool_watchdog_timeout", "tool=ui_interact timeout=5m0s reason=watchdog_abandoned")
+    .includes("ui_interact") &&
+    localizedNoticeText("fallback", "tool_watchdog_timeout", "tool=ui_interact timeout=5m0s reason=watchdog_abandoned")
+      .includes("5m0s"),
+  "tl1931 tool_watchdog_timeout localizes with tool & timeout params",
+);
+ok(
+  localizedNoticeText("fallback", "stop_escalated", "level=grace") === en["notice.stopEscalatedGrace"],
+  "tl1931 stop_escalated level=grace localizes to grace escalation copy",
+);
+ok(
+  localizedNoticeText("fallback", "stop_escalated", "level=force") === en["notice.stopEscalatedForce"],
+  "tl1931 stop_escalated level=force localizes to force escalation copy",
+);
 
 process.stdout.write(`\n${passed} passed, ${failed} failed\n`);
 if (failed > 0) process.exit(1);

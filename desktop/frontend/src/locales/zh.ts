@@ -1299,6 +1299,10 @@ export const zh: Record<DictKey, string> = {
   "composer.stopForceCountdown": "强制停止 · {n}s",
   "composer.stopTerminated": "已终止",
   "composer.stopUnknownState": "状态未知，仍可请求停止",
+  // tl1931 档①②：停止链路异常态的可见回执（warn toast，走既有 showToast）。
+  "composer.stopDeliveryFailed": "停止请求可能未送达：请再次点击停止（多次点击会逐级强制终止）。",
+  "composer.stopEscalatedLocally": "停止请求等待超时，已按强制停止处理；若回合仍未结束请再次点击停止。",
+  "composer.stopEscalateFailed": "强制停止指令发送失败：请再次点击停止重试。",
   "composer.stopCompactStopping": "停止中",
   "composer.stopCompactGrace": "{n}s",
   "composer.stopCompactTerminated": "终止",
@@ -5910,6 +5914,11 @@ export const zh: Record<DictKey, string> = {
   "notice.reasoningOnlyRetryPrompt": "你上一条回复只有思考过程、正文为空。请重新回答我上一个问题，直接给出面向用户的答案，不要再输出思考。",
   "notice.turnStalled": "已经有一段时间没有任何进展。回合仍在运行；如果看起来卡住了，请点击停止。",
   "notice.turnStalledCompacting": "上下文压缩仍在进行中：回合在等待压缩结果，请勿停止。",
+  // tl1931 档②③：后端停止自动升级与宿主工具 watchdog 放弃的可见回执。
+  "notice.toolWatchdogTimeout": "宿主工具 {tool} 超过 {timeout} 未返回且未响应取消，已强制放弃等待（其副作用未知）。",
+  "notice.stopEscalatedGrace": "停止请求等待超时，已自动进入强制停止宽限期（可再次点击立即强制停止）。",
+  "notice.stopEscalatedForce": "强制停止宽限期已满，正在强制放弃未响应的工具调用。",
+  "workflowPanel.cancelFailed": "停止工作流失败：{error}",
   "questionNav.label": "问题导航",
   "questionNav.progress": "问题 {current} / {total}",
   "questionNav.jump": "跳转到问题 {n}",

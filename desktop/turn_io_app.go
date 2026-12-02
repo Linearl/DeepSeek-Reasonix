@@ -405,18 +405,29 @@ func (a *App) CancelTab(tabID string) {
 // a log-only degradation used to be indistinguishable from "escalation
 // delivered", so a wedged turn whose presses all degraded kept its L1
 // semantics with no trace naming why.
-func (a *App) CancelStopForTab(tabID string) {
-	if ctrl := a.ctrlByTabID(tabID); ctrl != nil {
-		if esc, ok := ctrl.(interface{ CancelStop() }); ok {
-			esc.CancelStop()
-			return
+// tl1931 档①: returns an error when no controller can receive the escalation
+// (another process owns the turn → owner_elsewhere; otherwise workspace not
+// ready) instead of silently swallowing the click as a no-op.
+func (a *App) CancelStopForTab(tabID string) error {
+	tab, ctrl := a.tabAndCtrlByID(tabID)
+	if ctrl == nil {
+		if work := a.ActiveWorkForTab(tabID); work.Running || work.Cancellable || len(work.Jobs) > 0 {
+			// owner_elsewhere rides the same coded-error contract
+			// inboxCancel.ts already decodes ("stop it there, or wait").
+			return &inboxCodedError{code: "owner_elsewhere", cause: errors.New("session is running in another process")}
 		}
-		slog.Warn("desktop: escalation interface missing; stop fell back to the plain cancel (tl1514 验收③)",
-			"tab_id", tabID,
-			"controller", fmt.Sprintf("%T", ctrl),
-			"action", "plain_cancel_no_ladder")
-		ctrl.Cancel()
+		return a.workspaceNotReadyErr(tab)
 	}
+	if esc, ok := ctrl.(interface{ CancelStop() }); ok {
+		esc.CancelStop()
+		return nil
+	}
+	slog.Warn("desktop: escalation interface missing; stop fell back to the plain cancel (tl1514 验收③)",
+		"tab_id", tabID,
+		"controller", fmt.Sprintf("%T", ctrl),
+		"action", "plain_cancel_no_ladder")
+	ctrl.Cancel()
+	return nil
 }
 
 // CancelTabResult reports what a session-level stop actually did, so the

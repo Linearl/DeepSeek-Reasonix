@@ -206,10 +206,17 @@ export function useRemoteComposer(
     }
   }, [session, showToast]);
   const onCancel = useCallback(async (_queuedItemIDs?: string[]): Promise<CancelOutcome> => {
-    void session.cancelTurn().catch((error) => {
-      showToast(error instanceof Error ? error.message : String(error), "error");
-    });
-    return { discardedItemIds: [] };
+    // tl1931 档①②: await the remote cancel instead of fire-and-forget so
+    // Composer's bounded delivery timeout and failure feedback cover hung or
+    // rejected remote stop requests as well.
+    try {
+      await session.cancelTurn();
+      return { discardedItemIds: [] };
+    } catch (error) {
+      const text = error instanceof Error ? error.message : String(error);
+      showToast(text, "error");
+      return { discardedItemIds: [], failed: false };
+    }
   }, [session, showToast]);
   return { onSend, onCancel };
 }

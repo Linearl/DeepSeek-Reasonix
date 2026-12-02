@@ -53,11 +53,13 @@ export function useSessionControlCommands(input: SessionControlCommandsInput) {
 
   // 任务461-P7 三级终止: escalation presses route to the host's CancelStop —
   // each call advances one level (force grace → force). Hosts without it keep
-  // the plain cancel (single-level stop).
+  // the plain cancel (single-level stop). tl1931 档①: rejections propagate to
+  // the Composer press handler (which surfaces the failure) instead of dying
+  // in this silent catch — a failed escalation press used to be invisible.
   const escalateStopActive = useCommittedCommand(() => {
     const sourceTabId = activeTabId;
     if (!sourceTabId || typeof ports.escalateStopForTab !== "function") return;
-    void ports.escalateStopForTab(sourceTabId).catch(() => { /* the stop stays at its current level */ });
+    return ports.escalateStopForTab(sourceTabId);
   });
 
   // Capture the committed source tab at the event boundary. Presentation must

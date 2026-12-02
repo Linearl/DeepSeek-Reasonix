@@ -7,6 +7,12 @@ export type InboxCancelReceipt = {
 
 export type CancelOutcome = InboxCancelReceipt & {
   restoredText?: string;
+  /** tl1931 档①: set when the stop request failed to reach the backend so
+   * Composer can surface a visible receipt even when the controller handled
+   * the rejection locally instead of rethrowing. */
+  failed?: boolean;
+  /** tl1931 档①: localized failure text paired with failed=true. */
+  error?: string;
 };
 
 type InboxCancelBridge = {

@@ -8,6 +8,7 @@ import {
   stopButtonLabelSpec,
   stopButtonTitleSpec,
   STOP_SETTLE_LINGER_MS,
+  STOP_ARMED_ESCALATION_ENVELOPE_MS,
   type StopButtonPhase,
 } from "../lib/stopButton";
 import { pendingFollowups, confirmFollowup, followupNotSubmitted, followupSessionKey, type PendingFollowup } from "../lib/pendingFollowup";
@@ -179,6 +180,12 @@ const COMPOSER_META_ONE_ROW_MAX_HEIGHT = 56;
 const COMPOSER_META_NOMINAL_HEIGHT = 43;
 const PROMPT_HISTORY_PREFETCH_REMAINING = 3;
 const FILE_REF_SEARCH_CACHE_TTL_MS = 5000;
+// tl1931 档①: the stop delivery round-trip is a local IPC hop (sub-second
+// healthy); an invoke still unsettled after this bound is a delivery failure —
+// the request may never have reached the backend, so the surface must say so
+// and release the cancel-settling gate instead of disabling the stop exit
+// forever. Generous so a merely slow round-trip never false-fires.
+const STOP_DELIVERY_TIMEOUT_MS = 10_000;
 const ComposerGuidanceShelf = lazy(() => import("./ComposerGuidanceShelf").then((module) => ({ default: module.ComposerGuidanceShelf })));
 type PastedBlock = { label: string; text: string };
 
@@ -673,6 +680,8 @@ export function Composer({
   currentToolLabel,
   lastTurnEventAt,
   onEscalateStop,
+  stopDeliveryTimeoutMs,
+  stopArmedEnvelopeMs,
   onCycleMode,
   onSetMode,
   onSetCollaborationMode,
@@ -834,6 +843,13 @@ export function Composer({
   lastTurnEventAt?: number;
   /** Escalation press (2nd+ click on stop): advances the backend level. */
   onEscalateStop?: () => void | Promise<void>;
+  /** tl1931 档①: bounds how long the stop delivery round-trip may stay
+   * unsettled before the surface reports a delivery failure and releases the
+   * cancel-settling gate (default STOP_DELIVERY_TIMEOUT_MS; tests shrink). */
+  stopDeliveryTimeoutMs?: number;
+  /** tl1931 档②: the local armed-state bound handed to stopButtonView
+   * (default STOP_ARMED_ESCALATION_ENVELOPE_MS; tests shrink). */
+  stopArmedEnvelopeMs?: number;
   onCycleMode: () => void;
   onSetMode: (mode: Mode) => void;
   onSetCollaborationMode: (mode: CollaborationMode) => void;
@@ -1033,6 +1049,29 @@ export function Composer({
     const timer = window.setInterval(() => setStopTickNow(Date.now()), 500);
     return () => window.clearInterval(timer);
   }, [stopRunning]);
+  // tl1931 档②: one visible receipt per engagement when the local arming
+  // outlives the backend's whole auto-escalation envelope (mirror pushes
+  // wedged with the very turn being stopped). The tier itself flips to force
+  // via stopButtonView; this toast names WHY, once per stop engagement.
+  // stopTickNow (500ms tick while stopRunning) re-runs the check as the
+  // envelope elapses; the ref keeps it a one-shot per engagement.
+  const stopEnvelopeNotifiedRef = useRef(false);
+  useEffect(() => {
+    if (!stopRunning) {
+      stopEnvelopeNotifiedRef.current = false;
+      return;
+    }
+    if (stopEnvelopeNotifiedRef.current) return;
+    const envelope = stopArmedEnvelopeMs ?? STOP_ARMED_ESCALATION_ENVELOPE_MS;
+    if (
+      stopInitiatedAt != null &&
+      (stopLevel ?? 0) < 2 &&
+      stopTickNow - stopInitiatedAt >= envelope
+    ) {
+      stopEnvelopeNotifiedRef.current = true;
+      showToast(t("composer.stopEscalatedLocally"), "warn", { durationMs: 8000 });
+    }
+  }, [stopRunning, stopInitiatedAt, stopLevel, stopTickNow, stopArmedEnvelopeMs, showToast, t]);
   useEffect(() => {
     if (!running) setStopInitiatedAt(null);
   }, [running]);
@@ -1061,6 +1100,7 @@ export function Composer({
     armAfterMs: 1000,
     stopEverEngaged,
     stopSettledAt,
+    ...(stopArmedEnvelopeMs !== undefined ? { armedEscalationEnvelopeMs: stopArmedEnvelopeMs } : {}),
   });
   // tl1420 档位显形 → tl1847 去文字 (tl1420-r2, user 2026-11-27): the button
   // carries NO text — the three tiers separate by color/animation alone
@@ -4371,8 +4411,35 @@ export function Composer({
       .map((item) => item.id)
       .filter((id) => !id.startsWith("local-"));
     if (goalModeOn && activeGoal) onClearGoal();
+    // tl1931 档①: bound the delivery round-trip. The cancel chain below
+    // (useController.cancelTab) catches its own errors, but the Wails invoke
+    // itself can reject or never settle (bridge wedged with the very turn
+    // being stopped) — then cancelSettling never cleared and the stop exit
+    // disabled itself silently. A timeout or rejection is reported once and
+    // the gate releases; stopInitiatedAt stays armed so the next press
+    // escalates through onEscalateStop (existing L1→L2→L3 routing).
+    const deliveryTimeoutMs = stopDeliveryTimeoutMs ?? STOP_DELIVERY_TIMEOUT_MS;
+    let deliveryFailed = false;
+    let deliveryTimer: ReturnType<typeof setTimeout> | undefined;
     try {
-      const outcome = (await onCancel(durableItemIDs)) ?? { discardedItemIds: [] };
+      const outcome = await Promise.race<CancelOutcome>([
+        Promise.resolve(onCancel(durableItemIDs))
+          .then((res): CancelOutcome => res ?? { discardedItemIds: [] })
+          .catch((): CancelOutcome => {
+            deliveryFailed = true;
+            return { discardedItemIds: [] };
+          }),
+        new Promise<CancelOutcome>((resolve) => {
+          deliveryTimer = setTimeout(() => {
+            deliveryFailed = true;
+            resolve({ discardedItemIds: [] });
+          }, deliveryTimeoutMs);
+        }),
+      ]);
+      clearTimeout(deliveryTimer);
+      if (deliveryFailed || outcome.failed) {
+        showToast(outcome.error || t("composer.stopDeliveryFailed"), "warn", { durationMs: 8000 });
+      }
       const discarded = new Set(outcome.discardedItemIds);
       const restorable = ownedGuidance.filter((item) => item.id.startsWith("local-") || discarded.has(item.id));
       // Task 237: durable rows reach the shelf as a 120-rune single-line
@@ -4414,6 +4481,7 @@ export function Composer({
       if (nextText) setTextForDraft(targetDraftKey, nextText);
       if (targetDraftKey === activeDraftKeyRef.current && restorable.length > 0) setGuidanceExpanded(false);
     } finally {
+      clearTimeout(deliveryTimer);
       cancelSettlingDraftsRef.current.delete(targetDraftKey);
       setCancelSettlingRevision((value) => value + 1);
     }
@@ -7104,7 +7172,14 @@ export function Composer({
                         void handleCancel();
                         return;
                       }
-                      void onEscalateStop?.();
+                      // tl1931 档①: the escalation press must never vanish
+                      // silently — a rejected bridge call here used to be
+                      // swallowed at two layers (the tree callbacks) with no
+                      // trace. One choke point here surfaces the failure and
+                      // the button stays at its current tier for a retry.
+                      void Promise.resolve(onEscalateStop?.()).catch(() => {
+                        showToast(t("composer.stopEscalateFailed"), "warn", { durationMs: 8000 });
+                      });
                     }}
                     disabled={stopView.phase === "settled" || (!runtimeState.unknown && runtimeState.cancellable === false && !running) || cancelSettlingDraftsRef.current.has(draftKey)}
                     aria-label={runtimeState.unknown && stopView.phase !== "settled" ? t("composer.stopUnknownState") : stopButtonLabel}
