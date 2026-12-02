@@ -34,9 +34,9 @@ const (
 	// 纪律), and so the desktop code-keyed localization cannot flatten both
 	// texts into one.
 	NoticeCodeMalformedToolCallRetry = "malformed_tool_call_retry"
-	NoticeCodeFallbackModelSwitched    = "fallback_model_switched"
-	NoticeCodeReadinessAdvisory        = "readiness_advisory"
-	NoticeCodeExecutorHandoff          = "executor_handoff"
+	NoticeCodeFallbackModelSwitched  = "fallback_model_switched"
+	NoticeCodeReadinessAdvisory      = "readiness_advisory"
+	NoticeCodeExecutorHandoff        = "executor_handoff"
 	// NoticeCodeStalledIntent (任务 1069)：模型「宣布下一步就停」触发的续轮
 	// 提醒——此前复用 executor_handoff，日志/前端无法单独检索本类事件，现独立
 	// 成码（executor-handoff 自身的 run_loop 279/300/682 三处不变）。
@@ -368,4 +368,14 @@ const (
 // display-safe (compactionFailureReason), Suggestion names the retry path.
 const (
 	NoticeCodeCompactionFailed = "compaction_failed"
+)
+
+// NoticeCodeSentinelDisabledRules / NoticeCodeSentinelDisabledRulesRestored
+// (tl1923, 原 tl896/tl1400 文案的稳定标识)：[sentinel].disabled_rules 的禁用
+// 告知与恢复告知。两条 Notice 同步置 Transient——会话内即时显示一次，不落
+// transcript、历史不重放（tl896 的知情诉求由设置页常驻指示承接）；Code 让
+// 消费方按稳定 id 识别，而非匹配自然语文案。
+const (
+	NoticeCodeSentinelDisabledRules         = "sentinel_disabled_rules"
+	NoticeCodeSentinelDisabledRulesRestored = "sentinel_disabled_rules_restored"
 )

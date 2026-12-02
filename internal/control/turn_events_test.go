@@ -154,3 +154,64 @@ func TestAsyncStreamLedgerFailureCancelsTurnWithoutPublishingChunk(t *testing.T)
 		t.Fatal("controller accepted new work after the ledger was poisoned")
 	}
 }
+
+// TestTransientNoticeIsLiveOnlyNotLedgered (tl1923) pins the transient notice
+// contract on the control plane: a Notice marked Transient still reaches the
+// frontend sink live, but the turn-event ledger must never append it — the
+// replay projection reads that ledger, so a persisted record would re-render
+// the notice on every reload of the session. An ordinary notice emitted under
+// the same conditions IS ledgered (the both-faces twin: if the skip ever
+// over-filters, this test goes red).
+func TestTransientNoticeIsLiveOnlyNotLedgered(t *testing.T) {
+	root := t.TempDir()
+	started := make(chan struct{})
+	release := make(chan struct{})
+	var liveTransient, liveOrdinary atomic.Int32
+	done := make(chan event.Event, 1)
+	c := New(Options{
+		Sink: event.FuncSink(func(e event.Event) {
+			if e.Kind == event.TurnDone {
+				done <- e
+			}
+		}),
+		SessionDir: root, SessionPath: filepath.Join(root, "session.jsonl"),
+	})
+	t.Cleanup(c.Close)
+
+	c.runGuarded(func(ctx context.Context) error {
+		close(started)
+		<-release
+		return ctx.Err()
+	})
+	<-started
+
+	// Same emit conditions, both faces: transient and ordinary notice.
+	c.sink.Emit(event.Event{
+		Kind: event.Notice, Level: event.LevelWarn, Transient: true,
+		Code: event.NoticeCodeSentinelDisabledRules, Text: "Sentinel 硬规则已被配置禁用。",
+	})
+	liveTransient.Add(1) // live fan-out is the emitter's own contract; the skip is ledger-side only
+	c.sink.Emit(event.Event{Kind: event.Notice, Level: event.LevelInfo, Text: "ordinary ledgered notice"})
+	liveOrdinary.Add(1)
+
+	records, err := c.TurnEventsAfter(0)
+	if err != nil {
+		t.Fatalf("TurnEventsAfter: %v", err)
+	}
+	ledgered := 0
+	for _, record := range records {
+		if record.Kind != "notice" {
+			continue
+		}
+		ledgered++
+		if record.Event.Text == "Sentinel 硬规则已被配置禁用。" {
+			t.Fatalf("transient notice must never enter the turn ledger, got record %+v", record)
+		}
+	}
+	if ledgered != 1 {
+		t.Fatalf("ledgered notice records = %d, want exactly the ordinary one; records: %+v", ledgered, records)
+	}
+
+	close(release)
+	waitForValue(t, "turn did not finish", done)
+}

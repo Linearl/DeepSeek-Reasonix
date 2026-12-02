@@ -110,24 +110,34 @@ func sortedStringSet(set map[string]struct{}) []string {
 
 // emitSentinelDisabledRulesNotice 按 observe 的判定发本次会话 Notice（见
 // 类型注释：同集合去重、集合变化重发、非空→空发恢复）。
+//
+// tl1923：两条 Notice 均置 Transient（in-memory only）——会话内仍即时显示
+// 一次（重启后首个装配的首次知情底线保留，Emit 与去重逻辑不动），但持久化
+// 面全部跳过（turn ledger 不入账、desktop display buffer 不记录），历史会话
+// 重开不再重放；tl896 的被动知情诉求由设置页常驻指示承接。装配期 slog WARN
+// （boot.go sentinel 装配处）不受影响，日志可检索性照旧。
 func emitSentinelDisabledRulesNotice(sink event.Sink, rules []string) {
 	action, restored := processSentinelDisabledRules.observe(rules)
 	switch action {
 	case sentinelDisabledRulesWarnDisabled:
-		// 文案与 tl896 引入时逐字一致——只修通知频率，不动既有文案。
+		// 文案与 tl896 引入时逐字一致——只修通知频率与持久化面，不动既有文案。
 		sink.Emit(event.Event{
-			Kind:  event.Notice,
-			Level: event.LevelWarn,
-			Text:  "Sentinel 硬规则已被配置禁用。",
+			Kind:      event.Notice,
+			Level:     event.LevelWarn,
+			Code:      event.NoticeCodeSentinelDisabledRules,
+			Transient: true,
+			Text:      "Sentinel 硬规则已被配置禁用。",
 			Detail: fmt.Sprintf("[sentinel].disabled_rules 当前禁用了这些硬底线规则：%s。"+
 				"这些规则本应在任何审批模式（含 yolo）下都拦截；如非有意，请删除配置中对应 id 恢复保护。",
 				strings.Join(rules, ", ")),
 		})
 	case sentinelDisabledRulesRestored:
 		sink.Emit(event.Event{
-			Kind:  event.Notice,
-			Level: event.LevelInfo,
-			Text:  i18n.M.SentinelDisabledRulesRestored,
+			Kind:      event.Notice,
+			Level:     event.LevelInfo,
+			Code:      event.NoticeCodeSentinelDisabledRulesRestored,
+			Transient: true,
+			Text:      i18n.M.SentinelDisabledRulesRestored,
 			Detail: fmt.Sprintf(i18n.M.SentinelDisabledRulesRestoredFmt,
 				strings.Join(restored, ", ")),
 		})
