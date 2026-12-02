@@ -5909,6 +5909,8 @@ export const en = {
   "notice.goalStopped": "Goal stopped: {cause}. It will not continue on its own — turn the goal on again to restart it.",
   "notice.goalCleared": "Goal cleared.",
   "notice.goalAutoContinueHalted": "Goal auto-continue stopped after an error. The goal is still on — send a message to continue.",
+  "notice.goalCreated": "Goal created.",
+  "notice.goalDisarmed": "Goal auto-continue paused after your message. The goal is still active — send a message to continue.",
   "notice.goalCause.reportBlocked": "the assistant reported it cannot continue without you",
   "notice.goalCause.evaluatorBlocked": "the completion check judged it blocked",
   "notice.goalCause.budgetSpend": "the spend budget was reached",

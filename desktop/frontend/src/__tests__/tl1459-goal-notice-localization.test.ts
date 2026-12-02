@@ -61,7 +61,7 @@ for (const [locale, stoppedWant] of [
   const tl = tFor(locale);
   const stopped = tl("notice.goalStopped", { cause: tl("notice.goalCause.durabilityFailure") });
   ok(stopped === stoppedWant, `${locale}: goal_stopped template + cause → ${stopped}`);
-  for (const key of ["notice.goalComplete", "notice.goalBlocked", "notice.goalPaused", "notice.goalCleared", "notice.goalAutoContinueHalted"] as const) {
+  for (const key of ["notice.goalComplete", "notice.goalBlocked", "notice.goalPaused", "notice.goalCleared", "notice.goalAutoContinueHalted", "notice.goalCreated", "notice.goalDisarmed"] as const) {
     const text = tl(key, { cause: "x" });
     ok(text !== key && !/\{\w+\}/.test(text) && !/[A-Za-z]{4,}/.test(text.replace("x", "")), `${locale}: ${key} is translated → ${text}`);
   }
@@ -89,10 +89,10 @@ ok(!isGoalLifecycleNotice(undefined), "a code-less notice does not trigger a ref
 const enSrc = readFileSync(join(import.meta.dirname, "../locales/en.ts"), "utf-8");
 const zhSrc = readFileSync(join(import.meta.dirname, "../locales/zh.ts"), "utf-8");
 const twSrc = readFileSync(join(import.meta.dirname, "../locales/zh-TW.ts"), "utf-8");
-const keyRe = /"(notice\.goal(?:Cause\.\w+|Complete|Blocked|Paused|Stopped|Cleared|AutoContinueHalted))"/g;
+const keyRe = /"(notice\.goal(?:Cause\.\w+|Complete|Blocked|Paused|Stopped|Cleared|AutoContinueHalted|Created|Disarmed))"/g;
 const collect = (src: string) => new Set([...src.matchAll(keyRe)].map((m) => m[1]));
 const enKeys = collect(enSrc);
-ok(enKeys.size === 17, `en defines the 6 goal notice + 11 cause keys (${enKeys.size})`);
+ok(enKeys.size === 19, `en defines the 8 goal notice + 11 cause keys (${enKeys.size})`);
 for (const src of [zhSrc, twSrc]) {
   const keys = collect(src);
   assert.deepEqual([...keys].sort(), [...enKeys].sort(), "zh/zh-TW mirror the en goal notice key set");
