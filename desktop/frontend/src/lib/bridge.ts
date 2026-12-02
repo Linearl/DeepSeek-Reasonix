@@ -4751,7 +4751,12 @@ function makeMockApp(): AppBindings {
     const byModel = mockModelCatalog.find((model) => model.model === trimmed);
     return byModel?.ref ?? trimmed;
   };
-  const mockModelLabel = (ref: string): string => mockModelCatalog.find((model) => model.ref === mockModelRef(ref))?.model ?? ref.split("/").pop() ?? ref;
+  const mockModelLabel = (ref: string): string => {
+    const found = mockModelCatalog.find((model) => model.ref === mockModelRef(ref))?.model;
+    if (found) return found;
+    const slash = ref.indexOf("/");
+    return slash > 0 ? ref.slice(slash + 1) : ref;
+  };
   const mockTabModelRef = (tab?: TabMeta): string => mockModelRef(tab?.label ?? "");
   let mockTerminalSessions: TerminalSessionView[] = [];
   const mockTerminalOutput = new Map<string, string>();
