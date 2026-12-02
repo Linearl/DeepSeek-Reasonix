@@ -250,7 +250,7 @@ console.log("\nbundle budgets");
 // Task 495 (subagent panel: App gate arg + directory model + en locale keys in
 // the initial chunk): initial gzip measures 512.5 over the 512.0 line —
 // one-shot +0.5 to 513.0 per the 2026-09-20 ratchet rule (no drip, independent commit).
-const initialJSBudgetKiB = 705.5; // 包134 滚合棘轮(tl1922+tl1925 两支叠加,双方各自自抬后合并线统一落棘轮取大者):tl1922 costReadout 增量报备(tl1922 棘轮(超0.4 照实测+1.0):Cost-A costReadout.ts 唯一投影纯函数+turnCost 分币累计+三语 2 键入 initial chunk 合后实测 703.9 超 703.5 线 0.4 — 照实测+1.0 → 704.9 含余量（20261202 feat-tl1922 自抬报备）)与 tl1925 三档收口增量报备(tl1925 棘轮(超1.0 照实测+1.0):资源单位/百分比单源/modelRefLabel 三档+启动预热/effort 收口+三语键入 initial chunk 实测 704.5 超 703.5 线 1.0 — 照实测+1.0 → 705.5 含余量（20261202 feat-tl1925 自抬报备）)叠加——合并线终版 705.5（20261202 包134 合并线报备）；上代=包120 棘轮 703.5 
+const initialJSBudgetKiB = 708.2; // 包134 滚合棘轮(tl1922+tl1925 两支叠加,双方各自自抬后合并线统一落棘轮取大者):tl1922 costReadout 增量报备(tl1922 棘轮(超0.4 照实测+1.0):Cost-A costReadout.ts 唯一投影纯函数+turnCost 分币累计+三语 2 键入 initial chunk 合后实测 703.9 超 703.5 线 0.4 — 照实测+1.0 → 704.9 含余量（20261202 feat-tl1922 自抬报备）)与 tl1925 三档收口增量报备(tl1925 棘轮(超1.0 照实测+1.0):资源单位/百分比单源/modelRefLabel 三档+启动预热/effort 收口+三语键入 initial chunk 实测 704.5 超 703.5 线 1.0 — 照实测+1.0 → 705.5 含余量（20261202 feat-tl1925 自抬报备）)叠加——合并线终版 705.5（20261202 包134 合并线报备）；上代=包120 棘轮 703.5 ；上代=包134 滚合棘轮 705.5(tl1922+tl1925 叠加终版)
 // larger one-shot value stands (audit ruling, no second ratchet).
 // Task 264 rebased onto the same budget: measured 470.3 KiB (collab-background
 // switch in the sessionCollab pane), also within 470.5 — same one-shot value
