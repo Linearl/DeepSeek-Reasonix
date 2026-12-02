@@ -6244,6 +6244,12 @@ export const zhTW: Record<DictKey, string> = {
   "tool.searchResults": "{n} 條結果",
   "tool.searchQuery": "查詢：{query}",
   "tool.otherReadCount": "{n} 個只讀呼叫",
+  // tl1947：run_skill 技能啟用專屬行文案。
+  "tool.skillActivated": "已啟用",
+  "tool.skillActivating": "啟用中…",
+  "tool.skillFailed": "啟用失敗",
+  "tool.skillStopped": "已中止",
+  "tool.skillFallbackName": "技能",
   "updater.autoCheckLabel": "啟動時檢測新版本",
   "updater.autoCheckHint": "關閉後，Reasonix 開啟時不會自動檢查更新；你仍可在此頁手動檢查。",
   // tl1680：fork 檢查自己的 GitHub releases 渠道。

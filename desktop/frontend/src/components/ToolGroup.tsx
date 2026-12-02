@@ -17,7 +17,7 @@ export type ToolGroupKind = "shell";
 const SHELL_TOOLS = new Set(["bash", "bash_output", "wait", "waitJob", "kill_shell"]);
 
 export function toolGroupKind(item: ToolItem): ToolGroupKind | null {
-  if (item.parentId || item.name === "todo_write" || item.name === "exit_plan_mode" || item.name === "web_search") return null;
+  if (item.parentId || item.name === "todo_write" || item.name === "exit_plan_mode" || item.name === "web_search" || item.name === "run_skill") return null;
   if (SHELL_TOOLS.has(item.name)) return "shell";
   return null;
 }

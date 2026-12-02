@@ -5,6 +5,7 @@ import { Suspense, lazy } from "react";
 import { ChevronRight, Compass } from "lucide-react";
 import { CodeViewer } from "./CodeViewer";
 import { DiffView } from "./DiffView";
+import { SkillActivationRow } from "./SkillActivationRow";
 import { useT } from "../lib/i18n";
 import { formatCompactDurationMs, formatDurationLabel, formatRelativeAgeLabel } from "../lib/durationFormat";
 import { formatModelRefFull } from "../lib/modelRefLabel";
@@ -62,7 +63,9 @@ function commandLanguage(shell: string | undefined, name: string): string | unde
   return undefined;
 }
 
-const SUBAGENT_TOOLS = new Set(["task", "run_skill", "explore", "research", "review", "security_review"]);
+// tl1947: run_skill is separated out into its own SkillActivationRow visual
+// identity rather than sharing subagent card chrome.
+const SUBAGENT_TOOLS = new Set(["task", "explore", "research", "review", "security_review"]);
 
 function subagentPhaseLabel(t: Translator, phase: SubagentPhase): string {
   switch (phase) {
@@ -443,6 +446,11 @@ export const ToolCard = memo(function ToolCard({ item, subcalls, tabId, displayN
   // Native collapse/expand for the tool body.
   const toolBodyRef = useRef<HTMLDivElement>(null);
   useCollapseAnimation(toolBodyRef, open);
+
+  // tl1947: run_skill renders as a dedicated flat skill-activation row.
+  if (item.name === "run_skill") {
+    return <SkillActivationRow item={item} />;
+  }
 
   return (
     <div

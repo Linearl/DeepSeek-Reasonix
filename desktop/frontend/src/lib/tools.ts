@@ -103,7 +103,7 @@ export function subjectOf(name: string, args: string): string {
     case "task":
       return firstNonEmptyLine(str(a, "description")) || firstNonEmptyLine(str(a, "prompt"));
     case "run_skill":
-      return str(a, "name");
+      return str(a, "name").trim() || str(a, "skill").trim();
     case "move_file": {
       const src = str(a, "source_path");
       const dst = str(a, "destination_path");
@@ -129,6 +129,28 @@ export function subjectOf(name: string, args: string): string {
 // verbatim — the two-layer card is "human title + raw command on demand".
 export function shellCommandOf(args: string): string {
   return str(parse(args), "command");
+}
+
+// tl1947: resolves the displayed skill name for a run_skill activation row.
+// Priority follows claudette PR #777 + Reasonix payload shapes:
+//   1. args JSON (`name` or `skill` field)
+//   2. pre-computed `subject` (survives archived-args eviction)
+//   3. streaming partial args preview (`argsPreview`)
+//   4. first whitespace token of `summary`
+//   5. localized fallback ("Skill" / "技能")
+export function skillActivationName(
+  item: { args?: string; subject?: string; argsPreview?: string; summary?: string },
+  fallback = "Skill",
+): string {
+  const fromArgs = item.args ? subjectOf("run_skill", item.args).trim() : "";
+  if (fromArgs) return fromArgs;
+  const fromSubject = item.subject?.trim() ?? "";
+  if (fromSubject) return fromSubject;
+  const fromPreview = item.argsPreview ? streamingToolSubject("run_skill", item.argsPreview).trim() : "";
+  if (fromPreview) return fromPreview;
+  const fromSummary = item.summary?.trim().split(/\s+/)[0] ?? "";
+  if (fromSummary) return fromSummary;
+  return fallback;
 }
 
 // tl1475: while a call's arguments are still streaming, the payload is half-
@@ -169,7 +191,7 @@ function streamingSubjectKeys(name: string): string[] {
     case "web_fetch": return ["url"];
     case "web_search": return ["query"];
     case "task": return ["description", "prompt"];
-    case "run_skill": return ["name"];
+    case "run_skill": return ["name", "skill"];
     case "move_file": return ["source_path", "destination_path"];
     case "remember": return ["name", "description"];
     case "todo_write":

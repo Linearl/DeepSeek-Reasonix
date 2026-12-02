@@ -6037,6 +6037,12 @@ export const zh: Record<DictKey, string> = {
   "tool.replacementOther": "{n} 处替换",
   "tool.emptyFile": "空文件",
   "tool.noOutput": "无输出",
+  // tl1947：run_skill 技能激活专属行文案。
+  "tool.skillActivated": "已激活",
+  "tool.skillActivating": "激活中…",
+  "tool.skillFailed": "激活失败",
+  "tool.skillStopped": "已中止",
+  "tool.skillFallbackName": "技能",
   "tool.shell.exitCode": "退出码 {code}",
   "tool.shell.verificationPassed": "验证通过",
   "tool.shell.verificationFailed": "验证失败",

@@ -6088,6 +6088,12 @@ export const en = {
   "tool.replacementOther": "{n} replacements",
   "tool.emptyFile": "empty file",
   "tool.noOutput": "no output",
+  // tl1947: dedicated skill activation row labels (run_skill).
+  "tool.skillActivated": "activated",
+  "tool.skillActivating": "activating…",
+  "tool.skillFailed": "activation failed",
+  "tool.skillStopped": "stopped",
+  "tool.skillFallbackName": "Skill",
   "tool.shell.exitCode": "exit {code}",
   "tool.shell.verificationPassed": "verification passed",
   "tool.shell.verificationFailed": "verification failed",
