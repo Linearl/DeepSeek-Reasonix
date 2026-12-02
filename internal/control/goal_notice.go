@@ -1,9 +1,12 @@
 package control
 
 import (
+	"context"
 	"fmt"
+	"log/slog"
 	"strings"
 
+	"reasonix/internal/agent"
 	"reasonix/internal/event"
 )
 
@@ -36,6 +39,37 @@ func goalCauseText(cause string) string {
 
 func (c *Controller) emitGoalNotice(code string, level event.Level, text, detail string) {
 	c.sink.Emit(event.Event{Kind: event.Notice, Level: level, Code: code, Text: text, Detail: detail})
+}
+
+// tl1940: the goal notice chain was pure Emit — when a frontend missed a
+// goal_*/stop_review_* notice (tl1921③'s 漏接 family) the backend side had no
+// trace to consult. Every emitGoalNotice call site now also writes one
+// attributed slog line (code + cause + status, tl1934/tl1938 归因形态) beside
+// the Emit, so the notification chain is greppable backend-side. Log only: no
+// decision reads these lines, and the notice wire contract is untouched.
+const goalNoticeLogMessage = "controller: goal notice"
+
+// goalNoticeLogLevel mirrors a notice's event level onto the slog line, so a
+// Warn-grade notice stays Warn in the log.
+func goalNoticeLogLevel(level event.Level) slog.Level {
+	if level == event.LevelWarn {
+		return slog.LevelWarn
+	}
+	return slog.LevelInfo
+}
+
+// traceGoalNotice writes the one attribution line for a goal notice emit.
+// Callers sit beside an emitGoalNotice call and pass the same code/cause/status
+// they handed goalNoticeDetail — real values, not re-parsed from the detail
+// string. The AST guard (TestGoalNoticeEmitSitesAllLogASTGuard) fails any
+// emitGoalNotice call site whose enclosing function writes no slog line, so a
+// new silent path is red before it ships.
+func (c *Controller) traceGoalNotice(level slog.Level, code, cause, status string) {
+	slog.Log(context.Background(), level, goalNoticeLogMessage,
+		"session", agent.BranchID(c.SessionPath()),
+		"code", code,
+		"cause", cause,
+		"status", goalStatusLabel(status))
 }
 
 // goalNoticeDetail renders the machine half of a goal_* notice:
@@ -80,6 +114,7 @@ func (c *Controller) stopGoal(status, cause, reason string) {
 	}
 	text += goalSpendReport(c.goals.runtimeView())
 	c.emitGoalNotice(event.NoticeCodeGoalStopped, event.LevelWarn, text, goalNoticeDetail(cause, status, reason))
+	c.traceGoalNotice(slog.LevelWarn, event.NoticeCodeGoalStopped, cause, status)
 }
 
 // stopGoalForCancelledTurn is the loop-side stop: it classifies why the turn
@@ -128,12 +163,14 @@ func (c *Controller) noticeGoalAdvance(res goalAdvanceResult) {
 		cause = "unclassified"
 	}
 	c.emitGoalNotice(code, level, res.notice, goalNoticeDetail(cause, status, ""))
+	c.traceGoalNotice(goalNoticeLogLevel(level), code, cause, status)
 }
 
 // noticeGoalCleared reports a running Goal that a set("") just cleared.
 func (c *Controller) noticeGoalCleared() {
 	c.emitGoalNotice(event.NoticeCodeGoalCleared, event.LevelInfo,
 		"goal cleared: the goal will not continue", goalNoticeDetail(goalCauseCleared, GoalStatusStopped, ""))
+	c.traceGoalNotice(slog.LevelInfo, event.NoticeCodeGoalCleared, goalCauseCleared, GoalStatusStopped)
 }
 
 // noticeGoalAutoContinueHalted reports exit ②: a Goal turn ended on an error
@@ -150,6 +187,7 @@ func (o *turnOrchestrator) noticeGoalAutoContinueHalted(recorder *goalTurnRecord
 	o.c.emitGoalNotice(event.NoticeCodeGoalAutoContinueHalted, event.LevelWarn,
 		"goal auto-continue stopped after a turn error; the goal stays active but disarmed (/goal resume re-arms it)",
 		goalNoticeDetail("turn_error", GoalStatusRunning, goalTraceErr(err)))
+	o.c.traceGoalNotice(slog.LevelWarn, event.NoticeCodeGoalAutoContinueHalted, "turn_error", GoalStatusRunning)
 	path, data, ok := o.c.goals.disarm(goalActivationActorHost, "turn_error", o.c.goalTodos())
 	o.c.persistGoalState(path, data, ok)
 }
