@@ -239,16 +239,41 @@ await act(async () => {
 eq(card!.dataset.dragging, undefined, "short press does not enter dragging state");
 eq(parseFloat(card!.style.left), beforeShortPress.left, "short press does not move card");
 
-// Dual/negative test 2: moving >6px before long-press threshold cancels drag (preserves text selection/scroll)
+// Dual/negative test 2: moving >6px on the BODY text before long-press threshold cancels drag (preserves text selection)
+const bodyEl = card!.querySelector<HTMLElement>(".transcript-selection-result-card__body")!;
+const beforeBodySelect = { left: parseFloat(card!.style.left), top: parseFloat(card!.style.top) };
 await act(async () => {
-  card!.dispatchEvent(new MockPointerEvent("pointerdown", { bubbles: true, button: 0, pointerId: 11, pointerType: "mouse", clientX: 250, clientY: 160 }));
-  window.dispatchEvent(new MockPointerEvent("pointermove", { bubbles: true, pointerId: 11, pointerType: "mouse", clientX: 280, clientY: 160 }));
+  bodyEl.dispatchEvent(new MockPointerEvent("pointerdown", { bubbles: true, button: 0, pointerId: 11, pointerType: "mouse", clientX: 250, clientY: 200 }));
+  window.dispatchEvent(new MockPointerEvent("pointermove", { bubbles: true, pointerId: 11, pointerType: "mouse", clientX: 280, clientY: 200 }));
   await sleep(QUICK_CARD_LONG_PRESS_MS + 30);
 });
-eq(card!.dataset.dragging, undefined, "moving beyond tolerance before threshold cancels long-press drag");
+eq(card!.dataset.dragging, undefined, "mouse drag on body text before threshold cancels drag to preserve text selection");
+eq(parseFloat(card!.style.left), beforeBodySelect.left, "body text-selection drag does not move card");
 await act(async () => {
-  window.dispatchEvent(new MockPointerEvent("pointerup", { bubbles: true, pointerId: 11, pointerType: "mouse", clientX: 280, clientY: 160 }));
+  window.dispatchEvent(new MockPointerEvent("pointerup", { bubbles: true, pointerId: 11, pointerType: "mouse", clientX: 280, clientY: 200 }));
 });
+
+// Positive test 0 (tl1898r2): mouse immediate drag on head/blank area (no 220ms hold) activates drag & preserves position after release
+const headEl = card!.querySelector<HTMLElement>(".transcript-selection-result-card__head")!;
+const immStartLeft = parseFloat(card!.style.left);
+const immStartTop = parseFloat(card!.style.top);
+const origSetCapture = card!.setPointerCapture;
+card!.setPointerCapture = () => { throw new Error("NotFoundError"); };
+await act(async () => {
+  headEl.dispatchEvent(new MockPointerEvent("pointerdown", { bubbles: true, button: 0, pointerId: 19, pointerType: "mouse", clientX: 250, clientY: 160 }));
+  // Immediate move (0ms delay, >4px threshold) — real desktop mouse drag
+  window.dispatchEvent(new MockPointerEvent("pointermove", { bubbles: true, pointerId: 19, pointerType: "mouse", clientX: 200, clientY: 190 }));
+});
+eq(card!.dataset.dragging, "true", "mouse immediate drag on head activates dragging without 220ms wait (even when setPointerCapture throws)");
+eq(parseFloat(card!.style.left), immStartLeft - 50, "mouse immediate drag moves card horizontally by -50px");
+eq(parseFloat(card!.style.top), immStartTop + 30, "mouse immediate drag moves card vertically by +30px");
+await act(async () => {
+  window.dispatchEvent(new MockPointerEvent("pointerup", { bubbles: true, pointerId: 19, pointerType: "mouse", clientX: 200, clientY: 190 }));
+});
+card!.setPointerCapture = origSetCapture;
+eq(card!.dataset.dragging, undefined, "mouse immediate drag pointerup ends dragging state");
+eq(parseFloat(card!.style.left), immStartLeft - 50, "mouse immediate drag keeps horizontal position after release");
+eq(parseFloat(card!.style.top), immStartTop + 30, "mouse immediate drag keeps vertical position after release");
 
 // Dual/negative test 3: pressing interactive button (Pin) never starts drag
 const pinBtn = card!.querySelector<HTMLButtonElement>(".transcript-selection-result-card__pin")!;

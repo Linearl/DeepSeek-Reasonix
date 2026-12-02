@@ -62,7 +62,9 @@ window.quickCardTouchFixture = {
     const card = document.querySelector<HTMLElement>(".transcript-selection-result-card");
     if (!card) return { present: false };
     const head = card.querySelector<HTMLElement>(".transcript-selection-result-card__head");
+    const body = card.querySelector<HTMLElement>(".transcript-selection-result-card__body");
     const rect = card.getBoundingClientRect();
+    const bodyRect = body?.getBoundingClientRect();
     return {
       present: true,
       styleLeft: parseFloat(card.style.left),
@@ -71,10 +73,17 @@ window.quickCardTouchFixture = {
       rectTop: rect.top,
       width: rect.width,
       height: rect.height,
+      bodyLeft: bodyRect?.left ?? 0,
+      bodyTop: bodyRect?.top ?? 0,
+      bodyWidth: bodyRect?.width ?? 0,
+      bodyHeight: bodyRect?.height ?? 0,
       // The gesture-declaration face: what the UA consults AT pointerdown.
       touchAction: getComputedStyle(card).touchAction,
       headUserSelect: head ? getComputedStyle(head).userSelect : "",
+      headCursor: head ? getComputedStyle(head).cursor : "",
+      cardCursor: getComputedStyle(card).cursor,
       dragging: card.getAttribute("data-dragging") ?? "",
+      selectionText: window.getSelection()?.toString() ?? "",
     };
   },
 };
