@@ -660,6 +660,9 @@ export interface SessionHealthReportView {
   headCount?: number;
   loadTimeout?: boolean;
   loadMillis?: number;
+  /** tl1938 Diet 判定三值打点透出（omitempty，仅超窗评估时携带） */
+  actualContextTokens?: number;
+  estimatedProjectionTokens?: number;
 }
 /** One executed/skipped repair step. */
 export interface SelfHealActionView {

@@ -65,7 +65,7 @@
     "app-runtime/useRuntimeStatus.ts": 40,
     "app-runtime/useSessionBannerCommands.ts": 49,
     "app-runtime/useSessionClearCommands.ts": 56,
-    "app-runtime/useSessionControlCommands.ts": 92,
+    "app-runtime/useSessionControlCommands.ts": 94,
     "app-runtime/useSessionExportCommands.ts": 96,
     "app-runtime/useSessionNavigationCommands.ts": 193,
     "app-runtime/useSessionPromptCommands.ts": 47,
