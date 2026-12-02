@@ -92,7 +92,6 @@ const BASELINE_WHITELIST = new Set([
   "cap-mcp-field--name", // 语义钩子：.cap-mcp-field 承载视觉，capabilities-panel-actions.test.ts 定位选择器
   "cap-plugin-fields--git", // 语义钩子：.cap-plugin-fields 承载视觉，plugin-settings-actions.test.tsx 模式分支选择器
   "cap-plugin-fields--local", // 语义钩子：.cap-plugin-fields 承载视觉，plugin-settings-actions.test.tsx 模式分支选择器
-  "effortsw", // 语义钩子：.modelsw 承载视觉；bench/app-browser 与 bench/composer-toolbar-wrap-hit 用 .effortsw__trigger 排除模型选择器
   "hljs", // 语义钩子：highlight.js 库约定根类（.hljs-* token 上色选择器前缀），测试用 pre.code.hljs 定位；视觉由 .code 承载
   "msg-meta__copy", // 语义钩子：.msg-meta__btn 承载视觉；4 个测试用其区分复制/编辑按钮
 // tl1890 Batch 3 弹窗钩子登记区（视觉由兄弟承载类承担，防止误删钩子）

@@ -6,12 +6,16 @@
     "task": "tl1861",
     "plan": "docs/reasonix/report/tl1826-安全清理计划-20261128.md §6.1 C-2",
     "scope": "desktop/frontend/src 生产 .ts/.tsx（排除 __tests__/test-support/wailsjs/node_modules；入口=src/main.tsx+src/web/main.tsx 显式常量）",
-    "files": 104,
-    "lines": 12293,
+    "files": 103,
+    "lines": 12194,
     "history": [
       {
         "date": "2026-11-28",
         "action": "初始登记 104 文件/12293 行（用户拍板 C-2 冻结，tl1861 实施；复算 tip=cdf507e811，与 74da3769f0 报告口径逐文件零漂移）"
+      },
+      {
+        "date": "2026-12-02",
+        "action": "tl1926 退役清理 1 文件/99 行（components/EffortSwitcher.tsx：be45fd7293 迁 ComposerChoice 后零生产调用，复核非漏接，删文件并同步收缩 104→103 / 12293→12194）"
       }
     ]
   },
@@ -98,7 +102,6 @@
     "app-shell/decisionFooterBuilders.ts": 342,
     "app-shell/dockRegionBuilders.ts": 198,
     "app-shell/overlayBuilders.ts": 106,
-    "components/EffortSwitcher.tsx": 99,
     "components/ScrollDiagnosticPanel.tsx": 241,
     "components/SearchFootnotes.tsx": 16,
     "components/SidebarUpdateDot.tsx": 33,
