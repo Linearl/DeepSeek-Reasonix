@@ -1186,7 +1186,7 @@ export const CHECKS = [
   // 不可交互记录行，dismiss 按钮随交互面整体退役（后端 dismiss 结算语义由上
   // 面两条 X3 锚继续保护，serve API 兼容不破坏）。merge 若把按钮带回来，前端
   // 会重新出现「需要人工核实」的交互卡——519 测试与锚会一起拦。
-  { feature: "519 面板降级：无按钮/无 resolve 调用（前端测试钉死）", file: "desktop/frontend/src/__tests__/x3x4-autopilot-view-and-recovery-dismiss.test.ts", patterns: ["panel must render no buttons (task 519)", "panel must not wire any per-call action (task 519)", "must no longer carry the review-interaction key"] },
+  { feature: "519 面板降级：无按钮/无 resolve 调用（前端测试钉死）", file: "desktop/frontend/src/__tests__/x3x4-autopilot-view-and-recovery-dismiss.test.ts", patterns: ["panel must not call the resolve action API (task 519)", "panel must not wire any per-call action (task 519)", "must no longer carry the review-interaction key"] },
   { feature: "519 记录行三语中性文案（不再出现「需要核实」标题）", file: "desktop/frontend/src/locales/zh.ts", patterns: ['"toolRecovery.title": "中断的工具调用记录"'] },
   { feature: "X4 断点 A 初始构建补传 autopilot 三元组（477 起四/五元组含 ask 超时对）", file: "desktop/tabs.go", patterns: ["Autopilot:                  tab.autopilot", "AutopilotApprovalGrace:     tab.autopilotApprovalGrace", "AutopilotAskTimeoutEnabled: tab.autopilotAskTimeoutEnabled"] },
   { feature: "X4 断点 B 后端视图携带 autopilot", file: "desktop/tabs.go", patterns: ['if s.autopilot {\n\t\treturn "autopilot"'] },
