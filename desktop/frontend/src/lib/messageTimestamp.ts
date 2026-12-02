@@ -19,9 +19,18 @@
 // 逐字节一致，且不引入美式「10/19, 22:09」的逗号歧义——窄窗口里短且稳定是
 // 硬约束（任务书：最小宽度不得溢出/丢日期）。title 属性仍走 toLocaleString()
 // 给出完整本地化日期做悬浮兜底。
+import { getLocale, t as defaultT, type Translator } from "./i18n";
+
 export type MessageTimestampLocale = "en" | "zh" | "zh-TW";
 
 const pad2 = (n: number): string => String(n).padStart(2, "0");
+
+/** Map app locale to BCP-47 tag for Intl / toLocaleString calls (tl1924). */
+export function resolveTimestampLocale(locale: MessageTimestampLocale = getLocale()): string {
+  if (locale === "zh") return "zh-CN";
+  if (locale === "zh-TW") return "zh-TW";
+  return "en";
+}
 
 /**
  * formatMessageTimestamp renders the timestamp shown under a message bubble —
@@ -61,25 +70,37 @@ export function formatCalendarDate(ms: number): string {
   return `${date.getFullYear()}-${pad2(date.getMonth() + 1)}-${pad2(date.getDate())}`;
 }
 
-// tl1758 (C6): absolute "full" timestamp family, single-sourced from the four
-// collab panels (dispatch / notifications / inbox / group) that each carried a
-// private `formatTime(ms)` doing `new Date(ms).toLocaleString()`. Three of the
-// four guarded the falsy-ms case with "" and one (notifications) didn't — the
-// guardless copy is the drift this consolidation removes; 0 now renders ""
-// everywhere instead of a misleading 1970 epoch stamp (declared edge, see
-// tl1758 report). The format itself (toLocaleString) is untouched — same
-// bytes as before for every positive ms.
-export function formatTimestampMs(ms: number): string {
-  if (!ms) return "";
-  return new Date(ms).toLocaleString();
+// tl1924: single day-bucket label ("Today" / "Yesterday" / YYYY-MM-DD) shared by
+// HistoryPanel, App palette, usePaletteCommands, and SessionWallPanel (replaces
+// four verbatim copies). Explicit `now` allows deterministic testing.
+export function formatDayLabel(
+  ms: number,
+  translator: Translator = defaultT,
+  now: Date = new Date(),
+): string {
+  if (!Number.isFinite(ms) || ms <= 0) return "";
+  const startOfDay = (d: Date) => new Date(d.getFullYear(), d.getMonth(), d.getDate()).getTime();
+  const days = Math.round((startOfDay(now) - startOfDay(new Date(ms))) / 86_400_000);
+  if (days <= 0) return translator("history.today");
+  if (days === 1) return translator("history.yesterday");
+  return formatCalendarDate(ms);
 }
 
-// Same consolidation for the feedback panel's ISO-string variant: invalid
-// input echoes the original string back (not "") so a malformed timestamp
-// stays visible instead of silently vanishing. Behaviour byte-identical to
-// the local function it replaces.
-export function formatIsoTimestamp(iso: string): string {
+// tl1758 (C6) + tl1924: absolute "full" timestamp family, single-sourced across
+// collab panels, tooltips, and management surfaces. Always passes the active
+// app locale (via resolveTimestampLocale) so English OS hosts never leak AM/PM
+// or US slash dates into a Chinese UI (and vice versa).
+export function formatTimestampMs(ms: number, locale?: MessageTimestampLocale): string {
+  if (!ms || !Number.isFinite(ms)) return "";
+  return new Date(ms).toLocaleString(resolveTimestampLocale(locale));
+}
+
+// Same consolidation for ISO-string timestamps: invalid input echoes the
+// original string back (not "") so a malformed timestamp stays visible instead
+// of silently vanishing. Always uses the active app locale.
+export function formatIsoTimestamp(iso: string, locale?: MessageTimestampLocale): string {
+  if (!iso) return "";
   const date = new Date(iso);
   if (Number.isNaN(date.getTime())) return iso;
-  return date.toLocaleString();
+  return date.toLocaleString(resolveTimestampLocale(locale));
 }
