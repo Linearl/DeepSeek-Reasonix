@@ -2406,6 +2406,8 @@ func (a *Agent) Run(ctx context.Context, input string) (runErr error) {
 	defer func() {
 		if runErr == nil {
 			a.liveCompactTurnSettlement(turnStartForLiveCompact)
+		} else {
+			a.liveCompactTurnSkippedOnError(runErr)
 		}
 	}()
 
