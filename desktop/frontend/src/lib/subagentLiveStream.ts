@@ -10,7 +10,11 @@
 // rendering as the main conversation while preventing duplicate bubbles once
 // autosave lands the committed turn on disk.
 
-import { isTerminalSubagentPhase, type Item, type LiveStream, type SubagentProgress } from "./useController";
+import type { Item, LiveStream, SubagentProgress } from "./useController";
+
+export function isTerminalSubagentPhase(phase: string | undefined): boolean {
+  return phase === "completed" || phase === "partial" || phase === "failed" || phase === "cancelled";
+}
 
 type AssistantItem = Extract<Item, { kind: "assistant" }>;
 
@@ -102,6 +106,85 @@ export function resolveSubagentLiveStream(
     reasoning: liveReasoning,
     reasoningComplete,
   };
+}
+
+export type SubagentLiveProgressMap = Readonly<Record<string, SubagentProgress>>;
+
+export function subagentLiveProgressRefKey(ref: string): string {
+  return `ref:${ref}`;
+}
+
+/**
+ * Resolves the freshest in-memory `SubagentProgress` for a sub-agent across
+ * transcript-projected cards, persisted `ListSubagentsByParent` records, and
+ * registry rows (`JobsForTab` / `RunningSubagents`).
+ *
+ * Lookup order: persisted `ref`, dispatch `callId`, and card `itemId`, then
+ * reconciled against `fallback` by `lastActivityAt` so a fresher wire delta
+ * always wins without breaking reference stability when nothing changed.
+ */
+export function lookupSubagentLiveProgress(
+  liveMap: SubagentLiveProgressMap | undefined,
+  keys: { ref?: string; callId?: string; itemId?: string },
+  fallback?: SubagentProgress,
+): SubagentProgress | undefined {
+  let matched: SubagentProgress | undefined;
+  if (liveMap) {
+    if (keys.ref) matched = liveMap[subagentLiveProgressRefKey(keys.ref)] ?? liveMap[keys.ref];
+    if (!matched && keys.callId) matched = liveMap[keys.callId];
+    if (!matched && keys.itemId) matched = liveMap[keys.itemId];
+  }
+  if (!matched) return fallback;
+  if (!fallback) return matched;
+  if (matched === fallback) return fallback;
+  return matched.lastActivityAt >= fallback.lastActivityAt ? matched : fallback;
+}
+
+/**
+ * Formats the live sub-agent throughput readout (`~N tok/s`, TPS-A C1 contract)
+ * gated by the `subagentTps` lab flag. Returns `""` when disabled or zero.
+ */
+export function formatSubagentTps(
+  tps: number | undefined,
+  enabled: boolean,
+): string {
+  if (!enabled || typeof tps !== "number" || !Number.isFinite(tps) || tps <= 0) {
+    return "";
+  }
+  return `~${Math.round(tps)} tok/s`;
+}
+
+/**
+ * Extracts a single-line bounded tail excerpt from an active sub-agent's live
+ * streaming turn for compact surfaces (collapsed conversation fold header,
+ * composer capsule rows). Reuses `resolveSubagentLiveStream` as the single
+ * source of truth.
+ */
+export function subagentLivePreviewTail(
+  progress: SubagentProgress | undefined,
+  running: boolean,
+  maxChars = 160,
+): string {
+  if (!running || !progress || isTerminalSubagentPhase(progress.phase)) {
+    return "";
+  }
+  const stream = resolveSubagentLiveStream([], progress, running, "preview");
+  const raw = stream?.text || stream?.reasoning || progress.text || progress.reasoning || "";
+  if (!raw) return "";
+  const lines = raw.split(/\r?\n/);
+  let tail = "";
+  for (let i = lines.length - 1; i >= 0; i -= 1) {
+    const trimmed = lines[i].trim();
+    if (trimmed) {
+      tail = trimmed;
+      break;
+    }
+  }
+  if (!tail) return "";
+  if (tail.length <= maxChars) return tail;
+  const pts = Array.from(tail);
+  if (pts.length <= maxChars) return tail;
+  return `…${pts.slice(pts.length - (maxChars - 1)).join("")}`;
 }
 
 /**

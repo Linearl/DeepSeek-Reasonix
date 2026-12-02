@@ -61,6 +61,7 @@ import {
 import { loadHiddenDockTabs, onHiddenDockTabsChange, type DockTabId } from "./lib/dockTabs";
 import { buildSubagentDirectory, registryRunningEntries, subagentsTabLabel } from "./lib/subagentDirectory";
 import type { SubagentDirectoryEntry } from "./lib/subagentDirectory";
+import { lookupSubagentLiveProgress } from "./lib/subagentLiveStream";
 import { subjectOf } from "./lib/tools";
 
 // tl1664: the replay tab title — the same chain the dock rows use (dispatch
@@ -6109,11 +6110,19 @@ export default function App() {
     }
     return { ...subagentReplay, running: replayDirectoryEntry.running };
   }, [subagentReplay, replayDirectoryEntry]);
+  const replayLiveProgress = useMemo(() => {
+    if (!subagentReplay) return undefined;
+    return lookupSubagentLiveProgress(
+      visibleRuntimeState.subagentLiveProgress,
+      { ref: subagentReplay.ref, callId: replayDirectoryEntry?.callId, itemId: replayDirectoryEntry?.item.id },
+      replayDirectoryEntry?.item.subagentProgress,
+    );
+  }, [subagentReplay, visibleRuntimeState.subagentLiveProgress, replayDirectoryEntry]);
   const primarySubagentReplay = effectiveSubagentReplayTarget ? (
     <Suspense fallback={null}>
       <SubagentReplaySurface
         target={effectiveSubagentReplayTarget}
-        liveProgress={replayDirectoryEntry?.item.subagentProgress}
+        liveProgress={replayLiveProgress}
         onReadSubagent={capsuleReadSubagent}
         onClose={() => setSubagentReplay(null)}
       />
@@ -7074,6 +7083,7 @@ export default function App() {
               // 任务 557：前台同步子代理是第三路运行中数据源；当前 tab 的条目折成
               // tabId ""（自身行），面板不再显示自己的来源标签，也与 440 的过滤互不影响。
               capsuleSubagents={foregroundSubagents.map((entry) => (entry.tabId === activeTabId ? { ...entry, tabId: "", title: "" } : entry))}
+              capsuleSubagentProgress={visibleRuntimeState.subagentLiveProgress}
               onCapsuleCancelJob={cancelJob}
               onCapsuleCancelRuntimeJob={cancelRuntimeJob}
               onCapsuleCancelSubagent={cancelSubagent}
@@ -7433,6 +7443,7 @@ export default function App() {
                        快照读），不新增桥方法；数据与出口同源注入。 */
                     bashJobs={dockBashJobs}
                     onJobOutput={capsuleJobOutput}
+                    liveProgressByKey={visibleRuntimeState.subagentLiveProgress}
                   />
                 </Suspense>
               ) : effectiveRightDockMode === "remote" ? (

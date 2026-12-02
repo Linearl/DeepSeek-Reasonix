@@ -3,10 +3,13 @@ import "./SubagentDetails.css";
 import { Markdown } from "./Markdown";
 import { ReasoningSummary } from "./ReasoningSummary";
 import { useT } from "../lib/i18n";
-import type { SubagentProgress } from "../lib/useController";
+import { useReasoningScrollFollow } from "../lib/useReasoningScrollFollow";
+import type { LiveStream, SubagentProgress } from "../lib/useController";
 
 type SubagentPreviewProps = {
   progress: SubagentProgress;
+  running?: boolean;
+  liveStream?: LiveStream;
   showReasoning: boolean;
   reasoningOpen: boolean;
   onReasoningToggle: () => void;
@@ -15,15 +18,20 @@ type SubagentPreviewProps = {
 
 export function SubagentPreview({
   progress,
+  running = false,
+  liveStream,
   showReasoning,
   reasoningOpen,
   onReasoningToggle,
   onReasoningOpen,
 }: SubagentPreviewProps) {
   const t = useT();
+  const reasoningText = progress.reasoning || liveStream?.reasoning || "";
+  const answerText = progress.text || liveStream?.text || "";
+  const [textPreRef, handleTextScroll] = useReasoningScrollFollow<HTMLPreElement>(answerText, running && Boolean(answerText));
   return (
     <div className="tool__subagent-preview">
-      {progress.reasoning && showReasoning && (
+      {reasoningText && showReasoning && (
         <div className="tool__subagent-preview-section">
           <button
             type="button"
@@ -35,21 +43,25 @@ export function SubagentPreview({
           </button>
           {reasoningOpen ? (
             <div className="tool__subagent-preview-text tool__subagent-preview-text--markdown">
-              <Markdown text={progress.reasoning} streaming={progress.phase === "reasoning"} />
+              <Markdown text={reasoningText} streaming={progress.phase === "reasoning" || (running && Boolean(liveStream?.reasoning) && !liveStream?.reasoningComplete)} />
             </div>
           ) : (
             <ReasoningSummary
-              text={progress.reasoning}
-              streaming={progress.phase === "reasoning"}
+              text={reasoningText}
+              streaming={progress.phase === "reasoning" || (running && Boolean(liveStream?.reasoning) && !liveStream?.reasoningComplete)}
               onOpen={onReasoningOpen}
             />
           )}
         </div>
       )}
-      {progress.text && (
-        <div className="tool__subagent-preview-section">
+      {answerText && (
+        <div
+          className="tool__subagent-preview-section"
+          data-subagent-live-text="true"
+          data-streaming={running && Boolean(liveStream?.text) ? "true" : undefined}
+        >
           <div className="tool__subagent-preview-label">{t("subagent.preview.text")}</div>
-          <pre className="tool__subagent-preview-text">{progress.text}</pre>
+          <pre ref={textPreRef} className="tool__subagent-preview-text" onScroll={handleTextScroll}>{answerText}</pre>
         </div>
       )}
       {progress.notice && (

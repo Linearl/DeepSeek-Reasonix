@@ -2857,12 +2857,12 @@ export const zhTW: Record<DictKey, string> = {
 "subagentPanel.detailSummary": "結果摘要",
 "subagentPanel.detailReadOnly": "子代理已結束，無法接收訊息",
 // tl1537：執行中詳情已寫入磁碟過程的即時跟進承諾（與 workflowPanel.detail.processLive 同款）。
-"subagentPanel.liveFollow": "子代理執行中：已寫入磁碟的過程即時可讀，新寫入自動跟進。",
+"subagentPanel.liveFollow": "子代理執行中：即時串流輸出與已寫入磁碟的過程自動跟進。",
 "subagentPanel.detailNoPreview": "暫無預覽內容：重啟後僅保留名稱與狀態",
 // tl1387 二輪: running entries never read the restart copy above — this is
 // their honest stand-in until the live tool stream (or the pending note)
 // fills the pane.
-"subagentPanel.runningNoPreview": "子代理運行中：暫無可顯示的過程——工具調用開始後將在此實時出現。",
+"subagentPanel.runningNoPreview": "子代理運行中：暫無可顯示的過程——串流輸出或工具調用開始後將在此即時出現。",
 // tl1664：無名行的可辨識兜底（裸工具名不再充當行名）＋「在主區打開」回放面。
 "subagentPanel.unnamed": "子代理",
 "subagentPanel.unnamedAt": "子代理（{time}）",
@@ -5443,7 +5443,7 @@ export const zhTW: Record<DictKey, string> = {
 "settings.subagentPolicy.on": "開",
 "settings.subagentPolicy.off": "關",
 "settings.subagentTps": "子代理進度吞吐",
-"settings.subagentTpsHint": "子代理執行時在其工具卡片與狀態欄任務表顯示即時估算吞吐（~N tok/s），用於區分「正在生成」與「靜默卡住」；工具階段吞吐為 0 屬正常。關閉只隱藏讀數，後端事件不變。",
+"settings.subagentTpsHint": "子代理執行時在其工具卡片、右側任務面板、輸入框子代理入口與狀態欄任務表顯示即時估算吞吐（~N tok/s），用於區分「正在生成」與「靜默卡住」；工具階段吞吐為 0 屬正常。關閉只隱藏讀數，後端事件不變。",
 "settings.subagentTps.on": "開",
 "settings.subagentTps.off": "關",
 "settings.completionSummary": "任務完成摘要",

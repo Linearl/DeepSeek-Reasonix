@@ -768,6 +768,7 @@ export function Composer({
   capsuleJobs,
   capsuleRuntimes,
   capsuleSubagents,
+  capsuleSubagentProgress,
   onCapsuleCancelJob,
   onCapsuleCancelRuntimeJob,
   onCapsuleCancelSubagent,
@@ -977,6 +978,9 @@ export function Composer({
   // running); without it the rows render without a stop button, exactly the
   // pre-1209 behavior.
   capsuleSubagents?: readonly import("../lib/types").ForegroundSubagentView[];
+  // tl1928 live3: active tab's wire SubagentProgress map for capsule live
+  // streaming & real-time TPS; pass-through only.
+  capsuleSubagentProgress?: import("../lib/subagentLiveStream").SubagentLiveProgressMap;
   onCapsuleCancelJob?: (jobID: string) => Promise<boolean>;
   onCapsuleCancelRuntimeJob?: (tabId: string, jobID: string) => Promise<boolean>;
   // tl1209: per-child terminate chain for the foreground sub-agent rows.
@@ -6659,6 +6663,7 @@ export function Composer({
                   jobs={capsuleJobs}
                   runtimes={capsuleRuntimes}
                   subagents={capsuleSubagents}
+                  subagentProgress={capsuleSubagentProgress}
                   onCancelJob={onCapsuleCancelJob}
                   onCancelRuntimeJob={onCapsuleCancelRuntimeJob}
                   onCancelSubagent={onCapsuleCancelSubagent}

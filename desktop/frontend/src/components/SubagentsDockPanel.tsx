@@ -35,13 +35,21 @@ import { Tooltip } from "./Tooltip";
 import { BashJobOutputDetail, jobStatusLabel } from "./BashJobOutputDetail";
 import { SubagentMailComposer } from "./SubagentMailComposer";
 import { historyMessagesToItems, type Item } from "../lib/useController";
-import { appendSubagentLiveItem, resolveSubagentLiveStream } from "../lib/subagentLiveStream";
+import { labFlagEnabled } from "../lib/labFlags";
+import { useReasoningScrollFollow } from "../lib/useReasoningScrollFollow";
+import {
+  appendSubagentLiveItem,
+  formatSubagentTps,
+  resolveSubagentLiveStream,
+  type SubagentLiveProgressMap,
+} from "../lib/subagentLiveStream";
 import { subjectOf } from "../lib/tools";
 import { formatToolArgChars, toolCallArgsDetailText, toolCallArgsState, toolCallSummaryLine } from "../lib/toolCallSummary";
 import type { HistoryMessage, JobOutputView, JobView } from "../lib/types";
 import {
   SUBAGENT_DIRECTORY_PAGE_SIZE,
   SUBAGENTS_PERSISTED_POLL_MS,
+  enrichRunningSubagentsWithLiveProgress,
   isBareSubagentToolName,
   isSubagentEntrySilent,
   mergeEndedSubagentRecords,
@@ -398,9 +406,19 @@ const DirectoryRow = memo(function DirectoryRow({
   const [continueError, setContinueError] = useState<string | null>(null);
   const title = rowTitle(entry) || rowTitleFallback(entry, t);
   const summary = entry.item.summary || entry.item.error || "";
+  const progress = entry.item.subagentProgress;
   const durationSeconds = entryDurationSeconds(entry, now);
   const startedClock = entryStartedClock(entry);
   const ref = entry.ref;
+  const tpsValue = entry.running ? (progress?.tokensPerSec ?? entry.tps) : undefined;
+  const tpsLabel = entry.running ? formatSubagentTps(tpsValue, labFlagEnabled("subagentTps")) : "";
+  const rowLiveStream = useMemo(
+    () => (open && entry.running ? resolveSubagentLiveStream([], progress, entry.running, `dock-row-${entry.item.id}`) : undefined),
+    [open, entry.running, progress, entry.item.id],
+  );
+  const rowLiveReasoning = open && entry.running ? (rowLiveStream?.reasoning || progress?.reasoning || "") : "";
+  const rowLiveText = open && entry.running ? (rowLiveStream?.text || progress?.text || "") : "";
+  const [rowLivePreRef, handleRowLiveScroll] = useReasoningScrollFollow<HTMLPreElement>(rowLiveText, open && entry.running && Boolean(rowLiveText));
   const canTerminate = Boolean(onTerminate && ref && entry.running);
   // tl1447 缺陷①: 静默判定只作用于运行行 + 有活跃面的行（lastActivityAt 由
   // 前台登记表权威供给，转录卡经 merge 继承）；时钟缺省 = 永不示警。
@@ -476,7 +494,10 @@ const DirectoryRow = memo(function DirectoryRow({
             {t("subagentPanel.silentBadge", { n: silenceLabel })}
           </span>
         )}
-        <span className="subagents-panel__row-status">{t(statusLabelKey(entry))}</span>
+        <span className="subagents-panel__row-status" data-subagent-row-tps={tpsLabel ? String(Math.round(tpsValue ?? 0)) : undefined}>
+          {t(statusLabelKey(entry))}
+          {tpsLabel ? ` · ${tpsLabel}` : ""}
+        </span>
         <ChevronRight size={12} aria-hidden="true" className="subagents-panel__chevron" />
       </button>
       {canTerminate && (
@@ -531,7 +552,27 @@ const DirectoryRow = memo(function DirectoryRow({
           <p className="subagents-panel__detail-meta">
             {startedClock ? <span>{t("subagentPanel.startedAt", { time: startedClock })}</span> : null}
             {durationSeconds > 0 ? <span>{t("subagent.phase.elapsed", { n: formatDurationLabel(durationSeconds, t) })}</span> : null}
+            {tpsLabel ? <span data-subagent-row-detail-tps="true">{tpsLabel}</span> : null}
           </p>
+          {/* tl1928 live3: running row inline expansion streams live reasoning/text
+              from the shared SubagentProgress channel (reusing detailview-block
+              classes, zero layout changes; ended rows stay byte-for-byte). */}
+          {entry.running && (rowLiveReasoning || rowLiveText) ? (
+            <div data-subagents-row-live="true">
+              {rowLiveReasoning ? (
+                <div className="subagents-panel__detailview-block">
+                  <div className="subagents-panel__detailview-label">{t("subagent.preview.reasoning")}</div>
+                  <pre className="subagents-panel__detailview-text">{rowLiveReasoning}</pre>
+                </div>
+              ) : null}
+              {rowLiveText ? (
+                <div className="subagents-panel__detailview-block" data-subagents-row-live-text="true">
+                  <div className="subagents-panel__detailview-label">{t("subagent.preview.text")}</div>
+                  <pre ref={rowLivePreRef} className="subagents-panel__detailview-text" onScroll={handleRowLiveScroll}>{rowLiveText}</pre>
+                </div>
+              ) : null}
+            </div>
+          ) : null}
           {/* tl1387 三轮（刀1）: the running row's inline expansion carries the
               same live tool-call stream the plan-A detail view projects —
               the work process itself, not just the static summary/meta. Same
@@ -701,13 +742,15 @@ function SubagentDetailView({
   const summary = entry.item.summary || "";
   const error = entry.item.error || "";
   const progress = entry.item.subagentProgress;
-  const previewReasoning = progress?.reasoning || "";
-  const previewText = progress?.text || "";
+  const previewReasoning = progress?.reasoning || progress?.liveReasoning || "";
+  const previewText = progress?.text || progress?.liveText || "";
   const previewNotice = progress?.notice || "";
   const hasPreview = Boolean(previewReasoning || previewText || previewNotice);
   const durationSeconds = entryDurationSeconds(entry);
   const startedClock = entryStartedClock(entry);
   const ref = entry.ref;
+  const detailTpsValue = entry.running ? (progress?.tokensPerSec ?? entry.tps) : undefined;
+  const detailTpsLabel = entry.running ? formatSubagentTps(detailTpsValue, labFlagEnabled("subagentTps")) : "";
   // 任务440 (as amended by tl1202, then tl1537): entries with a persisted ref
   // read through the bridge. tl1202 made running entries skip the read because
   // the transcript was written only on completion; tl1537 ships the mid-run
@@ -904,6 +947,7 @@ function SubagentDetailView({
         <span>{t(statusLabelKey(entry))}</span>
         {startedClock ? <span>{t("subagentPanel.startedAt", { time: startedClock })}</span> : null}
         {durationSeconds > 0 ? <span>{t("subagent.phase.elapsed", { n: formatDurationLabel(durationSeconds, t) })}</span> : null}
+        {detailTpsLabel ? <span data-subagent-detail-tps={String(Math.round(detailTpsValue ?? 0))}>{detailTpsLabel}</span> : null}
       </p>
       {canSendMessage && ref ? (
         <SubagentMailComposer
@@ -1055,6 +1099,7 @@ export function SubagentsDockPanel({
   onOpenWorkflowRun,
   bashJobs,
   onJobOutput,
+  liveProgressByKey,
 }: {
   directory: SubagentDirectory;
   /** Task 507 plan-A gate: row clicks open the read-only detail view. */
@@ -1125,6 +1170,11 @@ export function SubagentsDockPanel({
    *  非消费快照读桥 (App.JobOutputForTab)，复用不新建。数据与出口同源注入：
    *  缺出口则后台命令段整体不渲染（无死行）。 */
   onJobOutput?: (tabId: string, jobID: string) => Promise<JobOutputView>;
+  /** tl1928 live3: wire-driven in-memory SubagentProgress map (keyed by
+   *  callId and `ref:<ref>`) from the active controller so running rows
+   *  sourced from ListSubagentsByParent or registry snapshots receive the same
+   *  50ms live deltas and TPS heartbeat without a second streaming channel. */
+  liveProgressByKey?: SubagentLiveProgressMap;
 }) {
   const t = useT();
   // Task 495 ④: reveal the ended list 20 rows at a time (zcode's PAGE_SIZE).
@@ -1301,9 +1351,16 @@ export function SubagentsDockPanel({
   // visible through the same registries the capsule reads. The merged list
   // feeds the count, the rows and the selection lookup; the empty state must
   // consider it too, or a registry-visible child still reads 「暂无子代理」.
-  const running = useMemo(
+  const rawRunning = useMemo(
     () => mergeRegistryRunningSubagents(withPersistedRunning, registryRunning).running,
     [withPersistedRunning, registryRunning],
+  );
+  // tl1928 live3: enrich every running entry (including persisted
+  // ListSubagentsByParent sidecar rows and registry rows) with real-time wire
+  // SubagentProgress and TPS from the active controller's in-memory map.
+  const running = useMemo(
+    () => enrichRunningSubagentsWithLiveProgress(rawRunning, liveProgressByKey),
+    [rawRunning, liveProgressByKey],
   );
   // tl1387 三轮（刀1）: the plan-C inline expansion projects the running
   // child's live tool-call stream — the same lookup the plan-A detail view

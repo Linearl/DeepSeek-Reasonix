@@ -37,7 +37,16 @@ import { SubagentMailComposer } from "./SubagentMailComposer";
 import { t as defaultT, useT, type DictKey, type Translator } from "../lib/i18n";
 import { formatDurationLabel } from "../lib/durationFormat";
 import { formatModelRefFull } from "../lib/modelRefLabel";
-import { historyMessagesToItems } from "../lib/useController";
+import { labFlagEnabled } from "../lib/labFlags";
+import { historyMessagesToItems, isTerminalSubagentPhase } from "../lib/useController";
+import {
+  appendSubagentLiveItem,
+  formatSubagentTps,
+  lookupSubagentLiveProgress,
+  resolveSubagentLiveStream,
+  subagentLivePreviewTail,
+  type SubagentLiveProgressMap,
+} from "../lib/subagentLiveStream";
 import { hasJobTwin } from "../lib/subagentDirectory";
 import {
   attributeWorkflowChildren,
@@ -197,10 +206,23 @@ interface CapsuleDetailState {
 
 const EMPTY_DETAIL: CapsuleDetailState = { loading: false, failed: false, messages: [] };
 
+// tl1928 live3: running-detail follow cadence mirrors SubagentsDockPanel
+// (2000ms for the 1.5s autosave interval with headroom) and degrades the
+// backend's pre-first-snapshot sentinel to pending instead of red failed.
+export let CAPSULE_LIVE_POLL_MS = 2000;
+export function setCapsuleLivePollMsForTests(ms: number): void {
+  CAPSULE_LIVE_POLL_MS = ms;
+}
+const CAPSULE_TRANSCRIPT_PENDING_MARKER = "has not been saved yet";
+function isCapsuleTranscriptPending(err: unknown): boolean {
+  return String(err).includes(CAPSULE_TRANSCRIPT_PENDING_MARKER);
+}
+
 export function CapsuleIndicator({
   jobs = [],
   runtimes = [],
   subagents = [],
+  subagentProgress,
   onCancelJob,
   onCancelRuntimeJob,
   onCancelSubagent,
@@ -228,6 +250,11 @@ export function CapsuleIndicator({
   // tl1209 they are stoppable through the per-child cancel bridge (below);
   // before that they had no stop chain and ended only with the parent turn.
   subagents?: readonly ForegroundSubagentView[];
+  // tl1928 live3: active tab's in-memory wire SubagentProgress map (keyed by
+  // callId and `ref:<ref>`) — reused directly from useController/subagentLiveStream
+  // so running rows and the capsule detail surface stream incrementally with
+  // live TPS without creating a second streaming channel.
+  subagentProgress?: SubagentLiveProgressMap;
   // Existing stop chain (App.CancelJobForTab -> Controller.CancelJob ->
   // jobs.KillForSession); shared with the status-bar jobs chip. Stops rows
   // from the active snapshot (tabId "").
@@ -466,21 +493,78 @@ export function CapsuleIndicator({
     }
   };
 
-  const openEnded = (view: SubagentArtifactView) => {
-    if (!view.hasTranscript) return;
-    const seq = ++detailSeq.current;
+  const selectedLiveProgress = useMemo(() => {
+    if (!selected) return undefined;
+    return lookupSubagentLiveProgress(subagentProgress, {
+      ref: selected.ref,
+      callId: selected.parentToolCallId,
+    });
+  }, [selected, subagentProgress]);
+  const selectedRunning = Boolean(
+    selected
+    && (selected.status === "running" || runningArtifacts.some((view) => view.ref === selected.ref))
+    && !ended.some((view) => view.ref === selected.ref)
+    && !(selectedLiveProgress && isTerminalSubagentPhase(selectedLiveProgress.phase)),
+  );
+  const selectedTpsValue = selectedRunning ? selectedLiveProgress?.tokensPerSec : undefined;
+  const selectedTpsLabel = selectedRunning ? formatSubagentTps(selectedTpsValue, labFlagEnabled("subagentTps")) : "";
+
+  const openEnded = (view: SubagentArtifactView, allowLive = false) => {
+    if (!view.hasTranscript && !allowLive) return;
     setSelected(view);
     setBashDetail(null);
-    setDetail({ loading: true, failed: false, messages: [] });
-    onReadSubagent?.(sessionPath ?? "", view.ref).then((messages) => {
-        if (seq !== detailSeq.current) return;
-        setDetail({ loading: false, failed: false, messages });
-      })
-      .catch(() => {
-        if (seq !== detailSeq.current) return;
-        setDetail({ loading: false, failed: true, messages: [] });
-      });
+    setDetail({ loading: Boolean(onReadSubagent), failed: false, messages: [] });
   };
+
+  // tl1928 live3: unified transcript reader for ended (single read) and running
+  // (initial read + 2s autosave follow poll while open). Pre-first-snapshot
+  // errors degrade to pending instead of red failed so live deltas stream
+  // immediately through Transcript's native `live` channel.
+  useEffect(() => {
+    if (!open || !selected || !onReadSubagent) return;
+    const seq = ++detailSeq.current;
+    let cancelled = false;
+    let busy = false;
+    let firstPull = true;
+    const pull = () => {
+      if (busy) return;
+      busy = true;
+      if (firstPull) {
+        firstPull = false;
+        setDetail((prev) => (prev.messages.length > 0 && !prev.failed ? prev : { loading: true, failed: false, messages: [] }));
+      }
+      onReadSubagent(sessionPath ?? "", selected.ref)
+        .then((messages) => {
+          if (cancelled || seq !== detailSeq.current) return;
+          setDetail((prev) => {
+            if (selectedRunning && messages.length === 0 && prev.messages.length > 0) return prev;
+            return { loading: false, failed: false, messages };
+          });
+        })
+        .catch((err) => {
+          if (cancelled || seq !== detailSeq.current) return;
+          if (selectedRunning && isCapsuleTranscriptPending(err)) {
+            setDetail((prev) => (prev.messages.length > 0 ? prev : { loading: false, failed: false, messages: [] }));
+            return;
+          }
+          setDetail({ loading: false, failed: true, messages: [] });
+        })
+        .finally(() => {
+          busy = false;
+        });
+    };
+    pull();
+    if (!selectedRunning) {
+      return () => {
+        cancelled = true;
+      };
+    }
+    const timer = window.setInterval(pull, CAPSULE_LIVE_POLL_MS);
+    return () => {
+      cancelled = true;
+      window.clearInterval(timer);
+    };
+  }, [open, selected, selectedRunning, sessionPath, onReadSubagent]);
 
   // Task 558: remove one ended record (files included) or every ended record
   // at once. Success re-lists through the nonce; failure surfaces inline —
@@ -533,6 +617,16 @@ export function CapsuleIndicator({
           const canStop = isSubagent
             ? Boolean(onCancelSubagent)
             : (entry.tabId ? Boolean(onCancelRuntimeJob) : Boolean(onCancelJob));
+          const liveProg = icon === "agent"
+            ? lookupSubagentLiveProgress(subagentProgress, {
+                ref: isSubagent ? entry.job.id : undefined,
+                callId: entry.job.parentToolCallId,
+                itemId: entry.job.id,
+              })
+            : undefined;
+          const tpsValue = icon === "agent" ? (liveProg?.tokensPerSec ?? entry.job.tps) : undefined;
+          const tpsLabel = icon === "agent" ? formatSubagentTps(tpsValue, labFlagEnabled("subagentTps")) : "";
+          const livePreview = icon === "agent" ? subagentLivePreviewTail(liveProg, true, 160) : "";
           return (
             <div className="capsule-panel__row" key={`${entry.tabId}:${entry.job.id}`} data-capsule-job-id={entry.job.id} data-capsule-job-kind={entry.job.kind} data-capsule-job-tab={entry.tabId}>
               <span className="capsule-panel__row-icon" aria-hidden="true">
@@ -549,10 +643,16 @@ export function CapsuleIndicator({
                 <Tooltip label={entry.job.detail || entry.job.label || entry.job.kind} wrap fill>
                   <strong>{entry.job.label || entry.job.kind}</strong>
                 </Tooltip>
-                <small className="capsule-panel__elapsed" data-elapsed={formatCapsuleElapsed(entry.job.startedAt, now, t)}>
+                <small className="capsule-panel__elapsed" data-elapsed={formatCapsuleElapsed(entry.job.startedAt, now, t)} data-capsule-tps={tpsLabel ? String(Math.round(tpsValue ?? 0)) : undefined}>
                   {entry.origin && <span className="capsule-panel__origin">{entry.origin} · </span>}
                   {formatCapsuleElapsed(entry.job.startedAt, now, t)}
+                  {tpsLabel ? ` · ${tpsLabel}` : ""}
                 </small>
+                {livePreview && (
+                  <small className="capsule-panel__elapsed" data-capsule-live-preview={entry.job.id}>
+                    {livePreview}
+                  </small>
+                )}
               </span>
               {canStop && (
                 <button
@@ -672,14 +772,27 @@ export function CapsuleIndicator({
     return { byRun: attributed.byRun, nested };
   }, [workflowViews.length, runningArtifacts, runningEntries, workflowRuns]);
 
-  const renderRunningArtifactRow = (view: SubagentArtifactView, nested: boolean) => (
+  const renderRunningArtifactRow = (view: SubagentArtifactView, nested: boolean) => {
+    const liveProg = lookupSubagentLiveProgress(subagentProgress, {
+      ref: view.ref,
+      callId: view.parentToolCallId,
+    });
+    const liveRunning = !liveProg || !isTerminalSubagentPhase(liveProg.phase);
+    const openable = Boolean(view.hasTranscript || (liveProg && liveRunning));
+    const phaseLabel = liveRunning && liveProg?.phase
+      ? t(`subagent.phase.${liveProg.phase}` as DictKey)
+      : t("subagent.phase.running");
+    const tpsValue = liveRunning ? liveProg?.tokensPerSec : undefined;
+    const tpsLabel = liveRunning ? formatSubagentTps(tpsValue, labFlagEnabled("subagentTps")) : "";
+    const livePreview = subagentLivePreviewTail(liveProg, liveRunning, 160);
+    return (
     <div className="capsule-panel__row capsule-panel__row--ended" key={view.ref} data-capsule-running-id={view.ref} data-capsule-wf-child={nested ? view.ref : undefined}>
         <button
           type="button"
           className="capsule-panel__row-main"
-          disabled={!view.hasTranscript}
-          title={view.hasTranscript ? view.description || view.name || view.ref : t("composer.capsuleNotOpenable")}
-          onClick={() => openEnded(view)}
+          disabled={!openable}
+          title={openable ? view.description || view.name || view.ref : t("composer.capsuleNotOpenable")}
+          onClick={() => openEnded(view, Boolean(liveProg && liveRunning))}
         >
           <span className="capsule-panel__row-icon" aria-hidden="true">
             {view.kind === "skill" ? <Sparkles size={14} /> : <Bot size={14} />}
@@ -687,7 +800,14 @@ export function CapsuleIndicator({
           {nested && <span className="capsule-panel__sub-badge">{t("workflowPanel.kind.subagent")}</span>}
           <span className="capsule-panel__copy">
             <strong>{view.description || view.name || view.kind || view.ref}</strong>
-            <small>{[t("subagent.phase.running"), view.model ? formatModelRefFull(view.model) : "", capsuleTimeLabel(view.createdAt)].filter(Boolean).join(" · ")}</small>
+            <small data-capsule-tps={tpsLabel ? String(Math.round(tpsValue ?? 0)) : undefined}>
+              {[phaseLabel, tpsLabel, view.model ? formatModelRefFull(view.model) : "", capsuleTimeLabel(view.createdAt)].filter(Boolean).join(" · ")}
+            </small>
+            {livePreview && (
+              <small className="capsule-panel__elapsed" data-capsule-live-preview={view.ref}>
+                {livePreview}
+              </small>
+            )}
           </span>
         {view.pendingMail > 0 && (
           <span className="capsule-panel__mail-badge" title={t("composer.capsuleMailPending", { n: view.pendingMail })}>
@@ -696,7 +816,8 @@ export function CapsuleIndicator({
         )}
       </button>
     </div>
-  );
+    );
+  };
   const runningArtifactRows = runningArtifacts
     .filter((view) => !workflowChildren.nested.has(view.ref))
     .map((view) => renderRunningArtifactRow(view, false));
@@ -746,6 +867,17 @@ export function CapsuleIndicator({
   };
 
   const detailItems = useMemo(() => historyMessagesToItems(detail.messages, "capsule").items, [detail.messages]);
+  const detailLiveStream = useMemo(
+    () => resolveSubagentLiveStream(detailItems, selectedLiveProgress, selectedRunning, "capsule"),
+    [detailItems, selectedLiveProgress, selectedRunning],
+  );
+  const detailLiveStreamId = detailLiveStream?.id;
+  const detailLiveReasoningComplete = detailLiveStream?.reasoningComplete ?? false;
+  const displayDetailItems = useMemo(
+    () => appendSubagentLiveItem(detailItems, detailLiveStreamId, detailLiveReasoningComplete),
+    [detailItems, detailLiveStreamId, detailLiveReasoningComplete],
+  );
+  const hasDetailContent = displayDetailItems.length > 0;
 
   return (
     <span className="capsule" data-capsule-count={runningCount} data-capsule-ended-count={ended.length}>
@@ -785,7 +917,10 @@ export function CapsuleIndicator({
                   <ArrowLeft size={13} aria-hidden="true" />
                   {t("composer.capsuleBack")}
                 </button>
-                <strong className="capsule-panel__detail-title">{selected.description || selected.name || selected.ref}</strong>
+                <strong className="capsule-panel__detail-title">
+                  {selected.description || selected.name || selected.ref}
+                  {selectedTpsLabel ? <span data-capsule-detail-tps={String(Math.round(selectedTpsValue ?? 0))}>{` · ${selectedTpsLabel}`}</span> : null}
+                </strong>
               </header>
               {onSendMessage && sessionPath && (
                 <SubagentMailComposer key={selected.ref} sessionPath={sessionPath} targetRef={selected.ref} onSendMessage={onSendMessage} />
@@ -793,17 +928,24 @@ export function CapsuleIndicator({
               <div
                 className="capsule-panel__history"
                 data-capsule-history={selected.ref}
-                data-capsule-history-state={detail.loading ? "loading" : detail.failed ? "failed" : detailItems.length === 0 ? "empty" : "ready"}
+                data-capsule-history-state={detail.loading && !hasDetailContent ? "loading" : detail.failed && !hasDetailContent ? "failed" : !hasDetailContent ? "empty" : "ready"}
               >
-                {detail.loading ? (
+                {detail.loading && !hasDetailContent ? (
                   <div className="capsule-panel__history-empty">{t("composer.capsuleHistoryLoading")}</div>
-                ) : detail.failed ? (
+                ) : detail.failed && !hasDetailContent ? (
                   <div className="capsule-panel__history-empty">{t("composer.capsuleHistoryFailed")}</div>
-                ) : detailItems.length === 0 ? (
-                  <div className="capsule-panel__history-empty">{t("composer.capsuleHistoryEmpty")}</div>
+                ) : !hasDetailContent ? (
+                  <div className="capsule-panel__history-empty">{selectedRunning ? t("composer.capsuleHistoryPending") : t("composer.capsuleHistoryEmpty")}</div>
                 ) : (
                   <Suspense fallback={<div className="capsule-panel__history-empty">{t("composer.capsuleHistoryLoading")}</div>}>
-                    <LazyTranscript items={detailItems} onPrompt={() => {}} questionNavigator={false} rewindDisabled />
+                    <LazyTranscript
+                      items={displayDetailItems}
+                      live={detailLiveStream}
+                      running={selectedRunning}
+                      onPrompt={() => {}}
+                      questionNavigator={false}
+                      rewindDisabled
+                    />
                   </Suspense>
                 )}
               </div>

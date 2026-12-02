@@ -178,7 +178,13 @@ const SUBAGENT_PROGRESS_PHASES = new Set(["queued", "running", "reasoning", "res
 // Tool names that initialize a sub-agent progress card. parallel_tasks/fleet
 // are group cards: they settle when their whole child progress tree is
 // terminal, since they never receive a terminal status of their own.
-const SUBAGENT_PROGRESS_TOOLS = new Set(["task", "read_only_task", "parallel_tasks", "fleet"]);
+// tl1928 live3: cover all built-in subagent dispatch tools (matching ToolCard
+// and subagentDirectory) so explore/research/review/security_review/run_skill
+// receive live streaming progress and TPS too.
+const SUBAGENT_PROGRESS_TOOLS = new Set([
+  "task", "read_only_task", "parallel_tasks", "fleet",
+  "run_skill", "explore", "research", "review", "security_review",
+]);
 // Per-channel preview retention. The backend already bounds what it sends
 // (8 KiB pending per child); these caps keep one hot card from dominating the
 // live conversation memory.
@@ -216,11 +222,10 @@ export type SubagentProgress = {
   liveTurnSeq?: number;
   liveTurnSettled?: boolean;
 };
+import { isTerminalSubagentPhase } from "./subagentLiveStream";
+export { isTerminalSubagentPhase } from "./subagentLiveStream";
 export function isSubagentProgressName(name: string | undefined): boolean {
   return !!name && name.startsWith(SUBAGENT_PROGRESS_PREFIX);
-}
-export function isTerminalSubagentPhase(phase: string | undefined): boolean {
-  return phase === "completed" || phase === "partial" || phase === "failed" || phase === "cancelled";
 }
 // isBackgroundSubagentDispatch reports whether the card's own call set
 // run_in_background — the same discrimination the engine makes
@@ -257,24 +262,15 @@ function tailPreview(text: string, limit: number): string {
   return pts.slice(pts.length - limit).join("");
 }
 // --- Sub-agent progress reducer helpers --------------------------------------
-// Applies one reserved ToolProgress event to the target card's in-memory
-// preview. The card must exist and be dispatch-initialized; never writes
-// tool.output, the parent LiveStream, or history data.
-function applySubagentProgress(s: State, t: WireTool): State {
-  if (!t.id) return s;
-  const idx = s.items.findIndex((it) => it.kind === "tool" && it.id === t.id);
-  if (idx < 0) return s;
-  const next = [...s.items];
-  const it = next[idx];
-  if (it.kind !== "tool" || !it.subagentProgress) return s;
-  const sp: SubagentProgress = { ...it.subagentProgress, lastActivityAt: Date.now() };
+function reduceSubagentProgress(prev: SubagentProgress, t: WireTool): SubagentProgress | undefined {
+  const sp: SubagentProgress = { ...prev, lastActivityAt: Date.now() };
   // 任务440: latch the transcript ref the moment a progress event carries it —
   // the binding outlives the individual event and feeds the dock live view.
   if (t.subagentRef) sp.ref = t.subagentRef;
   switch (t.name) {
     case SUBAGENT_PROGRESS_STATUS: {
       const phase = t.output ?? "";
-      if (!SUBAGENT_PROGRESS_PHASES.has(phase)) return s; // unknown phase: ignore
+      if (!SUBAGENT_PROGRESS_PHASES.has(phase)) return undefined; // unknown phase: ignore
       sp.phase = phase as SubagentPhase;
       if (isTerminalSubagentPhase(phase)) {
         if (typeof t.durationMs === "number") sp.durationMs = t.durationMs;
@@ -332,30 +328,91 @@ function applySubagentProgress(s: State, t: WireTool): State {
       sp.truncated = sp.truncated || !!t.truncated;
       break;
     default:
-      return s;
+      return undefined;
   }
+  return sp;
+}
+
+function recordSubagentLiveProgress(
+  prevMap: Record<string, SubagentProgress> | undefined,
+  callId: string,
+  sp: SubagentProgress,
+): Record<string, SubagentProgress> {
+  const next: Record<string, SubagentProgress> = prevMap ? { ...prevMap } : {};
+  if (callId) next[callId] = sp;
+  if (sp.ref) next[`ref:${sp.ref}`] = sp;
+  return next;
+}
+
+// Applies one reserved ToolProgress event to the target card's in-memory
+// preview AND the tab-level live progress map (so ListSubagentsByParent,
+// registry rows, and the composer capsule receive live deltas & TPS even when
+// no transcript card is mounted in memory). Never writes tool.output, the
+// parent LiveStream, or history data.
+function applySubagentProgress(s: State, t: WireTool): State {
+  if (!t.id) return s;
+  const idx = s.items.findIndex((it) => it.kind === "tool" && it.id === t.id);
+  if (idx < 0) {
+    const existing = s.subagentLiveProgress?.[t.id]
+      ?? (t.subagentRef ? s.subagentLiveProgress?.[`ref:${t.subagentRef}`] : undefined);
+    const sp = reduceSubagentProgress(existing ?? freshSubagentProgress(), t);
+    if (!sp) return s;
+    return {
+      ...s,
+      subagentLiveProgress: recordSubagentLiveProgress(s.subagentLiveProgress, t.id, sp),
+    };
+  }
+  const next = [...s.items];
+  const it = next[idx];
+  if (it.kind !== "tool") return s;
+  const baseProgress = it.subagentProgress ?? (SUBAGENT_PROGRESS_TOOLS.has(it.name) ? freshSubagentProgress() : undefined);
+  if (!baseProgress) return s;
+  const sp = reduceSubagentProgress(baseProgress, t);
+  if (!sp) return s;
   const status = isTerminalSubagentPhase(sp.phase) ? terminalStatusOf(sp.phase) : it.status;
   next[idx] = { ...it, subagentProgress: sp, status };
-  return { ...s, items: next };
+  return {
+    ...s,
+    items: next,
+    subagentLiveProgress: recordSubagentLiveProgress(s.subagentLiveProgress, t.id, sp),
+  };
 }
 // Nested real tool activity refreshes its sub-agent parent's recent activity
 // and switches the phase to "tool". Terminal parents are left untouched.
-function touchSubagentParent(next: Item[], parentId: string): void {
+function touchSubagentParent(
+  next: Item[],
+  parentId: string,
+  liveMap?: Record<string, SubagentProgress>,
+): Record<string, SubagentProgress> | undefined {
   const idx = next.findIndex((it) => it.kind === "tool" && it.id === parentId && it.subagentProgress);
-  if (idx < 0) return;
-  const it = next[idx];
-  if (it.kind !== "tool" || !it.subagentProgress || isTerminalSubagentPhase(it.subagentProgress.phase)) return;
-  const settled = it.subagentProgress.liveTurnSettled || Boolean(it.subagentProgress.liveReasoning || it.subagentProgress.liveText);
-  next[idx] = {
-    ...it,
-    subagentProgress: {
-      ...it.subagentProgress,
+  if (idx < 0) {
+    const existing = liveMap?.[parentId];
+    if (!existing || isTerminalSubagentPhase(existing.phase)) return liveMap;
+    const settled = existing.liveTurnSettled || Boolean(existing.liveReasoning || existing.liveText);
+    const updated: SubagentProgress = {
+      ...existing,
       phase: "tool",
       lastActivityAt: Date.now(),
       tokensPerSec: undefined,
       ...(settled ? { liveTurnSettled: true } : {}),
-    },
+    };
+    return recordSubagentLiveProgress(liveMap, parentId, updated);
+  }
+  const it = next[idx];
+  if (it.kind !== "tool" || !it.subagentProgress || isTerminalSubagentPhase(it.subagentProgress.phase)) return liveMap;
+  const settled = it.subagentProgress.liveTurnSettled || Boolean(it.subagentProgress.liveReasoning || it.subagentProgress.liveText);
+  const updated: SubagentProgress = {
+    ...it.subagentProgress,
+    phase: "tool",
+    lastActivityAt: Date.now(),
+    tokensPerSec: undefined,
+    ...(settled ? { liveTurnSettled: true } : {}),
   };
+  next[idx] = {
+    ...it,
+    subagentProgress: updated,
+  };
+  return recordSubagentLiveProgress(liveMap, parentId, updated);
 }
 export type LiveStream = {
   id: string;
@@ -817,6 +874,12 @@ export interface State extends ReadStatusHost {
   // following turn_done carries the same failure in err; suppress that duplicate
   // while keeping the agent notice available to non-Desktop event consumers.
   streamInterruptNoticeShown?: boolean;
+  // tl1928 live3: in-memory map of real-time SubagentProgress indexed by
+  // dispatch callId and `ref:<subagentRef>`, updated by the single wire
+  // ToolProgress reducer path so ListSubagentsByParent, registry rows, and the
+  // composer capsule all read the same live deltas & TPS without a second
+  // streaming pipeline.
+  subagentLiveProgress?: Record<string, SubagentProgress>;
 }
 
 type NavigationSourceSnapshot = {
@@ -2264,8 +2327,10 @@ function applyEvent(s: State, e: WireEvent, preserveToolPayloads = false): State
           const summary = summarizeFileDiff(fileDiff) || summarize(t.name, args) || (t.name === it.name && args === it.args ? it.summary : undefined);
           next[idx] = { ...it, name: t.name, args, readOnly: t.readOnly, resolvedName: t.resolvedName ?? it.resolvedName, capabilityId: t.capabilityId ?? it.capabilityId, profile: t.profile ?? it.profile, summary, fileDiff, argChars: undefined, argsPreview: undefined, isShell: it.isShell || t.name === "bash" || id.startsWith("shell-"), execution: t.execution ?? it.execution, subagentProgress: it.subagentProgress ?? (SUBAGENT_PROGRESS_TOOLS.has(t.name) ? freshSubagentProgress() : undefined) };
         }
-        if (t.parentId) touchSubagentParent(next, t.parentId);
-        return { ...settled, items: next };
+        const subagentLiveProgress = t.parentId
+          ? touchSubagentParent(next, t.parentId, settled.subagentLiveProgress)
+          : settled.subagentLiveProgress;
+        return { ...settled, items: next, subagentLiveProgress };
       }
       const args = t.args ?? "";
       const fileDiff = fileDiffFromWire(t);
@@ -2273,8 +2338,10 @@ function applyEvent(s: State, e: WireEvent, preserveToolPayloads = false): State
       const items = [...settled.items, created];
       // A sub-agent call nested under a task card refreshes that card's
       // recent activity and switches its phase to "tool".
-      if (t.parentId) touchSubagentParent(items, t.parentId);
-      return { ...settled, seq: settled.seq + 1, items };
+      const subagentLiveProgress = t.parentId
+        ? touchSubagentParent(items, t.parentId, settled.subagentLiveProgress)
+        : settled.subagentLiveProgress;
+      return { ...settled, seq: settled.seq + 1, items, subagentLiveProgress };
     }
     case "tool_result_preview": case "tool_result": {
       const t = e.tool;
@@ -2340,9 +2407,11 @@ function applyEvent(s: State, e: WireEvent, preserveToolPayloads = false): State
         }
       }
       // A nested result refreshes its sub-agent parent's recent activity.
-      if (t.parentId) touchSubagentParent(next, t.parentId);
+      const subagentLiveProgress = t.parentId
+        ? touchSubagentParent(next, t.parentId, s.subagentLiveProgress)
+        : s.subagentLiveProgress;
       const items = preserveToolPayloads ? next : compactArchivedToolItems(next);
-      return withRunningChecks(attachWebSearchOutput({ ...s, items }, t.name, t.output, t.err, idx >= 0 && next[idx]?.kind === "tool" ? next[idx].id : t.id));
+      return withRunningChecks(attachWebSearchOutput({ ...s, items, subagentLiveProgress }, t.name, t.output, t.err, idx >= 0 && next[idx]?.kind === "tool" ? next[idx].id : t.id));
     }
     case "tool_progress": {
       const t = e.tool;
@@ -2358,8 +2427,10 @@ function applyEvent(s: State, e: WireEvent, preserveToolPayloads = false): State
       const it = next[idx];
       if (it.kind === "tool") next[idx] = { ...it, output: (it.output ?? "") + (t.output ?? ""), verifying: it.verifying || (t.verifying && it.status === "running") };
       // Streaming output of a sub-agent's real tool refreshes its card.
-      if (t.parentId) touchSubagentParent(next, t.parentId);
-      return withRunningChecks({ ...s, items: next });
+      const subagentLiveProgress = t.parentId
+        ? touchSubagentParent(next, t.parentId, s.subagentLiveProgress)
+        : s.subagentLiveProgress;
+      return withRunningChecks({ ...s, items: next, subagentLiveProgress });
     }
     case "usage": {
       if (!countsTowardCurrentTurn(s)) return s;

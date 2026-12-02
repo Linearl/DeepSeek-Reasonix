@@ -981,10 +981,18 @@ section("详情就绪分支：源级契约断言（Transcript 挂载）");
 {
   const here = dirname(fileURLToPath(import.meta.url));
   const source = readFileSync(resolve(here, "../components/CapsulePanel.tsx"), "utf8");
-  ok(source.includes("<LazyTranscript items={detailItems} onPrompt={() => {}} questionNavigator={false} rewindDisabled />"), "就绪分支以只读参数挂载共享 Transcript（惰性）");
+  ok(
+    source.includes("<LazyTranscript")
+      && source.includes("items={displayDetailItems}")
+      && source.includes("live={detailLiveStream}")
+      && source.includes("onPrompt={() => {}}")
+      && source.includes("questionNavigator={false}")
+      && source.includes("rewindDisabled"),
+    "就绪分支以只读参数挂载共享 Transcript（惰性）",
+  );
   ok(source.includes('lazy(async () => ({ default: (await import("./Transcript")).Transcript }))'), "Transcript 走惰性导入，不拖入完整转录模块图");
   ok(source.includes('historyMessagesToItems(detail.messages, "capsule")'), "历史消息走既有 historyMessagesToItems 管道");
-  ok(source.includes("onReadSubagent?.(sessionPath ?? \"\", view.ref)"), "读取按 (sessionPath, ref) 走注入的 Wails 方法");
+  ok(source.includes('onReadSubagent(sessionPath ?? "", selected.ref)'), "读取按 (sessionPath, ref) 走注入的 Wails 方法");
   ok(source.includes('view.status !== "running"'), "目录过滤 running 条目");
   ok(source.includes('data-capsule-badge="running"'), "徽标只以 running 态渲染（任务 497）");
   ok(!source.includes("data-capsule-badge={"), "徽标不再按运行/结束二态切换取值");
