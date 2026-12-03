@@ -25,7 +25,9 @@ const FILTER_STRING_FIELDS = [
   "createdTo",
 ] as const;
 
-function normalizeProjectRoot(root: string): string {
+/** tl1971 起导出共用：任务面板视图态记忆（tasklistViewMemory.ts）走同一条
+ * 路径归一化，保证整个任务面板命名空间下 key 隔离口径只有这一套。 */
+export function normalizeProjectRoot(root: string): string {
   const unified = root.trim().replaceAll("\\", "/");
   if (!unified) return "";
   const stripped = unified.length > 1 ? unified.replace(/\/+$/, "") : unified;

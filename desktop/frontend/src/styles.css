@@ -47523,6 +47523,20 @@ button.statusbar__mcp:focus-visible {
 .tlpanel__table tr:last-child td {
   border-bottom: 0;
 }
+/* tl1971：表头排序按钮（tl1834 rc-pretable__sort 同款按钮重置 + 方向箭头）。 */
+.tlpanel__sort {
+  padding: 0;
+  border: none;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  font-weight: inherit;
+  text-align: inherit;
+  cursor: pointer;
+}
+.tlpanel__sort-arrow {
+  margin-left: 3px;
+}
 .tlpanel__num {
   font-family: var(--mono);
 }

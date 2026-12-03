@@ -39,6 +39,14 @@ import {
   readTasklistFilters,
   writeTasklistFilters,
 } from "../lib/tasklistFilterMemory";
+import {
+  readTasklistView,
+  writeTasklistView,
+  type TasklistSortDir,
+  type TasklistSortKey,
+  type TasklistTab,
+  type TasklistViewState,
+} from "../lib/tasklistViewMemory";
 import { useAppNavigationStore } from "../store/appNavigation";
 import { useT } from "../lib/i18n";
 import { useMountTransition } from "../lib/useMountTransition";
@@ -106,7 +114,58 @@ function PrioLabel({ value, t, fallback }: { value: string; t: ReturnType<typeof
   );
 }
 
-type Tab = "overview" | "list";
+type Tab = TasklistTab;
+
+/** tl1971 — 各排序键首击的惯用方向（同键再点翻转；tl1834 表头先例同款约定）：
+ * 编号/优先级升序（小编号在前、P0 最紧急在前），创建日期降序（最新在前）。 */
+const SORT_FIRST_DIR: Record<"num" | "priority" | "created", TasklistSortDir> = {
+  num: "asc",
+  priority: "asc",
+  created: "desc",
+};
+
+/** tl1971 — 优先级排序口径：P0<P1<P2<P3（P0 最前=最紧急，任务书验收 5）。
+ * 非标准优先级（空/遗留符号）不参与方向翻转，恒排末尾、并列保持原相对序。 */
+const PRIO_SORT_RANK: Record<string, number> = { P0: 0, P1: 1, P2: 2, P3: 3 };
+
+function prioSortRank(value: string): number {
+  const rank = PRIO_SORT_RANK[value.trim().toUpperCase()];
+  return rank === undefined ? Number.POSITIVE_INFINITY : rank;
+}
+
+/** tl1971 — 三键本地排序（QueryTasks 返回后前端排；Go 查询通道无 order 参数）。
+ * 排序键为空时原样返回结果对象（引用不变，渲染零扰动）。V8 sort 稳定：并列
+ * 行保持查询默认序。created 口径：tl.py created_at 为 "YYYY-MM-DD"，ISO 前缀
+ * 字典序=时间序；空日期视为未知恒排末尾（不随方向翻转）。 */
+function sortTasklistRows(
+  result: TasklistQueryResult | null,
+  sortKey: TasklistSortKey,
+  sortDir: TasklistSortDir,
+): TasklistQueryResult | null {
+  if (!result || !sortKey) return result;
+  const rows = [...result.rows];
+  const factor = sortDir === "asc" ? 1 : -1;
+  rows.sort((a, b) => {
+    if (sortKey === "num") return (a.num - b.num) * factor;
+    if (sortKey === "priority") {
+      const ra = prioSortRank(a.priority);
+      const rb = prioSortRank(b.priority);
+      const aUnknown = !Number.isFinite(ra);
+      const bUnknown = !Number.isFinite(rb);
+      if (aUnknown && bUnknown) return 0;
+      if (aUnknown) return 1;
+      if (bUnknown) return -1;
+      return (ra - rb) * factor;
+    }
+    const ca = a.createdAt;
+    const cb = b.createdAt;
+    if (!ca && !cb) return 0;
+    if (!ca) return 1;
+    if (!cb) return -1;
+    return (ca < cb ? -1 : ca > cb ? 1 : 0) * factor;
+  });
+  return { ...result, rows };
+}
 
 export function TasklistPanel({
   open,
@@ -124,7 +183,12 @@ export function TasklistPanel({
   const t = useT();
   const b = bindings ?? REAL_BINDINGS;
   const { mounted, status } = useMountTransition(open, 200);
-  const [tab, setTab] = useState<Tab>("overview");
+  // tl1971：tab 停留位 + 列表排序共用一份视图态，按数据源作用域（全局/各项目）
+  // 独立记忆（tasklistViewMemory，对齐 tl1907 体系）；写穿只在显式动作处理器里
+  // 触发，切作用域经 applyScope 同批恢复，避免 effect 级联把旧项目视图串写进新项目。
+  const [view, setView] = useState<TasklistViewState>(() => readTasklistView(""));
+  const viewRef = useRef<TasklistViewState>(view);
+  const tab = view.tab;
   const [dbPath, setDbPath] = useState(""); // 设置里的覆盖路径（"" = 默认）
   // tl1871 项目切换：selRoot=""=全局（走设置 dbPath/内置默认）；非空=项目级
   // <root>/.reasonix/tasklist/tasklist.db（首任务由 tl.py --db 懒创建）。
@@ -146,22 +210,31 @@ export function TasklistPanel({
   // error = 未导出/库缺失/打开失败（直接展示 Go 侧文案，任务列表错误同款）。
   const [boardHint, setBoardHint] = useState<{ kind: "stale" | "error"; text: string } | null>(null);
   // generation fence（ResourcePanel 同款）：面板关闭后过期回包零写入。
-  const seqRef = useRef(0);
+  // tl1971 起总览/列表分栅栏：tab 记忆会让面板首开直接停「任务列表」，两条
+  // 查询并发在飞——若共享一个代号，后发的 loadList 自增会把先发的 loadOverview
+  // 回包作废（tl1746 错误卡用例实锤：getOverview reject 被丢、错误卡不渲染）。
+  // 两通道写不相交的状态集，按通道各自作废过期回包，原保证不变。
+  const overviewSeqRef = useRef(0);
+  const listSeqRef = useRef(0);
   const mountedRef = useRef(false);
   useEffect(() => {
     mountedRef.current = true;
     return () => {
       mountedRef.current = false;
-      seqRef.current += 1;
+      overviewSeqRef.current += 1;
+      listSeqRef.current += 1;
     };
   }, []);
 
   const applyScope = useCallback((nextRoot: string) => {
     const restored = readTasklistFilters(nextRoot);
+    const restoredView = readTasklistView(nextRoot);
     selRootRef.current = nextRoot;
     filtersRef.current = restored;
+    viewRef.current = restoredView;
     setSelRoot(nextRoot);
     setFilters(restored);
+    setView(restoredView);
   }, []);
 
   const updateFilter = useCallback((patch: Partial<TasklistQueryFilters>) => {
@@ -177,14 +250,36 @@ export function TasklistPanel({
     clearTasklistFilters(selRootRef.current);
   }, []);
 
+  // tl1971：视图态写穿——只在用户显式动作（切 tab / 点表头）里触发。
+  const changeTab = useCallback((next: Tab) => {
+    const nextView: TasklistViewState = { ...viewRef.current, tab: next };
+    viewRef.current = nextView;
+    setView(nextView);
+    writeTasklistView(selRootRef.current, nextView);
+  }, []);
+
+  const toggleSort = useCallback((key: "num" | "priority" | "created") => {
+    const cur = viewRef.current;
+    const dir: TasklistSortDir = cur.sortKey === key
+      ? (cur.sortDir === "asc" ? "desc" : "asc")
+      : SORT_FIRST_DIR[key];
+    const nextView: TasklistViewState = { ...cur, sortKey: key, sortDir: dir };
+    viewRef.current = nextView;
+    setView(nextView);
+    writeTasklistView(selRootRef.current, nextView);
+  }, []);
+
   // 组件保活跨开合（open: false -> true）时重新从 storage 同步当前作用域记忆。
   useEffect(() => {
     const wasOpen = wasOpenRef.current;
     wasOpenRef.current = open;
     if (!wasOpen && open) {
       const restored = readTasklistFilters(selRootRef.current);
+      const restoredView = readTasklistView(selRootRef.current);
       filtersRef.current = restored;
+      viewRef.current = restoredView;
       setFilters(restored);
+      setView(restoredView);
     }
   }, [open]);
 
@@ -224,31 +319,31 @@ export function TasklistPanel({
   // 自动重查（无需单独 effect，代号栅栏防错乱）。
 
   const loadOverview = useCallback(async (refresh: boolean) => {
-    const seq = ++seqRef.current;
+    const seq = ++overviewSeqRef.current;
     setLoadingOverview(true);
     try {
       const ov = await b.getOverview(activePath, refresh);
-      if (!mountedRef.current || seq !== seqRef.current) return;
+      if (!mountedRef.current || seq !== overviewSeqRef.current) return;
       setOverview(ov);
       setOverviewError("");
     } catch (err) {
-      if (!mountedRef.current || seq !== seqRef.current) return;
+      if (!mountedRef.current || seq !== overviewSeqRef.current) return;
       setOverview(null);
       setOverviewError(err instanceof Error ? err.message : String(err));
     } finally {
-      if (mountedRef.current && seq === seqRef.current) setLoadingOverview(false);
+      if (mountedRef.current && seq === overviewSeqRef.current) setLoadingOverview(false);
     }
   }, [b, activePath]);
 
   const loadList = useCallback(async () => {
-    const seq = ++seqRef.current;
+    const seq = ++listSeqRef.current;
     try {
       const res = await b.queryTasks(activePath, filters);
-      if (!mountedRef.current || seq !== seqRef.current) return;
+      if (!mountedRef.current || seq !== listSeqRef.current) return;
       setList(res);
       setListError("");
     } catch (err) {
-      if (!mountedRef.current || seq !== seqRef.current) return;
+      if (!mountedRef.current || seq !== listSeqRef.current) return;
       setList(null);
       setListError(err instanceof Error ? err.message : String(err));
     }
@@ -326,6 +421,21 @@ export function TasklistPanel({
     return filters.domain && !base.includes(filters.domain) ? [filters.domain, ...base] : base;
   }, [overview, filters.domain]);
   const hasActiveFilters = useMemo(() => hasActiveTasklistFilters(filters), [filters]);
+  // tl1971：列表本地排序（QueryTasks 返回后；未选排序键 = 查询默认序原样透传）。
+  // 筛选变化走 loadList 重查，排序键在结果之上独立作用——排序与筛选共存。
+  const sortedList = useMemo(
+    () => sortTasklistRows(list, view.sortKey, view.sortDir),
+    [list, view.sortKey, view.sortDir],
+  );
+  // tl1971：表头方向标识（▲/▼ 走 tl1834 表先例；aria-sort 给读屏，title 给悬停）。
+  const sortAriaOf = (key: "num" | "priority" | "created") =>
+    view.sortKey === key ? (view.sortDir === "asc" ? "ascending" : "descending") : undefined;
+  const sortArrowOf = (key: "num" | "priority" | "created") =>
+    view.sortKey === key ? (view.sortDir === "asc" ? "▲" : "▼") : "";
+  const sortHeaderTitle = (key: "num" | "priority" | "created", label: string) =>
+    view.sortKey === key
+      ? `${label} · ${t(view.sortDir === "asc" ? "tasklist.list.sort.asc" : "tasklist.list.sort.desc")}`
+      : label;
 
   if (!mounted) return null;
 
@@ -352,11 +462,11 @@ export function TasklistPanel({
           </select>
           <span className="res-panel__interval" role="tablist" aria-label={t("tasklist.tabGroup")}>
             <button type="button" role="tab" aria-selected={tab === "overview"} data-testid="tl-tab-overview"
-              className={`set-seg__btn${tab === "overview" ? " set-seg__btn--on" : ""}`} onClick={() => setTab("overview")}>
+              className={`set-seg__btn${tab === "overview" ? " set-seg__btn--on" : ""}`} onClick={() => changeTab("overview")}>
               {t("tasklist.tab.overview")}
             </button>
             <button type="button" role="tab" aria-selected={tab === "list"} data-testid="tl-tab-list"
-              className={`set-seg__btn${tab === "list" ? " set-seg__btn--on" : ""}`} onClick={() => setTab("list")}>
+              className={`set-seg__btn${tab === "list" ? " set-seg__btn--on" : ""}`} onClick={() => changeTab("list")}>
               {t("tasklist.tab.list")}
             </button>
           </span>
@@ -561,31 +671,52 @@ export function TasklistPanel({
               {listError ? (
                 <p className="settings-field__hint-line tlpanel__error-reason" role="alert" data-testid="tl-list-error">{listError}</p>
               ) : null}
-              {!listError && list && list.rows.length === 0 ? (
+              {!listError && sortedList && sortedList.rows.length === 0 ? (
                 <p className="settings-field__hint-line" data-testid="tl-empty">{t("tasklist.list.empty")}</p>
               ) : null}
-              {!listError && list && list.limited ? (
+              {!listError && sortedList && sortedList.limited ? (
                 <p className="settings-field__hint-line" data-testid="tl-limited">
-                  {t("tasklist.list.limited", { total: String(list.total), n: String(list.rows.length) })}
+                  {t("tasklist.list.limited", { total: String(sortedList.total), n: String(sortedList.rows.length) })}
                 </p>
               ) : null}
 
-              {list && list.rows.length > 0 && (
+              {sortedList && sortedList.rows.length > 0 && (
                 <div className="tlpanel__table-wrap" data-testid="tl-table">
                   <table className="tlpanel__table">
                     <thead>
                       <tr>
-                        <th>#</th>
+                        <th aria-sort={sortAriaOf("num")}>
+                          <button type="button" className="tlpanel__sort" data-testid="tl-sort-num"
+                            title={sortHeaderTitle("num", t("tasklist.list.col.num"))}
+                            onClick={() => toggleSort("num")}>
+                            {t("tasklist.list.col.num")}
+                            <span className="tlpanel__sort-arrow" aria-hidden="true">{sortArrowOf("num")}</span>
+                          </button>
+                        </th>
                         <th>{t("tasklist.list.col.status")}</th>
-                        <th>{t("tasklist.list.col.priority")}</th>
+                        <th aria-sort={sortAriaOf("priority")}>
+                          <button type="button" className="tlpanel__sort" data-testid="tl-sort-priority"
+                            title={sortHeaderTitle("priority", t("tasklist.list.col.priority"))}
+                            onClick={() => toggleSort("priority")}>
+                            {t("tasklist.list.col.priority")}
+                            <span className="tlpanel__sort-arrow" aria-hidden="true">{sortArrowOf("priority")}</span>
+                          </button>
+                        </th>
                         <th>{t("tasklist.list.col.domain")}</th>
                         <th>{t("tasklist.list.col.title")}</th>
-                        <th>{t("tasklist.list.col.created")}</th>
+                        <th aria-sort={sortAriaOf("created")}>
+                          <button type="button" className="tlpanel__sort" data-testid="tl-sort-created"
+                            title={sortHeaderTitle("created", t("tasklist.list.col.created"))}
+                            onClick={() => toggleSort("created")}>
+                            {t("tasklist.list.col.created")}
+                            <span className="tlpanel__sort-arrow" aria-hidden="true">{sortArrowOf("created")}</span>
+                          </button>
+                        </th>
                         <th>{t("tasklist.list.col.done")}</th>
                       </tr>
                     </thead>
                     <tbody>
-                      {list.rows.map((row: TasklistTaskRow) => (
+                      {sortedList.rows.map((row: TasklistTaskRow) => (
                         <tr key={row.num} data-testid={`tl-row-${row.num}`}>
                           <td className="tlpanel__num">{row.num}</td>
                           <td>

@@ -492,6 +492,9 @@ console.log("\ntl1907 tasklist filter memory: per-project persistence + reset bu
     await flush();
   });
 
+  // tl1971 起 tab 按作用域记忆：B 无记忆 → 重开停默认「总览」，进列表 tab 再验筛选。
+  await openListTab();
+
   ok(readControlValue("tl-scope") === PROJECT_B, "scope switches to project B");
   ok(
     readControlValue("tl-search") === "" &&
@@ -563,6 +566,8 @@ console.log("\ntl1907 tasklist filter memory: per-project persistence + reset bu
     await flush();
     await flush();
   });
+  // tl1971：全局作用域视图同样是自己的（无记忆 → 默认「总览」），进列表 tab 再验筛选。
+  await openListTab();
   ok(
     readControlValue("tl-search") === "" && readControlValue("tl-priority-filter") === "",
     "global scope remains independent from both project A and project B",

@@ -26,6 +26,10 @@ export const en = {
   "time.relative.minutesAgo": "{m}m ago",
   "time.relative.hoursMinutesAgo": "{h}h {m}m ago",
   "time.relative.daysAgo": "{d}d ago",
+  // tl1960: sidebar row compact face — highest unit only, no "ago" (full time lives in the hover card).
+  "time.relative.compact.minutes": "{m}m",
+  "time.relative.compact.hours": "{h}h",
+  "time.relative.compact.days": "{d}d",
   // shared verbs / chrome
   "common.close": "Close",
   "navigation.surfaceTimeout": "Loading timed out. The overlay was released — retry, view diagnostics, or keep browsing.",
@@ -3040,6 +3044,9 @@ export const en = {
   "tasklist.list.col.title": "Title",
   "tasklist.list.col.created": "Created",
   "tasklist.list.col.done": "Done",
+  "tasklist.list.col.num": "Num",
+  "tasklist.list.sort.asc": "Ascending",
+  "tasklist.list.sort.desc": "Descending",
   "tasklist.list.note.leftover": "Leftover: {note}",
   "tasklist.list.note.blocked": "Blocked: {note}",
 "settings.localServer.on": "On",
