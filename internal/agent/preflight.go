@@ -52,7 +52,12 @@ func (a *Agent) modelVisibleMessages() []provider.Message {
 	a.sess.compactionMu.Lock()
 	st := a.sess.compactionState
 	a.sess.compactionMu.Unlock()
-	if projectionValid(st, msgs) {
+	// tl1983: the verdict label is computed ONCE and shared by the valid gate
+	// and the stale/foreign branches below (projectionValid is exactly
+	// "reason is none" — projection.go's single logic source), so the large
+	// covered-prefix hash is never computed twice per request.
+	failReason := projectionInvalidReason(st, msgs)
+	if failReason == projectionFailNone {
 		// 任务638: a lineage-key change (model hot switch) must not invalidate
 		// the fold — finalize the namespace rebind on the wire path so the view
 		// stays projected and the destination's cache namespace takes over.
@@ -81,12 +86,25 @@ func (a *Agent) modelVisibleMessages() []provider.Message {
 	// At or above the hard input ceiling the splice degrades through the same
 	// tail-window construction as the body-less fallback; below it the
 	// tl1203 shape passes through unchanged.
+	//
+	// tl1983 校验源锚定: a body whose sealed covered prefix PROVABLY belongs
+	// to a different transcript lineage is not this binding's stale fold —
+	// splicing it into the wire would serve another lineage's history (the
+	// 20261203 13:21 tab×disk shape served a 783-message foreign fold against
+	// a 279-message live view). The state stays installed untouched (its own
+	// lineage's read paths still own it; nothing is deleted here) and this
+	// view degrades exactly like a body-less projection while the forced
+	// rebuild folds THIS transcript.
 	if len(st.Projection.Messages) > 0 {
-		if visible := modelVisibleFromProjection(st.Projection, msgs); len(visible) > 0 {
-			a.sess.tailView.clear()
-			visible = a.boundedStaleSpliceView(visible, version, st.Projection.ProjectionVersion)
-			a.kickStaleProjectionRebuild()
-			return visible
+		if failReason != projectionFailForeignPairing {
+			if visible := modelVisibleFromProjection(st.Projection, msgs); len(visible) > 0 {
+				a.sess.tailView.clear()
+				visible = a.boundedStaleSpliceView(visible, version, st.Projection.ProjectionVersion)
+				a.kickStaleProjectionRebuild()
+				return visible
+			}
+		} else {
+			a.kickForeignPairingRebuild()
 		}
 	}
 	return a.boundedTailView(msgs, version)
@@ -316,6 +334,34 @@ func (a *Agent) kickStaleProjectionRebuild() {
 		// fails, the episode stays consumed (no per-request re-summarizing).
 		return
 	}
+}
+
+// kickForeignPairingRebuild (tl1983) forces the background rebuild while the
+// installed body provably belongs to a different transcript lineage (the
+// validation-source mismatch): the pressure gates cannot arm it on their own —
+// the foreign pairing's view is degraded (bounded tail), so kickProjectionRebuild's
+// `used < fold` gate would skip exactly this episode. Same one-forced-episode
+// discipline as kickStaleProjectionRebuild: the staleRebuildArmed latch dedupes
+// against the serve-path and observation-path kicks (both shapes share the
+// "this body cannot serve, force one rebuild" episode semantics and the same
+// latch lifecycle — a valid projection serving again clears it), and the
+// episode's label names the pairing instead of staleness.
+//
+// Never call this from inside ContextUsedTokens' evaluation chain with the
+// pressure form: kickProjectionRebuild re-enters ContextUsedTokens (which
+// evaluates modelVisibleMessages) and would recurse; this variant arms the
+// episode directly, exactly like kickStaleProjectionRebuild.
+func (a *Agent) kickForeignPairingRebuild() {
+	if a == nil || a.svc.prov == nil {
+		return
+	}
+	if a.compactTrigger() <= 0 {
+		return
+	}
+	if !a.sess.staleRebuildArmed.CompareAndSwap(false, true) {
+		return
+	}
+	a.armRebuildEpisode(projectionFailForeignPairing)
 }
 
 // armRebuildEpisode arms the singleflight background rebuild goroutine

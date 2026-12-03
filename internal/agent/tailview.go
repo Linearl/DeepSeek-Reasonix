@@ -137,6 +137,14 @@ func (a *Agent) maintenanceOccupancyEstimate() int {
 // covered-prefix check is currently serving the wire (tl1203): body present,
 // validation failed, so modelVisibleMessages returns the stale fold instead of
 // the canonical transcript.
+//
+// tl1983: a foreign-lineage pairing (validation-source mismatch) also reads
+// true here even though modelVisibleMessages now degrades it to the bounded
+// tail view instead of splicing the foreign fold. That is deliberate: the
+// canonical-priced occupancy keeps the forced foreign-pairing rebuild's
+// Prepare rounds seeing real pressure (the same anti-park lane the stale
+// splice needed — see maintenanceOccupancyEstimate), and the body-less shape
+// has no other pressure signal once the fold stops serving.
 func (a *Agent) staleProjectionServing() bool {
 	if a == nil || a.sess.conversation == nil {
 		return false

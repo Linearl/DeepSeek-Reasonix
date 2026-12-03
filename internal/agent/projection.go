@@ -1204,6 +1204,12 @@ const (
 	projectionFailLegacyNoHash    = "legacy_no_hash"
 	projectionFailPinned          = "pinned_provenance"
 	projectionFailHashMismatch    = "hash_mismatch"
+	// tl1983: the paired transcript is PROVABLY a different lineage than the
+	// one the state's covered prefix was sealed against — a validation-source
+	// mismatch, not staleness. The state must not be destroyed (its own
+	// lineage's read paths still own it) and the foreign fold must not serve
+	// as a stale fold.
+	projectionFailForeignPairing = "foreign_transcript_pairing"
 )
 
 // projectionContentValid reports whether st's projection body still matches the
@@ -1230,6 +1236,20 @@ func projectionInvalidReason(st CompactionState, msgs []provider.Message) string
 	}
 	n := st.Projection.CoveredCount
 	if n <= 0 || n > len(msgs) {
+		// tl1983 校验源锚定: covered above the paired transcript's length has
+		// two disjoint causes. (a) A genuine truncation INTO the covered
+		// region — the rewind/cancel/diet-retire semantics that MUST keep
+		// invalidating. (b) A foreign-lineage pairing — the state was sealed
+		// on one transcript lineage (the disk canonical) while the read path
+		// holds another (a forked tab view); the overflow verdict is the
+		// pairing's artifact, not staleness, and destroying the state on it
+		// killed a healthy sidecar (the 20261203 13:21 shape: covered=783 of
+		// the 800-canonical validated against a 279-message tab view). The
+		// sealed per-message corpus separates the two provably; without
+		// corpus, fail closed to the historical overflow verdict.
+		if foreignTranscriptPairing(st, msgs) {
+			return projectionFailForeignPairing
+		}
 		return projectionFailCoveredOverflow
 	}
 	// Prefix hash is required; legacy sidecars without it are rebuilt.
@@ -1253,6 +1273,53 @@ func projectionInvalidReason(st CompactionState, msgs []provider.Message) string
 		return projectionFailNone
 	}
 	return projectionFailHashMismatch
+}
+
+// foreignTranscriptPairing (tl1983) reports whether the validation pairing is
+// PROVEN cross-lineage: st's sealed covered prefix cannot be an ancestor of
+// msgs. Only the overflow shape (CoveredCount > len(msgs)) can carry the
+// proof — a shorter transcript is either a genuine truncation into the
+// covered region or a different lineage entirely. Evidence: the sealed
+// per-message corpus (CoveredMessageHashes, the tl1651 diagnostic corpus). A
+// genuine truncation keeps the overlap byte-identical through the exact
+// fingerprint pipeline, so any non-system slot divergence in the overlap
+// proves msgs is a different history. Leading system slots are excluded (the
+// system-refresh lane — projectionMatchesAfterSystemRefresh semantics: they
+// may be refreshed independently of lineage). No corpus (legacy sidecars),
+// an empty non-system overlap, or a fully matching overlap cannot prove
+// foreignness: the function returns false and the caller keeps the historical
+// covered_count_overflow verdict (fail closed). Pure function: reads only its
+// arguments. Runs only on the rare overflow shape, at the same cost class as
+// the coveredPrefixHash the validation already computes.
+func foreignTranscriptPairing(st CompactionState, msgs []provider.Message) bool {
+	n := st.Projection.CoveredCount
+	if n <= 0 || n <= len(msgs) {
+		return false
+	}
+	stored := st.Projection.CoveredMessageHashes
+	if len(stored) == 0 {
+		return false
+	}
+	visible := sanitizedPipeline(msgs, len(msgs))
+	if len(visible) == 0 {
+		return false
+	}
+	current := perMessageFingerprints(visible)
+	limit := len(stored)
+	if len(current) < limit {
+		limit = len(current)
+	}
+	for i := 0; i < limit; i++ {
+		if visible[i].Role == provider.RoleSystem {
+			continue // system-refresh lane: never proof of foreignness
+		}
+		if stored[i] != current[i] {
+			return true
+		}
+	}
+	// Fully matching overlap (genuine truncation) or an overlap with no
+	// non-system slot: nothing proves foreignness either way — fail closed.
+	return false
 }
 
 // projectionMatchesAfterSystemRefresh verifies a covered-prefix mismatch by

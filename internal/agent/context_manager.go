@@ -807,6 +807,19 @@ func (a *Agent) observeProjectionFallback(est int) {
 			return
 		}
 	}
+	// tl1983 校验源锚定: a proven foreign-lineage pairing is not content drift
+	// and must not arm the overflow diet — this binding holds no rewrite
+	// authority over the path's canonical, so the diet would fold a foreign
+	// snapshot against the real disk and die in CAS (the 20261203 13:21
+	// attempt: tab's 279-message snapshot vs disk 800/rev-910 — refused, with
+	// backup/fork pressure left behind). Warn with the pairing label and force
+	// the rebuild for THIS lineage; the same-source owner's own fallback
+	// episode keeps owning any genuinely over-ceiling canonical.
+	if failDetail == projectionFailForeignPairing {
+		a.warnProjectionFallback(projectionFailForeignPairing, st, est, window, diff, failDetail)
+		a.kickForeignPairingRebuild()
+		return
+	}
 	a.warnProjectionFallback("content_mismatch", st, est, window, diff, failDetail)
 }
 
