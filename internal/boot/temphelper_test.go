@@ -1,11 +1,10 @@
 package boot
 
 import (
-	"os"
 	"testing"
-	"time"
 
 	"reasonix/internal/provider"
+	"reasonix/internal/testenv"
 )
 
 // mainConversationRequests is retained as a test helper name for callers that
@@ -15,32 +14,13 @@ func mainConversationRequests(reqs []provider.Request) []provider.Request {
 	return append([]provider.Request(nil), reqs...)
 }
 
-// robustTempDir is a drop-in for t.TempDir whose cleanup retries RemoveAll for a
-// short window. Tests here build a full Controller (Build / control.New); at
-// teardown a background resource — a job goroutine draining after its context is
-// cancelled, or an MCP stats/schema writer flushing — can still hold a file
-// under the dir for a few milliseconds after Close returns. On Windows that
-// surfaces as "being used by another process"; on Linux a write racing RemoveAll
-// surfaces as "directory not empty". Plain t.TempDir turns that teardown race
-// into a red test even though every assertion passed (this is the recurring
-// main-v2 CI flake that #3371 only papered over). Retrying absorbs the race; a
-// dir that never frees is logged, not fatal, so a genuine leak stays visible
-// without reintroducing the flake.
+// robustTempDir keeps the package-wide helper name (dozens of call sites) but
+// delegates to the unified implementation (tl1986): same retry shape as the
+// original local copy — tests here build a full Controller (Build /
+// control.New); at teardown a background resource — a job goroutine draining
+// after its context is cancelled, or an MCP stats/schema writer flushing —
+// can still hold a file under the dir for a few milliseconds after Close
+// returns. Mechanism rationale lives with testenv.RobustTempDir.
 func robustTempDir(t *testing.T) string {
-	t.Helper()
-	dir, err := os.MkdirTemp("", "reasonix-test-*")
-	if err != nil {
-		t.Fatalf("robustTempDir: %v", err)
-	}
-	t.Cleanup(func() {
-		var rmErr error
-		for range 100 {
-			if rmErr = os.RemoveAll(dir); rmErr == nil {
-				return
-			}
-			time.Sleep(20 * time.Millisecond)
-		}
-		t.Logf("robustTempDir: cleanup did not converge for %s: %v", dir, rmErr)
-	})
-	return dir
+	return testenv.RobustTempDir(t)
 }

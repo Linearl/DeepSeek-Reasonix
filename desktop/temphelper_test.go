@@ -1,35 +1,18 @@
 package main
 
 import (
-	"os"
 	"testing"
-	"time"
+
+	"reasonix/internal/testenv"
 )
 
-// robustTempDir is a drop-in for t.TempDir whose cleanup retries RemoveAll for a
-// short window. The Capabilities/history tests wire a Controller and isolate the
-// user-config tree under a temp dir; at teardown a background resource can still
-// hold a file under it for a few milliseconds after Close returns. On Windows
-// that surfaces as "being used by another process"; on Linux a write racing
-// RemoveAll surfaces as "directory not empty". Plain t.TempDir turns that
-// teardown race into a red test even though every assertion passed (the
-// recurring main-v2 CI flake). Retrying absorbs the race; a dir that never frees
-// is logged, not fatal, so a genuine leak stays visible without the flake.
+// robustTempDir keeps the package-wide helper name (dozens of call sites) but
+// delegates to the unified implementation (tl1986): same retry shape as the
+// original local copy — the Capabilities/history tests wire a Controller and
+// isolate the user-config tree under a temp dir; at teardown a background
+// resource can still hold a file under it for a few milliseconds after Close
+// returns (this file was the original 判例 for the recurring main-v2 CI flake).
+// Mechanism rationale lives with testenv.RobustTempDir.
 func robustTempDir(t *testing.T) string {
-	t.Helper()
-	dir, err := os.MkdirTemp("", "reasonix-test-*")
-	if err != nil {
-		t.Fatalf("robustTempDir: %v", err)
-	}
-	t.Cleanup(func() {
-		var rmErr error
-		for range 100 {
-			if rmErr = os.RemoveAll(dir); rmErr == nil {
-				return
-			}
-			time.Sleep(20 * time.Millisecond)
-		}
-		t.Logf("robustTempDir: cleanup did not converge for %s: %v", dir, rmErr)
-	})
-	return dir
+	return testenv.RobustTempDir(t)
 }

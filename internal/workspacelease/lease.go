@@ -20,6 +20,7 @@ import (
 	"time"
 
 	"reasonix/internal/filelock"
+	"reasonix/internal/iostate"
 	"reasonix/internal/sandbox"
 )
 
@@ -270,6 +271,10 @@ func boundedGitWorktreeRoot(abs string) string {
 	case res := <-ch:
 		return res.path
 	case <-timer.C:
+		// tl1986（tl1977 候拍板 Q① 拍板口径）：与 boot 启动走查同一事件类型
+		// 的第二挂点（task 460 有界引擎族），挂同一 iostate 计数。WARN 行为
+		// 与超时回退语义零改动。
+		iostate.NoteGitRootTimeout()
 		slog.Warn("workspace lease: git-root walk timed out; keeping unresolved root (network drive offline?)",
 			"root", abs, "budget", identityResolveBudget.String())
 		return abs

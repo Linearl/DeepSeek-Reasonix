@@ -11,8 +11,13 @@ import (
 
 	"reasonix/internal/event"
 	"reasonix/internal/provider"
+	"reasonix/internal/testenv"
 	"reasonix/internal/tool"
 )
+
+// tl1986：与 tl1644 同 fixture 家族（imageDominantSchemaOneSession/agentOnDisk1114
+// + 后台 rebuild goroutine），同受 TempDir teardown 清理竞态波及；全文件
+// testenv.RobustTempDir(t) 统一换 testenv.RobustTempDir（重试删除）。断言语义零改动。
 
 // 任务 1114 回归钉：投影失效 × 物理超窗时的自动应急减肥。
 //
@@ -59,7 +64,7 @@ func agentOnDisk1114(t *testing.T, path string) *Agent {
 	a := New(&sharedWindowRecorder813{}, tool.NewRegistry(), s, Options{
 		ContextWindow: 100_000,
 		CompactRatio:  0.80,
-		ArchiveDir:    t.TempDir(),
+		ArchiveDir:    testenv.RobustTempDir(t),
 	}, event.Discard)
 	a.BindSessionPath(path, false)
 	return a
@@ -82,7 +87,7 @@ func waitForDietSettled1114(t *testing.T, a *Agent) bool {
 // 先于重写持有原件字节（备份里的 data: 载荷还在，活文件已剥净）。
 func Test1114OverflowDietFiresOnFallbackEpisodeSchemaOne(t *testing.T) {
 	const window = 100_000
-	path := imageDominantSchemaOneSession(t, t.TempDir(), "overflow.jsonl")
+	path := imageDominantSchemaOneSession(t, testenv.RobustTempDir(t), "overflow.jsonl")
 	a := agentOnDisk1114(t, path)
 
 	canonical := a.sess.conversation.Snapshot()
@@ -153,7 +158,7 @@ func Test1114OverflowDietFiresOnFallbackEpisodeSchemaOne(t *testing.T) {
 // 又快又省的正道，本地重写只留给「发不出去」的量级。
 func Test1114OverflowDietSkippedBelowCeiling(t *testing.T) {
 	const window = 100_000
-	path := imageDominantSchemaOneSession(t, t.TempDir(), "small.jsonl")
+	path := imageDominantSchemaOneSession(t, testenv.RobustTempDir(t), "small.jsonl")
 	a := agentOnDisk1114(t, path)
 
 	// 人为把窗口放大，使估算落在硬顶之下（同一份转录、不同的物理窗口）。
@@ -189,7 +194,7 @@ func Test1114OverflowDietSkippedBelowCeiling(t *testing.T) {
 // 不产生第二个备份目录或第二条修复记录。
 func Test1114OverflowDietDeduplicatesWhileInFlight(t *testing.T) {
 	const window = 100_000
-	path := imageDominantSchemaOneSession(t, t.TempDir(), "dup.jsonl")
+	path := imageDominantSchemaOneSession(t, testenv.RobustTempDir(t), "dup.jsonl")
 	a := agentOnDisk1114(t, path)
 
 	a.sess.dietPending.Store(true)
@@ -218,7 +223,7 @@ func Test1114OverflowDietDeduplicatesWhileInFlight(t *testing.T) {
 // 必须拒绝重写（ERROR 留痕），不得带病动手：转录零改写、零备份、零 repair
 // 记录。
 func Test1114OverflowDietRefusedWhenTranscriptUnverifiable(t *testing.T) {
-	path := imageDominantSchemaOneSession(t, t.TempDir(), "torn.jsonl")
+	path := imageDominantSchemaOneSession(t, testenv.RobustTempDir(t), "torn.jsonl")
 	if err := os.WriteFile(BranchMetaPath(path), []byte("{corrupt ledger"), 0o644); err != nil {
 		t.Fatalf("corrupt the CAS ledger: %v", err)
 	}
@@ -254,7 +259,7 @@ func Test1114OverflowDietRefusedWhenTranscriptUnverifiable(t *testing.T) {
 // ⑤ 逐字校验纯函数钉：盘上重放与折叠意图一致 ⇒ nil；任何字节漂移 ⇒ 指名
 // 消息序号的错误。工具调用与图片占位都在指纹覆盖内。
 func TestVerifyRewrittenTranscriptVerbatim(t *testing.T) {
-	dir := t.TempDir()
+	dir := testenv.RobustTempDir(t)
 	path := dir + string(os.PathSeparator) + "verify.jsonl"
 	sess := NewSession("sys")
 	sess.Add(provider.Message{Role: provider.RoleUser, Content: "plan"})
@@ -303,7 +308,7 @@ func TestVerifyRewrittenTranscriptVerbatim(t *testing.T) {
 // rebuild folds the small transcript.
 func TestOverflowDietInvalidatesStaleProjection(t *testing.T) {
 	const window = 100_000
-	path := imageDominantSchemaOneSession(t, t.TempDir(), "staleproj.jsonl")
+	path := imageDominantSchemaOneSession(t, testenv.RobustTempDir(t), "staleproj.jsonl")
 	a := agentOnDisk1114(t, path)
 
 	// Install a projection that validly covers a prefix of the pre-diet

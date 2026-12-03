@@ -7,6 +7,7 @@ import (
 	"testing"
 	"time"
 
+	"reasonix/internal/iostate"
 	"reasonix/internal/sandbox"
 )
 
@@ -30,6 +31,11 @@ func TestWorkspaceIdentitiesSlowGitWalkBounded(t *testing.T) {
 		identityResolveBudget = originalBudget
 	})
 
+	// tl1986：超时分支必须挂 iostate 计数（tl1977 候拍板 Q① 拍板项，与 boot
+	// 启动走查同一事件类型的第二挂点）——进程级计数取前后差值断言；本包测试
+	// 未注入 sink，纯内存。
+	before := iostate.CurrentSnapshot().GitRootTimeouts
+
 	root := filepath.Join(t.TempDir(), "deep", "nonexistent")
 	start := time.Now()
 	canonical, _, err := workspaceIdentities(root)
@@ -39,6 +45,9 @@ func TestWorkspaceIdentitiesSlowGitWalkBounded(t *testing.T) {
 	}
 	if elapsed > 1*time.Second {
 		t.Fatalf("slow git walk cost %v (bound leaked through; budget was 50ms)", elapsed)
+	}
+	if got := iostate.CurrentSnapshot().GitRootTimeouts; got != before+1 {
+		t.Fatalf("timeout must raise the git-root counter by 1, got %d (before %d)", got, before)
 	}
 	if canonical == "" {
 		t.Fatal("workspaceIdentities returned empty canonical identity on timeout fallback")

@@ -36,6 +36,8 @@ package agent
 // 按 Struct.field 重定位，语义未变仅刷新行号，disposition 维持原判；另登记
 // turnTraceRecord.FlushCount（telemetry turnTrace 快照的 JSON 投影字段，
 // dispPersistedElsewhere——与 sessionRecoveryFailedEvent.RecoveryPending 同款判例）。
+// 20261203（包137 tl1986）：往 boot.go 顶部加 import（iostate）致 CleanupPendingReconciler
+// 行号 204→205 漂移 1 项；按 Struct.field 重定位，语义未变仅刷新行号，disposition 维持原判。
 const (
 	dispDurableAtWrite     = "durable-at-write"
 	dispShutdownFlush      = "shutdown-flush"
@@ -271,7 +273,7 @@ var pendingStateManifest = []pendingStateEntry{
 	{"internal\\agent\\agent.go:1999", "Options.RetryQueueMax", dispPersistedElsewhere, "配置数值，非内存待落盘态"},
 	{"internal\\agent\\agent.go:610", "Agent.retryQueueMax", dispPersistedElsewhere, "配置数值，非内存待落盘态"},
 	{"internal\\appidentity\\identity_windows.go:124", "persistFileVTable.IsDirty", dispPersistedElsewhere, "COM vtable 方法，非状态字段"},
-	{"internal\\boot\\boot.go:204", "Options.CleanupPendingReconciler", dispPersistedElsewhere, "配置"},
+	{"internal\\boot\\boot.go:205", "Options.CleanupPendingReconciler", dispPersistedElsewhere, "配置"},
 	{"internal\\boot\\doctor_runtime.go:18", "RuntimeDoctorReport.DrainingGens", dispPersistedElsewhere, "诊断投影"},
 	{"internal\\bot\\desktop.go:19", "DesktopSessionInfo.PendingPrompt", dispPersistedElsewhere, "投影"},
 	{"internal\\bot\\desktop.go:24", "DesktopSessionInfo.Pending", dispPersistedElsewhere, "投影"},

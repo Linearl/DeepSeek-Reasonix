@@ -8,6 +8,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"reasonix/internal/iostate"
 )
 
 // 任务 460：boot 配置路径上残余的无界文件系统探测加界。additional directory
@@ -104,6 +106,10 @@ func TestBoundedNearestGitRootTimesOut(t *testing.T) {
 	}
 	t.Cleanup(func() { gitRootWalk = originalWalk })
 
+	// tl1986：超时分支必须挂 iostate 计数（tl1977 候拍板 Q① 拍板项）——
+	// 进程级计数取前后差值断言；测试未注入 sink，纯内存。
+	before := iostate.CurrentSnapshot().GitRootTimeouts
+
 	start := time.Now()
 	root, ok := boundedNearestGitRoot(filepath.Join(t.TempDir(), "deep"))
 	elapsed := time.Since(start)
@@ -112,6 +118,9 @@ func TestBoundedNearestGitRootTimesOut(t *testing.T) {
 	}
 	if elapsed > 1*time.Second {
 		t.Fatalf("timed-out walk cost %v (bound leaked through; budget was 50ms)", elapsed)
+	}
+	if got := iostate.CurrentSnapshot().GitRootTimeouts; got != before+1 {
+		t.Fatalf("timeout must raise the git-root counter by 1, got %d (before %d)", got, before)
 	}
 }
 

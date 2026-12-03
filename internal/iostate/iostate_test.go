@@ -20,6 +20,7 @@ func withTempSink(t *testing.T) string {
 		canonicalTimeouts.Store(0)
 		lockWaits.Store(0)
 		lockWaitMaxMs.Store(0)
+		gitRootTimeouts.Store(0)
 		lastPersistAtMs.Store(0)
 		lastEventAt.Store("")
 	})
@@ -53,14 +54,18 @@ func TestNoteEventsPersistAndConsumeResets(t *testing.T) {
 	NoteLockWait(1500 * time.Millisecond)
 	lastPersistAtMs.Store(0)
 	NoteLockWait(800 * time.Millisecond)
+	lastPersistAtMs.Store(0)
+	NoteGitRootTimeout() // tl1986：第三计数器走同一条「计数→落盘→消费」链路
+	lastPersistAtMs.Store(0)
+	NoteGitRootTimeout()
 
 	snap := CurrentSnapshot()
-	if snap.CanonicalTimeouts != 2 || snap.LockWaits != 2 || snap.LockWaitMaxMs != 1500 {
+	if snap.CanonicalTimeouts != 2 || snap.LockWaits != 2 || snap.LockWaitMaxMs != 1500 || snap.GitRootTimeouts != 2 {
 		t.Fatalf("in-memory snapshot wrong: %+v", snap)
 	}
 
 	st := readDiskState(t, path)
-	if st.CanonicalTimeouts != 2 || st.LockWaits != 2 || st.LockWaitMaxMs != 1500 {
+	if st.CanonicalTimeouts != 2 || st.LockWaits != 2 || st.LockWaitMaxMs != 1500 || st.GitRootTimeouts != 2 {
 		t.Fatalf("disk state wrong: %+v", st)
 	}
 	if st.SchemaVersion != schemaVersion {
@@ -71,7 +76,7 @@ func TestNoteEventsPersistAndConsumeResets(t *testing.T) {
 	}
 
 	got := ConsumePreviousRun()
-	if got.CanonicalTimeouts != 2 || got.LockWaits != 2 || got.LockWaitMaxMs != 1500 {
+	if got.CanonicalTimeouts != 2 || got.LockWaits != 2 || got.LockWaitMaxMs != 1500 || got.GitRootTimeouts != 2 {
 		t.Fatalf("consume returned wrong: %+v", got)
 	}
 	if _, err := os.Stat(path); !os.IsNotExist(err) {
@@ -93,22 +98,35 @@ func TestFirstEventPersistsImmediately(t *testing.T) {
 	}
 }
 
+// 对偶（破坏即红，tl1986）：git-root 超时事件同契约——限流不得吞首事件。
+// 任务书原文「超时事件必须立写（限流不吞首事件，同 tl1977 既有契约）」；
+// 若第三计数器被接进限流以外的路径或被限流吞掉首写，本钉转红。
+func TestGitRootTimeoutFirstEventPersistsImmediately(t *testing.T) {
+	path := withTempSink(t)
+	lastPersistAtMs.Store(0) // fresh window: first event must write
+	NoteGitRootTimeout()
+	if st := readDiskState(t, path); st.GitRootTimeouts != 1 {
+		t.Fatalf("first git-root timeout must persist immediately, disk=%+v", st)
+	}
+}
+
 // 限流语义：窗口内的新事件只进内存不写盘，窗口过后才落盘——风暴不得变成写风暴。
 func TestThrottleSkipsWritesInsideWindow(t *testing.T) {
 	path := withTempSink(t)
 	lastPersistAtMs.Store(time.Now().UnixMilli()) // inside a fresh window
 	NoteCanonicalTimeout()
 	NoteLockWait(300 * time.Millisecond)
+	NoteGitRootTimeout()
 	if _, err := os.Stat(path); !os.IsNotExist(err) {
 		t.Fatalf("events inside the throttle window must not write, err=%v", err)
 	}
 	// memory counters stay exact (the file may lag, the aggregates may not)
-	if snap := CurrentSnapshot(); snap.CanonicalTimeouts != 1 || snap.LockWaits != 1 || snap.LockWaitMaxMs != 300 {
+	if snap := CurrentSnapshot(); snap.CanonicalTimeouts != 1 || snap.LockWaits != 1 || snap.LockWaitMaxMs != 300 || snap.GitRootTimeouts != 1 {
 		t.Fatalf("throttle must not lose in-memory counts: %+v", snap)
 	}
 	lastPersistAtMs.Store(0)
 	NoteLockWait(100 * time.Millisecond)
-	if st := readDiskState(t, path); st.LockWaits != 2 || st.LockWaitMaxMs != 300 {
+	if st := readDiskState(t, path); st.LockWaits != 2 || st.LockWaitMaxMs != 300 || st.GitRootTimeouts != 1 {
 		t.Fatalf("post-window persist must flush accumulated counts, disk=%+v", st)
 	}
 }
@@ -120,9 +138,11 @@ func TestNoSinkIsMemoryOnly(t *testing.T) {
 		canonicalTimeouts.Store(0)
 		lockWaits.Store(0)
 		lockWaitMaxMs.Store(0)
+		gitRootTimeouts.Store(0)
 	})
 	NoteCanonicalTimeout()
-	if snap := CurrentSnapshot(); snap.CanonicalTimeouts != 1 {
+	NoteGitRootTimeout()
+	if snap := CurrentSnapshot(); snap.CanonicalTimeouts != 1 || snap.GitRootTimeouts != 1 {
 		t.Fatalf("counters must work memory-only: %+v", snap)
 	}
 	if got := ConsumePreviousRun(); got != (Snapshot{}) {

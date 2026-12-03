@@ -356,12 +356,14 @@ func bootSummaryAttrsLocked(obs *bootTimeline) []any {
 	// with every summary — a boot after an IO-storm crash names the storm in
 	// the same line that names the slow wall clock. Absent (no attrs) when the
 	// previous run had no counted events, so quiet boots render byte-for-byte
-	// as before.
-	if obs.prevIO.CanonicalTimeouts > 0 || obs.prevIO.LockWaits > 0 {
+	// as before. tl1986: git-root walk timeouts (网络盘离线信号，tl1977 候拍板
+	// Q① 拍板项) join the series as prev_io_git_root_timeouts.
+	if obs.prevIO.CanonicalTimeouts > 0 || obs.prevIO.LockWaits > 0 || obs.prevIO.GitRootTimeouts > 0 {
 		attrs = append(attrs,
 			"prev_io_canonical_timeouts", obs.prevIO.CanonicalTimeouts,
 			"prev_io_lock_waits", obs.prevIO.LockWaits,
-			"prev_io_lock_wait_max_ms", obs.prevIO.LockWaitMaxMs)
+			"prev_io_lock_wait_max_ms", obs.prevIO.LockWaitMaxMs,
+			"prev_io_git_root_timeouts", obs.prevIO.GitRootTimeouts)
 	}
 	if summary := renderP1Locked(obs); summary != "" {
 		attrs = append(attrs, "p1", summary)
