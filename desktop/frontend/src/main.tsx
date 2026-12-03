@@ -156,7 +156,12 @@ async function mountApp() {
       document.head.appendChild(link);
     }),
     preloadLocaleForMount(),
-    ...startupModeAssetPrefetch(),
+    ...startupModeAssetPrefetch({
+      prefetchClassicChunks: () => [
+        import("./components/AppChrome"),
+        import("./components/TabOverviewPanel"),
+      ],
+    }),
   ]);
   const [styleResult, localeResult] = stylesResult;
   if (styleResult.status === "rejected") {

@@ -59,11 +59,15 @@ export function loadModeStylesheet(mode: DesktopLayoutStyle): Promise<unknown> {
 // in flight before React mounts; a mode the cache guessed wrong about gets
 // loaded by App's effect instead. Failure here degrades to unstyled-mode
 // rendering and must not block the boot sequence (main.tsx allSettled).
-export function startupModeAssetPrefetch(): Promise<unknown>[] {
+export interface StartupModeAssetPrefetchOptions {
+  prefetchClassicChunks?: () => Promise<unknown>[];
+}
+
+export function startupModeAssetPrefetch(options?: StartupModeAssetPrefetchOptions): Promise<unknown>[] {
   const mode = normalizeDesktopLayoutStyle(loadCachedLayoutStyle() ?? "workbench");
   const jobs: Promise<unknown>[] = [loadModeStylesheet(mode)];
-  if (mode === "classic") {
-    jobs.push(import("../components/AppChrome"), import("../components/TabOverviewPanel"));
+  if (mode === "classic" && options?.prefetchClassicChunks) {
+    jobs.push(...options.prefetchClassicChunks());
   }
   return jobs;
 }
