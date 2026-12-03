@@ -226,6 +226,8 @@ func (s *Set) WriteDoc(path, body string) (string, error) {
 // 20261002 提示词调研：追加记忆写作质量指南（四类型+去重+不入库规则），
 // 引调研报告 §4.1 #2。remember 工具描述已有同向细则，这里是政策级强化
 // （与 zcode 同款的有意冗余）；召回通道此前有指导，写入质量此前没有。
+// tl1946 (2026-12-02 拍板)：增补记忆巩固纪律（三高信号触发时机 + 教训格式
+// 四要素），不引入自我进化 / 自动改写 prompt（non-goal，另走内置技能）。
 func (s *Set) PolicyBlock() string {
 	if s == nil || (s.Store.Dir == "" && s.Store.GlobalDir == "" && len(s.PinnedGuidance) == 0 && strings.TrimSpace(s.Index) == "") {
 		return ""
@@ -238,6 +240,8 @@ func (s *Set) PolicyBlock() string {
 		"`project` (ongoing goals or constraints not derivable from the code or git history), or `reference` (a pointer to an external resource) — " +
 		"and write the body so a future session can act on it without this conversation: absolute dates, explicit context, related facts linked. " +
 		"Check the background index first and update an existing entry instead of creating a near-duplicate. " +
+		"Proactively distill a reusable lesson with `remember` whenever a recurring issue is fixed, the user corrects your judgment, or the same mechanism is fixed a second time: " +
+		"state the one-line lesson, the mechanism, a verifiable criterion, and the key files/locations. " +
 		"Do not save what the repository already records (code structure, past fixes, git history) or what only matters to the current conversation; " +
 		"if asked to remember one of those, save the non-obvious point behind it instead."
 }
