@@ -236,10 +236,23 @@ func migrateLegacyProviderContent(msgs []provider.Message) []provider.Message {
 			upgraded[i].Content = msg.ProviderContent
 			upgraded[i].ProviderContent = ""
 		case msg.RawContent == "" && hasLegacyProviderWrapper(msg.Content):
+			// tl1968: when the wrapper IS the whole turn (a bare boot
+			// <session-context> snapshot, a transient block with no user text
+			// after it), unwrapping yields no user text, so assigning
+			// RawContent would be a value no-op — but the array below was
+			// already reallocated. The load path detects repairs by slice
+			// identity (session_load.go), so that fresh backing array flags
+			// the session "repaired on load" on EVERY load, forever, and
+			// repairPending then forces every save into a full rewrite.
+			// Skip the no-op: allocate only when a value actually changes.
+			preview := UserPreviewText(msg.Content)
+			if preview == "" {
+				continue
+			}
 			if upgraded == nil {
 				upgraded = append([]provider.Message(nil), msgs...)
 			}
-			upgraded[i].RawContent = UserPreviewText(msg.Content)
+			upgraded[i].RawContent = preview
 		}
 	}
 	if upgraded != nil {
