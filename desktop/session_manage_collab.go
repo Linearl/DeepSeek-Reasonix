@@ -2,9 +2,12 @@ package main
 
 import (
 	"fmt"
+	"log/slog"
+	"path/filepath"
 	"strings"
 
 	"reasonix/internal/agent"
+	"reasonix/internal/i18n"
 )
 
 // Session management for the collaboration tool set (task 170).
@@ -99,7 +102,7 @@ func (a *App) moveCollabTopicToGroup(topicID, sessionPath, scope, workspaceRoot,
 	if topicID == "" {
 		return agent.MoveTopicToGroupResult{}, fmt.Errorf("session is not filed as a topic, so it cannot be grouped")
 	}
-	scope, root, err := a.collabGroupingTarget(topicID, scope, workspaceRoot)
+	scope, root, err := a.collabGroupingTarget(topicID, sessionPath, scope, workspaceRoot)
 	if err != nil {
 		return agent.MoveTopicToGroupResult{}, err
 	}
@@ -125,22 +128,130 @@ func (a *App) moveCollabTopicToGroup(topicID, sessionPath, scope, workspaceRoot,
 }
 
 // collabGroupingTarget normalizes the scope/root a session's groups live under.
-// A caller talking about another session may not know either, so the topic's own
-// location is used as the fallback; an unfiled location resolves to global, which
-// is where the desktop files ungrouped collab sessions.
-func (a *App) collabGroupingTarget(topicID, scope, workspaceRoot string) (string, string, error) {
+//
+// Resolution & legacy degradation ladder (tl1948):
+//  1. Explicit valid target: "global", or "project" with a registered,
+//     non-blocked workspaceRoot (zero regression for normal sessions).
+//  2. Authoritative ownership lookup when scope is omitted OR project root is
+//     missing / blocked (points into app session storage such as <state>/projects
+//     or <state>/projects/<slug>, or global-workspace) / unregistered:
+//     a. desktop-projects.json registry (topicScopeFromProjectsFile)
+//     b. session file directory (legacyMigrationTargetForDir)
+//     c. open tabs and global session directory (findTopicLocation)
+//  3. Sidecar meta attribution (if sessionPath exists): registered project root
+//     or explicit "global" scope.
+//  4. Legacy degradation: when project attribution fails (missing root or
+//     corrupt storage path like <state>/projects) for a session with a known
+//     scope or stored under Reasonix session storage, degrade to "global" so
+//     grouping is not blocked.
+//  5. Truly unresolvable cases (explicit unregistered external project, or
+//     neither valid scope nor registered project) fail with a localized
+//     human-readable error — never a raw "<state>/projects" not found error.
+func (a *App) collabGroupingTarget(topicID, sessionPath, scope, workspaceRoot string) (string, string, error) {
+	topicID = strings.TrimSpace(topicID)
+	sessionPath = strings.TrimSpace(sessionPath)
 	scope = strings.TrimSpace(scope)
 	workspaceRoot = strings.TrimSpace(workspaceRoot)
-	if scope == "" {
-		if locatedScope, locatedRoot, ok := a.findTopicLocation(topicID); ok {
-			scope, workspaceRoot = locatedScope, locatedRoot
-		} else if registeredScope, registeredRoot, ok := topicScopeFromProjectsFile(topicID); ok {
-			scope, workspaceRoot = registeredScope, registeredRoot
-		} else {
-			scope = "global"
+
+	if scope == "global" {
+		return normalizeOrganizationTarget("global", "")
+	}
+	if scope != "" && scope != "project" {
+		return "", "", fmt.Errorf(i18n.M.TopicGroupingUnresolvedFmt, topicID)
+	}
+	if scope == "project" && isRegisteredProjectWorkspace(workspaceRoot) {
+		return normalizeOrganizationTarget("project", workspaceRoot)
+	}
+
+	if resolvedScope, resolvedRoot, ok := a.resolveAuthoritativeTopicGroupingTarget(topicID, sessionPath); ok {
+		return normalizeOrganizationTarget(resolvedScope, resolvedRoot)
+	}
+
+	metaScope, metaRoot := collabSessionMetaScopeAndRoot(sessionPath)
+	if isRegisteredProjectWorkspace(metaRoot) {
+		return normalizeOrganizationTarget("project", metaRoot)
+	}
+	if strings.EqualFold(metaScope, "global") {
+		return normalizeOrganizationTarget("global", "")
+	}
+
+	blockedOrEmptyRoot := workspaceRoot == "" ||
+		sessionBindingWorkspaceRootBlocked(workspaceRoot) ||
+		sameProjectRoot(workspaceRoot, globalWorkspaceRoot())
+	if blockedOrEmptyRoot && (scope == "project" || strings.EqualFold(metaScope, "project") || sessionPathInReasonixStorage(sessionPath)) {
+		slog.Warn("desktop: move_topic_to_group degraded unresolved legacy session to global scope",
+			"topic", topicID, "sessionPath", sessionPath, "scope", scope, "workspaceRoot", workspaceRoot)
+		return normalizeOrganizationTarget("global", "")
+	}
+
+	unregistered := workspaceRoot
+	if unregistered == "" {
+		unregistered = metaRoot
+	}
+	if unregistered != "" && !sessionBindingWorkspaceRootBlocked(unregistered) && !sameProjectRoot(unregistered, globalWorkspaceRoot()) {
+		return "", "", unregisteredProjectError(unregistered)
+	}
+
+	return "", "", fmt.Errorf(i18n.M.TopicGroupingUnresolvedFmt, topicID)
+}
+
+func isRegisteredProjectWorkspace(root string) bool {
+	root = normalizeProjectRoot(root)
+	if root == "" || sessionBindingWorkspaceRootBlocked(root) || sameProjectRoot(root, globalWorkspaceRoot()) {
+		return false
+	}
+	return projectIndexByRoot(loadProjectsFile().Projects, root) >= 0
+}
+
+func (a *App) resolveAuthoritativeTopicGroupingTarget(topicID, sessionPath string) (string, string, bool) {
+	if regScope, regRoot, ok := topicScopeFromProjectsFile(topicID); ok {
+		if regScope == "global" {
+			return "global", "", true
+		}
+		if regScope == "project" && isRegisteredProjectWorkspace(regRoot) {
+			return "project", normalizeProjectRoot(regRoot), true
 		}
 	}
-	return normalizeOrganizationTarget(scope, workspaceRoot)
+	if sessionPath != "" {
+		if dirScope, dirRoot, _, ok := legacyMigrationTargetForDir(filepath.Dir(sessionPath)); ok {
+			if dirScope == "global" {
+				return "global", "", true
+			}
+			if dirScope == "project" && isRegisteredProjectWorkspace(dirRoot) {
+				return "project", normalizeProjectRoot(dirRoot), true
+			}
+		}
+	}
+	if a != nil {
+		if locScope, locRoot, ok := a.findTopicLocation(topicID); ok {
+			if locScope == "global" {
+				return "global", "", true
+			}
+			if locScope == "project" && isRegisteredProjectWorkspace(locRoot) {
+				return "project", normalizeProjectRoot(locRoot), true
+			}
+		}
+	}
+	return "", "", false
+}
+
+func collabSessionMetaScopeAndRoot(sessionPath string) (string, string) {
+	if strings.TrimSpace(sessionPath) == "" {
+		return "", ""
+	}
+	meta, ok, err := agent.LoadBranchMeta(sessionPath)
+	if err != nil || !ok {
+		return "", ""
+	}
+	return strings.TrimSpace(meta.Scope), strings.TrimSpace(meta.WorkspaceRoot)
+}
+
+func sessionPathInReasonixStorage(sessionPath string) bool {
+	sessionPath = strings.TrimSpace(sessionPath)
+	if sessionPath == "" {
+		return false
+	}
+	return sessionBindingWorkspaceRootBlocked(filepath.Dir(sessionPath))
 }
 
 // topicScopeFromProjectsFile locates a topic that has neither a transcript nor an
@@ -149,11 +260,14 @@ func (a *App) collabGroupingTarget(topicID, scope, workspaceRoot string) (string
 // cannot see it (it looks at tabs and the session directory), so without this
 // step a move would file the session under Global instead of its project.
 func topicScopeFromProjectsFile(topicID string) (string, string, bool) {
+	return topicScopeInProjectsFile(loadProjectsFile(), topicID)
+}
+
+func topicScopeInProjectsFile(f desktopProjectFile, topicID string) (string, string, bool) {
 	topicID = strings.TrimSpace(topicID)
 	if topicID == "" {
 		return "", "", false
 	}
-	f := loadProjectsFile()
 	for _, id := range f.GlobalTopics {
 		if strings.TrimSpace(id) == topicID {
 			return "global", "", true

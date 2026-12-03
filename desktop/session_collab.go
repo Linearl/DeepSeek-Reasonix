@@ -1911,43 +1911,104 @@ type AddressableSessionView struct {
 // dir, and the archive. Purpose is optional metadata; every conversation belongs
 // in the directory, the same way MiMo's session-chat lists every conversation.
 func (a *App) collabRoster() []sessioncollab.Identity {
-	load := func(sessionPath string) (contact, purpose, topic, title string, ok bool) {
+	load := func(sessionPath string) sessioncollab.MetaInfo {
 		m, found, err := agent.LoadBranchMeta(sessionPath)
 		if err != nil {
-			return "", "", "", "", false
+			return sessioncollab.MetaInfo{}
 		}
 		// One title source for the whole collaboration surface (task 158.D):
 		// the same helper the agent-side directory and the delete dry run use.
-		title = agent.SessionDirectoryTitle(sessionPath)
+		title := agent.SessionDirectoryTitle(sessionPath)
+		info := sessioncollab.MetaInfo{
+			Title: title,
+			OK:    true,
+		}
 		if found {
-			contact = m.ContactID
-			purpose = m.Purpose
-			topic = m.TopicID
+			info.ContactID = m.ContactID
+			info.Purpose = m.Purpose
+			info.TopicID = m.TopicID
+			info.Scope = strings.TrimSpace(m.Scope)
+			info.WorkspaceRoot = strings.TrimSpace(m.WorkspaceRoot)
 		}
 		// Include sessions with no sidecar yet: they are conversations too.
-		return contact, purpose, topic, title, true
+		return info
 	}
 	var out []sessioncollab.Identity
 	seen := map[string]bool{}
-	add := func(dir, workspace, scope string, archived bool) {
-		for _, id := range sessioncollab.ScanDir(dir, workspace, load) {
+	add := func(ids []sessioncollab.Identity, workspace, scope string, archived bool) {
+		for _, id := range ids {
 			key := strings.ToLower(id.SessionPath)
 			if seen[key] {
 				continue
 			}
 			seen[key] = true
+			id.Workspace = workspace
 			id.Scope = scope
 			id.Archived = archived
 			out = append(out, id)
 		}
 	}
-	add(config.SessionDir(), "", "global", false)
-	for _, dir := range config.AllProjectSessionDirs() {
-		add(dir, projectRootForSessionDir(dir), "project", false)
+	add(sessioncollab.ScanDirMeta(config.SessionDir(), "", load), "", "global", false)
+	// tl1948: recover real project roots from desktop-projects.json and sidecar
+	// metadata instead of filepath.Dir(filepath.Dir(dir)), which stripped both
+	// sessions and <slug> and produced <state>/projects.
+	projectsFile := loadProjectsFile()
+	dirToRoot := make(map[string]string, len(projectsFile.Projects))
+	for _, p := range projectsFile.Projects {
+		if d := cleanDesktopPath(config.ProjectSessionDir(p.Root)); d != "" {
+			dirToRoot[strings.ToLower(d)] = p.Root
+		}
 	}
-	add(config.ArchiveDir(), "", "global", true)
+	globalSessDir := strings.ToLower(cleanDesktopPath(desktopSessionDir(globalWorkspaceRoot())))
+	for _, dir := range config.AllProjectSessionDirs() {
+		cleanDir := strings.ToLower(cleanDesktopPath(dir))
+		dirScope, dirRoot := "", ""
+		if cleanDir != "" && cleanDir == globalSessDir {
+			dirScope = "global"
+		} else if regRoot, ok := dirToRoot[cleanDir]; ok {
+			dirScope, dirRoot = "project", regRoot
+		}
+		for _, id := range sessioncollab.ScanDirMeta(dir, "", load) {
+			resolvedScope, resolvedRoot := resolveRosterProjectSessionTarget(dirScope, dirRoot, id.Scope, id.Workspace, id.TopicID, projectsFile)
+			add([]sessioncollab.Identity{id}, resolvedRoot, resolvedScope, false)
+		}
+	}
+	add(sessioncollab.ScanDirMeta(config.ArchiveDir(), "", load), "", "global", true)
 	sort.Slice(out, func(i, j int) bool { return out[i].UpdatedAt > out[j].UpdatedAt })
 	return out
+}
+
+// resolveRosterProjectSessionTarget resolves (scope, workspaceRoot) for one
+// session scanned from <state>/projects/<slug>/sessions (tl1948). Never returns
+// a session storage directory such as <state>/projects or <state>/projects/<slug>.
+func resolveRosterProjectSessionTarget(dirScope, dirRoot, metaScope, metaWorkspace, topicID string, f desktopProjectFile) (string, string) {
+	metaScope = strings.TrimSpace(metaScope)
+	metaRoot := normalizeProjectRoot(metaWorkspace)
+	metaRootValid := metaRoot != "" && !sessionBindingWorkspaceRootBlocked(metaRoot) && !sameProjectRoot(metaRoot, globalWorkspaceRoot())
+
+	if dirScope == "global" {
+		if strings.EqualFold(metaScope, "project") && metaRootValid && projectIndexByRoot(f.Projects, metaRoot) >= 0 {
+			return "project", metaRoot
+		}
+		return "global", ""
+	}
+	if dirScope == "project" && dirRoot != "" && !sessionBindingWorkspaceRootBlocked(dirRoot) {
+		return "project", normalizeProjectRoot(dirRoot)
+	}
+	if metaRootValid {
+		return "project", metaRoot
+	}
+	if topicID = strings.TrimSpace(topicID); topicID != "" {
+		if regScope, regRoot, ok := topicScopeInProjectsFile(f, topicID); ok {
+			if regScope == "global" {
+				return "global", ""
+			}
+			if regRoot != "" && !sessionBindingWorkspaceRootBlocked(regRoot) {
+				return "project", normalizeProjectRoot(regRoot)
+			}
+		}
+	}
+	return "global", ""
 }
 
 // heartbeatTopicExists (tl 1059) reports whether topicID names a real
@@ -1969,14 +2030,15 @@ func (a *App) heartbeatTopicExists(topicID string) bool {
 	return false
 }
 
-// projectRootForSessionDir recovers the project root from a
-// <state>/projects/<slug>/sessions layout so a scanned session can name the
-// workspace it belongs to. Empty when the layout is unexpected.
+// projectRootForSessionDir recovers the registered project root for a
+// <state>/projects/<slug>/sessions layout (tl1948). Returns "" for global or
+// unregistered directories rather than stripping levels into <state>/projects.
 func projectRootForSessionDir(sessionsDir string) string {
-	// sessions dir sits two levels under the project slug directory; the slug is
-	// not the original root, but OpenTopicSession only needs a consistent scope +
-	// root pair, and the identity already carries the exact session path.
-	return filepath.Dir(filepath.Dir(sessionsDir))
+	scope, root, _, ok := legacyMigrationTargetForDir(sessionsDir)
+	if !ok || scope != "project" || sessionBindingWorkspaceRootBlocked(root) {
+		return ""
+	}
+	return normalizeProjectRoot(root)
 }
 
 // ListAddressableSessions enumerates the contact directory for the desktop

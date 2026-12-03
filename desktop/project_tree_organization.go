@@ -3,11 +3,14 @@ package main
 import (
 	"encoding/json"
 	"fmt"
+	"path/filepath"
 	"slices"
 	"sort"
 	"strings"
 	"unicode/utf8"
 
+	"reasonix/internal/config"
+	"reasonix/internal/i18n"
 	"reasonix/internal/textutil"
 	"reasonix/internal/topicregistry"
 )
@@ -956,7 +959,7 @@ func (a *App) SaveSessionGroups(scope, workspaceRoot string, groups []desktopGro
 		}
 		i := projectIndexByRoot(f.Projects, workspaceRoot)
 		if i < 0 {
-			return false, fmt.Errorf("project %q not found", workspaceRoot)
+			return false, unregisteredProjectError(workspaceRoot)
 		}
 		if equalGroups(candidate, f.Projects[i].Groups) {
 			return false, nil
@@ -997,7 +1000,7 @@ func (a *App) SaveSessionGroupsVersioned(scope, workspaceRoot string, expectedRe
 		if scope == "project" {
 			i := projectIndexByRoot(f.Projects, workspaceRoot)
 			if i < 0 {
-				return false, fmt.Errorf("project %q not found", workspaceRoot)
+				return false, unregisteredProjectError(workspaceRoot)
 			}
 			project = &f.Projects[i]
 			currentGroups, currentRevision = project.Groups, project.GroupsRevision
@@ -1050,4 +1053,40 @@ func groupsWithoutTopic(groups []desktopGroup, topicID string) ([]desktopGroup, 
 		changed = changed || !slices.Equal(next[i].TopicIDs, group.TopicIDs)
 	}
 	return next, changed
+}
+
+// projectDisplayRef turns a project path or storage slug path into a concise
+// human-readable label (slug or directory name) so error messages never leak
+// raw internal paths like C:\Users\...\AppData\Roaming\reasonix\projects (tl1948).
+func projectDisplayRef(workspaceRoot string) string {
+	clean := normalizeProjectRoot(workspaceRoot)
+	if clean == "" {
+		clean = strings.TrimSpace(workspaceRoot)
+	}
+	if clean == "" {
+		return "unknown"
+	}
+	if base := normalizeProjectRoot(config.MemoryUserDir()); base != "" {
+		projectsDir := normalizeProjectRoot(filepath.Join(base, "projects"))
+		if sameDesktopPath(clean, projectsDir) {
+			return "projects"
+		}
+		prefix := strings.ToLower(projectsDir) + string(filepath.Separator)
+		if strings.HasPrefix(strings.ToLower(clean), prefix) {
+			rel := clean[len(projectsDir)+1:]
+			if slug, _, _ := strings.Cut(rel, string(filepath.Separator)); strings.TrimSpace(slug) != "" {
+				return slug
+			}
+		}
+	}
+	if name := strings.TrimSpace(filepath.Base(clean)); name != "" && name != "." && name != string(filepath.Separator) {
+		return name
+	}
+	return clean
+}
+
+// unregisteredProjectError returns a localized error naming the project slug /
+// folder instead of a bare raw path "not found" error (tl1948).
+func unregisteredProjectError(workspaceRoot string) error {
+	return fmt.Errorf(i18n.M.ProjectNotRegisteredFmt, projectDisplayRef(workspaceRoot))
 }

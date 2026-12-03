@@ -8515,7 +8515,11 @@ func (a *App) findTopicLocation(topicID string) (string, string, bool) {
 		if scope == "global" {
 			return "global", "", true
 		}
-		return "project", normalizeProjectRoot(info.WorkspaceRoot), true
+		root := normalizeProjectRoot(info.WorkspaceRoot)
+		if root == "" || sessionBindingWorkspaceRootBlocked(root) || sameProjectRoot(root, globalWorkspaceRoot()) {
+			return "global", "", true
+		}
+		return "project", root, true
 	}
 	return "", "", false
 }

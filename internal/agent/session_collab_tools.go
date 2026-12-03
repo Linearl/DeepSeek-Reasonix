@@ -1504,6 +1504,10 @@ func scanAddressable(sessionDir, workspaceRoot string) []sessioncollab.Identity 
 			// 任务 508: the persisted turn count rides the same read. 0 (older
 			// sidecars, purpose-only sessions) means unknown — never a guess.
 			info.Turns = m.Turns
+			// tl1948: carry sidecar scope/workspace_root so AllProjectSessionDirs
+			// sweeps keep the real project root instead of deriving <state>/projects.
+			info.Scope = strings.TrimSpace(m.Scope)
+			info.WorkspaceRoot = strings.TrimSpace(m.WorkspaceRoot)
 		}
 		return info
 	}
@@ -1561,15 +1565,29 @@ func scanAddressable(sessionDir, workspaceRoot string) []sessioncollab.Identity 
 		}
 	}
 
-	dirs := []struct {
+	projDir := config.ProjectSessionDir(workspaceRoot)
+	projScope, projWorkspace := "project", workspaceRoot
+	if !isValidScannedProjectRoot(workspaceRoot) {
+		projScope, projWorkspace = "global", ""
+	}
+	// tl1948: scan projDir BEFORE sessionDir-as-global. Desktop project tabs
+	// pass SessionDir == ProjectSessionDir(WorkspaceRoot), so putting sessionDir
+	// first previously labeled every session in the caller's own project as
+	// scope="global" and caused move_topic_to_group to file it into GlobalGroups.
+	type scanDirEntry struct {
 		dir       string
 		workspace string
 		scope     string
 		archived  bool
-	}{
+	}
+	dirs := []scanDirEntry{
+		{projDir, projWorkspace, projScope, false},
 		{sessionDir, "", "global", false},
-		{config.ProjectSessionDir(workspaceRoot), workspaceRoot, "project", false},
 		{config.ArchiveDir(), "", "global", true},
+	}
+	if projDir != "" && strings.TrimSpace(sessionDir) != "" &&
+		strings.EqualFold(filepath.Clean(sessionDir), filepath.Clean(projDir)) {
+		dirs = append(dirs, scanDirEntry{config.SessionDir(), "", "global", false})
 	}
 	for _, dir := range dirs {
 		if strings.TrimSpace(dir.dir) == "" {
@@ -1578,14 +1596,105 @@ func scanAddressable(sessionDir, workspaceRoot string) []sessioncollab.Identity 
 		add(sessioncollab.ScanDirMeta(dir.dir, dir.workspace, load), dir.workspace, dir.scope, dir.archived)
 	}
 	for _, projectSessions := range config.AllProjectSessionDirs() {
-		root := ""
-		// sessions dir is <state>/projects/<slug>/sessions; the slug is enough
-		// for OpenTopicSession, which only needs a consistent scope+root pair.
-		root = filepath.Dir(filepath.Dir(projectSessions))
-		add(sessioncollab.ScanDirMeta(projectSessions, root, load), root, "project", false)
+		// tl1948: projectSessions is <state>/projects/<slug>/sessions. The old
+		// filepath.Dir(filepath.Dir(projectSessions)) stripped BOTH sessions and
+		// <slug> and produced <state>/projects — an unregistered parent dir that
+		// broke move_topic_to_group with `project ".../projects" not found`.
+		// Recover the real workspace root per session from sidecar metadata or
+		// topicregistry, and never fabricate a storage directory as a workspace.
+		scanned := sessioncollab.ScanDirMeta(projectSessions, "", load)
+		for _, id := range scanned {
+			resolvedScope, resolvedWorkspace := resolveScannedProjectSessionTarget(projectSessions, id.Scope, id.Workspace, id.TopicID)
+			add([]sessioncollab.Identity{id}, resolvedWorkspace, resolvedScope, false)
+		}
 	}
 	sort.Slice(out, func(i, j int) bool { return out[i].UpdatedAt > out[j].UpdatedAt })
 	return out
+}
+
+// resolveScannedProjectSessionTarget derives (scope, workspaceRoot) for one
+// session discovered under config.AllProjectSessionDirs() (<state>/projects/<slug>/sessions).
+// tl1948: never fall back to <state>/projects or <state>/projects/<slug>.
+func resolveScannedProjectSessionTarget(projectSessionsDir, metaScope, metaWorkspace, topicID string) (string, string) {
+	metaScope = strings.TrimSpace(metaScope)
+	metaWorkspace = strings.TrimSpace(metaWorkspace)
+
+	if isGlobalWorkspaceSessionDir(projectSessionsDir) {
+		if strings.EqualFold(metaScope, "project") && isValidScannedProjectRoot(metaWorkspace) {
+			return "project", filepath.Clean(metaWorkspace)
+		}
+		return "global", ""
+	}
+
+	if isValidScannedProjectRoot(metaWorkspace) {
+		return "project", filepath.Clean(metaWorkspace)
+	}
+
+	if topicID = strings.TrimSpace(topicID); topicID != "" {
+		if owner, ok := topicregistry.OwnerOf(topicID); ok {
+			if owner.Scope == topicregistry.ScopeGlobal {
+				return "global", ""
+			}
+			if owner.Scope == topicregistry.ScopeProject && isValidScannedProjectRoot(owner.Root) {
+				return "project", filepath.Clean(owner.Root)
+			}
+		}
+	}
+
+	if strings.EqualFold(metaScope, "global") {
+		return "global", ""
+	}
+	return "project", ""
+}
+
+// isGlobalWorkspaceSessionDir reports whether sessionsDir is the desktop
+// global-workspace session directory (<state>/projects/<global-workspace-slug>/sessions).
+func isGlobalWorkspaceSessionDir(sessionsDir string) bool {
+	base := strings.TrimSpace(config.MemoryUserDir())
+	sessionsDir = strings.TrimSpace(sessionsDir)
+	if base == "" || sessionsDir == "" {
+		return false
+	}
+	gwDir := config.ProjectSessionDir(filepath.Join(base, "global-workspace"))
+	if gwDir == "" {
+		return false
+	}
+	return strings.EqualFold(filepath.Clean(sessionsDir), filepath.Clean(gwDir))
+}
+
+// isValidScannedProjectRoot rejects empty roots, Reasonix's own session storage
+// trees (<state>/sessions, <state>/sessions-v4, <state>/projects and anything
+// beneath them — same rule as desktop's sessionBindingWorkspaceRootBlocked),
+// and the built-in global-workspace directory itself (exact match only, since
+// real repositories such as global-workspace/github-repo/reasonix live under it).
+func isValidScannedProjectRoot(root string) bool {
+	root = strings.TrimSpace(root)
+	if root == "" {
+		return false
+	}
+	clean := filepath.Clean(root)
+	lower := strings.ToLower(clean)
+	var blockedTrees []string
+	if dir := strings.TrimSpace(config.SessionDir()); dir != "" {
+		blockedTrees = append(blockedTrees, dir)
+	}
+	if dir := strings.TrimSpace(config.SessionStoreDir()); dir != "" {
+		blockedTrees = append(blockedTrees, dir)
+	}
+	if base := strings.TrimSpace(config.MemoryUserDir()); base != "" {
+		blockedTrees = append(blockedTrees, filepath.Join(base, "projects"))
+		gwRoot := strings.ToLower(filepath.Clean(filepath.Join(base, "global-workspace")))
+		if lower == gwRoot {
+			return false
+		}
+	}
+	for _, b := range blockedTrees {
+		bc := strings.ToLower(filepath.Clean(b))
+		if lower == bc || strings.HasPrefix(lower, bc+string(filepath.Separator)) {
+			return false
+		}
+	}
+	return true
 }
 
 // ScanAddressable exposes the exact directory scan behind the collaboration
