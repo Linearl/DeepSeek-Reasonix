@@ -4,6 +4,7 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
+	"slices"
 	"strings"
 	"time"
 )
@@ -99,6 +100,11 @@ func metaFromSpec(ref string, status SubagentStatus, created, updated time.Time,
 		ToolSchemaHash:   capsule.ToolSchemaHash,
 		Model:            capsule.Model,
 		Effort:           capsule.Effort,
+		Profile:          strings.TrimSpace(spec.Profile),
+		ReadOnly:         spec.ReadOnly,
+		CallTools:        slices.Clone(spec.CallTools),
+		WritePaths:       slices.Clone(spec.WritePaths),
+		Round:            1,
 		Capsule:          capsule,
 		CapsuleHash:      capsule.Hash(),
 	}

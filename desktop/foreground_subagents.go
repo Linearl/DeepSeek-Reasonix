@@ -38,7 +38,9 @@ type ForegroundSubagentView struct {
 	TabID string `json:"tabId"`
 	Title string `json:"title,omitempty"`
 	Ref   string `json:"ref"`
-	Name  string `json:"name,omitempty"`
+	// ExecutionID identifies the active run generation for this ref (tl1950).
+	ExecutionID string `json:"executionId,omitempty"`
+	Name        string `json:"name,omitempty"`
 	// Description is the dispatch line the parent model passed with the call
 	// (tl1209). Panels prefer it over Name: same-profile children ("ask",
 	// "task") are otherwise indistinguishable.
@@ -54,6 +56,7 @@ type ForegroundSubagentView struct {
 // foregroundSubagentEntry is the registry record for one running foreground
 // sub-agent, keyed by ref within its tab's set.
 type foregroundSubagentEntry struct {
+	executionID      string
 	name             string
 	description      string
 	startedAt        int64 // unix milliseconds
@@ -108,10 +111,10 @@ func (a *App) noteSubagentLifecycle(tabID string, info event.SubagentLifecycleIn
 			refs = make(map[string]foregroundSubagentEntry)
 			a.foregroundSubagents[tabID] = refs
 		}
-		refs[info.Ref] = foregroundSubagentEntry{name: info.Skill, description: info.Description, startedAt: startedAt, parentToolCallID: info.ParentToolCallID, lastActivity: startedAt}
+		refs[info.Ref] = foregroundSubagentEntry{executionID: strings.TrimSpace(info.ExecutionID), name: info.Skill, description: info.Description, startedAt: startedAt, parentToolCallID: info.ParentToolCallID, lastActivity: startedAt}
 		a.foregroundSubagentsMu.Unlock()
 	case foregroundLifecycleTerminalPhases[info.Phase]:
-		a.removeForegroundSubagent(tabID, info.Ref)
+		a.removeForegroundSubagentExecution(tabID, info.Ref, info.ExecutionID)
 	}
 }
 
@@ -139,10 +142,22 @@ func (a *App) noteSubagentActivity(tabID, ref string) {
 // removeForegroundSubagent drops one ref from a tab's set, pruning the tab
 // entry when the set drains so the registry never grows per tab.
 func (a *App) removeForegroundSubagent(tabID, ref string) {
+	a.removeForegroundSubagentExecution(tabID, ref, "")
+}
+
+// removeForegroundSubagentExecution drops one ref only when expectedExecutionID
+// matches the registered entry's generation (or either is empty). A delayed
+// terminal lifecycle event from an older round never evicts a newly woken run
+// (tl1950).
+func (a *App) removeForegroundSubagentExecution(tabID, ref, expectedExecutionID string) {
+	expectedExecutionID = strings.TrimSpace(expectedExecutionID)
 	a.foregroundSubagentsMu.Lock()
 	defer a.foregroundSubagentsMu.Unlock()
 	refs := a.foregroundSubagents[tabID]
 	if refs == nil {
+		return
+	}
+	if entry, ok := refs[ref]; ok && expectedExecutionID != "" && entry.executionID != "" && entry.executionID != expectedExecutionID {
 		return
 	}
 	delete(refs, ref)
@@ -251,6 +266,7 @@ func (a *App) RunningSubagents() []ForegroundSubagentView {
 			TabID:            item.tabID,
 			Title:            titles[item.tabID],
 			Ref:              item.ref,
+			ExecutionID:      item.entry.executionID,
 			Name:             item.entry.name,
 			Description:      item.entry.description,
 			StartedAt:        item.entry.startedAt,

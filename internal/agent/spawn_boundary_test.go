@@ -70,30 +70,45 @@ func TestChildConstructionForksStayEnumerated(t *testing.T) {
 	}
 }
 
-// Converging read_only_task onto the unified runner must not quietly give it
-// durable side effects: its contract is that the call leaves nothing behind.
-func TestReadOnlyTaskStaysEphemeralOnTheUnifiedRunner(t *testing.T) {
+// tl1950: read_only_task persists its transcript under a persisted parent
+// session (gaining a sa_... ref for reuse) while staying strictly read-only,
+// and remains ephemeral in headless runs without a parent session.
+func TestReadOnlyTaskPersistsWithParentAndStaysEphemeralHeadless(t *testing.T) {
 	root := t.TempDir()
+	sessionDir := t.TempDir()
 	reg := tool.NewRegistry()
 	reg.Add(fakeReadFileTool{})
 	prov := &scriptedProvider{name: "p", turns: [][]provider.Chunk{
 		{{Type: provider.ChunkText, Text: "research done"}, {Type: provider.ChunkDone}},
+		{{Type: provider.ChunkText, Text: "headless research done"}, {Type: provider.ChunkDone}},
 	}}
+	store := NewSubagentStore(filepath.Join(sessionDir, "subagents"))
 	task := NewTaskTool(prov, nil, reg, 20, 0, 0, 0, 0.0, "", "sys", nil, 0, "", "", nil).
-		WithTranscripts(mustSubagentStore(t), root, "base", "high").
+		WithTranscripts(store, root, "base", "high").
 		WithScheduler(NewSubagentScheduler(4, 4))
 
+	// With a persisted parent session: persists transcript + returns sa_ ref.
 	ctx := withCallContext(context.Background(), "call-1", event.Discard, nil, false)
-	ctx = WithParentSession(ctx, filepath.Join(root, "parent.jsonl"))
+	ctx = WithParentSession(ctx, "parent-1")
 	out, err := NewReadOnlyTaskTool(task).Execute(ctx, []byte(`{"prompt":"inspect the parser"}`))
 	if err != nil {
-		t.Fatalf("read_only_task: %v", err)
+		t.Fatalf("read_only_task (persisted parent): %v", err)
 	}
-	if !strings.Contains(out, "research done") {
-		t.Fatalf("answer = %q", out)
+	if !strings.Contains(out, "research done") || !strings.Contains(out, "Subagent reference: sa_") {
+		t.Fatalf("read_only_task with persisted parent must persist and surface ref:\n%s", out)
 	}
-	if strings.Contains(out, "Subagent reference") {
-		t.Fatalf("read_only_task must not persist a transcript even under a parent session:\n%s", out)
+
+	// Headless (no parent session): remains ephemeral.
+	headlessCtx := withCallContext(context.Background(), "call-2", event.Discard, nil, false)
+	headlessOut, err := NewReadOnlyTaskTool(task).Execute(headlessCtx, []byte(`{"prompt":"headless inspect"}`))
+	if err != nil {
+		t.Fatalf("read_only_task (headless): %v", err)
+	}
+	if !strings.Contains(headlessOut, "headless research done") {
+		t.Fatalf("headless answer = %q", headlessOut)
+	}
+	if strings.Contains(headlessOut, "Subagent reference") {
+		t.Fatalf("headless read_only_task must remain ephemeral:\n%s", headlessOut)
 	}
 }
 

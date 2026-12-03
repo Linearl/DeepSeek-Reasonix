@@ -1148,6 +1148,7 @@ export const zh: Record<DictKey, string> = {
   "composer.capsuleMailPlaceholder": "输入要发给该子代理的消息…",
   "composer.capsuleMailSending": "发送中…",
   "composer.capsuleMailSteered": "已注入：子代理将在下一个工具间隙消费",
+  "composer.capsuleMailResumed": "已唤醒：子代理带着完整历史在后台继续执行",
   "composer.capsuleMailQueued": "已排队：该子代理运行即将结束，续跑（continue_from）时投递",
   "composer.capsuleMailParked": "已留存：该子代理未在运行，续跑（continue_from）时投递",
   "composer.capsuleMailDisabled": "子代理消息通道已关闭（experimental_subagent_messaging = false）",

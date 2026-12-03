@@ -6,9 +6,15 @@ import (
 )
 
 func (a *Agent) withProviderCacheSession(ctx context.Context) context.Context {
-	// A bound path is stable across resume. Ephemeral/sub-agent sessions use
-	// their own instance identity, never a parent session's inherited header.
+	// A bound path is stable across resume. Sub-agents leave SessionPath empty
+	// (so .context.json projection sidecars are never activated) and pass an
+	// explicit CacheSessionIdentity ("subagent:" + ref) so multi-round wakes
+	// share a stable provider cache routing header (tl1950). Ephemeral sessions
+	// fall back to a per-instance random ID, never inheriting the parent's header.
 	identity := a.SessionPath()
+	if identity == "" {
+		identity = a.cacheSessionIdentity
+	}
 	if identity == "" {
 		s := a.Session()
 		s.mu.Lock()

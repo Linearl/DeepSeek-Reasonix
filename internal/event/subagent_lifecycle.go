@@ -8,6 +8,7 @@ import "reasonix/internal/nilutil"
 type SubagentLifecycleInfo struct {
 	Phase            string // child_created | child_running | child_completed | child_partial | child_failed | child_cancelled | child_resume
 	Ref              string
+	ExecutionID      string
 	ParentToolCallID string
 	Skill            string
 	// Description is the dispatch line the parent model passed with the call

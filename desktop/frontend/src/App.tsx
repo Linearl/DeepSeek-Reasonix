@@ -6099,8 +6099,9 @@ export default function App() {
   const replayDirectoryEntry = useMemo(() => {
     if (!subagentReplay) return undefined;
     return subagentDirectory.running.find((entry) => entry.ref === subagentReplay.ref)
+      ?? registryRunning.find((entry) => entry.ref === subagentReplay.ref)
       ?? subagentDirectory.ended.find((entry) => entry.ref === subagentReplay.ref);
-  }, [subagentReplay, subagentDirectory]);
+  }, [subagentReplay, subagentDirectory, registryRunning]);
   const effectiveSubagentReplayTarget = useMemo(() => {
     if (!subagentReplay) return null;
     if (!replayDirectoryEntry || replayDirectoryEntry.running === subagentReplay.running) {

@@ -7475,6 +7475,37 @@ func (c *Controller) CancelSubagent(ref string) bool {
 	return c.executor.CancelSubagentRun(ref)
 }
 
+// CancelSubagentExecution cancels one running foreground sub-agent only if its
+// active generation matches expectedExecutionID (when non-empty).
+func (c *Controller) CancelSubagentExecution(ref, expectedExecutionID string) bool {
+	if c == nil || c.executor == nil {
+		return false
+	}
+	return c.executor.CancelSubagentRunExecution(ref, expectedExecutionID)
+}
+
+// DeliverSubagentMessage routes a message to an existing sub-agent ref through
+// the active session's TaskTool.DeliverOrWake primitive (tl1950): running
+// children steer mid-turn, stopping children return a retryable error, and
+// terminal children wake in the background with permissions recomputed against
+// this controller's current PlanMode and model/tool posture. Shared by desktop
+// SendSubagentMessage (and tl1953 main-area subagent composer).
+func (c *Controller) DeliverSubagentMessage(ctx context.Context, ref, from, summary, text string) (agent.SubagentDeliveryReceipt, bool, error) {
+	if c == nil || c.executor == nil {
+		return agent.SubagentDeliveryReceipt{}, false, nil
+	}
+	return c.executor.DeliverSubagentMessage(ctx, agent.SubagentWakeRequest{
+		Ref:           ref,
+		From:          from,
+		Summary:       summary,
+		Message:       text,
+		ParentSession: c.parentSessionID(),
+		ParentSink:    c.sink,
+		Jobs:          c.jobs,
+		PlanMode:      c.PlanMode(),
+	})
+}
+
 // WorkspaceLeaseState reports the process-local held and waiting lease scope.
 // Canonical keys are used only for matching another local controller and are
 // never copied into user-facing payloads.

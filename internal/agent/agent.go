@@ -803,7 +803,8 @@ type Agent struct {
 	// Context management keeps the canonical transcript immutable and installs
 	// at most one provider-visible checkpoint each time compactRatio is crossed.
 	keepPolicy             KeepPolicy
-	strictAlternatingRoles bool // coalesce adjacent user turns on provider request copies
+	strictAlternatingRoles bool   // coalesce adjacent user turns on provider request copies
+	cacheSessionIdentity   string // optional stable cache-session routing header when SessionPath is empty (tl1950)
 	// activeTurnCreatedAt identifies the real/synthetic user message that began
 	// the currently running turn. Compaction may rewrite older history while a
 	// tool loop is active, but it must keep this message and everything after it
@@ -851,6 +852,13 @@ type SubagentRunCanceler interface {
 	CancelSubagentRun(ref string) bool
 }
 
+// SubagentExecutionCanceler extends SubagentRunCanceler with executionId
+// generational matching so stale cancel requests cannot kill a newer run
+// (tl1950).
+type SubagentExecutionCanceler interface {
+	CancelSubagentRunExecution(ref, expectedExecutionID string) bool
+}
+
 // CancelSubagentRun cancels one running foreground (synchronous) sub-agent by
 // transcript ref (tl1209): it reaches the task/read-only-task dispatch tool
 // through the agent's current registry — the same registry a hot rebuild
@@ -858,6 +866,12 @@ type SubagentRunCanceler interface {
 // actually executing, with no static reference to go stale. Background
 // children cancel through the jobs manager instead and are untouched.
 func (a *Agent) CancelSubagentRun(ref string) bool {
+	return a.CancelSubagentRunExecution(ref, "")
+}
+
+// CancelSubagentRunExecution cancels one running foreground sub-agent only if
+// its active generation matches expectedExecutionID (when non-empty).
+func (a *Agent) CancelSubagentRunExecution(ref, expectedExecutionID string) bool {
 	if a == nil || a.svc.tools == nil {
 		return false
 	}
@@ -866,11 +880,44 @@ func (a *Agent) CancelSubagentRun(ref string) bool {
 		if !ok {
 			continue
 		}
+		if expectedExecutionID != "" {
+			if canceler, ok := tl.(SubagentExecutionCanceler); ok && canceler.CancelSubagentRunExecution(ref, expectedExecutionID) {
+				return true
+			}
+			continue
+		}
 		if canceler, ok := tl.(SubagentRunCanceler); ok && canceler.CancelSubagentRun(ref) {
 			return true
 		}
 	}
 	return false
+}
+
+// SubagentMessageDeliverer is implemented by TaskTool to route a message to a
+// running sub-agent (steer) or wake a terminal sub-agent in the background
+// (tl1950).
+type SubagentMessageDeliverer interface {
+	DeliverOrWake(ctx context.Context, req SubagentWakeRequest) (SubagentDeliveryReceipt, error)
+}
+
+// DeliverSubagentMessage routes one message through the session's live TaskTool
+// (running → steered; stopping → ErrSubagentStopping; terminal →
+// resumed_background). Returns handled=false when no TaskTool is registered in
+// this agent's current tool registry.
+func (a *Agent) DeliverSubagentMessage(ctx context.Context, req SubagentWakeRequest) (SubagentDeliveryReceipt, bool, error) {
+	if a == nil || a.svc.tools == nil {
+		return SubagentDeliveryReceipt{}, false, nil
+	}
+	tl, ok := a.svc.tools.Get(tool.HostTask)
+	if !ok {
+		return SubagentDeliveryReceipt{}, false, nil
+	}
+	deliverer, ok := tl.(SubagentMessageDeliverer)
+	if !ok {
+		return SubagentDeliveryReceipt{}, false, nil
+	}
+	receipt, err := deliverer.DeliverOrWake(ctx, req)
+	return receipt, true, err
 }
 
 // SetReasoningLanguage updates the visible reasoning language preference for
@@ -1714,8 +1761,9 @@ type Options struct {
 	RecentKeep             int
 	ArchiveDir             string
 	KeepPolicy             KeepPolicy
-	SessionPath            string // projection sidecar path; empty = memory only
-	WorkspaceID            string // prompt-cache lineage component
+	SessionPath          string // projection sidecar path; empty = memory only
+	CacheSessionIdentity string // optional stable cache routing identity when SessionPath is empty (e.g. "subagent:" + ref); never activates .context.json
+	WorkspaceID          string // prompt-cache lineage component
 	StrictAlternatingRoles bool   // merge adjacent user turns for strict providers at request time
 
 	// Hooks fires PreToolUse / PostToolUse shell hooks around tool calls. nil
@@ -2112,6 +2160,7 @@ func New(prov provider.Provider, tools *tool.Registry, session *Session, opts Op
 		capabilityAudit:        opts.CapabilityAudit,
 		keepPolicy:             opts.KeepPolicy,
 		strictAlternatingRoles: opts.StrictAlternatingRoles,
+		cacheSessionIdentity:   strings.TrimSpace(opts.CacheSessionIdentity),
 	}
 	a.sess.output.outputBudget = outputBudgetOf(prov)
 	// tl1651 打点 c: covered-prefix rewrite attribution. Install BEFORE the

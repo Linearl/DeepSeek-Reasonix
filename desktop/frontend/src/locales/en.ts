@@ -1160,6 +1160,7 @@ export const en = {
   "composer.capsuleMailPlaceholder": "Message for this sub-agent…",
   "composer.capsuleMailSending": "Sending…",
   "composer.capsuleMailSteered": "Steered: the sub-agent consumes it at its next tool-round gap",
+  "composer.capsuleMailResumed": "Resumed: the sub-agent was woken in the background with its prior history",
   "composer.capsuleMailQueued": "Queued: the run is finishing; delivered when this transcript is continued",
   "composer.capsuleMailParked": "Parked: the sub-agent is not running; delivered on a later continue_from",
   "composer.capsuleMailDisabled": "Subagent messaging is off (experimental_subagent_messaging = false)",

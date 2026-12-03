@@ -4973,6 +4973,7 @@ export const zhTW: Record<DictKey, string> = {
   "composer.capsuleMailPlaceholder": "輸入要傳給該子代理的訊息…",
   "composer.capsuleMailSending": "傳送中…",
   "composer.capsuleMailSteered": "已注入：子代理將在下一個工具間隙消費",
+  "composer.capsuleMailResumed": "已喚醒：子代理帶著完整歷史在背景繼續執行",
   "composer.capsuleMailQueued": "已排隊：該子代理即將結束，續跑（continue_from）時投遞",
   "composer.capsuleMailParked": "已留存：該子代理未在執行，續跑（continue_from）時投遞",
   "composer.capsuleMailDisabled": "子代理訊息通道已關閉（experimental_subagent_messaging = false）",

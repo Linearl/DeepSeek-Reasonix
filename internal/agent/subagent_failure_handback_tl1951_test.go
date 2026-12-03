@@ -718,7 +718,12 @@ func TestTL1951LongPartialOutputMiddleTruncatedAndReadable(t *testing.T) {
 	}
 }
 
-func TestTL1951EphemeralReadOnlyTaskFailureCarriesAgentID(t *testing.T) {
+// tl1950 换代：read_only_task 在有持久化父会话时落盘并获得 sa_ ref（headless 仍
+// ephemeral），故本用例的父会话（testTaskContext 自带）下失败回执的 agentId 是
+// sa_ 前缀的持久化引用而非工具调用 id——比原 ephemeral 断言更严：既要求可寻址、
+// 又要求不是伪造的 call id。无父会话的 ephemeral 形态由
+// TestTL1950ReadonlyCacheIdentity* 与 spawn_boundary_test 把守。
+func TestTL1951PersistedReadOnlyTaskFailureCarriesAgentID(t *testing.T) {
 	const partialText = "Read-only partial scan of router.go"
 	subProv := &mockProvider{
 		name: "sub-ro-fail",
@@ -739,11 +744,11 @@ func TestTL1951EphemeralReadOnlyTaskFailureCarriesAgentID(t *testing.T) {
 	if err == nil {
 		t.Fatal("expected read_only_task failure")
 	}
-	if strings.Contains(out, "Subagent reference:") {
-		t.Fatalf("ephemeral read_only_task must not fabricate a persisted Subagent reference:\n%s", out)
+	if !strings.Contains(out, "Subagent reference:") {
+		t.Fatalf("persisted read_only_task failure must cite its Subagent reference:\n%s", out)
 	}
-	if missing := validateFailureHandbackContract(out, "call-ro-42", partialText); len(missing) > 0 {
-		t.Fatalf("ephemeral read_only_task failure handback missing %v:\n%s", missing, out)
+	if missing := validateFailureHandbackContract(out, "sa_", partialText); len(missing) > 0 {
+		t.Fatalf("persisted read_only_task failure handback missing %v:\n%s", missing, out)
 	}
 }
 
@@ -775,7 +780,9 @@ func TestTL1951RetryExhaustionAfterStreamedAttemptPreservesPartialText(t *testin
 	}
 }
 
-func TestTL1951BackgroundEphemeralReadOnlyTaskFailureCarriesAgentID(t *testing.T) {
+// tl1950 换代：同上——后台只读子代理在有持久化父会话时落盘，wait 输出与完成
+// 通知里的 agentId 都是 sa_ 持久化引用。
+func TestTL1951BackgroundPersistedReadOnlyTaskFailureCarriesAgentID(t *testing.T) {
 	const partialText = "Background read-only partial scan"
 	subProv := &multiStep429Provider{
 		streams: [][]provider.Chunk{
@@ -803,12 +810,12 @@ func TestTL1951BackgroundEphemeralReadOnlyTaskFailureCarriesAgentID(t *testing.T
 	if len(waitRes) != 1 || waitRes[0].Status != jobs.Failed {
 		t.Fatalf("wait result = %+v, want failed", waitRes)
 	}
-	if missing := validateFailureHandbackContract(waitRes[0].Output, "call-ro-bg-7", partialText); len(missing) > 0 {
-		t.Fatalf("background ephemeral read_only_task wait output missing %v:\n%s", missing, waitRes[0].Output)
+	if missing := validateFailureHandbackContract(waitRes[0].Output, "sa_", partialText); len(missing) > 0 {
+		t.Fatalf("background persisted read_only_task wait output missing %v:\n%s", missing, waitRes[0].Output)
 	}
 	note := jm.DrainCompletedNoteForSession("parent-session")
-	if missing := validateFailureHandbackContract(note, "call-ro-bg-7", partialText); len(missing) > 0 {
-		t.Fatalf("background ephemeral read_only_task note missing %v:\n%s", missing, note)
+	if missing := validateFailureHandbackContract(note, "sa_", partialText); len(missing) > 0 {
+		t.Fatalf("background persisted read_only_task note missing %v:\n%s", missing, note)
 	}
 }
 

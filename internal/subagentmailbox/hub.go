@@ -10,11 +10,12 @@ import (
 // refusal states. They match the parent-side send_message receipt wording and
 // the desktop binding's disposition strings.
 const (
-	DispositionSteered  = "steered"  // running sub-agent accepted the item mid-turn
-	DispositionQueued   = "queued"   // handle was live but admission was refused (terminal race); file stays pending
-	DispositionParked   = "parked"   // no running handle; file stays pending for a later continue_from
-	DispositionDisabled = "disabled" // the messaging switch is off (caller-side gate)
-	DispositionNotFound = "not_found"
+	DispositionSteered           = "steered"            // running sub-agent accepted the item mid-turn
+	DispositionQueued            = "queued"             // handle was live but admission was refused (terminal race); file stays pending
+	DispositionParked            = "parked"             // no running handle; file stays pending for a later continue_from
+	DispositionResumedBackground = "resumed_background" // terminal sub-agent woken to resume in the background (tl1950)
+	DispositionDisabled          = "disabled"           // the messaging switch is off (caller-side gate)
+	DispositionNotFound          = "not_found"
 )
 
 // FromUser / FromParent tag the message author in the persisted entry.

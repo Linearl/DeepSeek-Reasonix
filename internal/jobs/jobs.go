@@ -79,6 +79,12 @@ type View struct {
 	// tl1387 stall) has no detail content at all. Empty for bash jobs and for
 	// jobs started through the legacy Start variants.
 	ParentToolCallID string `json:"parentToolCallId,omitempty"`
+	// SubagentRef and ExecutionID (tl1950) link a background task job back to
+	// its persisted sub-agent identity and current run generation so the UI can
+	// merge background-woken runs by ref without timing heuristics and avoid
+	// stale generational interference. Empty for bash jobs.
+	SubagentRef string `json:"subagentRef,omitempty"`
+	ExecutionID string `json:"executionId,omitempty"`
 }
 
 // Result is one job's terminal (or current) state returned by Wait.
@@ -142,7 +148,10 @@ type Job struct {
 	SessionID string
 	// parentToolCallID (tl1387 二轮) is the dispatching call id stamped once at
 	// Start (StartForSessionDetailCall); readers see it through View only.
-	parentToolCallID string
+	parentToolCallID   string
+	subagentRef        string
+	executionID        string
+	suppressParentWake bool
 
 	mu          sync.Mutex
 	tail        []byte
@@ -762,14 +771,19 @@ func (m *Manager) recordCompletion(j *Job, st Status, err error) string {
 	// Task 553: observers fire only when a summary actually joined the drain
 	// queue (the destroying early-returns above skipped both the queue and this
 	// notification). Snapshot under mu, invoke outside it.
-	m.mu.Lock()
-	observers := make([]func(string, string, Status), 0, len(m.completionObservers))
-	for _, fn := range m.completionObservers {
-		observers = append(observers, fn)
-	}
-	m.mu.Unlock()
-	for _, fn := range observers {
-		fn(parentSession, id, st)
+	// tl1950: user-initiated main-area subagent chat sets suppressParentWake so
+	// talking directly with a subagent does not uninvitedly auto-wake the parent
+	// session.
+	if !j.suppressParentWake {
+		m.mu.Lock()
+		observers := make([]func(string, string, Status), 0, len(m.completionObservers))
+		for _, fn := range m.completionObservers {
+			observers = append(observers, fn)
+		}
+		m.mu.Unlock()
+		for _, fn := range observers {
+			fn(parentSession, id, st)
+		}
 	}
 	return parentSession
 }
@@ -1063,7 +1077,7 @@ func (m *Manager) RunningForSession(parentSession string) []View {
 		// runtime idle early. The public view remains "running" while a stop is
 		// in flight; clients may render a local "stopping" state after they
 		// request cancellation.
-		out = append(out, View{ID: j.ID, Kind: j.Kind, Label: j.Label, Detail: j.Detail, Status: string(Running), StartedAt: j.startedAt, Tps: int(j.rate.Load()), ParentToolCallID: j.parentToolCallID})
+		out = append(out, View{ID: j.ID, Kind: j.Kind, Label: j.Label, Detail: j.Detail, Status: string(Running), StartedAt: j.startedAt, Tps: int(j.rate.Load()), ParentToolCallID: j.parentToolCallID, SubagentRef: j.subagentRef, ExecutionID: j.executionID})
 		j.mu.Unlock()
 	}
 	return out

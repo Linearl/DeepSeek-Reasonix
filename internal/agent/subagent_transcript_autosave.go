@@ -77,6 +77,9 @@ func (s *SubagentStore) startTranscriptAutosave(run *SubagentRun) (stop func()) 
 			case <-done:
 				return
 			case <-ticker.C:
+				if !s.isCurrentExecution(run) {
+					return
+				}
 				n := run.Session.Len()
 				if n == saved {
 					continue

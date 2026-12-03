@@ -1,7 +1,6 @@
 package agent
 
 import (
-	"strings"
 	"testing"
 
 	"reasonix/internal/provider"
@@ -81,7 +80,9 @@ func TestSubagentStoreFailedOutcomeRetainsReadableLastAnswer(t *testing.T) {
 	if err != nil || answer != "last useful answer" || status != SubagentStatus(SubagentOutcomeFailed) {
 		t.Fatalf("ReadFinalAnswer = %q/%q/%v, want retained failed answer", answer, status, err)
 	}
-	if _, err := store.PrepareContinue(run.Ref, spec); err == nil || !strings.Contains(err.Error(), "failed and cannot be continued") {
-		t.Fatalf("non-retryable failed continuation error = %v", err)
+	continued, err := store.PrepareContinue(run.Ref, spec)
+	if err != nil {
+		t.Fatalf("failed outcome with persisted history should be resumable (tl1950), got err = %v", err)
 	}
+	continued.Release()
 }

@@ -141,6 +141,10 @@ type SchedulerPolicy struct {
 	BackgroundWriter bool
 	// Nested marks nested sub-agent acquires (fail-fast on concurrency limits).
 	Nested bool
+	// SuppressParentWake suppresses automatic parent idle-session wake
+	// notifications (task 553) when a user directly chats with a subagent in
+	// the main area (tl1950 / tl1953). Parent-initiated wakes keep this false.
+	SuppressParentWake bool
 }
 
 // ResolveProfileDefinition looks up a profile and enforces the runAs=subagent
