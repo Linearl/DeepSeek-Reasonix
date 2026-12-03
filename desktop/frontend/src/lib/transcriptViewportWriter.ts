@@ -33,10 +33,11 @@ export class TranscriptViewportWriter {
   // about this one.
   private tailFloor: number | null = null;
 
-  constructor(options: { smoothFollow?: () => boolean; trace?: ScrollBounceTracer } = {}) {
+  constructor(options: { smoothFollow?: () => boolean; trace?: ScrollBounceTracer; now?: () => number } = {}) {
     this.smoothFollow = options.smoothFollow ?? (() => labFlagEnabled("smoothScrollFollow"));
     this.trace = options.trace;
     this.follower = new SmoothTailFollower({
+      now: options.now,
       onTrace: (event) => {
         if (event.action === "smooth-settled") {
           this.trace?.recordAutoFollow({
@@ -52,6 +53,45 @@ export class TranscriptViewportWriter {
             smoothEnabled: true,
             smoothAnimating: false,
             smoothTarget: event.target,
+            lastTailFloor: this.tailFloor,
+            intent: "tail",
+          });
+        } else if (event.action === "stale-retarget") {
+          // tl1984: the outstanding goal had fallen short of the floor; a
+          // fresh floor-aimed animation replaced it. Unknown outcomes ride the
+          // tracer's event log without touching the stall counters.
+          this.trace?.recordAutoFollow({
+            source: "follower.reconcile",
+            outcome: "smooth-retargeted",
+            owner: "tail-follow",
+            generation: this.generation,
+            geometry: {
+              scrollTop: event.scrollTop,
+              scrollHeight: event.scrollHeight,
+              clientHeight: event.clientHeight,
+            },
+            smoothEnabled: true,
+            smoothAnimating: true,
+            smoothTarget: event.target,
+            lastTailFloor: this.tailFloor,
+            intent: "tail",
+          });
+        } else if (event.action === "stale-cleared") {
+          // tl1984: the engine canceled/suspended the animation and the
+          // liveness window expired with zero movement — the gate is released.
+          this.trace?.recordAutoFollow({
+            source: "follower.reconcile",
+            outcome: "smooth-stale-cleared",
+            owner: "tail-follow",
+            generation: this.generation,
+            geometry: {
+              scrollTop: event.scrollTop,
+              scrollHeight: event.scrollHeight,
+              clientHeight: event.clientHeight,
+            },
+            smoothEnabled: true,
+            smoothAnimating: false,
+            smoothTarget: null,
             lastTailFloor: this.tailFloor,
             intent: "tail",
           });

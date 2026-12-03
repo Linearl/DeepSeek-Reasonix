@@ -347,7 +347,11 @@ export function useTranscriptKernel({
       emit: (event) => recordTranscriptScrollDiagnostic("kernel", event),
       trace,
     });
-    writerRef.current = new TranscriptViewportWriter({ trace });
+    // tl1984: the smooth follower's liveness watchdog rides the same injected
+    // clock as the kernel, so the transcript test clock can drive the
+    // dead-animation recovery deterministically (production default stays the
+    // follower's own performance.now).
+    writerRef.current = new TranscriptViewportWriter({ trace, now: clock?.now });
   }
   const kernel = kernelRef.current;
   const writer = writerRef.current!;
