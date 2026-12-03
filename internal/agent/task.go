@@ -845,7 +845,11 @@ func (t *TaskTool) RunProfileSpec(ctx context.Context, spec ProfileExecSpec) (re
 	modelRef, effortRef := spec.Worker.Model, spec.Worker.Effort
 	usageModelRef := t.usageModelRef(modelRef, effortRef)
 	parentID, parentSink, _, _ := CallContext(ctx)
-	run, err := t.prepareTranscriptRunWithPrompt(ctx, subReg, modelRef, effortRef, spec.Context.parentSession(ctx), parentID, spec.Context.ContinueFrom, spec.Context.ForkFrom, spec.Worker.SystemPrompt, spec.Worker.Kind, spec.Worker.Name, spec.Task.Description)
+	var persistedWritePaths []string
+	if !spec.Grant.ReadOnly && !spec.Grant.WritePaths.WholeWorkspace && len(spec.Grant.WritePaths.Paths) > 0 {
+		persistedWritePaths = spec.Grant.WritePaths.Paths
+	}
+	run, err := t.prepareTranscriptRunWithSpec(ctx, subReg, modelRef, effortRef, spec.Context.parentSession(ctx), parentID, spec.Context.ContinueFrom, spec.Context.ForkFrom, spec.Worker.SystemPrompt, spec.Worker.Kind, spec.Worker.Name, spec.Task.Description, spec.Worker.Profile, spec.Grant.ReadOnly, spec.Grant.CallTools, persistedWritePaths)
 	if err != nil {
 		return "", err
 	}
@@ -1109,6 +1113,10 @@ func (t *TaskTool) bashCanEnforceWriteRoots() bool {
 }
 
 func (t *TaskTool) prepareTranscriptRunWithPrompt(ctx context.Context, subReg *tool.Registry, modelRef, effortRef, parentSession, parentID, continueFrom, legacyForkFrom, systemPrompt, kind, name, description string) (*SubagentRun, error) {
+	return t.prepareTranscriptRunWithSpec(ctx, subReg, modelRef, effortRef, parentSession, parentID, continueFrom, legacyForkFrom, systemPrompt, kind, name, description, "", false, nil, nil)
+}
+
+func (t *TaskTool) prepareTranscriptRunWithSpec(ctx context.Context, subReg *tool.Registry, modelRef, effortRef, parentSession, parentID, continueFrom, legacyForkFrom, systemPrompt, kind, name, description, profile string, readOnly bool, callTools, writePaths []string) (*SubagentRun, error) {
 	continueFrom = strings.TrimSpace(continueFrom)
 	legacyForkFrom = strings.TrimSpace(legacyForkFrom)
 	parentSession = strings.TrimSpace(parentSession)
@@ -1146,6 +1154,10 @@ func (t *TaskTool) prepareTranscriptRunWithPrompt(ctx context.Context, subReg *t
 		ToolContext:      childToolIdentityContext(ctx),
 		Model:            identityModel,
 		Effort:           identityEffort,
+		Profile:          profile,
+		ReadOnly:         readOnly,
+		CallTools:        callTools,
+		WritePaths:       writePaths,
 		ResumedFrom:      textutil.First(continueFrom, legacyForkFrom),
 	}
 	if continueFrom != "" {

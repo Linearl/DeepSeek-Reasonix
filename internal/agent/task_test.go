@@ -648,7 +648,7 @@ func TestTaskToolRejectsLegacyForkFromCurrentSession(t *testing.T) {
 	}
 }
 
-func TestTaskToolFailedForegroundContinuationPersistsAndRejectsReuse(t *testing.T) {
+func TestTaskToolFailedForegroundContinuationPersistsAndAllowsRecovery(t *testing.T) {
 	sub := &mockProvider{name: "sub", streams: [][]provider.Chunk{
 		{
 			{Type: provider.ChunkText, Text: "first answer"},
@@ -656,6 +656,10 @@ func TestTaskToolFailedForegroundContinuationPersistsAndRejectsReuse(t *testing.
 		},
 		{
 			{Type: provider.ChunkError, Err: errors.New("provider failed")},
+		},
+		{
+			{Type: provider.ChunkText, Text: "third recovered answer"},
+			{Type: provider.ChunkDone},
 		},
 	}}
 	store := NewSubagentStore(t.TempDir())
@@ -689,8 +693,12 @@ func TestTaskToolFailedForegroundContinuationPersistsAndRejectsReuse(t *testing.
 	if len(msgs) != 5 || !strings.Contains(msgs[1].Content, "first task") || msgs[2].Content != "first answer" || !strings.Contains(msgs[3].Content, "second task") || !msgs[4].LocalOnly {
 		t.Fatalf("failed continuation transcript = %+v, want tasks plus provider-excluded failure recovery", msgs)
 	}
-	if _, err := task.Execute(testTaskContext(), []byte(`{"prompt":"third task","continue_from":"`+ref+`"}`)); err == nil || !strings.Contains(err.Error(), "failed and cannot be continued") {
-		t.Fatalf("reuse error = %v, want failed ref rejection", err)
+	third, err := task.Execute(testTaskContext(), []byte(`{"prompt":"third task","continue_from":"`+ref+`"}`))
+	if err != nil {
+		t.Fatalf("third Execute recovery after failure: %v", err)
+	}
+	if !strings.Contains(third, "third recovered answer") {
+		t.Fatalf("third output = %q, want recovered answer", third)
 	}
 }
 
@@ -730,8 +738,18 @@ func TestTaskToolBackgroundPanicPersistsFailedMetadata(t *testing.T) {
 	if meta.Status != SubagentFailed {
 		t.Fatalf("status = %q, want failed", meta.Status)
 	}
-	if _, err := task.Execute(testTaskContext(), []byte(`{"prompt":"again","continue_from":"`+ref+`"}`)); err == nil || !strings.Contains(err.Error(), "failed and cannot be continued") {
-		t.Fatalf("reuse error = %v, want failed continuation rejection", err)
+	// Recovery continuation with a healthy provider succeeds because the prior
+	// turn's user message was persisted to disk before the panic.
+	task.prov = &mockProvider{name: "healthy-sub", chunks: []provider.Chunk{
+		{Type: provider.ChunkText, Text: "recovered after panic"},
+		{Type: provider.ChunkDone},
+	}}
+	recovered, err := task.Execute(testTaskContext(), []byte(`{"prompt":"again","continue_from":"`+ref+`"}`))
+	if err != nil {
+		t.Fatalf("recovery continuation after panic: %v", err)
+	}
+	if !strings.Contains(recovered, "recovered after panic") {
+		t.Fatalf("recovered output = %q", recovered)
 	}
 }
 
@@ -1124,22 +1142,29 @@ func TestRestartRecoversPendingBackgroundMutationForcesReadinessWithoutWait(t *t
 	}
 }
 
-func TestTaskToolRejectsMismatchedContinuationProfile(t *testing.T) {
+func TestTaskToolAllowsUpdatedContinuationModelAndRefreshesMeta(t *testing.T) {
 	sub := &mockProvider{name: "sub", chunks: []provider.Chunk{
 		{Type: provider.ChunkText, Text: "answer"},
 		{Type: provider.ChunkDone},
 	}}
+	store := NewSubagentStore(t.TempDir())
 	task := newTestTaskTool(t, sub, tool.NewRegistry(), "sys", "", "", nil).
-		WithTranscripts(NewSubagentStore(t.TempDir()), t.TempDir(), "base-model", "")
+		WithTranscripts(store, t.TempDir(), "base-model", "")
 
 	out, err := task.Execute(testTaskContext(), []byte(`{"prompt":"first task"}`))
 	if err != nil {
 		t.Fatalf("first Execute: %v", err)
 	}
 	ref := subagentRefFromOutput(t, out)
-	_, err = task.Execute(testTaskContext(), []byte(`{"prompt":"second task","continue_from":"`+ref+`","model":"other-model"}`))
-	if err == nil || !strings.Contains(err.Error(), "model/effort") {
-		t.Fatalf("mismatched model error = %v, want compatibility failure", err)
+	if _, err := task.Execute(testTaskContext(), []byte(`{"prompt":"second task","continue_from":"`+ref+`","model":"other-model"}`)); err != nil {
+		t.Fatalf("continuation with updated model = %v, want accepted and refreshed", err)
+	}
+	meta, err := store.LoadMeta(ref)
+	if err != nil {
+		t.Fatalf("LoadMeta: %v", err)
+	}
+	if meta.Model != "other-model" || meta.Round != 2 {
+		t.Fatalf("refreshed meta = %+v, want model=other-model round=2", meta)
 	}
 }
 

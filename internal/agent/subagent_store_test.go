@@ -390,7 +390,7 @@ func TestSubagentStoreContinueFromOlderAncestorUsesNearestLineageCopy(t *testing
 	}
 }
 
-func TestSubagentStoreRejectsAncestorContinuationWhenCurrentCopyFailed(t *testing.T) {
+func TestSubagentStoreAllowsAncestorContinuationWhenCurrentCopyFailedWithHistory(t *testing.T) {
 	sessionDir := t.TempDir()
 	store := NewSubagentStore(filepath.Join(sessionDir, "subagents"))
 	spec := testSubagentSpec(t, "review")
@@ -399,6 +399,7 @@ func TestSubagentStoreRejectsAncestorContinuationWhenCurrentCopyFailed(t *testin
 	if err != nil {
 		t.Fatalf("PrepareFresh: %v", err)
 	}
+	run.Session.Add(provider.Message{Role: provider.RoleUser, Content: "root task"})
 	if err := store.SaveCompleted(run); err != nil {
 		t.Fatalf("SaveCompleted root: %v", err)
 	}
@@ -417,8 +418,13 @@ func TestSubagentStoreRejectsAncestorContinuationWhenCurrentCopyFailed(t *testin
 	}
 	copyRun.Release()
 
-	if _, err := store.PrepareContinue(run.Ref, child); err == nil || !strings.Contains(err.Error(), "failed and cannot be continued") {
-		t.Fatalf("PrepareContinue error = %v, want failed current copy rejection", err)
+	resumed, err := store.PrepareContinue(run.Ref, child)
+	if err != nil {
+		t.Fatalf("PrepareContinue after failed copy with history = %v, want accepted", err)
+	}
+	defer resumed.Release()
+	if resumed.Ref != copyRun.Ref {
+		t.Fatalf("resumed ref = %q, want existing child copy %q", resumed.Ref, copyRun.Ref)
 	}
 }
 
@@ -431,6 +437,7 @@ func TestSubagentStoreRejectsAncestorContinuationWithMultipleCurrentCopies(t *te
 	if err != nil {
 		t.Fatalf("PrepareFresh: %v", err)
 	}
+	run.Session.Add(provider.Message{Role: provider.RoleUser, Content: "root task"})
 	if err := store.SaveCompleted(run); err != nil {
 		t.Fatalf("SaveCompleted root: %v", err)
 	}
@@ -635,22 +642,37 @@ func TestSubagentStoreForkReleasesSourceLockAfterCopy(t *testing.T) {
 	continued.Release()
 }
 
-func TestSubagentStoreRejectsIncompatibleTranscript(t *testing.T) {
+func TestSubagentStoreRejectsIncompatibleWorkspaceAndRefreshesMutableMeta(t *testing.T) {
 	store := NewSubagentStore(t.TempDir())
 	spec := testSubagentSpec(t, "review")
 	run, err := store.PrepareFresh(spec)
 	if err != nil {
 		t.Fatalf("PrepareFresh: %v", err)
 	}
+	run.Session.Add(provider.Message{Role: provider.RoleUser, Content: "review diff"})
 	if err := store.SaveCompleted(run); err != nil {
 		t.Fatalf("SaveCompleted: %v", err)
 	}
 	run.Release()
 
-	other := spec
-	other.Name = "security-review"
-	if _, err := store.PrepareContinue(run.Ref, other); err == nil || !strings.Contains(err.Error(), "name") {
-		t.Fatalf("PrepareContinue error = %v, want incompatible name", err)
+	wrongWS := spec
+	wrongWS.WorkspaceRoot = filepath.Join(spec.WorkspaceRoot, "other-repo")
+	if _, err := store.PrepareContinue(run.Ref, wrongWS); err == nil || !strings.Contains(err.Error(), "workspace") {
+		t.Fatalf("PrepareContinue error = %v, want workspace rejection", err)
+	}
+
+	// Mutable fields (name/model/effort) are recomputed and refreshed rather than rejected.
+	mutated := spec
+	mutated.Name = "security-review"
+	mutated.Model = "provider/new-model"
+	mutated.Effort = "max"
+	continued, err := store.PrepareContinue(run.Ref, mutated)
+	if err != nil {
+		t.Fatalf("PrepareContinue with updated mutable fields: %v", err)
+	}
+	defer continued.Release()
+	if continued.Meta.Model != "provider/new-model" || continued.Meta.Effort != "max" || continued.Meta.Round != 2 {
+		t.Fatalf("refreshed meta = %+v, want updated model/effort and round=2", continued.Meta)
 	}
 }
 
@@ -661,6 +683,7 @@ func TestSubagentStoreRejectsConcurrentContinue(t *testing.T) {
 	if err != nil {
 		t.Fatalf("PrepareFresh: %v", err)
 	}
+	run.Session.Add(provider.Message{Role: provider.RoleUser, Content: "review diff"})
 	if err := store.SaveCompleted(run); err != nil {
 		t.Fatalf("SaveCompleted: %v", err)
 	}
@@ -676,7 +699,7 @@ func TestSubagentStoreRejectsConcurrentContinue(t *testing.T) {
 	}
 }
 
-func TestSubagentStoreSaveFailedPersistsTranscriptAndRejectsReuse(t *testing.T) {
+func TestSubagentStoreSaveFailedPersistsTranscriptAndAllowsReuseWithHistory(t *testing.T) {
 	store := NewSubagentStore(t.TempDir())
 	spec := testSubagentSpec(t, "review")
 	run, err := store.PrepareFresh(spec)
@@ -703,11 +726,23 @@ func TestSubagentStoreSaveFailedPersistsTranscriptAndRejectsReuse(t *testing.T) 
 	if meta.Status != SubagentFailed {
 		t.Fatalf("status = %q, want failed", meta.Status)
 	}
-	if _, err := store.PrepareContinue(run.Ref, spec); err == nil || !strings.Contains(err.Error(), "failed and cannot be continued") {
-		t.Fatalf("PrepareContinue error = %v, want failed ref rejection", err)
+	continued, err := store.PrepareContinue(run.Ref, spec)
+	if err != nil {
+		t.Fatalf("PrepareContinue failed ref with history = %v, want accepted", err)
 	}
-	if _, err := store.prepareFork(run.Ref, spec); err == nil || !strings.Contains(err.Error(), "failed and cannot be continued") {
-		t.Fatalf("PrepareFork error = %v, want failed ref rejection", err)
+	continued.Release()
+
+	// Empty shell (0 non-system history messages) must still be rejected.
+	emptyRun, err := store.PrepareFresh(spec)
+	if err != nil {
+		t.Fatalf("PrepareFresh empty: %v", err)
+	}
+	if err := store.SaveFailed(emptyRun); err != nil {
+		t.Fatalf("SaveFailed empty: %v", err)
+	}
+	emptyRun.Release()
+	if _, err := store.PrepareContinue(emptyRun.Ref, spec); err == nil || !strings.Contains(err.Error(), "no persisted history") {
+		t.Fatalf("PrepareContinue empty shell error = %v, want empty-history rejection", err)
 	}
 }
 
@@ -739,12 +774,22 @@ func TestSubagentStoreCleanupStaleRunningMarksInterrupted(t *testing.T) {
 	if meta.Status != SubagentInterrupted {
 		t.Fatalf("status = %q, want interrupted", meta.Status)
 	}
-	if _, err := store.PrepareContinue(ref, spec); err == nil || !strings.Contains(err.Error(), "interrupted by a previous shutdown or crash") {
-		t.Fatalf("PrepareContinue error = %v, want interrupted rejection", err)
+	// No transcript saved to disk yet → empty shell must be rejected.
+	if _, err := store.PrepareContinue(ref, spec); err == nil {
+		t.Fatal("PrepareContinue without persisted transcript succeeded, want error")
 	}
-	if _, err := store.prepareFork(ref, spec); err == nil || !strings.Contains(err.Error(), "cannot be continued or forked") {
-		t.Fatalf("PrepareFork error = %v, want interrupted fork rejection", err)
+	if _, err := store.prepareFork(ref, spec); err == nil {
+		t.Fatal("prepareFork without persisted transcript succeeded, want error")
 	}
+	// Once at least one history message is persisted on disk, interrupted ref can be continued.
+	if err := run.Session.Save(store.sessionPath(ref)); err != nil {
+		t.Fatalf("save interrupted transcript: %v", err)
+	}
+	continued, err := store.PrepareContinue(ref, spec)
+	if err != nil {
+		t.Fatalf("PrepareContinue interrupted ref with history = %v, want accepted", err)
+	}
+	continued.Release()
 }
 
 func TestSubagentStoreCleanupStaleRunningSkipsMissingParentProof(t *testing.T) {

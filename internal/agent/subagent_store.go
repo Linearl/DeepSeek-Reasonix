@@ -10,7 +10,6 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
-	"slices"
 	"sort"
 	"strings"
 	"sync"
@@ -18,6 +17,7 @@ import (
 
 	"reasonix/internal/fileutil"
 	fileencoding "reasonix/internal/fileutil/encoding"
+	"reasonix/internal/provider"
 	"reasonix/internal/store"
 	"reasonix/internal/subagentmailbox"
 	"reasonix/internal/tool"
@@ -59,6 +59,17 @@ type SubagentMeta struct {
 	ToolSchemaHash   string   `json:"toolSchemaHash"`
 	Model            string   `json:"model"`
 	Effort           string   `json:"effort"`
+	// Profile, ReadOnly, CallTools, WritePaths record the original worker grant
+	// so terminal wake (send_message / desktop input) can reconstruct the run
+	// without requiring the caller to repeat launch parameters, while recomputing
+	// permissions against the parent's current mode (tl1950).
+	Profile    string   `json:"profile,omitempty"`
+	ReadOnly   bool     `json:"readOnly,omitempty"`
+	CallTools  []string `json:"callTools,omitempty"`
+	WritePaths []string `json:"writePaths,omitempty"`
+	// Round counts how many execution rounds this subagent ref has started (1 on
+	// fresh dispatch, incremented on each continuation/wake).
+	Round int `json:"round,omitempty"`
 	// Capsule records what context this run was given; CapsuleHash is its
 	// stable identity for comparing two runs.
 	Capsule     ContextCapsule `json:"capsule"`
@@ -100,6 +111,10 @@ type SubagentSpec struct {
 	ToolContext      context.Context
 	Model            string
 	Effort           string
+	Profile          string
+	ReadOnly         bool
+	CallTools        []string
+	WritePaths       []string
 	// ResumedFrom feeds the context capsule; it does not change how the
 	// transcript itself is stored.
 	ResumedFrom string
@@ -572,16 +587,17 @@ func (s *SubagentStore) PrepareContinue(ref string, spec SubagentSpec) (*Subagen
 		release()
 		return nil, fmt.Errorf("load subagent transcript %q: %w", ref, err)
 	}
-	meta.ParentSession = spec.ParentSession
-	meta.ParentToolCallID = spec.ParentToolCallID
+	if !hasPersistedHistoryMessage(sess) {
+		release()
+		return nil, fmt.Errorf("subagent reference %q has no persisted history messages and cannot be continued; run a fresh subagent instead", ref)
+	}
+	// Recompute and refresh mutable execution fields (model, effort, tool scope,
+	// permissions, capsule) from the parent's current spec while preserving the
+	// ref's identity and incrementing its round counter (tl1950).
 	// Re-acquire the running state while holding the per-ref lease so a resumed
 	// transcript is visible as active and stale cleanup cannot mark it
 	// interrupted while the continuation is executing.
-	meta.Status = SubagentRunning
-	meta.Outcome = ""
-	meta.Retryable = false
-	meta.ErrorCode = ""
-	meta.UpdatedAt = time.Now().UTC()
+	meta = refreshMetaForContinue(meta, spec, time.Now().UTC())
 	if err := s.saveMeta(meta); err != nil {
 		release()
 		return nil, fmt.Errorf("mark resumed subagent %q running: %w", ref, err)
@@ -794,6 +810,10 @@ func (s *SubagentStore) prepareFork(ref string, spec SubagentSpec) (*SubagentRun
 		sourceRelease()
 		return nil, fmt.Errorf("load subagent transcript %q: %w", sourceRef, err)
 	}
+	if !hasPersistedHistoryMessage(sess) {
+		sourceRelease()
+		return nil, fmt.Errorf("subagent reference %q has no persisted history messages and cannot be continued; run a fresh subagent instead", sourceRef)
+	}
 	sourceRelease()
 	newRef, err := s.newRef()
 	if err != nil {
@@ -861,34 +881,61 @@ func (s *SubagentStore) LoadMeta(ref string) (SubagentMeta, error) {
 	return meta, nil
 }
 
+// validateMeta enforces ONLY the hard safety boundaries for continuing/forking a
+// persisted sub-agent transcript (tl1950):
+//   - it must not currently be running (live runs are steered, not continued);
+//   - it must belong to the same WorkspaceRoot (ParentSession/ancestor lineage is
+//     verified separately by validateContinueOwner / validateForkOwner).
+//
+// Interrupted and failed sub-agents are allowed to resume as long as the disk
+// transcript has at least one non-system history message (checked after
+// LoadSession). Mutable execution attributes (model, effort, tool scope/schema,
+// system prompt, permission mode) are recomputed and refreshed on resume rather
+// than hard-rejected.
 func validateMeta(meta SubagentMeta, spec SubagentSpec) error {
 	if meta.Status == SubagentRunning {
 		return fmt.Errorf("subagent reference %q is still in progress", meta.Ref)
 	}
-	if meta.Status == SubagentFailed && !meta.Retryable && meta.Outcome != string(SubagentOutcomePartial) {
-		return fmt.Errorf("subagent reference %q failed and cannot be continued", meta.Ref)
-	}
-	if meta.Status == SubagentInterrupted {
-		return fmt.Errorf("subagent reference %q was interrupted by a previous shutdown or crash and cannot be continued or forked; run a fresh subagent instead", meta.Ref)
-	}
-	want := metaFromSpec(meta.Ref, meta.Status, meta.CreatedAt, meta.UpdatedAt, spec)
-	switch {
-	case meta.Kind != want.Kind:
-		return fmt.Errorf("subagent reference %q has kind %q, want %q", meta.Ref, meta.Kind, want.Kind)
-	case meta.Name != want.Name:
-		return fmt.Errorf("subagent reference %q has name %q, want %q", meta.Ref, meta.Name, want.Name)
-	case meta.WorkspaceRoot != want.WorkspaceRoot:
-		return fmt.Errorf("subagent reference %q belongs to workspace %q, current workspace is %q", meta.Ref, meta.WorkspaceRoot, want.WorkspaceRoot)
-	case meta.SystemPromptHash != want.SystemPromptHash:
-		return fmt.Errorf("subagent reference %q uses a different subagent persona; run a fresh subagent to use the current persona", meta.Ref)
-	case !slices.Equal(meta.ToolScope, want.ToolScope):
-		return fmt.Errorf("subagent reference %q uses a different tool scope", meta.Ref)
-	case meta.ToolSchemaHash != want.ToolSchemaHash:
-		return fmt.Errorf("subagent reference %q uses different tool schemas", meta.Ref)
-	case meta.Model != want.Model || meta.Effort != want.Effort:
-		return fmt.Errorf("subagent reference %q uses model/effort %q/%q, current run would use %q/%q", meta.Ref, meta.Model, meta.Effort, want.Model, want.Effort)
+	wantWorkspace := strings.TrimSpace(spec.WorkspaceRoot)
+	if strings.TrimSpace(meta.WorkspaceRoot) != wantWorkspace {
+		return fmt.Errorf("subagent reference %q belongs to workspace %q, current workspace is %q", meta.Ref, meta.WorkspaceRoot, wantWorkspace)
 	}
 	return nil
+}
+
+// hasPersistedHistoryMessage reports whether a loaded sub-agent session contains
+// at least one non-system conversation message (user/assistant/tool). Empty
+// shells (0 messages or only a system prompt) cannot be resumed.
+func hasPersistedHistoryMessage(sess *Session) bool {
+	if sess == nil {
+		return false
+	}
+	for _, m := range sess.Snapshot() {
+		if m.Role != provider.RoleSystem {
+			return true
+		}
+	}
+	return false
+}
+
+// refreshMetaForContinue recomputes mutable execution metadata from the parent's
+// current spec while keeping the ref's creation timestamp, fork lineage, and
+// existing description (when the resume request supplies no new description).
+func refreshMetaForContinue(prev SubagentMeta, spec SubagentSpec, now time.Time) SubagentMeta {
+	refreshed := metaFromSpec(prev.Ref, SubagentRunning, prev.CreatedAt, now, spec)
+	refreshed.ForkedFrom = prev.ForkedFrom
+	if refreshed.Description == "" {
+		refreshed.Description = prev.Description
+	}
+	if refreshed.Profile == "" {
+		refreshed.Profile = prev.Profile
+	}
+	round := prev.Round
+	if round < 1 {
+		round = 1
+	}
+	refreshed.Round = round + 1
+	return refreshed
 }
 
 func requireParentSession(spec SubagentSpec) error {
