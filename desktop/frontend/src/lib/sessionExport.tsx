@@ -3,8 +3,8 @@ import ReactMarkdown, { defaultUrlTransform } from "react-markdown";
 import type { Components } from "react-markdown";
 import katexCss from "katex/dist/katex.min.css?inline";
 import { highlightToHtml } from "./highlight";
-import { reasonixRehypePlugins, reasonixRemarkPlugins } from "../components/markdownRemarkPlugins";
-import { normalizeMath } from "../components/mathNormalize";
+import { reasonixRehypePlugins, reasonixRemarkPlugins } from "./markdownRemarkPlugins";
+import { normalizeMath } from "./mathNormalize";
 import {
   createRasterPdf,
   isSafeInlineExportImage,

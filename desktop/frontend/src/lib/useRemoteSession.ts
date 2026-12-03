@@ -7,7 +7,7 @@ import { initialState, reducer, type ControllerLiveStore, type State } from "./u
 import type { CheckpointMeta, CollaborationMode, CommandInfo, EffortInfo, GoalRuntime, GoalStatus, HistoryMessage, QualityFloor, RemoteTabStateValue, TabMeta, ToolApprovalMode, WireEvent } from "./types";
 import type { RemoteAskAnswer } from "./remoteTypes";
 
-const loadRemoteSurface = () => import("../components/RemoteSessionSurface");
+const loadRemoteTelemetry = () => import("./remoteTelemetry");
 
 // The remote session reuses the local transcript pipeline end to end: serve
 // frames share the agent event wire form, so they run through the same
@@ -376,7 +376,7 @@ export function useRemoteSession(tabId: string | undefined, initial?: RemoteTabS
       if (cancelled || connectionGeneration !== expectedConnectionGeneration) return;
       const settledWithPossibleFrameLoss = transcriptRef.current.running
         && (status as RemoteStatus | null)?.running === false;
-      const { hydrateRemoteTelemetry } = await loadRemoteSurface();
+      const { hydrateRemoteTelemetry } = await loadRemoteTelemetry();
       if (cancelled || connectionGeneration !== expectedConnectionGeneration) return;
       applyRemoteStatus(status);
       setTranscript((current) => hydrateRemoteTelemetry(
@@ -412,7 +412,7 @@ export function useRemoteSession(tabId: string | undefined, initial?: RemoteTabS
         // for, so surface a retry affordance promptly. Connecting tabs retain the
         // longer window for slow remote installs and tunnels.
         try {
-          const { hydrateRemoteTelemetry, loadRemoteStatusSnapshot } = await loadRemoteSurface();
+          const { hydrateRemoteTelemetry, loadRemoteStatusSnapshot } = await loadRemoteTelemetry();
           // /status is optional in the aggregate snapshot for non-composer
           // consumers, but the remote composer must not submit with guessed
           // plan/approval/goal settings. Fetch it explicitly if the optional

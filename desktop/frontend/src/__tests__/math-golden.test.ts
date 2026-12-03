@@ -10,15 +10,15 @@ import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import ReactMarkdown from "react-markdown";
 import katex from "katex";
-import { latexNormalizeForKatex, stripMathDelimiters } from "../components/latexNormalize";
-import { classifyInlineMath, isLikelyInlineMath } from "../components/mathClassify";
-import { reasonixRehypePlugins, reasonixRemarkPlugins } from "../components/markdownRemarkPlugins";
+import { latexNormalizeForKatex, stripMathDelimiters } from "../lib/latexNormalize";
+import { classifyInlineMath, isLikelyInlineMath } from "../lib/mathClassify";
+import { reasonixRehypePlugins, reasonixRemarkPlugins } from "../lib/markdownRemarkPlugins";
 import {
   normalizeMath,
   resolveProtectedInlineMathSource,
   restoreProtectedInlineMathSource,
-} from "../components/mathNormalize";
-import { expandYoungDiagrams } from "../components/youngDiagrams";
+} from "../lib/mathNormalize";
+import { expandYoungDiagrams } from "../lib/youngDiagrams";
 
 let passed = 0;
 let failed = 0;

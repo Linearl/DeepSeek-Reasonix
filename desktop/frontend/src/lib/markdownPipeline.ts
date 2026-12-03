@@ -26,9 +26,9 @@ import remarkRehype from "remark-rehype";
 import { urlAttributes } from "html-url-attributes";
 import { visit } from "unist-util-visit";
 import type { Element as HastElement, Root as HastRoot, RootContent as HastRootContent } from "hast";
-import { normalizeMath } from "../components/mathNormalize";
-import { reasonixRemarkPlugins } from "../components/markdownRemarkPlugins";
-import { reasonixRehypePlugins } from "../components/rehypeReasonixKatex";
+import { normalizeMath } from "./mathNormalize";
+import { reasonixRemarkPlugins } from "./markdownRemarkPlugins";
+import { reasonixRehypePlugins } from "./rehypeReasonixKatex";
 import {
   extractLargePlainMarkdownTables,
   type VirtualMarkdownTableData,

@@ -377,8 +377,15 @@ ok(
   "the layout lib owns the two surviving mode stylesheets (url+link injection, Wails-safe)",
 );
 ok(
-  mainSource.includes("startupModeAssetPrefetch()"),
+  mainSource.includes("startupModeAssetPrefetch(") &&
+    mainSource.includes('import("./components/AppChrome")') &&
+    mainSource.includes('import("./components/TabOverviewPanel")'),
   "main joins the boot parallel-load set with the active mode's assets",
+);
+ok(
+  !/from\s+["']\.\.\/components\//.test(layoutLibSource) &&
+    !/import\(\s*["']\.\.\/components\//.test(layoutLibSource),
+  "the layout lib does not import presentation components directly",
 );
 ok(
   /useEffect\(\(\) => \{\s*loadModeStylesheet\(desktopLayoutStyle\)/.test(appSource),

@@ -7,7 +7,12 @@ const TERMINAL_TRANSITION_MS = 220;
 // Load xterm lazily, then keep it mounted so closing the drawer does not lose
 // its live canvas. Fit is paused while the grid row animates because fitting
 // every intermediate height also emits redundant PTY resize traffic.
-export function useWarmTerminalPanel(open: boolean, resizing: boolean, visible = true): {
+export function useWarmTerminalPanel(
+  open: boolean,
+  resizing: boolean,
+  visible = true,
+  onPrefetch?: () => void,
+): {
   mounted: boolean;
   fitEnabled: boolean;
   prefetch: () => void;
@@ -31,7 +36,7 @@ export function useWarmTerminalPanel(open: boolean, resizing: boolean, visible =
     return () => window.clearTimeout(timer);
   }, [open, resizing, visible]);
   const prefetch = useCallback(() => {
-    void import("../components/TerminalPanel");
-  }, []);
+    onPrefetch?.();
+  }, [onPrefetch]);
   return { mounted, fitEnabled, prefetch };
 }
