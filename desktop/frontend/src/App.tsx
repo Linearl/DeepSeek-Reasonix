@@ -62,6 +62,7 @@ import { loadHiddenDockTabs, onHiddenDockTabsChange, type DockTabId } from "./li
 import { buildSubagentDirectory, registryRunningEntries, subagentsTabLabel } from "./lib/subagentDirectory";
 import type { SubagentDirectoryEntry } from "./lib/subagentDirectory";
 import { mergeActiveTabJobs } from "./lib/subagentLiveStream";
+import { mainTurnToolExecOf } from "./lib/mainTurnTool";
 import { subjectOf } from "./lib/tools";
 
 // tl1664: the replay tab title — the same chain the dock rows use (dispatch
@@ -862,13 +863,9 @@ export default function App() {
   const modelApplyingActive = useModelApplyingStore((s) => (activeTabId ? Boolean(s.applying[activeTabId]) : false));
   // 任务1015：长工具链可见性——最新一个 running 工具卡的名字（后端
   // ToolDispatch 事件的镜像，非本地推断），供「正在执行 <工具>」展示。
-  const currentToolLabel = useMemo(() => {
-    for (let index = state.items.length - 1; index >= 0; index -= 1) {
-      const item = state.items[index];
-      if (item.kind === "tool" && item.status === "running") return item.resolvedName || item.name;
-    }
-    return undefined;
-  }, [state.items]);
+  // tl1932：扫描逻辑收口到 lib/mainTurnTool.mainTurnToolExecOf（任务面板的
+  // 主对话行共用同一实现，两面口径恒一致）；本处取值不变。
+  const currentToolLabel = useMemo(() => mainTurnToolExecOf(state.items)?.name, [state.items]);
   const { locale, setPref: setLocalePref } = useI18n();
   const t = useT();
 
@@ -2132,6 +2129,14 @@ export default function App() {
   const dockBashJobs = useMemo(
     () => activeTabJobs.filter((job) => job && job.kind === "bash"),
     [activeTabJobs],
+  );
+  // tl1932: 主对话工具执行态——与 Composer 的 currentToolLabel 同一投影函数
+  // （lib/mainTurnTool.mainTurnToolExecOf），items 取面板同源的
+  // visibleRuntimeState（本地 tab 即 state.items，远程 surface 面板自洽）。
+  // 下发给「任务与子代理」面板；undefined（空闲/无运行工具卡）= 行不渲染。
+  const mainTurnToolExec = useMemo(
+    () => mainTurnToolExecOf(visibleRuntimeState.items),
+    [visibleRuntimeState.items],
   );
   const exportLive = liveStore.getSnapshot(activeTabId) ?? state.live;
   // Task 447 capsule: stable wrappers so the panel's reload effects key on
@@ -7541,6 +7546,9 @@ export default function App() {
                     bashJobs={dockBashJobs}
                     onJobOutput={capsuleJobOutput}
                     liveProgressByKey={mergedSubagentLiveProgress}
+                    /* tl1932: 主对话工具执行态（同一投影函数喂 Composer 与本
+                       面板）；undefined = 主对话空闲 → 行不渲染（空闲不占行）。 */
+                    mainTurnTool={mainTurnToolExec}
                   />
                 </Suspense>
               ) : effectiveRightDockMode === "remote" ? (

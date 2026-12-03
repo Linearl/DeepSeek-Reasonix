@@ -3571,6 +3571,10 @@ export const en = {
 "workspace.subagentsTab": "Tasks",
 "workspace.workflowRecent": "Recent workflows",
 "subagentPanel.empty": "No subagents in this session",
+// tl1932: main-conversation tool-execution row (tasks panel; same source the Composer "executing" line reads).
+"subagentPanel.mainTurnName": "Main chat",
+"subagentPanel.mainTurnExecuting": "running: {tool}",
+"subagentPanel.mainTurnElapsed": "elapsed {n}",
 "subagentPanel.emptyGuide": "Subagents appear when the main conversation dispatches subtasks (task, explore, ...): running ones refresh live, ended ones move to the list below and survive a restart; click a row to expand its summary, 20 per page.",
 "subagentPanel.runningEmpty": "No running subagents",
 "subagentPanel.ended": "Ended",

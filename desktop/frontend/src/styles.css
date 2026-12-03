@@ -32230,6 +32230,16 @@ button.statusbar__mcp:focus-visible {
   background: var(--bg-soft);
 }
 
+/* tl1932: 主对话工具执行态行——非交互展示行（无详情、无点击行为），只去掉
+   .subagents-panel__row 的 pointer 光标与 hover 反白，其余复用行样式。 */
+.subagents-panel__row--main-turn {
+  cursor: default;
+}
+
+.subagents-panel__row--main-turn:hover {
+  background: transparent;
+}
+
 .subagents-panel__icon--done { color: var(--ok, var(--fg-dim)); }
 .subagents-panel__icon--failed { color: var(--danger, var(--fg-dim)); }
 .subagents-panel__icon--cancelled { color: var(--fg-faint); }
