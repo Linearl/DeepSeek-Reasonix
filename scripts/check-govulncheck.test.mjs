@@ -493,10 +493,16 @@ test("CVSS v3.1 向量计算与官方标准向量一致", () => {
 
 test("resolveVulnerabilitySeverity：OSV → GitHub Advisory → NVD 级联查询，多源取最高严重度", async () => {
   const mockFetch = async (url) => {
-    if (url.includes("api.osv.dev/v1/vulns/GHSA-low-only")) {
+    // tl1972 (CodeQL js/incomplete-url-substring-sanitization #345)：mock 路由
+    // 从子串匹配改为 URL 解析后的 host + path + 参数精确匹配——子串命中允许
+    // 「host 前后夹带任意内容」，精确路由对 host 相同但 path/参数不同的 URL
+    // 不再误命中，也是查询认得的完整校验形状（同文件 496/499 行为同机制
+    // 未被点名，一并改齐防重挂）。
+    const u = new URL(url);
+    if (u.hostname === "api.osv.dev" && u.pathname === "/v1/vulns/GHSA-low-only") {
       return { ok: true, json: async () => ({ database_specific: { severity: "LOW" } }) };
     }
-    if (url.includes("api.osv.dev/v1/vulns/CVE-2026-88888")) {
+    if (u.hostname === "api.osv.dev" && u.pathname === "/v1/vulns/CVE-2026-88888") {
       return {
         ok: true,
         json: async () => ({
@@ -504,7 +510,7 @@ test("resolveVulnerabilitySeverity：OSV → GitHub Advisory → NVD 级联查�
         }),
       };
     }
-    if (url.includes("services.nvd.nist.gov") && url.includes("CVE-2026-77777")) {
+    if (u.hostname === "services.nvd.nist.gov" && u.pathname === "/rest/json/cves/2.0" && u.searchParams.get("cveId") === "CVE-2026-77777") {
       return {
         ok: true,
         json: async () => ({

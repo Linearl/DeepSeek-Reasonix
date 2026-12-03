@@ -424,7 +424,13 @@ func (a *App) CancelStopForTab(tabID string) error {
 	}
 	slog.Warn("desktop: escalation interface missing; stop fell back to the plain cancel (tl1514 验收③)",
 		"tab_id", tabID,
-		"controller", fmt.Sprintf("%T", ctrl),
+		// tl1972 (CodeQL go/clear-text-logging #344): %T 只输出动态类型名
+		// （fmt 契约，永不打印值），本行可进入日志的只有 tab id、控制器类型
+		// 名与常量；被标记的污点源（config 的 APIKeyEnv 环境变量名、
+		// resolvedAPIKey 键值、远程口令提示模板）存在于控制器对象图内，但
+		// 不解引用就不会进入 %T 输出——查询按「Sprintf 参数污点即输出污点」
+		// 建模，属误报，故行内豁免。
+		"controller", fmt.Sprintf("%T", ctrl), // codeql[go/clear-text-logging] %T prints only the dynamic TYPE name (fmt contract, never values); flagged sources (config APIKeyEnv names / resolvedAPIKey values / remote prompt templates) live inside the controller object graph but cannot reach this output
 		"action", "plain_cancel_no_ladder")
 	ctrl.Cancel()
 	return nil
