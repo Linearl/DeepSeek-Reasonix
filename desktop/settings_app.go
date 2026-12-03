@@ -517,6 +517,10 @@ type SettingsView struct {
 	ExperimentalModelRangesCompact bool `json:"experimentalModelRangesCompact"`
 	ModelRangesFoldWindowMinutes   int  `json:"modelRangesFoldWindowMinutes"`
 	ModelRangesFoldWindowMax       int  `json:"modelRangesFoldWindowMax"`
+	// tl1957: ranges 组卡 5 控件读数补齐——折叠阈值（0=内置默认 50K，
+	// 存储值钳 [20K,100K]）与 veto 提醒拒绝权开关（默认关）。
+	RangesFoldThresholdTokens int  `json:"rangesFoldThresholdTokens"`
+	RangesFoldReminderVeto    bool `json:"rangesFoldReminderVeto"`
 	// tl1901：Task 342 CDP endpoint 开关读数随开关恢复回归（ships off；boot
 	// 条件武装——desktop/cdp_debug_port.go 承载安全姿态，「设置 → 本地服务」
 	// 页承载设置行，experimentalCDPDebugPort）。双视图同载（81/123 教训：
@@ -934,6 +938,9 @@ type DesktopStartupSettingsView struct {
 	ExperimentalModelRangesCompact bool `json:"experimentalModelRangesCompact"`
 	ModelRangesFoldWindowMinutes   int  `json:"modelRangesFoldWindowMinutes"`
 	ModelRangesFoldWindowMax       int  `json:"modelRangesFoldWindowMax"`
+	// tl1957: 与上一个 struct 同字段集（双视图同载，81/123 教训）。
+	RangesFoldThresholdTokens int  `json:"rangesFoldThresholdTokens"`
+	RangesFoldReminderVeto    bool `json:"rangesFoldReminderVeto"`
 	// Task 588: the snippets ride the boot snapshot alongside the gate —
 	// without them applyDesktopPreferences re-filled the composer state with
 	// an empty list on every restart (gate on, entry gone) until a settings
@@ -1816,6 +1823,9 @@ func (a *App) DesktopStartupSettings() (view DesktopStartupSettingsView) {
 		view.ExperimentalModelRangesCompact = cfg.Agent.ExperimentalModelRangesCompact
 		view.ModelRangesFoldWindowMinutes = cfg.Agent.ModelRangesFoldWindowMinutes
 		view.ModelRangesFoldWindowMax = cfg.Agent.ModelRangesFoldWindowMax
+		// tl1957: 阈值 + veto 读数（组卡 5 控件的④⑤）。
+		view.RangesFoldThresholdTokens = cfg.Agent.RangesFoldThresholdTokens
+		view.RangesFoldReminderVeto = cfg.Agent.RangesFoldReminderVeto
 		// Task 385a: lab 回答风格 gate + persisted output_style readback.
 		// tl1901: CDP debug-port switch readback (two-view lesson — omitting
 		// this line pins the Local-server row at 关 even when the endpoint is
@@ -2126,6 +2136,9 @@ func (a *App) Settings() SettingsView {
 		ExperimentalModelRangesCompact: cfg.Agent.ExperimentalModelRangesCompact,
 		ModelRangesFoldWindowMinutes:   cfg.Agent.ModelRangesFoldWindowMinutes,
 		ModelRangesFoldWindowMax:       cfg.Agent.ModelRangesFoldWindowMax,
+		// tl1957: 阈值 + veto 读数（与 view 装配点同字段集）。
+		RangesFoldThresholdTokens: cfg.Agent.RangesFoldThresholdTokens,
+		RangesFoldReminderVeto:    cfg.Agent.RangesFoldReminderVeto,
 		// Task 385a: lab 回答风格 gate + persisted output_style readback.
 		// tl1901: CDP debug-port switch readback rides the same block (ships
 		// off; the Local-server section renders the stored value verbatim).
