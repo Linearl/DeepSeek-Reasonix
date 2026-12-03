@@ -31617,6 +31617,7 @@ button.statusbar__mcp:focus-visible {
 
 .transcript-selection-result-card__body {
   flex: 1 1 auto;
+  min-width: 0;
   min-height: 1.5em;
   overflow-y: auto;
   color: var(--fg);
@@ -31632,6 +31633,65 @@ button.statusbar__mcp:focus-visible {
 
 .transcript-selection-result-card__body[data-state="error"] {
   color: var(--danger);
+}
+
+/* tl1958 (补做 tl1930③): 解释/翻译弹层复用主对话 Markdown 管线时的紧凑排版与防撑破契约。
+   与 CompletionReportCard (tl1905) 同构：关闭块级 content-visibility 避免浮层首次测量
+   高度漂移，并约束长代码块横向内滚而不撑破弹层宽度。 */
+.transcript-selection-result-card__body > .md {
+  min-width: 0;
+  max-width: 100%;
+  color: inherit;
+  font-size: inherit;
+  line-height: inherit;
+  white-space: normal;
+}
+
+.transcript-selection-result-card__body > .md[data-transcript-geometry-pending] {
+  white-space: pre-wrap;
+}
+
+.transcript-selection-result-card__body > .md > * {
+  content-visibility: visible;
+  contain-intrinsic-size: none;
+}
+
+.transcript-selection-result-card__body > .md p,
+.transcript-selection-result-card__body > .md ul,
+.transcript-selection-result-card__body > .md ol {
+  margin: 0 0 6px;
+}
+
+.transcript-selection-result-card__body > .md > :last-child {
+  margin-bottom: 0;
+}
+
+.transcript-selection-result-card__body > .md :where(h1, h2, h3, h4) {
+  margin: 8px 0 4px;
+  font-size: 1em;
+}
+
+.transcript-selection-result-card__body > .md ul,
+.transcript-selection-result-card__body > .md ol {
+  padding-left: 18px;
+}
+
+.transcript-selection-result-card__body > .md li {
+  margin: 1px 0;
+}
+
+.transcript-selection-result-card__body > .md .code-block,
+.transcript-selection-result-card__body > .md .code-block__wrap {
+  min-width: 0;
+  max-width: 100%;
+}
+
+.transcript-selection-result-card__body > .md pre.code {
+  max-width: 100%;
+  max-height: 180px;
+  margin: 6px 0;
+  padding: 8px 10px;
+  overflow-x: auto;
 }
 
 @media (prefers-reduced-motion: reduce) {
