@@ -31,6 +31,28 @@ import (
 // anyway, so the race costs nothing).
 const promotionQuietEpsilon = time.Second
 
+// tl1964 escalation ladder for the deferred promotion — the bounded-retry
+// upgrade over the unbounded per-save-cycle WARN loop (the 20261203 field
+// incident: 30s declined storms for minutes, session frozen on the recovery
+// copy, no user-visible face — a violation of the no-unbounded-wait doctrine):
+//   - promotionEscalateAfterRounds consecutive declined rounds switch the next
+//     attempt onto a fresh timestamped staging name (agent.WithStagingTag):
+//     when a third-party handle parks on the canonical staging target
+//     (antivirus / indexer), a brand-new target name dodges the sharing
+//     violation without touching any byte;
+//   - one more declined (escalated) attempt raises slog.Error plus an
+//     operator notice, and from then on retries open a
+//     promotionEscalatedCooldown during which this entry is skipped silently
+//     — no 30s storm, no repeated prompting inside a cooldown window;
+//   - lock-busy declines (agent.ErrSessionFileLockHeld, a transient in-process
+//     save collision) never count toward the ladder: they have a different
+//     mechanism than third-party handle denial, and counting them would fire
+//     the stall notice for a healthy session.
+const (
+	promotionEscalateAfterRounds = 3
+	promotionEscalatedCooldown   = 10 * time.Minute
+)
+
 // recoveryPromotion is one armed fork promotion. Armed at fork time
 // (armPendingRecoveryPromotion), settled at a later save cycle
 // (applyPendingRecoveryPromotion).
@@ -38,6 +60,14 @@ type recoveryPromotion struct {
 	mainPath string
 	copyPath string
 	forkedAt time.Time
+	// tl1964 escalation ladder, in-memory only: a process restart re-climbs
+	// from zero (third-party handles usually die with the process, and
+	// re-observing the canonical-name rounds is the conservative default).
+	failures int
+	// escalated switches the retry onto timestamped staging names once set.
+	escalated bool
+	// nextAttempt gates escalated retries; zero = attempt every save cycle.
+	nextAttempt time.Time
 }
 
 // armPendingRecoveryPromotion registers the promotion for a freshly created
@@ -102,6 +132,11 @@ func (c *Controller) applyPendingRecoveryPromotion() bool {
 		c.mu.Unlock()
 		return false
 	}
+	// tl1964 冷却闸门：升级后的登记按 promotionEscalatedCooldown 节律重试，
+	// 冷却窗口内静默跳过——保存周期的 30s 节律不再逐轮撞锁刷 WARN。
+	if !pending.nextAttempt.IsZero() && time.Now().Before(pending.nextAttempt) {
+		return false
+	}
 	// 内存转录必须与副本盘上字节逐字稳定才可转正：转正会以副本字节重载会话
 	// （adoptDiskSession），内存里未落盘的内容会在重载中丢失。未稳定就留给
 	// 本次保存先落副本，下个周期再结算。
@@ -126,7 +161,14 @@ func (c *Controller) applyPendingRecoveryPromotion() bool {
 	var archived string
 	promote := func() error {
 		var err error
-		archived, err = agent.PromoteRecoveryBranchToMain(pending.copyPath, pending.mainPath)
+		if pending.escalated {
+			// tl1964 升级轮：换带时间戳后缀的 staging 目标名，绕开停在固定
+			// staging 名上的第三方句柄（20261203 现场的阻塞形态）。
+			archived, err = agent.PromoteRecoveryBranchToMain(pending.copyPath, pending.mainPath,
+				agent.WithStagingTag(time.Now().Format(agent.PromotionStagingTagTimeLayout)))
+		} else {
+			archived, err = agent.PromoteRecoveryBranchToMain(pending.copyPath, pending.mainPath)
+		}
 		return err
 	}
 	var err error
@@ -136,10 +178,52 @@ func (c *Controller) applyPendingRecoveryPromotion() bool {
 		err = promote()
 	}
 	if err != nil {
-		// 锁忙/搬运失败：保留登记，下一保存周期重试。
-		slog.Warn("controller: deferred recovery promotion declined this cycle; staying on the recovery copy",
-			"main", pending.mainPath, "recovery", pending.copyPath, "err", err)
+		// tl1964 阶梯：锁忙（同进程保存相撞的暂态）不计入，照旧 WARN；其余
+		// 失败计入——计满 promotionEscalateAfterRounds 轮后下一轮换时间戳
+		// staging 名；换名轮再失败才 ERROR + 用户可见 notice，并进入冷却
+		// （冷却窗口内静默，节律从 30s 降到 promotionEscalatedCooldown）。
+		if errors.Is(err, agent.ErrSessionFileLockHeld) {
+			slog.Warn("controller: deferred recovery promotion declined this cycle; staying on the recovery copy",
+				"main", pending.mainPath, "recovery", pending.copyPath, "err", err)
+			return false
+		}
+		c.mu.Lock()
+		pending.failures++
+		wasEscalated := pending.escalated
+		if pending.failures >= promotionEscalateAfterRounds && !pending.escalated {
+			// 刚计满：下一轮换名，先不冷却——30s 后即试新名（验收①的
+			// 「换名重试成功」腿要在分钟级给出机会）。
+			pending.escalated = true
+		}
+		if wasEscalated {
+			pending.nextAttempt = time.Now().Add(promotionEscalatedCooldown)
+		}
+		c.mu.Unlock()
+		switch {
+		case wasEscalated:
+			// 换名轮仍失败：源名本身被第三方句柄占住，换名无解——大声升级
+			// 并冷却；每个冷却周期至多此一条 ERROR + notice。
+			slog.Error("controller: recovery promotion declined again on the escalated (timestamped staging) attempt; retrying after the cooldown",
+				"main", pending.mainPath, "recovery", pending.copyPath,
+				"declined_rounds", pending.failures, "cooldown", promotionEscalatedCooldown, "err", err)
+			c.sink.Emit(sessionRecoveryNotice(event.NoticeCodeSessionRecoveryPromotionStalled,
+				"this conversation is still running on its recovery copy; repeated attempts to fold it back into the main file were declined (another program may be holding the files). Retries continue in the background at a low cadence; history is safe"))
+		case pending.failures >= promotionEscalateAfterRounds:
+			slog.Warn("controller: deferred recovery promotion declined this cycle; staying on the recovery copy",
+				"main", pending.mainPath, "recovery", pending.copyPath, "err", err,
+				"declined_rounds", pending.failures, "next", "escalated retry under a timestamped staging name")
+		default:
+			slog.Warn("controller: deferred recovery promotion declined this cycle; staying on the recovery copy",
+				"main", pending.mainPath, "recovery", pending.copyPath, "err", err)
+		}
 		return false
+	}
+	if pending.failures > 0 {
+		// tl1964：换名（或重试）收口成功——留下轮数与形态痕迹，方便对现场
+		// 的第三方句柄来源对时。
+		slog.Warn("controller: recovery promotion succeeded after repeated declines (tl1964 escalation ladder)",
+			"main", pending.mainPath, "recovery", pending.copyPath,
+			"declined_rounds", pending.failures, "escalated_name_in_use", pending.escalated)
 	}
 	// tl1390：链式结算——队列里以本副本为 mainPath 的后继登记重定向到刚
 	// 落定的主路径（copy2→copy1 变 copy2→trueMain），forkedAt 同步重置：
