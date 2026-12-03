@@ -24,14 +24,14 @@ import (
 // The same holds for the entry-derived scalars a rebuild would rebind:
 // pricing, context window, output budget, the high-speed lane, and the
 // billable model ref ride the override struct and are read through the
-// effective* accessors. Protocol-scoped prompt text (the official
-// DeepSeek-V4-Pro persona, baked into the session's system prompt) has no
-// override seam — hosts gate that boundary themselves and keep their
-// build+swap fallback for it.
+// effective* accessors. tl1963: the old persona prompt-text caveat is gone —
+// the official DeepSeek-V4-Pro persona layer was removed and the system
+// prompt carries no per-model branch, so the override serves exactly the
+// prompt a rebuild would derive.
 //
-// Targets the resolver cannot resolve, resolver-less hosts, and recovery-
-// forked sessions still decline here and the caller keeps its build+swap
-// fallback, which re-derives every surface exactly as before.
+// Targets the resolver cannot resolve and resolver-less hosts still decline
+// here and the caller keeps its build+swap fallback, which re-derives every
+// surface exactly as before.
 
 // ModelOverrideExtras carries the entry-derived scalars a rebuild would
 // rebind alongside the provider (task 602). Zero fields keep the
@@ -108,17 +108,32 @@ func (a *Agent) setSessionModelOverride(ref string, extras ModelOverrideExtras, 
 		a.sessionModel.Store((*sessionModelOverride)(nil))
 		return true
 	}
-	// A recovery-forked session keeps its reanchor semantics on the rebuild
-	// path (forked file sealed, in-memory history anchored to a fresh branch):
-	// an override that skips the rebuild would leave the forked file in active
-	// use. Defer such sessions to the caller's fallback — same guard, and same
-	// rationale, as the effort override.
+	// tl1967: a recovery-forked session no longer declines the per-request
+	// model override — the tl1660 effort analysis carries over verbatim now
+	// that tl1963 removed the last per-model prompt branch:
+	//   1. The override only swaps the wire destination (a fully constructed
+	//      provider from the boot resolver) and the entry-derived scalars; it
+	//      never touches the session file, the branch identity, or the
+	//      transcript, so there is nothing for the reanchor semantics to
+	//      conflict with.
+	//   2. On a settled recovery copy the rebuild's "reanchor" is a no-op
+	//      (tl1660 log evidence: zero session moves, warm cache on the same
+	//      path) — the build+swap fallback this guard used to force paid
+	//      4-20s per switch (desktop.log 20261202-03) for nothing.
+	//   3. The recovery copy is already in active use after its resume —
+	//      every turn saves to it — so "the forked file stays in use"
+	//      describes the normal state, not something the override worsens.
+	//   4. The override survives a later conflict fork: sessionModel lives on
+	//      the Agent, and recovery swaps the Session object, not the Agent.
+	// The rebuild path itself keeps its task-1301 semantics untouched (a
+	// snapshot conflict still forks and re-anchors there); declining is just
+	// no longer forced by model switches.
 	if path := strings.TrimSpace(a.sess.path); path != "" {
 		if meta, ok, err := LoadBranchMeta(path); err == nil && ok && meta.Recovered {
-			// Task 148: name why the fast path declined — documented fallback
-			// cause, mirroring the effort override's recovery-fork line.
-			slog.Info("agent: model override declined", "reason", "recovery-fork", "ref", ref)
-			return false
+			// tl1967: leave a trace on the fast path instead of the old decline
+			// line, so a recovery-copy switch is still attributable in the logs
+			// (paired against the desktop's fast-per-request line).
+			slog.Info("agent: model override accepted on recovery fork", "ref", ref, "path", "fast-per-request")
 		}
 	}
 	if a.svc.modelResolver == nil {

@@ -353,12 +353,13 @@ func (a *App) SetModelForTab(tabID, name string) (retErr error) {
 	}
 	// tl1389 (the task-1301 effort seam carried to the model side): reaching
 	// this point = both fast paths declined (no controller, or the agent-side
-	// arm refused — tl1967 also lifted the recovery-fork decline) and this
-	// call will hold for the full runtime rebuild — seconds on large
-	// sessions, which reads as a frozen composer. Tell the frontend now so
-	// the model name shows its "applying" transition; the settle push below
-	// and runtime:rebuilt clear it. Fast paths never emit, so normal sessions
-	// keep their instant behavior.
+	// arm refused: resolver-not-wired / resolve-failed / effort-not-in-
+	// vocabulary — tl1967 also lifted the recovery-fork decline) and this call
+	// will hold for the full runtime rebuild — seconds on large sessions,
+	// which reads as a frozen composer. Tell the frontend now so the model
+	// name shows its "applying" transition; the settle push below and
+	// runtime:rebuilt clear it. Fast paths never emit, so normal sessions keep
+	// their instant behavior.
 	a.notifyTabModelApplying(tab)
 	prevPath := a.sessionPathForSettingsRebuild(tab)
 	if a.controllerForTab(tab) == nil && prevPath != "" {
@@ -456,7 +457,7 @@ func (a *App) SetModelForTab(tabID, name string) (retErr error) {
 
 // Task 148 per-request fast path (mirrors the task-334 effort seam in
 // SetEffortForTab): a same-provider target arms a session-scoped model
-// override on the running controller, so the next request carries the new model with no runtime rebuild. Task 602 lifts the same-provider restriction: every destination-scoped surface (protocol shaping, wire, pricing, window scalars, controller identity) follows the override, so cross-provider targets take this path too. An active turn is no longer a rejection reason — the in-flight request stays frozen and the override lands from the next request freeze — tl1963 removed the persona-boundary crossing decline — the build+swap path below keeps its active-work guard for everything that still declines here (no controller, recovery-forked sessions, or an agent-side arm refusal).
+// override on the running controller, so the next request carries the new model with no runtime rebuild. Task 602 lifts the same-provider restriction: every destination-scoped surface (protocol shaping, wire, pricing, window scalars, controller identity) follows the override, so cross-provider targets take this path too. An active turn is no longer a rejection reason — the in-flight request stays frozen and the override lands from the next request freeze — tl1963 removed the persona-boundary crossing and tl1967 the recovery-fork decline (the tl1660 four-axis analysis carries to the model seam: the override touches no session file or branch identity) — the build+swap path below keeps its active-work guard for everything that still declines here (no controller, or an agent-side arm refusal).
 // tryModelSessionOverride performs the override attempt described above and
 // reports whether the switch was handled without a rebuild. Callers hold
 // runtimeRebuildMu and tab.turnStartMu. switchStarted is the entry clock of

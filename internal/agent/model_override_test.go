@@ -144,7 +144,14 @@ func TestSetSessionModelOverrideWithoutResolverSeam(t *testing.T) {
 	}
 }
 
-func TestSetSessionModelOverrideRecoveryForkDeclined(t *testing.T) {
+// TestSetSessionModelOverrideAcceptedOnRecoveryFork pins the tl1967
+// relaxation of the old recovery-fork decline: a model override on a settled
+// recovery copy arms the per-request destination instead of forcing the
+// 4-20s build+swap rebuild (desktop.log 20261202-03). The override touches no
+// session file / branch identity / transcript, so the reanchor semantics have
+// nothing to conflict with (tl1660's four-axis analysis, carried to the model
+// seam). If the recovery-fork guard ever returns, case (a) reds.
+func TestSetSessionModelOverrideAcceptedOnRecoveryFork(t *testing.T) {
 	resolver := &fakeModelResolver{providers: map[string]provider.Provider{
 		"fake/a": &namedFakeProvider{name: "fake"},
 	}}
@@ -154,11 +161,48 @@ func TestSetSessionModelOverrideRecoveryForkDeclined(t *testing.T) {
 		t.Fatalf("save branch meta: %v", err)
 	}
 	a.sess.path = path
-	if a.SetSessionModelOverride("fake/a", ModelOverrideExtras{}) {
-		t.Fatal("recovery-forked session accepted a model override; reanchor semantics live on the rebuild path")
+
+	// (a) A recovery copy with a wired resolver takes the fast path.
+	if !a.SetSessionModelOverride("fake/a", ModelOverrideExtras{}) {
+		t.Fatal("recovery-forked session declined a resolvable model override; the tl1967 guard must stay gone")
 	}
-	if got := a.providerForRequest(); got == nil {
-		t.Fatal("destination lost")
+	if got := a.sessionModelOverrideRef(); got != "fake/a" {
+		t.Fatalf("override ref = %q, want fake/a (the destination must arm)", got)
+	}
+	if dest := a.providerForRequest(); dest != provider.Provider(resolver.providers["fake/a"]) {
+		t.Fatal("providerForRequest did not follow the armed destination")
+	}
+
+	// (b) Clearing still succeeds on a recovery copy.
+	if !a.SetSessionModelOverride("", ModelOverrideExtras{}) {
+		t.Fatal("clearing the override must always succeed")
+	}
+	if got := a.sessionModelOverrideRef(); got != "" {
+		t.Fatalf("override ref after clear = %q, want empty", got)
+	}
+
+	// (c) A recovery copy without a resolver seam still declines — the
+	// relaxation must not bypass the resolver gate.
+	b := New(&fakeProvider{}, nil, NewSession("s"), Options{}, event.Discard)
+	bpath := filepath.Join(t.TempDir(), "session.json")
+	if err := SaveBranchMeta(bpath, BranchMeta{ID: BranchID(bpath), Recovered: true}); err != nil {
+		t.Fatalf("save branch meta: %v", err)
+	}
+	b.sess.path = bpath
+	if b.SetSessionModelOverride("fake/a", ModelOverrideExtras{}) {
+		t.Fatal("resolver-less host accepted an override on a recovery copy")
+	}
+	if got := b.sessionModelOverrideRef(); got != "" {
+		t.Fatalf("override ref = %q, want empty after the resolver-gate decline", got)
+	}
+
+	// (d) A resolve failure on a recovery copy still declines.
+	resolver.err = fmt.Errorf("catalog unavailable")
+	if a.SetSessionModelOverride("fake/a", ModelOverrideExtras{}) {
+		t.Fatal("resolve failure accepted on a recovery copy")
+	}
+	if got := a.sessionModelOverrideRef(); got != "" {
+		t.Fatalf("override ref = %q, want empty after the failed resolve", got)
 	}
 }
 
