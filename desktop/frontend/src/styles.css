@@ -11556,6 +11556,13 @@ button.statusbar__mcp:focus-visible {
   font-variant-numeric: tabular-nums;
   line-height: 1;
 }
+.capsule__tps {
+  font-size: var(--font-status, 11px);
+  font-variant-numeric: tabular-nums;
+  color: var(--fg-dim);
+  line-height: 1;
+  white-space: nowrap;
+}
 .capsule-panel {
   width: min(340px, calc(100vw - 16px));
   padding: 8px;

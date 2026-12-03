@@ -1,6 +1,6 @@
 import { searchOutputMetadata } from "../lib/searchSources";
 import { labFlagEnabled } from "../lib/labFlags";
-import { memo, useCallback, useEffect, useRef, useState, type ReactNode } from "react";
+import { memo, useCallback, useContext, useEffect, useRef, useState, type ReactNode } from "react";
 import { Suspense, lazy } from "react";
 import { ChevronRight, Compass } from "lucide-react";
 import { CodeViewer } from "./CodeViewer";
@@ -46,7 +46,14 @@ function MCPAppCardLazy({
 }
 import { useCollapseAnimation } from "../lib/useCollapseAnimation";
 import { isBatchedReadOnlyTool, isTerminalSubagentPhase, type Item, type SubagentPhase } from "../lib/useController";
-import { formatSubagentTps, resolveSubagentLiveStream } from "../lib/subagentLiveStream";
+import {
+  findMatchingJobTps,
+  formatSubagentTps,
+  lookupSubagentLiveProgress,
+  resolveSubagentLiveStream,
+  resolveSubagentTps,
+} from "../lib/subagentLiveStream";
+import { SubagentLiveContext } from "./LiveStreamContext";
 import type { Translator } from "../lib/i18n";
 import { ReadOnlyBatch } from "./ReadOnlyBatch";
 import { useWorkProcessPresentation } from "../lib/sessionExperience";
@@ -66,7 +73,7 @@ function commandLanguage(shell: string | undefined, name: string): string | unde
 
 // tl1947: run_skill is separated out into its own SkillActivationRow visual
 // identity rather than sharing subagent card chrome.
-const SUBAGENT_TOOLS = new Set(["task", "explore", "research", "review", "security_review"]);
+const SUBAGENT_TOOLS = new Set(["task", "read_only_task", "parallel_tasks", "fleet", "explore", "research", "review", "security_review"]);
 
 function subagentPhaseLabel(t: Translator, phase: SubagentPhase): string {
   switch (phase) {
@@ -256,8 +263,21 @@ export const ToolCard = memo(function ToolCard({ item, subcalls, tabId, displayN
 
   // One 1s ticker per live card feeds both the sub-agent chip and the plain
   // running-elapsed label; terminal cards show the final duration instead.
-  const sp = item.subagentProgress;
-  const ticking = sp ? !isTerminalSubagentPhase(sp.phase) : item.status === "running" && item.startedAt !== undefined && !askPending;
+  // tl1928 live4: resolve live SubagentProgress and background JobView.tps from
+  // the shared SubagentLiveContext SSOT so ToolCard, SubagentsDockPanel, and
+  // CapsulePanel always observe the same live deltas and TPS (even across
+  // turn_done or history hydration).
+  const subagentCtx = useContext(SubagentLiveContext);
+  const itemRef = item.subagentProgress?.ref ?? item.subagentOutcome?.[0];
+  const sp = lookupSubagentLiveProgress(
+    subagentCtx?.liveProgress,
+    { ref: itemRef, callId: item.id, itemId: item.id },
+    item.subagentProgress,
+  );
+  const matchingJobTps = findMatchingJobTps(subagentCtx?.activeJobs, { callId: item.id });
+  const cardRunning = item.status === "running"
+    || (Boolean(sp) && !isTerminalSubagentPhase(sp!.phase) && sp !== item.subagentProgress);
+  const ticking = sp ? !isTerminalSubagentPhase(sp.phase) : cardRunning && item.startedAt !== undefined && !askPending;
   const [nowTick, setNowTick] = useState(() => Date.now());
   useEffect(() => {
     if (!ticking) return;
@@ -272,17 +292,20 @@ export const ToolCard = memo(function ToolCard({ item, subcalls, tabId, displayN
           const ms = sp.durationMs ?? item.durationMs ?? 0;
           return `${label} · ${t("subagent.phase.elapsed", { n: formatDurationLabel(Math.max(0, Math.round(ms / 1000)), t) })}`;
         }
-        const tpsLabel = formatSubagentTps(sp.tokensPerSec, labFlagEnabled("subagentTps"));
+        const resolvedTps = resolveSubagentTps(sp, matchingJobTps, true);
+        const tpsLabel = formatSubagentTps(resolvedTps, labFlagEnabled("subagentTps"));
         return `${label} · ${t("subagent.phase.elapsed", { n: formatDurationLabel(Math.max(0, Math.round((nowTick - sp.startedAt) / 1000)), t) })} · ${t("subagent.activity.ago", { n: formatRelativeAgeLabel(Math.max(0, Math.round((nowTick - sp.lastActivityAt) / 1000)), t) })}` +
           // TPS heartbeat (#9521): shown only while output is flowing; a zero
           // rate during tool phases is normal and must not read as "stalled".
           // Task 265: the readout itself is behind the lab flag.
           (tpsLabel ? ` · ${tpsLabel}` : "");
       })()
-    : "";
+    : (matchingJobTps !== undefined && labFlagEnabled("subagentTps")
+        ? `${subagentPhaseLabel(t, "running")} · ${formatSubagentTps(matchingJobTps, true)}`
+        : "");
   const presentation = useWorkProcessPresentation();
   const subagentLive = sp
-    ? resolveSubagentLiveStream([], sp, item.status === "running", `tool-${item.id}`)
+    ? resolveSubagentLiveStream([], sp, cardRunning, `tool-${item.id}`)
     : undefined;
 
   // All tools default to collapsed. Sub-agent tools open while running so the
@@ -290,9 +313,12 @@ export const ToolCard = memo(function ToolCard({ item, subcalls, tabId, displayN
   // stays open for the same owner lifecycle instead of collapsing between the
   // reasoning and response/tool phases.
   const subagentReasoningRunning = sp?.phase === "reasoning";
-  const subagentActive = Boolean(sp) && item.status === "running";
+  const subagentActive = Boolean(sp) && cardRunning;
   const liveFollow = presentation.showWhileRunning;
-  const defaultOpen = resolveToolCardDefaultOpen(item, nested.length, presentation);
+  const effectiveOpenItem = sp && sp !== item.subagentProgress
+    ? { ...item, subagentProgress: sp, status: cardRunning ? ("running" as const) : item.status }
+    : item;
+  const defaultOpen = resolveToolCardDefaultOpen(effectiveOpenItem, nested.length, presentation);
   const [userOpen, setUserOpen] = useState<boolean | null>(null);
   const open = userOpen ?? defaultOpen;
   const openRef = useRef(open);
@@ -546,7 +572,7 @@ export const ToolCard = memo(function ToolCard({ item, subcalls, tabId, displayN
           <Suspense fallback={null}>
             <SubagentPreview
               progress={sp}
-              running={item.status === "running"}
+              running={cardRunning}
               liveStream={subagentLive}
               showReasoning={showSubagentReasoning}
               reasoningOpen={subagentReasoningOpen}

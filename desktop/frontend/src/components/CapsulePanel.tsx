@@ -41,9 +41,11 @@ import { labFlagEnabled } from "../lib/labFlags";
 import { historyMessagesToItems, isTerminalSubagentPhase } from "../lib/useController";
 import {
   appendSubagentLiveItem,
+  findMatchingJobTps,
   formatSubagentTps,
   lookupSubagentLiveProgress,
   resolveSubagentLiveStream,
+  resolveSubagentTps,
   subagentLivePreviewTail,
   type SubagentLiveProgressMap,
 } from "../lib/subagentLiveStream";
@@ -151,6 +153,7 @@ export function mergeCapsuleWork(
         label: subagent.description || subagent.name || subagent.ref,
         status: "running",
         startedAt: subagent.startedAt,
+        parentToolCallId: subagent.parentToolCallId,
       },
       tabId: subagent.tabId,
       origin: subagent.tabId ? (subagent.title || unknownOriginLabel) : "",
@@ -506,7 +509,11 @@ export function CapsuleIndicator({
     && !ended.some((view) => view.ref === selected.ref)
     && !(selectedLiveProgress && isTerminalSubagentPhase(selectedLiveProgress.phase)),
   );
-  const selectedTpsValue = selectedRunning ? selectedLiveProgress?.tokensPerSec : undefined;
+  const runningJobs = useMemo(() => runningEntries.map((entry) => entry.job), [runningEntries]);
+  const selectedJobTps = selected
+    ? findMatchingJobTps(runningJobs, { callId: selected.parentToolCallId })
+    : undefined;
+  const selectedTpsValue = resolveSubagentTps(selectedLiveProgress, selectedJobTps, selectedRunning);
   const selectedTpsLabel = selectedRunning ? formatSubagentTps(selectedTpsValue, labFlagEnabled("subagentTps")) : "";
 
   const openEnded = (view: SubagentArtifactView, allowLive = false) => {
@@ -624,7 +631,7 @@ export function CapsuleIndicator({
                 itemId: entry.job.id,
               })
             : undefined;
-          const tpsValue = icon === "agent" ? (liveProg?.tokensPerSec ?? entry.job.tps) : undefined;
+          const tpsValue = icon === "agent" ? resolveSubagentTps(liveProg, entry.job.tps, true) : undefined;
           const tpsLabel = icon === "agent" ? formatSubagentTps(tpsValue, labFlagEnabled("subagentTps")) : "";
           const livePreview = icon === "agent" ? subagentLivePreviewTail(liveProg, true, 160) : "";
           return (
@@ -782,7 +789,8 @@ export function CapsuleIndicator({
     const phaseLabel = liveRunning && liveProg?.phase
       ? t(`subagent.phase.${liveProg.phase}` as DictKey)
       : t("subagent.phase.running");
-    const tpsValue = liveRunning ? liveProg?.tokensPerSec : undefined;
+    const matchedJobTps = findMatchingJobTps(runningJobs, { callId: view.parentToolCallId });
+    const tpsValue = resolveSubagentTps(liveProg, matchedJobTps, liveRunning);
     const tpsLabel = liveRunning ? formatSubagentTps(tpsValue, labFlagEnabled("subagentTps")) : "";
     const livePreview = subagentLivePreviewTail(liveProg, liveRunning, 160);
     return (
@@ -878,6 +886,62 @@ export function CapsuleIndicator({
     [detailItems, detailLiveStreamId, detailLiveReasoningComplete],
   );
   const hasDetailContent = displayDetailItems.length > 0;
+  // tl1928 live4: aggregate active sub-agent TPS onto the composer capsule
+  // trigger button itself using the same wire SubagentProgress + 1s JobView.tps
+  // SSOT, deduplicated across runningEntries, runningArtifacts, and
+  // subagentProgress so one streaming sub-agent is never double-counted.
+  const triggerTpsValue = useMemo(() => {
+    if (!hasRunning) return 0;
+    let total = 0;
+    const seenProgress = new Set<object>();
+    const seenKeys = new Set<string>();
+    const noteKey = (k: string | undefined) => {
+      if (k) seenKeys.add(k);
+    };
+    for (const entry of groups.agents) {
+      const isSub = entry.job.kind === "subagent";
+      const liveProg = lookupSubagentLiveProgress(subagentProgress, {
+        ref: isSub ? entry.job.id : undefined,
+        callId: entry.job.parentToolCallId,
+        itemId: entry.job.id,
+      });
+      if (liveProg) {
+        if (seenProgress.has(liveProg)) continue;
+        seenProgress.add(liveProg);
+        noteKey(liveProg.ref);
+      }
+      noteKey(entry.job.id);
+      noteKey(entry.job.parentToolCallId);
+      const tps = resolveSubagentTps(liveProg, entry.job.tps, true);
+      if (tps) total += tps;
+    }
+    for (const view of runningArtifacts) {
+      if (seenKeys.has(view.ref) || (view.parentToolCallId && seenKeys.has(view.parentToolCallId))) continue;
+      const liveProg = lookupSubagentLiveProgress(subagentProgress, {
+        ref: view.ref,
+        callId: view.parentToolCallId,
+      });
+      if (liveProg) {
+        if (seenProgress.has(liveProg)) continue;
+        seenProgress.add(liveProg);
+      }
+      noteKey(view.ref);
+      noteKey(view.parentToolCallId);
+      const liveRunning = !liveProg || !isTerminalSubagentPhase(liveProg.phase);
+      const tps = resolveSubagentTps(liveProg, undefined, liveRunning);
+      if (tps) total += tps;
+    }
+    if (total === 0 && subagentProgress) {
+      for (const prog of Object.values(subagentProgress)) {
+        if (!prog || seenProgress.has(prog)) continue;
+        seenProgress.add(prog);
+        const tps = resolveSubagentTps(prog, undefined, true);
+        if (tps) total += tps;
+      }
+    }
+    return total;
+  }, [hasRunning, groups.agents, runningArtifacts, subagentProgress]);
+  const triggerTpsLabel = hasRunning ? formatSubagentTps(triggerTpsValue, labFlagEnabled("subagentTps")) : "";
 
   return (
     <span className="capsule" data-capsule-count={runningCount} data-capsule-ended-count={ended.length}>
@@ -898,6 +962,11 @@ export function CapsuleIndicator({
         {hasRunning && (
           <span className="capsule__badge" data-capsule-badge="running">
             {runningCount}
+          </span>
+        )}
+        {hasRunning && triggerTpsLabel && (
+          <span className="capsule__tps" data-capsule-trigger-tps={String(Math.round(triggerTpsValue))}>
+            {triggerTpsLabel}
           </span>
         )}
       </button>

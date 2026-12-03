@@ -82,7 +82,9 @@ import { transcriptSelectionStore } from "../lib/transcriptSelectionStore";
 import { recordFrontendDiagnostic } from "../lib/frontendDiagnosticBridge";
 import { beginSurfaceFrame, completeSurfaceFrame } from "../lib/sessionMonitor";
 import { InvocationMetadataContext } from "./Message";
-import { LiveStreamContext } from "./LiveStreamContext";
+import { LiveStreamContext, SubagentLiveContext } from "./LiveStreamContext";
+import type { SubagentLiveProgressMap } from "../lib/subagentLiveStream";
+import type { JobView } from "../lib/types";
 import { MarkdownImageTabContext, MarkdownImageViewerContext } from "./MarkdownImageContext";
 import { TranscriptLayoutIntentProvider, TranscriptScrollWriteProvider } from "./TranscriptLayoutIntentContext";
 import { TranscriptRowRendererProvider } from "./TranscriptRowRendererContext";
@@ -112,6 +114,8 @@ export type TranscriptProps = {
   items: Item[];
   live?: LiveStream;
   liveStore?: ControllerLiveStore;
+  subagentLiveProgress?: SubagentLiveProgressMap;
+  activeJobs?: readonly JobView[];
   tabId?: string;
   geometrySessionKey?: string;
   footerHeight?: number;
@@ -161,7 +165,7 @@ export type TranscriptProps = {
 
 export function Transcript(props: TranscriptProps) {
   const {
-    items, live: liveProp, liveStore, tabId, geometrySessionKey, footerHeight = 0,
+    items, live: liveProp, liveStore, subagentLiveProgress, activeJobs, tabId, geometrySessionKey, footerHeight = 0,
     onPrompt, onDeliveryContinue, onAcceptDelivery, onOpenChanges, onOpenVerification, onConsolidateRecovery,
     onViewVersions, onEditPrompt, onResendPrompt, onRewind, checkpoints = EMPTY_CHECKPOINTS, actionPending = false,
     rewindDisabled = false, running = false, questionNavigator = true,
@@ -178,6 +182,10 @@ export function Transcript(props: TranscriptProps) {
   const subscribeLive = useCallback((listener: () => void) => liveStore?.subscribe(tabId, listener) ?? (() => {}), [liveStore, tabId]);
   const getLiveSnapshot = useCallback(() => liveStore?.getSnapshot(tabId) ?? liveProp, [liveProp, liveStore, tabId]);
   const live = useSyncExternalStore(subscribeLive, getLiveSnapshot, getLiveSnapshot);
+  const subagentLiveContext = useMemo(
+    () => (subagentLiveProgress || (activeJobs && activeJobs.length > 0) ? { liveProgress: subagentLiveProgress, activeJobs } : undefined),
+    [subagentLiveProgress, activeJobs],
+  );
   const resolvedSessionKey = geometrySessionKey || `tab:${tabId ?? "preview"}`;
   const surfaceKey = `${resolvedSessionKey}:${revealSignal}`;
   const entranceRef = useTranscriptEntranceAnimation<HTMLDivElement>(tabId, revealSignal, items);
@@ -808,6 +816,7 @@ export function Transcript(props: TranscriptProps) {
               : <Welcome onPrompt={onPrompt} variant={welcomeVariant} />}
           </div>
         ) : (
+          <SubagentLiveContext.Provider value={subagentLiveContext}>
           <LiveStreamContext.Provider value={live}>
             <div
               ref={setScroller}
@@ -851,6 +860,7 @@ export function Transcript(props: TranscriptProps) {
               />
             </div>
           </LiveStreamContext.Provider>
+          </SubagentLiveContext.Provider>
         )}
         {!empty && showQuestionNav && <Suspense fallback={null}><TranscriptQuestionNavigator ref={questionNavigatorRef} kernel={transcriptKernel}
           requestOlder={requestOlder} loadingOlderHistory={loadingOlderHistory} loadedByTurn={loadedByTurn}

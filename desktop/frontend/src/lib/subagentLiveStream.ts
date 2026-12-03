@@ -10,6 +10,7 @@
 // rendering as the main conversation while preventing duplicate bubbles once
 // autosave lands the committed turn on disk.
 
+import type { BackgroundRuntimeView, JobView } from "./types";
 import type { Item, LiveStream, SubagentProgress } from "./useController";
 
 export function isTerminalSubagentPhase(phase: string | undefined): boolean {
@@ -138,6 +139,70 @@ export function lookupSubagentLiveProgress(
   if (!fallback) return matched;
   if (matched === fallback) return fallback;
   return matched.lastActivityAt >= fallback.lastActivityAt ? matched : fallback;
+}
+
+/**
+ * Single source of truth for resolving a running sub-agent's live TPS across
+ * all three UI surfaces (ToolCard/ProcessFoldHeader, SubagentsDockPanel, and
+ * Composer CapsuleIndicator). Prefers the wire `SubagentProgress.tokensPerSec`
+ * heartbeat and falls back to the fresh 1s-polled background `JobView.tps`
+ * when wire status heartbeats have not landed yet or after history rehydration.
+ * Terminal / non-running sub-agents never report a live rate.
+ */
+export function resolveSubagentTps(
+  progress: SubagentProgress | undefined,
+  fallbackJobTps?: number,
+  running = true,
+): number | undefined {
+  if (!running || (progress && isTerminalSubagentPhase(progress.phase))) {
+    return undefined;
+  }
+  if (typeof progress?.tokensPerSec === "number" && Number.isFinite(progress.tokensPerSec) && progress.tokensPerSec > 0) {
+    return progress.tokensPerSec;
+  }
+  if (typeof fallbackJobTps === "number" && Number.isFinite(fallbackJobTps) && fallbackJobTps > 0) {
+    return fallbackJobTps;
+  }
+  return undefined;
+}
+
+/**
+ * Merges the active tab's 1s-polled `BackgroundRuntimes` job list with the
+ * event-driven `state.jobs` snapshot so every surface (ToolCard, right dock
+ * panel, composer capsule) reads fresh live `job.tps` values without waiting
+ * for a `turn_done` or `notice` event.
+ */
+export function mergeActiveTabJobs(
+  stateJobs: readonly JobView[] | undefined,
+  runtimes: readonly BackgroundRuntimeView[] | undefined,
+  activeTabId: string | undefined,
+): readonly JobView[] {
+  const fallback = stateJobs ?? [];
+  if (!activeTabId || !runtimes || runtimes.length === 0) return fallback;
+  const runtime = runtimes.find((entry) => entry.tabId === activeTabId);
+  if (!runtime || runtime.jobs.length === 0) return fallback;
+  return runtime.jobs;
+}
+
+/**
+ * Finds the matching running non-bash background job's live TPS by dispatch
+ * `callId` (`JobView.parentToolCallId`) or `jobId`.
+ */
+export function findMatchingJobTps(
+  jobs: readonly JobView[] | undefined,
+  keys: { callId?: string; jobId?: string },
+): number | undefined {
+  if (!jobs || jobs.length === 0) return undefined;
+  for (const job of jobs) {
+    if (!job || job.kind === "bash") continue;
+    const matched =
+      (keys.callId && job.parentToolCallId === keys.callId)
+      || (keys.jobId && job.id === keys.jobId);
+    if (matched && typeof job.tps === "number" && Number.isFinite(job.tps) && job.tps > 0) {
+      return job.tps;
+    }
+  }
+  return undefined;
 }
 
 /**
