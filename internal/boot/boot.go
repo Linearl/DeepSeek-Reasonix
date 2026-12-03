@@ -46,6 +46,7 @@ import (
 	"reasonix/internal/imageinput"
 	"reasonix/internal/installsource"
 	"reasonix/internal/instruction"
+	"reasonix/internal/iostate"
 	"reasonix/internal/jobs"
 	"reasonix/internal/lsp"
 	"reasonix/internal/mcplaunch"
@@ -3735,6 +3736,9 @@ func boundedNearestGitRoot(start string) (string, bool) {
 	case res := <-ch:
 		return res.root, res.ok
 	case <-timer.C:
+		// tl1986（tl1977 候拍板 Q① 拍板口径）：超时事件挂 iostate 计数，随
+		// 下一进程 boot summary 的 prev_io_* 带出。WARN 行为与回退语义零改动。
+		iostate.NoteGitRootTimeout()
 		slog.Warn("boot: git-root walk from working directory timed out; using working directory (network drive offline?)",
 			"start", start, "budget", gitRootWalkBudget.String())
 		return "", false

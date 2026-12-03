@@ -1,11 +1,12 @@
 // Package iostate keeps the process-wide aggregate counters of IO slow-state
-// events (canonical path resolution timeouts, session save-path lock waits)
-// and persists them so the NEXT process can attribute "the previous run died
-// inside an IO storm" without re-deriving it from scattered WARN lines
-// (tl1977 steer②: crash 前最后状态留痕).
+// events (canonical path resolution timeouts, session save-path lock waits,
+// git-root walk timeouts) and persists them so the NEXT process can attribute
+// "the previous run died inside an IO storm" without re-deriving it from
+// scattered WARN lines (tl1977 steer②: crash 前最后状态留痕).
 //
-// Why a dedicated package: the two event sites live in internal/sandbox
-// (canonical.go) and internal/agent (save.go) — packages that internal/config
+// Why a dedicated package: the event sites live in internal/sandbox
+// (canonical.go), internal/agent (save.go), internal/boot (git-root walk) and
+// internal/workspacelease (git-root walk) — packages that internal/config
 // already depends on (config/write_access.go imports sandbox), so a state
 // sink that imports config would cycle. The state-file path is therefore
 // injected by each binary's main from config.MemoryUserDir()
@@ -46,11 +47,16 @@ const schemaVersion = 1
 // persistMinInterval bounds the write rate of this sink (see package comment).
 const persistMinInterval = 2 * time.Second
 
-// Snapshot is the counter triple the boot summary surfaces as prev_io_* attrs.
+// Snapshot is the counter set the boot summary surfaces as prev_io_* attrs.
 type Snapshot struct {
 	CanonicalTimeouts int64 `json:"canonicalTimeouts"`
 	LockWaits         int64 `json:"lockWaits"`
 	LockWaitMaxMs     int64 `json:"lockWaitMaxMs"`
+	// GitRootTimeouts counts the task-460 bounded .git walk timeouts (boot
+	// startup walk + workspace-lease identity walk — the same event type on
+	// both sites: network drive offline / dead share). tl1986: 接入 tl1977
+	// 候拍板 Q① 拍板的那一项。
+	GitRootTimeouts int64 `json:"gitRootTimeouts"`
 }
 
 // diskState is the persisted shape (Snapshot + provenance).
@@ -64,6 +70,7 @@ var (
 	canonicalTimeouts atomic.Int64
 	lockWaits         atomic.Int64
 	lockWaitMaxMs     atomic.Int64
+	gitRootTimeouts   atomic.Int64
 	lastEventAt       atomic.Value // string, RFC3339
 
 	// statePath is injected by each binary's main (package comment: the
@@ -94,6 +101,15 @@ func NoteCanonicalTimeout() {
 	touchAndMaybePersist()
 }
 
+// NoteGitRootTimeout counts one bounded .git walk that hit its budget. Both
+// emitters (boot startup root discovery, workspace-lease identity resolution)
+// report the same event type — the log lines' own words: network drive
+// offline. tl1986 接入；既有两挂点（canonical 超时/保存锁等待）不受影响。
+func NoteGitRootTimeout() {
+	gitRootTimeouts.Add(1)
+	touchAndMaybePersist()
+}
+
 // NoteLockWait counts one session save-path lock wait above the warn
 // threshold (including the budget-exceeded declines — the worst waits).
 func NoteLockWait(waited time.Duration) {
@@ -115,6 +131,7 @@ func CurrentSnapshot() Snapshot {
 		CanonicalTimeouts: canonicalTimeouts.Load(),
 		LockWaits:         lockWaits.Load(),
 		LockWaitMaxMs:     lockWaitMaxMs.Load(),
+		GitRootTimeouts:   gitRootTimeouts.Load(),
 	}
 }
 

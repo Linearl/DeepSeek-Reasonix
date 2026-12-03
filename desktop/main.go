@@ -155,8 +155,9 @@ func main() {
 	}
 	// tl1977 steer②: IO slow-state sink under the applied home. The boot
 	// summary consumes it (read + reset) and surfaces the previous run's
-	// canonical-timeout / lock-wait aggregate as prev_io_* attrs — after an
-	// IO-storm crash the next boot names the storm in its summary line.
+	// canonical-timeout / lock-wait / git-root-timeout aggregate as prev_io_*
+	// attrs — after an IO-storm crash the next boot names the storm in its
+	// summary line.
 	iostate.SetStatePath(filepath.Join(config.MemoryUserDir(), "diagnostics", "io-slow-state.json"))
 	// Rolling file logging first: every later goroutine, http.Server, and
 	// slog line lands in logs\desktop\desktop.log instead of a console the

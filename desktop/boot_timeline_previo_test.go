@@ -12,13 +12,13 @@ import (
 // 全部纯收集器/注入断言，不碰启动路径（对齐 startup_metrics_test.go 惯例）。
 
 // prevIOSinkBody is the sink shape internal/iostate writes (schemaVersion 1).
-const prevIOSinkBody = `{"schemaVersion":1,"canonicalTimeouts":3,"lockWaits":2,"lockWaitMaxMs":1500,"lastEventAt":"2026-12-03T09:39:39Z"}`
+const prevIOSinkBody = `{"schemaVersion":1,"canonicalTimeouts":3,"lockWaits":2,"lockWaitMaxMs":1500,"gitRootTimeouts":1,"lastEventAt":"2026-12-03T09:39:39Z"}`
 
 // TestBootSummaryAttrsCarryPrevIO：有前一运行计数时，汇总 attrs 必须带齐
-// prev_io_* 三键（slog 行与落盘行共用本渲染，单一来源）。
+// prev_io_* 四键（tl1986 起 +git_root；slog 行与落盘行共用本渲染，单一来源）。
 func TestBootSummaryAttrsCarryPrevIO(t *testing.T) {
 	obs := replaceBootTimeline(t)
-	obs.prevIO = iostate.Snapshot{CanonicalTimeouts: 3, LockWaits: 2, LockWaitMaxMs: 1500}
+	obs.prevIO = iostate.Snapshot{CanonicalTimeouts: 3, LockWaits: 2, LockWaitMaxMs: 1500, GitRootTimeouts: 1}
 
 	obs.mu.Lock()
 	defer obs.mu.Unlock()
@@ -32,9 +32,12 @@ func TestBootSummaryAttrsCarryPrevIO(t *testing.T) {
 	if got := kv["prev_io_lock_wait_max_ms"]; got != int64(1500) {
 		t.Fatalf("prev_io_lock_wait_max_ms = %v, want 1500", got)
 	}
+	if got := kv["prev_io_git_root_timeouts"]; got != int64(1) {
+		t.Fatalf("prev_io_git_root_timeouts = %v, want 1 (tl1986)", got)
+	}
 }
 
-// TestBootSummaryAttrsQuietPrevIOAbsent：零值（无事件/无 sink）时三键必须缺席
+// TestBootSummaryAttrsQuietPrevIOAbsent：零值（无事件/无 sink）时四键必须缺席
 // ——安静启动的汇总行与基线逐字节一致。
 func TestBootSummaryAttrsQuietPrevIOAbsent(t *testing.T) {
 	obs := replaceBootTimeline(t)
@@ -42,7 +45,7 @@ func TestBootSummaryAttrsQuietPrevIOAbsent(t *testing.T) {
 	obs.mu.Lock()
 	defer obs.mu.Unlock()
 	kv := kvMap(bootSummaryAttrsLocked(obs))
-	for _, key := range []string{"prev_io_canonical_timeouts", "prev_io_lock_waits", "prev_io_lock_wait_max_ms"} {
+	for _, key := range []string{"prev_io_canonical_timeouts", "prev_io_lock_waits", "prev_io_lock_wait_max_ms", "prev_io_git_root_timeouts"} {
 		if _, ok := kv[key]; ok {
 			t.Fatalf("key %q must be absent when the previous run had no events", key)
 		}
@@ -70,7 +73,7 @@ func TestBootTimelineEmitSummaryConsumesPrevIO(t *testing.T) {
 	obs.mu.Lock()
 	prevIO := obs.prevIO
 	obs.mu.Unlock()
-	if prevIO != (iostate.Snapshot{CanonicalTimeouts: 3, LockWaits: 2, LockWaitMaxMs: 1500}) {
+	if prevIO != (iostate.Snapshot{CanonicalTimeouts: 3, LockWaits: 2, LockWaitMaxMs: 1500, GitRootTimeouts: 1}) {
 		t.Fatalf("emit consumed wrong prevIO: %+v", prevIO)
 	}
 	if _, err := os.Stat(path); !os.IsNotExist(err) {

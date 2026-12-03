@@ -31,6 +31,8 @@ package agent
 // 当前树逐条重定位，字段与语义全部未变，仅刷新行号，disposition 全部维持原判。
 // 20261203（包137）：tl1977 往 save.go 顶部加 import（iostate）致 projectionPending
 // 行号 45→46 漂移 1 项；按 Struct.field 重定位，语义未变仅刷新行号，disposition 维持原判。
+// 20261203（包137 tl1986）：往 boot.go 顶部加 import（iostate）致 CleanupPendingReconciler
+// 行号 204→205 漂移 1 项；按 Struct.field 重定位，语义未变仅刷新行号，disposition 维持原判。
 const (
 	dispDurableAtWrite     = "durable-at-write"
 	dispShutdownFlush      = "shutdown-flush"
@@ -265,7 +267,7 @@ var pendingStateManifest = []pendingStateEntry{
 	{"internal\\agent\\agent.go:1999", "Options.RetryQueueMax", dispPersistedElsewhere, "配置数值，非内存待落盘态"},
 	{"internal\\agent\\agent.go:610", "Agent.retryQueueMax", dispPersistedElsewhere, "配置数值，非内存待落盘态"},
 	{"internal\\appidentity\\identity_windows.go:124", "persistFileVTable.IsDirty", dispPersistedElsewhere, "COM vtable 方法，非状态字段"},
-	{"internal\\boot\\boot.go:204", "Options.CleanupPendingReconciler", dispPersistedElsewhere, "配置"},
+	{"internal\\boot\\boot.go:205", "Options.CleanupPendingReconciler", dispPersistedElsewhere, "配置"},
 	{"internal\\boot\\doctor_runtime.go:18", "RuntimeDoctorReport.DrainingGens", dispPersistedElsewhere, "诊断投影"},
 	{"internal\\bot\\desktop.go:19", "DesktopSessionInfo.PendingPrompt", dispPersistedElsewhere, "投影"},
 	{"internal\\bot\\desktop.go:24", "DesktopSessionInfo.Pending", dispPersistedElsewhere, "投影"},
