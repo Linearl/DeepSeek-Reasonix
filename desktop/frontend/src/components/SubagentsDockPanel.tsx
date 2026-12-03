@@ -41,6 +41,7 @@ import {
   appendSubagentLiveItem,
   formatSubagentTps,
   resolveSubagentLiveStream,
+  resolveSubagentTps,
   type SubagentLiveProgressMap,
 } from "../lib/subagentLiveStream";
 import { subjectOf } from "../lib/tools";
@@ -410,7 +411,7 @@ const DirectoryRow = memo(function DirectoryRow({
   const durationSeconds = entryDurationSeconds(entry, now);
   const startedClock = entryStartedClock(entry);
   const ref = entry.ref;
-  const tpsValue = entry.running ? (progress?.tokensPerSec ?? entry.tps) : undefined;
+  const tpsValue = resolveSubagentTps(progress, entry.tps, entry.running);
   const tpsLabel = entry.running ? formatSubagentTps(tpsValue, labFlagEnabled("subagentTps")) : "";
   const rowLiveStream = useMemo(
     () => (open && entry.running ? resolveSubagentLiveStream([], progress, entry.running, `dock-row-${entry.item.id}`) : undefined),
@@ -749,7 +750,7 @@ function SubagentDetailView({
   const durationSeconds = entryDurationSeconds(entry);
   const startedClock = entryStartedClock(entry);
   const ref = entry.ref;
-  const detailTpsValue = entry.running ? (progress?.tokensPerSec ?? entry.tps) : undefined;
+  const detailTpsValue = resolveSubagentTps(progress, entry.tps, entry.running);
   const detailTpsLabel = entry.running ? formatSubagentTps(detailTpsValue, labFlagEnabled("subagentTps")) : "";
   // 任务440 (as amended by tl1202, then tl1537): entries with a persisted ref
   // read through the bridge. tl1202 made running entries skip the read because
@@ -1188,11 +1189,12 @@ export function SubagentsDockPanel({
   // tl1426（需求①）：详情驱动宽态的来源标识——App 据此走 1:1 宽度分支；
   // 文件面板的 wide 上报不置位，两个宽态族互不串扰。
   const setSubagentsDetailWideActive = useLayoutStore((s) => s.setSubagentsDetailWideActive);
-  // Task 507 plan A: the open detail's item id. Component state only — never
-  // persisted, so a restart lands back on the list (语义诚实: the preview
-  // content itself is memory-only).
-  const [selectedId, setSelectedId] = useState<string | null>(null);
-  // tl1548: 打开的后台命令输出详情（job 本体）。与 selectedId 互斥——详情面
+  // Task 507 plan A: the open detail's canonical identity (id / ref / callId).
+  // Tracking all three keys keeps the open detail view mounted across row
+  // identity upgrades (registry:job:* -> persisted:<ref> -> transcript card)
+  // during mid-run 2s ListSubagentsByParent polls (tl1928 live4).
+  const [selectedTarget, setSelectedTarget] = useState<{ id: string; ref?: string; callId?: string } | null>(null);
+  // tl1548: 打开的后台命令输出详情（job 本体）。与 selectedTarget 互斥——详情面
   // 同屏只有一张（子代理转录 or bash 输出），与胶囊 bashDetail/selected 的
   // 互斥规则同款。
   const [bashDetail, setBashDetail] = useState<JobView | null>(null);
@@ -1202,9 +1204,9 @@ export function SubagentsDockPanel({
   // tl1548: 子代理行选中入口统一走这里——清掉可能开着的 bash 输出详情，
   // 保证详情面互斥。未注入 bash 数据时 setBashDetail(null) 是幂等空操作，
   // 既有行行为不变。
-  const openSubagent = useCallback((id: string) => {
+  const openSubagent = useCallback((entry: SubagentDirectoryEntry) => {
     setBashDetail(null);
-    setSelectedId(id);
+    setSelectedTarget({ id: entry.item.id, ref: entry.ref, callId: entry.callId });
   }, []);
   // tl1426（需求②③）：split 列表列固定宽（默认 200，不再随面板百分比拉伸）+
   // 拖拽分隔条调整（ResizableDrawer 同款：拖动经 CSS 变量实时生效，松手/
@@ -1440,7 +1442,7 @@ export function SubagentsDockPanel({
               data-subagents-bash-job={job.id}
               aria-label={`${t("composer.bashOutputOpen")} ${job.detail || job.label || job.id}`}
               onClick={() => {
-                setSelectedId(null);
+                setSelectedTarget(null);
                 setBashDetail(job);
               }}
             >
@@ -1472,9 +1474,15 @@ export function SubagentsDockPanel({
   ) : null;
   // tl1548: 空态判定计入后台命令段——只有 bash 在跑时面板不再误读「暂无子代理」。
   const empty = running.length === 0 && ended.length === 0 && !hasWorkflowRows && !recentSection && !hasBashRows;
-  const selected = selectedId
-    ? running.find((entry) => entry.item.id === selectedId)
-      ?? ended.find((entry) => entry.item.id === selectedId)
+  const matchesSelected = (entry: SubagentDirectoryEntry): boolean => {
+    if (!selectedTarget) return false;
+    if (entry.item.id === selectedTarget.id) return true;
+    if (selectedTarget.ref && entry.ref === selectedTarget.ref) return true;
+    if (selectedTarget.callId && (entry.callId === selectedTarget.callId || entry.item.id === selectedTarget.callId)) return true;
+    return false;
+  };
+  const selected = selectedTarget
+    ? running.find(matchesSelected) ?? ended.find(matchesSelected)
     : undefined;
   // tl1109 方案 E: 有打开的子代理内容 ⇒ 抬宽边栏；卸载/取消选中 ⇒ 回落。
   // tl1548: bash 输出详情是同一张「打开的内容面」，纳入同一抬宽判据
@@ -1556,15 +1564,15 @@ export function SubagentsDockPanel({
                 {workflowViews.map((view) => (
                   <WorkflowRunRow key={`wf:${view.runId}`} view={view} now={wallNow} onOpen={onOpenWorkflowRun}>
                     {workflowChildren.byRun.get(view.runId)?.map((entry) => (
-                      <DirectoryRow key={entry.item.id} entry={entry} nested onSelect={() => openSubagent(entry.item.id)} onTerminate={onTerminateSubagent} now={wallNow} onContinue={continueBridge} />
+                      <DirectoryRow key={entry.callId || entry.ref || entry.item.id} entry={entry} nested onSelect={() => openSubagent(entry)} onTerminate={onTerminateSubagent} now={wallNow} onContinue={continueBridge} />
                     ))}
                   </WorkflowRunRow>
                 ))}
                 {workflowChildren.topLevel.map((entry) => (
                   <DirectoryRow
-                    key={entry.item.id}
+                    key={entry.callId || entry.ref || entry.item.id}
                     entry={entry}
-                    onSelect={() => openSubagent(entry.item.id)}
+                    onSelect={() => openSubagent(entry)}
                     onTerminate={onTerminateSubagent}
                     now={wallNow}
                     onContinue={continueBridge}
@@ -1584,7 +1592,7 @@ export function SubagentsDockPanel({
             ) : (
               <ul className="subagents-panel__list">
                 {visibleEnded.map((entry) => (
-                  <DirectoryRow key={entry.item.id} entry={entry} onSelect={() => openSubagent(entry.item.id)} />
+                  <DirectoryRow key={entry.item.id} entry={entry} onSelect={() => openSubagent(entry)} />
                 ))}
               </ul>
             )}
@@ -1627,9 +1635,9 @@ export function SubagentsDockPanel({
           </div>
         ) : selected ? (
           <SubagentDetailView
-            key={selected.item.id}
+            key={selected.callId || selected.ref || selected.item.id}
             entry={selected}
-            onBack={() => setSelectedId(null)}
+            onBack={() => setSelectedTarget(null)}
             sessionPath={sessionPath}
             onReadSubagent={onReadSubagent}
             onSendMessage={onSendMessage}
@@ -1662,10 +1670,10 @@ export function SubagentsDockPanel({
               <WorkflowRunRow key={`wf:${view.runId}`} view={view} now={wallNow} onOpen={onOpenWorkflowRun}>
                 {workflowChildren.byRun.get(view.runId)?.map((entry) => (
                   <DirectoryRow
-                    key={entry.item.id}
+                    key={entry.callId || entry.ref || entry.item.id}
                     entry={entry}
                     nested
-                    onSelect={detailEnabled ? () => openSubagent(entry.item.id) : undefined}
+                    onSelect={detailEnabled ? () => openSubagent(entry) : undefined}
                     onTerminate={onTerminateSubagent}
                     now={wallNow}
                     onContinue={continueBridge}
@@ -1676,9 +1684,9 @@ export function SubagentsDockPanel({
             ))}
             {workflowChildren.topLevel.map((entry) => (
               <DirectoryRow
-                key={entry.item.id}
+                key={entry.callId || entry.ref || entry.item.id}
                 entry={entry}
-                onSelect={detailEnabled ? () => openSubagent(entry.item.id) : undefined}
+                onSelect={detailEnabled ? () => openSubagent(entry) : undefined}
                 onTerminate={onTerminateSubagent}
                 now={wallNow}
                 onContinue={continueBridge}
@@ -1702,7 +1710,7 @@ export function SubagentsDockPanel({
               <DirectoryRow
                 key={entry.item.id}
                 entry={entry}
-                onSelect={detailEnabled ? () => openSubagent(entry.item.id) : undefined}
+                onSelect={detailEnabled ? () => openSubagent(entry) : undefined}
               />
             ))}
           </ul>

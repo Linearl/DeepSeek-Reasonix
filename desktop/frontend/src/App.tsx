@@ -61,7 +61,7 @@ import {
 import { loadHiddenDockTabs, onHiddenDockTabsChange, type DockTabId } from "./lib/dockTabs";
 import { buildSubagentDirectory, registryRunningEntries, subagentsTabLabel } from "./lib/subagentDirectory";
 import type { SubagentDirectoryEntry } from "./lib/subagentDirectory";
-import { lookupSubagentLiveProgress } from "./lib/subagentLiveStream";
+import { lookupSubagentLiveProgress, mergeActiveTabJobs } from "./lib/subagentLiveStream";
 import { subjectOf } from "./lib/tools";
 
 // tl1664: the replay tab title — the same chain the dock rows use (dispatch
@@ -2084,22 +2084,29 @@ export default function App() {
     () => buildSubagentDirectory(visibleRuntimeState.items),
     [visibleRuntimeState.items],
   );
+  // tl1928 live4: merge the active tab's 1s-polled BackgroundRuntimes jobs with
+  // event-driven state.jobs so ToolCard/ProcessFoldHeader, SubagentsDockPanel,
+  // and Composer CapsuleIndicator all consume the same fresh live JobView.tps.
+  const activeTabJobs = useMemo(
+    () => mergeActiveTabJobs(state.jobs, backgroundRuntimes, activeTabId),
+    [state.jobs, backgroundRuntimes, activeTabId],
+  );
   // tl1387: the dock panel's second running source — the same backend
   // registries the capsule merges (mergeCapsuleWork contract): the active
   // controller's background sub-agent jobs plus the process-local foreground
   // registry rows bound to this tab. Projected per render; the panel merges
   // them under the transcript projection (transcript entries win).
   const registryRunning = useMemo(
-    () => registryRunningEntries({ jobs: state.jobs, foreground: foregroundSubagents }, activeTabId ?? ""),
-    [state.jobs, foregroundSubagents, activeTabId],
+    () => registryRunningEntries({ jobs: activeTabJobs, foreground: foregroundSubagents }, activeTabId ?? ""),
+    [activeTabJobs, foregroundSubagents, activeTabId],
   );
   // tl1548: 右栏后台命令区数据源——同一 jobs 快照按 kind==="bash" 过滤。
   // bash 不进上面的 registryRunning 子代理投影（subagentDirectory
   // .registryRunningEntries 显式排除），两通道分界：子代理行走转录/liveTools，
   // bash 行走输出快照读。输出桥复用 tl1479 的 capsuleJobOutput。
   const dockBashJobs = useMemo(
-    () => (state.jobs ?? []).filter((job) => job && job.kind === "bash"),
-    [state.jobs],
+    () => activeTabJobs.filter((job) => job && job.kind === "bash"),
+    [activeTabJobs],
   );
   const exportLive = liveStore.getSnapshot(activeTabId) ?? state.live;
   // Task 447 capsule: stable wrappers so the panel's reload effects key on
@@ -6695,6 +6702,8 @@ export default function App() {
                       items={unfiledVisibleItems}
                       live={runtimeTransitioning ? undefined : state.live}
                       liveStore={liveStore}
+                      subagentLiveProgress={visibleRuntimeState.subagentLiveProgress}
+                      activeJobs={activeTabJobs}
                       tabId={visibleTranscriptTabId}
                       geometrySessionKey={visibleTranscriptGeometryKey}
                       footerHeight={footerHeight}
@@ -7080,7 +7089,7 @@ export default function App() {
               videoInputEnabled={state.meta?.videoInputEnabled === true}
               imageUnderstandingEnabled={state.meta?.visionFallbackEnabled === true}
               attachmentInputEnabled={!remoteSurfaceActive} pinnedFiles={state.meta?.pinnedFiles}
-              capsuleJobs={state.jobs}
+              capsuleJobs={activeTabJobs}
               // prettier-ignore
               capsuleRuntimes={backgroundRuntimes.filter((runtime) => runtime.tabId !== activeTabId) /* 任务 440：面板列出全部运行中工作；当前 tab 的 runtime 条目由 capsuleJobs（当前控制器快照）代表，不过滤会同 id 双行 */}
               // 任务 557：前台同步子代理是第三路运行中数据源；当前 tab 的条目折成

@@ -91,13 +91,15 @@ const {
 const { ToolCard } = await import("../components/ToolCard");
 const { ProcessFoldHeader } = await import("../components/ProcessFoldHeader");
 const { SubagentsDockPanel, setDockLivePollMsForTests } = await import("../components/SubagentsDockPanel");
-const { CapsuleIndicator, setCapsuleLivePollMsForTests } = await import("../components/CapsulePanel");
+const { CapsuleIndicator, mergeCapsuleWork, setCapsuleLivePollMsForTests } = await import("../components/CapsulePanel");
+const { SubagentLiveContext } = await import("../components/LiveStreamContext");
+const { mergeActiveTabJobs } = await import("../lib/subagentLiveStream");
 const { LocaleProvider } = await import("../lib/i18n");
 const { createRoot } = await import("react-dom/client");
 const { act } = await import("react");
 
 import type { Item, State } from "../lib/useController";
-import type { HistoryMessage, SubagentArtifactView, WireEvent } from "../lib/types";
+import type { BackgroundRuntimeView, HistoryMessage, JobView, SubagentArtifactView, WireEvent } from "../lib/types";
 import type { SegmentModel } from "../lib/transcriptRows";
 
 type ToolItem = Extract<Item, { kind: "tool" }>;
@@ -574,10 +576,311 @@ process.stdout.write("\n4. Static dual-fail wiring guards (all 3 surfaces)\n");
   const controllerSrc = read("../lib/useController.ts");
 
   ok(controllerSrc.includes("subagentLiveProgress?: Record<string, SubagentProgress>") && controllerSrc.includes("recordSubagentLiveProgress"), "guard 0: useController maintains tab-level subagentLiveProgress map");
-  ok(toolCardSrc.includes("resolveSubagentLiveStream") && toolCardSrc.includes("formatSubagentTps"), "guard ①a: ToolCard wired to subagentLiveStream & formatSubagentTps");
-  ok(foldHeaderSrc.includes("subagentLivePreviewTail") && foldHeaderSrc.includes("formatSubagentTps"), "guard ①b: ProcessFoldHeader wired to subagentLivePreviewTail & formatSubagentTps");
-  ok(appSrc.includes("liveProgressByKey={visibleRuntimeState.subagentLiveProgress}") && dockSrc.includes("enrichRunningSubagentsWithLiveProgress"), "guard ②: App -> SubagentsDockPanel wired with liveProgressByKey & enrichment");
-  ok(appSrc.includes("capsuleSubagentProgress={visibleRuntimeState.subagentLiveProgress}") && composerSrc.includes("subagentProgress={capsuleSubagentProgress}") && capsuleSrc.includes("resolveSubagentLiveStream"), "guard ③: App -> Composer -> CapsuleIndicator wired with subagentProgress & resolveSubagentLiveStream");
+  ok(controllerSrc.includes("isActiveBackgroundSubagentTool") && controllerSrc.includes("reattachLiveSubagentProgress"), "guard 0b: useController preserves background subagent cards across turn_done/runtime_status/history");
+  ok(toolCardSrc.includes("resolveSubagentLiveStream") && toolCardSrc.includes("formatSubagentTps") && toolCardSrc.includes("SubagentLiveContext"), "guard ①a: ToolCard wired to subagentLiveStream, formatSubagentTps & SubagentLiveContext");
+  ok(foldHeaderSrc.includes("subagentLivePreviewTail") && foldHeaderSrc.includes("formatSubagentTps") && foldHeaderSrc.includes("SubagentLiveContext"), "guard ①b: ProcessFoldHeader wired to subagentLivePreviewTail, formatSubagentTps & SubagentLiveContext");
+  ok(appSrc.includes("liveProgressByKey={visibleRuntimeState.subagentLiveProgress}") && appSrc.includes("mergeActiveTabJobs") && dockSrc.includes("enrichRunningSubagentsWithLiveProgress"), "guard ②: App -> SubagentsDockPanel wired with activeTabJobs, liveProgressByKey & enrichment");
+  ok(appSrc.includes("capsuleJobs={activeTabJobs}") && appSrc.includes("capsuleSubagentProgress={visibleRuntimeState.subagentLiveProgress}") && composerSrc.includes("subagentProgress={capsuleSubagentProgress}") && capsuleSrc.includes("data-capsule-trigger-tps"), "guard ③: App -> Composer -> CapsuleIndicator wired with activeTabJobs, subagentProgress & trigger TPS");
+}
+
+// ---------------------------------------------------------------------------
+// 5. tl1928 live4: Real user view surfaces — background task survival across
+//    turn_done/runtime_status/history_rebase + monotonic DOM growth counts +
+//    Capsule trigger TPS + Dock identity-upgrade stability + dual-fail proofs
+// ---------------------------------------------------------------------------
+process.stdout.write("\n5. tl1928 live4: Background task survival, DOM incremental growth & dual-fail proofs\n");
+{
+  applyLabFlags({ subagentTps: true });
+  hydrateSessionExperience("standard");
+
+  // Helper that checks strict multi-step incremental DOM text growth (fails on 1-shot dump).
+  function countStrictDomGrowthSteps(lengths: readonly number[]): number {
+    let steps = 0;
+    let prev = 0;
+    for (const len of lengths) {
+      if (len > prev) {
+        steps += 1;
+        prev = len;
+      }
+    }
+    return steps;
+  }
+
+  // 5A. Background subagent card survives tool_result -> turn_done -> runtime_status -> history_rebase.
+  let bgState = dispatch(initialState, [
+    { kind: "turn_started", turnId: "t-bg-1" },
+    { kind: "tool_dispatch", tool: { id: "bg-call-1", name: "task", args: '{"description":"后台长文写作","run_in_background":true}', readOnly: false } },
+    { kind: "tool_progress", tool: { id: "bg-call-1", name: SUBAGENT_PROGRESS_STATUS, output: "queued", readOnly: false, subagentRef: "sa_bg_1" } },
+    { kind: "tool_result", tool: { id: "bg-call-1", name: "task", output: 'Started background task "job-bg-1" (后台长文写作).', readOnly: false } },
+    { kind: "turn_done", turnId: "t-bg-1", status: "completed" },
+  ]);
+  eq(toolById(bgState, "bg-call-1").status, "running", "live4 5A: background task card stays status=running across turn_done");
+
+  bgState = reducer(bgState, {
+    type: "backend_status",
+    running: false,
+    pendingPrompt: false,
+    backgroundJobs: 1,
+    cancellable: false,
+    turnId: "",
+    turnStatus: "completed",
+    turnEventSeq: 10,
+  });
+  eq(toolById(bgState, "bg-call-1").status, "running", "live4 5A: background task card stays status=running across idle backend_status");
+
+  // History rebase replaces items with a persisted "done" card lacking subagentProgress.
+  const hydratedDoneCard: ToolItem = {
+    kind: "tool",
+    id: "bg-call-1",
+    name: "task",
+    args: '{"description":"后台长文写作","run_in_background":true}',
+    readOnly: false,
+    status: "done",
+    output: 'Started background task "job-bg-1" (后台长文写作).',
+  };
+  bgState = reducer(bgState, {
+    type: "history_rebase",
+    items: [hydratedDoneCard],
+    startTurn: 0,
+    totalTurns: 1,
+    hasOlder: false,
+    revision: 2,
+    digest: "d2",
+  });
+  eq(toolById(bgState, "bg-call-1").status, "running", "live4 5A: history_rebase re-attaches live status=running for active background task");
+  eq(toolById(bgState, "bg-call-1").subagentProgress?.ref, "sa_bg_1", "live4 5A: history_rebase preserves live subagentProgress ref");
+
+  // 5B. Surface ① DOM incremental render count + live TPS updates (12 -> 18 -> 24 tok/s) on ToolCard.
+  const hostTool = document.createElement("div");
+  document.body.appendChild(hostTool);
+  const rootTool = createRoot(hostTool);
+
+  const renderToolWithContext = async (
+    item: ToolItem,
+    liveProgress: State["subagentLiveProgress"],
+    activeJobs?: readonly JobView[],
+  ) => {
+    await act(async () => {
+      rootTool.render(
+        createElement(
+          LocaleProvider,
+          null,
+          createElement(
+            SubagentLiveContext.Provider,
+            { value: liveProgress || activeJobs ? { liveProgress, activeJobs } : undefined },
+            createElement(ToolCard, { item }),
+          ),
+        ),
+      );
+    });
+  };
+
+  const tpsSeries = [12, 12, 18, 18, 24, 24];
+  const toolDomLengths: number[] = [];
+  const toolDomChips: string[] = [];
+  for (let i = 0; i < LONG_STREAM_CHUNKS.length; i += 1) {
+    bgState = dispatch(bgState, [
+      { kind: "tool_progress", tool: { id: "bg-call-1", name: SUBAGENT_PROGRESS_STATUS, output: "responding", readOnly: false, tokensPerSec: tpsSeries[i], subagentRef: "sa_bg_1" } },
+      { kind: "tool_progress", tool: { id: "bg-call-1", name: SUBAGENT_PROGRESS_TEXT, output: LONG_STREAM_CHUNKS[i], readOnly: false, subagentRef: "sa_bg_1" } },
+    ]);
+    await renderToolWithContext(toolById(bgState, "bg-call-1"), bgState.subagentLiveProgress);
+    if (i === 0) {
+      await waitFor(() => Boolean(hostTool.querySelector('[data-subagent-live-text="true"] pre')));
+    }
+    const text = hostTool.querySelector('[data-subagent-live-text="true"] pre')?.textContent ?? "";
+    const chip = hostTool.querySelector(".tool__subagent-chip")?.textContent ?? "";
+    toolDomLengths.push(text.length);
+    toolDomChips.push(chip);
+  }
+  const toolGrowthSteps = countStrictDomGrowthSteps(toolDomLengths);
+  eq(toolGrowthSteps, LONG_STREAM_CHUNKS.length, `live4 ① ToolCard DOM text grew incrementally in ${toolGrowthSteps} distinct renders (lengths=${toolDomLengths.join(",")})`);
+  ok(toolDomChips[0].includes("~12 tok/s"), `live4 ① ToolCard DOM chip reads ~12 tok/s at step 1 (got=${JSON.stringify(toolDomChips[0])})`);
+  ok(toolDomChips[2].includes("~18 tok/s"), `live4 ① ToolCard DOM chip updates to ~18 tok/s at step 3 (got=${JSON.stringify(toolDomChips[2])})`);
+  ok(toolDomChips[5].includes("~24 tok/s"), `live4 ① ToolCard DOM chip updates to ~24 tok/s at step 6 (got=${JSON.stringify(toolDomChips[5])})`);
+
+  // Fallback SSOT: even a stale ToolItem without item.subagentProgress gets live TPS from SubagentLiveContext activeJobs!
+  const activeJobBg: JobView = {
+    id: "job-bg-1",
+    kind: "task",
+    label: "后台长文写作",
+    status: "running",
+    startedAt: Date.now() - 5_000,
+    tps: 15,
+    parentToolCallId: "bg-call-1",
+  };
+  await renderToolWithContext(hydratedDoneCard, undefined, [activeJobBg]);
+  ok((hostTool.querySelector(".tool__subagent-chip")?.textContent ?? "").includes("~15 tok/s"), "live4 ① ToolCard reads fallback JobView ~15 tok/s via SubagentLiveContext when item.subagentProgress is absent");
+
+  // Dual-fail ①b: detaching SubagentLiveContext from that hydrated card immediately removes chip and live preview!
+  await renderToolWithContext(hydratedDoneCard, undefined, undefined);
+  eq(hostTool.querySelector(".tool__subagent-chip"), null, "live4 ① dual-fail: detaching SubagentLiveContext drops TPS chip on hydrated card");
+  eq(hostTool.querySelector('[data-subagent-live-text="true"]'), null, "live4 ① dual-fail: detaching SubagentLiveContext drops live stream on hydrated card");
+
+  // Dual-fail ①c: proving our incremental growth detector turns RED if a 1-shot batch collapses all 6 deltas!
+  const oneShotLengths = [0, 0, 0, 0, 0, FULL_LONG_TEXT.length];
+  eq(countStrictDomGrowthSteps(oneShotLengths) < LONG_STREAM_CHUNKS.length, true, `live4 ① dual-fail: 1-shot batch yields ${countStrictDomGrowthSteps(oneShotLengths)} step (< ${LONG_STREAM_CHUNKS.length}), catching non-streaming regression`);
+
+  // Terminal settlement clears status to done and hides tok/s on ToolCard.
+  bgState = dispatch(bgState, [
+    { kind: "tool_progress", tool: { id: "bg-call-1", name: SUBAGENT_PROGRESS_STATUS, output: "completed", durationMs: 6000, readOnly: false, subagentRef: "sa_bg_1" } },
+  ]);
+  eq(toolById(bgState, "bg-call-1").status, "done", "live4 ① terminal progress settles background task card to status=done");
+  await renderToolWithContext(toolById(bgState, "bg-call-1"), bgState.subagentLiveProgress);
+  ok(!(hostTool.querySelector(".tool__subagent-chip")?.textContent ?? "").includes("tok/s"), "live4 ① terminal ToolCard hides tok/s");
+
+  await act(async () => rootTool.unmount());
+  hostTool.remove();
+
+  // 5C. mergeActiveTabJobs SSOT: prefers 1s-polled BackgroundRuntimes over stale state.jobs (tps=0).
+  const staleJobs: JobView[] = [{ id: "job-bg-1", kind: "task", label: "后台长文写作", status: "running", startedAt: 1000, tps: 0, parentToolCallId: "bg-call-1" }];
+  const freshRuntimes: BackgroundRuntimeView[] = [{
+    tabId: "tab-active",
+    title: "当前会话",
+    detached: false,
+    running: false,
+    pendingPrompt: false,
+    jobs: [{ id: "job-bg-1", kind: "task", label: "后台长文写作", status: "running", startedAt: 1000, tps: 12, parentToolCallId: "bg-call-1" }],
+  }];
+  const mergedJobs = mergeActiveTabJobs(staleJobs, freshRuntimes, "tab-active");
+  eq(mergedJobs[0]?.tps, 12, "live4 SSOT: mergeActiveTabJobs supplies fresh 1s BackgroundRuntimes tps=12 over stale state.jobs tps=0");
+
+  // 5D. Surface ② (SubagentsDockPanel): identity upgrade (registry:job:* -> persisted:<ref>) keeps detail mounted & streams incrementally!
+  setDockLivePollMsForTests(50_000);
+  const hostDock = document.createElement("div");
+  document.body.appendChild(hostDock);
+  const rootDock = createRoot(hostDock);
+  let dockLive = dispatch(initialState, [
+    { kind: "tool_progress", tool: { id: "bg-dock-1", name: SUBAGENT_PROGRESS_STATUS, output: "responding", readOnly: false, tokensPerSec: 12, subagentRef: "sa_dock_up" } },
+    { kind: "tool_progress", tool: { id: "bg-dock-1", name: SUBAGENT_PROGRESS_TEXT, output: LONG_STREAM_CHUNKS[0], readOnly: false, subagentRef: "sa_dock_up" } },
+  ]);
+  const dockReg = registryRunningEntries({
+    jobs: [{ id: "job-dock-1", kind: "task", label: "升级测试子代理", status: "running", startedAt: Date.now() - 3_000, tps: 12, parentToolCallId: "bg-dock-1" }],
+  }, "tab-active");
+  let persistedList: SubagentArtifactView[] = [];
+  const renderDock = async (liveState: State) => {
+    await act(async () => {
+      rootDock.render(createElement(LocaleProvider, null, createElement(SubagentsDockPanel, {
+        directory: { running: [], ended: [] },
+        registryRunning: dockReg,
+        liveProgressByKey: liveState.subagentLiveProgress,
+        detailEnabled: true,
+        sessionPath: "C:/session.jsonl",
+        onListPersisted: async () => persistedList,
+        onReadSubagent: async () => { throw new Error("subagent transcript has not been saved yet"); },
+      })));
+    });
+  };
+  await renderDock(dockLive);
+  // Open registry:job:job-dock-1 in split detail view.
+  await act(async () => {
+    hostDock.querySelector<HTMLButtonElement>(".subagents-panel__row")?.click();
+  });
+  ok(await waitFor(() => (hostDock.querySelector(".subagents-panel__detailview")?.textContent ?? "").includes("【第一段·背景盘点】")), "live4 ② Dock split detail opens on registry:job row and renders chunk 1");
+  ok((hostDock.querySelector("[data-subagent-detail-tps]")?.textContent ?? "").includes("~12 tok/s"), "live4 ② Dock split detail displays live ~12 tok/s");
+
+  // Simulate 2s poll discovering persisted:sa_dock_up (same callId -> dedupes away registry:job:job-dock-1).
+  persistedList = [{
+    ref: "sa_dock_up",
+    createdAt: Date.now() - 3_000,
+    updatedAt: Date.now() - 500,
+    status: "running",
+    kind: "task",
+    name: "task",
+    description: "升级测试子代理",
+    parentToolCallId: "bg-dock-1",
+    hasTranscript: false,
+    pendingMail: 0,
+  }];
+  const dockLengths: number[] = [(hostDock.querySelector(".subagents-panel__live")?.textContent ?? "").length];
+  for (let i = 1; i < LONG_STREAM_CHUNKS.length; i += 1) {
+    dockLive = dispatch(dockLive, [
+      { kind: "tool_progress", tool: { id: "bg-dock-1", name: SUBAGENT_PROGRESS_STATUS, output: "responding", readOnly: false, tokensPerSec: 12 + i * 3, subagentRef: "sa_dock_up" } },
+      { kind: "tool_progress", tool: { id: "bg-dock-1", name: SUBAGENT_PROGRESS_TEXT, output: LONG_STREAM_CHUNKS[i], readOnly: false, subagentRef: "sa_dock_up" } },
+    ]);
+    await renderDock(dockLive);
+    await flush(10);
+    dockLengths.push((hostDock.querySelector(".subagents-panel__live")?.textContent ?? "").length);
+  }
+  ok(Boolean(hostDock.querySelector(".subagents-panel__live")), "live4 ② Dock split detail stays mounted across registry:job -> persisted:<ref> identity upgrade");
+  eq(countStrictDomGrowthSteps(dockLengths), LONG_STREAM_CHUNKS.length, `live4 ② Dock split detail DOM grew incrementally across ${countStrictDomGrowthSteps(dockLengths)} steps`);
+  ok((hostDock.querySelector("[data-subagent-detail-tps]")?.textContent ?? "").includes("~27 tok/s"), "live4 ② Dock split detail updates TPS to ~27 tok/s");
+
+  await act(async () => rootDock.unmount());
+  hostDock.remove();
+  setDockLivePollMsForTests(2000);
+
+  // 5E. Surface ③ (Composer Capsule trigger button): TPS visible directly on .capsule__trigger + foreground parentToolCallId preserved!
+  const fgMerged = mergeCapsuleWork([], [], "unknown", [{
+    ref: "sa_fg_cap",
+    tabId: "",
+    title: "",
+    name: "task",
+    description: "前台写作子代理",
+    parentToolCallId: "fg-call-1",
+    startedAt: Date.now() - 2_000,
+  }]);
+  eq(fgMerged[0]?.job.parentToolCallId, "fg-call-1", "live4 ③ mergeCapsuleWork preserves parentToolCallId on foreground subagent entries");
+
+  const hostCap = document.createElement("div");
+  document.body.appendChild(hostCap);
+  const rootCap = createRoot(hostCap);
+
+  // Trigger shows live ~12 tok/s from fresh BackgroundRuntimes merged activeTabJobs BEFORE even opening the popover!
+  await act(async () => {
+    rootCap.render(createElement(LocaleProvider, null, createElement(CapsuleIndicator, {
+      jobs: mergedJobs,
+      subagents: [],
+      sessionPath: "C:/session.jsonl",
+      onListSubagents: async () => [],
+    })));
+  });
+  eq(hostCap.querySelector(".capsule__badge")?.textContent, "1", "live4 ③ Capsule trigger keeps pure numeric running count badge");
+  ok((hostCap.querySelector("[data-capsule-trigger-tps]")?.textContent ?? "").includes("~12 tok/s"), "live4 ③ Capsule trigger displays live ~12 tok/s directly on composer entry button");
+
+  // Updating wire subagentProgress updates trigger TPS in real time (12 -> 29 tok/s).
+  const capLiveState = dispatch(initialState, [
+    { kind: "tool_progress", tool: { id: "bg-call-1", name: SUBAGENT_PROGRESS_STATUS, output: "responding", readOnly: false, tokensPerSec: 29, subagentRef: "sa_bg_1" } },
+  ]);
+  await act(async () => {
+    rootCap.render(createElement(LocaleProvider, null, createElement(CapsuleIndicator, {
+      jobs: mergedJobs,
+      subagents: [],
+      subagentProgress: capLiveState.subagentLiveProgress,
+      sessionPath: "C:/session.jsonl",
+      onListSubagents: async () => [],
+    })));
+  });
+  ok((hostCap.querySelector("[data-capsule-trigger-tps]")?.textContent ?? "").includes("~29 tok/s"), "live4 ③ Capsule trigger updates to live wire ~29 tok/s");
+
+  // Dual-fail ③b: detaching subagentProgress AND using stale zero-tps jobs removes [data-capsule-trigger-tps] from composer entry!
+  await act(async () => {
+    rootCap.render(createElement(LocaleProvider, null, createElement(CapsuleIndicator, {
+      jobs: staleJobs,
+      subagents: [],
+      subagentProgress: undefined,
+      sessionPath: "C:/session.jsonl",
+      onListSubagents: async () => [],
+    })));
+  });
+  eq(hostCap.querySelector("[data-capsule-trigger-tps]"), null, "live4 ③ dual-fail: without wire subagentProgress or fresh JobView.tps, capsule trigger hides TPS");
+
+  // Lab flag OFF hides trigger TPS cleanly while keeping badge intact.
+  applyLabFlags({ subagentTps: false });
+  await act(async () => {
+    rootCap.render(createElement(LocaleProvider, null, createElement(CapsuleIndicator, {
+      jobs: mergedJobs,
+      subagents: [],
+      subagentProgress: capLiveState.subagentLiveProgress,
+      sessionPath: "C:/session.jsonl",
+      onListSubagents: async () => [],
+    })));
+  });
+  eq(hostCap.querySelector("[data-capsule-trigger-tps]"), null, "live4 ③ Capsule trigger hides TPS when subagentTps lab flag is OFF");
+  eq(hostCap.querySelector(".capsule__badge")?.textContent, "1", "live4 ③ Capsule trigger keeps running badge when subagentTps flag is OFF");
+  applyLabFlags({ subagentTps: true });
+
+  await act(async () => rootCap.unmount());
+  hostCap.remove();
 }
 
 process.stdout.write(`\ntl1928 three-surfaces live streaming: ${passed} passed, ${failed} failed\n`);

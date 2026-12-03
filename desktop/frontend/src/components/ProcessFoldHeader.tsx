@@ -16,10 +16,16 @@ import { compactionLiveReadout } from "../lib/compactionLive";
 import { clampLine, hasLiveAssistant, latestReasoningText, latestRunningTool, LIVE_TEXT_THROTTLE_MS, useThrottledValue } from "../lib/workProcessLiveStatus";
 import { useWorkProcessPresentation } from "../lib/sessionExperience";
 import { labFlagEnabled } from "../lib/labFlags";
-import { formatSubagentTps, subagentLivePreviewTail } from "../lib/subagentLiveStream";
+import {
+  findMatchingJobTps,
+  formatSubagentTps,
+  lookupSubagentLiveProgress,
+  resolveSubagentTps,
+  subagentLivePreviewTail,
+} from "../lib/subagentLiveStream";
 import { isTerminalSubagentPhase } from "../lib/useController";
 import { subjectOf } from "../lib/tools";
-import { LiveStreamContext } from "./LiveStreamContext";
+import { LiveStreamContext, SubagentLiveContext } from "./LiveStreamContext";
 import { ReasoningSummary } from "./ReasoningSummary";
 
 export function ProcessFoldHeader({
@@ -35,6 +41,7 @@ export function ProcessFoldHeader({
 }) {
   const t = useT();
   const live = useContext(LiveStreamContext);
+  const subagentCtx = useContext(SubagentLiveContext);
   const displayItems = segment.displayItems;
 
   // A process fold that coalesces context-compaction events must not show a
@@ -116,12 +123,21 @@ export function ProcessFoldHeader({
     () => (!open && hasRunningWork ? latestRunningTool(displayItems) : undefined),
     [open, hasRunningWork, displayItems],
   );
-  const runningSubagentProgress = runningTool?.subagentProgress && !isTerminalSubagentPhase(runningTool.subagentProgress.phase)
-    ? runningTool.subagentProgress
+  const resolvedProgress = runningTool
+    ? lookupSubagentLiveProgress(
+        subagentCtx?.liveProgress,
+        { ref: runningTool.subagentProgress?.ref ?? runningTool.subagentOutcome?.[0], callId: runningTool.id, itemId: runningTool.id },
+        runningTool.subagentProgress,
+      )
     : undefined;
-  const subagentTpsLabel = runningSubagentProgress
-    ? formatSubagentTps(runningSubagentProgress.tokensPerSec, labFlagEnabled("subagentTps"))
-    : "";
+  const runningSubagentProgress = resolvedProgress && !isTerminalSubagentPhase(resolvedProgress.phase)
+    ? resolvedProgress
+    : undefined;
+  const matchingJobTps = runningTool ? findMatchingJobTps(subagentCtx?.activeJobs, { callId: runningTool.id }) : undefined;
+  const resolvedTps = runningTool
+    ? resolveSubagentTps(runningSubagentProgress, matchingJobTps, Boolean(runningSubagentProgress || matchingJobTps !== undefined))
+    : undefined;
+  const subagentTpsLabel = formatSubagentTps(resolvedTps, labFlagEnabled("subagentTps"));
   // tl1928 live3: when a running process fold is collapsed in standard/deep
   // mode, surface the active sub-agent's live TPS on the fold header label
   // without mounting [data-live-status] (preserving tl1141 contract D).

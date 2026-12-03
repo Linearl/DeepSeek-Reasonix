@@ -11,7 +11,7 @@
 // what has to be fetched.
 
 import { parseSubagentOutcomeText } from "./subagentOutcome";
-import { lookupSubagentLiveProgress, type SubagentLiveProgressMap } from "./subagentLiveStream";
+import { lookupSubagentLiveProgress, resolveSubagentTps, type SubagentLiveProgressMap } from "./subagentLiveStream";
 import type { ForegroundSubagentView, JobView, SubagentArtifactView } from "./types";
 import { isTerminalSubagentPhase, type Item, type SubagentPhase, type ToolStatus } from "./useController";
 
@@ -520,7 +520,7 @@ export function enrichRunningSubagentsWithLiveProgress(
     const nextRunning = entry.running && !isTerminal;
     const nextPhase = nextRunning || isTerminal ? progress.phase : entry.phase;
     const nextRef = entry.ref ?? progress.ref;
-    const nextTps = nextRunning ? (progress.tokensPerSec ?? entry.tps) : undefined;
+    const nextTps = resolveSubagentTps(progress, entry.tps, nextRunning);
     if (
       progress === entry.item.subagentProgress
       && nextRunning === entry.running

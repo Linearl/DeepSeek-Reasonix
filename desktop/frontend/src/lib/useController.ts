@@ -242,6 +242,13 @@ function isBackgroundSubagentDispatch(name: string, args: string | undefined): b
     return false; // incomplete/legacy args: treat as foreground
   }
 }
+function isActiveBackgroundSubagentTool(it: Item): boolean {
+  return it.kind === "tool"
+    && it.status === "running"
+    && isBackgroundSubagentDispatch(it.name, it.args)
+    && Boolean(it.subagentProgress)
+    && !isTerminalSubagentPhase(it.subagentProgress!.phase);
+}
 function terminalStatusOf(phase: string): ToolStatus {
   switch (phase) {
     case "completed": return "done";
@@ -344,6 +351,27 @@ function recordSubagentLiveProgress(
   return next;
 }
 
+// Re-attaches active (non-terminal) in-memory sub-agent progress onto tool
+// items rebuilt by history hydration/rebase (e.g. a background task whose
+// "Started background task..." tool_result already landed in persisted history
+// while the child continues streaming across turns). Terminal entries are
+// ignored so settled cards stay clean.
+function reattachLiveSubagentProgress(
+  items: Item[],
+  liveMap: Record<string, SubagentProgress> | undefined,
+): Item[] {
+  if (!liveMap || items.length === 0) return items;
+  let changed = false;
+  const next = items.map((it) => {
+    if (it.kind !== "tool" || it.subagentProgress) return it;
+    const live = liveMap[it.id];
+    if (!live || isTerminalSubagentPhase(live.phase)) return it;
+    changed = true;
+    return { ...it, subagentProgress: live, status: "running" as const };
+  });
+  return changed ? next : items;
+}
+
 // Applies one reserved ToolProgress event to the target card's in-memory
 // preview AND the tab-level live progress map (so ListSubagentsByParent,
 // registry rows, and the composer capsule receive live deltas & TPS even when
@@ -355,6 +383,7 @@ function applySubagentProgress(s: State, t: WireTool): State {
   if (idx < 0) {
     const existing = s.subagentLiveProgress?.[t.id]
       ?? (t.subagentRef ? s.subagentLiveProgress?.[`ref:${t.subagentRef}`] : undefined);
+    if (existing && isTerminalSubagentPhase(existing.phase)) return s;
     const sp = reduceSubagentProgress(existing ?? freshSubagentProgress(), t);
     if (!sp) return s;
     return {
@@ -365,11 +394,17 @@ function applySubagentProgress(s: State, t: WireTool): State {
   const next = [...s.items];
   const it = next[idx];
   if (it.kind !== "tool") return s;
-  const baseProgress = it.subagentProgress ?? (SUBAGENT_PROGRESS_TOOLS.has(it.name) ? freshSubagentProgress() : undefined);
+  const knownLive = it.subagentProgress
+    ?? s.subagentLiveProgress?.[t.id]
+    ?? (t.subagentRef ? s.subagentLiveProgress?.[`ref:${t.subagentRef}`] : undefined);
+  if (knownLive && isTerminalSubagentPhase(knownLive.phase)) return s;
+  const baseProgress = knownLive ?? (SUBAGENT_PROGRESS_TOOLS.has(it.name) ? freshSubagentProgress() : undefined);
   if (!baseProgress) return s;
   const sp = reduceSubagentProgress(baseProgress, t);
   if (!sp) return s;
-  const status = isTerminalSubagentPhase(sp.phase) ? terminalStatusOf(sp.phase) : it.status;
+  // Non-terminal progress events prove the child is actively running (including
+  // background tasks that outlive their parent turn or survive history rebase).
+  const status: ToolStatus = isTerminalSubagentPhase(sp.phase) ? terminalStatusOf(sp.phase) : "running";
   next[idx] = { ...it, subagentProgress: sp, status };
   return {
     ...s,
@@ -2888,7 +2923,7 @@ function applyEvent(s: State, e: WireEvent, preserveToolPayloads = false): State
             reasoningDurationMs: liveReasoningDurationMs(completedLive) ?? it.reasoningDurationMs,
           };
         }
-        if (it.kind === "tool" && it.status === "running") return { ...it, status: "stopped" as const };
+        if (it.kind === "tool" && it.status === "running" && !isActiveBackgroundSubagentTool(it)) return { ...it, status: "stopped" as const };
         return it;
       }));
       let lastAssistantIndex = -1;
@@ -3258,7 +3293,7 @@ export function reducer(s: State, a: Action): State {
       const finalized = removeEmptyAssistantItems(telemetry.items.map((it) => {
         if (it.kind === "assistant" && telemetry.live && it.id === telemetry.live.id) return { ...it, text: telemetry.live.text, reasoning: telemetry.live.reasoning, streaming: false };
         if (it.kind === "assistant" && it.streaming) return { ...it, streaming: false };
-        if (it.kind === "tool" && it.status === "running") return { ...it, status: "stopped" as const };
+        if (it.kind === "tool" && it.status === "running" && !isActiveBackgroundSubagentTool(it)) return { ...it, status: "stopped" as const };
         return it;
       }));
       return endPromptWait({
@@ -3386,8 +3421,9 @@ export function reducer(s: State, a: Action): State {
     case "message_action_done": return { ...s, messageAction: undefined };
     case "history": {
       const { items, seq } = historyMessagesToItems(a.messages, "h", s.seq);
+      const hydrated = reattachLiveSubagentProgress(items, s.subagentLiveProgress);
       // Remote cards have no local ToolResultForTab fallback; retain expansion data.
-      return { ...s, items: a.remote ? items : compactArchivedToolItems(items), historyPrefixCount: items.length, pendingSubmissionId: undefined, seq, hydrateHistoryLoaded: true, hydratePlaceholderItems: undefined, historyStartTurn: 0, historyTotalTurns: 0, historyHasOlder: false, historyOlderLoading: false, historyOlderError: undefined, historyRevision: undefined, historyDigest: undefined, historyMutation: { seq: s.historyMutation.seq + 1, kind: "replace" } };
+      return { ...s, items: a.remote ? hydrated : compactArchivedToolItems(hydrated), historyPrefixCount: hydrated.length, pendingSubmissionId: undefined, seq, hydrateHistoryLoaded: true, hydratePlaceholderItems: undefined, historyStartTurn: 0, historyTotalTurns: 0, historyHasOlder: false, historyOlderLoading: false, historyOlderError: undefined, historyRevision: undefined, historyDigest: undefined, historyMutation: { seq: s.historyMutation.seq + 1, kind: "replace" } };
     }
     case "history_page": {
       if (!judgeHistoryRevision(s, a.page.revision).admit) return s;
@@ -3402,7 +3438,7 @@ export function reducer(s: State, a: Action): State {
         : items;
       return {
         ...s,
-        items: compactArchivedToolItems(nextItems),
+        items: compactArchivedToolItems(reattachLiveSubagentProgress(nextItems, s.subagentLiveProgress)),
         historyPrefixCount: a.mode === "prepend" ? items.length + s.historyPrefixCount : items.length,
         pendingSubmissionId: a.mode === "replace" ? undefined : s.pendingSubmissionId,
         seq: Math.max(s.seq, seq),
@@ -3426,7 +3462,7 @@ export function reducer(s: State, a: Action): State {
       if (!judgeHistoryRevision(s, a.revision).admit) return s;
       return {
         ...s,
-        items: compactArchivedToolItems(a.items),
+        items: compactArchivedToolItems(reattachLiveSubagentProgress(a.items, s.subagentLiveProgress)),
         historyPrefixCount: a.items.length,
         pendingSubmissionId: undefined,
         hydrateHistoryLoaded: true,
@@ -3466,7 +3502,7 @@ export function reducer(s: State, a: Action): State {
       const retainedTail = retainedLiveTail(liveTail, a.items).filter((item) => !userLiveRowPageTwin(item, rebasePageUserTexts));
       return {
         ...s,
-        items: compactArchivedToolItems([...a.items, ...retainedTail]),
+        items: compactArchivedToolItems(reattachLiveSubagentProgress([...a.items, ...retainedTail], s.subagentLiveProgress)),
         historyPrefixCount: a.items.length,
         hydrateHistoryLoaded: true,
         hydratePlaceholderItems: undefined,
