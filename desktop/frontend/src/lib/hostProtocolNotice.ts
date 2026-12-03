@@ -36,7 +36,7 @@ const HOST_BLOCK_TAGS: readonly string[] = [
   "capability-route",
   "interrupted-turn-recovery",
   "execution-policy",
-  "subagent-policy",
+  "subagent-policy", // retired (tl1933): kept only to fold legacy blocks in historical transcripts
   "exec-speed-mode",
   "context-state",
   "current-time",

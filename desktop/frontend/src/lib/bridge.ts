@@ -1343,15 +1343,12 @@ export interface AppBindings extends ModelSettingsBindings, SessionCatalogBindin
   QueryAuthorizedWriteDirs(): Promise<{ project: string[]; global: string[]; session: string[] }>;
   RemoveAuthorizedWriteDir(scope: 0 | 1, dir: string): Promise<void>;
   RemoveGlobalWriteDir(dir: string): Promise<void>;
-  SetDefaultSubagentPolicy(policy: string): Promise<void>;
   // Optimistic-concurrency write mode (#9213): when enabled, path-bound file
   // writers skip the whole-path serialization wait and use write-if-unchanged
   // stale-content detection instead.
   /** Task 374fix: returns a restart-effect warning when the live rebuild is
    * deferred — the save itself has landed and must not be bounced. */
   SetOptimisticWrite(enabled: boolean): Promise<string>;
-  // Per-session sub-agent delegation tier for a tab (light|balanced|aggressive).
-  SetSubagentPolicyForTab(tabID: string, policy: string): Promise<void>;
   TrashTopicForce(topicID: string): Promise<void>;
   AnswerQuestionForTab(tabID: string, id: string, answers: QuestionAnswer[]): Promise<void>;
   // 任务806 要素①: the ask panel's first selection/typed edit signals the
@@ -2215,8 +2212,6 @@ export interface AppBindings extends ToolRecoveryBindings, ModelSettingsBindings
   // .reasonix fallback created on demand; pair with RevealPath (FeedbackPanel
   // 172 pattern; explorer starts detached, never blocks the UI).
   GetOutputStylesDir(): Promise<string>;
-  // Task 265: delegation-tier entry points (experimental; boot snapshot).
-  SetExperimentalSubagentPolicy(enabled: boolean): Promise<void>;
   // Task 262: gates the whole quick-commands surface (experimental; boot snapshot).
   SetExperimentalQuickCommands(enabled: boolean): Promise<void>;
   /** Conversation store: "legacy" (default) or "v4" (experimental; needs a restart). */
@@ -3982,7 +3977,6 @@ function makeMockApp(): AppBindings {
     subagentEffortLevels: ["auto", "disabled", "low", "high", "max"],
     subagentEffortAliasFold: false,
     subagentEffortApplies: true,
-    defaultSubagentPolicy: "balanced",
     autoPlan: "off",
     providers: [
       { name: "deepseek", builtIn: true, added: deepSeekUpgradeMock, kind: "openai", baseUrl: "https://api.deepseek.com", modelsUrl: "", models: ["deepseek-v4-flash"], visionModels: [], visionModelsConfigured: false, default: "deepseek-v4-flash", apiKeyEnv: "DEEPSEEK_API_KEY", headers: deepSeekUpgradeMock ? { "X-Route": "official-custom" } : undefined, keySet: true, balanceUrl: "https://api.deepseek.com/user/balance", contextWindow: 1_000_000, reasoningProtocol: "", thinking: "enabled", webSearch: true, serverWebSearchCapability: true, supportedEfforts: ["disabled", "low", "high", "max"], defaultEffort: "high", recommendedUpgradeAvailable: false },
@@ -4900,12 +4894,6 @@ function makeMockApp(): AppBindings {
     },
     async PickGlobalWriteDir() {
       return "C:/tmp";
-    },
-    async SetDefaultSubagentPolicy(_policy: string) {
-      // mock: subagent policy is not persisted in browser-dev mode
-    },
-    async SetSubagentPolicyForTab(_tabID: string, _policy: string) {
-      // mock: subagent policy is not persisted in browser-dev mode
     },
     async ConsolidateSessionRecoveryCopies(path: string, _winnerPath?: string): Promise<ConsolidationReport> {
       return {
@@ -7532,7 +7520,6 @@ function makeMockApp(): AppBindings {
         dirs: [],
       };
     },
-    async SetExperimentalSubagentPolicy() {},
     async SetExperimentalQuickCommands() {},
     async SetSessionStorage() {},
     // Browser mock: nothing to migrate; the panel shows an empty plan.

@@ -506,7 +506,6 @@ type SettingsView struct {
 	ExperimentalContextBudget      bool `json:"experimentalContextBudget"`
 	ExperimentalResearchBudget     bool `json:"experimentalResearchBudget"`
 	ExperimentalQuestionSearch     bool `json:"experimentalQuestionSearch"`
-	ExperimentalSubagentPolicy     bool `json:"experimentalSubagentPolicy"`
 	ExperimentalSubagentTps        bool `json:"experimentalSubagentTps"`
 	ExperimentalCompletionSummary  bool `json:"experimentalCompletionSummary"`
 	ExperimentalQuickCommands      bool `json:"experimentalQuickCommands"`
@@ -765,7 +764,6 @@ type SettingsView struct {
 	StatusBarItems               []string                   `json:"statusBarItems"`
 	QuickCommands                []config.QuickCommandEntry `json:"quickCommands"`
 	DefaultToolApprovalMode      string                     `json:"defaultToolApprovalMode"`
-	DefaultSubagentPolicy        string                     `json:"defaultSubagentPolicy"`
 
 	CheckUpdates      bool   `json:"checkUpdates"`
 	UpdateChannel     string `json:"updateChannel"`
@@ -928,7 +926,6 @@ type DesktopStartupSettingsView struct {
 	ExperimentalContextBudget      bool `json:"experimentalContextBudget"`
 	ExperimentalResearchBudget     bool `json:"experimentalResearchBudget"`
 	ExperimentalQuestionSearch     bool `json:"experimentalQuestionSearch"`
-	ExperimentalSubagentPolicy     bool `json:"experimentalSubagentPolicy"`
 	ExperimentalSubagentTps        bool `json:"experimentalSubagentTps"`
 	ExperimentalCompletionSummary  bool `json:"experimentalCompletionSummary"`
 	ExperimentalQuickCommands      bool `json:"experimentalQuickCommands"`
@@ -1813,7 +1810,6 @@ func (a *App) DesktopStartupSettings() (view DesktopStartupSettingsView) {
 		view.ExperimentalContextBudget = cfg.ContextBudgetEnabled()
 		view.ExperimentalResearchBudget = cfg.ResearchBudgetEnabled()
 		view.ExperimentalQuestionSearch = cfg.DesktopQuestionSearchEnabled()
-		view.ExperimentalSubagentPolicy = cfg.SubagentPolicyIntakeEnabled()
 		view.ExperimentalSubagentTps = cfg.DesktopSubagentTpsEnabled()
 		view.ExperimentalCompletionSummary = cfg.DesktopCompletionSummaryEnabled()
 		view.ExperimentalQuickCommands = cfg.Desktop.ExperimentalQuickCommands
@@ -2127,7 +2123,6 @@ func (a *App) Settings() SettingsView {
 		ExperimentalContextBudget:      cfg.ContextBudgetEnabled(),
 		ExperimentalResearchBudget:     cfg.ResearchBudgetEnabled(),
 		ExperimentalQuestionSearch:     cfg.DesktopQuestionSearchEnabled(),
-		ExperimentalSubagentPolicy:     cfg.SubagentPolicyIntakeEnabled(),
 		ExperimentalSubagentTps:        cfg.DesktopSubagentTpsEnabled(),
 		ExperimentalCompletionSummary:  cfg.DesktopCompletionSummaryEnabled(),
 		ExperimentalQuickCommands:      cfg.Desktop.ExperimentalQuickCommands,
@@ -2324,7 +2319,6 @@ func (a *App) Settings() SettingsView {
 		StatusBarStyle:               cfg.DesktopStatusBarStyle(),
 		StatusBarItems:               cfg.DesktopStatusBarItems(),
 		DefaultToolApprovalMode:      cfg.DesktopDefaultToolApprovalMode(),
-		DefaultSubagentPolicy:        cfg.DefaultSubagentPolicy(),
 		CheckUpdates:                 cfg.DesktopCheckUpdates(),
 		UpdateChannel:                cfg.DesktopUpdateChannel(),
 		ExpandThinking:               cfg.Desktop.ExpandThinking,
@@ -3753,14 +3747,6 @@ func (a *App) SetExperimentalAskRoundLimit(enabled bool) error {
 func (a *App) SetAskRoundLimit(limit int) error {
 	return a.applyConfigOnly(func(c *config.Config) error {
 		return c.SetAskRoundLimit(limit)
-	})
-}
-
-// SetDefaultSubagentPolicy updates the global default sub-agent delegation tier
-// for newly-created desktop sessions (light|balanced|aggressive).
-func (a *App) SetDefaultSubagentPolicy(policy string) error {
-	return a.applyConfigOnly(func(c *config.Config) error {
-		return c.SetDefaultSubagentPolicy(policy)
 	})
 }
 

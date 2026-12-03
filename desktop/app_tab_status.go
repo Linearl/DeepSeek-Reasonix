@@ -200,8 +200,7 @@ type Meta struct {
 	// Autopilot is the RAW first-axis flag (task 465 two-axis matrix). The
 	// synthesized CollaborationMode label orders plan>goal>autopilot, so a
 	// goal × autopilot tab reports "goal" and the composer could no longer see the unattended state it must show; the raw flag keeps both axes visible at once.
-	Autopilot      bool   `json:"autopilot,omitempty"`
-	SubagentPolicy string `json:"subagentPolicy,omitempty"`
+	Autopilot bool `json:"autopilot,omitempty"`
 	// TokenMode and AgentPreset are deprecated dual-write wire values pinned to
 	// their safe defaults; one-version-old frontends still parse them.
 	TokenMode   string           `json:"tokenMode"`
@@ -393,7 +392,6 @@ func (a *App) MetaForTab(tabID string) Meta {
 		AgentPreset:           agentPreset,
 		ToolApprovalMode:      toolApprovalMode,
 		Autopilot:             snap.autopilot,
-		SubagentPolicy:        snap.subagentPolicy,
 		Goal:                  goal,
 		GoalStatus:            goalStatus,
 		GoalRuntime:           goalRuntimeViewFromController(snap.ctrl),

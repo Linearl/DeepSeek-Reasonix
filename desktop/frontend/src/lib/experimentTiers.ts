@@ -53,7 +53,7 @@ export type TierFeatureId =
   // 任务 517:「安全 / 成本控制」单键卡（吸收 561 的 autonomousIdleTerminate +
   // loopStreakNote 与 standalone eventWaitRecheck 三个表A id → 一个 id）。
   | "safetyCostControl"
-  | "subagentPolicy"
+  // tl1933: subagentPolicy retired with the three-tier delegation policy.
   // tl1193b: plan-E pinned standing-tier index mode (实验室「记忆与上下文」
   // 新组首卡；未稳定档，默认关——关时常驻注入与引入前逐字节一致)。
   // tl1816：卡移组安全/成本控制卡成员行（tl1772 memoryIndexSlim 同款），
@@ -280,9 +280,7 @@ export const EXPERIMENT_FEATURE_TIERS: Readonly<Record<TierFeatureId, LabTier>> 
   // 组，档位可选（铁律 2，默认关）。
   stalledIntentNudge: "optional",
   safetyCostControl: "optional",
-  // tl1265 第2轮（2026-11-13 拍板 dec-73872eee136e22de）：未稳定→可选——
-  // 四采样点 ≥21 天持续开启零报障，子代理族 4 件报障均非本开关语义（已 done）。
-  subagentPolicy: "optional",
+  // tl1933：subagentPolicy 出表（原可选档）——子代理三档整体退役。
   // ── memory-context（记忆/上下文，1 项；tl1193b 增 pinnedIndex）──────
   // tl1193b: pinned 常驻层索引化——boot 快照消费，重启生效。
   // tl1487 八组：未稳定→可选（用户 20261107 八组清单；默认关=铁律 2 不变，

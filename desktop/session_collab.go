@@ -369,7 +369,7 @@ func (a *App) createCollabSession(req agent.CreateCollabSessionRequest) (agent.C
 	if serr != nil {
 		return agent.CreateCollabSessionResult{}, serr
 	}
-	_, defaultApproval, _ := desktopNewSessionDefaults(scope, root)
+	_, defaultApproval := desktopNewSessionDefaults(scope, root)
 
 	items := req.ItemList()
 	result := agent.CreateCollabSessionResult{}

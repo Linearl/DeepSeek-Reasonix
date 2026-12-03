@@ -231,7 +231,6 @@ import {
   type BackgroundRuntimeView,
   type ForegroundSubagentView,
   type CollaborationMode,
-  type SubagentPolicy,
   type Mode,
   modeHasPlan,
   type RewindResultView,
@@ -1689,7 +1688,7 @@ export default function App() {
   }, []);
 
   const applyDesktopPreferences = useCallback(
-    (settings: Pick<SettingsView, "desktopTheme" | "desktopThemeStyle" | "desktopTerminalTheme" | "desktopLayoutStyle" | "desktopLanguage" | "checkUpdates" | "statusBarStyle" | "statusBarItems" | "conversationWidth" | "quickCommands"> & { autopilot?: boolean; reasoningDisplayMode?: string; reasoningDisplayModeExplicit?: boolean; experimentalRestartUpdate?: boolean; experimentalSessionMonitor?: boolean; experimentalSplitView?: boolean; experimentalFeedback?: boolean; experimentalTodoSidebar?: boolean; experimentalSubagentPanel?: boolean; experimentalPromptHistoryPicker?: boolean; experimentalQuestionSearch?: boolean; experimentalSubagentTps?: boolean; experimentalSubagentPolicy?: boolean; experimentalCompletionSummary?: boolean; experimentalQuickCommands?: boolean; experimentalComposerDraft?: boolean; experimentalSelectionActions?: boolean; experimentalMimoTts?: boolean; experimentalSessionWall?: boolean; experimentalTabCompress?: boolean; tabPermissionIndicator?: string; experimentalSubagentDetail?: boolean; experimentalCollabGroupView?: boolean; experimentalCollabHub?: boolean; experimentalSessionCollabAutoFold?: boolean; experimentalTrajectoryView?: boolean; experimentalSidebarHoverLeft?: boolean; experimentalSidebarHoverRight?: boolean; experimentalApprovalSelect?: boolean; experimentalTableWrap?: boolean; experimentalSendTargetSelect?: boolean; experimentalSmoothScrollFollow?: boolean; experimentalWorkflowPanel?: boolean; experimentalWorkflowTemplates?: boolean; experimentalPerfMonitor?: boolean; experimentalDraftRewrite?: boolean; experimentalEditResend?: boolean; experimentalComposerToolsFold?: boolean; goalBudgetConfirm?: boolean; goalTokenBudget?: number }) => {
+    (settings: Pick<SettingsView, "desktopTheme" | "desktopThemeStyle" | "desktopTerminalTheme" | "desktopLayoutStyle" | "desktopLanguage" | "checkUpdates" | "statusBarStyle" | "statusBarItems" | "conversationWidth" | "quickCommands"> & { autopilot?: boolean; reasoningDisplayMode?: string; reasoningDisplayModeExplicit?: boolean; experimentalRestartUpdate?: boolean; experimentalSessionMonitor?: boolean; experimentalSplitView?: boolean; experimentalFeedback?: boolean; experimentalTodoSidebar?: boolean; experimentalSubagentPanel?: boolean; experimentalPromptHistoryPicker?: boolean; experimentalQuestionSearch?: boolean; experimentalSubagentTps?: boolean; experimentalCompletionSummary?: boolean; experimentalQuickCommands?: boolean; experimentalComposerDraft?: boolean; experimentalSelectionActions?: boolean; experimentalMimoTts?: boolean; experimentalSessionWall?: boolean; experimentalTabCompress?: boolean; tabPermissionIndicator?: string; experimentalSubagentDetail?: boolean; experimentalCollabGroupView?: boolean; experimentalCollabHub?: boolean; experimentalSessionCollabAutoFold?: boolean; experimentalTrajectoryView?: boolean; experimentalSidebarHoverLeft?: boolean; experimentalSidebarHoverRight?: boolean; experimentalApprovalSelect?: boolean; experimentalTableWrap?: boolean; experimentalSendTargetSelect?: boolean; experimentalSmoothScrollFollow?: boolean; experimentalWorkflowPanel?: boolean; experimentalWorkflowTemplates?: boolean; experimentalPerfMonitor?: boolean; experimentalDraftRewrite?: boolean; experimentalEditResend?: boolean; experimentalComposerToolsFold?: boolean; goalBudgetConfirm?: boolean; goalTokenBudget?: number }) => {
       const nextTheme = normalizeThemePreference(settings.desktopTheme);
       const nextStyle = normalizeThemeStyleForTheme(settings.desktopThemeStyle, nextTheme);
       applyConfiguredBaseAppearance(nextTheme, nextStyle);
@@ -1735,7 +1734,6 @@ export default function App() {
         subagentTps: settings.experimentalSubagentTps ?? true,
         completionSummary: settings.experimentalCompletionSummary ?? true,
         quickCommands: settings.experimentalQuickCommands ?? false,
-        subagentPolicy: settings.experimentalSubagentPolicy ?? true,
         // Task 495: the transcript half of the subagent panel package reads
         // this module gate (default-false, same boot snapshot).
         subagentPanel: settings.experimentalSubagentPanel ?? false,
@@ -2546,16 +2544,6 @@ export default function App() {
     },
     [activeTabId, composerProfile.autopilot, composerProfile.collaborationMode, composerProfile.toolApprovalMode, patchActiveComposerProfile, setControllerApprovalTier, setControllerToolApprovalMode, showToast, toolApprovalMode],
   );
-  // Fork: sub-agent delegation tier is a per-tab setting; the + menu is the
-  // only entry point now (it needs no frequent switching).
-  // Task 265 audit-3 M3: with the intake switch off the tier entries are
-  // hidden AND switching is refused here, so a stale per-tab tier cannot be
-  // changed behind the hidden UI.
-  const applySubagentPolicy = useCallback((policy: SubagentPolicy) => {
-    if (!activeTabId) return;
-    if (!labFlagEnabled("subagentPolicy")) return;
-    void app.SetSubagentPolicyForTab(activeTabId, policy);
-  }, [activeTabId]);
 
   const applyQualityFloor = useCallback(
     (floor: QualityFloor) => {
@@ -7060,8 +7048,6 @@ export default function App() {
               qualityFloor={composerProfile.qualityFloor}
               floorInferred={(activeTab?.floorInferred ?? false) && !composerProfile.pending.qualityFloor}
               onSetQualityFloor={applyQualityFloor}
-              subagentPolicy={state.meta?.subagentPolicy}
-              onSetSubagentPolicy={applySubagentPolicy}
               quickCommands={quickCommands}
               historyPickerEnabled={promptHistoryPickerEnabled}
               onInsertQuickCommand={insertQuickCommand}

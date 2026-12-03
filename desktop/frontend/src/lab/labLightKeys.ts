@@ -100,7 +100,7 @@ export const LAB_LIGHT_KEYS = {
   // tl1741：experimentalWorkflowPanel / experimentalWorkflowTemplates 谓词随撤开关摘除。
   experimentalSubagentPanel: (s: SettingsView) => Boolean(s.experimentalSubagentPanel),
   experimentalSubagentDetail: (s: SettingsView) => Boolean(s.experimentalSubagentDetail),
-  experimentalSubagentPolicy: (s: SettingsView) => Boolean(s.experimentalSubagentPolicy),
+  // tl1933：experimentalSubagentPolicy 谓词随子代理三档整体退役摘除。
   experimentalSubagentTps: (s: SettingsView) => Boolean(s.experimentalSubagentTps),
   experimentalCompletionSummary: (s: SettingsView) => Boolean(s.experimentalCompletionSummary),
   experimentalAutoLoadOlder: (s: SettingsView) => Boolean(s.experimentalAutoLoadOlder),

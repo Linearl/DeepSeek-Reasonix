@@ -809,11 +809,6 @@ func (a *App) SetExperimentalQuestionSearch(enabled bool) error {
 	return a.applyConfigOnly(func(c *config.Config) error { return c.SetExperimentalQuestionSearch(enabled) })
 }
 
-// SetExperimentalSubagentPolicy toggles the delegation-tier entry points (265).
-func (a *App) SetExperimentalSubagentPolicy(enabled bool) error {
-	return a.applyConfigOnly(func(c *config.Config) error { return c.SetExperimentalSubagentPolicy(enabled) })
-}
-
 // SetExperimentalSubagentTps toggles the sub-agent tok/s readouts (265).
 func (a *App) SetExperimentalSubagentTps(enabled bool) error {
 	return a.applyConfigOnly(func(c *config.Config) error { return c.SetExperimentalSubagentTps(enabled) })

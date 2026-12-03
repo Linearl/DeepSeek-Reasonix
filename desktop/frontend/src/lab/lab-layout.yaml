@@ -445,7 +445,8 @@ groups:
       # 并入上方「会话与任务面板」合并卡（sessionTaskPanels）。
       - id: subagentSuite
         labelKey: settings.subagentSuite
-        onKeys: [experimentalSubagentPanel, experimentalSubagentDetail, experimentalSubagentPolicy, experimentalSubagentTps]
+        # tl1933：experimentalSubagentPolicy 随子代理三档整体退役，onKeys/成员摘除。
+        onKeys: [experimentalSubagentPanel, experimentalSubagentDetail, experimentalSubagentTps]
         members:
           # tl1487 三组①：任务面板、子代理详情视图可选→推荐（用户 20261107
           # 八组清单）。
@@ -455,10 +456,6 @@ groups:
           - id: subagentDetail
             labelKey: settings.subagentDetail
             tier: recommended
-          # tl1265 第2轮（2026-11-13 拍板 dec-73872eee136e22de）：未稳定→可选。
-          - id: subagentPolicy
-            labelKey: settings.subagentPolicy
-            tier: optional
           - id: subagentTps
             labelKey: settings.subagentTps
             tier: optional

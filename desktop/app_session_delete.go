@@ -625,7 +625,7 @@ func (a *App) openTransientBlankRuntime(scope, workspaceRoot string) error {
 		a.registerProjectRoot(workspaceRoot)
 	}
 
-	model, toolApprovalMode, subagentPolicy := desktopNewSessionDefaults(scope, actualRoot)
+	model, toolApprovalMode := desktopNewSessionDefaults(scope, actualRoot)
 	sessionPath, err := createEmptySessionFile(desktopSessionDir(actualRoot), model)
 	if err != nil {
 		return err
@@ -643,7 +643,6 @@ func (a *App) openTransientBlankRuntime(scope, workspaceRoot string) error {
 		qualityFloor:     "",
 		mode:             tabModeFromAxes(false, toolApprovalMode == control.ToolApprovalYolo),
 		toolApprovalMode: toolApprovalMode,
-		subagentPolicy:   subagentPolicy,
 		disabledMCP:      map[string]ServerView{},
 	}
 	a.mu.Lock()

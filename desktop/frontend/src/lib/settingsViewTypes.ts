@@ -1,5 +1,5 @@
 import type { ProviderPresetView } from "./providerCatalogTypes";
-import type { AgentView, BotSettingsView, NetworkView, PermissionsView, ProviderView, SandboxView, SubagentPolicy, ToolApprovalMode } from "./types";
+import type { AgentView, BotSettingsView, NetworkView, PermissionsView, ProviderView, SandboxView, ToolApprovalMode } from "./types";
 
 export interface SettingsView {
   modelSettingsFingerprint?: string;
@@ -129,7 +129,7 @@ export interface SettingsView {
   experimentalContextBudget?: boolean;
   experimentalResearchBudget?: boolean;
   experimentalQuestionSearch?: boolean;
-  experimentalSubagentPolicy?: boolean;
+  // tl1933: experimentalSubagentPolicy removed with the retired three-tier delegation policy.
   experimentalSubagentTps?: boolean;
   experimentalCompletionSummary?: boolean;
   // tl1787 件⑤/A: tl1397/tl1419 ranges 主动局部压缩族读数（此前仅 config 键，
@@ -378,7 +378,6 @@ export interface SettingsView {
   statusBarItems: string[]; // ordered visible status bar item ids
   quickCommands?: QuickCommandEntry[]; // user-defined composer snippets (#18)
   defaultToolApprovalMode: ToolApprovalMode | string; // default for newly-created sessions
-  defaultSubagentPolicy: SubagentPolicy; // fork: default sub-agent delegation tier for new sessions
   checkUpdates: boolean; // check for new versions on startup
   updateChannel: string; // compatibility field; always "stable"
   configPath: string;

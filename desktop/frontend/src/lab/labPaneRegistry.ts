@@ -13,7 +13,7 @@ export type ExperimentFeatureId =
   //   contextGovernance  = M3 压缩/预算族 (compactionParallel + budgetControl +
   //                        compressOpt + cacheTuning)
   //   subagentSuite      = M4 子代理族   (subagentPanel + subagentDetail +
-  //                        subagentPolicy + subagentTps)
+  //                        subagentTps; subagentPolicy retired by tl1933)
   //   devDebug           = M5 开发调试族 (lifecycleNoiseGate; cdpDebugPort
   //                        moved to the Local-server settings page since tl1901)
   //   updateFeedback     = M6 更新/反馈族 (restartUpdate + feedback)

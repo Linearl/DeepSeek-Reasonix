@@ -188,7 +188,6 @@ type WorkspaceTab struct {
 	// 修订五③）。atomic：submit 路径（turnStartMu）与切档路径（App.mu）无共
 	// 享锁，注入幂等，极端竞态下多/少一次无害（方案文档明示重复注入无害）。
 	decisionPatternsPending atomic.Bool
-	subagentPolicy          string // per-session sub-agent delegation tier (light|balanced|aggressive, fork)
 	disabledMCP             map[string]ServerView
 	mcpOrder                []string
 	lastBuildResult         *boot.BuildResult // incremental extension reload
@@ -2552,7 +2551,6 @@ func (a *App) tabMeta(tab *WorkspaceTab, active bool) TabMeta {
 		CollaborationMode: currentTabCollaborationMode(tab),
 		ToolApprovalMode:  currentTabToolApprovalMode(tab),
 		Autopilot:         tab.autopilot,
-		SubagentPolicy:    currentTabSubagentPolicy(tab),
 		QualityFloor:      floor.floor,
 		FloorInferred:     floor.inferred,
 		AgentPreset:       agentPresetForFloor(floor.floor),
@@ -2872,7 +2870,7 @@ func (a *App) openTopicTabWithActivation(scope, workspaceRoot, topicID, sessionP
 		// source as those paths — the file name is a hint only, but every
 		// "new empty session" creator should stamp it identically instead of
 		// this path silently falling back to the generic "-session" name.
-		defaultModel, seedApproval, _ := desktopNewSessionDefaults(scope, actualRoot)
+		defaultModel, seedApproval := desktopNewSessionDefaults(scope, actualRoot)
 		sessionPath, err = createEmptySessionFile(desktopSessionDir(actualRoot), defaultModel)
 		if err != nil {
 			a.mu.Unlock()
@@ -3529,7 +3527,7 @@ func (a *App) ensureBlankTab(scope, workspaceRoot string) (TabMeta, error) {
 		saveWorkspace(workspaceRoot)
 		a.registerProjectRoot(workspaceRoot)
 	}
-	defaultModel, defaultToolApprovalMode, defaultSubagentPolicy := desktopNewSessionDefaults(scope, actualRoot)
+	defaultModel, defaultToolApprovalMode := desktopNewSessionDefaults(scope, actualRoot)
 
 	a.mu.Lock()
 	var reusable *WorkspaceTab
@@ -3569,7 +3567,6 @@ func (a *App) ensureBlankTab(scope, workspaceRoot string) (TabMeta, error) {
 	inheritedFloor := tabQualityFloor(workspaceRoot, a.activeTabLocked().qualityFloorSafe())
 	inheritedMode := tabModeFromAxes(false, defaultToolApprovalMode == control.ToolApprovalYolo)
 	inheritedToolApprovalMode := defaultToolApprovalMode
-	inheritedSubagentPolicy := defaultSubagentPolicy
 	inheritedDisabledMCP := map[string]ServerView{}
 	var inheritedMCPOrder []string
 	if active := a.activeTabLocked(); active != nil {
@@ -3603,7 +3600,6 @@ func (a *App) ensureBlankTab(scope, workspaceRoot string) (TabMeta, error) {
 			qualityFloor:     inheritedFloor,
 			mode:             inheritedMode,
 			toolApprovalMode: inheritedToolApprovalMode,
-			subagentPolicy:   inheritedSubagentPolicy,
 			disabledMCP:      inheritedDisabledMCP,
 			mcpOrder:         inheritedMCPOrder,
 		}
@@ -3657,7 +3653,6 @@ func (a *App) ensureBlankTab(scope, workspaceRoot string) (TabMeta, error) {
 		qualityFloor:     inheritedFloor,
 		mode:             inheritedMode,
 		toolApprovalMode: inheritedToolApprovalMode,
-		subagentPolicy:   inheritedSubagentPolicy,
 		disabledMCP:      inheritedDisabledMCP,
 		mcpOrder:         inheritedMCPOrder,
 	}
@@ -9089,46 +9084,6 @@ func currentTabToolApprovalMode(tab *WorkspaceTab) string {
 	return normalizeToolApprovalMode(tab.toolApprovalMode)
 }
 
-// currentTabSubagentPolicy returns the tab's effective sub-agent delegation
-// tier: prefer the live controller value (which persists to the session's
-// BranchMeta), falling back to the tab field. A controller that was created
-// before its per-session tier was set reports "" for a fresh session, so it
-// must not shadow a tab-level default (the config default assigned at new-
-// session construction). Normalize and fall back in that case.
-func currentTabSubagentPolicy(tab *WorkspaceTab) string {
-	if tab == nil {
-		return "light"
-	}
-	if tab.Ctrl != nil {
-		if p := normalizeSubagentPolicyOrEmpty(tab.Ctrl.SubagentPolicy()); p != "" {
-			return p
-		}
-	}
-	p := tab.subagentPolicy
-	if p == "" {
-		return "light"
-	}
-	if norm := normalizeSubagentPolicyOrEmpty(p); norm != "" {
-		return norm
-	}
-	return "light"
-}
-
-// normalizeSubagentPolicyOrEmpty normalizes a tier label but preserves an empty
-// input as empty (meaning "unset") rather than collapsing it to "light". That
-// distinction matters for the controller value on a fresh session: a freshly
-// built controller reports "", which must fall back to the tab-level default
-// instead of shadowing it with "light".
-func normalizeSubagentPolicyOrEmpty(v string) string {
-	if strings.TrimSpace(v) == "" {
-		return ""
-	}
-	if norm, err := agent.NormalizeSubagentPolicy(v); err == nil && norm != "" {
-		return string(norm)
-	}
-	return ""
-}
-
 // tabRuntimeSnapshot is a consistent under-a.mu copy of the per-tab fields
 // that bound methods and rebuild paths need after releasing the lock. The
 // build/rebuild goroutines write these fields under a.mu, so lock-free reads
@@ -9152,7 +9107,6 @@ type tabRuntimeSnapshot struct {
 	effort                        *string
 	tokenMode, qualityFloor, mode string
 	goal, toolApprovalMode        string
-	subagentPolicy                string
 	// Autopilot settings for this tab (task 49): unattended run bounds and the
 	// grace period before the reviewer answers an approval prompt.
 	autopilot              bool
@@ -9200,7 +9154,6 @@ func snapshotTabRuntimeLocked(tab *WorkspaceTab) tabRuntimeSnapshot {
 		mode:                       tab.mode,
 		goal:                       tab.goal,
 		toolApprovalMode:           tab.toolApprovalMode,
-		subagentPolicy:             currentTabSubagentPolicy(tab),
 		autopilot:                  tab.autopilot,
 		autopilotMaxRuntime:        tab.autopilotMaxRuntime,
 		autopilotApprovalGrace:     tab.autopilotApprovalGrace,
