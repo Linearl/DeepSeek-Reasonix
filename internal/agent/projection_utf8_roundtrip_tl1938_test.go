@@ -510,15 +510,17 @@ func TestTL1938DiagnoseMismatchPopulatesCurrentMsgHash(t *testing.T) {
 	}
 }
 
-// ⑦ 闭合会话 Diet 超窗判定打点钉（tl1938 补强②）：SelfHealSessionContext 触发
-// Diet 时落 `selfheal: diet overflow verdict`，带三值 + token_source + ratio_threshold。
-func TestTL1938ClosedSessionDietLogsOverflowVerdict(t *testing.T) {
-	big := strings.Repeat("word ", 600)
-	msgs := []provider.Message{
-		{Role: provider.RoleSystem, Content: "sys"},
-		{Role: provider.RoleUser, Content: "start"},
-	}
-	for range 6 {
+	// ⑦ 闭合会话 Diet 超窗判定打点钉（tl1938 补强②）：SelfHealSessionContext 触发
+	// Diet 时落 `selfheal: diet overflow verdict`，带三值 + token_source + ratio_threshold。
+	// tl1955：修正 estimateProjectionTokens 的 4× 英文虚高后，6 轮 × 3KB ≈ 4.5K 真实
+	// tokens 未过 5000×0.95=4750 线；8 轮 × 3KB ≈ 6K 真实 tokens 保持真超窗夹具形态。
+	func TestTL1938ClosedSessionDietLogsOverflowVerdict(t *testing.T) {
+		big := strings.Repeat("word ", 600)
+		msgs := []provider.Message{
+			{Role: provider.RoleSystem, Content: "sys"},
+			{Role: provider.RoleUser, Content: "start"},
+		}
+		for range 8 {
 		msgs = append(msgs,
 			provider.Message{Role: provider.RoleAssistant, Content: big},
 			provider.Message{Role: provider.RoleUser, Content: "next"},
