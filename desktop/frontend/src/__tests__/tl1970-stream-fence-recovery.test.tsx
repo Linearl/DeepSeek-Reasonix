@@ -30,7 +30,7 @@ import { createRoot } from "react-dom/client";
 import { useController } from "../lib/useController";
 import { drainFrontendLogRing } from "../lib/frontendLog";
 import type { AppBindings } from "../lib/bridge";
-import type { ContextInfo, EffortInfo, HistoryEntry, HistorySlice, HistorySliceRequest, Meta, TabMeta, TurnEventEnvelope, TurnEventReplayView, WireEvent } from "../lib/types";
+import type { ContextInfo, EffortInfo, HistoryEntry, HistorySlice, HistorySliceRequest, Meta, TabMeta, TurnEventEnvelope, TurnEventReplayView, WireEvent, WireTool } from "../lib/types";
 
 const dom = new JSDOM("<!doctype html><html><body><div id=\"root\"></div><div id=\"probe\"></div></body></html>", {
   pretendToBeVisual: true,
@@ -412,7 +412,7 @@ async function settleFrames(frames = 5): Promise<void> {
   assert.ok(textOccurrences(RECOVERY_DELTA_2) >= 1, "A：恢复增量经重放通道渲染（快照权威恢复 activeTurnId 的放行路径）");
   drainFrontendLogRing();
   await act(async () => {
-    root.unmount();
+    root!.unmount();
     await flushPromises();
   });
 }
@@ -493,7 +493,7 @@ async function settleFrames(frames = 5): Promise<void> {
   assert.equal(textOccurrences(ANSWER), before, "B·对偶：同 seq 重复投递不重复渲染（水位线裁决）");
 
   await act(async () => {
-    root.unmount();
+    root!.unmount();
     await flushPromises();
   });
 }
@@ -517,7 +517,7 @@ async function settleFrames(frames = 5): Promise<void> {
   await act(async () => {
     feed({ kind: "turn_started", tabId: "tab-a", seq: 1, turnId: "t-1", status: "in_progress", runtimeEpoch: "epoch-1" } as WireEvent);
     for (let i = 0; i < 70; i += 1) {
-      feed({ kind: "tool_dispatch", tabId: "tab-a", seq: 2 + i, tool: { id: `call-${i}`, name: "bash", args: JSON.stringify({ command: `echo ${i}` }), readOnly: false } as unknown as WireTool } as WireEvent);
+      feed({ kind: "tool_dispatch", tabId: "tab-a", seq: 2 + i, tool: { id: `call-${i}`, name: "bash", args: JSON.stringify({ command: `echo ${i}` }), readOnly: false } as WireTool } as WireEvent);
     }
   });
   await settleFrames();
@@ -588,7 +588,7 @@ async function settleFrames(frames = 5): Promise<void> {
   assert.equal(userRowCount(QUESTION), 1, "steer：hydrate 的用户行恰一条（不因 turn 边界切换重复）");
   drainFrontendLogRing();
   await act(async () => {
-    root.unmount();
+    root!.unmount();
     await flushPromises();
   });
 }

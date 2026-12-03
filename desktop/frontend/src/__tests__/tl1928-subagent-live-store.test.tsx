@@ -18,13 +18,12 @@ import { act } from "react";
 import { createRoot } from "react-dom/client";
 import {
   useController,
-  observeSubagentLiveStoreFromWire,
   mergeSubagentLiveProgressMaps,
   subagentLiveStoreSnapshot,
-  type Item,
 } from "../lib/useController";
 import { lookupSubagentLiveProgress, resolveSubagentTps } from "../lib/subagentLiveStream";
-import type { AppBindings, WireTool } from "../lib/bridge";
+import type { AppBindings } from "../lib/bridge";
+import type { WireTool } from "../lib/types";
 import type { ContextInfo, EffortInfo, HistoryEntry, HistorySlice, HistorySliceRequest, Meta, TabMeta, WireEvent } from "../lib/types";
 
 const dom = new JSDOM("<!doctype html><html><body><div id=\"root\"></div></body></html>", {
