@@ -9,6 +9,7 @@ import (
 	"sync/atomic"
 	"time"
 
+	"reasonix/internal/iostate"
 	"reasonix/internal/secrets"
 )
 
@@ -379,6 +380,11 @@ func canonicalWalkBounded(abs string) (string, bool) {
 	case <-timer.C:
 		probeTime.Add(1)
 		canonicalProbeWalkLog(abs, walkStarted, "timeout")
+		// tl1977 steer②: aggregate the storm so the next boot's summary can
+		// attribute "previous run died inside an IO slow-state" without
+		// re-deriving it from scattered WARN lines (persist throttled in
+		// internal/iostate; never fails this caller).
+		iostate.NoteCanonicalTimeout()
 		// Task 928 residual ④: the old text blamed the network drive even
 		// for local C:\ paths — the observed cause was a saturated disk
 		// pushing EvalSymlinks past the budget. Name both candidates and

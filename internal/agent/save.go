@@ -13,6 +13,7 @@ import (
 	"time"
 	"unicode/utf8"
 
+	"reasonix/internal/iostate"
 	"reasonix/internal/provider"
 	"reasonix/internal/store"
 )
@@ -367,6 +368,10 @@ func lockSessionSavePathWithin(path string, budget time.Duration) (func(), error
 			waited := time.Since(waitStart)
 			if waited >= sessionSaveLockWarnWait {
 				slog.Warn("session: save-path lock waited", "path", key, "wait_ms", waited.Milliseconds())
+				// tl1977 steer②: the boot summary carries the previous run's
+				// aggregate wait count; the write is throttled inside the
+				// sink so a lock storm cannot become a write storm.
+				iostate.NoteLockWait(waited)
 			}
 			return mu.Unlock, nil
 		}
@@ -374,6 +379,9 @@ func lockSessionSavePathWithin(path string, budget time.Duration) (func(), error
 		if remaining <= 0 {
 			waited := time.Since(waitStart)
 			slog.Warn("session: save-path lock wait exceeded budget; caller declines", "path", key, "wait_ms", waited.Milliseconds(), "budget_ms", budget.Milliseconds())
+			// tl1977 steer②: a budget-exceeded wait is the worst kind — count
+			// it too, same aggregate.
+			iostate.NoteLockWait(waited)
 			return nil, fmt.Errorf("save-path lock %s held %s (budget %s): %w", key, waited.Round(time.Millisecond), budget, ErrSessionFileLockHeld)
 		}
 		sleep := sessionSavePathLockPoll
