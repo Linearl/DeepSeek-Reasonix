@@ -100,6 +100,10 @@ type bashParams struct {
 	PreserveBackgroundProcesses bool     `json:"preserve_background_processes"`
 	AdditionalWriteDirs         []string `json:"additional_write_dirs,omitempty"`
 	Justification               string   `json:"justification,omitempty"`
+	// Timeout caps this call's foreground wait, in milliseconds (tl1978). It
+	// overrides the host-configured cap up to maxForegroundTimeout; zero or
+	// negative keeps the configured cap.
+	Timeout int `json:"timeout,omitempty"`
 }
 
 func (bash) Name() string { return "bash" }
@@ -251,7 +255,7 @@ func (b bash) ExecuteDetailed(ctx context.Context, args json.RawMessage) (tool.D
 	// background jobs. ok=false falls back to local execution unchanged.
 	if b.terminal != nil && !p.RunInBackground && !b.sb.Enforce() && !secrets.FilterSubprocessEnv() {
 		envMap := sandbox.SessionTempEnvMap(prepared.SessionTemp, prepared.LinuxSandboxed)
-		if out, ok, termErr := b.terminal.RunCommand(ctx, p.Command, b.workDir, b.timeout, envMap); ok {
+		if out, ok, termErr := b.terminal.RunCommand(ctx, p.Command, b.workDir, b.effectiveForegroundTimeout(p.Timeout), envMap); ok {
 			out = appendSessionDataHint(out, b.guard.CommandHint(b.workDir, p.Command))
 			applyTerminalResult(ex, termErr)
 			ex.DurationMs = time.Since(start).Milliseconds()
@@ -513,7 +517,7 @@ func (b bash) runForegroundDetailed(ctx context.Context, p bashParams, sh sandbo
 		Argv:              argv,
 		Dir:               b.workDir,
 		Env:               cmdEnv,
-		Timeout:           b.foregroundTimeout(),
+		Timeout:           b.effectiveForegroundTimeout(p.Timeout),
 		WaitDelay:         bashWaitDelay,
 		CommandPreview:    commandPreview(p.Command),
 		ShellKind:         sh.Kind.String(),
@@ -556,6 +560,13 @@ func (b bash) runForegroundDetailed(ctx context.Context, p bashParams, sh sandbo
 		ex.MutationRisk = tool.ShellMutationMayBePartial
 	default:
 		ex.MutationRisk = tool.ShellMutationUnknown
+	}
+	// tl1978: a timed-out foreground call keeps the partial output it already
+	// produced (res.Combined flows through unchanged) and the error points at
+	// the escape hatches that exist: raise timeout (this call) or move the work
+	// to run_in_background, which has no foreground timeout.
+	if res.State == tool.ShellStateTimedOut && res.Err != nil {
+		res.Err = fmt.Errorf("%w\nTo allow more time, set the timeout argument (milliseconds, max 600000) on this call; or re-run with run_in_background=true — background jobs have no foreground timeout and their output stays readable via bash_output.", res.Err)
 	}
 	return res.Combined, ex, res.Err
 }
@@ -613,6 +624,27 @@ func (b bash) foregroundTimeout() time.Duration {
 		return 0
 	}
 	return b.timeout
+}
+
+// maxForegroundTimeout is the per-call ceiling for the timeout argument
+// (tl1978, aligned with the upstream 600000 ms cap). Values above it are
+// clamped — never silently replaced with the default cap.
+const maxForegroundTimeout = 600 * time.Second
+
+// effectiveForegroundTimeout resolves the foreground cap for one call: an
+// explicit timeout argument overrides the host-configured cap (clamped to
+// maxForegroundTimeout); absent or non-positive keeps the configured cap, so
+// the default behavior is untouched (acceptance: no-arg calls keep working
+// exactly as before).
+func (b bash) effectiveForegroundTimeout(callMS int) time.Duration {
+	if callMS <= 0 {
+		return b.foregroundTimeout()
+	}
+	d := time.Duration(callMS) * time.Millisecond
+	if d > maxForegroundTimeout {
+		return maxForegroundTimeout
+	}
+	return d
 }
 
 func shouldTrackShellProcess(wrapped bool, sh sandbox.Shell, command string, preserveBackgroundProcesses bool) bool {
