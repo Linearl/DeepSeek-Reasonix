@@ -387,6 +387,9 @@ type tabTelemetrySnapshot struct {
 	Version   int               `json:"version"`
 	ReadFiles []readFileRecord  `json:"readFiles"`
 	Usage     sessionUsageStats `json:"usage"`
+	// Trace 是 tl1979 的 turn 观测块（bounded 32 回合计数 + iostate 进程级
+	// 累计）；可选且 omitempty——旧文件/旧读端零影响，Version 维持 3。
+	Trace *turnTraceSnapshotBlock `json:"turnTrace,omitempty"`
 }
 
 func cloneStringPtr(v *string) *string {
@@ -1180,7 +1183,8 @@ func (t *WorkspaceTab) telemetrySnapshot() tabTelemetrySnapshot {
 	}
 	usage.activeTurnStartedAt = 0
 	usage.sourceSessionCache = nil
-	return tabTelemetrySnapshot{Version: 3, ReadFiles: records, Usage: usage}
+	// tl1979: turn 观测块（幂等快照，不消耗 hub 记录）。
+	return tabTelemetrySnapshot{Version: 3, ReadFiles: records, Usage: usage, Trace: appTurnTraceHub.snapshotForSession(t.currentSessionPath())}
 }
 
 // displayTelemetrySnapshot overlays the live wallet hint onto a copy used by
@@ -1631,6 +1635,9 @@ func (s *tabEventSink) Emit(e event.Event) {
 		// 入标记，下一条消息经同一条提交路径重注入（修订五③）。 aborted pass
 		// （空 Summary）不重注入——旧上下文未折叠，已注入块仍在历史中。
 		app.rearmDecisionPatternsForTab(tabID, e)
+		// tl1979: turn 关闭时收 Go 侧 span 摘要进 telemetry 累计面（独立
+		// 打点行，不改变任何既有判定）。
+		noteGoTurnTrace(app, tabID, e)
 		if m := app.metrics.Load(); m != nil {
 			m.observe(e)
 			persistMetricsEvent(app, m, tabID, e)
@@ -1825,6 +1832,9 @@ func (s *tabEventSink) emitRuntimeEvent(name string, payload ...any) {
 	if s == nil {
 		return
 	}
+	// tl1979: bridge-enqueue span（wire 桥入队边界，tl1970 盲区一侧）——独立
+	// 打点行，非 turn 通道载荷零开销路过。
+	observeBridgeEnqueueSpan(payload)
 	ctx := s.context()
 	if ctx == nil {
 		// #9601: buffer until setContext installs the ctx instead of silently

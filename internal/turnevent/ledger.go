@@ -19,6 +19,7 @@ import (
 	"reasonix/internal/eventwire"
 	"reasonix/internal/fileutil"
 	"reasonix/internal/store"
+	"reasonix/internal/turntrace"
 )
 
 const (
@@ -634,6 +635,11 @@ func (l *Ledger) appendLocked(e event.Event, status event.TurnStatus) (event.Eve
 	if e.Kind == event.Text || e.Kind == event.Reasoning {
 		l.metrics.StreamRecords++
 	}
+	// tl1979: wire-arrive span — the boundary where a delta first carries its
+	// turn identity (e.TurnID assigned above). One begin/end pair per turn per
+	// stage; deltas only count. Independent diagnostic line: no existing
+	// line's semantics change (只增不改).
+	turntrace.Observe(turntrace.WireArrive, e.TurnID, kind)
 	// First-response capture (tl1684 R7): same origin as the reader-side
 	// pairing — the turn's first record's createdAt is the start, the first
 	// reasoning/text/tool_dispatch/tool_started is the response. The sample
