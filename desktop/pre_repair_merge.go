@@ -40,41 +40,126 @@ type PreRepairMergeView struct {
 	AfterMessages int    `json:"afterMessages"`
 }
 
-// MergePreRepairBackup 把 dir（备份目录 <dir>/<stem>.pre-repair-<stamp>）里
-// 的主线转录副本合并回旁侧活宿主主线。
-func (a *App) MergePreRepairBackup(dir string) (PreRepairMergeView, error) {
-	view := PreRepairMergeView{}
-	backupDir := filepath.Clean(strings.TrimSpace(dir))
+// PreRepairMergeCheckView 是 tl1919 pre-repair 副本可合并性 dry-run 预判结果：
+// 与 MergePreRepairBackup 共用同一目标闸与 agent.PlanGraftSessionExternalPrefix
+// 原语，保证「扫描说行=点合并必成功或幂等退出；扫描说不行=点合并必失败且归因对应」。
+type PreRepairMergeCheckView struct {
+	Dir           string `json:"dir"`
+	Status        string `json:"status"` // "mergeable" | "covered" | "blocked"
+	Grafted       int    `json:"grafted"`
+	OwnerMessages int    `json:"ownerMessages"`
+	OwnerPath     string `json:"ownerPath,omitempty"`
+	Degraded      string `json:"degraded,omitempty"`
+	Side          string `json:"side,omitempty"`         // "owner" | "backup" | "both"
+	ReasonCode    string `json:"reasonCode,omitempty"`   // stable machine code for localized display
+	ReasonDetail  string `json:"reasonDetail,omitempty"` // technical detail matching MergePreRepairBackup error
+}
+
+type preRepairMergeTargetRefusal struct {
+	side       string
+	reasonCode string
+	err        error
+}
+
+// resolvePreRepairMergeTarget 是 MergePreRepairBackup 与 CheckPreRepairMergeability
+// 共享的路径与目标闸：备份形态校验 + knownSessionDirs 包含校验 + 备份转录存在 +
+// 活宿主校验（孤儿 / 已归档拒绝）。单一真相源，杜绝干跑与真合并分叉。
+func (a *App) resolvePreRepairMergeTarget(dir string) (backupDir, parent, ownerPath, transcript string, refusal *preRepairMergeTargetRefusal) {
+	backupDir = filepath.Clean(strings.TrimSpace(dir))
 	if backupDir == "." || filepath.VolumeName(backupDir) == backupDir {
-		return view, fmt.Errorf("no backup path given")
+		return backupDir, "", "", "", &preRepairMergeTargetRefusal{
+			side:       "backup",
+			reasonCode: "invalid-path",
+			err:        fmt.Errorf("no backup path given"),
+		}
 	}
 	base := filepath.Base(backupDir)
 	stem, _, ok := preRepairStemOf(base)
 	if !ok {
-		return view, fmt.Errorf("not a pre-repair backup directory: %s", base)
+		return backupDir, "", "", "", &preRepairMergeTargetRefusal{
+			side:       "backup",
+			reasonCode: "not-pre-repair",
+			err:        fmt.Errorf("not a pre-repair backup directory: %s", base),
+		}
 	}
-	parent := filepath.Dir(backupDir)
+	parent = filepath.Dir(backupDir)
 	if !a.pathInsideKnownSessionDirs(parent, backupDir) {
 		slog.Warn("desktop: pre-repair merge refused", "reason", "outside known session dirs", "path", backupDir)
-		return view, fmt.Errorf("backup path outside known session directories")
+		return backupDir, parent, "", "", &preRepairMergeTargetRefusal{
+			side:       "backup",
+			reasonCode: "outside-session-dirs",
+			err:        fmt.Errorf("backup path outside known session directories"),
+		}
 	}
 	// 备份内主线转录副本（枚举面同一来源：<stem>.jsonl）。
-	transcript := filepath.Join(backupDir, stem+store.SessionTranscriptSuffix)
+	transcript = filepath.Join(backupDir, stem+store.SessionTranscriptSuffix)
 	if info, err := os.Stat(transcript); err != nil || info.IsDir() {
-		return view, fmt.Errorf("this backup has no main transcript inside to merge: %s", base)
+		return backupDir, parent, "", transcript, &preRepairMergeTargetRefusal{
+			side:       "backup",
+			reasonCode: "transcript-missing",
+			err:        fmt.Errorf("this backup has no main transcript inside to merge: %s", base),
+		}
 	}
 	// 目标闸：只合并进活宿主。owner 在桶里=已归档（先还原对话再合并）；
 	// owner 不在=孤儿备份（没有可回的主线）。
 	owner := filepath.Join(parent, stem+store.SessionTranscriptSuffix)
 	if oinfo, oerr := os.Lstat(owner); oerr != nil || oinfo.IsDir() {
-		return view, fmt.Errorf("the original conversation no longer exists — an orphan backup has no main line to merge into")
+		return backupDir, parent, "", transcript, &preRepairMergeTargetRefusal{
+			side:       "owner",
+			reasonCode: "orphan",
+			err:        fmt.Errorf("the original conversation no longer exists — an orphan backup has no main line to merge into"),
+		}
 	}
 	if preRepairOwnerArchived(owner) {
-		return view, fmt.Errorf("the original conversation is archived (in the recoverable trash) — restore it from the trash first, then merge")
+		return backupDir, parent, "", transcript, &preRepairMergeTargetRefusal{
+			side:       "owner",
+			reasonCode: "owner-archived",
+			err:        fmt.Errorf("the original conversation is archived (in the recoverable trash) — restore it from the trash first, then merge"),
+		}
 	}
-	ownerPath := owner
+	ownerPath = owner
 	if _, sessionPath, err := a.sessionDirForPath(ownerPath); err == nil {
 		ownerPath = sessionPath
+	}
+	return backupDir, parent, ownerPath, transcript, nil
+}
+
+// CheckPreRepairMergeability 对单个 pre-repair 备份目录做只读 dry-run 可合并性
+// 预判（零写入、零模型、零锁变更）：复用 MergePreRepairBackup 同一目标闸与
+// agent.PlanGraftSessionExternalPrefix 同一判定原语，输出三态
+// （mergeable / covered / blocked）及结构化侧别与归因码。
+func (a *App) CheckPreRepairMergeability(dir string) (PreRepairMergeCheckView, error) {
+	backupDir, _, ownerPath, transcript, refusal := a.resolvePreRepairMergeTarget(dir)
+	if refusal != nil {
+		return PreRepairMergeCheckView{
+			Dir:          backupDir,
+			Status:       string(agent.ExternalPrefixGraftBlocked),
+			Side:         refusal.side,
+			ReasonCode:   refusal.reasonCode,
+			ReasonDetail: refusal.err.Error(),
+		}, nil
+	}
+	plan := agent.PlanGraftSessionExternalPrefix(ownerPath, transcript)
+	return PreRepairMergeCheckView{
+		Dir:           backupDir,
+		Status:        string(plan.Status),
+		Grafted:       plan.Grafted,
+		OwnerMessages: plan.OwnerMessages,
+		OwnerPath:     ownerPath,
+		Degraded:      plan.Degraded,
+		Side:          plan.Side,
+		ReasonCode:    plan.ReasonCode,
+		ReasonDetail:  plan.ReasonDetail,
+	}, nil
+}
+
+// MergePreRepairBackup 把 dir（备份目录 <dir>/<stem>.pre-repair-<stamp>）里
+// 的主线转录副本合并回旁侧活宿主主线。
+func (a *App) MergePreRepairBackup(dir string) (PreRepairMergeView, error) {
+	view := PreRepairMergeView{}
+	backupDir, parent, ownerPath, transcript, refusal := a.resolvePreRepairMergeTarget(dir)
+	if refusal != nil {
+		return view, refusal.err
 	}
 	slog.Info("desktop: pre-repair merge begin", "backup", backupDir, "owner", ownerPath)
 	report, runErr := func() (agent.GraftExternalPrefixReport, error) {

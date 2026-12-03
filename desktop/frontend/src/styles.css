@@ -43023,6 +43023,22 @@ button.statusbar__mcp:focus-visible {
 .rc-pretable__size { text-align: right; }
 .rc-pretable__ops { text-align: right; white-space: nowrap; }
 .rc-pretable__badge { display: block; }
+/* tl1919: pre-repair 批量可合并性扫描——汇总条与三态行内徽章（仅复用既有主题
+   token，不引入新色值，确保 color-ratchet / theme-token 门禁零新增）。 */
+.rc-pretable__summary {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  flex-wrap: wrap;
+  margin-top: 6px;
+  padding: 6px 8px;
+  border-radius: var(--radius-sm);
+  background: color-mix(in srgb, currentColor 6%, transparent);
+}
+.rc-pretable__badge--mergeable { color: var(--ok, inherit); font-weight: 600; }
+.rc-pretable__badge--covered { opacity: 0.75; }
+.rc-pretable__badge--blocked { color: var(--danger, inherit); }
 /* tl1834 件3: 排序表头——列头按钮化（点击生效/同键再点切换方向），方向
    箭头缀尾；未排序列无箭头（默认态=后端原序）。右对齐列（时间/大小）由
    单元格 text-align 带住按钮贴右。 */

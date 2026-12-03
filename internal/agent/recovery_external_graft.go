@@ -27,6 +27,7 @@ package agent
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"log/slog"
 	"os"
@@ -34,6 +35,113 @@ import (
 
 	"reasonix/internal/provider"
 )
+
+// ExternalPrefixGraftStatus is the three-state dry-run verdict for merging an
+// external pre-repair backup transcript back onto its live main line.
+type ExternalPrefixGraftStatus string
+
+const (
+	// ExternalPrefixGraftMergeable means the backup holds unique leading turns
+	// that can be grafted onto the main line.
+	ExternalPrefixGraftMergeable ExternalPrefixGraftStatus = "mergeable"
+	// ExternalPrefixGraftCovered means the main line already contains all turns
+	// in the backup (idempotent merged=false exit).
+	ExternalPrefixGraftCovered ExternalPrefixGraftStatus = "covered"
+	// ExternalPrefixGraftBlocked means merging is refused (unreadable/damaged/
+	// dirty snapshot or unrelated chains).
+	ExternalPrefixGraftBlocked ExternalPrefixGraftStatus = "blocked"
+)
+
+// ExternalPrefixGraftPlan is the strictly read-only dry-run verdict shared by
+// PlanGraftSessionExternalPrefix (scanner) and GraftSessionExternalPrefix
+// (executor). Sharing one decision function guarantees scan verdicts and actual
+// merge outcomes stay 1:1 consistent.
+type ExternalPrefixGraftPlan struct {
+	Status        ExternalPrefixGraftStatus
+	Grafted       int
+	ForkIndex     int
+	OwnerMessages int
+	Degraded      string
+	Side          string // "owner" | "backup" | "both" | ""
+	ReasonCode    string // "owner-damaged" | "backup-damaged" | "owner-dirty" | ... | "unrelated"
+	ReasonDetail  string
+
+	gapMessages []provider.Message
+}
+
+// PlanGraftSessionExternalPrefix evaluates mergeability of externalTranscript
+// into mainPath strictly read-only (zero writes, zero locks), using the exact
+// same snapshot + gap decision core as GraftSessionExternalPrefix.
+func PlanGraftSessionExternalPrefix(mainPath, externalTranscript string) ExternalPrefixGraftPlan {
+	return planGraftSessionExternalPrefix(mainPath, externalTranscript)
+}
+
+func combineSideReasonCode(ownerCode, backupCode string) (side, reasonCode string) {
+	switch {
+	case ownerCode != "" && backupCode != "":
+		if ownerCode == backupCode {
+			return "both", "both-" + ownerCode
+		}
+		return "both", "both-refused"
+	case ownerCode != "":
+		return "owner", "owner-" + ownerCode
+	case backupCode != "":
+		return "backup", "backup-" + backupCode
+	default:
+		return "", ""
+	}
+}
+
+func planGraftSessionExternalPrefix(mainPath, externalTranscript string) ExternalPrefixGraftPlan {
+	plan := ExternalPrefixGraftPlan{ForkIndex: -1}
+	// tl1918: 复用 readPrepairSpliceSideCoded（与 prepair_splice.go 同源的消费侧读道）
+	// ——严格快照优先，失败后仅放行经 SHA-256 确定性自证的 load-time 格式迁移
+	// （LPC / NormalizeSession），eventLogDamaged / 损坏不可读 / digest 失败继续
+	// 100% fail-closed（tl1315 严格快照一字不动，GC/catalog 清理授权不受影响）。
+	// 拒绝时点名侧别（main line / backup）与原因归因，消除诊断盲点。
+	canonical, ownerRead, ownerRefusal, ownerCode := readPrepairSpliceSideCoded(mainPath)
+	copied, backupRead, backupRefusal, backupCode := readPrepairSpliceSideCoded(externalTranscript)
+	if ownerRead == spliceReadRefused || backupRead == spliceReadRefused {
+		side, reasonCode := combineSideReasonCode(ownerCode, backupCode)
+		plan.Status = ExternalPrefixGraftBlocked
+		plan.Side = side
+		plan.ReasonCode = reasonCode
+		plan.ReasonDetail = fmt.Sprintf("content snapshot unavailable; the merge decision needs both sides readable (%s): %s",
+			spliceRefusalReason(ownerRefusal, backupRefusal), mainPath)
+		return plan
+	}
+	ownerTrim := trimLeadingSystemMessages(canonical.messages)
+	backupTrim := trimLeadingSystemMessages(copied.messages)
+	gap := prefixGapForMessages(ownerTrim, backupTrim)
+	if !gap.HasForkPoint() {
+		// tl1918 消费侧兼容：当所有重合轮次均因 Diet strip_images 把 data-URL
+		// 替换为 sha8 占位导致逐字节指纹失配时，经 SHA-256 shortSHA8 密码学
+		// 等价证明恢复真实分叉点（无关/篡改链仍返回 ForkIndex=-1 拒绝）。
+		gap = prefixGapForMessagesDietStripEquiv(ownerTrim, backupTrim)
+	}
+	if !gap.HasForkPoint() {
+		// 备份与主线无任何交点：两条无关链，把整份备份接进主线上是破坏性的
+		// （promote 的 HasForkPoint 判据同语义）。
+		plan.Status = ExternalPrefixGraftBlocked
+		plan.Side = "both"
+		plan.ReasonCode = "unrelated"
+		plan.ReasonDetail = "the backup shares no history with this session; merging unrelated chains is refused"
+		return plan
+	}
+	degraded := spliceDegradedSides(ownerRead, backupRead)
+	plan.ForkIndex = gap.ForkIndex
+	plan.OwnerMessages = canonical.Len()
+	plan.Degraded = degraded
+	if len(gap.Messages) == 0 {
+		// 主线已包含备份全部轮次：无事可做（幂等出口，merged=false）。
+		plan.Status = ExternalPrefixGraftCovered
+		return plan
+	}
+	plan.Status = ExternalPrefixGraftMergeable
+	plan.Grafted = len(gap.Messages)
+	plan.gapMessages = gap.Messages
+	return plan
+}
 
 // GraftExternalPrefixReport 是一次外部前缀接回的读数：接回多少条、分叉点、
 // 合并后主线条数——「合并后历史可查」的对屏核对数（tl1787 验收4）。
@@ -60,38 +168,16 @@ type GraftExternalPrefixReport struct {
 // 与接回执行核的既有假设一致。
 func GraftSessionExternalPrefix(mainPath, externalTranscript string) (GraftExternalPrefixReport, error) {
 	report := GraftExternalPrefixReport{ForkIndex: -1}
-	// tl1918: 复用 readPrepairSpliceSide（与 prepair_splice.go 同源的消费侧读道）
-	// ——严格快照优先，失败后仅放行经 SHA-256 确定性自证的 load-time 格式迁移
-	// （LPC / NormalizeSession），eventLogDamaged / 损坏不可读 / digest 失败继续
-	// 100% fail-closed（tl1315 严格快照一字不动，GC/catalog 清理授权不受影响）。
-	// 拒绝时点名侧别（main line / backup）与原因归因，消除诊断盲点。
-	canonical, ownerRead, ownerRefusal := readPrepairSpliceSide(mainPath)
-	copied, backupRead, backupRefusal := readPrepairSpliceSide(externalTranscript)
-	if ownerRead == spliceReadRefused || backupRead == spliceReadRefused {
-		return report, fmt.Errorf("content snapshot unavailable; the merge decision needs both sides readable (%s): %s",
-			spliceRefusalReason(ownerRefusal, backupRefusal), mainPath)
+	plan := planGraftSessionExternalPrefix(mainPath, externalTranscript)
+	if plan.Status == ExternalPrefixGraftBlocked {
+		return report, errors.New(plan.ReasonDetail)
 	}
-	ownerTrim := trimLeadingSystemMessages(canonical.messages)
-	backupTrim := trimLeadingSystemMessages(copied.messages)
-	gap := prefixGapForMessages(ownerTrim, backupTrim)
-	if !gap.HasForkPoint() {
-		// tl1918 消费侧兼容：当所有重合轮次均因 Diet strip_images 把 data-URL
-		// 替换为 sha8 占位导致逐字节指纹失配时，经 SHA-256 shortSHA8 密码学
-		// 等价证明恢复真实分叉点（无关/篡改链仍返回 ForkIndex=-1 拒绝）。
-		gap = prefixGapForMessagesDietStripEquiv(ownerTrim, backupTrim)
-	}
-	if !gap.HasForkPoint() {
-		// 备份与主线无任何交点：两条无关链，把整份备份接进主线上是破坏性的
-		// （promote 的 HasForkPoint 判据同语义）。
-		return report, fmt.Errorf("the backup shares no history with this session; merging unrelated chains is refused")
-	}
-	if len(gap.Messages) == 0 {
-		// 主线已包含备份全部轮次：无事可做（幂等出口，merged=false）。
-		report.ForkIndex = gap.ForkIndex
-		report.AfterMessages = canonical.Len()
+	if plan.Status == ExternalPrefixGraftCovered {
+		report.ForkIndex = plan.ForkIndex
+		report.AfterMessages = plan.OwnerMessages
 		return report, nil
 	}
-	degraded := spliceDegradedSides(ownerRead, backupRead)
+	degraded := plan.Degraded
 
 	guard, err := TryAcquireSessionRemovalGuard(mainPath)
 	if err != nil {
@@ -108,7 +194,7 @@ func GraftSessionExternalPrefix(mainPath, externalTranscript string) (GraftExter
 	if err != nil {
 		return report, err
 	}
-	mergedLines, err := graftPrefixOntoLines(splitTranscriptLines(raw), gap.Messages)
+	mergedLines, err := graftPrefixOntoLines(splitTranscriptLines(raw), plan.gapMessages)
 	if err != nil {
 		return report, err
 	}
@@ -128,6 +214,9 @@ func GraftSessionExternalPrefix(mainPath, externalTranscript string) (GraftExter
 	if err := compactSessionEventLog(mainPath, mergedMsgs, digest, legacyMeta.Revision, "external-prefix-graft"); err != nil {
 		return report, err
 	}
+	// tl1919: graft 原地改写转录后清理该路径的内存快照缓存，避免紧接其后的
+	// dry-run 复扫（徽章刷新）或二次点击读到合并前的陈旧 RAM 缓存。
+	invalidateContentSnapshotCache(mainPath)
 	// listing 元数据与内容同步：graft 把更老的轮次接回开头，首条用户消息
 	// 与轮次计数都变了——preview/turns 经 UpdateSessionMeta 刷新（listing
 	// 面、picker 面不再陈旧；model 空串=保留原值）。
@@ -135,11 +224,11 @@ func GraftSessionExternalPrefix(mainPath, externalTranscript string) (GraftExter
 		// 元数据刷新失败不回滚内容（内容已落盘且自洽），如实上抛让调用方
 		// 决定呈现；与 promote「catalog 刷新失败只记 skipped」同一口径。
 		slog.Warn("graft: listing meta refresh failed", "main", mainPath, "err", err)
-		return GraftExternalPrefixReport{Grafted: len(gap.Messages), ForkIndex: gap.ForkIndex, AfterMessages: len(mergedMsgs)}, nil
+		return GraftExternalPrefixReport{Grafted: len(plan.gapMessages), ForkIndex: plan.ForkIndex, AfterMessages: len(mergedMsgs)}, nil
 	}
 	slog.Info("graft: external backup prefix merged onto the main line",
-		"main", mainPath, "messages", len(gap.Messages), "forkIndex", gap.ForkIndex, "degraded", degraded)
-	return GraftExternalPrefixReport{Grafted: len(gap.Messages), ForkIndex: gap.ForkIndex, AfterMessages: len(mergedMsgs)}, nil
+		"main", mainPath, "messages", len(plan.gapMessages), "forkIndex", plan.ForkIndex, "degraded", degraded)
+	return GraftExternalPrefixReport{Grafted: len(plan.gapMessages), ForkIndex: plan.ForkIndex, AfterMessages: len(mergedMsgs)}, nil
 }
 
 // prefixGapForMessagesDietStripEquiv is the consumer-side Diet strip_images

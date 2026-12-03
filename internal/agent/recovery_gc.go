@@ -200,6 +200,38 @@ func storeContentSnapshot(key string, snap SessionContentSnapshot) {
 	contentSnapshotCache.entries[key] = snap
 }
 
+// invalidateContentSnapshotCache evicts any in-memory cached snapshot (or
+// refusal) for path after an in-place rewrite such as external prefix graft
+// that updates the transcript without going through Session.Save's ledger
+// digest bump. Without eviction, an immediate post-merge dry-run check would
+// read the stale pre-merge snapshot from RAM.
+func invalidateContentSnapshotCache(path string) {
+	prefix := path + "|"
+	contentSnapshotCache.Lock()
+	kept := contentSnapshotCache.order[:0]
+	for _, k := range contentSnapshotCache.order {
+		if strings.HasPrefix(k, prefix) {
+			delete(contentSnapshotCache.entries, k)
+			continue
+		}
+		kept = append(kept, k)
+	}
+	contentSnapshotCache.order = kept
+	contentSnapshotCache.Unlock()
+
+	contentSnapshotRefusals.Lock()
+	keptRef := contentSnapshotRefusals.order[:0]
+	for _, k := range contentSnapshotRefusals.order {
+		if strings.HasPrefix(k, prefix) {
+			delete(contentSnapshotRefusals.entries, k)
+			continue
+		}
+		keptRef = append(keptRef, k)
+	}
+	contentSnapshotRefusals.order = keptRef
+	contentSnapshotRefusals.Unlock()
+}
+
 // contentSnapshotRefusals remembers strict loads that failed closed for one
 // exact file version (tl1315). Dirty normalization and a damaged event log are
 // properties of the bytes on disk, not of the moment, yet every directory

@@ -286,33 +286,41 @@ func isDeterministicLoadNormalization(sess *Session) bool {
 // 不变）；严格拒了再区分「确定性 load 时修复」（降级可判）与真不可读（拒，
 // 人话附缺什么）。
 func readPrepairSpliceSide(path string) (SessionContentSnapshot, prepairSpliceRead, string) {
+	snap, read, refusal, _ := readPrepairSpliceSideCoded(path)
+	return snap, read, refusal
+}
+
+// readPrepairSpliceSideCoded 是 readPrepairSpliceSide 的带稳定归因码版本
+// （"unreadable" | "damaged" | "digest-failed" | "dirty"），供干跑预判与
+// 真实合并共享同一条读道与分类源，防止前端/干跑另起炉灶。
+func readPrepairSpliceSideCoded(path string) (SessionContentSnapshot, prepairSpliceRead, string, string) {
 	if snap, ok := LoadSessionContentSnapshot(path); ok {
-		return snap, spliceReadStrict, ""
+		return snap, spliceReadStrict, "", ""
 	}
 	key := prepairSpliceMemoKey(path)
 	if snap, ok := prepairSpliceMemoGet(key); ok {
-		return snap, spliceReadDegraded, ""
+		return snap, spliceReadDegraded, "", ""
 	}
 	sess, err := LoadSession(path)
 	if err != nil || sess == nil {
-		return SessionContentSnapshot{}, spliceReadRefused, fmt.Sprintf("transcript unreadable (%v)", err)
+		return SessionContentSnapshot{}, spliceReadRefused, fmt.Sprintf("transcript unreadable (%v)", err), "unreadable"
 	}
 	if sess.eventLogDamaged {
-		return SessionContentSnapshot{}, spliceReadRefused, "event log damaged; the message chain cannot be trusted"
+		return SessionContentSnapshot{}, spliceReadRefused, "event log damaged; the message chain cannot be trusted", "damaged"
 	}
 	snap, derr := spliceSnapshotFrom(sess.Messages)
 	if derr != nil {
-		return SessionContentSnapshot{}, spliceReadRefused, fmt.Sprintf("content digest failed (%v)", derr)
+		return SessionContentSnapshot{}, spliceReadRefused, fmt.Sprintf("content digest failed (%v)", derr), "digest-failed"
 	}
 	if !sess.normalizedDirty {
 		// 干净历史但严格面拒了（digest 竞态等瞬态）：按严格形态放行。
-		return snap, spliceReadStrict, ""
+		return snap, spliceReadStrict, "", ""
 	}
 	if !isDeterministicLoadNormalization(sess) {
-		return SessionContentSnapshot{}, spliceReadRefused, "non-deterministic transcript normalization mismatch"
+		return SessionContentSnapshot{}, spliceReadRefused, "non-deterministic transcript normalization mismatch", "dirty"
 	}
 	prepairSpliceMemoPut(key, snap)
-	return snap, spliceReadDegraded, ""
+	return snap, spliceReadDegraded, "", ""
 }
 
 // spliceRefusalReason 把两侧的拒绝读数收拢成一条人话（点名哪一侧缺什么）。
