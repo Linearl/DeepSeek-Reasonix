@@ -78,27 +78,37 @@ func TestRangesProtectedTailBoundaryMath(t *testing.T) {
 		{Role: provider.RoleAssistant, Content: strings.Repeat("m", 4000)},
 		{Role: provider.RoleAssistant, Content: strings.Repeat("m", 4000)},
 	}
-	// keep=len(无活跃轮):折点=保护区起点=最近 3 条(msgBoundary=3;token 覆盖
-	// 区=后 3 条 6000>5000 亦止于 3)→ 3 号起保留。
-	if got := a.rangesProtectedTailBoundary(msgs, len(msgs)); got != 3 {
-		t.Fatalf("boundary = %d, want 3 (last-3 zone binds; token zone covers [3,6))", got)
+	// 小消息(~1000 tok/条):token 覆盖区须累计 5 条才 ≥5000 → 止于 1;
+	// msg 覆盖区止于 3。并集起点=1(token 区绑定)。
+	if got := a.rangesProtectedTailBoundary(msgs, len(msgs)); got != 1 {
+		t.Fatalf("boundary = %d, want 1 (token zone needs 5 small messages to reach 5000)", got)
 	}
-	// keep 在保护区之前(活跃轮更早):取更早者=活跃轮边界。
-	if got := a.rangesProtectedTailBoundary(msgs, 2); got != 2 {
+	// 大消息(~2000 tok/条):token 覆盖区止于 3(后 3 条 6000≥5000),
+	// msg 覆盖区亦 3 → 并集=3;与 keep=2(活跃轮更早)取更早=2。
+	msgs2k := []provider.Message{
+		{Role: provider.RoleSystem, Content: strings.Repeat("S", 100)},
+		{Role: provider.RoleUser, Content: strings.Repeat("m", 8000)},
+		{Role: provider.RoleAssistant, Content: strings.Repeat("m", 8000)},
+		{Role: provider.RoleUser, Content: strings.Repeat("m", 8000)},
+		{Role: provider.RoleAssistant, Content: strings.Repeat("m", 8000)},
+		{Role: provider.RoleAssistant, Content: strings.Repeat("m", 8000)},
+	}
+	if got := a.rangesProtectedTailBoundary(msgs2k, len(msgs2k)); got != 3 {
+		t.Fatalf("boundary = %d, want 3 (both zones start at 3)", got)
+	}
+	if got := a.rangesProtectedTailBoundary(msgs2k, 2); got != 2 {
 		t.Fatalf("boundary = %d, want 2 (active-turn keep is earlier)", got)
 	}
-	// 大尾部消息:最后 2 条超大,token 覆盖区越过 msgBoundary(止于 2)→
-	// 取更早的 token 边界。
+	// 超大末条(~7500 tok):token 覆盖区止于 3;msg 覆盖区(最后 3 条)=1;
+	// 并集=1(msg 区绑定)。
 	big := []provider.Message{
 		{Role: provider.RoleSystem, Content: strings.Repeat("S", 100)},
 		{Role: provider.RoleUser, Content: strings.Repeat("m", 100)},
 		{Role: provider.RoleUser, Content: strings.Repeat("m", 30000)}, // ~7500 tok
 		{Role: provider.RoleAssistant, Content: strings.Repeat("m", 30000)},
 	}
-	// token 覆盖区从尾累计:最后一条 ~7500 ≥ 5000 → 止于 3;再前一条把它
-	// 拉到 ≥5000 也止于 2。msgBoundary = 2。两者皆 2。
-	if got := a.rangesProtectedTailBoundary(big, len(big)); got != 2 {
-		t.Fatalf("boundary = %d, want 2 (token zone reaches message 2)", got)
+	if got := a.rangesProtectedTailBoundary(big, len(big)); got != 1 {
+		t.Fatalf("boundary = %d, want 1 (last-3 zone binds)", got)
 	}
 	// 禁用哨兵=保护区关闭:折点=调用方 keep(既有测试世界)。
 	rangesProtectedTailDisabledForTest = true
