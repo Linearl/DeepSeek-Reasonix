@@ -159,13 +159,19 @@ func (s *SubagentStore) ReadFinalAnswer(ref, parentSession, workspaceRoot string
 	if err != nil {
 		return "", meta.Status, fmt.Errorf("load subagent transcript %q: %w", ref, err)
 	}
+	status := meta.Status
+	if meta.Outcome != "" {
+		status = SubagentStatus(meta.Outcome)
+	}
+	if meta.Status != SubagentCompleted {
+		if partial := latestSubagentPartialAnswer(sess, 0); partial != "" {
+			return partial, status, nil
+		}
+		return "", meta.Status, fmt.Errorf("subagent reference %q has no final assistant answer", ref)
+	}
 	msgs := sess.Snapshot()
 	for _, v := range slices.Backward(msgs) {
 		if v.Role == provider.RoleAssistant && strings.TrimSpace(v.Content) != "" {
-			status := meta.Status
-			if meta.Outcome != "" {
-				status = SubagentStatus(meta.Outcome)
-			}
 			return v.Content, status, nil
 		}
 	}

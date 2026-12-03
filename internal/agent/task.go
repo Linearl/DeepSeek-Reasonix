@@ -849,6 +849,8 @@ func (t *TaskTool) RunProfileSpec(ctx context.Context, spec ProfileExecSpec) (re
 	if err != nil {
 		return "", err
 	}
+	run.ensureAgentID(parentID)
+	run.markRunStart()
 	openTr.describe(spec.Worker.Name, run.Ref)
 	openTr.mark("transcript")
 	prov, pricing, ctxWin, err := t.resolveSubSessionRuntime(modelRef, effortRef)
@@ -968,14 +970,14 @@ func (t *TaskTool) RunProfileSpec(ctx context.Context, spec ProfileExecSpec) (re
 	}
 	answer, err := runSession(runCtx, trk.wrap(), false)
 	if err != nil {
-		result, runErr := t.resolveAmbiguousSubagentFailure(ctx, run, spec.Task.Objective, usageModelRef, parentSink, err)
+		result, runErr := t.resolveAmbiguousSubagentFailureWithUsage(ctx, run, spec.Task.Objective, usageModelRef, parentSink, formatSubagentUsageLine(trk.usageSummary()), err)
 		phase, outcome := terminalSubagentLifecycle(runErr)
 		emitSubagentLifecycle(parentSink, phase, parentID, spec.Worker.Name, usageModelRef, effortRef, run, outcome, BackgroundOwnedLifecycle(ctx))
 		return result, runErr
 	}
 	if t.transcripts != nil && run.Ref != "" {
 		if err := t.transcripts.SaveCompleted(run); err != nil {
-			result, runErr := t.failedSubagentResult(run, err)
+			result, runErr := t.failedSubagentResultWithUsage(run, err, formatSubagentUsageLine(trk.usageSummary()))
 			phase, outcome := terminalSubagentLifecycle(runErr)
 			emitSubagentLifecycle(parentSink, phase, parentID, spec.Worker.Name, usageModelRef, effortRef, run, outcome, BackgroundOwnedLifecycle(ctx))
 			return result, runErr
@@ -1052,7 +1054,7 @@ func (t *TaskTool) runBackgroundProfileSpec(ctx context.Context, spec ProfileExe
 		defer func() {
 			if r := recover(); r != nil {
 				panicErr := fmt.Errorf("internal error: panic: %v\n%s", r, debug.Stack())
-				result, err = t.failedSubagentResult(run, panicErr)
+				result, err = t.failedSubagentResultWithUsage(run, panicErr, formatSubagentUsageLine(trk.usageSummary()))
 			}
 			phase, outcome := terminalSubagentLifecycle(err)
 			emitSubagentLifecycle(parentSink, phase, parentID, spec.Worker.Name, usageModelRef, effortRef, run, outcome, true)
@@ -1072,10 +1074,10 @@ func (t *TaskTool) runBackgroundProfileSpec(ctx context.Context, spec ProfileExe
 		emitSubagentLifecycle(parentSink, "child_running", parentID, spec.Worker.Name, usageModelRef, effortRef, run, nil, true)
 		answer, err := runSession(jobCtx, trk.wrap(), writerRegistered)
 		if err != nil {
-			return t.resolveAmbiguousSubagentFailure(jobCtx, run, spec.Task.Objective, usageModelRef, parentSink, err)
+			return t.resolveAmbiguousSubagentFailureWithUsage(jobCtx, run, spec.Task.Objective, usageModelRef, parentSink, formatSubagentUsageLine(trk.usageSummary()), err)
 		}
 		if err := t.transcripts.SaveCompleted(run); err != nil {
-			return t.failedSubagentResult(run, err)
+			return t.failedSubagentResultWithUsage(run, err, formatSubagentUsageLine(trk.usageSummary()))
 		}
 		return FormatSubagentRunResult(answer, run, false, formatSubagentUsageLine(trk.usageSummary())), nil
 	})

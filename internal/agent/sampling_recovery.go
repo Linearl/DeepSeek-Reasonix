@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"log/slog"
 	"math/rand"
+	"strings"
 	"time"
 
 	"reasonix/internal/event"
@@ -129,6 +130,10 @@ type samplingRecoveryState struct {
 	// own ResponseHeaderTimeout guard (phase=connect), the 2026-10-16
 	// anthropic-endpoint loop face. Reset by any other failure shape.
 	headerTimeoutStreak int
+	// lastPartialText keeps the latest non-empty streamed assistant prose seen
+	// across retry attempts in this round so a later empty-body failure (e.g.
+	// 429 on retry) still preserves already-written partial output.
+	lastPartialText string
 }
 
 func (a *Agent) samplingDeadline(ctx context.Context) (context.Context, context.CancelFunc, TaskBudget) {
@@ -195,9 +200,18 @@ func (a *Agent) streamWithSamplingRecovery(parent context.Context, turn int) (te
 		state.attemptStartedAt = time.Now()
 		result := a.runSamplingAttempt(ctx, turn, attemptSink, &state.frozen, id)
 		state.billable, _ = a.recordSamplingAttempt(state.billable, result)
+		if strings.TrimSpace(result.text) != "" {
+			state.lastPartialText = result.text
+		}
 		if ctx.Err() != nil {
 			sink.Discard()
-			return streamedTurn{err: ctx.Err(), interrupted: true, usage: state.billable}
+			if strings.TrimSpace(result.text) == "" && state.lastPartialText != "" {
+				result.text = state.lastPartialText
+			}
+			result.err = ctx.Err()
+			result.interrupted = true
+			result.usage = state.billable
+			return result
 		}
 		if result.err == nil {
 			retry, done := a.handleSamplingCandidate(&state, result, sink, attempt, id)
@@ -221,6 +235,9 @@ func (a *Agent) streamWithSamplingRecovery(parent context.Context, turn int) (te
 		}
 		if provider.AsContextLimitError(result.err) != nil {
 			a.setLastRecovery(contextRecoveryFailed)
+		}
+		if strings.TrimSpace(result.text) == "" && state.lastPartialText != "" {
+			result.text = state.lastPartialText
 		}
 		result.usage = finalizeSamplingUsage(state.billable, result.usage)
 		if ctx.Err() != nil {
