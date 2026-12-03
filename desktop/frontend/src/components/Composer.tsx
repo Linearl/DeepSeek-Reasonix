@@ -775,7 +775,6 @@ export function Composer({
   onCapsuleReadSubagent,
   onCapsuleDeleteSubagent,
   onCapsuleClearEndedSubagents,
-  onCapsuleSendSubagentMessage,
   capsuleWorkflowRuns,
   capsuleWorkflowRecentRuns,
   onCapsuleOpenWorkflowRun,
@@ -990,8 +989,8 @@ export function Composer({
   // Task 558 delete surface for the ended sub-agents directory.
   onCapsuleDeleteSubagent?: (sessionPath: string, ref: string) => Promise<void>;
   onCapsuleClearEndedSubagents?: (sessionPath: string) => Promise<number>;
-  // 任务616: persist-first message send into a sub-agent's mailbox.
-  onCapsuleSendSubagentMessage?: (sessionPath: string, ref: string, summary: string, text: string) => Promise<import("../lib/types").SubagentSendReceiptView>;
+  // tl1953 r2: 胶囊详情输入退役（输入收拢到主区回放 tab），桥不再经 Composer
+  // 下发；App.SendSubagentMessage 通道由回放 tab 直接复用。
   // tl1433 四缺口①④: workflow runs for the capsule — the running subset and
   // the just-finished subset of the same workflowRunFeed the task panel reads
   // (App subscribes once), plus the shared exit that opens the workflow panel
@@ -6651,7 +6650,6 @@ export function Composer({
                   onReadSubagent={onCapsuleReadSubagent}
                   onDeleteSubagent={onCapsuleDeleteSubagent}
                   onClearEndedSubagents={onCapsuleClearEndedSubagents}
-                  onSendMessage={onCapsuleSendSubagentMessage}
                   workflowRuns={capsuleWorkflowRuns}
                   workflowRecentRuns={capsuleWorkflowRecentRuns}
                   onOpenWorkflowRun={onCapsuleOpenWorkflowRun}

@@ -33,7 +33,6 @@ import { AnchoredPopover } from "./AnchoredPopover";
 import { InlineConfirmButton } from "./InlineConfirmButton";
 import { Tooltip } from "./Tooltip";
 import { BashJobOutputDetail } from "./BashJobOutputDetail";
-import { SubagentMailComposer } from "./SubagentMailComposer";
 import { t as defaultT, useT, type DictKey, type Translator } from "../lib/i18n";
 import { formatDurationLabel } from "../lib/durationFormat";
 import { formatModelRefFull } from "../lib/modelRefLabel";
@@ -58,7 +57,7 @@ import {
   type WorkflowRunRowView,
 } from "../lib/workflowRunRows";
 import type { WireWorkflowRun } from "../lib/workflowTypes";
-import type { BackgroundRuntimeView, ForegroundSubagentView, HistoryMessage, JobOutputView, JobView, SubagentArtifactView, SubagentSendReceiptView } from "../lib/types";
+import type { BackgroundRuntimeView, ForegroundSubagentView, HistoryMessage, JobOutputView, JobView, SubagentArtifactView } from "../lib/types";
 
 // Transcript loads lazily: the capsule only mounts it once a transcript is
 // actually opened, and the static import would drag the full transcript
@@ -234,7 +233,6 @@ export function CapsuleIndicator({
   onReadSubagent,
   onDeleteSubagent,
   onClearEndedSubagents,
-  onSendMessage,
   workflowRuns,
   workflowRecentRuns,
   onOpenWorkflowRun,
@@ -284,9 +282,8 @@ export function CapsuleIndicator({
   // optimistic splice.
   onDeleteSubagent?: (sessionPath: string, ref: string) => Promise<void>;
   onClearEndedSubagents?: (sessionPath: string) => Promise<number>;
-  // 任务616: persist-first message send into one sub-agent's mailbox. The
-  // receipt carries the disposition the composer renders inline.
-  onSendMessage?: (sessionPath: string, ref: string, summary: string, text: string) => Promise<SubagentSendReceiptView>;
+  // tl1953 r2: 详情输入退役——子代理也是对话，输入收拢到主区回放 tab
+  // （App.SendSubagentMessage 同一通道），本面板只留指向主区的文案提示。
   // tl1433 四缺口①: running workflow runs — the same feed the right-dock task
   // panel reads (App subscribes the workflowRunFeed singleton once and hands
   // both surfaces the running subset). Rendered as a 「工作流」 group; a click
@@ -991,8 +988,12 @@ export function CapsuleIndicator({
                   {selectedTpsLabel ? <span data-capsule-detail-tps={String(Math.round(selectedTpsValue ?? 0))}>{` · ${selectedTpsLabel}`}</span> : null}
                 </strong>
               </header>
-              {onSendMessage && sessionPath && (
-                <SubagentMailComposer key={selected.ref} sessionPath={sessionPath} targetRef={selected.ref} onSendMessage={onSendMessage} />
+              {/* tl1953 r2: 详情输入退役为文案提示（输入收拢到主区回放 tab）；
+                  列表/状态查看原样保留。 */}
+              {sessionPath && (
+                <p className="capsule-panel__sendhint" data-subagent-send-hint="true">
+                  {t("subagentPanel.sendFromMainHint")}
+                </p>
               )}
               <div
                 className="capsule-panel__history"

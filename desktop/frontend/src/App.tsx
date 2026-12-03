@@ -61,7 +61,7 @@ import {
 import { loadHiddenDockTabs, onHiddenDockTabsChange, type DockTabId } from "./lib/dockTabs";
 import { buildSubagentDirectory, registryRunningEntries, subagentsTabLabel } from "./lib/subagentDirectory";
 import type { SubagentDirectoryEntry } from "./lib/subagentDirectory";
-import { lookupSubagentLiveProgress, mergeActiveTabJobs } from "./lib/subagentLiveStream";
+import { mergeActiveTabJobs } from "./lib/subagentLiveStream";
 import { subjectOf } from "./lib/tools";
 
 // tl1664: the replay tab title — the same chain the dock rows use (dispatch
@@ -135,6 +135,22 @@ import {
   mergeChannelTabMetas,
   onChannelTabsChange,
 } from "./lib/channelTabStore";
+// tl1953 r2：子代理回放独立 tab（tl1441 channel 伪实体同型：前端注册表 +
+// 标签栏投影 + 叠层内容面）——「点在主区打开 → 新开回放 tab，不占主对话」；
+// 实时进度取数只经薄适配（tl1928r5 落地后只改适配函数体）。
+import {
+  activateSubagentReplayTab,
+  closeSubagentReplayTabs,
+  isSubagentReplayTabId,
+  loadActiveSubagentReplayTabId,
+  loadOpenSubagentReplayTabs,
+  mergeSubagentReplayTabMetas,
+  onSubagentReplayTabsChange,
+  openSubagentReplayTab,
+  subagentReplayTargetFromTabId,
+  type SubagentReplayTabEntry,
+} from "./lib/subagentReplayTabs";
+import { resolveSubagentReplayLiveProgress } from "./lib/subagentReplayLive";
 import { ChannelWorkspacePanel } from "./components/ChannelWorkspacePanel";
 import { SessionMonitorPanel } from "./components/SessionMonitorPanel";
 import { SessionWallBoundary } from "./components/SessionWallBoundary";
@@ -411,9 +427,10 @@ const RemotePanel = lazy(() => import("./components/RemotePanel").then((module) 
 const SideFilesDockPanel = lazy(() => import("./components/SessionSideFilesPanel").then((module) => ({ default: module.SideFilesDockPanel })));
 // Task 495: the right-dock subagent directory panel (own lazy chunk).
 const SubagentsDockPanel = lazy(() => import("./components/SubagentsDockPanel").then((module) => ({ default: module.SubagentsDockPanel })));
-// tl1664: 「在主区打开」的只读回放面 —— 主区 body 替换形态（任务 704 先例），
-// 懒加载与 dock 面板同款。
-const SubagentReplaySurface = lazy(() => import("./components/SubagentReplaySurface").then((module) => ({ default: module.SubagentReplaySurface })));
+// tl1953 r2: 「在主区打开」→ 回放独立 tab 内容面（SubagentReplayTab = Surface +
+// 邮箱输入组合层，tl1441 叠层先例），懒加载与 dock 面板同款；tl1664 的「替换
+// 主 pane」形态随本件退役，主转录不再被回放顶掉。
+const SubagentReplayTab = lazy(() => import("./components/SubagentReplayTab").then((module) => ({ default: module.SubagentReplayTab })));
 type SubagentReplayTarget = import("./components/SubagentReplaySurface").SubagentReplayTarget;
 // Task 505: the session graph wall is switch-gated (default off) and lazy —
 // the chunk only loads once the wall actually opens.
@@ -1499,15 +1516,17 @@ export default function App() {
   const clearContextPending = useOverlayStore((s) => s.clearContextPending);
   const setClearContextPending = useOverlayStore((s) => s.setClearContextPending);
   const [backgroundRuntimes, setBackgroundRuntimes] = useState<BackgroundRuntimeView[]>([]);
-  // tl1664: 「在主区打开」的子代理回放目标 —— 打开时主转录替换为只读回放面
-  // （任务 704 surface 先例），输入栏经 Composer 既有 readOnly 通道禁用并
-  // 注明。纯前端态：切 tab / 关闭即回落，不占用后端 tab 资源。
-  const [subagentReplay, setSubagentReplay] = useState<SubagentReplayTarget | null>(null);
-  // 回放只绑定打开它的会话：会话切换（activeTabId 变化）即关闭，避免把 A 会
-  // 话的子代理回放叠在 B 会话的主区上。
-  useEffect(() => {
-    setSubagentReplay(null);
-  }, [activeTabId]);
+  // tl1953 r2: 「在主区打开」→ 子代理回放独立 tab（tl1441 channel 伪实体同型
+  // 前端注册表）。tl1664 的「主 pane 替换 + Composer 只读」形态退役：回放 tab
+  // 激活时以叠层占位，Go 侧活动会话与主转录保持挂载（切回即见、输入区可用）；
+  // tab 自带 sessionPath，会话切换不再需要强制关闭回放。
+  const [subagentReplayTabEntries, setSubagentReplayTabEntries] = useState<SubagentReplayTabEntry[]>(loadOpenSubagentReplayTabs);
+  const [activeSubagentReplayTabIdState, setActiveSubagentReplayTabIdState] = useState<string | null>(loadActiveSubagentReplayTabId);
+  useEffect(() => onSubagentReplayTabsChange(() => {
+    setSubagentReplayTabEntries(loadOpenSubagentReplayTabs());
+    setActiveSubagentReplayTabIdState(loadActiveSubagentReplayTabId());
+  }), []);
+  const subagentReplaySurfaceActive = activeSubagentReplayTabIdState !== null;
   // Task 557: running foreground (synchronous) sub-agents across all tabs —
   // the third running-work source for the capsule (foreground children never
   // register as jobs). Same 1s cadence as the background runtime list.
@@ -2408,7 +2427,13 @@ export default function App() {
     () => mergeChannelTabMetas(visibleTabs, channelTabEntries, activeChannelTabIdState),
     [visibleTabs, channelTabEntries, activeChannelTabIdState],
   );
-  const chromeActiveTabId = activeChannelTabIdState ?? visibleTabId;
+  // tl1953 r2：子代理回放伪实体追加在群聊之后（同一「不参与会话排序」口径；
+  // 三类激活态互斥：激活回放/群聊即互让位，点会话 tab 双双回落）。
+  const tabsWithReplay = useMemo(
+    () => mergeSubagentReplayTabMetas(tabsWithChannels, subagentReplayTabEntries, activeSubagentReplayTabIdState),
+    [tabsWithChannels, subagentReplayTabEntries, activeSubagentReplayTabIdState],
+  );
+  const chromeActiveTabId = activeSubagentReplayTabIdState ?? activeChannelTabIdState ?? visibleTabId;
 
   useTabOrderSync(tabMetas, setTabOrderIds);
 
@@ -4037,15 +4062,26 @@ export default function App() {
     // 则让位回会话工作区（群聊 tab 保留在条上）。
     if (isChannelTabId(id)) {
       activateChannelTab(id);
+      // tl1953 r2：三类激活态互斥——激活群聊即让回放 tab 回落（tab 保留在条上）。
+      if (activeSubagentReplayTabIdState !== null) activateSubagentReplayTab(null);
+      setTabRevealSignal((signal) => signal + 1);
+      return;
+    }
+    // tl1953 r2：子代理回放 tab 同走前端注册表；tab 自带 sessionPath，Go 侧
+    // 活动会话不动、主转录保持挂载。
+    if (isSubagentReplayTabId(id)) {
+      activateSubagentReplayTab(id);
+      if (activeChannelTabIdState !== null) activateChannelTab(null);
       setTabRevealSignal((signal) => signal + 1);
       return;
     }
     if (activeChannelTabIdState !== null) activateChannelTab(null);
+    if (activeSubagentReplayTabIdState !== null) activateSubagentReplayTab(null);
     const selected = tabMetas.find((tab) => tab.id === id);
     setTabMetas((current) => current.map((tab) => ({ ...tab, active: tab.id === id })));
     void enqueueTabSwitch(id, selected);
     setTabRevealSignal((signal) => signal + 1);
-  }, [activeChannelTabIdState, closeTransientOverlays, enqueueTabSwitch, tabMetas]);
+  }, [activeChannelTabIdState, activeSubagentReplayTabIdState, closeTransientOverlays, enqueueTabSwitch, tabMetas]);
 
   // Task 688: the backend can open AND activate a tab entirely on its side —
   // today the one-click analysis family (task 672 Global flow). No frontend
@@ -4129,6 +4165,14 @@ export default function App() {
       setTabRevealSignal((signal) => signal + 1);
       return;
     }
+    // tl1953 r2：子代理回放 tab 关闭 = 前端注册表摘除（纯读面，无会话运行时）；
+    // 激活态由 store 自动回退，主区还原为主对话转录。
+    if (isSubagentReplayTabId(id)) {
+      closeTransientOverlays("tab close");
+      closeSubagentReplayTabs([id]);
+      setTabRevealSignal((signal) => signal + 1);
+      return;
+    }
     let work: ActiveWorkView | null = null;
     try {
       work = await app.ActiveWorkForTab(id);
@@ -4142,6 +4186,12 @@ export default function App() {
   }, [finishTabClose, showToast, t]);
 
   const stopAndCloseTab = useCallback(async (id: string) => {
+    // tl1953 r2：子代理回放 tab 无会话运行时可停——「停止并关闭」≡ 普通关闭，
+    // 避免对伪实体 id 打后端关闭链吃 toast 假红。
+    if (isSubagentReplayTabId(id)) {
+      await handleTabClose(id);
+      return;
+    }
     let work: ActiveWorkView | null = null;
     try {
       work = await app.ActiveWorkForTab(id);
@@ -4151,7 +4201,7 @@ export default function App() {
       return;
     }
     setPendingClose({ tabId: id, work, stopping: false });
-  }, [finishTabClose]);
+  }, [finishTabClose, handleTabClose]);
 
   const resolvePendingClose = useCallback(async (policy: "keep_running" | "stop_and_close") => {
     const request = pendingClose;
@@ -4220,13 +4270,25 @@ export default function App() {
         return;
       }
     }
+    // tl1953 r2：子代理回放 id 同走注册表摘除；nextActive 指向回放 tab 时只改
+    // 激活态，不碰后端。
+    const replayIds = ids.filter((id) => isSubagentReplayTabId(id));
+    if (replayIds.length > 0) {
+      closeSubagentReplayTabs(replayIds);
+      if (nextActiveTabId && isSubagentReplayTabId(nextActiveTabId)) {
+        activateSubagentReplayTab(nextActiveTabId);
+        setTabRevealSignal((signal) => signal + 1);
+        return;
+      }
+    }
     const currentIds = tabMetas.map((tab) => tab.id);
     const targets = ids.filter((id, index) => currentIds.includes(id) && ids.indexOf(id) === index);
     if (targets.length === 0) {
-      if (channelIds.length > 0) setTabRevealSignal((signal) => signal + 1);
+      if (channelIds.length > 0 || replayIds.length > 0) setTabRevealSignal((signal) => signal + 1);
       return;
     }
     if (activeChannelTabIdState !== null) activateChannelTab(null);
+    if (activeSubagentReplayTabIdState !== null) activateSubagentReplayTab(null);
     // Task 223: batch close (关闭右侧 / 关闭其他) inherits the fork's single-close
     // semantics (task 162): closing never blocks, active work detaches to the
     // background runtime. The old per-tab ActiveWorkForTab + pendingClose
@@ -4260,12 +4322,13 @@ export default function App() {
     }
     await refreshTabMetas(undefined, { afterMutation: true });
     setTabRevealSignal((signal) => signal + 1);
-  }, [activeChannelTabIdState, closeTransientOverlays, enqueueTabSwitch, finishTabClose, refreshTabMetas, showToast, t, tabMetas]);
+  }, [activeChannelTabIdState, activeSubagentReplayTabIdState, closeTransientOverlays, enqueueTabSwitch, finishTabClose, refreshTabMetas, showToast, t, tabMetas]);
 
   const handleTabsReorder = useCallback(async (ids: string[]) => {
     // tl1441 ①：群聊伪实体不进会话排序链——后端 reorder 只认会话 id，群聊
     // tab 恒追加在条尾（注册表自持）；无群聊参与时行为逐字节等价旧实现。
-    const sessionIds = ids.filter((id) => !isChannelTabId(id));
+    // tl1953 r2：子代理回放伪实体同一口径（条尾自持，不进后端排序链）。
+    const sessionIds = ids.filter((id) => !isChannelTabId(id) && !isSubagentReplayTabId(id));
     setTabOrderIds(sessionIds);
     setTabMetas((current) => {
       const byId = new Map(current.map((tab) => [tab.id, tab]));
@@ -4353,7 +4416,8 @@ export default function App() {
   // split. Focus is deliberately left alone — the two concerns are separate.
   const toggleSplitForTab = useCallback((tabId: string) => {
     // tl1441 ①：群聊 tab 无转录面（数据源是 channel 消息流），不参与分屏。
-    if (isChannelTabId(tabId)) return;
+    // tl1953 r2：子代理回放 tab 同口径（纯读面伪实体，不进分屏机器）。
+    if (isChannelTabId(tabId) || isSubagentReplayTabId(tabId)) return;
     setSplitState((current) => {
       const next: SplitState = current.secondaryTabId === tabId
         ? { ...current, secondaryTabId: null }
@@ -6091,42 +6155,44 @@ export default function App() {
       />
     </Suspense>
   ) : null;
-  // tl1664 / tl1928: the subagent replay surface replaces the primary transcript
-  // the same way the trajectory surface does — the surface owns the main area
-  // until the user closes it (or switches tab; the effect above clears it).
-  // Bind live SubagentProgress and live running state from the active session
-  // directory so running subagents stream incrementally in the replay surface too.
+  // tl1953 r2: the ACTIVE replay tab's content binding. The tl1664 "the surface
+  // replaces the primary transcript" form is retired — the replay now lives in
+  // its own tab (channel-overlay precedent), the primary transcript stays
+  // mounted underneath. Live SubagentProgress and live running state still come
+  // from the active session directory (same semantics as before; the tab
+  // carries its own sessionPath so ended transcripts of other sessions still
+  // read through the read bridge). 取数只经薄适配（tl1928r5 落地后只改适配体）。
   const replayDirectoryEntry = useMemo(() => {
-    if (!subagentReplay) return undefined;
-    return subagentDirectory.running.find((entry) => entry.ref === subagentReplay.ref)
-      ?? registryRunning.find((entry) => entry.ref === subagentReplay.ref)
-      ?? subagentDirectory.ended.find((entry) => entry.ref === subagentReplay.ref);
-  }, [subagentReplay, subagentDirectory, registryRunning]);
-  const effectiveSubagentReplayTarget = useMemo(() => {
-    if (!subagentReplay) return null;
-    if (!replayDirectoryEntry || replayDirectoryEntry.running === subagentReplay.running) {
-      return subagentReplay;
-    }
-    return { ...subagentReplay, running: replayDirectoryEntry.running };
-  }, [subagentReplay, replayDirectoryEntry]);
-  const replayLiveProgress = useMemo(() => {
-    if (!subagentReplay) return undefined;
-    return lookupSubagentLiveProgress(
-      visibleRuntimeState.subagentLiveProgress,
-      { ref: subagentReplay.ref, callId: replayDirectoryEntry?.callId, itemId: replayDirectoryEntry?.item.id },
-      replayDirectoryEntry?.item.subagentProgress,
-    );
-  }, [subagentReplay, visibleRuntimeState.subagentLiveProgress, replayDirectoryEntry]);
-  const primarySubagentReplay = effectiveSubagentReplayTarget ? (
-    <Suspense fallback={null}>
-      <SubagentReplaySurface
-        target={effectiveSubagentReplayTarget}
-        liveProgress={replayLiveProgress}
-        onReadSubagent={capsuleReadSubagent}
-        onClose={() => setSubagentReplay(null)}
-      />
-    </Suspense>
-  ) : null;
+    const parsed = subagentReplayTargetFromTabId(activeSubagentReplayTabIdState ?? "");
+    if (!parsed) return undefined;
+    return subagentDirectory.running.find((entry) => entry.ref === parsed.ref)
+      ?? registryRunning.find((entry) => entry.ref === parsed.ref)
+      ?? subagentDirectory.ended.find((entry) => entry.ref === parsed.ref);
+  }, [activeSubagentReplayTabIdState, subagentDirectory, registryRunning]);
+  const activeReplayTab = useMemo(() => {
+    const parsed = subagentReplayTargetFromTabId(activeSubagentReplayTabIdState ?? "");
+    if (!parsed) return null;
+    const entrySnapshot = subagentReplayTabEntries.find((e) => e.sessionPath === parsed.sessionPath && e.ref === parsed.ref);
+    const base: SubagentReplayTarget = {
+      sessionPath: parsed.sessionPath,
+      ref: parsed.ref,
+      // 标题/运行态以活动会话目录的最新合成为准（同 rowTitleOfEntry 链）；
+      // 目录不可见（tab 指向非活动会话）时回落到打开时刻的快照。
+      title: replayDirectoryEntry ? rowTitleOfEntry(replayDirectoryEntry) : entrySnapshot?.title || parsed.ref,
+      running: replayDirectoryEntry ? replayDirectoryEntry.running : entrySnapshot?.running ?? false,
+    };
+    const target: SubagentReplayTarget = replayDirectoryEntry && replayDirectoryEntry.running !== base.running
+      ? { ...base, running: replayDirectoryEntry.running }
+      : base;
+    return {
+      target,
+      liveProgress: resolveSubagentReplayLiveProgress(
+        visibleRuntimeState.subagentLiveProgress,
+        { ref: target.ref, callId: replayDirectoryEntry?.callId, itemId: replayDirectoryEntry?.item.id },
+        replayDirectoryEntry?.item.subagentProgress,
+      ),
+    };
+  }, [activeSubagentReplayTabIdState, replayDirectoryEntry, subagentReplayTabEntries, visibleRuntimeState.subagentLiveProgress]);
   const sidebarClassName = [
     "sidebar",
     sidebarCollapsed ? "sidebar--collapsed" : "",
@@ -6185,7 +6251,7 @@ export default function App() {
               platform={desktopPlatform}
               browserPreviewChrome={browserPreviewChrome}
               workbenchChrome={sidebarWorkbench}
-              tabs={tabsWithChannels}
+              tabs={tabsWithReplay}
               activeTabId={chromeActiveTabId}
               revealActiveSignal={tabRevealSignal}
               commandCompact={true}
@@ -6212,7 +6278,7 @@ export default function App() {
                  invisible, a re-falling header would flash. */
               <Suspense fallback={null}>
                 <TabOverviewPanel
-                  tabs={tabsWithChannels}
+                  tabs={tabsWithReplay}
                   activeTabId={chromeActiveTabId}
                   recentClosedTabs={recentClosedTabs}
                   onActivateTab={(id) => void handleTabChange(id)}
@@ -6422,6 +6488,23 @@ export default function App() {
                 quickCommands={quickCommands}
                 onManageQuickCommands={() => setQuickCommandsManagerOpen(true)}
               />
+            );
+          })()}
+          {/* tl1953 r2：子代理回放独立 tab 工作区（channel 叠层同位面先例）。
+              回放转录（Surface）+ 邮箱输入（SubagentMailComposer，App.
+              SendSubagentMessage 同一通道）组合在 tab 布局里；关闭 = 注册表
+              摘除，主区还原为主对话（转录全程保持挂载，未被替换）。 */}
+          {subagentReplaySurfaceActive && activeReplayTab && (() => {
+            return (
+              <Suspense fallback={<div className="subagent-replay-tab" aria-busy="true" />}>
+                <SubagentReplayTab
+                  target={activeReplayTab.target}
+                  liveProgress={activeReplayTab.liveProgress}
+                  onReadSubagent={capsuleReadSubagent}
+                  onSendMessage={capsuleSendSubagentMessage}
+                  onClose={() => closeSubagentReplayTabs([activeSubagentReplayTabIdState ?? ""])}
+                />
+              </Suspense>
             );
           })()}
           <header className="topicbar">
@@ -6687,7 +6770,12 @@ export default function App() {
                       style={splitTabId ? ({ "--split-preview-ratio": splitPreviewTier } as CSSProperties) : undefined}
                     >
                       <div className="transcript-split__pane transcript-split__pane--primary">
-                                        {primarySubagentReplay ?? primaryTrajectory ?? (<Transcript
+                                        {/* tl1953 r2: 子代理回放退役出主 pane 替换链（tl1664 旧形态
+                                            「回放面 ?? 主转录」会把主对话占用成只读）——回放走独立
+                                            tab 叠层（chat-pane 顶部的 SubagentReplayTab），主转录恒
+                                            在此挂载。破坏即红钉：tl1953/tl1927 测试静态断言本链不再
+                                            含回放面（标识符本身不许再出现在本文件）。 */}
+                                        {primaryTrajectory ?? (<Transcript
                       items={unfiledVisibleItems}
                       live={runtimeTransitioning ? undefined : state.live}
                       liveStore={liveStore}
@@ -7092,7 +7180,6 @@ export default function App() {
               onCapsuleReadSubagent={capsuleReadSubagent}
               onCapsuleDeleteSubagent={capsuleDeleteSubagent}
               onCapsuleClearEndedSubagents={capsuleClearEndedSubagents}
-              onCapsuleSendSubagentMessage={capsuleSendSubagentMessage}
               /* tl1433 四缺口①②④: 左侧胶囊弹层并入工作流 run——与右侧任务面板
                  同一喂单的 running/刚结束子集 + 同一跳转出口（胶囊据此计数、
                  渲染工作流组与最近段）。 */
@@ -7123,11 +7210,9 @@ export default function App() {
               onSetEffort={setEffort}
               insertRequest={composerInsertRequest}
               selectedTextRequest={selectedTextRequest}
-              /* tl1664: 子代理回放面打开时输入区禁用并注明（人类→子代理发消息
-                 功能未开发，readOnly 是该状态的诚实表达）；notice 覆盖默认的
-                 渠道只读文案，未打开时 undefined（byte-for-byte 原样）。 */
-              readOnly={Boolean(activeTab?.readOnly) || Boolean(subagentReplay)}
-              readOnlyNotice={subagentReplay ? t("composer.subagentReplayReadOnly") : undefined}
+              // tl1953 r2: tl1664 的「回放打开 → Composer 只读」随主 pane 替换
+              // 形态一起退役——回放在独立 tab 里，主对话输入区不再被占用。
+              readOnly={Boolean(activeTab?.readOnly)}
               disabled={runtimeTransitioning || rewindCommitting || state.messageAction != null || Boolean(decisionSurface)}
               submitDisabled={!controllerReady}
               decisionPending={rewindCommitting || state.messageAction != null || Boolean(decisionSurface)}
@@ -7412,16 +7497,17 @@ export default function App() {
                        compaction, not only while their transcript card
                        survives in memory. */
                     onListPersisted={capsuleListSubagents}
-                    /* tl1109/tl1664: 「在主区打开」出口 —— 子代理是只读回放（任务 502
-                       定论）。tl1664 修复：原 handler 只读一次并弹 toast（半成品），
-                       现改为打开主区只读回放面（surface 替换主转录，任务 704 先例；
-                       输入栏经 Composer readOnly 通道禁用并注明）。ref 缺失（临时
-                       运行）时按钮不出，避免打开空会话。 */
+                    /* tl1109/tl1664/tl1953r2: 「在主区打开」出口 —— 回放开独立
+                       tab（tl1441 channel 伪实体同型前端注册表），不占主对话
+                       tab（tl1664 曾落地为「surface 替换主转录 + Composer 只读」，
+                       r2 用户定调退役：类似 zcode，独立标签页更好；tab 自带
+                       sessionPath+ref 身份键，同子代理重复点开聚焦已有 tab）。
+                       ref 缺失（临时运行）时按钮不出，避免打开空会话。 */
                     onOpenInMain={(entry) => {
                       const ref = entry.ref?.trim();
                       const parent = (activeTab?.sessionPath ?? state.meta?.sessionPath ?? "").trim();
                       if (!ref || !parent) return;
-                      setSubagentReplay({
+                      openSubagentReplayTab({
                         sessionPath: parent,
                         ref,
                         title: rowTitleOfEntry(entry),
@@ -7434,9 +7520,9 @@ export default function App() {
                     onTerminateSubagent={(ref) => cancelSubagent(activeTabId ?? "", ref)}
                     /* tl1447: 「继续」续轮桥——静默越阈的运行行出两步确认入口。 */
                     onContinueSubagent={continueSubagentForSession}
-                    /* tl1927: 运行中子代理详情发消息注入——直接复用左侧胶囊同一
-                       capsuleSendSubagentMessage（App.SendSubagentMessage）桥。 */
-                    onSendMessage={capsuleSendSubagentMessage}
+                    /* tl1953 r2: 详情输入退役——tl1927 的 onSendMessage 注入随口径
+                       退役（发送唯一落点 = 主区回放 tab，同一 SendSubagentMessage
+                       桥），面板只留指向主区的提示。 */
                     /* tl1548: 后台命令区（运行中 bash job）+ 输出详情——同一
                        输出桥（capsuleJobOutput / App.JobOutputForTab 非消费
                        快照读），不新增桥方法；数据与出口同源注入。 */

@@ -33,7 +33,6 @@ import {
 } from "../store/layout";
 import { Tooltip } from "./Tooltip";
 import { BashJobOutputDetail, jobStatusLabel } from "./BashJobOutputDetail";
-import { SubagentMailComposer } from "./SubagentMailComposer";
 import { historyMessagesToItems, type Item } from "../lib/useController";
 import { labFlagEnabled } from "../lib/labFlags";
 import { useReasoningScrollFollow } from "../lib/useReasoningScrollFollow";
@@ -719,7 +718,6 @@ function SubagentDetailView({
   onBack,
   sessionPath,
   onReadSubagent,
-  onSendMessage,
   onOpenInMain,
   transcriptItems,
 }: {
@@ -727,10 +725,6 @@ function SubagentDetailView({
   onBack: () => void;
   sessionPath?: string;
   onReadSubagent?: (sessionPath: string, ref: string) => Promise<HistoryMessage[]>;
-  /** tl1927: persist-first message send bridge (App.SendSubagentMessage),
-   *  reused directly from the left capsule composer. Rendered only while the
-   *  subagent is running with a persisted ref; ended entries remain read-only. */
-  onSendMessage?: (sessionPath: string, ref: string, summary: string, text: string) => Promise<SubagentSendReceiptView>;
   /** tl1109: 「在主区打开」出口 —— 大屏/长文阅读走主区 ReadOnly tab。 */
   onOpenInMain?: (entry: SubagentDirectoryEntry) => void;
   /** tl1361: the session transcript items — the source of the running child's
@@ -853,15 +847,10 @@ function SubagentDetailView({
       clearInterval(iv);
     };
   }, [ref, sessionPath, onReadSubagent, entry.running, liveAttempt]);
-  // tl1927: only running subagents with a persisted ref and wired bridge
-  // accept mid-turn messages; ended (completed/failed/stopped) entries stay
-  // strictly read-only.
-  const canSendMessage = Boolean(entry.running && ref && sessionPath && onSendMessage);
-  const handleMessageSent = useCallback((receipt: SubagentSendReceiptView) => {
-    if (receipt.disposition !== "disabled") {
-      pullRef.current?.();
-    }
-  }, []);
+  // tl1953 r2: 详情输入退役——输入收拢到主区回放 tab（App.SendSubagentMessage
+  // 同一通道，运行中 steer / 已结束唤醒续跑都走它）；详情面只留指向主区的
+  // 文案提示，列表/状态查看原样。tl1927 在此的输入框面随口径升级退役。
+  const canSendFromMain = Boolean(ref && sessionPath);
   // Value-keyed projection: a poll returning identical content re-renders the
   // wrapper but not the transcript tree.
   const liveItems = useMemo(() => historyMessagesToItems(live.messages, "subagent-dock").items, [live.messages]);
@@ -951,14 +940,12 @@ function SubagentDetailView({
         {durationSeconds > 0 ? <span>{t("subagent.phase.elapsed", { n: formatDurationLabel(durationSeconds, t) })}</span> : null}
         {detailTpsLabel ? <span data-subagent-detail-tps={String(Math.round(detailTpsValue ?? 0))}>{detailTpsLabel}</span> : null}
       </p>
-      {canSendMessage && ref ? (
-        <SubagentMailComposer
-          key={ref}
-          sessionPath={sessionPath}
-          targetRef={ref}
-          onSendMessage={onSendMessage}
-          onSent={handleMessageSent}
-        />
+      {/* tl1953 r2: 输入退役为指向主区的文案提示（原 tl1927 输入框位）；
+          列表/状态查看原样保留。 */}
+      {canSendFromMain ? (
+        <p className="subagents-panel__sendhint" data-subagent-send-hint="true">
+          {t("subagentPanel.sendFromMainHint")}
+        </p>
       ) : null}
       {liveEnabled ? (
         <>
@@ -1089,7 +1076,6 @@ export function SubagentsDockPanel({
   onToggleWide,
   sessionPath,
   onReadSubagent,
-  onSendMessage,
   onListPersisted,
   onOpenInMain,
   onTerminateSubagent,
@@ -1119,10 +1105,6 @@ export function SubagentsDockPanel({
    *  with the same callback the capsule detail uses. Without it the live
    *  view stays off and rows render the preview blocks. */
   onReadSubagent?: (sessionPath: string, ref: string) => Promise<HistoryMessage[]>;
-  /** tl1927: persist-first message send bridge (App.SendSubagentMessage),
-   *  reused directly from the left capsule composer. Optional so fallback
-   *  views (WorkspaceDockRegion) keep their byte-for-byte read-only shape. */
-  onSendMessage?: (sessionPath: string, ref: string, summary: string, text: string) => Promise<SubagentSendReceiptView>;
   /** 任务495 剩余项: the persisted ended directory (desktop
    * ListSubagentsByParent — the sidecar records survive restart, compaction
    * and archived outputs). Merged into the ended section; without it the
@@ -1633,7 +1615,6 @@ export function SubagentsDockPanel({
             onBack={() => setSelectedTarget(null)}
             sessionPath={sessionPath}
             onReadSubagent={onReadSubagent}
-            onSendMessage={onSendMessage}
             onOpenInMain={onOpenInMain}
             transcriptItems={transcriptItems}
           />

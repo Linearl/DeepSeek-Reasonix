@@ -1,0 +1,33 @@
+/* tl1953 r2: 子代理回放独立 tab 的内容面布局。
+   形态复用 tl1441 群聊 tab 工作区的叠层先例（.channel-workspace）：激活时以
+   absolute 同位面占据会话工作区，Go 侧活动会话与其转录保持挂载，切回即见。
+   回放转录区复用 .subagent-replay 的内部样式；这里只管 tab 面的骨架。 */
+
+.subagent-replay-tab {
+  position: absolute;
+  inset: 0;
+  z-index: var(--z-local-raised);
+  display: flex;
+  flex-direction: column;
+  background: var(--chat-bg);
+  min-height: 0;
+}
+
+.subagent-replay-tab__transcript {
+  flex: 1 1 auto;
+  min-height: 0;
+}
+
+.subagent-replay-tab__composer {
+  flex: 0 0 auto;
+  border-top: 1px solid var(--border-soft);
+  padding: 8px 14px 10px;
+}
+
+/* 发送后回执在窄主区也保持可读：邮箱输入区沿用 .capsule-panel__mail 的行
+   布局，只在 tab 面把正文输入行放宽。 */
+.subagent-replay-tab__composer .capsule-panel__mail-text {
+  flex: 1 1 auto;
+  min-height: 44px;
+  resize: vertical;
+}

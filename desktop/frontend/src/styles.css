@@ -32602,6 +32602,15 @@ button.statusbar__mcp:focus-visible {
   color: var(--fg-faint);
 }
 
+/* tl1953 r2: 详情输入退役后的「输入收拢到主区」文案提示（右栏详情 + 左侧
+   胶囊详情共用同一语义；quiet note 形态，不抢列表/状态的视觉权重）。 */
+.subagents-panel__sendhint,
+.capsule-panel__sendhint {
+  margin: 0;
+  font-size: var(--text-xs);
+  color: var(--fg-faint);
+}
+
 /* tl1202: retry affordance for a failed transcript read — same quiet button
    chrome as the back button, placed under the failed note. */
 .subagents-panel__retry {
