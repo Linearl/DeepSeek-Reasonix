@@ -58,10 +58,92 @@ func Normalize(path string) (string, error) {
 	// Normalize forward slashes (file URLs, slash-form UNC "//nas/share")
 	// to the platform-native separators the opener expects.
 	path = filepath.FromSlash(path)
+	// tl1974: chat cards commonly carry %VAR%/... or ~/... spellings (AGENTS.md
+	// and handoff docs use them pervasively). Expand both before the
+	// absoluteness check. Expansion is literal substitution only — undefined
+	// variables stay literal, so the IsAbs check below rejects them unchanged.
+	path = expandPercentEnvVars(path)
+	path = expandTildeHome(path)
+	// Re-run the syntax gate AFTER expansion: %VAR% may expand into
+	// drive-relative, UNC or device-syntax forms the pre-expansion pass
+	// never saw. The executable-target gate (TargetPathAllowed) still runs
+	// on the expanded result at every call site, so expansion cannot turn a
+	// refused executable into an openable one.
+	if HasDisallowedWindowsPathSyntax(path) {
+		return "", fmt.Errorf("unsafe local path syntax %q", path)
+	}
 	if !filepath.IsAbs(path) {
 		return "", fmt.Errorf("path is not absolute: %q", path)
 	}
 	return path, nil
+}
+
+// expandPercentEnvVars replaces %NAME% with the process environment value of
+// NAME (Windows cmd spelling; Go's os.ExpandEnv only handles $VAR/${VAR},
+// which this gate deliberately does not support). Undefined names and
+// malformed occurrences stay literal so the caller's IsAbs check refuses the
+// path. The scan is single-pass and does not re-scan substituted values, so
+// a variable whose value contains "%" cannot smuggle in a second expansion.
+func expandPercentEnvVars(path string) string {
+	if !strings.Contains(path, "%") {
+		return path
+	}
+	var b strings.Builder
+	b.Grow(len(path))
+	for i := 0; i < len(path); {
+		if path[i] != '%' {
+			b.WriteByte(path[i])
+			i++
+			continue
+		}
+		end := strings.IndexByte(path[i+1:], '%')
+		if end < 0 {
+			b.WriteString(path[i:])
+			break
+		}
+		name := path[i+1 : i+1+end]
+		if name == "" || !isEnvVarName(name) {
+			b.WriteByte('%')
+			i++
+			continue
+		}
+		if value, ok := os.LookupEnv(name); ok {
+			b.WriteString(value)
+		} else {
+			b.WriteString(path[i : i+end+2])
+		}
+		i += end + 2
+	}
+	return b.String()
+}
+
+// isEnvVarName reports whether name is a plausible environment variable name:
+// letters, digits, underscores and parentheses (covers PROGRAMFILES(X86)).
+func isEnvVarName(name string) bool {
+	for i := 0; i < len(name); i++ {
+		c := name[i]
+		switch {
+		case c >= 'a' && c <= 'z', c >= 'A' && c <= 'Z', c >= '0' && c <= '9',
+			c == '_', c == '(', c == ')':
+		default:
+			return false
+		}
+	}
+	return true
+}
+
+// expandTildeHome replaces a leading "~/" or "~\" with the user home
+// directory. Only the prefix form is handled: "~user" and a bare "~" stay
+// literal and are refused by the IsAbs check.
+func expandTildeHome(path string) string {
+	if len(path) < 2 || path[0] != '~' || (path[1] != '/' && path[1] != '\\') {
+		return path
+	}
+	home, err := os.UserHomeDir()
+	if err != nil || home == "" {
+		return path
+	}
+	return home + path[1:]
 }
 
 func isASCIILetter(value byte) bool {

@@ -124,14 +124,33 @@ export function ModelSwitcher({
       }));
   }, [filtered, t]);
 
-  const currentModel = useMemo(() => {
-    return models.find((m) => m.current) ?? models.find((m) => m.model === label || m.ref === label) ?? null;
-  }, [label, models]);
+  // tl1975: `label` is the tab-level selection authority — right after a tab
+  // switch the catalog still reports the previous tab's model as `current`,
+  // so resolve label matches first and fall back to the `current` flag only
+  // when the label is absent from the (possibly stale) catalog. While a pick
+  // is in flight the polarity flips: the optimistic last-click `current` flag
+  // describes the user's choice and the not-yet-updated label prop is the
+  // stale side (the model-switcher-refresh retry/supersede contracts pin this
+  // window). Computed per render so the pending-pick ref is read fresh.
+  const labelMatches = models.filter((m) => m.model === label || m.ref === label);
+  const pendingPicks = (pendingPickCountByTabRef.current.get(tabId ?? "") ?? 0) > 0;
+  const currentModel = pendingPicks
+    ? models.find((m) => m.current) ?? labelMatches[0] ?? null
+    : labelMatches.find((m) => m.current) ?? labelMatches[0] ?? models.find((m) => m.current) ?? null;
   // tl1925 C3: resolve per-model displayName via currentModel/registry even
   // when Go sends bare entry.Model, disambiguate only on multi-connection
   // collision, and never duplicate the connection label in the tooltip.
   const triggerModelLabel = formatModelCompactTrigger(label, { currentModel, catalog: models });
-  const triggerLabel = formatModelTriggerTooltip(label, { currentModel, detailLabel });
+  // tl1975: while a pick is in flight, describe the resolved (just-clicked)
+  // model in the tooltip instead of chimera-ing the stale label prop with the
+  // target's connection — anchoring on the resolved ref lets the mismatch
+  // branch become a curMatches hit, so the tooltip names the pending target
+  // through the normal {connectionLabel}/{modelName} path. The visible
+  // trigger label stays on the raw label prop.
+  const triggerAnchor = pendingPicks && currentModel
+    ? (currentModel.ref?.trim() || currentModel.model?.trim() || label)
+    : label;
+  const triggerLabel = formatModelTriggerTooltip(triggerAnchor, { currentModel, detailLabel });
 
   const pick = (model: ModelInfo) => {
     setOpen(false);
