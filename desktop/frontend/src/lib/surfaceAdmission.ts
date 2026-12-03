@@ -178,13 +178,33 @@ export function hasRenderedTurnRows(items: readonly Item[], turnId: string): boo
 // intact surface — the 20261120/20261121/20261123 duplicate-render recurrence
 // (数据层无重复、display 层双写). The active-turn back-fill (fence-swallowed
 // deltas, tl1444/tl1739 main shape) is preserved: equal activeTurnId passes.
+//
+// tl1970 收窄（中断恢复不吞增量）：上面的判定把「非活跃 + 已有渲染行」一概当
+// 双写，但 activeTurnId 在 turn 边界异常时会与后端脱钩——被中断恢复（同一
+// turnId 续跑）的轮，turn_done(interrupted) 清空 activeTurnId 后快照若看不见
+// 恢复轮（后台恢复 / 空闲快照），重放通道上该轮的全部后续增量被永久吞掉
+// （20261203 16:04 turn_75eccc05 形态，「工作中不流式」）。收窄后的判定：
+//   ① activeTurnId 相等照旧放行（活跃轮回填，tl1444/tl1739 主形态）；
+//   ② 无渲染行照旧放行（新 turn 的重放从头建行）；
+//   ③ 水位线为 0（账本重启哨兵——行是旧编号画的，tl1739 收紧的归零分支）→
+//     照旧丢弃（tl1739r2 三例复发形态的防线原样保留）；
+//   ④ 事件 seq ≤ 水位线 → 照旧丢弃（reducer 水位线也会拒，双保险）；
+//   ⑤ 具体的「另一轮」活跃（activeTurnId 有值且 ≠ 本轮）→ 照旧丢弃（steer/
+//     新轮运行中，旧轮恢复增量不得折进当前气泡）；
+//   ⑥ 其余（连续账本、无他轮活跃、seq > 水位线）→ 放行：这是恢复轮的真实
+//     新增，交给 reducer 的水位线逐条裁决。
 export function replayDuplicatesRenderedTurn(
-  state: Pick<State, "items" | "activeTurnId"> | undefined,
+  state: Pick<State, "items" | "activeTurnId" | "appliedEventSeq"> | undefined,
   turnId: string | undefined,
+  seq: number | undefined,
 ): boolean {
   if (!state || !turnId) return false;
   if (state.activeTurnId === turnId) return false;
-  return hasRenderedTurnRows(state.items, turnId);
+  if (!hasRenderedTurnRows(state.items, turnId)) return false;
+  if (state.appliedEventSeq === 0) return true;
+  if (typeof seq === "number" && seq > 0 && seq <= state.appliedEventSeq) return true;
+  if (state.activeTurnId !== undefined) return true;
+  return false;
 }
 
 // ── tl1712 host-announced 同文折叠（判定内迁；过滤动作留在 history 两 case）────

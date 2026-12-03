@@ -5743,7 +5743,7 @@ export function useController() {
       // 丢弃只发生在渲染入口（657 水位线同层裁决，数据位不动）。
       if (
         turnEventProjector.isProjectingReplay(targetTabId) &&
-        replayDuplicatesRenderedTurn(statesRef.current.get(targetTabId), e.turnId)
+        replayDuplicatesRenderedTurn(statesRef.current.get(targetTabId), e.turnId, e.seq)
       ) {
         reportFrontendLog(
           "stream-fence",
