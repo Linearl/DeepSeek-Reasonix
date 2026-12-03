@@ -11,7 +11,6 @@
 //  ③ 源码钉：App 接线（Composer 与面板共用同一投影函数，接线断即红）；
 //     三语键齐备；非交互行 CSS 修饰类在位。
 
-import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { mainTurnToolExecOf } from "../lib/mainTurnTool";
