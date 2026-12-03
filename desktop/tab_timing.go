@@ -45,6 +45,12 @@ func (a *App) ReportFrontendLog(feature string, level string, message string, de
 	if feature == "boot-timeline" {
 		bootTimelineNoteFrontendEvent(detail)
 	}
+	// tl1979: 前端三 stage（subscription-deliver / reducer-commit /
+	// render-flush）的 turn 级计数回传行——并入 telemetry 累计面（boot-timeline
+	// 同款先例：特判分支 + 失败静默，诊断通道绝不反噬调用方）。
+	if feature == "turn-metrics" {
+		a.noteTurnTraceFrontendMetrics(message, detail)
+	}
 	attrs := []any{"feature", feature}
 	if detail != "" {
 		attrs = append(attrs, "detail", detail)
