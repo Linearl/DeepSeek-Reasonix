@@ -35,7 +35,15 @@ import (
 	"time"
 
 	"reasonix/internal/provider"
+	"reasonix/internal/testenv"
 )
+
+// tl1986：本文件是 TempDir teardown 清理竞态 flake 族的实证受害面
+// （TestTL1644DietProceedsWhenAnchorAtOrAboveCeiling / TestTL1644DietDefer-
+// ExpiresIntoFold 在 tl1968/tl1977 包级跑中先后闪红，testing.go:1464 RemoveAll
+// cleanup——后台 rebuild goroutine 在 teardown 后仍可能持文件毫秒级）。
+// 全文件 testenv.RobustTempDir(t) 统一换 testenv.RobustTempDir（重试删除，见该包注释）；
+// 断言语义零改动。
 
 // preRepairGlob globs the session's pre-repair backup directories (1114 fixture shape).
 func preRepairGlob(path string) string {
@@ -81,7 +89,7 @@ func setTrustedAnchor(a *Agent, baseTokens int64) {
 
 // A1 反例腿：无锚 + 估算≥硬顶 ⇒ diet 照常触发，armed slog 在场，折叠落地。
 func TestTL1644DietTriggersWithoutTrustedAnchor(t *testing.T) {
-	path := imageDominantSchemaOneSession(t, t.TempDir(), "tl1644_noanchor.jsonl")
+	path := imageDominantSchemaOneSession(t, testenv.RobustTempDir(t), "tl1644_noanchor.jsonl")
 	a := agentOnDisk1114(t, path)
 	buf, restore := captureDefaultLogger(t)
 	defer restore()
@@ -110,7 +118,7 @@ func TestTL1644DietTriggersWithoutTrustedAnchor(t *testing.T) {
 // A2 正例腿：可信锚基值 < 硬顶 ⇒ defer（零折叠），宽限内重复 kick 仍 defer。
 // tl1644 现场：锚 668,863 < 999,744，失效前视图可服务，折叠是误杀。
 func TestTL1644DietDeferredByAnchorBelowCeiling(t *testing.T) {
-	path := imageDominantSchemaOneSession(t, t.TempDir(), "tl1644_defer.jsonl")
+	path := imageDominantSchemaOneSession(t, testenv.RobustTempDir(t), "tl1644_defer.jsonl")
 	a := agentOnDisk1114(t, path)
 	buf, restore := captureDefaultLogger(t)
 	defer restore()
@@ -150,7 +158,7 @@ func TestTL1644DietDeferredByAnchorBelowCeiling(t *testing.T) {
 // A3 正例腿：健康压缩轮——投影有效+压缩装成（tl1600② 清锚）+估算<触发线 ⇒
 // 零 defer 零 diet，repairlog 零新行。压缩正常工作时 selfheal 不应触发。
 func TestTL1644HealthyCompactionRoundNeverDietsOrDefers(t *testing.T) {
-	path := imageDominantSchemaOneSession(t, t.TempDir(), "tl1644_healthy.jsonl")
+	path := imageDominantSchemaOneSession(t, testenv.RobustTempDir(t), "tl1644_healthy.jsonl")
 	a := agentOnDisk1114(t, path)
 
 	msgs := a.sess.conversation.Snapshot()
@@ -198,7 +206,7 @@ func TestTL1644HealthyCompactionRoundNeverDietsOrDefers(t *testing.T) {
 
 // A4 反例腿：锚基值也≥硬顶（真超窗）⇒ 不 defer，兜底照常折叠。
 func TestTL1644DietProceedsWhenAnchorAtOrAboveCeiling(t *testing.T) {
-	path := imageDominantSchemaOneSession(t, t.TempDir(), "tl1644_over.jsonl")
+	path := imageDominantSchemaOneSession(t, testenv.RobustTempDir(t), "tl1644_over.jsonl")
 	a := agentOnDisk1114(t, path)
 	buf, restore := captureDefaultLogger(t)
 	defer restore()
@@ -222,7 +230,7 @@ func TestTL1644DietProceedsWhenAnchorAtOrAboveCeiling(t *testing.T) {
 
 // A5 反例腿：宽限期满（rebuild 迟迟不落地）⇒ 同一 episode 的 kick 兜底接管。
 func TestTL1644DietDeferExpiresIntoFold(t *testing.T) {
-	path := imageDominantSchemaOneSession(t, t.TempDir(), "tl1644_grace.jsonl")
+	path := imageDominantSchemaOneSession(t, testenv.RobustTempDir(t), "tl1644_grace.jsonl")
 	a := agentOnDisk1114(t, path)
 
 	setTrustedAnchor(a, 60_000)
@@ -246,7 +254,7 @@ func TestTL1644DietDeferExpiresIntoFold(t *testing.T) {
 
 // B1 观测钉：body 校验失败丢弃必须带失配原因与 hash 读数落 WARN。
 func TestTL1644SidecarDropLogsMismatchReadings(t *testing.T) {
-	path := imageDominantSchemaOneSession(t, t.TempDir(), "tl1644_drop.jsonl")
+	path := imageDominantSchemaOneSession(t, testenv.RobustTempDir(t), "tl1644_drop.jsonl")
 	a := agentOnDisk1114(t, path)
 
 	// 装一个对当前 canonical 有效的投影并落盘（模拟重启前健康 applied）。
@@ -326,7 +334,7 @@ func TestTL1644SidecarDropLogsMismatchReadings(t *testing.T) {
 
 // B2 观测钉：armed slog 必须带触发原因、估算、硬顶与锚读数。
 func TestTL1644DietArmedLogsReadings(t *testing.T) {
-	path := imageDominantSchemaOneSession(t, t.TempDir(), "tl1644_armed.jsonl")
+	path := imageDominantSchemaOneSession(t, testenv.RobustTempDir(t), "tl1644_armed.jsonl")
 	a := agentOnDisk1114(t, path)
 	buf, restore := captureDefaultLogger(t)
 	defer restore()
