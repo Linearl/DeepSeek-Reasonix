@@ -66,6 +66,8 @@ desktop 侧 `ReportFrontendLog` 特判（boot-timeline 同款先例）解析后�
 
 **频率纪律（红线）**：text/reasoning 增量**绝不逐条打行**——只计数 + wire-arrive 间隔桶（lt50/lt200/lt1000/ge1000 ms）。每 stage 每回合至多 begin/end 两行（约 10 行/回合 + 1 行汇总）。
 
+**丢弃语义**：subscription-deliver 计的是「订阅真实送达」（含其后被 epoch/generation fence 或 replay 判定丢掉的事件）——交付与采纳是两个边界；被丢的事件另计 `fence_drops` / `replay_skips`（turn-metrics 汇总行），故「sub_deltas 远大于 commit_deltas」即「送达了但被闸拒」的直接读数。Go 侧 bridge-enqueue 同理在入队边界，wails 发送后的前端侧结果由前端三 span 承接。
+
 **end 语义**：该 stage 的「最后活动」或「回合终态穿越」先到先关（Go 侧 turn_done Observe 或 desktop 收口 TakeTurnSummary 取先者；前端侧在收口帧边界）。begin 无 end = 回合未收口（脚本聚合时显式报错）。
 
 **红线：span 只记 meta**——trace_id/tabId/计数/毫秒边界；**任何消息正文、路径、prompt 内容不得进 span 行**（与既有 metrics 隐私口径一致）。
