@@ -700,11 +700,17 @@ func commandPreview(cmd string) string {
 
 func bashCommandEnv(ctx context.Context) []string {
 	env := secrets.ProcessEnv()
-	if runtime.GOOS == "windows" {
+	currentPath, _ := envValue(env, "PATH")
+	var shellPath string
+	if windowsBashPathEnabled() {
+		// tl1976: a launcher-launched (crash restart) process can inherit a PATH
+		// without the Git for Windows coreutils directories; probe and prepend
+		// them so grep/head/ls keep resolving for the whole process lifetime.
+		shellPath = windowsBashCoreutilsPath(currentPath)
+	} else if shellPath = strings.TrimSpace(bashShellPATH(ctx)); shellPath == "" {
 		return env
 	}
-	currentPath, _ := envValue(env, "PATH")
-	if shellPath := strings.TrimSpace(bashShellPATH(ctx)); shellPath != "" {
+	if shellPath != "" {
 		if merged := mergePathLists(shellPath, currentPath); merged != currentPath {
 			env = setEnvValue(env, "PATH", merged)
 		}
@@ -829,15 +835,25 @@ func envKeyEqual(a, b string) bool {
 }
 
 func mergePathLists(primary, secondary string) string {
+	// tl1976: a Windows PATH is spelled with inconsistent case, separators, and
+	// trailing slashes across launchers, so dedupe on a normalized key — a
+	// probed directory is never appended next to its already-present twin.
+	// POSIX paths stay exact-match: /bin and /BIN are different directories.
+	dedupeKey := func(part string) string { return part }
+	if runtime.GOOS == "windows" {
+		dedupeKey = func(part string) string {
+			return strings.TrimSuffix(strings.ToLower(filepath.ToSlash(part)), "/")
+		}
+	}
 	var out []string
 	seen := map[string]bool{}
 	add := func(path string) {
 		for _, part := range filepath.SplitList(path) {
 			part = strings.TrimSpace(part)
-			if part == "" || seen[part] {
+			if part == "" || seen[dedupeKey(part)] {
 				continue
 			}
-			seen[part] = true
+			seen[dedupeKey(part)] = true
 			out = append(out, part)
 		}
 	}
