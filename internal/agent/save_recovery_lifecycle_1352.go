@@ -6,6 +6,7 @@ import (
 	"log/slog"
 	"os"
 	"path/filepath"
+	"sort"
 	"strings"
 
 	"reasonix/internal/store"
@@ -34,6 +35,84 @@ const SnapshotForkQuotaPerTopic = 2
 // under a known name until the whole transaction lands, so a failed or
 // crashed attempt can roll back or resume without losing anything.
 const promoteStagingSuffix = ".promote-staging"
+
+// PromotionStagingTagTimeLayout is the timestamp layout of the tag appended
+// after promoteStagingSuffix on an escalated attempt (tl1964). One attempt
+// uses a single tag for all sidecars so the round is greppable and the resume
+// path can pair every leftover deterministically.
+const PromotionStagingTagTimeLayout = "20060102T150405"
+
+// PromotionOption tunes one PromoteRecoveryBranchToMain transaction.
+type PromotionOption func(*promotionOptions)
+
+// promotionOptions carries the knobs resolved from PromotionOption values.
+type promotionOptions struct {
+	// stagingTag: empty = canonical fixed-suffix staging names (zero drift
+	// from the tl1390 semantics); non-empty = stage under
+	// <name>.promote-staging-<tag> instead. tl1964's name-dodge: when a
+	// third-party handle parks on the fixed staging name (the 20261203 field
+	// incident), a fresh target name sidesteps the sharing violation without
+	// touching any byte.
+	stagingTag string
+}
+
+// WithStagingTag stages main-side sidecars under a tagged staging name for
+// this attempt (tl1964 escalation). The canonical suffix stays the resume
+// pairing's first key, so leftovers from both name shapes resume identically.
+func WithStagingTag(tag string) PromotionOption {
+	return func(o *promotionOptions) { o.stagingTag = strings.TrimSpace(tag) }
+}
+
+// stagingNameFor resolves the staging target of one main-side sidecar for
+// this attempt.
+func stagingNameFor(mainSidecar, tag string) string {
+	if tag == "" {
+		return mainSidecar + promoteStagingSuffix
+	}
+	return mainSidecar + promoteStagingSuffix + "-" + tag
+}
+
+// isPromoteStagingName reports whether a directory entry name is a staging
+// leftover of baseName (canonical fixed suffix, or a tl1964 tagged variant).
+func isPromoteStagingName(name, baseName string) bool {
+	if name == baseName+promoteStagingSuffix {
+		return true
+	}
+	return strings.HasPrefix(name, baseName+promoteStagingSuffix+"-")
+}
+
+// promoteStagingLeftoversByBase groups the staging-name leftovers found in
+// dir by the main-side sidecar they displaced (tl1964: the resume path must
+// recognize tagged leftovers too, not just the canonical fixed suffix).
+// Canonical leftovers sort before tagged ones (prefix < prefix+"-"), and
+// tags of one round sort chronologically — restore order is deterministic.
+func promoteStagingLeftoversByBase(dir string, bases []string) map[string][]string {
+	entries, err := os.ReadDir(dir)
+	if err != nil {
+		return nil
+	}
+	// 目录侧车（inbox/checkpoint/jobs/reminders/image-pack）同样会进换位
+	// （20261203 现场的 collab.inbox 正是目录）——按名字配对，不按类型过滤。
+	names := make([]string, 0, len(entries))
+	for _, e := range entries {
+		names = append(names, e.Name())
+	}
+	sort.Strings(names)
+	grouped := make(map[string][]string)
+	for _, base := range bases {
+		baseName := filepath.Base(base)
+		var staged []string
+		for _, name := range names {
+			if name != baseName && isPromoteStagingName(name, baseName) {
+				staged = append(staged, filepath.Join(dir, name))
+			}
+		}
+		if len(staged) > 0 {
+			grouped[base] = staged
+		}
+	}
+	return grouped
+}
 
 // RecoveryTopicRootID returns the stable logical-topic root of a session path:
 // a plain session is its own root; a recovery copy peels every nested
@@ -91,7 +170,13 @@ func RecoveryForkCountForTopic(path string) int {
 // only allowlisted bytes are archived, so deleting outside the allowlist could
 // destroy unarchived data. Stale leftovers are inert — the event log, which is
 // the authoritative transcript, always renames over.
-func PromoteRecoveryBranchToMain(recoveryPath, mainPath string) (archived string, err error) {
+//
+// tl1964: opts may carry WithStagingTag — an escalated retry after repeated
+// declined rounds stages under a fresh timestamped target name instead of the
+// canonical fixed suffix, so a third-party handle parked on the canonical
+// staging name no longer blocks the swap. The resume path below recognizes
+// both name shapes.
+func PromoteRecoveryBranchToMain(recoveryPath, mainPath string, opts ...PromotionOption) (archived string, err error) {
 	recoveryPath = filepath.Clean(strings.TrimSpace(recoveryPath))
 	mainPath = filepath.Clean(strings.TrimSpace(mainPath))
 	if recoveryPath == "" || mainPath == "" {
@@ -102,6 +187,12 @@ func PromoteRecoveryBranchToMain(recoveryPath, mainPath string) (archived string
 	}
 	if !LooksLikeRecoveryFilename(recoveryPath) {
 		return "", fmt.Errorf("recovery path %s does not carry the recovery naming convention", filepath.Base(recoveryPath))
+	}
+	var resolved promotionOptions
+	for _, opt := range opts {
+		if opt != nil {
+			opt(&resolved)
+		}
 	}
 	unlockMain, ok := tryLockSessionSavePath(mainPath)
 	if !ok {
@@ -149,29 +240,32 @@ func PromoteRecoveryBranchToMain(recoveryPath, mainPath string) (archived string
 	// 按三态还原——副本侧车还在 = 配对未完成，原始主字节归还主名（主名已被占
 	// 则以现主名为准、丢弃 staging）；副本侧车已不在 = 配对已完成，原始主字节
 	// 在本轮白名单归档里，staging 直接丢弃。还原后按全新一轮继续。
+	// tl1964：残留名同时认固定后缀与升级轮的时间戳变体（promoteStagingLeftovers
+	// 统一枚举、固定名优先、时间戳按序），三态还原语义对两种形态一致。
+	leftovers := promoteStagingLeftoversByBase(filepath.Dir(mainPath), mainArts)
 	for i := range mainArts {
-		staging := mainArts[i] + promoteStagingSuffix
-		if _, err := os.Lstat(staging); err != nil {
-			continue
-		}
-		_, recoveryStillThere := os.Lstat(recoveryArts[i])
-		if recoveryStillThere != nil {
-			// 副本侧车已不在 = 配对在上次崩溃前已完成；原始主字节在本轮
-			// 白名单归档里，staging 退出舞台。
-			if rmErr := os.Remove(staging); rmErr != nil {
-				slog.Warn("promote: stale staging sidecar could not be removed", "file", staging, "err", rmErr)
+		for _, staging := range leftovers[mainArts[i]] {
+			_, recoveryStillThere := os.Lstat(recoveryArts[i])
+			if recoveryStillThere != nil {
+				// 副本侧车已不在 = 配对在上次崩溃前已完成；原始主字节在本轮
+				// 白名单归档里，staging 退出舞台。
+				if rmErr := os.Remove(staging); rmErr != nil {
+					slog.Warn("promote: stale staging sidecar could not be removed", "file", staging, "err", rmErr)
+				}
+				continue
 			}
-			continue
-		}
-		// 配对未完成：原始主字节归还主名（主名已被占则按现主名为准、丢 staging）。
-		if _, mainOccupied := os.Lstat(mainArts[i]); mainOccupied == nil {
-			if rmErr := os.Remove(staging); rmErr != nil {
-				slog.Warn("promote: stale staging sidecar could not be removed", "file", staging, "err", rmErr)
+			// 配对未完成：原始主字节归还主名（主名已被占则按现主名为准、丢 staging）。
+			if _, mainOccupied := os.Lstat(mainArts[i]); mainOccupied == nil {
+				if rmErr := os.Remove(staging); rmErr != nil {
+					slog.Warn("promote: stale staging sidecar could not be removed", "file", staging, "err", rmErr)
+				}
+				continue
 			}
-			continue
-		}
-		if err := os.Rename(staging, mainArts[i]); err != nil {
-			return "", fmt.Errorf("resume staged sidecar %s: %w", filepath.Base(mainArts[i]), err)
+			if err := os.Rename(staging, mainArts[i]); err != nil {
+				return "", fmt.Errorf("resume staged sidecar %s: %w", filepath.Base(staging), err)
+			}
+			// 主名已归还；同侧车若还有变体残留，本轮即走上面「主名被占→丢弃」
+			// 分支收掉，不留到下轮。
 		}
 	}
 
@@ -221,7 +315,7 @@ func PromoteRecoveryBranchToMain(recoveryPath, mainPath string) (archived string
 		}
 		pair := movedSidecar{recovery: recoveryArts[i], main: mainArts[i]}
 		if _, statErr := os.Lstat(mainArts[i]); statErr == nil {
-			staging := mainArts[i] + promoteStagingSuffix
+			staging := stagingNameFor(mainArts[i], resolved.stagingTag)
 			if err := os.Rename(mainArts[i], staging); err != nil {
 				return "", rollback(err, "promote sidecar (stage main "+filepath.Base(mainArts[i])+")")
 			}
@@ -292,7 +386,9 @@ func PromoteRecoveryBranchToMain(recoveryPath, mainPath string) (archived string
 	if entries, readErr := os.ReadDir(dir); readErr == nil {
 		for _, entry := range entries {
 			name := entry.Name()
-			if excluded[name] || strings.HasSuffix(name, promoteStagingSuffix) ||
+			// tl1964：staging 跳过条件从「固定后缀结尾」放宽为「含 staging 段」，
+			// 升级轮的时间戳变体同样不被 Straggler 扫尾改名。
+			if excluded[name] || strings.Contains(name, promoteStagingSuffix) ||
 				!strings.HasPrefix(name, copyStem+".") {
 				continue
 			}

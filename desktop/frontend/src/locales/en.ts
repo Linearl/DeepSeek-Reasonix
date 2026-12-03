@@ -1904,6 +1904,10 @@ export const en = {
   "recovery.noticeConcurrentWriter": "Another Reasonix window or process added to this conversation. Its content is kept as a separate version; select the conversation in the history panel and use View versions to switch.",
   "recovery.noticeConcurrentDualTab": "This conversation is open in two tabs of this window and both wrote to it; the extra content is kept as a separate version — close one tab before continuing.",
   "recovery.noticeRecoverySuspended": "The session file conflicts with another writer and could not be auto-repaired, so sending is paused for this session. History is safe — reopen the session and send your message again.",
+  // tl1964: the deferred promotion keeps being declined by a held file
+  // handle; the session stays on its recovery copy while background retries
+  // continue at cooldown cadence (one notice per cooldown, not per save).
+  "recovery.noticePromotionStalled": "This conversation is still running on its recovery copy: repeated attempts to fold it back into the main file were declined (another program, such as antivirus or an indexer, may be holding the files). Retries continue in the background at a low cadence; both copies are safe and no action is needed.",
   "settings.recoveryCopiesDualOpen": "This conversation is open in two tabs of this window — merging is paused. Close one tab (resolve the dual writer) and run the merge again.",
   "recovery.noticeAlsoOpen": "This session is also open in another Reasonix instance. Both may save; conflicts will fork a recovery copy.",
   "recovery.noticeHeadSwitched": "Opened the newest version of this conversation. Other saved versions are available in View versions.",

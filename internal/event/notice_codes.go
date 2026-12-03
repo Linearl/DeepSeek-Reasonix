@@ -78,9 +78,15 @@ const (
 	// NoticeCodeSessionRecoverySuspended (tl1409): the turn-admission terminal
 	// state after repeated diverged conflicts — sending is paused for this
 	// session until the user reopens it; history is safe.
-	NoticeCodeSessionRecoverySuspended      = "session_recovery_suspended"
-	NoticeCodeSessionShutdownRecoveryForked = "session_shutdown_recovery_forked"
-	NoticeCodeSessionConcurrentWriter       = "session_concurrent_writer"
+	NoticeCodeSessionRecoverySuspended = "session_recovery_suspended"
+	// NoticeCodeSessionRecoveryPromotionStalled (tl1964): the deferred
+	// promotion keeps being declined (a third-party handle denies the renames)
+	// and the escalation ladder has fired — the session stays on its recovery
+	// copy while background retries continue at cooldown cadence; history is
+	// safe on both sides.
+	NoticeCodeSessionRecoveryPromotionStalled = "session_recovery_promotion_stalled"
+	NoticeCodeSessionShutdownRecoveryForked   = "session_shutdown_recovery_forked"
+	NoticeCodeSessionConcurrentWriter         = "session_concurrent_writer"
 	// NoticeCodeSessionConcurrentDualTab (task 203): the competing writer was
 	// an in-process second tab on the same conversation — the real dual-writer
 	// case, phrased as such instead of blaming another window or process.
