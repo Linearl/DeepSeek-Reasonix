@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useLayoutEffect, useMemo, useReducer, useRef, useState, useSyncExternalStore } from "react";
+import { useCallback, useContext, useEffect, useLayoutEffect, useMemo, useReducer, useRef, useState, useSyncExternalStore } from "react";
 import type { PointerEvent as ReactPointerEvent } from "react";
 import { createPortal } from "react-dom";
 import { ExternalLink, FolderOpen, MessageSquare, Languages, Pin, Sparkles, Volume2, X } from "lucide-react";
@@ -6,6 +6,9 @@ import { app } from "../lib/bridge";
 import { useSelectionActionsEnabled } from "../lib/selectionActionsPreference";
 import { selectionPathCandidate } from "../lib/selectionPathCandidate";
 import { ContextMenu, type ContextMenuPoint } from "./ContextMenu";
+import { Markdown } from "./Markdown";
+import { MarkdownImageTabContext } from "./MarkdownImageContext";
+import { TranscriptPresentationProvider } from "./TranscriptPresentationContext";
 import { messageSelectionContextText, TRANSCRIPT_COPY_FAILED_EVENT } from "../lib/messageSelectionCopy";
 import { writeClipboardText } from "../lib/clipboard";
 import {
@@ -565,6 +568,18 @@ export function TranscriptSelectionMenu({
     repositionQuickCard();
   }, [quickAction, quickResult, quickError, repositionQuickCard]);
 
+  // tl1958 (补做 tl1930③): reuse the main-conversation Markdown pipeline for
+  // translate/explain result cards; geometryChanged re-runs repositionQuickCard
+  // in the same pre-paint commit if async block hydration changes card height.
+  const quickCardPresentation = useMemo(
+    () => ({
+      gestureActive: false,
+      windowed: true,
+      geometryChanged: repositionQuickCard,
+    }),
+    [repositionQuickCard],
+  );
+
   const handleQuickCardPointerDown = useCallback((event: ReactPointerEvent<HTMLDivElement>) => {
     if (event.pointerType === "mouse" && event.button !== 0) return;
     const target = event.target instanceof Element ? event.target : null;
@@ -758,6 +773,8 @@ export function TranscriptSelectionMenu({
   // 探针返回空串 = 不显示（不存在的路径、Global 会话的相对路径、可执行目标…）。
   // 异步竞态用修订号收口：菜单关/换选区后，迟到的一律作废。
   const probeTabId = tabId ?? String(resetKey ?? "");
+  const outerMarkdownTabId = useContext(MarkdownImageTabContext);
+  const markdownTabId = probeTabId || outerMarkdownTabId;
   const [openablePath, setOpenablePath] = useState<string | null>(null);
   const pathProbeRevisionRef = useRef(0);
   useEffect(() => {
@@ -1183,7 +1200,17 @@ export function TranscriptSelectionMenu({
         <div className="transcript-selection-result-card__body" data-state={quickError ? "error" : quickResult ? "done" : "loading"}>
           {quickError
             ? quickResult
-            : quickResult || t("selection.quickAction.thinking")}
+            : !quickResult
+              ? t("selection.quickAction.thinking")
+              : quickAction === "speak" || quickResult.trim() === ""
+                ? quickResult
+                : (
+                  <MarkdownImageTabContext.Provider value={markdownTabId}>
+                    <TranscriptPresentationProvider value={quickCardPresentation}>
+                      <Markdown text={quickResult} />
+                    </TranscriptPresentationProvider>
+                  </MarkdownImageTabContext.Provider>
+                )}
         </div>
       </div>,
       document.body,

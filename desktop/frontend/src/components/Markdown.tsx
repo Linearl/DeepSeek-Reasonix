@@ -1,7 +1,7 @@
 import { lazy, memo, startTransition, Suspense, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 
 async function loadMarkdownView<T>(component: Promise<T>): Promise<T> {
-  await import("./MarkdownImage.css");
+  if (import.meta.env?.MODE) await import("./MarkdownImage.css");
   return component;
 }
 
