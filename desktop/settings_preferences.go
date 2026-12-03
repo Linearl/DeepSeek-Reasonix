@@ -633,14 +633,6 @@ func (a *App) SetExperimentalRangesCompact(enabled bool) error {
 	return a.applyConfigOnly(func(c *config.Config) error { return c.SetExperimentalRangesCompact(enabled) })
 }
 
-// SetExperimentalLiveCompact toggles tl1899's live compact — the turn-end
-// local cut lane (iron rule 2: default off — off keeps the turn settlement
-// byte-for-byte identical). Live read at settlement time; the lab card
-// communicates the unstable tier.
-func (a *App) SetExperimentalLiveCompact(enabled bool) error {
-	return a.applyConfigOnly(func(c *config.Config) error { return c.SetExperimentalLiveCompact(enabled) })
-}
-
 // SetExperimentalPrepairAutosplice toggles tl1787 续作's idle-time pre-repair
 // fork metadata splice (iron rule 2: default off — off keeps the sweep without
 // the splice pass). Live read per sweep tick; the lab card communicates the

@@ -40,7 +40,7 @@ import (
 //     user 槽位 / 真篡改 tool 非 U+FFFD 字节 / 删消息 / 仅改 prefix hash →
 //     migrateInvalidUTF8PrefixHash 全部拒绝（false）；user 篡改仍 fail-closed drop，
 //     tool 真改写仍按 tl1831c 走 repair_drift_family stale-keep。
-//  ⑤ 同机制全量覆盖钉：liveCompactContentHash / foldPointerID / summaryContentHash
+//  ⑤ 同机制全量覆盖钉：foldPointerID / summaryContentHash
 //     在原始非法 UTF-8 与重载 U+FFFD 间稳定一致，合法 UTF-8 与原始 sha256 全等。
 //  ⑥ 诊断打点补全钉：diagnoseProjectionMismatch 补齐 CurrentMsgHash（不再空串）。
 //  ⑦ 闭合会话 Diet 超窗判定打点钉：SelfHealSessionContext 触发 Diet 时落
@@ -436,14 +436,11 @@ func TestTL1938InvalidUTF8MigrationFailsClosedOnRealEdit(t *testing.T) {
 	})
 }
 
-// ⑤ 同机制覆盖钉：liveCompactContentHash / foldPointerID / summaryContentHash
+// ⑤ 同机制覆盖钉：foldPointerID / summaryContentHash
 // 跨 JSON 往返一致，合法 UTF-8 零变化。
-func TestTL1938LiveCompactAndFoldPointerUTF8Stable(t *testing.T) {
+func TestTL1938FoldPointerAndSummaryUTF8Stable(t *testing.T) {
 	validText := "hello 中文 output"
 	rawSum := sha256.Sum256([]byte(validText))
-	if got, want := liveCompactContentHash(validText), hex.EncodeToString(rawSum[:16]); got != want {
-		t.Fatalf("liveCompactContentHash valid drift: got=%s want=%s", got, want)
-	}
 	if got, want := summaryContentHash(validText), hex.EncodeToString(rawSum[:16]); got != want {
 		t.Fatalf("summaryContentHash valid drift: got=%s want=%s", got, want)
 	}
@@ -461,9 +458,6 @@ func TestTL1938LiveCompactAndFoldPointerUTF8Stable(t *testing.T) {
 		t.Fatal("fixture broken: JSON round-trip must replace raw invalid bytes with U+FFFD")
 	}
 
-	if a, b := liveCompactContentHash(rawBad), liveCompactContentHash(roundTripped); a != b {
-		t.Fatalf("liveCompactContentHash drifted across round-trip: mem=%s disk=%s", a, b)
-	}
 	if a, b := summaryContentHash(rawBad), summaryContentHash(roundTripped); a != b {
 		t.Fatalf("summaryContentHash drifted across round-trip: mem=%s disk=%s", a, b)
 	}

@@ -2397,19 +2397,6 @@ func (a *Agent) Run(ctx context.Context, input string) (runErr error) {
 	// 达到最低间隔即触发一次增量提取（压缩事件是主腿，互不干扰）。开关关闭
 	// 时该调用在首个分支返回，零开销零行为。
 	defer a.maybeExtractDecisionPatterns(false)
-	// tl1899 轮末触发器（experimental_live_compact，方案 Z）：切割只发生在
-	// 轮末（模型回合间），回合内无切割（协同点②——ranges Focus 坐标系不变
-	// 的前提）。成功收尾的轮次才结算（失败轮次不追加工作，下轮末自然补上）；
-	// liveCompactTurnSettlement 内部全部软门槛（开关 off=首分支零开销返回，
-	// 不取快照不持锁——验收① off 零变化）。
-	turnStartForLiveCompact := turnStartedAt
-	defer func() {
-		if runErr == nil {
-			a.liveCompactTurnSettlement(turnStartForLiveCompact)
-		} else {
-			a.liveCompactTurnSkippedOnError(runErr)
-		}
-	}()
 
 	// agent.before_start: an extension may abort the run before the user turn
 	// is appended. The redacted reason surfaces like a normal run error.

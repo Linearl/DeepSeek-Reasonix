@@ -3267,24 +3267,6 @@ const [selected, setSelected] = useState<ExperimentFeatureId>("autopilot");
                     }}
                   />
                 </SettingsField>
-                {/* tl1899：轮末本地切割（experimental_live_compact，未稳定档）——
-                    agent 轮次收尾时把折叠地板与保留尾之间的大工具结果在投影层
-                    指针化，canonical/渲染零改动；单刀 32K 上限，90% 停切线交
-                    官方压缩。off=轮末结算零动作。 */}
-                <SettingsField testId="lab-toggle-liveCompact" label={labLabel("liveCompact", t("settings.liveCompact"))} hint={t("settings.liveCompactHint")} icon={<Sparkles size={18} />}>
-                  <SettingsOptions layout="field" className="set-seg">
-                    {[false, true].map((on) => (
-                      <button
-                        key={String(on)}
-                        className={`set-seg__btn${Boolean(s.experimentalLiveCompact) === on ? " set-seg__btn--on" : ""}`}
-                        disabled={busy}
-                        onClick={() => void apply(() => app.SetExperimentalLiveCompact(on))}
-                      >
-                        {t(on ? "settings.liveCompact.on" : "settings.liveCompact.off")}
-                      </button>
-                    ))}
-                  </SettingsOptions>
-                </SettingsField>
                 {/* tl1487 一组④（卡片化合并）：冷缓存压缩主开关 + 触发上下文
                     下限 + 闲置触发时长三行并一卡（1124 聚合子卡先例
                     .set-highrisk-authorize / .set-coldcache-card）——三行各读

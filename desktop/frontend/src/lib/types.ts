@@ -2845,8 +2845,6 @@ export interface DesktopStartupSettingsView {
   experimentalModelRangesCompact?: boolean;
   modelRangesFoldWindowMinutes?: number;
   modelRangesFoldWindowMax?: number;
-  /** tl1899: 轮末本地切割开关读数（默认关）。 */
-  experimentalLiveCompact?: boolean;
   /** tl1787 续作: pre-repair 分叉后台元信息拼接开关（events idle sweep 独立
    *  pass；默认关=登记面与引入前逐字节一致）。 */
   experimentalPrepairAutosplice?: boolean;

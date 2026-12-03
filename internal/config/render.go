@@ -133,11 +133,6 @@ var labFeatureTiers = []labFeatureTier{
 	// 「单次收益限+滑动窗口」替代（约束①②）。窗口两键为家族子键（477
 	// 先例）：参数化预留，调参等 tl1397 观测面出数。
 	{"modelRangesCompact", LabTierUnstable, []string{"experimental_model_ranges_compact", "model_ranges_fold_window_minutes", "model_ranges_fold_window_max"}},
-	// tl1899：轮末本地切割（边做边压，未稳定档）——agent 轮次收尾时把折叠
-	// 地板与保留尾之间的大工具结果在投影层指针化，canonical/渲染零改动；
-	// 指针表持久化 sidecar，rebuild fold 输入先按指针表剥离防循环做工
-	// （方案 Z）。铁律 2 默认关=轮末结算零动作，与引入前逐字节一致。
-	{"liveCompact", LabTierUnstable, []string{"experimental_live_compact"}},
 	// tl1691：recall 回读工具注册（boot 门控注入，铁律 2 默认关=模型可见面
 	// 逐字节一致）——折叠区按 #n 地址/关键词取回原文，每代预算 max(2000,
 	// 窗口×10%)。摘要道下也可独立使用（tl1679 灰度①），未稳定档。
@@ -356,6 +351,8 @@ var labNonFeatureKeys = map[string]string{
 	// tl1816：任务517 总开关键退役（方案A 一次性迁移——load 把旧值写实到
 	// 722 三子键后不再渲染；字段 decode-only 承接迁移，无 setter 无消费面）。
 	"experimental_safety_cost_control": "task 517 合并键：tl1816 总开关退役（load 一次性写实到 safety_* 三子键，渲染面不再写；decode-only 墓碑字段）",
+	// tl1954：live-compact 全量退役删除，字段仅保留 decode-only 墓碑承接旧配置，渲染面不再写。
+	"experimental_live_compact": "tl1954：retired with the live-compact feature; decode-only tombstone field, never rendered",
 	// 任务 979：experimental_capability_groups 自本豁免表转正入表A（见
 	// tool-opt 段 capabilityGroups 条目）——953/954/955 设置页入口补齐。
 }
@@ -1208,10 +1205,6 @@ func RenderTOMLForScope(c *Config, scope RenderScope) string {
 	fmt.Fprintf(&b, "experimental_model_ranges_compact = %v   # tl1419: let the model drive ranges folds via the compress_ranges tool (experimental, off by default; flood-gated by a per-fold savings floor + sliding frequency window; requires experimental_ranges_compact at run time; restart to add/remove the tool)\n", c.Agent.ExperimentalModelRangesCompact)
 	fmt.Fprintf(&b, "model_ranges_fold_window_minutes = %d   # tl1419: sliding window length in minutes for model-driven ranges folds (0 = built-in 5)\n", c.Agent.ModelRangesFoldWindowMinutes)
 	fmt.Fprintf(&b, "model_ranges_fold_window_max = %d   # tl1419: max model-driven ranges folds inside the sliding window (0 = built-in 2)\n", c.Agent.ModelRangesFoldWindowMax)
-	// tl1899: live compact — turn-end local cut lane (方案 Z: cut in the
-	// projection layer only; canonical/rendering untouched; the pointer table
-	// rides the context sidecar so a rebuild folds from pre-stripped input).
-	fmt.Fprintf(&b, "experimental_live_compact = %v   # tl1899: pointerize oversized tool results in the projection layer at turn end (experimental, off by default; single cut capped at 32K tokens; stops cutting and hands over to the official fold past 90%% of the window)\n", c.Agent.ExperimentalLiveCompact)
 	// tl1787 续作: idle-time pre-repair fork metadata splice (tl1674 phase-2
 	// verdict; experimental, off by default). On, the events idle sweep tick
 	// runs an extra pass that registers splice points/segment bounds/checksums

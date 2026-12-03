@@ -637,6 +637,102 @@ func TestCompactKeepsPriorDigests(t *testing.T) {
 	}
 }
 
+// tl1954 (破坏即红对偶用例): retired live-compact sidecar fields ("live_compact"
+// / "live_compact_table") on an existing .context.json must decode silently,
+// restore the projection cleanly without triggering a rebuild loop, and vanish
+// on the next save — while genuinely corrupt sidecars still fail closed.
+func TestLoadCompactionStateIgnoresRetiredLiveCompactFields(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "legacy-lc.jsonl")
+	sess := NewSession("system")
+	sess.Add(provider.Message{Role: provider.RoleUser, Content: "task"})
+	sess.Add(provider.Message{Role: provider.RoleAssistant, Content: "done"})
+	msgs, version := sess.snapshotMessagesVersion()
+	if err := sess.SaveSnapshot(path); err != nil {
+		t.Fatalf("SaveSnapshot: %v", err)
+	}
+
+	st := restartProjectionState(path, msgs, version, len(msgs))
+	st.LastReceipt = &ContextMaintenanceReceipt{
+		OperationID:       "summary-1-out",
+		Status:            "applied",
+		Action:            "live_cut",
+		Trigger:           "live_compact",
+		ProjectionVersion: 1,
+		CoveredCount:      len(msgs),
+		CoveredPrefixHash: st.Projection.CoveredPrefixHash,
+	}
+	baseRaw, err := json.Marshal(st)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var obj map[string]any
+	if err := json.Unmarshal(baseRaw, &obj); err != nil {
+		t.Fatal(err)
+	}
+	legacyPayload := map[string]any{
+		"entries": []map[string]any{{
+			"canonical_index": 2,
+			"content_hash":    "deadbeef01234567",
+			"tool_name":       "bash",
+			"elided_tokens":   4096,
+		}},
+		"cut_count":           1,
+		"elided_tokens_total": 4096,
+	}
+	obj["live_compact"] = legacyPayload
+	obj["live_compact_table"] = legacyPayload
+	withLegacyRaw, err := json.Marshal(obj)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(ContextStatePath(path), withLegacyRaw, 0o600); err != nil {
+		t.Fatal(err)
+	}
+
+	got, ok, err := LoadCompactionState(path)
+	if err != nil || !ok {
+		t.Fatalf("LoadCompactionState rejected retired sidecar fields: ok=%v err=%v", ok, err)
+	}
+	if got.Projection.CoveredCount != len(msgs) || len(got.Projection.Messages) != 2 {
+		t.Fatalf("loaded projection altered: %+v", got.Projection)
+	}
+
+	reopened := reopenProjectionAgent(t, path)
+	if cs := reopened.ContextMaintenanceSnapshot().CheckpointState; cs != "restored" {
+		t.Fatalf("checkpoint state = %q, want restored", cs)
+	}
+	if reopened.sess.rebuildPending.Load() {
+		t.Fatal("retired sidecar fields must not kick a projection rebuild")
+	}
+	if n := len(reopened.modelVisibleMessages()); n != 2 {
+		t.Fatalf("visible messages = %d, want 2", n)
+	}
+
+	// Re-saving drops retired unknown keys cleanly. (The legacy receipt's
+	// trigger/action STRINGS ("live_compact"/"live_cut") legitimately ride
+	// along as session history — the assertion targets the retired JSON KEYS.)
+	if err := SaveCompactionState(path, got); err != nil {
+		t.Fatalf("SaveCompactionState: %v", err)
+	}
+	resaved, err := os.ReadFile(ContextStatePath(path))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if strings.Contains(string(resaved), `"live_compact":`) || strings.Contains(string(resaved), `"live_compact_table":`) {
+		t.Fatalf("resaved sidecar must drop retired fields: %s", resaved)
+	}
+
+	// Dual check (破坏即红): genuinely corrupt JSON must still fail closed.
+	corruptPath := filepath.Join(t.TempDir(), "corrupt.jsonl")
+	if err := os.WriteFile(ContextStatePath(corruptPath), []byte("{corrupt"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if _, _, err := LoadCompactionState(corruptPath); err == nil {
+		t.Fatal("corrupt sidecar JSON must still return an error")
+	}
+}
+
+
 func TestCompactSummarizesErrorMessagesDespiteDeprecatedKeep(t *testing.T) {
 	prov := &fakeProvider{reply: "- normal work summarized"}
 	big := strings.Repeat("normal work output ", 200)

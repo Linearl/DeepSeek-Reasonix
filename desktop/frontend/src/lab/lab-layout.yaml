@@ -153,10 +153,7 @@ groups:
         # 本卡尾部（乐观并行主行 + 重 bash 守护 + 推理-only 续跑修复三行，
         # 各读各键各写各 setter，配置键零变化）。容器档 = 成员最高档（乐观
         # 并行/预算/主动压缩推荐 → 推荐，聚合徽章与并入前一致）。
-        onKeys: [experimentalCompactionParallel, experimentalContextBudget, experimentalResearchBudget, experimentalProactiveCompact, experimentalRangesCompact, experimentalModelRangesCompact, experimentalLiveCompact, experimentalColdCacheCompact, experimentalCurateContext, experimentalReviewHint, experimentalCacheTuning, experimentalActiveTabResident, optimisticWrite, experimentalBashHeavyGuard]
-        # tl1901 随件顺手修（tip 预存红三处同根，722/775/tl1309 同构安全网双红实锤）：
-        # tl1899 轮末本地切割行入卡时漏同步本灯键——成员行在而灯缺，卡亮灭与
-        # 内置默认漂移（724 安全网回退后界面不一致）。
+        onKeys: [experimentalCompactionParallel, experimentalContextBudget, experimentalResearchBudget, experimentalProactiveCompact, experimentalRangesCompact, experimentalModelRangesCompact, experimentalColdCacheCompact, experimentalCurateContext, experimentalReviewHint, experimentalCacheTuning, experimentalActiveTabResident, optimisticWrite, experimentalBashHeavyGuard]
         members:
           - id: compactionParallel
             labelKey: settings.compactionParallel
@@ -174,10 +171,6 @@ groups:
             tier: unstable
           - id: modelRangesCompact
             labelKey: settings.modelRangesCompact
-            tier: unstable
-          # tl1899：轮末本地切割行（提效-上下文治理卡成员，未稳定档）。
-          - id: liveCompact
-            labelKey: settings.liveCompact
             tier: unstable
           - id: cacheTuning
             labelKey: settings.cacheTuning

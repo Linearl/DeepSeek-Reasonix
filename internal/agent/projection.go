@@ -187,50 +187,6 @@ type RecallLedger struct {
 	SpentTokens int    `json:"spent_tokens,omitempty"`
 }
 
-// tl1899 (live compact, 方案 Z): LiveCompactEntry records one pointerized
-// tool result — a big canonical/tool Content that the turn-end cut lane
-// replaced with a bounded pointer note in the projection layer. The table is
-// the durable half of the lane: when a projection rebuild folds from the
-// canonical transcript (the only case where the cut's placeholders are NOT
-// already in the view), the fold input is pre-stripped through these entries
-// (content-hash match — index-drift proof against sanitize/LocalOnly shifts),
-// so the summarizer never re-carries the payloads the lane already shed
-// (循环做工防线). canonical/rendering never change; the canonicalIndex is
-// best-effort diagnostics only (exact for uncovered-tail entries, -1 for
-// body-sourced ones whose canonical position the projection shape cannot
-// reconstruct).
-type LiveCompactEntry struct {
-	// CanonicalIndex names the canonical message the content came from when
-	// that mapping is exact (uncovered canonical tail); -1 when the entry was
-	// cut from inside a projection body (hash matching owns correctness).
-	CanonicalIndex int `json:"canonical_index"`
-	// ContentHash fingerprints the canonical tool Content (sha256[:16]) the
-	// entry stands for. THE matching key: the rebuild strip maps view messages
-	// to entries by content hash, never by position.
-	ContentHash  string    `json:"content_hash"`
-	ToolName     string    `json:"tool_name,omitempty"`
-	ElidedTokens int       `json:"elided_tokens"`
-	CreatedAt    time.Time `json:"created_at,omitempty"`
-}
-
-// LiveCompactTable is the tl1899 pointer-table sidecar payload. Pointer (not
-// value) on CompactionState keeps the JSON empty for sessions that never ran
-// the lane — same shape as Recall, and no schema bump: readers predating the
-// field ignore it (the established unknown-field tolerance on this sidecar).
-// 与 ranges fold 记账的合并面（协同点①）: the table rides the SAME
-// CompactionState the ranges lane already books (receipts/telemetry) and is
-// carried through every summaryProjectionState commit, so neither lane's
-// accounting ever overwrites the other's.
-type LiveCompactTable struct {
-	Entries []LiveCompactEntry `json:"entries,omitempty"`
-	// CutCount counts installed turn-end cuts (observability: 频次半边).
-	CutCount int `json:"cut_count,omitempty"`
-	// ElidedTotal sums the billing-ruler tokens the lane has shed (观测:
-	// 收益半边).
-	ElidedTotal int       `json:"elided_tokens_total,omitempty"`
-	UpdatedAt   time.Time `json:"updated_at,omitempty"`
-}
-
 // CompactionState is the session context sidecar payload.
 type CompactionState struct {
 	SchemaVersion      int                        `json:"schema_version"`
@@ -252,14 +208,6 @@ type CompactionState struct {
 	// bump: readers predating the field ignore it (the established
 	// unknown-field tolerance on this sidecar).
 	Recall *RecallLedger `json:"recall,omitempty"`
-	// LiveCompact (tl1899, 方案 Z) is the turn-end cut lane's pointer table.
-	// Same pointer/unknown-field-tolerance discipline as Recall. It survives
-	// projection invalidation by design: the table describes CANONICAL
-	// content, and the lane never edits canonical — an invalidation clears the
-	// projection body, not the cut accounting (the in-memory holder is seeded
-	// from this field at sidecar load and carried into every new state by
-	// summaryProjectionState).
-	LiveCompact *LiveCompactTable `json:"live_compact,omitempty"`
 	// NativeContextEditingAccepted latches the first successful native request.
 	// ContextEditingFallbackLocal persists the only allowed request-shape switch:
 	// an explicit unsupported response before that latch was set.

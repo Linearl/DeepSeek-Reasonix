@@ -281,7 +281,7 @@ var pendingStateManifest = []pendingStateEntry{
 	{"internal\\config\\config.go:1038", "BotPairingConfig.MaxPendingPerPlatform", dispPersistedElsewhere, "配置"},
 	{"internal\\config\\config.go:2281", "AgentConfig.ExperimentalPendingCards", dispPersistedElsewhere, "配置（实验开关）"},
 	{"internal\\config\\config.go:2285", "AgentConfig.PendingCardTTLMinutes", dispPersistedElsewhere, "配置"},
-	{"internal\\config\\config.go:2694", "AgentConfig.RetryQueueMax", dispPersistedElsewhere, "配置"},
+	{"internal\\config\\config.go:2689", "AgentConfig.RetryQueueMax", dispPersistedElsewhere, "配置"},
 	{"internal\\servepool\\servelog.go:97", "serveLogFile.queueDepth", dispPersistedElsewhere, "轮转队列深度=构造参数镜像，重启由配置重建"},
 	{"internal\\sidecarsweep\\classify.go:199", "classification.deferredReason", dispExplicitDrop, "扫描分类统计，重启重扫重算"},
 	{"internal\\sidecarsweep\\scan.go:101", "Totals.Deferred", dispExplicitDrop, "扫描汇总统计，重启重扫重算"},

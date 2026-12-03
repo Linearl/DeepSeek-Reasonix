@@ -2067,26 +2067,6 @@ func (c *Config) SetExperimentalModelRangesCompact(enabled bool) error {
 	return nil
 }
 
-// SetExperimentalLiveCompact toggles tl1899's live compact — the turn-end
-// local cut lane (iron rule 2: default off — off keeps the turn settlement
-// without the cut trigger, byte-for-byte identical to before).
-func (c *Config) SetExperimentalLiveCompact(enabled bool) error {
-	c.Agent.ExperimentalLiveCompact = enabled
-	return nil
-}
-
-// LiveCompactLive is the package-level read for the live-compact switch
-// (tl1899), same read-only live semantics as RangesCompactLive (the trigger
-// fires once per turn settlement — not a hot path, but the same user-level
-// lab-key read discipline applies: no migration, no credential pinning).
-func LiveCompactLive() bool {
-	cfg, err := LoadUserConfigReadOnly()
-	if err != nil || cfg == nil {
-		return false
-	}
-	return cfg.Agent.ExperimentalLiveCompact
-}
-
 // SetModelRangesFoldWindowMinutes sets the flood-gate sliding window length
 // (0 = built-in default, otherwise 1..1440 minutes).
 func (c *Config) SetModelRangesFoldWindowMinutes(minutes int) error {
