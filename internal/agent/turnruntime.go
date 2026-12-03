@@ -31,19 +31,6 @@ type turnRuntime struct {
 	// "the 17th call cancels the batch" reads one counter, not per-batch math.
 	// Zeroed by `a.turn = turnRuntime{}` in beginRunTurn.
 	toolCallsThisTurn int
-	// Task 820 delegation metrics (816 P0): per-turn delegation dispatch
-	// counts and main-chain tool steps, recorded once at turn end by
-	// emitTurnShadows so "did the tier change behavior" is a number. The
-	// dispatch counters only see admitted batches — a flood-cancelled batch
-	// never executes, so it is not a dispatch. Zeroed with the turn.
-	taskDispatches         int
-	readOnlyTaskDispatches int
-	mainChainToolSteps     int
-	// delegationReminderSent marks the once-per-turn mid-turn delegation
-	// reminder (task 850, 816 P1-②): the efficiency tier that keeps burning
-	// main-chain steps with zero dispatches gets exactly one transient nudge —
-	// a second one would nag without new information. Zeroed with the turn.
-	delegationReminderSent bool
 	// tl1514 面二 loop-breaker bookkeeping (see loop_breaker.go):
 	// loopBreakerSig is the previous round's call-shape signature, streak the
 	// consecutive same-shape zero-gain rounds, steerStep the step index whose

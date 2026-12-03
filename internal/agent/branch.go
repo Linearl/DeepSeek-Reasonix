@@ -64,9 +64,10 @@ type BranchMeta struct {
 	QualityFloor     string `json:"quality_floor,omitempty"`
 	Mode             string `json:"mode,omitempty"`
 	ToolApprovalMode string `json:"tool_approval_mode,omitempty"`
-	// SubagentPolicy is the per-session sub-agent delegation tier (fork, #9004
-	// desktop integration). light (no guidance) is the default; empty maps to
-	// light on load. Old builds ignore the field (Go json drops unknown keys).
+	// Deprecated: SubagentPolicy persisted the retired three-tier delegation
+	// policy (tl1933). Kept as a decode-only tombstone so legacy .meta files
+	// unmarshal silently; saveBranchMetaContext clears it so the next save
+	// drops the key automatically.
 	SubagentPolicy string `json:"subagent_policy,omitempty"`
 	Goal           string `json:"goal,omitempty"`
 	Recovered      bool   `json:"recovered,omitempty"`
@@ -392,6 +393,9 @@ func saveBranchMetaContext(ctx context.Context, sessionPath string, m BranchMeta
 	if existing, ok, err := LoadBranchMeta(sessionPath); err == nil && ok {
 		preserveBranchMetaPersistence(&m, existing)
 	}
+	// tl1933: drop retired tombstone key on next save so legacy .meta files
+	// self-clean without migration.
+	m.SubagentPolicy = ""
 	if err := os.MkdirAll(filepath.Dir(metaPath), 0o755); err != nil {
 		return err
 	}
@@ -806,13 +810,6 @@ func UpdateSessionMeta(sessionPath, model, preview string, turns int, markActivi
 	m.SchemaVersion = BranchMetaCountsVersion
 	stampSessionListingProjection(&m)
 	return saveBranchMeta(sessionPath, m, markActivity)
-}
-
-func SaveBranchMetaSubagentPolicy(sessionPath, policy string) error {
-	return UpdateBranchMeta(sessionPath, true, func(current *BranchMeta) error {
-		current.SubagentPolicy = policy
-		return nil
-	})
 }
 
 // EnsureContactID returns the session's stable contact id, minting and

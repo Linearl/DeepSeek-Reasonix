@@ -1371,13 +1371,6 @@ func (c *Config) SetExperimentalQuestionSearch(enabled bool) error {
 	return nil
 }
 
-// SetExperimentalSubagentPolicy toggles the delegation-tier entry points (task
-// 265). It ships on; off hides the entries and forces new sessions to light.
-func (c *Config) SetExperimentalSubagentPolicy(enabled bool) error {
-	c.Agent.ExperimentalSubagentPolicy = &enabled
-	return nil
-}
-
 // SetExperimentalSubagentTps toggles the sub-agent tok/s readouts (task 265).
 // It ships on; off hides the readouts only.
 func (c *Config) SetExperimentalSubagentTps(enabled bool) error {
@@ -4471,18 +4464,4 @@ func (c *Config) SaveForRoot(root string) error {
 		return c.SaveTo(uc)
 	}
 	return c.SaveTo(projectTOML)
-}
-
-func (c *Config) SetDefaultSubagentPolicy(v string) error {
-	switch strings.ToLower(strings.TrimSpace(v)) {
-	case "light":
-		c.Agent.SubagentPolicy = "light"
-	case "balanced":
-		c.Agent.SubagentPolicy = "balanced"
-	case "aggressive":
-		c.Agent.SubagentPolicy = "aggressive"
-	default:
-		return fmt.Errorf("subagent_policy %q: must be light|balanced|aggressive", v)
-	}
-	return nil
 }

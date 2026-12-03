@@ -94,9 +94,8 @@ var labFeatureTiers = []labFeatureTier{
 	// 为挂「安全 / 成本控制」卡成员行（用户 20261127 指定归属）；关闭=激活
 	// 直通现状（tl1312 默认 2M 不变）。可选档（不开启零行为）。
 	{"goalBudgetConfirm", LabTierOptional, []string{"goal_budget_confirm"}},
-	// tl1265 第2轮（2026-11-13 拍板 dec-73872eee136e22de）：未稳定→可选——
-	// 四采样点 ≥21 天持续开启零报障，子代理族 4 件报障均非本开关语义（前端同步）。
-	{"subagentPolicy", LabTierOptional, []string{"experimental_subagent_policy"}},
+	// tl1933: subagentPolicy (experimental_subagent_policy) retired with the
+	// three-tier delegation policy (constitution subtraction-first ruling).
 	// ── memory-context（记忆/上下文，1 项；tl1193b 增 pinnedIndex）──────
 	// tl-1193b：pinned 常驻层索引化（plan E，环境变量通道退役后落 config 实
 	// 验段+实验室卡）。档位=未稳定——开启即换掉常驻层的注入契约（body 退
@@ -356,6 +355,10 @@ var labNonFeatureKeys = map[string]string{
 	// tl1816：任务517 总开关键退役（方案A 一次性迁移——load 把旧值写实到
 	// 722 三子键后不再渲染；字段 decode-only 承接迁移，无 setter 无消费面）。
 	"experimental_safety_cost_control": "task 517 合并键：tl1816 总开关退役（load 一次性写实到 safety_* 三子键，渲染面不再写；decode-only 墓碑字段）",
+	// tl1933：子代理三档（subagent_policy + experimental_subagent_policy）整体
+	// 退役（宪法减法优先）——键不再渲染，tombstone 字段 decode-only 承接存量
+	// 手写键，下次保存自然消失（tl1453 experimental_dream 先例）。
+	"experimental_subagent_policy": "tl1933：子代理三档退役（delegation guidance 并入 TaskTool.Description，并发/预算硬护栏独立配置）——tombstone 字段 decode-only，渲染面不再写",
 	// 任务 979：experimental_capability_groups 自本豁免表转正入表A（见
 	// tool-opt 段 capabilityGroups 条目）——953/954/955 设置页入口补齐。
 }
@@ -941,17 +944,9 @@ func RenderTOMLForScope(c *Config, scope RenderScope) string {
 	} else {
 		b.WriteString("# max_subagent_depth = 2   # nested subagent delegation depth; set 1 to disable nested delegation\n")
 	}
-	// Task 265 audit-3 M1: render the STORED tier (normalized, no switch
-	// overlay). Rendering through DefaultSubagentPolicy would drop the saved
-	// value whenever the lab intake switch is off — the same "saving a switch
-	// deletes the key" failure as 2026-09-15. The switch still forces light at
-	// the consumer (DefaultSubagentPolicy), not here.
-	policy := c.normalizedStoredSubagentPolicy()
-	if policy != "light" {
-		fmt.Fprintf(&b, "subagent_policy = %q   # default sub-agent delegation tier for new sessions: light|balanced|aggressive\n", policy)
-	} else {
-		b.WriteString("# subagent_policy = \"light\"   # default sub-agent delegation tier for new sessions: light|balanced|aggressive\n")
-	}
+	// tl1933: subagent_policy no longer renders — the three-tier delegation
+	// policy was retired and the tombstone field is decode-only (tl1453
+	// experimental_dream precedent), so any leftover line vanishes on save.
 	if c.Agent.MaxSubagentConcurrency != defaults.Agent.MaxSubagentConcurrency {
 		fmt.Fprintf(&b, "max_subagent_concurrency = %d   # session-wide sub-agent concurrency (task/fleet/skills)\n", c.Agent.MaxSubagentConcurrency)
 	} else {
@@ -1016,7 +1011,7 @@ func RenderTOMLForScope(c *Config, scope RenderScope) string {
 	fmt.Fprintf(&b, "experimental_compaction_parallel = %v   # task 265: parallel chunked-compaction fragments (off = upstream serial baseline)\n", c.CompactionParallelEnabled())
 	fmt.Fprintf(&b, "experimental_context_budget = %v   # task 265: per-turn context-state line (#9520; compress tool not gated here)\n", c.ContextBudgetEnabled())
 	fmt.Fprintf(&b, "experimental_research_budget = %v   # task 265: read-only soft-budget extension via extend_research_budget (#10054)\n", c.ResearchBudgetEnabled())
-	fmt.Fprintf(&b, "experimental_subagent_policy = %v   # task 265: delegation-tier entry points (off forces new sessions to light)\n", c.SubagentPolicyIntakeEnabled())
+	// tl1933: experimental_subagent_policy no longer renders (tombstone field, decode-only).
 	fmt.Fprintf(&b, "experimental_full_access = %v   # task 257: full access (yolo) — all declared write dirs pass preflight, bash runs unwrapped (restart to apply)\n", c.Agent.ExperimentalFullAccess)
 	// Task 545: explicit render — omit-on-off would silently spring a saved-on
 	// switch back off on the next render (81/123 lost-save lesson).

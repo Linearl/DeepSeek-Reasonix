@@ -550,45 +550,6 @@ func (c *Config) DesktopDefaultToolApprovalMode() string {
 	return NormalizeToolApprovalMode(c.Desktop.DefaultToolApprovalMode)
 }
 
-// DefaultSubagentPolicy returns the normalised sub-agent delegation tier used
-// as the default for newly created desktop sessions. Empty or invalid values
-// fall back to light; light|balanced|aggressive are accepted. Backward
-// compatible with builds that predate the key.
-//
-// Task 265 (audit-3 M1): this is the CONSUMER-facing value — with the lab intake
-// switch off it forces light. The renderer must NOT read it: rendering through
-// this function drops the stored tier the moment the switch is off (the
-// "saved switch deletes the key" family), so render.go reads
-// normalizedStoredSubagentPolicy instead.
-func (c *Config) DefaultSubagentPolicy() string {
-	if c == nil {
-		return "light"
-	}
-	// Task 265: with the lab intake switch off the entry points are hidden and
-	// every new session resolves to light, whatever the stored default says.
-	if !c.SubagentPolicyIntakeEnabled() {
-		return "light"
-	}
-	return c.normalizedStoredSubagentPolicy()
-}
-
-// normalizedStoredSubagentPolicy normalises what is actually stored, with no
-// switch overlay. The renderer uses it so an off switch never rewrites or drops
-// the user's saved tier (task 265 audit-3 M1).
-func (c *Config) normalizedStoredSubagentPolicy() string {
-	if c == nil {
-		return "light"
-	}
-	switch strings.ToLower(strings.TrimSpace(c.Agent.SubagentPolicy)) {
-	case "balanced":
-		return "balanced"
-	case "aggressive":
-		return "aggressive"
-	default:
-		return "light"
-	}
-}
-
 // DefaultApprovalTier returns the normalised unattended-approval decision
 // tier. Empty or invalid values keep guardian so a typo never becomes
 // parent self-approval.
@@ -704,13 +665,6 @@ func (c *Config) ContextBudgetEnabled() bool {
 // extend_research_budget (task 265). Nil means on, same reasoning as above.
 func (c *Config) ResearchBudgetEnabled() bool {
 	return c == nil || c.Agent.ExperimentalResearchBudget == nil || *c.Agent.ExperimentalResearchBudget
-}
-
-// SubagentPolicyIntakeEnabled reports whether the delegation-tier entry
-// points render (task 265). Nil means on. With it off new sessions resolve
-// to light regardless of the stored default.
-func (c *Config) SubagentPolicyIntakeEnabled() bool {
-	return c == nil || c.Agent.ExperimentalSubagentPolicy == nil || *c.Agent.ExperimentalSubagentPolicy
 }
 
 // SessionRemindersEnabled reports whether the in-session delayed self-reminder
@@ -1850,10 +1804,13 @@ type AgentConfig struct {
 	// profile skills, nested children) may run at once in one session.
 	// 0 means the default (6). Values outside 1–32 are clamped on load.
 	MaxSubagentConcurrency int `toml:"max_subagent_concurrency"`
-	// SubagentPolicy is the default sub-agent delegation tier for newly
-	// created desktop sessions (fork integration): light|balanced|aggressive.
-	// Empty/"light" keeps the conservative default. Backward compatible — old
-	// builds ignore the key.
+	// Deprecated: SubagentPolicy configured the three-tier delegation prompt
+	// (light|balanced|aggressive), retired by tl1933 (constitution subtraction-
+	// first ruling: delegation guidance lives in TaskTool.Description() and hard
+	// concurrency/cost guardrails live in SubagentScheduler/model/budget keys).
+	// The tombstone field survives only so old configs carrying subagent_policy
+	// still decode silently; it is never read, never rendered, and the line
+	// vanishes on the next save (experimental_dream / tl1453 precedent).
 	SubagentPolicy string `toml:"subagent_policy"`
 	// ApprovalTier selects who decides reversible unattended approvals
 	// (task 52): guardian (default) | parent | human. High-risk approvals
@@ -2005,9 +1962,12 @@ type AgentConfig struct {
 	// path (#10054). Off falls back to the plain 10-round nudge; the
 	// extend_research_budget tool disappears from the model's toolset.
 	ExperimentalResearchBudget *bool `toml:"experimental_research_budget"`
-	// ExperimentalSubagentPolicy keeps the delegation-tier entry points (task
-	// 265): the composer switcher and the settings default. Nil means on; off
-	// hides both entries and forces new sessions to light.
+	// Deprecated: ExperimentalSubagentPolicy gated the delegation-tier entry
+	// points (task 265), retired together with SubagentPolicy by tl1933. The
+	// tombstone field survives only so old configs carrying
+	// experimental_subagent_policy still decode silently; it is never read,
+	// never rendered, and the line vanishes on the next save (experimental_dream
+	// / tl1453 precedent).
 	ExperimentalSubagentPolicy *bool `toml:"experimental_subagent_policy"`
 	// ExperimentalSubagentMessaging keeps the runtime message channel to
 	// running sub-agents (task 616): the parent-side send_message tool, the

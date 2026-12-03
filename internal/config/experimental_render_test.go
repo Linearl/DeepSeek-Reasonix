@@ -284,9 +284,6 @@ func TestTask265NilMeansOnSwitchesRoundTrip(t *testing.T) {
 	if err := off.SetExperimentalQuestionSearch(false); err != nil {
 		t.Fatalf("set question search: %v", err)
 	}
-	if err := off.SetExperimentalSubagentPolicy(false); err != nil {
-		t.Fatalf("set subagent policy: %v", err)
-	}
 	if err := off.SetExperimentalSubagentTps(false); err != nil {
 		t.Fatalf("set subagent tps: %v", err)
 	}
@@ -295,13 +292,6 @@ func TestTask265NilMeansOnSwitchesRoundTrip(t *testing.T) {
 	}
 	if off.CompactionParallelEnabled() || off.ContextBudgetEnabled() || off.ResearchBudgetEnabled() {
 		t.Fatal("explicitly off agent switches must read back disabled")
-	}
-	if !off.SubagentPolicyIntakeEnabled() {
-		if got := off.DefaultSubagentPolicy(); got != "light" {
-			t.Fatalf("off intake must force a light default, got %q", got)
-		}
-	} else {
-		t.Fatal("explicitly off subagent policy intake must read back disabled")
 	}
 	if off.DesktopQuestionSearchEnabled() || off.DesktopSubagentTpsEnabled() || off.DesktopCompletionSummaryEnabled() {
 		t.Fatal("explicitly off desktop switches must read back disabled")
@@ -312,7 +302,6 @@ func TestTask265NilMeansOnSwitchesRoundTrip(t *testing.T) {
 		"experimental_context_budget = false",
 		"experimental_research_budget = false",
 		"experimental_question_search = false",
-		"experimental_subagent_policy = false",
 		"experimental_subagent_tps = false",
 		"experimental_completion_summary = false",
 	} {
@@ -401,34 +390,6 @@ func TestPlanResearchGateRoundTripThroughRender(t *testing.T) {
 		if !strings.Contains(out, want) {
 			t.Fatalf("rendered user config is missing %q\n---\n%s", want, out)
 		}
-	}
-}
-
-// Task 265 audit-3 M1: the intake switch must not rewrite the render face.
-// With a stored tier + the switch explicitly off, saving any other setting
-// (which re-renders the user config) previously dropped subagent_policy
-// entirely — the "saving a switch deletes the key" family of 2026-09-15.
-func TestSubagentPolicySurvivesRenderWhenIntakeOff(t *testing.T) {
-	c := &Config{}
-	c.Agent.SubagentPolicy = "balanced"
-	if err := c.SetExperimentalSubagentPolicy(false); err != nil {
-		t.Fatalf("set subagent policy off: %v", err)
-	}
-	// Consumer view: forced light while off (the intended gate).
-	if got := c.DefaultSubagentPolicy(); got != "light" {
-		t.Fatalf("intake off must force light at the consumer, got %q", got)
-	}
-	// Render face: the stored tier survives untouched.
-	out := RenderTOMLForScope(c, RenderScopeUser)
-	if !strings.Contains(out, `subagent_policy = "balanced"`) {
-		t.Fatalf("stored tier dropped from the render while the switch is off\n---\n%s", out)
-	}
-	// Re-opening the switch restores the stored value with no data repair.
-	if err := c.SetExperimentalSubagentPolicy(true); err != nil {
-		t.Fatalf("set subagent policy on: %v", err)
-	}
-	if got := c.DefaultSubagentPolicy(); got != "balanced" {
-		t.Fatalf("stored tier must come back after re-enabling, got %q", got)
 	}
 }
 

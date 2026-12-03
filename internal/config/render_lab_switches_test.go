@@ -28,7 +28,7 @@ func TestRenderTOMLRoundTripsLabSwitches(t *testing.T) {
 	orig.Agent.SafetyIdleTerminate = boolPtr(true)
 	orig.Agent.SafetyLoopStreakNote = boolPtr(false)
 	orig.Agent.SafetyEventWaitRecheck = boolPtr(true)
-	orig.Agent.ExperimentalSubagentPolicy = boolPtr(true) // M4 (*bool, nil means on)
+	// tl1933：experimental_subagent_policy 随子代理三档整体退役，不再入往返面。
 
 	// memory-context（记忆/上下文）
 	// tl1193b：pinned 常驻层索引化（未稳定档）。memory-context 组第 1 项——
@@ -191,7 +191,7 @@ func TestRenderTOMLRoundTripsLabSwitches(t *testing.T) {
 		// face — accepted on read, never rendered; see render_coverage_test.)
 		// (runtime_reuse absent: tl1741 retired the key from the render face.)
 		"experimental_full_access = true",
-		"experimental_subagent_policy = true",
+		// (experimental_subagent_policy absent: tl1933 retired the key from the render face.)
 		// tl1193b：pinned 索引化开关键无条件渲染（fixed-key-set rule）。
 		"experimental_pinned_index = true",
 		"experimental_compaction_parallel = true",
@@ -297,7 +297,6 @@ func TestRenderTOMLRoundTripsLabSwitches(t *testing.T) {
 	}
 	// Nil-means-on switches: the pointer must come back set to true.
 	for name, ptr := range map[string]*bool{
-		"agent.experimental_subagent_policy":      got.Agent.ExperimentalSubagentPolicy,
 		"agent.experimental_compaction_parallel":  got.Agent.ExperimentalCompactionParallel,
 		"agent.experimental_context_budget":       got.Agent.ExperimentalContextBudget,
 		"agent.experimental_research_budget":      got.Agent.ExperimentalResearchBudget,
@@ -309,7 +308,7 @@ func TestRenderTOMLRoundTripsLabSwitches(t *testing.T) {
 		}
 	}
 	// Helper agreement: the nil-means-on readers must see "on".
-	if !got.CompactionParallelEnabled() || !got.ContextBudgetEnabled() || !got.ResearchBudgetEnabled() || !got.SubagentPolicyIntakeEnabled() {
+	if !got.CompactionParallelEnabled() || !got.ContextBudgetEnabled() || !got.ResearchBudgetEnabled() {
 		t.Error("nil-means-on helpers disagree with the round-tripped pointers")
 	}
 	if !got.DesktopQuestionSearchEnabled() || !got.DesktopSubagentTpsEnabled() || !got.DesktopCompletionSummaryEnabled() {

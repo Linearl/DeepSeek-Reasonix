@@ -150,10 +150,6 @@ const (
 	// 留痕，与连续续轮预算用尽后的停止告警。
 	NoticeCodeAutopilotResumeFired     = "autopilot_resume_fired"
 	NoticeCodeAutopilotResumeExhausted = "autopilot_resume_exhausted"
-	// NoticeCodeDelegationReminder (task 850, 816 P1-②): the efficiency tier
-	// burned many main-chain steps with zero sub-agent dispatches and the host
-	// injected one transient mid-turn delegation reminder.
-	NoticeCodeDelegationReminder = "delegation_reminder"
 	// NoticeCodeUnattendedGateAutoContinue (task 868): an unattended tab's
 	// restart recovery gate was cleared automatically at the restore point so
 	// the queued work keeps flowing without the three-choice banner. The
