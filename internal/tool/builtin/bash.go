@@ -100,6 +100,10 @@ type bashParams struct {
 	PreserveBackgroundProcesses bool     `json:"preserve_background_processes"`
 	AdditionalWriteDirs         []string `json:"additional_write_dirs,omitempty"`
 	Justification               string   `json:"justification,omitempty"`
+	// Timeout caps this call's foreground wait, in milliseconds (tl1978). It
+	// overrides the host-configured cap up to maxForegroundTimeout; zero or
+	// negative keeps the configured cap.
+	Timeout int `json:"timeout,omitempty"`
 }
 
 func (bash) Name() string { return "bash" }
@@ -251,7 +255,7 @@ func (b bash) ExecuteDetailed(ctx context.Context, args json.RawMessage) (tool.D
 	// background jobs. ok=false falls back to local execution unchanged.
 	if b.terminal != nil && !p.RunInBackground && !b.sb.Enforce() && !secrets.FilterSubprocessEnv() {
 		envMap := sandbox.SessionTempEnvMap(prepared.SessionTemp, prepared.LinuxSandboxed)
-		if out, ok, termErr := b.terminal.RunCommand(ctx, p.Command, b.workDir, b.timeout, envMap); ok {
+		if out, ok, termErr := b.terminal.RunCommand(ctx, p.Command, b.workDir, b.effectiveForegroundTimeout(p.Timeout), envMap); ok {
 			out = appendSessionDataHint(out, b.guard.CommandHint(b.workDir, p.Command))
 			applyTerminalResult(ex, termErr)
 			ex.DurationMs = time.Since(start).Milliseconds()
@@ -310,7 +314,7 @@ func (b bash) ExecuteDetailed(ctx context.Context, args json.RawMessage) (tool.D
 		}, nil
 	}
 
-	out, runEx, err := b.runForegroundDetailed(ctx, p, sh, argv, wrapped, cmdEnv)
+	out, runEx, err := b.runForegroundLifecycle(ctx, p, sh, argv, wrapped, cmdEnv)
 	mergeRunInto(ex, runEx)
 	ex.DurationMs = time.Since(start).Milliseconds()
 	return tool.DetailedResult{
@@ -503,17 +507,26 @@ func bashSandboxEscapeSessionAllowed(ctx context.Context, command string, args j
 // runForegroundDetailed uses the shared shellrun collector so model bash and
 // user !command share exit-code / phase / output-tail classification.
 func (b bash) runForegroundDetailed(ctx context.Context, p bashParams, sh sandbox.Shell, argv []string, wrapped bool, cmdEnv []string) (string, *tool.ShellExecution, error) {
-	ex := shellrun.DescriptorFromShell(sh)
+	res := b.foregroundRun(ctx, p, sh, argv, wrapped, cmdEnv, b.effectiveForegroundTimeout(p.Timeout))
+	return postProcessForeground(ctx, p, sh, res)
+}
+
+// foregroundRun launches one foreground shell process and blocks until it
+// exits, collecting combined output. timeout is the tool-local cap in the
+// caller's context (0 = none); runForegroundDetailed passes the effective cap,
+// while the timeout-migration path passes 0 under a detached context and owns
+// the budget itself.
+func (b bash) foregroundRun(ctx context.Context, p bashParams, sh sandbox.Shell, argv []string, wrapped bool, cmdEnv []string, timeout time.Duration) shellrun.Result {
 	var progress func(string)
 	if emit, ok := tool.ProgressFrom(ctx); ok {
 		progress = emit
 	}
 	track := shouldTrackShellProcess(wrapped, sh, p.Command, p.PreserveBackgroundProcesses)
-	res := shellrun.RunForeground(ctx, shellrun.Request{
+	return shellrun.RunForeground(ctx, shellrun.Request{
 		Argv:              argv,
 		Dir:               b.workDir,
 		Env:               cmdEnv,
-		Timeout:           b.foregroundTimeout(),
+		Timeout:           timeout,
 		WaitDelay:         bashWaitDelay,
 		CommandPreview:    commandPreview(p.Command),
 		ShellKind:         sh.Kind.String(),
@@ -523,6 +536,12 @@ func (b bash) runForegroundDetailed(ctx context.Context, p bashParams, sh sandbo
 		PreserveWaitDelay: p.PreserveBackgroundProcesses,
 		Progress:          progress,
 	})
+}
+
+// postProcessForeground reaps lingering process-group members, classifies the
+// result into execution metadata, and appends the timeout escape-hatch hint.
+func postProcessForeground(ctx context.Context, p bashParams, sh sandbox.Shell, res shellrun.Result) (string, *tool.ShellExecution, error) {
+	ex := shellrun.DescriptorFromShell(sh)
 	// A foreground command that spawned a lingering child (e.g. `bazel run`'s
 	// server) leaves it in the process group; Wait only reaped the shell leader.
 	// Kill the group so those don't accumulate into an OOM (#3702). On cancel/
@@ -556,6 +575,13 @@ func (b bash) runForegroundDetailed(ctx context.Context, p bashParams, sh sandbo
 		ex.MutationRisk = tool.ShellMutationMayBePartial
 	default:
 		ex.MutationRisk = tool.ShellMutationUnknown
+	}
+	// tl1978: a timed-out foreground call keeps the partial output it already
+	// produced (res.Combined flows through unchanged) and the error points at
+	// the escape hatches that exist: raise timeout (this call) or move the work
+	// to run_in_background, which has no foreground timeout.
+	if res.State == tool.ShellStateTimedOut && res.Err != nil {
+		res.Err = fmt.Errorf("%w\nTo allow more time, set the timeout argument (milliseconds, max 600000) on this call; or re-run with run_in_background=true — background jobs have no foreground timeout and their output stays readable via bash_output.", res.Err)
 	}
 	return res.Combined, ex, res.Err
 }
@@ -613,6 +639,27 @@ func (b bash) foregroundTimeout() time.Duration {
 		return 0
 	}
 	return b.timeout
+}
+
+// maxForegroundTimeout is the per-call ceiling for the timeout argument
+// (tl1978, aligned with the upstream 600000 ms cap). Values above it are
+// clamped — never silently replaced with the default cap.
+const maxForegroundTimeout = 600 * time.Second
+
+// effectiveForegroundTimeout resolves the foreground cap for one call: an
+// explicit timeout argument overrides the host-configured cap (clamped to
+// maxForegroundTimeout); absent or non-positive keeps the configured cap, so
+// the default behavior is untouched (acceptance: no-arg calls keep working
+// exactly as before).
+func (b bash) effectiveForegroundTimeout(callMS int) time.Duration {
+	if callMS <= 0 {
+		return b.foregroundTimeout()
+	}
+	d := time.Duration(callMS) * time.Millisecond
+	if d > maxForegroundTimeout {
+		return maxForegroundTimeout
+	}
+	return d
 }
 
 func shouldTrackShellProcess(wrapped bool, sh sandbox.Shell, command string, preserveBackgroundProcesses bool) bool {
@@ -700,11 +747,17 @@ func commandPreview(cmd string) string {
 
 func bashCommandEnv(ctx context.Context) []string {
 	env := secrets.ProcessEnv()
-	if runtime.GOOS == "windows" {
+	currentPath, _ := envValue(env, "PATH")
+	var shellPath string
+	if windowsBashPathEnabled() {
+		// tl1976: a launcher-launched (crash restart) process can inherit a PATH
+		// without the Git for Windows coreutils directories; probe and prepend
+		// them so grep/head/ls keep resolving for the whole process lifetime.
+		shellPath = windowsBashCoreutilsPath(currentPath)
+	} else if shellPath = strings.TrimSpace(bashShellPATH(ctx)); shellPath == "" {
 		return env
 	}
-	currentPath, _ := envValue(env, "PATH")
-	if shellPath := strings.TrimSpace(bashShellPATH(ctx)); shellPath != "" {
+	if shellPath != "" {
 		if merged := mergePathLists(shellPath, currentPath); merged != currentPath {
 			env = setEnvValue(env, "PATH", merged)
 		}
@@ -829,15 +882,25 @@ func envKeyEqual(a, b string) bool {
 }
 
 func mergePathLists(primary, secondary string) string {
+	// tl1976: a Windows PATH is spelled with inconsistent case, separators, and
+	// trailing slashes across launchers, so dedupe on a normalized key — a
+	// probed directory is never appended next to its already-present twin.
+	// POSIX paths stay exact-match: /bin and /BIN are different directories.
+	dedupeKey := func(part string) string { return part }
+	if runtime.GOOS == "windows" {
+		dedupeKey = func(part string) string {
+			return strings.TrimSuffix(strings.ToLower(filepath.ToSlash(part)), "/")
+		}
+	}
 	var out []string
 	seen := map[string]bool{}
 	add := func(path string) {
 		for _, part := range filepath.SplitList(path) {
 			part = strings.TrimSpace(part)
-			if part == "" || seen[part] {
+			if part == "" || seen[dedupeKey(part)] {
 				continue
 			}
-			seen[part] = true
+			seen[dedupeKey(part)] = true
 			out = append(out, part)
 		}
 	}
