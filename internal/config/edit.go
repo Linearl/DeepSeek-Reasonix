@@ -2039,6 +2039,59 @@ func RangesCompactLive() bool {
 	return cfg.Agent.ExperimentalRangesCompact
 }
 
+// RangesFoldReminderVetoLive is the package-level read for the tl1957 veto
+// switch (ranges_fold_reminder_veto), same read-only live semantics as
+// RangesCompactLive. Consultation/reminder evaluation rides the same
+// below-trigger lane as the fold threshold, so the per-call read cadence is
+// identical to the WIP threshold read (the lane is experimental and armed
+// gated).
+func RangesFoldReminderVetoLive() bool {
+	cfg, err := LoadUserConfigReadOnly()
+	if err != nil || cfg == nil {
+		return false
+	}
+	return cfg.Agent.RangesFoldReminderVeto
+}
+
+// Ranges fold threshold defaults (tl1957, WIP c8b8616a8c 收编). Vars, not
+// consts, so tests can pin them independently of the config file.
+const (
+	// RangesFoldThresholdDefaultTokens is the 50K constant step (billion-context
+	// 对齐); 0/negative config reads fall back to it at run time.
+	RangesFoldThresholdDefaultTokens = 50000
+	// RangesFoldThresholdMinTokens / MaxTokens 是合法钳制带 [20K, 100K]。
+	RangesFoldThresholdMinTokens = 20000
+	RangesFoldThresholdMaxTokens = 100000
+)
+
+// SetRangesFoldThresholdTokens stores the ranges fold trigger threshold
+// (tl1957; 0 = built-in default 50000, otherwise clamped into [20000, 100000]).
+// The run-time read (agent.rangesDeltaTriggerTokens) re-clamps as defense, so
+// hand-written out-of-band configs degrade to the band instead of misfiring.
+func (c *Config) SetRangesFoldThresholdTokens(tokens int) error {
+	if tokens == 0 {
+		c.Agent.RangesFoldThresholdTokens = 0
+		return nil
+	}
+	if tokens < RangesFoldThresholdMinTokens {
+		tokens = RangesFoldThresholdMinTokens
+	}
+	if tokens > RangesFoldThresholdMaxTokens {
+		tokens = RangesFoldThresholdMaxTokens
+	}
+	c.Agent.RangesFoldThresholdTokens = tokens
+	return nil
+}
+
+// SetRangesFoldReminderVeto toggles the tl1957 veto channel (iron rule 2:
+// default off — off folds directly with a statement-style tail note; on turns
+// the fold proposal into a consult-style reminder the model may decline).
+// Only ever effective while the ranges lane switch is on.
+func (c *Config) SetRangesFoldReminderVeto(enabled bool) error {
+	c.Agent.RangesFoldReminderVeto = enabled
+	return nil
+}
+
 // ModelRangesCompact defaults (tl1419 flood-gate sliding window). Vars, not
 // consts, so tests can pin them independently of the config file.
 var (
