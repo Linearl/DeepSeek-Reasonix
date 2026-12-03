@@ -1,6 +1,8 @@
 package skill_test
 
 import (
+	"context"
+	"encoding/json"
 	"strings"
 	"testing"
 
@@ -117,5 +119,73 @@ func TestLlUpdateRegistered(t *testing.T) {
 	}
 	if !strings.Contains(sk.Body, "不触碰安装") {
 		t.Fatal("ll-update body must state restart touches no install (the switch difference)")
+	}
+}
+
+// tl1973: ll-memory-distill 记忆蒸馏整理技能内置化——验证内置注册、RunInline、
+// 通用化脱敏约束、索引可见性以及 run_skill 按名调用路径。
+func TestLlMemoryDistillRegistered(t *testing.T) {
+	store := skill.New(skill.Options{HomeDir: t.TempDir()})
+	sk, ok := store.Read("ll-memory-distill")
+	if !ok {
+		t.Fatal("ll-memory-distill must be a builtin")
+	}
+	if sk.Scope != skill.ScopeBuiltin {
+		t.Fatalf("ll-memory-distill scope = %s, want %s", sk.Scope, skill.ScopeBuiltin)
+	}
+	if sk.Description == "" {
+		t.Fatal("ll-memory-distill missing description")
+	}
+	if sk.RunAs != skill.RunInline {
+		t.Fatalf("ll-memory-distill runAs = %s, want %s", sk.RunAs, skill.RunInline)
+	}
+	if strings.Contains(sk.Description, "distilled 记忆") {
+		t.Fatalf("ll-memory-distill description must not contain mixed-language phrase: %q", sk.Description)
+	}
+	for _, want := range []string{"八步流程", "四数", "质量门", "974", "962"} {
+		if !strings.Contains(sk.Body, want) {
+			t.Fatalf("ll-memory-distill body missing %q", want)
+		}
+	}
+	for _, forbidden := range []string{"%APPDATA%", "协调线新17", "docs/reasonix/report/"} {
+		if strings.Contains(sk.Body, forbidden) || strings.Contains(sk.Description, forbidden) {
+			t.Fatalf("ll-memory-distill must be generalized without %q", forbidden)
+		}
+	}
+	idx := skill.IndexBlock(store.List())
+	if c := strings.Count(idx, "- ll-memory-distill"); c != 1 {
+		t.Fatalf("index lines for ll-memory-distill = %d, want 1", c)
+	}
+	out, err := skill.NewRunSkillTool(store, nil).Execute(context.Background(), json.RawMessage(`{"name":"ll-memory-distill"}`))
+	if err != nil {
+		t.Fatalf("run_skill ll-memory-distill failed: %v", err)
+	}
+	if !strings.Contains(out, "八步流程") {
+		t.Fatalf("run_skill output missing workflow body:\n%s", out)
+	}
+}
+
+// tl1973 破坏即红对偶用例：关闭内置或禁用同名技能时，必须不可读且按名调用报错，
+// 证明 ll-memory-distill 确实来自编译期 embed 而非宿主机用户目录泄漏。
+func TestLlMemoryDistillHonorsDisabledAndNoDiskLeak(t *testing.T) {
+	noBuiltin := skill.New(skill.Options{HomeDir: t.TempDir(), DisableBuiltins: true})
+	if _, ok := noBuiltin.Read("ll-memory-distill"); ok {
+		t.Fatal("ll-memory-distill must not be readable when DisableBuiltins is true")
+	}
+	if _, err := skill.NewRunSkillTool(noBuiltin, nil).Execute(context.Background(), json.RawMessage(`{"name":"ll-memory-distill"}`)); err == nil {
+		t.Fatal("run_skill ll-memory-distill must fail when DisableBuiltins is true")
+	}
+
+	disabled := skill.New(skill.Options{HomeDir: t.TempDir(), DisabledNames: []string{"ll-memory-distill"}})
+	if _, ok := disabled.Read("ll-memory-distill"); ok {
+		t.Fatal("disabled ll-memory-distill must not be readable")
+	}
+	for _, s := range disabled.List() {
+		if s.Name == "ll-memory-distill" {
+			t.Fatal("disabled ll-memory-distill must not appear in List()")
+		}
+	}
+	if _, err := skill.NewRunSkillTool(disabled, nil).Execute(context.Background(), json.RawMessage(`{"name":"ll-memory-distill"}`)); err == nil {
+		t.Fatal("run_skill ll-memory-distill must fail when disabled")
 	}
 }
