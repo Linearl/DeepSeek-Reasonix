@@ -3007,6 +3007,7 @@ export const zh: Record<DictKey, string> = {
   "tasklist.list.allDomains": "全部领域",
   "tasklist.list.dateFrom": "创建日期起",
   "tasklist.list.dateTo": "创建日期止",
+  "tasklist.list.resetFilters": "重置筛选",
   "tasklist.list.empty": "没有命中的任务。",
   "tasklist.list.limited": "共 {total} 条命中，显示前 {n} 条（收窄筛选查看更多）。",
   "tasklist.list.col.status": "状态",

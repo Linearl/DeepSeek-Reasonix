@@ -18,7 +18,7 @@
 // load / CollabHub inboxBindings 同款先例）。
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { Activity, ExternalLink, RefreshCw, Settings2, X } from "lucide-react";
+import { Activity, ExternalLink, RefreshCw, RotateCcw, Settings2, X } from "lucide-react";
 import { Tooltip } from "./Tooltip";
 import {
   app,
@@ -32,6 +32,13 @@ import {
 import type { SettingsView } from "../lib/settingsViewTypes";
 import type { ProjectNode, TabMeta } from "../lib/types";
 import { findProjectNodeForTab } from "../lib/tabHoverCard";
+import {
+  clearTasklistFilters,
+  hasActiveTasklistFilters,
+  normalizeTasklistFilters,
+  readTasklistFilters,
+  writeTasklistFilters,
+} from "../lib/tasklistFilterMemory";
 import { useAppNavigationStore } from "../store/appNavigation";
 import { useT } from "../lib/i18n";
 import { useMountTransition } from "../lib/useMountTransition";
@@ -44,6 +51,8 @@ export interface TasklistPanelBindings {
   settings(): Promise<SettingsView>;
   /** tl1775: 在系统默认浏览器打开 tl.py export 静态看板（tasklist.html）。 */
   openBoard(path: string): Promise<TasklistBoardOpenResult>;
+  /** tl1907: 可选项目树注入缝；缺省时 fixture 保持全局默认语义（1746 harness 零变化）。 */
+  listProjectTree?(): Promise<ProjectNode[]>;
 }
 
 const REAL_BINDINGS: TasklistPanelBindings = {
@@ -125,7 +134,13 @@ export function TasklistPanel({
   const [overviewError, setOverviewError] = useState("");
   const [list, setList] = useState<TasklistQueryResult | null>(null);
   const [listError, setListError] = useState("");
-  const [filters, setFilters] = useState<TasklistQueryFilters>({});
+  // tl1907：按数据源作用域（全局 / 各项目 root）独立记忆筛选条件；
+  // 写穿只在显式修改/重置处理器中触发，切作用域经 applyScope 同批切换
+  // selRoot + filters，避免 effect 级联把旧项目筛选串写进新项目。
+  const [filters, setFilters] = useState<TasklistQueryFilters>(() => readTasklistFilters(""));
+  const filtersRef = useRef<TasklistQueryFilters>(filters);
+  const selRootRef = useRef<string>(selRoot);
+  const wasOpenRef = useRef(open);
   const [loadingOverview, setLoadingOverview] = useState(false);
   // tl1775 浏览器打开看板：stale = 导出早于数据库（提示可刷新，不拦截）；
   // error = 未导出/库缺失/打开失败（直接展示 Go 侧文案，任务列表错误同款）。
@@ -141,12 +156,45 @@ export function TasklistPanel({
     };
   }, []);
 
-  // tl1871：打开时拉项目树（下拉选项）+ 按前台会话推默认选中；fixture 环境
-  // （bindings 注入）跳过——1746 harness 保持全局默认语义零变化。
+  const applyScope = useCallback((nextRoot: string) => {
+    const restored = readTasklistFilters(nextRoot);
+    selRootRef.current = nextRoot;
+    filtersRef.current = restored;
+    setSelRoot(nextRoot);
+    setFilters(restored);
+  }, []);
+
+  const updateFilter = useCallback((patch: Partial<TasklistQueryFilters>) => {
+    const next = normalizeTasklistFilters({ ...filtersRef.current, ...patch });
+    filtersRef.current = next;
+    setFilters(next);
+    writeTasklistFilters(selRootRef.current, next);
+  }, []);
+
+  const resetFilters = useCallback(() => {
+    filtersRef.current = {};
+    setFilters({});
+    clearTasklistFilters(selRootRef.current);
+  }, []);
+
+  // 组件保活跨开合（open: false -> true）时重新从 storage 同步当前作用域记忆。
   useEffect(() => {
-    if (!open || bindings) return;
+    const wasOpen = wasOpenRef.current;
+    wasOpenRef.current = open;
+    if (!wasOpen && open) {
+      const restored = readTasklistFilters(selRootRef.current);
+      filtersRef.current = restored;
+      setFilters(restored);
+    }
+  }, [open]);
+
+  // tl1871：打开时拉项目树（下拉选项）+ 按前台会话推默认选中；fixture 环境
+  // 未注入 listProjectTree 时跳过——1746 harness 保持全局默认语义零变化。
+  useEffect(() => {
+    const fetchProjects = bindings ? bindings.listProjectTree : () => app.ListProjectTree();
+    if (!open || !fetchProjects) return;
     let alive = true;
-    void app.ListProjectTree()
+    void fetchProjects()
       .then((nodes) => {
         if (!alive) return;
         const opts: { root: string; label: string }[] = [];
@@ -159,13 +207,13 @@ export function TasklistPanel({
         walk(nodes);
         setProjectOptions(opts);
         const cur = activeTab ? findProjectNodeForTab(nodes, activeTab) : undefined;
-        setSelRoot(cur?.root ?? "");
+        applyScope(cur?.root ?? "");
       })
       .catch(() => {});
     return () => {
       alive = false;
     };
-  }, [open, bindings, activeTab]);
+  }, [open, bindings, activeTab, applyScope]);
 
   // 数据源路径：全局态=设置 dbPath/内置默认；项目态=项目级懒建路径。
   const activePath = selRoot
@@ -269,8 +317,15 @@ export function TasklistPanel({
   const maxStatus = useMemo(() => Math.max(1, ...(overview?.byStatus ?? []).map((c) => c.count)), [overview]);
   const maxDomain = useMemo(() => Math.max(1, ...(overview?.openByDomain ?? []).map((c) => c.count)), [overview]);
   const maxPrio = useMemo(() => Math.max(1, ...(overview?.openByPriority ?? []).map((c) => c.count)), [overview]);
-  const priorityOptions = useMemo(() => (overview?.byPriority ?? []).map((c) => c.key).filter((k) => k !== ""), [overview]);
-  const domainOptions = useMemo(() => (overview?.byDomain ?? []).map((c) => c.key).filter((k) => k !== ""), [overview]);
+  const priorityOptions = useMemo(() => {
+    const base = (overview?.byPriority ?? []).map((c) => c.key).filter((k) => k !== "");
+    return filters.priority && !base.includes(filters.priority) ? [filters.priority, ...base] : base;
+  }, [overview, filters.priority]);
+  const domainOptions = useMemo(() => {
+    const base = (overview?.byDomain ?? []).map((c) => c.key).filter((k) => k !== "");
+    return filters.domain && !base.includes(filters.domain) ? [filters.domain, ...base] : base;
+  }, [overview, filters.domain]);
+  const hasActiveFilters = useMemo(() => hasActiveTasklistFilters(filters), [filters]);
 
   if (!mounted) return null;
 
@@ -288,7 +343,7 @@ export function TasklistPanel({
             data-testid="tl-scope"
             aria-label={t("tasklist.scope.label")}
             value={selRoot}
-            onChange={(e) => setSelRoot(e.target.value)}
+            onChange={(e) => applyScope(e.target.value)}
           >
             <option value="">{t("tasklist.scope.global")}</option>
             {projectOptions.map((p) => (
@@ -460,24 +515,24 @@ export function TasklistPanel({
                   placeholder={t("tasklist.list.search")}
                   value={filters.search ?? ""}
                   data-testid="tl-search"
-                  onChange={(e) => setFilters((f) => ({ ...f, search: e.target.value }))}
+                  onChange={(e) => updateFilter({ search: e.target.value })}
                 />
                 <select value={filters.status ?? ""} data-testid="tl-status-filter"
-                  onChange={(e) => setFilters((f) => ({ ...f, status: e.target.value }))}>
+                  onChange={(e) => updateFilter({ status: e.target.value })}>
                   <option value="">{t("tasklist.list.allStatuses")}</option>
                   {STATUS_KEYS.map((key) => (
                     <option key={key} value={key}>{t(`tasklist.status.${key}`)}</option>
                   ))}
                 </select>
                 <select value={filters.priority ?? ""} data-testid="tl-priority-filter"
-                  onChange={(e) => setFilters((f) => ({ ...f, priority: e.target.value }))}>
+                  onChange={(e) => updateFilter({ priority: e.target.value })}>
                   <option value="">{t("tasklist.list.allPriorities")}</option>
                   {priorityOptions.map((key) => (
                     <option key={key} value={key}>{key}</option>
                   ))}
                 </select>
                 <select value={filters.domain ?? ""} data-testid="tl-domain-filter"
-                  onChange={(e) => setFilters((f) => ({ ...f, domain: e.target.value }))}>
+                  onChange={(e) => updateFilter({ domain: e.target.value })}>
                   <option value="">{t("tasklist.list.allDomains")}</option>
                   {domainOptions.map((key) => (
                     <option key={key} value={key}>{key}</option>
@@ -485,10 +540,22 @@ export function TasklistPanel({
                 </select>
                 <input type="date" value={filters.createdFrom ?? ""} data-testid="tl-from"
                   title={t("tasklist.list.dateFrom")}
-                  onChange={(e) => setFilters((f) => ({ ...f, createdFrom: e.target.value }))} />
+                  onChange={(e) => updateFilter({ createdFrom: e.target.value })} />
                 <input type="date" value={filters.createdTo ?? ""} data-testid="tl-to"
                   title={t("tasklist.list.dateTo")}
-                  onChange={(e) => setFilters((f) => ({ ...f, createdTo: e.target.value }))} />
+                  onChange={(e) => updateFilter({ createdTo: e.target.value })} />
+                {/* tl1907：一键恢复默认筛选并清除当前项目记忆（无筛选时禁用）。 */}
+                <button
+                  type="button"
+                  className="btn btn--secondary btn--sm tlpanel__reset-filters"
+                  data-testid="tl-reset-filters"
+                  disabled={!hasActiveFilters}
+                  title={t("tasklist.list.resetFilters")}
+                  onClick={resetFilters}
+                >
+                  <RotateCcw size={13} aria-hidden="true" />
+                  {t("tasklist.list.resetFilters")}
+                </button>
               </div>
 
               {listError ? (
