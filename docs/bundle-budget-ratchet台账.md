@@ -68,3 +68,18 @@ const rawInitialBudgetKiB = 3_336.0; // tl1588 棘轮(超幅4.8 raw 步长 +10 �
 
 
 最新棘轮：**2026-11-22 / tl1746（任务面板一期只读，feat-tl1746 分支自抬报备）**｜来源=任务面板一期前端面（TasklistPanel 组件+App 接线+实验室卡 pane+三语 tasklist.* 43 键/settings.tasklistPanel* 12 键/palette.cmd 入 eager 主 chunk 与 locale chunk）｜五线同批：**initial JS gzip 实测 689.2 超 687.1 线 2.1 → 照实测+1.0 → 690.2**；**largest chunk gzip 实测 403.6 超 402.3 线 1.3 → 照实测+1.0 → 404.6**；**zh locale gzip 实测 134.5 超 134.2 线 0.3 → 照实测+1.0 → 135.2**（zh-TW 136.6 对 137.0 余 0.4 不动）；**initial raw 实测 3388.1 超 3370.8 线 17.3 → 照实测+1.0 → 3389.1**；**largest chunk raw 实测 1465.8 超 1454.9 线 10.9 → 照 raw 步长 +10 → 1467.3**（2520 先例）。八项 assertBudget 全 PASS 复验。
+
+---
+
+最新棘轮：**2026-12-03 / 包136（七支滚合批，主线 HEAD 3e5ff0933e）**｜来源=包136 七件叠加（tl1928 第4轮子代理流式三处 TPS +1.2 gzip / tl1950 终态唤醒复用·目录归并+三语 / tl1919 版本面板批量扫描 / tl1958 弹层 md 渲染 / tl1949 多行选区锚定 / tl1933 拆三档 / tl1954 清 live-compact）。
+
+⚠️ **漏测欠账说明**：2026-12-03 上午主仓 `desktop/frontend/node_modules/.bin` 被穿透删除（清 worktree 时 junction 未摘净，`git worktree remove` 删穿到主仓），期间 `vite build` 跑不起来、`npx tsc` 报的是占位包提示而非检查结果——已推远端 `bf206a3f7f` 本身首屏 gzip 贴线（对照实测 d5173230e0=716.4/716.5）、raw 已穿线（3516.9/3513.0 超 3.9）却未测。离线修复后首次真测得本组读数。
+
+| 预算线 | 上代 | 实测 | 新值 | 余量 |
+|---|---|---|---|---|
+| initial JS gzip | 716.5 | 717.8 | **718.8** | +1.0 |
+| largest initial chunk gzip | 424.8 | 426.2 | **427.2** | +1.0 |
+| initial raw JS+CSS | 3513.0 | 3522.9 | **3524.8** | +1.9（避恰等抖动区，3513.0 先例） |
+| largest initial chunk raw | 1551.2 | 1552.6 | **1553.6** | +1.0 |
+
+备注：tl1954 删 3000 行 Go + 前端 lab 行但首屏未降（live-compact 前端面只在设置页懒加载 chunk，不进首屏），同时 tl1950 前端进首屏 → 净 +0.3 gzip。用户 2026-12-03 拍板「按实测自抬」。
