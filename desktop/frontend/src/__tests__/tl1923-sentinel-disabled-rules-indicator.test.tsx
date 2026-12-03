@@ -86,7 +86,7 @@ for (const [name, src] of [["settingsViewTypes", viewTypes], ["types/DesktopStar
 // ③ 三语 i18n：label/hint/empty 三键三语齐全，label 带 {n} 计数插值。
 for (const [name, src] of [["zh", zh], ["zh-TW", zhTW], ["en", en]] as const) {
   for (const key of ["settings.sentinelDisabledRules\"", "settings.sentinelDisabledRulesHint", "settings.sentinelDisabledRules.empty"]) {
-    ok(src.includes(`"${key}`), `${name} carries ${key.replace("\"", "")}`);
+    ok(src.includes(`"${key}`), `${name} carries ${key.replace(/"/g, "")}`);
   }
   ok(src.includes('"settings.sentinelDisabledRules": "') && /\{n\}/.test(src.split('"settings.sentinelDisabledRules": "')[1]?.split('"')[0] ?? ""),
     `${name} label interpolates the {n} count`);

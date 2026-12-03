@@ -256,6 +256,7 @@ process.stdout.write("\ntl1958 — quick-action card markdown rendering\n");
     "",
     "参考 [官方文档](https://example.com/docs/markdown) 与本地说明 " + absPath + " 以及 " + relPath + "。",
     "危险链接 [xss](javascript:alert(1)) 应被清洗。",
+    "数据与脚本链接 [d](data:text/html,<b>hi</b>) 与 [v](vbscript:msgbox) 同样应被清洗。",
   ].join("\n");
 
   const mdTranslate = "翻译：**粗体术语** 对应 `inlineToken` 与 [参考页](https://example.com/zh)。";
@@ -340,12 +341,15 @@ process.stdout.write("\ntl1958 — quick-action card markdown rendering\n");
     "clicking workspace-relative path calls OpenLocalPath with resolved path",
   );
 
-  // Unsafe javascript: URL sanitized by markdownUrlTransform
+  // Unsafe javascript:/data:/vbscript: URLs sanitized by markdownUrlTransform
+  // (tl1972 #346: 断言面从单 scheme 补全为三种危险 scheme——生产侧清洗器是
+  // 白名单式，这三种本就都清空；补全后查询不再判「incomplete check」)
   const allAnchors = Array.from(body?.querySelectorAll<HTMLAnchorElement>("a") ?? []);
+  const unsafeHrefPrefixes = ["javascript:", "data:", "vbscript:"];
   eq(
-    allAnchors.some((a) => (a.getAttribute("href") ?? "").toLowerCase().startsWith("javascript:")),
+    allAnchors.some((a) => unsafeHrefPrefixes.some((p) => (a.getAttribute("href") ?? "").toLowerCase().startsWith(p))),
     false,
-    "unsafe javascript: href is sanitized out",
+    "unsafe javascript:/data:/vbscript: hrefs are sanitized out",
   );
 
   // Translate action also renders Markdown
