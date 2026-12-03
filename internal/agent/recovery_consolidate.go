@@ -69,11 +69,17 @@ type ConsolidationReport struct {
 	// BlockedByDivergence reports that the fullest copy and the main
 	// transcript each hold turns the other lacks (typical after a main-side
 	// compaction). Nothing was merged; the caller may retry with Force.
-	BlockedByDivergence bool     `json:"blockedByDivergence"`
-	MainMessageCount    int      `json:"mainMessageCount"`
-	WinnerMessageCount  int      `json:"winnerMessageCount"`
-	Trashed             []string `json:"trashed"`
-	SkippedNotCovered   []string `json:"skippedNotCovered"`
+	BlockedByDivergence bool `json:"blockedByDivergence"`
+	// BlockedByNewerGeneration reports the tl1987 process-generation guard: the
+	// main lineage was last written by a younger process than the one running
+	// this consolidation, so the default (auto-winner) path declined to
+	// overwrite it. Nothing was merged; the caller may retry with an explicit
+	// winner or Force (the user-agency paths).
+	BlockedByNewerGeneration bool     `json:"blockedByNewerGeneration"`
+	MainMessageCount         int      `json:"mainMessageCount"`
+	WinnerMessageCount       int      `json:"winnerMessageCount"`
+	Trashed                  []string `json:"trashed"`
+	SkippedNotCovered        []string `json:"skippedNotCovered"`
 	// NotCoveredDetail explains each entry of SkippedNotCovered: the copy`s own
 	// event count and how much of it the canonical transcript already holds. A copy
 	// whose Unique is small is duplication; one with a large Unique is work the user
@@ -436,6 +442,19 @@ func ConsolidateSessionRecoveryBranchesWithOptions(mainPath string, opts Consoli
 			report.WinnerMessageCount = winner.MessageCount
 			return report, nil
 		}
+		// tl1987 进程代际闸（默认自动路径）：主 lineage 由更新代际进程落盘时，
+		// 本进程不得用赢家副本自动盖回。与 divergence 拒绝同一豁免逻辑——
+		// Force / 用户点名赢家是用户裁决，代际闸不再拦；默认路径的静默盖写
+		// 必须挡下。结构化报告字段（非错误）让 UI 走既有 divergence 确认面。
+		if !opts.Force && strings.TrimSpace(opts.WinnerPath) == "" {
+			if meta, reason := guardLineageGenerationOverwrite(mainPath); reason != "" {
+				_ = declineLineageGenerationGuard("consolidate", mainPath, winner.Path, meta)
+				report.BlockedByNewerGeneration = true
+				report.WinnerPath = winner.Path
+				report.WinnerMessageCount = winner.MessageCount
+				return report, nil
+			}
+		}
 		grafted, forkIndex, err := promoteRecoveryCopyToMain(mainPath, winner.Path, dir, opts.Force)
 		if err != nil {
 			return report, err
@@ -746,6 +765,7 @@ func promoteRecoveryCopyToMain(mainPath, winnerPath, dir string, force bool) (gr
 		meta.Preview = winnerMeta.Preview
 		meta.SchemaVersion = winnerMeta.SchemaVersion
 		meta.WriterID = SessionWriterID()
+		meta.WriterStartedAt = SessionWriterStartedAt()
 		if legacyOK {
 			meta.Name = legacyMeta.Name
 			meta.CustomTitle = legacyMeta.CustomTitle

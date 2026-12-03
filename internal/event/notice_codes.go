@@ -85,8 +85,15 @@ const (
 	// copy while background retries continue at cooldown cadence; history is
 	// safe on both sides.
 	NoticeCodeSessionRecoveryPromotionStalled = "session_recovery_promotion_stalled"
-	NoticeCodeSessionShutdownRecoveryForked   = "session_shutdown_recovery_forked"
-	NoticeCodeSessionConcurrentWriter         = "session_concurrent_writer"
+	// NoticeCodeSessionRecoveryNewerLineage (tl1987): the deferred promotion
+	// was declined by the process-generation guard — the main file's lineage
+	// was last written by a newer app instance, so folding this (older)
+	// process's recovery copy back would overwrite it. The armed promotion is
+	// dropped: the session keeps running on its recovery copy and both sides
+	// stay intact on disk.
+	NoticeCodeSessionRecoveryNewerLineage   = "session_recovery_newer_lineage"
+	NoticeCodeSessionShutdownRecoveryForked = "session_shutdown_recovery_forked"
+	NoticeCodeSessionConcurrentWriter       = "session_concurrent_writer"
 	// NoticeCodeSessionConcurrentDualTab (task 203): the competing writer was
 	// an in-process second tab on the same conversation — the real dual-writer
 	// case, phrased as such instead of blaming another window or process.

@@ -119,6 +119,10 @@ const noticeCodeKeys: Record<string, DictKey> = {
   // tl1964：晋升阶梯升级后的滞留提示——会话仍在恢复副本上运行，后台已转入
   // 低频冷却重试；code 无映射会英文长句直出，三语键在 locales。
   session_recovery_promotion_stalled: "recovery.noticePromotionStalled",
+  // tl1987：进程代际闸拒绝转正——主文件已被更新代际的实例重写，旧代际副本
+  // 不再自动折回（登记出队，副本继续承载会话）；与 promotion_stalled 同理
+  // 不进 quiet 表，必须在对话流可见。
+  session_recovery_newer_lineage: "recovery.noticeNewerLineage",
   session_head_switched: "recovery.noticeHeadSwitched",
   session_head_selected: "recovery.noticeHeadSelected",
   // 任务 1116 件 1：修复回填了检查点但 diet 没跑、投影仍超窗——面板告警。

@@ -178,6 +178,20 @@ func (c *Controller) applyPendingRecoveryPromotion() bool {
 		err = promote()
 	}
 	if err != nil {
+		// tl1987 进程代际闸：主 lineage 由更新代际进程落盘，转正是永久语义
+		// 拒绝（进程出生序不可逆）——出队 + 一次 WARN + 用户可见 notice。
+		// 不进 tl1964 阶梯：换名重试对语义拒绝无意义，阶梯计数会把闸拒绝
+		// 误升为「第三方句柄滞留」。
+		if errors.Is(err, agent.ErrLineageGenerationGuarded) {
+			slog.Warn("controller: deferred recovery promotion declined by the lineage generation guard; dropping the armed promotion (tl1987)",
+				"main", pending.mainPath, "recovery", pending.copyPath, "err", err)
+			c.mu.Lock()
+			c.pendingRecoveryPromotions = c.pendingRecoveryPromotions[1:]
+			c.mu.Unlock()
+			c.sink.Emit(sessionRecoveryNotice(event.NoticeCodeSessionRecoveryNewerLineage,
+				"this conversation stays on its recovery copy: the main file was rewritten by a newer app instance, and folding this copy back would overwrite that newer version. Both versions are safe on disk; the versions panel can merge them explicitly"))
+			return false
+		}
 		// tl1964 阶梯：锁忙（同进程保存相撞的暂态）不计入，照旧 WARN；其余
 		// 失败计入——计满 promotionEscalateAfterRounds 轮后下一轮换时间戳
 		// staging 名；换名轮再失败才 ERROR + 用户可见 notice，并进入冷却

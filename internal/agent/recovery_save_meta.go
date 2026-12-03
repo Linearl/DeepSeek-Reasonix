@@ -61,6 +61,7 @@ func (s *Session) prepareRecoveryBranchMetaLocked(path string, opts RecoveryBran
 		meta.DismissedTodoBatches = MergeDismissedTodoBatches(existing.DismissedTodoBatches, meta.DismissedTodoBatches)
 		if ledgerCurrent && strings.TrimSpace(existing.WriterID) != "" {
 			meta.WriterID = existing.WriterID
+			meta.WriterStartedAt = existing.WriterStartedAt
 		}
 	}
 	meta.ContentDigest = digest
@@ -85,6 +86,7 @@ func (s *Session) prepareRecoveryBranchMetaLocked(path string, opts RecoveryBran
 	stampSessionListingProjection(&meta)
 	if !ledgerCurrent || strings.TrimSpace(meta.WriterID) == "" {
 		meta.WriterID = SessionWriterID()
+		meta.WriterStartedAt = SessionWriterStartedAt()
 	}
 	return meta, nil
 }

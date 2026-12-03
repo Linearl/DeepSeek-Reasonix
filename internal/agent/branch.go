@@ -92,6 +92,14 @@ type BranchMeta struct {
 	Revision                int64  `json:"revision,omitempty"`
 	ContentDigest           string `json:"content_digest,omitempty"`
 	WriterID                string `json:"writer_id,omitempty"`
+	// WriterStartedAt is the writing process's birth instant (unix nano,
+	// tl1987): the durable cross-process generation scalar. The rename-based
+	// lineage adoptions (recovery promotion, consolidation) bypass the
+	// revision CAS, so "may I replace this lineage" is decided here: a writer
+	// born before the lineage's current writer must not overwrite it. Zero
+	// (legacy sidecars) reads as the oldest generation and never trips the
+	// guard — the scalar only starts blocking once both sides carry it.
+	WriterStartedAt int64 `json:"writer_started_at,omitempty"`
 	// SchemaVersion identifies which BranchMeta version last wrote content-derived
 	// listing fields (Turns/Preview). Only snapshot/Fork/Branch stamp it; readers
 	// use it to distinguish authoritative current counts from legacy zeros.
@@ -416,6 +424,7 @@ func preserveBranchMetaPersistence(next *BranchMeta, existing BranchMeta) {
 		next.Revision = existing.Revision
 		next.ContentDigest = existing.ContentDigest
 		next.WriterID = existing.WriterID
+		next.WriterStartedAt = existing.WriterStartedAt
 		preserveBranchMetaListingProjection(next, existing)
 		return
 	}
@@ -425,6 +434,7 @@ func preserveBranchMetaPersistence(next *BranchMeta, existing BranchMeta) {
 		}
 		if strings.TrimSpace(next.WriterID) == "" {
 			next.WriterID = existing.WriterID
+			next.WriterStartedAt = existing.WriterStartedAt
 		}
 		if next.ListingRevision == 0 && existing.ListingRevision != 0 ||
 			strings.TrimSpace(next.ListingContentDigest) == "" && strings.TrimSpace(existing.ListingContentDigest) != "" {

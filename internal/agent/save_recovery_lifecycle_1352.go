@@ -215,6 +215,14 @@ func PromoteRecoveryBranchToMain(recoveryPath, mainPath string, opts ...Promotio
 	}
 	defer unlockRecoveryFile()
 
+	// tl1987 进程代际闸：主 lineage 若由更新代际进程落盘，本进程（旧代际）
+	// 不得用副本字节整体盖回——这正是 20261203 现场（36828 的 540 旧 lineage
+	// 盖回 38624 的 diet 884）的盖写向量。闸在全部锁到手后、任何字节移动前
+	// 判定；拒绝是永久语义（进程出生序不可逆），调用方出队、不走重试阶梯。
+	if meta, reason := guardLineageGenerationOverwrite(mainPath); reason != "" {
+		return "", declineLineageGenerationGuard("promote", mainPath, recoveryPath, meta)
+	}
+
 	// 白名单归档先于任何落笔（1116「先备份再动手」同一纪律）。主文件缺席
 	// （外部移除现场）时无可归档，直接转正。
 	if _, statErr := os.Lstat(mainPath); statErr == nil {

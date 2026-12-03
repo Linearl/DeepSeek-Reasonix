@@ -1908,6 +1908,11 @@ export const en = {
   // handle; the session stays on its recovery copy while background retries
   // continue at cooldown cadence (one notice per cooldown, not per save).
   "recovery.noticePromotionStalled": "This conversation is still running on its recovery copy: repeated attempts to fold it back into the main file were declined (another program, such as antivirus or an indexer, may be holding the files). Retries continue in the background at a low cadence; both copies are safe and no action is needed.",
+  // tl1987: the process-generation guard dropped the armed promotion - the
+  // main lineage was written by a newer app instance; the session stays on
+  // its recovery copy and both versions stay on disk (explicit merge in the
+  // versions panel).
+  "recovery.noticeNewerLineage": "This conversation stays on its recovery copy: the main file was rewritten by a newer app instance, and folding this copy back would overwrite that newer version. Both versions are safe on disk; the versions panel can merge them explicitly.",
   "settings.recoveryCopiesDualOpen": "This conversation is open in two tabs of this window — merging is paused. Close one tab (resolve the dual writer) and run the merge again.",
   "recovery.noticeAlsoOpen": "This session is also open in another Reasonix instance. Both may save; conflicts will fork a recovery copy.",
   "recovery.noticeHeadSwitched": "Opened the newest version of this conversation. Other saved versions are available in View versions.",
