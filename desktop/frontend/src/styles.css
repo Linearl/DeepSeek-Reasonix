@@ -43115,6 +43115,39 @@ button.statusbar__mcp:focus-visible {
   text-align: right;
 }
 .rc-pretable__badge { display: block; }
+/* tl1965: 按序合并执行队列——逐项状态（排队/合并中/已合并/已含全部/失败/
+   已跳过）。配色只复用既有主题 token（--ok/--danger，同 rc-pretable__badge
+   --mergeable/--blocked 的用法），不新增色值。 */
+.rc-pretable__queue { margin-top: 6px; }
+.rc-pretable__queue-list { list-style: none; margin: 4px 0 0; padding: 0; }
+.rc-pretable__queue-list > li {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  padding: 2px 0;
+  border-bottom: 1px solid color-mix(in srgb, currentColor 6%, transparent);
+}
+.rc-pretable__queue-index {
+  flex: 0 0 auto;
+  min-width: 1.5em;
+  text-align: right;
+  opacity: 0.6;
+  font-variant-numeric: tabular-nums;
+}
+.rc-pretable__queue-label {
+  flex: 1 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.rc-pretable__queue-state { flex: 0 0 auto; font-size: 0.88em; opacity: 0.75; }
+.rc-pretable__queue-state--pending { opacity: 0.55; }
+.rc-pretable__queue-state--merging { opacity: 1; font-weight: 600; }
+.rc-pretable__queue-state--merged { color: var(--ok, inherit); font-weight: 600; opacity: 1; }
+.rc-pretable__queue-state--covered { opacity: 0.75; }
+.rc-pretable__queue-state--failed { color: var(--danger, inherit); font-weight: 600; opacity: 1; }
+.rc-pretable__queue-state--skipped { opacity: 0.45; }
 /* tl1919: pre-repair 批量可合并性扫描——汇总条与三态行内徽章（仅复用既有主题
    token，不引入新色值，确保 color-ratchet / theme-token 门禁零新增）。 */
 .rc-pretable__summary {

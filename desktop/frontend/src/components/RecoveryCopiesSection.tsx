@@ -710,6 +710,12 @@ export function RecoveryCopiesSection() {
       preRepairScanRunRef.current += 1;
     };
   }, []);
+  // tl1965: 按序合并的执行队列（开跑时按修改时间升序排定）与逐项状态。队列
+  // 建立后保留到下一轮开跑（load() 重取不清——完成态的逐项结果要留给用户对
+  // 屏核对，与 outcomes/healthReports 同一「回执不随重取消失」口径）。
+  const [preRepairOrderedQueue, setPreRepairOrderedQueue] = useState<
+    { dir: string; label: string; state: "pending" | "merging" | "merged" | "covered" | "failed" | "skipped" }[]
+  >([]);
   // tl1658: 进度事件只在批量在途窗口订阅（busy 翻 false 时连带清理最后一帧
   // 进度——完成 toast 与刷新后的列表是完成态的权威呈现，进度行不再残留）。
   useEffect(() => {
@@ -1576,6 +1582,212 @@ export function RecoveryCopiesSection() {
       }
       await load();
       await refreshPreRepairScanAfterMerge(targets);
+    } finally {
+      setStatus("");
+      setPreRepairBusy(false);
+      setPreRepairSelected(new Set());
+    }
+  };
+
+  // tl1965: pre-repair 备份多选「按序合并」——勾选 ≥2 份时按修改时间升序串行
+  // 复用单副本合并桥（app.MergePreRepairBackup，graft 执行核零重写）：逐份把
+  // 备份里主线缺失的独有前缀接回活宿主主线，链随每份变长、跑完即「合成最长
+  // 链」，与「合并回主线」由同一原语承担（任务书四步=升序串行合并 → 检查健康
+  // → 修复；合并回主线即每份的 graft 本身）。任一份失败立即中止剩余副本并报
+  // 「第 N/M 份」（验收3）；全部合并成功后对真正合并过内容的宿主会话（去重）
+  // 走 检查健康（InspectSessionHealthFor）→ 不健康才修复（RepairSessionFor，
+  // 不带 diet），回执进既有 healthReports/repairNotes 展示面。单选路径零回归
+  // （行内合并钮/底部「合并回主线」一字未动，本入口只在 ≥2 勾选时出现）。
+  const preRepairQueueStateText = (
+    state: "pending" | "merging" | "merged" | "covered" | "failed" | "skipped",
+  ): string => {
+    switch (state) {
+      case "pending":
+        return t("settings.recoveryCopiesPreRepairQueuePending");
+      case "merging":
+        return t("settings.recoveryCopiesMerging");
+      case "merged":
+        return t("settings.recoveryCopiesPreRepairQueueMerged");
+      case "covered":
+        return t("settings.recoveryCopiesPreRepairVerdictCovered");
+      case "failed":
+        return t("settings.recoveryCopiesPreRepairMergeFailed");
+      case "skipped":
+        return t("settings.recoveryCopiesPreRepairQueueSkipped");
+    }
+  };
+  const mergePreRepairOrdered = async () => {
+    if (!preRepairCanMerge || busy || preRepairBusy || preRepairScanning) return;
+    // 验收2：时间序自动排——按修改时间升序执行；解析失败落 0 排最旧一端
+    // （与 tl1834 排序键同一约定）。用户无需手动排序，顺序错误在入口即排除。
+    const ordered = [...selectedPreRepairs].sort((a, b) => {
+      const ta = Date.parse(a.modifiedAt);
+      const tb = Date.parse(b.modifiedAt);
+      return (Number.isNaN(ta) ? 0 : ta) - (Number.isNaN(tb) ? 0 : tb);
+    });
+    if (ordered.length < 2) return;
+    const ok = await confirm({
+      title: t("settings.recoveryCopiesPreRepairMergeOrderedTitle"),
+      message: (
+        <div>
+          <p>{t("settings.recoveryCopiesPreRepairMergeOrderedLead")}</p>
+          <ul className="rc-versions__issues">
+            {ordered.map((v, i) => (
+              <li key={v.dir}>
+                {i + 1}. {v.label} · {formatBytes(v.bytes)} · {formatWhen(v.modifiedAt)}
+              </li>
+            ))}
+          </ul>
+          <p className="rc-preview__warn">{t("settings.recoveryCopiesPreRepairMergeWarn")}</p>
+        </div>
+      ),
+      confirmLabel: t("settings.recoveryCopiesPreRepairMergeOrdered").replace("{n}", String(ordered.length)),
+      cancelLabel: t("common.cancel"),
+      tone: "danger",
+    });
+    if (!ok) return;
+    setPreRepairOpen(true);
+    setPreRepairBusy(true);
+    setErrors([]);
+    setOutcomes([]);
+    setPreRepairOrderedQueue(
+      ordered.map((v) => ({ dir: v.dir, label: v.label, state: "pending" as const })),
+    );
+    const collected: Outcome[] = [];
+    const failures: string[] = [];
+    let graftedTotal = 0;
+    let mergedCount = 0;
+    let nothingCount = 0;
+    let aborted = false;
+    try {
+      // 阶段一：升序串行 graft（合成最长链 + 合并回主线）。covered（主线已含
+      // 全部历史）是幂等出口，如实入队列不算失败。
+      for (const [index, view] of ordered.entries()) {
+        setPreRepairOrderedQueue((current) =>
+          current.map((item) => (item.dir === view.dir ? { ...item, state: "merging" as const } : item)),
+        );
+        setStatus(
+          `${t("settings.recoveryCopiesPreRepairMergeOrderedProgress")
+            .replace("{done}", String(index + 1))
+            .replace("{total}", String(ordered.length))} · ${view.label}`,
+        );
+        try {
+          const report = await app.MergePreRepairBackup(view.dir);
+          if (report.merged) {
+            mergedCount += 1;
+            graftedTotal += report.grafted;
+            collected.push({
+              key: view.dir,
+              label: view.label,
+              kind: "merged",
+              before: Math.max(0, report.afterMessages - report.grafted),
+              after: report.afterMessages,
+              prefixed: report.grafted,
+              fromPreRepair: true,
+            });
+            setPreRepairOrderedQueue((current) =>
+              current.map((item) => (item.dir === view.dir ? { ...item, state: "merged" as const } : item)),
+            );
+          } else {
+            nothingCount += 1;
+            collected.push({
+              key: view.dir,
+              label: view.label,
+              kind: "blocked",
+              detail: t("settings.recoveryCopiesPreRepairMergeNothing"),
+              fromPreRepair: true,
+            });
+            setPreRepairOrderedQueue((current) =>
+              current.map((item) => (item.dir === view.dir ? { ...item, state: "covered" as const } : item)),
+            );
+          }
+        } catch (err) {
+          // 验收3：任一份失败 → 中止剩余副本，错误定位到第几份。
+          aborted = true;
+          const message = err instanceof Error ? err.message : String(err);
+          const locate = t("settings.recoveryCopiesPreRepairMergeOrderedAborted")
+            .replace("{index}", String(index + 1))
+            .replace("{total}", String(ordered.length));
+          failures.push(`${locate}「${view.label}」: ${message}`);
+          collected.push({
+            key: view.dir,
+            label: view.label,
+            kind: "failed",
+            detail: `${locate} · ${message}`,
+            fromPreRepair: true,
+          });
+          setPreRepairOrderedQueue((current) =>
+            current.map((item) => (item.dir === view.dir ? { ...item, state: "failed" as const } : item)),
+          );
+          setOutcomes([...collected]);
+          break;
+        }
+        setOutcomes([...collected]);
+      }
+      if (aborted) {
+        // 中止后剩余副本如实标「已跳过」——队列反映「没有跑」，不冒充完成。
+        setPreRepairOrderedQueue((current) =>
+          current.map((item) => (item.state === "pending" ? { ...item, state: "skipped" as const } : item)),
+        );
+      }
+      // 失败定位进面板错误区（与合并批量同一反馈面）：「第 N/M 份」+备份名+后端
+      // 原因全文。toast 只弹首条（面板错误区是全文单处渲染面，tl1647 同口径）。
+      if (failures.length > 0) {
+        setErrors((current) => [...current, ...failures]);
+      }
+      // 阶段二（检查健康 → 修复）：只对真的接回过内容的宿主去重执行（covered
+      // 幂等出口没动主线，无需体检）；被中止时不进入——合并面没跑完，体检结果
+      // 不完整。检查/修复失败如实落错误区+toast（已发生的合并不回滚）。
+      if (!aborted) {
+        const owners = new Map<string, { path: string; label: string }>();
+        for (const view of ordered) {
+          const didMerge = collected.some((o) => o.key === view.dir && o.kind === "merged");
+          if (!didMerge || !view.ownerPath) continue;
+          const key = view.ownerPath.toLowerCase();
+          if (!owners.has(key)) owners.set(key, { path: view.ownerPath, label: view.label });
+        }
+        for (const owner of owners.values()) {
+          setStatus(`${t("settings.sessionVersions.check")} · ${owner.label}`);
+          try {
+            const health = await app.InspectSessionHealthFor(owner.path);
+            setHealthReports((current) => [
+              ...current.filter((h) => !sameSessionPath(h.path, owner.path)),
+              { path: owner.path, label: owner.label, report: health },
+            ]);
+            if (!health.healthy) {
+              const beforeBytes = await fileSizeOf(owner.path);
+              const repair = await app.RepairSessionFor(owner.path, true, true, false);
+              const afterBytes = await fileSizeOf(owner.path);
+              const actionsText = repair.actions.map((a) => `${a.action}(${a.status})`).join("+");
+              const note = repair.repaired
+                ? `${t("settings.sessionVersions.repaired")
+                    .replace("{actions}", actionsText || "—")
+                    .replace("{backup}", repair.backupDir || "—")}${volumeDeltaText(beforeBytes, afterBytes, t)}`
+                : t("settings.sessionVersions.noRepairNeeded");
+              setRepairNotes((current) => [...current, `${owner.label} · ${note}`]);
+            }
+          } catch (err) {
+            const message = err instanceof Error ? err.message : String(err);
+            setErrors((current) => [...current, `${owner.label}: ${message}`]);
+            showToast(`${owner.label}: ${message}`, "error");
+          }
+        }
+      }
+      if (aborted) {
+        showToast(failures[0] ?? "", "error");
+      } else if (mergedCount > 0) {
+        showToast(
+          t("settings.recoveryCopiesPreRepairMergeOrderedDone")
+            .replace("{n}", String(graftedTotal))
+            .replace("{merged}", String(mergedCount))
+            .replace("{covered}", String(nothingCount)),
+          "info",
+        );
+      } else if (nothingCount > 0) {
+        showToast(t("settings.recoveryCopiesPreRepairMergeNothing"), "info");
+      }
+      await load();
+      await refreshPreRepairScanAfterMerge(ordered);
     } finally {
       setStatus("");
       setPreRepairBusy(false);
@@ -3872,6 +4084,26 @@ export function RecoveryCopiesSection() {
                               : t("settings.recoveryCopiesPreRepairScanBtn")}
                         </button>
                       ) : null}
+                      {/* tl1965: 按序合并——≥2 份勾选时的专用入口（单选走既有行内
+                          合并钮/底部合并回主线，零回归）。按修改时间升序串行复用
+                          单副本合并桥，失败中止并定位第几份，队列与进度见下方。 */}
+                      {preRepairCanMerge && selectedPreRepairs.length >= 2 ? (
+                        <button
+                          className="btn btn--primary btn--small"
+                          type="button"
+                          data-pre-repair-merge-ordered=""
+                          title={t("settings.recoveryCopiesPreRepairMergeOrderedHint")}
+                          disabled={busy || preRepairBusy || preRepairScanning}
+                          onClick={() => void mergePreRepairOrdered()}
+                        >
+                          {preRepairBusy
+                            ? "…"
+                            : t("settings.recoveryCopiesPreRepairMergeOrdered").replace(
+                                "{n}",
+                                String(selectedPreRepairs.length),
+                              )}
+                        </button>
+                      ) : null}
                       {preRepairCanCleanup && preRepairs.length > 0 ? (
                         <>
                           <button
@@ -3941,6 +4173,26 @@ export function RecoveryCopiesSection() {
                             .replace("{done}", String(preRepairProgress.done))
                             .replace("{total}", String(preRepairProgress.total))}{" "}
                           · {preRepairProgress.label}
+                        </div>
+                      ) : null}
+                      {preRepairOrderedQueue.length > 0 ? (
+                        // tl1965: 按序合并的执行队列与逐项进度——排队/合并中/
+                        // 已合并/已含全部/失败/已跳过逐项可见（验收5）；队列在
+                        // 开跑时建立、保留到下一轮开跑（完成态逐项结果留给用户
+                        // 对屏核对）。逐项进度同时走上方 status 行（合并 N/M）。
+                        <div className="rc-pretable__queue" data-pre-repair-ordered-queue="">
+                          <div className="rc-muted">{t("settings.recoveryCopiesPreRepairMergeOrderedQueue")}</div>
+                          <ol className="rc-pretable__queue-list">
+                            {preRepairOrderedQueue.map((item, index) => (
+                              <li key={item.dir} data-queue-state={item.state}>
+                                <span className="rc-pretable__queue-index">{index + 1}</span>
+                                <span className="rc-pretable__queue-label">{item.label}</span>
+                                <span className={`rc-pretable__queue-state rc-pretable__queue-state--${item.state}`}>
+                                  {preRepairQueueStateText(item.state)}
+                                </span>
+                              </li>
+                            ))}
+                          </ol>
                         </div>
                       ) : null}
                       {preRepairError ? (

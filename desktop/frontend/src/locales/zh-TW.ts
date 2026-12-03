@@ -3832,6 +3832,19 @@ export const zhTW: Record<DictKey, string> = {
   "settings.recoveryCopiesPreRepairMergeDone": "已接回 {n} 條歷史到主線",
   "settings.recoveryCopiesPreRepairMergeNothing": "主線已包含這份備份的全部歷史，無需合併",
   "settings.recoveryCopiesPreRepairMergeFailed": "合併失敗",
+  // tl1965：pre-repair 備份多選「按順序合併」——按修改時間升序串列複用單副本
+  // 合併橋（graft 執行核零重寫），全部完成後對宿主走檢查健康→修復。
+  "settings.recoveryCopiesPreRepairMergeOrdered": "按順序合併（{n}）",
+  "settings.recoveryCopiesPreRepairMergeOrderedHint": "按修改時間從舊到新逐份合併進主線——先老後新的順序由系統自動保證，無需手動排序；全部完成後自動檢查宿主工作階段健康，不健康則修復。任一份失敗立即中止後續副本。",
+  "settings.recoveryCopiesPreRepairMergeOrderedTitle": "按順序合併改寫前備份回主線",
+  "settings.recoveryCopiesPreRepairMergeOrderedLead": "將按修改時間從舊到新（舊 → 新）依次執行：逐份把備份裡主線缺失的獨有歷史接回主線（只增不改，純本機零模型）→ 全部完成後檢查宿主健康 → 必要時修復。",
+  "settings.recoveryCopiesPreRepairMergeOrderedQueue": "執行佇列（舊 → 新）",
+  "settings.recoveryCopiesPreRepairMergeOrderedProgress": "按順序合併 {done}/{total}",
+  "settings.recoveryCopiesPreRepairMergeOrderedAborted": "按順序合併中止：第 {index}/{total} 份失敗",
+  "settings.recoveryCopiesPreRepairMergeOrderedDone": "按順序合併完成：接回 {n} 條 · 合併 {merged} 份 / 已含全部 {covered} 份",
+  "settings.recoveryCopiesPreRepairQueuePending": "排隊中",
+  "settings.recoveryCopiesPreRepairQueueMerged": "已合併",
+  "settings.recoveryCopiesPreRepairQueueSkipped": "已跳過",
   // tl1919：pre-repair 副本批次 dry-run 可合併性掃描（與後端真實合併同一原語）。
   "settings.recoveryCopiesPreRepairScanBtn": "掃描可合併性",
   "settings.recoveryCopiesPreRepairScanSelectedBtn": "掃描可合併性（{n}）",

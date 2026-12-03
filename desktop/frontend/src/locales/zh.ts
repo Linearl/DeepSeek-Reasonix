@@ -5418,6 +5418,19 @@ export const zh: Record<DictKey, string> = {
   "settings.recoveryCopiesPreRepairMergeDone": "已接回 {n} 条历史到主线",
   "settings.recoveryCopiesPreRepairMergeNothing": "主线已包含这份备份的全部历史，无需合并",
   "settings.recoveryCopiesPreRepairMergeFailed": "合并失败",
+  // tl1965：pre-repair 备份多选「按序合并」——按修改时间升序串行复用单副本
+  // 合并桥（graft 执行核零重写），全部完成后对宿主走检查健康→修复。
+  "settings.recoveryCopiesPreRepairMergeOrdered": "按序合并（{n}）",
+  "settings.recoveryCopiesPreRepairMergeOrderedHint": "按修改时间从旧到新逐份合并进主线——先老后新的顺序由系统自动保证，无需手动排序；全部完成后自动检查宿主会话健康，不健康则修复。任一份失败立即中止后续副本。",
+  "settings.recoveryCopiesPreRepairMergeOrderedTitle": "按序合并改写前备份回主线",
+  "settings.recoveryCopiesPreRepairMergeOrderedLead": "将按修改时间从旧到新（旧 → 新）依次执行：逐份把备份里主线缺失的独有历史接回主线（只增不改，纯本地零模型）→ 全部完成后检查宿主健康 → 必要时修复。",
+  "settings.recoveryCopiesPreRepairMergeOrderedQueue": "执行队列（旧 → 新）",
+  "settings.recoveryCopiesPreRepairMergeOrderedProgress": "按序合并 {done}/{total}",
+  "settings.recoveryCopiesPreRepairMergeOrderedAborted": "按序合并中止：第 {index}/{total} 份失败",
+  "settings.recoveryCopiesPreRepairMergeOrderedDone": "按序合并完成：接回 {n} 条 · 合并 {merged} 份 / 已含全部 {covered} 份",
+  "settings.recoveryCopiesPreRepairQueuePending": "排队中",
+  "settings.recoveryCopiesPreRepairQueueMerged": "已合并",
+  "settings.recoveryCopiesPreRepairQueueSkipped": "已跳过",
   // tl1919：pre-repair 副本批量 dry-run 可合并性扫描（与后端真实合并同一原语）。
   "settings.recoveryCopiesPreRepairScanBtn": "扫描可合并性",
   "settings.recoveryCopiesPreRepairScanSelectedBtn": "扫描可合并性（{n}）",
