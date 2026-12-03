@@ -262,7 +262,7 @@ func desktopAutopilotDefaults() (bool, time.Duration, time.Duration, bool, time.
 	return true, maxRuntime, grace, askEnabled, askWait, cfg.Desktop.ExperimentalAutopilotAskAutoContinue
 }
 
-func desktopNewSessionDefaults(scope, workspaceRoot string) (string, string, string) {
+func desktopNewSessionDefaults(scope, workspaceRoot string) (string, string) {
 	userCfg := config.LoadForEdit(config.UserConfigPath())
 	modelCfg := userCfg
 	if strings.TrimSpace(scope) == "project" && strings.TrimSpace(workspaceRoot) != "" {
@@ -270,7 +270,7 @@ func desktopNewSessionDefaults(scope, workspaceRoot string) (string, string, str
 			modelCfg = cfg
 		}
 	}
-	return resolveNewSessionModel(modelCfg), normalizeToolApprovalMode(userCfg.DesktopDefaultToolApprovalMode()), userCfg.DefaultSubagentPolicy()
+	return resolveNewSessionModel(modelCfg), normalizeToolApprovalMode(userCfg.DesktopDefaultToolApprovalMode())
 }
 
 // resolveNewSessionModel picks the model a fresh session starts on. A
@@ -299,7 +299,7 @@ func resolveNewSessionModel(cfg *config.Config) string {
 }
 
 func (a *App) createTabEntryWithID(scope, workspaceRoot, topicID, id string) *WorkspaceTab {
-	model, toolApprovalMode, subagentPolicy := desktopNewSessionDefaults(scope, workspaceRoot)
+	model, toolApprovalMode := desktopNewSessionDefaults(scope, workspaceRoot)
 	// Task 325: a fresh tab may only start unattended when its approval default
 	// is yolo — otherwise desktopAutopilotDefaults is refused here too.
 	autopilot, maxRuntime, approvalGrace, askEnabled, askWait, askAutoContinue := desktopAutopilotDefaults()
@@ -315,7 +315,6 @@ func (a *App) createTabEntryWithID(scope, workspaceRoot, topicID, id string) *Wo
 		qualityFloor:               "",
 		mode:                       tabModeFromAxes(false, toolApprovalMode == control.ToolApprovalYolo),
 		toolApprovalMode:           toolApprovalMode,
-		subagentPolicy:             subagentPolicy,
 		autopilot:                  autopilot,
 		autopilotMaxRuntime:        maxRuntime,
 		autopilotApprovalGrace:     approvalGrace,

@@ -83,7 +83,6 @@ git ls-tree -r --name-only upstream/main-v2 -- <目标路径>/ | grep -i <关键
 | **颜色筛选与排序**（#9221） | 项目树头部调色板按钮：按颜色筛选/排序，**支持多选**（上游只有设色数据层，无筛选 UI） |
 | **搜索历史提问** | 长会话内搜索并跳转历史提问，滚到顶部加载更早历史 |
 | **输入框草稿持久化** | 草稿 / 粘贴块 / 附件路径跨重启不丢（localStorage + `pagehide` 落盘，256KiB 上限） |
-| **子代理委派档位** | 输入框「+」菜单 → 子代理委派（light / balanced / aggressive） |
 | **Topicbar 更多菜单** | 懒加载溢出菜单：导出会话（markdown/json/pdf/image）、复制、变更坞、终端、会话摘要 |
 | **计划任务 / 心跳** | 侧边栏「自动化」：provider / model 可配置 |
 | **子代理进度 TPS** | 工具 / 子代理卡片实时显示 `~N tok/s` 流式吞吐 |
@@ -98,7 +97,7 @@ git ls-tree -r --name-only upstream/main-v2 -- <目标路径>/ | grep -i <关键
 | **每轮当前时间锚** | 每轮 user 消息头部注入 `<current-time>…</current-time>`（RFC3339+英文星期+显式中文日期周几，914），长会话/隔夜会话不再靠历史推算时间（664）；中文锚防模型误读英文周几缩写（当日周四被误判周一两起事故）；缓存尾段追加、不碰稳定前缀 |
 | **路径作用域规则** | `.reasonix/rules/**/*.md` + `paths:` frontmatter，按工作区实际文件清单过滤后折进系统提示；项目规则遮蔽同名用户规则 |
 | **乐观并发写入** | 写工具可选 `expected` 基线参数，内容不匹配即 stale-content 拒绝，替代整工作区串行锁 |
-| **子代理委派档位** | `/subagent-policy` 以 transient block 注入，零重建、零持久化 |
+| **派发指导单一真相源**（tl1933） | 子代理委派三档（经济/均衡/效率）退役：派发指导句并入常驻 `TaskTool.Description()`（共享读取面合并、独立域并行），并发/成本控制交给 `max_subagent_concurrency` 等硬护栏；每轮省 249–693 tokens 瞬态注入 |
 | **高速模型执行模式** | 勾选「高速模型」后每轮注入 `<exec-speed-mode>high …指令…</exec-speed-mode>`（指令整体在元素内，664 修正闭合标签位置） |
 | **分片压缩并行化** | 分块压缩片段走有界 worker pool（此前串行），超窗时半切递归 |
 | **任务完成摘要** | 后台作业完成通知携带结果摘要（400 字符、CJK 安全、单行化） |

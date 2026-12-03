@@ -377,13 +377,6 @@ type Settings interface {
 	SetGoalTokenBudget(tokens int)
 	SetReasoningLanguage(lang string)
 	SetDisplayRecorder(fn func(content, display string))
-	// SetSubagentPolicy switches the sub-agent delegation tier for
-	// subsequent turns (#9004, fork desktop integration). It persists to the
-	// session's BranchMeta so the choice survives restart; it is otherwise
-	// in-memory (no controller rebuild, no prompt-cache impact).
-	SetSubagentPolicy(v string) error
-	// SubagentPolicy returns the current in-memory sub-agent delegation tier.
-	SubagentPolicy() string
 	ApplyComposerProfile(plan bool, toolApprovalMode, goal string) ([]string, error)
 	SystemPrompt() string
 }

@@ -231,7 +231,7 @@ const families: Array<{ id: string; endMarker: string; members: Array<{ label: s
   { id: "subagentSuite", endMarker: '{selected === "tabManagement" && (', members: [
     { label: "M4 subagentPanel", field: "s.experimentalSubagentPanel", setter: "app.SetExperimentalSubagentPanel(on)" },
     { label: "M4 subagentDetail", field: "s.experimentalSubagentDetail", setter: "app.SetExperimentalSubagentDetail(on)" },
-    { label: "M4 subagentPolicy", field: "s.experimentalSubagentPolicy", setter: "app.SetExperimentalSubagentPolicy(on)" },
+    // tl1933：subagentPolicy 成员行随三档整体退役摘除（成员清单 4→3）。
     { label: "M4 subagentTps", field: "s.experimentalSubagentTps", setter: "app.SetExperimentalSubagentTps(on)" },
   ] },
   // tl-1048：zcodeTaskBus pane 随 8787 任务总线退役——devDebug 的 endMarker
@@ -435,7 +435,9 @@ for (const family of families) {
 for (const id of [
   "autonomousIdleTerminate", "loopStreakNote", "highSpeedModel", "modelCapabilityFilter",
   "compactionParallel", "budgetControl", "compressOpt", "cacheTuning",
-  "subagentPanel", "subagentDetail", "subagentPolicy", "subagentTps",
+  "subagentPanel", "subagentDetail", "subagentTps",
+  // tl1933: subagentPolicy retired with the three-tier delegation policy —
+  // it left this folded-ids list with the tier entries above.
   "cdpDebugPort", "lifecycleNoiseGate", "restartUpdate", "feedback",
   "sessionStorage", "eventsRotation",
   // 任务 517：eventWaitRecheck 并入 safetyCostControl，autonomousRunGuard 卡消亡。
@@ -524,7 +526,7 @@ for (const setter of [
   "app.SetExperimentalCacheTuning(on)",
   "app.SetExperimentalSubagentPanel(on)",
   "app.SetExperimentalSubagentDetail(on)",
-  "app.SetExperimentalSubagentPolicy(on)",
+  // tl1933: app.SetExperimentalSubagentPolicy(on) retired with the three-tier policy.
   "app.SetExperimentalSubagentTps(on)",
   // tl1741 返修：SetExperimentalCDPDebugPort 随主键退役撤出清单（cdpDebugPort
   // 成员行=无开关展示行；负钉在 M8 撤开关清单）。

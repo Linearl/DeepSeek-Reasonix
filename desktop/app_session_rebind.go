@@ -537,14 +537,6 @@ func (a *App) buildSessionRebindCandidate(
 		sharedHostKey: source.sharedHostKey, ownsSharedHostRef: ownsSharedHostRef,
 	}
 	a.bindControllerDisplayRecorder(ctrl)
-	// Propagate the tab's session-level subagent tier to the freshly-built
-	// controller (it persists to BranchMeta on the first turn); skip a blank
-	// tab.subagentPolicy (normalize would collapse it to a wrong "light").
-	if strings.TrimSpace(tab.subagentPolicy) != "" {
-		if _, err := agent.NormalizeSubagentPolicy(tab.subagentPolicy); err == nil {
-			_ = ctrl.SetSubagentPolicy(tab.subagentPolicy)
-		}
-	}
 	configureControllerRuntime(ctrl, nil, runtimeProfile)
 	if err := a.runRebindCandidateHook("built"); err != nil {
 		candidate.close()

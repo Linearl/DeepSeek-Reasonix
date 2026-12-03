@@ -27,7 +27,7 @@ var TransientUserBlockTags = []string{
 	"capability-route",
 	"interrupted-turn-recovery",
 	"execution-policy",
-	"subagent-policy",
+	"subagent-policy", // retired (tl1933): kept only to strip legacy blocks from historical transcripts
 	"exec-speed-mode",
 	"context-state",
 	"current-time",

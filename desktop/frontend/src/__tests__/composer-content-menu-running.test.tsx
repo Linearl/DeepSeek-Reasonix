@@ -2,11 +2,12 @@
 //
 // Task 594: the composer "+" menu must answer mid-turn. While a turn is
 // running the pure text inserts (quick commands, @/#/ triggers) stay usable,
-// and the turn-gated rows (plan/goal, subagent policy) carry a reason
-// tooltip — nothing in the menu reacts silently. When idle everything is
-// available (no regression).
+// and the turn-gated rows (plan/goal) carry a reason tooltip — nothing in the
+// menu reacts silently. When idle everything is available (no regression).
 // Task 870: attaching is draft editing (local staging only), so the
 // attachment item is available mid-turn too — the 594 gray-out is gone.
+// tl1933: the subagent-policy tier rows retired with the three-tier policy;
+// plan/goal rows carry the running-gate assertions.
 
 import { JSDOM } from "jsdom";
 
@@ -16,7 +17,6 @@ import { Composer } from "../components/Composer";
 import { LocaleProvider } from "../lib/i18n";
 import { ToastProvider } from "../lib/toast";
 import type { CollaborationMode, ToolApprovalMode } from "../lib/types";
-
 let passed = 0;
 let failed = 0;
 
@@ -137,8 +137,6 @@ async function main() {
     onClearGoal: () => {},
     onSwitchModel: () => {},
     onSetEffort: () => {},
-    onSetSubagentPolicy: () => {},
-    subagentPolicy: "balanced",
     ready: true,
     quickCommands: snippets,
   };
@@ -272,13 +270,11 @@ async function main() {
     await act(async () => { plusButton()!.click(); await flushTimers(); });
   }
 
-  // 5) running 中：执行方式/子代理委派置灰且同带提示（禁止无反应）。
+  // 5) running 中：执行方式（plan/goal）置灰且同带提示（禁止无反应）。
+  //    tl1933：子代理委派三档行随整体退役摘除——不再有档位行可断言。
   const plan = itemWithTitle("计划");
   ok(plan && plan.disabled, "plan task mode disabled mid-turn");
   ok(plan?.title === "会话运行中，结束后可用", "plan task mode carries the running hint tooltip");
-  const light = itemWithTitle("经济");
-  ok(light && light.disabled, "subagent policy tier disabled mid-turn");
-  ok(light?.title === "会话运行中，结束后可用", "subagent policy tier carries the running hint tooltip");
 
   // 6) 空闲回归：翻回 running=false，菜单若已关则重开，全部可用且提示消失。
   await paint({ running: false });
@@ -289,8 +285,6 @@ async function main() {
   ok(attachmentIdle && !attachmentIdle.disabled, "attachment item available when idle");
   const planIdle = itemWithTitle("计划");
   ok(planIdle && !planIdle.disabled, "plan task mode available when idle");
-  const lightIdle = itemWithTitle("经济");
-  ok(lightIdle && !lightIdle.disabled, "subagent policy tier available when idle");
   ok(plusButton() && !plusButton()!.disabled, "+ button available when idle");
 
   await act(async () => {

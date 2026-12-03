@@ -50,7 +50,6 @@ func (s *wallClockCtrlStub) AutoApproveTools() bool          { return false }
 func (s *wallClockCtrlStub) Goal() string                    { return "" }
 func (s *wallClockCtrlStub) GoalStatus() string              { return control.GoalStatusStopped }
 func (s *wallClockCtrlStub) ToolApprovalMode() string        { return s.approvalMode }
-func (s *wallClockCtrlStub) SubagentPolicy() string          { return "" }
 func (s *wallClockCtrlStub) SetSessionPath(string)           {}
 func (s *wallClockCtrlStub) SessionPath() string             { return "" }
 func (s *wallClockCtrlStub) SessionDir() string              { return "" }

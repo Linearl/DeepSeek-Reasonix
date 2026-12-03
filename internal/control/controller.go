@@ -467,9 +467,6 @@ type Controller struct {
 	// nothing actually runs. HealStuckFinishing consumes this stamp;
 	// RuntimeStatus publishes it for observability.
 	finishingSince time.Time
-	// subagentPolicy is the transient sub-agent delegation tier for
-	// subsequent turns (#9004); light (no guidance) is the default.
-	subagentPolicy agent.SubagentPolicy
 	canceling      bool
 	// interrupting is set when the user submits a new message during tool
 	// execution. Unlike canceling (which kills everything), interrupting
@@ -8401,40 +8398,6 @@ func (c *Controller) emitPlanModeReadOnlyCommandTrustResult(r PlanModeReadOnlyCo
 	case strings.TrimSpace(r.CoveredBy) != "":
 		c.sink.Emit(event.Event{Kind: event.Notice, Level: event.LevelInfo, Text: fmt.Sprintf(i18n.M.PlanModeReadOnlyCommandTrustAlreadyFmt, r.Path, r.CoveredBy)})
 	}
-}
-func (c *Controller) SetSubagentPolicy(v string) error {
-	p, err := agent.NormalizeSubagentPolicy(v)
-	if err != nil {
-		return err
-	}
-	c.mu.Lock()
-	c.subagentPolicy = p
-	sessionPath := c.sessionPath
-	executor := c.executor
-	c.mu.Unlock()
-	// Mirror the tier onto the executor so the end-of-turn delegation metrics
-	// (task 820) record the policy the turn actually ran under. The executor
-	// may not exist yet in transient controller states; the rebind flow that
-	// rebuilds a controller replays this setter, so the mirror self-heals.
-	if executor != nil {
-		executor.SetSubagentPolicyTier(p)
-	}
-	// Persist outside the lock (file I/O must not hold controller mu). A
-	// missing/empty session path is a transient controller state (no session
-	// bound yet); skip persistence there — the tier still applies in memory.
-	if sessionPath != "" {
-		if err := agent.SaveBranchMetaSubagentPolicy(sessionPath, string(p)); err != nil {
-			return err
-		}
-	}
-	return nil
-}
-
-// SubagentPolicy returns the current in-memory sub-agent delegation tier.
-func (c *Controller) SubagentPolicy() string {
-	c.mu.Lock()
-	defer c.mu.Unlock()
-	return string(c.subagentPolicy)
 }
 
 func (c *Controller) MemorySystemReload() func() string {

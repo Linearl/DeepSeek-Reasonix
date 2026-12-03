@@ -1837,20 +1837,7 @@ const [selected, setSelected] = useState<ExperimentFeatureId>("autopilot");
                   ))}
                 </SettingsOptions>
               </SettingsField>
-              <SettingsField testId="lab-toggle-subagentPolicy" label={labLabel("subagentPolicy", t("settings.subagentPolicy"))} hint={t("settings.subagentPolicyHint")} icon={<Sparkles size={18} />}>
-                <SettingsOptions layout="field" className="set-seg">
-                  {[false, true].map((on) => (
-                    <button
-                      key={String(on)}
-                      className={`set-seg__btn${Boolean(s.experimentalSubagentPolicy) === on ? " set-seg__btn--on" : ""}`}
-                      disabled={busy}
-                      onClick={() => void apply(() => app.SetExperimentalSubagentPolicy(on))}
-                    >
-                      {t(on ? "settings.subagentPolicy.on" : "settings.subagentPolicy.off")}
-                    </button>
-                  ))}
-                </SettingsOptions>
-              </SettingsField>
+              {/* tl1933: subagentPolicy 开关行随子代理三档整体退役移除 */}
               <SettingsField testId="lab-toggle-subagentTps" label={labLabel("subagentTps", t("settings.subagentTps"))} hint={t("settings.subagentTpsHint")} icon={<Sparkles size={18} />}>
                 <SettingsOptions layout="field" className="set-seg">
                   {[false, true].map((on) => (

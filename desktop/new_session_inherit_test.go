@@ -409,7 +409,7 @@ func TestDesktopNewSessionDefaultsHonorExplicitAsk(t *testing.T) {
 		t.Fatalf("save user config: %v", err)
 	}
 
-	_, approvalMode, _ := desktopNewSessionDefaults("global", "")
+	_, approvalMode := desktopNewSessionDefaults("global", "")
 	if approvalMode != control.ToolApprovalAsk {
 		t.Fatalf("explicit desktop approval default = %q, want ask", approvalMode)
 	}
@@ -447,7 +447,7 @@ func TestDesktopNewSessionDefaultsSkipsKeylessDefaultModel(t *testing.T) {
 		t.Fatalf("save user config: %v", err)
 	}
 
-	model, _, _ := desktopNewSessionDefaults("global", "")
+	model, _ := desktopNewSessionDefaults("global", "")
 	if model != "test-prov/test-model" {
 		t.Fatalf("new session model = %q, want fallback to configured provider test-prov/test-model", model)
 	}
@@ -465,7 +465,7 @@ func TestDesktopNewSessionDefaultsKeepsConfiguredDefaultModel(t *testing.T) {
 		t.Fatalf("save user config: %v", err)
 	}
 
-	model, _, _ := desktopNewSessionDefaults("global", "")
+	model, _ := desktopNewSessionDefaults("global", "")
 	if model != "deepseek-pro/deepseek-v4-pro" {
 		t.Fatalf("new session model = %q, want configured default verbatim", model)
 	}
@@ -485,7 +485,7 @@ func TestDesktopNewSessionDefaultsKeepsKeylessDefaultWhenNothingConfigured(t *te
 
 	// With no configured provider at all, the raw default must survive so the
 	// boot-time missing-key notice still tells the user what to fix.
-	model, _, _ := desktopNewSessionDefaults("global", "")
+	model, _ := desktopNewSessionDefaults("global", "")
 	if model != "deepseek-pro/deepseek-v4-pro" {
 		t.Fatalf("new session model = %q, want raw keyless default preserved", model)
 	}

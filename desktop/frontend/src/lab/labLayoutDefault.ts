@@ -407,10 +407,10 @@ export const LAB_LAYOUT_DEFAULT: StrictLabLayout = {
         {
           id: "subagentSuite",
           labelKey: "settings.subagentSuite",
+          // tl1933：experimentalSubagentPolicy 随子代理三档整体退役，onKeys/成员摘除。
           onKeys: [
             "experimentalSubagentPanel",
             "experimentalSubagentDetail",
-            "experimentalSubagentPolicy",
             "experimentalSubagentTps",
           ],
           members: [
@@ -418,8 +418,6 @@ export const LAB_LAYOUT_DEFAULT: StrictLabLayout = {
             // 八组清单）。
             { id: "subagentPanel", labelKey: "settings.subagentPanel", tier: "recommended" },
             { id: "subagentDetail", labelKey: "settings.subagentDetail", tier: "recommended" },
-            // tl1265 第2轮（2026-11-13 拍板 dec-73872eee136e22de）：未稳定→可选。
-            { id: "subagentPolicy", labelKey: "settings.subagentPolicy", tier: "optional" },
             { id: "subagentTps", labelKey: "settings.subagentTps", tier: "optional" },
           ],
         },

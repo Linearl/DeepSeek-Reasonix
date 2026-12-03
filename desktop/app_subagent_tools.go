@@ -1,7 +1,6 @@
 package main
 
 import (
-	"fmt"
 	"sort"
 	"strings"
 
@@ -9,38 +8,6 @@ import (
 	"reasonix/internal/boot"
 	"reasonix/internal/tool"
 )
-
-// SetSubagentPolicyForTab sets the per-session sub-agent delegation tier for a
-// tab (light|balanced|aggressive). The value is persisted by the controller to
-// the session's BranchMeta, so it survives restart. Returns an error on an
-// invalid tier or a missing tab.
-func (a *App) SetSubagentPolicyForTab(tabID, policy string) error {
-	tab := a.tabByID(tabID)
-	if tab == nil {
-		return fmt.Errorf("tab not found")
-	}
-	tab.turnStartMu.Lock()
-	defer tab.turnStartMu.Unlock()
-	a.mu.Lock()
-	if a.tabs[tab.ID] != tab {
-		a.mu.Unlock()
-		return fmt.Errorf("tab changed while setting subagent policy")
-	}
-	tab.subagentPolicy = policy
-	ctrl := tab.Ctrl
-	a.mu.Unlock()
-	if ctrl != nil {
-		if err := ctrl.SetSubagentPolicy(policy); err != nil {
-			return err
-		}
-	}
-	a.mu.Lock()
-	if a.tabs[tab.ID] == tab {
-		a.saveTabsLocked()
-	}
-	a.mu.Unlock()
-	return nil
-}
 
 type ToolView struct {
 	Name            string `json:"name"`

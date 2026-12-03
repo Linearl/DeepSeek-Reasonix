@@ -566,7 +566,7 @@ func (a *App) applyNewSessionDefaultModel(tab *WorkspaceTab) error {
 		scope = "global"
 		root = ""
 	}
-	defaultModel, _, _ := desktopNewSessionDefaults(scope, root)
+	defaultModel, _ := desktopNewSessionDefaults(scope, root)
 	return a.alignReusableBlankTabModel(tab, defaultModel)
 }
 

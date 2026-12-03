@@ -96,9 +96,7 @@ type LabBulkSkip struct {
 var labBulkSetters = map[string]func(*Config, bool) error{
 	// ── automation ──
 	// tl1741："sessionCollab" 随撤开关出表（键退役，功能常开，无批量面）。
-	// tl1265 第2轮（2026-11-13 拍板 dec-73872eee136e22de）：subagentPolicy 自
-	// unstable 升 optional 后进入批量范围——布尔主开关，有现成 setter，随批量面。
-	"subagentPolicy": func(c *Config, on bool) error { return c.SetExperimentalSubagentPolicy(on) },
+	// tl1933："subagentPolicy" 随子代理三档整体退役出表。
 	// optimistic_parallel：master = sandbox.optimistic_write。桌面单项 toggle
 	// 会尝试 rebuild；批量走 config-only（重启选项兜底），字段直写。
 	"optimisticParallel": func(c *Config, on bool) error { c.Sandbox.OptimisticWrite = on; return nil },

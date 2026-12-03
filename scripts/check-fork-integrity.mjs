@@ -1293,13 +1293,11 @@ export const CHECKS = [
   { feature: "519 构造期结算白名单遗留记录（agent.New 收尾调用）", file: "internal/agent/agent.go", patterns: ["Task 519（核实卡移除，X5 a1 结算前移）", "a.resolveSideEffectFreeInterruptedCalls()"] },
   { feature: "519 行为钉（构造即结算+写类保持未决）", file: "internal/agent/tool_recovery_side_effect_free_test.go", patterns: ["TestNewSettlesLeftoverSideEffectFreeRecords", "write-capable leftover must stay pending"] },
 
-  // 任务531（wt-531-dispatch-positive，2026-10-06）：派遣正面说明。<subagent-policy>
-  // 文本块无编译依赖，merge 顶掉只会静默退回「只有负面清单」。锚定正面三件套
-  // （何时该派/派了得到什么/成本可控）+ write_paths 解锁写并行的引导句 +
-  // 文案钉测试（含步数公式措辞与工具 schema 的防漂移同步钉）。
-  { feature: "531 派遣正面说明（balanced/aggressive 正面三件套）", file: "internal/agent/subagent_policy.go", patterns: ["When to dispatch (a positive list", "What dispatching buys", "Dispatching is affordable"] },
-  { feature: "531 write_paths 解锁写并行引导（aggressive）", file: "internal/agent/subagent_policy.go", patterns: ["unlock parallel writers", "serializes every writer behind it"] },
-  { feature: "531 文案钉测试（正面存在+write_paths 引导+公式措辞同步）", file: "internal/agent/subagent_policy_test.go", patterns: ["TestSubagentPolicyGuidancePositiveGuidance", "TestSubagentPolicyGuidanceStepCapWordingMatchesSchema"] },
+  // 任务531 三条硬锚随 tl1933 子代理三档整体退役（<subagent-policy> 瞬态块、
+  // write_paths 引导句与文案钉测试同生共死）；唯一保留的派发指导句已并入
+  // 常驻 TaskTool.Description()（internal/agent/task.go），由 retired_subagent_
+  // policy_test.go 的 TaskToolDescriptionIncludesConsolidatedDelegationGuidance
+  // 把守，此处不再需要文件级锚。
 
   // 任务508（wt-508-session-metrics，2026-10-06）：list_addressable_sessions 的
   // include_stats 门控（eventsBytes/turns/lastActivityAt）。心跳轮换审计（509）
@@ -1369,7 +1367,9 @@ export const CHECKS = [
   { feature: "465 档位自动满足 yolo+双留痕（slog assumed_yolo+notice）", file: "desktop/app_modes.go", patterns: ["effectiveApproval = control.ToolApprovalYolo", "\"assumed_yolo\", assumedYolo", "NoticeCodeAutopilotAssumedYolo, autopilotAssumedYoloText"] },
   { feature: "465 两维独立：dim-2 播种不清旗（task806 起边沿守卫改 [tab-mode] 前后值日志行，边沿锚随形态换代）", file: "desktop/app_modes.go", patterns: ["autopilotOn, autopilotRuntime, autopilotGrace := tab.autopilot, tab.autopilotMaxRuntime, tab.autopilotApprovalGrace", "\"autopilot_pre\", wasAutopilot, \"autopilot_post\", autopilotOn"] },
   { feature: "465 门文件新 notice 码（决策记录）", file: "desktop/autopilot_gate.go", patterns: ["NoticeCodeAutopilotAssumedYolo = \"autopilot_assumed_yolo\"", "autopilotAssumedYoloText"] },
-  { feature: "465 wire 裸旗（Meta/TabMeta autopilot 字段+赋值）", file: "desktop/app_tab_status.go", patterns: ["Autopilot      bool   `json:\"autopilot,omitempty\"`", "Autopilot:             snap.autopilot,"] },
+  // tl1933：SubagentPolicy 字段随三档退役摘除后该行 gofmt 对齐收窄（多空格→
+  // 单空格），锚随件换代——Autopilot 字段与赋值行本身语义不变（465 原锚）。
+  { feature: "465 wire 裸旗（Meta/TabMeta autopilot 字段+赋值；tl1933 摘 SubagentPolicy 后 gofmt 对齐换代）", file: "desktop/app_tab_status.go", patterns: ["Autopilot bool `json:\"autopilot,omitempty\"`", "Autopilot:             snap.autopilot,"] },
   { feature: "465 TabMeta 裸旗赋值", file: "desktop/tabs.go", patterns: ["Autopilot:         tab.autopilot,"] },
   { feature: "465 profile 裸旗（两维底层状态同时在）", file: "desktop/frontend/src/lib/composerProfile.ts", patterns: ["autopilot: boolean", "function profileAutopilot(raw: boolean | undefined, label: CollaborationMode): boolean", "autopilot: profileAutopilot(meta.autopilot, collaborationMode)"] },
   { feature: "465 模式条第四档（按钮+滑块跟随裸旗）", file: "desktop/frontend/src/components/Composer.tsx", patterns: ["composer-modebar__item--autopilot", "data-mode={autopilotModeOn ? \"autopilot\" : toolApprovalMode}", "onClick={() => chooseTaskMode(\"autopilot\")}"] },

@@ -15,7 +15,7 @@ import { pendingFollowups, confirmFollowup, followupNotSubmitted, followupSessio
 import { useAppNavigationStore } from "../store/appNavigation";
 import { lazy, Suspense, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import type { CSSProperties, ClipboardEvent, DragEvent, KeyboardEvent, MouseEvent as ReactMouseEvent, PointerEvent as ReactPointerEvent, ReactNode } from "react";
-import { ArrowUp, ChevronsDown, ChevronsUp, Columns2, Brain, Check, Clock, CornerDownRight, Crop, Eye, FileText, Folder, Lightbulb, List, MessageSquare, Plus, RefreshCw, Search, Shield, ShieldAlert, ShieldCheck, Smile, Square, Target, Trash2, Users, Wand2, X, Zap } from "lucide-react";
+import { ArrowUp, ChevronsDown, ChevronsUp, Columns2, Brain, Check, Clock, CornerDownRight, Crop, Eye, FileText, Folder, Lightbulb, List, MessageSquare, Plus, RefreshCw, Search, Shield, ShieldAlert, ShieldCheck, Smile, Square, Target, Trash2, Wand2, X, Zap } from "lucide-react";
 import { useSessionExperience } from "../lib/sessionExperience";
 import { useWorkProcessFoldAggregate } from "../lib/workProcessFoldState";
 // tl1508b 修①：状态行折叠/展开持久化偏好（localStorage 单键，跨刷新/重开保持）。
@@ -80,7 +80,7 @@ import { composerReservedHeight, resolveComposerContentSizing } from "../lib/com
 import { useToast } from "../lib/toast";
 import { readStatusLabel, turnPhaseStatusLabel } from "../lib/readStatus";
 import { turnTallyLabel } from "../lib/turnToolTally";
-import { type CollaborationMode, type CommandInfo, type ComposerInsertRequest, type ContextInfo, type DirEntry, type EffortInfo, type GoalRuntime, type HistoryMessage, type Mode, type PromptHistoryEntry, type QualityFloor, type SessionMeta, type SessionReference, type SlashArgItem, type SlashArgsResult, type SubagentPolicy, type ToolApprovalMode, type BalanceInfo, type WireReadStatus } from "../lib/types";
+import { type CollaborationMode, type CommandInfo, type ComposerInsertRequest, type ContextInfo, type DirEntry, type EffortInfo, type GoalRuntime, type HistoryMessage, type Mode, type PromptHistoryEntry, type QualityFloor, type SessionMeta, type SessionReference, type SlashArgItem, type SlashArgsResult, type ToolApprovalMode, type BalanceInfo, type WireReadStatus } from "../lib/types";
 import { ComposerPinnedFilesShelf } from "./ComposerPinnedFilesShelf";
 import {
   formatWorkspaceReference,
@@ -93,7 +93,6 @@ import { ArgMenu } from "./ArgMenu";
 import { ANCHORED_POPOVER_CLOSE_MS, AnchoredPopover } from "./AnchoredPopover";
 import { ComposerChoice } from "./ComposerChoice";
 const ModelSwitcher = lazy(() => import("./ModelSwitcher").then((module) => ({ default: module.ModelSwitcher })));
-import { normalizeSubagentPolicy } from "../lib/types";
 import type { QuickCommandEntry } from "../lib/settingsViewTypes";
 import { Tooltip } from "./Tooltip";
 const RecoveryWaitBanner = lazy(() => import("./RecoveryWaitBanner").then((module) => ({ default: module.RecoveryWaitBanner })));
@@ -693,8 +692,6 @@ export function Composer({
   onResumeGoal,
   onSwitchModel,
   onSetEffort,
-  subagentPolicy,
-  onSetSubagentPolicy,
   quickCommands,
   historyPickerEnabled = false,
   onInsertQuickCommand,
@@ -862,8 +859,6 @@ export function Composer({
   onResumeGoal: () => void;
   onSwitchModel: (name: string) => boolean | Promise<boolean>;
   onSetEffort: (level: string) => void;
-  subagentPolicy?: SubagentPolicy;
-  onSetSubagentPolicy?: (policy: SubagentPolicy) => void;
   quickCommands?: QuickCommandEntry[]; // user-defined snippets (#18)
   // Task 261 (upstream #10425): clock-icon history picker + narrowed plain-ArrowUp
   // trigger. Off (default) keeps the exact legacy history behaviour.
@@ -6034,23 +6029,6 @@ export function Composer({
               {qualityFloor === "delivery" && <Check size={14} aria-hidden="true" />}
             </button>
         </div>
-        {onSetSubagentPolicy && labFlagEnabled("subagentPolicy") && (
-          <div className="composer-access-menu__section" role="menu" aria-label={t("composer.subagentPolicyTrigger")}>
-            <div className="composer-access-menu__label">{t("composer.subagentPolicyTrigger")}</div>
-            {(["light", "balanced", "aggressive"] as const).map((level) => (
-              <button key={level} type="button" role="menuitemradio"
-                aria-checked={normalizeSubagentPolicy(subagentPolicy) === level}
-                className={`composer-access-menu__item${normalizeSubagentPolicy(subagentPolicy) === level ? " composer-access-menu__item--active" : ""}`}
-                disabled={disabled || running}
-                title={running ? t("composer.runningGateHint") : undefined}
-                onClick={() => { onSetSubagentPolicy(level); setContentMenuOpen(false); closeIntentMenu(); }}>
-                <Users size={18} aria-hidden="true" />
-                <span className="composer-access-menu__copy"><span className="composer-access-menu__title">{t(`composer.subagentPolicy_${level}`)}</span></span>
-                {normalizeSubagentPolicy(subagentPolicy) === level && <Check size={14} aria-hidden="true" />}
-              </button>
-            ))}
-          </div>
-        )}
       </AnchoredPopover>
       {menuMode === "slash" && (
         <SlashMenu

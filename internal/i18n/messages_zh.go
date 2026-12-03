@@ -336,8 +336,6 @@ var Chinese = Messages{
 	CmdRename:         "重命名会话",
 	CmdModel:          "切换模型",
 	CmdStatus:         "显示会话状态",
-	CmdSubagentPolicy: "子代理委派档位：/subagent-policy <light|balanced|aggressive>（瞬态，按轮生效）",
-	SubagentPolicySet: "子代理档位：%s（对后续回合生效，不持久化）",
 	CmdWorkMode:       "会话质量底线：standard / delivery", CmdDocs: "搜索与当前版本匹配的内置文档",
 	CmdMemory:           "查看指令、记忆与恢复状态",
 	CmdMigrate:          "重试旧数据迁移",

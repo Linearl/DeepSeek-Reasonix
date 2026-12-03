@@ -174,6 +174,8 @@ console.log("\ntask 562 lab three-tier badges");
   // 案C（tl1265 级单键升档，2026-11-27 用户拍板 A1 同意、A2 highSpeedModel
   // 不升）：sessionCollabAutoFold 可选→推荐——推荐 51→52、可选 29→28，
   // 总数不变 96。
+  // tl1933：subagentPolicy（可选档）随子代理三档整体退役出表——可选 28→27、
+  // 总数 96→95（Go 渲染表同步 74→73）。
   // tl1844 换代（d2 报告候选 A，task704-switch⑦ tl1309 自洽钉同款）：原快照钉
   // 9/52/28/7/0 每次升档/登记窗口必人肉跟（案C 第 10 处漏跟实锤 848/849）→
   // 改「活注册表实分布 ≡ LAB_TIER_COUNTS」自洽断言：两侧均活取，计数值步进
@@ -290,7 +292,9 @@ console.log("\ntask 562 lab three-tier badges");
   // tl1844 换代：原快照钉「恰 74 条」跨语言登记窗口每件必跟 → 下界棘轮（811/
   // task705「计数不倒退」先例）：跌破即 Go 注册表解析丢条目（③ goOnly/feOnly
   // 精确清单同红双保险）；有意的退役批次在退役 commit 内随件下调本下界。
-  ok(Object.keys(goTiers).length >= 74, `Go registry parses to >= 74 entries (tl1844 ratchet, exact 74 @ tl1901; got ${Object.keys(goTiers).length})`);
+  // tl1933：subagentPolicy 条目随三档退役出 Go 表——76→75（正则解析面），
+  // 棘轮随件下调。
+  ok(Object.keys(goTiers).length >= 75, `Go registry parses to >= 75 entries (tl1844 ratchet, exact 75 @ tl1933; got ${Object.keys(goTiers).length})`);
 
   const feIds = Object.keys(EXPERIMENT_FEATURE_TIERS).sort();
   const goIds = Object.keys(goTiers).sort();
@@ -446,9 +450,10 @@ console.log("\ntask 562 lab three-tier badges");
   // tl1741：sessionCollab 卡（含 autoFold 成员）随撤开关移除——聚合断言随件退役。
   // 任务 774 验收件②：子代理套件（无自有档）按最高档单枚。tl1487 三组①：
   // 成员 [推荐×2, 可选, 未稳定] → 单枚 推荐。tl1265 第2轮：subagentPolicy
-  // 未稳定→可选（dec-73872eee136e22de）——输入变 [推荐, 可选]，终值仍推荐。
+  // 未稳定→可选。tl1933：subagentPolicy 成员行随三档整体退役——输入变
+  // [推荐, 可选(subagentTps)]，终值仍推荐。
   ok(JSON.stringify(railTiersForDefault("subagentSuite")) === JSON.stringify(["recommended", "optional"]) && agg("subagentSuite") === "recommended",
-    `subagentSuite aggregates to the single 推荐 badge after tl1265 (got ${String(agg("subagentSuite"))})`);
+    `subagentSuite aggregates to the single 推荐 badge after tl1933 (got ${JSON.stringify(railTiersForDefault("subagentSuite"))})`);
   // 其余合并卡逐卡钉聚合终值（722 布局现值）。
   // 任务 971：restartUpdate 迁至工具优化聚合页——updateFeedback 仅余 feedback
   // （可选档），聚合终值 推荐→可选。任务 992（用户 1018 21:34）：restartUpdate

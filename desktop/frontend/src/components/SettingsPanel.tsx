@@ -5,7 +5,6 @@ import { SettingsSelect } from "./SettingsSelect";
 import { providerProtocolLabel, providerProtocolChoices } from "../lib/providerProtocol";
 import { providerSupportsServerWebSearch } from "../lib/providerSearch";
 import { providerDefaultLabel, providerDisplayLabel } from "../lib/providerLabel";
-import { labFlagEnabled } from "../lib/labFlags";
 import { formatBytes, formatTokens } from "../lib/format";
 import { formatModelCompactTrigger, formatModelNameOnly, formatModelRefFull, parseModelRef } from "../lib/modelRefLabel";
 import { CopyButton } from "./CopyButton";
@@ -34,7 +33,7 @@ import { SettingsPageShell, settingsTabLabel, type SectionProps } from "./Settin
 import { LAB_LAYOUT_FOR_SEARCH, type ExperimentFeatureId } from "../lab/labPaneRegistry";
 import { normalizeDesktopLayoutStyle, type DesktopLayoutStyle } from "../lib/desktopLayoutStyle";
 const ExperimentalSection = lazy(() => import("./ExperimentalLabSection").then((module) => ({ default: module.ExperimentalSection })));
-import { ArrowRight, Bell, Check, Network, CheckCircle2, ChevronDown, ChevronUp, CircleDollarSign, Clipboard, ExternalLink, Activity, KeyRound, Languages, ListChecks, Loader2, Monitor, MoreHorizontal, PanelBottom, PanelTop, Play, Power, QrCode, RefreshCw, Send, ShieldCheck, SlidersHorizontal, Trash2, Volume2 } from "lucide-react";
+import { ArrowRight, Bell, Check, CheckCircle2, ChevronDown, ChevronUp, CircleDollarSign, Clipboard, ExternalLink, Activity, KeyRound, Languages, ListChecks, Loader2, Monitor, MoreHorizontal, PanelBottom, PanelTop, Play, Power, QrCode, RefreshCw, Send, ShieldCheck, SlidersHorizontal, Trash2, Volume2 } from "lucide-react";
 import { asArray } from "../lib/array";
 import { ShellInterpreterFields } from "./SettingsShellSupport";
 import { CHANNEL_ICONS } from "./channelIcons";
@@ -117,7 +116,7 @@ import { settingsFocusRequestId, type SettingsInitialFocus } from "../lib/settin
 // (provided below, derived from the `features` render table) — props would
 // rewrite the dialog mount JSX that guard suites pin byte-for-byte.
 import { normalizeStatusBarItems, type StatusBarItemId } from "../lib/statusBarItems";
-import { normalizeSubagentPolicy, normalizeToolApprovalMode } from "../lib/types";
+import { normalizeToolApprovalMode } from "../lib/types";
 import {
   comboFromKeyboardEvent,
   detectShortcutPlatform,
@@ -1106,7 +1105,6 @@ const THINKING_MODES: readonly string[] = ["", "enabled", "disabled", "adaptive"
 const PROXY_TYPES = ["http", "https", "socks5", "socks5h"] as const;
 const LANGUAGE_PREFS: LangPref[] = ["", "zh", "en"];
 const TOOL_APPROVAL_MODES = ["ask", "auto", "yolo"] as const;
-const SUBAGENT_POLICIES = ["light", "balanced", "aggressive"] as const;
 const BOT_TOOL_APPROVAL_MODES = ["", "ask", "auto", "yolo"] as const;
 const BOT_QUEUE_MODES = ["steer", "followup", "collect", "interrupt"] as const;
 const BOT_QUEUE_DROPS = ["summarize", "old", "new"] as const;
@@ -1753,7 +1751,6 @@ function normalizeSettingsView(view: SettingsView | null | undefined): SettingsV
     bot: normalizeBotSettings(view.bot),
     autoPlan: "off",
     defaultToolApprovalMode: normalizeToolApprovalMode(view.defaultToolApprovalMode),
-    defaultSubagentPolicy: normalizeSubagentPolicy(view.defaultSubagentPolicy),
     autoApproveTools: Boolean(view.autoApproveTools ?? view.bypass),
     bypass: Boolean(view.autoApproveTools ?? view.bypass),
     desktopLanguage: normalizeLangPref(view.desktopLanguage),
@@ -1900,7 +1897,6 @@ function GeneralSection({ s, busy, apply, agentRunning }: SectionProps & { agent
   const closeBehavior = normalizeCloseBehavior(s.closeBehavior);
   const soundPanelId = useId();
   const defaultToolApprovalMode = normalizeToolApprovalMode(s.defaultToolApprovalMode);
-  const defaultSubagentPolicy = normalizeSubagentPolicy(s.defaultSubagentPolicy);
   const languagePref = normalizeLangPref(s.desktopLanguage);
   const desktopCurrency = normalizeDesktopCurrency(s.desktopCurrency);
   const desktopLayoutStyle = normalizeDesktopLayoutStyle(s.desktopLayoutStyle);
@@ -2078,20 +2074,6 @@ function GeneralSection({ s, busy, apply, agentRunning }: SectionProps & { agent
             </button>
           ))}
         </SettingsOptions>
-      </SettingsField>
-      <SettingsField label={t("settings.defaultSubagentPolicy")} hint={t("settings.defaultSubagentPolicyHint")} icon={<Network size={18} />}>
-        <div className="set-seg">
-          {SUBAGENT_POLICIES.map((policy) => (
-            <button
-              key={policy}
-              className={`set-seg__btn${defaultSubagentPolicy === policy ? " set-seg__btn--on" : ""}`}
-              disabled={busy || !labFlagEnabled("subagentPolicy")}
-              onClick={() => void apply(() => app.SetDefaultSubagentPolicy(policy))}
-            >
-              {t(`settings.defaultSubagentPolicy.${policy}`)}
-            </button>
-          ))}
-        </div>
       </SettingsField>
       <SettingsField label={t("settings.sound")} hint={t("settings.soundHint")} icon={<Volume2 size={18} />} stacked>
         <div className={`settings-sound-editor${soundExpanded ? " settings-sound-editor--expanded" : ""}`}>

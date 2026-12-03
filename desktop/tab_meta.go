@@ -49,7 +49,6 @@ type TabMeta struct {
 	// (plan>goal>normal), so the composer profile rebuild needs the flag to
 	// keep a goal × autopilot tab's unattended state visible.
 	Autopilot        bool   `json:"autopilot,omitempty"`
-	SubagentPolicy   string `json:"subagentPolicy"`
 	TokenMode        string `json:"tokenMode"`
 	AgentPreset      string `json:"agentPreset,omitempty"`
 	QualityFloor     string `json:"qualityFloor,omitempty"`

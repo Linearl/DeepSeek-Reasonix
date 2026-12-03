@@ -20,7 +20,6 @@ type labIntakeSwitches interface {
 	SetExperimentalContextBudget(bool) error
 	SetExperimentalResearchBudget(bool) error
 	SetExperimentalQuestionSearch(bool) error
-	SetExperimentalSubagentPolicy(bool) error
 	SetExperimentalSubagentTps(bool) error
 	SetExperimentalCompletionSummary(bool) error
 	// 任务 506: tab-strip adaptive compression (tiered tab width once >8 tabs).

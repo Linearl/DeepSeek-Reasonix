@@ -654,7 +654,6 @@ export interface TabMeta extends RemoteTabMetaFields {
    *  goal × autopilot tab reports "goal" and only this flag keeps the
    *  unattended state visible. Absent on old hosts. */
   autopilot?: boolean;
-  subagentPolicy?: SubagentPolicy;
   tokenMode?: TokenMode;
   agentPreset?: AgentPreset; // canonical role; prefer qualityFloor
   qualityFloor?: QualityFloor; // absent means standard
@@ -1331,7 +1330,6 @@ export interface Meta extends RemoteSessionMetaFields {
   toolApprovalMode?: ToolApprovalMode;
   /** Raw first-axis autopilot flag (task 465); see TabMeta.autopilot. */
   autopilot?: boolean;
-  subagentPolicy?: SubagentPolicy;
   tokenMode?: TokenMode;
   agentPreset?: AgentPreset; // canonical role; prefer qualityFloor
   qualityFloor?: QualityFloor; // absent means standard
@@ -1355,14 +1353,6 @@ export type GoalPhase = "active" | "paused" | "blocked" | "complete" | "budget_l
 export type GoalActivation = "armed" | "disarmed" | "";
 export type CollaborationMode = "normal" | "plan" | "goal" | "autopilot";
 export type ToolApprovalMode = "ask" | "auto" | "yolo";
-// SubagentPolicy is the per-session sub-agent delegation tier (fork, #9004
-// desktop integration). light (conservative) is the default.
-export type SubagentPolicy = "light" | "balanced" | "aggressive";
-export function normalizeSubagentPolicy(policy?: string): SubagentPolicy {
-  const normalized = typeof policy === "string" ? policy.trim().toLowerCase() : "";
-  if (normalized === "balanced" || normalized === "aggressive") return normalized;
-  return "light";
-}
 // TokenMode is the dual-write wire value for the session quality floor.
 // The floor itself is standard|delivery; light and its aliases fold to
 // standard, and full/economy remain one compatibility version of old values.
@@ -2836,7 +2826,6 @@ export interface DesktopStartupSettingsView {
   experimentalContextBudget?: boolean;
   experimentalResearchBudget?: boolean;
   experimentalQuestionSearch?: boolean;
-  experimentalSubagentPolicy?: boolean;
   experimentalSubagentTps?: boolean;
   experimentalCompletionSummary?: boolean;
   /** tl1787 件⑤/A: tl1397/tl1419 ranges 主动局部压缩族（此前仅 config 键，
