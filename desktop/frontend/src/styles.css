@@ -24140,6 +24140,40 @@ button.statusbar__mcp:focus-visible {
   background: var(--bg);
 }
 
+/* tl1957：上下文治理卡内「局部压缩（ranges）」组卡（1124 聚合子卡
+   .set-coldcache-card 同款先例）——总开关/工具开关（依赖态）/滑动窗口/
+   阈值输入/veto 开关装进同一张边界子卡；卡头承载组卡标题与 billion-context
+   参考标注。各行仍各读各键各写各 setter（配置键零变化），tokens only。 */
+.set-ranges-card {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  margin: 8px 0 2px;
+  padding: 12px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-md);
+  background: var(--bg);
+}
+
+.set-ranges-card__head {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  margin-bottom: 4px;
+}
+
+.set-ranges-card__title {
+  color: var(--fg);
+  font-size: var(--font-control-small);
+  font-weight: 600;
+}
+
+.set-ranges-card__note {
+  color: var(--fg-faint);
+  font-size: var(--font-control-small);
+  line-height: 1.45;
+}
+
 /* ─── 任务287：右侧概览 Plan 用量卡（ContextPanel 显示位） ───── */
 .plan-usage {
   display: flex;

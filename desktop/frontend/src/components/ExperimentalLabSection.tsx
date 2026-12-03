@@ -3193,67 +3193,104 @@ const [selected, setSelected] = useState<ExperimentFeatureId>("autopilot");
                     })}
                   />
                 </SettingsField>
-                {/* tl1787 件⑤/A：tl1397/tl1419 ranges 主动局部压缩两行（此前只有
-                    config 键与 Go 渲染表登记，设置页无处读值、点击无桥=写不进）。
-                    主行=tl1397 迭代一小折通道（未稳定档，labLabel 徽章），随行窗
-                    口旋钮；模型驱动行=tl1419（需 ranges 通道开才有折叠发生），
-                    随行滑动窗口两旋钮（0=内置默认，配置层钳制）。 */}
-                <SettingsField testId="lab-toggle-rangesCompact" label={labLabel("rangesCompact", t("settings.rangesCompact"))} hint={t("settings.rangesCompactHint")} icon={<Sparkles size={18} />}>
-                  <SettingsOptions layout="field" className="set-seg">
-                    {[false, true].map((on) => (
-                      <button
-                        key={String(on)}
-                        className={`set-seg__btn${Boolean(s.experimentalRangesCompact) === on ? " set-seg__btn--on" : ""}`}
-                        disabled={busy}
-                        onClick={() => void apply(() => app.SetExperimentalRangesCompact(on))}
-                      >
-                        {t(on ? "settings.rangesCompact.on" : "settings.rangesCompact.off")}
-                      </button>
-                    ))}
-                  </SettingsOptions>
-                </SettingsField>
-                <SettingsField label={t("settings.rangesCompact.windowMinutes")} hint={t("settings.rangesCompact.windowMinutesHint")} icon={<Sparkles size={18} />}>
-                  <input
-                    type="number"
-                    min={0}
-                    max={1440}
-                    defaultValue={s.modelRangesFoldWindowMinutes ?? 0}
-                    disabled={busy || !Boolean(s.experimentalRangesCompact)}
-                    onBlur={(e) => {
-                      const v = Math.max(0, Math.min(1440, Math.floor(Number(e.target.value) || 0)));
-                      e.target.value = String(v);
-                      void apply(() => app.SetModelRangesFoldWindowMinutes(v));
-                    }}
-                  />
-                </SettingsField>
-                <SettingsField testId="lab-toggle-modelRangesCompact" label={labLabel("modelRangesCompact", t("settings.modelRangesCompact"))} hint={t("settings.modelRangesCompactHint")} icon={<Sparkles size={18} />}>
-                  <SettingsOptions layout="field" className="set-seg">
-                    {[false, true].map((on) => (
-                      <button
-                        key={String(on)}
-                        className={`set-seg__btn${Boolean(s.experimentalModelRangesCompact) === on ? " set-seg__btn--on" : ""}`}
-                        disabled={busy}
-                        onClick={() => void apply(() => app.SetExperimentalModelRangesCompact(on))}
-                      >
-                        {t(on ? "settings.modelRangesCompact.on" : "settings.modelRangesCompact.off")}
-                      </button>
-                    ))}
-                  </SettingsOptions>
-                </SettingsField>
-                <SettingsField label={t("settings.modelRangesCompact.windowMax")} hint={t("settings.modelRangesCompact.windowMaxHint")} icon={<Sparkles size={18} />}>
-                  <input
-                    type="number"
-                    min={0}
-                    max={50}
-                    defaultValue={s.modelRangesFoldWindowMax ?? 0}
-                    disabled={busy || !Boolean(s.experimentalModelRangesCompact)}
-                    onBlur={(e) => {
-                      const v = Math.max(0, Math.min(50, Math.floor(Number(e.target.value) || 0)));
-                      e.target.value = String(v);
-                      void apply(() => app.SetModelRangesFoldWindowMax(v));
-                    }}
-                  />
-                </SettingsField>
+                {/* tl1957（组卡,规格 §四）：实验室 ranges 三处散行并一张
+                    「局部压缩（ranges）」卡（1124 聚合子卡 .set-coldcache-card
+                    先例）——5 控件：总开关 / 工具开关（依赖态：总开关关则
+                    置灰）/ 滑动窗口（随行窗口上限家族旋钮）/ 阈值输入 / veto
+                    开关（两态 hint）；卡头标注 billion-context 参考+三点不同。
+                    各行各读各键各写各 setter，配置键零变化；tl1787 两行的键、
+                    setter、档位徽章原样迁入卡内。 */}
+                <div className="set-ranges-card">
+                  <div className="set-ranges-card__head">
+                    <div className="set-ranges-card__title">{t("settings.rangesFoldGroup")}</div>
+                    <div className="set-ranges-card__note">{t("settings.rangesFoldGroupNote")}</div>
+                  </div>
+                  <SettingsField testId="lab-toggle-rangesCompact" label={labLabel("rangesCompact", t("settings.rangesCompact"))} hint={t("settings.rangesCompactHint")} icon={<Sparkles size={18} />}>
+                    <SettingsOptions layout="field" className="set-seg">
+                      {[false, true].map((on) => (
+                        <button
+                          key={String(on)}
+                          className={`set-seg__btn${Boolean(s.experimentalRangesCompact) === on ? " set-seg__btn--on" : ""}`}
+                          disabled={busy}
+                          onClick={() => void apply(() => app.SetExperimentalRangesCompact(on))}
+                        >
+                          {t(on ? "settings.rangesCompact.on" : "settings.rangesCompact.off")}
+                        </button>
+                      ))}
+                    </SettingsOptions>
+                  </SettingsField>
+                  <SettingsField testId="lab-toggle-modelRangesCompact" label={labLabel("modelRangesCompact", t("settings.modelRangesCompact"))} hint={t("settings.modelRangesCompactHint")} icon={<Sparkles size={18} />}>
+                    <SettingsOptions layout="field" className="set-seg">
+                      {[false, true].map((on) => (
+                        <button
+                          key={String(on)}
+                          className={`set-seg__btn${Boolean(s.experimentalModelRangesCompact) === on ? " set-seg__btn--on" : ""}`}
+                          disabled={busy || !Boolean(s.experimentalRangesCompact)}
+                          onClick={() => void apply(() => app.SetExperimentalModelRangesCompact(on))}
+                        >
+                          {t(on ? "settings.modelRangesCompact.on" : "settings.modelRangesCompact.off")}
+                        </button>
+                      ))}
+                    </SettingsOptions>
+                  </SettingsField>
+                  <SettingsField label={t("settings.rangesCompact.windowMinutes")} hint={t("settings.rangesCompact.windowMinutesHint")} icon={<Sparkles size={18} />}>
+                    <input
+                      type="number"
+                      min={0}
+                      max={1440}
+                      defaultValue={s.modelRangesFoldWindowMinutes ?? 0}
+                      disabled={busy || !Boolean(s.experimentalRangesCompact)}
+                      onBlur={(e) => {
+                        const v = Math.max(0, Math.min(1440, Math.floor(Number(e.target.value) || 0)));
+                        e.target.value = String(v);
+                        void apply(() => app.SetModelRangesFoldWindowMinutes(v));
+                      }}
+                    />
+                  </SettingsField>
+                  <SettingsField label={t("settings.modelRangesCompact.windowMax")} hint={t("settings.modelRangesCompact.windowMaxHint")} icon={<Sparkles size={18} />}>
+                    <input
+                      type="number"
+                      min={0}
+                      max={50}
+                      defaultValue={s.modelRangesFoldWindowMax ?? 0}
+                      disabled={busy || !Boolean(s.experimentalModelRangesCompact)}
+                      onBlur={(e) => {
+                        const v = Math.max(0, Math.min(50, Math.floor(Number(e.target.value) || 0)));
+                        e.target.value = String(v);
+                        void apply(() => app.SetModelRangesFoldWindowMax(v));
+                      }}
+                    />
+                  </SettingsField>
+                  <SettingsField label={t("settings.rangesFoldThreshold")} hint={t("settings.rangesFoldThresholdHint")} icon={<Sparkles size={18} />}>
+                    <input
+                      type="number"
+                      min={0}
+                      max={100000}
+                      defaultValue={s.rangesFoldThresholdTokens ?? 0}
+                      disabled={busy || !Boolean(s.experimentalRangesCompact)}
+                      onBlur={(e) => {
+                        const raw = Math.max(0, Math.min(100000, Math.floor(Number(e.target.value) || 0)));
+                        const v = raw === 0 ? 0 : Math.max(20000, raw);
+                        e.target.value = String(v);
+                        void apply(() => app.SetRangesFoldThresholdTokens(v));
+                      }}
+                    />
+                  </SettingsField>
+                  <SettingsField label={t("settings.rangesFoldVeto")} hint={t(Boolean(s.rangesFoldReminderVeto) ? "settings.rangesFoldVetoHintOn" : "settings.rangesFoldVetoHint")} icon={<Sparkles size={18} />}>
+                    <SettingsOptions layout="field" className="set-seg">
+                      {[false, true].map((on) => (
+                        <button
+                          key={String(on)}
+                          className={`set-seg__btn${Boolean(s.rangesFoldReminderVeto) === on ? " set-seg__btn--on" : ""}`}
+                          disabled={busy || !Boolean(s.experimentalRangesCompact)}
+                          onClick={() => void apply(() => app.SetRangesFoldReminderVeto(on))}
+                        >
+                          {t(on ? "settings.rangesFoldVeto.on" : "settings.rangesFoldVeto.off")}
+                        </button>
+                      ))}
+                    </SettingsOptions>
+                  </SettingsField>
+                </div>
                 {/* tl1487 一组④（卡片化合并）：冷缓存压缩主开关 + 触发上下文
                     下限 + 闲置触发时长三行并一卡（1124 聚合子卡先例
                     .set-highrisk-authorize / .set-coldcache-card）——三行各读

@@ -3709,6 +3709,17 @@ export const en = {
   "settings.modelRangesCompact.on": "On",
   "settings.modelRangesCompact.off": "Off",
   "settings.modelRangesCompact.windowMax": "Folds per window",
+  // tl1957: the ranges group card (局部压缩 ranges) — five controls in one
+  // bordered card plus the billion-context attribution line (spec §四).
+  "settings.rangesFoldGroup": "Partial compaction (ranges)",
+  "settings.rangesFoldGroupNote": "Design references the layered incremental-compaction approach of billion-context (ranxianglei/billion-context). Three differences: append-only decompress here vs replace-style there; built into the host vs a proxy layer; dual lanes (host threshold + model tool) vs model-driven as the primary path.",
+  "settings.rangesFoldThreshold": "Fold trigger threshold (tokens)",
+  "settings.rangesFoldThresholdHint": "The un-folded segment folds once it reaches this billed-token step (default 50000, clamped to 20000-100000; 0 = default). Replaces the old window-relative gate: a constant step keeps note granularity and fixed costs predictable across window sizes.",
+  "settings.rangesFoldVeto": "Ask before folding (model veto)",
+  "settings.rangesFoldVetoHint": "Off: the host folds directly at the threshold and appends a one-line statement note for that round (\"earlier content has been folded into a summary\").",
+  "settings.rangesFoldVetoHintOn": "On: at the threshold the host asks first — the reminder carries the segment size and the model folds via compress_ranges or declines; after a refusal the reminder stays quiet until the un-folded segment grows by another threshold step (cooldown measured by context length, not rounds).",
+  "settings.rangesFoldVeto.on": "On",
+  "settings.rangesFoldVeto.off": "Off",
   // tl1787 continuation: pre-repair fork background metadata splice (an
   // events-idle-sweep pass; projection content stays byte-for-byte untouched).
   "settings.prepairAutosplice": "Backup fork self-heal splice (background metadata)",

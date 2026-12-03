@@ -3685,6 +3685,17 @@ export const zh: Record<DictKey, string> = {
   "settings.modelRangesCompact.on": "开",
   "settings.modelRangesCompact.off": "关",
   "settings.modelRangesCompact.windowMax": "窗口内折叠次数上限",
+  // tl1957：ranges 组卡（局部压缩 ranges）——五控件合一卡 + billion-context
+  // 参考标注（规格 §四）。
+  "settings.rangesFoldGroup": "局部压缩（ranges）",
+  "settings.rangesFoldGroupNote": "设计参考自 billion-context（ranxianglei/billion-context）的分层增量压缩思路。三点不同：本处追加式 decompress（可追回）vs 对方替换式；宿主内建 vs 代理层；双通道（host 阈值+模型工具）vs 以模型驱动为主。",
+  "settings.rangesFoldThreshold": "折叠触发阈值（token）",
+  "settings.rangesFoldThresholdHint": "未折叠增量达到该计费 token 步长才折一次（默认 50000，钳制 20000-100000；0=默认）。取代旧的按窗口比例门限：恒定步长让笔记粒度与固定开销在不同窗口尺寸下都可预期。",
+  "settings.rangesFoldVeto": "折叠先征询（模型拒绝权）",
+  "settings.rangesFoldVetoHint": "关（默认）：达到阈值 host 直接折叠，并在该轮请求尾部注入一句陈述式说明（「已将较早内容折叠为摘要」）。",
+  "settings.rangesFoldVetoHintOn": "开：达到阈值时 host 先征询——提醒带段大小数字，模型可调 compress_ranges 折叠或拒绝；拒绝后提醒静默，直到未折叠增量再涨满一个阈值才再次征询（冷却按上下文长度计，不按轮数）。",
+  "settings.rangesFoldVeto.on": "开",
+  "settings.rangesFoldVeto.off": "关",
   // tl1787 续作：pre-repair 分叉后台元信息拼接（events idle sweep 独立 pass；
   // 拼接判据/档案袋登记/校验值重算全在元信息层，投影零改动零额度）。
   "settings.prepairAutosplice": "备份分叉自愈拼接（后台元信息）",
