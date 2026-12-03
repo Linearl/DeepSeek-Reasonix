@@ -2309,6 +2309,22 @@ type AgentConfig struct {
 	// prefix cache — the whole-range compress tool's cooldown deliberately
 	// does not apply here (收益限+窗口替代冷却,约束①).
 	ExperimentalModelRangesCompact bool `toml:"experimental_model_ranges_compact"`
+	// 20261203 用户拍板: ranges 小折触发阈值可配置(绝对 token 步长,对齐
+	// billion-context 的 50K 恒定步长语义)。默认 50000,合法范围钳制在
+	// [20000, 100000](20K~100K);0/负=用默认。取代旧的窗口 2% 相对门限
+	// (max(512, window/50))——相对门限在小窗口过碎、大窗口过频。
+	RangesFoldThresholdTokens int `toml:"ranges_fold_threshold_tokens"`
+	// tl1957 (20261203 rev3/rev4 拍板): ranges 折叠提醒拒绝权(veto 通道)。
+	// 默认关(铁律 2):关=host 达阈值直接折,折叠后对该轮尾部注入**陈述式**
+	// 文案(「已将较早内容折叠为摘要」,请求临时尾注,不落 canonical/投影)。
+	// 开=host 不直接折——达阈值时注入**征询式**提醒(带段大小数字),模型可
+	// 调 compress_ranges 折叠或拒绝;拒绝(含超时未表态)后进入冷却,解除条件
+	// 按**上下文长度**计(rev4 14:46:未折叠增量在拒绝点之上再涨满一个阈值,
+	// 替代旧「3 轮」口径),冷却期间不重复征询;模型主动调 compress_ranges
+	// 成功=已自发管理,本轮征询视为已消费,增量再次攒满才提醒。开与关都只在
+	// ranges 通道开关(experimental_ranges_compact) armed 之后生效,全开关
+	// 关=模型可见面与基线逐字节一致。
+	RangesFoldReminderVeto bool `toml:"ranges_fold_reminder_veto"`
 	// tl1787 续作 (实验档, 铁律 2 默认关): idle 期 pre-repair 分叉的后台
 	// 元信息拼接 (tl1674 阶段二定案) — events idle sweep tick 上挂独立
 	// pass: 判据通过的分叉把拼接点/段边界/校验值登记进 <stem>.splices.json

@@ -661,6 +661,20 @@ func (a *App) SetModelRangesFoldWindowMax(maxFolds int) error {
 	return a.applyConfigOnly(func(c *config.Config) error { return c.SetModelRangesFoldWindowMax(maxFolds) })
 }
 
+// SetRangesFoldThresholdTokens stores the tl1957 fold trigger threshold
+// (0 = built-in default 50000, otherwise clamped into [20000, 100000]).
+func (a *App) SetRangesFoldThresholdTokens(tokens int) error {
+	return a.applyConfigOnly(func(c *config.Config) error { return c.SetRangesFoldThresholdTokens(tokens) })
+}
+
+// SetRangesFoldReminderVeto toggles the tl1957 veto channel (default off;
+// off = the host folds directly with a statement-style tail note, on =
+// consult-style reminder the model may decline, with a context-length
+// cooldown after a refusal).
+func (a *App) SetRangesFoldReminderVeto(enabled bool) error {
+	return a.applyConfigOnly(func(c *config.Config) error { return c.SetRangesFoldReminderVeto(enabled) })
+}
+
 // SetExperimentalColdCacheCompact toggles the task-297 cold-cache pass
 // (the desktop tick live-reads it; off by default).
 func (a *App) SetExperimentalColdCacheCompact(enabled bool) error {

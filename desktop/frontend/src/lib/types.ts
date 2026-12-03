@@ -2846,6 +2846,10 @@ export interface DesktopStartupSettingsView {
   experimentalModelRangesCompact?: boolean;
   modelRangesFoldWindowMinutes?: number;
   modelRangesFoldWindowMax?: number;
+  /** tl1957: ranges 组卡 5 控件读数补齐——折叠阈值（0=内置默认 50K，存储
+   *  值钳 [20K,100K]）与 veto 提醒拒绝权开关（默认关）。 */
+  rangesFoldThresholdTokens?: number;
+  rangesFoldReminderVeto?: boolean;
   /** tl1787 续作: pre-repair 分叉后台元信息拼接开关（events idle sweep 独立
    *  pass；默认关=登记面与引入前逐字节一致）。 */
   experimentalPrepairAutosplice?: boolean;

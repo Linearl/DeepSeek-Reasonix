@@ -119,8 +119,9 @@ var labFeatureTiers = []labFeatureTier{
 	// tl1397（迭代一）：ranges 小段增量压缩，未稳定档——开启后压力事务改走
 	// 「追加式小摘要」路径，近因细节从逐字退为摘要级，且高频小折的前缀缓存
 	// 收益依赖 provider 缓存行为（tl1396 态③红线运行时兜底，破线回退全量）。
-	// 默认关=压缩路径逐字节一致（铁律 2）。
-	{"rangesCompact", LabTierUnstable, []string{"experimental_ranges_compact"}},
+	// 默认关=压缩路径逐字节一致（铁律 2）。tl1957 收编阈值与 veto 两家族
+	// 子键（477 先例：同族键入条目键表，条目数不变）。
+	{"rangesCompact", LabTierUnstable, []string{"experimental_ranges_compact", "ranges_fold_threshold_tokens", "ranges_fold_reminder_veto"}},
 	// tl1733：记忆注入瘦身总闸（提效组，可选档）。默认关=默认瘦身注入管线
 	// （短行+零召回裁条带数据成熟期门槛+20K 字符预算，裁剪不落 IndexFrom 本
 	// 体）；开启=应急旁路——背景索引段整体停注仅留 pinned，按需层（memory
@@ -1200,6 +1201,17 @@ func RenderTOMLForScope(c *Config, scope RenderScope) string {
 	fmt.Fprintf(&b, "experimental_model_ranges_compact = %v   # tl1419: let the model drive ranges folds via the compress_ranges tool (experimental, off by default; flood-gated by a per-fold savings floor + sliding frequency window; requires experimental_ranges_compact at run time; restart to add/remove the tool)\n", c.Agent.ExperimentalModelRangesCompact)
 	fmt.Fprintf(&b, "model_ranges_fold_window_minutes = %d   # tl1419: sliding window length in minutes for model-driven ranges folds (0 = built-in 5)\n", c.Agent.ModelRangesFoldWindowMinutes)
 	fmt.Fprintf(&b, "model_ranges_fold_window_max = %d   # tl1419: max model-driven ranges folds inside the sliding window (0 = built-in 2)\n", c.Agent.ModelRangesFoldWindowMax)
+	// tl1957 (WIP c8b8616a8c 收编): the fold trigger threshold replaces the old
+	// window/50 relative gate with a configurable absolute step (billion-context
+	// 50K semantics). Render line is mandatory — the fixed-key-set render would
+	// otherwise silently drop the key on the next save (WIP gap fixed here).
+	fmt.Fprintf(&b, "ranges_fold_threshold_tokens = %d   # tl1957: ranges fold trigger threshold in billed tokens, an absolute step (0 = built-in 50000; values clamp into [20000, 100000])\n", c.Agent.RangesFoldThresholdTokens)
+	// tl1957 (rev3/rev4): the fold-reminder veto channel. Off (default) = the
+	// host folds directly at the threshold and appends a statement-style tail
+	// note for that round; on = the host consults first (segment size in the
+	// reminder) and the model decides via compress_ranges, with a context-length
+	// cooldown after a refusal. Never effective while the ranges lane is off.
+	fmt.Fprintf(&b, "ranges_fold_reminder_veto = %v   # tl1957: let the model veto host-proposed ranges folds (off by default; off = host folds directly with a statement note, on = consult-style reminder with the segment size + refusal cooldown measured by context growth)\n", c.Agent.RangesFoldReminderVeto)
 	// tl1787 续作: idle-time pre-repair fork metadata splice (tl1674 phase-2
 	// verdict; experimental, off by default). On, the events idle sweep tick
 	// runs an extra pass that registers splice points/segment bounds/checksums

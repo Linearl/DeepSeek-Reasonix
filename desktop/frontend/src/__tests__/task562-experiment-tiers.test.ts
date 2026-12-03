@@ -293,8 +293,10 @@ console.log("\ntask 562 lab three-tier badges");
   // task705「计数不倒退」先例）：跌破即 Go 注册表解析丢条目（③ goOnly/feOnly
   // 精确清单同红双保险）；有意的退役批次在退役 commit 内随件下调本下界。
   // tl1933：subagentPolicy 条目随三档退役出 Go 表——76→75（正则解析面），
-  // 棘轮随件下调。
-  ok(Object.keys(goTiers).length >= 75, `Go registry parses to >= 75 entries (tl1844 ratchet, exact 75 @ tl1933; got ${Object.keys(goTiers).length})`);
+  // 棘轮随件下调。tl1954：liveCompact 条目随 live-compact 全量退役出 Go 表
+  // ——75→74；退役 commit 漏随件下调（基线 5a769951e4 起预存红，tl1957 收
+  // 口时按棘轮自身协议随件下调，条目零增减）。
+  ok(Object.keys(goTiers).length >= 74, `Go registry parses to >= 74 entries (tl1844 ratchet, exact 74 @ tl1954 retirement; got ${Object.keys(goTiers).length})`);
 
   const feIds = Object.keys(EXPERIMENT_FEATURE_TIERS).sort();
   const goIds = Object.keys(goTiers).sort();

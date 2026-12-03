@@ -111,6 +111,19 @@ type CompactMetricsRecord struct {
 	NoteTokens      int     `json:"note_tokens"`
 	RangesCacheHit  float64 `json:"ranges_cache_hit"`
 
+	// --- tl1957 打点四态 + 保护区/veto 读数 ---
+	// RangesState 是触发四态标签(fold-triggered / below-threshold /
+	// veto-consult / veto-rejected;protected-tail 以读数随相关记录带出,
+	// 词表与 slog 的 state 键一致)。observability sidecar 追加记录,与
+	// context sidecar(.context.json 投影口径)无关,零 sidecar 同步代价。
+	RangesState string `json:"ranges_state,omitempty"`
+	// RangesTailTrimmed* 是保护区把折点从「活跃轮保留」再回退时裁掉的
+	// 折叠区读数(protected-tail:保护区裁掉多少)。
+	RangesTailTrimmedMsgs   int `json:"ranges_tail_trimmed_msgs,omitempty"`
+	RangesTailTrimmedTokens int `json:"ranges_tail_trimmed_tokens,omitempty"`
+	// RangesVetoCooldownCount 是累计拒绝次数(veto-rejected 冷却计数)。
+	RangesVetoCooldownCount int64 `json:"ranges_veto_cooldown_count,omitempty"`
+
 	// --- fold_declined / fold_failed ---
 	Reason string `json:"reason,omitempty"` // declined gate reason
 	Err    string `json:"err,omitempty"`    // failed attempt error
