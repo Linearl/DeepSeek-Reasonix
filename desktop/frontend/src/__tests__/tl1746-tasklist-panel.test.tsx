@@ -17,7 +17,6 @@
 import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { JSDOM } from "jsdom";
-import { applyLabFlags, labFlagEnabled } from "../lib/labFlags";
 // tl1844：LAB_TIER_COUNTS 改活注册表归并导出（无常量字面可 grep），计数钉
 // 换代为常量导入比对（见下方 unstable 钉注）。
 import { LAB_TIER_COUNTS } from "../lib/experimentTiers";

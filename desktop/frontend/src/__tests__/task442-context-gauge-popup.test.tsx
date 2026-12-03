@@ -395,6 +395,9 @@ console.log("\ntask 442 — context gauge popup");
   eq(cardValue("rolling"), `${t("context.quotaUsed")} 3%`, "the 5-hour window reports the used share aligned with sidebar/statusbar (tl1925)");
   eq(cardValue("weekly"), `${t("context.quotaUsed")} 96%`, "the weekly window reports the used share (96% used)");
   eq(cardValue("monthly"), `${t("context.quotaUsed")} 0%`, "an untouched monthly window reads 0% used");
+  // tl1924 定义、tl1925 同处改动时被合并掉（12-02 两笔相隔 3 分钟撞行），
+  // 留下引用未定义变量——tsx runner 下 ReferenceError、tsc TS2304。此处恢复。
+  const rollingReset = cardResets("rolling") ?? "";
   eq(
     rollingReset.startsWith(`${t("settings.opencodeGoUsage.resetsIn")} `)
       && /(3h 1[12]m|3小时1[12]分|3小時1[12]分)/.test(rollingReset),

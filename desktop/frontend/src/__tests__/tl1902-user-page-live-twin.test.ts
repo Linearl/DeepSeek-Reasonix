@@ -72,12 +72,16 @@ function prependPageWith(text: string, revision = 2): { type: "history_prepend";
   };
 }
 
-function historyPagePrepend(text: string): { type: "history_page"; page: unknown; mode: "prepend" } {
+// Action 未从 useController 导出；从 reducer 签名反推，page 与真实 HistoryPage
+// 形态联动（原手写 `page: unknown` 无法赋给 HistoryPage，TS2345）。
+type ReducerAction = Parameters<typeof reducer>[1];
+
+function historyPagePrepend(text: string): ReducerAction {
   return {
     type: "history_page",
     page: { messages: [{ role: "user", content: text }], revision: 3, totalTurns: 3, hasOlder: true },
     mode: "prepend",
-  } as never;
+  } as ReducerAction;
 }
 
 console.log("\ntl1902 user page-live twin admission (W2×W5 blank cell)");
