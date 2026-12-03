@@ -26,6 +26,7 @@ import (
 	// cmd/reasonix does — boot.Build resolves providers/tools from these registries.
 	"reasonix/internal/config"
 	"reasonix/internal/homemigrate"
+	"reasonix/internal/iostate"
 	_ "reasonix/internal/provider/anthropic"
 	_ "reasonix/internal/provider/openai"
 	_ "reasonix/internal/provider/responses"
@@ -152,10 +153,20 @@ func main() {
 		// Applied/fallback/env_override 都值得一行日志；none 保持静默（零行为）。
 		slog.Info("desktop: home pointer applied", "status", string(status), "detail", detail)
 	}
+	// tl1977 steer②: IO slow-state sink under the applied home. The boot
+	// summary consumes it (read + reset) and surfaces the previous run's
+	// canonical-timeout / lock-wait aggregate as prev_io_* attrs — after an
+	// IO-storm crash the next boot names the storm in its summary line.
+	iostate.SetStatePath(filepath.Join(config.MemoryUserDir(), "diagnostics", "io-slow-state.json"))
 	// Rolling file logging first: every later goroutine, http.Server, and
 	// slog line lands in logs\desktop\desktop.log instead of a console the
 	// GUI subsystem does not have (fd=2 writes are lost on Windows GUI).
 	installDesktopLogging()
+	// tl1977 steer③: pin this boot's provenance into the log before anything
+	// else happens — launch mode (update-restart marker present) plus the
+	// previous abnormal exit's PID/code/class read-only from the launcher's
+	// death record (never consumed here; lifecycle owns consumption).
+	logBootLaunchContext()
 	prepareLinuxRendererCompatibilityEnvironment()
 	// Detached macOS self-update child: wait for the old PID, hold the shared
 	// repair mutation lock, then swap the .app bundle. Must run before Wails.
