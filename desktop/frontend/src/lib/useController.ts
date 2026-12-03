@@ -129,6 +129,7 @@ import type {
   WireShellExecution,
 } from "./types";
 import { reportFrontendLog } from "./frontendLog";
+import { noteCommit, noteFenceDrop, noteReplaySkip, noteWire } from "./turnTrace";
 
 // 任务1015 会话运行态 SSOT：running 的判定收敛为「后端 RuntimeStatus 投影 ∪
 // 本地事件流」的并集。本地事件流（turn_started/turn_done Wire 事件）是后端事
@@ -4120,6 +4121,7 @@ export function useController() {
       // eviction; its cached rows must survive until the turn settles.
       getTranscriptStore().setPinned(tabId, Boolean(next.running || next.turnActive || next.live));
       uiPerfTracker.onStateCommit();
+      noteCommit(tabId, action); // tl1979: reducer-commit span（独立打点行）
       notifyLiveListeners(tabId);
       const streamDeltaOnly =
         (action.type === "stream_batch" ||
@@ -5788,6 +5790,7 @@ export function useController() {
       // leaks the previous session's approval/ask gate into the new composer.
       const targetTabId = e.tabId || backendActiveTabIdRef.current || activeTabIdRef.current;
       if (!targetTabId) return;
+      noteWire(e, targetTabId); // tl1979: subscription-deliver span（独立打点行）
       // tl1906 探针：关键事件到达心跳——断流三分支一次定位：①心跳停=wire/
       // 订阅断；②心跳在+event-seq 拒收日志在=水位线问题；③心跳在+无拒收+
       // UI 不更新=渲染层问题。只打关键 kind（工具起/完成、turn_done 对照
@@ -5814,6 +5817,7 @@ export function useController() {
         eventGeneration: e.sessionGeneration,
       });
       if (fence.action === "drop") {
+        noteFenceDrop(targetTabId, e.turnId); // tl1979: fence skip 计数（独立打点行）
         // Pre-469 order preservation: the epoch adopt ran before the
         // generation check, so a generation-fenced event still re-armed the
         // epoch anchor when it carried one.
@@ -5871,6 +5875,7 @@ export function useController() {
           `tab=${targetTabId} kind=${e.kind} turn=${e.turnId ?? "-"}`,
           "info",
         );
+        noteReplaySkip(targetTabId, e.turnId); // tl1979: replay skip 计数（独立打点行）
         return;
       }
       // tl1928 r5: 跨 tab live store 的镜像观察点——与 reducer 视野一致（epoch/
