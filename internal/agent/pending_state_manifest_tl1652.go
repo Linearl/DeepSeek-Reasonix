@@ -29,6 +29,8 @@ package agent
 // 千余行、tl1950/tl1956 加字段致 agent.go/config.go/controller.go/i18n.go/tabs.go
 // 整体位移；其中 5 项为包135 基线预存、21 项为本包引入）。脚本按 Struct.field 在
 // 当前树逐条重定位，字段与语义全部未变，仅刷新行号，disposition 全部维持原判。
+// 20261203（包137）：tl1977 往 save.go 顶部加 import（iostate）致 projectionPending
+// 行号 45→46 漂移 1 项；按 Struct.field 重定位，语义未变仅刷新行号，disposition 维持原判。
 const (
 	dispDurableAtWrite     = "durable-at-write"
 	dispShutdownFlush      = "shutdown-flush"
@@ -134,7 +136,7 @@ var pendingStateManifest = []pendingStateEntry{
 	{"internal\\agent\\mailbox_tool.go:194", "drainInboxAliasTool.drainRegistered", dispExplicitDrop, "一次性注册标志，无数据"},
 	{"internal\\agent\\mailbox_tool.go:43", "mailboxTool.drainRegistered", dispExplicitDrop, "一次性注册标志，无数据"},
 	{"internal\\agent\\pinned_context_revision.go:85", "pinnedContextRuntime.staged", dispExplicitDrop, "回合内 staged 状态；消息 Add 后进转录持久，staged 本体瞬态"},
-	{"internal\\agent\\save.go:45", "sessionPersistState.projectionPending", dispExplicitDrop, "保存路径内短暂标志，无独立数据"},
+	{"internal\\agent\\save.go:46", "sessionPersistState.projectionPending", dispExplicitDrop, "保存路径内短暂标志，无独立数据"},
 	{"internal\\agent\\services.go:136", "agentServices.memQueue", dispExplicitDrop, "turn-tail 提示队列；记忆本体已先落盘（AppendDoc/WriteDoc），提示语可再生"},
 	{"internal\\agent\\session_head.go:17", "sessionHeadState.pending", dispExplicitDrop, "DAG 头追踪 pending entries；DAG 状态由事件日志可重建（session_dag_replay）"},
 	{"internal\\agent\\sessionstate.go:68", "sessionRuntime.rebuildPending", dispExplicitDrop, "自愈重建 dedup 标志；重启由盘上投影状态自然重新武装"},
