@@ -25,6 +25,7 @@
 import assert from "node:assert/strict";
 import { JSDOM } from "jsdom";
 import { act } from "react";
+import { useSyncExternalStore } from "react";
 import { createRoot } from "react-dom/client";
 import { useController } from "../lib/useController";
 import { drainFrontendLogRing } from "../lib/frontendLog";
@@ -72,8 +73,10 @@ let snapshotReplayAfter: number | undefined = undefined;
 // 账本读取相位：pre=挂载窗口（空页）；recovery=恢复后的连续账本（seq 1..7）。
 let ledgerPhase: "pre" | "recovery" = "pre";
 let recoveryPourSeen = 0;
-const eventHandlers: Array<(e: WireEvent) => void> = [];
-const rebuiltHandlers: Array<(tabId?: unknown, runtimeEpoch?: unknown) => void> = [];
+// 事件处理器按挂载换代：旧控制器卸载后其 handler 一并退场（EventsOn 的
+// unsubscribe 是空实现，靠换代数组隔离块与块之间的事件串扰）。
+let eventHandlers: Array<(e: WireEvent) => void> = [];
+let rebuiltHandlers: Array<(tabId?: unknown, runtimeEpoch?: unknown) => void> = [];
 
 const QUESTION = "中断恢复链路问题：恢复后的增量还能流式吗？";
 const ANSWER_PREFIX = "已上屏前半。";
@@ -268,9 +271,14 @@ let controller: Controller | undefined;
 
 function Probe() {
   controller = useController();
-  // 渲染面探针：live 流文本直接上 DOM——「live delta → 渲染表面」通道的直接读数
-  // （验收①「逐字流式可见」的组件级等价物；完整 Transcript 虚拟化不在本件范围）。
-  const liveText = controller.state?.live?.text ?? "";
+  // 渲染面探针：与 Transcript 同路——live 流经 liveStore 订阅上 DOM（stream_delta
+  // 不 bump 主树，订阅是渲染刺激源，与真实转录面一致）。
+  const live = useSyncExternalStore(
+    (cb) => controller?.liveStore.subscribe(controller.activeTabId, cb) ?? (() => {}),
+    () => controller?.liveStore.getSnapshot(controller.activeTabId) ?? undefined,
+    () => undefined,
+  );
+  const liveText = live?.text ?? controller.state?.live?.text ?? "";
   const assistantTexts = (controller.state?.items ?? [])
     .filter((it) => it.kind === "assistant")
     .map((it) => (it as { text?: string }).text ?? "")
@@ -324,6 +332,8 @@ function userRowCount(text: string): number {
 
 async function mount(): Promise<Controller> {
   freshRoot();
+  eventHandlers = [];
+  rebuiltHandlers = [];
   await act(async () => {
     root!.render(<Probe />);
     await flushPromises();
@@ -487,6 +497,57 @@ async function settleFrames(frames = 5): Promise<void> {
     await flushPromises();
   });
 }
+
+// ══════════════════════ 超长会话（≥70 工具卡）running 中 delta 上渲染面 ══════════════════════
+// 任务书点名的破坏即红用例：超长会话 running 中 live delta 断言渲染面增长。
+// （steer 注入 turn 边界不重复气泡在上面 steer 块覆盖。）
+{
+  currentEpoch = "epoch-1";
+  snapshotEpoch = "epoch-1";
+  snapshotSeq = 0;
+  snapshotRunning = false;
+  snapshotCancellable = undefined;
+  snapshotTurnId = undefined;
+  snapshotReplayAfter = undefined;
+  ledgerPhase = "pre";
+  recoveryPourSeen = 0;
+  await mount();
+  drainFrontendLogRing();
+
+  await act(async () => {
+    feed({ kind: "turn_started", tabId: "tab-a", seq: 1, turnId: "t-1", status: "in_progress", runtimeEpoch: "epoch-1" } as WireEvent);
+    for (let i = 0; i < 70; i += 1) {
+      feed({ kind: "tool_dispatch", tabId: "tab-a", seq: 2 + i, tool: { id: `call-${i}`, name: "bash", args: JSON.stringify({ command: `echo ${i}` }), readOnly: false } as unknown as WireTool } as WireEvent);
+    }
+  });
+  await settleFrames();
+  const toolCards = controller?.state.items.filter((item) => item.kind === "tool").length ?? 0;
+  assert.ok(toolCards >= 70, `超长·前置：70 张工具卡在屏（实测 ${toolCards}）`);
+
+  drainFrontendLogRing().forEach((l) => process.stdout.write("PRE70 " + l + "\n"));
+  const lengths: number[] = [];
+  for (let chunkIndex = 0; chunkIndex < 4; chunkIndex += 1) {
+    await act(async () => {
+      feed({ kind: "text", tabId: "tab-a", seq: 72 + chunkIndex, turnId: "t-1", text: `超长会话增量${chunkIndex}。`, runtimeEpoch: "epoch-1" } as WireEvent);
+    });
+    await settleFrames(3);
+    lengths.push(probeLiveChars());
+  }
+  let growthSteps = 0;
+  let prev = 0;
+  for (const len of lengths) {
+    if (len > prev) growthSteps += 1;
+    prev = Math.max(prev, len);
+  }
+  assert.ok(growthSteps >= 3, `超长·验收①：running 中 live delta 逐拍上渲染面（增长拍数 ${growthSteps}， lengths=${lengths.join(",")}）`);
+
+  drainFrontendLogRing();
+  await act(async () => {
+    root!.unmount();
+    await flushPromises();
+  });
+}
+
 
 // ══════════════════════ steer 注入 + turn 边界：用户消息只渲染一次 ══════════════════════
 {
