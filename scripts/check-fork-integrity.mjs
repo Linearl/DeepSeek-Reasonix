@@ -565,7 +565,7 @@ export const CHECKS = [
   //   destination* accessor 族读取；②协议读点目的地化——塑形面（reasoning replay/压缩窗口
   //   模式/native tool search）全部读 providerForRequest，跨族不再借构造期协议；③control
   //   身份原子重绑——SetModelIdentity（ref/label/balance/图片门），active* accessor 族；
-  //   ④desktop persona 边界门——官方 DeepSeek-V4-Pro 烘焙提示词无覆盖接缝，跨界退 Build+swap。
+  //   ④desktop persona 边界门（tl1963 已随 persona 拼接层整体移除，锚点退役）。
   // 上游 merge 若还原同族门（prov.Name 相等）或把读点改回 a.svc.prov，跨族切换会静默
   // 带上错误协议塑形/错误计费归属。
   { feature: "任务602 override 携带 entry 派生标量（destination* accessor 族+家族门移除）", file: "internal/agent/model_override.go", patterns: ["type ModelOverrideExtras struct", "func (a *Agent) destinationModelRef() string", "func (a *Agent) destinationPricing() *provider.Pricing", "func (a *Agent) destinationContextWindow() int"] },
@@ -576,9 +576,10 @@ export const CHECKS = [
   // 锚点随签名演进，功能本体未变（1005/982 同款锚点过期判读）。tl1787 续作再加视频门 videoInput
   // （controller.go:1563 实证，SetModelIdentity 图片+音频+视频三门形态）。
   { feature: "任务602 control 身份原子重绑（SetModelIdentity 图片+音频门 + active* accessor 族）", file: "internal/control/controller.go", patterns: ["func (c *Controller) SetModelIdentity(ref, label, balanceURL, balanceKey string, imageInput, audioInput, videoInput *bool)", "func (c *Controller) activeModelRef() string", "func (c *Controller) activeBalance() (url, key string)"] },
-  { feature: "任务602 desktop persona 边界门（跨界退 Build+swap 回退；签名演进为 cfg 入参形态随锚换代）", file: "desktop/app_model.go", patterns: ["func modelSwitchPersonaBoundary(cfg *config.Config, currentRef string, target *config.ProviderEntry) bool", "fallback-persona-boundary"] },
+  // tl1963：任务602 desktop persona 边界门随 persona 拼接层整体移除（用户
+  // 20261203 拍板清理上游遗留），锚点退役——见 包137-交付-tl1963-1967-20261203.md。
   { feature: "任务602 desktop extras/identity 派生（镜像 boot 的标量折叠；签名演进为 cfg 入参形态随锚换代）", file: "desktop/app_model.go", patterns: ["func modelSwitchExtras(cfg *config.Config, ref string, entry *config.ProviderEntry)", "boot.HighSpeedModelsFor(cfg, entry.HighSpeedModels)"] },
-  { feature: "任务602 跨族钉子族（活跃 turn 跨族快路径/身份重绑/persona 回退）", file: "desktop/model_fast_path_active_turn_test.go", patterns: ["TestSetModelForTabCrossProviderFastPathDuringActiveWork", "TestSetModelForTabCrossProviderRebindsControllerIdentity", "TestSetModelForTabPersonaBoundaryKeepsRebuildFallback"] },
+  { feature: "任务602 跨族钉子族（活跃 turn 跨族快路径/身份重绑/tl1963 v4-pro 快路径钉）", file: "desktop/model_fast_path_active_turn_test.go", patterns: ["TestSetModelForTabCrossProviderFastPathDuringActiveWork", "TestSetModelForTabCrossProviderRebindsControllerIdentity", "TestSetModelForTabDeepSeekV4ProTakesFastPath"] },
   // 任务601 GLM 接入 per-request effort（334 词表门的 GLM 补全）。锚点锁两个机制：
   // ①探针词表——GLM 无显式 supported_efforts 时 PerRequestEfforts 必须等于
   // normalizeGLMEffort 输出域（探针空 ⇒ agent 词表门拒收 ⇒ 退回全量重建，实测

@@ -13,10 +13,11 @@ import (
 // runtimeAssemblyPool is the task-363A reuse pool. tl1859（方案A）：键放宽为
 // root-only——一个 root 一条 ReusedAssembly，同项目换模型/effort 打开对话不再
 // 全额冷建 prompt/skills/commands/hooks 发现。依据（启动耗时根因诊断报告
-// §七）：复用产物全部按 root 构建（base prompt/rules/memory/skills），模型维度
-// 的唯一已知分支 persona 由 boot 复用后 strip+prepend 重贴
-// （deepseek_v4_pro_persona.go），effort 不进任何复用内容；跨维度复用已有两条
-// 生产先例链（切模型 app_model.go / 切 effort app_effort.go 用出向键取池）。
+// §七）：复用产物全部按 root 构建（base prompt/rules/memory/skills），
+// effort 不进任何复用内容；跨维度复用已有两条生产先例链（切模型
+// app_model.go / 切 effort app_effort.go 用出向键取池）。tl1963：原「模型维度
+// 唯一已知分支 persona 由 boot 复用后 strip+prepend 重贴」随 persona 层移除
+// 不复存在，system prompt 无 per-model 分支。
 // tl1741x：experimental_runtime_reuse 门随撤开关删除（tl1741 主件已撤
 // runtimeReuseEnabled 配置门）——池无条件启用，helper 不再有 off 分支；池冷时
 // acquire 返回 nil、构建路径退化为 boot.Build 同形。
@@ -35,8 +36,8 @@ type runtimeAssemblyPool struct {
 var runtimeAssemblies = &runtimeAssemblyPool{entries: map[string]*boot.ReusedAssembly{}}
 
 // runtimeAssemblyKey fingerprints the reuse identity. tl1859（方案A）：只有
-// root 参与指纹——model/effort 维度随键移除（跨维度复用的正确性由 boot 的
-// persona 重贴与 memory 指纹回退保证，不靠键隔离）。
+// root 参与指纹——model/effort 维度随键移除（跨维度复用的正确性由 memory
+// 指纹回退保证，不靠键隔离；tl1963 后 system prompt 亦无 per-model 分支）。
 func runtimeAssemblyKey(root string) string {
 	digest := sha256.Sum256([]byte(root))
 	return hex.EncodeToString(digest[:8])

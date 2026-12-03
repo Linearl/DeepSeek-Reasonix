@@ -8475,8 +8475,8 @@ func (c *Controller) MemorySystemReload() func() string {
 // SetLeadingSystemPrompt write takes the session mutex; an in-flight request
 // keeps its old snapshot and never tears): step 1 rebuilds the # Memory region
 // of the leading system prompt from the boot-time clean base plus the latest
-// on-disk memory (same assembly as boot: skills policy + sessionCollab index +
-// persona); step 2 re-reads the live memory snapshot so the per-turn
+// on-disk memory (same assembly as boot: skills policy + sessionCollab index);
+// step 2 re-reads the live memory snapshot so the per-turn
 // session-context tracks edits that bypassed the controller's write paths.
 //
 // Hard guards (架构方案 §九/§十):

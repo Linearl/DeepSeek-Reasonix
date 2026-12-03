@@ -4953,7 +4953,8 @@ func (a *App) buildTabControllerWithContextCore(tab *WorkspaceTab, loadedSession
 	// ReuseAssembly 仅在池冷时为 nil，BuildWithAssembly 届时与 boot.Build
 	// 同形。
 	// tl1859（方案A）：key identity=root-only——同项目换模型/effort 打开对话
-	// 命中同一池条目，不再全额冷建（persona 由 boot 复用后 strip+prepend 重贴）。
+	// 命中同一池条目，不再全额冷建。tl1963：persona 重贴已随 persona 层移除，
+	// system prompt 无 per-model 分支。
 	assemblyKey := runtimeAssemblyKeyForTab(root)
 	// tl1868 同 root 冷装配错峰串行化：这里是所有 tab 构建路径（启动节流 leg、
 	// 懒构建、deferred rebuild、新建 tab）的唯一汇流点，也是装配入口等待点的
