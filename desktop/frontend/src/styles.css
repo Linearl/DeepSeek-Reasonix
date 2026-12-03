@@ -42761,6 +42761,13 @@ button.statusbar__mcp:focus-visible {
 .rc-maintable th.rc-col-when { width: 12%; }
 .rc-maintable td.rc-col-name { min-width: 0; }
 .rc-maintable tbody td { vertical-align: top; }
+/* tl1966: 数据行 hover 高亮——主表数据行（主线行/副本行/版本行，.rc-child
+   族）此前只有会话行/组行有 hover，行内操作（查看/合并/删除）密集时指针
+   所在行不可辨认。配方沿用本表既有 hover 族（rc-session 5%/rc-grouprow 12%
+   的 currentColor 半透明洗底，主题自适应零新色）；取 10% 是既有值且对全部
+   持久行底色（rc-row--group 4%/rc-detail__row--main 5%/rc-chain--recommended
+   8%）都有可见差——--hover-dim(8%) 与 recommended 行持久底撞车故不用。 */
+.rc-maintable .rc-child:hover > td { background: color-mix(in srgb, currentColor 10%, transparent); }
 .rc-session td { padding-top: 8px; }
 .rc-session:hover > td { background: color-mix(in srgb, currentColor 5%, transparent); }
 .rc-session > td { font-weight: 600; }
@@ -43077,7 +43084,12 @@ button.statusbar__mcp:focus-visible {
 .rc-pretable__head,
 .rc-pretable__row {
   display: grid;
-  grid-template-columns: 26px minmax(0, 1fr) 136px 78px minmax(0, auto) auto;
+  /* tl1966（表头与数据逐列对齐）：表头与每一行是各自独立的 grid 容器，对齐
+     只能靠「所有轨都是确定性宽度」保证——此前状态列 minmax(0,auto)/操作列
+     auto 按各自容器的内容取宽（表头窄词 vs 行内徽标/按钮），1fr 名称轨吸收
+     的剩余宽度随之漂移，把它之后的定宽轨（修改时间/大小）推到不同 x 位置
+     （用户红框的两列）。改成定值轨后表头与每行算出完全相同的轨宽。 */
+  grid-template-columns: 26px minmax(0, 1fr) 136px 78px 18% 240px;
   gap: 8px;
   align-items: baseline;
 }
@@ -43092,13 +43104,59 @@ button.statusbar__mcp:focus-visible {
 .rc-pretable__body > li {
   border-bottom: 1px solid color-mix(in srgb, currentColor 8%, transparent);
 }
+/* tl1966: pre-repair 数据行 hover 高亮——与主表数据行同一配方（currentColor
+   10% 洗底，主题自适应零新色），行内操作（查看/拼接登记/合并/删除）密集的
+   列表里指针行必须可辨认（用户实测痛点）。 */
+.rc-pretable__row:hover { background: color-mix(in srgb, currentColor 10%, transparent); }
 .rc-pretable__cell--when,
 .rc-pretable__cell--size { text-align: right; }
 .rc-pretable__cell--ops { text-align: right; }
 .rc-pretable__when,
 .rc-pretable__size { text-align: right; }
-.rc-pretable__ops { text-align: right; white-space: nowrap; }
+/* tl1966: 操作列改定宽轨（240px，见共享模板注）+ flex 换行右贴尾——四钮行
+   （查看/拼接登记/合并回主线/删除）在定宽轨内折两行，不再溢出挤到状态列。 */
+.rc-pretable__ops {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 4px 6px;
+  text-align: right;
+}
 .rc-pretable__badge { display: block; }
+/* tl1965: 按序合并执行队列——逐项状态（排队/合并中/已合并/已含全部/失败/
+   已跳过）。配色只复用既有主题 token（--ok/--danger，同 rc-pretable__badge
+   --mergeable/--blocked 的用法），不新增色值。 */
+.rc-pretable__queue { margin-top: 6px; }
+.rc-pretable__queue-list { list-style: none; margin: 4px 0 0; padding: 0; }
+.rc-pretable__queue-list > li {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  padding: 2px 0;
+  border-bottom: 1px solid color-mix(in srgb, currentColor 6%, transparent);
+}
+.rc-pretable__queue-index {
+  flex: 0 0 auto;
+  min-width: 1.5em;
+  text-align: right;
+  opacity: 0.6;
+  font-variant-numeric: tabular-nums;
+}
+.rc-pretable__queue-label {
+  flex: 1 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.rc-pretable__queue-state { flex: 0 0 auto; font-size: 0.88em; opacity: 0.75; }
+.rc-pretable__queue-state--pending { opacity: 0.55; }
+.rc-pretable__queue-state--merging { opacity: 1; font-weight: 600; }
+.rc-pretable__queue-state--merged { color: var(--ok, inherit); font-weight: 600; opacity: 1; }
+.rc-pretable__queue-state--covered { opacity: 0.75; }
+.rc-pretable__queue-state--failed { color: var(--danger, inherit); font-weight: 600; opacity: 1; }
+.rc-pretable__queue-state--skipped { opacity: 0.45; }
 /* tl1919: pre-repair 批量可合并性扫描——汇总条与三态行内徽章（仅复用既有主题
    token，不引入新色值，确保 color-ratchet / theme-token 门禁零新增）。 */
 .rc-pretable__summary {

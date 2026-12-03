@@ -5469,6 +5469,19 @@ export const en = {
   "settings.recoveryCopiesPreRepairMergeDone": "Grafted {n} messages back into the main line",
   "settings.recoveryCopiesPreRepairMergeNothing": "The main already contains everything in this backup — nothing to merge",
   "settings.recoveryCopiesPreRepairMergeFailed": "Merge failed",
+  // tl1965: multi-select "merge in order" — serially reuses the single-copy merge
+  // bridge (same graft core) oldest-first, then health-check + repair per owner.
+  "settings.recoveryCopiesPreRepairMergeOrdered": "Merge in order ({n})",
+  "settings.recoveryCopiesPreRepairMergeOrderedHint": "Merges the checked backups oldest-first, one by one — the old-to-new order is decided for you, no manual sorting; when all are done the owner session is health-checked and repaired if needed. The first failure stops the remaining backups.",
+  "settings.recoveryCopiesPreRepairMergeOrderedTitle": "Merge pre-repair backups back into the main line, in order",
+  "settings.recoveryCopiesPreRepairMergeOrderedLead": "Runs oldest to newest: each backup's unique history is grafted onto the main line (additive only, fully local) → after all merges, the owner is health-checked → repaired if needed.",
+  "settings.recoveryCopiesPreRepairMergeOrderedQueue": "Execution queue (old → new)",
+  "settings.recoveryCopiesPreRepairMergeOrderedProgress": "Merging in order {done}/{total}",
+  "settings.recoveryCopiesPreRepairMergeOrderedAborted": "Merge in order stopped: backup {index}/{total} failed",
+  "settings.recoveryCopiesPreRepairMergeOrderedDone": "Merge in order finished: {n} grafted · {merged} merged / {covered} already covered",
+  "settings.recoveryCopiesPreRepairQueuePending": "queued",
+  "settings.recoveryCopiesPreRepairQueueMerged": "merged",
+  "settings.recoveryCopiesPreRepairQueueSkipped": "skipped",
   // tl1919: pre-repair batch dry-run mergeability scan (same backend primitive as MergePreRepairBackup).
   "settings.recoveryCopiesPreRepairScanBtn": "Scan mergeability",
   "settings.recoveryCopiesPreRepairScanSelectedBtn": "Scan mergeability ({n})",
