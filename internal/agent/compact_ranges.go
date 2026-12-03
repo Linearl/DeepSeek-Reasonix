@@ -36,14 +36,34 @@ import (
 )
 
 // rangesDeltaTriggerTokens 是 ranges 小折的触发下限:自上次折叠(或基线摘要)
-// 以来的未折叠增量计费 token 达到窗口的 2%(下限 512)才发起一次。它同时是
-// 频次限制器(每增长这么多才折一次)和单次收益下限(折叠的收益 ≥ 增量的
-// 90%,远高于全量路径的 400 地板)。
+// 以来的未折叠增量计费 token 达到阈值才发起一次。它同时是频次限制器(每
+// 增长这么多才折一次)和单次收益下限(折叠的收益 ≥ 增量的 90%)。
+//
+// 20261203 用户拍板:阈值改为**可配置绝对步长**(ranges_fold_threshold_tokens,
+// 默认 50000,钳制 [20000,100000]=20K~100K),对齐 billion-context 的 50K
+// 恒定步长语义;废除旧窗口 2% 相对门限(max(512, window/50))——相对门限
+// 在小窗口过碎(256K 窗口仅 5.1K/段)、在大窗口过频(1M 窗口 20K/段,笔记
+// 碎片化,半窗前可攒 ~25 条,信息密度与固定开销都劣于 50K 步长)。
+// window 参数保留签名兼容,现仅用于非法配置时的回退参考。
 func rangesDeltaTriggerTokens(window int) int {
-	if window <= 0 {
-		return 512
+	const (
+		def = 50000
+		lo  = 20000
+		hi  = 100000
+	)
+	v := def
+	if cfg, err := config.LoadUserConfigReadOnly(); err == nil && cfg != nil {
+		if t := cfg.Agent.RangesFoldThresholdTokens; t > 0 {
+			v = t
+		}
 	}
-	return max(512, window/50)
+	if v < lo {
+		v = lo
+	}
+	if v > hi {
+		v = hi
+	}
+	return v
 }
 
 // rangesSegmentMaxTokens 封顶单次小折的输入(验收①的执行面:摘要输入

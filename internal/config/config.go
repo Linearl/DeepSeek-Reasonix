@@ -2309,6 +2309,11 @@ type AgentConfig struct {
 	// prefix cache — the whole-range compress tool's cooldown deliberately
 	// does not apply here (收益限+窗口替代冷却,约束①).
 	ExperimentalModelRangesCompact bool `toml:"experimental_model_ranges_compact"`
+	// 20261203 用户拍板: ranges 小折触发阈值可配置(绝对 token 步长,对齐
+	// billion-context 的 50K 恒定步长语义)。默认 50000,合法范围钳制在
+	// [20000, 100000](20K~100K);0/负=用默认。取代旧的窗口 2% 相对门限
+	// (max(512, window/50))——相对门限在小窗口过碎、大窗口过频。
+	RangesFoldThresholdTokens int `toml:"ranges_fold_threshold_tokens"`
 	// tl1787 续作 (实验档, 铁律 2 默认关): idle 期 pre-repair 分叉的后台
 	// 元信息拼接 (tl1674 阶段二定案) — events idle sweep tick 上挂独立
 	// pass: 判据通过的分叉把拼接点/段边界/校验值登记进 <stem>.splices.json
