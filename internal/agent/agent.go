@@ -645,6 +645,17 @@ type Agent struct {
 	// 不能每轮都走一次配置读取;缓存让改动在 ≤TTL 内生效(重启会话立即可见)。
 	rangesSwitchCached atomic.Bool
 	rangesSwitchUntil  atomic.Int64
+	// tl1957 veto 通道状态(rev4 口径;内存态,重启即复位——冷却本就是
+	// 会话内短期语义):
+	//   rangesVetoConsultPending:上轮已注入征询、模型尚未表态(下轮低于触发
+	//     线的检查若仍见段满阈值,即按「超时未表态视为拒绝」转冷却);
+	//   rangesVetoRefusedSeg:拒绝时的段大小(>0=冷却中),解除=段在其上再
+	//     涨满一个阈值(rev4:冷却按上下文长度计,替代按轮数);
+	//   rangesVetoRejections:累计拒绝次数(veto-rejected 打点的冷却计数)。
+	// 读写只发生在折叠事务内(compactionRunMu 持有)+原子量,并发安全同上。
+	rangesVetoConsultPending atomic.Bool
+	rangesVetoRefusedSeg     atomic.Int64
+	rangesVetoRejections     atomic.Int64
 	// tl1419: 模型驱动 ranges 折叠(model_ranges 触发源)在洪水闸滑动窗口
 	// 内的安装时刻表(UnixNano)。窗口参数与上限由配置活读
 	// (config.ModelRangesFoldWindowLive);并发安全由 compactionRunMu 承担
@@ -1761,9 +1772,9 @@ type Options struct {
 	RecentKeep             int
 	ArchiveDir             string
 	KeepPolicy             KeepPolicy
-	SessionPath          string // projection sidecar path; empty = memory only
-	CacheSessionIdentity string // optional stable cache routing identity when SessionPath is empty (e.g. "subagent:" + ref); never activates .context.json
-	WorkspaceID          string // prompt-cache lineage component
+	SessionPath            string // projection sidecar path; empty = memory only
+	CacheSessionIdentity   string // optional stable cache routing identity when SessionPath is empty (e.g. "subagent:" + ref); never activates .context.json
+	WorkspaceID            string // prompt-cache lineage component
 	StrictAlternatingRoles bool   // merge adjacent user turns for strict providers at request time
 
 	// Hooks fires PreToolUse / PostToolUse shell hooks around tool calls. nil
