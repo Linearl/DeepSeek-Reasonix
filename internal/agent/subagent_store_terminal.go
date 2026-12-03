@@ -18,6 +18,9 @@ func (s *SubagentStore) SaveOutcome(run *SubagentRun, outcome SubagentOutcome) e
 	if s == nil || run == nil || run.Ref == "" || s.parentDestroyed(run) {
 		return nil
 	}
+	if !s.isCurrentExecution(run) {
+		return fmt.Errorf("%w: subagent %q execution %q", ErrStaleSubagentExecution, run.Ref, run.ExecutionID)
+	}
 	if run.terminalPersisted {
 		if terminalOutcomeAlreadyRecorded(run.Meta, outcome) {
 			return nil
@@ -33,6 +36,9 @@ func (s *SubagentStore) SaveOutcome(run *SubagentRun, outcome SubagentOutcome) e
 		sessionErr = run.Session.Save(s.sessionPath(run.Ref))
 	}
 	meta := run.Meta
+	if run.ExecutionID != "" {
+		meta.ExecutionID = run.ExecutionID
+	}
 	switch outcome.Status {
 	case SubagentOutcomeCompleted:
 		meta.Status = SubagentCompleted
@@ -77,4 +83,11 @@ func runRef(run *SubagentRun) string {
 		return ""
 	}
 	return run.Ref
+}
+
+func runExecutionID(run *SubagentRun) string {
+	if run == nil {
+		return ""
+	}
+	return run.ExecutionID
 }

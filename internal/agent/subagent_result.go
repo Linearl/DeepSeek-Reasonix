@@ -125,7 +125,7 @@ func (s *SubagentStore) ReadFinalAnswer(ref, parentSession, workspaceRoot string
 	if parentSession == "" {
 		return "", "", fmt.Errorf("subagent result parent session is required")
 	}
-	release, err := s.lock(ref)
+	release, err := s.lock(ref, "read")
 	if err != nil {
 		return "", "", err
 	}

@@ -188,7 +188,7 @@ type TaskTool struct {
 	// never register here: their cancel channel is the jobs manager (Kill →
 	// jobCtx), the same run-level ctx-cancel shape.
 	fgRunsMu sync.Mutex
-	fgRuns   map[string]context.CancelFunc
+	fgRuns   map[string]foregroundRunEntry
 
 	// mutationObserver is shared with spawned sub-agents for checkpoint capture.
 	mutationObserver *checkpoint.MutationObserver
@@ -325,34 +325,48 @@ func (t *TaskTool) Scheduler() *SubagentScheduler {
 	return t.scheduler
 }
 
+type foregroundRunEntry struct {
+	executionID string
+	cancel      context.CancelFunc
+}
+
 // registerForegroundRun arms the per-ref cancel for one foreground sub-agent
 // run (tl1209). Empty refs (ephemeral runs) are not addressable and stay
-// unregistered; a ref re-entry overwrites the previous cancel, which matches
-// the store's per-ref lease (a ref cannot run twice concurrently).
-func (t *TaskTool) registerForegroundRun(ref string, cancel context.CancelFunc) {
+// unregistered; executionID isolates generations (tl1950) so a stale
+// unregister or cancel request can never disturb a newer run of the same ref.
+func (t *TaskTool) registerForegroundRun(ref, executionID string, cancel context.CancelFunc) {
 	if t == nil || ref == "" || cancel == nil {
 		return
 	}
 	t.fgRunsMu.Lock()
 	if t.fgRuns == nil {
-		t.fgRuns = make(map[string]context.CancelFunc)
+		t.fgRuns = make(map[string]foregroundRunEntry)
 	}
-	t.fgRuns[ref] = cancel
+	t.fgRuns[ref] = foregroundRunEntry{
+		executionID: strings.TrimSpace(executionID),
+		cancel:      cancel,
+	}
 	t.fgRunsMu.Unlock()
 }
 
-// unregisterForegroundRun disarms the per-ref cancel and releases the derived
-// context. Idempotent: double calls (explicit + defer) stay safe via the map.
-func (t *TaskTool) unregisterForegroundRun(ref string) {
+// unregisterForegroundRun disarms the per-ref cancel when it still belongs to
+// executionID (empty executionID matches unconditionally for legacy callers)
+// and releases the derived context. If a newer execution already replaced the
+// entry, the newer entry is left untouched.
+func (t *TaskTool) unregisterForegroundRun(ref, executionID string) {
 	if t == nil || ref == "" {
 		return
 	}
+	executionID = strings.TrimSpace(executionID)
 	t.fgRunsMu.Lock()
-	cancel, ok := t.fgRuns[ref]
-	delete(t.fgRuns, ref)
+	entry, ok := t.fgRuns[ref]
+	matched := ok && (executionID == "" || entry.executionID == "" || entry.executionID == executionID)
+	if matched {
+		delete(t.fgRuns, ref)
+	}
 	t.fgRunsMu.Unlock()
-	if ok {
-		cancel()
+	if matched && entry.cancel != nil {
+		entry.cancel()
 	}
 }
 
@@ -364,17 +378,29 @@ func (t *TaskTool) unregisterForegroundRun(ref string) {
 // through the jobs manager, which is the existing async terminate channel.
 // Reports whether a live foreground run was armed for the ref.
 func (t *TaskTool) CancelSubagentRun(ref string) bool {
+	return t.CancelSubagentRunExecution(ref, "")
+}
+
+// CancelSubagentRunExecution cancels one running foreground sub-agent only if
+// its active generation matches expectedExecutionID (when non-empty). A stale
+// cancel request from an earlier round returns false without touching the
+// newer running generation (tl1950).
+func (t *TaskTool) CancelSubagentRunExecution(ref, expectedExecutionID string) bool {
 	ref = strings.TrimSpace(ref)
+	expectedExecutionID = strings.TrimSpace(expectedExecutionID)
 	if t == nil || ref == "" {
 		return false
 	}
 	t.fgRunsMu.Lock()
-	cancel, ok := t.fgRuns[ref]
+	entry, ok := t.fgRuns[ref]
 	t.fgRunsMu.Unlock()
 	if !ok {
 		return false
 	}
-	cancel()
+	if expectedExecutionID != "" && entry.executionID != "" && entry.executionID != expectedExecutionID {
+		return false
+	}
+	entry.cancel()
 	return true
 }
 
@@ -967,8 +993,11 @@ func (t *TaskTool) RunProfileSpec(ctx context.Context, spec ProfileExecSpec) (re
 	if run.Ref != "" {
 		var runCancel context.CancelFunc
 		runCtx, runCancel = context.WithCancel(ctx)
-		t.registerForegroundRun(run.Ref, runCancel)
-		defer t.unregisterForegroundRun(run.Ref)
+		t.registerForegroundRun(run.Ref, run.ExecutionID, runCancel)
+		defer func() {
+			t.unregisterForegroundRun(run.Ref, run.ExecutionID)
+			runCancel()
+		}()
 	}
 	answer, err := runSession(runCtx, trk.wrap(), false)
 	if err != nil {
@@ -1033,10 +1062,15 @@ func (t *TaskTool) runBackgroundProfileSpec(ctx context.Context, spec ProfileExe
 	backgroundEvidence := evidence.NewLedger()
 	slotReq := acquireReq
 	trk.queued()
-	// tl1387 二轮: stamp the dispatch call id — nested_sink re-parents the
-	// child's live tool events under it, and the desktop dock projects the
-	// background child's work process by looking them up through the job view.
-	job := jm.StartForSessionDetailCall(jobs.SessionFromContext(ctx), "task", label, "", parentID, func(jobCtx context.Context, _ io.Writer) (result string, err error) {
+	// tl1387 二轮 / tl1950: stamp the dispatch call id, subagent ref, and
+	// execution id onto the background job so the dock projects live work
+	// processes and merges woken runs accurately by ref across generations.
+	job := jm.StartForSessionWithMeta(jobs.SessionFromContext(ctx), "task", label, jobs.StartMeta{
+		ParentToolCallID:   parentID,
+		SubagentRef:        runRef(run),
+		ExecutionID:        runExecutionID(run),
+		SuppressParentWake: spec.Sched.SuppressParentWake,
+	}, func(jobCtx context.Context, _ io.Writer) (result string, err error) {
 		if writerRegistered {
 			defer mutationObserver.UnregisterWriter(recoveryTaskID)
 		}

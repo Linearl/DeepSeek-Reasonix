@@ -855,6 +855,13 @@ type SubagentRunCanceler interface {
 	CancelSubagentRun(ref string) bool
 }
 
+// SubagentExecutionCanceler extends SubagentRunCanceler with executionId
+// generational matching so stale cancel requests cannot kill a newer run
+// (tl1950).
+type SubagentExecutionCanceler interface {
+	CancelSubagentRunExecution(ref, expectedExecutionID string) bool
+}
+
 // CancelSubagentRun cancels one running foreground (synchronous) sub-agent by
 // transcript ref (tl1209): it reaches the task/read-only-task dispatch tool
 // through the agent's current registry — the same registry a hot rebuild
@@ -862,12 +869,24 @@ type SubagentRunCanceler interface {
 // actually executing, with no static reference to go stale. Background
 // children cancel through the jobs manager instead and are untouched.
 func (a *Agent) CancelSubagentRun(ref string) bool {
+	return a.CancelSubagentRunExecution(ref, "")
+}
+
+// CancelSubagentRunExecution cancels one running foreground sub-agent only if
+// its active generation matches expectedExecutionID (when non-empty).
+func (a *Agent) CancelSubagentRunExecution(ref, expectedExecutionID string) bool {
 	if a == nil || a.svc.tools == nil {
 		return false
 	}
 	for _, name := range []string{tool.HostTask, tool.HostReadOnlyTask} {
 		tl, ok := a.svc.tools.Get(name)
 		if !ok {
+			continue
+		}
+		if expectedExecutionID != "" {
+			if canceler, ok := tl.(SubagentExecutionCanceler); ok && canceler.CancelSubagentRunExecution(ref, expectedExecutionID) {
+				return true
+			}
 			continue
 		}
 		if canceler, ok := tl.(SubagentRunCanceler); ok && canceler.CancelSubagentRun(ref) {

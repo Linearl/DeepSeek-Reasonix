@@ -18,7 +18,7 @@ func TestCancelSubagentRunCancelsRegisteredRun(t *testing.T) {
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
 
-	tool.registerForegroundRun("sa_reg", cancel)
+	tool.registerForegroundRun("sa_reg", "exec_1", cancel)
 	if !tool.CancelSubagentRun("sa_reg") {
 		t.Fatal("CancelSubagentRun = false, want true for a registered running ref")
 	}
@@ -52,8 +52,8 @@ func TestUnregisterForegroundRunReleasesAndDisarms(t *testing.T) {
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
 
-	tool.registerForegroundRun("sa_arm", cancel)
-	tool.unregisterForegroundRun("sa_arm")
+	tool.registerForegroundRun("sa_arm", "exec_1", cancel)
+	tool.unregisterForegroundRun("sa_arm", "exec_1")
 	if ctx.Err() == nil {
 		t.Fatal("unregister must release the derived context (context leak guard)")
 	}
@@ -61,7 +61,7 @@ func TestUnregisterForegroundRunReleasesAndDisarms(t *testing.T) {
 		t.Fatal("CancelSubagentRun = true after unregister, want false")
 	}
 	// Double unregister is the explicit+defer shape: must stay safe.
-	tool.unregisterForegroundRun("sa_arm")
+	tool.unregisterForegroundRun("sa_arm", "exec_1")
 }
 
 func TestSubagentMetaCarriesDispatchDescription(t *testing.T) {

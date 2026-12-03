@@ -61,6 +61,11 @@ type SubagentArtifactView struct {
 	// capsule shows it as an undelivered badge; delivery happens on the next
 	// tool-round gap (running) or the next continue_from (parked).
 	PendingMail int `json:"pendingMail"`
+	// ExecutionID and Round (tl1950) expose the latest run generation and round
+	// count so the frontend directory can display round counts and correlate
+	// woken runs cleanly.
+	ExecutionID string `json:"executionId,omitempty"`
+	Round       int    `json:"round,omitempty"`
 }
 
 // ListSubagentsByParent lists the persisted sub-agent artifacts owned by the
@@ -113,6 +118,8 @@ func (a *App) ListSubagentsByParent(sessionPath string) ([]SubagentArtifactView,
 			ParentToolCallID: artifact.Meta.ParentToolCallID,
 			HasTranscript:    statErr == nil,
 			PendingMail:      mailHub.PendingCount(artifact.Ref),
+			ExecutionID:      artifact.Meta.ExecutionID,
+			Round:            artifact.Meta.Round,
 		})
 	}
 	return out, nil

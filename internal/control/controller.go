@@ -7449,6 +7449,15 @@ func (c *Controller) CancelSubagent(ref string) bool {
 	return c.executor.CancelSubagentRun(ref)
 }
 
+// CancelSubagentExecution cancels one running foreground sub-agent only if its
+// active generation matches expectedExecutionID (when non-empty).
+func (c *Controller) CancelSubagentExecution(ref, expectedExecutionID string) bool {
+	if c == nil || c.executor == nil {
+		return false
+	}
+	return c.executor.CancelSubagentRunExecution(ref, expectedExecutionID)
+}
+
 // WorkspaceLeaseState reports the process-local held and waiting lease scope.
 // Canonical keys are used only for matching another local controller and are
 // never copied into user-facing payloads.

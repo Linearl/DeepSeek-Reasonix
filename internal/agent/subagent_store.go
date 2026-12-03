@@ -70,11 +70,21 @@ type SubagentMeta struct {
 	// Round counts how many execution rounds this subagent ref has started (1 on
 	// fresh dispatch, incremented on each continuation/wake).
 	Round int `json:"round,omitempty"`
+	// ExecutionID uniquely identifies the active or most recent execution
+	// generation for this ref (tl1950). Delayed terminal writes, autosaves, and
+	// cancel requests from an older generation check this ID so they cannot
+	// clobber or kill a newly woken execution.
+	ExecutionID string `json:"executionId,omitempty"`
 	// Capsule records what context this run was given; CapsuleHash is its
 	// stable identity for comparing two runs.
 	Capsule     ContextCapsule `json:"capsule"`
 	CapsuleHash string         `json:"capsuleHash"`
 }
+
+// ErrStaleSubagentExecution is returned when a delayed status/outcome write
+// arrives for an execution generation that has already been superseded by a
+// newer run of the same subagent ref.
+var ErrStaleSubagentExecution = errors.New("subagent execution has been superseded by a newer run")
 
 // subagentMetaDecodeError distinguishes malformed metadata content from file
 // I/O failures. Cleanup may safely skip one undecodable record, but storage
@@ -122,10 +132,11 @@ type SubagentSpec struct {
 
 // SubagentRun is a prepared transcript run. Call Release exactly once.
 type SubagentRun struct {
-	Ref        string
-	Session    *Session
-	Meta       SubagentMeta
-	ForkedFrom string
+	Ref         string
+	ExecutionID string
+	Session     *Session
+	Meta        SubagentMeta
+	ForkedFrom  string
 
 	store             *SubagentStore
 	release           func()
@@ -170,14 +181,52 @@ type SubagentStore struct {
 	cleanupBeforeReread func(parentSession, ref string)
 
 	mu     sync.Mutex
-	locked map[string]bool
+	locked map[string]string // ref -> active executionID
 }
 
 func NewSubagentStore(dir string) *SubagentStore {
 	if strings.TrimSpace(dir) == "" {
 		return nil
 	}
-	return &SubagentStore{dir: dir, locked: map[string]bool{}}
+	return &SubagentStore{dir: dir, locked: map[string]string{}}
+}
+
+// IsLocked reports whether ref currently has an active in-process run or
+// terminal cleanup holding the per-ref lease.
+func (s *SubagentStore) IsLocked(ref string) bool {
+	if s == nil {
+		return false
+	}
+	ref = strings.TrimSpace(ref)
+	if ref == "" {
+		return false
+	}
+	s.mu.Lock()
+	_, ok := s.locked[ref]
+	s.mu.Unlock()
+	return ok
+}
+
+// isCurrentExecution reports whether run is still the authoritative execution
+// generation for run.Ref. A delayed callback from an older generation (either
+// superseded by an in-memory lock holder or by a newer ExecutionID already
+// persisted on disk) returns false so it cannot clobber the newer run.
+func (s *SubagentStore) isCurrentExecution(run *SubagentRun) bool {
+	if s == nil || run == nil || run.Ref == "" || run.ExecutionID == "" {
+		return true
+	}
+	s.mu.Lock()
+	active, locked := s.locked[run.Ref]
+	s.mu.Unlock()
+	if locked && active != "" && active != run.ExecutionID {
+		return false
+	}
+	if diskMeta, err := s.LoadMeta(run.Ref); err == nil {
+		if diskMeta.ExecutionID != "" && diskMeta.ExecutionID != run.ExecutionID {
+			return false
+		}
+	}
+	return true
 }
 
 // WithDestroyedChecker makes saves for destroyed parent sessions no-op. This is
@@ -518,12 +567,17 @@ func (s *SubagentStore) PrepareFresh(spec SubagentSpec) (*SubagentRun, error) {
 	if err != nil {
 		return nil, err
 	}
-	release, err := s.lock(ref)
+	execID, err := newExecutionID()
+	if err != nil {
+		return nil, err
+	}
+	release, err := s.lock(ref, execID)
 	if err != nil {
 		return nil, err
 	}
 	now := time.Now().UTC()
 	meta := metaFromSpec(ref, SubagentRunning, now, now, spec)
+	meta.ExecutionID = execID
 	// tl1435: persist the running meta at dispatch, not only at the terminal
 	// save. The right-dock subagent panel and the capsule read the persisted
 	// directory (ListSubagentsByParent) as their ended source; a child whose
@@ -547,7 +601,7 @@ func (s *SubagentStore) PrepareFresh(spec SubagentSpec) (*SubagentRun, error) {
 			return nil, fmt.Errorf("mark new subagent %q running: %w", ref, err)
 		}
 	}
-	return &SubagentRun{Ref: ref, Session: NewSession(spec.SystemPrompt), Meta: meta, store: s, release: release}, nil
+	return &SubagentRun{Ref: ref, ExecutionID: execID, Session: NewSession(spec.SystemPrompt), Meta: meta, store: s, release: release}, nil
 }
 
 func (s *SubagentStore) PrepareContinue(ref string, spec SubagentSpec) (*SubagentRun, error) {
@@ -561,7 +615,11 @@ func (s *SubagentStore) PrepareContinue(ref string, spec SubagentSpec) (*Subagen
 	if ref == "" {
 		return nil, fmt.Errorf("continue_from requires a subagent reference")
 	}
-	release, err := s.lock(ref)
+	execID, err := newExecutionID()
+	if err != nil {
+		return nil, err
+	}
+	release, err := s.lock(ref, execID)
 	if err != nil {
 		return nil, err
 	}
@@ -598,11 +656,12 @@ func (s *SubagentStore) PrepareContinue(ref string, spec SubagentSpec) (*Subagen
 	// transcript is visible as active and stale cleanup cannot mark it
 	// interrupted while the continuation is executing.
 	meta = refreshMetaForContinue(meta, spec, time.Now().UTC())
+	meta.ExecutionID = execID
 	if err := s.saveMeta(meta); err != nil {
 		release()
 		return nil, fmt.Errorf("mark resumed subagent %q running: %w", ref, err)
 	}
-	return &SubagentRun{Ref: ref, Session: sess, Meta: meta, store: s, release: release}, nil
+	return &SubagentRun{Ref: ref, ExecutionID: execID, Session: sess, Meta: meta, store: s, release: release}, nil
 }
 
 func (s *SubagentStore) PrepareLegacyForkFrom(ref string, spec SubagentSpec) (*SubagentRun, error) {
@@ -616,7 +675,11 @@ func (s *SubagentStore) PrepareLegacyForkFrom(ref string, spec SubagentSpec) (*S
 	if ref == "" {
 		return nil, fmt.Errorf("fork_from requires a subagent reference")
 	}
-	release, err := s.lock(ref)
+	probeExecID, err := newExecutionID()
+	if err != nil {
+		return nil, err
+	}
+	release, err := s.lock(ref, probeExecID)
 	if err != nil {
 		return nil, err
 	}
@@ -784,7 +847,11 @@ func (s *SubagentStore) prepareFork(ref string, spec SubagentSpec) (*SubagentRun
 	if sourceRef == "" {
 		return nil, fmt.Errorf("subagent copy requires a source reference")
 	}
-	sourceRelease, err := s.lock(sourceRef)
+	sourceExecID, err := newExecutionID()
+	if err != nil {
+		return nil, err
+	}
+	sourceRelease, err := s.lock(sourceRef, sourceExecID)
 	if err != nil {
 		return nil, err
 	}
@@ -819,14 +886,19 @@ func (s *SubagentStore) prepareFork(ref string, spec SubagentSpec) (*SubagentRun
 	if err != nil {
 		return nil, err
 	}
-	newRelease, err := s.lock(newRef)
+	newExecID, err := newExecutionID()
+	if err != nil {
+		return nil, err
+	}
+	newRelease, err := s.lock(newRef, newExecID)
 	if err != nil {
 		return nil, err
 	}
 	now := time.Now().UTC()
 	newMeta := metaFromSpec(newRef, SubagentRunning, now, now, spec)
 	newMeta.ForkedFrom = sourceRef
-	return &SubagentRun{Ref: newRef, Session: sess, Meta: newMeta, ForkedFrom: sourceRef, store: s, release: newRelease}, nil
+	newMeta.ExecutionID = newExecID
+	return &SubagentRun{Ref: newRef, ExecutionID: newExecID, Session: sess, Meta: newMeta, ForkedFrom: sourceRef, store: s, release: newRelease}, nil
 }
 
 func (s *SubagentStore) MarkRunning(run *SubagentRun) error {
@@ -836,8 +908,14 @@ func (s *SubagentStore) MarkRunning(run *SubagentRun) error {
 	if s.parentDestroyed(run) {
 		return nil
 	}
+	if !s.isCurrentExecution(run) {
+		return fmt.Errorf("%w: subagent %q execution %q", ErrStaleSubagentExecution, run.Ref, run.ExecutionID)
+	}
 	meta := run.Meta
 	meta.Status = SubagentRunning
+	if run.ExecutionID != "" {
+		meta.ExecutionID = run.ExecutionID
+	}
 	meta.UpdatedAt = time.Now().UTC()
 	return s.saveMeta(meta)
 }
@@ -1015,21 +1093,31 @@ func (s *SubagentStore) isAncestorSession(ancestor, current string) (bool, error
 	return false, nil
 }
 
-func (s *SubagentStore) lock(ref string) (func(), error) {
+func (s *SubagentStore) lock(ref, execID string) (func(), error) {
 	if !validSubagentRef(ref) {
 		return nil, fmt.Errorf("invalid subagent reference %q", ref)
 	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	if s.locked[ref] {
+	if _, held := s.locked[ref]; held {
 		return nil, fmt.Errorf("subagent reference %q is already running; retry after it finishes", ref)
 	}
-	s.locked[ref] = true
+	s.locked[ref] = execID
 	return func() {
 		s.mu.Lock()
-		delete(s.locked, ref)
+		if cur, ok := s.locked[ref]; ok && (execID == "" || cur == execID) {
+			delete(s.locked, ref)
+		}
 		s.mu.Unlock()
 	}, nil
+}
+
+func newExecutionID() (string, error) {
+	var b [12]byte
+	if _, err := rand.Read(b[:]); err != nil {
+		return "", err
+	}
+	return "exec_" + hex.EncodeToString(b[:]), nil
 }
 
 func (s *SubagentStore) newRef() (string, error) {

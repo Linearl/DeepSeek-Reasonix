@@ -25,18 +25,38 @@ func (m *Manager) StartForSessionDetail(parentSession, kind, label, detail strin
 	return m.StartForSessionDetailCall(parentSession, kind, label, detail, "", run)
 }
 
+// StartMeta carries optional per-job linkage stamped once at start (tl1033,
+// tl1387, tl1950). Zero value matches StartForSession.
+type StartMeta struct {
+	Detail             string
+	ParentToolCallID   string
+	SubagentRef        string
+	ExecutionID        string
+	SuppressParentWake bool
+}
+
 // StartForSessionDetailCall is StartForSessionDetail plus the dispatching
 // tool call id (tl1387 二轮). The task/fleet tools pass parentID so the
 // desktop can project the background child's live work-process stream
 // (nested_sink re-parents tool events under it); bash jobs keep it empty.
 func (m *Manager) StartForSessionDetailCall(parentSession, kind, label, detail, parentToolCallID string, run func(ctx context.Context, out io.Writer) (string, error)) *Job {
+	return m.StartForSessionWithMeta(parentSession, kind, label, StartMeta{
+		Detail:           detail,
+		ParentToolCallID: parentToolCallID,
+	}, run)
+}
+
+// StartForSessionWithMeta launches a session-scoped background job with full
+// linkage metadata (detail, dispatch call id, subagent ref, execution id, and
+// optional parent-wake suppression).
+func (m *Manager) StartForSessionWithMeta(parentSession, kind, label string, meta StartMeta, run func(ctx context.Context, out io.Writer) (string, error)) *Job {
 	parentSession = strings.TrimSpace(parentSession)
 	kind = strings.TrimSpace(kind)
 	if err := validatePathSegment(parentSession, "parentSession"); err != nil {
-		return m.startInvalid(parentSession, kind, label, detail, err)
+		return m.startInvalid(parentSession, kind, label, meta.Detail, err)
 	}
 	if err := validatePathSegment(kind, "kind"); err != nil {
-		return m.startInvalid(parentSession, kind, label, detail, err)
+		return m.startInvalid(parentSession, kind, label, meta.Detail, err)
 	}
 	m.mu.Lock()
 	m.seq++
@@ -45,13 +65,16 @@ func (m *Manager) StartForSessionDetailCall(parentSession, kind, label, detail, 
 	startedAt := nowMs()
 	logPath, metaPath, file, artifactErr := m.openArtifactLocked(parentSession, id)
 	j := &Job{
-		ID:               id,
-		Kind:             kind,
-		Label:            label,
-		Detail:           strings.TrimSpace(detail),
-		SessionID:        parentSession,
-		parentToolCallID: strings.TrimSpace(parentToolCallID),
-		status:           Running,
+		ID:                 id,
+		Kind:               kind,
+		Label:              label,
+		Detail:             strings.TrimSpace(meta.Detail),
+		SessionID:          parentSession,
+		parentToolCallID:   strings.TrimSpace(meta.ParentToolCallID),
+		subagentRef:        strings.TrimSpace(meta.SubagentRef),
+		executionID:        strings.TrimSpace(meta.ExecutionID),
+		suppressParentWake: meta.SuppressParentWake,
+		status:             Running,
 		startedAt:        startedAt,
 		activityAt:       startedAt,
 		cancel:           cancel,

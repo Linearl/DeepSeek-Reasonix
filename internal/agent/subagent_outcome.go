@@ -224,7 +224,7 @@ func emitSubagentLifecycle(sink event.Sink, phase, parentToolCallID, skillName, 
 		return
 	}
 	info := event.SubagentLifecycleInfo{
-		Phase: phase, Ref: run.Ref, ParentToolCallID: parentToolCallID,
+		Phase: phase, Ref: run.Ref, ExecutionID: run.ExecutionID, ParentToolCallID: parentToolCallID,
 		Skill: skillName, Model: model, Effort: effort, Background: background,
 		// tl1209: the dispatch description rides the run's own sidecar meta, so
 		// every emit site (task, fleet, boot-wired skills) carries it without a
