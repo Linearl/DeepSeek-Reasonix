@@ -483,17 +483,6 @@ func (a *Agent) LoadProjectionSidecar(sessionPath string) {
 		tr.record("rebuild_kick", sessionLoadNow().Sub(kickStart))
 		return
 	}
-	// tl1899 (方案 Z): seed the live-compact pointer table BEFORE any
-	// validation/drop branch. The table describes canonical content — every
-	// drop reason below (lineage key, missing hash, hash_mismatch) invalidates
-	// the projection BODY, not the cut accounting — and the 方案 Z core
-	// assertion (a post-drop rebuild folds from pre-stripped input) needs the
-	// table alive exactly on those paths. Entry correctness is content-hash
-	// verified lazily at strip time, so a stale surviving entry can never
-	// strip the wrong bytes.
-	if st.LiveCompact != nil {
-		a.sess.liveCompactTable.Store(st.LiveCompact)
-	}
 	// tl1785 伴生修复: restore the process-local transcript version trail from
 	// the sidecar's monotonic record BEFORE any validation branch, so every
 	// outcome (restored, dropped, kept-stale) keeps saving a monotonic

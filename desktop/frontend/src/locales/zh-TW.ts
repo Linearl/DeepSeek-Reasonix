@@ -5389,11 +5389,6 @@ export const zhTW: Record<DictKey, string> = {
   "settings.modelRangesCompact.on": "開",
   "settings.modelRangesCompact.off": "關",
   "settings.modelRangesCompact.windowMax": "視窗內摺疊次數上限",
-  // tl1899：輪末本地切割（邊做邊壓，未穩定檔）。
-  "settings.liveCompact": "輪末本地壓縮（live compact 指針化）",
-  "settings.liveCompactHint": "每個 agent 輪次收尾時，把摺疊地板（最新摘要卡片）與保留尾（最近 3 個用戶輪）之間的超大工具結果在投影層替換為指針佔位文本——canonical 與渲染零改動，無模型調用零費用。單刀上限 32K token；估算視圖達窗口 90% 時停切交官方壓縮；官方摘要後 1 回合內不切。未穩定檔：輪末切割會從切點起重寫投影前綴（provider 緩存從切點失效）。",
-  "settings.liveCompact.on": "開",
-  "settings.liveCompact.off": "關",
   // tl1787 續作：pre-repair 分叉後設元資訊拼接（events idle sweep 獨立 pass；
   // 拼接判據/檔案袋登記/校驗值重算全在元資訊層，投影零改動零額度）。
   "settings.prepairAutosplice": "備份分叉自癒拼接（後設元資訊）",

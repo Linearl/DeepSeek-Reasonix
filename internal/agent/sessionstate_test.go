@@ -56,10 +56,6 @@ var sessionReset = map[string]bool{
 	// tl1586: same ownership as the tail view — the bounded stale-serving
 	// splice cache belongs to the replaced lineage's stale episode.
 	"staleSplice": true,
-	// tl1899: the live-compact pointer table belongs to the replaced
-	// conversation (canonical indexes/hashes point into the old canonical);
-	// reset clears it and the sidecar reload re-seeds it.
-	"liveCompactTable": true,
 }
 
 // sessionCarryOver names the fields reset deliberately leaves alone, each with

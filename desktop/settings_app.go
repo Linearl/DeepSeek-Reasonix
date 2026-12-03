@@ -512,8 +512,6 @@ type SettingsView struct {
 	// tl1787 件⑤/A: tl1397/tl1419 ranges 主动局部压缩族的设置面读数（此前只有
 	// config 键与 Go 渲染表登记，无 desktop 快照字段=设置页无处读值）。
 	ExperimentalRangesCompact bool `json:"experimentalRangesCompact"`
-	// tl1899: 轮末本地切割开关读数（实验档默认关）。
-	ExperimentalLiveCompact bool `json:"experimentalLiveCompact"`
 	// tl1787 续作: pre-repair 分叉后台元信息拼接开关读数（实验档默认关）。
 	ExperimentalPrepairAutosplice  bool `json:"experimentalPrepairAutosplice"`
 	ExperimentalModelRangesCompact bool `json:"experimentalModelRangesCompact"`
@@ -931,8 +929,6 @@ type DesktopStartupSettingsView struct {
 	ExperimentalQuickCommands      bool `json:"experimentalQuickCommands"`
 	// tl1787 件⑤/A: ranges 主动局部压缩族读数（与上一个 struct 同字段集）。
 	ExperimentalRangesCompact bool `json:"experimentalRangesCompact"`
-	// tl1899: 轮末本地切割开关读数（实验档默认关）。
-	ExperimentalLiveCompact bool `json:"experimentalLiveCompact"`
 	// tl1787 续作: pre-repair 分叉后台元信息拼接开关读数（实验档默认关）。
 	ExperimentalPrepairAutosplice  bool `json:"experimentalPrepairAutosplice"`
 	ExperimentalModelRangesCompact bool `json:"experimentalModelRangesCompact"`
@@ -1816,8 +1812,6 @@ func (a *App) DesktopStartupSettings() (view DesktopStartupSettingsView) {
 		// tl1787 件⑤/A: ranges 主动局部压缩族读数（tl1397 迭代一开关 +
 		// tl1419 模型驱动开关 + 滑动窗口两家族子键；0=内置默认）。
 		view.ExperimentalRangesCompact = cfg.Agent.ExperimentalRangesCompact
-		// tl1899: 轮末本地切割开关读数。
-		view.ExperimentalLiveCompact = cfg.Agent.ExperimentalLiveCompact
 		view.ExperimentalPrepairAutosplice = cfg.Agent.ExperimentalPrepairAutosplice
 		view.ExperimentalModelRangesCompact = cfg.Agent.ExperimentalModelRangesCompact
 		view.ModelRangesFoldWindowMinutes = cfg.Agent.ModelRangesFoldWindowMinutes
@@ -2128,7 +2122,6 @@ func (a *App) Settings() SettingsView {
 		ExperimentalQuickCommands:      cfg.Desktop.ExperimentalQuickCommands,
 		// tl1787 件⑤/A: ranges 主动局部压缩族读数（与 view 装配点同字段集）。
 		ExperimentalRangesCompact:      cfg.Agent.ExperimentalRangesCompact,
-		ExperimentalLiveCompact:        cfg.Agent.ExperimentalLiveCompact,
 		ExperimentalPrepairAutosplice:  cfg.Agent.ExperimentalPrepairAutosplice,
 		ExperimentalModelRangesCompact: cfg.Agent.ExperimentalModelRangesCompact,
 		ModelRangesFoldWindowMinutes:   cfg.Agent.ModelRangesFoldWindowMinutes,

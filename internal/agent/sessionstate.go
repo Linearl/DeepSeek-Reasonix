@@ -80,19 +80,6 @@ type sessionRuntime struct {
 	staleRebuildArmed atomic.Bool
 	compaction        compactionProgress
 	compactionState   CompactionState
-	// liveCompactTable (tl1899, 方案 Z) is the in-memory authoritative copy of
-	// the live-compact pointer table. It intentionally does NOT live inside
-	// compactionState: invalidateProjection/resetCompactionState zero the
-	// projection body but must leave the cut accounting intact — the table
-	// describes canonical content the lane never edits, and the 方案 Z core
-	// assertion (a rebuild's fold input is pre-stripped through the table)
-	// depends on surviving exactly those invalidations. Writers (cut lane,
-	// sidecar load, lineage reset) store fresh copies; readers (summary
-	// request strip, commit carry) load — atomic.Pointer, no extra lock (the
-	// heavy writers already serialize on compactionRunMu). Seeded at sidecar
-	// load; cleared on conversation lineage change (canonical indexes/hashes
-	// belong to the replaced lineage).
-	liveCompactTable atomic.Pointer[LiveCompactTable]
 	// 任务 1021: a compression SESSION spans every back-to-back pass of one
 	// over-threshold episode — the pressure ladder can run several summaries
 	// (foldContext's maxSummaries, plus follow-up Prepare rounds) and only the
@@ -191,11 +178,6 @@ func (r *sessionRuntime) reset(s *Session) {
 	// tl1586: same ownership as the tail view — the bounded stale-serving
 	// splice belongs to the replaced lineage's stale episode.
 	r.staleSplice = staleSpliceState{}
-	// tl1899: the live-compact pointer table belongs to the replaced
-	// conversation — its canonical indexes and content hashes point into the
-	// OLD canonical; a new lineage starts with no cut accounting (sidecar
-	// reload re-seeds it for the new conversation when one was persisted).
-	r.liveCompactTable.Store(nil)
 }
 
 // clearReasoningReplayStrongProjection drops the process-local repair overlay.

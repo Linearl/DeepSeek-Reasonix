@@ -2407,8 +2407,6 @@ export interface AppBindings extends ToolRecoveryBindings, ModelSettingsBindings
   SetExperimentalModelRangesCompact(enabled: boolean): Promise<void>;
   SetModelRangesFoldWindowMinutes(minutes: number): Promise<void>;
   SetModelRangesFoldWindowMax(maxFolds: number): Promise<void>;
-  // tl1899: 轮末本地切割开关（默认关）。
-  SetExperimentalLiveCompact(enabled: boolean): Promise<void>;
   // tl1787 续作: pre-repair 分叉后台元信息拼接开关（events idle sweep 独立
   // pass；默认关）。
   SetExperimentalPrepairAutosplice(enabled: boolean): Promise<void>;
@@ -7669,7 +7667,6 @@ function makeMockApp(): AppBindings {
     async SetExperimentalModelRangesCompact() {},
     async SetModelRangesFoldWindowMinutes() {},
     async SetModelRangesFoldWindowMax() {},
-    async SetExperimentalLiveCompact() {},
     async SetExperimentalPrepairAutosplice() {},
     async RunSelectionSideQuery() { return ""; },
     async SetExperimentalSelectionActions() {},

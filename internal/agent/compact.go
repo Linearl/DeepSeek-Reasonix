@@ -656,10 +656,6 @@ func IsCompactionBriefingInstruction(text string) bool {
 // summarize. Keeping planning and execution on this shared builder prevents a
 // supposedly safe overflow fold from being rejected only after it is selected.
 func (a *Agent) summaryRequest(region []provider.Message, instructions string) provider.Request {
-	// tl1899 (方案 Z): fold 输入先按 live-compact 指针表剥离——rebuild 从
-	// canonical 重折时，已指针化的大工具结果不再重进摘要输入（循环做工
-	// 防线）。表空=纯跳过（验收⑥：tl1875 剥离管线与全部既有路径零影响）。
-	region = a.liveCompactStripRegion(region)
 	prefix := append([]provider.Message(nil), region...)
 	if len(prefix) == 0 || prefix[0].Role != provider.RoleSystem {
 		visible := a.modelVisibleMessages()
@@ -933,9 +929,6 @@ func reasoningTraceAllowance(msgs []provider.Message) []int {
 // also carries the assistant's own reasoning (see reasoningTraceAllowance); off, the
 // render is exactly what it always was.
 func (a *Agent) renderTranscript(msgs []provider.Message) string {
-	// tl1899 (方案 Z): slim transcript form的摘要输入同样先按指针表剥离
-	// （summaryRequest 之外的第二条摘要输入构造点）。
-	msgs = a.liveCompactStripRegion(msgs)
 	var b strings.Builder
 	var allowance []int
 	if a != nil && a.traceAsState {

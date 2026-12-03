@@ -258,8 +258,6 @@ export type TierFeatureId =
   // tl1419 模型驱动 ranges 折叠（同上口径转两侧共享；窗口两键为家族子键，
   // 不另计条目）。
   | "modelRangesCompact"
-  // tl1899 轮末本地切割（Go 渲染表既有条目两侧共享，未稳定档）。
-  | "liveCompact"
   // tl1787 续作：pre-repair 分叉后台元信息拼接（Go 渲染表新条目两侧共享，
   // 未稳定档）。
   | "prepairAutosplice";
@@ -316,8 +314,6 @@ export const EXPERIMENT_FEATURE_TIERS: Readonly<Record<TierFeatureId, LabTier>> 
   rangesCompact: "unstable",
   // tl1419：模型驱动 ranges 折叠（未稳定档，同上）。
   modelRangesCompact: "unstable",
-  // tl1899：轮末本地切割（未稳定档，同上）。
-  liveCompact: "unstable",
   // tl1787 续作：pre-repair 分叉后台元信息拼接（未稳定档，镜像 Go 渲染表）。
   prepairAutosplice: "unstable",
   // tl1487 一组④：冷缓存压缩独立可选档（compressOpt 附属行起挂自己的徽章；
