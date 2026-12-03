@@ -56,26 +56,6 @@ export class TranscriptViewportWriter {
             lastTailFloor: this.tailFloor,
             intent: "tail",
           });
-        } else if (event.action === "stale-retarget") {
-          // tl1984: the outstanding goal had fallen short of the floor; a
-          // fresh floor-aimed animation replaced it. Unknown outcomes ride the
-          // tracer's event log without touching the stall counters.
-          this.trace?.recordAutoFollow({
-            source: "follower.reconcile",
-            outcome: "smooth-retargeted",
-            owner: "tail-follow",
-            generation: this.generation,
-            geometry: {
-              scrollTop: event.scrollTop,
-              scrollHeight: event.scrollHeight,
-              clientHeight: event.clientHeight,
-            },
-            smoothEnabled: true,
-            smoothAnimating: true,
-            smoothTarget: event.target,
-            lastTailFloor: this.tailFloor,
-            intent: "tail",
-          });
         } else if (event.action === "stale-cleared") {
           // tl1984: the engine canceled/suspended the animation and the
           // liveness window expired with zero movement — the gate is released.

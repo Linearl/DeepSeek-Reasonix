@@ -34,7 +34,7 @@ export function useReasoningScrollFollow<T extends HTMLElement = HTMLDivElement>
             clientHeight: event.clientHeight,
           },
           smoothEnabled: true,
-          smoothAnimating: event.action === "smooth-start" || event.action === "skipped-animating" || event.action === "stale-retarget",
+          smoothAnimating: event.action === "smooth-start" || event.action === "skipped-animating",
           smoothTarget: event.target,
           intent: followRef.current ? "tail" : "reader",
         });

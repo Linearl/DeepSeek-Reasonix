@@ -17,12 +17,17 @@
  * 无事件、JS 侧 `target` 原封不动。此后门 2 把每一次 tail 写入压成 no-op，
  * 视口停在原地而 floor 每 chunk 上移，gap 无界拉大（用户可见=「回弹到某条
  * 历史用户消息附近，落点不固定」），直到用户手动滚动或点滚底按钮才恢复。
- * 补两条自愈腿（`reconcile`，noteScroll/follow 入口统一走）：
- *  2b. 过期目标重靶（stale-retarget）：floor 已长过未结目标一个贴底容差——
- *      把旧动画跑完也到不了底，直接以新 floor 重发 smooth 动画；
+ * 自愈腿（`reconcile`，noteScroll/follow 入口统一走）：
  *  2c. 死动画看门狗（stale-cleared）：目标未结且视口在活性窗口内（600ms，
  *      原生平滑动画首个位移远早于此）零位移——引擎已静默取消动画，释放门，
- *      下一次 follow 请求重发新动画。
+ *      下一次 follow 请求重发新动画。位移即续期：活动画的在途位移不断刷新
+ *      时钟，看门狗只对真死动画出手。
+ *
+ * 曾试过「floor 长过未结目标即重发新动画」（2b 过期目标重靶），被 tl1165
+ * 门 2 回归否决（burst/高频 delta 4 断言红）：逐 chunk 重发正是 DSH 门 2 要
+ * 防的「连续高频 smooth 请求互相打断（比瞬移还卡）」。纯看门狗已覆盖现场
+ * （desktop.log 两条实锤的 chunk 间隔为秒级/分钟级，每次尾写都会先于用户
+ * 可感知地自愈），门 2 的无抽搐语义逐字节保留。
  * 健康路径逐字节不变：送达照旧结算（2 的原语义）、在途照旧跳过新目标
  * （门 2 原语义，见 2c 的位移豁免）、手势打断照旧让位（3）。
  *
@@ -51,7 +56,6 @@ export type SmoothFollowTraceEvent = {
     | "near-bottom-instant"
     | "reduced-motion-instant"
     | "interrupted"
-    | "stale-retarget"
     | "stale-cleared";
   scrollTop: number;
   scrollHeight: number;
@@ -140,28 +144,14 @@ export class SmoothTailFollower {
       this.lastSeenTop = top;
       this.lastMovedAt = now;
     }
-    // 2b — stale goal: streaming growth left the outstanding target short of
-    // the floor. Finishing that animation cannot reach the bottom, so instead
-    // of deferring every follow request behind it, replace it with a fresh
-    // floor-aimed animation (Chromium replaces an in-flight smooth scroll on
-    // a new smooth request — continuous motion, no jump).
-    if (floor > target + SMOOTH_FOLLOW_NEAR_BOTTOM_PX) {
-      this.armTarget(floor, top);
-      element.scrollTo({ top: floor, behavior: "smooth" });
-      this.onTrace?.({
-        action: "stale-retarget",
-        scrollTop: top,
-        scrollHeight: element.scrollHeight,
-        clientHeight: element.clientHeight,
-        floor,
-        target: floor,
-      });
-      return;
-    }
     // 2c — dead animation: the engine canceled/suspended the native motion
     // without any JS-visible signal and the viewport has not moved toward the
     // goal within the liveness window. Release the gate so the next follow
-    // request issues a fresh animation.
+    // request issues a fresh animation. A stale goal whose floor has grown
+    // past it deliberately stays deferred until this window (tl 1165 guard 2:
+    // per-chunk re-issue is the churn the gate exists to prevent) — under
+    // streaming the follow requests keep arriving, so the release lands at
+    // the next write after the window.
     if (now - this.lastMovedAt > SMOOTH_FOLLOW_LIVENESS_MS) {
       this.target = null;
       this.onTrace?.({
