@@ -479,8 +479,10 @@ process.stdout.write("5. Dual-fail wiring guards\n");
 
   const appSrc = read("desktop/frontend/src/App.tsx");
   ok(
-    appSrc.includes("liveProgress={replayLiveProgress}") && appSrc.includes("replayDirectoryEntry?.item.subagentProgress"),
-    "App.tsx: forwards liveProgress to SubagentReplaySurface",
+    appSrc.includes("liveProgress={activeReplayTab.liveProgress}") &&
+      appSrc.includes("resolveSubagentReplayLiveProgress(") &&
+      appSrc.includes("replayDirectoryEntry?.item.subagentProgress"),
+    "App.tsx: forwards liveProgress to the replay tab through the thin adapter (tl1953 r2 re-pin)",
   );
 }
 

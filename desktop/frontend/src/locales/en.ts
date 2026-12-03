@@ -159,8 +159,6 @@ export const en = {
   "common.busyHint": "Finish or stop the current turn first",
   "common.loading": "Loading…",
   "composer.readOnlyChannel": "Channel conversation is read-only",
-  // tl1664: notice while the subagent replay surface owns the composer.
-  "composer.subagentReplayReadOnly": "Subagent replay open — input is disabled; close the replay to restore it.",
 "composer.blockedDisabled": "Sending is unavailable in the current state",
   // tl1301: fallback effort rebuild in flight (shown beside the effort control; fast paths never show it).
   "composer.effortApplying": "Applying reasoning effort…",
@@ -3571,7 +3569,12 @@ export const en = {
 "subagentPanel.back": "Back to list",
 "subagentPanel.detailTitle": "Subagent details",
 "subagentPanel.detailSummary": "Result summary",
-"subagentPanel.detailReadOnly": "Subagent has ended and cannot receive messages.",
+// tl1953 r2: detail/capsule inputs retire into a main-area pointer; tl1950 made
+// ended subagents wakeable, so "cannot receive messages" is retired with it.
+"subagentPanel.detailReadOnly": "Subagent has ended — open it in the main area to send a message and resume it in the background.",
+// tl1953 r2: input-demotion hint for the right-dock detail and the task capsule
+// detail (inputs converge on the main-area replay tab).
+"subagentPanel.sendFromMainHint": "Input has moved to the main area — use \"Open in main area\" to view the replay and send messages.",
 // tl1537: live-follow promise for the running detail's on-disk process stream (same shape as workflowPanel.detail.processLive).
 "subagentPanel.liveFollow": "Sub-agent is running — live streaming output and saved steps follow automatically.",
 "subagentPanel.detailNoPreview": "No preview content: only the name and status survive a restart.",
@@ -3584,8 +3587,8 @@ export const en = {
 "subagentPanel.unnamedAt": "Subagent ({time})",
 "subagentPanel.replayTitle": "Subagent replay",
 "subagentPanel.replayClose": "Close replay",
-"subagentPanel.replayBadge": "Read-only replay",
-"subagentPanel.replayReadOnly": "Subagent replay is read-only; to message a running sub-agent, use the Tasks panel or the bottom task capsule.",
+"subagentPanel.replayBadge": "Subagent replay",
+"subagentPanel.replayReadOnly": "Replay view; use the composer below to message this subagent.",
 "subagentPanel.expandFull": "Expand full text",
 "subagentPanel.popoverClose": "Close popover",
 "subagentPanel.splitResize": "Resize the list column",

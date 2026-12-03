@@ -152,8 +152,6 @@ export const zh: Record<DictKey, string> = {
   "common.busyHint": "请先完成或停止当前回合",
   "common.loading": "加载中…",
   "composer.readOnlyChannel": "渠道会话只读",
-// tl1664: 子代理回放面打开时的输入区注明（readOnly 文案覆盖）。
-"composer.subagentReplayReadOnly": "子代理回放打开中——输入区已停用，关闭回放后恢复。",
 "composer.blockedDisabled": "当前状态下无法发送",
   // tl1301：effort 走 fallback 重建在飞（显示在力度控件旁；快速通道不出现）。
   "composer.effortApplying": "正在应用推理力度…",
@@ -3549,7 +3547,11 @@ export const zh: Record<DictKey, string> = {
 "subagentPanel.back": "返回列表",
 "subagentPanel.detailTitle": "子代理详情",
 "subagentPanel.detailSummary": "结果摘要",
-"subagentPanel.detailReadOnly": "子代理已结束，无法接收消息",
+// tl1953 r2: 详情/胶囊输入退役为指向主区的文案提示；tl1950 已结束可唤醒续跑，
+// 「无法接收消息」旧口径一并退役。
+"subagentPanel.detailReadOnly": "子代理已结束——在主区打开本子代理可发送消息唤醒续跑。",
+// tl1953 r2: 右栏详情与「任务与子代理」胶囊详情的输入降级提示（输入收拢到主区回放 tab）。
+"subagentPanel.sendFromMainHint": "输入已收拢到主区——点「在主区打开」即可查看回放并发送消息。",
 // tl1537：运行中详情已写盘过程流的实时跟进承诺（与 workflowPanel.detail.processLive 同款）。
 "subagentPanel.liveFollow": "子代理运行中：实时流式输出与已写盘过程自动跟进。",
 "subagentPanel.detailNoPreview": "暂无预览内容：重启后仅保留名称与状态",
@@ -3562,8 +3564,8 @@ export const zh: Record<DictKey, string> = {
 "subagentPanel.unnamedAt": "子代理（{time}）",
 "subagentPanel.replayTitle": "子代理回放",
 "subagentPanel.replayClose": "关闭回放",
-"subagentPanel.replayBadge": "只读回放",
-"subagentPanel.replayReadOnly": "子代理回放为只读视图；如需向运行中子代理发消息，请使用任务面板或底部任务胶囊。",
+"subagentPanel.replayBadge": "子代理回放",
+"subagentPanel.replayReadOnly": "回放视图；向该子代理发送消息请使用下方输入框。",
 "subagentPanel.expandFull": "展开全文",
 "subagentPanel.popoverClose": "关闭悬浮卡",
 "subagentPanel.splitResize": "调整列表宽度",

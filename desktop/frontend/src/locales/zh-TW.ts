@@ -152,8 +152,6 @@ export const zhTW: Record<DictKey, string> = {
   "common.busyHint": "請先完成或停止當前回合",
   "common.loading": "載入中…",
   "composer.readOnlyChannel": "渠道會話唯讀",
-  // tl1664：子代理回放面開啟時的輸入區註明（唯讀文案覆蓋）。
-  "composer.subagentReplayReadOnly": "子代理回放開啟中——輸入區已停用，關閉回放後恢復。",
 "composer.blockedDisabled": "目前狀態下無法傳送",
   // tl1301：effort 走 fallback 重建在飛（顯示在力度控制項旁；快速通道不出現）。
   "composer.effortApplying": "正在套用推理力度…",
@@ -2862,7 +2860,11 @@ export const zhTW: Record<DictKey, string> = {
 "subagentPanel.back": "返回列表",
 "subagentPanel.detailTitle": "子代理詳情",
 "subagentPanel.detailSummary": "結果摘要",
-"subagentPanel.detailReadOnly": "子代理已結束，無法接收訊息",
+// tl1953 r2: 詳情/膠囊輸入退役為指向主區的文案提示；tl1950 已結束可喚醒續跑，
+// 「無法接收訊息」舊口徑一併退役。
+"subagentPanel.detailReadOnly": "子代理已結束——在主區打開本子代理可發送訊息喚醒續跑。",
+// tl1953 r2: 右欄詳情與「任務與子代理」膠囊詳情的輸入降級提示（輸入收攏到主區回放 tab）。
+"subagentPanel.sendFromMainHint": "輸入已收攏到主區——點「在主區打開」即可查看回放並發送訊息。",
 // tl1537：執行中詳情已寫入磁碟過程的即時跟進承諾（與 workflowPanel.detail.processLive 同款）。
 "subagentPanel.liveFollow": "子代理執行中：即時串流輸出與已寫入磁碟的過程自動跟進。",
 "subagentPanel.detailNoPreview": "暫無預覽內容：重啟後僅保留名稱與狀態",
@@ -2875,8 +2877,8 @@ export const zhTW: Record<DictKey, string> = {
 "subagentPanel.unnamedAt": "子代理（{time}）",
 "subagentPanel.replayTitle": "子代理回放",
 "subagentPanel.replayClose": "關閉回放",
-"subagentPanel.replayBadge": "唯讀回放",
-"subagentPanel.replayReadOnly": "子代理回放為唯讀視圖；如需向執行中子代理傳訊息，請使用任務面板或底部任務膠囊。",
+"subagentPanel.replayBadge": "子代理回放",
+"subagentPanel.replayReadOnly": "回放視圖；向該子代理發送訊息請使用下方輸入框。",
 "subagentPanel.expandFull": "展開全文",
 "subagentPanel.popoverClose": "關閉懸浮卡",
 "subagentPanel.splitResize": "調整列表寬度",

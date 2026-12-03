@@ -14,9 +14,10 @@
 //   - 激活态是「显示面」开关：Go 侧活动会话 tab 不变（会话机器零扰动），主区
 //     以叠层渲染 SubagentReplayTab（channel workspace 同位面先例）。
 //
-// 身份键：`sessionPath + "@" + ref`——子代理 ref 是后端生成的 `sa_*`（不含
-// `@`），放键前段，按首个 `@` 切分可逆；同键重复打开 = 聚焦已有 tab，不重开。
-// sessionPath 进键的原因：ref 只在父会话内唯一，跨会话同 ref 不许串台。
+// 身份键：`ref + "@" + sessionPath`——子代理 ref 是后端生成的 `sa_*`（不含
+// `@`），放键前段，按首个 `@` 切分可逆（sessionPath 含 `@` 也不串）；同键
+// 重复打开 = 聚焦已有 tab，不重开。sessionPath 进键的原因：ref 只在父会话内
+// 唯一，跨会话同 ref 不许串台。
 //
 // 纯前端、零新后端；localStorage 失败（私密模式等）只影响「重启恢复」，
 // 不阻塞开 tab。
@@ -36,9 +37,9 @@ export interface SubagentReplayTabEntry {
 /** 子代理回放 tab 的 id 前缀——全部接线（strip/关闭/激活/分流）的判别锚。 */
 export const SUBAGENT_REPLAY_TAB_ID_PREFIX = "subagent-replay:";
 
-/** 身份键（不含前缀）：sessionPath 在前、ref 在后，以首个 `@` 分隔。 */
+/** 身份键（不含前缀）：ref 在前、sessionPath 在后，以首个 `@` 分隔（ref 不含 `@`）。 */
 export function subagentReplayTabKey(sessionPath: string, ref: string): string {
-  return `${sessionPath}@${ref}`;
+  return `${ref}@${sessionPath}`;
 }
 
 export function subagentReplayTabId(sessionPath: string, ref: string): string {
@@ -49,7 +50,7 @@ export function isSubagentReplayTabId(id: string | undefined | null): boolean {
   return typeof id === "string" && id.startsWith(SUBAGENT_REPLAY_TAB_ID_PREFIX);
 }
 
-/** id →（sessionPath, ref）；非本族 id 返回 null。ref 不含 `@`，切首个 `@` 可逆。 */
+/** id →（sessionPath, ref）；非本族 id 返回 null。ref 在键前段且不含 `@`，切首个 `@` 可逆。 */
 export function subagentReplayTargetFromTabId(id: string): { sessionPath: string; ref: string } | null {
   if (!isSubagentReplayTabId(id)) return null;
   const key = id.slice(SUBAGENT_REPLAY_TAB_ID_PREFIX.length);
@@ -197,7 +198,7 @@ export function activateSubagentReplayTab(id: string | null): void {
 
 /**
  * 子代理回放 tab 的 TabMeta 形状投影（channelTabMeta 同型契约）：
- *   - id = `subagent-replay:<sessionPath>@<ref>`（App 层按前缀分流）；
+ *   - id = `subagent-replay:<ref>@<sessionPath>`（App 层按前缀分流）；
  *   - scope = "subagent-replay"（会话/文件/群聊投影都不命中，样式可判别）；
  *   - topicTitle = 打开时刻的行标题（tabDisplayTitle / 概览面板直接消费）；
  *   - 无 sessionPath/topicId/runtime —— 会话专属机器（预取/hydration/租约）
