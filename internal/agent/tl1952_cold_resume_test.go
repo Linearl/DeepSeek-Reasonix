@@ -136,6 +136,7 @@ func TestTL1952ColdResumeCrashLeftoverRunning(t *testing.T) {
 	oldStore := NewSubagentStore(subagentsDir)
 	spec := testSubagentSpec(t, "review")
 	spec.ParentSession = "parent-crash"
+	spec.WorkspaceRoot = root // same workspace the restarted wake will recompute against
 	run := writeCrashLeftoverRunning(t, oldStore, spec)
 	ref := run.Ref
 
