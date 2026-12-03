@@ -1800,7 +1800,7 @@ func build(ctx context.Context, opts Options) (*BuildResult, error) {
 		// switch gates as the task tool itself (a run without delegation has
 		// nobody to message). Sub-agents never inherit it.
 		if subagentMailboxHub != nil {
-			reg.Add(agent.NewSendMessageTool(subagentMailboxHub))
+			reg.Add(agent.NewSendMessageTool(subagentMailboxHub).WithTaskTool(taskTool))
 		}
 		return "enabled task."
 	}

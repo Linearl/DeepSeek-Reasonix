@@ -791,12 +791,23 @@ func (t *TaskTool) resolveWriterClaims(writePaths []string, requireClaim bool) (
 	return WholeWorkspaceWriteClaim(t.workspaceRoot)
 }
 
+type subagentDispatchMeta struct {
+	Ref         string
+	JobID       string
+	ExecutionID string
+}
+
 // RunProfileSpec executes a unified profile/task specification. Shared by task,
 // fleet items, and boot-wired skill runners so prompt, tools, claims, and
 // scheduling cannot drift across entry points.
-func (t *TaskTool) RunProfileSpec(ctx context.Context, spec ProfileExecSpec) (result string, err error) {
+func (t *TaskTool) RunProfileSpec(ctx context.Context, spec ProfileExecSpec) (string, error) {
+	res, _, err := t.runProfileSpec(ctx, spec)
+	return res, err
+}
+
+func (t *TaskTool) runProfileSpec(ctx context.Context, spec ProfileExecSpec) (result string, dispatchMeta subagentDispatchMeta, err error) {
 	if t == nil {
-		return "", fmt.Errorf("task tool is not configured")
+		return "", subagentDispatchMeta{}, fmt.Errorf("task tool is not configured")
 	}
 	// Per-child progress tracker: converts the child's reasoning/text/notice/
 	// retrying into reserved ToolProgress previews and guarantees exactly one
@@ -820,11 +831,11 @@ func (t *TaskTool) RunProfileSpec(ctx context.Context, spec ProfileExecSpec) (re
 		trk.running()
 	}
 	if strings.TrimSpace(spec.Task.Objective) == "" {
-		return "", fmt.Errorf("prompt is required")
+		return "", subagentDispatchMeta{}, fmt.Errorf("prompt is required")
 	}
 	if strings.TrimSpace(spec.Worker.SystemPrompt) == "" {
 		if spec.Worker.UseProfilePrompt {
-			return "", fmt.Errorf("profile system prompt is empty")
+			return "", subagentDispatchMeta{}, fmt.Errorf("profile system prompt is empty")
 		}
 		spec.Worker.SystemPrompt = t.sysPrompt
 	}
@@ -851,16 +862,16 @@ func (t *TaskTool) RunProfileSpec(ctx context.Context, spec ProfileExecSpec) (re
 	ctx, maxSteps := t.childMaxStepsForSpec(ctx, &spec)
 	childDepth, err := t.nextSubagentDepth(ctx)
 	if err != nil {
-		return "", err
+		return "", subagentDispatchMeta{}, err
 	}
 
 	toolNames, err := IntersectToolLists(t.parentReg, spec.Grant.ProfileTools, spec.Grant.CallTools)
 	if err != nil {
-		return "", err
+		return "", subagentDispatchMeta{}, err
 	}
 	subReg, childWriteRoots, err := t.buildSubagentRegistry(spec, toolNames, childDepth)
 	if err != nil {
-		return "", err
+		return "", subagentDispatchMeta{}, err
 	}
 	openTr.mark("registry")
 
@@ -873,13 +884,16 @@ func (t *TaskTool) RunProfileSpec(ctx context.Context, spec ProfileExecSpec) (re
 	}
 	run, err := t.prepareTranscriptRunWithSpec(ctx, subReg, modelRef, effortRef, spec.Context.parentSession(ctx), parentID, spec.Context.ContinueFrom, spec.Context.ForkFrom, spec.Worker.SystemPrompt, spec.Worker.Kind, spec.Worker.Name, spec.Task.Description, spec.Worker.Profile, spec.Grant.ReadOnly, spec.Grant.CallTools, persistedWritePaths)
 	if err != nil {
-		return "", err
+		return "", subagentDispatchMeta{}, err
 	}
+	dispatchMeta.Ref = run.Ref
+	dispatchMeta.ExecutionID = run.ExecutionID
 	openTr.describe(spec.Worker.Name, run.Ref)
 	openTr.mark("transcript")
 	prov, pricing, ctxWin, err := t.resolveSubSessionRuntime(modelRef, effortRef)
 	if err != nil {
-		return t.failBeforeSubagentRelease(run, fmt.Errorf("sub-agent profile: %w", err))
+		res, failErr := t.failBeforeSubagentRelease(run, fmt.Errorf("sub-agent profile: %w", err))
+		return res, dispatchMeta, failErr
 	}
 	openTr.mark("runtime")
 	// 任务616: the mailbox is keyed by this run's own ref. Ephemeral runs
@@ -916,7 +930,8 @@ func (t *TaskTool) RunProfileSpec(ctx context.Context, spec ProfileExecSpec) (re
 	if isWriter && spec.Grant.WritePaths.Empty() && spec.Sched.RunInBackground {
 		whole, werr := WholeWorkspaceWriteClaim(t.workspaceRoot)
 		if werr != nil {
-			return t.failBeforeSubagentRelease(run, werr)
+			res, failErr := t.failBeforeSubagentRelease(run, werr)
+			return res, dispatchMeta, failErr
 		}
 		acquireReq.WritePaths = whole
 		spec.Grant.WritePaths = whole
@@ -966,15 +981,17 @@ func (t *TaskTool) RunProfileSpec(ctx context.Context, spec ProfileExecSpec) (re
 	}
 
 	if spec.Sched.RunInBackground {
-		result, runErr, handedOff := t.runBackgroundProfileSpec(ctx, spec, run, trk, parentID, parentSink, usageModelRef, effortRef, runSession, acquireReq, mutationObserver, backgroundWriter, recoveryTaskID)
+		result, jobID, runErr, handedOff := t.runBackgroundProfileSpec(ctx, spec, run, trk, parentID, parentSink, usageModelRef, effortRef, runSession, acquireReq, mutationObserver, backgroundWriter, recoveryTaskID)
+		dispatchMeta.JobID = jobID
 		backgroundHandoff = handedOff
-		return result, runErr
+		return result, dispatchMeta, runErr
 	}
 
 	// Foreground: acquire a slot (queue if needed), then run synchronously.
 	releaseSlot, claimID, err := t.acquireSlot(ctx, acquireReq)
 	if err != nil {
-		return t.failedSubagentResult(run, err)
+		res, failErr := t.failedSubagentResult(run, err)
+		return res, dispatchMeta, failErr
 	}
 	openTr.mark("slot")
 	defer releaseSlot()
@@ -1000,28 +1017,28 @@ func (t *TaskTool) RunProfileSpec(ctx context.Context, spec ProfileExecSpec) (re
 		result, runErr := t.resolveAmbiguousSubagentFailure(ctx, run, spec.Task.Objective, usageModelRef, parentSink, err)
 		phase, outcome := terminalSubagentLifecycle(runErr)
 		emitSubagentLifecycle(parentSink, phase, parentID, spec.Worker.Name, usageModelRef, effortRef, run, outcome, BackgroundOwnedLifecycle(ctx))
-		return result, runErr
+		return result, dispatchMeta, runErr
 	}
 	if t.transcripts != nil && run.Ref != "" {
 		if err := t.transcripts.SaveCompleted(run); err != nil {
 			result, runErr := t.failedSubagentResult(run, err)
 			phase, outcome := terminalSubagentLifecycle(runErr)
 			emitSubagentLifecycle(parentSink, phase, parentID, spec.Worker.Name, usageModelRef, effortRef, run, outcome, BackgroundOwnedLifecycle(ctx))
-			return result, runErr
+			return result, dispatchMeta, runErr
 		}
 		emitSubagentLifecycle(parentSink, "child_completed", parentID, spec.Worker.Name, usageModelRef, effortRef, run, &SubagentOutcome{Status: SubagentOutcomeCompleted, FinalAnswer: answer}, BackgroundOwnedLifecycle(ctx))
-		return FormatSubagentRunResult(answer, run, false, formatSubagentUsageLine(trk.usageSummary())), nil
+		return FormatSubagentRunResult(answer, run, false, formatSubagentUsageLine(trk.usageSummary())), dispatchMeta, nil
 	}
-	return GuardSubagentHostDecisionText(answer), nil
+	return GuardSubagentHostDecisionText(answer), dispatchMeta, nil
 }
 
 func (t *TaskTool) runBackgroundProfileSpec(ctx context.Context, spec ProfileExecSpec, run *SubagentRun, trk *subagentProgressTracker, parentID string, parentSink event.Sink, usageModelRef, effortRef string,
 	runSession func(context.Context, event.Sink, bool) (string, error), acquireReq AcquireRequest, mutationObserver *checkpoint.MutationObserver, backgroundWriter bool, recoveryTaskID string,
-) (string, error, bool) {
+) (string, string, error, bool) {
 	jm, ok := jobs.FromContext(ctx)
 	if !ok {
 		result, err := t.failBeforeSubagentRelease(run, fmt.Errorf("background execution is not available in this context"))
-		return result, err, false
+		return result, "", err, false
 	}
 	var releaseStart func()
 	if t.scheduler == nil {
@@ -1030,7 +1047,7 @@ func (t *TaskTool) runBackgroundProfileSpec(ctx context.Context, spec ProfileExe
 		releaseStart, running, okReserve = jm.ReserveStartForSession(jobs.SessionFromContext(ctx), "task", maxConcurrentBackgroundTasks)
 		if !okReserve {
 			result, err := t.failBeforeSubagentRelease(run, fmt.Errorf("%d background tasks are already running for this session (limit %d); collect their results with wait — or run this sub-task in the foreground — before starting more", running, maxConcurrentBackgroundTasks))
-			return result, err, false
+			return result, "", err, false
 		}
 		defer releaseStart()
 	} else {
@@ -1041,7 +1058,7 @@ func (t *TaskTool) runBackgroundProfileSpec(ctx context.Context, spec ProfileExe
 		if err := t.transcripts.MarkRunning(run); err != nil {
 			releaseStart()
 			result, saveErr := t.failBeforeSubagentRelease(run, err)
-			return result, saveErr, false
+			return result, "", saveErr, false
 		}
 	}
 	writerRegistered := false
@@ -1050,7 +1067,7 @@ func (t *TaskTool) runBackgroundProfileSpec(ctx context.Context, spec ProfileExe
 		if err := mutationObserver.RegisterWriter(recoveryTaskID, "background_subagent", turn); err != nil {
 			releaseStart()
 			result, saveErr := t.failBeforeSubagentRelease(run, err)
-			return result, saveErr, false
+			return result, "", saveErr, false
 		}
 		writerRegistered = true
 	}
@@ -1122,9 +1139,9 @@ func (t *TaskTool) runBackgroundProfileSpec(ctx context.Context, spec ProfileExe
 		queuedNote = " It may wait in the session queue until a concurrency/write slot is free."
 	}
 	if run != nil && run.Ref != "" {
-		return fmt.Sprintf("Started background task %q (%s).%s\n%s\nIt runs across turns; collect its final answer with wait (or wait will return it once done), and you'll be notified when it finishes.", job.ID, label, queuedNote, FormatSubagentReference(run)), nil, true
+		return fmt.Sprintf("Started background task %q (%s).%s\n%s\nIt runs across turns; collect its final answer with wait (or wait will return it once done), and you'll be notified when it finishes.", job.ID, label, queuedNote, FormatSubagentReference(run)), job.ID, nil, true
 	}
-	return fmt.Sprintf("Started background task %q (%s).%s It runs across turns; collect its final answer with wait (or wait will return it once done), and you'll be notified when it finishes.", job.ID, label, queuedNote), nil, true
+	return fmt.Sprintf("Started background task %q (%s).%s It runs across turns; collect its final answer with wait (or wait will return it once done), and you'll be notified when it finishes.", job.ID, label, queuedNote), job.ID, nil, true
 }
 
 func (t *TaskTool) acquireSlot(ctx context.Context, req AcquireRequest) (func(), int64, error) {

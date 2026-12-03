@@ -212,6 +212,66 @@ func (m *Mailbox) Loader(id string) func() (string, error) {
 	}
 }
 
+// RecordDelivered writes one audit entry directly in the delivered state
+// (<id>.json.delivered), never as a pending <id>.json file. Terminal wake
+// paths (tl1950) use this after the background continuation is admitted so the
+// waking message receives a real message ID and audit trail without racing
+// DrainForContinue (which only scans pending *.json files).
+func (m *Mailbox) RecordDelivered(from, summary, text string) (Entry, error) {
+	if m == nil {
+		return Entry{}, fmt.Errorf("subagent mailbox is unavailable")
+	}
+	text = strings.TrimSpace(text)
+	if text == "" {
+		return Entry{}, fmt.Errorf("message text is empty")
+	}
+	id, err := newMessageID()
+	if err != nil {
+		return Entry{}, err
+	}
+	entry := Entry{
+		ID:        id,
+		From:      from,
+		Text:      text,
+		Summary:   strings.TrimSpace(summary),
+		CreatedAt: time.Now().UTC().Format(time.RFC3339Nano),
+	}
+	data, err := json.MarshalIndent(entry, "", "  ")
+	if err != nil {
+		return Entry{}, err
+	}
+	data = append(data, '\n')
+	if err := os.MkdirAll(m.dir, 0o755); err != nil {
+		return Entry{}, err
+	}
+	path := filepath.Join(m.dir, id+deliveredSuffix)
+	f, err := os.OpenFile(path, os.O_CREATE|os.O_WRONLY|os.O_EXCL, 0o600)
+	if err != nil {
+		return Entry{}, err
+	}
+	if _, err := f.Write(data); err != nil {
+		f.Close()
+		return Entry{}, err
+	}
+	if err := f.Close(); err != nil {
+		return Entry{}, err
+	}
+	return entry, nil
+}
+
+// Remove deletes one pending message file (best-effort rollback when a
+// retryable stopping refusal rejects a send so retries do not duplicate it).
+func (m *Mailbox) Remove(id string) error {
+	if m == nil || strings.TrimSpace(id) == "" {
+		return nil
+	}
+	err := os.Remove(filepath.Join(m.dir, id+pendingSuffix))
+	if err != nil && !os.IsNotExist(err) {
+		return err
+	}
+	return nil
+}
+
 // MarkDelivered renames a pending message to its delivered copy. Missing
 // sources are not an error (another consumer won the rename).
 func (m *Mailbox) MarkDelivered(id string) error {

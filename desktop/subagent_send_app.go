@@ -1,6 +1,7 @@
 package main
 
 import (
+	"context"
 	"fmt"
 	"path/filepath"
 	"strings"
@@ -11,19 +12,59 @@ import (
 )
 
 // SubagentSendReceiptView is the whitelisted delivery outcome for one
-// subagent mailbox send (task 616). Disposition is one of:
+// subagent mailbox send (task 616 / tl1950). Disposition is one of:
 //
-//	steered  — the running sub-agent admitted the message mid-turn;
-//	queued   — the handle was live but admission lost the terminal race; the
-//	           message stays pending for a later continue_from;
-//	parked   — the sub-agent is not running; the message stays pending;
-//	disabled — experimental_subagent_messaging is off (nothing was written).
+//	steered            — the running sub-agent admitted the message mid-turn;
+//	resumed_background — the terminal sub-agent was woken in the background
+//	                     with its full history (jobId + executionId populated);
+//	queued             — the handle was live but admission lost the terminal
+//	                     race; the message stays pending for a later resume;
+//	parked             — no live session controller was open; message stays
+//	                     pending on disk;
+//	disabled           — experimental_subagent_messaging is off (nothing written).
 //
-// Not-found and malformed requests surface as errors, matching the other
-// subagents_app bindings.
+// Not-found, malformed, and stopping-race requests surface as errors, matching
+// the other subagents_app bindings.
 type SubagentSendReceiptView struct {
 	MessageID   string `json:"messageId"`
 	Disposition string `json:"disposition"`
+	JobID       string `json:"jobId,omitempty"`
+	ExecutionID string `json:"executionId,omitempty"`
+	Ref         string `json:"ref,omitempty"`
+}
+
+type subagentMessageDeliverer interface {
+	DeliverSubagentMessage(ctx context.Context, ref, from, summary, text string) (agent.SubagentDeliveryReceipt, bool, error)
+}
+
+func (a *App) deliverSubagentMessageViaControllerOrMailbox(dir, validatedSessionPath, ref, from, summary, text string) (SubagentSendReceiptView, error) {
+	if _, ctrl := a.controllerForSessionPath(validatedSessionPath); ctrl != nil {
+		if deliverer, ok := ctrl.(subagentMessageDeliverer); ok {
+			receipt, handled, err := deliverer.DeliverSubagentMessage(context.Background(), ref, from, summary, text)
+			if err != nil {
+				return SubagentSendReceiptView{}, err
+			}
+			if handled {
+				return SubagentSendReceiptView{
+					MessageID:   receipt.MessageID,
+					Disposition: receipt.Disposition,
+					JobID:       receipt.JobID,
+					ExecutionID: receipt.ExecutionID,
+					Ref:         receipt.Ref,
+				}, nil
+			}
+		}
+	}
+	hub := &subagentmailbox.Hub{Dir: filepath.Join(dir, "subagents")}
+	receipt, err := hub.Deliver(ref, from, summary, text)
+	if err != nil {
+		return SubagentSendReceiptView{}, err
+	}
+	return SubagentSendReceiptView{
+		MessageID:   receipt.Entry.ID,
+		Disposition: receipt.Disposition,
+		Ref:         ref,
+	}, nil
 }
 
 // SendSubagentMessage persists one user message in the target sub-agent's
@@ -77,15 +118,7 @@ func (a *App) SendSubagentMessage(sessionPath, ref, summary, text string) (Subag
 	if !known {
 		return SubagentSendReceiptView{}, fmt.Errorf("subagent %q does not belong to this session", ref)
 	}
-	hub := &subagentmailbox.Hub{Dir: filepath.Join(dir, "subagents")}
-	receipt, err := hub.Deliver(ref, subagentmailbox.FromUser, summary, text)
-	if err != nil {
-		return SubagentSendReceiptView{}, err
-	}
-	return SubagentSendReceiptView{
-		MessageID:   receipt.Entry.ID,
-		Disposition: receipt.Disposition,
-	}, nil
+	return a.deliverSubagentMessageViaControllerOrMailbox(dir, validated, ref, subagentmailbox.FromUser, summary, text)
 }
 
 // tl1447ContinueSummary / tl1447ContinueText 是「继续」续轮的固定载荷：发进
@@ -132,13 +165,5 @@ func (a *App) ContinueSubagentForSession(sessionPath, ref string) (SubagentSendR
 	if !known {
 		return SubagentSendReceiptView{}, fmt.Errorf("subagent %q does not belong to this session", ref)
 	}
-	hub := &subagentmailbox.Hub{Dir: filepath.Join(dir, "subagents")}
-	receipt, err := hub.Deliver(ref, subagentmailbox.FromUser, tl1447ContinueSummary, tl1447ContinueText)
-	if err != nil {
-		return SubagentSendReceiptView{}, err
-	}
-	return SubagentSendReceiptView{
-		MessageID:   receipt.Entry.ID,
-		Disposition: receipt.Disposition,
-	}, nil
+	return a.deliverSubagentMessageViaControllerOrMailbox(dir, validated, ref, subagentmailbox.FromUser, tl1447ContinueSummary, tl1447ContinueText)
 }

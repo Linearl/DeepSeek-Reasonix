@@ -897,6 +897,33 @@ func (a *Agent) CancelSubagentRunExecution(ref, expectedExecutionID string) bool
 	return false
 }
 
+// SubagentMessageDeliverer is implemented by TaskTool to route a message to a
+// running sub-agent (steer) or wake a terminal sub-agent in the background
+// (tl1950).
+type SubagentMessageDeliverer interface {
+	DeliverOrWake(ctx context.Context, req SubagentWakeRequest) (SubagentDeliveryReceipt, error)
+}
+
+// DeliverSubagentMessage routes one message through the session's live TaskTool
+// (running → steered; stopping → ErrSubagentStopping; terminal →
+// resumed_background). Returns handled=false when no TaskTool is registered in
+// this agent's current tool registry.
+func (a *Agent) DeliverSubagentMessage(ctx context.Context, req SubagentWakeRequest) (SubagentDeliveryReceipt, bool, error) {
+	if a == nil || a.svc.tools == nil {
+		return SubagentDeliveryReceipt{}, false, nil
+	}
+	tl, ok := a.svc.tools.Get(tool.HostTask)
+	if !ok {
+		return SubagentDeliveryReceipt{}, false, nil
+	}
+	deliverer, ok := tl.(SubagentMessageDeliverer)
+	if !ok {
+		return SubagentDeliveryReceipt{}, false, nil
+	}
+	receipt, err := deliverer.DeliverOrWake(ctx, req)
+	return receipt, true, err
+}
+
 // SetReasoningLanguage updates the visible reasoning language preference for
 // subsequent user-role messages emitted by this agent.
 func (a *Agent) SetReasoningLanguage(lang string) {

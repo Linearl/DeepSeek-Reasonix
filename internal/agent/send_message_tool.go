@@ -27,6 +27,7 @@ import (
 // sub-agents never inherit it (subagentAlwaysHiddenTools).
 type SendMessageTool struct {
 	mailboxes *subagentmailbox.Hub
+	task      *TaskTool
 }
 
 // NewSendMessageTool wires the parent-side sender to the session's mailbox
@@ -36,20 +37,35 @@ func NewSendMessageTool(mailboxes *subagentmailbox.Hub) *SendMessageTool {
 	return &SendMessageTool{mailboxes: mailboxes}
 }
 
+// WithTaskTool attaches the session's TaskTool so messages targeting a
+// terminal sub-agent wake and resume it in the background through the unified
+// DeliverOrWake primitive (tl1950).
+func (t *SendMessageTool) WithTaskTool(task *TaskTool) *SendMessageTool {
+	if t != nil {
+		t.task = task
+	}
+	return t
+}
+
 func (*SendMessageTool) Name() string { return tool.HostSendMessage }
 
 func (*SendMessageTool) Description() string {
-	return "Send a message to a sub-agent you spawned with task, parallel_tasks, or fleet (the sa_... reference from its result). The message is persisted first, then delivered: steered means the running sub-agent consumes it at its next tool-round gap as guidance; queued means its run is finishing and the message waits in its mailbox (delivered if you continue_from that ref); parked means the sub-agent is not running and the message waits for a later continue_from. Messages are one-way guidance; the sub-agent's answer still returns through its normal result."
+	return "Send a message to a sub-agent you spawned with task, read_only_task, parallel_tasks, or fleet (the sa_... reference from its result). If the sub-agent is currently running, the message is injected at its next tool-round gap (steered). If the sub-agent has already ended (completed, failed, or interrupted), it is automatically woken and resumed in the background with its full prior conversation history (resumed_background), and you will be notified when it finishes. Use this to follow up with an existing sub-agent instead of spawning a blank replacement."
 }
 
 func (*SendMessageTool) Schema() json.RawMessage {
-	return json.RawMessage(`{"type":"object","properties":{"to":{"type":"string","description":"The sa_... Subagent reference of the target sub-agent."},"summary":{"type":"string","description":"Short label (3-7 words) shown to the user while the message waits."},"message":{"type":"string","description":"Full message text. The sub-agent sees it as mid-turn guidance for its current task, not a new task."}},"required":["to","message"]}`)
+	return json.RawMessage(`{"type":"object","properties":{"to":{"type":"string","description":"The sa_... Subagent reference of the target sub-agent."},"summary":{"type":"string","description":"Short label (3-7 words) shown to the user while the message waits."},"message":{"type":"string","description":"Full message text. For a running sub-agent this is mid-turn guidance; for an ended sub-agent this wakes it in the background as the next turn with its full prior history."}},"required":["to","message"]}`)
 }
 
 // ReadOnly is false: the conservative classification (matching task) keeps
 // the messaging send out of parallel read-only dispatches, even though it
 // only writes inside the session's own subagents directory.
 func (*SendMessageTool) ReadOnly() bool { return false }
+
+// PlanModeSafe reports true (tl1950): the parent model may message or wake an
+// existing sub-agent while in Plan mode; DeliverOrWake strictly narrows any
+// woken sub-agent to read-only tools when Plan mode is active.
+func (*SendMessageTool) PlanModeSafe() bool { return true }
 
 func (t *SendMessageTool) Execute(ctx context.Context, args json.RawMessage) (string, error) {
 	var p struct {
@@ -70,14 +86,43 @@ func (t *SendMessageTool) Execute(ctx context.Context, args json.RawMessage) (st
 	if p.Message == "" {
 		return "", fmt.Errorf("message is required")
 	}
-	if t == nil || t.mailboxes == nil {
+	if t == nil || (t.mailboxes == nil && t.task == nil) {
 		return "", fmt.Errorf("send_message is not available in this session (experimental_subagent_messaging is off)")
+	}
+	if t.task != nil {
+		receipt, err := t.task.DeliverOrWake(ctx, SubagentWakeRequest{
+			Ref:     p.To,
+			From:    subagentmailbox.FromParent,
+			Summary: p.Summary,
+			Message: p.Message,
+		})
+		if err != nil {
+			return "", err
+		}
+		return SendMessageDeliveryText(receipt), nil
 	}
 	receipt, err := t.mailboxes.Deliver(p.To, subagentmailbox.FromParent, p.Summary, p.Message)
 	if err != nil {
 		return "", err
 	}
 	return SendMessageReceiptText(p.To, receipt), nil
+}
+
+// SendMessageDeliveryText renders the unified DeliverOrWake receipt for the
+// parent model, including resumed_background with its background job ID.
+func SendMessageDeliveryText(receipt SubagentDeliveryReceipt) string {
+	switch receipt.Disposition {
+	case subagentmailbox.DispositionResumedBackground:
+		if receipt.JobID != "" {
+			return fmt.Sprintf("Sub-agent %s was woken to resume in the background (resumed_background, job %q). It carries its full prior conversation history; collect its result with wait or wait for the completion notification.", receipt.Ref, receipt.JobID)
+		}
+		return fmt.Sprintf("Sub-agent %s was woken to resume in the background (resumed_background). It carries its full prior conversation history; you will be notified when it finishes.", receipt.Ref)
+	default:
+		return SendMessageReceiptText(receipt.Ref, subagentmailbox.Receipt{
+			Entry:       subagentmailbox.Entry{ID: receipt.MessageID},
+			Disposition: receipt.Disposition,
+		})
+	}
 }
 
 // SendMessageReceiptText renders the three-state delivery receipt the parent
