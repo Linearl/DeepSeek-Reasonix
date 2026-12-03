@@ -1855,6 +1855,8 @@ export const zh: Record<DictKey, string> = {
   "recovery.consolidated": "已把恢复副本合并回会话。",
   "recovery.consolidatedWithLeftovers": "已合并，但部分副本未被覆盖，其独有事件未并入（副本数 / 独有事件数）",
   "recovery.consolidateBlocked": "未合并：恢复副本未覆盖当前对话记录。",
+  // tl1987：进程代际闸拦下默认合并——主文件由更晚启动的实例重写。
+  "recovery.consolidateBlockedNewerGeneration": "未合并：主文件已被更晚启动的实例重写，旧副本不会自动覆盖它。如需以副本为准，请在版本管理中显式选择（当前主档会整档归档保留）。",
   "recovery.noticeKeptCurrent": "检测到重复保存冲突，当前版本已单独保存。",
   "recovery.noticeAdopted": "检测到会话在磁盘上发生变化，已采用较新的记录。",
   "recovery.noticeAdoptedCovered": "检测到会话在磁盘上发生变化，已采用较新的记录；本地改动已包含其中。",
@@ -1894,6 +1896,10 @@ export const zh: Record<DictKey, string> = {
   // tl1964：晋升多次被拒（文件被杀毒软件/索引服务等程序占用），会话仍留在
   // 恢复副本上运行；后台按冷却节律低频重试（每个冷却周期至多一条提示）。
   "recovery.noticePromotionStalled": "会话仍在恢复副本上运行：多次合并回主文件的尝试都被系统拒绝（可能有杀毒软件或索引服务等程序占用文件）。后台会以较低频率继续重试；两份记录都安全，无需手动处理。",
+  // tl1987：进程代际闸拒绝转正——主文件已被更晚启动的应用实例重写，登记出
+  // 队，会话留在恢复副本上；两份记录都在磁盘上安全保留（版本管理面板可显
+  // 式合并）。
+  "recovery.noticeNewerLineage": "会话继续在恢复副本上运行：主文件已被更晚启动的应用实例重写，把本副本折回去会覆盖那份新版本。两份记录都在磁盘上安全保留；可在版本管理面板显式合并。",
   "settings.recoveryCopiesDualOpen": "该会话正在本窗口的两个标签页中打开，已暂停合并——请先关闭其中一个标签页（解决双写入）再重新合并。",
   "recovery.noticeAlsoOpen": "这个会话也在另一个 Reasonix 实例中打开。双方都可能保存；发生冲突时会分出恢复副本。",
   "recovery.noticeHeadSwitched": "已打开该会话的最新版本，其他保存版本可在“查看版本”中查看。",

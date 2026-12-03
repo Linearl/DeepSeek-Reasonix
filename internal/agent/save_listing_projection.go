@@ -65,6 +65,7 @@ func invalidateSessionListingProjection(path string) (int64, error) {
 		meta.Revision++
 		reservedRevision = meta.Revision
 		meta.WriterID = SessionWriterID()
+		meta.WriterStartedAt = SessionWriterStartedAt()
 		meta.SchemaVersion = 0
 		return nil
 	})

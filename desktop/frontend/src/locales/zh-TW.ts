@@ -1449,6 +1449,8 @@ export const zhTW: Record<DictKey, string> = {
   "recovery.consolidated": "已把恢復副本合併回工作階段。",
   "recovery.consolidatedWithLeftovers": "已合併，但部分副本未被覆蓋，其獨有事件未併入（副本數 / 獨有事件數）",
   "recovery.consolidateBlocked": "未合併：恢復副本未覆蓋目前對話記錄。",
+  // tl1987：程序代際閘攔下預設合併——主檔案由更晚啟動的實例重寫。
+  "recovery.consolidateBlockedNewerGeneration": "未合併：主檔案已被更晚啟動的實例重寫，舊副本不會自動覆蓋它。如需以副本為準，請在版本管理中顯式選擇（目前主檔會整檔歸檔保留）。",
   "recovery.noticeKeptCurrent": "偵測到重複儲存衝突，目前版本已單獨儲存。",
   "recovery.noticeAdopted": "偵測到會話在磁碟上發生變化，已採用較新的記錄。",
   "recovery.noticeAdoptedCovered": "偵測到會話在磁碟上發生變化，已採用較新的記錄；本機改動已包含其中。",
@@ -1488,6 +1490,10 @@ export const zhTW: Record<DictKey, string> = {
   // tl1964：晉升多次被拒（檔案被防毒軟體/索引服務等程式占用），會話仍留在
   // 還原副本上執行；背景按冷卻節律低頻重試（每個冷卻週期至多一條提示）。
   "recovery.noticePromotionStalled": "會話仍在還原副本上執行：多次合併回主檔案的嘗試都被系統拒絕（可能有防毒軟體或索引服務等程式佔用檔案）。背景會以較低頻率繼續重試；兩份記錄都安全，無需手動處理。",
+  // tl1987：程序代際閘拒絕轉正——主檔案已被更晚啟動的應用程式實例重寫，登
+  // 記出隊，會話留在還原副本上；兩份記錄都在磁碟上安全保留（版本管理面板
+  // 可顯式合併）。
+  "recovery.noticeNewerLineage": "會話繼續在還原副本上執行：主檔案已被更晚啟動的應用程式實例重寫，把本副本折回去會覆蓋那份新版本。兩份記錄都在磁碟上安全保留；可在版本管理面板顯式合併。",
   "settings.recoveryCopiesDualOpen": "該會話正在本視窗的兩個分頁中開啟，已暫停合併——請先關閉其中一個分頁（解決雙寫入）再重新合併。",
   "recovery.noticeAlsoOpen": "這個會話也在另一個 Reasonix 實例中開啟。雙方都可能儲存；發生衝突時會分出還原副本。",
   "recovery.noticeHeadSwitched": "已開啟該會話的最新版本，其他儲存版本可在「查看版本」中查看。",

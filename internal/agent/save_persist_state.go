@@ -24,6 +24,12 @@ import (
 
 var (
 	sessionWriterID = newSessionWriterID()
+	// tl1987: this process's birth instant — the cross-process generation
+	// scalar stamped into every freshly written BranchMeta (WriterStartedAt)
+	// and compared by the lineage-generation guard before rename-based
+	// adoptions. Process-constitent by construction; a newer process always
+	// carries a larger scalar than one it replaces.
+	sessionWriterStartedAt = time.Now().UnixNano()
 )
 
 func (s *Session) ownsPersistedState(path string, existingDigest [sha256.Size]byte, existingRevision int64, existingLedgerDigest string, nextVersion uint64) bool {
@@ -405,6 +411,7 @@ func recordSessionContentRevision(path string, digest [sha256.Size]byte, baseRev
 	}
 	meta.ContentDigest = digestString(digest)
 	meta.WriterID = SessionWriterID()
+	meta.WriterStartedAt = SessionWriterStartedAt()
 	if err := saveBranchMeta(path, meta, false); err != nil {
 		return 0, err
 	}
@@ -426,6 +433,12 @@ func digestString(digest [sha256.Size]byte) string {
 
 func SessionWriterID() string {
 	return sessionWriterID
+}
+
+// SessionWriterStartedAt returns this process's birth instant (tl1987) — the
+// cross-process generation scalar the lineage guard compares.
+func SessionWriterStartedAt() int64 {
+	return sessionWriterStartedAt
 }
 
 func newSessionWriterID() string {

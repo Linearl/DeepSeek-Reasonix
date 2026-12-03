@@ -6818,6 +6818,13 @@ export default function App() {
                             showToast(t("recovery.consolidateBlocked"), "warn");
                             return;
                           }
+                          // tl1987：主文件由更晚启动的实例重写——默认合并不自动
+                          // 盖回；以副本为准走版本面板显式选链，不在这里误报
+                          // 「已合并」。
+                          if (report?.blockedByNewerGeneration) {
+                            showToast(t("recovery.consolidateBlockedNewerGeneration"), "warn");
+                            return;
+                          }
                           // Copies the merge did not cover keep their own events, and a bare
                           // "merged" toast would imply nothing was left behind. Say how much,
                           // because for a diverged copy that count is work the user still has.

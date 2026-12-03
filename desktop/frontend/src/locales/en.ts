@@ -1868,6 +1868,8 @@ export const en = {
   "recovery.consolidated": "Merged the recovery copy back into the session.",
   "recovery.consolidatedWithLeftovers": "Consolidated, but some copies were not covered; their unique events stayed behind (copies / unique events)",
   "recovery.consolidateBlocked": "Not merged: the recovery copy does not cover the current transcript.",
+  // tl1987: the process-generation guard declined the default merge - the main file was rewritten by a newer app instance.
+  "recovery.consolidateBlockedNewerGeneration": "Not merged: the main file was rewritten by a newer app instance, so this copy does not overwrite it automatically. To let the copy win, pick it explicitly in the versions panel (the current main stays archived and recoverable).",
   "recovery.noticeKeptCurrent": "Repeated save conflicts were detected, so the current version was saved separately.",
   "recovery.noticeAdopted": "The session changed on disk, so Reasonix adopted the newer transcript.",
   "recovery.noticeAdoptedCovered": "The session changed on disk, so Reasonix adopted the newer transcript; the local changes were already covered.",
@@ -1908,6 +1910,11 @@ export const en = {
   // handle; the session stays on its recovery copy while background retries
   // continue at cooldown cadence (one notice per cooldown, not per save).
   "recovery.noticePromotionStalled": "This conversation is still running on its recovery copy: repeated attempts to fold it back into the main file were declined (another program, such as antivirus or an indexer, may be holding the files). Retries continue in the background at a low cadence; both copies are safe and no action is needed.",
+  // tl1987: the process-generation guard dropped the armed promotion - the
+  // main lineage was written by a newer app instance; the session stays on
+  // its recovery copy and both versions stay on disk (explicit merge in the
+  // versions panel).
+  "recovery.noticeNewerLineage": "This conversation stays on its recovery copy: the main file was rewritten by a newer app instance, and folding this copy back would overwrite that newer version. Both versions are safe on disk; the versions panel can merge them explicitly.",
   "settings.recoveryCopiesDualOpen": "This conversation is open in two tabs of this window — merging is paused. Close one tab (resolve the dual writer) and run the merge again.",
   "recovery.noticeAlsoOpen": "This session is also open in another Reasonix instance. Both may save; conflicts will fork a recovery copy.",
   "recovery.noticeHeadSwitched": "Opened the newest version of this conversation. Other saved versions are available in View versions.",
