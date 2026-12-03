@@ -72,6 +72,17 @@ func Open(path string) (*sql.DB, error) {
 	if path == "" {
 		return nil, fmt.Errorf("tasklist db path is empty")
 	}
+	// tl1972 (CodeQL go/path-injection #342): path may carry the tasklist
+	// tool's `db` argument, which the model controls (remote taint chain:
+	// submit HTTP body → model tool-call args → this string). A tasklist
+	// database is always a *.db file (tl.py 建库固定 tasklist.db，项目级库
+	// 同理), so this explicit suffix assertion narrows the override to
+	// exactly that surface — behaviorally a no-op on every legitimate input,
+	// and a guard shape the path-injection query recognizes as a barrier
+	// (same recipe as tl1857 #341's HasPrefix assertion in serve.go).
+	if !strings.HasSuffix(path, ".db") {
+		return nil, fmt.Errorf("tasklist db override must point at a .db file (got %q)", path)
+	}
 	if _, err := os.Stat(path); err != nil {
 		return nil, fmt.Errorf("tasklist db not found at %s: %w", path, err)
 	}

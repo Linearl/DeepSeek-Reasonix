@@ -27,7 +27,7 @@ type tasklistTool struct{}
 func (tasklistTool) Name() string { return "tasklist" }
 
 func (tasklistTool) Description() string {
-	return "Query the tasklist database (read-only): show one task by number, list tasks filtered by status/priority/domain, or search titles/bodies. Mutations (add/set/edit/commit) are NOT part of this tool — use the ll-tasklist-management skill script (tl.py) for writes. Schema: {action:\"show\", num} | {action:\"list\", status?, prio?, domain?, limit?} | {action:\"search\", query, limit?}. db defaults to the built-in global location; pass db to point at another tasklist file (project-level db)."
+	return "Query the tasklist database (read-only): show one task by number, list tasks filtered by status/priority/domain, or search titles/bodies. Mutations (add/set/edit/commit) are NOT part of this tool — use the ll-tasklist-management skill script (tl.py) for writes. Schema: {action:\"show\", num} | {action:\"list\", status?, prio?, domain?, limit?} | {action:\"search\", query, limit?}. db defaults to the built-in global location; pass db to point at another tasklist file (project-level db, must end in .db)."
 }
 
 func (tasklistTool) Schema() json.RawMessage {
@@ -39,7 +39,7 @@ func (tasklistTool) Schema() json.RawMessage {
   "domain":{"type":"string","description":"Substring filter on domain (action=list)."},
   "query":{"type":"string","description":"Keyword (action=search), case-insensitive substring over title and body."},
   "limit":{"type":"integer","description":"Max rows (list/search), default 20, cap 100."},
-  "db":{"type":"string","description":"Optional db file path override (project-level tasklist)."}
+  "db":{"type":"string","description":"Optional db file path override (project-level tasklist; must end in .db)."}
 },"required":["action"]}`)
 }
 
