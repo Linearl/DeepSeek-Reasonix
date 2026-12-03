@@ -457,7 +457,8 @@ export function projectTreeDedupedExactTime(metaLine: string, exactTime: string)
 export function projectTreeTopicHoverCardModel(node: ProjectNode, t: Translator, projectLabel: string, purpose = ""): ProjectTreeTopicHoverCard {
   const activityAt = node.lastActivityAt || node.createdAt || 0;
   const metaLine = projectTreeTopicMetaLine(node, t);
-  const exactTime = activityAt ? topicActivityDateLabel(activityAt) : "";
+  // tl1960：hover 完整绝对时间补到时分（行内只留最高单位后，精确时刻全在 hover）。
+  const exactTime = activityAt ? topicActivityExactTimeLabel(activityAt) : "";
   // tl1769（20261123 用户截图报）：hover 首行必须是完整对话名——原先 preview
   // 顶替 title，长名会话（行内省略号截断、运行符号再挤一截）hover 后仍看不到
   // 全名。预览降级为独立补充行，与名同文时不重复渲染。
@@ -612,10 +613,41 @@ export function topicActivityLabel(ms: number, t: Translator): string {
   return formatRelativeAgeLabel(Math.max(0, Math.round((Date.now() - ms) / 1000)), t);
 }
 
+// tl1960（20261203 用户拍板）：侧栏行内紧凑相对时间——只留最高单位、去「前」
+// 字（「1小时」「13天」「25分钟」），给会话名让宽度；完整时间（带「前」相对
+// + 绝对时间）仍在 hover 面（metaLine 走 topicActivityLabel 原词表，本函数只
+// 换行内脸）。注意：tl1547 曾刻意统一掉行内无「前」脸，这里是用户在该决策之
+// 后的新拍板（竞品核实：VegaStack/Maersk/Cloudscape/Primer 单单位紧凑格式 +
+// hover 完整时间为业界标准），只回行内、不回 hover，勿「顺手统一」回去。
+// 「刚刚」/秒级按任务书 non-goals 保持 1299 原脸不动。
+export function topicActivityCompactLabel(ms: number, t: Translator): string {
+  if (ms <= 0) return "";
+  const seconds = Math.max(0, Math.round((Date.now() - ms) / 1000));
+  if (seconds < 1) return t("time.relative.justNow");
+  if (seconds < 60) return t("time.relative.secondsAgo", { s: seconds });
+  const minutes = Math.floor(seconds / 60);
+  if (minutes < 60) return t("time.relative.compact.minutes", { m: minutes });
+  const hours = Math.floor(minutes / 60);
+  if (hours < 24) return t("time.relative.compact.hours", { h: hours });
+  const days = Math.floor(hours / 24);
+  return t("time.relative.compact.days", { d: days });
+}
+
 // tl1547 (B2): the absolute-date convention is the manual hyphen splice
 // (1012 contract) — YYYY-MM-DD, byte-identical across locales; the per-face
 // toLocaleDateString used to produce slashes (zh 2026/11/4, en 11/4/2026).
 export function topicActivityDateLabel(ms: number): string {
   return formatCalendarDate(ms);
+}
+
+// tl1960：侧栏 hover 的完整绝对时间——日期+时分（「2026-12-03 11:06」）。
+// 手工拼接沿用 1012/1547 契约（zh/zh-TW/en 逐字节一致，无美式斜杠/AM/PM 歧义）。
+// topicActivityDateLabel（纯日历日）保留不动：tl1547 词表契约与既有用例不受扰，
+// 仅侧栏 hover 两个出口（原生 title 与 classic 悬浮卡）换用本函数。
+export function topicActivityExactTimeLabel(ms: number): string {
+  if (!Number.isFinite(ms) || ms <= 0) return "";
+  const date = new Date(ms);
+  const hhmm = `${String(date.getHours()).padStart(2, "0")}:${String(date.getMinutes()).padStart(2, "0")}`;
+  return `${formatCalendarDate(ms)} ${hhmm}`;
 }
 

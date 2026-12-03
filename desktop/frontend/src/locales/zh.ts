@@ -17,6 +17,10 @@ export const zh: Record<DictKey, string> = {
   "time.relative.minutesAgo": "{m}分钟前",
   "time.relative.hoursMinutesAgo": "{h}小时{m}分钟前",
   "time.relative.daysAgo": "{d}天前",
+  // tl1960：侧栏行内紧凑脸——只留最高单位、去「前」（完整时间在 hover 卡）。
+  "time.relative.compact.minutes": "{m}分钟",
+  "time.relative.compact.hours": "{h}小时",
+  "time.relative.compact.days": "{d}天",
   "toolRecovery.title": "中断的工具调用记录",
   "toolRecovery.unknown": "结果未知（已记录）",
   "toolRecovery.readonlyInterrupted": "只读调用 · 中断（无副作用，可安全忽略）",
