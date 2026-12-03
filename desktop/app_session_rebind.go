@@ -216,10 +216,19 @@ func (a *App) rebindViaFreshBuild(tab *WorkspaceTab, sessionPath string, loaded 
 		}
 	}()
 
+	buildTrace := beginTabBuildTrace(tab.ID, "rebind", sessionPath)
+	if loaded != nil {
+		buildTrace.setMessages(loaded.Len())
+	}
+	rebindOutcome := "error"
+	defer func() { buildTrace.finish(rebindOutcome) }()
+
+	profileStart := tabBuildNow()
 	profile := loadTabSessionProfile(sessionPath)
+	buildTrace.record("prepare", tabBuildNow().Sub(profileStart))
 	detachSource := controllerHasActiveRuntimeWork(source.ctrl)
 	candidateNeedsHostRef := detachSource || source.ctrl == nil
-	candidate, err := a.buildSessionRebindCandidate(tab, source, sessionPath, loaded, profile, candidateNeedsHostRef)
+	candidate, err := a.buildSessionRebindCandidateTraced(tab, source, sessionPath, loaded, profile, candidateNeedsHostRef, buildTrace)
 	if err != nil {
 		return fmt.Errorf("resume session: %w", err)
 	}
@@ -229,7 +238,9 @@ func (a *App) rebindViaFreshBuild(tab *WorkspaceTab, sessionPath string, loaded 
 		}
 	}()
 
+	leaseStart := tabBuildNow()
 	targetLease, err := a.acquireCandidateSessionLease(tab, sessionPath)
+	buildTrace.record("lease", tabBuildNow().Sub(leaseStart))
 	if err != nil {
 		return err
 	}
@@ -242,10 +253,14 @@ func (a *App) rebindViaFreshBuild(tab *WorkspaceTab, sessionPath string, loaded 
 		return fmt.Errorf("resume session: %w", err)
 	}
 
+	publishStart := tabBuildNow()
 	if err := a.commitSessionRebind(tab, source, transition, candidate, targetLease, sessionPath, detachSource, pendingSequence, &committed); err != nil {
+		buildTrace.record("publish", tabBuildNow().Sub(publishStart))
 		return err
 	}
+	buildTrace.record("publish", tabBuildNow().Sub(publishStart))
 	committed = true
+	rebindOutcome = "ok"
 	return nil
 }
 
@@ -472,18 +487,33 @@ func (a *App) buildSessionRebindCandidate(
 	profile tabSessionProfile,
 	separateRuntime bool,
 ) (*sessionRebindCandidate, error) {
+	return a.buildSessionRebindCandidateTraced(tab, source, sessionPath, loaded, profile, separateRuntime, nil)
+}
+
+func (a *App) buildSessionRebindCandidateTraced(
+	tab *WorkspaceTab,
+	source tabRuntimeSnapshot,
+	sessionPath string,
+	loaded *agent.Session,
+	profile tabSessionProfile,
+	separateRuntime bool,
+	buildTrace *tabBuildTrace,
+) (*sessionRebindCandidate, error) {
 	root := strings.TrimSpace(source.workspaceRoot)
 	if root == "" {
 		if wd, err := os.Getwd(); err == nil {
 			root = wd
 		}
 	}
+	cfgStart := tabBuildNow()
 	_ = config.MigrateLegacyCredentialsForRoot(root)
 	cfg, err := config.LoadForRoot(root)
+	buildTrace.record("config", tabBuildNow().Sub(cfgStart))
 	if err != nil {
 		return nil, err
 	}
 
+	prepStart := tabBuildNow()
 	model := strings.TrimSpace(source.model)
 	// tl1654 (round 3): a historical session ref naming a deleted provider no
 	// longer resurrects that connection; it simply stops resolving here and
@@ -513,8 +543,10 @@ func (a *App) buildSessionRebindCandidate(
 		ownsSharedHostRef = true
 	}
 	if _, err := loadPinnedContextState(sessionPath); err != nil {
+		buildTrace.record("prepare", tabBuildNow().Sub(prepStart))
 		return nil, err
 	}
+	buildTrace.record("prepare", tabBuildNow().Sub(prepStart))
 	runtimeBuildStart := time.Now()
 	slog.Info("desktop: runtime build begin", "trigger", "rebind", "model", model, "session", sessionPath, "autopilot", source.autopilot) // task 196: name who is building a runtime, so a startup burst can be attributed instead of inferred.
 	defer logRuntimeBuildEnd("rebind", runtimeBuildStart, sharedHost != nil)                                                              // task 334: begin→end pair.
@@ -523,7 +555,9 @@ func (a *App) buildSessionRebindCandidate(
 	// root 构建，换模型/effort 打开同项目对话命中同一池条目，不再全额冷建；
 	// 跨模型边界由 boot 的 persona strip+prepend 兜底。
 	assemblyKey := runtimeAssemblyKeyForTab(root)
+	bootStart := tabBuildNow()
 	ctrl, assembly, err := boot.BuildWithAssembly(a.bootContext(), a.rebindCandidateBuildOptions(tab, source, model, root, sessionDir, sink, cfg, sharedHost, runtimeProfile, assemblyKey))
+	buildTrace.record("boot", tabBuildNow().Sub(bootStart))
 	if err != nil {
 		sink.clearContext()
 		if ownsSharedHostRef {
@@ -542,13 +576,17 @@ func (a *App) buildSessionRebindCandidate(
 		candidate.close()
 		return nil, err
 	}
+	resumeStart := tabBuildNow()
 	restoredRuntime, err := resumeControllerRuntimeWithSession(ctrl, loaded, sessionPath, runtimeProfile)
+	buildTrace.record("resume", tabBuildNow().Sub(resumeStart))
 	if err != nil {
 		candidate.close()
 		return nil, err
 	}
 	candidate.runtime = restoredRuntime
+	postStart := tabBuildNow()
 	candidate.telemetry = loadTelemetry(sessionPath + ".telemetry.json")
+	buildTrace.record("post_resume", tabBuildNow().Sub(postStart))
 	if err := a.runRebindCandidateHook("restored"); err != nil {
 		candidate.close()
 		return nil, err

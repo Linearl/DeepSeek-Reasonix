@@ -4742,10 +4742,14 @@ func (a *App) buildTabControllerWithContextCore(tab *WorkspaceTab, loadedSession
 	legOutcome := "error"
 	bootStageSummary := ""
 	legTabID := ""
+	legInitialPath := ""
 	if tab != nil {
 		legTabID = tab.ID
+		legInitialPath = tab.SessionPath
 	}
+	buildTrace := beginTabBuildTrace(legTabID, "open_build", legInitialPath)
 	defer func() {
+		buildTrace.finish(legOutcome)
 		bootTimelineNoteLeg(legTabID, legOutcome, time.Since(legStart), bootStageSummary)
 	}()
 	keepBuildContext := false
@@ -4778,7 +4782,9 @@ func (a *App) buildTabControllerWithContextCore(tab *WorkspaceTab, loadedSession
 		}
 	}
 	a.mu.Unlock()
+	reconcileStart := tabBuildNow()
 	a.reconcileTabWithPinnedSessionMeta(tab)
+	buildTrace.record("reconcile", tabBuildNow().Sub(reconcileStart))
 
 	// Snapshot the identity/profile fields under a.mu before the off-lock
 	// stretch: session rebinding, recovery, and topic assignment write them
@@ -4791,6 +4797,7 @@ func (a *App) buildTabControllerWithContextCore(tab *WorkspaceTab, loadedSession
 	tabModel := tab.model
 	tabSink := tab.sink
 	a.mu.RUnlock()
+	buildTrace.setPath(tabSessionPath)
 
 	root := tabWorkspaceRoot
 	if root == "" {
@@ -4800,8 +4807,10 @@ func (a *App) buildTabControllerWithContextCore(tab *WorkspaceTab, loadedSession
 	}
 
 	// Load config for this tab's workspace root.
+	cfgStart := tabBuildNow()
 	_ = config.MigrateLegacyCredentialsForRoot(root)
 	cfg, err := config.LoadForRoot(root)
+	buildTrace.record("config", tabBuildNow().Sub(cfgStart))
 	if err != nil {
 		a.recordTabStartupFailure(tab, buildGeneration, wailsCtx, err)
 		return
@@ -4810,6 +4819,7 @@ func (a *App) buildTabControllerWithContextCore(tab *WorkspaceTab, loadedSession
 	if a.tabBuildSuperseded(tab, buildGeneration) {
 		return
 	}
+	prepareStart := tabBuildNow()
 	if tabSink != nil {
 		tabSink.setContext(wailsCtx)
 	}
@@ -4925,10 +4935,12 @@ func (a *App) buildTabControllerWithContextCore(tab *WorkspaceTab, loadedSession
 		goal:             buildGoal,
 		toolApprovalMode: buildToolApprovalMode,
 	}).normalizedRuntime()
+	buildTrace.record("prepare", tabBuildNow().Sub(prepareStart))
 	// Capture the extension generation before the shared host is mutated by
 	// boot.Build. A concurrent plugin delete/update/reauth bumps the counter;
 	// if it moves before publication we abandon this controller rather than
 	// resurrecting removed tools on the shared host.
+	gateStart := tabBuildNow()
 	extensionGen := a.currentExtensionGeneration()
 	sharedHost := a.acquireSharedHost(rootKey)
 	sink := a.desktopControllerSink(buildSink, cfg.Notifications)
@@ -4953,6 +4965,8 @@ func (a *App) buildTabControllerWithContextCore(tab *WorkspaceTab, loadedSession
 	gateRelease, _ := a.enterRuntimeAssemblyGate(assemblyKey)
 	defer gateRelease()
 	gateReuse := a.acquireRuntimeAssembly(assemblyKey)
+	buildTrace.record("assembly_gate", tabBuildNow().Sub(gateStart))
+	bootStart := tabBuildNow()
 	ctrl, assembly, err := a.buildTabControllerBootFenced(buildCtx, extensionGen, boot.Options{
 		Model: model,
 		// 任务 824 ②: 回填 boot 内部 stage 串（total/config/.../mcp/prompt/
@@ -5029,6 +5043,7 @@ func (a *App) buildTabControllerWithContextCore(tab *WorkspaceTab, loadedSession
 			PreviousPlan:  boot.FullReusePlan(),
 		},
 	})
+	buildTrace.record("boot", tabBuildNow().Sub(bootStart))
 	if a.handleTabControllerBootError(tab, registration, rootKey, buildGeneration, wailsCtx, err) {
 		return
 	}
@@ -5066,6 +5081,7 @@ func (a *App) buildTabControllerWithContextCore(tab *WorkspaceTab, loadedSession
 		// Prefer the exact session file persisted for this tab. Topic lookup is a
 		// compatibility fallback for older desktop-tabs.json files that only stored
 		// topicId and could pick the wrong session when one topic had multiple files.
+		loadStart := tabBuildNow()
 		if loaded, pinnedPath, ok, loadErr := loadPinnedTabSessionWithPreload(dir, tabSessionPath, loadedSession); loadErr != nil {
 			resumeLoadErr = loadErr
 		} else if ok {
@@ -5082,6 +5098,13 @@ func (a *App) buildTabControllerWithContextCore(tab *WorkspaceTab, loadedSession
 					resumeLoadErr = err
 				}
 			}
+		}
+		buildTrace.record("session_load", tabBuildNow().Sub(loadStart))
+		if path != "" {
+			buildTrace.setPath(path)
+		}
+		if resumeSession != nil {
+			buildTrace.setMessages(resumeSession.Len())
 		}
 		if resumeLoadErr != nil {
 			resumeLoadErr = friendlySessionLoadError(resumeLoadErr)
@@ -5111,7 +5134,10 @@ func (a *App) buildTabControllerWithContextCore(tab *WorkspaceTab, loadedSession
 		}
 		// Write/update scope/session meta.
 		if path != "" {
+			buildTrace.setPath(path)
+			leaseStart := tabBuildNow()
 			if a.claimSessionRuntime(tab, path, buildCtx) {
+				buildTrace.record("lease", tabBuildNow().Sub(leaseStart))
 				ctrl.Close()
 				a.releaseSharedHost(rootKey)
 				a.emitReady(wailsCtx, tab.ID)
@@ -5119,6 +5145,7 @@ func (a *App) buildTabControllerWithContextCore(tab *WorkspaceTab, loadedSession
 			}
 			preLeaseKey := tab.sessionLeaseRuntimeKey()
 			if err := a.ensureTabSessionLeaseForRebuild(tab, path, ""); err != nil {
+				buildTrace.record("lease", tabBuildNow().Sub(leaseStart))
 				a.mu.Lock()
 				if a.tabBuildSupersededLocked(tab, buildGeneration) {
 					a.mu.Unlock()
@@ -5143,6 +5170,7 @@ func (a *App) buildTabControllerWithContextCore(tab *WorkspaceTab, loadedSession
 				a.emitReady(wailsCtx, tab.ID)
 				return
 			}
+			buildTrace.record("lease", tabBuildNow().Sub(leaseStart))
 			// Remember which lease THIS build bound: if the build is later
 			// superseded, only a lease still carrying this key may be
 			// released (see abandonSupersededBuild). A fast-path reuse means
@@ -5161,7 +5189,9 @@ func (a *App) buildTabControllerWithContextCore(tab *WorkspaceTab, loadedSession
 				return
 			}
 			var restoreErr error
+			resumeStart := tabBuildNow()
 			restoredRuntime, restoreErr = resumeControllerRuntimeWithSession(ctrl, resumeSession, path, buildRuntime)
+			buildTrace.record("resume", tabBuildNow().Sub(resumeStart))
 			if restoreErr != nil {
 				a.mu.Lock()
 				if a.tabBuildSupersededLocked(tab, buildGeneration) {
@@ -5184,6 +5214,7 @@ func (a *App) buildTabControllerWithContextCore(tab *WorkspaceTab, loadedSession
 				a.emitReady(wailsCtx, tab.ID)
 				return
 			}
+			postResumeStart := tabBuildNow()
 			a.persistTabSessionPath(tab, path)
 			a.mu.RLock()
 			indexScope := tab.Scope
@@ -5219,14 +5250,17 @@ func (a *App) buildTabControllerWithContextCore(tab *WorkspaceTab, loadedSession
 			// session's sidecar on the next event (#5850).
 			snapshot := loadTelemetry(path + ".telemetry.json")
 			tab.replaceTelemetry(snapshot, sessionRuntimeKey(path))
+			buildTrace.record("post_resume", tabBuildNow().Sub(postResumeStart))
 		}
 	}
 
 	// Lifecycle admission protects only the compare-and-publish boundary. Slow
 	// config, history, lease, and extension work above remains cancellable and
 	// cannot prevent shutdown from acquiring the write side.
+	publishStart := tabBuildNow()
 	releasePublication, extensionsCurrent := a.lockTabControllerPublication(extensionGen, tabScope, tabWorkspaceRoot)
 	if !extensionsCurrent {
+		buildTrace.record("publish", tabBuildNow().Sub(publishStart))
 		registration.rollback()
 		a.abandonSupersededBuild(tab, ctrl, rootKey, acquiredLeaseKey)
 		a.scheduleDeferredStartupBuild(tab.ID)
@@ -5237,17 +5271,20 @@ func (a *App) buildTabControllerWithContextCore(tab *WorkspaceTab, loadedSession
 		registration.rollback()
 		a.abandonSupersededBuild(tab, ctrl, rootKey, acquiredLeaseKey)
 	}) {
+		buildTrace.record("publish", tabBuildNow().Sub(publishStart))
 		return
 	}
 	a.mu.Lock()
 	if a.tabBuildSupersededLocked(tab, buildGeneration) {
 		a.mu.Unlock()
+		buildTrace.record("publish", tabBuildNow().Sub(publishStart))
 		a.abandonSupersededBuild(tab, ctrl, rootKey, acquiredLeaseKey)
 		return
 	}
 	// Commit the scope while the final tab-generation check is still guarded.
 	// It only takes the plugin Host leaf lock and cannot call back into App.
 	if !a.commitStartupWriteAuthorityLocked(tab, ctrl, registration, rootKey, acquiredLeaseKey, wailsCtx) {
+		buildTrace.record("publish", tabBuildNow().Sub(publishStart))
 		return
 	}
 	tab.Ctrl = ctrl
@@ -5263,6 +5300,7 @@ func (a *App) buildTabControllerWithContextCore(tab *WorkspaceTab, loadedSession
 	// outcome=error 的独立路径）。
 	legOutcome = "ok"
 	a.finishStartupPublication(tab, ctrl, wailsCtx)
+	buildTrace.record("publish", tabBuildNow().Sub(publishStart))
 	// Task 49 A2 + task 254: auto-resume at the same restore point. The dial
 	// (autonomous_update_resume, task 254 user ruling) scopes the family:
 	// "off" resumes nothing — not even the goal path — because a user who

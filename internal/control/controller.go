@@ -5102,8 +5102,22 @@ func (c *Controller) Resume(s *agent.Session, path string) {
 	// See snapshotMu: the swap must not interleave with an in-flight save.
 	// recoverInterruptedTurn and maybeColdResumePrune snapshot on their own,
 	// so they stay outside the locked section (snapshotMu is not reentrant).
+	tr := beginControllerResumeTrace(path)
+	msgCount := 0
+	if s != nil {
+		msgCount = s.Len()
+	}
+	defer func() {
+		if s != nil {
+			msgCount = s.Len()
+		}
+		tr.finish(msgCount)
+	}()
 	prevPath := c.SessionPath()
+	lockStart := resumeNow()
 	c.snapshotMu.Lock()
+	tr.record("lock_wait", resumeNow().Sub(lockStart))
+	setSessStart := resumeNow()
 	if c.executor != nil {
 		c.executor.SetSession(s)
 		c.repairHeadlessResumedSession(s)
@@ -5112,7 +5126,11 @@ func (c *Controller) Resume(s *agent.Session, path string) {
 	c.sessionPath = path
 	c.guardianPath = guardian.PathFor(path)
 	c.mu.Unlock()
+	tr.record("set_session", resumeNow().Sub(setSessStart))
+	projStart := resumeNow()
 	c.bindExecutorProjection(path, true)
+	tr.record("projection_sidecar", resumeNow().Sub(projStart))
+	stateStart := resumeNow()
 	c.ResetPlannerSession()
 	c.setActiveJobSession(path)
 	c.rebindCheckpoints(path)
@@ -5130,22 +5148,32 @@ func (c *Controller) Resume(s *agent.Session, path string) {
 		c.rotateSessionTemp()
 	}
 	c.snapshotMu.Unlock()
+	tr.record("state_restore", resumeNow().Sub(stateStart))
 	if c.sessionV4 != nil && path != "" && s != nil {
+		v4Start := resumeNow()
 		if _, importErr := c.sessionV4.ImportLegacy(context.Background(), path); importErr != nil {
 			logSessionV4Bridge(importErr, "resume-import", path)
 		}
 		if syncErr := c.sessionV4.SyncAgentTranscript(context.Background(), path, s.Snapshot()); syncErr != nil {
 			logSessionV4Bridge(syncErr, "resume-sync", path)
 		}
+		tr.record("session_v4", resumeNow().Sub(v4Start))
 	}
+	auxStart := resumeNow()
 	c.rebindInbox()
 	c.rebindReminders()
 	c.recoverCheckpointTransactions()
+	tr.record("rebind_aux", resumeNow().Sub(auxStart))
+	recStart := resumeNow()
 	c.recoverInterruptedTurn(path)
+	tr.record("recover_turn", resumeNow().Sub(recStart))
 	// 任务 1011: recoverInterruptedTurn 已在 emitHeadEvents 里完成 head 级
 	// 自愈（更长且更新链的自动切换）；这里补跑剩余判据（投影超窗的本地饮
 	// 食）。开关关闭时整个函数第一行就返回——现状（只提示）零变化。
+	hostStart := resumeNow()
 	c.selfHealAfterResume(path)
+	tr.record("host_rebuild", resumeNow().Sub(hostStart))
+	postStart := resumeNow()
 	c.maybeColdResumePrune(path)
 	// Task 67: another Reasonix instance holds this session's write lease.
 	// Saving still uses last-writer-wins + recovery fork by design; surfacing
@@ -5165,6 +5193,7 @@ func (c *Controller) Resume(s *agent.Session, path string) {
 	if err := c.extensionSessionPhase(context.Background(), extension.PointSessionLoad, dispatch.PhaseLoad, path); err != nil {
 		c.extensionWarn("session policy failed at session.load", err)
 	}
+	tr.record("post_resume", resumeNow().Sub(postStart))
 }
 
 // repairHeadlessResumedSession is the tl1407 stock heal: transcripts written

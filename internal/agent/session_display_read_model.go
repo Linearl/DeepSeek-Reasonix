@@ -21,14 +21,18 @@ var ErrSessionDisplayReadModelDamaged = errors.New("session display read model s
 // without applying resume-time normalization. Desktop history uses this only
 // as the bounded-recovery path while the random-read model is missing or stale.
 func LoadSessionDisplayMessages(path string) ([]provider.Message, PersistedState, bool, error) {
+	tr := beginSessionLoadTrace("display", path)
 	// 946: bounded in-process wait; a wedged holder surfaces as
 	// ErrSessionFileLockHeld instead of hanging the reader forever.
+	lockStart := sessionLoadNow()
 	unlock, err := lockSessionSavePath(path)
+	tr.record("lock", sessionLoadNow().Sub(lockStart))
 	if err != nil {
+		tr.finish(0, false, false, false, err)
 		return nil, PersistedState{}, false, err
 	}
 	defer unlock()
-	return loadSessionDisplayMessagesUnlocked(path)
+	return loadSessionDisplayMessagesContextUnlockedTraced(context.Background(), path, tr)
 }
 
 func loadSessionDisplayMessagesUnlocked(path string) ([]provider.Message, PersistedState, bool, error) {
@@ -36,20 +40,36 @@ func loadSessionDisplayMessagesUnlocked(path string) ([]provider.Message, Persis
 }
 
 func loadSessionDisplayMessagesContextUnlocked(ctx context.Context, path string) ([]provider.Message, PersistedState, bool, error) {
+	return loadSessionDisplayMessagesContextUnlockedTraced(ctx, path, beginSessionLoadTrace("display_unlocked", path))
+}
+
+func loadSessionDisplayMessagesContextUnlockedTraced(ctx context.Context, path string, tr *sessionLoadTrace) ([]provider.Message, PersistedState, bool, error) {
 	hasher := newSessionTranscriptHasher()
-	msgs, _, damaged, err := loadSessionMessagesWithContext(ctx, path, defaultSessionReplayLimits, hasher)
+	readStart := sessionLoadNow()
+	res, err := loadSessionTranscript(ctx, path, defaultSessionReplayLimits, hasher)
+	tr.record("transcript_read", sessionLoadNow().Sub(readStart))
+	tr.setReadSubTimings(res.timings)
 	if err != nil {
+		tr.finish(0, res.fromEvents, res.tailTruncated, false, err)
 		return nil, PersistedState{}, false, err
 	}
+	msgs, damaged := res.msgs, res.damaged
+	digestStart := sessionLoadNow()
 	digest, digestOK := hasher.sum()
 	if !digestOK {
 		digest, err = digestSessionMessages(msgs)
 		if err != nil {
+			tr.record("digest", sessionLoadNow().Sub(digestStart))
+			tr.finish(len(msgs), res.fromEvents, res.tailTruncated, false, err)
 			return nil, PersistedState{}, false, err
 		}
 	}
+	tr.record("digest", sessionLoadNow().Sub(digestStart))
+	metaStart := sessionLoadNow()
 	revision, ledgerDigest, err := sessionContentRevision(path)
+	tr.record("branch_meta", sessionLoadNow().Sub(metaStart))
 	if err != nil {
+		tr.finish(len(msgs), res.fromEvents, res.tailTruncated, false, err)
 		return nil, PersistedState{}, false, err
 	}
 	state := PersistedState{
@@ -60,6 +80,7 @@ func loadSessionDisplayMessagesContextUnlocked(ctx context.Context, path string)
 		state.Revision = revision
 		state.RevisionKnown = true
 	}
+	tr.finish(len(msgs), res.fromEvents, res.tailTruncated, false, nil)
 	return msgs, state, !damaged, nil
 }
 
