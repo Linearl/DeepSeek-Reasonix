@@ -1,9 +1,15 @@
 import { Fragment, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 
-import { app, type ConsolidationReport, type PreRepairBackupView, type PreRepairDeleteView, type PreRepairSplicePreviewView, type RecoveryCopyGroupView, type RecoveryChainPreview, type RecoveryChainSet, type RecoveryChainView, type SessionVersionGroupView, type SessionRepairRecordView, type SessionHealthReportView } from "../lib/bridge";
+import { app, type ConsolidationReport, type PreRepairBackupView, type PreRepairDeleteView, type PreRepairMergeCheckView, type PreRepairSplicePreviewView, type RecoveryCopyGroupView, type RecoveryChainPreview, type RecoveryChainSet, type RecoveryChainView, type SessionVersionGroupView, type SessionRepairRecordView, type SessionHealthReportView } from "../lib/bridge";
 import { formatBytes } from "../lib/format";
 import { useT, type Translator } from "../lib/i18n";
+import {
+  formatPreRepairScanBadge,
+  formatPreRepairScanReason,
+  normalizePreRepairScanStatus,
+  summarizePreRepairScan,
+} from "../lib/preRepairMergeScan";
 import { formatRecoveryActivateError } from "../lib/recoveryActivateError";
 // tl1415d9: 会话行展开态的持久化记忆(重挂载/采纳换主线后仍保持——用户二轮裁决)。
 import {
@@ -682,6 +688,28 @@ export function RecoveryCopiesSection() {
   const [preRepairProgress, setPreRepairProgress] = useState<{ done: number; total: number; label: string } | null>(
     null,
   );
+  // tl1919: pre-repair 副本批量 dry-run 可合并性扫描态（用户触发式，无后台定时器）。
+  // 判定完全委托后端 app.CheckPreRepairMergeability(dir)（与 MergePreRepairBackup
+  // 同源），前端绝不另起一套预判逻辑。
+  const [preRepairScanResults, setPreRepairScanResults] = useState<Map<string, PreRepairMergeCheckView>>(
+    () => new Map(),
+  );
+  const preRepairScanResultsRef = useRef(preRepairScanResults);
+  useEffect(() => {
+    preRepairScanResultsRef.current = preRepairScanResults;
+  }, [preRepairScanResults]);
+  const [preRepairScanning, setPreRepairScanning] = useState(false);
+  const [preRepairScanProgress, setPreRepairScanProgress] = useState<{
+    done: number;
+    total: number;
+    label: string;
+  } | null>(null);
+  const preRepairScanRunRef = useRef(0);
+  useEffect(() => {
+    return () => {
+      preRepairScanRunRef.current += 1;
+    };
+  }, []);
   // tl1658: 进度事件只在批量在途窗口订阅（busy 翻 false 时连带清理最后一帧
   // 进度——完成 toast 与刷新后的列表是完成态的权威呈现，进度行不再残留）。
   useEffect(() => {
@@ -767,6 +795,17 @@ export function RecoveryCopiesSection() {
           if (livePreRepairDirs.has(dir)) next.add(dir);
           else changed = true;
         }
+        return changed ? next : current;
+      });
+      setPreRepairScanResults((current) => {
+        if (current.size === 0) return current;
+        let changed = false;
+        const next = new Map<string, PreRepairMergeCheckView>();
+        for (const [dir, verdict] of current) {
+          if (livePreRepairDirs.has(dir)) next.set(dir, verdict);
+          else changed = true;
+        }
+        if (changed) preRepairScanResultsRef.current = next;
         return changed ? next : current;
       });
       setSelected(new Set());
@@ -1080,7 +1119,9 @@ export function RecoveryCopiesSection() {
   // 「清理所选」共用同一套勾选态（preRepairSelected）——任一通道可用即提供勾选框。
   const preRepairCanInspect = typeof app.InspectSessionHealthFor === "function";
   const preRepairCanRepair = typeof app.RepairSessionFor === "function";
-  const preRepairCanSelect = preRepairCanCleanup || preRepairCanMerge || preRepairCanInspect;
+  // tl1919: 批量 dry-run 可合并性扫描的能力探测（同一 typeof 守卫纪律）。
+  const preRepairCanCheck = typeof app.CheckPreRepairMergeability === "function";
+  const preRepairCanSelect = preRepairCanCleanup || preRepairCanMerge || preRepairCanInspect || preRepairCanCheck;
   const selectedPreRepairs = useMemo(
     () => preRepairs.filter((v) => preRepairSelected.has(v.dir)),
     [preRepairs, preRepairSelected],
@@ -1088,6 +1129,10 @@ export function RecoveryCopiesSection() {
   const repairablePreRepairOwners = useMemo(
     () => selectedPreRepairs.filter((v) => Boolean(v.ownerPath) && !v.ownerArchived),
     [selectedPreRepairs],
+  );
+  const preRepairScanSummary = useMemo(
+    () => summarizePreRepairScan(preRepairScanResults, preRepairs),
+    [preRepairScanResults, preRepairs],
   );
 
   // tl1834 件4: 健康闸拒绝的识别——后端错误消息是稳定英文原文（Go 闸的拒绝
@@ -1405,6 +1450,7 @@ export function RecoveryCopiesSection() {
         showToast(t("settings.recoveryCopiesPreRepairMergeNothing"), "info");
       }
       await load();
+      await refreshPreRepairScanAfterMerge([view]);
     } catch (err) {
       const message = err instanceof Error ? err.message : String(err);
       setErrors((current) => [...current, `${view.label}: ${message}`]);
@@ -1529,11 +1575,116 @@ export function RecoveryCopiesSection() {
         );
       }
       await load();
+      await refreshPreRepairScanAfterMerge(targets);
     } finally {
       setStatus("");
       setPreRepairBusy(false);
       setPreRepairSelected(new Set());
     }
+  };
+
+  /** tl1919: 合并完成后按权威后端复扫受影响项（已执行的备份 + 同宿主已扫备份），
+   *  刷新行内徽章与汇总条。若用户此前未触发扫描则零额外调用。 */
+  const refreshPreRepairScanAfterMerge = async (mergedTargets: PreRepairBackupView[]) => {
+    if (!preRepairCanCheck || mergedTargets.length === 0 || preRepairScanResultsRef.current.size === 0) {
+      return;
+    }
+    const targetDirs = new Set(mergedTargets.map((v) => v.dir));
+    const affectedOwners = new Set(
+      mergedTargets.map((v) => v.ownerPath?.toLowerCase() ?? "").filter(Boolean),
+    );
+    const dirsToRefresh: string[] = [];
+    const seen = new Set<string>();
+    const addDir = (dir: string) => {
+      if (!dir || seen.has(dir)) return;
+      seen.add(dir);
+      dirsToRefresh.push(dir);
+    };
+    for (const v of mergedTargets) addDir(v.dir);
+    for (const v of preRepairs) {
+      if (!preRepairScanResultsRef.current.has(v.dir)) continue;
+      if (targetDirs.has(v.dir) || (v.ownerPath && affectedOwners.has(v.ownerPath.toLowerCase()))) {
+        addDir(v.dir);
+      }
+    }
+    const updates = new Map(preRepairScanResultsRef.current);
+    for (const dir of dirsToRefresh) {
+      try {
+        const fresh = await app.CheckPreRepairMergeability(dir);
+        updates.set(dir, fresh);
+      } catch (err) {
+        const message = err instanceof Error ? err.message : String(err);
+        updates.set(dir, {
+          dir,
+          status: "blocked",
+          grafted: 0,
+          ownerMessages: 0,
+          reasonCode: "scan-error",
+          reasonDetail: message,
+        });
+      }
+    }
+    preRepairScanResultsRef.current = updates;
+    setPreRepairScanResults(updates);
+  };
+
+  /** tl1919: 用户触发式批量 dry-run 可合并性扫描——逐项异步委托后端权威原语
+   *  app.CheckPreRepairMergeability(dir)（与 MergePreRepairBackup 同源），
+   *  分批让出事件循环并实时更新进度与行内徽章，不卡 UI、不建后台定时器。 */
+  const scanPreRepairMergeability = async (targets: PreRepairBackupView[]) => {
+    if (!preRepairCanCheck || targets.length === 0 || busy || preRepairBusy || preRepairScanning) return;
+    setPreRepairOpen(true);
+    const runId = preRepairScanRunRef.current + 1;
+    preRepairScanRunRef.current = runId;
+    setPreRepairScanning(true);
+    setPreRepairScanProgress({ done: 0, total: targets.length, label: targets[0].label });
+    try {
+      for (let index = 0; index < targets.length; index += 1) {
+        if (preRepairScanRunRef.current !== runId) return;
+        const view = targets[index];
+        // 分批让出事件循环，避免大批次（如 47+ 项）在快速/缓存命中下阻塞主线程渲染。
+        if (index > 0 && index % 5 === 0) {
+          await new Promise<void>((resolve) => setTimeout(resolve, 0));
+          if (preRepairScanRunRef.current !== runId) return;
+        }
+        setPreRepairScanProgress({ done: index, total: targets.length, label: view.label });
+        let verdict: PreRepairMergeCheckView;
+        try {
+          verdict = await app.CheckPreRepairMergeability(view.dir);
+        } catch (err) {
+          const message = err instanceof Error ? err.message : String(err);
+          verdict = {
+            dir: view.dir,
+            status: "blocked",
+            grafted: 0,
+            ownerMessages: 0,
+            reasonCode: "scan-error",
+            reasonDetail: message,
+          };
+        }
+        if (preRepairScanRunRef.current !== runId) return;
+        setPreRepairScanResults((current) => {
+          const next = new Map(current);
+          next.set(view.dir, verdict);
+          preRepairScanResultsRef.current = next;
+          return next;
+        });
+        setPreRepairScanProgress({ done: index + 1, total: targets.length, label: view.label });
+      }
+    } finally {
+      if (preRepairScanRunRef.current === runId) {
+        setPreRepairScanning(false);
+        setPreRepairScanProgress(null);
+      }
+    }
+  };
+
+  /** tl1919: 一键只对扫描判定为「可合并」的项执行合并回主线——不可合并项与已含
+   *  全部历史项绝不触发后端合并；执行完成后自动刷新徽章与汇总条。 */
+  const mergeScannedMergeable = async () => {
+    const targets = preRepairScanSummary.mergeableViews;
+    if (targets.length === 0) return;
+    await mergePreRepairBatch(targets);
   };
 
   /** tl1674b 阶段二：手动拼接入口（自动自愈之外的人工路径）——两段交互：
@@ -2237,17 +2388,20 @@ export function RecoveryCopiesSection() {
   const footerMergeDisabled =
     busy ||
     preRepairBusy ||
+    preRepairScanning ||
     inspecting ||
     (selected.size === 0 && (selectedPreRepairs.length === 0 || !preRepairCanMerge));
   const footerInspectDisabled =
     busy ||
     preRepairBusy ||
+    preRepairScanning ||
     repairing ||
     inspecting ||
     (selected.size === 0 && (selectedPreRepairs.length === 0 || !preRepairCanInspect));
   const footerRepairDisabled =
     busy ||
     preRepairBusy ||
+    preRepairScanning ||
     repairing ||
     inspecting ||
     (selected.size === 0 && (repairablePreRepairOwners.length === 0 || !preRepairCanRepair));
@@ -3695,13 +3849,36 @@ export function RecoveryCopiesSection() {
                         {t("settings.recoveryCopiesPreRepairGroup")} · {preRepairs.length} ·{" "}
                         {formatBytes(preRepairs.reduce((n, b) => n + b.bytes, 0))}
                       </button>
+                      {preRepairCanCheck && preRepairs.length > 0 ? (
+                        <button
+                          className="btn btn--secondary btn--small"
+                          type="button"
+                          data-pre-repair-scan=""
+                          title={t("settings.recoveryCopiesPreRepairScanHint")}
+                          disabled={busy || preRepairBusy || preRepairScanning}
+                          onClick={() =>
+                            void scanPreRepairMergeability(
+                              selectedPreRepairs.length > 0 ? selectedPreRepairs : preRepairs,
+                            )
+                          }
+                        >
+                          {preRepairScanning
+                            ? "…"
+                            : selectedPreRepairs.length > 0
+                              ? t("settings.recoveryCopiesPreRepairScanSelectedBtn").replace(
+                                  "{n}",
+                                  String(selectedPreRepairs.length),
+                                )
+                              : t("settings.recoveryCopiesPreRepairScanBtn")}
+                        </button>
+                      ) : null}
                       {preRepairCanCleanup && preRepairs.length > 0 ? (
                         <>
                           <button
                             className="btn btn--secondary btn--small"
                             type="button"
                             data-pre-repair-clean-selected=""
-                            disabled={busy || preRepairBusy || selectedPreRepairs.length === 0}
+                            disabled={busy || preRepairBusy || preRepairScanning || selectedPreRepairs.length === 0}
                             onClick={() => void cleanPreRepairBatch(selectedPreRepairs)}
                           >
                             {preRepairBusy
@@ -3713,7 +3890,7 @@ export function RecoveryCopiesSection() {
                             className="btn btn--secondary btn--small"
                             type="button"
                             data-pre-repair-clean-all=""
-                            disabled={busy || preRepairBusy}
+                            disabled={busy || preRepairBusy || preRepairScanning}
                             onClick={() => void cleanPreRepairBatch(preRepairs)}
                           >
                             {/* tl1658 现场①：全组钮同样给在途标记（此前只有
@@ -3722,6 +3899,39 @@ export function RecoveryCopiesSection() {
                             {preRepairBusy ? "…" : t("settings.recoveryCopiesPreRepairCleanAll")}
                           </button>
                         </>
+                      ) : null}
+                      {preRepairScanning && preRepairScanProgress ? (
+                        <div className="rc-muted" data-pre-repair-scan-progress="">
+                          {t("settings.recoveryCopiesPreRepairScanProgress")
+                            .replace("{done}", String(preRepairScanProgress.done))
+                            .replace("{total}", String(preRepairScanProgress.total))}{" "}
+                          · {preRepairScanProgress.label}
+                        </div>
+                      ) : null}
+                      {preRepairScanSummary.scanned > 0 ? (
+                        <div className="rc-pretable__summary" data-pre-repair-scan-summary="">
+                          <span>
+                            {t("settings.recoveryCopiesPreRepairScanSummary")
+                              .replace("{mergeable}", String(preRepairScanSummary.mergeable))
+                              .replace("{blocked}", String(preRepairScanSummary.blocked))
+                              .replace("{covered}", String(preRepairScanSummary.covered))}
+                          </span>
+                          {preRepairCanMerge && preRepairScanSummary.mergeable > 0 ? (
+                            <button
+                              className="btn btn--primary btn--small"
+                              type="button"
+                              data-pre-repair-merge-mergeable=""
+                              title={t("settings.recoveryCopiesPreRepairMergeMergeableHint")}
+                              disabled={busy || preRepairBusy || preRepairScanning}
+                              onClick={() => void mergeScannedMergeable()}
+                            >
+                              {t("settings.recoveryCopiesPreRepairMergeMergeable").replace(
+                                "{n}",
+                                String(preRepairScanSummary.mergeable),
+                              )}
+                            </button>
+                          ) : null}
+                        </div>
                       ) : null}
                       {preRepairBusy && preRepairProgress ? (
                         // tl1658 现场①：逐项进度行（pre-repair-cleanup:progress
@@ -3839,7 +4049,7 @@ export function RecoveryCopiesSection() {
                                           type="checkbox"
                                           data-pre-repair-check=""
                                           checked={preRepairSelected.has(view.dir)}
-                                          disabled={busy || preRepairBusy}
+                                          disabled={busy || preRepairBusy || preRepairScanning}
                                           onChange={() => togglePreRepairSelected(view.dir)}
                                           aria-label={view.label}
                                         />
@@ -3849,6 +4059,28 @@ export function RecoveryCopiesSection() {
                                     <span className="rc-pretable__when rc-num">{formatWhen(view.modifiedAt)}</span>
                                     <span className="rc-pretable__size rc-num">{formatBytes(view.bytes)}</span>
                                     <span className="rc-pretable__state">
+                                      {(() => {
+                                        const scanVerdict = preRepairScanResults.get(view.dir);
+                                        if (!scanVerdict) return null;
+                                        const statusKind = normalizePreRepairScanStatus(scanVerdict.status);
+                                        const badgeText = formatPreRepairScanBadge(scanVerdict, t);
+                                        const badgeTitle =
+                                          statusKind === "blocked"
+                                            ? formatPreRepairScanReason(scanVerdict, t)
+                                            : badgeText;
+                                        return (
+                                          <span
+                                            className={`rc-pretable__badge rc-pretable__badge--${statusKind}`}
+                                            data-pre-repair-verdict={statusKind}
+                                            data-pre-repair-reason={
+                                              statusKind === "blocked" ? (scanVerdict.reasonCode ?? "") : undefined
+                                            }
+                                            title={badgeTitle}
+                                          >
+                                            {badgeText}
+                                          </span>
+                                        );
+                                      })()}
                                       {[
                                         !view.ownerPath ? t("settings.recoveryCopiesPreRepairOrphan") : "",
                                         view.ownerArchived ? t("settings.recoveryCopiesPreRepairArchived") : "",
@@ -3895,7 +4127,7 @@ export function RecoveryCopiesSection() {
                                           className="btn btn--secondary btn--small"
                                           type="button"
                                           data-pre-repair-splice=""
-                                          disabled={busy || preRepairBusy || preRepairSplicing.has(view.dir)}
+                                          disabled={busy || preRepairBusy || preRepairScanning || preRepairSplicing.has(view.dir)}
                                           title={t("settings.recoveryCopiesPreRepairSpliceHint")}
                                           onClick={() => void splicePreRepair(view)}
                                         >
@@ -3909,7 +4141,7 @@ export function RecoveryCopiesSection() {
                                           className="btn btn--secondary btn--small"
                                           type="button"
                                           data-pre-repair-merge=""
-                                          disabled={busy || preRepairBusy || preRepairMerging.has(view.dir)}
+                                          disabled={busy || preRepairBusy || preRepairScanning || preRepairMerging.has(view.dir)}
                                           title={t("settings.recoveryCopiesPreRepairMergeHint")}
                                           onClick={() => void mergePreRepair(view)}
                                         >
@@ -3926,6 +4158,7 @@ export function RecoveryCopiesSection() {
                                           disabled={
                                             busy ||
                                             preRepairBusy ||
+                                            preRepairScanning ||
                                             preRepairDeleting.has(view.dir)
                                           }
                                           title={t("settings.recoveryCopiesPreRepairDeleteHint")}

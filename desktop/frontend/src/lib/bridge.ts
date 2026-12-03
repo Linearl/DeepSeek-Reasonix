@@ -545,6 +545,22 @@ export interface PreRepairMergeView {
   afterMessages: number;
 }
 
+/** tl1919: read-only dry-run mergeability verdict for one pre-repair backup dir.
+ *  Evaluated by the exact same backend target gate + agent.PlanGraftSessionExternalPrefix
+ *  decision core as MergePreRepairBackup so scan verdicts and actual merge outcomes
+ *  stay 1:1 consistent. */
+export interface PreRepairMergeCheckView {
+  dir: string;
+  status: string;
+  grafted: number;
+  ownerMessages: number;
+  ownerPath?: string;
+  degraded?: string;
+  side?: string;
+  reasonCode?: string;
+  reasonDetail?: string;
+}
+
 /** tl1674b 阶段二: the manual-splice chain preview — the criteria verdict plus
  *  the segmented structure (shared prefix / lost old-chain segment / main-line
  *  continuation) the user confirms before registering. splicable=false means
@@ -1326,6 +1342,9 @@ export interface AppBindings extends ModelSettingsBindings, SessionCatalogBindin
   // graft 合并体系同一执行核：只增不改，纯本地零 token）；宿主已归档/孤儿
   // 备份拒绝并给人话原因。
   MergePreRepairBackup(dir: string): Promise<PreRepairMergeView>;
+  // tl1919: 只读 dry-run 预判单条 pre-repair 备份可合并性（与 MergePreRepairBackup
+  // 共用同一目标闸与 agent.PlanGraftSessionExternalPrefix 判定原语，零写入）。
+  CheckPreRepairMergeability(dir: string): Promise<PreRepairMergeCheckView>;
   // tl1674b 阶段二: 手动拼接入口（自动自愈之外的人工路径）——链预览（纯读
   // 数：判据分段结构+健康提示+幂等读数）与手动登记（同一判据/同一档案袋，
   // 登记 source=manual，与自动可观测区分）。纯元信息操作：主线转录与事件
@@ -4938,6 +4957,10 @@ function makeMockApp(): AppBindings {
     async MergePreRepairBackup(_dir: string): Promise<PreRepairMergeView> {
       // mock: merge is a no-op in browser-dev mode (nothing to merge into)
       return { merged: false, grafted: 0, ownerPath: "", afterMessages: 0 };
+    },
+    async CheckPreRepairMergeability(dir: string): Promise<PreRepairMergeCheckView> {
+      // mock: dry-run check returns covered in browser-dev mode
+      return { dir, status: "covered", grafted: 0, ownerMessages: 0 };
     },
     async PreviewPreRepairSplice(dir: string): Promise<PreRepairSplicePreviewView> {
       // mock: browser-dev preview with a plausible diverged shape
