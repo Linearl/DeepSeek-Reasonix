@@ -2491,6 +2491,16 @@ export function RecoveryCopiesSection() {
           continue;
         }
 
+        if (report.blockedByNewerGeneration) {
+          // tl1987：主文件由更晚启动的实例重写，默认合并拒绝自动盖回。与
+          // divergence 不同面：这里「谁胜出」的判断权留给版本面板的显式选链
+          // （winnerPath 路径不受代际闸拦），行内 blocked + warn toast 把原因
+          // 说清，不诱导一键 Force。
+          collected.push({ label: group.mainLabel, kind: "blocked", notCovered: uniqueIn(group) });
+          setOutcomes([...collected]);
+          showToast(t("recovery.consolidateBlockedNewerGeneration"), "warn");
+          continue;
+        }
         if (report.blockedByDivergence) {
           // The backend refuses when the main and the fullest copy each hold turns
           // the other lacks. Ask before letting the copy win, and say what that

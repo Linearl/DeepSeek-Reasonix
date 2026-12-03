@@ -349,6 +349,8 @@ export interface ConsolidationReport {
   winnerPath: string;
   promoted: boolean;
   blockedByDivergence: boolean;
+  /** tl1987: the default (auto-winner) merge declined — the main lineage was last written by a newer app instance. */
+  blockedByNewerGeneration: boolean;
   normalizedMain: boolean;
   mainMessageCount: number;
   winnerMessageCount: number;
@@ -4919,7 +4921,7 @@ function makeMockApp(): AppBindings {
     async ConsolidateSessionRecoveryCopies(path: string, _winnerPath?: string): Promise<ConsolidationReport> {
       return {
         mainPath: path, winnerPath: path, promoted: false,
-        blockedByDivergence: false, normalizedMain: false,
+        blockedByDivergence: false, blockedByNewerGeneration: false, normalizedMain: false,
         mainMessageCount: 0, winnerMessageCount: 0,
         trashed: [], skippedNotCovered: [], skippedUnloadable: [],
       };

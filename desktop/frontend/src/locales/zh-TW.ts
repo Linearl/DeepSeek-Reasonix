@@ -1449,6 +1449,8 @@ export const zhTW: Record<DictKey, string> = {
   "recovery.consolidated": "已把恢復副本合併回工作階段。",
   "recovery.consolidatedWithLeftovers": "已合併，但部分副本未被覆蓋，其獨有事件未併入（副本數 / 獨有事件數）",
   "recovery.consolidateBlocked": "未合併：恢復副本未覆蓋目前對話記錄。",
+  // tl1987：程序代際閘攔下預設合併——主檔案由更晚啟動的實例重寫。
+  "recovery.consolidateBlockedNewerGeneration": "未合併：主檔案已被更晚啟動的實例重寫，舊副本不會自動覆蓋它。如需以副本為準，請在版本管理中顯式選擇（目前主檔會整檔歸檔保留）。",
   "recovery.noticeKeptCurrent": "偵測到重複儲存衝突，目前版本已單獨儲存。",
   "recovery.noticeAdopted": "偵測到會話在磁碟上發生變化，已採用較新的記錄。",
   "recovery.noticeAdoptedCovered": "偵測到會話在磁碟上發生變化，已採用較新的記錄；本機改動已包含其中。",
