@@ -36,6 +36,9 @@ type sessionLoadResult struct {
 	// that need the whole history (every write path) must not use this result;
 	// readers that page older history in may show it immediately.
 	tailTruncated bool
+	// timings carries tl1956 read-only sub-phase durations from
+	// loadSessionTranscriptMode (materialize / probe / decode).
+	timings transcriptReadTimings
 }
 
 // tl1227: the schema-2-only first-paint tail window
@@ -115,64 +118,76 @@ func loadSessionTranscriptMode(ctx context.Context, sessionPath string, limits s
 	if err := ctx.Err(); err != nil {
 		return sessionLoadResult{}, err
 	}
+	var timings transcriptReadTimings
 	// tl 1174：冷读透明的收口点（tl 1172 在 limitsForSessionLog 收口的同款
 	// 选择——所有读会话的路径都从本函数或 Tail 变体过）。归档态转录在此
 	// 物化回明文，后续探针/重放/预算按明文世界进行，上层读取链无感。开关
 	// 关闭态只多一次存在性 stat（明文在 = 短路，零增量）。
+	matStart := sessionLoadNow()
 	if _, err := ensureSessionTranscriptPlain(sessionPath); err != nil {
 		return sessionLoadResult{}, fmt.Errorf("session transcript materialize: %w", err)
 	}
+	timings.materialize = sessionLoadNow().Sub(matStart)
 	// Adapt the byte budget here rather than at each caller. The budget exists so a damaged
 	// log cannot exhaust memory while decoding into a larger graph, and the file size is known
 	// before decoding - so it can be sized to the file instead of refusing it. The DAG replay
 	// already adapted internally, but this entry point did not, so a log just over the default
 	// budget was still refused on the non-DAG path (task 104). The record, message and
 	// collection caps are untouched, and the adaptive allowance keeps its own 1 GiB ceiling.
+	probeStart := sessionLoadNow()
 	limits = limitsForSessionLog(sessionPath, limits)
 	logPath := store.SessionEventLog(sessionPath)
 	// A log that was refused before is refused again from memory: the refusal is a
 	// property of the bytes on disk, and the LRU and the sidebar can ask for the
 	// same session repeatedly, each time paying a full replay before giving up.
 	if cached, ok := cachedSessionReplayRefusal(logPath); ok {
-		return sessionLoadResult{fromEvents: true}, cached
+		timings.probe = sessionLoadNow().Sub(probeStart)
+		return sessionLoadResult{fromEvents: true, timings: timings}, cached
 	}
 	probe, err := probeSessionEventLogWithLimits(sessionPath, limits)
+	timings.probe = sessionLoadNow().Sub(probeStart)
 	if err != nil {
-		return sessionLoadResult{}, err
+		return sessionLoadResult{timings: timings}, err
 	}
 	if probe.futureSchema {
-		return sessionLoadResult{fromEvents: true}, fmt.Errorf("session event log for %s uses schema %d; this build supports up to %d", sessionPath, probe.schemaVersion, sessionDAGSchemaVersion)
+		return sessionLoadResult{fromEvents: true, timings: timings}, fmt.Errorf("session event log for %s uses schema %d; this build supports up to %d", sessionPath, probe.schemaVersion, sessionDAGSchemaVersion)
 	}
 	// tl1227 读侧单路径化：schema-2 DAG 读分支已退役。存量 DAG 日志由
 	// MigrateSessionDAGLog 一次性无损迁移为 schema-1（原字节存
 	// .dagbak-tl1227 备份）；残余 schema-2 日志（v2 逃生门产物或迁移窗口
 	// 遗漏）弃读封存——native 条件不中，落到下方 .jsonl checkpoint 兜底，
 	// 不再有任何 DAG 重放读路径。
+	decodeStart := sessionLoadNow()
 	if probe.native && probe.size > 0 {
 		replay, replayErr := replaySessionEventLogWithContext(ctx, logPath, limits, hasher)
 		if replayErr != nil {
+			timings.decode = sessionLoadNow().Sub(decodeStart)
 			rememberSessionReplayRefusal(logPath, replayErr)
-			return sessionLoadResult{fromEvents: true}, replayErr
+			return sessionLoadResult{fromEvents: true, timings: timings}, replayErr
 		}
 		if replay.records > 0 {
-			return sessionLoadResult{msgs: replay.msgs, times: replay.times, fromEvents: true, damaged: replay.damaged}, nil
+			timings.decode = sessionLoadNow().Sub(decodeStart)
+			return sessionLoadResult{msgs: replay.msgs, times: replay.times, fromEvents: true, damaged: replay.damaged, timings: timings}, nil
 		}
 		// Defensive: the probe saw a native head but nothing replayed; fall
 		// back to the checkpoint and let the next save rebuild the log.
 		msgs, err := loadSessionMessagesFromJSONLContext(ctx, sessionPath, hasher)
-		return sessionLoadResult{msgs: msgs, damaged: true}, err
+		timings.decode = sessionLoadNow().Sub(decodeStart)
+		return sessionLoadResult{msgs: msgs, damaged: true, timings: timings}, err
 	}
 	if tail {
 		msgs, truncated, tailErr := loadCheckpointTailWindowContext(ctx, sessionPath, hasher)
 		if tailErr == nil && truncated {
-			return sessionLoadResult{msgs: msgs, tailTruncated: truncated}, nil
+			timings.decode = sessionLoadNow().Sub(decodeStart)
+			return sessionLoadResult{msgs: msgs, tailTruncated: truncated, timings: timings}, nil
 		}
 		// Window refused (checkpoint fits it) or undecodable: fall through to
 		// the full decode, whose error semantics the tail entry has always
 		// carried. Small sessions keep byte-identical full loads this way.
 	}
 	msgs, err := loadSessionMessagesFromJSONLContext(ctx, sessionPath, hasher)
-	return sessionLoadResult{msgs: msgs}, err
+	timings.decode = sessionLoadNow().Sub(decodeStart)
+	return sessionLoadResult{msgs: msgs, timings: timings}, err
 }
 
 // loadCheckpointTailWindowContext decodes only the trailing
@@ -244,15 +259,19 @@ func loadSessionTranscriptTail(ctx context.Context, sessionPath string, limits s
 		return sessionLoadResult{}, err
 	}
 	// tl 1174：与 loadSessionTranscript 同款冷读透明收口（首画入口）。
+	matStart := sessionLoadNow()
 	if _, err := ensureSessionTranscriptPlain(sessionPath); err != nil {
 		return sessionLoadResult{}, fmt.Errorf("session transcript materialize: %w", err)
 	}
+	matDur := sessionLoadNow().Sub(matStart)
 	// tl1281: the tail entry is a mode of the shared dispatcher again. Since
 	// tl1227 retired the schema-2 window this entry had silently equaled the
 	// full load; the checkpoint branch windows again (see
 	// sessionCheckpointTailWindowBytes) and reports tailTruncated, re-arming
 	// the task-187 guards (upgrade-before-write, snapshot no-op exclusion).
-	return loadSessionTranscriptMode(ctx, sessionPath, limits, hasher, true)
+	res, err := loadSessionTranscriptMode(ctx, sessionPath, limits, hasher, true)
+	res.timings.materialize += matDur
+	return res, err
 }
 
 func loadSessionMessagesFromJSONL(path string, hasher *sessionTranscriptHasher) ([]provider.Message, error) {
@@ -314,12 +333,16 @@ func LoadSession(path string) (*Session, error) {
 	if path != "" && !store.IsLoadableSessionTranscriptName(filepath.Base(path)) {
 		return nil, fmt.Errorf("load session: %s is not a session transcript", filepath.Base(path))
 	}
+	tr := beginSessionLoadTrace("full", path)
+	lockStart := sessionLoadNow()
 	unlock, err := lockSessionSavePath(path)
+	tr.record("lock", sessionLoadNow().Sub(lockStart))
 	if err != nil {
+		tr.finish(0, false, false, false, err)
 		return nil, err
 	}
 	defer unlock()
-	return loadSessionUnlocked(path)
+	return loadSessionUnlockedTraced(path, tr)
 }
 
 // LoadSessionTail is the first-paint form of LoadSession: for a very large
@@ -330,16 +353,24 @@ func LoadSession(path string) (*Session, error) {
 // 946: this is the hydrate entry that sat behind a wedged save-path holder
 // until the 20s process watchdog killed the app — the wait is bounded now.
 func LoadSessionTail(path string) (*Session, error) {
+	tr := beginSessionLoadTrace("tail", path)
+	lockStart := sessionLoadNow()
 	unlock, err := lockSessionSavePath(path)
+	tr.record("lock", sessionLoadNow().Sub(lockStart))
 	if err != nil {
+		tr.finish(0, false, false, false, err)
 		return nil, err
 	}
 	defer unlock()
-	return loadSessionTailUnlocked(path)
+	return loadSessionTailUnlockedTraced(path, tr)
 }
 
 func loadSessionUnlocked(path string) (*Session, error) {
-	return loadSessionWithReader(path, func(hasher *sessionTranscriptHasher) (sessionLoadResult, error) {
+	return loadSessionUnlockedTraced(path, beginSessionLoadTrace("unlocked", path))
+}
+
+func loadSessionUnlockedTraced(path string, tr *sessionLoadTrace) (*Session, error) {
+	return loadSessionWithReaderTraced(path, tr, func(hasher *sessionTranscriptHasher) (sessionLoadResult, error) {
 		// P18-R1: the save-path lock is held by LoadSession here, so a cached
 		// fully replayed graph can serve the load directly (guards in
 		// cachedSessionLoadResult mirror dagStateForSave's reuse checks); every
@@ -352,7 +383,11 @@ func loadSessionUnlocked(path string) (*Session, error) {
 }
 
 func loadSessionTailUnlocked(path string) (*Session, error) {
-	return loadSessionWithReader(path, func(hasher *sessionTranscriptHasher) (sessionLoadResult, error) {
+	return loadSessionTailUnlockedTraced(path, beginSessionLoadTrace("tail_unlocked", path))
+}
+
+func loadSessionTailUnlockedTraced(path string, tr *sessionLoadTrace) (*Session, error) {
+	return loadSessionWithReaderTraced(path, tr, func(hasher *sessionTranscriptHasher) (sessionLoadResult, error) {
 		return loadSessionTranscriptTail(context.Background(), path, defaultSessionReplayLimits, hasher)
 	})
 }
@@ -361,9 +396,17 @@ func loadSessionTailUnlocked(path string) (*Session, error) {
 // which transcript they ask for, so the normalization, digest and persistence
 // baseline below stay identical for the tail and the full form.
 func loadSessionWithReader(path string, read func(*sessionTranscriptHasher) (sessionLoadResult, error)) (*Session, error) {
+	return loadSessionWithReaderTraced(path, beginSessionLoadTrace("reader", path), read)
+}
+
+func loadSessionWithReaderTraced(path string, tr *sessionLoadTrace, read func(*sessionTranscriptHasher) (sessionLoadResult, error)) (*Session, error) {
 	hasher := newSessionTranscriptHasher()
+	readStart := sessionLoadNow()
 	res, err := read(hasher)
+	tr.record("transcript_read", sessionLoadNow().Sub(readStart))
+	tr.setReadSubTimings(res.timings)
 	if err != nil {
+		tr.finish(0, res.fromEvents, res.tailTruncated, false, err)
 		return nil, err
 	}
 	msgs := res.msgs
@@ -380,8 +423,12 @@ func loadSessionWithReader(path string, read func(*sessionTranscriptHasher) (ses
 	// for a well-formed history, so we detect an actual repair by comparing
 	// slice headers: when NormalizeSession allocated a new backing array, the
 	// session is marked dirty so the next Save persists the fix.
+	normStart := sessionLoadNow()
 	normalized := NormalizeSession(s.Messages)
+	tr.record("repair_normalize", sessionLoadNow().Sub(normStart))
+	migrateStart := sessionLoadNow()
 	normalized = migrateLegacyProviderContent(normalized)
+	tr.record("repair_migrate", sessionLoadNow().Sub(migrateStart))
 	if len(normalized) != len(s.Messages) || (len(s.Messages) > 0 && &normalized[0] != &s.Messages[0]) {
 		s.normalizedDirty = true
 		// Keep the pre-repair transcript: checkSnapshotWrite must be able to
@@ -410,9 +457,12 @@ func loadSessionWithReader(path string, read func(*sessionTranscriptHasher) (ses
 		// the upgrade merge knows exactly where the appended turns start.
 		s.tailWindowLen = len(s.Messages)
 	}
+	idsStart := sessionLoadNow()
 	assignLegacyMessageIDs(path, s.Messages)
+	tr.record("repair_legacy_ids", sessionLoadNow().Sub(idsStart))
 	// Decode already hashed the transcript; when the repairs above returned it
 	// unchanged (the common case) reuse that digest, else re-hash the repair.
+	digestStart := sessionLoadNow()
 	digest, digestOK := hasher.sum()
 	if s.normalizedDirty || !digestOK {
 		if d, derr := digestSessionMessages(s.Messages); derr == nil {
@@ -421,7 +471,9 @@ func loadSessionWithReader(path string, read func(*sessionTranscriptHasher) (ses
 			digestOK = false
 		}
 	}
+	tr.record("digest", sessionLoadNow().Sub(digestStart))
 	if digestOK {
+		metaStart := sessionLoadNow()
 		// Pair the raw pre-repair transcript when normalization changed it.
 		diskView := s.Messages
 		if s.normalizedDirty {
@@ -454,7 +506,9 @@ func loadSessionWithReader(path string, read func(*sessionTranscriptHasher) (ses
 			ledgerClean := ok && strings.TrimSpace(meta.ContentDigest) == digestString(digest)
 			s.markPersistedFromLoad(path, digest, s.version, revision, s.rewriteVersion, diskView, ledgerClean)
 		}
+		tr.record("branch_meta", sessionLoadNow().Sub(metaStart))
 	}
+	tr.finish(len(s.Messages), res.fromEvents, s.tailTruncated, s.normalizedDirty, nil)
 	return s, nil
 }
 

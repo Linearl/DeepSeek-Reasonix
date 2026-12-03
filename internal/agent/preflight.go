@@ -327,13 +327,14 @@ func (a *Agent) armRebuildEpisode(reason string) bool {
 	}
 	go func() {
 		defer a.sess.rebuildPending.Store(false)
+		episodeStart := time.Now()
 		slog.Info("agent: rebuilding context projection after invalidation",
 			"writer", SessionWriterID(), "reason", reason)
 		failures := 0
 		for round := 1; round <= projectionRebuildMaxRounds; round++ {
 			if a.projectionRebuildSettled() {
 				slog.Info("agent: post-invalidation projection rebuilt",
-					"reason", reason, "rounds", round)
+					"reason", reason, "rounds", round, "elapsed_ms", time.Since(episodeStart).Milliseconds())
 				return
 			}
 			// 任务813: a round that neither errors nor moves the projection
@@ -342,9 +343,11 @@ func (a *Agent) armRebuildEpisode(reason string) bool {
 			// rounds against it changes nothing, so the episode stops and the
 			// normal retry rhythm owns the next attempt.
 			startVersion := a.currentProjectionVersion()
+			roundStart := time.Now()
 			ctx, cancel := context.WithTimeout(context.Background(), projectionRebuildTimeout)
 			_, err := a.contextManager().Prepare(ctx, ContextPreparePolicy{Trigger: CompactionTriggerPressure})
 			cancel()
+			roundMs := time.Since(roundStart).Milliseconds()
 			if err != nil {
 				if errors.Is(err, context.Canceled) {
 					// Shutdown owns the goroutine; neither a failure nor a retry.
@@ -356,23 +359,24 @@ func (a *Agent) armRebuildEpisode(reason string) bool {
 				// up after one try (the pre-813 single-shot shape).
 				if failures >= projectionRebuildMaxFailures {
 					slog.Warn("agent: post-invalidation projection rebuild failed",
-						"reason", reason, "rounds", round, "consecutive_failures", failures, "err", err)
+						"reason", reason, "rounds", round, "consecutive_failures", failures,
+						"round_ms", roundMs, "elapsed_ms", time.Since(episodeStart).Milliseconds(), "err", err)
 					return
 				}
 				slog.Warn("agent: post-invalidation projection rebuild round failed — retrying",
-					"reason", reason, "rounds", round, "err", err)
+					"reason", reason, "rounds", round, "round_ms", roundMs, "err", err)
 				continue
 			}
 			failures = 0
 			if a.currentProjectionVersion() == startVersion {
 				slog.Warn("agent: post-invalidation projection rebuild parked — no progress this round",
-					"reason", reason, "rounds", round)
+					"reason", reason, "rounds", round, "round_ms", roundMs, "elapsed_ms", time.Since(episodeStart).Milliseconds())
 				return
 			}
 		}
 		if a.projectionRebuildSettled() {
 			slog.Info("agent: post-invalidation projection rebuilt",
-				"reason", reason, "rounds", projectionRebuildMaxRounds)
+				"reason", reason, "rounds", projectionRebuildMaxRounds, "elapsed_ms", time.Since(episodeStart).Milliseconds())
 			return
 		}
 		// Round budget exhausted with the view still above the fold trigger.
@@ -380,7 +384,7 @@ func (a *Agent) armRebuildEpisode(reason string) bool {
 		// pressure preflight, cold-cache tick) continues from here — the
 		// session never returns to the unbounded full-canonical fallback.
 		slog.Warn("agent: post-invalidation projection rebuild round budget exhausted — normal track continues",
-			"reason", reason, "rounds", projectionRebuildMaxRounds)
+			"reason", reason, "rounds", projectionRebuildMaxRounds, "elapsed_ms", time.Since(episodeStart).Milliseconds())
 	}()
 	return true
 }
@@ -449,17 +453,34 @@ func (a *Agent) LoadProjectionSidecar(sessionPath string) {
 		a.resetCompactionState()
 		return
 	}
-	st, ok, err := LoadCompactionState(sessionPath)
+	tr := beginProjectionSidecarTrace(sessionPath)
+	traceOutcome := "unknown"
+	traceMsgs := 0
+	if a.sess.conversation != nil {
+		traceMsgs = a.sess.conversation.Len()
+	}
+	defer func() {
+		tr.finish(traceOutcome, traceMsgs)
+	}()
+	readStart := sessionLoadNow()
+	st, ok, err := loadCompactionStateFn(sessionPath)
+	tr.record("sidecar_read", sessionLoadNow().Sub(readStart))
 	if err != nil {
+		traceOutcome = "corrupt"
 		slog.Warn("agent: load context projection", "err", err)
 		_ = RemoveCompactionState(sessionPath)
 		a.resetCompactionState()
+		kickStart := sessionLoadNow()
 		a.kickProjectionRebuild("sidecar_corrupt")
+		tr.record("rebuild_kick", sessionLoadNow().Sub(kickStart))
 		return
 	}
 	if !ok {
+		traceOutcome = "missing"
 		a.resetCompactionState()
+		kickStart := sessionLoadNow()
 		a.kickProjectionRebuild("sidecar_missing")
+		tr.record("rebuild_kick", sessionLoadNow().Sub(kickStart))
 		return
 	}
 	// tl1899 (方案 Z): seed the live-compact pointer table BEFORE any
@@ -480,9 +501,11 @@ func (a *Agent) LoadProjectionSidecar(sessionPath string) {
 	if a.sess.conversation != nil {
 		a.sess.conversation.FloorTranscriptVersion(max(st.TranscriptVersion, st.Projection.TranscriptVersion))
 	}
+	validateStart := sessionLoadNow()
 	var msgs, preRepair []provider.Message
 	if a.sess.conversation != nil {
 		msgs, preRepair = a.sess.conversation.projectionValidationMessages()
+		traceMsgs = len(msgs)
 	}
 	needsNormalization := migratePromotedCoveredPrefixHash(&st, msgs)
 	a.sess.compactionMu.Lock()
@@ -556,7 +579,11 @@ func (a *Agent) LoadProjectionSidecar(sessionPath string) {
 			args = append(args, lineageKeyDiffArgs(st.PromptCacheKey, key)...)
 		}
 		slog.Info("agent: context projection not restored", args...)
+		tr.record("sidecar_validate", sessionLoadNow().Sub(validateStart))
+		traceOutcome = reason
+		kickStart := sessionLoadNow()
 		a.kickProjectionRebuild(reason)
+		tr.record("rebuild_kick", sessionLoadNow().Sub(kickStart))
 		return
 	}
 	// Only rewrite legacy native-editing lineage keys; exact matches stay pure-read.
@@ -712,15 +739,24 @@ func (a *Agent) LoadProjectionSidecar(sessionPath string) {
 			st.Projection = ContextProjection{}
 		}
 	}
+	tr.record("sidecar_validate", sessionLoadNow().Sub(validateStart))
 	a.sess.compactionState = st
 	if valid {
+		traceOutcome = "restored"
 		a.sess.checkpointState = "restored"
 		if needsNormalization {
+			persistStart := sessionLoadNow()
 			if err := a.persistCompactionStateLocked(); err != nil {
 				slog.Warn("agent: persist normalized projection lineage", "err", err)
 			}
+			tr.record("sidecar_persist", sessionLoadNow().Sub(persistStart))
 		}
 	} else {
+		if keptStale {
+			traceOutcome = "kept_stale"
+		} else {
+			traceOutcome = "dropped"
+		}
 		a.sess.checkpointState = "none"
 	}
 	a.sess.compactionMu.Unlock()
@@ -742,7 +778,9 @@ func (a *Agent) LoadProjectionSidecar(sessionPath string) {
 		// the 任务719 degradation ladder until the background rebuild lands.
 		// tl1651: the kick reason is now the specific fail-path label (the
 		// rebuild episode's log line attributes itself accordingly).
+		kickStart := sessionLoadNow()
 		a.kickProjectionRebuild(kickReasonFromFail(failReason))
+		tr.record("rebuild_kick", sessionLoadNow().Sub(kickStart))
 	}
 	if keptStale {
 		// tl1785: the kept-stale body serves the next view through the tl1203
@@ -750,7 +788,9 @@ func (a *Agent) LoadProjectionSidecar(sessionPath string) {
 		// it here starts the episode one request earlier so the unverified
 		// fold's stale window stays a single episode. staleRebuildArmed's CAS
 		// dedupes against the serve-path kick.
+		kickStart := sessionLoadNow()
 		a.kickStaleProjectionRebuild()
+		tr.record("rebuild_kick", sessionLoadNow().Sub(kickStart))
 	}
 }
 
