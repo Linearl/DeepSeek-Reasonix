@@ -175,7 +175,7 @@ func (t *TaskTool) DeliverOrWake(ctx context.Context, req SubagentWakeRequest) (
 		if prePersisted != nil {
 			_ = t.mailboxes.MailboxFor(ref).Remove(prePersisted.ID)
 		}
-		return SubagentDeliveryReceipt{}, fmt.Errorf("subagent reference %q belongs to parent session %q, current parent session is %q; send_message wake only reuses sub-agents of the same parent session", ref, strings.TrimSpace(meta.ParentSession), parentSession)
+		return SubagentDeliveryReceipt{}, fmt.Errorf("subagent reference %q belongs to parent session %q, current parent session is %q; send_message wake only reuses sub-agents of the same parent session, so dispatch a fresh sub-agent for this work instead", ref, strings.TrimSpace(meta.ParentSession), parentSession)
 	}
 
 	wakeCtx := WithParentSession(ctx, parentSession)
