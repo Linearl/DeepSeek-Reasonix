@@ -116,6 +116,9 @@ const noticeCodeKeys: Record<string, DictKey> = {
   // 此前无码映射，英文长句直出 warn 条；文案与 recovery.divergedToast 家族
   // 同源补齐 notice 半边（说清冲突/影响/下一步，历史不丢）。
   session_recovery_suspended: "recovery.noticeRecoverySuspended",
+  // tl1964：晋升阶梯升级后的滞留提示——会话仍在恢复副本上运行，后台已转入
+  // 低频冷却重试；code 无映射会英文长句直出，三语键在 locales。
+  session_recovery_promotion_stalled: "recovery.noticePromotionStalled",
   session_head_switched: "recovery.noticeHeadSwitched",
   session_head_selected: "recovery.noticeHeadSelected",
   // 任务 1116 件 1：修复回填了检查点但 diet 没跑、投影仍超窗——面板告警。
@@ -405,6 +408,10 @@ function recoveryNoticeDedupeKey(text: string, code?: string): string {
     case "session_recovery_depth_cap": return "recovery:kept-current";
     case "session_recovery_adopted_covered": return "recovery:adopted-covered";
     case "session_recovery_adopted": return "recovery:adopted";
+    // tl1964 有意不把 session_recovery_promotion_stalled 注册进本表：进表的
+    // recovery 家族会整条从转录面板剔除（quietTranscriptNoticeKey 语义），
+    // 其状态另有版本 UI 承载；滞留告警没有版本 UI 面，必须在对话流里可见
+    // （验收③）。去重由后端冷却节律保证（每冷却周期至多一条）。
   }
   const msg = text.trim();
   if (/^session changed on disk; unsaved local transcript was saved as a conflict copy$/i.test(msg) || /^session changed on disk; unsaved local transcript was saved as recovery branch\b/i.test(msg) || msg === t("recovery.noticeSavedCopy")) return "recovery:saved-copy";
