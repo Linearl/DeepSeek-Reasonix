@@ -46,6 +46,7 @@ export function SubagentMailComposer({
   };
   const receiptKey: DictKey | null = receipt
     ? receipt.disposition === "steered" ? "composer.capsuleMailSteered"
+    : receipt.disposition === "resumed_background" ? "composer.capsuleMailResumed"
     : receipt.disposition === "queued" ? "composer.capsuleMailQueued"
     : receipt.disposition === "parked" ? "composer.capsuleMailParked"
     : "composer.capsuleMailDisabled"

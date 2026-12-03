@@ -2357,6 +2357,10 @@ export interface JobView {
   // registry job row can project the child's work process even while the
   // transcript card itself is missing. Absent for bash jobs.
   parentToolCallId?: string;
+  // tl1950: links a background task/wake job to its persisted sub-agent ref
+  // and execution generation so the directory merges woken runs cleanly by ref.
+  subagentRef?: string;
+  executionId?: string;
 }
 
 // tl1479: one background job's recent output for the capsule's bash output
@@ -2398,15 +2402,22 @@ export interface SubagentArtifactView {
   // delivered (badge in the capsule directory; delivered at the next
   // tool-round gap when running, or the next continue_from when parked).
   pendingMail: number;
+  // tl1950: latest execution generation and round count for woken/resumed runs.
+  executionId?: string;
+  round?: number;
 }
 
 // SubagentSendReceiptView is the delivery outcome of one capsule mailbox send
-// (desktop/subagent_send_app.go): steered = injected mid-turn; queued = the
-// run is finishing, delivered on continue_from; parked = not running, kept
-// for a later continue_from; disabled = the messaging switch is off.
+// (desktop/subagent_send_app.go): steered = injected mid-turn;
+// resumed_background = terminal sub-agent woken to resume in the background;
+// queued = the run is finishing; parked = no live controller, kept on disk;
+// disabled = the messaging switch is off.
 export interface SubagentSendReceiptView {
   messageId: string;
-  disposition: "steered" | "queued" | "parked" | "disabled";
+  disposition: "steered" | "queued" | "parked" | "resumed_background" | "disabled";
+  jobId?: string;
+  executionId?: string;
+  ref?: string;
 }
 
 export interface ActiveWorkView {
@@ -2440,6 +2451,7 @@ export interface ForegroundSubagentView {
   tabId: string;
   title?: string; // owning tab display title; empty when the tab is unknown
   ref: string;
+  executionId?: string;
   name?: string; // skill/worker name; the row falls back to the ref
   // tl1209: dispatch line the parent model passed with the call; panels
   // prefer it over name for the same reason as SubagentArtifactView.

@@ -460,6 +460,7 @@ const DirectoryRow = memo(function DirectoryRow({
   };
   const receiptKey: DictKey | null = receipt
     ? receipt.disposition === "steered" ? "composer.capsuleMailSteered"
+    : receipt.disposition === "resumed_background" ? "composer.capsuleMailResumed"
     : receipt.disposition === "queued" ? "composer.capsuleMailQueued"
     : receipt.disposition === "parked" ? "composer.capsuleMailParked"
     : "composer.capsuleMailDisabled"
@@ -1327,34 +1328,26 @@ export function SubagentsDockPanel({
       window.clearInterval(timer);
     };
   }, [listPersisted, onListPersisted, sessionPath]);
-  // 任务495 剩余项 (tl1435 单源化): the RUNNING sidecar views fold into the
-  // running section first (ref dedupe keeps the transcript card richer twin),
-  // then the registry merge layers on top — so both sections now draw from
-  // the same ListSubagentsByParent source, and a workflow-dispatched child
-  // (no transcript card, no turn-boundary registry row) is visible while it
-  // runs and moves to the ended section when its meta flips terminal.
+  // 任务495 剩余项 (tl1435 单源化) + tl1950 (跨栏按 ref 归并):
+  // compose persisted running → registry running → ended records in a single
+  // chain so any ref newly woken in background immediately disappears from
+  // `ended` and appears solely in `running` without dual-section ghosts.
   const withPersistedRunning = useMemo(
     () => mergePersistedRunningSubagents(directory, persisted),
     [directory, persisted],
   );
-  // 任务495 剩余项: the ended section is transcript ∪ persisted, transcript
-  // entries winning on ref collisions (they carry the richer live state).
-  const mergedEnded = useMemo(
-    () => mergeEndedSubagentRecords(withPersistedRunning, persisted),
-    [withPersistedRunning, persisted],
-  );
-  const ended = mergedEnded.ended;
-  const visibleEnded = ended.slice(0, revealed);
-  const hiddenEnded = ended.length - visibleEnded.length;
-  // tl1387: the running section is transcript ∪ registry — a child the
-  // transcript projection cannot see (gap-stall, tail-first window) stays
-  // visible through the same registries the capsule reads. The merged list
-  // feeds the count, the rows and the selection lookup; the empty state must
-  // consider it too, or a registry-visible child still reads 「暂无子代理」.
-  const rawRunning = useMemo(
-    () => mergeRegistryRunningSubagents(withPersistedRunning, registryRunning).running,
+  const withRegistryRunning = useMemo(
+    () => mergeRegistryRunningSubagents(withPersistedRunning, registryRunning),
     [withPersistedRunning, registryRunning],
   );
+  const mergedDirectory = useMemo(
+    () => mergeEndedSubagentRecords(withRegistryRunning, persisted),
+    [withRegistryRunning, persisted],
+  );
+  const ended = mergedDirectory.ended;
+  const visibleEnded = ended.slice(0, revealed);
+  const hiddenEnded = ended.length - visibleEnded.length;
+  const rawRunning = mergedDirectory.running;
   // tl1928 live3: enrich every running entry (including persisted
   // ListSubagentsByParent sidecar rows and registry rows) with real-time wire
   // SubagentProgress and TPS from the active controller's in-memory map.

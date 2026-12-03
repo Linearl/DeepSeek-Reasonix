@@ -118,6 +118,10 @@ export type SubagentDirectoryEntry = {
   /** tl1928 live3: live streaming throughput (tok/s) from wire
    *  SubagentProgress or background JobView.tps; omitted when zero/terminal. */
   tps?: number;
+  /** tl1950: execution round count when multiple rounds share one persisted
+   *  ref (either multiple transcript invocations or sidecar meta.round > 1).
+   *  Omitted for single-round entries. */
+  rounds?: number;
 };
 
 export type SubagentDirectory = {
@@ -165,11 +169,15 @@ export function subagentChildTools(items: readonly Item[] | undefined, callId: s
 export function buildSubagentDirectory(items: readonly Item[] | undefined): SubagentDirectory {
   const running: SubagentDirectoryEntry[] = [];
   const ended: SubagentDirectoryEntry[] = [];
+  // tl1950: group ref-bearing transcript cards by ref so continuing/waking the
+  // same sub-agent never leaves duplicate rows across running and ended.
+  const byRef = new Map<string, SubagentDirectoryEntry[]>();
   for (const item of items ?? []) {
     if (item.kind !== "tool") continue;
     if (!item.subagentProgress && !isSubagentToolName(item.name)) continue;
     const isRunning = entryRunning(item);
     const phase = item.subagentProgress?.phase;
+    const ref = entryRef(item);
     const entry: SubagentDirectoryEntry = {
       item,
       running: isRunning,
@@ -178,12 +186,36 @@ export function buildSubagentDirectory(items: readonly Item[] | undefined): Suba
       // 收尾窗口）不再把图标和文案拉回「运行中」口径。
       phase: isRunning || isTerminalSubagentPhase(phase) ? phase : undefined,
       status: item.status,
-      ref: entryRef(item),
+      ref,
       ...(isRunning && item.subagentProgress?.tokensPerSec && item.subagentProgress.tokensPerSec > 0
         ? { tps: item.subagentProgress.tokensPerSec }
         : {}),
     };
-    (entry.running ? running : ended).push(entry);
+    if (!ref) {
+      (entry.running ? running : ended).push(entry);
+      continue;
+    }
+    const group = byRef.get(ref);
+    if (group) {
+      group.push(entry);
+    } else {
+      byRef.set(ref, [entry]);
+    }
+  }
+  for (const group of byRef.values()) {
+    const rounds = group.length;
+    const runningInGroup = group.filter((entry) => entry.running);
+    const pool = runningInGroup.length > 0 ? runningInGroup : group;
+    // Prefer the newest entry in the winning state (highest startedAt, tie-break
+    // by later transcript order).
+    let winner = pool[pool.length - 1]!;
+    for (const candidate of pool) {
+      if ((candidate.item.startedAt ?? 0) > (winner.item.startedAt ?? 0)) {
+        winner = candidate;
+      }
+    }
+    const merged: SubagentDirectoryEntry = rounds > 1 ? { ...winner, rounds } : winner;
+    (merged.running ? running : ended).push(merged);
   }
   running.sort(byStartedDesc);
   ended.sort(byStartedDesc);
@@ -217,7 +249,13 @@ function persistedDirectoryEntry(view: SubagentArtifactView): SubagentDirectoryE
     subject: label || undefined,
     summary: view.outcome || undefined,
   };
-  return { item, running: false, status, ref: view.ref };
+  return {
+    item,
+    running: false,
+    status,
+    ref: view.ref,
+    ...(view.round && view.round > 1 ? { rounds: view.round } : {}),
+  };
 }
 
 /**
@@ -228,15 +266,48 @@ function persistedDirectoryEntry(view: SubagentArtifactView): SubagentDirectoryE
  * already represented is dropped; a view with no transcript entry (compacted
  * card, archived output) is appended as a persisted-only row. Still-running
  * records never enter the ended list — the running section owns live state.
+ * tl1950: any ref actively running in `directory.running` (unless it is a
+ * persisted-only row whose sidecar view has now flipped terminal) is excluded
+ * from `ended` so a woken ref never dual-ghosts across both sections.
  * Pure: returns a new directory, input untouched.
  */
 export function mergeEndedSubagentRecords(directory: SubagentDirectory, views: readonly SubagentArtifactView[] | undefined): SubagentDirectory {
-  const knownRefs = new Set(directory.ended.map((entry) => entry.ref).filter(Boolean) as string[]);
+  const viewByRef = new Map<string, SubagentArtifactView>();
+  for (const view of views ?? []) {
+    if (view.ref) viewByRef.set(view.ref, view);
+  }
+  const activeRunningRefs = new Set<string>();
+  for (const entry of directory.running) {
+    if (!entry.ref) continue;
+    // Allow single-source running→ended transition tests (tl1435) where a
+    // persisted-only running row is paired with a newer terminal view feed.
+    const view = viewByRef.get(entry.ref);
+    if (entry.item.id.startsWith(PERSISTED_ENTRY_ID_PREFIX) && view && view.status !== "running") {
+      continue;
+    }
+    activeRunningRefs.add(entry.ref);
+  }
+  let endedChanged = false;
+  const filteredEnded: SubagentDirectoryEntry[] = [];
+  for (const entry of directory.ended) {
+    if (entry.ref && activeRunningRefs.has(entry.ref)) {
+      endedChanged = true;
+      continue;
+    }
+    const viewRound = entry.ref ? viewByRef.get(entry.ref)?.round : undefined;
+    if (viewRound && viewRound > (entry.rounds ?? 1)) {
+      endedChanged = true;
+      filteredEnded.push({ ...entry, rounds: viewRound });
+      continue;
+    }
+    filteredEnded.push(entry);
+  }
+  const knownRefs = new Set(filteredEnded.map((entry) => entry.ref).filter(Boolean) as string[]);
   const persisted = (views ?? [])
-    .filter((view) => view.status !== "running" && !knownRefs.has(view.ref))
+    .filter((view) => view.status !== "running" && !knownRefs.has(view.ref) && !activeRunningRefs.has(view.ref))
     .map(persistedDirectoryEntry);
-  if (persisted.length === 0) return directory;
-  const ended = [...directory.ended, ...persisted].sort(byStartedDesc);
+  if (persisted.length === 0 && !endedChanged) return directory;
+  const ended = [...filteredEnded, ...persisted].sort(byStartedDesc);
   return { running: directory.running, ended };
 }
 
@@ -273,37 +344,65 @@ function persistedRunningDirectoryEntry(view: SubagentArtifactView): SubagentDir
     status: "running",
     ref: view.ref,
     ...(view.parentToolCallId ? { callId: view.parentToolCallId } : {}),
+    ...(view.round && view.round > 1 ? { rounds: view.round } : {}),
   };
 }
 
-/** tl1435 (运行中区收工作流子代理): fold RUNNING persisted sidecar views into
- *  the running section — the two sections of the panel now draw from the same
- *  ListSubagentsByParent source the ended section already reads (557-style
- *  single-source convergence), so a workflow-dispatched child is visible
- *  while it runs and moves to the ended section when its meta flips terminal.
- *  Transcript entries win on ref collisions (a regular task child has both a
- *  card and a running meta; the card carries the richer live state), so the
- *  merge changes nothing for children the transcript already represents.
- *  Pure: returns the input directory when there is nothing to add. */
+/** tl1435 (运行中区收工作流子代理) + tl1950 (跨栏按 ref 归并): fold RUNNING
+ *  persisted sidecar views into the running section and filter any matching
+ *  running ref out of the ended section so waking an ended sub-agent never
+ *  leaves a stale twin in `ended`. Transcript entries win on ref collisions;
+ *  round counts propagate from sidecar `view.round` or prior ended entries.
+ *  Pure: returns the input directory when there is nothing to change. */
 export function mergePersistedRunningSubagents(directory: SubagentDirectory, views: readonly SubagentArtifactView[] | undefined): SubagentDirectory {
   const runningViews = (views ?? []).filter((view) => view.status === "running" && view.ref);
   if (runningViews.length === 0) return directory;
+  const viewByRef = new Map<string, SubagentArtifactView>();
+  for (const view of runningViews) {
+    viewByRef.set(view.ref, view);
+  }
+  const endedByRef = new Map<string, SubagentDirectoryEntry>();
+  for (const entry of directory.ended) {
+    if (entry.ref) endedByRef.set(entry.ref, entry);
+  }
   const known = new Set<string>();
-  for (const entry of directory.running) {
+  let enriched = false;
+  const nextRunning = directory.running.map((entry) => {
     if (entry.ref) known.add(entry.ref);
     known.add(entry.item.id);
-  }
+    const view = entry.ref ? viewByRef.get(entry.ref) : undefined;
+    const nextRounds = view?.round && view.round > (entry.rounds ?? 1) ? view.round : entry.rounds;
+    if (nextRounds !== entry.rounds) {
+      enriched = true;
+      return { ...entry, rounds: nextRounds };
+    }
+    return entry;
+  });
   const extra = runningViews
     // tl1664: a view whose dispatch call id is already represented (the
     // transcript card's item.id) is the same child — dedupe it even though
-    // the card has not latched a progress ref yet. This closes the ghost
-    // row: dispatch → first-progress-event the card carries no ref, so the
-    // ref-only check used to admit the sidecar twin and the running count
-    // read one too high until the child ended.
+    // the card has not latched a progress ref yet.
     .filter((view) => !known.has(view.ref) && !(view.parentToolCallId && known.has(view.parentToolCallId)))
-    .map(persistedRunningDirectoryEntry);
-  if (extra.length === 0) return directory;
-  return { running: [...extra, ...directory.running], ended: directory.ended };
+    .map((view) => {
+      const projected = persistedRunningDirectoryEntry(view);
+      const prevEnded = endedByRef.get(view.ref);
+      const computedRounds = Math.max(
+        projected.rounds ?? 1,
+        prevEnded ? (view.round && view.round > 1 ? view.round : (prevEnded.rounds ?? 1) + 1) : 1,
+      );
+      return computedRounds > 1 ? { ...projected, rounds: computedRounds } : projected;
+    });
+  const activeRefs = new Set<string>(viewByRef.keys());
+  for (const entry of nextRunning) {
+    if (entry.ref) activeRefs.add(entry.ref);
+  }
+  const filteredEnded = directory.ended.filter((entry) => !(entry.ref && activeRefs.has(entry.ref)));
+  const endedChanged = filteredEnded.length !== directory.ended.length;
+  if (extra.length === 0 && !enriched && !endedChanged) return directory;
+  return {
+    running: extra.length > 0 ? [...extra, ...nextRunning] : nextRunning,
+    ended: endedChanged ? filteredEnded : directory.ended,
+  };
 }
 
 /** 任务495 剩余项 (用法引导): the dock tab label surfaces the ended count so
@@ -387,7 +486,7 @@ export function registryRunningEntries(source: RegistryRunningSource | undefined
   };
   for (const job of source.jobs ?? []) {
     if (!job || job.kind === "bash") continue;
-    push(`${REGISTRY_JOB_ID_PREFIX}${job.id}`, job.label, job.startedAt, undefined, job.parentToolCallId || undefined, undefined, job.tps);
+    push(`${REGISTRY_JOB_ID_PREFIX}${job.id}`, job.label, job.startedAt, job.subagentRef || undefined, job.parentToolCallId || undefined, undefined, job.tps);
   }
   for (const entry of source.foreground ?? []) {
     if (!entry) continue;
@@ -451,13 +550,31 @@ export function mergeRegistryRunningSubagents(directory: SubagentDirectory, regi
     if (entry.callId) known.add(entry.callId);
     known.add(entry.item.id);
   }
-  const extra = registry.filter((entry) => {
-    if (entry.ref && known.has(entry.ref)) return false;
-    if (entry.callId && known.has(entry.callId)) return false;
-    return !known.has(entry.item.id);
-  });
-  if (extra.length === 0 && !enriched) return directory;
-  return { running: [...extra, ...running], ended: directory.ended };
+  const endedByRef = new Map<string, SubagentDirectoryEntry>();
+  for (const entry of directory.ended) {
+    if (entry.ref) endedByRef.set(entry.ref, entry);
+  }
+  const extra = registry
+    .filter((entry) => {
+      if (entry.ref && known.has(entry.ref)) return false;
+      if (entry.callId && known.has(entry.callId)) return false;
+      return !known.has(entry.item.id);
+    })
+    .map((entry) => {
+      const prevEnded = entry.ref ? endedByRef.get(entry.ref) : undefined;
+      if (!prevEnded) return entry;
+      const rounds = Math.max(entry.rounds ?? 1, (prevEnded.rounds ?? 1) + 1);
+      return rounds > 1 ? { ...entry, rounds } : entry;
+    });
+  const nextRunning = extra.length > 0 ? [...extra, ...running] : running;
+  const activeRefs = new Set<string>();
+  for (const entry of nextRunning) {
+    if (entry.ref) activeRefs.add(entry.ref);
+  }
+  const filteredEnded = directory.ended.filter((entry) => !(entry.ref && activeRefs.has(entry.ref)));
+  const endedChanged = filteredEnded.length !== directory.ended.length;
+  if (extra.length === 0 && !enriched && !endedChanged) return directory;
+  return { running: nextRunning, ended: endedChanged ? filteredEnded : directory.ended };
 }
 
 // tl1433 四缺口③：「仅 sidecar 可见」的运行中条目——工作流派发的子代理就是
