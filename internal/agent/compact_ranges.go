@@ -45,7 +45,15 @@ import (
 // 在小窗口过碎(256K 窗口仅 5.1K/段)、在大窗口过频(1M 窗口 20K/段,笔记
 // 碎片化,半窗前可攒 ~25 条,信息密度与固定开销都劣于 50K 步长)。
 // window 参数保留签名兼容,现仅用于非法配置时的回退参考。
+// rangesDeltaTriggerForTest 仅测试用覆盖(0=正常读用户配置)。测试包 TestMain
+// 设 512 复现旧相对门限语义,使既有折叠语义测试不受默认 50K 阈值影响;
+// 生产路径恒为 0。
+var rangesDeltaTriggerForTest int
+
 func rangesDeltaTriggerTokens(window int) int {
+	if rangesDeltaTriggerForTest > 0 {
+		return rangesDeltaTriggerForTest
+	}
 	const (
 		def = 50000
 		lo  = 20000
