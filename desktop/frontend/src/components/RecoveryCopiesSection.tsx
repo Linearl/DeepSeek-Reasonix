@@ -215,6 +215,7 @@ function phaseOf(group: RecoveryCopyGroupView, headCount: number): Phase {
 /** Outcome is one conversation's result. Kept per conversation because a count
  *  cannot say which conversation was refused, nor why. */
 type Outcome = {
+  key?: string;
   label: string;
   kind: "merged" | "forced" | "blocked" | "failed";
   before?: number;
@@ -227,6 +228,8 @@ type Outcome = {
   prefixed?: number;
   reasons?: string[];
   detail?: string;
+  /** True when produced by pre-repair graft merge (backup stays on disk, not moved to trash). */
+  fromPreRepair?: boolean;
 };
 
 /** DeleteOutcome is one branch's delete result (任务 1064). Kept separate from
@@ -587,7 +590,10 @@ export function RecoveryCopiesSection() {
   // 会话级动作的回执面（tl1415b 沉底后收在分区层，渲染在表格下方）：
   // 健康报告、修复回执、切换回执。行随重载折叠会丢行内状态（1064b 教训），
   // 分区层只有一份，不随行消失。
-  const [healthReports, setHealthReports] = useState<{ label: string; report: SessionHealthReportView }[]>([]);
+  const [healthReports, setHealthReports] = useState<
+    { path: string; label: string; report: SessionHealthReportView }[]
+  >([]);
+  const [inspecting, setInspecting] = useState(false);
   const [repairNotes, setRepairNotes] = useState<string[]>([]);
   const [repairing, setRepairing] = useState(false);
   // tl1430:「切换到此版本」= 采纳该行的文件为新主线(adopt)。修复前的入口
@@ -752,6 +758,17 @@ export function RecoveryCopiesSection() {
       setVersionGroups(new Map((versions ?? []).map((g) => [g.mainPath, g])));
       setPreRepairs(preRepairList);
       setPreRepairError(preRepairErr);
+      const livePreRepairDirs = new Set(preRepairList.map((v) => v.dir));
+      setPreRepairSelected((current) => {
+        if (current.size === 0) return current;
+        let changed = false;
+        const next = new Set<string>();
+        for (const dir of current) {
+          if (livePreRepairDirs.has(dir)) next.add(dir);
+          else changed = true;
+        }
+        return changed ? next : current;
+      });
       setSelected(new Set());
       // 任务 1146：候选链缓存一并作废。合成/删除/合并之后链清单已经变了，但
       // 这份 Map 只在行展开时写入：load() 不清它，惰性加载 effect 的
@@ -1059,6 +1076,19 @@ export function RecoveryCopiesSection() {
   // tl1674b 阶段二：手动拼接入口的能力探测（同一 typeof 守卫纪律）。
   const preRepairCanSplice =
     typeof app.MergePreRepairSplice === "function" && typeof app.PreviewPreRepairSplice === "function";
+  // tl1918: 勾选 pre-repair 备份行后，底部「检查健康 / 修复 / 合并回主线」与
+  // 「清理所选」共用同一套勾选态（preRepairSelected）——任一通道可用即提供勾选框。
+  const preRepairCanInspect = typeof app.InspectSessionHealthFor === "function";
+  const preRepairCanRepair = typeof app.RepairSessionFor === "function";
+  const preRepairCanSelect = preRepairCanCleanup || preRepairCanMerge || preRepairCanInspect;
+  const selectedPreRepairs = useMemo(
+    () => preRepairs.filter((v) => preRepairSelected.has(v.dir)),
+    [preRepairs, preRepairSelected],
+  );
+  const repairablePreRepairOwners = useMemo(
+    () => selectedPreRepairs.filter((v) => Boolean(v.ownerPath) && !v.ownerArchived),
+    [selectedPreRepairs],
+  );
 
   // tl1834 件4: 健康闸拒绝的识别——后端错误消息是稳定英文原文（Go 闸的拒绝
   // 文案），前端按原文匹配；其余失败（gone/trash-failed/超长路径裁决）不走
@@ -1377,6 +1407,7 @@ export function RecoveryCopiesSection() {
       await load();
     } catch (err) {
       const message = err instanceof Error ? err.message : String(err);
+      setErrors((current) => [...current, `${view.label}: ${message}`]);
       showToast(`${t("settings.recoveryCopiesPreRepairMergeFailed")}：${message}`, "error");
     } finally {
       setPreRepairMerging((current) => {
@@ -1384,6 +1415,124 @@ export function RecoveryCopiesSection() {
         next.delete(view.dir);
         return next;
       });
+    }
+  };
+
+  /** tl1918: 勾选 pre-repair 备份后的底部「合并回主线」批量通路——勾选态直连
+   *  包135 已放行的 MergePreRepairBackup（后端=单一真相源，不做前端预判过滤）；
+   *  逐项调用、透传后端侧别+归因原文（错误落面板错误区与回执列表并弹 toast，
+   *  不吞成通用文案）、完成后清空勾选并重取。 */
+  const mergePreRepairBatch = async (
+    targets: PreRepairBackupView[],
+    initialOutcomes: Outcome[] = [],
+    clearErrorsBeforeRun = true,
+  ) => {
+    if (!preRepairCanMerge || targets.length === 0 || busy || preRepairBusy) return;
+    const single = targets.length === 1 ? targets[0] : null;
+    const ok = await confirm({
+      title: t("settings.recoveryCopiesPreRepairMergeTitle"),
+      message: (
+        <div>
+          {single ? (
+            <p>
+              {single.label} · {formatBytes(single.bytes)} · {formatWhen(single.modifiedAt)}
+            </p>
+          ) : null}
+          <p>{t("settings.recoveryCopiesPreRepairMergeLead")}</p>
+          {!single ? (
+            <ul className="rc-versions__issues">
+              {targets.map((v) => (
+                <li key={v.dir}>
+                  {v.label} · {formatBytes(v.bytes)} · {formatWhen(v.modifiedAt)}
+                </li>
+              ))}
+            </ul>
+          ) : null}
+          <p className="rc-preview__warn">{t("settings.recoveryCopiesPreRepairMergeWarn")}</p>
+        </div>
+      ),
+      confirmLabel: t("settings.recoveryCopiesPreRepairMerge"),
+      cancelLabel: t("common.cancel"),
+      tone: "danger",
+    });
+    if (!ok) return;
+    setPreRepairBusy(true);
+    if (clearErrorsBeforeRun) setErrors([]);
+    const collected: Outcome[] = [...initialOutcomes];
+    const failures: string[] = [];
+    let graftedTotal = 0;
+    let mergedCount = 0;
+    let nothingCount = 0;
+    try {
+      for (const [index, view] of targets.entries()) {
+        setStatus(`${t("settings.recoveryCopiesMerging")} ${index + 1}/${targets.length} · ${view.label}`);
+        try {
+          const report = await app.MergePreRepairBackup(view.dir);
+          if (report.merged) {
+            mergedCount += 1;
+            graftedTotal += report.grafted;
+            collected.push({
+              key: view.dir,
+              label: view.label,
+              kind: "merged",
+              before: Math.max(0, report.afterMessages - report.grafted),
+              after: report.afterMessages,
+              prefixed: report.grafted,
+              fromPreRepair: true,
+            });
+          } else {
+            nothingCount += 1;
+            collected.push({
+              key: view.dir,
+              label: view.label,
+              kind: "blocked",
+              detail: t("settings.recoveryCopiesPreRepairMergeNothing"),
+              fromPreRepair: true,
+            });
+          }
+        } catch (err) {
+          const message = err instanceof Error ? err.message : String(err);
+          failures.push(`${view.label}: ${message}`);
+          collected.push({
+            key: view.dir,
+            label: view.label,
+            kind: "failed",
+            detail: message,
+            fromPreRepair: true,
+          });
+        }
+        setOutcomes([...collected]);
+      }
+      if (failures.length > 0) {
+        setErrors((current) => [...current, ...failures]);
+      }
+      if (failures.length === 0) {
+        if (mergedCount > 0) {
+          showToast(
+            t("settings.recoveryCopiesPreRepairMergeDone").replace("{n}", String(graftedTotal)),
+            "info",
+          );
+        } else if (nothingCount > 0) {
+          showToast(t("settings.recoveryCopiesPreRepairMergeNothing"), "info");
+        }
+      } else if (mergedCount > 0) {
+        showToast(
+          `${t("settings.recoveryCopiesPreRepairMergeDone").replace("{n}", String(graftedTotal))} · ${t("settings.recoveryCopiesPreRepairMergeFailed")} (${failures.length})：${failures[0]}`,
+          "warn",
+        );
+      } else if (failures.length === 1) {
+        showToast(`${t("settings.recoveryCopiesPreRepairMergeFailed")}：${failures[0]}`, "error");
+      } else {
+        showToast(
+          `${t("settings.recoveryCopiesPreRepairMergeFailed")} (${failures.length})：${failures[0]}`,
+          "error",
+        );
+      }
+      await load();
+    } finally {
+      setStatus("");
+      setPreRepairBusy(false);
+      setPreRepairSelected(new Set());
     }
   };
 
@@ -1404,6 +1553,7 @@ export function RecoveryCopiesSection() {
       preview = await app.PreviewPreRepairSplice(view.dir);
     } catch (err) {
       const message = err instanceof Error ? err.message : String(err);
+      setErrors((current) => [...current, `${view.label}: ${message}`]);
       showToast(`${t("settings.recoveryCopiesPreRepairSpliceFailed")}：${message}`, "error");
       setPreRepairSplicing((current) => {
         const next = new Set(current);
@@ -1451,6 +1601,7 @@ export function RecoveryCopiesSection() {
       await load();
     } catch (err) {
       const message = err instanceof Error ? err.message : String(err);
+      setErrors((current) => [...current, `${view.label}: ${message}`]);
       showToast(`${t("settings.recoveryCopiesPreRepairSpliceFailed")}：${message}`, "error");
     } finally {
       setPreRepairSplicing((current) => {
@@ -1613,40 +1764,92 @@ export function RecoveryCopiesSection() {
   // ── 会话级批处理:检查健康 / 修复 / 修复并瘦身(tl1415b 沉底) ──
   // 原先住在每行展开区(VersionRows),行折叠即丢状态;沉底后作用于勾选会话,
   // 回执收在分区层(表格下方 rc-versions__health 块),不随行消失。
+  // tl1918: 同接受 preRepairSelected 勾选集——勾选 pre-repair 备份行后底部
+  // 「检查健康 / 修复 / 合并回主线」立即可用，不再卡在 selected.size === 0。
   const inspectSelected = async () => {
-    const chosen = (groups ?? []).filter((g) => selected.has(g.mainPath));
-    if (!chosen.length) return;
-    setErrors([]);
-    for (const group of chosen) {
-      try {
-        const report = await app.InspectSessionHealthFor(group.mainPath);
-        setHealthReports((current) => [
-          ...current.filter((h) => h.label !== group.mainLabel),
-          { label: group.mainLabel, report },
-        ]);
-      } catch (e) {
-        setErrors((current) => [...current, e instanceof Error ? e.message : String(e)]);
+    const targets: { path: string; label: string }[] = [];
+    const seen = new Set<string>();
+    const addTarget = (path: string, label: string) => {
+      const normalized = path.trim();
+      if (!normalized) return;
+      const key = normalized.toLowerCase();
+      if (seen.has(key)) return;
+      seen.add(key);
+      targets.push({ path: normalized, label });
+    };
+    for (const group of composedGroups) {
+      if (selected.has(group.mainPath)) {
+        addTarget(group.mainPath, group.mainLabel);
       }
+    }
+    for (const view of selectedPreRepairs) {
+      const targetPath =
+        view.ownerPath && !view.ownerArchived
+          ? view.ownerPath
+          : view.transcript || view.ownerPath || view.dir;
+      addTarget(targetPath, view.label);
+    }
+    if (!targets.length) return;
+    setInspecting(true);
+    setErrors([]);
+    try {
+      for (const [index, target] of targets.entries()) {
+        setStatus(`${t("settings.sessionVersions.check")} ${index + 1}/${targets.length} · ${target.label}`);
+        try {
+          const report = await app.InspectSessionHealthFor(target.path);
+          setHealthReports((current) => [
+            ...current.filter((h) => !sameSessionPath(h.path, target.path)),
+            { path: target.path, label: target.label, report },
+          ]);
+        } catch (e) {
+          const message = e instanceof Error ? e.message : String(e);
+          setErrors((current) => [...current, `${target.label}: ${message}`]);
+          showToast(`${target.label}: ${message}`, "error");
+        }
+      }
+    } finally {
+      setStatus("");
+      setInspecting(false);
     }
   };
 
   const repairSelected = async (diet: boolean) => {
-    const chosen = (groups ?? []).filter((g) => selected.has(g.mainPath));
-    if (!chosen.length) return;
+    const targets: { path: string; label: string }[] = [];
+    const seen = new Set<string>();
+    const addTarget = (path: string, label: string) => {
+      const normalized = path.trim();
+      if (!normalized) return;
+      const key = normalized.toLowerCase();
+      if (seen.has(key)) return;
+      seen.add(key);
+      targets.push({ path: normalized, label });
+    };
+    for (const group of composedGroups) {
+      if (selected.has(group.mainPath)) {
+        addTarget(group.mainPath, group.mainLabel);
+      }
+    }
+    // tl1918: 活宿主 pre-repair 勾选可经底部修复其宿主会话；不触碰备份树转录。
+    for (const view of repairablePreRepairOwners) {
+      if (view.ownerPath) {
+        addTarget(view.ownerPath, view.label);
+      }
+    }
+    if (!targets.length) return;
     setRepairing(true);
     setRepairNotes([]);
     setErrors([]);
     try {
-      for (const group of chosen) {
+      for (const target of targets) {
         let note = "";
         try {
           // 队尾体积列修复：修复前后文件读数对比——后端报告本身不带体积，这里在
           // 调用前后各读一次磁盘大小（os.Stat 的同一读数，与链表的体积列同源），
           // 瘦身类修复（diet）的收益才在面板上看得见；纯修复类动作体积不变时照实
           // 显示「无变化」，不编造数字。
-          const beforeBytes = await fileSizeOf(group.mainPath);
-          const report = await app.RepairSessionFor(group.mainPath, true, true, diet);
-          const afterBytes = await fileSizeOf(group.mainPath);
+          const beforeBytes = await fileSizeOf(target.path);
+          const report = await app.RepairSessionFor(target.path, true, true, diet);
+          const afterBytes = await fileSizeOf(target.path);
           if (!report.repaired) {
             note = t("settings.sessionVersions.noRepairNeeded");
           } else {
@@ -1667,9 +1870,9 @@ export function RecoveryCopiesSection() {
             }
           }
         } catch (e) {
-          note = String(e);
+          note = e instanceof Error ? e.message : String(e);
         }
-        setRepairNotes((current) => [...current, `${group.mainLabel} · ${note}`]);
+        setRepairNotes((current) => [...current, `${target.label} · ${note}`]);
       }
       await load();
     } finally {
@@ -1791,7 +1994,12 @@ export function RecoveryCopiesSection() {
     // 存在于合成视图(1085 补行),底部③路由要对它们生效(头合成分支)必须能
     // 看见;读 groups 会让勾选静默无效(1146r2 harness 实测抓到)。
     const chosen = composedGroups.filter((g) => selected.has(g.mainPath));
-    if (!chosen.length) return;
+    const preRepairTargets = selectedPreRepairs;
+    if (!chosen.length && !preRepairTargets.length) return;
+    if (!chosen.length) {
+      await mergePreRepairBatch(preRepairTargets);
+      return;
+    }
 
     const headCountOf = (g: RecoveryCopyGroupView) => versionGroups.get(g.mainPath)?.headCount ?? 0;
     const headTargets = chosen.filter((g) => g.copies.length === 0 && headCountOf(g) > 1);
@@ -1812,6 +2020,9 @@ export function RecoveryCopiesSection() {
     }
     for (const group of headTargets) {
       await synthesizeHeads(group.mainPath, group.mainLabel);
+    }
+    if (preRepairTargets.length > 0 && preRepairCanMerge) {
+      await mergePreRepairBatch(preRepairTargets, collected, false);
     }
   };
 
@@ -2015,7 +2226,31 @@ export function RecoveryCopiesSection() {
   // 「清空合并历史」等底部入口才能识别它们。
   const selectedGroups = composedGroups.filter((g) => selected.has(g.mainPath));
   const needingCount = selectedGroups.reduce((n, g) => n + copiesNeedingMeasurement(g).length, 0);
-  const anyMerged = outcomes.some((o) => o.kind === "merged" || o.kind === "forced");
+  const anyMerged = outcomes.some((o) => (o.kind === "merged" || o.kind === "forced") && !o.fromPreRepair);
+  // tl1918: 底部栏同时感知主表勾选（selected）与 pre-repair 勾选（selectedPreRepairs），
+  // 消除「勾选 pre-repair 后底部检查健康/合并回主线仍灰死」的断链。
+  const totalSelectedCount = selected.size + selectedPreRepairs.length;
+  const preRepairMergeMode =
+    selected.size === 0 &&
+    (selectedPreRepairs.length > 0 ||
+      (composedGroups.length === 0 && preRepairs.length > 0 && preRepairCanMerge));
+  const footerMergeDisabled =
+    busy ||
+    preRepairBusy ||
+    inspecting ||
+    (selected.size === 0 && (selectedPreRepairs.length === 0 || !preRepairCanMerge));
+  const footerInspectDisabled =
+    busy ||
+    preRepairBusy ||
+    repairing ||
+    inspecting ||
+    (selected.size === 0 && (selectedPreRepairs.length === 0 || !preRepairCanInspect));
+  const footerRepairDisabled =
+    busy ||
+    preRepairBusy ||
+    repairing ||
+    inspecting ||
+    (selected.size === 0 && (repairablePreRepairOwners.length === 0 || !preRepairCanRepair));
 
   const toggleBranch = (path: string) =>
     setBranchesSelected((current) => {
@@ -3223,7 +3458,7 @@ export function RecoveryCopiesSection() {
       case "forced":
         return `${t("settings.recoveryCopiesOutcomeForced")} ${outcome.before} → ${outcome.after}`;
       case "blocked":
-        return t("settings.recoveryCopiesOutcomeBlocked");
+        return outcome.detail || t("settings.recoveryCopiesOutcomeBlocked");
       default:
         return outcome.detail ?? "";
     }
@@ -3466,15 +3701,13 @@ export function RecoveryCopiesSection() {
                             className="btn btn--secondary btn--small"
                             type="button"
                             data-pre-repair-clean-selected=""
-                            disabled={busy || preRepairBusy || preRepairSelected.size === 0}
-                            onClick={() =>
-                              void cleanPreRepairBatch(preRepairs.filter((v) => preRepairSelected.has(v.dir)))
-                            }
+                            disabled={busy || preRepairBusy || selectedPreRepairs.length === 0}
+                            onClick={() => void cleanPreRepairBatch(selectedPreRepairs)}
                           >
                             {preRepairBusy
                               ? "…"
                               : t("settings.recoveryCopiesPreRepairCleanSelected")
-                                  .replace("{n}", String(preRepairSelected.size))}
+                                  .replace("{n}", String(selectedPreRepairs.length))}
                           </button>
                           <button
                             className="btn btn--secondary btn--small"
@@ -3601,7 +3834,7 @@ export function RecoveryCopiesSection() {
                                 return (
                                   <li key={view.dir} className="rc-pretable__row" title={view.dir}>
                                     <span className="rc-pretable__check">
-                                      {preRepairCanCleanup ? (
+                                      {preRepairCanSelect ? (
                                         <input
                                           type="checkbox"
                                           data-pre-repair-check=""
@@ -3662,7 +3895,7 @@ export function RecoveryCopiesSection() {
                                           className="btn btn--secondary btn--small"
                                           type="button"
                                           data-pre-repair-splice=""
-                                          disabled={preRepairSplicing.has(view.dir)}
+                                          disabled={busy || preRepairBusy || preRepairSplicing.has(view.dir)}
                                           title={t("settings.recoveryCopiesPreRepairSpliceHint")}
                                           onClick={() => void splicePreRepair(view)}
                                         >
@@ -3676,7 +3909,7 @@ export function RecoveryCopiesSection() {
                                           className="btn btn--secondary btn--small"
                                           type="button"
                                           data-pre-repair-merge=""
-                                          disabled={preRepairMerging.has(view.dir)}
+                                          disabled={busy || preRepairBusy || preRepairMerging.has(view.dir)}
                                           title={t("settings.recoveryCopiesPreRepairMergeHint")}
                                           onClick={() => void mergePreRepair(view)}
                                         >
@@ -3714,7 +3947,7 @@ export function RecoveryCopiesSection() {
                     {/* 会话级动作的回执面(沉底后收在分区层,不随行消失):健康
                         报告 / 切换回执 / 修复回执。 */}
                     {healthReports.map((h) => (
-                      <div className="rc-versions__health" key={h.label}>
+                      <div className="rc-versions__health" key={h.path} data-health-report="">
                         <div>
                           {h.label} ·{" "}
                           {h.report.healthy ? (
@@ -3742,9 +3975,9 @@ export function RecoveryCopiesSection() {
                     {outcomes.length > 0 && (
                       <div className="rc-result">
                         <ul className="rc-outcomes">
-                          {outcomes.map((outcome) => (
+                          {outcomes.map((outcome, index) => (
                             <li
-                              key={outcome.label}
+                              key={outcome.key ?? `${outcome.label}-${index}`}
                               className={
                                 outcome.kind === "failed"
                                   ? "rc-outcome--failed"
@@ -3865,32 +4098,40 @@ export function RecoveryCopiesSection() {
                     健康·修复·瘦身·清理非主线副本·清空合并历史 | 删除所选·刷新
                     | 更多▾;扫描全部/扫描所选/整对话删除收进更多▾(次要入口)。 */}
                 <span className="rc-foot__label">
-                  {t("settings.recoveryCopiesSelectedLabel").replace("{count}", String(selected.size))}
+                  {t("settings.recoveryCopiesSelectedLabel").replace("{count}", String(totalSelectedCount))}
                 </span>
                 <button
                   className="btn btn--small btn--primary"
                   type="button"
-                  title={t("settings.recoveryCopiesStepMergeHint")}
-                  disabled={busy || selected.size === 0}
+                  data-footer-merge=""
+                  title={
+                    preRepairMergeMode
+                      ? t("settings.recoveryCopiesPreRepairMergeHint")
+                      : t("settings.recoveryCopiesStepMergeHint")
+                  }
+                  disabled={footerMergeDisabled}
                   onClick={() => void mergeSelected()}
                 >
-                  {t("settings.recoveryCopiesMergeFlowBtn")}
+                  {preRepairMergeMode
+                    ? t("settings.recoveryCopiesPreRepairMerge")
+                    : t("settings.recoveryCopiesMergeFlowBtn")}
                 </button>
                 <div className="rc-foot__sep" />
                 <button
                   className="btn btn--secondary btn--small"
                   type="button"
+                  data-footer-check-health=""
                   title={t("settings.sessionVersionsCheckHint")}
-                  disabled={busy || repairing || selected.size === 0}
+                  disabled={footerInspectDisabled}
                   onClick={() => void inspectSelected()}
                 >
-                  {t("settings.sessionVersions.check")}
+                  {inspecting ? "…" : t("settings.sessionVersions.check")}
                 </button>
                 <button
                   className="btn btn--secondary btn--small"
                   type="button"
                   title={t("settings.sessionVersionsRepairHint")}
-                  disabled={busy || repairing || selected.size === 0}
+                  disabled={footerRepairDisabled}
                   onClick={() => void repairSelected(false)}
                 >
                   {t("settings.sessionVersions.repair")}
@@ -3899,7 +4140,7 @@ export function RecoveryCopiesSection() {
                   className="btn btn--secondary btn--small"
                   type="button"
                   title={t("settings.sessionVersionsRepairDietHint")}
-                  disabled={busy || repairing || selected.size === 0}
+                  disabled={footerRepairDisabled}
                   onClick={() => void repairSelected(true)}
                 >
                   {t("settings.sessionVersions.repairDiet")}
@@ -4030,9 +4271,9 @@ export function RecoveryCopiesSection() {
                     <p className="rc-more__hint">{t("settings.recoveryCopiesSynthesizePickHint")}</p>
                   </div>
                 </details>
-                {busy ? (
+                {busy || preRepairBusy || inspecting ? (
                   <span className="rc-note">{status || t("settings.loading")}</span>
-                ) : selectedGroups.length === 0 ? (
+                ) : totalSelectedCount === 0 ? (
                   <span className="rc-note">{t("settings.recoveryCopiesPickFirst")}</span>
                 ) : needingCount > 0 ? (
                   <span className="rc-note">{t("settings.recoveryCopiesWillMeasure")}</span>
