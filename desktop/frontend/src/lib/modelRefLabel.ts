@@ -283,6 +283,9 @@ export function formatModelTriggerTooltip(
   }
   base = formatModelRefFull(main);
   if (planner) base = `${base}${PLANNER_SEPARATOR}${formatModelNameOnly(planner)}`;
-  const extraProvider = curProvider && !base.includes(curProvider) ? curProvider : "";
-  return [base, extraProvider, detailLabel].filter(Boolean).join(" · ");
+  // tl1975: no provider suffix here. `cur` and `main` are different models in
+  // this branch, so `cur`'s connection label belongs to another model —
+  // appending it produced misleading tooltips like "glm-5.4 · MiMo TP" in the
+  // cross-tab window before the per-tab catalog refresh lands.
+  return [base, detailLabel].filter(Boolean).join(" · ");
 }
