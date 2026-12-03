@@ -89,11 +89,19 @@ const noticeRows = (s: { items: Item[] }) => s.items.filter((item) => item.kind 
   // 与基线扫描实现的等价性对照（前缀扫描为基线事实源）
   const baselineScan = (list: Item[], turnId: string) => list.some((item) => item.id.startsWith(`a:${turnId}:`));
   for (const t of ["turn-9", "turn-8", "", "42"]) eq(hasRenderedTurnRows(items, t), baselineScan(items, t), `等价对照 turn=${t || "<empty>"}`);
-  const s1 = { items, activeTurnId: "turn-1" } as Pick<{ items: Item[]; activeTurnId?: string }, "items" | "activeTurnId">;
-  ok(replayDuplicatesRenderedTurn(s1, "turn-9"), "非活跃 turn 已渲染 = 重放双写（拒）");
-  const s2 = { items, activeTurnId: "turn-9" } as typeof s1;
-  ok(!replayDuplicatesRenderedTurn(s2, "turn-9"), "活跃 turn 回填放行（tl1444/1739 主形态）");
-  ok(!replayDuplicatesRenderedTurn(undefined, "turn-9"), "无状态放行（基线防御）");
+  const s1 = { items, activeTurnId: "turn-1", appliedEventSeq: 99 } as Pick<{ items: Item[]; activeTurnId?: string; appliedEventSeq: number }, "items" | "activeTurnId" | "appliedEventSeq">;
+  ok(replayDuplicatesRenderedTurn(s1, "turn-9", 5), "非活跃 turn 已渲染 + 他轮活跃 = 重放双写（拒，tl1739r2 基线）");
+  const s2 = { items, activeTurnId: "turn-9", appliedEventSeq: 99 } as typeof s1;
+  ok(!replayDuplicatesRenderedTurn(s2, "turn-9", 5), "活跃 turn 回填放行（tl1444/1739 主形态）");
+  ok(!replayDuplicatesRenderedTurn(undefined, "turn-9", 5), "无状态放行（基线防御）");
+  // tl1970 收窄判定（中断恢复不吞增量，判定语义见 surfaceAdmission ③④⑤⑥）：
+  const sRestart = { items, activeTurnId: undefined, appliedEventSeq: 0 } as typeof s1;
+  ok(replayDuplicatesRenderedTurn(sRestart, "turn-9", 5), "水位线归零（账本重启哨兵）→ 照旧拒（tl1739r2 三例复发防线）");
+  const sContinuous = { items, activeTurnId: undefined, appliedEventSeq: 4 } as typeof s1;
+  ok(!replayDuplicatesRenderedTurn(sContinuous, "turn-9", 5), "连续账本 + 无他轮活跃 + seq>水位线 → 恢复增量放行（tl1970）");
+  ok(replayDuplicatesRenderedTurn(sContinuous, "turn-9", 4), "连续账本 seq≤水位线 → 照旧拒（重放去重双保险）");
+  const sOtherActive = { items, activeTurnId: "turn-2", appliedEventSeq: 4 } as typeof s1;
+  ok(replayDuplicatesRenderedTurn(sOtherActive, "turn-9", 5), "具体他轮活跃 → 照旧拒（旧轮恢复增量不折进当前气泡）");
 }
 
 // ── A5. K7 inboxItemId 幂等（notice/user 两类分开，与基线扫描同判）────────────

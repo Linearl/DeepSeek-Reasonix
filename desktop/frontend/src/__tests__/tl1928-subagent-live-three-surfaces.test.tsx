@@ -579,8 +579,11 @@ process.stdout.write("\n4. Static dual-fail wiring guards (all 3 surfaces)\n");
   ok(controllerSrc.includes("isActiveBackgroundSubagentTool") && controllerSrc.includes("reattachLiveSubagentProgress"), "guard 0b: useController preserves background subagent cards across turn_done/runtime_status/history");
   ok(toolCardSrc.includes("resolveSubagentLiveStream") && toolCardSrc.includes("formatSubagentTps") && toolCardSrc.includes("SubagentLiveContext"), "guard ①a: ToolCard wired to subagentLiveStream, formatSubagentTps & SubagentLiveContext");
   ok(foldHeaderSrc.includes("subagentLivePreviewTail") && foldHeaderSrc.includes("formatSubagentTps") && foldHeaderSrc.includes("SubagentLiveContext"), "guard ①b: ProcessFoldHeader wired to subagentLivePreviewTail, formatSubagentTps & SubagentLiveContext");
-  ok(appSrc.includes("liveProgressByKey={visibleRuntimeState.subagentLiveProgress}") && appSrc.includes("mergeActiveTabJobs") && dockSrc.includes("enrichRunningSubagentsWithLiveProgress"), "guard ②: App -> SubagentsDockPanel wired with activeTabJobs, liveProgressByKey & enrichment");
-  ok(appSrc.includes("capsuleJobs={activeTabJobs}") && appSrc.includes("capsuleSubagentProgress={visibleRuntimeState.subagentLiveProgress}") && composerSrc.includes("subagentProgress={capsuleSubagentProgress}") && capsuleSrc.includes("data-capsule-trigger-tps"), "guard ③: App -> Composer -> CapsuleIndicator wired with activeTabJobs, subagentProgress & trigger TPS");
+  // tl1928 r5: 接线改为合并视图（活跃 tab map + 跨 tab live store，逐键取新）——
+  // 切 tab / 父轮结束后三面不再跳出流式。守卫意图不变（App→Dock / App→Composer
+  // →Capsule 的接线存在性）。
+  ok(appSrc.includes("liveProgressByKey={mergedSubagentLiveProgress}") && appSrc.includes("mergeSubagentLiveProgressMaps") && appSrc.includes("mergeActiveTabJobs") && dockSrc.includes("enrichRunningSubagentsWithLiveProgress"), "guard ②: App -> SubagentsDockPanel wired with activeTabJobs, liveProgressByKey(merged) & enrichment");
+  ok(appSrc.includes("capsuleJobs={activeTabJobs}") && appSrc.includes("capsuleSubagentProgress={mergedSubagentLiveProgress}") && composerSrc.includes("subagentProgress={capsuleSubagentProgress}") && capsuleSrc.includes("data-capsule-trigger-tps"), "guard ③: App -> Composer -> CapsuleIndicator wired with activeTabJobs, subagentProgress(merged) & trigger TPS");
 }
 
 // ---------------------------------------------------------------------------

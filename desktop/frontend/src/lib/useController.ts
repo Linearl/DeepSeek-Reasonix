@@ -222,7 +222,7 @@ export type SubagentProgress = {
   liveTurnSeq?: number;
   liveTurnSettled?: boolean;
 };
-import { isTerminalSubagentPhase } from "./subagentLiveStream";
+import { isTerminalSubagentPhase, type SubagentLiveProgressMap } from "./subagentLiveStream";
 export { isTerminalSubagentPhase } from "./subagentLiveStream";
 export function isSubagentProgressName(name: string | undefined): boolean {
   return !!name && name.startsWith(SUBAGENT_PROGRESS_PREFIX);
@@ -448,6 +448,126 @@ function touchSubagentParent(
     subagentProgress: updated,
   };
   return recordSubagentLiveProgress(liveMap, parentId, updated);
+}
+
+// ── tl1928 r5: 跨 tab 共享的子代理 live store（模块级）────────────────────────
+//
+// 双真相源收口：wire delta 的生产侧写的是**父 tab** 的 State.subagentLiveProgress
+// （applySubagentProgress），而消费面（主区 replay 面 / 右侧任务面板 / 工具卡 /
+// composer capsule）只读**活跃 tab** 的 State（App.tsx visibleRuntimeState）——
+// 切 tab 或父轮结束后消费三键落空，子代理三面一起跳出流式（20261203 用户实报
+// 「三面都不流」）。
+//
+// 本 store 是同一 wire 事件的第二份物化（键 callId + `ref:<ref>`），推进函数与
+// reducer 逐字节同语义（reduceSubagentProgress / touchSubagentParent 的 map 分支
+// 原样复用），由 wire handler 在 reducer 视野一致的位置（fence/generation/重放
+// fence 之后、dispatch 之前）镜像观察——reducer 看得见的事件它才看得见。消费侧
+// 用 mergeSubagentLiveProgressMaps 按 lastActivityAt 逐键取新合并（与
+// lookupSubagentLiveProgress 的既有新鲜度契约一致），State 的 per-tab map 语义
+// 零改动（消费侧兼容）。终态即删：终态进度落盘/转录才是真相，store 只承载
+// live 期。容量封顶防无界增长。
+const SUBAGENT_LIVE_STORE_MAX = 256;
+const subagentLiveStoreByKey = new Map<string, SubagentProgress>();
+const subagentLiveStoreListeners = new Set<() => void>();
+
+function subagentLiveStoreNotify(): void {
+  for (const listener of subagentLiveStoreListeners) listener();
+}
+
+// useSyncExternalStore 契约：父 tab 不活跃时其 delta 走 stream_delta 抑制路径
+// 不 bump 主树，store 订阅是跨 tab 流式的渲染刺激源。
+export function subscribeSubagentLiveStore(listener: () => void): () => void {
+  subagentLiveStoreListeners.add(listener);
+  return () => {
+    subagentLiveStoreListeners.delete(listener);
+  };
+}
+
+function subagentLiveStoreRecord(callId: string, sp: SubagentProgress): void {
+  if (callId) subagentLiveStoreByKey.set(callId, sp);
+  if (sp.ref) subagentLiveStoreByKey.set(`ref:${sp.ref}`, sp);
+  if (subagentLiveStoreByKey.size > SUBAGENT_LIVE_STORE_MAX) {
+    // 超限：淘汰最久未活动的条目（store 里只有 live 期条目，终态已删）。
+    const entries = Array.from(subagentLiveStoreByKey.entries()).sort((a, b) => a[1].lastActivityAt - b[1].lastActivityAt);
+    for (let i = 0; i < entries.length && subagentLiveStoreByKey.size > SUBAGENT_LIVE_STORE_MAX; i += 1) {
+      subagentLiveStoreByKey.delete(entries[i][0]);
+    }
+  }
+  subagentLiveStoreNotify();
+}
+
+function subagentLiveStoreDrop(callId: string | undefined, ref: string | undefined): void {
+  if (callId) subagentLiveStoreByKey.delete(callId);
+  if (ref) subagentLiveStoreByKey.delete(`ref:${ref}`);
+}
+
+// Mirror of applySubagentProgress + touchSubagentParent + tool_result settle,
+// fed from the wire handler at reducer-visibility parity. Pure store side; the
+// per-tab State semantics are untouched.
+export function observeSubagentLiveStoreFromWire(e: WireEvent): void {
+  if (e.kind === "tool_progress" || e.kind === "tool_result" || e.kind === "tool_dispatch") {
+    const t = e.tool;
+    if (!t?.id) return;
+    if (e.kind === "tool_progress" && isSubagentProgressName(t.name)) {
+      const existing = subagentLiveStoreByKey.get(t.id)
+        ?? (t.subagentRef ? subagentLiveStoreByKey.get(`ref:${t.subagentRef}`) : undefined);
+      if (existing && isTerminalSubagentPhase(existing.phase)) return;
+      const sp = reduceSubagentProgress(existing ?? freshSubagentProgress(), t);
+      if (!sp) return;
+      if (isTerminalSubagentPhase(sp.phase)) {
+        subagentLiveStoreDrop(t.id, sp.ref ?? t.subagentRef);
+        return;
+      }
+      subagentLiveStoreRecord(t.id, sp);
+      return;
+    }
+    if (t.parentId) {
+      const existing = subagentLiveStoreByKey.get(t.parentId) ?? subagentLiveStoreByKey.get(`ref:${t.parentId}`);
+      if (!existing || isTerminalSubagentPhase(existing.phase)) return;
+      const settled = existing.liveTurnSettled || Boolean(existing.liveReasoning || existing.liveText);
+      const updated: SubagentProgress = {
+        ...existing,
+        phase: "tool",
+        lastActivityAt: Date.now(),
+        tokensPerSec: undefined,
+        ...(settled ? { liveTurnSettled: true } : {}),
+      };
+      subagentLiveStoreRecord(t.parentId, updated);
+    }
+  }
+}
+
+// Per-key freshness merge (the lookupSubagentLiveProgress contract: a fresher
+// wire delta always wins). Both maps are materializations of the same wire
+// events; neither outranks the other wholesale.
+export function mergeSubagentLiveProgressMaps(
+  base: SubagentLiveProgressMap | undefined,
+  overlay: SubagentLiveProgressMap | undefined,
+): SubagentLiveProgressMap | undefined {
+  if (!base || Object.keys(base).length === 0) return overlay;
+  if (!overlay || Object.keys(overlay).length === 0) return base;
+  const merged: Record<string, SubagentProgress> = { ...base };
+  for (const [key, sp] of Object.entries(overlay)) {
+    const incumbent = merged[key];
+    if (!incumbent || sp.lastActivityAt >= incumbent.lastActivityAt) merged[key] = sp;
+  }
+  return merged;
+}
+
+// Store 侧快照（引用稳定：仅在条目变化时换新对象，避免每次渲染重建整表）。
+let subagentLiveStoreSnapshotCache: SubagentLiveProgressMap | undefined;
+export function subagentLiveStoreSnapshot(): SubagentLiveProgressMap | undefined {
+  if (subagentLiveStoreByKey.size === 0) return undefined;
+  const entries = Array.from(subagentLiveStoreByKey.entries());
+  if (
+    subagentLiveStoreSnapshotCache &&
+    entries.length === Object.keys(subagentLiveStoreSnapshotCache).length &&
+    entries.every(([key, sp]) => subagentLiveStoreSnapshotCache![key] === sp)
+  ) {
+    return subagentLiveStoreSnapshotCache;
+  }
+  subagentLiveStoreSnapshotCache = Object.fromEntries(entries);
+  return subagentLiveStoreSnapshotCache;
 }
 export type LiveStream = {
   id: string;
@@ -5743,7 +5863,7 @@ export function useController() {
       // 丢弃只发生在渲染入口（657 水位线同层裁决，数据位不动）。
       if (
         turnEventProjector.isProjectingReplay(targetTabId) &&
-        replayDuplicatesRenderedTurn(statesRef.current.get(targetTabId), e.turnId)
+        replayDuplicatesRenderedTurn(statesRef.current.get(targetTabId), e.turnId, e.seq)
       ) {
         reportFrontendLog(
           "stream-fence",
@@ -5753,6 +5873,11 @@ export function useController() {
         );
         return;
       }
+      // tl1928 r5: 跨 tab live store 的镜像观察点——与 reducer 视野一致（epoch/
+      // generation fence、投影器与重放 fence 全部放行之后才观察，被丢的事件
+      // reducer 看不见它也不看）。per-tab State 语义零改动，消费侧经
+      // mergeSubagentLiveProgressMaps 取并集。
+      observeSubagentLiveStoreFromWire(e);
       uiPerfTracker.onWireEvent(targetTabId, e.kind);
       if (TURN_ACTIVITY_KINDS.has(e.kind)) lastTurnActivityAtByTab.current.set(targetTabId, Date.now());
       // tl1303 ③: the steer's own injection event or any turn activity after

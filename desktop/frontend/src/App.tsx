@@ -109,7 +109,7 @@ import { consumedGuidanceIdsFromItems } from "./lib/composerInboxQueue";
 import { OPEN_CONTEXT_OVERVIEW_EVENT } from "./lib/contextGaugePopup";
 import { RemoteNavigationContext, type RemoteNavigationCommand } from "./lib/remoteNavigationCommands";
 import type { CommandOutcome } from "./lib/commandOutcome";
-import { useController, type Item, type SendTurnOutcome } from "./lib/useController";
+import { useController, mergeSubagentLiveProgressMaps, subscribeSubagentLiveStore, subagentLiveStoreSnapshot, type Item, type SendTurnOutcome } from "./lib/useController";
 import { describeResendOutcome } from "./lib/resendFeedback";
 import { replayPendingPromptsForActiveTab } from "./lib/promptReplay";
 import { noteStageTiming, setSessionMonitorEnabled } from "./lib/sessionMonitor";
@@ -2094,6 +2094,14 @@ export default function App() {
   // (takenOver) renders. The agent:ready event only fires for local tabs;
   // remote tabs publish readiness via remote-tab:<id>:state, which
   const visibleRuntimeState = remoteSurfaceActive ? remoteSession.transcript : state;
+  // tl1928 r5: 跨 tab 子代理 live store 的 React 视图。父 tab 不活跃时其文本
+  // delta 走 stream_delta 抑制路径不 bump 主树——store 订阅是三面（工具卡 /
+  // 任务面板 / 主区 replay）跨 tab 流式的唯一渲染刺激源；快照引用稳定。
+  const subagentLiveStore = useSyncExternalStore(subscribeSubagentLiveStore, subagentLiveStoreSnapshot, subagentLiveStoreSnapshot);
+  const mergedSubagentLiveProgress = useMemo(
+    () => mergeSubagentLiveProgressMaps(visibleRuntimeState.subagentLiveProgress, subagentLiveStore),
+    [visibleRuntimeState.subagentLiveProgress, subagentLiveStore],
+  );
   const exportItems = visibleRuntimeState.items;
   // Task 495: the session's subagent directory (running/ended projections of
   // the transcript's subagent cards) for the right-dock tab.
@@ -6186,13 +6194,17 @@ export default function App() {
       : base;
     return {
       target,
+      // tl1928 r5（A 支并集解冲突）：per-tab map 与跨 tab live store 各自解析后
+      // 按新鲜度合流——父 tab 不活跃 / 父轮已结束时 store 侧仍持有 live 增量，
+      // 回放 tab 与另两面不再整段跳出。
       liveProgress: resolveSubagentReplayLiveProgress(
         visibleRuntimeState.subagentLiveProgress,
         { ref: target.ref, callId: replayDirectoryEntry?.callId, itemId: replayDirectoryEntry?.item.id },
         replayDirectoryEntry?.item.subagentProgress,
+        subagentLiveStore,
       ),
     };
-  }, [activeSubagentReplayTabIdState, replayDirectoryEntry, subagentReplayTabEntries, visibleRuntimeState.subagentLiveProgress]);
+  }, [activeSubagentReplayTabIdState, replayDirectoryEntry, subagentReplayTabEntries, visibleRuntimeState.subagentLiveProgress, subagentLiveStore]);
   const sidebarClassName = [
     "sidebar",
     sidebarCollapsed ? "sidebar--collapsed" : "",
@@ -6779,7 +6791,7 @@ export default function App() {
                       items={unfiledVisibleItems}
                       live={runtimeTransitioning ? undefined : state.live}
                       liveStore={liveStore}
-                      subagentLiveProgress={visibleRuntimeState.subagentLiveProgress}
+                      subagentLiveProgress={mergedSubagentLiveProgress}
                       activeJobs={activeTabJobs}
                       tabId={visibleTranscriptTabId}
                       geometrySessionKey={visibleTranscriptGeometryKey}
@@ -7170,7 +7182,7 @@ export default function App() {
               // 任务 557：前台同步子代理是第三路运行中数据源；当前 tab 的条目折成
               // tabId ""（自身行），面板不再显示自己的来源标签，也与 440 的过滤互不影响。
               capsuleSubagents={foregroundSubagents.map((entry) => (entry.tabId === activeTabId ? { ...entry, tabId: "", title: "" } : entry))}
-              capsuleSubagentProgress={visibleRuntimeState.subagentLiveProgress}
+              capsuleSubagentProgress={mergedSubagentLiveProgress}
               onCapsuleCancelJob={cancelJob}
               onCapsuleCancelRuntimeJob={cancelRuntimeJob}
               onCapsuleCancelSubagent={cancelSubagent}
@@ -7528,7 +7540,7 @@ export default function App() {
                        快照读），不新增桥方法；数据与出口同源注入。 */
                     bashJobs={dockBashJobs}
                     onJobOutput={capsuleJobOutput}
-                    liveProgressByKey={visibleRuntimeState.subagentLiveProgress}
+                    liveProgressByKey={mergedSubagentLiveProgress}
                   />
                 </Suspense>
               ) : effectiveRightDockMode === "remote" ? (
