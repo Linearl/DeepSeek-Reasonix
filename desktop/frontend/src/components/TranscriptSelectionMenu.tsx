@@ -33,7 +33,14 @@ import {
 import { useT } from "../lib/i18n";
 import type { DictKey } from "../lib/i18n";
 import { transcriptSelectionStore } from "../lib/transcriptSelectionStore";
-import { rowKeyForNode, transcriptSelectionPointClientRect } from "../lib/transcriptSelectionDom";
+import {
+  resolveSelectionRangeAnchor,
+  resolveSelectionRangeAnchorRect,
+  rowKeyForNode,
+  selectionAnchorFromRect,
+  transcriptSelectionPointClientRect,
+  type SelectionAnchorPoint,
+} from "../lib/transcriptSelectionDom";
 import { useToast } from "../lib/toast";
 
 // tl1709: the result card title/aria-label used to be a two-way ternary over
@@ -51,8 +58,8 @@ const QUICK_ACTION_TITLES: Record<QuickActionKind, DictKey> = {
 if (import.meta.env?.MODE) void import("./TranscriptSelectionMenu.css");
 
 type SelectionAction =
-  | { kind: "native"; text: string; point: ContextMenuPoint }
-  | { kind: "logical"; snapshotId: number; sourceTabId: string; point: ContextMenuPoint };
+  | { kind: "native"; text: string; point: SelectionAnchorPoint }
+  | { kind: "logical"; snapshotId: number; sourceTabId: string; point: SelectionAnchorPoint };
 
 const ACTION_EDGE_GAP = 8;
 const QUICK_CARD_FLIP_OFFSET = 8;
@@ -96,23 +103,26 @@ export function clampQuickCardPoint(
 }
 
 /**
- * tl1898: Flip-then-clamp positioning for the quick-action result card
- * (mirrors AnchoredPopover's "flip" placement): prefer below the anchor, flip
- * above when the bottom edge would overflow and above has room, otherwise clamp
- * inside the viewport so low-resolution screens never clip the card.
+ * tl1898 / tl1949: Flip-then-clamp positioning shared by both the floating
+ * selection toolbar and the quick-action result card (mirrors AnchoredPopover's
+ * "flip" placement): prefer below the anchor, flip cleanly above the last
+ * selected line (`flipAboveTop`) when the bottom edge would overflow and above
+ * has room, otherwise clamp inside the viewport so low-resolution screens never
+ * clip the overlay.
  */
-export function computeQuickCardPosition(
-  anchor: ContextMenuPoint,
-  cardSize: { width: number; height: number },
+export function computeSelectionOverlayPosition(
+  anchor: SelectionAnchorPoint,
+  overlaySize: { width: number; height: number },
   viewport: { width: number; height: number },
   edgeGap = ACTION_EDGE_GAP,
   flipOffset = QUICK_CARD_FLIP_OFFSET,
 ): ContextMenuPoint {
-  const maxLeft = Math.max(edgeGap, viewport.width - cardSize.width - edgeGap);
-  const maxTop = Math.max(edgeGap, viewport.height - cardSize.height - edgeGap);
+  const maxLeft = Math.max(edgeGap, viewport.width - overlaySize.width - edgeGap);
+  const maxTop = Math.max(edgeGap, viewport.height - overlaySize.height - edgeGap);
   const left = clampCoord(anchor.left, edgeGap, maxLeft);
-  const fitsBelow = anchor.top + cardSize.height <= viewport.height - edgeGap;
-  const aboveTop = anchor.top - cardSize.height - flipOffset;
+  const fitsBelow = anchor.top + overlaySize.height <= viewport.height - edgeGap;
+  const flipReferenceTop = anchor.flipAboveTop ?? anchor.top;
+  const aboveTop = flipReferenceTop - overlaySize.height - flipOffset;
   const rawTop = fitsBelow
     ? anchor.top
     : aboveTop >= edgeGap
@@ -122,6 +132,20 @@ export function computeQuickCardPosition(
     left,
     top: clampCoord(rawTop, edgeGap, maxTop),
   };
+}
+
+/**
+ * tl1898: Flip-then-clamp positioning for the quick-action result card.
+ * Delegates to the shared `computeSelectionOverlayPosition` SSOT.
+ */
+export function computeQuickCardPosition(
+  anchor: SelectionAnchorPoint,
+  cardSize: { width: number; height: number },
+  viewport: { width: number; height: number },
+  edgeGap = ACTION_EDGE_GAP,
+  flipOffset = QUICK_CARD_FLIP_OFFSET,
+): ContextMenuPoint {
+  return computeSelectionOverlayPosition(anchor, cardSize, viewport, edgeGap, flipOffset);
 }
 
 type SelectionActionOverlayState = {
@@ -263,7 +287,7 @@ export function TranscriptSelectionMenu({
   // tl1898: independent viewport-clamped position for the result card so it
   // never overflows low-resolution screens, plus manual drag override state.
   const quickCardRef = useRef<HTMLDivElement>(null);
-  const [quickCardAnchor, setQuickCardAnchor] = useState<ContextMenuPoint | null>(null);
+  const [quickCardAnchor, setQuickCardAnchor] = useState<SelectionAnchorPoint | null>(null);
   const [quickCardPos, setQuickCardPos] = useState<ContextMenuPoint | null>(null);
   const quickCardPosRef = useRef<ContextMenuPoint | null>(null);
   quickCardPosRef.current = quickCardPos;
@@ -803,16 +827,11 @@ export function TranscriptSelectionMenu({
     dispatchActionOverlay({
       type: "positioned",
       revision,
-      point: {
-        left: Math.min(
-          Math.max(ACTION_EDGE_GAP, action.point.left),
-          Math.max(ACTION_EDGE_GAP, window.innerWidth - rect.width - ACTION_EDGE_GAP),
-        ),
-        top: Math.min(
-          Math.max(ACTION_EDGE_GAP, action.point.top),
-          Math.max(ACTION_EDGE_GAP, window.innerHeight - rect.height - ACTION_EDGE_GAP),
-        ),
-      },
+      point: computeSelectionOverlayPosition(
+        action.point,
+        { width: rect.width, height: rect.height },
+        { width: window.innerWidth, height: window.innerHeight },
+      ),
     });
   }, [action, actionOverlay.phase, actionOverlay.revision]);
 
@@ -828,7 +847,7 @@ export function TranscriptSelectionMenu({
       kind: "logical",
       snapshotId: logicalSnapshot.id,
       sourceTabId: logicalSnapshot.tabId,
-      point: rect ? { left: rect.right, top: rect.bottom + 8 } : { left: 12, top: 12 },
+      point: selectionAnchorFromRect(rect),
     });
   }, [action?.kind, closeAction, enabled, logicalSnapshot, onAddToChat, resetKey, showAction]);
 
@@ -890,13 +909,10 @@ export function TranscriptSelectionMenu({
       }
       if (dismissedRef.current === selected) return;
       dismissedRef.current = null;
-      const rect = typeof range.getBoundingClientRect === "function" ? range.getBoundingClientRect() : null;
       showAction({
         kind: "native",
         text: selected,
-        point: rect && (rect.width > 0 || rect.height > 0)
-          ? { left: rect.right, top: rect.bottom + 8 }
-          : { left: 12, top: 12 },
+        point: resolveSelectionRangeAnchor(range),
       });
     };
     const scheduleShow = (target: EventTarget | null) => {
@@ -1178,8 +1194,8 @@ export function TranscriptSelectionMenu({
 function menuPointFromEvent(event: MouseEvent): ContextMenuPoint {
   if (event.clientX > 0 || event.clientY > 0) return { left: event.clientX, top: event.clientY };
   const range = document.getSelection()?.rangeCount ? document.getSelection()?.getRangeAt(0) : null;
-  const rect = typeof range?.getBoundingClientRect === "function" ? range.getBoundingClientRect() : null;
-  if (rect && (rect.width > 0 || rect.height > 0)) return { left: rect.left, top: rect.bottom + 4 };
+  const rect = resolveSelectionRangeAnchorRect(range);
+  if (rect) return { left: rect.left, top: rect.bottom + 4 };
   return { left: 12, top: 12 };
 }
 
