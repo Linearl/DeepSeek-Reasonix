@@ -101,7 +101,7 @@ func TestValidateMetaIgnoresDescription(t *testing.T) {
 		WorkspaceRoot: meta.WorkspaceRoot, ParentSession: "parent-vd",
 		SystemPrompt: "sys",
 	}
-	if err := validateMeta(meta, newSpec); err != nil {
+	if err := store.validateMeta(meta, newSpec); err != nil {
 		t.Fatalf("validateMeta with a changed description = %v, want accepted", err)
 	}
 }

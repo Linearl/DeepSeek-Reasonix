@@ -86,6 +86,14 @@ type SubagentMeta struct {
 // newer run of the same subagent ref.
 var ErrStaleSubagentExecution = errors.New("subagent execution has been superseded by a newer run")
 
+// subagentProcessStart approximates this process's start time (tl1952). Package
+// init runs within milliseconds of process start, which is close enough for the
+// cold-recovery freshness rule: a persisted record whose sub-session was last
+// touched before this moment cannot have been written by a run of this process,
+// so it can only be a crash leftover from a previous process. Tests override it
+// per store via WithProcessStart.
+var subagentProcessStart = time.Now()
+
 // subagentMetaDecodeError distinguishes malformed metadata content from file
 // I/O failures. Cleanup may safely skip one undecodable record, but storage
 // errors must remain visible because they can affect every subagent record.
@@ -231,6 +239,11 @@ type SubagentStore struct {
 	destroyed          func(parentSession string) bool
 	parentSessionProbe func(sessionPath string) bool
 
+	// startedAt is the freshness baseline for the cold-recovery rule (tl1952):
+	// a record still marked running whose sub-session was last updated before
+	// this moment is treated as a crash leftover and may be resumed.
+	startedAt time.Time
+
 	// cleanupBeforeReread is a test seam for deterministic lease interleavings.
 	cleanupBeforeReread func(parentSession, ref string)
 
@@ -242,7 +255,17 @@ func NewSubagentStore(dir string) *SubagentStore {
 	if strings.TrimSpace(dir) == "" {
 		return nil
 	}
-	return &SubagentStore{dir: dir, locked: map[string]string{}}
+	return &SubagentStore{dir: dir, startedAt: subagentProcessStart, locked: map[string]string{}}
+}
+
+// WithProcessStart overrides the freshness baseline used by the cold-recovery
+// rule (tl1952). Production callers inherit subagentProcessStart (package init,
+// ≈ process start); tests use this seam for deterministic freshness verdicts.
+func (s *SubagentStore) WithProcessStart(t time.Time) *SubagentStore {
+	if s != nil {
+		s.startedAt = t
+	}
+	return s
 }
 
 // IsLocked reports whether ref currently has an active in-process run or
@@ -690,7 +713,7 @@ func (s *SubagentStore) PrepareContinue(ref string, spec SubagentSpec) (*Subagen
 		release()
 		return nil, err
 	}
-	if err := validateMeta(meta, spec); err != nil {
+	if err := s.validateMeta(meta, spec); err != nil {
 		release()
 		return nil, err
 	}
@@ -750,7 +773,7 @@ func (s *SubagentStore) PrepareLegacyForkFrom(ref string, spec SubagentSpec) (*S
 	}
 	if owner == current {
 		release()
-		if err := validateMeta(meta, spec); err != nil {
+		if err := s.validateMeta(meta, spec); err != nil {
 			return nil, err
 		}
 		return nil, fmt.Errorf("fork_from cannot be safely converted for subagent reference %q in the current conversation; use continue_from to continue it in place or start a fresh subagent for independent work", ref)
@@ -803,7 +826,7 @@ func (s *SubagentStore) nearestLineageSource(requestedRef string, spec SubagentS
 			return "", fmt.Errorf("subagent reference %q has multiple candidate transcripts in ancestor parent session %q", requestedRef, ancestor)
 		}
 		if len(candidates) == 1 {
-			if err := validateMeta(candidates[0].Meta, spec); err != nil {
+			if err := s.validateMeta(candidates[0].Meta, spec); err != nil {
 				return "", err
 			}
 			return candidates[0].Ref, nil
@@ -882,7 +905,7 @@ func (s *SubagentStore) compatibleCopiesFromSource(sourceRef string, spec Subage
 		if strings.TrimSpace(artifact.Meta.ForkedFrom) != sourceRef {
 			continue
 		}
-		if err := validateMeta(artifact.Meta, spec); err != nil {
+		if err := s.validateMeta(artifact.Meta, spec); err != nil {
 			return nil, err
 		}
 		copies = append(copies, artifact)
@@ -918,7 +941,7 @@ func (s *SubagentStore) prepareFork(ref string, spec SubagentSpec) (*SubagentRun
 		sourceRelease()
 		return nil, fmt.Errorf("subagent reference %q has no parent session; run a fresh subagent instead", sourceRef)
 	}
-	if err := validateMeta(meta, spec); err != nil {
+	if err := s.validateMeta(meta, spec); err != nil {
 		sourceRelease()
 		return nil, err
 	}
@@ -1015,7 +1038,8 @@ func (s *SubagentStore) LoadMeta(ref string) (SubagentMeta, error) {
 
 // validateMeta enforces ONLY the hard safety boundaries for continuing/forking a
 // persisted sub-agent transcript (tl1950):
-//   - it must not currently be running (live runs are steered, not continued);
+//   - it must not currently be running, unless it qualifies as a crash leftover
+//     under the cold-recovery freshness rule (tl1952, staleRunningRecoverable);
 //   - it must belong to the same WorkspaceRoot (ParentSession/ancestor lineage is
 //     verified separately by validateContinueOwner / validateForkOwner).
 //
@@ -1024,8 +1048,8 @@ func (s *SubagentStore) LoadMeta(ref string) (SubagentMeta, error) {
 // LoadSession). Mutable execution attributes (model, effort, tool scope/schema,
 // system prompt, permission mode) are recomputed and refreshed on resume rather
 // than hard-rejected.
-func validateMeta(meta SubagentMeta, spec SubagentSpec) error {
-	if meta.Status == SubagentRunning {
+func (s *SubagentStore) validateMeta(meta SubagentMeta, spec SubagentSpec) error {
+	if meta.Status == SubagentRunning && !s.staleRunningRecoverable(meta) {
 		return fmt.Errorf("subagent reference %q is still in progress", meta.Ref)
 	}
 	wantWorkspace := strings.TrimSpace(spec.WorkspaceRoot)
@@ -1033,6 +1057,33 @@ func validateMeta(meta SubagentMeta, spec SubagentSpec) error {
 		return fmt.Errorf("subagent reference %q belongs to workspace %q, current workspace is %q", meta.Ref, meta.WorkspaceRoot, wantWorkspace)
 	}
 	return nil
+}
+
+// staleRunningRecoverable implements the tl1952 cold-recovery safety rule,
+// aligned with zcode's design: a record whose metadata still says running is
+// only treated as a crash leftover — and therefore resumable — when the
+// sub-session's last update predates this process's start. A recent update
+// means a run of this process may still be winding down, or another process may
+// be writing the record concurrently (two processes opening the same parent is
+// unsupported, but the freshness check keeps the failure conservative rather
+// than silently resuming under a live writer).
+//
+// The last update is the newest of: meta.UpdatedAt, the metadata file's mtime,
+// and the transcript file's mtime. The mtimes matter because a crashed process
+// may have died between the last meta save and the terminal write, leaving the
+// transcript newer than the in-file timestamp.
+func (s *SubagentStore) staleRunningRecoverable(meta SubagentMeta) bool {
+	if s == nil {
+		return false
+	}
+	last := meta.UpdatedAt
+	if fi, err := os.Stat(s.metaPath(meta.Ref)); err == nil && fi.ModTime().After(last) {
+		last = fi.ModTime()
+	}
+	if fi, err := os.Stat(s.sessionPath(meta.Ref)); err == nil && fi.ModTime().After(last) {
+		last = fi.ModTime()
+	}
+	return last.Before(s.startedAt)
 }
 
 // hasPersistedHistoryMessage reports whether a loaded sub-agent session contains

@@ -166,6 +166,18 @@ func (t *TaskTool) DeliverOrWake(ctx context.Context, req SubagentWakeRequest) (
 		return SubagentDeliveryReceipt{}, err
 	}
 
+	// tl1952: wake reuse is strictly same-parent (zcode-aligned
+	// parentSessionId === request.sessionId). A ref owned by another parent
+	// session is rejected here instead of sliding into PrepareContinue's
+	// ancestor-fork logic, which would copy another session's transcript into
+	// this session's lineage.
+	if strings.TrimSpace(meta.ParentSession) != parentSession {
+		if prePersisted != nil {
+			_ = t.mailboxes.MailboxFor(ref).Remove(prePersisted.ID)
+		}
+		return SubagentDeliveryReceipt{}, fmt.Errorf("subagent reference %q belongs to parent session %q, current parent session is %q; send_message wake only reuses sub-agents of the same parent session", ref, strings.TrimSpace(meta.ParentSession), parentSession)
+	}
+
 	wakeCtx := WithParentSession(ctx, parentSession)
 	wakeCtx = jobs.WithManager(wakeCtx, jm)
 	wakeCtx = jobs.WithSession(wakeCtx, parentSession)
