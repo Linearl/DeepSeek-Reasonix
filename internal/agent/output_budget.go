@@ -614,6 +614,19 @@ func (a *Agent) estimatedRequestTokens(req provider.Request) int {
 	return a.estimatedShapeTokens(a.requestCalibrationShape(req))
 }
 
+// coldShapeTokens prices a request calibration shape without a live session
+// calibration ratio: UTF-8 wire bytes × fallbackTokPerChar (~0.25 tok/byte for
+// ASCII, ~0.75 tok/rune for 3-byte CJK) plus the resolution-derived image/video
+// token cost. Shared by Agent.estimatedShapeTokens (cold path) and
+// estimateProjectionTokens so the health/Diet fallback speaks the exact same
+// window-comparable token unit as the prompt budget and UI gauge (tl1955).
+func coldShapeTokens(shape requestCalibrationShape) int {
+	if shape.requestChars <= 0 && shape.imageTokens <= 0 {
+		return 0
+	}
+	return int(float64(shape.requestChars)*fallbackTokPerChar) + shape.imageTokens
+}
+
 func (a *Agent) estimatedShapeTokens(shape requestCalibrationShape) int {
 	if shape.requestChars <= 0 && shape.imageTokens <= 0 {
 		return 0
@@ -622,20 +635,20 @@ func (a *Agent) estimatedShapeTokens(shape requestCalibrationShape) int {
 	// cold ~4-chars-per-token fallback) and images add their resolution-derived
 	// token cost on top — one caliber for admission, the UI gauge and telemetry
 	// projection (任务 988's reconciliation slice).
-	text := 0
-	if calibrated, ok := a.calibratedPromptTokens(shape); ok {
-		text = calibrated
+	calibrated, ok := a.calibratedPromptTokens(shape)
+	var total int
+	if ok {
+		total = calibrated + shape.imageTokens
 	} else {
-		text = int(float64(shape.requestChars) * fallbackTokPerChar)
+		total = coldShapeTokens(shape)
 	}
-	total := text + shape.imageTokens
 	// tl 1190 L2: the provider-level EWMA correction from trusted overflows
 	// rides on the COLD estimate only. The session calibration is measured on
 	// this same provider's usage — stacking the factor on top of it would
 	// double-count (a calibrated-to-real estimate ×4 priced a 1M view at 4.2M
 	// in the incident replay). A calibrated estimate needs no provider-level
 	// bias correction; a cold one does.
-	if _, calibrated := a.calibratedPromptTokens(shape); !calibrated {
+	if !ok {
 		if factor := promptCorrectionFactor(a.requestProviderName()); factor > 1 {
 			total = int(math.Ceil(float64(total) * factor))
 		}

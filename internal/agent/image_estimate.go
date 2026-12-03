@@ -66,19 +66,33 @@ const (
 // （output_budget.go imageEstimateTokensOf）三处共用。判据不再维护独立的
 // base64÷4 上界：有 provider 实账按实账判（任务 1183 锚），无实账时判据与
 // 显示同族（1025 分辨率计价），右栏读数与自愈判定不再打架。
+//
+// tl1955：先按 provider.ClassifyImage 分流，与三大 vision 序列化器
+// （openai/anthropic/responses）保持单一真相源：只有真实图片引用
+// （ImageDataURL / ImageHTTPURL / ImageFileID）才进入分辨率或 2048 兜底计价；
+// Diet strip_images 写下的纯文本占位串（如 "[image: embedded payload stripped, ...]"）
+// 及其他非图片占位符均归类为 ImageNone——provider 在 wire 上直接跳过它们，
+// 图片 token 增量为 0，不再误吃 2048 tokens/张空气费。
 func imageEstimateTokens(imageRef string) int {
-	_, payload, ok := provider.ParseImageDataURL(imageRef)
-	if !ok {
+	switch provider.ClassifyImage(imageRef) {
+	case provider.ImageDataURL:
+		_, payload, ok := provider.ParseImageDataURL(imageRef)
+		if !ok {
+			return imageEstimateFallbackTokens
+		}
+		w, h, ok := sniffEncodedImageDimensions(payload)
+		if !ok {
+			return imageEstimateFallbackTokens
+		}
+		w, h = imageEstimateScaledDims(w, h)
+		tokens := (w*h + imageEstimateAreaDivisor - 1) / imageEstimateAreaDivisor
+		tokens = (tokens*(100+imageEstimateUpliftPct) + 99) / 100
+		return max(tokens, imageEstimateTokenFloor)
+	case provider.ImageHTTPURL, provider.ImageFileID:
 		return imageEstimateFallbackTokens
+	default:
+		return 0
 	}
-	w, h, ok := sniffEncodedImageDimensions(payload)
-	if !ok {
-		return imageEstimateFallbackTokens
-	}
-	w, h = imageEstimateScaledDims(w, h)
-	tokens := (w*h + imageEstimateAreaDivisor - 1) / imageEstimateAreaDivisor
-	tokens = (tokens*(100+imageEstimateUpliftPct) + 99) / 100
-	return max(tokens, imageEstimateTokenFloor)
 }
 
 // videoEstimateTokens（tl1882，B-4）：视频 payload 的字节启发式计价——与

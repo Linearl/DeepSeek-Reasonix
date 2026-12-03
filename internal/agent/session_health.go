@@ -3,6 +3,7 @@ package agent
 import (
 	"context"
 	"fmt"
+	"strings"
 	"time"
 
 	"reasonix/internal/provider"
@@ -237,22 +238,23 @@ func healthProjectionCriterionTokensWithEstimate(estimatedTokens int, opts Healt
 // 1010 的教训仍然有效：图片不得计零——分辨率计价下每个可读图片仍有
 // floor 256、不可读图片有封顶 2048，超窗不会因图片"失明"而漏判；误判方向
 // 由实账段兜住（有 provider 实账时估算器不再参与判定）。
+//
+// tl1955：此前文本部分错用内部字符普查 estimateMessagesTokens（1 rune = 1 token，
+// 英文/代码虚高 2.65×~4×），与对比模型窗口的真实 token 口径失配，导致无
+// ContextBaseline 时 355K 真实 tokens 被虚高算成 939K 并误触发重启 Diet。
+// 现直接复用 coldShapeTokens(requestCalibrationShapeOf(...))：UTF-8 字节 ×
+// fallbackTokPerChar(0.25)（英文 ~0.25 tok/B，中文 3B×0.25=0.75 tok/汉字）+
+// imageEstimateTokensOf（真图按分辨率/2048 兜底，已剥离占位图按 0 计价，视频
+// 同族计价），与 Agent.estimatedPromptTokens 冷态完全同源。
 func estimateProjectionTokens(msgs []provider.Message) int {
-	tokens := estimateMessagesTokens(msgs)
-	for _, m := range msgs {
-		if m.LocalOnly {
-			continue
-		}
-		for _, img := range m.Images {
-			tokens += imageEstimateTokens(img)
-		}
-	}
-	return tokens
+	return coldShapeTokens(requestCalibrationShapeOf(provider.Request{Messages: msgs}))
 }
 
 // projectionImageBytes reports how many wire bytes the transcript's embedded
-// images occupy — the number that decides whether stripping images alone can
-// bring the projection back under the window.
+// data-URL images occupy — the number that decides whether stripping images
+// alone can bring the projection back under the window. Already-stripped
+// placeholders carry no embedded payload and are excluded so Diet does not
+// report a no-op strip_images action.
 func projectionImageBytes(msgs []provider.Message) int {
 	n := 0
 	for _, m := range msgs {
@@ -260,7 +262,9 @@ func projectionImageBytes(msgs []provider.Message) int {
 			continue
 		}
 		for _, img := range m.Images {
-			n += len(img)
+			if strings.HasPrefix(img, "data:") {
+				n += len(img)
+			}
 		}
 	}
 	return n
