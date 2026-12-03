@@ -10,6 +10,27 @@
  *  3. 用户手势一滚立即取消动画并钉住当前位置（interrupt，不拽用户）；
  *  4. `prefers-reduced-motion: reduce` 退化为瞬间定位。
  *
+ * tl 1984 — 门 2 的活性补丁（停跟复发件，desktop.log 20261203 实锤）：
+ * 门 2 原样假设「未结动画总会送达或被手势打断」。流式输出的 DOM 变更
+ * （WebView2/Chromium 会在布局变化时中止进行中的程序化 smooth scroll，
+ * 上游 crbug 434495 族）与窗口遮挡节流都会**静默取消**原生动画——无异常、
+ * 无事件、JS 侧 `target` 原封不动。此后门 2 把每一次 tail 写入压成 no-op，
+ * 视口停在原地而 floor 每 chunk 上移，gap 无界拉大（用户可见=「回弹到某条
+ * 历史用户消息附近，落点不固定」），直到用户手动滚动或点滚底按钮才恢复。
+ * 自愈腿（`reconcile`，noteScroll/follow 入口统一走）：
+ *  2c. 死动画看门狗（stale-cleared）：目标未结且视口在活性窗口内（600ms，
+ *      原生平滑动画首个位移远早于此）零位移——引擎已静默取消动画，释放门，
+ *      下一次 follow 请求重发新动画。位移即续期：活动画的在途位移不断刷新
+ *      时钟，看门狗只对真死动画出手。
+ *
+ * 曾试过「floor 长过未结目标即重发新动画」（2b 过期目标重靶），被 tl1165
+ * 门 2 回归否决（burst/高频 delta 4 断言红）：逐 chunk 重发正是 DSH 门 2 要
+ * 防的「连续高频 smooth 请求互相打断（比瞬移还卡）」。纯看门狗已覆盖现场
+ * （desktop.log 两条实锤的 chunk 间隔为秒级/分钟级，每次尾写都会先于用户
+ * 可感知地自愈），门 2 的无抽搐语义逐字节保留。
+ * 健康路径逐字节不变：送达照旧结算（2 的原语义）、在途照旧跳过新目标
+ * （门 2 原语义，见 2c 的位移豁免）、手势打断照旧让位（3）。
+ *
  * 开关关闭时消费方根本不调用本类（既有瞬移语句原样保留，逐字节一致）。
  */
 
@@ -20,6 +41,13 @@ export const SMOOTH_FOLLOW_NEAR_BOTTOM_PX = 4;
 /** A scroll this close to the outstanding target settles the animation. */
 export const SMOOTH_FOLLOW_SETTLE_PX = 4;
 
+/** tl1984: a native programmatic smooth scroll shows its first movement well
+ * inside this window; an outstanding target with zero viewport movement across
+ * it means the engine canceled/suspended the animation without any JS-visible
+ * signal. Generous enough for congested frames (a live animation's progress is
+ * compositor-applied and visible at the next JS observation anyway). */
+export const SMOOTH_FOLLOW_LIVENESS_MS = 600;
+
 export type SmoothFollowTraceEvent = {
   action:
     | "smooth-start"
@@ -27,7 +55,8 @@ export type SmoothFollowTraceEvent = {
     | "skipped-animating"
     | "near-bottom-instant"
     | "reduced-motion-instant"
-    | "interrupted";
+    | "interrupted"
+    | "stale-cleared";
   scrollTop: number;
   scrollHeight: number;
   clientHeight: number;
@@ -35,12 +64,26 @@ export type SmoothFollowTraceEvent = {
   target: number | null;
 };
 
+function defaultNow(): number {
+  return typeof performance !== "undefined" && typeof performance.now === "function"
+    ? performance.now()
+    : Date.now();
+}
+
 export class SmoothTailFollower {
   private target: number | null = null;
+  private readonly now: () => number;
   private readonly onTrace?: (event: SmoothFollowTraceEvent) => void;
+  // tl1984: liveness bookkeeping for the outstanding target — the scrollTop
+  // observed at issue and the last observation where the viewport had moved.
+  // A target that produces no movement across the liveness window is a dead
+  // animation (see the header note).
+  private lastSeenTop = 0;
+  private lastMovedAt = 0;
 
-  constructor(options: { onTrace?: (event: SmoothFollowTraceEvent) => void } = {}) {
+  constructor(options: { onTrace?: (event: SmoothFollowTraceEvent) => void; now?: () => number } = {}) {
     this.onTrace = options.onTrace;
+    this.now = options.now ?? defaultNow;
   }
 
   /** Whether a native smooth follow animation has an outstanding target. */
@@ -62,14 +105,28 @@ export class SmoothTailFollower {
     return Math.max(0, element.scrollHeight - element.clientHeight);
   }
 
-  /** Scroll events during native motion: a delivery at (or past) the target
-   * settles it so the next follow request may issue a fresh goal. Reader
-   * gestures never come through here — gesture entries call interrupt first. */
-  noteScroll(element: HTMLElement): void {
+  /** tl1984: arm the liveness bookkeeping for a freshly issued target. */
+  private armTarget(target: number, top: number): void {
+    this.target = target;
+    const now = this.now();
+    this.lastSeenTop = top;
+    this.lastMovedAt = now;
+  }
+
+  /** tl1984: reconcile the outstanding target against reality before any gate
+   * consult (delivery settle → movement tracking → stale-goal retarget →
+   * dead-animation release). Runs at every noteScroll/follow entry so both
+   * consumers (transcript writer, reasoning pane) self-heal without wiring
+   * changes. Never runs for a reader: every gesture entry clears the target
+   * via interrupt() before reader motion exists (tl 1165 invariant). */
+  private reconcile(element: HTMLElement): void {
     const target = this.target;
     if (target === null) return;
+    const now = this.now();
     const top = element.scrollTop;
     const floor = SmoothTailFollower.floorOf(element);
+    // Delivery (tl 1165 semantics, byte-identical): the viewport reached the
+    // goal — the gate frees for the next follow request.
     if (top >= Math.min(target, floor) - SMOOTH_FOLLOW_SETTLE_PX) {
       this.target = null;
       this.onTrace?.({
@@ -80,7 +137,41 @@ export class SmoothTailFollower {
         floor,
         target,
       });
+      return;
     }
+    // Track movement toward the goal (any movement = the animation is alive).
+    if (Math.abs(top - this.lastSeenTop) > 0.5) {
+      this.lastSeenTop = top;
+      this.lastMovedAt = now;
+    }
+    // 2c — dead animation: the engine canceled/suspended the native motion
+    // without any JS-visible signal and the viewport has not moved toward the
+    // goal within the liveness window. Release the gate so the next follow
+    // request issues a fresh animation. A stale goal whose floor has grown
+    // past it deliberately stays deferred until this window (tl 1165 guard 2:
+    // per-chunk re-issue is the churn the gate exists to prevent) — under
+    // streaming the follow requests keep arriving, so the release lands at
+    // the next write after the window.
+    if (now - this.lastMovedAt > SMOOTH_FOLLOW_LIVENESS_MS) {
+      this.target = null;
+      this.onTrace?.({
+        action: "stale-cleared",
+        scrollTop: top,
+        scrollHeight: element.scrollHeight,
+        clientHeight: element.clientHeight,
+        floor,
+        target,
+      });
+    }
+  }
+
+  /** Scroll events during native motion: a delivery at (or past) the target
+   * settles it so the next follow request may issue a fresh goal. Reader
+   * gestures never come through here — gesture entries call interrupt first.
+   * tl1984: also reconciles a stale/dead outstanding target (see the class
+   * header) — the writer's per-write lazy consult rides this same entry. */
+  noteScroll(element: HTMLElement): void {
+    this.reconcile(element);
   }
 
   /** Cancel native motion before a reader gesture, pinning the current
@@ -110,8 +201,12 @@ export class SmoothTailFollower {
 
   /** Follow the measured tail (DSH toBottom semantics): immediate when
    * already near the floor or under reduced motion, smooth otherwise, and
-   * skipped entirely while an earlier smooth target is still outstanding. */
+   * skipped entirely while an earlier smooth target is still outstanding.
+   * tl1984: the outstanding target is reconciled first — a delivered target
+   * settles (as before), a stale/dead one retargets or releases the gate so
+   * the skip below only fires for a genuinely in-flight animation. */
   follow(element: HTMLElement): void {
+    this.reconcile(element);
     const floor = SmoothTailFollower.floorOf(element);
     const top = element.scrollTop;
     if (top >= floor || (!this.animating && floor - top <= SMOOTH_FOLLOW_NEAR_BOTTOM_PX)) {
@@ -149,7 +244,7 @@ export class SmoothTailFollower {
       });
       return;
     }
-    this.target = floor;
+    this.armTarget(floor, top);
     element.scrollTo({ top: floor, behavior: "smooth" });
     this.onTrace?.({
       action: "smooth-start",
