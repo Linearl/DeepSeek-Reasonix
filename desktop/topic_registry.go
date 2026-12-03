@@ -453,7 +453,7 @@ func reorderTopicOrder(scope, workspaceRoot string, orderedTopicIDs []string) er
 		}
 		i := projectIndexByRoot(f.Projects, workspaceRoot)
 		if i < 0 {
-			return false, fmt.Errorf("project %q not found", workspaceRoot)
+			return false, unregisteredProjectError(workspaceRoot)
 		}
 		next, orderErr := completeTopicOrder(orderedTopicIDs, f.Projects[i].Topics)
 		if orderErr != nil {

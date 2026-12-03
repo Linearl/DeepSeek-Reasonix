@@ -749,6 +749,10 @@ type Messages struct {
 	SentinelDisabledRulesRestored    string
 	SentinelDisabledRulesRestoredFmt string // %s = restored rule ids, comma-joined
 
+	// tl1948: project/topic grouping errors (human-readable, no raw storage dir paths).
+	ProjectNotRegisteredFmt    string // %s = project slug or display name
+	TopicGroupingUnresolvedFmt string // %s = topic id
+
 	// usage / help
 	UsageBody string // full multi-line help text
 }

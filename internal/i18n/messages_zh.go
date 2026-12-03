@@ -715,4 +715,8 @@ var Chinese = Messages{
 	// tl1472 目标对象化（双通道创建 + activation）
 	GoalCreatedFmt: "目标已创建（模型自立）→ %s",
 	GoalDisarmed:   "目标已解除自动续跑：有新消息进入，自动续跑暂停（目标保持 active，用 /goal resume 重新开启）",
+
+	// tl1948：项目/话题分组报错
+	ProjectNotRegisteredFmt:    "该项目未注册：%s",
+	TopicGroupingUnresolvedFmt: "无法确定会话 %s 的分组归属（缺少有效 scope 且未匹配到已注册项目）",
 }

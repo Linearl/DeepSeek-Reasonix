@@ -9,6 +9,8 @@ import (
 	"sync"
 	"time"
 
+	"reasonix/internal/config"
+	"reasonix/internal/i18n"
 	"reasonix/internal/textutil"
 )
 
@@ -213,7 +215,7 @@ func SaveSessionGroups(scope, workspaceRoot string, expectedRevision uint64, gro
 		if scope == "project" {
 			i := ProjectIndexByRoot(f.Projects, workspaceRoot)
 			if i < 0 {
-				return false, fmt.Errorf("project %q not found", workspaceRoot)
+				return false, unregisteredProjectError(workspaceRoot)
 			}
 			project = &f.Projects[i]
 			currentGroups, currentRevision = project.Groups, project.GroupsRevision
@@ -239,6 +241,39 @@ func SaveSessionGroups(scope, workspaceRoot string, expectedRevision uint64, gro
 		return Snapshot{Groups: []Group{}}, err
 	}
 	return result, nil
+}
+
+// unregisteredProjectError formats a localized, human-readable error without
+// exposing raw internal storage paths such as <state>/projects (tl1948).
+func unregisteredProjectError(workspaceRoot string) error {
+	return fmt.Errorf(i18n.M.ProjectNotRegisteredFmt, projectDisplayRef(workspaceRoot))
+}
+
+func projectDisplayRef(workspaceRoot string) string {
+	clean := NormalizeProjectRoot(workspaceRoot)
+	if clean == "" {
+		clean = strings.TrimSpace(workspaceRoot)
+	}
+	if clean == "" {
+		return "unknown"
+	}
+	if base := NormalizeProjectRoot(config.MemoryUserDir()); base != "" {
+		projectsDir := NormalizeProjectRoot(filepath.Join(base, "projects"))
+		if strings.EqualFold(clean, projectsDir) {
+			return "projects"
+		}
+		prefix := strings.ToLower(projectsDir) + string(filepath.Separator)
+		if strings.HasPrefix(strings.ToLower(clean), prefix) {
+			rel := clean[len(projectsDir)+1:]
+			if slug, _, _ := strings.Cut(rel, string(filepath.Separator)); strings.TrimSpace(slug) != "" {
+				return slug
+			}
+		}
+	}
+	if name := strings.TrimSpace(filepath.Base(clean)); name != "" && name != "." && name != string(filepath.Separator) {
+		return name
+	}
+	return clean
 }
 
 // mutateSessionGroups applies one semantic change through the CAS loop: read

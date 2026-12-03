@@ -328,7 +328,12 @@ type MetaInfo struct {
 	// the meta sidecar (task 508). It rides the same sidecar read as every
 	// field above — no second file access — and 0 means unknown, never empty.
 	Turns int
-	OK    bool
+	// Scope and WorkspaceRoot carry the session's own sidecar attribution
+	// (tl1948) so cross-project directory sweeps can recover the real project
+	// root without mis-deriving the shared <state>/projects parent directory.
+	Scope         string
+	WorkspaceRoot string
+	OK            bool
 }
 
 // ScanDir walks one sessions directory for BranchMeta contact fields.
@@ -376,13 +381,18 @@ func ScanDirMeta(dir, workspaceRoot string, loadMeta func(sessionPath string) Me
 		if stat, err := os.Stat(path); err == nil {
 			updated = stat.ModTime().UnixMilli()
 		}
+		ws := strings.TrimSpace(info.WorkspaceRoot)
+		if ws == "" {
+			ws = workspaceRoot
+		}
 		out = append(out, Identity{
 			ContactID:      info.ContactID,
 			Purpose:        info.Purpose,
 			SessionPath:    path,
 			TopicID:        info.TopicID,
 			Title:          info.Title,
-			Workspace:      workspaceRoot,
+			Scope:          strings.TrimSpace(info.Scope),
+			Workspace:      ws,
 			IdentityType:   info.IdentityType,
 			IdentityDomain: info.IdentityDomain,
 			Duties:         info.Duties,

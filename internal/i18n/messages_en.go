@@ -713,4 +713,8 @@ Configuration:
 	// tl1472 目标对象化（双通道创建 + activation）
 	GoalCreatedFmt: "goal created (by the model) → %s",
 	GoalDisarmed:   "goal disarmed: a new message paused auto-continue — the goal stays active (/goal resume re-arms it)",
+
+	// tl1948: project/topic grouping errors
+	ProjectNotRegisteredFmt:    "project is not registered: %s",
+	TopicGroupingUnresolvedFmt: "cannot determine a group scope for topic %s (no valid scope or registered project)",
 }

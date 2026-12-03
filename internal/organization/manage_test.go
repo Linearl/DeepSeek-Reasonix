@@ -1,9 +1,12 @@
 package organization
 
 import (
+	"fmt"
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"reasonix/internal/i18n"
 )
 
 // seedHome points the store at a fresh temp dir for one test.
@@ -316,5 +319,35 @@ func TestFileTopicMovesBetweenGroups(t *testing.T) {
 	}
 	if !created {
 		t.Fatal("on-demand group not created")
+	}
+}
+
+// tl1948: SaveSessionGroups returns a localized, human-readable error naming
+// the project slug/folder rather than a raw path "project ... not found".
+func TestSaveSessionGroupsUnregisteredProjectLocalizedError(t *testing.T) {
+	home := seedHome(t)
+	prevLang := i18n.CurrentLanguage()
+	t.Cleanup(func() { i18n.DetectLanguage(prevLang) })
+
+	unreg := filepath.Join(home, "external", "demo-repo")
+	for _, tc := range []struct {
+		lang string
+		tmpl string
+	}{
+		{"en", i18n.English.ProjectNotRegisteredFmt},
+		{"zh", i18n.Chinese.ProjectNotRegisteredFmt},
+		{"zh-TW", i18n.ChineseTraditional.ProjectNotRegisteredFmt},
+	} {
+		t.Run(tc.lang, func(t *testing.T) {
+			i18n.DetectLanguage(tc.lang)
+			_, err := SaveSessionGroups("project", unreg, 0, []Group{{ID: "g1", Title: "Team"}})
+			if err == nil {
+				t.Fatal("expected error for unregistered project")
+			}
+			want := fmt.Sprintf(tc.tmpl, "demo-repo")
+			if err.Error() != want {
+				t.Fatalf("error (%s) = %q, want %q", tc.lang, err.Error(), want)
+			}
+		})
 	}
 }

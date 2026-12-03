@@ -708,4 +708,8 @@ var ChineseTraditional = Messages{
 	// tl1472 目標物件化（雙通道建立 + activation）
 	GoalCreatedFmt: "目標已建立（模型自立）→ %s",
 	GoalDisarmed:   "目標已解除自動續跑：有新訊息進入，自動續跑暫停（目標保持 active，用 /goal resume 重新開啟）",
+
+	// tl1948：專案/話題分組報錯
+	ProjectNotRegisteredFmt:    "該專案未註冊：%s",
+	TopicGroupingUnresolvedFmt: "無法確定會話 %s 的分組歸屬（缺少有效 scope 且未比對到已註冊專案）",
 }
