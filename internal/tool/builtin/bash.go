@@ -314,7 +314,7 @@ func (b bash) ExecuteDetailed(ctx context.Context, args json.RawMessage) (tool.D
 		}, nil
 	}
 
-	out, runEx, err := b.runForegroundDetailed(ctx, p, sh, argv, wrapped, cmdEnv)
+	out, runEx, err := b.runForegroundLifecycle(ctx, p, sh, argv, wrapped, cmdEnv)
 	mergeRunInto(ex, runEx)
 	ex.DurationMs = time.Since(start).Milliseconds()
 	return tool.DetailedResult{
@@ -507,17 +507,26 @@ func bashSandboxEscapeSessionAllowed(ctx context.Context, command string, args j
 // runForegroundDetailed uses the shared shellrun collector so model bash and
 // user !command share exit-code / phase / output-tail classification.
 func (b bash) runForegroundDetailed(ctx context.Context, p bashParams, sh sandbox.Shell, argv []string, wrapped bool, cmdEnv []string) (string, *tool.ShellExecution, error) {
-	ex := shellrun.DescriptorFromShell(sh)
+	res := b.foregroundRun(ctx, p, sh, argv, wrapped, cmdEnv, b.effectiveForegroundTimeout(p.Timeout))
+	return postProcessForeground(ctx, p, sh, res)
+}
+
+// foregroundRun launches one foreground shell process and blocks until it
+// exits, collecting combined output. timeout is the tool-local cap in the
+// caller's context (0 = none); runForegroundDetailed passes the effective cap,
+// while the timeout-migration path passes 0 under a detached context and owns
+// the budget itself.
+func (b bash) foregroundRun(ctx context.Context, p bashParams, sh sandbox.Shell, argv []string, wrapped bool, cmdEnv []string, timeout time.Duration) shellrun.Result {
 	var progress func(string)
 	if emit, ok := tool.ProgressFrom(ctx); ok {
 		progress = emit
 	}
 	track := shouldTrackShellProcess(wrapped, sh, p.Command, p.PreserveBackgroundProcesses)
-	res := shellrun.RunForeground(ctx, shellrun.Request{
+	return shellrun.RunForeground(ctx, shellrun.Request{
 		Argv:              argv,
 		Dir:               b.workDir,
 		Env:               cmdEnv,
-		Timeout:           b.effectiveForegroundTimeout(p.Timeout),
+		Timeout:           timeout,
 		WaitDelay:         bashWaitDelay,
 		CommandPreview:    commandPreview(p.Command),
 		ShellKind:         sh.Kind.String(),
@@ -527,6 +536,12 @@ func (b bash) runForegroundDetailed(ctx context.Context, p bashParams, sh sandbo
 		PreserveWaitDelay: p.PreserveBackgroundProcesses,
 		Progress:          progress,
 	})
+}
+
+// postProcessForeground reaps lingering process-group members, classifies the
+// result into execution metadata, and appends the timeout escape-hatch hint.
+func postProcessForeground(ctx context.Context, p bashParams, sh sandbox.Shell, res shellrun.Result) (string, *tool.ShellExecution, error) {
+	ex := shellrun.DescriptorFromShell(sh)
 	// A foreground command that spawned a lingering child (e.g. `bazel run`'s
 	// server) leaves it in the process group; Wait only reaped the shell leader.
 	// Kill the group so those don't accumulate into an OOM (#3702). On cancel/
