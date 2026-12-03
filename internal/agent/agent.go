@@ -807,7 +807,8 @@ type Agent struct {
 	// Context management keeps the canonical transcript immutable and installs
 	// at most one provider-visible checkpoint each time compactRatio is crossed.
 	keepPolicy             KeepPolicy
-	strictAlternatingRoles bool // coalesce adjacent user turns on provider request copies
+	strictAlternatingRoles bool   // coalesce adjacent user turns on provider request copies
+	cacheSessionIdentity   string // optional stable cache-session routing header when SessionPath is empty (tl1950)
 	// activeTurnCreatedAt identifies the real/synthetic user message that began
 	// the currently running turn. Compaction may rewrite older history while a
 	// tool loop is active, but it must keep this message and everything after it
@@ -1758,8 +1759,9 @@ type Options struct {
 	RecentKeep             int
 	ArchiveDir             string
 	KeepPolicy             KeepPolicy
-	SessionPath            string // projection sidecar path; empty = memory only
-	WorkspaceID            string // prompt-cache lineage component
+	SessionPath          string // projection sidecar path; empty = memory only
+	CacheSessionIdentity string // optional stable cache routing identity when SessionPath is empty (e.g. "subagent:" + ref); never activates .context.json
+	WorkspaceID          string // prompt-cache lineage component
 	StrictAlternatingRoles bool   // merge adjacent user turns for strict providers at request time
 
 	// Hooks fires PreToolUse / PostToolUse shell hooks around tool calls. nil
@@ -2156,6 +2158,7 @@ func New(prov provider.Provider, tools *tool.Registry, session *Session, opts Op
 		capabilityAudit:        opts.CapabilityAudit,
 		keepPolicy:             opts.KeepPolicy,
 		strictAlternatingRoles: opts.StrictAlternatingRoles,
+		cacheSessionIdentity:   strings.TrimSpace(opts.CacheSessionIdentity),
 	}
 	a.sess.output.outputBudget = outputBudgetOf(prov)
 	// tl1651 打点 c: covered-prefix rewrite attribution. Install BEFORE the

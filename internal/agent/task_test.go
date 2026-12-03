@@ -425,8 +425,8 @@ func TestReadOnlyTaskToolRunsEphemerallyWithReadOnlyRegistry(t *testing.T) {
 	if !strings.Contains(out, "read-only findings") {
 		t.Fatalf("output = %q, want final answer", out)
 	}
-	if strings.Contains(out, "Subagent reference") {
-		t.Fatalf("read_only_task should not persist transcript refs: %q", out)
+	if !strings.Contains(out, "Subagent reference: sa_") {
+		t.Fatalf("read_only_task under persisted parent should persist transcript ref (tl1950): %q", out)
 	}
 	if sys := sub.lastReq.Messages[0]; sys.Role != provider.RoleSystem || sys.Content != DefaultReadOnlyTaskSystemPrompt {
 		t.Fatalf("read_only_task system prompt = %+v, want read-only prompt", sys)

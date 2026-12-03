@@ -651,17 +651,13 @@ func (r *ReadOnlyTaskTool) Execute(ctx context.Context, args json.RawMessage) (s
 		return "", err
 	}
 	spec.Worker.SystemPrompt = DefaultReadOnlyTaskSystemPrompt
-	// tl1435(附): the ephemeral default IS the interactive read_only_task
-	// contract — but a dispatch that happens outside any turn (workflow confirm
-	// nodes are the live case) produces no session-transcript card, so an
-	// ephemeral run there is invisible everywhere: no sidecar meta, no
-	// transcript, no ref, and the right-dock panel's ended section (fed by
-	// ListSubagentsByParent) never sees the child scan/triage rows show. The
-	// dispatcher knows this shape and marks the ctx
-	// (WithSubagentTranscriptPersistence); honoring it only drops the ephemeral
-	// override — the read-only tool grant is untouched, and the interactive
-	// path (no marker) stays byte-for-byte ephemeral.
-	spec.Context.Ephemeral = !SubagentTranscriptPersistenceRequested(ctx)
+	// tl1950: persist read-only research sub-agent transcripts whenever a
+	// persisted parent session (and transcript store) is active so the child
+	// receives a sa_... ref and can be woken/reused via send_message instead of
+	// re-spawning from scratch. Headless runs without a parent session stay
+	// ephemeral; the strictly read-only tool boundary is untouched.
+	hasPersistedParent := strings.TrimSpace(ParentSession(ctx)) != "" && r.task.transcripts != nil
+	spec.Context.Ephemeral = !hasPersistedParent && !SubagentTranscriptPersistenceRequested(ctx)
 	return r.task.RunProfileSpec(ctx, spec)
 }
 
@@ -964,9 +960,9 @@ func (t *TaskTool) RunProfileSpec(ctx context.Context, spec ProfileExecSpec) (re
 			prompt = block + "\n\n" + prompt
 		}
 		if spec.Grant.ReadOnly {
-			return t.runReadOnlySubSession(runCtx, prompt, subReg, sink, maxSteps, prov, pricing, ctxWin, run.Session, childDepth, recoveryTaskID, usageModelRef, mutationObserver, mailbox)
+			return t.runReadOnlySubSession(runCtx, prompt, subReg, sink, maxSteps, prov, pricing, ctxWin, run.Session, childDepth, recoveryTaskID, run.Ref, usageModelRef, mutationObserver, mailbox)
 		}
-		return t.runSubSession(WithSubagentWriteClaim(runCtx, spec.Grant.WritePaths), prompt, subReg, sink, maxSteps, prov, pricing, ctxWin, run.Session, childDepth, recoveryTaskID, usageModelRef, mutationObserver, childWriteRoots, mailbox)
+		return t.runSubSession(WithSubagentWriteClaim(runCtx, spec.Grant.WritePaths), prompt, subReg, sink, maxSteps, prov, pricing, ctxWin, run.Session, childDepth, recoveryTaskID, run.Ref, usageModelRef, mutationObserver, childWriteRoots, mailbox)
 	}
 
 	if spec.Sched.RunInBackground {
@@ -1402,10 +1398,13 @@ func (t *TaskTool) resolveSubSessionRuntime(modelRef, effort string) (provider.P
 	return prov, pricing, ctxWin, nil
 }
 
-func (t *TaskTool) runSubSession(ctx context.Context, prompt string, subReg *tool.Registry, sink event.Sink, maxSteps int, prov provider.Provider, pricing *provider.Pricing, ctxWin int, sess *Session, childDepth int, recoveryTaskID, modelRef string, mutationObserver *checkpoint.MutationObserver, writeRoots *sandbox.WritableRootSet, mailbox *subagentmailbox.Mailbox) (string, error) {
+func (t *TaskTool) runSubSession(ctx context.Context, prompt string, subReg *tool.Registry, sink event.Sink, maxSteps int, prov provider.Provider, pricing *provider.Pricing, ctxWin int, sess *Session, childDepth int, recoveryTaskID, subagentRef, modelRef string, mutationObserver *checkpoint.MutationObserver, writeRoots *sandbox.WritableRootSet, mailbox *subagentmailbox.Mailbox) (string, error) {
 	opts := t.subagentOptions(ctx, maxSteps, pricing, ctxWin, childDepth, recoveryTaskID, mutationObserver)
 	if writeRoots != nil {
 		opts.WriteRoots = writeRoots
+	}
+	if ref := strings.TrimSpace(subagentRef); ref != "" {
+		opts.CacheSessionIdentity = "subagent:" + ref
 	}
 	opts.SubagentMailbox = mailbox
 	opts.ModelRef = modelRef
@@ -1420,8 +1419,11 @@ func (t *TaskTool) runSubSession(ctx context.Context, prompt string, subReg *too
 	return RunSubAgentWithSession(ctx, prov, subReg, sess, prompt, opts, sink)
 }
 
-func (t *TaskTool) runReadOnlySubSession(ctx context.Context, prompt string, subReg *tool.Registry, sink event.Sink, maxSteps int, prov provider.Provider, pricing *provider.Pricing, ctxWin int, sess *Session, childDepth int, recoveryTaskID, modelRef string, mutationObserver *checkpoint.MutationObserver, mailbox *subagentmailbox.Mailbox) (string, error) {
+func (t *TaskTool) runReadOnlySubSession(ctx context.Context, prompt string, subReg *tool.Registry, sink event.Sink, maxSteps int, prov provider.Provider, pricing *provider.Pricing, ctxWin int, sess *Session, childDepth int, recoveryTaskID, subagentRef, modelRef string, mutationObserver *checkpoint.MutationObserver, mailbox *subagentmailbox.Mailbox) (string, error) {
 	opts := t.subagentOptions(ctx, maxSteps, pricing, ctxWin, childDepth, recoveryTaskID, mutationObserver)
+	if ref := strings.TrimSpace(subagentRef); ref != "" {
+		opts.CacheSessionIdentity = "subagent:" + ref
+	}
 	opts.SubagentMailbox = mailbox
 	opts.ModelRef = modelRef
 	// Capture the pristine task before host framing is prepended: delivery
