@@ -53,6 +53,7 @@ export function SubagentReplaySurface({
   onReadSubagent,
   onClose,
   liveProgress,
+  refreshSignal,
 }: {
   target: SubagentReplayTarget;
   onReadSubagent?: (sessionPath: string, ref: string) => Promise<HistoryMessage[]>;
@@ -60,6 +61,11 @@ export function SubagentReplaySurface({
   /** tl1928: real-time SubagentProgress from the active session transcript,
    *  streamed via Transcript's native `live` channel while the child runs. */
   liveProgress?: SubagentProgress;
+  /** tl1953: bump to force an immediate re-pull (the replay tab's composer
+   *  bumps it after a successful send so the injected user message lands in
+   *  the transcript without waiting for the next poll). Optional; absent
+   *  keeps the poll/once cadence byte-for-byte. */
+  refreshSignal?: number;
 }) {
   const t = useT();
   const [state, setState] = useState<ReplayState>(() =>
@@ -107,7 +113,7 @@ export function SubagentReplaySurface({
       cancelled = true;
       clearInterval(iv);
     };
-  }, [onReadSubagent, target.sessionPath, target.ref, target.running, attempt]);
+  }, [onReadSubagent, target.sessionPath, target.ref, target.running, attempt, refreshSignal]);
   const items = useMemo(() => historyMessagesToItems(state.messages, "subagent-replay").items, [state.messages]);
   const liveStream = useMemo(
     () => resolveSubagentLiveStream(items, liveProgress, target.running, "subagent-replay"),
