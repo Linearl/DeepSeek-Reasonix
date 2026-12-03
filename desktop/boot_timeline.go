@@ -8,6 +8,8 @@ import (
 	"strings"
 	"sync"
 	"time"
+
+	"reasonix/internal/iostate"
 )
 
 // 任务 824：boot 启动链分阶段打点取证（0930 报告《桌面启动状态恢复慢-根因调研》
@@ -56,6 +58,11 @@ type bootTimeline struct {
 	// 第一次有独立读数。
 	markNames []string
 	markMs    map[string]int64
+
+	// tl1977 steer②：前一运行的 IO 慢态聚合计数（canonical 超时 / 锁等待），
+	// emit 时从 iostate 状态文件消费（读后重置）注入；零值时 attrs 缺省不出现，
+	// 汇总行与基线逐字节一致。
+	prevIO iostate.Snapshot
 }
 
 // bootTimelineLeg is one P3/P4 controller build (a "leg"): the desktop-side
@@ -305,6 +312,12 @@ func renderP1Locked(obs *bootTimeline) string {
 // breakdown 追加落盘到 startup-metrics.log（cwd，best effort——文件写失败只
 // 留 debug 行，绝不影响 slog 输出与调用方）。
 func bootTimelineEmitSummary(trigger string) bool {
+	// tl1977 steer②: the previous run's IO slow-state aggregate is consumed
+	// (read + reset) OUTSIDE the collector lock — file IO never runs under
+	// obs.mu (the same discipline appendStartupMetricsFile follows). A second
+	// trigger arriving between the two sections loses only an already-deleted
+	// empty file; the first emit wins.
+	prevIO := iostate.ConsumePreviousRun()
 	obs := bootTimelineObs
 	obs.mu.Lock()
 	if obs.emitted {
@@ -312,13 +325,19 @@ func bootTimelineEmitSummary(trigger string) bool {
 		return false
 	}
 	obs.emitted = true
+	obs.prevIO = prevIO
 	line := renderStartupMetricsLineLocked(obs, trigger)
+	wallMs := time.Since(obs.startedAt).Milliseconds()
+	mainEnterMs := obs.markMs["main_enter"]
 	slog.Info("boot: summary", append([]any{"trigger", trigger}, bootSummaryAttrsLocked(obs)...)...)
 	obs.mu.Unlock()
 	// File IO stays outside the collector lock: a slow disk must not stall a
 	// concurrent note. appendStartupMetricsFile is best effort and never fails
 	// its caller.
 	appendStartupMetricsFile(startupMetricsPath(), line)
+	// tl1977 steer①: a slow boot gets one bounded environment diagnostics
+	// line, collected off the critical path (after the summary is out).
+	maybeEmitBootEnvDiagnostics(wallMs, mainEnterMs)
 	return true
 }
 
@@ -332,6 +351,17 @@ func bootSummaryAttrsLocked(obs *bootTimeline) []any {
 	attrs = append(attrs, "tabs", obs.tabs)
 	if summary := renderMarksLocked(obs); summary != "" {
 		attrs = append(attrs, "marks", summary)
+	}
+	// tl1977 steer②: the previous run's IO slow-state aggregate rides along
+	// with every summary — a boot after an IO-storm crash names the storm in
+	// the same line that names the slow wall clock. Absent (no attrs) when the
+	// previous run had no counted events, so quiet boots render byte-for-byte
+	// as before.
+	if obs.prevIO.CanonicalTimeouts > 0 || obs.prevIO.LockWaits > 0 {
+		attrs = append(attrs,
+			"prev_io_canonical_timeouts", obs.prevIO.CanonicalTimeouts,
+			"prev_io_lock_waits", obs.prevIO.LockWaits,
+			"prev_io_lock_wait_max_ms", obs.prevIO.LockWaitMaxMs)
 	}
 	if summary := renderP1Locked(obs); summary != "" {
 		attrs = append(attrs, "p1", summary)

@@ -5,12 +5,14 @@ import (
 	"fmt"
 	"io"
 	"os"
+	"path/filepath"
 	"runtime/debug"
 
 	"reasonix/internal/cli"
 	"reasonix/internal/config"
 	"reasonix/internal/crashreport"
 	"reasonix/internal/homemigrate"
+	"reasonix/internal/iostate"
 	"reasonix/internal/plugin"
 
 	// Blank imports wire compile-time built-ins into their registries.
@@ -73,6 +75,10 @@ func main() {
 	if code := applyHomePointerForCLI(os.Stderr); code != 0 {
 		os.Exit(code)
 	}
+	// tl1977 steer②: the IO slow-state sink persists under the applied home
+	// (canonical timeouts / save-path lock waits), so the desktop boot
+	// summary can attribute the previous run's storm.
+	iostate.SetStatePath(filepath.Join(config.MemoryUserDir(), "diagnostics", "io-slow-state.json"))
 	os.Exit(runWithCrashCapture(os.Args[1:], version))
 }
 
