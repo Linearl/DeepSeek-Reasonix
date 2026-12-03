@@ -91,11 +91,11 @@ func promoteStagingLeftoversByBase(dir string, bases []string) map[string][]stri
 	if err != nil {
 		return nil
 	}
+	// 目录侧车（inbox/checkpoint/jobs/reminders/image-pack）同样会进换位
+	// （20261203 现场的 collab.inbox 正是目录）——按名字配对，不按类型过滤。
 	names := make([]string, 0, len(entries))
 	for _, e := range entries {
-		if !e.IsDir() {
-			names = append(names, e.Name())
-		}
+		names = append(names, e.Name())
 	}
 	sort.Strings(names)
 	grouped := make(map[string][]string)

@@ -86,6 +86,54 @@ func Test1964ResumeRecognizesTaggedStagingLeftover(t *testing.T) {
 	}
 }
 
+func Test1964ResumeRecognizesTaggedDirectoryLeftover(t *testing.T) {
+	// 现场同款（20261203：collab.inbox 是目录）：换位清单含目录侧车，
+	// 目录的时间戳 staging 残留同样要被续跑认出归还主名、并照常换位。
+	dir := seedTL1390Promotion(t, t.TempDir(), true, true)
+	main := filepath.Join(dir, tl1390MainPath)
+	copyPath := filepath.Join(dir, tl1390CopyPath)
+	if err := os.Mkdir(store.SessionInboxDir(main), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	writeTL1390File(t, filepath.Join(store.SessionInboxDir(main), "queued.json"), "inbox-old")
+	if err := os.Mkdir(store.SessionInboxDir(copyPath), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	writeTL1390File(t, filepath.Join(store.SessionInboxDir(copyPath), "queued.json"), "inbox-new")
+	tagged := store.SessionInboxDir(main) + promoteStagingSuffix + "-20261203T132259"
+	if err := os.Rename(store.SessionInboxDir(main), tagged); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := PromoteRecoveryBranchToMain(copyPath, main); err != nil {
+		t.Fatalf("resume must recognize the tagged directory leftover: %v", err)
+	}
+	raw, err := os.ReadFile(filepath.Join(store.SessionInboxDir(main), "queued.json"))
+	if err != nil || string(raw) != "inbox-new" {
+		t.Fatalf("promoted main inbox must hold the copy bytes, err=%v raw=%q", err, string(raw))
+	}
+	if _, err := os.Lstat(store.SessionInboxDir(copyPath)); !os.IsNotExist(err) {
+		t.Fatalf("copy inbox must rename onto the main name, lstat err=%v", err)
+	}
+	// 目录侧车不进白名单归档（backupSessionFiles 只复制普通文件）：本轮换位
+	// 产生的 canonical staging 目录持有原始主字节且是唯一副本——按「白名单外
+	// 字节绝不删」纪律保持 inert 残留（os.Remove 对非空目录必败，WARN 即处置）。
+	// 时间戳变体不残留（被续跑归还主名、本轮 staging 只剩这一件）。
+	leftover := store.SessionInboxDir(main) + promoteStagingSuffix
+	if raw, err := os.ReadFile(filepath.Join(leftover, "queued.json")); err != nil || string(raw) != "inbox-old" {
+		t.Fatalf("canonical dir staging must remain as the inert keeper of unarchived bytes, err=%v raw=%q", err, string(raw))
+	}
+	assertNoTL1964TaggedStagingLeftovers(t, dir)
+	for _, gone := range []string{
+		store.SessionMeta(main) + promoteStagingSuffix,
+		store.SessionEventLog(main) + promoteStagingSuffix,
+		store.SessionTurnEventLog(main) + promoteStagingSuffix,
+	} {
+		if _, err := os.Lstat(gone); !os.IsNotExist(err) {
+			t.Fatalf("file sidecar staging must clean up, lstat %s err=%v", gone, err)
+		}
+	}
+}
+
 // 事故形态（20261203）：canonical staging 名被不带 share-delete 的句柄占住
 // （现场是 inbox 目录挪名被拒 + stale staging 清不掉同锁族），主名与副本名
 // 侧车都在。对照腿：canonical 名换位必败；升级腿：换时间戳目标名绕开占用，
