@@ -303,3 +303,103 @@ export function transcriptSelectionPointClientRect(point: TranscriptSelectionPoi
   const rects = Array.from(range.getClientRects()).filter((rect) => rect.width > 0 || rect.height > 0);
   return (point.affinity === "backward" ? rects[0] : rects[rects.length - 1]) ?? null;
 }
+
+export type SelectionClientRectLike = Pick<
+  DOMRectReadOnly,
+  "left" | "top" | "right" | "bottom" | "width" | "height"
+>;
+
+export type SelectionAnchorPoint = {
+  /** Preferred viewport x (trailing edge of the last selected line). */
+  left: number;
+  /** Preferred viewport y below the last selected line. */
+  top: number;
+  /** Top edge of the last selected line, used to flip cleanly above when near the bottom edge. */
+  flipAboveTop?: number;
+};
+
+export type SelectionRangeRectSource = {
+  getClientRects?: () => ArrayLike<SelectionClientRectLike>;
+  getBoundingClientRect?: () => SelectionClientRectLike;
+};
+
+export const SELECTION_ANCHOR_VERTICAL_GAP = 8;
+export const SELECTION_ANCHOR_FALLBACK: SelectionAnchorPoint = { left: 12, top: 12 };
+
+function isFiniteRect(rect: SelectionClientRectLike | null | undefined): rect is SelectionClientRectLike {
+  return rect != null
+    && Number.isFinite(rect.left)
+    && Number.isFinite(rect.top)
+    && Number.isFinite(rect.right)
+    && Number.isFinite(rect.bottom)
+    && Number.isFinite(rect.width)
+    && Number.isFinite(rect.height);
+}
+
+/**
+ * tl1949: Pick the trailing visual line rect of a DOM Range instead of the
+ * full Range bounding box. On multi-line selections, `getBoundingClientRect()`
+ * returns the widest ancestor/line right edge, throwing the floating selection
+ * toolbar and quick-action card far to the right of a short last line.
+ *
+ * Blink emits `Range.getClientRects()` in DOM pre-order: container block boxes
+ * precede their child text rects, and trailing newlines / `<br>` emit
+ * zero-width (`width === 0, height > 0`) slivers. Picking the last positive-area
+ * rect (`width > 0 && height > 0`) lands on the actual end of the last visible
+ * selected line, skipping trailing empty lines and full-width block wrappers.
+ * Falls back to the last non-degenerate rect (`width > 0 || height > 0`) and
+ * finally to `fallbackRect` (e.g. jsdom where `getClientRects()` is empty).
+ */
+export function pickSelectionRangeAnchorRect(
+  rects: ArrayLike<SelectionClientRectLike> | null | undefined,
+  fallbackRect?: SelectionClientRectLike | null,
+): SelectionClientRectLike | null {
+  if (rects && rects.length > 0) {
+    for (let i = rects.length - 1; i >= 0; i -= 1) {
+      const rect = rects[i];
+      if (isFiniteRect(rect) && rect.width > 0 && rect.height > 0) {
+        return rect;
+      }
+    }
+    for (let i = rects.length - 1; i >= 0; i -= 1) {
+      const rect = rects[i];
+      if (isFiniteRect(rect) && (rect.width > 0 || rect.height > 0)) {
+        return rect;
+      }
+    }
+  }
+  if (isFiniteRect(fallbackRect) && (fallbackRect.width > 0 || fallbackRect.height > 0)) {
+    return fallbackRect;
+  }
+  return null;
+}
+
+export function resolveSelectionRangeAnchorRect(
+  range: SelectionRangeRectSource | null | undefined,
+): SelectionClientRectLike | null {
+  if (!range) return null;
+  const clientRects = typeof range.getClientRects === "function" ? range.getClientRects() : null;
+  const fallbackRect = typeof range.getBoundingClientRect === "function" ? range.getBoundingClientRect() : null;
+  return pickSelectionRangeAnchorRect(clientRects, fallbackRect);
+}
+
+export function selectionAnchorFromRect(
+  rect: SelectionClientRectLike | null | undefined,
+  verticalGap = SELECTION_ANCHOR_VERTICAL_GAP,
+): SelectionAnchorPoint {
+  if (!isFiniteRect(rect) || (rect.width <= 0 && rect.height <= 0)) {
+    return SELECTION_ANCHOR_FALLBACK;
+  }
+  return {
+    left: rect.right,
+    top: rect.bottom + verticalGap,
+    flipAboveTop: rect.top,
+  };
+}
+
+export function resolveSelectionRangeAnchor(
+  range: SelectionRangeRectSource | null | undefined,
+  verticalGap = SELECTION_ANCHOR_VERTICAL_GAP,
+): SelectionAnchorPoint {
+  return selectionAnchorFromRect(resolveSelectionRangeAnchorRect(range), verticalGap);
+}
