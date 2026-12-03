@@ -45,6 +45,7 @@ import {
 } from "../lib/subagentLiveStream";
 import { subjectOf } from "../lib/tools";
 import { formatToolArgChars, toolCallArgsDetailText, toolCallArgsState, toolCallSummaryLine } from "../lib/toolCallSummary";
+import type { MainTurnToolExec } from "../lib/mainTurnTool";
 import type { HistoryMessage, JobOutputView, JobView } from "../lib/types";
 import {
   SUBAGENT_DIRECTORY_PAGE_SIZE,
@@ -633,6 +634,44 @@ function EndedRunGlyph({ state }: { state: WorkflowRunRowView["state"] }) {
   return <CircleAlert size={13} aria-hidden="true" className="subagents-panel__icon" />;
 }
 
+// tl1932: 主对话工具执行态行——Composer「正在执行 <工具>」同一口径的任务面板
+// 呈现（主对话卡在工具上时，面板不再读「暂无运行中」，两面各说各话收口）。
+// 数据源是 App 经 lib/mainTurnTool.mainTurnToolExecOf 投影下发的既有 turn
+// 工具卡状态（不新建观测面）；prop 缺席（空闲）= 行不渲染（空闲不占行，
+// 面板 byte-for-byte）。已耗时按 1s 墙钟折算（仅 startedAt 已知的行跳——
+// 历史水合卡无起点，不拿墙钟冒充）；行无点击行为、不展开详情
+// （non-goal：不做主对话历史工具列表）。
+const MainTurnToolRow = memo(function MainTurnToolRow({ tool }: { tool: MainTurnToolExec }) {
+  const t = useT();
+  const [now, setNow] = useState(() => Date.now());
+  const ticking = tool.startedAt !== undefined;
+  useEffect(() => {
+    if (!ticking) return;
+    const timer = window.setInterval(() => setNow(Date.now()), 1000);
+    return () => window.clearInterval(timer);
+  }, [ticking]);
+  const executingLabel = t("subagentPanel.mainTurnExecuting", { tool: tool.name });
+  const elapsedLabel = ticking
+    ? t("subagentPanel.mainTurnElapsed", {
+        n: formatDurationLabel(Math.max(0, Math.round((now - (tool.startedAt ?? now)) / 1000)), t),
+      })
+    : "";
+  return (
+    <li className="subagents-panel__row-wrap" data-main-turn-tool="true">
+      <div className="subagents-panel__row subagents-panel__row--main-turn" data-main-turn-tool-state="running">
+        <LoaderCircle size={13} aria-hidden="true" className="subagents-panel__spin" />
+        <span className="subagents-panel__sub-badge">{t("subagentPanel.mainTurnName")}</span>
+        <Tooltip label={executingLabel} wrap>
+          <span className="subagents-panel__row-title">{executingLabel}</span>
+        </Tooltip>
+        {elapsedLabel ? (
+          <span className="subagents-panel__row-status" data-main-turn-tool-elapsed="true">{elapsedLabel}</span>
+        ) : null}
+      </div>
+    </li>
+  );
+});
+
 /** tl1433: 任务面板「运行中」列表并入的工作流 run 行（运行中的工作流作为一
  *  种任务类型）。行本体 = 状态图标（旋转）+ 工作流名 + 元行（当前节点 ·
  *  已完成/总节点 · 时长）+ 状态徽章 + 跳出图标；点击经 onOpenWorkflowRun
@@ -1088,6 +1127,7 @@ export function SubagentsDockPanel({
   bashJobs,
   onJobOutput,
   liveProgressByKey,
+  mainTurnTool,
 }: {
   directory: SubagentDirectory;
   /** Task 507 plan-A gate: row clicks open the read-only detail view. */
@@ -1159,6 +1199,11 @@ export function SubagentsDockPanel({
    *  sourced from ListSubagentsByParent or registry snapshots receive the same
    *  50ms live deltas and TPS heartbeat without a second streaming channel. */
   liveProgressByKey?: SubagentLiveProgressMap;
+  /** tl1932: 主对话工具执行态（App 经 mainTurnToolExecOf 投影下发——与
+   *  Composer「正在执行 <工具>」同一实现同一口径）。Undefined（主对话空闲/
+   *  无运行工具卡）= 行不渲染、空态判定原值，面板 byte-for-byte（备用视图
+   *  WorkspaceDockRegion 不传即原形态）。 */
+  mainTurnTool?: MainTurnToolExec;
 }) {
   const t = useT();
   // Task 495 ④: reveal the ended list 20 rows at a time (zcode's PAGE_SIZE).
@@ -1448,7 +1493,9 @@ export function SubagentsDockPanel({
     </section>
   ) : null;
   // tl1548: 空态判定计入后台命令段——只有 bash 在跑时面板不再误读「暂无子代理」。
-  const empty = running.length === 0 && ended.length === 0 && !hasWorkflowRows && !recentSection && !hasBashRows;
+  // tl1932: 再计入主对话工具执行态行——主对话卡在工具上时面板不再读「暂无」。
+  const hasMainTurnToolRow = Boolean(mainTurnTool);
+  const empty = running.length === 0 && ended.length === 0 && !hasWorkflowRows && !recentSection && !hasBashRows && !hasMainTurnToolRow;
   const matchesSelected = (entry: SubagentDirectoryEntry): boolean => {
     if (!selectedTarget) return false;
     if (entry.item.id === selectedTarget.id) return true;
@@ -1528,12 +1575,15 @@ export function SubagentsDockPanel({
         <div className="subagents-panel__listpane">
           <section className="subagents-panel__section">
             <h3 className="subagents-panel__section-title">
-              {t("subagent.phase.running")} · {running.length + workflowViews.length}
+              {t("subagent.phase.running")} · {running.length + workflowViews.length + (hasMainTurnToolRow ? 1 : 0)}
             </h3>
-            {running.length === 0 && !hasWorkflowRows ? (
+            {running.length === 0 && !hasWorkflowRows && !hasMainTurnToolRow ? (
               <p className="subagents-panel__section-empty">{t("subagentPanel.runningEmpty")}</p>
             ) : (
               <ul className="subagents-panel__list">
+                {/* tl1932: 主对话工具执行态行排在最前（当前主对话正在进行的事）；
+                    空闲（prop 缺席）时不占行。 */}
+                {mainTurnTool ? <MainTurnToolRow tool={mainTurnTool} /> : null}
                 {/* tl1433: 运行中的工作流 run 行并入运行列表（编排任务排在子代理行前）；
                     四缺口③：归属到该 run 的子代理行缩进挂在其下（层级）。 */}
                 {workflowViews.map((view) => (
@@ -1631,12 +1681,15 @@ export function SubagentsDockPanel({
       {widenToolbar}
       <section className="subagents-panel__section">
         <h3 className="subagents-panel__section-title">
-          {t("subagent.phase.running")} · {running.length + workflowViews.length}
+          {t("subagent.phase.running")} · {running.length + workflowViews.length + (hasMainTurnToolRow ? 1 : 0)}
         </h3>
-        {running.length === 0 && !hasWorkflowRows ? (
+        {running.length === 0 && !hasWorkflowRows && !hasMainTurnToolRow ? (
           <p className="subagents-panel__section-empty">{t("subagentPanel.runningEmpty")}</p>
         ) : (
           <ul className="subagents-panel__list">
+            {/* tl1932: 主对话工具执行态行排在最前（当前主对话正在进行的事）；
+                空闲（prop 缺席）时不占行。 */}
+            {mainTurnTool ? <MainTurnToolRow tool={mainTurnTool} /> : null}
             {/* tl1433: 运行中的工作流 run 行并入运行列表（点击跳出详情语义，
                 与子代理行的行内展开/详情不同，走 onOpenWorkflowRun）。
                 四缺口③：归属到该 run 的子代理行缩进挂在其下（层级）。 */}

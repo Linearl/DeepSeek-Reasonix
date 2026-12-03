@@ -3548,6 +3548,10 @@ export const zh: Record<DictKey, string> = {
 "workspace.subagentsTab": "任务",
 "workspace.workflowRecent": "最近工作流",
 "subagentPanel.empty": "当前会话暂无子代理",
+// tl1932: 主对话工具执行态行（任务面板与 Composer「正在执行」同一口径）。
+"subagentPanel.mainTurnName": "主对话",
+"subagentPanel.mainTurnExecuting": "执行中：{tool}",
+"subagentPanel.mainTurnElapsed": "已耗时 {n}",
 "subagentPanel.emptyGuide": "主对话派发子任务（task、explore 等）时产生：运行中实时刷新，结束后归入下方「已结束」列表，重启后仍保留；点击行展开摘要，已结束每页 20 条。",
 "subagentPanel.runningEmpty": "暂无运行中的子代理",
 "subagentPanel.ended": "已结束",
