@@ -115,6 +115,60 @@ type SubagentRun struct {
 	store             *SubagentStore
 	release           func()
 	terminalPersisted bool
+	// agentID is the stable identifier surfaced in failure handbacks: equals
+	// Ref for persisted runs, or falls back to the parent tool call ID / a
+	// generated ephemeral ID when Ref is empty.
+	agentID string
+	// runStartMessages records the session message count at the start of this
+	// run so failure partial-output extraction only reads text produced during
+	// the failed run rather than an already-delivered continue_from turn.
+	runStartMessages int
+}
+
+// effectiveAgentID returns the subagent identifier to include in failure
+// handbacks (Ref when persisted, otherwise the run's fallback agentID).
+func (r *SubagentRun) effectiveAgentID() string {
+	if r == nil {
+		return ""
+	}
+	if ref := strings.TrimSpace(r.Ref); ref != "" {
+		return ref
+	}
+	return strings.TrimSpace(r.agentID)
+}
+
+// ensureAgentID binds a non-empty agentID onto the run so ephemeral runs
+// (empty Ref) still carry an identifiable agentId in failure handbacks.
+func (r *SubagentRun) ensureAgentID(parentToolCallID string) {
+	if r == nil {
+		return
+	}
+	if ref := strings.TrimSpace(r.Ref); ref != "" {
+		r.agentID = ref
+		return
+	}
+	if strings.TrimSpace(r.agentID) != "" {
+		return
+	}
+	if id := strings.TrimSpace(parentToolCallID); id != "" {
+		r.agentID = id
+		return
+	}
+	var buf [4]byte
+	if _, err := rand.Read(buf[:]); err == nil {
+		r.agentID = "ephemeral_" + hex.EncodeToString(buf[:])
+		return
+	}
+	r.agentID = "ephemeral"
+}
+
+// markRunStart records the session's pre-run message boundary so failure
+// partial-output recovery only considers messages written in this run.
+func (r *SubagentRun) markRunStart() {
+	if r == nil || r.Session == nil {
+		return
+	}
+	r.runStartMessages = len(r.Session.Snapshot())
 }
 
 // SubagentArtifact is a persisted sub-agent transcript and metadata pair owned

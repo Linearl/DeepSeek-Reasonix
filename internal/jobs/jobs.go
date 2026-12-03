@@ -721,14 +721,18 @@ func (m *Manager) recordCompletion(j *Job, st Status, err error) string {
 	// The digest is read before taking m.mu (j.mu is the inner lock).
 	m.mu.Unlock()
 	digest := j.resultDigest(st)
+	failureBody := j.failureNoteBody(st)
 	m.mu.Lock()
 	if parentSession != "" && m.destroying[parentSession] {
 		m.mu.Unlock()
 		return parentSession
 	}
 	text := fmt.Sprintf("%s — %s", tag, st)
-	if st == Done && digest != "" {
+	switch {
+	case st == Done && digest != "":
 		text = fmt.Sprintf("%s — done — result begins: %s", tag, digest)
+	case failureBody != "":
+		text = fmt.Sprintf("%s — %s\n%s", tag, st, failureBody)
 	}
 	m.completed = append(m.completed, completion{
 		sessionID: parentSession,
@@ -1200,8 +1204,28 @@ func (m *Manager) DrainCompletedNoteForSession(parentSession string) string {
 	if len(c) == 0 {
 		return ""
 	}
-	return "Background job updates since your last message: " + strings.Join(c, "; ") +
-		". Read their output with bash_output or wait if you still need it."
+	multiline := false
+	for _, item := range c {
+		if strings.Contains(item, "\n") {
+			multiline = true
+			break
+		}
+	}
+	if !multiline {
+		return "Background job updates since your last message: " + strings.Join(c, "; ") +
+			". Read their output with bash_output or wait if you still need it."
+	}
+	var b strings.Builder
+	b.WriteString("Background job updates since your last message:\n")
+	for i, item := range c {
+		if i > 0 {
+			b.WriteString("\n\n")
+		}
+		b.WriteString("- ")
+		b.WriteString(item)
+	}
+	b.WriteString("\n\nRead their output with bash_output or wait if you still need it.")
+	return b.String()
 }
 
 // AddCompletionObserver registers fn to run on each job's own goroutine after
