@@ -13,4 +13,9 @@ overrides:
   # tl1373 security pin: dependabot #194 (GHSA-g3hv-75wg-m249, denial of
   # service via globparts amplification — 10.2.6 is the only affected
   # release; fixed in 11.0.1, pinned to the latest 11.x).
-  minimatch: 11.0.4
+  # tl1972: raised to the latest 11.x — dependabot #214 (GHSA-cf2h-pxjq-68xw,
+  # quadratic compile time, fixed in 11.0.7) and #215 (GHSA-c859-jr93-m5j4,
+  # escape() output mismatch, fixed in 11.0.8). eslint, @eslint/config-array
+  # and @typescript-eslint/typescript-estree all resolve through this pin,
+  # so bumping the parents alone cannot move it.
+  minimatch: 11.0.10
