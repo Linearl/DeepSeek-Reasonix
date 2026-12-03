@@ -28,6 +28,8 @@ const terminalPanelSource = readFileSync(resolve(testDir, "../components/Termina
 const terminalViewSource = readFileSync(resolve(testDir, "../components/TerminalView.tsx"), "utf8");
 const terminalRailSource = readFileSync(resolve(testDir, "../components/TerminalSessionRail.tsx"), "utf8");
 const terminalLifecycleSource = readFileSync(resolve(testDir, "../lib/useWarmTerminalPanel.ts"), "utf8");
+const appSource = readFileSync(resolve(testDir, "../App.tsx"), "utf8");
+const appRuntimeSource = readFileSync(resolve(testDir, "../AppRuntime.tsx"), "utf8");
 
 function eq(a: unknown, b: unknown, label: string) {
   if (a === b) {
@@ -252,7 +254,10 @@ eq(
 eq(
   /onPointerEnter=\{terminalEnabled \? prefetchTerminal : undefined\}/.test(sessionActionsSource)
     && /onFocus=\{terminalEnabled \? prefetchTerminal : undefined\}/.test(sessionActionsSource)
-    && /void import\("\.\.\/components\/TerminalPanel"\)/.test(terminalLifecycleSource),
+    && /onPrefetch\?\.\(\)/.test(terminalLifecycleSource)
+    && !/\.\.\/components\/TerminalPanel/.test(terminalLifecycleSource)
+    && /void import\("\.\/components\/TerminalPanel"\)/.test(appSource)
+    && /void import\("\.\/components\/TerminalPanel"\)/.test(appRuntimeSource),
   true,
   "pointer and keyboard intent prefetch the terminal chunk before opening from the topic bar",
 );

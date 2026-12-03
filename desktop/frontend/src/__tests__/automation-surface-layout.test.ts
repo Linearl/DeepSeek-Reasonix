@@ -26,7 +26,7 @@ assert.match(shell, /hidden=\{!active\} inert=\{!active\}/);
 assert.match(palette, /if \(managementActive\) ports\.returnToWorkspace\(\)/);
 assert.match(heartbeat, /<ManagementPageShell active=\{active\}/);
 assert.match(css, /management-titlebar-height: 48px/);
-assert.match(app, /useWarmTerminalPanel\(shell.terminalPanelOpen, shell.terminalResizing, !shell.managementActive\)/);
+assert.match(app, /useWarmTerminalPanel\(shell\.terminalPanelOpen, shell\.terminalResizing, !shell\.managementActive/);
 assert.match(warmth, /if \(open\) setMounted\(true\)/);
 assert.match(warmth, /if \(!open \|\| !visible\) \{\s*setFitEnabled\(false\)/s);
 
