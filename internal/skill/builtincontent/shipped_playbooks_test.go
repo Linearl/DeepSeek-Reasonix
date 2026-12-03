@@ -35,6 +35,7 @@ func TestShippedPlaybooksAreEmbedded(t *testing.T) {
 		"ll-update",
 		"ll-workflow-core",
 		"ll-cdp-reasonix-debug",
+		"ll-memory-distill",
 		"react-best-practices",
 		"feature-boundary-planner",
 		"dogfood",
