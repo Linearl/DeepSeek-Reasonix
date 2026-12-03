@@ -3,7 +3,6 @@ package main
 import (
 	"context"
 	"encoding/json"
-	"errors"
 	"testing"
 	"time"
 
@@ -257,12 +256,14 @@ func TestSetModelForTabCrossProviderRebindsControllerIdentity(t *testing.T) {
 	}
 }
 
-// TestSetModelForTabPersonaBoundaryKeepsRebuildFallback pins the one
-// documented task-602 decline: crossing the official DeepSeek-V4-Pro persona
-// boundary declines the fast path (the persona is baked into the cache-stable
-// system prompt), and the build+swap fallback keeps its active-work guard —
-// a running turn still refuses, the tab stays on its model.
-func TestSetModelForTabPersonaBoundaryKeepsRebuildFallback(t *testing.T) {
+// TestSetModelForTabDeepSeekV4ProTakesFastPath pins the tl1963 relaxation of
+// the old task-602 decline: the official DeepSeek-V4-Pro persona layer is
+// gone, so a switch on or off that model takes the per-request fast path even
+// with an active turn (the override lands from the next request freeze). If a
+// per-model prompt gate like the removed persona boundary ever returns, this
+// reds: the crossing would fall back to build+swap and the running turn would
+// refuse it.
+func TestSetModelForTabDeepSeekV4ProTakesFastPath(t *testing.T) {
 	isolateDesktopUserDirs(t)
 	setDesktopTestCredential(t, "REASONIX_TEST_KEY", "sk-test")
 	cfg := config.Default()
@@ -284,19 +285,16 @@ func TestSetModelForTabPersonaBoundaryKeepsRebuildFallback(t *testing.T) {
 	tab.model = "official-ds/deepseek-v4-pro"
 	app.mu.Unlock()
 
-	err := app.SetModelForTab("test", "prov-b/model-b1")
-	if err == nil {
-		t.Fatal("persona-boundary switch took the fast path; it must keep the rebuild path and its active-work guard")
+	if err := app.SetModelForTab("test", "prov-b/model-b1"); err != nil {
+		t.Fatalf("v4-pro crossing took a rebuild-path refusal: %v (the persona gate must be gone)", err)
 	}
-	var busy *rebuildBusyError
-	if !errors.As(err, &busy) || busy.setting != "model" {
-		t.Fatalf("persona-boundary switch error = %v, want rebuildBusyError(model)", err)
+	// Zero RuntimeStatus reads: the switch armed the override ahead of the
+	// active-work guard — no rebuild was paid or attempted.
+	if wrapped.reads != 0 {
+		t.Fatalf("RuntimeStatus reads = %d, want 0 (the fast path must not consult the active-work guard)", wrapped.reads)
 	}
-	if wrapped.reads == 0 {
-		t.Fatal("the declined fallback never consulted the active-work guard")
-	}
-	if got := tabModelOf(app, tab); got != "official-ds/deepseek-v4-pro" {
-		t.Fatalf("tab.model = %q, want unchanged official-ds/deepseek-v4-pro", got)
+	if got := tabModelOf(app, tab); got != "prov-b/model-b1" {
+		t.Fatalf("tab.model = %q, want prov-b/model-b1 after the hot switch", got)
 	}
 }
 

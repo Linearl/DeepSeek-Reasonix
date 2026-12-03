@@ -25,7 +25,7 @@ import (
 )
 
 func TestSetModelForTabRebuildReusesRuntimeAssembly(t *testing.T) {
-	personaBoundaryTestConfig(t)
+	rebuildFallbackTestConfig(t)
 	// tl1741：复用池常开——363A gate fixture 退役（acquire/store 无条件生效）。
 	t.Cleanup(DropRuntimeAssemblyPools)
 	DropRuntimeAssemblyPools()

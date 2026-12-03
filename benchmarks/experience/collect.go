@@ -263,11 +263,12 @@ func (c *logCollect) eatLine(line string, cutoff, now time.Time) {
 	case "desktop: model switch":
 		path := ln.attrs["path"]
 		if strings.HasPrefix(path, "fallback") {
-			// tl1389 P4：不再按本行计数——persona 边界拒收后同一开关必发
-			// trigger=set-model 的 build end，两处都计会双计；而 recovery-fork
-			// / 无控制器等拒收根本不发本行（只在 agent 侧落 declined 行），
-			// 只认 path=fallback* 才漏统计重建、误判「没有重建」。本行仅剩
-			// 归因价值（拒收原因），不留档。
+			// tl1389 P4：不再按本行计数——拒收后同一开关必发 trigger=set-model
+			// 的 build end，两处都计会双计；而 recovery-fork / 无控制器等拒收
+			// 根本不发本行（只在 agent 侧落 declined 行），只认 path=fallback*
+			// 才漏统计重建、误判「没有重建」。tl1963 后现行代码不再产生
+			// path=fallback* 行（原唯一生产者 persona 边界分支已删），分支保留
+			// 兼容历史日志。本行仅剩归因价值（拒收原因），不留档。
 			return
 		}
 		if ms, ok := parseMs(ln.attrs["elapsed_ms"]); ok {
@@ -283,10 +284,11 @@ func (c *logCollect) eatLine(line string, cutoff, now time.Time) {
 	case "desktop: runtime build end":
 		// effort 快路径双双拒收后落 rebuild；trigger=set-effort 的 end 行是
 		// effort fallback 的计数源。tl1389 P4：model 侧同源——trigger=set-model
-		// 的 end 行是「走重建」的唯一完整计数（重建路径只有 persona 边界
-		// 一种拒收会发 path=fallback* 行，recovery-fork/无控制器不发，原先
-		// 只认该行就把这些重建漏成了「没有重建」）。end 行在 build 阶段
-		// 之后的失败路径也会落（defer 语义），与 effort 侧同口径。
+		// 的 end 行是「走重建」的唯一完整计数（拒收不发 path=fallback* 行、
+		// 只在 agent 侧落 declined 行；tl1963 后 persona 边界分支已删，现行
+		// 代码不再产生任何 path=fallback* 行，原先只认该行就把重建漏成了
+		// 「没有重建」）。end 行在 build 阶段之后的失败路径也会落（defer
+		// 语义），与 effort 侧同口径。
 		if ln.attrs["trigger"] == "set-effort" {
 			c.EffortSwitchFallb++
 		} else if ln.attrs["trigger"] == "set-model" {

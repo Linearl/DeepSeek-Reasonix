@@ -428,7 +428,7 @@ func TestBuildWiresMemorySystemReload(t *testing.T) {
 	}
 	// tl-1194 验收④ 段落同构: the refresh mirrors the boot assembly, so every
 	// markdown section the boot system prompt carried (memory policy header,
-	// skills policy block, sessionCollab index, persona headings) must survive
+	// skills policy block, sessionCollab index) must survive
 	// the refresh — this is the regression guard against the historical
 	// "first compaction dropped segments" bug.
 	for _, heading := range markdownHeadings(systemMessage(res.Controller.History())) {

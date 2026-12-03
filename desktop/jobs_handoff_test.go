@@ -99,8 +99,9 @@ func TestSetModelForTabBackgroundJobsSurviveRebuild(t *testing.T) {
 	app.ctx = context.Background()
 	app.readyHook = func() {}
 	tab := reloadRuntimeTab(t, app, dir, oldCtrl)
-	// Persona config: crossing the official DeepSeek-V4-Pro boundary declines
-	// the per-request fast path, forcing the guarded build+swap path under test.
+	// The harness executor wires no model resolver, so the per-request fast
+	// path declines (resolver-not-wired) and the guarded build+swap path under
+	// test runs. tl1963: the old persona-boundary trigger is gone.
 	tab.model = "official-ds/deepseek-v4-pro"
 
 	if err := app.SetModelForTab(tab.ID, "prov-b/model-b1"); err != nil {

@@ -11,7 +11,7 @@ import (
 // tl1223 实测定案：boot 慢的大头是 prompt 阶段（1.0–11.8s，占 total 60–83%），
 // 其中 memory 段（~26 万字符）最可疑。但 prompt 阶段此前只有一根总耗时
 // mark（bootTime.mark("prompt")），内部各段（base prompt 组装 / 环境探测 /
-// 记忆迁移/装载/组装 / skills 发现 / persona）没有独立读数，1193 族的优化
+// 记忆迁移/装载/组装 / skills 发现）没有独立读数，1193 族的优化
 // 没有 before 数据可对照。
 //
 // 纪律与 bootTiming 完全同款（纯计时 + 一行日志，零行为变更）：mark 不改任何
@@ -33,7 +33,9 @@ import (
 //	memory_compose  memory.Compose（# Memory 段组装）
 //	skills          skills 发现（双 store List，共享 parse cache）
 //	collab_block    通讯录索引段
-//	persona         官方 persona 折叠
+//
+// tl1963：原 "persona" 段（官方 DeepSeek-V4-Pro persona 折叠）随 persona 层
+// 移除一并撤销。
 type promptSegments struct {
 	start  time.Time
 	last   time.Time

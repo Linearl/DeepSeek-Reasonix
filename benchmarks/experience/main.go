@@ -443,7 +443,7 @@ func benchTabSwitch(col *logCollect, o options) []metricResult {
 //
 // 快路径读数来自 switch 自己落的 elapsed_ms 行（model 侧 909 补齐、effort
 // 侧 task 148 已有）：P95 ≤ -switch-fast-max-ms。fallback 计数行只报告
-// 不设门——走重建本身不是错误（persona 边界/无控制器都属预期），但它是
+// 不设门——走重建本身不是错误（无控制器等拒收都属预期），但它是
 // 快路径失效的早期信号，与 P95 恶化常同行。effort 读取慢行是截断样本
 // （≥150ms 才落行），与 tab-switch 普查同语义单列。
 func benchSwitchCost(col *logCollect, o options) []metricResult {
@@ -469,7 +469,7 @@ func benchSwitchCost(col *logCollect, o options) []metricResult {
 		if col.ModelSwitchFallbk+col.EffortSwitchFallb == 0 {
 			return "窗口内无 fallback 重建"
 		}
-		return fmt.Sprintf("model fallback %d 次 / effort fallback %d 次（重建=秒级路径；persona 边界与无控制器属预期，占比升高需归因）",
+		return fmt.Sprintf("model fallback %d 次 / effort fallback %d 次（重建=秒级路径；无控制器等拒收属预期，占比升高需归因）",
 			col.ModelSwitchFallbk, col.EffortSwitchFallb)
 	}
 	out = append(out, metricResult{

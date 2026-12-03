@@ -2,9 +2,9 @@ package main
 
 // tl1859（方案A）：装配产物池键放宽为 root-only。同项目换模型/effort 打开
 // 对话命中同一池条目，不再全额冷建（现状 ~43s → 目标 ≤20s 首条消息可发送）。
-// 正确性依据（启动耗时根因诊断报告 §七）：复用产物全部按 root 构建；模型维度
-// 的唯一已知分支 persona 由 boot 复用后 strip+prepend 重贴（boot 层断言钉在
-// internal/boot）；effort 不进任何复用内容。本文件钉两件事：
+// 正确性依据（启动耗时根因诊断报告 §七）：复用产物全部按 root 构建；
+// effort 不进任何复用内容（tl1963：原 persona 重贴分支随 persona 层移除，
+// system prompt 无 per-model 分支，boot 层断言钉在 internal/boot）。本文件钉两件事：
 //  1. 键行为——model/effort 不参与、root 归一化保留、异 root 不串
 //  2. 四链 wiring——开 tab / 切模型 / 切 effort / rebind 全部经
 //     runtimeAssemblyKeyForTab 单实参形态构造（唯一构造点，无私自加维）

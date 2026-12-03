@@ -552,8 +552,8 @@ func (a *App) buildSessionRebindCandidateTraced(
 	defer logRuntimeBuildEnd("rebind", runtimeBuildStart, sharedHost != nil)                                                              // task 334: begin→end pair.
 	// Task 363A: feed the pooled assembly so discovery is skipped on the
 	// second same-key tab. tl1859（方案A）：identity=root-only——复用产物按
-	// root 构建，换模型/effort 打开同项目对话命中同一池条目，不再全额冷建；
-	// 跨模型边界由 boot 的 persona strip+prepend 兜底。
+	// root 构建，换模型/effort 打开同项目对话命中同一池条目，不再全额冷建
+	// （tl1963：persona 兜底已随 persona 层移除，prompt 无 per-model 分支）。
 	assemblyKey := runtimeAssemblyKeyForTab(root)
 	bootStart := tabBuildNow()
 	ctrl, assembly, err := boot.BuildWithAssembly(a.bootContext(), a.rebindCandidateBuildOptions(tab, source, model, root, sessionDir, sink, cfg, sharedHost, runtimeProfile, assemblyKey))

@@ -19,11 +19,12 @@ import (
 	"reasonix/internal/event"
 )
 
-// personaBoundaryTestConfig saves a config whose default is the official
-// DeepSeek-V4-Pro endpoint (persona applies) plus a plain provider to cross
-// the persona boundary with (the only config-only rebuild trigger that works
-// with a live controller).
-func personaBoundaryTestConfig(t *testing.T) {
+// rebuildFallbackTestConfig saves a two-provider config for rebuild-fallback
+// tests. tl1963: the persona-boundary decline is gone — the tests that use
+// this config force the build+swap path through the harness executor, which
+// wires no model resolver, so the per-request fast path declines
+// (resolver-not-wired) and the guarded rebuild runs.
+func rebuildFallbackTestConfig(t *testing.T) {
 	t.Helper()
 	isolateDesktopUserDirs(t)
 	setDesktopTestCredential(t, "REASONIX_TEST_KEY", "sk-test")
@@ -143,12 +144,13 @@ func TestSetModelForTabFastPathPushesTabMeta(t *testing.T) {
 	}
 }
 
-// TestSetModelForTabRebuildEmitsApplyingThenMeta: a persona-boundary crossing
-// declines the fast path, so the call holds for the whole runtime rebuild —
-// it must emit "model:applying" when the rebuild starts and exactly one
-// "tab:meta" with the new label at settle, in that order.
+// TestSetModelForTabRebuildEmitsApplyingThenMeta: the harness executor wires
+// no model resolver, so the fast path declines and the call holds for the
+// whole runtime rebuild — it must emit "model:applying" when the rebuild
+// starts and exactly one "tab:meta" with the new label at settle, in that
+// order.
 func TestSetModelForTabRebuildEmitsApplyingThenMeta(t *testing.T) {
-	personaBoundaryTestConfig(t)
+	rebuildFallbackTestConfig(t)
 	app := NewApp()
 	app.ctx = context.Background()
 	rec := &runtimeEventRecorder{}

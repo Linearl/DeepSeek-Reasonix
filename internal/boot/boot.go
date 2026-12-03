@@ -1093,13 +1093,12 @@ func build(ctx context.Context, opts Options) (*BuildResult, error) {
 	// tool" even with the tools registered.
 	// tl1859（撞面修复）：追加点幂等化——池里存的 assembly.SystemPrompt 是
 	// 最终版（已含本段），复用轮 serve 后若再裸追加，每复用一次多一份
-	// （多轮累积，provider-visible 前缀漂移）。strip 旧段再追加，恰一份；
-	// 与 persona 的 strip+prepend 同构（applyOfficialDeepSeekV4ProPersona
-	// 先例）。冷建路径输入无旧段，TrimSuffix 为 no-op，行为逐字节等价。
+	// （多轮累积，provider-visible 前缀漂移）。strip 旧段再追加，恰一份。
+	// 冷建路径输入无旧段，TrimSuffix 为 no-op，行为逐字节等价。
+	// tl1963：官方 DeepSeek-V4-Pro persona 拼接层已整体移除（上游遗留特性，
+	// 用户 20261203 拍板清理），system prompt 不再含任何 per-model 分支。
 	sysPrompt = applySessionCollabIndexBlock(sysPrompt)
 	promptSegs.mark("collab_block")
-	sysPrompt = config.ApplyOfficialDeepSeekV4ProPersona(sysPrompt, entry)
-	promptSegs.mark("persona")
 	// tl1229: one greppable line for the prompt stage's internal segments —
 	// the before-data the 1193 family optimizes against. Emitted before the
 	// stage-close mark so "prompt" stays the whole-window number.
@@ -1122,14 +1121,14 @@ func build(ctx context.Context, opts Options) (*BuildResult, error) {
 
 	// memoryReload regenerates only the memory (# Memory) region of the system
 	// prompt from the latest on-disk memory, keeping the assembled prefix
-	// (base + policies + workspace + environment), the skills policy block, and
-	// the model persona identical to boot time. The controller invokes it after
+	// (base + policies + workspace + environment) and the skills policy block
+	// identical to boot time. The controller invokes it after
 	// a compaction — a low-frequency cache-reset point — so a long-running
 	// session does not keep serving stale memory in its system prefix.
 	var memoryReload = func() string {
 		rebuilt := memory.Compose(sysPromptBase, memory.Load(memory.Options{CWD: root, UserDir: config.MemoryUserDir()}))
 		// Mirror the boot-time assembly exactly: base + memory + skills policy
-		// block + persona. This used to append the skills index instead, which
+		// block. This used to append the skills index instead, which
 		// boot never puts in the system prompt (the catalog travels in the
 		// session-context snapshot), so the first compaction of every session
 		// shifted the provider-visible prefix and dropped the policy block.
@@ -1142,7 +1141,7 @@ func build(ctx context.Context, opts Options) (*BuildResult, error) {
 		// tl1859：与 boot 主路径共用幂等追加点（输入来自 sysPromptBase，无旧
 		// 段时行为与裸追加逐字节等价）。
 		rebuilt = applySessionCollabIndexBlock(rebuilt)
-		return config.ApplyOfficialDeepSeekV4ProPersona(rebuilt, entry)
+		return rebuilt
 	}
 
 	reg := tool.NewRegistry()
@@ -2453,7 +2452,7 @@ func build(ctx context.Context, opts Options) (*BuildResult, error) {
 		RecentKeep:               cfg.Agent.RecentKeep,
 		ArchiveDir:               config.ArchiveDir(),
 		KeepPolicy:               keepPolicy,
-		ReasoningLanguage:        config.ReasoningLanguageForEntry(entry, cfg.ReasoningLanguage()),
+		ReasoningLanguage:        cfg.ReasoningLanguage(), // tl1963: v4-pro 的 auto→en 锁定随 persona 层一并移除
 		PlanModeReadOnlyCommands: cfg.Agent.PlanModeReadOnlyCommands,
 		LegacyAnchorSafetyGate:   cfg.Agent.LegacyAnchorSafetyGate,
 		EditEvidenceRelaxed:      cfg.EditEvidenceRelaxedEnabled(),     // task 789：证据门宽松开关，默认关
@@ -2875,7 +2874,7 @@ func build(ctx context.Context, opts Options) (*BuildResult, error) {
 			RecentKeep:                   cfg.Agent.RecentKeep,
 			ArchiveDir:                   config.ArchiveDir(),
 			KeepPolicy:                   keepPolicy,
-			ReasoningLanguage:            config.ReasoningLanguageForEntry(pe, cfg.ReasoningLanguage()),
+			ReasoningLanguage:            cfg.ReasoningLanguage(), // tl1963: v4-pro 的 auto→en 锁定随 persona 层一并移除
 			PlanModeReadOnlyCommands:     cfg.Agent.PlanModeReadOnlyCommands,
 			CapabilityLedger:             plannerLedger,
 			CapabilityAudit:              plannerAudit,
@@ -3028,7 +3027,7 @@ func build(ctx context.Context, opts Options) (*BuildResult, error) {
 		WorkspaceRoot:          root,
 		ExternalFolderToolRefs: readPathResolver,
 		ResponseLanguage:       cfg.ResponseLanguage(),
-		ReasoningLanguage:      config.ReasoningLanguageForEntry(entry, cfg.ReasoningLanguage()),
+		ReasoningLanguage:      cfg.ReasoningLanguage(), // tl1963: v4-pro 的 auto→en 锁定随 persona 层一并移除
 		SessionContextStatic:   sessionContextStatic,
 		// Task 969: the standing L1 directory renders from the live catalog on
 		// each turn; core tools already exposed at the L0 provider surface are
@@ -4487,9 +4486,8 @@ met the conversation yet.`
 // block at the tail of the prompt: an older copy (a pooled assembly's stored
 // prompt already carries the block — the store saves the final prompt) is
 // stripped before the fresh one is appended, so reuse generations do not
-// accumulate duplicates. tl1859（撞面修复）：与 persona 的 strip+prepend 同构
-// （ApplyOfficialDeepSeekV4ProPersona 先例）；冷建输入无旧段，行为与裸追加
-// 逐字节等价。
+// accumulate duplicates. tl1859（撞面修复）：strip 旧段再追加的幂等化先例；
+// 冷建输入无旧段，行为与裸追加逐字节等价。
 func applySessionCollabIndexBlock(prompt string) string {
 	prompt = strings.TrimSuffix(prompt, "\n\n"+sessionCollabIndexBlock())
 	if strings.TrimSpace(prompt) == "" {

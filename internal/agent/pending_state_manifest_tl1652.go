@@ -257,7 +257,7 @@ var pendingStateManifest = []pendingStateEntry{
 	{"desktop\\tasklist_panel.go:59", "TasklistOverview.Pending", dispPersistedElsewhere, "投影"},
 	{"desktop\\pre_repair_cleanup.go:482", "PreRepairBatchCleanupView.Staged", dispPersistedElsewhere, "前端视图投影（批清理暂存状态）"},
 	{"desktop\\tab_meta.go:31", "TabMeta.PendingPrompt", dispPersistedElsewhere, "投影"},
-	{"desktop\\tabs.go:7624", "sessionRecoveryFailedEvent.RecoveryPending", dispPersistedElsewhere, "事件投影"},
+	{"desktop\\tabs.go:7625", "sessionRecoveryFailedEvent.RecoveryPending", dispPersistedElsewhere, "事件投影"},
 	{"desktop\\theme_pack.go:230", "ThemeImportResult.PendingID", dispPersistedElsewhere, "结果投影"},
 	{"internal\\acp\\protocol.go:567", "SessionReloadExtensionsResult.Queued", dispPersistedElsewhere, "结果投影"},
 	{"internal\\agent\\agent.go:1784", "Options.MemoryQueue", dispPersistedElsewhere, "配置注入，非内存待落盘态"},

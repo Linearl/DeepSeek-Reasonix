@@ -245,23 +245,6 @@ func (a *App) resolvedTabModelLabel(tab *WorkspaceTab, cfg *config.Config, ref s
 	return name
 }
 
-// modelSwitchPersonaBoundary reports whether the switch crosses the official
-// DeepSeek-V4-Pro persona boundary (task 602). The persona is prepended to the
-// cache-stable system prompt at boot (config.ApplyOfficialDeepSeekV4ProPersona) and ReasoningLanguageForEntry pins its auto reasoning language — neither has an override seam, so crossing the boundary keeps the build+swap path, which re-derives the prompt exactly as boot does. Plugin-namespaced targets (nil entry) never apply the persona. tl1389 P0: the caller's per-switch config load feeds the gate.
-func modelSwitchPersonaBoundary(cfg *config.Config, currentRef string, target *config.ProviderEntry) bool {
-	if cfg == nil {
-		return false // unreadable config declines the gate; resolution fails later either way
-	}
-	current := false
-	if ref := strings.TrimSpace(currentRef); ref != "" {
-		if e, ok := cfg.ResolveModel(ref); ok {
-			current = config.AppliesOfficialDeepSeekV4ProPersona(e)
-		}
-	}
-	targetApplies := target != nil && config.AppliesOfficialDeepSeekV4ProPersona(target)
-	return current != targetApplies
-}
-
 // modelSwitchIdentity carries what the fast path rebinding writes into the
 // controller and the tab: SetModelIdentity fields plus the tab label.
 type modelSwitchIdentity struct {
@@ -351,7 +334,7 @@ func (a *App) SetModelForTab(tabID, name string) (retErr error) {
 	defer tab.turnStartMu.Unlock()
 	switchSnap := a.tabRuntimeSnapshot(tab)
 	// tl1389 P0: one config load feeds the whole switch — fast-path
-	// resolution, persona gate, override extras and the effort fold all read
+	// resolution, override extras and the effort fold all read
 	// this snapshot. Was three+ full loads per switch (one per helper); the
 	// rebuild path still loads its own inside boot.Build, unchanged.
 	switchCfg, err := config.LoadForRoot(switchSnap.workspaceRoot)
@@ -369,11 +352,14 @@ func (a *App) SetModelForTab(tabID, name string) (retErr error) {
 		return nil
 	}
 	// tl1389 (the task-1301 effort seam carried to the model side): reaching
-	// this point = both fast paths declined and this call will hold for the
-	// full runtime rebuild — seconds on recovery-forked sessions, which reads
-	// as a frozen composer. Tell the frontend now so the model name shows its
-	// "applying" transition; the settle push below and runtime:rebuilt clear
-	// it. Fast paths never emit, so normal sessions keep their instant behavior.
+	// this point = both fast paths declined (no controller, or the agent-side
+	// arm refused: resolver-not-wired / resolve-failed / effort-not-in-
+	// vocabulary — tl1967 also lifted the recovery-fork decline) and this call
+	// will hold for the full runtime rebuild — seconds on large sessions,
+	// which reads as a frozen composer. Tell the frontend now so the model
+	// name shows its "applying" transition; the settle push below and
+	// runtime:rebuilt clear it. Fast paths never emit, so normal sessions keep
+	// their instant behavior.
 	a.notifyTabModelApplying(tab)
 	prevPath := a.sessionPathForSettingsRebuild(tab)
 	if a.controllerForTab(tab) == nil && prevPath != "" {
@@ -471,7 +457,7 @@ func (a *App) SetModelForTab(tabID, name string) (retErr error) {
 
 // Task 148 per-request fast path (mirrors the task-334 effort seam in
 // SetEffortForTab): a same-provider target arms a session-scoped model
-// override on the running controller, so the next request carries the new model with no runtime rebuild. Task 602 lifts the same-provider restriction: every destination-scoped surface (protocol shaping, wire, pricing, window scalars, controller identity) follows the override, so cross-provider targets take this path too. An active turn is no longer a rejection reason — the in-flight request stays frozen and the override lands from the next request freeze — while the build+swap path below keeps its active-work guard for everything that declines here (no controller, persona-boundary crossings, recovery-forked sessions).
+// override on the running controller, so the next request carries the new model with no runtime rebuild. Task 602 lifts the same-provider restriction: every destination-scoped surface (protocol shaping, wire, pricing, window scalars, controller identity) follows the override, so cross-provider targets take this path too. An active turn is no longer a rejection reason — the in-flight request stays frozen and the override lands from the next request freeze — tl1963 removed the persona-boundary crossing and tl1967 the recovery-fork decline (the tl1660 four-axis analysis carries to the model seam: the override touches no session file or branch identity) — the build+swap path below keeps its active-work guard for everything that still declines here (no controller, or an agent-side arm refusal).
 // tryModelSessionOverride performs the override attempt described above and
 // reports whether the switch was handled without a rebuild. Callers hold
 // runtimeRebuildMu and tab.turnStartMu. switchStarted is the entry clock of
@@ -491,143 +477,138 @@ func (a *App) tryModelSessionOverride(tab *WorkspaceTab, tabID, switchRef string
 		return true, nil
 	}
 	if ctrl := a.controllerForTab(tab); ctrl != nil {
-		if !modelSwitchPersonaBoundary(switchCfg, tab.model, switchEntry) {
-			// Task 1161b: fold the carried effort onto the destination before
-			// the arm — a level the destination cannot express (deepseek max →
-			// MiMo) would fail the destination's boot gate inside Resolve and
-			// decline the whole fast path, and even a successful arm would
-			// keep the stale depth riding requests the destination's gate
-			// rejects. The fold is the same NormalizeEffort mapping the
-			// build+swap path applies (max→high on MiMo, low/medium→high on
-			// generic deepseek); a fold error means "no expressible depth" and
-			// lands on auto, exactly like the rebuild path's effortOverride
-			// normalization. auto (nil/empty) carries as auto — the inherit
-			// default never becomes a concrete level.
-			foldedEffort := ""
-			foldFrom := ""
-			foldNote := ""
-			foldKnown := false
-			if switchEntry != nil {
-				foldKnown = true
-				a.mu.RLock()
-				carried := cloneStringPtr(tab.effort)
-				srcRef := tab.model
-				a.mu.RUnlock()
-				if carried != nil {
-					display := config.EffortDisplay(&config.ProviderEntry{Effort: *carried})
-					if display == "auto" {
-						foldedEffort = "" // auto is the inherit default; it carries as auto on every destination.
-					} else if normalized, err := config.NormalizeEffort(switchEntry, display); err != nil {
-						foldedEffort = ""
-						foldFrom = display
-						// Task 1169: behind experimental_effort_cross_model_map,
-						// a depth the destination cannot spell is rank-mapped
-						// onto its relative slot (deepseek max → the
-						// destination's ceiling) instead of collapsing to auto.
-						// The source entry rides the same per-root snapshot as
-						// the switch, and the read happens only on this
-						// already-rare fold-failure path — the direct-hit
-						// majority pays nothing. MapEffortAcrossVocabularies
-						// returns destination-vocabulary values only (it
-						// re-checks the wire gates), so the 1161b
-						// vocabulary check downstream keeps holding as the
-						// safety net.
-						if switchCfg != nil && switchCfg.Agent.ExperimentalEffortCrossModelMap {
-							if srcEntry, srcOK := switchCfg.ResolveModel(srcRef); srcOK {
-								if mapped, note, mapOK := config.MapEffortAcrossVocabularies(srcEntry, switchEntry, display); mapOK {
-									foldedEffort = mapped
-									foldNote = note
-								}
+		// tl1963: the official DeepSeek-V4-Pro persona gate (task 602) is gone —
+		// the fast path serves every resolvable destination without a rebuild.
+		// Task 1161b: fold the carried effort onto the destination before
+		// the arm — a level the destination cannot express (deepseek max →
+		// MiMo) would fail the destination's boot gate inside Resolve and
+		// decline the whole fast path, and even a successful arm would
+		// keep the stale depth riding requests the destination's gate
+		// rejects. The fold is the same NormalizeEffort mapping the
+		// build+swap path applies (max→high on MiMo, low/medium→high on
+		// generic deepseek); a fold error means "no expressible depth" and
+		// lands on auto, exactly like the rebuild path's effortOverride
+		// normalization. auto (nil/empty) carries as auto — the inherit
+		// default never becomes a concrete level.
+		foldedEffort := ""
+		foldFrom := ""
+		foldNote := ""
+		foldKnown := false
+		if switchEntry != nil {
+			foldKnown = true
+			a.mu.RLock()
+			carried := cloneStringPtr(tab.effort)
+			srcRef := tab.model
+			a.mu.RUnlock()
+			if carried != nil {
+				display := config.EffortDisplay(&config.ProviderEntry{Effort: *carried})
+				if display == "auto" {
+					foldedEffort = "" // auto is the inherit default; it carries as auto on every destination.
+				} else if normalized, err := config.NormalizeEffort(switchEntry, display); err != nil {
+					foldedEffort = ""
+					foldFrom = display
+					// Task 1169: behind experimental_effort_cross_model_map,
+					// a depth the destination cannot spell is rank-mapped
+					// onto its relative slot (deepseek max → the
+					// destination's ceiling) instead of collapsing to auto.
+					// The source entry rides the same per-root snapshot as
+					// the switch, and the read happens only on this
+					// already-rare fold-failure path — the direct-hit
+					// majority pays nothing. MapEffortAcrossVocabularies
+					// returns destination-vocabulary values only (it
+					// re-checks the wire gates), so the 1161b
+					// vocabulary check downstream keeps holding as the
+					// safety net.
+					if switchCfg != nil && switchCfg.Agent.ExperimentalEffortCrossModelMap {
+						if srcEntry, srcOK := switchCfg.ResolveModel(srcRef); srcOK {
+							if mapped, note, mapOK := config.MapEffortAcrossVocabularies(srcEntry, switchEntry, display); mapOK {
+								foldedEffort = mapped
+								foldNote = note
 							}
 						}
-					} else {
-						foldedEffort = normalized
-						if normalized != display {
-							foldFrom = display
-						}
+					}
+				} else {
+					foldedEffort = normalized
+					if normalized != display {
+						foldFrom = display
 					}
 				}
 			}
-			extras, identity, extrasErr := modelSwitchExtras(switchCfg, switchRef, switchEntry)
-			if extrasErr != nil {
-				return false, extrasErr
+		}
+		extras, identity, extrasErr := modelSwitchExtras(switchCfg, switchRef, switchEntry)
+		if extrasErr != nil {
+			return false, extrasErr
+		}
+		arm := func() bool {
+			if setter, ok := ctrl.(interface {
+				SetSessionModelOverride(string, agent.ModelOverrideExtras) bool
+			}); ok {
+				return setter.SetSessionModelOverride(switchRef, extras)
 			}
-			arm := func() bool {
-				if setter, ok := ctrl.(interface {
-					SetSessionModelOverride(string, agent.ModelOverrideExtras) bool
-				}); ok {
-					return setter.SetSessionModelOverride(switchRef, extras)
-				}
-				return false
-			}
-			if effortSetter, ok := ctrl.(interface {
-				SetSessionModelOverrideWithEffort(string, agent.ModelOverrideExtras, string) bool
-			}); ok && foldKnown {
-				if !effortSetter.SetSessionModelOverrideWithEffort(switchRef, extras, foldedEffort) {
-					return false, nil
-				}
-			} else if !arm() {
+			return false
+		}
+		if effortSetter, ok := ctrl.(interface {
+			SetSessionModelOverrideWithEffort(string, agent.ModelOverrideExtras, string) bool
+		}); ok && foldKnown {
+			if !effortSetter.SetSessionModelOverrideWithEffort(switchRef, extras, foldedEffort) {
 				return false, nil
 			}
-			if idSetter, ok := ctrl.(interface {
-				SetModelIdentity(ref, label, balanceURL, balanceKey string, imageInput, audioInput, videoInput *bool)
-			}); ok {
-				idSetter.SetModelIdentity(switchRef, identity.label, identity.balanceURL, identity.balanceKey, identity.imageInput, identity.audioInput, identity.videoInput)
-			}
-			a.mu.Lock()
-			tab.model = switchRef
-			if foldKnown {
-				// Task 1161b: the tab now runs the folded depth — the value the
-				// destination actually expresses ("" = auto), the same shape the
-				// build+swap swapModelController persists.
-				tab.effort = cloneStringPtr(&foldedEffort)
-			}
-			tab.Label = identity.label
-			a.saveTabsLocked()
-			a.mu.Unlock()
-			// Task 1161b: the fold is user-visible state — say so, or a silent
-			// max→high reads as the switch having lost the setting. Task 1169:
-			// a special mapping (a destination whose only depth is thinking-off)
-			// carries its own explanatory note instead of the generic fold copy.
-			if foldFrom != "" {
-				if foldNote != "" {
-					a.noticeForTab(tabID, foldNote)
-				} else {
-					foldedDisplay := foldedEffort
-					if foldedDisplay == "" {
-						foldedDisplay = "auto (provider default)"
-					}
-					a.noticeForTab(tabID, fmt.Sprintf("effort %s is not available on %s; switched to %s", foldFrom, switchEntry.Name, foldedDisplay))
-				}
-			}
-			// Same sidecar rationale as the rebuild path: empty sessions do
-			// not autosave a turn, so persisting the provider identity here
-			// keeps a later startup on the provider the tab actually runs, and keeps last-click-wins across overlapping switches.
-			if path := a.currentSessionPathFor(tab); path != "" {
-				if err := agent.SetBranchModelPreserveUpdated(path, switchRef); err != nil {
-					return false, fmt.Errorf("persist selected model: %w", err)
-				}
-			}
-			// A model switch changes the pricing context; discard the
-			// session-local automatic wallet hint, same as the rebuild path.
-			tab.clearRuntimeDisplayCurrency()
-			logAttrs := []any{"tab", tabID, "path", "fast-per-request", "model", switchRef, "elapsed_ms", time.Since(switchStarted).Milliseconds()} // task 148/602: fast path observability (paired against runtime build end path=fallback); elapsed_ms: task 909.
-			if foldFrom != "" {
-				logAttrs = append(logAttrs, "effort_fold", foldFrom+"->"+foldedEffort) // task 1161b: the depth that rode the switch.
-			}
-			slog.Info("desktop: model switch", logAttrs...)
-			// tl1389: the fast path wrote tab.Label/tab.effort with no agent
-			// event to carry them — push the settled meta so the composer's
-			// model name updates on the event instead of the frontend's own
-			// pull chain (MetaForTab → ContextUsage → Effort round trips).
-			a.notifyTabMetaRefresh(tab)
-			return true, nil
-		} else {
-			// Task 602: the official DeepSeek-V4-Pro persona is baked into the
-			// session's cache-stable system prompt and has no override seam —
-			// crossing its boundary keeps the rebuild path, which re-derives the prompt exactly as boot does.
-			slog.Info("desktop: model switch", "tab", tabID, "path", "fallback-persona-boundary", "model", switchRef)
+		} else if !arm() {
+			return false, nil
 		}
+		if idSetter, ok := ctrl.(interface {
+			SetModelIdentity(ref, label, balanceURL, balanceKey string, imageInput, audioInput, videoInput *bool)
+		}); ok {
+			idSetter.SetModelIdentity(switchRef, identity.label, identity.balanceURL, identity.balanceKey, identity.imageInput, identity.audioInput, identity.videoInput)
+		}
+		a.mu.Lock()
+		tab.model = switchRef
+		if foldKnown {
+			// Task 1161b: the tab now runs the folded depth — the value the
+			// destination actually expresses ("" = auto), the same shape the
+			// build+swap swapModelController persists.
+			tab.effort = cloneStringPtr(&foldedEffort)
+		}
+		tab.Label = identity.label
+		a.saveTabsLocked()
+		a.mu.Unlock()
+		// Task 1161b: the fold is user-visible state — say so, or a silent
+		// max→high reads as the switch having lost the setting. Task 1169:
+		// a special mapping (a destination whose only depth is thinking-off)
+		// carries its own explanatory note instead of the generic fold copy.
+		if foldFrom != "" {
+			if foldNote != "" {
+				a.noticeForTab(tabID, foldNote)
+			} else {
+				foldedDisplay := foldedEffort
+				if foldedDisplay == "" {
+					foldedDisplay = "auto (provider default)"
+				}
+				a.noticeForTab(tabID, fmt.Sprintf("effort %s is not available on %s; switched to %s", foldFrom, switchEntry.Name, foldedDisplay))
+			}
+		}
+		// Same sidecar rationale as the rebuild path: empty sessions do
+		// not autosave a turn, so persisting the provider identity here
+		// keeps a later startup on the provider the tab actually runs, and keeps last-click-wins across overlapping switches.
+		if path := a.currentSessionPathFor(tab); path != "" {
+			if err := agent.SetBranchModelPreserveUpdated(path, switchRef); err != nil {
+				return false, fmt.Errorf("persist selected model: %w", err)
+			}
+		}
+		// A model switch changes the pricing context; discard the
+		// session-local automatic wallet hint, same as the rebuild path.
+		tab.clearRuntimeDisplayCurrency()
+		logAttrs := []any{"tab", tabID, "path", "fast-per-request", "model", switchRef, "elapsed_ms", time.Since(switchStarted).Milliseconds()} // task 148/602: fast path observability (paired against runtime build end path=fallback); elapsed_ms: task 909.
+		if foldFrom != "" {
+			logAttrs = append(logAttrs, "effort_fold", foldFrom+"->"+foldedEffort) // task 1161b: the depth that rode the switch.
+		}
+		slog.Info("desktop: model switch", logAttrs...)
+		// tl1389: the fast path wrote tab.Label/tab.effort with no agent
+		// event to carry them — push the settled meta so the composer's
+		// model name updates on the event instead of the frontend's own
+		// pull chain (MetaForTab → ContextUsage → Effort round trips).
+		a.notifyTabMetaRefresh(tab)
+		return true, nil
 	}
 	return false, nil
 }
@@ -642,9 +623,9 @@ func (a *App) buildModelSwitchController(tab *WorkspaceTab, tabID, name string, 
 	// tl1389 P0: feed the 363A runtime-reuse pool into the model-switch
 	// rebuild (same shape as the rebind chain in app_session_rebind.go).
 	// tl1859（方案A）：键放宽为 root-only——acquire 命中的是本 tab 出向代际的
-	// 同 root 池条目（键里已无 model/effort 维度，出向/入向天然同键）。复用
-	// 跨模型边界仍由 boot 的 persona strip+prepend 兜底
-	// （deepseek_v4_pro_persona.go:22-31），effort 不进复用内容。
+	// 同 root 池条目（键里已无 model/effort 维度，出向/入向天然同键）。
+	// tl1963：跨模型 prompt 边界已不存在（persona 拼接层移除，system prompt
+	// 无 per-model 分支），effort 不进复用内容。
 	// ReuseAssembly 仅在池冷时为 nil，构建退化为 boot.Build 同形。
 	reuseAssembly := a.acquireRuntimeAssembly(runtimeAssemblyKeyForTab(snap.workspaceRoot))
 	newCtrl, assembly, err := boot.BuildWithAssembly(a.bootContext(), boot.Options{
