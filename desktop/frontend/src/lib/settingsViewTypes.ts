@@ -381,6 +381,9 @@ export interface SettingsView {
   quickCommands?: QuickCommandEntry[]; // user-defined composer snippets (#18)
   defaultToolApprovalMode: ToolApprovalMode | string; // default for newly-created sessions
   checkUpdates: boolean; // check for new versions on startup
+  // tl1998: settings switch for the fork's anonymous install beacon
+  // (boot/daily/counters; default on, decision A).
+  beaconTelemetry: boolean;
   updateChannel: string; // compatibility field; always "stable"
   configPath: string;
   shadowedByPath?: string; // workspace reasonix.toml that outranks configPath, when one exists

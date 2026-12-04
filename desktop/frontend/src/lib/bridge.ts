@@ -2597,6 +2597,8 @@ export interface AppBindings extends ToolRecoveryBindings, ModelSettingsBindings
   ReportDesktopWebViewReady(): Promise<void>;
   GetDesktopShellStatus(): Promise<DesktopShellStatusView>;
   SetDesktopCheckUpdates(enabled: boolean): Promise<void>;
+  // tl1998: anonymous install beacon switch (boot/daily/counters).
+  SetDesktopBeaconTelemetry(enabled: boolean): Promise<void>;
   SetDesktopUpdateChannel(channel: string): Promise<void>;
   SetExpandThinking(on: boolean): Promise<void>;
   SetDesktopConversationWidth(width: string): Promise<void>;
@@ -4182,6 +4184,7 @@ function makeMockApp(): AppBindings {
     quickCommands: [],
     defaultToolApprovalMode: "auto",
     checkUpdates: true,
+    beaconTelemetry: true,
     updateChannel: "stable",
     configPath: "~/.reasonix/config.toml",
     shadowedByPath: "~/projects/reasonix/reasonix.toml",

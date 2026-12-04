@@ -330,7 +330,9 @@ func TestBeaconOptOutChannelsEachSilences(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			ts := tc.arm(t)
 			clearBeaconStateFiles(t)
-			NewApp().deliverBeacons()
+			// sendBeacons, not deliverBeacons: the opt-out gate lives on the
+			// scheduling side, so this exercises the real entry (jitter is 0).
+			NewApp().sendBeacons()
 			if got := ts.count(); got != 0 {
 				t.Fatalf("opt-out channel %q still shipped %d payloads, want 0", tc.name, got)
 			}
@@ -341,7 +343,7 @@ func TestBeaconOptOutChannelsEachSilences(t *testing.T) {
 	t.Run("controlSends", func(t *testing.T) {
 		ts := armBeaconTest(t)
 		clearBeaconStateFiles(t)
-		NewApp().deliverBeacons()
+		NewApp().sendBeacons()
 		if ts.count() == 0 {
 			t.Fatal("control round shipped nothing; the gate is broken the other way")
 		}
@@ -552,6 +554,9 @@ func TestBeaconJitterRecheckAfterWait(t *testing.T) {
 // counters file degrades to empty, never to an error path or a send blockage.
 func TestBeaconSilentWhenStateCorrupt(t *testing.T) {
 	ts := armBeaconTest(t)
+	if err := os.MkdirAll(config.MemoryUserDir(), 0o755); err != nil {
+		t.Fatal(err)
+	}
 	if err := os.WriteFile(filepath.Join(config.MemoryUserDir(), beaconCountersFile), []byte("{not json"), 0o644); err != nil {
 		t.Fatal(err)
 	}

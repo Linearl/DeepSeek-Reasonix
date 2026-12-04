@@ -249,15 +249,19 @@ func (a *App) sendBeacons() {
 
 // deliverBeacons performs the actual boot/daily/counters round. Split from
 // sendBeacons so tests can exercise the payload path without the wait.
+//
+// The counters drain claims whatever earlier rounds accumulated and ships it;
+// this round's own increments (boot_channel, beacon_daily) are recorded after
+// the drain, so they ride the NEXT round's counters payload — a launch never
+// mixes its own fresh counts into the flush it triggers.
 func (a *App) deliverBeacons() {
 	id, err := installID()
 	if err != nil {
 		return
 	}
-	// Example signal (tl1998 phase 1 ships the framework plus two
-	// self-observation signals; the list grows on demand). Recorded before the
-	// drain so the launch's own counters ride this round.
-	recordBeaconCounter("boot_channel", beaconChannelBucket(), 1)
+	// Counters first: claim the accumulated counts so a crashed send cannot
+	// double-report, then ship them at the end (after the fold-back decision).
+	drained := drainBeaconCounters()
 
 	envelope := beaconEnvelope{
 		Event:     "boot",
@@ -283,10 +287,11 @@ func (a *App) deliverBeacons() {
 			recordBeaconCounter("beacon_daily", "sent", 1)
 		}
 	}
+	// Example signal (tl1998 phase 1 ships the framework plus two
+	// self-observation signals; the list grows on demand). Recorded after the
+	// drain, riding the next round.
+	recordBeaconCounter("boot_channel", beaconChannelBucket(), 1)
 
-	// Counters: drain what earlier sessions accumulated, ship it, and on
-	// failure fold it back so nothing is lost to a transient outage.
-	drained := drainBeaconCounters()
 	if len(drained) == 0 {
 		return
 	}

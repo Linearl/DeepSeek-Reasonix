@@ -113,6 +113,7 @@ export function baseSettings(displayMode: "standard" | "compact" = "standard"): 
     statusBarItems: ["model", "workspace", "git_branch", "cache", "balance"],
     defaultToolApprovalMode: "auto",
     checkUpdates: true,
+    beaconTelemetry: true,
     updateChannel: "stable",
     configPath: "/tmp/reasonix/config.toml",
     providerKinds: [],
