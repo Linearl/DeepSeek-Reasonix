@@ -171,7 +171,7 @@ type SessionRecord struct {
 	// previous valid row. In-memory only: the durable trace is the row's
 	// unknown turns state plus the repair that heals the sidecar.
 	ActivityStale bool `json:"activityStale,omitempty"`
-	// LogFormat is 2 for sessions whose event log is the append-only DAG; the
+	// LogFormat is 2 for sessions whose event log is the schema-2 graph-era form; the
 	// head fields mirror its selected head and are zero for schema 1.
 	LogFormat          int    `json:"logFormat,omitempty"`
 	HeadCount          int    `json:"headCount,omitempty"`

@@ -49,7 +49,7 @@ type Catalog struct {
 
 // indexStats counts how indexing spends its work (task 195). The counters are
 // cumulative and cheap: they make a silent regression back to full reloads —
-// the pattern that once burned 60.7% of allocations in DAG replay — visible
+// the pattern that once burned 60.7% of allocations in schema-2 log replay — visible
 // from a test or a single log line instead of a pprof session.
 type indexStats struct {
 	unchangedSkips atomic.Int64 // projection untouched: no transcript work at all

@@ -19,11 +19,11 @@ import (
 const (
 	// A half-written last line is usually another writer mid-append: re-stat a
 	// few times before calling the tail torn.
-	sessionDAGTornRetries    = 3
-	sessionDAGTornRetryDelay = 50 * time.Millisecond
+	sessionEventLogTornRetries    = 3
+	sessionEventLogTornRetryDelay = 50 * time.Millisecond
 )
 
-type sessionDAGNode struct {
+type sessionEventLogNode struct {
 	id, parent, head, writer, turn string
 	offset                         int64
 	at                             time.Time
@@ -31,39 +31,39 @@ type sessionDAGNode struct {
 	digest                         string
 }
 
-type sessionDAGTurn struct {
+type sessionEventLogTurn struct {
 	turn, leaf, writer string
 	preserveUser       bool
 	at                 time.Time
 }
 
-type sessionDAGCompaction struct {
+type sessionEventLogCompaction struct {
 	coveredLeaf  string
 	coveredCount int
 	prefixHash   string
 	at           time.Time
 }
 
-type sessionDAGHead struct {
+type sessionEventLogHead struct {
 	id, kind, name, parentHead, forkFrom, writer, leaf string
 	system                                             *provider.Message
 	createdAt, lastActivity                            time.Time
 	lastOffset                                         int64
 	retired                                            bool
-	compaction                                         *sessionDAGCompaction
-	openTurn                                           *sessionDAGTurn
+	compaction                                         *sessionEventLogCompaction
+	openTurn                                           *sessionEventLogTurn
 }
 
-type sessionDAGWriter struct {
+type sessionEventLogWriter struct {
 	id, hostname    string
 	pid             int
 	leaseGeneration uint64
 	lastActivity    time.Time
 }
 
-// sessionDAGState is the replayed graph: every node, every head, and the
+// sessionEventLogState is the replayed graph: every node, every head, and the
 // overlays (patches, redactions) that materialize applies on read.
-type sessionDAGState struct {
+type sessionEventLogState struct {
 	// mu guards the graph against concurrent readers while replayFrom
 	// mutates it in place (task 239 B1-2 follow-up: the state now lives in the
 	// shared cache and can be reached by more than one goroutine — audit H1-1).
@@ -73,12 +73,12 @@ type sessionDAGState struct {
 	path            string
 	generation      int64
 	upgradedFrom    int
-	nodes           map[string]*sessionDAGNode
-	heads           map[string]*sessionDAGHead
+	nodes           map[string]*sessionEventLogNode
+	heads           map[string]*sessionEventLogHead
 	headOrder       []string
 	patches         map[string]provider.Message
 	redactions      map[string]provider.Message
-	writers         map[string]*sessionDAGWriter
+	writers         map[string]*sessionEventLogWriter
 	selected        string
 	orphans         []string
 	records         int
@@ -102,36 +102,36 @@ type sessionDAGState struct {
 	windowStart   int64
 }
 
-func newSessionDAGState(path string) *sessionDAGState {
-	st := &sessionDAGState{
+func newSessionEventLogState(path string) *sessionEventLogState {
+	st := &sessionEventLogState{
 		path:       path,
-		nodes:      map[string]*sessionDAGNode{},
-		heads:      map[string]*sessionDAGHead{},
+		nodes:      map[string]*sessionEventLogNode{},
+		heads:      map[string]*sessionEventLogHead{},
 		patches:    map[string]provider.Message{},
 		redactions: map[string]provider.Message{},
-		writers:    map[string]*sessionDAGWriter{},
+		writers:    map[string]*sessionEventLogWriter{},
 	}
-	st.heads[SessionMainHead] = &sessionDAGHead{id: SessionMainHead, kind: HeadKindMain}
+	st.heads[SessionMainHead] = &sessionEventLogHead{id: SessionMainHead, kind: HeadKindMain}
 	st.headOrder = []string{SessionMainHead}
 	return st
 }
 
-// dagFoldCheckpointEnabled reads the task-308-O2 gate (REASONIX_DAG_FOLD_
+// eventLogFoldCheckpointEnabled reads the task-308-O2 gate (REASONIX_DAG_FOLD_
 // CHECKPOINT=1), the same env-switch precedent as REASONIX_MCP_NO_REUSE;
 // default off.
-func dagFoldCheckpointEnabled() bool {
-	return os.Getenv("REASONIX_DAG_FOLD_CHECKPOINT") == "1"
+func eventLogFoldCheckpointEnabled() bool {
+	return os.Getenv("REASONIX_EVENT_LOG_FOLD_CHECKPOINT") == "1"
 }
 
-// replaySessionDAGFromCheckpoint restores the state from the fold checkpoint
+// replaySessionEventLogFromCheckpoint restores the state from the fold checkpoint
 // and replays only the trailing window from its offset. ok=false on any
 // mismatch (gate off, missing/torn checkpoint, offset out of range, replay
 // error) and the caller falls back to the full replay.
-func replaySessionDAGFromCheckpoint(ctx context.Context, path string, limits sessionReplayLimits) (*sessionDAGState, bool) {
-	if !dagFoldCheckpointEnabled() {
+func replaySessionEventLogFromCheckpoint(ctx context.Context, path string, limits sessionReplayLimits) (*sessionEventLogState, bool) {
+	if !eventLogFoldCheckpointEnabled() {
 		return nil, false
 	}
-	snap, ok := loadDAGCheckpoint(path)
+	snap, ok := loadEventLogCheckpoint(path)
 	if !ok {
 		return nil, false
 	}
@@ -139,30 +139,30 @@ func replaySessionDAGFromCheckpoint(ctx context.Context, path string, limits ses
 	if err != nil {
 		return nil, false
 	}
-	if err := dagCheckpointUsable(snap, path, sessionDAGSchemaVersion, info.Size()); err != nil {
+	if err := eventLogCheckpointUsable(snap, path, sessionEventLogSchemaVersion, info.Size()); err != nil {
 		return nil, false
 	}
 	st := snap.restoreState(path)
 	if err := st.replayFrom(ctx, st.lastGoodEnd, limits); err != nil {
 		return nil, false
 	}
-	slog.Info("agent: dag checkpoint hit", "path", path, "offset", st.lastGoodEnd)
+	slog.Info("agent: event log checkpoint hit", "path", path, "offset", st.lastGoodEnd)
 	return st, true
 }
 
-// replaySessionDAG decodes a schema-2 log. Decoding stops at the first entry
+// replaySchema2EventLog decodes a schema-2 log. Decoding stops at the first entry
 // that fails to parse (damaged=true, lastGoodEnd set); an unsupported schema
 // or entry type is a hard error because a newer writer owns the log.
-func replaySessionDAG(ctx context.Context, path string, limits sessionReplayLimits) (*sessionDAGState, error) {
+func replaySchema2EventLog(ctx context.Context, path string, limits sessionReplayLimits) (*sessionEventLogState, error) {
 	limits = limitsForSessionLog(path, limits)
 	// Task 308-O2: checkpoint-first — restore the replayed state from the fold
 	// checkpoint and replay only the trailing window from its offset. Any
 	// mismatch falls back to the full replay below, so the checkpoint only
 	// ever saves work.
-	if st, ok := replaySessionDAGFromCheckpoint(ctx, path, limits); ok {
+	if st, ok := replaySessionEventLogFromCheckpoint(ctx, path, limits); ok {
 		return st, nil
 	}
-	st := newSessionDAGState(path)
+	st := newSessionEventLogState(path)
 	if err := st.replayFrom(ctx, 0, limits); err != nil {
 		return st, err
 	}
@@ -170,15 +170,15 @@ func replaySessionDAG(ctx context.Context, path string, limits sessionReplayLimi
 	// carries a compaction fold, persist the checkpoint so the NEXT cold read
 	// takes the fast path. Failures are silent — the checkpoint is an
 	// optimization, never a dependency.
-	if dagFoldCheckpointEnabled() {
+	if eventLogFoldCheckpointEnabled() {
 		if head := st.heads[st.selectedHead()]; head != nil && head.compaction != nil {
 			if snap := snapshotFromState(st, head.compaction.prefixHash); snap != nil {
-				_ = saveDAGCheckpoint(path, snap)
+				_ = saveEventLogCheckpoint(path, snap)
 			}
 		}
 	}
-	for attempt := 0; st.damaged && attempt < sessionDAGTornRetries; attempt++ {
-		time.Sleep(sessionDAGTornRetryDelay)
+	for attempt := 0; st.damaged && attempt < sessionEventLogTornRetries; attempt++ {
+		time.Sleep(sessionEventLogTornRetryDelay)
 		info, err := os.Stat(path)
 		if err != nil || info.Size() <= st.size {
 			break
@@ -191,12 +191,12 @@ func replaySessionDAG(ctx context.Context, path string, limits sessionReplayLimi
 	return st, nil
 }
 
-// errSessionDAGTailUnavailable reports that a trailing-window replay could not be
+// errSessionEventLogTailUnavailable reports that a trailing-window replay could not be
 // produced, so the caller falls back to a full replay rather than showing a
 // partial transcript as if it were complete.
-var errSessionDAGTailUnavailable = errors.New("session: trailing-window replay unavailable")
+var errSessionEventLogTailUnavailable = errors.New("session: trailing-window replay unavailable")
 
-// replaySessionDAGTail replays only the last windowBytes of a schema-2 log.
+// replaySessionEventLogTail replays only the last windowBytes of a schema-2 log.
 //
 // Opening a large session replayed every entry ever written, which is what turned
 // a 467 MiB log (100k+ entries, 3880 messages) into a ~19s stall before the first
@@ -207,27 +207,27 @@ var errSessionDAGTailUnavailable = errors.New("session: trailing-window replay u
 // partial-chain state a window produces.
 //
 // Any doubt - an unaligned window, a window with no messages, a decode error -
-// returns errSessionDAGTailUnavailable so the caller can fall back to the full
+// returns errSessionEventLogTailUnavailable so the caller can fall back to the full
 // replay instead of presenting a truncated transcript as the whole one.
-func replaySessionDAGTail(ctx context.Context, path string, windowBytes int64, limits sessionReplayLimits) (*sessionDAGState, error) {
+func replaySessionEventLogTail(ctx context.Context, path string, windowBytes int64, limits sessionReplayLimits) (*sessionEventLogState, error) {
 	limits = limitsForSessionLog(path, limits)
-	start, ok := sessionDAGTailWindowStart(path, windowBytes)
+	start, ok := sessionEventLogTailWindowStart(path, windowBytes)
 	if !ok {
-		return nil, errSessionDAGTailUnavailable
+		return nil, errSessionEventLogTailUnavailable
 	}
-	st := newSessionDAGState(path)
+	st := newSessionEventLogState(path)
 	st.tailTruncated = true
 	st.windowStart = start
 	if err := st.replayFrom(ctx, start, limits); err != nil {
-		return nil, errSessionDAGTailUnavailable
+		return nil, errSessionEventLogTailUnavailable
 	}
 	if len(st.nodes) == 0 || st.damaged {
-		return nil, errSessionDAGTailUnavailable
+		return nil, errSessionEventLogTailUnavailable
 	}
 	return st, nil
 }
 
-// sessionDAGTailWindowStart returns a restart offset that leaves at least
+// sessionEventLogTailWindowStart returns a restart offset that leaves at least
 // windowBytes at the end of the log, snapped back to a line boundary: schema-2
 // entries are one JSON object per line, so the byte after a newline is a legal
 // restart point. ok=false means the file is not large enough to be worth a window
@@ -242,7 +242,7 @@ func replaySessionDAGTail(ctx context.Context, path string, windowBytes int64, l
 // that falls back to the full replay anyway. Snapping backwards keeps the
 // window at least windowBytes and always aligned, at the cost of including at
 // most one extra line.
-func sessionDAGTailWindowStart(path string, windowBytes int64) (int64, bool) {
+func sessionEventLogTailWindowStart(path string, windowBytes int64) (int64, bool) {
 	if windowBytes <= 0 {
 		return 0, false
 	}
@@ -287,7 +287,7 @@ func sessionDAGTailWindowStart(path string, windowBytes int64) (int64, bool) {
 
 // replayFrom applies every entry from byte offset from to the end of the log.
 // Callers use it for the initial pass and for incremental tail reads.
-func (st *sessionDAGState) replayFrom(ctx context.Context, from int64, limits sessionReplayLimits) error {
+func (st *sessionEventLogState) replayFrom(ctx context.Context, from int64, limits sessionReplayLimits) error {
 	// H1-1: the whole incremental replay mutates the graph in place; hold the
 	// write lock so concurrent readers (snapshotNodes) never see a half-applied
 	// entry set.
@@ -302,7 +302,7 @@ func (st *sessionDAGState) replayFrom(ctx context.Context, from int64, limits se
 // locked pass — going through replayFrom there would take st.mu a second time
 // and deadlock, because sync.RWMutex is not reentrant (P19 遗留③: any log with
 // complete entries behind a torn line hung the replay forever).
-func (st *sessionDAGState) replayFromLocked(ctx context.Context, from int64, limits sessionReplayLimits) error {
+func (st *sessionEventLogState) replayFromLocked(ctx context.Context, from int64, limits sessionReplayLimits) error {
 	// Size the byte budget to the file before deciding anything about it. The budget exists so a
 	// damaged log cannot exhaust memory while decoding, and the size is known here - refusing an
 	// oversize log instead of sizing to it left sessions that were fractions of a percent over
@@ -337,7 +337,7 @@ func (st *sessionDAGState) replayFromLocked(ctx context.Context, from int64, lim
 		if err := ctx.Err(); err != nil {
 			return err
 		}
-		var e sessionDAGEntry
+		var e sessionEventLogEntry
 		if err := dec.Decode(&e); err != nil {
 			if ctxErr := ctx.Err(); ctxErr != nil {
 				return ctxErr
@@ -350,7 +350,7 @@ func (st *sessionDAGState) replayFromLocked(ctx context.Context, from int64, lim
 			}
 			return st.resumePastTornLine(ctx, limits)
 		}
-		if e.SchemaVersion != sessionDAGSchemaVersion {
+		if e.SchemaVersion != sessionEventLogSchemaVersion {
 			return fmt.Errorf("decode session event log %s: unsupported schema version %d", st.path, e.SchemaVersion)
 		}
 		if st.records >= limits.maxRecords {
@@ -372,26 +372,26 @@ func (st *sessionDAGState) replayFromLocked(ctx context.Context, from int64, lim
 
 // apply folds one entry into the state. ok=false marks an undecodable entry
 // (the replay stops there); err is reserved for hard errors and budget limits.
-func (st *sessionDAGState) apply(ctx context.Context, e sessionDAGEntry, offset int64, limits sessionReplayLimits) (bool, error) {
+func (st *sessionEventLogState) apply(ctx context.Context, e sessionEventLogEntry, offset int64, limits sessionReplayLimits) (bool, error) {
 	switch e.Type {
-	case sessionDAGTypeLog:
+	case sessionEventLogTypeLog:
 		st.generation = e.Generation
 		st.upgradedFrom = e.UpgradedFrom
-	case sessionDAGTypeMessage:
+	case sessionEventLogTypeMessage:
 		return st.applyMessage(ctx, e, offset, limits)
-	case sessionDAGTypePatch, sessionDAGTypeSystem, sessionDAGTypeRedact, sessionDAGTypeWriter:
+	case sessionEventLogTypePatch, sessionEventLogTypeSystem, sessionEventLogTypeRedact, sessionEventLogTypeWriter:
 		return st.applyOverlay(ctx, e, limits)
-	case sessionDAGTypeFork, sessionDAGTypeRewind, sessionDAGTypeSelect, sessionDAGTypeRename, sessionDAGTypeRetire,
-		sessionDAGTypeTurnBegin, sessionDAGTypeTurnEnd, sessionDAGTypeCompaction:
+	case sessionEventLogTypeFork, sessionEventLogTypeRewind, sessionEventLogTypeSelect, sessionEventLogTypeRename, sessionEventLogTypeRetire,
+		sessionEventLogTypeTurnBegin, sessionEventLogTypeTurnEnd, sessionEventLogTypeCompaction:
 		return st.applyHeadMarker(e, offset), nil
-	case sessionDAGTypeCheckpoint:
+	case sessionEventLogTypeCheckpoint:
 	default:
 		return false, fmt.Errorf("decode session event log %s: unsupported entry type %q", st.path, e.Type)
 	}
 	return true, nil
 }
 
-func (st *sessionDAGState) applyMessage(ctx context.Context, e sessionDAGEntry, offset int64, limits sessionReplayLimits) (bool, error) {
+func (st *sessionEventLogState) applyMessage(ctx context.Context, e sessionEventLogEntry, offset int64, limits sessionReplayLimits) (bool, error) {
 	if e.ID == "" {
 		return false, nil
 	}
@@ -409,7 +409,7 @@ func (st *sessionDAGState) applyMessage(ctx context.Context, e sessionDAGEntry, 
 			st.orphans = append(st.orphans, e.ID)
 		}
 	}
-	st.nodes[e.ID] = &sessionDAGNode{
+	st.nodes[e.ID] = &sessionEventLogNode{
 		id: e.ID, parent: e.Parent, head: e.Head, writer: e.Writer, turn: e.Turn,
 		offset: offset, at: e.At, msg: m, digest: e.Digest,
 	}
@@ -426,9 +426,9 @@ func (st *sessionDAGState) applyMessage(ctx context.Context, e sessionDAGEntry, 
 // applyOverlay handles the entries that change how messages read without
 // moving any head: patch replacements, system overrides, redactions, writer
 // identity.
-func (st *sessionDAGState) applyOverlay(ctx context.Context, e sessionDAGEntry, limits sessionReplayLimits) (bool, error) {
+func (st *sessionEventLogState) applyOverlay(ctx context.Context, e sessionEventLogEntry, limits sessionReplayLimits) (bool, error) {
 	switch e.Type {
-	case sessionDAGTypePatch:
+	case sessionEventLogTypePatch:
 		if _, known := st.nodes[e.Target]; !known {
 			return true, nil
 		}
@@ -438,13 +438,13 @@ func (st *sessionDAGState) applyOverlay(ctx context.Context, e sessionDAGEntry, 
 		}
 		m.ID = e.Target
 		st.patches[e.Target] = m
-	case sessionDAGTypeSystem:
+	case sessionEventLogTypeSystem:
 		m, ok, err := st.decodeOne(ctx, e.Msgs, limits)
 		if err != nil || !ok {
 			return ok, err
 		}
 		st.headFor(e.Head, e.At).system = &m
-	case sessionDAGTypeRedact:
+	case sessionEventLogTypeRedact:
 		for id, raw := range e.Targets {
 			m, ok, err := st.decodeOne(ctx, raw, limits)
 			if err != nil || !ok {
@@ -453,7 +453,7 @@ func (st *sessionDAGState) applyOverlay(ctx context.Context, e sessionDAGEntry, 
 			m.ID = id
 			st.redactions[id] = m
 		}
-	case sessionDAGTypeWriter:
+	case sessionEventLogTypeWriter:
 		w := st.touchWriter(e.Writer, e.At)
 		w.pid, w.hostname, w.leaseGeneration = e.PID, e.Hostname, e.LeaseGeneration
 	}
@@ -462,9 +462,9 @@ func (st *sessionDAGState) applyOverlay(ctx context.Context, e sessionDAGEntry, 
 
 // applyHeadMarker handles the entries that create or move heads. Only a fork
 // without a new head id is undecodable.
-func (st *sessionDAGState) applyHeadMarker(e sessionDAGEntry, offset int64) bool {
+func (st *sessionEventLogState) applyHeadMarker(e sessionEventLogEntry, offset int64) bool {
 	switch e.Type {
-	case sessionDAGTypeFork:
+	case sessionEventLogTypeFork:
 		if e.NewHead == "" {
 			return false
 		}
@@ -486,33 +486,33 @@ func (st *sessionDAGState) applyHeadMarker(e sessionDAGEntry, offset int64) bool
 		if forkFrom == "" && kind == HeadKindConcurrent && parent.leaf != "" {
 			forkFrom = parent.leaf
 		}
-		st.heads[e.NewHead] = &sessionDAGHead{
+		st.heads[e.NewHead] = &sessionEventLogHead{
 			id: e.NewHead, kind: kind, name: e.Name, parentHead: parent.id, forkFrom: forkFrom,
 			writer: e.Writer, leaf: e.From, system: parent.system,
 			createdAt: e.At, lastActivity: e.At, lastOffset: offset,
 		}
 		st.headOrder = append(st.headOrder, e.NewHead)
 		st.touchWriter(e.Writer, e.At)
-	case sessionDAGTypeRewind:
+	case sessionEventLogTypeRewind:
 		h := st.headFor(e.Head, e.At)
 		h.leaf = e.To
 		h.lastActivity, h.lastOffset = e.At, offset
 		st.touchWriter(e.Writer, e.At)
-	case sessionDAGTypeSelect:
+	case sessionEventLogTypeSelect:
 		st.selected = e.Head
-	case sessionDAGTypeRename:
+	case sessionEventLogTypeRename:
 		st.headFor(e.Head, e.At).name = e.Name
-	case sessionDAGTypeRetire:
+	case sessionEventLogTypeRetire:
 		st.headFor(e.Head, e.At).retired = true
-	case sessionDAGTypeTurnBegin:
-		st.headFor(e.Head, e.At).openTurn = &sessionDAGTurn{turn: e.Turn, leaf: e.Leaf, writer: e.Writer, preserveUser: e.PreserveUser, at: e.At}
-	case sessionDAGTypeTurnEnd:
+	case sessionEventLogTypeTurnBegin:
+		st.headFor(e.Head, e.At).openTurn = &sessionEventLogTurn{turn: e.Turn, leaf: e.Leaf, writer: e.Writer, preserveUser: e.PreserveUser, at: e.At}
+	case sessionEventLogTypeTurnEnd:
 		h := st.headFor(e.Head, e.At)
 		if h.openTurn != nil && (e.Turn == "" || h.openTurn.turn == e.Turn) {
 			h.openTurn = nil
 		}
-	case sessionDAGTypeCompaction:
-		st.headFor(e.Head, e.At).compaction = &sessionDAGCompaction{
+	case sessionEventLogTypeCompaction:
+		st.headFor(e.Head, e.At).compaction = &sessionEventLogCompaction{
 			coveredLeaf: e.CoveredLeaf, coveredCount: e.CoveredCount, prefixHash: e.PrefixHash, at: e.At,
 		}
 	}
@@ -521,7 +521,7 @@ func (st *sessionDAGState) applyHeadMarker(e sessionDAGEntry, offset int64) bool
 
 // decodeOne decodes the single-message array carried by message, system, and
 // redact entries through the same bounded decoder as schema-1 records.
-func (st *sessionDAGState) decodeOne(ctx context.Context, raw json.RawMessage, limits sessionReplayLimits) (provider.Message, bool, error) {
+func (st *sessionEventLogState) decodeOne(ctx context.Context, raw json.RawMessage, limits sessionReplayLimits) (provider.Message, bool, error) {
 	msgs, items, err := decodeSessionEventMessages(ctx, st.path, raw, len(st.nodes), st.collectionItems, limits)
 	if err != nil {
 		if ctxErr := ctx.Err(); ctxErr != nil {
@@ -541,13 +541,13 @@ func (st *sessionDAGState) decodeOne(ctx context.Context, raw json.RawMessage, l
 
 // headFor resolves a head id, creating an undeclared head rather than dropping
 // the entries that reference it; an empty id means the main head.
-func (st *sessionDAGState) headFor(id string, at time.Time) *sessionDAGHead {
+func (st *sessionEventLogState) headFor(id string, at time.Time) *sessionEventLogHead {
 	if id == "" {
 		id = SessionMainHead
 	}
 	h := st.heads[id]
 	if h == nil {
-		h = &sessionDAGHead{id: id, createdAt: at}
+		h = &sessionEventLogHead{id: id, createdAt: at}
 		st.heads[id] = h
 		st.headOrder = append(st.headOrder, id)
 	}
@@ -557,10 +557,10 @@ func (st *sessionDAGState) headFor(id string, at time.Time) *sessionDAGHead {
 	return h
 }
 
-func (st *sessionDAGState) touchWriter(id string, at time.Time) *sessionDAGWriter {
+func (st *sessionEventLogState) touchWriter(id string, at time.Time) *sessionEventLogWriter {
 	w := st.writers[id]
 	if w == nil {
-		w = &sessionDAGWriter{id: id}
+		w = &sessionEventLogWriter{id: id}
 		st.writers[id] = w
 	}
 	if at.After(w.lastActivity) {
@@ -572,7 +572,7 @@ func (st *sessionDAGState) touchWriter(id string, at time.Time) *sessionDAGWrite
 // chainIDs returns the message ids of a head from root to leaf. It stops at an
 // orphan root (parent never seen) so a rotated-away prefix degrades to a
 // shorter transcript instead of a failed load.
-func (st *sessionDAGState) chainIDs(headID string) []string {
+func (st *sessionEventLogState) chainIDs(headID string) []string {
 	h := st.heads[headID]
 	if h == nil {
 		return nil
@@ -598,7 +598,7 @@ func (st *sessionDAGState) chainIDs(headID string) []string {
 // appliedMessage is one node with its latest patch and any redaction
 // substituted; a patch is provider-equivalent to the original by contract, so
 // the swap never touches provider-visible bytes.
-func (st *sessionDAGState) appliedMessage(n *sessionDAGNode) provider.Message {
+func (st *sessionEventLogState) appliedMessage(n *sessionEventLogNode) provider.Message {
 	m := n.msg
 	if p, ok := st.patches[n.id]; ok {
 		m = p
@@ -613,7 +613,7 @@ func (st *sessionDAGState) appliedMessage(n *sessionDAGNode) provider.Message {
 // materialize builds the transcript of one head: the parent chain with
 // patches merged, redactions substituted, and the head's system override at
 // position 0. times mirror msgs with each entry's append time.
-func (st *sessionDAGState) materialize(headID string) ([]provider.Message, []time.Time) {
+func (st *sessionEventLogState) materialize(headID string) ([]provider.Message, []time.Time) {
 	ids := st.chainIDs(headID)
 	msgs := make([]provider.Message, 0, len(ids)+1)
 	times := make([]time.Time, 0, len(ids)+1)

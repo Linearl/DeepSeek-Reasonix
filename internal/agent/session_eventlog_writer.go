@@ -14,23 +14,23 @@ import (
 	"reasonix/internal/store"
 )
 
-// sessionDAGTailRepairMinAge keeps tail repair from truncating a line another
+// sessionEventLogTailRepairMinAge keeps tail repair from truncating a line another
 // writer is still appending: a torn tail is only cut once the log has been
 // quiet for this long.
-const sessionDAGTailRepairMinAge = 2 * time.Second
+const sessionEventLogTailRepairMinAge = 2 * time.Second
 
-type sessionDAGHeader struct {
+type sessionEventLogHeader struct {
 	generation   int64
 	upgradedFrom int
 }
 
-// encodeSessionDAGEntries serializes entries one per line, filling in the
+// encodeSessionEventLogEntries serializes entries one per line, filling in the
 // schema version and the default writer/timestamp.
-func encodeSessionDAGEntries(entries []sessionDAGEntry, now time.Time) ([]byte, error) {
+func encodeSessionEventLogEntries(entries []sessionEventLogEntry, now time.Time) ([]byte, error) {
 	var buf bytes.Buffer
 	for i := range entries {
 		e := &entries[i]
-		e.SchemaVersion = sessionDAGSchemaVersion
+		e.SchemaVersion = sessionEventLogSchemaVersion
 		if e.At.IsZero() {
 			e.At = now
 		}
@@ -47,11 +47,11 @@ func encodeSessionDAGEntries(entries []sessionDAGEntry, now time.Time) ([]byte, 
 	return buf.Bytes(), nil
 }
 
-// appendSessionDAGEntries writes entries as one contiguous batch and returns
+// appendSessionEventLogEntries writes entries as one contiguous batch and returns
 // the log size afterwards. Callers hold the session file lock: JSON lines
 // exceed PIPE_BUF, so the flock, not O_APPEND, is what keeps two writers'
 // batches from interleaving.
-func appendSessionDAGEntries(sessionPath string, entries []sessionDAGEntry, sync bool) (int64, error) {
+func appendSessionEventLogEntries(sessionPath string, entries []sessionEventLogEntry, sync bool) (int64, error) {
 	path := store.SessionEventLog(sessionPath)
 	if path == "" {
 		return 0, fmt.Errorf("empty session event log path")
@@ -63,7 +63,7 @@ func appendSessionDAGEntries(sessionPath string, entries []sessionDAGEntry, sync
 		}
 		return info.Size(), nil
 	}
-	fileutil.Crash("dag-append", path)
+	fileutil.Crash("eventlog-append", path)
 	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
 		return 0, err
 	}
@@ -73,7 +73,7 @@ func appendSessionDAGEntries(sessionPath string, entries []sessionDAGEntry, sync
 	if _, err := ensureSessionEventLogPlain(sessionPath); err != nil {
 		return 0, err
 	}
-	data, err := encodeSessionDAGEntries(entries, time.Now().UTC())
+	data, err := encodeSessionEventLogEntries(entries, time.Now().UTC())
 	if err != nil {
 		return 0, err
 	}
@@ -103,35 +103,35 @@ func appendSessionDAGEntries(sessionPath string, entries []sessionDAGEntry, sync
 	return info.Size(), f.Close()
 }
 
-// readSessionDAGHeader decodes the leading log entry without reading the rest
+// readSessionEventLogHeader decodes the leading log entry without reading the rest
 // of the file, so a writer can notice a rotation (new generation) cheaply.
-func readSessionDAGHeader(sessionPath string) (sessionDAGHeader, bool, error) {
+func readSessionEventLogHeader(sessionPath string) (sessionEventLogHeader, bool, error) {
 	path := store.SessionEventLog(sessionPath)
 	if path == "" {
-		return sessionDAGHeader{}, false, nil
+		return sessionEventLogHeader{}, false, nil
 	}
 	f, err := os.Open(path)
 	if err != nil {
 		if os.IsNotExist(err) {
-			return sessionDAGHeader{}, false, nil
+			return sessionEventLogHeader{}, false, nil
 		}
-		return sessionDAGHeader{}, false, err
+		return sessionEventLogHeader{}, false, err
 	}
 	defer f.Close()
-	var e sessionDAGEntry
+	var e sessionEventLogEntry
 	if err := json.NewDecoder(io.LimitReader(f, sessionEventProbeMaxBytes)).Decode(&e); err != nil {
-		return sessionDAGHeader{}, false, nil
+		return sessionEventLogHeader{}, false, nil
 	}
-	if e.SchemaVersion != sessionDAGSchemaVersion || e.Type != sessionDAGTypeLog {
-		return sessionDAGHeader{}, false, nil
+	if e.SchemaVersion != sessionEventLogSchemaVersion || e.Type != sessionEventLogTypeLog {
+		return sessionEventLogHeader{}, false, nil
 	}
-	return sessionDAGHeader{generation: e.Generation, upgradedFrom: e.UpgradedFrom}, true, nil
+	return sessionEventLogHeader{generation: e.Generation, upgradedFrom: e.UpgradedFrom}, true, nil
 }
 
-// repairSessionDAGTail truncates a torn tail found by replay once the log has
+// repairSchema2EventLogTail truncates a torn tail found by replay once the log has
 // been quiet long enough that no writer can still be finishing that line. The
 // discarded bytes go to the .damaged sidecar first. Callers hold the file lock.
-func repairSessionDAGTail(sessionPath string, st *sessionDAGState, now time.Time) (bool, error) {
+func repairSchema2EventLogTail(sessionPath string, st *sessionEventLogState, now time.Time) (bool, error) {
 	if st == nil || !st.damaged || st.lastGoodEnd >= st.size {
 		return false, nil
 	}
@@ -140,7 +140,7 @@ func repairSessionDAGTail(sessionPath string, st *sessionDAGState, now time.Time
 	if err != nil {
 		return false, err
 	}
-	if info.Size() != st.size || now.Sub(info.ModTime()) < sessionDAGTailRepairMinAge {
+	if info.Size() != st.size || now.Sub(info.ModTime()) < sessionEventLogTailRepairMinAge {
 		return false, nil
 	}
 	if preserveErr := preserveDamagedEventLogTail(sessionPath, path, st.lastGoodEnd, st.size); preserveErr != nil {

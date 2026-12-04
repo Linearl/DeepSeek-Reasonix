@@ -25,11 +25,11 @@ type sessionLoadResult struct {
 	times      []time.Time
 	fromEvents bool
 	damaged    bool
-	dag        bool
+	schema2    bool
 	head       HeadRef
 	headCount  int
-	state      *sessionDAGState
-	openTurn   *sessionDAGTurn
+	state      *sessionEventLogState
+	openTurn   *sessionEventLogTurn
 	events     []HeadEvent
 	// tailTruncated reports that msgs holds only the tail of the transcript
 	// because the log was too large to replay in full for a first paint. Readers
@@ -43,7 +43,7 @@ type sessionLoadResult struct {
 
 // tl1227: the schema-2-only first-paint tail window
 // (sessionTranscriptTailThresholdBytes / sessionTranscriptTailWindowBytes /
-// replaySessionDAGTail) retired with the read split; first paint and full
+// replaySessionEventLogTail) retired with the read split; first paint and full
 // reads share the single schema-1 path, whose trailing-replace replay is
 // already bounded.
 
@@ -104,7 +104,7 @@ func loadSessionMessagesWithContext(ctx context.Context, sessionPath string, lim
 const sessionCheckpointTailWindowBytes = int64(20 << 20)
 
 // loadSessionTranscript dispatches on the log schema: a schema-2 log replays
-// the DAG and materializes its selected head, a schema-1 log replays its
+// its entries and materializes its selected head, a schema-1 log replays its
 // records, and anything else falls back to the .jsonl checkpoint.
 func loadSessionTranscript(ctx context.Context, sessionPath string, limits sessionReplayLimits, hasher *sessionTranscriptHasher) (sessionLoadResult, error) {
 	return loadSessionTranscriptMode(ctx, sessionPath, limits, hasher, false)
@@ -130,9 +130,9 @@ func loadSessionTranscriptMode(ctx context.Context, sessionPath string, limits s
 	timings.materialize = sessionLoadNow().Sub(matStart)
 	// Adapt the byte budget here rather than at each caller. The budget exists so a damaged
 	// log cannot exhaust memory while decoding into a larger graph, and the file size is known
-	// before decoding - so it can be sized to the file instead of refusing it. The DAG replay
+	// before decoding - so it can be sized to the file instead of refusing it. The schema-2 replay
 	// already adapted internally, but this entry point did not, so a log just over the default
-	// budget was still refused on the non-DAG path (task 104). The record, message and
+	// budget was still refused on the schema-1 path (task 104). The record, message and
 	// collection caps are untouched, and the adaptive allowance keeps its own 1 GiB ceiling.
 	probeStart := sessionLoadNow()
 	limits = limitsForSessionLog(sessionPath, limits)
@@ -150,13 +150,13 @@ func loadSessionTranscriptMode(ctx context.Context, sessionPath string, limits s
 		return sessionLoadResult{timings: timings}, err
 	}
 	if probe.futureSchema {
-		return sessionLoadResult{fromEvents: true, timings: timings}, fmt.Errorf("session event log for %s uses schema %d; this build supports up to %d", sessionPath, probe.schemaVersion, sessionDAGSchemaVersion)
+		return sessionLoadResult{fromEvents: true, timings: timings}, fmt.Errorf("session event log for %s uses schema %d; this build supports up to %d", sessionPath, probe.schemaVersion, sessionEventLogSchemaVersion)
 	}
-	// tl1227 读侧单路径化：schema-2 DAG 读分支已退役。存量 DAG 日志由
-	// MigrateSessionDAGLog 一次性无损迁移为 schema-1（原字节存
+	// tl1227 读侧单路径化：schema-2 读分支已退役。存量 schema-2 日志由
+	// MigrateSessionEventLog 一次性无损迁移为 schema-1（原字节存
 	// .dagbak-tl1227 备份）；残余 schema-2 日志（v2 逃生门产物或迁移窗口
 	// 遗漏）弃读封存——native 条件不中，落到下方 .jsonl checkpoint 兜底，
-	// 不再有任何 DAG 重放读路径。
+	// 不再有任何 schema-2 重放读路径。
 	decodeStart := sessionLoadNow()
 	if probe.native && probe.size > 0 {
 		replay, replayErr := replaySessionEventLogWithContext(ctx, logPath, limits, hasher)
@@ -413,7 +413,7 @@ func loadSessionWithReaderTraced(path string, tr *sessionLoadTrace, read func(*s
 	if res.state != nil {
 		sessionGraphCachePut(store.SessionEventLog(path), res.state)
 	}
-	s := &Session{Messages: msgs, eventLogDamaged: res.damaged, tailTruncated: res.tailTruncated, head: sessionHeadState{ref: res.head, dag: res.dag, headCount: res.headCount, state: nil, openTurn: res.openTurn, events: res.events}}
+	s := &Session{Messages: msgs, eventLogDamaged: res.damaged, tailTruncated: res.tailTruncated, head: sessionHeadState{ref: res.head, schema2: res.schema2, headCount: res.headCount, state: nil, openTurn: res.openTurn, events: res.events}}
 	// Repair persisted-history-safe issues before anything reads the session.
 	// Old sessions (pre adde2d3e) and interrupted turns can carry empty tool-call
 	// names, dangling tool_calls, or half-streamed argument JSON that DeepSeek
@@ -566,12 +566,12 @@ func (s *Session) upgradeTruncatedTranscriptForWrite(path string) error {
 	s.Messages = merged
 	s.tailTruncated = false
 	s.tailWindowLen = 0
-	if res.dag {
-		// Task 239 B1-2: release DAG to shared cache; do not hold res.state on Session.
+	if res.schema2 {
+		// Task 239 B1-2: release replay state to shared cache; do not hold res.state on Session.
 		if res.state != nil {
 			sessionGraphCachePut(store.SessionEventLog(path), res.state)
 		}
-		s.head = sessionHeadState{ref: res.head, dag: res.dag, headCount: res.headCount, state: nil, openTurn: res.openTurn, events: res.events}
+		s.head = sessionHeadState{ref: res.head, schema2: res.schema2, headCount: res.headCount, state: nil, openTurn: res.openTurn, events: res.events}
 	}
 	s.mu.Unlock()
 	slog.Info("session: upgraded a first-paint transcript to the full one before saving",

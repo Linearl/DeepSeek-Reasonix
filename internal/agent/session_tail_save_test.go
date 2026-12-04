@@ -15,8 +15,8 @@ import (
 // the first-paint loader: below the size threshold it must behave exactly like
 // LoadSession, including not claiming the transcript is truncated.
 func TestLoadSessionTailMatchesFullLoadForSmallSessions(t *testing.T) {
-	t.Skip("tl1227 DAG 读退役: Tail 直通扁平读后 DAG 对等性场景不再可达；存量 DAG 日志由 MigrateSessionDAGLog 一次性迁移为 schema-1，读侧单路径化后本场景不再可达")
-	path := dagTestSession(t)
+	t.Skip("tl1227 schema-2 读退役: Tail 直通扁平读后 schema-2 对等性场景不再可达；存量 schema-2 日志由 MigrateSessionEventLog 一次性迁移为 schema-1，读侧单路径化后本场景不再可达")
+	path := eventLogTestSession(t)
 	_, _ = dagWideLog(t, path, 8)
 
 	full, err := LoadSession(path)
@@ -42,8 +42,8 @@ func TestLoadSessionTailMatchesFullLoadForSmallSessions(t *testing.T) {
 // property behind wiring the tail into hydrate: a first-paint Session that is
 // about to be written must be replaced by the complete transcript first.
 func TestUpgradeTruncatedTranscriptForWriteRestoresFullHistory(t *testing.T) {
-	t.Skip("tl1227 DAG 读退役: 截断转录升级写链读回经已删读面；存量 DAG 日志由 MigrateSessionDAGLog 一次性迁移为 schema-1，读侧单路径化后本场景不再可达")
-	path := dagTestSession(t)
+	t.Skip("tl1227 schema-2 读退役: 截断转录升级写链读回经已删读面；存量 schema-2 日志由 MigrateSessionEventLog 一次性迁移为 schema-1，读侧单路径化后本场景不再可达")
+	path := eventLogTestSession(t)
 	_, _ = dagWideLog(t, path, 12)
 
 	full, err := LoadSession(path)
@@ -82,8 +82,8 @@ func TestUpgradeTruncatedTranscriptForWriteRestoresFullHistory(t *testing.T) {
 // TestSaveUpgradesTruncatedTranscriptBeforeWriting is the end-to-end form: a
 // truncated Session must never reach disk, because a save is a full rewrite.
 func TestSaveUpgradesTruncatedTranscriptBeforeWriting(t *testing.T) {
-	t.Skip("tl1227 DAG 读退役: 截断转录升级写链读回经已删读面；存量 DAG 日志由 MigrateSessionDAGLog 一次性迁移为 schema-1，读侧单路径化后本场景不再可达")
-	path := dagTestSession(t)
+	t.Skip("tl1227 schema-2 读退役: 截断转录升级写链读回经已删读面；存量 schema-2 日志由 MigrateSessionEventLog 一次性迁移为 schema-1，读侧单路径化后本场景不再可达")
+	path := eventLogTestSession(t)
 	_, _ = dagWideLog(t, path, 12)
 
 	full, err := LoadSession(path)
@@ -112,8 +112,8 @@ func TestSaveUpgradesTruncatedTranscriptBeforeWriting(t *testing.T) {
 // remembered for the exact bytes that produced it and is dropped as soon as the
 // log changes.
 func TestSessionReplayRefusalCacheIsKeyedOnLogState(t *testing.T) {
-	path := dagTestSession(t)
-	dagLinearLog(t, path)
+	path := eventLogTestSession(t)
+	eventLogLinearLog(t, path)
 	logPath := store.SessionEventLog(path)
 	forgetSessionReplayRefusal(logPath)
 
@@ -142,7 +142,7 @@ func TestSessionReplayRefusalCacheIsKeyedOnLogState(t *testing.T) {
 	if _, ok := cachedSessionReplayRefusal(logPath); !ok {
 		t.Fatal("refusal disappeared after re-remembering")
 	}
-	appendSessionDAGEntriesForTest(t, logPath)
+	appendSessionEventLogEntriesForTest(t, logPath)
 	if _, ok := cachedSessionReplayRefusal(logPath); ok {
 		t.Fatal("a changed log must be retried, not served from the refusal cache")
 	}
@@ -151,9 +151,9 @@ func TestSessionReplayRefusalCacheIsKeyedOnLogState(t *testing.T) {
 // TestLoadSessionTranscriptServesRefusalsWithoutReplaying proves the guard is on
 // the load path, not just available as a helper.
 func TestLoadSessionTranscriptServesRefusalsWithoutReplaying(t *testing.T) {
-	t.Skip("tl1227 DAG 读退役: refusal 缓存断言依赖 schema-2 读面场景；存量 DAG 日志由 MigrateSessionDAGLog 一次性迁移为 schema-1，读侧单路径化后本场景不再可达")
-	path := dagTestSession(t)
-	dagLinearLog(t, path)
+	t.Skip("tl1227 schema-2 读退役: refusal 缓存断言依赖 schema-2 读面场景；存量 schema-2 日志由 MigrateSessionEventLog 一次性迁移为 schema-1，读侧单路径化后本场景不再可达")
+	path := eventLogTestSession(t)
+	eventLogLinearLog(t, path)
 	logPath := store.SessionEventLog(path)
 	forgetSessionReplayRefusal(logPath)
 	t.Cleanup(func() { forgetSessionReplayRefusal(logPath) })
@@ -170,7 +170,7 @@ func TestLoadSessionTranscriptServesRefusalsWithoutReplaying(t *testing.T) {
 	}
 }
 
-func appendSessionDAGEntriesForTest(t *testing.T, logPath string) {
+func appendSessionEventLogEntriesForTest(t *testing.T, logPath string) {
 	t.Helper()
 	f, err := os.OpenFile(logPath, os.O_WRONLY|os.O_APPEND, 0o600)
 	if err != nil {

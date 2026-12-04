@@ -13,12 +13,12 @@ import (
 // decode. When complete entries follow the bad line it is skipped as a hole,
 // so a tail another writer appended after a crash-torn line (or an unlocked
 // shutdown append behind one) stays readable; a bad region that runs to the
-// end of the file is the torn tail repairSessionDAGTail already handles.
+// end of the file is the torn tail repairSchema2EventLogTail already handles.
 //
 // It runs inside replayFromLocked (st.mu held by the interrupted replay) and
 // re-enters the decoder through replayFromLocked: replayFrom here would lock
 // st.mu a second time and deadlock (P19 遗留③).
-func (st *sessionDAGState) resumePastTornLine(ctx context.Context, limits sessionReplayLimits) error {
+func (st *sessionEventLogState) resumePastTornLine(ctx context.Context, limits sessionReplayLimits) error {
 	badStart := st.lastGoodEnd
 	if badStart > 0 {
 		badStart++

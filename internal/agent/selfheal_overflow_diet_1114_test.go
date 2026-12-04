@@ -21,8 +21,8 @@ import (
 
 // 任务 1114 回归钉：投影失效 × 物理超窗时的自动应急减肥。
 //
-// tl1083 §5.2-P0① 前置门槛改绑：原三钉随 tl1227 DAG 读退役被整组 t.Skip
-// （DAG fixture 的取样读面已删）——这正是「Diet 对 schema-1 会话结构性
+// tl1083 §5.2-P0① 前置门槛改绑：原三钉随 tl1227 schema-2 读退役被整组 t.Skip
+// （schema-2 fixture 的取样读面已删）——这正是「Diet 对 schema-1 会话结构性
 // 失效」的测试面呈现。本文件以 schema-1 物化转录 fixture 重新武装三钉，
 // 并补三条护栏钉：可校验判据 fail-safe（校验失败拒绝重写）、备份白名单
 // 先行顺序（原件字节先落备份再动笔）、重写产物逐字校验（verify=ok 进
@@ -82,7 +82,7 @@ func waitForDietSettled1114(t *testing.T, a *Agent) bool {
 	return false
 }
 
-// ① §6.1 验收主腿：非 DAG（schema-1 物化转录）+ 失效 + 3×超窗 ⇒ Diet 通路
+// ① §6.1 验收主腿：非 schema-2（schema-1 物化转录）+ 失效 + 3×超窗 ⇒ Diet 通路
 // 触发、会话回到可发送态、repair 记录带 strip+fold 与 verify=ok、备份目录
 // 先于重写持有原件字节（备份里的 data: 载荷还在，活文件已剥净）。
 func Test1114OverflowDietFiresOnFallbackEpisodeSchemaOne(t *testing.T) {

@@ -14,8 +14,8 @@ import (
 // TestSessionResumeThroughRealBuildKeepsModelMessages（原
 // TestEffectSessionLogUpgradeKeepsModelMessagesThroughRealBuild）改述：原测试
 // 钉「schema-1 → schema-2 升级保模型消息字节不变」——升级目标与 heads 读数都
-// 随 schema-2/DAG 头机制退役（tl1227 ListSessionHeads 恒空垫片，tl1280 删
-// DAG 写路径，REASONIX_SESSION_LOG 环境钉随 dagSaveRoute 一同失效），升级腿
+// 随 schema-2 头机制退役（tl1227 ListSessionHeads 恒空垫片，tl1280 删
+// schema-2 写路径，REASONIX_SESSION_LOG 环境钉随已删的 schema-2 慢车道一同失效），升级腿
 // 不可达。保留并继续钉住其中独立于格式的红线：真实 Build 栈写下会话 → 换一
 // 个 runtime 走 lease+Resume 续跑 → provider 可见转录（含 id）前缀字节不变且
 // 继续增长——提示缓存前缀永不被格式/重载改动。

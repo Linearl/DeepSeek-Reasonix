@@ -19,7 +19,7 @@ import (
 )
 
 func TestP18SaveQueueUnderLoaderLoop(t *testing.T) {
-	if dagLoadCacheEnabled() {
+	if eventLogLoadCacheEnabled() {
 		t.Logf("P18 probe: load cache ENABLED (default)")
 	} else {
 		t.Logf("P18 probe: load cache DISABLED (baseline)")
@@ -78,10 +78,10 @@ func TestP18SaveQueueUnderLoaderLoop(t *testing.T) {
 		sum += v
 	}
 	label := "on"
-	if !dagLoadCacheEnabled() {
+	if !eventLogLoadCacheEnabled() {
 		label = "off"
 	}
-	hits, misses := SessionDAGLoadCacheStats()
+	hits, misses := SessionEventLogLoadCacheStats()
 	t.Logf("P18 save-queue under loader loop (cache=%s): saves_ms=%v worst=%.0f avg=%.0f load_cache_hits=%d misses=%d",
 		label, samples, worst, sum/float64(len(samples)), hits, misses)
 }

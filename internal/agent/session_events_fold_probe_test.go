@@ -267,8 +267,8 @@ func TestFoldFloorArchiveFallbackQuantifiedShrink(t *testing.T) {
 	}
 }
 
-// 键口径：DAG 侧 gate 以已解析日志路径入账（st.path），save 尾部兜底以会话
-// 路径查账——两者必须落到同一本账，否则 DAG 会话永远到不了归档兜底。
+// 键口径：schema-2 侧 gate 以已解析日志路径入账（st.path），save 尾部兜底以会话
+// 路径查账——两者必须落到同一本账，否则 schema-2 会话永远到不了归档兜底。
 func TestFoldProbeKeyNormalizesCallerShapes(t *testing.T) {
 	resetEventsRotation(t)
 	resetFoldProbeMemoForTest()
@@ -278,7 +278,7 @@ func TestFoldProbeKeyNormalizesCallerShapes(t *testing.T) {
 	sessionPath := filepath.Join(dir, "tl1285key.jsonl")
 	logPath := SessionEventLogPath(sessionPath)
 
-	// DAG 形态：日志路径记账到地板。
+	// schema-2 形态：日志路径记账到地板。
 	driveNoGainProbes(t, logPath, probeWhaleLog, 2)
 	// 会话路径查账：同一本账，地板可见。
 	if !foldProbeFloorReached(sessionPath, probeWhaleLog) {

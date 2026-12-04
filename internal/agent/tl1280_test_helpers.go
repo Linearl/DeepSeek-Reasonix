@@ -16,8 +16,8 @@ import (
 	"reasonix/internal/provider"
 )
 
-// NOTE: dagTestSession/dagMsg/dagMessageEntry/dagAppend/dagReplay/dagContents/
-// dagLinearLog/dagChain live in session_dag_replay_test.go (shared DAG replay
+// NOTE: eventLogTestSession/dagMsg/dagMessageEntry/dagAppend/dagReplay/dagContents/
+// eventLogLinearLog/eventLogChain live in session_eventlog_replay_test.go (shared event log replay
 // fixtures, kept because the replay/rotate/migrate/tail suites still use them).
 
 // p18RoundSession builds the P18 probe's round-shaped session in memory
@@ -62,15 +62,15 @@ func tl1228BuildDAGSession(t testing.TB, mb int) string {
 	if n < 8 {
 		n = 8
 	}
-	entries := make([]sessionDAGEntry, 0, n+1)
-	entries = append(entries, sessionDAGEntry{Type: sessionDAGTypeLog, Generation: 1, At: base})
+	entries := make([]sessionEventLogEntry, 0, n+1)
+	entries = append(entries, sessionEventLogEntry{Type: sessionEventLogTypeLog, Generation: 1, At: base})
 	parent := ""
 	for i := 0; i < n; i++ {
 		role := provider.RoleUser
 		if i%2 == 1 {
 			role = provider.RoleAssistant
 		}
-		e, err := newSessionDAGMessageEntry(SessionMainHead, parent, "", "t1",
+		e, err := newSessionEventLogMessageEntry(SessionMainHead, parent, "", "t1",
 			provider.Message{Role: role, Content: body, ID: fmt.Sprintf("B%d", i)}, base.Add(time.Duration(i)*time.Second))
 		if err != nil {
 			t.Fatalf("entry %d: %v", i, err)
@@ -78,7 +78,7 @@ func tl1228BuildDAGSession(t testing.TB, mb int) string {
 		entries = append(entries, e)
 		parent = fmt.Sprintf("B%d", i)
 	}
-	if _, err := appendSessionDAGEntries(path, entries, false); err != nil {
+	if _, err := appendSessionEventLogEntries(path, entries, false); err != nil {
 		t.Fatalf("append: %v", err)
 	}
 	return path
@@ -89,7 +89,7 @@ func tl1228BuildDAGSession(t testing.TB, mb int) string {
 func dagWideLog(t *testing.T, sessionPath string, count int) (ids []string, base time.Time) {
 	t.Helper()
 	base = time.Date(2026, 2, 1, 9, 0, 0, 0, time.UTC)
-	entries := []sessionDAGEntry{{Type: sessionDAGTypeLog, Generation: 1, At: base}}
+	entries := []sessionEventLogEntry{{Type: sessionEventLogTypeLog, Generation: 1, At: base}}
 	parent := ""
 	for i := 0; i < count; i++ {
 		role := provider.RoleUser
@@ -97,7 +97,7 @@ func dagWideLog(t *testing.T, sessionPath string, count int) (ids []string, base
 			role = provider.RoleAssistant
 		}
 		id := fmt.Sprintf("M%d", i)
-		e, err := newSessionDAGMessageEntry(SessionMainHead, parent, "", "t1",
+		e, err := newSessionEventLogMessageEntry(SessionMainHead, parent, "", "t1",
 			provider.Message{Role: role, Content: fmt.Sprintf("m%d:%s", i, strings.Repeat("x", 400)), ID: id}, base.Add(time.Duration(i)*time.Second))
 		if err != nil {
 			t.Fatalf("message entry: %v", err)
@@ -106,15 +106,15 @@ func dagWideLog(t *testing.T, sessionPath string, count int) (ids []string, base
 		parent = id
 		ids = append(ids, id)
 	}
-	if _, err := appendSessionDAGEntries(sessionPath, entries, false); err != nil {
+	if _, err := appendSessionEventLogEntries(sessionPath, entries, false); err != nil {
 		t.Fatalf("append: %v", err)
 	}
 	return ids, base
 }
 
-// dagSavedSession saves a fresh schema-1 session with the given alternating
+// eventLogSavedSession saves a fresh schema-1 session with the given alternating
 // user/assistant contents (used by content-probe and fork fixtures).
-func dagSavedSession(t *testing.T, path string, contents ...string) *Session {
+func eventLogSavedSession(t *testing.T, path string, contents ...string) *Session {
 	t.Helper()
 	s := NewSession("sys")
 	for i, c := range contents {
@@ -161,7 +161,7 @@ func t923SyntheticMessages(n int) []provider.Message {
 // session whose projection overflows a tiny window (image + long text), so
 // the diet path has something to act on. tl1280: the schema-2 dominated-head
 // fixture left with the slow lane; this flat fixture keeps the diet tests
-// honest without any DAG bytes.
+// honest without any schema-2 bytes.
 func selfHealFixture(t *testing.T) (path string) {
 	t.Helper()
 	path = filepath.Join(t.TempDir(), "heal.jsonl")

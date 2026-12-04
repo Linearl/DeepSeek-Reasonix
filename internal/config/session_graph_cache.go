@@ -9,41 +9,41 @@ import (
 // multi-session saves, so the reviewed default moves to 3 and stays tunable
 // (user 2026-09-28: "LRU 我建议可调"). Range 1-16; 0 in the file means
 // "use the built-in default".
-const DagGraphCacheCapacityDefault = 3
+const SessionGraphCacheCapacityDefault = 3
 
-// DagGraphCacheCapacityMin/Max bound the tunable range (task 196fix2).
+// SessionGraphCacheCapacityMin/Max bound the tunable range (task 196fix2).
 const (
-	DagGraphCacheCapacityMin = 1
-	DagGraphCacheCapacityMax = 16
+	SessionGraphCacheCapacityMin = 1
+	SessionGraphCacheCapacityMax = 16
 )
 
-// DagGraphCacheCapacity returns the effective LRU capacity for the
+// SessionGraphCacheCapacity returns the effective LRU capacity for the
 // replayed-graph cache: 0 (unset) or an out-of-range stored value falls back
 // to the built-in default, so a hand-edited config can neither disable the
 // cache nor request an unbounded one.
-func DagGraphCacheCapacity(cfg *Config) int {
+func SessionGraphCacheCapacity(cfg *Config) int {
 	if cfg == nil {
-		return DagGraphCacheCapacityDefault
+		return SessionGraphCacheCapacityDefault
 	}
-	if cfg.Agent.DagGraphCacheCapacity <= 0 {
-		return DagGraphCacheCapacityDefault
+	if cfg.Agent.SessionGraphCacheCapacity <= 0 {
+		return SessionGraphCacheCapacityDefault
 	}
-	if cfg.Agent.DagGraphCacheCapacity > DagGraphCacheCapacityMax {
-		return DagGraphCacheCapacityMax
+	if cfg.Agent.SessionGraphCacheCapacity > SessionGraphCacheCapacityMax {
+		return SessionGraphCacheCapacityMax
 	}
-	return cfg.Agent.DagGraphCacheCapacity
+	return cfg.Agent.SessionGraphCacheCapacity
 }
 
-// SetDagGraphCacheCapacity stores the tunable LRU capacity (task 196fix2).
+// SetSessionGraphCacheCapacity stores the tunable LRU capacity (task 196fix2).
 // The setter refuses out-of-range values instead of clamping: a settings
 // slider that silently stores a different number than the user picked would
 // make the UI lie about what is saved.
-func (c *Config) SetDagGraphCacheCapacity(capacity int) error {
-	if capacity < DagGraphCacheCapacityMin || capacity > DagGraphCacheCapacityMax {
-		return fmt.Errorf("dag graph cache capacity %d: must be between %d and %d",
-			capacity, DagGraphCacheCapacityMin, DagGraphCacheCapacityMax)
+func (c *Config) SetSessionGraphCacheCapacity(capacity int) error {
+	if capacity < SessionGraphCacheCapacityMin || capacity > SessionGraphCacheCapacityMax {
+		return fmt.Errorf("session graph cache capacity %d: must be between %d and %d",
+			capacity, SessionGraphCacheCapacityMin, SessionGraphCacheCapacityMax)
 	}
-	c.Agent.DagGraphCacheCapacity = capacity
+	c.Agent.SessionGraphCacheCapacity = capacity
 	return nil
 }
 
@@ -62,41 +62,41 @@ func (c *Config) SetDagGraphCacheCapacity(capacity int) error {
 // line (149 MB / 55 MB). Ranges are 16..65536 MiB; 0 in the file means "use
 // the built-in default".
 const (
-	DagGraphCacheMaxMBDefault      int64 = 64
-	DagGraphCacheEntryMaxMBDefault int64 = 64
-	DagGraphCacheMaxMBMin          int64 = 16
-	DagGraphCacheMaxMBMax          int64 = 65536
+	SessionGraphCacheMaxMBDefault      int64 = 64
+	SessionGraphCacheEntryMaxMBDefault int64 = 64
+	SessionGraphCacheMaxMBMin          int64 = 16
+	SessionGraphCacheMaxMBMax          int64 = 65536
 )
 
-// DagGraphCacheMaxMB returns the effective total byte ceiling in MiB: 0
+// SessionGraphCacheMaxMB returns the effective total byte ceiling in MiB: 0
 // (unset) or an out-of-range stored value falls back to the built-in
 // default, so a hand-edited config can neither disable the ceiling nor
 // request an unbounded cache.
-func DagGraphCacheMaxMB(cfg *Config) int64 {
-	if cfg == nil || cfg.Agent.DagGraphCacheMaxMB <= 0 {
-		return DagGraphCacheMaxMBDefault
+func SessionGraphCacheMaxMB(cfg *Config) int64 {
+	if cfg == nil || cfg.Agent.SessionGraphCacheMaxMB <= 0 {
+		return SessionGraphCacheMaxMBDefault
 	}
-	if cfg.Agent.DagGraphCacheMaxMB > DagGraphCacheMaxMBMax {
-		return DagGraphCacheMaxMBMax
+	if cfg.Agent.SessionGraphCacheMaxMB > SessionGraphCacheMaxMBMax {
+		return SessionGraphCacheMaxMBMax
 	}
-	if cfg.Agent.DagGraphCacheMaxMB < DagGraphCacheMaxMBMin {
-		return DagGraphCacheMaxMBDefault
+	if cfg.Agent.SessionGraphCacheMaxMB < SessionGraphCacheMaxMBMin {
+		return SessionGraphCacheMaxMBDefault
 	}
-	return cfg.Agent.DagGraphCacheMaxMB
+	return cfg.Agent.SessionGraphCacheMaxMB
 }
 
-// DagGraphCacheEntryMaxMB returns the effective per-entry ceiling in MiB,
+// SessionGraphCacheEntryMaxMB returns the effective per-entry ceiling in MiB,
 // clamped to never exceed the total ceiling: an entry cap above the total
 // would let one admission defeat the total, and the worst retained set must
 // stay exactly the total cap.
-func DagGraphCacheEntryMaxMB(cfg *Config) int64 {
-	total := DagGraphCacheMaxMB(cfg)
+func SessionGraphCacheEntryMaxMB(cfg *Config) int64 {
+	total := SessionGraphCacheMaxMB(cfg)
 	v := cfg.entryMaxMBOrZero()
-	if v <= 0 || v < DagGraphCacheMaxMBMin {
-		v = DagGraphCacheEntryMaxMBDefault
+	if v <= 0 || v < SessionGraphCacheMaxMBMin {
+		v = SessionGraphCacheEntryMaxMBDefault
 	}
-	if v > DagGraphCacheMaxMBMax {
-		v = DagGraphCacheMaxMBMax
+	if v > SessionGraphCacheMaxMBMax {
+		v = SessionGraphCacheMaxMBMax
 	}
 	if v > total {
 		v = total
@@ -109,30 +109,30 @@ func (c *Config) entryMaxMBOrZero() int64 {
 	if c == nil {
 		return 0
 	}
-	return c.Agent.DagGraphCacheEntryMaxMB
+	return c.Agent.SessionGraphCacheEntryMaxMB
 }
 
-// SetDagGraphCacheMaxMB stores the total byte ceiling (task 499). Like the
+// SetSessionGraphCacheMaxMB stores the total byte ceiling (task 499). Like the
 // capacity setter it refuses out-of-range values: a settings write that
 // silently stores a different number would make the UI lie.
-func (c *Config) SetDagGraphCacheMaxMB(maxMB int64) error {
-	if maxMB < DagGraphCacheMaxMBMin || maxMB > DagGraphCacheMaxMBMax {
-		return fmt.Errorf("dag graph cache max MB %d: must be between %d and %d",
-			maxMB, DagGraphCacheMaxMBMin, DagGraphCacheMaxMBMax)
+func (c *Config) SetSessionGraphCacheMaxMB(maxMB int64) error {
+	if maxMB < SessionGraphCacheMaxMBMin || maxMB > SessionGraphCacheMaxMBMax {
+		return fmt.Errorf("session graph cache max MB %d: must be between %d and %d",
+			maxMB, SessionGraphCacheMaxMBMin, SessionGraphCacheMaxMBMax)
 	}
-	c.Agent.DagGraphCacheMaxMB = maxMB
+	c.Agent.SessionGraphCacheMaxMB = maxMB
 	return nil
 }
 
-// SetDagGraphCacheEntryMaxMB stores the per-entry ceiling (task 499), same
+// SetSessionGraphCacheEntryMaxMB stores the per-entry ceiling (task 499), same
 // refusal convention. Whether the stored value exceeds the total is not a
 // write error — the reader clamps it under the total at push time.
-func (c *Config) SetDagGraphCacheEntryMaxMB(maxMB int64) error {
-	if maxMB < DagGraphCacheMaxMBMin || maxMB > DagGraphCacheMaxMBMax {
-		return fmt.Errorf("dag graph cache entry max MB %d: must be between %d and %d",
-			maxMB, DagGraphCacheMaxMBMin, DagGraphCacheMaxMBMax)
+func (c *Config) SetSessionGraphCacheEntryMaxMB(maxMB int64) error {
+	if maxMB < SessionGraphCacheMaxMBMin || maxMB > SessionGraphCacheMaxMBMax {
+		return fmt.Errorf("session graph cache entry max MB %d: must be between %d and %d",
+			maxMB, SessionGraphCacheMaxMBMin, SessionGraphCacheMaxMBMax)
 	}
-	c.Agent.DagGraphCacheEntryMaxMB = maxMB
+	c.Agent.SessionGraphCacheEntryMaxMB = maxMB
 	return nil
 }
 

@@ -1027,11 +1027,11 @@ func RenderTOMLForScope(c *Config, scope RenderScope) string {
 	fmt.Fprintf(&b, "experimental_active_tab_resident = %v   # task 192: keep the active/running tab resident across switches (zero-reload), exemption capped at 2, overruns logged (restart to apply)\n", c.Agent.ExperimentalActiveTabResident)
 	// Task 196fix2: explicit render — 0 keeps the built-in 3; an omitted line
 	// would let the next render drop a tuned value (81/123 lost-save lesson).
-	fmt.Fprintf(&b, "dag_graph_cache_capacity = %d   # task 196: replayed-graph cache LRU capacity across saves (0 = built-in 3, range 1-16)\n", c.Agent.DagGraphCacheCapacity)
+	fmt.Fprintf(&b, "session_graph_cache_capacity = %d   # task 196: replayed-graph cache LRU capacity across saves (named dag_graph_cache_capacity before tl1995; 0 = built-in 3, range 1-16)\n", c.Agent.SessionGraphCacheCapacity)
 	// Task 499: explicit render of the byte ceilings — same lost-save lesson;
 	// 0 keeps the built-in defaults (2048/1024 MiB).
-	fmt.Fprintf(&b, "dag_graph_cache_max_mb = %d   # task 499: replayed-graph cache total byte ceiling, MiB (0 = built-in 2048; closed-session graphs evict LRU above it)\n", c.Agent.DagGraphCacheMaxMB)
-	fmt.Fprintf(&b, "dag_graph_cache_entry_max_mb = %d   # task 499: per-entry admission ceiling, MiB (0 = built-in 1024; a single graph above it is not cached)\n", c.Agent.DagGraphCacheEntryMaxMB)
+	fmt.Fprintf(&b, "session_graph_cache_max_mb = %d   # task 499: replayed-graph cache total byte ceiling, MiB (0 = built-in 2048; closed-session graphs evict LRU above it)\n", c.Agent.SessionGraphCacheMaxMB)
+	fmt.Fprintf(&b, "session_graph_cache_entry_max_mb = %d   # task 499: per-entry admission ceiling, MiB (0 = built-in 1024; a single graph above it is not cached)\n", c.Agent.SessionGraphCacheEntryMaxMB)
 	// tl1487 四组：experimental_opencode_go_usage 键随「不提供开关、始终打开」
 	// 裁决移除（用量查询不再有门）；存量键由 config_key_warn deprecated 清单
 	// 承接，渲染表不再输出（键已不在 struct）。

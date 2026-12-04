@@ -40,7 +40,7 @@ func digestIsZero(digest [sha256.Size]byte) bool {
 // then re-classify). It declines - leaving the log and the error untouched -
 // unless every condition holds:
 //   - the classify error is a replay-limit refusal, not damage or a conflict;
-//   - the log is a native schema-1 log (a schema-2 DAG log folds per head,
+//   - the log is a native schema-1 log (a schema-2 graph-era log folds per head,
 //     which a single whole-transcript replace cannot express);
 //   - the ledger still records this runtime's baseline revision, and its
 //     content digest still describes the baseline content when both are known.
@@ -54,11 +54,11 @@ func (s *Session) rescueReplayLimitedEventLog(path string, msgs []provider.Messa
 		return false
 	}
 	// Defense in depth: today's save flow routes every non-schema-1 log to the
-	// DAG writer before classification, so a limit refusal here is already a
-	// schema-1 refusal. Should a DAG log ever reach this point, a whole-
+	// schema-2 writer before classification, so a limit refusal here is already a
+	// schema-1 refusal. Should a schema-2 log ever reach this point, a whole-
 	// transcript replace would still be the wrong fold - its other heads would
 	// not survive it - so probe rather than trust the routing.
-	if probe, err := probeSessionEventLog(path); err != nil || !probe.native || probe.dag || probe.futureSchema {
+	if probe, err := probeSessionEventLog(path); err != nil || !probe.native || probe.schema2 || probe.futureSchema {
 		return false
 	}
 	base := s.persistState(path)

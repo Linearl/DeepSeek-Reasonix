@@ -71,7 +71,7 @@ const (
 )
 
 type sessionGraphCacheEntry struct {
-	state    *sessionDAGState
+	state    *sessionEventLogState
 	lastUsed time.Time
 	// approxBytes is the entry's accounted share of the byte budget: the
 	// state's replayed log bytes at Put time. Saves re-Put on every pass, so
@@ -179,7 +179,7 @@ func sessionGraphCacheKey(logPath string) string {
 	return canonicalSessionSavePath(logPath)
 }
 
-func sessionGraphCacheGet(logPath string) *sessionDAGState {
+func sessionGraphCacheGet(logPath string) *sessionEventLogState {
 	key := sessionGraphCacheKey(logPath)
 	if key == "" {
 		return nil
@@ -196,7 +196,7 @@ func sessionGraphCacheGet(logPath string) *sessionDAGState {
 	return entry.state
 }
 
-func sessionGraphCachePut(logPath string, st *sessionDAGState) {
+func sessionGraphCachePut(logPath string, st *sessionEventLogState) {
 	if st == nil || st.tailTruncated {
 		return
 	}
@@ -213,7 +213,7 @@ func sessionGraphCachePut(logPath string, st *sessionDAGState) {
 		// the next save/load for it falls through to a correct full replay,
 		// and no closed monster session pins the whole byte budget.
 		sessionGraphCacheEntryRefusals.Add(1)
-		slog.Debug("session: dag graph cache entry refused (over entry byte cap)",
+		slog.Debug("session: replay graph cache entry refused (over entry byte cap)",
 			"path", key, "log_bytes", size, "entry_cap_bytes", entryMax)
 		return
 	}
@@ -263,7 +263,7 @@ func sessionGraphCacheEvictOverbudgetLocked(justPut string) {
 
 // SessionGraphCacheStats returns the hit/miss/eviction counters so tests and
 // diagnostics can prove cache behaviour instead of inferring it (task 196fix2
-// feeds them into the "dag state for save" log line for the on-device
+// feed the on-device
 // hits>0 self-verification).
 func SessionGraphCacheStats() (hits, misses, evictions uint64) {
 	return sessionGraphCacheHits.Load(), sessionGraphCacheMisses.Load(), sessionGraphCacheEvictions.Load()
@@ -271,14 +271,14 @@ func SessionGraphCacheStats() (hits, misses, evictions uint64) {
 
 // SessionGraphCacheCapacityNow reports the effective LRU capacity (task
 // 196fix2) — the host-side setter test proves a config push landed, and the
-// "dag state for save" log line carries the same value for on-device checks.
+// log shapes carry the same value for on-device checks.
 func SessionGraphCacheCapacityNow() int {
 	return currentSessionGraphCacheCapacity()
 }
 
 // SessionGraphCacheByteStats reports the byte-side state of the cache (task
 // 499): accounted bytes, live entries, the effective ceilings, and how many
-// oversized single states were refused admission. The "dag state for save"
+// oversized single states were refused admission. The stats
 // log line carries bytesNow and the total cap so an on-device reading can
 // attribute evictions to byte pressure instead of guessing.
 func SessionGraphCacheByteStats() (bytesNow, totalCap, entryCap int64, entries int, entryRefusals uint64) {

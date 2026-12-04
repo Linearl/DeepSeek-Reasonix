@@ -63,7 +63,7 @@ func tl1281WriteCheckpoint(t testing.TB, sessionPath string, mb int) [][]byte {
 }
 
 // tl1281SealedSession builds a sealed schema-2 session: a schema-2 events log
-// (probe.dag — tl1227 弃读封存, checkpoint fallback owns reads) plus a ~mb MiB
+// (probe.schema2 — tl1227 弃读封存, checkpoint fallback owns reads) plus a ~mb MiB
 // checkpoint. Returns the session path and the checkpoint lines.
 func tl1281SealedSession(t testing.TB, mb int) (string, [][]byte) {
 	t.Helper()

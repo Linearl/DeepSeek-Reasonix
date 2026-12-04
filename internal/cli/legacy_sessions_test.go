@@ -15,19 +15,20 @@ import (
 	"reasonix/internal/store"
 )
 
-// tl-1220 counter ② 的查询口验收：`reasonix dag-sessions` 的文本与 --json 两种
-// 输出都要把存量 DAG 会话数（probe.dag 命中）读对，且退出码走 verdict 契约。
+// tl-1220 counter ② 的查询口验收：`reasonix legacy-sessions`（tl1995 前名
+// dag-sessions）的文本与 --json 两种输出都要把存量 schema-2 会话数
+// （probe.schema2 命中）读对，且退出码走 verdict 契约。
 // 夹具直接写侧车头部样本（普查只读首记录，与 agent 层真实保存链路的集成由
-// save_dag_observation_test.go 覆盖）。
+// save 链测试覆盖）。
 
 const (
-	dagSessionsDAGHead    = "{\"schema_version\":2,\"type\":\"log\"}\n"
-	dagSessionsNativeHead = "{\"schema_version\":1,\"type\":\"replace\"}\n"
+	legacySessionsSchema2Head = "{\"schema_version\":2,\"type\":\"log\"}\n"
+	legacySessionsNativeHead  = "{\"schema_version\":1,\"type\":\"replace\"}\n"
 )
 
-// dagSessionsFixtureDir builds one store: a plain DAG session, an
-// archived-only DAG session, a schema-1 session and a foreign-head sidecar.
-func dagSessionsFixtureDir(t *testing.T) string {
+// legacySessionsFixtureDir builds one store: a plain schema-2 session, an
+// archived-only schema-2 session, a schema-1 session and a foreign-head sidecar.
+func legacySessionsFixtureDir(t *testing.T) string {
 	t.Helper()
 	dir := t.TempDir()
 	writeSidecar := func(stem, content string) {
@@ -36,10 +37,10 @@ func dagSessionsFixtureDir(t *testing.T) string {
 			t.Fatal(err)
 		}
 	}
-	writeSidecar("dag1", dagSessionsDAGHead+"{}\n")
-	writeSidecar("flat1", dagSessionsNativeHead)
+	writeSidecar("sealed1", legacySessionsSchema2Head+"{}\n")
+	writeSidecar("flat1", legacySessionsNativeHead)
 	writeSidecar("junk", "not a schema we own\n")
-	archiveSidecar(t, dir, "dag2", dagSessionsDAGHead+"{}\n")
+	archiveSidecar(t, dir, "sealed2", legacySessionsSchema2Head+"{}\n")
 	return dir
 }
 
@@ -84,34 +85,34 @@ func archiveSidecar(t *testing.T, dir, stem, payload string) {
 	}
 }
 
-// dagCensusLine extracts the retirement-counter line from the text output.
-func dagCensusLine(text string) string {
+// schema2CensusLine extracts the retirement-counter line from the text output.
+func schema2CensusLine(text string) string {
 	for _, line := range strings.Split(text, "\n") {
-		if strings.HasPrefix(line, "dag (probe.dag hit)") {
+		if strings.HasPrefix(line, "schema2 (probe.schema2 hit)") {
 			return line
 		}
 	}
 	return ""
 }
 
-func TestRenderDagSessionsText(t *testing.T) {
-	dir := dagSessionsFixtureDir(t)
+func TestRenderLegacySessionsText(t *testing.T) {
+	dir := legacySessionsFixtureDir(t)
 	var out bytes.Buffer
-	if code := renderDagSessions(&out, []string{dir}, false); code != 0 {
+	if code := renderLegacySessions(&out, []string{dir}, false); code != 0 {
 		t.Fatalf("exit = %d, want 0", code)
 	}
 	text := out.String()
-	line := dagCensusLine(text)
+	line := schema2CensusLine(text)
 	if line == "" {
 		t.Fatalf("text output missing the retirement counter line:\n%s", text)
 	}
-	// dag1 (plain) + dag2 (archived-only) = 2; the count is the first numeric
-	// field after the label ("dag (probe.dag hit) <count> <- ...").
+	// sealed1 (plain) + sealed2 (archived-only) = 2; the count is the first
+	// numeric field after the label ("schema2 (probe.schema2 hit) <count> <- ...").
 	fields := strings.Fields(line)
 	if len(fields) < 4 || fields[3] != "2" {
-		t.Fatalf("dag count wrong in line %q:\n%s", line, text)
+		t.Fatalf("schema2 count wrong in line %q:\n%s", line, text)
 	}
-	if !strings.Contains(text, "archived-only (zst)") || !strings.Contains(text, "dag archived-only") {
+	if !strings.Contains(text, "archived-only (zst)") || !strings.Contains(text, "schema2 archived-only") {
 		t.Fatalf("archived breakdown missing:\n%s", text)
 	}
 	if !strings.Contains(text, "native (schema-1)") {
@@ -119,34 +120,34 @@ func TestRenderDagSessionsText(t *testing.T) {
 	}
 }
 
-func TestRenderDagSessionsJSON(t *testing.T) {
-	dir := dagSessionsFixtureDir(t)
+func TestRenderLegacySessionsJSON(t *testing.T) {
+	dir := legacySessionsFixtureDir(t)
 	var out bytes.Buffer
-	if code := renderDagSessions(&out, []string{dir}, true); code != 0 {
+	if code := renderLegacySessions(&out, []string{dir}, true); code != 0 {
 		t.Fatalf("exit = %d, want 0", code)
 	}
 	var envelope struct {
-		SchemaVersion int                    `json:"schema_version"`
-		Tool          string                 `json:"tool"`
-		Verdict       string                 `json:"verdict"`
-		Payload       agent.SessionDAGCensus `json:"payload"`
+		SchemaVersion int                       `json:"schema_version"`
+		Tool          string                    `json:"tool"`
+		Verdict       string                    `json:"verdict"`
+		Payload       agent.SessionEventLogCensus `json:"payload"`
 	}
 	if err := json.Unmarshal(out.Bytes(), &envelope); err != nil {
 		t.Fatalf("decode envelope: %v\n%s", err, out.String())
 	}
-	if envelope.Tool != "dag-sessions" || envelope.Verdict != VerdictOK {
+	if envelope.Tool != "legacy-sessions" || envelope.Verdict != VerdictOK {
 		t.Fatalf("envelope = %+v", envelope)
 	}
-	if envelope.Payload.DAGSessions != 2 || envelope.Payload.EventLogSessions != 4 ||
+	if envelope.Payload.Schema2Sessions != 2 || envelope.Payload.EventLogSessions != 4 ||
 		envelope.Payload.NativeSessions != 1 || envelope.Payload.OtherSessions != 1 ||
-		envelope.Payload.ArchivedOnly != 1 || envelope.Payload.DAGArchivedOnly != 1 {
+		envelope.Payload.ArchivedOnly != 1 || envelope.Payload.Schema2ArchivedOnly != 1 {
 		t.Fatalf("payload census = %+v", envelope.Payload)
 	}
 }
 
-func TestRenderDagSessionsEmpty(t *testing.T) {
+func TestRenderLegacySessionsEmpty(t *testing.T) {
 	var out bytes.Buffer
-	if code := renderDagSessions(&out, []string{t.TempDir()}, true); code != 0 {
+	if code := renderLegacySessions(&out, []string{t.TempDir()}, true); code != 0 {
 		t.Fatalf("exit = %d, want 0 (empty is a reportable outcome)", code)
 	}
 	var envelope struct {

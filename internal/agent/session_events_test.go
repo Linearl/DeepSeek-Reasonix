@@ -900,8 +900,8 @@ func TestRepairPathKeepsRecordBudgetUnderAdaptiveBytes(t *testing.T) {
 	// 预算不适用是正确语义而非缺口（byte 版 sibling 断言自适应成功，所以不受
 	// 影响）。本契约的威胁模型在冷路径（他进程写下的日志），故取 P18 官方回
 	// 退开关走纯 replay，钉住的正是那条路上的 records 拒绝
-	// （session_dag_replay.go / session_events.go 两处检查点）。
-	t.Setenv("REASONIX_DAG_LOAD_CACHE", "0")
+	// （session_eventlog_replay.go / session_events.go 两处检查点）。
+	t.Setenv("REASONIX_EVENT_LOG_LOAD_CACHE", "0")
 
 	if _, err := LoadSession(path); err == nil {
 		t.Fatal("expected the record budget to still refuse this log")
@@ -913,7 +913,7 @@ func TestRepairPathKeepsRecordBudgetUnderAdaptiveBytes(t *testing.T) {
 // passing it a path that is already the log yields "x.events.jsonl.events.jsonl", which
 // stats as missing. sessionEventLogSize used to return 0 for that, and a non-positive size
 // makes limitsForSessionLog keep the default budget - so every caller holding a resolved
-// path (notably sessionDAGState.path, which is exactly that) silently went unsized.
+// path (notably sessionEventLogState.path, which is exactly that) silently went unsized.
 func TestSessionEventLogSizeAcceptsResolvedLogPath(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "20260911-065117.149415700-minimax-MiniMax-M3.jsonl")
 	sessionWithTurns(t, path, 3)
@@ -936,11 +936,11 @@ func TestSessionEventLogSizeAcceptsResolvedLogPath(t *testing.T) {
 // holds the resolved log path, and the budget still sizes to the file rather than
 // refusing it with the default.
 //
-// tl1280 收敛：本件原先驱动 sessionDAGState.replayFrom（schema-2 慢车道重放），
+// tl1280 收敛：本件原先驱动 sessionEventLogState.replayFrom（schema-2 慢车道重放），
 // REASONIX_SESSION_LOG=v2 的写路线由 save_dag.go dagSaveRoute 承载、已随慢车道
 // 删除。自适应预算 sizing 是读侧公共件（limitsForSessionLog），改由 schema-1
 // 的 replaySessionEventLog 同路验证：预算默认值压到日志一半，只有自适应放行
-// 才不拒。schema-2 重放的预算语义由 session_dag_replay 的其余用例与
+// 才不拒。schema-2 重放的预算语义由 session_eventlog_replay 的其余用例与
 // TestReplayRejectsUnsupportedSchemaVersion（未来 schema 硬错）覆盖。
 func TestReplayFromResolvedPathSizesBudget(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "20260911-065117.149415700-minimax-MiniMax-M3.jsonl")

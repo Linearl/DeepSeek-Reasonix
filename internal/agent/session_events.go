@@ -363,7 +363,7 @@ func SessionEventIndexPath(sessionPath string) string {
 }
 
 // sessionEventLogSize reports the size of the event log for a session. Callers pass either
-// shape of path: the session path, or the already-resolved log path that sessionDAGState
+// shape of path: the session path, or the already-resolved log path that sessionEventLogState
 // carries as st.path. Since task 475 the either-shape normalization lives in
 // store.ResolveSessionEventLog; before that, the inline suffix branch here was
 // the incident site - store.SessionEventLog appends its suffix unconditionally,
@@ -1105,12 +1105,12 @@ type SessionEventIndexSummary struct {
 // sidecar is missing (legacy sessions have none); an unreadable or
 // unsupported sidecar surfaces as an error so callers can keep their
 // synchronous path instead of guessing. Both published shapes are accepted:
-// the schema-2 head index a DAG log writes and the schema-1 listing index —
+// the schema-2 head index a schema-2 log writes and the schema-1 listing index —
 // whichever the save chain last published at the shared sidecar path.
 func SessionEventIndexSummaryOf(sessionPath string) (SessionEventIndexSummary, bool, error) {
 	if head, err := ReadSessionHeadIndex(sessionPath); err != nil {
 		return SessionEventIndexSummary{}, false, err
-	} else if head != nil && head.SchemaVersion == sessionDAGSchemaVersion {
+	} else if head != nil && head.SchemaVersion == sessionEventLogSchemaVersion {
 		return SessionEventIndexSummary{
 			MessageCount: head.MessageCount,
 			DigestHex:    head.ContentDigest,

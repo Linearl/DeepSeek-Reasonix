@@ -37,14 +37,14 @@ func pngHeaderBase64(t *testing.T, width, height int, totalBytes int) string {
 	return "data:image/png;base64," + base64.StdEncoding.EncodeToString(raw)
 }
 
-// imageDominantSession builds a DAG session whose projection is dominated by
+// imageDominantSession builds a schema-2 session whose projection is dominated by
 // embedded images (~95% of estimated tokens) with a small text tail — the
 // 新9 incident shape (26.8MB images / 35 messages vs a few KB of text each).
 func imageDominantSession(t *testing.T, dir, name string, windowTokens int) string {
 	t.Helper()
 	path := dir + string(os.PathSeparator) + name
 	base := time.Date(2026, 10, 24, 8, 0, 0, 0, time.UTC)
-	entries := []sessionDAGEntry{{Type: sessionDAGTypeLog, Generation: 1, At: base}}
+	entries := []sessionEventLogEntry{{Type: sessionEventLogTypeLog, Generation: 1, At: base}}
 	parent := ""
 	// 3 张 1568×1080 大图（约 2.2MB base64 每张，剥图前估算 ~1.66M tokens）。
 	for i := 0; i < 3; i++ {
@@ -120,7 +120,7 @@ func Test1116HydrateStillOverWindowCriterion(t *testing.T) {
 // and fold the old text so the estimate lands under the window — with exact
 // action statuses and counts, never a bare bool.
 func Test1116ImageDominantProjectionDietRegression(t *testing.T) {
-	t.Skip("tl1227 DAG 读退役: selfheal diet 读回经已删读面；存量 DAG 日志由 MigrateSessionDAGLog 一次性迁移为 schema-1，读侧单路径化后本场景不再可达")
+	t.Skip("tl1227 schema-2 读退役: selfheal diet 读回经已删读面；存量 schema-2 日志由 MigrateSessionEventLog 一次性迁移为 schema-1，读侧单路径化后本场景不再可达")
 	const window = 100_000 // far below the image-dominated estimate
 	path := imageDominantSession(t, t.TempDir(), "img95.jsonl", window)
 

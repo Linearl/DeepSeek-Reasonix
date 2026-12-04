@@ -165,7 +165,7 @@ func TestSaveRescueDeclinesForeignDiskState(t *testing.T) {
 
 // TestRescueDeclinesWithoutOwnershipProof covers the guard rails at unit
 // scale: a runtime without a persisted baseline, a non-limit error, and a
-// schema-2 DAG log each leave the log and the error untouched.
+// schema-2 graph-era log each leave the log and the error untouched.
 func TestRescueDeclinesWithoutOwnershipProof(t *testing.T) {
 	t.Setenv(SessionLogSchemaEnv, "v1")
 	dir := t.TempDir()
@@ -194,17 +194,17 @@ func TestRescueDeclinesWithoutOwnershipProof(t *testing.T) {
 		t.Fatal("rescue must decline a non-limit error")
 	}
 
-	// A schema-2 DAG log must not be folded into a whole-transcript replace:
+	// A schema-2 graph-era log must not be folded into a whole-transcript replace:
 	// its other heads would not survive the fold.
-	dagPath := filepath.Join(dir, "dag.jsonl")
-	if err := os.WriteFile(SessionEventLogPath(dagPath), []byte("{\"schema_version\":2,\"type\":\"heads\"}\n"), 0o600); err != nil {
-		t.Fatalf("write dag log: %v", err)
+	schema2LogPath := filepath.Join(dir, "schema2.jsonl")
+	if err := os.WriteFile(SessionEventLogPath(schema2LogPath), []byte("{\"schema_version\":2,\"type\":\"heads\"}\n"), 0o600); err != nil {
+		t.Fatalf("write schema-2 log: %v", err)
 	}
-	if probe, err := probeSessionEventLog(dagPath); err != nil || !probe.dag {
-		t.Fatalf("dag fixture must probe as dag (probe=%+v err=%v)", probe, err)
+	if probe, err := probeSessionEventLog(schema2LogPath); err != nil || !probe.schema2 {
+		t.Fatalf("schema-2 fixture must probe as schema-2 (probe=%+v err=%v)", probe, err)
 	}
-	if s.rescueReplayLimitedEventLog(dagPath, nil, [sha256.Size]byte{}, limitErr) {
-		t.Fatal("rescue must decline a DAG log")
+	if s.rescueReplayLimitedEventLog(schema2LogPath, nil, [sha256.Size]byte{}, limitErr) {
+		t.Fatal("rescue must decline a schema-2 log")
 	}
 }
 

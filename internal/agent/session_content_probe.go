@@ -21,14 +21,14 @@ import (
 // （applyMessage 链，heap cum 397MB 的最大单一喂料点），再全套走
 // NormalizeSession/digest/基线登记。本探测回答同一个问题，但从不物化消息体：
 //
-//   - schema-2 DAG 日志（tl1227 弃读封存态）：不读 DAG 字节，与 LoadSession
-//     的封存兜底同源——checkpoint 是唯一可读面（tl1295 同源化；DAG 轻扫描
+//   - schema-2 日志（tl1227 弃读封存态）：不读 schema-2 字节，与 LoadSession
+//     的封存兜底同源——checkpoint 是唯一可读面（tl1295 同源化；schema-2 轻扫描
 //     通道随 tl1227 读路径退役一并退役，分歧史见测试文件头注）。
 //   - schema-1 原生日志：只解码 replace/append 记录的 role 列表。
 //   - 无日志（legacy）：.jsonl 检查点逐行只解码 role。
 //
 // 与全量重放同源同值的语义锚点：
-//   - 封存 schema-2：LoadSession 弃读 DAG、落 .jsonl checkpoint 兜底（有
+//   - 封存 schema-2：LoadSession 弃读 schema-2、落 .jsonl checkpoint 兜底（有
 //     checkpoint 读 checkpoint，无 checkpoint 报缺失）；probe 走同一条
 //     checkpoint role 扫描——两判据对 sealed 日志字节级同判（tl1295）。
 //   - 字节预算：同一 limitsForSessionLog，超限与全量一样按拒载处理（读作
@@ -106,11 +106,11 @@ func ProbeSessionConversationContent(sessionPath string) (hasContent bool, err e
 		return false, errProbeFutureSchema(sessionPath)
 	}
 	logPath := store.SessionEventLog(sessionPath)
-	if probe.dag {
+	if probe.schema2 {
 		// tl1295 同源化：sealed schema-2 残余与 LoadSession 封存兜底同判——
-		// 不读 DAG 字节，checkpoint 是唯一可读面（有 checkpoint 走它的 role，
-		// 无 checkpoint 报缺失，desktop 的 err→无内容契约照旧）。此前的 DAG
-		// 轻扫描与 LoadSession 各答一个事实源（probe 读权威 DAG、full-load
+		// 不读 schema-2 字节，checkpoint 是唯一可读面（有 checkpoint 走它的 role，
+		// 无 checkpoint 报缺失，desktop 的 err→无内容契约照旧）。此前的 schema-2
+		// 轻扫描与 LoadSession 各答一个事实源（probe 读权威 schema-2、full-load
 		// 读 checkpoint），8 个同判子用例红即此分歧（tl1227×tl1228 交会）。
 		return probeJSONLHasConversationContent(sessionPath)
 	}

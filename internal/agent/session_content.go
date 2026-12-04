@@ -76,7 +76,7 @@ func LoadSessionUserMessages(path string) ([]SessionUserMessage, error) {
 
 func loadSessionUserMessagesWithLimits(path string, limits sessionReplayLimits) ([]SessionUserMessage, error) {
 	// P18-R1: serve the projection from the cached graph when it still matches
-	// the bytes on disk. This is the hot loop the DAG investigation measured
+	// the bytes on disk. This is the hot loop the schema-2 replay investigation measured
 	// (topic-title derivation re-decoding a 589MB log twice a minute); the hit
 	// window holds the save-path lock for an O(materialize) pass instead of a
 	// full decode. Every guard failure falls through to the replay below.

@@ -901,8 +901,8 @@ func sessionSiblingPath(path, suffix string) string {
 }
 
 // sessionFileStem strips every known session extension from base name,
-// innermost first: "dag.jsonl.meta" and "dag.events.jsonl" both reduce to
-// "dag". Unknown suffixes stay, so a foreign file never collapses to "".
+// innermost first: "session.events.jsonl.meta" reduces to "session". Unknown
+// suffixes stay, so a foreign file never collapses to "".
 func sessionFileStem(path string) string {
 	base := filepath.Base(strings.TrimSpace(path))
 	for {

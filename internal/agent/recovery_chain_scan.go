@@ -7,10 +7,10 @@ import (
 	"reasonix/internal/provider"
 )
 
-// tl1355：DAG 索引删除后（tl1280）的链信息内容扫描合成。
+// tl1355：图索引删除后（tl1280）的链信息内容扫描合成。
 //
 // 链合并/比较信息（条数/轮次/预览/最后活动/覆盖关系）原本由 schema-2 事件
-// 日志的 DAG 重放给出；tl1227 读侧单路径化 + tl1280 慢车道退役后，
+// 日志的重放给出；tl1227 读侧单路径化 + tl1280 慢车道退役后，
 // ListSessionHeads 成为恒空垫片，面板候选链全部退化成 0·0+无预览。本文件
 // 把链关系改为**会话文件内容扫描合成**：每个候选转录文件本身就是一条完整
 // 的链（schema-1 单链形态），读数直接从内容来；链与链之间的关系用既有的
@@ -63,7 +63,7 @@ type ChainScanView struct {
 }
 
 // PreviewTurns returns the session preview (newest recognizable user turn,
-// tail-first) and the user-turn count — the same readings a DAG-era head
+// tail-first) and the user-turn count — the same readings a graph-era head
 // record carried, now derived from the transcript content itself.
 func (s SessionContentSnapshot) PreviewTurns() (string, int) {
 	return SessionPreviewFromMessages(s.messages)

@@ -15,36 +15,36 @@ import (
 	"reasonix/internal/store"
 )
 
-func dagTestSession(t *testing.T) string {
+func eventLogTestSession(t *testing.T) string {
 	t.Helper()
-	return filepath.Join(t.TempDir(), "dag.jsonl")
+	return filepath.Join(t.TempDir(), "schema2.jsonl")
 }
 
 func dagMsg(role provider.Role, content, id string) provider.Message {
 	return provider.Message{Role: role, Content: content, ID: id}
 }
 
-func dagMessageEntry(t *testing.T, head, parent, turn string, m provider.Message, at time.Time) sessionDAGEntry {
+func dagMessageEntry(t *testing.T, head, parent, turn string, m provider.Message, at time.Time) sessionEventLogEntry {
 	t.Helper()
-	e, err := newSessionDAGMessageEntry(head, parent, "", turn, m, at)
+	e, err := newSessionEventLogMessageEntry(head, parent, "", turn, m, at)
 	if err != nil {
 		t.Fatalf("message entry: %v", err)
 	}
 	return e
 }
 
-func dagAppend(t *testing.T, sessionPath string, entries ...sessionDAGEntry) int64 {
+func dagAppend(t *testing.T, sessionPath string, entries ...sessionEventLogEntry) int64 {
 	t.Helper()
-	size, err := appendSessionDAGEntries(sessionPath, entries, false)
+	size, err := appendSessionEventLogEntries(sessionPath, entries, false)
 	if err != nil {
 		t.Fatalf("append: %v", err)
 	}
 	return size
 }
 
-func dagReplay(t *testing.T, sessionPath string) *sessionDAGState {
+func dagReplay(t *testing.T, sessionPath string) *sessionEventLogState {
 	t.Helper()
-	st, err := replaySessionDAG(context.Background(), store.SessionEventLog(sessionPath), defaultSessionReplayLimits)
+	st, err := replaySchema2EventLog(context.Background(), store.SessionEventLog(sessionPath), defaultSessionReplayLimits)
 	if err != nil {
 		t.Fatalf("replay: %v", err)
 	}
@@ -72,8 +72,8 @@ func dagHeadsByAge(t *testing.T, path string) []SessionHead {
 	return heads
 }
 
-// dagLinearLog writes log header + system + user + assistant + user on main.
-func dagLinearLog(t *testing.T, sessionPath string) (ids []string, base time.Time) {
+// eventLogLinearLog writes log header + system + user + assistant + user on main.
+func eventLogLinearLog(t *testing.T, sessionPath string) (ids []string, base time.Time) {
 	t.Helper()
 	base = time.Date(2026, 1, 8, 10, 0, 0, 0, time.UTC)
 	msgs := []provider.Message{
@@ -82,7 +82,7 @@ func dagLinearLog(t *testing.T, sessionPath string) (ids []string, base time.Tim
 		dagMsg(provider.RoleAssistant, "a1", "A1"),
 		dagMsg(provider.RoleUser, "q2", "U2"),
 	}
-	entries := []sessionDAGEntry{{Type: sessionDAGTypeLog, Generation: 1, At: base}}
+	entries := []sessionEventLogEntry{{Type: sessionEventLogTypeLog, Generation: 1, At: base}}
 	parent := ""
 	for i, m := range msgs {
 		entries = append(entries, dagMessageEntry(t, SessionMainHead, parent, "t1", m, base.Add(time.Duration(i)*time.Second)))
@@ -93,9 +93,9 @@ func dagLinearLog(t *testing.T, sessionPath string) (ids []string, base time.Tim
 	return ids, base
 }
 
-func TestDAGReplayLinearChainMaterializes(t *testing.T) {
-	path := dagTestSession(t)
-	ids, base := dagLinearLog(t, path)
+func TestEventLogReplayLinearChainMaterializes(t *testing.T) {
+	path := eventLogTestSession(t)
+	ids, base := eventLogLinearLog(t, path)
 	st := dagReplay(t, path)
 	if st.damaged || st.generation != 1 || st.records != 5 {
 		t.Fatalf("state damaged=%v generation=%d records=%d", st.damaged, st.generation, st.records)
@@ -120,31 +120,31 @@ func TestDAGReplayLinearChainMaterializes(t *testing.T) {
 	}
 }
 
-func TestDAGForkRewindSelectRetireSemantics(t *testing.T) {
-	path := dagTestSession(t)
-	_, base := dagLinearLog(t, path)
+func TestEventLogForkRewindSelectRetireSemantics(t *testing.T) {
+	path := eventLogTestSession(t)
+	_, base := eventLogLinearLog(t, path)
 	// Fork F from A1 and continue it; rewind main back to U1.
 	dagAppend(t, path,
-		sessionDAGEntry{Type: sessionDAGTypeFork, Head: SessionMainHead, NewHead: "F", From: "A1", Kind: HeadKindFork, Name: "alt", At: base.Add(10 * time.Second)},
+		sessionEventLogEntry{Type: sessionEventLogTypeFork, Head: SessionMainHead, NewHead: "F", From: "A1", Kind: HeadKindFork, Name: "alt", At: base.Add(10 * time.Second)},
 		dagMessageEntry(t, "F", "A1", "t2", dagMsg(provider.RoleUser, "q2-alt", "U2b"), base.Add(11*time.Second)),
-		sessionDAGEntry{Type: sessionDAGTypeRewind, Head: SessionMainHead, To: "U1", Cause: "test", At: base.Add(12 * time.Second)},
+		sessionEventLogEntry{Type: sessionEventLogTypeRewind, Head: SessionMainHead, To: "U1", Cause: "test", At: base.Add(12 * time.Second)},
 	)
 	st := dagReplay(t, path)
-	if got := dagChain(st, SessionMainHead); strings.Join(got, ",") != "sys,q1" {
+	if got := eventLogChain(st, SessionMainHead); strings.Join(got, ",") != "sys,q1" {
 		t.Fatalf("main after rewind %v", got)
 	}
-	if got := dagChain(st, "F"); strings.Join(got, ",") != "sys,q1,a1,q2-alt" {
+	if got := eventLogChain(st, "F"); strings.Join(got, ",") != "sys,q1,a1,q2-alt" {
 		t.Fatalf("fork chain %v", got)
 	}
 	// Newest activity wins: the rewind marker on main is the latest entry.
 	if got := st.selectedHead(); got != SessionMainHead {
 		t.Fatalf("selectedHead = %q, want main (newest activity)", got)
 	}
-	dagAppend(t, path, sessionDAGEntry{Type: sessionDAGTypeSelect, Head: "F", At: base.Add(13 * time.Second)})
+	dagAppend(t, path, sessionEventLogEntry{Type: sessionEventLogTypeSelect, Head: "F", At: base.Add(13 * time.Second)})
 	if got := dagReplay(t, path).selectedHead(); got != "F" {
 		t.Fatalf("selectedHead after select = %q", got)
 	}
-	dagAppend(t, path, sessionDAGEntry{Type: sessionDAGTypeRetire, Head: "F", At: base.Add(14 * time.Second)})
+	dagAppend(t, path, sessionEventLogEntry{Type: sessionEventLogTypeRetire, Head: "F", At: base.Add(14 * time.Second)})
 	st = dagReplay(t, path)
 	if got := st.selectedHead(); got != SessionMainHead {
 		t.Fatalf("selectedHead after retire = %q", got)
@@ -161,25 +161,25 @@ func TestDAGForkRewindSelectRetireSemantics(t *testing.T) {
 	}
 }
 
-func TestDAGPatchSystemAndRedactOverlays(t *testing.T) {
-	path := dagTestSession(t)
-	_, base := dagLinearLog(t, path)
-	sys, err := encodeSessionDAGMessage(dagMsg(provider.RoleSystem, "sys-v2", ""))
+func TestEventLogPatchSystemAndRedactOverlays(t *testing.T) {
+	path := eventLogTestSession(t)
+	_, base := eventLogLinearLog(t, path)
+	sys, err := encodeSessionEventLogMessage(dagMsg(provider.RoleSystem, "sys-v2", ""))
 	if err != nil {
 		t.Fatal(err)
 	}
-	replacement, err := encodeSessionDAGMessage(dagMsg(provider.RoleAssistant, "[redacted]", ""))
+	replacement, err := encodeSessionEventLogMessage(dagMsg(provider.RoleAssistant, "[redacted]", ""))
 	if err != nil {
 		t.Fatal(err)
 	}
-	patched, err := encodeSessionDAGMessage(provider.Message{Role: provider.RoleUser, Content: "q1", Edited: true, WorkDurationMs: 7})
+	patched, err := encodeSessionEventLogMessage(provider.Message{Role: provider.RoleUser, Content: "q1", Edited: true, WorkDurationMs: 7})
 	if err != nil {
 		t.Fatal(err)
 	}
 	dagAppend(t, path,
-		sessionDAGEntry{Type: sessionDAGTypePatch, Head: SessionMainHead, Target: "U1", Msgs: patched, At: base.Add(20 * time.Second)},
-		sessionDAGEntry{Type: sessionDAGTypeSystem, Head: SessionMainHead, Msgs: sys, At: base.Add(21 * time.Second)},
-		sessionDAGEntry{Type: sessionDAGTypeRedact, Head: SessionMainHead, Targets: map[string]json.RawMessage{"A1": replacement}, Reason: "secret", At: base.Add(22 * time.Second)},
+		sessionEventLogEntry{Type: sessionEventLogTypePatch, Head: SessionMainHead, Target: "U1", Msgs: patched, At: base.Add(20 * time.Second)},
+		sessionEventLogEntry{Type: sessionEventLogTypeSystem, Head: SessionMainHead, Msgs: sys, At: base.Add(21 * time.Second)},
+		sessionEventLogEntry{Type: sessionEventLogTypeRedact, Head: SessionMainHead, Targets: map[string]json.RawMessage{"A1": replacement}, Reason: "secret", At: base.Add(22 * time.Second)},
 	)
 	st := dagReplay(t, path)
 	msgs, _ := st.materialize(SessionMainHead)
@@ -198,9 +198,9 @@ func TestDAGPatchSystemAndRedactOverlays(t *testing.T) {
 	}
 }
 
-func TestDAGTornTailStopsAtLastGoodEntryAndRepairsWhenQuiet(t *testing.T) {
-	path := dagTestSession(t)
-	dagLinearLog(t, path)
+func TestEventLogTornTailStopsAtLastGoodEntryAndRepairsWhenQuiet(t *testing.T) {
+	path := eventLogTestSession(t)
+	eventLogLinearLog(t, path)
 	logPath := store.SessionEventLog(path)
 	good, err := os.Stat(logPath)
 	if err != nil {
@@ -218,15 +218,15 @@ func TestDAGTornTailStopsAtLastGoodEntryAndRepairsWhenQuiet(t *testing.T) {
 	if !st.damaged || st.lastGoodEnd != good.Size()-1 || st.records != 5 {
 		t.Fatalf("damaged=%v lastGoodEnd=%d good=%d records=%d", st.damaged, st.lastGoodEnd, good.Size(), st.records)
 	}
-	if got := dagChain(st, SessionMainHead); strings.Join(got, ",") != "sys,q1,a1,q2" {
+	if got := eventLogChain(st, SessionMainHead); strings.Join(got, ",") != "sys,q1,a1,q2" {
 		t.Fatalf("prefix %v", got)
 	}
 	// A young tail may still be another writer's in-progress append.
 	info, _ := os.Stat(logPath)
-	if repaired, err := repairSessionDAGTail(path, st, info.ModTime()); err != nil || repaired {
+	if repaired, err := repairSchema2EventLogTail(path, st, info.ModTime()); err != nil || repaired {
 		t.Fatalf("young tail repaired=%v err=%v", repaired, err)
 	}
-	repaired, err := repairSessionDAGTail(path, st, info.ModTime().Add(sessionDAGTailRepairMinAge+time.Second))
+	repaired, err := repairSchema2EventLogTail(path, st, info.ModTime().Add(sessionEventLogTailRepairMinAge+time.Second))
 	if err != nil || !repaired {
 		t.Fatalf("quiet tail repaired=%v err=%v", repaired, err)
 	}
@@ -243,11 +243,11 @@ func TestDAGTornTailStopsAtLastGoodEntryAndRepairsWhenQuiet(t *testing.T) {
 	}
 }
 
-func TestDAGDanglingParentBecomesOrphanRoot(t *testing.T) {
-	path := dagTestSession(t)
+func TestEventLogDanglingParentBecomesOrphanRoot(t *testing.T) {
+	path := eventLogTestSession(t)
 	base := time.Date(2026, 9, 8, 10, 0, 0, 0, time.UTC)
 	dagAppend(t, path,
-		sessionDAGEntry{Type: sessionDAGTypeLog, Generation: 3, RotatedFrom: 2, At: base},
+		sessionEventLogEntry{Type: sessionEventLogTypeLog, Generation: 3, RotatedFrom: 2, At: base},
 		dagMessageEntry(t, SessionMainHead, "GONE", "", dagMsg(provider.RoleUser, "orphan", "O1"), base),
 		dagMessageEntry(t, SessionMainHead, "O1", "", dagMsg(provider.RoleAssistant, "child", "O2"), base.Add(time.Second)),
 	)
@@ -255,14 +255,14 @@ func TestDAGDanglingParentBecomesOrphanRoot(t *testing.T) {
 	if st.damaged || len(st.orphans) != 1 || st.orphans[0] != "O1" {
 		t.Fatalf("damaged=%v orphans=%v", st.damaged, st.orphans)
 	}
-	if got := dagChain(st, SessionMainHead); strings.Join(got, ",") != "orphan,child" {
+	if got := eventLogChain(st, SessionMainHead); strings.Join(got, ",") != "orphan,child" {
 		t.Fatalf("chain %v", got)
 	}
 }
 
-func TestDAGUnknownTypeAndFutureSchemaAreHardErrors(t *testing.T) {
-	path := dagTestSession(t)
-	dagAppend(t, path, sessionDAGEntry{Type: sessionDAGTypeLog, Generation: 1})
+func TestEventLogUnknownTypeAndFutureSchemaAreHardErrors(t *testing.T) {
+	path := eventLogTestSession(t)
+	dagAppend(t, path, sessionEventLogEntry{Type: sessionEventLogTypeLog, Generation: 1})
 	logPath := store.SessionEventLog(path)
 	appendRaw := func(line string) {
 		t.Helper()
@@ -276,7 +276,7 @@ func TestDAGUnknownTypeAndFutureSchemaAreHardErrors(t *testing.T) {
 		f.Close()
 	}
 	appendRaw(`{"schema_version":2,"type":"teleport","head":"main","at":"2026-09-08T10:00:00Z"}`)
-	if _, err := replaySessionDAG(context.Background(), logPath, defaultSessionReplayLimits); err == nil || !strings.Contains(err.Error(), `unsupported entry type "teleport"`) {
+	if _, err := replaySchema2EventLog(context.Background(), logPath, defaultSessionReplayLimits); err == nil || !strings.Contains(err.Error(), `unsupported entry type "teleport"`) {
 		t.Fatalf("unknown type err = %v", err)
 	}
 	if _, err := LoadSession(path); err == nil {
@@ -286,7 +286,7 @@ func TestDAGUnknownTypeAndFutureSchemaAreHardErrors(t *testing.T) {
 		t.Fatal(err)
 	}
 	probe, err := probeSessionEventLog(path)
-	if err != nil || !probe.futureSchema || probe.dag || probe.native {
+	if err != nil || !probe.futureSchema || probe.schema2 || probe.native {
 		t.Fatalf("schema 3 probe = %+v err=%v", probe, err)
 	}
 	if _, err := LoadSession(path); err == nil || !strings.Contains(err.Error(), "schema 3") {
@@ -294,32 +294,32 @@ func TestDAGUnknownTypeAndFutureSchemaAreHardErrors(t *testing.T) {
 	}
 }
 
-func TestDAGReplayHonorsRecordBudget(t *testing.T) {
-	path := dagTestSession(t)
-	dagLinearLog(t, path)
+func TestEventLogReplayHonorsRecordBudget(t *testing.T) {
+	path := eventLogTestSession(t)
+	eventLogLinearLog(t, path)
 	limits := defaultSessionReplayLimits
 	limits.maxRecords = 3
-	_, err := replaySessionDAG(context.Background(), store.SessionEventLog(path), limits)
+	_, err := replaySchema2EventLog(context.Background(), store.SessionEventLog(path), limits)
 	if !errors.Is(err, ErrSessionReplayLimitExceeded) {
 		t.Fatalf("err = %v, want replay limit", err)
 	}
 }
 
-// TestLoadSessionArchivesDAGLogWithoutReading pins the tl1227 retirement
+// TestLoadSessionArchivesSchema2LogWithoutReading pins the tl1227 retirement
 // semantics: a schema-2 log still on disk (v2 escape-hatch output, or a
 // session the migration window missed) is sealed, not read — LoadSession no
 // longer replays the graph, falls through to the .jsonl checkpoint, and with
 // no checkpoint present reports the missing file. The sealed bytes stay
 // untouched on disk for the migration tool and any future reader.
-func TestLoadSessionArchivesDAGLogWithoutReading(t *testing.T) {
-	path := dagTestSession(t)
-	_, base := dagLinearLog(t, path)
+func TestLoadSessionArchivesSchema2LogWithoutReading(t *testing.T) {
+	path := eventLogTestSession(t)
+	_, base := eventLogLinearLog(t, path)
 	dagAppend(t, path,
-		sessionDAGEntry{Type: sessionDAGTypeFork, Head: SessionMainHead, NewHead: "F", From: "A1", Kind: HeadKindConcurrent, At: base.Add(30 * time.Second)},
+		sessionEventLogEntry{Type: sessionEventLogTypeFork, Head: SessionMainHead, NewHead: "F", From: "A1", Kind: HeadKindConcurrent, At: base.Add(30 * time.Second)},
 		dagMessageEntry(t, "F", "A1", "", dagMsg(provider.RoleUser, "from-other-writer", "U9"), base.Add(31*time.Second)),
 	)
 	probe, err := probeSessionEventLog(path)
-	if err != nil || !probe.dag || probe.native || probe.futureSchema {
+	if err != nil || !probe.schema2 || probe.native || probe.futureSchema {
 		t.Fatalf("probe = %+v err=%v", probe, err)
 	}
 	logBefore, err := os.ReadFile(store.SessionEventLog(path))
@@ -330,7 +330,7 @@ func TestLoadSessionArchivesDAGLogWithoutReading(t *testing.T) {
 		t.Fatalf("sealed log must not be read back as a session, err = %v", err)
 	}
 	if _, err := LoadSessionUserMessages(path); err == nil {
-		t.Fatal("user-message listing must not read the sealed DAG log")
+		t.Fatal("user-message listing must not read the sealed schema-2 log")
 	}
 	logAfter, err := os.ReadFile(store.SessionEventLog(path))
 	if err != nil {
@@ -341,9 +341,9 @@ func TestLoadSessionArchivesDAGLogWithoutReading(t *testing.T) {
 	}
 }
 
-func TestSchemaOneReaderRefusesDAGLogWithoutTruncating(t *testing.T) {
-	path := dagTestSession(t)
-	dagLinearLog(t, path)
+func TestSchemaOneReaderRefusesSchema2LogWithoutTruncating(t *testing.T) {
+	path := eventLogTestSession(t)
+	eventLogLinearLog(t, path)
 	logPath := store.SessionEventLog(path)
 	before, err := os.ReadFile(logPath)
 	if err != nil {
@@ -364,7 +364,7 @@ func TestSchemaOneReaderRefusesDAGLogWithoutTruncating(t *testing.T) {
 	}
 }
 
-func dagChain(st *sessionDAGState, head string) []string {
+func eventLogChain(st *sessionEventLogState, head string) []string {
 	msgs, _ := st.materialize(head)
 	return dagContents(msgs)
 }

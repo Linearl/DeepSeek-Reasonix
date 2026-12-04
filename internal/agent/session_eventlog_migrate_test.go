@@ -14,14 +14,14 @@ import (
 func store_EventsLog(sessionPath string) string { return store.SessionEventLog(sessionPath) }
 
 // dagForkedLog writes a linear main chain plus one fork head carrying its own
-// message, so the migration has a real DAG to flatten (the fork chain must
+// message, so the migration has a real schema-2 log to flatten (the fork chain must
 // leave the flat log while the selected chain survives entry by entry).
 func dagForkedLog(t *testing.T, sessionPath string) []provider.Message {
 	t.Helper()
-	ids, base := dagLinearLog(t, sessionPath)
+	ids, base := eventLogLinearLog(t, sessionPath)
 	at := base.Add(time.Duration(len(ids)) * time.Second)
 	dagAppend(t, sessionPath,
-		sessionDAGEntry{Type: sessionDAGTypeFork, Head: SessionMainHead, NewHead: "wip", Kind: HeadKindFork, At: at},
+		sessionEventLogEntry{Type: sessionEventLogTypeFork, Head: SessionMainHead, NewHead: "wip", Kind: HeadKindFork, At: at},
 		dagMessageEntry(t, "wip", ids[len(ids)-1], "t2", dagMsg(provider.RoleUser, "fork q", "F1"), at.Add(time.Second)),
 	)
 	st := dagReplay(t, sessionPath)
@@ -29,17 +29,17 @@ func dagForkedLog(t *testing.T, sessionPath string) []provider.Message {
 	return msgs
 }
 
-func TestMigrateSessionDAGLogApplyIsLossless(t *testing.T) {
-	path := dagTestSession(t)
+func TestMigrateSessionEventLogApplyIsLossless(t *testing.T) {
+	path := eventLogTestSession(t)
 	before := dagForkedLog(t, path)
 	if len(before) == 0 {
 		t.Fatal("empty materialized chain")
 	}
-	report, err := MigrateSessionDAGLog(context.Background(), path, SessionDAGMigrationApply)
+	report, err := MigrateSessionEventLog(context.Background(), path, SessionEventLogMigrationApply)
 	if err != nil {
 		t.Fatalf("migrate: %v", err)
 	}
-	if report.Status != SessionDAGMigrated {
+	if report.Status != SessionEventLogMigrated {
 		t.Fatalf("status = %q detail=%q", report.Status, report.Detail)
 	}
 	if !report.RolesMatch || !report.DigestMatch || !report.ReplayedOK {
@@ -51,8 +51,8 @@ func TestMigrateSessionDAGLogApplyIsLossless(t *testing.T) {
 	// The probe now classifies the log as native schema-1; the flat load
 	// returns exactly the selected chain.
 	probe, err := probeSessionEventLog(path)
-	if err != nil || !probe.native || probe.dag {
-		t.Fatalf("post probe native=%v dag=%v err=%v", probe.native, probe.dag, err)
+	if err != nil || !probe.native || probe.schema2 {
+		t.Fatalf("post probe native=%v schema2=%v err=%v", probe.native, probe.schema2, err)
 	}
 	hasher := newSessionTranscriptHasher()
 	res, err := loadSessionTranscript(context.Background(), path, defaultSessionReplayLimits, hasher)
@@ -67,8 +67,8 @@ func TestMigrateSessionDAGLogApplyIsLossless(t *testing.T) {
 			t.Fatalf("message %d drifted: %+v != %+v", i, res.msgs[i], before[i])
 		}
 	}
-	if res.dag {
-		t.Fatal("flat load still reports dag")
+	if res.schema2 {
+		t.Fatal("flat load still reports schema-2")
 	}
 	// The original schema-2 bytes survive in the backup sidecar.
 	if _, err := os.Stat(report.BackupPath); err != nil {
@@ -76,18 +76,18 @@ func TestMigrateSessionDAGLogApplyIsLossless(t *testing.T) {
 	}
 }
 
-func TestMigrateSessionDAGLogCheckLeavesDiskUntouched(t *testing.T) {
-	path := dagTestSession(t)
+func TestMigrateSessionEventLogCheckLeavesDiskUntouched(t *testing.T) {
+	path := eventLogTestSession(t)
 	dagForkedLog(t, path)
 	before, err := os.ReadFile(store_EventsLog(path))
 	if err != nil {
 		t.Fatalf("read log: %v", err)
 	}
-	report, err := MigrateSessionDAGLog(context.Background(), path, SessionDAGMigrationCheck)
+	report, err := MigrateSessionEventLog(context.Background(), path, SessionEventLogMigrationCheck)
 	if err != nil {
 		t.Fatalf("check: %v", err)
 	}
-	if report.Status != SessionDAGChecked || report.MessageCount == 0 {
+	if report.Status != SessionEventLogChecked || report.MessageCount == 0 {
 		t.Fatalf("status=%q messages=%d", report.Status, report.MessageCount)
 	}
 	after, err := os.ReadFile(store_EventsLog(path))
@@ -97,29 +97,29 @@ func TestMigrateSessionDAGLogCheckLeavesDiskUntouched(t *testing.T) {
 	if string(before) != string(after) {
 		t.Fatal("check mode modified the log bytes")
 	}
-	if _, err := os.Stat(report.LogPath + SessionDAGMigrationBackupSuffix); !os.IsNotExist(err) {
+	if _, err := os.Stat(report.LogPath + SessionEventLogMigrationBackupSuffix); !os.IsNotExist(err) {
 		t.Fatal("check mode wrote a backup sidecar")
 	}
-	// Check is idempotent: a second run reads the same DAG and reports again.
-	report2, err := MigrateSessionDAGLog(context.Background(), path, SessionDAGMigrationCheck)
-	if err != nil || report2.Status != SessionDAGChecked {
+	// Check is idempotent: a second run reads the same schema-2 log and reports again.
+	report2, err := MigrateSessionEventLog(context.Background(), path, SessionEventLogMigrationCheck)
+	if err != nil || report2.Status != SessionEventLogChecked {
 		t.Fatalf("second check status=%q err=%v", report2.Status, err)
 	}
 }
 
-func TestMigrateSessionDAGLogSkipsNonDAG(t *testing.T) {
-	path := dagTestSession(t)
-	report, err := MigrateSessionDAGLog(context.Background(), path, SessionDAGMigrationApply)
+func TestMigrateSessionEventLogSkipsNonSchema2(t *testing.T) {
+	path := eventLogTestSession(t)
+	report, err := MigrateSessionEventLog(context.Background(), path, SessionEventLogMigrationApply)
 	if err != nil {
 		t.Fatalf("migrate: %v", err)
 	}
-	if report.Status != SessionDAGSkipNotDAG {
-		t.Fatalf("status = %q, want %q", report.Status, SessionDAGSkipNotDAG)
+	if report.Status != SessionEventLogSkipNotSchema2 {
+		t.Fatalf("status = %q, want %q", report.Status, SessionEventLogSkipNotSchema2)
 	}
 }
 
-func TestMigrateSessionDAGLogSkipsDamaged(t *testing.T) {
-	path := dagTestSession(t)
+func TestMigrateSessionEventLogSkipsDamaged(t *testing.T) {
+	path := eventLogTestSession(t)
 	dagForkedLog(t, path)
 	f, err := os.OpenFile(store_EventsLog(path), os.O_WRONLY|os.O_APPEND, 0o600)
 	if err != nil {
@@ -130,35 +130,35 @@ func TestMigrateSessionDAGLogSkipsDamaged(t *testing.T) {
 		t.Fatalf("write: %v", err)
 	}
 	f.Close()
-	report, err := MigrateSessionDAGLog(context.Background(), path, SessionDAGMigrationApply)
+	report, err := MigrateSessionEventLog(context.Background(), path, SessionEventLogMigrationApply)
 	if err != nil {
 		t.Fatalf("migrate: %v", err)
 	}
-	if report.Status != SessionDAGSkipDamaged || !report.DamagedSource {
+	if report.Status != SessionEventLogSkipDamaged || !report.DamagedSource {
 		t.Fatalf("status=%q damaged=%v", report.Status, report.DamagedSource)
 	}
 	probe, err := probeSessionEventLog(path)
-	if err != nil || !probe.dag {
-		t.Fatalf("damaged log must stay schema-2: dag=%v err=%v", probe.dag, err)
+	if err != nil || !probe.schema2 {
+		t.Fatalf("damaged log must stay schema-2: schema2=%v err=%v", probe.schema2, err)
 	}
 }
 
-func TestMigrateSessionDAGLogSecondRunIsNoOp(t *testing.T) {
-	path := dagTestSession(t)
+func TestMigrateSessionEventLogSecondRunIsNoOp(t *testing.T) {
+	path := eventLogTestSession(t)
 	dagForkedLog(t, path)
-	if _, err := MigrateSessionDAGLog(context.Background(), path, SessionDAGMigrationApply); err != nil {
+	if _, err := MigrateSessionEventLog(context.Background(), path, SessionEventLogMigrationApply); err != nil {
 		t.Fatalf("first apply: %v", err)
 	}
 	first, err := os.ReadFile(store_EventsLog(path))
 	if err != nil {
 		t.Fatalf("read: %v", err)
 	}
-	report, err := MigrateSessionDAGLog(context.Background(), path, SessionDAGMigrationApply)
+	report, err := MigrateSessionEventLog(context.Background(), path, SessionEventLogMigrationApply)
 	if err != nil {
 		t.Fatalf("second apply: %v", err)
 	}
-	if report.Status != SessionDAGSkipNotDAG {
-		t.Fatalf("second apply status = %q, want %q", report.Status, SessionDAGSkipNotDAG)
+	if report.Status != SessionEventLogSkipNotSchema2 {
+		t.Fatalf("second apply status = %q, want %q", report.Status, SessionEventLogSkipNotSchema2)
 	}
 	second, err := os.ReadFile(store_EventsLog(path))
 	if err != nil {

@@ -10,12 +10,12 @@ import (
 // save only reads the bytes appended since the last observed tail.
 type sessionHeadState struct {
 	ref       HeadRef
-	dag       bool
+	schema2   bool
 	headCount int
-	state     *sessionDAGState
+	state     *sessionEventLogState
 	events    []HeadEvent
-	pending   []sessionDAGEntry
-	openTurn  *sessionDAGTurn
+	pending   []sessionEventLogEntry
+	openTurn  *sessionEventLogTurn
 }
 
 // HeadEvent reports a head-level fact a save discovered; the controller turns
@@ -71,7 +71,7 @@ const (
 
 // HeadDivergence classes for HeadEvent.Class (task 203): who wrote the
 // competing head, decided where the fork happens — the writer identity lives
-// in the replayed DAG writer registry (id + pid + hostname).
+// in the schema-2 writer registry (id + pid + hostname).
 const (
 	// HeadDivergenceExternal: a different process/host wrote the other head —
 	// the outside-window warning is accurate for this one.
@@ -88,7 +88,7 @@ const (
 // registry (task 203). Missing identity falls back to unknown, which callers
 // treat like external: losing a real outside-writer warning is worse than
 // keeping a conservative one.
-func classifyHeadDivergence(st *sessionDAGState, otherWriter string) string {
+func classifyHeadDivergence(st *sessionEventLogState, otherWriter string) string {
 	class, _ := classifyHeadDivergenceReason(st, otherWriter)
 	return class
 }
@@ -97,7 +97,7 @@ func classifyHeadDivergence(st *sessionDAGState, otherWriter string) string {
 // identity cause spelled out (task 646): the reason lands in the
 // concurrent-writer log so an unknown attribution can be investigated from
 // the log alone instead of by re-deriving the registry state.
-func classifyHeadDivergenceReason(st *sessionDAGState, otherWriter string) (string, string) {
+func classifyHeadDivergenceReason(st *sessionEventLogState, otherWriter string) (string, string) {
 	if st == nil {
 		return HeadDivergenceUnknown, "no_replay_state"
 	}
@@ -127,7 +127,7 @@ const recentHeadWindow = 24 * time.Hour
 // loadHeadEvents derives the events a fresh load should surface. sessionPath
 // backs the materialization-gap detection (任务 1010 需求 3); it may be empty
 // in tests that only exercise the head-side facts.
-func loadHeadEvents(st *sessionDAGState, selected, sessionPath string) []HeadEvent {
+func loadHeadEvents(st *sessionEventLogState, selected, sessionPath string) []HeadEvent {
 	if st == nil {
 		return nil
 	}
@@ -171,7 +171,7 @@ func (s *Session) Head() (HeadRef, bool) {
 	}
 	s.mu.RLock()
 	defer s.mu.RUnlock()
-	return s.head.ref, s.head.dag
+	return s.head.ref, s.head.schema2
 }
 
 // DrainHeadEvents returns and clears the head events recorded by saves.
@@ -189,7 +189,7 @@ func (s *Session) DrainHeadEvents() []HeadEvent {
 // selectedHead picks the head a plain open lands on: the last explicit select
 // while that head is alive, otherwise the most recently active live head, with
 // the larger log offset breaking ties so every reader of the same bytes agrees.
-func (st *sessionDAGState) selectedHead() string {
+func (st *sessionEventLogState) selectedHead() string {
 	if h := st.heads[st.selected]; h != nil && !h.retired {
 		return h.id
 	}
@@ -226,7 +226,7 @@ func (st *sessionDAGState) selectedHead() string {
 // deliberate switch to a review branch — same length, or touched more recently
 // — is never judged dominated, and rotation keeps honoring it.
 // Caller holds st.mu for reading (replay-mutation readers).
-func (st *sessionDAGState) dominatingLiveHead(headID string) (domID string, headLen, domLen int, ok bool) {
+func (st *sessionEventLogState) dominatingLiveHead(headID string) (domID string, headLen, domLen int, ok bool) {
 	h := st.heads[headID]
 	if h == nil || h.retired {
 		return "", 0, 0, false
@@ -248,7 +248,7 @@ func (st *sessionDAGState) dominatingLiveHead(headID string) (domID string, head
 	return "", headLen, 0, false
 }
 
-func (st *sessionDAGState) headRecord(id string, selected string) SessionHead {
+func (st *sessionEventLogState) headRecord(id string, selected string) SessionHead {
 	h := st.heads[id]
 	msgs, _ := st.materialize(id)
 	preview, turns := SessionPreviewFromMessages(msgs)
@@ -272,7 +272,7 @@ func (st *sessionDAGState) headRecord(id string, selected string) SessionHead {
 
 // headList lists every head in declaration order with the selected one marked
 // and covered heads flagged: retiring one of those loses no message.
-func (st *sessionDAGState) headList() []SessionHead {
+func (st *sessionEventLogState) headList() []SessionHead {
 	selected := st.selectedHead()
 	onChain := map[string]struct{}{}
 	for _, id := range st.chainIDs(selected) {
@@ -295,7 +295,7 @@ func (st *sessionDAGState) headList() []SessionHead {
 }
 
 // liveHeads returns the ids of heads that have not been retired.
-func (st *sessionDAGState) liveHeads() []string {
+func (st *sessionEventLogState) liveHeads() []string {
 	out := make([]string, 0, len(st.headOrder))
 	for _, id := range st.headOrder {
 		if h := st.heads[id]; h != nil && !h.retired {
@@ -306,7 +306,7 @@ func (st *sessionDAGState) liveHeads() []string {
 }
 
 // reachable returns every node id on the chain of any live head.
-func (st *sessionDAGState) reachable() map[string]struct{} {
+func (st *sessionEventLogState) reachable() map[string]struct{} {
 	keep := map[string]struct{}{}
 	for _, id := range st.liveHeads() {
 		for _, mid := range st.chainIDs(id) {
@@ -319,8 +319,8 @@ func (st *sessionDAGState) reachable() map[string]struct{} {
 // ListSessionHeads replays a schema-2 log and returns its heads. A schema-1
 // session has no heads and returns nil, nil.
 //
-// tl1227 读侧单路径化：schema-2 头重放已退役。存量 DAG 日志由
-// MigrateSessionDAGLog 迁移为 schema-1（无头形态），残余 schema-2 日志弃读
+// tl1227 读侧单路径化：schema-2 头重放已退役。存量 schema-2 日志由
+// MigrateSessionEventLog 迁移为 schema-1（无头形态），残余 schema-2 日志弃读
 // 封存。本入口保留签名供 desktop 版本/lineage 面调用，恒返回空 = 「无版本
 // 对象」的被动收敛（tl1173 §4.2 同款：版本 UI 自然无对象可展示）。
 func ListSessionHeads(path string) ([]SessionHead, error) {

@@ -2098,24 +2098,25 @@ type AgentConfig struct {
 	// atomic all-or-nothing semantics stay verbatim (any failure leaves the
 	// file untouched).
 	ExperimentalMultiEditSkipFailed bool `toml:"experimental_multi_edit_skip_failed"`
-	// DagGraphCacheCapacity bounds the process-wide replayed-graph cache that
-	// saves reuse across Session instances (task 196fix2). 0 keeps the
-	// built-in default (3); the reader clamps outside 1..16 and the setter
+	// SessionGraphCacheCapacity bounds the process-wide replayed-graph cache
+	// that saves reuse across Session instances (task 196fix2; named
+	// dag_graph_cache_capacity before the tl1995 dag naming cleanup). 0 keeps
+	// the built-in default (3); the reader clamps outside 1..16 and the setter
 	// refuses them. Tunable because multi-session interleaved saves thrash any
 	// fixed small LRU — capacity 1 scored zero hits on the 0928 reading.
-	DagGraphCacheCapacity int `toml:"dag_graph_cache_capacity"`
-	// DagGraphCacheMaxMB is the task-499 total byte ceiling over the same
+	SessionGraphCacheCapacity int `toml:"session_graph_cache_capacity"`
+	// SessionGraphCacheMaxMB is the task-499 total byte ceiling over the same
 	// cache, in MiB: the cached set is evicted LRU-until-under, so the worst
 	// retained set is exactly this cap (the 10-05 incident showed the count
 	// cap alone pinning multi-GB graphs of closed sessions). 0 keeps the
 	// built-in default (2048); the reader clamps outside 16..65536.
-	DagGraphCacheMaxMB int64 `toml:"dag_graph_cache_max_mb"`
-	// DagGraphCacheEntryMaxMB is the task-499 per-entry admission ceiling in
-	// MiB: a single state above it is refused admission so one monster
+	SessionGraphCacheMaxMB int64 `toml:"session_graph_cache_max_mb"`
+	// SessionGraphCacheEntryMaxMB is the task-499 per-entry admission ceiling
+	// in MiB: a single state above it is refused admission so one monster
 	// session cannot pin the whole budget after its session closed. The known
 	// worst real log (728 MB, task 196) stays under the 1024 default. The
 	// reader clamps into 16..65536 and never above the total cap.
-	DagGraphCacheEntryMaxMB int64 `toml:"dag_graph_cache_entry_max_mb"`
+	SessionGraphCacheEntryMaxMB int64 `toml:"session_graph_cache_entry_max_mb"`
 	// tl1487 四组：ExperimentalOpenCodeGoUsage（task-163 用量卡开关）随
 	// 「不提供开关、始终打开」裁决整键移除——用量查询不再有门，存量键由
 	// config_key_warn 的 deprecated 清单承接（加载不阻断）。

@@ -24,7 +24,7 @@ func probeLogForSave(path string) (sessionEventLogProbe, error) {
 		return probe, err
 	}
 	if probe.futureSchema {
-		return probe, fmt.Errorf("session event log for %s uses schema %d; this build supports up to %d", path, probe.schemaVersion, sessionDAGSchemaVersion)
+		return probe, fmt.Errorf("session event log for %s uses schema %d; this build supports up to %d", path, probe.schemaVersion, sessionEventLogSchemaVersion)
 	}
 	if probe.native && probe.size > 0 {
 		if err := repairSessionEventLogTail(path); err != nil {
@@ -35,8 +35,8 @@ func probeLogForSave(path string) (sessionEventLogProbe, error) {
 }
 
 // SessionLogSchemaEnv is the env var that used to switch the session-log
-// writer between the flat schema-1 form and the schema-2 DAG form ("v1"/"v2").
-// tl1280: the DAG writer left with the write-path slow lane, so the variable
+// writer between the flat schema-1 form and the schema-2 graph form ("v1"/"v2").
+// tl1280: the schema-2 writer left with the write-path slow lane, so the variable
 // no longer routes anything — the constant stays because tests and operator
 // docs still name it, and an unknown or "v2" value is simply ignored (every
 // session writes flat).
@@ -54,33 +54,33 @@ func sameSessionLogPath(a, b string) bool {
 	return canonicalSessionSavePath(a) == canonicalSessionSavePath(b)
 }
 
-// SessionDAGCensus is the tl-1220 counter ② reading over a set of session
+// SessionEventLogCensus is the tl-1220 counter ② reading over a set of session
 // directories: how many stored sessions carry an event-log sidecar, and how
-// many of those sidecars classify as DAG (probe.dag hit) — the tl1173 §4.3
+// many of those sidecars classify as schema-2 (probe.schema2 hit) — the tl1173 §4.3
 // retirement-condition source. tl1280: the census itself survives the slow
-// lane's deletion because the doctor and the `dag-sessions` CLI still report
+// lane's deletion because the doctor and the `legacy-sessions` CLI still report
 // the reading; only the save-path nil-cache observation counter went with the
 // writer.
-type SessionDAGCensus struct {
-	ScannedDirs      int   `json:"scanned_dirs"`       // directories actually scanned
-	DirErrors        int   `json:"dir_errors"`         // directories that could not be read
-	EventLogSessions int   `json:"event_log_sessions"` // sessions with an event-log sidecar (plain or archived)
-	DAGSessions      int   `json:"dag_sessions"`       // probe.dag hits — the retirement counter
-	NativeSessions   int   `json:"native_sessions"`    // schema-1 event logs
-	OtherSessions    int   `json:"other_sessions"`     // present but not classifiable as ours (foreign/future/unreadable)
-	ArchivedOnly     int   `json:"archived_only"`      // of EventLogSessions: zst archive with no plaintext sibling
-	DAGArchivedOnly  int   `json:"dag_archived_only"`  // of DAGSessions: zst archive with no plaintext sibling
-	TotalLogBytes    int64 `json:"total_log_bytes"`    // plaintext bytes (archive: header plain_bytes) summed over sidecars
+type SessionEventLogCensus struct {
+	ScannedDirs         int   `json:"scanned_dirs"`          // directories actually scanned
+	DirErrors           int   `json:"dir_errors"`            // directories that could not be read
+	EventLogSessions    int   `json:"event_log_sessions"`    // sessions with an event-log sidecar (plain or archived)
+	Schema2Sessions     int   `json:"schema2_sessions"`      // probe.schema2 hits — the retirement counter
+	NativeSessions      int   `json:"native_sessions"`       // schema-1 event logs
+	OtherSessions       int   `json:"other_sessions"`        // present but not classifiable as ours (foreign/future/unreadable)
+	ArchivedOnly        int   `json:"archived_only"`         // of EventLogSessions: zst archive with no plaintext sibling
+	Schema2ArchivedOnly int   `json:"schema2_archived_only"` // of Schema2Sessions: zst archive with no plaintext sibling
+	TotalLogBytes       int64 `json:"total_log_bytes"`       // plaintext bytes (archive: header plain_bytes) summed over sidecars
 }
 
-// CensusStoredDAGSessions scans each directory (flat, one session per
+// CensusStoredLegacySessions scans each directory (flat, one session per
 // transcript stem, matching how the stores lay sessions out) and classifies
 // every event-log sidecar head. Read-only by construction: the classifier
 // opens files and decodes a bounded head window, and archived logs are
 // decoded in memory — it never calls the materializing paths, so an archived
 // session stays archived after the census.
-func CensusStoredDAGSessions(dirs []string) SessionDAGCensus {
-	var census SessionDAGCensus
+func CensusStoredLegacySessions(dirs []string) SessionEventLogCensus {
+	var census SessionEventLogCensus
 	for _, dir := range dirs {
 		if strings.TrimSpace(dir) == "" {
 			continue
@@ -137,10 +137,10 @@ func CensusStoredDAGSessions(dirs []string) SessionDAGCensus {
 			}
 			census.TotalLogBytes += plainBytes
 			switch cls {
-			case eventLogClassDAG:
-				census.DAGSessions++
+			case eventLogClassSchema2:
+				census.Schema2Sessions++
 				if pairArchived {
-					census.DAGArchivedOnly++
+					census.Schema2ArchivedOnly++
 				}
 			case eventLogClassNative:
 				census.NativeSessions++
@@ -161,7 +161,7 @@ type sessionEventLogClass int
 const (
 	eventLogClassForeign sessionEventLogClass = iota // present, head not decodable as a native schema
 	eventLogClassNative                              // schema-1 replace/append head
-	eventLogClassDAG                                 // schema-2 DAG head (probe.dag hit)
+	eventLogClassSchema2                             // schema-2 head (probe.schema2 hit)
 	eventLogClassFuture                              // newer schema than this build
 )
 
@@ -169,7 +169,7 @@ const (
 // (plaintext when present, else the zst archive decoded in memory) and
 // reports its class plus the log's byte size (archive: the header's
 // plain_bytes). Missing logs and unreadable heads classify as foreign — the
-// census counts sessions, and a sidecar it cannot own is not a DAG session.
+// census counts sessions, and a sidecar it cannot own is not a schema-2 session.
 func classifySessionEventLogHead(sessionPath string) (sessionEventLogClass, int64) {
 	plain := store.SessionEventLog(sessionPath)
 	if info, err := os.Stat(plain); err == nil && !info.IsDir() {
@@ -211,7 +211,7 @@ func classifyPlainEventLogHead(plain string) (sessionEventLogClass, int64) {
 // readZstArchiveHeader helper cannot be used for this: its internal bufio is
 // discarded on return and its read-ahead (up to 64KiB) may swallow the very
 // bytes the probe needs next — measured 2026-10-28 on a production-shaped
-// archive (65385 bytes lost), which misclassified a DAG archive as foreign.
+// archive (65385 bytes lost), which misclassified a schema-2 archive as foreign.
 // Keeping the buffer alive keeps every read-ahead byte readable by the probe.
 func classifyArchivedEventLogHead(sessionPath string) (sessionEventLogClass, int64) {
 	zst := sessionEventLogZstPathFor(sessionPath)
@@ -246,16 +246,16 @@ func classifyArchivedEventLogHead(sessionPath string) (sessionEventLogClass, int
 
 // classFromSchema mirrors probeSessionEventLog's schema switch (same
 // constants, same precedence) so the census and the runtime probe cannot
-// disagree about what "probe.dag hit" means.
+// disagree about what "probe.schema2 hit" means.
 func classFromSchema(schemaVersion int, eventType string) sessionEventLogClass {
 	switch {
 	case schemaVersion == sessionEventSchemaVersion &&
 		(eventType == sessionEventTypeReplace || eventType == sessionEventTypeAppend || eventType == sessionEventTypeHeadSwitch):
 		// tl1430: head_switch belongs to the same native writer family.
 		return eventLogClassNative
-	case schemaVersion == sessionDAGSchemaVersion:
-		return eventLogClassDAG
-	case schemaVersion > sessionDAGSchemaVersion:
+	case schemaVersion == sessionEventLogSchemaVersion:
+		return eventLogClassSchema2
+	case schemaVersion > sessionEventLogSchemaVersion:
 		return eventLogClassFuture
 	default:
 		return eventLogClassForeign
