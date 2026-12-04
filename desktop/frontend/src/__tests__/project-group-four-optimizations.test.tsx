@@ -143,6 +143,94 @@ ok(treeSource.includes("project-tree__pgroup-main"), "the group row carries the 
   ok(!/color|background/.test(tokenBlock), "the grid/font tokens are pure sizing — dark themes need no special case");
 }
 
+// ── tl2020：字号双真相源合一 + 主题联动 ─────────────────────────────────────
+// 现场：会话分组标题走 --text-md（主题皮肤不联动），主题把项目名 token 降到
+// 12.5px 后分组标题(13px)反超项目名——层级倒挂。修复：全部标题层级的
+// font-size 收敛到 --project-tree-project-font 单源（直接引用或 calc 派生），
+// 主题只改 token 一处，其余派生自动联动。
+console.log("\ntl2020 font single-source (no --text-md / bare px in title rows)");
+
+// 提取某选择器全部规则体（组合选择器/皮肤叠加会同名多次出现；selector 须带
+// " {" 尾防前缀误配——如 .project-tree__topic 不会误配 .project-tree__topic-label）
+function ruleBodies(css: string, selector: string): string[] {
+  const out: string[] = [];
+  let from = 0;
+  for (;;) {
+    const at = css.indexOf(selector + " {", from);
+    if (at < 0) break;
+    const open = css.indexOf("{", at);
+    const close = css.indexOf("}", open);
+    out.push(css.slice(open + 1, close));
+    from = close;
+  }
+  return out;
+}
+// 首个含 font-size 的规则体（无则空串——配合 includes 断言自然为红）
+function ruleBody(css: string, selector: string): string {
+  return ruleBodies(css, selector).find((b) => b.includes("font-size")) ?? "";
+}
+const SINGLE = "calc(var(--project-tree-project-font) - 0.5px)";
+const SINGLE_WB = "calc(var(--project-tree-project-font) - 1px)";
+
+// ① 经典皮肤：项目名 = token（原硬编码 13.5px 等值替换）
+ok(ruleBody(cssSource, ".project-tree__folder").includes("font-size: var(--project-tree-project-font)"),
+  "classic project row consumes the project font token directly (bare 13.5px calc removed)");
+// ② 主题皮肤：folder / folder-main = token（原裸 12.5px 不乘 --font-scale 的档位脱钩一并修复）
+{
+  const themeFolder = ruleBody(cssSource, ":root[data-theme-style] .project-tree__folder");
+  const themeFolderMain = ruleBody(cssSource, ":root[data-theme-style] .project-tree__folder-main");
+  ok(themeFolder.includes("font-size: var(--project-tree-project-font)") && themeFolderMain.includes("font-size: var(--project-tree-project-font)"),
+    "theme-skin project row + folder-main consume the token (bare 12.5px, which also ignored --font-scale, removed)");
+}
+// ③ 倒挂修复主体：会话分组标题随 token 派生（经典 13px 等值；主题 12px < 12.5px 项目名）
+ok(ruleBody(cssSource, ".project-tree__group-main").includes(`font-size: ${SINGLE}`),
+  "session-group header derives from the project font token (the --text-md second truth source removed)");
+// ④ 会话行同派生（主题下 12px：分组标题与行同字号加粗区分，不再 13>12.5 反超项目名）
+{
+  const topicRule = ruleBody(cssSource, ".project-tree__topic");
+  const themeTopicLabel = ruleBody(cssSource, ":root[data-theme-style] .project-tree__topic-label");
+  ok(topicRule.includes(`font-size: ${SINGLE}`) && themeTopicLabel.includes(`font-size: ${SINGLE}`),
+    "session row + theme topic-label derive from the token (bare 12.5px / --text-md removed)");
+}
+// ⑤ workbench：folder 系 = token；分组标题/会话行 = token−1px（15px 皮肤节奏等值编码）
+{
+  const wbFolder = ruleBody(cssSource, ".sidebar--workbench .project-tree__folder");
+  const wbFolderMain = ruleBody(cssSource, ".sidebar--workbench .project-tree__folder-main");
+  const wbGroupTitle = ruleBody(cssSource, ".sidebar--workbench .project-tree__group-title");
+  const wbTopic = ruleBody(cssSource, ".sidebar--workbench .project-tree__topic");
+  const wbTopicLabel = ruleBody(cssSource, ".sidebar--workbench .project-tree__topic-label");
+  ok(wbFolder.includes("font-size: var(--project-tree-project-font)") && wbFolderMain.includes("font-size: var(--project-tree-project-font)"),
+    "workbench project row + folder-main consume the token directly");
+  ok(wbGroupTitle.includes(`font-size: ${SINGLE_WB}`) && wbTopic.includes(`font-size: ${SINGLE_WB}`) && wbTopicLabel.includes(`font-size: ${SINGLE_WB}`),
+    "workbench group-title/topic/topic-label derive from the token (group-title no longer sits below its own session rows)");
+}
+// 破坏即红 A：四类标题行任何一条 font-size 退回 --text-md 即红（倒挂根源）
+{
+  const titleRules = [
+    ruleBody(cssSource, ".project-tree__group-main"),
+    ruleBody(cssSource, ".project-tree__topic"),
+    ruleBody(cssSource, ":root[data-theme-style] .project-tree__topic-label"),
+    ruleBody(cssSource, ".sidebar--workbench .project-tree__group-title"),
+    ruleBody(cssSource, ".sidebar--workbench .project-tree__topic"),
+    ruleBody(cssSource, ".sidebar--workbench .project-tree__topic-label"),
+  ];
+  ok(!titleRules.some((b) => b.includes("var(--text-md)")),
+    "RED GUARD: no title row may go back to var(--text-md) (the theme-联动 gap that caused the inversion)");
+}
+// 破坏即红 B：标题行 font-size 退回裸 px（不乘 --font-scale）即红
+{
+  const titleRules = [
+    ruleBody(cssSource, ".project-tree__folder"),
+    ruleBody(cssSource, ":root[data-theme-style] .project-tree__folder"),
+    ruleBody(cssSource, ":root[data-theme-style] .project-tree__folder-main"),
+    ruleBody(cssSource, ".sidebar--workbench .project-tree__folder"),
+    ruleBody(cssSource, ":root[data-theme-style] .sidebar--workbench .project-tree__folder"),
+    ruleBody(cssSource, ".sidebar--workbench .project-tree__folder-main"),
+  ];
+  ok(titleRules.every((b) => b.includes("font-size: var(--project-tree-project-font)")),
+    "RED GUARD: every project-row rule consumes the token — bare px sizes cannot return");
+}
+
 // ── 验收 ③：图标列统一网格 ───────────────────────────────────────────────────
 console.log("\n827-③ unified icon column grid");
 
