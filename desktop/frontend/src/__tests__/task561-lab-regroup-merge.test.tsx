@@ -187,12 +187,15 @@ console.log("\ntask 561 lab regroup + merged cards");
     `group counts are 4/5/7/4/1/3/2 across 7 groups (tl1816 retired the memory-context group, tl1855 retired the startupLoading card; got ${JSON.stringify(groups)})`);
   ok(new Set(defEntries).size === defEntries.length, "no duplicate rail ids");
   // 任务 722 六点：safetyCostControl 在提效组；sessionCollabAutoFold /
-  // messageMerge / compactModel 以成员身份存在，不再占 rail 入口。
+  // messageMerge 以成员身份存在，不再占 rail 入口（tl2002: compactModel 成员
+  // 随开关退役，冷压缩模型=模型偏好恒显项）。
   const eff = LAB_LAYOUT_DEFAULT_DATA.groups.find((g: { key: string }) => g.key === "efficiency");
   const safety = eff!.entries.find((e: { id: string }) => e.id === "safetyCostControl");
   const memberIds = (safety!.members ?? []).map((m: { id: string }) => m.id);
-  ok(["messageMerge", "compactModel", "heartbeatRotation"].every((x) => memberIds.includes(x)),
-    "safetyCostControl members carry messageMerge + compactModel + heartbeatRotation (722 点5/6 + 727)");
+  ok(["messageMerge", "heartbeatRotation"].every((x) => memberIds.includes(x)),
+    "safetyCostControl members carry messageMerge + heartbeatRotation (722 点6 + 727; tl2002 retired compactModel)");
+  ok(!memberIds.includes("compactModel"),
+    "compactModel member must be gone after the tl2002 switch retirement");
   // tl1772：memoryIndexSlim 移组收口——提效组顶层条目消失、成员行落位
   // 安全/成本控制卡（档位与键不动）。
   ok(memberIds.includes("memoryIndexSlim") && safety!.members!.find((m: { id: string }) => m.id === "memoryIndexSlim")?.tier === "optional",

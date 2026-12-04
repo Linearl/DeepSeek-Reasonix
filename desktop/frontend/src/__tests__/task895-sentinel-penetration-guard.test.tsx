@@ -98,7 +98,7 @@ console.log("\n任务 895 sentinel 穿透封堵开关（UI 面）");
     ok(!memberIds.includes("sentinelPenetrationGuard"), "switch is NOT a layout member (no rail badge added)");
     ok(!(card.onKeys ?? []).some((k) => k.toLowerCase().includes("penetration")),
       "switch does NOT join the card light keys");
-    ok(JSON.stringify(memberIds) === JSON.stringify(["compactModel", "messageMerge", "heartbeatRotation", "memoryIndexSlim", "decisionPatternsLayered", "pinnedIndex", "goalBudgetConfirm", "goalTokenBudgetM"]),
+    ok(JSON.stringify(memberIds) === JSON.stringify(["messageMerge", "heartbeatRotation", "memoryIndexSlim", "decisionPatternsLayered", "pinnedIndex", "goalBudgetConfirm", "goalTokenBudgetM"]),
       "card member list = 722 base + tl1772/1772r2/1816/1835 members (structure preserved)");
   }
 }

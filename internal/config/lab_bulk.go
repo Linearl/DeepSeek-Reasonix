@@ -107,7 +107,8 @@ var labBulkSetters = map[string]func(*Config, bool) error{
 	"highSpeedModel":     func(c *Config, on bool) error { return c.SetExperimentalHighSpeedModel(on) },
 	"compactionParallel": func(c *Config, on bool) error { return c.SetExperimentalCompactionParallel(on) },
 	"traceAsState":       func(c *Config, on bool) error { return c.SetExperimentalTraceAsState(on) },
-	"compactModel":       func(c *Config, on bool) error { return c.SetExperimentalCompactModel(on) },
+	// tl2002: compactModel 卡随开关退役（冷压缩模型常驻模型偏好，键 compact_model
+	// 由 compressOpt 家族 renderKeys 承接存续，477 家族子键先例）。
 	// tl1397: ranges 小段增量压缩（未稳定档，默认关）。
 	"rangesCompact": func(c *Config, on bool) error { return c.SetExperimentalRangesCompact(on) },
 	// tl1691: 零摘要折叠道（未稳定档，默认关）。

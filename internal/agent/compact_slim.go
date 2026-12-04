@@ -16,10 +16,11 @@ const slimSummarySystemPrompt = "You compact an agent session transcript into a 
 // summarizeTranscript is the fallback summary request: the fold rendered as one
 // bounded transcript with no tool schemas, instead of the cache-aligned replay.
 // It always misses the prompt cache, so callers reach it only after the replay
-// form overflowed the provider window. Its outcome is not fed to calibration
-// because its shape does not resemble a sampling request.
+// form overflowed the provider window — and tl2002 dispatches it to the COLD
+// lane (compact model) for exactly that reason. Its outcome is not fed to
+// calibration because its shape does not resemble a sampling request.
 func (a *Agent) summarizeTranscript(ctx context.Context, region []provider.Message, instructions string) (string, *provider.Usage, error) {
-	return a.runSummaryRequest(ctx, a.slimSummaryRequest(region, instructions))
+	return a.runSummaryRequest(ctx, a.slimSummaryRequest(region, instructions), false)
 }
 
 func (a *Agent) slimSummaryRequest(region []provider.Message, instructions string) provider.Request {

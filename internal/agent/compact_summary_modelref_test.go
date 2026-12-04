@@ -55,7 +55,7 @@ func TestSummaryRequestFollowsModelOverride(t *testing.T) {
 		t.Fatal("override declined; the resolver seam is not wired")
 	}
 
-	summary, _, err := a.summarize(context.Background(), sess.Messages[1:], "")
+	summary, _, err := a.summarize(context.Background(), sess.Messages[1:], "", false)
 	if err != nil {
 		t.Fatalf("summarize = %v", err)
 	}

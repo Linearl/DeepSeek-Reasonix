@@ -39,6 +39,14 @@ type foldSummary struct {
 	// Pointer (tl1691) is the zero-summary lane's content-hash name of the
 	// folded region (fold-<sha6>); empty on the summary lane.
 	Pointer string
+	// tl2002: the lane the summary requests of THIS fold actually rode, stamped
+	// at dispatch time from the final input shape. The summarizeFold retry
+	// ladder reads them so the 任务635 model-ref comparison and the tl1083
+	// auth lane-switch anchor to the ref that really served, instead of the
+	// cold-lane approximation. Empty ref = the leg never dispatched (failure
+	// before send); the loop then falls back to its own attempt snapshot.
+	ServingRef string
+	ServingHot bool
 }
 
 // guardedSummaryInputTokens sizes the summarizer input on the same calibrated
@@ -236,13 +244,20 @@ func (a *Agent) trimSummaryInputFromHead(msgs []provider.Message, instructions s
 
 // foldToSummary turns a fold region into one digest with exactly one provider
 // request. Pressure-time tool pruning is durable and happens before this call;
-// the summary request never performs a private second transformation.
+// the summary request never performs a private second transformation. tl2002:
+// the chunked lane's fragments are MIDDLE slices of the history — their replay
+// form shares only the system message with the cached conversation prefix, so
+// every fragment and merge request dispatches COLD (compact model), never hot.
 func (a *Agent) foldToSummary(ctx context.Context, fold []provider.Message, instructions string) (foldSummary, error) {
-	return a.foldToSummaryMode(ctx, fold, instructions, SummaryInputCachePrefix, nil)
+	return a.foldToSummaryLane(ctx, fold, instructions, SummaryInputCachePrefix, nil, false)
 }
 
 // foldToSummaryMode turns a fold region into one digest with exactly one
-// provider request. fullSend (tl1770 拍板②) overrides the region the request
+// provider request, dispatching by the final input shape (tl2002): the aligned
+// replay form (SummaryInputCachePrefix) rides the hot lane — the conversation
+// destination whose prefix cache the preceding conversation requests wrote;
+// every other shape (slim, extension-rewritten, non-prefix) rides the cold
+// lane. fullSend (tl1770 拍板②) overrides the region the request
 // carries: the regular lane sends the whole view instead of the fold region —
 // it arrives already admitted by preFoldFullSendInput at the planning site.
 // FoldTokens keeps reporting the FOLD region on the calibrated ruler (the
@@ -250,17 +265,28 @@ func (a *Agent) foldToSummary(ctx context.Context, fold []provider.Message, inst
 // full-send input shows up in the request's own cache readout (tl1770 观测行)
 // and the usage telemetry, never as a third ruler here.
 func (a *Agent) foldToSummaryMode(ctx context.Context, fold []provider.Message, instructions, inputMode string, fullSend []provider.Message) (foldSummary, error) {
+	return a.foldToSummaryLane(ctx, fold, instructions, inputMode, fullSend, true)
+}
+
+// foldToSummaryLane is the shared body; hotAllowed=false (the chunked lane)
+// forces the cold dispatch regardless of the input label.
+func (a *Agent) foldToSummaryLane(ctx context.Context, fold []provider.Message, instructions, inputMode string, fullSend []provider.Message, hotAllowed bool) (foldSummary, error) {
 	// 任务 988 对账切片（随 1025 落地）：FoldTokens 与 src/proj 位同用校准尺
 	// （estimatedVisibleRequestTokens），静态 estimateMessagesTokens 只留内部
 	// 规划预算——否则 telemetry 一行里 fold/src/proj 三把尺，中文会话对账必歪。
 	res := foldSummary{Mode: CompactionModeSummarized, Spans: 1, FoldTokens: a.guardedSummaryInputTokens(fold), InputMode: inputMode}
+	// tl2002: the lane is decided HERE, after every shape flip this function
+	// itself can make (preFold admission may land on slim). The stamp rides res
+	// so the retry ladder reads the ref that actually served.
+	hot := hotAllowed && summaryLaneHot(inputMode)
+	res.ServingRef, res.ServingHot = a.summaryDestinationRefFor(hot), hot
 	if len(fullSend) > 0 {
 		if inputMode == SummaryInputSlim {
 			summary, usage, err := a.summarizeTranscript(ctx, fullSend, instructions)
 			res.Text, res.Usage = summary, usage
 			return res, err
 		}
-		return a.singleCallSummary(ctx, res, fullSend, instructions)
+		return a.singleCallSummary(ctx, res, fullSend, instructions, hot)
 	}
 	// 任务 1003: the mandatory pre-send check-and-fold. Only the replay form is
 	// folded here — the transcript form is a distinct input shape (slimmed
@@ -269,13 +295,19 @@ func (a *Agent) foldToSummaryMode(ctx context.Context, fold []provider.Message, 
 	if inputMode != SummaryInputSlim {
 		fold = a.preFoldSummaryInput(fold, instructions, &inputMode)
 		res.FoldTokens = a.guardedSummaryInputTokens(fold)
+		// The pre-send admission may flip the shape to slim — that flips the
+		// lane too (a slim transcript cannot hit the prefix cache).
+		if inputMode == SummaryInputSlim {
+			hot = false
+			res.ServingRef, res.ServingHot = a.summaryDestinationRefFor(false), false
+		}
 	}
 	if inputMode == SummaryInputSlim {
 		summary, usage, err := a.summarizeTranscript(ctx, fold, instructions)
 		res.Text, res.Usage = summary, usage
 		return res, err
 	}
-	return a.singleCallSummary(ctx, res, fold, instructions)
+	return a.singleCallSummary(ctx, res, fold, instructions, hot)
 }
 
 // elideOversizedContentsForSummary folds the fold region down to the summary
@@ -390,14 +422,18 @@ func pruneFoldToUnits(fold []provider.Message, units []extractMessageSpan, carri
 	return out, dropped
 }
 
-func (a *Agent) singleCallSummary(ctx context.Context, res foldSummary, fold []provider.Message, instructions string) (foldSummary, error) {
-	summary, mode, usage, reqID, err := a.runCompactionSummary(ctx, fold, instructions)
+func (a *Agent) singleCallSummary(ctx context.Context, res foldSummary, fold []provider.Message, instructions string, hot bool) (foldSummary, error) {
+	summary, mode, usage, reqID, err := a.runCompactionSummary(ctx, fold, instructions, hot)
 	res.Text, res.Mode, res.Usage, res.RequestID = summary, mode, usage, reqID
 	return res, err
 }
 
 func (a *Agent) foldSummaryWithTelemetry(ctx context.Context, trigger string, fold []provider.Message, instructions string, sourceTokens int, inputMode string, fullSend []provider.Message) (foldSummary, CompactionTelemetry, error) {
-	res, err := a.foldToSummaryMode(ctx, fold, instructions, inputMode, fullSend)
+	// tl2002: a cold_batch pass dispatches every request to the cold lane
+	// regardless of shape — the session's prefix cache has gone stale, so even
+	// the aligned replay form cannot hit (its hot dispatch would pay the
+	// conversation model's full-price miss).
+	res, err := a.foldToSummaryLane(ctx, fold, instructions, inputMode, fullSend, trigger != CompactionTriggerColdBatch)
 	tele := compactionTelemetryFromSummary(trigger, a.CacheState(), sourceTokens, res)
 	if err != nil {
 		tele.Error = err.Error()

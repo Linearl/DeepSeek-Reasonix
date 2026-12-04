@@ -2400,19 +2400,12 @@ func FallbackModelLive() string {
 	return strings.TrimSpace(cfg.Agent.FallbackModel)
 }
 
-// SetExperimentalCompactModel toggles task 707's economic-compaction switch
-// (iron rule 2: default off — off keeps every summary on the conversation
-// model, byte-for-byte today's behavior).
-func (c *Config) SetExperimentalCompactModel(enabled bool) error {
-	c.Agent.ExperimentalCompactModel = enabled
-	return nil
-}
-
-// SetCompactModel stores the task-707 compression target ("provider/model").
-// A bare model id is rejected: without the provider half the identity is
-// ambiguous across connections (the task-242 SetFallbackModel convention).
-// Empty clears the target (switch may stay on, which then keeps the
-// conversation model).
+// SetCompactModel stores the compression target ("provider/model") — since
+// tl2002 the「冷压缩模型」: the model serving MISS-SHAPED summary requests
+// (cold-batch compaction of stale sessions). A bare model id is rejected:
+// without the provider half the identity is ambiguous across connections (the
+// task-242 SetFallbackModel convention). Empty clears the target (compaction
+// entirely on the conversation model).
 func (c *Config) SetCompactModel(model string) error {
 	model = strings.TrimSpace(model)
 	if model == "" {
@@ -2427,11 +2420,12 @@ func (c *Config) SetCompactModel(model string) error {
 	return nil
 }
 
-// CompactModelLive resolves task 707's current switch+target in one shot:
-// "" when the switch is off or no target is configured — callers treat "" as
-// "serve summaries with the conversation model".
+// CompactModelLive resolves the cold-compaction target in one shot. tl2002
+// retired the experimental_compact_model gate (常驻化): the value applies
+// whenever configured — "" keeps every summary on the conversation model.
+// The retired switch's stored value (if any) is ignored.
 func (c *Config) CompactModelLive() string {
-	if c == nil || !c.Agent.ExperimentalCompactModel {
+	if c == nil {
 		return ""
 	}
 	return strings.TrimSpace(c.Agent.CompactModel)

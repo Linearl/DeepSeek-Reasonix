@@ -312,7 +312,12 @@ func (l *coldCacheCompactLoop) compactOne(path, workspaceRoot string, size int64
 	mode := coldCacheCompactModeLive
 	var err error
 	if ctrl != nil {
-		err = ctrl.Compact(l.a.ctx, "")
+		// tl2002: the loop is the cold-batch compaction scene — its sessions
+		// have been idle for hours, so every summary request in the pass is
+		// dispatched to the cold lane (the armed 冷压缩模型), never the hot
+		// conversation-model lane. Same entry/trigger family the loop always
+		// used (cold_batch is a manual-class label), only the dispatch changes.
+		err = ctrl.CompactForTrigger(l.a.ctx, "", agent.CompactionTriggerColdBatch)
 	} else {
 		// Task 380 main fix: cold sessions with no live controller used to be
 		// skipped forever, so the whole compaction landed on the user's wait
@@ -426,7 +431,8 @@ func (l *coldCacheCompactLoop) headlessCompactOne(path, workspaceRoot string, si
 		return fmt.Errorf("headless build: %w", err)
 	}
 	defer ctrl.Close()
-	return ctrl.Compact(l.a.ctx, "")
+	// tl2002: headless cold pass — same cold_batch dispatch as the live path.
+	return ctrl.CompactForTrigger(l.a.ctx, "", agent.CompactionTriggerColdBatch)
 }
 
 // controllerForSessionPath finds the live tab/controller bound to a session

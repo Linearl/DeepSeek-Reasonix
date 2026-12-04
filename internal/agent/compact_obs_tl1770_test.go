@@ -22,7 +22,7 @@ func TestSummaryRequestCacheReadoutLoggedOnSuccess(t *testing.T) {
 	a := agentOverForce(t, prov, sess)
 	buf := captureSlog(t)
 
-	summary, usage, err := a.summarize(context.Background(), sess.Messages[1:], "")
+	summary, usage, err := a.summarize(context.Background(), sess.Messages[1:], "", false)
 	if err != nil {
 		t.Fatalf("summarize: %v", err)
 	}
@@ -61,7 +61,7 @@ func TestSummaryRequestCacheReadoutLoggedOnError(t *testing.T) {
 
 	// Direct runSummaryRequest (no summarizeOnce replay): the first request's
 	// empty-output failure must still carry its own readout line.
-	_, _, err := a.runSummaryRequest(context.Background(), a.summaryRequest(sess.Messages[1:], ""))
+	_, _, err := a.runSummaryRequest(context.Background(), a.summaryRequest(sess.Messages[1:], ""), false)
 	if err == nil {
 		t.Fatal("expected the empty-output failure")
 	}

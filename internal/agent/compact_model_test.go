@@ -24,7 +24,7 @@ func TestCompactionSummaryDefaultsToConversationDestination(t *testing.T) {
 		ArchiveDir:    t.TempDir(),
 	}, sink)
 
-	summary, _, err := a.summarize(context.Background(), sess.Messages[1:], "")
+	summary, _, err := a.summarize(context.Background(), sess.Messages[1:], "", false)
 	if err != nil {
 		t.Fatalf("summarize = %v", err)
 	}
@@ -67,7 +67,7 @@ func TestCompactionSummaryServedByConfiguredCompactModel(t *testing.T) {
 		ArchiveDir:          t.TempDir(),
 	}, sink)
 
-	summary, _, err := a.summarize(context.Background(), sess.Messages[1:], "")
+	summary, _, err := a.summarize(context.Background(), sess.Messages[1:], "", false)
 	if err != nil {
 		t.Fatalf("summarize = %v", err)
 	}
@@ -99,7 +99,7 @@ func TestCompactionSummaryServedByConfiguredCompactModel(t *testing.T) {
 
 	// Second summary rides the cache: same destination, no re-resolve needed
 	// (assert via behavior — resolve seam still points at the armed ref).
-	if _, _, err := a.summarize(context.Background(), sess.Messages[1:], ""); err != nil {
+	if _, _, err := a.summarize(context.Background(), sess.Messages[1:], "", false); err != nil {
 		t.Fatalf("second summarize = %v", err)
 	}
 	if got := econ.calls.Load(); got != 2 {
@@ -121,7 +121,7 @@ func TestCompactionSummaryFallsBackWhenCompactModelUnresolved(t *testing.T) {
 		ArchiveDir:    t.TempDir(),
 	}, event.Discard)
 
-	summary, _, err := a.summarize(context.Background(), sess.Messages[1:], "")
+	summary, _, err := a.summarize(context.Background(), sess.Messages[1:], "", false)
 	if err != nil {
 		t.Fatalf("summarize = %v, want the graceful conversation-model fallback", err)
 	}
@@ -142,7 +142,7 @@ func TestCompactionSummaryFallsBackWhenCompactModelUnresolved(t *testing.T) {
 		ContextWindow: 5000,
 		ArchiveDir:    t.TempDir(),
 	}, event.Discard)
-	if _, _, err := bare.summarize(context.Background(), sess.Messages[1:], ""); err != nil {
+	if _, _, err := bare.summarize(context.Background(), sess.Messages[1:], "", false); err != nil {
 		t.Fatalf("resolver-less summarize = %v, want the fallback", err)
 	}
 }
@@ -172,9 +172,13 @@ func TestCompactModelProjectionSurvivesConversationModelSwitch(t *testing.T) {
 		ArchiveDir: t.TempDir(),
 	}, event.Discard)
 
-	// The fold runs on the compact model and installs the projection.
-	if err := prepareContext(context.Background(), a, CompactionTriggerManual); err != nil {
-		t.Fatalf("manual compact = %v", err)
+	// The fold runs on the compact model and installs the projection. tl2002:
+	// the pass rides the cold_batch trigger — the hot lane (a live-session
+	// manual compaction) now serves the aligned replay form on the conversation
+	// destination, so the "compact model writes the digest" premise needs the
+	// cold lane (same manual fold semantics, IsManualClassTrigger).
+	if err := prepareContext(context.Background(), a, CompactionTriggerColdBatch); err != nil {
+		t.Fatalf("cold-batch compact = %v", err)
 	}
 	if got := econ.calls.Load(); got != 1 {
 		t.Fatalf("compact model served %d summary requests, want 1", got)

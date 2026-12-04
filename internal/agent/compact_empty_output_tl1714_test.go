@@ -84,7 +84,7 @@ func TestTl1714EmptyOutputSentinelShape(t *testing.T) {
 	sess := foldableSessionOverForce(6)
 	a := agentOverForce(t, prov, sess)
 
-	_, usage, err := a.summarizeOnce(context.Background(), sess.Messages[1:], "")
+	_, usage, err := a.summarizeOnce(context.Background(), sess.Messages[1:], "", false)
 	if !errors.Is(err, errSummaryEmptyOutput) {
 		t.Fatalf("summarizeOnce err = %v, want errSummaryEmptyOutput", err)
 	}
@@ -106,7 +106,7 @@ func TestTl1714EmptyOutputReplaysOnceAndSucceeds(t *testing.T) {
 	sess := foldableSessionOverForce(6)
 	a := agentOverForce(t, prov, sess)
 
-	summary, usage, err := a.summarizeOnce(context.Background(), sess.Messages[1:], "")
+	summary, usage, err := a.summarizeOnce(context.Background(), sess.Messages[1:], "", false)
 	if err != nil {
 		t.Fatalf("summarizeOnce after replay = %v", err)
 	}
@@ -128,7 +128,7 @@ func TestTl1714EmptyOutputReplayStillEmptyFailsOnce(t *testing.T) {
 	sess := foldableSessionOverForce(6)
 	a := agentOverForce(t, prov, sess)
 
-	_, _, err := a.summarizeOnce(context.Background(), sess.Messages[1:], "")
+	_, _, err := a.summarizeOnce(context.Background(), sess.Messages[1:], "", false)
 	if !errors.Is(err, errSummaryEmptyOutput) {
 		t.Fatalf("summarizeOnce err = %v, want errSummaryEmptyOutput after one replay", err)
 	}

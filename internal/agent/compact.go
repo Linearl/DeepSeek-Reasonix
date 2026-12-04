@@ -679,29 +679,35 @@ func (a *Agent) summaryRequest(region []provider.Message, instructions string) p
 
 // summarize asks the executor's own provider to distill a replayed prefix into
 // a briefing. instructions is optional /compact focus + PreCompact text.
-func (a *Agent) summarize(ctx context.Context, region []provider.Message, instructions string) (string, *provider.Usage, error) {
+// tl2002: hot selects the serving lane — the aligned replay form rides the
+// conversation destination (prefix-cache hit), miss-shaped callers pass false
+// for the task-707 compact destination.
+func (a *Agent) summarize(ctx context.Context, region []provider.Message, instructions string, hot bool) (string, *provider.Usage, error) {
 	req := a.summaryRequest(region, instructions)
-	summary, usage, err := a.runSummaryRequest(ctx, req)
+	summary, usage, err := a.runSummaryRequest(ctx, req, hot)
 	a.observeSummaryOutcome(req, usage, err)
 	return summary, usage, err
 }
 
 // runSummaryRequest admits, sends, and drains one summary request at the
-// standard output budget.
-func (a *Agent) runSummaryRequest(ctx context.Context, req provider.Request) (summary string, usage *provider.Usage, err error) {
-	return a.runSummaryRequestWithBudget(ctx, req, a.summaryOutputBudget())
+// standard output budget. hot=false (the compact-lane default) keeps the
+// task-707 destination rule for every miss-shaped caller.
+func (a *Agent) runSummaryRequest(ctx context.Context, req provider.Request, hot bool) (summary string, usage *provider.Usage, err error) {
+	return a.runSummaryRequestWithBudget(ctx, req, a.summaryOutputBudget(), hot)
 }
 
 // runSummaryRequestWithBudget admits, sends, and drains one summary request,
 // clipping its output to the given budget. 任务 812: the truncation retry
 // passes a doubled budget; every other caller keeps summaryOutputBudget.
 // Named returns so defer can attach RequestCount and still return usage.
-// 任务 707: the serving destination is compactionDestination() — the armed
-// economic model when it resolves, else the conversation destination exactly
-// as before. Admission and the output budget above stay sized against the
+// 任务 707: the cold lane (hot=false) serves from compactionDestination() —
+// the armed economic model when it resolves, else the conversation destination
+// exactly as before. tl2002: the hot lane (aligned replay form) serves from
+// the conversation destination so the request can hit the conversation model's
+// prefix cache. Admission and the output budget above stay sized against the
 // conversation model (the fold plan is independent of who writes the digest).
-func (a *Agent) runSummaryRequestWithBudget(ctx context.Context, req provider.Request, outputBudget int) (summary string, usage *provider.Usage, err error) {
-	summaryDest := a.compactionDestination()
+func (a *Agent) runSummaryRequestWithBudget(ctx context.Context, req provider.Request, outputBudget int, hot bool) (summary string, usage *provider.Usage, err error) {
+	summaryDest := a.compactionDestinationFor(hot)
 	ctx, cancel := context.WithCancel(ctx)
 	defer cancel()
 	ctx = provider.WithRequestAttemptCounter(ctx)
@@ -766,7 +772,8 @@ func (a *Agent) runSummaryRequestWithBudget(ctx context.Context, req provider.Re
 			finish = usage.FinishReason
 		}
 		fields := []any{
-			"session", a.sessionLogRef(), "model_ref", a.summaryDestinationRef(),
+			"session", a.sessionLogRef(), "model_ref", a.summaryDestinationRefFor(hot),
+			"summary_lane", summaryLaneLabel(hot),
 			"prompt_tokens", prompt, "cache_hit_tokens", hit, "cache_miss_tokens", miss,
 			"cache_write_tokens", cacheWrite, "out_tokens", out,
 			"ttft_ms", ttftMs, "duration_ms", time.Since(streamStart).Milliseconds(),
@@ -778,6 +785,24 @@ func (a *Agent) runSummaryRequestWithBudget(ctx context.Context, req provider.Re
 			fields = append(fields, "err", err.Error())
 			slog.Warn("agent: summary request cache readout", fields...)
 			return
+		}
+		// tl2002 需求⑤ 兜底告警: a HOT request that measured a near-zero hit
+		// ratio is the prefix-alignment-failure signature (the request was
+		// supposed to share the conversation prefix byte-for-byte). Observation
+		// only — no behavior reads this line; the threshold is env-tunable
+		// (REASONIX_HOT_COMPACT_HIT_WARN_RATIO, default 0.80) without adding a
+		// settings key (任务书 non-goals). Cold requests are exempt: a miss is
+		// their expected shape.
+		if hot && hotCompactHitRatioWarn(hit, miss) {
+			ratio := 0.0
+			if total := hit + miss; total > 0 {
+				ratio = float64(hit) / float64(total)
+			}
+			slog.Warn("agent: hot compaction cache hit below threshold — prefix alignment suspect",
+				"session", a.sessionLogRef(), "model_ref", a.summaryDestinationRefFor(hot),
+				"cache_hit_tokens", hit, "cache_miss_tokens", miss,
+				"hit_ratio", ratio, "warn_threshold", hotCompactHitWarnThreshold(),
+				"prompt_tokens", prompt)
 		}
 		slog.Info("agent: summary request cache readout", fields...)
 	}()
@@ -850,13 +875,13 @@ func (a *Agent) runSummaryRequestWithBudget(ctx context.Context, req provider.Re
 // was model-shape jitter, not a deterministic rejection; one bounded replay
 // precedes the tl1587 segment escalation, which still owns the oversized
 // regime. A replay that still comes back empty fails upward unchanged.
-func (a *Agent) summarizeOnce(ctx context.Context, fold []provider.Message, instructions string) (string, *provider.Usage, error) {
-	summary, usage, err := a.summarize(ctx, fold, instructions)
+func (a *Agent) summarizeOnce(ctx context.Context, fold []provider.Message, instructions string, hot bool) (string, *provider.Usage, error) {
+	summary, usage, err := a.summarize(ctx, fold, instructions, hot)
 	if errors.Is(err, errSummaryEmptyOutput) && ctx.Err() == nil {
 		slog.Warn("agent: summarizer returned empty output — replaying the same request once",
-			"session", a.sessionLogRef(), "model_ref", a.summaryDestinationRef(),
+			"session", a.sessionLogRef(), "model_ref", a.summaryDestinationRefFor(hot),
 			"fold_tokens", a.guardedSummaryInputTokens(fold), "err", err)
-		retried, retryUsage, retryErr := a.summarize(ctx, fold, instructions)
+		retried, retryUsage, retryErr := a.summarize(ctx, fold, instructions, hot)
 		// Both attempts ride one summary call's bill (812 precedent): merge the
 		// usages so the fold telemetry sees the whole spend.
 		merged := mergeSamplingUsage(usage, retryUsage)
@@ -870,7 +895,7 @@ func (a *Agent) summarizeOnce(ctx context.Context, fold []provider.Message, inst
 	}
 	req := a.summaryRequest(fold, instructions)
 	req.MaxTokens = a.summaryOutputBudget() * summaryRetryBudgetMultiplier
-	retried, retryUsage, retryErr := a.runSummaryRequestWithBudget(ctx, req, req.MaxTokens)
+	retried, retryUsage, retryErr := a.runSummaryRequestWithBudget(ctx, req, req.MaxTokens, hot)
 	a.observeSummaryOutcome(req, retryUsage, retryErr)
 	// Both attempts ride on one summary call's bill: merge the usages so the
 	// fold telemetry and the chunked run budget see the whole spend.

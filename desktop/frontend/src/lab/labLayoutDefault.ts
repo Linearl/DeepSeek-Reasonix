@@ -192,7 +192,7 @@ export const LAB_LAYOUT_DEFAULT: StrictLabLayout = {
             // tl1816：experimentalSafetyCostControl 灯键随总开关退役出族
             //（722 点5/点6 并入成员的键仍是灯=家族任一非默认口径）。
             // 任务 722 点5/点6：并入成员的键跟随迁卡（灯=家族任一非默认）。
-            "experimentalCompactModel",
+            // tl2002: experimentalCompactModel 灯键随开关退役出灯键族。
             "collabInboxMergeOn",
             "collabGuidanceMerge",
             // tl1772：memoryIndexSlim 并卡，灯键随迁（口径不变）。
@@ -208,8 +208,8 @@ export const LAB_LAYOUT_DEFAULT: StrictLabLayout = {
             "goalTokenBudgetM",
           ],
           members: [
-            // 任务 722 点5：指定压缩模型（707 交付项）归安全/成本控制。
-            { id: "compactModel", labelKey: "settings.compactModel", tier: "optional" },
+            // tl2002：compactModel 成员行随开关退役（冷压缩模型=模型偏好恒显项，
+            // 见 SettingsPanel；experimental_compact_model 键 retired 出灯键族）。
             // 任务 722 点6：消息合并归安全/成本控制。
             { id: "messageMerge", labelKey: "settings.messageMerge", tier: "recommended" },
             // 任务 727：心跳会话轮换（桥接 heartbeat-rotation.json enabled；

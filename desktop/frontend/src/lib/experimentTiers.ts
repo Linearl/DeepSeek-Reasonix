@@ -153,8 +153,7 @@ export type TierFeatureId =
   | "collabHub"
   // 任务 705: 超长跨会话消息自动折叠（默认关=全量展示，可选档）。
   | "sessionCollabAutoFold"
-  // 任务 707: 压缩模型指定（经济模型压缩，默认关，可选档）。
-  | "compactModel"
+  // tl2002: compactModel 随开关退役（冷压缩模型=模型偏好恒显项，不再入实验室档位）。
   // 任务 704: 轨迹视图开关（DSH 同款可观测性视图，纯前端投影，默认关=仅转录，可选档）。
   | "trajectoryView"
   // 任务 727: 心跳会话轮换开关（桥接 heartbeat-rotation.json 的 enabled，
@@ -329,9 +328,7 @@ export const EXPERIMENT_FEATURE_TIERS: Readonly<Record<TierFeatureId, LabTier>> 
   // 可选→推荐——长跨会话消息刷屏是协作高频痛点，关闭即体验缺口（recommended
   // 定义）；≥21 天零报障。默认关语义不变（档位只表达成熟度，不动铁律 2）。
   sessionCollabAutoFold: "recommended",
-  // 任务 707：压缩模型指定（上下文治理卡 compressOpt 下方，默认关）。按任务
-  // 书建议定档可选——不开启不影响体验，只影响压缩成本。
-  compactModel: "optional",
+  // tl2002: compactModel 档位随开关退役（见 union 处注释）。
   // 任务 704：轨迹视图（DSH 同款可观测性视图，纯前端投影）。展示类开关按
   // 550 口径定档可选——不开启时标题栏与转录视图与引入前完全一致（铁律 2，
   // 默认关）。

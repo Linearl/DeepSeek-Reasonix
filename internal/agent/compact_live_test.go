@@ -336,14 +336,14 @@ func TestSummarizeLiveProgressGrows(t *testing.T) {
 	defer a.compactionLive.stop()
 
 	region := []provider.Message{{Role: provider.RoleUser, Content: "x"}}
-	if _, _, err := a.summarize(context.Background(), region, ""); err != nil {
+	if _, _, err := a.summarize(context.Background(), region, "", false); err != nil {
 		t.Fatalf("summarize 1: %v", err)
 	}
 	first, ok := a.compactionLive.snapshot()
 	if !ok || first.Tokens <= 0 {
 		t.Fatalf("readout after request 1 = %+v ok=%v, want tokens > 0", first, ok)
 	}
-	if _, _, err := a.summarize(context.Background(), region, ""); err != nil {
+	if _, _, err := a.summarize(context.Background(), region, "", false); err != nil {
 		t.Fatalf("summarize 2: %v", err)
 	}
 	second, _ := a.compactionLive.snapshot()

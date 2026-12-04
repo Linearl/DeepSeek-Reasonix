@@ -2273,26 +2273,29 @@ type AgentConfig struct {
 	// create_collab_session approver convention). Empty = the switch is on but
 	// no target is configured, which keeps the primary behavior.
 	FallbackModel string `toml:"fallback_model"`
-	// ExperimentalCompactModel enables task 707: when the session context
-	// crosses the compaction threshold, the summary request is served by
-	// CompactModel instead of the conversation model — compaction digests are
-	// long outputs, so an economic model cuts that cost. Off by default
-	// (iron rule 2): off keeps every summary on the conversation model,
-	// byte-for-byte today's behavior.
+	// Deprecated: ExperimentalCompactModel gated task 707's summary-model
+	// switch. tl2002 (用户 20261204 拍板 B) retired the switch — the summary
+	// lane dispatches by request shape (aligned replay → conversation model,
+	// miss-shaped / cold batch → the 冷压缩模型), so there is no on/off left to
+	// gate. The field stays as a decode-only tombstone (tl1954 precedent): an
+	// old config.toml carrying experimental_compact_model still loads without
+	// error and the key is dropped on the next save.
 	ExperimentalCompactModel bool `toml:"experimental_compact_model"`
-	// CompactModel is the provider/model pair serving summary requests while
-	// ExperimentalCompactModel is on (task 707; e.g. an economic MiniMax M3).
-	// Written as "provider/model"; a bare model id is rejected by
-	// SetCompactModel so identity stays unambiguous (the task-242 convention).
-	// Empty = the switch is on but no target is configured, which keeps the
-	// conversation model. The ref must resolve through the provider the
-	// resolver already knows; an unresolvable ref falls back to the
-	// conversation model per request (never blocks compaction). The summary's
-	// safety caps and chunking keep sizing against the conversation model's
-	// window — only the serving destination switches, and the installed
-	// projection stays valid across later model switches (task 638 semantics:
-	// validity is content-hash based, the lineage key follows the
-	// conversation model).
+	// CompactModel is the provider/model pair serving MISS-SHAPED summary
+	// requests — the「冷压缩模型」(tl2002; e.g. an economic MiniMax M3 for the
+	// cold-batch compaction of stale sessions). Always visible in the model
+	// preferences (no lab switch since tl2002); empty = compaction entirely on
+	// the conversation model. Written as "provider/model"; a bare model id is
+	// rejected by SetCompactModel so identity stays unambiguous (the task-242
+	// convention). The ref must resolve through the provider the resolver
+	// already knows; an unresolvable ref falls back to the conversation model
+	// per request (never blocks compaction). Hot summary requests (the aligned
+	// replay form) never read this key — they serve on the conversation
+	// destination to hit the prefix cache. The summary's safety caps and
+	// chunking keep sizing against the conversation model's window — only the
+	// serving destination switches, and the installed projection stays valid
+	// across later model switches (task 638 semantics: validity is content-hash
+	// based, the lineage key follows the conversation model).
 	CompactModel string `toml:"compact_model"`
 	// Task 318.1: allow the high-speed model lane (exec-speed prompt injection
 	// for the configured highSpeedModels list, task-sibling of the lab page).
