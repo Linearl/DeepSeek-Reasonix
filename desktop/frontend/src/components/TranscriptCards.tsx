@@ -533,6 +533,11 @@ export function CompactionCard({ item, onFoldRefClick }: { item: CompactionItem;
   // keeps the elapsed leg moving between events; resolved/failed cards
   // (pending=false) never start the interval.
   const now = useTick(item.pending);
+  // tl2023: #n 源引用切分——钩子必须挂在本函数全部早退（pending/failed 分支）
+  // 之前：同一组件实例会从 pending 翻转到 resolved，早退后挂钩子会让钩子数
+  // 随分支变化（React 「Rendered fewer/more hooks」即崩）。折叠只在终局卡
+  // 展开（open）时消费，这里无条件计算、渲染处再门控。
+  const refSegments = useMemo(() => (open ? splitFoldNoteRefs(item.summary) : null), [open, item.summary]);
   if (item.pending) {
     // 任务 1021: a multi-pass compression session shows its round —「压缩中（第 2 轮…）」—
     // so the user never reads a mid-session round as the final state. The
@@ -582,7 +587,6 @@ export function CompactionCard({ item, onFoldRefClick }: { item: CompactionItem;
   // 渲染为可点按钮，点击经 onFoldRefClick 滚动到本折原文段。接线存在且笔记
   // 确有引用时才启用；无回调（预览面）或无引用（全量压缩摘要、旧会话）时
   // 卡面与改动前逐字节一致（collapsed 态恒零变化——hint 只在展开体内）。
-  const refSegments = useMemo(() => (open ? splitFoldNoteRefs(item.summary) : null), [open, item.summary]);
   const foldMapLive = Boolean(onFoldRefClick && refSegments?.some((segment) => segment.kind === "ref"));
   const head = (
     <button type="button" className="compaction__head" onClick={() => { beginUserResize(); setOpen((v) => !v); }} aria-expanded={open}>
