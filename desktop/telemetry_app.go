@@ -310,7 +310,7 @@ func (a *App) deliverBeacons() {
 	} else {
 		daily := envelope
 		daily.Event = "daily"
-		if err := postBeacon(a.bootContext(), daily); err == nil {
+		if err := postBeacon(a.bootContext(), "daily", daily); err == nil {
 			writeBeaconDailyClaim(day)
 			recordBeaconCounter("beacon_daily", "sent", 1)
 		}
