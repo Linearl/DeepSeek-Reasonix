@@ -448,6 +448,10 @@ func TestBeaconCountersDrainFoldBackAndBounds(t *testing.T) {
 	if fresh["exit"]["clean"] != 0 {
 		t.Fatalf("post-drain state still holds the drained exit counts: %v", fresh)
 	}
+	// The drain claim leaves no residue in either direction.
+	if _, err := os.Stat(filepath.Join(config.MemoryUserDir(), beaconCountersFile) + ".sending"); !os.IsNotExist(err) {
+		t.Fatalf("drain claim file not cleaned up: %v", err)
+	}
 
 	// Fold-back: with the endpoint failing, the drained counts return to the
 	// state file instead of vanishing.

@@ -361,7 +361,8 @@ func recordBeaconCounter(signal, bucket string, n int) {
 
 // drainBeaconCounters atomically claims the accumulated counts: the state file
 // is renamed away and parsed, so a crashed send cannot double-report. The
-// caller folds counts back on failure.
+// claim file itself leaves no residue; the caller folds counts back into a
+// fresh state file on failure.
 func drainBeaconCounters() beaconCountersState {
 	beaconStateMu.Lock()
 	defer beaconStateMu.Unlock()
@@ -370,6 +371,7 @@ func drainBeaconCounters() beaconCountersState {
 	if os.Rename(path, temp) != nil {
 		return nil // nothing pending
 	}
+	defer os.Remove(temp)
 	return readBeaconCountersState(temp)
 }
 
