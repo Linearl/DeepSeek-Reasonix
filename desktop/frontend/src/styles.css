@@ -30781,9 +30781,9 @@ button.statusbar__mcp:focus-visible {
   margin-right: 0;
   border-radius: var(--project-tree-row-radius);
   color: var(--fg-dim);
-  /* 20261129：L2 项目标题接 text-size 档位（裸 13.5px 不跟档，特大档下
-     走变量的 L1 分组反超 L2 项目——等值 calc 零视觉差只换跟随性）。 */
-  font-size: calc(13.5px * var(--font-scale));
+  /* tl2020：字号单源——直接消费 --project-tree-project-font（经典皮肤
+     token=13.5px 等值替换，20261129 的跟随档位语义由 token 自带）。 */
+  font-size: var(--project-tree-project-font);
 }
 
 .project-tree__folder:hover {
@@ -30942,7 +30942,9 @@ button.statusbar__mcp:focus-visible {
   padding-right: 8px;
   border-radius: var(--project-tree-row-radius);
   color: var(--fg-dim);
-  font-size: var(--text-md);
+  /* tl2020：字号单源——会话行随项目名 token 派生（经典 13px 等值零视觉差；
+     主题下 12px 与分组标题同字号加粗区分，不再反超 12.5px 的项目名） */
+  font-size: calc(var(--project-tree-project-font) - 0.5px);
   cursor: default;
 }
 
@@ -35432,7 +35434,8 @@ button.statusbar__mcp:focus-visible {
   margin-bottom: 4px;
   border-radius: var(--project-tree-row-radius);
   color: var(--fg-dim);
-  font-size: 12.5px;
+  /* tl2020：单源化（原裸 12.5px 不乘 --font-scale，主题下不随字体档位） */
+  font-size: var(--project-tree-project-font);
   font-weight: 600;
 }
 
@@ -35459,7 +35462,8 @@ button.statusbar__mcp:focus-visible {
 :root[data-theme-style] .project-tree__folder-main {
   gap: 7px;
   padding-right: 0;
-  font-size: 12.5px;
+  /* tl2020：单源化（原裸 12.5px 不乘 --font-scale） */
+  font-size: var(--project-tree-project-font);
   font-weight: 600;
 }
 
@@ -35537,7 +35541,9 @@ button.statusbar__mcp:focus-visible {
 
 :root[data-theme-style] .project-tree__topic-label {
   color: var(--fg);
-  font-size: 12.5px;
+  /* tl2020：单源化——会话行随项目名 token 派生（原裸 12.5px 不乘
+     --font-scale；主题下 12 = 会话分组标题同字号，层级 跟经典一致） */
+  font-size: calc(var(--project-tree-project-font) - 0.5px);
   font-weight: 500;
 }
 
@@ -37407,7 +37413,11 @@ button.statusbar__mcp:focus-visible {
   padding: 5px 6px;
   border-radius: var(--radius-sm);
   color: var(--color-text-muted, inherit);
-  font-size: var(--text-md);
+  /* tl2020：字号单源——会话分组标题随项目名 token 派生（经典 13px 等值零
+     视觉差；主题下 12px < 12.5px 项目名，倒挂修复）。原 var(--text-md)
+     是第二真相源：主题把项目名降到 12.5px 时分组标题停在 13px 不联动，
+     造成「主题下会话分组标题 > 项目名」的层级倒挂（tl2020 现场）。 */
+  font-size: calc(var(--project-tree-project-font) - 0.5px);
   font-weight: 600;
   letter-spacing: 0;
   cursor: pointer;
