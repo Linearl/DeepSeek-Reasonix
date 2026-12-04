@@ -1,4 +1,4 @@
-package main
+package theme
 
 import (
 	"bytes"
@@ -10,18 +10,20 @@ import (
 	"time"
 )
 
-const themeAssetURLPrefix = "/__reasonix_theme_asset/"
+const ThemeAssetURLPrefix = "/__reasonix_theme_asset/"
 
-// themeAssetMiddleware serves theme background images through a content-addressed
+// ThemeAssetMiddleware serves theme background images through a content-addressed
 // read-only route. The frontend only receives temporary URLs — never absolute paths.
 //
 // URL shape: /__reasonix_theme_asset/{themeID}/{digest}/{filename}
 // On every request the server re-validates theme id, filename, MIME, file identity
 // (digest), and directory containment.
-func (a *App) themeAssetMiddleware() func(http.Handler) http.Handler {
+// AssetMiddleware 构造主题背景图只读路由中间件（tl1942 批次A 自 App 方法下沉；
+// 绑定面壳在根 theme_app.go——wails Middleware 选项需要 App 方法）。
+func AssetMiddleware() func(http.Handler) http.Handler {
 	return func(next http.Handler) http.Handler {
 		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-			if !strings.HasPrefix(r.URL.Path, themeAssetURLPrefix) {
+			if !strings.HasPrefix(r.URL.Path, ThemeAssetURLPrefix) {
 				next.ServeHTTP(w, r)
 				return
 			}
@@ -29,7 +31,7 @@ func (a *App) themeAssetMiddleware() func(http.Handler) http.Handler {
 				w.WriteHeader(http.StatusMethodNotAllowed)
 				return
 			}
-			rest := strings.TrimPrefix(r.URL.Path, themeAssetURLPrefix)
+			rest := strings.TrimPrefix(r.URL.Path, ThemeAssetURLPrefix)
 			parts := strings.Split(rest, "/")
 			if len(parts) != 3 {
 				http.NotFound(w, r)
@@ -39,11 +41,11 @@ func (a *App) themeAssetMiddleware() func(http.Handler) http.Handler {
 			// Plugin themes (plugin:<plugin>:<theme>) serve scene images
 			// straight from the installed plugin's ZIP; everything else keeps
 			// the registry/library path below.
-			if pluginName, pluginThemeID, ok := parsePluginThemeID(themeID); ok {
+			if pluginName, pluginThemeID, ok := ParsePluginThemeID(themeID); ok {
 				servePluginThemeAsset(w, r, pluginName, pluginThemeID, digest, filename)
 				return
 			}
-			if !themePackIDRe.MatchString(themeID) {
+			if !ThemePackIDRe.MatchString(themeID) {
 				http.NotFound(w, r)
 				return
 			}
@@ -57,15 +59,15 @@ func (a *App) themeAssetMiddleware() func(http.Handler) http.Handler {
 			}
 			// Official themes serve embedded assets with immutable caching;
 			// everything else falls through to the user library path below.
-			if isOfficialThemeID(themeID) {
+			if IsOfficialThemeID(themeID) {
 				serveOfficialThemeAsset(w, r, themeID, digest, filename)
 				return
 			}
-			if isBuiltinThemeID(themeID) {
+			if IsBuiltinThemeID(themeID) {
 				http.NotFound(w, r)
 				return
 			}
-			abs, err := resolveThemeImageAbs(themeID, filename)
+			abs, err := ResolveThemeImageAbs(themeID, filename)
 			if err != nil {
 				http.NotFound(w, r)
 				return
@@ -76,7 +78,7 @@ func (a *App) themeAssetMiddleware() func(http.Handler) http.Handler {
 				http.NotFound(w, r)
 				return
 			}
-			if err := validateThemeImageFile(abs); err != nil {
+			if err := ValidateThemeImageFile(abs); err != nil {
 				http.NotFound(w, r)
 				return
 			}
@@ -91,7 +93,7 @@ func (a *App) themeAssetMiddleware() func(http.Handler) http.Handler {
 				http.NotFound(w, r)
 				return
 			}
-			mimeType := themeImageMIMEFromName(filename)
+			mimeType := ThemeImageMIMEFromName(filename)
 			w.Header().Set("Content-Type", mimeType)
 			w.Header().Set("Content-Disposition", mime.FormatMediaType("inline", map[string]string{"filename": filename}))
 			w.Header().Set("X-Content-Type-Options", "nosniff")
@@ -103,19 +105,19 @@ func (a *App) themeAssetMiddleware() func(http.Handler) http.Handler {
 
 // serveOfficialThemeAsset serves embedded official backgrounds and previews.
 // The URL digest is re-verified against the embedded bytes on every request;
-// only the manifest-declared background and the fixed preview name resolve.
+// only the Manifest-declared background and the fixed preview name resolve.
 func serveOfficialThemeAsset(w http.ResponseWriter, r *http.Request, themeID, digest, filename string) {
-	ot := findOfficialTheme(themeID)
+	ot := FindOfficialTheme(themeID)
 	if ot == nil {
 		http.NotFound(w, r)
 		return
 	}
 	want := ""
 	switch filename {
-	case ot.manifest.Background.Image:
-		want = ot.bgDigest
-	case officialPreviewName:
-		want = ot.previewDigest
+	case ot.Manifest.Background.Image:
+		want = ot.BgDigest
+	case OfficialPreviewName:
+		want = ot.PreviewDigest
 	default:
 		http.NotFound(w, r)
 		return
@@ -124,7 +126,7 @@ func serveOfficialThemeAsset(w http.ResponseWriter, r *http.Request, themeID, di
 		http.NotFound(w, r)
 		return
 	}
-	data, name, err := readOfficialAsset(themeID, filename)
+	data, name, err := ReadOfficialAsset(themeID, filename)
 	if err != nil {
 		http.NotFound(w, r)
 		return
@@ -134,22 +136,22 @@ func serveOfficialThemeAsset(w http.ResponseWriter, r *http.Request, themeID, di
 	if len(head) > 512 {
 		head = head[:512]
 	}
-	if sniffThemeImageMIME(head, name) != themeImageMIMEFromName(name) {
+	if sniffThemeImageMIME(head, name) != ThemeImageMIMEFromName(name) {
 		http.NotFound(w, r)
 		return
 	}
-	w.Header().Set("Content-Type", themeImageMIMEFromName(name))
+	w.Header().Set("Content-Type", ThemeImageMIMEFromName(name))
 	w.Header().Set("Content-Disposition", mime.FormatMediaType("inline", map[string]string{"filename": name}))
 	w.Header().Set("X-Content-Type-Options", "nosniff")
 	w.Header().Set("Cache-Control", "public, max-age=31536000, immutable")
 	http.ServeContent(w, r, name, time.Time{}, bytes.NewReader(data))
 }
 
-func themeBackgroundURL(themeID, imageName string) string {
-	if imageName == "" || isBuiltinThemeID(themeID) {
+func ThemeBackgroundURL(themeID, imageName string) string {
+	if imageName == "" || IsBuiltinThemeID(themeID) {
 		return ""
 	}
-	abs, err := resolveThemeImageAbs(themeID, imageName)
+	abs, err := ResolveThemeImageAbs(themeID, imageName)
 	if err != nil {
 		return ""
 	}
@@ -157,5 +159,5 @@ func themeBackgroundURL(themeID, imageName string) string {
 	if err != nil {
 		return ""
 	}
-	return themeAssetURLPrefix + themeID + "/" + digest + "/" + filepath.Base(imageName)
+	return ThemeAssetURLPrefix + themeID + "/" + digest + "/" + filepath.Base(imageName)
 }

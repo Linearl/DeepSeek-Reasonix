@@ -1,4 +1,4 @@
-package main
+package theme
 
 import (
 	"encoding/json"
@@ -15,21 +15,21 @@ import (
 // See docs/THEME_PACK.md for the public contract.
 
 const (
-	themePackSchemaVersion    = 2
+	ThemePackSchemaVersion    = 2
 	themePackMinSchemaVersion = 1
-	themePackMaxZipBytes      = 36 << 20 // two bounded scene images + manifest
+	themePackMaxZipBytes      = 36 << 20 // two bounded scene images + Manifest
 	themePackMaxManifest      = 1 << 20  // 1 MiB
 	themePackMaxImageBytes    = 16 << 20 // 16 MiB
-	themePackMaxImageEdge     = 8192
-	themePackMaxIDLen         = 64
+	ThemePackMaxImageEdge     = 8192
+	ThemePackMaxIDLen         = 64
 	themePackMaxNameLen       = 80
 	themePackMaxTextLen       = 240
 	themePackManifestName     = "theme.json"
 	themePackExt              = ".reasonix-theme"
-	themeStateFileName        = "desktop-theme-state.json"
+	ThemeStateFileName        = "desktop-theme-state.json"
 	// Schema v2: activeThemeId may only reference official, user or plugin
 	// packs. Base style ids (graphite/…) live exclusively in desktop.theme_style.
-	themeStateSchemaVer   = 2
+	ThemeStateSchemaVer   = 2
 	themeStateSchemaVerV1 = 1
 	themeDirName          = "themes"
 )
@@ -67,11 +67,11 @@ var themePackTokenKeys = map[string]string{
 }
 
 var (
-	// themePackIDRe is built from themePackMaxIDLen so the id length limit has
+	// ThemePackIDRe is built from ThemePackMaxIDLen so the id length limit has
 	// a single source: change the constant and the accepted maximum follows.
 	// Equivalent literal: ^[a-z][a-z0-9-]{0,62}[a-z0-9]$|^[a-z]$
-	// (2..themePackMaxIDLen chars, or a single-character id).
-	themePackIDRe    = regexp.MustCompile(fmt.Sprintf(`^[a-z][a-z0-9-]{0,%d}[a-z0-9]$|^[a-z]$`, themePackMaxIDLen-2))
+	// (2..ThemePackMaxIDLen chars, or a single-character id).
+	ThemePackIDRe    = regexp.MustCompile(fmt.Sprintf(`^[a-z][a-z0-9-]{0,%d}[a-z0-9]$|^[a-z]$`, ThemePackMaxIDLen-2))
 	themePackColorRe = regexp.MustCompile(`^#([0-9a-fA-F]{6}|[0-9a-fA-F]{8})$`)
 	themePackImageRe = regexp.MustCompile(`^[a-zA-Z0-9][a-zA-Z0-9._-]{0,120}\.(png|jpe?g|webp)$`)
 )
@@ -230,15 +230,15 @@ type ThemeImportResult struct {
 	PendingID    string        `json:"pendingId,omitempty"`
 }
 
-func defaultThemePackRecipes() ThemePackRecipes {
+func DefaultThemePackRecipes() ThemePackRecipes {
 	return ThemePackRecipes{Density: "comfortable", Corners: "soft"}
 }
 
-func themePackFloat64(value float64) *float64 {
+func ThemePackFloat64(value float64) *float64 {
 	return &value
 }
 
-func defaultThemePackBackground() ThemePackBackground {
+func DefaultThemePackBackground() ThemePackBackground {
 	return ThemePackBackground{
 		FocusX:          0.5,
 		FocusY:          0.5,
@@ -246,7 +246,7 @@ func defaultThemePackBackground() ThemePackBackground {
 		HomeOpacity:     1,
 		TaskOpacity:     0.28,
 		OverlayStrength: 0.62,
-		PaneOpacity:     themePackFloat64(0.72),
+		PaneOpacity:     ThemePackFloat64(0.72),
 	}
 }
 
@@ -257,21 +257,21 @@ func defaultThemePackTaskBackground() ThemePackSceneBackground {
 		SafeArea:        "center",
 		Opacity:         0.28,
 		OverlayStrength: 0.62,
-		PaneOpacity:     themePackFloat64(0.80),
+		PaneOpacity:     ThemePackFloat64(0.80),
 	}
 }
 
-func parseThemePackManifest(data []byte) (*ThemePackManifest, error) {
+func ParseThemePackManifest(data []byte) (*ThemePackManifest, error) {
 	if len(data) == 0 {
-		return nil, fmt.Errorf("theme manifest is empty")
+		return nil, fmt.Errorf("theme Manifest is empty")
 	}
 	if len(data) > themePackMaxManifest {
-		return nil, fmt.Errorf("theme manifest exceeds %d bytes", themePackMaxManifest)
+		return nil, fmt.Errorf("theme Manifest exceeds %d bytes", themePackMaxManifest)
 	}
 	// Reject top-level keys outside the versioned allow-list.
 	var raw map[string]json.RawMessage
 	if err := json.Unmarshal(data, &raw); err != nil {
-		return nil, fmt.Errorf("theme manifest JSON: %w", err)
+		return nil, fmt.Errorf("theme Manifest JSON: %w", err)
 	}
 	allowed := map[string]struct{}{
 		"schemaVersion":  {},
@@ -288,12 +288,12 @@ func parseThemePackManifest(data []byte) (*ThemePackManifest, error) {
 	}
 	for k := range raw {
 		if _, ok := allowed[k]; !ok {
-			return nil, fmt.Errorf("theme manifest unknown field %q", k)
+			return nil, fmt.Errorf("theme Manifest unknown field %q", k)
 		}
 	}
 	var m ThemePackManifest
 	if err := json.Unmarshal(data, &m); err != nil {
-		return nil, fmt.Errorf("theme manifest JSON: %w", err)
+		return nil, fmt.Errorf("theme Manifest JSON: %w", err)
 	}
 	if err := validateThemePackManifest(&m); err != nil {
 		return nil, err
@@ -303,16 +303,16 @@ func parseThemePackManifest(data []byte) (*ThemePackManifest, error) {
 
 func validateThemePackManifest(m *ThemePackManifest) error {
 	if m == nil {
-		return fmt.Errorf("theme manifest is nil")
+		return fmt.Errorf("theme Manifest is nil")
 	}
-	if m.SchemaVersion < themePackMinSchemaVersion || m.SchemaVersion > themePackSchemaVersion {
-		return fmt.Errorf("unsupported theme schemaVersion %d (supported %d-%d)", m.SchemaVersion, themePackMinSchemaVersion, themePackSchemaVersion)
+	if m.SchemaVersion < themePackMinSchemaVersion || m.SchemaVersion > ThemePackSchemaVersion {
+		return fmt.Errorf("unsupported theme schemaVersion %d (supported %d-%d)", m.SchemaVersion, themePackMinSchemaVersion, ThemePackSchemaVersion)
 	}
 	if m.SchemaVersion < 2 && m.TaskBackground != nil {
 		return fmt.Errorf("taskBackground requires theme schemaVersion 2")
 	}
 	id := strings.TrimSpace(m.ID)
-	if !themePackIDRe.MatchString(id) {
+	if !ThemePackIDRe.MatchString(id) {
 		return fmt.Errorf("invalid theme id %q (use lowercase letters, digits, hyphens)", m.ID)
 	}
 	m.ID = id
@@ -361,14 +361,14 @@ func validateThemePackManifest(m *ThemePackManifest) error {
 	m.Recipes = recipes
 
 	if m.Background != nil {
-		bg, err := normalizeThemeBackground(m.Background)
+		bg, err := NormalizeThemeBackground(m.Background)
 		if err != nil {
 			return err
 		}
 		m.Background = bg
 	}
 	if m.TaskBackground != nil {
-		bg, err := normalizeThemeSceneBackground(m.TaskBackground)
+		bg, err := NormalizeThemeSceneBackground(m.TaskBackground)
 		if err != nil {
 			return err
 		}
@@ -402,15 +402,15 @@ func validateThemeTokenMap(tokens map[string]string, path string) error {
 	return nil
 }
 
-func normalizeThemeBackground(in *ThemePackBackground) (*ThemePackBackground, error) {
+func NormalizeThemeBackground(in *ThemePackBackground) (*ThemePackBackground, error) {
 	if in == nil {
 		return nil, nil
 	}
-	out := defaultThemePackBackground()
+	out := DefaultThemePackBackground()
 	if in.Image != "" {
 		raw := strings.TrimSpace(in.Image)
 		raw = strings.ReplaceAll(raw, "\\", "/")
-		// Reject any path form — only a bare file name is allowed in the manifest.
+		// Reject any path form — only a bare file name is allowed in the Manifest.
 		if raw == "" || strings.Contains(raw, "/") || strings.Contains(raw, "..") || filepath.Base(raw) != raw {
 			return nil, fmt.Errorf("background.image must be a plain file name")
 		}
@@ -436,7 +436,7 @@ func normalizeThemeBackground(in *ThemePackBackground) (*ThemePackBackground, er
 	out.TaskOpacity = clampFloat(in.TaskOpacity, 0, 1, 0.28)
 	out.OverlayStrength = clampFloat(in.OverlayStrength, 0, 1, 0.62)
 	if in.PaneOpacity != nil {
-		out.PaneOpacity = themePackFloat64(clampFloat(*in.PaneOpacity, 0, 1, 0.50))
+		out.PaneOpacity = ThemePackFloat64(clampFloat(*in.PaneOpacity, 0, 1, 0.50))
 	}
 	// Empty image means token-only pack — drop background block.
 	if out.Image == "" {
@@ -445,7 +445,7 @@ func normalizeThemeBackground(in *ThemePackBackground) (*ThemePackBackground, er
 	return &out, nil
 }
 
-func normalizeThemeSceneBackground(in *ThemePackSceneBackground) (*ThemePackSceneBackground, error) {
+func NormalizeThemeSceneBackground(in *ThemePackSceneBackground) (*ThemePackSceneBackground, error) {
 	if in == nil {
 		return nil, nil
 	}
@@ -476,7 +476,7 @@ func normalizeThemeSceneBackground(in *ThemePackSceneBackground) (*ThemePackScen
 	out.Opacity = clampFloat(in.Opacity, 0, 1, 0.28)
 	out.OverlayStrength = clampFloat(in.OverlayStrength, 0, 1, 0.62)
 	if in.PaneOpacity != nil {
-		out.PaneOpacity = themePackFloat64(clampFloat(*in.PaneOpacity, 0, 1, 0.68))
+		out.PaneOpacity = ThemePackFloat64(clampFloat(*in.PaneOpacity, 0, 1, 0.68))
 	}
 	if out.Image == "" {
 		return nil, nil
@@ -529,12 +529,12 @@ func clampFloat(v, min, max, def float64) float64 {
 	return v
 }
 
-func isBuiltinThemeID(id string) bool {
+func IsBuiltinThemeID(id string) bool {
 	_, ok := themePackBaseStyles[id]
 	return ok
 }
 
-func builtinThemePacks() []ThemePackManifest {
+func BuiltinThemePacks() []ThemePackManifest {
 	// Built-in packs mirror the six style directions with empty token overrides.
 	order := []string{"graphite", "aurora", "slate", "carbon", "nocturne", "amber"}
 	names := map[string]string{
@@ -548,7 +548,7 @@ func builtinThemePacks() []ThemePackManifest {
 	out := make([]ThemePackManifest, 0, len(order))
 	for _, id := range order {
 		out = append(out, ThemePackManifest{
-			SchemaVersion: themePackSchemaVersion,
+			SchemaVersion: ThemePackSchemaVersion,
 			ID:            id,
 			Name:          names[id],
 			Author:        "Reasonix",
@@ -556,7 +556,7 @@ func builtinThemePacks() []ThemePackManifest {
 			License:       "Apache-2.0",
 			BaseStyle:     id,
 			Tokens:        ThemePackTokens{},
-			Recipes:       defaultThemePackRecipes(),
+			Recipes:       DefaultThemePackRecipes(),
 		})
 	}
 	return out
@@ -574,7 +574,7 @@ func manifestToView(m *ThemePackManifest, kind string, active bool, backgroundUR
 		Description:       m.Description,
 		License:           m.License,
 		BaseStyle:         m.BaseStyle,
-		Builtin:           kind == themeKindBase || kind == themeKindOfficial || kind == themeKindMedia,
+		Builtin:           kind == ThemeKindBase || kind == ThemeKindOfficial || kind == ThemeKindMedia,
 		Kind:              kind,
 		Active:            active,
 		HasBackground:     (m.Background != nil && m.Background.Image != "") || (m.TaskBackground != nil && m.TaskBackground.Image != ""),
@@ -587,11 +587,11 @@ func manifestToView(m *ThemePackManifest, kind string, active bool, backgroundUR
 		},
 		Recipes: m.Recipes,
 	}
-	if kind == themeKindOfficial {
+	if kind == ThemeKindOfficial {
 		v.NameKey = "settings.themes.official." + m.ID + ".name"
 		v.DescriptionKey = "settings.themes.official." + m.ID + ".description"
 	}
-	if kind == themeKindMedia {
+	if kind == ThemeKindMedia {
 		v.NameKey = "settings.themes.media." + m.ID + ".name"
 		v.DescriptionKey = "settings.themes.media." + m.ID + ".description"
 	}
@@ -603,7 +603,7 @@ func manifestToView(m *ThemePackManifest, kind string, active bool, backgroundUR
 		bg := *m.TaskBackground
 		v.TaskBackground = &bg
 	}
-	v.ContrastWarnings = computeContrastWarnings(m)
+	v.ContrastWarnings = ComputeContrastWarnings(m)
 	return v
 }
 
@@ -616,7 +616,7 @@ func copyStringMap(in map[string]string) map[string]string {
 	return out
 }
 
-func themePackCSSVars(tokens map[string]string) map[string]string {
+func ThemePackCSSVars(tokens map[string]string) map[string]string {
 	if len(tokens) == 0 {
 		return nil
 	}
@@ -652,7 +652,7 @@ func themePackCSSVars(tokens map[string]string) map[string]string {
 	return out
 }
 
-func recipeCSSVars(r ThemePackRecipes) map[string]string {
+func RecipeCSSVars(r ThemePackRecipes) map[string]string {
 	out := map[string]string{}
 	switch r.Density {
 	case "compact":

@@ -1,4 +1,4 @@
-package main
+package theme
 
 import (
 	"bytes"
@@ -22,27 +22,30 @@ import (
 // (never listed, never served) without affecting startup; the build-time test
 // in theme_official_test.go fails long before that can ship.
 
+// themes/official 是根 themes/ 同名目录的包内副本（go:embed 不能跨包引用；
+// 改主题资产时两处同步）。
+//
 //go:embed themes/official
-var officialThemesFS embed.FS
+var OfficialThemesFS embed.FS
 
 const (
-	officialThemeDirName     = "themes/official"
-	officialPreviewName      = "preview.webp"
-	officialBackgroundWidth  = 2560
-	officialBackgroundHeight = 1440
-	officialPreviewWidth     = 480
-	officialPreviewHeight    = 270
-	officialMaxBackground    = 2359296  // 2.25 MiB per background
-	officialMaxPreview       = 122880   // 120 KiB per thumbnail
-	officialMaxTotalBytes    = 18 << 20 // 18 MiB across all backgrounds
-	officialExpectedCount    = 8        // release gate: all eight themes
-	themeKindBase            = "base"
-	themeKindOfficial        = "official"
-	themeKindUser            = "user"
+	OfficialThemeDirName     = "themes/official"
+	OfficialPreviewName      = "preview.webp"
+	OfficialBackgroundWidth  = 2560
+	OfficialBackgroundHeight = 1440
+	OfficialPreviewWidth     = 480
+	OfficialPreviewHeight    = 270
+	OfficialMaxBackground    = 2359296  // 2.25 MiB per background
+	OfficialMaxPreview       = 122880   // 120 KiB per thumbnail
+	OfficialMaxTotalBytes    = 18 << 20 // 18 MiB across all backgrounds
+	OfficialExpectedCount    = 8        // release gate: all eight themes
+	ThemeKindBase            = "base"
+	ThemeKindOfficial        = "official"
+	ThemeKindUser            = "user"
 )
 
 // Fixed gallery / list order (not alphabetical).
-var officialThemeOrderFixed = []string{
+var OfficialThemeOrderFixed = []string{
 	"official-rose-dawn",
 	"official-fortune-forge",
 	"official-crimson-horizon",
@@ -54,10 +57,10 @@ var officialThemeOrderFixed = []string{
 }
 
 type officialTheme struct {
-	manifest      ThemePackManifest
-	bgDigest      string
-	previewDigest string
-	bgSize        int64
+	Manifest      ThemePackManifest
+	BgDigest      string
+	PreviewDigest string
+	BgSize        int64
 }
 
 var (
@@ -73,7 +76,7 @@ var (
 func loadOfficialRegistry() {
 	officialRegistry = map[string]*officialTheme{}
 	officialOrder = nil
-	entries, err := officialThemesFS.ReadDir(officialThemeDirName)
+	entries, err := OfficialThemesFS.ReadDir(OfficialThemeDirName)
 	if err != nil {
 		officialLoadErr = fmt.Errorf("read official themes: %w", err)
 		return
@@ -90,26 +93,26 @@ func loadOfficialRegistry() {
 			continue
 		}
 		id := e.Name()
-		ot, err := loadOfficialTheme(id)
+		ot, err := LoadOfficialTheme(id)
 		if err != nil {
 			remember(fmt.Errorf("official theme %q: %w", id, err))
 			continue
 		}
-		if _, dup := officialRegistry[ot.manifest.ID]; dup {
-			remember(fmt.Errorf("official theme id %q is duplicated", ot.manifest.ID))
+		if _, dup := officialRegistry[ot.Manifest.ID]; dup {
+			remember(fmt.Errorf("official theme id %q is duplicated", ot.Manifest.ID))
 			continue
 		}
-		officialRegistry[ot.manifest.ID] = ot
-		officialOrder = append(officialOrder, ot.manifest.ID)
-		total += ot.bgSize
+		officialRegistry[ot.Manifest.ID] = ot
+		officialOrder = append(officialOrder, ot.Manifest.ID)
+		total += ot.BgSize
 	}
-	if total > officialMaxTotalBytes {
-		remember(fmt.Errorf("official backgrounds total %d bytes exceeds %d", total, officialMaxTotalBytes))
+	if total > OfficialMaxTotalBytes {
+		remember(fmt.Errorf("official backgrounds total %d bytes exceeds %d", total, OfficialMaxTotalBytes))
 	}
 	// Prefer the explicit product order; append any unexpected extras last.
 	ordered := make([]string, 0, len(officialRegistry))
 	seen := map[string]bool{}
-	for _, id := range officialThemeOrderFixed {
+	for _, id := range OfficialThemeOrderFixed {
 		if _, ok := officialRegistry[id]; ok {
 			ordered = append(ordered, id)
 			seen[id] = true
@@ -126,23 +129,23 @@ func loadOfficialRegistry() {
 	officialLoadErr = firstErr
 }
 
-func loadOfficialTheme(dirID string) (*officialTheme, error) {
-	if !themePackIDRe.MatchString(dirID) {
+func LoadOfficialTheme(dirID string) (*officialTheme, error) {
+	if !ThemePackIDRe.MatchString(dirID) {
 		return nil, fmt.Errorf("invalid directory name")
 	}
-	base := officialThemeDirName + "/" + dirID
-	raw, err := officialThemesFS.ReadFile(base + "/" + themePackManifestName)
+	base := OfficialThemeDirName + "/" + dirID
+	raw, err := OfficialThemesFS.ReadFile(base + "/" + themePackManifestName)
 	if err != nil {
-		return nil, fmt.Errorf("read manifest: %w", err)
+		return nil, fmt.Errorf("read Manifest: %w", err)
 	}
-	m, err := parseThemePackManifest(raw)
+	m, err := ParseThemePackManifest(raw)
 	if err != nil {
 		return nil, err
 	}
 	if m.ID != dirID {
-		return nil, fmt.Errorf("manifest id %q does not match directory %q", m.ID, dirID)
+		return nil, fmt.Errorf("Manifest id %q does not match directory %q", m.ID, dirID)
 	}
-	if isBuiltinThemeID(m.ID) {
+	if IsBuiltinThemeID(m.ID) {
 		return nil, fmt.Errorf("official theme id %q collides with a base style", m.ID)
 	}
 	if m.Background == nil || m.Background.Image == "" {
@@ -152,29 +155,29 @@ func loadOfficialTheme(dirID string) (*officialTheme, error) {
 		return nil, fmt.Errorf("official background must be background.webp, got %q", m.Background.Image)
 	}
 
-	bg, err := officialThemesFS.ReadFile(base + "/" + m.Background.Image)
+	bg, err := OfficialThemesFS.ReadFile(base + "/" + m.Background.Image)
 	if err != nil {
 		return nil, fmt.Errorf("read background: %w", err)
 	}
-	if err := validateOfficialImage(bg, m.Background.Image, officialBackgroundWidth, officialBackgroundHeight, officialMaxBackground); err != nil {
+	if err := ValidateOfficialImage(bg, m.Background.Image, OfficialBackgroundWidth, OfficialBackgroundHeight, OfficialMaxBackground); err != nil {
 		return nil, fmt.Errorf("background: %w", err)
 	}
-	preview, err := officialThemesFS.ReadFile(base + "/" + officialPreviewName)
+	preview, err := OfficialThemesFS.ReadFile(base + "/" + OfficialPreviewName)
 	if err != nil {
 		return nil, fmt.Errorf("read preview: %w", err)
 	}
-	if err := validateOfficialImage(preview, officialPreviewName, officialPreviewWidth, officialPreviewHeight, officialMaxPreview); err != nil {
+	if err := ValidateOfficialImage(preview, OfficialPreviewName, OfficialPreviewWidth, OfficialPreviewHeight, OfficialMaxPreview); err != nil {
 		return nil, fmt.Errorf("preview: %w", err)
 	}
 	return &officialTheme{
-		manifest:      *m,
-		bgDigest:      themeBytesDigest(bg),
-		previewDigest: themeBytesDigest(preview),
-		bgSize:        int64(len(bg)),
+		Manifest:      *m,
+		BgDigest:      themeBytesDigest(bg),
+		PreviewDigest: themeBytesDigest(preview),
+		BgSize:        int64(len(bg)),
 	}, nil
 }
 
-func validateOfficialImage(data []byte, name string, wantW, wantH int, maxBytes int64) error {
+func ValidateOfficialImage(data []byte, name string, wantW, wantH int, maxBytes int64) error {
 	if int64(len(data)) > maxBytes {
 		return fmt.Errorf("%s exceeds %d bytes", name, maxBytes)
 	}
@@ -208,7 +211,7 @@ func themeBytesDigest(b []byte) string {
 	return hex.EncodeToString(sum[:])[:16]
 }
 
-func officialThemes() []*officialTheme {
+func OfficialThemes() []*officialTheme {
 	officialOnce.Do(loadOfficialRegistry)
 	out := make([]*officialTheme, 0, len(officialOrder))
 	for _, id := range officialOrder {
@@ -217,55 +220,55 @@ func officialThemes() []*officialTheme {
 	return out
 }
 
-func findOfficialTheme(id string) *officialTheme {
+func FindOfficialTheme(id string) *officialTheme {
 	officialOnce.Do(loadOfficialRegistry)
 	return officialRegistry[id]
 }
 
-func isOfficialThemeID(id string) bool {
-	return findOfficialTheme(id) != nil
+func IsOfficialThemeID(id string) bool {
+	return FindOfficialTheme(id) != nil
 }
 
-// isReservedThemeID covers the six base styles, the eight official themes and
+// IsReservedThemeID covers the six base styles, the eight official themes and
 // the embedded media presets: user saves, imports, copies, overwrites and
 // deletes must refuse them.
-func isReservedThemeID(id string) bool {
-	return isBuiltinThemeID(id) || isOfficialThemeID(id) || isMediaThemeID(id)
+func IsReservedThemeID(id string) bool {
+	return IsBuiltinThemeID(id) || IsOfficialThemeID(id) || isMediaThemeID(id)
 }
 
-// officialAssetURL builds the content-addressed URL for an embedded asset.
-// Only the manifest-declared background and the fixed preview name are served.
-func officialAssetURL(id, filename string) string {
-	ot := findOfficialTheme(id)
+// OfficialAssetURL builds the content-addressed URL for an embedded asset.
+// Only the Manifest-declared background and the fixed preview name are served.
+func OfficialAssetURL(id, filename string) string {
+	ot := FindOfficialTheme(id)
 	if ot == nil {
 		return ""
 	}
 	switch filename {
-	case ot.manifest.Background.Image:
-		return themeAssetURLPrefix + id + "/" + ot.bgDigest + "/" + filename
-	case officialPreviewName:
-		return themeAssetURLPrefix + id + "/" + ot.previewDigest + "/" + filename
+	case ot.Manifest.Background.Image:
+		return ThemeAssetURLPrefix + id + "/" + ot.BgDigest + "/" + filename
+	case OfficialPreviewName:
+		return ThemeAssetURLPrefix + id + "/" + ot.PreviewDigest + "/" + filename
 	default:
 		return ""
 	}
 }
 
-// readOfficialAsset returns embedded asset bytes after digest verification.
-func readOfficialAsset(id, filename string) ([]byte, string, error) {
-	ot := findOfficialTheme(id)
+// ReadOfficialAsset returns embedded asset bytes after digest verification.
+func ReadOfficialAsset(id, filename string) ([]byte, string, error) {
+	ot := FindOfficialTheme(id)
 	if ot == nil {
 		return nil, "", fmt.Errorf("unknown official theme")
 	}
 	var name, digest string
 	switch filename {
-	case ot.manifest.Background.Image:
-		name, digest = ot.manifest.Background.Image, ot.bgDigest
-	case officialPreviewName:
-		name, digest = officialPreviewName, ot.previewDigest
+	case ot.Manifest.Background.Image:
+		name, digest = ot.Manifest.Background.Image, ot.BgDigest
+	case OfficialPreviewName:
+		name, digest = OfficialPreviewName, ot.PreviewDigest
 	default:
 		return nil, "", fmt.Errorf("asset not declared")
 	}
-	data, err := fs.ReadFile(officialThemesFS, officialThemeDirName+"/"+id+"/"+name)
+	data, err := fs.ReadFile(OfficialThemesFS, OfficialThemeDirName+"/"+id+"/"+name)
 	if err != nil {
 		return nil, "", err
 	}
@@ -275,21 +278,21 @@ func readOfficialAsset(id, filename string) ([]byte, string, error) {
 	return data, name, nil
 }
 
-// validateOfficialThemes gates the build: every embedded entry must parse and
+// ValidateOfficialThemes gates the build: every embedded entry must parse and
 // pass the V1 validator plus image budgets, and the release set must be complete.
-func validateOfficialThemes() error {
+func ValidateOfficialThemes() error {
 	officialOnce.Do(loadOfficialRegistry)
 	if officialLoadErr != nil {
 		return officialLoadErr
 	}
-	if len(officialOrder) != officialExpectedCount {
-		return fmt.Errorf("expected %d official themes, found %d", officialExpectedCount, len(officialOrder))
+	if len(officialOrder) != OfficialExpectedCount {
+		return fmt.Errorf("expected %d official themes, found %d", OfficialExpectedCount, len(officialOrder))
 	}
 	return nil
 }
 
-// resetOfficialRegistryForTest clears the cached registry (tests only).
-func resetOfficialRegistryForTest() {
+// ResetOfficialRegistryForTest clears the cached registry (tests only).
+func ResetOfficialRegistryForTest() {
 	officialOnce = sync.Once{}
 	officialRegistry = nil
 	officialOrder = nil

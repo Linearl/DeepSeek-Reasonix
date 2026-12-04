@@ -1,4 +1,4 @@
-package main
+package theme
 
 import (
 	"crypto/sha256"
@@ -14,31 +14,31 @@ import (
 	"reasonix/internal/fileutil"
 )
 
-func themeStatePath() string {
-	return filepath.Join(config.MemoryUserDir(), themeStateFileName)
+func ThemeStatePath() string {
+	return filepath.Join(config.MemoryUserDir(), ThemeStateFileName)
 }
 
-func themesRootDir() string {
+func ThemesRootDir() string {
 	return filepath.Join(config.MemoryUserDir(), themeDirName)
 }
 
-func themeDir(id string) string {
-	return filepath.Join(themesRootDir(), id)
+func ThemeDir(id string) string {
+	return filepath.Join(ThemesRootDir(), id)
 }
 
-func themeManifestPath(id string) string {
-	return filepath.Join(themeDir(id), themePackManifestName)
+func ThemeManifestPath(id string) string {
+	return filepath.Join(ThemeDir(id), themePackManifestName)
 }
 
-func loadThemeDesktopState() ThemeDesktopState {
-	path := themeStatePath()
-	data, err := os.ReadFile(path)
+func LoadThemeDesktopState() ThemeDesktopState {
+	Path := ThemeStatePath()
+	data, err := os.ReadFile(Path)
 	if err != nil {
-		return ThemeDesktopState{SchemaVersion: themeStateSchemaVer}
+		return ThemeDesktopState{SchemaVersion: ThemeStateSchemaVer}
 	}
 	var st ThemeDesktopState
 	if err := json.Unmarshal(data, &st); err != nil {
-		return ThemeDesktopState{SchemaVersion: themeStateSchemaVer}
+		return ThemeDesktopState{SchemaVersion: ThemeStateSchemaVer}
 	}
 	if st.SchemaVersion == 0 {
 		st.SchemaVersion = themeStateSchemaVerV1
@@ -47,14 +47,14 @@ func loadThemeDesktopState() ThemeDesktopState {
 	return st
 }
 
-func saveThemeDesktopState(st ThemeDesktopState) error {
-	st.SchemaVersion = themeStateSchemaVer
+func SaveThemeDesktopState(st ThemeDesktopState) error {
+	st.SchemaVersion = ThemeStateSchemaVer
 	st.ActiveThemeID = strings.TrimSpace(st.ActiveThemeID)
 	// Hard rule for v2: never persist base style ids as the active pack.
-	if isBuiltinThemeID(st.ActiveThemeID) {
+	if IsBuiltinThemeID(st.ActiveThemeID) {
 		st.ActiveThemeID = ""
 	}
-	dir := filepath.Dir(themeStatePath())
+	dir := filepath.Dir(ThemeStatePath())
 	if err := os.MkdirAll(dir, 0o755); err != nil {
 		return err
 	}
@@ -62,32 +62,32 @@ func saveThemeDesktopState(st ThemeDesktopState) error {
 	if err != nil {
 		return err
 	}
-	return writeFileAtomic(themeStatePath(), data, 0o644)
+	return writeFileAtomic(ThemeStatePath(), data, 0o644)
 }
 
-func writeFileAtomic(path string, data []byte, mode os.FileMode) error {
+func writeFileAtomic(Path string, data []byte, mode os.FileMode) error {
 	// Use the shared Windows-safe atomic writer (AV/indexer lock retries +
 	// cross-device fallback) instead of a bare os.Rename.
-	return fileutil.AtomicWriteFile(path, data, mode)
+	return fileutil.AtomicWriteFile(Path, data, mode)
 }
 
-func loadUserThemeManifest(id string) (*ThemePackManifest, error) {
+func LoadUserThemeManifest(id string) (*ThemePackManifest, error) {
 	id = strings.TrimSpace(id)
-	if !themePackIDRe.MatchString(id) {
+	if !ThemePackIDRe.MatchString(id) {
 		return nil, fmt.Errorf("invalid theme id")
 	}
-	if isReservedThemeID(id) {
+	if IsReservedThemeID(id) {
 		return nil, fmt.Errorf("built-in theme %q has no user directory", id)
 	}
-	data, err := os.ReadFile(themeManifestPath(id))
+	data, err := os.ReadFile(ThemeManifestPath(id))
 	if err != nil {
 		return nil, err
 	}
-	return parseThemePackManifest(data)
+	return ParseThemePackManifest(data)
 }
 
-func listUserThemeIDs() ([]string, error) {
-	root := themesRootDir()
+func ListUserThemeIDs() ([]string, error) {
+	root := ThemesRootDir()
 	entries, err := os.ReadDir(root)
 	if err != nil {
 		if os.IsNotExist(err) {
@@ -101,10 +101,10 @@ func listUserThemeIDs() ([]string, error) {
 			continue
 		}
 		id := e.Name()
-		if !themePackIDRe.MatchString(id) || isReservedThemeID(id) {
+		if !ThemePackIDRe.MatchString(id) || IsReservedThemeID(id) {
 			continue
 		}
-		if _, err := os.Stat(themeManifestPath(id)); err != nil {
+		if _, err := os.Stat(ThemeManifestPath(id)); err != nil {
 			continue
 		}
 		ids = append(ids, id)
@@ -112,26 +112,26 @@ func listUserThemeIDs() ([]string, error) {
 	return ids, nil
 }
 
-func userThemeExists(id string) bool {
-	_, err := os.Stat(themeManifestPath(id))
+func UserThemeExists(id string) bool {
+	_, err := os.Stat(ThemeManifestPath(id))
 	return err == nil
 }
 
-// publishThemeDir atomically replaces themes/<id> with the prepared staging directory.
+// PublishThemeDir atomically replaces themes/<id> with the prepared staging directory.
 // stagingDir must already contain a validated theme.json and optional scene images.
-func publishThemeDir(id, stagingDir string, replace bool) error {
+func PublishThemeDir(id, stagingDir string, replace bool) error {
 	id = strings.TrimSpace(id)
-	if !themePackIDRe.MatchString(id) {
+	if !ThemePackIDRe.MatchString(id) {
 		return fmt.Errorf("invalid theme id")
 	}
-	if isReservedThemeID(id) {
+	if IsReservedThemeID(id) {
 		return fmt.Errorf("built-in themes cannot be overwritten")
 	}
-	dest := themeDir(id)
-	if userThemeExists(id) && !replace {
+	dest := ThemeDir(id)
+	if UserThemeExists(id) && !replace {
 		return fmt.Errorf("theme %q already exists (set replace to overwrite)", id)
 	}
-	root := themesRootDir()
+	root := ThemesRootDir()
 	if err := os.MkdirAll(root, 0o755); err != nil {
 		return err
 	}
@@ -152,27 +152,27 @@ func publishThemeDir(id, stagingDir string, replace bool) error {
 	if err := copyThemeTree(stagingDir, parentStaging); err != nil {
 		return err
 	}
-	// Verify manifest still parses after copy.
+	// Verify Manifest still parses after copy.
 	data, err := os.ReadFile(filepath.Join(parentStaging, themePackManifestName))
 	if err != nil {
 		return err
 	}
-	m, err := parseThemePackManifest(data)
+	m, err := ParseThemePackManifest(data)
 	if err != nil {
 		return err
 	}
 	if m.ID != id {
-		return fmt.Errorf("theme id mismatch: manifest %q vs directory %q", m.ID, id)
+		return fmt.Errorf("theme id mismatch: Manifest %q vs directory %q", m.ID, id)
 	}
 	if m.Background != nil && m.Background.Image != "" {
 		imgPath := filepath.Join(parentStaging, m.Background.Image)
-		if err := validateThemeImageFile(imgPath); err != nil {
+		if err := ValidateThemeImageFile(imgPath); err != nil {
 			return err
 		}
 	}
 	if m.TaskBackground != nil && m.TaskBackground.Image != "" {
 		imgPath := filepath.Join(parentStaging, m.TaskBackground.Image)
-		if err := validateThemeImageFile(imgPath); err != nil {
+		if err := ValidateThemeImageFile(imgPath); err != nil {
 			return err
 		}
 	}
@@ -180,7 +180,7 @@ func publishThemeDir(id, stagingDir string, replace bool) error {
 	// Replace destination atomically: rename old aside, rename new in, remove old.
 	backup := ""
 	if _, err := os.Stat(dest); err == nil {
-		backup = dest + ".bak-" + randomThemeSuffix()
+		backup = dest + ".bak-" + RandomThemeSuffix()
 		if err := os.Rename(dest, backup); err != nil {
 			return err
 		}
@@ -198,7 +198,7 @@ func publishThemeDir(id, stagingDir string, replace bool) error {
 	return nil
 }
 
-func randomThemeSuffix() string {
+func RandomThemeSuffix() string {
 	// Short non-crypto suffix for backup dir names.
 	return fmt.Sprintf("%d", os.Getpid())
 }
@@ -208,11 +208,11 @@ func copyThemeTree(src, dst string) error {
 	if err != nil {
 		return err
 	}
-	return filepath.Walk(srcAbs, func(path string, info os.FileInfo, err error) error {
+	return filepath.Walk(srcAbs, func(Path string, info os.FileInfo, err error) error {
 		if err != nil {
 			return err
 		}
-		rel, err := filepath.Rel(srcAbs, path)
+		rel, err := filepath.Rel(srcAbs, Path)
 		if err != nil {
 			return err
 		}
@@ -232,9 +232,9 @@ func copyThemeTree(src, dst string) error {
 		target := filepath.Join(dst, rel)
 		// Ensure target stays inside dst.
 		if !pathIsInside(dst, target) {
-			return fmt.Errorf("theme path escapes destination")
+			return fmt.Errorf("theme Path escapes destination")
 		}
-		return copyFileLimited(path, target, themePackMaxImageBytes+themePackMaxManifest)
+		return copyFileLimited(Path, target, themePackMaxImageBytes+themePackMaxManifest)
 	})
 }
 
@@ -282,17 +282,17 @@ func copyFileLimited(src, dst string, maxBytes int64) error {
 	return out.Sync()
 }
 
-func deleteUserTheme(id string) error {
+func DeleteUserTheme(id string) error {
 	id = strings.TrimSpace(id)
-	if !themePackIDRe.MatchString(id) {
+	if !ThemePackIDRe.MatchString(id) {
 		return fmt.Errorf("invalid theme id")
 	}
-	if isReservedThemeID(id) {
+	if IsReservedThemeID(id) {
 		return fmt.Errorf("built-in themes cannot be deleted")
 	}
-	dest := themeDir(id)
-	if !pathIsInside(themesRootDir(), dest) {
-		return fmt.Errorf("refusing to delete path outside themes root")
+	dest := ThemeDir(id)
+	if !pathIsInside(ThemesRootDir(), dest) {
+		return fmt.Errorf("refusing to delete Path outside themes root")
 	}
 	if _, err := os.Stat(dest); err != nil {
 		if os.IsNotExist(err) {
@@ -303,43 +303,43 @@ func deleteUserTheme(id string) error {
 	return os.RemoveAll(dest)
 }
 
-// resolveActiveThemeID returns a loadable official/user/plugin theme id, or
+// ResolveActiveThemeID returns a loadable official/user/plugin theme id, or
 // empty. Base style ids are never active packs under schema v2. A plugin:
 // pointer resolves only while its plugin is installed AND enabled; when it
 // does not resolve, callers fall back to the base style but MUST preserve the
 // pointer (reinstalling the plugin restores the theme).
-func resolveActiveThemeID(st ThemeDesktopState) string {
+func ResolveActiveThemeID(st ThemeDesktopState) string {
 	id := strings.TrimSpace(st.ActiveThemeID)
-	if id == "" || isBuiltinThemeID(id) {
+	if id == "" || IsBuiltinThemeID(id) {
 		return ""
 	}
-	if isPluginThemeID(id) {
-		pluginName, themeID, ok := parsePluginThemeID(id)
+	if IsPluginThemeID(id) {
+		pluginName, themeID, ok := ParsePluginThemeID(id)
 		if !ok {
 			return ""
 		}
-		if pt := findPluginTheme(pluginName, themeID); pt != nil {
+		if pt := FindPluginTheme(pluginName, themeID); pt != nil {
 			return pt.id
 		}
 		return ""
 	}
-	if isOfficialThemeID(id) {
+	if IsOfficialThemeID(id) {
 		return id
 	}
 	if isMediaThemeID(id) {
 		return id
 	}
-	if userThemeExists(id) {
+	if UserThemeExists(id) {
 		// Quick re-validate; corrupt themes fall back to none (caller falls to base style).
-		if _, err := loadUserThemeManifest(id); err == nil {
+		if _, err := LoadUserThemeManifest(id); err == nil {
 			return id
 		}
 	}
 	return ""
 }
 
-func themeFileDigest(path string) (string, error) {
-	f, err := os.Open(path)
+func themeFileDigest(Path string) (string, error) {
+	f, err := os.Open(Path)
 	if err != nil {
 		return "", err
 	}
@@ -351,12 +351,12 @@ func themeFileDigest(path string) (string, error) {
 	return hex.EncodeToString(h.Sum(nil))[:16], nil
 }
 
-type themeStagingImage struct {
-	path  string
-	bytes []byte
+type ThemeStagingImage struct {
+	Path  string
+	Bytes []byte
 }
 
-func writeThemeStaging(m *ThemePackManifest, imagePath string, imageBytes []byte, taskImages ...themeStagingImage) (staging string, err error) {
+func WriteThemeStaging(m *ThemePackManifest, imagePath string, imageBytes []byte, taskImages ...ThemeStagingImage) (staging string, err error) {
 	if err := validateThemePackManifest(m); err != nil {
 		return "", err
 	}
@@ -385,13 +385,13 @@ func writeThemeStaging(m *ThemePackManifest, imagePath string, imageBytes []byte
 			return fmt.Errorf("%s image data is required", label)
 		}
 		if int64(len(data)) > themePackMaxImageBytes {
-			return fmt.Errorf("%s image exceeds %d bytes", label, themePackMaxImageBytes)
+			return fmt.Errorf("%s image exceeds %d Bytes", label, themePackMaxImageBytes)
 		}
 		imgDest := filepath.Join(staging, imageName)
 		if err := os.WriteFile(imgDest, data, 0o644); err != nil {
 			return err
 		}
-		if err := validateThemeImageFile(imgDest); err != nil {
+		if err := ValidateThemeImageFile(imgDest); err != nil {
 			return err
 		}
 		return nil
@@ -404,11 +404,11 @@ func writeThemeStaging(m *ThemePackManifest, imagePath string, imageBytes []byte
 		}
 	}
 	if m.TaskBackground != nil && m.TaskBackground.Image != "" {
-		var task themeStagingImage
+		var task ThemeStagingImage
 		if len(taskImages) > 0 {
 			task = taskImages[0]
 		}
-		if err := writeImage(m.TaskBackground.Image, task.path, task.bytes, "task background"); err != nil {
+		if err := writeImage(m.TaskBackground.Image, task.Path, task.Bytes, "task background"); err != nil {
 			return "", err
 		}
 	}
@@ -418,7 +418,7 @@ func writeThemeStaging(m *ThemePackManifest, imagePath string, imageBytes []byte
 		return "", err
 	}
 	if len(raw) > themePackMaxManifest {
-		return "", fmt.Errorf("theme manifest exceeds %d bytes", themePackMaxManifest)
+		return "", fmt.Errorf("theme Manifest exceeds %d Bytes", themePackMaxManifest)
 	}
 	if err := os.WriteFile(filepath.Join(staging, themePackManifestName), raw, 0o644); err != nil {
 		return "", err
@@ -427,24 +427,24 @@ func writeThemeStaging(m *ThemePackManifest, imagePath string, imageBytes []byte
 	return staging, nil
 }
 
-func resolveThemeImageAbs(id, imageName string) (string, error) {
+func ResolveThemeImageAbs(id, imageName string) (string, error) {
 	id = strings.TrimSpace(id)
 	imageName = filepath.Base(strings.TrimSpace(imageName))
-	if !themePackIDRe.MatchString(id) || isReservedThemeID(id) {
+	if !ThemePackIDRe.MatchString(id) || IsReservedThemeID(id) {
 		return "", fmt.Errorf("invalid theme id")
 	}
 	if !themePackImageRe.MatchString(imageName) {
 		return "", fmt.Errorf("invalid image name")
 	}
-	root := themeDir(id)
+	root := ThemeDir(id)
 	abs := filepath.Join(root, imageName)
 	if !pathIsInside(root, abs) {
-		return "", fmt.Errorf("image path escapes theme directory")
+		return "", fmt.Errorf("image Path escapes theme directory")
 	}
 	// Resolve symlinks and re-check containment (TOCTOU defense on serve).
 	resolved, err := filepath.EvalSymlinks(abs)
 	if err != nil {
-		// If the file doesn't exist yet, still return the intended path after containment check.
+		// If the file doesn't exist yet, still return the intended Path after containment check.
 		if os.IsNotExist(err) {
 			return abs, nil
 		}
@@ -455,7 +455,7 @@ func resolveThemeImageAbs(id, imageName string) (string, error) {
 		rootResolved = root
 	}
 	if !pathIsInside(rootResolved, resolved) {
-		return "", fmt.Errorf("image path escapes theme directory")
+		return "", fmt.Errorf("image Path escapes theme directory")
 	}
 	return resolved, nil
 }

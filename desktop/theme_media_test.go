@@ -2,6 +2,7 @@ package main
 
 import (
 	"os"
+	"reasonix/desktop/internal/desktop/theme"
 	"strings"
 	"testing"
 )
@@ -9,18 +10,18 @@ import (
 // Release gate: the embedded media presets must parse through the Theme Pack
 // validator with unique ids, the media- prefix, and no base/official collision.
 func TestMediaThemesAllValid(t *testing.T) {
-	resetMediaRegistryForTest()
-	if err := validateMediaThemes(); err != nil {
+	theme.ResetMediaRegistryForTest()
+	if err := theme.ValidateMediaThemes(); err != nil {
 		t.Fatalf("media registry invalid: %v", err)
 	}
-	themes := mediaThemes()
-	if len(themes) != mediaExpectedCount {
-		t.Fatalf("expected %d media themes, got %d", mediaExpectedCount, len(themes))
+	themes := theme.MediaThemes()
+	if len(themes) != theme.MediaExpectedCount {
+		t.Fatalf("expected %d media themes, got %d", theme.MediaExpectedCount, len(themes))
 	}
 	ids := map[string]bool{}
 	names := map[string]bool{}
 	for _, mt := range themes {
-		m := mt.manifest
+		m := mt.Manifest
 		if ids[m.ID] {
 			t.Fatalf("duplicate media id %q", m.ID)
 		}
@@ -29,13 +30,13 @@ func TestMediaThemesAllValid(t *testing.T) {
 			t.Fatalf("duplicate media name %q", m.Name)
 		}
 		names[m.Name] = true
-		if !strings.HasPrefix(m.ID, mediaThemeIDPrefix) {
-			t.Fatalf("media id %q must carry the %s prefix", m.ID, mediaThemeIDPrefix)
+		if !strings.HasPrefix(m.ID, theme.MediaThemeIDPrefix) {
+			t.Fatalf("media id %q must carry the %s prefix", m.ID, theme.MediaThemeIDPrefix)
 		}
-		if isBuiltinThemeID(m.ID) {
+		if theme.IsBuiltinThemeID(m.ID) {
 			t.Fatalf("media id %q collides with a base style", m.ID)
 		}
-		if isOfficialThemeID(m.ID) {
+		if theme.IsOfficialThemeID(m.ID) {
 			t.Fatalf("media id %q collides with an official theme", m.ID)
 		}
 		if m.Background != nil || m.TaskBackground != nil {
@@ -43,12 +44,12 @@ func TestMediaThemesAllValid(t *testing.T) {
 		}
 	}
 	// The tl1343 seed preset must be present by id.
-	if findMediaTheme("media-broadsheet-rose") == nil {
+	if theme.FindMediaTheme("media-broadsheet-rose") == nil {
 		t.Fatalf("media-broadsheet-rose missing from the media registry")
 	}
 	// The fixed order must carry exactly the gated set.
-	if len(mediaThemeOrderFixed) != mediaExpectedCount {
-		t.Fatalf("mediaThemeOrderFixed has %d ids, gate expects %d", len(mediaThemeOrderFixed), mediaExpectedCount)
+	if len(theme.MediaThemeOrderFixed) != theme.MediaExpectedCount {
+		t.Fatalf("theme.MediaThemeOrderFixed has %d ids, gate expects %d", len(theme.MediaThemeOrderFixed), theme.MediaExpectedCount)
 	}
 }
 
@@ -58,7 +59,7 @@ func TestMediaThemesAllValid(t *testing.T) {
 // lowercases tokens, so expectations are lowercase. Dark variants are design
 // work (tier-independent) — see the ledger comment in theme_media.go.
 func TestMediaThemeTokenDesign(t *testing.T) {
-	resetMediaRegistryForTest()
+	theme.ResetMediaRegistryForTest()
 	expected := map[string]struct{ lightBg, darkBg, accent, corners string }{
 		"media-broadsheet-rose": {"#fff1e5", "#1b1614", "#990f3d", "square"},
 		"media-no44-cream":      {"#fff5f0", "#241b15", "#a96426", "soft"},
@@ -66,19 +67,19 @@ func TestMediaThemeTokenDesign(t *testing.T) {
 		"media-no46-ikea":       {"#ffffff", "#16202b", "#0058a3", "square"},
 		"media-no36-forest":     {"#f5f1e6", "#1c231b", "#3d6b3c", "soft"},
 	}
-	if len(expected) != mediaExpectedCount {
-		t.Fatalf("token design table covers %d ids, gate expects %d", len(expected), mediaExpectedCount)
+	if len(expected) != theme.MediaExpectedCount {
+		t.Fatalf("token design table covers %d ids, gate expects %d", len(expected), theme.MediaExpectedCount)
 	}
-	for _, id := range mediaThemeOrderFixed {
+	for _, id := range theme.MediaThemeOrderFixed {
 		want, ok := expected[id]
 		if !ok {
 			t.Fatalf("token design table missing %q", id)
 		}
-		mt := findMediaTheme(id)
+		mt := theme.FindMediaTheme(id)
 		if mt == nil {
 			t.Fatalf("%q missing from the media registry", id)
 		}
-		m := mt.manifest
+		m := mt.Manifest
 		if got := m.Tokens.Light["bg"]; got != want.lightBg {
 			t.Fatalf("%s light bg = %q, want %q", id, got, want.lightBg)
 		}
@@ -103,7 +104,7 @@ func TestMediaThemeTokenDesign(t *testing.T) {
 func TestMediaThemesListedAsMediaKind(t *testing.T) {
 	home := t.TempDir()
 	t.Setenv("REASONIX_HOME", home)
-	resetMediaRegistryForTest()
+	theme.ResetMediaRegistryForTest()
 	app := NewApp()
 	packs, err := app.ListThemePacks()
 	if err != nil {
@@ -119,8 +120,8 @@ func TestMediaThemesListedAsMediaKind(t *testing.T) {
 	if media == nil {
 		t.Fatalf("media-broadsheet-rose not listed")
 	}
-	if media.Kind != themeKindMedia {
-		t.Fatalf("kind = %q, want %q", media.Kind, themeKindMedia)
+	if media.Kind != theme.ThemeKindMedia {
+		t.Fatalf("kind = %q, want %q", media.Kind, theme.ThemeKindMedia)
 	}
 	if !media.Builtin {
 		t.Fatal("media preset must be builtin")
@@ -138,7 +139,7 @@ func TestMediaThemesListedAsMediaKind(t *testing.T) {
 	// Every embedded media preset must ride the same list shape.
 	listed := 0
 	for i := range packs {
-		if packs[i].Kind != themeKindMedia {
+		if packs[i].Kind != theme.ThemeKindMedia {
 			continue
 		}
 		listed++
@@ -147,15 +148,15 @@ func TestMediaThemesListedAsMediaKind(t *testing.T) {
 			t.Fatalf("media preset %q listed with wrong shape: %+v", packs[i].ID, packs[i])
 		}
 	}
-	if listed != mediaExpectedCount {
-		t.Fatalf("listed %d media presets, want %d", listed, mediaExpectedCount)
+	if listed != theme.MediaExpectedCount {
+		t.Fatalf("listed %d media presets, want %d", listed, theme.MediaExpectedCount)
 	}
 }
 
 func TestActivateMediaThemePack(t *testing.T) {
 	home := t.TempDir()
 	t.Setenv("REASONIX_HOME", home)
-	resetMediaRegistryForTest()
+	theme.ResetMediaRegistryForTest()
 	app := NewApp()
 	if err := app.ActivateThemePack("media-broadsheet-rose"); err != nil {
 		t.Fatal(err)
@@ -167,14 +168,14 @@ func TestActivateMediaThemePack(t *testing.T) {
 	if exp.ActiveThemeID != "media-broadsheet-rose" {
 		t.Fatalf("activeThemeId = %q", exp.ActiveThemeID)
 	}
-	if exp.ActivePack == nil || exp.ActivePack.Kind != themeKindMedia {
-		t.Fatalf("active pack kind = %+v, want %q", exp.ActivePack, themeKindMedia)
+	if exp.ActivePack == nil || exp.ActivePack.Kind != theme.ThemeKindMedia {
+		t.Fatalf("active pack kind = %+v, want %q", exp.ActivePack, theme.ThemeKindMedia)
 	}
 	if exp.EffectiveStyle != "graphite" {
 		t.Fatalf("effectiveStyle = %q, want graphite (pack baseStyle)", exp.EffectiveStyle)
 	}
 	// tl1362: every media preset must activate and resolve to its own pack.
-	for _, id := range mediaThemeOrderFixed {
+	for _, id := range theme.MediaThemeOrderFixed {
 		if err := app.ActivateThemePack(id); err != nil {
 			t.Fatalf("activate %s: %v", id, err)
 		}
@@ -182,7 +183,7 @@ func TestActivateMediaThemePack(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		if exp.ActiveThemeID != id || exp.ActivePack == nil || exp.ActivePack.Kind != themeKindMedia {
+		if exp.ActiveThemeID != id || exp.ActivePack == nil || exp.ActivePack.Kind != theme.ThemeKindMedia {
 			t.Fatalf("activate %s → activeThemeId=%q kind=%+v", id, exp.ActiveThemeID, exp.ActivePack)
 		}
 		if exp.EffectiveStyle != "graphite" {
@@ -194,7 +195,7 @@ func TestActivateMediaThemePack(t *testing.T) {
 func TestMediaThemeReservedGuards(t *testing.T) {
 	home := t.TempDir()
 	t.Setenv("REASONIX_HOME", home)
-	resetMediaRegistryForTest()
+	theme.ResetMediaRegistryForTest()
 	app := NewApp()
 
 	if err := app.ActivateThemePack("media-broadsheet-rose"); err != nil {
@@ -205,7 +206,7 @@ func TestMediaThemeReservedGuards(t *testing.T) {
 	}
 	_, err := app.SaveThemePack(ThemeSaveInput{
 		ID: "media-broadsheet-rose", Name: "Hijack", BaseStyle: "graphite",
-		Recipes: defaultThemePackRecipes(),
+		Recipes: theme.DefaultThemePackRecipes(),
 	})
 	if err == nil {
 		t.Fatal("saving over a media preset id must fail")
@@ -215,10 +216,10 @@ func TestMediaThemeReservedGuards(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if copied.Kind != themeKindUser {
+	if copied.Kind != theme.ThemeKindUser {
 		t.Fatalf("copied kind = %q, want user", copied.Kind)
 	}
-	if _, err := os.Stat(themeDir("rose-private-copy")); err != nil {
+	if _, err := os.Stat(theme.ThemeDir("rose-private-copy")); err != nil {
 		t.Fatalf("copied user theme missing on disk: %v", err)
 	}
 	// A copy may not squat a reserved media id.

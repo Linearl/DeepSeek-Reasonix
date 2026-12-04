@@ -1,4 +1,4 @@
-package main
+package theme
 
 import (
 	"embed"
@@ -11,22 +11,25 @@ import (
 // They are the third gallery group beside base directions and official themes:
 // an editorial / media surface-style set (tl1343 Broadsheet Rose; the tl1362
 // style research feeds future entries here). Unlike official themes they are
-// token-only — no background/preview images — so the loader reuses the Theme
-// Pack manifest validator without the official image budget gates.
+// token-only — no background/preview images — so the loader reuses the theme
+// Pack Manifest validator without the official image budget gates.
 //
 // Fail-closed contract (mirrors theme_official.go): an invalid media entry is
 // dropped from the registry (never listed, never activatable) without
 // affecting startup; the build-time test in theme_media_test.go fails long
 // before that can ship.
 
+// themes/media 是根 themes/ 同名目录的包内副本（go:embed 不能跨包引用；
+// 改主题资产时两处同步）。
+//
 //go:embed themes/media
 var mediaThemesFS embed.FS
 
 const (
 	mediaThemeDirName  = "themes/media"
-	themeKindMedia     = "media"
-	mediaExpectedCount = 5 // release gate: all embedded media presets (tl1385 trimmed 8→5)
-	mediaThemeIDPrefix = "media-"
+	ThemeKindMedia     = "media"
+	MediaExpectedCount = 5 // release gate: all embedded media presets (tl1385 trimmed 8→5)
+	MediaThemeIDPrefix = "media-"
 )
 
 // Design ledger for the tl1362 set (皮皮QAQ 公众号排版笔记, exact parameters
@@ -74,7 +77,7 @@ const (
 
 // Fixed gallery / list order (not alphabetical). Broadsheet Rose (tl1343
 // seed) first, then the tl1362 sheet order.
-var mediaThemeOrderFixed = []string{
+var MediaThemeOrderFixed = []string{
 	"media-broadsheet-rose",
 	"media-no44-cream",
 	"media-no48-economist",
@@ -83,7 +86,7 @@ var mediaThemeOrderFixed = []string{
 }
 
 type mediaTheme struct {
-	manifest ThemePackManifest
+	Manifest ThemePackManifest
 }
 
 var (
@@ -120,17 +123,17 @@ func loadMediaRegistry() {
 			remember(fmt.Errorf("media theme %q: %w", id, err))
 			continue
 		}
-		if _, dup := mediaRegistry[mt.manifest.ID]; dup {
-			remember(fmt.Errorf("media theme id %q is duplicated", mt.manifest.ID))
+		if _, dup := mediaRegistry[mt.Manifest.ID]; dup {
+			remember(fmt.Errorf("media theme id %q is duplicated", mt.Manifest.ID))
 			continue
 		}
-		mediaRegistry[mt.manifest.ID] = mt
-		mediaOrder = append(mediaOrder, mt.manifest.ID)
+		mediaRegistry[mt.Manifest.ID] = mt
+		mediaOrder = append(mediaOrder, mt.Manifest.ID)
 	}
 	// Prefer the explicit product order; append any unexpected extras last.
 	ordered := make([]string, 0, len(mediaRegistry))
 	seen := map[string]bool{}
-	for _, id := range mediaThemeOrderFixed {
+	for _, id := range MediaThemeOrderFixed {
 		if _, ok := mediaRegistry[id]; ok {
 			ordered = append(ordered, id)
 			seen[id] = true
@@ -148,40 +151,40 @@ func loadMediaRegistry() {
 }
 
 func loadMediaTheme(dirID string) (*mediaTheme, error) {
-	if !themePackIDRe.MatchString(dirID) {
+	if !ThemePackIDRe.MatchString(dirID) {
 		return nil, fmt.Errorf("invalid directory name")
 	}
 	if !hasMediaThemeIDPrefix(dirID) {
-		return nil, fmt.Errorf("media theme id %q must carry the %s prefix", dirID, mediaThemeIDPrefix)
+		return nil, fmt.Errorf("media theme id %q must carry the %s prefix", dirID, MediaThemeIDPrefix)
 	}
 	raw, err := mediaThemesFS.ReadFile(mediaThemeDirName + "/" + dirID + "/" + themePackManifestName)
 	if err != nil {
-		return nil, fmt.Errorf("read manifest: %w", err)
+		return nil, fmt.Errorf("read Manifest: %w", err)
 	}
-	m, err := parseThemePackManifest(raw)
+	m, err := ParseThemePackManifest(raw)
 	if err != nil {
 		return nil, err
 	}
 	if m.ID != dirID {
-		return nil, fmt.Errorf("manifest id %q does not match directory %q", m.ID, dirID)
+		return nil, fmt.Errorf("Manifest id %q does not match directory %q", m.ID, dirID)
 	}
-	if isBuiltinThemeID(m.ID) {
+	if IsBuiltinThemeID(m.ID) {
 		return nil, fmt.Errorf("media theme id %q collides with a base style", m.ID)
 	}
-	if isOfficialThemeID(m.ID) {
+	if IsOfficialThemeID(m.ID) {
 		return nil, fmt.Errorf("media theme id %q collides with an official theme", m.ID)
 	}
 	if m.Background != nil || m.TaskBackground != nil {
 		return nil, fmt.Errorf("media themes are token-only; background images are not allowed")
 	}
-	return &mediaTheme{manifest: *m}, nil
+	return &mediaTheme{Manifest: *m}, nil
 }
 
 func hasMediaThemeIDPrefix(id string) bool {
-	return len(id) > len(mediaThemeIDPrefix) && id[:len(mediaThemeIDPrefix)] == mediaThemeIDPrefix
+	return len(id) > len(MediaThemeIDPrefix) && id[:len(MediaThemeIDPrefix)] == MediaThemeIDPrefix
 }
 
-func mediaThemes() []*mediaTheme {
+func MediaThemes() []*mediaTheme {
 	mediaOnce.Do(loadMediaRegistry)
 	out := make([]*mediaTheme, 0, len(mediaOrder))
 	for _, id := range mediaOrder {
@@ -190,30 +193,30 @@ func mediaThemes() []*mediaTheme {
 	return out
 }
 
-func findMediaTheme(id string) *mediaTheme {
+func FindMediaTheme(id string) *mediaTheme {
 	mediaOnce.Do(loadMediaRegistry)
 	return mediaRegistry[id]
 }
 
 func isMediaThemeID(id string) bool {
-	return findMediaTheme(id) != nil
+	return FindMediaTheme(id) != nil
 }
 
-// validateMediaThemes gates the build: every embedded entry must parse through
+// ValidateMediaThemes gates the build: every embedded entry must parse through
 // the Theme Pack validator and the release set must be complete.
-func validateMediaThemes() error {
+func ValidateMediaThemes() error {
 	mediaOnce.Do(loadMediaRegistry)
 	if mediaLoadErr != nil {
 		return mediaLoadErr
 	}
-	if len(mediaOrder) != mediaExpectedCount {
-		return fmt.Errorf("expected %d media themes, found %d", mediaExpectedCount, len(mediaOrder))
+	if len(mediaOrder) != MediaExpectedCount {
+		return fmt.Errorf("expected %d media themes, found %d", MediaExpectedCount, len(mediaOrder))
 	}
 	return nil
 }
 
-// resetMediaRegistryForTest clears the cached registry (tests only).
-func resetMediaRegistryForTest() {
+// ResetMediaRegistryForTest clears the cached registry (tests only).
+func ResetMediaRegistryForTest() {
 	mediaOnce = sync.Once{}
 	mediaRegistry = nil
 	mediaOrder = nil

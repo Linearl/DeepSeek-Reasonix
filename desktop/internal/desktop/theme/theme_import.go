@@ -1,4 +1,4 @@
-package main
+package theme
 
 import (
 	"archive/zip"
@@ -17,9 +17,9 @@ func themeReplaceFile(tmp, dest string) error {
 	return fileutil.ReplaceFile(tmp, dest)
 }
 
-// importThemePackZIP validates and extracts a .reasonix-theme ZIP into a staging dir.
-// The caller must publish with publishThemeDir.
-func importThemePackZIP(zipPath string) (manifest *ThemePackManifest, staging string, err error) {
+// ImportThemePackZIP validates and extracts a .reasonix-theme ZIP into a staging dir.
+// The caller must publish with PublishThemeDir.
+func ImportThemePackZIP(zipPath string) (Manifest *ThemePackManifest, staging string, err error) {
 	info, err := os.Lstat(zipPath)
 	if err != nil {
 		return nil, "", err
@@ -66,11 +66,11 @@ func extractThemeZip(zr *zip.Reader) (*ThemePackManifest, string, error) {
 	if err != nil {
 		return nil, "", err
 	}
-	m, err := parseThemePackManifest(raw)
+	m, err := ParseThemePackManifest(raw)
 	if err != nil {
 		return nil, "", err
 	}
-	if isReservedThemeID(m.ID) {
+	if IsReservedThemeID(m.ID) {
 		return nil, "", fmt.Errorf("cannot import over built-in theme id %q", m.ID)
 	}
 	if err := checkThemeZipImages(m, imageEntries); err != nil {
@@ -89,7 +89,7 @@ func extractThemeZip(zr *zip.Reader) (*ThemePackManifest, string, error) {
 		}
 	}()
 
-	// Write manifest as canonical JSON from validated struct.
+	// Write Manifest as canonical JSON from validated struct.
 	canonical, err := json.MarshalIndent(m, "", "  ")
 	if err != nil {
 		return nil, "", err
@@ -107,7 +107,7 @@ func extractThemeZip(zr *zip.Reader) (*ThemePackManifest, string, error) {
 		if err := os.WriteFile(imgPath, imgData, 0o644); err != nil {
 			return nil, "", err
 		}
-		if err := validateThemeImageFile(imgPath); err != nil {
+		if err := ValidateThemeImageFile(imgPath); err != nil {
 			return nil, "", err
 		}
 	}
@@ -119,7 +119,7 @@ func extractThemeZip(zr *zip.Reader) (*ThemePackManifest, string, error) {
 // scanThemeZipEntries validates the container shape every .reasonix-theme ZIP
 // must satisfy — root-level files only, no directories, no symlinks, no
 // case-insensitive duplicate names, bounded entry sizes — and returns the
-// manifest entry plus the scene images keyed by lowercase name. Import and
+// Manifest entry plus the scene images keyed by lowercase name. Import and
 // plugin theme loading share it so the container contract cannot drift.
 func scanThemeZipEntries(zr *zip.Reader) (manifestEntry *zip.File, imageEntries map[string]*zip.File, err error) {
 	seen := map[string]struct{}{}
@@ -149,7 +149,7 @@ func scanThemeZipEntries(zr *zip.Reader) (manifestEntry *zip.File, imageEntries 
 			return nil, nil, fmt.Errorf("theme package entry %q is too large", name)
 		}
 		if zf.UncompressedSize64 > themePackMaxManifest && strings.EqualFold(name, themePackManifestName) {
-			return nil, nil, fmt.Errorf("theme manifest is too large")
+			return nil, nil, fmt.Errorf("theme Manifest is too large")
 		}
 
 		if strings.EqualFold(name, themePackManifestName) {
@@ -172,8 +172,8 @@ func scanThemeZipEntries(zr *zip.Reader) (manifestEntry *zip.File, imageEntries 
 	return manifestEntry, imageEntries, nil
 }
 
-// themeZipExpectedImages maps the manifest-declared scene images (lowercase
-// name -> manifest name) that the ZIP must carry.
+// themeZipExpectedImages maps the Manifest-declared scene images (lowercase
+// name -> Manifest name) that the ZIP must carry.
 func themeZipExpectedImages(m *ThemePackManifest) map[string]string {
 	expectedImages := map[string]string{}
 	if m.Background != nil && m.Background.Image != "" {
@@ -185,18 +185,18 @@ func themeZipExpectedImages(m *ThemePackManifest) map[string]string {
 	return expectedImages
 }
 
-// checkThemeZipImages verifies the manifest references exactly the images the
+// checkThemeZipImages verifies the Manifest references exactly the images the
 // ZIP carries — no missing, no extras.
 func checkThemeZipImages(m *ThemePackManifest, imageEntries map[string]*zip.File) error {
 	expectedImages := themeZipExpectedImages(m)
 	for key, manifestName := range expectedImages {
 		if imageEntries[key] == nil {
-			return fmt.Errorf("manifest references scene image %q but ZIP has none", manifestName)
+			return fmt.Errorf("Manifest references scene image %q but ZIP has none", manifestName)
 		}
 	}
 	for key := range imageEntries {
 		if _, ok := expectedImages[key]; !ok {
-			return fmt.Errorf("ZIP contains scene image not referenced by manifest")
+			return fmt.Errorf("ZIP contains scene image not referenced by Manifest")
 		}
 	}
 	return nil
@@ -240,22 +240,22 @@ func readZipFileLimited(zf *zip.File, max int64) ([]byte, error) {
 	return data, nil
 }
 
-// exportThemePackZIP writes a validated user theme to a ZIP path.
+// ExportThemePackZIP writes a validated user theme to a ZIP path.
 // Reserved ids (base styles + official themes) are refused: an exported pack
 // could never be re-imported because the id is reserved. Duplicate first.
-func exportThemePackZIP(id, destPath string) error {
+func ExportThemePackZIP(id, destPath string) error {
 	id = strings.TrimSpace(id)
-	if isReservedThemeID(id) {
+	if IsReservedThemeID(id) {
 		return fmt.Errorf("built-in themes cannot be exported; create a copy first")
 	}
-	m, err := loadUserThemeManifest(id)
+	m, err := LoadUserThemeManifest(id)
 	if err != nil {
 		return err
 	}
 	var img []byte
 	var taskImg []byte
 	if m.Background != nil && m.Background.Image != "" {
-		imgPath, err := resolveThemeImageAbs(id, m.Background.Image)
+		imgPath, err := ResolveThemeImageAbs(id, m.Background.Image)
 		if err != nil {
 			return err
 		}
@@ -265,7 +265,7 @@ func exportThemePackZIP(id, destPath string) error {
 		}
 	}
 	if m.TaskBackground != nil && m.TaskBackground.Image != "" {
-		imgPath, err := resolveThemeImageAbs(id, m.TaskBackground.Image)
+		imgPath, err := ResolveThemeImageAbs(id, m.TaskBackground.Image)
 		if err != nil {
 			return err
 		}
@@ -274,11 +274,11 @@ func exportThemePackZIP(id, destPath string) error {
 			return err
 		}
 	}
-	return writeThemeZip(destPath, m, img, taskImg)
+	return WriteThemeZip(destPath, m, img, taskImg)
 }
 
-func findBuiltinManifest(id string) *ThemePackManifest {
-	for _, m := range builtinThemePacks() {
+func FindBuiltinManifest(id string) *ThemePackManifest {
+	for _, m := range BuiltinThemePacks() {
 		if m.ID == id {
 			cp := m
 			return &cp
@@ -287,7 +287,7 @@ func findBuiltinManifest(id string) *ThemePackManifest {
 	return nil
 }
 
-func writeThemeZip(destPath string, m *ThemePackManifest, imageBytes []byte, taskImageBytes ...[]byte) error {
+func WriteThemeZip(destPath string, m *ThemePackManifest, imageBytes []byte, taskImageBytes ...[]byte) error {
 	if err := validateThemePackManifest(m); err != nil {
 		return err
 	}
@@ -369,8 +369,8 @@ func writeThemeZip(destPath string, m *ThemePackManifest, imageBytes []byte, tas
 	return nil
 }
 
-// extractThemeZipBytes is a test helper for in-memory ZIP fixtures.
-func extractThemeZipBytes(data []byte) (*ThemePackManifest, string, error) {
+// ExtractThemeZipBytes is a test helper for in-memory ZIP fixtures.
+func ExtractThemeZipBytes(data []byte) (*ThemePackManifest, string, error) {
 	if int64(len(data)) > themePackMaxZipBytes {
 		return nil, "", fmt.Errorf("theme package exceeds %d bytes", themePackMaxZipBytes)
 	}

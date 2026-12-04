@@ -11,6 +11,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"reasonix/desktop/internal/desktop/theme"
 	"strings"
 	"testing"
 )
@@ -19,7 +20,7 @@ func TestParseThemePackManifestValid(t *testing.T) {
 	raw := []byte(`{
 		"schemaVersion": 1,
 		"id": "my-theme",
-		"name": "My Theme",
+		"name": "My theme",
 		"baseStyle": "graphite",
 		"tokens": {
 			"light": {"bg": "#f4f3ef", "fg": "#111827", "accent": "#2f5fa8"},
@@ -36,12 +37,12 @@ func TestParseThemePackManifestValid(t *testing.T) {
 			"overlayStrength": 0.62
 		}
 	}`)
-	m, err := parseThemePackManifest(raw)
+	m, err := theme.ParseThemePackManifest(raw)
 	if err != nil {
 		t.Fatalf("parse: %v", err)
 	}
 	if m.ID != "my-theme" || m.BaseStyle != "graphite" {
-		t.Fatalf("unexpected manifest: %+v", m)
+		t.Fatalf("unexpected Manifest: %+v", m)
 	}
 	if m.Background == nil || m.Background.SafeArea != "left" {
 		t.Fatalf("background: %+v", m.Background)
@@ -52,22 +53,22 @@ func TestParseThemePackManifestValid(t *testing.T) {
 }
 
 // TestThemePackIDLenPinnedToConstant pins that the theme pack id length limit
-// comes only from themePackMaxIDLen: an id exactly at the constant-derived
+// comes only from theme.ThemePackMaxIDLen: an id exactly at the constant-derived
 // bound is accepted, one past it is rejected, both on the regex and on the
-// manifest validation path. Changing the constant must change the enforced
+// Manifest validation path. Changing the constant must change the enforced
 // limit; this test needs no edit when that happens.
 func TestThemePackIDLenPinnedToConstant(t *testing.T) {
-	atLimit := strings.Repeat("a", themePackMaxIDLen)
-	if !themePackIDRe.MatchString(atLimit) {
-		t.Fatalf("id of exactly themePackMaxIDLen=%d chars must be accepted", themePackMaxIDLen)
+	atLimit := strings.Repeat("a", theme.ThemePackMaxIDLen)
+	if !theme.ThemePackIDRe.MatchString(atLimit) {
+		t.Fatalf("id of exactly theme.ThemePackMaxIDLen=%d chars must be accepted", theme.ThemePackMaxIDLen)
 	}
-	overLimit := strings.Repeat("a", themePackMaxIDLen+1)
-	if themePackIDRe.MatchString(overLimit) {
-		t.Fatalf("id longer than themePackMaxIDLen=%d chars must be rejected", themePackMaxIDLen)
+	overLimit := strings.Repeat("a", theme.ThemePackMaxIDLen+1)
+	if theme.ThemePackIDRe.MatchString(overLimit) {
+		t.Fatalf("id longer than theme.ThemePackMaxIDLen=%d chars must be rejected", theme.ThemePackMaxIDLen)
 	}
 	raw := `{"schemaVersion":1,"id":"` + overLimit + `","name":"A","baseStyle":"graphite"}`
-	if _, err := parseThemePackManifest([]byte(raw)); err == nil {
-		t.Fatal("manifest validation must reject id over themePackMaxIDLen")
+	if _, err := theme.ParseThemePackManifest([]byte(raw)); err == nil {
+		t.Fatal("Manifest validation must reject id over theme.ThemePackMaxIDLen")
 	}
 }
 
@@ -90,7 +91,7 @@ func TestParseThemePackManifestRejects(t *testing.T) {
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
-			if _, err := parseThemePackManifest([]byte(tc.raw)); err == nil {
+			if _, err := theme.ParseThemePackManifest([]byte(tc.raw)); err == nil {
 				t.Fatal("expected error")
 			}
 		})
@@ -103,38 +104,38 @@ func TestThemePackV2IndependentSceneImagesRoundTrip(t *testing.T) {
 	assets := t.TempDir()
 	homeImage := writeTestPNG(t, filepath.Join(assets, "home.png"), 32, 24)
 	taskImage := writeTestPNG(t, filepath.Join(assets, "task.png"), 40, 30)
-	m := &ThemePackManifest{
+	m := &theme.ThemePackManifest{
 		SchemaVersion: 2,
 		ID:            "two-scenes",
 		Name:          "Two Scenes",
 		BaseStyle:     "nocturne",
-		Recipes:       defaultThemePackRecipes(),
-		Background: &ThemePackBackground{
+		Recipes:       theme.DefaultThemePackRecipes(),
+		Background: &theme.ThemePackBackground{
 			Image: "background.png", FocusX: 0.25, FocusY: 0.4, SafeArea: "left",
 			HomeOpacity: 0.9, TaskOpacity: 0.2, OverlayStrength: 0.5,
 		},
-		TaskBackground: &ThemePackSceneBackground{
+		TaskBackground: &theme.ThemePackSceneBackground{
 			Image: "background-task.png", FocusX: 0.75, FocusY: 0.6, SafeArea: "right",
 			Opacity: 0.35, OverlayStrength: 0.7,
 		},
 	}
-	staging, err := writeThemeStaging(m, homeImage, nil, themeStagingImage{path: taskImage})
+	staging, err := theme.WriteThemeStaging(m, homeImage, nil, theme.ThemeStagingImage{Path: taskImage})
 	if err != nil {
 		t.Fatal(err)
 	}
 	defer os.RemoveAll(staging)
-	if err := publishThemeDir(m.ID, staging, false); err != nil {
+	if err := theme.PublishThemeDir(m.ID, staging, false); err != nil {
 		t.Fatal(err)
 	}
 
 	exportPath := filepath.Join(t.TempDir(), "two-scenes.reasonix-theme")
-	if err := exportThemePackZIP(m.ID, exportPath); err != nil {
+	if err := theme.ExportThemePackZIP(m.ID, exportPath); err != nil {
 		t.Fatal(err)
 	}
-	if err := deleteUserTheme(m.ID); err != nil {
+	if err := theme.DeleteUserTheme(m.ID); err != nil {
 		t.Fatal(err)
 	}
-	imported, importedStage, err := importThemePackZIP(exportPath)
+	imported, importedStage, err := theme.ImportThemePackZIP(exportPath)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -151,18 +152,18 @@ func TestThemePackV2IndependentSceneImagesRoundTrip(t *testing.T) {
 }
 
 func TestThemeTokenAndRecipeCSSVars(t *testing.T) {
-	vars := themePackCSSVars(map[string]string{"fg": "#ffffff", "bg": "#000000", "accent": "#ff0000"})
+	vars := theme.ThemePackCSSVars(map[string]string{"fg": "#ffffff", "bg": "#000000", "accent": "#ff0000"})
 	if vars["--fg"] != "#ffffff" || vars["--text"] != "#ffffff" {
 		t.Fatalf("fg aliases: %+v", vars)
 	}
-	r := recipeCSSVars(ThemePackRecipes{Density: "compact", Corners: "square"})
+	r := theme.RecipeCSSVars(theme.ThemePackRecipes{Density: "compact", Corners: "square"})
 	if r["--r"] != "2px" || r["--theme-row-h"] != "28px" {
 		t.Fatalf("recipe vars: %+v", r)
 	}
 }
 
 func TestOpacityClamped(t *testing.T) {
-	bg, err := normalizeThemeBackground(&ThemePackBackground{
+	bg, err := theme.NormalizeThemeBackground(&theme.ThemePackBackground{
 		Image: "bg.png", FocusX: 2, FocusY: -1, SafeArea: "left",
 		HomeOpacity: 1.5, TaskOpacity: 0.9, OverlayStrength: 2,
 	})
@@ -182,7 +183,7 @@ func TestOpacityClamped(t *testing.T) {
 		t.Fatalf("opacity clamp: home=%v overlay=%v", bg.HomeOpacity, bg.OverlayStrength)
 	}
 	// Task scene background defaults
-	sbg, err := normalizeThemeSceneBackground(&ThemePackSceneBackground{
+	sbg, err := theme.NormalizeThemeSceneBackground(&theme.ThemePackSceneBackground{
 		Image: "task.png", Opacity: 1.5, OverlayStrength: 3,
 	})
 	if err != nil {
@@ -197,8 +198,8 @@ func TestOpacityClamped(t *testing.T) {
 
 	// Explicit zero is a valid value and must not be confused with an omitted
 	// field, which preserves the legacy defaults above.
-	bg, err = normalizeThemeBackground(&ThemePackBackground{
-		Image: "bg.png", SafeArea: "center", PaneOpacity: themePackFloat64(0),
+	bg, err = theme.NormalizeThemeBackground(&theme.ThemePackBackground{
+		Image: "bg.png", SafeArea: "center", PaneOpacity: theme.ThemePackFloat64(0),
 	})
 	if err != nil {
 		t.Fatal(err)
@@ -206,8 +207,8 @@ func TestOpacityClamped(t *testing.T) {
 	if bg.PaneOpacity == nil || *bg.PaneOpacity != 0 {
 		t.Fatalf("explicit zero pane opacity changed: %v", bg.PaneOpacity)
 	}
-	sbg, err = normalizeThemeSceneBackground(&ThemePackSceneBackground{
-		Image: "task.png", SafeArea: "center", PaneOpacity: themePackFloat64(0),
+	sbg, err = theme.NormalizeThemeSceneBackground(&theme.ThemePackSceneBackground{
+		Image: "task.png", SafeArea: "center", PaneOpacity: theme.ThemePackFloat64(0),
 	})
 	if err != nil {
 		t.Fatal(err)
@@ -226,7 +227,7 @@ func TestPaneOpacityExplicitZeroJSONRoundTrip(t *testing.T) {
 		"background": {"image": "home.webp", "safeArea": "center", "paneOpacity": 0},
 		"taskBackground": {"image": "task.webp", "safeArea": "center", "paneOpacity": 0}
 	}`)
-	m, err := parseThemePackManifest(raw)
+	m, err := theme.ParseThemePackManifest(raw)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -250,49 +251,49 @@ func TestImportExportRoundTrip(t *testing.T) {
 	t.Setenv("REASONIX_HOME", home)
 
 	img := writeTestPNG(t, filepath.Join(t.TempDir(), "background.png"), 32, 24)
-	m := &ThemePackManifest{
+	m := &theme.ThemePackManifest{
 		SchemaVersion: 1,
 		ID:            "round-trip",
 		Name:          "Round Trip",
 		BaseStyle:     "aurora",
-		Tokens: ThemePackTokens{
+		Tokens: theme.ThemePackTokens{
 			Dark: map[string]string{"accent": "#11aabb"},
 		},
-		Recipes: defaultThemePackRecipes(),
-		Background: &ThemePackBackground{
+		Recipes: theme.DefaultThemePackRecipes(),
+		Background: &theme.ThemePackBackground{
 			Image: "background.png", FocusX: 0.3, FocusY: 0.7, SafeArea: "right",
 			HomeOpacity: 1, TaskOpacity: 0.2, OverlayStrength: 0.5,
 		},
 	}
-	staging, err := writeThemeStaging(m, img, nil)
+	staging, err := theme.WriteThemeStaging(m, img, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
 	defer os.RemoveAll(staging)
-	if err := publishThemeDir(m.ID, staging, false); err != nil {
+	if err := theme.PublishThemeDir(m.ID, staging, false); err != nil {
 		t.Fatal(err)
 	}
 
 	exportPath := filepath.Join(t.TempDir(), "out.reasonix-theme")
-	if err := exportThemePackZIP(m.ID, exportPath); err != nil {
+	if err := theme.ExportThemePackZIP(m.ID, exportPath); err != nil {
 		t.Fatal(err)
 	}
 	// Delete and re-import.
-	if err := deleteUserTheme(m.ID); err != nil {
+	if err := theme.DeleteUserTheme(m.ID); err != nil {
 		t.Fatal(err)
 	}
-	im, stage2, err := importThemePackZIP(exportPath)
+	im, stage2, err := theme.ImportThemePackZIP(exportPath)
 	if err != nil {
 		t.Fatal(err)
 	}
 	defer os.RemoveAll(stage2)
 	if im.ID != "round-trip" || im.Background == nil || im.Background.SafeArea != "right" {
-		t.Fatalf("import manifest: %+v", im)
+		t.Fatalf("import Manifest: %+v", im)
 	}
-	if err := publishThemeDir(im.ID, stage2, false); err != nil {
+	if err := theme.PublishThemeDir(im.ID, stage2, false); err != nil {
 		t.Fatal(err)
 	}
-	if !userThemeExists("round-trip") {
+	if !theme.UserThemeExists("round-trip") {
 		t.Fatal("expected theme after re-import")
 	}
 }
@@ -304,7 +305,7 @@ func TestImportRejectsZipSlipAndSymlinkAndDuplicate(t *testing.T) {
 	w, _ := zw.Create("../../evil.json")
 	_, _ = w.Write([]byte(`{}`))
 	_ = zw.Close()
-	if _, _, err := extractThemeZipBytes(buf.Bytes()); err == nil {
+	if _, _, err := theme.ExtractThemeZipBytes(buf.Bytes()); err == nil {
 		t.Fatal("expected zip-slip rejection")
 	}
 
@@ -313,10 +314,10 @@ func TestImportRejectsZipSlipAndSymlinkAndDuplicate(t *testing.T) {
 	zw = zip.NewWriter(&buf)
 	w, _ = zw.Create("theme.json")
 	_, _ = w.Write([]byte(`{"schemaVersion":1,"id":"a","name":"A","baseStyle":"graphite"}`))
-	w2, _ := zw.Create("Theme.json")
+	w2, _ := zw.Create("theme.json")
 	_, _ = w2.Write([]byte(`{"schemaVersion":1,"id":"a","name":"A","baseStyle":"graphite"}`))
 	_ = zw.Close()
-	if _, _, err := extractThemeZipBytes(buf.Bytes()); err == nil {
+	if _, _, err := theme.ExtractThemeZipBytes(buf.Bytes()); err == nil {
 		t.Fatal("expected duplicate rejection")
 	}
 }
@@ -329,7 +330,7 @@ func TestImportRejectsOversizedAndDisallowedFiles(t *testing.T) {
 	w2, _ := zw.Create("hack.js")
 	_, _ = w2.Write([]byte(`alert(1)`))
 	_ = zw.Close()
-	if _, _, err := extractThemeZipBytes(buf.Bytes()); err == nil {
+	if _, _, err := theme.ExtractThemeZipBytes(buf.Bytes()); err == nil {
 		t.Fatal("expected disallowed file rejection")
 	}
 }
@@ -339,16 +340,16 @@ func TestDeleteActiveThemeFallsBack(t *testing.T) {
 	t.Setenv("REASONIX_HOME", home)
 	app := NewApp()
 
-	m := &ThemePackManifest{
+	m := &theme.ThemePackManifest{
 		SchemaVersion: 1, ID: "deleteme", Name: "Delete Me", BaseStyle: "slate",
-		Recipes: defaultThemePackRecipes(),
+		Recipes: theme.DefaultThemePackRecipes(),
 	}
-	staging, err := writeThemeStaging(m, "", nil)
+	staging, err := theme.WriteThemeStaging(m, "", nil)
 	if err != nil {
 		t.Fatal(err)
 	}
 	defer os.RemoveAll(staging)
-	if err := publishThemeDir(m.ID, staging, false); err != nil {
+	if err := theme.PublishThemeDir(m.ID, staging, false); err != nil {
 		t.Fatal(err)
 	}
 	if err := app.ActivateThemePack("deleteme"); err != nil {
@@ -377,17 +378,17 @@ func TestBuiltinCannotDeleteOrOverwrite(t *testing.T) {
 	if err := app.DeleteThemePack("graphite"); err == nil {
 		t.Fatal("expected delete builtin error")
 	}
-	m := &ThemePackManifest{
+	m := &theme.ThemePackManifest{
 		SchemaVersion: 1, ID: "graphite", Name: "Hijack", BaseStyle: "graphite",
-		Recipes: defaultThemePackRecipes(),
+		Recipes: theme.DefaultThemePackRecipes(),
 	}
-	staging, err := writeThemeStaging(m, "", nil)
+	staging, err := theme.WriteThemeStaging(m, "", nil)
 	if err != nil {
 		t.Fatalf("stage builtin theme: %v", err)
 	}
 	if staging != "" {
 		defer os.RemoveAll(staging)
-		if err := publishThemeDir("graphite", staging, true); err == nil {
+		if err := theme.PublishThemeDir("graphite", staging, true); err == nil {
 			t.Fatal("expected publish builtin rejection")
 		}
 	}
@@ -405,29 +406,29 @@ func TestThemeAssetRouteValidatesAndRejectsEscape(t *testing.T) {
 	app := NewApp()
 
 	img := writeTestPNG(t, filepath.Join(t.TempDir(), "background.png"), 16, 16)
-	m := &ThemePackManifest{
+	m := &theme.ThemePackManifest{
 		SchemaVersion: 1, ID: "asset-theme", Name: "Asset", BaseStyle: "carbon",
-		Recipes: defaultThemePackRecipes(),
-		Background: &ThemePackBackground{
+		Recipes: theme.DefaultThemePackRecipes(),
+		Background: &theme.ThemePackBackground{
 			Image: "background.png", FocusX: 0.5, FocusY: 0.5, SafeArea: "center",
 			HomeOpacity: 1, TaskOpacity: 0.28, OverlayStrength: 0.5,
 		},
 	}
-	staging, err := writeThemeStaging(m, img, nil)
+	staging, err := theme.WriteThemeStaging(m, img, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
 	defer os.RemoveAll(staging)
-	if err := publishThemeDir(m.ID, staging, false); err != nil {
+	if err := theme.PublishThemeDir(m.ID, staging, false); err != nil {
 		t.Fatal(err)
 	}
 
-	url := themeBackgroundURL("asset-theme", "background.png")
-	if url == "" || !strings.HasPrefix(url, themeAssetURLPrefix) {
+	url := theme.ThemeBackgroundURL("asset-theme", "background.png")
+	if url == "" || !strings.HasPrefix(url, theme.ThemeAssetURLPrefix) {
 		t.Fatalf("bad url %q", url)
 	}
 
-	mw := app.themeAssetMiddleware()
+	mw := app.ThemeAssetMiddleware()
 	handler := mw(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.WriteHeader(http.StatusTeapot)
 	}))
@@ -453,7 +454,7 @@ func TestThemeAssetRouteValidatesAndRejectsEscape(t *testing.T) {
 
 	// Wrong digest
 	rec = httptest.NewRecorder()
-	req = httptest.NewRequest(http.MethodGet, themeAssetURLPrefix+"asset-theme/deadbeef/background.png", nil)
+	req = httptest.NewRequest(http.MethodGet, theme.ThemeAssetURLPrefix+"asset-theme/deadbeef/background.png", nil)
 	handler.ServeHTTP(rec, req)
 	if rec.Code != http.StatusNotFound {
 		t.Fatalf("wrong digest status %d", rec.Code)
@@ -461,7 +462,7 @@ func TestThemeAssetRouteValidatesAndRejectsEscape(t *testing.T) {
 
 	// Path escape style filename
 	rec = httptest.NewRecorder()
-	req = httptest.NewRequest(http.MethodGet, themeAssetURLPrefix+"asset-theme/x/../background.png", nil)
+	req = httptest.NewRequest(http.MethodGet, theme.ThemeAssetURLPrefix+"asset-theme/x/../background.png", nil)
 	handler.ServeHTTP(rec, req)
 	if rec.Code != http.StatusNotFound {
 		t.Fatalf("escape status %d", rec.Code)
@@ -480,25 +481,25 @@ func TestSameIDImportRequiresReplace(t *testing.T) {
 	home := t.TempDir()
 	t.Setenv("REASONIX_HOME", home)
 	app := NewApp()
-	t.Cleanup(clearPendingThemeImport)
+	t.Cleanup(theme.ClearPendingThemeImport)
 
-	m := &ThemePackManifest{
+	m := &theme.ThemePackManifest{
 		SchemaVersion: 1, ID: "same-id", Name: "V1", BaseStyle: "amber",
-		Recipes: defaultThemePackRecipes(),
+		Recipes: theme.DefaultThemePackRecipes(),
 	}
-	staging, err := writeThemeStaging(m, "", nil)
+	staging, err := theme.WriteThemeStaging(m, "", nil)
 	if err != nil {
 		t.Fatal(err)
 	}
 	defer os.RemoveAll(staging)
-	if err := publishThemeDir(m.ID, staging, false); err != nil {
+	if err := theme.PublishThemeDir(m.ID, staging, false); err != nil {
 		t.Fatal(err)
 	}
 
 	// Build a second zip with same id.
 	exportPath := filepath.Join(t.TempDir(), "v2.reasonix-theme")
 	m.Name = "V2"
-	if err := writeThemeZip(exportPath, m, nil); err != nil {
+	if err := theme.WriteThemeZip(exportPath, m, nil); err != nil {
 		t.Fatal(err)
 	}
 	// First import stages and asks for replace — no error, no second file pick needed.
@@ -529,7 +530,7 @@ func TestSaveThemePackRejectsSameIDWithoutReplace(t *testing.T) {
 
 	first, err := app.SaveThemePack(ThemeSaveInput{
 		ID: "my-theme", Name: "First", BaseStyle: "graphite",
-		Recipes: defaultThemePackRecipes(),
+		Recipes: theme.DefaultThemePackRecipes(),
 	})
 	if err != nil {
 		t.Fatal(err)
@@ -540,7 +541,7 @@ func TestSaveThemePackRejectsSameIDWithoutReplace(t *testing.T) {
 	// Default create path must not silently overwrite.
 	if _, err := app.SaveThemePack(ThemeSaveInput{
 		ID: "my-theme", Name: "Second", BaseStyle: "aurora",
-		Recipes: defaultThemePackRecipes(),
+		Recipes: theme.DefaultThemePackRecipes(),
 		Replace: false,
 	}); err == nil {
 		t.Fatal("expected already-exists error without Replace")
@@ -548,7 +549,7 @@ func TestSaveThemePackRejectsSameIDWithoutReplace(t *testing.T) {
 	// Explicit replace overwrites.
 	second, err := app.SaveThemePack(ThemeSaveInput{
 		ID: "my-theme", Name: "Second", BaseStyle: "aurora",
-		Recipes: defaultThemePackRecipes(),
+		Recipes: theme.DefaultThemePackRecipes(),
 		Replace: true,
 	})
 	if err != nil {
@@ -565,7 +566,7 @@ func TestCorruptActiveThemeFallsBack(t *testing.T) {
 	app := NewApp()
 
 	// Point state at a missing theme.
-	if err := saveThemeDesktopState(ThemeDesktopState{SchemaVersion: 1, ActiveThemeID: "missing-theme"}); err != nil {
+	if err := theme.SaveThemeDesktopState(ThemeDesktopState{SchemaVersion: 1, ActiveThemeID: "missing-theme"}); err != nil {
 		t.Fatal(err)
 	}
 	active, err := app.GetActiveThemePack()
@@ -575,7 +576,7 @@ func TestCorruptActiveThemeFallsBack(t *testing.T) {
 	if active.Pack != nil || active.ActiveThemeID != "" {
 		t.Fatalf("expected empty active after corrupt, got %+v", active)
 	}
-	st := loadThemeDesktopState()
+	st := theme.LoadThemeDesktopState()
 	if st.ActiveThemeID != "" {
 		t.Fatalf("state not cleared: %q", st.ActiveThemeID)
 	}
@@ -585,20 +586,20 @@ func TestCorruptActiveThemeFallsBack(t *testing.T) {
 // wiped — the pointer is the only record of the user's choice. Contract:
 // preserve it on disk and surface a visible error instead.
 func TestCorruptActiveThemePackPreservesPointer(t *testing.T) {
-	// Theme state and user themes resolve through MemoryUserDir, which follows
+	// theme state and user themes resolve through MemoryUserDir, which follows
 	// REASONIX_STATE_HOME (pinned package-wide by TestMain), NOT REASONIX_HOME —
 	// isolate that or the corrupt fixture poisons the shared scratch dir.
 	t.Setenv("REASONIX_STATE_HOME", t.TempDir())
 	app := NewApp()
 
 	id := "corruptpack"
-	if err := os.MkdirAll(filepath.Join(themesRootDir(), id), 0o755); err != nil {
+	if err := os.MkdirAll(filepath.Join(theme.ThemesRootDir(), id), 0o755); err != nil {
 		t.Fatal(err)
 	}
-	if err := os.WriteFile(themeManifestPath(id), []byte("{not json"), 0o644); err != nil {
+	if err := os.WriteFile(theme.ThemeManifestPath(id), []byte("{not json"), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	if err := saveThemeDesktopState(ThemeDesktopState{SchemaVersion: 1, ActiveThemeID: id}); err != nil {
+	if err := theme.SaveThemeDesktopState(ThemeDesktopState{SchemaVersion: 1, ActiveThemeID: id}); err != nil {
 		t.Fatal(err)
 	}
 	active, err := app.GetActiveThemePack()
@@ -608,7 +609,7 @@ func TestCorruptActiveThemePackPreservesPointer(t *testing.T) {
 	if active.Pack != nil {
 		t.Fatalf("expected nil pack, got %+v", active.Pack)
 	}
-	if st := loadThemeDesktopState(); st.ActiveThemeID != id {
+	if st := theme.LoadThemeDesktopState(); st.ActiveThemeID != id {
 		t.Fatalf("pointer must be preserved on disk, got %q", st.ActiveThemeID)
 	}
 }
@@ -637,41 +638,41 @@ func TestListThemePacksIncludesBuiltins(t *testing.T) {
 
 func TestValidateThemeImagePNG(t *testing.T) {
 	path := writeTestPNG(t, filepath.Join(t.TempDir(), "background.png"), 8, 8)
-	if err := validateThemeImageFile(path); err != nil {
+	if err := theme.ValidateThemeImageFile(path); err != nil {
 		t.Fatal(err)
 	}
 	// Oversized edge
-	big := writeTestPNG(t, filepath.Join(t.TempDir(), "big.png"), themePackMaxImageEdge+1, 2)
-	if err := validateThemeImageFile(big); err == nil {
+	big := writeTestPNG(t, filepath.Join(t.TempDir(), "big.png"), theme.ThemePackMaxImageEdge+1, 2)
+	if err := theme.ValidateThemeImageFile(big); err == nil {
 		t.Fatal("expected dimension rejection")
 	}
 }
 
 func TestContrastWarningLowContrast(t *testing.T) {
-	m := &ThemePackManifest{
+	m := &theme.ThemePackManifest{
 		SchemaVersion: 1, ID: "c", Name: "C", BaseStyle: "graphite",
-		Tokens: ThemePackTokens{
+		Tokens: theme.ThemePackTokens{
 			Light: map[string]string{"fg": "#eeeeee", "bg": "#ffffff"},
 		},
-		Recipes: defaultThemePackRecipes(),
+		Recipes: theme.DefaultThemePackRecipes(),
 	}
-	warns := computeContrastWarnings(m)
+	warns := theme.ComputeContrastWarnings(m)
 	if len(warns) == 0 {
 		t.Fatal("expected contrast warning")
 	}
 }
 
 func TestManifestJSONRoundTrip(t *testing.T) {
-	m := ThemePackManifest{
+	m := theme.ThemePackManifest{
 		SchemaVersion: 1, ID: "json-rt", Name: "JSON", BaseStyle: "nocturne",
-		Tokens:  ThemePackTokens{Dark: map[string]string{"panel": "#121212ff"}},
-		Recipes: ThemePackRecipes{Density: "compact", Corners: "round"},
+		Tokens:  theme.ThemePackTokens{Dark: map[string]string{"panel": "#121212ff"}},
+		Recipes: theme.ThemePackRecipes{Density: "compact", Corners: "round"},
 	}
 	raw, err := json.Marshal(m)
 	if err != nil {
 		t.Fatal(err)
 	}
-	parsed, err := parseThemePackManifest(raw)
+	parsed, err := theme.ParseThemePackManifest(raw)
 	if err != nil {
 		t.Fatal(err)
 	}

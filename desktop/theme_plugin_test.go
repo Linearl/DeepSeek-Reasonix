@@ -11,6 +11,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"reasonix/desktop/internal/desktop/theme"
 	"strings"
 	"testing"
 
@@ -23,22 +24,22 @@ import (
 // removal + restore on reinstall, read-only guards, and legacy state files.
 
 type pluginThemeFixture struct {
-	fileName  string             // ZIP file name under themes/
-	manifest  *ThemePackManifest // nil → garbage bytes (invalid pack)
-	withImage bool               // embed a small PNG scene image
+	fileName  string                   // ZIP file name under themes/
+	Manifest  *theme.ThemePackManifest // nil → garbage bytes (invalid pack)
+	withImage bool                     // embed a small PNG scene image
 }
 
-func testPluginThemeManifest(id, name string) *ThemePackManifest {
-	return &ThemePackManifest{
-		SchemaVersion: themePackSchemaVersion,
+func testPluginThemeManifest(id, name string) *theme.ThemePackManifest {
+	return &theme.ThemePackManifest{
+		SchemaVersion: theme.ThemePackSchemaVersion,
 		ID:            id,
 		Name:          name,
 		Author:        "Fixture",
 		BaseStyle:     "graphite",
-		Tokens: ThemePackTokens{
+		Tokens: theme.ThemePackTokens{
 			Dark: map[string]string{"accent": "#ff6a3d"},
 		},
-		Recipes: defaultThemePackRecipes(),
+		Recipes: theme.DefaultThemePackRecipes(),
 	}
 }
 
@@ -69,23 +70,23 @@ func installPluginThemeFixture(t *testing.T, home, pluginName string, enabled bo
 	}
 	for _, fx := range themes {
 		dest := filepath.Join(themesDir, fx.fileName)
-		if fx.manifest == nil {
+		if fx.Manifest == nil {
 			if err := os.WriteFile(dest, []byte("this is not a zip"), 0o644); err != nil {
 				t.Fatal(err)
 			}
 			continue
 		}
-		m := *fx.manifest
+		m := *fx.Manifest
 		var img []byte
 		if fx.withImage {
 			img = testPNGBytes(t)
 			if m.Background == nil {
-				bg := defaultThemePackBackground()
+				bg := theme.DefaultThemePackBackground()
 				m.Background = &bg
 			}
 			m.Background.Image = "background.png"
 		}
-		if err := writeThemeZip(dest, &m, img); err != nil {
+		if err := theme.WriteThemeZip(dest, &m, img); err != nil {
 			t.Fatalf("write fixture theme %s: %v", fx.fileName, err)
 		}
 	}
@@ -119,7 +120,7 @@ func findThemePackView(list []ThemePackView, id string) *ThemePackView {
 
 func readThemeStateRaw(t *testing.T) string {
 	t.Helper()
-	raw, err := os.ReadFile(themeStatePath())
+	raw, err := os.ReadFile(theme.ThemeStatePath())
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -139,24 +140,24 @@ func TestParsePluginThemeID(t *testing.T) {
 		{"plugin:themery", false, "", ""},
 		{"plugin:themery:", false, "", ""},
 		{"plugin::neon-dusk", false, "", ""},
-		{"plugin:themery:Neon", false, "", ""}, // themePackIDRe still governs the inner id
+		{"plugin:themery:Neon", false, "", ""}, // theme.ThemePackIDRe still governs the inner id
 		{"neon-dusk", false, "", ""},
 		{"official-rose-dawn", false, "", ""},
 		{"", false, "", ""},
 	}
 	for _, tc := range cases {
-		pluginName, themeID, ok := parsePluginThemeID(tc.id)
+		pluginName, themeID, ok := theme.ParsePluginThemeID(tc.id)
 		if ok != tc.ok || pluginName != tc.pluginName || themeID != tc.themeID {
-			t.Fatalf("parsePluginThemeID(%q) = %q, %q, %v; want %q, %q, %v",
+			t.Fatalf("theme.ParsePluginThemeID(%q) = %q, %q, %v; want %q, %q, %v",
 				tc.id, pluginName, themeID, ok, tc.pluginName, tc.themeID, tc.ok)
 		}
 	}
-	// isPluginThemeID is prefix-only on purpose (fallback contract seam).
-	if !isPluginThemeID("plugin:garbage::") {
-		t.Fatal("isPluginThemeID must be prefix-only")
+	// theme.IsPluginThemeID is prefix-only on purpose (fallback contract seam).
+	if !theme.IsPluginThemeID("plugin:garbage::") {
+		t.Fatal("theme.IsPluginThemeID must be prefix-only")
 	}
-	if isPluginThemeID("neon-dusk") || isPluginThemeID("") {
-		t.Fatal("isPluginThemeID false positive")
+	if theme.IsPluginThemeID("neon-dusk") || theme.IsPluginThemeID("") {
+		t.Fatal("theme.IsPluginThemeID false positive")
 	}
 }
 
@@ -164,7 +165,7 @@ func TestPluginThemeDiscoveryAndList(t *testing.T) {
 	home := t.TempDir()
 	t.Setenv("REASONIX_HOME", home)
 	pluginRoot := installPluginThemeFixture(t, home, "themery", true, []pluginThemeFixture{
-		{fileName: "neon.reasonix-theme", manifest: testPluginThemeManifest("neon-dusk", "Neon Dusk"), withImage: true},
+		{fileName: "neon.reasonix-theme", Manifest: testPluginThemeManifest("neon-dusk", "Neon Dusk"), withImage: true},
 	})
 	app := NewApp()
 
@@ -176,7 +177,7 @@ func TestPluginThemeDiscoveryAndList(t *testing.T) {
 	if view == nil {
 		t.Fatalf("plugin theme not listed: %+v", list)
 	}
-	if view.Kind != themeKindPlugin {
+	if view.Kind != theme.ThemeKindPlugin {
 		t.Fatalf("kind = %q, want plugin", view.Kind)
 	}
 	if view.PluginName != "themery" {
@@ -191,7 +192,7 @@ func TestPluginThemeDiscoveryAndList(t *testing.T) {
 	if !view.HasBackground || view.BackgroundURL == "" {
 		t.Fatalf("plugin theme must expose its background: %+v", view)
 	}
-	if !strings.HasPrefix(view.BackgroundURL, themeAssetURLPrefix+"plugin:themery:neon-dusk/") {
+	if !strings.HasPrefix(view.BackgroundURL, theme.ThemeAssetURLPrefix+"plugin:themery:neon-dusk/") {
 		t.Fatalf("background URL not content-addressed under the plugin id: %q", view.BackgroundURL)
 	}
 	// Plugin themes come after base/official/user.
@@ -200,7 +201,7 @@ func TestPluginThemeDiscoveryAndList(t *testing.T) {
 	}
 	// Nothing is copied into the user theme library (the library dir is shared
 	// across this test package, so assert on the plugin theme's own id).
-	if userThemeExists("neon-dusk") {
+	if theme.UserThemeExists("neon-dusk") {
 		t.Fatal("plugin themes must never be copied into the user library")
 	}
 	// The pack stays inside the plugin root.
@@ -213,8 +214,8 @@ func TestPluginThemeInvalidSkippedWithWarning(t *testing.T) {
 	home := t.TempDir()
 	t.Setenv("REASONIX_HOME", home)
 	installPluginThemeFixture(t, home, "themery", true, []pluginThemeFixture{
-		{fileName: "neon.reasonix-theme", manifest: testPluginThemeManifest("neon-dusk", "Neon Dusk")},
-		{fileName: "broken.reasonix-theme", manifest: nil}, // invalid ZIP
+		{fileName: "neon.reasonix-theme", Manifest: testPluginThemeManifest("neon-dusk", "Neon Dusk")},
+		{fileName: "broken.reasonix-theme", Manifest: nil}, // invalid ZIP
 	})
 	app := NewApp()
 
@@ -252,7 +253,7 @@ func TestPluginThemeDisabledNotListed(t *testing.T) {
 	home := t.TempDir()
 	t.Setenv("REASONIX_HOME", home)
 	installPluginThemeFixture(t, home, "themery", false, []pluginThemeFixture{
-		{fileName: "neon.reasonix-theme", manifest: testPluginThemeManifest("neon-dusk", "Neon Dusk")},
+		{fileName: "neon.reasonix-theme", Manifest: testPluginThemeManifest("neon-dusk", "Neon Dusk")},
 	})
 	app := NewApp()
 
@@ -272,7 +273,7 @@ func TestPluginThemeActivatePersistFallbackRestore(t *testing.T) {
 	home := t.TempDir()
 	t.Setenv("REASONIX_HOME", home)
 	themes := []pluginThemeFixture{
-		{fileName: "neon.reasonix-theme", manifest: testPluginThemeManifest("neon-dusk", "Neon Dusk")},
+		{fileName: "neon.reasonix-theme", Manifest: testPluginThemeManifest("neon-dusk", "Neon Dusk")},
 	}
 	installPluginThemeFixture(t, home, "themery", true, themes)
 	app := NewApp()
@@ -285,7 +286,7 @@ func TestPluginThemeActivatePersistFallbackRestore(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if active.ActiveThemeID != activeID || active.Pack == nil || active.Pack.Kind != themeKindPlugin {
+	if active.ActiveThemeID != activeID || active.Pack == nil || active.Pack.Kind != theme.ThemeKindPlugin {
 		t.Fatalf("active = %+v", active)
 	}
 	if !strings.Contains(readThemeStateRaw(t), activeID) {
@@ -330,7 +331,7 @@ func TestPluginThemeActivatePersistFallbackRestore(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if active3.ActiveThemeID != activeID || active3.Pack == nil || active3.Pack.Kind != themeKindPlugin {
+	if active3.ActiveThemeID != activeID || active3.Pack == nil || active3.Pack.Kind != theme.ThemeKindPlugin {
 		t.Fatalf("reinstall must restore the plugin theme: %+v", active3)
 	}
 
@@ -355,7 +356,7 @@ func TestPluginThemeReadOnlyGuards(t *testing.T) {
 	home := t.TempDir()
 	t.Setenv("REASONIX_HOME", home)
 	pluginRoot := installPluginThemeFixture(t, home, "themery", true, []pluginThemeFixture{
-		{fileName: "neon.reasonix-theme", manifest: testPluginThemeManifest("neon-dusk", "Neon Dusk")},
+		{fileName: "neon.reasonix-theme", Manifest: testPluginThemeManifest("neon-dusk", "Neon Dusk")},
 	})
 	app := NewApp()
 
@@ -376,7 +377,7 @@ func TestPluginThemeReadOnlyGuards(t *testing.T) {
 	if _, err := os.Stat(filepath.Join(pluginRoot, "themes", "neon.reasonix-theme")); err != nil {
 		t.Fatal(err)
 	}
-	if userThemeExists("neon-dusk") || userThemeExists("neon-copy") {
+	if theme.UserThemeExists("neon-dusk") || theme.UserThemeExists("neon-copy") {
 		t.Fatal("read-only guards must not write into the user theme library")
 	}
 }
@@ -387,15 +388,15 @@ func TestLegacyStateWithPluginIDPreserved(t *testing.T) {
 
 	// State written by a build that already knew plugin themes; no plugin is
 	// installed here. New code must read it, fall back, and preserve it.
-	if err := os.MkdirAll(filepath.Dir(themeStatePath()), 0o755); err != nil {
+	if err := os.MkdirAll(filepath.Dir(theme.ThemeStatePath()), 0o755); err != nil {
 		t.Fatal(err)
 	}
 	raw := []byte(`{"schemaVersion":2,"activeThemeId":"plugin:ghost:pastel"}`)
-	if err := os.WriteFile(themeStatePath(), raw, 0o644); err != nil {
+	if err := os.WriteFile(theme.ThemeStatePath(), raw, 0o644); err != nil {
 		t.Fatal(err)
 	}
 
-	st := loadThemeDesktopState()
+	st := theme.LoadThemeDesktopState()
 	if st.ActiveThemeID != "plugin:ghost:pastel" {
 		t.Fatalf("legacy plugin pointer must decode: %+v", st)
 	}
@@ -407,7 +408,7 @@ func TestLegacyStateWithPluginIDPreserved(t *testing.T) {
 	if exp.ActiveThemeID != "" || exp.ActivePack != nil {
 		t.Fatalf("unknown plugin pointer must fall back: %+v", exp)
 	}
-	after, err := os.ReadFile(themeStatePath())
+	after, err := os.ReadFile(theme.ThemeStatePath())
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -422,10 +423,10 @@ func TestUnknownNonPluginActiveIDStillCleared(t *testing.T) {
 
 	// The pre-plugin erase behavior is unchanged for official/user ids that no
 	// longer resolve: clear the pointer and save.
-	if err := os.MkdirAll(filepath.Dir(themeStatePath()), 0o755); err != nil {
+	if err := os.MkdirAll(filepath.Dir(theme.ThemeStatePath()), 0o755); err != nil {
 		t.Fatal(err)
 	}
-	if err := os.WriteFile(themeStatePath(), []byte(`{"schemaVersion":2,"activeThemeId":"ghost-theme"}`), 0o644); err != nil {
+	if err := os.WriteFile(theme.ThemeStatePath(), []byte(`{"schemaVersion":2,"activeThemeId":"ghost-theme"}`), 0o644); err != nil {
 		t.Fatal(err)
 	}
 	app := NewApp()
@@ -436,7 +437,7 @@ func TestUnknownNonPluginActiveIDStillCleared(t *testing.T) {
 	if exp.ActiveThemeID != "" {
 		t.Fatalf("unknown non-plugin id must clear: %+v", exp)
 	}
-	raw, err := os.ReadFile(themeStatePath())
+	raw, err := os.ReadFile(theme.ThemeStatePath())
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -453,7 +454,7 @@ func TestPluginThemeAssetRoute(t *testing.T) {
 	home := t.TempDir()
 	t.Setenv("REASONIX_HOME", home)
 	installPluginThemeFixture(t, home, "themery", true, []pluginThemeFixture{
-		{fileName: "neon.reasonix-theme", manifest: testPluginThemeManifest("neon-dusk", "Neon Dusk"), withImage: true},
+		{fileName: "neon.reasonix-theme", Manifest: testPluginThemeManifest("neon-dusk", "Neon Dusk"), withImage: true},
 	})
 	app := NewApp()
 
@@ -466,7 +467,7 @@ func TestPluginThemeAssetRoute(t *testing.T) {
 		t.Fatalf("plugin theme with background missing: %+v", view)
 	}
 
-	mw := app.themeAssetMiddleware()
+	mw := app.ThemeAssetMiddleware()
 	handler := mw(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.WriteHeader(http.StatusTeapot)
 	}))
@@ -486,18 +487,18 @@ func TestPluginThemeAssetRoute(t *testing.T) {
 
 	// Wrong digest → 404.
 	rec = httptest.NewRecorder()
-	handler.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, themeAssetURLPrefix+"plugin:themery:neon-dusk/deadbeefdeadbeef/background.png", nil))
+	handler.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, theme.ThemeAssetURLPrefix+"plugin:themery:neon-dusk/deadbeefdeadbeef/background.png", nil))
 	if rec.Code != http.StatusNotFound {
 		t.Fatalf("wrong digest status %d", rec.Code)
 	}
 
 	// Undeclared filename → 404.
-	pt := findPluginTheme("themery", "neon-dusk")
+	pt := theme.FindPluginTheme("themery", "neon-dusk")
 	if pt == nil {
 		t.Fatal("plugin theme lookup failed")
 	}
 	rec = httptest.NewRecorder()
-	handler.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, themeAssetURLPrefix+"plugin:themery:neon-dusk/"+pt.digests["background.png"]+"/theme.json", nil))
+	handler.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, theme.ThemeAssetURLPrefix+"plugin:themery:neon-dusk/"+pt.Digests["background.png"]+"/theme.json", nil))
 	if rec.Code != http.StatusNotFound {
 		t.Fatalf("undeclared file status %d", rec.Code)
 	}
@@ -521,6 +522,6 @@ func TestActivateThemePackRejectsMalformedPluginID(t *testing.T) {
 		t.Fatal("malformed plugin theme id must be rejected")
 	}
 	if err := app.ActivateThemePack("plugin:themery:Neon"); err == nil {
-		t.Fatal("plugin theme id must keep themePackIDRe on the inner id")
+		t.Fatal("plugin theme id must keep theme.ThemePackIDRe on the inner id")
 	}
 }

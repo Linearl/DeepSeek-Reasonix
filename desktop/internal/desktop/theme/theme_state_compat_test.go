@@ -1,4 +1,4 @@
-package main
+package theme
 
 import (
 	"encoding/json"
@@ -18,7 +18,7 @@ func TestLegacyThemeStateV1MigratesToV2(t *testing.T) {
 	home := t.TempDir()
 	t.Setenv("REASONIX_HOME", home)
 
-	path := themeStatePath()
+	path := ThemeStatePath()
 	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
 		t.Fatal(err)
 	}
@@ -27,7 +27,7 @@ func TestLegacyThemeStateV1MigratesToV2(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	st := loadThemeDesktopState()
+	st := LoadThemeDesktopState()
 	if st.SchemaVersion != themeStateSchemaVerV1 {
 		t.Fatalf("missing schemaVersion should decode as v1, got %d", st.SchemaVersion)
 	}
@@ -35,8 +35,8 @@ func TestLegacyThemeStateV1MigratesToV2(t *testing.T) {
 		t.Fatalf("active theme id lost: %+v", st)
 	}
 
-	if err := saveThemeDesktopState(st); err != nil {
-		t.Fatalf("saveThemeDesktopState: %v", err)
+	if err := SaveThemeDesktopState(st); err != nil {
+		t.Fatalf("SaveThemeDesktopState: %v", err)
 	}
 	raw, err := os.ReadFile(path)
 	if err != nil {
@@ -46,8 +46,8 @@ func TestLegacyThemeStateV1MigratesToV2(t *testing.T) {
 	if err := json.Unmarshal(raw, &saved); err != nil {
 		t.Fatalf("saved state unreadable: %v", err)
 	}
-	if saved.SchemaVersion != themeStateSchemaVer {
-		t.Fatalf("save should stamp schema v%d, got %d", themeStateSchemaVer, saved.SchemaVersion)
+	if saved.SchemaVersion != ThemeStateSchemaVer {
+		t.Fatalf("save should stamp schema v%d, got %d", ThemeStateSchemaVer, saved.SchemaVersion)
 	}
 	if saved.ActiveThemeID != "my-user-theme" {
 		t.Fatalf("user theme id did not round-trip: %s", raw)
@@ -58,15 +58,15 @@ func TestLegacyThemeStateGarbageFallsBack(t *testing.T) {
 	home := t.TempDir()
 	t.Setenv("REASONIX_HOME", home)
 
-	path := themeStatePath()
+	path := ThemeStatePath()
 	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
 		t.Fatal(err)
 	}
 	if err := os.WriteFile(path, []byte(`{not json`), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	st := loadThemeDesktopState()
-	if st.SchemaVersion != themeStateSchemaVer || st.ActiveThemeID != "" {
+	st := LoadThemeDesktopState()
+	if st.SchemaVersion != ThemeStateSchemaVer || st.ActiveThemeID != "" {
 		t.Fatalf("garbage state should fall back to default, got %+v", st)
 	}
 }
@@ -75,10 +75,10 @@ func TestLegacyThemeStateBaseStyleNeverPersisted(t *testing.T) {
 	home := t.TempDir()
 	t.Setenv("REASONIX_HOME", home)
 
-	if err := saveThemeDesktopState(ThemeDesktopState{ActiveThemeID: "graphite"}); err != nil {
-		t.Fatalf("saveThemeDesktopState: %v", err)
+	if err := SaveThemeDesktopState(ThemeDesktopState{ActiveThemeID: "graphite"}); err != nil {
+		t.Fatalf("SaveThemeDesktopState: %v", err)
 	}
-	raw, err := os.ReadFile(themeStatePath())
+	raw, err := os.ReadFile(ThemeStatePath())
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -1,4 +1,4 @@
-package main
+package theme
 
 import (
 	"bytes"
@@ -20,7 +20,7 @@ func decodeBase64Payload(payload string) ([]byte, error) {
 	return base64.StdEncoding.DecodeString(payload)
 }
 
-func validateThemeImageFile(path string) error {
+func ValidateThemeImageFile(path string) error {
 	info, err := os.Lstat(path)
 	if err != nil {
 		return err
@@ -71,8 +71,8 @@ func validateThemeImageFile(path string) error {
 	if cfg.Width <= 0 || cfg.Height <= 0 {
 		return fmt.Errorf("invalid image dimensions")
 	}
-	if cfg.Width > themePackMaxImageEdge || cfg.Height > themePackMaxImageEdge {
-		return fmt.Errorf("background image must be at most %d×%d", themePackMaxImageEdge, themePackMaxImageEdge)
+	if cfg.Width > ThemePackMaxImageEdge || cfg.Height > ThemePackMaxImageEdge {
+		return fmt.Errorf("background image must be at most %d×%d", ThemePackMaxImageEdge, ThemePackMaxImageEdge)
 	}
 	return nil
 }
@@ -106,7 +106,7 @@ func sniffThemeImageMIME(head []byte, name string) string {
 	return ""
 }
 
-func themeImageMIMEFromName(name string) string {
+func ThemeImageMIMEFromName(name string) string {
 	switch strings.ToLower(filepath.Ext(name)) {
 	case ".png":
 		return "image/png"
@@ -119,8 +119,8 @@ func themeImageMIMEFromName(name string) string {
 	}
 }
 
-// decodeDataURLImage extracts image bytes from a data:image/...;base64,... URL.
-func decodeDataURLImage(dataURL string) (filename string, data []byte, err error) {
+// DecodeDataURLImage extracts image bytes from a data:image/...;base64,... URL.
+func DecodeDataURLImage(dataURL string) (filename string, data []byte, err error) {
 	dataURL = strings.TrimSpace(dataURL)
 	if dataURL == "" {
 		return "", nil, fmt.Errorf("empty image data")
@@ -170,7 +170,7 @@ func decodeDataURLImage(dataURL string) (filename string, data []byte, err error
 	return "background" + ext, raw, nil
 }
 
-func taskBackgroundImageName(decodedName string) string {
+func TaskBackgroundImageName(decodedName string) string {
 	ext := strings.ToLower(filepath.Ext(filepath.Base(decodedName)))
 	return "background-task" + ext
 }

@@ -1,4 +1,4 @@
-package main
+package theme
 
 import (
 	"math"
@@ -6,9 +6,9 @@ import (
 	"strings"
 )
 
-// computeContrastWarnings checks common text/background pairs for WCAG AA.
+// ComputeContrastWarnings checks common text/background pairs for WCAG AA.
 // Warnings never block save — the UI only surfaces them.
-func computeContrastWarnings(m *ThemePackManifest) []ThemeContrastWarning {
+func ComputeContrastWarnings(m *ThemePackManifest) []ThemeContrastWarning {
 	if m == nil {
 		return nil
 	}
