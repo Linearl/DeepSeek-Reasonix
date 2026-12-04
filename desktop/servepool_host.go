@@ -14,6 +14,7 @@ import (
 	"strings"
 	"time"
 
+	"reasonix/desktop/internal/desktop/procutil"
 	"reasonix/internal/config"
 	"reasonix/internal/serve"
 	"reasonix/internal/servepool"
@@ -100,7 +101,7 @@ func (a *App) startServePool(ctx context.Context) {
 	a.gatewayAddr = ln.Addr().String()
 	srv := &http.Server{Handler: gw}
 	a.gatewaySrv = srv
-	a.goSafe("servepool-gateway", func() { _ = srv.Serve(ln) })
+	procutil.GoSafe("servepool-gateway", func() { _ = srv.Serve(ln) }, a.panicSink)
 	slog.Info("servepool: gateway ready", "addr", a.gatewayAddr)
 }
 

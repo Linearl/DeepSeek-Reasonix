@@ -3,6 +3,7 @@ package main
 import (
 	"log/slog"
 
+	"reasonix/desktop/internal/desktop/procutil"
 	"reasonix/internal/repair"
 )
 
@@ -84,5 +85,5 @@ func runUpdateApplyFailureRecovery() {
 // method (not an inline goSafe call site) so tests can pin that the startup
 // chain actually invokes the recovery.
 func (a *App) startupRecoverFailedInstall() {
-	a.goSafe("recoverFailedInstall", runUpdateApplyFailureRecovery)
+	procutil.GoSafe("recoverFailedInstall", runUpdateApplyFailureRecovery, a.panicSink)
 }

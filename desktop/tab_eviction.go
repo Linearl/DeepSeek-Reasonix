@@ -2,6 +2,7 @@ package main
 
 import (
 	"log/slog"
+	"reasonix/desktop/internal/desktop/procutil"
 	"strings"
 	"time"
 )
@@ -49,10 +50,10 @@ func (a *App) kickTabEviction(tabID string) {
 	if !live {
 		return
 	}
-	a.goSafe("tabEviction", func() {
+	procutil.GoSafe("tabEviction", func() {
 		time.Sleep(historyTabEvictionDebounce)
 		a.evictIdleTabRuntime(tabID)
-	})
+	}, a.panicSink)
 }
 
 // evictIdleTabRuntime releases one backgrounded tab's session runtime when

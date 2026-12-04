@@ -12,6 +12,7 @@ import (
 	"sync/atomic"
 	"time"
 
+	"reasonix/desktop/internal/desktop/procutil"
 	"reasonix/internal/event"
 )
 
@@ -109,7 +110,7 @@ func (a *App) acceptRemoteRuntimeFrame(tabID string, gen uint64, path string, fr
 		markRemoteRuntimeUnknownLocked(tab, path)
 		a.remoteTabMu.Unlock()
 		a.emitRuntimeStateChanged()
-		a.goRemoteTabSafe("remoteRuntimeSync", func() { _, _ = a.SyncRuntimeState() })
+		procutil.GoRemoteTabSafe(&a.remoteTabTasks, "remoteRuntimeSync", func() { _, _ = a.SyncRuntimeState() }, a.panicSink)
 		return
 	}
 	previous, found := tab.runtimeStates[path]
@@ -131,7 +132,7 @@ func (a *App) acceptRemoteRuntimeFrame(tabID string, gen uint64, path string, fr
 		a.emitRemoteEvent("remote-tab:updated", meta)
 		a.emitRuntimeStateChanged()
 	} else if resync {
-		a.goRemoteTabSafe("remoteRuntimeSync", func() { _, _ = a.SyncRuntimeState() })
+		procutil.GoRemoteTabSafe(&a.remoteTabTasks, "remoteRuntimeSync", func() { _, _ = a.SyncRuntimeState() }, a.panicSink)
 	}
 }
 

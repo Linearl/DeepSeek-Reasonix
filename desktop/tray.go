@@ -9,6 +9,7 @@ import (
 	"sync"
 
 	"fyne.io/systray"
+	"reasonix/desktop/internal/desktop/procutil"
 )
 
 type desktopTray struct {
@@ -65,7 +66,7 @@ func (a *App) startTray() bool {
 		// so a blocking showFromTray (a wedged webview after sleep freezes
 		// runtime.WindowShow) would stall the whole tray's message pump (#3834). The
 		// menu items below are already decoupled via goroutines for the same reason.
-		systray.SetOnTapped(func() { a.goSafe("showFromTray", a.showFromTray) })
+		systray.SetOnTapped(func() { procutil.GoSafe("showFromTray", a.showFromTray, a.panicSink) })
 		// Keep secondary/right-click on systray's native menu path.
 		systray.SetOnSecondaryTapped(nil)
 
@@ -81,16 +82,16 @@ func (a *App) startTray() bool {
 		a.mu.Unlock()
 		a.trayConfigured(t)
 
-		a.goSafe("trayOpenLoop", func() {
+		procutil.GoSafe("trayOpenLoop", func() {
 			for range openItem.ClickedCh {
 				a.showFromTray()
 			}
-		})
-		a.goSafe("trayQuitLoop", func() {
+		}, a.panicSink)
+		procutil.GoSafe("trayQuitLoop", func() {
 			for range quitItem.ClickedCh {
 				a.quitFromTray()
 			}
-		})
+		}, a.panicSink)
 	}, func() {
 		t.stopHealthMonitor()
 		a.setTrayHealth(t, "unavailable", "tray_exited")

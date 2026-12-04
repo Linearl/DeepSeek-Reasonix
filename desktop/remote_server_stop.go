@@ -1,5 +1,7 @@
 package main
 
+import "reasonix/desktop/internal/desktop/procutil"
+
 func (a *App) StopRemoteServer(hostID, workspace string) error {
 	op := a.beginRemoteWindowHostOperation(hostID)
 	return op.run(func(func() bool) error {
@@ -11,7 +13,7 @@ func (a *App) StopRemoteServer(hostID, workspace string) error {
 		if err := rt.StopServer(hostID, workspace); err != nil {
 			for _, tabID := range parked {
 				a.emitRemoteTabState(tabID, "connecting", "")
-				a.goRemoteTabSafe("remoteTabServe", func() { a.bootstrapRemoteTab(tabID, hostID, workspace) })
+				procutil.GoRemoteTabSafe(&a.remoteTabTasks, "remoteTabServe", func() { a.bootstrapRemoteTab(tabID, hostID, workspace) }, a.panicSink)
 			}
 			return err
 		}

@@ -21,6 +21,7 @@ import (
 	"sync"
 	"time"
 
+	"reasonix/desktop/internal/desktop/procutil"
 	"reasonix/internal/config"
 	"reasonix/internal/netclient"
 )
@@ -286,7 +287,7 @@ func (a *App) credentialProxyPort() (int, error) {
 	}
 	p.server = server
 	a.credProxy = p
-	a.goSafe("credentialProxy", func() { _ = server.Serve(ln) })
+	procutil.GoSafe("credentialProxy", func() { _ = server.Serve(ln) }, a.panicSink)
 	return p.port, nil
 }
 

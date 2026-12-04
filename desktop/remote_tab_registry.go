@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"log"
+	"reasonix/desktop/internal/desktop/procutil"
 	"sort"
 	"strings"
 	"time"
@@ -337,7 +338,7 @@ func (a *App) resumeRemoteTabs(hostID string) {
 	}
 	a.remoteTabMu.Unlock()
 	for _, tabID := range tabIDs {
-		a.goRemoteTabSafe("remoteTabReattach", func() { a.reattachRemoteTab(tabID) })
+		procutil.GoRemoteTabSafe(&a.remoteTabTasks, "remoteTabReattach", func() { a.reattachRemoteTab(tabID) }, a.panicSink)
 	}
 }
 
@@ -442,7 +443,7 @@ func (a *App) reattachRemoteTabOnce(tabID string) bool {
 	tab.routeEventMu.Unlock()
 
 	opened := make(chan error, 1)
-	a.goRemoteTabSafe("remoteTabPump", func() { a.remoteTabPump(pumpCtx, tabID, gen, opened) })
+	procutil.GoRemoteTabSafe(&a.remoteTabTasks, "remoteTabPump", func() { a.remoteTabPump(pumpCtx, tabID, gen, opened) }, a.panicSink)
 	select {
 	case err := <-opened:
 		if err != nil {
@@ -476,6 +477,6 @@ func (a *App) reattachRemoteTabOnce(tabID string) bool {
 		a.retireRemoteTabGeneration(tabID, gen)
 		return false
 	}
-	a.goRemoteTabSafe("remoteTabDeferredSelection", func() { a.applyPendingRemoteTabOpenSelection(tabID) })
+	procutil.GoRemoteTabSafe(&a.remoteTabTasks, "remoteTabDeferredSelection", func() { a.applyPendingRemoteTabOpenSelection(tabID) }, a.panicSink)
 	return true
 }

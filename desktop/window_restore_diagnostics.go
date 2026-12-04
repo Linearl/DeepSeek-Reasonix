@@ -10,6 +10,7 @@ import (
 	"sync/atomic"
 	"time"
 
+	"reasonix/desktop/internal/desktop/procutil"
 	"reasonix/internal/config"
 )
 
@@ -118,10 +119,10 @@ func (a *App) showMainWindowFrom(source string) {
 	} else {
 		applyDesktopPresentPlan(a.ctx, desktopPresentPlanFor("", a.backgroundMaximised.Swap(false)))
 	}
-	a.goSafe("windowRestoreMonitor", func() {
+	procutil.GoSafe("windowRestoreMonitor", func() {
 		restored := waitForWindowRestoreConfirmation()
 		a.completeWindowRestoreAttempt(attemptID, state, restored)
-	})
+	}, a.panicSink)
 	a.kickDeferredRebuildRetry()
 }
 

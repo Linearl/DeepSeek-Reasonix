@@ -26,6 +26,7 @@ import (
 	"github.com/wailsapp/wails/v2/pkg/options"
 	"github.com/wailsapp/wails/v2/pkg/runtime"
 
+	"reasonix/desktop/internal/desktop/procutil"
 	"reasonix/internal/config"
 	"reasonix/internal/proc"
 )
@@ -471,11 +472,11 @@ func (a *App) watchRemoteWindowOwner(ctx context.Context) {
 	if pid <= 0 {
 		return
 	}
-	a.goSafe("remoteWindowOwner", func() {
+	procutil.GoSafe("remoteWindowOwner", func() {
 		if waitForRemoteWindowOwnerExit(ctx, pid) {
 			runtime.Quit(ctx)
 		}
-	})
+	}, a.panicSink)
 }
 
 // openRemoteWindowForHost opens (or re-points) the host's web window at rawURL.

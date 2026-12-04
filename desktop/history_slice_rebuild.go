@@ -4,6 +4,7 @@ import (
 	"log/slog"
 	"strings"
 
+	"reasonix/desktop/internal/desktop/procutil"
 	"reasonix/internal/agent"
 	"reasonix/internal/control"
 	"reasonix/internal/store"
@@ -27,7 +28,7 @@ func (a *App) kickHistoryIndexRebuild(sessionPath string) {
 	done := make(chan struct{})
 	a.historyIndexRebuilds[sessionPath] = done
 	a.historySliceMu.Unlock()
-	a.goSafe("historyIndexRebuild", func() {
+	procutil.GoSafe("historyIndexRebuild", func() {
 		defer func() {
 			a.historySliceMu.Lock()
 			close(done)
@@ -35,7 +36,7 @@ func (a *App) kickHistoryIndexRebuild(sessionPath string) {
 			a.historySliceMu.Unlock()
 		}()
 		a.rebuildHistoryIndexForLiveSession(sessionPath)
-	})
+	}, a.panicSink)
 }
 
 // kickHistoryReadModelRepair single-flights the stronger cold-session repair:
@@ -71,7 +72,7 @@ func (a *App) kickHistoryReadModelRepair(sessionPath string) {
 		slog.Debug("desktop: history read-model repair skipped (oversize transcript)", "path", sessionPath)
 		return
 	}
-	a.goSafe("historyReadModelRepair", func() {
+	procutil.GoSafe("historyReadModelRepair", func() {
 		defer func() {
 			a.historySliceMu.Lock()
 			close(done)
@@ -81,7 +82,7 @@ func (a *App) kickHistoryReadModelRepair(sessionPath string) {
 		if err := agent.RepairSessionDisplayReadModel(sessionPath); err != nil {
 			slog.Debug("desktop: history read-model repair failed", "path", sessionPath, "err", err)
 		}
-	})
+	}, a.panicSink)
 }
 
 // kickColdHistorySelfHeal single-flights the 任务 836 tail-window follow-up.
@@ -108,7 +109,7 @@ func (a *App) kickColdHistorySelfHeal(sessionPath string, identity agent.Persist
 	done := make(chan struct{})
 	a.historyIndexRebuilds[key] = done
 	a.historySliceMu.Unlock()
-	a.goSafe("coldHistorySelfHeal", func() {
+	procutil.GoSafe("coldHistorySelfHeal", func() {
 		defer func() {
 			a.historySliceMu.Lock()
 			close(done)
@@ -137,7 +138,7 @@ func (a *App) kickColdHistorySelfHeal(sessionPath string, identity agent.Persist
 		if err := agent.RepairSessionDisplayReadModel(sessionPath); err != nil {
 			slog.Debug("desktop: cold history self-heal repair failed", "path", sessionPath, "err", err)
 		}
-	})
+	}, a.panicSink)
 }
 
 // rebuildHistoryIndexForLiveSession republishes the display index for a live

@@ -321,20 +321,12 @@ func (a *App) CrashPendingDiagnostics() CrashPendingDiagnosticsReport {
 	return report
 }
 
-func (a *App) goSafe(site string, fn func()) {
-	go func() {
-		defer a.recoverToPending(site)
-		fn()
-	}()
-}
-
-func (a *App) goRemoteTabSafe(site string, fn func()) {
-	a.remoteTabTasks.Add(1)
-	a.goSafe(site, func() {
-		defer a.remoteTabTasks.Done()
-		fn()
-	})
-}
+// goSafe/goRemoteTabSafe (tl1942 batch C) moved to
+// internal/desktop/procutil as procutil.GoSafe/procutil.GoRemoteTabSafe; call
+// sites pass a.panicSink (= writePendingCrash) so goroutine launches no longer
+// route through the crash hub. Semantics preserved: record then re-raise.
+// recoverToPending stays for the function-level defer sites that recover their
+// own body.
 
 // flushPendingCrash drains a Go panic captured on a prior run and POSTs it, then
 // clears it. Runs at launch alongside the ping; honours the telemetry opt-out by

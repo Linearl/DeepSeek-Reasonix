@@ -14,6 +14,7 @@ import (
 	"sync/atomic"
 	"time"
 
+	"reasonix/desktop/internal/desktop/procutil"
 	"reasonix/internal/config"
 	"reasonix/internal/netclient"
 	"reasonix/internal/remote"
@@ -231,12 +232,12 @@ func (a *App) onStatus(s RemoteConnectionStatusView) {
 		// wait on the host lifecycle mutex here. Capturing the generation before
 		// queueing makes a later explicit reconnect/open supersede this close.
 		op := a.beginRemoteWindowHostOperation(s.HostID)
-		a.goSafe("remoteWindowTerminalClose", func() {
+		procutil.GoSafe("remoteWindowTerminalClose", func() {
 			_ = op.run(func(func() bool) error {
 				a.closeRemoteWindowForHost(s.HostID)
 				return nil
 			})
-		})
+		}, a.panicSink)
 		return
 	}
 	// After a reconnect the loopback tunnel rebinds to a new port. Re-point an
@@ -253,7 +254,7 @@ func (a *App) onStatus(s RemoteConnectionStatusView) {
 // user can reopen it if the Serve itself went away.
 func (a *App) refreshRemoteWindowAfterReconnect(hostID string) {
 	op := a.beginRemoteWindowHostOperation(hostID)
-	a.goSafe("remoteWindowReconnect", func() {
+	procutil.GoSafe("remoteWindowReconnect", func() {
 		_ = op.run(func(current func() bool) error {
 			rt, err := a.remoteRT()
 			if err != nil {
@@ -282,7 +283,7 @@ func (a *App) refreshRemoteWindowAfterReconnect(hostID string) {
 			_ = a.openRemoteWindowForHost(hostID, ws, serveURLWithToken(view.LocalURL, token))
 			return nil
 		})
-	})
+	}, a.panicSink)
 }
 
 func (a *App) onServer(s RemoteServerView) { a.emitRemoteEvent("remote:server", s) }

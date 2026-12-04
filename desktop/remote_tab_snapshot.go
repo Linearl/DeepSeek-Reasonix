@@ -12,6 +12,7 @@ import (
 	"sync"
 	"time"
 
+	"reasonix/desktop/internal/desktop/procutil"
 	"reasonix/internal/agent"
 	"reasonix/internal/event"
 )
@@ -246,7 +247,7 @@ func (a *App) recordRemoteTabSessionStatus(tabID string, client *http.Client, ge
 		markRemoteRuntimeUnknownLocked(tab, tab.routing.currentPath)
 		a.remoteTabMu.Unlock()
 		a.emitRuntimeStateChanged()
-		a.goRemoteTabSafe("remoteRuntimeSync", func() { _, _ = a.SyncRuntimeState() })
+		procutil.GoRemoteTabSafe(&a.remoteTabTasks, "remoteRuntimeSync", func() { _, _ = a.SyncRuntimeState() }, a.panicSink)
 		return false
 	}
 	// Serve still reports the outgoing foreground until an in-flight /resume
@@ -282,7 +283,7 @@ func (a *App) recordRemoteTabSessionStatus(tabID string, client *http.Client, ge
 		a.emitRemoteEvent(fmt.Sprintf("remote-tab:%s:state", tabID), RemoteTabStateView{State: "ready"})
 	}
 	if pathChanged {
-		a.goRemoteTabSafe("remoteTabStatusTitle", func() { a.refreshRemoteTabTitle(tabID) })
+		procutil.GoRemoteTabSafe(&a.remoteTabTasks, "remoteTabStatusTitle", func() { a.refreshRemoteTabTitle(tabID) }, a.panicSink)
 	}
 	a.emitRuntimeStateChanged()
 	return true

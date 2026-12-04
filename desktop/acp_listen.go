@@ -37,6 +37,7 @@ import (
 	"strings"
 	"sync"
 
+	"reasonix/desktop/internal/desktop/procutil"
 	"reasonix/internal/acp"
 	"reasonix/internal/boot"
 	"reasonix/internal/config"
@@ -90,7 +91,7 @@ func (a *App) startACPListener(cfg *config.Config) {
 	}
 	host := &acpListenHost{ln: ln, addr: ln.Addr().String()}
 	a.acpListener = host
-	a.goSafe("acp-listen", func() { _ = ln.Serve(context.Background()) })
+	procutil.GoSafe("acp-listen", func() { _ = ln.Serve(context.Background()) }, a.panicSink)
 	slog.Info("acp listen: ready", "feature", "acp-listen", "addr", host.addr)
 }
 

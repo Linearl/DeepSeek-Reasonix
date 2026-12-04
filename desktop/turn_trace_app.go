@@ -27,6 +27,7 @@ import (
 	"sync"
 	"time"
 
+	"reasonix/desktop/internal/desktop/procutil"
 	"reasonix/internal/event"
 	"reasonix/internal/iostate"
 	"reasonix/internal/turntrace"
@@ -216,7 +217,7 @@ func (a *App) noteTurnTraceFrontendMetrics(message, detail string) {
 		return
 	}
 	appTurnTraceHub.noteFrontendMetrics(sp, *rec)
-	a.goSafe("turnTraceDelayedSave", func() {
+	procutil.GoSafe("turnTraceDelayedSave", func() {
 		time.AfterFunc(1500*time.Millisecond, func() {
 			// 会话可能已切换/关闭：重新解析当前路径，找不到就放弃（记录仍在
 			// hub，随下一次生命周期保存带出）。
@@ -226,7 +227,7 @@ func (a *App) noteTurnTraceFrontendMetrics(message, detail string) {
 				}
 			}
 		})
-	})
+	}, a.panicSink)
 }
 
 // parseTurnMetricsDetail 解析 detail 的 k=v 空格分隔串（值不含空格——格式

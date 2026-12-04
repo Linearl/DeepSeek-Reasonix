@@ -8,6 +8,7 @@ import (
 	"strings"
 	"time"
 
+	"reasonix/desktop/internal/desktop/procutil"
 	"reasonix/internal/config"
 )
 
@@ -203,9 +204,9 @@ func (a *App) StartTopicActivation(req TopicActivationRequest) (TopicActivationT
 	}
 	a.emitTopicActivation(TopicActivationEvent{RequestID: requestID, TabID: meta.ID, Phase: topicActivationPhaseStarting})
 
-	a.goSafe("topic-activation-completion", func() {
+	procutil.GoSafe("topic-activation-completion", func() {
 		a.runTopicActivationCompletion(gen, requestID, meta.ID)
-	})
+	}, a.panicSink)
 
 	return TopicActivationTicket{RequestID: requestID, TabID: meta.ID, Meta: meta}, nil
 }
@@ -403,9 +404,9 @@ func (a *App) scheduleTabMetaExtrasRefresh(tabID string) {
 	if tab == nil || !tab.metaExtrasRefreshing.CompareAndSwap(false, true) {
 		return
 	}
-	a.goSafe("tab-meta-extras-refresh", func() {
+	procutil.GoSafe("tab-meta-extras-refresh", func() {
 		a.refreshTabMetaExtras(tab)
-	})
+	}, a.panicSink)
 }
 
 // refreshTabMetaExtras recomputes the expensive Meta fields off-lock (a cheap

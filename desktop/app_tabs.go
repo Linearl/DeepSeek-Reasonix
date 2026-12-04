@@ -13,6 +13,7 @@ import (
 
 	"github.com/wailsapp/wails/v2/pkg/runtime"
 
+	"reasonix/desktop/internal/desktop/procutil"
 	"reasonix/internal/config"
 	"reasonix/internal/control"
 	"reasonix/internal/event"
@@ -426,14 +427,14 @@ func (a *App) completeFrontendStartup() {
 	// 任务 824 ⑤: webview 就绪是启动链用户体感的终点；再等 10s 让各 tab 的
 	// hydrate 到达（P5）与 UI apply（P6）落进收集窗，然后发 boot:summary
 	// （幂等，兜底触发见 startupKickTabRestore）。纯延迟日志，零行为变更。
-	a.goSafe("bootSummaryAtFrontendReady", func() {
+	procutil.GoSafe("bootSummaryAtFrontendReady", func() {
 		timer := time.NewTimer(10 * time.Second)
 		defer timer.Stop()
 		<-timer.C
 		boot.BootTimelineEmitSummary("frontend-ready+10s")
-	})
+	}, a.panicSink)
 	ctx := a.ctx
-	a.goSafe("recordHealthyConfig", func() {
+	procutil.GoSafe("recordHealthyConfig", func() {
 		timer := time.NewTimer(2 * time.Second)
 		defer timer.Stop()
 		select {
@@ -452,7 +453,7 @@ func (a *App) completeFrontendStartup() {
 		} else if archived {
 			slog.Info("desktop: archived superseded update transaction")
 		}
-	})
+	}, a.panicSink)
 }
 
 // ReportDesktopWebViewReady is the content-process heartbeat. OnDomReady proves
@@ -475,7 +476,7 @@ func (a *App) ReportDesktopWebViewReady() {
 			// dom_ready→frontend_ready 的大头是这条健康规则的等待，不是挂载耗时。
 			// 纯计时，零行为；新增 mark 不改变 frontend_ready 既有语义。
 			boot.BootTimelineNoteMark("frontend_mounted")
-			a.goSafe("startDesktopTrayAfterFrontendReady", func() { a.startTray() })
+			procutil.GoSafe("startDesktopTrayAfterFrontendReady", func() { a.startTray() }, a.panicSink)
 		}
 		if healthy {
 			if a.desktopShell.linuxRecovery != nil {

@@ -35,6 +35,7 @@ import (
 	"sync/atomic"
 	"time"
 
+	"reasonix/desktop/internal/desktop/procutil"
 	"reasonix/internal/agent"
 	"reasonix/internal/config"
 	"reasonix/internal/secrets"
@@ -175,10 +176,10 @@ func (a *App) CompactColdSessionsForProject(workspaceRoot string) error {
 	}
 	idleHours := config.ColdBatchCompactEffectiveIdleHours(cfg)
 	minBytes := config.ColdBatchCompactEffectiveMinBytes(cfg)
-	a.goSafe("coldBatchCompact", func() {
+	procutil.GoSafe("coldBatchCompact", func() {
 		defer compactColdSessionsRunning.Store(false)
 		a.executeColdBatchCompact(workspaceRoot, modelRef, idleHours, minBytes)
-	})
+	}, a.panicSink)
 	return nil
 }
 

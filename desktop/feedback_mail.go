@@ -5,6 +5,7 @@ import (
 	"log/slog"
 	"time"
 
+	"reasonix/desktop/internal/desktop/procutil"
 	"reasonix/internal/agent"
 	"reasonix/internal/config"
 )
@@ -48,7 +49,7 @@ func newFeedbackMailNotifier(a *App) agent.FeedbackMailConfig {
 // notes whose md lacks the notified marker get their notification delivered and
 // the marker stamped. Runs in the background, never blocks startup.
 func (a *App) startFeedbackBackfillLoop(ctx context.Context) {
-	a.goSafe("feedbackBackfill", func() {
+	procutil.GoSafe("feedbackBackfill", func() {
 		ticker := time.NewTicker(feedbackBackfillInterval)
 		defer ticker.Stop()
 		mail := newFeedbackMailNotifier(a)
@@ -65,5 +66,5 @@ func (a *App) startFeedbackBackfillLoop(ctx context.Context) {
 				}
 			}
 		}
-	})
+	}, a.panicSink)
 }

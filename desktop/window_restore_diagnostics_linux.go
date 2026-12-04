@@ -131,6 +131,7 @@ import "C"
 
 import (
 	"reasonix/desktop/internal/desktop/procliveness"
+	"reasonix/desktop/internal/desktop/procutil"
 	"time"
 
 	"github.com/wailsapp/wails/v2/pkg/runtime"
@@ -157,7 +158,7 @@ func showWindowRestoreFailure(app *App) {
 	// background-only process.
 	runtime.WindowUnminimise(app.ctx)
 	dialogDone := make(chan struct{})
-	app.goSafe("windowRestoreFailureVisibility", func() {
+	procutil.GoSafe("windowRestoreFailureVisibility", func() {
 		timer := time.NewTimer(windowRestoreFailureVisibilityTimeout)
 		defer timer.Stop()
 		select {
@@ -172,7 +173,7 @@ func showWindowRestoreFailure(app *App) {
 		// instead of leaving an unreachable background process.
 		app.forceQuit.Store(true)
 		C.reasonix_quit_unreachable_window()
-	})
+	}, app.panicSink)
 	_, _ = runtime.MessageDialog(app.ctx, runtime.MessageDialogOptions{
 		Type:  runtime.WarningDialog,
 		Title: "Reasonix window recovery / Reasonix 窗口恢复",

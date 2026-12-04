@@ -19,6 +19,7 @@ import (
 	"time"
 	"unicode/utf8"
 
+	"reasonix/desktop/internal/desktop/procutil"
 	"reasonix/internal/agent"
 	"reasonix/internal/control"
 	"reasonix/internal/provider"
@@ -2085,7 +2086,7 @@ func (a *App) startHistoryIndexMigration() {
 	ctx, cancel := context.WithCancel(a.ctx)
 	a.historyIndexMigrationCancel = cancel
 	a.historySliceMu.Unlock()
-	a.goSafe("historyIndexMigration", func() { a.historyIndexMigrationLoop(ctx) })
+	procutil.GoSafe("historyIndexMigration", func() { a.historyIndexMigrationLoop(ctx) }, a.panicSink)
 }
 
 // stopHistoryIndexMigration stops the startup migration worker; called from

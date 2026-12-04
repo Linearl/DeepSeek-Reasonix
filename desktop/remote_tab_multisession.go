@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"net/http"
+	"reasonix/desktop/internal/desktop/procutil"
 	"strings"
 )
 
@@ -237,7 +238,7 @@ func (a *App) adoptRemoteTabFrameCurrent(tabID string, gen uint64, sessionPath s
 	a.remoteTabMu.Unlock()
 	a.emitRemoteEvent("remote-tab:updated", meta)
 	if !reset {
-		a.goRemoteTabSafe("remoteTabAdoptedTitle", func() { a.refreshRemoteTabTitle(tabID) })
+		procutil.GoRemoteTabSafe(&a.remoteTabTasks, "remoteTabAdoptedTitle", func() { a.refreshRemoteTabTitle(tabID) }, a.panicSink)
 	}
 	if ready {
 		// The frontend treats ready -> ready as a new surface generation. Emit it

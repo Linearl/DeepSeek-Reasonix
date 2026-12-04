@@ -9,6 +9,7 @@ import (
 	"sync"
 	"time"
 
+	"reasonix/desktop/internal/desktop/procutil"
 	"reasonix/internal/bot"
 	"reasonix/internal/botruntime"
 	"reasonix/internal/config"
@@ -90,7 +91,7 @@ func (a *App) refreshBotRuntimeAsync() {
 	if a.ctx == nil {
 		return
 	}
-	a.goSafe("refreshBotRuntime", a.refreshBotRuntime)
+	procutil.GoSafe("refreshBotRuntime", a.refreshBotRuntime, a.panicSink)
 }
 
 func (a *App) refreshBotRuntime() {

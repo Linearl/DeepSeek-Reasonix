@@ -12,6 +12,8 @@ import (
 	"reasonix/internal/servepool"
 	"reasonix/internal/sessioncatalog"
 	"reasonix/internal/taskmonitor"
+
+	"reasonix/desktop/internal/desktop/procutil"
 )
 
 // App is the Wails-bound application object: the desktop frontend's command
@@ -519,6 +521,11 @@ type App struct {
 	remoteTabs      map[string]*remoteTab
 	remoteTabLayout remoteTabLayoutState
 	remoteTabTasks  sync.WaitGroup
+	// panicSink (tl1942 batch C) is the goroutine panic recorder handed to
+	// procutil.GoSafe/GoRemoteTabSafe at every launch site; wired once in
+	// NewApp to writePendingCrash. The sink runs inside the panicking
+	// goroutine before the panic is re-raised (record-then-crash contract).
+	panicSink procutil.PanicSink
 	// remoteTabModelMu makes the caller's current-model snapshot, the remote
 	// Serve rebuild, and the tab metadata commit one transaction. Without it,
 	// overlapping switches could roll remote config back to a stale model.
