@@ -31,6 +31,6 @@ func checkSize(s *sourceFile) []Finding {
 	if s.isTest() {
 		rule = ruleTestSize
 	}
-	return []Finding{{s.rel, 1, rule,
-		fmt.Sprintf("%d lines exceeds the %d-line ceiling", s.lines, maxFileLines), s.lines - maxFileLines}}
+	return []Finding{{File: s.rel, Line: 1, Rule: rule,
+		Msg: fmt.Sprintf("%d lines exceeds the %d-line ceiling", s.lines, maxFileLines), Weight: s.lines - maxFileLines}}
 }

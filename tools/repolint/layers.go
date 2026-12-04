@@ -57,11 +57,95 @@ func checkLayering(imports map[string][]importRef) []Finding {
 				continue
 			}
 			if msg := violates(pkg, dep); msg != "" {
-				out = append(out, Finding{rel, ref.line, ruleLayering, msg, 1})
+				out = append(out, Finding{File: rel, Line: ref.line, Rule: ruleLayering, Msg: msg, Weight: 1})
 			}
 		}
 	}
 	return out
+}
+
+// Inside the desktop module the flow is one-way: binding shell (the root
+// package) -> orchestration -> domain services. See desktop/AGENTS.md "Target
+// layering" and CONSTITUTION.md D14. appruntime is pre-registered: it lands
+// with the tl2010 C batch, and the rule must already apply when it does.
+var desktopOrchestration = []string{"tabcore", "appstate", "appruntime"}
+
+const desktopDomainRoot = "desktop/internal/desktop"
+
+// desktopCrossDomains holds the domain-to-domain pairs a domain service may
+// import, as "from->to" of the top-level domain names. Registration is
+// deliberate and reviewer-visible; anything unregistered is a finding, and
+// today's edges live on as shrink-only entries in desktop-dep-baseline.json.
+var desktopCrossDomains = map[string]bool{}
+
+// desktopLayer classifies a package inside the desktop domain: "orchestration"
+// or "domain". Empty for everything else, which the desktop rules ignore.
+func desktopLayer(pkg string) string {
+	rest, ok := strings.CutPrefix(pkg, desktopDomainRoot+"/")
+	if !ok {
+		return ""
+	}
+	if i := strings.IndexByte(rest, '/'); i >= 0 {
+		rest = rest[:i]
+	}
+	if matches(desktopOrchestration, rest) {
+		return "orchestration"
+	}
+	return "domain"
+}
+
+func checkDesktopDeps(imports map[string][]importRef) []Finding {
+	var out []Finding
+	for _, rel := range sortedKeys(imports) {
+		pkg := path.Dir(rel)
+		if desktopLayer(pkg) != "domain" {
+			continue
+		}
+		for _, ref := range imports[rel] {
+			out = append(out, desktopViolates(rel, ref.line, pkg, ref.path)...)
+		}
+	}
+	return out
+}
+
+func desktopViolates(rel string, line int, pkg, imp string) []Finding {
+	if imp == modulePrefix+"desktop" || strings.HasPrefix(imp, "github.com/wailsapp/wails/") {
+		return []Finding{{File: rel, Line: line, Rule: ruleDesktopShell, Target: imp,
+			Msg:    fmt.Sprintf("%s is a desktop domain service and must not reference the Wails shell (%s); keep bindings in the desktop root package", pkg, imp),
+			Weight: 1}}
+	}
+	dep, ok := strings.CutPrefix(imp, modulePrefix)
+	if !ok {
+		return nil
+	}
+	switch desktopLayer(dep) {
+	case "orchestration":
+		return []Finding{{File: rel, Line: line, Rule: ruleDesktopDep, Target: imp,
+			Msg:    fmt.Sprintf("%s is a desktop domain service and must not import the orchestration package %s; orchestration sits above the domain", pkg, dep),
+			Weight: 1}}
+	case "domain":
+		if !desktopCrossDomains[domainPair(pkg, dep)] {
+			return []Finding{{File: rel, Line: line, Rule: ruleDesktopDep, Target: imp,
+				Msg:    fmt.Sprintf("%s -> %s crosses desktop domain packages; register the pair in desktopCrossDomains or move the shared code below internal/desktop", pkg, dep),
+				Weight: 1}}
+		}
+	}
+	return nil
+}
+
+// domainPair reduces a domain import to its "from->to" pair of top-level
+// domain names, so one registration covers the relationship rather than
+// individual files or subpackages.
+func domainPair(pkg, dep string) string {
+	return domainName(pkg) + "->" + domainName(dep)
+}
+
+func domainName(pkg string) string {
+	rest := strings.TrimPrefix(pkg, desktopDomainRoot+"/")
+	if i := strings.IndexByte(rest, '/'); i >= 0 {
+		rest = rest[:i]
+	}
+	return rest
 }
 
 func violates(pkg, dep string) string {

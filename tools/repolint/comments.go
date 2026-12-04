@@ -43,8 +43,8 @@ func checkComments(s *sourceFile) []Finding {
 		}
 		start, end := s.line(cg.Pos()), s.line(cg.End())
 		if n := end - start + 1; n > limit {
-			out = append(out, Finding{s.rel, start, ruleEssay,
-				fmt.Sprintf("%d-line comment block exceeds the %d-line limit for this position", n, limit), n - limit})
+			out = append(out, Finding{File: s.rel, Line: start, Rule: ruleEssay,
+				Msg: fmt.Sprintf("%d-line comment block exceeds the %d-line limit for this position", n, limit), Weight: n - limit})
 		}
 		out = append(out, s.checkCommentText(cg, attached)...)
 	}
@@ -114,17 +114,17 @@ func (s *sourceFile) checkCommentText(cg *ast.CommentGroup, attached bool) []Fin
 			}
 			switch {
 			case bannerRe.MatchString(trimmed), labelledRe.MatchString(trimmed):
-				out = append(out, Finding{s.rel, line, ruleBanner, "section-banner separator", 1})
+				out = append(out, Finding{File: s.rel, Line: line, Rule: ruleBanner, Msg: "section-banner separator", Weight: 1})
 			case deadCodeCandidate && !docCodeRe.MatchString(text) && looksLikeCode(trimmed):
-				out = append(out, Finding{s.rel, line, ruleDeadCode, "commented-out code", 1})
+				out = append(out, Finding{File: s.rel, Line: line, Rule: ruleDeadCode, Msg: "commented-out code", Weight: 1})
 			}
 			if fixmeRe.MatchString(trimmed) {
-				out = append(out, Finding{s.rel, line, ruleMarker, "FIXME is banned: fix it or open an issue and use TODO(#nnn)", 1})
+				out = append(out, Finding{File: s.rel, Line: line, Rule: ruleMarker, Msg: "FIXME is banned: fix it or open an issue and use TODO(#nnn)", Weight: 1})
 			} else if bareMarkRe.MatchString(trimmed) && !anchoredRe.MatchString(trimmed) {
-				out = append(out, Finding{s.rel, line, ruleMarker, "TODO/HACK needs a (#nnn) issue anchor", 1})
+				out = append(out, Finding{File: s.rel, Line: line, Rule: ruleMarker, Msg: "TODO/HACK needs a (#nnn) issue anchor", Weight: 1})
 			}
 			if narrativeRe.MatchString(trimmed) {
-				out = append(out, Finding{s.rel, line, ruleNarrative, "phase/stage narrative belongs in the commit message", 1})
+				out = append(out, Finding{File: s.rel, Line: line, Rule: ruleNarrative, Msg: "phase/stage narrative belongs in the commit message", Weight: 1})
 			}
 		}
 	}
