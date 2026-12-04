@@ -268,7 +268,7 @@ func main() {
 				app.jsProfilingMiddleware(),
 				app.remoteMarkdownImageMiddleware(),
 				app.workspaceMediaMiddleware(),
-				app.ThemeAssetMiddleware(),
+				themeAssetMiddleware(),
 			),
 		},
 		OnStartup:          app.startup,

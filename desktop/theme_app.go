@@ -101,8 +101,13 @@ func (a *App) PickThemeBackground() (string, error) {
 	return theme.PickThemeBackground(a.ctx)
 }
 
-// ThemeAssetMiddleware 是 wails Middleware 选项的绑定面壳（tl1942 批次A）；
-// 路由与校验逻辑在 internal/desktop/theme 的 AssetMiddleware。
-func (a *App) ThemeAssetMiddleware() func(http.Handler) http.Handler {
+// themeAssetMiddleware 喂 wails Middleware 选项——**刻意不做成 App 导出方法**
+//（tl2009 合并随件）：Wails 会为每个导出 App 方法生成前端绑定，而
+// func(http.Handler) http.Handler 不是 JSON 可序列化形态，生成出来的
+// ThemeAssetMiddleware():Promise<any> 是前端永远不该调的死绑定，还会触发
+// bridge.ts 的 _CheckGenToApp 断言（生成面多出未接线 key 即红）。装配点在
+// main.go 直接取包级函数；路由与校验逻辑在 internal/desktop/theme 的
+// AssetMiddleware。
+func themeAssetMiddleware() func(http.Handler) http.Handler {
 	return theme.AssetMiddleware()
 }
