@@ -406,7 +406,10 @@ func (a *App) startupKickTabRestore() {
 	a.registerHistoryIndexEvents()
 	a.startSessionCatalog()
 	a.goSafe("refreshBotRuntime", a.refreshBotRuntime)
-	a.goSafe("sendStartupPing", a.sendStartupPing)
+	// tl1998: the fork's own install beacon (boot/daily/counters) replaces the
+	// retired upstream launch ping. Asynchronous and jittered inside
+	// sendBeacons — the startup path never waits on it.
+	a.goSafe("sendBeacons", a.sendBeacons)
 	a.goSafe("flushMetrics", a.flushMetrics)
 	// Task 663 gap (4): capture the pending-crash queue BEFORE the flush ships
 	// or drops it, so startup's one-click analysis can offer the previous

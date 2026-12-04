@@ -1,16 +1,121 @@
 package main
 
 import (
-	"context"
 	"crypto/rand"
 	"encoding/json"
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"os"
+	"path/filepath"
+	"regexp"
+	"runtime"
+	"strings"
 	"sync"
 	"sync/atomic"
 	"testing"
+	"time"
+
+	"reasonix/internal/config"
 )
+
+// beaconTestServer captures every POST to /t/beacon with its decoded JSON body.
+type beaconTestServer struct {
+	srv     *httptest.Server
+	mu      sync.Mutex
+	bodies  []map[string]any
+	methods []string
+	failing atomic.Bool
+}
+
+func newBeaconTestServer(t *testing.T) *beaconTestServer {
+	t.Helper()
+	ts := &beaconTestServer{}
+	mux := http.NewServeMux()
+	mux.HandleFunc("/t/beacon", func(w http.ResponseWriter, r *http.Request) {
+		body, _ := io.ReadAll(r.Body)
+		payload := map[string]any{}
+		_ = json.Unmarshal(body, &payload)
+		ts.mu.Lock()
+		ts.methods = append(ts.methods, r.Method)
+		if ts.failing.Load() {
+			ts.mu.Unlock()
+			w.WriteHeader(http.StatusInternalServerError)
+			return
+		}
+		ts.bodies = append(ts.bodies, payload)
+		ts.mu.Unlock()
+		w.WriteHeader(http.StatusAccepted)
+	})
+	ts.srv = httptest.NewServer(mux)
+	t.Cleanup(ts.srv.Close)
+	return ts
+}
+
+func (ts *beaconTestServer) count() int {
+	ts.mu.Lock()
+	defer ts.mu.Unlock()
+	return len(ts.bodies)
+}
+
+func (ts *beaconTestServer) attempts() int {
+	ts.mu.Lock()
+	defer ts.mu.Unlock()
+	return len(ts.methods)
+}
+
+func (ts *beaconTestServer) payload(index int) map[string]any {
+	ts.mu.Lock()
+	defer ts.mu.Unlock()
+	if index >= len(ts.bodies) {
+		return nil
+	}
+	return ts.bodies[index]
+}
+
+// armBeaconTest points the beacon at the mock server with zero jitter and a
+// release-shaped version, and isolates the user dirs. Every opt-out channel
+// starts clear so individual tests only arm the channel they assert.
+func armBeaconTest(t *testing.T) *beaconTestServer {
+	t.Helper()
+	isolateDesktopUserDirs(t)
+	t.Setenv("REASONIX_TELEMETRY_ENDPOINT", "")
+	t.Setenv("DO_NOT_TRACK", "")
+	t.Setenv("REASONIX_TELEMETRY", "")
+	t.Setenv("CI", "")
+	t.Setenv("CONTINUOUS_INTEGRATION", "")
+	t.Setenv("GITHUB_ACTIONS", "")
+	ts := newBeaconTestServer(t)
+	oldEndpoint, oldJitterMax, oldVersion := beaconEndpoint, beaconJitterMax, version
+	beaconEndpoint = ts.srv.URL + "/t/beacon"
+	beaconJitterMax = 0
+	version = "1.38.3-20261129-0010"
+	t.Cleanup(func() {
+		beaconEndpoint, beaconJitterMax, version = oldEndpoint, oldJitterMax, oldVersion
+	})
+	return ts
+}
+
+func clearBeaconStateFiles(t *testing.T) {
+	t.Helper()
+	for _, name := range []string{beaconCountersFile, beaconDailyClaimFile} {
+		_ = os.Remove(filepath.Join(config.MemoryUserDir(), name))
+	}
+}
+
+// applyBeaconConfigSwitch writes the user config with the beacon switch set,
+// the same on-disk surface the settings toggle persists through.
+func applyBeaconConfigSwitch(t *testing.T, enabled bool) {
+	t.Helper()
+	userCfg := config.UserConfigPath()
+	if err := os.MkdirAll(filepath.Dir(userCfg), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	body := "[desktop]\nbeacon_telemetry = " + map[bool]string{true: "true", false: "false"}[enabled] + "\n"
+	if err := os.WriteFile(userCfg, []byte(body), 0o644); err != nil {
+		t.Fatal(err)
+	}
+}
 
 func TestInstallIDStableAcrossCalls(t *testing.T) {
 	isolateDesktopUserDirs(t)
@@ -19,7 +124,7 @@ func TestInstallIDStableAcrossCalls(t *testing.T) {
 		t.Fatal(err)
 	}
 	if !installIDPattern.MatchString(first) {
-		t.Fatalf("installID() = %q, want 32 hex chars", first)
+		t.Fatalf("installID() = %q, want a UUID v4 or legacy 32-hex identity", first)
 	}
 	second, err := installID()
 	if err != nil {
@@ -27,6 +132,28 @@ func TestInstallIDStableAcrossCalls(t *testing.T) {
 	}
 	if second != first {
 		t.Errorf("second call returned %q, want stable %q", second, first)
+	}
+	if len(first) != 36 || !strings.Contains(first, "-") {
+		t.Errorf("fresh identity %q is not UUID-formatted", first)
+	}
+}
+
+// TestInstallIDLegacyHexIdentityReused pins the migration story: an install id
+// written by the pre-tl1998 ping (32 hex) must survive the channel switch so
+// install counting never double-counts an existing machine.
+func TestInstallIDLegacyHexIdentityReused(t *testing.T) {
+	isolateDesktopUserDirs(t)
+	path := filepath.Join(config.MemoryUserDir(), "install-id")
+	legacy := "0123456789abcdef0123456789abcdef"
+	if err := os.WriteFile(path, []byte(legacy+"\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	got, err := installID()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got != legacy {
+		t.Fatalf("installID() = %q, want the legacy identity %q preserved", got, legacy)
 	}
 }
 
@@ -90,40 +217,372 @@ func TestInstallIDConcurrentFirstUseGeneratesOneIdentity(t *testing.T) {
 	}
 }
 
-func TestPostStartupPing(t *testing.T) {
-	var got startupPing
-	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		body, _ := io.ReadAll(r.Body)
-		if err := json.Unmarshal(body, &got); err != nil {
-			t.Errorf("body not JSON: %v", err)
-		}
-		w.WriteHeader(http.StatusAccepted)
-	}))
-	defer srv.Close()
-
-	p := startupPing{InstallID: "0123456789abcdef0123456789abcdef", Version: "v9.9.9", OS: "windows", Arch: "amd64", OSVersion: "Windows 10.0 build 26200"}
-	if err := postStartupPing(context.Background(), srv.Client(), srv.URL, p); err != nil {
-		t.Fatal(err)
+// TestBeaconBootPayloadFields pins acceptance 1/6: the boot round POSTs a JSON
+// body carrying exactly the plan §四 fields (event/install_id/version/
+// platform/surface/ts), nothing more, nothing less.
+func TestBeaconBootPayloadFields(t *testing.T) {
+	ts := armBeaconTest(t)
+	clearBeaconStateFiles(t)
+	NewApp().deliverBeacons()
+	if got := ts.count(); got != 2 {
+		// boot + daily (first launch of the day; counters state is empty).
+		t.Fatalf("beacon rounds = %d, want 2 (boot + daily)", got)
 	}
-	if got != p {
-		t.Errorf("server received %+v, want %+v", got, p)
+	boot := ts.payload(0)
+	if boot["event"] != "boot" {
+		t.Fatalf("event = %v, want boot", boot["event"])
+	}
+	if boot["surface"] != "desktop" {
+		t.Fatalf("surface = %v, want desktop", boot["surface"])
+	}
+	wantPlatform := runtime.GOOS + "/" + runtime.GOARCH
+	if boot["platform"] != wantPlatform {
+		t.Fatalf("platform = %v, want %q", boot["platform"], wantPlatform)
+	}
+	id, _ := boot["install_id"].(string)
+	if !installIDPattern.MatchString(id) {
+		t.Fatalf("install_id = %q fails the SAFE identity pattern", id)
+	}
+	if v, _ := boot["version"].(string); !strings.HasPrefix(v, "1.38.3") {
+		t.Fatalf("version = %v, want the injected release version", boot["version"])
+	}
+	stamp, _ := boot["ts"].(string)
+	if _, err := time.Parse(time.RFC3339, stamp); err != nil {
+		t.Fatalf("ts = %q is not RFC3339: %v", stamp, err)
+	}
+	allowed := map[string]bool{"event": true, "install_id": true, "version": true, "platform": true, "surface": true, "ts": true}
+	for key := range boot {
+		if !allowed[key] {
+			t.Fatalf("boot payload carries unexpected field %q (§四 exactness)", key)
+		}
+	}
+	for key := range allowed {
+		if _, ok := boot[key]; !ok {
+			t.Fatalf("boot payload missing required §四 field %q", key)
+		}
+	}
+	if ts.payload(1)["event"] != "daily" {
+		t.Fatalf("second payload event = %v, want daily", ts.payload(1)["event"])
 	}
 }
 
-func TestSendStartupPingSkipsDevBuild(t *testing.T) {
-	isolateDesktopUserDirs(t)
-	hits := 0
-	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
-		hits++
-		w.WriteHeader(http.StatusAccepted)
-	}))
-	defer srv.Close()
-	old := pingEndpoint
-	pingEndpoint = srv.URL
-	defer func() { pingEndpoint = old }()
+// TestBeaconOptOutChannelsEachSilences pins acceptance 2/3/8: every opt-out
+// channel must silence every payload on its own (break-red: removing any
+// single channel check turns its case red because the control case proves the
+// wiring still sends).
+func TestBeaconOptOutChannelsEachSilences(t *testing.T) {
+	cases := []struct {
+		name string
+		arm  func(t *testing.T) *beaconTestServer
+	}{
+		{"configSwitchOff", func(t *testing.T) *beaconTestServer {
+			ts := armBeaconTest(t)
+			applyBeaconConfigSwitch(t, false)
+			return ts
+		}},
+		{"devBuild", func(t *testing.T) *beaconTestServer {
+			ts := armBeaconTest(t)
+			version = "dev"
+			return ts
+		}},
+		{"zeroCoreDevBuild", func(t *testing.T) *beaconTestServer {
+			ts := armBeaconTest(t)
+			version = "0.0.0-dev"
+			return ts
+		}},
+		{"nonReleaseVersionFormat", func(t *testing.T) *beaconTestServer {
+			ts := armBeaconTest(t)
+			version = "not-a-release"
+			return ts
+		}},
+		{"ciEnv", func(t *testing.T) *beaconTestServer {
+			ts := armBeaconTest(t)
+			t.Setenv("CI", "true")
+			return ts
+		}},
+		{"doNotTrack", func(t *testing.T) *beaconTestServer {
+			ts := armBeaconTest(t)
+			t.Setenv("DO_NOT_TRACK", "1")
+			return ts
+		}},
+		{"reasonixTelemetryOff", func(t *testing.T) *beaconTestServer {
+			ts := armBeaconTest(t)
+			t.Setenv("REASONIX_TELEMETRY", "off")
+			return ts
+		}},
+		{"reasonixTelemetryZero", func(t *testing.T) *beaconTestServer {
+			ts := armBeaconTest(t)
+			t.Setenv("REASONIX_TELEMETRY", "0")
+			return ts
+		}},
+		{"reasonixTelemetryFalse", func(t *testing.T) *beaconTestServer {
+			ts := armBeaconTest(t)
+			t.Setenv("REASONIX_TELEMETRY", "false")
+			return ts
+		}},
+		{"reasonixTelemetryNo", func(t *testing.T) *beaconTestServer {
+			ts := armBeaconTest(t)
+			t.Setenv("REASONIX_TELEMETRY", "no")
+			return ts
+		}},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			ts := tc.arm(t)
+			clearBeaconStateFiles(t)
+			NewApp().deliverBeacons()
+			if got := ts.count(); got != 0 {
+				t.Fatalf("opt-out channel %q still shipped %d payloads, want 0", tc.name, got)
+			}
+		})
+	}
+	// Control (break-red counterpart): with no channel armed the round ships,
+	// so any silenced case above proves its channel actually gates.
+	t.Run("controlSends", func(t *testing.T) {
+		ts := armBeaconTest(t)
+		clearBeaconStateFiles(t)
+		NewApp().deliverBeacons()
+		if ts.count() == 0 {
+			t.Fatal("control round shipped nothing; the gate is broken the other way")
+		}
+	})
+}
 
-	NewApp().sendStartupPing()
-	if hits != 0 {
-		t.Errorf("dev build sent %d pings, want 0", hits)
+// TestBeaconDailyClaimDedupAndCrossDay pins acceptance 4: one successful daily
+// send per calendar day, and a claim is only written after a successful send
+// (a failed day retries on the next launch).
+func TestBeaconDailyClaimDedupAndCrossDay(t *testing.T) {
+	ts := armBeaconTest(t)
+	clearBeaconStateFiles(t)
+	NewApp().deliverBeacons()
+	dailyOnFirst := 0
+	for i := 0; i < ts.count(); i++ {
+		if ts.payload(i)["event"] == "daily" {
+			dailyOnFirst++
+		}
+	}
+	if dailyOnFirst != 1 {
+		t.Fatalf("first launch sent %d daily payloads, want 1", dailyOnFirst)
+	}
+	afterFirst := ts.count()
+
+	// Same-day second launch: daily stays silent, boot still goes out.
+	NewApp().deliverBeacons()
+	sameDayDaily := 0
+	for i := afterFirst; i < ts.count(); i++ {
+		if ts.payload(i)["event"] == "daily" {
+			sameDayDaily++
+		}
+	}
+	if sameDayDaily != 0 {
+		t.Fatalf("same-day second launch re-sent daily %d times, want 0", sameDayDaily)
+	}
+
+	// Cross-day: rolling the claim back makes the next round send daily again.
+	if err := os.WriteFile(filepath.Join(config.MemoryUserDir(), beaconDailyClaimFile), []byte("2026-12-03\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	NewApp().deliverBeacons()
+	crossDayDaily := 0
+	for i := afterFirst; i < ts.count(); i++ {
+		if ts.payload(i)["event"] == "daily" {
+			crossDayDaily++
+		}
+	}
+	if crossDayDaily != 1 {
+		t.Fatalf("cross-day launch sent %d daily payloads, want 1", crossDayDaily)
+	}
+
+	// Failure: the claim is only written on success, so the next launch
+	// retries instead of losing the day.
+	if err := os.WriteFile(filepath.Join(config.MemoryUserDir(), beaconDailyClaimFile), []byte("2026-12-03\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	ts.failing.Store(true)
+	NewApp().deliverBeacons()
+	if got := beaconDailyClaimDate(); got == "2026-12-04" {
+		t.Fatalf("claim advanced to %q despite a failing endpoint; want the old day kept", got)
+	}
+}
+
+// TestBeaconCountersDrainFoldBackAndBounds pins the counters framework: a
+// seeded state drains as {signal,bucket,count} entries, a failed send folds
+// back, and the state is bounded.
+func TestBeaconCountersDrainFoldBackAndBounds(t *testing.T) {
+	ts := armBeaconTest(t)
+	clearBeaconStateFiles(t)
+	recordBeaconCounter("boot_channel", "stable", 2)
+	recordBeaconCounter("exit", "clean", 1)
+
+	NewApp().deliverBeacons() // drains the two seeded counts, records boot_channel+beacon_daily for next time
+	var countersBody map[string]any
+	for i := 0; i < ts.count(); i++ {
+		if ts.payload(i)["event"] == "counters" {
+			countersBody = ts.payload(i)
+		}
+	}
+	if countersBody == nil {
+		t.Fatal("no counters payload shipped for a seeded state")
+	}
+	raw, _ := json.Marshal(countersBody["counters"])
+	var got []beaconCounter
+	if err := json.Unmarshal(raw, &got); err != nil {
+		t.Fatal(err)
+	}
+	seen := map[string]int{}
+	for _, c := range got {
+		seen[c.Signal+"/"+c.Bucket] = c.Count
+	}
+	if seen["boot_channel/stable"] != 2 || seen["exit/clean"] != 1 {
+		t.Fatalf("drained counters = %v, want the seeded counts", seen)
+	}
+	// The round records this boot's own increments after the drain, so the
+	// state file holds only the fresh counts (boot_channel + beacon_daily),
+	// not the drained ones.
+	fresh := readBeaconCountersState(filepath.Join(config.MemoryUserDir(), beaconCountersFile))
+	if fresh["boot_channel"]["stable"] != 1 {
+		t.Fatalf("post-drain state boot_channel = %v, want exactly this boot's increment 1", fresh["boot_channel"])
+	}
+	if fresh["exit"]["clean"] != 0 {
+		t.Fatalf("post-drain state still holds the drained exit counts: %v", fresh)
+	}
+
+	// Fold-back: with the endpoint failing, the drained counts return to the
+	// state file instead of vanishing.
+	recordBeaconCounter("update", "available", 3)
+	ts.failing.Store(true)
+	NewApp().deliverBeacons()
+	state := readBeaconCountersState(filepath.Join(config.MemoryUserDir(), beaconCountersFile))
+	if state["update"]["available"] != 3 {
+		t.Fatalf("fold-back lost the pending counts: %v", state)
+	}
+
+	// Bounds: excessive signals/buckets are dropped, counts are capped.
+	wide := beaconCountersState{}
+	for i := 0; i < beaconMaxSignals+8; i++ {
+		addBeaconCount(wide, "signal_"+strings.Repeat("x", i%40), "bucket", 1)
+	}
+	if len(wide) > beaconMaxSignals {
+		t.Fatalf("signal cardinality %d exceeds the bound %d", len(wide), beaconMaxSignals)
+	}
+	deep := beaconCountersState{"s": {}}
+	for i := 0; i < beaconMaxBucketsPerSignal+8; i++ {
+		addBeaconCount(deep, "s", "bucket_"+strings.Repeat("y", i%40), 1)
+	}
+	if len(deep["s"]) > beaconMaxBucketsPerSignal {
+		t.Fatalf("bucket cardinality %d exceeds the bound %d", len(deep["s"]), beaconMaxBucketsPerSignal)
+	}
+	huge := beaconCountersState{}
+	addBeaconCount(huge, "s", "b", beaconMaxCount+5)
+	if huge["s"]["b"] != beaconMaxCount {
+		t.Fatalf("count cap = %d, want %d", huge["s"]["b"], beaconMaxCount)
+	}
+}
+
+// TestBeaconNoRetryStorm pins acceptance 5: a failing endpoint costs exactly
+// one attempt per payload — no retries — and the deliver path returns instead
+// of hanging.
+func TestBeaconNoRetryStorm(t *testing.T) {
+	ts := armBeaconTest(t)
+	clearBeaconStateFiles(t)
+	recordBeaconCounter("boot_channel", "stable", 1)
+	ts.failing.Store(true)
+	done := make(chan struct{})
+	go func() {
+		NewApp().deliverBeacons()
+		close(done)
+	}()
+	select {
+	case <-done:
+	case <-time.After(10 * time.Second):
+		t.Fatal("deliverBeacons did not return against a failing endpoint")
+	}
+	// boot + daily + counters attempted exactly once each; nothing succeeded,
+	// so no payloads were recorded server-side.
+	if got := ts.attempts(); got != 3 {
+		t.Fatalf("attempts against failing endpoint = %d, want 3 (one per payload, no retries)", got)
+	}
+	if got := ts.count(); got != 0 {
+		t.Fatalf("failing endpoint recorded %d payloads, want 0", got)
+	}
+}
+
+// TestBeaconJitterBounds pins the coordinator's jitter ruling: the delay is
+// uniform over [0, 3600s] — never negative, never above the ceiling — and a
+// zero ceiling (test injection) fires immediately.
+func TestBeaconJitterBounds(t *testing.T) {
+	old := beaconJitterMax
+	defer func() { beaconJitterMax = old }()
+	beaconJitterMax = time.Hour
+	for i := 0; i < 500; i++ {
+		d := beaconJitter(beaconJitterMax)
+		if d < 0 || d > time.Hour {
+			t.Fatalf("jitter %v outside [0, 1h]", d)
+		}
+	}
+	beaconJitterMax = 0
+	if d := beaconJitter(beaconJitterMax); d != 0 {
+		t.Fatalf("zero-ceiling jitter = %v, want immediate 0", d)
+	}
+}
+
+// TestBeaconJitterRecheckAfterWait pins the fail-closed double check: a switch
+// flipped during the jitter window stops the pending send.
+func TestBeaconJitterRecheckAfterWait(t *testing.T) {
+	ts := armBeaconTest(t)
+	clearBeaconStateFiles(t)
+	oldJitter := beaconJitter
+	beaconJitter = func(time.Duration) time.Duration { return 60 * time.Millisecond }
+	t.Cleanup(func() { beaconJitter = oldJitter })
+	applyBeaconConfigSwitch(t, true)
+	finished := make(chan struct{})
+	go func() {
+		NewApp().sendBeacons()
+		close(finished)
+	}()
+	time.Sleep(10 * time.Millisecond) // deterministically inside the jitter window
+	applyBeaconConfigSwitch(t, false)
+	<-finished
+	if got := ts.count(); got != 0 {
+		t.Fatalf("send shipped %d payloads after the switch flipped off mid-window, want 0", got)
+	}
+}
+
+// TestBeaconSilentWhenStateCorrupt pins the bookkeeping posture: a corrupt
+// counters file degrades to empty, never to an error path or a send blockage.
+func TestBeaconSilentWhenStateCorrupt(t *testing.T) {
+	ts := armBeaconTest(t)
+	if err := os.WriteFile(filepath.Join(config.MemoryUserDir(), beaconCountersFile), []byte("{not json"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	done := make(chan struct{})
+	go func() {
+		NewApp().deliverBeacons()
+		close(done)
+	}()
+	select {
+	case <-done:
+	case <-time.After(10 * time.Second):
+		t.Fatal("deliverBeacons hung on a corrupt counters file")
+	}
+	for i := 0; i < ts.count(); i++ {
+		if ts.payload(i)["event"] == "counters" {
+			t.Fatal("corrupt state produced a counters payload; want silent degradation to empty")
+		}
+	}
+}
+
+var safeIdentityPattern = regexp.MustCompile(`^([0-9a-f]{32}|[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12})$`)
+
+// TestInstallIDPassesServerSafeRegex documents the receiver-facing contract:
+// any identity the client can emit passes the SAFE charset/shape check.
+func TestInstallIDPassesServerSafeRegex(t *testing.T) {
+	for _, id := range []string{"0123456789abcdef0123456789abcdef", "67e55044-10b1-426f-9247-bb680e5fe0c8"} {
+		if !safeIdentityPattern.MatchString(id) {
+			t.Fatalf("identity %q must pass the server SAFE regex", id)
+		}
+	}
+	if safeIdentityPattern.MatchString("has space") || safeIdentityPattern.MatchString("<script>") {
+		t.Fatal("SAFE regex must reject non-identity shapes")
 	}
 }

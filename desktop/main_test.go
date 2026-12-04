@@ -131,8 +131,11 @@ func TestMain(m *testing.M) {
 	// Tests fail closed for telemetry. Any test that expects a request must
 	// replace the relevant endpoint with an httptest.Server explicitly.
 	crashEndpoint = "http://127.0.0.1:0/v1/report"
-	pingEndpoint = "http://127.0.0.1:0/v1/ping"
+	beaconEndpoint = "http://127.0.0.1:0/t/beacon"
 	metricsEndpoint = "http://127.0.0.1:0/v1/metrics"
+	// tl1998: no jitter in tests — an incidental sendBeacons fires immediately
+	// against the dead endpoint above instead of lurking in a goroutine.
+	beaconJitterMax = 0
 	// Neutralize the Wails runtime-event bridge for the whole test binary:
 	// outside a running Wails app, runtime.EventsEmit log.Fatals on the plain
 	// contexts tests use, killing the process from any emitting code path.
@@ -196,10 +199,10 @@ func TestTestMainShellPinIsActive(t *testing.T) {
 func TestDesktopTestTelemetryEndpointsAreFailClosed(t *testing.T) {
 	for name, endpoint := range map[string]string{
 		"crash":   crashEndpoint,
-		"ping":    pingEndpoint,
+		"beacon":  beaconEndpoint,
 		"metrics": metricsEndpoint,
 	} {
-		if strings.Contains(endpoint, "crash.reasonix.io") {
+		if strings.Contains(endpoint, "crash.reasonix.io") || strings.Contains(endpoint, "iepose.cn") {
 			t.Fatalf("%s test endpoint targets production: %s", name, endpoint)
 		}
 	}
