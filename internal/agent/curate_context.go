@@ -264,6 +264,11 @@ func (a *Agent) commitCurateProjection(commit curateProjectionCommit) (Compactio
 		return CompactionState{}, errCompressStaleContext
 	}
 	prev := a.sess.compactionState
+	// tl2007: curate replaces the projection wholesale but never rewrites
+	// canonical, so the fold-range log (canonical-coordinate anchors) stays
+	// valid — carry it through instead of dropping it. Curate derives no
+	// records of its own (the append write point is the ranges fold only).
+	state.FoldRanges = prev.FoldRanges
 	a.sess.compactionState = state
 	if err := a.persistCompactionStateLocked(); err != nil {
 		a.sess.compactionState = prev

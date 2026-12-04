@@ -187,6 +187,39 @@ type RecallLedger struct {
 	SpentTokens int    `json:"spent_tokens,omitempty"`
 }
 
+// FoldRangeRecord (tl2007) registers one ranges fold's source-reference
+// geometry: the note's #n citations are view coordinates as laid out when the
+// note was written (compact_ranges.go rangesNoteInstruction), and this record
+// is the fold-time translation anchor between that coordinate space and the
+// canonical transcript. canonical(ref) = CanonicalStart + (ref - RefStart) —
+// the view segment maps linearly onto canonical because the fold's working
+// view tail IS the canonical tail (projectionCoverageForFold's start >= body
+// branch, whose coverage formula this mirrors structurally). Records are
+// appended only by the ranges fold transaction; every other sidecar writer
+// either inherits the array untouched or drops it wholesale on lineage reset
+// (canonical may have been rewound, invalidating the anchors). Canonical is
+// never rewritten, so a record stays valid for the session's whole life;
+// cleanup is out of scope (sidecarsweep lane, per the task's non-goals).
+// ~100 bytes per fold; absent on pre-tl2007 sidecars, which degrade to the
+// tl1993 computed-intervals path with zero migration.
+type FoldRangeRecord struct {
+	// NoteHash fingerprints the note that carries the #n citations
+	// (summaryContentHash), matching ContextProjection.SummaryHash of the
+	// projection installed by the same fold — a diagnostic link, not a gate.
+	NoteHash string `json:"note_hash,omitempty"`
+	// RefStart/RefEnd is the closed [RefStart, RefEnd] view-coordinate interval
+	// the note instruction quoted (source messages #RefStart to #RefEnd).
+	RefStart int `json:"ref_start"`
+	RefEnd   int `json:"ref_end"`
+	// CanonicalStart is the canonical position RefStart addresses; positions
+	// inside the interval advance one-for-one (kept messages included — their
+	// canonical copies are the same bytes their projection copies are).
+	CanonicalStart int `json:"canonical_start"`
+	// ProjectionVersion is the projection this fold installed (diagnostic
+	// anchor back to the receipt and the projection body).
+	ProjectionVersion uint64 `json:"projection_version,omitempty"`
+}
+
 // CompactionState is the session context sidecar payload.
 type CompactionState struct {
 	SchemaVersion      int                        `json:"schema_version"`
@@ -208,6 +241,13 @@ type CompactionState struct {
 	// bump: readers predating the field ignore it (the established
 	// unknown-field tolerance on this sidecar).
 	Recall *RecallLedger `json:"recall,omitempty"`
+	// FoldRanges (tl2007) is the append-only log of per-fold note-reference
+	// geometry (see FoldRangeRecord). Only the ranges fold transaction appends;
+	// every other CompactionState replacement must carry the slice through
+	// unchanged (drop it only on lineage resets, where canonical anchors die).
+	// Absent on legacy sidecars — readers degrade to the computed-intervals
+	// path with zero migration, so no schema bump either.
+	FoldRanges []FoldRangeRecord `json:"fold_ranges,omitempty"`
 	// NativeContextEditingAccepted latches the first successful native request.
 	// ContextEditingFallbackLocal persists the only allowed request-shape switch:
 	// an explicit unsupported response before that latch was set.
