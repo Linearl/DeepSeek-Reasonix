@@ -3,6 +3,7 @@ package agent
 import (
 	"log/slog"
 	"os"
+	"strings"
 	"sync/atomic"
 	"time"
 
@@ -69,6 +70,18 @@ func cachedSessionLoadResult(path string, hasher *sessionTranscriptHasher) (sess
 	}
 	logPath := store.SessionEventLog(path)
 	if logPath == "" {
+		return sessionLoadResult{}, false
+	}
+	// tl2021 (CodeQL go/path-injection #349): path rides the remote
+	// client-controlled session path and this derived log path feeds
+	// os.Stat below (plus the whitespace tail probe). DotDotCheck-shaped
+	// barrier (TaintedPathCustomizations.qll DotDotCheck; same recipe as
+	// tl1999 #342). A ".."-shaped logPath is a guaranteed cache miss anyway —
+	// nothing seeds the graph cache under such a key — so this returns the
+	// ordinary miss the caller already treats as "fall through to full
+	// replay"; behaviorally a no-op on every reachable input.
+	if strings.Contains(logPath, "..") {
+		sessionEventLogLoadCacheMisses.Add(1)
 		return sessionLoadResult{}, false
 	}
 	st := sessionGraphCacheGet(logPath)

@@ -8,6 +8,7 @@ import (
 	"log/slog"
 	"os"
 	"path/filepath"
+	"strings"
 	"time"
 
 	"reasonix/internal/fileutil"
@@ -108,6 +109,16 @@ func appendSessionEventLogEntries(sessionPath string, entries []sessionEventLogE
 func readSessionEventLogHeader(sessionPath string) (sessionEventLogHeader, bool, error) {
 	path := store.SessionEventLog(sessionPath)
 	if path == "" {
+		return sessionEventLogHeader{}, false, nil
+	}
+	// tl2021 (CodeQL go/path-injection #348): sessionPath rides the remote
+	// client-controlled session path, and this derived log path feeds
+	// os.Open. DotDotCheck-shaped barrier (TaintedPathCustomizations.qll
+	// DotDotCheck; same recipe as tl1999 #342). Behaviorally a no-op on real
+	// paths (absolute, resolution-cleaned upstream); a traversal-shaped path
+	// lands on the same ok=false outcome as the not-found branch below — the
+	// guard only pins it earlier and keeps a ".."-keyed file from being read.
+	if strings.Contains(path, "..") {
 		return sessionEventLogHeader{}, false, nil
 	}
 	f, err := os.Open(path)

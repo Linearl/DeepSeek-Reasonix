@@ -111,6 +111,18 @@ func deliverRecallFile(ctx context.Context, result tool.RecallResult) (string, e
 	}
 	defer lease.Release()
 	dir := filepath.Join(lease.Dir(), "recall")
+	// tl2021 (CodeQL go/path-injection #350/#351): dir rides the session
+	// temporary root, which derives from the remote-tainted session path, and
+	// both flagged sinks (os.MkdirAll here and the os.WriteFile on the path
+	// joined below) sit downstream of it. filepath.Join cleans its result, so
+	// a real dir can never contain ".." — but the query does not model Join's
+	// clean (only Clean("/"+e)), so this explicit DotDotCheck-shaped guard is
+	// the barrier form it recognizes (TaintedPathCustomizations.qll
+	// DotDotCheck; same recipe as tl1999 #342). Guarding dir severs the taint
+	// for both sinks; it is a no-op on every reachable input.
+	if strings.Contains(dir, "..") {
+		return "", fmt.Errorf(`recall output_mode=file resolved a session temporary path containing ".." segments`)
+	}
 	if err := os.MkdirAll(dir, 0o700); err != nil {
 		return "", fmt.Errorf("recall output_mode=file could not create its directory: %w", err)
 	}
