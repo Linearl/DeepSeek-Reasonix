@@ -575,8 +575,8 @@ export const LAB_LAYOUT_DEFAULT: StrictLabLayout = {
           tier: "recommended",
           onKeys: ["experimentalJsonlZstd"],
         },
-        // tl1287：DAG 迁移卡已转正迁出实验室——pane 与扫描/执行动作改宿主
-        // 会话存储卡（sessionStore 分支内，DagMigrationSection），不再占
+        // tl1287：schema-2 迁移卡已转正迁出实验室——pane 与扫描/执行动作改宿主
+        // 会话存储卡（sessionStore 分支内，EventLogMigrationSection），不再占
         // rail。rail 卡与 pane 白名单随之摘除 id（yaml 同步删除）。
         // tl1309 卡③：GC 策略（tl1286）与闲置释放（775）两参数卡迁出本组——
         // 入基础设施组「资源治理」卡成员行（同为内存/资源生命周期面；字段

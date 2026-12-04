@@ -21842,10 +21842,10 @@ button.statusbar__mcp:focus-visible {
 .lab-section-card__body > .settings-field:last-child {
   padding-bottom: 0;
 }
-/* tl1292：会话存储卡「扫描&清理迁移备份」子卡内，DAG 迁移与其备份清理是同一
+/* tl1292：会话存储卡「扫描&清理迁移备份」子卡内，schema-2 迁移与其备份清理是同一
    生命周期的两步，中间加一道细分隔线分段不断组。走既有 data 钩子选择器
    （不新增 className，class-contract 零新增），token 同 lab-section-card。 */
-.lab-section-card__body > [data-dag-backup-cleanup] {
+.lab-section-card__body > [data-eventlog-backup-cleanup] {
   margin-top: 6px;
   padding-top: 10px;
   border-top: 1px solid var(--border-soft);
@@ -21872,7 +21872,7 @@ button.statusbar__mcp:focus-visible {
 .lab-subitem__ops .settings-actions {
   margin: 0;
 }
-/* tl1886 D-2：settings-actions 定义补齐（Dag 备份/迁移与本地服务页 6 处
+/* tl1886 D-2：settings-actions 定义补齐（schema-2 备份/迁移与本地服务页 6 处
    引用的按钮行容器此前无定义——按钮靠 .btn 自身样式，行布局缺失）。 */
 .settings-actions {
   display: flex;
@@ -21898,66 +21898,66 @@ button.statusbar__mcp:focus-visible {
 /* tl1573-r2（缺陷②）：确认清单的逐文件记录行是数据读数，再降一档到数据
    档 --text-xs（11px；res-panel__table 同档先例）——状态行（--text-sm）与
    数据行（--text-xs）两级分职，全部出自 tl1545 七档令牌。 */
-.lab-subitem__ops .dag-backup-cleanup__record {
+.lab-subitem__ops .eventlog-backup-cleanup__record {
   font-size: var(--text-xs);
 }
 /* tl1573-r2（缺陷③）：清理结果弹面板——复用 .modal-backdrop/.modal 公共骨架
    （任务 980 详情弹窗先例），本块只补差异：覆盖层之上（--z-popover-elevated
    压过设置页自身覆盖层）+ 宽幅纵向滚动 + 表格档。 */
-.dag-cleanup-result-backdrop {
+.eventlog-cleanup-result-backdrop {
   --wails-draggable: no-drag;
   z-index: var(--z-popover-elevated);
 }
-.dag-cleanup-result {
+.eventlog-cleanup-result {
   max-width: min(640px, 92vw);
   display: flex;
   flex-direction: column;
   max-height: min(80vh, 640px);
 }
-.dag-cleanup-result__bar {
+.eventlog-cleanup-result__bar {
   display: flex;
   align-items: center;
   justify-content: space-between;
   gap: 8px;
   margin-bottom: 10px;
 }
-.dag-cleanup-result__title {
+.eventlog-cleanup-result__title {
   margin: 0;
   font-size: var(--text-md);
   font-weight: 600;
 }
-.dag-cleanup-result__summary {
+.eventlog-cleanup-result__summary {
   margin: 0 0 10px;
 }
-.dag-cleanup-result__scroll {
+.eventlog-cleanup-result__scroll {
   overflow: auto;
   min-height: 0;
 }
-.dag-cleanup-result__table {
+.eventlog-cleanup-result__table {
   width: 100%;
   border-collapse: collapse;
   font-size: var(--text-xs);
 }
-.dag-cleanup-result__table th,
-.dag-cleanup-result__table td {
+.eventlog-cleanup-result__table th,
+.eventlog-cleanup-result__table td {
   text-align: left;
   padding: 5px 8px;
   border-top: 1px solid var(--border-soft);
   white-space: nowrap;
 }
-.dag-cleanup-result__table th {
+.eventlog-cleanup-result__table th {
   color: var(--text-2);
   font-weight: 600;
 }
-.dag-cleanup-result__name {
+.eventlog-cleanup-result__name {
   max-width: 260px;
   overflow: hidden;
   text-overflow: ellipsis;
 }
-.dag-cleanup-result__status--kept {
+.eventlog-cleanup-result__status--kept {
   color: var(--ok);
 }
-.dag-cleanup-result__status--failed {
+.eventlog-cleanup-result__status--failed {
   color: var(--danger);
 }
 

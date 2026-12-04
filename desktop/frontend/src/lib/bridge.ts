@@ -410,7 +410,7 @@ export interface RecoveryCopyGroupView {
 }
 
 /** RecoveryChainView is one candidate chain a merge could promote: a transcript as
- *  seen from one of its heads. A session log is a DAG, each head is the tip of one
+ *  seen from one of its heads. a schema-2 log is a parent-pointer append log, each head names one chain tip
  *  chain back to the root, and a copy is a whole file that forked off - so a chain
  *  is complete on its own and "longest" is a number, not a guess. */
 export interface RecoveryChainView {
@@ -1195,7 +1195,7 @@ export interface SessionStorageMigrationReportView {
 // tl1227: one schema-2 session as the lab action card sees it. Status is
 // pending / active (open in this app, will be skipped) / migrated / skipped /
 // failed; active never gets a silent retry, it asks the user to close the tab.
-export interface DagMigrationSessionView {
+export interface EventLogMigrationSessionView {
   sessionPath: string;
   label: string;
   logBytes: number;
@@ -1205,8 +1205,8 @@ export interface DagMigrationSessionView {
   active?: boolean;
 }
 
-export interface DagMigrationScanView {
-  sessions: DagMigrationSessionView[];
+export interface EventLogMigrationScanView {
+  sessions: EventLogMigrationSessionView[];
   scanned: number;
   /** Self-heal *.pre-repair-* snapshot trees, deliberately excluded. */
   backups: number;
@@ -1214,8 +1214,8 @@ export interface DagMigrationScanView {
   error?: string;
 }
 
-export interface DagMigrationRunView {
-  sessions: DagMigrationSessionView[];
+export interface EventLogMigrationRunView {
+  sessions: EventLogMigrationSessionView[];
   migrated: number;
   active: number;
   skipped: number;
@@ -1225,7 +1225,7 @@ export interface DagMigrationRunView {
 
 // tl1287⑤: 迁移备份（*.dagbak-tl1227）清理——plan 只读给清单与体量，run
 // 现算清单执行（不信任 plan 时刻的列表）。
-export interface DagBackupCleanupPlanView {
+export interface EventLogBackupCleanupPlanView {
   backups: { path: string; bytes: number; modifiedAt: number }[];
   deletable: { path: string; bytes: number; modifiedAt: number }[];
   keepPath?: string;
@@ -1236,7 +1236,7 @@ export interface DagBackupCleanupPlanView {
   error?: string;
 }
 
-export interface DagBackupCleanupRunView {
+export interface EventLogBackupCleanupRunView {
   deleted: number;
   deletedBytes: number;
   failed: number;
@@ -1244,11 +1244,11 @@ export interface DagBackupCleanupRunView {
   details?: string[];
   // tl1573-r2 缺陷③：逐行结局（保留份在最前，其余按删除顺序=时间从新到旧）。
   // 可选：旧包（包92 及更早）的后端不带 rows——结果面板用 plan 清单合成行兜底。
-  rows?: DagBackupCleanupRunRow[];
+  rows?: EventLogBackupCleanupRunRow[];
 }
 
 /** tl1573-r2 缺陷③：结果表格的行——一份备份的执行结局。 */
-export interface DagBackupCleanupRunRow {
+export interface EventLogBackupCleanupRunRow {
   path: string;
   bytes: number;
   /** unix millis */
@@ -2245,12 +2245,12 @@ export interface AppBindings extends ToolRecoveryBindings, ModelSettingsBindings
   SessionV5StoreLocation(): Promise<string>;
   PlanSessionV5Import(): Promise<SessionStorageMigrationPlanView>;
   RunSessionV5Import(): Promise<SessionStorageMigrationReportView>;
-  // tl1227: DAG schema-2 → schema-1 one-shot migration (lab action card,
+  // tl1227: schema-2 → schema-1 one-shot migration (lab action card,
   // storage group). Scan is read-only; Run skips sessions this app has open.
-  ScanDagMigration(): Promise<DagMigrationScanView>;
-  RunDagMigration(): Promise<DagMigrationRunView>;
-  PlanDagBackupCleanup(): Promise<DagBackupCleanupPlanView>;
-  RunDagBackupCleanup(): Promise<DagBackupCleanupRunView>;
+  ScanEventLogMigration(): Promise<EventLogMigrationScanView>;
+  RunEventLogMigration(): Promise<EventLogMigrationRunView>;
+  PlanEventLogBackupCleanup(): Promise<EventLogBackupCleanupPlanView>;
+  RunEventLogBackupCleanup(): Promise<EventLogBackupCleanupRunView>;
   /**
    * Relaunch the desktop so boot-time settings take effect. Not the same as
    * RestartAndUpdate: this publishes nothing, it only reopens what is on disk.
@@ -2272,9 +2272,9 @@ export interface AppBindings extends ToolRecoveryBindings, ModelSettingsBindings
   // Task 161: transcript cache-size tuning (experimental).
   SetExperimentalCacheTuning(enabled: boolean): Promise<void>;
   SetTranscriptCacheTuning(maxCachedTabs: number, historyBodyBudgetMb: number, markdownBudgetMb: number): Promise<void>;
-  SetDagGraphCacheCapacity(capacity: number): Promise<void>;
-  SetDagGraphCacheMaxMB(maxMB: number): Promise<void>;
-  SetDagGraphCacheEntryMaxMB(maxMB: number): Promise<void>;
+  SetSessionGraphCacheCapacity(capacity: number): Promise<void>;
+  SetSessionGraphCacheMaxMB(maxMB: number): Promise<void>;
+  SetSessionGraphCacheEntryMaxMB(maxMB: number): Promise<void>;
   SetExperimentalColdCacheCompact(enabled: boolean): Promise<void>;
   /** tl1378: curate_context fine-grained tier (boot snapshot, restart to apply). */
   SetExperimentalCurateContext(enabled: boolean): Promise<void>;
@@ -7573,9 +7573,9 @@ function makeMockApp(): AppBindings {
     async SetExperimentalJsonlZstd() {},
     async SetExperimentalCacheTuning() {},
     async SetTranscriptCacheTuning() {},
-    async SetDagGraphCacheCapacity() {},
-    async SetDagGraphCacheMaxMB() {},
-    async SetDagGraphCacheEntryMaxMB() {},
+    async SetSessionGraphCacheCapacity() {},
+    async SetSessionGraphCacheMaxMB() {},
+    async SetSessionGraphCacheEntryMaxMB() {},
     async SetExperimentalColdCacheCompact() {},
     async SetExperimentalCurateContext() {},
     async SetExperimentalReviewHint() {},
@@ -7605,7 +7605,7 @@ function makeMockApp(): AppBindings {
       return { path: "", sampledAt: "", totalBytes: 0, categories: [
         { key: "transcript", name: "Transcript", bytes: 0, percent: 0 },
         { key: "snapshot", name: "Snapshot", bytes: 0, percent: 0 },
-        { key: "dag", name: "DAG", bytes: 0, percent: 0 },
+        { key: "sessionGraph", name: "Session graph", bytes: 0, percent: 0 },
         { key: "frontendCache", name: "Frontend cache", bytes: 0, percent: 0 },
         { key: "other", name: "Other", bytes: 0, percent: 0 },
       ] };
@@ -7652,10 +7652,10 @@ function makeMockApp(): AppBindings {
     async OpenTasklistDBLocation() { console.info("mock OpenTasklistDBLocation"); },
     async OpenTasklistBoard() { console.info("mock OpenTasklistBoard"); return { path: "", stale: false, opened: false, error: "browser mock cannot open the exported board" }; },
     async SetTasklistDBPath() {},
-    async ScanDagMigration() { return { sessions: [], scanned: 0, backups: 0, elapsedMs: 0 }; },
-    async RunDagMigration() { return { sessions: [], migrated: 0, active: 0, skipped: 0, failed: 0, elapsedMs: 0 }; },
-    async PlanDagBackupCleanup() { return { backups: [], deletable: [], deleteBytes: 0, remainingMigrations: 0 }; },
-    async RunDagBackupCleanup() { return { deleted: 0, deletedBytes: 0, failed: 0, rows: [] }; },
+    async ScanEventLogMigration() { return { sessions: [], scanned: 0, backups: 0, elapsedMs: 0 }; },
+    async RunEventLogMigration() { return { sessions: [], migrated: 0, active: 0, skipped: 0, failed: 0, elapsedMs: 0 }; },
+    async PlanEventLogBackupCleanup() { return { backups: [], deletable: [], deleteBytes: 0, remainingMigrations: 0 }; },
+    async RunEventLogBackupCleanup() { return { deleted: 0, deletedBytes: 0, failed: 0, rows: [] }; },
     async SetSessionCollabGates() {},
     async SetSessionCollabBackground() {},
     async SetSessionCollabReplyNudge() {},

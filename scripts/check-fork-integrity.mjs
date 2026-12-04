@@ -374,7 +374,7 @@ export const CHECKS = [
   { feature: "任务170 工具注册", file: "internal/boot/boot.go", patterns: ["agent.NewRenameSessionTool(collab", "agent.NewMoveTopicToGroupTool(collab"] },
 
   // ── 任务 187：大会话首开读放大治理（尾部重放 + 写保护）（2026-09-20）──
-  { feature: "任务187 尾部窗口重放", file: "internal/agent/session_dag_replay.go", patterns: ["func replaySessionDAGTail", "func sessionDAGTailWindowStart", "errSessionDAGTailUnavailable", "tailTruncated"] },
+  { feature: "任务187 尾部窗口重放", file: "internal/agent/session_eventlog_replay.go", patterns: ["func replaySessionEventLogTail", "func sessionEventLogTailWindowStart", "errSessionEventLogTailUnavailable", "tailTruncated"] },
   { feature: "任务187 首屏加载入口与阈值", file: "internal/agent/session_load.go", patterns: ["func loadSessionTranscriptTail", "sessionTranscriptTailThresholdBytes", "sessionTranscriptTailWindowBytes"] },
   { feature: "任务187 首屏 Session 与写保护", file: "internal/agent/session_load.go", patterns: ["func LoadSessionTail(path string) (*Session, error)", "func (s *Session) upgradeTruncatedTranscriptForWrite(path string) error"] },
   { feature: "任务187 截断标记与会话克隆传递", file: "internal/agent/session.go", patterns: ["func (s *Session) TailTruncated", "tailTruncated:           s.tailTruncated"] },
@@ -451,8 +451,8 @@ export const CHECKS = [
   { feature: "任务380 冷缓存压缩对账日志（压前压后字节+catalog 成本估算）", file: "desktop/cold_cache_compact.go", patterns: ["coldCacheUsageCapture", "bytesBefore", "costAmount", "costCurrency"] },
   { feature: "任务356 手动挡修复按钮不置灰（分档 disabled+confirm+分档 hint）", file: "desktop/frontend/src/components/SessionEventsPanel.tsx", patterns: ["mode === \"manual\" ? busy : busy || entry.busy", "busyConfirm", "busyHintManual"] },
   { feature: "任务297 实验室存储成本卡（开关+两数值；1134 迁 ExperimentalLabSection）", file: "desktop/frontend/src/components/ExperimentalLabSection.tsx", patterns: ["SetColdCacheCompactMinBytes(kb * 1024)", "SetColdCacheCompactIdleMinutes(h * 60)"] },
-  { feature: "任务347 驻留并入缓存调优第四块+LRU 容量字段（1134 迁 ExperimentalLabSection）", file: "desktop/frontend/src/components/ExperimentalLabSection.tsx", patterns: ["SetDagGraphCacheCapacity(v)", "SetExperimentalActiveTabResident(on)"] },
-  { feature: "任务347 view 报告图缓存生效容量（196fix2 契约读回）", file: "desktop/settings_app.go", patterns: ["DagGraphCacheCapacity:          config.DagGraphCacheCapacity(cfg)"] },
+  { feature: "任务347 驻留并入缓存调优第四块+LRU 容量字段（1134 迁 ExperimentalLabSection）", file: "desktop/frontend/src/components/ExperimentalLabSection.tsx", patterns: ["SetSessionGraphCacheCapacity(v)", "SetExperimentalActiveTabResident(on)"] },
+  { feature: "任务347 view 报告图缓存生效容量（196fix2 契约读回）", file: "desktop/settings_app.go", patterns: ["SessionGraphCacheCapacity:      config.SessionGraphCacheCapacity(cfg)"] },
   { feature: "任务345 修复会话列表 会话名兜底+状态+繁忙禁用", file: "desktop/frontend/src/components/SessionEventsPanel.tsx", patterns: ["entry.busy", "statusBusy", "title={entry.path}"] },
   { feature: "任务345 Go 侧 display title 链+Busy 字段", file: "desktop/session_events_app.go", patterns: ["sessionEventsDisplayTitle", "Busy bool `json:\"busy\"`"] },
   // 任务 800：346 的用量卡内纵向分组随明细退役**有意删除**（明细权威位=
@@ -1330,12 +1330,12 @@ export const CHECKS = [
   // 与关闭失效（关 tab / detached 释放 / 删会话三钩子调 InvalidateSessionGraph）
   // 是本件的全部特征。merge 若顶掉，闭会话图形重新无限滞留且无编译错误——
   // 锚定逐出守卫、失效导出与三处钩子、配置键。
-  { feature: "499 cache 字节上限两层（LRU 逐出永不逐 just-put/单体超限拒绝入场）", file: "internal/agent/save_dag_graph_cache.go", patterns: ["func sessionGraphCacheEvictOverbudgetLocked", "sessionGraphCacheEntryRefusals.Add(1)", "func SessionGraphCacheByteStats"] },
-  { feature: "499 关会话即失效（InvalidateSessionGraph 导出）", file: "internal/agent/save_dag_graph_cache.go", patterns: ["func InvalidateSessionGraph(sessionPath string) (freedBytes int64, ok bool)", "func SessionGraphCacheInvalidations"] },
-  { feature: "499 失效钩子三落点（关tab/detached释放/删会话）", file: "desktop/tabs.go", patterns: ["invalidated dag graph cache on tab close"] },
-  { feature: "499 失效钩子 detached 释放", file: "desktop/detached_idle_release.go", patterns: ["invalidated dag graph cache on detached release"] },
-  { feature: "499 失效钩子删会话", file: "desktop/app_session_delete.go", patterns: ["invalidated dag graph cache on session delete"] },
-  { feature: "499 配置键字节上限双键+渲染", file: "internal/config/config.go", patterns: ["dag_graph_cache_max_mb", "dag_graph_cache_entry_max_mb"] },
+  { feature: "499 cache 字节上限两层（LRU 逐出永不逐 just-put/单体超限拒绝入场）", file: "internal/agent/save_session_graph_cache.go", patterns: ["func sessionGraphCacheEvictOverbudgetLocked", "sessionGraphCacheEntryRefusals.Add(1)", "func SessionGraphCacheByteStats"] },
+  { feature: "499 关会话即失效（InvalidateSessionGraph 导出）", file: "internal/agent/save_session_graph_cache.go", patterns: ["func InvalidateSessionGraph(sessionPath string) (freedBytes int64, ok bool)", "func SessionGraphCacheInvalidations"] },
+  { feature: "499 失效钩子三落点（关tab/detached释放/删会话）", file: "desktop/tabs.go", patterns: ["invalidated session graph cache on tab close"] },
+  { feature: "499 失效钩子 detached 释放", file: "desktop/detached_idle_release.go", patterns: ["invalidated session graph cache on detached release"] },
+  { feature: "499 失效钩子删会话", file: "desktop/app_session_delete.go", patterns: ["invalidated session graph cache on session delete"] },
+  { feature: "499 配置键字节上限双键+渲染", file: "internal/config/config.go", patterns: ["session_graph_cache_max_mb", "session_graph_cache_entry_max_mb"] },
 
   // 任务410 Sentinel 降维版（硬禁区底线+出口 secret 扫描，yolo 下也生效）。
   // 三个锚各护一面：前置检查调用点（被顶掉=底线失效）、零模型参与源码断言

@@ -112,7 +112,7 @@ function batchRun(overrides: Partial<PreRepairBatchCleanupView> = {}): PreRepair
 }
 
 /** installRuntimeEvents 装一个可手动派发的事件缝（window.runtime 先例：
- *  DagMigrationSection 的进度事件同形态），返回 (payload) => 派发。 */
+ *  EventLogMigrationSection 的进度事件同形态），返回 (payload) => 派发。 */
 function installRuntimeEvents(): (payload: Record<string, unknown>) => void {
   let listener: ((...args: unknown[]) => void) | null = null;
   (globalThis.window as unknown as { runtime?: unknown }).runtime = {

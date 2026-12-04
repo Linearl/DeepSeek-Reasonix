@@ -21,13 +21,13 @@ const WINDOWS = [
 // HeapCatKey mirrors the backend's five fixed bucket keys so the locale lookup
 // stays a concrete union (the maps are strongly typed; a plain string would
 // widen the template literal). The server always returns exactly these keys.
-type HeapCatKey = "transcript" | "snapshot" | "dag" | "frontendCache" | "other";
+type HeapCatKey = "transcript" | "snapshot" | "sessionGraph" | "frontendCache" | "other";
 
 // Five fixed palette slots, all existing theme tokens (check:theme-token safe).
 const CATEGORY_COLORS: Record<string, string> = {
   transcript: "var(--accent)",
   snapshot: "var(--ok)",
-  dag: "var(--warn)",
+  sessionGraph: "var(--warn)",
   frontendCache: "var(--danger)",
   other: "var(--fg-dim)",
 };

@@ -205,7 +205,7 @@ export interface SettingsView {
   maxCachedTabs?: number;
   // Task 347: effective replayed-graph cache LRU capacity (task 196fix2;
   // 0-in-file reports as the built-in 3, range 1-16).
-  dagGraphCacheCapacity?: number;
+  sessionGraphCacheCapacity?: number;
   historyBodyBudgetMb?: number;
   markdownBudgetMb?: number;
   experimentalCacheTuning?: boolean;

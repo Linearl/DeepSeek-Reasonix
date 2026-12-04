@@ -684,7 +684,7 @@ export function RecoveryCopiesSection() {
   const [preRepairSort, setPreRepairSort] = useState<{ key: PreRepairSortKey; dir: "asc" | "desc" } | null>(null);
   // tl1658 现场①：批量的逐项进度（pre-repair-cleanup:progress 事件驱动）。
   // 181 项/3.4GB 的清理是分钟级阻塞桥调用，此前全程零反馈——用户无从知道
-  // 是否在跑（dag-migration:progress 同一先例）。null=不在途/无进度。
+  // 是否在跑（eventlog-migration:progress 同一先例）。null=不在途/无进度。
   const [preRepairProgress, setPreRepairProgress] = useState<{ done: number; total: number; label: string } | null>(
     null,
   );
@@ -2269,7 +2269,7 @@ export function RecoveryCopiesSection() {
       // tl1415f: 版本区的文件形行(采纳后被降级的扫描起点主线)也是「非主线副
       // 本」——采纳前它就是 preferredMainPathOf 本身(闸排除,零变化),采纳后
       // 主线指针落到 Selected 行,降级文件不再被扫(此前一键清理永远够不着
-      // 它)。折叠读与渲染同一模型源;headId 行(文件内 DAG 头)不属文件级清理。
+      // 它)。折叠读与渲染同一模型源;headId 行(文件内 schema-2 头)不属文件级清理。
       const model = buildSessionChainModel(group, chainsRef.current.get(group.mainPath), false);
       const { leftover } = bindCopyChains(model.candidates, group.copies);
       const copyTargets = group.copies
@@ -2673,7 +2673,7 @@ export function RecoveryCopiesSection() {
   const deleteBranches = async () => {
     // tl1415f: 勾选集现在还可能含版本区的文件形行(降级主线等,tl1415f 新增
     // 勾选)——折叠读与渲染同一个模型源(buildSessionChainModel+bindCopyChains),
-    // 副本行与文件形版本行都按 path 收集;headId 行(文件内 DAG 头)不进批量
+    // 副本行与文件形版本行都按 path 收集;headId 行(文件内 schema-2 头)不进批量
     // (head 删除是另一条入口,文件级批量不含它,与此前一致)。
     const chosen = (groups ?? [])
       .flatMap((g) => {
@@ -3624,7 +3624,7 @@ export function RecoveryCopiesSection() {
                 title={c.degraded ? t("settings.sessionVersions.degradedHint") : tailPreviewText(c)}
               >
                 <div className="rc-clip1">
-                  {/* tl1355:无 DAG 后行身份=文件(headId 恒空)——副本文件行显示
+                  {/* tl1355:无图索引后行身份=文件(headId 恒空)——副本文件行显示
                       文件名短标识(recovery-<8 hex>);非副本文件链行显示 headId
                       前 8 位。tl1448:整文件行的路径就是扫描起点主文件时(采纳
                       后被取代的旧主线降级而来;降级兜底行同路径),行身份亮文件

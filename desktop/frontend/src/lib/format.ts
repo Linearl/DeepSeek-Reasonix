@@ -85,7 +85,7 @@ export function formatOptionalTokens(tokens?: number | null, options?: TokenForm
  *
  * Single source for every byte-size surface (perf memory legend, recovery
  * copies, resource panel, session events, remote wizard file list, remote
- * legacy-data summary, session monitor budgets, DAG migration/cleanup cards) —
+ * legacy-data summary, session monitor budgets, event log migration/cleanup cards) —
  * replaces the scattered local implementations consolidated by tl1618.
  *
  * Behaviour (the shape shared by the four identical implementations it

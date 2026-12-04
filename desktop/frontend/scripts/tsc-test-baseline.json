@@ -280,7 +280,7 @@
     "src/__tests__/crash-mock.test.ts": [
       "TS6133"
     ],
-    "src/__tests__/dag-batch-cleanup-tl1573.test.tsx": [
+    "src/__tests__/eventlog-batch-cleanup-tl1573.test.tsx": [
       "TS2352",
       "TS6133"
     ],

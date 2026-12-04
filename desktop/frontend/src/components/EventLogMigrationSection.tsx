@@ -1,4 +1,4 @@
-// tl1227 — DAG 日志迁移动作卡。tl1287③ 起转正：宿主会话存储卡
+// tl1227 — schema-2 日志迁移动作卡。tl1287③ 起转正：宿主会话存储卡
 // （ExperimentalLabSection 的 sessionStore 分支），不再占实验室 rail、
 // 不受任何实验室开关控制（一次性收尾：迁完永久无事）。
 //
@@ -10,7 +10,7 @@
 // 纯展示 + 调用；一切安全边界在后端 dag_migration.go 与
 // internal/agent.MigrateSessionDAGLog 内（本进程打开的会话一律跳过）。
 import { useEffect, useState } from "react";
-import { app, type DagMigrationRunView, type DagMigrationScanView } from "../lib/bridge";
+import { app, type EventLogMigrationRunView, type EventLogMigrationScanView } from "../lib/bridge";
 // tl1287⑤ 的 humanBytes 单源读数格式于 tl1618 并入 lib/formatBytes（KB 口径
 // 统一，报告 §C5 同机制第 8 处），备份清理卡同走该单源。
 import { formatBytes } from "../lib/format";
@@ -18,20 +18,20 @@ import type { Translator } from "../lib/i18n";
 
 type Phase = "idle" | "scanning" | "confirming" | "running" | "done";
 
-const DAG_MIGRATION_PROGRESS_EVENT = "dag-migration:progress";
+const EVENTLOG_MIGRATION_PROGRESS_EVENT = "eventlog-migration:progress";
 
 // tl1337：showHint=false 时不渲染长说明行——宿主子项行的左列简述
 // （settings.sessionStorage.backupGroupDesc）已浓缩本说明要点，防左右重复。
-export function DagMigrationSection({ t, busy, apply, showHint = true }: { t: Translator; busy: boolean; apply: (fn: () => Promise<unknown>) => Promise<boolean>; showHint?: boolean }) {
+export function EventLogMigrationSection({ t, busy, apply, showHint = true }: { t: Translator; busy: boolean; apply: (fn: () => Promise<unknown>) => Promise<boolean>; showHint?: boolean }) {
   const [phase, setPhase] = useState<Phase>("idle");
-  const [scan, setScan] = useState<DagMigrationScanView | null>(null);
-  const [result, setResult] = useState<DagMigrationRunView | null>(null);
+  const [scan, setScan] = useState<EventLogMigrationScanView | null>(null);
+  const [result, setResult] = useState<EventLogMigrationRunView | null>(null);
   const [progressLine, setProgressLine] = useState("");
   const [error, setError] = useState("");
 
   useEffect(() => {
     if (phase !== "running") return;
-    const off = window.runtime?.EventsOn(DAG_MIGRATION_PROGRESS_EVENT, (...args: unknown[]) => {
+    const off = window.runtime?.EventsOn(EVENTLOG_MIGRATION_PROGRESS_EVENT, (...args: unknown[]) => {
       const payload = args[0] as { index?: number; total?: number; label?: string; status?: string } | undefined;
       if (!payload || typeof payload.label !== "string") return;
       setProgressLine(`${payload.index ?? 0}/${payload.total ?? 0} · ${payload.status ?? ""} · ${payload.label}`);
@@ -45,7 +45,7 @@ export function DagMigrationSection({ t, busy, apply, showHint = true }: { t: Tr
     setProgressLine("");
     setPhase("scanning");
     try {
-      const next = await app.ScanDagMigration();
+      const next = await app.ScanEventLogMigration();
       setScan(next);
       setPhase("confirming");
     } catch (e) {
@@ -60,7 +60,7 @@ export function DagMigrationSection({ t, busy, apply, showHint = true }: { t: Tr
     setPhase("running");
     await apply(async () => {
       try {
-        const next = await app.RunDagMigration();
+        const next = await app.RunEventLogMigration();
         setResult(next);
         setPhase("done");
       } catch (e) {
@@ -89,7 +89,7 @@ export function DagMigrationSection({ t, busy, apply, showHint = true }: { t: Tr
   const pendingBytes = pending.reduce((sum, s) => sum + (s.logBytes || 0), 0);
 
   return (
-    <div data-dag-migration="">
+    <div data-eventlog-migration="">
       {showHint && <p className="settings-field__hint-line">{t("settings.dagMigration.hint")}</p>}
       {error !== "" && <p className="settings-field__hint-line">{error}</p>}
 
@@ -104,7 +104,7 @@ export function DagMigrationSection({ t, busy, apply, showHint = true }: { t: Tr
       {phase === "scanning" && <p className="settings-field__hint-line">{t("settings.dagMigration.scanning")}</p>}
 
       {phase === "confirming" && scan && (
-        <div data-dag-migration-confirm="">
+        <div data-eventlog-migration-confirm="">
           <p className="settings-field__hint-line">
             {scan.error
               ? scan.error
@@ -137,7 +137,7 @@ export function DagMigrationSection({ t, busy, apply, showHint = true }: { t: Tr
       )}
 
       {phase === "running" && (
-        <div data-dag-migration-running="">
+        <div data-eventlog-migration-running="">
           <p className="settings-field__hint-line">{t("settings.dagMigration.running")}</p>
           <progress aria-label={t("settings.dagMigration.running")} />
           {progressLine !== "" && <p className="settings-field__hint-line">{progressLine}</p>}
@@ -145,7 +145,7 @@ export function DagMigrationSection({ t, busy, apply, showHint = true }: { t: Tr
       )}
 
       {phase === "done" && (
-        <div data-dag-migration-result="">
+        <div data-eventlog-migration-result="">
           {result && (
             <p className="settings-field__hint-line">
               {t("settings.dagMigration.done", {

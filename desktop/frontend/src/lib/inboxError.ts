@@ -108,7 +108,7 @@ function errorText(error: unknown): string {
   return error instanceof Error ? error.message : String(error);
 }
 
-// Task 51 UI-3: the DAG replay fence is a host fail-safe, not an inbox bug.
+// Task 51 UI-3: the event-log replay fence is a host fail-safe, not an inbox bug.
 // Surface an actionable root cause instead of the generic "cannot operate".
 const REPLAY_LIMIT_PATTERNS = [
   "session history exceeds safe replay limits",
