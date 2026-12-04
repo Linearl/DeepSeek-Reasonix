@@ -259,3 +259,21 @@ Two cautions when applying this criterion:
 Related: the "stable tier" definition in `docs/PROJECT-BACKGROUND.zh-CN.md`
 (推荐／可选／未稳定 three-badge display) is a *display* concern and does not
 decide switch retirement; this section is the switch-retirement criterion.
+
+## Desktop split discipline / App short-circuit ban (CONSTITUTION D14, tl1942/tl2010 20261205)
+
+The `App` struct is a god-object: **2,188 methods scattered across 331 root files** (fork point 891/63 — the shell was born this way upstream, we out-grew it 2.5x during the fast-delivery window). The giant SCC cluster (310 mutually-blocked files) has its fabric exactly there, not in tool coupling: symbol/type sinks do not dissolve it (C-batch measured 310→309; 370 two-node cycles dissected).
+
+Rules (authority: `CONSTITUTION.md` D14; domain summary here):
+
+1. **New features default to `internal/desktop/<domain>/` subpackages.** Root binding shells (tabs.go / settings_app.go / app.go …) delegate only (3-5-line shell, evaluation report §4.0) — no domain logic moves in.
+2. **Every new `func (a *App)` must be declared in the delivery report with its class**: binding-shell delegate or assembly. Anything else is a short-circuit violation and gets bounced. A method-count ratchet gate (lock post-G value, ratchet down) is queued (P3).
+3. **Acceptance criteria (tl2010 拍板口径)**: C-batch = four subpackages landed + tabs.go/app.go out-edges zero + cluster ≤ 250; **SCC < 100 is verified at G-batch** (shell collapse + binds.go merge = the last cut).
+
+Migration guardrails (A-batch rework lessons, mandatory for every batch):
+
+- converge loops must skip symbols that share the package name;
+- re-diff HEAD string literals after every rewrite round (export loops mangle package names/literals);
+- AST codemod pays for itself from segment 2 — batches D/E/F must carry it;
+- test-follow ratio is 35-40% of the batch (move `_test.go` with its subject, always);
+- companion re-pins after any line shift: `pending_state_manifest_tl1652.go` (judge = TestPendingStateManifestCoversRepository) + `check-fork-integrity.mjs` anchors (864) + source-scanning tests' relative paths.

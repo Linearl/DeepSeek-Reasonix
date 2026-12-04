@@ -20,6 +20,7 @@ agent. It is the Reasonix analog of Claude Code's CLAUDE.md.
 - Desktop UI is gated by `desktop/frontend/DESIGN.md` (font-scale ladder / theme-token discipline `check:theme-token` / radius-spacing tiers / popup language / 383 layout whitelist). Violations are design-system defects (task 391).
 - Structure changes are gated by the module registry: `node scripts/check-architecture.mjs --context <module-id>` before, `--changed` after (`docs/ARCHITECTURE_CONTEXT.md`); only new violations block (`architecture-baseline.json`).
 - Every config experimental key reaching the render table needs a lab entry (rail card / merged row / `labNonFeatureKeys` exemption with reason). Gates: `internal/config/experimental_ledger_gate_test.go` + `desktop/frontend/src/__tests__/task562-experiment-tiers.test.ts`.
+- Desktop god-object ban (D14): new desktop logic goes to `internal/desktop/<domain>/`, binding shells delegate only; new `func (a *App)` must be declared + classified in the delivery report (`CONSTITUTION.md` D14, `desktop/AGENTS.md` split-discipline section).
 ## Comments
 
 Default is none — the code is the truth. Write one only when the **why** is
