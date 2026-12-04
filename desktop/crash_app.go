@@ -15,8 +15,10 @@ import (
 	"strconv"
 	"strings"
 
-	"reasonix/internal/config"
+	"reasonix/desktop/internal/desktop/devinfo"
+
 	"reasonix/desktop/internal/desktop/crashtext"
+	"reasonix/internal/config"
 )
 
 // crash_app.go is the crash/feedback/performance reporting surface. Frontend
@@ -54,24 +56,24 @@ type crashBreadcrumb struct {
 }
 
 type crashReport struct {
-	EventID         string     `json:"eventId,omitempty"`
-	DedupKey        string     `json:"dedupKey,omitempty"`
-	InstallID       string     `json:"installId,omitempty"`
-	Kind            string     `json:"kind"`
-	Version         string     `json:"version"`
-	OS              string     `json:"os"`
-	Arch            string     `json:"arch"`
-	Message         string     `json:"message"`
-	Device          deviceInfo `json:"device"`
-	SchemaVersion   int        `json:"schemaVersion,omitempty"`
-	Source          string     `json:"source,omitempty"`
-	Label           string     `json:"label,omitempty"`
-	ErrorType       string     `json:"errorType,omitempty"`
-	ErrorMessage    string     `json:"errorMessage,omitempty"`
-	Stack           string     `json:"stack,omitempty"`
-	ComponentStack  string     `json:"componentStack,omitempty"`
-	TopFrame        string     `json:"topFrame,omitempty"`
-	FingerprintHint string     `json:"fingerprintHint,omitempty"`
+	EventID         string             `json:"eventId,omitempty"`
+	DedupKey        string             `json:"dedupKey,omitempty"`
+	InstallID       string             `json:"installId,omitempty"`
+	Kind            string             `json:"kind"`
+	Version         string             `json:"version"`
+	OS              string             `json:"os"`
+	Arch            string             `json:"arch"`
+	Message         string             `json:"message"`
+	Device          devinfo.DeviceInfo `json:"device"`
+	SchemaVersion   int                `json:"schemaVersion,omitempty"`
+	Source          string             `json:"source,omitempty"`
+	Label           string             `json:"label,omitempty"`
+	ErrorType       string             `json:"errorType,omitempty"`
+	ErrorMessage    string             `json:"errorMessage,omitempty"`
+	Stack           string             `json:"stack,omitempty"`
+	ComponentStack  string             `json:"componentStack,omitempty"`
+	TopFrame        string             `json:"topFrame,omitempty"`
+	FingerprintHint string             `json:"fingerprintHint,omitempty"`
 	// TestMock marks a lab-simulated report (task 642): the report travelled the
 	// real pipeline end to end, but the receiving end must be able to tell it
 	// apart from a real failure. Real crash paths never set it.
@@ -174,7 +176,7 @@ func baseCrashReport(kind string) crashReport {
 		Version: version,
 		OS:      runtime.GOOS,
 		Arch:    runtime.GOARCH,
-		Device:  collectDeviceInfo(),
+		Device:  devinfo.CollectDeviceInfo(),
 		Channel: channel,
 	}
 }

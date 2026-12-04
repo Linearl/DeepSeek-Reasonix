@@ -1,4 +1,4 @@
-package main
+package devinfo
 
 import "testing"
 
@@ -78,7 +78,7 @@ func TestLinuxSessionTypeUsesBoundedBuckets(t *testing.T) {
 }
 
 func TestCollectDeviceInfoSane(t *testing.T) {
-	d := collectDeviceInfo()
+	d := CollectDeviceInfo()
 	if d.Cores < 1 {
 		t.Errorf("Cores = %d", d.Cores)
 	}

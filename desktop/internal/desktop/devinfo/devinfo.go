@@ -1,4 +1,4 @@
-package main
+package devinfo
 
 import (
 	"runtime"
@@ -9,7 +9,7 @@ import (
 // devinfo.go collects coarse machine facts attached to crash reports: OS version,
 // CPU model, core count, RAM. Nothing here identifies a user or machine.
 
-type deviceInfo struct {
+type DeviceInfo struct {
 	OSVersion     string `json:"osVersion,omitempty"`
 	OSBuild       int    `json:"osBuild,omitempty"`
 	OSRevision    int    `json:"osRevision,omitempty"`
@@ -31,10 +31,10 @@ type platformEnvironment struct {
 
 const gib = 1 << 30
 
-func collectDeviceInfo() deviceInfo {
+func CollectDeviceInfo() DeviceInfo {
 	osBuild, osRevision := platformOSBuild()
 	environment := platformEnvironmentInfo()
-	return deviceInfo{
+	return DeviceInfo{
 		OSVersion:     boundedPlatformField(platformOSVersion(), 128),
 		OSBuild:       osBuild,
 		OSRevision:    osRevision,
