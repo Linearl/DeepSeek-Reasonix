@@ -36,6 +36,9 @@ package agent
 // 按 Struct.field 重定位，语义未变仅刷新行号，disposition 维持原判；另登记
 // turnTraceRecord.FlushCount（telemetry turnTrace 快照的 JSON 投影字段，
 // dispPersistedElsewhere——与 sessionRecoveryFailedEvent.RecoveryPending 同款判例）。
+// 20261204（包139 随件）：tl2016 tabs.go 改行（F3 restart 交付链）致 6 项行号漂移
+// （1539→1538 / 1897→1896 / 190→189 / 196→195 / 50→49 / 7635→7643），按 Struct.field
+// 重定位，语义未变仅刷新行号，disposition 维持原判。
 // 20261203（包137 tl1986）：往 boot.go 顶部加 import（iostate）致 CleanupPendingReconciler
 // 行号 204→205 漂移 1 项；按 Struct.field 重定位，语义未变仅刷新行号，disposition 维持原判。
 // 20261204（包138 tl1992）：tl1957 的 Agent.rangesVetoConsultPending 换代为
@@ -136,11 +139,11 @@ var pendingStateManifest = []pendingStateEntry{
 	{"desktop\\session_catalog_availability.go:14", "catalogWorkspaceAvailability.pending", dispExplicitDrop, "可用性检查在途"},
 	{"desktop\\session_takeover.go:443", "takeoverMirror.queue", dispExplicitDrop, "takeover 转发瞬态"},
 	{"desktop\\session_takeover.go:444", "takeoverMirror.pendingReturn", dispExplicitDrop, "takeover 归还在途"},
-	{"desktop\\tabs.go:1539", "tabEventSink.pendingRuntimeEvents", dispExplicitDrop, "事件转发瞬态"},
-	{"desktop\\tabs.go:1897", "asyncRuntimeEmitter.queue", dispExplicitDrop, "事件转发瞬态"},
-	{"desktop\\tabs.go:190", "WorkspaceTab.decisionPatternsPending", dispExplicitDrop, "懒加载待办；重启重建"},
-	{"desktop\\tabs.go:196", "WorkspaceTab.pendingLegacyPinnedFiles", dispExplicitDrop, "懒加载待办；重启重建"},
-	{"desktop\\tabs.go:50", "tabDisplayState.pendingWrites", dispExplicitDrop, "显示索引待写；display-index 派生可重建，save 链亦补写"},
+	{"desktop\\tabs.go:1538", "tabEventSink.pendingRuntimeEvents", dispExplicitDrop, "事件转发瞬态"},
+	{"desktop\\tabs.go:1896", "asyncRuntimeEmitter.queue", dispExplicitDrop, "事件转发瞬态"},
+	{"desktop\\tabs.go:189", "WorkspaceTab.decisionPatternsPending", dispExplicitDrop, "懒加载待办；重启重建"},
+	{"desktop\\tabs.go:195", "WorkspaceTab.pendingLegacyPinnedFiles", dispExplicitDrop, "懒加载待办；重启重建"},
+	{"desktop\\tabs.go:49", "tabDisplayState.pendingWrites", dispExplicitDrop, "显示索引待写；display-index 派生可重建，save 链亦补写"},
 	{"desktop\\workspace_watch.go:42", "workspaceWatchRoot.pending", dispExplicitDrop, "watch 瞬态"},
 	{"internal\\acp\\server.go:60", "Conn.pending", dispExplicitDrop, "NDJSON 传输在途；连接随进程终止"},
 	{"internal\\acp\\service.go:294", "acpSession.pendingConfig", dispExplicitDrop, "reload 在途"},
@@ -275,7 +278,7 @@ var pendingStateManifest = []pendingStateEntry{
 	{"desktop\\tasklist_panel.go:59", "TasklistOverview.Pending", dispPersistedElsewhere, "投影"},
 	{"desktop\\pre_repair_cleanup.go:482", "PreRepairBatchCleanupView.Staged", dispPersistedElsewhere, "前端视图投影（批清理暂存状态）"},
 	{"desktop\\tab_meta.go:31", "TabMeta.PendingPrompt", dispPersistedElsewhere, "投影"},
-	{"desktop\\tabs.go:7635", "sessionRecoveryFailedEvent.RecoveryPending", dispPersistedElsewhere, "事件投影"},
+	{"desktop\\tabs.go:7643", "sessionRecoveryFailedEvent.RecoveryPending", dispPersistedElsewhere, "事件投影"},
 	{"desktop\\turn_trace_app.go:52", "turnTraceRecord.FlushCount", dispPersistedElsewhere, "telemetry turnTrace 快照的 JSON 投影字段（tl1979），非内存待落盘态"},
 	{"desktop\\theme_pack.go:230", "ThemeImportResult.PendingID", dispPersistedElsewhere, "结果投影"},
 	{"internal\\acp\\protocol.go:567", "SessionReloadExtensionsResult.Queued", dispPersistedElsewhere, "结果投影"},
