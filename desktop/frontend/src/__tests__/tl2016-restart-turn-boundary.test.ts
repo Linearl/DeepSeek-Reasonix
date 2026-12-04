@@ -65,6 +65,15 @@ function restartTailPage(): Item[] {
   ];
 }
 
+// apply-mode 判据的表面 fixture：HydrateLiveState.items 只声明 kind/streaming/
+// status 三个判据字段，announce 行的 id/text 为可读性保留（断言面收窄投影）。
+function announceSurface(text: string, id: string): { items: ReadonlyArray<{ kind: string }>; historyPrefixCount: number } {
+  return {
+    items: [{ kind: "user", id, text }] as unknown as ReadonlyArray<{ kind: string }>,
+    historyPrefixCount: 0,
+  };
+}
+
 console.log("\ntl2016 restart 回合边界（announce 行 × 启动 hydrate 竞态）");
 
 // ── 1. apply-mode：无史底有行 → rebase（修前 replace，抹行即红）──────────────
@@ -72,21 +81,13 @@ console.log("\ntl2016 restart 回合边界（announce 行 × 启动 hydrate 竞�
   const mode = hydratedHistoryApplyMode;
   // 形态A：autopilot resume announce 先落、启动页面后到（回合未 active——
   // turn_started 尚未到达的窗口，现场 mode=replace 的形态）。
-  const autopilotState = {
-    items: [{ kind: "user", id: "u1", text: AUTOPILOT_RESUME_PROMPT }],
-    historyPrefixCount: 0,
-  };
   ok(
-    mode(false, true, false, autopilotState, { items: restartTailPage(), revision: 12 }) === "rebase",
+    mode(false, true, false, announceSurface(AUTOPILOT_RESUME_PROMPT, "u1"), { items: restartTailPage(), revision: 12 }) === "rebase",
     "tl2016 形态A（autopilot announce 先于启动页）：无史底有行必须 rebase 保留 announce 行（修前 replace 抹行）",
   );
   // 形态B：长回合中途重启的 roster resume announce 同型。
-  const rosterState = {
-    items: [{ kind: "user", id: "u2", text: ROSTER_RESUME_PROMPT }],
-    historyPrefixCount: 0,
-  };
   ok(
-    mode(false, true, false, rosterState, { items: restartTailPage(), revision: 12 }) === "rebase",
+    mode(false, true, false, announceSurface(ROSTER_RESUME_PROMPT, "u2"), { items: restartTailPage(), revision: 12 }) === "rebase",
     "tl2016 形态B（长回合 roster announce）：同判 rebase（两形态同机制各钉）",
   );
   // 对照（既有行为不得回归）：空表面照旧 replace。
@@ -98,7 +99,7 @@ console.log("\ntl2016 restart 回合边界（announce 行 × 启动 hydrate 竞�
   );
   // 对照：stale 驻留页 skip 保留（防 Retry/clear 回滚的原判据在前）。
   ok(
-    mode(false, true, false, { items: [{ kind: "user", id: "h86-1", text: "x" }], historyPrefixCount: 1, historyRevision: 12 }, { items: [], revision: 12 }) === "skip",
+    mode(false, true, false, { items: [{ kind: "user" }] as unknown as ReadonlyArray<{ kind: string }>, historyPrefixCount: 1, historyRevision: 12 }, { items: [], revision: 12 }) === "skip",
     "对照：stale 驻留页 skip 判据仍在前（tl1705 语义不变）",
   );
 }
@@ -119,8 +120,9 @@ console.log("\ntl2016 restart 回合边界（announce 行 × 启动 hydrate 竞�
   // ── 3. 新回合分组断言（任务书验收①「重启后新内容渲染在新回合」）────────────
   const groups = buildTurnGroups(s.items);
   const last = groups[groups.length - 1];
+  const lastUser = last?.userItem;
   ok(
-    last?.userItem.text === AUTOPILOT_RESUME_PROMPT,
+    lastUser?.kind === "user" && lastUser.text === AUTOPILOT_RESUME_PROMPT,
     "最后回合组以 announce 行为界（重启后新内容有独立分组锚）",
   );
   ok(
