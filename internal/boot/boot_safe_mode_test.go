@@ -47,11 +47,32 @@ func TestBuildMemoryMigrationFailureWarnsAndContinues(t *testing.T) {
 	isolateConfigHome(t)
 	project := robustTempDir(t)
 	t.Setenv("REASONIX_SAFE_MODE", "")
-	globalDir := filepath.Join(config.MemoryUserDir(), "memory", "global")
-	if err := os.MkdirAll(filepath.Dir(globalDir), 0o755); err != nil {
+	// 本机 DEEPSEEK_API_KEY 有无只改变 boot 警告面里的噪声条目（默认模型
+	// deepseek-v4-flash 的缺 key 提示，boot.go "Selected model is missing its
+	// API key"，Level 非 Warn）：显式清 key 让 notices 集合跨机器一致，
+	// tl1986 三重取证的红签名即此噪声干扰甄别。
+	t.Setenv("DEEPSEEK_API_KEY", "")
+	// 构造一个确定性的 memory migration 失败：种子一个待迁移的 legacy 记忆，
+	// 并把它对应的 .bak 预置成目录——migrateFile 的备份守卫（store_v2.go
+	// "exists and is not a regular file"）必报错，MigrateV2 返回 err，boot
+	// 据此发 "Memory metadata migration did not complete."（boot.go:993）。
+	// 旧构造（把 global 目录写成文件）在 tl1683/tl1706 改造后失效：
+	// scanFactFiles 对不可读目录静默跳过（index_fts.go ReadDir err→continue），
+	// candidates=0 走锁外快路径返回 nil，警告永不发出——基线 31c5137eb3 实测
+	// 复红与 key 有无无关，属构造被实现演进击穿，非环境敏感。
+	abs, err := filepath.Abs(project)
+	if err != nil {
 		t.Fatal(err)
 	}
-	if err := os.WriteFile(globalDir, []byte("not a directory"), 0o644); err != nil {
+	storeDir := filepath.Join(config.MemoryUserDir(), "projects", config.WorkspaceSlug(abs), "memory")
+	if err := os.MkdirAll(storeDir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	seed := filepath.Join(storeDir, "legacy-note.md")
+	if err := os.WriteFile(seed, []byte("---\nname: legacy-note\ntitle: Legacy note\n---\n\nlegacy body\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Mkdir(seed+".bak", 0o755); err != nil {
 		t.Fatal(err)
 	}
 	var notices []event.Event
