@@ -4837,13 +4837,15 @@ export function ModelsSection({ s, busy, apply, backgroundApply, subtab, onboard
               />
             </SettingsField>
 
-            {/* tl2001: the cold-batch thresholds ride under the compaction
-                model row as an advanced fold (same <details> shape as the
-                subagent advanced fold above). Visible only while the 707
-                switch is on — the batch refuses to start without a compact
-                model, so hiding the dials with the switch matches the gate.
-                Defaults shown are the effective values (144h / 400 KiB). */}
-            {Boolean(s.experimentalCompactModel) && (
+            {/* tl2001×tl2002 合并随件: the cold-batch thresholds ride under
+                the compaction model row as an advanced fold (same <details>
+                shape as the subagent advanced fold above). Visible only while
+                a cold compaction model is set (the retired 707 switch 常驻化
+                into the always-on preference) — the batch refuses to start
+                without a compact model, so hiding the dials without one
+                matches the gate. Defaults shown are the effective values
+                (144h / 400 KiB). */}
+            {Boolean(s.compactModel) && (
               <details className="settings-subagent-advanced">
                 <summary>{t("settings.coldBatchAdvanced")}</summary>
                 <SettingsField label={t("settings.coldBatchIdleHours")} hint={t("settings.coldBatchIdleHoursHint")}>
