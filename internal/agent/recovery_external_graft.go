@@ -184,7 +184,7 @@ func planGraftSessionExternalPrefix(mainPath, externalTranscript string) Externa
 		// 份备份就是本主线被换下的前身。凭锚整链前接（拼接点 0，与拼接判据
 		// 形态③b 折叠续接同一语义）：备份全部历史接回主线头部。无锚（含
 		// 时间线不一致）保持 unrelated fail-closed——无关/篡改链的保护不放松。
-		if anchorAt, anchored := PreRepairRebuildAnchor(mainPath, filepath.Dir(externalTranscript)); anchored {
+		if anchorAt, anchored := PreRepairRebuildAnchor(mainPath, filepath.Dir(externalTranscript)); anchored && len(backupTrim) > 0 {
 			plan.ForkIndex = 0
 			plan.Status = ExternalPrefixGraftMergeable
 			plan.Grafted = len(backupTrim)
