@@ -144,6 +144,9 @@ func TestInstallIDStableAcrossCalls(t *testing.T) {
 func TestInstallIDLegacyHexIdentityReused(t *testing.T) {
 	isolateDesktopUserDirs(t)
 	path := filepath.Join(config.MemoryUserDir(), "install-id")
+	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+		t.Fatal(err)
+	}
 	legacy := "0123456789abcdef0123456789abcdef"
 	if err := os.WriteFile(path, []byte(legacy+"\n"), 0o644); err != nil {
 		t.Fatal(err)
