@@ -9019,6 +9019,32 @@ body > .mermaid-diagram--fullscreen {
   white-space: pre-wrap;
   word-break: break-word;
 }
+/* tl2023: 折叠地图最小形态——笔记 #n 源位置按钮（继承 pre 的等宽排版，
+   虚线下划标记可点）+ 展开体内的一行 hint（collapsed 态零 DOM 变化）。 */
+.compaction__foldmap-hint {
+  padding: 8px 16px 0;
+  color: var(--fg-faint);
+  font-size: var(--text-xs, 11px);
+}
+.compaction__ref {
+  appearance: none;
+  background: none;
+  border: none;
+  padding: 0;
+  margin: 0;
+  color: var(--accent, var(--fg));
+  font: inherit;
+  line-height: inherit;
+  white-space: inherit;
+  cursor: pointer;
+  text-decoration: underline;
+  text-decoration-style: dotted;
+  text-underline-offset: 2px;
+}
+.compaction__ref:hover {
+  color: var(--fg);
+  text-decoration-style: solid;
+}
 /* 任务 867: failed compaction card — same single-row shape as the pending
    card, tinted with the warn color so a burned compaction attempt reads as a
    state, not as silence. */

@@ -6512,6 +6512,9 @@ export const zhTW: Record<DictKey, string> = {
   "compaction.rescueResume": "上一輪異常終止，已自動接續一輪繼續工作",
   "compaction.rescueInterrupt": "本輪已中斷：已完成部分已保留，可繼續或回滾",
   "compaction.episodeNotes": "壓縮詳情（{n} 條內部狀態）",
+  // tl2023: 折疊地圖最小形態——摺疊回執卡 #n 來源位置可點，點擊捲動至本摺原文段。
+  "compaction.foldMapHint": "#n 為來源位置標記，點擊跳轉至本摺原文段",
+  "compaction.foldMapRefTitle": "跳轉至來源位置 #n 所在的原文段",
   "composer.quickCommandsTitle": "快捷指令",
   "heartbeat.fieldModelOverride": "模型覆蓋",
   "heartbeat.modelOverrideHint": "可選。支援 provider/model、純 provider 名或純模型名；留空沿用話題當前模型。",
