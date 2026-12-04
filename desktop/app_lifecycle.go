@@ -1,10 +1,10 @@
 package main
 
 import (
-	"reasonix/desktop/internal/desktop/appruntime"
 	"context"
 	"log/slog"
 	"net/http"
+	"reasonix/desktop/internal/desktop/appruntime"
 	"reasonix/desktop/internal/desktop/appstate"
 	"reasonix/desktop/internal/desktop/boot"
 	"reasonix/desktop/internal/desktop/botapp"
