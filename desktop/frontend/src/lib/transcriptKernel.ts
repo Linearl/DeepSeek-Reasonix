@@ -149,6 +149,15 @@ export type AnchorCorrectionViewport = {
   scrollTop: number;
   clientHeight: number;
   visibleBlocks: readonly TranscriptVisibleBlock[];
+  /** tl2017 (A leg): the scroller's scrollHeight at correction time. Present
+   * whenever the caller holds a full geometry sample (the settle pass does);
+   * enables the measured sticky-bottom verdict below. */
+  scrollHeight?: number;
+  /** tl2017 (A leg): the writer's most recent tail-follow floor (tl1776
+   * witness input). A viewport still sitting on it while the measured verdict
+   * is not-at-bottom is follow-lag, not reader travel — the sticky-bottom
+   * predicate's second leg. */
+  tailFloor?: number | null;
 };
 
 function defaultClock(): TranscriptKernelClock {
@@ -753,6 +762,83 @@ export class TranscriptKernel {
       }
       this.reportAnomaly("missing-anchor");
       this.finish(transaction.id, "cancelled", "anchor-missing");
+      return false;
+    }
+    // tl2017 (A leg): sticky-bottom protection — the 4th sticky-bottom family
+    // recurrence (20261204 desktop.log: five bounces pinned to one fold anchor
+    // 13051.3, gap 777.7px, winner=writer:restore outcome=accepted while the
+    // wheel sat dead at the bottom, gap=-0.7). A passive block-anchor restore
+    // riding a mid-stream non-tail write (the tl1992 fold-install family:
+    // compaction card resolution, projection refresh, turn_actions re-render)
+    // used to be accepted over the reader's pinned-at-bottom state: the 753
+    // drift gate only refuses moves past max(ANCHOR_DRIFT_MIN_PX,
+    // clientHeight), so a 777px pullback under a 1045px viewport passed. The
+    // guard: when the PRE-correction viewport shows the user pinned at the
+    // bottom — the measured verdict, OR the tl1776 tail-floor witness (a
+    // tail-class write pinned that scrollTop moments ago; writes only land
+    // gesture-free, so a pinned viewport is the reader, never a transient
+    // gesture) — an UPWARD restore must not win over the bottom. The
+    // transaction is cancelled and the tail re-pin lands in the same tick
+    // ("restore 后立即恢复贴底"). Scoped to owner=restore on purpose:
+    // composer-resize re-pins via resolveWidthTarget's tail leg and
+    // display-change via restoreLanding's measured demotion, so the sibling
+    // structural owners already carry their own bottom protection. Escape
+    // hatches stay intact: a fresh upward wheel (tl1740 window) keeps its
+    // exit, downward/within-tolerance corrections pass untouched, and a
+    // reader parked away from the bottom never satisfies the pinned
+    // predicate (双向保护：上滚停驻不受影响).
+    const stickyBottomPinned =
+      viewport != null
+      && ((viewport.scrollHeight !== undefined
+        && this.isViewportAtBottom({
+          scrollTop: viewport.scrollTop,
+          scrollHeight: viewport.scrollHeight,
+          clientHeight: viewport.clientHeight,
+        }))
+        || (viewport.tailFloor != null
+          && Math.abs(viewport.scrollTop - viewport.tailFloor) <= BOTTOM_THRESHOLD_PX));
+    const wheelIntentFresh = this.wheelScrollUpAt !== null
+      && this.clock.now() - this.wheelScrollUpAt <= WHEEL_INTENT_WINDOW_MS;
+    if (
+      stickyBottomPinned
+      && !wheelIntentFresh
+      && active.transaction.kind === "restore"
+      && active.anchor.kind === "block"
+      && this.intentValue === "reader"
+      && top + active.anchor.offsetPx < viewport.scrollTop - BOTTOM_THRESHOLD_PX
+    ) {
+      this.finish(transaction.id, "cancelled", "at-bottom-guard");
+      const prevIntent = this.intentValue;
+      const prevAtBottom = this.atBottomValue;
+      this.anchorValue = { kind: "tail" };
+      this.intentValue = "tail";
+      this.atBottomValue = true;
+      this.anchors.set(this.session, this.anchorValue);
+      this.alignedAnchor = null;
+      this.surfaceRestoreKey = null;
+      this.trace?.recordAtBottomFlip({
+        source: "kernel.at-bottom-guard",
+        generation: this.generationValue,
+        geometry: viewport.scrollHeight !== undefined
+          ? { scrollTop: viewport.scrollTop, scrollHeight: viewport.scrollHeight, clientHeight: viewport.clientHeight }
+          : null,
+        prevIntent,
+        nextIntent: "tail",
+        prevAtBottom,
+        nextAtBottom: true,
+        measuredAtBottom: true,
+        wheelIntentFresh,
+        userGesture: this.userGesture,
+        outcome: "at-bottom-guard",
+      });
+      // Immediate re-stick: a synchronous tail write (the restoreLanding
+      // landing shape), with the kernel's rAF fallback when the write cannot
+      // land this tick. The tail-class write keeps tl1165/tl1984 semantics —
+      // the smooth follow layer sees an ordinary floor request.
+      const tailTransaction = this.begin("tail-sync", { kind: "tail" });
+      if (!tailTransaction || !this.active || !this.writeAndFinish(this.active, "tail-follow", Number.POSITIVE_INFINITY)) {
+        this.scheduleTailSync();
+      }
       return false;
     }
     // Task 753 (root cause 2): the anchored block is allowed to move between

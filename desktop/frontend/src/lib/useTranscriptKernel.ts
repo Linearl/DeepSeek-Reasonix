@@ -534,10 +534,15 @@ export function useTranscriptKernel({
         // Task 753 (root cause 2): hand the correction the current viewport
         // facts so the kernel can refuse a drifted-anchor restore instead of
         // teleporting the reader back to a block they left long ago.
+        // tl2017 (A leg): the full geometry triple + the writer's tail floor
+        // feed the sticky-bottom protection — a pinned-at-bottom viewport must
+        // not lose the bottom to a mid-stream restore pullback.
         synced = kernel.correctAnchor(transaction, (key) => blockTop(element, key), geometry ? {
           scrollTop: geometry.scrollTop,
+          scrollHeight: geometry.scrollHeight,
           clientHeight: geometry.clientHeight,
           visibleBlocks: geometry.visibleBlocks,
+          tailFloor: writer.lastTailFloor,
         } : undefined);
       }
       // Task 267 (R2): tail-sync is the guarded subsidy for streaming growth,
