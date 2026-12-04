@@ -3991,6 +3991,12 @@ export function useController() {
   // prompt drops keep their per-event 469 report.
   const promptFenceReconcileTimers = useRef(new Map<string, number>());
   const fenceEpisodeReportedByTab = useRef(new Set<string>());
+  // tl2003 验收②：fence episode 期间被丢的带 seq 内容事件的最早 seq（每
+  // tab 取最小）。对账体（schedulePromptFenceReconcile）消费后清除——对账
+  // 主动把它交给 projector.requestFenceBackfill 压游标请求权威重放，不再依
+  // 赖「下一条放行事件暴露缺口」的被动假设（promote 重建/身份搬迁后后续事
+  // 件可能全部 seq-less，缺口永不暴露）。prompt 卡片无 seq 不进本表。
+  const fencedContentSeqByTab = useRef(new Map<string, number>());
   // Task 161: activation recency for the LRU tab-state prune. Bumped on every
   // tab switch/activation so commitSingleSurfaceNavigation keeps the newest
   // maxCachedTabs states and releases only the oldest beyond the limit.
@@ -5571,6 +5577,7 @@ export function useController() {
         const meta = await refreshMetaOnlyForTab(tabId);
         if (statesRef.current.has(tabId)) replayPendingPromptsForActiveTab(tabId);
         const freshEpoch = meta?.runtime?.epoch;
+        let reloaded = false;
         if (
           statesRef.current.has(tabId) &&
           paintedEpoch &&
@@ -5579,6 +5586,17 @@ export function useController() {
           sessionChangedReloadNeeded(statesRef.current.get(tabId), meta)
         ) {
           await loadSessionDataForTab(tabId, true, "session-changed");
+          reloaded = true;
+        }
+        // tl2003 验收②：内容 fence 吞掉的带 seq 增量，轻量对账路径（无 epoch
+        // 翻代、无 session-changed 重载）在此主动回填——压回游标请求持久账本
+        // 重放，被吞 turn 不再依赖「下一条放行事件暴露缺口」的被动假设（身份
+        // 搬迁后事件可能全部 seq-less，缺口永不暴露=只能重开 tab）。整页重载
+        // 路径跳过：历史 replace 本身就带全量内容，避免重放与 replace 竞速。
+        const fencedSeq = fencedContentSeqByTab.current.get(tabId);
+        fencedContentSeqByTab.current.delete(tabId);
+        if (fencedSeq !== undefined && !reloaded && statesRef.current.has(tabId)) {
+          turnEventProjector.requestFenceBackfill(tabId, fencedSeq);
         }
       })();
     }, PROMPT_FENCE_RECONCILE_MS);
@@ -5818,6 +5836,12 @@ export function useController() {
       });
       if (fence.action === "drop") {
         noteFenceDrop(targetTabId, e.turnId); // tl1979: fence skip 计数（独立打点行）
+        // tl2003 验收②：带 seq 的内容事件被吞 = 权威重放必须覆盖的洞，记下
+        // 最早 seq 供对账体主动回填（prompt 卡片走 469 重放通道，不在此表）。
+        if (!isPromptEvent && typeof e.seq === "number" && e.seq > 0) {
+          const current = fencedContentSeqByTab.current.get(targetTabId);
+          fencedContentSeqByTab.current.set(targetTabId, current === undefined ? e.seq : Math.min(current, e.seq));
+        }
         // Pre-469 order preservation: the epoch adopt ran before the
         // generation check, so a generation-fenced event still re-armed the
         // epoch anchor when it carried one.

@@ -31,10 +31,67 @@ import (
 	"fmt"
 	"log/slog"
 	"os"
+	"path/filepath"
 	"strings"
+	"time"
 
 	"reasonix/internal/provider"
+	"reasonix/internal/store"
 )
+
+// RepairRecordAnchorForBackup is the single lookup for the repair-record
+// anchor: the first record in mainPath's repair log whose BackupDir names
+// backupDir, as unix seconds (ok=false when the log has no matching record or
+// its timestamp is unparsable). 单一真相源：desktop 的拼接预览锚读数与自动拼
+// 接 pass 的改写锚、以及 tl2003 合并扫描的转正锚共用本读取，防止三条触发路
+// 径的锚判定漂移。
+func RepairRecordAnchorForBackup(mainPath, backupDir string) (int64, bool) {
+	if strings.TrimSpace(backupDir) == "" {
+		return 0, false
+	}
+	target := filepath.Clean(backupDir)
+	records, err := ListSessionRepairRecordsFor(mainPath)
+	if err != nil {
+		return 0, false
+	}
+	for _, rec := range records {
+		if rec.BackupDir == "" || filepath.Clean(rec.BackupDir) != target {
+			continue
+		}
+		at, perr := time.Parse(time.RFC3339, strings.TrimSpace(rec.At))
+		if perr != nil {
+			break // 首个命中记录时间不可解析：如实报无锚（desktop 同语义）
+		}
+		return at.Unix(), true
+	}
+	return 0, false
+}
+
+// preRepairRebuildAnchor 是 tl2003 验收①的转正锚读数：backupDir 必须是
+// "<stem>.pre-repair-<UTC紧凑时间>" 目录形态、其修复记录锚存在于 mainPath
+// 的 repairlog（RepairRecordAnchorForBackup）、且备份目录 stamp 不晚于锚点
+// （时间线一致——与拼接判据形态③b 同一纪律）。三证齐才承认「这份备份就是
+// 本主线被换下的前身」。
+func PreRepairRebuildAnchor(mainPath, backupDir string) (int64, bool) {
+	name := filepath.Base(filepath.Clean(backupDir))
+	idx := strings.LastIndex(name, store.SessionPreRepairBackupSuffix)
+	if idx <= 0 {
+		return 0, false
+	}
+	stamp := name[idx+len(store.SessionPreRepairBackupSuffix):]
+	stampTime, perr := time.Parse("20060102T150405", stamp)
+	if perr != nil {
+		return 0, false // stamp 形态未知：无法证伪时间线，fail-closed
+	}
+	anchorAt, ok := RepairRecordAnchorForBackup(mainPath, backupDir)
+	if !ok {
+		return 0, false
+	}
+	if stampTime.After(time.Unix(anchorAt, 0)) {
+		return 0, false // 备份晚于它自己的修复记录：时间线不一致
+	}
+	return anchorAt, true
+}
 
 // ExternalPrefixGraftStatus is the three-state dry-run verdict for merging an
 // external pre-repair backup transcript back onto its live main line.
@@ -120,6 +177,22 @@ func planGraftSessionExternalPrefix(mainPath, externalTranscript string) Externa
 		gap = prefixGapForMessagesDietStripEquiv(ownerTrim, backupTrim)
 	}
 	if !gap.HasForkPoint() {
+		// tl2003 验收①/②（合并死局解锁）：promote「备份+主线重建」产出的
+		// 备份与重建主线无任何内容连续性（重建链=分叉时的新对话，备份=被换
+		// 下的旧真身），上面的纯内容判据必然 unrelated——但 promote 落定的
+		// 修复记录锚（save_recovery_lifecycle_1352.go 转正事务写入）证明这
+		// 份备份就是本主线被换下的前身。凭锚整链前接（拼接点 0，与拼接判据
+		// 形态③b 折叠续接同一语义）：备份全部历史接回主线头部。无锚（含
+		// 时间线不一致）保持 unrelated fail-closed——无关/篡改链的保护不放松。
+		if anchorAt, anchored := PreRepairRebuildAnchor(mainPath, filepath.Dir(externalTranscript)); anchored && len(backupTrim) > 0 {
+			plan.ForkIndex = 0
+			plan.Status = ExternalPrefixGraftMergeable
+			plan.Grafted = len(backupTrim)
+			plan.gapMessages = backupTrim
+			plan.Degraded = spliceDegradedSides(ownerRead, backupRead)
+			plan.ReasonDetail = fmt.Sprintf("promote repair anchor at %d ties this backup to the main line's rebuild; the displaced chain prepends at the head", anchorAt)
+			return plan
+		}
 		// 备份与主线无任何交点：两条无关链，把整份备份接进主线上是破坏性的
 		// （promote 的 HasForkPoint 判据同语义）。
 		plan.Status = ExternalPrefixGraftBlocked

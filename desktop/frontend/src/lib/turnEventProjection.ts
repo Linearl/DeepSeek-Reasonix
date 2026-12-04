@@ -162,6 +162,24 @@ export class TurnEventProjector {
     this.repairByTab.delete(tabId);
   }
 
+  // tl2003 验收②（fence 对账主动回填）：内容 fence 丢弃 turn 增量后，对账
+  // 体此前依赖「下一条放行事件暴露 seq 缺口 → acceptLive 触发权威重放」的
+  // 被动假设。tl2003 现场两个条件把它打破：①promote 重建/会话身份搬迁后，
+  // 会话移动 follow 的 release/重播种让游标自愈到后端 floor（turn 已终态时
+  // floor=latest，`latest > projected` 永假）；②搬迁窗后的事件全部 seq-less
+  // （账本未绑窗内 append 不落账），永不暴露缺口。结果：被吞增量既无重放请
+  // 求、也无历史覆盖，只能关 tab 重开。本方法把对账改成主动：对账体在锚重
+  // 挂后带着本 episode 最早被吞的 seq 调用，游标强制压回被吞段之前并请求
+  // 持久账本重放——重放通道不带 sessionGeneration（fence 不拦），已上屏内
+  // 容由 657 水位线与 tl1739r2 turn-id 去重防双绘。beforeSeq 是最早被吞事件
+  // 的 seq（游标压到 beforeSeq-1）；无防御价值时（≤0）忽略。
+  requestFenceBackfill(tabId: string, beforeSeq: number): void {
+    if (typeof beforeSeq !== "number" || beforeSeq <= 0) return;
+    const floor = beforeSeq - 1;
+    this.sequenceByTab.set(tabId, floor);
+    this.requestReplay(tabId, floor, this.epochByTab.get(tabId));
+  }
+
   private requestReplay(tabId: string, afterSeq: number, runtimeEpoch?: string) {
     if (typeof app.TurnEventsForTab !== "function") return;
     if (this.repairByTab.has(tabId)) {

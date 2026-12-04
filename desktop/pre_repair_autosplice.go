@@ -66,18 +66,11 @@ func runPreRepairAutoSplicePass(enabled bool, views []PreRepairBackupView, busy 
 			continue
 		}
 		// 改写锚点：repairlog 的 BackupDir 命中=这条备份就是那次改写的改写
-		// 前状态（lineage 强锚点）。时间线校验：备份 stamp 必须先于锚点。
+		// 前状态（lineage 强锚点）。查找走 agent.RepairRecordAnchorForBackup
+		// 单一真相源（tl2003）。时间线校验：备份 stamp 必须先于锚点。
 		repairAt := int64(0)
-		if records, err := agent.ListSessionRepairRecordsFor(owner); err == nil {
-			for _, rec := range records {
-				if rec.BackupDir == "" || rec.BackupDir != view.Dir {
-					continue
-				}
-				if at, perr := time.Parse(time.RFC3339, rec.At); perr == nil {
-					repairAt = at.Unix()
-				}
-				break
-			}
+		if at, ok := agent.RepairRecordAnchorForBackup(owner, view.Dir); ok {
+			repairAt = at
 		}
 		if repairAt > 0 {
 			if stampTime, perr := time.Parse("20060102T150405", view.Stamp); perr == nil && stampTime.After(time.Unix(repairAt, 0)) {
