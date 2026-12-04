@@ -127,7 +127,7 @@ func TestSetTargetStagesAndValidates(t *testing.T) {
 	app.autonomousMu.Lock()
 	pending := app.autonomousPending
 	app.autonomousMu.Unlock()
-	if pending.kind != "installed" || pending.version != "v1.38.3-20260922-0900" {
+	if pending.Kind != "installed" || pending.Version != "v1.38.3-20260922-0900" {
 		t.Fatalf("pending = %+v", pending)
 	}
 
@@ -238,7 +238,7 @@ func TestExecuteTargetRollbackSwitchesAndStagesResume(t *testing.T) {
 	}
 	// The pending target is consumed.
 	app.autonomousMu.Lock()
-	consumed := app.autonomousPending.kind == ""
+	consumed := app.autonomousPending.Kind == ""
 	app.autonomousMu.Unlock()
 	if !consumed {
 		t.Fatal("execute must consume the staged target")
@@ -447,9 +447,9 @@ func waitForBoundaryRestart(t *testing.T, what string, cond func() bool) {
 func boundaryQueueSnapshot(app *App) (pendingKind, queuedAction string, slotEmpty bool) {
 	app.autonomousMu.Lock()
 	defer app.autonomousMu.Unlock()
-	pendingKind = app.autonomousPending.kind
+	pendingKind = app.autonomousPending.Kind
 	if app.autonomousBoundaryRestart != nil {
-		queuedAction = app.autonomousBoundaryRestart.action
+		queuedAction = app.autonomousBoundaryRestart.Action
 		return pendingKind, queuedAction, false
 	}
 	return pendingKind, "", true

@@ -9,6 +9,7 @@ import (
 	"log"
 	"log/slog"
 	"path/filepath"
+	"reasonix/desktop/internal/desktop/appstate"
 	"sort"
 	"strconv"
 	"strings"
@@ -987,7 +988,7 @@ func (p *sessionCollabPump) drain(respectBackoff bool) SessionCollabDrainResult 
 		// 仍是同一循环、同一 backoff、同一 pass。
 		release, gate := p.app.wakeStandUpGate(id.SessionPath, wakeClaimantDrain)
 		if !gate.Granted {
-			p.app.recordWakeOutcome(wakeLedgerEntry{
+			p.app.recordWakeOutcome(appstate.WakeLedgerEntry{
 				SessionPath: id.SessionPath,
 				ContactID:   contact,
 				Claimant:    string(wakeClaimantDrain),
@@ -1017,7 +1018,7 @@ func (p *sessionCollabPump) drain(respectBackoff bool) SessionCollabDrainResult 
 			// it counts as a retrying failure too (decision_reason distinguishes
 			// it from a failed delivery pass).
 			logContactRetryFailed(p, contact, "", "session_open_failed")
-			p.app.recordWakeOutcome(wakeLedgerEntry{
+			p.app.recordWakeOutcome(appstate.WakeLedgerEntry{
 				SessionPath: id.SessionPath,
 				ContactID:   contact,
 				Claimant:    string(wakeClaimantDrain),
@@ -1029,7 +1030,7 @@ func (p *sessionCollabPump) drain(respectBackoff bool) SessionCollabDrainResult 
 			log.Printf("[session-collab] cannot open session for contact %s (%s): %v", contact, id.Title, secrets.RedactError(err))
 			continue
 		}
-		p.app.recordWakeOutcome(wakeLedgerEntry{
+		p.app.recordWakeOutcome(appstate.WakeLedgerEntry{
 			SessionPath: id.SessionPath,
 			ContactID:   contact,
 			Claimant:    string(wakeClaimantDrain),

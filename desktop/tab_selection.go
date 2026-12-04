@@ -24,7 +24,7 @@ func (a *App) SetActiveTab(tabID string) error {
 	a.remoteTabMu.Lock()
 	if _, isRemote := a.remoteTabs[tabID]; isRemote {
 		path = "remote"
-		switchingFromLocal := a.remoteTabLayout.activeID == ""
+		switchingFromLocal := a.remoteTabLayout.ActiveID == ""
 		a.remoteTabMu.Unlock()
 		if switchingFromLocal {
 			if err := a.snapshotActiveLocalBeforeRemote(); err != nil {
@@ -38,7 +38,7 @@ func (a *App) SetActiveTab(tabID string) error {
 			a.remoteTabMu.Unlock()
 			return fmt.Errorf("tab %q not found", tabID)
 		}
-		a.remoteTabLayout.activeID = tabID
+		a.remoteTabLayout.ActiveID = tabID
 		revive := tab.state == "disconnected"
 		terminalState, terminalErr := "", ""
 		if revive {
@@ -73,7 +73,7 @@ func (a *App) SetActiveTab(tabID string) error {
 	if alreadyActive {
 		path = "same-active"
 		a.remoteTabMu.Lock()
-		a.remoteTabLayout.activeID = ""
+		a.remoteTabLayout.ActiveID = ""
 		a.remoteTabMu.Unlock()
 		segStart := time.Now()
 		a.saveTabsFromRemote()
@@ -98,7 +98,7 @@ func (a *App) SetActiveTab(tabID string) error {
 	if a.activeTabID == tabID {
 		a.mu.Unlock()
 		a.remoteTabMu.Lock()
-		a.remoteTabLayout.activeID = ""
+		a.remoteTabLayout.ActiveID = ""
 		a.remoteTabMu.Unlock()
 		a.saveTabsFromRemote()
 		return nil
@@ -115,7 +115,7 @@ func (a *App) SetActiveTab(tabID string) error {
 	dir, entries, activeID, version := a.saveTabsCollectLocked()
 	a.mu.Unlock()
 	a.remoteTabMu.Lock()
-	a.remoteTabLayout.activeID = ""
+	a.remoteTabLayout.ActiveID = ""
 	a.remoteTabMu.Unlock()
 
 	// I/O outside the lock — disk writes can block for hundreds of ms on

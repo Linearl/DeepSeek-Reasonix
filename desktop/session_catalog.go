@@ -6,6 +6,7 @@ import (
 	"log/slog"
 	"os"
 	"path/filepath"
+	"reasonix/desktop/internal/desktop/appstate"
 	"slices"
 	"strings"
 	"time"
@@ -234,7 +235,7 @@ func (a *App) stopSessionCatalog(timeout time.Duration) bool {
 	a.catalogReconcileMu.Lock()
 	reconcileDone := make([]<-chan struct{}, 0, len(a.catalogReconcileJobs))
 	for _, job := range a.catalogReconcileJobs {
-		reconcileDone = append(reconcileDone, job.done)
+		reconcileDone = append(reconcileDone, job.Done)
 	}
 	a.catalogReconcileMu.Unlock()
 	stopped := true
@@ -389,12 +390,6 @@ func (a *App) emitProjectTreeChangedV2(revision uint64, roots []string, reason s
 	a.emitRuntimeEvent("project-tree:changed", map[string]string{"reason": "catalog-v2"})
 }
 
-type desktopCatalogReconcileJob struct {
-	target sessioncatalog.DirectoryTarget
-	dirty  bool
-	done   chan struct{}
-}
-
 func (a *App) requestSessionCatalogReconcile(dir string) bool {
 	catalog := a.sessionCatalog.Load()
 	if catalog == nil || a.shuttingDown.Load() || strings.TrimSpace(dir) == "" {
@@ -415,16 +410,16 @@ func (a *App) requestSessionCatalogReconcile(dir string) bool {
 		return false
 	}
 	if a.catalogReconcileJobs == nil {
-		a.catalogReconcileJobs = map[string]*desktopCatalogReconcileJob{}
+		a.catalogReconcileJobs = map[string]*appstate.DesktopCatalogReconcileJob{}
 	}
 	if job := a.catalogReconcileJobs[key]; job != nil {
-		job.target = target
-		job.dirty = true
+		job.Target = target
+		job.Dirty = true
 		a.catalogReconcileMu.Unlock()
 		return true
 	}
 	done := make(chan struct{})
-	a.catalogReconcileJobs[key] = &desktopCatalogReconcileJob{target: target, done: done}
+	a.catalogReconcileJobs[key] = &appstate.DesktopCatalogReconcileJob{Target: target, Done: done}
 	a.catalogReconcileMu.Unlock()
 	go a.runSessionCatalogReconcile(key, done)
 	return true
@@ -439,8 +434,8 @@ func (a *App) runSessionCatalogReconcile(key string, done chan struct{}) {
 			a.catalogReconcileMu.Unlock()
 			return
 		}
-		target := job.target
-		job.dirty = false
+		target := job.Target
+		job.Dirty = false
 		a.catalogReconcileMu.Unlock()
 		catalog := a.sessionCatalog.Load()
 		if catalog == nil || a.shuttingDown.Load() {
@@ -486,7 +481,7 @@ func (a *App) runSessionCatalogReconcile(key string, done chan struct{}) {
 			a.catalogReconcileMu.Unlock()
 			return
 		}
-		if job.dirty && !a.shuttingDown.Load() {
+		if job.Dirty && !a.shuttingDown.Load() {
 			a.catalogReconcileMu.Unlock()
 			continue
 		}

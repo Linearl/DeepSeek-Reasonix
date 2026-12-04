@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"reasonix/desktop/internal/desktop/appstate"
 	"strings"
 	"testing"
 	"time"
@@ -45,7 +46,7 @@ func TestHeartbeatTurnHostRestartQueuesMidTurn(t *testing.T) {
 	// staged 一个目标：排队面必须不消费它（与拒绝语义同一条硬约束——目标
 	// 归属边界等待者，回合内任何路径都不得动它）。
 	app.autonomousMu.Lock()
-	app.autonomousPending = pendingUpdateTarget{kind: "staging", version: "v0.0.0-nail"}
+	app.autonomousPending = appstate.PendingUpdateTarget{Kind: "staging", Version: "v0.0.0-nail"}
 	app.autonomousMu.Unlock()
 
 	note, err := c.ExecuteTarget(turnCtx, "C:/fake/session.jsonl")
@@ -56,10 +57,10 @@ func TestHeartbeatTurnHostRestartQueuesMidTurn(t *testing.T) {
 		t.Fatalf("queued note must carry cause=%s, got: %v", midTurnRestartQueuedMarker, note)
 	}
 	app.autonomousMu.Lock()
-	stillStaged := app.autonomousPending.kind == "staging"
+	stillStaged := app.autonomousPending.Kind == "staging"
 	queuedAction := ""
 	if app.autonomousBoundaryRestart != nil {
-		queuedAction = app.autonomousBoundaryRestart.action
+		queuedAction = app.autonomousBoundaryRestart.Action
 	}
 	app.autonomousMu.Unlock()
 	if !stillStaged {
@@ -80,7 +81,7 @@ func TestHeartbeatTurnHostRestartQueuesMidTurn(t *testing.T) {
 	app.autonomousMu.Lock()
 	queuedAction = ""
 	if app.autonomousBoundaryRestart != nil {
-		queuedAction = app.autonomousBoundaryRestart.action
+		queuedAction = app.autonomousBoundaryRestart.Action
 	}
 	app.autonomousMu.Unlock()
 	if queuedAction != "execute" {
@@ -97,7 +98,7 @@ func TestHeartbeatTurnHostRestartQueuesMidTurn(t *testing.T) {
 		t.Fatalf("foreground call must not execute immediately — queue family text required, got: %v", fgNote)
 	}
 	app.autonomousMu.Lock()
-	stillStaged = app.autonomousPending.kind == "staging"
+	stillStaged = app.autonomousPending.Kind == "staging"
 	app.autonomousMu.Unlock()
 	if !stillStaged {
 		t.Fatal("the foreground call must not consume the staged target either")

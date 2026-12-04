@@ -6,11 +6,10 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"reasonix/desktop/internal/desktop/appstate"
 	"slices"
 	"sort"
 	"strings"
-	"sync"
-	"sync/atomic"
 	"time"
 
 	"reasonix/internal/config"
@@ -298,15 +297,15 @@ func (a *App) CloseMergedWorktreeTab(request CloseMergedWorktreeTabRequest) (Clo
 	}
 	a.sessionRemovalMu.Unlock()
 	releaseRuntime()
-	if hook := a.navigationIntent.beforeCloseFinalHook; hook != nil {
+	if hook := a.navigationIntent.BeforeCloseFinalHook; hook != nil {
 		hook()
 	}
 
 	// Linearization order: navigation fence -> runtime barrier -> removal gate
 	// -> App.mu. A newer intent published during the first snapshot wins here.
-	a.navigationIntent.mu.Lock()
-	defer a.navigationIntent.mu.Unlock()
-	if a.navigationIntent.token != strings.TrimSpace(request.NavigationIntentToken) {
+	a.navigationIntent.Mu.Lock()
+	defer a.navigationIntent.Mu.Unlock()
+	if a.navigationIntent.Token != strings.TrimSpace(request.NavigationIntentToken) {
 		return CloseMergedWorktreeTabResult{}, fmt.Errorf("navigation changed before worktree close; resources were preserved")
 	}
 	releaseRuntime = a.lockRuntimeMutation("close-merged-worktree-tab-final")
@@ -492,33 +491,18 @@ func canonicalRootOverlapsAny(candidate string, roots []string) bool {
 	return false
 }
 
-// worktreeMergeReservationSnapshot is immutable after publication. Controller
-// publication reads it while holding runtimeAdmissionMu's read side, which is
-// ordered after the write-side reservation publication without reacquiring the
-// runtime-owner mutex.
-type worktreeMergeReservationSnapshot struct {
-	roots []string
-}
-
-type worktreeRuntimeReservations struct {
-	mu            sync.Mutex
-	cleanup       map[string]struct{}
-	merge         map[string]struct{}
-	mergeSnapshot atomic.Pointer[worktreeMergeReservationSnapshot]
-}
-
 func (a *App) publishWorktreeMergeReservationSnapshotLocked() {
-	roots := make([]string, 0, len(a.worktreeReservations.merge))
-	for root := range a.worktreeReservations.merge {
+	roots := make([]string, 0, len(a.worktreeReservations.Merge))
+	for root := range a.worktreeReservations.Merge {
 		roots = append(roots, root)
 	}
 	sort.Strings(roots)
-	a.worktreeReservations.mergeSnapshot.Store(&worktreeMergeReservationSnapshot{roots: roots})
+	a.worktreeReservations.MergeSnapshot.Store(&appstate.WorktreeMergeReservationSnapshot{Roots: roots})
 }
 
 func (a *App) workspaceMergeReservedSnapshot(workspaceKey string) bool {
-	snapshot := a.worktreeReservations.mergeSnapshot.Load()
-	return snapshot != nil && canonicalRootOverlapsAny(workspaceKey, snapshot.roots)
+	snapshot := a.worktreeReservations.MergeSnapshot.Load()
+	return snapshot != nil && canonicalRootOverlapsAny(workspaceKey, snapshot.Roots)
 }
 
 func mergeRuntimeBlockersError(blockers []worktree.MergeBlocker) error {
@@ -540,10 +524,10 @@ func (a *App) reserveWorktreeMergeRuntime(sourceRoot, worktreeRoot string) (func
 	}
 	a.runtimeAdmissionMu.Lock()
 	defer a.runtimeAdmissionMu.Unlock()
-	a.worktreeReservations.mu.Lock()
-	defer a.worktreeReservations.mu.Unlock()
-	if a.worktreeReservations.merge == nil {
-		a.worktreeReservations.merge = map[string]struct{}{}
+	a.worktreeReservations.Mu.Lock()
+	defer a.worktreeReservations.Mu.Unlock()
+	if a.worktreeReservations.Merge == nil {
+		a.worktreeReservations.Merge = map[string]struct{}{}
 	}
 	for _, key := range rootKeys {
 		if a.cleanupReservationOverlapsLocked(key) || a.mergeReservationOverlapsLocked(key) {
@@ -554,16 +538,16 @@ func (a *App) reserveWorktreeMergeRuntime(sourceRoot, worktreeRoot string) (func
 		return nil, mergeRuntimeBlockersError(blockers)
 	}
 	for _, key := range rootKeys {
-		a.worktreeReservations.merge[key] = struct{}{}
+		a.worktreeReservations.Merge[key] = struct{}{}
 	}
 	a.publishWorktreeMergeReservationSnapshotLocked()
 	return func() {
-		a.worktreeReservations.mu.Lock()
+		a.worktreeReservations.Mu.Lock()
 		for _, key := range rootKeys {
-			delete(a.worktreeReservations.merge, key)
+			delete(a.worktreeReservations.Merge, key)
 		}
 		a.publishWorktreeMergeReservationSnapshotLocked()
-		a.worktreeReservations.mu.Unlock()
+		a.worktreeReservations.Mu.Unlock()
 	}, nil
 }
 
@@ -678,7 +662,7 @@ func pathWithinCanonicalWorktree(pathKey, worktreeKey string) bool {
 }
 
 func (a *App) workspaceCleanupReservedLocked(workspaceKey string) bool {
-	for reservedRoot := range a.worktreeReservations.cleanup {
+	for reservedRoot := range a.worktreeReservations.Cleanup {
 		if pathWithinCanonicalWorktree(workspaceKey, reservedRoot) {
 			return true
 		}
@@ -687,7 +671,7 @@ func (a *App) workspaceCleanupReservedLocked(workspaceKey string) bool {
 }
 
 func (a *App) workspaceMergeReservedLocked(workspaceKey string) bool {
-	for reservedRoot := range a.worktreeReservations.merge {
+	for reservedRoot := range a.worktreeReservations.Merge {
 		if pathWithinCanonicalWorktree(workspaceKey, reservedRoot) || pathWithinCanonicalWorktree(reservedRoot, workspaceKey) {
 			return true
 		}
@@ -696,7 +680,7 @@ func (a *App) workspaceMergeReservedLocked(workspaceKey string) bool {
 }
 
 func (a *App) cleanupReservationOverlapsLocked(worktreeKey string) bool {
-	for reservedRoot := range a.worktreeReservations.cleanup {
+	for reservedRoot := range a.worktreeReservations.Cleanup {
 		if pathWithinCanonicalWorktree(worktreeKey, reservedRoot) || pathWithinCanonicalWorktree(reservedRoot, worktreeKey) {
 			return true
 		}
@@ -705,7 +689,7 @@ func (a *App) cleanupReservationOverlapsLocked(worktreeKey string) bool {
 }
 
 func (a *App) mergeReservationOverlapsLocked(workspaceKey string) bool {
-	for reservedRoot := range a.worktreeReservations.merge {
+	for reservedRoot := range a.worktreeReservations.Merge {
 		if pathWithinCanonicalWorktree(workspaceKey, reservedRoot) || pathWithinCanonicalWorktree(reservedRoot, workspaceKey) {
 			return true
 		}
@@ -725,28 +709,28 @@ func (a *App) reserveWorktreeCleanup(worktreeRoot string) (func(), error) {
 	if err != nil {
 		return nil, fmt.Errorf("resolve cleanup allocation identity: %w", err)
 	}
-	a.worktreeReservations.mu.Lock()
-	if a.worktreeReservations.cleanup == nil {
-		a.worktreeReservations.cleanup = map[string]struct{}{}
+	a.worktreeReservations.Mu.Lock()
+	if a.worktreeReservations.Cleanup == nil {
+		a.worktreeReservations.Cleanup = map[string]struct{}{}
 	}
 	if a.cleanupReservationOverlapsLocked(allocationKey) || a.mergeReservationOverlapsLocked(allocationKey) {
-		a.worktreeReservations.mu.Unlock()
+		a.worktreeReservations.Mu.Unlock()
 		return nil, fmt.Errorf("worktree maintenance is already in progress")
 	}
 	a.mu.RLock()
 	referenced := a.runtimeReferencesCanonicalLocked(allocationKey)
 	if !referenced {
-		a.worktreeReservations.cleanup[allocationKey] = struct{}{}
+		a.worktreeReservations.Cleanup[allocationKey] = struct{}{}
 	}
 	a.mu.RUnlock()
-	a.worktreeReservations.mu.Unlock()
+	a.worktreeReservations.Mu.Unlock()
 	if referenced {
 		return nil, fmt.Errorf("a visible or background runtime still references the worktree; it was preserved")
 	}
 	return func() {
-		a.worktreeReservations.mu.Lock()
-		delete(a.worktreeReservations.cleanup, allocationKey)
-		a.worktreeReservations.mu.Unlock()
+		a.worktreeReservations.Mu.Lock()
+		delete(a.worktreeReservations.Cleanup, allocationKey)
+		a.worktreeReservations.Mu.Unlock()
 	}, nil
 }
 
@@ -758,10 +742,10 @@ func (a *App) beginWorkspaceRuntimeAdmission(workspaceRoot string) (func(), erro
 	if err != nil {
 		return nil, fmt.Errorf("resolve runtime workspace identity: %w", err)
 	}
-	a.worktreeReservations.mu.Lock()
+	a.worktreeReservations.Mu.Lock()
 	if err := a.workspaceRuntimeReservationErrLocked(key); err != nil {
-		a.worktreeReservations.mu.Unlock()
+		a.worktreeReservations.Mu.Unlock()
 		return nil, fmt.Errorf("%w; retry after maintenance completes", err)
 	}
-	return a.worktreeReservations.mu.Unlock, nil
+	return a.worktreeReservations.Mu.Unlock, nil
 }

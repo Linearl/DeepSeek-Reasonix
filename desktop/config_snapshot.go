@@ -3,7 +3,7 @@ package main
 import (
 	"os"
 	"path/filepath"
-	"sync"
+	"reasonix/desktop/internal/desktop/appstate"
 	"time"
 
 	"reasonix/internal/config"
@@ -38,47 +38,10 @@ import (
 // mtime/size pair then invalidates the snapshot before the next read, so an
 // effort or provider change shows up on the very next EffortForTab.
 
-// configFileStamp is the os.Stat fingerprint of one tracked config source.
-type configFileStamp struct {
-	exists bool
-	size   int64
-	mtime  time.Time
-}
-
-// configSnapshot is the cached LoadForRoot result for one workspace root plus
-// the fingerprints captured just before that load.
-type configSnapshot struct {
-	mu     sync.Mutex
-	cfg    *config.Config
-	loaded bool
-	// reloads counts completed full loads since the snapshot was created.
-	// Observability only (task 639 breakdown line distinguishes a warm hit
-	// from a load the read had to pay); guarded by mu like the rest.
-	reloads uint64
-	// sources and stamps are captured before the load, so a file replaced
-	// while it was being read no longer matches and forces a reload on the
-	// next call instead of serving a snapshot assembled from torn state.
-	sources []string
-	stamps  []configFileStamp
-}
-
 // configLoadForRoot is the snapshot's loader indirection: tests wrap it to
 // count how often the read path really hits the disk (task 609 acceptance:
 // zero full loads on warm reads).
 var configLoadForRoot = config.LoadForRoot
-
-// snapshotTiming is the task-889 split of one snapshot access: wait is the
-// time to acquire the per-root mutex (a reader queued behind a sibling's
-// slow load), stat the freshness fingerprints (os.Stat over the tracked
-// sources), load the configLoadForRoot call itself (0 when warm). The
-// effort-read breakdown carries all three, so a slow snapshot_ms answers
-// "disk stall on the stat, a sibling's load, or my own reload" instead of
-// just "snapshot was slow".
-type snapshotTiming struct {
-	wait time.Duration
-	stat time.Duration
-	load time.Duration
-}
 
 // cachedConfigForRoot returns the config snapshot for root, reloading it when
 // any tracked source changed since the cached load. Same-root callers
@@ -96,62 +59,62 @@ func (a *App) cachedConfigForRoot(root string) (*config.Config, error) {
 // an optional mark callback announcing each sub-step to the tab's
 // effort-read phase trail (nil for callers without a trail, e.g. tests and
 // non-effort reads — a nil mark costs nothing).
-func (a *App) cachedConfigForRootTimed(root string, mark func(segment string)) (*config.Config, snapshotTiming, error) {
+func (a *App) cachedConfigForRootTimed(root string, mark func(segment string)) (*config.Config, appstate.SnapshotTiming, error) {
 	key := filepath.Clean(root)
 	a.cfgSnapshotsMu.Lock()
 	if a.cfgSnapshots == nil {
-		a.cfgSnapshots = make(map[string]*configSnapshot)
+		a.cfgSnapshots = make(map[string]*appstate.ConfigSnapshot)
 	}
 	snap := a.cfgSnapshots[key]
 	if snap == nil {
-		snap = &configSnapshot{}
+		snap = &appstate.ConfigSnapshot{}
 		a.cfgSnapshots[key] = snap
 	}
 	a.cfgSnapshotsMu.Unlock()
-	return snap.getTimed(root, mark)
+	return configSnapshotGetTimed(snap, root, mark)
 }
 
 // get serves the cached config while every tracked source fingerprint still
 // matches, and reloads exactly once otherwise.
-func (s *configSnapshot) get(root string) (*config.Config, error) {
-	cfg, _, err := s.getTimed(root, nil)
+func configSnapshotGet(s *appstate.ConfigSnapshot, root string) (*config.Config, error) {
+	cfg, _, err := configSnapshotGetTimed(s, root, nil)
 	return cfg, err
 }
 
 // getTimed is the task-889 instrumented get: identical freshness/reload
 // semantics, with the mutex-wait / fingerprint-stat / load durations split
-// out (snapshotTiming) and each sub-step announced through mark when the
+// out (appstate.SnapshotTiming) and each sub-step announced through mark when the
 // caller has one (the effort read's phase trail, so a 2s timeout can say
 // snapshot.load instead of just snapshot).
-func (s *configSnapshot) getTimed(root string, mark func(segment string)) (*config.Config, snapshotTiming, error) {
-	var timing snapshotTiming
+func configSnapshotGetTimed(s *appstate.ConfigSnapshot, root string, mark func(segment string)) (*config.Config, appstate.SnapshotTiming, error) {
+	var timing appstate.SnapshotTiming
 	markSeg := func(segment string) {
 		if mark != nil {
 			mark(segment)
 		}
 	}
 	waitStart := time.Now()
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	timing.wait = time.Since(waitStart)
+	s.Mu.Lock()
+	defer s.Mu.Unlock()
+	timing.Wait = time.Since(waitStart)
 	markSeg("stat")
 	statStart := time.Now()
 	sources, stamps := configSnapshotSources(root)
-	timing.stat = time.Since(statStart)
-	if s.loaded && configStampsUnchanged(s.sources, s.stamps, sources, stamps) {
-		return s.cfg, timing, nil
+	timing.Stat = time.Since(statStart)
+	if s.Loaded && configStampsUnchanged(s.Sources, s.Stamps, sources, stamps) {
+		return s.Cfg, timing, nil
 	}
 	markSeg("load")
 	loadStart := time.Now()
 	cfg, err := configLoadForRoot(root)
-	timing.load = time.Since(loadStart)
+	timing.Load = time.Since(loadStart)
 	if err != nil {
 		// Preserve today's read-path behavior: surface the load error and
 		// keep the stale stamps so the next read retries the reload.
 		return nil, timing, err
 	}
-	s.sources, s.stamps, s.cfg, s.loaded = sources, stamps, cfg, true
-	s.reloads++
+	s.Sources, s.Stamps, s.Cfg, s.Loaded = sources, stamps, cfg, true
+	s.Reloads++
 	return cfg, timing, nil
 }
 
@@ -165,34 +128,34 @@ func (a *App) cfgSnapshotReloadCount(root string) uint64 {
 	if snap == nil {
 		return 0
 	}
-	snap.mu.Lock()
-	defer snap.mu.Unlock()
-	return snap.reloads
+	snap.Mu.Lock()
+	defer snap.Mu.Unlock()
+	return snap.Reloads
 }
 
 // configSnapshotSources mirrors loadForRoot's file selection for the sources
 // that can move effort-relevant config, fingerprinting each one. Mirrors, not
 // reuses: the config package keeps its path resolution unexported, and this
 // list must stay limited to what a snapshot reader may wait on.
-func configSnapshotSources(root string) ([]string, []configFileStamp) {
+func configSnapshotSources(root string) ([]string, []appstate.ConfigFileStamp) {
 	projectTOML := "reasonix.toml"
 	if cleaned := filepath.Clean(root); cleaned != "" && cleaned != "." {
 		projectTOML = filepath.Join(cleaned, "reasonix.toml")
 	}
 	paths := []string{config.UserConfigPath(), projectTOML}
-	stamps := make([]configFileStamp, len(paths))
+	stamps := make([]appstate.ConfigFileStamp, len(paths))
 	for i, path := range paths {
 		stamps[i] = configFileStampOf(path)
 	}
 	return paths, stamps
 }
 
-func configFileStampOf(path string) configFileStamp {
+func configFileStampOf(path string) appstate.ConfigFileStamp {
 	info, err := os.Stat(path)
 	if err != nil {
-		return configFileStamp{}
+		return appstate.ConfigFileStamp{}
 	}
-	return configFileStamp{exists: true, size: info.Size(), mtime: info.ModTime()}
+	return appstate.ConfigFileStamp{Exists: true, Size: info.Size(), Mtime: info.ModTime()}
 }
 
 // sessionTranscriptStampOf fingerprints a session transcript file for the
@@ -210,14 +173,14 @@ func configFileStampOf(path string) configFileStamp {
 // sessionPath field outright), and the sidecar keeps its full mtime/size
 // fingerprint (bindingRecordMeta), so topic renames and scope changes
 // re-heal exactly as before.
-func sessionTranscriptStampOf(path string) configFileStamp {
+func sessionTranscriptStampOf(path string) appstate.ConfigFileStamp {
 	if _, err := os.Stat(path); err != nil {
-		return configFileStamp{}
+		return appstate.ConfigFileStamp{}
 	}
-	return configFileStamp{exists: true}
+	return appstate.ConfigFileStamp{Exists: true}
 }
 
-func configStampsUnchanged(oldSources []string, oldStamps []configFileStamp, sources []string, stamps []configFileStamp) bool {
+func configStampsUnchanged(oldSources []string, oldStamps []appstate.ConfigFileStamp, sources []string, stamps []appstate.ConfigFileStamp) bool {
 	if len(oldSources) != len(sources) || len(oldStamps) != len(stamps) {
 		return false
 	}

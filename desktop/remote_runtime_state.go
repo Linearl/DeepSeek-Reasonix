@@ -8,19 +8,12 @@ import (
 	"maps"
 	"net/http"
 	"sort"
-	"sync"
 	"sync/atomic"
 	"time"
 
 	"reasonix/desktop/internal/desktop/procutil"
 	"reasonix/internal/event"
 )
-
-type remoteRuntimeSync struct {
-	mu          sync.Mutex
-	pending     bool
-	unsupported map[string]string
-}
 
 var remoteRuntimeDiagnostics struct {
 	stale, conflicts, failures atomic.Uint64
@@ -110,7 +103,7 @@ func (a *App) acceptRemoteRuntimeFrame(tabID string, gen uint64, path string, fr
 		markRemoteRuntimeUnknownLocked(tab, path)
 		a.remoteTabMu.Unlock()
 		a.emitRuntimeStateChanged()
-		procutil.GoRemoteTabSafe(&a.remoteTabTasks, "remoteRuntimeSync", func() { _, _ = a.SyncRuntimeState() }, a.panicSink)
+		procutil.GoRemoteTabSafe(&a.remoteTabTasks, "appstate.RemoteRuntimeSync", func() { _, _ = a.SyncRuntimeState() }, a.panicSink)
 		return
 	}
 	previous, found := tab.runtimeStates[path]
@@ -132,7 +125,7 @@ func (a *App) acceptRemoteRuntimeFrame(tabID string, gen uint64, path string, fr
 		a.emitRemoteEvent("remote-tab:updated", meta)
 		a.emitRuntimeStateChanged()
 	} else if resync {
-		procutil.GoRemoteTabSafe(&a.remoteTabTasks, "remoteRuntimeSync", func() { _, _ = a.SyncRuntimeState() }, a.panicSink)
+		procutil.GoRemoteTabSafe(&a.remoteTabTasks, "appstate.RemoteRuntimeSync", func() { _, _ = a.SyncRuntimeState() }, a.panicSink)
 	}
 }
 
@@ -153,17 +146,17 @@ type remoteRuntimeConnection struct {
 // many tabs it owns. It is separate from the memory-only snapshot getter.
 func (a *App) SyncRuntimeState() (RuntimeStateProjection, error) {
 	syncer := &a.remoteRuntimeSync
-	syncer.mu.Lock()
-	if syncer.pending {
-		syncer.mu.Unlock()
+	syncer.Mu.Lock()
+	if syncer.Pending {
+		syncer.Mu.Unlock()
 		return a.GetRuntimeStateSnapshot(), nil
 	}
-	syncer.pending = true
-	if syncer.unsupported == nil {
-		syncer.unsupported = map[string]string{}
+	syncer.Pending = true
+	if syncer.Unsupported == nil {
+		syncer.Unsupported = map[string]string{}
 	}
-	syncer.mu.Unlock()
-	defer func() { syncer.mu.Lock(); syncer.pending = false; syncer.mu.Unlock() }()
+	syncer.Mu.Unlock()
+	defer func() { syncer.Mu.Lock(); syncer.Pending = false; syncer.Mu.Unlock() }()
 	connections := map[string]remoteRuntimeConnection{}
 	a.remoteTabMu.Lock()
 	for id, tab := range a.remoteTabs {
@@ -214,9 +207,9 @@ func (a *App) syncRemoteRuntimeConnection(conn remoteRuntimeConnection) error {
 	sort.Slice(conn.targets, func(i, j int) bool { return conn.targets[i].id < conn.targets[j].id })
 	first := conn.targets[0]
 	capabilityKey := fmt.Sprintf("%s\x00%s\x00%d\x00%p", conn.key, first.id, first.gen, first.client)
-	syncer.mu.Lock()
-	unsupported := syncer.unsupported[conn.key] == capabilityKey
-	syncer.mu.Unlock()
+	syncer.Mu.Lock()
+	unsupported := syncer.Unsupported[conn.key] == capabilityKey
+	syncer.Mu.Unlock()
 	if unsupported {
 		_, err := a.RemoteTabStatus(conn.id)
 		a.markRemoteRuntimeSyncFailed(conn.targets, err != nil)
@@ -238,9 +231,9 @@ func (a *App) syncRemoteRuntimeConnection(conn remoteRuntimeConnection) error {
 	if resp.StatusCode == http.StatusNotFound || resp.StatusCode == http.StatusNotImplemented {
 		resp.Body.Close()
 		cancel()
-		syncer.mu.Lock()
-		syncer.unsupported[conn.key] = capabilityKey
-		syncer.mu.Unlock()
+		syncer.Mu.Lock()
+		syncer.Unsupported[conn.key] = capabilityKey
+		syncer.Mu.Unlock()
 		_, err := a.RemoteTabStatus(conn.id)
 		a.markRemoteRuntimeSyncFailed(conn.targets, err != nil)
 		return err

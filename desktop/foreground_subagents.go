@@ -1,6 +1,7 @@
 package main
 
 import (
+	"reasonix/desktop/internal/desktop/appstate"
 	"sort"
 	"strings"
 	"time"
@@ -53,17 +54,6 @@ type ForegroundSubagentView struct {
 	LastActivityAt int64 `json:"lastActivityAt,omitempty"`
 }
 
-// foregroundSubagentEntry is the registry record for one running foreground
-// sub-agent, keyed by ref within its tab's set.
-type foregroundSubagentEntry struct {
-	executionID      string
-	name             string
-	description      string
-	startedAt        int64 // unix milliseconds
-	parentToolCallID string
-	lastActivity     int64 // unix milliseconds; tl1447 活跃性判定面
-}
-
 // foregroundLifecycleAlivePhases are the lifecycle phases that mean "this ref
 // is (still) running in the foreground". Anything else — including unknown
 // future phases — is never guessed at; the turn-boundary clears are the
@@ -104,14 +94,14 @@ func (a *App) noteSubagentLifecycle(tabID string, info event.SubagentLifecycleIn
 		}
 		a.foregroundSubagentsMu.Lock()
 		if a.foregroundSubagents == nil {
-			a.foregroundSubagents = make(map[string]map[string]foregroundSubagentEntry)
+			a.foregroundSubagents = make(map[string]map[string]appstate.ForegroundSubagentEntry)
 		}
 		refs := a.foregroundSubagents[tabID]
 		if refs == nil {
-			refs = make(map[string]foregroundSubagentEntry)
+			refs = make(map[string]appstate.ForegroundSubagentEntry)
 			a.foregroundSubagents[tabID] = refs
 		}
-		refs[info.Ref] = foregroundSubagentEntry{executionID: strings.TrimSpace(info.ExecutionID), name: info.Skill, description: info.Description, startedAt: startedAt, parentToolCallID: info.ParentToolCallID, lastActivity: startedAt}
+		refs[info.Ref] = appstate.ForegroundSubagentEntry{ExecutionID: strings.TrimSpace(info.ExecutionID), Name: info.Skill, Description: info.Description, StartedAt: startedAt, ParentToolCallID: info.ParentToolCallID, LastActivity: startedAt}
 		a.foregroundSubagentsMu.Unlock()
 	case foregroundLifecycleTerminalPhases[info.Phase]:
 		a.removeForegroundSubagentExecution(tabID, info.Ref, info.ExecutionID)
@@ -132,7 +122,7 @@ func (a *App) noteSubagentActivity(tabID, ref string) {
 	a.foregroundSubagentsMu.Lock()
 	if refs := a.foregroundSubagents[tabID]; refs != nil {
 		if entry, ok := refs[ref]; ok {
-			entry.lastActivity = now
+			entry.LastActivity = now
 			refs[ref] = entry
 		}
 	}
@@ -157,7 +147,7 @@ func (a *App) removeForegroundSubagentExecution(tabID, ref, expectedExecutionID 
 	if refs == nil {
 		return
 	}
-	if entry, ok := refs[ref]; ok && expectedExecutionID != "" && entry.executionID != "" && entry.executionID != expectedExecutionID {
+	if entry, ok := refs[ref]; ok && expectedExecutionID != "" && entry.ExecutionID != "" && entry.ExecutionID != expectedExecutionID {
 		return
 	}
 	delete(refs, ref)
@@ -217,7 +207,7 @@ func (a *App) RunningSubagents() []ForegroundSubagentView {
 	a.foregroundSubagentsMu.RLock()
 	type staged struct {
 		tabID string
-		entry foregroundSubagentEntry
+		entry appstate.ForegroundSubagentEntry
 		ref   string
 	}
 	stagedEntries := make([]staged, 0, len(a.foregroundSubagents))
@@ -256,21 +246,21 @@ func (a *App) RunningSubagents() []ForegroundSubagentView {
 
 	out := make([]ForegroundSubagentView, 0, len(stagedEntries))
 	for _, item := range stagedEntries {
-		lastActivity := item.entry.lastActivity
+		lastActivity := item.entry.LastActivity
 		if lastActivity == 0 {
 			// 旧登记行无活跃面（升级窗口）：退化为起点，静默从起点起算——
 			// 宁可早示警也不谎报「刚活跃过」。
-			lastActivity = item.entry.startedAt
+			lastActivity = item.entry.StartedAt
 		}
 		out = append(out, ForegroundSubagentView{
 			TabID:            item.tabID,
 			Title:            titles[item.tabID],
 			Ref:              item.ref,
-			ExecutionID:      item.entry.executionID,
-			Name:             item.entry.name,
-			Description:      item.entry.description,
-			StartedAt:        item.entry.startedAt,
-			ParentToolCallID: item.entry.parentToolCallID,
+			ExecutionID:      item.entry.ExecutionID,
+			Name:             item.entry.Name,
+			Description:      item.entry.Description,
+			StartedAt:        item.entry.StartedAt,
+			ParentToolCallID: item.entry.ParentToolCallID,
 			LastActivityAt:   lastActivity,
 		})
 	}

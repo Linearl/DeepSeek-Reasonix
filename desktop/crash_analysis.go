@@ -9,6 +9,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"reasonix/desktop/internal/desktop/appstate"
 	"runtime"
 	"strings"
 	"time"
@@ -590,14 +591,6 @@ func filterEnv(environ []string, names ...string) []string {
 // machine itself (observeCrashAnalysisRun) is pure and unit-tested; the App
 // method only feeds it the tab's live RuntimeStatus.
 
-type crashAnalysisRun struct {
-	sessionPath string
-	startedAt   time.Time
-	seenRunning bool
-	done        bool
-	doneAt      time.Time
-}
-
 // crashAnalysisTurnObs is one observation of the hosting tab's turn state.
 type crashAnalysisTurnObs struct {
 	found    bool // a live tab still hosts the session
@@ -609,20 +602,20 @@ type crashAnalysisTurnObs struct {
 // when the turn settled (terminal status, or running→not-running after the run
 // was seen streaming), or when the hosting tab is gone — an analysis whose tab
 // died cannot progress anymore.
-func observeCrashAnalysisRun(run *crashAnalysisRun, obs crashAnalysisTurnObs, now time.Time) {
-	if run.done {
+func observeCrashAnalysisRun(run *appstate.CrashAnalysisRun, obs crashAnalysisTurnObs, now time.Time) {
+	if run.Done {
 		return
 	}
 	if !obs.found {
-		run.done, run.doneAt = true, now
+		run.Done, run.DoneAt = true, now
 		return
 	}
 	if obs.running {
-		run.seenRunning = true
+		run.SeenRunning = true
 		return
 	}
-	if obs.terminal || run.seenRunning {
-		run.done, run.doneAt = true, now
+	if obs.terminal || run.SeenRunning {
+		run.Done, run.DoneAt = true, now
 	}
 }
 
@@ -632,7 +625,7 @@ func (a *App) beginCrashAnalysisRun(sessionPath string) {
 		return
 	}
 	a.crashAnalysisMu.Lock()
-	a.crashAnalysisRun = &crashAnalysisRun{sessionPath: sessionPath, startedAt: time.Now()}
+	a.crashAnalysisRun = &appstate.CrashAnalysisRun{SessionPath: sessionPath, StartedAt: time.Now()}
 	a.crashAnalysisMu.Unlock()
 }
 
@@ -657,18 +650,18 @@ func (a *App) CrashAnalysisProgress() CrashAnalysisProgressReport {
 		return CrashAnalysisProgressReport{Active: false}
 	}
 	now := time.Now()
-	obs := a.observeAnalysisSession(run.sessionPath)
+	obs := a.observeAnalysisSession(run.SessionPath)
 	a.crashAnalysisMu.Lock()
 	observeCrashAnalysisRun(run, obs, now)
 	report := CrashAnalysisProgressReport{
 		Active:      true,
-		SessionPath: scrubUserPaths(run.sessionPath),
-		StartedAt:   run.startedAt.UTC().Format(time.RFC3339),
+		SessionPath: scrubUserPaths(run.SessionPath),
+		StartedAt:   run.StartedAt.UTC().Format(time.RFC3339),
 		Running:     obs.running,
-		Done:        run.done,
+		Done:        run.Done,
 	}
-	if !run.doneAt.IsZero() {
-		report.DoneAt = run.doneAt.UTC().Format(time.RFC3339)
+	if !run.DoneAt.IsZero() {
+		report.DoneAt = run.DoneAt.UTC().Format(time.RFC3339)
 	}
 	a.crashAnalysisMu.Unlock()
 	return report

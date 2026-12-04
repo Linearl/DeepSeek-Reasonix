@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"os"
 	"path/filepath"
+	"reasonix/desktop/internal/desktop/appstate"
 	"strings"
 	"testing"
 	"time"
@@ -383,24 +384,24 @@ func TestCrashAnalysisSessionTitleNamesAndMarksMock(t *testing.T) {
 
 func TestObserveCrashAnalysisRunStateMachine(t *testing.T) {
 	now := time.Now()
-	newRun := func() *crashAnalysisRun {
-		return &crashAnalysisRun{sessionPath: `C:\x\s.jsonl`, startedAt: now}
+	newRun := func() *appstate.CrashAnalysisRun {
+		return &appstate.CrashAnalysisRun{SessionPath: `C:\x\s.jsonl`, StartedAt: now}
 	}
 
 	// Streaming keeps the run open and records that progress was seen.
 	run := newRun()
 	observeCrashAnalysisRun(run, crashAnalysisTurnObs{found: true, running: true}, now)
-	if run.done || !run.seenRunning {
-		t.Fatalf("a running observation must keep the run open, got done=%v seenRunning=%v", run.done, run.seenRunning)
+	if run.Done || !run.SeenRunning {
+		t.Fatalf("a running observation must keep the run open, got done=%v seenRunning=%v", run.Done, run.SeenRunning)
 	}
 	// running → not running: the turn settled.
 	observeCrashAnalysisRun(run, crashAnalysisTurnObs{found: true, running: false}, now.Add(time.Minute))
-	if !run.done || run.doneAt.IsZero() {
-		t.Fatalf("running→idle must finish the run, got done=%v doneAt=%v", run.done, run.doneAt)
+	if !run.Done || run.DoneAt.IsZero() {
+		t.Fatalf("running→idle must finish the run, got done=%v doneAt=%v", run.Done, run.DoneAt)
 	}
 	// Done is sticky.
 	observeCrashAnalysisRun(run, crashAnalysisTurnObs{found: true, running: true}, now.Add(2*time.Minute))
-	if !run.done {
+	if !run.Done {
 		t.Fatal("a done run must stay done")
 	}
 
@@ -408,7 +409,7 @@ func TestObserveCrashAnalysisRunStateMachine(t *testing.T) {
 	// running window (fast failure between polls).
 	run = newRun()
 	observeCrashAnalysisRun(run, crashAnalysisTurnObs{found: true, running: false, terminal: true}, now)
-	if !run.done {
+	if !run.Done {
 		t.Fatal("a terminal turn observation must finish the run")
 	}
 
@@ -416,14 +417,14 @@ func TestObserveCrashAnalysisRunStateMachine(t *testing.T) {
 	// gone cannot progress.
 	run = newRun()
 	observeCrashAnalysisRun(run, crashAnalysisTurnObs{found: false}, now)
-	if !run.done {
+	if !run.Done {
 		t.Fatal("a vanished hosting tab must finish the run")
 	}
 
 	// Never-streaming and never-terminal stays open (submission admission lag).
 	run = newRun()
 	observeCrashAnalysisRun(run, crashAnalysisTurnObs{found: true, running: false}, now)
-	if run.done {
+	if run.Done {
 		t.Fatal("not-yet-admitted turn must keep the run open")
 	}
 }

@@ -58,6 +58,7 @@ package main
 
 import (
 	"log/slog"
+	"reasonix/desktop/internal/desktop/appstate"
 
 	"reasonix/internal/event"
 	"reasonix/internal/sessioninbox"
@@ -133,7 +134,7 @@ func (a *App) autoContinueInboxGateForTab(tab *WorkspaceTab) {
 	a.settlePlannedRestartGuidanceForTab(tab)
 	cleared, err := ctrl.ResumeInboxAutoPause()
 	if err != nil {
-		a.recordWakeOutcome(wakeLedgerEntry{
+		a.recordWakeOutcome(appstate.WakeLedgerEntry{
 			SessionPath: sessionPath,
 			Claimant:    string(wakeClaimantRestore),
 			Outcome:     wakeFailed,
@@ -145,7 +146,7 @@ func (a *App) autoContinueInboxGateForTab(tab *WorkspaceTab) {
 	if !cleared {
 		// 用户在快照与清门之间恰好暂停（709 竞态口），或门已被同恢复点
 		// 的名册链清掉——两种都不留痕、不踢派发。
-		a.recordWakeOutcome(wakeLedgerEntry{
+		a.recordWakeOutcome(appstate.WakeLedgerEntry{
 			SessionPath: sessionPath,
 			Claimant:    string(wakeClaimantRestore),
 			Outcome:     wakeSkipped,
@@ -153,7 +154,7 @@ func (a *App) autoContinueInboxGateForTab(tab *WorkspaceTab) {
 		})
 		return
 	}
-	a.recordWakeOutcome(wakeLedgerEntry{
+	a.recordWakeOutcome(appstate.WakeLedgerEntry{
 		SessionPath: sessionPath,
 		Claimant:    string(wakeClaimantRestore),
 		Outcome:     wakeResumed,

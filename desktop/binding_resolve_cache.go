@@ -2,6 +2,7 @@ package main
 
 import (
 	"path/filepath"
+	"reasonix/desktop/internal/desktop/appstate"
 	"runtime"
 	"strings"
 	"sync"
@@ -50,12 +51,12 @@ import (
 // also moving a stamped input.
 
 // bindingResolveKey fingerprints every input behind one cached resolve. The
-// stamps use the configFileStamp (exists/size/mtime) convention from
+// stamps use the appstate.ConfigFileStamp (exists/size/mtime) convention from
 // config_snapshot.go, so an absent file and a present file never compare
 // equal.
 type bindingResolveKey struct {
-	projects configFileStamp
-	org      configFileStamp
+	projects appstate.ConfigFileStamp
+	org      appstate.ConfigFileStamp
 	tabDirs  string
 }
 
@@ -67,7 +68,7 @@ type bindingResolveKey struct {
 // per-call re-walk.
 type bindingFileStamp struct {
 	path       string
-	stamp      configFileStamp
+	stamp      appstate.ConfigFileStamp
 	existsOnly bool
 }
 

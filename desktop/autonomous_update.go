@@ -6,22 +6,13 @@ import (
 	"log/slog"
 	"os"
 	"path/filepath"
+	"reasonix/desktop/internal/desktop/appstate"
 	"strings"
 	"time"
 
 	"reasonix/internal/installlayout"
 	"reasonix/internal/tool"
 )
-
-// boundaryRestartRequest is one queued mid-turn restart (tl1500 刀④返修,
-// 2026-11-09 用户拍板二轮①; tl1585 扩至全回合): the turn that called
-// restart_update keeps its reference here until the turn boundary fires the
-// existing restart path. action is "execute" (perform the staged target) or
-// "restart" (relaunch the current version).
-type boundaryRestartRequest struct {
-	action        string
-	callerSession string
-}
 
 // midTurnRestartQueuedMarker is the greppable token the queued note carries —
 // the 返修 replacement for the retired mid_turn_host_restart_refused cause.
@@ -68,7 +59,7 @@ func (c autonomousUpdateController) queueBoundaryRestart(turnCtx context.Context
 	a.autonomousMu.Lock()
 	already := a.autonomousBoundaryRestart != nil
 	if !already {
-		a.autonomousBoundaryRestart = &boundaryRestartRequest{action: action, callerSession: callerSession}
+		a.autonomousBoundaryRestart = &appstate.BoundaryRestartRequest{Action: action, CallerSession: callerSession}
 	}
 	a.autonomousMu.Unlock()
 	if already {
@@ -102,21 +93,21 @@ func (a *App) runQueuedBoundaryRestart() {
 	c := autonomousUpdateController{app: a}
 	var msg string
 	var err error
-	switch req.action {
+	switch req.Action {
 	case "execute":
-		msg, err = c.executeStagedTarget(req.callerSession)
+		msg, err = c.executeStagedTarget(req.CallerSession)
 	case "restart":
-		msg, err = c.restartOnlyBoundary(req.callerSession)
+		msg, err = c.restartOnlyBoundary(req.CallerSession)
 	default:
-		err = fmt.Errorf("restart: unknown queued boundary action %q", req.action)
+		err = fmt.Errorf("restart: unknown queued boundary action %q", req.Action)
 	}
 	if err != nil {
 		// The queued target is not silently lost: the staged build stays on
 		// disk and the next heartbeat round can re-issue it.
-		slog.Warn("restart: queued boundary restart failed ("+midTurnRestartQueuedMarker+")", "action", req.action, "err", err)
+		slog.Warn("restart: queued boundary restart failed ("+midTurnRestartQueuedMarker+")", "action", req.Action, "err", err)
 		return
 	}
-	slog.Info("restart: queued boundary restart committed", "action", req.action, "session", req.callerSession, "note", msg)
+	slog.Info("restart: queued boundary restart committed", "action", req.Action, "session", req.CallerSession, "note", msg)
 }
 
 // Task 254: the host side of the restart_update tool. Listing and target
@@ -145,12 +136,6 @@ type autonomousUpdateController struct {
 // newAutonomousUpdateController is the boot-facing constructor.
 func newAutonomousUpdateController(a *App) tool.AutonomousUpdateController {
 	return autonomousUpdateController{app: a}
-}
-
-// pendingUpdateTarget is what set_target staged for execute.
-type pendingUpdateTarget struct {
-	kind    string // "staging" | "installed"
-	version string // normalized version label (staging: from version.txt)
 }
 
 // ListVersions reports installed version trees plus the staged build, each
@@ -215,7 +200,7 @@ func (c autonomousUpdateController) SetTarget(_ context.Context, target string) 
 		current = ptr.ActiveVersion
 	}
 
-	var pending pendingUpdateTarget
+	var pending appstate.PendingUpdateTarget
 	var description string
 	if strings.EqualFold(target, "staging") {
 		// Task 381: honor the configured staging directory (empty = default).
@@ -230,7 +215,7 @@ func (c autonomousUpdateController) SetTarget(_ context.Context, target string) 
 		if !stagingHealthyAt(stagingDir) {
 			return "", fmt.Errorf("restart: the staged build in %s is missing the desktop or CLI binary; rebuild before publishing", stagingDir)
 		}
-		pending = pendingUpdateTarget{kind: "staging", version: label}
+		pending = appstate.PendingUpdateTarget{Kind: "staging", Version: label}
 		description = fmt.Sprintf("target staged: publish the staged build %s as a new version and restart", label)
 	} else {
 		version := target
@@ -249,14 +234,14 @@ func (c autonomousUpdateController) SetTarget(_ context.Context, target string) 
 		if !versionTreeHealthy(installRoot, version) {
 			return "", fmt.Errorf("restart: %s is missing the desktop or CLI binary (unhealthy in list_versions); refusing to stage it", version)
 		}
-		pending = pendingUpdateTarget{kind: "installed", version: version}
+		pending = appstate.PendingUpdateTarget{Kind: "installed", Version: version}
 		description = fmt.Sprintf("target staged: roll back to installed version %s and restart", version)
 	}
 
 	a.autonomousMu.Lock()
 	a.autonomousPending = pending
 	a.autonomousMu.Unlock()
-	slog.Info("restart: autonomous update target staged", "kind", pending.kind, "version", pending.version)
+	slog.Info("restart: autonomous update target staged", "kind", pending.Kind, "version", pending.Version)
 	return description, nil
 }
 
@@ -287,7 +272,7 @@ func (c autonomousUpdateController) ExecuteTarget(ctx context.Context, callerSes
 	}
 	a.autonomousMu.Lock()
 	alreadyQueued := a.autonomousBoundaryRestart != nil
-	staged := a.autonomousPending.kind != ""
+	staged := a.autonomousPending.Kind != ""
 	a.autonomousMu.Unlock()
 	if alreadyQueued {
 		// tl1585 去重面原样：第一次排队者拥有唯一执行权，第二次调用只提示，
@@ -312,9 +297,9 @@ func (c autonomousUpdateController) executeStagedTarget(callerSession string) (s
 	a := c.app
 	a.autonomousMu.Lock()
 	pending := a.autonomousPending
-	a.autonomousPending = pendingUpdateTarget{}
+	a.autonomousPending = appstate.PendingUpdateTarget{}
 	a.autonomousMu.Unlock()
-	if pending.kind == "" {
+	if pending.Kind == "" {
 		// tl1615 后此处正常不可达（入口已 fail-fast），仅作边界兜底防御：排队
 		// 与消费之间 staged 目标若被清空（理论窗口），失败仍按原语义落
 		// runQueuedBoundaryRestart 的 slog.Warn，不静默丢。
@@ -322,21 +307,21 @@ func (c autonomousUpdateController) executeStagedTarget(callerSession string) (s
 	}
 
 	var forcedNote string
-	switch pending.kind {
+	switch pending.Kind {
 	case "staging":
-		note, err := a.restartAndUpdateExempt("", pending.version, callerSession)
+		note, err := a.restartAndUpdateExempt("", pending.Version, callerSession)
 		if err != nil {
 			return "", err
 		}
 		forcedNote = note
 	case "installed":
-		note, err := a.switchToVersionExempt(pending.version, callerSession)
+		note, err := a.switchToVersionExempt(pending.Version, callerSession)
 		if err != nil {
 			return "", err
 		}
 		forcedNote = note
 	default:
-		return "", fmt.Errorf("restart: unknown staged target kind %q", pending.kind)
+		return "", fmt.Errorf("restart: unknown staged target kind %q", pending.Kind)
 	}
 	// After the swap is committed: mark the calling session for auto-resume, so
 	// the fresh process continues the work (task 254). After — not before — so

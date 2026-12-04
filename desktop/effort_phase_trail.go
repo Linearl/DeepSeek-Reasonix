@@ -1,9 +1,9 @@
 package main
 
 import (
+	"reasonix/desktop/internal/desktop/appstate"
 	"strconv"
 	"strings"
-	"sync"
 	"time"
 )
 
@@ -17,91 +17,65 @@ import (
 // the cap only guarantees bounded memory if a future edit adds chatty marks).
 const effortPhaseTrailCap = 12
 
-// effortPhaseEvent is one phase entry: name + when the read entered it.
-// Duration is derived at render time (until the next entry; the last entry
-// reports its current age), so a stuck read's last number keeps growing.
-type effortPhaseEvent struct {
-	phase string
-	at    time.Time
-}
-
-// effortPhaseTrail is one attempt's record. gen is the attempt token:
-// beginEffortReadPhase bumps a counter, so a stale attempt's render/flag/drop
-// become no-ops after a newer attempt for the same tab replaced the entry.
-type effortPhaseTrail struct {
-	gen      uint64
-	timedOut bool
-	events   []effortPhaseEvent
-}
-
-// effortPhaseState groups the trail's own lifetime state so App carries one
-// field instead of three loose scalars (struct-state rule); all methods
-// below go through it.
-type effortPhaseState struct {
-	mu     sync.Mutex
-	trails map[string]*effortPhaseTrail
-	gen    uint64
-}
-
 // beginEffortReadPhase registers one attempt's trail (starting with "start",
 // so a timeout before any phase mark still renders) and returns its token.
 func (a *App) beginEffortReadPhase(tabID string) uint64 {
-	a.effortPhase.mu.Lock()
-	defer a.effortPhase.mu.Unlock()
-	if a.effortPhase.trails == nil {
-		a.effortPhase.trails = map[string]*effortPhaseTrail{}
+	a.effortPhase.Mu.Lock()
+	defer a.effortPhase.Mu.Unlock()
+	if a.effortPhase.Trails == nil {
+		a.effortPhase.Trails = map[string]*appstate.EffortPhaseTrail{}
 	}
-	a.effortPhase.gen++
-	tr := &effortPhaseTrail{
-		gen:    a.effortPhase.gen,
-		events: []effortPhaseEvent{{phase: "start", at: time.Now()}},
+	a.effortPhase.Gen++
+	tr := &appstate.EffortPhaseTrail{
+		Gen:    a.effortPhase.Gen,
+		Events: []appstate.EffortPhaseEvent{{Phase: "start", At: time.Now()}},
 	}
-	a.effortPhase.trails[tabID] = tr
-	return tr.gen
+	a.effortPhase.Trails[tabID] = tr
+	return tr.Gen
 }
 
 // finishEffortReadPhase drops the attempt's trail when gen still owns it —
 // after completion the breakdown line already has the full segment times.
 func (a *App) finishEffortReadPhase(tabID string, gen uint64) {
-	a.effortPhase.mu.Lock()
-	defer a.effortPhase.mu.Unlock()
-	if tr := a.effortPhase.trails[tabID]; tr != nil && tr.gen == gen {
-		delete(a.effortPhase.trails, tabID)
+	a.effortPhase.Mu.Lock()
+	defer a.effortPhase.Mu.Unlock()
+	if tr := a.effortPhase.Trails[tabID]; tr != nil && tr.Gen == gen {
+		delete(a.effortPhase.Trails, tabID)
 	}
 }
 
 // effortPhaseMark appends one phase transition; no registered trail means
 // no-op (a read not launched through EffortForTab, or one already finished).
 func (a *App) effortPhaseMark(tabID, phase string) {
-	a.effortPhase.mu.Lock()
-	defer a.effortPhase.mu.Unlock()
-	tr := a.effortPhase.trails[tabID]
+	a.effortPhase.Mu.Lock()
+	defer a.effortPhase.Mu.Unlock()
+	tr := a.effortPhase.Trails[tabID]
 	if tr == nil {
 		return
 	}
-	tr.events = append(tr.events, effortPhaseEvent{phase: phase, at: time.Now()})
-	if len(tr.events) > effortPhaseTrailCap {
-		tr.events = append([]effortPhaseEvent(nil), tr.events[len(tr.events)-effortPhaseTrailCap:]...)
+	tr.Events = append(tr.Events, appstate.EffortPhaseEvent{Phase: phase, At: time.Now()})
+	if len(tr.Events) > effortPhaseTrailCap {
+		tr.Events = append([]appstate.EffortPhaseEvent(nil), tr.Events[len(tr.Events)-effortPhaseTrailCap:]...)
 	}
 }
 
 // markEffortReadTimedOut flags the attempt (generation-checked) so its
 // eventual breakdown line emits after_timeout=true and pairs with the warn.
 func (a *App) markEffortReadTimedOut(tabID string, gen uint64) {
-	a.effortPhase.mu.Lock()
-	defer a.effortPhase.mu.Unlock()
-	if tr := a.effortPhase.trails[tabID]; tr != nil && tr.gen == gen {
-		tr.timedOut = true
+	a.effortPhase.Mu.Lock()
+	defer a.effortPhase.Mu.Unlock()
+	if tr := a.effortPhase.Trails[tabID]; tr != nil && tr.Gen == gen {
+		tr.TimedOut = true
 	}
 }
 
 // effortReadAfterTimeout reports whether the in-flight read for tabID has
 // blown its cap so far (read right before the breakdown line is emitted).
 func (a *App) effortReadAfterTimeout(tabID string) bool {
-	a.effortPhase.mu.Lock()
-	defer a.effortPhase.mu.Unlock()
-	tr := a.effortPhase.trails[tabID]
-	return tr != nil && tr.timedOut
+	a.effortPhase.Mu.Lock()
+	defer a.effortPhase.Mu.Unlock()
+	tr := a.effortPhase.Trails[tabID]
+	return tr != nil && tr.TimedOut
 }
 
 // effortPhaseTrailString renders the trail for the timeout warn line:
@@ -110,14 +84,14 @@ func (a *App) effortReadAfterTimeout(tabID string) bool {
 // owns the tab's trail (a newer attempt replaced it): no attribution beats
 // the wrong attempt's.
 func (a *App) effortPhaseTrailString(tabID string, gen uint64) string {
-	a.effortPhase.mu.Lock()
-	tr := a.effortPhase.trails[tabID]
-	if tr == nil || tr.gen != gen || len(tr.events) == 0 {
-		a.effortPhase.mu.Unlock()
+	a.effortPhase.Mu.Lock()
+	tr := a.effortPhase.Trails[tabID]
+	if tr == nil || tr.Gen != gen || len(tr.Events) == 0 {
+		a.effortPhase.Mu.Unlock()
 		return ""
 	}
-	events := append([]effortPhaseEvent(nil), tr.events...)
-	a.effortPhase.mu.Unlock()
+	events := append([]appstate.EffortPhaseEvent(nil), tr.Events...)
+	a.effortPhase.Mu.Unlock()
 	now := time.Now()
 	var b strings.Builder
 	for i, ev := range events {
@@ -126,13 +100,13 @@ func (a *App) effortPhaseTrailString(tabID string, gen uint64) string {
 		}
 		end := now
 		if i+1 < len(events) {
-			end = events[i+1].at
+			end = events[i+1].At
 		}
-		owned := end.Sub(ev.at)
+		owned := end.Sub(ev.At)
 		if owned < 0 {
 			owned = 0
 		}
-		b.WriteString(ev.phase)
+		b.WriteString(ev.Phase)
 		b.WriteByte('=')
 		b.WriteString(strconv.FormatInt(owned.Milliseconds(), 10))
 		b.WriteString("ms")

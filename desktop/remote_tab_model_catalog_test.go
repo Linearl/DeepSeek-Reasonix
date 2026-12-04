@@ -30,7 +30,7 @@ func TestSetModelForTabRemoteCredentialPostsServeModel(t *testing.T) {
 	cleanupRemoteTabPumps(t, a)
 	meta := openReadyRemoteTab(t, a, RemoteTabOpenOptions{NewSession: true})
 	a.remoteTabMu.Lock()
-	a.remoteTabLayout.activeID = "other-tab"
+	a.remoteTabLayout.ActiveID = "other-tab"
 	a.remoteTabMu.Unlock()
 
 	if err := a.SetModelForTab(meta.ID, "remote/chat"); err != nil {
@@ -46,7 +46,7 @@ func TestSetModelForTabRemoteCredentialPostsServeModel(t *testing.T) {
 		t.Fatalf("serve never saw POST /model with the ref: %v", fs.recorded())
 	}
 	a.remoteTabMu.Lock()
-	model, activeID := "", a.remoteTabLayout.activeID
+	model, activeID := "", a.remoteTabLayout.ActiveID
 	if tab := a.remoteTabs[meta.ID]; tab != nil {
 		model = tab.model
 	}

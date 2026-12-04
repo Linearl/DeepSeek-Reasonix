@@ -247,7 +247,7 @@ func (a *App) recordRemoteTabSessionStatus(tabID string, client *http.Client, ge
 		markRemoteRuntimeUnknownLocked(tab, tab.routing.currentPath)
 		a.remoteTabMu.Unlock()
 		a.emitRuntimeStateChanged()
-		procutil.GoRemoteTabSafe(&a.remoteTabTasks, "remoteRuntimeSync", func() { _, _ = a.SyncRuntimeState() }, a.panicSink)
+		procutil.GoRemoteTabSafe(&a.remoteTabTasks, "appstate.RemoteRuntimeSync", func() { _, _ = a.SyncRuntimeState() }, a.panicSink)
 		return false
 	}
 	// Serve still reports the outgoing foreground until an in-flight /resume

@@ -28,8 +28,8 @@ package main
 // 三振预算、恢复点次序、面板交互全部原样；改的只是「谁来做状态判定」。
 
 import (
+	"reasonix/desktop/internal/desktop/appstate"
 	"strings"
-	"sync"
 	"time"
 
 	"reasonix/internal/agent"
@@ -98,7 +98,7 @@ func (v wakeVerdict) BlockReason() string {
 
 // skipOutcome 把裁定映射成账本 outcome：责任方已在 = owned（让位而非失败），
 // 其余排除 = skipped。
-func (v wakeVerdict) skipOutcome() wakeOutcome {
+func (v wakeVerdict) skipOutcome() appstate.WakeOutcome {
 	if v.RuntimeLive {
 		return wakeOwned
 	}
@@ -230,35 +230,20 @@ func (a *App) dormantWakeCtrlForSessionPath(sessionPath string) (control.Session
 	return nil, startupErr
 }
 
-// wakeClaimant 是认领方（四个触发源各一个名字），记账归因用。
-type wakeClaimant string
+// appstate.WakeClaimant 是认领方（四个触发源各一个名字），记账归因用。
 
 const (
-	wakeClaimantDrain   wakeClaimant = "drain_standup"  // ① 信箱补位
-	wakeClaimantBridge  wakeClaimant = "bridge_dormant" // ② 579 桥 dormant 拉起
-	wakeClaimantRestore wakeClaimant = "restore_chain"  // ③ tab 恢复补链
-	wakeClaimantPanel   wakeClaimant = "panel_resume"   // ④ 恢复面板
+	wakeClaimantDrain   appstate.WakeClaimant = "drain_standup"  // ① 信箱补位
+	wakeClaimantBridge  appstate.WakeClaimant = "bridge_dormant" // ② 579 桥 dormant 拉起
+	wakeClaimantRestore appstate.WakeClaimant = "restore_chain"  // ③ tab 恢复补链
+	wakeClaimantPanel   appstate.WakeClaimant = "panel_resume"   // ④ 恢复面板
 )
-
-// wakeClaim 是一次在飞的拉起认领。
-type wakeClaim struct {
-	claimant wakeClaimant
-	since    time.Time
-}
-
-// wakeArbiter 持有幂等认领表与记账单点。零值可用（map 惰性建）。
-type wakeArbiter struct {
-	mu     sync.Mutex
-	claims map[string]wakeClaim // sessionRuntimeKey → 在飞认领
-
-	ledger map[string]wakeLedgerEntry // sessionRuntimeKey → 最近一次开轮结果
-}
 
 // claimWake 认领一次会话拉起：同一会话同一时刻至多一个认领在飞。并发触发
 // （桥+drain 同窗）时后到者拿到 ok=false，全路短路——这就是 887「桥+drain
 // 双开、双份回答」的幂等闸。认领方必须在动作结束后调用 release（defer 安全：
 // 重复调用是空操作）。空路径 fail-closed：永远认领失败。
-func (a *App) claimWake(sessionPath string, claimant wakeClaimant) (release func(), ok bool) {
+func (a *App) claimWake(sessionPath string, claimant appstate.WakeClaimant) (release func(), ok bool) {
 	noop := func() {}
 	if a == nil {
 		return noop, false
@@ -267,60 +252,47 @@ func (a *App) claimWake(sessionPath string, claimant wakeClaimant) (release func
 	if key == "" {
 		return noop, false
 	}
-	a.wake.mu.Lock()
-	defer a.wake.mu.Unlock()
-	if a.wake.claims == nil {
-		a.wake.claims = map[string]wakeClaim{}
+	a.wake.Mu.Lock()
+	defer a.wake.Mu.Unlock()
+	if a.wake.Claims == nil {
+		a.wake.Claims = map[string]appstate.WakeClaim{}
 	}
-	if _, held := a.wake.claims[key]; held {
+	if _, held := a.wake.Claims[key]; held {
 		return noop, false
 	}
-	a.wake.claims[key] = wakeClaim{claimant: claimant, since: time.Now()}
+	a.wake.Claims[key] = appstate.WakeClaim{Claimant: claimant, Since: time.Now()}
 	released := false
 	return func() {
-		a.wake.mu.Lock()
-		defer a.wake.mu.Unlock()
+		a.wake.Mu.Lock()
+		defer a.wake.Mu.Unlock()
 		if released {
 			return
 		}
 		released = true
 		// 只撤自己的认领：release 与后续他人认领竞态时不误删。
-		if claim, held := a.wake.claims[key]; held && claim.claimant == claimant {
-			delete(a.wake.claims, key)
+		if claim, held := a.wake.Claims[key]; held && claim.Claimant == claimant {
+			delete(a.wake.Claims, key)
 		}
 	}, true
 }
 
-// wakeOutcome 是账本里的一次开轮结果分类。
-type wakeOutcome string
+// appstate.WakeOutcome 是账本里的一次开轮结果分类。
 
 const (
-	wakeOpened  wakeOutcome = "opened"  // 拉起/开轮动作已发生
-	wakeSkipped wakeOutcome = "skipped" // 仲裁层排除（原因见 Reason）
-	wakeFailed  wakeOutcome = "failed"  // 动作尝试了但失败
-	wakeOwned   wakeOutcome = "owned"   // 责任方已在，触发源让位
-	wakeResumed wakeOutcome = "resumed" // 恢复动作（面板恢复/恢复链清门）已发生
+	wakeOpened  appstate.WakeOutcome = "opened"  // 拉起/开轮动作已发生
+	wakeSkipped appstate.WakeOutcome = "skipped" // 仲裁层排除（原因见 Reason）
+	wakeFailed  appstate.WakeOutcome = "failed"  // 动作尝试了但失败
+	wakeOwned   appstate.WakeOutcome = "owned"   // 责任方已在，触发源让位
+	wakeResumed appstate.WakeOutcome = "resumed" // 恢复动作（面板恢复/恢复链清门）已发生
 )
 
 // wakeStandUpInFlightReason 是认领竞争失败的账本原因：三态状态干净、但另一
 // 触发源的拉起已在飞（887 桥+drain 同窗形态的幂等短路）。
 const wakeStandUpInFlightReason = "wake_in_flight"
 
-// wakeLedgerEntry 是记账单点的一行：谁（Claimant）对哪个会话做了什么开轮
-// 决定、结果与原因。1007 的病灶——「已读没开轮、原因无处查」——由本行回答。
-type wakeLedgerEntry struct {
-	SessionPath string      `json:"sessionPath"`
-	ContactID   string      `json:"contactId,omitempty"`
-	Claimant    string      `json:"claimant"`
-	Outcome     wakeOutcome `json:"outcome"`
-	Reason      string      `json:"reason,omitempty"`
-	ItemID      string      `json:"itemId,omitempty"`
-	At          time.Time   `json:"at"`
-}
-
 // recordWakeOutcome 回写一行开轮结果（同一会话保留最近一行：账本回答的是
 // 「现在谁在负责、为什么」，历史归因由日志与 570 回执承载）。
-func (a *App) recordWakeOutcome(entry wakeLedgerEntry) {
+func (a *App) recordWakeOutcome(entry appstate.WakeLedgerEntry) {
 	if a == nil {
 		return
 	}
@@ -331,17 +303,17 @@ func (a *App) recordWakeOutcome(entry wakeLedgerEntry) {
 	if entry.At.IsZero() {
 		entry.At = time.Now()
 	}
-	a.wake.mu.Lock()
-	defer a.wake.mu.Unlock()
-	if a.wake.ledger == nil {
-		a.wake.ledger = map[string]wakeLedgerEntry{}
+	a.wake.Mu.Lock()
+	defer a.wake.Mu.Unlock()
+	if a.wake.Ledger == nil {
+		a.wake.Ledger = map[string]appstate.WakeLedgerEntry{}
 	}
-	a.wake.ledger[key] = entry
+	a.wake.Ledger[key] = entry
 }
 
 // WakeLedgerFor 查询某会话最近一次开轮结果（验收④：成功/跳过原因可查）。
-func (a *App) WakeLedgerFor(sessionPath string) (wakeLedgerEntry, bool) {
-	empty := wakeLedgerEntry{}
+func (a *App) WakeLedgerFor(sessionPath string) (appstate.WakeLedgerEntry, bool) {
+	empty := appstate.WakeLedgerEntry{}
 	if a == nil {
 		return empty, false
 	}
@@ -349,9 +321,9 @@ func (a *App) WakeLedgerFor(sessionPath string) (wakeLedgerEntry, bool) {
 	if key == "" {
 		return empty, false
 	}
-	a.wake.mu.Lock()
-	defer a.wake.mu.Unlock()
-	entry, ok := a.wake.ledger[key]
+	a.wake.Mu.Lock()
+	defer a.wake.Mu.Unlock()
+	entry, ok := a.wake.Ledger[key]
 	return entry, ok
 }
 
@@ -364,13 +336,13 @@ type wakeGateResult struct {
 	// Reason 在拒绝时非空：三态排除原因（BlockReason）或 wake_in_flight。
 	Reason string
 	// Outcome 是拒绝时的账本分类（owned = 责任方已在让位，skipped = 排除）。
-	Outcome wakeOutcome
+	Outcome appstate.WakeOutcome
 }
 
 // wakeStandUpGate 是触发源①②「按需拉起」前的统一问询：先问 canWakeSession
 // （三态判定），可拉起再原子认领（幂等）。拒绝时调用方记账（Reason/Outcome
 // 已备好）后让位即可。
-func (a *App) wakeStandUpGate(sessionPath string, claimant wakeClaimant) (release func(), res wakeGateResult) {
+func (a *App) wakeStandUpGate(sessionPath string, claimant appstate.WakeClaimant) (release func(), res wakeGateResult) {
 	noop := func() {}
 	verdict := a.canWakeSession(sessionPath)
 	if !verdict.CanStandUp() {

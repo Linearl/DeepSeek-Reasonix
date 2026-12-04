@@ -56,21 +56,21 @@ func (a *App) remoteTabMetas(localIDs []string) ([]TabMeta, string, []string) {
 	for _, id := range ids {
 		if tab := a.remoteTabs[id]; tab != nil {
 			meta := remoteTabMetaLocked(tab)
-			meta.Active = id == a.remoteTabLayout.activeID
+			meta.Active = id == a.remoteTabLayout.ActiveID
 			metas = append(metas, meta)
 		}
 	}
-	a.remoteTabLayout.stripOrder = reconcileTabStripOrder(a.remoteTabLayout.stripOrder, localIDs, ids)
-	return metas, a.remoteTabLayout.activeID, append([]string(nil), a.remoteTabLayout.stripOrder...)
+	a.remoteTabLayout.StripOrder = reconcileTabStripOrder(a.remoteTabLayout.StripOrder, localIDs, ids)
+	return metas, a.remoteTabLayout.ActiveID, append([]string(nil), a.remoteTabLayout.StripOrder...)
 }
 
 // orderedRemoteTabIDsLocked returns the remote strip order with self-repair:
 // registry keys missing from the order append in sorted order (mirrors
 // orderedTabIDsLocked for the local side). Caller holds remoteTabMu.
 func (a *App) orderedRemoteTabIDsLocked() []string {
-	seen := make(map[string]bool, len(a.remoteTabLayout.order))
+	seen := make(map[string]bool, len(a.remoteTabLayout.Order))
 	out := make([]string, 0, len(a.remoteTabs))
-	for _, id := range a.remoteTabLayout.order {
+	for _, id := range a.remoteTabLayout.Order {
 		if a.remoteTabs[id] != nil && !seen[id] {
 			seen[id] = true
 			out = append(out, id)
@@ -114,12 +114,12 @@ func (a *App) remoteTabsFileEntries(localIDs []string) ([]desktopRemoteTabEntry,
 	if len(order) == 0 {
 		order = nil
 	}
-	stripOrder := reconcileTabStripOrder(a.remoteTabLayout.stripOrder, localIDs, ids)
+	stripOrder := reconcileTabStripOrder(a.remoteTabLayout.StripOrder, localIDs, ids)
 	if len(entries) == 0 {
 		stripOrder = nil
 	}
-	a.remoteTabLayout.stripOrder = append([]string(nil), stripOrder...)
-	return entries, order, stripOrder, a.remoteTabLayout.activeID
+	a.remoteTabLayout.StripOrder = append([]string(nil), stripOrder...)
+	return entries, order, stripOrder, a.remoteTabLayout.ActiveID
 }
 
 // CloseRemoteTab tears down one remote tab: the SSE pump stops and the
@@ -201,27 +201,27 @@ func (a *App) closeRemoteTabRegistration(tabID string, allowEmpty bool) error {
 		a.remoteTabMu.Unlock()
 		return nil
 	}
-	closingActive := a.remoteTabLayout.activeID == tabID
+	closingActive := a.remoteTabLayout.ActiveID == tabID
 	nextLocalID := ""
 	closingIndex := -1
-	for i, id := range a.remoteTabLayout.stripOrder {
+	for i, id := range a.remoteTabLayout.StripOrder {
 		if id == tabID {
 			closingIndex = i
 			break
 		}
 	}
 	delete(a.remoteTabs, tabID)
-	a.remoteTabLayout.order = removeRemoteTabOrderID(a.remoteTabLayout.order, tabID)
+	a.remoteTabLayout.Order = removeRemoteTabOrderID(a.remoteTabLayout.Order, tabID)
 	if closingActive {
-		a.remoteTabLayout.activeID = ""
-		remaining := removeRemoteTabOrderID(append([]string(nil), a.remoteTabLayout.stripOrder...), tabID)
+		a.remoteTabLayout.ActiveID = ""
+		remaining := removeRemoteTabOrderID(append([]string(nil), a.remoteTabLayout.StripOrder...), tabID)
 		if len(remaining) > 0 && closingIndex >= 0 {
 			nextIndex := closingIndex
 			if nextIndex >= len(remaining) {
 				nextIndex = len(remaining) - 1
 			}
 			if nextID := remaining[nextIndex]; a.remoteTabs[nextID] != nil {
-				a.remoteTabLayout.activeID = nextID
+				a.remoteTabLayout.ActiveID = nextID
 			} else {
 				nextLocalID = nextID
 			}

@@ -745,8 +745,8 @@ func TestRevivedSessionSelectionWaitsForVisibilityCommit(t *testing.T) {
 		},
 		remoteTabs: map[string]*remoteTab{remote.id: remote},
 	}
-	a.remoteTabLayout.activeID = remote.id
-	a.remoteTabLayout.order = []string{remote.id}
+	a.remoteTabLayout.ActiveID = remote.id
+	a.remoteTabLayout.Order = []string{remote.id}
 	_, err := a.OpenRemoteProjectTab("box", "~/app", RemoteTabOpenOptions{
 		SessionName: "target", SessionPath: targetPath, SessionTitle: "Target title",
 	})

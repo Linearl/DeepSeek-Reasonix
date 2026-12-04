@@ -18,6 +18,7 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"reasonix/desktop/internal/desktop/appstate"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -205,14 +206,14 @@ func TestWakeLedgerSinglePointAccounting(t *testing.T) {
 	a := &App{}
 
 	// ① drain：责任方已在（构建在飞）→ owned 让位，原因可归因。
-	a.recordWakeOutcome(wakeLedgerEntry{SessionPath: sp, ContactID: "c", Claimant: string(wakeClaimantDrain), Outcome: wakeOwned, Reason: "owned:building"})
+	a.recordWakeOutcome(appstate.WakeLedgerEntry{SessionPath: sp, ContactID: "c", Claimant: string(wakeClaimantDrain), Outcome: wakeOwned, Reason: "owned:building"})
 	entry, ok := a.WakeLedgerFor(sp)
 	if !ok || entry.Outcome != wakeOwned || entry.Reason != "owned:building" || entry.Claimant != string(wakeClaimantDrain) {
 		t.Fatalf("ledger(owned) = %+v (found %v)", entry, ok)
 	}
 
 	// ② 桥：同会话后续动作覆盖为最近一行（账本回答「现在」谁负责）。
-	a.recordWakeOutcome(wakeLedgerEntry{SessionPath: sp, ContactID: "c", Claimant: string(wakeClaimantBridge), Outcome: wakeOpened})
+	a.recordWakeOutcome(appstate.WakeLedgerEntry{SessionPath: sp, ContactID: "c", Claimant: string(wakeClaimantBridge), Outcome: wakeOpened})
 	entry, ok = a.WakeLedgerFor(sp)
 	if !ok || entry.Outcome != wakeOpened || entry.Claimant != string(wakeClaimantBridge) {
 		t.Fatalf("ledger(latest wins) = %+v (found %v)", entry, ok)
@@ -220,7 +221,7 @@ func TestWakeLedgerSinglePointAccounting(t *testing.T) {
 
 	// 1007 病灶面：已读没开轮形态下，最近一次开轮决定必有三要素
 	// （谁/结果/原因），不再有「绿灯悬空、归因无处」。
-	a.recordWakeOutcome(wakeLedgerEntry{SessionPath: sp, ContactID: "c", Claimant: string(wakeClaimantRestore), Outcome: wakeSkipped, Reason: "lease_held_elsewhere", ItemID: "item-7"})
+	a.recordWakeOutcome(appstate.WakeLedgerEntry{SessionPath: sp, ContactID: "c", Claimant: string(wakeClaimantRestore), Outcome: wakeSkipped, Reason: "lease_held_elsewhere", ItemID: "item-7"})
 	entry, ok = a.WakeLedgerFor(sp)
 	if !ok || entry.Claimant == "" || entry.Outcome == "" || entry.Reason == "" {
 		t.Fatalf("1007 face: ledger must answer who/outcome/why, got %+v (found %v)", entry, ok)
@@ -230,14 +231,14 @@ func TestWakeLedgerSinglePointAccounting(t *testing.T) {
 	}
 
 	// ③④ 恢复链与面板各自可记账（四个认领方同一条通道）。
-	a.recordWakeOutcome(wakeLedgerEntry{SessionPath: sp, Claimant: string(wakeClaimantRestore), Outcome: wakeResumed})
-	a.recordWakeOutcome(wakeLedgerEntry{SessionPath: sp, Claimant: string(wakeClaimantPanel), Outcome: wakeResumed})
+	a.recordWakeOutcome(appstate.WakeLedgerEntry{SessionPath: sp, Claimant: string(wakeClaimantRestore), Outcome: wakeResumed})
+	a.recordWakeOutcome(appstate.WakeLedgerEntry{SessionPath: sp, Claimant: string(wakeClaimantPanel), Outcome: wakeResumed})
 	if entry, _ = a.WakeLedgerFor(sp); entry.Claimant != string(wakeClaimantPanel) {
 		t.Fatalf("panel entry must land in the same single ledger, got %+v", entry)
 	}
 
 	// 空路径不可记账也不可查（fail-closed）。
-	a.recordWakeOutcome(wakeLedgerEntry{SessionPath: "", Claimant: "x", Outcome: wakeOpened})
+	a.recordWakeOutcome(appstate.WakeLedgerEntry{SessionPath: "", Claimant: "x", Outcome: wakeOpened})
 	if _, ok := a.WakeLedgerFor(""); ok {
 		t.Fatal("empty session path must not be ledger-able")
 	}

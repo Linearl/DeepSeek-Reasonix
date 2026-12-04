@@ -47,7 +47,7 @@ import (
 //go:embed all:frontend/dist
 var assets embed.FS
 
-// version is injected at build time via `wails build -ldflags "-X main.version=..."`,
+// version is injected at build time via `wails build -ldflags "-X main.Version=..."`,
 // mirroring cmd/reasonix/main.go. The auto-updater reads it (App.Version) to compare
 // against the published theme.Manifest; an un-injected dev build stays "dev" and never
 // prompts to update.

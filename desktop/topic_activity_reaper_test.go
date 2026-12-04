@@ -46,7 +46,7 @@ func TestTopicActivityReapLoopBodyClearsStaleAndBroadcasts(t *testing.T) {
 			ActivityStatus: status,
 			disabledMCP:    map[string]ServerView{},
 		}
-		app.projectTreeRuntime.setActivityAt(id, now.Add(-topicActivityStatusTTL-time.Minute))
+		app.projectTreeRuntime.SetActivityAt(id, now.Add(-topicActivityStatusTTL-time.Minute))
 		app.tabs[id] = tab
 	}
 
