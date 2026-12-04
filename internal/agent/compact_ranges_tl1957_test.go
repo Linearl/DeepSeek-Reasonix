@@ -124,7 +124,7 @@ func TestRangesProtectedTailBoundaryMath(t *testing.T) {
 func TestRangesFoldRespectsProtectedTail(t *testing.T) {
 	enableProtectedTailForTest(t)
 	isolateRangesConfig(t, true)
-	prov := &rangesScriptProvider{replies: []string{strings.Repeat("n", 600)}}
+	prov := &rangesScriptProvider{replies: []string{"FOLD\n- " + strings.Repeat("n", 600) + " #1"}}
 	sess := rangesABCDESession()
 	a := New(prov, tool.NewRegistry(), sess, Options{
 		ContextWindow: 400_000, CompactRatio: 0.8, RecentKeep: 2,
@@ -147,27 +147,25 @@ func TestRangesFoldRespectsProtectedTail(t *testing.T) {
 		}
 	}
 	// 注入面纪律:Prepare 返回的请求视图与持久视图,都不得把保护区外的
-	// 断言搞混——本轮无注入(veto 关、fold 安装路径注入陈述式文案在 prepared)。
-	// 折叠安装路径对本轮请求注入陈述式尾注(验收 4a 的默认关半边)。
+	// 断言搞混——tl1992 E11 合并式征询下模型即决策者、已知折叠发生:
+	// 陈述式尾注省略(任务书 E11「陈述式注入可省」),请求视图=折叠后视图原样。
 	tail := prepared.Messages[len(prepared.Messages)-1]
-	if !strings.Contains(tail.Content, "folded into a short running summary") {
-		t.Fatalf("statement note missing from the round view tail: %.80q", tail.Content)
+	if strings.Contains(tail.Content, "folded into a short running summary") {
+		t.Fatalf("tl1992: statement tail note must be omitted under merged consult, got: %.80q", tail.Content)
 	}
-	if tail.Role != provider.RoleUser {
-		t.Fatalf("statement note role = %q, want user", tail.Role)
-	}
-	// 尾注是临时注入:持久可见视图不含它。
+	// 任何征询/陈述注入都不得进入持久可见视图(E1 零落盘的注入面半边)。
 	if strings.Contains(viewInputText(a.modelVisibleMessages()), "folded into a short running summary") {
 		t.Fatal("statement note leaked into the durable view (must be request-only)")
 	}
 }
 
-// 验收②:摘要请求输入 = 折叠段 + 保护尾(含尾消息原文),且防双描述指令
-// 在场;不重读基线摘要。
+// tl1992 (方案U 追加式载体): 摘要请求输入 = 完整主对话可见前缀（含基线摘要 A'，
+// 为命中 provider 前缀缓存——帧2）+ 折叠段(B) + 保护尾(C/D/E 原文在场)，且 E7 源位置
+// 引用指令(#n)与 E12 防漏(thinking 剥离)指令在场；已被更早基线折叠的历史不重读。
 func TestRangesSummaryInputIncludesProtectedTail(t *testing.T) {
 	enableProtectedTailForTest(t)
 	isolateRangesConfig(t, true)
-	prov := &rangesScriptProvider{replies: []string{strings.Repeat("n", 600)}}
+	prov := &rangesScriptProvider{replies: []string{"FOLD\n- " + strings.Repeat("n", 600) + " #1"}}
 	a := New(prov, tool.NewRegistry(), rangesABCDESession(), Options{
 		ContextWindow: 400_000, CompactRatio: 0.8, RecentKeep: 2,
 	}, event.Discard)
@@ -179,19 +177,32 @@ func TestRangesSummaryInputIncludesProtectedTail(t *testing.T) {
 		t.Fatal("no summary request captured")
 	}
 	input := requestInputText(reqs[len(reqs)-1])
-	// 折叠段(B)与保护尾(C/D/E)都要在输入里(= 上条摘要后的全部内容)。
+	// 折叠段(B)与保护尾(C/D/E)都要在输入里(= 追加指令前的主对话前缀)。
 	for _, marker := range []string{"Bmarker", "Cmarker", "Dmarker", "Emarker"} {
 		if !strings.Contains(input, marker) {
-			t.Fatalf("summary input missing %s (input must be segment + protected tail)", marker)
+			t.Fatalf("summary input missing %s (append-style carrier must carry the visible prefix)", marker)
 		}
 	}
-	// 防双描述指令在场。
+	// E7: 每条 bullet 末尾标注来源消息序号 #n 的指令在场。
+	if !strings.Contains(input, "#n") {
+		t.Fatal("E7 source-index (#n) instruction missing from the consult request")
+	}
+	// E11: 首行 FOLD/KEEP 决策要求在场。
+	if !strings.Contains(input, "FOLD") || !strings.Contains(input, "KEEP") {
+		t.Fatal("E11 FOLD/KEEP decision line missing from the consult request")
+	}
+	// E12: 防漏指令在场（不升格 thinking 为事实）。
+	if !strings.Contains(input, "never promote a hint into a fact") {
+		t.Fatal("E12 thinking anti-leak instruction missing from the consult request")
+	}
+	// 防双描述指令在场（含保护尾时）。
 	if !strings.Contains(input, "background reference only") {
 		t.Fatal("anti-double-description instruction missing from the note request")
 	}
-	// 不重读基线摘要(A')。
-	if strings.Contains(input, strings.Repeat("D", 1000)) {
-		t.Fatal("summary input re-read the baseline digest")
+	// 追加式前缀复用(帧2): system 头在请求首位。
+	msgs := reqs[len(reqs)-1].Messages
+	if len(msgs) == 0 || msgs[0].Role != provider.RoleSystem {
+		t.Fatal("append-style request must start with the system head")
 	}
 }
 
@@ -260,11 +271,10 @@ func TestRangesFoldThresholdClamp(t *testing.T) {
 	}
 }
 
-// 验收 4a(veto 关,默认):host 直接折 + 陈述式尾注注入本轮请求;模型自驱
-// 折叠路径不受影响。
+// tl1992 (E11): 合并式征询唯一路径——FOLD+笔记一次完成，且不向主对话注入陈述式尾注。
 func TestRangesVetoStatementMode(t *testing.T) {
-	isolateRangesConfig(t, true) // veto 保持默认关
-	prov := &rangesScriptProvider{replies: []string{strings.Repeat("D", 30000), strings.Repeat("n", 600)}}
+	isolateRangesConfig(t, true)
+	prov := &rangesScriptProvider{replies: []string{strings.Repeat("D", 30000), "FOLD\n- " + strings.Repeat("n", 600) + " #1"}}
 	sess := rangesSeedSession(40)
 	a := New(prov, tool.NewRegistry(), sess, Options{
 		ContextWindow: 50_000, CompactRatio: 0.8, RecentKeep: 2,
@@ -278,24 +288,19 @@ func TestRangesVetoStatementMode(t *testing.T) {
 		t.Fatalf("Prepare: %v", err)
 	}
 	if got := countRangesSummaries(a.modelVisibleMessages()); got != 2 {
-		t.Fatalf("summaries = %d, want 2 (veto off must fold directly)", got)
+		t.Fatalf("summaries = %d, want 2 (merged consult FOLD must install)", got)
 	}
 	tail := prepared.Messages[len(prepared.Messages)-1]
-	if !strings.Contains(tail.Content, "folded into a short running summary") {
-		t.Fatalf("statement note missing from the round tail: %.80q", tail.Content)
+	if strings.Contains(tail.Content, "folded into a short running summary") {
+		t.Fatalf("tl1992 E11: statement tail note must be omitted, got: %.80q", tail.Content)
 	}
-	if strings.Contains(viewInputText(a.modelVisibleMessages()), "folded into a short running summary") {
-		t.Fatal("statement note leaked into the durable view")
-	}
-	// veto 关:征询状态一律不置位。
-	if a.rangesVetoConsultPending.Load() || a.rangesVetoRefusedSeg.Load() != 0 {
-		t.Fatal("veto state moved while the switch is off")
+	if a.rangesVetoCooldownLeft.Load() != 0 || a.rangesVetoRejections.Load() != 0 {
+		t.Fatal("FOLD must not arm cooldown or increment rejections")
 	}
 }
 
-// 验收 4b(veto 开):征询(带段大小)→超时视为拒绝进冷却(rev4)→冷却期不
-// 重复征询不折叠→增量再涨满一个阈值重新征询;模型自调 compress_ranges
-// 成功消费征询/解除冷却。
+// tl1992 (E10/E11): 始终征询语义——KEEP 进入轮次冷却（默认 3 轮）→ 冷却期不征询不折叠
+// → 冷却耗尽后重新征询 → FOLD 装回；模型自调 compress_ranges 也可清零冷却。
 func TestRangesVetoConsultAndCooldown(t *testing.T) {
 	home := t.TempDir()
 	t.Setenv("REASONIX_HOME", home)
@@ -306,8 +311,8 @@ func TestRangesVetoConsultAndCooldown(t *testing.T) {
 	if err := cfg.SetExperimentalRangesCompact(true); err != nil {
 		t.Fatalf("SetExperimentalRangesCompact: %v", err)
 	}
-	if err := cfg.SetRangesFoldReminderVeto(true); err != nil {
-		t.Fatalf("SetRangesFoldReminderVeto: %v", err)
+	if err := cfg.SetRangesVetoCooldownTurns(2); err != nil {
+		t.Fatalf("SetRangesVetoCooldownTurns: %v", err)
 	}
 	if err := cfg.SetExperimentalModelRangesCompact(true); err != nil {
 		t.Fatalf("SetExperimentalModelRangesCompact: %v", err)
@@ -315,98 +320,45 @@ func TestRangesVetoConsultAndCooldown(t *testing.T) {
 	if err := cfg.SaveTo(filepath.Join(home, "config.toml")); err != nil {
 		t.Fatalf("SaveTo: %v", err)
 	}
-	prov := &rangesScriptProvider{fallback: strings.Repeat("n", 600)}
+	prov := &rangesScriptProvider{replies: []string{
+		"KEEP",
+		"FOLD\n- " + strings.Repeat("n", 600) + " #1",
+	}, fallback: "FOLD\n- " + strings.Repeat("n", 600) + " #1"}
 	sess := rangesABCDESession()
 	a := New(prov, tool.NewRegistry(), sess, Options{
 		ContextWindow: 400_000, CompactRatio: 0.8, RecentKeep: 2,
 	}, event.Discard)
-	prepare := func() provider.Message {
+	prepare := func() {
 		t.Helper()
-		prepared, err := a.contextManager().Prepare(context.Background(), ContextPreparePolicy{Trigger: CompactionTriggerPressure})
-		if err != nil {
+		if _, err := a.contextManager().Prepare(context.Background(), ContextPreparePolicy{Trigger: CompactionTriggerPressure}); err != nil {
 			t.Fatalf("Prepare: %v", err)
 		}
-		return prepared.Messages[len(prepared.Messages)-1]
 	}
-	segTokens := func() int64 {
-		t.Helper()
-		msgs := a.modelVisibleMessages()
-		segStart := rangesSegmentStart(msgs)
-		if segStart < 0 {
-			t.Fatal("no summary base")
-		}
-		end := len(msgs)
-		if active := a.activeTurnStart(msgs); active >= 0 {
-			end = active
-		}
-		end = a.rangesProtectedTailBoundary(msgs, end)
-		return int64(a.estimatedPromptTokens(msgs[segStart:end]))
-	}
-	// 轮1:段满阈值 → 征询(带段大小数字),不折叠。
-	tail := prepare()
-	if !strings.Contains(tail.Content, "compress_ranges") || !strings.Contains(tail.Content, "billed tokens") {
-		t.Fatalf("consult note missing segment size / tool name: %.120q", tail.Content)
-	}
+	// 轮1: 合并式征询返回 KEEP → 不折叠，进入 2 轮冷却。
+	prepare()
 	if got := countRangesSummaries(a.modelVisibleMessages()); got != 1 {
-		t.Fatalf("consult mode folded host-side: summaries = %d, want 1", got)
+		t.Fatalf("KEEP must not fold: summaries = %d, want 1", got)
 	}
-	if !a.rangesVetoConsultPending.Load() {
-		t.Fatal("consult pending not armed after the reminder")
-	}
-	// 轮2:模型未调工具=超时未表态 → 视为拒绝进冷却;本轮无新征询。
-	refusedSeg := segTokens()
-	tail = prepare()
-	if strings.Contains(tail.Content, "compress_ranges") {
-		t.Fatalf("re-consulted in the refusal round: %.120q", tail.Content)
-	}
-	if a.rangesVetoConsultPending.Load() {
-		t.Fatal("pending should have converted to a refusal")
-	}
-	if got := a.rangesVetoRefusedSeg.Load(); got != refusedSeg {
-		t.Fatalf("refusedSeg = %d, want %d (segment size at refusal)", got, refusedSeg)
+	if got := a.rangesVetoCooldownLeft.Load(); got != 2 {
+		t.Fatalf("cooldownLeft = %d, want 2", got)
 	}
 	if got := a.rangesVetoRejections.Load(); got != 1 {
 		t.Fatalf("rejections = %d, want 1", got)
 	}
-	// 轮3:冷却中(段未在拒绝点之上再涨满一个阈值)→ 不征询不折叠。
-	tail = prepare()
-	if strings.Contains(tail.Content, "compress_ranges") {
-		t.Fatal("consulted during cooldown")
+	callsAfterKeep := len(prov.requests())
+	// 轮2、轮3: 冷却中 → 不发模型请求、不折叠。
+	prepare()
+	prepare()
+	if len(prov.requests()) != callsAfterKeep {
+		t.Fatalf("cooldown must not invoke provider: calls %d -> %d", callsAfterKeep, len(prov.requests()))
 	}
-	if got := countRangesSummaries(a.modelVisibleMessages()); got != 1 {
-		t.Fatalf("folded during cooldown: summaries = %d", got)
+	if got := a.rangesVetoCooldownLeft.Load(); got != 0 {
+		t.Fatalf("cooldownLeft after 2 turns = %d, want 0", got)
 	}
-	if got := a.rangesVetoRejections.Load(); got != 1 {
-		t.Fatalf("cooldown hold must not add rejections: got %d", got)
-	}
-	// 轮4:增量再涨满一个阈值(rev4 解除条件)→ 重新征询。
-	addRangesDelta(sess, 2) // +~1200 tokens,越过 refusedSeg+512
-	grown := segTokens()
-	if grown < refusedSeg+512 {
-		t.Fatalf("test setup: segment %d did not clear the release mark %d", grown, refusedSeg+512)
-	}
-	tail = prepare()
-	if !strings.Contains(tail.Content, "compress_ranges") {
-		t.Fatalf("no re-consult after the cooldown released: %.120q", tail.Content)
-	}
-	// 轮5:模型自调 compress_ranges 成功 → 折叠安装,征询消费、冷却清零。
-	res, err := a.RangesFoldCompact(context.Background(), tool.RangesFoldRequest{})
-	if err != nil {
-		t.Fatalf("RangesFoldCompact: %v", err)
-	}
-	if res.Status != "ok" {
-		t.Fatalf("model-initiated fold rejected: %s", res.Reason)
-	}
-	if a.rangesVetoConsultPending.Load() || a.rangesVetoRefusedSeg.Load() != 0 {
-		t.Fatal("model-initiated fold must consume the consultation and clear the cooldown")
-	}
+	// 轮4: 冷却耗尽 → 重新征询返回 FOLD → 折叠安装。
+	prepare()
 	if got := countRangesSummaries(a.modelVisibleMessages()); got != 2 {
-		t.Fatalf("summaries = %d, want 2 after the model-initiated fold", got)
-	}
-	// 轮6:折叠后段清空 → below-threshold,无征询。
-	tail = prepare()
-	if strings.Contains(tail.Content, "compress_ranges") {
-		t.Fatal("consulted while the segment is below the threshold after a fold")
+		t.Fatalf("summaries = %d, want 2 after cooldown expiry + FOLD", got)
 	}
 	if got := a.rangesVetoRejections.Load(); got != 1 {
 		t.Fatalf("rejections = %d, want still 1", got)

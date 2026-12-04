@@ -212,6 +212,7 @@ func rangesMergedConsultInstruction(segStart, segEnd, segTokens int, withTail bo
 // 规范格式：首行严格为 FOLD 或 KEEP（忽略大小写与首尾空白）；
 //   - KEEP：后续不得混入 FOLD；
 //   - FOLD：后续必须含非空笔记，且首行不得为 KEEP；
+//
 // 其余（缺首行、FOLD/KEEP 并存、乱序、空内容）返回 ok=false，交由 E3 容错重问。
 func parseMergedFoldResponse(raw string) (decision string, note string, ok bool) {
 	trimmed := strings.TrimSpace(raw)
