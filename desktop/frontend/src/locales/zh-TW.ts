@@ -3852,6 +3852,9 @@ export const zhTW: Record<DictKey, string> = {
   "settings.recoveryCopiesPreRepairMergeLead": "將以當前主線為基準，把備份裡主線缺失的獨有歷史按輪次接回主線開頭（只增不改，重複內容零雙份）。",
   "settings.recoveryCopiesPreRepairMergeWarn": "主線轉錄會被重寫（既有內容逐位元組保留；事件日誌摺疊為一條替換記錄，下次輪換前可回放找回）；合併後歷史在對話內可查。",
   "settings.recoveryCopiesPreRepairMergeDone": "已接回 {n} 條歷史到主線",
+  // tl2004 驗收②：合併確認彈窗的掃描讀數（併入訊息數與銜接點）。
+  "settings.recoveryCopiesPreRepairMergePreviewKinship": "掃描讀數：這份備份與當前主線有 pre-repair 血緣，將把備份的 {n} 條歷史整鏈接回主線開頭（銜接點：主線身份前導之後）",
+  "settings.recoveryCopiesPreRepairMergePreviewPrefix": "掃描讀數：主線已含備份前 {skip} 條，將接回其後 {n} 條（銜接點：主線第 {at} 條之前）",
   "settings.recoveryCopiesPreRepairMergeNothing": "主線已包含這份備份的全部歷史，無需合併",
   "settings.recoveryCopiesPreRepairMergeFailed": "合併失敗",
   // tl1965：pre-repair 備份多選「按順序合併」——按修改時間升序串列複用單副本
@@ -3896,6 +3899,9 @@ export const zhTW: Record<DictKey, string> = {
   "settings.recoveryCopiesPreRepairReasonBothDigestFailed": "主線與備份的內容校驗均失敗",
   "settings.recoveryCopiesPreRepairReasonBothRefused": "主線與備份均未通過安全讀取校驗",
   "settings.recoveryCopiesPreRepairReasonUnrelated": "備份與當前主線無共同歷史，拒絕合併無關對話",
+  // tl2004 血緣通道的內容級校驗拒絕分型（報錯文案分型：血緣在、內容校驗不過）。
+  "settings.recoveryCopiesPreRepairReasonKinshipIdConflict": "備份與本工作階段有 pre-repair 血緣，但內容校驗未通過：存在同 id 不同內容的訊息，合併會產生重複的訊息身份，已拒絕",
+  "settings.recoveryCopiesPreRepairReasonKinshipTimeline": "備份與本工作階段有 pre-repair 血緣，但銜接點時間線不一致（備份尾部晚於主線首部歷史），拒絕合併",
   "settings.recoveryCopiesPreRepairReasonFallback": "無法確認可合併性，請檢查工作階段健康狀態",
   // tl1787 續作：拼接檔案袋登記標註（後台自癒/手動合併共用一份台賬）。
   "settings.recoveryCopiesPreRepairSpliced": "已登記拼接",

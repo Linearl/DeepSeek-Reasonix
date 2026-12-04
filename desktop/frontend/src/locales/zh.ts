@@ -5455,6 +5455,9 @@ export const zh: Record<DictKey, string> = {
   "settings.recoveryCopiesPreRepairMergeLead": "将以当前主线为基准，把备份里主线缺失的独有历史按轮次接回主线开头（只增不改，重复内容零双份）。",
   "settings.recoveryCopiesPreRepairMergeWarn": "主线转录会被重写（既有内容逐字节保留；事件日志折叠为一条替换记录，下次轮换前可回放找回）；合并后历史在对话内可查。",
   "settings.recoveryCopiesPreRepairMergeDone": "已接回 {n} 条历史到主线",
+  // tl2004 验收②：合并确认弹窗的扫描读数（并入消息数与衔接点）。
+  "settings.recoveryCopiesPreRepairMergePreviewKinship": "扫描读数：这份备份与当前主线有 pre-repair 血缘，将把备份的 {n} 条历史整链接回主线开头（衔接点：主线身份前导之后）",
+  "settings.recoveryCopiesPreRepairMergePreviewPrefix": "扫描读数：主线已含备份前 {skip} 条，将接回其后 {n} 条（衔接点：主线第 {at} 条之前）",
   "settings.recoveryCopiesPreRepairMergeNothing": "主线已包含这份备份的全部历史，无需合并",
   "settings.recoveryCopiesPreRepairMergeFailed": "合并失败",
   // tl1965：pre-repair 备份多选「按序合并」——按修改时间升序串行复用单副本
@@ -5499,6 +5502,9 @@ export const zh: Record<DictKey, string> = {
   "settings.recoveryCopiesPreRepairReasonBothDigestFailed": "主线与备份的内容校验均失败",
   "settings.recoveryCopiesPreRepairReasonBothRefused": "主线与备份均未通过安全读取校验",
   "settings.recoveryCopiesPreRepairReasonUnrelated": "备份与当前主线无共同历史，拒绝合并无关对话",
+  // tl2004 血缘通道的内容级校验拒绝分型（报错文案分型：血缘在、内容校验不过）。
+  "settings.recoveryCopiesPreRepairReasonKinshipIdConflict": "备份与本会话有 pre-repair 血缘，但内容校验未通过：存在同 id 不同内容的消息，合并会产生重复的消息身份，已拒绝",
+  "settings.recoveryCopiesPreRepairReasonKinshipTimeline": "备份与本会话有 pre-repair 血缘，但衔接点时间线不一致（备份尾部晚于主线首部历史），拒绝合并",
   "settings.recoveryCopiesPreRepairReasonFallback": "无法确认可合并性，请检查会话健康状态",
   // tl1787 续作：拼接档案袋登记标注（后台自愈/手动合并共用一份台账）。
   "settings.recoveryCopiesPreRepairSpliced": "已登记拼接",

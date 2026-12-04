@@ -5,6 +5,7 @@ import { app, type ConsolidationReport, type PreRepairBackupView, type PreRepair
 import { formatBytes } from "../lib/format";
 import { useT, type Translator } from "../lib/i18n";
 import {
+  formatPreRepairMergePreview,
   formatPreRepairScanBadge,
   formatPreRepairScanReason,
   normalizePreRepairScanStatus,
@@ -1425,9 +1426,21 @@ export function RecoveryCopiesSection() {
    *  回同一原语，纯本地数据操作零 token）：备份里主线缺失的独有前缀按轮次
    *  对齐接回主线头部（只增不改，既有行逐字节保留），合并后历史在对话内
    *  可查（验收4）。入口仅活宿主行：宿主已归档（ownerArchived）先从回收站
-   *  还原对话再合并；孤儿备份（无 ownerPath）没有可回的主线。 */
+   *  还原对话再合并；孤儿备份（无 ownerPath）没有可回的主线。
+   *  tl2004 验收②：确认弹窗带扫描读数——将并入的消息数与衔接点（血缘通道
+   *  =整链前接主线头部；前缀通道=主线已含前 {skip} 条后接回）。扫描读数缺
+   *  失时现取一次（同一判定原语，不做前端预判过滤）。 */
   const mergePreRepair = async (view: PreRepairBackupView) => {
     if (!preRepairCanMerge || preRepairMerging.has(view.dir)) return;
+    let verdict = preRepairScanResults.get(view.dir);
+    if (!verdict && preRepairCanCheck) {
+      try {
+        verdict = await app.CheckPreRepairMergeability(view.dir);
+      } catch {
+        verdict = undefined; // 读数取不到就退回原有确认文案（合并不因此被拦）
+      }
+    }
+    const previewLine = formatPreRepairMergePreview(verdict, t);
     const ok = await confirm({
       title: t("settings.recoveryCopiesPreRepairMergeTitle"),
       message: (
@@ -1435,6 +1448,7 @@ export function RecoveryCopiesSection() {
           <p>
             {view.label} · {formatBytes(view.bytes)} · {formatWhen(view.modifiedAt)}
           </p>
+          {previewLine ? <p>{previewLine}</p> : null}
           <p>{t("settings.recoveryCopiesPreRepairMergeLead")}</p>
           <p className="rc-preview__warn">{t("settings.recoveryCopiesPreRepairMergeWarn")}</p>
         </div>

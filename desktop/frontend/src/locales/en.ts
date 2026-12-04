@@ -5498,6 +5498,10 @@ export const en = {
   "settings.recoveryCopiesPreRepairMergeLead": "The current main is the base; the backup's unique turns missing from the main are grafted back at the head (add-only, duplicates never double).",
   "settings.recoveryCopiesPreRepairMergeWarn": "The main transcript is rewritten in place (existing lines stay byte-for-byte; the event log folds into one replace record, replayable until the next rotation); the merged history is visible in the conversation.",
   "settings.recoveryCopiesPreRepairMergeDone": "Grafted {n} messages back into the main line",
+  // tl2004 acceptance 2: scan readout in the merge confirm dialog (messages
+  // coming in and where the splice lands).
+  "settings.recoveryCopiesPreRepairMergePreviewKinship": "Scan readout: this backup has pre-repair kinship with the main line; all {n} messages of the backup will prepend at the head (splice point: right after the identity preamble)",
+  "settings.recoveryCopiesPreRepairMergePreviewPrefix": "Scan readout: the main already holds the first {skip} backup messages; {n} more will be grafted after them (splice point: before main message {at})",
   "settings.recoveryCopiesPreRepairMergeNothing": "The main already contains everything in this backup — nothing to merge",
   "settings.recoveryCopiesPreRepairMergeFailed": "Merge failed",
   // tl1965: multi-select "merge in order" — serially reuses the single-copy merge
@@ -5542,6 +5546,10 @@ export const en = {
   "settings.recoveryCopiesPreRepairReasonBothDigestFailed": "Content verification failed on both sides",
   "settings.recoveryCopiesPreRepairReasonBothRefused": "Neither main line nor backup passed safety validation",
   "settings.recoveryCopiesPreRepairReasonUnrelated": "Backup shares no history with the main line",
+  // tl2004 kinship-channel content-level admission refusals (reason typing:
+  // kinship present, content checks failed).
+  "settings.recoveryCopiesPreRepairReasonKinshipIdConflict": "This backup has pre-repair kinship with the session, but the content-level checks failed: the same message ids carry different content on the two sides, and merging would duplicate transcript identities — refused",
+  "settings.recoveryCopiesPreRepairReasonKinshipTimeline": "This backup has pre-repair kinship with the session, but the splice-point timeline is inconsistent (the backup ends after the main line begins) — refused",
   "settings.recoveryCopiesPreRepairReasonFallback": "Could not confirm mergeability — inspect session health",
   // tl1787 continuation: the splice-ledger registration marker (shared by the
   // background autosplice and the manual merge).

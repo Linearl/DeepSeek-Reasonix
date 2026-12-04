@@ -53,6 +53,15 @@ type PreRepairMergeCheckView struct {
 	Side          string `json:"side,omitempty"`         // "owner" | "backup" | "both"
 	ReasonCode    string `json:"reasonCode,omitempty"`   // stable machine code for localized display
 	ReasonDetail  string `json:"reasonDetail,omitempty"` // technical detail matching MergePreRepairBackup error
+	// ForkIndex (tl2004) is the splice point for the preview: 0 = the whole
+	// backup chain prepends at the head (kinship/anchor channel); n>0 = the
+	// main line already holds the first n backup messages and the graft
+	// continues from there; -1 on blocked verdicts.
+	ForkIndex int `json:"forkIndex"`
+	// Kinship (tl2004) marks the directory-kinship channel (backup directory
+	// name ties the backup to this main line; content-level admission passed).
+	// The preview uses it to phrase the splice point as a whole-chain prepend.
+	Kinship bool `json:"kinship,omitempty"`
 }
 
 type preRepairMergeTargetRefusal struct {
@@ -150,6 +159,8 @@ func (a *App) CheckPreRepairMergeability(dir string) (PreRepairMergeCheckView, e
 		Side:          plan.Side,
 		ReasonCode:    plan.ReasonCode,
 		ReasonDetail:  plan.ReasonDetail,
+		ForkIndex:     plan.ForkIndex,
+		Kinship:       plan.Kinship,
 	}, nil
 }
 
