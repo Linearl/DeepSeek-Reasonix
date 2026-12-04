@@ -12,20 +12,9 @@ import (
 // ownsWritableBaseline reports whether this session may rewrite path at the
 // current disk revision. Ownership requires either a digest match against the
 // session's persisted baseline, or a live generation-bound write authority for
-// the path at the same revision WITH content kinship to the session's own
-// baseline view. Process-level "I hold a lease" alone is not enough: a stale
-// controller after rebind must not rewrite under a successor.
-//
-// tl2003 验收④（20261204 15:03 盲写洞）：授权条款原形只看「同 revision +
-// 活体写授权」，不看盘上字节与本会话基线是否同源——用户在进程外做的文件级
-// 合并（只动主转录、.meta 未动 ⇒ 盘上 revision 不变）被活体授权判成
-// owned rewrite，35 条内存态静默盖掉 277 行合并件（desktop.log 15:03:18
-// messages=35 mode=1，无 conflict 无 fork）。收窄后的判据：授权只在本会话
-// 持有基线视图、且盘上转录与该视图同源（前缀或兼容 system 前缀——工具
-// 预览/load 归一这类「本会话自己的确定性整形」必同源）时成立；无视图或无
-// 亲缘 = 外部改动未被本会话观察过，fail-closed 走 conflict 流程（两侧都
-// 有备份），绝不盲写。
-func (s *Session) ownsWritableBaseline(path string, existing []provider.Message, existingDigest, rawDigest [sha256.Size]byte, rawDiffers bool, existingRevision int64, existingLedgerDigest string, nextVersion uint64) bool {
+// the path at the same revision. Process-level "I hold a lease" alone is not
+// enough: a stale controller after rebind must not rewrite under a successor.
+func (s *Session) ownsWritableBaseline(path string, existingDigest, rawDigest [sha256.Size]byte, rawDiffers bool, existingRevision int64, existingLedgerDigest string, nextVersion uint64) bool {
 	if s.ownsPersistedState(path, existingDigest, existingRevision, existingLedgerDigest, nextVersion) {
 		return true
 	}
@@ -39,31 +28,8 @@ func (s *Session) ownsWritableBaseline(path string, existing []provider.Message,
 	if existingRevision != 0 && state.revision != existingRevision {
 		return false
 	}
-	// Authority-bound same-revision reshape (tool preview, load normalize) —
-	// only when the on-disk transcript descends from this session's own
-	// baseline view (tl2003 acceptance 4 blind-write guard). A dirty load's
-	// baseline view IS the pre-repair raw view, so the single kinship check
-	// covers the rawDiffers shape too.
-	baseline := s.persistedBaselineView(path)
-	if len(baseline) == 0 {
-		return false
-	}
-	if !messagesHavePrefix(existing, baseline) && !messagesHavePrefixWithCompatibleSystem(existing, baseline) {
-		return false
-	}
+	// Authority-bound same-revision reshape (tool preview, load normalize).
 	return s.hasValidWriteAuthority(path)
-}
-
-// persistedBaselineView returns the message view this session recorded with
-// its persisted baseline for path (nil when the baseline carries no view or
-// points at another path).
-func (s *Session) persistedBaselineView(path string) []provider.Message {
-	s.mu.RLock()
-	defer s.mu.RUnlock()
-	if s.persistedViewPath != canonicalSessionSavePath(path) {
-		return nil
-	}
-	return s.persistedMessages
 }
 
 // fixedWriterRecoverySessionPath is the process-wide stable recovery path

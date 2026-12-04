@@ -65,7 +65,7 @@ func (s *Session) writeRecoveryBranchAtPath(
 			if err := refreshSessionDisplayIndex(path, msgs, digest, meta.Revision, -1); err != nil {
 				slog.Warn("session: keeping recovery branch after display index write failure", "path", path, "err", err)
 			}
-			s.markPersisted(path, digest, version, meta.Revision, rewriteVersion, msgs)
+			s.markPersisted(path, digest, version, meta.Revision, rewriteVersion)
 			return RecoveryBranchInfo{Path: path, Digest: digestText, Existing: true, Meta: meta, Preview: preview, Turns: turns}, false, nil
 		}
 		state := s.persistState(path)
@@ -112,7 +112,7 @@ func (s *Session) writeRecoveryBranchAtPath(
 	if err := refreshSessionDisplayIndex(path, msgs, digest, meta.Revision, -1); err != nil {
 		slog.Warn("session: keeping recovery branch after display index write failure", "path", path, "err", err)
 	}
-	s.markPersisted(path, digest, version, meta.Revision, rewriteVersion, msgs)
+	s.markPersisted(path, digest, version, meta.Revision, rewriteVersion)
 	return RecoveryBranchInfo{Path: path, Digest: digestText, Meta: meta, Preview: preview, Turns: turns}, false, nil
 }
 
