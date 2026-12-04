@@ -3,7 +3,8 @@
 //
 // 迭代三 = 叠加,不替代(前置评估定案,用户拍板):模型驱动是新增的触发
 // 「发起源」,阈值规则(压力/hard ceiling/overflow 安全网)降级为兜底,经济
-// 判据与 tl1396 红线对所有触发源保持硬闸。折叠事务本体在 compact_ranges.go,
+// 判据对所有触发源保持硬闸(tl2019:几何门与态③红线已废除,保留门见
+// compact_ranges.go 头注)。折叠事务本体在 compact_ranges.go,
 // 本文件承载模型触发源专属的两件东西:
 //
 //  1. 洪水闸(替代冷却,约束①②):全量 compress 工具的 10min 冷却对小段
@@ -62,8 +63,9 @@ func (a *Agent) rangesModelWindowBlock() string {
 //   - two live switches (model switch + the ranges lane switch — the fold
 //     rides the tl1397 transaction, so its own consent gate applies too);
 //   - the transaction's own doors, unchanged for every trigger source
-//     (segment doors, geometry gate, tl1396 state-③ red line,
-//     acceptCheckpointCandidate) plus the model-source-only flood gate
+//     (below-delta floor, protected tail, empty-segment structure gates,
+//     acceptCheckpointCandidate — tl2019: the geometry gate and the state-③
+//     red line are retired) plus the model-source-only flood gate
 //     (foldEconomics re-check + below-savings-floor + sliding window);
 //   - NO cooldown: the whole-range compress tool's interval gate is replaced
 //     by the savings floor + window (约束①,冷却不适用).
