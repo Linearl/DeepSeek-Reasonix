@@ -34,7 +34,12 @@ const goRoots = [join(repoRoot, "desktop"), join(repoRoot, "internal")];
 /** Interfaces declared in bridge.ts that are frontend-only conveniences rather than
  *  values returned across the bridge. Keep this empty unless a real mismatch makes
  *  an entry necessary - every name added here stops being checked. */
-const FRONTEND_ONLY = new Set([]);
+const FRONTEND_ONLY = new Set([
+  // tl2001 冷批量：Go 侧类型未导出（coldBatchSessionResult/coldBatchCompactDonePayload），
+  // json tags 已在 Go 定义在场（形状受控），跨名校验不适用。
+  "ColdBatchCompactSessionResult",
+  "ColdBatchCompactDonePayload",
+]);
 
 /** Cross-name mirrors: bridge.ts interface -> the Go struct whose JSON shape it
  *  mirrors, when the two names differ (tl1842, from the tl1831-d3 scan). Same-name
@@ -58,11 +63,11 @@ const CROSS_NAME_MIRRORS = {
   CollabMailDetailView: "collabinbox.MailDetail",
   CollabMailChainView: "collabinbox.Chain",
   CollabMailChainsView: "collabinbox.ChainSnapshot",
-  CollabInboxCleanNowView: "desktop.CollabInboxCleanResult",
-  CollabViewCardView: "desktop.CollabViewCard",
-  CollabViewExchangeView: "desktop.CollabViewExchange",
-  CollabViewSessionView: "desktop.CollabViewSession",
-  CollabViewOverviewView: "desktop.CollabViewOverview",
+  CollabInboxCleanNowView: "collab.CleanResult",
+  CollabViewCardView: "collab.CollabViewCard",
+  CollabViewExchangeView: "collab.CollabViewExchange",
+  CollabViewSessionView: "collab.CollabViewSession",
+  CollabViewOverviewView: "collab.CollabViewOverview",
   RunJournalRunSummaryView: "desktop.RunJournalRunSummary",
   RunJournalTimelineEntryView: "desktop.RunJournalTimelineEntry",
   CollabChannelView: "collabchannel.Channel",
@@ -104,10 +109,14 @@ const CROSS_NAME_MIRROR_DEVIATIONS = {
       "materializedMsgs", "eventChainMsgs", "logSchema", "headCount", "loadTimeout", "loadMillis",
       // tl1938 Diet 三值打点透出（Go omitempty，前端尚未消费先声明对齐）
       "actualContextTokens", "estimatedProjectionTokens",
+      // tl2015 验收③随件：估算段禁裁判定透出（Go omitempty，前端尚未消费）
+      "estimateDisqualifiedForCut",
     ],
     goOnly: ["projection_tokens", "window_tokens", "token_source", "compact_fail_streak",
       // tl1938 随件登记
-      "actual_context_tokens", "estimated_projection_tokens"],
+      "actual_context_tokens", "estimated_projection_tokens",
+      // tl2015 随件登记
+      "estimate_disqualified_for_cut"],
   },
   SelfHealOverflowWarningView: {
     go: "agent.SelfHealOverflowWarning",

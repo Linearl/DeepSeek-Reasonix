@@ -688,6 +688,8 @@ export interface SessionHealthReportView {
   /** tl1938 Diet 判定三值打点透出（omitempty，仅超窗评估时携带） */
   actualContextTokens?: number;
   estimatedProjectionTokens?: number;
+  /** tl2015 验收③：估算段被禁用作裁剪依据的判定透出（omitempty） */
+  estimateDisqualifiedForCut?: boolean;
 }
 /** One executed/skipped repair step. */
 export interface SelfHealActionView {
