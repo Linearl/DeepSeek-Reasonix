@@ -805,7 +805,7 @@ func (s *Session) checkSnapshotWrite(path string, next []provider.Message, nextD
 		baseState.revision == currentRevision && !contentUnchanged {
 		// Revision equality alone is not ownership proof. Require digest
 		// ancestry or a live generation-bound write authority covering path.
-		if s.ownsWritableBaseline(path, existingDigest, rawDigest, rawDiffers, currentRevision, currentLedgerDigest, nextVersion) {
+		if s.ownsWritableBaseline(path, existing, existingDigest, rawDigest, rawDiffers, currentRevision, currentLedgerDigest, nextVersion) {
 			appendShaped = true
 		}
 	}
@@ -857,7 +857,7 @@ func (s *Session) checkSnapshotWrite(path string, next []provider.Message, nextD
 		return decision, nil
 	}
 	if allowOwnedRewrite {
-		if s.ownsWritableBaseline(path, existingDigest, rawDigest, rawDiffers, currentRevision, currentLedgerDigest, nextVersion) {
+		if s.ownsWritableBaseline(path, existing, existingDigest, rawDigest, rawDiffers, currentRevision, currentLedgerDigest, nextVersion) {
 			return snapshotWriteDecision{revision: currentRevision, repairLog: current.eventLogDamaged}, nil
 		}
 	}

@@ -10,9 +10,12 @@ import (
 	"reasonix/internal/store"
 )
 
-func (s *Session) markPersisted(path string, digest [sha256.Size]byte, version uint64, revision int64, rewriteVersion int) {
+func (s *Session) markPersisted(path string, digest [sha256.Size]byte, version uint64, revision int64, rewriteVersion int, persistedView []provider.Message) {
 	// Recovery-lane writes stay unpaired so writer-tail CAS stays disarmed.
-	s.setPersistedBaseline(path, digest, version, revision, true, true, rewriteVersion, nil)
+	// tl2003 验收④：视图随基线一并登记——ownsWritableBaseline 的同 revision
+	// 授权条款需要基线视图做内容亲缘判定（盲写防护），nil 视图会把该条款在
+	// recovery 车道上永久焊死；unpaired 语义（writer-tail CAS 不武装）不变。
+	s.setPersistedBaseline(path, digest, version, revision, true, true, rewriteVersion, persistedView)
 }
 
 // markPersistedFromLoad anchors a loaded ledger. It is not write-verified, so
