@@ -93,7 +93,12 @@ func TestTL1919PlanGraftMatchesActualExecutionAcrossAllShapes(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	// 8. unrelated（备份与主线无共同历史）
+	// 8. 血缘形态+零内容重合（tl2004 语义：原 unrelated 判定升级）——同 stem
+	// +合法 stamp 的备份目录即血缘声明，无锚（本 case 不写 repairlog）走血缘
+	// 通道，内容级校验（消息 id 零冲突+衔接点时间线）通过后整链前接 mergeable；
+	// 执行后幂等转 covered 由 mergeable 分支的执行一致性断言链原样覆盖。真
+	// 无关对话（非备份目录形态）的拒绝由 tl2004 新增对偶钉住
+	// （TestTl2004NonBackupShapeUnrelatedStaysBlocked）。
 	unMain := seedFoldedMain(t, dir, "unrel")
 	unBackup := filepath.Join(dir, "unrel.pre-repair-20261201T130000", "unrel.jsonl")
 	if err := os.MkdirAll(filepath.Dir(unBackup), 0o755); err != nil {
@@ -114,7 +119,7 @@ func TestTL1919PlanGraftMatchesActualExecutionAcrossAllShapes(t *testing.T) {
 		{name: "owner-damaged", mainPath: odMain, backupPath: odBackup, wantStatus: ExternalPrefixGraftBlocked, wantSide: "owner", wantReasonCode: "owner-damaged"},
 		{name: "both-damaged", mainPath: bothMain, backupPath: bothBackup, wantStatus: ExternalPrefixGraftBlocked, wantSide: "both", wantReasonCode: "both-damaged"},
 		{name: "backup-unreadable", mainPath: buMain, backupPath: buBackup, wantStatus: ExternalPrefixGraftBlocked, wantSide: "backup", wantReasonCode: "backup-unreadable"},
-		{name: "unrelated", mainPath: unMain, backupPath: unBackup, wantStatus: ExternalPrefixGraftBlocked, wantSide: "both", wantReasonCode: "unrelated"},
+		{name: "kinship-unrelated-content", mainPath: unMain, backupPath: unBackup, wantStatus: ExternalPrefixGraftMergeable, wantGrafted: 2},
 	}
 
 	for _, tc := range cases {
