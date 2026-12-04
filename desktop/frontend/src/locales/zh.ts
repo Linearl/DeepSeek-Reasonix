@@ -6161,6 +6161,9 @@ export const zh: Record<DictKey, string> = {
   "config.doctorHint": "或运行：reasonix doctor repair",
   "updater.autoCheckLabel": "启动时检测新版本",
   "updater.autoCheckHint": "关闭后，Reasonix 打开时不会自动检查更新；你仍可在此页手动检查。",
+  // tl1998：fork 自有匿名装机统计替代上游退役 ping（用户拍板 A：默认开，折叠区开关）。
+  "updater.beaconTelemetryLabel": "匿名装机统计",
+  "updater.beaconTelemetryHint": "开启后，Reasonix 在启动完成后发送一次匿名统计（另有每日一次的计数汇总）：仅含随机安装号、版本号与操作系统类型，不含对话内容、密钥、路径或计算机名。关闭即完全不发送。",
   // tl1680：fork 检查自己的 GitHub releases 渠道。
   "updater.officialReleaseHint": "Reasonix 检查 fork 最新发布版本。",
   "updater.checkUnavailable": "暂时连不上更新渠道，已跳过本次检查。当前版本未受影响，稍后可再试。",

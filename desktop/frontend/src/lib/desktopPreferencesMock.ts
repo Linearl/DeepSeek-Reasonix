@@ -30,6 +30,9 @@ export function createDesktopPreferencesMock(settings: SettingsView) {
     async SetDesktopCheckUpdates(enabled: boolean) {
       settings.checkUpdates = enabled;
     },
+    async SetDesktopBeaconTelemetry(enabled: boolean) {
+      settings.beaconTelemetry = enabled;
+    },
     async SetDesktopUpdateChannel(channel: string) {
       void channel;
       settings.updateChannel = "stable";

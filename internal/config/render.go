@@ -771,6 +771,10 @@ func RenderTOMLForScope(c *Config, scope RenderScope) string {
 		// to the truth on the next save instead of lingering as a lie.
 		fmt.Fprintf(&b, "telemetry = %v   # desktop: retired — this fork never sends the anonymous launch ping nor native crash diagnostics\n", c.DesktopTelemetry())
 		fmt.Fprintf(&b, "metrics = %v   # desktop: retired — this fork never sends aggregate quality/lifecycle metrics\n", c.DesktopMetrics())
+		// tl1998: the fork's own beacon (boot/daily/counters, content-free)
+		// replaces the retired upstream ping above. Unconditional render, same
+		// rule as check_updates — omit-on-default would drop the line on save.
+		fmt.Fprintf(&b, "beacon_telemetry = %v   # desktop: anonymous install beacon (random id + version + platform only; off = zero reporting)\n", c.DesktopBeaconTelemetry())
 		// A non-nil empty slice is intentional: provider_access = [] means the
 		// user removed every desktop access entry. Omitting it would make the next
 		// load treat the config as legacy and infer access again.

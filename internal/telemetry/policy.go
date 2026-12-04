@@ -49,3 +49,21 @@ func inCI() bool {
 	}
 	return false
 }
+
+// Exported wrappers for the desktop beacon (tl1998): the desktop surface
+// applies the same fail-closed channels as the CLI so opt-out semantics stay
+// identical across surfaces (single source of truth — the channel checks must
+// not drift into two implementations).
+
+// EnvOptOut reports whether DO_NOT_TRACK or REASONIX_TELEMETRY asks for no
+// reporting.
+func EnvOptOut() bool { return envOptOut() }
+
+// InCI reports whether the process looks like a CI runner.
+func InCI() bool { return inCI() }
+
+// IsReleaseVersion reports whether the version string matches the release
+// format. Development builds (un-injected "dev", 0.0.0-dev, …) never report.
+func IsReleaseVersion(v string) bool {
+	return releaseVersionPattern.MatchString(strings.TrimSpace(v))
+}

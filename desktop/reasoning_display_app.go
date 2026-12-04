@@ -78,6 +78,8 @@ func (a *App) defaultSettingsView() SettingsView {
 		CloseBehavior: "background", DisplayMode: "standard", ReasoningDisplayMode: "auto",
 		StatusBarStyle: "icon", StatusBarItems: config.DefaultDesktopStatusBarItems(), SessionExperience: "standard",
 		DefaultToolApprovalMode: "auto", CheckUpdates: true, UpdateChannel: "stable",
+		// tl1998: the beacon switch mirrors the config default (decision A: on).
+		BeaconTelemetry:    true,
 		EventsAutoRotation: config.EventsAutoRotationManual, EventsRotationFactor: config.EventsRotationFactorDefault,
 		ExpandThinking: false, ConversationWidth: "standard",
 	}

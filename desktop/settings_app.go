@@ -769,8 +769,11 @@ type SettingsView struct {
 	QuickCommands                []config.QuickCommandEntry `json:"quickCommands"`
 	DefaultToolApprovalMode      string                     `json:"defaultToolApprovalMode"`
 
-	CheckUpdates      bool   `json:"checkUpdates"`
-	UpdateChannel     string `json:"updateChannel"`
+	CheckUpdates  bool   `json:"checkUpdates"`
+	UpdateChannel string `json:"updateChannel"`
+	// BeaconTelemetry mirrors [desktop].beacon_telemetry (tl1998, default on):
+	// the settings switch for the fork's anonymous install beacon.
+	BeaconTelemetry   bool   `json:"beaconTelemetry"`
 	ExpandThinking    bool   `json:"expandThinking"`
 	ConversationWidth string `json:"conversationWidth,omitempty"`
 	ConfigPath        string `json:"configPath"`
@@ -2330,6 +2333,7 @@ func (a *App) Settings() SettingsView {
 		DefaultToolApprovalMode:      cfg.DesktopDefaultToolApprovalMode(),
 		CheckUpdates:                 cfg.DesktopCheckUpdates(),
 		UpdateChannel:                cfg.DesktopUpdateChannel(),
+		BeaconTelemetry:              cfg.DesktopBeaconTelemetry(),
 		ExpandThinking:               cfg.Desktop.ExpandThinking,
 		ConversationWidth:            cfg.DesktopConversationWidth(),
 		ConfigPath:                   cfgPath,

@@ -826,6 +826,7 @@ export function SettingsPanel({
                       configPath={s.configPath}
                       shadowedByPath={s.shadowedByPath}
                       checkUpdates={s.checkUpdates}
+                      beaconTelemetry={s.beaconTelemetry}
                       settingsBusy={pageBusy}
                       applySettings={apply}
                     />
@@ -1766,6 +1767,9 @@ function normalizeSettingsView(view: SettingsView | null | undefined): SettingsV
     statusBarItems: normalizeStatusBarItems(view.statusBarItems),
     conversationWidth: normalizeConversationWidth(view.conversationWidth),
     checkUpdates: view.checkUpdates !== false,
+    // tl1998: beacon switch defaults on (decision A); an absent field from an
+    // older payload keeps the enabled default.
+    beaconTelemetry: view.beaconTelemetry !== false,
     updateChannel: "stable",
   };
 }
@@ -8110,12 +8114,14 @@ function UpdatesSection({
   configPath,
   shadowedByPath,
   checkUpdates,
+  beaconTelemetry,
   settingsBusy,
   applySettings,
 }: {
   configPath: string;
   shadowedByPath?: string;
   checkUpdates: boolean;
+  beaconTelemetry: boolean;
   settingsBusy: boolean;
   applySettings: (fn: () => Promise<void>) => Promise<boolean>;
 }) {
@@ -8376,6 +8382,21 @@ function UpdatesSection({
               value={checkUpdates}
               disabled={settingsBusy}
               onChange={(enabled) => void applySettings(() => app.SetDesktopCheckUpdates(enabled))}
+            />
+          </SettingsField>
+          {/* tl1998: the anonymous install beacon switch lives inside this
+              collapsed section (folded-by-default form per the dispatch): the
+              user has to expand「更新偏好」to see or change it, and off means
+              nothing is ever sent. */}
+          <SettingsField
+            className="settings-field--wide-copy"
+            label={t("updater.beaconTelemetryLabel")}
+            hint={t("updater.beaconTelemetryHint")}
+          >
+            <ToggleSegment
+              value={beaconTelemetry}
+              disabled={settingsBusy}
+              onChange={(enabled) => void applySettings(() => app.SetDesktopBeaconTelemetry(enabled))}
             />
           </SettingsField>
           {configPath && (
