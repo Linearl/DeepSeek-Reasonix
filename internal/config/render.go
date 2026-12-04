@@ -363,6 +363,10 @@ var labNonFeatureKeys = map[string]string{
 	"experimental_subagent_policy": "tl1933：子代理三档退役（delegation guidance 并入 TaskTool.Description，并发/预算硬护栏独立配置）——tombstone 字段 decode-only，渲染面不再写",
 	// tl1954：live-compact 全量退役删除，字段仅保留 decode-only 墓碑承接旧配置，渲染面不再写。
 	"experimental_live_compact": "tl1954：retired with the live-compact feature; decode-only tombstone field, never rendered",
+	// tl2002：压缩模型实验室开关退役（常驻化——冷压缩模型=模型偏好恒显项，
+	// compact_model 键由 compressOpt 家族 renderKeys 承接存续）；字段仅保留
+	// decode-only 墓碑承接旧配置，渲染面不再写（tl1954 同款）。
+	"experimental_compact_model": "tl2002：retired with the compact-model lab switch (常驻化); decode-only tombstone field, never rendered",
 	// 任务 979：experimental_capability_groups 自本豁免表转正入表A（见
 	// tool-opt 段 capabilityGroups 条目）——953/954/955 设置页入口补齐。
 }

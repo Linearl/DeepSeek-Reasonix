@@ -302,7 +302,9 @@ var pendingStateManifest = []pendingStateEntry{
 	{"internal\\config\\config.go:1009", "BotPairingConfig.MaxPendingPerPlatform", dispPersistedElsewhere, "配置"},
 	{"internal\\config\\config.go:2259", "AgentConfig.ExperimentalPendingCards", dispPersistedElsewhere, "配置（实验开关）"},
 	{"internal\\config\\config.go:2263", "AgentConfig.PendingCardTTLMinutes", dispPersistedElsewhere, "配置"},
-	{"internal\\config\\config.go:2676", "AgentConfig.RetryQueueMax", dispPersistedElsewhere, "配置"},
+	// tl2002 随件重钉：config.go 的 compact_model 注释扩写使 RetryQueueMax 由
+	// 2676 漂移到 2679（纯行号漂移，字段与处置不变）。
+	{"internal\\config\\config.go:2679", "AgentConfig.RetryQueueMax", dispPersistedElsewhere, "配置"},
 	{"internal\\servepool\\servelog.go:97", "serveLogFile.queueDepth", dispPersistedElsewhere, "轮转队列深度=构造参数镜像，重启由配置重建"},
 	{"internal\\sidecarsweep\\classify.go:199", "classification.deferredReason", dispExplicitDrop, "扫描分类统计，重启重扫重算"},
 	{"internal\\sidecarsweep\\scan.go:101", "Totals.Deferred", dispExplicitDrop, "扫描汇总统计，重启重扫重算"},
