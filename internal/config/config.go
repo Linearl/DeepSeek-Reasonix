@@ -2375,6 +2375,18 @@ type AgentConfig struct {
 	// ColdCacheCompactIdleMinutes is the idle time before the pass fires
 	// (0 = the built-in 300 minutes = 5h).
 	ColdCacheCompactIdleMinutes int `toml:"cold_cache_compact_idle_minutes"`
+	// tl2001: the project context-menu "compact cold conversations" batch
+	// reads the same two knob shapes as task 297, scoped to one project and
+	// triggered manually. IdleHours gates which sessions count as cold
+	// (0 = the built-in 144h = 7 days; 1..720 accepted); MinBytes is the
+	// visible-context floor (0 = the built-in 400 KiB). The pass itself is
+	// always available (no lab switch — the entry is the user's explicit
+	// click), only the thresholds are configurable.
+	ColdBatchCompactIdleHours int `toml:"cold_batch_compact_idle_hours"`
+	// ColdBatchCompactMinBytes is the cold-batch size floor (0 = the built-in
+	// 400 KiB); sessions below it are skipped as "too short to be worth
+	// compacting" and reported in the batch result list.
+	ColdBatchCompactMinBytes int64 `toml:"cold_batch_compact_min_bytes"`
 	// tl1378 增量1: the curate_context fine-grained tier. On: the model may
 	// replace one already-processed tool result with a one-line note
 	// (curate_context drop=[{id,note}]); results it does not name stay

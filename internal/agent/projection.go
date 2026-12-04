@@ -58,6 +58,11 @@ const (
 	CompactionTriggerUI    = "ui"
 	CompactionTriggerSlash = "slash"
 	CompactionTriggerServe = "serve"
+	// tl2001: the project context-menu "compact cold conversations" batch —
+	// one label per pass so the receipt/events attribute the fold to the
+	// batch entry (per-session attempts carry it; the live and headless
+	// paths pass the same label). Manual behavior class, like ui/slash/serve.
+	CompactionTriggerColdBatch = "cold_batch"
 )
 
 // IsManualClassTrigger reports whether t carries the manual behavior class.
@@ -67,7 +72,7 @@ const (
 // fork behavior.
 func IsManualClassTrigger(t string) bool {
 	switch t {
-	case CompactionTriggerManual, CompactionTriggerUI, CompactionTriggerSlash, CompactionTriggerServe:
+	case CompactionTriggerManual, CompactionTriggerUI, CompactionTriggerSlash, CompactionTriggerServe, CompactionTriggerColdBatch:
 		return true
 	}
 	return false

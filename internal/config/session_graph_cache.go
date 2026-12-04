@@ -160,3 +160,35 @@ func ColdCacheCompactEffectiveIdleMinutes(cfg *Config) int {
 	}
 	return cfg.Agent.ColdCacheCompactIdleMinutes
 }
+
+// Built-in defaults for the tl2001 cold-batch pass: 400 KiB of stored context
+// and 144h (7 days) of inactivity — the numbers the task book fixed (2026-12-04
+// user spec). Same 0-means-default convention as task 297 above.
+const (
+	ColdBatchCompactMinBytesDefault  int64 = 400 * 1024
+	ColdBatchCompactIdleHoursDefault int   = 144
+	// The setter's acceptance band: 1h .. 720h (30 days). 0 is reserved for
+	// "built-in default"; anything outside the band is refused loudly (the
+	// settings field must never silently diverge from what is stored).
+	ColdBatchCompactIdleHoursMin int = 1
+	ColdBatchCompactIdleHoursMax int = 720
+)
+
+// ColdBatchCompactEffectiveIdleHours reports the tl2001 cooldown knob the
+// view should display: the stored value when set, the built-in default when
+// 0/absent — the settings field never shows a bare 0.
+func ColdBatchCompactEffectiveIdleHours(cfg *Config) int {
+	if cfg == nil || cfg.Agent.ColdBatchCompactIdleHours <= 0 {
+		return ColdBatchCompactIdleHoursDefault
+	}
+	return cfg.Agent.ColdBatchCompactIdleHours
+}
+
+// ColdBatchCompactEffectiveMinBytes reports the tl2001 size floor the batch
+// filter should apply: stored value when set, built-in default when 0/absent.
+func ColdBatchCompactEffectiveMinBytes(cfg *Config) int64 {
+	if cfg == nil || cfg.Agent.ColdBatchCompactMinBytes <= 0 {
+		return ColdBatchCompactMinBytesDefault
+	}
+	return cfg.Agent.ColdBatchCompactMinBytes
+}
