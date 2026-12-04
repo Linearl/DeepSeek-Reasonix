@@ -36,7 +36,7 @@ const coldCacheCompactTickInterval = 10 * time.Minute
 
 // coldCacheCompactConfig is the effective knob set for one tick: file values
 // fall back to the built-in defaults (600 KiB / 5h), mirroring the
-// dag_graph_cache_capacity 0-means-default pattern (task 196fix2).
+// session_graph_cache_capacity 0-means-default pattern (task 196fix2).
 type coldCacheCompactConfig struct {
 	Enabled     bool
 	MinBytes    int64
@@ -368,7 +368,7 @@ func (l *coldCacheCompactLoop) compactOne(path, workspaceRoot string, size int64
 }
 
 // releasePrewarmedSession drops the process-wide materialized session data that
-// the headless prewarm just touched: the DAG graph cache entry for this
+// the headless prewarm just touched: the session graph cache entry for this
 // session (agent.InvalidateSessionGraph — the same precise invalidation the
 // tab-close and detached-release paths use) plus any other session-scoped
 // caches that would otherwise retain the replayed graph after the throwaway

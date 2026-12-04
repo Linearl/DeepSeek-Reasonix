@@ -121,7 +121,7 @@ func recordSessionUserTimesLineLatest(line []byte, times map[string]int64) {
 		return
 	}
 	switch entry.Type {
-	case sessionDAGTypeMessage:
+	case sessionEventLogTypeMessage:
 		if entry.ID == "" || len(entry.Msgs) != 1 {
 			return
 		}
@@ -129,7 +129,7 @@ func recordSessionUserTimesLineLatest(line []byte, times map[string]int64) {
 			return
 		}
 		overwriteTailTime(times, entry.ID, entry.Msgs[0].CreatedAt)
-	case sessionDAGTypePatch:
+	case sessionEventLogTypePatch:
 		if entry.Target == "" || len(entry.Msgs) != 1 {
 			return
 		}

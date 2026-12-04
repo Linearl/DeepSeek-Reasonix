@@ -474,7 +474,7 @@ type PreRepairCleanupFailure struct {
 // PreRepairBatchCleanupView 是批量清理的回执：几条进了回收站（含体量）、
 // 几条被拒（逐条带令牌）、几条经短路径中转入桶（tl1658：中转项的回收站还
 // 原位置不同，前端 receipt 对该形态附披露说明）。Failures 永不为 nil（nil
-// 经 Wails 序列化成 JSON null，前端 .filter 直接崩——dag 迁移面同款钉）。
+// 经 Wails 序列化成 JSON null，前端 .filter 直接崩——事件日志迁移面同款钉）。
 type PreRepairBatchCleanupView struct {
 	Trashed      int   `json:"trashed"`
 	TrashedBytes int64 `json:"trashedBytes"`
@@ -485,11 +485,11 @@ type PreRepairBatchCleanupView struct {
 }
 
 // preRepairCleanupProgressEvent 前端订阅的批量清理进度事件名（tl1658 现场①：
-// 3.4GB/181 项的批量删除必须有可见进度；dag-migration:progress 同一先例）。
+// 3.4GB/181 项的批量删除必须有可见进度；eventlog-migration:progress 同一先例）。
 const preRepairCleanupProgressEvent = "pre-repair-cleanup:progress"
 
 // emitPreRepairCleanupProgress 把一条批量进度推给前端；ctx 缺失（离屏/测试）
-// 时静默跳过（emitDagMigrationProgress 同一形态）。
+// 时静默跳过（emitEventLogMigrationProgress 同一形态）。
 func (a *App) emitPreRepairCleanupProgress(index, total int, label, status string) {
 	if a == nil || a.ctx == nil {
 		return

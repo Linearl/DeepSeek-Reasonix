@@ -1,9 +1,9 @@
 package main
 
-// tl1227: DAG 迁移动作卡的后端纯逻辑单测。
+// tl1227: schema-2 迁移动作卡的后端纯逻辑单测。
 //
 // 只测"不必真的跑迁移"的部分：快照树识别、目录收集的分类（活跃会话 vs 自愈
-// 快照）、标签截断。真正的迁移路径由 internal/agent.MigrateSessionDAGLog 的
+// 快照）、标签截断。真正的迁移路径由 internal/agent.MigrateSessionEventLog 的
 // 既有测试覆盖，这里不重复造第二个真相源。
 
 import (
@@ -13,7 +13,7 @@ import (
 	"testing"
 )
 
-func TestDagMigrationIsSnapshot(t *testing.T) {
+func TestEventLogMigrationIsSnapshot(t *testing.T) {
 	sep := string(filepath.Separator)
 	cases := []struct {
 		path string
@@ -27,15 +27,15 @@ func TestDagMigrationIsSnapshot(t *testing.T) {
 		{"x.pre-repair-20260101T000000" + sep + "s.jsonl", true},
 	}
 	for _, c := range cases {
-		if got := dagMigrationIsSnapshot(c.path); got != c.want {
-			t.Errorf("dagMigrationIsSnapshot(%q) = %v, want %v", c.path, got, c.want)
+		if got := eventLogMigrationIsSnapshot(c.path); got != c.want {
+			t.Errorf("eventLogMigrationIsSnapshot(%q) = %v, want %v", c.path, got, c.want)
 		}
 	}
 }
 
-// TestDagMigrationCollectClassifies 证明"备份树不进迁移面"这条纪律在收集阶段
+// TestEventLogMigrationCollectClassifies 证明"备份树不进迁移面"这条纪律在收集阶段
 // 就生效——否则每次 apply 都会改写修复的回滚凭据。
-func TestDagMigrationCollectClassifies(t *testing.T) {
+func TestEventLogMigrationCollectClassifies(t *testing.T) {
 	root := t.TempDir()
 	sessions := filepath.Join(root, "proj", "sessions")
 	if err := os.MkdirAll(sessions, 0o755); err != nil {
@@ -59,7 +59,7 @@ func TestDagMigrationCollectClassifies(t *testing.T) {
 	// 非 events 文件不该被收
 	write(filepath.Join(sessions, "s1.turns.jsonl"))
 
-	targets, backups, warnings, err := dagMigrationCollect(root)
+	targets, backups, warnings, err := eventLogMigrationCollect(root)
 	if err != nil {
 		t.Fatalf("collect: %v", err)
 	}
@@ -84,35 +84,35 @@ func TestDagMigrationCollectClassifies(t *testing.T) {
 	}
 }
 
-func TestDagMigrationCollectMissingRoot(t *testing.T) {
-	_, _, _, err := dagMigrationCollect(filepath.Join(t.TempDir(), "nope"))
+func TestEventLogMigrationCollectMissingRoot(t *testing.T) {
+	_, _, _, err := eventLogMigrationCollect(filepath.Join(t.TempDir(), "nope"))
 	if err == nil {
 		t.Fatal("expected an error for a missing projects root")
 	}
 }
 
-func TestDagMigrationLabelTruncates(t *testing.T) {
+func TestEventLogMigrationLabelTruncates(t *testing.T) {
 	// 正好 32 字符：不截断（阀值是 > 32）。
 	const exact32 = "20261022-074436.918398400-collab"
 	if len(exact32) != 32 {
 		t.Fatalf("fixture drifted: len = %d, want 32", len(exact32))
 	}
-	if got := dagMigrationLabel("/x/sessions/" + exact32 + ".jsonl"); got != exact32 {
+	if got := eventLogMigrationLabel("/x/sessions/" + exact32 + ".jsonl"); got != exact32 {
 		t.Errorf("label = %q, want the untruncated 32-char name", got)
 	}
-	if got := dagMigrationLabel("/x/sessions/" + exact32 + "-extra.jsonl"); got != exact32+"~" {
+	if got := eventLogMigrationLabel("/x/sessions/" + exact32 + "-extra.jsonl"); got != exact32+"~" {
 		t.Errorf("label = %q, want %q", got, exact32+"~")
 	}
-	if got := dagMigrationLabel("/x/sessions/short.jsonl"); got != "short" {
+	if got := eventLogMigrationLabel("/x/sessions/short.jsonl"); got != "short" {
 		t.Errorf("label = %q, want %q", got, "short")
 	}
 }
 
-func TestDagMigrationFirstLine(t *testing.T) {
-	if got := dagMigrationFirstLine("boom\nstack line 1\nstack line 2"); got != "boom" {
+func TestEventLogMigrationFirstLine(t *testing.T) {
+	if got := eventLogMigrationFirstLine("boom\nstack line 1\nstack line 2"); got != "boom" {
 		t.Errorf("firstLine = %q, want %q", got, "boom")
 	}
-	if got := dagMigrationFirstLine("single"); got != "single" {
+	if got := eventLogMigrationFirstLine("single"); got != "single" {
 		t.Errorf("firstLine = %q, want %q", got, "single")
 	}
 }

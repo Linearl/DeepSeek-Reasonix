@@ -2,8 +2,8 @@ import { SettingsOptions } from "./SettingsOptions";
 import { SettingsSelect } from "./SettingsSelect";
 import { SessionEventsPanel, type RotationMode } from "./SessionEventsPanel";
 import { SessionMigrationSection } from "./SessionMigrationSection";
-import { DagMigrationSection } from "./DagMigrationSection";
-import { DagBackupCleanupSection } from "./DagBackupCleanupSection";
+import { EventLogMigrationSection } from "./EventLogMigrationSection";
+import { EventLogBackupCleanupSection } from "./EventLogBackupCleanupSection";
 import { PerfMemorySection } from "./PerfMemorySection";
 import { isDockTabHidden, isLastRenderableVisibleTab, setDockTabHidden } from "../lib/dockTabs";
 import { useRemoteStore } from "../store/remote";
@@ -1021,7 +1021,7 @@ const [selected, setSelected] = useState<ExperimentFeatureId>("autopilot");
           {selected === "tasklistPanel" && (
             <TasklistPanelLabPane s={s} busy={busy} apply={apply} />
           )}
-          {/* tl1287：dagMigration 独立 pane 退役——动作卡转正进会话存储卡
+          {/* tl1287：eventLogMigration 独立 pane 退役——动作卡转正进会话存储卡
               （sessionStore 分支内），不再占实验室 rail。 */}
           {selected === "fullAccess" && (
             <>
@@ -1511,14 +1511,14 @@ const [selected, setSelected] = useState<ExperimentFeatureId>("autopilot");
                   （settings-field 行即族边界），不再嵌两层容器。 */}
               <SettingsField label={t("settings.sessionStorage.backupGroup")} hint={t("settings.sessionStorage.backupGroupDesc")}>
                 <div className="lab-subitem__ops">
-                  {/* tl1287③：DAG 迁移卡转正——自实验室 rail 摘除，动作卡改宿主
+                  {/* tl1287③：schema-2 迁移卡转正——自实验室 rail 摘除，动作卡改宿主
                       本卡（一次性收尾：迁完永久无事）。两步确认（扫描→执行）+
                       事件进度 + 逐会话读数原样保留；不再有任何实验室侧开关或
                       rail 入口。 */}
-                  <DagMigrationSection t={t} busy={busy} apply={apply} showHint={false} />
+                  <EventLogMigrationSection t={t} busy={busy} apply={apply} showHint={false} />
                   {/* tl1287⑤：迁移备份清理——check 归零 + 保留最近一份，其余
                       时间倒序删；确认弹层逐行列出将删文件与体量。 */}
-                  <DagBackupCleanupSection t={t} busy={busy} showHint={false} />
+                  <EventLogBackupCleanupSection t={t} busy={busy} showHint={false} />
                 </div>
               </SettingsField>
               {/* tl1309 卡②：eventsRotation（events 瘦身）成员行迁出本卡——入
@@ -3460,12 +3460,12 @@ const [selected, setSelected] = useState<ExperimentFeatureId>("autopilot");
                         type="number"
                         min={1}
                         max={16}
-                        defaultValue={s.dagGraphCacheCapacity || 3}
+                        defaultValue={s.sessionGraphCacheCapacity || 3}
                         disabled={busy}
                         onBlur={(e) => {
                           const v = Math.max(1, Math.min(16, Math.floor(Number(e.target.value) || 3)));
                           e.target.value = String(v);
-                          void apply(() => app.SetDagGraphCacheCapacity(v));
+                          void apply(() => app.SetSessionGraphCacheCapacity(v));
                         }}
                       />
                     </SettingsField>

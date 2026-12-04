@@ -304,7 +304,7 @@ git merge wt-A --no-edit && git merge wt-B --no-edit && git merge wt-C --no-edit
 
 ## 5b. 界面自验（指针 · 2026-09-27 用户指令拆分）
 
-装机/预览级界面验证的**技术细节全部在 `references/gui-self-verify.md`**（主文件不重复）：CDP 自验链五步、**窗口全屏铁律+缩放注意**、gui-click-verify 脚本坑序（pit1-8）、切换耗时日志判读（切出 save/dag nil_cache 归因 196）、截图纪律。流程上记住三条即可：
+装机/预览级界面验证的**技术细节全部在 `references/gui-self-verify.md`**（主文件不重复）：CDP 自验链五步、**窗口全屏铁律+缩放注意**、gui-click-verify 脚本坑序（pit1-8）、切换耗时日志判读（切出 save/replay nil_cache 归因 196）、截图纪律。流程上记住三条即可：
 
 1. **一律全屏/最大化测试**（`window.runtime.WindowMaximise()` 后核 viewport≥1280）——小窗口遮挡会产生误导性失败；
 2. 验证实例必须独立 REASONIX_HOME/APPDATA，用完按「清理五件」收尾；

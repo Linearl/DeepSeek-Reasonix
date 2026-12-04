@@ -28,8 +28,8 @@ const testDir = dirname(fileURLToPath(import.meta.url));
 const labSection = readFileSync(resolve(testDir, "../components/ExperimentalLabSection.tsx"), "utf8");
 const styles = readFileSync(resolve(testDir, "../styles.css"), "utf8");
 const migrationSection = readFileSync(resolve(testDir, "../components/SessionMigrationSection.tsx"), "utf8");
-const dagMigrationSection = readFileSync(resolve(testDir, "../components/DagMigrationSection.tsx"), "utf8");
-const cleanupSection = readFileSync(resolve(testDir, "../components/DagBackupCleanupSection.tsx"), "utf8");
+const eventLogMigrationSection = readFileSync(resolve(testDir, "../components/EventLogMigrationSection.tsx"), "utf8");
+const cleanupSection = readFileSync(resolve(testDir, "../components/EventLogBackupCleanupSection.tsx"), "utf8");
 const locales: Record<string, string> = {
   en: readFileSync(resolve(testDir, "../locales/en.ts"), "utf8"),
   zh: readFileSync(resolve(testDir, "../locales/zh.ts"), "utf8"),
@@ -89,25 +89,25 @@ ok(migrationAt > row2At, "the 805 migration section sits inside subitem ②");
 ok(count(sessionStoreCard, "<SessionMigrationSection") === 1, "the migration section mounts exactly once");
 
 // 子项③ 扫描&清理迁移备份：左=标题+backupGroupDesc（dagbak 说明在简述内）；
-// 右=DAG 迁移在上、备份清理在下（tl1287⑤ blocked 文案「先在上方完成迁移」）。
+// 右=schema-2 迁移在上、备份清理在下（tl1287⑤ blocked 文案「先在上方完成迁移」）。
 const row3At = sessionStoreCard.indexOf('label={t("settings.sessionStorage.backupGroup")}');
 ok(row3At > row2At, "subitem ③ 扫描&清理迁移备份 follows subitem ②");
 ok(sessionStoreCard.slice(row3At, row3At + 400).includes('hint={t("settings.sessionStorage.backupGroupDesc")}'),
   "subitem ③ hint reads backupGroupDesc (dagbak note condensed inside)");
-const dagAt = sessionStoreCard.indexOf("<DagMigrationSection");
-const cleanupAt = sessionStoreCard.indexOf("<DagBackupCleanupSection");
-ok(dagAt > row3At && cleanupAt > dagAt, "DAG migration comes before backup cleanup inside subitem ③");
-ok(count(sessionStoreCard, "<DagMigrationSection") === 1 && count(sessionStoreCard, "<DagBackupCleanupSection") === 1,
-  "both DAG-family sections mount exactly once");
+const dagAt = sessionStoreCard.indexOf("<EventLogMigrationSection");
+const cleanupAt = sessionStoreCard.indexOf("<EventLogBackupCleanupSection");
+ok(dagAt > row3At && cleanupAt > dagAt, "schema-2 migration comes before backup cleanup inside subitem ③");
+ok(count(sessionStoreCard, "<EventLogMigrationSection") === 1 && count(sessionStoreCard, "<EventLogBackupCleanupSection") === 1,
+  "both migration-family sections mount exactly once");
 
 // showHint=false：说明上左列后，三节各自的说明行不再在右列重复渲染。
 ok(sessionStoreCard.includes('showHint={false}'), "the subitem rows pass showHint={false} to the op sections");
 ok(migrationSection.includes("showHint = true") && migrationSection.includes("{showHint &&"),
   "SessionMigrationSection renders its hint line only when showHint");
-ok(dagMigrationSection.includes("showHint = true") && dagMigrationSection.includes("{showHint &&"),
-  "DagMigrationSection renders its hint line only when showHint");
+ok(eventLogMigrationSection.includes("showHint = true") && eventLogMigrationSection.includes("{showHint &&"),
+  "EventLogMigrationSection renders its hint line only when showHint");
 ok(cleanupSection.includes("showHint = true") && cleanupSection.includes("{showHint &&"),
-  "DagBackupCleanupSection renders its hint line only when showHint");
+  "EventLogBackupCleanupSection renders its hint line only when showHint");
 
 // ── ② 状态行收编（信息不丢）─────────────────────────────────────────────
 // restartPending 照旧条件渲染；锁定/阶段/风险仅非 v3 档渲染，且锁定先于阶段

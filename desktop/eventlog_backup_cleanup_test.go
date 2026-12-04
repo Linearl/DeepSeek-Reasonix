@@ -4,7 +4,7 @@ package main
 //
 // 覆盖两条硬前提里可在包内验证的部分：清单按时间倒序、保留最近一份、
 // run 现算清单并以 plan 时刻无关的方式删除。「迁移未归零拒绝清理」分支的
-// 输入是 ScanDagMigration 的 pending/active 统计（其 fixtures 在
+// 输入是 ScanEventLogMigration 的 pending/active 统计（其 fixtures 在
 // internal/agent 包内，此处不重复造第二个 schema-2 真相源），本文件只验证
 // 无 schema-2 会话时的归零通路。
 
@@ -30,7 +30,7 @@ func writeDagbak(t *testing.T, path string, size int, mod time.Time) {
 	}
 }
 
-func TestDagBackupCleanupScanSortsNewestFirst(t *testing.T) {
+func TestEventLogBackupCleanupScanSortsNewestFirst(t *testing.T) {
 	root := t.TempDir()
 	base := time.Unix(1793000000, 0)
 	old := filepath.Join(root, "proj", "sessions", "a.events.jsonl.dagbak-tl1227")
@@ -45,7 +45,7 @@ func TestDagBackupCleanupScanSortsNewestFirst(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	backups, err := dagBackupCleanupScan(root)
+	backups, err := eventLogBackupCleanupScan(root)
 	if err != nil {
 		t.Fatalf("scan: %v", err)
 	}
@@ -60,11 +60,11 @@ func TestDagBackupCleanupScanSortsNewestFirst(t *testing.T) {
 	}
 }
 
-// TestDagBackupCleanupPlanAndRun 保住「check 归零 + 保留最近一份 + 倒序删」
+// TestEventLogBackupCleanupPlanAndRun 保住「check 归零 + 保留最近一份 + 倒序删」
 // 的端到端语义：plan 给出将删清单与体量，run 真删且最近一份幸存。
-func TestDagBackupCleanupPlanAndRun(t *testing.T) {
+func TestEventLogBackupCleanupPlanAndRun(t *testing.T) {
 	t.Setenv("REASONIX_STATE_HOME", t.TempDir())
-	root := filepath.Join(dagMigrationProjectsRoot(), "proj", "sessions")
+	root := filepath.Join(eventLogMigrationProjectsRoot(), "proj", "sessions")
 	if err := os.MkdirAll(root, 0o755); err != nil {
 		t.Fatal(err)
 	}
@@ -77,7 +77,7 @@ func TestDagBackupCleanupPlanAndRun(t *testing.T) {
 	writeDagbak(t, keep, 400, base.Add(2*time.Hour))
 
 	app := &App{}
-	plan := app.PlanDagBackupCleanup()
+	plan := app.PlanEventLogBackupCleanup()
 	if plan.Error != "" {
 		t.Fatalf("plan error: %s", plan.Error)
 	}
@@ -95,7 +95,7 @@ func TestDagBackupCleanupPlanAndRun(t *testing.T) {
 		t.Fatalf("deletable order must be newest first: %v", plan.Deletable)
 	}
 
-	run, err := app.RunDagBackupCleanup()
+	run, err := app.RunEventLogBackupCleanup()
 	if err != nil {
 		t.Fatalf("run: %v", err)
 	}
@@ -137,15 +137,15 @@ func TestDagBackupCleanupPlanAndRun(t *testing.T) {
 	}
 }
 
-// TestDagBackupCleanupRefusesWhenMigrationBusy 只验证与迁移的互斥 CAS 分支
-// （迁移未归零的拒绝分支依赖 ScanDagMigration 的 schema-2 fixtures，见文件头）。
-func TestDagBackupCleanupRefusesWhenMigrationBusy(t *testing.T) {
-	if !dagMigrationRunning.CompareAndSwap(false, true) {
-		t.Fatal("failed to take the idle dagMigrationRunning flag")
+// TestEventLogBackupCleanupRefusesWhenMigrationBusy 只验证与迁移的互斥 CAS 分支
+// （迁移未归零的拒绝分支依赖 ScanEventLogMigration 的 schema-2 fixtures，见文件头）。
+func TestEventLogBackupCleanupRefusesWhenMigrationBusy(t *testing.T) {
+	if !eventLogMigrationRunning.CompareAndSwap(false, true) {
+		t.Fatal("failed to take the idle eventLogMigrationRunning flag")
 	}
-	defer dagMigrationRunning.Store(false)
+	defer eventLogMigrationRunning.Store(false)
 	app := &App{}
-	if _, err := app.RunDagBackupCleanup(); err == nil {
+	if _, err := app.RunEventLogBackupCleanup(); err == nil {
 		t.Fatal("cleanup must refuse while a migration holds the flag")
 	}
 }
@@ -153,23 +153,23 @@ func TestDagBackupCleanupRefusesWhenMigrationBusy(t *testing.T) {
 // TestDagBackupSuffixStillAgentOwned 防止 desktop 侧另立后缀字面量——备份
 // 后缀的唯一事实源在 internal/agent（回滚指引、读端 probe 都认它）。
 func TestDagBackupSuffixStillAgentOwned(t *testing.T) {
-	if agent.SessionDAGMigrationBackupSuffix != ".dagbak-tl1227" {
-		t.Fatalf("backup suffix moved: %q", agent.SessionDAGMigrationBackupSuffix)
+	if agent.SessionEventLogMigrationBackupSuffix != ".dagbak-tl1227" {
+		t.Fatalf("backup suffix moved: %q", agent.SessionEventLogMigrationBackupSuffix)
 	}
 }
 
-// TestDagMigrationScanAndRunSessionsNotNil（tl1573-r2 缺陷①）：Go nil slice 经
+// TestEventLogMigrationScanAndRunSessionsNotNil（tl1573-r2 缺陷①）：Go nil slice 经
 // Wails 序列化成 JSON `null`，前端对 sessions 的 filter/some 在 null 上直接崩
 // （用户实测「扫描后页面加载失败」）。钉死 wire 契约：零命中/零目标时 scan 与
 // run 的 Sessions 都必须是空切片而非 nil。
-func TestDagMigrationScanAndRunSessionsNotNil(t *testing.T) {
+func TestEventLogMigrationScanAndRunSessionsNotNil(t *testing.T) {
 	t.Setenv("REASONIX_STATE_HOME", t.TempDir())
 	app := &App{}
-	scan := app.ScanDagMigration()
+	scan := app.ScanEventLogMigration()
 	if scan.Sessions == nil {
 		t.Fatal("scan.Sessions must be an empty slice, never nil (nil marshals as JSON null and crashes the frontend render)")
 	}
-	run, _ := app.RunDagMigration()
+	run, _ := app.RunEventLogMigration()
 	// 空库（projects 根不存在）会走 collect 错误分支——错误返回的 view 同样
 	// 携带非 nil Sessions（错误态的 wire 形态一并钉住）。
 	if run.Sessions == nil {
@@ -177,11 +177,11 @@ func TestDagMigrationScanAndRunSessionsNotNil(t *testing.T) {
 	}
 }
 
-// TestDagBackupCleanupScanEmptyRootReturnsEmptySlice（tl1573-r2 缺陷①）：零备份
-// 时 dagBackupCleanupScan 不得返回 nil——plan view 的 Backups 直接赋值会把 nil
+// TestEventLogBackupCleanupScanEmptyRootReturnsEmptySlice（tl1573-r2 缺陷①）：零备份
+// 时 eventLogBackupCleanupScan 不得返回 nil——plan view 的 Backups 直接赋值会把 nil
 // 带给前端（JSON `null`）。
-func TestDagBackupCleanupScanEmptyRootReturnsEmptySlice(t *testing.T) {
-	backups, err := dagBackupCleanupScan(t.TempDir())
+func TestEventLogBackupCleanupScanEmptyRootReturnsEmptySlice(t *testing.T) {
+	backups, err := eventLogBackupCleanupScan(t.TempDir())
 	if err != nil {
 		t.Fatalf("scan on an empty root: %v", err)
 	}

@@ -4,7 +4,7 @@ package main
 //
 // 一次修复/瘦身（Diet）把会话的全部数据侧车整体备份到会话文件旁的
 // <stem>.pre-repair-<UTC 紧凑时间> 目录（internal/agent.BackupSessionFiles），
-// 之后 Migration/DAG 扫描等一切会话枚举都刻意排除这些树（dagMigration.go
+// 之后 迁移/schema-2 扫描等一切会话枚举都刻意排除这些树（eventLogMigration.go
 // Backups 计数的注释）。排除是对的——备份树永不作为会话加载——但排除的
 // 一并副作用是版本与副本面板看不见它们：Diet 通知承诺「可在面板中查看」，
 // 面板却没有任何入口（用户实测 17 个 pre-repair 目录全不可见 = 文案假承诺）。

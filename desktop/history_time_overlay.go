@@ -13,7 +13,7 @@ import (
 )
 
 // historyTimeOverlayFullLookup restores the pre-task-123 behaviour: every
-// window that is missing a user timestamp replays the whole session DAG
+// window that is missing a user timestamp replays the whole session log
 // (agent.LoadSessionUserMessages) to recover it. That path costs seconds on a
 // large session — the measured 4.0 s of a 5.0 s startup — so it is off by
 // default and kept only as a code-level retreat: flip it to true to compare or
@@ -98,7 +98,7 @@ func historyTimeOverlayLogIdentity(sessionPath string) (size int64, head string,
 // persistedUserTimesForWindow returns the id→createdAt map for the session's
 // newest user messages, reading at most historyTimeOverlayTailBudget bytes from
 // the tail of the event log. A nil map means "no timestamps available": the
-// caller keeps its own fallback instead of paying for a full DAG replay.
+// caller keeps its own fallback instead of paying for a full log replay.
 //
 // 2026-09-19 regression fix: the cache used to be keyed on size+mtime, so a
 // running turn — which appends to the event log continuously — invalidated it on

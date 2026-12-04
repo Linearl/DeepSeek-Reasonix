@@ -39,7 +39,7 @@ func StreamSessionMessagesForMigration(ctx context.Context, path, headID string,
 		return MigrationMessageStream{}, err
 	}
 
-	// tl1280: the DAG head-materialization entry (LoadSessionHeadForMigration)
+	// tl1280: the retired schema-2 head-materialization entry (LoadSessionHeadForMigration)
 	// left with the write-path slow lane. A frozen legacy headID used to replay
 	// one head of a schema-2 log; with the slow lane gone the v4 bridge can only
 	// import the flat transcript the .jsonl checkpoint already holds, so the

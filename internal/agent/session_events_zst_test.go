@@ -18,14 +18,14 @@ import (
 // tl 1172 验收落测（agent 侧原语；sweep 侧接线在
 // desktop/events_idle_sweep_slim_test.go）。
 
-// dagBigFixture writes a >4MiB DAG log (120 messages × ~40KiB) and returns 10
+// schema2BigFixture writes a >4MiB schema-2 log (120 messages × ~40KiB) and returns 10
 // evenly sampled messages for verbatim comparison. 构造与 107MB 实证会话同形
 // （大体量 events；压缩不看折叠收益）。
-func dagBigFixture(t *testing.T, sessionPath string) (samples map[string]string, count int) {
+func schema2BigFixture(t *testing.T, sessionPath string) (samples map[string]string, count int) {
 	t.Helper()
 	base := time.Date(2026, 1, 8, 10, 0, 0, 0, time.UTC)
 	big := strings.Repeat("zstd-slim-roundtrip-payload-", 1500) // ~40KiB
-	entries := []sessionDAGEntry{{Type: sessionDAGTypeLog, Generation: 1, At: base}}
+	entries := []sessionEventLogEntry{{Type: sessionEventLogTypeLog, Generation: 1, At: base}}
 	parent := ""
 	samples = make(map[string]string)
 	for i := 0; i < 120; i++ {
@@ -63,10 +63,10 @@ func samplesPresent(msgs []provider.Message, samples map[string]string) error {
 //     随机抽 10 条历史逐字一致；
 //   - 「压缩 → 追加」直连形态：物化 → 追加 → 明文回归、归档清理、新旧消息俱全。
 func TestSessionEventsZstCompressRoundTripAndAppend(t *testing.T) {
-	t.Skip("tl1227 DAG 读退役: zstd 文件层链仍在，读回断言依赖已删读面；存量 DAG 日志由 MigrateSessionDAGLog 一次性迁移为 schema-1，读侧单路径化后本场景不再可达")
-	path := dagTestSession(t)
+	t.Skip("tl1227 schema-2 读退役: zstd 文件层链仍在，读回断言依赖已删读面；存量 schema-2 日志由 MigrateSessionEventLog 一次性迁移为 schema-1，读侧单路径化后本场景不再可达")
+	path := eventLogTestSession(t)
 	plain := store.SessionEventLog(path)
-	samples, count := dagBigFixture(t, path)
+	samples, count := schema2BigFixture(t, path)
 	before, err := os.Stat(plain)
 	if err != nil {
 		t.Fatalf("stat plain before compress: %v", err)
@@ -155,8 +155,8 @@ func TestSessionEventsZstCompressRoundTripAndAppend(t *testing.T) {
 
 // 验收 5（回归面）：小会话不被额外处理——地板之下压缩拒绝、原样保留。
 func TestSessionEventsZstCompressFloorRefuses(t *testing.T) {
-	path := dagTestSession(t)
-	dagLinearLog(t, path)
+	path := eventLogTestSession(t)
+	eventLogLinearLog(t, path)
 	plain := store.SessionEventLog(path)
 	before, err := os.Stat(plain)
 	if err != nil {
@@ -177,11 +177,11 @@ func TestSessionEventsZstCompressFloorRefuses(t *testing.T) {
 	}
 }
 
-// 探针不误判：压缩态会话的 probe 必须经物化看到真实 DAG 头，绝不能把
+// 探针不误判：压缩态会话的 probe 必须经物化看到真实 schema-2 头，绝不能把
 // 「明文缺失」读成「无日志」——那会让保存路径另起新明文覆盖历史。
 func TestSessionEventsZstProbeClassifiesAfterCompress(t *testing.T) {
-	path := dagTestSession(t)
-	dagBigFixture(t, path)
+	path := eventLogTestSession(t)
+	schema2BigFixture(t, path)
 	if _, _, err := CompressSessionEventLogZst(path); err != nil {
 		t.Fatalf("compress: %v", err)
 	}
@@ -192,15 +192,15 @@ func TestSessionEventsZstProbeClassifiesAfterCompress(t *testing.T) {
 	if err != nil {
 		t.Fatalf("probe: %v", err)
 	}
-	if !probe.dag {
-		t.Fatalf("probe after compress must classify the DAG log, got dag=%v native=%v size=%d", probe.dag, probe.native, probe.size)
+	if !probe.schema2 {
+		t.Fatalf("probe after compress must classify the schema-2 log, got schema2=%v native=%v size=%d", probe.schema2, probe.native, probe.size)
 	}
 }
 
 // 坏归档现场保全：解不开的归档挪进 .damaged，明文绝不落半份——保存路径
 // 看到的是显式错误，而不是「无日志」。
 func TestSessionEventsZstBrokenArchiveGoesDamaged(t *testing.T) {
-	path := dagTestSession(t)
+	path := eventLogTestSession(t)
 	plain := store.SessionEventLog(path)
 	zst := plain + ".zst"
 	if err := os.WriteFile(zst, []byte("definitely-not-a-zstd-frame"), 0o600); err != nil {
@@ -225,9 +225,9 @@ func TestSessionEventsZstBrokenArchiveGoesDamaged(t *testing.T) {
 // 不动归档——归档可能是压缩临界区的fresh 产物，读取侧按路径清它有丢数据
 // 窗口（物化不持锁）。残件靠下次压缩覆盖或下次物化成功后清理。
 func TestSessionEventsZstBothPresentPlaintextWins(t *testing.T) {
-	path := dagTestSession(t)
+	path := eventLogTestSession(t)
 	plain := store.SessionEventLog(path)
-	dagLinearLog(t, path)
+	eventLogLinearLog(t, path)
 	zst := plain + ".zst"
 	if err := os.WriteFile(zst, []byte{0x28, 0xb5, 0x2f, 0xfd, 0x00}, 0o600); err != nil {
 		t.Fatalf("seed stale archive: %v", err)
@@ -250,7 +250,7 @@ func TestSessionEventsZstBothPresentPlaintextWins(t *testing.T) {
 // 幂等：对归档态（明文已不在）再压一次不报错、不动归档——sweep 误触发的
 // 安全网。
 func TestSessionEventsZstCompressIdempotentOnArchived(t *testing.T) {
-	path := dagTestSession(t)
+	path := eventLogTestSession(t)
 	zst := store.SessionEventLog(path) + ".zst"
 	if err := os.WriteFile(zst, []byte{0x28, 0xb5, 0x2f, 0xfd, 0x00}, 0o600); err != nil {
 		t.Fatalf("seed archive: %v", err)

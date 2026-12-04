@@ -151,8 +151,8 @@ export type ExperimentFeatureId =
   // tl1855：startupLoading pane/union id 随撤开关整体退役（用户 20261127
   // 实验室清理令件①）——「启动与加载」卡页内仅启动遮罩一项，整卡移除，
   // 遮罩恒显。
-  // tl1287：dagMigration pane 已退役——DAG 迁移动作卡转正进会话存储卡
-// （ExperimentalLabSection 的 sessionStore 分支内 DagMigrationSection），
+  // tl1287：eventLogMigration pane 已退役——schema-2 迁移动作卡转正进会话存储卡
+// （ExperimentalLabSection 的 sessionStore 分支内 EventLogMigrationSection），
 // 不再是实验室 rail 卡；id 同步从布局与白名单 Set 摘除。
 
 // 任务 724：pane 白名单——布局文档（yaml/默认）里的 entry.id 必须在此登记
@@ -221,7 +221,7 @@ export const LAB_PANE_IDS: ReadonlySet<string> = new Set([
   "logManagement",
   // tl1746：任务面板卡（可观测性组）。
   "tasklistPanel",
-  // tl1287：dagMigration 已摘除（动作卡转正进会话存储卡，见 union 尾注）。
+  // tl1287：eventLogMigration 已摘除（动作卡转正进会话存储卡，见 union 尾注）。
 ]);
 
 // 任务 764：设置搜索覆盖实验室——rail 用什么布局，搜索词表就用什么布局。

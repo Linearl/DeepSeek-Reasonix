@@ -258,7 +258,7 @@ func TestEventsIdleSweepPassUnderLimitSilent(t *testing.T) {
 // hook, so the only live behavior is "every eligible candidate is asked to
 // compact exactly once" — the retire-ordering legs below retire with it.
 func TestEventsIdleSweepPassRetiresStaleHeadsBeforeCompact(t *testing.T) {
-	t.Skip("tl1280 DAG 写路径慢车道删除: MultiHead 镜像与 retire 前置钩子随慢车道退役，pass 恒以 nil retire 运行，显式退役非静默")
+	t.Skip("tl1280 schema-2 写路径慢车道删除: MultiHead 镜像与 retire 前置钩子随慢车道退役，pass 恒以 nil retire 运行，显式退役非静默")
 	const mb = int64(1) << 20
 	activity := int64(1790600000000)
 	cands := []eventsIdleSweepCandidate{
@@ -318,7 +318,7 @@ func TestEventsIdleSweepPassRetiresStaleHeadsBeforeCompact(t *testing.T) {
 // tl1280: the retire hook left with the write-path slow lane; the ordering
 // leg is retired with an explicit skip (no silent SKIP).
 func TestEventsIdleSweepPassRetireRunsBeforeCompactPerSession(t *testing.T) {
-	t.Skip("tl1280 DAG 写路径慢车道删除: retire 前置钩子随慢车道退役，顺序语义不再存在，显式退役非静默")
+	t.Skip("tl1280 schema-2 写路径慢车道删除: retire 前置钩子随慢车道退役，顺序语义不再存在，显式退役非静默")
 	const mb = int64(1) << 20
 	var seq []string
 	retire := func(path string) ([]string, error) {
@@ -392,7 +392,7 @@ func TestEventsIdleSweepPassSkipsNoGainFold(t *testing.T) {
 // log's transcript IS the fold product. The proxy identity leg below keeps
 // pinning the function contract.
 func TestEventsIdleSweepPassUsesLandingBytesForProfitability(t *testing.T) {
-	t.Skip("tl1280 DAG 写路径慢车道删除: LandingBytes 落地口径随慢车道退役，foldLandingBytes 恒等于 LiveBytes 视图代理，深分叉 no-shrink 形态不可达，显式退役非静默")
+	t.Skip("tl1280 schema-2 写路径慢车道删除: LandingBytes 落地口径随慢车道退役，foldLandingBytes 恒等于 LiveBytes 视图代理，深分叉 no-shrink 形态不可达，显式退役非静默")
 	const mb = int64(1) << 20
 	activity := int64(1790600000000)
 	cands := []eventsIdleSweepCandidate{

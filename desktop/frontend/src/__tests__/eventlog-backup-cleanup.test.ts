@@ -1,4 +1,4 @@
-// Run: tsx src/__tests__/dag-backup-cleanup.test.ts
+// Run: tsx src/__tests__/eventlog-backup-cleanup.test.ts
 //
 // tl1287⑤: 迁移备份清理的源码契约。删除类动作的三条硬约束必须在 UI 层可见：
 // 确认弹层逐行列出将删文件与体量、「保留最近一份」写进说明、迁移未归零时
@@ -10,7 +10,7 @@ import { dirname, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 
 const testDir = dirname(fileURLToPath(import.meta.url));
-const section = readFileSync(resolve(testDir, "../components/DagBackupCleanupSection.tsx"), "utf8");
+const section = readFileSync(resolve(testDir, "../components/EventLogBackupCleanupSection.tsx"), "utf8");
 const labSection = readFileSync(resolve(testDir, "../components/ExperimentalLabSection.tsx"), "utf8");
 const styles = readFileSync(resolve(testDir, "../styles.css"), "utf8");
 const locales: Record<string, string> = {
@@ -37,13 +37,13 @@ const sessionStoreCard = labSection.slice(
   labSection.indexOf('{selected === "sessionStore" && ('),
   labSection.indexOf('{selected === "viewLayout" && ('),
 );
-ok(sessionStoreCard.includes("<DagBackupCleanupSection"), "the cleanup card mounts inside the sessionStore card");
-ok(sessionStoreCard.indexOf("<DagMigrationSection") >= 0 && sessionStoreCard.indexOf("<DagBackupCleanupSection") > sessionStoreCard.indexOf("<DagMigrationSection"),
-  "the cleanup card follows the DAG migration card");
+ok(sessionStoreCard.includes("<EventLogBackupCleanupSection"), "the cleanup card mounts inside the sessionStore card");
+ok(sessionStoreCard.indexOf("<EventLogMigrationSection") >= 0 && sessionStoreCard.indexOf("<EventLogBackupCleanupSection") > sessionStoreCard.indexOf("<EventLogMigrationSection"),
+  "the cleanup card follows the schema-2 migration card");
 
 // 2) 两步确认：先 plan 后 run；确认弹层逐行列出将删清单与体量；执行按钮
 //    只在「有将删项且未被归零门拦下」时出现。
-ok(section.includes("app.PlanDagBackupCleanup") && section.includes("app.RunDagBackupCleanup"), "plan first, run on the second click");
+ok(section.includes("app.PlanEventLogBackupCleanup") && section.includes("app.RunEventLogBackupCleanup"), "plan first, run on the second click");
 ok(section.includes("plan.deletable.map"), "the confirm step lists every deletable backup");
 ok(section.includes("formatBytes(b.bytes)"), "each row shows its size (tl1618 unified formatter);");
 ok(
@@ -64,9 +64,9 @@ for (const [name, dict] of Object.entries(locales)) {
 ok(locales.zh.includes("保留最近一份") && locales["zh-TW"].includes("保留最近一份") && locales.en.includes("keeping the newest"),
   "all dialects state the keep-newest rule");
 
-// 4) tl1573: 入口按钮显式化——idle 态入口用「DAG 批量清理」（页面上可被读成
+// 4) tl1573: 入口按钮显式化——idle 态入口用「schema-2 批量清理」（页面上可被读成
 //    清理动作），done 态重扫保持「扫描迁移备份」语义；行为面（plan→确认→run、
-//    归零门与保留防线）由 dag-batch-cleanup-tl1573.test.tsx 渲染钉住。
+//    归零门与保留防线）由 eventlog-batch-cleanup-tl1573.test.tsx 渲染钉住。
 {
   const idleBlock = section.slice(section.indexOf('phase === "idle"'), section.indexOf('phase === "planning"'));
   ok(idleBlock.includes("settings.dagBackupCleanup.batchClean"), "the idle entry button reads as the batch cleanup action");
@@ -87,24 +87,24 @@ ok(locales.zh.includes("保留最近一份") && locales["zh-TW"].includes("保�
   ok(opsRuleAt >= 0, "the ops hint-line rule stays registered");
   const opsRuleBody = styles.slice(opsRuleAt, styles.indexOf("}", opsRuleAt));
   ok(opsRuleBody.includes("font-size: var(--text-sm)"), "the card's status lines sit on the --text-sm tier (defect 2, tl1545 tokens)");
-  const recordRuleAt = styles.indexOf(".lab-subitem__ops .dag-backup-cleanup__record {");
+  const recordRuleAt = styles.indexOf(".lab-subitem__ops .eventlog-backup-cleanup__record {");
   ok(recordRuleAt > opsRuleAt, "the record-line rule stays registered");
   ok(styles.slice(recordRuleAt, styles.indexOf("}", recordRuleAt)).includes("font-size: var(--text-xs)"), "the per-file record lines sit on the --text-xs data tier (defect 2)");
-  ok(section.includes("dag-backup-cleanup__record"), "the confirm rows carry the record class");
+  ok(section.includes("eventlog-backup-cleanup__record"), "the confirm rows carry the record class");
   // ③ 模态骨架契约：portal + modal 家族类 + 表格列键 + 合成兜底。
   ok(section.includes("createPortal"), "the result renders through a portal (modal family, 980 precedent)");
-  ok(section.includes("modal-backdrop dag-cleanup-result-backdrop"), "the panel reuses the shared modal-backdrop skeleton");
-  ok(section.includes('"modal dag-cleanup-result"'), "the panel reuses the shared .modal skeleton with a differential class");
-  ok(section.includes("<table className=\"dag-cleanup-result__table\">"), "the receipt renders as a table (defect 3)");
+  ok(section.includes("modal-backdrop eventlog-cleanup-result-backdrop"), "the panel reuses the shared modal-backdrop skeleton");
+  ok(section.includes('"modal eventlog-cleanup-result"'), "the panel reuses the shared .modal skeleton with a differential class");
+  ok(section.includes("<table className=\"eventlog-cleanup-result__table\">"), "the receipt renders as a table (defect 3)");
   for (const key of ["colName", "colTime", "colSize", "colStatus", "rowDeleted", "rowFailed", "rowKept", "resultTitle"]) {
     ok(section.includes(`settings.dagBackupCleanup.${key}`), `the panel reads settings.dagBackupCleanup.${key}`);
   }
   ok(section.includes("export function cleanupResultRows"), "the rows synthesis is an exported pure helper (old-backend fallback)");
   ok(section.includes("next.backups ?? []") && section.includes("next.deletable ?? []"), "the plan arrays are nil-guarded at the boundary (defect 1 family defense)");
-  const backdropRule = styles.indexOf(".dag-cleanup-result-backdrop {");
+  const backdropRule = styles.indexOf(".eventlog-cleanup-result-backdrop {");
   ok(backdropRule >= 0, "styles.css registers the panel backdrop differential");
   ok(styles.slice(backdropRule, styles.indexOf("}", backdropRule)).includes("z-index: var(--z-popover-elevated)"), "the panel rides --z-popover-elevated above the settings overlay (980 precedent)");
-  ok(styles.includes(".dag-cleanup-result__table"), "styles.css registers the result table");
+  ok(styles.includes(".eventlog-cleanup-result__table"), "styles.css registers the result table");
 }
 
 console.log(`\n${passed} passed, ${failed} failed, ${passed + failed} total`);

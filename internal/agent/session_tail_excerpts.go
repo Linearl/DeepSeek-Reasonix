@@ -18,8 +18,8 @@ import (
 // the first hover.
 //
 // The .jsonl holds one provider.Message per line, oldest first, and both the
-// schema-1 writer and the schema-2 DAG path keep it current (writeSessionMessages
-// / appendSessionDisplayReadModel / writeDAGCheckpointCache). A save mid-write
+// schema-1 writer and the retired schema-2 path kept it current (writeSessionMessages
+// / appendSessionDisplayReadModel / writeEventLogCheckpointCache). A save mid-write
 // can leave a torn last line; it is dropped, like any line that fails to
 // decode. Lines past maxTailExcerptBytes are skipped without decoding — a lean
 // user text never reaches that size, while an embedded base64 image would

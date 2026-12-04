@@ -50,7 +50,7 @@ func panelHeadsHits() int64 {
 // ——此前每次展开都全额重放（事故样本实测 2s+/次），这是「懒加载不重付」
 // 的核心断言。
 func Test1019PanelHeadsCacheAvoidsReplay(t *testing.T) {
-	t.Skip("tl1236 DAG 读退役善后(1227 后续): 面板 heads 读数走单日志多头重放缓存——tl-1173 P1 起新会话扁平无多头、tl1227 ListSessionHeads 垫片恒空后面板被动收敛零改动，重放缓存场景不可达，显式退役非静默")
+	t.Skip("tl1236 schema-2 读退役善后(1227 后续): 面板 heads 读数走单日志多头重放缓存——tl-1173 P1 起新会话扁平无多头、tl1227 ListSessionHeads 垫片恒空后面板被动收敛零改动，重放缓存场景不可达，显式退役非静默")
 	isolateDesktopUserDirs(t)
 	resetPanelHeadsScanForTest(t)
 	dir := desktopSessionDir(globalWorkspaceRoot())
@@ -98,7 +98,7 @@ func Test1019PanelHeadsCacheAvoidsReplay(t *testing.T) {
 // 超出面板预算时不做全量重放，降级返回且快速结束——大会话不再把设置页挂在
 // 重放上；ListRecoveryChains 保留该会话行并带 Degraded 标记。
 func Test1019PanelHeadsBudgetDegradesOversizeLog(t *testing.T) {
-	t.Setenv("REASONIX_SESSION_LOG", "v2") // pin the DAG route: the flat route is the default since tl-1173 P1
+	t.Setenv("REASONIX_SESSION_LOG", "v2") // pin the schema-2 route: the flat route is the default since tl-1173 P1
 	isolateDesktopUserDirs(t)
 	resetPanelHeadsScanForTest(t)
 	shrinkPanelHeadsBudgetForTest(t, 1) // 任何 events 日志都超预算
@@ -117,7 +117,7 @@ func Test1019PanelHeadsBudgetDegradesOversizeLog(t *testing.T) {
 	if !degraded || heads != nil {
 		t.Fatalf("oversize log must degrade: degraded=%v heads=%d", degraded, len(heads))
 	}
-	// 降级 = 零重放。全量重放连三消息夹具也要毫秒级跑 DAG；这里给 200ms
+	// 降级 = 零重放。全量重放连三消息夹具也要毫秒级跑 schema-2 重放；这里给 200ms
 	// 宽限是为了防「误走重放」，不是性能声明。
 	if elapsed > 200*time.Millisecond {
 		t.Fatalf("degrade path must not replay: %v", elapsed)
@@ -150,7 +150,7 @@ func Test1019PanelHeadsBudgetDegradesOversizeLog(t *testing.T) {
 // Test1019VersionGroupsListStaysZeroReplay（验收②懒加载断言）改述（tl1280③
 // 同款纪律，显式注释非静默 SKIP）：原断言要求多头会话以 meta-only 方式列入
 // 版本组，而多头形态已随 schema-2 头重放退役（tl1227 ListSessionHeads 恒空
-// 垫片，tl1280 删 DAG 写路径）——BranchMeta.HeadCount 只剩镜像已退役头注册
+// 垫片，tl1280 删 schema-2 写路径）——BranchMeta.HeadCount 只剩镜像已退役头注册
 // 表的结构性写入，新会话恒 ≤1，ListSessionVersionGroups 被动收敛为空。本测
 // 试改钉收敛后契约：普通会话不入组（无版本对象可展示）+ 列表路径保持零重放
 // （meta 副车，不给面板缓存添重放条目——懒加载红线在退役面依然成立）。
@@ -297,7 +297,7 @@ func Test1019DesktopRecoveryChainsSamplePanel(t *testing.T) {
 // ListRecoveryChains reject ⇒ 整页「设置加载失败。重试」。这条测试把
 // 重放上限收窄到夹具尺寸之下，钉住「重放被拒 ⇒ 降级行」而不是「整页挂」。
 func Test1039PanelHeadsReplayLimitErrorDegrades(t *testing.T) {
-	t.Skip("tl1236 DAG 读退役善后(1227 后续): 重放上限降级面依赖面板 heads 重放真实发生——tl-1173 P1 起新会话扁平、tl1227 ListSessionHeads 垫片恒空后面板无重放可拒（重放仅存于写侧/迁移器），场景不可达，显式退役非静默")
+	t.Skip("tl1236 schema-2 读退役善后(1227 后续): 重放上限降级面依赖面板 heads 重放真实发生——tl-1173 P1 起新会话扁平、tl1227 ListSessionHeads 垫片恒空后面板无重放可拒（重放仅存于写侧/迁移器），场景不可达，显式退役非静默")
 	isolateDesktopUserDirs(t)
 	resetPanelHeadsScanForTest(t)
 	// 面板预算放行（夹具远小于 256MB），但把重放上限收窄到夹具之下：

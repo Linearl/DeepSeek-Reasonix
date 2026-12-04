@@ -213,7 +213,7 @@ func (s *Session) SaveSnapshot(path string) error {
 // attempted=false — nothing written, session untouched — when another
 // goroutine holds the save-path mutex, so the caller can degrade to a
 // background save instead of queueing behind a long reader or writer
-// (measured p50 28s / max 69s on large-session loads, DAG research
+// (measured p50 28s / max 69s on large-session loads, schema-2 replay research
 // 2026-10-04). attempted=false always pairs with err=nil; an attempted save
 // reports its failure exactly like SaveSnapshot would.
 func (s *Session) SaveSnapshotIfPathFree(path string) (attempted bool, err error) {
@@ -466,8 +466,8 @@ func (s *Session) saveLocked(path string, mode sessionSaveMode) error {
 
 func (s *Session) saveLockedInner(path string, mode sessionSaveMode) error {
 	baseRevision := int64(0)
-	// Task 357: millisecond segments for the locked section. The dag path
-	// carries its own line (dag state for save); this one accounts for the
+	// Task 357: millisecond segments for the locked section. The retired schema-2 slow lane
+	// carried its own line; this one accounts for the
 	// rest so "where do the seconds go" answers from one grep.
 	phaseStart := time.Now()
 	var authMs, healMs, snapMs, probeMs int64
@@ -561,7 +561,7 @@ func (s *Session) saveLockedInner(path string, mode sessionSaveMode) error {
 		}
 	}
 	probeMs = time.Since(probeStart).Milliseconds()
-	// tl1280: the schema-2 slow lane (dagSaveRoute/saveDAGLocked) is gone. A
+	// tl1280: the schema-2 slow lane (its retired entry points) is gone. A
 	// sealed schema-2 log is refused by probeLogForSave above, so every save
 	// that reaches here writes the flat schema-1 form.
 	digest, contentBytes, err := s.transcriptDigestAndSizeForSave(msgs, version, rewriteVersion)

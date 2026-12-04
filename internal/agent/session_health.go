@@ -10,9 +10,9 @@ import (
 	"reasonix/internal/store"
 )
 
-// 任务 1011：会话健康检查（只读）。tl1280：DAG 写路径慢车道删除后，本文件
-// 收敛为「schema-1 会话的只读体检」——schema-2 DAG 判据（head_lag /
-// watermark_lag / projection_overflow 的 DAG 重放分支）随慢车道一并退役，
+// 任务 1011：会话健康检查（只读）。tl1280：schema-2 写路径慢车道删除后，本文件
+// 收敛为「schema-1 会话的只读体检」——schema-2 判据（head_lag /
+// watermark_lag / projection_overflow 的 schema-2 重放分支）随慢车道一并退役，
 // 剩下的判据仍服务于 self-heal 面板与 control 层的压缩连败提示。
 
 // 会话健康判据代码。前端与修复记录按原样引用，不翻译。
@@ -117,7 +117,7 @@ type HealthInspectOptions struct {
 
 // InspectSessionHealth runs the read-only criteria against one session file.
 // It never writes. tl1280: a schema-1 / bare-.jsonl session is the only shape
-// with criteria anymore — the DAG head/watermark criteria left with the slow
+// with criteria anymore — the schema-2 head/watermark criteria left with the slow
 // lane, so a sealed schema-2 log now reports healthy with no criterion
 // (the migration tool owns its remediation).
 //
@@ -154,7 +154,7 @@ func InspectSessionHealthContext(ctx context.Context, path string, opts HealthIn
 		})
 		return report
 	}
-	if probe.dag {
+	if probe.schema2 {
 		// tl1280: sealed schema-2 logs no longer carry a health criterion —
 		// the migration tool owns their remediation.
 		return report

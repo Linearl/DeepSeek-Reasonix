@@ -9,21 +9,21 @@ how rewind and workspace isolation interact.
 > longer adopt format 2. A session's event log now has one of two forms —
 > **flat** (format 1: position-based records; the writer default since
 > tl-1173 P1 for brand-new, bare-checkpoint, and previously format-1
-> sessions) or a **sealed format-2 leftover** (a DAG log created before the
-> retirement; the read path ignores its DAG structure and serves the flat
-> JSONL beside it). The format-2 description below now applies only to those
+> sessions) or a **sealed format-2 leftover** (a graph-era log created before
+> the retirement; the read path ignores its graph structure and serves the
+> flat JSONL beside it). The format-2 description below now applies only to those
 > sealed leftovers, and the format-1 → format-2 upgrade on save runs only
-> when `REASONIX_SESSION_LOG=v2` re-enables the DAG writer. For
+> when `REASONIX_SESSION_LOG=v2` re-enables the schema-2 writer. For
 > troubleshooting: `reasonix doctor` reports how many sealed format-2 logs
-> sit in the sessions dir (`dag_logs`, shown as the `log format` line),
-> `reasonix dag-sessions` is the whole-library census, and
+> sit in the sessions dir (`schema2_logs`, shown as the `log format` line),
+> `reasonix legacy-sessions` is the whole-library census, and
 > `scripts/tl1227-dag-migrate` is the one-time lossless migration to flat
 > (original bytes kept at `<log>.dagbak-tl1227`).
 
-A conversation lives in an append-only event log, `<id>.events.jsonl`
+A conversation lives in an append-only event replay log, `<id>.events.jsonl`
 (session format 2). Every message entry carries its own id and the id of its
-parent, so the log is a DAG: each path from a leaf back to the root is one
-version of the conversation, called a *head*. A log starts with one head,
+parent, so the log is parent-pointer shaped: each path from a leaf back to the
+root is one version of the conversation, called a *head*. A log starts with one head,
 `main`; forks, rewinds, and concurrent writers add heads of kind `fork`,
 `rewind`, and `concurrent`. The transcript file `<id>.jsonl` is a derived cache
 of the selected head and is never the source of truth.

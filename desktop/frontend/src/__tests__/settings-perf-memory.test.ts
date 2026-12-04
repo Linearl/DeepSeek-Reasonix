@@ -105,7 +105,7 @@ const requiredKeys = [
   "settings.perfHeap.exported",
   "settings.perfHeap.cat.transcript",
   "settings.perfHeap.cat.snapshot",
-  "settings.perfHeap.cat.dag",
+  "settings.perfHeap.cat.sessionGraph",
   "settings.perfHeap.cat.frontendCache",
   "settings.perfHeap.cat.other",
 ];

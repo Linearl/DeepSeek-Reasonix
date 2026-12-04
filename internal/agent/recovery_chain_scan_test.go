@@ -11,12 +11,12 @@ import (
 	"reasonix/internal/store"
 )
 
-// tl1355：DAG 索引删除后链信息内容扫描合成的验收测试。
+// tl1355：图索引删除后链信息内容扫描合成的验收测试。
 //
 // 验收（任务书 1355）：① 面板候选链显示必须修复=真实条数/轮次/预览；
-// ② 无 DAG 也要能合成最长链——链关系改为会话文件内容扫描合成（digest/
-// 前缀覆盖判定），不因删 DAG 丢能力。本文件钉 agent 层四件事：
-//  a) 快照读数方法（PreviewTurns/LastActivityTime）与 DAG 时代 head 记录
+// ② 无图索引也要能合成最长链——链关系改为会话文件内容扫描合成（digest/
+// 前缀覆盖判定），不因删图索引丢能力。本文件钉 agent 层四件事：
+//  a) 快照读数方法（PreviewTurns/LastActivityTime）与 图结构时代 head 记录
 //     同口径（tail-first 预览、用户轮计数、最后活动时间戳）；
 //  b) ScanSessionChainViews 的真实读数与覆盖标注（前缀覆盖 → CoveredBy）；
 //  c) 等长互覆盖只标后者（先者胜，主转录保住容器身份）；

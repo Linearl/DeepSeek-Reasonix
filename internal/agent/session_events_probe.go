@@ -17,7 +17,7 @@ import (
 type sessionEventLogProbe struct {
 	size          int64
 	native        bool // missing/empty, or first record is a supported schema-1 event
-	dag           bool // first record is a schema-2 DAG entry
+	schema2       bool // first record is a schema-2 (graph-era) entry
 	futureSchema  bool // first record declares a newer schema than this build
 	schemaVersion int
 }
@@ -109,9 +109,9 @@ func probeSessionEventLogWithLimits(sessionPath string, limits sessionReplayLimi
 		// tl1430: a head_switch first record is a native log too - the switch
 		// marker is appended by the same writer family and replay owns it.
 		probe.native = true
-	case schemaVersion == sessionDAGSchemaVersion:
-		probe.dag = true
-	case schemaVersion > sessionDAGSchemaVersion:
+	case schemaVersion == sessionEventLogSchemaVersion:
+		probe.schema2 = true
+	case schemaVersion > sessionEventLogSchemaVersion:
 		// A newer writer owns this log; ignoring or truncating it would
 		// silently discard that writer's transcript.
 		probe.futureSchema = true

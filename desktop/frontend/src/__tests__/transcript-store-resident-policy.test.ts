@@ -192,7 +192,7 @@ async function threeLiveTabs(store: TranscriptStore): Promise<void> {
     "the switch renders inside the context-governance detail (cache-tuning block)",
   );
   // LRU capacity field (task 347 half 2, task 196fix2 contract).
-  ok(panel.includes("app.SetDagGraphCacheCapacity(v)"), "capacity field writes through the 196fix2 setter");
+  ok(panel.includes("app.SetSessionGraphCacheCapacity(v)"), "capacity field writes through the 196fix2 setter");
   ok(panel.includes('t("settings.cacheTuning.dagCache")'), "capacity field carries its own label");
   const keys = ["settings.activeTabResident", "settings.activeTabResidentHint", "settings.activeTabResident.on", "settings.activeTabResident.off"];
   for (const key of keys) {

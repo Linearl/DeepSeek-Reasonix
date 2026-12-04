@@ -9,7 +9,7 @@ needs an independent workspace.
 ## Session versions
 
 A format-2 session log holds every version of one conversation as a head of
-its append-only DAG (see [`SESSION_OWNERSHIP.md`](SESSION_OWNERSHIP.md)).
+its append-only parent-pointer event log (see [`SESSION_OWNERSHIP.md`](SESSION_OWNERSHIP.md)).
 Heads have kinds:
 
 - `main` is the line the log started with.

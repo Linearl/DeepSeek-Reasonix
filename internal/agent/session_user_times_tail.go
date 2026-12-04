@@ -20,7 +20,7 @@ import (
 // what the page does not need.
 //
 // Task 123: before this reader existed, the overlay called
-// LoadSessionUserMessages, which replays the whole DAG (probe: 4.0 s for a
+// LoadSessionUserMessages, which replays the whole event log (probe: 4.0 s for a
 // 36.9 MiB transcript / 146 MiB event log) to recover the same handful of
 // timestamps.
 const SessionUserTimesTailBudgetBytes int64 = 8 << 20
@@ -36,7 +36,7 @@ const sessionUserTimesTailLineLimit = 4 << 20
 // LoadSessionUserTimesTail maps message ids to their persisted created-at
 // milliseconds by reading only the tail of the session's event log.
 //
-// The full reader (LoadSessionUserMessages) replays the entire DAG, which costs
+// The full reader (LoadSessionUserMessages) replays the entire event log, which costs
 // seconds on a large session, while the display overlay only needs the times of
 // the messages in the newest page. Matching by id rather than by ordinal keeps
 // the result meaningful even when the scanned span contains rewinds or forks: a
@@ -165,7 +165,7 @@ func recordSessionUserTimesTailLine(line []byte, times map[string]int64) {
 		return
 	}
 	switch entry.Type {
-	case sessionDAGTypeMessage:
+	case sessionEventLogTypeMessage:
 		// decodeOne accepts exactly one message per entry; anything else is
 		// dropped from the transcript, so it must not contribute a time here.
 		if entry.ID == "" || len(entry.Msgs) != 1 {
@@ -175,7 +175,7 @@ func recordSessionUserTimesTailLine(line []byte, times map[string]int64) {
 			return
 		}
 		recordTailTime(times, entry.ID, entry.Msgs[0].CreatedAt)
-	case sessionDAGTypePatch:
+	case sessionEventLogTypePatch:
 		// A patch replaces the message body; when it carries a time it is the
 		// authoritative one. Patches that only rewrite content leave the entry
 		// below untouched.

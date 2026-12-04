@@ -67,8 +67,8 @@ func (s *Session) refreshPendingCheckpointProjection(path string, msgs []provide
 // instead would push every defensive switch/close snapshot on a large session
 // through that full path just to republish a derived index.
 //
-// It reports whether the no-op may stand. A schema-2 (DAG) log also derives its
-// head index and meta mirror from the DAG save context, so that case declines
+// It reports whether the no-op may stand. A schema-2 log also derives its
+// head index and meta mirror from the event log save context, so that case declines
 // and lets the full path publish what it owns. A failed derived write declines
 // too: projectionPending stays set so a later save retries, matching the full
 // save path, because a derived file must never invalidate the transcript
@@ -96,7 +96,7 @@ func (s *Session) flushDeferredDerivedFiles(path string) bool {
 		}
 		return true
 	}
-	// tl1280: the schema-2 slow lane is gone; a sealed DAG log is refused by
+	// tl1280: the schema-2 slow lane is gone; a sealed schema-2 log is refused by
 	// probeLogForSave, so only the flat schema-1 path may flush here.
 	if _, err := probeLogForSave(path); err != nil {
 		return false

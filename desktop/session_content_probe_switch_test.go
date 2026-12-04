@@ -29,7 +29,7 @@ func probeSwitchWriteSession(t *testing.T, path string, roles ...provider.Role) 
 }
 
 func TestSessionFileHasConversationContentBounded(t *testing.T) {
-	t.Run("dag route with user message", func(t *testing.T) {
+	t.Run("schema-2 route with user message", func(t *testing.T) {
 		t.Setenv(agent.SessionLogSchemaEnv, "v2")
 		path := filepath.Join(t.TempDir(), "s.jsonl")
 		probeSwitchWriteSession(t, path, provider.RoleSystem, provider.RoleUser)
@@ -37,7 +37,7 @@ func TestSessionFileHasConversationContentBounded(t *testing.T) {
 			t.Fatal("user message must read as content")
 		}
 	})
-	t.Run("dag route system only", func(t *testing.T) {
+	t.Run("schema-2 route system only", func(t *testing.T) {
 		t.Setenv(agent.SessionLogSchemaEnv, "v2")
 		path := filepath.Join(t.TempDir(), "s.jsonl")
 		probeSwitchWriteSession(t, path, provider.RoleSystem)

@@ -270,8 +270,8 @@ func TestHomeIsolationWarningDetectsMismatch(t *testing.T) {
 }
 
 // tl1173s2 落点②：doctor 报告标注会话日志形态——每个会话的 events 侧车要么是
-// 扁平 schema-1（现役默认），要么是 schema-2 DAG 封存残留（tl1227 读退役后读
-// 路径只服务扁平 JSONL）。报告只给聚合计数（dag_logs），不带任何路径。
+// 扁平 schema-1（现役默认），要么是 schema-2 封存残留（tl1227 读退役后读
+// 路径只服务扁平 JSONL）。报告只给聚合计数（schema2_logs），不带任何路径。
 func TestCollectSessionsReportsLogFormatDAGLeftovers(t *testing.T) {
 	dir := t.TempDir()
 	writeLog := func(name, head string) {
@@ -282,25 +282,25 @@ func TestCollectSessionsReportsLogFormatDAGLeftovers(t *testing.T) {
 		}
 	}
 	writeLog("flat-one.events.jsonl", `{"schema_version":1,"type":"replace","at":"2026-01-01T00:00:00Z","message_index":0,"messages":[]}`)
-	writeLog("sealed-dag.events.jsonl", `{"schema_version":2,"type":"dag_append","at":"2026-01-01T00:00:00Z"}`)
+	writeLog("sealed-schema2.events.jsonl", `{"schema_version":2,"type":"dag_append","at":"2026-01-01T00:00:00Z"}`)
 	writeLog("flat-two.events.jsonl", `{"schema_version":1,"type":"append","at":"2026-01-01T00:00:00Z","message_index":0,"messages":[]}`)
 
 	report := collectSessions(dir, []string{dir})
-	if report.DAGLogs != 1 {
-		t.Fatalf("DAGLogs = %d, want 1 (one sealed schema-2 leftover among flat logs)", report.DAGLogs)
+	if report.Schema2Logs != 1 {
+		t.Fatalf("Schema2Logs = %d, want 1 (one sealed schema-2 leftover among flat logs)", report.Schema2Logs)
 	}
 	raw, err := json.Marshal(report)
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, secret := range []string{"flat-one", "sealed-dag", "flat-two", dir} {
+	for _, secret := range []string{"flat-one", "sealed-schema2", "flat-two", dir} {
 		if strings.Contains(string(raw), secret) {
 			t.Fatalf("log-format marker leaked a machine-local name %q: %s", secret, raw)
 		}
 	}
 
-	text := RenderText(Report{Sessions: SessionsReport{DAGLogs: report.DAGLogs}})
-	if !strings.Contains(text, "log format   dag:1") {
+	text := RenderText(Report{Sessions: SessionsReport{Schema2Logs: report.Schema2Logs}})
+	if !strings.Contains(text, "log format   schema2:1") {
 		t.Fatalf("text report missing the log format line:\n%s", text)
 	}
 	if !strings.Contains(text, "flat JSONL") {
@@ -308,8 +308,8 @@ func TestCollectSessionsReportsLogFormatDAGLeftovers(t *testing.T) {
 	}
 
 	allFlat := RenderText(Report{Sessions: SessionsReport{}})
-	if !strings.Contains(allFlat, "log format   dag:0") {
-		t.Fatalf("all-flat dir should read dag:0:\n%s", allFlat)
+	if !strings.Contains(allFlat, "log format   schema2:0") {
+		t.Fatalf("all-flat dir should read schema2:0:\n%s", allFlat)
 	}
 }
 

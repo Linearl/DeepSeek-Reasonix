@@ -27,8 +27,14 @@ var deprecatedConfigKeys = map[string]string{
 	"agent.soft_compact_ratio":     "retired multi-threshold compaction key; agent.compact_ratio is the single knob",
 	"agent.tool_result_snip_ratio": "retired multi-threshold compaction key; agent.compact_ratio is the single knob",
 	"agent.compact_force_ratio":    "retired multi-threshold compaction key; agent.compact_ratio is the single knob",
-	"agent.cold_resume_prune":      "retired key; stale tool results are no longer elided through a config switch",
-	"agent.context_editing":        "retired key; native tool clearing is no longer an auto path",
+	// tl1995（20261204）：会话回放缓存三键随 dag 命名清理改名 dag_graph_cache_*
+	// → session_graph_cache_*（语义不变）；旧键按退役键惯例承接：加载不阻断、
+	// 值回落默认，应用下一次保存配置即写出新键。
+	"agent.dag_graph_cache_capacity":     "renamed key (tl1995): use agent.session_graph_cache_capacity (same semantics, same range)",
+	"agent.dag_graph_cache_max_mb":       "renamed key (tl1995): use agent.session_graph_cache_max_mb (same semantics, same default)",
+	"agent.dag_graph_cache_entry_max_mb": "renamed key (tl1995): use agent.session_graph_cache_entry_max_mb (same semantics, clamped to the total cap)",
+	"agent.cold_resume_prune":            "retired key; stale tool results are no longer elided through a config switch",
+	"agent.context_editing":              "retired key; native tool clearing is no longer an auto path",
 	// tl1487 四组：OpenCode Go 用量「不提供开关、始终打开」——用量查询不再
 	// 有门，本键退役（agent 段 task-163 键）。
 	"agent.experimental_opencode_go_usage": "retired key (tl1487): the OpenCode Go usage query is now always on — the switch was removed",

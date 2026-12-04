@@ -1,7 +1,7 @@
 package main
 
-// tl1227: DAG 读兼容退役第二阶段——存量 schema-2 events 会话日志一次性迁移为
-// schema-1 平坦日志。迁移本体在 internal/agent.MigrateSessionDAGLog（tools 侧
+// tl1227: schema-2 读兼容退役第二阶段——存量 schema-2 events 会话日志一次性迁移为
+// schema-1 平坦日志。迁移本体在 internal/agent.MigrateSessionEventLog（tools 侧
 // scripts/tl1227-dag-migrate 是同一函数的薄壳），本文件只负责：
 //   1. 扫描全库，把"待迁移"与"为什么不能迁"分门别类地报给设置面板；
 //   2. 逐会话执行迁移，逐条把进度推给前端（EventsEmit），单会话失败不中断整批。
@@ -28,15 +28,15 @@ import (
 	"reasonix/internal/store"
 )
 
-// dagMigrationEventsSuffix 与读取端 probe 的后缀口径一致（main/guardian/
+// eventLogMigrationEventsSuffix 与读取端 probe 的后缀口径一致（main/guardian/
 // repairlog 三种 sidecar 都以它结尾）。
-const dagMigrationEventsSuffix = store.SessionEventLogSuffix
+const eventLogMigrationEventsSuffix = store.SessionEventLogSuffix
 
-// dagMigrationProgressEvent 前端订阅的进度事件名。
-const dagMigrationProgressEvent = "dag-migration:progress"
+// eventLogMigrationProgressEvent 前端订阅的进度事件名。
+const eventLogMigrationProgressEvent = "eventlog-migration:progress"
 
-// dagMigrationSessionView 是单个会话在面板上的读数。
-type dagMigrationSessionView struct {
+// eventLogMigrationSessionView 是单个会话在面板上的读数。
+type eventLogMigrationSessionView struct {
 	SessionPath string `json:"sessionPath"`
 	Label       string `json:"label"`
 	LogBytes    int64  `json:"logBytes"`
@@ -48,10 +48,10 @@ type dagMigrationSessionView struct {
 	Active bool `json:"active,omitempty"`
 }
 
-// dagMigrationScanView 是一次全库扫描的结果（只读，不落盘）。
-type dagMigrationScanView struct {
-	Sessions []dagMigrationSessionView `json:"sessions"`
-	Scanned  int                       `json:"scanned"`
+// eventLogMigrationScanView 是一次全库扫描的结果（只读，不落盘）。
+type eventLogMigrationScanView struct {
+	Sessions []eventLogMigrationSessionView `json:"sessions"`
+	Scanned  int                            `json:"scanned"`
 	// Backups 是被排除的自愈快照树数量（*.pre-repair-*，永不作为会话加载，
 	// 是修复的回滚凭据，改写它等于动唯一值得保留的副本）。
 	Backups   int    `json:"backups"`
@@ -59,28 +59,28 @@ type dagMigrationScanView struct {
 	Error     string `json:"error,omitempty"`
 }
 
-// dagMigrationRunView 是一次 apply 的结果。
-type dagMigrationRunView struct {
-	Sessions  []dagMigrationSessionView `json:"sessions"`
-	Migrated  int                       `json:"migrated"`
-	Active    int                       `json:"active"`
-	Skipped   int                       `json:"skipped"`
-	Failed    int                       `json:"failed"`
-	ElapsedMs int64                     `json:"elapsedMs"`
+// eventLogMigrationRunView 是一次 apply 的结果。
+type eventLogMigrationRunView struct {
+	Sessions  []eventLogMigrationSessionView `json:"sessions"`
+	Migrated  int                            `json:"migrated"`
+	Active    int                            `json:"active"`
+	Skipped   int                            `json:"skipped"`
+	Failed    int                            `json:"failed"`
+	ElapsedMs int64                          `json:"elapsedMs"`
 }
 
-// dagMigrationRunning 阻止并发点击：两个并行的写批次没有意义且会互相竞争。
-var dagMigrationRunning atomic.Bool
+// eventLogMigrationRunning 阻止并发点击：两个并行的写批次没有意义且会互相竞争。
+var eventLogMigrationRunning atomic.Bool
 
-// ScanDagMigration 扫描全库并返回待迁移清单（check 模式，绝不写盘）。
+// ScanEventLogMigration 扫描全库并返回待迁移清单（check 模式，绝不写盘）。
 // tl1573-r2（缺陷①）：Sessions 必须初始化为空切片——Go 的 nil slice 经 Wails
 // 序列化成 JSON `null`，前端 `scan.sessions.filter` 直接崩（全库已迁移=零命中
 // 时必现，用户实测「扫描后页面加载失败」的根因）。
-func (a *App) ScanDagMigration() dagMigrationScanView {
+func (a *App) ScanEventLogMigration() eventLogMigrationScanView {
 	started := time.Now()
-	root := dagMigrationProjectsRoot()
-	targets, backups, warnings, err := dagMigrationCollect(root)
-	view := dagMigrationScanView{Backups: len(backups), Sessions: []dagMigrationSessionView{}}
+	root := eventLogMigrationProjectsRoot()
+	targets, backups, warnings, err := eventLogMigrationCollect(root)
+	view := eventLogMigrationScanView{Backups: len(backups), Sessions: []eventLogMigrationSessionView{}}
 	for _, w := range warnings {
 		if view.Error == "" {
 			view.Error = w
@@ -91,21 +91,21 @@ func (a *App) ScanDagMigration() dagMigrationScanView {
 		view.ElapsedMs = time.Since(started).Milliseconds()
 		return view
 	}
-	active := a.dagMigrationActiveSessions()
+	active := a.eventLogMigrationActiveSessions()
 	ctx := context.Background()
 	for _, sessionPath := range targets {
 		view.Scanned++
-		report, migErr := dagMigrationRunOne(ctx, sessionPath, agent.SessionDAGMigrationCheck)
+		report, migErr := eventLogMigrationRunOne(ctx, sessionPath, agent.SessionEventLogMigrationCheck)
 		if migErr != nil {
-			view.Sessions = append(view.Sessions, dagMigrationSessionView{
+			view.Sessions = append(view.Sessions, eventLogMigrationSessionView{
 				SessionPath: sessionPath,
-				Label:       dagMigrationLabel(sessionPath),
+				Label:       eventLogMigrationLabel(sessionPath),
 				Status:      "failed",
-				Detail:      dagMigrationFirstLine(migErr.Error()),
+				Detail:      eventLogMigrationFirstLine(migErr.Error()),
 			})
 			continue
 		}
-		if report == nil || report.Status != agent.SessionDAGChecked {
+		if report == nil || report.Status != agent.SessionEventLogChecked {
 			// 非 schema-2（已平坦 / 损坏 / 他方租约持有）：不是本卡的工作面。
 			continue
 		}
@@ -114,9 +114,9 @@ func (a *App) ScanDagMigration() dagMigrationScanView {
 		if isActive {
 			status = "active"
 		}
-		view.Sessions = append(view.Sessions, dagMigrationSessionView{
+		view.Sessions = append(view.Sessions, eventLogMigrationSessionView{
 			SessionPath: sessionPath,
-			Label:       dagMigrationLabel(sessionPath),
+			Label:       eventLogMigrationLabel(sessionPath),
 			LogBytes:    report.LogBytesBefore,
 			Messages:    report.MessageCount,
 			Status:      status,
@@ -127,94 +127,94 @@ func (a *App) ScanDagMigration() dagMigrationScanView {
 	return view
 }
 
-// RunDagMigration 迁移所有可迁移的 schema-2 会话，逐条推送进度。
-func (a *App) RunDagMigration() (dagMigrationRunView, error) {
-	if !dagMigrationRunning.CompareAndSwap(false, true) {
-		return dagMigrationRunView{}, fmt.Errorf("dag migration already running")
+// RunEventLogMigration 迁移所有可迁移的 schema-2 会话，逐条推送进度。
+func (a *App) RunEventLogMigration() (eventLogMigrationRunView, error) {
+	if !eventLogMigrationRunning.CompareAndSwap(false, true) {
+		return eventLogMigrationRunView{}, fmt.Errorf("event log migration already running")
 	}
-	defer dagMigrationRunning.Store(false)
+	defer eventLogMigrationRunning.Store(false)
 
 	started := time.Now()
-	// tl1573-r2（缺陷①）：同 ScanDagMigration——Sessions 空切片初始化，nil 会
+	// tl1573-r2（缺陷①）：同 ScanEventLogMigration——Sessions 空切片初始化，nil 会
 	// 序列化成 JSON `null` 崩掉前端 done 态的 failed 清单渲染。
-	view := dagMigrationRunView{Sessions: []dagMigrationSessionView{}}
-	root := dagMigrationProjectsRoot()
-	targets, _, _, err := dagMigrationCollect(root)
+	view := eventLogMigrationRunView{Sessions: []eventLogMigrationSessionView{}}
+	root := eventLogMigrationProjectsRoot()
+	targets, _, _, err := eventLogMigrationCollect(root)
 	if err != nil {
 		return view, err
 	}
 	ctx := context.Background()
 
 	for i, sessionPath := range targets {
-		label := dagMigrationLabel(sessionPath)
+		label := eventLogMigrationLabel(sessionPath)
 		// 本进程持有的会话不能迁（内存态与磁盘会不一致）。这里**每轮现取**
 		// 而不在循环外用一份快照：整批可能跑几十秒（4 个会话 380MB），期间
 		// 用户开关会话都会改变活跃面，陈旧快照会漏判→误迁正在写的会话。
-		if _, isActive := a.dagMigrationActiveSessions()[sessionPath]; isActive {
+		if _, isActive := a.eventLogMigrationActiveSessions()[sessionPath]; isActive {
 			view.Active++
-			view.Sessions = append(view.Sessions, dagMigrationSessionView{
+			view.Sessions = append(view.Sessions, eventLogMigrationSessionView{
 				SessionPath: sessionPath, Label: label, Status: "active", Active: true,
 				Detail: "open in this app; close the session and run again",
 			})
-			a.emitDagMigrationProgress(i, len(targets), label, "active", 0)
+			a.emitEventLogMigrationProgress(i, len(targets), label, "active", 0)
 			continue
 		}
-		report, migErr := dagMigrationRunOne(ctx, sessionPath, agent.SessionDAGMigrationApply)
+		report, migErr := eventLogMigrationRunOne(ctx, sessionPath, agent.SessionEventLogMigrationApply)
 		if migErr != nil {
 			view.Failed++
 			// Post-apply 校验失败时备份仍然存在，所以"失败"不等于"数据丢了"。
-			view.Sessions = append(view.Sessions, dagMigrationSessionView{
+			view.Sessions = append(view.Sessions, eventLogMigrationSessionView{
 				SessionPath: sessionPath, Label: label, Status: "failed",
-				Detail: dagMigrationFirstLine(migErr.Error()),
+				Detail: eventLogMigrationFirstLine(migErr.Error()),
 			})
-			a.emitDagMigrationProgress(i, len(targets), label, "failed", 0)
+			a.emitEventLogMigrationProgress(i, len(targets), label, "failed", 0)
 			continue
 		}
 		if report == nil {
 			view.Failed++
-			view.Sessions = append(view.Sessions, dagMigrationSessionView{
+			view.Sessions = append(view.Sessions, eventLogMigrationSessionView{
 				SessionPath: sessionPath, Label: label, Status: "failed",
 				Detail: "no report returned",
 			})
-			a.emitDagMigrationProgress(i, len(targets), label, "failed", 0)
+			a.emitEventLogMigrationProgress(i, len(targets), label, "failed", 0)
 			continue
 		}
 		switch report.Status {
-		case agent.SessionDAGMigrated:
+		case agent.SessionEventLogMigrated:
 			view.Migrated++
-			view.Sessions = append(view.Sessions, dagMigrationSessionView{
+			view.Sessions = append(view.Sessions, eventLogMigrationSessionView{
 				SessionPath: sessionPath, Label: label, Status: "migrated",
 				LogBytes: report.LogBytesBefore, Messages: report.MessageCount,
 			})
-			a.emitDagMigrationProgress(i, len(targets), label, "migrated", report.LogBytesBefore)
-		case agent.SessionDAGSkipNotDAG:
+			a.emitEventLogMigrationProgress(i, len(targets), label, "migrated", report.LogBytesBefore)
+		case agent.SessionEventLogSkipNotSchema2:
 			// 已平坦：不计入任何计数（这是迁移完成后重跑的常态）。
-		case agent.SessionDAGSkipLease:
+		case agent.SessionEventLogSkipLease:
 			view.Skipped++
-			view.Sessions = append(view.Sessions, dagMigrationSessionView{
+			view.Sessions = append(view.Sessions, eventLogMigrationSessionView{
 				SessionPath: sessionPath, Label: label, Status: "skipped",
 				Detail: "another runtime holds the lease",
 			})
-			a.emitDagMigrationProgress(i, len(targets), label, "skipped", 0)
+			a.emitEventLogMigrationProgress(i, len(targets), label, "skipped", 0)
 		default:
 			view.Skipped++
-			view.Sessions = append(view.Sessions, dagMigrationSessionView{
+			view.Sessions = append(view.Sessions, eventLogMigrationSessionView{
 				SessionPath: sessionPath, Label: label, Status: "skipped",
 				Detail: string(report.Status),
 			})
-			a.emitDagMigrationProgress(i, len(targets), label, "skipped", 0)
+			a.emitEventLogMigrationProgress(i, len(targets), label, "skipped", 0)
 		}
 	}
 	view.ElapsedMs = time.Since(started).Milliseconds()
 	return view, nil
 }
 
-// emitDagMigrationProgress 把一条进度推给前端；ctx 缺失（离屏/测试）时静默跳过。
-func (a *App) emitDagMigrationProgress(index, total int, label, status string, bytes int64) {
+// emitEventLogMigrationProgress 把一条进度推给前端；ctx 缺失（离屏/测试）时静默跳过。
+func (a *App) emitEventLogMigrationProgress(index, total int, label, status string, bytes int64) {
 	if a == nil || a.ctx == nil {
 		return
 	}
-	runtimeEventsEmitFallback(a.ctx, dagMigrationProgressEvent, map[string]any{
+	runtimeEventsEmitFallback(a.ctx, eventLogMigrationProgressEvent, map[string]any{
 		"index":   index + 1,
 		"total":   total,
 		"label":   label,
@@ -224,9 +224,9 @@ func (a *App) emitDagMigrationProgress(index, total int, label, status string, b
 	})
 }
 
-// dagMigrationRunOne 隔离单会话：共享 API 很小心，但畸形日志仍可能在某层
+// eventLogMigrationRunOne 隔离单会话：共享 API 很小心，但畸形日志仍可能在某层
 // panic，一个坏会话不该带走整批。
-func dagMigrationRunOne(ctx context.Context, sessionPath string, mode agent.SessionDAGMigrationMode) (report *agent.SessionDAGMigrationReport, err error) {
+func eventLogMigrationRunOne(ctx context.Context, sessionPath string, mode agent.SessionEventLogMigrationMode) (report *agent.SessionEventLogMigrationReport, err error) {
 	defer func() {
 		if r := recover(); r != nil {
 			buf := make([]byte, 8192)
@@ -234,13 +234,13 @@ func dagMigrationRunOne(ctx context.Context, sessionPath string, mode agent.Sess
 			err = fmt.Errorf("panic: %v\n%s", r, strings.TrimSpace(string(buf[:n])))
 		}
 	}()
-	return agent.MigrateSessionDAGLog(ctx, sessionPath, mode)
+	return agent.MigrateSessionEventLog(ctx, sessionPath, mode)
 }
 
-// dagMigrationActiveSessions 返回本进程当前占用的会话路径集合（含 detached
+// eventLogMigrationActiveSessions 返回本进程当前占用的会话路径集合（含 detached
 // runtime）。openSessionPaths 按目录过滤，这里需要跨 project 的全集，所以直接
 // 读 tab 的 currentSessionPath。
-func (a *App) dagMigrationActiveSessions() map[string]struct{} {
+func (a *App) eventLogMigrationActiveSessions() map[string]struct{} {
 	out := map[string]struct{}{}
 	if a == nil {
 		return out
@@ -262,12 +262,12 @@ func (a *App) dagMigrationActiveSessions() map[string]struct{} {
 	return out
 }
 
-func dagMigrationProjectsRoot() string {
+func eventLogMigrationProjectsRoot() string {
 	return filepath.Join(config.MemoryUserDir(), "projects")
 }
 
-// dagMigrationCollect 递归收集所有 *.events.jsonl，并把自愈快照树单独分出来。
-func dagMigrationCollect(root string) (targets, backups, warnings []string, err error) {
+// eventLogMigrationCollect 递归收集所有 *.events.jsonl，并把自愈快照树单独分出来。
+func eventLogMigrationCollect(root string) (targets, backups, warnings []string, err error) {
 	if _, statErr := os.Stat(root); statErr != nil {
 		return nil, nil, nil, statErr
 	}
@@ -279,21 +279,21 @@ func dagMigrationCollect(root string) (targets, backups, warnings []string, err 
 			}
 			return nil
 		}
-		if d.IsDir() || !strings.HasSuffix(path, dagMigrationEventsSuffix) {
+		if d.IsDir() || !strings.HasSuffix(path, eventLogMigrationEventsSuffix) {
 			return nil
 		}
-		if dagMigrationIsSnapshot(path) {
+		if eventLogMigrationIsSnapshot(path) {
 			backups = append(backups, path)
 			return nil
 		}
-		targets = append(targets, strings.TrimSuffix(path, dagMigrationEventsSuffix)+".jsonl")
+		targets = append(targets, strings.TrimSuffix(path, eventLogMigrationEventsSuffix)+".jsonl")
 		return nil
 	})
 	return targets, backups, warnings, walkErr
 }
 
-// dagMigrationIsSnapshot 识别 "<session>.pre-repair-<stamp>" 自愈快照树。
-func dagMigrationIsSnapshot(path string) bool {
+// eventLogMigrationIsSnapshot 识别 "<session>.pre-repair-<stamp>" 自愈快照树。
+func eventLogMigrationIsSnapshot(path string) bool {
 	for _, seg := range strings.Split(path, string(filepath.Separator)) {
 		if strings.Contains(seg, ".pre-repair-") {
 			return true
@@ -302,7 +302,7 @@ func dagMigrationIsSnapshot(path string) bool {
 	return false
 }
 
-func dagMigrationLabel(sessionPath string) string {
+func eventLogMigrationLabel(sessionPath string) string {
 	base := strings.TrimSuffix(filepath.Base(sessionPath), ".jsonl")
 	if len(base) > 32 {
 		base = base[:32] + "~"
@@ -310,7 +310,7 @@ func dagMigrationLabel(sessionPath string) string {
 	return base
 }
 
-func dagMigrationFirstLine(s string) string {
+func eventLogMigrationFirstLine(s string) string {
 	if i := strings.IndexByte(s, '\n'); i >= 0 {
 		return s[:i]
 	}
@@ -328,32 +328,32 @@ func dagMigrationFirstLine(s string) string {
 // plan 时刻的列表（两次点击之间磁盘可能变化），确认弹层展示的将删清单与
 // 体量来自 plan，执行时以 run 现算为准。
 
-// dagMigrationBackupView 是一个 .dagbak-tl1227 备份文件的读数。
-type dagMigrationBackupView struct {
+// eventLogMigrationBackupView 是一个 .dagbak-tl1227 备份文件的读数。
+type eventLogMigrationBackupView struct {
 	Path       string `json:"path"`
 	Bytes      int64  `json:"bytes"`
 	ModifiedAt int64  `json:"modifiedAt"` // unix millis
 }
 
-// dagBackupCleanupPlanView 是「清理迁移备份」的扫描结果（只读，不删任何字节）。
-type dagBackupCleanupPlanView struct {
+// eventLogBackupCleanupPlanView 是「清理迁移备份」的扫描结果（只读，不删任何字节）。
+type eventLogBackupCleanupPlanView struct {
 	// Backups 是全部备份按时间从新到旧的列表（确认弹层逐行展示）。
-	Backups []dagMigrationBackupView `json:"backups"`
+	Backups []eventLogMigrationBackupView `json:"backups"`
 	// Deletable 是除最近一份外的全部（=执行时将删除的清单）。
-	Deletable   []dagMigrationBackupView `json:"deletable"`
-	KeepPath    string                   `json:"keepPath,omitempty"`
-	KeepBytes   int64                    `json:"keepBytes,omitempty"`
-	DeleteBytes int64                    `json:"deleteBytes"`
+	Deletable   []eventLogMigrationBackupView `json:"deletable"`
+	KeepPath    string                        `json:"keepPath,omitempty"`
+	KeepBytes   int64                         `json:"keepBytes,omitempty"`
+	DeleteBytes int64                         `json:"deleteBytes"`
 	// RemainingMigrations 是仍未迁移的会话数（待迁移 + 本进程使用中）；
 	// >0 时清理被拒绝，前端展示原因。
 	RemainingMigrations int    `json:"remainingMigrations"`
 	Error               string `json:"error,omitempty"`
 }
 
-// dagBackupCleanupRunRow 是执行结果里的一份备份的逐行结局（tl1573-r2 缺陷③：
+// eventLogBackupCleanupRunRow 是执行结果里的一份备份的逐行结局（tl1573-r2 缺陷③：
 // 结果弹面板表格的行数据——标题/时间/体积/状态四列的真相源，执行时现算，
 // 与 plan 时刻无关）。
-type dagBackupCleanupRunRow struct {
+type eventLogBackupCleanupRunRow struct {
 	Path       string `json:"path"`
 	Bytes      int64  `json:"bytes"`
 	ModifiedAt int64  `json:"modifiedAt"` // unix millis
@@ -363,8 +363,8 @@ type dagBackupCleanupRunRow struct {
 	Detail string `json:"detail,omitempty"`
 }
 
-// dagBackupCleanupRunView 是一次执行的结果。
-type dagBackupCleanupRunView struct {
+// eventLogBackupCleanupRunView 是一次执行的结果。
+type eventLogBackupCleanupRunView struct {
 	Deleted      int      `json:"deleted"`
 	DeletedBytes int64    `json:"deletedBytes"`
 	Failed       int      `json:"failed"`
@@ -372,15 +372,15 @@ type dagBackupCleanupRunView struct {
 	Details      []string `json:"details,omitempty"`
 	// Rows 是逐行结局（保留份在最前，其余按删除顺序=时间从新到旧）。
 	// tl1573-r2：空切片初始化——nil 经 Wails 序列化成 JSON `null`（缺陷①同族）。
-	Rows []dagBackupCleanupRunRow `json:"rows"`
+	Rows []eventLogBackupCleanupRunRow `json:"rows"`
 }
 
-// dagBackupCleanupScan 收集全部 .dagbak-tl1227（含自愈快照树内的——它们同属
+// eventLogBackupCleanupScan 收集全部 .dagbak-tl1227（含自愈快照树内的——它们同属
 // 迁移备份、同占体量），按修改时间从新到旧排序。
 // tl1573-r2（缺陷①）：out 空切片初始化——零备份时 nil 会以 JSON `null` 覆盖
 // plan view 的空切片初始化（`view.Backups = backups` 直接赋值）。
-func dagBackupCleanupScan(root string) ([]dagMigrationBackupView, error) {
-	out := []dagMigrationBackupView{}
+func eventLogBackupCleanupScan(root string) ([]eventLogMigrationBackupView, error) {
+	out := []eventLogMigrationBackupView{}
 	if _, statErr := os.Stat(root); statErr != nil {
 		return nil, statErr
 	}
@@ -391,14 +391,14 @@ func dagBackupCleanupScan(root string) ([]dagMigrationBackupView, error) {
 			}
 			return nil
 		}
-		if d.IsDir() || !strings.HasSuffix(path, agent.SessionDAGMigrationBackupSuffix) {
+		if d.IsDir() || !strings.HasSuffix(path, agent.SessionEventLogMigrationBackupSuffix) {
 			return nil
 		}
 		info, err := d.Info()
 		if err != nil {
 			return nil // 消失中的文件不算失败
 		}
-		out = append(out, dagMigrationBackupView{
+		out = append(out, eventLogMigrationBackupView{
 			Path:       path,
 			Bytes:      info.Size(),
 			ModifiedAt: info.ModTime().UnixMilli(),
@@ -417,11 +417,11 @@ func dagBackupCleanupScan(root string) ([]dagMigrationBackupView, error) {
 	return out, nil
 }
 
-// dagBackupRemainingMigrations 复用迁移扫描统计「还剩几个会话没迁完」：
+// eventLogBackupRemainingMigrations 复用迁移扫描统计「还剩几个会话没迁完」：
 // 待迁移（pending）+ 本进程使用中（active）都算——它们迁完之前 check 不算
 // 归零，备份都还有用武之地。
-func (a *App) dagBackupRemainingMigrations() int {
-	scan := a.ScanDagMigration()
+func (a *App) eventLogBackupRemainingMigrations() int {
+	scan := a.ScanEventLogMigration()
 	remaining := 0
 	for _, session := range scan.Sessions {
 		if session.Status == "pending" || session.Status == "active" {
@@ -431,12 +431,12 @@ func (a *App) dagBackupRemainingMigrations() int {
 	return remaining
 }
 
-// PlanDagBackupCleanup 是清理前的只读扫描：备份清单、将删清单与体量、
+// PlanEventLogBackupCleanup 是清理前的只读扫描：备份清单、将删清单与体量、
 // 保留哪一份，以及迁移是否已归零。
-func (a *App) PlanDagBackupCleanup() dagBackupCleanupPlanView {
-	view := dagBackupCleanupPlanView{Backups: []dagMigrationBackupView{}, Deletable: []dagMigrationBackupView{}}
-	root := dagMigrationProjectsRoot()
-	backups, err := dagBackupCleanupScan(root)
+func (a *App) PlanEventLogBackupCleanup() eventLogBackupCleanupPlanView {
+	view := eventLogBackupCleanupPlanView{Backups: []eventLogMigrationBackupView{}, Deletable: []eventLogMigrationBackupView{}}
+	root := eventLogMigrationProjectsRoot()
+	backups, err := eventLogBackupCleanupScan(root)
 	if err != nil {
 		view.Error = err.Error()
 		return view
@@ -450,30 +450,30 @@ func (a *App) PlanDagBackupCleanup() dagBackupCleanupPlanView {
 		view.Deletable = append(view.Deletable, backup)
 		view.DeleteBytes += backup.Bytes
 	}
-	view.RemainingMigrations = a.dagBackupRemainingMigrations()
+	view.RemainingMigrations = a.eventLogBackupRemainingMigrations()
 	return view
 }
 
-// RunDagBackupCleanup 执行清理：现算清单（不信任 plan 时刻的列表）、复检
+// RunEventLogBackupCleanup 执行清理：现算清单（不信任 plan 时刻的列表）、复检
 // 迁移归零、与迁移互斥，然后从新到旧删除除最近一份外的全部备份。
-func (a *App) RunDagBackupCleanup() (dagBackupCleanupRunView, error) {
-	if !dagMigrationRunning.CompareAndSwap(false, true) {
-		return dagBackupCleanupRunView{}, fmt.Errorf("dag migration already running")
+func (a *App) RunEventLogBackupCleanup() (eventLogBackupCleanupRunView, error) {
+	if !eventLogMigrationRunning.CompareAndSwap(false, true) {
+		return eventLogBackupCleanupRunView{}, fmt.Errorf("event log migration already running")
 	}
-	defer dagMigrationRunning.Store(false)
+	defer eventLogMigrationRunning.Store(false)
 
-	view := dagBackupCleanupRunView{Rows: []dagBackupCleanupRunRow{}}
-	if remaining := a.dagBackupRemainingMigrations(); remaining > 0 {
-		return view, fmt.Errorf("dag backup cleanup: %d session(s) not yet migrated; migrate them first", remaining)
+	view := eventLogBackupCleanupRunView{Rows: []eventLogBackupCleanupRunRow{}}
+	if remaining := a.eventLogBackupRemainingMigrations(); remaining > 0 {
+		return view, fmt.Errorf("event log backup cleanup: %d session(s) not yet migrated; migrate them first", remaining)
 	}
-	backups, err := dagBackupCleanupScan(dagMigrationProjectsRoot())
+	backups, err := eventLogBackupCleanupScan(eventLogMigrationProjectsRoot())
 	if err != nil {
 		return view, err
 	}
 	if len(backups) > 0 {
 		view.KeptPath = backups[0].Path
 		// tl1573-r2 缺陷③：保留份作为表格首行（时间从新到旧的其余行在其后）。
-		view.Rows = append(view.Rows, dagBackupCleanupRunRow{
+		view.Rows = append(view.Rows, eventLogBackupCleanupRunRow{
 			Path: backups[0].Path, Bytes: backups[0].Bytes, ModifiedAt: backups[0].ModifiedAt, Outcome: "kept",
 		})
 	}
@@ -482,15 +482,15 @@ func (a *App) RunDagBackupCleanup() (dagBackupCleanupRunView, error) {
 		if err := os.Remove(backup.Path); err != nil {
 			view.Failed++
 			view.Details = append(view.Details, fmt.Sprintf("%s: %v", backup.Path, err))
-			view.Rows = append(view.Rows, dagBackupCleanupRunRow{
+			view.Rows = append(view.Rows, eventLogBackupCleanupRunRow{
 				Path: backup.Path, Bytes: backup.Bytes, ModifiedAt: backup.ModifiedAt,
-				Outcome: "failed", Detail: dagMigrationFirstLine(err.Error()),
+				Outcome: "failed", Detail: eventLogMigrationFirstLine(err.Error()),
 			})
 			continue
 		}
 		view.Deleted++
 		view.DeletedBytes += backup.Bytes
-		view.Rows = append(view.Rows, dagBackupCleanupRunRow{
+		view.Rows = append(view.Rows, eventLogBackupCleanupRunRow{
 			Path: backup.Path, Bytes: backup.Bytes, ModifiedAt: backup.ModifiedAt, Outcome: "deleted",
 		})
 	}

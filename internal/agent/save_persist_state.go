@@ -95,7 +95,7 @@ func (s *Session) ownsPersistedState(path string, existingDigest [sha256.Size]by
 // The memory-side guards above are not sufficient on their own: another
 // runtime can extend the log after this baseline was recorded, and a save that
 // is genuinely behind must surface the stale-prefix conflict rather than skip
-// (TestDAGSaveBehindDiskReportsStalePrefix). So the fast path re-verifies the
+// (TestSchema2SaveBehindDiskReportsStalePrefix). So the fast path re-verifies the
 // disk before it claims anything: the event log must still end exactly where
 // the baseline saw it, the transcript checkpoint must still exist at its
 // baseline size (tl1313 — a baseline-known checkpoint that vanished out of
@@ -488,7 +488,7 @@ func messageForSessionIdentity(m provider.Message) provider.Message {
 // construction, because it was written for this version and only a version or
 // rewrite bump invalidates it. A schema-2 save only records this digest and
 // publishes it into derived files; it never uses it to decide what to append
-// (planDAGWrite diffs the transcript itself). Recomputing it instead costs a
+// (the retired schema-2 planner diffed the transcript itself). Recomputing it instead costs a
 // json.Marshal + sha256 pass over every message, which on a large session
 // dominates a defensive switch/close snapshot.
 func (s *Session) snapshotDigest(path string, msgs []provider.Message, version uint64, rewriteVersion int) ([sha256.Size]byte, error) {
@@ -684,7 +684,7 @@ func messagesWithoutLeadingSystem(msgs []provider.Message) []provider.Message {
 func messagesEqualForStorage(a, b provider.Message) bool {
 	a = messageForSessionIdentity(a)
 	b = messageForSessionIdentity(b)
-	// 任务 923: the DAG plan diff and prefix classifiers run this check over
+	// 任务 923: the retired schema-2 plan diff and prefix classifiers run this check over
 	// the whole common prefix on every save, so the double json.Marshal was
 	// O(transcript) CPU inside the save-path lock (measured 68.5ms per save on
 	// a 4000-message synthetic session vs 5.3ms for this fast path — 12.8x).

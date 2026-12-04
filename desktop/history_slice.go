@@ -1587,7 +1587,7 @@ func (e HistoryEntry) inlineBytes() int {
 // newest page, so its messages are the newest records of an append-only event
 // log and are matched by id inside a few megabytes. A message whose id is not
 // in that span keeps CreatedAt == 0 and the display omits its timestamp — that
-// is deliberate, because the alternative (replaying the whole session DAG for
+// is deliberate, because the alternative (replaying the whole session log for
 // the full user list) cost the measured 4.0 s of a 5.0 s startup on a 146 MiB
 // log. historyTimeOverlayFullLookup restores that behaviour for comparison.
 func historyWindowWithPersistedTimes(msgs []provider.Message, sessionPath string, userOffset int) []provider.Message {
@@ -1634,7 +1634,7 @@ func historyWindowWithPersistedTimes(msgs []provider.Message, sessionPath string
 }
 
 // historyWindowWithPersistedTimesFullLookup is the pre-task-123 form: it reads
-// the session's whole user-message list (full DAG replay) and aligns it with the
+// the session's whole user-message list (full log replay) and aligns it with the
 // window by ordinal. Kept behind historyTimeOverlayFullLookup as a retreat; the
 // ordinal alignment is also what makes it fragile for windows that are not the
 // newest page, which the id-keyed tail read avoids entirely.

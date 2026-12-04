@@ -167,8 +167,8 @@ func logSlowSetActiveTab(start time.Time, tabID, path string, snapshotMs, saveMs
 
 // snapshotTabForSwitch is the SetActiveTab form of snapshotTabForAction. A tab
 // click must not queue on the session save-path mutex: behind a large
-// session's full-decode load that wait measured p50 28s / max 69s (DAG
-// research 2026-10-04) and is the whole "tab switch takes >10s" report.
+// session's full-decode load that wait measured p50 28s / max 69s (schema-2
+// replay research 2026-10-04) and is the whole "tab switch takes >10s" report.
 //
 // 任务 831①: the uncontended inline snapshot is gone too. The P14 try-lock
 // still serialized a full marshal+digest+append pass into the click whenever

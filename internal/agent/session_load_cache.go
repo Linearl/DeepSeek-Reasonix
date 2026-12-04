@@ -11,11 +11,11 @@ import (
 )
 
 // P18-R1 (2026-10-04): serve the load path from the task-196 session graph
-// cache. The cache already held fully replayed DAG states (put by every load
+// cache. The cache already held fully replayed log states (put by every load
 // and save), but only the SAVE path ever consulted it — every load (tab open,
 // history search, prompt history, topic-title derivation, timestamp backfill)
 // re-decoded the whole event log, and on a multi-hundred-MB session that is a
-// 25-30s decode that the DAG investigation measured running twice a minute
+// 25-30s decode that the schema-2 replay investigation measured running twice a minute
 // while holding the save-path lock. Serving a byte-identical log from the
 // cached state turns those loads into an O(materialize) pass (measured ~5ms
 // for 3900 messages).
@@ -35,25 +35,25 @@ import (
 // save. The hit-window hold is an O(materialize) pass, far below the
 // full-decode hold it replaces.
 //
-// Rollback: REASONIX_DAG_LOAD_CACHE=0 restores the exact pre-P18 behavior.
-// SessionDAGLoadCacheStats exposes hit/miss counters for on-device proof.
+// Rollback: REASONIX_EVENT_LOG_LOAD_CACHE=0 restores the exact pre-P18 behavior.
+// SessionEventLogLoadCacheStats exposes hit/miss counters for on-device proof.
 
 var (
-	sessionDAGLoadCacheHits   atomic.Uint64
-	sessionDAGLoadCacheMisses atomic.Uint64
+	sessionEventLogLoadCacheHits   atomic.Uint64
+	sessionEventLogLoadCacheMisses atomic.Uint64
 )
 
-// SessionDAGLoadCacheStats returns the load-path cache hit/miss counters so an
+// SessionEventLogLoadCacheStats returns the load-path cache hit/miss counters so an
 // on-device reading can prove the fast path fired (P18 acceptance evidence).
-func SessionDAGLoadCacheStats() (hits, misses uint64) {
-	return sessionDAGLoadCacheHits.Load(), sessionDAGLoadCacheMisses.Load()
+func SessionEventLogLoadCacheStats() (hits, misses uint64) {
+	return sessionEventLogLoadCacheHits.Load(), sessionEventLogLoadCacheMisses.Load()
 }
 
-// dagLoadCacheEnabled reads the P18-R1 gate. Default on; REASONIX_DAG_LOAD_
+// eventLogLoadCacheEnabled reads the P18-R1 gate. Default on; REASONIX_DAG_LOAD_
 // CACHE=0 restores the pre-P18 always-replay load path (env-switch precedent:
-// REASONIX_DAG_FOLD_CHECKPOINT).
-func dagLoadCacheEnabled() bool {
-	return os.Getenv("REASONIX_DAG_LOAD_CACHE") != "0"
+// REASONIX_EVENT_LOG_FOLD_CHECKPOINT).
+func eventLogLoadCacheEnabled() bool {
+	return os.Getenv("REASONIX_EVENT_LOG_LOAD_CACHE") != "0"
 }
 
 // cachedSessionLoadResult materializes the selected head from the cached graph
@@ -64,7 +64,7 @@ func dagLoadCacheEnabled() bool {
 // need a transcript digest. ok=false means "fall through to the ordinary full
 // replay" — every guard failure is a normal miss, not an error.
 func cachedSessionLoadResult(path string, hasher *sessionTranscriptHasher) (sessionLoadResult, bool) {
-	if !dagLoadCacheEnabled() {
+	if !eventLogLoadCacheEnabled() {
 		return sessionLoadResult{}, false
 	}
 	logPath := store.SessionEventLog(path)
@@ -73,24 +73,24 @@ func cachedSessionLoadResult(path string, hasher *sessionTranscriptHasher) (sess
 	}
 	st := sessionGraphCacheGet(logPath)
 	if st == nil || st.tailTruncated || st.damaged {
-		sessionDAGLoadCacheMisses.Add(1)
+		sessionEventLogLoadCacheMisses.Add(1)
 		return sessionLoadResult{}, false
 	}
-	header, ok, err := readSessionDAGHeader(path)
+	header, ok, err := readSessionEventLogHeader(path)
 	if err != nil || !ok || header.generation != st.generation {
-		sessionDAGLoadCacheMisses.Add(1)
+		sessionEventLogLoadCacheMisses.Add(1)
 		return sessionLoadResult{}, false
 	}
 	info, err := os.Stat(logPath)
 	if err != nil || info.IsDir() || info.Size() < st.lastGoodEnd {
-		sessionDAGLoadCacheMisses.Add(1)
+		sessionEventLogLoadCacheMisses.Add(1)
 		return sessionLoadResult{}, false
 	}
 	// lastGoodEnd stops at the last complete entry; the writer's trailing
 	// newline sits beyond it. Only whitespace may live in [lastGoodEnd, size)
 	// for the cached state to be the honest whole transcript.
 	if info.Size() > st.lastGoodEnd && !logTailWhitespaceOnly(logPath, st.lastGoodEnd, info.Size()) {
-		sessionDAGLoadCacheMisses.Add(1)
+		sessionEventLogLoadCacheMisses.Add(1)
 		return sessionLoadResult{}, false
 	}
 	startedAt := time.Now()
@@ -99,14 +99,14 @@ func cachedSessionLoadResult(path string, hasher *sessionTranscriptHasher) (sess
 	if hasher != nil {
 		hasher.addAll(msgs)
 	}
-	sessionDAGLoadCacheHits.Add(1)
-	slog.Debug("session: load from dag graph cache",
+	sessionEventLogLoadCacheHits.Add(1)
+	slog.Debug("session: load from replay graph cache",
 		"path", canonicalSessionSavePath(path),
 		"messages", len(msgs),
 		"log_bytes", info.Size(),
 		"materialize_ms", time.Since(startedAt).Milliseconds())
 	return sessionLoadResult{
-		msgs: msgs, times: times, fromEvents: true, damaged: st.damaged, dag: true,
+		msgs: msgs, times: times, fromEvents: true, damaged: st.damaged, schema2: true,
 		head:      HeadRef{HeadID: headID, LeafID: st.heads[headID].leaf, LogGeneration: st.generation, LogOffset: st.lastGoodEnd},
 		headCount: len(st.heads),
 		state:     st,
@@ -120,7 +120,7 @@ func cachedSessionLoadResult(path string, hasher *sessionTranscriptHasher) (sess
 // graph, taken under the save-path lock for the hit window. ok=false falls
 // through to the ordinary full replay (which builds and caches a fresh state).
 func loadSessionUserMessagesCached(path string) ([]SessionUserMessage, bool) {
-	if !dagLoadCacheEnabled() {
+	if !eventLogLoadCacheEnabled() {
 		return nil, false
 	}
 	if store.SessionEventLog(path) == "" {

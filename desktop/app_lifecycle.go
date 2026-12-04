@@ -246,9 +246,9 @@ func (a *App) startupPushAgentSettings() {
 		// Task 196fix2/499: the same load pushes the tunable graph-cache LRU
 		// capacity and byte ceilings so the save-path cache is bounded from
 		// boot (0/unset reads as the built-in defaults).
-		agent.SetSessionGraphCacheCapacity(config.DagGraphCacheCapacity(cfg))
-		agent.SetSessionGraphCacheMaxBytes(config.DagGraphCacheMaxMB(cfg) << 20)
-		agent.SetSessionGraphCacheEntryMaxBytes(config.DagGraphCacheEntryMaxMB(cfg) << 20)
+		agent.SetSessionGraphCacheCapacity(config.SessionGraphCacheCapacity(cfg))
+		agent.SetSessionGraphCacheMaxBytes(config.SessionGraphCacheMaxMB(cfg) << 20)
+		agent.SetSessionGraphCacheEntryMaxBytes(config.SessionGraphCacheEntryMaxMB(cfg) << 20)
 	} else {
 		// Without the push the gate stays on the pre-push default (manual):
 		// a config that says "off" would keep rotating until a successful

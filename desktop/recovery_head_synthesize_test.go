@@ -121,7 +121,7 @@ func TestSynthesizeSessionHeadsRefusesSingleChain(t *testing.T) {
 // TestSynthesizeSessionHeadsUnselectedHeadSeesV3Heads）已随 schema-2 头重放
 // 退役整体失效：tl1227 读侧单路径化后 ListSessionHeads 是恒空垫片（签名保留
 // 供 desktop 版本/lineage 面调用，恒返回空 = 「无版本对象」的被动收敛，
-// tl1173 §4.2 同款），tl1280 又删掉了产生多 v3 heads 的 DAG 写路径。原 fixture
+// tl1173 §4.2 同款），tl1280 又删掉了产生多 v3 heads 的 schema-2 写路径。原 fixture
 // 手写的双 live head 事件序列不再被重放，多链前提不可达——原测试自 tl1227 起
 // 稳定红，本测试改钉退役后的收敛契约：任何形态的会话对合成而言都是单链，
 // 「this conversation has only one chain」是唯一且正确的拒绝结果（显式注释

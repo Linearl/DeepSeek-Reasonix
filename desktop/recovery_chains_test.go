@@ -120,9 +120,9 @@ func TestListRecoveryChainsSplitsLongerAndNewer(t *testing.T) {
 	if mainChain.LastActivity >= copyChain.LastActivity {
 		t.Fatalf("fixture premise broken: main must be older than the copy, got main=%q copy=%q", mainChain.LastActivity, copyChain.LastActivity)
 	}
-	// 无 DAG 后行身份=文件：HeadID 恒空，主转录行 Selected=当前会话。
+	// 无图索引后行身份=文件：HeadID 恒空，主转录行 Selected=当前会话。
 	if mainChain.HeadID != "" || copyChain.HeadID != "" {
-		t.Fatalf("head ids are retired with the DAG; rows identify by file, got main=%q copy=%q", mainChain.HeadID, copyChain.HeadID)
+		t.Fatalf("head ids are retired with the schema-2 log; rows identify by file, got main=%q copy=%q", mainChain.HeadID, copyChain.HeadID)
 	}
 	if !mainChain.Selected || copyChain.Selected {
 		t.Fatalf("the main row is the live conversation (Selected), copy is not: %+v / %+v", mainChain, copyChain)

@@ -26,7 +26,7 @@ import (
 func seedMinimalDAG(t *testing.T, path string) {
 	t.Helper()
 	base := time.Date(2026, 10, 20, 8, 0, 0, 0, time.UTC)
-	entries := []sessionDAGEntry{{Type: sessionDAGTypeLog, Generation: 1, At: base}}
+	entries := []sessionEventLogEntry{{Type: sessionEventLogTypeLog, Generation: 1, At: base}}
 	parent := ""
 	for i := 0; i < 3; i++ {
 		m := dagMsg(provider.RoleUser, "hello", "M"+string(rune('A'+i)))
@@ -61,7 +61,7 @@ func Test1116BackupSkipsLockFilesAndSucceeds(t *testing.T) {
 			t.Fatalf("lock file leaked into backup: %q", e.Name())
 		}
 	}
-	// DAG 会话无 .jsonl 检查点属正常（schema-2 权威在 events）；这里断言
+	// schema-2 会话无 .jsonl 检查点属正常（schema-2 权威在 events）；这里断言
 	// events.jsonl（白名单数据侧车）确实在备份里。
 	if _, err := os.Stat(filepath.Join(backupDir, "locksess.events.jsonl")); err != nil {
 		t.Fatalf("events sidecar missing from backup: %v", err)

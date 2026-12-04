@@ -570,7 +570,7 @@ func TestMigrationMapLeaseWaitIsContextCancellable(t *testing.T) {
 // ListSessionHeads is an always-nil shim, so the two-head scenario is
 // unreachable — retired with an explicit skip (no silent SKIP).
 func TestMigrateLegacyHeadsBecomeIndependentLinearSessions(t *testing.T) {
-	t.Skip("tl1280 DAG 写路径慢车道删除: ForkHead/ListSessionHeads 双头夹具随慢车道退役，单头 legacy 迁移由其余 MigrateLegacy* 用例覆盖，显式退役非静默")
+	t.Skip("tl1280 schema-2 写路径慢车道删除: ForkHead/ListSessionHeads 双头夹具随慢车道退役，单头 legacy 迁移由其余 MigrateLegacy* 用例覆盖，显式退役非静默")
 	dir := t.TempDir()
 	path := filepath.Join(dir, "old.jsonl")
 	session := agent.NewSession("sys")

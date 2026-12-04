@@ -14,7 +14,7 @@ func TestHeadDivergenceClassification(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	st := &sessionDAGState{writers: map[string]*sessionDAGWriter{
+	st := &sessionEventLogState{writers: map[string]*sessionEventLogWriter{
 		"self-writer":  {id: "self-writer", pid: os.Getpid(), hostname: host},
 		"other-writer": {id: "other-writer", pid: os.Getpid() + 1000, hostname: host},
 		"other-host":   {id: "other-host", pid: os.Getpid(), hostname: host + "-other"},
@@ -50,13 +50,13 @@ func TestHeadDivergenceUnknownReasons(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	st := &sessionDAGState{writers: map[string]*sessionDAGWriter{
+	st := &sessionEventLogState{writers: map[string]*sessionEventLogWriter{
 		"no-pid": {id: "no-pid", hostname: host},
 		"local":  {id: "local", pid: os.Getpid(), hostname: host},
 	}}
 	cases := []struct {
 		name       string
-		state      *sessionDAGState
+		state      *sessionEventLogState
 		writer     string
 		wantClass  string
 		wantReason string

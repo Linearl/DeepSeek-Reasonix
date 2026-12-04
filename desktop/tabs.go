@@ -4228,11 +4228,11 @@ func (a *App) closeTabRuntime(tabID string, allowDetach bool) error {
 		tab.releaseSessionLease()
 		// Task 499 ②: the runtime is gone — drop the process-wide replayed
 		// graph so a closed session stops pinning its (possibly hundreds-of-MB)
-		// DAG state. A live Session keeps its own reference; a reopen replays
+		// replay state. A live Session keeps its own reference; a reopen replays
 		// fresh. The detach branch above returned early: detached runtimes
 		// keep saving and must keep their cache entry.
 		if freed, ok := agent.InvalidateSessionGraph(closingSessionPath); ok {
-			slog.Info("desktop: invalidated dag graph cache on tab close",
+			slog.Info("desktop: invalidated session graph cache on tab close",
 				"tab", tabID, "freed_bytes", freed)
 		}
 	}

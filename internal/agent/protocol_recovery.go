@@ -52,7 +52,7 @@ func protocolHistory(messages []provider.Message) []provider.Message {
 		out[i].CreatedAt = 0
 		out[i].WorkDurationMs = 0
 		// 748: the interrupted-turn cleanup edits the kept user turn, and that
-		// content-edit save renames the message (dagWritePlan.addAppends mints a
+		// content-edit save renames the message (the retired schema-2 write planner minted a
 		// fresh id for a re-appended edit). Transcript identity is storage
 		// metadata, not conversation content — exclude it so the fingerprint
 		// compares what the recovery actually validates: the visible exchange.

@@ -9,30 +9,33 @@ import (
 	"reasonix/internal/provider"
 )
 
-// Schema 2 of <id>.events.jsonl is an append-only DAG: every message entry
-// names its parent, heads are named pointers into that graph, and every other
-// operation (rewind, fork, redaction, compaction, turn boundaries) is a marker
-// appended behind the messages it refers to. Nothing rewrites earlier bytes
-// except a generation rotation under a single-writer proof. Unknown entry
-// types are a hard error, so the whole vocabulary ships with the schema.
+// Schema 2 of <id>.events.jsonl is an append-only event replay log (the
+// graph-era naming leftover was cleaned up in tl1995: the graph query surface
+// retired with tl1227/tl1280, and this log's identity is a replay log, not a
+// queryable graph). Every message entry names its parent, heads are named
+// pointers into the append sequence, and every other operation (rewind, fork,
+// redaction, compaction, turn boundaries) is a marker appended behind the
+// messages it refers to. Nothing rewrites earlier bytes except a generation
+// rotation under a single-writer proof. Unknown entry types are a hard error,
+// so the whole vocabulary ships with the schema.
 const (
-	sessionDAGSchemaVersion = 2
+	sessionEventLogSchemaVersion = 2
 
-	sessionDAGTypeLog        = "log"
-	sessionDAGTypeMessage    = "message"
-	sessionDAGTypePatch      = "patch"
-	sessionDAGTypeSystem     = "system"
-	sessionDAGTypeFork       = "fork"
-	sessionDAGTypeRewind     = "rewind"
-	sessionDAGTypeSelect     = "select"
-	sessionDAGTypeRename     = "rename"
-	sessionDAGTypeRetire     = "retire"
-	sessionDAGTypeTurnBegin  = "turn_begin"
-	sessionDAGTypeTurnEnd    = "turn_end"
-	sessionDAGTypeCompaction = "compaction"
-	sessionDAGTypeRedact     = "redact"
-	sessionDAGTypeWriter     = "writer"
-	sessionDAGTypeCheckpoint = "checkpoint"
+	sessionEventLogTypeLog        = "log"
+	sessionEventLogTypeMessage    = "message"
+	sessionEventLogTypePatch      = "patch"
+	sessionEventLogTypeSystem     = "system"
+	sessionEventLogTypeFork       = "fork"
+	sessionEventLogTypeRewind     = "rewind"
+	sessionEventLogTypeSelect     = "select"
+	sessionEventLogTypeRename     = "rename"
+	sessionEventLogTypeRetire     = "retire"
+	sessionEventLogTypeTurnBegin  = "turn_begin"
+	sessionEventLogTypeTurnEnd    = "turn_end"
+	sessionEventLogTypeCompaction = "compaction"
+	sessionEventLogTypeRedact     = "redact"
+	sessionEventLogTypeWriter     = "writer"
+	sessionEventLogTypeCheckpoint = "checkpoint"
 
 	// SessionMainHead is the head every upgraded or freshly created log starts
 	// with; forks, rewinds, and concurrent writers mint new head ids.
@@ -73,15 +76,15 @@ type SessionHead struct {
 	Preview      string    `json:"preview,omitempty"`
 }
 
-type sessionDAGOrigin struct {
+type sessionEventLogOrigin struct {
 	Session string `json:"session,omitempty"`
 	Entry   string `json:"entry,omitempty"`
 }
 
-// sessionDAGEntry is the wire shape shared by every entry type; the header
+// sessionEventLogEntry is the wire shape shared by every entry type; the header
 // fields come first so the 4 KiB probe finds schema_version and type ahead of
 // any image-bearing payload. Msgs always holds exactly one message.
-type sessionDAGEntry struct {
+type sessionEventLogEntry struct {
 	SchemaVersion int       `json:"schema_version"`
 	Type          string    `json:"type"`
 	ID            string    `json:"id,omitempty"`
@@ -118,10 +121,10 @@ type sessionDAGEntry struct {
 	Hostname        string `json:"hostname,omitempty"`
 	LeaseGeneration uint64 `json:"lease_generation,omitempty"`
 
-	Generation   int64             `json:"generation,omitempty"`
-	RotatedFrom  int64             `json:"rotated_from,omitempty"`
-	UpgradedFrom int               `json:"upgraded_from_schema,omitempty"`
-	Origin       *sessionDAGOrigin `json:"origin,omitempty"`
+	Generation   int64                  `json:"generation,omitempty"`
+	RotatedFrom  int64                  `json:"rotated_from,omitempty"`
+	UpgradedFrom int                    `json:"upgraded_from_schema,omitempty"`
+	Origin       *sessionEventLogOrigin `json:"origin,omitempty"`
 
 	SelectedHead string        `json:"selected_head,omitempty"`
 	Heads        []SessionHead `json:"heads,omitempty"`
@@ -134,12 +137,12 @@ func NewHeadID() string {
 	return NewMessageID()
 }
 
-// sessionDAGChainDigest is the per-entry hash chain: sha256(parent digest,
+// sessionEventLogChainDigest is the per-entry hash chain: sha256(parent digest,
 // identity JSON). Unlike the flat transcript digest it can be extended from
 // any ancestor, which is what a fork needs. tl1459F2: identity JSON comes from
 // normalizedIdentityMessage — the same encoding-normalized digest input as the
 // flat funnel (ruling in save_digest_normalize_tl1459f2.go).
-func sessionDAGChainDigest(parentDigest string, m provider.Message) (string, error) {
+func sessionEventLogChainDigest(parentDigest string, m provider.Message) (string, error) {
 	b, err := digestInputLine(m)
 	if err != nil {
 		return "", err
@@ -151,7 +154,7 @@ func sessionDAGChainDigest(parentDigest string, m provider.Message) (string, err
 	return hex.EncodeToString(h.Sum(nil)), nil
 }
 
-func encodeSessionDAGMessage(m provider.Message) (json.RawMessage, error) {
+func encodeSessionEventLogMessage(m provider.Message) (json.RawMessage, error) {
 	b, err := json.Marshal([]provider.Message{m})
 	if err != nil {
 		return nil, err
@@ -159,19 +162,19 @@ func encodeSessionDAGMessage(m provider.Message) (json.RawMessage, error) {
 	return b, nil
 }
 
-// newSessionDAGMessageEntry builds a message entry for m under head with the
+// newSessionEventLogMessageEntry builds a message entry for m under head with the
 // given parent; the chain digest is derived from the parent's digest.
-func newSessionDAGMessageEntry(head, parent, parentDigest, turn string, m provider.Message, at time.Time) (sessionDAGEntry, error) {
-	raw, err := encodeSessionDAGMessage(m)
+func newSessionEventLogMessageEntry(head, parent, parentDigest, turn string, m provider.Message, at time.Time) (sessionEventLogEntry, error) {
+	raw, err := encodeSessionEventLogMessage(m)
 	if err != nil {
-		return sessionDAGEntry{}, err
+		return sessionEventLogEntry{}, err
 	}
-	digest, err := sessionDAGChainDigest(parentDigest, m)
+	digest, err := sessionEventLogChainDigest(parentDigest, m)
 	if err != nil {
-		return sessionDAGEntry{}, err
+		return sessionEventLogEntry{}, err
 	}
-	return sessionDAGEntry{
-		Type:   sessionDAGTypeMessage,
+	return sessionEventLogEntry{
+		Type:   sessionEventLogTypeMessage,
 		ID:     m.ID,
 		Head:   head,
 		Turn:   turn,

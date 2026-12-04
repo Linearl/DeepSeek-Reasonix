@@ -87,9 +87,9 @@ ok(panel.includes('{selected === "contextGovernance" && ('), "pane branch render
   ok(card.includes("app.SetColdCacheCompactMinBytes("), "card: size knob intact");
   ok(card.includes("app.SetColdCacheCompactIdleMinutes("), "card: idle knob intact");
   ok(card.includes("app.SetTranscriptCacheTuning("), "card: cache-tuning knobs intact");
-  ok(card.includes("app.SetDagGraphCacheCapacity(v)"), "card: dag-cache capacity knob intact");
+  ok(card.includes("app.SetSessionGraphCacheCapacity(v)"), "card: session-graph-cache capacity knob intact");
   ok(card.includes("settings.contextBudgetCompress"), "card keeps the compress note field");
-  ok(card.includes('t("settings.cacheTuning.dagCache")'), "card keeps the dag-cache label");
+  ok(card.includes('t("settings.cacheTuning.dagCache")'), "card keeps the replay-cache label");
   ok(
     card.indexOf("app.SetExperimentalProactiveCompact(") < card.indexOf("app.SetExperimentalColdCacheCompact("),
     "card keeps the original mount order (proactive before cold cache)",

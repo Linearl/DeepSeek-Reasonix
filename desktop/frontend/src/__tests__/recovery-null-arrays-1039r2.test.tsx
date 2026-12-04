@@ -7,7 +7,7 @@
 // 分区失败横幅：
 //  ① ListRecoveryChains——全部候选（主转录+副本）的重放/探测都以非限额错误
 //     失败时，set.Chains 保持 nil（如 events 日志存在但条目损坏：探测判出
-//     DAG、重放报非限额错误，每条候选都被静默跳过）→ RecoveryCopiesSection
+//     schema-2、重放报非限额错误，每条候选都被静默跳过）→ RecoveryCopiesSection
 //     展开行的 `set.chains.length` 崩；
 //  ② ListSessionRepairRecordsFor——修复日志不存在是常态（os.IsNotExist →
 //     nil, nil）→ SessionVersionsSection 展开行的 `records.length` 崩。

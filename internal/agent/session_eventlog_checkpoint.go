@@ -10,7 +10,7 @@ import (
 	"reasonix/internal/provider"
 )
 
-// Task 308-O2: the DAG fold checkpoint. A schema-2 session log is append-only,
+// Task 308-O2: the event log fold checkpoint. A schema-2 session log is append-only,
 // so every cold read re-decoded the whole file even though a compaction event
 // already marked most of it as folded (the replay only recorded the marker, it
 // never used it to skip the covered prefix). The checkpoint persists the
@@ -20,14 +20,14 @@ import (
 // back to the full replay, so the checkpoint can only save work, never lose
 // it. Gated by experimental_dag_fold_checkpoint (fork rule 2).
 
-// dagCheckpointSuffix is appended to the event-log path.
-const dagCheckpointSuffix = ".dagckpt"
+// eventLogCheckpointSuffix is appended to the event-log path.
+const eventLogCheckpointSuffix = ".dagckpt"
 
-// dagCheckpointHeader pins the checkpoint to one log prefix: the same
-// prefixHash the compaction event carries (sessionDAGCompaction.PrefixHash is
+// eventLogCheckpointHeader pins the checkpoint to one log prefix: the same
+// prefixHash the compaction event carries (sessionEventLogCompaction.PrefixHash is
 // computed over the covered prefix) plus the byte offset the state was
 // replayed to and the schema version that wrote it.
-type dagCheckpointHeader struct {
+type eventLogCheckpointHeader struct {
 	PrefixHash    string
 	Offset        int64
 	SchemaVersion int
@@ -95,19 +95,19 @@ type ckptState struct {
 	Holes           int
 }
 
-type dagCheckpoint struct {
-	Header dagCheckpointHeader
+type eventLogCheckpoint struct {
+	Header eventLogCheckpointHeader
 	State  ckptState
 }
 
-// dagCheckpointPath maps the event-log path to its checkpoint path.
-func dagCheckpointPath(logPath string) string {
-	return logPath + dagCheckpointSuffix
+// eventLogCheckpointPath maps the event-log path to its checkpoint path.
+func eventLogCheckpointPath(logPath string) string {
+	return logPath + eventLogCheckpointSuffix
 }
 
-// saveDAGCheckpoint writes the checkpoint atomically (temp file + rename) so a
+// saveEventLogCheckpoint writes the checkpoint atomically (temp file + rename) so a
 // crash mid-write leaves either the old file or none, never a torn one.
-func saveDAGCheckpoint(logPath string, snap *dagCheckpoint) error {
+func saveEventLogCheckpoint(logPath string, snap *eventLogCheckpoint) error {
 	tmp, err := os.CreateTemp(filepath.Dir(logPath), ".dagckpt-*")
 	if err != nil {
 		return err
@@ -127,28 +127,28 @@ func saveDAGCheckpoint(logPath string, snap *dagCheckpoint) error {
 		os.Remove(tmpName)
 		return err
 	}
-	return os.Rename(tmpName, dagCheckpointPath(logPath))
+	return os.Rename(tmpName, eventLogCheckpointPath(logPath))
 }
 
-// loadDAGCheckpoint reads the checkpoint; ok=false on any failure (missing,
+// loadEventLogCheckpoint reads the checkpoint; ok=false on any failure (missing,
 // torn, undecodable) and the caller falls back to the full replay.
-func loadDAGCheckpoint(logPath string) (*dagCheckpoint, bool) {
-	f, err := os.Open(dagCheckpointPath(logPath))
+func loadEventLogCheckpoint(logPath string) (*eventLogCheckpoint, bool) {
+	f, err := os.Open(eventLogCheckpointPath(logPath))
 	if err != nil {
 		return nil, false
 	}
 	defer f.Close()
-	var snap dagCheckpoint
+	var snap eventLogCheckpoint
 	if err := gob.NewDecoder(f).Decode(&snap); err != nil {
 		return nil, false
 	}
 	return &snap, true
 }
 
-// dagCheckpointUsable validates the header against the live log before the
+// eventLogCheckpointUsable validates the header against the live log before the
 // state is trusted: the checkpoint must not be newer than the log, the offset
 // must sit inside the file, and the schema must be one this build reads.
-func dagCheckpointUsable(snap *dagCheckpoint, logPath string, schemaVersion int, logSize int64) error {
+func eventLogCheckpointUsable(snap *eventLogCheckpoint, logPath string, schemaVersion int, logSize int64) error {
 	if snap == nil || snap.Header.Offset <= 0 || snap.Header.Offset > logSize {
 		return fmt.Errorf("checkpoint offset out of range")
 	}
@@ -163,13 +163,13 @@ func dagCheckpointUsable(snap *dagCheckpoint, logPath string, schemaVersion int,
 	return nil
 }
 
-// snapshotFromState captures the exportable core of a replayed DAG state.
-func snapshotFromState(st *sessionDAGState, prefixHash string) *dagCheckpoint {
-	snap := &dagCheckpoint{
-		Header: dagCheckpointHeader{
+// snapshotFromState captures the exportable core of a replayed log state.
+func snapshotFromState(st *sessionEventLogState, prefixHash string) *eventLogCheckpoint {
+	snap := &eventLogCheckpoint{
+		Header: eventLogCheckpointHeader{
 			PrefixHash:    prefixHash,
 			Offset:        st.lastGoodEnd,
-			SchemaVersion: sessionDAGSchemaVersion,
+			SchemaVersion: sessionEventLogSchemaVersion,
 			Generation:    st.generation,
 			At:            time.Now(),
 			Records:       st.records,
@@ -228,8 +228,8 @@ func snapshotFromState(st *sessionDAGState, prefixHash string) *dagCheckpoint {
 // restoreState materializes a checkpoint snapshot back into a live replay
 // state bound to path. The state is exactly what replayFrom(0..Offset) would
 // have produced — the equivalence test pins that property.
-func (snap *dagCheckpoint) restoreState(path string) *sessionDAGState {
-	st := newSessionDAGState(path)
+func (snap *eventLogCheckpoint) restoreState(path string) *sessionEventLogState {
+	st := newSessionEventLogState(path)
 	st.generation = snap.Header.Generation
 	st.records = snap.State.Records
 	st.collectionItems = snap.State.CollectionItems
@@ -241,15 +241,15 @@ func (snap *dagCheckpoint) restoreState(path string) *sessionDAGState {
 	st.headOrder = append([]string(nil), snap.State.HeadOrder...)
 	st.orphans = append([]string(nil), snap.State.Orphans...)
 	for id, n := range snap.State.Nodes {
-		st.nodes[id] = &sessionDAGNode{id: n.ID, parent: n.Parent, head: n.Head, writer: n.Writer, turn: n.Turn, offset: n.Offset, at: n.At, msg: n.Msg, digest: n.Digest}
+		st.nodes[id] = &sessionEventLogNode{id: n.ID, parent: n.Parent, head: n.Head, writer: n.Writer, turn: n.Turn, offset: n.Offset, at: n.At, msg: n.Msg, digest: n.Digest}
 	}
 	for id, h := range snap.State.Heads {
-		hh := &sessionDAGHead{id: h.ID, kind: h.Kind, name: h.Name, parentHead: h.ParentHead, forkFrom: h.ForkFrom, writer: h.Writer, leaf: h.Leaf, system: h.System, createdAt: h.CreatedAt, lastActivity: h.LastActivity, lastOffset: h.LastOffset, retired: h.Retired}
+		hh := &sessionEventLogHead{id: h.ID, kind: h.Kind, name: h.Name, parentHead: h.ParentHead, forkFrom: h.ForkFrom, writer: h.Writer, leaf: h.Leaf, system: h.System, createdAt: h.CreatedAt, lastActivity: h.LastActivity, lastOffset: h.LastOffset, retired: h.Retired}
 		if h.Compaction != nil {
-			hh.compaction = &sessionDAGCompaction{coveredLeaf: h.Compaction.CoveredLeaf, coveredCount: h.Compaction.CoveredCount, prefixHash: h.Compaction.PrefixHash, at: h.Compaction.At}
+			hh.compaction = &sessionEventLogCompaction{coveredLeaf: h.Compaction.CoveredLeaf, coveredCount: h.Compaction.CoveredCount, prefixHash: h.Compaction.PrefixHash, at: h.Compaction.At}
 		}
 		if h.OpenTurn != nil {
-			hh.openTurn = &sessionDAGTurn{turn: h.OpenTurn.Turn, leaf: h.OpenTurn.Leaf, writer: h.OpenTurn.Writer, preserveUser: h.OpenTurn.PreserveUser, at: h.OpenTurn.At}
+			hh.openTurn = &sessionEventLogTurn{turn: h.OpenTurn.Turn, leaf: h.OpenTurn.Leaf, writer: h.OpenTurn.Writer, preserveUser: h.OpenTurn.PreserveUser, at: h.OpenTurn.At}
 		}
 		st.heads[id] = hh
 	}
@@ -260,7 +260,7 @@ func (snap *dagCheckpoint) restoreState(path string) *sessionDAGState {
 		st.redactions[id] = m
 	}
 	for id, w := range snap.State.Writers {
-		st.writers[id] = &sessionDAGWriter{id: w.ID, hostname: w.Hostname, pid: w.PID, leaseGeneration: w.LeaseGeneration, lastActivity: w.LastActivity}
+		st.writers[id] = &sessionEventLogWriter{id: w.ID, hostname: w.Hostname, pid: w.PID, leaseGeneration: w.LeaseGeneration, lastActivity: w.LastActivity}
 	}
 	return st
 }

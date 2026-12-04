@@ -139,7 +139,7 @@ func TestSampleHeapBreakdown(t *testing.T) {
 	if view.TotalBytes <= 0 {
 		t.Fatalf("totalBytes = %d, want > 0", view.TotalBytes)
 	}
-	wantKeys := []string{"transcript", "snapshot", "dag", "frontendCache", "other"}
+	wantKeys := []string{"transcript", "snapshot", "sessionGraph", "frontendCache", "other"}
 	if len(view.Categories) != len(wantKeys) {
 		t.Fatalf("categories = %d, want %d buckets always present", len(view.Categories), len(wantKeys))
 	}
@@ -169,7 +169,7 @@ func TestHeapClassifyAndAggregate(t *testing.T) {
 		Sample: []*profile.Sample{
 			{Location: leaf("reasonix/internal/transcript.(*Store).appendRows"), Value: []int64{100}},
 			{Location: leaf("reasonix/internal/snapshot.materializeSnapshotMessages"), Value: []int64{100}},
-			{Location: leaf("reasonix/internal/agent.(*sessionDAGState).replay"), Value: []int64{100}},
+			{Location: leaf("reasonix/internal/agent.(*sessionEventLogState).replay"), Value: []int64{100}},
 			{Location: leaf("reasonix/internal/catalog.(*SessionCatalog).Load"), Value: []int64{100}},
 			{Location: leaf("runtime.mallocgc"), Value: []int64{100}},
 			// Negative/zero values never contribute to a pie.
@@ -181,7 +181,7 @@ func TestHeapClassifyAndAggregate(t *testing.T) {
 		t.Fatalf("total = %d, want 500 (zero/negative skipped)", total)
 	}
 	wantBytes := map[string]int64{
-		"transcript": 100, "snapshot": 100, "dag": 100, "frontendCache": 100, "other": 100,
+		"transcript": 100, "snapshot": 100, "sessionGraph": 100, "frontendCache": 100, "other": 100,
 	}
 	for _, category := range categories {
 		if category.Bytes != wantBytes[category.Key] {

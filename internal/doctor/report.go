@@ -80,15 +80,15 @@ type SessionsReport struct {
 	Dir   string `json:"dir,omitempty"`
 	Count int    `json:"count"`
 	Bytes int64  `json:"bytes"`
-	// DAGLogs is the session-log format marker for this dir (tl1173s2): how
-	// many event-log sidecars classify as schema-2 DAG logs (probe.dag hit,
+	// Schema2Logs is the session-log format marker for this dir (tl1173s2): how
+	// many event-log sidecars classify as schema-2 logs (probe.schema2 hit,
 	// tl-1220 census). A session's log format is either flat (schema-1, the
 	// post-tl1173 default) or one of these schema-2 leftovers — sealed since
-	// tl-1227: the read path ignores their DAG structure and serves the flat
+	// tl-1227: the read path ignores their graph structure and serves the flat
 	// JSONL. 0 means every log in the dir is flat.
-	DAGLogs  int                     `json:"dag_logs"`
-	Recovery RecoveryLifecycleReport `json:"recovery"`
-	Error    string                  `json:"error,omitempty"`
+	Schema2Logs int                     `json:"schema2_logs"`
+	Recovery    RecoveryLifecycleReport `json:"recovery"`
+	Error       string                  `json:"error,omitempty"`
 }
 
 // RecoveryLifecycleReport contains aggregate-only local diagnostics. It never
@@ -336,7 +336,7 @@ func RenderText(r Report) string {
 	fmt.Fprintf(&b, "  dir          %s\n", valueOr(r.Sessions.Dir, "unavailable"))
 	fmt.Fprintf(&b, "  saved        %d\n", r.Sessions.Count)
 	fmt.Fprintf(&b, "  bytes        %d\n", r.Sessions.Bytes)
-	fmt.Fprintf(&b, "  log format   dag:%d (schema-2 sealed leftovers; reads serve the flat JSONL, everything else is flat schema-1)\n", r.Sessions.DAGLogs)
+	fmt.Fprintf(&b, "  log format   schema2:%d (graph-era sealed leftovers; reads serve the flat JSONL, everything else is flat schema-1)\n", r.Sessions.Schema2Logs)
 	fmt.Fprintf(&b, "  recovery     %d events, %d versions created, %d disk adoptions, %d shutdown recoveries (all workspaces; the sessions row above is the global dir only)\n",
 		r.Sessions.Recovery.Events, r.Sessions.Recovery.PhysicalVersionsCreated,
 		r.Sessions.Recovery.DiskAdoptions, r.Sessions.Recovery.ShutdownRecoveries)
@@ -420,11 +420,11 @@ func collectSessions(dir string, recoveryDirs []string) SessionsReport {
 		r.Error = err.Error()
 	}
 	r.Recovery = collectRecoveryLifecycle(recoveryDirs)
-	// tl1173s2: reuse the tl-1220 census classifier (probe.dag semantics live
+	// tl1173s2: reuse the tl-1220 census classifier (probe.schema2 semantics live
 	// in one place) for the log-format marker. Read-only: the census classifies
 	// log heads without materializing, repairing, or decompressing to disk.
-	census := agent.CensusStoredDAGSessions([]string{dir})
-	r.DAGLogs = census.DAGSessions
+	census := agent.CensusStoredLegacySessions([]string{dir})
+	r.Schema2Logs = census.Schema2Sessions
 	return r
 }
 

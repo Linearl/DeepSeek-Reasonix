@@ -114,7 +114,7 @@ func TestDeleteRecoveryBranchRefusesPlainTranscript(t *testing.T) {
 // retired head reads back retired, unknown head refused) is documented in the
 // skip reason; the file-level paths above still pin the live surface.
 func TestDeleteSessionVersionHeadRefusesSelectedHead(t *testing.T) {
-	t.Skip("tl1280 DAG 写路径慢车道删除: 1064 选中头删除约束依赖 ForkHead/SelectSessionHead/ErrSessionHeadUnknown，均随慢车道退役；ListSessionHeads 垫片恒空，显式退役非静默")
+	t.Skip("tl1280 schema-2 写路径慢车道删除: 1064 选中头删除约束依赖 ForkHead/SelectSessionHead/ErrSessionHeadUnknown，均随慢车道退役；ListSessionHeads 垫片恒空，显式退役非静默")
 }
 
 // tl1414：删除链的每条路径必须留痕（desktop.log 可观测性）。

@@ -14,7 +14,7 @@ package agent
 //	   字节一个字面 U+FFFD）；编码器不对称性入钉（marshal 对非法字节写
 //	   `\ufffd` 转义、对字面 U+FFFD 写原始字节——不对称正是本件要修的根因）。
 //	P4 六个指纹面对同一语料（含问题数据）digest 全等——写权限判定/账本指纹/
-//	   前缀深度/去重指纹/DAG 链共用同一字节流，永不分叉。
+//	   前缀深度/去重指纹/链共用同一字节流，永不分叉。
 //	P5 增量流（923）与全量 digest 在问题数据上全等（fail-open 契约的补强钉）。
 //	P6 NFC 与 NFD 同文指纹相异——按字节身份语义，不做 Unicode 归一（归一即
 //	   破坏 P1 红线，可解释）。
@@ -211,13 +211,13 @@ func TestTl1459F2DigestSurfacesAgree(t *testing.T) {
 		if fp != string(line) {
 			t.Errorf("row %d fingerprint drifted from the normalized digest input line", i)
 		}
-		chain, err := sessionDAGChainDigest("parent", m)
+		chain, err := sessionEventLogChainDigest("parent", m)
 		if err != nil {
-			t.Fatalf("row %d dag chain: %v", i, err)
+			t.Fatalf("row %d chain: %v", i, err)
 		}
 		sum := sha256.Sum256(append(append([]byte("parent"), 0), line...))
 		if chain != hex.EncodeToString(sum[:]) {
-			t.Errorf("row %d dag chain drifted from sha256(parent,0,identity)", i)
+			t.Errorf("row %d chain drifted from sha256(parent,0,identity)", i)
 		}
 	}
 }

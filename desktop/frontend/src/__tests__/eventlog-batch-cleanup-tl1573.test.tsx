@@ -1,7 +1,7 @@
-// Run: tsx src/__tests__/dag-batch-cleanup-tl1573.test.tsx
+// Run: tsx src/__tests__/eventlog-batch-cleanup-tl1573.test.tsx
 //
-// tl1573: 会话存储页的「DAG 批量清理」按钮——渲染层验收钉四点：
-//  ① 入口按钮以「DAG 批量清理」可见（清理动作在页面上读得出来）；
+// tl1573: 会话存储页的「schema-2 批量清理」按钮——渲染层验收钉四点：
+//  ① 入口按钮以「schema-2 批量清理」可见（清理动作在页面上读得出来）；
 //  ② 点击触发清理流程：先 plan（只读清单），确认层逐行列出将删文件与体量；
 //  ③ 危险操作带确认：执行键在归零门/将删清单俱全时才出现，未确认不 run；
 //  ④ run 后结果可见（删除份数+释放体量+失败数），plan 被拒（仍有未迁移）
@@ -18,12 +18,12 @@
 //  ⑮ 负钉：plan 带非空 error → 错误展示+不给删除键+run 不触达（error 路径
 //      零回退）。
 // 后端语义（倒序删/保留最近一份/归零门/互斥）由 desktop/dag_backup_cleanup_test.go
-// 覆盖；源码契约（挂载位置/键面）由 dag-backup-cleanup.test.ts 钉住。
+// 覆盖；源码契约（挂载位置/键面）由 eventlog-backup-cleanup.test.ts 钉住。
 
 import { JSDOM } from "jsdom";
 import { act } from "react";
 import { createRoot, type Root } from "react-dom/client";
-import type { DagBackupCleanupPlanView, DagBackupCleanupRunView, DagMigrationScanView } from "../lib/bridge";
+import type { EventLogBackupCleanupPlanView, EventLogBackupCleanupRunView, EventLogMigrationScanView } from "../lib/bridge";
 import type { Translator } from "../lib/i18n";
 
 const dom = new JSDOM("<!doctype html><html><body></body></html>", { pretendToBeVisual: true, url: "http://localhost/" });
@@ -40,7 +40,7 @@ globalThis.Event = dom.window.Event;
 globalThis.MouseEvent = dom.window.MouseEvent;
 globalThis.localStorage = dom.window.localStorage;
 
-const { DagBackupCleanupSection } = await import("../components/DagBackupCleanupSection");
+const { EventLogBackupCleanupSection } = await import("../components/EventLogBackupCleanupSection");
 const { LocaleProvider, useT } = await import("../lib/i18n");
 
 let passed = 0;
@@ -75,7 +75,7 @@ function bodyText(): string {
   return document.body.textContent || "";
 }
 
-const PLAN_OK: DagBackupCleanupPlanView = {
+const PLAN_OK: EventLogBackupCleanupPlanView = {
   backups: [
     { path: "/sessions/a.jsonl.dagbak-tl1227", bytes: 300, modifiedAt: 1793000000000 },
     { path: "/sessions/b.jsonl.dagbak-tl1227", bytes: 500, modifiedAt: 1793007200000 },
@@ -91,22 +91,22 @@ const PLAN_OK: DagBackupCleanupPlanView = {
   error: "",
 };
 
-const RUN_OK: DagBackupCleanupRunView = { deleted: 1, deletedBytes: 300, failed: 0, keptPath: "/sessions/b.jsonl.dagbak-tl1227" };
+const RUN_OK: EventLogBackupCleanupRunView = { deleted: 1, deletedBytes: 300, failed: 0, keptPath: "/sessions/b.jsonl.dagbak-tl1227" };
 
 type Spies = {
   planCalls: number;
   runCalls: number;
 };
 
-function stubBridge(overrides: { plan?: () => DagBackupCleanupPlanView; run?: () => Promise<DagBackupCleanupRunView> }, spies: Spies) {
+function stubBridge(overrides: { plan?: () => EventLogBackupCleanupPlanView; run?: () => Promise<EventLogBackupCleanupRunView> }, spies: Spies) {
   window.go = {
     main: {
       App: {
-        PlanDagBackupCleanup: async () => {
+        PlanEventLogBackupCleanup: async () => {
           spies.planCalls += 1;
           return overrides.plan ? overrides.plan() : PLAN_OK;
         },
-        RunDagBackupCleanup: async () => {
+        RunEventLogBackupCleanup: async () => {
           spies.runCalls += 1;
           if (overrides.run) return await overrides.run();
           return RUN_OK;
@@ -121,10 +121,10 @@ type AppBindingsLike = Record<string, unknown>;
 /** The section takes a Translator prop; wrap it the way the lab card hosts it. */
 function Host() {
   const t = useT();
-  return <DagBackupCleanupSection t={t as Translator} busy={false} />;
+  return <EventLogBackupCleanupSection t={t as Translator} busy={false} />;
 }
 
-async function mount(spies: Spies, overrides: { plan?: () => DagBackupCleanupPlanView; run?: () => Promise<DagBackupCleanupRunView> } = {}): Promise<Root> {
+async function mount(spies: Spies, overrides: { plan?: () => EventLogBackupCleanupPlanView; run?: () => Promise<EventLogBackupCleanupRunView> } = {}): Promise<Root> {
   stubBridge(overrides, spies);
   const root = createRoot(installDom());
   await act(async () => {
@@ -140,13 +140,13 @@ console.log("\nDAG batch cleanup button (tl1573)");
 {
   const spies: Spies = { planCalls: 0, runCalls: 0 };
   const root = await mount(spies);
-  const entry = buttonByText("DAG batch cleanup");
-  ok(Boolean(entry), "① the entry button reads as DAG batch cleanup");
+  const entry = buttonByText("Schema-2 batch cleanup");
+  ok(Boolean(entry), "① the entry button reads as Schema-2 batch cleanup");
   ok(Boolean(entry?.disabled === false), "① the entry is clickable");
   await act(async () => { entry?.click(); });
   await flush();
   ok(spies.planCalls === 1, "② the click plans first (one read-only scan)");
-  const confirmBox = document.querySelector("[data-dag-backup-cleanup-confirm]");
+  const confirmBox = document.querySelector("[data-eventlog-backup-cleanup-confirm]");
   ok(Boolean(confirmBox), "② the confirm step renders");
   ok(bodyText().includes("/sessions/a.jsonl.dagbak-tl1227"), "② the confirm lists each deletable file by path");
   ok(bodyText().includes("300 B"), "② the confirm shows per-file size");
@@ -158,7 +158,7 @@ console.log("\nDAG batch cleanup button (tl1573)");
   await act(async () => { runButton?.click(); });
   await flush();
   ok(spies.runCalls === 1, "③ the confirmed click runs the cleanup exactly once");
-  const resultBox = document.querySelector("[data-dag-backup-cleanup-result]");
+  const resultBox = document.querySelector("[data-eventlog-backup-cleanup-result]");
   ok(Boolean(resultBox), "④ the receipt renders after the run");
   ok(bodyText().includes("1") && bodyText().includes("300 B"), "④ the receipt names the deleted count and freed size");
   await act(async () => root.unmount());
@@ -170,7 +170,7 @@ console.log("\nDAG batch cleanup button (tl1573)");
   const root = await mount(spies, {
     plan: () => ({ ...PLAN_OK, remainingMigrations: 2 }),
   });
-  await act(async () => { buttonByText("DAG batch cleanup")?.click(); });
+  await act(async () => { buttonByText("Schema-2 batch cleanup")?.click(); });
   await flush();
   ok(bodyText().includes("not migrated yet"), "⑤ the blocked reason names the un-migrated sessions");
   ok(!buttonByText("Delete 1 old backup(s)"), "⑤ no delete button is offered while the gate refuses");
@@ -184,7 +184,7 @@ console.log("\nDAG batch cleanup button (tl1573)");
   const root = await mount(spies, {
     plan: () => ({ ...PLAN_OK, deletable: [] }),
   });
-  await act(async () => { buttonByText("DAG batch cleanup")?.click(); });
+  await act(async () => { buttonByText("Schema-2 batch cleanup")?.click(); });
   await flush();
   ok(bodyText().includes("Nothing to clean up"), "⑥ the nothing-to-clean state is named");
   ok(!buttonByText("Delete 1 old backup(s)"), "⑥ no delete button without a deletable list");
@@ -198,7 +198,7 @@ console.log("\nDAG batch cleanup button (tl1573)");
   const root = await mount(spies, {
     run: async () => ({ deleted: 0, deletedBytes: 0, failed: 1 }),
   });
-  await act(async () => { buttonByText("DAG batch cleanup")?.click(); });
+  await act(async () => { buttonByText("Schema-2 batch cleanup")?.click(); });
   await flush();
   await act(async () => { buttonByText("Delete 1 old backup(s)")?.click(); });
   await flush();
@@ -209,16 +209,16 @@ console.log("\nDAG batch cleanup button (tl1573)");
 // ⑧ tl1573-r2 缺陷①复现钉：旧后端 wire 送 `sessions: null`（Go nil slice 序列化
 // 形态，全库已迁移=零命中时必现）时，迁移卡的确认层必须照常渲染（零待迁移
 // 文案），页面不得崩进「设置加载失败」。崩点原样：render 期对 null 调
-// .filter（DagMigrationSection 确认层的 pending/activeRows 读数）。
+// .filter（EventLogMigrationSection 确认层的 pending/activeRows 读数）。
 {
   const spies: Spies = { planCalls: 0, runCalls: 0 };
-  const { DagMigrationSection } = await import("../components/DagMigrationSection");
-  const nullSessionsScan = { sessions: null, scanned: 0, backups: 0, elapsedMs: 0 } as unknown as DagMigrationScanView;
+  const { EventLogMigrationSection } = await import("../components/EventLogMigrationSection");
+  const nullSessionsScan = { sessions: null, scanned: 0, backups: 0, elapsedMs: 0 } as unknown as EventLogMigrationScanView;
   window.go = {
     main: {
       App: {
-        ScanDagMigration: async () => nullSessionsScan,
-        RunDagMigration: async () => ({ sessions: null, migrated: 0, active: 0, skipped: 0, failed: 0, elapsedMs: 0 }),
+        ScanEventLogMigration: async () => nullSessionsScan,
+        RunEventLogMigration: async () => ({ sessions: null, migrated: 0, active: 0, skipped: 0, failed: 0, elapsedMs: 0 }),
       } as unknown as AppBindingsLike,
     },
   } as typeof window.go;
@@ -226,7 +226,7 @@ console.log("\nDAG batch cleanup button (tl1573)");
   let crashed: unknown = null;
   const Host2 = () => {
     const t2 = useT();
-    return <DagMigrationSection t={t2 as Translator} busy={false} apply={async () => true} />;
+    return <EventLogMigrationSection t={t2 as Translator} busy={false} apply={async () => true} />;
   };
   try {
     await act(async () => {
@@ -239,7 +239,7 @@ console.log("\nDAG batch cleanup button (tl1573)");
     crashed = e;
   }
   ok(crashed === null, "⑧ a null-sessions scan must not crash the render (the tl1573-r2 P1 page-load failure)");
-  ok(Boolean(document.querySelector("[data-dag-migration-confirm]")), "⑧ the migration confirm step still renders on a null-sessions wire");
+  ok(Boolean(document.querySelector('[data-eventlog-migration-confirm]')), "⑧ the migration confirm step still renders on a null-sessions wire");
   ok(bodyText().includes("Nothing to migrate"), "⑧ the zero-pending state keeps its copy");
   ok(!buttonByText("Migrate now"), "⑧ no migrate button without pending sessions");
   await act(async () => root.unmount());
@@ -248,15 +248,15 @@ console.log("\nDAG batch cleanup button (tl1573)");
 // ⑨ tl1573-r2 缺陷①同族：run 结果 `sessions: null` 时 done 态的 failed 清单读数
 // （.some/.filter 链）不得崩——同一个 nil-slice wire 家族。
 {
-  const { DagMigrationSection } = await import("../components/DagMigrationSection");
+  const { EventLogMigrationSection } = await import("../components/EventLogMigrationSection");
   window.go = {
     main: {
       App: {
-        ScanDagMigration: async () => ({
+        ScanEventLogMigration: async () => ({
           sessions: [{ sessionPath: "/s/x.jsonl", label: "x", logBytes: 10, messages: 1, status: "pending" }],
           scanned: 1, backups: 0, elapsedMs: 0,
-        } as unknown as DagMigrationScanView),
-        RunDagMigration: async () => ({ sessions: null, migrated: 1, active: 0, skipped: 0, failed: 0, elapsedMs: 5 }),
+        } as unknown as EventLogMigrationScanView),
+        RunEventLogMigration: async () => ({ sessions: null, migrated: 1, active: 0, skipped: 0, failed: 0, elapsedMs: 5 }),
       } as unknown as AppBindingsLike,
     },
   } as typeof window.go;
@@ -266,7 +266,7 @@ console.log("\nDAG batch cleanup button (tl1573)");
     const t2 = useT();
     // apply 桩必须真的执行回调——真实 apply（SettingsPanel 的保存包装）会调用
     // fn()；桩吞掉回调会让 run 的内层永不执行、phase 卡在 running。
-    return <DagMigrationSection t={t2 as Translator} busy={false} apply={async (fn) => { await fn(); return true; }} />;
+    return <EventLogMigrationSection t={t2 as Translator} busy={false} apply={async (fn) => { await fn(); return true; }} />;
   };
   try {
     await act(async () => {
@@ -281,7 +281,7 @@ console.log("\nDAG batch cleanup button (tl1573)");
     crashed = e;
   }
   ok(crashed === null, "⑨ a null-sessions run result must not crash the done-state render");
-  ok(Boolean(document.querySelector("[data-dag-migration-result]")), "⑨ the migration receipt renders on a null-sessions wire");
+  ok(Boolean(document.querySelector("[data-eventlog-migration-result]")), "⑨ the migration receipt renders on a null-sessions wire");
   await act(async () => root.unmount());
 }
 
@@ -299,13 +299,13 @@ console.log("\nDAG batch cleanup button (tl1573)");
       ],
     }),
   });
-  await act(async () => { buttonByText("DAG batch cleanup")?.click(); });
+  await act(async () => { buttonByText("Schema-2 batch cleanup")?.click(); });
   await flush();
   await act(async () => { buttonByText("Delete 1 old backup(s)")?.click(); });
   await flush();
-  const panel = document.querySelector("[data-dag-backup-cleanup-result]");
+  const panel = document.querySelector("[data-eventlog-backup-cleanup-result]");
   ok(Boolean(panel), "⑩ the receipt opens as a modal panel after the run");
-  const table = panel?.querySelector("table.dag-cleanup-result__table");
+  const table = panel?.querySelector("table.eventlog-cleanup-result__table");
   ok(Boolean(table), "⑩ the panel renders the per-row table");
   const headers = Array.from(table?.querySelectorAll("th") ?? []).map((th) => th.textContent);
   ok(JSON.stringify(headers) === JSON.stringify(["Name", "Time", "Size", "Status"]), "⑩ the table carries the name/time/size/status columns");
@@ -325,11 +325,11 @@ console.log("\nDAG batch cleanup button (tl1573)");
   const root = await mount(spies, {
     run: async () => ({ deleted: 1, deletedBytes: 300, failed: 0 }),
   });
-  await act(async () => { buttonByText("DAG batch cleanup")?.click(); });
+  await act(async () => { buttonByText("Schema-2 batch cleanup")?.click(); });
   await flush();
   await act(async () => { buttonByText("Delete 1 old backup(s)")?.click(); });
   await flush();
-  const rows = document.querySelectorAll("[data-dag-backup-cleanup-result] tbody tr");
+  const rows = document.querySelectorAll("[data-eventlog-backup-cleanup-result] tbody tr");
   ok(rows.length === 2, "⑪ without backend rows the table synthesizes rows from the plan (kept + deleted)");
   ok((rows[0]?.textContent ?? "").includes("kept") && (rows[1]?.textContent ?? "").includes("deleted"), "⑪ the synthesized rows keep the kept/deleted statuses");
   await act(async () => root.unmount());
@@ -349,11 +349,11 @@ console.log("\nDAG batch cleanup button (tl1573)");
       ],
     }),
   });
-  await act(async () => { buttonByText("DAG batch cleanup")?.click(); });
+  await act(async () => { buttonByText("Schema-2 batch cleanup")?.click(); });
   await flush();
   await act(async () => { buttonByText("Delete 1 old backup(s)")?.click(); });
   await flush();
-  const failedCell = document.querySelector("[data-dag-backup-cleanup-result] .dag-cleanup-result__status--failed");
+  const failedCell = document.querySelector("[data-eventlog-backup-cleanup-result] .eventlog-cleanup-result__status--failed");
   ok(Boolean(failedCell) && (failedCell?.textContent ?? "") === "failed", "⑫ the failed row reads as failed in the status column");
   ok((failedCell?.getAttribute("title") ?? "").includes("access is denied"), "⑫ the failure reason rides the row title");
   ok(bodyText().includes("1 failed"), "⑫ the receipt still names the failure count");
@@ -374,18 +374,18 @@ console.log("\nDAG batch cleanup button (tl1573)");
       ],
     }),
   });
-  await act(async () => { buttonByText("DAG batch cleanup")?.click(); });
+  await act(async () => { buttonByText("Schema-2 batch cleanup")?.click(); });
   await flush();
   await act(async () => { buttonByText("Delete 1 old backup(s)")?.click(); });
   await flush();
-  ok(Boolean(document.querySelector("[data-dag-backup-cleanup-result]")), "⑬ the panel is open before the escape");
+  ok(Boolean(document.querySelector("[data-eventlog-backup-cleanup-result]")), "⑬ the panel is open before the escape");
   const KeyboardEventCtor = (window as unknown as { KeyboardEvent: typeof KeyboardEvent }).KeyboardEvent;
   await act(async () => {
     document.dispatchEvent(new KeyboardEventCtor("keydown", { key: "Escape", bubbles: true }));
   });
   await flush();
-  ok(!document.querySelector("[data-dag-backup-cleanup-result]"), "⑬ escape closes the panel");
-  ok(Boolean(buttonByText("DAG batch cleanup")), "⑬ closing returns to the idle entry");
+  ok(!document.querySelector("[data-eventlog-backup-cleanup-result]"), "⑬ escape closes the panel");
+  ok(Boolean(buttonByText("Schema-2 batch cleanup")), "⑬ closing returns to the idle entry");
   await act(async () => root.unmount());
 }
 
@@ -407,10 +407,10 @@ console.log("\nDAG batch cleanup button (tl1573)");
       // 不写 error 键：Go omitempty 成功形态（键缺席=undefined）。
     }),
   });
-  await act(async () => { buttonByText("DAG batch cleanup")?.click(); });
+  await act(async () => { buttonByText("Schema-2 batch cleanup")?.click(); });
   await flush();
   ok(Boolean(buttonByText("Delete 1 old backup(s)")), "⑭ the confirm button renders when the wire omits the error key (Go error,omitempty success shape)");
-  ok(!bodyText().includes("not migrated yet") && Boolean(document.querySelector("[data-dag-backup-cleanup-confirm]")), "⑭ the clean plan reads as clean, not blocked");
+  ok(!bodyText().includes("not migrated yet") && Boolean(document.querySelector("[data-eventlog-backup-cleanup-confirm]")), "⑭ the clean plan reads as clean, not blocked");
   await act(async () => { buttonByText("Delete 1 old backup(s)")?.click(); });
   await flush();
   ok(spies.runCalls === 1, "⑭ the confirmed click runs the cleanup on an omitted-error plan");
@@ -425,7 +425,7 @@ console.log("\nDAG batch cleanup button (tl1573)");
   const root = await mount(spies, {
     plan: () => ({ ...PLAN_OK, error: "scan failed: data dir unreadable" }),
   });
-  await act(async () => { buttonByText("DAG batch cleanup")?.click(); });
+  await act(async () => { buttonByText("Schema-2 batch cleanup")?.click(); });
   await flush();
   ok(bodyText().includes("scan failed: data dir unreadable"), "⑮ a plan-level error is displayed at the confirm step");
   ok(!buttonByText("Delete 1 old backup(s)"), "⑮ no delete button when the plan carries an error");

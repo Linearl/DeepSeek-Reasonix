@@ -147,7 +147,7 @@ var heapCategoryKeys = []struct {
 }{
 	{"transcript", "Transcript", "ranscript"},
 	{"snapshot", "Snapshot", "napshot"},
-	{"dag", "DAG", ""},
+	{"sessionGraph", "Session graph", ""},
 	{"frontendCache", "Frontend cache", ""},
 	{"other", "Other", ""},
 }
@@ -238,7 +238,7 @@ func heapClassify(locations []*profile.Location) string {
 				if entry.leaf != "" && strings.Contains(name, entry.leaf) {
 					return entry.key
 				}
-				if entry.key == "dag" && (strings.Contains(name, "DAG") || strings.Contains(name, "dag")) {
+				if entry.key == "sessionGraph" && (strings.Contains(name, "EventLog") || strings.Contains(name, "GraphCache")) {
 					return entry.key
 				}
 				if entry.key == "frontendCache" && (strings.Contains(name, "atalog") || strings.Contains(name, "ydrat") || strings.Contains(name, "Cache")) {

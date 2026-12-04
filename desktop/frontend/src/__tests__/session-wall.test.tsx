@@ -96,12 +96,12 @@ function session(overrides: Partial<SessionMeta> = {}): SessionMeta {
 // 2. Wall search: ordered token filter, empty query is a no-op.
 {
   const a = session({ preview: "修复登录超时", workspaceRoot: "C:/work/alpha" });
-  const b = session({ preview: "研究 DAG 缓存", workspaceRoot: "C:/work/beta" });
+  const b = session({ preview: "研究回放缓存", workspaceRoot: "C:/work/beta" });
   const latin = session({ preview: "Fix Login Timeout", workspaceRoot: "C:/work/gamma" });
   ok(wall.applySessionWallQuery([a, b], "  ").length === 2, "query blank: whitespace-only is a no-op (all sessions)");
-  eq(wall.applySessionWallQuery([a, b], "dag").length, 1, "single token: matches one session");
-  eq(wall.applySessionWallQuery([a, b], "dag 缓存").length, 1, "ordered tokens: both tokens in order");
-  eq(wall.applySessionWallQuery([a, b], "缓存 dag").length, 0, "ordered tokens: reversed order does not match");
+  eq(wall.applySessionWallQuery([a, b], "回放").length, 1, "single token: matches one session");
+  eq(wall.applySessionWallQuery([a, b], "回放 缓存").length, 1, "ordered tokens: both tokens in order");
+  eq(wall.applySessionWallQuery([a, b], "缓存 回放").length, 0, "ordered tokens: reversed order does not match");
   eq(wall.applySessionWallQuery([a, b], "alpha").length, 1, "workspace root is searchable");
   eq(wall.applySessionWallQuery([latin], "LOGIN").length, 1, "match is case-insensitive");
 }

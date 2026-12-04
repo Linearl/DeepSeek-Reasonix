@@ -1,11 +1,12 @@
-// Command tl1227-dag-migrate migrates legacy schema-2 DAG session event logs
-// to the schema-1 flat form (tl1227: DAG 读兼容退役第二阶段).
+// Command tl1227-dag-migrate (directory name kept from tl1227; the mechanism
+// is the schema-2 event log migration) migrates legacy schema-2 session event logs
+// to the schema-1 flat form (tl1227: schema-2 读兼容退役第二阶段).
 //
 // It walks a Reasonix projects root for every *.events.jsonl sidecar (main,
 // guardian and repairlog variants), classifies each the same way the reader's
 // probe does, and either verifies (check) or migrates (apply) every schema-2
-// log through agent.MigrateSessionDAGLog. The script is idempotent: migrated
-// sessions report skipped-not-dag on re-runs, and check mode never writes.
+// log through agent.MigrateSessionEventLog. The script is idempotent: migrated
+// sessions report skipped-not-schema2 on re-runs, and check mode never writes.
 //
 // Usage:
 //
@@ -20,7 +21,7 @@
 // Every human-facing progress line goes to stderr, and stays pure ASCII because
 // a Chinese Windows console is GBK and cannot print arbitrary UTF-8.
 //
-// Each report line is one SessionDAGMigrationReport JSON object; the final
+// Each report line is one SessionEventLogMigrationReport JSON object; the final
 // line is a summary object with kind=summary.
 package main
 
@@ -46,7 +47,7 @@ type summary struct {
 	Mode        string `json:"mode"`
 	Total       int    `json:"total"`
 	Scanned     int    `json:"scanned"`
-	DAG         int    `json:"dag"`
+	Schema2     int    `json:"schema2"`
 	Migrated    int    `json:"migrated"`
 	Checked     int    `json:"checked"`
 	Skipped     int    `json:"skipped"`
@@ -64,11 +65,11 @@ type summary struct {
 	// loaded as sessions, so rewriting them would edit the only copy worth
 	// keeping. -include-backups opts in.
 	SnapshotsExcluded int `json:"snapshots_excluded,omitempty"`
-	// DagBackups lists the schema-2 originals preserved by apply.
-	DagBackups     []string `json:"dag_backups,omitempty"`
-	DAGSessions    []string `json:"dag_sessions,omitempty"`
-	FailedSessions []string `json:"failed_sessions,omitempty"`
-	WalkWarnings   []string `json:"walk_warnings,omitempty"`
+	// Schema2Backups lists the schema-2 originals preserved by apply.
+	Schema2Backups  []string `json:"schema2_backups,omitempty"`
+	Schema2Sessions []string `json:"schema2_sessions,omitempty"`
+	FailedSessions  []string `json:"failed_sessions,omitempty"`
+	WalkWarnings    []string `json:"walk_warnings,omitempty"`
 }
 
 func main() {
@@ -84,15 +85,15 @@ func run() int {
 	out := flag.String("out", "", "optional JSONL report path (default stdout only)")
 	only := flag.String("only", "", "only handle sessions whose path contains this substring")
 	force := flag.Bool("force", false, "apply even when a reasonix process looks alive")
-	verbose := flag.Bool("v", false, "also report sessions that are already flat (skip-not-dag)")
+	verbose := flag.Bool("v", false, "also report sessions that are already flat (skip-not-schema2)")
 	quiet := flag.Bool("quiet", false, "suppress every stderr progress line (stdout JSONL only)")
 	every := flag.Int("progress-every", 25, "print a progress line every N untouched sessions")
 	includeBackups := flag.Bool("include-backups", false, "also migrate self-heal *.pre-repair-* snapshot directories")
 	flag.Parse()
 
-	migrationMode := agent.SessionDAGMigrationMode(*mode)
+	migrationMode := agent.SessionEventLogMigrationMode(*mode)
 	switch migrationMode {
-	case agent.SessionDAGMigrationCheck, agent.SessionDAGMigrationApply:
+	case agent.SessionEventLogMigrationCheck, agent.SessionEventLogMigrationApply:
 	default:
 		fmt.Fprintf(os.Stderr, "unknown mode %q (want check or apply)\n", *mode)
 		return 2
@@ -109,7 +110,7 @@ func run() int {
 	// The session API already skips sessions whose lease another runtime holds,
 	// but a live desktop can also append between our probe and our rename, so
 	// refuse outright instead of racing it.
-	if migrationMode == agent.SessionDAGMigrationApply && !*force {
+	if migrationMode == agent.SessionEventLogMigrationApply && !*force {
 		if name, alive := reasonixRunning(); alive {
 			logf("")
 			logf("REFUSED: %s is running.", name)
@@ -200,7 +201,7 @@ func run() int {
 	}
 
 	logf("tl1227 dag-migrate: mode=%s targets=%d root=%s", *mode, sum.Total, *root)
-	if migrationMode == agent.SessionDAGMigrationApply {
+	if migrationMode == agent.SessionEventLogMigrationApply {
 		logf("rewriting logs; every migrated session keeps its schema-2 bytes at *.dagbak-tl1227")
 	}
 
@@ -237,21 +238,21 @@ func run() int {
 		}
 
 		switch report.Status {
-		case agent.SessionDAGMigrated:
+		case agent.SessionEventLogMigrated:
 			sum.Migrated++
 			if report.BackupPath != "" {
-				sum.DagBackups = append(sum.DagBackups, report.BackupPath)
+				sum.Schema2Backups = append(sum.Schema2Backups, report.BackupPath)
 			}
-		case agent.SessionDAGChecked:
+		case agent.SessionEventLogChecked:
 			sum.Checked++
-			sum.DAG++
-			sum.DAGSessions = append(sum.DAGSessions, sessionPath)
-		case agent.SessionDAGSkipNotDAG:
+			sum.Schema2++
+			sum.Schema2Sessions = append(sum.Schema2Sessions, sessionPath)
+		case agent.SessionEventLogSkipNotSchema2:
 			// already flat: the normal case once the migration is done
 		default:
 			sum.Skipped++
-			sum.DAG++
-			sum.DAGSessions = append(sum.DAGSessions, sessionPath)
+			sum.Schema2++
+			sum.Schema2Sessions = append(sum.Schema2Sessions, sessionPath)
 			sum.SkipReasons[string(report.Status)]++
 		}
 
@@ -275,7 +276,7 @@ func run() int {
 	logf("=== tl1227 dag-migrate %s ===", *mode)
 	logf("root      : %s", *root)
 	logf("targets   : %d (processed %d)", sum.Total, sum.Scanned)
-	if migrationMode == agent.SessionDAGMigrationApply {
+	if migrationMode == agent.SessionEventLogMigrationApply {
 		logf("migrated  : %d", sum.Migrated)
 	} else {
 		logf("schema2   : %d", sum.Checked)
@@ -296,7 +297,7 @@ func run() int {
 	if interrupted {
 		logf("NOTE      : interrupted; completed sessions above are final, re-run to continue")
 	}
-	if migrationMode == agent.SessionDAGMigrationApply {
+	if migrationMode == agent.SessionEventLogMigrationApply {
 		if sum.Migrated > 0 {
 			logf("backups   : %d under *.dagbak-tl1227 (rollback = restore over the log)", sum.Migrated)
 			logf("NEXT      : re-run `-mode check`; a clean state is `schema2 : 0, skipped : 0`")
@@ -316,7 +317,7 @@ func run() int {
 // migrateOne isolates one session: the shared API is careful, but a malformed
 // log can still trip a panic deep inside replay, and one bad session must not
 // take the whole batch down.
-func migrateOne(ctx context.Context, sessionPath string, mode agent.SessionDAGMigrationMode) (report *agent.SessionDAGMigrationReport, err error) {
+func migrateOne(ctx context.Context, sessionPath string, mode agent.SessionEventLogMigrationMode) (report *agent.SessionEventLogMigrationReport, err error) {
 	defer func() {
 		if r := recover(); r != nil {
 			buf := make([]byte, 8192)
@@ -324,7 +325,7 @@ func migrateOne(ctx context.Context, sessionPath string, mode agent.SessionDAGMi
 			err = fmt.Errorf("panic: %v\n%s", r, strings.TrimSpace(string(buf[:n])))
 		}
 	}()
-	return agent.MigrateSessionDAGLog(ctx, sessionPath, mode)
+	return agent.MigrateSessionEventLog(ctx, sessionPath, mode)
 }
 
 // collectTargets does a first pass so progress can report a real total (and an
@@ -419,7 +420,7 @@ func (p *printer) note(important bool, label string) {
 // describe turns one report into a single human line and says whether it is
 // worth printing unconditionally (migrations, skips and failures are; already
 // flat sessions are only interesting in verbose mode).
-func describe(rep *agent.SessionDAGMigrationReport, label string) (bool, string) {
+func describe(rep *agent.SessionEventLogMigrationReport, label string) (bool, string) {
 	ok := func(b bool) string {
 		if b {
 			return "ok"
@@ -427,21 +428,21 @@ func describe(rep *agent.SessionDAGMigrationReport, label string) (bool, string)
 		return "MISMATCH"
 	}
 	switch rep.Status {
-	case agent.SessionDAGMigrated:
+	case agent.SessionEventLogMigrated:
 		return true, fmt.Sprintf("%-12s %s -> %s  msgs=%d roles=%s digest=%s  backup=%s",
 			"MIGRATED", humanBytes(rep.LogBytesBefore), humanBytes(rep.LogBytesAfter),
 			rep.MessageCount, ok(rep.RolesMatch), ok(rep.DigestMatch), filepath.Base(rep.BackupPath))
-	case agent.SessionDAGChecked:
+	case agent.SessionEventLogChecked:
 		return true, fmt.Sprintf("%-12s %s  msgs=%d heads=%d roles=%s digest=%s",
 			"SCHEMA2", humanBytes(rep.LogBytesBefore), rep.MessageCount, rep.HeadCount,
 			ok(rep.RolesMatch), ok(rep.DigestMatch))
-	case agent.SessionDAGSkipLease:
+	case agent.SessionEventLogSkipLease:
 		return true, fmt.Sprintf("%-12s %s  another runtime holds the lease", "SKIP", label)
-	case agent.SessionDAGSkipDamaged:
+	case agent.SessionEventLogSkipDamaged:
 		return true, fmt.Sprintf("%-12s %s  %s", "SKIP", label, damagedNote(rep))
-	case agent.SessionDAGSkipForeignHead:
+	case agent.SessionEventLogSkipForeignHead:
 		return true, fmt.Sprintf("%-12s %s  %s", "SKIP", label, rep.Detail)
-	case agent.SessionDAGSkipNotDAG:
+	case agent.SessionEventLogSkipNotSchema2:
 		// Already flat: the boring majority, shown only with -v.
 		return false, fmt.Sprintf("%-12s %s", "flat", label)
 	default:
@@ -449,7 +450,7 @@ func describe(rep *agent.SessionDAGMigrationReport, label string) (bool, string)
 	}
 }
 
-func damagedNote(rep *agent.SessionDAGMigrationReport) string {
+func damagedNote(rep *agent.SessionEventLogMigrationReport) string {
 	if rep.Detail != "" {
 		return "damaged source, left for the rescue path: " + rep.Detail
 	}

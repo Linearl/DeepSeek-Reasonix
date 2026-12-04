@@ -56,7 +56,7 @@ func MigrateLegacy(ctx context.Context, sourcePath, targetRoot string) (Migratio
 	return MigrateLegacyHead(ctx, sourcePath, targetRoot, "")
 }
 
-// MigrateLegacyHead turns one reachable legacy DAG head into its own canonical
+// MigrateLegacyHead turns one reachable legacy schema-2 head into its own canonical
 // session. An empty head ID imports the legacy file's selected/default view.
 // Head identity participates in both the deterministic target ID and migration
 // map key, so continuing two old heads can never merge their future writes.

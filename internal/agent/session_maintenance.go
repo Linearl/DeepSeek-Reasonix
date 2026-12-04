@@ -8,7 +8,7 @@ import (
 	"reasonix/internal/provider"
 )
 
-// tl1280 —— DAG 写路径慢车道删除后的维护入口收敛。
+// tl1280 —— schema-2 写路径慢车道删除后的维护入口收敛。
 //
 // CompactSessionFile 与 TrimSessionOversizeToolResults 的主体本来就是
 // schema-1 通路（lease → LoadSession → SaveRewriteCompact）；只有附着在它们

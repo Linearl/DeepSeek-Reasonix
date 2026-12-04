@@ -91,7 +91,7 @@ func TestSessionDirForPathAcceptsEngineProjectContainerDirs(t *testing.T) {
 	if _, _, err := app.sessionDirForPath(notASession); err == nil {
 		t.Fatal("a non-transcript name must stay refused")
 	}
-	// A guardian events log (append-only DAG sidecar) is not a transcript.
+	// A guardian events log (append-only event-log sidecar) is not a transcript.
 	eventsPath := filepath.Join(sessionsDir, "20261024-172129-abcd1234.session.guardian.events.jsonl")
 	if _, _, err := app.sessionDirForPath(eventsPath); err == nil {
 		t.Fatal("a guardian events log must stay refused: only the transcript is session-shaped")

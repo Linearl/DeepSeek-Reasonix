@@ -76,7 +76,7 @@ function bodyText(): string {
 
 const MAIN_PATH = "/sessions/gc.jsonl";
 const FORK_HEAD = "deadbeefdeadbeef";
-// tl1430: after the DAG retirement a candidate row IS a file (headId is
+// tl1430: after the schema-2 retirement a candidate row IS a file (headId is
 // always empty) - the fork lives in its own recovery file, and activating it
 // adopts that file as the main line. The mock keeps the old head id only to
 // pin the short badge the row renders.

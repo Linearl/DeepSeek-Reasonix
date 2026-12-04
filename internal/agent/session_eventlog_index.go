@@ -37,7 +37,7 @@ func (idx *SessionHeadIndex) Current(sessionPath string) bool {
 	if err != nil || info.IsDir() || info.Size() != idx.LogSize {
 		return false
 	}
-	header, ok, err := readSessionDAGHeader(sessionPath)
+	header, ok, err := readSessionEventLogHeader(sessionPath)
 	return err == nil && ok && header.generation == idx.LogGeneration
 }
 
@@ -59,7 +59,7 @@ func ReadSessionHeadIndex(sessionPath string) (*SessionHeadIndex, error) {
 	if err := json.Unmarshal(b, &idx); err != nil {
 		return nil, err
 	}
-	if idx.SchemaVersion != sessionDAGSchemaVersion {
+	if idx.SchemaVersion != sessionEventLogSchemaVersion {
 		return nil, nil
 	}
 	if idx.Heads == nil {
@@ -68,7 +68,7 @@ func ReadSessionHeadIndex(sessionPath string) (*SessionHeadIndex, error) {
 	return &idx, nil
 }
 
-func writeSessionDAGIndex(ctx context.Context, sessionPath string, st *sessionDAGState) error {
+func writeSessionEventLogIndex(ctx context.Context, sessionPath string, st *sessionEventLogState) error {
 	indexPath := store.SessionEventIndex(sessionPath)
 	if indexPath == "" || st == nil {
 		return nil
@@ -83,7 +83,7 @@ func writeSessionDAGIndex(ctx context.Context, sessionPath string, st *sessionDA
 		return err
 	}
 	idx := SessionHeadIndex{
-		SchemaVersion: sessionDAGSchemaVersion,
+		SchemaVersion: sessionEventLogSchemaVersion,
 		LogSize:       st.size,
 		LogGeneration: st.generation,
 		SelectedHead:  selected,
@@ -109,12 +109,12 @@ func refreshSessionEventIndexContext(ctx context.Context, sessionPath string, ms
 	if err != nil {
 		return err
 	}
-	if !probe.dag {
+	if !probe.schema2 {
 		return writeSessionEventIndexContext(ctx, sessionPath, msgs, digest, revision)
 	}
-	st, err := replaySessionDAG(ctx, store.SessionEventLog(sessionPath), defaultSessionReplayLimits)
+	st, err := replaySchema2EventLog(ctx, store.SessionEventLog(sessionPath), defaultSessionReplayLimits)
 	if err != nil {
 		return err
 	}
-	return writeSessionDAGIndex(ctx, sessionPath, st)
+	return writeSessionEventLogIndex(ctx, sessionPath, st)
 }

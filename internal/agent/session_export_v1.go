@@ -30,7 +30,7 @@ func ExportSessionSchemaOne(src, dst string) error {
 	if err != nil {
 		return err
 	}
-	if !res.dag {
+	if !res.schema2 {
 		return fmt.Errorf("export session: %s is not a schema-2 session", src)
 	}
 	if err := os.MkdirAll(filepath.Dir(dst), 0o755); err != nil {

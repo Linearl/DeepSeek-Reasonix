@@ -13,7 +13,7 @@ import (
 )
 
 // newBranchFlowChatTUI builds a fresh flat session (schema-1 since tl-1173 P1;
-// new sessions no longer carry an in-log DAG head) for the /branch and /switch
+// new sessions no longer carry an in-log schema-2 head) for the /branch and /switch
 // command flows. The returned path is the source log; after /branch the
 // controller binds a NEW session object (the child file), so tests must reach
 // the live session through ctrl.Executor() rather than the original one.
@@ -37,7 +37,7 @@ func newBranchFlowChatTUI(t *testing.T) (chatTUI, *control.Controller, string) {
 
 // TestBranchAndSwitchCommandsMoveBetweenSessionFiles pins the flat-session
 // /branch semantics: branching at the tip copies the conversation into a child
-// session FILE (the schema-1 path branchTip has always taken; in-log DAG heads
+// session FILE (the schema-1 path branchTip has always taken; in-log schema-2 heads
 // are a schema-2-only legacy retired with tl1227), marks it current in the
 // tree, and /switch moves back to the parent log and forward again by name.
 func TestBranchAndSwitchCommandsMoveBetweenSessionFiles(t *testing.T) {
@@ -76,7 +76,7 @@ func TestBranchAndSwitchCommandsMoveBetweenSessionFiles(t *testing.T) {
 // sessions are flat, ForkHead is gone, and ListSessionHeads is an always-nil
 // shim — so the whole body is retired with an explicit skip (no silent SKIP).
 func TestSessionsDiagnoseCountsSessionLogHeadsAndCleanupLeavesThem(t *testing.T) {
-	t.Skip("tl1280 DAG 写路径慢车道删除: 「单日志多头不构成恢复组」场景不可达——ForkHead/SelectSessionHead 随慢车道删除、ListSessionHeads 垫片恒空，显式退役非静默")
+	t.Skip("tl1280 schema-2 写路径慢车道删除: 「单日志多头不构成恢复组」场景不可达——ForkHead/SelectSessionHead 随慢车道删除、ListSessionHeads 垫片恒空，显式退役非静默")
 	t.Setenv("REASONIX_HOME", t.TempDir())
 	dir := t.TempDir()
 	path := filepath.Join(dir, "log.jsonl")

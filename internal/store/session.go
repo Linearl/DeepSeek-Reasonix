@@ -325,7 +325,7 @@ func IsSessionEventLogName(name string) bool {
 // ResolveSessionEventLog is the read-side half of the write/read path
 // convention: a reader may be handed either accepted shape — the transcript
 // path (<id>.jsonl) or an already-resolved event-log path (<id>.events.jsonl,
-// e.g. the path a sessionDAGState carries) — and normalizes it here instead of
+// e.g. the path a sessionEventLogState carries) — and normalizes it here instead of
 // re-spelling the suffix branch. Applying SessionEventLog to a resolved path
 // would yield "x.events.events.jsonl", which stats as missing and silently
 // reported size zero (task 104: the adaptive budget became a no-op for every

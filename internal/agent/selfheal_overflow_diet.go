@@ -35,12 +35,12 @@ import (
 // 的量级才先 Diet（本地零模型、必然成功）再让重建在小转录上跑完——
 // 两者用各自的 CAS 位去重，写路径都经 SaveRewriteCompact 的 CAS 保护。
 //
-// tl1083 §5.2-P0①：前置门槛改绑。原门槛「DAG 在位」（conversation.Head()）
-// 随 tl1173 P1（新会话全走 schema-1，defaultNewSessionDAGWriter=false）与
-// tl1227（存量 DAG 日志一次性迁移 schema-1、读侧单路径化）双双退役——
+// tl1083 §5.2-P0①：前置门槛改绑。原门槛「schema-2 日志在位」（conversation.Head()）
+// 随 tl1173 P1（新会话全走 schema-1，defaultNewSessionEventLogWriter=false）与
+// tl1227（存量 schema-2 日志一次性迁移 schema-1、读侧单路径化）双双退役——
 // 对迁移后的所有会话 Diet 结构性 return，1114 的零模型救命机制整机不可达
 // （实例①正是该形态）。裁决 2 选 A：改绑「存在可校验的物化转录」——
-// schema-1 的 SaveRewriteCompact 与 DAG 同享 CAS 语义（盘上 revision/digest
+// schema-1 的 SaveRewriteCompact 与 schema-2 写链同享 CAS 语义（盘上 revision/digest
 // 账本 + SessionSnapshotConflictError），重写管线原样复用，不新增通路。
 // 判据 fail-safe：校验失败即拒绝重写（与 1116「无备份不动手」同一纪律），
 // ERROR 留排查痕迹；备份白名单先行顺序不变（BackupSessionFiles 先于任何
@@ -125,7 +125,7 @@ func (a *Agent) kickOverflowDiet(reason string, est int) {
 
 // verifyMaterializedTranscript reports why the session's materialized
 // transcript cannot be verified for a CAS rewrite (nil when it can). The
-// tl1083 replacement for the retired DAG gate: the transcript must exist as
+// tl1083 replacement for the retired schema-2 gate: the transcript must exist as
 // bytes on disk this build owns (never a foreign file, never a future
 // schema), and the CAS ledger must be readable when artifacts carry content —
 // an unreadable ledger means no writer here can prove what it is about to
@@ -139,7 +139,7 @@ func verifyMaterializedTranscript(path string) error {
 	if probe.futureSchema {
 		return fmt.Errorf("event log schema %d is newer than this build supports", probe.schemaVersion)
 	}
-	if !probe.native && !probe.dag {
+	if !probe.native && !probe.schema2 {
 		return fmt.Errorf("event log is a foreign file this build does not own")
 	}
 	if !sessionArtifactsHaveContent(path) {
