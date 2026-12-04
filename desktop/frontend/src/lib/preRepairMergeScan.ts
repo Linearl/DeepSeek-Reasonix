@@ -34,7 +34,31 @@ const REASON_CODE_TO_KEY: Record<string, PreRepairReasonKey> = {
   "both-digest-failed": "settings.recoveryCopiesPreRepairReasonBothDigestFailed",
   "both-refused": "settings.recoveryCopiesPreRepairReasonBothRefused",
   unrelated: "settings.recoveryCopiesPreRepairReasonUnrelated",
+  // tl2004 血缘通道的内容级校验拒绝分型（报错文案分型：血缘在、内容校验不过）。
+  "kinship-id-conflict": "settings.recoveryCopiesPreRepairReasonKinshipIdConflict",
+  "kinship-timeline-conflict": "settings.recoveryCopiesPreRepairReasonKinshipTimeline",
 };
+
+/** formatPreRepairMergePreview renders the tl2004 merge-preview line for the
+ *  confirm dialog: how many messages will come in and where the splice lands.
+ *  kinship verdicts prepend the whole backup chain at the head (after the
+ *  identity preamble); prefix verdicts continue after the messages the main
+ *  line already holds. Returns null when there is no fresh verdict to show. */
+export function formatPreRepairMergePreview(
+  verdict: PreRepairMergeCheckView | undefined,
+  t: Translator,
+): string | null {
+  if (!verdict || normalizePreRepairScanStatus(verdict.status) !== "mergeable") return null;
+  const grafted = String(verdict.grafted ?? 0);
+  if (verdict.kinship) {
+    return t("settings.recoveryCopiesPreRepairMergePreviewKinship").replace("{n}", grafted);
+  }
+  const skipped = Math.max(0, verdict.forkIndex ?? 0);
+  return t("settings.recoveryCopiesPreRepairMergePreviewPrefix")
+    .replace("{skip}", String(skipped))
+    .replace("{n}", grafted)
+    .replace("{at}", String(skipped + 1));
+}
 
 /** normalizePreRepairScanStatus maps a backend verdict's status string into the
  *  closed three-state union. Unknown statuses fail closed to "blocked" so the

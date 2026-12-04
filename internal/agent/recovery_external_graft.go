@@ -93,6 +93,115 @@ func PreRepairRebuildAnchor(mainPath, backupDir string) (int64, bool) {
 	return anchorAt, true
 }
 
+// kinshipOK is the tl2004 lineage-shape check: backupDir must be a
+// "<stem>.pre-repair-<UTC compact>" directory whose stem equals the main
+// path's stem and whose stamp parses. This is the lineage *claim* only —
+// admission still requires the content-level checks in kinshipAdmissionVeto,
+// so a same-shaped directory holding an unrelated conversation never merges
+// on the claim alone (验收⑤). Fail-closed: an unparsable stamp means the
+// directory was not created by the backup mechanism's naming shape.
+func kinshipOK(mainPath, backupDir string) bool {
+	name := filepath.Base(filepath.Clean(backupDir))
+	idx := strings.LastIndex(name, store.SessionPreRepairBackupSuffix)
+	if idx <= 0 {
+		return false
+	}
+	stamp := name[idx+len(store.SessionPreRepairBackupSuffix):]
+	if _, err := time.Parse("20060102T150405", stamp); err != nil {
+		return false
+	}
+	return name[:idx] == sessionFileStem(mainPath)
+}
+
+// kinshipAnchorContradicted reports whether the main line's repair log names
+// this backup directory yet the anchor verdict fails (stamp newer than the
+// logged moment, or an unparsable log time). A record naming the directory is
+// proof the backup mechanism once held *this* directory; the anchor failing
+// after that means the directory's stamp no longer fits its own registration —
+// the contents were swapped or the name forged. The kinship channel treats
+// that as a veto (fail-closed); a log with no record for the directory at all
+// (the unanchored legacy shape) is not a contradiction.
+func kinshipAnchorContradicted(mainPath, backupDir string) bool {
+	records, err := ListSessionRepairRecordsFor(mainPath)
+	if err != nil {
+		return false // log unreadable: no evidence either way, kinship may proceed to content checks
+	}
+	mentioned := false
+	for _, rec := range records {
+		if rec.BackupDir == "" || filepath.Clean(rec.BackupDir) != filepath.Clean(backupDir) {
+			continue
+		}
+		mentioned = true
+		break
+	}
+	if !mentioned {
+		return false
+	}
+	_, anchored := PreRepairRebuildAnchor(mainPath, backupDir)
+	return !anchored
+}
+
+// kinshipAdmissionVeto runs the content-level admission checks for the
+// tl2004 kinship channel (方案一第2条：准入条件，防误合):
+//
+//  1. message-id disjointness — a message id present on both sides names the
+//     same transcript identity; on a zero-content-overlap pair (the only way
+//     this channel is reached) any id intersection means the two sides carry
+//     *different content under the same id*, and merging would put duplicate
+//     ids into one transcript. Refused with the conflicting ids listed in the
+//     detail (验收②).
+//  2. splice-point timeline sanity — when both sides carry CreatedAt stamps,
+//     the backup's last message must not be newer than the main line's first
+//     historical message: the merge puts the backup chain *before* the main
+//     line, and a backup that starts where the main line ends is not a
+//     displaced predecessor. Missing stamps (legacy lines) skip the check —
+//     metadata absence never rejects a genuine backup.
+//
+// reason codes: "kinship-id-conflict", "kinship-timeline-conflict".
+func kinshipAdmissionVeto(ownerTrim, backupTrim []provider.Message) (reasonCode, detail string, veto bool) {
+	ownerIDs := make(map[string]struct{})
+	for _, m := range ownerTrim {
+		if m.ID != "" {
+			ownerIDs[m.ID] = struct{}{}
+		}
+	}
+	if len(ownerIDs) > 0 {
+		conflicts := make([]string, 0, 4)
+		seen := make(map[string]struct{}, 4)
+		for _, m := range backupTrim {
+			if m.ID == "" {
+				continue
+			}
+			if _, hit := ownerIDs[m.ID]; !hit {
+				continue
+			}
+			if _, dup := seen[m.ID]; dup {
+				continue
+			}
+			seen[m.ID] = struct{}{}
+			conflicts = append(conflicts, m.ID)
+			if len(conflicts) >= 8 {
+				break
+			}
+		}
+		if len(conflicts) > 0 {
+			return "kinship-id-conflict", fmt.Sprintf(
+				"the backup and the main line share message ids with different content; merging would duplicate transcript identities — conflicting ids (up to 8): %s",
+				strings.Join(conflicts, ", ")), true
+		}
+	}
+	if len(backupTrim) > 0 && len(ownerTrim) > 0 {
+		backupLast := backupTrim[len(backupTrim)-1].CreatedAt
+		ownerFirst := ownerTrim[0].CreatedAt
+		if backupLast > 0 && ownerFirst > 0 && backupLast > ownerFirst {
+			return "kinship-timeline-conflict", fmt.Sprintf(
+				"the backup's last message (%d) is newer than the main line's first historical message (%d); a displaced predecessor cannot start where the main line ends",
+				backupLast, ownerFirst), true
+		}
+	}
+	return "", "", false
+}
+
 // ExternalPrefixGraftStatus is the three-state dry-run verdict for merging an
 // external pre-repair backup transcript back onto its live main line.
 type ExternalPrefixGraftStatus string
@@ -122,6 +231,14 @@ type ExternalPrefixGraftPlan struct {
 	Side          string // "owner" | "backup" | "both" | ""
 	ReasonCode    string // "owner-damaged" | "backup-damaged" | "owner-dirty" | ... | "unrelated"
 	ReasonDetail  string
+	// Kinship (tl2004) reports that the mergeable verdict came from the
+	// directory-kinship channel rather than content overlap or the repair
+	// anchor: the backup directory itself ("<stem>.pre-repair-<stamp>", same
+	// stem, parsable stamp) is the lineage proof, and the content-level
+	// admission checks (message-id disjointness + splice-point sanity) passed.
+	// The desktop preview uses it to phrase the splice point (whole chain
+	// prepends at the head) instead of the prefix-gap wording.
+	Kinship bool
 
 	gapMessages []provider.Message
 }
@@ -191,6 +308,35 @@ func planGraftSessionExternalPrefix(mainPath, externalTranscript string) Externa
 			plan.gapMessages = backupTrim
 			plan.Degraded = spliceDegradedSides(ownerRead, backupRead)
 			plan.ReasonDetail = fmt.Sprintf("promote repair anchor at %d ties this backup to the main line's rebuild; the displaced chain prepends at the head", anchorAt)
+			return plan
+		}
+		// tl2004 验收①/⑤（血缘合并识别）：锚通道之上再加血缘通道——目录名
+		// "<stem>.pre-repair-<UTC紧凑时间>"（同 stem、stamp 可解析）本身就是
+		// 备份机制的血缘声明（backupSessionFiles/promote 归档的唯一命名形态），
+		// 不依赖 repairlog 锚（存量备份无锚：锚通道是 tl2003 修复后才有的，
+		// 存量现场靠本通道解锁）。fail-closed 否决：repairlog 有本目录的登记
+		// 但锚判不成立（备份 stamp 晚于登记时刻/登记时间不可解析）=目录在登
+		// 记后被换过内容或伪造——篡改嫌疑，血缘通道不放行（tl2003 对偶现场）。
+		// 血缘不是无条件放行：内容级校验（消息 id 零冲突 + 衔接点时间线自洽）
+		// 是准入条件——非 pre-repair 关系的同名目录（手工伪造/同名误配）在
+		// 这里被拦下，真无关对话的保护不放松。
+		if kinshipOK(mainPath, filepath.Dir(externalTranscript)) &&
+			!kinshipAnchorContradicted(mainPath, filepath.Dir(externalTranscript)) &&
+			len(backupTrim) > 0 && len(ownerTrim) > 0 {
+			if code, detail, veto := kinshipAdmissionVeto(ownerTrim, backupTrim); veto {
+				plan.Status = ExternalPrefixGraftBlocked
+				plan.Side = "both"
+				plan.ReasonCode = code
+				plan.ReasonDetail = detail
+				return plan
+			}
+			plan.ForkIndex = 0
+			plan.Status = ExternalPrefixGraftMergeable
+			plan.Grafted = len(backupTrim)
+			plan.gapMessages = backupTrim
+			plan.Kinship = true
+			plan.Degraded = spliceDegradedSides(ownerRead, backupRead)
+			plan.ReasonDetail = "pre-repair directory kinship ties this backup to the main line; the displaced chain prepends at the head (content-level admission checks passed)"
 			return plan
 		}
 		// 备份与主线无任何交点：两条无关链，把整份备份接进主线上是破坏性的

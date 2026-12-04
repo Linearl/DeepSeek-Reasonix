@@ -261,6 +261,11 @@ type Options struct {
 	// target's resource remount (the manual tab-reopen path) for a session
 	// wedged no-longer-writable. Nil keeps every reopen a refusal (CLI/tests).
 	OnSessionReopen func(contactID string) (reopened, known bool, err error)
+	// OnSessionRelease (tl2004) is the session_release tool's host hook: the
+	// open-tab precondition (an open tab refuses — its controller holds the
+	// live message state). Nil keeps the tool on the agent-local path
+	// (CLI/tests: no tabs exist to check).
+	OnSessionRelease func(sessionPath string) error
 	// OnSessionTurnStatus (task 319) exposes a peer's authoritative turn
 	// lifecycle to the subscription verdict (abnormal-end detection). Nil
 	// keeps every status unknown so the detector never guesses a death.
@@ -2602,6 +2607,11 @@ func build(ctx context.Context, opts Options) (*BuildResult, error) {
 			SetModel: opts.OnSessionSetModel,
 			Reopen:   opts.OnSessionReopen,
 		},
+		// tl2004: session_release 的宿主前置（开 tab 拒绝）。nil（CLI/测试）
+		// = 工具走 agent 本地执行路径。
+		SessionRelease: agent.SessionReleaseHooks{
+			Release: opts.OnSessionRelease,
+		},
 		SessionTurnStatus: opts.OnSessionTurnStatus,
 		// Task 173: parameter-level panel gates, checked at call time with
 		// actionable refusals that name the panel switch.
@@ -2668,8 +2678,12 @@ func build(ctx context.Context, opts Options) (*BuildResult, error) {
 	// Task 274: cross-session control (stop/set_model) — registered only
 	// under its own experimental switch (fork rule 2, default off): with
 	// the switch off the directory gains no mutating verbs at all.
+	// tl2004: session_release rides the same switch — same family (a mutating
+	// surface over session in-process state), same directory-resolution
+	// permission boundary, no extra config face.
 	if cfg.Agent.ExperimentalSessionControl {
 		reg.Add(agent.NewSessionControlTool(collab))
+		reg.Add(agent.NewSessionReleaseTool(collab))
 	}
 	// Task 235 / 689: the receive half of the collab mailbox. Pure pull
 	// into a tool result (D1) — settle=true claims+acks, settle=false

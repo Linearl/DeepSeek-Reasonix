@@ -89,7 +89,10 @@ func TestTL1919CheckPreRepairMergeabilityParityWithMerge(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	// 9. unrelated（主线与备份各写独立历史，无任何交点）
+	// 9. 血缘形态+零内容重合（tl2004 语义：原 unrelated 判定升级）——同 stem
+	// +合法 stamp 备份目录旁侧有活宿主 = 血缘声明成立，无锚走血缘通道，内容
+	// 级校验（id 零冲突+衔接点时间线）通过 → mergeable。真无关（非备份目录
+	// 形态）的拒绝由 agent 层对偶钉住（TestTl2004NonBackupShapeUnrelatedStaysBlocked）。
 	unrelOwner := filepath.Join(sessions, "unrel1919.jsonl")
 	unrelOwnerSess := agent.NewSession("sys")
 	unrelOwnerSess.Add(provider.Message{Role: provider.RoleUser, Content: "owner topic A"})
@@ -126,7 +129,7 @@ func TestTL1919CheckPreRepairMergeabilityParityWithMerge(t *testing.T) {
 		{name: "transcript-missing", dir: tmDir, wantStatus: "blocked", wantSide: "backup", wantReason: "transcript-missing"},
 		{name: "orphan", dir: orphanDir, wantStatus: "blocked", wantSide: "owner", wantReason: "orphan"},
 		{name: "owner-archived", dir: archDir, wantStatus: "blocked", wantSide: "owner", wantReason: "owner-archived"},
-		{name: "unrelated", dir: unrelDir, wantStatus: "blocked", wantSide: "both", wantReason: "unrelated"},
+		{name: "kinship-unrelated-content", dir: unrelDir, wantStatus: "mergeable"},
 		{name: "outside-session-dirs", dir: outsideDir, wantStatus: "blocked", wantSide: "backup", wantReason: "outside-session-dirs"},
 	}
 

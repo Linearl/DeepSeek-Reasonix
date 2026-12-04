@@ -561,6 +561,13 @@ export interface PreRepairMergeCheckView {
   side?: string;
   reasonCode?: string;
   reasonDetail?: string;
+  /** tl2004: splice point for the merge preview. 0 = the whole backup chain
+   *  prepends at the head (kinship/anchor channel); n>0 = the main line
+   *  already holds the first n backup messages; -1 on blocked verdicts. */
+  forkIndex?: number;
+  /** tl2004: verdict came from the directory-kinship channel (backup directory
+   *  name ties the backup to this main line; content-level admission passed). */
+  kinship?: boolean;
 }
 
 /** tl1674b 阶段二: the manual-splice chain preview — the criteria verdict plus
@@ -5010,7 +5017,7 @@ function makeMockApp(): AppBindings {
     },
     async CheckPreRepairMergeability(dir: string): Promise<PreRepairMergeCheckView> {
       // mock: dry-run check returns covered in browser-dev mode
-      return { dir, status: "covered", grafted: 0, ownerMessages: 0 };
+      return { dir, status: "covered", grafted: 0, ownerMessages: 0, forkIndex: -1, kinship: false };
     },
     async PreviewPreRepairSplice(dir: string): Promise<PreRepairSplicePreviewView> {
       // mock: browser-dev preview with a plausible diverged shape

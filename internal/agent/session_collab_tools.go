@@ -102,6 +102,12 @@ type SessionCollabConfig struct {
 	// Both funcs nil keeps session_control a refusal (CLI/tests build configs
 	// without a host runtime).
 	SessionControl SessionControlHooks
+	// SessionRelease (tl2004) carries the host's open-tab precondition for the
+	// session_release unlock tool: an open tab on the target refuses (its
+	// controller holds the live message state), then the agent-local release
+	// (orphan lease sweep + snapshot cache drop) runs. Nil keeps the tool on
+	// the agent-local path (CLI/tests: no tabs exist to check).
+	SessionRelease SessionReleaseHooks
 	// SessionTurnStatus (task 319) exposes a peer's authoritative turn
 	// lifecycle (event.TurnStatus as string: completed/failed/interrupted/
 	// recovery_required/...). The subscription verdict classifies an abnormal
