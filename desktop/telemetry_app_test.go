@@ -20,12 +20,16 @@ import (
 )
 
 // beaconTestServer captures every POST to /t/beacon with its decoded JSON body.
+// The handler enforces the production key gate (tl1997: missing or wrong
+// X-Beacon-Key = 401 "bad key"), so every test in this family doubles as the
+// tl2018 regression net — a client that stops sending the key goes red here.
 type beaconTestServer struct {
-	srv     *httptest.Server
-	mu      sync.Mutex
-	bodies  []map[string]any
-	methods []string
-	failing atomic.Bool
+	srv      *httptest.Server
+	mu       sync.Mutex
+	bodies   []map[string]any
+	methods  []string
+	rejected int
+	failing  atomic.Bool
 }
 
 func newBeaconTestServer(t *testing.T) *beaconTestServer {
@@ -38,6 +42,12 @@ func newBeaconTestServer(t *testing.T) *beaconTestServer {
 		_ = json.Unmarshal(body, &payload)
 		ts.mu.Lock()
 		ts.methods = append(ts.methods, r.Method)
+		if r.Header.Get(beaconKeyHeader) != beaconKey {
+			ts.rejected++
+			ts.mu.Unlock()
+			w.WriteHeader(http.StatusUnauthorized)
+			return
+		}
 		if ts.failing.Load() {
 			ts.mu.Unlock()
 			w.WriteHeader(http.StatusInternalServerError)
@@ -50,6 +60,12 @@ func newBeaconTestServer(t *testing.T) *beaconTestServer {
 	ts.srv = httptest.NewServer(mux)
 	t.Cleanup(ts.srv.Close)
 	return ts
+}
+
+func (ts *beaconTestServer) rejections() int {
+	ts.mu.Lock()
+	defer ts.mu.Unlock()
+	return ts.rejected
 }
 
 func (ts *beaconTestServer) count() int {
@@ -114,6 +130,37 @@ func applyBeaconConfigSwitch(t *testing.T, enabled bool) {
 	body := "[desktop]\nbeacon_telemetry = " + map[bool]string{true: "true", false: "false"}[enabled] + "\n"
 	if err := os.WriteFile(userCfg, []byte(body), 0o644); err != nil {
 		t.Fatal(err)
+	}
+}
+
+// TestBeaconRoundAcceptedByKeyEnforcingEndpoint is the tl2018 end-to-end
+// regression (acceptance 3): a launch whose jitter window elapsed must land
+// its boot (and daily) payload on an endpoint that enforces the production
+// key gate — the exact step every v1.38.3 POST failed (401 "bad key", report
+// silently dropped, /t/recent stayed empty). The mock rejects keyless or
+// wrong-key POSTs exactly like beacon.py, so "two accepted payloads, zero
+// rejections" proves both the wire path and the gate credential.
+//
+// The key literal is asserted against the tl1997 NAS deployment value: the
+// mock comparing client constant to client constant cannot catch a joint
+// drift, so this pin is what forces a coordinated rotation (change the server
+// and this constant together, update this test, and the failure goes away).
+func TestBeaconRoundAcceptedByKeyEnforcingEndpoint(t *testing.T) {
+	if beaconKey != "rk_75b9bc951c754a2a" {
+		t.Fatalf("beacon key %q drifted from the tl1997 NAS deployment value — rotate the server side and this constant together", beaconKey)
+	}
+	ts := armBeaconTest(t)
+	clearBeaconStateFiles(t)
+	NewApp().deliverBeacons()
+	if got := ts.count(); got != 2 {
+		t.Fatalf("accepted payloads = %d, want 2 (boot + daily on a key-enforcing endpoint)", got)
+	}
+	boot := ts.payload(0)
+	if boot["event"] != "boot" {
+		t.Fatalf("first payload event = %v, want boot", boot["event"])
+	}
+	if got := ts.rejections(); got != 0 {
+		t.Fatalf("endpoint rejected %d POSTs, want 0 — the client is not sending the gate key", got)
 	}
 }
 

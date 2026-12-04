@@ -52,6 +52,17 @@ import (
 // REASONIX_TELEMETRY_ENDPOINT (documented for local mock servers only).
 var beaconEndpoint = "https://reasonix.iepose.cn/t/beacon"
 
+// beaconKeyHeader / beaconKey are the receiver's application-layer gate
+// (tl1997 deployment: the public endpoint has no auth front, so beacon.py
+// rejects every POST whose header is missing or wrong with 401 "bad key").
+// tl2018 lesson: the key never made it from the NAS-side contract back into
+// the client task, so every v1.38.3 beacon POST was 401-rejected and silently
+// dropped (send-side errors are logged, never retried). The value rides the
+// binary like the endpoint — it is an anti-abuse gate for a content-free
+// counter, not a secret (published binaries are extractable by design).
+const beaconKeyHeader = "X-Beacon-Key"
+const beaconKey = "rk_75b9bc951c754a2a"
+
 // beaconJitterMax is the uniform delay ceiling applied before the first send
 // of a launch (coordinator ruling 2026-12-04: launches spread over one hour
 // so the beacon endpoint never sees a boot-time spike). Tests inject 0 (or a
@@ -257,6 +268,7 @@ func (a *App) sendBeacons() {
 func (a *App) deliverBeacons() {
 	id, err := installID()
 	if err != nil {
+		slog.Info("desktop: beacon round skipped", "stage", "install_id", "err", err)
 		return
 	}
 	// Counters first: claim the accumulated counts so a crashed send cannot
@@ -308,33 +320,39 @@ func (a *App) deliverBeacons() {
 	}
 }
 
-// postBeacon sends one JSON payload: a single attempt, 2s timeout, errors are
-// logged at debug and returned — callers stay silent by policy.
+// postBeacon sends one JSON payload: a single attempt, 2s timeout. Failures
+// are logged (Info = transport-level skip, e.g. offline; Warn = the endpoint
+// explicitly rejected the payload, e.g. the 401 that silently swallowed every
+// v1.38.3 report until tl2018) and returned — callers never retry.
 func postBeacon(ctx context.Context, payload any) error {
 	body, err := json.Marshal(payload)
 	if err != nil {
+		slog.Info("desktop: beacon send skipped", "stage", "marshal", "err", err)
 		return err
 	}
 	c, err := httpClient()
 	if err != nil {
+		slog.Info("desktop: beacon send skipped", "stage", "http_client", "err", err)
 		return err
 	}
 	sendCtx, cancel := context.WithTimeout(ctx, beaconPostTimeout)
 	defer cancel()
 	req, err := http.NewRequestWithContext(sendCtx, http.MethodPost, beaconTarget(), bytes.NewReader(body))
 	if err != nil {
+		slog.Info("desktop: beacon send skipped", "stage", "new_request", "err", err)
 		return err
 	}
 	req.Header.Set("Content-Type", "application/json")
+	req.Header.Set(beaconKeyHeader, beaconKey)
 	resp, err := c.Do(req)
 	if err != nil {
-		slog.Debug("desktop: beacon send skipped", "err", err)
+		slog.Info("desktop: beacon send skipped", "stage", "transport", "err", err)
 		return err
 	}
 	resp.Body.Close()
 	if resp.StatusCode >= 300 {
 		err := fmt.Errorf("beacon endpoint status %d", resp.StatusCode)
-		slog.Debug("desktop: beacon send rejected", "err", err)
+		slog.Warn("desktop: beacon send rejected", "status", resp.StatusCode, "err", err)
 		return err
 	}
 	return nil
