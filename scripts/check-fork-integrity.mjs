@@ -115,7 +115,7 @@ export const CHECKS = [
   { feature: "任务511 复发 inbox 锁 stale 侧车回收（防误杀契约）", file: "internal/collabinbox/stale_holder.go", patterns: ["clearStaleHolderIfDead", "pidalive.Alive", "never guess"] },
   { feature: "任务511 复发 mail 锁 stale 侧车回收（同契约孪生）", file: "internal/sessioncollab/sessioncollab.go", patterns: ["clearStaleHolderIfDead", "stale lock holder sidecar cleared"] },
   { feature: "任务511 复发 面板读取 INFO 留痕（静默通道哨兵）", file: "internal/collabinbox/collabinbox.go", patterns: ["collab inbox: panel read"] },
-  { feature: "任务511 复发 ListCollabMail 入口 INFO", file: "desktop/collab_inbox_app.go", patterns: ["collab inbox: ListCollabMail"] },
+  { feature: "任务511 复发 ListCollabMail 入口 INFO", file: "desktop/internal/desktop/collab/collab_inbox_app.go", patterns: ["collab inbox: ListCollabMail"] },
   { feature: "任务511 复发 History ReadDir 静默空分支诚实化（degraded 非 nil,false）", file: "internal/sessioncollab/sessioncollab.go", patterns: ["cannot list the mail directory", "listDirOrDefault"] },
   // 任务587（收件箱面板「后端正常前端空」断裂，2026-10-07）：失败/读取中与健康空
   // 三态分离 + catch 全链路上报 + 失败退避自动恢复，均为前端面行为修复——merge
@@ -125,7 +125,7 @@ export const CHECKS = [
   { feature: "任务587 前端日志本地兜底（console+ring buffer，网关断连不静默）", file: "desktop/frontend/src/lib/frontendLog.ts", patterns: ["drainFrontendLogRing", "RING_MAX"] },
   // 任务620（UI 三小修）：立即清理按钮与子代理标签移墙均为 fork 侧接缝，
   // 上游无此面，合并静默回退即丢功能，逐条锚定。
-  { feature: "任务620 收件箱立即清理（按钮直通 ApplyRetention，免 511 节流，回传新快照）", file: "desktop/collab_inbox_app.go", patterns: ["func (a *App) CleanCollabMailNow(", "store.ApplyRetention(collabInboxCtx())"] },
+  { feature: "任务620 收件箱立即清理（按钮直通 ApplyRetention，免 511 节流，回传新快照）", file: "desktop/internal/desktop/collab/collab_inbox_app.go", patterns: ["func CleanNow(", "ApplyRetention(collabInboxCtx())"], note: "tl2009: 方法体下沉包函数 CleanNow(viewer)，main 留壳" },
   { feature: "任务620 子代理标签显隐移侧栏增强墙（子代理面板前置置灰联动；1134 迁 ExperimentalLabSection）", file: "desktop/frontend/src/components/ExperimentalLabSection.tsx", patterns: ["[\"subagents\", \"workspace.subagentsTab\"]", "tabId === \"subagents\" && !Boolean(s.experimentalSubagentPanel)"] },
   // 任务649（收件箱改进包）：分段控件上移+胶囊分段 / 收发双方标签词 / 行 hover
   // 均为 fork 侧 UI 面，合并静默回退即复发「交付了但看不见」，逐条锚定。
@@ -270,7 +270,7 @@ export const CHECKS = [
   // { feature: "#9592 P0 只读/管理豁免", file: "internal/agent/tool_write_coordination.go", patterns: ["!plan.effects.WorkspaceMutation && !parentWriteGuardTarget(plan.runTool.Name())"] },
   { feature: "#9592 P2 hook 声明", file: "internal/hook/hook.go", patterns: ["MutatesWorkspace *bool"] },
   { feature: "#9592 P2 细化判定", file: "internal/hook/runner.go", patterns: ["h.MutatesWorkspace != nil && !*h.MutatesWorkspace"] },
-  { feature: "#9070 heartbeat 模型覆盖", file: "desktop/heartbeat.go", patterns: ["heartbeatModelRef", "SetModelForTab(tabMeta.ID, ref)"] },
+  { feature: "#9070 heartbeat 模型覆盖", file: "desktop/internal/desktop/heartbeat/engine.go", patterns: ["ModelRef", "e.host.SetModelForTab(tabID, ref)"], fix: "tl2009" },
   // parked: fork 分支不含该实现（1f8c3fe50 对齐时移除 / 上游另有设计）
   // { feature: "#9522 P1 预览入 job buffer", file: "internal/agent/subagent_progress.go", patterns: ["attachJobOutput", "writeJobPreview"] },
   { feature: "#9522 P1 完成摘要", file: "internal/jobs/result_digest.go", patterns: ["resultDigestOf"] },
@@ -385,7 +385,7 @@ export const CHECKS = [
   // ── 任务 184：host 性能监控 + heap profile（2026-09-19）───────────
   { feature: "任务184 监控开关与配置字段", file: "internal/config/config.go", patterns: ["experimental_perf_monitor", "perf_monitor_interval_seconds", "perf_monitor_retention_hours"] },
   { feature: "任务244 B1 心跳空转自终止开关", file: "internal/config/config.go", patterns: ["experimental_autonomous_idle_terminate"] },
-  { feature: "任务244 B1 心跳空转自终止逻辑", file: "desktop/heartbeat.go", patterns: ["heartbeatIdleTerminateStrikes", "evaluateIdleStreak", "IdleStreak"] },
+  { feature: "任务244 B1 心跳空转自终止逻辑", file: "desktop/internal/desktop/heartbeat/engine.go", patterns: ["IdleTerminateStrikes", "evaluateIdleStreak", "IdleStreak"] },
   { feature: "任务244 B2 循环中性继续注记开关", file: "internal/config/config.go", patterns: ["experimental_loop_streak_note"] },
   { feature: "任务244 B2 循环中性继续注记逻辑", file: "internal/agent/run_loop.go", patterns: ["maxLoopStreakNotes", "Loop-streak note"] },
   { feature: "任务244 B3 等待返回前复查开关", file: "internal/config/config.go", patterns: ["experimental_event_wait_recheck"] },
@@ -423,7 +423,7 @@ export const CHECKS = [
   { feature: "任务517 三语文案（tl1816 后=卡名+子开关 B1 文案；总开关 hint 随退役删）", file: "desktop/frontend/src/locales/zh.ts", patterns: ["\"settings.safetyCostControl\": \"安全 / 成本控制\"", "settings.autonomousIdleTerminate"] },
   { feature: "任务517 迁移语义测试", file: "internal/config/safety_cost_control_merge_test.go", patterns: ["TestSafetyCostControlMergeFoldsLegacyAgentTrues", "TestSafetyCostControlAllOffStaysOff"] },
   { feature: "任务244 B6 工具并发分级表文档化", file: "internal/agent/execute_batch.go", patterns: ["task 244 B6", "admission table", "no FIFO queue"] },
-  { feature: "任务244 B7 心跳等待阈值推导注释", file: "desktop/heartbeat.go", patterns: ["task 244 B7: threshold-derivation note", "43,120"] },
+  { feature: "任务244 B7 心跳等待阈值推导注释", file: "desktop/internal/desktop/heartbeat/engine.go", patterns: ["task 244 B7: threshold-derivation note", "43,120"] },
   { feature: "任务244 B7 heldBy 方向语义注释", file: "internal/servepool/servepool.go", patterns: ["never route into a corpse", "experimental_orphan_lease_reclaim"] },
   { feature: "任务244 B7 roster 可路由方向注释", file: "internal/agent/session_collab_tools.go", patterns: ["routing into a corpse", "never a guessed idle"] },
   { feature: "任务244 B8 失败级联豁免面分类", file: "internal/agent/execute_batch.go", patterns: ["task 244 B8", "fail-cascade admission", "exemption face"] },
@@ -777,7 +777,7 @@ export const CHECKS = [
     "e.diagnostic.kind !== \"cancelled\" && !s.streamInterruptNoticeShown",
   ] },
   // 任务437（20261001 批十小件）：心跳复用已有会话续跑。（任务436 折叠限高锚点随 436 分支登记）
-  { feature: "任务437 心跳续跑模式（Go 引擎）", file: "desktop/heartbeat.go", patterns: ["reuseSession,omitempty", "heartbeatReuseMode", "heartbeatFreshConversationMode"] },
+  { feature: "任务437 心跳续跑模式（Go 引擎）", file: "desktop/internal/desktop/heartbeat/engine.go", patterns: ["reuseSession,omitempty", "ReuseMode", "FreshConversationMode"] },
   { feature: "任务437 心跳续跑（agent 工具面）", file: "internal/tool/builtin/heartbeat_tasks.go", patterns: ["ReuseSession", "reuseSession"] },
   { feature: "任务437 心跳续跑（前端开关+绑定行）", file: "desktop/frontend/src/custom/features/heartbeat/HeartbeatTaskEditor.tsx", patterns: ["reuseSession", "heartbeat-editor__bound-topic"] },
   { feature: "任务437 心跳续跑 CSS", file: "desktop/frontend/src/custom/features/heartbeat/heartbeat.css", patterns: [".heartbeat-reuse-badge", ".heartbeat-editor__bound-id"] },
@@ -868,7 +868,7 @@ export const CHECKS = [
   { feature: "任务320 传输层 History+PruneInbox+Kind", file: "internal/sessioncollab/sessioncollab.go", patterns: ["func (s *MailStore) History", "PruneInbox", "Kind string"] },
   { feature: "任务320 query_collab_mail 只读查询工具", file: "internal/agent/query_collab_mail_tool.go", patterns: ["query_collab_mail", "applyRetention=false"] },
   { feature: "任务320 查询工具 boot 注册", file: "internal/boot/boot.go", patterns: ["NewQueryCollabMailAliasTool(collab)"] },
-  { feature: "任务320 Wails 收件箱面", file: "desktop/collab_inbox_app.go", patterns: ["func (a *App) ListCollabMail(", "MarkCollabMailDecided", "SetCollabMailRetention"] },
+  { feature: "任务320 Wails 收件箱面", file: "desktop/internal/desktop/collab/collab_inbox_app.go", patterns: ["func ListMail(", "func Decide(", "func SetRetention("] },
   { feature: "任务320 收件箱面板组件", file: "desktop/frontend/src/components/CollabInboxPanel.tsx", patterns: ["collab-inbox-panel__bucket", "SetCollabMailRetention", "ListCollabMailChains"] },
   { feature: "任务320 收件箱三语 locale", file: "desktop/frontend/src/locales/zh.ts", patterns: ["collabInbox.title", "collabInbox.bucket.approval"] },
   // 任务 320 UI 规格（20261002 用户钦定）：面板入口进左下角图标行（与回收站/
@@ -880,7 +880,7 @@ export const CHECKS = [
   // + 图标行入口 + 三语。状态词汇必须与 get_session_status 同源
   // （CollabStatusRecords），任一侧被 merge 摘掉则视图报错或各说各话。
   { feature: "任务409 共享忙闲判定导出", file: "internal/agent/session_collab_tools.go", patterns: ["func CollabStatusRecords("] },
-  { feature: "任务409 Wails 只读聚合面", file: "desktop/collab_view_app.go", patterns: ["func (a *App) GetCollabViewOverview(", "func (a *App) ListCollabChannels(", "func (a *App) ReadCollabChannel("] },
+  { feature: "任务409 Wails 只读聚合面", file: "desktop/collab.go", patterns: ["func (a *App) GetCollabViewOverview(", "func (a *App) ListCollabChannels(", "func (a *App) ReadCollabChannel("] },
   { feature: "任务409 聚合面测试（≥3 会话/四态/往来只算已投递）", file: "desktop/collab_view_app_test.go", patterns: ["TestGetCollabViewOverviewAggregatesRoster", "TestCollabViewCardForPicksCurrentCard"] },
   { feature: "任务409 群聊面板组件", file: "desktop/frontend/src/components/CollabGroupPanel.tsx", patterns: ["collab-group-panel__session", "GetCollabViewOverview", "COLLAB_GROUP_POLL_MS"] },
   { feature: "任务409 面板测试（≥3 同屏/空态/失败≠空态）", file: "desktop/frontend/src/__tests__/collab-group-panel.test.tsx", patterns: ["acceptance: ≥3", "must never render as the healthy empty state"] },
@@ -890,12 +890,12 @@ export const CHECKS = [
   // 任务 320 余段（20261003）：a 的面板侧日期升/降切换——索引层 Query.Order
   // 双序早已在，缺的是 Wails 透传与面板控件；锁 Go 参数、控件类与三语键，
   // 任一侧被摘则排序切换静默失灵。
-  { feature: "任务320 面板日期排序切换（Wails 透传）", file: "desktop/collab_inbox_app.go", patterns: ["order string", "Order:            order"] },
+  { feature: "任务320 面板日期排序切换（Wails 透传）", file: "desktop/internal/desktop/collab/collab_inbox_app.go", patterns: ["order string", "Order:            order"] },
   { feature: "任务320 面板日期排序切换（控件+透传）", file: "desktop/frontend/src/components/CollabInboxPanel.tsx", patterns: ["collab-inbox-panel__ordertoggle", "collabInbox.order.${name}", "showDismissed, order)"] },
   { feature: "任务320 面板日期排序切换三语 locale", file: "desktop/frontend/src/locales/zh.ts", patterns: ["collabInbox.order.desc", "collabInbox.order.asc"] },
   // 任务 320 遗留 #1（320n）：图标行收件箱未读徽标——只读计数 Wails 方法
   // （applyRetention=false，徽标路径绝不 prune）+ 面板开合刷新 hook + 按钮接线。
-  { feature: "任务320n 未读徽标只读计数 Wails 方法", file: "desktop/collab_inbox_app.go", patterns: ["func (a *App) CountUnreadCollabMail(", "Unread: true"] },
+  { feature: "任务320n 未读徽标只读计数 Wails 方法", file: "desktop/internal/desktop/collab/collab_inbox_app.go", patterns: ["func CountUnread(", "Unread: true"] },
   { feature: "任务320n 未读徽标 hook 与绑定", file: "desktop/frontend/src/components/CollabInboxPanel.tsx", patterns: ["useCollabInboxUnreadCount", "CountUnreadCollabMail"] },
   { feature: "任务320n 图标行按钮徽标接线", file: "desktop/frontend/src/App.tsx", patterns: ["useCollabInboxUnreadCount", "sidebar__utility-badge"] },
   // 任务 349：群聊通道——channel 实体（SQLite+md 导出）+ 发布订阅展开单发
@@ -980,9 +980,9 @@ export const CHECKS = [
   // 任务 327：自动化任务运行次数上限 maxRuns（单次 = N 的特例、跑满自动禁用）。
   // 锁计费点/自禁用、合并与「重开=重置计数」收口、schema 前向保护——丢掉合并
   // 那条，引擎刚禁用的任务下一 tick 会被磁盘上的 enabled=true 复活。
-  { feature: "任务327 maxRuns 引擎（触发即计数+跑满自禁用）", file: "desktop/heartbeat.go", patterns: ["func (e *HeartbeatEngine) spendRunBudget", "func heartbeatBudgetExhausted", "MaxRuns int", "RunsUsed int"] },
-  { feature: "任务327 maxRuns 持久化合并与重开重置", file: "desktop/heartbeat_store.go", patterns: ["update.RunsUsed >= tasks[i].MaxRuns && !update.Enabled", "diskTask.RunsUsed > out[i].RunsUsed", "重开 = 重置计数"] },
-  { feature: "任务327 maxRuns schema 前向保护", file: "desktop/heartbeat.go", patterns: ["const heartbeatSchemaVersion = 4"] },
+  { feature: "任务327 maxRuns 引擎（触发即计数+跑满自禁用）", file: "desktop/internal/desktop/heartbeat/engine.go", patterns: ["func (e *HeartbeatEngine) SpendRunBudget", "func BudgetExhausted", "MaxRuns int", "RunsUsed int"] },
+  { feature: "任务327 maxRuns 持久化合并与重开重置", file: "desktop/internal/desktop/heartbeat/heartbeat_store.go", patterns: ["update.RunsUsed >= tasks[i].MaxRuns && !update.Enabled", "diskTask.RunsUsed > out[i].RunsUsed", "重开 = 重置计数"] },
+  { feature: "任务327 maxRuns schema 前向保护", file: "desktop/internal/desktop/heartbeat/engine.go", patterns: ["const SchemaVersion = 4"] },
   { feature: "任务327 maxRuns agent 工具面", file: "internal/tool/builtin/heartbeat_tasks.go", patterns: ["\"maxRuns\":{\"type\":\"integer\"", "\"runsUsed\": true", "maxRuns: integer budget"] },
   { feature: "任务327 maxRuns 编辑器（无限/单次/自定义 N）", file: "desktop/frontend/src/custom/features/heartbeat/HeartbeatTaskEditor.tsx", patterns: ["heartbeat.maxRunsUnlimited", "heartbeat.maxRunsOnce", "data-testid=\"heartbeat-max-runs-input\""] },
   { feature: "任务327 maxRuns 列表 k/N 与终态徽标", file: "desktop/frontend/src/custom/features/heartbeat/HeartbeatPanel.tsx", patterns: ["heartbeat-maxruns-badge", "heartbeat-maxruns-badge--done", "heartbeat.maxRunsCompleted"] },

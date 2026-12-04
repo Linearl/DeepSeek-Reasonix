@@ -13,7 +13,7 @@ func TestMergeHeartbeatRunUpdatesKeepsPanelRebind(t *testing.T) {
 	tasks := []HeartbeatTask{{ID: "a", Title: "t", Prompt: "p", Interval: "1h", Enabled: true, TopicID: "topic_new"}}
 	heartbeat.MergeRunUpdates(tasks, map[string]HeartbeatTask{
 		"a": {ID: "a", TopicID: "topic_old", LastRunAt: 500, RunHistory: []HeartbeatRun{{At: 500, TopicID: "topic_old"}}},
-	}, nil)
+	}, topicDeletedTombstoned)
 	if tasks[0].TopicID != "topic_new" {
 		t.Fatalf("panel re-bind rolled back by run write-back: topic=%q", tasks[0].TopicID)
 	}
@@ -52,7 +52,7 @@ func TestMergeHeartbeatRunUpdatesKeepsPanelRebind(t *testing.T) {
 	dead := []HeartbeatTask{{ID: "d", Title: "t", Prompt: "p", Interval: "1h", Enabled: true, TopicID: tombstoned}}
 	heartbeat.MergeRunUpdates(dead, map[string]HeartbeatTask{
 		"d": {ID: "d", TopicID: "topic_recreated", LastRunAt: 200},
-	}, nil)
+	}, topicDeletedTombstoned)
 	if dead[0].TopicID != "topic_recreated" {
 		t.Fatalf("dead-binding recreation blocked by re-bind guard: topic=%q", dead[0].TopicID)
 	}
