@@ -2,7 +2,11 @@ allowBuilds:
   esbuild: true
 
 overrides:
-  dompurify: 3.4.16
+  # tl2000: raised from the tl699-era 3.4.16 pin. 3.5.0 covers both advisories:
+  # fixed in 3.4.18 (SAFE_FOR_TEMPLATES bypass — sanitization can "cut through
+  # tags" and recombine template expressions on reparse) and fixed in 3.5.0
+  # (nested tags recombining template expressions on reparse, high).
+  dompurify: 3.5.0
   mdast-util-gfm-autolink-literal: 2.0.0
   undici: 7.29.1
   # 699 security bumps: dependabot #91/#90/#89 (MCP OAuth credential scoping,
