@@ -422,18 +422,48 @@ func (a *App) CancelStopForTab(tabID string) error {
 		esc.CancelStop()
 		return nil
 	}
+	// tl1999 (CodeQL go/clear-text-logging #347): the controller object graph
+	// is modeled as sensitive-carrying (the APIKeyEnv field write in
+	// internal/cli repairInvalidProviderKeyEnvs taints the whole struct — the
+	// query's "tainted write taints the entire struct" step), and fmt.Sprintf
+	// is a taint passthrough regardless of the %T verb, so the old
+	// fmt.Sprintf("%T", ctrl) kept a live flow to the logger sink and the
+	// inline // codeql[...] suppression comment is not honored for this
+	// query. controllerFamilyForLog emits string literals only — there is no
+	// data-flow edge from ctrl into its result — so the source→sink path is
+	// cut instead of annotated.
 	slog.Warn("desktop: escalation interface missing; stop fell back to the plain cancel (tl1514 验收③)",
 		"tab_id", tabID,
-		// tl1972 (CodeQL go/clear-text-logging #344): %T 只输出动态类型名
-		// （fmt 契约，永不打印值），本行可进入日志的只有 tab id、控制器类型
-		// 名与常量；被标记的污点源（config 的 APIKeyEnv 环境变量名、
-		// resolvedAPIKey 键值、远程口令提示模板）存在于控制器对象图内，但
-		// 不解引用就不会进入 %T 输出——查询按「Sprintf 参数污点即输出污点」
-		// 建模，属误报，故行内豁免。
-		"controller", fmt.Sprintf("%T", ctrl), // codeql[go/clear-text-logging] %T prints only the dynamic TYPE name (fmt contract, never values); flagged sources (config APIKeyEnv names / resolvedAPIKey values / remote prompt templates) live inside the controller object graph but cannot reach this output
+		"controller_family", controllerFamilyForLog(ctrl),
 		"action", "plain_cancel_no_ladder")
 	ctrl.Cancel()
 	return nil
+}
+
+// controllerFamilyForLog names the controller family for degradation logs
+// WITHOUT deriving any value from the controller: tl1999 (CodeQL
+// go/clear-text-logging #347) — the whole controller object graph counts as
+// sensitive-carrying for that query (CleartextLoggingCustomizations.qll
+// StructPasswordFieldSource + the "tainted write taints the entire struct"
+// propagation step), and fmt.Sprintf taints through regardless of the %T
+// verb, so even a type-name-only reference poisons the logging call. The
+// no-binding type switch below produces string LITERALS only; nothing flows
+// from ctrl into the result.
+//
+// Diagnostic tradeoff vs the old fmt.Sprintf("%T", ctrl): the exact dynamic
+// type name is gone. Operationally the loss is nil — the standard
+// *control.Controller implements CancelStop (internal/control/
+// stop_escalation.go) and never reaches this fallback, so the actionable
+// distinction is exactly the three families kept here.
+func controllerFamilyForLog(ctrl control.SessionAPI) string {
+	switch ctrl.(type) {
+	case nil:
+		return "session_api_nil"
+	case *control.Controller:
+		return "control_controller"
+	default:
+		return "session_api_other"
+	}
 }
 
 // CancelTabResult reports what a session-level stop actually did, so the
