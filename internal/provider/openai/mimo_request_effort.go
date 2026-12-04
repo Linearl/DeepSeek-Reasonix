@@ -23,12 +23,13 @@ var mimoRequestEffortVocabulary = []string{"none", "low", "medium", "high"}
 // in sync with internal/config.normalizeGLMEffort.
 var zhipuRequestEffortVocabulary = []string{"disabled", "low", "medium", "high", "max"}
 
-// minimaxM31RequestEffortVocabulary is the wire domain of the MiniMax M3.1
-// family's reasoning_effort (task 1031): low|medium|high|xhigh|max, omission
-// defaulting to max. "adaptive"/"disabled" are M3-era thinking-knob values and
-// must not appear — thinking.type=disabled is a guaranteed 400 on M3.1 (error
-// 2013). Keep in sync with internal/config's M3.1 /effort levels.
-var minimaxM31RequestEffortVocabulary = []string{"low", "medium", "high", "xhigh", "max"}
+// minimaxEffortScaleRequestVocabulary is the wire domain of the MiniMax
+// effort-scale family's reasoning_effort (task 1031 M3.1, task tl2028 M4):
+// low|medium|high|xhigh|max, omission defaulting to max. "adaptive"/"disabled"
+// are M3-era thinking-knob values and must not appear — thinking.type=disabled
+// is a guaranteed 400 on M3.1 (error 2013) and on M4 ("requires adaptive
+// thinking"). Keep in sync with internal/config's M3.1/M4 /effort levels.
+var minimaxEffortScaleRequestVocabulary = []string{"low", "medium", "high", "xhigh", "max"}
 
 // deepSeekRequestEffortVocabulary is the canonical output domain of
 // NormalizeEffort for an official DeepSeek entry (task 1161b): the generic
@@ -67,9 +68,10 @@ var deepSeekRequestEffortVocabulary = []string{"disabled", "low", "high", "max"}
 // official hosts instead of an empty vocabulary that declined every switch
 // into a full runtime rebuild. DeepSeek stays host-gated (task 1161b's
 // conservative default: a third-party gateway that merely declares the
-// deepseek protocol keeps its derived vocabulary); the MiniMax M3.1 family
-// gets its reasoning_effort domain under the same condition (task 1031);
-// every other endpoint keeps the configured/derived vocabulary unchanged.
+// deepseek protocol keeps its derived vocabulary); the MiniMax effort-scale
+// family (M3.1, M4) gets its reasoning_effort domain under the same condition
+// (task 1031, task tl2028); every other endpoint keeps the configured/derived
+// vocabulary unchanged.
 func requestEffortVocabularyFor(baseURL, model, protocol string, configured []string) []string {
 	if IsMiMo(baseURL) && !hasExplicitSupportedEfforts(configured) {
 		return mimoRequestEffortVocabulary
@@ -77,8 +79,8 @@ func requestEffortVocabularyFor(baseURL, model, protocol string, configured []st
 	if (protocol == "glm" || IsZhipu(baseURL)) && !hasExplicitSupportedEfforts(configured) {
 		return zhipuRequestEffortVocabulary
 	}
-	if IsMiniMax(baseURL) && IsMiniMaxM31(model) && !hasExplicitSupportedEfforts(configured) {
-		return minimaxM31RequestEffortVocabulary
+	if IsMiniMax(baseURL) && IsMiniMaxEffortScale(model) && !hasExplicitSupportedEfforts(configured) {
+		return minimaxEffortScaleRequestVocabulary
 	}
 	if IsDeepSeek(baseURL) && !hasExplicitSupportedEfforts(configured) {
 		return deepSeekRequestEffortVocabulary

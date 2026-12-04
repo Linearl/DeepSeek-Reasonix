@@ -188,29 +188,39 @@ func deepSeekChatWireModel(endpoint, model string) string {
 }
 
 // IsMiniMax reports whether baseURL points at MiniMax's OpenAI-compatible
-// endpoint (api.minimaxi.com or any *.minimaxi.com subdomain).
+// endpoint: the international host api.minimaxi.com (any *.minimaxi.com
+// subdomain) or the China host api.minimax.cn (any *.minimax.cn subdomain).
+// Both speak the same wire contract per model family.
 //
-// The host string is matched exactly — the spelling is `minimaxi`, not
-// `minimax` — to avoid clashing with any future minimax-branded gateway.
+// The apex spelling is matched exactly — `minimaxi.com`, not `minimax.com` —
+// to avoid clashing with any future minimax-branded gateway; `minimax.cn` is
+// MiniMax's own China apex (task tl2028: a .cn endpoint used to fall through
+// to the generic empty capability, surfacing as `supported: []`).
 func IsMiniMax(baseURL string) bool {
-	return matchesVendorHost(baseURL, "minimaxi.com", "api.minimaxi.com")
+	return matchesVendorHost(baseURL, "minimaxi.com", "api.minimaxi.com") ||
+		matchesVendorHost(baseURL, "minimax.cn", "api.minimax.cn")
 }
 
-// IsMiniMaxM31 reports whether model is a MiniMax M3.1-family SKU (task 1031):
-// "MiniMax-M3.1" or a suffixed variant such as "MiniMax-M3.1-Flash". The M3.1
-// generation replaced M3's binary thinking knob with a reasoning_effort depth
-// scale (low|medium|high|xhigh|max; omission defaults to max) and rejects
-// thinking.type=disabled outright, so wire mapping and effort validation must
-// branch on the family — never on the host alone. Matching runs on the ref
-// with any "provider/" prefix stripped and is case-insensitive, mirroring the
-// deepseek SKU checks; "MiniMax-M3" does not match.
-func IsMiniMaxM31(model string) bool {
+// IsMiniMaxEffortScale reports whether model is a MiniMax SKU family that
+// drives thinking depth through reasoning_effort's five-level scale
+// low|medium|high|xhigh|max (omission defaults to max) and rejects
+// thinking.type=disabled outright: the M3.1 family (task 1031) and the M4
+// family (task tl2028 — "MiniMax-M4" or a suffixed variant such as
+// "MiniMax-M4-Flash"). Wire mapping and effort validation must branch on the
+// family — never on the host alone. Matching runs on the ref with any
+// "provider/" prefix stripped and is case-insensitive, mirroring the deepseek
+// SKU checks; "MiniMax-M3" (binary adaptive|disabled knob) does not match, and
+// a longer version number must not prefix-match ("MiniMax-M3.10", a
+// hypothetical "MiniMax-M40").
+func IsMiniMaxEffortScale(model string) bool {
 	m := strings.ToLower(modelWithoutProviderRef(model))
-	if !strings.HasPrefix(m, "minimax-m3.1") {
-		return false
+	for _, prefix := range []string{"minimax-m3.1", "minimax-m4"} {
+		if strings.HasPrefix(m, prefix) {
+			rest := m[len(prefix):]
+			return rest == "" || strings.HasPrefix(rest, "-")
+		}
 	}
-	rest := m[len("minimax-m3.1"):]
-	return rest == "" || strings.HasPrefix(rest, "-")
+	return false
 }
 
 // IsMiMo reports whether baseURL points at Xiaomi MiMo's OpenAI-compatible API.
