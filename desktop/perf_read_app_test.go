@@ -169,7 +169,7 @@ func TestHeapClassifyAndAggregate(t *testing.T) {
 		Sample: []*profile.Sample{
 			{Location: leaf("reasonix/internal/transcript.(*Store).appendRows"), Value: []int64{100}},
 			{Location: leaf("reasonix/internal/snapshot.materializeSnapshotMessages"), Value: []int64{100}},
-			{Location: leaf("reasonix/internal/agent.(*sessionDAGState).replay"), Value: []int64{100}},
+			{Location: leaf("reasonix/internal/agent.(*sessionEventLogState).replay"), Value: []int64{100}},
 			{Location: leaf("reasonix/internal/catalog.(*SessionCatalog).Load"), Value: []int64{100}},
 			{Location: leaf("runtime.mallocgc"), Value: []int64{100}},
 			// Negative/zero values never contribute to a pie.
