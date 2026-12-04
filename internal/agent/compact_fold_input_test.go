@@ -68,7 +68,7 @@ func TestSummaryCollectorStoresOnlyVisibleText(t *testing.T) {
 		{Type: provider.ChunkDone},
 	}}
 	a := New(prov, tool.NewRegistry(), NewSession("system"), Options{}, event.Discard)
-	got, _, err := a.summarize(context.Background(), []provider.Message{{Role: provider.RoleUser, Content: "old"}}, "")
+	got, _, err := a.summarize(context.Background(), []provider.Message{{Role: provider.RoleUser, Content: "old"}}, "", false)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -103,7 +103,7 @@ func TestSummaryCollectorRejectsEmptyAndLengthLimitedOutput(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			prov := &summaryChunksProvider{chunks: tc.chunks}
 			a := New(prov, tool.NewRegistry(), NewSession("system"), Options{}, event.Discard)
-			if _, _, err := a.summarize(context.Background(), []provider.Message{{Role: provider.RoleUser, Content: "old"}}, ""); err == nil || !strings.Contains(err.Error(), tc.want) {
+			if _, _, err := a.summarize(context.Background(), []provider.Message{{Role: provider.RoleUser, Content: "old"}}, "", false); err == nil || !strings.Contains(err.Error(), tc.want) {
 				t.Fatalf("summarize error = %v, want %q", err, tc.want)
 			}
 		})
@@ -149,7 +149,7 @@ func (p *truncationRetryProvider) Stream(_ context.Context, req provider.Request
 func TestSummaryOutputTruncationRetriesOnceWithDoubledBudget(t *testing.T) {
 	prov := &truncationRetryProvider{failFirst: 1}
 	a := New(prov, tool.NewRegistry(), NewSession("system"), Options{ContextWindow: 100_000}, event.Discard)
-	summary, _, err := a.summarizeOnce(context.Background(), []provider.Message{{Role: provider.RoleUser, Content: "old"}}, "")
+	summary, _, err := a.summarizeOnce(context.Background(), []provider.Message{{Role: provider.RoleUser, Content: "old"}}, "", false)
 	if err != nil {
 		t.Fatalf("summarizeOnce: %v", err)
 	}
@@ -169,7 +169,7 @@ func TestSummaryOutputTruncationRetriesOnceWithDoubledBudget(t *testing.T) {
 func TestSummaryTruncationRetryExhaustionAndTransportFailOnce(t *testing.T) {
 	prov := &truncationRetryProvider{failFirst: 2}
 	a := New(prov, tool.NewRegistry(), NewSession("system"), Options{ContextWindow: 100_000}, event.Discard)
-	_, _, err := a.summarizeOnce(context.Background(), []provider.Message{{Role: provider.RoleUser, Content: "old"}}, "")
+	_, _, err := a.summarizeOnce(context.Background(), []provider.Message{{Role: provider.RoleUser, Content: "old"}}, "", false)
 	if !errors.Is(err, errSummaryOutputTruncated) {
 		t.Fatalf("exhausted retry error = %v, want errSummaryOutputTruncated", err)
 	}
@@ -182,7 +182,7 @@ func TestSummaryTruncationRetryExhaustionAndTransportFailOnce(t *testing.T) {
 
 	tp := &truncationRetryProvider{streamErr: errors.New("provider down")}
 	at := New(tp, tool.NewRegistry(), NewSession("system"), Options{ContextWindow: 100_000}, event.Discard)
-	if _, _, err := at.summarizeOnce(context.Background(), []provider.Message{{Role: provider.RoleUser, Content: "old"}}, ""); err == nil || errors.Is(err, errSummaryOutputTruncated) {
+	if _, _, err := at.summarizeOnce(context.Background(), []provider.Message{{Role: provider.RoleUser, Content: "old"}}, "", false); err == nil || errors.Is(err, errSummaryOutputTruncated) {
 		t.Fatalf("transport error = %v, want the raw transport failure", err)
 	}
 	if tp.calls != 1 {
@@ -342,7 +342,7 @@ func TestSummarizeOnceNoRetry(t *testing.T) {
 	a := newFoldAgent(t, 200000, prov)
 	_, _, err := a.summarizeOnce(context.Background(), []provider.Message{
 		{Role: provider.RoleUser, Content: "hello"},
-	}, "")
+	}, "", false)
 	if err == nil {
 		t.Fatal("expected error")
 	}

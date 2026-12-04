@@ -519,7 +519,7 @@ func TestSummarizeOnceDoesNotRetry(t *testing.T) {
 	a := New(fp, tool.NewRegistry(), NewSession("sys"), Options{}, event.Discard)
 	_, _, err := a.summarizeOnce(context.Background(), []provider.Message{
 		{Role: provider.RoleUser, Content: "fold me"},
-	}, "")
+	}, "", false)
 	if err == nil {
 		t.Fatal("expected first-attempt failure to surface without retry")
 	}

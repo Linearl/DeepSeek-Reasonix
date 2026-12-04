@@ -478,7 +478,7 @@ func TestSummarizeClipsSharedWindowOutputBudget(t *testing.T) {
 	a.sess.output.lastUsage.Store(&provider.Usage{PromptTokens: 50_000})
 	a.setPromptTokenCalibration(50_000, requestCalibrationShapeOf(provider.Request{Messages: region}))
 
-	if _, _, err := a.summarize(context.Background(), region, ""); err != nil {
+	if _, _, err := a.summarize(context.Background(), region, "", false); err != nil {
 		t.Fatalf("summarize: %v", err)
 	}
 	if prov.last.MaxTokens <= 0 || prov.last.MaxTokens >= prov.budget {
@@ -492,7 +492,7 @@ func TestSummarizeRejectsLengthTruncation(t *testing.T) {
 
 	_, _, err := a.summarizeOnce(context.Background(), []provider.Message{{
 		Role: provider.RoleUser, Content: "retain every durable fact",
-	}}, "")
+	}}, "", false)
 	if err == nil || !strings.Contains(err.Error(), "truncated") {
 		t.Fatalf("summarizeOnce error = %v, want truncation failure", err)
 	}

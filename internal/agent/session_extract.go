@@ -288,6 +288,11 @@ func (a *Agent) chunkedFoldSummary(ctx context.Context, fold []provider.Message,
 		// 任务 988 对账切片（随 1025 落地）: same calibrated ruler as src/proj.
 		FoldTokens: a.guardedSummaryInputTokens(fold),
 		InputMode:  SummaryInputChunked,
+		// tl2002: every fragment and merge request in the run rides the cold
+		// lane (middle slices cannot share the conversation prefix). The stamp
+		// anchors the retry ladder's ref comparison to the compact arm.
+		ServingRef: a.summaryDestinationRefFor(false),
+		ServingHot: false,
 	}
 	if len(fold) == 0 {
 		return result, fmt.Errorf("fold is empty")

@@ -1081,7 +1081,7 @@ func (a *Agent) summarizeFold(ctx context.Context, trigger string, fold []provid
 				} else if modelRefRetried {
 					slog.Info("agent: summary request succeeded after model-ref retry",
 						"attempts", attempt+1, "trigger", trigger,
-						"model_ref", a.summaryDestinationRef(),
+						"model_ref", res.ServingRef,
 						"source_tokens", sourceTokens,
 						"cache_hit_tokens", tele.CacheHitTokens, "cache_miss_tokens", tele.CacheMissTokens)
 				} else if backoffStep > 0 {
@@ -1099,18 +1099,28 @@ func (a *Agent) summarizeFold(ctx context.Context, trigger string, fold []provid
 			}
 			return res, tele, nil
 		}
+		// tl2002: the lane the failed attempt actually rode, stamped at dispatch
+		// (res.ServingRef/ServingHot). A leg that failed before dispatching has
+		// no stamp — fall back to the loop-top snapshot (the cold-lane
+		// approximation, the pre-tl2002 behavior).
+		servingRef, servingHot := res.ServingRef, res.ServingHot
+		if servingRef == "" {
+			servingRef, servingHot = attemptRef, false
+		}
 		// 任务635 P0: a status-400 rejection is the shape the upstream answers
 		// with when the request's model is refused (the incident's
 		// "status 400: {\"model\":…}" echo). When the destination ref changed
 		// since the failed attempt, one retry on the CURRENT model is the
 		// alternative exit — the rejection is not deterministic input shape.
 		// When the ref is unchanged the same 400 would fire again, so no blind
-		// duplicate spend; the failure then parks as before.
+		// duplicate spend; the failure then parks as before. tl2002: both sides
+		// of the comparison read the SERVING lane — a hot attempt is compared
+		// against the conversation ref it actually used, not the cold-lane arm.
 		if !modelRefRetried && summaryModelRejected(err) {
-			if ref := a.summaryDestinationRef(); ref != attemptRef {
+			if ref := a.summaryDestinationRefFor(servingHot); ref != servingRef {
 				modelRefRetried = true
 				slog.Warn("agent: summary request rejected — retrying once on the current model",
-					"trigger", trigger, "failed_ref", attemptRef, "current_ref", ref, "err", err)
+					"trigger", trigger, "failed_ref", servingRef, "current_ref", ref, "err", err)
 				continue
 			}
 		}
@@ -1119,8 +1129,10 @@ func (a *Agent) summarizeFold(ctx context.Context, trigger string, fold []provid
 		// (§6.2 acceptance: 401 ⇒ fold, not the prune-only loop). The lane may
 		// only fire when the armed model actually served (a resolved task-707
 		// cache); an unresolved arm already serves the conversation model,
-		// whose 401 has no alternative to switch to.
-		if !authFallbackTried && summaryAuthExpired(err) && a.compactModelServingNow() {
+		// whose 401 has no alternative to switch to. tl2002: a HOT attempt is
+		// served by the conversation destination by construction, so its 401
+		// must not block the compact arm — the serving-lane stamp gates it.
+		if !authFallbackTried && summaryAuthExpired(err) && !servingHot && a.compactModelServingNow() {
 			a.compactModelAuthBlocked.Store(true)
 			authFallbackTried = true
 			slog.Warn("agent: compaction model auth expired — summary lane switched to the conversation destination",
@@ -1668,8 +1680,8 @@ func sessionContextCarrierSet(messages []provider.Message) map[int]bool {
 }
 
 // runCompactionSummary uses the single local summarizer path for every provider.
-func (a *Agent) runCompactionSummary(ctx context.Context, fold []provider.Message, instructions string) (summary, mode string, usage *provider.Usage, providerReqID string, err error) {
-	summary, usage, err = a.summarizeOnce(ctx, fold, instructions)
+func (a *Agent) runCompactionSummary(ctx context.Context, fold []provider.Message, instructions string, hot bool) (summary, mode string, usage *provider.Usage, providerReqID string, err error) {
+	summary, usage, err = a.summarizeOnce(ctx, fold, instructions, hot)
 	if err != nil {
 		return "", CompactionModeSummarized, usage, "", err
 	}

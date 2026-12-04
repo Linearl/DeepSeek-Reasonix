@@ -2,6 +2,8 @@ package agent
 
 import (
 	"log/slog"
+	"os"
+	"strconv"
 	"strings"
 
 	"reasonix/internal/provider"
@@ -79,6 +81,91 @@ func (a *Agent) compactionDestination() summaryDestination {
 	a.compactModelDestination.Store(dest)
 	slog.Info("agent: compaction summary served by the configured compact model", "ref", ref)
 	return *dest
+}
+
+// tl2002 模型分派口径: dispatch by REQUEST SHAPE (任务书「请求形态分派」,
+// 动态命中率切换候二期). The aligned single-shot replay form
+// (SummaryInputCachePrefix — tl1770 fullSend or the fold-region replay, both
+// "历史原样前缀 + 末尾压缩指令") CAN hit the conversation model's prefix cache
+// the preceding conversation requests just wrote, so it is served by the
+// CONVERSATION destination — where a hit bills the cheap cached-input rate.
+// Every miss-shaped request (slim transcript, chunked fragments/merges,
+// segmented lane, ranges folds, extension-rewritten / non-prefix forms) and
+// every cold_batch pass (structurally stale prefix) goes to the COLD lane —
+// the armed 冷压缩模型 — whose full-price miss is ~4x cheaper than the
+// conversation model's. Conservative by construction: an uncertain shape
+// dispatches cold (losing at most the hit discount), never hot.
+func hotSummaryLane(inputMode string, coldTrigger bool) bool {
+	return !coldTrigger && inputMode == SummaryInputCachePrefix
+}
+
+// compactionDestinationFor resolves the summary request's destination for one
+// lane. The hot lane is byte-for-byte the pre-707 conversation destination —
+// the compact arm, its resolver cache and its auth-block flag never enter the
+// decision (a hot request must not consume or poison the compact model's
+// resolution state). The cold lane is compactionDestination(), the task-707
+// serving rule unchanged.
+func (a *Agent) compactionDestinationFor(hot bool) summaryDestination {
+	if hot {
+		return summaryDestination{
+			prov:    a.providerForRequest(),
+			ref:     a.destinationModelRef(),
+			pricing: a.destinationPricing(),
+		}
+	}
+	return a.compactionDestination()
+}
+
+// summaryDestinationRefFor is summaryDestinationRef under a lane: the hot lane
+// always reports the conversation ref, the cold lane the armed compact ref
+// (with the same pre-707 fallback when unset or auth-blocked).
+func (a *Agent) summaryDestinationRefFor(hot bool) string {
+	if hot {
+		return a.destinationModelRef()
+	}
+	return a.summaryDestinationRef()
+}
+
+// summaryLaneLabel names the lane in log fields: hot = the aligned replay form
+// served by the conversation model (prefix-cache hit expected), cold = every
+// miss-shaped request served by the 冷压缩模型 when armed.
+func summaryLaneLabel(hot bool) string {
+	if hot {
+		return "hot"
+	}
+	return "cold"
+}
+
+// hotCompactHitWarnThreshold is the tl2002 fallback alert threshold: a hot
+// compaction whose cache-hit ratio lands under it signals a broken prefix
+// alignment. Env-tunable (REASONIX_HOT_COMPACT_HIT_WARN_RATIO, a 0..1 float)
+// without adding a settings key; unset or invalid reads the default 0.80
+// (任务书「<80%，阈值可配」).
+const hotCompactHitWarnDefault = 0.80
+
+func hotCompactHitWarnThreshold() float64 {
+	raw := strings.TrimSpace(os.Getenv("REASONIX_HOT_COMPACT_HIT_WARN_RATIO"))
+	if raw == "" {
+		return hotCompactHitWarnDefault
+	}
+	v, err := strconv.ParseFloat(raw, 64)
+	if err != nil || v <= 0 || v > 1 {
+		return hotCompactHitWarnDefault
+	}
+	return v
+}
+
+// hotCompactHitRatioWarn reports whether a successful hot summary request's
+// usage measurement is a low-hit signal worth the WARN. Only measurable,
+// cache-carrying rounds count: unknown/estimated usage (provider reported no
+// cache surface) and rounds with no miss denominator stay silent — they are
+// "no measurement", not "alignment failure" (任务317 zero-usage attribution
+// precedent).
+func hotCompactHitRatioWarn(hit, miss int) bool {
+	if hit+miss <= 0 {
+		return false
+	}
+	return float64(hit)/float64(hit+miss) < hotCompactHitWarnThreshold()
 }
 
 // summaryDestinationRef is the billable ref the NEXT summary request reaches:

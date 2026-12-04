@@ -852,7 +852,7 @@ func (a *Agent) rangesAppendMergedConsult(ctx context.Context, visibleMsgs []pro
 	req := a.rangesAppendRequest(visibleMsgs, instr)
 	budget := rangesNoteOutputBudget(a.effectiveContextWindow())
 	req.MaxTokens = budget
-	raw, usage, err := a.runSummaryRequestWithBudget(ctx, req, budget)
+	raw, usage, err := a.runSummaryRequestWithBudget(ctx, req, budget, false)
 	a.observeSummaryOutcome(req, usage, err)
 	return raw, usage, err
 }
@@ -863,7 +863,7 @@ func (a *Agent) rangesAppendNoteSummary(ctx context.Context, visibleMsgs []provi
 	req := a.rangesAppendRequest(visibleMsgs, instr)
 	budget := rangesNoteOutputBudget(a.effectiveContextWindow())
 	req.MaxTokens = budget
-	summary, usage, err := a.runSummaryRequestWithBudget(ctx, req, budget)
+	summary, usage, err := a.runSummaryRequestWithBudget(ctx, req, budget, false)
 	a.observeSummaryOutcome(req, usage, err)
 	return summary, usage, err
 }
