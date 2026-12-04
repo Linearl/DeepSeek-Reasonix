@@ -57,7 +57,7 @@ func (a *App) submitToTabResult(tabID, input string, fromBridge, classifyManagem
 			return control.SubmitResult{}, a.workspaceNotReadyErr(tab)
 		}
 		if !fromBridge && a.botBridge != nil {
-			a.botBridge.reclaimFromDesktop(tab.ID)
+			a.botBridge.ReclaimFromDesktop(tab.ID)
 		}
 		return management, a.ReloadRuntime(tab.ID)
 	}
@@ -70,7 +70,7 @@ func (a *App) submitToTabResult(tabID, input string, fromBridge, classifyManagem
 			return control.SubmitResult{}, a.workspaceNotReadyErr(tab)
 		}
 		if !fromBridge && a.botBridge != nil {
-			a.botBridge.reclaimFromDesktop(tab.ID)
+			a.botBridge.ReclaimFromDesktop(tab.ID)
 		}
 		a.runEffortCommandForTab(tabID, trimmed)
 		return management, nil

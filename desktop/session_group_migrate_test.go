@@ -31,6 +31,7 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"reasonix/desktop/internal/desktop/heartbeat"
 	"slices"
 	"strings"
 	"testing"
@@ -367,7 +368,7 @@ func TestMigratedHeartbeatTopicNotRefiledIntoGlobalHeartbeatGroup(t *testing.T) 
 	if err := registerTopic("global", "", topicRegisterOpts{}, "topic-hb"); err != nil {
 		t.Fatalf("register heartbeat topic: %v", err)
 	}
-	if err := desktopTopicState.markTopicOrigin("", "topic-hb", heartbeatTopicOrigin, ""); err != nil {
+	if err := desktopTopicState.markTopicOrigin("", "topic-hb", heartbeat.HeartbeatTopicOrigin, ""); err != nil {
 		t.Fatalf("mark heartbeat origin: %v", err)
 	}
 

@@ -1,4 +1,4 @@
-package main
+package botapp
 
 import (
 	"context"
@@ -22,7 +22,7 @@ type bridgeNotifyCall struct {
 }
 
 type bridgeTestEnv struct {
-	hub        *botBridgeHub
+	hub        *BridgeHub
 	notified   chan bridgeNotifyCall
 	approves   chan [2]string // [tabID, id+":"+allow]
 	answers    chan [2]string // [tabID, id]
@@ -33,7 +33,19 @@ type bridgeTestEnv struct {
 	persistErr error
 }
 
-func tabsToSessions(tabs []TabMeta) []bot.DesktopSessionInfo {
+// tabMeta 是 main 包 tabMeta 的测试最小镜像（tl2009：桥测试只吃 ID/Label/
+// WorkspaceName 三字段，引擎会话由 deps.Sessions 注入）。
+type tabMeta struct {
+	ID            string
+	Label         string
+	WorkspaceName string
+	TopicTitle    string
+	Ready         bool
+	Running       bool
+	PendingPrompt bool
+}
+
+func tabsToSessions(tabs []tabMeta) []bot.DesktopSessionInfo {
 	out := make([]bot.DesktopSessionInfo, 0, len(tabs))
 	for _, t := range tabs {
 		out = append(out, bot.DesktopSessionInfo{
@@ -49,7 +61,7 @@ func tabsToSessions(tabs []TabMeta) []bot.DesktopSessionInfo {
 	return out
 }
 
-func newBridgeTestEnv(tabs []TabMeta) *bridgeTestEnv {
+func newBridgeTestEnv(tabs []tabMeta) *bridgeTestEnv {
 	return newBridgeTestEnvSessions(tabsToSessions(tabs))
 }
 
@@ -58,11 +70,11 @@ func newBridgeTestEnv(tabs []TabMeta) *bridgeTestEnv {
 // goroutine 而 15m 超时）。worker 只允许在首条 enqueue 时惰性启动，且恰好一条。
 func TestBotBridgeHubLazyWorker(t *testing.T) {
 	before := runtime.NumGoroutine()
-	h := newBotBridgeHub(botBridgeDeps{
-		notify: func(ctx context.Context, connectionID, domain string, msg bot.OutboundMessage) (bot.SendResult, error) {
+	h := NewBridgeHub(BridgeDeps{
+		Notify: func(ctx context.Context, connectionID, domain string, msg bot.OutboundMessage) (bot.SendResult, error) {
 			return bot.SendResult{}, nil
 		},
-		logger: slog.New(slog.NewTextHandler(io.Discard, nil)),
+		Logger: slog.New(slog.NewTextHandler(io.Discard, nil)),
 	})
 	if got := runtime.NumGoroutine(); got != before {
 		t.Fatalf("newBotBridgeHub must not spawn goroutines: before=%d after=%d", before, got)
@@ -87,33 +99,33 @@ func newBridgeTestEnvSessions(sessions []bot.DesktopSessionInfo) *bridgeTestEnv 
 		announced: make(chan [2]string, 16),
 		persisted: make(chan []bot.DesktopWatchRoute, 16),
 	}
-	env.hub = newBotBridgeHub(botBridgeDeps{
-		sessions: func() []bot.DesktopSessionInfo { return sessions },
-		approveTab: func(tabID, id string, allow, session, persist bool) {
+	env.hub = NewBridgeHub(BridgeDeps{
+		Sessions: func() []bot.DesktopSessionInfo { return sessions },
+		ApproveTab: func(tabID, id string, allow, session, persist bool) {
 			env.approves <- [2]string{tabID, fmt.Sprintf("%s:%t", id, allow)}
 		},
-		answerTab: func(tabID, id string, answers []QuestionAnswer) {
+		AnswerTab: func(tabID, id string, answers []Answer) {
 			env.answers <- [2]string{tabID, id}
 		},
-		notify: func(ctx context.Context, connectionID, domain string, msg bot.OutboundMessage) (bot.SendResult, error) {
+		Notify: func(ctx context.Context, connectionID, domain string, msg bot.OutboundMessage) (bot.SendResult, error) {
 			env.notified <- bridgeNotifyCall{connectionID: connectionID, domain: domain, msg: msg}
 			return bot.SendResult{MessageID: "sent-1"}, nil
 		},
-		drive: func(tabID, text string, route bot.DesktopWatchRoute) error {
+		Drive: func(tabID, text string, route bot.DesktopWatchRoute) error {
 			if env.driveErr != nil {
 				return env.driveErr
 			}
 			env.driven <- [2]string{tabID, text}
 			return nil
 		},
-		announce: func(tabID, text string) {
+		Announce: func(tabID, text string) {
 			env.announced <- [2]string{tabID, text}
 		},
-		persistWatchers: func(routes []bot.DesktopWatchRoute) error {
+		PersistWatchers: func(routes []bot.DesktopWatchRoute) error {
 			env.persisted <- routes
 			return env.persistErr
 		},
-		logger: slog.New(slog.NewTextHandler(io.Discard, nil)),
+		Logger: slog.New(slog.NewTextHandler(io.Discard, nil)),
 	})
 	return env
 }
@@ -201,7 +213,7 @@ func TestBridgeDriveInputBusyReturnsBusyMessage(t *testing.T) {
 		t.Fatalf("Takeover: %v", err)
 	}
 	<-env.announced
-	env.driveErr = errDriveBusy
+	env.driveErr = ErrDriveBusy
 	_, err := env.hub.DriveInput(route, "hi")
 	if err == nil || !strings.Contains(err.Error(), "正在执行中") {
 		t.Fatalf("busy drive should surface a clean busy message, got %v", err)
@@ -212,7 +224,7 @@ func TestBridgeApprovalRedactsSubjectInGroup(t *testing.T) {
 	env := newBridgeTestEnvSessions([]bot.DesktopSessionInfo{{TabID: "tab-1", Label: "会话一"}})
 	env.hub.SetWatch(testGroupRoute(), true)
 	<-env.persisted
-	env.hub.observe("tab-1", event.Event{Kind: event.ApprovalRequest, Approval: event.Approval{ID: "a1", Tool: "bash", Subject: "rm -rf /secret"}})
+	env.hub.Observe("tab-1", event.Event{Kind: event.ApprovalRequest, Approval: event.Approval{ID: "a1", Tool: "bash", Subject: "rm -rf /secret"}})
 	call := env.waitNotification(t)
 	if strings.Contains(call.msg.Text, "rm -rf /secret") {
 		t.Fatalf("group notification leaked the command line: %q", call.msg.Text)
@@ -230,7 +242,7 @@ func TestBridgeApprovalShowsSubjectInDM(t *testing.T) {
 	env := newBridgeTestEnvSessions([]bot.DesktopSessionInfo{{TabID: "tab-1", Label: "会话一"}})
 	env.hub.SetWatch(testWatchRoute(), true)
 	<-env.persisted
-	env.hub.observe("tab-1", event.Event{Kind: event.ApprovalRequest, Approval: event.Approval{ID: "a1", Tool: "bash", Subject: "rm -rf build"}})
+	env.hub.Observe("tab-1", event.Event{Kind: event.ApprovalRequest, Approval: event.Approval{ID: "a1", Tool: "bash", Subject: "rm -rf build"}})
 	call := env.waitNotification(t)
 	if !strings.Contains(call.msg.Text, "rm -rf build") {
 		t.Fatalf("DM notification should show the command line: %q", call.msg.Text)
@@ -243,7 +255,7 @@ func TestBridgeAskRedactsPromptAndOptionsInGroup(t *testing.T) {
 		t.Fatalf("SetWatch: %v", err)
 	}
 	<-env.persisted
-	env.hub.observe("tab-1", event.Event{Kind: event.AskRequest, Ask: event.Ask{
+	env.hub.Observe("tab-1", event.Event{Kind: event.AskRequest, Ask: event.Ask{
 		ID: "redacted-ask",
 		Questions: []event.AskQuestion{{
 			ID: "q1", Prompt: "INTERNAL_ONLY_PROMPT", Options: []event.AskOption{{Label: "CHOICE_INTERNAL"}},
@@ -260,8 +272,8 @@ func TestBridgeAskRedactsPromptAndOptionsInGroup(t *testing.T) {
 
 func TestBridgeSessionsIncludePendingIDs(t *testing.T) {
 	env := newBridgeTestEnvSessions([]bot.DesktopSessionInfo{{TabID: "tab-1", Label: "会话一"}})
-	env.hub.observe("tab-1", event.Event{Kind: event.ApprovalRequest, Approval: event.Approval{ID: "a1", Tool: "bash"}})
-	env.hub.observe("tab-1", event.Event{Kind: event.AskRequest, Ask: event.Ask{ID: "q1", Questions: []event.AskQuestion{{ID: "x", Prompt: "?"}}}})
+	env.hub.Observe("tab-1", event.Event{Kind: event.ApprovalRequest, Approval: event.Approval{ID: "a1", Tool: "bash"}})
+	env.hub.Observe("tab-1", event.Event{Kind: event.AskRequest, Ask: event.Ask{ID: "q1", Questions: []event.AskQuestion{{ID: "x", Prompt: "?"}}}})
 	found := map[string]bool{}
 	for _, s := range env.hub.Sessions() {
 		if s.TabID != "tab-1" {
@@ -290,10 +302,10 @@ func TestBridgePersistDropsStaleSnapshot(t *testing.T) {
 }
 
 func TestBridgeApprovalNotifiesWatchersAndRoutesApproval(t *testing.T) {
-	env := newBridgeTestEnv([]TabMeta{{ID: "tab-1", Label: "修复登录"}})
+	env := newBridgeTestEnv([]tabMeta{{ID: "tab-1", Label: "修复登录"}})
 	env.hub.SetWatch(testWatchRoute(), true)
 
-	env.hub.observe("tab-1", event.Event{Kind: event.ApprovalRequest, Approval: event.Approval{
+	env.hub.Observe("tab-1", event.Event{Kind: event.ApprovalRequest, Approval: event.Approval{
 		ID: "appr-1", Tool: "bash", Subject: "rm -rf build",
 	}})
 
@@ -333,9 +345,9 @@ func TestBridgeApprovalNotifiesWatchersAndRoutesApproval(t *testing.T) {
 }
 
 func TestBridgePendingRecordedWithoutWatchers(t *testing.T) {
-	env := newBridgeTestEnv([]TabMeta{{ID: "tab-1", Label: "会话"}})
+	env := newBridgeTestEnv([]tabMeta{{ID: "tab-1", Label: "会话"}})
 
-	env.hub.observe("tab-1", event.Event{Kind: event.ApprovalRequest, Approval: event.Approval{ID: "appr-2", Tool: "bash"}})
+	env.hub.Observe("tab-1", event.Event{Kind: event.ApprovalRequest, Approval: event.Approval{ID: "appr-2", Tool: "bash"}})
 	env.expectNoNotification(t)
 
 	if _, err := env.hub.Approve("appr-2", false); err != nil {
@@ -352,13 +364,13 @@ func TestBridgePendingRecordedWithoutWatchers(t *testing.T) {
 }
 
 func TestBridgeTurnDoneClearsPendingAndNotifies(t *testing.T) {
-	env := newBridgeTestEnv([]TabMeta{{ID: "tab-1", Label: "会话一"}})
+	env := newBridgeTestEnv([]tabMeta{{ID: "tab-1", Label: "会话一"}})
 	env.hub.SetWatch(testWatchRoute(), true)
 
-	env.hub.observe("tab-1", event.Event{Kind: event.ApprovalRequest, Approval: event.Approval{ID: "appr-3", Tool: "bash"}})
+	env.hub.Observe("tab-1", event.Event{Kind: event.ApprovalRequest, Approval: event.Approval{ID: "appr-3", Tool: "bash"}})
 	env.waitNotification(t)
 
-	env.hub.observe("tab-1", event.Event{Kind: event.TurnDone})
+	env.hub.Observe("tab-1", event.Event{Kind: event.TurnDone})
 	call := env.waitNotification(t)
 	if !strings.Contains(call.msg.Text, "✅") || !strings.Contains(call.msg.Text, "会话一") {
 		t.Fatalf("turn-done text = %q", call.msg.Text)
@@ -370,13 +382,13 @@ func TestBridgeTurnDoneClearsPendingAndNotifies(t *testing.T) {
 }
 
 func TestBridgeSuppressesCanceledTurnAndErrorsNotify(t *testing.T) {
-	env := newBridgeTestEnv([]TabMeta{{ID: "tab-1", Label: "会话一"}})
+	env := newBridgeTestEnv([]tabMeta{{ID: "tab-1", Label: "会话一"}})
 	env.hub.SetWatch(testWatchRoute(), true)
 
-	env.hub.observe("tab-1", event.Event{Kind: event.TurnDone, Err: errors.New("context canceled")})
+	env.hub.Observe("tab-1", event.Event{Kind: event.TurnDone, Err: errors.New("context canceled")})
 	env.expectNoNotification(t)
 
-	env.hub.observe("tab-1", event.Event{Kind: event.TurnDone, Err: errors.New("boom")})
+	env.hub.Observe("tab-1", event.Event{Kind: event.TurnDone, Err: errors.New("boom")})
 	call := env.waitNotification(t)
 	if !strings.Contains(call.msg.Text, "❌") || !strings.Contains(call.msg.Text, "boom") {
 		t.Fatalf("error text = %q", call.msg.Text)
@@ -384,10 +396,10 @@ func TestBridgeSuppressesCanceledTurnAndErrorsNotify(t *testing.T) {
 }
 
 func TestBridgeRecoveryPauseNotifiesAsControlledPause(t *testing.T) {
-	env := newBridgeTestEnv([]TabMeta{{ID: "tab-1", Label: "会话一"}})
+	env := newBridgeTestEnv([]tabMeta{{ID: "tab-1", Label: "会话一"}})
 	env.hub.SetWatch(testWatchRoute(), true)
 
-	env.hub.observe("tab-1", event.Event{
+	env.hub.Observe("tab-1", event.Event{
 		Kind:    event.TurnDone,
 		Err:     errors.New("automatic recovery paused"),
 		Outcome: event.TurnOutcomeRecoveryPaused,
@@ -399,10 +411,10 @@ func TestBridgeRecoveryPauseNotifiesAsControlledPause(t *testing.T) {
 }
 
 func TestBridgeAskAnswerRoundTrip(t *testing.T) {
-	env := newBridgeTestEnv([]TabMeta{{ID: "tab-2", Label: "问答会话"}})
+	env := newBridgeTestEnv([]tabMeta{{ID: "tab-2", Label: "问答会话"}})
 	env.hub.SetWatch(testWatchRoute(), true)
 
-	env.hub.observe("tab-2", event.Event{Kind: event.AskRequest, Ask: event.Ask{
+	env.hub.Observe("tab-2", event.Event{Kind: event.AskRequest, Ask: event.Ask{
 		ID: "ask-1",
 		Questions: []event.AskQuestion{{
 			ID:      "q1",
@@ -448,7 +460,7 @@ func TestBridgeWatchLifecycleStopsNotifications(t *testing.T) {
 		t.Fatal("route should not be watching after SetWatch(false)")
 	}
 
-	env.hub.observe("tab-x", event.Event{Kind: event.TurnDone})
+	env.hub.Observe("tab-x", event.Event{Kind: event.TurnDone})
 	env.expectNoNotification(t)
 }
 
@@ -468,11 +480,11 @@ func TestBridgeSetWatchPersistsAndSeedRestores(t *testing.T) {
 
 	// 模拟重启:全新 hub 从配置种子恢复。
 	env2 := newBridgeTestEnv(nil)
-	env2.hub.seedWatchers([]bot.DesktopWatchRoute{route}, env2.hub.watcherVersion())
+	env2.hub.SeedWatchers([]bot.DesktopWatchRoute{route}, env2.hub.WatcherVersion())
 	if !env2.hub.Watching(route) {
 		t.Fatal("seeded hub should be watching the persisted route")
 	}
-	env2.hub.observe("tab-x", event.Event{Kind: event.TurnDone})
+	env2.hub.Observe("tab-x", event.Event{Kind: event.TurnDone})
 	if call := env2.waitNotification(t); !strings.Contains(call.msg.Text, "✅") {
 		t.Fatalf("seeded watcher did not receive notifications: %q", call.msg.Text)
 	}
@@ -481,7 +493,7 @@ func TestBridgeSetWatchPersistsAndSeedRestores(t *testing.T) {
 func TestBridgeSeedDoesNotOverwriteNewerRuntimeWatch(t *testing.T) {
 	env := newBridgeTestEnv(nil)
 	route := testWatchRoute()
-	staleVersion := env.hub.watcherVersion()
+	staleVersion := env.hub.WatcherVersion()
 	if err := env.hub.SetWatch(route, true); err != nil {
 		t.Fatalf("SetWatch: %v", err)
 	}
@@ -489,7 +501,7 @@ func TestBridgeSeedDoesNotOverwriteNewerRuntimeWatch(t *testing.T) {
 
 	// Simulate a runtime refresh carrying a config snapshot loaded before the
 	// watch command persisted. It must not erase the newer in-process route.
-	env.hub.seedWatchers(nil, staleVersion)
+	env.hub.SeedWatchers(nil, staleVersion)
 	if !env.hub.Watching(route) {
 		t.Fatal("stale config seed overwrote the newer runtime subscription")
 	}
@@ -504,7 +516,7 @@ func TestBridgeSeedPreservesWatchAfterPersistFailure(t *testing.T) {
 	}
 	<-env.persisted
 
-	env.hub.seedWatchers(nil, env.hub.watcherVersion())
+	env.hub.SeedWatchers(nil, env.hub.WatcherVersion())
 	if !env.hub.Watching(route) {
 		t.Fatal("disk snapshot erased a runtime watch whose persistence failed")
 	}
@@ -513,13 +525,13 @@ func TestBridgeSeedPreservesWatchAfterPersistFailure(t *testing.T) {
 func TestBridgeSeedAppliesFreshExternalConfig(t *testing.T) {
 	env := newBridgeTestEnv(nil)
 	route := testWatchRoute()
-	version := env.hub.watcherVersion()
-	env.hub.seedWatchers([]bot.DesktopWatchRoute{route}, version)
+	version := env.hub.WatcherVersion()
+	env.hub.SeedWatchers([]bot.DesktopWatchRoute{route}, version)
 	if !env.hub.Watching(route) {
 		t.Fatal("initial config seed did not apply")
 	}
 
-	env.hub.seedWatchers(nil, version)
+	env.hub.SeedWatchers(nil, version)
 	if env.hub.Watching(route) {
 		t.Fatal("fresh external config update did not replace the watcher set")
 	}
@@ -530,7 +542,7 @@ func TestBridgeApprovalRoutesToDetachedSession(t *testing.T) {
 		{TabID: "tab-bg", Label: "后台任务", Detached: true, Ready: true},
 	})
 
-	env.hub.observe("tab-bg", event.Event{Kind: event.ApprovalRequest, Approval: event.Approval{ID: "appr-bg", Tool: "bash"}})
+	env.hub.Observe("tab-bg", event.Event{Kind: event.ApprovalRequest, Approval: event.Approval{ID: "appr-bg", Tool: "bash"}})
 	if _, err := env.hub.Approve("appr-bg", true); err != nil {
 		t.Fatalf("Approve on detached session: %v", err)
 	}
@@ -631,7 +643,7 @@ func TestBridgeReclaimFromDesktopNotifiesController(t *testing.T) {
 	}
 	<-env.announced
 
-	env.hub.reclaimFromDesktop("tab-1")
+	env.hub.ReclaimFromDesktop("tab-1")
 	if env.hub.TakeoverTab(route) != "" {
 		t.Fatal("reclaim should clear the binding")
 	}
@@ -641,6 +653,6 @@ func TestBridgeReclaimFromDesktopNotifiesController(t *testing.T) {
 	}
 
 	// 未接管 tab 的 reclaim 是 no-op。
-	env.hub.reclaimFromDesktop("tab-1")
+	env.hub.ReclaimFromDesktop("tab-1")
 	env.expectNoNotification(t)
 }

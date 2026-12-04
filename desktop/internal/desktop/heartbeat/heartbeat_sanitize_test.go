@@ -1,4 +1,4 @@
-package main
+package heartbeat
 
 import (
 	"os"
@@ -11,12 +11,12 @@ import (
 //
 // 背景（20261028 实害）：手工编辑 heartbeat-tasks.json 绕过工具/UI 两条写
 // 路径的全部校验，一个 enabled 任务写了非法 interval 后调度器永不运行
-// （heartbeatTaskDueAt 对解析失败的 interval 一律返回 false），而界面看着
+// （TaskDueAt 对解析失败的 interval 一律返回 false），而界面看着
 // 正常。本文件钉死加载侧契约：
-//   - 坏值加载时被修复/禁用（sanitizeHeartbeatTasks，读咽喉 readConfigSnapshot）
+//   - 坏值加载时被修复/禁用（SanitizeTasks，读咽喉 ReadConfigSnapshot）
 //   - 修复通过 configHealthErr → panel 常驻横幅可见，WARN 每个 digest 一次
 //   - panel 整表保存对 enabled 任务执行与 agent 工具同款校验
-//     （validateHeartbeatPanelSave），disabled 行放行以便自愈落盘
+//     （ValidatePanelSave），disabled 行放行以便自愈落盘
 //   - 合法配置加载零改动零告警（合法路径零回退）
 
 const heartbeatHandEditInvalidInterval = `{
@@ -33,7 +33,7 @@ const heartbeatHandEditInvalidInterval = `{
 // 任务仍可见 + 磁盘文件原样（加载路径无写副作用）。
 func TestHeartbeatSanitizeInvalidIntervalDisablesOnReload(t *testing.T) {
 	isolateDesktopUserDirs(t)
-	engine := newHeartbeatEngine(nil)
+	engine := NewEngine(nil)
 	writeHeartbeatConfigFile(t, engine, heartbeatHandEditInvalidInterval)
 
 	view := engine.ReloadConfig()
@@ -61,20 +61,20 @@ func TestHeartbeatSanitizeInvalidIntervalDisablesOnReload(t *testing.T) {
 		t.Fatal("sanitized view must keep its ETag — the panel must be able to save the repair, unlike the 823② degraded view")
 	}
 	// 内存态行为正确：坏 interval 任务投影为 disabled 而非 invalid-interval。
-	if _, hint := nextHeartbeatRunAt(view.Tasks[0], time.Now()); hint != "disabled" {
+	if _, hint := NextRunAt(view.Tasks[0], time.Now()); hint != "disabled" {
 		t.Fatalf("next-run hint=%q, want \"disabled\"", hint)
 	}
 	// 磁盘原样：加载路径不带写副作用。
-	raw, err := os.ReadFile(engine.configPath())
+	raw, err := os.ReadFile(engine.ConfigPath())
 	if err != nil {
 		t.Fatal(err)
 	}
 	if string(raw) != heartbeatHandEditInvalidInterval {
 		t.Fatal("load-time sanitize must not rewrite the file on disk")
 	}
-	engine.mu.Lock()
+	engine.Mu.Lock()
 	health := engine.configHealthErr
-	engine.mu.Unlock()
+	engine.Mu.Unlock()
 	if health == "" {
 		t.Fatal("engine.configHealthErr empty after sanitized load")
 	}
@@ -103,7 +103,7 @@ func TestHeartbeatSanitizeAgentListSeesDisabledHint(t *testing.T) {
 // 加载归一化回默认 + 记 note，任务保持 enabled（字段级修复不禁用）。
 func TestHeartbeatSanitizeFieldRepairsNormalizeSafeDefaults(t *testing.T) {
 	isolateDesktopUserDirs(t)
-	engine := newHeartbeatEngine(nil)
+	engine := NewEngine(nil)
 	writeHeartbeatConfigFile(t, engine, `{
   "schemaVersion": 4,
   "tasks": [
@@ -151,7 +151,7 @@ func TestHeartbeatSanitizeDisableWithoutSafeDefault(t *testing.T) {
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
 			isolateDesktopUserDirs(t)
-			engine := newHeartbeatEngine(nil)
+			engine := NewEngine(nil)
 			writeHeartbeatConfigFile(t, engine,
 				`{"schemaVersion": 4, "tasks": [`+tc.taskJSON+`]}`)
 
@@ -169,7 +169,7 @@ func TestHeartbeatSanitizeDisableWithoutSafeDefault(t *testing.T) {
 // TestHeartbeatSanitizeDropsEmptyIDRow 钉 id 空的废行：加载剔除 + note。
 func TestHeartbeatSanitizeDropsEmptyIDRow(t *testing.T) {
 	isolateDesktopUserDirs(t)
-	engine := newHeartbeatEngine(nil)
+	engine := NewEngine(nil)
 	writeHeartbeatConfigFile(t, engine, `{
   "schemaVersion": 4,
   "tasks": [
@@ -191,7 +191,7 @@ func TestHeartbeatSanitizeDropsEmptyIDRow(t *testing.T) {
 // 不重复禁用动作，但仍记 note + 横幅（用户该知道它为什么一直没跑）。
 func TestHeartbeatSanitizeDisabledRowKeepsNotes(t *testing.T) {
 	isolateDesktopUserDirs(t)
-	engine := newHeartbeatEngine(nil)
+	engine := NewEngine(nil)
 	writeHeartbeatConfigFile(t, engine,
 		`{"schemaVersion": 4, "tasks": [{"id":"t","title":"x","prompt":"p","interval":"nope","enabled":false}]}`)
 
@@ -208,18 +208,18 @@ func TestHeartbeatSanitizeDisabledRowKeepsNotes(t *testing.T) {
 // slog.Warn 一次（返回值即是否发出），digest 变化（又一次手改）再发。
 func TestHeartbeatSanitizeWarnOncePerDigest(t *testing.T) {
 	isolateDesktopUserDirs(t)
-	engine := newHeartbeatEngine(nil)
+	engine := NewEngine(nil)
 	writeHeartbeatConfigFile(t, engine, heartbeatHandEditInvalidInterval)
 
-	engine.mu.Lock()
-	snap1, err := engine.readConfigSnapshot()
+	engine.Mu.Lock()
+	snap1, err := engine.ReadConfigSnapshot()
 	if err != nil {
-		engine.mu.Unlock()
+		engine.Mu.Unlock()
 		t.Fatal(err)
 	}
-	first := engine.noteSanitizedConfigLocked(snap1)
-	second := engine.noteSanitizedConfigLocked(snap1)
-	engine.mu.Unlock()
+	first := engine.NoteSanitizedConfigLocked(snap1)
+	second := engine.NoteSanitizedConfigLocked(snap1)
+	engine.Mu.Unlock()
 	if !first {
 		t.Fatal("first sanitized load must WARN")
 	}
@@ -229,14 +229,14 @@ func TestHeartbeatSanitizeWarnOncePerDigest(t *testing.T) {
 
 	// 又一次手改 → 新 digest → 再 WARN。
 	writeHeartbeatConfigFile(t, engine, heartbeatHandEditInvalidInterval+" ")
-	engine.mu.Lock()
-	snap2, err := engine.readConfigSnapshot()
+	engine.Mu.Lock()
+	snap2, err := engine.ReadConfigSnapshot()
 	if err != nil {
-		engine.mu.Unlock()
+		engine.Mu.Unlock()
 		t.Fatal(err)
 	}
-	third := engine.noteSanitizedConfigLocked(snap2)
-	engine.mu.Unlock()
+	third := engine.NoteSanitizedConfigLocked(snap2)
+	engine.Mu.Unlock()
 	if !third {
 		t.Fatal("a changed digest (new hand edit) must WARN again")
 	}
@@ -246,7 +246,7 @@ func TestHeartbeatSanitizeWarnOncePerDigest(t *testing.T) {
 // 横幅清空、任务恢复原样。
 func TestHeartbeatSanitizeClearsAfterFix(t *testing.T) {
 	isolateDesktopUserDirs(t)
-	engine := newHeartbeatEngine(nil)
+	engine := NewEngine(nil)
 	writeHeartbeatConfigFile(t, engine, heartbeatHandEditInvalidInterval)
 	if view := engine.ReloadConfig(); view.ConfigError == "" {
 		t.Fatal("precondition failed: damaged config did not surface the banner")
@@ -268,13 +268,13 @@ func TestHeartbeatSanitizeClearsAfterFix(t *testing.T) {
 // 错误点名任务与字段，磁盘不变——与 agent 工具同款校验。
 func TestHeartbeatPanelSaveRejectsEnabledInvalidTask(t *testing.T) {
 	isolateDesktopUserDirs(t)
-	engine := newHeartbeatEngine(nil)
-	if err := engine.saveTasks([]HeartbeatTask{
+	engine := NewEngine(nil)
+	if err := engine.SaveTasks([]HeartbeatTask{
 		{ID: "ok", Title: "正常", Prompt: "p", Interval: "30m", Enabled: true},
 	}); err != nil {
 		t.Fatal(err)
 	}
-	base := mustList(t, heartbeatManagerAdapter{engine: engine})
+	base := mustList(t, managerAdapter{engine: engine})
 
 	// ReplaceTasks 口。
 	bad := append([]HeartbeatTask(nil), engine.ListTasks()...)
@@ -297,7 +297,7 @@ func TestHeartbeatPanelSaveRejectsEnabledInvalidTask(t *testing.T) {
 	}
 
 	// 磁盘不变：两次被拒的保存都没有落盘。
-	got := mustList(t, heartbeatManagerAdapter{engine: engine})
+	got := mustList(t, managerAdapter{engine: engine})
 	if got.Revision != base.Revision || len(got.Tasks) != 1 || got.Tasks[0].Interval != "30m" {
 		t.Fatalf("disk changed after rejected saves: revision=%d tasks=%+v", got.Revision, got.Tasks)
 	}
@@ -307,7 +307,7 @@ func TestHeartbeatPanelSaveRejectsEnabledInvalidTask(t *testing.T) {
 // 放行整表保存——这是自愈从内存落到磁盘的通道（panel 一次保存即固化修复）。
 func TestHeartbeatPanelSavePersistsSanitizedDisabledRow(t *testing.T) {
 	isolateDesktopUserDirs(t)
-	engine := newHeartbeatEngine(nil)
+	engine := NewEngine(nil)
 	writeHeartbeatConfigFile(t, engine, heartbeatHandEditInvalidInterval)
 
 	view := engine.ReloadConfig()
@@ -325,7 +325,7 @@ func TestHeartbeatPanelSavePersistsSanitizedDisabledRow(t *testing.T) {
 	// 自愈已固化：磁盘上该行现在是 disabled（假运行状态消失）。interval
 	// 本身的坏值仍在（自愈不猜语义、不动格式），所以新加载仍报 interval
 	// note——诚实地指向用户唯一剩余动作：把 interval 改对。
-	fresh := newHeartbeatEngine(nil)
+	fresh := NewEngine(nil)
 	reloaded := fresh.ReloadConfig()
 	if len(reloaded.Tasks) != 2 || reloaded.Tasks[0].Enabled {
 		t.Fatalf("persisted state=%+v, want the damaged row disabled on disk", reloaded.Tasks)
@@ -347,18 +347,18 @@ func TestHeartbeatPanelSavePersistsSanitizedDisabledRow(t *testing.T) {
 // 零告警、零改动（合法路径零回退的直证）。
 func TestHeartbeatSanitizeCleanConfigUntouched(t *testing.T) {
 	isolateDesktopUserDirs(t)
-	engine := newHeartbeatEngine(nil)
+	engine := NewEngine(nil)
 	writeHeartbeatConfigFile(t, engine,
 		`{"schemaVersion": 4, "revision": 3, "tasks": [{"id":"t","title":"x","prompt":"p","interval":"0 9 * * 1-5","enabled":true,"approvalMode":"ask","scope":"global","timeWindowStart":"09:00","timeWindowEnd":"17:00","maxRuns":3}]}`)
 
-	engine.mu.Lock()
-	snap, err := engine.readConfigSnapshot()
+	engine.Mu.Lock()
+	snap, err := engine.ReadConfigSnapshot()
 	if err != nil {
-		engine.mu.Unlock()
+		engine.Mu.Unlock()
 		t.Fatal(err)
 	}
-	warned := engine.noteSanitizedConfigLocked(snap)
-	engine.mu.Unlock()
+	warned := engine.NoteSanitizedConfigLocked(snap)
+	engine.Mu.Unlock()
 	if len(snap.sanitizeNotes) != 0 {
 		t.Fatalf("clean config produced notes: %v", snap.sanitizeNotes)
 	}

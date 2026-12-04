@@ -10,6 +10,7 @@ package main
 
 import (
 	"context"
+	"reasonix/desktop/internal/desktop/collab"
 	"testing"
 	"time"
 
@@ -61,7 +62,7 @@ func TestCountUnreadCollabMailBadge(t *testing.T) {
 	}
 
 	// 消除 → 默认视图不再计数。
-	if _, err := collabInboxStore().Dismiss(context.Background(), []string{m2.ID}); err != nil {
+	if _, err := collab.InboxStore().Dismiss(context.Background(), []string{m2.ID}); err != nil {
 		t.Fatalf("dismiss: %v", err)
 	}
 	if n, err = app.CountUnreadCollabMail(); err != nil {

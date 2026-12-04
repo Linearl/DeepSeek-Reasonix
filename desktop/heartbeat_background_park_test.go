@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"path/filepath"
+	"reasonix/desktop/internal/desktop/heartbeat"
 	"sync"
 	"testing"
 	"time"
@@ -67,18 +68,15 @@ func TestHeartbeatBackgroundParksOwnTurnAfterSubmit(t *testing.T) {
 	app.ctx = context.Background()
 	app.readyHook = func() {}
 	app.runtimeEvents.emit = func(context.Context, string, ...any) {}
-	engine := &HeartbeatEngine{
-		app:           app,
-		pendingTopics: map[string]heartbeatPendingTopic{},
-	}
-	engine.heartbeatBackground = func() bool { return true }
+	engine := heartbeat.NewEngine(newHeartbeatHost(app))
+	engine.HeartbeatBackground = func() bool { return true }
 	seed := HeartbeatTask{
 		ID:           "bg-park",
 		Title:        "Background park",
 		Prompt:       "nightly sweep",
 		ApprovalMode: "auto",
 	}
-	if err := engine.saveTasks([]HeartbeatTask{seed}); err != nil {
+	if err := engine.SaveTasks([]HeartbeatTask{seed}); err != nil {
 		t.Fatal(err)
 	}
 	engine.ReloadConfig()
@@ -88,7 +86,7 @@ func TestHeartbeatBackgroundParksOwnTurnAfterSubmit(t *testing.T) {
 	// mismatching path would trip the workspace rebuild admission instead of
 	// reaching the submit. The provider holds the submitted turn open, so the
 	// park below really collides with Running=true (the 864 collision shape).
-	_, topicID, _, ok := engine.resolveHeartbeatTopic(seed, "global", "", "Heartbeat: "+seed.Title)
+	_, topicID, _, ok := engine.ResolveHeartbeatTopic(seed, "global", "", "Heartbeat: "+seed.Title)
 	if !ok {
 		t.Fatal("the topic must resolve before the run opens its tab")
 	}
@@ -138,7 +136,7 @@ func TestHeartbeatBackgroundParksOwnTurnAfterSubmit(t *testing.T) {
 	}
 
 	seed.TopicID = topicID // the run must resolve to the tab's topic
-	got := engine.executeTask(seed)
+	got := engine.ExecuteTask(seed)
 
 	if got.LastRunAt == 0 {
 		t.Fatal("the run must be charged — the submit path must have been reached")
@@ -239,18 +237,15 @@ func TestHeartbeatBackgroundLeavesUserVisibleTabAlone(t *testing.T) {
 	app.ctx = context.Background()
 	app.readyHook = func() {}
 	app.runtimeEvents.emit = func(context.Context, string, ...any) {}
-	engine := &HeartbeatEngine{
-		app:           app,
-		pendingTopics: map[string]heartbeatPendingTopic{},
-	}
-	engine.heartbeatBackground = func() bool { return true }
+	engine := heartbeat.NewEngine(newHeartbeatHost(app))
+	engine.HeartbeatBackground = func() bool { return true }
 	seed := HeartbeatTask{
 		ID:           "user-tab",
 		Title:        "User tab",
 		Prompt:       "first",
 		ApprovalMode: "auto",
 	}
-	if err := engine.saveTasks([]HeartbeatTask{seed}); err != nil {
+	if err := engine.SaveTasks([]HeartbeatTask{seed}); err != nil {
 		t.Fatal(err)
 	}
 	engine.ReloadConfig()
@@ -259,7 +254,7 @@ func TestHeartbeatBackgroundLeavesUserVisibleTabAlone(t *testing.T) {
 	tabIDCh := publishControllerAfterDelay(t, app, ctrl, 50*time.Millisecond)
 
 	// Run 1: the run opens its own tab, submits, and parks it (owned fence).
-	first := engine.executeTask(seed)
+	first := engine.ExecuteTask(seed)
 	if first.TopicID == "" || len(ctrl.submitted) != 1 {
 		t.Fatalf("run 1 must submit once (topic %q, submitted %v)", first.TopicID, ctrl.submitted)
 	}
@@ -287,7 +282,7 @@ func TestHeartbeatBackgroundLeavesUserVisibleTabAlone(t *testing.T) {
 	tab.sink.cancelTurnStart()
 
 	// Run 2: the tab is user-visible before the snapshot — it must stay.
-	engine.executeTask(first)
+	engine.ExecuteTask(first)
 	if len(ctrl.submitted) != 2 {
 		t.Fatalf("run 2 must submit again (submitted %v)", ctrl.submitted)
 	}
@@ -413,18 +408,15 @@ func TestHeartbeatBackgroundBusySkipDefersParkUntilIdle(t *testing.T) {
 	app.ctx = context.Background()
 	app.readyHook = func() {}
 	app.runtimeEvents.emit = func(context.Context, string, ...any) {}
-	engine := &HeartbeatEngine{
-		app:           app,
-		pendingTopics: map[string]heartbeatPendingTopic{},
-	}
-	engine.heartbeatBackground = func() bool { return true }
+	engine := heartbeat.NewEngine(newHeartbeatHost(app))
+	engine.HeartbeatBackground = func() bool { return true }
 	seed := HeartbeatTask{
 		ID:           "busy-skip",
 		Title:        "Busy skip",
 		Prompt:       "not delivered this tick",
 		ApprovalMode: "auto",
 	}
-	if err := engine.saveTasks([]HeartbeatTask{seed}); err != nil {
+	if err := engine.SaveTasks([]HeartbeatTask{seed}); err != nil {
 		t.Fatal(err)
 	}
 	engine.ReloadConfig()
@@ -432,7 +424,7 @@ func TestHeartbeatBackgroundBusySkipDefersParkUntilIdle(t *testing.T) {
 	ctrl := &heartbeatExecuteTaskCtrlStub{status: control.RuntimeStatus{Running: true}}
 	tabIDCh := publishControllerAfterDelay(t, app, ctrl, 30*time.Millisecond)
 
-	got := engine.executeTask(seed)
+	got := engine.ExecuteTask(seed)
 	if len(ctrl.submitted) != 0 {
 		t.Fatalf("a busy controller must not be injected (submitted %v)", ctrl.submitted)
 	}
@@ -465,26 +457,23 @@ func TestHeartbeatBackgroundBusySkipDefersParkUntilIdle(t *testing.T) {
 func TestHeartbeatBackgroundSlowBootDefersParkAfterPublish(t *testing.T) {
 	isolateDesktopUserDirs(t)
 	shrinkHeartbeatParkWindow(t, 2*time.Second, 5*time.Millisecond)
-	original := heartbeatControllerWaitTimeout
-	heartbeatControllerWaitTimeout = 200 * time.Millisecond
-	t.Cleanup(func() { heartbeatControllerWaitTimeout = original })
+	original := heartbeat.ControllerWaitTimeout
+	heartbeat.ControllerWaitTimeout = 200 * time.Millisecond
+	t.Cleanup(func() { heartbeat.ControllerWaitTimeout = original })
 
 	app := NewApp()
 	app.ctx = context.Background()
 	app.readyHook = func() {}
 	app.runtimeEvents.emit = func(context.Context, string, ...any) {}
-	engine := &HeartbeatEngine{
-		app:           app,
-		pendingTopics: map[string]heartbeatPendingTopic{},
-	}
-	engine.heartbeatBackground = func() bool { return true }
+	engine := heartbeat.NewEngine(newHeartbeatHost(app))
+	engine.HeartbeatBackground = func() bool { return true }
 	seed := HeartbeatTask{
 		ID:           "slow-boot",
 		Title:        "Slow boot",
 		Prompt:       "delivered next tick",
 		ApprovalMode: "auto",
 	}
-	if err := engine.saveTasks([]HeartbeatTask{seed}); err != nil {
+	if err := engine.SaveTasks([]HeartbeatTask{seed}); err != nil {
 		t.Fatal(err)
 	}
 	engine.ReloadConfig()
@@ -492,7 +481,7 @@ func TestHeartbeatBackgroundSlowBootDefersParkAfterPublish(t *testing.T) {
 	ctrl := &heartbeatExecuteTaskCtrlStub{}
 	tabIDCh := publishControllerAfterDelay(t, app, ctrl, time.Second)
 
-	got := engine.executeTask(seed)
+	got := engine.ExecuteTask(seed)
 	if len(ctrl.submitted) != 0 {
 		t.Fatalf("a run without a controller must not submit (submitted %v)", ctrl.submitted)
 	}

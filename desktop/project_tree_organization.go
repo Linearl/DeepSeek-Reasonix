@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"path/filepath"
+	"reasonix/desktop/internal/desktop/heartbeat"
 	"slices"
 	"sort"
 	"strings"
@@ -631,7 +632,7 @@ func topicOriginIsHeartbeat(raw json.RawMessage) bool {
 	if err := json.Unmarshal(raw, &meta); err != nil {
 		return false
 	}
-	return meta.Origin == heartbeatTopicOrigin
+	return meta.Origin == heartbeat.HeartbeatTopicOrigin
 }
 
 // AddTopicToGroup files a topic into a collaboration group, creating the group

@@ -1,4 +1,4 @@
-package main
+package collab
 
 // Task 409 — 群聊式协作视图（多 Agent 协作可视化一期）的 Wails 面。
 //
@@ -16,9 +16,7 @@ package main
 import (
 	"context"
 	"strings"
-	"time"
 
-	"reasonix/internal/agent"
 	"reasonix/internal/collabchannel"
 	"reasonix/internal/config"
 	"reasonix/internal/sessioncollab"
@@ -97,111 +95,11 @@ type CollabChannelReadView struct {
 	Messages []CollabChannelMessageView `json:"messages"`
 }
 
-// collabViewStatusOverride is the test seam for the in-process probe — nil in
-// production, where the overview always answers from a.collabSessionStatus
-// (the same walk OnSessionStatus wires into boot). A bare test App owns no
-// controllers, so without the seam every row would honestly read unknown and
-// the running/queued/idle mapping could only be pinned agent-side.
-var collabViewStatusOverride func(contactID string) (running bool, lastTurnAtMS int64, pending int, known bool)
-
-// GetCollabViewOverview aggregates the roster (409 内容 1): live
-// directory sessions × shared status judgement × current task card × last
-// exchange. All read-only, all existing data sources.
-func (a *App) GetCollabViewOverview() (CollabViewOverview, error) {
-	out := CollabViewOverview{
-		Sessions:    []CollabViewSession{},
-		GeneratedAt: time.Now().UnixMilli(),
-	}
-
-	// One directory walk for the descriptive fields (purpose / identity type);
-	// the status records below re-walk it for the shared judgement — two cheap
-	// metadata scans, and the state NEVER comes from this file's own logic.
-	// 任务 600：直接复用收件箱面的 30s TTL 扫描缓存，群聊视图的轮询不再
-	// 额外打穿全目录（单次扫描实测可达秒级，两个面板各扫各的会把轮询成本翻倍）。
-	identities := scanIdentityDirectoryCached()
-	byContact := make(map[string]sessioncollab.Identity, len(identities))
-	for _, id := range identities {
-		if id.Archived {
-			continue
-		}
-		if id.ContactID != "" {
-			byContact[id.ContactID] = id
-		}
-	}
-
-	status := a.collabSessionStatus
-	if collabViewStatusOverride != nil {
-		status = collabViewStatusOverride
-	}
-	cfg := agent.SessionCollabConfig{
-		SessionDir:    config.SessionDir(),
-		MailDir:       config.SessionCollabMailDir(),
-		SessionStatus: status,
-	}
-	records, _, _ := agent.CollabStatusRecords(cfg, nil)
-
-	cards := a.collabViewCards()
-	exchanges := collabViewLastExchanges()
-
-	for _, record := range records {
-		if len(out.Sessions) >= collabViewSessionCap {
-			break
-		}
-		contactID, _ := record["contactId"].(string)
-		row := CollabViewSession{
-			ContactID:   contactID,
-			State:       "unknown",
-			UnreadInbox: 0,
-		}
-		row.Title, _ = record["title"].(string)
-		row.TopicID, _ = record["topicId"].(string)
-		row.State, _ = record["state"].(string)
-		row.LastActivity, _ = record["lastActivity"].(int64)
-		row.UnreadInbox, _ = record["unreadInbox"].(int)
-		if id, ok := byContact[contactID]; ok {
-			row.Purpose = id.Purpose
-			row.IdentityType = id.IdentityType
-			row.Card = collabViewCardFor(cards, contactID, id.SessionPath)
-		}
-		if ex, ok := exchanges[contactID]; ok {
-			exCopy := ex
-			row.LastExchange = &exCopy
-		}
-		out.Sessions = append(out.Sessions, row)
-	}
-	return out, nil
-}
-
-// collabViewCards lists the task cards under every workspace root this App
-// can see through its live controllers (honest scope: a runtime this process
-// cannot see may have cards under roots not listed here — those sessions
-// report state=unknown anyway). Newest-updated first (CardStore's order).
-func (a *App) collabViewCards() []sessioncollab.Card {
-	seen := map[string]bool{}
-	var out []sessioncollab.Card
-	for _, target := range a.sessionCollabLiveTargets(nil) {
-		if target.ctrl == nil {
-			continue
-		}
-		root, ok := safeControllerWorkspaceRoot(target.ctrl)
-		if !ok || strings.TrimSpace(root) == "" || seen[root] {
-			continue
-		}
-		seen[root] = true
-		cards, err := sessioncollab.NewCardStore(root).List()
-		if err != nil {
-			continue
-		}
-		out = append(out, cards...)
-	}
-	return out
-}
-
 // collabViewCardFor picks the session's CURRENT card: contact match first
 // (assignee, then initiator), session-path fallback for pre-contact cards;
 // among matches an open card (running/pending/blocked) beats a terminal one,
 // then the most recently updated wins.
-func collabViewCardFor(cards []sessioncollab.Card, contactID, sessionPath string) *CollabViewCard {
+func CardFor(cards []sessioncollab.Card, contactID, sessionPath string) *CollabViewCard {
 	rank := func(c sessioncollab.Card) int {
 		switch c.Status {
 		case sessioncollab.StatusRunning:
@@ -237,7 +135,7 @@ func collabViewCardFor(cards []sessioncollab.Card, contactID, sessionPath string
 // mail row (History is newest-first, so the first hit per contact wins).
 // degraded=true（锁繁忙，任务 511）时返回空表：群里少一列「最近往来」可以，
 // 用别的会话的信冒充不行。
-func collabViewLastExchanges() map[string]CollabViewExchange {
+func LastExchanges() map[string]CollabViewExchange {
 	out := map[string]CollabViewExchange{}
 	mail := sessioncollab.NewMailStore(config.SessionCollabMailDir())
 	rows, degraded := mail.History(context.Background())
@@ -270,7 +168,7 @@ func collabViewLastExchanges() map[string]CollabViewExchange {
 
 // ListCollabChannels answers the panel's channel roster from the 349 entity's
 // own read verb — zero view-side reimplementation.
-func (a *App) ListCollabChannels() ([]collabchannel.Channel, error) {
+func ListChannels() ([]collabchannel.Channel, error) {
 	store, err := collabchannel.Open(config.SessionCollabMailDir())
 	if err != nil {
 		return nil, err
@@ -284,6 +182,6 @@ func (a *App) ListCollabChannels() ([]collabchannel.Channel, error) {
 // 50; hard max 200 (the panel is a chat tail, not an export).
 // tl1780: 与 ChannelMessagesForHuman 共用 readCollabChannelView 读主体——
 // 本入口固定从头（sinceMs=0）读且不触发 human 已读标记，与原实现逐行等价。
-func (a *App) ReadCollabChannel(ref string, limit int) (CollabChannelReadView, error) {
-	return readCollabChannelView(ref, 0, limit, false)
+func ReadChannelHead(ref string, limit int) (CollabChannelReadView, error) {
+	return ReadChannelView(ref, 0, limit, false)
 }

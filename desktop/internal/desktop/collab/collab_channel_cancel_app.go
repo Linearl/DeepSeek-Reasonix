@@ -1,4 +1,4 @@
-package main
+package collab
 
 // 任务 802 — 人类撤回自己频道消息的 Wails 面（微信式右键撤回的后端口）。
 //
@@ -14,7 +14,7 @@ import (
 
 // ChannelCancelFromHuman tombstones one message the local human sent.
 // Cancelling another member's message is refused by the store (ErrNotSender).
-func (a *App) ChannelCancelFromHuman(ref, messageID string) (collabchannel.CancelResult, error) {
+func CancelFromHuman(ref, messageID string) (collabchannel.CancelResult, error) {
 	store, err := collabchannel.Open(config.SessionCollabMailDir())
 	if err != nil {
 		return collabchannel.CancelResult{}, err

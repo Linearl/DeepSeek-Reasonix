@@ -1,4 +1,4 @@
-package main
+package heartbeat
 
 // tl 1211 structural guards for the removed tl-547 autopilot auto-guard:
 // acceptance 9 (heartbeat task ids are server-generated only) and
@@ -20,12 +20,12 @@ import (
 // a plain random-id task), and a repeated sweep produces no further write.
 func TestHeartbeatLegacyAutoguardSweepRemovesOnlyPrefixedRows(t *testing.T) {
 	isolateDesktopUserDirs(t)
-	engine := newHeartbeatEngine(nil)
+	engine := NewEngine(nil)
 	handmade := HeartbeatTask{ID: "guard-fork3-x", Title: "fork开发-新10 自检", Prompt: "巡检", Interval: "20m", Enabled: true, CreatedAt: 1700000000000}
 	plain := HeartbeatTask{ID: "un9tv9v13td5", Title: "普通心跳", Prompt: "p", Interval: "1h", Enabled: false, CreatedAt: 1700000000001}
 	legacyEnabled := HeartbeatTask{ID: "autoguard-legacy-x", Title: "Autopilot guard: topic_old", Prompt: "旧守护", Interval: "30m", Enabled: true, TopicID: "topic_old", CreatedAt: 1700000000002}
 	legacyDisabled := HeartbeatTask{ID: "autoguard-legacy-y", Title: "old disabled", Prompt: "p", Interval: "30m", Enabled: false, CreatedAt: 1700000000003}
-	if err := engine.saveTasks([]HeartbeatTask{handmade, plain, legacyEnabled, legacyDisabled}); err != nil {
+	if err := engine.SaveTasks([]HeartbeatTask{handmade, plain, legacyEnabled, legacyDisabled}); err != nil {
 		t.Fatal(err)
 	}
 
@@ -33,8 +33,8 @@ func TestHeartbeatLegacyAutoguardSweepRemovesOnlyPrefixedRows(t *testing.T) {
 	if !engine.legacyGuardSwept {
 		t.Fatal("a completed sweep must set legacyGuardSwept")
 	}
-	var after heartbeatConfig
-	b, err := os.ReadFile(engine.configPath())
+	var after Config
+	b, err := os.ReadFile(engine.ConfigPath())
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -51,12 +51,12 @@ func TestHeartbeatLegacyAutoguardSweepRemovesOnlyPrefixedRows(t *testing.T) {
 
 	// 幂等：模拟重启后再扫一次（标志复位），文件字节不变。
 	engine.legacyGuardSwept = false
-	snapshot1, err := os.ReadFile(engine.configPath())
+	snapshot1, err := os.ReadFile(engine.ConfigPath())
 	if err != nil {
 		t.Fatal(err)
 	}
 	engine.sweepLegacyAutopilotGuardTasks()
-	snapshot2, err := os.ReadFile(engine.configPath())
+	snapshot2, err := os.ReadFile(engine.ConfigPath())
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -82,7 +82,7 @@ func TestHeartbeatTaskIDIsServerGenerated(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	// 服务端生成的 id 形态即 generateHeartbeatTaskID 的契约：12 位小写字母
+	// 服务端生成的 id 形态即 GenerateTaskID 的契约：12 位小写字母
 	// 数字，不带任何保留前缀——调用方无法通过请求字段控制它。
 	if len(res.TaskID) != 12 || strings.ContainsAny(res.TaskID, "-_") {
 		t.Fatalf("created id %q does not match the server generator contract", res.TaskID)

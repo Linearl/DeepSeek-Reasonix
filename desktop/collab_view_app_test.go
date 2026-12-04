@@ -8,13 +8,14 @@ package main
 //     running / queued / idle / unknown 四态逐一对上。
 //  3. 最近一条往来只算已投递的信（与 320 契约 ② 同口径）；锁繁忙的 degraded
 //     读返回空表，不用别会话的信冒充（任务 511 纪律）。
-// 另有 collabViewCardFor 的选卡规则单测：进行中 > 排队 > 阻塞 > 已终结，
+// 另有 collab.CardFor 的选卡规则单测：进行中 > 排队 > 阻塞 > 已终结，
 // 同级取最近更新；contact 优先、会话路径兜底。
 
 import (
 	"context"
 	"os"
 	"path/filepath"
+	"reasonix/desktop/internal/desktop/collab"
 	"testing"
 	"time"
 
@@ -50,13 +51,14 @@ func TestGetCollabViewOverviewAggregatesRoster(t *testing.T) {
 	collabViewFixture(t, "cv_c", "子对话丙", "sc_cv_c", "top_cv_c")
 
 	// 目录扫描缓存复位：夹具在隔离目录里刚落盘，必须让这次 overview 读到它们。
-	restoreCache, restoreAt, restoreFn, restoreNow := identityScanCache, identityScanAt, identityScanFn, identityScanNow
+	restoreFn, restoreNow := collab.IdentityScanFn, collab.IdentityScanNow
 	restoreStatus := collabViewStatusOverride
 	t.Cleanup(func() {
-		identityScanCache, identityScanAt, identityScanFn, identityScanNow = restoreCache, restoreAt, restoreFn, restoreNow
+		collab.ResetIdentityScanCache()
+		collab.IdentityScanFn, collab.IdentityScanNow = restoreFn, restoreNow
 		collabViewStatusOverride = restoreStatus
 	})
-	identityScanCache, identityScanAt = nil, time.Time{}
+	collab.ResetIdentityScanCache()
 
 	// 共享忙闲判定（注入点即 a.collabSessionStatus 的替身）：甲在跑、乙有排队、
 	// 丙空闲——四个会话状态词汇与 get_session_status 完全一致。
@@ -134,11 +136,12 @@ func TestGetCollabViewOverviewUnknownNeverGuessesIdle(t *testing.T) {
 		t.Fatal(err)
 	}
 	collabViewFixture(t, "cv_u", "看不见的会话", "sc_cv_u", "top_cv_u")
-	restoreCache, restoreAt, restoreStatus := identityScanCache, identityScanAt, collabViewStatusOverride
+	restoreStatus := collabViewStatusOverride
 	t.Cleanup(func() {
-		identityScanCache, identityScanAt, collabViewStatusOverride = restoreCache, restoreAt, restoreStatus
+		collab.ResetIdentityScanCache()
+		collabViewStatusOverride = restoreStatus
 	})
-	identityScanCache, identityScanAt = nil, time.Time{}
+	collab.ResetIdentityScanCache()
 	collabViewStatusOverride = nil // 生产探针：裸 App 没有控制器 → known=false
 
 	app := NewApp()
@@ -166,26 +169,26 @@ func TestCollabViewCardForPicksCurrentCard(t *testing.T) {
 	blockedOther := sessioncollab.Card{ID: "blocked", Title: "别人的阻塞件", Status: sessioncollab.StatusBlocked, Assignee: "sc_y", UpdatedAt: now}
 
 	// 进行中的卡压过更新的已终结卡（终结 = 回执，不是当前任务）。
-	if got := collabViewCardFor([]sessioncollab.Card{done, open}, "sc_x", ""); got == nil || got.ID != "open" {
+	if got := collab.CardFor([]sessioncollab.Card{done, open}, "sc_x", ""); got == nil || got.ID != "open" {
 		t.Fatalf("running must beat newer terminal, got %+v", got)
 	}
 	// 同为打开态：排队与阻塞按 rank，同级取最近更新。
-	if got := collabViewCardFor([]sessioncollab.Card{open, pending}, "sc_x", ""); got == nil || got.ID != "open" {
+	if got := collab.CardFor([]sessioncollab.Card{open, pending}, "sc_x", ""); got == nil || got.ID != "open" {
 		t.Fatalf("running must beat pending, got %+v", got)
 	}
-	if got := collabViewCardFor([]sessioncollab.Card{done, pending}, "sc_x", ""); got == nil || got.ID != "pending" {
+	if got := collab.CardFor([]sessioncollab.Card{done, pending}, "sc_x", ""); got == nil || got.ID != "pending" {
 		t.Fatalf("pending must beat terminal, got %+v", got)
 	}
 	// 会话路径兜底：任务卡还没有 contact_id（pre-contact 卡）也能按路径挂上。
 	byPath := sessioncollab.Card{ID: "bypath", Title: "老卡", Status: sessioncollab.StatusRunning, SessionTo: `C:\s\a.jsonl`, UpdatedAt: now}
-	if got := collabViewCardFor([]sessioncollab.Card{byPath}, "", `C:\s\a.jsonl`); got == nil || got.ID != "bypath" {
+	if got := collab.CardFor([]sessioncollab.Card{byPath}, "", `C:\s\a.jsonl`); got == nil || got.ID != "bypath" {
 		t.Fatalf("session-path fallback must attach the card, got %+v", got)
 	}
 	// 别人的卡不冒充。
-	if got := collabViewCardFor([]sessioncollab.Card{blockedOther}, "sc_x", ""); got != nil {
+	if got := collab.CardFor([]sessioncollab.Card{blockedOther}, "sc_x", ""); got != nil {
 		t.Fatalf("another contact's card must not attach, got %+v", got)
 	}
-	if got := collabViewCardFor(nil, "sc_x", ""); got != nil {
+	if got := collab.CardFor(nil, "sc_x", ""); got != nil {
 		t.Fatalf("no cards must give no card, got %+v", got)
 	}
 }

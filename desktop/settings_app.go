@@ -4695,7 +4695,7 @@ func (a *App) SetBotConnectionToolApprovalMode(connID, mode string) error {
 		return err
 	}
 	if a.botRuntime != nil {
-		a.botRuntime.updateConnectionToolApprovalMode(runtimeConnID, mode)
+		a.botRuntime.UpdateConnectionToolApprovalMode(runtimeConnID, mode)
 	}
 	return nil
 }
@@ -4714,7 +4714,7 @@ func (a *App) SetBotDingtalkToolApprovalMode(mode string) error {
 		return err
 	}
 	if a.botRuntime != nil {
-		a.botRuntime.updateConnectionToolApprovalMode(string(bot.PlatformDingtalk), mode)
+		a.botRuntime.UpdateConnectionToolApprovalMode(string(bot.PlatformDingtalk), mode)
 	}
 	return nil
 }

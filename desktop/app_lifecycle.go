@@ -5,8 +5,10 @@ import (
 	"log/slog"
 	"net/http"
 	"reasonix/desktop/internal/desktop/boot"
+	"reasonix/desktop/internal/desktop/botapp"
 	"reasonix/desktop/internal/desktop/devtools"
 	"reasonix/desktop/internal/desktop/gctune"
+	"reasonix/desktop/internal/desktop/heartbeat"
 	"reasonix/desktop/internal/desktop/iconrepair"
 	"reasonix/desktop/internal/desktop/sysquit"
 	"reasonix/desktop/internal/desktop/window"
@@ -63,7 +65,7 @@ func NewApp() *App {
 		detachedSessions:     map[string]*WorkspaceTab{},
 		mediaTokens:          newMediaTokenStore(),
 		botInstalls:          map[string]*botInstallSession{},
-		botRuntime:           newDesktopBotRuntime(),
+		botRuntime:           botapp.NewDesktopBotRuntime(),
 		remoteWindows:        newRemoteWindowRegistry(),
 		topicState:           desktopTopicState,
 		worktreeReservations: worktreeRuntimeReservations{
@@ -338,7 +340,7 @@ func (a *App) startupStartBackgroundLoops() {
 	// against the live session directory (same roster the panel's session
 	// picker lists), so a binding accepted on save always names a real
 	// conversation.
-	a.heartbeat.topicExists = a.heartbeatTopicExists
+	a.heartbeat.TopicExists = a.heartbeatTopicExists
 	// 任务 1011 检测路 2: the delayed startup sweep replays recent sessions
 	// read-only and badges the flagged ones; repairs stay on the open path
 	// and the panel button, never in this sweep.
@@ -347,7 +349,7 @@ func (a *App) startupStartBackgroundLoops() {
 	// Task 244 B1: call-time evaluation (S4) -- the burn guard reads the
 	// saved switch on every run, so toggling it in settings applies without a
 	// restart. Missing config = off.
-	a.heartbeat.idleTerminate = func() bool {
+	a.heartbeat.IdleTerminate = func() bool {
 		cfg, err := config.Load()
 		if err != nil {
 			return false
@@ -359,7 +361,7 @@ func (a *App) startupStartBackgroundLoops() {
 	// Task 742: same call-time contract -- the background gate reads the saved
 	// switch on every run, so toggling it in settings applies to the next
 	// scheduled run without a restart. Missing config = off.
-	a.heartbeat.heartbeatBackground = func() bool {
+	a.heartbeat.HeartbeatBackground = func() bool {
 		cfg, err := config.Load()
 		if err != nil {
 			return false
@@ -370,7 +372,7 @@ func (a *App) startupStartBackgroundLoops() {
 	// Expose the scheduler's admin surface to agent tools (task 201): the
 	// adapter keeps the engine as the single source of truth; CLI/serve
 	// sessions keep the tools failing with a "no engine attached" error.
-	builtin.SetHeartbeatManager(newHeartbeatManagerAdapter(a.heartbeat))
+	builtin.SetHeartbeatManager(heartbeat.NewManagerAdapter(a.heartbeat))
 	// 任务960: quick-command edits go through the same App.SetQuickCommands
 	// validation chain the settings UI uses; CLI/serve sessions keep the tool
 	// failing with a "no store attached" error.

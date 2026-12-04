@@ -1,4 +1,4 @@
-package main
+package heartbeat
 
 import (
 	"context"
@@ -10,6 +10,7 @@ import (
 	"log/slog"
 	"os"
 	"path/filepath"
+	fileencoding "reasonix/internal/fileutil/encoding"
 	"reflect"
 	"sort"
 	"strings"
@@ -19,40 +20,40 @@ import (
 	"reasonix/internal/fileutil"
 )
 
-// loadTasks reads tasks from disk.
-func (e *HeartbeatEngine) loadTasks() []HeartbeatTask {
-	snapshot, err := e.readConfigSnapshot()
+// LoadTasks reads tasks from disk.
+func (e *HeartbeatEngine) LoadTasks() []HeartbeatTask {
+	snapshot, err := e.ReadConfigSnapshot()
 	if err != nil {
 		return nil
 	}
-	return snapshot.cfg.Tasks
+	return snapshot.Cfg.Tasks
 }
 
-func (e *HeartbeatEngine) readConfigSnapshot() (heartbeatConfigSnapshot, error) {
-	path := e.configPath()
-	b, err := readFileUTF8(path)
+func (e *HeartbeatEngine) ReadConfigSnapshot() (ConfigSnapshot, error) {
+	path := e.ConfigPath()
+	b, err := fileencoding.ReadFileUTF8(path)
 	if err != nil {
 		if os.IsNotExist(err) {
-			return heartbeatConfigSnapshot{}, nil
+			return ConfigSnapshot{}, nil
 		}
-		return heartbeatConfigSnapshot{}, err
+		return ConfigSnapshot{}, err
 	}
-	var cfg heartbeatConfig
+	var cfg Config
 	if err := json.Unmarshal(b, &cfg); err != nil {
-		return heartbeatConfigSnapshot{}, fmt.Errorf("invalid config: %w", err)
+		return ConfigSnapshot{}, fmt.Errorf("invalid config: %w", err)
 	}
 	// Reject future schemas on read as well as write: the scheduler must not
 	// execute tasks with scheduling or approval semantics this binary does not
 	// understand.
-	if cfg.SchemaVersion > heartbeatSchemaVersion {
-		return heartbeatConfigSnapshot{}, fmt.Errorf("heartbeat config schemaVersion %d is newer than this binary supports (%d); upgrade Reasonix", cfg.SchemaVersion, heartbeatSchemaVersion)
+	if cfg.SchemaVersion > SchemaVersion {
+		return ConfigSnapshot{}, fmt.Errorf("heartbeat config schemaVersion %d is newer than this binary supports (%d); upgrade Reasonix", cfg.SchemaVersion, SchemaVersion)
 	}
 	// Merge the run-history sidecar (execution journal kept outside the main
 	// config so an older binary cannot drop it on a full-table save). Union by
-	// execution timestamp and keep the newest maxRunHistory entries.
+	// execution timestamp and keep the newest MaxRunHistory entries.
 	runs, err := e.readRunHistorySidecar(cfg)
 	if err != nil {
-		return heartbeatConfigSnapshot{}, err
+		return ConfigSnapshot{}, err
 	}
 	if len(runs) > 0 {
 		for i := range cfg.Tasks {
@@ -66,12 +67,12 @@ func (e *HeartbeatEngine) readConfigSnapshot() (heartbeatConfigSnapshot, error) 
 	// the JSON gets the same treatment the write paths enforce. The repairs ride
 	// on the snapshot as notes; surfacing (banner + WARN) is the caller's job.
 	var sanitizeNotes []string
-	if repaired, notes := sanitizeHeartbeatTasks(cfg.Tasks); len(notes) > 0 {
+	if repaired, notes := SanitizeTasks(cfg.Tasks); len(notes) > 0 {
 		cfg.Tasks = repaired
 		sanitizeNotes = notes
 	}
-	snapshot := heartbeatConfigSnapshot{
-		cfg:           cfg,
+	snapshot := ConfigSnapshot{
+		Cfg:           cfg,
 		digest:        sha256.Sum256(b),
 		exists:        true,
 		sanitizeNotes: sanitizeNotes,
@@ -79,22 +80,22 @@ func (e *HeartbeatEngine) readConfigSnapshot() (heartbeatConfigSnapshot, error) 
 	return snapshot, nil
 }
 
-// sanitizeHeartbeatTasks repairs hand-edit damage at load time (tl1725). The
+// SanitizeTasks repairs hand-edit damage at load time (tl1725). The
 // agent tools and the panel save validate every edit through
-// validateHeartbeatTaskEdit, but a direct edit of heartbeat-tasks.json bypasses
+// ValidateTaskEdit, but a direct edit of heartbeat-tasks.json bypasses
 // both write paths — the 20261028 incident left a task with a broken interval
 // that never ran while the panel looked normal. This is the load-side
 // counterpart the research recommended: each rule mirrors a
-// validateHeartbeatTaskEdit rule, normalized back to a safe default where one
-// exists, and disabled outright where none does (heartbeatTaskDueAt treats an
+// ValidateTaskEdit rule, normalized back to a safe default where one
+// exists, and disabled outright where none does (TaskDueAt treats an
 // unparsable interval as never due, so "disabled" is the honest version of a
 // state the task was already in — visible instead of faked).
 //
 // The file on disk is left untouched: the load path must not take write side
 // effects, every load re-derives the same repairs (idempotent), and a panel
 // save of the sanitized view persists them naturally (disabled rows pass
-// validateHeartbeatPanelSave by design).
-func sanitizeHeartbeatTasks(tasks []HeartbeatTask) ([]HeartbeatTask, []string) {
+// ValidatePanelSave by design).
+func SanitizeTasks(tasks []HeartbeatTask) ([]HeartbeatTask, []string) {
 	out := make([]HeartbeatTask, 0, len(tasks))
 	var notes []string
 	for i, t := range tasks {
@@ -112,7 +113,7 @@ func sanitizeHeartbeatTasks(tasks []HeartbeatTask) ([]HeartbeatTask, []string) {
 }
 
 // sanitizeHeartbeatTaskFields applies the per-task repairs in place and returns
-// one note per repair. Rules mirror validateHeartbeatTaskEdit one-for-one, so a
+// one note per repair. Rules mirror ValidateTaskEdit one-for-one, so a
 // value the editors reject is exactly a value repaired or disabled here.
 func sanitizeHeartbeatTaskFields(t *HeartbeatTask) []string {
 	var notes []string
@@ -128,7 +129,7 @@ func sanitizeHeartbeatTaskFields(t *HeartbeatTask) []string {
 
 	// Fields with a safe default: normalize back to it and say so.
 	if trimmed := strings.ToLower(strings.TrimSpace(t.ApprovalMode)); trimmed != "" {
-		if v := normalizeHeartbeatApprovalMode(t.ApprovalMode); v != trimmed {
+		if v := NormalizeApprovalMode(t.ApprovalMode); v != trimmed {
 			notes = append(notes, fmt.Sprintf("task %q: invalid approvalMode %q normalized to %q", label, t.ApprovalMode, v))
 			t.ApprovalMode = v
 		}
@@ -147,7 +148,7 @@ func sanitizeHeartbeatTaskFields(t *HeartbeatTask) []string {
 		if *side.value == "" {
 			continue
 		}
-		if _, _, ok := parseHeartbeatClock(*side.value); !ok {
+		if _, _, ok := ParseClock(*side.value); !ok {
 			notes = append(notes, fmt.Sprintf("task %q: invalid %s %q cleared (the scheduler ignored it anyway; now the config says no window)", label, side.name, *side.value))
 			*side.value = ""
 		}
@@ -165,7 +166,7 @@ func sanitizeHeartbeatTaskFields(t *HeartbeatTask) []string {
 	if strings.TrimSpace(t.Prompt) == "" {
 		disable("empty prompt")
 	}
-	if _, _, err := classifyHeartbeatInterval(t.Interval); err != nil {
+	if _, _, err := ClassifyInterval(t.Interval); err != nil {
 		disable(err.Error())
 	}
 	if t.Scope == "project" && strings.TrimSpace(t.WorkspaceRoot) == "" {
@@ -177,7 +178,7 @@ func sanitizeHeartbeatTaskFields(t *HeartbeatTask) []string {
 	return notes
 }
 
-// noteSanitizedConfigLocked records load-time hand-edit repairs (tl1725) on the
+// NoteSanitizedConfigLocked records load-time hand-edit repairs (tl1725) on the
 // engine's health surface. A sanitized read sets configHealthErr — the same
 // channel the fail-open path uses, so the panel's resident banner (rendered
 // from HeartbeatConfigView.ConfigError) makes the damage visible on the very
@@ -187,13 +188,13 @@ func sanitizeHeartbeatTaskFields(t *HeartbeatTask) []string {
 // the fail-open path, the view stays fully saveable: the file parses fine, so
 // fixing the fields in the panel and saving is a real repair route, not a
 // degraded overwrite. Returns true when a WARN was emitted this call. Callers
-// must hold e.mu.
-func (e *HeartbeatEngine) noteSanitizedConfigLocked(snapshot heartbeatConfigSnapshot) bool {
+// must hold e.Mu.
+func (e *HeartbeatEngine) NoteSanitizedConfigLocked(snapshot ConfigSnapshot) bool {
 	if len(snapshot.sanitizeNotes) == 0 {
 		e.configHealthErr = ""
 		return false
 	}
-	summary := heartbeatSanitizeBanner(snapshot.sanitizeNotes)
+	summary := SanitizeBanner(snapshot.sanitizeNotes)
 	e.configHealthErr = summary
 	if e.sanitizeWarned && e.sanitizeWarnDigest == snapshot.digest {
 		return false
@@ -205,20 +206,20 @@ func (e *HeartbeatEngine) noteSanitizedConfigLocked(snapshot heartbeatConfigSnap
 	return true
 }
 
-func (e *HeartbeatEngine) recordConfigSnapshotLocked(snapshot heartbeatConfigSnapshot) {
-	e.cfgRevision = snapshot.cfg.Revision
+func (e *HeartbeatEngine) RecordConfigSnapshotLocked(snapshot ConfigSnapshot) {
+	e.CfgRevision = snapshot.Cfg.Revision
 	e.cfgDigest = snapshot.digest
 	e.cfgKnown = snapshot.exists
 	e.cfgInitialized = true
 	if snapshot.exists {
-		e.cfgDeleted = false
+		e.CfgDeleted = false
 	}
 }
 
-// adoptExternalEditsLocked compares the exact content digest so edits are
+// AdoptExternalEditsLocked compares the exact content digest so edits are
 // detected even on filesystems with coarse mtimes.
-func (e *HeartbeatEngine) adoptExternalEditsLocked() {
-	snapshot, err := e.readConfigSnapshot()
+func (e *HeartbeatEngine) AdoptExternalEditsLocked() {
+	snapshot, err := e.ReadConfigSnapshot()
 	if err != nil {
 		// 任务 823 ② fail-open: an invalid external edit is logged and the
 		// in-memory task list keeps running unchanged (the scheduler must not
@@ -226,31 +227,31 @@ func (e *HeartbeatEngine) adoptExternalEditsLocked() {
 		// health error is recorded so the panel banner stays up until the
 		// file reads clean again.
 		e.configHealthErr = err.Error()
-		log.Printf("[heartbeat] invalid external config: %v (fail-open: keeping %d in-memory task(s))", err, len(e.tasks))
+		log.Printf("[heartbeat] invalid external config: %v (fail-open: keeping %d in-memory task(s))", err, len(e.Tasks))
 		return
 	}
 	// tl1725: clean read clears the banner, sanitized read sets it with the
 	// repair notes and the once-per-digest WARN. Replaces the old unconditional
 	// clear, which behaved identically for a clean read.
-	e.noteSanitizedConfigLocked(snapshot)
+	e.NoteSanitizedConfigLocked(snapshot)
 	if !snapshot.exists {
 		// Treat deletion of a previously observed config as authoritative.
-		// Retaining the old tasks would execute them on the next tick and recreate
+		// Retaining the old tasks would execute them on the next Tick and recreate
 		// the file from stale state.
 		if e.cfgInitialized && e.cfgKnown {
-			e.tasks = nil
-			e.pendingTopics = make(map[string]heartbeatPendingTopic)
-			e.cfgDeleted = true
-			e.recordConfigSnapshotLocked(snapshot)
+			e.Tasks = nil
+			e.PendingTopics = make(map[string]PendingTopic)
+			e.CfgDeleted = true
+			e.RecordConfigSnapshotLocked(snapshot)
 		}
 		return
 	}
 	if e.cfgKnown && snapshot.digest == e.cfgDigest {
 		return
 	}
-	e.recordConfigSnapshotLocked(snapshot)
-	e.tasks = snapshot.cfg.Tasks
-	e.prunePendingTopicsLocked(e.tasks)
+	e.RecordConfigSnapshotLocked(snapshot)
+	e.Tasks = snapshot.Cfg.Tasks
+	e.prunePendingTopicsLocked(e.Tasks)
 }
 
 // sweepLegacyAutopilotGuardTasks removes heartbeat tasks left behind by the
@@ -262,23 +263,23 @@ func (e *HeartbeatEngine) adoptExternalEditsLocked() {
 // guard tasks (guard-* and plain random ids) never carry the prefix and are
 // never touched.
 func (e *HeartbeatEngine) sweepLegacyAutopilotGuardTasks() {
-	snapshot, err := e.readConfigSnapshot()
+	snapshot, err := e.ReadConfigSnapshot()
 	if err != nil {
-		// Same fail-open posture as adoptExternalEditsLocked (任务 823 ②):
-		// log and retry on the next tick instead of dropping the sweep.
+		// Same fail-open posture as AdoptExternalEditsLocked (任务 823 ②):
+		// log and retry on the next Tick instead of dropping the sweep.
 		log.Printf("[heartbeat] legacy autoguard sweep skipped, config read failed: %v", err)
 		return
 	}
 	legacy := 0
-	for _, t := range snapshot.cfg.Tasks {
+	for _, t := range snapshot.Cfg.Tasks {
 		if strings.HasPrefix(t.ID, "autoguard-") {
 			legacy++
 		}
 	}
 	if legacy == 0 {
-		e.mu.Lock()
+		e.Mu.Lock()
 		e.legacyGuardSwept = true
-		e.mu.Unlock()
+		e.Mu.Unlock()
 		return
 	}
 	if err := e.mutateTasks("legacy-autoguard-sweep", func(tasks []HeartbeatTask) ([]HeartbeatTask, bool, error) {
@@ -293,20 +294,20 @@ func (e *HeartbeatEngine) sweepLegacyAutopilotGuardTasks() {
 		}
 		return out, changed, nil
 	}); err != nil {
-		log.Printf("[heartbeat] legacy autoguard sweep failed: %v (will retry next tick)", err)
+		log.Printf("[heartbeat] legacy autoguard sweep failed: %v (will retry next Tick)", err)
 		return
 	}
-	e.mu.Lock()
+	e.Mu.Lock()
 	e.legacyGuardSwept = true
-	e.mu.Unlock()
+	e.Mu.Unlock()
 	slog.Info(fmt.Sprintf("旧版 autopilot 自动守护机制已移除，已清理 %d 个遗留任务", legacy))
 }
 
-// saveTasks writes tasks to disk atomically. The default writer tag covers
+// SaveTasks writes tasks to disk atomically. The default writer tag covers
 // test seeding and any caller that has no richer identity; production paths
 // pass their own (task 941).
-func (e *HeartbeatEngine) saveTasks(tasks []HeartbeatTask) error {
-	return e.writeTasks(tasks, heartbeatConfigSnapshot{}, false, "save-tasks")
+func (e *HeartbeatEngine) SaveTasks(tasks []HeartbeatTask) error {
+	return e.writeTasks(tasks, ConfigSnapshot{}, false, "save-tasks")
 }
 
 // writeTasks persists the full task list. writer names the caller identity
@@ -314,11 +315,11 @@ func (e *HeartbeatEngine) saveTasks(tasks []HeartbeatTask) error {
 // merge, panel save, agent upsert, guard sweep, rotation relay — so a
 // high-frequency write storm can be attributed from the log instead of a
 // snapshot-diff stakeout).
-func (e *HeartbeatEngine) writeTasks(tasks []HeartbeatTask, expected heartbeatConfigSnapshot, compare bool, writer string) error {
+func (e *HeartbeatEngine) writeTasks(tasks []HeartbeatTask, expected ConfigSnapshot, compare bool, writer string) error {
 	if tasks == nil {
 		tasks = []HeartbeatTask{}
 	}
-	path := e.configPath()
+	path := e.ConfigPath()
 	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
 		return err
 	}
@@ -330,17 +331,17 @@ func (e *HeartbeatEngine) writeTasks(tasks []HeartbeatTask, expected heartbeatCo
 	}
 	defer release()
 
-	current, err := e.readConfigSnapshot()
+	current, err := e.ReadConfigSnapshot()
 	if err != nil {
 		return err
 	}
 	// Forward protection: a config written by a future binary carries a
 	// schemaVersion this binary does not understand. Refuse to overwrite it
 	// with a full-table save instead of silently downgrading the schema.
-	if current.exists && current.cfg.SchemaVersion > heartbeatSchemaVersion {
-		return fmt.Errorf("heartbeat config schemaVersion %d is newer than this binary supports (%d); upgrade Reasonix before editing", current.cfg.SchemaVersion, heartbeatSchemaVersion)
+	if current.exists && current.Cfg.SchemaVersion > SchemaVersion {
+		return fmt.Errorf("heartbeat config schemaVersion %d is newer than this binary supports (%d); upgrade Reasonix before editing", current.Cfg.SchemaVersion, SchemaVersion)
 	}
-	if compare && (current.exists != expected.exists || current.digest != expected.digest || current.cfg.Revision != expected.cfg.Revision) {
+	if compare && (current.exists != expected.exists || current.digest != expected.digest || current.Cfg.Revision != expected.Cfg.Revision) {
 		return ErrHeartbeatConfigConflict
 	}
 	// Task 327: re-enabling a task whose run budget is spent starts a fresh
@@ -354,12 +355,12 @@ func (e *HeartbeatEngine) writeTasks(tasks []HeartbeatTask, expected heartbeatCo
 		if !tasks[i].Enabled || tasks[i].RunsUsed == 0 {
 			continue
 		}
-		if prev := heartbeatTaskByID(current.cfg.Tasks, tasks[i].ID); prev != nil && prev.Enabled {
+		if prev := TaskByID(current.Cfg.Tasks, tasks[i].ID); prev != nil && prev.Enabled {
 			continue // unchanged or still-running task: keep the counter
 		}
 		tasks[i].RunsUsed = 0
 	}
-	revision := current.cfg.Revision + 1
+	revision := current.Cfg.Revision + 1
 	if !current.exists {
 		revision = 1
 	}
@@ -375,7 +376,7 @@ func (e *HeartbeatEngine) writeTasks(tasks []HeartbeatTask, expected heartbeatCo
 			sidecar[t.ID] = t.RunHistory
 		}
 	}
-	cfg := heartbeatConfig{SchemaVersion: heartbeatSchemaVersion, Revision: revision, Tasks: mainTasks}
+	cfg := Config{SchemaVersion: SchemaVersion, Revision: revision, Tasks: mainTasks}
 	b, err := json.MarshalIndent(cfg, "", "  ")
 	if err != nil {
 		return err
@@ -397,8 +398,8 @@ func (e *HeartbeatEngine) writeTasks(tasks []HeartbeatTask, expected heartbeatCo
 	var previousGeneration *heartbeatRunHistoryGeneration
 	if current.exists {
 		previousGeneration = &heartbeatRunHistoryGeneration{
-			Revision: current.cfg.Revision,
-			Runs:     heartbeatRunHistoryByTask(current.cfg.Tasks),
+			Revision: current.Cfg.Revision,
+			Runs:     heartbeatRunHistoryByTask(current.Cfg.Tasks),
 		}
 	}
 	if err := e.writeRunHistorySidecar(revision, sidecar, previousGeneration); err != nil {
@@ -422,9 +423,9 @@ func (e *HeartbeatEngine) writeTasks(tasks []HeartbeatTask, expected heartbeatCo
 	// from the log alone instead of a snapshot-diff stakeout.
 	slog.Info("heartbeat config written",
 		"writer", writer,
-		"rev_from", current.cfg.Revision,
+		"rev_from", current.Cfg.Revision,
 		"rev_to", revision,
-		"changes", heartbeatConfigChangeSummary(current.cfg.Tasks, tasks))
+		"changes", heartbeatConfigChangeSummary(current.Cfg.Tasks, tasks))
 	return nil
 }
 
@@ -432,7 +433,7 @@ func (e *HeartbeatEngine) writeTasks(tasks []HeartbeatTask, expected heartbeatCo
 // here from the removed tl-547 autopilot guard, tl 1211). Every engine-side
 // task-table rewrite that is not a panel save goes through it so they share
 // the conflict retry and the in-memory/disk snapshot bookkeeping the panel's
-// saves rely on — a write that skipped recordConfigSnapshotLocked would make
+// saves rely on — a write that skipped RecordConfigSnapshotLocked would make
 // the next panel save report a phantom conflict. writer names the caller
 // (task 941) and is stamped into every config write and conflict-retry log
 // line this edit produces.
@@ -440,21 +441,21 @@ func (e *HeartbeatEngine) mutateTasks(writer string, mutate func(tasks []Heartbe
 	if e == nil {
 		return nil
 	}
-	e.mu.Lock()
-	defer e.mu.Unlock()
+	e.Mu.Lock()
+	defer e.Mu.Unlock()
 	var lastErr error
 	for attempt := 1; attempt <= 3; attempt++ {
-		expected, err := e.readConfigSnapshot()
+		expected, err := e.ReadConfigSnapshot()
 		if err != nil {
 			return err
 		}
-		if expected.exists && expected.cfg.SchemaVersion > heartbeatSchemaVersion {
-			return fmt.Errorf("heartbeat config schemaVersion %d is newer than this binary supports (%d); upgrade Reasonix before editing", expected.cfg.SchemaVersion, heartbeatSchemaVersion)
+		if expected.exists && expected.Cfg.SchemaVersion > SchemaVersion {
+			return fmt.Errorf("heartbeat config schemaVersion %d is newer than this binary supports (%d); upgrade Reasonix before editing", expected.Cfg.SchemaVersion, SchemaVersion)
 		}
 		// The closure may reslice (a deletion shrinks the list), so the header
 		// it returns is the one that gets persisted — a reslice inside the
 		// closure would otherwise be invisible to this caller.
-		tasks, changed, err := mutate(append([]HeartbeatTask(nil), expected.cfg.Tasks...))
+		tasks, changed, err := mutate(append([]HeartbeatTask(nil), expected.Cfg.Tasks...))
 		if err != nil {
 			return err
 		}
@@ -472,13 +473,13 @@ func (e *HeartbeatEngine) mutateTasks(writer string, mutate func(tasks []Heartbe
 			}
 			return err
 		}
-		latest, err := e.readConfigSnapshot()
+		latest, err := e.ReadConfigSnapshot()
 		if err != nil {
 			return err
 		}
-		e.recordConfigSnapshotLocked(latest)
-		e.tasks = latest.cfg.Tasks
-		e.prunePendingTopicsLocked(e.tasks)
+		e.RecordConfigSnapshotLocked(latest)
+		e.Tasks = latest.Cfg.Tasks
+		e.prunePendingTopicsLocked(e.Tasks)
 		return nil
 	}
 	if lastErr != nil {
@@ -559,7 +560,7 @@ func heartbeatUpdateIDs(updates map[string]HeartbeatTask) string {
 	return strings.Join(ids, ",")
 }
 
-func (e *HeartbeatEngine) mergeRunUpdatesLocked(updates map[string]HeartbeatTask) {
+func (e *HeartbeatEngine) MergeRunUpdatesLocked(updates map[string]HeartbeatTask) {
 	if len(updates) == 0 {
 		return
 	}
@@ -567,30 +568,30 @@ func (e *HeartbeatEngine) mergeRunUpdatesLocked(updates map[string]HeartbeatTask
 	// only run-state fields; task definitions added, edited, or deleted outside
 	// this process remain authoritative.
 	for attempt := 1; attempt <= 3; attempt++ {
-		expected, err := e.readConfigSnapshot()
+		expected, err := e.ReadConfigSnapshot()
 		if err != nil {
 			log.Printf("[heartbeat] cannot read config before run-state merge: %v", err)
 			return
 		}
-		tasks := expected.cfg.Tasks
+		tasks := expected.Cfg.Tasks
 		if !expected.exists {
 			switch {
-			case e.cfgDeleted || (e.cfgInitialized && e.cfgKnown):
+			case e.CfgDeleted || (e.cfgInitialized && e.cfgKnown):
 				// Observe deletion in this CAS loop too. A run can finish before the
-				// next scheduler tick adopts external edits; relying only on tick
+				// next scheduler Tick adopts external edits; relying only on Tick
 				// would let that completion recreate a file the user just removed.
-				e.tasks = nil
-				e.pendingTopics = make(map[string]heartbeatPendingTopic)
-				e.cfgDeleted = true
-				e.recordConfigSnapshotLocked(expected)
+				e.Tasks = nil
+				e.PendingTopics = make(map[string]PendingTopic)
+				e.CfgDeleted = true
+				e.RecordConfigSnapshotLocked(expected)
 				return
 			case !e.cfgInitialized:
 				// Only an engine that has never observed disk may bootstrap from an
 				// in-memory list. Once a config existed, deletion is authoritative.
-				tasks = append([]HeartbeatTask(nil), e.tasks...)
+				tasks = append([]HeartbeatTask(nil), e.Tasks...)
 			}
 		}
-		mergeHeartbeatRunUpdates(tasks, updates)
+		MergeRunUpdates(tasks, updates, e.topicDeleted)
 		if err := e.writeTasks(tasks, expected, true, "run"); err != nil {
 			if errors.Is(err, ErrHeartbeatConfigConflict) {
 				// Task 941: an optimistic-lock steal used to retry silently —
@@ -603,21 +604,21 @@ func (e *HeartbeatEngine) mergeRunUpdatesLocked(updates map[string]HeartbeatTask
 			log.Printf("[heartbeat] run-state merge failed: %v", err)
 			return
 		}
-		latest, err := e.readConfigSnapshot()
+		latest, err := e.ReadConfigSnapshot()
 		if err != nil {
 			log.Printf("[heartbeat] reload after run-state merge: %v", err)
 			return
 		}
-		e.recordConfigSnapshotLocked(latest)
-		e.tasks = tasks
+		e.RecordConfigSnapshotLocked(latest)
+		e.Tasks = tasks
 		e.prunePendingTopicsLocked(tasks)
 		return
 	}
-	slog.Warn("heartbeat run-state merge lost repeated config races; next tick will retry",
+	slog.Warn("heartbeat run-state merge lost repeated config races; next Tick will retry",
 		"tasks", heartbeatUpdateIDs(updates))
 }
 
-func mergeHeartbeatRunUpdates(tasks []HeartbeatTask, updates map[string]HeartbeatTask) {
+func MergeRunUpdates(tasks []HeartbeatTask, updates map[string]HeartbeatTask, topicDeleted func(string) bool) {
 	for i := range tasks {
 		update, ok := updates[tasks[i].ID]
 		if !ok {
@@ -635,7 +636,7 @@ func mergeHeartbeatRunUpdates(tasks []HeartbeatTask, updates map[string]Heartbea
 		// through. Fresh-conversation tasks advance their topic every run, so
 		// their updates always win as before.
 		reboundOnDisk := tasks[i].TopicID != "" && tasks[i].TopicID != update.TopicID &&
-			!heartbeatFreshConversationMode(tasks[i]) && !topicDeletedTombstoned(tasks[i].TopicID)
+			!FreshConversationMode(tasks[i]) && !(topicDeleted != nil && topicDeleted(tasks[i].TopicID))
 		if update.TopicID != "" && !reboundOnDisk && (tasks[i].TopicID == "" || newerRun) {
 			tasks[i].TopicID = update.TopicID
 		}
@@ -646,14 +647,14 @@ func mergeHeartbeatRunUpdates(tasks []HeartbeatTask, updates map[string]Heartbea
 			tasks[i].CreatedAt = update.CreatedAt
 		}
 		// Merge run history: the on-disk list may be a stale snapshot (external
-		// edits or a tick that raced), so union by execution timestamp and keep
-		// the most recent maxRunHistory entries.
+		// edits or a Tick that raced), so union by execution timestamp and keep
+		// the most recent MaxRunHistory entries.
 		if len(update.RunHistory) > 0 {
 			tasks[i].RunHistory = mergeRunHistory(tasks[i].RunHistory, update.RunHistory)
 		}
 		// Task 327: the run budget is engine-owned run state. Publishing only
 		// timestamps would silently resurrect a task the runtime just disabled
-		// for spending maxRuns — the next tick would see it enabled again while
+		// for spending maxRuns — the next Tick would see it enabled again while
 		// the counter still read "spent". Take the higher counter so a stale
 		// snapshot cannot hand out extra runs, and honor the runtime's terminal
 		// disable against the disk's (authoritative) budget.
@@ -673,7 +674,7 @@ func mergeHeartbeatRunUpdates(tasks []HeartbeatTask, updates map[string]Heartbea
 }
 
 // mergeRunHistory unions two run-history lists by execution timestamp (At),
-// dedupes, sorts oldest-first and keeps the newest maxRunHistory entries. Used
+// dedupes, sorts oldest-first and keeps the newest MaxRunHistory entries. Used
 // by both the update-merge and the disk-protection paths below.
 func mergeRunHistory(base, extra []HeartbeatRun) []HeartbeatRun {
 	merged := append([]HeartbeatRun(nil), base...)
@@ -687,13 +688,13 @@ func mergeRunHistory(base, extra []HeartbeatRun) []HeartbeatRun {
 		}
 	}
 	sort.Slice(merged, func(a, b int) bool { return merged[a].At < merged[b].At })
-	if len(merged) > maxRunHistory {
-		merged = merged[len(merged)-maxRunHistory:]
+	if len(merged) > MaxRunHistory {
+		merged = merged[len(merged)-MaxRunHistory:]
 	}
 	return merged
 }
 
-// mergeHeartbeatDiskRunHistory protects engine-owned execution state during a
+// MergeDiskRunHistory protects engine-owned execution state during a
 // frontend full-list save. LastRunAt must not roll back and run history is
 // unioned by timestamp so both snapshots survive.
 //
@@ -706,7 +707,7 @@ func mergeRunHistory(base, extra []HeartbeatRun) []HeartbeatRun {
 // ErrHeartbeatConfigConflict before the merge runs); LastRunAt / RunsUsed /
 // RunHistory stay engine-owned here because a fresh snapshot can still lag a
 // just-finished in-process run (the engine merges those after the panel load).
-func mergeHeartbeatDiskRunHistory(submitted, disk []HeartbeatTask) []HeartbeatTask {
+func MergeDiskRunHistory(submitted, disk []HeartbeatTask) []HeartbeatTask {
 	if len(disk) == 0 {
 		return submitted
 	}
@@ -728,7 +729,7 @@ func mergeHeartbeatDiskRunHistory(submitted, disk []HeartbeatTask) []HeartbeatTa
 		if diskTask.RunsUsed > out[i].RunsUsed {
 			out[i].RunsUsed = diskTask.RunsUsed
 		}
-		// Always union by At: once history reaches maxRunHistory, a new disk run
+		// Always union by At: once history reaches MaxRunHistory, a new disk run
 		// replaces the oldest entry without changing length, so length comparison
 		// would incorrectly drop the engine's new run.
 		out[i].RunHistory = mergeRunHistory(out[i].RunHistory, diskTask.RunHistory)

@@ -1,4 +1,4 @@
-package main
+package botapp
 
 import (
 	"context"
@@ -57,19 +57,19 @@ func (a *desktopForwardTestAdapter) Send(ctx context.Context, msg bot.OutboundMe
 	return bot.SendResult{MessageID: "sent"}, nil
 }
 
-func newDesktopForwardTestRuntime(adapter bot.Adapter) *desktopBotRuntime {
+func newDesktopForwardTestRuntime(adapter bot.Adapter) *DesktopBotRuntime {
 	gw := bot.NewGatewayWithAdapterBindings(bot.GatewayConfig{}, []bot.AdapterBinding{{
 		ID:       "feishu-lark",
 		Domain:   "lark",
 		Platform: bot.PlatformFeishu,
 		Adapter:  adapter,
 	}}, slog.New(slog.NewTextHandler(io.Discard, nil)))
-	return &desktopBotRuntime{gw: gw}
+	return &DesktopBotRuntime{gw: gw}
 }
 
 func TestBotEventForwarderDoesNotBlockEventEmissionOnSlowSend(t *testing.T) {
 	adapter := newDesktopForwardTestAdapter()
-	forwarder := newBotEventForwarder(newDesktopForwardTestRuntime(adapter), []botForwardTarget{{
+	forwarder := NewBotEventForwarder(newDesktopForwardTestRuntime(adapter), []ForwardTarget{{
 		ConnID:   "feishu-lark",
 		Domain:   "lark",
 		ChatID:   "oc-group-1",
@@ -105,7 +105,7 @@ func TestBotEventForwarderDoesNotBlockEventEmissionOnSlowSend(t *testing.T) {
 func TestBotEventForwarderApprovalNoticeDoesNotExposeReplyID(t *testing.T) {
 	adapter := newDesktopForwardTestAdapter()
 	close(adapter.release)
-	forwarder := newBotEventForwarder(newDesktopForwardTestRuntime(adapter), []botForwardTarget{{
+	forwarder := NewBotEventForwarder(newDesktopForwardTestRuntime(adapter), []ForwardTarget{{
 		ConnID:   "feishu-lark",
 		Domain:   "lark",
 		ChatID:   "oc-group-1",
@@ -133,9 +133,9 @@ func TestBotEventForwarderApprovalNoticeDoesNotExposeReplyID(t *testing.T) {
 }
 
 func TestBotEventForwarderSuppressesOperatorNoticesWithoutHidingUserWarnings(t *testing.T) {
-	forwarder := &botEventForwarder{
-		runtime: &desktopBotRuntime{},
-		targets: []botForwardTarget{{
+	forwarder := &BotEventForwarder{
+		runtime: &DesktopBotRuntime{},
+		targets: []ForwardTarget{{
 			ConnID:   "feishu-lark",
 			Domain:   "lark",
 			ChatID:   "oc-group-1",

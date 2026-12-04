@@ -1,4 +1,4 @@
-package main
+package botapp
 
 import (
 	"context"
@@ -14,12 +14,20 @@ import (
 	"reasonix/internal/event"
 )
 
-// errDriveBusy signals that a takeover drive could not start because the target
+// ErrDriveBusy signals that a takeover drive could not start because the target
 // controller was already running a turn. The hub translates it into a
 // user-facing "session busy" message rather than a generic drive failure.
-var errDriveBusy = errors.New("desktop session busy")
+// ErrDriveBusy desktop session busy（root 侧别名引用）。
+var ErrDriveBusy = errors.New("desktop session busy")
 
-// botBridgeHub 是 bot 网关对桌面端的"上帝视角"桥（bot.DesktopBridge 的实现）。
+// Answer 是 main 侧 QuestionAnswer（回合问答写入类型）的包内镜像：
+// 桥接经 deps.AnswerTab 注入, main 适配闭包负责 []Answer → []QuestionAnswer。
+type Answer struct {
+	QuestionID string
+	Selected   []string
+}
+
+// BridgeHub 是 bot 网关对桌面端的"上帝视角"桥（bot.DesktopBridge 的实现）。
 //
 // 职责边界（刻意保持窄）：
 //   - 观察：tabEventSink.Emit 把每个桌面会话的事件旁路到 observe；hub 记录
@@ -32,10 +40,10 @@ var errDriveBusy = errors.New("desktop session busy")
 //
 // observe 跑在 controller 的事件 goroutine 上，绝不能做网络调用——通知统一
 // 进有界队列由 worker 异步发送，队列满时丢弃并告警。
-type botBridgeHub struct {
+type BridgeHub struct {
 	sessions   func() []bot.DesktopSessionInfo
 	approveTab func(tabID, id string, allow, session, persist bool)
-	answerTab  func(tabID, id string, answers []QuestionAnswer)
+	answerTab  func(tabID, id string, answers []Answer)
 	notify     func(ctx context.Context, connectionID, domain string, msg bot.OutboundMessage) (bot.SendResult, error)
 	// drive 把一条远程文本提交为 tab 的新 turn，并把该 turn 的输出转发回 route。
 	drive func(tabID, text string, route bot.DesktopWatchRoute) error
@@ -111,32 +119,32 @@ const (
 )
 
 // botBridgeDeps 打包 hub 对宿主(App)的全部依赖，便于测试注入。
-type botBridgeDeps struct {
-	sessions        func() []bot.DesktopSessionInfo
-	approveTab      func(tabID, id string, allow, session, persist bool)
-	answerTab       func(tabID, id string, answers []QuestionAnswer)
-	notify          func(ctx context.Context, connectionID, domain string, msg bot.OutboundMessage) (bot.SendResult, error)
-	drive           func(tabID, text string, route bot.DesktopWatchRoute) error
-	announce        func(tabID, text string)
-	persistWatchers func(routes []bot.DesktopWatchRoute) error
-	takeoverChanged func()
-	logger          *slog.Logger
+type BridgeDeps struct {
+	Sessions        func() []bot.DesktopSessionInfo
+	ApproveTab      func(tabID, id string, allow, session, persist bool)
+	AnswerTab       func(tabID, id string, answers []Answer)
+	Notify          func(ctx context.Context, connectionID, domain string, msg bot.OutboundMessage) (bot.SendResult, error)
+	Drive           func(tabID, text string, route bot.DesktopWatchRoute) error
+	Announce        func(tabID, text string)
+	PersistWatchers func(routes []bot.DesktopWatchRoute) error
+	TakeoverChanged func()
+	Logger          *slog.Logger
 }
 
-func newBotBridgeHub(deps botBridgeDeps) *botBridgeHub {
-	logger := deps.logger
+func NewBridgeHub(deps BridgeDeps) *BridgeHub {
+	logger := deps.Logger
 	if logger == nil {
 		logger = slog.Default()
 	}
-	h := &botBridgeHub{
-		sessions:        deps.sessions,
-		approveTab:      deps.approveTab,
-		answerTab:       deps.answerTab,
-		notify:          deps.notify,
-		drive:           deps.drive,
-		announce:        deps.announce,
-		persistWatchers: deps.persistWatchers,
-		takeoverChanged: deps.takeoverChanged,
+	h := &BridgeHub{
+		sessions:        deps.Sessions,
+		approveTab:      deps.ApproveTab,
+		answerTab:       deps.AnswerTab,
+		notify:          deps.Notify,
+		drive:           deps.Drive,
+		announce:        deps.Announce,
+		persistWatchers: deps.PersistWatchers,
+		takeoverChanged: deps.TakeoverChanged,
 		logger:          logger.With("component", "bot_bridge"),
 		watchers:        make(map[string]bot.DesktopWatchRoute),
 		pending:         make(map[string]desktopPendingPrompt),
@@ -149,7 +157,7 @@ func newBotBridgeHub(deps botBridgeDeps) *botBridgeHub {
 
 // observe 接收某个桌面会话的一条事件。在 controller 事件 goroutine 上运行，
 // 只做内存记账和入队，不做任何阻塞调用。
-func (h *botBridgeHub) observe(tabID string, e event.Event) {
+func (h *BridgeHub) Observe(tabID string, e event.Event) {
 	switch e.Kind {
 	case event.ApprovalRequest:
 		h.mu.Lock()
@@ -197,7 +205,7 @@ func (h *botBridgeHub) observe(tabID string, e event.Event) {
 }
 
 // rememberPendingLocked 记录待处理项；容量兜底防泄漏（正常路径 TurnDone 会清理）。
-func (h *botBridgeHub) rememberPendingLocked(id string, p desktopPendingPrompt) {
+func (h *BridgeHub) rememberPendingLocked(id string, p desktopPendingPrompt) {
 	if strings.TrimSpace(id) == "" {
 		return
 	}
@@ -207,7 +215,7 @@ func (h *botBridgeHub) rememberPendingLocked(id string, p desktopPendingPrompt) 
 	h.pending[id] = p
 }
 
-func (h *botBridgeHub) enqueue(n desktopBridgeNotification) {
+func (h *BridgeHub) enqueue(n desktopBridgeNotification) {
 	// 惰性 worker：首条通知才起投递 goroutine。先 Do 后发送保证 worker 一定
 	// 在消费端就位（channel 缓冲保证即使 worker 尚未 range 到也不丢消息）。
 	h.startOnce.Do(func() { go h.run() })
@@ -218,13 +226,13 @@ func (h *botBridgeHub) enqueue(n desktopBridgeNotification) {
 	}
 }
 
-func (h *botBridgeHub) run() {
+func (h *BridgeHub) run() {
 	for n := range h.queue {
 		h.deliver(n)
 	}
 }
 
-func (h *botBridgeHub) deliver(n desktopBridgeNotification) {
+func (h *BridgeHub) deliver(n desktopBridgeNotification) {
 	h.mu.Lock()
 	var routes []bot.DesktopWatchRoute
 	if n.route != nil {
@@ -256,7 +264,7 @@ func (h *botBridgeHub) deliver(n desktopBridgeNotification) {
 			}
 			ctx, cancel := context.WithTimeout(context.Background(), botBridgeSendTimeout)
 			defer cancel()
-			if _, err := notify(ctx, route.ConnectionID, route.Domain, msg); err != nil {
+			if _, err := h.notify(ctx, route.ConnectionID, route.Domain, msg); err != nil {
 				h.logger.Warn("desktop bridge notification send failed", "platform", route.Platform, "err", err)
 			}
 		}(route)
@@ -265,7 +273,7 @@ func (h *botBridgeHub) deliver(n desktopBridgeNotification) {
 }
 
 // tabLabel 把 tabID 解析成人类可读的会话名。
-func (h *botBridgeHub) tabLabel(tabID string) string {
+func (h *BridgeHub) tabLabel(tabID string) string {
 	if s, ok := h.sessionByTabID(tabID); ok {
 		if label := strings.TrimSpace(s.Label); label != "" {
 			return label
@@ -277,11 +285,11 @@ func (h *botBridgeHub) tabLabel(tabID string) string {
 	return "(未命名会话)"
 }
 
-func (h *botBridgeHub) sessionByTabID(tabID string) (bot.DesktopSessionInfo, bool) {
+func (h *BridgeHub) sessionByTabID(tabID string) (bot.DesktopSessionInfo, bool) {
 	if h.sessions == nil {
 		return bot.DesktopSessionInfo{}, false
 	}
-	for _, s := range h.sessions() {
+	for _, s := range h.Sessions() {
 		if s.TabID == tabID {
 			return s, true
 		}
@@ -289,7 +297,7 @@ func (h *botBridgeHub) sessionByTabID(tabID string) (bot.DesktopSessionInfo, boo
 	return bot.DesktopSessionInfo{}, false
 }
 
-func (h *botBridgeHub) approvalNotification(tabID string, approval event.Approval) desktopBridgeNotification {
+func (h *BridgeHub) approvalNotification(tabID string, approval event.Approval) desktopBridgeNotification {
 	label := h.tabLabel(tabID)
 	// The approval subject is the pending command line; only reveal it in a
 	// private chat. In a shared chat show the tool name and point the operator
@@ -322,7 +330,7 @@ func (h *botBridgeHub) approvalNotification(tabID string, approval event.Approva
 	}
 }
 
-func (h *botBridgeHub) askNotification(tabID string, ask event.Ask) desktopBridgeNotification {
+func (h *BridgeHub) askNotification(tabID string, ask event.Ask) desktopBridgeNotification {
 	label := h.tabLabel(tabID)
 	var b strings.Builder
 	fmt.Fprintf(&b, "❓ 桌面会话「%s」在等待回答:\n", label)
@@ -369,7 +377,7 @@ func (h *botBridgeHub) askNotification(tabID string, ask event.Ask) desktopBridg
 	return desktopBridgeNotification{text: textFor, card: card}
 }
 
-func (h *botBridgeHub) turnDoneNotification(tabID string, e event.Event) desktopBridgeNotification {
+func (h *BridgeHub) turnDoneNotification(tabID string, e event.Event) desktopBridgeNotification {
 	label := h.tabLabel(tabID)
 	if e.Outcome == event.TurnOutcomeIncompleteRead {
 		return desktopBridgeNotification{text: constText(fmt.Sprintf("⏸️ 桌面会话「%s」的读取任务尚未完成，已保留当前结果。请补充读取范围后继续。", label))}
@@ -421,7 +429,7 @@ func truncateForBridge(s string, limit int) string {
 
 // bot.DesktopBridge 实现
 
-func (h *botBridgeHub) Sessions() []bot.DesktopSessionInfo {
+func (h *BridgeHub) Sessions() []bot.DesktopSessionInfo {
 	if h.sessions == nil {
 		return nil
 	}
@@ -441,7 +449,7 @@ func (h *botBridgeHub) Sessions() []bot.DesktopSessionInfo {
 	return sessions
 }
 
-func (h *botBridgeHub) SetWatch(route bot.DesktopWatchRoute, enable bool) error {
+func (h *BridgeHub) SetWatch(route bot.DesktopWatchRoute, enable bool) error {
 	h.mu.Lock()
 	if enable {
 		h.watchers[route.Key()] = route
@@ -478,7 +486,7 @@ func (h *botBridgeHub) SetWatch(route bot.DesktopWatchRoute, enable bool) error 
 	return nil
 }
 
-func (h *botBridgeHub) watcherVersion() uint64 {
+func (h *BridgeHub) WatcherVersion() uint64 {
 	h.mu.Lock()
 	defer h.mu.Unlock()
 	return h.watchSeq
@@ -487,7 +495,7 @@ func (h *botBridgeHub) watcherVersion() uint64 {
 // seedWatchers applies a config snapshot only if no watch command changed the
 // runtime after the config read began. Fresh external config edits still apply;
 // stale refreshes and failed local persists do not erase newer runtime state.
-func (h *botBridgeHub) seedWatchers(routes []bot.DesktopWatchRoute, expectedSeq uint64) {
+func (h *BridgeHub) SeedWatchers(routes []bot.DesktopWatchRoute, expectedSeq uint64) {
 	h.persistMu.Lock()
 	defer h.persistMu.Unlock()
 	h.mu.Lock()
@@ -504,7 +512,7 @@ func (h *botBridgeHub) seedWatchers(routes []bot.DesktopWatchRoute, expectedSeq 
 	}
 }
 
-func (h *botBridgeHub) watcherRoutesLocked() []bot.DesktopWatchRoute {
+func (h *BridgeHub) watcherRoutesLocked() []bot.DesktopWatchRoute {
 	routes := make([]bot.DesktopWatchRoute, 0, len(h.watchers))
 	for _, r := range h.watchers {
 		routes = append(routes, r)
@@ -513,14 +521,14 @@ func (h *botBridgeHub) watcherRoutesLocked() []bot.DesktopWatchRoute {
 	return routes
 }
 
-func (h *botBridgeHub) Watching(route bot.DesktopWatchRoute) bool {
+func (h *BridgeHub) Watching(route bot.DesktopWatchRoute) bool {
 	h.mu.Lock()
 	defer h.mu.Unlock()
 	_, ok := h.watchers[route.Key()]
 	return ok
 }
 
-func (h *botBridgeHub) Approve(approvalID string, allow bool) (string, error) {
+func (h *BridgeHub) Approve(approvalID string, allow bool) (string, error) {
 	approvalID = strings.TrimSpace(approvalID)
 	h.mu.Lock()
 	p, ok := h.pending[approvalID]
@@ -542,7 +550,7 @@ func (h *botBridgeHub) Approve(approvalID string, allow bool) (string, error) {
 	return fmt.Sprintf("已提交%s「%s」的操作（%s）。桌面端若已先处理，以先到者为准。", action, h.tabLabel(p.tabID), p.tool), nil
 }
 
-func (h *botBridgeHub) AskQuestions(askID string) ([]event.AskQuestion, bool) {
+func (h *BridgeHub) AskQuestions(askID string) ([]event.AskQuestion, bool) {
 	h.mu.Lock()
 	defer h.mu.Unlock()
 	p, ok := h.pending[strings.TrimSpace(askID)]
@@ -552,7 +560,7 @@ func (h *botBridgeHub) AskQuestions(askID string) ([]event.AskQuestion, bool) {
 	return p.questions, true
 }
 
-func (h *botBridgeHub) Answer(askID string, answers []event.AskAnswer) (string, error) {
+func (h *BridgeHub) Answer(askID string, answers []event.AskAnswer) (string, error) {
 	askID = strings.TrimSpace(askID)
 	h.mu.Lock()
 	p, ok := h.pending[askID]
@@ -566,9 +574,9 @@ func (h *botBridgeHub) Answer(askID string, answers []event.AskAnswer) (string, 
 	if h.answerTab == nil {
 		return "", fmt.Errorf("桌面端问答通道不可用。")
 	}
-	out := make([]QuestionAnswer, 0, len(answers))
+	out := make([]Answer, 0, len(answers))
 	for _, an := range answers {
-		out = append(out, QuestionAnswer{QuestionID: an.QuestionID, Selected: an.Selected})
+		out = append(out, Answer{QuestionID: an.QuestionID, Selected: an.Selected})
 	}
 	h.answerTab(p.tabID, askID, out)
 	return fmt.Sprintf("已提交「%s」的回答。桌面端若已先处理，以先到者为准。", h.tabLabel(p.tabID)), nil
@@ -576,7 +584,7 @@ func (h *botBridgeHub) Answer(askID string, answers []event.AskAnswer) (string, 
 
 // 显式接管
 
-func (h *botBridgeHub) Takeover(route bot.DesktopWatchRoute, tabID string) (string, error) {
+func (h *BridgeHub) Takeover(route bot.DesktopWatchRoute, tabID string) (string, error) {
 	tabID = strings.TrimSpace(tabID)
 	// DM only. In a group the binding is keyed on the group chat, so after an
 	// admin takes over, ANY allowlisted member's plain message would be diverted
@@ -611,9 +619,9 @@ func (h *botBridgeHub) Takeover(route bot.DesktopWatchRoute, tabID string) (stri
 	h.mu.Unlock()
 	if announce != nil {
 		if released != "" {
-			announce(released, "IM 远程接管已解除（接管方切换到了另一个会话）。")
+			h.announce(released, "IM 远程接管已解除（接管方切换到了另一个会话）。")
 		}
-		announce(tabID, "此会话已被 IM 远程接管（bot 管理员）。在此本地发送任意消息即可收回控制。")
+		h.announce(tabID, "此会话已被 IM 远程接管（bot 管理员）。在此本地发送任意消息即可收回控制。")
 	}
 	if changed != nil {
 		changed()
@@ -622,7 +630,7 @@ func (h *botBridgeHub) Takeover(route bot.DesktopWatchRoute, tabID string) (stri
 	return fmt.Sprintf("已接管「%s」。现在直接发消息即可驱动它，输出会流回本聊天；/desktop release 解除接管。桌面端本地发言会自动收回控制。", label), nil
 }
 
-func (h *botBridgeHub) Release(route bot.DesktopWatchRoute) (string, error) {
+func (h *BridgeHub) Release(route bot.DesktopWatchRoute) (string, error) {
 	h.mu.Lock()
 	tabID, ok := h.takeoverTabs[route.Key()]
 	if ok {
@@ -636,7 +644,7 @@ func (h *botBridgeHub) Release(route bot.DesktopWatchRoute) (string, error) {
 		return "", fmt.Errorf("本聊天当前没有接管任何桌面会话。")
 	}
 	if announce != nil {
-		announce(tabID, "IM 远程接管已解除。")
+		h.announce(tabID, "IM 远程接管已解除。")
 	}
 	if changed != nil {
 		changed()
@@ -644,13 +652,13 @@ func (h *botBridgeHub) Release(route bot.DesktopWatchRoute) (string, error) {
 	return fmt.Sprintf("已解除对「%s」的接管。", h.tabLabel(tabID)), nil
 }
 
-func (h *botBridgeHub) TakeoverTab(route bot.DesktopWatchRoute) string {
+func (h *BridgeHub) TakeoverTab(route bot.DesktopWatchRoute) string {
 	h.mu.Lock()
 	defer h.mu.Unlock()
 	return h.takeoverTabs[route.Key()]
 }
 
-func (h *botBridgeHub) DriveInput(route bot.DesktopWatchRoute, text string) (string, error) {
+func (h *BridgeHub) DriveInput(route bot.DesktopWatchRoute, text string) (string, error) {
 	h.mu.Lock()
 	tabID := h.takeoverTabs[route.Key()]
 	h.mu.Unlock()
@@ -676,7 +684,7 @@ func (h *botBridgeHub) DriveInput(route bot.DesktopWatchRoute, text string) (str
 		return "", fmt.Errorf("桌面端驱动通道不可用。")
 	}
 	if err := h.drive(tabID, text, route); err != nil {
-		if errors.Is(err, errDriveBusy) {
+		if errors.Is(err, ErrDriveBusy) {
 			return "", h.busyError(tabID)
 		}
 		return "", fmt.Errorf("驱动失败: %w", err)
@@ -684,13 +692,13 @@ func (h *botBridgeHub) DriveInput(route bot.DesktopWatchRoute, text string) (str
 	return "", nil
 }
 
-func (h *botBridgeHub) busyError(tabID string) error {
+func (h *BridgeHub) busyError(tabID string) error {
 	return fmt.Errorf("会话「%s」正在执行中，等它完成后再发；或用 /desktop watch on 订阅完成通知。", h.tabLabel(tabID))
 }
 
 // reclaimFromDesktop 在桌面用户本地提交输入时收回控制权：解除绑定并通知
 // 远端聊天。由 App.SubmitToTab 调用（bridge 自己的驱动不走这条路）。
-func (h *botBridgeHub) reclaimFromDesktop(tabID string) {
+func (h *BridgeHub) ReclaimFromDesktop(tabID string) {
 	h.mu.Lock()
 	route, ok := h.takeovers[tabID]
 	if ok {
@@ -718,7 +726,7 @@ func (h *botBridgeHub) reclaimFromDesktop(tabID string) {
 }
 
 // remoteControlledTabs 返回当前被接管的 tabID 集合（TabMeta 标记用）。
-func (h *botBridgeHub) remoteControlledTabs() map[string]bool {
+func (h *BridgeHub) RemoteControlledTabs() map[string]bool {
 	h.mu.Lock()
 	defer h.mu.Unlock()
 	if len(h.takeovers) == 0 {

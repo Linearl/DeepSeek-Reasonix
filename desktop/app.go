@@ -3,6 +3,7 @@ package main
 import (
 	"context"
 	"net/http"
+	"reasonix/desktop/internal/desktop/heartbeat"
 	"sync"
 	"sync/atomic"
 	"time"
@@ -465,7 +466,7 @@ type App struct {
 	skillRootsMu    sync.Mutex
 	skillRootsCache skillRootsCache
 
-	heartbeat *HeartbeatEngine // scheduled heartbeat tasks; nil until startup
+	heartbeat *heartbeat.HeartbeatEngine // scheduled heartbeat tasks; nil until startup
 	// sessionCollab is the task 19 delivery pump: it moves talk_to_session
 	// mailbox messages into the target tab's inbox. Nil until startup.
 	sessionCollab *sessionCollabPump

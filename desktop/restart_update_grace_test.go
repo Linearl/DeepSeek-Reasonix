@@ -421,11 +421,11 @@ func TestGraceWindowStopsTheHeartbeat(t *testing.T) {
 	engineApp := &App{}
 	engineApp.heartbeat = newHeartbeatEngine(engineApp)
 	engineApp.heartbeat.Start()
-	if !engineApp.heartbeat.running {
+	if !engineApp.heartbeat.Running() {
 		t.Fatal("precondition: the engine should be running after Start")
 	}
 	stopHeartbeatEngine(engineApp)
-	if engineApp.heartbeat.running {
+	if engineApp.heartbeat.Running() {
 		t.Fatal("the real hook must leave the heartbeat engine stopped")
 	}
 }

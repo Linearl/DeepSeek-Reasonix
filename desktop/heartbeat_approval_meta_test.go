@@ -21,6 +21,7 @@ import (
 	"context"
 	"os"
 	"path/filepath"
+	"reasonix/desktop/internal/desktop/heartbeat"
 	"strings"
 	"testing"
 	"time"
@@ -216,11 +217,8 @@ func TestHeartbeatFreshRunPersistsTaskApprovalModeIntoSessionMeta(t *testing.T) 
 	app.ctx = context.Background()
 	app.readyHook = func() {}
 	app.runtimeEvents.emit = func(context.Context, string, ...any) {}
-	engine := &HeartbeatEngine{
-		app:           app,
-		pendingTopics: map[string]heartbeatPendingTopic{},
-	}
-	if err := engine.saveTasks([]HeartbeatTask{seed}); err != nil {
+	engine := heartbeat.NewEngine(newHeartbeatHost(app))
+	if err := engine.SaveTasks([]HeartbeatTask{seed}); err != nil {
 		t.Fatalf("seed tasks: %v", err)
 	}
 	engine.ReloadConfig()
@@ -255,7 +253,7 @@ func TestHeartbeatFreshRunPersistsTaskApprovalModeIntoSessionMeta(t *testing.T) 
 		}
 	}()
 
-	got := engine.executeTask(seed)
+	got := engine.ExecuteTask(seed)
 	if len(ctrl.submitted) == 0 {
 		t.Fatal("fresh-mode run submitted no prompt; harness broken (t.Fatal, not skip)")
 	}
@@ -304,11 +302,8 @@ func TestHeartbeatNonFreshRunLeavesSessionApprovalMetaUntouched(t *testing.T) {
 	app.ctx = context.Background()
 	app.readyHook = func() {}
 	app.runtimeEvents.emit = func(context.Context, string, ...any) {}
-	engine := &HeartbeatEngine{
-		app:           app,
-		pendingTopics: map[string]heartbeatPendingTopic{},
-	}
-	if err := engine.saveTasks([]HeartbeatTask{seed}); err != nil {
+	engine := heartbeat.NewEngine(newHeartbeatHost(app))
+	if err := engine.SaveTasks([]HeartbeatTask{seed}); err != nil {
 		t.Fatalf("seed tasks: %v", err)
 	}
 	engine.ReloadConfig()
@@ -343,7 +338,7 @@ func TestHeartbeatNonFreshRunLeavesSessionApprovalMetaUntouched(t *testing.T) {
 		}
 	}()
 
-	engine.executeTask(seed)
+	engine.ExecuteTask(seed)
 	if len(ctrl.submitted) == 0 {
 		t.Fatal("legacy run submitted no prompt; harness broken (t.Fatal, not skip)")
 	}

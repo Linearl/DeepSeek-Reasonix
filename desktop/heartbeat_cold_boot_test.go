@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"reasonix/desktop/internal/desktop/heartbeat"
 	"strings"
 	"testing"
 	"time"
@@ -87,17 +88,14 @@ func TestHeartbeatExecuteTaskWaitsForSlowColdBoot(t *testing.T) {
 	app.ctx = context.Background()
 	app.readyHook = func() {}
 	app.runtimeEvents.emit = func(context.Context, string, ...any) {}
-	engine := &HeartbeatEngine{
-		app:           app,
-		pendingTopics: map[string]heartbeatPendingTopic{},
-	}
+	engine := heartbeat.NewEngine(newHeartbeatHost(app))
 	seed := HeartbeatTask{
 		ID:           "cold-boot",
 		Title:        "Cold boot",
 		Prompt:       "wake up",
 		ApprovalMode: "auto",
 	}
-	if err := engine.saveTasks([]HeartbeatTask{seed}); err != nil {
+	if err := engine.SaveTasks([]HeartbeatTask{seed}); err != nil {
 		t.Fatal(err)
 	}
 	engine.ReloadConfig()
@@ -105,7 +103,7 @@ func TestHeartbeatExecuteTaskWaitsForSlowColdBoot(t *testing.T) {
 	ctrl := &heartbeatExecuteTaskCtrlStub{}
 	tabID := publishControllerAfterDelay(t, app, ctrl, heartbeatColdBootBeyondLegacyWindow)
 
-	got := engine.executeTask(seed)
+	got := engine.ExecuteTask(seed)
 
 	if got.TopicID == "" {
 		t.Fatal("task should have created a topic before waiting for the controller")
@@ -131,25 +129,22 @@ func TestHeartbeatExecuteTaskWaitsForSlowColdBoot(t *testing.T) {
 // bound instead of hanging, and must leave a reason an operator can act on.
 func TestHeartbeatExecuteTaskSkipsWhenTheBuildNeverFinishes(t *testing.T) {
 	isolateDesktopUserDirs(t)
-	original := heartbeatControllerWaitTimeout
-	heartbeatControllerWaitTimeout = 500 * time.Millisecond
-	t.Cleanup(func() { heartbeatControllerWaitTimeout = original })
+	original := heartbeat.ControllerWaitTimeout
+	heartbeat.ControllerWaitTimeout = 500 * time.Millisecond
+	t.Cleanup(func() { heartbeat.ControllerWaitTimeout = original })
 
 	app := NewApp()
 	app.ctx = context.Background()
 	app.readyHook = func() {}
 	app.runtimeEvents.emit = func(context.Context, string, ...any) {}
-	engine := &HeartbeatEngine{
-		app:           app,
-		pendingTopics: map[string]heartbeatPendingTopic{},
-	}
+	engine := heartbeat.NewEngine(newHeartbeatHost(app))
 	seed := HeartbeatTask{
 		ID:           "stuck-boot",
 		Title:        "Stuck boot",
 		Prompt:       "never delivered",
 		ApprovalMode: "auto",
 	}
-	if err := engine.saveTasks([]HeartbeatTask{seed}); err != nil {
+	if err := engine.SaveTasks([]HeartbeatTask{seed}); err != nil {
 		t.Fatal(err)
 	}
 	engine.ReloadConfig()
@@ -159,7 +154,7 @@ func TestHeartbeatExecuteTaskSkipsWhenTheBuildNeverFinishes(t *testing.T) {
 	tabID := publishControllerAfterDelay(t, app, ctrl, time.Hour)
 
 	start := time.Now()
-	got := engine.executeTask(seed)
+	got := engine.ExecuteTask(seed)
 	elapsed := time.Since(start)
 
 	if len(ctrl.submitted) != 0 {
@@ -169,7 +164,7 @@ func TestHeartbeatExecuteTaskSkipsWhenTheBuildNeverFinishes(t *testing.T) {
 		t.Fatal("a skipped run must leave LastRunAt untouched so the next tick retries")
 	}
 	if elapsed > 30*time.Second {
-		t.Fatalf("wait took %s, want it bounded by the configured %s", elapsed, heartbeatControllerWaitTimeout)
+		t.Fatalf("wait took %s, want it bounded by the configured %s", elapsed, heartbeat.ControllerWaitTimeout)
 	}
 
 	// The skipped run has to be diagnosable: the tab it waited on must still be
@@ -202,7 +197,7 @@ func TestHeartbeatExecuteTaskSkipsWhenTheBuildNeverFinishes(t *testing.T) {
 func TestAwaitTabControllerReturnsOnBuildSignal(t *testing.T) {
 	isolateDesktopUserDirs(t)
 	app := NewApp()
-	engine := &HeartbeatEngine{app: app}
+	engine := heartbeat.NewEngine(newHeartbeatHost(app))
 
 	tab := &WorkspaceTab{ID: "tab-signal", buildDone: make(chan struct{})}
 	app.mu.Lock()
@@ -222,11 +217,11 @@ func TestAwaitTabControllerReturnsOnBuildSignal(t *testing.T) {
 	}()
 
 	start := time.Now()
-	got := engine.awaitTabController(tab.ID)
+	got := engine.AwaitTabController(tab.ID)
 	if got == nil {
 		t.Fatal("awaitTabController returned nil although the build signalled completion")
 	}
-	if got != heartbeatRuntimeStatus(ctrl) {
+	if got != heartbeat.RuntimeStatus(ctrl) {
 		t.Fatalf("awaitTabController returned %#v, want the published stub", got)
 	}
 	if elapsed := time.Since(start); elapsed > 5*time.Second {
@@ -239,24 +234,24 @@ func TestAwaitTabControllerReturnsOnBuildSignal(t *testing.T) {
 // bound instead of blocking forever.
 func TestAwaitTabControllerTimesOutWithoutAController(t *testing.T) {
 	isolateDesktopUserDirs(t)
-	original := heartbeatControllerWaitTimeout
-	heartbeatControllerWaitTimeout = 150 * time.Millisecond
-	t.Cleanup(func() { heartbeatControllerWaitTimeout = original })
+	original := heartbeat.ControllerWaitTimeout
+	heartbeat.ControllerWaitTimeout = 150 * time.Millisecond
+	t.Cleanup(func() { heartbeat.ControllerWaitTimeout = original })
 
 	app := NewApp()
-	engine := &HeartbeatEngine{app: app}
+	engine := heartbeat.NewEngine(newHeartbeatHost(app))
 	app.mu.Lock()
 	app.tabs["tab-idle"] = &WorkspaceTab{ID: "tab-idle"}
 	app.mu.Unlock()
 
 	start := time.Now()
-	if got := engine.awaitTabController("tab-idle"); got != nil {
+	if got := engine.AwaitTabController("tab-idle"); got != nil {
 		t.Fatalf("awaitTabController returned %#v, want nil without a controller", got)
 	}
-	if elapsed := time.Since(start); elapsed < heartbeatControllerWaitTimeout {
-		t.Fatalf("wait ended after %s, want it to hold for the %s bound", elapsed, heartbeatControllerWaitTimeout)
+	if elapsed := time.Since(start); elapsed < heartbeat.ControllerWaitTimeout {
+		t.Fatalf("wait ended after %s, want it to hold for the %s bound", elapsed, heartbeat.ControllerWaitTimeout)
 	}
-	if got := engine.awaitTabController("missing-tab"); got != nil {
+	if got := engine.AwaitTabController("missing-tab"); got != nil {
 		t.Fatalf("awaitTabController returned %#v for a missing tab, want nil", got)
 	}
 }

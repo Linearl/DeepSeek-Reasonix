@@ -14,6 +14,7 @@ import (
 	"os"
 	"path/filepath"
 	boottime "reasonix/desktop/internal/desktop/boot"
+	"reasonix/desktop/internal/desktop/heartbeat"
 	"reasonix/desktop/internal/desktop/open"
 	"reasonix/desktop/internal/desktop/silenttrace"
 	"reasonix/desktop/internal/desktop/tabcore"
@@ -1521,7 +1522,7 @@ func (s *tabEventSink) Emit(e event.Event) {
 	// its whole lifetime (god view: /desktop status, watch subscriptions,
 	// remote approvals). observe only does in-memory bookkeeping and queueing.
 	if app != nil && app.botBridge != nil {
-		app.botBridge.observe(tabID, e)
+		app.botBridge.Observe(tabID, e)
 	}
 	if e.Kind == event.TurnDone {
 		s.mu.Lock()
@@ -2459,7 +2460,7 @@ func (a *App) tabMeta(tab *WorkspaceTab, active bool) TabMeta {
 		}
 	}
 	if a.botBridge != nil {
-		m.RemoteControlled = a.botBridge.remoteControlledTabs()[tab.ID]
+		m.RemoteControlled = a.botBridge.RemoteControlledTabs()[tab.ID]
 	}
 	if meta, ok, err := agent.LoadBranchMeta(tab.currentSessionPath()); err == nil && ok {
 		m.VersionKind = string(meta.EffectiveVersionKind())
@@ -3168,7 +3169,7 @@ func (a *App) awaitHeartbeatIdleThenPark(tabID string) {
 		userTookOver := tab != nil && a.activeTabID == tabID
 		var busy bool
 		if tab != nil && tab.Ctrl != nil {
-			busy = heartbeatControllerBusy(tab.Ctrl)
+			busy = heartbeat.ControllerBusy(tab.Ctrl)
 		}
 		a.mu.RUnlock()
 		if tab == nil {

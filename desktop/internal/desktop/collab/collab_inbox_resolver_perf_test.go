@@ -1,4 +1,4 @@
-package main
+package collab
 
 // 任务 600（收件箱性能优化）验收测试。调研实证：旧桌面层 resolver 对每条无身份
 // 戳的消息做一次全机会话目录扫描（单次 3.4~18s，生产日志单次面板读 18.6~39.5
@@ -100,21 +100,21 @@ func TestNewCollabInboxStoreLiveContactsFromSameScan(t *testing.T) {
 
 func TestIdentityScanCachedWithinTTL(t *testing.T) {
 	// 注入扫描源与时钟，隔离包级缓存状态。
-	restoreFn := identityScanFn
-	restoreNow := identityScanNow
+	restoreFn := IdentityScanFn
+	restoreNow := IdentityScanNow
 	restoreCache := identityScanCache
 	restoreAt := identityScanAt
 	t.Cleanup(func() {
-		identityScanFn = restoreFn
-		identityScanNow = restoreNow
+		IdentityScanFn = restoreFn
+		IdentityScanNow = restoreNow
 		identityScanCache = restoreCache
 		identityScanAt = restoreAt
 	})
 
 	now := time.UnixMilli(1_000_000)
-	identityScanNow = func() time.Time { return now }
+	IdentityScanNow = func() time.Time { return now }
 	scans := 0
-	identityScanFn = func() []sessioncollab.Identity {
+	IdentityScanFn = func() []sessioncollab.Identity {
 		scans++
 		return []sessioncollab.Identity{{ContactID: "sc_x", SessionPath: "x.jsonl"}}
 	}
@@ -122,17 +122,17 @@ func TestIdentityScanCachedWithinTTL(t *testing.T) {
 	identityScanAt = time.Time{}
 
 	// 冷启动：扫一次。
-	if ids := scanIdentityDirectoryCached(); len(ids) != 1 || scans != 1 {
+	if ids := ScanIdentityDirectoryCached(); len(ids) != 1 || scans != 1 {
 		t.Fatalf("cold call: ids=%d scans=%d, want 1/1", len(ids), scans)
 	}
 	// TTL 内：直接命中缓存。
 	now = now.Add(10 * time.Second)
-	if ids := scanIdentityDirectoryCached(); len(ids) != 1 || scans != 1 {
+	if ids := ScanIdentityDirectoryCached(); len(ids) != 1 || scans != 1 {
 		t.Fatalf("warm call inside TTL: ids=%d scans=%d, want cache hit (1/1)", len(ids), scans)
 	}
 	// 过期：恰好越过 identityScanTTL 才重扫。
 	now = now.Add(identityScanTTL)
-	if ids := scanIdentityDirectoryCached(); len(ids) != 1 || scans != 2 {
+	if ids := ScanIdentityDirectoryCached(); len(ids) != 1 || scans != 2 {
 		t.Fatalf("call after TTL: ids=%d scans=%d, want rescan (1/2)", len(ids), scans)
 	}
 }
@@ -140,29 +140,29 @@ func TestIdentityScanCachedWithinTTL(t *testing.T) {
 func TestIdentityScanCachedLatchesEmptyRoster(t *testing.T) {
 	// 空扫描结果是合法状态，同样要被缓存锁存——否则空花名册的机器每次构店
 	// 都重扫（探针实查：desktop TestMain 沙箱目录扫出空表时 cache==nil 失锁）。
-	restoreFn, restoreNow, restoreCache, restoreAt := identityScanFn, identityScanNow, identityScanCache, identityScanAt
+	restoreFn, restoreNow, restoreCache, restoreAt := IdentityScanFn, IdentityScanNow, identityScanCache, identityScanAt
 	t.Cleanup(func() {
-		identityScanFn = restoreFn
-		identityScanNow = restoreNow
+		IdentityScanFn = restoreFn
+		IdentityScanNow = restoreNow
 		identityScanCache = restoreCache
 		identityScanAt = restoreAt
 	})
 
-	identityScanFn = func() []sessioncollab.Identity { return nil }
+	IdentityScanFn = func() []sessioncollab.Identity { return nil }
 	identityScanCache = nil
 	identityScanAt = time.Time{}
 
-	if ids := scanIdentityDirectoryCached(); len(ids) != 0 {
+	if ids := ScanIdentityDirectoryCached(); len(ids) != 0 {
 		t.Fatalf("cold call: ids=%d, want empty", len(ids))
 	}
 	// 第二次取用必须命中缓存（不再触底层扫描——若实现以 nil 判定未缓存，
 	// 这里会拿到非空？不，底层恒空；用计数源证明没有重扫）。
 	scans := 0
-	identityScanFn = func() []sessioncollab.Identity {
+	IdentityScanFn = func() []sessioncollab.Identity {
 		scans++
 		return nil
 	}
-	if ids := scanIdentityDirectoryCached(); len(ids) != 0 {
+	if ids := ScanIdentityDirectoryCached(); len(ids) != 0 {
 		t.Fatalf("warm call: ids=%d, want empty", len(ids))
 	}
 	if scans != 0 {

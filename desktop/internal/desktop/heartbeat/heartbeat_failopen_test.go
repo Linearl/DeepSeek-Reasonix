@@ -1,4 +1,4 @@
-package main
+package heartbeat
 
 import (
 	"os"
@@ -16,40 +16,40 @@ const heartbeatBrokenConfig = `{"schemaVersion": 4, "tasks": [ {"id": "a", "inte
 // writeHeartbeatConfigFile writes raw bytes to the engine's config path.
 func writeHeartbeatConfigFile(t *testing.T, engine *HeartbeatEngine, content string) {
 	t.Helper()
-	if err := os.MkdirAll(filepath.Dir(engine.configPath()), 0o755); err != nil {
+	if err := os.MkdirAll(filepath.Dir(engine.ConfigPath()), 0o755); err != nil {
 		t.Fatal(err)
 	}
-	if err := os.WriteFile(engine.configPath(), []byte(content), 0o644); err != nil {
+	if err := os.WriteFile(engine.ConfigPath(), []byte(content), 0o644); err != nil {
 		t.Fatal(err)
 	}
 }
 
 func TestHeartbeatFailOpenKeepsInMemoryTasksOnBrokenExternalEdit(t *testing.T) {
 	isolateDesktopUserDirs(t)
-	engine := newHeartbeatEngine(nil)
-	if err := engine.saveTasks([]HeartbeatTask{
+	engine := NewEngine(nil)
+	if err := engine.SaveTasks([]HeartbeatTask{
 		{ID: "kept", Title: "旧任务", Interval: "1h", Enabled: true},
 	}); err != nil {
 		t.Fatal(err)
 	}
-	snapshot, err := engine.readConfigSnapshot()
+	snapshot, err := engine.ReadConfigSnapshot()
 	if err != nil {
 		t.Fatal(err)
 	}
-	engine.mu.Lock()
-	engine.recordConfigSnapshotLocked(snapshot)
-	engine.tasks = snapshot.cfg.Tasks
-	engine.mu.Unlock()
+	engine.Mu.Lock()
+	engine.RecordConfigSnapshotLocked(snapshot)
+	engine.Tasks = snapshot.Cfg.Tasks
+	engine.Mu.Unlock()
 
 	// The incident: a hand edit writes a wrong-typed field. The scheduler's
 	// next adoption pass must keep the in-memory task (fail-open) and record
 	// the health error.
 	writeHeartbeatConfigFile(t, engine, heartbeatBrokenConfig)
-	engine.mu.Lock()
-	engine.adoptExternalEditsLocked()
-	kept := len(engine.tasks)
+	engine.Mu.Lock()
+	engine.AdoptExternalEditsLocked()
+	kept := len(engine.Tasks)
 	health := engine.configHealthErr
-	engine.mu.Unlock()
+	engine.Mu.Unlock()
 
 	if kept != 1 {
 		t.Fatalf("in-memory tasks=%d, want 1 kept by fail-open", kept)
@@ -61,21 +61,21 @@ func TestHeartbeatFailOpenKeepsInMemoryTasksOnBrokenExternalEdit(t *testing.T) {
 
 func TestHeartbeatFailOpenReloadReturnsTasksPlusConfigError(t *testing.T) {
 	isolateDesktopUserDirs(t)
-	engine := newHeartbeatEngine(nil)
-	if err := engine.saveTasks([]HeartbeatTask{
+	engine := NewEngine(nil)
+	if err := engine.SaveTasks([]HeartbeatTask{
 		{ID: "kept", Title: "旧任务", Interval: "1h", Enabled: true},
 	}); err != nil {
 		t.Fatal(err)
 	}
-	engine.mu.Lock()
-	snapshot, err := engine.readConfigSnapshot()
+	engine.Mu.Lock()
+	snapshot, err := engine.ReadConfigSnapshot()
 	if err != nil {
-		engine.mu.Unlock()
+		engine.Mu.Unlock()
 		t.Fatal(err)
 	}
-	engine.recordConfigSnapshotLocked(snapshot)
-	engine.tasks = snapshot.cfg.Tasks
-	engine.mu.Unlock()
+	engine.RecordConfigSnapshotLocked(snapshot)
+	engine.Tasks = snapshot.Cfg.Tasks
+	engine.Mu.Unlock()
 
 	writeHeartbeatConfigFile(t, engine, heartbeatBrokenConfig)
 	view := engine.ReloadConfig()
@@ -98,8 +98,8 @@ func TestHeartbeatFailOpenReloadReturnsTasksPlusConfigError(t *testing.T) {
 
 func TestHeartbeatFailOpenClearsWhenConfigIsFixed(t *testing.T) {
 	isolateDesktopUserDirs(t)
-	engine := newHeartbeatEngine(nil)
-	if err := engine.saveTasks([]HeartbeatTask{
+	engine := NewEngine(nil)
+	if err := engine.SaveTasks([]HeartbeatTask{
 		{ID: "kept", Title: "旧任务", Interval: "1h", Enabled: true},
 	}); err != nil {
 		t.Fatal(err)
@@ -123,9 +123,9 @@ func TestHeartbeatFailOpenClearsWhenConfigIsFixed(t *testing.T) {
 	if len(view.Tasks) != 1 || view.Tasks[0].ID != "fixed" {
 		t.Fatalf("tasks=%+v, want the repaired disk list", view.Tasks)
 	}
-	engine.mu.Lock()
+	engine.Mu.Lock()
 	health := engine.configHealthErr
-	engine.mu.Unlock()
+	engine.Mu.Unlock()
 	if health != "" {
 		t.Fatalf("engine health=%q after fix, want empty", health)
 	}
@@ -133,14 +133,14 @@ func TestHeartbeatFailOpenClearsWhenConfigIsFixed(t *testing.T) {
 
 func TestHeartbeatFailOpenColdStartRecordsHealthAndRuns(t *testing.T) {
 	isolateDesktopUserDirs(t)
-	writeHeartbeatConfigFile(t, newHeartbeatEngine(nil), heartbeatBrokenConfig)
-	engine := newHeartbeatEngine(nil)
+	writeHeartbeatConfigFile(t, NewEngine(nil), heartbeatBrokenConfig)
+	engine := NewEngine(nil)
 	engine.Start()
 	defer engine.Stop()
 
-	engine.mu.Lock()
-	running, health, tasks := engine.running, engine.configHealthErr, len(engine.tasks)
-	engine.mu.Unlock()
+	engine.Mu.Lock()
+	running, health, tasks := engine.running, engine.configHealthErr, len(engine.Tasks)
+	engine.Mu.Unlock()
 	if !running {
 		t.Fatal("engine not running on invalid config (fail-open must keep the scheduler alive)")
 	}
@@ -161,8 +161,8 @@ func TestHeartbeatFailOpenColdStartRecordsHealthAndRuns(t *testing.T) {
 
 func TestHeartbeatFailOpenRejectsSaveFromDegradedView(t *testing.T) {
 	isolateDesktopUserDirs(t)
-	engine := newHeartbeatEngine(nil)
-	if err := engine.saveTasks([]HeartbeatTask{
+	engine := NewEngine(nil)
+	if err := engine.SaveTasks([]HeartbeatTask{
 		{ID: "kept", Title: "旧任务", Interval: "1h", Enabled: true},
 	}); err != nil {
 		t.Fatal(err)
@@ -182,6 +182,6 @@ func TestHeartbeatFailOpenRejectsSaveFromDegradedView(t *testing.T) {
 	}
 }
 
-// configPath 需要可写目录：确保 isolateDesktopUserDirs 决定的目录与引擎一致
-// （configPath 用 config.MemoryUserDir()，isolate 已把它指进临时目录）。
+// ConfigPath 需要可写目录：确保 isolateDesktopUserDirs 决定的目录与引擎一致
+// （ConfigPath 用 config.MemoryUserDir()，isolate 已把它指进临时目录）。
 var _ = filepath.Join

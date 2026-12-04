@@ -30,16 +30,16 @@ func TestHeartbeatTopicShellByCreatedAt(t *testing.T) {
 	app := NewApp()
 	engine := newHeartbeatEngine(app)
 
-	if !engine.heartbeatTopicIsShell("topic-shell", root) {
+	if !engine.TopicIsShell("topic-shell", root) {
 		t.Fatal("empty-shell topic (CreatedAtMS==0) should be detected as a shell")
 	}
-	if engine.heartbeatTopicIsShell("topic-real", root) {
+	if engine.TopicIsShell("topic-real", root) {
 		t.Fatal("real topic (CreatedAtMS>0, has session file) must not be treated as a shell")
 	}
-	if engine.heartbeatTopicIsShell("topic-unknown", root) {
+	if engine.TopicIsShell("topic-unknown", root) {
 		t.Fatal("unknown topic must not be treated as a shell")
 	}
-	if engine.heartbeatTopicIsShell("", root) {
+	if engine.TopicIsShell("", root) {
 		t.Fatal("empty topic id must not be treated as a shell")
 	}
 }
@@ -59,15 +59,15 @@ func TestTrashOrphanHeartbeatTopicsSkipsKeptTask(t *testing.T) {
 	engine := newHeartbeatEngine(app)
 
 	kept := []HeartbeatTask{{ID: "task-kept", TopicID: "topic-kept"}}
-	engine.tasks = kept
+	engine.Tasks = kept
 
 	// Same task in the new list → no removal, shell check must be skipped so a
 	// real topic is never archived by a no-op.
-	engine.trashOrphanHeartbeatTopicsLocked(kept, kept)
+	engine.TrashOrphanHeartbeatTopicsLocked(kept, kept)
 
 	// The real topic was kept in the new list → both lists contain it, so
 	// nothing is removed and the real topic is untouched.
-	if engine.heartbeatTopicIsShell("topic-kept", root) {
+	if engine.TopicIsShell("topic-kept", root) {
 		t.Fatal("kept task topic should retain its real history")
 	}
 }

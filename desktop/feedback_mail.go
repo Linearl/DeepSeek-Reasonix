@@ -3,6 +3,7 @@ package main
 import (
 	"context"
 	"log/slog"
+	"reasonix/desktop/internal/desktop/collab"
 	"time"
 
 	"reasonix/desktop/internal/desktop/procutil"
@@ -34,7 +35,7 @@ func newFeedbackMailNotifier(a *App) agent.FeedbackMailConfig {
 		// Host-injected resolver: reuse the panel's 30s-cached identity scan
 		// so each submission costs no directory rescan (task 600 pattern).
 		ResolveSession: func(contactID string) (string, bool) {
-			for _, id := range scanIdentityDirectoryCached() {
+			for _, id := range collab.ScanIdentityDirectoryCached() {
 				if id.ContactID == contactID {
 					return id.SessionPath, true
 				}

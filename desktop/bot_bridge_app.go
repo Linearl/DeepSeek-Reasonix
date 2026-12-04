@@ -4,6 +4,7 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"reasonix/desktop/internal/desktop/botapp"
 	"strings"
 
 	"reasonix/internal/bot"
@@ -16,16 +17,18 @@ import (
 // 按 tab 寻址的审批/问答/驱动、transcript 公告、订阅持久化。
 
 func (a *App) newBotBridge() *botBridgeHub {
-	return newBotBridgeHub(botBridgeDeps{
-		sessions:        a.bridgeSessions,
-		approveTab:      a.bridgeApprove,
-		answerTab:       a.bridgeAnswer,
-		notify:          a.botRuntime.SendToAdapter,
-		drive:           a.bridgeDrive,
-		announce:        a.bridgeAnnounce,
-		persistWatchers: a.bridgePersistWatchers,
-		takeoverChanged: a.emitProjectTreeChanged,
-		logger:          slog.Default(),
+	return botapp.NewBridgeHub(botapp.BridgeDeps{
+		Sessions:   a.bridgeSessions,
+		ApproveTab: a.bridgeApprove,
+		AnswerTab: func(tabID, id string, answers []botapp.Answer) {
+			a.bridgeAnswer(tabID, id, botAnswersFromBridge(answers))
+		},
+		Notify:          a.botRuntime.SendToAdapter,
+		Drive:           a.bridgeDrive,
+		Announce:        a.bridgeAnnounce,
+		PersistWatchers: a.bridgePersistWatchers,
+		TakeoverChanged: a.emitProjectTreeChanged,
+		Logger:          slog.Default(),
 	})
 }
 
@@ -116,7 +119,7 @@ func (a *App) bridgeDrive(tabID, text string, route bot.DesktopWatchRoute) error
 	admission, ctrl, err := a.beginTabTurn(tabID, false)
 	if err != nil {
 		if errors.Is(err, control.ErrTurnRunning) {
-			return errDriveBusy
+			return botapp.ErrDriveBusy
 		}
 		return err
 	}
@@ -137,7 +140,7 @@ func (a *App) bridgeDrive(tabID, text string, route bot.DesktopWatchRoute) error
 		ChatID:   route.ChatID,
 		ChatType: route.ChatType,
 	}
-	generation := tab.sink.SetBotSink(newBotEventForwarder(a.botRuntime, []botForwardTarget{target}))
+	generation := tab.sink.SetBotSink(botapp.NewBotEventForwarder(a.botRuntime, []botForwardTarget{target}))
 	a.ensureTabTopicIndexedForUserTurn(tab)
 	ctrl.SubmitDisplay(text, text)
 	// Confirm the submit actually started a turn. If nothing is running now, the
@@ -145,7 +148,7 @@ func (a *App) bridgeDrive(tabID, text string, route bot.DesktopWatchRoute) error
 	// generation so a later turn's output does not leak.
 	if !admission.finish(ctrl) {
 		tab.sink.clearBotSink(generation)
-		return errDriveBusy
+		return botapp.ErrDriveBusy
 	}
 	return nil
 }
@@ -181,4 +184,13 @@ func bridgeRoutesFromConfig(watchers []config.BotDesktopWatcherConfig) []bot.Des
 		})
 	}
 	return routes
+}
+
+// botAnswersFromBridge 把桥接的包内 Answer 转回回合问答写入类型（tl2009）。
+func botAnswersFromBridge(answers []botapp.Answer) []QuestionAnswer {
+	out := make([]QuestionAnswer, 0, len(answers))
+	for _, an := range answers {
+		out = append(out, QuestionAnswer{QuestionID: an.QuestionID, Selected: an.Selected})
+	}
+	return out
 }

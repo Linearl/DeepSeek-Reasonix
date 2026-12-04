@@ -1,8 +1,7 @@
-package main
+package heartbeat
 
 import (
 	"errors"
-	"os"
 	"strings"
 	"testing"
 	"time"
@@ -12,14 +11,14 @@ import (
 
 func boolPtr(v bool) *bool { return &v }
 
-func newTestAdapter(t *testing.T) (heartbeatManagerAdapter, *HeartbeatEngine) {
+func newTestAdapter(t *testing.T) (managerAdapter, *HeartbeatEngine) {
 	t.Helper()
 	isolateDesktopUserDirs(t)
-	engine := newHeartbeatEngine(nil)
-	return heartbeatManagerAdapter{engine: engine}, engine
+	engine := NewEngine(nil)
+	return managerAdapter{engine: engine}, engine
 }
 
-func mustList(t *testing.T, a heartbeatManagerAdapter) builtin.HeartbeatListView {
+func mustList(t *testing.T, a managerAdapter) builtin.HeartbeatListView {
 	t.Helper()
 	view, err := a.ListTasks()
 	if err != nil {
@@ -27,7 +26,6 @@ func mustList(t *testing.T, a heartbeatManagerAdapter) builtin.HeartbeatListView
 	}
 	return view
 }
-
 func TestHeartbeatManagerListEmptyConfig(t *testing.T) {
 	a, _ := newTestAdapter(t)
 	view := mustList(t, a)
@@ -263,7 +261,7 @@ func TestHeartbeatManagerMissingTaskForToggle(t *testing.T) {
 func TestNextHeartbeatRunAtDailySchedule(t *testing.T) {
 	now := time.Date(2026, 9, 22, 10, 0, 0, 0, time.Local)
 	task := HeartbeatTask{ID: "d", Title: "t", Prompt: "p", Interval: "24h|daily@09:00", Enabled: true}
-	next, hint := nextHeartbeatRunAt(task, now)
+	next, hint := NextRunAt(task, now)
 	if hint != "" {
 		t.Fatalf("hint=%q", hint)
 	}
@@ -273,7 +271,7 @@ func TestNextHeartbeatRunAtDailySchedule(t *testing.T) {
 	}
 	// Before 09:00 the same day is the next occurrence.
 	now2 := time.Date(2026, 9, 22, 8, 0, 0, 0, time.Local)
-	next2, _ := nextHeartbeatRunAt(task, now2)
+	next2, _ := NextRunAt(task, now2)
 	if !next2.Equal(time.Date(2026, 9, 22, 9, 0, 0, 0, time.Local)) {
 		t.Fatalf("same-day 09:00 missed: %v", next2)
 	}
@@ -283,13 +281,13 @@ func TestNextHeartbeatRunAtDurationAndOverdue(t *testing.T) {
 	base := time.Date(2026, 9, 22, 9, 0, 0, 0, time.Local)
 	now := base.Add(10 * time.Minute)
 	task := HeartbeatTask{ID: "i", Title: "t", Prompt: "p", Interval: "30m", Enabled: true, LastRunAt: base.UnixMilli()}
-	next, hint := nextHeartbeatRunAt(task, now)
+	next, hint := NextRunAt(task, now)
 	if hint != "" || !next.Equal(base.Add(30*time.Minute)) {
 		t.Fatalf("next=%v hint=%q", next, hint)
 	}
 	// Past due: the projection reports now with an overdue hint.
 	nowLate := base.Add(2 * time.Hour)
-	nextLate, hintLate := nextHeartbeatRunAt(task, nowLate)
+	nextLate, hintLate := NextRunAt(task, nowLate)
 	if hintLate != "overdue" || !nextLate.Equal(nowLate) {
 		t.Fatalf("overdue projection wrong: %v %q", nextLate, hintLate)
 	}
@@ -298,7 +296,7 @@ func TestNextHeartbeatRunAtDurationAndOverdue(t *testing.T) {
 func TestNextHeartbeatRunAtCron(t *testing.T) {
 	now := time.Date(2026, 9, 22, 10, 0, 0, 0, time.Local) // a Tuesday
 	task := HeartbeatTask{ID: "c", Title: "t", Prompt: "p", Interval: "0 9 * * 1-5", Enabled: true, LastRunAt: now.UnixMilli()}
-	next, hint := nextHeartbeatRunAt(task, now)
+	next, hint := NextRunAt(task, now)
 	if hint != "" {
 		t.Fatalf("hint=%q", hint)
 	}
@@ -311,16 +309,16 @@ func TestNextHeartbeatRunAtCron(t *testing.T) {
 func TestNextHeartbeatRunAtHints(t *testing.T) {
 	now := time.Now()
 	disabled := HeartbeatTask{ID: "x", Title: "t", Prompt: "p", Interval: "30m", Enabled: false}
-	if next, hint := nextHeartbeatRunAt(disabled, now); hint != "disabled" || !next.IsZero() {
+	if next, hint := NextRunAt(disabled, now); hint != "disabled" || !next.IsZero() {
 		t.Fatalf("disabled hint wrong: %v %q", next, hint)
 	}
 	invalid := HeartbeatTask{ID: "x", Title: "t", Prompt: "p", Interval: "nonsense", Enabled: true}
-	if next, hint := nextHeartbeatRunAt(invalid, now); hint != "invalid-interval" || !next.IsZero() {
+	if next, hint := NextRunAt(invalid, now); hint != "invalid-interval" || !next.IsZero() {
 		t.Fatalf("invalid hint wrong: %v %q", next, hint)
 	}
-	// Never ran, no anchor, no window: due on the first tick.
+	// Never ran, no anchor, no window: due on the first Tick.
 	fresh := HeartbeatTask{ID: "x", Title: "t", Prompt: "p", Interval: "30m", Enabled: true}
-	if next, hint := nextHeartbeatRunAt(fresh, now); hint != "due-now" || !next.Equal(now) {
+	if next, hint := NextRunAt(fresh, now); hint != "due-now" || !next.Equal(now) {
 		t.Fatalf("due-now projection wrong: %v %q", next, hint)
 	}
 }
@@ -384,51 +382,3 @@ func TestHeartbeatUpsertClearsGoalWhenDisabled(t *testing.T) {
 
 // tl1305 ④：停用心跳任务时报告其历史会话数——标题约定
 // "Heartbeat: <task title>"（含轮换接任后缀），同名前缀的不同任务
-// （"Heartbeat: X v2"）与回收站内的不算；启用方向不带计数。
-func TestHeartbeatDisableReportsHistoricSessions(t *testing.T) {
-	app := newManageSessionsTestApp(t)
-	dir := desktopSessionDir("")
-	if err := os.MkdirAll(dir, 0o755); err != nil {
-		t.Fatal(err)
-	}
-	writeGlobalTopicSession(t, dir, "20261031-080000.000-hb-a.jsonl", "topic-hb-a", "Heartbeat: 巡逻", "yolo")
-	writeGlobalTopicSession(t, dir, "20261031-080001.000-hb-b.jsonl", "topic-hb-b", "Heartbeat: 巡逻", "yolo")
-	writeGlobalTopicSession(t, dir, "20261031-080002.000-hb-rot.jsonl", "topic-hb-rot", "Heartbeat: 巡逻（轮换 20261031 接任）", "yolo")
-	writeGlobalTopicSession(t, dir, "20261031-080003.000-hb-v2.jsonl", "topic-hb-v2", "Heartbeat: 巡逻 v2", "yolo")
-	writeGlobalTopicSession(t, dir, "20261031-080004.000-hb-other.jsonl", "topic-hb-other", "Heartbeat: 别的任务", "yolo")
-
-	if got := app.countHeartbeatHistorySessions("巡逻"); got != 3 {
-		t.Fatalf("count = %d, want 3 (two exact + one rotation successor)", got)
-	}
-	if got := app.countHeartbeatHistorySessions("不存在的任务"); got != 0 {
-		t.Fatalf("unknown task count = %d, want 0", got)
-	}
-
-	engine := newHeartbeatEngine(app)
-	a := heartbeatManagerAdapter{engine: engine}
-	view := mustList(t, a)
-	created, err := a.UpsertTask(builtin.HeartbeatUpsertRequest{
-		Patch: builtin.HeartbeatTaskPatch{
-			Provided: map[string]bool{"title": true, "prompt": true, "interval": true},
-			Title:    "巡逻", Prompt: "walk", Interval: "30m",
-		},
-		ExpectedRevision: view.Revision,
-	})
-	if err != nil {
-		t.Fatal(err)
-	}
-	disabled, err := a.SetEnabled(builtin.HeartbeatSetEnabledRequest{ID: created.TaskID, Enabled: false, ExpectedRevision: created.Revision})
-	if err != nil {
-		t.Fatal(err)
-	}
-	if !disabled.Enabled == false || disabled.HistoricSessions != 3 {
-		t.Fatalf("disable result = %+v, want historicSessions=3", disabled)
-	}
-	enabled, err := a.SetEnabled(builtin.HeartbeatSetEnabledRequest{ID: created.TaskID, Enabled: true, ExpectedRevision: disabled.Revision})
-	if err != nil {
-		t.Fatal(err)
-	}
-	if enabled.HistoricSessions != 0 {
-		t.Fatalf("enable result must not carry a count: %+v", enabled)
-	}
-}

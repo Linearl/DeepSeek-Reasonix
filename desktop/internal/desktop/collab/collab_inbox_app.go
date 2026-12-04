@@ -1,4 +1,4 @@
-package main
+package collab
 
 import (
 	"context"
@@ -49,29 +49,39 @@ var (
 	// nil-ness: a nil-capable slice would otherwise rescan per store build).
 	identityScanCache []sessioncollab.Identity
 	identityScanAt    time.Time // zero = never scanned
-	// identityScanNow is the injectable clock for the TTL (task 600 tests).
-	identityScanNow = time.Now
-	// identityScanFn is the injectable scan source (task 600 tests); production
-	// keeps the real directory scan.
-	identityScanFn = func() []sessioncollab.Identity {
+	// IdentityScanNow is the injectable clock for the TTL (task 600 tests;
+	// tl2009 过渡导出——根侧 inbox_clean_now_test 覆盖).
+	IdentityScanNow = time.Now
+	// IdentityScanFn is the injectable scan source (task 600 tests; tl2009
+	// 过渡导出——根侧 inbox_clean_now_test 覆盖); production keeps the real scan.
+	IdentityScanFn = func() []sessioncollab.Identity {
 		return agent.ScanCollabIdentityDirectory(config.SessionDir(), "")
 	}
 )
 
-// scanIdentityDirectoryCached returns the addressable identity roster, reusing
+// ScanIdentityDirectoryCached returns the addressable identity roster, reusing
 // one directory scan across the whole desktop inbox surface for at most
 // identityScanTTL. The mutex coalesces concurrent cold calls: the second window
 // waits for the first scan instead of double-scanning (the wait happens OUTSIDE
 // the inbox locks, so it cannot wedge the panel's lock chain).
-func scanIdentityDirectoryCached() []sessioncollab.Identity {
+// ResetIdentityScanCache 清空 30s TTL 扫描缓存（tl2009 过渡导出测试缝：
+// 根侧 inbox 测试在用例间复位缓存态）。
+func ResetIdentityScanCache() {
 	identityScanMu.Lock()
 	defer identityScanMu.Unlock()
-	if !identityScanAt.IsZero() && identityScanNow().Sub(identityScanAt) < identityScanTTL {
+	identityScanCache = nil
+	identityScanAt = time.Time{}
+}
+
+func ScanIdentityDirectoryCached() []sessioncollab.Identity {
+	identityScanMu.Lock()
+	defer identityScanMu.Unlock()
+	if !identityScanAt.IsZero() && IdentityScanNow().Sub(identityScanAt) < identityScanTTL {
 		return identityScanCache
 	}
-	ids := identityScanFn()
+	ids := IdentityScanFn()
 	identityScanCache = ids
-	identityScanAt = identityScanNow()
+	identityScanAt = IdentityScanNow()
 	return ids
 }
 
@@ -82,11 +92,11 @@ func scanIdentityDirectoryCached() []sessioncollab.Identity {
 //
 // 任务 600：扫描结果在构店时查表成 map——resolver 必须 O(1)（与查询工具
 // query_collab_mail_tool 的既有注释契约对齐），绝不再对每条消息扫一遍目录。
-func collabInboxStore() *collabinbox.Store {
+func InboxStore() *collabinbox.Store {
 	// 任务 1016：信件中心「可点开对应 md」——把意见箱目录注入给数据层，通知
 	// 条目据此把 `md: <filename>` 解析成绝对路径（refPath）。
 	collabinbox.SetFeedbackRefPathRoot(feedbackInboxDirPath())
-	return newCollabInboxStore(config.SessionCollabMailDir(), scanIdentityDirectoryCached)
+	return newCollabInboxStore(config.SessionCollabMailDir(), ScanIdentityDirectoryCached)
 }
 
 // feedbackInboxDirPath resolves the feedback-inbox directory for the mail
@@ -123,26 +133,13 @@ func newCollabInboxStore(mailDir string, scan func() []sessioncollab.Identity) *
 	return store
 }
 
-// collabInboxViewer is the calling window's own contact id — it drives the
-// approval sub-states (待我审 / 我发起的). No active session → "" and those
-// sub-states simply stay false (honest absence, never a guess).
-func (a *App) collabInboxViewer() string {
-	if a == nil {
-		return ""
-	}
-	if tab := a.activeTab(); tab != nil && tab.SessionPath != "" {
-		return agent.SessionContactID(tab.SessionPath)
-	}
-	return ""
-}
-
 // ListCollabMail returns one revision-stamped page of the unified mail table.
 // bucket: all|approval|mention|automation|system (empty = all); state:
 // all|pendingMe|mine|decided; limit <= 0 uses the default (50, hard max 500);
 // order: desc (newest first, the default) | asc (oldest first) — task 320 a's
 // date sort, surfaced as a panel toggle (the index layer has always been
 // dual-order; the agent query tool exposes the same field).
-func (a *App) ListCollabMail(bucket, from, to, state string, limit int, includeDismissed bool, order string) (collabinbox.Snapshot, error) {
+func ListMail(bucket, from, to, state string, limit int, includeDismissed bool, order string, viewer string) (collabinbox.Snapshot, error) {
 	// 任务511 复发断根（②入口留痕）：每次点开必有一行后端 INFO——复发事故的
 	// 「15:27 点开零后端日志」是静默通道特征，这条 INFO 与数据层的结果 INFO
 	// （collab inbox: panel read）一起构成两级哨兵：本行在 = 绑定到达 Go；
@@ -150,14 +147,14 @@ func (a *App) ListCollabMail(bucket, from, to, state string, limit int, includeD
 	// reportFrontendLog 通道已留痕），不再是无从诊断的空面板。
 	slog.Info("collab inbox: ListCollabMail", "bucket", bucket, "from", from,
 		"to", to, "state", state, "limit", limit, "dismissed", includeDismissed,
-		"order", order, "viewer", a.collabInboxViewer())
-	store := collabInboxStore()
+		"order", order, "viewer", viewer)
+	store := InboxStore()
 	snap, err := store.List(collabInboxCtx(), collabinbox.Query{
 		Bucket:           bucket,
 		From:             from,
 		To:               to,
 		State:            state,
-		Viewer:           a.collabInboxViewer(),
+		Viewer:           viewer,
 		Order:            order,
 		Limit:            limit,
 		IncludeDismissed: includeDismissed,
@@ -182,10 +179,10 @@ func (a *App) ListCollabMail(bucket, from, to, state string, limit int, includeD
 
 // ListCollabMailChains returns the thread-grouped view (task 320 g): one row
 // per conversation chain with its rounds expanded.
-func (a *App) ListCollabMailChains(bucket string, limit int) (collabinbox.ChainSnapshot, error) {
-	return collabInboxStore().Chains(collabInboxCtx(), collabinbox.Query{
+func ListMailChains(bucket string, limit int, viewer string) (collabinbox.ChainSnapshot, error) {
+	return InboxStore().Chains(collabInboxCtx(), collabinbox.Query{
 		Bucket: bucket,
-		Viewer: a.collabInboxViewer(),
+		Viewer: viewer,
 		Limit:  limit,
 	})
 }
@@ -194,13 +191,13 @@ func (a *App) ListCollabMailChains(bucket string, limit int) (collabinbox.ChainS
 // of ONE archive entry, fetched on demand — the list stays preview-only by
 // design, the popup is the only full-text path. Read-only, no retention side
 // effects (the agent query tool path's contract, reused here).
-func (a *App) ReadCollabMail(id string) (collabinbox.MailDetail, error) {
+func ReadMail(id, viewer string) (collabinbox.MailDetail, error) {
 	if strings.TrimSpace(id) == "" {
 		return collabinbox.MailDetail{}, errors.New("ReadCollabMail: empty mail id")
 	}
 	// 与 ListCollabMail 同款两级哨兵（任务511 ②）：本行在 = 请求到达绑定层。
-	slog.Info("collab inbox: ReadCollabMail", "id", id, "viewer", a.collabInboxViewer())
-	return collabInboxStore().ReadMail(collabInboxCtx(), id)
+	slog.Info("collab inbox: ReadCollabMail", "id", id, "viewer", viewer)
+	return InboxStore().ReadMail(collabInboxCtx(), id)
 }
 
 // CountUnreadCollabMail answers the icon-row badge (task 320 遗留 #1): how
@@ -210,8 +207,8 @@ func (a *App) ReadCollabMail(id string) (collabinbox.MailDetail, error) {
 // false, so a sidebar refresh never prunes the transport layer (that side
 // effect belongs to the panel path alone), and no entries travel the wire —
 // just the count.
-func (a *App) CountUnreadCollabMail() (int64, error) {
-	snap, err := collabInboxStore().List(collabInboxCtx(), collabinbox.Query{Unread: true, Limit: 1}, false)
+func CountUnread() (int64, error) {
+	snap, err := InboxStore().List(collabInboxCtx(), collabinbox.Query{Unread: true, Limit: 1}, false)
 	if err != nil {
 		return 0, err
 	}
@@ -220,36 +217,36 @@ func (a *App) CountUnreadCollabMail() (int64, error) {
 
 // DismissCollabMail eliminates entries from the default view and returns the
 // fresh snapshot (batch dismiss → new revision, e-①).
-func (a *App) DismissCollabMail(ids []string) (collinboxSnapshot, error) {
-	return collabInboxStore().Dismiss(collabInboxCtx(), ids)
+func Dismiss(ids []string) (collinboxSnapshot, error) {
+	return InboxStore().Dismiss(collabInboxCtx(), ids)
 }
 
 // UndismissCollabMail restores previously eliminated entries.
-func (a *App) UndismissCollabMail(ids []string) (collinboxSnapshot, error) {
-	return collabInboxStore().Undismiss(collabInboxCtx(), ids)
+func Undismiss(ids []string) (collinboxSnapshot, error) {
+	return InboxStore().Undismiss(collabInboxCtx(), ids)
 }
 
 // MarkCollabMailRead advances the seen cursor for the given entries (任务
 // 461 P8 ③ 批量已读). A folded duplicate entry settles its whole cluster;
 // the returned snapshot refreshes the panel in one round trip.
-func (a *App) MarkCollabMailRead(ids []string) (collinboxSnapshot, error) {
-	return collabInboxStore().MarkRead(collabInboxCtx(), ids)
+func MarkRead(ids []string) (collinboxSnapshot, error) {
+	return InboxStore().MarkRead(collabInboxCtx(), ids)
 }
 
 // MarkCollabMailDecided records an approval verdict with its decider ("human"
 // for a panel click; agent-driven decisions pass the contact id) — task 320 d
 // (已裁决条目必须记录裁决者).
-func (a *App) MarkCollabMailDecided(messageID, by string) (collinboxSnapshot, error) {
+func Decide(messageID, by string) (collinboxSnapshot, error) {
 	if by == "" {
 		by = "human"
 	}
-	return collabInboxStore().Decide(collabInboxCtx(), messageID, by)
+	return InboxStore().Decide(collabInboxCtx(), messageID, by)
 }
 
 // SetCollabMailRetention switches the retention window (7d|30d|90d|forever)
 // and applies it immediately — task 320 c.
-func (a *App) SetCollabMailRetention(retention string) (collinboxSnapshot, error) {
-	return collabInboxStore().SetRetention(collabInboxCtx(), retention)
+func SetRetention(retention string) (collinboxSnapshot, error) {
+	return InboxStore().SetRetention(collabInboxCtx(), retention)
 }
 
 // SetCollabMailCleanupRule switches the session-deletion cleanup rule (任务
@@ -257,8 +254,8 @@ func (a *App) SetCollabMailRetention(retention string) (collinboxSnapshot, error
 // default) keeps everything regardless of who deleted which conversation.
 // Orthogonal to the retention window: one keys on session existence, the other
 // on message age, and both are enforced in one sweep.
-func (a *App) SetCollabMailCleanupRule(rule string) (collinboxSnapshot, error) {
-	return collabInboxStore().SetCleanupRule(collabInboxCtx(), rule)
+func SetCleanupRule(rule string) (collinboxSnapshot, error) {
+	return InboxStore().SetCleanupRule(collabInboxCtx(), rule)
 }
 
 // CleanCollabMailNow runs one cleanup pass immediately (任务 620 立即清理):
@@ -269,60 +266,60 @@ func (a *App) SetCollabMailCleanupRule(rule string) (collinboxSnapshot, error) {
 // how many messages were physically removed plus a fresh default-view
 // snapshot (the same page the panel's own read renders) so the list converges
 // in one round trip.
-func (a *App) CleanCollabMailNow() (CollabInboxCleanResult, error) {
-	store := collabInboxStore()
+func CleanNow(viewer string) (CleanResult, error) {
+	store := InboxStore()
 	removed, err := store.ApplyRetention(collabInboxCtx())
 	if err != nil {
-		return CollabInboxCleanResult{Removed: removed}, err
+		return CleanResult{Removed: removed}, err
 	}
 	snap, lerr := store.List(collabInboxCtx(), collabinbox.Query{
 		Bucket: collabinbox.BucketAll,
 		State:  collabinbox.StateAll,
 		Order:  "desc",
 		Limit:  100, // the panel's own default page size
-		Viewer: a.collabInboxViewer(),
+		Viewer: viewer,
 	}, false)
-	return CollabInboxCleanResult{Removed: removed, Snapshot: snap}, lerr
+	return CleanResult{Removed: removed, Snapshot: snap}, lerr
 }
 
 // ListCollabDirectChains answers the 对话链 (direct-chain) list for the hub's
 // chat view (任务 856 ③, 方案 B 读口): session↔session point-to-point pairs
 // only — human endpoints and channel mail never appear (v2 返工口径).
-func (a *App) ListCollabDirectChains(limit int) (collabinbox.DirectChainSnapshot, error) {
-	return collabInboxStore().ListDirectChains(collabInboxCtx(), limit)
+func ListDirectChains(limit int) (collabinbox.DirectChainSnapshot, error) {
+	return InboxStore().ListDirectChains(collabInboxCtx(), limit)
 }
 
 // ReadCollabDirectChain replays one pair's bidirectional timeline (oldest
 // first, origins intact) for the read-only 对话链 view.
-func (a *App) ReadCollabDirectChain(pairID string, limit int) (collabinbox.DirectChainReadView, error) {
-	return collabInboxStore().ReadDirectChain(collabInboxCtx(), pairID, limit)
+func ReadDirectChain(pairID string, limit int) (collabinbox.DirectChainReadView, error) {
+	return InboxStore().ReadDirectChain(collabInboxCtx(), pairID, limit)
 }
 
 // DeleteCollabMail physically removes the given entries' archive copies and
 // returns the fresh snapshot (任务 856 ②: 批量删除——archive-only semantics;
 // mail already injected into conversations is NOT touched, and the panel's
 // confirm copy must say so).
-func (a *App) DeleteCollabMail(ids []string) (collinboxSnapshot, error) {
-	return collabInboxStore().Delete(collabInboxCtx(), ids)
+func Delete(ids []string) (collinboxSnapshot, error) {
+	return InboxStore().Delete(collabInboxCtx(), ids)
 }
 
 // ClearAllCollabMail empties the whole archive (任务 856 ②「清空全部」) and
 // answers with the 620 clean-now shape: how many messages were physically
 // removed plus the fresh default-view snapshot.
-func (a *App) ClearAllCollabMail() (CollabInboxCleanResult, error) {
-	removed, snap, err := collabInboxStore().DeleteAll(collabInboxCtx())
-	return CollabInboxCleanResult{Removed: removed, Snapshot: snap}, err
+func ClearAll() (CleanResult, error) {
+	removed, snap, err := InboxStore().DeleteAll(collabInboxCtx())
+	return CleanResult{Removed: removed, Snapshot: snap}, err
 }
 
 // CollabInboxCleanResult carries the 「立即清理」 outcome (任务 620): how many
 // messages the pass physically removed (both maintenance halves combined)
 // plus the fresh default-view snapshot.
-type CollabInboxCleanResult struct {
+type CleanResult struct {
 	Removed  int                  `json:"removed"`
 	Snapshot collabinbox.Snapshot `json:"snapshot"`
 }
 
-// collinboxSnapshot pins the wire type name for the Wails bindings.
+// collinboxSnapshot pins the wire type name (package 侧别名).
 type collinboxSnapshot = collabinbox.Snapshot
 
 // ListCollabSentMail answers the dispatch panel's read (task 1696): every
@@ -331,6 +328,6 @@ type collinboxSnapshot = collabinbox.Snapshot
 // 已回信/已拒绝). Read-only audit surface — state and history come from the
 // persistent layer (*.sent.jsonl + receipts/*.json + inbox threadIds), so a
 // restart keeps every row (验收④). limit <= 0 uses the default page (50).
-func (a *App) ListCollabSentMail(limit int) (collabinbox.SentDispatchSnapshot, error) {
-	return collabInboxStore().SentDispatch(collabInboxCtx(), limit)
+func ListSentMail(limit int) (collabinbox.SentDispatchSnapshot, error) {
+	return InboxStore().SentDispatch(collabInboxCtx(), limit)
 }
