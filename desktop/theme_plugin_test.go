@@ -467,7 +467,7 @@ func TestPluginThemeAssetRoute(t *testing.T) {
 		t.Fatalf("plugin theme with background missing: %+v", view)
 	}
 
-	mw := app.ThemeAssetMiddleware()
+	mw := themeAssetMiddleware()
 	handler := mw(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.WriteHeader(http.StatusTeapot)
 	}))

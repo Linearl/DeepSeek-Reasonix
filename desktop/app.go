@@ -15,6 +15,7 @@ import (
 	"reasonix/internal/taskmonitor"
 
 	"reasonix/desktop/internal/desktop/appstate"
+	"reasonix/desktop/internal/desktop/botapp"
 	"reasonix/desktop/internal/desktop/procutil"
 )
 
@@ -39,7 +40,7 @@ type App struct {
 	// lock: set_target and execute are separate tool calls and must not race
 	// with, or wait behind, tab state.
 	autonomousMu      sync.Mutex
-	autonomousPending pendingUpdateTarget
+	autonomousPending appstate.PendingUpdateTarget
 	// autonomousBoundaryRestart is the tl1500 刀④返修 pending-restart slot
 	// (2026-11-09 用户拍板二轮①; tl1585 扩至全回合): a restart_update
 	// execute/restart call in ANY turn no longer restarts mid-turn — it stages
@@ -50,7 +51,7 @@ type App struct {
 	// crash loses the queue, which is acceptable — the staged build stays on
 	// disk (heartbeat re-issues it next round; foreground can call again). See
 	// autonomous_update.go.
-	autonomousBoundaryRestart *boundaryRestartRequest
+	autonomousBoundaryRestart *appstate.BoundaryRestartRequest
 
 	// crashAnalysisMu guards the task-663 one-click analysis state: which
 	// session hosts the running analysis (CrashAnalysisProgress read model)
@@ -61,7 +62,7 @@ type App struct {
 	// surfaced — it keeps the read-model fallback from resurrecting the
 	// watermark-suppressed backlog.
 	crashAnalysisMu           sync.Mutex
-	crashAnalysisRun          *crashAnalysisRun
+	crashAnalysisRun          *appstate.CrashAnalysisRun
 	pendingCrashReports       []string
 	pendingCrashSnapshotTaken bool
 
@@ -88,7 +89,7 @@ type App struct {
 
 	// Task 889: in-flight effort-read phase trail (effort_phase_trail.go);
 	// observability only, no verdict or fallback reads it.
-	effortPhase effortPhaseState
+	effortPhase appstate.EffortPhaseState
 
 	// Task 882: bounded context-usage read (see context_usage_fetch.go).
 	// contextUsageCache holds the last completed controller-derived gauge
@@ -104,7 +105,7 @@ type App struct {
 	// 任务 1021: per-tab dedupe state for the timeout notice (see
 	// context_usage_fetch.go) — a minute-long blocked read no longer fires one
 	// identical notice per ancillary batch. Shares contextUsageCacheMu.
-	contextUsageNotices map[string]contextUsageNoticeState
+	contextUsageNotices map[string]appstate.ContextUsageNoticeState
 
 	// Task 609: per-workspace-root config snapshots for the effort read path
 	// (see config_snapshot.go). Keys are cleaned roots; each snapshot reloads
@@ -112,7 +113,7 @@ type App struct {
 	// change, so warm reads never pay a full config load. Read-path cache
 	// only — writes keep going through applyConfigChange / LoadForEdit*.
 	cfgSnapshotsMu sync.Mutex
-	cfgSnapshots   map[string]*configSnapshot
+	cfgSnapshots   map[string]*appstate.ConfigSnapshot
 
 	// Task 691: memoized session-binding resolves (see
 	// binding_resolve_cache.go). One tab switch used to fire 30-70 full
@@ -132,7 +133,7 @@ type App struct {
 	catalogCancel      context.CancelFunc
 	catalogDone        chan struct{}
 	catalogRebuildMu   sync.Mutex
-	catalogRebuild     *sessionCatalogRebuildFlight
+	catalogRebuild     *appstate.SessionCatalogRebuildFlight
 	catalogRebuilding  atomic.Bool
 	shuttingDown       atomic.Bool
 	// updateRestartExit (task 763) records that THIS process is exiting to hand
@@ -158,7 +159,7 @@ type App struct {
 	// Catalog deduplicates its worker; this also prevents callers from
 	// stampeding the otherwise-unbounded pre-scan goroutines.
 	catalogReconcileMu   sync.Mutex
-	catalogReconcileJobs map[string]*desktopCatalogReconcileJob
+	catalogReconcileJobs map[string]*appstate.DesktopCatalogReconcileJob
 	// Test-only deterministic boundary, set before concurrent requests.
 	catalogReconcileHook func(sessioncatalog.DirectoryTarget)
 	// catalogRebuildJoinHook is test-only: it proves concurrent Wails callers
@@ -230,9 +231,9 @@ type App struct {
 	// may or may not hold a.mu, so it cannot re-lock). Never write it after
 	// startup.
 	projectTreeChangedHook func()
-	projectTreeRuntime     projectTreeRuntimeState
+	projectTreeRuntime     appstate.ProjectTreeRuntimeState
 	runtimeStateProjection desktopRuntimeProjection
-	remoteRuntimeSync      remoteRuntimeSync
+	remoteRuntimeSync      appstate.RemoteRuntimeSync
 
 	// singleSurfaceMu serializes open/reuse plus visible-tab pruning for the
 	// one-conversation layout so overlapping navigation cannot remove the tab
@@ -247,10 +248,10 @@ type App struct {
 	// hold this gate through final publication; callers must never acquire it
 	// under App.mu. Merge reservations cover both the source and isolated roots,
 	// while cleanup reservations cover the complete allocation through removal.
-	worktreeReservations worktreeRuntimeReservations
+	worktreeReservations appstate.WorktreeRuntimeReservations
 	// navigationIntent linearizes frontend intent publication with the final
 	// merged-worktree removal before the runtime mutation barrier and App.mu.
-	navigationIntent navigationIntentFence
+	navigationIntent appstate.NavigationIntentFence
 
 	// sessionRemovalMu serializes operations that remove visible or detached
 	// session bindings. Those operations may snapshot controllers before
@@ -301,7 +302,7 @@ type App struct {
 	// list cannot see them; this registry is the third running-work source.
 	// Lazy-init under its own mutex — never held together with a.mu.
 	foregroundSubagentsMu sync.RWMutex
-	foregroundSubagents   map[string]map[string]foregroundSubagentEntry
+	foregroundSubagents   map[string]map[string]appstate.ForegroundSubagentEntry
 
 	appstate.UpdaterState
 
@@ -317,7 +318,7 @@ type App struct {
 	// goroutine (latest level wins). Same lazy-init contract as
 	// foregroundSubagents: guarded by its own mutex, never held with a.mu.
 	asyncEffortMu      sync.Mutex
-	asyncEffortRebuild map[string]*asyncEffortRebuildState
+	asyncEffortRebuild map[string]*appstate.AsyncEffortRebuildState
 
 	// collabParkWaiters tracks the per-tab deferred-park goroutines (task 738):
 	// collaboration stand-up tabs whose park attempt raced the async controller
@@ -386,11 +387,11 @@ type App struct {
 
 	mediaTokens *mediaTokenStore
 	botInstalls map[string]*botInstallSession
-	botRuntime  *desktopBotRuntime
+	botRuntime  *botapp.DesktopBotRuntime
 	// botBridge gives the embedded bot gateway a god view over desktop
 	// sessions (/desktop commands). Set once in NewApp before any tab exists,
 	// read-only afterwards, so tabEventSink.Emit reads it without a lock.
-	botBridge *botBridgeHub
+	botBridge *botapp.BridgeHub
 
 	// tl1665: the fork does not do telemetry, so this aggregator is never
 	// armed (config.DesktopMetrics() is hard-wired to false) and the switch
@@ -435,7 +436,7 @@ type App struct {
 	// and restore disconnected until the user activates them.
 	remoteTabMu     sync.Mutex
 	remoteTabs      map[string]*remoteTab
-	remoteTabLayout remoteTabLayoutState
+	remoteTabLayout appstate.RemoteTabLayoutState
 	remoteTabTasks  sync.WaitGroup
 	// panicSink (tl1942 batch C) is the goroutine panic recorder handed to
 	// procutil.GoSafe/GoRemoteTabSafe at every launch site; wired once in
@@ -473,7 +474,7 @@ type App struct {
 	// wake is the 任务1206 开轮仲裁层（579 族 SSOT）：canWakeSession 三态判定 +
 	// claimWake 幂等认领 + recordWakeOutcome 记账单点。值类型零值可用，四触发源
 	// 经 App 方法访问，无指针初始化次序问题。
-	wake wakeArbiter
+	wake appstate.WakeArbiter
 	// autopilotResume is the 任务731 abnormal-stop auto-resume watchdog
 	// (579 家族第三形态): event-driven bounded continuation for unattended
 	// sessions. Nil until startup; every entry point is nil-safe.

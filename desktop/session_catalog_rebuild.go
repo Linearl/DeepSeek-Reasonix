@@ -2,6 +2,7 @@ package main
 
 import (
 	"errors"
+	"reasonix/desktop/internal/desktop/appstate"
 	"time"
 
 	"reasonix/internal/sessioncatalog"
@@ -11,11 +12,6 @@ var (
 	errSessionCatalogStopTimeout = errors.New("session catalog did not stop before the rebuild deadline")
 	errSessionCatalogPanic       = errors.New("session catalog rebuild failed unexpectedly")
 )
-
-type sessionCatalogRebuildFlight struct {
-	done chan struct{}
-	err  error
-}
 
 // RebuildSessionCatalog owns the bounded, one-shot rebuild transaction. The
 // replacement watcher is always an ordinary watcher and never owns rebuilding.
@@ -33,10 +29,10 @@ func (a *App) rebuildSessionCatalog(stopTimeout time.Duration) (err error) {
 		if a.catalogRebuildJoinHook != nil {
 			a.catalogRebuildJoinHook()
 		}
-		<-flight.done
-		return flight.err
+		<-flight.Done
+		return flight.Err
 	}
-	flight := &sessionCatalogRebuildFlight{done: make(chan struct{})}
+	flight := &appstate.SessionCatalogRebuildFlight{Done: make(chan struct{})}
 	a.catalogRebuild = flight
 	a.catalogRebuilding.Store(true)
 	a.catalogRebuildMu.Unlock()
@@ -44,13 +40,13 @@ func (a *App) rebuildSessionCatalog(stopTimeout time.Duration) (err error) {
 	defer func() {
 		panicValue := recover()
 		if panicValue != nil {
-			flight.err = errSessionCatalogPanic
+			flight.Err = errSessionCatalogPanic
 		} else {
-			flight.err = err
+			flight.Err = err
 		}
 		a.catalogRebuildMu.Lock()
 		a.catalogRebuild = nil
-		close(flight.done)
+		close(flight.Done)
 		a.catalogRebuildMu.Unlock()
 		if panicValue != nil {
 			panic(panicValue)

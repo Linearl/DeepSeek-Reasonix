@@ -3917,8 +3917,8 @@ func (a *App) ReorderTabs(tabIDs []string) error {
 		a.mu.Unlock()
 		return fmt.Errorf("tab order is missing remote tabs")
 	}
-	a.remoteTabLayout.order = append([]string(nil), nextRemote...)
-	a.remoteTabLayout.stripOrder = append([]string(nil), tabIDs...)
+	a.remoteTabLayout.Order = append([]string(nil), nextRemote...)
+	a.remoteTabLayout.StripOrder = append([]string(nil), tabIDs...)
 	a.remoteTabMu.Unlock()
 	a.tabOrder = next
 	dir, entries, activeID, version := a.saveTabsCollectLocked()

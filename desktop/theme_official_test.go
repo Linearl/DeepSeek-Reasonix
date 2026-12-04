@@ -327,6 +327,7 @@ func TestOfficialCopyBecomesEditableUserTheme(t *testing.T) {
 func TestOfficialAssetRoute(t *testing.T) {
 	home := t.TempDir()
 	t.Setenv("REASONIX_HOME", home)
+	_ = NewApp() // 构造面回归钉：装配不再依赖 App（tl2009 daf8ce9ca0 去方法化随件）
 
 	ot := theme.OfficialThemes()[0]
 	id := ot.Manifest.ID

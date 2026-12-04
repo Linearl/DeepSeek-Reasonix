@@ -35,6 +35,7 @@ import (
 	"errors"
 	"fmt"
 	"log"
+	"reasonix/desktop/internal/desktop/appstate"
 	"sync"
 	"time"
 
@@ -313,7 +314,7 @@ func (p *sessionCollabPump) wakeDormantRuntime(id sessioncollab.Identity) (contr
 	// 不计 strike、不写 570 回执），队列消息由认领方拉起的 runtime 消化。
 	release, ok := p.app.claimWake(id.SessionPath, wakeClaimantBridge)
 	if !ok {
-		p.app.recordWakeOutcome(wakeLedgerEntry{
+		p.app.recordWakeOutcome(appstate.WakeLedgerEntry{
 			SessionPath: id.SessionPath,
 			ContactID:   id.ContactID,
 			Claimant:    string(wakeClaimantBridge),
@@ -337,7 +338,7 @@ func (p *sessionCollabPump) wakeDormantRuntime(id sessioncollab.Identity) (contr
 		// receipt detail (recordIdleTurnExhausted formats lastErr verbatim);
 		// open errors may echo provider env-var names (same class drain
 		// already redacts).
-		p.app.recordWakeOutcome(wakeLedgerEntry{
+		p.app.recordWakeOutcome(appstate.WakeLedgerEntry{
 			SessionPath: id.SessionPath,
 			ContactID:   id.ContactID,
 			Claimant:    string(wakeClaimantBridge),
@@ -350,7 +351,7 @@ func (p *sessionCollabPump) wakeDormantRuntime(id sessioncollab.Identity) (contr
 	for {
 		ctrl, startupErr := p.app.dormantWakeCtrlForSessionPath(id.SessionPath)
 		if ctrl != nil {
-			p.app.recordWakeOutcome(wakeLedgerEntry{
+			p.app.recordWakeOutcome(appstate.WakeLedgerEntry{
 				SessionPath: id.SessionPath,
 				ContactID:   id.ContactID,
 				Claimant:    string(wakeClaimantBridge),
@@ -361,7 +362,7 @@ func (p *sessionCollabPump) wakeDormantRuntime(id sessioncollab.Identity) (contr
 		if startupErr != "" {
 			// Build already failed (lease held elsewhere, bad config): fail
 			// fast instead of burning the whole timeout on each strike.
-			p.app.recordWakeOutcome(wakeLedgerEntry{
+			p.app.recordWakeOutcome(appstate.WakeLedgerEntry{
 				SessionPath: id.SessionPath,
 				ContactID:   id.ContactID,
 				Claimant:    string(wakeClaimantBridge),
@@ -371,7 +372,7 @@ func (p *sessionCollabPump) wakeDormantRuntime(id sessioncollab.Identity) (contr
 			return nil, errors.New("wake build failed: " + secrets.RedactError(errors.New(startupErr)))
 		}
 		if time.Now().After(deadline) {
-			p.app.recordWakeOutcome(wakeLedgerEntry{
+			p.app.recordWakeOutcome(appstate.WakeLedgerEntry{
 				SessionPath: id.SessionPath,
 				ContactID:   id.ContactID,
 				Claimant:    string(wakeClaimantBridge),

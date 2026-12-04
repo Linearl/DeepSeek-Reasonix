@@ -169,7 +169,7 @@ func TestCloseMergedWorktreeTabRejectsNewNavigationDuringSnapshot(t *testing.T) 
 	if err := app.RegisterNavigationIntent("merge-close-old"); err != nil {
 		t.Fatal(err)
 	}
-	app.navigationIntent.beforeCloseFinalHook = func() {
+	app.navigationIntent.BeforeCloseFinalHook = func() {
 		if err := app.RegisterNavigationIntent("newer-user-navigation"); err != nil {
 			t.Fatal(err)
 		}

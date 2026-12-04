@@ -3,46 +3,20 @@ package main
 import (
 	"context"
 	"log/slog"
-	"maps"
+	"reasonix/desktop/internal/desktop/appstate"
 	"sort"
 	"strings"
-	"sync"
 	"time"
 
 	"reasonix/internal/secrets"
 )
 
-type projectTreeRuntimeState struct {
-	// activityAt records the last activity-status event per tab ID. The TTL
-	// watchdog reaps a live status that sees no terminating event; the state
-	// lives here (not on WorkspaceTab) to keep tabs.go within budget.
-	activityMu sync.Mutex
-	activityAt map[string]time.Time
-}
-
 // noteActivityStatus refreshes a tab's activity timestamp on every status
 // event, even an unchanged one: the TTL watchdog measures silence, not how
 // long a status has been displayed, so a long but active turn is never reaped.
-func (s *projectTreeRuntimeState) noteActivityStatus(a *App, tabID string) {
-	s.setActivityAt(tabID, time.Now())
+func noteProjectTreeActivity(s *appstate.ProjectTreeRuntimeState, tabID string) {
+	s.SetActivityAt(tabID, time.Now())
 	// Runtime snapshots, not silence, determine whether work remains active.
-}
-
-func (s *projectTreeRuntimeState) setActivityAt(tabID string, at time.Time) {
-	s.activityMu.Lock()
-	defer s.activityMu.Unlock()
-	if s.activityAt == nil {
-		s.activityAt = map[string]time.Time{}
-	}
-	s.activityAt[tabID] = at
-}
-
-func (s *projectTreeRuntimeState) activityAtSnapshot() map[string]time.Time {
-	s.activityMu.Lock()
-	defer s.activityMu.Unlock()
-	out := make(map[string]time.Time, len(s.activityAt))
-	maps.Copy(out, s.activityAt)
-	return out
 }
 
 func syncRuntimeWorkspaceRootSpelling(tab *WorkspaceTab, projects []desktopProject) bool {
@@ -280,7 +254,7 @@ func liveTopicActivityStatus(status string) bool {
 }
 
 func (a *App) reapStaleTopicActivityStatus(now time.Time) {
-	activityAt := a.projectTreeRuntime.activityAtSnapshot()
+	activityAt := a.projectTreeRuntime.ActivityAtSnapshot()
 	a.mu.Lock()
 	var reaped []string
 	for _, tab := range a.runtimeTabsLocked() {
@@ -352,7 +326,7 @@ func (a *App) setTabActivityStatus(tabID, status string) bool {
 	if tab == nil {
 		return false
 	}
-	a.projectTreeRuntime.noteActivityStatus(a, tab.ID)
+	noteProjectTreeActivity(&a.projectTreeRuntime, tab.ID)
 	status = normalizeTopicStatus(status)
 	if tab.ActivityStatus == status {
 		return false

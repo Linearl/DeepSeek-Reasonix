@@ -80,12 +80,12 @@ func TestEffortReadMarksPhasesOnTrail(t *testing.T) {
 	t.Cleanup(func() { app.finishEffortReadPhase(tab.ID, gen) })
 
 	// Cold read: the first snapshot access pays the load, so the trail must
-	// show the snapshot.load sub-step too.
+	// show the snapshot.Load sub-step too.
 	if got := effortDirectRead(app, tab.ID); !got.Supported {
 		t.Fatalf("prime read = %+v, want supported", got)
 	}
 	rendered := app.effortPhaseTrailString(tab.ID, gen)
-	for _, phase := range []string{"start=", "reconcile=", "memo=", "snapshot=", "snapshot.load=", "model=", "done="} {
+	for _, phase := range []string{"start=", "reconcile=", "memo=", "snapshot=", "snapshot.Load=", "model=", "done="} {
 		if !strings.Contains(rendered, phase) {
 			t.Fatalf("phase trail %q missing %q", rendered, phase)
 		}
@@ -94,7 +94,7 @@ func TestEffortReadMarksPhasesOnTrail(t *testing.T) {
 		t.Fatal("completed read reports after_timeout")
 	}
 
-	// Warm read: no reload, so snapshot.load must drop out of the trail
+	// Warm read: no reload, so snapshot.Load must drop out of the trail
 	// while the top-level segments remain.
 	app.finishEffortReadPhase(tab.ID, gen)
 	gen = app.beginEffortReadPhase(tab.ID)
@@ -103,7 +103,7 @@ func TestEffortReadMarksPhasesOnTrail(t *testing.T) {
 		t.Fatalf("warm read = %+v, want supported", got)
 	}
 	rendered = app.effortPhaseTrailString(tab.ID, gen)
-	if strings.Contains(rendered, "snapshot.load") {
+	if strings.Contains(rendered, "snapshot.Load") {
 		t.Fatalf("warm read trail claims a load: %q", rendered)
 	}
 	for _, phase := range []string{"reconcile=", "snapshot.stat=", "model="} {
@@ -133,7 +133,7 @@ func TestCachedConfigForRootTimedSplitsWaitStatLoad(t *testing.T) {
 	if err != nil {
 		t.Fatalf("cold timed read: %v", err)
 	}
-	if cold.load <= 0 {
+	if cold.Load <= 0 {
 		t.Fatalf("cold snapshot reports no load: %+v", cold)
 	}
 	if strings.Join(coldMarks, ",") != "stat,load" {
@@ -147,7 +147,7 @@ func TestCachedConfigForRootTimedSplitsWaitStatLoad(t *testing.T) {
 	if err != nil {
 		t.Fatalf("warm timed read: %v", err)
 	}
-	if warm.load != 0 {
+	if warm.Load != 0 {
 		t.Fatalf("warm snapshot paid a load: %+v", warm)
 	}
 	if strings.Join(warmMarks, ",") != "stat" {
@@ -193,9 +193,9 @@ func TestEffortTimeoutWarnCarriesPhaseTrail(t *testing.T) {
 	// The attempt's record is dropped when the abandoned read completes.
 	deadline := time.Now().Add(3 * time.Second)
 	for {
-		f.app.effortPhase.mu.Lock()
-		pending := len(f.app.effortPhase.trails)
-		f.app.effortPhase.mu.Unlock()
+		f.app.effortPhase.Mu.Lock()
+		pending := len(f.app.effortPhase.Trails)
+		f.app.effortPhase.Mu.Unlock()
 		if pending == 0 {
 			break
 		}

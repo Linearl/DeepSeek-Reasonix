@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"log"
+	"reasonix/desktop/internal/desktop/appstate"
 	"slices"
 	"strings"
 	"testing"
@@ -362,7 +363,7 @@ func TestCloseActiveRemoteTabSelectsAdjacentLocalTab(t *testing.T) {
 	a.mu.Unlock()
 	a.remoteTabMu.Lock()
 	a.remoteTabs = map[string]*remoteTab{"remote": {id: "remote", state: "ready"}}
-	a.remoteTabLayout = remoteTabLayoutState{activeID: "remote", order: []string{"remote"}, stripOrder: []string{"local-a", "remote", "local-b"}}
+	a.remoteTabLayout = appstate.RemoteTabLayoutState{ActiveID: "remote", Order: []string{"remote"}, StripOrder: []string{"local-a", "remote", "local-b"}}
 	a.remoteTabMu.Unlock()
 	if err := a.CloseRemoteTab("remote"); err != nil {
 		t.Fatal(err)
@@ -438,7 +439,7 @@ func TestListTabsIncludesRemoteEntries(t *testing.T) {
 		t.Fatalf("SetActiveTab(remote): %v", err)
 	}
 	a.remoteTabMu.Lock()
-	active := a.remoteTabLayout.activeID
+	active := a.remoteTabLayout.ActiveID
 	a.remoteTabMu.Unlock()
 	if active != meta.ID {
 		t.Fatalf("remoteActiveTabID = %q, want %q", active, meta.ID)

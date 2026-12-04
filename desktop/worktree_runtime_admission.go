@@ -39,8 +39,8 @@ func (a *App) publishRestoredTab(tab *WorkspaceTab, releaseAdmission func()) {
 // workspaceRuntimeAdmissionErr rejects submits that race cleanup reservation
 // or controller readiness. Callers must not hold App.mu.
 func (a *App) workspaceRuntimeAdmissionErr(tab *WorkspaceTab, ctrl control.SessionAPI) error {
-	a.worktreeReservations.mu.Lock()
-	defer a.worktreeReservations.mu.Unlock()
+	a.worktreeReservations.Mu.Lock()
+	defer a.worktreeReservations.Mu.Unlock()
 	a.mu.RLock()
 	defer a.mu.RUnlock()
 	if tab != nil && tab.Scope == "project" {

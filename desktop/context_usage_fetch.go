@@ -3,6 +3,7 @@ package main
 import (
 	"fmt"
 	"log/slog"
+	"reasonix/desktop/internal/desktop/appstate"
 	"time"
 
 	"reasonix/internal/control"
@@ -103,15 +104,6 @@ func (a *App) boundedContextUsageCompute(tabID string, ctrl control.SessionAPI) 
 	}
 }
 
-// contextUsageNotice state (任务 1021): per-tab "a timeout notice is already
-// showing" marker plus a suppressed-repeat counter. Guarded by
-// contextUsageCacheMu — the same lock the gauge cache uses, so the marker's
-// lifetime is shared with the cache entries that caused the timeouts.
-type contextUsageNoticeState struct {
-	armed    bool // a timeout notice was emitted and not yet cleared
-	suppress int  // timeouts folded into that notice since it was emitted
-}
-
 // contextUsageNoticeMarkTimeout records one timeout for tabID and reports
 // whether the caller should EMIT the user-facing notice: true only for the
 // first timeout of an armed window (subsequent timeouts are folded into the
@@ -120,15 +112,15 @@ func (a *App) contextUsageNoticeMarkTimeout(tabID string) (emit bool, suppressed
 	a.contextUsageCacheMu.Lock()
 	defer a.contextUsageCacheMu.Unlock()
 	if a.contextUsageNotices == nil {
-		a.contextUsageNotices = make(map[string]contextUsageNoticeState)
+		a.contextUsageNotices = make(map[string]appstate.ContextUsageNoticeState)
 	}
 	st := a.contextUsageNotices[tabID]
-	if st.armed {
-		st.suppress++
+	if st.Armed {
+		st.Suppress++
 		a.contextUsageNotices[tabID] = st
-		return false, st.suppress
+		return false, st.Suppress
 	}
-	a.contextUsageNotices[tabID] = contextUsageNoticeState{armed: true}
+	a.contextUsageNotices[tabID] = appstate.ContextUsageNoticeState{Armed: true}
 	return true, 0
 }
 
@@ -142,8 +134,8 @@ func (a *App) contextUsageNoticeCleared(tabID string) {
 	st := a.contextUsageNotices[tabID]
 	delete(a.contextUsageNotices, tabID)
 	a.contextUsageCacheMu.Unlock()
-	if st.suppress > 0 {
-		a.noticeForTab(tabID, fmt.Sprintf("context read recovered; %d repeat timeout(s) folded into the previous notice", st.suppress))
+	if st.Suppress > 0 {
+		a.noticeForTab(tabID, fmt.Sprintf("context read recovered; %d repeat timeout(s) folded into the previous notice", st.Suppress))
 	}
 }
 

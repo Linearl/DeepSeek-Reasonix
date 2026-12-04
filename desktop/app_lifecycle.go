@@ -4,6 +4,7 @@ import (
 	"context"
 	"log/slog"
 	"net/http"
+	"reasonix/desktop/internal/desktop/appstate"
 	"reasonix/desktop/internal/desktop/boot"
 	"reasonix/desktop/internal/desktop/botapp"
 	"reasonix/desktop/internal/desktop/devtools"
@@ -61,16 +62,16 @@ func NewApp() *App {
 		tabs:                 map[string]*WorkspaceTab{},
 		runtimeByID:          map[string]*desktopSessionRuntime{},
 		runtimeBySessionKey:  map[string]*desktopSessionRuntime{},
-		catalogReconcileJobs: map[string]*desktopCatalogReconcileJob{},
+		catalogReconcileJobs: map[string]*appstate.DesktopCatalogReconcileJob{},
 		detachedSessions:     map[string]*WorkspaceTab{},
 		mediaTokens:          newMediaTokenStore(),
 		botInstalls:          map[string]*botInstallSession{},
 		botRuntime:           botapp.NewDesktopBotRuntime(),
 		remoteWindows:        newRemoteWindowRegistry(),
 		topicState:           desktopTopicState,
-		worktreeReservations: worktreeRuntimeReservations{
-			cleanup: map[string]struct{}{},
-			merge:   map[string]struct{}{},
+		worktreeReservations: appstate.WorktreeRuntimeReservations{
+			Cleanup: map[string]struct{}{},
+			Merge:   map[string]struct{}{},
 		},
 	}
 	// Task 36: remote takeover requests prompt the user instead of yielding

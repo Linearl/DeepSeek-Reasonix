@@ -2,6 +2,7 @@ package main
 
 import (
 	"path/filepath"
+	"reasonix/desktop/internal/desktop/appstate"
 	"strings"
 
 	"reasonix/internal/agent"
@@ -63,10 +64,10 @@ type tabReconcileMemoKey struct {
 	workspaceRoot string
 	topicID       string
 	buildGen      uint64
-	projectsStamp configFileStamp
-	orgStamp      configFileStamp
-	sessionStamp  configFileStamp
-	metaStamp     configFileStamp
+	projectsStamp appstate.ConfigFileStamp
+	orgStamp      appstate.ConfigFileStamp
+	sessionStamp  appstate.ConfigFileStamp
+	metaStamp     appstate.ConfigFileStamp
 }
 
 // tabReconcileMemo is the stored outcome of one full reconcile plus the

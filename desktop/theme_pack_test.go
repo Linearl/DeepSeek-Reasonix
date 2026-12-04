@@ -403,6 +403,7 @@ func TestBuiltinCannotDeleteOrOverwrite(t *testing.T) {
 func TestThemeAssetRouteValidatesAndRejectsEscape(t *testing.T) {
 	home := t.TempDir()
 	t.Setenv("REASONIX_HOME", home)
+	_ = NewApp() // 构造面回归钉：装配不再依赖 App（tl2009 daf8ce9ca0 去方法化随件）
 
 	img := writeTestPNG(t, filepath.Join(t.TempDir(), "background.png"), 16, 16)
 	m := &theme.ThemePackManifest{

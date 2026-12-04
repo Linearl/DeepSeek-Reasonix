@@ -8,6 +8,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"reasonix/desktop/internal/desktop/appstate"
 	"strings"
 	"testing"
 
@@ -56,9 +57,9 @@ func TestRemoveRemoteHostReplacesSoleRemoteSurfaceWithLocalBlank(t *testing.T) {
 			state: "disconnected", session: remoteTabSessionState{newSession: true},
 		},
 	}
-	a.remoteTabLayout.order = []string{"remote-only"}
-	a.remoteTabLayout.stripOrder = []string{"remote-only"}
-	a.remoteTabLayout.activeID = "remote-only"
+	a.remoteTabLayout.Order = []string{"remote-only"}
+	a.remoteTabLayout.StripOrder = []string{"remote-only"}
+	a.remoteTabLayout.ActiveID = "remote-only"
 	a.remoteTabMu.Unlock()
 
 	if err := a.RemoveRemoteHost("box"); err != nil {
@@ -163,11 +164,11 @@ func TestRemoteTabRestoreBuildsDisconnectedShells(t *testing.T) {
 	if tab := a.remoteTabs["r-2"]; !tab.session.newSession || !tab.session.reset || tab.session.path != "/remote/sessions/blank.jsonl" {
 		t.Fatalf("restored blank session identity = %+v", tab.session)
 	}
-	if got := strings.Join(a.remoteTabLayout.order, ","); got != "r-2,r-1" {
+	if got := strings.Join(a.remoteTabLayout.Order, ","); got != "r-2,r-1" {
 		t.Fatalf("restored remote order = %q, want r-2,r-1", got)
 	}
-	if a.remoteTabLayout.activeID != "" {
-		t.Fatalf("remoteActiveTabID = %q, want local startup surface", a.remoteTabLayout.activeID)
+	if a.remoteTabLayout.ActiveID != "" {
+		t.Fatalf("remoteActiveTabID = %q, want local startup surface", a.remoteTabLayout.ActiveID)
 	}
 }
 
@@ -177,7 +178,7 @@ func TestRemoteTabBlankSessionPersistsResetState(t *testing.T) {
 		session: remoteTabSessionState{newSession: true, path: "/remote/sessions/blank.jsonl", reset: true},
 		routing: remoteTabSessionRouting{currentPath: "/remote/sessions/blank.jsonl", running: map[string]bool{}},
 	}
-	a := &App{remoteTabs: map[string]*remoteTab{tab.id: tab}, remoteTabLayout: remoteTabLayoutState{order: []string{tab.id}}}
+	a := &App{remoteTabs: map[string]*remoteTab{tab.id: tab}, remoteTabLayout: appstate.RemoteTabLayoutState{Order: []string{tab.id}}}
 	entries, _, _, _ := a.remoteTabsFileEntries(nil)
 	if len(entries) != 1 || !entries[0].SessionReset || entries[0].SessionPath != tab.session.path {
 		t.Fatalf("persisted blank entry = %+v", entries)
@@ -200,7 +201,7 @@ func TestActivateDisconnectedShellReconnects(t *testing.T) {
 	a.remoteTabs = map[string]*remoteTab{
 		"shell-1": {id: "shell-1", ref: RemoteTabRef{HostID: "box", Workspace: "~/app"}, state: "disconnected", session: remoteTabSessionState{name: "s1", path: "/remote/sessions/s1.jsonl"}, hostLabel: "box", topicTitle: "Prior chat"},
 	}
-	a.remoteTabLayout.order = []string{"shell-1"}
+	a.remoteTabLayout.Order = []string{"shell-1"}
 	a.remoteTabMu.Unlock()
 
 	if err := a.SetActiveTab("shell-1"); err != nil {
@@ -212,7 +213,7 @@ func TestActivateDisconnectedShellReconnects(t *testing.T) {
 		t.Fatalf("revive called new=%d resume=%q, want persisted s1", newCalled, resumePath)
 	}
 	a.remoteTabMu.Lock()
-	active := a.remoteTabLayout.activeID
+	active := a.remoteTabLayout.ActiveID
 	a.remoteTabMu.Unlock()
 	if active != "shell-1" {
 		t.Fatalf("remoteActiveTabID = %q, want shell-1", active)
@@ -232,7 +233,7 @@ func TestSetActiveRemoteTabPersistsAndUnknownKeepsSelection(t *testing.T) {
 	a.remoteTabs = map[string]*remoteTab{
 		"remote-1": {id: "remote-1", ref: RemoteTabRef{HostID: "box", Workspace: "~/app"}, state: "ready"},
 	}
-	a.remoteTabLayout.order = []string{"remote-1"}
+	a.remoteTabLayout.Order = []string{"remote-1"}
 	a.remoteTabMu.Unlock()
 
 	if err := a.SetActiveTab("remote-1"); err != nil {
@@ -245,7 +246,7 @@ func TestSetActiveRemoteTabPersistsAndUnknownKeepsSelection(t *testing.T) {
 		t.Fatal("unknown tab activation succeeded")
 	}
 	a.remoteTabMu.Lock()
-	active := a.remoteTabLayout.activeID
+	active := a.remoteTabLayout.ActiveID
 	a.remoteTabMu.Unlock()
 	if active != "remote-1" {
 		t.Fatalf("unknown activation cleared remote selection: %q", active)
@@ -269,14 +270,14 @@ func TestSetActiveRemoteTabProceedsWhenCurrentSessionCannotPersist(t *testing.T)
 	a.remoteTabs = map[string]*remoteTab{
 		"remote-1": {id: "remote-1", ref: RemoteTabRef{HostID: "box", Workspace: "~/app"}, state: "ready"},
 	}
-	a.remoteTabLayout.order = []string{"remote-1"}
+	a.remoteTabLayout.Order = []string{"remote-1"}
 	a.remoteTabMu.Unlock()
 
 	if err := a.SetActiveTab("remote-1"); err != nil {
 		t.Fatalf("SetActiveTab(remote) = %v, want selection to proceed while the flush retries in the background", err)
 	}
 	a.remoteTabMu.Lock()
-	active := a.remoteTabLayout.activeID
+	active := a.remoteTabLayout.ActiveID
 	a.remoteTabMu.Unlock()
 	if active != "remote-1" {
 		t.Fatalf("remote active tab = %q, want remote-1", active)
@@ -298,15 +299,15 @@ func TestSetActiveLocalTabSwitchesWhenSessionCannotPersist(t *testing.T) {
 	a.remoteTabs = map[string]*remoteTab{
 		"remote-1": {id: "remote-1", ref: RemoteTabRef{HostID: "box", Workspace: "~/app"}, state: "ready"},
 	}
-	a.remoteTabLayout.activeID = "remote-1"
-	a.remoteTabLayout.order = []string{"remote-1"}
+	a.remoteTabLayout.ActiveID = "remote-1"
+	a.remoteTabLayout.Order = []string{"remote-1"}
 	a.remoteTabMu.Unlock()
 
 	if err := a.SetActiveTab("target"); err != nil {
 		t.Fatalf("SetActiveTab(local) = %v, want switch to proceed while the flush retries in the background", err)
 	}
 	a.remoteTabMu.Lock()
-	active := a.remoteTabLayout.activeID
+	active := a.remoteTabLayout.ActiveID
 	a.remoteTabMu.Unlock()
 	if active != "" {
 		t.Fatalf("remote active tab = %q, want selection cleared by the local switch", active)
@@ -360,7 +361,7 @@ func TestOpenRemoteProjectTabRevivesShell(t *testing.T) {
 	a.remoteTabs = map[string]*remoteTab{
 		"shell-1": {id: "shell-1", ref: RemoteTabRef{HostID: "box", Workspace: "~/app"}, state: "disconnected", session: remoteTabSessionState{newSession: true}, hostLabel: "box", topicTitle: "app"},
 	}
-	a.remoteTabLayout.order = []string{"shell-1"}
+	a.remoteTabLayout.Order = []string{"shell-1"}
 	a.remoteTabMu.Unlock()
 
 	meta, err := a.OpenRemoteProjectTab("box", "~/app", RemoteTabOpenOptions{NewSession: true})
@@ -437,7 +438,7 @@ func TestReorderTabsMixedPersistsBothOrders(t *testing.T) {
 	seedLocalTab(a, "l2")
 	a.remoteTabMu.Lock()
 	a.remoteTabs = map[string]*remoteTab{"r1": {id: "r1", ref: RemoteTabRef{HostID: "box", Workspace: "~/app"}}}
-	a.remoteTabLayout.order = []string{"r1"}
+	a.remoteTabLayout.Order = []string{"r1"}
 	a.remoteTabMu.Unlock()
 
 	if err := a.ReorderTabs([]string{"r1", "l2", "l1"}); err != nil {
@@ -491,10 +492,10 @@ func TestRemoteTabMetasMarksOnlySelectedTabActive(t *testing.T) {
 			},
 			"remote-2": {id: "remote-2", ref: RemoteTabRef{HostID: "box", Workspace: "~/two"}},
 		},
-		remoteTabLayout: remoteTabLayoutState{
-			order:      []string{"remote-1", "remote-2"},
-			activeID:   "remote-2",
-			stripOrder: []string{"remote-1", "local-1", "remote-2"},
+		remoteTabLayout: appstate.RemoteTabLayoutState{
+			Order:      []string{"remote-1", "remote-2"},
+			ActiveID:   "remote-2",
+			StripOrder: []string{"remote-1", "local-1", "remote-2"},
 		},
 	}
 	metas, active, order := a.remoteTabMetas([]string{"local-1"})
@@ -517,9 +518,9 @@ func TestCloseFinalLocalTabAllowsRemainingRemoteSurface(t *testing.T) {
 	a.remoteTabs = map[string]*remoteTab{
 		"remote": {id: "remote", ref: RemoteTabRef{HostID: "box", Workspace: "~/app"}, state: "disconnected"},
 	}
-	a.remoteTabLayout.order = []string{"remote"}
-	a.remoteTabLayout.stripOrder = []string{"local", "remote"}
-	a.remoteTabLayout.activeID = "remote"
+	a.remoteTabLayout.Order = []string{"remote"}
+	a.remoteTabLayout.StripOrder = []string{"local", "remote"}
+	a.remoteTabLayout.ActiveID = "remote"
 	if err := a.CloseTab("local"); err != nil {
 		t.Fatalf("CloseTab(local) with remote survivor: %v", err)
 	}
@@ -543,7 +544,7 @@ func TestRemoteStatusRefreshPublishesInactiveRuntimeMeta(t *testing.T) {
 			"remote-1": {id: "remote-1", ref: RemoteTabRef{HostID: "box", Workspace: "~/one"}, client: client, gen: 4},
 			"remote-2": {id: "remote-2", ref: RemoteTabRef{HostID: "box", Workspace: "~/two"}},
 		},
-		remoteTabLayout: remoteTabLayoutState{activeID: "remote-2"},
+		remoteTabLayout: appstate.RemoteTabLayoutState{ActiveID: "remote-2"},
 	}
 	statusSeq := a.reserveRemoteTabStatusSequence("remote-1", client, 4)
 	a.recordRemoteTabSessionStatus("remote-1", client, 4, statusSeq, json.RawMessage(`{"running":true,"pendingPrompt":true,"backgroundJobs":3,"cancelRequested":true,"cancellable":true}`))

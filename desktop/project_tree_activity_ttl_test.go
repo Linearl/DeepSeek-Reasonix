@@ -38,7 +38,7 @@ func TestReapStaleTopicActivityStatus(t *testing.T) {
 				disabledMCP:    map[string]ServerView{},
 			}
 			if tc.age > 0 {
-				app.projectTreeRuntime.setActivityAt(tab.ID, now.Add(-tc.age))
+				app.projectTreeRuntime.SetActivityAt(tab.ID, now.Add(-tc.age))
 			}
 			app.tabs[tab.ID] = tab
 			app.reapStaleTopicActivityStatus(now)

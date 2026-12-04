@@ -3,6 +3,7 @@ package main
 import (
 	"errors"
 	"fmt"
+	"reasonix/desktop/internal/desktop/appstate"
 	"strings"
 
 	"reasonix/internal/agent"
@@ -528,7 +529,7 @@ func (a *App) SetInboxPaused(tabID string, paused bool) error {
 		if sp, ok := ctrl.(interface{ SessionPath() string }); ok {
 			if sessionPath := strings.TrimSpace(sp.SessionPath()); sessionPath != "" {
 				verdict := a.canWakeSession(sessionPath)
-				a.recordWakeOutcome(wakeLedgerEntry{
+				a.recordWakeOutcome(appstate.WakeLedgerEntry{
 					SessionPath: sessionPath,
 					Claimant:    string(wakeClaimantPanel),
 					Outcome:     wakeResumed,

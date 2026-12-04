@@ -137,12 +137,6 @@ type remoteTabSessionState struct {
 	instanceID string
 }
 
-type remoteTabLayoutState struct {
-	order      []string
-	stripOrder []string
-	activeID   string
-}
-
 // ── Remote project tabs ──
 
 type remoteTabOpenRegistration struct {
@@ -201,11 +195,11 @@ func (a *App) registerRemoteTabOpen(tab *remoteTab, hostLabel string, opts Remot
 			result.retired = append(result.retired, existing.cancel)
 		}
 		delete(a.remoteTabs, id)
-		a.remoteTabLayout.order = removeRemoteTabOrderID(a.remoteTabLayout.order, id)
+		a.remoteTabLayout.Order = removeRemoteTabOrderID(a.remoteTabLayout.Order, id)
 	}
 	tab.modelSeq = remoteTabModelSeq.Add(1)
 	a.remoteTabs[tab.id] = tab
-	a.remoteTabLayout.order = append(a.remoteTabLayout.order, tab.id)
+	a.remoteTabLayout.Order = append(a.remoteTabLayout.Order, tab.id)
 	return result
 }
 
@@ -449,7 +443,7 @@ func (a *App) restoreRemoteTabShells(f desktopTabsFile) {
 	if a.remoteTabs == nil {
 		a.remoteTabs = map[string]*remoteTab{}
 	}
-	a.remoteTabLayout.stripOrder = append([]string(nil), f.TabOrder...)
+	a.remoteTabLayout.StripOrder = append([]string(nil), f.TabOrder...)
 	restoredIDs := make(map[string]bool, len(f.RemoteTabs))
 	for _, entry := range f.RemoteTabs {
 		id := strings.TrimSpace(entry.ID)
@@ -494,14 +488,14 @@ func (a *App) restoreRemoteTabShells(f desktopTabsFile) {
 	seen := make(map[string]bool, len(restoredIDs))
 	for _, id := range f.RemoteTabOrder {
 		if restoredIDs[id] && !seen[id] {
-			a.remoteTabLayout.order = append(a.remoteTabLayout.order, id)
+			a.remoteTabLayout.Order = append(a.remoteTabLayout.Order, id)
 			seen[id] = true
 		}
 	}
 	for _, entry := range f.RemoteTabs {
 		id := strings.TrimSpace(entry.ID)
 		if restoredIDs[id] && !seen[id] {
-			a.remoteTabLayout.order = append(a.remoteTabLayout.order, id)
+			a.remoteTabLayout.Order = append(a.remoteTabLayout.Order, id)
 			seen[id] = true
 		}
 	}
@@ -523,7 +517,7 @@ func removeRemoteTabOrderID(order []string, id string) []string {
 // chrome to adopt it.
 func (a *App) activateRemoteTab(tabID string, meta TabMeta) {
 	a.remoteTabMu.Lock()
-	a.remoteTabLayout.activeID = tabID
+	a.remoteTabLayout.ActiveID = tabID
 	a.remoteTabMu.Unlock()
 	a.emitRemoteEvent("remote-tab:opened", meta)
 }
@@ -541,7 +535,7 @@ func (a *App) activateRemoteTab(tabID string, meta TabMeta) {
 // synchronous snapshot.
 func (a *App) snapshotActiveLocalBeforeRemote() error {
 	a.remoteTabMu.Lock()
-	remoteActive := a.remoteTabLayout.activeID != ""
+	remoteActive := a.remoteTabLayout.ActiveID != ""
 	a.remoteTabMu.Unlock()
 	if remoteActive {
 		return nil

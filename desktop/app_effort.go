@@ -3,6 +3,7 @@ package main
 import (
 	"fmt"
 	"log/slog"
+	"reasonix/desktop/internal/desktop/appstate"
 	"strings"
 	"time"
 
@@ -132,14 +133,6 @@ func (a *App) SetEffortForTab(tabID, level string) error {
 	return nil
 }
 
-// asyncEffortRebuildState tracks one tab's background effort rebuild loop
-// (tl1388). latest holds a level requested while a rebuild was already in
-// flight; the running loop rebuilds for it after the in-flight swap lands.
-// Guarded by App.asyncEffortMu.
-type asyncEffortRebuildState struct {
-	latest string
-}
-
 // spawnAsyncEffortRebuild runs the fallback rebuild for an effort switch on a
 // background goroutine (tl1388). A switch arriving while a rebuild is already
 // running for the same tab coalesces onto it (latest level wins) instead of
@@ -149,14 +142,14 @@ type asyncEffortRebuildState struct {
 func (a *App) spawnAsyncEffortRebuild(tab *WorkspaceTab, tabID, level string, switchStarted time.Time) {
 	a.asyncEffortMu.Lock()
 	if st, ok := a.asyncEffortRebuild[tabID]; ok {
-		st.latest = level
+		st.Latest = level
 		a.asyncEffortMu.Unlock()
 		slog.Info("desktop: effort switch", "tab", tabID, "path", "fallback-async-coalesced", "level", level, "elapsed_ms", time.Since(switchStarted).Milliseconds()) // task 148/tl1388: the running rebuild lands at this level afterwards; elapsed_ms: task 148.
 		return
 	}
-	st := &asyncEffortRebuildState{latest: level}
+	st := &appstate.AsyncEffortRebuildState{Latest: level}
 	if a.asyncEffortRebuild == nil {
-		a.asyncEffortRebuild = make(map[string]*asyncEffortRebuildState)
+		a.asyncEffortRebuild = make(map[string]*appstate.AsyncEffortRebuildState)
 	}
 	a.asyncEffortRebuild[tabID] = st
 	a.asyncEffortMu.Unlock()
@@ -170,11 +163,11 @@ func (a *App) spawnAsyncEffortRebuild(tab *WorkspaceTab, tabID, level string, sw
 // removal happen under asyncEffortMu together, so a request arriving around
 // the exit decision either lands in the entry before its removal (and is
 // drained by this loop) or finds no entry and spawns a fresh goroutine.
-func (a *App) runAsyncEffortRebuild(tab *WorkspaceTab, tabID string, st *asyncEffortRebuildState, switchStarted time.Time) {
+func (a *App) runAsyncEffortRebuild(tab *WorkspaceTab, tabID string, st *appstate.AsyncEffortRebuildState, switchStarted time.Time) {
 	for {
 		a.asyncEffortMu.Lock()
-		level := st.latest
-		st.latest = ""
+		level := st.Latest
+		st.Latest = ""
 		if level == "" {
 			delete(a.asyncEffortRebuild, tabID)
 			a.asyncEffortMu.Unlock()
@@ -192,7 +185,7 @@ func (a *App) runAsyncEffortRebuild(tab *WorkspaceTab, tabID string, st *asyncEf
 		a.mu.RUnlock()
 		if gone {
 			a.asyncEffortMu.Lock()
-			st.latest = ""
+			st.Latest = ""
 			delete(a.asyncEffortRebuild, tabID)
 			a.asyncEffortMu.Unlock()
 			return
@@ -216,7 +209,7 @@ func (a *App) runAsyncEffortRebuild(tab *WorkspaceTab, tabID string, st *asyncEf
 			a.warnForTab(tabID, "effort: "+text)
 			a.notifyTabEffortSettled(tab)
 			a.asyncEffortMu.Lock()
-			st.latest = ""
+			st.Latest = ""
 			delete(a.asyncEffortRebuild, tabID)
 			a.asyncEffortMu.Unlock()
 			return
@@ -707,7 +700,7 @@ func (a *App) currentProviderEntryForTab(tabID string) (*config.ProviderEntry, e
 	reloadsBefore := a.cfgSnapshotReloadCount(workspaceRoot)
 	mark("snapshot")
 	snapshotStart := time.Now()
-	cfg, snapshotTiming, err := a.cachedConfigForRootTimed(workspaceRoot, func(segment string) {
+	cfg, timingInfo, err := a.cachedConfigForRootTimed(workspaceRoot, func(segment string) {
 		mark("snapshot." + segment)
 	})
 	snapshotMs := time.Since(snapshotStart)
@@ -746,9 +739,9 @@ func (a *App) currentProviderEntryForTab(tabID string) (*config.ProviderEntry, e
 		walk:             reconcileObs.walkMs,
 		memoHit:          reconcileObs.memoHit,
 		snapshot:         snapshotMs,
-		snapshotWait:     snapshotTiming.wait,
-		snapshotStat:     snapshotTiming.stat,
-		snapshotLoad:     snapshotTiming.load,
+		snapshotWait:     timingInfo.Wait,
+		snapshotStat:     timingInfo.Stat,
+		snapshotLoad:     timingInfo.Load,
 		snapshotReloaded: a.cfgSnapshotReloadCount(workspaceRoot) != reloadsBefore,
 		resolve:          resolveMs,
 		afterTimeout:     a.effortReadAfterTimeout(tabID),

@@ -68,9 +68,9 @@ func (a *App) keepOnlyRemoteVisibleTab(tabID string) (TabMeta, error) {
 			}
 			delete(a.remoteTabs, id)
 		}
-		a.remoteTabLayout.activeID = tabID
-		a.remoteTabLayout.order = []string{tabID}
-		a.remoteTabLayout.stripOrder = []string{tabID}
+		a.remoteTabLayout.ActiveID = tabID
+		a.remoteTabLayout.Order = []string{tabID}
+		a.remoteTabLayout.StripOrder = []string{tabID}
 		meta := remoteTabMetaLocked(target)
 		a.remoteTabMu.Unlock()
 

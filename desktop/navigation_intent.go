@@ -3,16 +3,7 @@ package main
 import (
 	"fmt"
 	"strings"
-	"sync"
 )
-
-type navigationIntentFence struct {
-	mu    sync.Mutex
-	token string
-	// beforeCloseFinalHook is test-only. It pauses after the off-lock snapshot
-	// and before the navigation-fenced removal phase.
-	beforeCloseFinalHook func()
-}
 
 // RegisterNavigationIntent publishes the latest frontend navigation intent.
 // CloseMergedWorktreeTab checks the exact token at its removal linearization
@@ -27,9 +18,9 @@ func (a *App) RegisterNavigationIntent(token string) error {
 			return fmt.Errorf("navigation intent token is invalid")
 		}
 	}
-	a.navigationIntent.mu.Lock()
-	a.navigationIntent.token = token
-	a.navigationIntent.mu.Unlock()
+	a.navigationIntent.Mu.Lock()
+	a.navigationIntent.Token = token
+	a.navigationIntent.Mu.Unlock()
 	return nil
 }
 
@@ -38,9 +29,9 @@ func (a *App) requireNavigationIntent(token string) error {
 	if token == "" {
 		return fmt.Errorf("navigation intent token is required; resources were preserved")
 	}
-	a.navigationIntent.mu.Lock()
-	current := a.navigationIntent.token
-	a.navigationIntent.mu.Unlock()
+	a.navigationIntent.Mu.Lock()
+	current := a.navigationIntent.Token
+	a.navigationIntent.Mu.Unlock()
 	if current != token {
 		return fmt.Errorf("navigation changed before worktree close; resources were preserved")
 	}
