@@ -173,22 +173,22 @@ func TestTl2003UnanchoredBackupStaysUnrelated(t *testing.T) {
 	dir := t.TempDir()
 	mainPath := tl2003SeedDisjointChain(t, dir, "sys-main", "")
 	// 备份侧放一条与主线无交点的异链（promote 重建现场的内容形态：无任何
-	// 共同消息）——同内容备份判 covered 是正确出口，不属本件形态。
-	otherChain := tl2003SeedNamedChain(t, dir, "20260608-082736-foreign", "sys-foreign", "foreign question")
-	foreignMsgs := loadSnapshot(t, otherChain)
+	// 共同消息）——同内容/共享头备份判 covered 是正确出口，不属本件形态。
+	f := NewSession("sys-foreign")
+	f.Add(provider.Message{Role: provider.RoleUser, Content: "foreign question"})
+	f.Add(provider.Message{Role: provider.RoleAssistant, Content: "foreign answer"})
+	foreignMsgs := f.Snapshot()
 
 	// 不经 promote：手工构造一个无锚备份目录（模拟外部摆放/锚丢失现场）。
 	backupDir := filepath.Join(dir, strings.TrimSuffix(filepath.Base(mainPath), ".jsonl")+store.SessionPreRepairBackupSuffix+"20261204T060000")
 	if err := os.MkdirAll(backupDir, 0o755); err != nil {
 		t.Fatal(err)
 	}
-	foreign := NewSession("sys-foreign")
-	foreign.Replace(foreignMsgs)
 	digest, err := digestSessionMessages(foreignMsgs)
 	if err != nil {
 		t.Fatal(err)
 	}
-	foreignPath := tl2003BackupTranscript(t, backupDir)
+	foreignPath := filepath.Join(backupDir, strings.TrimSuffix(filepath.Base(mainPath), ".jsonl")+store.SessionTranscriptSuffix)
 	if err := writeSessionMessages(foreignPath, foreignMsgs); err != nil {
 		t.Fatal(err)
 	}
@@ -201,9 +201,11 @@ func TestTl2003UnanchoredBackupStaysUnrelated(t *testing.T) {
 		t.Fatalf("unanchored verdict = %s/%s, want blocked/unrelated", plan.Status, plan.ReasonCode)
 	}
 
-	// 时间线不一致（备份 stamp 晚于锚点）：同拒。
+	// 时间线不一致（备份 stamp 晚于锚点）：同拒。锚点取 05:00，备份 stamp
+	// 06:00 严格晚于锚点；同秒（stamp == 锚）是 promote 同一秒落地的正常
+	// 形态，不算不一致。
 	writeRepairLogRecord(mainPath, RepairRecord{
-		At:        time.Date(2026, 12, 4, 6, 0, 0, 0, time.UTC).Format(time.RFC3339),
+		At:        time.Date(2026, 12, 4, 5, 0, 0, 0, time.UTC).Format(time.RFC3339),
 		Path:      mainPath,
 		BackupDir: backupDir,
 		Actions:   []SelfHealAction{{Action: "promote_recovery_branch", Status: "done"}},
