@@ -15,6 +15,7 @@ import (
 	"reasonix/internal/taskmonitor"
 
 	"reasonix/desktop/internal/desktop/appstate"
+	"reasonix/desktop/internal/desktop/botapp"
 	"reasonix/desktop/internal/desktop/procutil"
 )
 
@@ -386,11 +387,11 @@ type App struct {
 
 	mediaTokens *mediaTokenStore
 	botInstalls map[string]*botInstallSession
-	botRuntime  *desktopBotRuntime
+	botRuntime  *botapp.DesktopBotRuntime
 	// botBridge gives the embedded bot gateway a god view over desktop
 	// sessions (/desktop commands). Set once in NewApp before any tab exists,
 	// read-only afterwards, so tabEventSink.Emit reads it without a lock.
-	botBridge *botBridgeHub
+	botBridge *botapp.BridgeHub
 
 	// tl1665: the fork does not do telemetry, so this aggregator is never
 	// armed (config.DesktopMetrics() is hard-wired to false) and the switch
