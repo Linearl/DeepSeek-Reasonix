@@ -35,9 +35,9 @@
 - 关键行（`%APPDATA%/reasonix/logs/desktop/desktop.log`）：
   - `desktop: tab switch timing stage="switch-tab:ancillary context|effort|meta"`（切入侧，单段 160-380ms 属正常）
   - `session: save begin/end ms=N`（**切出侧**——切走触发的会话保存）
-  - `session: dag state for save ... reason=nil_cache ms=N`（DAG 派生缓存未命中重算，=196 族现场）
+  - 保存链分段出现大额 replay 段=重放缓存未命中全量重算（196 族现场；tl1280 前的旧慢车道日志行已删，读数以 `session: save phases` 行为准）
 - **判读法**：把「上一次 ancillary 完成 → 下一次 render 启动」的空隙对齐 save begin/end 时间戳；save ms>800 且 `reason=nil_cache` → 切出瓶颈归 196（save 锁内重放族），非 232（surface 驻留）本身。
-- 实测样本（1420，2026-09-27 15:47）：`save end ms=1310`（24MB log，dag 888ms nil_cache）→ 用户感知快速来回 >1s。
+- 实测样本（1420，2026-09-27 15:47）：`save end ms=1310`（24MB log，重放 888ms nil_cache）→ 用户感知快速来回 >1s。
 
 ## 5. 快照/截图纪律
 
