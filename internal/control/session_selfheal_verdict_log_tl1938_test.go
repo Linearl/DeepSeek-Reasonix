@@ -16,6 +16,9 @@ import (
 // token_source / ratio_threshold，消除 desktop.log 判超数值零打点缺口。
 func TestTL1938OpenSessionDietLogsOverflowVerdict(t *testing.T) {
 	t.Run("projection_estimate_source", func(t *testing.T) {
+		// tl2015 重钉：无锚估算超窗不再自动 Diet（验收②），原「估算段判定
+		// 落 verdict 行」随之移到「禁裁」行上——三值 tuple 照旧可观测，只是
+		// 动作从 diet 变为 block + 候人工确认。
 		msgs := tl1570BigTurns(8)
 		c := tl1570RestartedController(t, t.TempDir(), "tl1938-estimate.jsonl", msgs)
 
@@ -25,21 +28,20 @@ func TestTL1938OpenSessionDietLogsOverflowVerdict(t *testing.T) {
 		t.Cleanup(func() { slog.SetDefault(prev) })
 
 		out := tl1570OpenSelfHeal(c)
-		if !out.Dieted {
-			t.Fatalf("expected anchorless overflow fixture to diet: %+v", out)
+		if out.Dieted || len(out.Actions) > 0 {
+			t.Fatalf("estimate-only verdict must not diet (tl2015 验收②): %+v", out)
 		}
 		log := buf.String()
 		for _, want := range []string{
-			"selfheal: diet overflow verdict",
+			"selfheal: diet blocked",
 			"actual_tokens=0",
 			"estimate_tokens=",
 			"criterion_tokens=",
 			"window_tokens=5000",
 			"token_source=projection_estimate",
-			"ratio_threshold=0.95",
 		} {
 			if !strings.Contains(log, want) {
-				t.Fatalf("open-session estimate diet log missing %q:\n%s", want, log)
+				t.Fatalf("open-session estimate block log missing %q:\n%s", want, log)
 			}
 		}
 	})

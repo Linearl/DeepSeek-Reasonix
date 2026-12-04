@@ -49,6 +49,9 @@ func tl1738OverWindowSession(t *testing.T) *agent.Session {
 // tl1738SelfHealController wires a real controller + foldable agent over a
 // session that is ALSO persisted to disk (the health inspector reads the
 // file, the diet rewrites the live canonical — both faces must exist).
+// tl2015：补种一枚可信实账锚（served 290 tokens ≥ 0.95×300 判定线）——tl2015
+// 验收②后无实账的估算判定不再走到 defer/diet 分支，本 fixture 的被钉对象是
+// 「实账判超窗后的压缩让路/落地时序」，锚让判定保持走 usage_actual 腿。
 func tl1738SelfHealController(t *testing.T, prov *gateFoldProvider) (*Controller, *agent.Agent, string) {
 	t.Helper()
 	sessionPath := filepath.Join(t.TempDir(), "session.jsonl")
@@ -62,6 +65,21 @@ func tl1738SelfHealController(t *testing.T, prov *gateFoldProvider) (*Controller
 		RecentKeep:    2,
 		ArchiveDir:    t.TempDir(),
 	}, event.Discard)
+	ag.SetSessionPath(sessionPath)
+	// 锚值两条线都要过：压缩触发线（agent 自身窗口 5000×0.5=2500，锚低了
+	// PrepareContext 不起 pass，A1 的 entered 门永远等不到——首版 290 卡死
+	// 实测）与自愈判定线（heal 传窗 300×0.95=285）。2600 同时满足。
+	if err := agent.UpdateBranchMeta(sessionPath, false, func(m *agent.BranchMeta) error {
+		m.ContextBaseline = &agent.ContextBaselineMeta{
+			ProviderName: prov.Name(),
+			PromptTokens: 2600,
+			CoveredChars: tl1570ViewChars(sess.Snapshot()) - 50,
+			SampledAt:    time.Now().UTC(),
+		}
+		return nil
+	}); err != nil {
+		t.Fatalf("seed trusted anchor: %v", err)
+	}
 	c := New(Options{Runner: ag, Executor: ag, Sink: event.Discard, SessionPath: sessionPath})
 	return c, ag, sessionPath
 }

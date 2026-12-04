@@ -66,18 +66,24 @@ func tl1570ViewChars(msgs []provider.Message) int64 {
 // reopens it the way a relaunch does: fresh executor, LoadSession, Resume.
 // The self-heal gate is held OFF through Resume (the real hook fires the heal
 // in the background; these tests drive SelfHealOpenSession synchronously) and
-// restored on cleanup — it is package-global state.
-func tl1570RestartedController(t *testing.T, dir, name string, msgs []provider.Message) *Controller {
+// restored on cleanup — it is package-global state. tl2015: an optional sink
+// lets a test capture the notices the heal emits (variadic keeps every
+// existing call site unchanged).
+func tl1570RestartedController(t *testing.T, dir, name string, msgs []provider.Message, sinks ...event.Sink) *Controller {
 	t.Helper()
 	savedGate := sessionSelfHealGate
 	sessionSelfHealGate = nil
 	t.Cleanup(func() { sessionSelfHealGate = savedGate })
 
 	path := filepath.Join(dir, name)
+	sink := event.Sink(event.Discard)
+	if len(sinks) > 0 && sinks[0] != nil {
+		sink = sinks[0]
+	}
 
 	prov := &recordingProvider{name: tl1570ProvName}
 	exec := agent.New(prov, tool.NewRegistry(), agent.NewSession("SYS"), agent.Options{}, event.Discard)
-	c := New(Options{Runner: exec, Executor: exec, SystemPrompt: "SYS", SessionDir: dir, SessionPath: path, Label: "seed", Sink: event.Discard})
+	c := New(Options{Runner: exec, Executor: exec, SystemPrompt: "SYS", SessionDir: dir, SessionPath: path, Label: "seed", Sink: sink})
 	exec.Session().Messages = msgs
 	if err := c.Snapshot(); err != nil {
 		t.Fatalf("seed snapshot: %v", err)
@@ -85,7 +91,7 @@ func tl1570RestartedController(t *testing.T, dir, name string, msgs []provider.M
 
 	prov2 := &recordingProvider{name: tl1570ProvName}
 	exec2 := agent.New(prov2, tool.NewRegistry(), agent.NewSession("SYS"), agent.Options{}, event.Discard)
-	c2 := New(Options{Runner: exec2, Executor: exec2, SystemPrompt: "SYS", SessionDir: dir, SessionPath: path, Label: "restart", Sink: event.Discard})
+	c2 := New(Options{Runner: exec2, Executor: exec2, SystemPrompt: "SYS", SessionDir: dir, SessionPath: path, Label: "restart", Sink: sink})
 	loaded, err := agent.LoadSession(path)
 	if err != nil {
 		t.Fatalf("LoadSession: %v", err)
@@ -136,17 +142,23 @@ func TestTL1570RestartJudgesByPersistedAnchor(t *testing.T) {
 	}
 }
 
-// 钉②（对照组）: the identical fixture WITHOUT an anchor still walks the old
-// path — estimate ≥95% window → diet. This pins the defect shape the fix
-// removes; if it ever goes green without an anchor, the fixture no longer
-// exercises the misjudgment and must be retightened, not celebrated.
-func TestTL1570AnchorlessEstimateStillDietsTheFixture(t *testing.T) {
+// 钉②（对照组，tl2015 重钉）：同款 fixture 无锚时估算确实超窗——tl1570 时代
+// 它仍自动 Diet（旧缺陷形状的对照钉）；tl2015 验收②推翻该语义：实测缺失时
+// 裁剪是破坏性动作，宁可不裁不可误裁（12-03/12-04 四例 actual=0 误裁实锤，
+// 估算口径高估 ~60%）。现钉：估算超窗 → 零 Diet、零备份、零改写，detail 带
+// diet_blocked_no_trusted_actual（候人工确认）。fixture 仍钉着「无锚估算超
+// 窗」这个形状本身——若它因 fixture 松动而变 healthy，说明场景不再成立，须
+// 收紧 fixture 而非庆祝。
+func TestTL1570AnchorlessEstimateOverflowBlockedNotDieted(t *testing.T) {
 	msgs := tl1570BigTurns(8)
 	c := tl1570RestartedController(t, t.TempDir(), "tl1570-noanchor.jsonl", msgs)
 
 	out := tl1570OpenSelfHeal(c)
-	if !out.Dieted {
-		t.Fatalf("anchorless fixture stopped dieting — the tl1570 control pin is stale: detail=%q", out.Detail)
+	if out.Dieted || len(out.Actions) > 0 || out.BackupDir != "" {
+		t.Fatalf("estimate-only overflow must not auto-diet (tl2015 验收②): dieted=%v actions=%v backup=%q", out.Dieted, out.Actions, out.BackupDir)
+	}
+	if !strings.Contains(out.Detail, "diet_blocked_no_trusted_actual") {
+		t.Fatalf("blocked outcome not reported: detail=%q", out.Detail)
 	}
 }
 
