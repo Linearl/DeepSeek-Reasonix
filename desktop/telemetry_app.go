@@ -331,7 +331,7 @@ func (a *App) deliverBeacons() {
 	}
 	payload := beaconCountersPayload{beaconEnvelope: envelope, Counters: counters}
 	payload.Event = "counters"
-	if err := postBeacon(a.bootContext(), payload); err != nil {
+	if err := postBeacon(a.bootContext(), "counters", payload); err != nil {
 		foldBackBeaconCounters(drained)
 	}
 }
