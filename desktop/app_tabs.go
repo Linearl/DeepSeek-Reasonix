@@ -343,7 +343,7 @@ func (a *App) snapshotAllTabs() {
 
 // shutdown snapshots all tabs, saves the final window geometry, and closes tabs.
 func (a *App) shutdown(context.Context) {
-	if a.remoteWindowTicket != "" {
+	if a.RemoteWindowTicket != "" {
 		// Remote web window child has no local state to stop.
 		return
 	}
@@ -367,7 +367,7 @@ func (a *App) domReady(_ context.Context) {
 	// SA_ONSTACK flags required by Go; this is a no-op outside Linux.
 	webview.RepairWebKitSignalHandlers()
 
-	if a.remoteWindowTicket != "" {
+	if a.RemoteWindowTicket != "" {
 		a.domReadyRemoteWindow()
 		return
 	}
@@ -405,7 +405,7 @@ func (a *App) domReady(_ context.Context) {
 		if goruntime.GOOS == "windows" {
 			// Preserve the established Windows maximise -> show ordering through
 			// the unified presentation plan without appending SW_RESTORE.
-			a.backgroundMaximised.Store(true)
+			a.BackgroundMaximised.Store(true)
 		} else {
 			runtime.WindowMaximise(a.ctx)
 		}
@@ -460,7 +460,7 @@ func (a *App) completeFrontendStartup() {
 // native navigation completed; this bound call additionally proves that React
 // and the Wails bridge are responsive after a renderer reload.
 func (a *App) ReportDesktopWebViewReady() {
-	if a == nil || a.shuttingDown.Load() || a.forceQuit.Load() {
+	if a == nil || a.shuttingDown.Load() || a.ForceQuit.Load() {
 		return
 	}
 	if a.webView2Recovery != nil {
@@ -488,13 +488,13 @@ func (a *App) ReportDesktopWebViewReady() {
 }
 
 func (a *App) commitPendingUpdateHealth() error {
-	if a == nil || strings.TrimSpace(a.healthyUpdateCreatedAt) == "" ||
-		strings.TrimSpace(a.healthyUpdateTransactionID) == "" {
+	if a == nil || strings.TrimSpace(a.HealthyUpdateCreatedAt) == "" ||
+		strings.TrimSpace(a.HealthyUpdateTransactionID) == "" {
 		return nil
 	}
 	return markPendingUpdateHealthyAfterReady(
 		version,
-		a.healthyUpdateCreatedAt,
-		a.healthyUpdateTransactionID,
+		a.HealthyUpdateCreatedAt,
+		a.HealthyUpdateTransactionID,
 	)
 }

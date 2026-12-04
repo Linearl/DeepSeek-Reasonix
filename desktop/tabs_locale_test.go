@@ -109,7 +109,7 @@ func TestForkTopicTitleUsesDesktopLocale(t *testing.T) {
 	if got := app.forkTopicTitle(defaultTopicTitle); got != "分叉會話" {
 		t.Fatalf("Traditional Chinese fork title = %q", got)
 	}
-	app.desktopLocale.Store(desktopLocaleUnknown)
+	app.DesktopLocale.Store(desktopLocaleUnknown)
 	if got := app.forkTopicTitle(""); got != "分叉会话" {
 		t.Fatalf("legacy fallback fork title = %q", got)
 	}

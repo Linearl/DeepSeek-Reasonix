@@ -17,13 +17,13 @@ func (a *App) sessionStorageBootMode(current string) string {
 	if a == nil {
 		return current
 	}
-	a.sessionStorageModeMu.Lock()
-	defer a.sessionStorageModeMu.Unlock()
-	if !a.sessionStorageBootSet {
-		a.sessionStorageBootValue = current
-		a.sessionStorageBootSet = true
+	a.SessionStorageModeMu.Lock()
+	defer a.SessionStorageModeMu.Unlock()
+	if !a.SessionStorageBootSet {
+		a.SessionStorageBootValue = current
+		a.SessionStorageBootSet = true
 	}
-	return a.sessionStorageBootValue
+	return a.SessionStorageBootValue
 }
 
 // setSessionStorageMode validates and persists a mode change, then records it in

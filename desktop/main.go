@@ -224,10 +224,10 @@ func main() {
 			println("Error: remote window ticket requires valid host and owner identities")
 			return
 		}
-		app.remoteWindowTicket = launch.RemoteWindowTicket
-		app.remoteWindowHostKey = launch.RemoteWindowHostKey
-		app.remoteWindowOwnerID = launch.RemoteWindowOwnerID
-		app.remoteWindowParentPID = launch.RemoteWindowParentPID
+		app.RemoteWindowTicket = launch.RemoteWindowTicket
+		app.RemoteWindowHostKey = launch.RemoteWindowHostKey
+		app.RemoteWindowOwnerID = launch.RemoteWindowOwnerID
+		app.RemoteWindowParentPID = launch.RemoteWindowParentPID
 		singleInstance = remoteWindowSingleInstanceLock(app)
 		appMenu = nil
 		dragAndDrop = &options.DragAndDrop{DisableWebViewDrop: true}

@@ -6355,8 +6355,8 @@ func (a *App) saveTabsCollectLocked() (string, []desktopTabEntry, string, uint64
 			entries = append(entries, persistedDesktopTabEntry(tab))
 		}
 	}
-	a.tabsSaveVersion++
-	return dir, entries, persistedActiveTabID(entries, a.activeTabID), a.tabsSaveVersion
+	a.TabsSaveVersion++
+	return dir, entries, persistedActiveTabID(entries, a.activeTabID), a.TabsSaveVersion
 }
 
 // failedStartupTabLocked reports whether a tab has NOT reached a usable runtime
@@ -6386,9 +6386,9 @@ func (a *App) failedStartupTabLocked(tab *WorkspaceTab) bool {
 // writes must be serialized because every save uses the same destination and
 // fixed .tmp path.
 func (a *App) saveTabsWrite(dir string, entries []desktopTabEntry, activeID string, version uint64) {
-	a.tabsSaveMu.Lock()
-	defer a.tabsSaveMu.Unlock()
-	if version < a.tabsLastWrittenVersion {
+	a.TabsSaveMu.Lock()
+	defer a.TabsSaveMu.Unlock()
+	if version < a.TabsLastWrittenVersion {
 		return
 	}
 
@@ -6412,7 +6412,7 @@ func (a *App) saveTabsWrite(dir string, entries []desktopTabEntry, activeID stri
 	if err := fileutil.AtomicWriteFile(path, b, 0o644); err != nil {
 		return
 	}
-	a.tabsLastWrittenVersion = version
+	a.TabsLastWrittenVersion = version
 }
 
 func (a *App) orderedTabIDsLocked() []string {
@@ -7173,16 +7173,16 @@ func (a *App) setDesktopLocale(locale string) {
 	normalized := strings.ToLower(strings.TrimSpace(locale))
 	switch {
 	case strings.HasPrefix(normalized, "zh-tw"), strings.HasPrefix(normalized, "zh-hant"):
-		a.desktopLocale.Store(desktopLocaleZhTW)
+		a.DesktopLocale.Store(desktopLocaleZhTW)
 	case strings.HasPrefix(normalized, "zh"):
-		a.desktopLocale.Store(desktopLocaleZh)
+		a.DesktopLocale.Store(desktopLocaleZh)
 	default:
-		a.desktopLocale.Store(desktopLocaleEn)
+		a.DesktopLocale.Store(desktopLocaleEn)
 	}
 }
 
 func (a *App) localizedDefaultTopicTitle() string {
-	switch a.desktopLocale.Load() {
+	switch a.DesktopLocale.Load() {
 	case desktopLocaleZh:
 		return defaultTopicTitle
 	case desktopLocaleZhTW:
@@ -7426,7 +7426,7 @@ func topicTitleRoot(scope, workspaceRoot string) string {
 func (a *App) forkTopicTitle(title string) string {
 	base := strings.TrimSpace(title)
 	if base == "" || isDefaultTopicTitle(base) || base == "Global" {
-		switch a.desktopLocale.Load() {
+		switch a.DesktopLocale.Load() {
 		case desktopLocaleEn:
 			return "Forked session"
 		case desktopLocaleZhTW:
@@ -7438,7 +7438,7 @@ func (a *App) forkTopicTitle(title string) string {
 	if strings.HasSuffix(base, " · 分叉") || strings.HasSuffix(base, " · fork") {
 		return base
 	}
-	if a.desktopLocale.Load() == desktopLocaleEn {
+	if a.DesktopLocale.Load() == desktopLocaleEn {
 		return base + " · fork"
 	}
 	return base + " · 分叉"

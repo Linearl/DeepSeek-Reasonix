@@ -96,7 +96,7 @@ func (a *App) showMainWindowFrom(source string) {
 		if a.desktopShell.coordinator != nil {
 			a.desktopShell.coordinator.Present(source)
 		} else {
-			applyDesktopPresentPlan(a.ctx, desktopPresentPlanFor("", a.backgroundMaximised.Swap(false)))
+			applyDesktopPresentPlan(a.ctx, desktopPresentPlanFor("", a.BackgroundMaximised.Swap(false)))
 		}
 		a.kickDeferredRebuildRetry()
 		return
@@ -117,7 +117,7 @@ func (a *App) showMainWindowFrom(source string) {
 	if a.desktopShell.coordinator != nil {
 		a.desktopShell.coordinator.Present(source)
 	} else {
-		applyDesktopPresentPlan(a.ctx, desktopPresentPlanFor("", a.backgroundMaximised.Swap(false)))
+		applyDesktopPresentPlan(a.ctx, desktopPresentPlanFor("", a.BackgroundMaximised.Swap(false)))
 	}
 	procutil.GoSafe("windowRestoreMonitor", func() {
 		restored := waitForWindowRestoreConfirmation()

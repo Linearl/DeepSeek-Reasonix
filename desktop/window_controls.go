@@ -36,6 +36,6 @@ func (a *App) CloseMainWindow() {
 	if a.beforeClose(a.ctx) {
 		return
 	}
-	a.forceQuit.Store(true)
+	a.ForceQuit.Store(true)
 	runtime.Quit(a.ctx)
 }

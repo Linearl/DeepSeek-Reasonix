@@ -196,7 +196,7 @@ func (c *linuxWebKitRecoveryCoordinator) requestCompatibilityRestart(source stri
 		return
 	}
 	c.mu.Lock()
-	if c.stopped || c.restartRequested || c.app.shuttingDown.Load() || c.app.forceQuit.Load() {
+	if c.stopped || c.restartRequested || c.app.shuttingDown.Load() || c.app.ForceQuit.Load() {
 		c.mu.Unlock()
 		return
 	}
@@ -226,7 +226,7 @@ func (c *linuxWebKitRecoveryCoordinator) requestCompatibilityRestart(source stri
 			linuxDisableCompositingEnv:     "1",
 		})
 		if err == nil {
-			c.app.forceQuit.Store(true)
+			c.app.ForceQuit.Store(true)
 			wailsruntime.Quit(c.app.ctx)
 			return
 		}
@@ -261,7 +261,7 @@ func (c *linuxWebKitRecoveryCoordinator) showCompatibilityFailure() {
 		CancelButton:  "Keep waiting / 继续等待",
 	})
 	if err == nil && result == "Exit / 退出" {
-		c.app.forceQuit.Store(true)
+		c.app.ForceQuit.Store(true)
 		wailsruntime.Quit(c.app.ctx)
 	}
 }
@@ -372,7 +372,7 @@ func (c *linuxWebKitRecoveryCoordinator) stop() {
 }
 
 func (c *linuxWebKitRecoveryCoordinator) canRun() bool {
-	if c == nil || c.app == nil || c.app.shuttingDown.Load() || c.app.forceQuit.Load() {
+	if c == nil || c.app == nil || c.app.shuttingDown.Load() || c.app.ForceQuit.Load() {
 		return false
 	}
 	c.mu.Lock()

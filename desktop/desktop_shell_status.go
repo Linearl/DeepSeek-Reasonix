@@ -15,7 +15,7 @@ func (a *App) GetDesktopShellStatus() DesktopShellStatusView {
 	a.mu.RLock()
 	state := a.desktopShell.trayState
 	reason := a.desktopShell.trayReason
-	ready := a.trayReady
+	ready := a.TrayReady
 	a.mu.RUnlock()
 	if state == "" {
 		state = "probing"
@@ -41,10 +41,10 @@ func (a *App) setTrayHealth(t *desktopTray, state, reason string) {
 		a.mu.Unlock()
 		return
 	}
-	changed := a.desktopShell.trayState != state || a.desktopShell.trayReason != reason || a.trayReady != ready
+	changed := a.desktopShell.trayState != state || a.desktopShell.trayReason != reason || a.TrayReady != ready
 	a.desktopShell.trayState = state
 	a.desktopShell.trayReason = reason
-	a.trayReady = ready
+	a.TrayReady = ready
 	ctx := a.ctx
 	a.mu.Unlock()
 
@@ -57,7 +57,7 @@ func (a *App) setTrayHealth(t *desktopTray, state, reason string) {
 			bucket = "ready"
 		}
 		a.recordDiagnosticMetric("desktop_tray", metricBucket(bucket))
-		if a.desktopShell.coordinator != nil && !a.shuttingDown.Load() && !a.forceQuit.Load() {
+		if a.desktopShell.coordinator != nil && !a.shuttingDown.Load() && !a.ForceQuit.Load() {
 			a.desktopShell.coordinator.trayStateChanged(ready)
 		}
 		a.runtimeEvents.Emit(ctx, desktopShellEvent, a.GetDesktopShellStatus())

@@ -90,13 +90,13 @@ func NewApp() *App {
 			"detail": detail,
 		})
 	})
-	a.remoteWindowOwnerID = newRemoteWindowOwnerID()
+	a.RemoteWindowOwnerID = newRemoteWindowOwnerID()
 	a.desktopShell.trayState = "probing"
 	a.webView2Recovery = newWebView2RecoveryCoordinator(a)
 	a.desktopShell.linuxRecovery = newLinuxWebKitRecoveryCoordinator(a)
 	a.desktopShell.coordinator = newDesktopShellCoordinator(a)
 	a.servePool = nil
-	a.gatewayAddr = ""
+	a.GatewayAddr = ""
 	a.gatewaySrv = nil
 	a.workspaceHub = newWorkspaceChangeHub(a)
 	a.terminals = newTerminalManager(a)
@@ -157,7 +157,7 @@ func (a *App) startup(ctx context.Context) {
 	a.webView2Recovery.startGuidance(ctx)
 	a.desktopShell.coordinator.start(ctx)
 	a.lifecycle.tracker.markAsync("ready")
-	if a.remoteWindowTicket != "" {
+	if a.RemoteWindowTicket != "" {
 		// Remote web window child: no local tabs, tray, heartbeat, providers,
 		// or remote manager. domReady consumes the ticket and navigates; the
 		// owner watcher closes the window if the primary Desktop disappears.
@@ -434,13 +434,13 @@ func (a *App) startupKickTabRestore() {
 }
 
 func (a *App) beforeClose(ctx context.Context) bool {
-	if a.remoteWindowTicket != "" {
+	if a.RemoteWindowTicket != "" {
 		// A remote web window closes immediately — nothing to snapshot, lease,
 		// or hide. Closing it must not stop the remote Serve or the main
 		// process's SSH connection.
 		return false
 	}
-	if a.forceQuit.Swap(false) || sysquit.ConsumeSystemQuitRequested() {
+	if a.ForceQuit.Swap(false) || sysquit.ConsumeSystemQuitRequested() {
 		return false
 	}
 	cfg, _, err := a.loadDesktopUserConfigForView()
@@ -454,7 +454,7 @@ func (a *App) beforeClose(ctx context.Context) bool {
 		// Never query native maximise state here: during close the Win32 DPI
 		// path can report 0 and panic inside Wails ScaleToDefaultDPI. Use the
 		// last frontend-reported geometry instead.
-		a.backgroundMaximised.Store(window.LastKnownMaximised())
+		a.BackgroundMaximised.Store(window.LastKnownMaximised())
 		window.SaveWindowStateSync()
 		a.snapshotAllTabs()
 		if a.desktopShell.coordinator != nil {
@@ -509,7 +509,7 @@ func (a *App) waitForTrayReady(timeout time.Duration) bool {
 func (a *App) isTrayReady() bool {
 	a.mu.RLock()
 	defer a.mu.RUnlock()
-	return a.trayReady
+	return a.TrayReady
 }
 
 func (a *App) trayReadySignal() <-chan struct{} {
@@ -568,7 +568,7 @@ func (a *App) quitApp() {
 	if a.ctx == nil {
 		return
 	}
-	a.forceQuit.Store(true)
+	a.ForceQuit.Store(true)
 	runtime.Quit(a.ctx)
 }
 

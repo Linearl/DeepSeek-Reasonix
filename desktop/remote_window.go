@@ -291,7 +291,7 @@ func remoteWindowInstanceID(hostKey, ownerID string) string {
 // ticket is consumed exactly once, by the window that owns the host.
 func remoteWindowSingleInstanceLock(app *App) *options.SingleInstanceLock {
 	return &options.SingleInstanceLock{
-		UniqueId: remoteWindowInstanceID(app.remoteWindowHostKey, app.remoteWindowOwnerID),
+		UniqueId: remoteWindowInstanceID(app.RemoteWindowHostKey, app.RemoteWindowOwnerID),
 		OnSecondInstanceLaunch: func(data options.SecondInstanceData) {
 			app.secondInstanceRemoteWindow(data)
 		},
@@ -436,7 +436,7 @@ func (a *App) spawnRemoteWindow(hostKey string, launch remoteWindowLaunch) error
 		_ = os.Remove(path)
 		return fmt.Errorf("locate Reasonix executable: %w", err)
 	}
-	if !isRemoteWindowOwnerID(a.remoteWindowOwnerID) {
+	if !isRemoteWindowOwnerID(a.RemoteWindowOwnerID) {
 		_ = os.Remove(path)
 		return fmt.Errorf("remote window owner identity is unavailable")
 	}
@@ -444,7 +444,7 @@ func (a *App) spawnRemoteWindow(hostKey string, launch remoteWindowLaunch) error
 		executable,
 		remoteWindowTicketArgPrefix+ticket,
 		remoteWindowHostArgPrefix+hostKey,
-		remoteWindowOwnerArgPrefix+a.remoteWindowOwnerID,
+		remoteWindowOwnerArgPrefix+a.RemoteWindowOwnerID,
 		remoteWindowParentArgPrefix+strconv.Itoa(os.Getpid()),
 	)
 	if err := cmd.Start(); err != nil {
@@ -468,7 +468,7 @@ func (a *App) spawnRemoteWindow(hostKey string, launch remoteWindowLaunch) error
 // single-instance lock, so a restarted Desktop creates a fresh owned child
 // instead of handing a ticket to an unregistered survivor from the old process.
 func (a *App) watchRemoteWindowOwner(ctx context.Context) {
-	pid := a.remoteWindowParentPID
+	pid := a.RemoteWindowParentPID
 	if pid <= 0 {
 		return
 	}
@@ -541,7 +541,7 @@ func (a *App) closeAllRemoteWindows() {
 func (a *App) remoteWindowAssetMiddleware() func(http.Handler) http.Handler {
 	return func(next http.Handler) http.Handler {
 		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-			if a.remoteWindowTicket == "" || (r.URL.Path != "/" && r.URL.Path != "/index.html") {
+			if a.RemoteWindowTicket == "" || (r.URL.Path != "/" && r.URL.Path != "/index.html") {
 				next.ServeHTTP(w, r)
 				return
 			}
@@ -558,15 +558,15 @@ func (a *App) remoteWindowAssetMiddleware() func(http.Handler) http.Handler {
 // the remote Serve page loaded by that shell; the second callback must not try
 // to consume the already-deleted one-shot ticket and close a healthy window.
 func (a *App) consumeInitialRemoteWindowLaunch() (*remoteWindowLaunch, bool, error) {
-	a.remoteWindowMu.Lock()
-	if a.remoteWindowTicketConsumed {
-		a.remoteWindowMu.Unlock()
+	a.RemoteWindowMu.Lock()
+	if a.RemoteWindowTicketConsumed {
+		a.RemoteWindowMu.Unlock()
 		return nil, false, nil
 	}
-	a.remoteWindowTicketConsumed = true
-	a.remoteWindowMu.Unlock()
+	a.RemoteWindowTicketConsumed = true
+	a.RemoteWindowMu.Unlock()
 
-	launch, err := consumeRemoteWindowLaunch(a.remoteWindowTicket)
+	launch, err := consumeRemoteWindowLaunch(a.RemoteWindowTicket)
 	return launch, true, err
 }
 
@@ -585,16 +585,16 @@ func (a *App) domReadyRemoteWindow() {
 		runtime.Quit(a.ctx)
 		return
 	}
-	if launch.HostKey != a.remoteWindowHostKey {
+	if launch.HostKey != a.RemoteWindowHostKey {
 		slog.Warn("remote window: ticket host does not match window identity")
 		runtime.Quit(a.ctx)
 		return
 	}
-	a.remoteWindowMu.Lock()
+	a.RemoteWindowMu.Lock()
 	if a.remoteWindow == nil {
 		a.applyRemoteWindowLaunchLocked(launch, true)
 	}
-	a.remoteWindowMu.Unlock()
+	a.RemoteWindowMu.Unlock()
 	runtime.WindowCenter(a.ctx)
 	runtime.WindowShow(a.ctx)
 }
@@ -624,18 +624,18 @@ func (a *App) secondInstanceRemoteWindow(data options.SecondInstanceData) {
 		slog.Warn("remote window: reject handoff ticket", "err", err)
 		return
 	}
-	a.remoteWindowMu.Lock()
-	if launch.HostKey != a.remoteWindowHostKey {
-		a.remoteWindowMu.Unlock()
+	a.RemoteWindowMu.Lock()
+	if launch.HostKey != a.RemoteWindowHostKey {
+		a.RemoteWindowMu.Unlock()
 		slog.Warn("remote window: handoff host does not match window identity")
 		return
 	}
 	a.applyRemoteWindowLaunchLocked(launch, false)
-	a.remoteWindowMu.Unlock()
+	a.RemoteWindowMu.Unlock()
 }
 
 // applyRemoteWindowLaunchLocked sets the title, navigates the shell to the new
-// URL, and restores + focuses the window. The caller holds a.remoteWindowMu so
+// URL, and restores + focuses the window. The caller holds a.RemoteWindowMu so
 // a handoff arriving before domReady cannot be overridden by the initial
 // ticket, and vice versa.
 func (a *App) applyRemoteWindowLaunchLocked(launch *remoteWindowLaunch, initial bool) {

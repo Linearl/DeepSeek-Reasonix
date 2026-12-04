@@ -56,7 +56,7 @@ func newDesktopShellCoordinator(app *App) *desktopShellCoordinator {
 }
 
 func (c *desktopShellCoordinator) start(ctx context.Context) {
-	if c == nil || c.app == nil || c.app.remoteWindowTicket != "" {
+	if c == nil || c.app == nil || c.app.RemoteWindowTicket != "" {
 		return
 	}
 	c.mu.Lock()
@@ -187,7 +187,7 @@ func (c *desktopShellCoordinator) Present(source string) {
 		return
 	}
 	c.mu.Lock()
-	wasMaximised := c.app.backgroundMaximised.Swap(false)
+	wasMaximised := c.app.BackgroundMaximised.Swap(false)
 	applyDesktopPresentPlan(c.app.ctx, desktopPresentPlanFor(goruntime.GOOS, wasMaximised))
 	c.backgroundHidden = false
 	c.presented = true

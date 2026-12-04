@@ -41,7 +41,7 @@ func installWebView2ProcessObserver(app *App) {
 		if app.webView2Recovery != nil {
 			app.webView2Recovery.nativeFailure(event)
 		}
-		if !app.diagnosticsTelemetry {
+		if !app.DiagnosticsTelemetry {
 			return
 		}
 		report, outcome := webView2NativeFailureReport(event, webview.WebView2RuntimeVersion(), windowsWebview2GPUDisabled())

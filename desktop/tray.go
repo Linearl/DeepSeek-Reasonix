@@ -35,7 +35,7 @@ func (t *desktopTray) markReady() {
 }
 
 func (a *App) startTray() bool {
-	if a == nil || a.shuttingDown.Load() || a.forceQuit.Load() {
+	if a == nil || a.shuttingDown.Load() || a.ForceQuit.Load() {
 		return false
 	}
 	if !tray.TraySupported() {
@@ -55,7 +55,7 @@ func (a *App) startTray() bool {
 	a.tray = t
 	a.desktopShell.trayState = "probing"
 	a.desktopShell.trayReason = ""
-	a.trayReady = false
+	a.TrayReady = false
 	a.mu.Unlock()
 
 	end := tray.StartDesktopTray(func() {
@@ -104,7 +104,7 @@ func (a *App) startTray() bool {
 	a.mu.Lock()
 	t.end = end
 	a.mu.Unlock()
-	if a.shuttingDown.Load() || a.forceQuit.Load() {
+	if a.shuttingDown.Load() || a.ForceQuit.Load() {
 		t.once.Do(end)
 		return false
 	}

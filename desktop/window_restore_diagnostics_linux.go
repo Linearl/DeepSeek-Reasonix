@@ -171,7 +171,7 @@ func showWindowRestoreFailure(app *App) {
 		// A Wayland compositor may reject presentation without an activation token.
 		// If neither the main window nor its warning became usable, exit cleanly
 		// instead of leaving an unreachable background process.
-		app.forceQuit.Store(true)
+		app.ForceQuit.Store(true)
 		C.reasonix_quit_unreachable_window()
 	}, app.panicSink)
 	_, _ = runtime.MessageDialog(app.ctx, runtime.MessageDialogOptions{
