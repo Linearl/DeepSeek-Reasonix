@@ -4,6 +4,7 @@ import (
 	"context"
 	"log/slog"
 	"net/http"
+	"reasonix/desktop/internal/desktop/appruntime"
 	"reasonix/desktop/internal/desktop/appstate"
 	"reasonix/desktop/internal/desktop/boot"
 	"reasonix/desktop/internal/desktop/botapp"
@@ -32,7 +33,9 @@ import (
 // agent's typed event stream. One channel carries every event kind; the payload's
 // `kind` field discriminates — the desktop analogue of the serve transport's SSE
 // `data:` frames.
-const eventChannel = "agent:event"
+// eventChannel truth moved to internal/desktop/appruntime (tl2010c 拍板③);
+// main keeps the alias for its call sites.
+const eventChannel = appruntime.EventChannel
 
 type desktopShellRuntimeState struct {
 	coordinator   *desktopShellCoordinator
@@ -113,10 +116,7 @@ func NewApp() *App {
 }
 
 func (a *App) bootContext() context.Context {
-	if a.ctx != nil {
-		return a.ctx
-	}
-	return context.Background()
+	return appruntime.BootContext(a.ctx)
 }
 
 // logRuntimeBuildEnd pairs with the "runtime build begin" lines (task 334).
