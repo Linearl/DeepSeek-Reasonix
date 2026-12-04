@@ -98,9 +98,13 @@ export function ModelSwitcher({
   }, [loadModels, open]);
 
   const keyword = query.trim().toLowerCase();
+  // tl1990: search must also match the CONNECTION display name tier
+  // (providerLabel, e.g. "GLM CP1", "MiMo TP") — the group headers below show
+  // exactly that tier, so searching by the visible connection name used to
+  // report no matches even though the models were on screen.
   const filtered = useMemo(
     () => keyword
-      ? models.filter((m) => m.model.toLowerCase().includes(keyword) || m.provider.toLowerCase().includes(keyword) || (m.displayName ?? "").toLowerCase().includes(keyword))
+      ? models.filter((m) => m.model.toLowerCase().includes(keyword) || m.provider.toLowerCase().includes(keyword) || (m.displayName ?? "").toLowerCase().includes(keyword) || (m.providerLabel ?? "").toLowerCase().includes(keyword))
       : models,
     [models, keyword],
   );
