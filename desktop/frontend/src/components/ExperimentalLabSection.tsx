@@ -3193,13 +3193,12 @@ const [selected, setSelected] = useState<ExperimentFeatureId>("autopilot");
                     })}
                   />
                 </SettingsField>
-                {/* tl1957（组卡,规格 §四）：实验室 ranges 三处散行并一张
-                    「局部压缩（ranges）」卡（1124 聚合子卡 .set-coldcache-card
-                    先例）——5 控件：总开关 / 工具开关（依赖态：总开关关则
-                    置灰）/ 滑动窗口（随行窗口上限家族旋钮）/ 阈值输入 / veto
-                    开关（两态 hint）；卡头标注 billion-context 参考+三点不同。
-                    各行各读各键各写各 setter，配置键零变化；tl1787 两行的键、
-                    setter、档位徽章原样迁入卡内。 */}
+                {/* tl1957（组卡,规格 §四）+ tl1992（三改拍板：组卡 5→2 控件）：
+                    「局部压缩（ranges）」卡现剩两控件——总开关 / 拒绝冷却轮数
+                    输入（旧 veto 开关退役=模型始终有选择权·合并式征询常开，
+                    旧工具开关移除=配置键与注册代码保留、toml 可开不回 UI；
+                    滑动窗口键保留。阈值行按任务书 E10 保留）；卡头标注
+                    billion-context 参考。各行各读各键各写各 setter。 */}
                 <div className="set-ranges-card">
                   <div className="set-ranges-card__head">
                     <div className="set-ranges-card__title">{t("settings.rangesFoldGroup")}</div>
@@ -3219,45 +3218,17 @@ const [selected, setSelected] = useState<ExperimentFeatureId>("autopilot");
                       ))}
                     </SettingsOptions>
                   </SettingsField>
-                  <SettingsField testId="lab-toggle-modelRangesCompact" label={labLabel("modelRangesCompact", t("settings.modelRangesCompact"))} hint={t("settings.modelRangesCompactHint")} icon={<Sparkles size={18} />}>
-                    <SettingsOptions layout="field" className="set-seg">
-                      {[false, true].map((on) => (
-                        <button
-                          key={String(on)}
-                          className={`set-seg__btn${Boolean(s.experimentalModelRangesCompact) === on ? " set-seg__btn--on" : ""}`}
-                          disabled={busy || !Boolean(s.experimentalRangesCompact)}
-                          onClick={() => void apply(() => app.SetExperimentalModelRangesCompact(on))}
-                        >
-                          {t(on ? "settings.modelRangesCompact.on" : "settings.modelRangesCompact.off")}
-                        </button>
-                      ))}
-                    </SettingsOptions>
-                  </SettingsField>
-                  <SettingsField label={t("settings.rangesCompact.windowMinutes")} hint={t("settings.rangesCompact.windowMinutesHint")} icon={<Sparkles size={18} />}>
+                  <SettingsField label={t("settings.rangesVetoCooldown")} hint={t("settings.rangesVetoCooldownHint")} icon={<Sparkles size={18} />}>
                     <input
                       type="number"
                       min={0}
-                      max={1440}
-                      defaultValue={s.modelRangesFoldWindowMinutes ?? 0}
+                      max={20}
+                      defaultValue={s.rangesVetoCooldownTurns ?? 0}
                       disabled={busy || !Boolean(s.experimentalRangesCompact)}
                       onBlur={(e) => {
-                        const v = Math.max(0, Math.min(1440, Math.floor(Number(e.target.value) || 0)));
+                        const v = Math.max(0, Math.min(20, Math.floor(Number(e.target.value) || 0)));
                         e.target.value = String(v);
-                        void apply(() => app.SetModelRangesFoldWindowMinutes(v));
-                      }}
-                    />
-                  </SettingsField>
-                  <SettingsField label={t("settings.modelRangesCompact.windowMax")} hint={t("settings.modelRangesCompact.windowMaxHint")} icon={<Sparkles size={18} />}>
-                    <input
-                      type="number"
-                      min={0}
-                      max={50}
-                      defaultValue={s.modelRangesFoldWindowMax ?? 0}
-                      disabled={busy || !Boolean(s.experimentalModelRangesCompact)}
-                      onBlur={(e) => {
-                        const v = Math.max(0, Math.min(50, Math.floor(Number(e.target.value) || 0)));
-                        e.target.value = String(v);
-                        void apply(() => app.SetModelRangesFoldWindowMax(v));
+                        void apply(() => app.SetRangesVetoCooldownTurns(v));
                       }}
                     />
                   </SettingsField>
@@ -3275,20 +3246,6 @@ const [selected, setSelected] = useState<ExperimentFeatureId>("autopilot");
                         void apply(() => app.SetRangesFoldThresholdTokens(v));
                       }}
                     />
-                  </SettingsField>
-                  <SettingsField label={t("settings.rangesFoldVeto")} hint={t(Boolean(s.rangesFoldReminderVeto) ? "settings.rangesFoldVetoHintOn" : "settings.rangesFoldVetoHint")} icon={<Sparkles size={18} />}>
-                    <SettingsOptions layout="field" className="set-seg">
-                      {[false, true].map((on) => (
-                        <button
-                          key={String(on)}
-                          className={`set-seg__btn${Boolean(s.rangesFoldReminderVeto) === on ? " set-seg__btn--on" : ""}`}
-                          disabled={busy || !Boolean(s.experimentalRangesCompact)}
-                          onClick={() => void apply(() => app.SetRangesFoldReminderVeto(on))}
-                        >
-                          {t(on ? "settings.rangesFoldVeto.on" : "settings.rangesFoldVeto.off")}
-                        </button>
-                      ))}
-                    </SettingsOptions>
                   </SettingsField>
                 </div>
                 {/* tl1487 一组④（卡片化合并）：冷缓存压缩主开关 + 触发上下文

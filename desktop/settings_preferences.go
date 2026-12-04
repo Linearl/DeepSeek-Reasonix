@@ -667,12 +667,10 @@ func (a *App) SetRangesFoldThresholdTokens(tokens int) error {
 	return a.applyConfigOnly(func(c *config.Config) error { return c.SetRangesFoldThresholdTokens(tokens) })
 }
 
-// SetRangesFoldReminderVeto toggles the tl1957 veto channel (default off;
-// off = the host folds directly with a statement-style tail note, on =
-// consult-style reminder the model may decline, with a context-length
-// cooldown after a refusal).
-func (a *App) SetRangesFoldReminderVeto(enabled bool) error {
-	return a.applyConfigOnly(func(c *config.Config) error { return c.SetRangesFoldReminderVeto(enabled) })
+// SetRangesVetoCooldownTurns stores the tl1992 refusal cooldown turns for the
+// merged ranges consult (0 = built-in default 3, otherwise clamped into [1, 20]).
+func (a *App) SetRangesVetoCooldownTurns(turns int) error {
+	return a.applyConfigOnly(func(c *config.Config) error { return c.SetRangesVetoCooldownTurns(turns) })
 }
 
 // SetExperimentalColdCacheCompact toggles the task-297 cold-cache pass

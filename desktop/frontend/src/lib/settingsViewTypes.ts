@@ -138,10 +138,11 @@ export interface SettingsView {
   experimentalModelRangesCompact?: boolean;
   modelRangesFoldWindowMinutes?: number;
   modelRangesFoldWindowMax?: number;
-  // tl1957: ranges 组卡 5 控件读数补齐——折叠阈值（0=内置默认 50K，存储
-  // 值钳 [20K,100K]）与 veto 提醒拒绝权开关（默认关）。
+  // tl1957/tl1992: ranges 组卡两控件读数——折叠阈值（0=内置默认 50K，存储
+  // 值钳 [20K,100K]）与拒绝冷却轮数（0=内置默认 3，钳 [1,20]）。tl1992:
+  // rangesFoldReminderVeto 退役（模型始终有选择权）。
   rangesFoldThresholdTokens?: number;
-  rangesFoldReminderVeto?: boolean;
+  rangesVetoCooldownTurns?: number;
   // tl1787 续作: pre-repair 分叉后台元信息拼接开关读数（默认关）。
   experimentalPrepairAutosplice?: boolean;
   // Task 262: gates the whole quick-commands surface (ships off).

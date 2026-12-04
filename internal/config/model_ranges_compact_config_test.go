@@ -1,6 +1,7 @@
 package config
 
 import (
+	"os"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -141,5 +142,73 @@ func TestModelRangesCompactLiveReads(t *testing.T) {
 	}
 	if ModelRangesCompactLive() {
 		t.Fatal("switch back off: live read must be false again")
+	}
+}
+
+// tl1992 (E10): ranges_fold_reminder_veto retired — legacy TOML with the key
+// loads without error (silently ignored) and saving drops the retired line.
+func TestRangesVetoConfigRetired_TL1992(t *testing.T) {
+	home := t.TempDir()
+	t.Setenv("REASONIX_HOME", home)
+	cfgPath := filepath.Join(home, "config.toml")
+	legacy := "[agent]\nexperimental_ranges_compact = true\nranges_fold_reminder_veto = true\n"
+	if err := os.WriteFile(cfgPath, []byte(legacy), 0o600); err != nil {
+		t.Fatalf("write legacy toml: %v", err)
+	}
+	cfg, err := Load()
+	if err != nil {
+		t.Fatalf("Load legacy toml with retired ranges_fold_reminder_veto must succeed: %v", err)
+	}
+	if !cfg.Agent.ExperimentalRangesCompact {
+		t.Fatalf("experimental_ranges_compact should still load as true")
+	}
+	if err := cfg.SaveTo(cfgPath); err != nil {
+		t.Fatalf("SaveTo: %v", err)
+	}
+	saved, err := os.ReadFile(cfgPath)
+	if err != nil {
+		t.Fatalf("read saved toml: %v", err)
+	}
+	if strings.Contains(string(saved), "ranges_fold_reminder_veto") {
+		t.Fatalf("retired key ranges_fold_reminder_veto must be dropped on save:\n%s", string(saved))
+	}
+	if !strings.Contains(string(saved), "ranges_veto_cooldown_turns = 0") {
+		t.Fatalf("new key ranges_veto_cooldown_turns must render on save:\n%s", string(saved))
+	}
+}
+
+// tl1992 (E10): ranges_veto_cooldown_turns defaults to 3, clamps into [1, 20],
+// and round-trips through live reads.
+func TestRangesVetoCooldownTurns_TL1992(t *testing.T) {
+	home := t.TempDir()
+	t.Setenv("REASONIX_HOME", home)
+	cfgPath := filepath.Join(home, "config.toml")
+	cfg := Default()
+	if err := cfg.SaveTo(cfgPath); err != nil {
+		t.Fatalf("SaveTo default: %v", err)
+	}
+	if got := RangesVetoCooldownTurnsLive(); got != RangesVetoCooldownDefaultTurns {
+		t.Fatalf("default RangesVetoCooldownTurnsLive() = %d, want %d", got, RangesVetoCooldownDefaultTurns)
+	}
+	if err := cfg.SetRangesVetoCooldownTurns(0); err != nil {
+		t.Fatal(err)
+	}
+	if cfg.Agent.RangesVetoCooldownTurns != 0 {
+		t.Fatalf("0 should store 0 (meaning default), got %d", cfg.Agent.RangesVetoCooldownTurns)
+	}
+	if err := cfg.SetRangesVetoCooldownTurns(99); err != nil {
+		t.Fatal(err)
+	}
+	if cfg.Agent.RangesVetoCooldownTurns != RangesVetoCooldownMaxTurns {
+		t.Fatalf("99 should clamp to %d, got %d", RangesVetoCooldownMaxTurns, cfg.Agent.RangesVetoCooldownTurns)
+	}
+	if err := cfg.SetRangesVetoCooldownTurns(5); err != nil {
+		t.Fatal(err)
+	}
+	if err := cfg.SaveTo(cfgPath); err != nil {
+		t.Fatalf("SaveTo: %v", err)
+	}
+	if got := RangesVetoCooldownTurnsLive(); got != 5 {
+		t.Fatalf("RangesVetoCooldownTurnsLive() = %d, want 5", got)
 	}
 }

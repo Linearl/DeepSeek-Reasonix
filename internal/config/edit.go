@@ -2039,18 +2039,32 @@ func RangesCompactLive() bool {
 	return cfg.Agent.ExperimentalRangesCompact
 }
 
-// RangesFoldReminderVetoLive is the package-level read for the tl1957 veto
-// switch (ranges_fold_reminder_veto), same read-only live semantics as
-// RangesCompactLive. Consultation/reminder evaluation rides the same
-// below-trigger lane as the fold threshold, so the per-call read cadence is
-// identical to the WIP threshold read (the lane is experimental and armed
-// gated).
-func RangesFoldReminderVetoLive() bool {
-	cfg, err := LoadUserConfigReadOnly()
-	if err != nil || cfg == nil {
-		return false
+// Ranges veto cooldown defaults (tl1992 E10/E11).
+const (
+	// RangesVetoCooldownDefaultTurns is the default cooldown in turns after a
+	// model KEEP refusal (0/negative config reads fall back to 3).
+	RangesVetoCooldownDefaultTurns = 3
+	// RangesVetoCooldownMinTurns / MaxTurns clamp hand-edited or UI values.
+	RangesVetoCooldownMinTurns = 1
+	RangesVetoCooldownMaxTurns = 20
+)
+
+// RangesVetoCooldownTurnsLive returns the effective cooldown turns for ranges
+// merged-consult refusals (tl1992). 0/negative falls back to 3; clamped to [1, 20].
+func RangesVetoCooldownTurnsLive() int {
+	v := RangesVetoCooldownDefaultTurns
+	if cfg, err := LoadUserConfigReadOnly(); err == nil && cfg != nil {
+		if cfg.Agent.RangesVetoCooldownTurns > 0 {
+			v = cfg.Agent.RangesVetoCooldownTurns
+		}
 	}
-	return cfg.Agent.RangesFoldReminderVeto
+	if v < RangesVetoCooldownMinTurns {
+		v = RangesVetoCooldownMinTurns
+	}
+	if v > RangesVetoCooldownMaxTurns {
+		v = RangesVetoCooldownMaxTurns
+	}
+	return v
 }
 
 // Ranges fold threshold defaults (tl1957, WIP c8b8616a8c 收编). Vars, not
@@ -2083,12 +2097,20 @@ func (c *Config) SetRangesFoldThresholdTokens(tokens int) error {
 	return nil
 }
 
-// SetRangesFoldReminderVeto toggles the tl1957 veto channel (iron rule 2:
-// default off — off folds directly with a statement-style tail note; on turns
-// the fold proposal into a consult-style reminder the model may decline).
-// Only ever effective while the ranges lane switch is on.
-func (c *Config) SetRangesFoldReminderVeto(enabled bool) error {
-	c.Agent.RangesFoldReminderVeto = enabled
+// SetRangesVetoCooldownTurns stores the refusal cooldown turns for ranges
+// merged consultation (tl1992; 0 = built-in default 3, otherwise clamped into [1, 20]).
+func (c *Config) SetRangesVetoCooldownTurns(turns int) error {
+	if turns <= 0 {
+		c.Agent.RangesVetoCooldownTurns = 0
+		return nil
+	}
+	if turns < RangesVetoCooldownMinTurns {
+		turns = RangesVetoCooldownMinTurns
+	}
+	if turns > RangesVetoCooldownMaxTurns {
+		turns = RangesVetoCooldownMaxTurns
+	}
+	c.Agent.RangesVetoCooldownTurns = turns
 	return nil
 }
 

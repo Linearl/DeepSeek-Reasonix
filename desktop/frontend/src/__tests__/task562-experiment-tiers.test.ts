@@ -577,8 +577,11 @@ console.log("\ntask 562 lab three-tier badges");
     // 表达），卡徽章由 rail 聚合面承载（safetyCostControl 同款豁免）。
     // tl1746 phase 2 豁免：tasklistTools 与 tasklistPanel 同族
     // 专用开关行（ExperimentalLabSection 显式 SettingsField，非 labLabel 包装）。
+    // tl1992 豁免：modelRangesCompact 工具开关控件移出组卡 UI（三改拍板：
+    // 配置键与注册代码保留、toml 可开不回 UI——labLayoutDefault/lab-layout.yaml
+    // 成员与 labLightKeys 白名单不动，rail 聚合面不再渲染该行）。
     if (["opencodeGoUsage", "modelCapabilityFilter", "logManagement",
-         "tasklistPanel", "tasklistTools", "safetyCostControl", "acpListen", "cdpDebugPort", "resourceGovernance"].includes(id)) continue;
+         "tasklistPanel", "tasklistTools", "safetyCostControl", "acpListen", "cdpDebugPort", "resourceGovernance", "modelRangesCompact"].includes(id)) continue;
     if (!wrapped.has(id)) missing.push(id);
 
   }

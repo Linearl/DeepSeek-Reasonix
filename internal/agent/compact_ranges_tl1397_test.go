@@ -169,8 +169,8 @@ func TestRangesFoldSummarizerInputBoundedBySegment(t *testing.T) {
 	isolateRangesConfig(t, true)
 	run := func(seedTurns int) (inputTokens int, input string, summaries int) {
 		prov := &rangesScriptProvider{replies: []string{
-			strings.Repeat("D", 30000), // 全量基线摘要(大:几何门要保头前缀占主导)
-			strings.Repeat("n", 600),   // ranges 小段笔记
+			strings.Repeat("D", 30000),                    // 全量基线摘要(大:几何门要保头前缀占主导)
+			"FOLD\n- " + strings.Repeat("n", 600) + " #1", // ranges 小段笔记
 		}}
 		sess := rangesSeedSession(seedTurns)
 		a := New(prov, tool.NewRegistry(), sess, Options{
@@ -210,14 +210,13 @@ func TestRangesFoldSummarizerInputBoundedBySegment(t *testing.T) {
 	if bigTokens > smallTokens*2 {
 		t.Fatalf("ranges summarizer input grew with history: seed30=%d tokens, seed120=%d tokens", smallTokens, bigTokens)
 	}
-	// 输入里既没有全量基线摘要,也没有「已被基线折叠」的早期历史——只读
-	// 增量段(保留尾与 delta 是未折叠增量,合法入段;oldmarker 只存在于
-	// 基线折叠区)。
-	if strings.Contains(bigInput, strings.Repeat("D", 1000)) {
-		t.Fatal("ranges summarizer re-read the prior digest (input must be the segment only)")
+	// tl1992 方案U（追加式前缀复用）：输入必须复用主对话当前可见前缀（含基线摘要
+	// 以命中 provider 前缀缓存），且不包含已被基线折叠的早期历史 oldmarker。
+	if !strings.Contains(bigInput, strings.Repeat("D", 1000)) {
+		t.Fatal("tl1992 append-style ranges summarizer must reuse the visible head prefix (prior digest) for cache hit")
 	}
 	if strings.Contains(bigInput, "oldmarker") {
-		t.Fatal("ranges summarizer re-read already-folded history (input must be the un-folded segment only)")
+		t.Fatal("ranges summarizer re-read already-folded history")
 	}
 	t.Logf("ranges input: seed30=%d tokens, seed120=%d tokens (history doubled, input flat)", smallTokens, bigTokens)
 }
@@ -227,7 +226,7 @@ func TestRangesFoldKeepsHeadPrefixByteIdentical(t *testing.T) {
 	isolateRangesConfig(t, true)
 	prov := &rangesScriptProvider{replies: []string{
 		strings.Repeat("D", 30000),
-		strings.Repeat("n", 600),
+		"FOLD\n- " + strings.Repeat("n", 600) + " #1",
 	}}
 	sess := rangesSeedSession(40)
 	a := New(prov, tool.NewRegistry(), sess, Options{
@@ -273,7 +272,7 @@ func TestRangesFoldRedlineRejectsBloatedNote(t *testing.T) {
 	isolateRangesConfig(t, true)
 	prov := &rangesScriptProvider{replies: []string{
 		strings.Repeat("D", 30000),
-		strings.Repeat("n", 200000), // 膨胀笔记:比折叠段还大,命中率必破 95%
+		"FOLD\n- " + strings.Repeat("n", 200000) + " #1", // 膨胀笔记:比折叠段还大,命中率必破 95%
 	}}
 	sess := rangesSeedSession(40)
 	a := New(prov, tool.NewRegistry(), sess, Options{
@@ -326,8 +325,8 @@ func TestRangesFoldCoexistsWithFullCompression(t *testing.T) {
 	prov := &rangesScriptProvider{
 		replies: []string{
 			strings.Repeat("D", 30000),
-			strings.Repeat("n", 600),
-			strings.Repeat("n", 600),
+			"FOLD\n- " + strings.Repeat("n", 600) + " #1",
+			"FOLD\n- " + strings.Repeat("n", 600) + " #1",
 		},
 		fallback: strings.Repeat("M", 800), // 收尾 manual 全量(收敛循环复用;摘要须比被折区域小才能过装门)
 	}
@@ -391,7 +390,7 @@ func TestRangesFoldVersusFullCompactionScaling(t *testing.T) {
 		// (小段笔记);错位会让笔记吃到全量回复而膨胀破线(首跑实测)。
 		second := strings.Repeat("F", 8000) // 压力全量摘要(比折叠区小才能过装门)
 		if deltaExchanges < 10 {
-			second = strings.Repeat("n", 600) // ranges 小段笔记
+			second = "FOLD\n- " + strings.Repeat("n", 600) + " #1" // ranges 小段笔记
 		}
 		prov := &rangesScriptProvider{replies: []string{
 			strings.Repeat("D", 30000), // 基线摘要(几何门要保头前缀占主导)
@@ -432,7 +431,7 @@ func TestRangesFoldTelemetryObservationSurface(t *testing.T) {
 	isolateRangesConfig(t, true)
 	prov := &rangesScriptProvider{replies: []string{
 		strings.Repeat("D", 30000),
-		strings.Repeat("n", 600),
+		"FOLD\n- " + strings.Repeat("n", 600) + " #1",
 	}}
 	sess := rangesSeedSession(40)
 	sink := &rangesEventSink{}

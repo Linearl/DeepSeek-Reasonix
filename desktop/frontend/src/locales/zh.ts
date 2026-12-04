@@ -3718,6 +3718,12 @@ export const zh: Record<DictKey, string> = {
   "settings.rangesFoldVetoHintOn": "开：达到阈值时 host 先征询——提醒带段大小数字，模型可调 compress_ranges 折叠或拒绝；拒绝后提醒静默，直到未折叠增量再涨满一个阈值才再次征询（冷却按上下文长度计，不按轮数）。",
   "settings.rangesFoldVeto.on": "开",
   "settings.rangesFoldVeto.off": "关",
+  // tl1992（E10/E11 三改拍板）：veto 开关退役=模型始终有选择权（合并式征询
+  // 常开：每次折叠前一条消息首行 FOLD/KEEP，FOLD 紧接笔记全文）；组卡两控件
+  // =总开关+拒绝冷却轮数（新键 ranges_veto_cooldown_turns）。旧 veto 文案键
+  // 保留（历史 locale 兼容），UI 不再引用。
+  "settings.rangesVetoCooldown": "拒绝冷却轮数",
+  "settings.rangesVetoCooldownHint": "合并式征询中模型回答 KEEP（暂不折叠）或连续输出不规范后，折叠征询静默的轮数（默认 3，钳制 1-20；0=默认）。模型始终有选择权：每次折叠前 host 都会征询，拒绝只会延后、不会跳过。",
   // tl1787 续作：pre-repair 分叉后台元信息拼接（events idle sweep 独立 pass；
   // 拼接判据/档案袋登记/校验值重算全在元信息层，投影零改动零额度）。
   "settings.prepairAutosplice": "备份分叉自愈拼接（后台元信息）",
