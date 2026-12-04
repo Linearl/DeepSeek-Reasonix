@@ -478,7 +478,7 @@ func (a *App) maybeResumeAutonomousUpdateTab(tab *WorkspaceTab) {
 	a.settleRestartFenceForTab(tab)
 	id := tab.ID
 	go func() {
-		a.resumeRosterSession(tab, id, sessionKey, autonomousUpdateResumePromptText())
+		a.resumeRosterSession(tab, id, sessionKey, autonomousUpdateResumePromptText(), "autonomous-update-roster")
 	}()
 }
 
@@ -523,8 +523,11 @@ func (a *App) resumeDelivered(tab *WorkspaceTab, sessionKey string, baseline int
 	}
 }
 
-// resumeRosterSession delivers the roster continue prompt (task 254) with the
-// tl1366 delivery guarantees:
+// resumeRosterSession delivers the continue prompt (task 254) with the tl1366
+// delivery guarantees. source names the resume face in every log line —
+// "autonomous-update-roster" (the task-254 roster consumer) or
+// "autopilot-goal" (the task-49 goal restore, riding this chain since tl2016)
+// — so a delayed or fallen-through delivery is attributable without guessing.
 //
 //  1. Wait out the fresh controller's boot-time maintenance (task-920
 //     compaction, bounded by resumeMaintenanceWaitBound) before submitting.
@@ -543,11 +546,11 @@ func (a *App) resumeDelivered(tab *WorkspaceTab, sessionKey string, baseline int
 //
 // Sessions whose controller lacks the narrow probes keep the pre-tl1366
 // fire-and-forget behavior byte for byte.
-func (a *App) resumeRosterSession(tab *WorkspaceTab, tabID, sessionKey, prompt string) {
+func (a *App) resumeRosterSession(tab *WorkspaceTab, tabID, sessionKey, prompt, source string) {
 	baseline0 := -1
 	for attempt := 1; ; attempt++ {
 		if !a.resumeTabStillMatches(tab, sessionKey) {
-			slog.Info("desktop: roster resume abandoned — the tab no longer holds the session (swapped, closed, or tearing down)", "tab", tabID, "attempt", attempt)
+			slog.Info("desktop: "+source+" resume abandoned — the tab no longer holds the session (swapped, closed, or tearing down)", "tab", tabID, "attempt", attempt)
 			return
 		}
 		// The maintenance wait runs before EVERY submit attempt (not just the
@@ -559,12 +562,12 @@ func (a *App) resumeRosterSession(tab *WorkspaceTab, tabID, sessionKey, prompt s
 			deadline := time.Now().Add(resumeMaintenanceWaitBound)
 			for probe.MaintenanceInFlight() {
 				if !time.Now().Before(deadline) {
-					slog.Warn("desktop: roster resume submitting past unsettled boot maintenance ("+resumeMaintenanceBusyMarker+"; the task-920 park path remains the backstop)", "tab", tabID, "attempt", attempt, "waited", resumeMaintenanceWaitBound.String())
+					slog.Warn("desktop: "+source+" resume submitting past unsettled boot maintenance ("+resumeMaintenanceBusyMarker+"; the task-920 park path remains the backstop)", "tab", tabID, "attempt", attempt, "waited", resumeMaintenanceWaitBound.String())
 					break
 				}
 				time.Sleep(resumeMaintenancePoll)
 				if !a.resumeTabStillMatches(tab, sessionKey) {
-					slog.Info("desktop: roster resume abandoned while waiting out boot maintenance — the tab no longer holds the session", "tab", tabID, "attempt", attempt)
+					slog.Info("desktop: "+source+" resume abandoned while waiting out boot maintenance — the tab no longer holds the session", "tab", tabID, "attempt", attempt)
 					return
 				}
 			}
@@ -580,7 +583,7 @@ func (a *App) resumeRosterSession(tab *WorkspaceTab, tabID, sessionKey, prompt s
 					// reducer's only non-composer user-row channel) so the
 					// first render does not wait for a tab switch.
 					a.emitBackendSubmittedUserInput(tabID, prompt)
-					slog.Info("desktop: autonomous-update resume delivered late (the first submit landed once maintenance settled)", "tab", tabID)
+					slog.Info("desktop: "+source+" resume delivered late (the first submit landed once maintenance settled)", "tab", tabID)
 					return
 				}
 			}
@@ -597,7 +600,7 @@ func (a *App) resumeRosterSession(tab *WorkspaceTab, tabID, sessionKey, prompt s
 			// codeql[go/clear-text-logging] the flagged chain only carries the
 			// provider env-var NAME from config validation errors, never the
 			// key value; RedactError also strips any provider-echoed key text.
-			slog.Warn("desktop: autonomous-update resume skipped ("+restartResumeSkippedMarker+"; review the session manually)", "tab", tabID, "attempt", attempt, "err", secrets.RedactError(err))
+			slog.Warn("desktop: "+source+" resume skipped ("+restartResumeSkippedMarker+"; review the session manually)", "tab", tabID, "attempt", attempt, "err", secrets.RedactError(err))
 			return
 		}
 		if baseline < 0 {
@@ -606,7 +609,7 @@ func (a *App) resumeRosterSession(tab *WorkspaceTab, tabID, sessionKey, prompt s
 			// best-effort at submit acceptance (task-734 contract: a backend
 			// caller announces the row it just submitted).
 			a.emitBackendSubmittedUserInput(tabID, prompt)
-			slog.Info("desktop: autonomous-update run resumed", "tab", tabID)
+			slog.Info("desktop: "+source+" run resumed (no liveness probe; fire-and-forget)", "tab", tabID)
 			return
 		}
 		if a.resumeDelivered(tab, sessionKey, baseline) {
@@ -616,18 +619,18 @@ func (a *App) resumeRosterSession(tab *WorkspaceTab, tabID, sessionKey, prompt s
 			// the next history reload (the "first render missing, tab switch
 			// shows it" defect).
 			a.emitBackendSubmittedUserInput(tabID, prompt)
-			if attempt > 1 {
-				slog.Info("desktop: autonomous-update resume delivered on retry", "tab", tabID, "attempt", attempt)
-			} else {
-				slog.Info("desktop: autonomous-update run resumed", "tab", tabID)
-			}
+				if attempt > 1 {
+					slog.Info("desktop: "+source+" resume delivered on retry", "tab", tabID, "attempt", attempt)
+				} else {
+					slog.Info("desktop: "+source+" run resumed", "tab", tabID)
+				}
 			return
 		}
 		if attempt > 1 {
-			slog.Warn("desktop: roster resume produced no transcript growth after one retry ("+resumeFallThroughMarker+"; giving up — review the session manually)", "tab", tabID)
+			slog.Warn("desktop: "+source+" resume produced no transcript growth after one retry ("+resumeFallThroughMarker+"; giving up — review the session manually)", "tab", tabID)
 			return
 		}
-		slog.Warn("desktop: roster resume produced no transcript growth ("+resumeFallThroughMarker+"; retrying once)", "tab", tabID, "window", resumeLivenessWindow.String())
+		slog.Warn("desktop: "+source+" resume produced no transcript growth ("+resumeFallThroughMarker+"; retrying once)", "tab", tabID, "window", resumeLivenessWindow.String())
 	}
 }
 

@@ -92,7 +92,7 @@ func TestResumeDeliverySubmitsOnlyAfterBootMaintenanceSettles(t *testing.T) {
 
 	done := make(chan struct{})
 	go func() {
-		app.resumeRosterSession(tab, "t1", sessionRuntimeKey("s1.jsonl"), autonomousUpdateResumePrompt)
+		app.resumeRosterSession(tab, "t1", sessionRuntimeKey("s1.jsonl"), autonomousUpdateResumePrompt, "autonomous-update-roster")
 		close(done)
 	}()
 
@@ -128,7 +128,7 @@ func TestResumeDeliverySubmitsPastStuckMaintenance(t *testing.T) {
 	tab := &WorkspaceTab{ID: "t1", SessionPath: "s1.jsonl", Ready: true, Ctrl: ctrl}
 	app := &App{}
 
-	app.resumeRosterSession(tab, "t1", sessionRuntimeKey("s1.jsonl"), autonomousUpdateResumePrompt)
+	app.resumeRosterSession(tab, "t1", sessionRuntimeKey("s1.jsonl"), autonomousUpdateResumePrompt, "autonomous-update-roster")
 
 	if got := submits.Load(); got != 1 {
 		t.Fatalf("submits = %d, want 1 (the park path remains the backstop)", got)
@@ -153,7 +153,7 @@ func TestResumeDeliveryNamesFallThroughAndRetriesOnce(t *testing.T) {
 	tab := &WorkspaceTab{ID: "t1", SessionPath: "s1.jsonl", Ready: true, Ctrl: ctrl}
 	app := &App{}
 
-	app.resumeRosterSession(tab, "t1", sessionRuntimeKey("s1.jsonl"), autonomousUpdateResumePrompt)
+	app.resumeRosterSession(tab, "t1", sessionRuntimeKey("s1.jsonl"), autonomousUpdateResumePrompt, "autonomous-update-roster")
 
 	if got := submits.Load(); got != 2 {
 		t.Fatalf("submits = %d, want exactly 2 (initial + one bounded retry)", got)
@@ -180,7 +180,7 @@ func TestResumeDeliveryGrowthSatisfiesLiveness(t *testing.T) {
 	tab := &WorkspaceTab{ID: "t1", SessionPath: "s1.jsonl", Ready: true, Ctrl: ctrl}
 	app := &App{}
 
-	app.resumeRosterSession(tab, "t1", sessionRuntimeKey("s1.jsonl"), autonomousUpdateResumePrompt)
+	app.resumeRosterSession(tab, "t1", sessionRuntimeKey("s1.jsonl"), autonomousUpdateResumePrompt, "autonomous-update-roster")
 
 	if got := submits.Load(); got != 1 {
 		t.Fatalf("submits = %d, want exactly 1 (growth = delivered)", got)
@@ -212,13 +212,50 @@ func TestResumeDeliveryRetryDelivers(t *testing.T) {
 	tab := &WorkspaceTab{ID: "t1", SessionPath: "s1.jsonl", Ready: true, Ctrl: ctrl}
 	app := &App{}
 
-	app.resumeRosterSession(tab, "t1", sessionRuntimeKey("s1.jsonl"), autonomousUpdateResumePrompt)
+	app.resumeRosterSession(tab, "t1", sessionRuntimeKey("s1.jsonl"), autonomousUpdateResumePrompt, "autonomous-update-roster")
 
 	if got := submits.Load(); got != 2 {
 		t.Fatalf("submits = %d, want exactly 2 (initial fall-through + delivering retry)", got)
 	}
 	if out := logs.String(); !strings.Contains(out, "delivered on retry") {
 		t.Fatalf("the retry's delivery must be logged, log=%s", out)
+	}
+}
+
+// TestGoalResumeDeliveryWiringThroughRestorePoint pins the tl2016 wiring: the
+// task-49 goal restore point (maybeResumeAutopilotTab) routes its continue
+// prompt through the SAME tl1366 delivery chain as the roster face — until
+// tl2016 the goal face submitted unwatched (no maintenance wait, announce at
+// submit acceptance, droppable before the webview attached) and the resumed
+// turn rendered without its user row, merging into the pre-restart turn group
+// ("restart后回合边界混渲染", autopilot 形态). A probe-carrying controller
+// must see the maintenance wait before any submit, and delivery-confirmed
+// announce afterwards — the roster contract byte for byte.
+func TestGoalResumeDeliveryWiringThroughRestorePoint(t *testing.T) {
+	isolateDesktopUserDirs(t)
+	shrinkResumeDeliveryWindows(t, 2*time.Second, 100*time.Millisecond)
+
+	ctrl := &resumeProbeController{path: "goal-wired.session.jsonl"}
+	ctrl.maintain.Store(true) // boot compaction running
+	submits := submitRecorder(t, ctrl, 2)
+	tab := &WorkspaceTab{ID: "tg", SessionPath: "goal-wired.session.jsonl", Ready: true, Ctrl: ctrl, autopilot: true, goal: "tl2016 wiring goal"}
+	app := &App{}
+
+	app.maybeResumeAutopilotTab(tab)
+
+	// Maintenance in flight → no submit yet (the goal face is on the chain).
+	time.Sleep(80 * time.Millisecond)
+	if got := submits.Load(); got != 0 {
+		t.Fatalf("the goal resume must wait out the boot compaction via the delivery chain, got %d submits", got)
+	}
+	// Maintenance settles → the submit fires and delivery confirms.
+	ctrl.maintain.Store(false)
+	deadline := time.Now().Add(3 * time.Second)
+	for submits.Load() == 0 && time.Now().Before(deadline) {
+		time.Sleep(10 * time.Millisecond)
+	}
+	if got := submits.Load(); got != 1 {
+		t.Fatalf("submits = %d, want exactly 1 after maintenance settled", got)
 	}
 }
 

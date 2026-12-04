@@ -24,7 +24,6 @@ import (
 	"reasonix/internal/fileutil"
 	"reasonix/internal/notify"
 	"reasonix/internal/provider"
-	"reasonix/internal/secrets"
 	"reasonix/internal/store"
 	"reasonix/internal/topicregistry"
 	"reasonix/internal/turnevent"
@@ -5382,21 +5381,30 @@ func (a *App) maybeResumeAutopilotTab(tab *WorkspaceTab) {
 	// admission-proven guidance parks whose collab mail was delivered settle
 	// before the shelf's first snapshot shows them as pending work.
 	a.settlePlannedRestartGuidanceForTab(tab)
-	go func() {
-		if err := a.SubmitToTab(id, autopilotResumePrompt); err != nil {
-			// codeql[go/clear-text-logging] the flagged chain only carries the
-			// provider env-var NAME from config validation errors, never the
-			// key value; RedactError also strips any provider-echoed key text.
-			slog.Debug("desktop: autopilot resume skipped", "tab", id, "err", secrets.RedactError(err))
-			return
-		}
-		// tl1643: the goal path has no liveness watch, so the announce rides
-		// submit acceptance (task-734 best-effort contract) — without the
-		// UserInput wire event the injected row only surfaces on the next
-		// history reload (tab switch), never on first render.
-		a.emitBackendSubmittedUserInput(id, autopilotResumePrompt)
-		slog.Info("desktop: autopilot run resumed", "tab", id)
-	}()
+	// tl2016: the goal face rides the same tl1366 delivery chain as the roster
+	// face (resumeRosterSession) — maintenance-settle wait, delivery-confirmed
+	// announce, one bounded retry on a silent death. Two restart-scene races
+	// close at once:
+	//   - the announce now fires only after the prompt is PROVABLY persisted
+	//     (transcript growth), by which time the fresh webview's event listener
+	//     is long attached — the pre-subscribe announce drop (wails EventsEmit
+	//     is fire-and-forget) that left the resumed turn without its user row,
+	//     merging it into the pre-restart turn group, cannot recur here;
+	//   - the submit no longer parks unwatched behind a boot-time compaction
+	//     (the 包68 park-burn-drain shape — until now only the roster face had
+	//     the tl1366 wait).
+	// A refused submit is never retried (task 263); a controller without the
+	// narrow probes keeps the pre-tl1366 fire-and-forget shape byte for byte.
+	sessionPath := ""
+	a.mu.RLock()
+	if tab.Ready && !tab.removed {
+		sessionPath = tab.currentSessionPath()
+	}
+	a.mu.RUnlock()
+	if strings.TrimSpace(sessionPath) == "" {
+		return
+	}
+	go a.resumeRosterSession(tab, id, sessionRuntimeKey(sessionPath), autopilotResumePrompt, "autopilot-goal")
 }
 
 type sessionBinding struct {
