@@ -45,6 +45,9 @@ package agent
 // 同批 settings_app.go:845→847 / agent.go:713→710 / agent.go:801→798 /
 // agent.go:1795→1792 / agent.go:1999→1996 / config.go:2665→2658 六项行号漂移
 // 重钉（结构位移，字段语义全未变）。
+// 20261204（包139 tl2004）：tabs.go buildTabControllerWithContextCore 的 opts 构建点
+// 插入 OnSessionRelease 注入行（session_release 工具宿主前置）致其后整体 +1，
+// tabs.go:7635→7636 一项行号漂移重钉（Struct.field 重定位，语义未变仅刷行号）。
 // 20261204（包139 tl2017 B 腿）：Agent 结构体在 activeTurnCreatedAt 后新增
 // parkedFoldsMu/parkedFolds 两字段（fold 安装回合间隙延迟的 parked 队列），
 // agent.go:1792→1800 / agent.go:1996→2004 两项行号漂移重钉（结构位移，
@@ -275,7 +278,7 @@ var pendingStateManifest = []pendingStateEntry{
 	{"desktop\\tasklist_panel.go:59", "TasklistOverview.Pending", dispPersistedElsewhere, "投影"},
 	{"desktop\\pre_repair_cleanup.go:482", "PreRepairBatchCleanupView.Staged", dispPersistedElsewhere, "前端视图投影（批清理暂存状态）"},
 	{"desktop\\tab_meta.go:31", "TabMeta.PendingPrompt", dispPersistedElsewhere, "投影"},
-	{"desktop\\tabs.go:7635", "sessionRecoveryFailedEvent.RecoveryPending", dispPersistedElsewhere, "事件投影"},
+	{"desktop\\tabs.go:7636", "sessionRecoveryFailedEvent.RecoveryPending", dispPersistedElsewhere, "事件投影"},
 	{"desktop\\turn_trace_app.go:52", "turnTraceRecord.FlushCount", dispPersistedElsewhere, "telemetry turnTrace 快照的 JSON 投影字段（tl1979），非内存待落盘态"},
 	{"desktop\\theme_pack.go:230", "ThemeImportResult.PendingID", dispPersistedElsewhere, "结果投影"},
 	{"internal\\acp\\protocol.go:567", "SessionReloadExtensionsResult.Queued", dispPersistedElsewhere, "结果投影"},
