@@ -648,6 +648,23 @@ func (c *Config) DesktopCheckUpdates() bool {
 	return *c.Desktop.CheckUpdates
 }
 
+// DesktopBeaconTelemetry reports whether the desktop may send the fork's own
+// anonymous install beacon (tl1998, 2026-12-04 user decision A). Missing keys
+// default to enabled — the beacon is the fork's replacement for the retired
+// upstream launch ping, and the send side applies its own fail-closed opt-out
+// channels (release-build format, CI, DO_NOT_TRACK, REASONIX_TELEMETRY) on
+// top of this switch, so this getter is only one of the gate conditions.
+//
+// It is deliberately separate from the retired DesktopTelemetry/DesktopMetrics
+// getters (tl1665): those stay hard-wired false for the upstream crash and
+// metrics channels regardless of what this key says.
+func (c *Config) DesktopBeaconTelemetry() bool {
+	if c == nil || c.Desktop.BeaconTelemetry == nil {
+		return true
+	}
+	return *c.Desktop.BeaconTelemetry
+}
+
 // CompactionParallelEnabled reports whether chunked compaction may run its
 // fragments in parallel (task 265). Nil means on: the feature predates its
 // switch, so an unconfigured config keeps today's behaviour.

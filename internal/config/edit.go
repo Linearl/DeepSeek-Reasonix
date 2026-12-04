@@ -426,6 +426,16 @@ func (c *Config) SetDesktopCheckUpdates(enabled bool) error {
 	return nil
 }
 
+// SetDesktopBeaconTelemetry sets whether the desktop sends the fork's own
+// anonymous install beacon (tl1998). The change takes effect on the next
+// beacon scheduling check; the beacon fires asynchronously after startup, so
+// a switch flipped during the jitter window is re-checked before sending
+// (fail-closed double check).
+func (c *Config) SetDesktopBeaconTelemetry(enabled bool) error {
+	c.Desktop.BeaconTelemetry = &enabled
+	return nil
+}
+
 // SetDesktopUpdateChannel is retained for pre-single-channel Wails clients.
 // Clearing the legacy field keeps the next canonical write channel-free.
 func (c *Config) SetDesktopUpdateChannel(_ string) error {

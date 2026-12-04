@@ -500,8 +500,17 @@ type DesktopConfig struct {
 	// anonymous launch ping nor aggregate desktop metrics. Old config files
 	// that still carry these keys keep loading; nothing writes them any more
 	// and nothing honours them (see Config.DesktopTelemetry/DesktopMetrics).
-	Telemetry            *bool    `toml:"telemetry"`          // retired: anonymous launch ping + scrubbed next-launch native crash diagnostics; parsed for compatibility only
-	Metrics              *bool    `toml:"metrics"`            // retired: aggregate desktop metrics (anonymous signal/bucket counts); parsed for compatibility only
+	Telemetry *bool `toml:"telemetry"` // retired: anonymous launch ping + scrubbed next-launch native crash diagnostics; parsed for compatibility only
+	Metrics   *bool `toml:"metrics"`   // retired: aggregate desktop metrics (anonymous signal/bucket counts); parsed for compatibility only
+	// BeaconTelemetry gates the fork's own anonymous install beacon (tl1998,
+	// 2026-12-04 user decision A: default on). It is a different channel from
+	// the retired Telemetry/Metrics keys above: boot/daily/counters POSTs to
+	// the fork's beacon endpoint carrying a random install id, version,
+	// platform, surface and timestamp — never conversation, keys, paths, or
+	// host identity. The switch lives in Settings → Updates inside the
+	// collapsed "update preferences" section (tl1665 governance: never a
+	// prominent flat control).
+	BeaconTelemetry      *bool    `toml:"beacon_telemetry"`   // anonymous install beacon (boot/daily/counters; content-free); nil keeps the default enabled
 	ProviderAccess       []string `toml:"provider_access"`    // desktop-only list of provider entries shown in Settings > Model > Access
 	SessionExperience    string   `toml:"session_experience"` // standard|deep; canonical desktop transcript experience
 	ExpandThinking       bool     `toml:"expand_thinking"`    // deprecated compatibility alias: true maps to auto
