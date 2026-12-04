@@ -199,6 +199,17 @@ export function streamingCommitTarget(text: string): string {
   return fence ? text.slice(0, fenceStart) : displayMath ? text : text.slice(0, boundary);
 }
 
+// tl2005: 流式尾部行盒语义对齐（tl1989 处置①）。pre-wrap 时代尾部每个 \n
+// （含尾随 \n）都是真实行盒（≈23.5px/行），而已解析前缀的 <p> 合并软换行、
+// 丢弃尾换行——chunk 到达/commit 越界让「一行盒」在两形态间反复进出，即
+// desktop.log ±23px 成对高度振荡的根源。现在尾部 white-space:normal
+// （styles.css .md--stream-tail），此处再去掉尾随换行，使两形态行盒数等价。
+// trim 结果为空（pending 全是换行）时返回空串：此时全部正文必已进入已提交
+// 侧（commit 边界只吃整行），尾部卸载不产生可见闪失。
+export function streamingTailText(raw: string): string {
+  return raw.replace(/\n+$/, "");
+}
+
 type StreamingTailFence = { head: string; lang: string; code: string };
 
 // Split a streaming tail around an unclosed code fence so the fence body can
@@ -419,7 +430,7 @@ export const Markdown = memo(function Markdown({
   const renderedText = useRenderedMarkdownText(text, streaming, holdIdleFinalization);
   const sections = useMemo(() => splitStableMarkdownSections(renderedText), [renderedText]);
   const pendingText = (streaming || text.length >= STREAMING_TAIL_THRESHOLD) && text.startsWith(renderedText)
-    ? text.slice(renderedText.length)
+    ? streamingTailText(text.slice(renderedText.length))
     : "";
   // A row that ever streamed keeps its already-parsed committed sections as
   // the parse-in-flight fallback; a fresh history mount shows the full text

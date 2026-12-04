@@ -7208,7 +7208,11 @@ button.reasoning-summary:focus-visible {
 }
 .md--stream-tail {
   overflow-wrap: anywhere;
-  white-space: pre-wrap;
+  /* tl2005: 不得用 white-space:pre-wrap——pre-wrap 让尾部每个 \n（含尾随
+     \n）都成真实行盒（≈23.5px/行），与已解析前缀的 <p>（软换行合并、尾换
+     行消失）行盒语义不一致，chunk 到达/commit 越界时 scrollHeight 以 ±23px
+     成对振荡（tl1989 定位，tl2005 修复）。尾部换行语义由 white-space:normal
+     的 CSS 折行承担，与最终解析形态一致度更高。 */
 }
 .md > :where(h1, h2, h3, h4, h5, h6, p, table, ul, ol, blockquote, hr, .code-block, .md-plain-block) {
   content-visibility: auto;
