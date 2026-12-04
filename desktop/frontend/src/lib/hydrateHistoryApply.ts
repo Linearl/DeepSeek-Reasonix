@@ -377,17 +377,22 @@ export function hydratedHistoryApplyMode(
   if (skipHistory) return "replace";
   if (!foregroundTurnActive) {
     if (isStaleResidentProjection(state, projection)) return "skip";
-    // tl2016: rows sitting on the surface with NO history page behind them
-    // are unhydrated live rows — on a fresh process (update restart) that is
-    // the auto-resume announce row that crossed the wire before the startup
-    // page landed. A plain replace here wipes the row, and the resumed turn
-    // then streams with no user row to group under — the resumed content
-    // merges into the last pre-restart turn ("restart后回合边界混渲染",
-    // fixed only by a tab switch). Rebase keeps the live tail (task 316
-    // stable-id union) and collapses a same-text persisted twin (tl1902
-    // userLiveRowPageTwin), so a late page that already carries the persisted
-    // announce never double-renders it either.
-    if ((state?.historyPrefixCount ?? 0) === 0 && (state?.items.length ?? 0) > 0) return "rebase";
+    // tl2016: rows sitting on a surface with NO history page behind them are
+    // unhydrated live rows — on a fresh process (update restart) that is the
+    // auto-resume announce row that crossed the wire before the startup page
+    // landed. "No page behind" needs BOTH marks absent: no prefix count and
+    // no page fingerprint (a landed page stamps revision/digest even where
+    // the prefix count predates tracking). A plain replace here wipes the
+    // row, and the resumed turn then streams with no user row to group under
+    // — the resumed content merges into the last pre-restart turn
+    // ("restart后回合边界混渲染", fixed only by a tab switch). Rebase keeps
+    // the live tail (task 316 stable-id union) and collapses a same-text
+    // persisted twin (tl1902 userLiveRowPageTwin), so a late page that
+    // already carries the persisted announce never double-renders it either.
+    const noPageBehind = (state?.historyPrefixCount ?? 0) === 0
+      && !state?.historyRevision
+      && !(state?.historyDigest ?? "").trim();
+    if (noPageBehind && (state?.items.length ?? 0) > 0) return "rebase";
     return "replace";
   }
   if ((state?.items.length ?? 0) === 0 && !hasCachedLiveTurn(state)) return "replace";

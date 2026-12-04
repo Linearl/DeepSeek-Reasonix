@@ -102,6 +102,13 @@ console.log("\ntl2016 restart 回合边界（announce 行 × 启动 hydrate 竞�
     mode(false, true, false, { items: [{ kind: "user" }] as unknown as ReadonlyArray<{ kind: string }>, historyPrefixCount: 1, historyRevision: 12 }, { items: [], revision: 12 }) === "skip",
     "对照：stale 驻留页 skip 判据仍在前（tl1705 语义不变）",
   );
+  // 对照（判据收紧钉）：prefix 未经统计但页面指纹在（historyRevision/digest 落地
+  // =有史底，hydrate-history-apply 的 liveIdle 形态）→ 照旧 replace，绝不误进
+  // rebase 分支把驻留页判成无史底。
+  ok(
+    mode(false, true, false, { items: restartTailPage(), historyRevision: 10, historyDigest: "rev-10" }, { items: restartTailPage(), revision: 11, digest: "rev-11" }) === "replace",
+    "对照：带页面指纹的驻留页（prefix 未统计）照旧 replace（判据=prefix 与指纹双缺才 rebase）",
+  );
 }
 
 // ── 2. reducer 端到端：announce 行穿过 rebase 活在页面上（无切 tab 自愈）─────
