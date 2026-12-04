@@ -37414,9 +37414,9 @@ button.statusbar__mcp:focus-visible {
   border-radius: var(--radius-sm);
   color: var(--color-text-muted, inherit);
   /* tl2020：字号单源——会话分组标题随项目名 token 派生（经典 13px 等值零
-     视觉差；主题下 12px < 12.5px 项目名，倒挂修复）。原 var(--text-md)
-     是第二真相源：主题把项目名降到 12.5px 时分组标题停在 13px 不联动，
-     造成「主题下会话分组标题 > 项目名」的层级倒挂（tl2020 现场）。 */
+     视觉差；主题下 12px < 12.5px 项目名，倒挂修复）。原第二真相源
+     --text-md 不随主题 token 联动：主题把项目名降到 12.5px 时分组标题
+     停在 13px，造成「主题下会话分组标题 > 项目名」的层级倒挂（tl2020 现场）。 */
   font-size: calc(var(--project-tree-project-font) - 0.5px);
   font-weight: 600;
   letter-spacing: 0;

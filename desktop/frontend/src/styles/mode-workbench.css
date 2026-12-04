@@ -1048,8 +1048,8 @@
   border-radius: var(--radius-sm);
   color: var(--fg);
   /* tl2020：字号单源——wb 会话分组标题随项目名 token 派生（token−1px =
-     14px，原 var(--text-md)=13px 比会话行 14px 还小一档，层级瑕疵顺带
-     归位：folder 15 > group-title 14 = topic 14）。 */
+     14px，原第二真相源 --text-md 的 13px 比会话行 14px 还小一档，层级
+     瑕疵顺带归位：folder 15 > group-title 14 = topic 14）。 */
   font-size: calc(var(--project-tree-project-font) - 1px);
   font-weight: 560;
   cursor: pointer;
