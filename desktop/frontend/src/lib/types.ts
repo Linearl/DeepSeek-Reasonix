@@ -2967,6 +2967,10 @@ export interface DesktopStartupSettingsView {
   // 任务 707: economic compaction switch + provider/model target.
   experimentalCompactModel?: boolean;
   compactModel?: string;
+  // tl2001: cold-batch thresholds (advanced run settings under the compact
+  // model row). Effective values — defaults 144h / 400 KiB.
+  coldBatchCompactIdleHours?: number;
+  coldBatchCompactMinBytes?: number;
   // Task 318: lab internal optimizations (three switches default off).
   experimentalHighSpeedModel?: boolean;
   experimentalProactiveCompact?: boolean;

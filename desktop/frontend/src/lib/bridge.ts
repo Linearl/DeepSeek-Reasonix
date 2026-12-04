@@ -2395,6 +2395,11 @@ export interface AppBindings extends ToolRecoveryBindings, ModelSettingsBindings
   // 任务 707: economic compaction switch + provider/model target.
   SetExperimentalCompactModel(enabled: boolean): Promise<void>;
   SetCompactModel(model: string): Promise<void>;
+  // tl2001: cold-batch thresholds (advanced run settings under the compact
+  // model row) + the project context-menu batch entry itself.
+  SetColdBatchCompactIdleHours(hours: number): Promise<void>;
+  SetColdBatchCompactMinBytes(bytes: number): Promise<void>;
+  CompactColdSessionsForProject(workspaceRoot: string): Promise<void>;
   // Task 318: lab internal optimizations (three switches + cooldown minutes).
   SetExperimentalHighSpeedModel(enabled: boolean): Promise<void>;
   // Task 468: provider-level high-speed mark (ProviderView.highSpeedModels).
@@ -3138,6 +3143,44 @@ export function onModelApplying(cb: (tabId?: string) => void): () => void {
   if (realApp() && typeof window !== "undefined" && window.runtime) {
     return window.runtime.EventsOn("model:applying", (tabId?: unknown) =>
       cb(typeof tabId === "string" ? tabId : undefined)
+    );
+  }
+  return () => {};
+}
+
+// tl2001: one row of the cold-batch compact result list (mirrors the Go
+// coldBatchSessionResult shape).
+export interface ColdBatchCompactSessionResult {
+  path: string;
+  title: string;
+  status: "compacted" | "skipped" | "failed";
+  reason?: string;
+  bytesBefore: number;
+  bytesAfter?: number;
+  durationMs?: number;
+}
+
+// tl2001: terminal payload of the project cold-batch compact (mirrors the Go
+// coldBatchCompactDonePayload shape) — counts, the serving compact model,
+// the per-session result list and the batch's billable request count.
+export interface ColdBatchCompactDonePayload {
+  workspaceRoot: string;
+  compacted: number;
+  skipped: number;
+  failed: number;
+  model: string;
+  durationMs: number;
+  results: ColdBatchCompactSessionResult[];
+  usageRequests: number;
+}
+
+// onColdBatchCompactDone fires when the project cold-batch compact finishes
+// (tl2001): the batch runs in the background after the context-menu click,
+// so this event is the only summary channel. Fired exactly once per batch.
+export function onColdBatchCompactDone(cb: (payload: ColdBatchCompactDonePayload) => void): () => void {
+  if (realApp() && typeof window !== "undefined" && window.runtime) {
+    return window.runtime.EventsOn("coldBatchCompact:done", (payload?: unknown) =>
+      cb(payload as ColdBatchCompactDonePayload)
     );
   }
   return () => {};
@@ -7669,6 +7712,9 @@ function makeMockApp(): AppBindings {
     async SetFallbackModel() {},
     async SetExperimentalCompactModel() {},
     async SetCompactModel() {},
+    async SetColdBatchCompactIdleHours() {},
+    async SetColdBatchCompactMinBytes() {},
+    async CompactColdSessionsForProject() {},
     async SetExperimentalHighSpeedModel() {},
     async SetProviderModelHighSpeed() {},
     async SetExperimentalProactiveCompact() {},

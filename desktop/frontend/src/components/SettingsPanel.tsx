@@ -4516,6 +4516,10 @@ export function ModelsSection({ s, busy, apply, backgroundApply, subtab, onboard
   const compactRatioPreset = COMPACT_RATIO_PRESETS.find(([ratio]) => Math.abs(compactRatio - ratio) < 0.0001);
   const [compactRatioDraft, setCompactRatioDraft] = useState(() => compactRatioPreset ? "" : String(compactRatioPercent));
   const [compactRatioCustomEditing, setCompactRatioCustomEditing] = useState(false);
+  // tl2001: out-of-band cold-batch threshold values are refused loudly by the
+  // config setter; the refusal text shows inline beside the dials (验收 3：
+  // 越界显式报错不静默).
+  const [coldBatchThresholdError, setColdBatchThresholdError] = useState<string | null>(null);
   const compactRatioCustomInputRef = useRef<HTMLInputElement>(null);
   const compactRatioCancelBlurRef = useRef(false);
   const compactRatioDraftPercent = Number(compactRatioDraft);
@@ -4833,6 +4837,67 @@ export function ModelsSection({ s, busy, apply, backgroundApply, subtab, onboard
                   onPick={(ref) => void apply(async () => { await app.SetCompactModel(ref); })}
                 />
               </SettingsField>
+            )}
+
+            {/* tl2001: the cold-batch thresholds ride under the compaction
+                model row as an advanced fold (same <details> shape as the
+                subagent advanced fold above). Visible only while the 707
+                switch is on — the batch refuses to start without a compact
+                model, so hiding the dials with the switch matches the gate.
+                Defaults shown are the effective values (144h / 400 KiB). */}
+            {Boolean(s.experimentalCompactModel) && (
+              <details className="settings-subagent-advanced">
+                <summary>{t("settings.coldBatchAdvanced")}</summary>
+                <SettingsField label={t("settings.coldBatchIdleHours")} hint={t("settings.coldBatchIdleHoursHint")}>
+                  <input
+                    className="mem-input"
+                    type="number"
+                    min={1}
+                    max={720}
+                    value={s.coldBatchCompactIdleHours ?? 144}
+                    disabled={busy}
+                    onChange={(e) => {
+                      const n = Math.round(Number(e.target.value));
+                      if (!Number.isFinite(n)) return;
+                      void apply(async () => {
+                        try {
+                          setColdBatchThresholdError(null);
+                          await app.SetColdBatchCompactIdleHours(n);
+                        } catch (err) {
+                          // Out-of-band values are refused loudly by the
+                          // config setter; surface the refusal instead of
+                          // swallowing it (验收 3：越界显式报错不静默).
+                          setColdBatchThresholdError(String(err));
+                          throw err;
+                        }
+                      });
+                    }}
+                  />
+                </SettingsField>
+                <SettingsField label={t("settings.coldBatchMinKB")} hint={t("settings.coldBatchMinKBHint")}>
+                  <input
+                    className="mem-input"
+                    type="number"
+                    min={1}
+                    value={Math.round((s.coldBatchCompactMinBytes ?? 409600) / 1024)}
+                    disabled={busy}
+                    onChange={(e) => {
+                      const kb = Math.round(Number(e.target.value));
+                      if (!Number.isFinite(kb)) return;
+                      void apply(async () => {
+                        try {
+                          setColdBatchThresholdError(null);
+                          await app.SetColdBatchCompactMinBytes(kb * 1024);
+                        } catch (err) {
+                          setColdBatchThresholdError(String(err));
+                          throw err;
+                        }
+                      });
+                    }}
+                  />
+                </SettingsField>
+                {coldBatchThresholdError && <p role="status" className="web-search-assignment-hint">{coldBatchThresholdError}</p>}
+              </details>
             )}
 
             <SettingsField className="model-assignment-row" label={<ModelSettingHelp label={t("settings.subagentModel")} text={t("providerUI.subagentModelHelp")} />}>

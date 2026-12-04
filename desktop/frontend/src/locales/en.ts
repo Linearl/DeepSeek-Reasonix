@@ -2084,6 +2084,13 @@ export const en = {
   // retired with the dead state chain — the confirm is a dialog now.
   "projectTree.removeProjectShort": "Remove",
   "projectTree.copyPath": "Copy path",
+  // tl2001: the project context-menu cold-batch compact entry.
+  "projectTree.coldBatchCompact": "Compact cold conversations",
+  "projectTree.coldBatchCompactStarted": "Cold-conversation compaction started in the background; a summary will follow",
+  "projectTree.coldBatchCompactNoModel": "No compaction model is set: pick one under Settings → Models → Model preferences first (the conversation model is not used as a fallback)",
+  "projectTree.coldBatchCompactRunning": "A cold-conversation compaction batch is already running; wait for its summary",
+  "projectTree.coldBatchCompactDone": "Cold-conversation compaction finished: compacted {compacted} · skipped {skipped} · failed {failed} (model {model})",
+  "projectTree.coldBatchCompactFailures": "Failures: {items}",
   "projectTree.reloadSessions": "Reload session list",
   "projectTree.reloadSessionsDone": "Removed {n} leftover entries and reloaded",
   // tl1543: startup catalog scan degrade (background scan continues, UI usable) + retry.
@@ -6716,6 +6723,13 @@ export const en = {
   "settings.compactModelPreference": "Compaction model",
   "settings.compactModelPreferenceHelp": "The model (provider/model form) that produces compaction summaries once the context crosses the threshold; configure it under Connections first. Empty keeps the conversation model. Changes apply before the session's next run.",
   "settings.compactModelPreference.none": "No compaction model (use the conversation model)",
+  // tl2001: cold-batch thresholds (the advanced run settings fold under the
+  // compaction model row).
+  "settings.coldBatchAdvanced": "Advanced run settings",
+  "settings.coldBatchIdleHours": "Cold-conversation cooldown (hours)",
+  "settings.coldBatchIdleHoursHint": "\"Compact cold conversations\" only picks sessions idle for longer than this. 1–720 hours, default 144 (7 days).",
+  "settings.coldBatchMinKB": "Cold-conversation size floor (KB)",
+  "settings.coldBatchMinKBHint": "Only sessions whose context exceeds this floor get compacted; shorter conversations are skipped. Default 400 KB.",
 "settings.coldCacheCompact": "Cold-cache compact",
 "settings.coldCacheCompactHint": "Compact a long conversation once before it goes cold: pay one compaction fee now to cut the full-price input on every later wake (a model switch invalidates the cache anyway, so a pre-cold compact wakes warm).",
 "settings.coldCacheCompact.on": "On",
