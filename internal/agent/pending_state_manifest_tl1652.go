@@ -38,6 +38,13 @@ package agent
 // dispPersistedElsewhere——与 sessionRecoveryFailedEvent.RecoveryPending 同款判例）。
 // 20261203（包137 tl1986）：往 boot.go 顶部加 import（iostate）致 CleanupPendingReconciler
 // 行号 204→205 漂移 1 项；按 Struct.field 重定位，语义未变仅刷新行号，disposition 维持原判。
+// 20261204（包138 tl1992）：tl1957 的 Agent.rangesVetoConsultPending 换代为
+// rangesVetoCooldownLeft/rangesVetoRejections/rangesInternalTurn——三个新字段名
+// 都不含 pending 命名族子串（cooldown/rejection/turn），扫描器不再命中，登记随
+// 旧字段一并移除（rangesInternalTurn 语义=折叠事务内的 defer 复位标志，零跨步存活）。
+// 同批 settings_app.go:845→847 / agent.go:713→710 / agent.go:801→798 /
+// agent.go:1795→1792 / agent.go:1999→1996 / config.go:2665→2658 六项行号漂移
+// 重钉（结构位移，字段语义全未变）。
 const (
 	dispDurableAtWrite     = "durable-at-write"
 	dispShutdownFlush      = "shutdown-flush"
@@ -135,9 +142,8 @@ var pendingStateManifest = []pendingStateEntry{
 	{"internal\\acp\\service.go:294", "acpSession.pendingConfig", dispExplicitDrop, "reload 在途"},
 	{"internal\\acp\\service.go:298", "acpSession.pendingReload", dispExplicitDrop, "reload 在途"},
 	{"internal\\agent\\agent.go:537", "Agent.turnTimedOutPendingContinue", dispExplicitDrop, "回合内标志；回合随进程终止，重启后无可恢复对象"},
-	{"internal\\agent\\agent.go:656", "Agent.rangesVetoConsultPending", dispExplicitDrop, "tl1957 新增：veto 征询在途标志（会话内短期语义）；下轮折叠检查按「超时未表态」转拒绝，重启复位即自愈"},
-	{"internal\\agent\\agent.go:713", "Agent.steerQueue", dispExplicitDrop, "回合内 steer 在途队列；中断语义即丢弃，用户重发"},
-	{"internal\\agent\\agent.go:801", "Agent.pending", dispExplicitDrop, "下一回合武装意图；进程终止后用户重发即可"},
+	{"internal\\agent\\agent.go:710", "Agent.steerQueue", dispExplicitDrop, "回合内 steer 在途队列；中断语义即丢弃，用户重发"},
+	{"internal\\agent\\agent.go:798", "Agent.pending", dispExplicitDrop, "下一回合武装意图；进程终止后用户重发即可"},
 	{"internal\\agent\\execute_batch.go:109", "toolOutcome.pendingReceiptCitation", dispExplicitDrop, "tl1762 新增：执行期算好的 citation 后缀，批收尾器终局落笔；中断即随 toolOutcome 废弃，重发即再生"},
 	{"internal\\agent\\incomplete_read.go:84", "incompleteRead.pendingObserved", dispExplicitDrop, "工具执行在途阶段；中断即废弃，重启后重读"},
 	{"internal\\agent\\incomplete_read.go:91", "incompleteRead.pendingReceipt", dispExplicitDrop, "工具执行在途回执；中断即废弃"},
@@ -260,7 +266,7 @@ var pendingStateManifest = []pendingStateEntry{
 	{"desktop\\settings_app.go:333", "BotSettingsView.QueueCap", dispPersistedElsewhere, "配置投影"},
 	{"desktop\\settings_app.go:334", "BotSettingsView.QueueDrop", dispPersistedElsewhere, "配置投影"},
 	{"desktop\\settings_app.go:439", "SettingsView.SessionStorageRestartPending", dispPersistedElsewhere, "投影"},
-	{"desktop\\settings_app.go:845", "DesktopStartupSettingsView.SessionStorageRestartPending", dispPersistedElsewhere, "投影"},
+	{"desktop\\settings_app.go:847", "DesktopStartupSettingsView.SessionStorageRestartPending", dispPersistedElsewhere, "投影"},
 	{"desktop\\subagents_app.go:63", "SubagentArtifactView.PendingMail", dispPersistedElsewhere, "投影"},
 	{"desktop\\tasklist_panel.go:59", "TasklistOverview.Pending", dispPersistedElsewhere, "投影"},
 	{"desktop\\pre_repair_cleanup.go:482", "PreRepairBatchCleanupView.Staged", dispPersistedElsewhere, "前端视图投影（批清理暂存状态）"},
@@ -269,8 +275,8 @@ var pendingStateManifest = []pendingStateEntry{
 	{"desktop\\turn_trace_app.go:52", "turnTraceRecord.FlushCount", dispPersistedElsewhere, "telemetry turnTrace 快照的 JSON 投影字段（tl1979），非内存待落盘态"},
 	{"desktop\\theme_pack.go:230", "ThemeImportResult.PendingID", dispPersistedElsewhere, "结果投影"},
 	{"internal\\acp\\protocol.go:567", "SessionReloadExtensionsResult.Queued", dispPersistedElsewhere, "结果投影"},
-	{"internal\\agent\\agent.go:1795", "Options.MemoryQueue", dispPersistedElsewhere, "配置注入，非内存待落盘态"},
-	{"internal\\agent\\agent.go:1999", "Options.RetryQueueMax", dispPersistedElsewhere, "配置数值，非内存待落盘态"},
+	{"internal\\agent\\agent.go:1792", "Options.MemoryQueue", dispPersistedElsewhere, "配置注入，非内存待落盘态"},
+	{"internal\\agent\\agent.go:1996", "Options.RetryQueueMax", dispPersistedElsewhere, "配置数值，非内存待落盘态"},
 	{"internal\\agent\\agent.go:610", "Agent.retryQueueMax", dispPersistedElsewhere, "配置数值，非内存待落盘态"},
 	{"internal\\appidentity\\identity_windows.go:124", "persistFileVTable.IsDirty", dispPersistedElsewhere, "COM vtable 方法，非状态字段"},
 	{"internal\\boot\\boot.go:205", "Options.CleanupPendingReconciler", dispPersistedElsewhere, "配置"},
@@ -296,7 +302,7 @@ var pendingStateManifest = []pendingStateEntry{
 	{"internal\\config\\config.go:992", "BotPairingConfig.MaxPendingPerPlatform", dispPersistedElsewhere, "配置"},
 	{"internal\\config\\config.go:2241", "AgentConfig.ExperimentalPendingCards", dispPersistedElsewhere, "配置（实验开关）"},
 	{"internal\\config\\config.go:2245", "AgentConfig.PendingCardTTLMinutes", dispPersistedElsewhere, "配置"},
-	{"internal\\config\\config.go:2665", "AgentConfig.RetryQueueMax", dispPersistedElsewhere, "配置"},
+	{"internal\\config\\config.go:2658", "AgentConfig.RetryQueueMax", dispPersistedElsewhere, "配置"},
 	{"internal\\servepool\\servelog.go:97", "serveLogFile.queueDepth", dispPersistedElsewhere, "轮转队列深度=构造参数镜像，重启由配置重建"},
 	{"internal\\sidecarsweep\\classify.go:199", "classification.deferredReason", dispExplicitDrop, "扫描分类统计，重启重扫重算"},
 	{"internal\\sidecarsweep\\scan.go:101", "Totals.Deferred", dispExplicitDrop, "扫描汇总统计，重启重扫重算"},
