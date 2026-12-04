@@ -676,6 +676,7 @@ func (a *App) rebindCandidateBuildOptions(tab *WorkspaceTab, source tabRuntimeSn
 		OnSessionStop:              a.collabSessionStop,
 		OnSessionSetModel:          a.collabSessionSetModel,
 		OnSessionReopen:            a.collabSessionReopen,
+		OnSessionRelease:           a.collabSessionRelease,
 		OnSessionTurnStatus:        a.collabSessionTurnStatus,
 		OnCascadeDelegate:          cascadeDelegateFor,
 		OnCascadeSourceCapability:  cascadeSourceCapabilityFor,

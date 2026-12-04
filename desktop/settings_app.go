@@ -3350,6 +3350,7 @@ func (a *App) buildSettingReplacementController(tab *WorkspaceTab, snap tabRunti
 		OnSessionStop:             a.collabSessionStop,
 		OnSessionSetModel:         a.collabSessionSetModel,
 		OnSessionReopen:           a.collabSessionReopen,
+		OnSessionRelease:          a.collabSessionRelease,
 		OnSessionTurnStatus:       a.collabSessionTurnStatus,
 		OnCascadeDelegate:         cascadeDelegateFor,
 		OnCascadeSourceCapability: cascadeSourceCapabilityFor,

@@ -2251,6 +2251,34 @@ func (a *App) collabSessionReopen(contactID string) (reopened, known bool, err e
 	return false, false, nil
 }
 
+// collabSessionRelease (tl2004) is the session_release tool's host hook: the
+// open-tab precondition lives here because the live controller's in-memory
+// message state is exactly what must not survive an external file repair.
+// Any live target on the session (visible or detached tab) refuses with the
+// "close the tab first" remedy; with no live target the controller is already
+// gone and the agent-local release (orphan lease sweep + snapshot cache drop)
+// is the whole remaining surface. The lease verdict (another process holds
+// it) comes back from ReleaseSessionInProcessState's state and the tool
+// renders it — this hook only refuses on its own precondition.
+func (a *App) collabSessionRelease(sessionPath string) error {
+	sessionPath = strings.TrimSpace(sessionPath)
+	if sessionPath == "" {
+		return fmt.Errorf("session_release: empty session path")
+	}
+	key := sessionRuntimeKey(sessionPath)
+	for _, target := range a.sessionCollabLiveTargets(nil) {
+		if target.ctrl == nil {
+			continue
+		}
+		if sessionRuntimeKey(strings.TrimSpace(target.ctrl.SessionPath())) != key {
+			continue
+		}
+		return fmt.Errorf(
+			"this session still has an open tab in the app — its controller holds the live message state, and releasing around it is what turns repairs into overwrites; close the tab first, then call again")
+	}
+	return nil
+}
+
 // collabSessionTurnStatus (task 319) exposes the peer's authoritative turn
 // lifecycle to the subscription verdict: a turn that reached a NON-completed
 // terminal state (failed/interrupted/recovery_required) is the peer dying

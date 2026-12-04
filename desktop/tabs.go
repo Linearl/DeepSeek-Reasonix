@@ -5033,6 +5033,7 @@ func (a *App) buildTabControllerWithContextCore(tab *WorkspaceTab, loadedSession
 		OnSessionStop:             a.collabSessionStop,
 		OnSessionSetModel:         a.collabSessionSetModel,
 		OnSessionReopen:           a.collabSessionReopen,
+		OnSessionRelease:          a.collabSessionRelease,
 		OnSessionTurnStatus:       a.collabSessionTurnStatus,
 		OnCascadeDelegate:         cascadeDelegateFor,
 		OnCascadeSourceCapability: cascadeSourceCapabilityFor,
