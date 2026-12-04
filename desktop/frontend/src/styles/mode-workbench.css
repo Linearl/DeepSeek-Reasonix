@@ -589,7 +589,8 @@
   margin: 2px 0 0;
   border-radius: var(--radius-md);
   color: var(--fg-dim);
-  font-size: calc(15px * var(--font-scale));
+  /* tl2020：单源化——wb 皮肤 token=15px，等值替换（裸 calc 不再独立写） */
+  font-size: var(--project-tree-project-font);
   font-weight: 500;
 }
 
@@ -611,7 +612,7 @@
   height: 32px;
   min-height: 32px;
   margin: 2px 0 0;
-  font-size: calc(15px * var(--font-scale));
+  font-size: var(--project-tree-project-font);
   font-weight: 500;
 }
 
@@ -640,7 +641,8 @@
 
 .sidebar--workbench .project-tree__folder-main {
   gap: 8px;
-  font-size: calc(15px * var(--font-scale));
+  /* tl2020：单源化（token=15px 等值替换） */
+  font-size: var(--project-tree-project-font);
   font-weight: 500;
 }
 
@@ -722,7 +724,8 @@
   border: 0;
   border-radius: var(--radius-md);
   color: var(--fg-dim);
-  font-size: calc(14px * var(--font-scale));
+  /* tl2020：单源化——wb token=15px，14px 节奏编码为 −1px 派生（等值） */
+  font-size: calc(var(--project-tree-project-font) - 1px);
 }
 
 .sidebar--workbench .project-tree__topic:hover {
@@ -759,7 +762,8 @@
 
 .sidebar--workbench .project-tree__topic-label {
   color: currentColor;
-  font-size: calc(14px * var(--font-scale));
+  /* tl2020：单源化（token−1px 等值替换） */
+  font-size: calc(var(--project-tree-project-font) - 1px);
   font-weight: 500;
 }
 
@@ -1043,7 +1047,11 @@
   padding: 4px 6px;
   border-radius: var(--radius-sm);
   color: var(--fg);
-  font-size: var(--text-md);
+  /* tl2020（18:59 口径）：字号单源 + 3 档层级——wb 会话分组标题归**中档**，
+     与项目名同字号（= token），层级辨识靠本条 font-weight:560/颜色/缩进。
+     3 档映射：大=pgroup(+1px) / 中=folder+group-title(token) /
+     小=topic(−1px)。 */
+  font-size: var(--project-tree-project-font);
   font-weight: 560;
   cursor: pointer;
   user-select: none;
