@@ -5435,6 +5435,10 @@ export const zhTW: Record<DictKey, string> = {
   "settings.rangesFoldVetoHintOn": "開：達到閾值時 host 先徵詢——提醒帶段大小數字，模型可調 compress_ranges 摺疊或拒絕；拒絕後提醒靜默，直到未摺疊增量再漲滿一個閾值才再次徵詢（冷卻按上下文長度計，不按輪數）。",
   "settings.rangesFoldVeto.on": "開",
   "settings.rangesFoldVeto.off": "關",
+  // tl1992（E10/E11 三改拍板）：veto 開關退役=模型始終有選擇權（合併式徵詢
+  // 常開）；組卡兩控件=總開關+拒絕冷卻輪數（新鍵 ranges_veto_cooldown_turns）。
+  "settings.rangesVetoCooldown": "拒絕冷卻輪數",
+  "settings.rangesVetoCooldownHint": "合併式徵詢中模型回答 KEEP（暫不摺疊）或連續輸出不規範後，摺疊徵詢靜默的輪數（預設 3，鉗制 1-20；0=預設）。模型始終有選擇權：每次摺疊前 host 都會徵詢，拒絕只會延後、不會跳過。",
   // tl1787 續作：pre-repair 分叉後設元資訊拼接（events idle sweep 獨立 pass；
   // 拼接判據/檔案袋登記/校驗值重算全在元資訊層，投影零改動零額度）。
   "settings.prepairAutosplice": "備份分叉自癒拼接（後設元資訊）",

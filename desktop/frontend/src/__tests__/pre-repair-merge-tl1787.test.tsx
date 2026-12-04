@@ -280,14 +280,15 @@ console.log("\ntl1787 conversation version management (archive / archived-owner 
   await act(async () => root.unmount());
 }
 
-// ④ 件⑤/A：治理卡 ranges 两行接线本体（task562 钉计数/豁免，这里钉接线）。
+// ④ 件⑤/A：治理卡 ranges 行接线本体（task562 钉计数/豁免，这里钉接线）。
+// tl1992 三改拍板：工具开关（modelRangesCompact）与滑动窗口两控件移出组卡 UI
+// （配置键与注册代码保留，toml 可开不回 UI）——④ 的开关/旋钮接线断言随之退役，
+// lab 注册面断言保留（labLayoutDefault/lab-layout.yaml 的 modelRangesCompact
+// 成员与 labLightKeys 白名单不动，toml power-user 通道在）。
 {
   const pane = readFileSync(resolve(testDir, "../components/ExperimentalLabSection.tsx"), "utf8");
   ok(pane.includes('labLabel("rangesCompact"'), "④ the rangesCompact row label wraps the tier badge (562 pane contract)");
-  ok(pane.includes('labLabel("modelRangesCompact"'), "④ the modelRangesCompact row label wraps the tier badge");
   ok(pane.includes("app.SetExperimentalRangesCompact"), "④ the rangesCompact switch writes through its setter");
-  ok(pane.includes("app.SetExperimentalModelRangesCompact"), "④ the modelRangesCompact switch writes through its setter");
-  ok(pane.includes("app.SetModelRangesFoldWindowMinutes") && pane.includes("app.SetModelRangesFoldWindowMax"), "④ the flood-gate knobs write through their setters");
 
   const layoutDefault = readFileSync(resolve(testDir, "../lab/labLayoutDefault.ts"), "utf8");
   const yaml = readFileSync(resolve(testDir, "../lab/lab-layout.yaml"), "utf8");
@@ -320,6 +321,31 @@ console.log("\ntl1787 conversation version management (archive / archived-owner 
 
   const goPrefs = readFileSync(resolve(testDir, "../../../../desktop/settings_preferences.go"), "utf8");
   ok(goPrefs.includes("func (a *App) SetExperimentalRangesCompact") && goPrefs.includes("func (a *App) SetExperimentalModelRangesCompact"), "④ the Go setter bridges exist (Wails exposure layer)");
+}
+
+// ⑤ tl1992（E10/E11 三改拍板）：组卡 5→2 控件——veto 开关退役（UI 面移除，
+// 模型始终有选择权·合并式征询常开）、工具开关移除（配置键与注册代码保留，
+// toml 可开不回 UI）；新增拒绝冷却轮数输入（ranges_veto_cooldown_turns）；
+// 滑动窗口/阈值键保留。
+{
+  const pane = readFileSync(resolve(testDir, "../components/ExperimentalLabSection.tsx"), "utf8");
+  ok(!pane.includes("settings.rangesFoldVeto"), "⑤ the retired veto toggle rows are gone from the ranges card");
+  ok(!pane.includes("SetRangesFoldReminderVeto"), "⑤ the retired veto setter is no longer called");
+  ok(!pane.includes("SetExperimentalModelRangesCompact"), "⑤ the tool switch control is removed from the ranges card (key + registration stay)");
+  ok(pane.includes("settings.rangesVetoCooldown"), "⑤ the refusal cooldown turns control is wired");
+  ok(pane.includes("SetRangesVetoCooldownTurns"), "⑤ the cooldown input writes through its tl1992 setter");
+  ok(pane.includes("app.SetRangesFoldThresholdTokens"), "⑤ the threshold control survives (tl1957 key kept)");
+  for (const locale of ["zh", "en", "zh-TW"]) {
+    const dict = readFileSync(resolve(testDir, `../locales/${locale}.ts`), "utf8");
+    const missing = ["settings.rangesVetoCooldown", "settings.rangesVetoCooldownHint"].filter((k) => !dict.includes(`"${k}"`));
+    ok(missing.length === 0, `⑤ ${locale} carries the tl1992 cooldown keys (missing: ${JSON.stringify(missing)})`);
+  }
+  const bridge = readFileSync(resolve(testDir, "../lib/bridge.ts"), "utf8");
+  ok(bridge.includes("SetRangesVetoCooldownTurns(turns: number): Promise<void>"), "⑤ the tl1992 cooldown setter is declared on AppBindings");
+  ok(!bridge.includes("SetRangesFoldReminderVeto(enabled: boolean): Promise<void>"), "⑤ the retired veto setter is gone from AppBindings");
+  const goPrefs = readFileSync(resolve(testDir, "../../../../desktop/settings_preferences.go"), "utf8");
+  ok(goPrefs.includes("func (a *App) SetRangesVetoCooldownTurns"), "⑤ the Go cooldown setter bridge exists");
+  ok(!goPrefs.includes("SetRangesFoldReminderVeto"), "⑤ the retired veto Go setter is removed");
 }
 
 // ⑤ tl1787 续作：后台自愈拼接的接线钉（开关面 + 档案袋登记标注）。

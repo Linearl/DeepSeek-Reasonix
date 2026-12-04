@@ -3745,6 +3745,11 @@ export const en = {
   "settings.rangesFoldVetoHintOn": "On: at the threshold the host asks first — the reminder carries the segment size and the model folds via compress_ranges or declines; after a refusal the reminder stays quiet until the un-folded segment grows by another threshold step (cooldown measured by context length, not rounds).",
   "settings.rangesFoldVeto.on": "On",
   "settings.rangesFoldVeto.off": "Off",
+  // tl1992 (E10/E11): veto switch retired — the model always has the choice
+  // (merged consult is always on); the card keeps two controls: the master
+  // switch + the refusal cooldown turns (new key ranges_veto_cooldown_turns).
+  "settings.rangesVetoCooldown": "Refusal cooldown turns",
+  "settings.rangesVetoCooldownHint": "After the model answers KEEP in the merged consult (or produces malformed output twice), the fold consult stays quiet for this many turns (default 3, clamped 1-20; 0 = default). The model always has the choice: the host consults before every fold, and a refusal only delays it.",
   // tl1787 continuation: pre-repair fork background metadata splice (an
   // events-idle-sweep pass; projection content stays byte-for-byte untouched).
   "settings.prepairAutosplice": "Backup fork self-heal splice (background metadata)",

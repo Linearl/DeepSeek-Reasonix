@@ -2409,10 +2409,11 @@ export interface AppBindings extends ToolRecoveryBindings, ModelSettingsBindings
   SetExperimentalModelRangesCompact(enabled: boolean): Promise<void>;
   SetModelRangesFoldWindowMinutes(minutes: number): Promise<void>;
   SetModelRangesFoldWindowMax(maxFolds: number): Promise<void>;
-  // tl1957: ranges 组卡 5 控件写通道补齐——折叠阈值（0=默认，钳 [20K,100K]）
-  // 与 veto 提醒拒绝权开关（默认关）。
+  // tl1957/tl1992: ranges 组卡两控件写通道——折叠阈值（0=默认，钳 [20K,100K]）
+  // 与拒绝冷却轮数（0=默认，钳 [1,20]）。tl1992: SetRangesFoldReminderVeto
+  // 退役（模型始终有选择权）。
   SetRangesFoldThresholdTokens(tokens: number): Promise<void>;
-  SetRangesFoldReminderVeto(enabled: boolean): Promise<void>;
+  SetRangesVetoCooldownTurns(turns: number): Promise<void>;
   // tl1787 续作: pre-repair 分叉后台元信息拼接开关（events idle sweep 独立
   // pass；默认关）。
   SetExperimentalPrepairAutosplice(enabled: boolean): Promise<void>;
@@ -7674,7 +7675,7 @@ function makeMockApp(): AppBindings {
     async SetModelRangesFoldWindowMinutes() {},
     async SetModelRangesFoldWindowMax() {},
     async SetRangesFoldThresholdTokens() {},
-    async SetRangesFoldReminderVeto() {},
+    async SetRangesVetoCooldownTurns() {},
     async SetExperimentalPrepairAutosplice() {},
     async RunSelectionSideQuery() { return ""; },
     async SetExperimentalSelectionActions() {},
