@@ -65,10 +65,25 @@ const (
 	// HealthTokenSourceUsageActual: the criterion read the trusted
 	// provider-measured context size injected by the host (tl1183 anchor).
 	HealthTokenSourceUsageActual = "usage_actual"
+	// HealthTokenSourceUsageActualBaseline (tl2015): the guarded current-view
+	// pricing (observedContextTokens) was refused — after a restart the
+	// restored projection can serve a view smaller than the anchor's measured
+	// one (a fold landed near shutdown, or the degraded tail view), and the
+	// delta term may not re-add the folded prefix — so the criterion rides the
+	// anchor's OWN provider-measured request price (the last actually-served
+	// view, prompt+completion) instead of falling back to the estimate. Still
+	// a provider measurement, still wins over the estimate (tl1506 有实账按实账判).
+	HealthTokenSourceUsageActualBaseline = "usage_actual_baseline"
 	// HealthTokenSourceProjectionEstimate: no trusted actual exists (fresh
 	// process, closed session); the criterion fell back to the local
 	// pricing-caliber projection estimate.
 	HealthTokenSourceProjectionEstimate = "projection_estimate"
+	// estimateDisqualificationDeviation (tl2015 验收③): when a trusted actual
+	// coexists with the local estimate and the two diverge by more than this
+	// fraction of the actual, the estimate is barred as a cut basis — the
+	// 20261204 15:29 scene priced the same session 1,216,484 (estimate) vs
+	// ~756k (actual), a ~60% overestimate that alone drove a destructive diet.
+	estimateDisqualificationDeviation = 0.30
 )
 
 // SessionHealthReport is the full read-only verdict for one session file.
@@ -88,8 +103,15 @@ type SessionHealthReport struct {
 	ActualContextTokens       int `json:"actual_context_tokens,omitempty"`
 	EstimatedProjectionTokens int `json:"estimated_projection_tokens,omitempty"`
 	// TokenSource names which caliber produced ProjectionTokens
-	// (HealthTokenSourceUsageActual / HealthTokenSourceProjectionEstimate).
+	// (HealthTokenSourceUsageActual / HealthTokenSourceUsageActualBaseline /
+	// HealthTokenSourceProjectionEstimate).
 	TokenSource string `json:"token_source,omitempty"`
+	// EstimateDisqualifiedForCut (tl2015 验收③): a trusted actual coexists
+	// with the local estimate and the estimate deviates more than
+	// estimateDisqualificationDeviation (30%) from it — the estimate must not
+	// decide a destructive cut for this session (宁可少裁不错裁); the verdict
+	// rides the actual and the diet's estimate pre-gate stays conservative.
+	EstimateDisqualifiedForCut bool `json:"estimate_disqualified_for_cut,omitempty"`
 	// CompactFailStreak echoes the injected reading so callers can quote it.
 	CompactFailStreak int `json:"compact_fail_streak,omitempty"`
 }
@@ -113,6 +135,13 @@ type HealthInspectOptions struct {
 	// 只传可信实账（非 Estimated/Unknown 重建值）——信任闸在
 	// observedContextTokens，本层不再复检。
 	ActualContextTokens int
+	// ActualContextTokensSource (tl2015) names the caliber the injected actual
+	// came from: empty = HealthTokenSourceUsageActual (the guarded current-view
+	// pricing), or HealthTokenSourceUsageActualBaseline when the host injected
+	// the anchor's own served-request price (restart leg, guarded pricing
+	// refused). Purely diagnostic — it flows into SessionHealthReport.TokenSource
+	// so the diet verdict log shows which leg decided.
+	ActualContextTokensSource string
 }
 
 // InspectSessionHealth runs the read-only criteria against one session file.
@@ -177,6 +206,17 @@ func InspectSessionHealthContext(ctx context.Context, path string, opts HealthIn
 	report.EstimatedProjectionTokens = estimatedTokens
 	report.ProjectionTokens = tokens
 	report.TokenSource = tokenSource
+	// tl2015 验收③: with a trusted actual on the record, an estimate that
+	// diverges >30% from it is disqualified as a cut basis — the verdict and
+	// the diet decision must quote the actual, and the divergence is reported
+	// so the verdict log can show why the estimate was not trusted.
+	if opts.ActualContextTokens > 0 && estimatedTokens > 0 {
+		deviation := estimatedTokens - opts.ActualContextTokens
+		if deviation < 0 {
+			deviation = -deviation
+		}
+		report.EstimateDisqualifiedForCut = float64(deviation) > estimateDisqualificationDeviation*float64(opts.ActualContextTokens)
+	}
 	if float64(tokens) >= float64(window)*projectionOverflowRatio {
 		report.Healthy = false
 		report.Issues = append(report.Issues, SessionHealthIssue{
@@ -203,9 +243,14 @@ func InspectSessionHealthContext(ctx context.Context, path string, opts HealthIn
 // healthProjectionCriterionTokens is the tl1506 three-segment criterion
 // selector: a trusted provider-measured actual wins outright; only its absence
 // falls back to the local projection estimate. The source label rides along so
-// the issue detail, the report and the repair log quote the same caliber.
+// the issue detail, the report and the repair log quote the same caliber
+// (tl2015: the host may narrow the leg — usage_actual vs usage_actual_baseline
+// — via ActualContextTokensSource).
 func healthProjectionCriterionTokens(msgs []provider.Message, opts HealthInspectOptions) (int, string) {
 	if opts.ActualContextTokens > 0 {
+		if opts.ActualContextTokensSource != "" {
+			return opts.ActualContextTokens, opts.ActualContextTokensSource
+		}
 		return opts.ActualContextTokens, HealthTokenSourceUsageActual
 	}
 	return estimateProjectionTokens(msgs), HealthTokenSourceProjectionEstimate
@@ -213,6 +258,9 @@ func healthProjectionCriterionTokens(msgs []provider.Message, opts HealthInspect
 
 func healthProjectionCriterionTokensWithEstimate(estimatedTokens int, opts HealthInspectOptions) (int, string) {
 	if opts.ActualContextTokens > 0 {
+		if opts.ActualContextTokensSource != "" {
+			return opts.ActualContextTokens, opts.ActualContextTokensSource
+		}
 		return opts.ActualContextTokens, HealthTokenSourceUsageActual
 	}
 	return estimatedTokens, HealthTokenSourceProjectionEstimate

@@ -160,14 +160,41 @@ func (a *Agent) observedContextTokens(visible []provider.Message) (int, bool) {
 // HealthInspectOptions.ActualContextTokens so the over-window criterion judges
 // by the provider's own accounting before falling back to the local estimate —
 // 用户终裁 20261109（tl1506）：超窗判据有实账按实账判，无实账才退回估算。
+//
+// tl2015 restart leg: after a relaunch the restored projection can serve a
+// view SMALLER than the anchor's measured one (a fold landed near shutdown,
+// or the degraded tail view) and the guarded pricing refuses (its delta term
+// may not re-add the folded prefix) — that refusal read actual_tokens=0 in
+// the 20261204 15:29 verdict and the criterion fell back to the pricing
+// estimate, which overpriced the canonical ~60% and fired a destructive diet
+// on an under-window session. The anchor's OWN provider-measured request
+// price (trustedContextBaselineBase, the tl1644 composition) is still a true
+// actual of a view that was really served, so it takes the fallback leg with
+// the HealthTokenSourceUsageActualBaseline label instead of conceding to the
+// estimate. The source is reported so the verdict log shows which leg decided.
 func (a *Agent) TrustedObservedContextTokens() (int, bool) {
+	tokens, _, ok := a.TrustedObservedContextTokensSource()
+	return tokens, ok
+}
+
+// TrustedObservedContextTokensSource is TrustedObservedContextTokens with the
+// deciding leg named: HealthTokenSourceUsageActual (guarded current-view
+// pricing), HealthTokenSourceUsageActualBaseline (anchor's own served-request
+// price, restart leg), or ok=false when no trusted anchor exists at all.
+func (a *Agent) TrustedObservedContextTokensSource() (int, string, bool) {
 	if a == nil {
-		return 0, false
+		return 0, "", false
 	}
 	if a.Session() == nil {
-		return 0, false
+		return 0, "", false
 	}
-	return a.observedContextTokens(a.modelVisibleMessages())
+	if n, ok := a.observedContextTokens(a.modelVisibleMessages()); ok {
+		return n, HealthTokenSourceUsageActual, true
+	}
+	if n, ok := a.trustedContextBaselineBase(); ok {
+		return n, HealthTokenSourceUsageActualBaseline, true
+	}
+	return 0, "", false
 }
 
 // trustedContextBaselineBase is the anchor's OWN measurement (tl1644): the

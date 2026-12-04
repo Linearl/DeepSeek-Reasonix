@@ -1904,6 +1904,8 @@ export const zh: Record<DictKey, string> = {
   "recovery.noticeAlsoOpen": "这个会话也在另一个 Reasonix 实例中打开。双方都可能保存；发生冲突时会分出恢复副本。",
   "recovery.noticeHeadSwitched": "已打开该会话的最新版本，其他保存版本可在“查看版本”中查看。",
   "recovery.noticeRepairStillOverWindow": "这次修复把检查点补了回来，但会话仍超出模型窗口——请再跑一次修复并勾选 Diet（减肥），剥图折叠后即可恢复可用。",
+  // tl2015：仅估算判超窗（无可信实账）不自动 Diet，候人工确认。
+  "recovery.noticeDietEstimateOnly": "这个会话按本地估算疑似超出模型窗口，但当前没有可信的实测读数——已跳过自动裁剪（剥图/折叠不可自动执行）。请到「设置 → 修复会话」面板人工确认后再决定是否裁剪。",
   "recovery.noticeSelectedHeadBehind": "已打开一个较旧的版本（{selectedMessages} 条），另一版本更长且更新（{otherMessages} 条）；如需那条链，可在“查看版本”中手动切换。",
   "recovery.noticeMaterializationLag": "本会话有 {gap} 条历史未落入本地记录（事件日志 {eventChain} 条，本地记录 {materialized} 条）；可在「设置 → 存储与路径 → 工作阶段版本与副本」面板中找到该会话，展开后执行“修复”。",
   // tl1572: 面板能力=只读查看（pre-repair 分区），文案据此收口，不再承诺「切回」。

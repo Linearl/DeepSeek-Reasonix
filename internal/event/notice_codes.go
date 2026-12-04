@@ -121,6 +121,13 @@ const (
 	// carries action=key=value readings; every moved-aside version stays in
 	// the versions panel, so the heal is reversible.
 	NoticeCodeSessionSelfHealed = "session_selfhealed"
+	// tl2015: the open-session heal flagged a projection overflow judged ONLY
+	// by the local pricing estimate (no trusted usage actual exists — e.g. a
+	// session with no anchor at all). A diet is destructive (strips images,
+	// folds history), so an estimate-only verdict no longer auto-runs it: the
+	// notice asks the user to confirm manually from the repair panel. 宁可少裁
+	// 不错裁 (the 20261203/20261204 four actual=0 misjudgment scenes).
+	NoticeCodeSessionDietEstimateOnly = "session_diet_estimate_only"
 	// 任务 1011: consecutive compaction passes keep failing at runtime. The
 	// notice only reports the streak; the local projection diet runs on the
 	// open-session heal or a manual repair, never mid-turn.
