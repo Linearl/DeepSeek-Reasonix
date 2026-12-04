@@ -60,8 +60,10 @@ func TestReadSessionEventLogHeaderLegitPathGreen(t *testing.T) {
 func TestReadSessionEventLogHeaderRefusesDotDotTraversal(t *testing.T) {
 	tmp := t.TempDir()
 	writeEventLogHeaderFixture(t, tmp+"/s.events.jsonl")
-	// 解析结果与 tmp/s.jsonl 同一文件，但字符串携带 ".."。
-	traversal := filepath.Join(tmp, "x", "..", "s.jsonl")
+	// 解析结果与 tmp/s.jsonl 同一文件，但字符串携带 ".."。注意不能用
+	// filepath.Join 构造——Join 的 Clean 会把 ".." 洗掉（首轮实测踩坑），
+	// 必须字符串拼接保留字面 ".."。
+	traversal := filepath.Join(tmp, "x") + `/../s.jsonl`
 
 	_, ok, err := readSessionEventLogHeader(traversal)
 	if err != nil {
@@ -76,7 +78,8 @@ func TestReadSessionEventLogHeaderRefusesDotDotTraversal(t *testing.T) {
 // 回退全量 replay），不触碰任何文件系统 sink。
 func TestCachedSessionLoadResultDotDotPathIsPlainMiss(t *testing.T) {
 	tmp := t.TempDir()
-	traversal := filepath.Join(tmp, "y", "..", "missing.jsonl")
+	// 同上：字符串拼接保留字面 ".."（Join 会清洗，首轮实测踩坑）。
+	traversal := filepath.Join(tmp, "y") + `/../missing.jsonl`
 
 	if _, ok := cachedSessionLoadResult(traversal, nil); ok {
 		t.Fatalf("cachedSessionLoadResult(%q) hit; want a plain miss for a ..-traversal path", traversal)
