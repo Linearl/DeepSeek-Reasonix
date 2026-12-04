@@ -10,6 +10,7 @@ package main
 
 import (
 	"context"
+	"reasonix/desktop/internal/desktop/collab"
 	"testing"
 	"time"
 
@@ -56,21 +57,18 @@ func TestCleanCollabMailNowRetention(t *testing.T) {
 func TestCleanCollabMailNowCleanupRule(t *testing.T) {
 	isolateDesktopUserDirs(t)
 	// 注入花名册：只有 sc_main 活着 —— sc_alice 对清理规则而言是「已删除」。
-	restoreFn := identityScanFn
-	restoreNow := identityScanNow
-	restoreCache := identityScanCache
-	restoreAt := identityScanAt
+	restoreFn := collab.IdentityScanFn
+	restoreNow := collab.IdentityScanNow
 	t.Cleanup(func() {
-		identityScanFn = restoreFn
-		identityScanNow = restoreNow
-		identityScanCache = restoreCache
-		identityScanAt = restoreAt
+		collab.IdentityScanFn = restoreFn
+		collab.IdentityScanNow = restoreNow
+		collab.ResetIdentityScanCache()
 	})
-	identityScanFn = func() []sessioncollab.Identity {
+	collab.ResetIdentityScanCache()
+	collab.IdentityScanFn = func() []sessioncollab.Identity {
 		return []sessioncollab.Identity{{ContactID: "sc_main", SessionPath: "main.jsonl"}}
 	}
-	identityScanCache = nil
-	identityScanAt = time.Time{}
+	collab.ResetIdentityScanCache()
 
 	app := NewApp()
 	// 先落规则再投信：SetCleanupRule 自带一次立即清理，先设规则才轮到按钮

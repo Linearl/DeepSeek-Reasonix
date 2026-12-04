@@ -7,6 +7,7 @@ package main
 
 import (
 	"context"
+	"reasonix/desktop/internal/desktop/collab"
 	"testing"
 
 	"reasonix/internal/collabchannel"
@@ -14,13 +15,13 @@ import (
 	"reasonix/internal/sessioncollab"
 )
 
-// channelHumanSpawn 的同步替身：捕获 job 并立即执行，让测试确定性地观察
+// collab.ChannelHumanSpawn 的同步替身：捕获 job 并立即执行，让测试确定性地观察
 // fan-out 结果（生产是 go job() 后台错峰）。
 func captureHumanDrain(t *testing.T) {
 	t.Helper()
-	restore := channelHumanSpawn
-	t.Cleanup(func() { channelHumanSpawn = restore })
-	channelHumanSpawn = func(job func()) { job() }
+	restore := collab.ChannelHumanSpawn
+	t.Cleanup(func() { collab.ChannelHumanSpawn = restore })
+	collab.ChannelHumanSpawn = func(job func()) { job() }
 }
 
 func TestChannelHumanAPIEndToEnd(t *testing.T) {
