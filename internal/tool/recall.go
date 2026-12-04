@@ -19,6 +19,12 @@ type RecallRequest struct {
 	Query string
 	// Limit caps the number of search hits.
 	Limit int
+	// OutputMode selects how the recalled content is delivered: "" (inline,
+	// the default) returns it in the tool result; "file" (tl1993) writes it to
+	// a session temporary file and returns only the path, so a large recall
+	// can be read back in slices with read_file/grep instead of filling the
+	// context window. The same per-generation recall budget meters both modes.
+	OutputMode string
 }
 
 // RecallHit is one search result: what matched, and the address to read it

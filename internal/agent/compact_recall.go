@@ -86,17 +86,30 @@ func (a *Agent) recallContext(_ context.Context, req tool.RecallRequest) (tool.R
 	budget := a.recallBudget()
 	left := budget - state.Recall.SpentTokens
 	if query != "" {
-		return a.searchRecallLocked(canonical[:covered], query, req, budget, left)
+		// tl1993: 搜索域剔除仍可见的 kept 位置（可见段搜它无意义且白烧预算）。
+		// 传 skip 集而非切片过滤——命中地址必须保持 canonical 坐标不重排。
+		skip := recallVisibleBelowCovered(canonical, covered, state.Projection.Messages)
+		return a.searchRecallLocked(canonical[:covered], query, req, budget, left, skip)
 	}
 
+	// tl1993: ranges 笔记的 #n 源引用按折叠时视图编号，非 canonical 坐标——
+	// ref 值越过覆盖边界时不得再假称「仍在上下文」。
+	noteRefs := parseRecallNoteRefs(state.Projection.Messages)
 	var body strings.Builder
 	var recalled, missing []int
 	for _, pos := range req.Positions {
-		if pos < 0 || pos >= len(canonical) {
+		if pos < 0 {
 			missing = append(missing, pos)
 			continue
 		}
 		if pos >= covered {
+			if refIntervalsContain(noteRefs, pos) {
+				return tool.RecallResult{}, recallNoteRefRefusal(pos)
+			}
+			if pos >= len(canonical) {
+				missing = append(missing, pos)
+				continue
+			}
 			return tool.RecallResult{}, fmt.Errorf("recall: #%d is not folded — it is still in your context, so read it there", pos)
 		}
 		rendered := renderRecallSpan(recallSpan(canonical, pos))
@@ -233,8 +246,10 @@ type recallDoc struct {
 // buildRecallDocs turns the folded region into searchable units. A tool result
 // is searched on its own text but addressed by the assistant call above it,
 // because recallSpan reads a call together with its results: addressing the
-// result would return output without the command behind it.
-func buildRecallDocs(region []provider.Message) []recallDoc {
+// result would return output without the command behind it. skip (tl1993)
+// names still-visible region indices whose docs must not be built; doc
+// positions stay canonical region indices.
+func buildRecallDocs(region []provider.Message, skip map[int]bool) []recallDoc {
 	callAt := map[string]int{}
 	callName := map[string]string{}
 	var docs []recallDoc
@@ -252,7 +267,7 @@ func buildRecallDocs(region []provider.Message) []recallDoc {
 		})
 	}
 	for i, m := range region {
-		if m.LocalOnly {
+		if m.LocalOnly || skip[i] {
 			continue
 		}
 		for _, tc := range m.ToolCalls {
@@ -281,18 +296,21 @@ func buildRecallDocs(region []provider.Message) []recallDoc {
 }
 
 // searchRecallLocked ranks the folded region and charges the snippets to this
-// generation's recall budget. Callers hold compactionMu.
-func (a *Agent) searchRecallLocked(region []provider.Message, query string, req tool.RecallRequest, budget, left int) (tool.RecallResult, error) {
-	hits, err := searchFoldedRegion(region, query, normalizeRecallLimit(req.Limit))
+// generation's recall budget. Callers hold compactionMu. skip names region
+// indices whose content is still visible in the projection (tl1993): they are
+// left out of the docs, while hit addresses stay canonical region indices.
+func (a *Agent) searchRecallLocked(region []provider.Message, query string, req tool.RecallRequest, budget, left int, skip map[int]bool) (tool.RecallResult, error) {
+	hits, err := searchFoldedRegion(region, query, normalizeRecallLimit(req.Limit), skip)
 	if err != nil {
 		return tool.RecallResult{BudgetLeft: left}, err
 	}
+	searched := len(region) - len(skip)
 	if len(hits) == 0 {
 		// Not an error: "it is not in the folded region" is an answer, and
 		// failing the call would read as the search itself being broken.
 		return tool.RecallResult{
-			Text:     fmt.Sprintf("No folded message matches %q. The %d folded messages were all searched.", query, len(region)),
-			Searched: len(region), BudgetLeft: left,
+			Text:     fmt.Sprintf("No folded message matches %q. The %d folded messages were all searched.", query, searched),
+			Searched: searched, BudgetLeft: left,
 		}, nil
 	}
 	text := renderRecallHits(query, hits)
@@ -304,18 +322,18 @@ func (a *Agent) searchRecallLocked(region []provider.Message, query string, req 
 	a.sess.compactionState.Recall.SpentTokens += cost
 	a.persistRecallLedger()
 	return tool.RecallResult{
-		Text: text, Hits: hits, Searched: len(region),
+		Text: text, Hits: hits, Searched: searched,
 		Tokens: cost, BudgetLeft: budget - a.sess.compactionState.Recall.SpentTokens,
 	}, nil
 }
 
 // searchFoldedRegion ranks the folded region against a query.
-func searchFoldedRegion(region []provider.Message, query string, limit int) ([]tool.RecallHit, error) {
+func searchFoldedRegion(region []provider.Message, query string, limit int, skip map[int]bool) ([]tool.RecallHit, error) {
 	terms, err := retrieval.QueryTerms(query)
 	if err != nil {
 		return nil, fmt.Errorf("recall: %w", err)
 	}
-	docs := buildRecallDocs(region)
+	docs := buildRecallDocs(region, skip)
 	counts := make([]map[string]int, 0, len(docs))
 	for _, d := range docs {
 		counts = append(counts, d.counts)
