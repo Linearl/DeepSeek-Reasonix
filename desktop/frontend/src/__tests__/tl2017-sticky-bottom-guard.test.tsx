@@ -27,7 +27,7 @@
 //      no-op、流式增高 tail follow 照常）。
 
 import { JSDOM } from "jsdom";
-import { TranscriptKernel, TRANSCRIPT_BOTTOM_THRESHOLD_PX } from "../lib/transcriptKernel";
+import { TranscriptKernel, TRANSCRIPT_BOTTOM_THRESHOLD_PX, type ScrollTransaction } from "../lib/transcriptKernel";
 import { TranscriptViewportWriter } from "../lib/transcriptViewportWriter";
 import { createScrollBounceTracer } from "../lib/scrollBounceTrace";
 import { TranscriptTestClock } from "./transcript-test-clock";
@@ -114,13 +114,35 @@ function makeHarness(scroller?: StubScroller): Harness {
   return { clock, kernel, writer, scroller: sc, flips };
 }
 
+// begin 的非空收窄：本 harness 无手势、无在飞事务，begin 不应返回 null；
+// 万一为 null 记一次失败并返回哨兵事务（correctAnchor 按 id 不匹配安全空转），
+// 后续断言各自记录真实读数。
+function requireTransaction(tx: ScrollTransaction | null, label: string): ScrollTransaction {
+  if (!tx) {
+    process.stdout.write(`  FAIL  ${label}\n`);
+    failed += 1;
+    process.exitCode = 1;
+    return { id: -1, generation: 0, geometryRevision: 0, kind: "restore", status: "cancelled" };
+  }
+  return tx;
+}
+
 // 贴底 + passive restore 事务（beginAnchorRestore 的 reader 分支同型）。
-function beginPassiveRestore(harness: Harness): ReturnType<TranscriptKernel["begin"]> {
-  return harness.kernel.begin(
+function beginPassiveRestore(harness: Harness): ScrollTransaction {
+  return requireTransaction(harness.kernel.begin(
     "restore",
     { kind: "block", blockKey: "fold-anchor", offsetPx: 0 },
     { passive: true },
-  );
+  ), "beginPassiveRestore: the restore transaction began");
+}
+
+// 直接 begin 形态的共用包装（G4/G5/G6 用）。
+function beginRestore(harness: Harness, blockKey: string): ScrollTransaction {
+  return requireTransaction(harness.kernel.begin(
+    "restore",
+    { kind: "block", blockKey, offsetPx: 0 },
+    { passive: true },
+  ), `beginRestore(${blockKey}): the restore transaction began`);
 }
 
 const blockTopFoldAnchor = () => FOLD_ANCHOR_TOP;
@@ -239,11 +261,7 @@ process.stdout.write("\n[tl2017] A 腿：correctAnchor 贴底保护（kernel 单
 {
   const harness = makeHarness();
   harness.scroller.setTop(SCENE_FLOOR);
-  const transaction = harness.kernel.begin(
-    "restore",
-    { kind: "block", blockKey: "near-block", offsetPx: 0 },
-    { passive: true },
-  );
+  const transaction = beginRestore(harness, "near-block");
   const nearTop = SCENE_FLOOR - TRANSCRIPT_BOTTOM_THRESHOLD_PX; // 恰在容差线上
   const synced = harness.kernel.correctAnchor(transaction, () => nearTop, {
     scrollTop: SCENE_FLOOR,
