@@ -645,17 +645,14 @@ type Agent struct {
 	// 不能每轮都走一次配置读取;缓存让改动在 ≤TTL 内生效(重启会话立即可见)。
 	rangesSwitchCached atomic.Bool
 	rangesSwitchUntil  atomic.Int64
-	// tl1957 veto 通道状态(rev4 口径;内存态,重启即复位——冷却本就是
-	// 会话内短期语义):
-	//   rangesVetoConsultPending:上轮已注入征询、模型尚未表态(下轮低于触发
-	//     线的检查若仍见段满阈值,即按「超时未表态视为拒绝」转冷却);
-	//   rangesVetoRefusedSeg:拒绝时的段大小(>0=冷却中),解除=段在其上再
-	//     涨满一个阈值(rev4:冷却按上下文长度计,替代按轮数);
-	//   rangesVetoRejections:累计拒绝次数(veto-rejected 打点的冷却计数)。
-	// 读写只发生在折叠事务内(compactionRunMu 持有)+原子量,并发安全同上。
-	rangesVetoConsultPending atomic.Bool
-	rangesVetoRefusedSeg     atomic.Int64
-	rangesVetoRejections     atomic.Int64
+	// tl1992 (E3/E10/E11): 合并式征询冷却与内部 turn 标记(内存态,重启即复位):
+	//   rangesVetoCooldownLeft: 模型拒绝(KEEP)或连续不规范输出后的剩余冷却轮数
+	//     (默认 3 轮,配置键 ranges_veto_cooldown_turns);
+	//   rangesVetoRejections: 累计拒绝次数(veto-rejected 打点的冷却计数);
+	//   rangesInternalTurn: 追加式合并征询在途标记(E3 系统内部 turn 语义)。
+	rangesVetoCooldownLeft atomic.Int64
+	rangesVetoRejections   atomic.Int64
+	rangesInternalTurn     atomic.Bool
 	// tl1419: 模型驱动 ranges 折叠(model_ranges 触发源)在洪水闸滑动窗口
 	// 内的安装时刻表(UnixNano)。窗口参数与上限由配置活读
 	// (config.ModelRangesFoldWindowLive);并发安全由 compactionRunMu 承担
