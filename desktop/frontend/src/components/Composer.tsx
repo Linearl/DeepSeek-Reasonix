@@ -4311,6 +4311,12 @@ export function Composer({
     setInputMenuPoint(contextMenuPointFromEvent(event));
   };
 
+  // tl2029: stable onClose identity. An inline arrow here rebuilt per render,
+  // which re-fired ContextMenu's [open, onClose] passive effect on every host
+  // re-render and fed the #185 nested-update storm (see ContextMenu.tsx tl2029
+  // note); setInputMenuPoint is a stable setter so the closure is effect-free.
+  const closeInputMenu = useCallback(() => setInputMenuPoint(null), []);
+
   const hasWorkspaceReferenceDrag = (dataTransfer: DataTransfer): boolean =>
     Array.from(dataTransfer.types).includes(WORKSPACE_REF_DRAG_TYPE);
 
@@ -6628,7 +6634,7 @@ export function Composer({
           className="context-menu--composer-input"
           minWidth={64}
           ariaLabel={t("composer.inputActions")}
-          onClose={() => setInputMenuPoint(null)}
+          onClose={closeInputMenu}
         />
         <div className={composerMetaClass} ref={composerMetaRef}>
           <div className="composer-meta__params">

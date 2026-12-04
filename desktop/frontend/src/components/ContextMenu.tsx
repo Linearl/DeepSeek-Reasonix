@@ -63,6 +63,18 @@ function clampMenuPoint(left: number, top: number, width: number, height: number
   };
 }
 
+// tl2029: position equality by value (not reference). The clamp always builds a
+// fresh object, so an unguarded setPosition re-rendered the menu on EVERY fire
+// of the [open, point, items] layout effect — and callers rebuild `items` and
+// `onClose` per render (Composer's input menu), turning every host re-render
+// (tab switch, running tick, stream delta) into +1 nested update. Stacked up to
+// React #185 (maximum update depth) → full-tree unmount, field crash on build
+// f698b3cb82. Same guard convention AnchoredPopover already applies via
+// samePosition(); keyboardTarget is focus-only (never read from `position`).
+function sameMenuPoint(a: ContextMenuPoint | null, b: ContextMenuPoint): boolean {
+  return a !== null && a.left === b.left && a.top === b.top;
+}
+
 export function contextMenuPointFromEvent(
   event: ReactMouseEvent<HTMLElement> | ReactKeyboardEvent<HTMLElement>,
 ): ContextMenuPoint {
@@ -111,11 +123,23 @@ export function ContextMenu({
     if (!open || !point) return;
     const rect = menuRef.current?.getBoundingClientRect();
     if (!rect) {
-      setPosition(point);
+      // tl2029: skip the set when the values already match — an unconditional
+      // fresh-object setState here re-rendered the menu on every effect fire.
+      setPosition((current) => (sameMenuPoint(current, point) ? current : point));
       return;
     }
-    setPosition(clampMenuPoint(point.left, point.top, rect.width, rect.height));
-  }, [open, point, items]);
+    const next = clampMenuPoint(point.left, point.top, rect.width, rect.height);
+    setPosition((current) => (sameMenuPoint(current, next) ? current : next));
+    // tl2029: `items` is deliberately NOT a dependency. Callers rebuild the
+    // items array per render (Composer's input menu), so keeping it here
+    // re-fired this effect on every host re-render; even with the value guard
+    // above, each refire while the fiber still holds pending lanes costs one
+    // nested bail render (ReactProfiler phase="nested-update") — stacked to
+    // React #185 in the field (f698b3cb82). Reposition triggers that matter
+    // are open/point flips and viewport resize (the resize listener closes the
+    // menu); content-size changes mid-open no longer re-clamp, which the
+    // value guard already made a visual no-op in all stable cases.
+  }, [open, point]);
 
   useLayoutEffect(() => {
     const target = point?.keyboardTarget;

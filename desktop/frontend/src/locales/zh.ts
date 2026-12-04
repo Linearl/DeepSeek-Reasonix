@@ -6408,6 +6408,7 @@ export const zh: Record<DictKey, string> = {
   // 任务 663：分析进度可见 + 一键重启；卡顿入口与遗留崩溃报告入口复用上方的确认/取消/失败文案。
   "crash.analyzeRunning": "分析运行中…",
   "crash.analyzeDone": "分析完成——结论（issue 链接或根因分析）已发送到该分析会话。",
+  "crash.restoreUi": "恢复界面（不中断后台任务）",
   "crash.restart": "重启 Reasonix",
   "crash.restartConfirm": "重启会关闭并重新打开 Reasonix；运行中的对话会被安全中断，重启后自动续跑。",
   "crash.restartGo": "确认重启",
