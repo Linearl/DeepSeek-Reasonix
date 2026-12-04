@@ -127,6 +127,9 @@ const noticeCodeKeys: Record<string, DictKey> = {
   session_head_selected: "recovery.noticeHeadSelected",
   // 任务 1116 件 1：修复回填了检查点但 diet 没跑、投影仍超窗——面板告警。
   session_repair_still_over_window: "recovery.noticeRepairStillOverWindow",
+  // tl2015：仅估算判超窗（无可信实账）不再自动 Diet（破坏性动作宁少裁不错
+  // 裁）——notice 引导去修复面板人工确认。
+  session_diet_estimate_only: "recovery.noticeDietEstimateOnly",
   session_also_open: "recovery.noticeAlsoOpen",
   decision_receipt: "notice.decisionReceiptTitle",
   context_editing_fallback: "notice.contextEditingFallback",

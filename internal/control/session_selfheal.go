@@ -109,9 +109,13 @@ func (c *Controller) SelfHealOpenSession(windowTokens int) SelfHealOpenOutcome {
 	// tl1506（用户终裁 20261109）：超窗判据有实账按实账判——活 executor 持有
 	// 任务 1183 的实账锚时注入；无实账（冷启动首轮前/锚不可信）判据自动退回
 	// 计价口径估算（agent 侧三段选择器，见 healthProjectionCriterionTokens）。
+	// tl2015：注入腿细分——守门计价（usage_actual）被拒时回退锚自身的
+	// served-request 实价（usage_actual_baseline，重启腿），source 一并注入
+	// 供判定日志区分判定腿；两者皆无才落估算段。
 	opts := agent.HealthInspectOptions{WindowTokens: windowTokens}
-	if actual, ok := c.executor.TrustedObservedContextTokens(); ok {
+	if actual, source, ok := c.executor.TrustedObservedContextTokensSource(); ok {
 		opts.ActualContextTokens = actual
+		opts.ActualContextTokensSource = source
 	}
 	report := agent.InspectSessionHealth(path, opts)
 	if report.Healthy {
@@ -122,9 +126,32 @@ func (c *Controller) SelfHealOpenSession(windowTokens int) SelfHealOpenOutcome {
 	// 判据 projection_overflow / compact_fail_streak：投影饮食。先备份整
 	// 目录（与文件级自愈同一备份形态），再走 CAS 重写。
 	if needsDiet(report.Issues) {
+		// tl2015 修②：实测值缺失（判定已落在估算段）不得自动触发 Diet——
+		// 裁剪是破坏性动作，估算口径在本仓有 60% 高估实锤（20261204 15:29：
+		// 估 1,216,484 vs 实际 ~756k），宁可少裁不错裁。降级为 WARN 日志 +
+		// 操作者 notice（候人工确认：修复面板手动确认后再裁）。
+		if report.TokenSource == agent.HealthTokenSourceProjectionEstimate {
+			out.Detail = "diet_blocked_no_trusted_actual"
+			out.Healthy = false
+			slog.Warn("selfheal: diet blocked — overflow judged by estimate only, no trusted usage actual; left for manual confirmation",
+				"path", path,
+				"actual_tokens", report.ActualContextTokens,
+				"estimate_tokens", report.EstimatedProjectionTokens,
+				"criterion_tokens", report.ProjectionTokens,
+				"window_tokens", report.WindowTokens,
+				"token_source", report.TokenSource,
+				"issues", issueCodesOf(report))
+			notice := sessionRecoveryNotice(event.NoticeCodeSessionDietEstimateOnly,
+				"this conversation looks over the model window by the local estimate only; automatic trimming was skipped, confirm from the repair panel before anything is cut")
+			notice.Detail = fmt.Sprintf("estimate_tokens=%d window_tokens=%d issues=%s", report.EstimatedProjectionTokens, report.WindowTokens, issueCodesOf(report))
+			c.sink.Emit(notice)
+			return out
+		}
 		// tl1938 补强②：Diet 超窗判定三值（actual/estimate/window）+
 		// TokenSource + ratio 阈值可观测性打点。20261202 16:42 现场只有
-		// repair done 行而无判定行，无法归因超窗数值来源。
+		// repair done 行而无判定行，无法归因超窗数值来源。tl2015：追加
+		// estimate_disqualified（验收③——估算与实测并存且偏差>30% 时估算
+		// 禁作裁剪依据，判定腿必须是实账；此处留痕便于复发归因）。
 		slog.Warn("selfheal: diet overflow verdict",
 			"path", path,
 			"actual_tokens", report.ActualContextTokens,
@@ -133,6 +160,7 @@ func (c *Controller) SelfHealOpenSession(windowTokens int) SelfHealOpenOutcome {
 			"window_tokens", report.WindowTokens,
 			"token_source", report.TokenSource,
 			"ratio_threshold", agent.HealthProjectionOverflowRatio,
+			"estimate_disqualified", report.EstimateDisqualifiedForCut,
 			"issues", issueCodesOf(report))
 		// tl1738: the diet rewrite lands via RewriteAndSaveCompact →
 		// Session.Rewrite — a canonical write OUTSIDE the tl1669
@@ -215,13 +243,15 @@ func (c *Controller) SelfHealOpenSession(windowTokens int) SelfHealOpenOutcome {
 						// change (tl1644/tl1651 own the diet itself).
 						c.sink.Emit(event.Event{Kind: event.SessionChanged, SessionPath: path, SessionReset: true})
 					}
-				} else if report.TokenSource == agent.HealthTokenSourceUsageActual {
+				} else if actualSourcedVerdict(report.TokenSource) {
 					// tl1506：实账判超窗、计价估算判未超（两口径在估算器残差
 					// 带内可能分叉）。不静默 no-op——留痕说明判定来源分叉，
 					// 下次打开（无实账段或实账变化）会按当次口径重判。
+					// tl2015：usage_actual_baseline（重启腿）同为实账口径，
+					// 一样走本留痕分支，不落静默。
 					out.Detail = strings.TrimPrefix(out.Detail+"&", "&") + "diet_skipped_estimate_below_line"
 					slog.Info("selfheal: actual usage flagged overflow but pricing estimate stays below the diet line; nothing rewritten",
-						"path", path, "actual_tokens", report.ProjectionTokens, "window_tokens", windowTokens)
+						"path", path, "actual_tokens", report.ProjectionTokens, "window_tokens", windowTokens, "token_source", report.TokenSource)
 				}
 			}
 		}
@@ -249,6 +279,13 @@ func needsDiet(issues []agent.SessionHealthIssue) bool {
 		}
 	}
 	return false
+}
+
+// actualSourcedVerdict reports whether the health verdict was decided by a
+// trusted provider measurement (either leg of tl2015: the guarded current-view
+// pricing, or the anchor's own served-request price on the restart leg).
+func actualSourcedVerdict(tokenSource string) bool {
+	return tokenSource == agent.HealthTokenSourceUsageActual || tokenSource == agent.HealthTokenSourceUsageActualBaseline
 }
 
 func issueCodesOf(report agent.SessionHealthReport) string {

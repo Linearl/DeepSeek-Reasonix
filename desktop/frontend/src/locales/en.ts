@@ -1919,6 +1919,8 @@ export const en = {
   "recovery.noticeAlsoOpen": "This session is also open in another Reasonix instance. Both may save; conflicts will fork a recovery copy.",
   "recovery.noticeHeadSwitched": "Opened the newest version of this conversation. Other saved versions are available in View versions.",
   "recovery.noticeRepairStillOverWindow": "This repair refilled the checkpoint, but the conversation is still over the model window — run repair again with Diet checked to strip images and fold old messages.",
+  // tl2015: estimate-only overflow no longer auto-diets; manual confirmation.
+  "recovery.noticeDietEstimateOnly": "This conversation looks over the model window by the local estimate only, and no trusted measured reading is available — automatic trimming was skipped (images are never stripped and history is never folded automatically). Confirm it yourself in Settings → Repair sessions before anything is cut.",
   "recovery.noticeSelectedHeadBehind": "Opened an older version ({selectedMessages} messages), while another version is longer and newer ({otherMessages} messages); switch in View versions if that is the chain you want.",
   "recovery.noticeMaterializationLag": "{gap} messages of this conversation are not materialized into the local transcript (events: {eventChain}, transcript: {materialized}); find this conversation in Settings → Storage & paths → Session versions and copies, expand it and run repair.",
   // tl1572: the panel offers read-only viewing (the Pre-repair backups section); this copy says exactly that - no restore promise.

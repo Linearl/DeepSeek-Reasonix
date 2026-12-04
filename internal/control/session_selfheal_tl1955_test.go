@@ -49,7 +49,10 @@ func TestTL1955SelfHealOpenSessionWithoutBaseline(t *testing.T) {
 		}
 	})
 
-	t.Run("real_over_window_without_baseline_still_diets", func(t *testing.T) {
+	t.Run("real_over_window_without_baseline_blocked_for_manual_confirmation", func(t *testing.T) {
+		// tl2015 重钉：无 baseline 时估算超窗曾直接 Diet（tl1955 时代的保护钉）；
+		// tl2015 验收②改成禁自动裁——实测缺失时宁可少裁不错裁，估算超窗降级为
+		// WARN + 候人工确认（修复面板）。会话数据零改写。
 		const window = 100_000
 		chunk := strings.Repeat("0123456789", 1000) // 10,000 bytes ≈ 2,500 tokens
 		msgs := []provider.Message{
@@ -68,11 +71,14 @@ func TestTL1955SelfHealOpenSessionWithoutBaseline(t *testing.T) {
 
 		sessionSelfHealGate = func() bool { return true }
 		out := c.SelfHealOpenSession(window)
-		if !out.Dieted {
-			t.Fatalf("real over-window session failed to trigger Diet: %+v", out)
+		if out.Dieted || len(out.Actions) > 0 || out.BackupDir != "" {
+			t.Fatalf("estimate-only overflow must not auto-diet (tl2015 验收②): dieted=%v actions=%v backup=%q", out.Dieted, out.Actions, out.BackupDir)
 		}
-		if afterLen := c.executor.Session().Len(); afterLen >= beforeLen {
-			t.Fatalf("Diet did not fold over-window session: %d -> %d", beforeLen, afterLen)
+		if !strings.Contains(out.Detail, "diet_blocked_no_trusted_actual") {
+			t.Fatalf("blocked outcome not reported: detail=%q", out.Detail)
+		}
+		if afterLen := c.executor.Session().Len(); afterLen != beforeLen {
+			t.Fatalf("session mutated without Diet: %d -> %d", beforeLen, afterLen)
 		}
 	})
 }
