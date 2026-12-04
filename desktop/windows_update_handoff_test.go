@@ -239,7 +239,7 @@ func TestDesktopBuildScriptCompilesAndPackagesWindowsUpdateHelper(t *testing.T) 
 }
 
 func TestWindowsUpdateRequiresObservedHelperHandoff(t *testing.T) {
-	data, err := os.ReadFile("updater_windows.go")
+	data, err := os.ReadFile("internal/desktop/updater/updater_windows.go")
 	if err != nil {
 		t.Fatal(err)
 	}
