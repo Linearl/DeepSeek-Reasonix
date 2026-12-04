@@ -166,9 +166,19 @@ func TestTl2003PromoteAnchorScanMergesBackup(t *testing.T) {
 	}
 }
 
-// TestTl2003UnanchoredBackupStaysUnrelated 对偶（破坏即红）：同样的无内容连续性备
-// 份，没有 promote 锚（或锚时间线不一致）必须保持 unrelated——防止锚通道把
-// 无关链保护放松。
+// TestTl2003UnanchoredBackupStaysUnrelated 对偶：repairlog 登记与备份 stamp
+// 对不上的备份必须保持 unrelated。tl2004 血缘通道落地后本测试的两段语义
+// 分流（dec-62a9bc54fe02ecab：目录名 `<stem>.pre-repair-<ts>` 即血缘证明，
+// 不依赖内容重合）：
+//  1. 完全无登记的备份目录（同 stem + 合法 stamp）——tl2003 时判 unrelated
+//     是因为当时只有「内容重合」一条判据；tl2004 血缘通道凭目录名血缘 +
+//     内容级校验（消息 id 零冲突 + 衔接点时间线自洽，本构造两侧均无 id/
+//     时间戳 → 校验通过）有意解锁为 mergeable（存量无锚备份的恢复死局正解）。
+//     「无关链保护不放松」由验收④的对偶承担：非备份目录形态的异链保持
+//     unrelated（见 TestTl2004NonBackupShapeUnrelatedStaysBlocked）。
+//  2. repairlog 有本目录登记但锚判不成立（stamp 晚于登记时刻）——登记后
+//     目录被换内容/伪造的篡改嫌疑形态，血缘通道 fail-closed 否决，保持
+//     unrelated（本测试钉住的现场）。
 func TestTl2003UnanchoredBackupStaysUnrelated(t *testing.T) {
 	dir := t.TempDir()
 	mainPath := tl2003SeedDisjointChain(t, dir, "sys-main", "")
@@ -196,14 +206,16 @@ func TestTl2003UnanchoredBackupStaysUnrelated(t *testing.T) {
 		t.Fatal(err)
 	}
 
+	// tl2004 血缘通道：无登记 + 血缘形态 + 内容校验过 → 整链前接 mergeable
+	// （仍需用户在 UI 确认，不静默合并）。
 	plan := PlanGraftSessionExternalPrefix(mainPath, tl2003BackupTranscript(t, backupDir))
-	if plan.Status != ExternalPrefixGraftBlocked || plan.ReasonCode != "unrelated" {
-		t.Fatalf("unanchored verdict = %s/%s, want blocked/unrelated", plan.Status, plan.ReasonCode)
+	if plan.Status != ExternalPrefixGraftMergeable || !plan.Kinship {
+		t.Fatalf("unregistered kinship-shape verdict = %s kinship=%v, want mergeable via the tl2004 kinship channel", plan.Status, plan.Kinship)
 	}
 
 	// 时间线不一致（备份 stamp 晚于锚点）：同拒。锚点取 05:00，备份 stamp
 	// 06:00 严格晚于锚点；同秒（stamp == 锚）是 promote 同一秒落地的正常
-	// 形态，不算不一致。
+	// 形态，不算不一致。登记在场而锚不成立 = 篡改嫌疑，血缘通道一并否决。
 	writeRepairLogRecord(mainPath, RepairRecord{
 		At:        time.Date(2026, 12, 4, 5, 0, 0, 0, time.UTC).Format(time.RFC3339),
 		Path:      mainPath,
