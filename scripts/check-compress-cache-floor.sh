@@ -7,12 +7,13 @@ Usage: scripts/check-compress-cache-floor.sh [changed-file ...]
 
 tl1396 prefix-cache red line gate for the compression chain. When a change
 touches compression-chain surfaces (compact / compress / curate / fold /
-chunked / prefix-recovery), it runs the three-state red-line go tests:
+chunked / prefix-recovery), it runs the red-line go tests:
 
-  state 1  full compression: exempt from the 95% absolute line
-  state 2  full compression: relative floor (hitAfter >= hitBefore x 0.05,
-           the calibrated conservative lower bound)
-  state 3  partial compression (tl1397 reservation): >=95% absolute line
+  full compression: relative floor (hitAfter >= hitBefore x 0.05,
+           the calibrated conservative lower bound); no absolute line applies
+           (the old three-state design's state-1 exemption and the state-3
+           partial >=95% absolute line were retired by tl2019 — see
+           prefix_cache_score.go)
 
 Any compression change that breaks its scenario's line turns the gate red.
 
@@ -96,9 +97,9 @@ printf '  - %s\n' "${compress_chain[@]}"
 repo_root="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd)"
 cd "$repo_root"
 
-# The red-line suite: scorer unit tests + the three-state judgment tests +
-# the calibration bound. -count=1 so a stale test cache cannot green-light a
-# new compression behavior.
-go test ./internal/agent -count=1 -run 'TestPrefixCacheHitRate|TestCheckCompressCacheRedline|TestRedlineReadsScorerUnits|TestFullCompressionCache|TestFullCompressionExemptFromAbsoluteLine|TestPartialCompressionAbsoluteLine'
+# The red-line suite: scorer unit tests + the judgment tests + the calibration
+# bound. -count=1 so a stale test cache cannot green-light a new compression
+# behavior.
+go test ./internal/agent -count=1 -run 'TestPrefixCacheHitRate|TestCheckCompressCacheRedline|TestRedlineReadsScorerUnits|TestFullCompressionCache|TestFullCompressionLegitimatelyLowHitPasses|TestPartialRedlineRetired'
 
 echo "Prefix-cache floor gate passed."

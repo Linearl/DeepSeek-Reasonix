@@ -17,34 +17,26 @@ import (
 // change against them without a live provider.
 
 // CompressCacheScenario names the compression shape a red-line check applies
-// to. The two scenarios carry different lines (task tl1396's three-state
-// design):
+// to. tl1396 originally pinned a three-state design (full exemption + full
+// relative floor + partial absolute line); tl2019 (20261204 用户拍板) retired
+// the partial absolute line — it structurally conflicted with incremental
+// folding (the divergence point IS the note insertion point, so keeping ≥95%
+// of the next request on the cached prefix demands a preserved head ≈19× the
+// note+tail, unsatisfiable under any normal summary; the full path never
+// chased 95% either — the same reasoning that motivated the state-① exemption).
+// What remains:
 //
 //   - Full ("全量压缩"): the fold rewrites the whole projection — the summary
 //     lands right after the fixed head, so every retained tail byte shifts and
-//     the pre-compression prefix is broken by theoretical necessity. The
-//     ABSOLUTE line does not apply here (state ① exemption); only the RELATIVE
-//     floor does (state ②).
-//   - Partial ("部分压缩", reserved for tl1397): small-range incremental folds
-//     that keep the head and most of the prefix verbatim. The absolute line
-//     applies (state ③): ≥95% prefix-cache hit rate, the billion-context
-//     benchmark's cost ≤2% regime.
+//     the pre-compression prefix is broken by theoretical necessity. Only the
+//     RELATIVE floor applies (hitAfter ≥ hitBefore × coefficient).
 type CompressCacheScenario string
 
 const (
 	// CompressScenarioFull is the current projection-rewriting fold
 	// (auto compaction + the explicit compress tool).
 	CompressScenarioFull CompressCacheScenario = "full"
-	// CompressScenarioPartial is tl1397's planned small-range incremental fold.
-	CompressScenarioPartial CompressCacheScenario = "partial"
 )
-
-// PartialCompressCacheFloorRatio is the absolute red line for partial
-// compression (state ③): a small-range incremental fold must leave ≥95% of the
-// next request's tokens on the cached prefix. Reserved for tl1397 — the line
-// ships now so tl1397's implementation lands against a pinned contract instead
-// of an after-the-fact number.
-const PartialCompressCacheFloorRatio = 0.95
 
 // fullCompressionCacheFloorRatio is the scenario coefficient for the relative
 // drop judgment (state ②): after a full compression, the prefix-cache hit rate
@@ -92,13 +84,13 @@ func PrefixCacheHitRate(cached, request []provider.Message) float64 {
 
 // CheckCompressCacheRedline judges one measured compression against its
 // scenario's line and returns a named violation, or nil when the compression
-// is inside its budget. It is the single decision both the three-state tests
+// is inside its budget. It is the single decision both the red-line tests
 // and the gate script's go-test run read, so the two cannot drift apart.
 //
-// State ① (full scenario exemption) lives in the full branch: the absolute
-// 95% line is deliberately NOT consulted there — a full rewrite breaks the
-// prefix by theoretical necessity, and holding it to the partial line would
-// flag every well-behaved fold as a defect.
+// tl2019: the partial-scenario branch (state ③ absolute ≥95% line) is
+// retired — "partial" now falls through to the unknown-scenario error, which
+// keeps a reinstated line from sneaking back without this file and its tests
+// changing together.
 func CheckCompressCacheRedline(scenario CompressCacheScenario, hitBefore, hitAfter float64) error {
 	// redLineEpsilon absorbs float noise exactly at the line: a caller whose
 	// measurement lands on the boundary must not flip to red on rounding.
@@ -109,13 +101,6 @@ func CheckCompressCacheRedline(scenario CompressCacheScenario, hitBefore, hitAft
 			return fmt.Errorf(
 				"prefix-cache red line (full scenario, relative): hit %.4f < before %.4f × coefficient %.2f — the fold destroyed more cache than its scenario's necessity allows",
 				hitAfter, hitBefore, fullCompressionCacheFloorRatio)
-		}
-		return nil
-	case CompressScenarioPartial:
-		if hitAfter+redLineEpsilon < PartialCompressCacheFloorRatio {
-			return fmt.Errorf(
-				"prefix-cache red line (partial scenario, absolute): hit %.4f < %.2f — small-range folds must keep the cached prefix intact (cost ≤2%% regime)",
-				hitAfter, PartialCompressCacheFloorRatio)
 		}
 		return nil
 	default:

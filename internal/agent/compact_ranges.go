@@ -5,10 +5,18 @@
 // 线性涨(「越压越大」的结构性根因)。本文件实现相反的执行形态:
 //
 //	低于全量触发线的主动小折通道——把「上一摘要边界 → 活跃轮」的未折叠
-//	增量折成一条追加式小摘要。保头前缀逐字节不动(1396 态③红线在装前以
-//	真实读数把关,破线拒装);摘要输入只含增量段,不随历史长度涨;摘要
-//	之间不合并不重写(任何中段重写都会破 95% 线),陈旧载体的回收由前缀
-//	膨胀阀让位给既有全量路径(并存,验收③)。
+//	增量折成一条追加式小摘要。保头前缀逐字节不动;摘要输入只含增量段,不随
+//	历史长度涨;摘要之间不合并不重写;载体回收由既有全量路径并存承担(验收③)。
+//
+// tl2019 (20261204 用户三次拍板,方案 a 彻底对齐规格):触发门族收敛回规格
+// 4 条(开关开 / <80% 全量线 / 段≥阈值 / 段非空)——保头过半窗拒折阀(tl1397
+// 引入)/ 段过 window/4 拒折帽 / 折后命中 ≥95% 预检门(几何门),与同尺的
+// 装门 95% 红线(partial 场景)全部废除:追加式
+// 前缀复用(tl1992 方案U)下段大小与请求体积解耦,爆窗论据不成立;命中
+// 红线与折叠本性结构性冲突(分叉点=笔记插入点,保头要 ≥19×(笔记+尾) 才能
+// 过线,正常摘要下不可满足——全量压缩也从未追求 95%,prefix_cache_score.go
+// 的态①豁免同理)。保留门:below-delta 阈值 / 尾部保护区 / 空段结构门 /
+// 洪水闸(模型源收益限+滑动窗口)/ veto 冷却(tl1992 E10 轮次口径)。
 //
 // 与用户三约束(20261105,迭代三适用、迭代一架构预留)的对应:
 //  1. 频次:本通道由「未折叠增量 ≥ delta 触发下限」驱动,频次天然高于全量
@@ -20,7 +28,7 @@
 //     ranges_* 字段,迭代三定闸直接读数(约束③)。
 //
 // 触发源解耦:折叠事务本身不绑定触发源(前置评估的「叠加」定案),迭代三
-// 换模型驱动触发只改调用方,不动本文件的红线门与几何门。
+// 换模型驱动触发只改调用方,不动本文件的保留门。
 package agent
 
 import (
@@ -74,30 +82,16 @@ func rangesDeltaTriggerTokens(window int) int {
 	return v
 }
 
-// rangesSegmentMaxTokens 封顶单次小折的输入(验收①的执行面:摘要输入
-// ≤ 窗口 1/4,与历史长度无关)。超限说明出现了非常规增长(大跳变/基线
-// 刚重建),让位给全量路径处理。
-func rangesSegmentMaxTokens(window int) int {
-	if window <= 0 {
-		return 2048
-	}
-	return max(2048, window/4)
-}
-
-// rangesNoteOutputBudget 封顶小段笔记的输出 token(窗口 0.5%,夹在
-// [256, 1024])。笔记尺寸有了硬上界,几何门的占位估计才是可靠上界;
-// 运算见 rangesGeometryOK。
+// rangesNoteOutputBudget 封顶小段笔记的输出 token。tl2019 (20261204 用户
+// 终版拍板):固定 clamp [256,4096],废除 window/200 比例缩放——旧口径
+// [256,1024] 太短(不足以承载核心信息);口径=长上下文折后≈1%(800K→8K
+// 案例)、短上下文≈1/10 稍下取。任何窗口/段大小笔记 ≤4096;window 参数
+// 保留签名兼容(消费点零改动),比例缩放废除后所有窗口同值 4096。
 func rangesNoteOutputBudget(window int) int {
-	if window <= 0 {
-		return 256
-	}
-	return min(max(window/200, 256), 1024)
+	_ = window // tl2019: 比例缩放废除,参数仅保签名兼容
+	const budget = 4096
+	return min(max(budget, 256), 4096)
 }
-
-// rangesPrefixBloatShare 是保头前缀的膨胀阀:前缀(基线摘要+累计笔记)
-// 超过窗口一半时本通道不再追加,让全量路径回收(验收③的并存循环:
-// ranges 相位 → 前缀膨胀 → 全量收缩 → ranges 相位)。
-const rangesPrefixBloatShare = 2
 
 // rangesNoteInstructionLead 是小段笔记请求的指令首行。与全量压缩指令
 // (compactionInstruction)分开:笔记只描述本段,不复述、不合并已有摘要。
@@ -363,26 +357,6 @@ func rangesSegmentStart(msgs []provider.Message) int {
 	return -1
 }
 
-// rangesGeometryOK 以 tl1396 态③的口径预检几何:按笔记输出预算的上界占位,
-// 组装折后候选视图,实测命中率必须站上绝对线。真实摘要装好后还会用实际
-// 读数复测一次(CompactRangesFoldLocked 内)——预估只是省一次摘要请求的
-// 门槛,运行时门才是权威。
-func (a *Agent) rangesGeometryOK(msgs []provider.Message, segStart, end int, onProjection bool, canonical []provider.Message, stateSnapshot CompactionState) bool {
-	window := a.effectiveContextWindow()
-	noteRunes := rangesNoteOutputBudget(window)*4 + 256 // token→字节上界 + 包装开销
-	candidate := make([]provider.Message, 0, segStart+1+len(msgs)-end)
-	candidate = append(candidate, msgs[:segStart]...)
-	candidate = append(candidate, formatSummaryMessage(strings.Repeat("s", noteRunes)))
-	covEnd, bodySuffix := projectionCoverageForFold(stateSnapshot, msgs, end, onProjection)
-	if len(bodySuffix) > 0 {
-		candidate = append(candidate, bodySuffix...)
-	} else if covEnd >= 0 && covEnd < len(canonical) {
-		candidate = append(candidate, canonical[covEnd:]...)
-	}
-	hit := PrefixCacheHitRate(msgs, candidate)
-	return hit >= PartialCompressCacheFloorRatio
-}
-
 // compactRangesFoldLocked 执行一次 ranges 小段增量折叠(compactionRunMu 已
 // 持有)。任何门槛不过 → 安静回到现状(CompactionNoop),拒因随回执带出
 // (tl1419 失败可见性):压力通道照旧只看 outcome+slog,模型驱动通道把
@@ -391,10 +365,10 @@ func (a *Agent) rangesGeometryOK(msgs []provider.Message, segStart, end int, onP
 //
 // 与全量路径(commitSummaryProjection 同一 CAS 安装面)的关键差异:
 //   - 投影体 = 保头前缀 + 段内保留消息 + 一条追加笔记;不跑
-//     collapseSessionContextChain(任何中段重写都会破 95% 线);
-//   - 笔记请求单次封顶输出预算,不做截断翻倍重试(笔记膨胀就该被拒);
-//   - 装门 = tl1396 态③红线(实测 ≥95%)+ 洪水闸(模型触发源,B)+
-//     acceptCheckpointCandidate。
+//     collapseSessionContextChain(中段重写会破坏追加式前缀复用);
+//   - 笔记请求单次封顶输出预算,不做截断翻倍重试;
+//   - 装门 = 洪水闸(模型触发源,B)+ acceptCheckpointCandidate(视图必须
+//     真缩小)。tl2019: geometry 预检与同尺装门 95% 红线已废除。
 func (a *Agent) compactRangesFoldLocked(ctx context.Context, trigger, instructions string) (rangesFoldReport, error) {
 	report := rangesFoldReport{outcome: CompactionNoop}
 	decline := func(reason string, fields ...any) (rangesFoldReport, error) {
@@ -441,7 +415,10 @@ func (a *Agent) compactRangesFoldLocked(ctx context.Context, trigger, instructio
 	// installRangesFold — the install tail re-derives them at commit time so a
 	// turn-gap flush rebases onto the current state.
 	a.sess.compactionMu.Unlock()
-	msgs, onProjection := a.visibleInputForFold(stateSnapshot, canonical, transcriptVersion)
+	// tl2017 (B leg): covEnd/onProjection re-derived inside installRangesFold —
+	// the planning pass only needs the view to pick the fold region (tl2019:
+	// the geometry pre-check that read onProjection here is gone).
+	msgs, _ := a.visibleInputForFold(stateSnapshot, canonical, transcriptVersion)
 
 	segStart := rangesSegmentStart(msgs)
 	if segStart < 0 {
@@ -491,19 +468,11 @@ func (a *Agent) compactRangesFoldLocked(ctx context.Context, trigger, instructio
 			return r, err
 		}
 	}
-	if segTokens > rangesSegmentMaxTokens(window) {
-		return decline(fmt.Sprintf("segment-over-cap: the un-folded segment is about %d billed tokens, over the %d-token cap for this lane; an unusual growth jump like this belongs to the full-compaction path",
-			segTokens, rangesSegmentMaxTokens(window)), "seg_tokens", segTokens, "cap", rangesSegmentMaxTokens(window))
-	}
+	// tl2019: 保头膨胀阀/段窗帽/几何门三门已废除
+	// (触发条件收敛回规格 4 条;追加式前缀复用下段大小与请求体积解耦)。
+	// preservedTokens 读数保留:装门遥测与观测日志仍带出。
 	preservedTokens := a.estimatedPromptTokens(msgs[:segStart])
 	report.sourceTokens = a.estimatedVisibleRequestTokens(msgs)
-	if window > 0 && preservedTokens > window/rangesPrefixBloatShare {
-		return decline("prefix-bloat-valve: the preserved head prefix has grown past half the context window; recovery belongs to the full-compaction path", "preserved_tokens", preservedTokens)
-	}
-	// tl2017 (B leg): covEnd/bodySuffix re-derived inside installRangesFold.
-	if !a.rangesGeometryOK(msgs, segStart, end, onProjection, canonical, stateSnapshot) {
-		return decline("geometry-gate: folding this segment would not keep the prompt-cache hit above the partial-compression floor", "preserved_tokens", preservedTokens, "seg_tokens", segTokens)
-	}
 
 	// 门槛全过:开一段自己的压缩 pass(事件配对从这里开始)。
 	pass := a.sess.compactionSessionPass.Add(1)
@@ -814,14 +783,10 @@ func (a *Agent) installRangesFold(in rangesFoldInstall) (rangesFoldReport, Compa
 			sourceTokens-projTokens, sourceTokens, projTokens, rangesModelSavingsFloor)
 	}
 
-	// tl1396 态③运行时门(验收②的执行面):真实读数不过 95% 绝对线 → 拒装。
-	// 拒装后本通道安静收场,会话留在原视图,下一轮检查重估。
-	if err := CheckCompressCacheRedline(CompressScenarioPartial, 1.0, rangesHit); err != nil {
-		tele.Error = err.Error()
-		slog.Warn("agent: ranges fold rejected by the tl1396 state-3 red line",
-			"ranges_cache_hit", rangesHit, "preserved_tokens", in.preservedTokens, "note_bytes", len(in.summary))
-		return report, tele, fmt.Errorf("rejected by the cache red line: %v — the folded view would not keep the prompt-cache hit above the partial-compression floor", err)
-	}
+	// tl2019: 装门 95% 红线(partial 场景绝对线)已废除——命中读数保留在遥测
+	// 与观测日志(ranges_cache_hit),安装判据只剩收益限(模型源)+视图必须
+	// 真缩小(acceptCheckpointCandidate)。拒装后本通道安静收场,会话留在原
+	// 视图,下一轮检查重估。
 	if err := a.acceptCheckpointCandidate(in.trigger, sourceTokens, projTokens); err != nil {
 		tele.Error = err.Error()
 		return report, tele, err

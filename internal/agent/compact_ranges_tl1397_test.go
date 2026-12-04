@@ -19,13 +19,13 @@ import (
 // 现状(全量压缩):顶线后把整段折叠区重写成一条滚动摘要——下一请求前缀
 // 全断(1396 态①豁免的必然),且摘要输入随历史线性涨(「越压越大」)。
 // 目标(ranges):低于全量触发线的主动小折通道,把「上一摘要边界→活跃轮」
-// 的未折叠增量折成一条追加式小摘要;保头前缀逐字节不动;tl1396 态③红线
-// (部分压缩 ≥95%)在装前实测把关,破线拒装。
+// 的未折叠增量折成一条追加式小摘要;保头前缀逐字节不动(tl2019:装门 95%
+// 红线已废除,保头一致性的钉子=逐字节比对本身)。
 //
 // 本文件钉住四条验收:
 //  1. 摘要输入只含增量段,不随历史长度线性涨(验收①);
-//  2. 保头前缀逐字节一致 + 装后实测命中 ≥ 95% 绝对线(验收②,态③由真实
-//     实现在运行时过判据;膨胀摘要破线必须拒装);
+//  2. 保头前缀逐字节一致(验收②;tl2019 后命中读数仅作观测,膨胀摘要由
+//     「视图必须真缩小」装门拒收);
 //  3. 开关默认关 = Prepare 低于触发线零动作,与引入前逐字节一致(铁律 2);
 //  4. 与全量压缩并存:小折可连续追加,manual 全量折叠收回单摘要,canonical
 //     全程不变(验收③)。
@@ -169,7 +169,7 @@ func TestRangesFoldSummarizerInputBoundedBySegment(t *testing.T) {
 	isolateRangesConfig(t, true)
 	run := func(seedTurns int) (inputTokens int, input string, summaries int) {
 		prov := &rangesScriptProvider{replies: []string{
-			strings.Repeat("D", 30000),                    // 全量基线摘要(大:几何门要保头前缀占主导)
+			strings.Repeat("D", 30000),                    // 全量基线摘要(大:保头前缀占主导,贴近真实几何)
 			"FOLD\n- " + strings.Repeat("n", 600) + " #1", // ranges 小段笔记
 		}}
 		sess := rangesSeedSession(seedTurns)
@@ -221,7 +221,7 @@ func TestRangesFoldSummarizerInputBoundedBySegment(t *testing.T) {
 	t.Logf("ranges input: seed30=%d tokens, seed120=%d tokens (history doubled, input flat)", smallTokens, bigTokens)
 }
 
-// 验收②:保头前缀逐字节一致 + 装后实测命中过 95% 绝对线。
+// 验收②:保头前缀逐字节一致;装后命中读数仅作观测(tl2019 后无绝对线判据)。
 func TestRangesFoldKeepsHeadPrefixByteIdentical(t *testing.T) {
 	isolateRangesConfig(t, true)
 	prov := &rangesScriptProvider{replies: []string{
@@ -259,20 +259,22 @@ func TestRangesFoldKeepsHeadPrefixByteIdentical(t *testing.T) {
 		}
 	}
 	hit := PrefixCacheHitRate(pre, post)
-	if err := CheckCompressCacheRedline(CompressScenarioPartial, 1.0, hit); err != nil {
-		t.Fatalf("real ranges fold broke the state-3 red line: %v", err)
+	if hit <= 0 || hit > 1 {
+		t.Fatalf("hit readout out of range: %v", hit)
 	}
 	if a.rangesFoldIndex.Load() != 1 {
 		t.Fatalf("rangesFoldIndex = %d, want 1", a.rangesFoldIndex.Load())
 	}
+	t.Logf("ranges fold cache hit after install: %.4f (observation only; the pin is the byte-identical loop above)", hit)
 }
 
-// 验收②运行时门:几何门放行但真实摘要膨胀破线 → 拒装( summaries 不变)。
-func TestRangesFoldRedlineRejectsBloatedNote(t *testing.T) {
+// 验收②装门:膨胀笔记让视图变大 → 「视图必须真缩小」装门拒收
+// (tl2019:95% 红线废除后,这是笔记膨胀的唯一拦截面;拒装 summaries 不变)。
+func TestRangesFoldRejectsViewGrowingNote(t *testing.T) {
 	isolateRangesConfig(t, true)
 	prov := &rangesScriptProvider{replies: []string{
 		strings.Repeat("D", 30000),
-		"FOLD\n- " + strings.Repeat("n", 200000) + " #1", // 膨胀笔记:比折叠段还大,命中率必破 95%
+		"FOLD\n- " + strings.Repeat("n", 200000) + " #1", // 膨胀笔记:比折叠段还大,视图必变大
 	}}
 	sess := rangesSeedSession(40)
 	a := New(prov, tool.NewRegistry(), sess, Options{
@@ -286,7 +288,7 @@ func TestRangesFoldRedlineRejectsBloatedNote(t *testing.T) {
 		t.Fatalf("PrepareContext: %v", err)
 	}
 	if got := countRangesSummaries(a.modelVisibleMessages()); got != 1 {
-		t.Fatalf("bloated note was installed: summaries = %d, want 1 (red-line reject)", got)
+		t.Fatalf("view-growing note was installed: summaries = %d, want 1 (must-shrink reject)", got)
 	}
 	if a.rangesFoldIndex.Load() != 0 {
 		t.Fatalf("rangesFoldIndex = %d, want 0 (reject must not count as a fold)", a.rangesFoldIndex.Load())
@@ -393,7 +395,7 @@ func TestRangesFoldVersusFullCompactionScaling(t *testing.T) {
 			second = "FOLD\n- " + strings.Repeat("n", 600) + " #1" // ranges 小段笔记
 		}
 		prov := &rangesScriptProvider{replies: []string{
-			strings.Repeat("D", 30000), // 基线摘要(几何门要保头前缀占主导)
+			strings.Repeat("D", 30000), // 基线摘要(大:保头前缀占主导,贴近真实几何)
 			second,
 		}}
 		sess := rangesSeedSession(120)
