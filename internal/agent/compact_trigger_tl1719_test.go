@@ -14,13 +14,15 @@ import (
 )
 
 // tl1719 压缩入口归一化钉：五个压缩入口收敛到同一折叠核心 + trigger 元数据
-// 标签。手动家族四个标签（manual/ui/slash/serve）共享 manual 行为类语义；
-// 本文件钉三层：①入口×标签矩阵（事件与 receipt 归因到具体入口）②行为一致
-// （同状态四标签折叠消息数一致）③类行为纯函数（新标签与 manual 同值）。
+// 标签。手动家族标签（manual/ui/slash/serve + tl2001 的 cold_batch）共享
+// manual 行为类语义；本文件钉三层：①入口×标签矩阵（事件与 receipt 归因到
+// 具体入口）②行为一致（同状态各标签折叠消息数一致）③类行为纯函数（新标签
+// 与 manual 同值）。
 
-// tl1719EntryLabels 是手动家族的入口标签全集（不含 manual 本身——它是
-// guardian/SummarizeFrom 等非五入口手动道的既有标签）。
-var tl1719EntryLabels = []string{CompactionTriggerManual, CompactionTriggerUI, CompactionTriggerSlash, CompactionTriggerServe}
+// tl1719EntryLabels 是手动家族的入口标签全集（manual 含在内——它是
+// guardian/SummarizeFrom 等非五入口手动道的既有标签；tl2001 cold_batch 是
+// 项目右键冷批量的入口标签，进矩阵后行为一致性与归因自动被钉）。
+var tl1719EntryLabels = []string{CompactionTriggerManual, CompactionTriggerUI, CompactionTriggerSlash, CompactionTriggerServe, CompactionTriggerColdBatch}
 
 func tl1719NewCompactableAgent(t *testing.T, sink event.Sink) *Agent {
 	t.Helper()
@@ -108,7 +110,7 @@ func TestTl1719EntryBehaviorParity(t *testing.T) {
 	if base == 0 {
 		t.Fatalf("baseline manual fold folded nothing: %+v", folded)
 	}
-	for _, label := range []string{CompactionTriggerUI, CompactionTriggerSlash, CompactionTriggerServe} {
+	for _, label := range []string{CompactionTriggerUI, CompactionTriggerSlash, CompactionTriggerServe, CompactionTriggerColdBatch} {
 		if folded[label] != base {
 			t.Fatalf("entry %q folded %d messages, manual folded %d — entry-private behavior divergence", label, folded[label], base)
 		}
