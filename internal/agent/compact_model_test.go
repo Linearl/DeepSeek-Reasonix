@@ -172,9 +172,13 @@ func TestCompactModelProjectionSurvivesConversationModelSwitch(t *testing.T) {
 		ArchiveDir: t.TempDir(),
 	}, event.Discard)
 
-	// The fold runs on the compact model and installs the projection.
-	if err := prepareContext(context.Background(), a, CompactionTriggerManual); err != nil {
-		t.Fatalf("manual compact = %v", err)
+	// The fold runs on the compact model and installs the projection. tl2002:
+	// the pass rides the cold_batch trigger — the hot lane (a live-session
+	// manual compaction) now serves the aligned replay form on the conversation
+	// destination, so the "compact model writes the digest" premise needs the
+	// cold lane (same manual fold semantics, IsManualClassTrigger).
+	if err := prepareContext(context.Background(), a, CompactionTriggerColdBatch); err != nil {
+		t.Fatalf("cold-batch compact = %v", err)
 	}
 	if got := econ.calls.Load(); got != 1 {
 		t.Fatalf("compact model served %d summary requests, want 1", got)

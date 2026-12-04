@@ -65,6 +65,8 @@ func TestTl1083PressureHappyPathStaysSingleCall(t *testing.T) {
 // ③ §6.2 验收主腿：armed 压缩模型 401 ⇒ 摘要换道到对话目的地并落地 fold，
 // 而非退墙梯烧完 prune-only。经济模型恰好一次调用（那次 401），对话模型
 // 接手后续 pass；blocked 标志锁死死钥匙，summaryDestinationRef 跟随。
+// tl2002：该场景走 cold_batch 触发——热道（对齐单发）现由对话目的地服务，
+// 401 只有落在冷道（压缩模型实际应答）才有换道语义。
 func TestTl1083CompactModelAuthExpiredSwitchesSummaryLane(t *testing.T) {
 	home := &destCountProvider{Provider: &fakeProvider{reply: "home digest", promptTokens: 42}}
 	econ := &destCountProvider{Provider: &fakeProvider{
@@ -83,8 +85,8 @@ func TestTl1083CompactModelAuthExpiredSwitchesSummaryLane(t *testing.T) {
 		ArchiveDir: t.TempDir(),
 	}, event.Discard)
 
-	if err := prepareContext(context.Background(), a, CompactionTriggerPressure); err != nil {
-		t.Fatalf("pressure prepare = %v, want the 401 lane to land the fold on the conversation destination", err)
+	if err := prepareContext(context.Background(), a, CompactionTriggerColdBatch); err != nil {
+		t.Fatalf("cold-batch prepare = %v, want the 401 lane to land the fold on the conversation destination", err)
 	}
 	if got := econ.calls.Load(); got != 1 {
 		t.Fatalf("compact model served %d requests, want exactly 1 (the 401 attempt)", got)
