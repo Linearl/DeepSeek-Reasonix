@@ -377,11 +377,6 @@ func postBeacon(ctx context.Context, event string, payload any) error {
 	slog.Info("desktop: beacon send accepted", "event", event, "status", resp.StatusCode)
 	return nil
 }
-		return err
-	}
-	slog.Info("desktop: beacon send ok", "event", event, "status", resp.StatusCode)
-	return nil
-}
 
 // beaconStatePath returns the counters state file inside the user dir.
 func beaconStatePath() string {
