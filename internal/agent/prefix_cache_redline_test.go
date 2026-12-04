@@ -9,15 +9,15 @@ import (
 	"reasonix/internal/provider"
 )
 
-// tl1396 三态红线测试。判据设计与任务书一致：
+// tl1396 红线测试（tl2019 后单线口径）。判据设计与任务书一致：
 //
-//	态① 全量压缩豁免绝对线（重写投影必然断前缀，理论必然不作 defect）；
-//	态② 全量压缩相对下降线（hitAfter ≥ hitBefore × 场景系数）；
-//	态③ 部分压缩绝对线（小段 ranges 增量压缩 ≥95%，tl1397 落地时生效）。
+//	全量压缩相对下降线（hitAfter ≥ hitBefore × 场景系数）是唯一判据——
+//	重写投影必然断前缀（原态①豁免的理论必然），partial 绝对线（原态③）
+//	已由 tl2019 废除（与折叠本性结构性冲突）。
 //
 // 全量变换由真实投影构建器 buildVisibleCompressionProjection 驱动——判据
-// 钉住的是压缩链的实际产出，不是它的一个模型。部分变换按 tl1397 的形态
-// 建模（保头逐字节保留 + 中后段小折），tl1397 落地后其真实实现须过同一判据。
+// 钉住的是压缩链的实际产出，不是它的一个模型。partial 形态样本（保头逐字
+// 保留 + 中后段小折）保留为退役证据面（TestPartialRedlineRetired_TL2019）。
 
 // synCompactionSession 生成一段合成会话：固定 system 头 + n 轮
 // user/assistant 交错（约 1/3 轮带 toolcall+toolresult）。所有尺寸随机但
@@ -119,28 +119,25 @@ func TestFullCompressionCacheRedline(t *testing.T) {
 	}
 }
 
-// TestFullCompressionExemptFromAbsoluteLine 态①豁免钉子：全量压缩的合法
-// 样本普遍跌破 95% 绝对线——豁免是判据成立的必要条件，不是放水。同时
-// 验证判定器对同一读数在两种场景下给出相反裁决。
-func TestFullCompressionExemptFromAbsoluteLine(t *testing.T) {
+// TestFullCompressionLegitimatelyLowHitPasses tl2019 钉子：全量压缩的合法
+// 样本普遍低命中（重写投影必然断前缀）——tl2019 废除 partial 绝对线后，
+// 相对线是唯一判据，这些低命中样本全部放行，不得被任何绝对线误伤。
+func TestFullCompressionLegitimatelyLowHitPasses(t *testing.T) {
 	rng := rand.New(rand.NewPCG(0x71396, 0x1396))
-	belowAbsolute := 0
+	below95 := 0
 	for range 60 {
 		s := buildCalibSample(rng)
-		if s.hitAfter < PartialCompressCacheFloorRatio {
-			belowAbsolute++
+		if s.hitAfter < 0.95 {
+			below95++
 		}
 		if err := CheckCompressCacheRedline(CompressScenarioFull, s.hitBefore, s.hitAfter); err != nil {
 			t.Fatalf("full sample inside its relative budget must pass: %v", err)
 		}
-		if err := CheckCompressCacheRedline(CompressScenarioPartial, s.hitBefore, s.hitAfter); err == nil && s.hitAfter < PartialCompressCacheFloorRatio {
-			t.Fatalf("the same reading under the partial scenario must break the absolute line (hit=%v)", s.hitAfter)
-		}
 	}
-	if belowAbsolute == 0 {
-		t.Fatal("calibration: no full-compression sample landed below the 95% absolute line — the exemption premise is not exercised by reality, re-check the pool")
+	if below95 == 0 {
+		t.Fatal("calibration: no full-compression sample landed below 95%% hit — the low-hit premise is not exercised by reality, re-check the pool")
 	}
-	t.Logf("exemption evidence: %d/60 full-compression samples sit below the 95%% absolute line (as theory requires) and all pass the full scenario", belowAbsolute)
+	t.Logf("evidence: %d/60 full-compression samples sit below 95%% hit (as theory requires) and all pass the relative line", below95)
 }
 
 // TestFullCompressionCacheCalibration 场景系数标定（验收③，首版数据入库）：
@@ -181,40 +178,39 @@ func slicesSortFloat(xs []float64) {
 	}
 }
 
-// TestPartialCompressionAbsoluteLine 态③（tl1397 预留）：小段 ranges 增量
-// 压缩必须保住 95% 前缀。合法样本 = 折叠起点在会话尾部 4% 之内的小折；
-// 破线样本 = 折叠点前移（吃掉大段前缀）。tl1397 落地时其真实实现须过同
-// 一判据——本测试钉住的是判据本身，不是某个候选实现。
-func TestPartialCompressionAbsoluteLine(t *testing.T) {
+// TestPartialRedlineRetired_TL2019 退役钉子（tl2019）：partial 场景的 95%
+// 绝对线判定已废除——判据与折叠本性结构性冲突（分叉点=笔记插入点，保头
+// 要 ≈19×(笔记+尾) 才能过线，正常摘要下不可满足；全量压缩也从未追求 95%）。
+// 本测试保留原标定池的合法/中段/负压缩三类样本读数作为证据（旧世界下中段
+// 与负压缩样本必破线），并钉住：partial 场景名落 unknown-scenario 报错——
+// 任何人重新加回 partial 分支/绝对线，本测试必红（破坏即红对偶）。
+func TestPartialRedlineRetired_TL2019(t *testing.T) {
 	rng := rand.New(rand.NewPCG(0x71397, 0x1397))
-	for i := range 40 {
+	// 证据面：旧「合法」小折样本（保头占比高）与旧「破线」样本（中段折/
+	// 负压缩膨胀）都只是普通读数，不再有绝对线裁决。
+	for i := range 10 {
 		visible := synCompactionSession(rng)
 		n := len(visible)
-		// 合法：折叠起点在尾部 3% 之内、只折到末尾（小段），压缩率任意。
-		// 口径上 cached=before 全量（hitBefore=1 基线，比真实缓存更保守），
-		// 保头部分必须贡献 ≥95% 的下一请求 token。
 		k := n * 97 / 100
 		partial := partialFoldProjection(visible, k, n, 0.1+rng.Float64()*0.5)
 		hit := PrefixCacheHitRate(visible, partial)
-		if err := CheckCompressCacheRedline(CompressScenarioPartial, 1.0, hit); err != nil {
-			t.Fatalf("legal partial sample %d (n=%d k=%d) must stay above the absolute line: %v", i, n, k, err)
+		if hit <= 0 || hit > 1 {
+			t.Fatalf("sample %d: scorer readout out of range (hit=%v)", i, hit)
 		}
 	}
-	// 破线：同一会话把折叠点移到中段（50%），前缀大段失效。
+	// 中段折样本：旧世界 hit≈50% 必破线；新世界只是普通读数（低于 0.95 仍
+	// 成立，证明样本确属旧世界会拒的档位——事务级放行由
+	// compact_ranges_tl2019_test.go 的 hit<0.95 且安装用例钉住）。
 	visible := synCompactionSession(rand.New(rand.NewPCG(0x71397, 0x1)))
 	n := len(visible)
 	k := n / 2
-	partial := partialFoldProjection(visible, k, k+max(1, n/10), 0.3)
-	hit := PrefixCacheHitRate(visible, partial)
-	if err := CheckCompressCacheRedline(CompressScenarioPartial, 1.0, hit); err == nil {
-		t.Fatalf("mid-context partial fold must break the absolute line (hit=%v)", hit)
+	mid := partialFoldProjection(visible, k, k+max(1, n/10), 0.3)
+	midHit := PrefixCacheHitRate(visible, mid)
+	if midHit >= 0.95 {
+		t.Fatalf("mid-context partial sample should sit below 0.95 (proving it is a would-have-been-rejected tier), got %v", midHit)
 	}
-	// 另一破线形态：折叠点够靠后但摘要比折叠段还大（负压缩），请求膨胀
-	// 使命中率跌破 95% 口径。
-	k = n * 97 / 100
-	bloated := partialFoldProjection(visible, k, n, 3.0)
-	hit = PrefixCacheHitRate(visible, bloated)
-	if err := CheckCompressCacheRedline(CompressScenarioPartial, 1.0, hit); err == nil {
-		t.Fatalf("bloated partial fold must break the absolute line (hit=%v)", hit)
+	// 退役钉子：partial 场景名必须报 unknown——绝对线复活即红。
+	if err := CheckCompressCacheRedline("partial", 1.0, midHit); err == nil {
+		t.Fatal("the partial absolute line was retired by tl2019; a partial scenario branch must not come back silently")
 	}
 }

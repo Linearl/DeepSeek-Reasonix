@@ -14,16 +14,18 @@ import (
 
 // tl1419 (迭代三): model-driven ranges folds — 叠加不替代 (前置评估定案):
 // the model is a new trigger SOURCE over the tl1397 transaction; the经济判据
-// (delta floor / foldEconomics / savings floor) and the tl1396 state-③ red
-// line stay hard gates for every source; the whole-range compress cooldown is
-// replaced by the flood gate (savings floor + sliding window).
+// (delta floor / foldEconomics / savings floor) stay hard gates for every
+// source (tl2019: geometry gate and the tl1396 state-③ red line are retired);
+// the whole-range compress cooldown is replaced by the flood gate (savings
+// floor + sliding window).
 //
 // 本文件钉住六条验收:
 //  1. 模型发起单次压缩过限成功(entry 全链:开关→窗口→事务→回执翻译);
 //  2. 低于单次收益限拒,拒因带计费尺读数(below-savings-floor);
 //  3. 滑动窗口频次超限拒(frequency-window),窗口滑动后恢复;
 //  4. 开关门:模型开关关 / ranges 通道开关关 → 可读拒因零动作;
-//  5. tl1396 态③红线对模型触发源照常触发(节省过限但命中破线 → 拒);
+//  5. tl2019 改写:命中 <95% 档的折叠照常安装(原态③红线用例反转为通过,
+//     破坏即红对偶=红线复活必红);
 //  6. 遥测观测面:telemetry 同行带 trigger=model_ranges + ranges_fold 读数。
 //
 // 冷却不适用(约束①)由构造保证:本路径从不触碰 lastExplicitFoldAt /
@@ -231,10 +233,11 @@ func TestModelRangesFoldSwitchGates(t *testing.T) {
 	}
 }
 
-// 验收⑤:tl1396 态③红线对模型触发源照常触发——构造「节省过限但命中破线」
-// 的折叠(6 轮增量 ≈ 3.6k token,4000 字符笔记 ≈ 34k 保头前缀的 ~11.7%,
-// 命中 ~89% < 95% 线;节省 ≈ 2.6k > 400 地板),拒因必须点名红线。
-func TestModelRangesFoldRedlineStillTriggers(t *testing.T) {
+// 验收⑤(tl2019 改写):命中 <95% 档的折叠照常安装——原「节省过限但命中
+// 破线必拒」用例反转为通过(6 轮增量 ≈ 3.6k token,4000 字符笔记 ≈ 34k
+// 保头前缀的 ~11.7%,命中 ~89% < 95%;节省 ≈ 2.6k > 400 地板)。tl2019
+// 废除态③红线后,此档位不再被拒;若红线在预检或装门任一位置复活,本用例必红。
+func TestModelRangesFoldInstallsBelowOldRedline_TL2019(t *testing.T) {
 	isolateModelRangesConfig(t, 5, 2)
 	a := newModelRangesAgent(t, event.Discard, strings.Repeat("n", 4000))
 	addRangesDelta(a.sess.conversation, 6)
@@ -243,17 +246,14 @@ func TestModelRangesFoldRedlineStillTriggers(t *testing.T) {
 	if err != nil {
 		t.Fatalf("RangesFoldCompact: %v", err)
 	}
-	if res.Status != "rejected" {
-		t.Fatalf("status = %q reason = %q, want rejected by the red line", res.Status, res.Reason)
+	if res.Status != "ok" {
+		t.Fatalf("status = %q reason = %q, want ok (the sub-95%%-hit tier must no longer be rejected)", res.Status, res.Reason)
 	}
-	if !strings.Contains(res.Reason, "cache red line") {
-		t.Fatalf("reason missing the tl1396 red line: %q", res.Reason)
+	if got := countRangesSummaries(a.modelVisibleMessages()); got != 2 {
+		t.Fatalf("sub-95%%-hit fold was not installed: summaries = %d, want 2", got)
 	}
-	if got := countRangesSummaries(a.modelVisibleMessages()); got != 1 {
-		t.Fatalf("red-line-breaking fold was installed: summaries = %d, want 1", got)
-	}
-	if a.rangesFoldIndex.Load() != 0 {
-		t.Fatalf("rangesFoldIndex = %d, want 0", a.rangesFoldIndex.Load())
+	if a.rangesFoldIndex.Load() != 1 {
+		t.Fatalf("rangesFoldIndex = %d, want 1", a.rangesFoldIndex.Load())
 	}
 }
 

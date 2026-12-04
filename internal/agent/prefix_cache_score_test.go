@@ -88,29 +88,24 @@ func TestPrefixCacheHitRateEmptyRequest(t *testing.T) {
 	}
 }
 
-// 三态判定器：态①全量豁免绝对线；态②全量相对下降；态③部分绝对线。
-func TestCheckCompressCacheRedlineThreeStates(t *testing.T) {
-	// 态①: 全量压缩合法地低于 95% 绝对线而不算 defect（豁免钉子）。
+// 判定器（tl2019 后单场景）：全量相对下降线唯一有效；partial 场景已退役，
+// 落 unknown-scenario 报错——绝对线复活必须先改本文件与测试，不许静默溜回。
+func TestCheckCompressCacheRedlineFullScenario(t *testing.T) {
+	// 全量压缩合法地低于旧 95% 绝对线而不算 defect（相对线是唯一判据）。
 	if err := CheckCompressCacheRedline(CompressScenarioFull, 1.0, 0.30); err != nil {
-		t.Fatalf("state① exemption: full scenario at hit=0.30 must pass without consulting the absolute line: %v", err)
+		t.Fatalf("full scenario at hit=0.30 must pass on the relative line alone: %v", err)
 	}
-	// 同一数值走部分压缩口径必须红——两条线互不误伤。
-	if err := CheckCompressCacheRedline(CompressScenarioPartial, 1.0, 0.30); err == nil {
-		t.Fatal("state③: partial scenario at hit=0.30 must break the absolute line")
-	}
-	// 态②: 相对下降达标/破线。
+	// 相对下降达标/破线。
 	if err := CheckCompressCacheRedline(CompressScenarioFull, 0.8, 0.8*fullCompressionCacheFloorRatio); err != nil {
-		t.Fatalf("state②: hit exactly at before×coefficient must pass: %v", err)
+		t.Fatalf("hit exactly at before×coefficient must pass: %v", err)
 	}
 	if err := CheckCompressCacheRedline(CompressScenarioFull, 1.0, fullCompressionCacheFloorRatio-0.01); err == nil {
-		t.Fatal("state②: hit below before×coefficient must break the relative line")
+		t.Fatal("hit below before×coefficient must break the relative line")
 	}
-	// 态③: 绝对线边界。
-	if err := CheckCompressCacheRedline(CompressScenarioPartial, 1.0, PartialCompressCacheFloorRatio); err != nil {
-		t.Fatalf("state③: hit exactly at the absolute line must pass: %v", err)
-	}
-	if err := CheckCompressCacheRedline(CompressScenarioPartial, 1.0, PartialCompressCacheFloorRatio-0.001); err == nil {
-		t.Fatal("state③: hit below the absolute line must break it")
+	// tl2019 退役钉子: partial 场景不再有分支——旧绝对线的任何复活
+	// （重新加回 partial 场景分支）都会让本断言转红。
+	if err := CheckCompressCacheRedline("partial", 1.0, 1.0); err == nil {
+		t.Fatal("partial scenario was retired by tl2019; it must error as unknown, not pass")
 	}
 	// 未知场景必须显式报错，不得静默放行。
 	if err := CheckCompressCacheRedline("tail-truncate", 1.0, 1.0); err == nil {
@@ -127,8 +122,8 @@ func TestRedlineReadsScorerUnits(t *testing.T) {
 		scoreMsg(provider.RoleAssistant, strings.Repeat("A", 500)),
 	}
 	// 正常形态：head(system 2000) + 主体(20000) 折成 summary 3000 + 保留尾 4000。
-	// hit ≈ head/after 总 ≈ 2000/9000+，高于相对系数、远低于 95% 绝对线——
-	// 同一读数上两条线给出相反裁决，正是三态设计的意义。
+	// hit ≈ head/after 总 ≈ 2000/9000+，高于相对系数——tl2019 后这是唯一判据，
+	// 正常折叠不再被任何绝对线误伤。
 	system = scoreMsg(provider.RoleSystem, strings.Repeat("S", 2000))
 	before = []provider.Message{
 		system,
@@ -144,10 +139,7 @@ func TestRedlineReadsScorerUnits(t *testing.T) {
 	if err := CheckCompressCacheRedline(CompressScenarioFull, 1.0, hitNormal); err != nil {
 		t.Fatalf("full scenario should accept a normal head-retained fold (hit=%v): %v", hitNormal, err)
 	}
-	if err := CheckCompressCacheRedline(CompressScenarioPartial, 1.0, hitNormal); err == nil {
-		t.Fatalf("partial scenario must reject the same fold (hit=%v below the 95%% absolute line)", hitNormal)
-	}
-	// 劣化形态：system 也被重写、大摘要顶到头部——全量/部分两条线都必须红。
+	// 劣化形态：system 也被重写、大摘要顶到头部——相对线必须红。
 	degraded := []provider.Message{
 		scoreMsg(provider.RoleSystem, "rewritten system"),
 		scoreMsg(provider.RoleUser, strings.Repeat("s", 2000)),
@@ -155,8 +147,5 @@ func TestRedlineReadsScorerUnits(t *testing.T) {
 	hitDegraded := PrefixCacheHitRate(before, degraded)
 	if err := CheckCompressCacheRedline(CompressScenarioFull, 1.0, hitDegraded); err == nil {
 		t.Fatalf("full scenario must reject a fold that rewrites the fixed head (hit=%v)", hitDegraded)
-	}
-	if err := CheckCompressCacheRedline(CompressScenarioPartial, 1.0, hitDegraded); err == nil {
-		t.Fatalf("partial scenario must reject a fold that rewrites the fixed head (hit=%v)", hitDegraded)
 	}
 }
