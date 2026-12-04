@@ -121,7 +121,7 @@ func TestWriterTailDecisionDisarmedWhenUnpaired(t *testing.T) {
 		t.Fatalf("SaveSnapshot: %v", err)
 	}
 	st := s.persistState(path)
-	s.markPersisted(path, st.digest, st.version, st.revision, 0)
+	s.markPersisted(path, st.digest, st.version, st.revision, 0, nil)
 
 	if _, ok := s.writerTailDecision(path, s.Snapshot(), snapshotDigest(t, s), false); ok {
 		t.Fatal("unpaired recovery baseline must not use writer-tail CAS")

@@ -131,23 +131,12 @@ func (a *App) preRepairSpliceTarget(dir string) (ownerPath, transcript, stem, st
 
 // preRepairSpliceAnchor 是改写记录锚点读数（与自动 pass 同一来源）：
 // repairlog 的 BackupDir 命中=这条备份就是那次改写前的状态（lineage 强锚
-// 点）；返回首个命中的 unix 秒（0=无命中）。时间线校验（备份 stamp 是否晚
-// 于锚点）留在调用方——两桥的失败话术不同。
+// 点）；返回首个命中的 unix 秒（0=无命中）。查找走 agent.RepairRecordAnchorForBackup
+// 单一真相源（tl2003：合并扫描的转正锚共用同一读取）。时间线校验（备份
+// stamp 是否晚于锚点）留在调用方——两桥的失败话术不同。
 func preRepairSpliceAnchor(ownerPath, backupDir string) int64 {
-	records, err := agent.ListSessionRepairRecordsFor(ownerPath)
-	if err != nil {
-		return 0
-	}
-	for _, rec := range records {
-		if rec.BackupDir == "" || rec.BackupDir != backupDir {
-			continue
-		}
-		if at, perr := time.Parse(time.RFC3339, rec.At); perr == nil {
-			return at.Unix()
-		}
-		break
-	}
-	return 0
+	at, _ := agent.RepairRecordAnchorForBackup(ownerPath, backupDir)
+	return at
 }
 
 // preRepairSpliceAnchorTimeline 报告备份 stamp 是否晚于改写锚点（时间线不

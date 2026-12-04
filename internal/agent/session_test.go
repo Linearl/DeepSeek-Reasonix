@@ -489,7 +489,7 @@ func TestNeedsRewriteSaveFollowsSaves(t *testing.T) {
 	if err != nil {
 		t.Fatalf("digest: %v", err)
 	}
-	s.markPersisted(path, digest, 1, 1, 0)
+	s.markPersisted(path, digest, 1, 1, 0, nil)
 	if s.NeedsRewriteSave() {
 		t.Fatal("stale capture rolled the rewrite baseline backwards")
 	}

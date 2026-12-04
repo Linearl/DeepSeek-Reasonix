@@ -8,6 +8,7 @@ import (
 	"path/filepath"
 	"sort"
 	"strings"
+	"time"
 
 	"reasonix/internal/store"
 )
@@ -417,5 +418,24 @@ func PromoteRecoveryBranchToMain(recoveryPath, mainPath string, opts ...Promotio
 	}
 	LogTrashMoveCounts("agent: promoted recovery copy sidecars migrated onto the main identity",
 		dir, filepath.Base(mainPath), &migration)
+	// tl2003 验收①（共同历史锚点）：转正是「备份+主线重建」事务——被换下的
+	// 盘上真身整目录归档进 pre-repair 备份，重建主线（副本字节）与备份通常
+	// 无任何内容连续性，此前不落任何记录，版本管理合并扫描（内容连续性判
+	// 据）对它判 unrelated、拼接判据（形态③b）无 repairlog 锚可用——恢复
+	// 路径被自己堵死（20261204 联网调研1 现场：0 可合并死局）。事务落定即
+	// 写修复记录锚：BackupDir 命中=「这份备份就是本主线被换下的前身」，合并
+	// 扫描与拼接判据凭它把备份登记为可合并后代。日志尽力而为（写失败不回
+	// 滚转正——字节已就位，与 writeRepairLogRecord 同一纪律），锚缺失时扫描
+	// 保持 unrelated（fail-closed，不放松无关链保护）。
+	if archived != "" {
+		writeRepairLogRecord(mainPath, RepairRecord{
+			At:        time.Now().UTC().Format(time.RFC3339),
+			Path:      mainPath,
+			BackupDir: archived,
+			Actions:   []SelfHealAction{{Action: "promote_recovery_branch", Status: "done"}},
+			Before:    "recovery-promotion",
+			After:     "main rebuilt from the recovery branch; displaced disk truth archived in the backup",
+		})
+	}
 	return archived, nil
 }
