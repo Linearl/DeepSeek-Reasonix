@@ -279,9 +279,13 @@ func (a *App) deliverBeacons() {
 		Event:     "boot",
 		InstallID: id,
 		Version:   version,
-		Platform:  runtime.GOOS + "/" + runtime.GOARCH,
-		Surface:   "desktop",
-		TS:        time.Now().UTC().Format(time.RFC3339),
+		// tl2018 second contract fix: the receiver's SAFE validation accepts the
+		// dash form only ("windows-amd64" — the shape in the tl1997 deployment
+		// report's T4 example; the slash form POSTs fine otherwise and comes
+		// back 422, verified live 2026-12-04). Platform stays content-free.
+		Platform: runtime.GOOS + "-" + runtime.GOARCH,
+		Surface:  "desktop",
+		TS:       time.Now().UTC().Format(time.RFC3339),
 	}
 	_ = postBeacon(a.bootContext(), envelope)
 

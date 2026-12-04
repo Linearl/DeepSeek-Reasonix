@@ -285,7 +285,9 @@ func TestBeaconBootPayloadFields(t *testing.T) {
 	if boot["surface"] != "desktop" {
 		t.Fatalf("surface = %v, want desktop", boot["surface"])
 	}
-	wantPlatform := runtime.GOOS + "/" + runtime.GOARCH
+	// tl2018: the receiver's SAFE validation takes the dash form only (the
+	// tl1997 T4 example shape); the slash form is a live-verified 422.
+	wantPlatform := runtime.GOOS + "-" + runtime.GOARCH
 	if boot["platform"] != wantPlatform {
 		t.Fatalf("platform = %v, want %q", boot["platform"], wantPlatform)
 	}
