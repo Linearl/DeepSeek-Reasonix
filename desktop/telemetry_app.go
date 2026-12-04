@@ -52,6 +52,14 @@ import (
 // REASONIX_TELEMETRY_ENDPOINT (documented for local mock servers only).
 var beaconEndpoint = "https://reasonix.iepose.cn/t/beacon"
 
+// beaconAPIKey is the receiver's shared verification key, sent as
+// X-Beacon-Key on every POST (tl1998 r2: without it nginx answers 401 bad
+// key). It is a public gate value, not a secret — it distinguishes legit
+// beacon traffic from scanner noise, the same role the endpoint URL plays,
+// so it ships as a default constant that release builds may override via
+// ldflags (-X main.beaconAPIKey=...) without touching config files.
+var beaconAPIKey = "rk_75b9bc951c754a2a"
+
 // beaconJitterMax is the uniform delay ceiling applied before the first send
 // of a launch (coordinator ruling 2026-12-04: launches spread over one hour
 // so the beacon endpoint never sees a boot-time spike). Tests inject 0 (or a
@@ -179,21 +187,23 @@ func beaconReleaseBuild() bool {
 // beaconReportingAllowed is the single fail-closed gate: any opt-out channel
 // hit silences every payload. Checked once when the send is scheduled and
 // again after the jitter wait, because the user can flip any of these
-// mid-window.
-func beaconReportingAllowed(cfg *config.Config) bool {
+// mid-window. The reason string names the channel that blocked the send so
+// the caller can log it (tl1998 r2: every rejection must be attributable in
+// desktop.log) — empty when allowed.
+func beaconReportingAllowed(cfg *config.Config) (bool, string) {
 	if cfg == nil || !cfg.DesktopBeaconTelemetry() {
-		return false
+		return false, "settings switch off ([desktop].beacon_telemetry)"
 	}
 	if !beaconReleaseBuild() {
-		return false
+		return false, "development build (version " + strings.TrimSpace(version) + ")"
 	}
 	if telemetry.InCI() {
-		return false
+		return false, "CI environment detected"
 	}
 	if telemetry.EnvOptOut() {
-		return false
+		return false, "environment opt-out (DO_NOT_TRACK / REASONIX_TELEMETRY)"
 	}
-	return true
+	return true, ""
 }
 
 // beaconTarget resolves the receiver: the production endpoint unless the
@@ -222,13 +232,20 @@ func beaconChannelBucket() string {
 // jitter window. It never blocks startup and never writes on the way out —
 // if the process exits during the wait the round is silently dropped and the
 // next launch reschedules it (the daily claim only records successes, so the
-// day's daily ping still goes out on that later launch).
+// day's daily ping still goes out on that later launch). Every gate decision
+// and the schedule itself land in desktop.log (tl1998 r2).
 func (a *App) sendBeacons() {
 	cfg, err := config.Load()
-	if err != nil || !beaconReportingAllowed(cfg) {
+	if err != nil {
+		slog.Warn("desktop: beacon round skipped", "reason", "config load failed", "err", err)
+		return
+	}
+	if allowed, reason := beaconReportingAllowed(cfg); !allowed {
+		slog.Warn("desktop: beacon round skipped", "reason", reason, "phase", "scheduled")
 		return
 	}
 	delay := beaconJitter(beaconJitterMax)
+	slog.Info("desktop: beacon round scheduled", "delay_s", delay.Seconds(), "endpoint", beaconTarget())
 	if delay > 0 {
 		timer := time.NewTimer(delay)
 		select {
@@ -240,7 +257,12 @@ func (a *App) sendBeacons() {
 		// Fail-closed re-check: the switch or the environment may have changed
 		// during the wait.
 		cfg, err = config.Load()
-		if err != nil || !beaconReportingAllowed(cfg) {
+		if err != nil {
+			slog.Warn("desktop: beacon round skipped", "reason", "config load failed", "err", err, "phase", "rechecked")
+			return
+		}
+		if allowed, reason := beaconReportingAllowed(cfg); !allowed {
+			slog.Warn("desktop: beacon round skipped", "reason", reason, "phase", "rechecked")
 			return
 		}
 	}
@@ -257,6 +279,7 @@ func (a *App) sendBeacons() {
 func (a *App) deliverBeacons() {
 	id, err := installID()
 	if err != nil {
+		slog.Warn("desktop: beacon round skipped", "reason", "install id unavailable", "err", err)
 		return
 	}
 	// Counters first: claim the accumulated counts so a crashed send cannot
@@ -271,7 +294,11 @@ func (a *App) deliverBeacons() {
 		Surface:   "desktop",
 		TS:        time.Now().UTC().Format(time.RFC3339),
 	}
-	_ = postBeacon(a.bootContext(), envelope)
+	// tl1998 r2: the boot POST error is logged, never swallowed — postBeacon
+	// already WARNs with the event name and transport detail.
+	if err := postBeacon(a.bootContext(), "boot", envelope); err != nil {
+		slog.Warn("desktop: beacon boot round failed", "err", err)
+	}
 
 	// Daily ping: at most one successful send per calendar day. The claim is
 	// written only after the POST succeeded, so a failed or missed attempt
@@ -282,7 +309,7 @@ func (a *App) deliverBeacons() {
 	} else {
 		daily := envelope
 		daily.Event = "daily"
-		if err := postBeacon(a.bootContext(), daily); err == nil {
+		if err := postBeacon(a.bootContext(), "daily", daily); err == nil {
 			writeBeaconDailyClaim(day)
 			recordBeaconCounter("beacon_daily", "sent", 1)
 		}
@@ -303,40 +330,50 @@ func (a *App) deliverBeacons() {
 	}
 	payload := beaconCountersPayload{beaconEnvelope: envelope, Counters: counters}
 	payload.Event = "counters"
-	if err := postBeacon(a.bootContext(), payload); err != nil {
+	if err := postBeacon(a.bootContext(), "counters", payload); err != nil {
 		foldBackBeaconCounters(drained)
 	}
 }
 
-// postBeacon sends one JSON payload: a single attempt, 2s timeout, errors are
-// logged at debug and returned — callers stay silent by policy.
-func postBeacon(ctx context.Context, payload any) error {
+// postBeacon sends one JSON payload: a single attempt, 2s timeout. The result
+// lands in desktop.log at INFO (accepted) or WARN (failed, with the transport
+// detail and the event name for attribution) — tl1998 r2 made this mandatory:
+// a silent send path left a shipped build reporting nothing with no local
+// trace of why. The request carries the receiver's X-Beacon-Key verification
+// header; without it nginx rejects with 401 bad key before the payload is
+// even parsed.
+func postBeacon(ctx context.Context, event string, payload any) error {
 	body, err := json.Marshal(payload)
 	if err != nil {
+		slog.Warn("desktop: beacon send failed", "event", event, "reason", "payload marshal", "err", err)
 		return err
 	}
 	c, err := httpClient()
 	if err != nil {
+		slog.Warn("desktop: beacon send failed", "event", event, "reason", "http client", "err", err)
 		return err
 	}
 	sendCtx, cancel := context.WithTimeout(ctx, beaconPostTimeout)
 	defer cancel()
 	req, err := http.NewRequestWithContext(sendCtx, http.MethodPost, beaconTarget(), bytes.NewReader(body))
 	if err != nil {
+		slog.Warn("desktop: beacon send failed", "event", event, "reason", "request build", "err", err)
 		return err
 	}
 	req.Header.Set("Content-Type", "application/json")
+	req.Header.Set("X-Beacon-Key", beaconAPIKey)
 	resp, err := c.Do(req)
 	if err != nil {
-		slog.Debug("desktop: beacon send skipped", "err", err)
+		slog.Warn("desktop: beacon send failed", "event", event, "reason", "transport (timeout/unreachable)", "err", err)
 		return err
 	}
 	resp.Body.Close()
 	if resp.StatusCode >= 300 {
-		err := fmt.Errorf("beacon endpoint status %d", resp.StatusCode)
-		slog.Debug("desktop: beacon send rejected", "err", err)
+		err := fmt.Errorf("endpoint status %d", resp.StatusCode)
+		slog.Warn("desktop: beacon send failed", "event", event, "err", err)
 		return err
 	}
+	slog.Info("desktop: beacon send ok", "event", event, "status", resp.StatusCode)
 	return nil
 }
 

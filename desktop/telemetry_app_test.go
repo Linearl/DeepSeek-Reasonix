@@ -1,9 +1,11 @@
 package main
 
 import (
+	"bytes"
 	"crypto/rand"
 	"encoding/json"
 	"io"
+	"log/slog"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -585,6 +587,119 @@ func TestBeaconSilentWhenStateCorrupt(t *testing.T) {
 }
 
 var safeIdentityPattern = regexp.MustCompile(`^([0-9a-f]{32}|[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12})$`)
+
+// captureBeaconLogs swaps the default slog handler for a text handler writing
+// into a buffer (INFO and above — the level desktop.log runs at), so tests can
+// assert the tl1998-r2 attribution lines actually render.
+func captureBeaconLogs(t *testing.T) *bytes.Buffer {
+	t.Helper()
+	var buf bytes.Buffer
+	previous := slog.Default()
+	slog.SetDefault(slog.New(slog.NewTextHandler(&buf, &slog.HandlerOptions{Level: slog.LevelInfo})))
+	t.Cleanup(func() { slog.SetDefault(previous) })
+	return &buf
+}
+
+// TestBeaconAuthHeaderRequired pins tl1998 r2 fix 1: every POST carries the
+// receiver's X-Beacon-Key verification header — without it nginx answers 401
+// bad key and the whole channel is dead. Break-red: removing the
+// req.Header.Set("X-Beacon-Key", ...) line turns this red.
+func TestBeaconAuthHeaderRequired(t *testing.T) {
+	ts := armBeaconTest(t)
+	clearBeaconStateFiles(t)
+	var gotKey, gotContentType []string
+	original := ts.srv.Config.Handler
+	ts.srv.Config.Handler = http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		gotKey = append(gotKey, r.Header.Get("X-Beacon-Key"))
+		gotContentType = append(gotContentType, r.Header.Get("Content-Type"))
+		original.ServeHTTP(w, r)
+	})
+	t.Cleanup(func() { ts.srv.Config.Handler = original })
+
+	NewApp().sendBeacons()
+	if got := ts.count(); got < 2 {
+		t.Fatalf("round shipped %d payloads, want at least boot+daily", got)
+	}
+	for i, key := range gotKey {
+		if key != "rk_75b9bc951c754a2a" {
+			t.Fatalf("request %d X-Beacon-Key = %q, want the receiver verification key", i, key)
+		}
+		if gotContentType[i] != "application/json" {
+			t.Fatalf("request %d Content-Type = %q, want application/json", i, gotContentType[i])
+		}
+	}
+}
+
+// TestBeaconSendOutcomeLogged pins tl1998 r2 fix 2: the send path must leave
+// an attributable desktop.log trail — every acceptance INFO, every failure
+// WARN with the event name and transport detail, every gate rejection WARN
+// with the blocking channel. This is the exact evidence that was missing when
+// the shipped build reported nothing.
+func TestBeaconSendOutcomeLogged(t *testing.T) {
+	t.Run("successInfoPerPayload", func(t *testing.T) {
+		ts := armBeaconTest(t)
+		clearBeaconStateFiles(t)
+		logs := captureBeaconLogs(t)
+		NewApp().sendBeacons()
+		if got := ts.count(); got < 2 {
+			t.Fatalf("round shipped %d payloads, want at least 2", got)
+		}
+		out := logs.String()
+		for _, event := range []string{"boot", "daily"} {
+			want := "event=" + event
+			if !strings.Contains(out, "desktop: beacon send ok") || !strings.Contains(out, want) {
+				t.Fatalf("log missing beacon send ok line for %q:\n%s", event, out)
+			}
+		}
+		if !strings.Contains(out, "desktop: beacon round scheduled") {
+			t.Fatalf("log missing the jitter schedule line:\n%s", out)
+		}
+	})
+
+	t.Run("endpoint401Attributable", func(t *testing.T) {
+		ts := armBeaconTest(t)
+		clearBeaconStateFiles(t)
+		logs := captureBeaconLogs(t)
+		ts.srv.Config.Handler = http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+			w.WriteHeader(http.StatusUnauthorized) // the exact shipped-build failure: missing key → 401 bad key
+		})
+		NewApp().sendBeacons()
+		out := logs.String()
+		if !strings.Contains(out, "desktop: beacon send failed") {
+			t.Fatalf("log missing the send-failure WARN:\n%s", out)
+		}
+		if !strings.Contains(out, "status 401") {
+			t.Fatalf("failure WARN does not carry the 401 status for attribution:\n%s", out)
+		}
+	})
+
+	t.Run("gateRejectionsLogged", func(t *testing.T) {
+		armBeaconTest(t)
+		clearBeaconStateFiles(t)
+		logs := captureBeaconLogs(t)
+		applyBeaconConfigSwitch(t, false)
+		NewApp().sendBeacons()
+		out := logs.String()
+		if !strings.Contains(out, "desktop: beacon round skipped") {
+			t.Fatalf("log missing the rejection WARN:\n%s", out)
+		}
+		if !strings.Contains(out, "settings switch off") {
+			t.Fatalf("rejection WARN does not name the blocking channel:\n%s", out)
+		}
+	})
+
+	t.Run("devBuildRejectionLogged", func(t *testing.T) {
+		armBeaconTest(t)
+		clearBeaconStateFiles(t)
+		logs := captureBeaconLogs(t)
+		version = "dev"
+		NewApp().sendBeacons()
+		out := logs.String()
+		if !strings.Contains(out, "desktop: beacon round skipped") || !strings.Contains(out, "development build") {
+			t.Fatalf("dev-build rejection not logged with its channel:\n%s", out)
+		}
+	})
+}
 
 // TestInstallIDPassesServerSafeRegex documents the receiver-facing contract:
 // any identity the client can emit passes the SAFE charset/shape check.
