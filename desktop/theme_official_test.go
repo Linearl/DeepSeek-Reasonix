@@ -127,7 +127,6 @@ func TestOfficialReservedIDsRefused(t *testing.T) {
 	home := t.TempDir()
 	t.Setenv("REASONIX_HOME", home)
 	app := NewApp()
-
 	officialID := theme.OfficialThemes()[0].Manifest.ID
 	for _, id := range []string{"graphite", "aurora", officialID} {
 		if !theme.IsReservedThemeID(id) {
@@ -328,7 +327,6 @@ func TestOfficialCopyBecomesEditableUserTheme(t *testing.T) {
 func TestOfficialAssetRoute(t *testing.T) {
 	home := t.TempDir()
 	t.Setenv("REASONIX_HOME", home)
-	app := NewApp()
 
 	ot := theme.OfficialThemes()[0]
 	id := ot.Manifest.ID
@@ -341,7 +339,7 @@ func TestOfficialAssetRoute(t *testing.T) {
 		t.Fatal("undeclared assets must not resolve")
 	}
 
-	mw := app.ThemeAssetMiddleware()
+	mw := themeAssetMiddleware()
 	handler := mw(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.WriteHeader(http.StatusTeapot)
 	}))
