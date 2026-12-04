@@ -1,7 +1,6 @@
 package main
 
 import (
-	"reasonix/desktop/internal/desktop/webview"
 	"bufio"
 	"context"
 	"encoding/json"
@@ -11,6 +10,7 @@ import (
 	"os"
 	"path/filepath"
 	"reasonix/desktop/internal/desktop/relaunch"
+	"reasonix/desktop/internal/desktop/webview"
 	"reasonix/desktop/internal/desktop/window"
 	"slices"
 	"strings"

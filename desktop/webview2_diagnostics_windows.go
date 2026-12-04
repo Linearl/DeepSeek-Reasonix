@@ -3,8 +3,8 @@
 package main
 
 import (
-	"reasonix/desktop/internal/desktop/webview"
 	"log/slog"
+	"reasonix/desktop/internal/desktop/webview"
 	"sync"
 	"sync/atomic"
 

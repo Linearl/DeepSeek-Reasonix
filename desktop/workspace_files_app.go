@@ -1,7 +1,6 @@
 package main
 
 import (
-	"reasonix/desktop/internal/desktop/open"
 	"bytes"
 	"crypto/rand"
 	"encoding/base64"
@@ -12,6 +11,7 @@ import (
 	"net/url"
 	"os"
 	"path/filepath"
+	"reasonix/desktop/internal/desktop/open"
 	"sort"
 	"strings"
 	"unicode/utf8"
