@@ -4,6 +4,7 @@ import (
 	"context"
 	"log/slog"
 	"os"
+	"reasonix/desktop/internal/desktop/window"
 	"time"
 
 	"reasonix/internal/config"
@@ -181,7 +182,7 @@ func (a *App) shutdownBody() {
 	}
 	// Save window geometry synchronously from Go so it's persisted even if the
 	// frontend's beforeunload promise hasn't resolved yet.
-	a.saveWindowStateSync()
+	window.SaveWindowStateSync()
 	// Serialize shutdown with controller rebuilds and live MCP mutations. This
 	// uses the same lifecycle lock order as lockMCPMutation so launch authorization
 	// or reconnect cannot have its captured Host closed underneath it.

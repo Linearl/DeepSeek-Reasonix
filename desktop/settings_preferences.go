@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"log/slog"
 	"os"
+	"reasonix/desktop/internal/desktop/applog"
 	"reasonix/internal/agent"
 	"reasonix/internal/config"
 	"reasonix/internal/sentinel"
@@ -1097,7 +1098,7 @@ func (a *App) SetDesktopAlertLogRetentionDays(days int) error {
 	if err := a.applyConfigOnly(func(c *config.Config) error { return c.SetDesktopAlertLogRetentionDays(days) }); err != nil {
 		return err
 	}
-	pruneAlertLogNow()
+	applog.PruneAlertLogNow()
 	return nil
 }
 
@@ -1108,7 +1109,7 @@ func (a *App) SetDesktopAlertLogMaxTotalMB(mb int) error {
 	if err := a.applyConfigOnly(func(c *config.Config) error { return c.SetDesktopAlertLogMaxTotalMB(mb) }); err != nil {
 		return err
 	}
-	pruneAlertLogNow()
+	applog.PruneAlertLogNow()
 	return nil
 }
 
@@ -1116,8 +1117,8 @@ func (a *App) SetDesktopAlertLogMaxTotalMB(mb int) error {
 // family (desktop-alerts.log + rolled .N files) in bytes and file count, for
 // the 「当前占用：X MB（N 个文件）」 display row.
 func (a *App) AlertLogUsage() AlertLogUsageView {
-	bytes, count := alertLogDirUsage(alertLogDirPath())
-	return AlertLogUsageView{Bytes: bytes, Files: count, Dir: alertLogDirPath()}
+	bytes, count := applog.AlertLogDirUsage(applog.AlertLogDirPath())
+	return AlertLogUsageView{Bytes: bytes, Files: count, Dir: applog.AlertLogDirPath()}
 }
 
 // AlertLogUsageView is the JSON payload for AlertLogUsage.
@@ -1132,7 +1133,7 @@ type AlertLogUsageView struct {
 // (see workspace_files_app.go defaultRevealPath — it never Waits on the child),
 // so this returns immediately and never hangs the frontend bridge call.
 func (a *App) OpenLogDir() error {
-	dir := alertLogDirPath()
+	dir := applog.AlertLogDirPath()
 	if dir == "" {
 		return fmt.Errorf("log directory is unavailable")
 	}

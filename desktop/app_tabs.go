@@ -3,6 +3,7 @@ package main
 import (
 	"context"
 	"log/slog"
+	"reasonix/desktop/internal/desktop/window"
 	goruntime "runtime"
 	"strings"
 	"time"
@@ -370,7 +371,7 @@ func (a *App) domReady(_ context.Context) {
 		a.desktopShell.coordinator.markDOMReady()
 	}
 
-	state, ok := loadWindowState()
+	state, ok := window.LoadWindowState()
 	if ok {
 		// Validate saved position against current screens (Wails v2 exposes no
 		// per-screen origin, so only a basic sanity check): Windows border
@@ -387,7 +388,7 @@ func (a *App) domReady(_ context.Context) {
 				}
 			}
 		}
-		if windowPositionRestorable(state, maxW, maxH) {
+		if window.WindowPositionRestorable(state, maxW, maxH) {
 			runtime.WindowSetPosition(a.ctx, state.X, state.Y)
 		} else {
 			runtime.WindowCenter(a.ctx)

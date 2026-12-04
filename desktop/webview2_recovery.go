@@ -9,6 +9,7 @@ import (
 	"log/slog"
 	"os"
 	"path/filepath"
+	"reasonix/desktop/internal/desktop/window"
 	"slices"
 	"strings"
 	"sync"
@@ -376,7 +377,7 @@ func (c *webView2RecoveryCoordinator) requestRestart(reason string) {
 		}
 
 		if c.app != nil {
-			c.app.saveWindowStateSync()
+			window.SaveWindowStateSync()
 			c.app.snapshotAllTabs()
 			c.app.lifecycle.tracker.markAsync(webview2RestartingPhase)
 		}

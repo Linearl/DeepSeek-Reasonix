@@ -4,6 +4,7 @@ import (
 	"log/slog"
 	"os"
 	"path/filepath"
+	"reasonix/desktop/internal/desktop/applog"
 	"strconv"
 	"strings"
 
@@ -100,7 +101,7 @@ func cdpDebugEndpointFile() string {
 		return custom
 	}
 	if home := config.MemoryUserDir(); home != "" {
-		return filepath.Join(home, desktopLogDirName, desktopLogSubDir, cdpEndpointFileName)
+		return filepath.Join(home, applog.DesktopLogDirName, applog.DesktopLogSubDir, cdpEndpointFileName)
 	}
 	return ""
 }

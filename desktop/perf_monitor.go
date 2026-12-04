@@ -6,6 +6,7 @@ import (
 	"log/slog"
 	"os"
 	"path/filepath"
+	"reasonix/desktop/internal/desktop/applog"
 	"runtime"
 	"runtime/pprof"
 	"sort"
@@ -286,7 +287,7 @@ func perfMonitorHeapHighSettings(cfg *config.Config) (bool, float64) {
 // session directory (the session scanner adopts *.jsonl, so the suffix keeps
 // these files out of it, and the directory keeps them out of the way).
 func perfMonitorDir() string {
-	return filepath.Join(config.MemoryUserDir(), desktopLogDirName, perfMonitorDirName)
+	return filepath.Join(config.MemoryUserDir(), applog.DesktopLogDirName, perfMonitorDirName)
 }
 
 func newPerfMonitor(app *App, dir string, interval, retention, heapInterval time.Duration, paths []string) *perfMonitor {
@@ -852,7 +853,7 @@ func (m *perfMonitor) collectFiles() map[string]float64 {
 func defaultPerfMonitorPaths() []string {
 	memoryRoot := config.MemoryUserDir()
 	return []string{
-		filepath.Join(memoryRoot, desktopLogDirName, desktopLogSubDir, "*.log"),
+		filepath.Join(memoryRoot, applog.DesktopLogDirName, applog.DesktopLogSubDir, "*.log"),
 		filepath.Join(memoryRoot, "projects", "*", "sessions", "*.jsonl"),
 		filepath.Join(memoryRoot, "projects", "*", "sessions", "*"+store.SessionEventLogSuffix),
 		filepath.Join(memoryRoot, "projects", "*", "sessions", "*"+store.SessionTurnEventLogSuffix),

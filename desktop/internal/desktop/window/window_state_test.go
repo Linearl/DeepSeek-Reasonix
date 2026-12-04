@@ -1,4 +1,4 @@
-package main
+package window
 
 import (
 	"encoding/json"
@@ -42,15 +42,15 @@ func TestParseWindowStateJSONCorruptPayload(t *testing.T) {
 
 func TestWindowPositionRestorableAllowsBorderAndRejectsOffscreen(t *testing.T) {
 	border := DesktopWindowState{Width: 1240, Height: 720, X: -8, Y: -8}
-	if !windowPositionRestorable(border, 1920, 1080) {
+	if !WindowPositionRestorable(border, 1920, 1080) {
 		t.Fatal("border origin should restore")
 	}
 	offscreen := DesktopWindowState{Width: 1240, Height: 720, X: 10_000, Y: 40}
-	if windowPositionRestorable(offscreen, 1920, 1080) {
+	if WindowPositionRestorable(offscreen, 1920, 1080) {
 		t.Fatal("far off-screen origin should not restore")
 	}
 	tooNegative := DesktopWindowState{Width: 1240, Height: 720, X: -200, Y: 40}
-	if windowPositionRestorable(tooNegative, 1920, 1080) {
+	if WindowPositionRestorable(tooNegative, 1920, 1080) {
 		t.Fatal("deeply negative origin should not restore")
 	}
 }
@@ -60,15 +60,14 @@ func TestSaveWindowStatePersistsAndSeedsLastKnown(t *testing.T) {
 	resetLastKnownWindowStateForTest()
 	t.Cleanup(resetLastKnownWindowStateForTest)
 
-	app := NewApp()
 	want := DesktopWindowState{Width: 1100, Height: 700, X: -8, Y: -8, Maximised: true}
-	if err := app.SaveWindowState(want); err != nil {
+	if err := SaveWindowState(want); err != nil {
 		t.Fatalf("SaveWindowState: %v", err)
 	}
 
-	got, ok := loadWindowState()
+	got, ok := LoadWindowState()
 	if !ok {
-		t.Fatal("loadWindowState failed after save")
+		t.Fatal("LoadWindowState failed after save")
 	}
 	if got != want {
 		t.Fatalf("loaded state = %+v, want %+v", got, want)
@@ -84,12 +83,11 @@ func TestSaveWindowStateRejectsInvalidWithoutMutatingLastKnown(t *testing.T) {
 	resetLastKnownWindowStateForTest()
 	t.Cleanup(resetLastKnownWindowStateForTest)
 
-	app := NewApp()
 	good := DesktopWindowState{Width: 1000, Height: 600, X: 12, Y: 24, Maximised: false}
-	if err := app.SaveWindowState(good); err != nil {
+	if err := SaveWindowState(good); err != nil {
 		t.Fatal(err)
 	}
-	if err := app.SaveWindowState(DesktopWindowState{Width: 10, Height: 10, X: 0, Y: 0}); err == nil {
+	if err := SaveWindowState(DesktopWindowState{Width: 10, Height: 10, X: 0, Y: 0}); err == nil {
 		t.Fatal("expected invalid size rejection")
 	}
 	last, ok := lastKnownWindowState()
@@ -97,7 +95,7 @@ func TestSaveWindowStateRejectsInvalidWithoutMutatingLastKnown(t *testing.T) {
 		t.Fatalf("last known mutated to %+v ok=%v", last, ok)
 	}
 	// Disk must still hold the last valid report.
-	got, ok := loadWindowState()
+	got, ok := LoadWindowState()
 	if !ok || got != good {
 		t.Fatalf("disk state = %+v ok=%v, want %+v", got, ok, good)
 	}
@@ -105,19 +103,18 @@ func TestSaveWindowStateRejectsInvalidWithoutMutatingLastKnown(t *testing.T) {
 
 func TestSaveWindowStateSyncUsesLastKnownWithoutNativeQuery(t *testing.T) {
 	// Regression: shutdown/beforeClose must not call WindowGetSize/Position/
-	// IsMaximised. saveWindowStateSync only re-writes the last frontend report.
+	// IsMaximised. SaveWindowStateSync only re-writes the last frontend report.
 	isolateDesktopUserDirs(t)
 	resetLastKnownWindowStateForTest()
 	t.Cleanup(resetLastKnownWindowStateForTest)
 
-	app := NewApp()
 	// Simulate a frontend report that was accepted in-memory but not yet on disk
 	// (e.g. crash between remember and write, or deleted file).
 	want := DesktopWindowState{Width: 1280, Height: 800, X: 40, Y: 50, Maximised: false}
 	rememberWindowState(want)
 	_ = os.Remove(windowStatePath())
 
-	app.saveWindowStateSync()
+	SaveWindowStateSync()
 
 	raw, err := os.ReadFile(windowStatePath())
 	if err != nil {
@@ -137,8 +134,7 @@ func TestSaveWindowStateSyncNoopWithoutLastKnown(t *testing.T) {
 	resetLastKnownWindowStateForTest()
 	t.Cleanup(resetLastKnownWindowStateForTest)
 
-	app := NewApp()
-	app.saveWindowStateSync() // must not panic or create a file
+	SaveWindowStateSync() // must not panic or create a file
 	if _, err := os.Stat(windowStatePath()); !os.IsNotExist(err) {
 		t.Fatalf("expected no file, err=%v", err)
 	}
@@ -156,7 +152,7 @@ func TestLoadWindowStateCorruptJSON(t *testing.T) {
 	if err := os.WriteFile(path, []byte("{broken"), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	if _, ok := loadWindowState(); ok {
+	if _, ok := LoadWindowState(); ok {
 		t.Fatal("corrupt JSON must not restore")
 	}
 }
@@ -166,26 +162,24 @@ func TestBackgroundHideUsesLastKnownMaximised(t *testing.T) {
 	resetLastKnownWindowStateForTest()
 	t.Cleanup(resetLastKnownWindowStateForTest)
 
-	app := NewApp()
-	if app.lastKnownMaximised() {
+	if LastKnownMaximised() {
 		t.Fatal("default maximised should be false")
 	}
-	if err := app.SaveWindowState(DesktopWindowState{Width: 900, Height: 600, X: 0, Y: 0, Maximised: true}); err != nil {
+	if err := SaveWindowState(DesktopWindowState{Width: 900, Height: 600, X: 0, Y: 0, Maximised: true}); err != nil {
 		t.Fatal(err)
 	}
-	if !app.lastKnownMaximised() {
+	if !LastKnownMaximised() {
 		t.Fatal("expected maximised from last report")
 	}
 }
 
 func TestSaveWindowStateConcurrentReports(t *testing.T) {
-	// Shutdown race: concurrent frontend polls + saveWindowStateSync must not
+	// Shutdown race: concurrent frontend polls + SaveWindowStateSync must not
 	// panic or leave invalid JSON.
 	isolateDesktopUserDirs(t)
 	resetLastKnownWindowStateForTest()
 	t.Cleanup(resetLastKnownWindowStateForTest)
 
-	app := NewApp()
 	var wg sync.WaitGroup
 	for i := range 32 {
 		wg.Add(1)
@@ -197,13 +191,13 @@ func TestSaveWindowStateConcurrentReports(t *testing.T) {
 				X:      -8 + i%3,
 				Y:      -8 + i%5,
 			}
-			_ = app.SaveWindowState(state)
-			app.saveWindowStateSync()
+			_ = SaveWindowState(state)
+			SaveWindowStateSync()
 		}(i)
 	}
 	wg.Wait()
 
-	got, ok := loadWindowState()
+	got, ok := LoadWindowState()
 	if !ok {
 		t.Fatal("final load failed after concurrent writes")
 	}
@@ -213,22 +207,20 @@ func TestSaveWindowStateConcurrentReports(t *testing.T) {
 }
 
 func TestSaveWindowStateDPIZeroShutdownPathNeverQueriesNative(t *testing.T) {
-	// Contract test: saveWindowStateSync must succeed with ctx nil (no Wails
+	// Contract test: SaveWindowStateSync must succeed with ctx nil (no Wails
 	// runtime) and never require native DPI/window APIs. This is the regression
 	// guard for ScaleToDefaultDPI panics during Windows shutdown.
 	isolateDesktopUserDirs(t)
 	resetLastKnownWindowStateForTest()
 	t.Cleanup(resetLastKnownWindowStateForTest)
 
-	app := NewApp()
-	app.ctx = nil
-	if err := app.SaveWindowState(DesktopWindowState{Width: 1024, Height: 768, X: -8, Y: -8}); err != nil {
+	if err := SaveWindowState(DesktopWindowState{Width: 1024, Height: 768, X: -8, Y: -8}); err != nil {
 		t.Fatal(err)
 	}
 	// Wipe disk and re-persist from memory only.
 	_ = os.Remove(windowStatePath())
-	app.saveWindowStateSync()
-	got, ok := loadWindowState()
+	SaveWindowStateSync()
+	got, ok := LoadWindowState()
 	if !ok {
 		t.Fatal("expected re-persisted state without native queries")
 	}

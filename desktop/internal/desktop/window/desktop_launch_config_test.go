@@ -1,4 +1,4 @@
-package main
+package window
 
 import "testing"
 
@@ -19,8 +19,8 @@ func TestDesktopWindowFramelessExcludesRemoteWindow(t *testing.T) {
 		{goos: "linux", remoteWindow: true, want: false},
 	}
 	for _, tt := range cases {
-		if got := desktopWindowFrameless(tt.goos, tt.remoteWindow); got != tt.want {
-			t.Fatalf("desktopWindowFrameless(%q, %v) = %v, want %v", tt.goos, tt.remoteWindow, got, tt.want)
+		if got := DesktopWindowFrameless(tt.goos, tt.remoteWindow); got != tt.want {
+			t.Fatalf("DesktopWindowFrameless(%q, %v) = %v, want %v", tt.goos, tt.remoteWindow, got, tt.want)
 		}
 	}
 }
@@ -30,13 +30,12 @@ func TestInitialDesktopWindowSizeRestoresSavedGeometryForMainWindow(t *testing.T
 	resetLastKnownWindowStateForTest()
 	t.Cleanup(resetLastKnownWindowStateForTest)
 
-	app := NewApp()
 	saved := DesktopWindowState{Width: 1100, Height: 900, X: 40, Y: 60, Maximised: false}
-	if err := app.SaveWindowState(saved); err != nil {
+	if err := SaveWindowState(saved); err != nil {
 		t.Fatalf("SaveWindowState: %v", err)
 	}
 
-	w, h := initialDesktopWindowSize(false)
+	w, h := InitialDesktopWindowSize(false)
 	if w != saved.Width || h != saved.Height {
 		t.Fatalf("main window size = %dx%d, want %dx%d", w, h, saved.Width, saved.Height)
 	}
@@ -50,13 +49,12 @@ func TestInitialDesktopWindowSizeIgnoresSavedGeometryForRemoteWindow(t *testing.
 	resetLastKnownWindowStateForTest()
 	t.Cleanup(resetLastKnownWindowStateForTest)
 
-	app := NewApp()
 	maximised := DesktopWindowState{Width: 2574, Height: 1454, X: -11, Y: -11, Maximised: true}
-	if err := app.SaveWindowState(maximised); err != nil {
+	if err := SaveWindowState(maximised); err != nil {
 		t.Fatalf("SaveWindowState: %v", err)
 	}
 
-	w, h := initialDesktopWindowSize(true)
+	w, h := InitialDesktopWindowSize(true)
 	if w != defaultDesktopWindowWidth || h != defaultDesktopWindowHeight {
 		t.Fatalf("remote window size = %dx%d, want default %dx%d",
 			w, h, defaultDesktopWindowWidth, defaultDesktopWindowHeight)
@@ -68,7 +66,7 @@ func TestInitialDesktopWindowSizeFallsBackToDefaults(t *testing.T) {
 	resetLastKnownWindowStateForTest()
 	t.Cleanup(resetLastKnownWindowStateForTest)
 
-	w, h := initialDesktopWindowSize(false)
+	w, h := InitialDesktopWindowSize(false)
 	if w != defaultDesktopWindowWidth || h != defaultDesktopWindowHeight {
 		t.Fatalf("no saved state = %dx%d, want default %dx%d",
 			w, h, defaultDesktopWindowWidth, defaultDesktopWindowHeight)

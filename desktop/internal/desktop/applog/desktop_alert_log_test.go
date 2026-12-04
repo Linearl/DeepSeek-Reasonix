@@ -1,4 +1,4 @@
-package main
+package applog
 
 // tl 1097 验收测试——告警日志分级保留（B 方案）。
 //
@@ -344,7 +344,7 @@ func TestFullLogWriterDefaultParamsUnchanged(t *testing.T) {
 }
 
 // fix-provider-poll-bound 刀②（alert 清理器）验收钉——每分钟节流清理路径
-// 零 config 读。旧链路 maybePruneAlertLog → pruneAlertLogNow →
+// 零 config 读。旧链路 maybePruneAlertLog → PruneAlertLogNow →
 // config.LoadUserConfigReadOnly 每分钟解析全量 config.toml：弃用键 WARN 写回
 // 告警日志 → 再触发清理 → 「写→清理→读 config→再写」自反馈环（装机挂死
 // 诊断 §2.4 慢性重读源②）。新实现：档位只在 install 与两个设置 setter 处
@@ -383,7 +383,7 @@ func TestMaybePruneAlertLogRunsZeroConfigLoads(t *testing.T) {
 	})
 
 	// ① install/设置变更路径：读一次 config 并写透缓存（默认档 7 天 / 100MB）。
-	pruneAlertLogNow()
+	PruneAlertLogNow()
 	if loads != 1 {
 		t.Fatalf("settings-refresh path config loads = %d, want 1", loads)
 	}
@@ -402,14 +402,14 @@ func TestMaybePruneAlertLogRunsZeroConfigLoads(t *testing.T) {
 		t.Fatalf("cached default retention (7d) should prune the 8-day-old rolled file")
 	}
 
-	// ③ 设置变更：档位改 30 天 → pruneAlertLogNow 刷新缓存（第 2 次 config 读）；
+	// ③ 设置变更：档位改 30 天 → PruneAlertLogNow 刷新缓存（第 2 次 config 读）；
 	//    之后每分钟路径再触发，8 天前文件存活、loads 仍停在 2。
 	cfg := config.Default()
 	if err := cfg.SetDesktopAlertLogRetentionDays(30); err != nil {
 		t.Fatalf("set retention 30: %v", err)
 	}
 	alertLogLoadConfig = func() (*config.Config, error) { loads += 1; return cfg, nil }
-	pruneAlertLogNow()
+	PruneAlertLogNow()
 	if loads != 2 {
 		t.Fatalf("settings change refresh loads = %d, want 2", loads)
 	}

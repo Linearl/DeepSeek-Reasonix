@@ -12,6 +12,8 @@ import (
 	"log/slog"
 	"os"
 	"path/filepath"
+	"reasonix/desktop/internal/desktop/applog"
+	"reasonix/desktop/internal/desktop/window"
 	goruntime "runtime"
 	"strconv"
 	"strings"
@@ -162,7 +164,7 @@ func main() {
 	// Rolling file logging first: every later goroutine, http.Server, and
 	// slog line lands in logs\desktop\desktop.log instead of a console the
 	// GUI subsystem does not have (fd=2 writes are lost on Windows GUI).
-	installDesktopLogging()
+	applog.InstallDesktopLogging()
 	// tl1977 steer③: pin this boot's provenance into the log before anything
 	// else happens — launch mode (update-restart marker present) plus the
 	// previous abnormal exit's PID/code/class read-only from the launcher's
@@ -230,8 +232,8 @@ func main() {
 		defer app.releaseDesktopDiagnosticsOwnership()
 	}
 
-	width, height := initialDesktopWindowSize(remoteWindow)
-	zoomFactor := initialDesktopZoomFactor()
+	width, height := window.InitialDesktopWindowSize(remoteWindow)
+	zoomFactor := window.InitialDesktopZoomFactor()
 
 	// On Linux, cover JavaScriptCore's lazy signal-handler installation window.
 	// Other platforms provide a no-op implementation.
@@ -246,7 +248,7 @@ func main() {
 		Title:     title,
 		Width:     width,
 		Height:    height,
-		Frameless: desktopWindowFrameless(goruntime.GOOS, remoteWindow),
+		Frameless: window.DesktopWindowFrameless(goruntime.GOOS, remoteWindow),
 		Logger:    newCrashCaptureLogger(app),
 		MinWidth:  760,
 		MinHeight: 480,

@@ -1,4 +1,4 @@
-package main
+package applog
 
 // tl 1097 — 日志分级保留（B 方案）：全量日志短期保留不变，WARN/ERROR 告警
 // 日志单独落盘 + 可配置的时间/大小双维度清理。
@@ -192,14 +192,14 @@ func pruneAlertLogFamily(dir string, retentionDays int, maxTotalBytes int64, now
 	return removed, nil
 }
 
-// alertLogDirPath 解析 logs/desktop 目录路径（与全量日志同目录）。
-func alertLogDirPath() string {
-	return filepath.Join(config.MemoryUserDir(), desktopLogDirName, desktopLogSubDir)
+// AlertLogDirPath 解析 logs/desktop 目录路径（与全量日志同目录）。
+func AlertLogDirPath() string {
+	return filepath.Join(config.MemoryUserDir(), DesktopLogDirName, DesktopLogSubDir)
 }
 
-// alertLogDirUsage 汇总告警日志家族的当前占用（字节数 + 文件数），供
+// AlertLogDirUsage 汇总告警日志家族的当前占用（字节数 + 文件数），供
 // 「当前占用：X MB（N 个文件）」展示。
-func alertLogDirUsage(dir string) (bytes int64, count int) {
+func AlertLogDirUsage(dir string) (bytes int64, count int) {
 	files, err := listAlertLogFamily(dir)
 	if err != nil {
 		return 0, 0
@@ -275,7 +275,7 @@ func alertLineIsWarnOrError(p []byte) bool {
 // alertLogState 持有告警 writer 句柄与最近一次清理时间（防止高频 WARN 爆发
 // 时每次写都触发目录扫描）。fix-provider-poll-bound：另存保留档位的写透
 // 缓存——唯一写点是 installDesktopAlertLogging 与两个设置 setter（都立即调
-// pruneAlertLogNow 刷新缓存），每分钟节流路径只消费缓存、零 config 读。
+// PruneAlertLogNow 刷新缓存），每分钟节流路径只消费缓存、零 config 读。
 type alertLogState struct {
 	mu            sync.Mutex
 	w             *rollingLogWriter
@@ -295,7 +295,7 @@ var desktopAlertLog alertLogState
 // 「零 config 读」的行为钉靠 alertLogLoadConfig 计数；目录可注入 temp dir）。
 var (
 	alertLogLoadConfig = config.LoadUserConfigReadOnly
-	alertLogDir        = alertLogDirPath
+	alertLogDir        = AlertLogDirPath
 )
 
 // installDesktopAlertLogging 在 installDesktopLogging 之后调用：把 WARN/
@@ -316,13 +316,13 @@ func installDesktopAlertLogging() {
 	desktopAlertLog.pruneInterval = time.Minute
 	desktopAlertLog.mu.Unlock()
 	// 启动即做一次清理（把上次会话遗留的超期/超量文件清掉）。
-	pruneAlertLogNow()
+	PruneAlertLogNow()
 }
 
-// pruneAlertLogNow 立即执行一次双维度清理（供安装时、设置变更后调用）：
+// PruneAlertLogNow 立即执行一次双维度清理（供安装时、设置变更后调用）：
 // 读一次 config 并把保留档位写透进缓存——这是每分钟路径档位的唯一来源，
 // 档位变化只能经设置 setter（settings_preferences.go 两个 Dial）走到这里。
-func pruneAlertLogNow() {
+func PruneAlertLogNow() {
 	cfg, err := alertLogLoadConfig()
 	if err != nil {
 		return

@@ -5,6 +5,7 @@ import (
 	"log/slog"
 	"os"
 	"path/filepath"
+	"reasonix/desktop/internal/desktop/window"
 	goruntime "runtime"
 	"strconv"
 	"strings"
@@ -212,7 +213,7 @@ func (c *linuxWebKitRecoveryCoordinator) requestCompatibilityRestart(source stri
 		if c.app.desktopShell.coordinator != nil {
 			c.app.desktopShell.coordinator.markCompatibilityRestart()
 		}
-		c.app.saveWindowStateSync()
+		window.SaveWindowStateSync()
 		c.app.snapshotAllTabs()
 		if !c.canRun() {
 			return

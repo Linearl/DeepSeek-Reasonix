@@ -1,4 +1,4 @@
-package main
+package applog
 
 import (
 	"fmt"
@@ -13,8 +13,8 @@ import (
 )
 
 const (
-	desktopLogDirName      = "logs"
-	desktopLogSubDir       = "desktop"
+	DesktopLogDirName      = "logs"
+	DesktopLogSubDir       = "desktop"
 	desktopLogFileName     = "desktop.log"
 	desktopLogMaxSizeBytes = 4 << 20 // 4MB per file, then roll
 	desktopLogMaxBackups   = 25      // current + 24 rolled: 100MB ceiling
@@ -140,13 +140,13 @@ func (w *rollingLogWriter) rolledPath(i int) string {
 	return fmt.Sprintf("%s.%d", w.path, i)
 }
 
-// installDesktopLogging redirects the standard log package and the default
+// InstallDesktopLogging redirects the standard log package and the default
 // slog logger to a rolling file under logs\desktop\. Every panic recovered by
 // goSafe/safego, http.Server error logs, and serve/servepool slog lines then
 // survive process death for post-mortem triage. Call it as early as possible
 // in main — before any goroutine that could panic is launched.
-func installDesktopLogging() {
-	w := newRollingLogWriter(filepath.Join(config.MemoryUserDir(), desktopLogDirName, desktopLogSubDir, desktopLogFileName))
+func InstallDesktopLogging() {
+	w := newRollingLogWriter(filepath.Join(config.MemoryUserDir(), DesktopLogDirName, DesktopLogSubDir, desktopLogFileName))
 	if err := w.ensureLocked(); err != nil {
 		// No writable log dir: keep the default stderr behavior rather than
 		// breaking startup over diagnostics.

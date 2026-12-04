@@ -4,6 +4,7 @@ import (
 	"context"
 	"log/slog"
 	"net/http"
+	"reasonix/desktop/internal/desktop/window"
 	goruntime "runtime"
 	"strconv"
 	"time"
@@ -451,8 +452,8 @@ func (a *App) beforeClose(ctx context.Context) bool {
 		// Never query native maximise state here: during close the Win32 DPI
 		// path can report 0 and panic inside Wails ScaleToDefaultDPI. Use the
 		// last frontend-reported geometry instead.
-		a.backgroundMaximised.Store(a.lastKnownMaximised())
-		a.saveWindowStateSync()
+		a.backgroundMaximised.Store(window.LastKnownMaximised())
+		window.SaveWindowStateSync()
 		a.snapshotAllTabs()
 		if a.desktopShell.coordinator != nil {
 			return a.desktopShell.coordinator.hideToBackground(ctx, func() bool {
