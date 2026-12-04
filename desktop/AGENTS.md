@@ -277,3 +277,13 @@ Migration guardrails (A-batch rework lessons, mandatory for every batch):
 - AST codemod pays for itself from segment 2 — batches D/E/F must carry it;
 - test-follow ratio is 35-40% of the batch (move `_test.go` with its subject, always);
 - companion re-pins after any line shift: `pending_state_manifest_tl1652.go` (judge = TestPendingStateManifestCoversRepository) + `check-fork-integrity.mjs` anchors (864) + source-scanning tests' relative paths.
+
+### Target layering (direction of travel for batches D–G, ref: anc_host_rebuild_v2 three-layer model)
+
+Direction rules, mirroring the reference project's ui→logic→algorithm model:
+
+- **Composition root is assembly-only**: app.go keeps boot.Build + binding registration and nothing else (tl2010 拍板③ appruntime = interface injection, same Host shape). The reference project's anc_host.py is the pattern: it imports every layer, wires instances, and hands them to windows — windows never module-import the layers below.
+- **One-way flow: binding shell (Wails) → orchestration (tabcore/appstate/appruntime) → domain services (internal/desktop/<domain>/ + internal/*)**. Domain services must never import shell files or frontend types (reference invariant: algorithm/ has zero Qt imports — the DSP core is pure functions loadable without the UI dependency chain; our procutil sink-family is the same shape).
+- **tools/persistence are callee-side**: both shell and orchestration may call them; they call nothing above. `tools/repolint/layers.go` extension to enforce the desktop-internal direction is queued with tl2026 (mechanical pin, P3).
+
+Known-deviation honesty: the reference project itself leaks in 4 spots (logic/* importing ui for dialog callbacks) — the rule is the standard; count and fix deviations, don't pretend they don't exist.
