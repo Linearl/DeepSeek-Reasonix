@@ -288,18 +288,12 @@ func (a *App) SetFallbackModel(model string) error {
 	return a.applyConfigOnly(func(c *config.Config) error { return c.SetFallbackModel(model) })
 }
 
-// SetExperimentalCompactModel toggles 任务 707's economic-compaction switch
-// (iron rule 2: off by default — off keeps every summary on the conversation
-// model). Boot snapshot + model-settings fingerprint: a change re-applies at
-// the next run like the other model preferences.
-func (a *App) SetExperimentalCompactModel(enabled bool) error {
-	return a.applyConfigOnly(func(c *config.Config) error { return c.SetExperimentalCompactModel(enabled) })
-}
-
-// SetCompactModel writes the 任务 707 compression target ("provider/model";
-// bare model ids are rejected by the config setter so identity stays
-// unambiguous). Empty clears the target (switch may stay on, which then keeps
-// the conversation model).
+// SetCompactModel writes the compression target ("provider/model"; bare model
+// ids are rejected by the config setter so identity stays unambiguous) — the
+// tl2002 冷压缩模型, the model serving miss-shaped summary requests. Empty
+// clears the target (compaction entirely on the conversation model). Boot
+// snapshot + model-settings fingerprint: a change re-applies at the next run
+// like the other model preferences.
 func (a *App) SetCompactModel(model string) error {
 	return a.applyConfigOnly(func(c *config.Config) error { return c.SetCompactModel(model) })
 }

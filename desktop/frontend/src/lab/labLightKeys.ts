@@ -58,7 +58,7 @@ export const LAB_LIGHT_KEYS = {
   experimentalCurateContext: (s: SettingsView) => Boolean(s.experimentalCurateContext),
   experimentalReviewHint: (s: SettingsView) => Boolean(s.experimentalReviewHint),
   experimentalCacheTuning: (s: SettingsView) => Boolean(s.experimentalCacheTuning),
-  experimentalCompactModel: (s: SettingsView) => Boolean(s.experimentalCompactModel),
+  // tl2002: experimentalCompactModel 灯键随开关退役（冷压缩模型=模型偏好恒显项）。
   // 任务 815：三键补灯（半缺口收口——pane 行级开关早已交付、卡片灯漏接，
   // 开了卡不亮；家族/卡内伴生行不挂独立徽章，621 附属行口径）：
   //   - experimentalFallbackModel：modelStrategy 卡行级开关（722 点1 迁入）；

@@ -4817,23 +4817,21 @@ export function ModelsSection({ s, busy, apply, backgroundApply, subtab, onboard
               </SettingsField>
             )}
 
-            {/* 任务 707: the compression target — shown only while the lab
-                switch is on (same companion shape as the fallback row above).
-                An empty pick clears the target; the switch then keeps the
-                conversation model for compaction. */}
-            {Boolean(s.experimentalCompactModel) && (
-              <SettingsField className="model-assignment-row" label={<ModelSettingHelp label={t("settings.compactModelPreference")} text={t("settings.compactModelPreferenceHelp")} />}>
-                <ModelPicker
-                  s={s}
-                  refs={refs}
-                  value={s.compactModel || ""}
-                  disabled={busy}
-                  ariaLabel={t("settings.compactModelPreference")}
-                  autoOptionLabel={t("settings.compactModelPreference.none")}
-                  onPick={(ref) => void apply(async () => { await app.SetCompactModel(ref); })}
-                />
-              </SettingsField>
-            )}
+            {/* 任务 707/tl2002: the cold-compaction target — 恒显 (the lab
+                switch is retired; 常驻化). An empty pick keeps compaction on
+                the conversation model; a picked model serves only miss-shaped
+                summary requests (cold-batch compaction), never the hot lane. */}
+            <SettingsField className="model-assignment-row" label={<ModelSettingHelp label={t("settings.compactModelPreference")} text={t("settings.compactModelPreferenceHelp")} />}>
+              <ModelPicker
+                s={s}
+                refs={refs}
+                value={s.compactModel || ""}
+                disabled={busy}
+                ariaLabel={t("settings.compactModelPreference")}
+                autoOptionLabel={t("settings.compactModelPreference.none")}
+                onPick={(ref) => void apply(async () => { await app.SetCompactModel(ref); })}
+              />
+            </SettingsField>
 
             <SettingsField className="model-assignment-row" label={<ModelSettingHelp label={t("settings.subagentModel")} text={t("providerUI.subagentModelHelp")} />}>
               <ModelPicker

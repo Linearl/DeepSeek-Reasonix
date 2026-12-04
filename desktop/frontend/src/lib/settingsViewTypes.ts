@@ -305,8 +305,8 @@ export interface SettingsView {
   // Task 242: quota fallback switch + provider/model target.
   experimentalFallbackModel?: boolean;
   fallbackModel?: string;
-  // 任务 707: economic compaction switch + provider/model target.
-  experimentalCompactModel?: boolean;
+  // 任务 707/tl2002: the cold-compaction target (the retired lab switch no
+  // longer ships — 常驻化).
   compactModel?: string;
   // Task 318: lab internal optimizations (three switches default off).
   experimentalHighSpeedModel?: boolean;

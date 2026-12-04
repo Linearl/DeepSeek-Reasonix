@@ -107,7 +107,11 @@ var labFeatureTiers = []labFeatureTier{
 	//    任务 650：optimisticParallel 自自动化组迁入——减少写锁等待属提效）
 	{"optimisticParallel", LabTierRecommended, []string{"optimistic_write", "experimental_bash_heavy_guard"}}, // bash_heavy_guard 为 task 575 家族子键（815 补实验室入口：optimistic-parallel 卡成员行）
 	{"budgetControl", LabTierRecommended, []string{"experimental_context_budget", "experimental_research_budget"}},
-	{"compressOpt", LabTierRecommended, []string{"experimental_proactive_compact", "experimental_cold_cache_compact"}},
+	// tl1741→tl2002: compressOpt 卡承接 compact_model 家族子键（477 先例：
+	// 同族键入条目键表，条目数不变）——compactModel 卡随 experimental_compact_model
+	// 开关退役（tl2002 常驻化：冷压缩模型=模型偏好恒显项，键值 compact_model
+	// 存续由本表登记保证，渲染面在 [agent] 固定键段）。
+	{"compressOpt", LabTierRecommended, []string{"experimental_proactive_compact", "experimental_cold_cache_compact", "compact_model"}},
 	{"messageMerge", LabTierRecommended, []string{"collab_inbox_merge", "collab_guidance_merge"}},
 	{"quickCommands", LabTierRecommended, []string{"experimental_quick_commands"}},
 	{"highSpeedModel", LabTierOptional, []string{"experimental_high_speed_model"}},
@@ -115,7 +119,9 @@ var labFeatureTiers = []labFeatureTier{
 	{"traceAsState", LabTierOptional, []string{"trace_as_state"}}, // 任务 473 单键化：[desktop] 旧拼写已退役
 	// 任务 707：压缩模型指定（经济模型压缩）。上下文治理卡内 compressOpt 下方；
 	// 档位按任务书建议可选——不开启不影响体验，只影响成本。
-	{"compactModel", LabTierOptional, []string{"experimental_compact_model", "compact_model"}},
+	// tl2002：compactModel 卡随开关退役（experimental_compact_model 出表，
+	// decode-only tombstone 保存掉行；compact_model 家族子键迁 compressOpt，
+	// 冷压缩模型=模型偏好恒显项）。
 	// tl1397（迭代一）：ranges 小段增量压缩，未稳定档——开启后压力事务改走
 	// 「追加式小摘要」路径，近因细节从逐字退为摘要级，且高频小折的前缀缓存
 	// 收益依赖 provider 缓存行为（tl1396 态③红线运行时兜底，破线回退全量）。
@@ -1176,11 +1182,13 @@ func RenderTOMLForScope(c *Config, scope RenderScope) string {
 	fmt.Fprintf(&b, "pending_card_ttl_minutes = %d   # task 408: minutes before a pending card expires to timeout (0 = built-in 30; used only when the switch above is on)\n", c.Agent.PendingCardTTLMinutes)
 	fmt.Fprintf(&b, "experimental_fallback_model = %v   # task 242: switch to fallback_model after quota-class exhaustion (off by default)\n", c.Agent.ExperimentalFallbackModel)
 	fmt.Fprintf(&b, "fallback_model = %q   # task 242: provider/model pair used when the primary is quota-exhausted (empty = keep primary)\n", c.Agent.FallbackModel)
-	// 任务 707: fixed-key-set rule — the switch and its target render
+	// 任务 707/tl2002: fixed-key-set rule — the cold-compaction target renders
 	// unconditionally; an unlisted key would be dropped on every settings save
-	// and the switch would flip straight back to off (81/123 lost-save lesson).
-	fmt.Fprintf(&b, "experimental_compact_model = %v   # task 707: serve compaction summaries with compact_model instead of the conversation model (off by default)\n", c.Agent.ExperimentalCompactModel)
-	fmt.Fprintf(&b, "compact_model = %q   # task 707: provider/model pair serving summary requests while the switch above is on (empty = keep the conversation model)\n", c.Agent.CompactModel)
+	// (81/123 lost-save lesson). The retired experimental_compact_model switch
+	// no longer renders (decode-only tombstone, dropped on save — tl1954
+	// precedent); hot summary requests serve on the conversation model to hit
+	// the prefix cache, this target is for miss-shaped requests only.
+	fmt.Fprintf(&b, "compact_model = %q   # tl2002 冷压缩模型: provider/model pair serving miss-shaped (cold-batch) summary requests; hot compaction serves on the conversation model to hit the prefix cache (empty = conversation model everywhere)\n", c.Agent.CompactModel)
 	fmt.Fprintf(&b, "experimental_high_speed_model = %v   # task 318.1: allow the high-speed model lane for highSpeedModels (off by default)\n", c.Agent.ExperimentalHighSpeedModel)
 	// 任务 953：L0/L1 能力组披露面与 954/955 共用开关；渲染行已在上方
 	// [agent] 开关群统一输出（task 953/955 合并文案），此处不重复渲染。

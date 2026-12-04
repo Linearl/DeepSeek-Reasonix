@@ -192,12 +192,10 @@ groups:
         # tl1835：goalBudgetConfirm 灯键随行加入（默认关，开=卡亮）；
         # goalTokenBudgetM 非布尔走成员行态不进灯（数值非默认亮卡由
         # labLightKeys goalTokenBudgetM 谓词承接——非默认 ≠2M 即亮）。
-        onKeys: [experimentalCompactModel, collabInboxMergeOn, collabGuidanceMerge, experimentalMemoryIndexSlim, experimentalDecisionPatternsLayered, experimentalPinnedIndex, goalBudgetConfirm, goalTokenBudgetM]
+        # tl2002: experimentalCompactModel 灯键随开关退役出灯键族。
+        onKeys: [collabInboxMergeOn, collabGuidanceMerge, experimentalMemoryIndexSlim, experimentalDecisionPatternsLayered, experimentalPinnedIndex, goalBudgetConfirm, goalTokenBudgetM]
         members:
-          # 任务 722 点5：指定压缩模型（707）。
-          - id: compactModel
-            labelKey: settings.compactModel
-            tier: optional
+          # tl2002：compactModel 成员行随开关退役（冷压缩模型=模型偏好恒显项）。
           # 任务 722 点6：消息合并。
           - id: messageMerge
             labelKey: settings.messageMerge

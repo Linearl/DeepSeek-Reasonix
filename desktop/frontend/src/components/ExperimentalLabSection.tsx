@@ -2428,25 +2428,8 @@ const [selected, setSelected] = useState<ExperimentFeatureId>("autopilot");
                   ))}
                 </SettingsOptions>
               </SettingsField>
-              {/* 任务 722 点5：指定压缩模型（707 交付项）自上下文治理卡迁入；
-                  配置键 experimental_compact_model / compact_model 不变。 */}
-              <SettingsField testId="lab-toggle-compactModel" label={labLabel("compactModel", t("settings.compactModel"))} hint={t("settings.compactModelHint")} icon={<Sparkles size={18} />}>
-                <SettingsOptions layout="field" className="set-seg">
-                  {[false, true].map((on) => (
-                    <button
-                      key={String(on)}
-                      className={`set-seg__btn${Boolean(s.experimentalCompactModel) === on ? " set-seg__btn--on" : ""}`}
-                      disabled={busy}
-                      onClick={() => void apply(() => app.SetExperimentalCompactModel(on))}
-                    >
-                      {t(on ? "settings.compactModel.on" : "settings.compactModel.off")}
-                    </button>
-                  ))}
-                </SettingsOptions>
-              </SettingsField>
-              {!Boolean(s.experimentalCompactModel) && (
-                <p className="settings-field__hint-line">{t("settings.compactModel.inactiveHint")}</p>
-              )}
+              {/* tl2002：compactModel 卡随开关退役（常驻化——冷压缩模型=模型偏好
+                  恒显项，见 SettingsPanel；experimental_compact_model 键 retired）。 */}
               {/* 任务 722 点6：消息合并自独立入口并入本卡（键 collab_inbox_merge /
                   collab_guidance_merge 不变）。徽章只在主控开关行（621 口径）。 */}
               <SettingsField testId="lab-toggle-messageMerge" label={labLabel("messageMerge", t("settings.collabInboxMerge"))} hint={t("settings.collabInboxMergeHint")} icon={<Sparkles size={18} />}>

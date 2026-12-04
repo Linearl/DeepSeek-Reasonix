@@ -296,7 +296,9 @@ console.log("\ntask 562 lab three-tier badges");
   // 棘轮随件下调。tl1954：liveCompact 条目随 live-compact 全量退役出 Go 表
   // ——75→74；退役 commit 漏随件下调（基线 5a769951e4 起预存红，tl1957 收
   // 口时按棘轮自身协议随件下调，条目零增减）。
-  ok(Object.keys(goTiers).length >= 74, `Go registry parses to >= 74 entries (tl1844 ratchet, exact 74 @ tl1954 retirement; got ${Object.keys(goTiers).length})`);
+  // tl2002：compactModel 条目随开关退役出 Go 渲染表——74→73（有意退役批次
+  // 随件下调，棘轮口径不变）。
+  ok(Object.keys(goTiers).length >= 73, `Go registry parses to >= 73 entries (tl1844 ratchet, exact 73 @ tl2002 retirement; got ${Object.keys(goTiers).length})`);
 
   const feIds = Object.keys(EXPERIMENT_FEATURE_TIERS).sort();
   const goIds = Object.keys(goTiers).sort();
@@ -394,7 +396,9 @@ console.log("\ntask 562 lab three-tier badges");
   // 两成员行下架 + acpListen 行移组本地服务页——70→67。tl1901：cdpDebugPort
   // 成员行随开关恢复移出实验室（归「本地服务」页）——devDebug 卡成员 2→1，
   // 67→66。
-  ok(members.length >= 66, `merged cards carry >= 66 member features (tl1844 ratchet, exact 66 @ tl1901; got ${members.length})`);  ok(members.every((id) => isTierFeatureId(id)), "every merged member is a registered 表A feature");
+  // tl2002：compactModel 成员行随开关退役出 safetyCostControl 卡——66→65
+  //（有意退役批次随件下调，棘轮口径不变）。
+  ok(members.length >= 65, `merged cards carry >= 65 member features (tl1844 ratchet, exact 65 @ tl2002; got ${members.length})`);  ok(members.every((id) => isTierFeatureId(id)), "every merged member is a registered 表A feature");
   const covered = new Set([...members, ...Object.keys(EXPERIMENT_FEATURE_TIERS).filter((id) => !members.includes(id as TierFeatureId))]);
   // 任务 782 三容器 → 56；任务 783 用量监测容器+子项 → 58；任务 815
   // 登记窗口收口（sidebarHover×2 + editEvidenceRelaxed + homePointer 计入）
