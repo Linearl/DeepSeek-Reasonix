@@ -3,6 +3,7 @@ package main
 import (
 	"context"
 	"errors"
+	"reasonix/desktop/internal/desktop/tabcore"
 	"testing"
 	"time"
 
@@ -56,7 +57,7 @@ func TestSetDesktopCurrencyRebindsLedgerWithoutControllerRebuild(t *testing.T) {
 	}, billing.UsageTokens{PromptTokens: 1_000_000}, nowUTC())
 	tab := &WorkspaceTab{
 		ID: "billing", Ctrl: ctrl,
-		usageTelemetry: sessionUsageStats{CostLedger: ledger, SessionCost: 1, SessionCurrency: "USD", SessionCostComplete: true},
+		usageTelemetry: tabcore.SessionUsageStats{CostLedger: ledger, SessionCost: 1, SessionCurrency: "USD", SessionCostComplete: true},
 	}
 	app := &App{tabs: map[string]*WorkspaceTab{tab.ID: tab}, tabOrder: []string{tab.ID}, activeTabID: tab.ID}
 

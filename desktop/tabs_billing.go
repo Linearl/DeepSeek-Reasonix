@@ -1,6 +1,7 @@
 package main
 
 import (
+	"reasonix/desktop/internal/desktop/tabcore"
 	"time"
 
 	"reasonix/internal/billing"
@@ -42,8 +43,8 @@ func (t *WorkspaceTab) replaceTelemetry(snapshot tabTelemetrySnapshot, sessionKe
 		return
 	}
 	t.telemMu.Lock()
-	t.readTelemetry = append([]readFileRecord(nil), snapshot.ReadFiles...)
-	t.usageTelemetry = cloneSessionUsageStats(snapshot.Usage)
+	t.readTelemetry = append([]tabcore.ReadFileRecord(nil), snapshot.ReadFiles...)
+	t.usageTelemetry = tabcore.CloneSessionUsageStats(snapshot.Usage)
 	t.runtimeCostDisplayCurrency = ""
 	t.runtimeCostQuote = nil
 	t.runtimeCostGeneration++
@@ -81,7 +82,7 @@ func (t *WorkspaceTab) selectDisplayCurrency(display string) bool {
 	total := t.usageTelemetry.CostLedger.SelectDisplay(display)
 	t.usageTelemetry.SessionCostQuote = &total
 	t.usageTelemetry.SessionCostComplete = total.Complete
-	rebindSourcesFromLedger(&t.usageTelemetry, display)
+	tabcore.RebindSourcesFromLedger(&t.usageTelemetry, display)
 	if total.Selected == nil {
 		// tl1379: only true anomalies land here now; keep accrued amounts and
 		// let SessionCostComplete=false drive the「不可估算」rendering.
