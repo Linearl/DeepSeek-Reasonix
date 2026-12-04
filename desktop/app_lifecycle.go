@@ -4,6 +4,11 @@ import (
 	"context"
 	"log/slog"
 	"net/http"
+	"reasonix/desktop/internal/desktop/boot"
+	"reasonix/desktop/internal/desktop/devtools"
+	"reasonix/desktop/internal/desktop/gctune"
+	"reasonix/desktop/internal/desktop/iconrepair"
+	"reasonix/desktop/internal/desktop/sysquit"
 	"reasonix/desktop/internal/desktop/window"
 	goruntime "runtime"
 	"strconv"
@@ -137,7 +142,7 @@ func (a *App) Platform() string {
 func (a *App) startup(ctx context.Context) {
 	// tl 1163: first line of the OnStartup callback — the pre_wails_done →
 	// startup_cb gap is the WebView2 cold-start segment. Pure计时，零行为。
-	bootTimelineNoteMark("startup_cb")
+	boot.BootTimelineNoteMark("startup_cb")
 	a.ctx = ctx
 	a.shuttingDown.Store(false)
 	// tl1226 遗留①（新信到达角标即涨）：注册投递→Wails 事件（CollabMailChanged）
@@ -147,10 +152,10 @@ func (a *App) startup(ctx context.Context) {
 	a.startupRegisterProcessHelpers()
 	a.startWindowsWebView2StartupFallback(ctx)
 	// tl1901：条件武装——仅开关开时才有 endpoint 可发布；关时 pending 文件
-	// 已被 prepareCDPDebugEndpoint 清除，publish 内部读不到 DevToolsActivePort
+	// 已被 devtools.PrepareCDPDebugEndpoint 清除，publish 内部读不到 DevToolsActivePort
 	// 的真实端口（浏览器没带调试参数），20 秒轮询空转不可接受，按开关跳过。
-	if cdpDebugEnabledForBoot() {
-		publishCDPDebugEndpoint()
+	if devtools.CDPDebugEnabledForBoot() {
+		devtools.PublishCDPDebugEndpoint()
 	}
 	a.webView2Recovery.startGuidance(ctx)
 	a.desktopShell.coordinator.start(ctx)
@@ -198,7 +203,7 @@ func (a *App) startupRegisterProcessHelpers() {
 // startupStartLocalServices starts everything this process now owns as the
 // local-desktop host: quit hook, tab persistence, serve pool, task bus, tray.
 func (a *App) startupStartLocalServices(ctx context.Context) {
-	installSystemQuitHook()
+	sysquit.InstallSystemQuitHook()
 	// Task 653: from here on this process owns local tabs -- start the
 	// desktop-tabs.json flusher so saveTabsLocked enqueues instead of writing
 	// under App.mu (the remote web-window child kept the sync fallback).
@@ -284,8 +289,8 @@ func (a *App) startupStartMonitors() {
 		// 不跑它永远不会命中；把「下一步」直接写进日志（设置面板可开主监控）。
 		slog.Info("desktop: perf monitor heap-high armed but perf monitor off — the trigger rides the perf monitor's sampling loop; enable experimental_perf_monitor to activate it")
 	}
-	a.goSafe("repairDesktopIconIntegration", func() {
-		if err := repairDesktopIconIntegration(); err != nil {
+	a.goSafe("iconrepair.RepairDesktopIconIntegration", func() {
+		if err := iconrepair.RepairDesktopIconIntegration(); err != nil {
 			slog.Debug("desktop: repair native icon integration", "err", err)
 		}
 	})
@@ -329,7 +334,7 @@ func (a *App) startupStartBackgroundLoops() {
 	// SetGCPercent in settings; startup applies the stored value once). The
 	// retired 308-O3 soft memory limit is only parsed for the migration hint.
 	if cfg, _, err := a.loadDesktopUserConfigForView(); err == nil {
-		applyGCPercent(cfg)
+		gctune.ApplyGCPercent(cfg)
 	}
 	a.heartbeat = newHeartbeatEngine(a)
 	// tl 1059: the create-only explicit topicId binding checks candidates
@@ -427,7 +432,7 @@ func (a *App) startupKickTabRestore() {
 		timer := time.NewTimer(45 * time.Second)
 		defer timer.Stop()
 		<-timer.C
-		bootTimelineEmitSummary("tabs-restored+45s")
+		boot.BootTimelineEmitSummary("tabs-restored+45s")
 	})
 }
 
@@ -438,7 +443,7 @@ func (a *App) beforeClose(ctx context.Context) bool {
 		// process's SSH connection.
 		return false
 	}
-	if a.forceQuit.Swap(false) || consumeSystemQuitRequested() {
+	if a.forceQuit.Swap(false) || sysquit.ConsumeSystemQuitRequested() {
 		return false
 	}
 	cfg, _, err := a.loadDesktopUserConfigForView()
@@ -523,8 +528,8 @@ func (a *App) trayReadySignal() <-chan struct{} {
 // channel was never created (tests that drive App without startup).
 func (a *App) markTabsRestored() {
 	// tl 1163: restore path endpoint milestone (before the lock — the mark
-	// only touches the bootTimeline collector, never a.mu).
-	bootTimelineNoteMark("tabs_restored")
+	// only touches the boot.BootTimeline collector, never a.mu).
+	boot.BootTimelineNoteMark("tabs_restored")
 	a.mu.Lock()
 	defer a.mu.Unlock()
 	if a.tabsRestored == nil {

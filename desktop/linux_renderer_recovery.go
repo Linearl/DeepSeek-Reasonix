@@ -5,6 +5,8 @@ import (
 	"log/slog"
 	"os"
 	"path/filepath"
+	"reasonix/desktop/internal/desktop/procliveness"
+	"reasonix/desktop/internal/desktop/relaunch"
 	"reasonix/desktop/internal/desktop/window"
 	goruntime "runtime"
 	"strconv"
@@ -110,7 +112,7 @@ func waitForLinuxRendererRecoveryParent() {
 		return
 	}
 	deadline := time.Now().Add(10 * time.Second)
-	for desktopProcessAlive(pid) && time.Now().Before(deadline) {
+	for procliveness.DesktopProcessAlive(pid) && time.Now().Before(deadline) {
 		time.Sleep(50 * time.Millisecond)
 	}
 }
@@ -218,7 +220,7 @@ func (c *linuxWebKitRecoveryCoordinator) requestCompatibilityRestart(source stri
 		if !c.canRun() {
 			return
 		}
-		err := relaunchThroughLauncherWithEnv(map[string]string{
+		err := relaunch.RelaunchThroughLauncherWithEnv(map[string]string{
 			linuxRendererCompatibilityEnv:  "1",
 			linuxRendererRecoveryParentEnv: strconv.Itoa(os.Getpid()),
 			linuxDisableCompositingEnv:     "1",

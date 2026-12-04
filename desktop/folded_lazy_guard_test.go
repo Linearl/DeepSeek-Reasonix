@@ -42,7 +42,7 @@ var foldedLazySessionLoadAllowlist = []string{
 	"loadSuggestionSessions(",                              // 记忆建议（显式建议请求触发）
 	"promptHistory",                                        // 提示历史面板（打开面板触发）
 	"resumeWithFreshSystemPrompt(",                         // 会话恢复续载（恢复动作触发）
-	"silentLoadSessionSnapshot(",                           // 静默加载 helper（所有调用方均为按需）
+	"silenttrace.SilentLoadSessionSnapshot(",               // 静默加载 helper（所有调用方均为按需）
 	"loadSessionDisplays(",                                 // 提示历史会话列表（打开面板触发）
 	"historyTime",                                          // 时间叠层/回填（打开历史视图触发）
 	"liveSessionContentDiscardable(",                       // 删除确认对话框（用户删除动作触发）

@@ -3,6 +3,8 @@ package main
 import (
 	"context"
 	"log/slog"
+	"reasonix/desktop/internal/desktop/boot"
+	"reasonix/desktop/internal/desktop/playbooks"
 	"reasonix/desktop/internal/desktop/window"
 	goruntime "runtime"
 	"strings"
@@ -24,7 +26,7 @@ func (a *App) restoreOrBuildTabs() {
 	defer a.recoverToPending("restoreOrBuildTabs")
 	// 任务 824: P1 串行段结束后立即收一行分段日志（任何 return 路径都执行，
 	// 崩溃取证不丢段），分段值同时进 boot:summary 汇总。
-	defer a.logBootP1Stages()
+	defer boot.LogBootP1Stages()
 	// Unblock startup work gated on the restore (recovery GC) no matter how
 	// this returns — including the recover path above.
 	defer a.markTabsRestored()
@@ -43,25 +45,25 @@ func (a *App) restoreOrBuildTabs() {
 	if err := a.reconcileTopicArchiveMetadataPending(); err != nil {
 		slog.Warn("desktop: topic archive metadata reconciliation remains pending")
 	}
-	bootTimelineNoteP1("topic_reconcile", time.Since(topicReconcileStart))
+	boot.BootTimelineNoteP1("topic_reconcile", time.Since(topicReconcileStart))
 	tabsFileStart := time.Now()
 	f := loadTabsFile()
-	bootTimelineNoteP1("load_tabs_file", time.Since(tabsFileStart))
+	boot.BootTimelineNoteP1("load_tabs_file", time.Since(tabsFileStart))
 	migrationsStart := time.Now()
 	_, _ = recoverLegacyProjectSidebarRoots(f)
 	_, _ = config.ApplyUserConfigUpgradesOnStartup(config.UserConfigPath())
 	_, _ = config.MigrateMCPToUserConfigOnUpgrade(desktopMCPMigrationRoots(f))
 	// Task 116: materialize the three shipped playbooks under the user skills
 	// dir so they are editable. Existing files are never overwritten.
-	installShippedPlaybooksToUserDir()
-	bootTimelineNoteP1("startup_migrations", time.Since(migrationsStart))
+	playbooks.InstallShippedPlaybooksToUserDir()
+	boot.BootTimelineNoteP1("startup_migrations", time.Since(migrationsStart))
 
 	// Load i18n from the first available config.
 	// Prefer DesktopLanguage (desktop UI setting) over Language (CLI setting),
 	// so the user's language choice in desktop settings takes effect.
 	configLoadStart := time.Now()
 	startupCfg, cfgErr := config.Load()
-	bootTimelineNoteP1("config_load", time.Since(configLoadStart))
+	boot.BootTimelineNoteP1("config_load", time.Since(configLoadStart))
 	if cfgErr == nil {
 		cfg := startupCfg
 		lang := cfg.DesktopLanguage()
@@ -77,14 +79,14 @@ func (a *App) restoreOrBuildTabs() {
 	// first network work so desktop startup remains offline-safe.
 	remoteShellsStart := time.Now()
 	a.restoreRemoteTabShells(f)
-	bootTimelineNoteP1("restore_remote_tab_shells", time.Since(remoteShellsStart))
+	boot.BootTimelineNoteP1("restore_remote_tab_shells", time.Since(remoteShellsStart))
 	// Task 456 ①: reconcile persisted leftover records BEFORE any runtime
 	// launches: collapse duplicates, retire records whose holder process is
 	// dead (live foreign holders and handoff reservations stay untouched).
 	f.Tabs = dedupeRestoredTabEntries(f.Tabs)
 	a.reconcileRestoredSessionKeys(f.Tabs)
 	// 任务 824 ⑤: 汇总行的 tab 数 = 本次恢复发现的持久化 tab 总数。
-	bootTimelineNoteTabs(len(f.Tabs))
+	boot.BootTimelineNoteTabs(len(f.Tabs))
 	if len(f.Tabs) > 0 {
 		toBuild := a.restorePersistedTabs(ctx, f)
 		a.settleRestoredTabSkeleton(f, toBuild, restoreStartedAt)
@@ -358,7 +360,7 @@ func (a *App) domReady(_ context.Context) {
 	// tl 1163: the WebView2 navigation reached DOM-ready — the startup_cb →
 	// dom_ready gap is the frontend page load on the process timeline.
 	// Pure计时，零行为。
-	bootTimelineNoteMark("dom_ready")
+	boot.BootTimelineNoteMark("dom_ready")
 	// JSC has installed its lazy signal handlers by this point. Restore the
 	// SA_ONSTACK flags required by Go; this is a no-op outside Linux.
 	repairWebKitSignalHandlers()
@@ -411,14 +413,14 @@ func (a *App) domReady(_ context.Context) {
 	// tl 1163: the window is presented — this mark is the user-visible endpoint
 	// the 941ms baseline measured (dom_ready → window_shown = geometry restore
 	// + presentation). Pure计时，零行为。
-	bootTimelineNoteMark("window_shown")
+	boot.BootTimelineNoteMark("window_shown")
 }
 
 func (a *App) completeFrontendStartup() {
 	// tl 1163: frontend heartbeat declared the webview healthy — the
 	// dom_ready → frontend_ready gap is the frontend hydrate/attach tail on
 	// the process timeline. Pure计时，零行为。
-	bootTimelineNoteMark("frontend_ready")
+	boot.BootTimelineNoteMark("frontend_ready")
 	a.markDesktopHealthy()
 	// 任务 824 ⑤: webview 就绪是启动链用户体感的终点；再等 10s 让各 tab 的
 	// hydrate 到达（P5）与 UI apply（P6）落进收集窗，然后发 boot:summary
@@ -427,7 +429,7 @@ func (a *App) completeFrontendStartup() {
 		timer := time.NewTimer(10 * time.Second)
 		defer timer.Stop()
 		<-timer.C
-		bootTimelineEmitSummary("frontend-ready+10s")
+		boot.BootTimelineEmitSummary("frontend-ready+10s")
 	})
 	ctx := a.ctx
 	a.goSafe("recordHealthyConfig", func() {
@@ -471,7 +473,7 @@ func (a *App) ReportDesktopWebViewReady() {
 			// ≥2s，心跳间隔 3s，实际落在首跳后 3s 的下一个 tick），所以
 			// dom_ready→frontend_ready 的大头是这条健康规则的等待，不是挂载耗时。
 			// 纯计时，零行为；新增 mark 不改变 frontend_ready 既有语义。
-			bootTimelineNoteMark("frontend_mounted")
+			boot.BootTimelineNoteMark("frontend_mounted")
 			a.goSafe("startDesktopTrayAfterFrontendReady", func() { a.startTray() })
 		}
 		if healthy {

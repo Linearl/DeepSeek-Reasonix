@@ -2,6 +2,7 @@ package main
 
 import (
 	"os"
+	"reasonix/desktop/internal/desktop/relaunch"
 	"reflect"
 	"testing"
 	"time"
@@ -149,7 +150,7 @@ func TestLinuxRendererCompatibilityRestartJournalPreventsLoop(t *testing.T) {
 }
 
 func TestProcessEnvWithOverridesReplacesInsteadOfDuplicating(t *testing.T) {
-	got := processEnvWithOverrides([]string{"A=old", "B=kept", "A=duplicate"}, map[string]string{"A": "new", "C": "added"})
+	got := relaunch.ProcessEnvWithOverrides([]string{"A=old", "B=kept", "A=duplicate"}, map[string]string{"A": "new", "C": "added"})
 	counts := map[string]int{}
 	values := map[string]string{}
 	for _, entry := range got {

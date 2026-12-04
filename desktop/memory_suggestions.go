@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"hash/fnv"
 	"path/filepath"
+	"reasonix/desktop/internal/desktop/silenttrace"
 	"strings"
 	"time"
 	"unicode"
@@ -204,13 +205,13 @@ func loadSuggestionSessions(dir string, limit int) []suggestionSession {
 		if len(out) >= limit {
 			break
 		}
-		tr := beginSilentLoader("memory_suggestions", info.Path)
+		tr := silenttrace.BeginSilentLoader("memory_suggestions", info.Path)
 		loaded, err := agent.LoadSession(info.Path)
 		if err != nil {
-			tr.finish(err, -1)
+			tr.Finish(err, -1)
 			continue
 		}
-		tr.finish(nil, loaded.Len())
+		tr.Finish(nil, loaded.Len())
 		out = append(out, suggestionSession{
 			Path:     info.Path,
 			ID:       strings.TrimSuffix(filepath.Base(info.Path), filepath.Ext(info.Path)),

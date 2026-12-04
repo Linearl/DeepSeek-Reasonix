@@ -32,6 +32,7 @@ import (
 	"fmt"
 	"log/slog"
 	"os"
+	"reasonix/desktop/internal/desktop/procliveness"
 	"strings"
 
 	"reasonix/internal/agent"
@@ -39,7 +40,7 @@ import (
 
 // leaseReconcileProcessAlive factors the pid probe for test injection,
 // mirroring takeoverProcessAlive / servepool's processAlive.
-var leaseReconcileProcessAlive = desktopProcessAlive
+var leaseReconcileProcessAlive = procliveness.DesktopProcessAlive
 
 // leaseHolderVerdict classifies the recorded holder of a session lease
 // relative to this process. Pure data so every caller (restore reconcile,

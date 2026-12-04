@@ -23,6 +23,7 @@ import (
 	"net/url"
 	"os"
 	"path/filepath"
+	"reasonix/desktop/internal/desktop/procliveness"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -140,7 +141,7 @@ var discoverLocalTakeoverServesForMirror = discoverLocalTakeoverServes
 // The takeover protocol only ever talks to serves that are actually running;
 // everything else is stale state.
 func takeoverProcessAlive(pid int) bool {
-	return desktopProcessAlive(pid)
+	return procliveness.DesktopProcessAlive(pid)
 }
 
 func takeoverClient(ctx context.Context, record takeoverServeRecord) (*http.Client, error) {

@@ -6,6 +6,7 @@ import (
 	"log/slog"
 	"os"
 	"reasonix/desktop/internal/desktop/applog"
+	"reasonix/desktop/internal/desktop/gctune"
 	"reasonix/internal/agent"
 	"reasonix/internal/config"
 	"reasonix/internal/sentinel"
@@ -1074,7 +1075,7 @@ func (a *App) SetDetachedIdleReleaseMinutes(minutes int) error {
 
 // SetGCPercent sets the tl1286 GC-strategy dial and re-applies it to the live
 // runtime immediately: p>0 installs debug.SetGCPercent(p), p==0 reverts to the
-// Go default (100). The slog line inside applyGCPercentLive is the
+// Go default (100). The slog line inside gctune.ApplyGCPercentLive is the
 // user-visible evidence — the change is never silent, and it is always
 // revertible (setting 100 restores the stock runtime behavior).
 func (a *App) SetGCPercent(p int) error {
@@ -1084,7 +1085,7 @@ func (a *App) SetGCPercent(p int) error {
 	// Re-read through the same view the startup path uses so the live
 	// percentage always matches what a restart would install.
 	if cfg, _, err := a.loadDesktopUserConfigForView(); err == nil {
-		applyGCPercentLive(cfg.Agent.GCPercent)
+		gctune.ApplyGCPercentLive(cfg.Agent.GCPercent)
 	}
 	return nil
 }

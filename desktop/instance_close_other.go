@@ -4,6 +4,7 @@ package main
 
 import (
 	"os"
+	"reasonix/desktop/internal/desktop/procliveness"
 	"syscall"
 	"time"
 )
@@ -27,7 +28,7 @@ func gracefulCloseOtherInstance(pid int) bool {
 	}
 	deadline := time.Now().Add(instanceCloseGrace)
 	for {
-		if !desktopProcessAlive(pid) {
+		if !procliveness.DesktopProcessAlive(pid) {
 			return true
 		}
 		if !time.Now().Before(deadline) {

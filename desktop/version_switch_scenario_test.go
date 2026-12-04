@@ -14,6 +14,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"reasonix/desktop/internal/desktop/procliveness"
 	"strings"
 	"testing"
 	"time"
@@ -181,9 +182,9 @@ func TestVersionSwitchAndPruneScenario(t *testing.T) {
 		}
 	}
 	// And the instances themselves are still alive (nothing killed them).
-	if !desktopProcessAlive(pidA) || !desktopProcessAlive(pidB) {
+	if !procliveness.DesktopProcessAlive(pidA) || !procliveness.DesktopProcessAlive(pidB) {
 		t.Fatalf("instances must survive the switch+prune scenario (pid %d alive=%v, pid %d alive=%v)",
-			pidA, desktopProcessAlive(pidA), pidB, desktopProcessAlive(pidB))
+			pidA, procliveness.DesktopProcessAlive(pidA), pidB, procliveness.DesktopProcessAlive(pidB))
 	}
 
 	// The picker annotates the occupied trees for the user.

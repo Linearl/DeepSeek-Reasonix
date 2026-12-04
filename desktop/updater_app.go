@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"log/slog"
 	"os"
+	"reasonix/desktop/internal/desktop/relaunch"
 	"regexp"
 	"runtime"
 	"strings"
@@ -393,7 +394,7 @@ func (a *App) installDebUpdate(requestID string, meta *cachedUpdate) error {
 	// exemption (running ≠ active is the design past the swap).
 	a.updateRestartExit.Store(true)
 	a.shutdown(a.ctx)
-	_ = relaunchThroughLauncher()
+	_ = relaunch.RelaunchThroughLauncher()
 	os.Exit(0)
 	return nil
 }
@@ -474,7 +475,7 @@ func (a *App) installPortableUpdate(requestID string, meta *cachedUpdate, data [
 	// macOS the installer/helper we launched takes over once we exit.
 	a.shutdown(a.ctx)
 	if runtime.GOOS == "linux" {
-		_ = relaunchThroughLauncher()
+		_ = relaunch.RelaunchThroughLauncher()
 	}
 	os.Exit(0)
 	return nil

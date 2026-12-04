@@ -10,7 +10,7 @@ import (
 // tl1956: tab 控制器构建/重绑（hydrate → canonical probe → resume → publish）
 // 分段计时纯观测打点（零行为变更）。
 //
-// 2026-12-03 实测在启动窗关闭后点击打开话题（此时 bootTimeline 已闭合静默），
+// 2026-12-03 实测在启动窗关闭后点击打开话题（此时 boot.BootTimeline 已闭合静默），
 // open authority verdict → frontend hydrate → canonical probe 之间 29.5s 零日志。
 // 本 trace 挂在 buildTabControllerWithContextCore 与 rebindViaFreshBuild 两条
 // 汇流路径上，把整段拆成 reconcile / config / prepare / assembly_gate / boot /

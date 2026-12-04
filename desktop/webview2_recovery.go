@@ -9,6 +9,7 @@ import (
 	"log/slog"
 	"os"
 	"path/filepath"
+	"reasonix/desktop/internal/desktop/relaunch"
 	"reasonix/desktop/internal/desktop/window"
 	"slices"
 	"strings"
@@ -384,7 +385,7 @@ func (c *webView2RecoveryCoordinator) requestRestart(reason string) {
 		if err := c.journal.append("auto_restart", reason); err != nil {
 			slog.Warn("desktop: append WebView2 restart journal", "err", err)
 		}
-		if err := relaunchThroughLauncher(); err != nil {
+		if err := relaunch.RelaunchThroughLauncher(); err != nil {
 			_ = c.journal.append("restart_launch_failed", fmt.Sprintf("%s: %v", reason, err))
 			slog.Error("desktop: relaunch after WebView2 failure", "err", err)
 			return

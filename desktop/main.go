@@ -13,6 +13,8 @@ import (
 	"os"
 	"path/filepath"
 	"reasonix/desktop/internal/desktop/applog"
+	"reasonix/desktop/internal/desktop/boot"
+	"reasonix/desktop/internal/desktop/devtools"
 	"reasonix/desktop/internal/desktop/window"
 	goruntime "runtime"
 	"strconv"
@@ -121,7 +123,7 @@ func preparePrimaryDesktopRuntime(app *App) {
 	// default this is a no-op that only clears any stale endpoint file. The
 	// resolved port lands in the endpoint file so the five-step CDP
 	// verification flow can connect without guessing.
-	prepareCDPDebugEndpoint()
+	devtools.PrepareCDPDebugEndpoint()
 }
 
 // sandboxWebviewUserDataPath returns the WebView2 user-data folder for
@@ -140,7 +142,7 @@ func main() {
 	// tl 1163: the main-chain milestone origin — everything before this line
 	// (Go runtime init, package inits) is what main_enter hides from the
 	// boot:summary marks list. Pure计时，零行为。
-	bootTimelineNoteMark("main_enter")
+	boot.BootTimelineNoteMark("main_enter")
 	// 任务 846：home 指针文件应用 + 迁移期双开拒绝。必须发生在日志装配之前
 	// （logs\desktop 也随 home 走），且在任何路径相关子系统解析 home 之前。
 	// 缺省零行为：没有 home-pointer.json 时 ApplyHomePointerEnv 不动任何东西，
@@ -234,6 +236,7 @@ func main() {
 
 	width, height := window.InitialDesktopWindowSize(remoteWindow)
 	zoomFactor := window.InitialDesktopZoomFactor()
+	boot.SetIdentity(version, channel)
 
 	// On Linux, cover JavaScriptCore's lazy signal-handler installation window.
 	// Other platforms provide a no-op implementation.
@@ -243,7 +246,7 @@ func main() {
 	// environment, frontend page load) hides inside wails.Run until the
 	// OnStartup callback fires — the pre_wails_done → startup_cb gap IS the
 	// WebView2 cold-start segment the 941ms baseline could not attribute.
-	bootTimelineNoteMark("pre_wails_done")
+	boot.BootTimelineNoteMark("pre_wails_done")
 	err := wails.Run(&options.App{
 		Title:     title,
 		Width:     width,
