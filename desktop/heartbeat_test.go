@@ -6,6 +6,7 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"reasonix/desktop/internal/desktop/heartbeat"
 	"testing"
 	"time"
 
@@ -16,39 +17,39 @@ import (
 
 func TestHeartbeatConfigPathUsesReasonixUserStateDir(t *testing.T) {
 	isolateDesktopUserDirs(t)
-	engine := &HeartbeatEngine{}
+	engine := &heartbeat.HeartbeatEngine{}
 	want := filepath.Join(config.MemoryUserDir(), "heartbeat-tasks.json")
 
-	if got := engine.configPath(); got != want {
+	if got := engine.ConfigPath(); got != want {
 		t.Fatalf("configPath = %q, want %q", got, want)
 	}
 }
 
 func TestHeartbeatConfigRevisionKeepsLegacyFilesReadable(t *testing.T) {
 	isolateDesktopUserDirs(t)
-	engine := &HeartbeatEngine{}
+	engine := &heartbeat.HeartbeatEngine{}
 	legacy := `{"tasks":[{"id":"legacy","title":"Legacy","interval":"1h","enabled":false}]}`
-	if err := os.MkdirAll(filepath.Dir(engine.configPath()), 0o755); err != nil {
+	if err := os.MkdirAll(filepath.Dir(engine.ConfigPath()), 0o755); err != nil {
 		t.Fatal(err)
 	}
-	if err := os.WriteFile(engine.configPath(), []byte(legacy), 0o644); err != nil {
+	if err := os.WriteFile(engine.ConfigPath(), []byte(legacy), 0o644); err != nil {
 		t.Fatal(err)
 	}
 	tasks := engine.ReloadTasks()
 	if len(tasks) != 1 || tasks[0].ID != "legacy" {
 		t.Fatalf("legacy tasks = %+v, want one readable task", tasks)
 	}
-	if engine.cfgRevision != 0 {
-		t.Fatalf("legacy revision = %d, want zero", engine.cfgRevision)
+	if engine.CfgRevision != 0 {
+		t.Fatalf("legacy revision = %d, want zero", engine.CfgRevision)
 	}
 	if err := engine.ReplaceTasks(tasks); err != nil {
 		t.Fatalf("upgrade save: %v", err)
 	}
-	data, err := os.ReadFile(engine.configPath())
+	data, err := os.ReadFile(engine.ConfigPath())
 	if err != nil {
 		t.Fatal(err)
 	}
-	var cfg heartbeatConfig
+	var cfg heartbeat.Config
 	if err := json.Unmarshal(data, &cfg); err != nil {
 		t.Fatal(err)
 	}
@@ -65,21 +66,21 @@ func TestHeartbeatConfigRevisionKeepsLegacyFilesReadable(t *testing.T) {
 
 func TestHeartbeatReplaceTasksRejectsStaleRevision(t *testing.T) {
 	isolateDesktopUserDirs(t)
-	engine := &HeartbeatEngine{}
+	engine := &heartbeat.HeartbeatEngine{}
 	initial := []HeartbeatTask{{ID: "same", Title: "initial", Interval: "1h", Enabled: false}}
-	if err := engine.saveTasks(initial); err != nil {
+	if err := engine.SaveTasks(initial); err != nil {
 		t.Fatal(err)
 	}
 	engine.ReloadTasks()
 	external := []HeartbeatTask{{ID: "same", Title: "edited externally", Interval: "2h", Enabled: false}}
-	if err := engine.saveTasks(external); err != nil {
+	if err := engine.SaveTasks(external); err != nil {
 		t.Fatal(err)
 	}
 	err := engine.ReplaceTasks([]HeartbeatTask{{ID: "same", Title: "stale UI edit", Interval: "3h", Enabled: false}})
-	if !errors.Is(err, ErrHeartbeatConfigConflict) {
+	if !errors.Is(err, heartbeat.ErrHeartbeatConfigConflict) {
 		t.Fatalf("ReplaceTasks error = %v, want config conflict", err)
 	}
-	onDisk := engine.loadTasks()
+	onDisk := engine.LoadTasks()
 	if len(onDisk) != 1 || onDisk[0].Title != "edited externally" || onDisk[0].Interval != "2h" {
 		t.Fatalf("stale replacement changed disk config: %+v", onDisk)
 	}
@@ -90,18 +91,18 @@ func TestHeartbeatReplaceTasksRejectsStaleRevision(t *testing.T) {
 
 func TestHeartbeatReplaceConfigRejectsSameRevisionExternalEditByETag(t *testing.T) {
 	isolateDesktopUserDirs(t)
-	engine := &HeartbeatEngine{}
+	engine := &heartbeat.HeartbeatEngine{}
 	initial := []HeartbeatTask{{ID: "same", Title: "initial", Interval: "1h", Enabled: false}}
-	if err := engine.saveTasks(initial); err != nil {
+	if err := engine.SaveTasks(initial); err != nil {
 		t.Fatal(err)
 	}
 	loaded := engine.ReloadConfig()
-	external := heartbeatConfig{Revision: loaded.Revision, Tasks: []HeartbeatTask{{ID: "same", Title: "edited externally", Interval: "2h", Enabled: false}}}
+	external := heartbeat.Config{Revision: loaded.Revision, Tasks: []HeartbeatTask{{ID: "same", Title: "edited externally", Interval: "2h", Enabled: false}}}
 	data, err := json.MarshalIndent(external, "", "  ")
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := os.WriteFile(engine.configPath(), data, 0o644); err != nil {
+	if err := os.WriteFile(engine.ConfigPath(), data, 0o644); err != nil {
 		t.Fatal(err)
 	}
 	_, err = engine.ReplaceConfig(HeartbeatConfigUpdate{
@@ -109,10 +110,10 @@ func TestHeartbeatReplaceConfigRejectsSameRevisionExternalEditByETag(t *testing.
 		ETag:     loaded.ETag,
 		Tasks:    []HeartbeatTask{{ID: "same", Title: "stale UI edit", Interval: "3h", Enabled: false}},
 	})
-	if !errors.Is(err, ErrHeartbeatConfigConflict) {
+	if !errors.Is(err, heartbeat.ErrHeartbeatConfigConflict) {
 		t.Fatalf("ReplaceConfig error = %v, want config conflict", err)
 	}
-	onDisk := engine.loadTasks()
+	onDisk := engine.LoadTasks()
 	if len(onDisk) != 1 || onDisk[0].Title != "edited externally" {
 		t.Fatalf("same-revision external edit was overwritten: %+v", onDisk)
 	}
@@ -120,16 +121,16 @@ func TestHeartbeatReplaceConfigRejectsSameRevisionExternalEditByETag(t *testing.
 
 func TestHeartbeatLoadTasksDecodesGB18030Config(t *testing.T) {
 	isolateDesktopUserDirs(t)
-	engine := &HeartbeatEngine{}
+	engine := &heartbeat.HeartbeatEngine{}
 	body := `{"tasks":[{"id":"daily","title":"每日检查","prompt":"总结中文状态","interval":"1h","enabled":true}]}`
-	if err := os.MkdirAll(filepath.Dir(engine.configPath()), 0o755); err != nil {
+	if err := os.MkdirAll(filepath.Dir(engine.ConfigPath()), 0o755); err != nil {
 		t.Fatal(err)
 	}
-	if err := os.WriteFile(engine.configPath(), fileencoding.Encode(body, fileencoding.GB18030), 0o644); err != nil {
+	if err := os.WriteFile(engine.ConfigPath(), fileencoding.Encode(body, fileencoding.GB18030), 0o644); err != nil {
 		t.Fatal(err)
 	}
 
-	tasks := engine.loadTasks()
+	tasks := engine.LoadTasks()
 	if len(tasks) != 1 || tasks[0].Title != "每日检查" || tasks[0].Prompt != "总结中文状态" {
 		t.Fatalf("loadTasks = %+v, want decoded Chinese task", tasks)
 	}
@@ -145,18 +146,18 @@ func TestHeartbeatTaskDueAtWaitsForDailySchedule(t *testing.T) {
 		CreatedAt: created.UnixMilli(),
 	}
 
-	if heartbeatTaskDueAt(task, time.Date(2026, 6, 18, 8, 59, 0, 0, loc)) {
+	if heartbeat.TaskDueAt(task, time.Date(2026, 6, 18, 8, 59, 0, 0, loc)) {
 		t.Fatal("daily task should wait for the configured clock time")
 	}
-	if !heartbeatTaskDueAt(task, time.Date(2026, 6, 18, 9, 0, 0, 0, loc)) {
+	if !heartbeat.TaskDueAt(task, time.Date(2026, 6, 18, 9, 0, 0, 0, loc)) {
 		t.Fatal("daily task should be due at the configured clock time")
 	}
 
 	task.LastRunAt = time.Date(2026, 6, 18, 9, 0, 0, 0, loc).UnixMilli()
-	if heartbeatTaskDueAt(task, time.Date(2026, 6, 18, 10, 0, 0, 0, loc)) {
+	if heartbeat.TaskDueAt(task, time.Date(2026, 6, 18, 10, 0, 0, 0, loc)) {
 		t.Fatal("daily task should not run twice for the same scheduled occurrence")
 	}
-	if !heartbeatTaskDueAt(task, time.Date(2026, 6, 19, 9, 0, 0, 0, loc)) {
+	if !heartbeat.TaskDueAt(task, time.Date(2026, 6, 19, 9, 0, 0, 0, loc)) {
 		t.Fatal("daily task should be due at the next scheduled occurrence")
 	}
 }
@@ -171,24 +172,24 @@ func TestHeartbeatTaskDueAtCronExpression(t *testing.T) {
 	}
 
 	// Not due outside the cron window (Monday 08:59).
-	if heartbeatTaskDueAt(task, time.Date(2026, 6, 15, 8, 59, 0, 0, loc)) {
+	if heartbeat.TaskDueAt(task, time.Date(2026, 6, 15, 8, 59, 0, 0, loc)) {
 		t.Fatal("cron task should wait for the configured time")
 	}
 	// Due exactly at Monday 09:00.
-	if !heartbeatTaskDueAt(task, time.Date(2026, 6, 15, 9, 0, 0, 0, loc)) {
+	if !heartbeat.TaskDueAt(task, time.Date(2026, 6, 15, 9, 0, 0, 0, loc)) {
 		t.Fatal("cron task should be due at the configured time")
 	}
 	// Not due again within the same minute after running.
 	task.LastRunAt = time.Date(2026, 6, 15, 9, 0, 0, 0, loc).UnixMilli()
-	if heartbeatTaskDueAt(task, time.Date(2026, 6, 15, 9, 0, 30, 0, loc)) {
+	if heartbeat.TaskDueAt(task, time.Date(2026, 6, 15, 9, 0, 30, 0, loc)) {
 		t.Fatal("cron task should not fire twice for the same occurrence")
 	}
 	// Due again on the next weekday.
-	if !heartbeatTaskDueAt(task, time.Date(2026, 6, 16, 9, 0, 0, 0, loc)) {
+	if !heartbeat.TaskDueAt(task, time.Date(2026, 6, 16, 9, 0, 0, 0, loc)) {
 		t.Fatal("cron task should be due at the next weekday occurrence")
 	}
 	// Weekend (Saturday) is not part of 1-5.
-	if heartbeatTaskDueAt(task, time.Date(2026, 6, 20, 9, 0, 0, 0, loc)) {
+	if heartbeat.TaskDueAt(task, time.Date(2026, 6, 20, 9, 0, 0, 0, loc)) {
 		t.Fatal("cron task should skip weekends")
 	}
 }
@@ -211,7 +212,7 @@ func TestHeartbeatTaskDueAtCronEvery15Minutes(t *testing.T) {
 		{time.Date(2026, 6, 18, 10, 30, 0, 0, loc), true},
 		{time.Date(2026, 6, 18, 10, 31, 0, 0, loc), false},
 	} {
-		if got := heartbeatTaskDueAt(task, tt.at); got != tt.want {
+		if got := heartbeat.TaskDueAt(task, tt.at); got != tt.want {
 			t.Fatalf("cron */15 due at %v = %v, want %v", tt.at, got, tt.want)
 		}
 	}
@@ -222,10 +223,10 @@ func TestHeartbeatTaskDueAtCronDedupesByOccurrenceMinute(t *testing.T) {
 	lastRun := time.Date(2026, 6, 18, 9, 1, 41, 0, loc)
 	task := HeartbeatTask{Interval: "* * * * *", LastRunAt: lastRun.UnixMilli()}
 
-	if heartbeatTaskDueAt(task, time.Date(2026, 6, 18, 9, 1, 59, 0, loc)) {
+	if heartbeat.TaskDueAt(task, time.Date(2026, 6, 18, 9, 1, 59, 0, loc)) {
 		t.Fatal("cron task must not run twice in one occurrence minute")
 	}
-	if !heartbeatTaskDueAt(task, time.Date(2026, 6, 18, 9, 2, 10, 0, loc)) {
+	if !heartbeat.TaskDueAt(task, time.Date(2026, 6, 18, 9, 2, 10, 0, loc)) {
 		t.Fatal("every-minute cron task must run in the next occurrence minute")
 	}
 }
@@ -239,10 +240,10 @@ func TestHeartbeatTaskDueAtHonorsWeeklySelection(t *testing.T) {
 		CreatedAt: time.Date(2026, 6, 15, 8, 0, 0, 0, loc).UnixMilli(),
 	}
 
-	if heartbeatTaskDueAt(task, time.Date(2026, 6, 18, 12, 0, 0, 0, loc)) {
+	if heartbeat.TaskDueAt(task, time.Date(2026, 6, 18, 12, 0, 0, 0, loc)) {
 		t.Fatal("weekly task should not run before the selected weekday")
 	}
-	if !heartbeatTaskDueAt(task, time.Date(2026, 6, 19, 9, 0, 0, 0, loc)) {
+	if !heartbeat.TaskDueAt(task, time.Date(2026, 6, 19, 9, 0, 0, 0, loc)) {
 		t.Fatal("weekly task should run on the selected weekday and time")
 	}
 }
@@ -330,32 +331,32 @@ func (s *heartbeatExecuteTaskCtrlStub) SessionDir() string {
 func (s *heartbeatExecuteTaskCtrlStub) Close() {}
 
 func TestHeartbeatControllerBusyIncludesPendingPrompt(t *testing.T) {
-	if heartbeatControllerBusy(heartbeatStatusStub{status: control.RuntimeStatus{Running: false, PendingPrompt: false}}) {
+	if heartbeat.ControllerBusy(heartbeatStatusStub{status: control.RuntimeStatus{Running: false, PendingPrompt: false}}) {
 		t.Fatal("idle controller should be available for heartbeat execution")
 	}
-	if !heartbeatControllerBusy(heartbeatStatusStub{status: control.RuntimeStatus{Running: true}}) {
+	if !heartbeat.ControllerBusy(heartbeatStatusStub{status: control.RuntimeStatus{Running: true}}) {
 		t.Fatal("running controller should be busy")
 	}
-	if !heartbeatControllerBusy(heartbeatStatusStub{status: control.RuntimeStatus{PendingPrompt: true}}) {
+	if !heartbeat.ControllerBusy(heartbeatStatusStub{status: control.RuntimeStatus{PendingPrompt: true}}) {
 		t.Fatal("pending prompt should keep controller busy")
 	}
 }
 
 func TestHeartbeatTaskExecutionReservationSerializesTriggers(t *testing.T) {
-	engine := &HeartbeatEngine{}
-	if !engine.claimTask("same") {
+	engine := &heartbeat.HeartbeatEngine{}
+	if !engine.ClaimTask("same") {
 		t.Fatal("first task claim should succeed")
 	}
 	second := make(chan bool, 1)
-	go func() { second <- engine.claimTask("same") }()
+	go func() { second <- engine.ClaimTask("same") }()
 	if <-second {
 		t.Fatal("overlapping task trigger should be rejected")
 	}
-	engine.releaseTask("same")
-	if !engine.claimTask("same") {
+	engine.ReleaseTask("same")
+	if !engine.ClaimTask("same") {
 		t.Fatal("task should be claimable after the owner releases it")
 	}
-	engine.releaseTask("same")
+	engine.ReleaseTask("same")
 }
 
 func TestHeartbeatExecuteTaskPersistsFreshConversationTopicID(t *testing.T) {
@@ -364,10 +365,7 @@ func TestHeartbeatExecuteTaskPersistsFreshConversationTopicID(t *testing.T) {
 	app.ctx = context.Background()
 	app.readyHook = func() {}
 	app.runtimeEvents.emit = func(context.Context, string, ...any) {}
-	engine := &HeartbeatEngine{
-		app:           app,
-		pendingTopics: map[string]heartbeatPendingTopic{},
-	}
+	engine := heartbeat.NewEngine(newHeartbeatHost(app))
 	seed := HeartbeatTask{
 		ID:                     "fresh",
 		Title:                  "Fresh",
@@ -375,7 +373,7 @@ func TestHeartbeatExecuteTaskPersistsFreshConversationTopicID(t *testing.T) {
 		NewConversationEachRun: true,
 		ApprovalMode:           "auto",
 	}
-	if err := engine.saveTasks([]HeartbeatTask{seed}); err != nil {
+	if err := engine.SaveTasks([]HeartbeatTask{seed}); err != nil {
 		t.Fatal(err)
 	}
 	engine.ReloadConfig()
@@ -424,7 +422,7 @@ func TestHeartbeatExecuteTaskPersistsFreshConversationTopicID(t *testing.T) {
 		}
 	}()
 
-	got := engine.executeTask(seed)
+	got := engine.ExecuteTask(seed)
 
 	if got.TopicID == "" {
 		t.Fatal("fresh conversation task should return the newly created topic ID")
@@ -438,7 +436,7 @@ func TestHeartbeatExecuteTaskPersistsFreshConversationTopicID(t *testing.T) {
 	if ctrl.approvalMode != "auto" {
 		t.Fatalf("approval mode = %q, want auto", ctrl.approvalMode)
 	}
-	pending := engine.pendingTopics["fresh"]
+	pending := engine.PendingTopics["fresh"]
 	if pending.TopicID != got.TopicID || !pending.Submitted {
 		t.Fatalf("pending topic = %+v, want submitted %q", pending, got.TopicID)
 	}
@@ -450,10 +448,7 @@ func TestHeartbeatExecuteTaskSkipsPendingPrompt(t *testing.T) {
 	app.ctx = context.Background()
 	app.readyHook = func() {}
 	app.runtimeEvents.emit = func(context.Context, string, ...any) {}
-	engine := &HeartbeatEngine{
-		app:           app,
-		pendingTopics: map[string]heartbeatPendingTopic{},
-	}
+	engine := heartbeat.NewEngine(newHeartbeatHost(app))
 	seed := HeartbeatTask{
 		ID:                     "fresh",
 		Title:                  "Fresh",
@@ -461,7 +456,7 @@ func TestHeartbeatExecuteTaskSkipsPendingPrompt(t *testing.T) {
 		NewConversationEachRun: true,
 		ApprovalMode:           "auto",
 	}
-	if err := engine.saveTasks([]HeartbeatTask{seed}); err != nil {
+	if err := engine.SaveTasks([]HeartbeatTask{seed}); err != nil {
 		t.Fatal(err)
 	}
 	engine.ReloadConfig()
@@ -510,7 +505,7 @@ func TestHeartbeatExecuteTaskSkipsPendingPrompt(t *testing.T) {
 		}
 	}()
 
-	got := engine.executeTask(seed)
+	got := engine.ExecuteTask(seed)
 
 	if got.LastRunAt != 0 {
 		t.Fatalf("pending prompt should not mark heartbeat run complete, LastRunAt=%d", got.LastRunAt)
@@ -535,13 +530,13 @@ func TestHeartbeatTaskDueAtHonorsIntervalTimeWindow(t *testing.T) {
 		TimeWindowEnd:   "17:00",
 	}
 
-	if !heartbeatTaskDueAt(task, time.Date(2026, 6, 18, 16, 30, 0, 0, loc)) {
+	if !heartbeat.TaskDueAt(task, time.Date(2026, 6, 18, 16, 30, 0, 0, loc)) {
 		t.Fatal("interval task should run in the configured time window once due")
 	}
-	if heartbeatTaskDueAt(task, time.Date(2026, 6, 18, 17, 20, 0, 0, loc)) {
+	if heartbeat.TaskDueAt(task, time.Date(2026, 6, 18, 17, 20, 0, 0, loc)) {
 		t.Fatal("interval task should wait while outside the configured time window")
 	}
-	if !heartbeatTaskDueAt(task, time.Date(2026, 6, 19, 9, 0, 0, 0, loc)) {
+	if !heartbeat.TaskDueAt(task, time.Date(2026, 6, 19, 9, 0, 0, 0, loc)) {
 		t.Fatal("interval task should run when the next time window opens")
 	}
 
@@ -552,24 +547,24 @@ func TestHeartbeatTaskDueAtHonorsIntervalTimeWindow(t *testing.T) {
 		TimeWindowStart: "09:00",
 		TimeWindowEnd:   "17:00",
 	}
-	if heartbeatTaskDueAt(neverRun, time.Date(2026, 6, 18, 20, 0, 0, 0, loc)) {
+	if heartbeat.TaskDueAt(neverRun, time.Date(2026, 6, 18, 20, 0, 0, 0, loc)) {
 		t.Fatal("never-run interval task should wait while outside the configured time window")
 	}
-	if !heartbeatTaskDueAt(neverRun, time.Date(2026, 6, 19, 9, 0, 0, 0, loc)) {
+	if !heartbeat.TaskDueAt(neverRun, time.Date(2026, 6, 19, 9, 0, 0, 0, loc)) {
 		t.Fatal("never-run interval task should run when the configured time window opens")
 	}
 }
 
 func TestHeartbeatMergeRunUpdatesPreservesConcurrentEditsAndDeletes(t *testing.T) {
 	isolateDesktopUserDirs(t)
-	engine := &HeartbeatEngine{
-		tasks: []HeartbeatTask{
+	engine := &heartbeat.HeartbeatEngine{
+		Tasks: []HeartbeatTask{
 			{ID: "run", Title: "edited", Prompt: "new", Interval: "2h", Enabled: false, CreatedAt: 10},
 			{ID: "keep", Title: "keep", Interval: "1h", Enabled: true},
 		},
 	}
 
-	engine.mergeRunUpdatesLocked(map[string]HeartbeatTask{
+	engine.MergeRunUpdatesLocked(map[string]HeartbeatTask{
 		"run": {
 			ID:        "run",
 			Title:     "old",
@@ -587,19 +582,19 @@ func TestHeartbeatMergeRunUpdatesPreservesConcurrentEditsAndDeletes(t *testing.T
 		},
 	})
 
-	if len(engine.tasks) != 2 {
-		t.Fatalf("tasks len = %d, want 2", len(engine.tasks))
+	if len(engine.Tasks) != 2 {
+		t.Fatalf("tasks len = %d, want 2", len(engine.Tasks))
 	}
-	got := engine.tasks[0]
+	got := engine.Tasks[0]
 	if got.Title != "edited" || got.Prompt != "new" || got.Interval != "2h" || got.Enabled {
 		t.Fatalf("concurrent task edits were overwritten: %+v", got)
 	}
 	if got.TopicID != "topic-run" || got.LastRunAt != 200 || got.CreatedAt != 10 {
 		t.Fatalf("run fields were not patched correctly: %+v", got)
 	}
-	for _, task := range engine.tasks {
+	for _, task := range engine.Tasks {
 		if task.ID == "deleted" {
-			t.Fatalf("deleted task was resurrected: %+v", engine.tasks)
+			t.Fatalf("deleted task was resurrected: %+v", engine.Tasks)
 		}
 	}
 }
@@ -610,9 +605,9 @@ func TestHeartbeatMergeRunUpdatesNeverRegressesNewerRunState(t *testing.T) {
 		TopicID:   "topic-new",
 		LastRunAt: 300,
 	}}
-	mergeHeartbeatRunUpdates(tasks, map[string]HeartbeatTask{
+	heartbeat.MergeRunUpdates(tasks, map[string]HeartbeatTask{
 		"run": {ID: "run", TopicID: "topic-old", LastRunAt: 200},
-	})
+	}, nil)
 	if tasks[0].TopicID != "topic-new" || tasks[0].LastRunAt != 300 {
 		t.Fatalf("stale run state regressed the owner result: %+v", tasks[0])
 	}
@@ -625,9 +620,9 @@ func TestHeartbeatMergeRunUpdatesNeverRegressesNewerRunState(t *testing.T) {
 	fresh := []HeartbeatTask{{
 		ID: "fresh-run", NewConversationEachRun: true, TopicID: "topic-new", LastRunAt: 300,
 	}}
-	mergeHeartbeatRunUpdates(fresh, map[string]HeartbeatTask{
+	heartbeat.MergeRunUpdates(fresh, map[string]HeartbeatTask{
 		"fresh-run": {ID: "fresh-run", TopicID: "topic-latest", LastRunAt: 400},
-	})
+	}, nil)
 	if fresh[0].TopicID != "topic-latest" || fresh[0].LastRunAt != 400 {
 		t.Fatalf("newer fresh-conversation run state was not adopted: %+v", fresh[0])
 	}
@@ -635,8 +630,8 @@ func TestHeartbeatMergeRunUpdatesNeverRegressesNewerRunState(t *testing.T) {
 
 func TestHeartbeatReplaceTasksPrunesFreshConversationPendingTopics(t *testing.T) {
 	isolateDesktopUserDirs(t)
-	engine := &HeartbeatEngine{
-		pendingTopics: map[string]heartbeatPendingTopic{
+	engine := &heartbeat.HeartbeatEngine{
+		PendingTopics: map[string]heartbeat.PendingTopic{
 			"fresh":   {TopicID: "topic-fresh", Submitted: true},
 			"legacy":  {TopicID: "topic-legacy", Submitted: true},
 			"deleted": {TopicID: "topic-deleted", Submitted: true},
@@ -651,16 +646,16 @@ func TestHeartbeatReplaceTasksPrunesFreshConversationPendingTopics(t *testing.T)
 		t.Fatalf("ReplaceTasks: %v", err)
 	}
 
-	if len(engine.pendingTopics) != 1 {
-		t.Fatalf("pendingTopics len = %d, want 1: %+v", len(engine.pendingTopics), engine.pendingTopics)
+	if len(engine.PendingTopics) != 1 {
+		t.Fatalf("pendingTopics len = %d, want 1: %+v", len(engine.PendingTopics), engine.PendingTopics)
 	}
-	if got := engine.pendingTopics["fresh"]; got.TopicID != "topic-fresh" || !got.Submitted {
+	if got := engine.PendingTopics["fresh"]; got.TopicID != "topic-fresh" || !got.Submitted {
 		t.Fatalf("fresh pending topic = %+v, want submitted topic-fresh", got)
 	}
-	if _, ok := engine.pendingTopics["legacy"]; ok {
+	if _, ok := engine.PendingTopics["legacy"]; ok {
 		t.Fatalf("legacy task should not keep a fresh-conversation pending topic")
 	}
-	if _, ok := engine.pendingTopics["deleted"]; ok {
+	if _, ok := engine.PendingTopics["deleted"]; ok {
 		t.Fatalf("deleted task should not keep a pending topic")
 	}
 }
@@ -707,8 +702,8 @@ func TestHeartbeatInactiveOpenDoesNotChangeActiveTab(t *testing.T) {
 
 func TestHeartbeatMergeRunUpdatesAdoptsExternalFileEdits(t *testing.T) {
 	isolateDesktopUserDirs(t)
-	engine := &HeartbeatEngine{
-		tasks: []HeartbeatTask{
+	engine := &heartbeat.HeartbeatEngine{
+		Tasks: []HeartbeatTask{
 			{ID: "a", Title: "stale title", Prompt: "stale", Interval: "1h", Enabled: true},
 		},
 	}
@@ -718,18 +713,18 @@ func TestHeartbeatMergeRunUpdatesAdoptsExternalFileEdits(t *testing.T) {
 		{ID: "a", Title: "edited externally", Prompt: "new prompt", Interval: "2h", Enabled: true},
 		{ID: "b", Title: "added externally", Prompt: "hello", Interval: "1h", Enabled: false},
 	}
-	if err := engine.saveTasks(external); err != nil {
+	if err := engine.SaveTasks(external); err != nil {
 		t.Fatalf("seed external file: %v", err)
 	}
 
-	engine.mergeRunUpdatesLocked(map[string]HeartbeatTask{
+	engine.MergeRunUpdatesLocked(map[string]HeartbeatTask{
 		"a": {ID: "a", TopicID: "topic-a", LastRunAt: 4242},
 	})
 
-	if len(engine.tasks) != 2 {
-		t.Fatalf("tasks len = %d, want 2 (external addition adopted): %+v", len(engine.tasks), engine.tasks)
+	if len(engine.Tasks) != 2 {
+		t.Fatalf("tasks len = %d, want 2 (external addition adopted): %+v", len(engine.Tasks), engine.Tasks)
 	}
-	got := engine.tasks[0]
+	got := engine.Tasks[0]
 	if got.Title != "edited externally" || got.Prompt != "new prompt" || got.Interval != "2h" {
 		t.Fatalf("external edit was rolled back by the run-state save: %+v", got)
 	}
@@ -737,7 +732,7 @@ func TestHeartbeatMergeRunUpdatesAdoptsExternalFileEdits(t *testing.T) {
 		t.Fatalf("run state was not merged onto the disk copy: %+v", got)
 	}
 	// The full-list save must have preserved the externally added task on disk.
-	onDisk := engine.loadTasks()
+	onDisk := engine.LoadTasks()
 	if len(onDisk) != 2 || onDisk[1].ID != "b" || onDisk[1].Title != "added externally" {
 		t.Fatalf("externally added task was lost on save: %+v", onDisk)
 	}
@@ -746,27 +741,27 @@ func TestHeartbeatMergeRunUpdatesAdoptsExternalFileEdits(t *testing.T) {
 func TestHeartbeatTickAdoptsExternalFileEdits(t *testing.T) {
 	isolateDesktopUserDirs(t)
 	engine := newHeartbeatEngine(nil)
-	if err := engine.saveTasks([]HeartbeatTask{{ID: "a", Title: "A", Interval: "1h", Enabled: false}}); err != nil {
+	if err := engine.SaveTasks([]HeartbeatTask{{ID: "a", Title: "A", Interval: "1h", Enabled: false}}); err != nil {
 		t.Fatalf("seed file: %v", err)
 	}
-	engine.mu.Lock()
-	engine.tasks = engine.loadTasks()
-	engine.mu.Unlock()
+	engine.Mu.Lock()
+	engine.Tasks = engine.LoadTasks()
+	engine.Mu.Unlock()
 
 	// External edit lands after the engine last touched the file. Force the
 	// mtime forward so coarse filesystem timestamps cannot make this flaky.
-	if err := engine.saveTasks([]HeartbeatTask{
+	if err := engine.SaveTasks([]HeartbeatTask{
 		{ID: "a", Title: "A", Interval: "1h", Enabled: false},
 		{ID: "b", Title: "added externally", Interval: "1h", Enabled: false},
 	}); err != nil {
 		t.Fatalf("external edit: %v", err)
 	}
 	future := time.Now().Add(2 * time.Second)
-	if err := os.Chtimes(engine.configPath(), future, future); err != nil {
+	if err := os.Chtimes(engine.ConfigPath(), future, future); err != nil {
 		t.Fatalf("chtimes: %v", err)
 	}
 
-	engine.tick() // disabled tasks only: adoption runs, nothing executes
+	engine.Tick() // disabled tasks only: adoption runs, nothing executes
 
 	tasks := engine.ListTasks()
 	if len(tasks) != 2 || tasks[1].ID != "b" {
@@ -777,28 +772,28 @@ func TestHeartbeatTickAdoptsExternalFileEdits(t *testing.T) {
 func TestHeartbeatExternalDeletionDoesNotResurrectTasks(t *testing.T) {
 	isolateDesktopUserDirs(t)
 	engine := newHeartbeatEngine(nil)
-	if err := engine.saveTasks([]HeartbeatTask{{ID: "deleted", Title: "old", Interval: "1h", Enabled: true}}); err != nil {
+	if err := engine.SaveTasks([]HeartbeatTask{{ID: "deleted", Title: "old", Interval: "1h", Enabled: true}}); err != nil {
 		t.Fatal(err)
 	}
-	snapshot, err := engine.readConfigSnapshot()
+	snapshot, err := engine.ReadConfigSnapshot()
 	if err != nil {
 		t.Fatal(err)
 	}
-	engine.mu.Lock()
-	engine.recordConfigSnapshotLocked(snapshot)
-	engine.tasks = append([]HeartbeatTask(nil), snapshot.cfg.Tasks...)
-	if err := os.Remove(engine.configPath()); err != nil {
-		engine.mu.Unlock()
+	engine.Mu.Lock()
+	engine.RecordConfigSnapshotLocked(snapshot)
+	engine.Tasks = append([]HeartbeatTask(nil), snapshot.Cfg.Tasks...)
+	if err := os.Remove(engine.ConfigPath()); err != nil {
+		engine.Mu.Unlock()
 		t.Fatal(err)
 	}
-	engine.adoptExternalEditsLocked()
-	if len(engine.tasks) != 0 || !engine.cfgDeleted {
-		engine.mu.Unlock()
-		t.Fatalf("deleted config left stale tasks: tasks=%+v deleted=%v", engine.tasks, engine.cfgDeleted)
+	engine.AdoptExternalEditsLocked()
+	if len(engine.Tasks) != 0 || !engine.CfgDeleted {
+		engine.Mu.Unlock()
+		t.Fatalf("deleted config left stale tasks: tasks=%+v deleted=%v", engine.Tasks, engine.CfgDeleted)
 	}
-	engine.mergeRunUpdatesLocked(map[string]HeartbeatTask{"deleted": {ID: "deleted", LastRunAt: 123}})
-	engine.mu.Unlock()
-	if _, err := os.Stat(engine.configPath()); !os.IsNotExist(err) {
+	engine.MergeRunUpdatesLocked(map[string]HeartbeatTask{"deleted": {ID: "deleted", LastRunAt: 123}})
+	engine.Mu.Unlock()
+	if _, err := os.Stat(engine.ConfigPath()); !os.IsNotExist(err) {
 		t.Fatalf("deleted heartbeat config was recreated, stat err=%v", err)
 	}
 }

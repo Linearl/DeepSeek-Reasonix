@@ -14,6 +14,7 @@ import (
 	"os"
 	"path/filepath"
 	boottime "reasonix/desktop/internal/desktop/boot"
+	"reasonix/desktop/internal/desktop/heartbeat"
 	"reasonix/desktop/internal/desktop/open"
 	"reasonix/desktop/internal/desktop/silenttrace"
 	"reasonix/internal/agent"
@@ -3341,7 +3342,7 @@ func (a *App) awaitHeartbeatIdleThenPark(tabID string) {
 		userTookOver := tab != nil && a.activeTabID == tabID
 		var busy bool
 		if tab != nil && tab.Ctrl != nil {
-			busy = heartbeatControllerBusy(tab.Ctrl)
+			busy = heartbeat.ControllerBusy(tab.Ctrl)
 		}
 		a.mu.RUnlock()
 		if tab == nil {

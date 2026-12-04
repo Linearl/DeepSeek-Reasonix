@@ -12,6 +12,7 @@ import (
 	"encoding/json"
 	"os"
 	"path/filepath"
+	"reasonix/desktop/internal/desktop/heartbeat"
 	"strings"
 	"testing"
 	"time"
@@ -19,13 +20,13 @@ import (
 	"reasonix/internal/control"
 )
 
-func writeRotationConfigFile(t *testing.T, cfg heartbeatRotationConfig) {
+func writeRotationConfigFile(t *testing.T, cfg heartbeat.RotationConfig) {
 	t.Helper()
 	b, err := json.MarshalIndent(cfg, "", "  ")
 	if err != nil {
 		t.Fatal(err)
 	}
-	path := heartbeatRotationConfigPath()
+	path := heartbeat.RotationConfigPath()
 	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
 		t.Fatal(err)
 	}
@@ -53,49 +54,49 @@ func idleAllHeartbeatConversations(t *testing.T, app *App, ctrl *heartbeatExecut
 	ctrl.status = control.RuntimeStatus{}
 }
 
-func engineRotationState(t *testing.T, engine *HeartbeatEngine) *heartbeatRotationState {
+func engineRotationState(t *testing.T, engine *heartbeat.HeartbeatEngine) *heartbeat.RotationState {
 	t.Helper()
-	engine.mu.Lock()
-	defer engine.mu.Unlock()
-	return engine.loadRotationStateLocked()
+	engine.Mu.Lock()
+	defer engine.Mu.Unlock()
+	return engine.LoadRotationStateLocked()
 }
 
 func TestHeartbeatRotationConfigDefaultsAndOverrides(t *testing.T) {
 	isolateDesktopUserDirs(t)
 
 	// Missing file → defaults (the 2026-10-05 ruling values).
-	def := loadHeartbeatRotationConfig()
+	def := heartbeat.LoadRotationConfig()
 	if !def.Enabled || !def.AutoRotate || def.EventsMB != 128 || def.Turns != 1000 || def.AgeDays != 14 || def.MaxHandoffAttempts != 3 {
 		t.Fatalf("defaults = %+v, want enabled autoRotate 128MB/1000turns/14d/3attempts", def)
 	}
 
 	// Explicit file → honored, including criterion-off zeros.
-	writeRotationConfigFile(t, heartbeatRotationConfig{
-		SchemaVersion: heartbeatRotationSchemaVersion,
+	writeRotationConfigFile(t, heartbeat.RotationConfig{
+		SchemaVersion: heartbeat.RotationSchemaVersion,
 		Enabled:       true,
 		AutoRotate:    false,
 		EventsMB:      50,
 		Turns:         0, // explicit off
 		AgeDays:       0,
 	})
-	cfg := loadHeartbeatRotationConfig()
+	cfg := heartbeat.LoadRotationConfig()
 	if cfg.AutoRotate || cfg.EventsMB != 50 || cfg.Turns != 0 || cfg.AgeDays != 0 {
 		t.Fatalf("parsed = %+v, want autoRotate off, 50MB, turns/age off", cfg)
 	}
 
 	// Corrupt file → defaults (never take the scheduler down).
-	if err := os.WriteFile(heartbeatRotationConfigPath(), []byte("{not json"), 0o644); err != nil {
+	if err := os.WriteFile(heartbeat.RotationConfigPath(), []byte("{not json"), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	cfg = loadHeartbeatRotationConfig()
+	cfg = heartbeat.LoadRotationConfig()
 	if cfg.EventsMB != 128 || cfg.Turns != 1000 {
 		t.Fatalf("corrupt config fell back to %+v, want defaults", cfg)
 	}
 
 	// maxHandoffAttempts<=0 falls back to the default: zero attempts would
 	// strand the relay in handoff_requested forever.
-	writeRotationConfigFile(t, heartbeatRotationConfig{Enabled: true, MaxHandoffAttempts: 0})
-	if cfg = loadHeartbeatRotationConfig(); cfg.MaxHandoffAttempts != 3 {
+	writeRotationConfigFile(t, heartbeat.RotationConfig{Enabled: true, MaxHandoffAttempts: 0})
+	if cfg = heartbeat.LoadRotationConfig(); cfg.MaxHandoffAttempts != 3 {
 		t.Fatalf("maxHandoffAttempts = %d, want default 3", cfg.MaxHandoffAttempts)
 	}
 }
@@ -114,7 +115,7 @@ func TestHeartbeatRotationEligibleMatrix(t *testing.T) {
 		{"disabled", HeartbeatTask{ID: "f", Enabled: false, ReuseSession: true}, false},
 	}
 	for _, tc := range cases {
-		if got := heartbeatRotationEligibleTask(tc.task); got != tc.want {
+		if got := heartbeat.RotationEligibleTask(tc.task); got != tc.want {
 			t.Errorf("%s: eligible = %v, want %v", tc.name, got, tc.want)
 		}
 	}
@@ -122,55 +123,55 @@ func TestHeartbeatRotationEligibleMatrix(t *testing.T) {
 
 func TestHeartbeatTopicAgeFromID(t *testing.T) {
 	now := time.Date(2026, 10, 10, 12, 0, 0, 0, time.Local)
-	age, ok := heartbeatTopicAge("topic_20260927-022238_292035408dc781db", now)
+	age, ok := heartbeat.HeartbeatTopicAge("topic_20260927-022238_292035408dc781db", now)
 	if !ok {
 		t.Fatal("well-formed topic id should parse")
 	}
 	if want := 321*time.Hour + 37*time.Minute + 22*time.Second; age != want { // 2026-09-27 → 2026-10-10 = 13 天 9h37m22s
 		t.Fatalf("age = %v, want %v", age, want)
 	}
-	if _, ok := heartbeatTopicAge("not-a-topic-id", now); ok {
+	if _, ok := heartbeat.HeartbeatTopicAge("not-a-topic-id", now); ok {
 		t.Fatal("garbage id must not parse")
 	}
-	future, ok := heartbeatTopicAge("topic_29991231-235959_x", now)
+	future, ok := heartbeat.HeartbeatTopicAge("topic_29991231-235959_x", now)
 	if !ok || future != 0 {
 		t.Fatalf("future id age = %v ok=%v, want clamped 0", future, ok)
 	}
 }
 
 func TestHeartbeatRotationVerdictThresholds(t *testing.T) {
-	cfg := defaultHeartbeatRotationConfig()
-	mb := func(n int64) heartbeatSessionStats {
-		return heartbeatSessionStats{EventsBytes: n * 1024 * 1024, Turns: 10}
+	cfg := heartbeat.DefaultRotationConfig()
+	mb := func(n int64) heartbeat.HeartbeatSessionStats {
+		return heartbeat.HeartbeatSessionStats{EventsBytes: n * 1024 * 1024, Turns: 10}
 	}
 
 	// Size hit → auto.
-	auto, _, reason := heartbeatRotationVerdict(mb(130), cfg)
+	auto, _, reason := heartbeat.RotationVerdict(mb(130), cfg)
 	if !auto || !strings.Contains(reason, "128") {
 		t.Fatalf("130MB: auto=%v reason=%q, want size hit", auto, reason)
 	}
 	// Turn hit → auto.
-	auto, _, reason = heartbeatRotationVerdict(heartbeatSessionStats{EventsBytes: 1024, Turns: 1000}, cfg)
+	auto, _, reason = heartbeat.RotationVerdict(heartbeat.HeartbeatSessionStats{EventsBytes: 1024, Turns: 1000}, cfg)
 	if !auto || !strings.Contains(reason, "1000") {
 		t.Fatalf("1000 turns: auto=%v reason=%q, want turn hit", auto, reason)
 	}
 	// Under everything → nothing.
-	if auto, suggest, _ := heartbeatRotationVerdict(mb(127), cfg); auto || suggest {
+	if auto, suggest, _ := heartbeat.RotationVerdict(mb(127), cfg); auto || suggest {
 		t.Fatal("127MB must not trigger")
 	}
 	// Age alone → suggest-only, never auto.
-	auto, suggest, reason := heartbeatRotationVerdict(heartbeatSessionStats{EventsBytes: 1024, Turns: 5, Age: 15 * 24 * time.Hour, AgeKnown: true}, cfg)
+	auto, suggest, reason := heartbeat.RotationVerdict(heartbeat.HeartbeatSessionStats{EventsBytes: 1024, Turns: 5, Age: 15 * 24 * time.Hour, AgeKnown: true}, cfg)
 	if auto || !suggest || !strings.Contains(reason, "建议级") {
 		t.Fatalf("old+tiny: auto=%v suggest=%v reason=%q, want suggest-only", auto, suggest, reason)
 	}
 	// Nothing measurable → nothing, ever.
-	if auto2, suggest2, _ := heartbeatRotationVerdict(heartbeatSessionStats{}, cfg); auto2 || suggest2 {
+	if auto2, suggest2, _ := heartbeat.RotationVerdict(heartbeat.HeartbeatSessionStats{}, cfg); auto2 || suggest2 {
 		t.Fatal("unmeasurable topic must not trigger")
 	}
 	// Criterion off by explicit zero.
 	cfgZero := cfg
 	cfgZero.Turns = 0
-	if auto, _, _ := heartbeatRotationVerdict(heartbeatSessionStats{EventsBytes: 1024, Turns: 99999}, cfgZero); auto {
+	if auto, _, _ := heartbeat.RotationVerdict(heartbeat.HeartbeatSessionStats{EventsBytes: 1024, Turns: 99999}, cfgZero); auto {
 		t.Fatal("turns=0 must disable the turn criterion")
 	}
 }
@@ -178,14 +179,14 @@ func TestHeartbeatRotationVerdictThresholds(t *testing.T) {
 func TestHeartbeatRotationSuccessorID(t *testing.T) {
 	now := time.Date(2026, 10, 11, 9, 0, 0, 0, time.Local)
 	existing := map[string]bool{}
-	if got := heartbeatRotationSuccessorID("guard-fork3-rot20261005", existing, now); got != "guard-fork3-rot20261011" {
+	if got := heartbeat.RotationSuccessorID("guard-fork3-rot20261005", existing, now); got != "guard-fork3-rot20261011" {
 		t.Fatalf("successor id = %q, want stable canonical id", got)
 	}
 	existing["guard-fork3-rot20261011"] = true
-	if got := heartbeatRotationSuccessorID("guard-fork3-rot20261005", existing, now); got != "guard-fork3-rot20261011-2" {
+	if got := heartbeat.RotationSuccessorID("guard-fork3-rot20261005", existing, now); got != "guard-fork3-rot20261011-2" {
 		t.Fatalf("same-day second rotation id = %q, want -2 dedup", got)
 	}
-	if got := heartbeatRotationSuccessorID("plain", existing, now); got != "plain-rot20261011" {
+	if got := heartbeat.RotationSuccessorID("plain", existing, now); got != "plain-rot20261011" {
 		t.Fatalf("plain id = %q", got)
 	}
 }
@@ -194,7 +195,7 @@ func TestHeartbeatRotationSuccessorID(t *testing.T) {
 // one shared conversation, with an over-threshold stats resolver and a
 // threshold config marking the manual task.
 type rotationRelayFixture struct {
-	engine *HeartbeatEngine
+	engine *heartbeat.HeartbeatEngine
 	app    *App
 	ctrl   *heartbeatExecuteTaskCtrlStub
 	topic  string
@@ -213,18 +214,18 @@ func newRotationRelayFixture(t *testing.T, manualID string) *rotationRelayFixtur
 		{ID: "task-b", Title: "任务B", Prompt: "tick-b", Interval: "15m", Enabled: true, ReuseSession: true, TopicID: old.ID},
 		{ID: manualID, Title: "手动线", Prompt: "tick-m", Interval: "15m", Enabled: true, ReuseSession: true, TopicID: old.ID},
 	}
-	if err := engine.saveTasks(tasks); err != nil {
+	if err := engine.SaveTasks(tasks); err != nil {
 		t.Fatal(err)
 	}
 	engine.ReloadConfig()
-	engine.rotationStats = func(topicID string) (heartbeatSessionStats, bool) {
+	engine.RotationStats = func(topicID string) (heartbeat.HeartbeatSessionStats, bool) {
 		if topicID != old.ID {
-			return heartbeatSessionStats{}, false
+			return heartbeat.HeartbeatSessionStats{}, false
 		}
-		return heartbeatSessionStats{TopicID: topicID, EventsBytes: 130 * 1024 * 1024, Turns: 42}, true
+		return heartbeat.HeartbeatSessionStats{TopicID: topicID, EventsBytes: 130 * 1024 * 1024, Turns: 42}, true
 	}
-	writeRotationConfigFile(t, heartbeatRotationConfig{
-		SchemaVersion:      heartbeatRotationSchemaVersion,
+	writeRotationConfigFile(t, heartbeat.RotationConfig{
+		SchemaVersion:      heartbeat.RotationSchemaVersion,
 		Enabled:            true,
 		AutoRotate:         true,
 		EventsMB:           128,
@@ -254,10 +255,10 @@ func TestHeartbeatRotationHandoffRelayEndToEnd(t *testing.T) {
 
 	// 1) Detection: one rotation for the shared topic, group = [task-a task-b]
 	// (manual excluded).
-	f.engine.reconcileRotationsCheap()
+	f.engine.ReconcileRotationsCheap()
 	state := engineRotationState(t, f.engine)
 	rot, ok := state.Rotations[f.topic]
-	if !ok || rot.Phase != rotationPhaseRequested {
+	if !ok || rot.Phase != heartbeat.RotationPhaseRequested {
 		t.Fatalf("rotation state = %+v, want requested entry for %s", rot, f.topic)
 	}
 	if len(rot.TaskIDs) != 2 || rot.TaskIDs[0] != "task-a" || rot.TaskIDs[1] != "task-b" {
@@ -269,7 +270,7 @@ func TestHeartbeatRotationHandoffRelayEndToEnd(t *testing.T) {
 
 	// 2) First due run of a group member carries the handoff prompt.
 	injected := injectHeartbeatCtrl(t, f.app, f.ctrl)
-	f.engine.executeTask(f.taskByID(t, "task-a"))
+	f.engine.ExecuteTask(f.taskByID(t, "task-a"))
 	<-injected
 	if len(f.ctrl.submitted) != 1 {
 		t.Fatalf("submitted = %v, want exactly the handoff prompt", f.ctrl.submitted)
@@ -281,7 +282,7 @@ func TestHeartbeatRotationHandoffRelayEndToEnd(t *testing.T) {
 		t.Fatal("handoff wake must not carry the task's own prompt")
 	}
 	state = engineRotationState(t, f.engine)
-	if state.Rotations[f.topic].Phase != rotationPhasePending || state.Rotations[f.topic].Attempts != 1 {
+	if state.Rotations[f.topic].Phase != heartbeat.RotationPhasePending || state.Rotations[f.topic].Attempts != 1 {
 		t.Fatalf("phase = %q attempts = %d, want pending/1",
 			state.Rotations[f.topic].Phase, state.Rotations[f.topic].Attempts)
 	}
@@ -290,7 +291,7 @@ func TestHeartbeatRotationHandoffRelayEndToEnd(t *testing.T) {
 	// previous wake produced no marker yet) — that is the retry path, and it
 	// applies to any group member.
 	idleAllHeartbeatConversations(t, f.app, f.ctrl)
-	f.engine.executeTask(f.taskByID(t, "task-b"))
+	f.engine.ExecuteTask(f.taskByID(t, "task-b"))
 	if len(f.ctrl.submitted) != 2 || !strings.Contains(f.ctrl.submitted[1], "交接") {
 		t.Fatalf("pending re-carry submitted %v, want the handoff prompt again", f.ctrl.submitted)
 	}
@@ -306,8 +307,8 @@ func TestHeartbeatRotationHandoffRelayEndToEnd(t *testing.T) {
 	if err := os.WriteFile(rot.MarkerPath, []byte(handoffPath+"\n"), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	f.engine.reconcileRotationsCheap()
-	if phase := engineRotationState(t, f.engine).Rotations[f.topic].Phase; phase != rotationPhasePending {
+	f.engine.ReconcileRotationsCheap()
+	if phase := engineRotationState(t, f.engine).Rotations[f.topic].Phase; phase != heartbeat.RotationPhasePending {
 		t.Fatalf("phase = %q with missing handoff doc, want still pending", phase)
 	}
 
@@ -317,9 +318,9 @@ func TestHeartbeatRotationHandoffRelayEndToEnd(t *testing.T) {
 	if err := os.WriteFile(handoffPath, []byte("# 交接\n五节内容"), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	f.engine.reconcileRotationsCheap()
+	f.engine.ReconcileRotationsCheap()
 	state = engineRotationState(t, f.engine)
-	if state.Rotations[f.topic].Phase != rotationPhaseDone {
+	if state.Rotations[f.topic].Phase != heartbeat.RotationPhaseDone {
 		t.Fatalf("phase = %q, want done after valid marker", state.Rotations[f.topic].Phase)
 	}
 	newTopic := state.Rotations[f.topic].NewTopicID
@@ -330,12 +331,12 @@ func TestHeartbeatRotationHandoffRelayEndToEnd(t *testing.T) {
 		t.Fatalf("successors = %v, want two", state.Rotations[f.topic].SuccessorIDs)
 	}
 
-	snapshot, err := f.engine.readConfigSnapshot()
+	snapshot, err := f.engine.ReadConfigSnapshot()
 	if err != nil {
 		t.Fatal(err)
 	}
 	byID := map[string]HeartbeatTask{}
-	for _, task := range snapshot.cfg.Tasks {
+	for _, task := range snapshot.Cfg.Tasks {
 		byID[task.ID] = task
 	}
 	for _, id := range []string{"task-a", "task-b"} {
@@ -370,7 +371,7 @@ func TestHeartbeatRotationHandoffRelayEndToEnd(t *testing.T) {
 	// 6) Successor's first wake = bootstrap (read handoff first), exactly once.
 	idleAllHeartbeatConversations(t, f.app, f.ctrl)
 	injected2 := injectHeartbeatCtrl(t, f.app, f.ctrl)
-	f.engine.executeTask(f.taskByID(t, succA.ID))
+	f.engine.ExecuteTask(f.taskByID(t, succA.ID))
 	<-injected2
 	if len(f.ctrl.submitted) != 3 || !strings.Contains(f.ctrl.submitted[2], "轮换接手") {
 		t.Fatalf("successor first submit = %v, want the bootstrap prompt", f.ctrl.submitted)
@@ -384,7 +385,7 @@ func TestHeartbeatRotationHandoffRelayEndToEnd(t *testing.T) {
 
 	// 7) Successor's second wake = the task's own prompt again (steady state).
 	idleAllHeartbeatConversations(t, f.app, f.ctrl)
-	f.engine.executeTask(f.taskByID(t, succA.ID))
+	f.engine.ExecuteTask(f.taskByID(t, succA.ID))
 	if f.ctrl.submitted[len(f.ctrl.submitted)-1] != "tick-a" {
 		t.Fatalf("successor steady-state submit = %q, want the task prompt", f.ctrl.submitted[len(f.ctrl.submitted)-1])
 	}
@@ -394,15 +395,15 @@ func TestHeartbeatRotationHandoffRelayEndToEnd(t *testing.T) {
 // topic's runs go back to the task's own prompt. A manual task never carries.
 func TestHeartbeatRotationAttemptsCapAndManualSkip(t *testing.T) {
 	f := newRotationRelayFixture(t, "task-manual")
-	prevGrace := heartbeatRotationGraceWindow
-	heartbeatRotationGraceWindow = time.Millisecond
-	defer func() { heartbeatRotationGraceWindow = prevGrace }()
+	prevGrace := heartbeat.RotationGraceWindow
+	heartbeat.RotationGraceWindow = time.Millisecond
+	defer func() { heartbeat.RotationGraceWindow = prevGrace }()
 
-	f.engine.reconcileRotationsCheap()
+	f.engine.ReconcileRotationsCheap()
 
 	// The manual task never carries the handoff, even when due first.
 	injected := injectHeartbeatCtrl(t, f.app, f.ctrl)
-	f.engine.executeTask(f.taskByID(t, "task-manual"))
+	f.engine.ExecuteTask(f.taskByID(t, "task-manual"))
 	<-injected
 	if len(f.ctrl.submitted) != 1 || f.ctrl.submitted[0] != "tick-m" {
 		t.Fatalf("manual task submitted %v, want its own prompt", f.ctrl.submitted)
@@ -411,17 +412,17 @@ func TestHeartbeatRotationAttemptsCapAndManualSkip(t *testing.T) {
 	// Three group carries (cap=3) without a marker → failed.
 	for i := 0; i < 3; i++ {
 		idleAllHeartbeatConversations(t, f.app, f.ctrl)
-		f.engine.executeTask(f.taskByID(t, "task-a"))
+		f.engine.ExecuteTask(f.taskByID(t, "task-a"))
 	}
 	if got := engineRotationState(t, f.engine).Rotations[f.topic].Attempts; got != 3 {
 		t.Fatalf("attempts = %d, want 3", got)
 	}
-	f.engine.reconcileRotationsCheap() // grace window forced to 1ms → fail now
-	if phase := engineRotationState(t, f.engine).Rotations[f.topic].Phase; phase != rotationPhaseFailed {
+	f.engine.ReconcileRotationsCheap() // grace window forced to 1ms → fail now
+	if phase := engineRotationState(t, f.engine).Rotations[f.topic].Phase; phase != heartbeat.RotationPhaseFailed {
 		t.Fatalf("phase = %q, want failed after cap", phase)
 	}
 	idleAllHeartbeatConversations(t, f.app, f.ctrl)
-	f.engine.executeTask(f.taskByID(t, "task-a"))
+	f.engine.ExecuteTask(f.taskByID(t, "task-a"))
 	if f.ctrl.submitted[len(f.ctrl.submitted)-1] != "tick-a" {
 		t.Fatalf("post-failure submit = %q, want the task prompt", f.ctrl.submitted[len(f.ctrl.submitted)-1])
 	}
@@ -438,19 +439,19 @@ func TestHeartbeatRotationIdleAndDisabled(t *testing.T) {
 		t.Fatal(err)
 	}
 	seed := HeartbeatTask{ID: "healthy", Title: "健康任务", Prompt: "tick", Interval: "15m", Enabled: true, ReuseSession: true, TopicID: old.ID}
-	if err := engine.saveTasks([]HeartbeatTask{seed}); err != nil {
+	if err := engine.SaveTasks([]HeartbeatTask{seed}); err != nil {
 		t.Fatal(err)
 	}
 	engine.ReloadConfig()
 	// Defaults (config file absent): enabled, 128MB/1000 — nothing is
 	// measurable here, so nothing may arm.
-	engine.reconcileRotationsCheap()
+	engine.ReconcileRotationsCheap()
 	if state := engineRotationState(t, engine); len(state.Rotations) != 0 {
 		t.Fatalf("rotations = %v, want none for a healthy session", state.Rotations)
 	}
 
 	injected := injectHeartbeatCtrl(t, app, ctrl)
-	got := engine.executeTask(seed)
+	got := engine.ExecuteTask(seed)
 	<-injected
 	if len(ctrl.submitted) != 1 || ctrl.submitted[0] != "tick" {
 		t.Fatalf("submitted = %v, want the task's own prompt", ctrl.submitted)
@@ -461,11 +462,11 @@ func TestHeartbeatRotationIdleAndDisabled(t *testing.T) {
 
 	// Explicit disabled: even an over-threshold session arms nothing.
 	engine2, _ := newReuseSessionTestEngine(t)
-	writeRotationConfigFile(t, heartbeatRotationConfig{SchemaVersion: heartbeatRotationSchemaVersion, Enabled: false})
-	engine2.rotationStats = func(string) (heartbeatSessionStats, bool) {
-		return heartbeatSessionStats{EventsBytes: 999 * 1024 * 1024, Turns: 99999}, true
+	writeRotationConfigFile(t, heartbeat.RotationConfig{SchemaVersion: heartbeat.RotationSchemaVersion, Enabled: false})
+	engine2.RotationStats = func(string) (heartbeat.HeartbeatSessionStats, bool) {
+		return heartbeat.HeartbeatSessionStats{EventsBytes: 999 * 1024 * 1024, Turns: 99999}, true
 	}
-	engine2.reconcileRotationsCheap()
+	engine2.ReconcileRotationsCheap()
 	if state := engineRotationState(t, engine2); len(state.Rotations) != 0 {
 		t.Fatalf("disabled mechanism armed %v", state.Rotations)
 	}
@@ -502,13 +503,13 @@ func TestHeartbeatRotationRelayPreservesApprovalMode(t *testing.T) {
 	}
 
 	// Drive the relay: detection → handoff carry → valid marker → done.
-	f.engine.reconcileRotationsCheap()
+	f.engine.ReconcileRotationsCheap()
 	rot := engineRotationState(t, f.engine).Rotations[f.topic]
-	if rot == nil || rot.Phase != rotationPhaseRequested {
+	if rot == nil || rot.Phase != heartbeat.RotationPhaseRequested {
 		t.Fatalf("rotation = %+v, want requested", rot)
 	}
 	injected := injectHeartbeatCtrl(t, f.app, f.ctrl)
-	f.engine.executeTask(f.taskByID(t, "task-a"))
+	f.engine.ExecuteTask(f.taskByID(t, "task-a"))
 	<-injected
 	if err := os.MkdirAll(filepath.Dir(rot.MarkerPath), 0o755); err != nil {
 		t.Fatal(err)
@@ -533,25 +534,25 @@ func TestHeartbeatRotationRelayPreservesApprovalMode(t *testing.T) {
 	if err := f.engine.ReplaceTasks(tasks); err != nil {
 		t.Fatal(err)
 	}
-	f.engine.reconcileRotationsCheap()
+	f.engine.ReconcileRotationsCheap()
 	state := engineRotationState(t, f.engine)
-	if state.Rotations[f.topic].Phase != rotationPhaseDone {
+	if state.Rotations[f.topic].Phase != heartbeat.RotationPhaseDone {
 		t.Fatalf("phase = %q, want done", state.Rotations[f.topic].Phase)
 	}
 
-	snapshot, err := f.engine.readConfigSnapshot()
+	snapshot, err := f.engine.ReadConfigSnapshot()
 	if err != nil {
 		t.Fatal(err)
 	}
 	var succ, retired *HeartbeatTask
-	for i := range snapshot.cfg.Tasks {
-		switch snapshot.cfg.Tasks[i].ID {
+	for i := range snapshot.Cfg.Tasks {
+		switch snapshot.Cfg.Tasks[i].ID {
 		case "task-a":
-			retired = &snapshot.cfg.Tasks[i]
+			retired = &snapshot.Cfg.Tasks[i]
 		default:
 			for _, sid := range state.Rotations[f.topic].SuccessorIDs {
-				if snapshot.cfg.Tasks[i].ID == sid && strings.HasPrefix(sid, "task-a") {
-					succ = &snapshot.cfg.Tasks[i]
+				if snapshot.Cfg.Tasks[i].ID == sid && strings.HasPrefix(sid, "task-a") {
+					succ = &snapshot.Cfg.Tasks[i]
 				}
 			}
 		}

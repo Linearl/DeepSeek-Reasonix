@@ -1,4 +1,4 @@
-package main
+package heartbeat
 
 import (
 	"bytes"
@@ -13,12 +13,12 @@ import (
 func TestHeartbeatRunHistoryLegacySidecarReadable(t *testing.T) {
 	isolateDesktopUserDirs(t)
 	engine := &HeartbeatEngine{}
-	if err := os.MkdirAll(filepath.Dir(engine.configPath()), 0o755); err != nil {
+	if err := os.MkdirAll(filepath.Dir(engine.ConfigPath()), 0o755); err != nil {
 		t.Fatal(err)
 	}
 	config := []byte(`{"schemaVersion":2,"revision":7,"tasks":[{"id":"t1","title":"task"}]}`)
 	legacySidecar := []byte(`{"runs":{"t1":[{"at":100,"topicId":"legacy"}]}}`)
-	if err := os.WriteFile(engine.configPath(), config, 0o644); err != nil {
+	if err := os.WriteFile(engine.ConfigPath(), config, 0o644); err != nil {
 		t.Fatal(err)
 	}
 	if err := os.WriteFile(engine.runHistoryPath(), legacySidecar, 0o644); err != nil {
@@ -41,16 +41,16 @@ func TestHeartbeatRunHistorySidecarSurvivesOlderFullTableSave(t *testing.T) {
 		t.Fatalf("seed: %v", err)
 	}
 	legacySave := `{"schemaVersion":1,"tasks":[{"id":"t1","title":"task"}]}`
-	if err := os.WriteFile(engine.configPath(), []byte(legacySave), 0o644); err != nil {
+	if err := os.WriteFile(engine.ConfigPath(), []byte(legacySave), 0o644); err != nil {
 		t.Fatal(err)
 	}
 	reloaded := &HeartbeatEngine{}
-	snap, err := reloaded.readConfigSnapshot()
+	snap, err := reloaded.ReadConfigSnapshot()
 	if err != nil {
 		t.Fatalf("read snapshot: %v", err)
 	}
-	if len(snap.cfg.Tasks) != 1 || len(snap.cfg.Tasks[0].RunHistory) != 2 {
-		t.Fatalf("sidecar did not survive older full-table save: %+v", snap.cfg.Tasks)
+	if len(snap.Cfg.Tasks) != 1 || len(snap.Cfg.Tasks[0].RunHistory) != 2 {
+		t.Fatalf("sidecar did not survive older full-table save: %+v", snap.Cfg.Tasks)
 	}
 }
 
@@ -64,11 +64,11 @@ func TestHeartbeatRunHistorySidecarTrimmedOnSave(t *testing.T) {
 	}}); err != nil {
 		t.Fatalf("seed: %v", err)
 	}
-	data, err := os.ReadFile(engine.configPath())
+	data, err := os.ReadFile(engine.ConfigPath())
 	if err != nil {
 		t.Fatal(err)
 	}
-	var cfg heartbeatConfig
+	var cfg Config
 	if err := json.Unmarshal(data, &cfg); err != nil {
 		t.Fatal(err)
 	}
@@ -130,7 +130,7 @@ func TestHeartbeatRunHistorySidecarSurvivesCrashBeforeConfigCommit(t *testing.T)
 	}}); err != nil {
 		t.Fatalf("seed: %v", err)
 	}
-	mainBefore, err := os.ReadFile(engine.configPath())
+	mainBefore, err := os.ReadFile(engine.ConfigPath())
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -149,7 +149,7 @@ func TestHeartbeatRunHistorySidecarSurvivesCrashBeforeConfigCommit(t *testing.T)
 			}
 		}()
 		fileutil.CrashPoint = func(op, path string) {
-			if op == "atomic-write" && path == engine.configPath() {
+			if op == "atomic-write" && path == engine.ConfigPath() {
 				panic(crashMarker)
 			}
 		}
@@ -159,7 +159,7 @@ func TestHeartbeatRunHistorySidecarSurvivesCrashBeforeConfigCommit(t *testing.T)
 	if !crashed {
 		t.Fatal("delete did not reach the injected crash point")
 	}
-	mainAfter, err := os.ReadFile(engine.configPath())
+	mainAfter, err := os.ReadFile(engine.ConfigPath())
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -206,13 +206,13 @@ func TestHeartbeatRunHistorySidecarForwardProtection(t *testing.T) {
 	if err := os.WriteFile(engine.runHistoryPath(), future, 0o644); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := engine.readConfigSnapshot(); err == nil {
+	if _, err := engine.ReadConfigSnapshot(); err == nil {
 		t.Fatal("read should reject a future run-history sidecar schemaVersion")
 	}
 	// A running older process may still have the task in memory. Manual runs
 	// must revalidate the persisted schemas before touching the app runtime.
 	engine.TriggerNow("t1")
-	restarted := newHeartbeatEngine(nil)
+	restarted := NewEngine(nil)
 	restarted.Start()
 	t.Cleanup(restarted.Stop)
 	if tasks := restarted.ListTasks(); len(tasks) != 0 {

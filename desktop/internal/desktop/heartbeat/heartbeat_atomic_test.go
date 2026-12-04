@@ -1,4 +1,4 @@
-package main
+package heartbeat
 
 import (
 	"encoding/json"
@@ -17,7 +17,7 @@ import (
 // heartbeatTempResidue lists temp leftovers that would indicate a torn write.
 func heartbeatTempResidue(t *testing.T, engine *HeartbeatEngine) []string {
 	t.Helper()
-	entries, err := os.ReadDir(filepath.Dir(engine.configPath()))
+	entries, err := os.ReadDir(filepath.Dir(engine.ConfigPath()))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -34,19 +34,19 @@ func heartbeatTempResidue(t *testing.T, engine *HeartbeatEngine) []string {
 // previous config stays byte-identical — no torn file, no residue.
 func TestHeartbeatSaveCrashBeforePublishLeavesOldConfigIntact(t *testing.T) {
 	isolateDesktopUserDirs(t)
-	engine := newHeartbeatEngine(nil)
-	if err := engine.saveTasks([]HeartbeatTask{
+	engine := NewEngine(nil)
+	if err := engine.SaveTasks([]HeartbeatTask{
 		{ID: "survivor", Title: "崩溃前已有", Interval: "1h", Enabled: true},
 	}); err != nil {
 		t.Fatal(err)
 	}
-	before, err := os.ReadFile(engine.configPath())
+	before, err := os.ReadFile(engine.ConfigPath())
 	if err != nil {
 		t.Fatal(err)
 	}
 
 	fileutil.CrashPoint = func(op, path string) {
-		if op == "atomic-write" && path == engine.configPath() {
+		if op == "atomic-write" && path == engine.ConfigPath() {
 			panic("simulated process crash mid-save")
 		}
 	}
@@ -55,20 +55,20 @@ func TestHeartbeatSaveCrashBeforePublishLeavesOldConfigIntact(t *testing.T) {
 	func() {
 		defer func() {
 			if r := recover(); r == nil {
-				t.Fatal("saveTasks did not crash through the injected CrashPoint")
+				t.Fatal("SaveTasks did not crash through the injected CrashPoint")
 			}
 		}()
-		_ = engine.saveTasks([]HeartbeatTask{{ID: "new", Title: "n", Interval: "5m", Enabled: true}})
+		_ = engine.SaveTasks([]HeartbeatTask{{ID: "new", Title: "n", Interval: "5m", Enabled: true}})
 	}()
 
-	after, err := os.ReadFile(engine.configPath())
+	after, err := os.ReadFile(engine.ConfigPath())
 	if err != nil {
 		t.Fatal(err)
 	}
 	if string(before) != string(after) {
 		t.Fatal("config changed after a crash before publish — a torn write leaked through")
 	}
-	var cfg heartbeatConfig
+	var cfg Config
 	if err := json.Unmarshal(after, &cfg); err != nil {
 		t.Fatalf("surviving config not parseable: %v", err)
 	}
@@ -84,21 +84,21 @@ func TestHeartbeatSaveCrashBeforePublishLeavesOldConfigIntact(t *testing.T) {
 // .atomic-*.tmp behind — a concurrent reader sees old-or-new, never half.
 func TestHeartbeatSavePublishesExactlyOneCompleteFile(t *testing.T) {
 	isolateDesktopUserDirs(t)
-	engine := newHeartbeatEngine(nil)
-	if err := engine.saveTasks([]HeartbeatTask{{ID: "first", Title: "f", Interval: "1h", Enabled: true}}); err != nil {
+	engine := NewEngine(nil)
+	if err := engine.SaveTasks([]HeartbeatTask{{ID: "first", Title: "f", Interval: "1h", Enabled: true}}); err != nil {
 		t.Fatal(err)
 	}
-	if err := engine.saveTasks([]HeartbeatTask{
+	if err := engine.SaveTasks([]HeartbeatTask{
 		{ID: "first", Title: "f", Interval: "1h", Enabled: true},
 		{ID: "second", Title: "s", Interval: "30s", Enabled: false},
 	}); err != nil {
 		t.Fatal(err)
 	}
-	raw, err := os.ReadFile(engine.configPath())
+	raw, err := os.ReadFile(engine.ConfigPath())
 	if err != nil {
 		t.Fatal(err)
 	}
-	var cfg heartbeatConfig
+	var cfg Config
 	if err := json.Unmarshal(raw, &cfg); err != nil {
 		t.Fatalf("published config not parseable: %v", err)
 	}

@@ -1,4 +1,4 @@
-package main
+package heartbeat
 
 import "testing"
 
@@ -8,16 +8,16 @@ import "testing"
 
 func TestHeartbeatIdleStreakPure(t *testing.T) {
 	// An idle run extends the streak; any productive run resets it.
-	if got := heartbeatIdleStreakNext(2, true); got != 3 {
+	if got := IdleStreakNext(2, true); got != 3 {
 		t.Fatalf("idle extends: got %d, want 3", got)
 	}
-	if got := heartbeatIdleStreakNext(2, false); got != 0 {
+	if got := IdleStreakNext(2, false); got != 0 {
 		t.Fatalf("productive run resets: got %d, want 0", got)
 	}
 }
 
 func TestEvaluateIdleStreakOffIsNoop(t *testing.T) {
-	e := &HeartbeatEngine{idleTerminate: func() bool { return false }}
+	e := &HeartbeatEngine{IdleTerminate: func() bool { return false }}
 	task := HeartbeatTask{ID: "t1", Title: "probe", Enabled: true, IdleStreak: 2}
 	out := e.evaluateIdleStreak(task, true)
 	if out.IdleStreak != 2 {
@@ -37,19 +37,19 @@ func TestEvaluateIdleStreakOffIsNoop(t *testing.T) {
 }
 
 func TestEvaluateIdleStreakOnDisablesAfterStrikes(t *testing.T) {
-	e := &HeartbeatEngine{idleTerminate: func() bool { return true }}
+	e := &HeartbeatEngine{IdleTerminate: func() bool { return true }}
 	task := HeartbeatTask{ID: "t1", Title: "burner", Enabled: true}
 
 	// Two strikes: still enabled, streak visible.
-	task.IdleStreak = heartbeatIdleStreakNext(task.IdleStreak, true)
+	task.IdleStreak = IdleStreakNext(task.IdleStreak, true)
 	task = e.evaluateIdleStreak(task, true)
 	if task.IdleStreak != 2 || !task.Enabled {
 		t.Fatalf("after 2 strikes: streak=%d enabled=%v, want 2/true", task.IdleStreak, task.Enabled)
 	}
 	// Third strike: disabled with the streak recorded.
 	task = e.evaluateIdleStreak(task, true)
-	if task.IdleStreak != heartbeatIdleTerminateStrikes {
-		t.Fatalf("streak=%d, want %d", task.IdleStreak, heartbeatIdleTerminateStrikes)
+	if task.IdleStreak != IdleTerminateStrikes {
+		t.Fatalf("streak=%d, want %d", task.IdleStreak, IdleTerminateStrikes)
 	}
 	if task.Enabled {
 		t.Fatal("third consecutive idle run must disable the task (burn guard)")
@@ -63,7 +63,7 @@ func TestEvaluateIdleStreakOnDisablesAfterStrikes(t *testing.T) {
 }
 
 func TestEvaluateIdleStreakBackfillsRunHistory(t *testing.T) {
-	e := &HeartbeatEngine{idleTerminate: func() bool { return true }}
+	e := &HeartbeatEngine{IdleTerminate: func() bool { return true }}
 	task := HeartbeatTask{ID: "t1", Enabled: true,
 		RunHistory: []HeartbeatRun{{At: 1, TopicID: "topic-x"}}}
 	task = e.evaluateIdleStreak(task, true)

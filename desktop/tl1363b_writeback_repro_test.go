@@ -25,6 +25,7 @@ package main
 import (
 	"os"
 	"path/filepath"
+	"reasonix/desktop/internal/desktop/heartbeat"
 	"strings"
 	"testing"
 )
@@ -81,9 +82,10 @@ func TestDeletedTopicHeartbeatBindingDoesNotResolveBackToTombstonedTopic(t *test
 
 	// 运行态写回方 A：心跳引擎下一次 tick 的绑定解析（ReuseSession 模式，
 	// 绑定仍是死 topic id——heartbeat-tasks.json 里的 TopicID 不会自己消失）。
-	engine := &HeartbeatEngine{app: app, pendingTopics: map[string]heartbeatPendingTopic{}}
+	engine := heartbeat.NewEngine(newHeartbeatHost(app))
+	engine.PendingTopics = map[string]heartbeat.PendingTopic{}
 	task := HeartbeatTask{ID: "hb-tl1363b", Title: "Bound", Prompt: "p", Interval: "30m", Enabled: true, ReuseSession: true, TopicID: topicID}
-	updated, resolvedTopicID, _, ok := engine.resolveHeartbeatTopic(task, "global", "", "Heartbeat: Bound")
+	updated, resolvedTopicID, _, ok := engine.ResolveHeartbeatTopic(task, "global", "", "Heartbeat: Bound")
 	if !ok {
 		t.Fatalf("a tombstoned binding must still let the run proceed (fresh topic), ok=false")
 	}
@@ -156,9 +158,10 @@ func TestOrganizationTopicOrderStaysCleanAfterRuntimeRebuild(t *testing.T) {
 	}
 
 	// 运行态链重放：心跳绑定解析 + 构建修复补登——两者都不得把引用写回。
-	engine := &HeartbeatEngine{app: app, pendingTopics: map[string]heartbeatPendingTopic{}}
+	engine := heartbeat.NewEngine(newHeartbeatHost(app))
+	engine.PendingTopics = map[string]heartbeat.PendingTopic{}
 	task := HeartbeatTask{ID: "hb-org", Title: "Bound", Prompt: "p", Interval: "30m", Enabled: true, ReuseSession: true, TopicID: topicID}
-	_, resolved, _, ok := engine.resolveHeartbeatTopic(task, "global", "", "Heartbeat: Bound")
+	_, resolved, _, ok := engine.ResolveHeartbeatTopic(task, "global", "", "Heartbeat: Bound")
 	if !ok || resolved == topicID {
 		t.Fatalf("heartbeat binding must not resolve back to %q (ok=%v resolved=%q)", topicID, ok, resolved)
 	}

@@ -1,4 +1,4 @@
-package main
+package heartbeat
 
 import (
 	"encoding/json"
@@ -16,6 +16,8 @@ import (
 // 关源（没有 config.toml 镜像键，没有 UserDefaults）。缺文件或缺字段 = 内
 // 置同值默认（true，与 task 500 的内置默认一致）；文件损坏 = 回退默认并
 // 在状态里带 err 说明，绝不影响调度（引擎读自己的那份，这里只是 UI 面）。
+// tl2009 批次B：原 heartbeat_rotation_app.go 的绑定方法体下沉为包函数，
+// main 侧留 HeartbeatRotationStatus/SetHeartbeatRotationEnabled 两个绑定壳。
 
 // HeartbeatRotationStatusView is the lab card's read model: the effective
 // switch, the bridged file path (so the card can name the source of truth)
@@ -31,7 +33,7 @@ type HeartbeatRotationStatusView struct {
 // as the task-500 built-in default (true); a corrupt file also reads as the
 // default but reports why.
 func readHeartbeatRotationEnabled() (bool, string) {
-	path := heartbeatRotationConfigPath()
+	path := RotationConfigPath()
 	data, err := os.ReadFile(path)
 	if err != nil {
 		if os.IsNotExist(err) {
@@ -50,20 +52,22 @@ func readHeartbeatRotationEnabled() (bool, string) {
 	return enabled, ""
 }
 
-// HeartbeatRotationStatus is the settings-card read binding.
-func (a *App) HeartbeatRotationStatus() HeartbeatRotationStatusView {
+// RotationStatus is the settings-card read binding (main 侧壳:
+// App.HeartbeatRotationStatus，签名与迁移前逐字一致)。
+func RotationStatus() HeartbeatRotationStatusView {
 	enabled, readErr := readHeartbeatRotationEnabled()
-	return HeartbeatRotationStatusView{Enabled: enabled, Path: heartbeatRotationConfigPath(), Err: readErr}
+	return HeartbeatRotationStatusView{Enabled: enabled, Path: RotationConfigPath(), Err: readErr}
 }
 
-// SetHeartbeatRotationEnabled flips the enabled field in heartbeat-rotation.json
+// SetRotationEnabled flips the enabled field in heartbeat-rotation.json
 // in place — a read-modify-write that preserves every other field (thresholds,
 // manualTaskIds, schemaVersion). A missing file is created with the task-500
-// default shape. Takes effect on the engine's next scheduling tick that reads
-// the file; the lab card notes this in its hint.
-func (a *App) SetHeartbeatRotationEnabled(enabled bool) error {
-	path := heartbeatRotationConfigPath()
-	doc := map[string]any{"schemaVersion": heartbeatRotationSchemaVersion}
+// default shape. Takes effect on the engine's next scheduling Tick that reads
+// the file; the lab card notes this in its hint. (main 侧壳:
+// App.SetHeartbeatRotationEnabled。)
+func SetRotationEnabled(enabled bool) error {
+	path := RotationConfigPath()
+	doc := map[string]any{"schemaVersion": RotationSchemaVersion}
 	if data, err := os.ReadFile(path); err == nil {
 		var existing map[string]any
 		if err := json.Unmarshal(fileencoding.DecodeToUTF8(data), &existing); err == nil && existing != nil {

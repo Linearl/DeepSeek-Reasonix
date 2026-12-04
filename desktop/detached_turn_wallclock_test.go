@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"reasonix/desktop/internal/desktop/heartbeat"
 	"testing"
 	"time"
 
@@ -70,18 +71,15 @@ func TestDetachedHeartbeatTurnCancelledAtWallClock(t *testing.T) {
 	app.ctx = context.Background()
 	app.readyHook = func() {}
 	app.runtimeEvents.emit = func(context.Context, string, ...any) {}
-	engine := &HeartbeatEngine{
-		app:           app,
-		pendingTopics: map[string]heartbeatPendingTopic{},
-	}
-	engine.heartbeatBackground = func() bool { return true }
+	engine := heartbeat.NewEngine(newHeartbeatHost(app))
+	engine.HeartbeatBackground = func() bool { return true }
 	seed := HeartbeatTask{
 		ID:           "wall-clock",
 		Title:        "Wall clock",
 		Prompt:       "runaway turn",
 		ApprovalMode: "auto",
 	}
-	if err := engine.saveTasks([]HeartbeatTask{seed}); err != nil {
+	if err := engine.SaveTasks([]HeartbeatTask{seed}); err != nil {
 		t.Fatal(err)
 	}
 	engine.ReloadConfig()
@@ -89,7 +87,7 @@ func TestDetachedHeartbeatTurnCancelledAtWallClock(t *testing.T) {
 	ctrl := &wallClockCtrlStub{}
 	publishControllerAfterDelay(t, app, ctrl, 50*time.Millisecond)
 
-	got := engine.executeTask(seed)
+	got := engine.ExecuteTask(seed)
 	if len(ctrl.submitted) != 1 {
 		t.Fatalf("the background run must submit once (submitted %v)", ctrl.submitted)
 	}

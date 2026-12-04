@@ -16,6 +16,7 @@ import (
 	"context"
 	"encoding/json"
 	"os"
+	"reasonix/desktop/internal/desktop/heartbeat"
 	"testing"
 	"time"
 
@@ -25,18 +26,15 @@ import (
 // newMaxRunsEngine builds an isolated App + engine with one legacy-mode task
 // (neither fresh-conversation nor resume) so a run reuses the same topic tab
 // across attempts — the simplest shape for counting triggers.
-func newMaxRunsEngine(t *testing.T, seed HeartbeatTask) (*App, *HeartbeatEngine, *heartbeatExecuteTaskCtrlStub) {
+func newMaxRunsEngine(t *testing.T, seed HeartbeatTask) (*App, *heartbeat.HeartbeatEngine, *heartbeatExecuteTaskCtrlStub) {
 	t.Helper()
 	isolateDesktopUserDirs(t)
 	app := NewApp()
 	app.ctx = context.Background()
 	app.readyHook = func() {}
 	app.runtimeEvents.emit = func(context.Context, string, ...any) {}
-	engine := &HeartbeatEngine{
-		app:           app,
-		pendingTopics: map[string]heartbeatPendingTopic{},
-	}
-	if err := engine.saveTasks([]HeartbeatTask{seed}); err != nil {
+	engine := heartbeat.NewEngine(newHeartbeatHost(app))
+	if err := engine.SaveTasks([]HeartbeatTask{seed}); err != nil {
 		t.Fatalf("seed tasks: %v", err)
 	}
 	engine.ReloadConfig()
@@ -96,13 +94,13 @@ func setMaxRunsTabReadOnly(app *App, readOnly bool) {
 	}
 }
 
-func readMaxRunsConfig(t *testing.T, engine *HeartbeatEngine) heartbeatConfig {
+func readMaxRunsConfig(t *testing.T, engine *heartbeat.HeartbeatEngine) heartbeat.Config {
 	t.Helper()
-	data, err := os.ReadFile(engine.configPath())
+	data, err := os.ReadFile(engine.ConfigPath())
 	if err != nil {
 		t.Fatalf("read heartbeat config: %v", err)
 	}
-	var cfg heartbeatConfig
+	var cfg heartbeat.Config
 	if err := json.Unmarshal(data, &cfg); err != nil {
 		t.Fatalf("decode heartbeat config: %v", err)
 	}
@@ -115,7 +113,7 @@ func readMaxRunsConfig(t *testing.T, engine *HeartbeatEngine) heartbeatConfig {
 // submit's Running flag does not read as a busy controller) and the tab sink's
 // in-flight turn is closed (TurnDone), otherwise the next admission is
 // rejected as an overlapping turn.
-func runMaxRunsAttempt(app *App, engine *HeartbeatEngine, ctrl *heartbeatExecuteTaskCtrlStub, task HeartbeatTask) HeartbeatTask {
+func runMaxRunsAttempt(app *App, engine *heartbeat.HeartbeatEngine, ctrl *heartbeatExecuteTaskCtrlStub, task HeartbeatTask) HeartbeatTask {
 	ctrl.status = control.RuntimeStatus{}
 	app.mu.Lock()
 	for _, tab := range app.tabs {
@@ -124,7 +122,7 @@ func runMaxRunsAttempt(app *App, engine *HeartbeatEngine, ctrl *heartbeatExecute
 		}
 	}
 	app.mu.Unlock()
-	return engine.executeTask(task)
+	return engine.ExecuteTask(task)
 }
 
 func TestHeartbeatMaxRunsSingleRunDisablesAfterFirstTrigger(t *testing.T) {
@@ -165,7 +163,7 @@ func TestHeartbeatMaxRunsSingleRunDisablesAfterFirstTrigger(t *testing.T) {
 	// manual trigger is refused by the budget check instead of spending a
 	// phantom unit.
 	submitted := len(ctrl.submitted)
-	engine.tick()
+	engine.Tick()
 	if len(ctrl.submitted) != submitted {
 		t.Fatalf("tick ran an exhausted task: submitted %d → %d", submitted, len(ctrl.submitted))
 	}
@@ -230,7 +228,7 @@ func TestHeartbeatMaxRunsChargesFailedAttemptAndStopsAtBudget(t *testing.T) {
 
 	// Fourth trigger: never.
 	submitted := len(ctrl.submitted)
-	engine.tick()
+	engine.Tick()
 	engine.TriggerNow("budget")
 	if len(ctrl.submitted) != submitted {
 		t.Fatalf("the 4th trigger must not run: submitted %d → %d", submitted, len(ctrl.submitted))
@@ -313,23 +311,23 @@ func TestHeartbeatMaxRunsReenableResetsBudget(t *testing.T) {
 }
 
 func TestSpendRunBudgetChargesOnlyWhenCapped(t *testing.T) {
-	engine := &HeartbeatEngine{}
-	unlimited := engine.spendRunBudget(HeartbeatTask{ID: "u", Enabled: true})
+	engine := &heartbeat.HeartbeatEngine{}
+	unlimited := engine.SpendRunBudget(HeartbeatTask{ID: "u", Enabled: true})
 	if unlimited.RunsUsed != 0 || !unlimited.Enabled {
 		t.Fatalf("no maxRuns must be a no-op: %+v", unlimited)
 	}
-	charged := engine.spendRunBudget(HeartbeatTask{ID: "c", Enabled: true, MaxRuns: 2})
+	charged := engine.SpendRunBudget(HeartbeatTask{ID: "c", Enabled: true, MaxRuns: 2})
 	if charged.RunsUsed != 1 || !charged.Enabled {
 		t.Fatalf("first charge: %+v, want runsUsed=1 and still enabled", charged)
 	}
-	final := engine.spendRunBudget(HeartbeatTask{ID: "c", Enabled: true, MaxRuns: 2, RunsUsed: 1})
+	final := engine.SpendRunBudget(HeartbeatTask{ID: "c", Enabled: true, MaxRuns: 2, RunsUsed: 1})
 	if final.RunsUsed != 2 || final.Enabled {
 		t.Fatalf("last charge: %+v, want runsUsed=2 and disabled", final)
 	}
-	if !heartbeatBudgetExhausted(final) {
+	if !heartbeat.BudgetExhausted(final) {
 		t.Fatal("a task that hit its budget must report exhausted")
 	}
-	if heartbeatBudgetExhausted(HeartbeatTask{MaxRuns: 0, RunsUsed: 9}) {
+	if heartbeat.BudgetExhausted(HeartbeatTask{MaxRuns: 0, RunsUsed: 9}) {
 		t.Fatal("an unlimited budget can never be exhausted")
 	}
 }
@@ -339,9 +337,9 @@ func TestMergeHeartbeatRunUpdatesCarriesTerminalDisable(t *testing.T) {
 	// one run spent. The runtime just spent the budget and disabled it. Merging
 	// only timestamps (the pre-327 behavior) would resurrect it on the next tick.
 	tasks := []HeartbeatTask{{ID: "a", Enabled: true, MaxRuns: 3, RunsUsed: 1}}
-	mergeHeartbeatRunUpdates(tasks, map[string]HeartbeatTask{
+	heartbeat.MergeRunUpdates(tasks, map[string]HeartbeatTask{
 		"a": {ID: "a", Enabled: false, MaxRuns: 3, RunsUsed: 3},
-	})
+	}, nil)
 	if tasks[0].Enabled {
 		t.Fatal("terminal disable from the runtime must survive the merge")
 	}
@@ -352,9 +350,9 @@ func TestMergeHeartbeatRunUpdatesCarriesTerminalDisable(t *testing.T) {
 	// A budget the user raised concurrently wins: the update is below it, so
 	// the task stays enabled.
 	raised := []HeartbeatTask{{ID: "a", Enabled: true, MaxRuns: 5, RunsUsed: 1}}
-	mergeHeartbeatRunUpdates(raised, map[string]HeartbeatTask{
+	heartbeat.MergeRunUpdates(raised, map[string]HeartbeatTask{
 		"a": {ID: "a", Enabled: false, MaxRuns: 3, RunsUsed: 3},
-	})
+	}, nil)
 	if !raised[0].Enabled {
 		t.Fatal("a concurrently raised budget must keep the task running")
 	}
@@ -364,7 +362,7 @@ func TestMergeHeartbeatDiskRunHistoryProtectsRunsUsed(t *testing.T) {
 	// A stale panel snapshot (counter 1) must not roll back the disk counter (3).
 	submitted := []HeartbeatTask{{ID: "a", Enabled: true, MaxRuns: 3, RunsUsed: 1}}
 	disk := []HeartbeatTask{{ID: "a", Enabled: true, MaxRuns: 3, RunsUsed: 3}}
-	out := mergeHeartbeatDiskRunHistory(submitted, disk)
+	out := heartbeat.MergeDiskRunHistory(submitted, disk)
 	if out[0].RunsUsed != 3 {
 		t.Fatalf("runsUsed after stale-save merge = %d, want 3", out[0].RunsUsed)
 	}
@@ -374,7 +372,7 @@ func TestHeartbeatConfigSchemaVersionBumpedForMaxRuns(t *testing.T) {
 	// Task 327's forward protection: a v3 binary doing a full-table save would
 	// drop maxRuns and turn a bounded task into an unbounded one, so the schema
 	// must have moved past 3.
-	if heartbeatSchemaVersion < 4 {
-		t.Fatalf("heartbeatSchemaVersion = %d, want >= 4 now that maxRuns exists", heartbeatSchemaVersion)
+	if heartbeat.SchemaVersion < 4 {
+		t.Fatalf("heartbeat.SchemaVersion = %d, want >= 4 now that maxRuns exists", heartbeat.SchemaVersion)
 	}
 }

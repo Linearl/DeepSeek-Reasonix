@@ -1,10 +1,11 @@
-package main
+package heartbeat
 
 import (
 	"encoding/json"
 	"fmt"
 	"log"
 	"path/filepath"
+	fileencoding "reasonix/internal/fileutil/encoding"
 
 	"reasonix/internal/config"
 	"reasonix/internal/fileutil"
@@ -36,8 +37,8 @@ func (e *HeartbeatEngine) runHistoryPath() string {
 
 // The previous generation keeps the old config readable if the process exits
 // after publishing a new sidecar but before publishing the matching config.
-func (e *HeartbeatEngine) readRunHistorySidecar(cfg heartbeatConfig) (map[string][]HeartbeatRun, error) {
-	b, err := readFileUTF8(e.runHistoryPath())
+func (e *HeartbeatEngine) readRunHistorySidecar(cfg Config) (map[string][]HeartbeatRun, error) {
+	b, err := fileencoding.ReadFileUTF8(e.runHistoryPath())
 	if err != nil {
 		return nil, nil
 	}

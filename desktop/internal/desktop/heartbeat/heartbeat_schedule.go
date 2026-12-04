@@ -1,4 +1,4 @@
-package main
+package heartbeat
 
 import (
 	"strconv"
@@ -6,10 +6,10 @@ import (
 	"time"
 )
 
-// parseInterval converts a string like "5m", "1h", "30s" to time.Duration.
+// ParseInterval converts a string like "5m", "1h", "30s" to time.Duration.
 // Suffix after '|' is stripped (e.g. "24h|daily@09:00" -> "24h").
 // Empty or invalid strings return 0, nil (task will be skipped).
-func parseInterval(s string) (time.Duration, error) {
+func ParseInterval(s string) (time.Duration, error) {
 	if idx := strings.Index(s, "|"); idx >= 0 {
 		s = s[:idx]
 	}
@@ -26,16 +26,16 @@ func parseInterval(s string) (time.Duration, error) {
 	}
 }
 
-// isCronExpr returns true when s looks like a valid 5-field cron expression
+// IsCronExpr returns true when s looks like a valid 5-field cron expression
 // (e.g. "0 * * * *", "*/15 * * * *", "0 9 * * 1-5"). Rejects expressions with
 // out-of-range values (e.g. "99 * * * *") that would never match.
-func isCronExpr(s string) bool {
+func IsCronExpr(s string) bool {
 	fields := strings.Fields(s)
 	if len(fields) != 5 {
 		return false
 	}
 	// min, hour, dom, month, dow — dom/month are 1-based (0 can never match
-	// time.Day()/time.Month()), dow is 0-7 (7 = Sunday alias, matched in cronDue).
+	// time.Day()/time.Month()), dow is 0-7 (7 = Sunday alias, matched in CronDue).
 	limits := []int{59, 23, 31, 12, 7}
 	mins := []int{0, 0, 1, 1, 0}
 	for i, f := range fields {
@@ -138,9 +138,9 @@ func cronMatchSingle(pattern string, value, minValue, maxValue int) bool {
 	return v == value
 }
 
-// cronDue checks whether a 5-field cron expression should fire at the given time.
-func cronDue(expr string, t time.Time) bool {
-	if !isCronExpr(expr) {
+// CronDue checks whether a 5-field cron expression should fire at the given time.
+func CronDue(expr string, t time.Time) bool {
+	if !IsCronExpr(expr) {
 		return false
 	}
 	fields := strings.Fields(expr)
@@ -171,10 +171,10 @@ func cronDue(expr string, t time.Time) bool {
 		cronMatchField(fields[3], int(t.Month()), 1, 12)
 }
 
-func heartbeatTaskDueAt(t HeartbeatTask, now time.Time) bool {
+func TaskDueAt(t HeartbeatTask, now time.Time) bool {
 	// Try cron expression first
-	if isCronExpr(t.Interval) {
-		if cronDue(t.Interval, now) {
+	if IsCronExpr(t.Interval) {
+		if CronDue(t.Interval, now) {
 			if t.LastRunAt == 0 || time.UnixMilli(t.LastRunAt).Before(now.Truncate(time.Minute)) {
 				return true
 			}
@@ -182,7 +182,7 @@ func heartbeatTaskDueAt(t HeartbeatTask, now time.Time) bool {
 		return false
 	}
 
-	if scheduled, ok := previousHeartbeatScheduleAt(t, now); ok {
+	if scheduled, ok := PreviousScheduleAt(t, now); ok {
 		if t.CreatedAt != 0 && scheduled.Before(time.UnixMilli(t.CreatedAt)) {
 			return false
 		}
@@ -192,7 +192,7 @@ func heartbeatTaskDueAt(t HeartbeatTask, now time.Time) bool {
 		return !scheduled.After(now)
 	}
 
-	d, err := parseInterval(t.Interval)
+	d, err := ParseInterval(t.Interval)
 	if err != nil || d <= 0 {
 		return false
 	}
@@ -203,7 +203,7 @@ func heartbeatTaskDueAt(t HeartbeatTask, now time.Time) bool {
 	hasTimeWindow := t.TimeWindowStart != "" || t.TimeWindowEnd != ""
 	if baseMillis == 0 {
 		if hasTimeWindow {
-			return heartbeatWithinTimeWindow(t, now)
+			return WithinTimeWindow(t, now)
 		}
 		return true
 	}
@@ -213,20 +213,20 @@ func heartbeatTaskDueAt(t HeartbeatTask, now time.Time) bool {
 
 	// For interval-based tasks with a time window, check if current time
 	// falls within the configured window. If outside, defer until the next
-	// tick that falls within the window.
+	// Tick that falls within the window.
 	if hasTimeWindow {
-		return heartbeatWithinTimeWindow(t, now)
+		return WithinTimeWindow(t, now)
 	}
 
 	return true
 }
 
-// heartbeatWithinTimeWindow returns true when now falls within the task's
+// WithinTimeWindow returns true when now falls within the task's
 // configured time window. If the window is empty it returns true.
 // Format: "HH:MM" in 24-hour clock; start inclusive, end exclusive.
-func heartbeatWithinTimeWindow(t HeartbeatTask, now time.Time) bool {
-	startH, startM, startOK := parseHeartbeatClock(t.TimeWindowStart)
-	endH, endM, endOK := parseHeartbeatClock(t.TimeWindowEnd)
+func WithinTimeWindow(t HeartbeatTask, now time.Time) bool {
+	startH, startM, startOK := ParseClock(t.TimeWindowStart)
+	endH, endM, endOK := ParseClock(t.TimeWindowEnd)
 
 	if !startOK && !endOK {
 		return true // no window configured
@@ -265,7 +265,7 @@ type heartbeatSchedule struct {
 	hasRules bool
 }
 
-func parseHeartbeatSchedule(interval string) (heartbeatSchedule, bool) {
+func ParseSchedule(interval string) (heartbeatSchedule, bool) {
 	_, after, ok0 := strings.Cut(interval, "|")
 	if !ok0 {
 		return heartbeatSchedule{}, false
@@ -279,7 +279,7 @@ func parseHeartbeatSchedule(interval string) (heartbeatSchedule, bool) {
 		raw = parts[0]
 		at = parts[1]
 	}
-	hour, minute, ok := parseHeartbeatClock(at)
+	hour, minute, ok := ParseClock(at)
 	if !ok {
 		return heartbeatSchedule{}, false
 	}
@@ -322,8 +322,8 @@ func parseHeartbeatSchedule(interval string) (heartbeatSchedule, bool) {
 	}
 }
 
-func previousHeartbeatScheduleAt(t HeartbeatTask, now time.Time) (time.Time, bool) {
-	s, ok := parseHeartbeatSchedule(t.Interval)
+func PreviousScheduleAt(t HeartbeatTask, now time.Time) (time.Time, bool) {
+	s, ok := ParseSchedule(t.Interval)
 	if !ok || !s.hasRules {
 		return time.Time{}, false
 	}
@@ -337,7 +337,7 @@ func previousHeartbeatScheduleAt(t HeartbeatTask, now time.Time) (time.Time, boo
 	case "weekly":
 		return previousHeartbeatWeeklyAt(s, now, 7, time.Time{})
 	case "biweekly":
-		anchor := heartbeatScheduleAnchor(t, now)
+		anchor := ScheduleAnchor(t, now)
 		return previousHeartbeatWeeklyAt(s, now, 14, anchor)
 	case "monthly":
 		return previousHeartbeatMonthlyAt(s, now), true
@@ -360,7 +360,7 @@ func previousHeartbeatWeeklyAt(s heartbeatSchedule, now time.Time, windowDays in
 			if candidate.After(now) {
 				continue
 			}
-			if !anchor.IsZero() && weeksBetween(weekStart(anchor), weekStart(candidate))%2 != 0 {
+			if !anchor.IsZero() && WeeksBetween(WeekStart(anchor), WeekStart(candidate))%2 != 0 {
 				continue
 			}
 			if best.IsZero() || candidate.After(best) {
@@ -389,7 +389,7 @@ func previousHeartbeatYearlyAt(s heartbeatSchedule, now time.Time) time.Time {
 	return candidate
 }
 
-func heartbeatScheduleAnchor(t HeartbeatTask, now time.Time) time.Time {
+func ScheduleAnchor(t HeartbeatTask, now time.Time) time.Time {
 	if t.CreatedAt != 0 {
 		return time.UnixMilli(t.CreatedAt)
 	}
@@ -399,7 +399,7 @@ func heartbeatScheduleAnchor(t HeartbeatTask, now time.Time) time.Time {
 	return now
 }
 
-func parseHeartbeatClock(s string) (int, int, bool) {
+func ParseClock(s string) (int, int, bool) {
 	parts := strings.SplitN(strings.TrimSpace(s), ":", 2)
 	if len(parts) != 2 {
 		return 0, 0, false
@@ -473,13 +473,13 @@ func daysInMonth(year int, month time.Month, loc *time.Location) int {
 	return time.Date(year, month+1, 0, 0, 0, 0, 0, loc).Day()
 }
 
-func weekStart(t time.Time) time.Time {
+func WeekStart(t time.Time) time.Time {
 	dayOffset := (int(t.Weekday()) + 6) % 7
 	base := dateAt(t.Year(), t.Month(), t.Day(), 0, 0, t.Location())
 	return base.AddDate(0, 0, -dayOffset)
 }
 
-func weeksBetween(a, b time.Time) int {
+func WeeksBetween(a, b time.Time) int {
 	// Compare civil dates in UTC rather than elapsed local hours. Local Monday
 	// midnights spanning DST can be 167 or 169 hours apart despite being exactly
 	// one calendar week apart.

@@ -1,4 +1,4 @@
-package main
+package heartbeat
 
 import (
 	"errors"
@@ -16,23 +16,23 @@ import (
 // the single source of truth for the field contract — nothing here re-parses
 // a config file or duplicates an interval grammar.
 
-// newHeartbeatManagerAdapter is called once during App startup, after the
+// NewManagerAdapter is called once during App startup, after the
 // engine exists.
-func newHeartbeatManagerAdapter(e *HeartbeatEngine) builtin.HeartbeatManager {
-	return heartbeatManagerAdapter{engine: e}
+func NewManagerAdapter(e *HeartbeatEngine) builtin.HeartbeatManager {
+	return managerAdapter{engine: e}
 }
 
-type heartbeatManagerAdapter struct {
+type managerAdapter struct {
 	engine *HeartbeatEngine
 }
 
-func (a heartbeatManagerAdapter) ListTasks() (builtin.HeartbeatListView, error) {
+func (a managerAdapter) ListTasks() (builtin.HeartbeatListView, error) {
 	e := a.engine
-	e.mu.Lock()
-	defer e.mu.Unlock()
+	e.Mu.Lock()
+	defer e.Mu.Unlock()
 	// Read straight from disk so the agent sees external edits immediately,
 	// exactly like the panel does on reload.
-	snapshot, err := e.readConfigSnapshot()
+	snapshot, err := e.ReadConfigSnapshot()
 	if err != nil {
 		return builtin.HeartbeatListView{}, err
 	}
@@ -40,20 +40,20 @@ func (a heartbeatManagerAdapter) ListTasks() (builtin.HeartbeatListView, error) 
 	// same way the panel reload does (banner payload + throttled WARN). The
 	// view below then shows the repaired rows (e.g. NextRunHint "disabled"
 	// instead of "invalid-interval" on an enabled-but-broken task).
-	e.noteSanitizedConfigLocked(snapshot)
-	e.recordConfigSnapshotLocked(snapshot)
-	e.tasks = snapshot.cfg.Tasks
-	e.prunePendingTopicsLocked(e.tasks)
-	view := builtin.HeartbeatListView{Revision: snapshot.cfg.Revision, ETag: snapshot.view().ETag, Tasks: make([]builtin.HeartbeatTaskView, 0, len(snapshot.cfg.Tasks))}
+	e.NoteSanitizedConfigLocked(snapshot)
+	e.RecordConfigSnapshotLocked(snapshot)
+	e.Tasks = snapshot.Cfg.Tasks
+	e.prunePendingTopicsLocked(e.Tasks)
+	view := builtin.HeartbeatListView{Revision: snapshot.Cfg.Revision, ETag: snapshot.view().ETag, Tasks: make([]builtin.HeartbeatTaskView, 0, len(snapshot.Cfg.Tasks))}
 	now := time.Now()
-	for _, t := range snapshot.cfg.Tasks {
+	for _, t := range snapshot.Cfg.Tasks {
 		view.Tasks = append(view.Tasks, heartbeatTaskToView(t, now))
 	}
 	return view, nil
 }
 
 func heartbeatTaskToView(t HeartbeatTask, now time.Time) builtin.HeartbeatTaskView {
-	next, hint := nextHeartbeatRunAt(t, now)
+	next, hint := NextRunAt(t, now)
 	return builtin.HeartbeatTaskView{
 		ID:                     t.ID,
 		Title:                  t.Title,
@@ -80,46 +80,46 @@ func heartbeatTaskToView(t HeartbeatTask, now time.Time) builtin.HeartbeatTaskVi
 		// only (k of the panel's k/N badge).
 		MaxRuns:     t.MaxRuns,
 		RunsUsed:    t.RunsUsed,
-		NextRunAt:   unixMilliOrZero(next),
+		NextRunAt:   UnixMilliOrZero(next),
 		NextRunHint: hint,
 	}
 }
 
-func (a heartbeatManagerAdapter) UpsertTask(req builtin.HeartbeatUpsertRequest) (builtin.HeartbeatUpsertResult, error) {
+func (a managerAdapter) UpsertTask(req builtin.HeartbeatUpsertRequest) (builtin.HeartbeatUpsertResult, error) {
 	e := a.engine
-	e.mu.Lock()
-	defer e.mu.Unlock()
-	expected, err := e.readConfigSnapshot()
+	e.Mu.Lock()
+	defer e.Mu.Unlock()
+	expected, err := e.ReadConfigSnapshot()
 	if err != nil {
 		return builtin.HeartbeatUpsertResult{}, err
 	}
-	if expected.cfg.Revision != req.ExpectedRevision {
-		return builtin.HeartbeatUpsertResult{}, heartbeatRevisionConflict(expected.cfg.Revision)
+	if expected.Cfg.Revision != req.ExpectedRevision {
+		return builtin.HeartbeatUpsertResult{}, RevisionConflict(expected.Cfg.Revision)
 	}
-	tasks := append([]HeartbeatTask(nil), expected.cfg.Tasks...)
+	tasks := append([]HeartbeatTask(nil), expected.Cfg.Tasks...)
 	patch := req.Patch
 	now := time.Now()
 	var edited HeartbeatTask
 	created := false
 	if strings.TrimSpace(patch.ID) == "" {
-		if msg := heartbeatMissingRequired(patch, "title", "prompt", "interval"); msg != "" {
+		if msg := MissingRequired(patch, "title", "prompt", "interval"); msg != "" {
 			return builtin.HeartbeatUpsertResult{}, errors.New(msg)
 		}
 		created = true
 		edited = HeartbeatTask{
-			ID:        generateHeartbeatTaskID(),
+			ID:        GenerateTaskID(),
 			Title:     patch.Title,
 			Prompt:    patch.Prompt,
 			Interval:  patch.Interval,
 			Enabled:   true,
 			CreatedAt: now.UnixMilli(),
 		}
-		if err := applyHeartbeatPatch(&edited, patch); err != nil {
+		if err := ApplyPatch(&edited, patch); err != nil {
 			return builtin.HeartbeatUpsertResult{}, err
 		}
 		// tl 1059: an explicit conversation binding on CREATE. The binding is
-		// validated here (not in applyHeartbeatPatch) so the create-vs-update
-		// distinction stays visible in one place: resolveHeartbeatTopic uses a
+		// validated here (not in ApplyPatch) so the create-vs-update
+		// distinction stays visible in one place: ResolveHeartbeatTopic uses a
 		// pre-bound TopicID on the very first run in both resume and legacy
 		// modes ("explicit binding beats first-run binding"), while
 		// newConversationEachRun contradicts a fixed binding by definition.
@@ -136,7 +136,7 @@ func (a heartbeatManagerAdapter) UpsertTask(req builtin.HeartbeatUpsertRequest) 
 	} else {
 		// tl 1059: the agent update path refuses topicId edits outright. Since
 		// tl1851 the PANEL can re-bind (the revision gate + the run-write-back
-		// guard in mergeHeartbeatRunUpdates make that safe), but the agent
+		// guard in MergeRunUpdates make that safe), but the agent
 		// surface has no picker and no fresh-directory view, so it still hands
 		// the user the panel path instead of a blind swap.
 		if set := patch.Provided; set != nil && set["topicId"] {
@@ -153,79 +153,79 @@ func (a heartbeatManagerAdapter) UpsertTask(req builtin.HeartbeatUpsertRequest) 
 			return builtin.HeartbeatUpsertResult{}, fmt.Errorf("task id %q does not exist — call heartbeat_task_list for current ids; refusing to create a task with a hand-picked id (omit id to create)", patch.ID)
 		}
 		edited = tasks[idx]
-		if err := applyHeartbeatPatch(&edited, patch); err != nil {
+		if err := ApplyPatch(&edited, patch); err != nil {
 			return builtin.HeartbeatUpsertResult{}, err
 		}
 		tasks[idx] = edited
 	}
-	if err := validateHeartbeatTaskEdit(edited); err != nil {
+	if err := ValidateTaskEdit(edited); err != nil {
 		return builtin.HeartbeatUpsertResult{}, err
 	}
 	// A task that stopped being goal-driven must not leave its goal running
 	// (same invariant as ReplaceTasks, #31).
 	var clearedGoal string
-	if prev := heartbeatTaskByID(expected.cfg.Tasks, edited.ID); prev != nil && prev.GoalMode && !edited.GoalMode {
+	if prev := TaskByID(expected.Cfg.Tasks, edited.ID); prev != nil && prev.GoalMode && !edited.GoalMode {
 		clearedGoal = prev.TopicID
 	}
 	if err := e.writeTasks(tasks, expected, true, "agent-upsert"); err != nil {
 		if errors.Is(err, ErrHeartbeatConfigConflict) {
-			return builtin.HeartbeatUpsertResult{}, heartbeatRevisionConflict(expected.cfg.Revision)
+			return builtin.HeartbeatUpsertResult{}, RevisionConflict(expected.Cfg.Revision)
 		}
 		return builtin.HeartbeatUpsertResult{}, err
 	}
-	latest, err := e.readConfigSnapshot()
+	latest, err := e.ReadConfigSnapshot()
 	if err != nil {
 		return builtin.HeartbeatUpsertResult{}, err
 	}
-	e.recordConfigSnapshotLocked(latest)
-	e.tasks = latest.cfg.Tasks
-	e.prunePendingTopicsLocked(e.tasks)
-	if clearedGoal != "" && e.app != nil {
-		e.app.ClearGoalForHeartbeatTopic(clearedGoal)
+	e.RecordConfigSnapshotLocked(latest)
+	e.Tasks = latest.Cfg.Tasks
+	e.prunePendingTopicsLocked(e.Tasks)
+	if clearedGoal != "" && e.host != nil {
+		e.host.ClearGoalForTopic(clearedGoal)
 	}
-	next, hint := nextHeartbeatRunAt(edited, now)
-	kind, parsed, _ := classifyHeartbeatInterval(edited.Interval) // already validated above
+	next, hint := NextRunAt(edited, now)
+	kind, parsed, _ := ClassifyInterval(edited.Interval) // already validated above
 	return builtin.HeartbeatUpsertResult{
 		TaskID:         edited.ID,
 		Created:        created,
-		Revision:       latest.cfg.Revision,
+		Revision:       latest.Cfg.Revision,
 		ParsedInterval: parsed,
 		IntervalKind:   kind,
-		NextRunAt:      unixMilliOrZero(next),
+		NextRunAt:      UnixMilliOrZero(next),
 		NextRunHint:    hint,
 	}, nil
 }
 
-func (a heartbeatManagerAdapter) SetEnabled(req builtin.HeartbeatSetEnabledRequest) (builtin.HeartbeatSetEnabledResult, error) {
-	a.engine.mu.Lock()
+func (a managerAdapter) SetEnabled(req builtin.HeartbeatSetEnabledRequest) (builtin.HeartbeatSetEnabledResult, error) {
+	a.engine.Mu.Lock()
 	result, taskTitle, err := a.engine.setEnabledLocked(req)
-	a.engine.mu.Unlock()
+	a.engine.Mu.Unlock()
 	if err != nil {
 		return result, err
 	}
 	// tl1305 ④: a DISABLE answers "how much history am I leaving behind" —
-	// counted OUTSIDE e.mu because it walks session directories on disk (the
+	// counted OUTSIDE e.Mu because it walks session directories on disk (the
 	// scan is a magnitude hint; a run landing mid-count simply means the number
 	// is the pre-run snapshot). Enabling carries no count. app is nil on
 	// hand-seeded test engines — the count is a hint, never worth a panic.
-	if !req.Enabled && a.engine.app != nil {
-		result.HistoricSessions = a.engine.app.countHeartbeatHistorySessions(taskTitle)
+	if !req.Enabled && a.engine.host != nil {
+		result.HistoricSessions = a.engine.host.CountHistorySessions(taskTitle)
 	}
 	return result, nil
 }
 
 // setEnabledLocked is SetEnabled's critical section: CAS-check, flip, persist,
-// re-read — everything that must hold e.mu. The task title travels back out so
+// re-read — everything that must hold e.Mu. The task title travels back out so
 // the caller can run the on-disk history scan after releasing the lock.
 func (e *HeartbeatEngine) setEnabledLocked(req builtin.HeartbeatSetEnabledRequest) (builtin.HeartbeatSetEnabledResult, string, error) {
-	expected, err := e.readConfigSnapshot()
+	expected, err := e.ReadConfigSnapshot()
 	if err != nil {
 		return builtin.HeartbeatSetEnabledResult{}, "", err
 	}
-	if expected.cfg.Revision != req.ExpectedRevision {
-		return builtin.HeartbeatSetEnabledResult{}, "", heartbeatRevisionConflict(expected.cfg.Revision)
+	if expected.Cfg.Revision != req.ExpectedRevision {
+		return builtin.HeartbeatSetEnabledResult{}, "", RevisionConflict(expected.Cfg.Revision)
 	}
-	tasks := append([]HeartbeatTask(nil), expected.cfg.Tasks...)
+	tasks := append([]HeartbeatTask(nil), expected.Cfg.Tasks...)
 	idx := -1
 	for i := range tasks {
 		if tasks[i].ID == req.ID {
@@ -239,28 +239,28 @@ func (e *HeartbeatEngine) setEnabledLocked(req builtin.HeartbeatSetEnabledReques
 	tasks[idx].Enabled = req.Enabled
 	if err := e.writeTasks(tasks, expected, true, "agent-set-enabled"); err != nil {
 		if errors.Is(err, ErrHeartbeatConfigConflict) {
-			return builtin.HeartbeatSetEnabledResult{}, "", heartbeatRevisionConflict(expected.cfg.Revision)
+			return builtin.HeartbeatSetEnabledResult{}, "", RevisionConflict(expected.Cfg.Revision)
 		}
 		return builtin.HeartbeatSetEnabledResult{}, "", err
 	}
-	latest, err := e.readConfigSnapshot()
+	latest, err := e.ReadConfigSnapshot()
 	if err != nil {
 		return builtin.HeartbeatSetEnabledResult{}, "", err
 	}
-	e.recordConfigSnapshotLocked(latest)
-	e.tasks = latest.cfg.Tasks
-	e.prunePendingTopicsLocked(e.tasks)
-	next, hint := nextHeartbeatRunAt(tasks[idx], time.Now())
+	e.RecordConfigSnapshotLocked(latest)
+	e.Tasks = latest.Cfg.Tasks
+	e.prunePendingTopicsLocked(e.Tasks)
+	next, hint := NextRunAt(tasks[idx], time.Now())
 	return builtin.HeartbeatSetEnabledResult{
 		TaskID:      tasks[idx].ID,
 		Enabled:     tasks[idx].Enabled,
-		Revision:    latest.cfg.Revision,
-		NextRunAt:   unixMilliOrZero(next),
+		Revision:    latest.Cfg.Revision,
+		NextRunAt:   UnixMilliOrZero(next),
 		NextRunHint: hint,
 	}, tasks[idx].Title, nil
 }
 
-func heartbeatRevisionConflict(current uint64) error {
+func RevisionConflict(current uint64) error {
 	return fmt.Errorf("%w (expected revision %d stale; current revision is %d) — call heartbeat_task_list again, re-apply your edit on top of the fresh list, and retry with the new expected_revision; do not blind-retry", ErrHeartbeatConfigConflict, current-1, current)
 }
 
@@ -268,10 +268,10 @@ func heartbeatRevisionConflict(current uint64) error {
 // Nil gate = trusted binding: tests and hand-seeded engines skip the check,
 // exactly like a hand-edited config's topicId is trusted today.
 func (e *HeartbeatEngine) topicBindingTargetExists(topicID string) bool {
-	return e.topicExists == nil || e.topicExists(topicID)
+	return e.TopicExists == nil || e.TopicExists(topicID)
 }
 
-// validateHeartbeatTopicBindings checks the explicit topicId bindings (tl 1059)
+// ValidateTopicBindings checks the explicit topicId bindings (tl 1059)
 // the caller introduced on NEW tasks — ids absent from the on-disk list — and,
 // since tl1851, CHANGED bindings on existing rows (the panel's re-bind picker).
 // An existing row whose submitted binding equals the disk binding is untouched
@@ -280,7 +280,7 @@ func (e *HeartbeatEngine) topicBindingTargetExists(topicID string) bool {
 // and it cannot be combined with per-run-fresh mode. Shared by the panel save
 // (ReplaceTasks / ReplaceConfig) and the agent upsert adapter's create branch;
 // the agent update path keeps refusing topicId edits outright.
-func (e *HeartbeatEngine) validateHeartbeatTopicBindings(submitted, disk []HeartbeatTask) error {
+func (e *HeartbeatEngine) ValidateTopicBindings(submitted, disk []HeartbeatTask) error {
 	if len(submitted) == 0 {
 		return nil
 	}
@@ -310,9 +310,9 @@ func (e *HeartbeatEngine) validateHeartbeatTopicBindings(submitted, disk []Heart
 	return nil
 }
 
-// heartbeatMissingRequired names every required-for-create field the caller
+// MissingRequired names every required-for-create field the caller
 // omitted, so one round trip reports all gaps.
-func heartbeatMissingRequired(patch builtin.HeartbeatTaskPatch, fields ...string) string {
+func MissingRequired(patch builtin.HeartbeatTaskPatch, fields ...string) string {
 	var missing []string
 	for _, f := range fields {
 		switch f {
@@ -336,10 +336,10 @@ func heartbeatMissingRequired(patch builtin.HeartbeatTaskPatch, fields ...string
 	return fmt.Sprintf("new task requires field(s) %s", strings.Join(missing, ", "))
 }
 
-// applyHeartbeatPatch merges the provided fields onto task. Merge semantics:
+// ApplyPatch merges the provided fields onto task. Merge semantics:
 // absent keys keep the current value; a present empty string clears a string
 // field. Provided keys were already validated by the tool layer.
-func applyHeartbeatPatch(t *HeartbeatTask, patch builtin.HeartbeatTaskPatch) error {
+func ApplyPatch(t *HeartbeatTask, patch builtin.HeartbeatTaskPatch) error {
 	provided := patch.Provided
 	set := func(key string) bool { return provided != nil && provided[key] }
 	if set("title") {
@@ -396,11 +396,11 @@ func applyHeartbeatPatch(t *HeartbeatTask, patch builtin.HeartbeatTaskPatch) err
 	return nil
 }
 
-// validateHeartbeatTaskEdit rejects an invalid task with the offending field
+// ValidateTaskEdit rejects an invalid task with the offending field
 // named. The scheduler would otherwise silently skip the task (its due check
 // treats an unparsable interval as never due), which is exactly the failure
 // mode task 201 removes.
-func validateHeartbeatTaskEdit(t HeartbeatTask) error {
+func ValidateTaskEdit(t HeartbeatTask) error {
 	if strings.TrimSpace(t.ID) == "" {
 		return fmt.Errorf("field \"id\": must not be empty")
 	}
@@ -410,7 +410,7 @@ func validateHeartbeatTaskEdit(t HeartbeatTask) error {
 	if strings.TrimSpace(t.Prompt) == "" {
 		return fmt.Errorf("field \"prompt\": must not be empty")
 	}
-	if _, _, err := classifyHeartbeatInterval(t.Interval); err != nil {
+	if _, _, err := ClassifyInterval(t.Interval); err != nil {
 		return err
 	}
 	switch t.Scope {
@@ -427,12 +427,12 @@ func validateHeartbeatTaskEdit(t HeartbeatTask) error {
 		return fmt.Errorf("field \"approvalMode\": %q is invalid; use \"ask\", \"auto\", or \"yolo\" (empty defaults to \"yolo\")", t.ApprovalMode)
 	}
 	if t.TimeWindowStart != "" {
-		if _, _, ok := parseHeartbeatClock(t.TimeWindowStart); !ok {
+		if _, _, ok := ParseClock(t.TimeWindowStart); !ok {
 			return fmt.Errorf("field \"timeWindowStart\": %q is not a valid HH:MM time", t.TimeWindowStart)
 		}
 	}
 	if t.TimeWindowEnd != "" {
-		if _, _, ok := parseHeartbeatClock(t.TimeWindowEnd); !ok {
+		if _, _, ok := ParseClock(t.TimeWindowEnd); !ok {
 			return fmt.Errorf("field \"timeWindowEnd\": %q is not a valid HH:MM time", t.TimeWindowEnd)
 		}
 	}
@@ -444,42 +444,42 @@ func validateHeartbeatTaskEdit(t HeartbeatTask) error {
 	return nil
 }
 
-// validateHeartbeatPanelSave is the panel-save face of the agent tools' field
+// ValidatePanelSave is the panel-save face of the agent tools' field
 // contract (tl1725): a full-table save re-validates every ENABLED task with the
-// same validateHeartbeatTaskEdit the upsert tool enforces, so the panel can no
+// same ValidateTaskEdit the upsert tool enforces, so the panel can no
 // longer persist an enabled task the scheduler would silently never run — the
 // write-side half of closing the 20261028 invalid-interval incident.
 //
 // Disabled rows are skipped on purpose: they have no scheduling behavior, and
-// the load-time sanitize (sanitizeHeartbeatTasks) may have just disabled
+// the load-time sanitize (SanitizeTasks) may have just disabled
 // damaged rows — letting the next panel save write that honest state back to
 // disk is exactly how the repair reaches the file. Enabling such a row re-runs
 // this gate because the row is then enabled.
-func validateHeartbeatPanelSave(tasks []HeartbeatTask) error {
+func ValidatePanelSave(tasks []HeartbeatTask) error {
 	for i := range tasks {
 		if !tasks[i].Enabled {
 			continue
 		}
-		if err := validateHeartbeatTaskEdit(tasks[i]); err != nil {
+		if err := ValidateTaskEdit(tasks[i]); err != nil {
 			return fmt.Errorf("task %q (%s): %w", tasks[i].ID, tasks[i].Title, err)
 		}
 	}
 	return nil
 }
 
-// classifyHeartbeatInterval identifies which of the engine's three interval
+// ClassifyInterval identifies which of the engine's three interval
 // grammars applies and returns a parsed receipt. The grammars are tried in
 // the engine's own precedence order (cron, named schedule, duration), so the
-// classification matches how heartbeatTaskDueAt will actually schedule it.
-func classifyHeartbeatInterval(interval string) (kind, parsed string, err error) {
+// classification matches how TaskDueAt will actually schedule it.
+func ClassifyInterval(interval string) (kind, parsed string, err error) {
 	s := strings.TrimSpace(interval)
 	if s == "" {
 		return "", "", fmt.Errorf("field \"interval\": must not be empty")
 	}
-	if isCronExpr(s) {
+	if IsCronExpr(s) {
 		return "cron", s, nil
 	}
-	if sched, ok := parseHeartbeatSchedule(s); ok {
+	if sched, ok := ParseSchedule(s); ok {
 		return sched.kind, s, nil
 	}
 	if idx := strings.Index(s, "|"); idx >= 0 {
@@ -487,16 +487,16 @@ func classifyHeartbeatInterval(interval string) (kind, parsed string, err error)
 		// part so an unusable fallback fails here instead of silently skipping.
 		s = s[:idx]
 	}
-	d, perr := parseInterval(s)
+	d, perr := ParseInterval(s)
 	if perr != nil || d <= 0 {
 		return "", "", fmt.Errorf("field \"interval\": %q is not a valid interval; use a duration like \"30m\"/\"24h\", a 5-field cron expression like \"0 9 * * 1-5\", or a named schedule like \"168h|weekly:fri@18:00\"", interval)
 	}
 	return "duration", d.String(), nil
 }
 
-// generateHeartbeatTaskID mirrors the panel's random-id generator
+// GenerateTaskID mirrors the panel's random-id generator
 // (App.HeartbeatGenerateID) so agent-created ids are indistinguishable.
-func generateHeartbeatTaskID() string {
+func GenerateTaskID() string {
 	const chars = "abcdefghijklmnopqrstuvwxyz0123456789"
 	b := make([]byte, 12)
 	for i := range b {
@@ -507,22 +507,22 @@ func generateHeartbeatTaskID() string {
 
 // ── Next-run projection ─────────────────────────────────────────────────────
 
-// nextHeartbeatRunAt projects when the task will fire next, using the same
-// grammar precedence as heartbeatTaskDueAt (cron, named schedule, duration)
+// NextRunAt projects when the task will fire next, using the same
+// grammar precedence as TaskDueAt (cron, named schedule, duration)
 // plus the time-window adjustment. This is a display projection for the agent
 // tools, not the scheduling source of truth; the scheduler keeps firing on
-// heartbeatTaskDueAt.
-func nextHeartbeatRunAt(t HeartbeatTask, now time.Time) (time.Time, string) {
+// TaskDueAt.
+func NextRunAt(t HeartbeatTask, now time.Time) (time.Time, string) {
 	// Task 327: an enabled-but-spent budget (only reachable through a hand edit
 	// of the JSON, since every in-app re-enable resets the counter) never fires
 	// again until the budget is reset, so it must not project a next run.
-	if heartbeatBudgetExhausted(t) {
+	if BudgetExhausted(t) {
 		return time.Time{}, "budget-exhausted"
 	}
 	if !t.Enabled {
 		return time.Time{}, "disabled"
 	}
-	kind, _, err := classifyHeartbeatInterval(t.Interval)
+	kind, _, err := ClassifyInterval(t.Interval)
 	if err != nil {
 		return time.Time{}, "invalid-interval"
 	}
@@ -556,7 +556,7 @@ func nextHeartbeatCronAt(expr string, now time.Time) time.Time {
 	candidate := now.Truncate(time.Minute).Add(time.Minute)
 	limit := candidate.AddDate(0, 0, 8)
 	for candidate.Before(limit) {
-		if cronDue(expr, candidate) {
+		if CronDue(expr, candidate) {
 			return candidate
 		}
 		candidate = candidate.Add(time.Minute)
@@ -565,7 +565,7 @@ func nextHeartbeatCronAt(expr string, now time.Time) time.Time {
 }
 
 func nextHeartbeatDurationAt(t HeartbeatTask, now time.Time) time.Time {
-	d, err := parseInterval(t.Interval)
+	d, err := ParseInterval(t.Interval)
 	if err != nil || d <= 0 {
 		return time.Time{}
 	}
@@ -574,17 +574,17 @@ func nextHeartbeatDurationAt(t HeartbeatTask, now time.Time) time.Time {
 		base = t.CreatedAt
 	}
 	if base == 0 {
-		// Never ran and no anchor: the scheduler fires on the first tick, so
+		// Never ran and no anchor: the scheduler fires on the first Tick, so
 		// the honest projection is "now".
 		return now
 	}
 	return time.UnixMilli(base).Add(d)
 }
 
-// nextHeartbeatScheduleAt mirrors previousHeartbeatScheduleAt forwards: the
+// nextHeartbeatScheduleAt mirrors PreviousScheduleAt forwards: the
 // next calendar occurrence of the named schedule at or after now.
 func nextHeartbeatScheduleAt(t HeartbeatTask, now time.Time, kind string) time.Time {
-	s, ok := parseHeartbeatSchedule(t.Interval)
+	s, ok := ParseSchedule(t.Interval)
 	if !ok || !s.hasRules {
 		return time.Time{}
 	}
@@ -598,7 +598,7 @@ func nextHeartbeatScheduleAt(t HeartbeatTask, now time.Time, kind string) time.T
 	case "weekly":
 		return nextHeartbeatWeeklyAt(s, now, 7, time.Time{})
 	case "biweekly":
-		anchor := heartbeatScheduleAnchor(t, now)
+		anchor := ScheduleAnchor(t, now)
 		return nextHeartbeatWeeklyAt(s, now, 14, anchor)
 	case "monthly":
 		return nextHeartbeatMonthlyAt(s, now)
@@ -620,7 +620,7 @@ func nextHeartbeatWeeklyAt(s heartbeatSchedule, now time.Time, windowDays int, a
 			if !candidate.After(now) {
 				continue
 			}
-			if !anchor.IsZero() && weeksBetween(weekStart(anchor), weekStart(candidate))%2 != 0 {
+			if !anchor.IsZero() && WeeksBetween(WeekStart(anchor), WeekStart(candidate))%2 != 0 {
 				continue
 			}
 			if best.IsZero() || candidate.Before(best) {
@@ -653,20 +653,20 @@ func nextHeartbeatYearlyAt(s heartbeatSchedule, now time.Time) time.Time {
 // task's time window to the next window opening (start inclusive). An empty
 // window changes nothing. If start is unset only end constrains; a projection
 // past end rolls to the next day's midnight-anchored window, mirroring how
-// heartbeatWithinTimeWindow defers out-of-window ticks to a later tick inside
+// WithinTimeWindow defers out-of-window ticks to a later Tick inside
 // the window.
 func advanceIntoHeartbeatWindow(t HeartbeatTask, candidate, now time.Time) time.Time {
 	if t.TimeWindowStart == "" && t.TimeWindowEnd == "" {
 		return candidate
 	}
-	startH, startM, startOK := parseHeartbeatClock(t.TimeWindowStart)
-	_, _, endOK := parseHeartbeatClock(t.TimeWindowEnd)
+	startH, startM, startOK := ParseClock(t.TimeWindowStart)
+	_, _, endOK := ParseClock(t.TimeWindowEnd)
 	if !startOK && !endOK {
 		return candidate
 	}
 	within := func(ts time.Time) bool {
 		task := HeartbeatTask{TimeWindowStart: t.TimeWindowStart, TimeWindowEnd: t.TimeWindowEnd}
-		return heartbeatWithinTimeWindow(task, ts)
+		return WithinTimeWindow(task, ts)
 	}
 	if within(candidate) {
 		return candidate
@@ -684,4 +684,13 @@ func advanceIntoHeartbeatWindow(t HeartbeatTask, candidate, now time.Time) time.
 		open = open.AddDate(0, 0, 1)
 	}
 	return open
+}
+
+// UnixMilliOrZero 是 main 包 session_heads.go 同名助手的包内副本（tl2009 批次B）：
+// 三行纯函数，跨包引出不值一个共享 util 依赖；两份需同改（handoff 已登记）。
+func UnixMilliOrZero(at time.Time) int64 {
+	if at.IsZero() {
+		return 0
+	}
+	return at.UnixMilli()
 }

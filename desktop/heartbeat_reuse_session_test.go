@@ -9,6 +9,7 @@ package main
 import (
 	"context"
 	"encoding/json"
+	"reasonix/desktop/internal/desktop/heartbeat"
 	"testing"
 	"time"
 
@@ -65,17 +66,14 @@ func injectHeartbeatCtrl(t *testing.T, app *App, ctrl *heartbeatExecuteTaskCtrlS
 	return injected
 }
 
-func newReuseSessionTestEngine(t *testing.T) (*HeartbeatEngine, *App) {
+func newReuseSessionTestEngine(t *testing.T) (*heartbeat.HeartbeatEngine, *App) {
 	t.Helper()
 	isolateDesktopUserDirs(t)
 	app := NewApp()
 	app.ctx = context.Background()
 	app.readyHook = func() {}
 	app.runtimeEvents.emit = func(context.Context, string, ...any) {}
-	engine := &HeartbeatEngine{
-		app:           app,
-		pendingTopics: map[string]heartbeatPendingTopic{},
-	}
+	engine := heartbeat.NewEngine(newHeartbeatHost(app))
 	return engine, app
 }
 
@@ -137,13 +135,13 @@ func TestHeartbeatExecuteTaskReuseSessionResumesBoundConversation(t *testing.T) 
 		// Both flags set: ReuseSession must win, no fresh topic may spawn.
 		NewConversationEachRun: true,
 	}
-	if err := engine.saveTasks([]HeartbeatTask{seed}); err != nil {
+	if err := engine.SaveTasks([]HeartbeatTask{seed}); err != nil {
 		t.Fatal(err)
 	}
 	engine.ReloadConfig()
 
 	injected := injectHeartbeatCtrl(t, app, ctrl)
-	first := engine.executeTask(seed)
+	first := engine.ExecuteTask(seed)
 	<-injected
 
 	if first.TopicID == "" {
@@ -152,14 +150,14 @@ func TestHeartbeatExecuteTaskReuseSessionResumesBoundConversation(t *testing.T) 
 	if len(ctrl.submitted) != 1 || ctrl.submitted[0] != "tick one" {
 		t.Fatalf("submitted = %v, want [tick one]", ctrl.submitted)
 	}
-	if _, latched := engine.pendingTopics["resume"]; latched {
+	if _, latched := engine.PendingTopics["resume"]; latched {
 		t.Fatal("resume mode must not latch the fresh-conversation pending guard")
 	}
 
 	// Second run on the updated task (previous turn finished): same
 	// conversation, prompt appended.
 	idleHeartbeatConversation(t, app, ctrl)
-	second := engine.executeTask(first)
+	second := engine.ExecuteTask(first)
 	if second.TopicID != first.TopicID {
 		t.Fatalf("resume run created a new topic %q, want bound %q", second.TopicID, first.TopicID)
 	}
@@ -179,12 +177,12 @@ func TestHeartbeatReuseSessionStampsOnlySelfCreatedTopics(t *testing.T) {
 
 	// Self-created: resolve with no binding stamps the fresh topic.
 	task := HeartbeatTask{ID: "resume", Title: "Resume", Prompt: "p", ReuseSession: true}
-	updated, topicID, _, ok := engine.resolveHeartbeatTopic(task, "global", "", "Heartbeat: Resume")
+	updated, topicID, _, ok := engine.ResolveHeartbeatTopic(task, "global", "", "Heartbeat: Resume")
 	if !ok || topicID == "" || updated.TopicID != topicID {
 		t.Fatalf("resume resolve should create and bind, got ok=%v topic=%q", ok, topicID)
 	}
-	if origin, stamped := topicOrigin(t, app, topicID); !stamped || origin != heartbeatTopicOrigin {
-		t.Fatalf("self-created resume topic origin = %q stamped=%v, want %q", origin, stamped, heartbeatTopicOrigin)
+	if origin, stamped := topicOrigin(t, app, topicID); !stamped || origin != heartbeat.HeartbeatTopicOrigin {
+		t.Fatalf("self-created resume topic origin = %q stamped=%v, want %q", origin, stamped, heartbeat.HeartbeatTopicOrigin)
 	}
 
 	// Pre-existing: create a topic outside resume mode, bind it, resolve again.
@@ -193,10 +191,10 @@ func TestHeartbeatReuseSessionStampsOnlySelfCreatedTopics(t *testing.T) {
 		t.Fatal(err)
 	}
 	bound := HeartbeatTask{ID: "resume2", Title: "Resume2", Prompt: "p", ReuseSession: true, TopicID: external.ID}
-	if _, got, _, ok := engine.resolveHeartbeatTopic(bound, "global", "", "Heartbeat: Resume2"); !ok || got != external.ID {
+	if _, got, _, ok := engine.ResolveHeartbeatTopic(bound, "global", "", "Heartbeat: Resume2"); !ok || got != external.ID {
 		t.Fatalf("bound resolve should reuse %q, got %q", external.ID, got)
 	}
-	if origin, stamped := topicOrigin(t, app, external.ID); stamped && origin == heartbeatTopicOrigin {
+	if origin, stamped := topicOrigin(t, app, external.ID); stamped && origin == heartbeat.HeartbeatTopicOrigin {
 		t.Fatal("pre-existing bound conversation must not be re-stamped as heartbeat origin")
 	}
 }
@@ -208,13 +206,13 @@ func TestHeartbeatExecuteTaskReuseSessionSkipsWhileConversationBusy(t *testing.T
 	engine, app := newReuseSessionTestEngine(t)
 	ctrl := &heartbeatExecuteTaskCtrlStub{}
 	seed := HeartbeatTask{ID: "resume", Title: "Resume", Prompt: "tick", ReuseSession: true}
-	if err := engine.saveTasks([]HeartbeatTask{seed}); err != nil {
+	if err := engine.SaveTasks([]HeartbeatTask{seed}); err != nil {
 		t.Fatal(err)
 	}
 	engine.ReloadConfig()
 
 	injected := injectHeartbeatCtrl(t, app, ctrl)
-	first := engine.executeTask(seed)
+	first := engine.ExecuteTask(seed)
 	<-injected
 	if first.LastRunAt == 0 || len(ctrl.submitted) != 1 {
 		t.Fatalf("first run should submit once, got LastRunAt=%d submitted=%v", first.LastRunAt, ctrl.submitted)
@@ -222,7 +220,7 @@ func TestHeartbeatExecuteTaskReuseSessionSkipsWhileConversationBusy(t *testing.T
 
 	// Conversation busy (a turn is running): skip without injecting.
 	ctrl.status = control.RuntimeStatus{Running: true}
-	busy := engine.executeTask(first)
+	busy := engine.ExecuteTask(first)
 	if len(ctrl.submitted) != 1 {
 		t.Fatalf("busy run injected a prompt: %v", ctrl.submitted)
 	}
@@ -232,7 +230,7 @@ func TestHeartbeatExecuteTaskReuseSessionSkipsWhileConversationBusy(t *testing.T
 
 	// Idle again (the turn finished): the next tick's retry appends normally.
 	idleHeartbeatConversation(t, app, ctrl)
-	retried := engine.executeTask(busy)
+	retried := engine.ExecuteTask(busy)
 	if len(ctrl.submitted) != 2 {
 		t.Fatalf("retry after idle should append, submitted = %v", ctrl.submitted)
 	}
@@ -252,7 +250,7 @@ func TestHeartbeatReuseSessionOffKeepsFreshConversationRun(t *testing.T) {
 	const boundTopic = "pre-existing-bound-topic"
 
 	fresh := HeartbeatTask{ID: "fresh", Title: "Fresh", Prompt: "ping", NewConversationEachRun: true, TopicID: boundTopic}
-	updated, topicID, _, ok := engine.resolveHeartbeatTopic(fresh, "global", "", "Heartbeat: Fresh")
+	updated, topicID, _, ok := engine.ResolveHeartbeatTopic(fresh, "global", "", "Heartbeat: Fresh")
 	if !ok || topicID == "" || topicID == boundTopic {
 		t.Fatalf("fresh mode should create a new topic despite a binding, got ok=%v topic=%q", ok, topicID)
 	}
@@ -261,7 +259,7 @@ func TestHeartbeatReuseSessionOffKeepsFreshConversationRun(t *testing.T) {
 	}
 
 	resume := HeartbeatTask{ID: "resume", Title: "Resume", Prompt: "p", ReuseSession: true, TopicID: boundTopic}
-	if _, got, _, ok := engine.resolveHeartbeatTopic(resume, "global", "", "Heartbeat: Resume"); !ok || got != boundTopic {
+	if _, got, _, ok := engine.ResolveHeartbeatTopic(resume, "global", "", "Heartbeat: Resume"); !ok || got != boundTopic {
 		t.Fatalf("resume mode should honor the binding, got ok=%v topic=%q", ok, got)
 	}
 }

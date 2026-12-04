@@ -4,6 +4,7 @@ import (
 	"context"
 	"os"
 	"path/filepath"
+	"reasonix/desktop/internal/desktop/heartbeat"
 	"testing"
 	"time"
 
@@ -37,9 +38,10 @@ func TestHeartbeatRunScopeNormalizesBuiltinRoots(t *testing.T) {
 		{name: "explicit global is untouched", scope: "global", workspaceRoot: builtin, wantScope: "global", wantRoot: builtin},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			gotScope, gotRoot := heartbeatRunScope(tc.scope, tc.workspaceRoot)
+			engine := heartbeat.NewEngine(&heartbeat.Host{NormalizeWorkspaceScope: normalizeWorkspaceScope})
+			gotScope, gotRoot := engine.RunScope(tc.scope, tc.workspaceRoot)
 			if gotScope != tc.wantScope || gotRoot != tc.wantRoot {
-				t.Fatalf("heartbeatRunScope(%q, %q) = (%q, %q), want (%q, %q)",
+				t.Fatalf("RunScope(%q, %q) = (%q, %q), want (%q, %q)",
 					tc.scope, tc.workspaceRoot, gotScope, gotRoot, tc.wantScope, tc.wantRoot)
 			}
 		})
@@ -62,10 +64,7 @@ func TestHeartbeatExecuteTaskListsBuiltinRootTopic(t *testing.T) {
 	app.ctx = context.Background()
 	app.readyHook = func() {}
 	app.runtimeEvents.emit = func(context.Context, string, ...any) {}
-	engine := &HeartbeatEngine{
-		app:           app,
-		pendingTopics: map[string]heartbeatPendingTopic{},
-	}
+	engine := heartbeat.NewEngine(newHeartbeatHost(app))
 	seed := HeartbeatTask{
 		ID:            "iterintake-probe",
 		Title:         "Iteration intake",
@@ -74,7 +73,7 @@ func TestHeartbeatExecuteTaskListsBuiltinRootTopic(t *testing.T) {
 		WorkspaceRoot: builtin,
 		ApprovalMode:  "auto",
 	}
-	if err := engine.saveTasks([]HeartbeatTask{seed}); err != nil {
+	if err := engine.SaveTasks([]HeartbeatTask{seed}); err != nil {
 		t.Fatal(err)
 	}
 	engine.ReloadConfig()
@@ -82,7 +81,7 @@ func TestHeartbeatExecuteTaskListsBuiltinRootTopic(t *testing.T) {
 	ctrl := &heartbeatExecuteTaskCtrlStub{}
 	publishControllerAfterDelay(t, app, ctrl, 50*time.Millisecond)
 
-	got := engine.executeTask(seed)
+	got := engine.ExecuteTask(seed)
 
 	if got.TopicID == "" {
 		t.Fatal("run should have created a topic")

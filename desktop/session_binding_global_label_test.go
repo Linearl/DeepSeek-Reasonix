@@ -19,6 +19,7 @@ package main
 import (
 	"context"
 	"os"
+	"reasonix/desktop/internal/desktop/heartbeat"
 	"testing"
 	"time"
 )
@@ -147,8 +148,8 @@ func TestSessionRepairTopicTitleAndHeartbeatOriginRestore(t *testing.T) {
 
 	restored := "topic_755_origin_restore"
 	restoreHeartbeatTopicOrigin("global", restored, "Heartbeat: 论文周报（轮换 20261010 接任）")
-	if origin, stamped := topicOrigin(t, app, restored); !stamped || origin != heartbeatTopicOrigin {
-		t.Fatalf("restored origin = %q stamped=%v, want %q", origin, stamped, heartbeatTopicOrigin)
+	if origin, stamped := topicOrigin(t, app, restored); !stamped || origin != heartbeat.HeartbeatTopicOrigin {
+		t.Fatalf("restored origin = %q stamped=%v, want %q", origin, stamped, heartbeat.HeartbeatTopicOrigin)
 	}
 
 	// A user-named conversation is never re-filed by inference.

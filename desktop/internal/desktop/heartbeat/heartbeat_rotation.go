@@ -1,4 +1,4 @@
-package main
+package heartbeat
 
 // Task 500 — heartbeat "reuse conversation" rotation (the handoff relay).
 //
@@ -59,6 +59,7 @@ import (
 	"log/slog"
 	"os"
 	"path/filepath"
+	fileencoding "reasonix/internal/fileutil/encoding"
 	"regexp"
 	"sort"
 	"strings"
@@ -66,18 +67,17 @@ import (
 
 	"reasonix/internal/config"
 	"reasonix/internal/fileutil"
-	"reasonix/internal/store"
 )
 
 // ── Threshold config (heartbeat-rotation.json) ──────────────────────────────
 
-const heartbeatRotationSchemaVersion = 1
+const RotationSchemaVersion = 1
 
-// heartbeatRotationConfig is the editable half of the mechanism. Zero value
+// RotationConfig is the editable half of the mechanism. Zero value
 // for a numeric criterion means "criterion off" — an explicit 0 disables that
 // check rather than silently falling back, so a typo can never re-enable a
 // threshold the user zeroed out.
-type heartbeatRotationConfig struct {
+type RotationConfig struct {
 	SchemaVersion      int      `json:"schemaVersion,omitempty"`
 	Enabled            bool     `json:"enabled"`            // master switch for the whole mechanism
 	AutoRotate         bool     `json:"autoRotate"`         // false = detect and log only, never act
@@ -88,13 +88,13 @@ type heartbeatRotationConfig struct {
 	ManualTaskIDs      []string `json:"manualTaskIds"`      // suggest-only tasks (never auto-rotated)
 }
 
-// defaultHeartbeatRotationConfig is what runs when the config file is absent.
+// DefaultRotationConfig is what runs when the config file is absent.
 // eventsMB 128 / turns 1000 are the user's 2026-10-05 ruling (the values the
 // 509 audit script has been reporting against since); ageDays 14 was the
 // task-500 proposal, kept at the suggest tier.
-func defaultHeartbeatRotationConfig() heartbeatRotationConfig {
-	return heartbeatRotationConfig{
-		SchemaVersion:      heartbeatRotationSchemaVersion,
+func DefaultRotationConfig() RotationConfig {
+	return RotationConfig{
+		SchemaVersion:      RotationSchemaVersion,
 		Enabled:            true,
 		AutoRotate:         true,
 		EventsMB:           128,
@@ -104,7 +104,7 @@ func defaultHeartbeatRotationConfig() heartbeatRotationConfig {
 	}
 }
 
-func heartbeatRotationConfigPath() string {
+func RotationConfigPath() string {
 	dir := config.MemoryUserDir()
 	if dir == "" {
 		dir = "."
@@ -112,18 +112,18 @@ func heartbeatRotationConfigPath() string {
 	return filepath.Join(dir, "heartbeat-rotation.json")
 }
 
-// loadHeartbeatRotationConfig reads the editable thresholds. A missing file is
+// LoadRotationConfig reads the editable thresholds. A missing file is
 // the normal first-run shape (defaults); a corrupt file falls back to defaults
 // with a log line — threshold rotation must never take the scheduler down.
-func loadHeartbeatRotationConfig() heartbeatRotationConfig {
-	def := defaultHeartbeatRotationConfig()
-	b, err := readFileUTF8(heartbeatRotationConfigPath())
+func LoadRotationConfig() RotationConfig {
+	def := DefaultRotationConfig()
+	b, err := fileencoding.ReadFileUTF8(RotationConfigPath())
 	if err != nil {
 		return def // missing (or unreadable) → defaults
 	}
-	var cfg heartbeatRotationConfig
+	var cfg RotationConfig
 	if err := json.Unmarshal(b, &cfg); err != nil {
-		log.Printf("[heartbeat-rotation] invalid %s: %v — using defaults", heartbeatRotationConfigPath(), err)
+		log.Printf("[heartbeat-rotation] invalid %s: %v — using defaults", RotationConfigPath(), err)
 		return def
 	}
 	// Absent booleans unmarshal as false, but "file present yet flags missing"
@@ -138,7 +138,7 @@ func loadHeartbeatRotationConfig() heartbeatRotationConfig {
 	return cfg
 }
 
-func (c heartbeatRotationConfig) manualTaskSet() map[string]bool {
+func (c RotationConfig) manualTaskSet() map[string]bool {
 	out := make(map[string]bool, len(c.ManualTaskIDs))
 	for _, id := range c.ManualTaskIDs {
 		out[strings.TrimSpace(id)] = true
@@ -152,14 +152,14 @@ func (c heartbeatRotationConfig) manualTaskSet() map[string]bool {
 // file is engine-owned, but keeping it legible helps the audit script and the
 // occasional hand inspection.
 const (
-	rotationPhaseRequested = "handoff_requested" // waiting for a due group run to carry the handoff prompt
-	rotationPhasePending   = "handoff_pending"   // handoff prompt submitted; waiting for the marker
+	RotationPhaseRequested = "handoff_requested" // waiting for a due group run to carry the handoff prompt
+	RotationPhasePending   = "handoff_pending"   // handoff prompt submitted; waiting for the marker
 	rotationPhaseRotating  = "rotating"          // marker accepted; topic/rows work in progress (retry-safe)
-	rotationPhaseDone      = "done"              // successor rows live, old rows retired
-	rotationPhaseFailed    = "failed"            // terminal: attempts exhausted or marker lied
+	RotationPhaseDone      = "done"              // successor rows live, old rows retired
+	RotationPhaseFailed    = "failed"            // terminal: attempts exhausted or marker lied
 )
 
-type heartbeatTopicRotation struct {
+type TopicRotation struct {
 	Phase        string   `json:"phase"`
 	TopicID      string   `json:"topicId"`
 	TaskIDs      []string `json:"taskIds"`     // the auto-rotation group (manual tasks excluded)
@@ -174,11 +174,11 @@ type heartbeatTopicRotation struct {
 	NextRetryAt  int64    `json:"nextRetryAt,omitempty"` // backoff for rotating-phase retries
 }
 
-type heartbeatRotationState struct {
-	SchemaVersion int                                `json:"schemaVersion"`
-	LastFullScan  int64                              `json:"lastFullScan,omitempty"` // unix millis
-	Rotations     map[string]*heartbeatTopicRotation `json:"rotations"`              // key: topicID
-	Bootstrap     map[string]string                  `json:"bootstrap,omitempty"`    // successor taskID -> handoff path (pending first wake)
+type RotationState struct {
+	SchemaVersion int                       `json:"schemaVersion"`
+	LastFullScan  int64                     `json:"lastFullScan,omitempty"` // unix millis
+	Rotations     map[string]*TopicRotation `json:"rotations"`              // key: topicID
+	Bootstrap     map[string]string         `json:"bootstrap,omitempty"`    // successor taskID -> handoff path (pending first wake)
 }
 
 func (e *HeartbeatEngine) rotationStatePath() string {
@@ -189,16 +189,16 @@ func (e *HeartbeatEngine) rotationStatePath() string {
 	return filepath.Join(dir, "heartbeat-rotation-state.json")
 }
 
-func (e *HeartbeatEngine) loadRotationStateLocked() *heartbeatRotationState {
+func (e *HeartbeatEngine) LoadRotationStateLocked() *RotationState {
 	if e.rotationState == nil {
-		state := &heartbeatRotationState{
-			SchemaVersion: heartbeatRotationSchemaVersion,
-			Rotations:     map[string]*heartbeatTopicRotation{},
+		state := &RotationState{
+			SchemaVersion: RotationSchemaVersion,
+			Rotations:     map[string]*TopicRotation{},
 			Bootstrap:     map[string]string{},
 		}
-		b, err := readFileUTF8(e.rotationStatePath())
+		b, err := fileencoding.ReadFileUTF8(e.rotationStatePath())
 		if err == nil {
-			var disk heartbeatRotationState
+			var disk RotationState
 			if err := json.Unmarshal(b, &disk); err != nil {
 				log.Printf("[heartbeat-rotation] invalid state %s: %v — starting empty", e.rotationStatePath(), err)
 			} else {
@@ -217,8 +217,8 @@ func (e *HeartbeatEngine) loadRotationStateLocked() *heartbeatRotationState {
 }
 
 func (e *HeartbeatEngine) saveRotationStateLocked() {
-	state := e.loadRotationStateLocked()
-	state.SchemaVersion = heartbeatRotationSchemaVersion
+	state := e.LoadRotationStateLocked()
+	state.SchemaVersion = RotationSchemaVersion
 	b, err := json.MarshalIndent(state, "", "  ")
 	if err != nil {
 		log.Printf("[heartbeat-rotation] marshal state: %v", err)
@@ -245,21 +245,21 @@ func rotationMarkerPath(topicID string) string {
 
 // ── Eligibility, grouping, verdicts ─────────────────────────────────────────
 
-// heartbeatRotationEligibleTask reports whether a task's bound conversation is
+// RotationEligibleTask reports whether a task's bound conversation is
 // one this mechanism may rotate. Fresh-per-run tasks cannot accumulate;
 // goal mode would fight a handoff instruction; a disabled task never wakes
 // anything.
-func heartbeatRotationEligibleTask(t HeartbeatTask) bool {
+func RotationEligibleTask(t HeartbeatTask) bool {
 	if !t.Enabled || t.GoalMode {
 		return false
 	}
-	return !heartbeatFreshConversationMode(t)
+	return !FreshConversationMode(t)
 }
 
-// heartbeatTopicAge derives a topic's age from the timestamp embedded in the
+// HeartbeatTopicAge derives a topic's age from the timestamp embedded in the
 // topic id (topic_YYYYMMDD-HHMMSS_…). Parse failure → ok=false and the caller
 // treats age as unknown (never a suggestion).
-func heartbeatTopicAge(topicID string, now time.Time) (time.Duration, bool) {
+func HeartbeatTopicAge(topicID string, now time.Time) (time.Duration, bool) {
 	m := heartbeatTopicIDTimeRe.FindStringSubmatch(topicID)
 	if m == nil {
 		return 0, false
@@ -277,10 +277,10 @@ func heartbeatTopicAge(topicID string, now time.Time) (time.Duration, bool) {
 
 var heartbeatTopicIDTimeRe = regexp.MustCompile(`topic_(\d{8}-\d{6})_`)
 
-// heartbeatSessionStats is one topic's growth footprint. The measurement
+// HeartbeatSessionStats is one topic's growth footprint. The measurement
 // convention mirrors the 508/509 audit exactly (main session events file size,
 // listing-meta turn counter) so the engine and the audit script can reconcile.
-type heartbeatSessionStats struct {
+type HeartbeatSessionStats struct {
 	TopicID     string
 	EventsBytes int64
 	Turns       int
@@ -289,66 +289,27 @@ type heartbeatSessionStats struct {
 	SessionPath string
 }
 
-// rotationStatsResolver resolves a topic to its stats. A var-shaped func field
+// RotationStatsResolver resolves a topic to its stats. A var-shaped func field
 // on the engine (nil = real filesystem resolver) keeps the state-machine tests
 // off the disk.
-type rotationStatsResolver func(topicID string) (heartbeatSessionStats, bool)
+type RotationStatsResolver func(topicID string) (HeartbeatSessionStats, bool)
 
-// heartbeatSessionStatsForTopic resolves via the topic-session index. Only the
+// SessionStatsForTopic resolves via the topic-session index. Only the
 // newest MAIN session of the topic is measured — guardian sub-sessions own a
 // separate lifecycle and the audit convention counts the main log.
-func (e *HeartbeatEngine) heartbeatSessionStatsForTopic(topicID string) (heartbeatSessionStats, bool) {
+func (e *HeartbeatEngine) SessionStatsForTopic(topicID string) (HeartbeatSessionStats, bool) {
 	topicID = strings.TrimSpace(topicID)
-	if topicID == "" || e.app == nil {
-		return heartbeatSessionStats{}, false
+	if topicID == "" || e.host == nil || e.host.SessionStatsForTopic == nil {
+		return HeartbeatSessionStats{}, false
 	}
-	var newest *topicSessionMatch
-	for _, dir := range e.app.knownSessionDirs() {
-		index, err := topicSessionIndexForDir(dir)
-		if err != nil {
-			continue
-		}
-		for i := range index.byTopic[topicID] {
-			match := index.byTopic[topicID][i]
-			if strings.Contains(strings.ToLower(filepath.Base(match.path)), ".guardian.") {
-				continue // sub-session, separate lifecycle
-			}
-			if newest == nil || match.updatedAt.After(newest.updatedAt) {
-				cp := match
-				newest = &cp
-			}
-		}
-	}
-	if newest == nil {
-		return heartbeatSessionStats{}, false
-	}
-	stats := heartbeatSessionStats{TopicID: topicID, SessionPath: newest.path}
-	// Turns live in the listing sidecar (<session>.jsonl.meta); a missing or
-	// unreadable sidecar means "unknown", which only silences the turn
-	// criterion — the size criterion still applies.
-	if b, err := readFileUTF8(newest.path + ".meta"); err == nil {
-		var meta struct {
-			Turns int `json:"turns"`
-		}
-		if json.Unmarshal(b, &meta) == nil {
-			stats.Turns = meta.Turns
-		}
-	}
-	if st, err := os.Stat(store.SessionEventLog(newest.path)); err == nil {
-		stats.EventsBytes = st.Size()
-	}
-	// Age prefers the topic id timestamp; the session file birth date is not
-	// portable across filesystems.
-	if age, ok := heartbeatTopicAge(topicID, time.Now()); ok {
-		stats.Age, stats.AgeKnown = age, true
-	}
-	return stats, true
+	// 索引扫描体迁移至 main（topicSessionIndexForDir 为 topic 域面，tl2009）。
+	return e.host.SessionStatsForTopic(topicID)
 }
 
-// heartbeatRotationVerdict folds stats against the config. auto=true means
+// RotationVerdict folds stats against the config. auto=true means
 // "rotate now" (size or turns — measured harm); suggest=true means "report
 // only" (age hygiene, or an auto-eligible topic while autoRotate is off).
-func heartbeatRotationVerdict(stats heartbeatSessionStats, cfg heartbeatRotationConfig) (auto bool, suggest bool, reason string) {
+func RotationVerdict(stats HeartbeatSessionStats, cfg RotationConfig) (auto bool, suggest bool, reason string) {
 	if stats.EventsBytes <= 0 && stats.Turns <= 0 && !stats.AgeKnown {
 		return false, false, "" // nothing measurable: never act on a guess
 	}
@@ -365,13 +326,13 @@ func heartbeatRotationVerdict(stats heartbeatSessionStats, cfg heartbeatRotation
 	return false, false, ""
 }
 
-// heartbeatRotationGroup partitions the eligible tasks by bound topic. The
+// RotationGroup partitions the eligible tasks by bound topic. The
 // returned map is topic → group member ids sorted for determinism; topics with
 // no eligible member are absent.
-func heartbeatRotationGroup(tasks []HeartbeatTask) map[string][]string {
+func RotationGroup(tasks []HeartbeatTask) map[string][]string {
 	byTopic := map[string][]string{}
 	for _, t := range tasks {
-		if !heartbeatRotationEligibleTask(t) {
+		if !RotationEligibleTask(t) {
 			continue
 		}
 		topic := strings.TrimSpace(t.TopicID)
@@ -388,11 +349,11 @@ func heartbeatRotationGroup(tasks []HeartbeatTask) map[string][]string {
 
 // ── Prompts ─────────────────────────────────────────────────────────────────
 
-// heartbeatHandoffPrompt is the ONE instruction a rotation wake delivers to the
+// HandoffPrompt is the ONE instruction a rotation wake delivers to the
 // old session. It enforces the user's hard precondition (instruction ④: the
 // old conversation writes the handoff) and nothing else — a rotation wake must
 // not let a scheduler start unrelated work.
-func heartbeatHandoffPrompt(rot heartbeatTopicRotation) string {
+func HandoffPrompt(rot TopicRotation) string {
 	var b strings.Builder
 	b.WriteString("【心跳会话轮换 · 交接】本会话是心跳任务复用的对话，已触发轮换阈值（" + rot.Reason + "）。")
 	b.WriteString("按轮换协议，本次唤醒只做「写交接」这一件事，完成即停止：\n\n")
@@ -407,9 +368,9 @@ func heartbeatHandoffPrompt(rot heartbeatTopicRotation) string {
 	return b.String()
 }
 
-// heartbeatBootstrapPrompt is the one-shot first wake of a successor session:
+// BootstrapPrompt is the one-shot first wake of a successor session:
 // read the handoff, then do the task's normal job.
-func heartbeatBootstrapPrompt(handoffPath, taskPrompt string) string {
+func BootstrapPrompt(handoffPath, taskPrompt string) string {
 	var b strings.Builder
 	b.WriteString("【轮换接手】本会话是从旧会话轮换接任的心跳会话。本次唤醒先读交接文件 " + handoffPath)
 	b.WriteString(" ，按其中「职责与协作协议 / 当前目标 / 未完成事项」接手上下文，然后继续执行下面的本职任务：\n\n")
@@ -419,41 +380,41 @@ func heartbeatBootstrapPrompt(handoffPath, taskPrompt string) string {
 
 // ── The engine hooks ────────────────────────────────────────────────────────
 
-type rotationPromptKind int
+type RotationPromptKind int
 
 const (
-	rotationPromptNone rotationPromptKind = iota
-	rotationPromptHandoff
-	rotationPromptBootstrap
+	RotationPromptNone RotationPromptKind = iota
+	RotationPromptHandoff
+	RotationPromptBootstrap
 )
 
 // rotationPromptOverride decides whether THIS run should carry a rotation
-// prompt instead of the task's own. Called with e.mu NOT held; internal state
-// transitions take e.mu. A handoff carry is possible in BOTH armed phases:
+// prompt instead of the task's own. Called with e.Mu NOT held; internal state
+// transitions take e.Mu. A handoff carry is possible in BOTH armed phases:
 // requested (first carry, CAS'd to pending so two group tasks due in the same
-// tick cannot both deliver) and pending (the re-carry: the previous wake's
+// Tick cannot both deliver) and pending (the re-carry: the previous wake's
 // handoff instruction produced no marker yet, so the next due run reminds the
 // old session — attempts counts these, and the cap eventually fails the
 // relay).
-func (e *HeartbeatEngine) rotationPromptOverride(t HeartbeatTask) (string, rotationPromptKind) {
-	if e == nil || !heartbeatRotationEligibleTask(t) {
-		return "", rotationPromptNone
+func (e *HeartbeatEngine) rotationPromptOverride(t HeartbeatTask) (string, RotationPromptKind) {
+	if e == nil || !RotationEligibleTask(t) {
+		return "", RotationPromptNone
 	}
-	cfg := loadHeartbeatRotationConfig()
+	cfg := LoadRotationConfig()
 	if !cfg.Enabled {
-		return "", rotationPromptNone
+		return "", RotationPromptNone
 	}
-	e.mu.Lock()
-	defer e.mu.Unlock()
-	state := e.loadRotationStateLocked()
+	e.Mu.Lock()
+	defer e.Mu.Unlock()
+	state := e.LoadRotationStateLocked()
 	// Bootstrap first: a successor's first wake must read the handoff before
 	// its normal duty.
 	if path, ok := state.Bootstrap[t.ID]; ok {
-		return heartbeatBootstrapPrompt(path, t.Prompt), rotationPromptBootstrap
+		return BootstrapPrompt(path, t.Prompt), RotationPromptBootstrap
 	}
 	rot, ok := state.Rotations[strings.TrimSpace(t.TopicID)]
-	if !ok || (rot.Phase != rotationPhaseRequested && rot.Phase != rotationPhasePending) {
-		return "", rotationPromptNone
+	if !ok || (rot.Phase != RotationPhaseRequested && rot.Phase != RotationPhasePending) {
+		return "", RotationPromptNone
 	}
 	// Only a member of the recorded auto-group may carry the handoff; manual
 	// tasks were excluded at detection and stay excluded here.
@@ -465,36 +426,36 @@ func (e *HeartbeatEngine) rotationPromptOverride(t HeartbeatTask) (string, rotat
 		}
 	}
 	if !member {
-		return "", rotationPromptNone
+		return "", RotationPromptNone
 	}
 	rot.Attempts++
-	rot.Phase = rotationPhasePending
+	rot.Phase = RotationPhasePending
 	rot.UpdatedAt = time.Now().UnixMilli()
 	e.saveRotationStateLocked()
 	slog.Info("heartbeat rotation: handoff prompt carried to old session",
 		"task", t.ID, "topic", rot.TopicID, "attempt", rot.Attempts, "reason", rot.Reason)
-	return heartbeatHandoffPrompt(*rot), rotationPromptHandoff
+	return HandoffPrompt(*rot), RotationPromptHandoff
 }
 
 // rotationPromptSubmitFailed reverts a carry whose submit was rejected, so the
 // next due run can try again instead of the relay hanging in handoff_pending
 // with nothing in flight.
-func (e *HeartbeatEngine) rotationPromptSubmitFailed(t HeartbeatTask, kind rotationPromptKind) {
-	if kind != rotationPromptHandoff {
+func (e *HeartbeatEngine) rotationPromptSubmitFailed(t HeartbeatTask, kind RotationPromptKind) {
+	if kind != RotationPromptHandoff {
 		return
 	}
-	e.mu.Lock()
-	defer e.mu.Unlock()
-	state := e.loadRotationStateLocked()
+	e.Mu.Lock()
+	defer e.Mu.Unlock()
+	state := e.LoadRotationStateLocked()
 	rot, ok := state.Rotations[strings.TrimSpace(t.TopicID)]
-	if !ok || rot.Phase != rotationPhasePending {
+	if !ok || rot.Phase != RotationPhasePending {
 		return
 	}
 	rot.Attempts--
 	if rot.Attempts < 0 {
 		rot.Attempts = 0
 	}
-	rot.Phase = rotationPhaseRequested
+	rot.Phase = RotationPhaseRequested
 	rot.UpdatedAt = time.Now().UnixMilli()
 	e.saveRotationStateLocked()
 }
@@ -502,9 +463,9 @@ func (e *HeartbeatEngine) rotationPromptSubmitFailed(t HeartbeatTask, kind rotat
 // rotationBootstrapDelivered clears the one-shot bootstrap after its prompt
 // was actually submitted.
 func (e *HeartbeatEngine) rotationBootstrapDelivered(taskID string) {
-	e.mu.Lock()
-	defer e.mu.Unlock()
-	state := e.loadRotationStateLocked()
+	e.Mu.Lock()
+	defer e.Mu.Unlock()
+	state := e.LoadRotationStateLocked()
 	if _, ok := state.Bootstrap[taskID]; !ok {
 		return
 	}
@@ -513,36 +474,36 @@ func (e *HeartbeatEngine) rotationBootstrapDelivered(taskID string) {
 }
 
 // heartbeatRotationScanInterval throttles the filesystem scan; the marker
-// checks for in-flight rotations run every tick regardless (one stat each).
+// checks for in-flight rotations run every Tick regardless (one stat each).
 var heartbeatRotationScanInterval = 30 * time.Minute
 
 // heartbeatRotationRetryBackoff spaces out rotating-phase retries (CreateTopic
-// or config write failing must not spam every 30s tick).
+// or config write failing must not spam every 30s Tick).
 var heartbeatRotationRetryBackoff = 10 * time.Minute
 
 // rotationDoneTTL retires terminal bookkeeping so the state file cannot grow
 // forever.
 const rotationDoneTTL = 30 * 24 * time.Hour
 
-// reconcileRotationsCheap is the tick hook. Cheap gate first (config + an
+// ReconcileRotationsCheap is the Tick hook. Cheap gate first (config + an
 // in-memory eligible scan), then two phases: advance in-flight rotations
 // (marker checks, finishing work) and, throttled, scan for new over-threshold
-// topics. Never holds e.mu across I/O-heavy calls or across mutateTasks.
-func (e *HeartbeatEngine) reconcileRotationsCheap() {
-	if e == nil || e.app == nil {
+// topics. Never holds e.Mu across I/O-heavy calls or across mutateTasks.
+func (e *HeartbeatEngine) ReconcileRotationsCheap() {
+	if e == nil || e.host == nil {
 		return
 	}
-	cfg := loadHeartbeatRotationConfig()
+	cfg := LoadRotationConfig()
 	if !cfg.Enabled {
 		return
 	}
-	e.mu.Lock()
-	tasks := append([]HeartbeatTask(nil), e.tasks...)
-	e.mu.Unlock()
+	e.Mu.Lock()
+	tasks := append([]HeartbeatTask(nil), e.Tasks...)
+	e.Mu.Unlock()
 
 	eligible := make([]HeartbeatTask, 0, len(tasks))
 	for _, t := range tasks {
-		if heartbeatRotationEligibleTask(t) {
+		if RotationEligibleTask(t) {
 			eligible = append(eligible, t)
 		}
 	}
@@ -554,67 +515,67 @@ func (e *HeartbeatEngine) reconcileRotationsCheap() {
 }
 
 // advanceInFlightRotations moves pending → rotating → done and enforces the
-// attempts cap. Runs every tick; per entry the cost is one marker stat.
-func (e *HeartbeatEngine) advanceInFlightRotations(cfg heartbeatRotationConfig) {
+// attempts cap. Runs every Tick; per entry the cost is one marker stat.
+func (e *HeartbeatEngine) advanceInFlightRotations(cfg RotationConfig) {
 	now := time.Now()
-	e.mu.Lock()
-	state := e.loadRotationStateLocked()
-	var inFlight []*heartbeatTopicRotation
+	e.Mu.Lock()
+	state := e.LoadRotationStateLocked()
+	var inFlight []*TopicRotation
 	for _, rot := range state.Rotations {
 		switch rot.Phase {
-		case rotationPhasePending, rotationPhaseRotating:
+		case RotationPhasePending, rotationPhaseRotating:
 			inFlight = append(inFlight, rot)
 		}
 	}
-	e.mu.Unlock()
+	e.Mu.Unlock()
 
 	for _, rot := range inFlight {
-		if rot.Phase == rotationPhasePending {
+		if rot.Phase == RotationPhasePending {
 			if !rotationMarkerValid(rot) {
 				// Fail only when the cap is hit AND the last carry had time to
 				// land (a slow session writing its marker seconds after this
 				// check must not be failed on a technicality).
 				lastCarryAge := now.UnixMilli() - rot.UpdatedAt
-				if rot.Attempts >= cfg.MaxHandoffAttempts && lastCarryAge > heartbeatRotationGraceWindow.Milliseconds() {
-					e.mu.Lock()
-					rot.Phase = rotationPhaseFailed
+				if rot.Attempts >= cfg.MaxHandoffAttempts && lastCarryAge > RotationGraceWindow.Milliseconds() {
+					e.Mu.Lock()
+					rot.Phase = RotationPhaseFailed
 					rot.UpdatedAt = now.UnixMilli()
 					e.saveRotationStateLocked()
-					e.mu.Unlock()
+					e.Mu.Unlock()
 					slog.Warn("heartbeat rotation: handoff attempts exhausted — giving up, manual follow-up needed",
 						"topic", rot.TopicID, "attempts", rot.Attempts, "reason", rot.Reason)
 				}
 				continue // marker not there yet (or invalid): keep waiting
 			}
-			e.mu.Lock()
+			e.Mu.Lock()
 			rot.Phase = rotationPhaseRotating
 			rot.UpdatedAt = now.UnixMilli()
 			e.saveRotationStateLocked()
-			e.mu.Unlock()
+			e.Mu.Unlock()
 		}
 		if rot.Phase == rotationPhaseRotating {
 			if rot.NextRetryAt > now.UnixMilli() {
 				continue
 			}
 			if err := e.finishTopicRotation(rot); err != nil {
-				e.mu.Lock()
+				e.Mu.Lock()
 				rot.NextRetryAt = now.Add(heartbeatRotationRetryBackoff).UnixMilli()
 				e.saveRotationStateLocked()
-				e.mu.Unlock()
+				e.Mu.Unlock()
 				log.Printf("[heartbeat-rotation] rotate topic %s failed (retry after backoff): %v", rot.TopicID, err)
 			}
 		}
 	}
 }
 
-// heartbeatRotationGraceWindow keeps a slow-but-honest old session from being
-// failed between its marker write and the engine's next tick.
-var heartbeatRotationGraceWindow = 10 * time.Minute
+// RotationGraceWindow keeps a slow-but-honest old session from being
+// failed between its marker write and the engine's next Tick.
+var RotationGraceWindow = 10 * time.Minute
 
 // rotationMarkerValid trusts a marker only when both the marker and the
 // handoff document it names really exist and are non-empty.
-func rotationMarkerValid(rot *heartbeatTopicRotation) bool {
-	b, err := readFileUTF8(rot.MarkerPath)
+func rotationMarkerValid(rot *TopicRotation) bool {
+	b, err := fileencoding.ReadFileUTF8(rot.MarkerPath)
 	if err != nil || len(strings.TrimSpace(string(b))) == 0 {
 		return false
 	}
@@ -629,24 +590,24 @@ func rotationMarkerValid(rot *heartbeatTopicRotation) bool {
 // scanForRotationCandidates finds topics over threshold and opens a rotation
 // for each. Throttled to one full scan per heartbeatRotationScanInterval; age
 // suggestions are log-only by design.
-func (e *HeartbeatEngine) scanForRotationCandidates(eligible []HeartbeatTask, cfg heartbeatRotationConfig) {
+func (e *HeartbeatEngine) scanForRotationCandidates(eligible []HeartbeatTask, cfg RotationConfig) {
 	now := time.Now()
-	e.mu.Lock()
-	state := e.loadRotationStateLocked()
+	e.Mu.Lock()
+	state := e.LoadRotationStateLocked()
 	if state.LastFullScan != 0 && now.UnixMilli()-state.LastFullScan < heartbeatRotationScanInterval.Milliseconds() {
-		e.mu.Unlock()
+		e.Mu.Unlock()
 		return
 	}
 	state.LastFullScan = now.UnixMilli()
 	e.saveRotationStateLocked()
-	e.mu.Unlock()
+	e.Mu.Unlock()
 
-	byTopic := heartbeatRotationGroup(eligible)
+	byTopic := RotationGroup(eligible)
 	manual := cfg.manualTaskSet()
 	for topic, ids := range byTopic {
-		e.mu.Lock()
+		e.Mu.Lock()
 		_, active := state.Rotations[topic]
-		e.mu.Unlock()
+		e.Mu.Unlock()
 		if active {
 			continue
 		}
@@ -660,14 +621,14 @@ func (e *HeartbeatEngine) scanForRotationCandidates(eligible []HeartbeatTask, cf
 				autoIDs = append(autoIDs, id)
 			}
 		}
-		stats, ok := e.resolveRotationStats(topic)
+		stats, ok := e.ResolveRotationStats(topic)
 		if !ok {
 			continue
 		}
-		auto, suggest, reason := heartbeatRotationVerdict(stats, cfg)
+		auto, suggest, reason := RotationVerdict(stats, cfg)
 		if auto && len(autoIDs) > 0 && cfg.AutoRotate {
-			rot := &heartbeatTopicRotation{
-				Phase:       rotationPhaseRequested,
+			rot := &TopicRotation{
+				Phase:       RotationPhaseRequested,
 				TopicID:     topic,
 				TaskIDs:     autoIDs,
 				StartedAt:   now.UnixMilli(),
@@ -676,15 +637,15 @@ func (e *HeartbeatEngine) scanForRotationCandidates(eligible []HeartbeatTask, cf
 				Reason:      reason,
 				HandoffPath: rotationHandoffDocSuggestion(),
 			}
-			e.mu.Lock()
-			state := e.loadRotationStateLocked()
+			e.Mu.Lock()
+			state := e.LoadRotationStateLocked()
 			if _, exists := state.Rotations[topic]; !exists {
 				state.Rotations[topic] = rot
 				e.saveRotationStateLocked()
 				slog.Info("heartbeat rotation: threshold hit — handoff relay armed",
 					"topic", topic, "tasks", strings.Join(autoIDs, ","), "reason", reason)
 			}
-			e.mu.Unlock()
+			e.Mu.Unlock()
 			continue
 		}
 		if suggest {
@@ -697,12 +658,12 @@ func (e *HeartbeatEngine) scanForRotationCandidates(eligible []HeartbeatTask, cf
 	e.pruneFinishedRotations(now)
 }
 
-// resolveRotationStats goes through the injectable resolver.
-func (e *HeartbeatEngine) resolveRotationStats(topic string) (heartbeatSessionStats, bool) {
-	if e.rotationStats != nil {
-		return e.rotationStats(topic)
+// ResolveRotationStats goes through the injectable resolver.
+func (e *HeartbeatEngine) ResolveRotationStats(topic string) (HeartbeatSessionStats, bool) {
+	if e.RotationStats != nil {
+		return e.RotationStats(topic)
 	}
-	return e.heartbeatSessionStatsForTopic(topic)
+	return e.SessionStatsForTopic(topic)
 }
 
 // rotationHandoffDocSuggestion is the default handoff path written into the
@@ -714,12 +675,12 @@ func rotationHandoffDocSuggestion() string {
 
 // pruneFinishedRotations drops terminal entries older than rotationDoneTTL.
 func (e *HeartbeatEngine) pruneFinishedRotations(now time.Time) {
-	e.mu.Lock()
-	defer e.mu.Unlock()
-	state := e.loadRotationStateLocked()
+	e.Mu.Lock()
+	defer e.Mu.Unlock()
+	state := e.LoadRotationStateLocked()
 	pruned := false
 	for topic, rot := range state.Rotations {
-		if rot.Phase != rotationPhaseDone && rot.Phase != rotationPhaseFailed {
+		if rot.Phase != RotationPhaseDone && rot.Phase != RotationPhaseFailed {
 			continue
 		}
 		if now.UnixMilli()-rot.UpdatedAt > rotationDoneTTL.Milliseconds() {
@@ -730,7 +691,7 @@ func (e *HeartbeatEngine) pruneFinishedRotations(now time.Time) {
 	if len(state.Rotations) > 100 { // hard cap even if entries keep refreshing
 		topics := make([]string, 0, len(state.Rotations))
 		for topic, rot := range state.Rotations {
-			if rot.Phase == rotationPhaseDone || rot.Phase == rotationPhaseFailed {
+			if rot.Phase == RotationPhaseDone || rot.Phase == RotationPhaseFailed {
 				topics = append(topics, topic)
 			}
 		}
@@ -754,10 +715,10 @@ var heartbeatRotationSuffixRe = regexp.MustCompile(`-rot\d{8}(-\d+)?$`)
 var heartbeatRetiredMarkRe = regexp.MustCompile(`［已退役 \d{8} → \S+ 接任］$`)
 var heartbeatRotateTitleRe = regexp.MustCompile(`（轮换 \d{8} 接任）$`)
 
-// heartbeatRotationSuccessorID derives the successor id: previous -rot<date>
+// RotationSuccessorID derives the successor id: previous -rot<date>
 // suffixes are stripped so one duty line keeps a stable canonical id, and a
 // same-day second rotation gets -2, -3, …
-func heartbeatRotationSuccessorID(oldID string, existing map[string]bool, now time.Time) string {
+func RotationSuccessorID(oldID string, existing map[string]bool, now time.Time) string {
 	base := heartbeatRotationSuffixRe.ReplaceAllString(strings.TrimSpace(oldID), "")
 	if base == "" {
 		base = strings.TrimSpace(oldID)
@@ -774,14 +735,14 @@ func heartbeatRotationSuccessorID(oldID string, existing map[string]bool, now ti
 // session, fresh run state), old rows disabled in place with a 退役 title.
 // Safe to retry: the topic is created once and recorded in the state entry
 // before any row is written.
-func (e *HeartbeatEngine) finishTopicRotation(rot *heartbeatTopicRotation) error {
+func (e *HeartbeatEngine) finishTopicRotation(rot *TopicRotation) error {
 	now := time.Now()
-	e.mu.Lock()
-	tasks := append([]HeartbeatTask(nil), e.tasks...)
+	e.Mu.Lock()
+	tasks := append([]HeartbeatTask(nil), e.Tasks...)
 	handoffPath := rot.HandoffPath
 	markerPath := rot.MarkerPath
 	newTopicID := rot.NewTopicID
-	e.mu.Unlock()
+	e.Mu.Unlock()
 
 	// Keep only members that still exist; a task deleted mid-rotation must not
 	// resurrect as a successor.
@@ -798,11 +759,11 @@ func (e *HeartbeatEngine) finishTopicRotation(rot *heartbeatTopicRotation) error
 	}
 	if len(group) == 0 {
 		// Everyone vanished: the rotation has nothing to carry — retire it.
-		e.mu.Lock()
-		rot.Phase = rotationPhaseFailed
+		e.Mu.Lock()
+		rot.Phase = RotationPhaseFailed
 		rot.UpdatedAt = now.UnixMilli()
 		e.saveRotationStateLocked()
-		e.mu.Unlock()
+		e.Mu.Unlock()
 		slog.Warn("heartbeat rotation: all group tasks deleted mid-rotation — marked failed",
 			"topic", rot.TopicID)
 		return nil
@@ -811,19 +772,19 @@ func (e *HeartbeatEngine) finishTopicRotation(rot *heartbeatTopicRotation) error
 	// 1) The successor conversation (once).
 	if newTopicID == "" {
 		first := group[0]
-		scope, workspaceRoot := heartbeatRunScope(first.Scope, first.WorkspaceRoot)
-		meta, err := e.app.CreateTopic(scope, workspaceRoot, "Heartbeat: "+rotationSuccessorTitle(first.Title, now))
+		scope, workspaceRoot := e.RunScope(first.Scope, first.WorkspaceRoot)
+		createdID, err := e.host.CreateTopic(scope, workspaceRoot, "Heartbeat: "+SuccessorTitle(first.Title, now))
 		if err != nil {
 			return fmt.Errorf("create successor topic: %w", err)
 		}
-		newTopicID = meta.ID
-		e.mu.Lock()
+		newTopicID = createdID
+		e.Mu.Lock()
 		rot.NewTopicID = newTopicID
 		e.saveRotationStateLocked()
-		e.mu.Unlock()
-		// Stamp the heartbeat origin like resolveHeartbeatTopic does for
+		e.Mu.Unlock()
+		// Stamp the heartbeat origin like ResolveHeartbeatTopic does for
 		// self-created topics, so sidebar grouping finds the successor.
-		if err := e.app.topicState.markTopicOrigin(workspaceRoot, newTopicID, heartbeatTopicOrigin, group[0].ID); err != nil {
+		if err := e.host.MarkTopicOrigin(workspaceRoot, newTopicID, HeartbeatTopicOrigin, group[0].ID); err != nil {
 			log.Printf("[heartbeat-rotation] markTopicOrigin(%q): %v", newTopicID, err)
 		}
 	}
@@ -839,7 +800,7 @@ func (e *HeartbeatEngine) finishTopicRotation(rot *heartbeatTopicRotation) error
 		var out []HeartbeatTask
 		for _, t := range tasks {
 			if _, isRotating := present[t.ID]; isRotating {
-				succID := heartbeatRotationSuccessorID(t.ID, existing, now)
+				succID := RotationSuccessorID(t.ID, existing, now)
 				// Task 941 ③: the successor is a full-struct clone — every
 				// setting the user chose (approvalMode, time windows, notify
 				// channels, provider/model) is inherited verbatim, never
@@ -851,7 +812,7 @@ func (e *HeartbeatEngine) finishTopicRotation(rot *heartbeatTopicRotation) error
 				// guards it.
 				succ := t
 				succ.ID = succID
-				succ.Title = rotationSuccessorTitle(t.Title, now)
+				succ.Title = SuccessorTitle(t.Title, now)
 				succ.TopicID = newTopicID
 				succ.ReuseSession = true // the ruling: heartbeat conversations keep reusing sessions
 				succ.Enabled = true
@@ -883,8 +844,8 @@ func (e *HeartbeatEngine) finishTopicRotation(rot *heartbeatTopicRotation) error
 	// marker cleanup. The marker is removed only after the rows are in — a
 	// crash before this point replays finishTopicRotation from the recorded
 	// NewTopicID instead of creating a second successor conversation.
-	e.mu.Lock()
-	state := e.loadRotationStateLocked()
+	e.Mu.Lock()
+	state := e.LoadRotationStateLocked()
 	for id := range succIDs {
 		if _, exists := state.Bootstrap[id]; !exists {
 			state.Bootstrap[id] = handoffPath
@@ -895,10 +856,10 @@ func (e *HeartbeatEngine) finishTopicRotation(rot *heartbeatTopicRotation) error
 		rot.SuccessorIDs = append(rot.SuccessorIDs, id)
 	}
 	sort.Strings(rot.SuccessorIDs)
-	rot.Phase = rotationPhaseDone
+	rot.Phase = RotationPhaseDone
 	rot.UpdatedAt = now.UnixMilli()
 	e.saveRotationStateLocked()
-	e.mu.Unlock()
+	e.Mu.Unlock()
 	if err := os.Remove(markerPath); err != nil && !os.IsNotExist(err) {
 		log.Printf("[heartbeat-rotation] remove marker %s: %v", markerPath, err)
 	}
@@ -908,10 +869,10 @@ func (e *HeartbeatEngine) finishTopicRotation(rot *heartbeatTopicRotation) error
 	return nil
 }
 
-// rotationSuccessorTitle refreshes the trailing （轮换 <date> 接任） marker so
+// SuccessorTitle refreshes the trailing （轮换 <date> 接任） marker so
 // the panel always shows the latest relay date, and strips a stray retired
 // mark if a hand-edit left one on a live row.
-func rotationSuccessorTitle(title string, now time.Time) string {
+func SuccessorTitle(title string, now time.Time) string {
 	title = heartbeatRetiredMarkRe.ReplaceAllString(title, "")
 	title = heartbeatRotateTitleRe.ReplaceAllString(title, "")
 	return strings.TrimRight(title, " ") + "（轮换 " + now.Format("20060102") + " 接任）"
