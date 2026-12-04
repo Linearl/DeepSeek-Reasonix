@@ -176,6 +176,15 @@ const (
 	CompactionInstalled CompactionOutcome = iota
 	// CompactionNoop means no fold region / economics skip / empty fold after hooks.
 	CompactionNoop
+	// tl2017 (B leg): the prepared fold install was parked for the turn gap —
+	// a manual-class / model_ranges pass finished its summary while a turn was
+	// visibly streaming, and the install (the fold write that used to yank the
+	// pinned viewport off the bottom, the 20261204 five-bounce incident) waits
+	// for the turn boundary. The caller must NOT treat this as a failure: the
+	// pass's summary is preserved and the flush executor commits it at the
+	// gap. Pressure/overflow (the Prepare lane the turn itself waits on) never
+	// park — they install synchronously as before.
+	CompactionDeferred
 )
 
 // RecallLedger is one generation's recall budget bookkeeping (tl1691): what

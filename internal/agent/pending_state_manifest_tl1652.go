@@ -45,6 +45,10 @@ package agent
 // 同批 settings_app.go:845→847 / agent.go:713→710 / agent.go:801→798 /
 // agent.go:1795→1792 / agent.go:1999→1996 / config.go:2665→2658 六项行号漂移
 // 重钉（结构位移，字段语义全未变）。
+// 20261204（包139 tl2017 B 腿）：Agent 结构体在 activeTurnCreatedAt 后新增
+// parkedFoldsMu/parkedFolds 两字段（fold 安装回合间隙延迟的 parked 队列），
+// agent.go:1792→1800 / agent.go:1996→2004 两项行号漂移重钉（结构位移，
+// Options 两字段语义全未变）。
 const (
 	dispDurableAtWrite     = "durable-at-write"
 	dispShutdownFlush      = "shutdown-flush"
@@ -275,8 +279,8 @@ var pendingStateManifest = []pendingStateEntry{
 	{"desktop\\turn_trace_app.go:52", "turnTraceRecord.FlushCount", dispPersistedElsewhere, "telemetry turnTrace 快照的 JSON 投影字段（tl1979），非内存待落盘态"},
 	{"desktop\\theme_pack.go:230", "ThemeImportResult.PendingID", dispPersistedElsewhere, "结果投影"},
 	{"internal\\acp\\protocol.go:567", "SessionReloadExtensionsResult.Queued", dispPersistedElsewhere, "结果投影"},
-	{"internal\\agent\\agent.go:1792", "Options.MemoryQueue", dispPersistedElsewhere, "配置注入，非内存待落盘态"},
-	{"internal\\agent\\agent.go:1996", "Options.RetryQueueMax", dispPersistedElsewhere, "配置数值，非内存待落盘态"},
+	{"internal\\agent\\agent.go:1800", "Options.MemoryQueue", dispPersistedElsewhere, "配置注入，非内存待落盘态"},
+	{"internal\\agent\\agent.go:2004", "Options.RetryQueueMax", dispPersistedElsewhere, "配置数值，非内存待落盘态"},
 	{"internal\\agent\\agent.go:610", "Agent.retryQueueMax", dispPersistedElsewhere, "配置数值，非内存待落盘态"},
 	{"internal\\appidentity\\identity_windows.go:124", "persistFileVTable.IsDirty", dispPersistedElsewhere, "COM vtable 方法，非状态字段"},
 	{"internal\\boot\\boot.go:205", "Options.CleanupPendingReconciler", dispPersistedElsewhere, "配置"},

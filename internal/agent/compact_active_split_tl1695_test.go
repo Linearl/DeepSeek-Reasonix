@@ -120,17 +120,28 @@ func TestTl1695PressureFoldSplitsActiveTurnOlderRounds(t *testing.T) {
 	}
 }
 
-// manual 触发保持现状（non-goal 不放开）：用户指定的范围语义下折叠区仍钳
-// 到 active，active turn 的 prompt 逐字保留在视图里。
+// manual 触发（tl2017 B 起活跃回合内延迟到回合间隙，契约不变）：用户指定
+// 范围语义下折叠区仍钳到 active，active turn 的 prompt 逐字保留在视图里。
+// tl2017 改的是【时机】——流式回合内手动折叠只评估不执行（park），回合间
+// 隙 flush 后落地；tl1695 契约（不扰活跃轮）在 flush 后的安装上原样断言。
 func TestTl1695ManualFoldStillKeepsActiveTurnVerbatim(t *testing.T) {
 	a, _, _ := tl1695SplitFixture(t)
 
 	if err := a.CompactNow(context.Background(), ""); err != nil {
 		t.Fatalf("manual compact: %v", err)
 	}
+	// tl2017：活跃回合内安装 park——mid-stream 零 commit、零收据。
+	if got := a.currentProjectionVersion(); got != 0 {
+		t.Fatalf("mid-stream projection version = %d, want 0 (tl2017: 手动族流式内不落盘)", got)
+	}
+	if r := a.sess.compactionState.LastReceipt; r != nil {
+		t.Fatalf("mid-stream receipt = %+v, want nil (终端收据必须随回合间隙 flush 走)", r)
+	}
+	// 回合间隙 flush：prepared 安装落地。
+	a.flushParkedFoldInstalls("test-turn-gap")
 	r := a.sess.compactionState.LastReceipt
 	if r == nil || r.Status != "applied" {
-		t.Fatalf("receipt = %+v, want an applied manual fold", r)
+		t.Fatalf("receipt = %+v, want an applied manual fold after the turn-gap flush", r)
 	}
 	visible := a.modelVisibleMessages()
 	found := false

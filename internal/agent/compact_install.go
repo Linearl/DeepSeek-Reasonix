@@ -16,6 +16,11 @@ type foldProjectionInstall struct {
 	retention                               userTurnRetention
 	summary                                 string
 	head, covered, sourceTokens             int
+	// tl2017 (B leg): the fold region's view-coordinate end and the view kind
+	// at plan time — the flush-time rebase re-derives covered/bodySuffix with
+	// projectionCoverageForFold against the refreshed view snapshot.
+	foldStart                               int
+	onProjection                            bool
 	transcriptVersion                       uint64
 	startProjectionVersion, startGeneration uint64
 	activeTurn                              int64
@@ -25,6 +30,69 @@ type foldProjectionInstall struct {
 }
 
 func (a *Agent) installFoldProjection(in foldProjectionInstall) (CompactionOutcome, error) {
+	// tl2017 (B leg): a mid-stream manual-class / model_ranges install parks
+	// for the turn gap (源头错峰). The closure re-runs the full commit tail at
+	// flush — commitAndAnnounceFoldInstall's rebase head refreshes every
+	// snapshot-dependent input against the canonical the turn kept appending
+	// in between. The success telemetry/done logs/succeeded event all move to
+	// flush time, so the frontend card resolves at the turn boundary instead
+	// of mid-stream.
+	if a.parkFoldInstallToTurnGap(in.trigger, len(in.fold), a.sess.conversation, func() error {
+		_, err := a.commitAndAnnounceFoldInstall(in)
+		return err
+	}) {
+		return CompactionDeferred, nil
+	}
+	return a.commitAndAnnounceFoldInstall(in)
+}
+
+// rebaseFoldInstallForCommit re-derives the snapshot-dependent install inputs
+// against the CURRENT canonical (tl2017 B: between the mid-stream park and the
+// turn-gap flush the turn kept appending — the plan-time CAS inputs are stale
+// by construction). The fold region [head, foldStart) is prefix-stable, so the
+// partition and the summary text (the expensive artifact) carry over; only the
+// view snapshots refresh. A degenerate re-partition (empty fold — should not
+// happen on a prefix-stable region) keeps the plan-time inputs and lets the
+// CAS reject the commit through the existing reported-failure path.
+func (a *Agent) rebaseFoldInstallForCommit(in foldProjectionInstall) foldProjectionInstall {
+	canonical, transcriptVersion := a.sess.conversation.snapshotMessagesVersion()
+	if transcriptVersion == in.transcriptVersion && len(canonical) == len(in.canonical) {
+		// Canonical quiet since the plan snapshot — the rebase would be a no-op.
+		return in
+	}
+	a.sess.compactionMu.Lock()
+	stateSnapshot := a.sess.compactionState
+	a.sess.compactionMu.Unlock()
+	msgs, onProjection := a.visibleInputForFold(stateSnapshot, canonical, transcriptVersion)
+	if in.head > in.foldStart || in.foldStart > len(msgs) {
+		slog.Warn("agent: fold rebase skipped — region no longer matches the view",
+			"trigger", in.trigger, "head", in.head, "fold_start", in.foldStart, "view_len", len(msgs))
+		return in
+	}
+	latestContext := sessionContextCarrierSet(msgs)
+	kept, fold, retention := a.partitionFoldForProjectionAt(msgs[in.head:in.foldStart], in.head, latestContext)
+	if len(fold) == 0 {
+		slog.Warn("agent: fold rebase skipped — re-partition produced an empty fold",
+			"trigger", in.trigger, "head", in.head, "fold_start", in.foldStart)
+		return in
+	}
+	covered, bodySuffix := projectionCoverageForFold(stateSnapshot, msgs, in.foldStart, onProjection)
+	in.msgs, in.canonical, in.transcriptVersion = msgs, canonical, transcriptVersion
+	in.kept, in.fold, in.retention = kept, fold, retention
+	in.covered, in.bodySuffix = covered, bodySuffix
+	in.onProjection = onProjection
+	in.startProjectionVersion = stateSnapshot.Projection.ProjectionVersion
+	in.startGeneration = stateSnapshot.Generation
+	return in
+}
+
+// commitAndAnnounceFoldInstall is the install tail: rebase (tl2017), commit
+// under the CAS, then the full success announcement (done line, buckets,
+// metrics, succeeded event). It is the single entry both the immediate path
+// and the turn-gap flush executor run, so the parked install lands with
+// byte-identical bookkeeping.
+func (a *Agent) commitAndAnnounceFoldInstall(in foldProjectionInstall) (CompactionOutcome, error) {
+	in = a.rebaseFoldInstallForCommit(in)
 	tele := in.tele
 	// The projection body freezes only prefix + digest + kept messages; the
 	// verbatim tail splices live from canonical[start:] so tail-side rewrites

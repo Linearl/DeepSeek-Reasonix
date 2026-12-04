@@ -818,6 +818,14 @@ type Agent struct {
 	// tool loop is active, but it must keep this message and everything after it
 	// verbatim so cancellation/crash recovery can retain completed tool pairs.
 	activeTurnCreatedAt atomic.Int64
+	// tl2017 (B leg): fold installs parked for the turn gap — a manual-class /
+	// model_ranges pass that finished its summary while a turn was visibly
+	// streaming holds its prepared commit here until the turn boundary (the
+	// turn-end defer and beginRunTurn are the flush points; see
+	// fold_turn_gap_tl2017.go). Session switches drop parked entries via the
+	// conversation-identity check at flush.
+	parkedFoldsMu sync.Mutex
+	parkedFolds   []parkedFoldInstall
 	// Pinned revisions are staged after admission and appended with the user turn.
 	pinned pinnedContextRuntime
 }
@@ -2425,6 +2433,11 @@ func (a *Agent) Run(ctx context.Context, input string) (runErr error) {
 		defer func() { a.updateDeliveryCheckpoint(runErr) }()
 	}
 	defer a.activeTurnCreatedAt.Store(0)
+	// tl2017 (B leg)：回合间隙 flush 点①——回合的 canonical 写入已全部完成
+	//（本 defer 链在函数体之后运行），parked 的 fold 安装在此落地。注册在
+	// Store(0) 之后，LIFO 使 flush 先于回合标志清零执行；TryLock 语义保证
+	// 有并发 pass 在飞时只回队不堵塞回合返回。
+	defer a.flushParkedFoldInstalls("turn-end")
 	// 任务 801（决策模式提取 MVP）：C 混合触发的兜底腿——每 N turn 计一次，
 	// 达到最低间隔即触发一次增量提取（压缩事件是主腿，互不干扰）。开关关闭
 	// 时该调用在首个分支返回，零开销零行为。

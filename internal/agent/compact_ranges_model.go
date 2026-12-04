@@ -102,6 +102,14 @@ func (a *Agent) RangesFoldCompact(ctx context.Context, req tool.RangesFoldReques
 	result.SegmentTokens = report.segmentTokens
 	result.SourceTokens = report.sourceTokens
 	result.ProjectionTokens = report.projectionTokens
+	if report.outcome == CompactionDeferred {
+		// tl2017 (B leg)：流式回合内的安装 park 到回合间隙——回执如实告知
+		// 「已受理、回合结束时落地」，模型以非失败态继续（折叠事务的
+		// 门/阈值/收据形状均未动，non-goals 遵守）。
+		result.Status = "deferred"
+		result.Reason = report.reason
+		return result, nil
+	}
 	if report.outcome != CompactionInstalled {
 		result.Reason = report.reason // decline/abandon 的模型可读拒因(失败可见性)
 		return result, nil

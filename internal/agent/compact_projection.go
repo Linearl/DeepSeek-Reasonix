@@ -1467,6 +1467,9 @@ func (a *Agent) compactToProjectionLocked(ctx context.Context, trigger, instruct
 		trigger: trigger, msgs: msgs, canonical: canonical, fold: fold,
 		kept: kept, retention: retention, bodySuffix: bodySuffix, summary: summary,
 		head: head, covered: covered, sourceTokens: sourceTokens,
+		// tl2017 (B leg): the region end and the view kind ride along so a
+		// turn-gap flush can re-derive covered/bodySuffix after the rebase.
+		foldStart: start, onProjection: onProjection,
 		transcriptVersion: transcriptVersion, startProjectionVersion: startProjectionVersion,
 		startGeneration: startGeneration,
 		activeTurn:      activeTurn, viewInputHash: viewInputHash, res: res, tele: tele,
