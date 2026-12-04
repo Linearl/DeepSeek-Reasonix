@@ -80,7 +80,7 @@ func TestSaveTabsQueueDefersWriteOffLockUntilDrain(t *testing.T) {
 
 	app.mu.Lock()
 	app.saveTabsLocked()
-	savedVersion := app.tabsSaveVersion
+	savedVersion := app.TabsSaveVersion
 	app.mu.Unlock()
 
 	// The flusher is parked before saveTabsWrite, so the file cannot exist
@@ -96,9 +96,9 @@ func TestSaveTabsQueueDefersWriteOffLockUntilDrain(t *testing.T) {
 	if len(got.Tabs) != 1 || got.Tabs[0].ID != tab.ID {
 		t.Fatalf("drained tabs = %+v, want exactly %q", got.Tabs, tab.ID)
 	}
-	app.tabsSaveMu.Lock()
-	written := app.tabsLastWrittenVersion
-	app.tabsSaveMu.Unlock()
+	app.TabsSaveMu.Lock()
+	written := app.TabsLastWrittenVersion
+	app.TabsSaveMu.Unlock()
 	if written != savedVersion {
 		t.Fatalf("tabsLastWrittenVersion = %d, want collected version %d", written, savedVersion)
 	}
@@ -123,7 +123,7 @@ func TestSaveTabsQueueCoalescesBurstIntoSingleFlush(t *testing.T) {
 	app.saveTabsLocked()
 	tab.model = "burst-3"
 	app.saveTabsLocked()
-	v3 := app.tabsSaveVersion
+	v3 := app.TabsSaveVersion
 	app.tabsSaveQueue.mu.Lock()
 	snapVersion, hasSnap := app.tabsSaveQueue.version, app.tabsSaveQueue.hasSnap
 	app.tabsSaveQueue.mu.Unlock()

@@ -14,6 +14,7 @@ import (
 	"strings"
 	"time"
 
+	"reasonix/desktop/internal/desktop/procutil"
 	"reasonix/internal/agent"
 	"reasonix/internal/event"
 )
@@ -76,7 +77,7 @@ func (a *App) attachRemoteTabServe(ctx context.Context, tabID, base, token, inst
 	}
 
 	opened := make(chan error, 1)
-	a.goRemoteTabSafe("remoteTabPump", func() { a.remoteTabPump(pumpCtx, tabID, gen, opened) })
+	procutil.GoRemoteTabSafe(&a.remoteTabTasks, "remoteTabPump", func() { a.remoteTabPump(pumpCtx, tabID, gen, opened) }, a.panicSink)
 	select {
 	case err = <-opened:
 		if err != nil {
@@ -401,9 +402,9 @@ func (a *App) remoteTabPump(ctx context.Context, tabID string, gen uint64, opene
 		if kind == "notice" && framePath != "" &&
 			(strings.Contains(frame, event.NoticeCodeSessionTakenOver) ||
 				strings.Contains(frame, event.NoticeCodeSessionReclaimed)) {
-			a.goRemoteTabSafe("remoteTabTakeoverNoticeProbe", func() {
+			procutil.GoRemoteTabSafe(&a.remoteTabTasks, "remoteTabTakeoverNoticeProbe", func() {
 				a.probeSpectatorAfterNotice(tabID, gen, client, base, framePath)
-			})
+			}, a.panicSink)
 		}
 		if !a.routeRemoteTabWireFrame(tabID, gen, framePath, kind, current, reset) {
 			continue
@@ -421,7 +422,7 @@ func (a *App) remoteTabPump(ctx context.Context, tabID string, gen uint64, opene
 	if ctx.Err() == nil {
 		if startRetry := a.reconnectRemoteTabGeneration(tabID, gen); startRetry {
 			log.Printf("[remote] remoteTabPump: DIED tab=%s gen=%d — reattaching", tabID, gen)
-			a.goRemoteTabSafe("remoteTabReattach", func() { a.reattachRemoteTab(tabID) })
+			procutil.GoRemoteTabSafe(&a.remoteTabTasks, "remoteTabReattach", func() { a.reattachRemoteTab(tabID) }, a.panicSink)
 		}
 	}
 }
@@ -715,7 +716,7 @@ func (a *App) ReclaimRemoteTabSession(tabID string) error {
 	} else {
 		a.remoteTabMu.Unlock()
 	}
-	a.goRemoteTabSafe("reclaimStatusRefresh", func() { _, _ = a.RemoteTabStatus(tabID) })
+	procutil.GoRemoteTabSafe(&a.remoteTabTasks, "reclaimStatusRefresh", func() { _, _ = a.RemoteTabStatus(tabID) }, a.panicSink)
 	return nil
 }
 

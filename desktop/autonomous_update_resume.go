@@ -619,11 +619,11 @@ func (a *App) resumeRosterSession(tab *WorkspaceTab, tabID, sessionKey, prompt, 
 			// the next history reload (the "first render missing, tab switch
 			// shows it" defect).
 			a.emitBackendSubmittedUserInput(tabID, prompt)
-				if attempt > 1 {
-					slog.Info("desktop: "+source+" resume delivered on retry", "tab", tabID, "attempt", attempt)
-				} else {
-					slog.Info("desktop: "+source+" run resumed", "tab", tabID)
-				}
+			if attempt > 1 {
+				slog.Info("desktop: "+source+" resume delivered on retry", "tab", tabID, "attempt", attempt)
+			} else {
+				slog.Info("desktop: "+source+" run resumed", "tab", tabID)
+			}
 			return
 		}
 		if attempt > 1 {

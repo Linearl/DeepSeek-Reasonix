@@ -9,6 +9,7 @@ import (
 	"strings"
 	"time"
 
+	"reasonix/desktop/internal/desktop/procutil"
 	"reasonix/internal/config"
 )
 
@@ -188,7 +189,7 @@ func (a *App) resumeRemoteTabSessionPathForOpenSelection(tabID, name, sessionPat
 				// Do not publish either transcript from an unconfirmed generation.
 				// A fresh attach resolves Serve's current session before ready.
 				if startRetry := a.reconnectRemoteTabGeneration(tabID, gen); startRetry {
-					a.goRemoteTabSafe("remoteTabResumeReattach", func() { a.reattachRemoteTab(tabID) })
+					procutil.GoRemoteTabSafe(&a.remoteTabTasks, "remoteTabResumeReattach", func() { a.reattachRemoteTab(tabID) }, a.panicSink)
 				}
 				return true
 			}
@@ -217,7 +218,7 @@ func (a *App) resumeRemoteTabSessionPathForOpenSelection(tabID, name, sessionPat
 			a.clearRemoteTabSpectator(tabID, gen)
 			return true
 		}
-		a.goRemoteTabSafe("remoteTabResumeStatus", func() { _, _ = a.RemoteTabStatus(tabID) })
+		procutil.GoRemoteTabSafe(&a.remoteTabTasks, "remoteTabResumeStatus", func() { _, _ = a.RemoteTabStatus(tabID) }, a.panicSink)
 		return true
 	}
 	return a.completeRemoteTabResumeFailure(tabID, tab, client, gen, failureRoute, fmt.Sprintf("remote session %q not found", name))

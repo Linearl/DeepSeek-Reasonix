@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/godbus/dbus/v5"
+	"reasonix/desktop/internal/desktop/procutil"
 )
 
 const (
@@ -167,7 +168,7 @@ func (a *App) startTrayHealthMonitor(t *desktopTray) {
 	}
 	t.cancel = cancel
 	t.healthMu.Unlock()
-	a.goSafe("trayStatusNotifierMonitor", func() {
+	procutil.GoSafe("trayStatusNotifierMonitor", func() {
 		itemName := fmt.Sprintf("org.kde.StatusNotifierItem-%d-1", os.Getpid())
 		probe := newStatusNotifierProbe()
 		defer probe.close()
@@ -187,7 +188,7 @@ func (a *App) startTrayHealthMonitor(t *desktopTray) {
 			case <-timer.C:
 			}
 		}
-	})
+	}, a.panicSink)
 }
 
 // Linux readiness is established by the DBus monitor, not systray.onReady.

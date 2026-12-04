@@ -8,6 +8,8 @@ import (
 	"time"
 
 	wailsruntime "github.com/wailsapp/wails/v2/pkg/runtime"
+
+	"reasonix/desktop/internal/desktop/procutil"
 )
 
 const (
@@ -54,7 +56,7 @@ func newDesktopShellCoordinator(app *App) *desktopShellCoordinator {
 }
 
 func (c *desktopShellCoordinator) start(ctx context.Context) {
-	if c == nil || c.app == nil || c.app.remoteWindowTicket != "" {
+	if c == nil || c.app == nil || c.app.RemoteWindowTicket != "" {
 		return
 	}
 	c.mu.Lock()
@@ -66,7 +68,7 @@ func (c *desktopShellCoordinator) start(ctx context.Context) {
 	c.phase = desktopShellStarting
 	c.mu.Unlock()
 
-	c.app.goSafe("desktopDOMReadyWatchdog", func() {
+	procutil.GoSafe("desktopDOMReadyWatchdog", func() {
 		timer := time.NewTimer(desktopDOMReadyTimeout)
 		defer timer.Stop()
 		select {
@@ -82,9 +84,9 @@ func (c *desktopShellCoordinator) start(ctx context.Context) {
 			// visible recovery path, even when the renderer is still starting.
 			c.app.showMainWindowFrom("startup_dom_timeout")
 		}
-	})
+	}, c.app.panicSink)
 
-	c.app.goSafe("desktopFrontendReadyWatchdog", func() {
+	procutil.GoSafe("desktopFrontendReadyWatchdog", func() {
 		timer := time.NewTimer(desktopFrontendReadyTimeout)
 		defer timer.Stop()
 		select {
@@ -101,7 +103,7 @@ func (c *desktopShellCoordinator) start(ctx context.Context) {
 		if !ready {
 			c.app.handleDesktopFrontendTimeout("startup")
 		}
-	})
+	}, c.app.panicSink)
 }
 
 func (c *desktopShellCoordinator) stop() {
@@ -185,7 +187,7 @@ func (c *desktopShellCoordinator) Present(source string) {
 		return
 	}
 	c.mu.Lock()
-	wasMaximised := c.app.backgroundMaximised.Swap(false)
+	wasMaximised := c.app.BackgroundMaximised.Swap(false)
 	applyDesktopPresentPlan(c.app.ctx, desktopPresentPlanFor(goruntime.GOOS, wasMaximised))
 	c.backgroundHidden = false
 	c.presented = true

@@ -121,7 +121,7 @@ func TestConsumeInitialRemoteWindowLaunchIsIdempotentAcrossDomReady(t *testing.T
 		t.Fatal(err)
 	}
 	a := &App{}
-	a.remoteWindowTicket = ticket
+	a.RemoteWindowTicket = ticket
 	got, first, err := a.consumeInitialRemoteWindowLaunch()
 	if err != nil {
 		t.Fatal(err)
@@ -422,7 +422,7 @@ func TestRemoteWindowRegistryCloseAllTerminatesAll(t *testing.T) {
 
 func TestRemoteWindowLifecycleSkipsPrimaryRuntime(t *testing.T) {
 	a := NewApp()
-	a.remoteWindowTicket = remoteWindowTicketPrefix + "test"
+	a.RemoteWindowTicket = remoteWindowTicketPrefix + "test"
 	a.startup(context.Background())
 	if a.tabsRestored != nil {
 		t.Fatal("remote window initialized local tab restore")
@@ -438,7 +438,7 @@ func TestRemoteWindowLifecycleSkipsPrimaryRuntime(t *testing.T) {
 
 func TestRemoteWindowAssetMiddlewareDoesNotLoadPrimaryFrontend(t *testing.T) {
 	a := &App{}
-	a.remoteWindowTicket = remoteWindowTicketPrefix + "shell"
+	a.RemoteWindowTicket = remoteWindowTicketPrefix + "shell"
 	nextCalled := false
 	h := a.remoteWindowAssetMiddleware()(http.HandlerFunc(func(http.ResponseWriter, *http.Request) {
 		nextCalled = true

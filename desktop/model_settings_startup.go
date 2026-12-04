@@ -3,6 +3,7 @@ package main
 import (
 	"context"
 	"errors"
+	"reasonix/desktop/internal/desktop/procutil"
 	"reasonix/internal/agent"
 	"reasonix/internal/boot"
 	"reasonix/internal/control"
@@ -71,12 +72,12 @@ func (a *App) recordTabStartupFailure(tab *WorkspaceTab, buildGeneration uint64,
 		}
 		// Failed startup emits no agent events. Publish the lease-blocked meta
 		// explicitly so the frontend can offer takeover.
-		a.goSafe("tab-meta-push-lease", func() {
+		procutil.GoSafe("tab-meta-push-lease", func() {
 			if a.tabs[tabID] == nil {
 				return
 			}
 			a.emitRuntimeEvent(tabMetaRefreshEventChannel, TabMetaRefreshEvent{TabID: tabID, Meta: a.MetaForTab(tabID)})
-		})
+		}, a.panicSink)
 	}
 	a.emitReady(wailsCtx, tab.ID)
 }

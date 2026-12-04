@@ -28,6 +28,7 @@ import (
 	"strings"
 	"time"
 
+	"reasonix/desktop/internal/desktop/procutil"
 	"reasonix/internal/control"
 )
 
@@ -76,7 +77,7 @@ func (a *App) armDetachedTurnWallClock(taskID, tabID string, ctrl control.Sessio
 		time.Sleep(50 * time.Millisecond)
 		turnID = ctrl.RuntimeStatus().TurnID
 	}
-	a.goSafe("detachedTurnWallClock:"+tabID, func() {
+	procutil.GoSafe("detachedTurnWallClock:"+tabID, func() {
 		timer := time.NewTimer(limit)
 		defer timer.Stop()
 		<-timer.C
@@ -93,5 +94,5 @@ func (a *App) armDetachedTurnWallClock(taskID, tabID string, ctrl control.Sessio
 			"cause", "detached_turn_wall_clock_exceeded",
 			"task", taskID, "tab", tabID, "turn", turnID, "limit", limit.String())
 		ctrl.Cancel()
-	})
+	}, a.panicSink)
 }

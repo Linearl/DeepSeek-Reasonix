@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"log/slog"
+	"reasonix/desktop/internal/desktop/procutil"
 	goruntime "runtime"
 	"strings"
 	"sync"
@@ -207,9 +208,9 @@ func (a *App) startMainThreadWatchdog() {
 	startNativeMainThreadHeartbeat(uint64(mainThreadHeartbeatInterval / time.Millisecond))
 	a.hangWatchdogMu.Unlock()
 
-	a.goSafe("mainThreadHangWatchdog", func() {
+	procutil.GoSafe("mainThreadHangWatchdog", func() {
 		a.watchMainThreadHeartbeat(ctx)
-	})
+	}, a.panicSink)
 }
 
 func (a *App) stopMainThreadWatchdog() {

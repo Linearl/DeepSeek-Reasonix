@@ -53,18 +53,18 @@ func validateUpdaterRequest(requestID, selectedChannel, expectedVersion string) 
 }
 
 func (a *App) beginUpdaterOperation(requestID string) (func(), error) {
-	a.updaterOperationMu.Lock()
-	defer a.updaterOperationMu.Unlock()
-	if a.updaterOperationID != "" {
+	a.UpdaterOperationMu.Lock()
+	defer a.UpdaterOperationMu.Unlock()
+	if a.UpdaterOperationID != "" {
 		return nil, errUpdateInProgress
 	}
-	a.updaterOperationID = requestID
+	a.UpdaterOperationID = requestID
 	return func() {
-		a.updaterOperationMu.Lock()
-		if a.updaterOperationID == requestID {
-			a.updaterOperationID = ""
+		a.UpdaterOperationMu.Lock()
+		if a.UpdaterOperationID == requestID {
+			a.UpdaterOperationID = ""
 		}
-		a.updaterOperationMu.Unlock()
+		a.UpdaterOperationMu.Unlock()
 	}, nil
 }
 

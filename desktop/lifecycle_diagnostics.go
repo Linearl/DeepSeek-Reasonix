@@ -162,7 +162,7 @@ func newDesktopLifecycleTracker(root, appVersion, appChannel string) *desktopLif
 }
 
 func prepareDesktopDiagnostics(app *App) {
-	if app == nil || app.remoteWindowTicket != "" || version == "dev" {
+	if app == nil || app.RemoteWindowTicket != "" || version == "dev" {
 		return
 	}
 	root := config.MemoryUserDir()
@@ -177,18 +177,18 @@ func prepareDesktopDiagnostics(app *App) {
 	if err != nil {
 		return
 	}
-	app.diagnosticsOwner = true
-	app.diagnosticsOwnerRelease = release
+	app.DiagnosticsOwner = true
+	app.DiagnosticsOwnerRelease = release
 
 	cfg, err := config.Load()
 	if err != nil {
 		return
 	}
-	app.diagnosticsConfigLoaded = true
+	app.DiagnosticsConfigLoaded = true
 	if !cfg.DesktopTelemetry() {
 		return
 	}
-	app.diagnosticsTelemetry = true
+	app.DiagnosticsTelemetry = true
 	tracker := newDesktopLifecycleTracker(root, version, channel)
 	if tracker.start() == nil {
 		app.lifecycle.tracker = tracker
@@ -196,35 +196,35 @@ func prepareDesktopDiagnostics(app *App) {
 }
 
 func (a *App) releaseDesktopDiagnosticsOwnership() {
-	if a == nil || a.diagnosticsOwnerRelease == nil {
+	if a == nil || a.DiagnosticsOwnerRelease == nil {
 		return
 	}
-	a.diagnosticsOwnerRelease()
-	a.diagnosticsOwnerRelease = nil
-	a.diagnosticsOwner = false
-	a.diagnosticsConfigLoaded = false
-	a.diagnosticsTelemetry = false
+	a.DiagnosticsOwnerRelease()
+	a.DiagnosticsOwnerRelease = nil
+	a.DiagnosticsOwner = false
+	a.DiagnosticsConfigLoaded = false
+	a.DiagnosticsTelemetry = false
 }
 
 func initializeLifecycleDiagnostics(app *App) {
-	if app == nil || app.remoteWindowTicket != "" {
+	if app == nil || app.RemoteWindowTicket != "" {
 		return
 	}
 	// Native WebKit recovery is a reliability mechanism, not telemetry. Always
 	// install it; the flag only controls whether sanitized diagnostics upload.
-	telemetry := app.diagnosticsOwner && app.diagnosticsConfigLoaded && version != "dev" && app.diagnosticsTelemetry
+	telemetry := app.DiagnosticsOwner && app.DiagnosticsConfigLoaded && version != "dev" && app.DiagnosticsTelemetry
 	installWebKitProcessObserver(app, telemetry)
-	if !app.diagnosticsOwner {
+	if !app.DiagnosticsOwner {
 		return
 	}
-	if !app.diagnosticsConfigLoaded || version == "dev" {
+	if !app.DiagnosticsConfigLoaded || version == "dev" {
 		return
 	}
 	tracker := app.lifecycle.tracker
 	if tracker == nil {
 		tracker = newDesktopLifecycleTracker(config.MemoryUserDir(), version, channel)
 	}
-	enabled := app.diagnosticsTelemetry
+	enabled := app.DiagnosticsTelemetry
 	legacy := repair.NewStartupTracker("").ObservePreviousRun()
 	if enabled {
 		app.lifecycle.previousRun = legacy

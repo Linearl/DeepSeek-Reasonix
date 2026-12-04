@@ -1,6 +1,7 @@
 package main
 
 import (
+	"reasonix/desktop/internal/desktop/procutil"
 	"strings"
 )
 
@@ -138,7 +139,7 @@ func (a *App) resumeRemoteTabOpenAsync(tabID, name, sessionPath, sessionTitle st
 		}
 		revision = selection.revision
 	}
-	a.goRemoteTabSafe("remoteTabResume", func() {
+	procutil.GoRemoteTabSafe(&a.remoteTabTasks, "remoteTabResume", func() {
 		a.remoteTabMu.Lock()
 		tab := a.remoteTabs[tabID]
 		a.remoteTabMu.Unlock()
@@ -151,7 +152,7 @@ func (a *App) resumeRemoteTabOpenAsync(tabID, name, sessionPath, sessionTitle st
 			a.resumeRemoteTabSessionPathForOpenSelection(tabID, name, sessionPath, sessionTitle, revision, selection)
 		}()
 		a.applyPendingRemoteTabOpenSelection(tabID)
-	})
+	}, a.panicSink)
 }
 
 func restoreRemoteTabOpenSelectionLocked(current *remoteTab, previous *remoteTabOpenSelection) {

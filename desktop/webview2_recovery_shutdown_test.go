@@ -48,7 +48,7 @@ func TestWebView2RequestRestartSuppressedWhileShuttingDown(t *testing.T) {
 
 	// The guard blocks every entry point, not just the browser one: the timer
 	// for an unready renderer fires after shutdown all the same.
-	app.forceQuit.Store(true)
+	app.ForceQuit.Store(true)
 	c.requestRestart("renderer_ready_timeout")
 	if count := strings.Count(readFile(t, journalPath), "restart_suppressed"); count != 2 {
 		t.Fatalf("force-quit restart not suppressed, journal=%s", readFile(t, journalPath))
@@ -58,7 +58,7 @@ func TestWebView2RequestRestartSuppressedWhileShuttingDown(t *testing.T) {
 func TestWebView2RequestRestartSuppressedWhileForceQuitting(t *testing.T) {
 	journalPath := filepath.Join(t.TempDir(), "webview2-recovery.jsonl")
 	app := &App{}
-	app.forceQuit.Store(true)
+	app.ForceQuit.Store(true)
 	now := time.Date(2026, 10, 21, 0, 41, 38, 0, time.UTC)
 	c := newWebView2ShutdownTestCoordinator(t, app, journalPath, func() time.Time { return now })
 

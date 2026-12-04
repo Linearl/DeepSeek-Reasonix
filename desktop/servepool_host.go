@@ -14,6 +14,7 @@ import (
 	"strings"
 	"time"
 
+	"reasonix/desktop/internal/desktop/procutil"
 	"reasonix/internal/config"
 	"reasonix/internal/serve"
 	"reasonix/internal/servepool"
@@ -24,7 +25,7 @@ func (a *App) ServePoolAddress() string {
 	if a == nil {
 		return ""
 	}
-	return a.gatewayAddr
+	return a.GatewayAddr
 }
 
 // startServePool starts the single-entry remote gateway in front of a pool of
@@ -95,13 +96,13 @@ func (a *App) startServePool(ctx context.Context) {
 		slog.Warn("servepool: gateway listen failed", "port", port, "err", err)
 		return
 	}
-	a.gatewayBind = ln.Addr().String()
+	a.GatewayBind = ln.Addr().String()
 	a.servePool = mgr
-	a.gatewayAddr = ln.Addr().String()
+	a.GatewayAddr = ln.Addr().String()
 	srv := &http.Server{Handler: gw}
 	a.gatewaySrv = srv
-	a.goSafe("servepool-gateway", func() { _ = srv.Serve(ln) })
-	slog.Info("servepool: gateway ready", "addr", a.gatewayAddr)
+	procutil.GoSafe("servepool-gateway", func() { _ = srv.Serve(ln) }, a.panicSink)
+	slog.Info("servepool: gateway ready", "addr", a.GatewayAddr)
 }
 
 // closeServePool stops the gateway and all pooled serves.
@@ -114,8 +115,8 @@ func (a *App) closeServePool() {
 		a.servePool.Close()
 		a.servePool = nil
 	}
-	a.gatewayAddr = ""
-	a.gatewayBind = ""
+	a.GatewayAddr = ""
+	a.GatewayBind = ""
 }
 
 func projectRootsFromRegistry() []string {
@@ -352,8 +353,8 @@ func (a *App) ServePoolStatus() map[string]any {
 	return map[string]any{
 		"enabled":       s.Enabled,
 		"running":       a.gatewaySrv != nil,
-		"bind":          a.gatewayBind,
-		"addr":          a.gatewayAddr,
+		"bind":          a.GatewayBind,
+		"addr":          a.GatewayAddr,
 		"port":          gatewayPort(),
 		"token":         loadOrCreateGatewayToken(),
 		"listen":        fmt.Sprintf("0.0.0.0:%d", gatewayPort()),

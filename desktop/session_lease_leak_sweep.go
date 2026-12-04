@@ -36,6 +36,7 @@ import (
 	"sync"
 	"time"
 
+	"reasonix/desktop/internal/desktop/procutil"
 	"reasonix/internal/agent"
 )
 
@@ -183,11 +184,11 @@ func (a *App) sweepOrphanedSessionLeases(now time.Time) {
 // process owns anymore), so an untouched install pays one map check per
 // active key per 5 minutes and changes nothing else.
 func (a *App) startSessionLeaseLeakSweeper() {
-	a.goSafe("sessionLeaseLeakSweeper", func() {
+	procutil.GoSafe("sessionLeaseLeakSweeper", func() {
 		ticker := time.NewTicker(sessionLeaseLeakSweepInterval)
 		defer ticker.Stop()
 		for now := range ticker.C {
 			a.sweepOrphanedSessionLeases(now)
 		}
-	})
+	}, a.panicSink)
 }

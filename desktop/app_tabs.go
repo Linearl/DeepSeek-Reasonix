@@ -13,6 +13,7 @@ import (
 
 	"github.com/wailsapp/wails/v2/pkg/runtime"
 
+	"reasonix/desktop/internal/desktop/procutil"
 	"reasonix/internal/config"
 	"reasonix/internal/control"
 	"reasonix/internal/event"
@@ -342,7 +343,7 @@ func (a *App) snapshotAllTabs() {
 
 // shutdown snapshots all tabs, saves the final window geometry, and closes tabs.
 func (a *App) shutdown(context.Context) {
-	if a.remoteWindowTicket != "" {
+	if a.RemoteWindowTicket != "" {
 		// Remote web window child has no local state to stop.
 		return
 	}
@@ -366,7 +367,7 @@ func (a *App) domReady(_ context.Context) {
 	// SA_ONSTACK flags required by Go; this is a no-op outside Linux.
 	webview.RepairWebKitSignalHandlers()
 
-	if a.remoteWindowTicket != "" {
+	if a.RemoteWindowTicket != "" {
 		a.domReadyRemoteWindow()
 		return
 	}
@@ -404,7 +405,7 @@ func (a *App) domReady(_ context.Context) {
 		if goruntime.GOOS == "windows" {
 			// Preserve the established Windows maximise -> show ordering through
 			// the unified presentation plan without appending SW_RESTORE.
-			a.backgroundMaximised.Store(true)
+			a.BackgroundMaximised.Store(true)
 		} else {
 			runtime.WindowMaximise(a.ctx)
 		}
@@ -426,14 +427,14 @@ func (a *App) completeFrontendStartup() {
 	// 任务 824 ⑤: webview 就绪是启动链用户体感的终点；再等 10s 让各 tab 的
 	// hydrate 到达（P5）与 UI apply（P6）落进收集窗，然后发 boot:summary
 	// （幂等，兜底触发见 startupKickTabRestore）。纯延迟日志，零行为变更。
-	a.goSafe("bootSummaryAtFrontendReady", func() {
+	procutil.GoSafe("bootSummaryAtFrontendReady", func() {
 		timer := time.NewTimer(10 * time.Second)
 		defer timer.Stop()
 		<-timer.C
 		boot.BootTimelineEmitSummary("frontend-ready+10s")
-	})
+	}, a.panicSink)
 	ctx := a.ctx
-	a.goSafe("recordHealthyConfig", func() {
+	procutil.GoSafe("recordHealthyConfig", func() {
 		timer := time.NewTimer(2 * time.Second)
 		defer timer.Stop()
 		select {
@@ -452,14 +453,14 @@ func (a *App) completeFrontendStartup() {
 		} else if archived {
 			slog.Info("desktop: archived superseded update transaction")
 		}
-	})
+	}, a.panicSink)
 }
 
 // ReportDesktopWebViewReady is the content-process heartbeat. OnDomReady proves
 // native navigation completed; this bound call additionally proves that React
 // and the Wails bridge are responsive after a renderer reload.
 func (a *App) ReportDesktopWebViewReady() {
-	if a == nil || a.shuttingDown.Load() || a.forceQuit.Load() {
+	if a == nil || a.shuttingDown.Load() || a.ForceQuit.Load() {
 		return
 	}
 	if a.webView2Recovery != nil {
@@ -475,7 +476,7 @@ func (a *App) ReportDesktopWebViewReady() {
 			// dom_ready→frontend_ready 的大头是这条健康规则的等待，不是挂载耗时。
 			// 纯计时，零行为；新增 mark 不改变 frontend_ready 既有语义。
 			boot.BootTimelineNoteMark("frontend_mounted")
-			a.goSafe("startDesktopTrayAfterFrontendReady", func() { a.startTray() })
+			procutil.GoSafe("startDesktopTrayAfterFrontendReady", func() { a.startTray() }, a.panicSink)
 		}
 		if healthy {
 			if a.desktopShell.linuxRecovery != nil {
@@ -487,13 +488,13 @@ func (a *App) ReportDesktopWebViewReady() {
 }
 
 func (a *App) commitPendingUpdateHealth() error {
-	if a == nil || strings.TrimSpace(a.healthyUpdateCreatedAt) == "" ||
-		strings.TrimSpace(a.healthyUpdateTransactionID) == "" {
+	if a == nil || strings.TrimSpace(a.HealthyUpdateCreatedAt) == "" ||
+		strings.TrimSpace(a.HealthyUpdateTransactionID) == "" {
 		return nil
 	}
 	return markPendingUpdateHealthyAfterReady(
 		version,
-		a.healthyUpdateCreatedAt,
-		a.healthyUpdateTransactionID,
+		a.HealthyUpdateCreatedAt,
+		a.HealthyUpdateTransactionID,
 	)
 }

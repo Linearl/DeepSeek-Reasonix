@@ -8,6 +8,7 @@ import (
 	"strings"
 	"time"
 
+	"reasonix/desktop/internal/desktop/procutil"
 	"reasonix/internal/config"
 )
 
@@ -118,11 +119,11 @@ func (a *App) emitTopicActivation(ev TopicActivationEvent) {
 // still needed. SetActiveTab passes false: a direct tab click does not prune
 // the pending tab, so its build may legitimately finish.
 func (a *App) supersedePendingTopicActivationLocked(exceptTabID string, cancelBuild bool) (string, string) {
-	reqID := a.latestActivationRequestID
-	tabID := a.pendingActivationTabID
-	a.activationGen++
-	a.latestActivationRequestID = ""
-	a.pendingActivationTabID = ""
+	reqID := a.LatestActivationRequestID
+	tabID := a.PendingActivationTabID
+	a.ActivationGen++
+	a.LatestActivationRequestID = ""
+	a.PendingActivationTabID = ""
 	if cancelBuild && tabID != "" && tabID != exceptTabID {
 		if prev := a.tabs[tabID]; prev != nil {
 			a.supersedeTabBuildLocked(prev)
@@ -143,9 +144,9 @@ func (a *App) supersedePendingTopicActivation(exceptTabID string) (string, strin
 // must survive an older completion's cleanup.
 func (a *App) finishTopicActivation(gen uint64, requestID string) {
 	a.mu.Lock()
-	if a.activationGen == gen && a.latestActivationRequestID == requestID {
-		a.latestActivationRequestID = ""
-		a.pendingActivationTabID = ""
+	if a.ActivationGen == gen && a.LatestActivationRequestID == requestID {
+		a.LatestActivationRequestID = ""
+		a.PendingActivationTabID = ""
 	}
 	a.mu.Unlock()
 }
@@ -193,9 +194,9 @@ func (a *App) StartTopicActivation(req TopicActivationRequest) (TopicActivationT
 	// either way.
 	a.mu.Lock()
 	prevReqID, prevTabID := a.supersedePendingTopicActivationLocked(meta.ID, true)
-	gen := a.activationGen
-	a.latestActivationRequestID = requestID
-	a.pendingActivationTabID = meta.ID
+	gen := a.ActivationGen
+	a.LatestActivationRequestID = requestID
+	a.PendingActivationTabID = meta.ID
 	a.mu.Unlock()
 
 	if prevReqID != "" {
@@ -203,9 +204,9 @@ func (a *App) StartTopicActivation(req TopicActivationRequest) (TopicActivationT
 	}
 	a.emitTopicActivation(TopicActivationEvent{RequestID: requestID, TabID: meta.ID, Phase: topicActivationPhaseStarting})
 
-	a.goSafe("topic-activation-completion", func() {
+	procutil.GoSafe("topic-activation-completion", func() {
 		a.runTopicActivationCompletion(gen, requestID, meta.ID)
-	})
+	}, a.panicSink)
 
 	return TopicActivationTicket{RequestID: requestID, TabID: meta.ID, Meta: meta}, nil
 }
@@ -245,9 +246,9 @@ func (a *App) runTopicActivationCompletion(gen uint64, requestID, tabID string) 
 	defer a.singleSurfaceMu.Unlock()
 
 	a.mu.RLock()
-	latest := a.activationGen == gen &&
-		a.latestActivationRequestID == requestID &&
-		a.pendingActivationTabID == tabID &&
+	latest := a.ActivationGen == gen &&
+		a.LatestActivationRequestID == requestID &&
+		a.PendingActivationTabID == tabID &&
 		a.tabs[tabID] != nil
 	a.mu.RUnlock()
 	if !latest {
@@ -309,9 +310,9 @@ func (a *App) runTopicActivationCompletion(gen uint64, requestID, tabID string) 
 func (a *App) emitTopicActivationReadyIfCurrent(gen uint64, requestID, tabID string) bool {
 	a.mu.RLock()
 	tab := a.tabs[tabID]
-	ok := a.activationGen == gen &&
-		a.latestActivationRequestID == requestID &&
-		a.pendingActivationTabID == tabID &&
+	ok := a.ActivationGen == gen &&
+		a.LatestActivationRequestID == requestID &&
+		a.PendingActivationTabID == tabID &&
 		tab != nil && tab.Ready && tab.Ctrl != nil
 	a.mu.RUnlock()
 	if !ok {
@@ -403,9 +404,9 @@ func (a *App) scheduleTabMetaExtrasRefresh(tabID string) {
 	if tab == nil || !tab.metaExtrasRefreshing.CompareAndSwap(false, true) {
 		return
 	}
-	a.goSafe("tab-meta-extras-refresh", func() {
+	procutil.GoSafe("tab-meta-extras-refresh", func() {
 		a.refreshTabMetaExtras(tab)
-	})
+	}, a.panicSink)
 }
 
 // refreshTabMetaExtras recomputes the expensive Meta fields off-lock (a cheap

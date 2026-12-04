@@ -9,6 +9,7 @@ import (
 	"sync"
 	"time"
 
+	"reasonix/desktop/internal/desktop/procutil"
 	"reasonix/internal/agent"
 	"reasonix/internal/billing"
 	"reasonix/internal/boot"
@@ -162,7 +163,7 @@ func (a *App) startColdCacheCompactLoop() {
 		firstSeen: make(map[string]int64),
 		inFlight:  make(map[string]bool),
 	}
-	a.goSafe("coldCacheCompactLoop", l.run)
+	procutil.GoSafe("coldCacheCompactLoop", l.run, a.panicSink)
 }
 
 const (

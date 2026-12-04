@@ -10,6 +10,7 @@ import (
 	"sync"
 	"time"
 
+	"reasonix/desktop/internal/desktop/procutil"
 	"reasonix/internal/agent"
 	"reasonix/internal/control"
 	"reasonix/internal/secrets"
@@ -216,9 +217,9 @@ func (a *App) kickDeferredRebuildRetry() {
 	if a.ctx == nil {
 		return
 	}
-	a.goSafe("deferredRebuildKick", func() {
+	procutil.GoSafe("deferredRebuildKick", func() {
 		_ = a.deferredRebuildTick(false)
-	})
+	}, a.panicSink)
 }
 
 func (a *App) retryDeferredRebuild(tabID string, request deferredRebuildRequest) {

@@ -10,6 +10,7 @@ import (
 	"sync/atomic"
 	"time"
 
+	"reasonix/desktop/internal/desktop/procutil"
 	"reasonix/internal/config"
 )
 
@@ -95,7 +96,7 @@ func (a *App) showMainWindowFrom(source string) {
 		if a.desktopShell.coordinator != nil {
 			a.desktopShell.coordinator.Present(source)
 		} else {
-			applyDesktopPresentPlan(a.ctx, desktopPresentPlanFor("", a.backgroundMaximised.Swap(false)))
+			applyDesktopPresentPlan(a.ctx, desktopPresentPlanFor("", a.BackgroundMaximised.Swap(false)))
 		}
 		a.kickDeferredRebuildRetry()
 		return
@@ -116,12 +117,12 @@ func (a *App) showMainWindowFrom(source string) {
 	if a.desktopShell.coordinator != nil {
 		a.desktopShell.coordinator.Present(source)
 	} else {
-		applyDesktopPresentPlan(a.ctx, desktopPresentPlanFor("", a.backgroundMaximised.Swap(false)))
+		applyDesktopPresentPlan(a.ctx, desktopPresentPlanFor("", a.BackgroundMaximised.Swap(false)))
 	}
-	a.goSafe("windowRestoreMonitor", func() {
+	procutil.GoSafe("windowRestoreMonitor", func() {
 		restored := waitForWindowRestoreConfirmation()
 		a.completeWindowRestoreAttempt(attemptID, state, restored)
-	})
+	}, a.panicSink)
 	a.kickDeferredRebuildRetry()
 }
 

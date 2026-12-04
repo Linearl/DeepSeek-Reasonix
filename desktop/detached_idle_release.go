@@ -6,6 +6,7 @@ import (
 	"strconv"
 	"time"
 
+	"reasonix/desktop/internal/desktop/procutil"
 	"reasonix/internal/agent"
 )
 
@@ -67,13 +68,13 @@ func parseDetachedIdleMinutes(raw string) int {
 // is re-read every tick so flipping the env on a future restart is enough and
 // a disabled loop costs nothing.
 func (a *App) startDetachedIdleReleaseLoop() {
-	a.goSafe("detachedIdleReleaseLoop", func() {
+	procutil.GoSafe("detachedIdleReleaseLoop", func() {
 		ticker := time.NewTicker(detachedIdleReleaseTick)
 		defer ticker.Stop()
 		for now := range ticker.C {
 			a.releaseIdleDetachedSessions(now)
 		}
-	})
+	}, a.panicSink)
 }
 
 // releaseIdleDetachedSessions releases every detached runtime whose session is

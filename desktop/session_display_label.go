@@ -60,7 +60,7 @@ func sessionStampLabelFromBase(base string) string {
 // would collide into identical friendly labels (tl1330 修复方向：
 // 「继承原会话标题+『(已恢复)』后缀」).
 func (a *App) recoveredSessionLabelSuffix() string {
-	switch a.desktopLocale.Load() {
+	switch a.DesktopLocale.Load() {
 	case desktopLocaleZh:
 		return "（已恢复）"
 	case desktopLocaleZhTW:

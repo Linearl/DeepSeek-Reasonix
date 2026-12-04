@@ -33,10 +33,7 @@ type turnSubmissionState struct {
 func (t *WorkspaceTab) recordTurnStarted(now int64) int64 {
 	t.telemMu.Lock()
 	defer t.telemMu.Unlock()
-	if t.usageTelemetry.activeTurnStartedAt == 0 {
-		t.usageTelemetry.activeTurnStartedAt = now
-	}
-	return t.usageTelemetry.activeTurnStartedAt
+	return t.usageTelemetry.BeginTurn(now)
 }
 
 func (t *WorkspaceTab) turnStartedAt() int64 {
@@ -45,7 +42,7 @@ func (t *WorkspaceTab) turnStartedAt() int64 {
 	}
 	t.telemMu.Lock()
 	defer t.telemMu.Unlock()
-	return t.usageTelemetry.activeTurnStartedAt
+	return t.usageTelemetry.TurnStartedAt()
 }
 
 // setBinding reroutes the sink while invalidating correlations that were

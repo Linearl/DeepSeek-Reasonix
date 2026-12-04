@@ -4,6 +4,7 @@ import (
 	"context"
 	"os"
 	"path/filepath"
+	"reasonix/desktop/internal/desktop/tabcore"
 	"testing"
 	"time"
 
@@ -457,7 +458,7 @@ func TestTelemetryLastContextRoundTripAndLegacyDefaults(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "session.jsonl.telemetry.json")
 	want := tabTelemetrySnapshot{
 		Version: 2,
-		Usage: sessionUsageStats{
+		Usage: tabcore.SessionUsageStats{
 			PromptTokens:           100,
 			TotalTokens:            120,
 			CacheWriteTokens:       5,

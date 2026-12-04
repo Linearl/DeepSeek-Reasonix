@@ -6,6 +6,7 @@ import (
 	"strings"
 	"time"
 
+	"reasonix/desktop/internal/desktop/procutil"
 	"reasonix/internal/agent"
 	"reasonix/internal/boot"
 	"reasonix/internal/config"
@@ -160,7 +161,7 @@ func (a *App) spawnAsyncEffortRebuild(tab *WorkspaceTab, tabID, level string, sw
 	a.asyncEffortRebuild[tabID] = st
 	a.asyncEffortMu.Unlock()
 	slog.Info("desktop: effort switch", "tab", tabID, "path", "fallback-async", "level", level, "elapsed_ms", time.Since(switchStarted).Milliseconds()) // task 148/tl1388: the call returns here and the rebuild settles later (paired against the runtime build end path=fallback line); elapsed_ms: task 148.
-	a.goSafe("async-effort-rebuild", func() { a.runAsyncEffortRebuild(tab, tabID, st, switchStarted) })
+	procutil.GoSafe("async-effort-rebuild", func() { a.runAsyncEffortRebuild(tab, tabID, st, switchStarted) }, a.panicSink)
 }
 
 // runAsyncEffortRebuild drains one tab's background effort rebuild loop: each

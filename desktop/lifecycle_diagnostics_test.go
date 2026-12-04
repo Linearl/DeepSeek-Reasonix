@@ -145,13 +145,13 @@ func TestDesktopDiagnosticsOwnershipIsNonBlockingAndExclusive(t *testing.T) {
 		first.lifecycle.tracker.clean()
 		first.releaseDesktopDiagnosticsOwnership()
 	})
-	if !first.diagnosticsOwner {
+	if !first.DiagnosticsOwner {
 		t.Fatal("first process did not claim diagnostics ownership")
 	}
 
 	second := NewApp()
 	prepareDesktopDiagnostics(second)
-	if second.diagnosticsOwner {
+	if second.DiagnosticsOwner {
 		second.releaseDesktopDiagnosticsOwnership()
 		t.Fatal("second process unexpectedly claimed diagnostics ownership")
 	}
@@ -163,7 +163,7 @@ func TestDesktopDiagnosticsOwnershipIsNonBlockingAndExclusive(t *testing.T) {
 		second.lifecycle.tracker.clean()
 		second.releaseDesktopDiagnosticsOwnership()
 	})
-	if !second.diagnosticsOwner {
+	if !second.DiagnosticsOwner {
 		t.Fatal("ownership was not released for the next process")
 	}
 }
@@ -175,16 +175,16 @@ func TestDesktopDiagnosticsSkipsNonPrimaryLaunchModes(t *testing.T) {
 	})
 
 	remote := NewApp()
-	remote.remoteWindowTicket = "remote"
+	remote.RemoteWindowTicket = "remote"
 	prepareDesktopDiagnostics(remote)
-	if remote.diagnosticsOwner {
+	if remote.DiagnosticsOwner {
 		t.Fatal("remote window claimed diagnostics ownership")
 	}
 
 	version = "dev"
 	dev := NewApp()
 	prepareDesktopDiagnostics(dev)
-	if dev.diagnosticsOwner {
+	if dev.DiagnosticsOwner {
 		t.Fatal("dev build claimed diagnostics ownership")
 	}
 

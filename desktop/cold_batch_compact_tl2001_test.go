@@ -34,35 +34,35 @@ func TestColdBatchCompactSelection(t *testing.T) {
 		},
 		{
 			// 对偶 ①：冷却时间内的大会话不压（体积条件不豁免冷却条件）。
-			name: "duel A: huge but inside cooldown window",
+			name:           "duel A: huge but inside cooldown window",
 			lastActivityAt: recent, sizeBytes: 5 << 20, idleHours: 144, minBytes: 400 * kb,
 			want: false, wantReason: "not idle past the cooldown",
 		},
 		{
 			// 对偶 ②：超冷却时间的小会话不压（过短对话不值得压）。
-			name: "duel B: cold but tiny",
+			name:           "duel B: cold but tiny",
 			lastActivityAt: longAgo, sizeBytes: 100 * kb, idleHours: 144, minBytes: 400 * kb,
 			want: false, wantReason: "context under the size floor",
 		},
 		{
 			// 边界：空闲恰好等于冷却阈值 → 不压（严格大于才入选）。
-			name: "boundary: idle exactly at threshold",
+			name:           "boundary: idle exactly at threshold",
 			lastActivityAt: now.Add(-144 * time.Hour).UnixMilli(), sizeBytes: 500 * kb, idleHours: 144, minBytes: 400 * kb,
 			want: false, wantReason: "not idle past the cooldown",
 		},
 		{
 			// 边界：体积恰好等于门限 → 压（< 才算 under floor）。
-			name: "boundary: size exactly at floor",
+			name:           "boundary: size exactly at floor",
 			lastActivityAt: longAgo, sizeBytes: 400 * kb, idleHours: 144, minBytes: 400 * kb,
 			want: true, wantReason: "eligible",
 		},
 		{
-			name: "no activity stamp",
+			name:           "no activity stamp",
 			lastActivityAt: 0, sizeBytes: 500 * kb, idleHours: 144, minBytes: 400 * kb,
 			want: false, wantReason: "no activity stamp",
 		},
 		{
-			name: "invalid config: idleHours zero",
+			name:           "invalid config: idleHours zero",
 			lastActivityAt: longAgo, sizeBytes: 500 * kb, idleHours: 0, minBytes: 400 * kb,
 			want: false, wantReason: "invalid config",
 		},

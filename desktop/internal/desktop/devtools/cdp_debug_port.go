@@ -37,7 +37,7 @@ import (
 //     <REASONIX_HOME>/logs/desktop/cdp-endpoint.txt so tooling can read the
 //     actual port instead of guessing; the file is removed on shutdown.
 //
-// The remote web child windows (app.remoteWindowTicket) never enable the
+// The remote web child windows (app.RemoteWindowTicket) never enable the
 // endpoint: they are single-purpose surfaces with no bindings.
 
 const (

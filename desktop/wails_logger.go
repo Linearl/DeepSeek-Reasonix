@@ -61,7 +61,7 @@ func (l *crashCaptureLogger) Error(message string) {
 }
 
 func (l *crashCaptureLogger) captureWebView2Failure(message string) {
-	if goruntime.GOOS != "windows" || webView2NativeObserverInstalled() || l.app == nil || !l.app.diagnosticsTelemetry {
+	if goruntime.GOOS != "windows" || webView2NativeObserverInstalled() || l.app == nil || !l.app.DiagnosticsTelemetry {
 		return
 	}
 	kind, ok := parseWebView2ProcessFailure(message)

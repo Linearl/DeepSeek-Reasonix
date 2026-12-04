@@ -3,6 +3,7 @@ package main
 import (
 	"context"
 	"net/http"
+	"reasonix/desktop/internal/desktop/procutil"
 	"time"
 )
 
@@ -19,7 +20,7 @@ func (a *App) reconcileRemoteTabReclaimOwnership(
 	base, expectedPath string,
 	stillCurrent func(*remoteTab) bool,
 ) {
-	a.goRemoteTabSafe("reclaimOwnershipProbe", func() {
+	procutil.GoRemoteTabSafe(&a.remoteTabTasks, "reclaimOwnershipProbe", func() {
 		probeCtx, probeCancel := context.WithTimeout(context.Background(), 15*time.Second)
 		defer probeCancel()
 		view, err := takeoverOwnership(probeCtx, client, base, expectedPath)
@@ -37,5 +38,5 @@ func (a *App) reconcileRemoteTabReclaimOwnership(
 		meta := remoteTabMetaLocked(current)
 		a.remoteTabMu.Unlock()
 		a.emitRemoteEvent("remote-tab:updated", meta)
-	})
+	}, a.panicSink)
 }

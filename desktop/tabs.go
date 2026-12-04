@@ -16,6 +16,7 @@ import (
 	boottime "reasonix/desktop/internal/desktop/boot"
 	"reasonix/desktop/internal/desktop/open"
 	"reasonix/desktop/internal/desktop/silenttrace"
+	"reasonix/desktop/internal/desktop/tabcore"
 	"reasonix/internal/agent"
 	"reasonix/internal/billing"
 	"reasonix/internal/boot"
@@ -143,8 +144,8 @@ type WorkspaceTab struct {
 	saveCond *sync.Cond
 
 	// readTelemetry tracks files read during this tab's session.
-	readTelemetry  []readFileRecord
-	usageTelemetry sessionUsageStats
+	readTelemetry  []tabcore.ReadFileRecord
+	usageTelemetry tabcore.SessionUsageStats
 	// runtimeCostQuote is an automatic wallet-currency hint for the live tab.
 	// It is deliberately outside usageTelemetry so it cannot be persisted into
 	// telemetry/history or become configuration. Guarded by telemMu.
@@ -219,176 +220,10 @@ const (
 	topicStatusDivergedRecovery = "diverged_recovery"
 )
 
-type readFileRecord struct {
-	Path      string `json:"path"`
-	Turn      int    `json:"turn"`
-	Time      int64  `json:"time"`
-	Offset    int    `json:"offset,omitempty"`
-	Limit     int    `json:"limit,omitempty"`
-	Truncated bool   `json:"truncated,omitempty"`
-}
-
-type sessionUsageStats struct {
-	PromptTokens     int `json:"promptTokens"`
-	CompletionTokens int `json:"completionTokens"`
-	TotalTokens      int `json:"totalTokens"`
-	ReasoningTokens  int `json:"reasoningTokens"`
-	CacheHitTokens   int `json:"cacheHitTokens"`
-	CacheMissTokens  int `json:"cacheMissTokens"`
-	CacheWriteTokens int `json:"cacheWriteTokens,omitempty"`
-	// CacheWriteBilledTokens preserves provider-specific cache-write pricing
-	// across persisted telemetry repricing without changing hit-rate totals.
-	CacheWriteBilledTokens float64 `json:"cacheWriteBilledTokens,omitempty"`
-	Estimated              bool    `json:"estimated,omitempty"`
-	// LastUsedTokens is the executor-reported context fill (prompt+completion)
-	// from the most recent turn. It is persisted so the status bar / context
-	// panel can show a meaningful fill percentage after a session rebind
-	// rebuilds the controller (which resets the in-memory executor state).
-	LastUsedTokens int `json:"lastUsedTokens,omitempty"`
-	// Per-turn token breakdown from the most recent turn. Persisted separately
-	// from the cumulative totals above so the context-panel donut chart and
-	// type breakdown survive a session rebind (which resets executor.LastUsage).
-	LastPromptTokens     int     `json:"lastPromptTokens,omitempty"`
-	LastCompletionTokens int     `json:"lastCompletionTokens,omitempty"`
-	LastReasoningTokens  int     `json:"lastReasoningTokens,omitempty"`
-	LastCacheHitTokens   int     `json:"lastCacheHitTokens,omitempty"`
-	LastCacheMissTokens  int     `json:"lastCacheMissTokens,omitempty"`
-	LastEstimated        bool    `json:"lastEstimated,omitempty"`
-	RequestCount         int     `json:"requestCount"`
-	ElapsedMs            int64   `json:"elapsedMs"`
-	SessionCost          float64 `json:"sessionCost,omitempty"`
-	SessionCurrency      string  `json:"sessionCurrency,omitempty"`
-	SessionCostUsd       float64 `json:"sessionCostUsd,omitempty"`
-	// SessionCostComplete is false only for true anomalies (unrecoverable cost
-	// facts); zero-priced segments stay complete with a partialPricedCount on
-	// the session quote (tl1379 口径).
-	SessionCostComplete bool `json:"sessionCostComplete,omitempty"`
-	// CostLedger stores occurrence-time quotes keyed by model+source+fingerprint+rateDate.
-	CostLedger *billing.Ledger `json:"costLedger,omitempty"`
-	// SessionCostQuote is the aggregate quote for the current display currency.
-	SessionCostQuote *billing.CostQuote          `json:"sessionCostQuote,omitempty"`
-	Sources          map[string]usageSourceStats `json:"sources,omitempty"`
-
-	activeTurnStartedAt int64
-	sourceSessionCache  map[string]sourceSessionCacheCounters
-}
-
-type usageSourceStats struct {
-	PromptTokens           int                `json:"promptTokens"`
-	CompletionTokens       int                `json:"completionTokens"`
-	TotalTokens            int                `json:"totalTokens"`
-	ReasoningTokens        int                `json:"reasoningTokens"`
-	CacheHitTokens         int                `json:"cacheHitTokens"`
-	CacheMissTokens        int                `json:"cacheMissTokens"`
-	CacheWriteTokens       int                `json:"cacheWriteTokens,omitempty"`
-	CacheWriteBilledTokens float64            `json:"cacheWriteBilledTokens,omitempty"`
-	Estimated              bool               `json:"estimated,omitempty"`
-	RequestCount           int                `json:"requestCount"`
-	SessionCost            float64            `json:"sessionCost,omitempty"`
-	SessionCurrency        string             `json:"sessionCurrency,omitempty"`
-	SessionCostUsd         float64            `json:"sessionCostUsd,omitempty"`
-	CostQuote              *billing.CostQuote `json:"costQuote,omitempty"`
-}
-
-// rebindSourcesFromLedger projects per-source cost stats directly from the
-// occurrence-time CostLedger via EntriesBySource() for the given display
-// currency. This guarantees that switching display currency or applying a
-// runtime wallet hint keeps per-source totals strictly bound to the session
-// total, uses ISO currency codes, and never sums mixed currencies as float64.
-func rebindSourcesFromLedger(usage *sessionUsageStats, display string) {
-	if usage == nil || usage.CostLedger == nil || len(usage.CostLedger.Entries) == 0 {
-		return
-	}
-	bySource := usage.CostLedger.EntriesBySource()
-	if len(usage.Sources) == 0 && len(bySource) == 0 {
-		return
-	}
-	if usage.Sources == nil {
-		usage.Sources = make(map[string]usageSourceStats, len(bySource))
-	}
-	display = billing.NormalizeCurrency(display)
-	for source, src := range usage.Sources {
-		entries := bySource[source]
-		if len(entries) == 0 {
-			src.CostQuote = nil
-			src.SessionCost = 0
-			src.SessionCostUsd = 0
-			src.SessionCurrency = ""
-			usage.Sources[source] = src
-			continue
-		}
-		sort.Slice(entries, func(i, j int) bool {
-			return entries[i].Key < entries[j].Key
-		})
-		quotes := make([]billing.CostQuote, 0, len(entries))
-		for _, ent := range entries {
-			quotes = append(quotes, ent.Quote)
-		}
-		sq := billing.AggregateQuotes(quotes, display)
-		src.CostQuote = &sq
-		if sq.Selected != nil {
-			src.SessionCost = sq.Selected.Float64()
-			src.SessionCostUsd = src.SessionCost
-			src.SessionCurrency = sq.LegacyCurrencyCode()
-		} else {
-			src.SessionCost = 0
-			src.SessionCostUsd = 0
-			src.SessionCurrency = ""
-		}
-		usage.Sources[source] = src
-	}
-}
-
-type sourceSessionCacheCounters struct {
-	Hit  int
-	Miss int
-}
-
-func cloneSessionUsageStats(in sessionUsageStats) sessionUsageStats {
-	out := in
-	if len(in.Sources) > 0 {
-		out.Sources = make(map[string]usageSourceStats, len(in.Sources))
-		maps.Copy(out.Sources, in.Sources)
-	}
-	if len(in.sourceSessionCache) > 0 {
-		out.sourceSessionCache = make(map[string]sourceSessionCacheCounters, len(in.sourceSessionCache))
-		maps.Copy(out.sourceSessionCache, in.sourceSessionCache)
-	}
-	return out
-}
-
-func (s *sessionUsageStats) cacheTokenDelta(source string, u *provider.Usage, sessionHit, sessionMiss int) (hit, miss int) {
-	if u != nil {
-		hit = u.CacheHitTokens
-		miss = u.CacheMissTokens
-	}
-	if source != event.UsageSourceExecutor && source != event.UsageSourcePlanner {
-		return hit, miss
-	}
-	if sessionHit+sessionMiss <= 0 {
-		return hit, miss
-	}
-	if s.sourceSessionCache == nil {
-		s.sourceSessionCache = map[string]sourceSessionCacheCounters{}
-	}
-	prev, ok := s.sourceSessionCache[source]
-	s.sourceSessionCache[source] = sourceSessionCacheCounters{Hit: sessionHit, Miss: sessionMiss}
-	if !ok {
-		return sessionHit, sessionMiss
-	}
-	if sessionHit < prev.Hit || sessionMiss < prev.Miss {
-		if hit+miss > 0 {
-			return hit, miss
-		}
-		return sessionHit, sessionMiss
-	}
-	return sessionHit - prev.Hit, sessionMiss - prev.Miss
-}
-
 type tabTelemetrySnapshot struct {
-	Version   int               `json:"version"`
-	ReadFiles []readFileRecord  `json:"readFiles"`
-	Usage     sessionUsageStats `json:"usage"`
+	Version   int                       `json:"version"`
+	ReadFiles []tabcore.ReadFileRecord  `json:"readFiles"`
+	Usage     tabcore.SessionUsageStats `json:"usage"`
 	// Trace 是 tl1979 的 turn 观测块（bounded 32 回合计数 + iostate 进程级
 	// 累计）；可选且 omitempty——旧文件/旧读端零影响，Version 维持 3。
 	Trace *turnTraceSnapshotBlock `json:"turnTrace,omitempty"`
@@ -696,8 +531,8 @@ func cloneDetachedRuntimeTab(tab *WorkspaceTab, key, path string) *WorkspaceTab 
 		return nil
 	}
 	tab.telemMu.Lock()
-	readTelemetry := append([]readFileRecord(nil), tab.readTelemetry...)
-	usageTelemetry := cloneSessionUsageStats(tab.usageTelemetry)
+	readTelemetry := append([]tabcore.ReadFileRecord(nil), tab.readTelemetry...)
+	usageTelemetry := tabcore.CloneSessionUsageStats(tab.usageTelemetry)
 	telemetrySessionKey := tab.telemetrySessionKey
 	tab.telemMu.Unlock()
 	pinnedFiles, pendingLegacyPinnedFiles := tab.pinnedFilesState()
@@ -808,8 +643,8 @@ func applyRuntimeTab(target, source *WorkspaceTab, path string, wailsCtx context
 		return
 	}
 	source.telemMu.Lock()
-	readTelemetry := append([]readFileRecord(nil), source.readTelemetry...)
-	usageTelemetry := cloneSessionUsageStats(source.usageTelemetry)
+	readTelemetry := append([]tabcore.ReadFileRecord(nil), source.readTelemetry...)
+	usageTelemetry := tabcore.CloneSessionUsageStats(source.usageTelemetry)
 	telemetrySessionKey := source.telemetrySessionKey
 	source.telemMu.Unlock()
 	pinnedFiles, pendingLegacyPinnedFiles := source.pinnedFilesState()
@@ -995,7 +830,7 @@ func (a *App) attachExistingSessionRuntimeCore(tab *WorkspaceTab, path string, w
 	return true
 }
 
-func (t *WorkspaceTab) recordReadFile(rec readFileRecord) {
+func (t *WorkspaceTab) recordReadFile(rec tabcore.ReadFileRecord) {
 	t.telemMu.Lock()
 	t.readTelemetry = append(t.readTelemetry, rec)
 	t.telemMu.Unlock()
@@ -1003,10 +838,7 @@ func (t *WorkspaceTab) recordReadFile(rec readFileRecord) {
 
 func (t *WorkspaceTab) recordTurnDone(now int64) {
 	t.telemMu.Lock()
-	if started := t.usageTelemetry.activeTurnStartedAt; started > 0 && now >= started {
-		t.usageTelemetry.ElapsedMs += now - started
-		t.usageTelemetry.activeTurnStartedAt = 0
-	}
+	t.usageTelemetry.EndTurn(now)
 	t.telemMu.Unlock()
 }
 
@@ -1043,7 +875,7 @@ func (t *WorkspaceTab) recordUsage(e event.Event) {
 	t.usageTelemetry.CompletionTokens += u.CompletionTokens
 	t.usageTelemetry.TotalTokens += u.TotalTokens
 	t.usageTelemetry.ReasoningTokens += u.ReasoningTokens
-	cacheHitTokens, cacheMissTokens := t.usageTelemetry.cacheTokenDelta(source, u, e.SessionHit, e.SessionMiss)
+	cacheHitTokens, cacheMissTokens := t.usageTelemetry.CacheTokenDelta(source, u, e.SessionHit, e.SessionMiss)
 	t.usageTelemetry.CacheHitTokens += cacheHitTokens
 	t.usageTelemetry.CacheMissTokens += cacheMissTokens
 	t.usageTelemetry.CacheWriteTokens += u.CacheWriteTokens
@@ -1069,7 +901,7 @@ func (t *WorkspaceTab) recordUsage(e event.Event) {
 		t.usageTelemetry.LastEstimated = u.Estimated
 	}
 	if t.usageTelemetry.Sources == nil {
-		t.usageTelemetry.Sources = map[string]usageSourceStats{}
+		t.usageTelemetry.Sources = map[string]tabcore.UsageSourceStats{}
 	}
 	src := t.usageTelemetry.Sources[source]
 	src.PromptTokens += u.PromptTokens
@@ -1138,7 +970,7 @@ func (t *WorkspaceTab) recordUsage(e event.Event) {
 		t.usageTelemetry.Sources[source] = src
 		// tl1922 (Cost-B): derive per-source cost stats from CostLedger via
 		// EntriesBySource() instead of raw float64 addition + currency symbol.
-		rebindSourcesFromLedger(&t.usageTelemetry, persistedDisplay)
+		tabcore.RebindSourcesFromLedger(&t.usageTelemetry, persistedDisplay)
 	} else {
 		t.usageTelemetry.Sources[source] = src
 	}
@@ -1170,21 +1002,16 @@ func (a *App) repriceTabUsageForCurrentCurrency(tab *WorkspaceTab) {
 func (t *WorkspaceTab) telemetrySnapshot() tabTelemetrySnapshot {
 	t.telemMu.Lock()
 	defer t.telemMu.Unlock()
-	records := make([]readFileRecord, len(t.readTelemetry))
+	records := make([]tabcore.ReadFileRecord, len(t.readTelemetry))
 	copy(records, t.readTelemetry)
 	usage := t.usageTelemetry
-	if started := usage.activeTurnStartedAt; started > 0 {
-		now := time.Now().UnixMilli()
-		if now >= started {
-			usage.ElapsedMs += now - started
-		}
-	}
+	now := time.Now().UnixMilli()
+
 	if len(t.usageTelemetry.Sources) > 0 {
-		usage.Sources = make(map[string]usageSourceStats, len(t.usageTelemetry.Sources))
+		usage.Sources = make(map[string]tabcore.UsageSourceStats, len(t.usageTelemetry.Sources))
 		maps.Copy(usage.Sources, t.usageTelemetry.Sources)
 	}
-	usage.activeTurnStartedAt = 0
-	usage.sourceSessionCache = nil
+	usage.FoldVolatileForSnapshot(now)
 	// tl1979: turn 观测块（幂等快照，不消耗 hub 记录）。
 	return tabTelemetrySnapshot{Version: 3, ReadFiles: records, Usage: usage, Trace: appTurnTraceHub.snapshotForSession(t.currentSessionPath())}
 }
@@ -1214,14 +1041,14 @@ func (t *WorkspaceTab) displayTelemetrySnapshot() tabTelemetrySnapshot {
 	// tl1922 (Cost-B): rebind per-source stats on the display copy so wallet
 	// hints keep Sources strictly consistent with the top-line session total
 	// without mutating persisted telemetry.
-	rebindSourcesFromLedger(&snapshot.Usage, runtimeDisplay)
+	tabcore.RebindSourcesFromLedger(&snapshot.Usage, runtimeDisplay)
 	return snapshot
 }
 
 func (t *WorkspaceTab) resetTelemetry(sessionPath string) {
 	t.telemMu.Lock()
 	t.readTelemetry = nil
-	t.usageTelemetry = sessionUsageStats{}
+	t.usageTelemetry = tabcore.SessionUsageStats{}
 	t.runtimeCostDisplayCurrency = ""
 	t.runtimeCostQuote = nil
 	t.runtimeCostGeneration++
@@ -2278,7 +2105,7 @@ func (s *tabEventSink) recordReadTelemetry(e event.Event) {
 	if sp != "" {
 		tab.syncTelemetryToSession(sp)
 	}
-	tab.recordReadFile(readFileRecord{
+	tab.recordReadFile(tabcore.ReadFileRecord{
 		Path:      path,
 		Turn:      turn,
 		Time:      time.Now().UnixMilli(),
@@ -6528,8 +6355,8 @@ func (a *App) saveTabsCollectLocked() (string, []desktopTabEntry, string, uint64
 			entries = append(entries, persistedDesktopTabEntry(tab))
 		}
 	}
-	a.tabsSaveVersion++
-	return dir, entries, persistedActiveTabID(entries, a.activeTabID), a.tabsSaveVersion
+	a.TabsSaveVersion++
+	return dir, entries, persistedActiveTabID(entries, a.activeTabID), a.TabsSaveVersion
 }
 
 // failedStartupTabLocked reports whether a tab has NOT reached a usable runtime
@@ -6559,9 +6386,9 @@ func (a *App) failedStartupTabLocked(tab *WorkspaceTab) bool {
 // writes must be serialized because every save uses the same destination and
 // fixed .tmp path.
 func (a *App) saveTabsWrite(dir string, entries []desktopTabEntry, activeID string, version uint64) {
-	a.tabsSaveMu.Lock()
-	defer a.tabsSaveMu.Unlock()
-	if version < a.tabsLastWrittenVersion {
+	a.TabsSaveMu.Lock()
+	defer a.TabsSaveMu.Unlock()
+	if version < a.TabsLastWrittenVersion {
 		return
 	}
 
@@ -6585,7 +6412,7 @@ func (a *App) saveTabsWrite(dir string, entries []desktopTabEntry, activeID stri
 	if err := fileutil.AtomicWriteFile(path, b, 0o644); err != nil {
 		return
 	}
-	a.tabsLastWrittenVersion = version
+	a.TabsLastWrittenVersion = version
 }
 
 func (a *App) orderedTabIDsLocked() []string {
@@ -7346,16 +7173,16 @@ func (a *App) setDesktopLocale(locale string) {
 	normalized := strings.ToLower(strings.TrimSpace(locale))
 	switch {
 	case strings.HasPrefix(normalized, "zh-tw"), strings.HasPrefix(normalized, "zh-hant"):
-		a.desktopLocale.Store(desktopLocaleZhTW)
+		a.DesktopLocale.Store(desktopLocaleZhTW)
 	case strings.HasPrefix(normalized, "zh"):
-		a.desktopLocale.Store(desktopLocaleZh)
+		a.DesktopLocale.Store(desktopLocaleZh)
 	default:
-		a.desktopLocale.Store(desktopLocaleEn)
+		a.DesktopLocale.Store(desktopLocaleEn)
 	}
 }
 
 func (a *App) localizedDefaultTopicTitle() string {
-	switch a.desktopLocale.Load() {
+	switch a.DesktopLocale.Load() {
 	case desktopLocaleZh:
 		return defaultTopicTitle
 	case desktopLocaleZhTW:
@@ -7599,7 +7426,7 @@ func topicTitleRoot(scope, workspaceRoot string) string {
 func (a *App) forkTopicTitle(title string) string {
 	base := strings.TrimSpace(title)
 	if base == "" || isDefaultTopicTitle(base) || base == "Global" {
-		switch a.desktopLocale.Load() {
+		switch a.DesktopLocale.Load() {
 		case desktopLocaleEn:
 			return "Forked session"
 		case desktopLocaleZhTW:
@@ -7611,7 +7438,7 @@ func (a *App) forkTopicTitle(title string) string {
 	if strings.HasSuffix(base, " · 分叉") || strings.HasSuffix(base, " · fork") {
 		return base
 	}
-	if a.desktopLocale.Load() == desktopLocaleEn {
+	if a.DesktopLocale.Load() == desktopLocaleEn {
 		return base + " · fork"
 	}
 	return base + " · 分叉"
@@ -7883,7 +7710,7 @@ func saveTelemetry(path string, snapshot tabTelemetrySnapshot) error {
 		snapshot.Version = 3
 	}
 	if snapshot.ReadFiles == nil {
-		snapshot.ReadFiles = []readFileRecord{}
+		snapshot.ReadFiles = []tabcore.ReadFileRecord{}
 	}
 	b, err := json.MarshalIndent(snapshot, "", "  ")
 	if err != nil {
@@ -7895,12 +7722,12 @@ func saveTelemetry(path string, snapshot tabTelemetrySnapshot) error {
 func loadTelemetry(path string) tabTelemetrySnapshot {
 	b, err := readFileUTF8(path)
 	if err != nil {
-		return tabTelemetrySnapshot{Version: 3, ReadFiles: []readFileRecord{}}
+		return tabTelemetrySnapshot{Version: 3, ReadFiles: []tabcore.ReadFileRecord{}}
 	}
 	var snapshot tabTelemetrySnapshot
 	if err := json.Unmarshal(b, &snapshot); err == nil && (snapshot.Version > 0 || snapshot.ReadFiles != nil) {
 		if snapshot.ReadFiles == nil {
-			snapshot.ReadFiles = []readFileRecord{}
+			snapshot.ReadFiles = []tabcore.ReadFileRecord{}
 		}
 		if snapshot.Usage.SessionCost == 0 && snapshot.Usage.SessionCostUsd > 0 {
 			snapshot.Usage.SessionCost = snapshot.Usage.SessionCostUsd
@@ -7937,9 +7764,9 @@ func loadTelemetry(path string) tabTelemetrySnapshot {
 		}
 		return snapshot
 	}
-	var records []readFileRecord
+	var records []tabcore.ReadFileRecord
 	if err := json.Unmarshal(b, &records); err != nil || records == nil {
-		records = []readFileRecord{}
+		records = []tabcore.ReadFileRecord{}
 	}
 	return tabTelemetrySnapshot{Version: 1, ReadFiles: records}
 }
@@ -8828,25 +8655,25 @@ type ContextPanelInfo struct {
 	// 443) is the cumulative reasoning subset of SessionCompletionTokens: the
 	// per-turn ReasoningTokens only reflects the latest attempt, so a 700K-
 	// context conversation otherwise reads as a few hundred "推理" tokens.
-	SessionCacheHitTokens   int                         `json:"sessionCacheHitTokens"`
-	SessionCacheMissTokens  int                         `json:"sessionCacheMissTokens"`
-	SessionCompletionTokens int                         `json:"sessionCompletionTokens"`
-	SessionReasoningTokens  int                         `json:"sessionReasoningTokens,omitempty"`
-	SessionEstimated        bool                        `json:"sessionEstimated,omitempty"`
-	RequestCount            int                         `json:"requestCount"`
-	ElapsedMs               int64                       `json:"elapsedMs"`
-	SessionCost             float64                     `json:"sessionCost"`
-	SessionCurrency         string                      `json:"sessionCurrency,omitempty"`
-	SessionCostUsd          float64                     `json:"sessionCostUsd,omitempty"`
-	SessionCostComplete     bool                        `json:"sessionCostComplete,omitempty"`
-	SessionCostEstimated    bool                        `json:"sessionCostEstimated,omitempty"`
-	SessionBillingMode      string                      `json:"sessionBillingMode,omitempty"`
-	SessionCostQuote        *billing.CostQuote          `json:"sessionCostQuote,omitempty"`
-	Sources                 map[string]usageSourceStats `json:"sources,omitempty"`
-	Mock                    bool                        `json:"mock,omitempty"`
-	ReadFiles               []readFileRecord            `json:"readFiles"`
-	ChangedFiles            []ChangedFileInfo           `json:"changedFiles"`
-	ContextBudget           *ContextBudgetInfo          `json:"contextBudget,omitempty"`
+	SessionCacheHitTokens   int                                 `json:"sessionCacheHitTokens"`
+	SessionCacheMissTokens  int                                 `json:"sessionCacheMissTokens"`
+	SessionCompletionTokens int                                 `json:"sessionCompletionTokens"`
+	SessionReasoningTokens  int                                 `json:"sessionReasoningTokens,omitempty"`
+	SessionEstimated        bool                                `json:"sessionEstimated,omitempty"`
+	RequestCount            int                                 `json:"requestCount"`
+	ElapsedMs               int64                               `json:"elapsedMs"`
+	SessionCost             float64                             `json:"sessionCost"`
+	SessionCurrency         string                              `json:"sessionCurrency,omitempty"`
+	SessionCostUsd          float64                             `json:"sessionCostUsd,omitempty"`
+	SessionCostComplete     bool                                `json:"sessionCostComplete,omitempty"`
+	SessionCostEstimated    bool                                `json:"sessionCostEstimated,omitempty"`
+	SessionBillingMode      string                              `json:"sessionBillingMode,omitempty"`
+	SessionCostQuote        *billing.CostQuote                  `json:"sessionCostQuote,omitempty"`
+	Sources                 map[string]tabcore.UsageSourceStats `json:"sources,omitempty"`
+	Mock                    bool                                `json:"mock,omitempty"`
+	ReadFiles               []tabcore.ReadFileRecord            `json:"readFiles"`
+	ChangedFiles            []ChangedFileInfo                   `json:"changedFiles"`
+	ContextBudget           *ContextBudgetInfo                  `json:"contextBudget,omitempty"`
 	// Task 442: live view composition segments for the gauge popup's
 	// segmented bar. Nil when the controller predates the accessor — the
 	// frontend then hides the bar instead of showing zeros.
@@ -8902,10 +8729,10 @@ func (a *App) ContextPanel(tabID string) ContextPanelInfo {
 	}
 	a.mu.RUnlock()
 	if !ok {
-		return ContextPanelInfo{ReadFiles: []readFileRecord{}, ChangedFiles: []ChangedFileInfo{}}
+		return ContextPanelInfo{ReadFiles: []tabcore.ReadFileRecord{}, ChangedFiles: []ChangedFileInfo{}}
 	}
 
-	info := ContextPanelInfo{ReadFiles: []readFileRecord{}, ChangedFiles: []ChangedFileInfo{}}
+	info := ContextPanelInfo{ReadFiles: []tabcore.ReadFileRecord{}, ChangedFiles: []ChangedFileInfo{}}
 	if ctrl != nil {
 		if sp := ctrl.SessionPath(); sp != "" {
 			tab.syncTelemetryToSession(sp)

@@ -8,6 +8,7 @@ import (
 	"sync"
 	"time"
 
+	"reasonix/desktop/internal/desktop/procutil"
 	"reasonix/internal/agent"
 	"reasonix/internal/config"
 	"reasonix/internal/control"
@@ -481,7 +482,7 @@ type eventsIdleSweepLoop struct {
 // session, while switching auto on applies without a restart.
 func (a *App) startEventsIdleSweepLoop() {
 	l := &eventsIdleSweepLoop{a: a, park: make(map[string]eventsIdleSweepPark), ledgerPark: make(map[string]int64)}
-	a.goSafe("eventsIdleSweepLoop", l.run)
+	procutil.GoSafe("eventsIdleSweepLoop", l.run, a.panicSink)
 }
 
 func (l *eventsIdleSweepLoop) run() {

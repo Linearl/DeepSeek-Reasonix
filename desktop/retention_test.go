@@ -121,7 +121,7 @@ func TestInstallRetentionWiredInsideStartupServices(t *testing.T) {
 		t.Fatal("startupStartLocalServices body not terminated by a following func")
 	}
 	inner := body[start : start+end]
-	if !strings.Contains(inner, `a.goSafe("installRetention", a.enforceInstallRetention)`) {
+	if !strings.Contains(inner, `procutil.GoSafe("installRetention", a.enforceInstallRetention, a.panicSink)`) {
 		t.Fatal("install retention must be triggered inside startupStartLocalServices " +
 			"(startup-confirmed point) — see desktop/retention.go for the contract")
 	}

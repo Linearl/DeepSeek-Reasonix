@@ -15,6 +15,7 @@ import (
 	"sync/atomic"
 	"time"
 
+	"reasonix/desktop/internal/desktop/procutil"
 	"reasonix/internal/control"
 	"reasonix/internal/plugin"
 )
@@ -116,10 +117,10 @@ func (a *App) appOriginURL(server string) (string, error) {
 	s.origins[server] = o
 	go func() { _ = o.http.Serve(ln) }()
 	if a.ctx != nil {
-		a.goSafe("mcpAppOrigin:"+server, func() {
+		procutil.GoSafe("mcpAppOrigin:"+server, func() {
 			<-a.ctx.Done()
 			_ = o.http.Close()
-		})
+		}, a.panicSink)
 	}
 	return o.relayURL(), nil
 }

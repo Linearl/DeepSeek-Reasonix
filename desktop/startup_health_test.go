@@ -163,8 +163,8 @@ func TestCaptureAndCommitPendingUpdateHealthUsesExactStartupIdentity(t *testing.
 	app := NewApp()
 	capturePendingUpdateHealthIdentity(app)
 	wantID := repair.UpdateTransactionID(tx)
-	if app.healthyUpdateCreatedAt != tx.CreatedAt || app.healthyUpdateTransactionID != wantID {
-		t.Fatalf("captured health identity=(%q,%q), want (%q,%q)", app.healthyUpdateCreatedAt, app.healthyUpdateTransactionID, tx.CreatedAt, wantID)
+	if app.HealthyUpdateCreatedAt != tx.CreatedAt || app.HealthyUpdateTransactionID != wantID {
+		t.Fatalf("captured health identity=(%q,%q), want (%q,%q)", app.HealthyUpdateCreatedAt, app.HealthyUpdateTransactionID, tx.CreatedAt, wantID)
 	}
 	called := false
 	markPendingUpdateHealthyAfterReady = func(running, createdAt, transactionID string) error {
@@ -199,9 +199,9 @@ func TestCapturePendingUpdateHealthAcceptsVersionPrefixMismatch(t *testing.T) {
 	}
 	app := &App{}
 	capturePendingUpdateHealthIdentity(app)
-	if app.healthyUpdateCreatedAt == "" || app.healthyUpdateTransactionID == "" {
+	if app.HealthyUpdateCreatedAt == "" || app.HealthyUpdateTransactionID == "" {
 		t.Fatalf("expected health identity for v-prefix mismatch, got createdAt=%q id=%q",
-			app.healthyUpdateCreatedAt, app.healthyUpdateTransactionID)
+			app.HealthyUpdateCreatedAt, app.HealthyUpdateTransactionID)
 	}
 }
 
@@ -213,7 +213,7 @@ func TestCapturePendingUpdateHealthRejectsDifferentTargetVersion(t *testing.T) {
 	}
 	app := NewApp()
 	capturePendingUpdateHealthIdentity(app)
-	if app.healthyUpdateCreatedAt != "" || app.healthyUpdateTransactionID != "" {
+	if app.HealthyUpdateCreatedAt != "" || app.HealthyUpdateTransactionID != "" {
 		t.Fatalf("captured unrelated transaction: %+v", app)
 	}
 }

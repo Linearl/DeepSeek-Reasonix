@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"reasonix/desktop/internal/desktop/procutil"
 	"strings"
 	"time"
 )
@@ -59,7 +60,7 @@ func (a *App) startHistoryIdlePrefetch() {
 	ctx, cancel := context.WithCancel(a.ctx)
 	a.historyIdlePrefetchCancel = cancel
 	a.historySliceMu.Unlock()
-	a.goSafe("historyIdlePrefetch", func() { a.historyIdlePrefetchLoop(ctx) })
+	procutil.GoSafe("historyIdlePrefetch", func() { a.historyIdlePrefetchLoop(ctx) }, a.panicSink)
 }
 
 // stopHistoryIdlePrefetch stops the idle prefetch loop; called from shutdown.

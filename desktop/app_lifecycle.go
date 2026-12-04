@@ -16,6 +16,7 @@ import (
 
 	"github.com/wailsapp/wails/v2/pkg/runtime"
 
+	"reasonix/desktop/internal/desktop/procutil"
 	"reasonix/internal/agent"
 	"reasonix/internal/config"
 	"reasonix/internal/control"
@@ -54,6 +55,7 @@ func (a *App) jsProfilingMiddleware() func(http.Handler) http.Handler {
 // last session's desktop-tabs.json.
 func NewApp() *App {
 	a := &App{
+		panicSink:            writePendingCrash,
 		tabs:                 map[string]*WorkspaceTab{},
 		runtimeByID:          map[string]*desktopSessionRuntime{},
 		runtimeBySessionKey:  map[string]*desktopSessionRuntime{},
@@ -88,13 +90,13 @@ func NewApp() *App {
 			"detail": detail,
 		})
 	})
-	a.remoteWindowOwnerID = newRemoteWindowOwnerID()
+	a.RemoteWindowOwnerID = newRemoteWindowOwnerID()
 	a.desktopShell.trayState = "probing"
 	a.webView2Recovery = newWebView2RecoveryCoordinator(a)
 	a.desktopShell.linuxRecovery = newLinuxWebKitRecoveryCoordinator(a)
 	a.desktopShell.coordinator = newDesktopShellCoordinator(a)
 	a.servePool = nil
-	a.gatewayAddr = ""
+	a.GatewayAddr = ""
 	a.gatewaySrv = nil
 	a.workspaceHub = newWorkspaceChangeHub(a)
 	a.terminals = newTerminalManager(a)
@@ -155,7 +157,7 @@ func (a *App) startup(ctx context.Context) {
 	a.webView2Recovery.startGuidance(ctx)
 	a.desktopShell.coordinator.start(ctx)
 	a.lifecycle.tracker.markAsync("ready")
-	if a.remoteWindowTicket != "" {
+	if a.RemoteWindowTicket != "" {
 		// Remote web window child: no local tabs, tray, heartbeat, providers,
 		// or remote manager. domReady consumes the ticket and navigates; the
 		// owner watcher closes the window if the primary Desktop disappears.
@@ -229,7 +231,7 @@ func (a *App) startupStartLocalServices(ctx context.Context) {
 	// startup — reaching this point proves the new version booted, which is the
 	// update-confirmed precondition the rollback-source rule needs. Background
 	// and idempotent: every launch converges versions/ to active + 3 histories.
-	a.goSafe("installRetention", a.enforceInstallRetention)
+	procutil.GoSafe("installRetention", a.enforceInstallRetention, a.panicSink)
 }
 
 // startupPushAgentSettings forwards the config values the agent layer cannot
@@ -284,14 +286,14 @@ func (a *App) startupStartMonitors() {
 		// 不跑它永远不会命中；把「下一步」直接写进日志（设置面板可开主监控）。
 		slog.Info("desktop: perf monitor heap-high armed but perf monitor off — the trigger rides the perf monitor's sampling loop; enable experimental_perf_monitor to activate it")
 	}
-	a.goSafe("iconrepair.RepairDesktopIconIntegration", func() {
+	procutil.GoSafe("iconrepair.RepairDesktopIconIntegration", func() {
 		if err := iconrepair.RepairDesktopIconIntegration(); err != nil {
 			slog.Debug("desktop: repair native icon integration", "err", err)
 		}
-	})
-	a.goSafe("applyWindowIconsFromExecutable", func() {
+	}, a.panicSink)
+	procutil.GoSafe("applyWindowIconsFromExecutable", func() {
 		applyWindowIconsFromExecutable()
-	})
+	}, a.panicSink)
 
 	if cfg, err := config.Load(); err == nil && cfg.DesktopMetrics() && version != "dev" {
 		a.metrics.Store(newMetricsAggregator(config.MemoryUserDir()))
@@ -406,39 +408,39 @@ func (a *App) startupKickTabRestore() {
 	go a.restoreOrBuildTabs()
 	a.registerHistoryIndexEvents()
 	a.startSessionCatalog()
-	a.goSafe("refreshBotRuntime", a.refreshBotRuntime)
+	procutil.GoSafe("refreshBotRuntime", a.refreshBotRuntime, a.panicSink)
 	// tl1998: the fork's own install beacon (boot/daily/counters) replaces the
 	// retired upstream launch ping. Asynchronous and jittered inside
 	// sendBeacons — the startup path never waits on it.
-	a.goSafe("sendBeacons", a.sendBeacons)
-	a.goSafe("flushMetrics", a.flushMetrics)
+	procutil.GoSafe("sendBeacons", a.sendBeacons, a.panicSink)
+	procutil.GoSafe("flushMetrics", a.flushMetrics, a.panicSink)
 	// Task 663 gap (4): capture the pending-crash queue BEFORE the flush ships
 	// or drops it, so startup's one-click analysis can offer the previous
 	// run's Go panic. Synchronous on purpose.
 	a.snapshotPendingCrashForAnalysis()
-	a.goSafe("flushPendingCrash", a.flushPendingCrash)
+	procutil.GoSafe("flushPendingCrash", a.flushPendingCrash, a.panicSink)
 	// After restoreOrBuildTabs is launched: the GC's first sweep waits on
 	// tabsRestored so it never observes the pre-restore empty tab map.
 	a.startRecoveryGC()
 	// 任务 824 ⑤: boot:summary 的兜底触发——webview 迟迟不 healthy（白屏/
 	// 崩溃边缘）时也能在 45s 后拿到一份汇总快照（覆盖 0930 基线最坏 38.2s
 	// 的单路 boot）。先到先得，幂等；零行为变更。
-	a.goSafe("bootSummaryFallback", func() {
+	procutil.GoSafe("bootSummaryFallback", func() {
 		timer := time.NewTimer(45 * time.Second)
 		defer timer.Stop()
 		<-timer.C
 		boot.BootTimelineEmitSummary("tabs-restored+45s")
-	})
+	}, a.panicSink)
 }
 
 func (a *App) beforeClose(ctx context.Context) bool {
-	if a.remoteWindowTicket != "" {
+	if a.RemoteWindowTicket != "" {
 		// A remote web window closes immediately — nothing to snapshot, lease,
 		// or hide. Closing it must not stop the remote Serve or the main
 		// process's SSH connection.
 		return false
 	}
-	if a.forceQuit.Swap(false) || sysquit.ConsumeSystemQuitRequested() {
+	if a.ForceQuit.Swap(false) || sysquit.ConsumeSystemQuitRequested() {
 		return false
 	}
 	cfg, _, err := a.loadDesktopUserConfigForView()
@@ -452,7 +454,7 @@ func (a *App) beforeClose(ctx context.Context) bool {
 		// Never query native maximise state here: during close the Win32 DPI
 		// path can report 0 and panic inside Wails ScaleToDefaultDPI. Use the
 		// last frontend-reported geometry instead.
-		a.backgroundMaximised.Store(window.LastKnownMaximised())
+		a.BackgroundMaximised.Store(window.LastKnownMaximised())
 		window.SaveWindowStateSync()
 		a.snapshotAllTabs()
 		if a.desktopShell.coordinator != nil {
@@ -507,7 +509,7 @@ func (a *App) waitForTrayReady(timeout time.Duration) bool {
 func (a *App) isTrayReady() bool {
 	a.mu.RLock()
 	defer a.mu.RUnlock()
-	return a.trayReady
+	return a.TrayReady
 }
 
 func (a *App) trayReadySignal() <-chan struct{} {
@@ -566,7 +568,7 @@ func (a *App) quitApp() {
 	if a.ctx == nil {
 		return
 	}
-	a.forceQuit.Store(true)
+	a.ForceQuit.Store(true)
 	runtime.Quit(a.ctx)
 }
 
