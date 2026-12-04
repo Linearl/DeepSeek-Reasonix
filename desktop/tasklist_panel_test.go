@@ -168,9 +168,11 @@ func TestResolveTasklistDBPath(t *testing.T) {
 	if got := resolveTasklistDBPath("  D:/tl/other.db "); got != filepath.Clean("D:/tl/other.db") {
 		t.Errorf("override lost: %q", got)
 	}
-	// 空值回落内置默认：%APPDATA%/reasonix/global-workspace/docs/reasonix/tasklist/tasklist.db
+	// 空值回落内置默认：%APPDATA%/reasonix/global-workspace/.reasonix/tasklist/tasklist.db
+	// （1746 Q2 20261129 迁移：数据目录迁 .reasonix/tasklist，SSOT=
+	// internal/tasklist/db.go DefaultPath，desktop 侧 defaultTasklistDBPath 委托之。）
 	t.Setenv("APPDATA", filepath.Join("t:", "appdata"))
-	want := filepath.Join("t:", "appdata", "reasonix", "global-workspace", "docs", "reasonix", "tasklist", "tasklist.db")
+	want := filepath.Join("t:", "appdata", "reasonix", "global-workspace", ".reasonix", "tasklist", "tasklist.db")
 	if got := resolveTasklistDBPath(""); got != filepath.Clean(want) {
 		t.Errorf("default path: got %q want %q", got, filepath.Clean(want))
 	}
