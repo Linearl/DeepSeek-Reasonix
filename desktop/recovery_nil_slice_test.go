@@ -6,7 +6,7 @@ package main
 // 渲染树读 .length 同步抛错，SectionBoundary 接成分区失败横幅「设置加载失败。
 // Cannot read properties of null (reading 'length')」。两处根：
 //  ① ListRecoveryChains——全部候选的探测/重放都以非限额错误失败时
-//     set.Chains 保持 nil（这里用「探测判出 DAG、重放撞未知条目类型硬错误」
+//     set.Chains 保持 nil（这里用「探测判出 schema-2、重放撞未知条目类型硬错误」
 //     的 events 日志夹具复现该路径）；
 //  ② ListSessionRepairRecordsFor——修复日志不存在（常态）返回 nil, nil。
 

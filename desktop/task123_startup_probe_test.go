@@ -6,7 +6,7 @@ package main
 // read that startup pays for.
 //
 // Why it is checked in: the fix for task 123 (bounded tail overlay instead of a
-// full DAG replay) is only verifiable against real large sessions, and the
+// full log replay) is only verifiable against real large sessions, and the
 // numbers below are the acceptance evidence for "same 36.9 MiB session,
 // startup:total ≤1000 ms". Re-run it whenever the cold/live history read path
 // changes:
@@ -140,7 +140,7 @@ func task123ProbeStartupHistory(t *testing.T, sessionDir, sessionPath string) {
 		t.Logf("    => warm page entries=%d stamped=%d/%d ms=%d", len(warm.Entries), warmStamped, warmUsers, warmElapsed.Milliseconds())
 
 		// The retreat path: with historyTimeOverlayFullLookup the same page pays
-		// the full DAG replay again — the "before" number for the task-123
+		// the full log replay again — the "before" number for the task-123
 		// comparison (4.0 s of the measured 5.0 s startup on a 146 MiB log).
 		historyTimeOverlayFullLookup = true
 		var full HistorySlice

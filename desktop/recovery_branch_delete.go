@@ -27,7 +27,7 @@ import (
 //  ② 回收语义：两路都进可恢复的 .trash（副本走 TrashRecoveryBranchForced 的
 //     同一条协议；head 走 retire 标记，独有条目在下一次单写轮换时被裁掉，
 //     轮换前可随时切回——比文件回收站更保守）。
-//  ③ 关联引用：副本删除清自动会话映射 + 目录缓存 + DAG 图缓存；head 删除
+//  ③ 关联引用：副本删除清自动会话映射 + 目录缓存 + 会话图缓存；head 删除
 //     让目录 catalog 重新对账，事件树刷新。
 //  ④ 删除后列表即时刷新由前端 load() 负责（本函数只保证后端状态已变）。
 
@@ -127,7 +127,7 @@ func (a *App) DeleteRecoveryBranch(path string) error {
 		defer a.lockRuntimeMutation("delete-recovery-branch")()
 		a.sessionRemovalMu.Lock()
 		defer a.sessionRemovalMu.Unlock()
-		// A copy open in a tab (read-only ones included) keeps its own DAG state;
+		// A copy open in a tab (read-only ones included) keeps its own replay state;
 		// archiving it under the tab's feet would leave the tab reading a file
 		// that no longer exists in the directory listing. tl1414：面板行标签取同族
 		// topic title，活 tab 自己的转录本也以副本行的形态出现——这正是用户点删
@@ -157,7 +157,7 @@ func (a *App) DeleteRecoveryBranch(path string) error {
 	// Same cache hygiene as the guarded copy delete (task 715): an archived
 	// branch must stop pinning its replayed graph.
 	if freed, ok := agent.InvalidateSessionGraph(sessionPath); ok {
-		slog.Info("desktop: invalidated dag graph cache on recovery branch delete",
+		slog.Info("desktop: invalidated session graph cache on recovery branch delete",
 			"path", sessionPath, "freed_bytes", freed)
 	}
 	a.removeSessionCatalogPath(sessionPath, "recovery_branch_deleted")
@@ -169,7 +169,7 @@ func (a *App) DeleteRecoveryBranch(path string) error {
 // DeleteSessionVersionHead retires one non-current head of a schema-2 session
 // log, as chosen in the versions panel.
 //
-// "Delete" for a head is the DAG's own retire marker, not a file move: the head
+// "Delete" for a head is the schema-2 log's own retire marker, not a file move: the head
 // stops being listed or selectable, and its exclusive events are dropped at the
 // next single-writer rotation. Until that rotation the head can still be
 // reached by replay with retired included, which is the 1064 recoverability

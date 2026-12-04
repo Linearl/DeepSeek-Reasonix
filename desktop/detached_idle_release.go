@@ -182,7 +182,7 @@ func (a *App) releaseDetachedSession(key string, tab *WorkspaceTab, idle time.Du
 	// graph with it. The save above (save-chain alignment) already made the
 	// durable file current, so a reopen replays fresh with nothing lost.
 	if freed, ok := agent.InvalidateSessionGraph(closingSessionPath); ok {
-		slog.Info("desktop: invalidated dag graph cache on detached release",
+		slog.Info("desktop: invalidated session graph cache on detached release",
 			"key", key, "freed_bytes", freed)
 	}
 	slog.Info("desktop: detached session released (idle)",

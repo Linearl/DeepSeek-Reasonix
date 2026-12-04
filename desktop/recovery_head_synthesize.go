@@ -110,7 +110,7 @@ func (a *App) SynthesizeSessionHeads(mainPath, headID string) (HeadSynthesisRepo
 	// the consolidation engine works on transcript files, and a head is one
 	// chain inside the canonical transcript's event log. For a v3 head the
 	// synthesis therefore targets the canonical transcript itself (the head's
-	// chain is already part of that log's DAG), which is also what makes the
+	// chain is already part of that log's graph), which is also what makes the
 	// "其余分支" set = the conversation's recovery copies + its other heads.
 	winnerPath := ""
 	if headID != "" && headID != agent.SessionMainHead {

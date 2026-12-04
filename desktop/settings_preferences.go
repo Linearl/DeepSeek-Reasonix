@@ -1339,51 +1339,51 @@ func (a *App) pushEventsRotationSettings() {
 	)
 }
 
-// SetDagGraphCacheCapacity stores the tunable replayed-graph cache LRU
+// SetSessionGraphCacheCapacity stores the tunable replayed-graph cache LRU
 // capacity (task 196fix2) and pushes it into the agent save path immediately
 // — no restart: the next save already judges with the new capacity. The
 // config layer refuses out-of-range values (1..16), so the settings UI (task
 // 347, cache-tuning page) and the file can never disagree about what is
 // stored. A failed load after the write is logged rather than silently
 // leaving the agent on the old capacity (same pattern as the 333 push).
-func (a *App) SetDagGraphCacheCapacity(capacity int) error {
-	if err := a.applyConfigOnly(func(c *config.Config) error { return c.SetDagGraphCacheCapacity(capacity) }); err != nil {
+func (a *App) SetSessionGraphCacheCapacity(capacity int) error {
+	if err := a.applyConfigOnly(func(c *config.Config) error { return c.SetSessionGraphCacheCapacity(capacity) }); err != nil {
 		return err
 	}
 	if cfg, err := config.Load(); err == nil {
-		agent.SetSessionGraphCacheCapacity(config.DagGraphCacheCapacity(cfg))
+		agent.SetSessionGraphCacheCapacity(config.SessionGraphCacheCapacity(cfg))
 	} else {
-		slog.Warn("desktop: dag graph cache capacity push skipped (config load failed)", "err", err)
+		slog.Warn("desktop: session graph cache capacity push skipped (config load failed)", "err", err)
 	}
 	return nil
 }
 
-// SetDagGraphCacheMaxMB stores the task-499 total byte ceiling (MiB) and
+// SetSessionGraphCacheMaxMB stores the task-499 total byte ceiling (MiB) and
 // pushes it into the agent save path immediately — no restart. The config
 // layer refuses out-of-range values (16..65536), same convention as the
 // capacity setter above.
-func (a *App) SetDagGraphCacheMaxMB(maxMB int64) error {
-	if err := a.applyConfigOnly(func(c *config.Config) error { return c.SetDagGraphCacheMaxMB(maxMB) }); err != nil {
+func (a *App) SetSessionGraphCacheMaxMB(maxMB int64) error {
+	if err := a.applyConfigOnly(func(c *config.Config) error { return c.SetSessionGraphCacheMaxMB(maxMB) }); err != nil {
 		return err
 	}
 	if cfg, err := config.Load(); err == nil {
-		agent.SetSessionGraphCacheMaxBytes(config.DagGraphCacheMaxMB(cfg) << 20)
+		agent.SetSessionGraphCacheMaxBytes(config.SessionGraphCacheMaxMB(cfg) << 20)
 	} else {
-		slog.Warn("desktop: dag graph cache byte cap push skipped (config load failed)", "err", err)
+		slog.Warn("desktop: session graph cache byte cap push skipped (config load failed)", "err", err)
 	}
 	return nil
 }
 
-// SetDagGraphCacheEntryMaxMB stores the task-499 per-entry admission ceiling
+// SetSessionGraphCacheEntryMaxMB stores the task-499 per-entry admission ceiling
 // (MiB) and pushes it live; the agent reader clamps it under the total.
-func (a *App) SetDagGraphCacheEntryMaxMB(maxMB int64) error {
-	if err := a.applyConfigOnly(func(c *config.Config) error { return c.SetDagGraphCacheEntryMaxMB(maxMB) }); err != nil {
+func (a *App) SetSessionGraphCacheEntryMaxMB(maxMB int64) error {
+	if err := a.applyConfigOnly(func(c *config.Config) error { return c.SetSessionGraphCacheEntryMaxMB(maxMB) }); err != nil {
 		return err
 	}
 	if cfg, err := config.Load(); err == nil {
-		agent.SetSessionGraphCacheEntryMaxBytes(config.DagGraphCacheEntryMaxMB(cfg) << 20)
+		agent.SetSessionGraphCacheEntryMaxBytes(config.SessionGraphCacheEntryMaxMB(cfg) << 20)
 	} else {
-		slog.Warn("desktop: dag graph cache entry cap push skipped (config load failed)", "err", err)
+		slog.Warn("desktop: session graph cache entry cap push skipped (config load failed)", "err", err)
 	}
 	return nil
 }

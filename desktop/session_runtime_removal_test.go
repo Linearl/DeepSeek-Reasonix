@@ -13,7 +13,7 @@ import (
 // Task 715 (714 复核 B4) acceptance: the removal funnel itself must drop the
 // session's replayed-graph cache entry. Before this test the invalidate calls
 // depended on each caller's discipline — deleteSession had one, TrashTopic and
-// the collab delete had none, so deleted sessions kept pinning their DAG state
+// the collab delete had none, so deleted sessions kept pinning their replay state
 // in the process cache until the LRU pressure evicted them.
 
 // TestCloseRemovedSessionRuntimeInvalidatesGraphCache: a session whose graph
@@ -22,7 +22,7 @@ import (
 // archive, collab delete) closes removed runtimes through. A second close of
 // the now-absent entry is a silent no-op.
 func TestCloseRemovedSessionRuntimeInvalidatesGraphCache(t *testing.T) {
-	t.Skip("tl1236 DAG 读退役善后(1227 后续): 移除漏斗失效接线仍在，但图缓存条目来自 schema-2/DAG 加载——tl-1173 P1 起新会话扁平不入图缓存，「加载即入缓存」前置条件不可满足，场景退役非静默")
+	t.Skip("tl1236 schema-2 读退役善后(1227 后续): 移除漏斗失效接线仍在，但图缓存条目来自 schema-2 加载——tl-1173 P1 起新会话扁平不入图缓存，「加载即入缓存」前置条件不可满足，场景退役非静默")
 	dir := t.TempDir()
 	path := filepath.Join(dir, "removed.jsonl")
 	s := agent.NewSession("")
@@ -30,14 +30,14 @@ func TestCloseRemovedSessionRuntimeInvalidatesGraphCache(t *testing.T) {
 	if err := s.Save(path); err != nil {
 		t.Fatalf("seed save: %v", err)
 	}
-	// The load is what caches: the DAG event log replays into a graph state
+	// The load is what caches: the schema-2 event log replays into a graph state
 	// that the shared loader puts into the process-wide cache.
 	if _, err := agent.LoadSession(path); err != nil {
 		t.Fatalf("load to populate the graph cache: %v", err)
 	}
 	_, _, _, entriesBefore, _ := agent.SessionGraphCacheByteStats()
 	if entriesBefore == 0 {
-		t.Fatal("fixture must populate the graph cache (a DAG-log load puts one entry)")
+		t.Fatal("fixture must populate the graph cache (a schema-2 log load puts one entry)")
 	}
 
 	app := NewApp()

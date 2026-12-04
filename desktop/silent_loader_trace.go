@@ -11,8 +11,8 @@ import (
 
 // 任务 475-E（X6 模式 E「静默降级」，2026-10-05 定性）：save 侧五类埋点齐全、
 // load 侧零计时——后台 loader 的错误被 `if err != nil { return }` 吞掉、大会话
-// 全量重放 20-30s 也无一行日志，排障只能靠 X6/DAG 两轮专项调研逆向定位。
-// 本件给 DAG 调研报告点名的五个静默调用点（历史搜索收集、话题标题升级、
+// 全量重放 20-30s 也无一行日志，排障只能靠 X6/schema-2 两轮专项调研逆向定位。
+// 本件给 schema-2 调研报告点名的五个静默调用点（历史搜索收集、话题标题升级、
 // ↑提示历史、时间戳回填、历史页 v4 未命中回退）和同族后台调用点（记忆建议、
 // 会话提示续载、时间叠层全量回退）补观测，出口两种日志：
 //   - 失败：slog.Warn "desktop: silent loader failed"（callpoint 标记 + err）——
@@ -23,7 +23,7 @@ import (
 // 正常快速加载零日志——P18-R1 load 缓存命中时这些调用点本就是毫秒级，
 // 不给 desktop.log 添噪（P19 的 66MB/h 教训）。每行日志都带 callpoint 字段
 // （feature 标记），按调用点即可归因；REASONIX_SILENT_LOADER_TRACE=0 整体
-// 关闭（env 开关先例：REASONIX_DAG_LOAD_CACHE）。
+// 关闭（env 开关先例：REASONIX_EVENT_LOG_LOAD_CACHE）。
 
 // silentLoaderSlowWarnThresholdMs 是「慢加载」的判定线。var 仅为测试可注入；
 // 生产代码不得改写。

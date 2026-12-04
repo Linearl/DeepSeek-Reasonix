@@ -3,7 +3,7 @@ package main
 // tl1658 现场①：批量清理必须有可见进度——逐项进度事件的后端钉。
 //
 // 「清理全组」在 181 项/3.4GB 的量级下是一条分钟级的阻塞桥调用（tl1603 起
-// 就如此），此前全程零反馈=用户无从知道是否在跑。修复与 dag-migration 同
+// 就如此），此前全程零反馈=用户无从知道是否在跑。修复与 eventlog-migration 同
 // 一形态：桥内逐项 emit pre-repair-cleanup:progress（每项 processing 起、
 // trashed/staged/refused 落定各一条），前端订阅渲染「已处理 n/N」。本文件
 // 钉事件序列与载荷形状（跨平台：进度机制与平台无关）；长路径专用分支的钉
@@ -21,7 +21,7 @@ import (
 // TestPreRepairBatchCleanupEmitsProgressPerItem——批内每项 emit「processing
 // 起 + 落定态」两条事件：index 从 1 起、total 为批大小、label 用展示名、
 // status 与该项结局一致（trashed/refused）。ctx 缺失时零事件（离屏/纯测试
-// 形态不炸，emitDagMigrationProgress 同一纪律）。
+// 形态不炸，emitEventLogMigrationProgress 同一纪律）。
 func TestPreRepairBatchCleanupEmitsProgressPerItem(t *testing.T) {
 	sessions := stagePreRepairFixture(t)
 	writeLiveOwner(t, sessions, "s1")

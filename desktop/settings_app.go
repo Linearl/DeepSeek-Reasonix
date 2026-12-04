@@ -586,10 +586,10 @@ type SettingsView struct {
 	// Task 347: effective replayed-graph cache LRU capacity (task 196fix2
 	// tunable). The view reports the EFFECTIVE value: a 0 in the file is
 	// the built-in default, never shown as 0.
-	DagGraphCacheCapacity   int  `json:"dagGraphCacheCapacity"`
-	HistoryBodyBudgetMb     int  `json:"historyBodyBudgetMb"`
-	MarkdownBudgetMb        int  `json:"markdownBudgetMb"`
-	ExperimentalCacheTuning bool `json:"experimentalCacheTuning"`
+	SessionGraphCacheCapacity int  `json:"sessionGraphCacheCapacity"`
+	HistoryBodyBudgetMb       int  `json:"historyBodyBudgetMb"`
+	MarkdownBudgetMb          int  `json:"markdownBudgetMb"`
+	ExperimentalCacheTuning   bool `json:"experimentalCacheTuning"`
 	// 任务 1069：模型提前结束判定器续轮提醒（stalled_intent_nudge，117 首落地，
 	// 本件补实验室设置页入口）。
 	StalledIntentNudge      bool `json:"stalledIntentNudge"`
@@ -2262,7 +2262,7 @@ func (a *App) Settings() SettingsView {
 		ExperimentalHomePointer:        cfg.Desktop.ExperimentalHomePointer,
 		ExperimentalJsonlZstd:          cfg.Desktop.ExperimentalJsonlZstd,
 		MaxCachedTabs:                  cfg.Desktop.MaxCachedTabs,
-		DagGraphCacheCapacity:          config.DagGraphCacheCapacity(cfg),
+		SessionGraphCacheCapacity:      config.SessionGraphCacheCapacity(cfg),
 		HistoryBodyBudgetMb:            cfg.Desktop.HistoryBodyBudgetMb,
 		MarkdownBudgetMb:               cfg.Desktop.MarkdownBudgetMb,
 		ExperimentalCacheTuning:        cfg.Desktop.ExperimentalCacheTuning,

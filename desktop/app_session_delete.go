@@ -304,7 +304,7 @@ func (a *App) deleteSession(path string) error {
 	// pinned in the process cache (the third never-invalidated path the
 	// 10-05 diagnosis named alongside tab close and detached release).
 	if freed, ok := agent.InvalidateSessionGraph(sessionPath); ok {
-		slog.Info("desktop: invalidated dag graph cache on session delete",
+		slog.Info("desktop: invalidated session graph cache on session delete",
 			"path", sessionPath, "freed_bytes", freed)
 	}
 	if fallback.needs {
@@ -542,9 +542,9 @@ func (a *App) closeRemainingRemovedSessionRuntimesAfterDestroyAdmissionHeld(remo
 func (a *App) closeRemovedSessionRuntime(item removedSessionRuntime, closed map[control.SessionAPI]bool, releasedTabs map[*WorkspaceTab]bool, afterDestroy bool) {
 	// Task 715 (714 复核 B4): every removal flow closes through this funnel —
 	// drop the replayed-graph cache entry here so a deleted or archived session
-	// stops pinning its DAG state (the entry is a pure accelerator).
+	// stops pinning its replay state (the entry is a pure accelerator).
 	if freed, ok := agent.InvalidateSessionGraph(item.sessionPath); ok {
-		slog.Info("desktop: invalidated dag graph cache on removed session runtime",
+		slog.Info("desktop: invalidated session graph cache on removed session runtime",
 			"path", item.sessionPath, "freed_bytes", freed)
 	}
 	if item.tab != nil {

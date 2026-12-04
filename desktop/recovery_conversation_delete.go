@@ -100,7 +100,7 @@ func (a *App) DeleteConversationWithCopies(mainPath string) (DeleteConversationR
 			slog.Warn("desktop: failed to clear auto bot session mapping", "err", err)
 		}
 		if freed, ok := agent.InvalidateSessionGraph(copyPath); ok {
-			slog.Info("desktop: invalidated dag graph cache on conversation delete",
+			slog.Info("desktop: invalidated session graph cache on conversation delete",
 				"path", copyPath, "freed_bytes", freed)
 		}
 		a.removeSessionCatalogPath(copyPath, "conversation_deleted_with_copies")

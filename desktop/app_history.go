@@ -228,7 +228,7 @@ func (a *App) HistoryPageForTab(tabID string, beforeTurn, limit int) HistoryPage
 		if !loaded {
 			if beforeTurn > 0 {
 				// 翻旧页：需要窗口之前的完整内容，走全量加载。同进程内这一笔
-				// 已被 P18-R1 load 缓存与 DAG 图缓存摊薄为 O(materialize)；
+				// 已被 P18-R1 load 缓存与 会话图缓存摊薄为 O(materialize)；
 				// 冷启动后第一次翻旧才付一次全量解码。
 				if l, ok := silentLoadSessionSnapshot("history_page_v4_fallback", path); ok {
 					msgs = l
