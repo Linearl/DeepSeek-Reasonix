@@ -73,12 +73,12 @@ const CROSS_NAME_MIRRORS = {
   CollabDirectChainReadView: "collabinbox.DirectChainReadView",
   CollabChannelCancelResultView: "collabchannel.CancelResult",
   CollabChannelClearResultView: "collabchannel.ClearResult",
-  DagMigrationSessionView: "desktop.dagMigrationSessionView",
-  DagMigrationScanView: "desktop.dagMigrationScanView",
-  DagMigrationRunView: "desktop.dagMigrationRunView",
-  DagBackupCleanupPlanView: "desktop.dagBackupCleanupPlanView",
-  DagBackupCleanupRunView: "desktop.dagBackupCleanupRunView",
-  DagBackupCleanupRunRow: "desktop.dagBackupCleanupRunRow",
+  EventLogMigrationSessionView: "desktop.eventLogMigrationSessionView",
+  EventLogMigrationScanView: "desktop.eventLogMigrationScanView",
+  EventLogMigrationRunView: "desktop.eventLogMigrationRunView",
+  EventLogBackupCleanupPlanView: "desktop.eventLogBackupCleanupPlanView",
+  EventLogBackupCleanupRunView: "desktop.eventLogBackupCleanupRunView",
+  EventLogBackupCleanupRunRow: "desktop.eventLogBackupCleanupRunRow",
   VersionEntry: "desktop.InstalledVersion",
 };
 
