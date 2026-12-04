@@ -249,6 +249,15 @@ func TestHotCompactHitWarnThresholdEnv(t *testing.T) {
 	if got := hotCompactHitWarnThreshold(); got != hotCompactHitWarnDefault {
 		t.Fatalf("threshold = %v, want the default on an out-of-range env value", got)
 	}
+	// 默认阈值 0.80 下：前缀对齐成立的高命中（0.9）静默——验收①的
+	// 「实测 cache_read 占比高 = 命中成立」单测代理面。
+	t.Setenv("REASONIX_HOT_COMPACT_HIT_WARN_RATIO", "")
+	if got := hotCompactHitWarnThreshold(); got != hotCompactHitWarnDefault {
+		t.Fatalf("threshold = %v, want the default with the env unset", got)
+	}
+	if hotCompactHitRatioWarn(90, 10) {
+		t.Fatal("a 0.9 hit ratio must stay silent under the default 0.80 threshold")
+	}
 	// 无测量不告警：usage 缺 cache 面（hit+miss=0）是「没测到」不是「失效」。
 	if hotCompactHitRatioWarn(0, 0) {
 		t.Fatal("zero hit AND zero miss is no measurement, not an alignment failure")
