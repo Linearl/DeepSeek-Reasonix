@@ -7,7 +7,11 @@
 // Frequency discipline: text/reasoning deltas NEVER log per event — they only
 // bump counters and the wire-arrive inter-delta gap histogram. A streaming
 // turn costs at most two lines per stage (begin at first crossing, end at
-// turn close), ~10 lines/turn, before the metrics summary.
+// turn close), ~10 lines/turn, before the metrics summary. tl1979r2 hardens
+// the ceiling: whichever path emits a stage's end first (the turn_done
+// Observe at the ledger, or the desktop summary/eviction take) marks the
+// span ended, and later turn_done crossings for the same turn stay silent —
+// one end per stage per turn, no duplicates.
 //
 // Line shape (slog TextHandler): msg "desktop: turn trace span", attrs
 // feature=turn-trace trace_id=<turnId> span=<stage> phase=begin|end
@@ -89,6 +93,14 @@ type turnSpan struct {
 	lastMs  int64
 	deltas  int64
 	open    bool
+	// ended records that this stage's end line is already on the log
+	// (tl1979r2: turn_done crossed here, or the summary/eviction path
+	// closed the span). A second turn_done must not emit another end —
+	// the pre-r2 code left the span open after the turn_done end, so the
+	// desktop TakeTurnSummary re-emitted a byte-identical end line 289ms
+	// later and scripts/turn-trace.mjs fataled on it as an orphan
+	// (turn_0fc6eb1bcd52e63451ec0782b022fd46 incident).
+	ended bool
 }
 
 // turnTrace is the per-turn five-stage state.
@@ -151,8 +163,11 @@ func Observe(stage Stage, turnID, kind string) {
 		if kind == KindTurnDone {
 			// Close for a turn we never opened (process restart mid-turn,
 			// or the ledger saw only the terminal event). One begin-less end
-			// line keeps the trace honest without inventing a span.
+			// line keeps the trace honest without inventing a span;
+			// remembering the turn closed keeps duplicate turn_done
+			// crossings from emitting further orphan end lines (tl1979r2).
 			emitSpanLine(stage, turnID, "end", 0, 0)
+			rememberClosedLocked(turnID)
 			return
 		}
 		t = &turnTrace{turnID: turnID}
@@ -187,6 +202,14 @@ func Observe(stage Stage, turnID, kind string) {
 		}
 		sp.lastMs = ms
 	case kind == KindTurnDone:
+		if sp.ended {
+			// tl1979r2: the end line is already on the log (an earlier
+			// turn_done crossed before the desktop summary path ran — the
+			// ledger->sink hop can take hundreds of ms). Emit nothing: a
+			// second end line is exactly the duplicate that broke
+			// scripts/turn-trace.mjs pairing on the real log.
+			return
+		}
 		if !sp.open {
 			// Boundary stages always close even without a begin (the turn
 			// crossed them only at the terminal): log a zero-length span so
@@ -196,6 +219,8 @@ func Observe(stage Stage, turnID, kind string) {
 		}
 		emitSpanLine(stage, turnID, "end", ms-sp.beginMs, sp.deltas)
 		sp.lastMs = ms
+		sp.open = false
+		sp.ended = true
 	}
 }
 
@@ -229,6 +254,7 @@ func TakeTurnSummary(turnID string) (Summary, bool) {
 			}
 			emitSpanLine(st, turnID, "end", dur, sp.deltas)
 			sp.open = false
+			sp.ended = true
 		}
 	}
 	delete(turns, turnID)
@@ -279,6 +305,7 @@ func evictOldestLocked() {
 			}
 			emitSpanLine(st, oldest, "end", dur, sp.deltas)
 			sp.open = false
+			sp.ended = true
 		}
 	}
 	delete(turns, oldest)

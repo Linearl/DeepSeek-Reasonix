@@ -13,7 +13,9 @@
 //
 // 破坏即红（验收 5）：feature=turn-trace 的行缺 trace_id / 字段损坏 /
 // begin 无配对 end / 指定 turn 无任何 span —— 一律显式报错、非零退出、
-// 不输出错误图。时间轴：Go stage 用 slog 行时间，前端 stage 用行内 ts=
+// 不输出错误图。唯一例外（tl1979r2 防御层）：同 trace_id+span 的 end 且
+// dur_ms/deltas 与上一条已配对 end 逐值相同 → 按重复落行 WARN 跳过；
+// 数值不同仍红。时间轴：Go stage 用 slog 行时间，前端 stage 用行内 ts=
 // （前端钟；binding 异步不能借用 Go 落盘钟）。ts 单位毫秒 ×1000 → 微秒。
 
 import { readFileSync, readdirSync, statSync, writeFileSync } from "node:fs";
@@ -174,9 +176,16 @@ export function collectSpans(files, turnId) {
 
 // pairSpans 把 begin/end 配成 duration 区间；先后进先出配对（重放产生的
 // 第二组 begin/end 也各自成对）。缺 end 的 begin 显式报错。
+//
+// tl1979r2 防御层：无配对 begin 的 end 若与本键上一条已配对 end 的
+// dur_ms/deltas 逐值相同，按「同一 span end 重复落行」跳过（stderr WARN，
+// 非 fatal——真实事故 turn_0fc6…：打点侧已修，但滚动日志里的历史双行仍需
+// 能导出）；数值不同则仍是真孤儿，照旧显式红。
 export function pairSpans(records) {
   const open = new Map(); // `${trace_id}|${span}` -> [beginRec, ...]
+  const lastEnd = new Map(); // `${trace_id}|${span}` -> 最后一条已配对 end 记录
   const spans = [];
+  let skippedDuplicateEnds = 0;
   for (const rec of records) {
     const key = `${rec.trace_id}|${rec.span}`;
     if (rec.phase === "begin") {
@@ -186,8 +195,17 @@ export function pairSpans(records) {
       const queue = open.get(key);
       const begin = queue?.shift();
       if (!begin) {
+        const prev = lastEnd.get(key);
+        if (prev && prev.durMs === rec.durMs && prev.deltas === rec.deltas) {
+          skippedDuplicateEnds++;
+          process.stderr.write(
+            `turn-trace: WARN: 重复 end 行按重复跳过：span=${rec.span} trace_id=${rec.trace_id} dur_ms=${rec.durMs} deltas=${rec.deltas}（${rec.source}）\n`,
+          );
+          continue;
+        }
         throw new Error(`span ${rec.span} 的 end 行没有配对 begin（trace_id=${rec.trace_id}，${rec.source}）`);
       }
+      lastEnd.set(key, rec);
       spans.push({ span: rec.span, begin, end: rec });
     }
   }
@@ -196,6 +214,9 @@ export function pairSpans(records) {
       const b = queue[0];
       throw new Error(`span ${b.span} 的 begin 没有配对 end（trace_id=${b.trace_id}，${b.source}）——回合未收口？`);
     }
+  }
+  if (skippedDuplicateEnds > 0) {
+    process.stderr.write(`turn-trace: WARN: 共跳过 ${skippedDuplicateEnds} 条重复 end 行\n`);
   }
   return spans;
 }

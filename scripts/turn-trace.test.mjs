@@ -142,6 +142,43 @@ test("验收5-③：begin 无配对 end / end 无 begin → pairSpans 抛错", (
   ]), /没有配对 begin/);
 });
 
+// tl1979r2 防御层对偶：同一 span end 落两行（真实事故 turn_0fc6…：ledger
+// turn_done Observe 与 desktop TakeTurnSummary 各落一条逐字节相同的 end）。
+const GO_END_DUP = GO_END.replace("08:246", "08:535"); // 落行时刻不同、数值全同
+const GO_END_DIFF = GO_END.replace("dur_ms=8123 deltas=42", "dur_ms=8124 deltas=43");
+
+test("r2 防御层-容忍侧：同键同 dur/deltas 的第二条 end → WARN 跳过非 fatal", () => {
+  const spans = pairSpans([
+    extractSpanLine(tokenizeSlogLine(GO_BEGIN), "f:1"),
+    extractSpanLine(tokenizeSlogLine(GO_END), "f:2"),
+    extractSpanLine(tokenizeSlogLine(GO_END_DUP), "f:3"),
+  ]);
+  assert.equal(spans.length, 1);
+  assert.equal(spans[0].end.durMs, 8123);
+  assert.equal(spans[0].end.source, "f:2"); // 保留首条，重复条不进 trace
+});
+
+test("r2 防御层-仍红侧：同键不同 dur/deltas 的第二条 end → 真孤儿照旧 fatal", () => {
+  assert.throws(() => pairSpans([
+    extractSpanLine(tokenizeSlogLine(GO_BEGIN), "f:1"),
+    extractSpanLine(tokenizeSlogLine(GO_END), "f:2"),
+    extractSpanLine(tokenizeSlogLine(GO_END_DIFF), "f:3"),
+  ]), /没有配对 begin/);
+});
+
+test("r2 防御层-CLI 端到端：含重复 end 的日志仍导出成功（wrote 1 span）", () => {
+  const dir = writeFixture([GO_BEGIN, GO_END, GO_END_DUP]);
+  const out = join(dir, "out.json");
+  try {
+    const stdout = execFileSync(process.execPath, [scriptPath, "--turn", "turn_abc", "--log", join(dir, "desktop.log"), "--out", out], { encoding: "utf8" });
+    assert.match(stdout, /wrote 1 spans/);
+    const parsed = JSON.parse(readFileSync(out, "utf8"));
+    assert.equal(parsed.traceEvents.length, 1);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
 test("验收5-④：CLI 端到端——指定 turn 无 span → 非零退出不输出 JSON", () => {
   const dir = writeFixture([GO_BEGIN, GO_END]);
   const out = join(dir, "out.json");
