@@ -437,8 +437,9 @@ func (a *Agent) compactRangesFoldLocked(ctx context.Context, trigger, instructio
 	canonical, transcriptVersion := a.sess.conversation.snapshotMessagesVersion()
 	a.sess.compactionMu.Lock()
 	stateSnapshot := a.sess.compactionState
-	startProjectionVersion := a.sess.compactionState.Projection.ProjectionVersion
-	startGeneration := a.sess.compactionState.Generation
+	// tl2017 (B leg): startProjectionVersion/startGeneration moved into
+	// installRangesFold — the install tail re-derives them at commit time so a
+	// turn-gap flush rebases onto the current state.
 	a.sess.compactionMu.Unlock()
 	msgs, onProjection := a.visibleInputForFold(stateSnapshot, canonical, transcriptVersion)
 
@@ -469,7 +470,9 @@ func (a *Agent) compactRangesFoldLocked(ctx context.Context, trigger, instructio
 		return decline("empty-segment: nothing foldable between the newest summary and the protected tail", "seg_start", segStart, "end", end)
 	}
 	latestContext := sessionContextCarrierSet(msgs)
-	kept, fold, retention := a.partitionFoldForProjectionAt(msgs[segStart:end], segStart, latestContext)
+	// tl2017 (B leg): kept rides the install tail's own re-partition (the tail
+	// re-derives it against the snapshot it commits with).
+	_, fold, retention := a.partitionFoldForProjectionAt(msgs[segStart:end], segStart, latestContext)
 	if len(fold) == 0 {
 		return decline("nothing-foldable: the segment after the newest summary carries no summarizable messages")
 	}
@@ -497,7 +500,7 @@ func (a *Agent) compactRangesFoldLocked(ctx context.Context, trigger, instructio
 	if window > 0 && preservedTokens > window/rangesPrefixBloatShare {
 		return decline("prefix-bloat-valve: the preserved head prefix has grown past half the context window; recovery belongs to the full-compaction path", "preserved_tokens", preservedTokens)
 	}
-	covEnd, bodySuffix := projectionCoverageForFold(stateSnapshot, msgs, end, onProjection)
+	// tl2017 (B leg): covEnd/bodySuffix re-derived inside installRangesFold.
 	if !a.rangesGeometryOK(msgs, segStart, end, onProjection, canonical, stateSnapshot) {
 		return decline("geometry-gate: folding this segment would not keep the prompt-cache hit above the partial-compression floor", "preserved_tokens", preservedTokens, "seg_tokens", segTokens)
 	}
@@ -690,18 +693,102 @@ func (a *Agent) compactRangesFoldLocked(ctx context.Context, trigger, instructio
 		tele.RequestCount = max(1, usage.RequestCount)
 	}
 
+	// tl2017 (B leg): the install tail is the fold WRITE. A mid-stream
+	// model_ranges / manual-class install parks for the turn gap here — the
+	// summary (the expensive artifact) is preserved and
+	// a.installRangesFold re-runs the whole tail (with its rebase head) at
+	// the flush point, emitting the succeeded/done telemetry at the turn
+	// boundary instead of mid-stream.
+	install := rangesFoldInstall{
+		trigger: trigger, segStart: segStart, end: end,
+		summary: summary, fold: fold,
+		preservedTokens: preservedTokens, sourceTokens: sourceTokens,
+		segTokens: segTokens, tele: tele, report: report,
+	}
+	if a.parkFoldInstallToTurnGap(trigger, len(fold), a.sess.conversation, func() error {
+		_, tailTele, tailErr := a.installRangesFold(install)
+		if tailErr != nil {
+			// The abandon semantics replay on the flush side: declined
+			// sidecar record + telemetry + aborted event, then the breadcrumb
+			// error for the flush log.
+			rec := foldDeclinedMetricsRecord(install.trigger, tailErr.Error())
+			a.recordCompactMetrics(rec)
+			a.emitCompactionTelemetry(tailTele)
+			a.emitCompactionAborted(install.trigger)
+			return tailErr
+		}
+		return nil
+	}) {
+		report.outcome = CompactionDeferred
+		report.reason = "fold install deferred to the turn gap; the note and fold land when this turn ends"
+		return report, nil
+	}
+	report, tailTele, tailErr := a.installRangesFold(install)
+	if tailErr != nil {
+		return abandon(tailErr.Error(), &tailTele)
+	}
+	return report, nil
+}
+
+// rangesFoldInstall carries one prepared ranges fold from its mid-stream pass
+// to the install tail (tl2017 B). Summary/fold/region are prefix-stable plan
+// artifacts; every snapshot-dependent input is re-derived inside
+// installRangesFold so a turn-gap flush rebase survives the canonical appends
+// the turn made between park and flush.
+type rangesFoldInstall struct {
+	trigger                       string
+	segStart, end                 int
+	summary                       string
+	fold                          []provider.Message
+	preservedTokens, sourceTokens int
+	segTokens                     int
+	tele                          CompactionTelemetry
+	report                        rangesFoldReport
+}
+
+// installRangesFold is the ranges install tail: rebase against the CURRENT
+// canonical (tl2017 B), re-run the install gates on the refreshed numbers,
+// commit under the CAS, then the full success announcement (succeeded event,
+// observation logs, metrics, done line). It is the single entry both the
+// immediate path and the turn-gap flush executor run. Error returns are RAW
+// (tele.Error stamped, no telemetry emitted) — each caller applies its own
+// abandon semantics (the immediate path's abandon closure, the flush side's
+// inline replay).
+func (a *Agent) installRangesFold(in rangesFoldInstall) (rangesFoldReport, CompactionTelemetry, error) {
+	report := in.report
+	tele := in.tele
+	// Rebase head (tl2017): refresh the snapshots against the current
+	// canonical. The region [segStart, end) is prefix-stable, so the partition
+	// and the note carry over; the view snapshots refresh.
+	canonical, transcriptVersion := a.sess.conversation.snapshotMessagesVersion()
+	a.sess.compactionMu.Lock()
+	stateSnapshot := a.sess.compactionState
+	startProjectionVersion := stateSnapshot.Projection.ProjectionVersion
+	startGeneration := stateSnapshot.Generation
+	a.sess.compactionMu.Unlock()
+	msgs, onProjection := a.visibleInputForFold(stateSnapshot, canonical, transcriptVersion)
+	if in.segStart < 0 || in.segStart > in.end || in.end > len(msgs) {
+		err := fmt.Errorf("ranges fold region no longer matches the view (seg %d-%d, view %d)", in.segStart, in.end, len(msgs))
+		tele.Error = err.Error()
+		return report, tele, err
+	}
+	covEnd, bodySuffix := projectionCoverageForFold(stateSnapshot, msgs, in.end, onProjection)
+	latestContext := sessionContextCarrierSet(msgs)
+	kept, _, _ := a.partitionFoldForProjectionAt(msgs[in.segStart:in.end], in.segStart, latestContext)
+	sourceTokens := a.estimatedVisibleRequestTokens(msgs)
+
 	// 投影体:保头前缀逐字节 + 段内保留消息 + 追加笔记(+退化尾缀)。
-	body := make([]provider.Message, 0, segStart+len(kept)+1+len(bodySuffix))
-	body = append(body, msgs[:segStart]...)
+	body := make([]provider.Message, 0, in.segStart+len(kept)+1+len(bodySuffix))
+	body = append(body, msgs[:in.segStart]...)
 	body = append(body, kept...)
-	body = append(body, formatSummaryMessage(summary))
+	body = append(body, formatSummaryMessage(in.summary))
 	if len(bodySuffix) > 0 {
 		body = append(body, bodySuffix...)
 	}
 	projection, pinnedCheckpoint, err := rebasePinnedContextProjection(projectionMessagesPreservingPinnedContext(body), canonical, covEnd)
 	if err != nil {
 		tele.Error = err.Error()
-		return abandon(err.Error(), &tele)
+		return report, tele, err
 	}
 	spliced := append(append([]provider.Message(nil), projection...), canonical[covEnd:]...)
 	projTokens := a.estimatedVisibleRequestTokens(spliced)
@@ -709,7 +796,7 @@ func (a *Agent) compactRangesFoldLocked(ctx context.Context, trigger, instructio
 	report.projectionTokens = projTokens
 	tele.RangesFold = true
 	tele.RangesFoldIndex = int(a.rangesFoldIndex.Load()) + 1
-	tele.PreservedTokens = preservedTokens
+	tele.PreservedTokens = in.preservedTokens
 	rangesHit := PrefixCacheHitRate(msgs, spliced)
 	tele.RangesCacheHit = rangesHit
 
@@ -718,10 +805,13 @@ func (a *Agent) compactRangesFoldLocked(ctx context.Context, trigger, instructio
 	// 拒的是「装上去」,让模型读到带读数的拒因去攒更大的段,而不是让一次
 	// 四舍五入级的收益抖动整个前缀缓存。压力通道不挂此门:入口 delta 下限
 	// (≥ 窗口 2% 且 > 400)在结构上已把收益抬过地板,迭代一行为逐字节不变。
-	if trigger == CompactionTriggerModelRanges && sourceTokens-projTokens < rangesModelSavingsFloor {
+	// tl2017: the gate re-runs at flush time on the refreshed view — a flush
+	// that no longer clears the floor abandons the fold (telemetry, no
+	// install), never a stale-number install.
+	if in.trigger == CompactionTriggerModelRanges && sourceTokens-projTokens < rangesModelSavingsFloor {
 		tele.Error = fmt.Sprintf("below-savings-floor: %d < %d", sourceTokens-projTokens, rangesModelSavingsFloor)
-		return abandon(fmt.Sprintf("below-savings-floor: this fold would only save about %d billed tokens (source %d → projected %d), under the %d-token floor; fold a larger segment or let more work accumulate first",
-			sourceTokens-projTokens, sourceTokens, projTokens, rangesModelSavingsFloor), &tele)
+		return report, tele, fmt.Errorf("below-savings-floor: this fold would only save about %d billed tokens (source %d → projected %d), under the %d-token floor; fold a larger segment or let more work accumulate first",
+			sourceTokens-projTokens, sourceTokens, projTokens, rangesModelSavingsFloor)
 	}
 
 	// tl1396 态③运行时门(验收②的执行面):真实读数不过 95% 绝对线 → 拒装。
@@ -729,15 +819,15 @@ func (a *Agent) compactRangesFoldLocked(ctx context.Context, trigger, instructio
 	if err := CheckCompressCacheRedline(CompressScenarioPartial, 1.0, rangesHit); err != nil {
 		tele.Error = err.Error()
 		slog.Warn("agent: ranges fold rejected by the tl1396 state-3 red line",
-			"ranges_cache_hit", rangesHit, "preserved_tokens", preservedTokens, "note_bytes", len(summary))
-		return abandon(fmt.Sprintf("rejected by the cache red line: %v — the folded view would not keep the prompt-cache hit above the partial-compression floor", err), &tele)
+			"ranges_cache_hit", rangesHit, "preserved_tokens", in.preservedTokens, "note_bytes", len(in.summary))
+		return report, tele, fmt.Errorf("rejected by the cache red line: %v — the folded view would not keep the prompt-cache hit above the partial-compression floor", err)
 	}
-	if err := a.acceptCheckpointCandidate(trigger, sourceTokens, projTokens); err != nil {
+	if err := a.acceptCheckpointCandidate(in.trigger, sourceTokens, projTokens); err != nil {
 		tele.Error = err.Error()
-		return abandon(err.Error(), &tele)
+		return report, tele, err
 	}
 	if pinnedCheckpoint {
-		slog.Warn("agent: ranges fold kept a pinned-context checkpoint that prevents shrinking", "trigger", trigger)
+		slog.Warn("agent: ranges fold kept a pinned-context checkpoint that prevents shrinking", "trigger", in.trigger)
 	}
 
 	inputHash := providerVisibleFingerprint(modelInputMessages(msgs))
@@ -747,19 +837,19 @@ func (a *Agent) compactRangesFoldLocked(ctx context.Context, trigger, instructio
 	// #end-1 (rangesNoteInstruction); translateRefToCanonical is the same
 	// branch structure projectionCoverageForFold uses, so the recorded interval
 	// and the committed coverage stay geometrically consistent by construction.
-	foldRange := rangesFoldRangeRecord(stateSnapshot, onProjection, segStart, end, startProjectionVersion+1, summary)
+	foldRange := rangesFoldRangeRecord(stateSnapshot, onProjection, in.segStart, in.end, startProjectionVersion+1, in.summary)
 	state, err := a.commitSummaryProjection(summaryProjectionCommit{
-		canonical: canonical, fold: fold, projected: projection,
+		canonical: canonical, fold: in.fold, projected: projection,
 		transcriptVersion: transcriptVersion, projectionVersion: startProjectionVersion,
-		generation: startGeneration, activeTurn: a.activeTurnCreatedAt.Load(), trigger: trigger,
-		summary: summary, inputHash: inputHash, outputHash: outputHash,
+		generation: startGeneration, activeTurn: a.activeTurnCreatedAt.Load(), trigger: in.trigger,
+		summary: in.summary, inputHash: inputHash, outputHash: outputHash,
 		sourceTokens: sourceTokens, projectionTokens: projTokens, covered: covEnd,
 		foldRange: foldRange,
 	})
 	if err != nil {
 		tele.Error = err.Error()
 		slog.Info("agent: ranges fold lost the checkpoint race", "err", err)
-		return abandon(fmt.Sprintf("another maintenance transaction installed first; retry with the current context: %v", err), &tele)
+		return report, tele, fmt.Errorf("another maintenance transaction installed first; retry with the current context: %v", err)
 	}
 
 	idx := a.rangesFoldIndex.Add(1)
@@ -767,53 +857,53 @@ func (a *Agent) compactRangesFoldLocked(ctx context.Context, trigger, instructio
 	prev := a.lastRangesFoldAt.Swap(now)
 	// tl1419: 模型触发源记入洪水闸滑动窗口(只记安装;compactionRunMu 全程
 	// 持有,窗口检查与本记账天然串行)。
-	if trigger == CompactionTriggerModelRanges {
+	if in.trigger == CompactionTriggerModelRanges {
 		a.modelRangesFoldTimes = append(a.modelRangesFoldTimes, now)
 		// 模型主动调用 compress_ranges 成功 = 已自发管理，清空冷却。
 		a.rangesVetoCooldownLeft.Store(0)
 	}
-	a.emitCompactionSucceeded(trigger, len(fold), summary, state.LastReceipt.Archive, tele)
+	a.emitCompactionSucceeded(in.trigger, len(in.fold), in.summary, state.LastReceipt.Archive, tele)
 	a.emitCompactionTelemetry(tele)
 	// 「压缩频次 × 缓存抖动」联合观测 + E4 cache_read + E9 装回日志。
 	slog.Info("agent: ranges fold observation",
 		"state", rangesStateFoldTriggered,
 		"ranges_fold_index", idx,
 		"since_prev_ranges_fold_ms", max(0, (now-prev)/int64(time.Millisecond)),
-		"preserved_tokens", preservedTokens,
-		"segment_tokens", segTokens,
-		"note_tokens", estimateTextTokens(summary),
+		"preserved_tokens", in.preservedTokens,
+		"segment_tokens", in.segTokens,
+		"note_tokens", estimateTextTokens(in.summary),
 		"ranges_cache_hit", rangesHit,
 		"cache_read", tele.CacheHitTokens,
 		"proj_tokens", projTokens,
 		"source_tokens", sourceTokens,
 		"tail_trimmed_messages", report.tailTrimmedMsgs,
 		"tail_trimmed_tokens", report.tailTrimmedTokens,
-		"trigger", trigger)
+		"trigger", in.trigger)
 	// E9 全链路日志 #5: 丢弃瞬时态（指令+响应未落 canonical/transcript）。
 	slog.Info("agent: ranges fold transient discarded",
-		"trigger", trigger, "canonical_len", len(canonical), "transcript_version", transcriptVersion)
+		"trigger", in.trigger, "canonical_len", len(canonical), "transcript_version", transcriptVersion)
 	// tl1837：增量折叠观测落侧车（频次×缓存半边与压缩比，跨轮转可查）。
-	obsRec := rangesFoldMetricsRecord(trigger, idx,
+	obsRec := rangesFoldMetricsRecord(in.trigger, idx,
 		max(0, (now-prev)/int64(time.Millisecond)),
-		preservedTokens, segTokens, estimateTextTokens(summary), rangesHit,
+		in.preservedTokens, in.segTokens, estimateTextTokens(in.summary), rangesHit,
 		projTokens, sourceTokens)
 	// tl1957: fold-triggered 状态 + 保护区裁掉量随安装记录带出。
 	obsRec.RangesState = rangesStateFoldTriggered
 	obsRec.RangesTailTrimmedMsgs = report.tailTrimmedMsgs
 	obsRec.RangesTailTrimmedTokens = report.tailTrimmedTokens
 	a.recordCompactMetrics(obsRec)
-	a.logCompactionMissAttribution(trigger, tele, sourceTokens)
+	a.logCompactionMissAttribution(in.trigger, tele, sourceTokens)
 	// tl1640 O2: same conversation-gap field as the projection fold's done
 	// line — both compaction shapes answer "how quiet was it" on one line
 	// (unknown session reads -1).
-	slog.Info("agent: compaction done", "trigger", trigger, "stage", "done", "ranges", true,
-		"folded_messages", len(fold), "source_tokens", sourceTokens, "fold_tokens", tele.FoldTokens,
+	slog.Info("agent: compaction done", "trigger", in.trigger, "stage", "done", "ranges", true,
+		"folded_messages", len(in.fold), "source_tokens", sourceTokens, "fold_tokens", tele.FoldTokens,
 		"projection_tokens", projTokens, "input_tokens", tele.InputTokens, "output_tokens", tele.OutputTokens,
 		"cache_hit_tokens", tele.CacheHitTokens, "cache_miss_tokens", tele.CacheMissTokens,
 		"last_turn_gap_min", a.lastTurnGapMinutes())
 	report.outcome = CompactionInstalled
 	report.foldIndex = int(idx)
-	return report, nil
+	return report, tele, nil
 }
 
 // rangesAppendRequest 构造 tl1992 方案U 追加式请求（帧2）：

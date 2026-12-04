@@ -470,6 +470,18 @@ func (m ContextManager) foldContext(ctx context.Context, prepared PreparedContex
 		if outcome == CompactionNoop {
 			return m.summaryNoop(policy, inputHash, hard, est)
 		}
+		if outcome == CompactionDeferred {
+			// tl2017 (B leg): a mid-stream manual-class pass parked its fold
+			// install for the turn gap. The view stays unshrunk for THIS
+			// request — the ladder must not spin another pass on top of it
+			// (that would burn a second summary against a CAS the parked
+			// commit will win at the gap), nor mark the session stuck: the
+			// install lands at the turn boundary with its own telemetry.
+			// Only the manual family reaches this branch (pressure/overflow
+			// never park), and its callers discard the prepared context.
+			slog.Info("agent: context maintenance deferred the fold install to the turn gap", "trigger", policy.Trigger)
+			return m.currentPrepared(), nil
+		}
 		foldInstalled = true
 
 		result = m.currentPrepared()

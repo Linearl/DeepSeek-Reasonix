@@ -168,6 +168,10 @@ func (a *Agent) beginRunTurn(ctx context.Context, input string, pinned pinnedRev
 	a.svc.sink.Emit(event.Event{Kind: event.TurnStarted})
 	a.emitTurnPhase(event.TurnPhaseWorking)
 	input = a.prepareProviderTurn(ctx, providerInput)
+	// tl2017 (B leg)：回合间隙 flush 点②——新回合的 user 消息尚未落盘
+	//（append 在其后），canonical 静默；上回合遗留的 parked fold 安装在此
+	// 补落地（覆盖回合结束 flush 因并发 pass 在飞而回队的情形）。
+	a.flushParkedFoldInstalls("turn-start")
 	userCreatedAt := time.Now().UnixMilli()
 	a.activeTurnCreatedAt.Store(userCreatedAt)
 	rawContent := rawInput
