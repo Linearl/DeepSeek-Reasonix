@@ -84,19 +84,22 @@ func (a *Agent) compactionDestination() summaryDestination {
 }
 
 // tl2002 模型分派口径: dispatch by REQUEST SHAPE (任务书「请求形态分派」,
-// 动态命中率切换候二期). The aligned single-shot replay form
-// (SummaryInputCachePrefix — tl1770 fullSend or the fold-region replay, both
-// "历史原样前缀 + 末尾压缩指令") CAN hit the conversation model's prefix cache
-// the preceding conversation requests just wrote, so it is served by the
-// CONVERSATION destination — where a hit bills the cheap cached-input rate.
-// Every miss-shaped request (slim transcript, chunked fragments/merges,
-// segmented lane, ranges folds, extension-rewritten / non-prefix forms) and
-// every cold_batch pass (structurally stale prefix) goes to the COLD lane —
-// the armed 冷压缩模型 — whose full-price miss is ~4x cheaper than the
-// conversation model's. Conservative by construction: an uncertain shape
-// dispatches cold (losing at most the hit discount), never hot.
-func hotSummaryLane(inputMode string, coldTrigger bool) bool {
-	return !coldTrigger && inputMode == SummaryInputCachePrefix
+// 动态命中率切换候二期). summaryLaneHot is the shape half of the rule: the
+// aligned single-shot replay form (SummaryInputCachePrefix — tl1770 fullSend
+// or the fold-region replay, both "历史原样前缀 + 末尾压缩指令") CAN hit the
+// conversation model's prefix cache the preceding conversation requests just
+// wrote, so it is served by the CONVERSATION destination — where a hit bills
+// the cheap cached-input rate. Every miss-shaped request (slim transcript,
+// chunked fragments/merges, segmented lane, ranges folds, extension-rewritten
+// / non-prefix forms) and every cold_batch pass (structurally stale prefix)
+// goes to the COLD lane — the armed 冷压缩模型 — whose full-price miss is ~4x
+// cheaper than the conversation model's. Conservative by construction: an
+// uncertain shape dispatches cold (losing at most the hit discount), never
+// hot. The trigger half (cold_batch forces cold) is applied by the callers —
+// foldSummaryWithTelemetry for the pass lane, foldToSummaryLane(false) for the
+// chunked lane.
+func summaryLaneHot(inputMode string) bool {
+	return inputMode == SummaryInputCachePrefix
 }
 
 // compactionDestinationFor resolves the summary request's destination for one

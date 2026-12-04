@@ -278,7 +278,7 @@ func (a *Agent) foldToSummaryLane(ctx context.Context, fold []provider.Message, 
 	// tl2002: the lane is decided HERE, after every shape flip this function
 	// itself can make (preFold admission may land on slim). The stamp rides res
 	// so the retry ladder reads the ref that actually served.
-	hot := hotAllowed && inputMode == SummaryInputCachePrefix
+	hot := hotAllowed && summaryLaneHot(inputMode)
 	res.ServingRef, res.ServingHot = a.summaryDestinationRefFor(hot), hot
 	if len(fullSend) > 0 {
 		if inputMode == SummaryInputSlim {

@@ -102,7 +102,7 @@ ok(!settingsPrefs.includes("func (a *App) SetExperimentalCompactModel(") && sett
 //    the agent dispatches by lane.
 ok(/CompactModel:\s+compactModelDestinationFromConfig\(cfg\)/.test(goBoot) && goBoot.includes("CompactModelPricing: compactModelPricingFromConfig(cfg)"), "boot arms CompactModel + pricing");
 ok(goSnapshot.includes("c.Agent.CompactModel") && !goSnapshot.includes("c.Agent.ExperimentalCompactModel"), "model runtime fingerprint covers the target only (tombstone retired)");
-ok(goAgentModel.includes("func (a *Agent) compactionDestinationFor(hot bool)") && goAgentModel.includes("func hotSummaryLane("), "agent resolves the destination per lane (tl2002 shape dispatch)");
+ok(goAgentModel.includes("func (a *Agent) compactionDestinationFor(hot bool)") && goAgentModel.includes("func summaryLaneHot("), "agent resolves the destination per lane (tl2002 shape dispatch)");
 ok(goAgentCompact.includes("summaryDest := a.compactionDestinationFor(hot)"), "runSummaryRequest routes the lane destination + usage attribution");
 
 // 6. Tier registration: compactModel is gone from the registry (the counts
