@@ -298,6 +298,20 @@ func (a *App) SetCompactModel(model string) error {
 	return a.applyConfigOnly(func(c *config.Config) error { return c.SetCompactModel(model) })
 }
 
+// SetColdBatchCompactIdleHours writes the tl2001 cold-batch cooldown threshold
+// in hours (1..720; 0 = built-in default of 144h = 7 days). Read live at each
+// batch start — no restart, no controller rebuild.
+func (a *App) SetColdBatchCompactIdleHours(hours int) error {
+	return a.applyConfigOnly(func(c *config.Config) error { return c.SetColdBatchCompactIdleHours(hours) })
+}
+
+// SetColdBatchCompactMinBytes writes the tl2001 cold-batch size floor
+// (1 KiB .. 64 MiB; 0 = built-in default of 400 KiB). Same live-read contract
+// as the hours dial above.
+func (a *App) SetColdBatchCompactMinBytes(bytes int64) error {
+	return a.applyConfigOnly(func(c *config.Config) error { return c.SetColdBatchCompactMinBytes(bytes) })
+}
+
 // SetSessionCollabGates writes the task-173 collaboration panel gates in one
 // call, so the panel cannot half-apply (settings → 实验特性 → 跨会话通信).
 func (a *App) SetSessionCollabGates(allowDelete, allowRequireReply, allowReadTail, allowCreate, allowSteer bool, dailySendLimit int) error {

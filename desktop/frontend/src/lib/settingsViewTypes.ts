@@ -308,6 +308,10 @@ export interface SettingsView {
   // 任务 707/tl2002: the cold-compaction target (the retired lab switch no
   // longer ships — 常驻化).
   compactModel?: string;
+  // tl2001: cold-batch thresholds (advanced run settings under the compact
+  // model row). Effective values — defaults 144h / 400 KiB.
+  coldBatchCompactIdleHours?: number;
+  coldBatchCompactMinBytes?: number;
   // Task 318: lab internal optimizations (three switches default off).
   experimentalHighSpeedModel?: boolean;
   /** Task 561 M2: retired key (task 551/564) — read-only display inside the modelStrategy card, never written. */

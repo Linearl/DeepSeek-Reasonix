@@ -417,22 +417,38 @@ func coldCacheCompactTerminal(err error) bool {
 // billable usage for the task-380 accounting log; boot.Build wraps it with the
 // cost-quote sink so usage arrives already priced from the billing catalog.
 func (l *coldCacheCompactLoop) headlessCompactOne(path, workspaceRoot string, sink event.Sink) error {
+	// tl2002×tl2001 并集解：本 headless 通道是 task-297 冷缓存循环的伴生腿，
+	// 与 live 路径（:320）同走 cold_batch 车道（tl2002 语义——冷批请求全数派
+	// 冷压缩模型，对齐重放形态打不热任何活会话缓存）；标签只进回执/事件归因
+	// 与分派车道，折叠核心对全部 manual 族标签一致（IsManualClassTrigger）。
+	return l.a.headlessCompactWithTrigger(path, workspaceRoot, sink, agent.CompactionTriggerColdBatch)
+}
+
+// headlessCompactWithTrigger is the shared headless pass behind the task-297
+// loop and the tl2001 cold batch: a throwaway boot.Build on the session's
+// saved state, one CompactForTrigger pass carrying the caller's entry label,
+// then close. The label only flows through to the receipt/events — the fold
+// core is identical for every manual-class label (agent.IsManualClassTrigger).
+func (a *App) headlessCompactWithTrigger(path, workspaceRoot string, sink event.Sink, trigger string) error {
 	sessionDir := filepath.Dir(path)
-	ctrl, err := boot.Build(l.a.bootContext(), boot.Options{
+	ctrl, err := boot.Build(a.bootContext(), boot.Options{
 		Sink:                     sink,
 		RequireKey:               false,
 		StatsSource:              "cold-cache-compact",
 		SessionDir:               sessionDir,
 		WorkspaceRoot:            workspaceRoot,
 		MCPHostProfile:           plugin.HostProfileDesktopApps,
-		CleanupPendingReconciler: l.a.reconcileDesktopCleanupPending,
+		CleanupPendingReconciler: a.reconcileDesktopCleanupPending,
 	})
 	if err != nil {
 		return fmt.Errorf("headless build: %w", err)
 	}
 	defer ctrl.Close()
-	// tl2002: headless cold pass — same cold_batch dispatch as the live path.
-	return ctrl.CompactForTrigger(l.a.ctx, "", agent.CompactionTriggerColdBatch)
+	// The caller's label picks the dispatch lane + receipt attribution only
+	// (fold core identical for every manual-class label): the task-297 loop's
+	// headless leg rides cold_batch with its live path (tl2002), the tl2001
+	// project-menu batch passes its own label through headlessCompactOne.
+	return ctrl.CompactForTrigger(a.ctx, "", trigger)
 }
 
 // controllerForSessionPath finds the live tab/controller bound to a session

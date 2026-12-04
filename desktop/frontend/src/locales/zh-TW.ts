@@ -1646,6 +1646,13 @@ export const zhTW: Record<DictKey, string> = {
   // tl1502b：二段確認死鍵（confirmRemoveProject/Short）隨死狀態鏈一併退役——確認改彈窗。
   "projectTree.removeProjectShort": "移除",
   "projectTree.copyPath": "複製路徑",
+  // tl2001：專案右鍵「一鍵壓縮冷對話」批量入口。
+  "projectTree.coldBatchCompact": "一鍵壓縮冷對話",
+  "projectTree.coldBatchCompactStarted": "冷對話壓縮已在背景開始，完成後通知結果",
+  "projectTree.coldBatchCompactNoModel": "未設定壓縮模型：請先在 設定 → 模型 → 模型偏好 中選擇壓縮模型（不會改用對話模型）",
+  "projectTree.coldBatchCompactRunning": "已有冷對話壓縮批次在進行，請等結果通知",
+  "projectTree.coldBatchCompactDone": "冷對話壓縮完成：壓縮 {compacted} · 跳過 {skipped} · 失敗 {failed}（模型 {model}）",
+  "projectTree.coldBatchCompactFailures": "失敗明細：{items}",
   "projectTree.reloadSessions": "重載會話列表",
   "projectTree.reloadSessionsDone": "已清理 {n} 條殘留並重載列表",
   // tl1543：啟動目錄掃描預算打滿降級（背景繼續掃描，介面可用）+ 可重試。
@@ -6640,6 +6647,12 @@ export const zhTW: Record<DictKey, string> = {
   "settings.compactModelPreference": "冷壓縮模型",
   "settings.compactModelPreferenceHelp": "僅用於無法命中快取的壓縮請求（如冷對話批次壓縮）；熱壓縮自動走對話模型以命中前綴快取、更省。provider/model 形式，需已在連線中配置；留空則全部壓縮走對話模型。改動在會話下一輪執行前生效。",
   "settings.compactModelPreference.none": "不使用冷壓縮模型（壓縮全走對話模型）",
+  // tl2001：冷批量閾值（壓縮模型下方「高級執行設定」摺疊區）。
+  "settings.coldBatchAdvanced": "高級執行設定",
+  "settings.coldBatchIdleHours": "冷對話冷卻時間（小時）",
+  "settings.coldBatchIdleHoursHint": "「一鍵壓縮冷對話」只處理超過該時長未活躍的會話。1–720 小時，預設 144（7 天）。",
+  "settings.coldBatchMinKB": "冷對話體積門檻（KB）",
+  "settings.coldBatchMinKBHint": "上下文體積超過該門檻的會話才會被壓縮；過短的對話自動跳過。預設 400 KB。",
 "settings.coldCacheCompact": "冷快取壓縮",
 "settings.coldCacheCompactHint": "長對話變冷前主動壓縮一次：短期多付一次壓縮成本，降低後續每次喚醒的全價輸入（切模型後快取必失效，冷前壓完喚醒即暖）。",
 "settings.coldCacheCompact.on": "開",

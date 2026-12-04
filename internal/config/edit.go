@@ -2013,6 +2013,39 @@ func (c *Config) SetColdCacheCompactIdleMinutes(minutes int) error {
 	return nil
 }
 
+// SetColdBatchCompactIdleHours stores the tl2001 cooldown threshold in hours
+// (1..720; 0 = built-in default of 144h = 7 days). Out-of-band values are
+// refused with an explicit error — the task book's "越界值钳制或显式报错"
+// picks the loud branch, because a silently clamped store would make the
+// settings field lie about what is saved (the task-297 setter convention).
+func (c *Config) SetColdBatchCompactIdleHours(hours int) error {
+	if hours == 0 {
+		c.Agent.ColdBatchCompactIdleHours = 0
+		return nil
+	}
+	if hours < ColdBatchCompactIdleHoursMin || hours > ColdBatchCompactIdleHoursMax {
+		return fmt.Errorf("cold_batch_compact_idle_hours %d: must be 0 (default) or between %d and %d",
+			hours, ColdBatchCompactIdleHoursMin, ColdBatchCompactIdleHoursMax)
+	}
+	c.Agent.ColdBatchCompactIdleHours = hours
+	return nil
+}
+
+// SetColdBatchCompactMinBytes stores the tl2001 size floor (1 KiB .. 64 MiB;
+// 0 = built-in default of 400 KiB). Same loud-refusal convention as the
+// hours setter above.
+func (c *Config) SetColdBatchCompactMinBytes(bytes int64) error {
+	if bytes == 0 {
+		c.Agent.ColdBatchCompactMinBytes = 0
+		return nil
+	}
+	if bytes < 1024 || bytes > 64<<20 {
+		return fmt.Errorf("cold_batch_compact_min_bytes %d: must be 0 (default) or between 1024 and %d", bytes, int64(64<<20))
+	}
+	c.Agent.ColdBatchCompactMinBytes = bytes
+	return nil
+}
+
 // ProactiveCompactCooldownLive is the package-level read for the fold-cooldown
 // policy (task 318.2). Returns 0 when the switch is off — callers treat 0 as
 // "use the hard-coded default" so the off path keeps today's 10-minute

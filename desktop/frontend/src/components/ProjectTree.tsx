@@ -1,11 +1,11 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import type { CSSProperties, DragEvent as ReactDragEvent, KeyboardEvent as ReactKeyboardEvent, MouseEvent as ReactMouseEvent, ReactNode } from "react";
-import { Archive, Check, CheckCheck, ChevronDown, ChevronRight, ClipboardPen, Pencil, Plus, Folder, FolderPlus, Search, BriefcaseBusiness, Copy, FolderOpen, XCircle, FileJson, FileText, ListChecks, ListCollapse, ListRestart, MessageSquare, Pin, MoreHorizontal, GitBranch, Sparkles, Cloud, SwatchBook, FolderInput, Filter, Server, Settings2 } from "lucide-react";
+import { Archive, Check, CheckCheck, ChevronDown, ChevronRight, ClipboardPen, Pencil, Plus, Folder, FolderPlus, Search, BriefcaseBusiness, Copy, FolderOpen, XCircle, FileJson, FileText, ListChecks, ListCollapse, ListRestart, MessageSquare, Pin, MoreHorizontal, GitBranch, Snowflake, Sparkles, Cloud, SwatchBook, FolderInput, Filter, Server, Settings2 } from "lucide-react";
 import { asArray } from "../lib/array";
 import { formatActionError } from "../lib/actionErrors";
 import { useToast } from "../lib/toast";
-import { app } from "../lib/bridge";
+import { app, onColdBatchCompactDone, type ColdBatchCompactDonePayload } from "../lib/bridge";
 import { writeClipboardText } from "../lib/clipboard";
 import { OpenerIcon } from "./ExternalOpener";
 import { cachedSessionPurpose, loadSessionPurpose, setCachedSessionPurpose, subscribeSessionPurposes } from "../lib/sessionPurpose";
@@ -652,6 +652,17 @@ export function ProjectTree({
   const startupScanDegraded = useStartupDegradeStore((s) => s.degraded);
   const retryStartupScan = useCallback(() => { void retryStartupCatalogScan(); }, []);
   useEffect(() => installStartupDegradeListener(), []);
+
+  // tl2001: the project cold-batch compact runs in the backend after the
+  // context-menu click; this terminal event is the only summary channel.
+  // Component-scoped listener, same shape as installStartupDegradeListener.
+  useEffect(() => onColdBatchCompactDone((payload: ColdBatchCompactDonePayload) => {
+    const summary = t("projectTree.coldBatchCompactDone", { compacted: payload.compacted, skipped: payload.skipped, failed: payload.failed, model: payload.model });
+    const failures = (payload.results ?? []).filter((r) => r.status === "failed").slice(0, 3)
+      .map((r) => `${r.title || r.path}: ${r.reason || ""}`.trim());
+    const detail = failures.length > 0 ? "\n" + t("projectTree.coldBatchCompactFailures", { items: failures.join("；") }) : "";
+    showToast(summary + detail, payload.failed > 0 ? "error" : "info", { durationMs: 8000 });
+  }), []);
 
   useEffect(() => {
     treeRef.current = tree;
@@ -2558,6 +2569,25 @@ export function ProjectTree({
     };
     const isolationAvailability = worktreeAvailability[projectRoot];
     const activeTopicArchiveTarget = activeTopicId ? projectTreeTopicArchiveTargetKey(scope, projectRoot, activeTopicId) : "";
+    // tl2001: the project-scoped cold-batch compact. The backend validates
+    // the door conditions (compact model configured, no overlapping batch)
+    // and reports back via toast + the coldBatchCompact:done event; errors
+    // map to their localized copy by the backend error signatures.
+    const handleColdBatchCompact = () => {
+      closeMenu();
+      app.CompactColdSessionsForProject(projectRoot ?? node.root).then(() => {
+        showToast(t("projectTree.coldBatchCompactStarted"), "info", { durationMs: 4000 });
+      }).catch((err) => {
+        const msg = String(err ?? "");
+        if (msg.includes("no compact model")) {
+          showToast(t("projectTree.coldBatchCompactNoModel"), "error", { durationMs: 8000 });
+        } else if (msg.includes("already running")) {
+          showToast(t("projectTree.coldBatchCompactRunning"), "error", { durationMs: 6000 });
+        } else {
+          showToast(msg, "error", { durationMs: 6000 });
+        }
+      });
+    };
     const isolatedWorkspaceItems: ContextMenuItem[] = scope === "project"
       ? [{
           key: "isolated-delivery-workspace",
@@ -2650,6 +2680,19 @@ export function ProjectTree({
         })),
       },
       { type: "separator" as const, key: "path-separator" },
+      ...(scope === "project"
+        ? [
+            {
+              // tl2001：项目右键「一键压缩冷对话」——对该项目下超过冷却时间
+              // 且超过体积门限的会话批量压缩（压缩模型口径，后台跑，结果
+              // toast 通知）。门条件（压缩模型未设置等）由后端在门口校验。
+              key: "cold-batch-compact",
+              icon: <Snowflake size={13} />,
+              label: t("projectTree.coldBatchCompact"),
+              onSelect: handleColdBatchCompact,
+            },
+          ]
+        : []),
       {
         // tl1363（用户 20261102 拍板）：「重载会话列表」在「复制路径」正上方——
         // 后台归档（如 Heartbeat 一次性会话轮换）摘掉 sidecar 引用后，应用此前

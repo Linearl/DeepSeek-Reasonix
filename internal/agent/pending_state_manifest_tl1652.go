@@ -52,6 +52,10 @@ package agent
 // parkedFoldsMu/parkedFolds 两字段（fold 安装回合间隙延迟的 parked 队列），
 // agent.go:1792→1800 / agent.go:1996→2004 两项行号漂移重钉（结构位移，
 // Options 两字段语义全未变）。
+// 20261204（包139 tl2001）：config.go Agent 区 tl2001 两字段插入（2377 后）+
+// settings_app.go SettingsView tl2001 两字段插入致下游整体位移，
+// settings_app.go:850→854 / config.go:2676→2688 两项重钉（结构位移，
+// 字段语义全未变，disposition 维持原判）。
 const (
 	dispDurableAtWrite     = "durable-at-write"
 	dispShutdownFlush      = "shutdown-flush"
@@ -273,7 +277,7 @@ var pendingStateManifest = []pendingStateEntry{
 	{"desktop\\settings_app.go:333", "BotSettingsView.QueueCap", dispPersistedElsewhere, "配置投影"},
 	{"desktop\\settings_app.go:334", "BotSettingsView.QueueDrop", dispPersistedElsewhere, "配置投影"},
 	{"desktop\\settings_app.go:439", "SettingsView.SessionStorageRestartPending", dispPersistedElsewhere, "投影"},
-	{"desktop\\settings_app.go:850", "DesktopStartupSettingsView.SessionStorageRestartPending", dispPersistedElsewhere, "投影"},
+	{"desktop\\settings_app.go:854", "DesktopStartupSettingsView.SessionStorageRestartPending", dispPersistedElsewhere, "投影"},
 	{"desktop\\subagents_app.go:63", "SubagentArtifactView.PendingMail", dispPersistedElsewhere, "投影"},
 	{"desktop\\tasklist_panel.go:59", "TasklistOverview.Pending", dispPersistedElsewhere, "投影"},
 	{"desktop\\pre_repair_cleanup.go:482", "PreRepairBatchCleanupView.Staged", dispPersistedElsewhere, "前端视图投影（批清理暂存状态）"},
@@ -309,9 +313,10 @@ var pendingStateManifest = []pendingStateEntry{
 	{"internal\\config\\config.go:1009", "BotPairingConfig.MaxPendingPerPlatform", dispPersistedElsewhere, "配置"},
 	{"internal\\config\\config.go:2259", "AgentConfig.ExperimentalPendingCards", dispPersistedElsewhere, "配置（实验开关）"},
 	{"internal\\config\\config.go:2263", "AgentConfig.PendingCardTTLMinutes", dispPersistedElsewhere, "配置"},
-	// tl2002 随件重钉：config.go 的 compact_model 注释扩写使 RetryQueueMax 由
-	// 2676 漂移到 2679（纯行号漂移，字段与处置不变）。
-	{"internal\\config\\config.go:2679", "AgentConfig.RetryQueueMax", dispPersistedElsewhere, "配置"},
+	// tl2002×tl2001 合并随件重钉：config.go 的 compact_model 注释扩写+冷批量
+	// 键并入使 RetryQueueMax 由 2676 经 2679 到 2691（纯行号漂移，字段与处置
+	// 不变；行号以合并树 manifest 测试实测为准）。
+	{"internal\\config\\config.go:2691", "AgentConfig.RetryQueueMax", dispPersistedElsewhere, "配置"},
 	{"internal\\servepool\\servelog.go:97", "serveLogFile.queueDepth", dispPersistedElsewhere, "轮转队列深度=构造参数镜像，重启由配置重建"},
 	{"internal\\sidecarsweep\\classify.go:199", "classification.deferredReason", dispExplicitDrop, "扫描分类统计，重启重扫重算"},
 	{"internal\\sidecarsweep\\scan.go:101", "Totals.Deferred", dispExplicitDrop, "扫描汇总统计，重启重扫重算"},

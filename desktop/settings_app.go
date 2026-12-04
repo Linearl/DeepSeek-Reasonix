@@ -705,6 +705,10 @@ type SettingsView struct {
 	// 任务 707/tl2002: the cold-compaction target (model-preference companion).
 	// The retired experimentalCompactModel switch no longer ships (常驻化).
 	CompactModel string `json:"compactModel"`
+	// tl2001: cold-batch thresholds (advanced run settings under the compact
+	// model row). Reported as the effective values (defaults 144h / 400 KiB).
+	ColdBatchCompactIdleHours int   `json:"coldBatchCompactIdleHours"`
+	ColdBatchCompactMinBytes  int64 `json:"coldBatchCompactMinBytes"`
 	// Task 318: lab internal optimizations (three switches default off).
 	ExperimentalHighSpeedModel      bool `json:"experimentalHighSpeedModel"`
 	ExperimentalProactiveCompact    bool `json:"experimentalProactiveCompact"`
@@ -2246,8 +2250,12 @@ func (a *App) Settings() SettingsView {
 		// Task 242: fallback model switch + provider/model target.
 		ExperimentalFallbackModel: cfg.Agent.ExperimentalFallbackModel,
 		FallbackModel:             cfg.Agent.FallbackModel,
-		// 任务 707: compact model switch + provider/model target.
+		// 任务 707/tl2002: compact model target (retired switch 常驻化,不装配).
 		CompactModel: cfg.Agent.CompactModel,
+		// tl2001: cold-batch thresholds shown as the effective values (the
+		// settings field never shows a bare 0 — same convention as task 297).
+		ColdBatchCompactIdleHours: config.ColdBatchCompactEffectiveIdleHours(cfg),
+		ColdBatchCompactMinBytes:  config.ColdBatchCompactEffectiveMinBytes(cfg),
 		// Task 318: lab internal optimizations (three switches default off).
 		ExperimentalHighSpeedModel:      cfg.Agent.ExperimentalHighSpeedModel,
 		ExperimentalProactiveCompact:    cfg.Agent.ExperimentalProactiveCompact,

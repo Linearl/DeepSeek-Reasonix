@@ -58,15 +58,16 @@ const (
 	CompactionTriggerUI    = "ui"
 	CompactionTriggerSlash = "slash"
 	CompactionTriggerServe = "serve"
-	// tl2002: the batch-cold compaction entry (desktop 冷缓存压缩循环 today,
-	// tl2001 一键压缩冷对话 reusing it later). A cold-batch pass compacts
-	// sessions whose prefix cache has long gone stale (hours idle / headless
-	// rebuild), so every summary request in the pass is dispatched to the COLD
-	// lane — the armed 冷压缩模型 (compact model) — regardless of request
-	// shape: the aligned replay form cannot hit a cache that no live
-	// conversation request has kept warm. Fold behavior is the manual class
-	// (IsManualClassTrigger) — identical to the pre-tl2002 loop, which entered
-	// through the bare manual label.
+	// tl2002×tl2001 并集解: the batch-cold compaction entry — the desktop
+	// cold-cache compact loop (live + headless legs) and the tl2001 project
+	// context-menu "compact cold conversations" batch all enter through this
+	// one label, so receipts/events attribute the fold to the batch entry.
+	// A cold-batch pass compacts sessions whose prefix cache has long gone
+	// stale (hours idle / headless rebuild), so every summary request in the
+	// pass is dispatched to the COLD lane — the armed 冷压缩模型 (compact
+	// model) — regardless of request shape: the aligned replay form cannot
+	// hit a cache that no live conversation request has kept warm. Fold
+	// behavior is the manual class (IsManualClassTrigger), like ui/slash/serve.
 	CompactionTriggerColdBatch = "cold_batch"
 )
 
