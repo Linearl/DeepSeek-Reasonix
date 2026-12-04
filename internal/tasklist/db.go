@@ -72,14 +72,24 @@ func Open(path string) (*sql.DB, error) {
 	if path == "" {
 		return nil, fmt.Errorf("tasklist db path is empty")
 	}
-	// tl1972 (CodeQL go/path-injection #342): path may carry the tasklist
-	// tool's `db` argument, which the model controls (remote taint chain:
-	// submit HTTP body → model tool-call args → this string). A tasklist
-	// database is always a *.db file (tl.py 建库固定 tasklist.db，项目级库
-	// 同理), so this explicit suffix assertion narrows the override to
-	// exactly that surface — behaviorally a no-op on every legitimate input,
-	// and a guard shape the path-injection query recognizes as a barrier
-	// (same recipe as tl1857 #341's HasPrefix assertion in serve.go).
+	// tl1999 (CodeQL go/path-injection #342): the override may carry the
+	// tasklist tool's `db` argument, which the model controls (remote taint
+	// chain: submit HTTP body → model tool-call args → this string). The path
+	// must not escape its base directory via ".." segments: the query models
+	// `!strings.Contains(p, "..")` as a SanitizerGuard barrier
+	// (TaintedPathCustomizations.qll DotDotCheck — one of the few recognized
+	// guard shapes, alongside HasPrefix/regexp/IsLocal; tl1972's
+	// HasSuffix+os.Stat pair is not in that list, which is why the first-round
+	// fix did not close the alert). Resolve() already filepath.Cleans the tool
+	// entry, so every path the real callers produce is ".."-free — this is
+	// behaviorally a no-op on legitimate input, and rejects raw relative
+	// traversal at the sink-adjacent gate.
+	if strings.Contains(path, "..") {
+		return nil, fmt.Errorf(`tasklist db override must not contain ".." path segments (got %q); pass the direct path of a .db file`, path)
+	}
+	// tl1972: a tasklist database is always a *.db file (tl.py 建库固定
+	// tasklist.db，项目级库同理) — kept as the override surface contract.
+	// Not a CodeQL-recognized barrier on its own; the DotDot guard above is.
 	if !strings.HasSuffix(path, ".db") {
 		return nil, fmt.Errorf("tasklist db override must point at a .db file (got %q)", path)
 	}

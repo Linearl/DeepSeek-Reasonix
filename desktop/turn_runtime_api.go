@@ -137,9 +137,13 @@ func (a *App) InterruptTurnForTab(tabID, turnID string) error {
 		esc.CancelStop()
 		return nil
 	}
+	// tl1999 (CodeQL go/clear-text-logging #347): same degradation log shape
+	// as CancelStopForTab — see controllerFamilyForLog there. Any value
+	// derived from the (sensitive-tainted) controller object graph keeps the
+	// flow to the logger sink alive; the family constant cuts it.
 	slog.Warn("desktop: escalation interface missing; stop fell back to the plain cancel (tl1514 验收③)",
 		"tab_id", tabID, "turn_id", turnID,
-		"controller", fmt.Sprintf("%T", ctrl),
+		"controller_family", controllerFamilyForLog(ctrl),
 		"action", "plain_cancel_no_ladder")
 	ctrl.Cancel()
 	return nil
