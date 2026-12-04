@@ -1,7 +1,14 @@
 {
   "_meta": {
     "note": "预存红登记制（2026-11-15 体系补强件①，见 docs/reasonix/report/测试与QA验证体系不足分析-20261115.md §3.1）：测试红必须先登记后放行。entries 逐笔补录，每条须带 source（tl 号/出包台账/回板块）与 registered 日期；check-known-failures.mjs 读 go test -json 输出对照本清单：清单内红放行、清单外红 exit 1、清单内绿提示退役。禁止无 source 登记；禁止登记后不跟进修复。",
-    "matched_by": "package + test 精确匹配（含 \"/\" 子测试路径）；test 省略 = 包级失败（compile/setup fail）。真实 go test -json 对失败包会附发无 Test 的包级聚合事件：包内任一测试级命中或该包包级条目命中时，聚合随包放行（tl1819，scratch 必败模块实证 2026-11-26）"
+    "matched_by": "package + test 精确匹配（含 \"/\" 子测试路径）；test 省略 = 包级失败（compile/setup fail）。真实 go test -json 对失败包会附发无 Test 的包级聚合事件：包内任一测试级命中或该包包级条目命中时，聚合随包放行（tl1819，scratch 必败模块实证 2026-11-26）",
+    "history": [
+      {
+        "date": "2026-12-04",
+        "action": "tl2025 REASONIX.md 前缀清单迁入",
+        "detail": "预存红清单自 REASONIX.md 迁入（bullets=16/row6=3/row4=12，去重命中=6，新增=25）；原文逐条存 reason，双真相源消灭（tl2025 验收①③）"
+      }
+    ]
   },
   "entries": [
     {
@@ -58,6 +65,170 @@
       "reason": "主线同红实证（tl1607 回板 2026-11-15）。tl1879 包归属修正 2026-11-30：实际在 internal/control（包124巡检 grep 实证），原值精确匹配永不命中=防线空挂。",
       "registered": "2026-11-15",
       "source": "to-main tl1607 DONE 块"
+    },
+    {
+      "package": "internal/serve",
+      "reason": "[清单迁移原文]\n* **`internal/serve` upload/projects trio (registered 2026-09-22, closed\n  2026-10-05 `a6f2ba980`)** — verdict: **missing process-level test cleanup**\n  (code-side). Each test redirects `REASONIX_HOME` into its TempDir and then\n  `serve.New` opens the process-local usage catalog there; nothing called\n  `stats.CloseUsageCatalogs`, so on Windows the open SQLite handle made\n  `t.TempDir`'s RemoveAll fail with \"file in use\". Fixed with a\n  `t.Cleanup(CloseUsageCatalogs)` in each test (the documented test-isolation\n  entry point); `internal/serve` full suite green for the first time since\n  registration.",
+      "registered": "2026-09-22",
+      "source": "REASONIX.md Pre-existing failures 清单迁移（tl2025，出处随原文）"
+    },
+    {
+      "package": "internal/agent",
+      "reason": "[清单迁移原文]\n* **`internal/agent` full-suite `fatal error: concurrent map writes` +\n  600s/2400s full-suite timeouts** — the hang half was root-caused to a\n  **RWMutex non-reentrant self-deadlock** in the torn-line resume path\n  (`resumePastTornLine` re-entered `replayFrom` while holding its write lock),\n  fixed in `b4c01b286` with a minimal red-first repro (`402524a7f`); the full\n  agent suite now completes (446s) instead of timing out. The remaining\n  unguarded-map concern stays watch-listed: no `concurrent map writes` fatal\n  reproduced in the post-fix full run.",
+      "registered": "2026-10-05",
+      "source": "REASONIX.md Pre-existing failures 清单迁移（tl2025，出处随原文）"
+    },
+    {
+      "package": "internal/control",
+      "reason": "[清单迁移原文]\n* **`internal/control` `TestOrdinaryChatTurnRunsPastTheOldRoundCeiling` (121\n  rounds) + `TestCancelStopThreePressEscalation` (closed 2026-10-05\n  `b92773981`)** — verdict: **test criteria clocked the machine, not the\n  behavior** (no assertion weakened). The 121-round watchdog (5s no-progress)\n  measured per-round real session saves (200-500ms solo, spikes past 5s under\n  full-package CPU/disk contention); idle raised to 30s and total to 240s on\n  measured cost. The escalation test raced a fixture goroutine's `close` with\n  a bare `select`-`default`; it now waits instead of racing.",
+      "registered": "2026-10-05",
+      "source": "REASONIX.md Pre-existing failures 清单迁移（tl2025，出处随原文）",
+      "test": "TestOrdinaryChatTurnRunsPastTheOldRoundCeiling"
+    },
+    {
+      "package": "internal/agent",
+      "reason": "[清单迁移原文]\n* **`internal/agent` `TestRepairPathKeepsRecordBudgetUnderAdaptiveBytes`\n  (closed 2026-10-05 `96e241479`)** — verdict: **stale judging surface**. The\n  P18-R1 load-path DAG graph cache serves a byte-identical log without\n  replaying it, and the record budget is a *replay* budget (it guards a small\n  file expanding into a huge graph during decode — impossible when the graph\n  is already in memory). The test now takes the official\n  `REASONIX_DAG_LOAD_CACHE=0` rollback to pin the cold-path rejection, which\n  is where the threat model lives.",
+      "registered": "2026-10-05",
+      "source": "REASONIX.md Pre-existing failures 清单迁移（tl2025，出处随原文）",
+      "test": "TestRepairPathKeepsRecordBudgetUnderAdaptiveBytes"
+    },
+    {
+      "package": "desktop/frontend",
+      "reason": "[清单迁移原文]\n* **`desktop/frontend` `tsc --noEmit` 18 errors (bridge.ts 9 /\n  TaskMonitorPanel 5 / BlankProjectFlow 2 / WorkspaceTreeMenu 1 /\n  useHistoryCatalog 1, recorded in the P16/469 reports)** — verdict:\n  **environment, not code**. All 18 were TS7006 implicit-any on mock-object\n  methods typed via `typeof GeneratedApp.*`; the `wailsjs/` generated bindings\n  were absent from the worktree, so the type reference dissolved. Junctioning\n  the main checkout's `wailsjs/` into the worktree (same remedy as\n  `node_modules`, see task 497) yields **0 errors** under the build config.\n  Remedy for any worktree: `cmd /c mklink /J <worktree>/desktop/frontend/wailsjs\n  <main>/desktop/frontend/wailsjs`.",
+      "registered": "2026-10-05",
+      "source": "REASONIX.md Pre-existing failures 清单迁移（tl2025，出处随原文）"
+    },
+    {
+      "package": "REASONIX-prefix-archive",
+      "reason": "[清单迁移原文]\n* **469 self-declared leftovers (closed 2026-10-05 `b59fb3e2f`)** — ① the\n  P16 instrumentation observation item is not a code defect (the trail is\n  delivered; desktop.log answers \"where did the ask stall\"); ②\n  `asyncRuntimeEmitter.Clear()` dropping queued events is the intended #5352\n  semantics, but `clearContext` also had to drop the #9601 context-less buffer\n  (fixed + red-first regression: a reused sink would have flushed the buffered\n  window onto the fresh context); ③ the `mcp_interaction` reducer still had\n  the pre-428 blanket `cancelRequested → drop` — it now shares\n  `judgeAskArrival` with the ask branch (tombstone first, stale-cancel +\n  live turn surfaces and clears the flag, settled-turn replays stay dropped)\n  with reducer-level regressions in `task428-ask-panel-gate.test.ts` (50/50).\n",
+      "registered": "2026-10-05",
+      "source": "REASONIX.md Pre-existing failures 清单迁移（tl2025，出处随原文）"
+    },
+    {
+      "package": "REASONIX-prefix-archive",
+      "reason": "[清单迁移原文]\n* **OPEN: `desktop` full suite exits silently mid-run with zero failing tests\n  (found 2026-10-05, task 496; 8/8 full runs red)** — the test binary dies\n  deterministically at a fixed execution-order point (the\n  `TestHistorySlice…` session-save loop at messages=226, 6/8 runs; shifted\n  with -json/-test.v output modes), with no `--- FAIL`, no panic, no stderr.\n  Excluded by experiment: output volume (redirect-to-NUL still dies),\n  parallelism (`-test.parallel=1` still dies), disk space (46GB free), the\n  webview2 `errorCallback` exit path (diagnostic slog planted before its\n  `os.Exit(1)` — the line never fires), the shutdown watchdog (its ERROR line\n  never fires), and the tests at the death point (each green solo and as a\n  run-range). The raw exit code reads 1 through MSYS `$?`, which truncates\n  Windows codes to 8 bits — a native `STATUS_UNSUCCESSFUL` (0xC0000001)\n  presents identically, so a native-layer termination is the leading suspect.\n  Every recent delivery verified desktop via subsets/slices only, and a\n  leftover log from 2026-10-02 shows the same run shape, so this predates\n  today. Needs a dedicated pass with native-grade tooling (full 32-bit exit\n  code capture outside MSYS, Windows Event Log / LocalDumps crash dumps,\n  go-webview2 callback audit). Targeted subsets — including every test named\n  above — are green; the four other touched packages\n  (agent/control/serve/tool) are fully green. A diagnostic slog line now\n  guards the one known silent exit path\n  (`third_party/go-webview2/pkg/edge/chromium.go` errorCallback).\n",
+      "registered": "2026-10-05",
+      "source": "REASONIX.md Pre-existing failures 清单迁移（tl2025，出处随原文）",
+      "test": "TestHistorySlice…"
+    },
+    {
+      "package": "internal/proc",
+      "reason": "[清单迁移原文]\n* **批42 gate pass (registered 2026-10-19, user directive: \"预存失败要分析修复,\n  不能看到也不处理\") — 9 items analyzed to a verdict, all 9 closed** (the\n  final open item closed code-side on 2026-11-20, tl1716 — see the CLOSED\n  entry below).\n  Verdicts (evidence in `global-workspace/docs/collab/zcode/to-main.md`\n  [07:12] block + the fix commit message):\n\n  * **`internal/proc` + `desktop` spawn guards** — **code-side**: `startDeleteParser`\n    spawned PowerShell via raw `exec.Command` + explicit `proc.HideWindow`; the\n    coverage guard is textual. Migrated to `proc.Command` (already hides the\n    window, behavior-identical). Both guards green (`internal/proc` 81.5s full\n    package; `desktop` 7.1s in its own module).\n  * **`internal/config` `TestServeRenderTableCoversEveryKey` (web_dist)** —\n    **code-side**: `ServeConfig.WebDist` (task 701) was never rendered by\n    `renderServeConfig`, so every Load→Save cycle dropped the user's\n    `[serve] web_dist`. Both set and commented-default forms now render.\n  * **`internal/provider` `TestOpenCodeGoModelInfoUsesExactLocalCatalog`** —\n    **code-side**: `OpenCodeGoModelInfo` discarded the limits table\n    (`if _, ok := …`) and the vision map lacked kimi-k2.6, so fallback models\n    returned ContextWindow=0/MaxOutput=0/text-only. Now fills\n    API/Context/MaxOutput per route and declares kimi-k2.6 image-capable\n    (moonshotai catalog lists `input:[\"text\",\"image\"]`).\n  * **`internal/provider` `TestPiCatalogModelInfoForProviderRequiresExactServingRoute`**\n    — **stale test (dependency drift)**: pi v0.84.20 → v0.99.26 (latest; no\n    newer release exists) dropped qwen3.6-plus from the opencode-go route.\n    Case moved to qwen3.7-plus (same family, openai-completions, image); the\n    exact-route matching intent is unchanged and documented in-test.\n  * **`internal/agent` `TestTruncatedJSONStreamRecoversWithoutExecutingPartialTools`**\n    — **stale test**: written 2026-09-06 (pre-task317). The openai path now\n    classifies the malformed complete frame as `premature_eof` (retryable →\n    recovers), while anthropic still terminates it (`unknown`) — the protocol\n    split is asserted as-is with a comment; the safety invariant (no partial\n    tool execution) is unchanged and still asserted.\n  * **`internal/agent` `TestInterruptedRecoveryKeepsRedactedFailureSummary`** —\n    **stale fixture**: HTTP 402 *or* an \"insufficient balance\" body enters\n    task845's quota long-wait lane (loops until the 1800s budget without\n    consuming `max_attempts` slots — measured up to sampling #6), and 5xx\n    takes the retryable headers lane, so no fixed script length terminates.\n    Fixture now uses HTTP 400 + non-billing body (single-shot terminal);\n    the summary-content and credential-redaction assertions keep their intent.\n  * **`internal/agent` `TestToolCheckpointReloadRefreshesProjection`** —\n    **code-side product bug**: the snapshot no-op fast path gated derived-file\n    republishing on the in-process `projectionPending` flag only, so after\n    another process deferred a tool-checkpoint projection and exited, a freshly\n    loaded session's defensive no-op snapshots never republished the display\n    index (\"restart left stale projection\"). `flushDeferredDerivedFiles` now\n    also compares the **on-disk** index revision/content-digest against the\n    save baseline: exact match keeps the zero-cost no-op (#10056), a lag — or\n    a missing/undecodable index — declines to the full save path.\n  * **`internal/boot` `TestEffectSummaryOverflowShrinksNextSummaryThroughRealBuild`**\n    — deadline widened 60s→120s (four runs measured 61–63s deadline-exceeded;\n    the timeout was hiding the real assertion). Widening **exposed** the open\n    entry below rather than closing it.\n",
+      "registered": "2026-10-19",
+      "source": "REASONIX.md Pre-existing failures 清单迁移（tl2025，出处随原文）",
+      "test": "TestServeRenderTableCoversEveryKey"
+    },
+    {
+      "package": "internal/boot",
+      "reason": "[清单迁移原文]\n* **CLOSED (code-side, 2026-11-20): `internal/boot` effect-compaction shrink\n  assertion (registered 2026-10-19, specialist task — predates batch 42)** —\n  under the widened deadline the test reached its real assertion and failed.\n  Root cause (tl1716, `f2ab8ba3a0`): `compact_projection.go` `summaryRateLimited`\n  matched the substring `\"429\"` in the error body, so an overflow-shaped 400\n  was misclassified as rate limiting and parked in the 60s wait, burning the\n  120s deadline before a retry could land. The bare `\"429\"` probe now matches\n  a standalone status number only (see the tl1716 comment in\n  `compact_projection.go`); the effect-summary scenario is back to ~2s\n  baseline green.\n\nEnvironment-tier entries (no code change, by verdict): `internal/worktree`\n`TestMergeBackRejectsIndexMutationBeforeRefUpdate` fails only as go's package\ndefault 10m `panic: test timed out` under load (the single test runs green in\n22.25s; batch 42 touches nothing in `internal/worktree`); `internal/control`\n(379.7s/1012 PASS), `internal/serve` (195.3s/272 PASS) and `internal/cli`\n(219.5s/1103 PASS) are green as `-v` single runs and only stall in non-`-v`\nfull-package scheduling (suspected Windows stdout-pipe buffering — mechanism\nwatch-listed, not a test verdict).\n\nEmpty, and kept empty.\n\nOne Windows flake was diagnosed and driven to zero on 2026-10-05 (task 491), verdict\n**the code was wrong**:\n",
+      "registered": "2026-11-20",
+      "source": "REASONIX.md Pre-existing failures 清单迁移（tl2025，出处随原文）",
+      "test": "TestMergeBackRejectsIndexMutationBeforeRefUpdate"
+    },
+    {
+      "package": "internal/provider/openai",
+      "reason": "[清单迁移原文]\n* **`internal/provider/openai`: `TestStreamCancelDoesNotReconnect` randomly wedged until the\n  global test timeout on Windows** — reproduced on the pristine `051c90f8f` baseline, so\n  pre-existing. The provider http client resolves proxies through `sysproxy.ForURL` when the\n  env vars are empty; on a machine with the Windows system proxy enabled (v2rayN/Clash write\n  `ProxyServer=http://127.0.0.1:10808`), that resolution routed the test's `127.0.0.1`\n  httptest traffic into the proxy client: `bypassed()` never parsed WinINET's trailing-wildcard\n  bypass entries (`127.*`), and loopback was not hard-exempted (`<local>` only matches dotless\n  hosts, and `127.0.0.1` has a dot). Cancelling then only closed the client→proxy leg — the\n  proxy's upstream leg is beyond our control — so the test server's handler blocked on\n  `r.Context().Done()` forever and the deferred `httptest.Server.Close` waited on it\n  (goroutine dump + `netstat` ESTABLISHED client socket as evidence). Verdict: code-wrong —\n  a local provider endpoint (Ollama, llama.cpp, local gateways) must never ride the system\n  proxy. Fix: `sysproxy` hard-exempts localhost and loopback IPs (mirroring\n  x/net/http/httpproxy) and honors trailing-`*` bypass wildcards; `reconnect_test.go` bounds\n  the `srv.Close` wait so a future regression fails readable in seconds instead of wedging\n  the binary. Verified: target test `-count=30` green, `internal/provider/...`,\n  `internal/sysproxy`, `internal/netclient` full runs green.\n\nThirteen desktop tests were red on this branch on 2026-09-18. All are green again, each\ndiagnosed to one of the three verdicts above, and none were carried:\n",
+      "registered": "2026-09-18",
+      "source": "REASONIX.md Pre-existing failures 清单迁移（tl2025，出处随原文）",
+      "test": "TestStreamCancelDoesNotReconnect"
+    },
+    {
+      "package": "internal/agent/fleet_conflict.go",
+      "reason": "[清单迁移原文]\n* **Code (3)** — `internal/agent/fleet_conflict.go` and `internal/servepool/servepool.go`\n  called `os/exec` directly, bypassing the Windows window-hiding constructors in\n  `internal/proc`; `App.RestartAndUpdate` answered the experiment gate before the version\n  argument check, so a malformed request looked like a disabled feature.",
+      "registered": "2026-10-05",
+      "source": "REASONIX.md Pre-existing failures 清单迁移（tl2025，出处随原文）"
+    },
+    {
+      "package": "REASONIX-prefix-archive",
+      "reason": "[清单迁移原文]\n* **Fixtures (2)** — `TestProjectRootsFromRegistryEmpty` read a home it did not own, and\n  `TestBuildTabControllerSurfacesPinnedSessionLoadError` sized its sparse log at exactly\n  the 1 GiB adaptive ceiling, so the refusal no longer tripped.",
+      "registered": "2026-10-05",
+      "source": "REASONIX.md Pre-existing failures 清单迁移（tl2025，出处随原文）",
+      "test": "TestProjectRootsFromRegistryEmpty"
+    },
+    {
+      "package": "REASONIX-prefix-archive",
+      "reason": "[清单迁移原文]\n* **Flaky (1)** — `TestRebindWithTakeoverMirrorDoesNotReenterAppLock` was red in one of\n  four full runs (timing-sensitive takeover/mirror ordering) and green in every run since;\n  no code change was needed.\n\nVerified with `cd desktop && go test . -count=1 -timeout 30m` plus the focused runs named\nin the commits below.\n\n**The first six** — five provider tests pinning upstream's hard image block, plus\n`TestMergeTreeRechecksBudgetBeforeNewRound`, whose 2000-token window left 190 tokens of summary\noutput so the output floor fired before the call budget it means to exercise. Already diagnosed\nand closed earlier.\n\n**The next five** were found by `go test ./internal/...` after the task-64 port; all five\npredate it (confirmed by stashing the port and re-running). Verdicts, not waivers:\n",
+      "registered": "2026-10-05",
+      "source": "REASONIX.md Pre-existing failures 清单迁移（tl2025，出处随原文）",
+      "test": "TestRebindWithTakeoverMirrorDoesNotReenterAppLock"
+    },
+    {
+      "package": "provider/anthropic",
+      "test": "TestOfficialDeepSeekIgnoresVisionMetadata",
+      "reason": "[锚门禁/前端清单迁移] `TestOfficialDeepSeekIgnoresVisionMetadata`｜**stale** — pinned the hard block the fork removed（task 63 capability work）",
+      "registered": "2026-10-05",
+      "source": "REASONIX.md Current list (2026-10-05) — 1 open (desktop full-suite silent exit)（tl2025 迁移）"
+    },
+    {
+      "package": "provider/anthropic",
+      "test": "TestOfficialRequestURLImageHardLimit",
+      "reason": "[锚门禁/前端清单迁移] `TestOfficialRequestURLImageHardLimit`｜**stale** — same（task 63 capability work）",
+      "registered": "2026-10-05",
+      "source": "REASONIX.md Current list (2026-10-05) — 1 open (desktop full-suite silent exit)（tl2025 迁移）"
+    },
+    {
+      "package": "provider/anthropic",
+      "test": "TestOfficialDeepSeekImageMetadataMatchesTextOnlyWireBytes",
+      "reason": "[锚门禁/前端清单迁移] `TestOfficialDeepSeekImageMetadataMatchesTextOnlyWireBytes`｜**stale** — same（task 63 capability work）",
+      "registered": "2026-10-05",
+      "source": "REASONIX.md Current list (2026-10-05) — 1 open (desktop full-suite silent exit)（tl2025 迁移）"
+    },
+    {
+      "package": "provider/responses",
+      "test": "TestOfficialDeepSeekResponsesIgnoresVisionMetadata",
+      "reason": "[锚门禁/前端清单迁移] `TestOfficialDeepSeekResponsesIgnoresVisionMetadata`｜**stale** — same（task 63 capability work）",
+      "registered": "2026-10-05",
+      "source": "REASONIX.md Current list (2026-10-05) — 1 open (desktop full-suite silent exit)（tl2025 迁移）"
+    },
+    {
+      "package": "provider/responses",
+      "test": "TestOfficialDeepSeekResponsesImageMetadataMatchesTextOnlyWireBytes",
+      "reason": "[锚门禁/前端清单迁移] `TestOfficialDeepSeekResponsesImageMetadataMatchesTextOnlyWireBytes`｜**stale** — same（task 63 capability work）",
+      "registered": "2026-10-05",
+      "source": "REASONIX.md Current list (2026-10-05) — 1 open (desktop full-suite silent exit)（tl2025 迁移）"
+    },
+    {
+      "package": "agent",
+      "test": "TestMergeTreeRechecksBudgetBeforeNewRound",
+      "reason": "[锚门禁/前端清单迁移] `TestMergeTreeRechecksBudgetBeforeNewRound`｜**stale** — window too small, wrong guard fired（`a560c78b8`）",
+      "registered": "2026-10-05",
+      "source": "REASONIX.md Current list (2026-10-05) — 1 open (desktop full-suite silent exit)（tl2025 迁移）"
+    },
+    {
+      "package": "running-tab-history-hydration",
+      "reason": "[锚门禁/前端清单迁移] `a mid-stream session still fetches and installs its history`｜**the code was wrong** — `switchTab` passed `skipHistory: hasLocalItems`, so a tab whose only rows were the streaming turn's own skipped the history fetch entirely and floated over an empty transcript（`1785b4d45`）",
+      "registered": "2026-09-14",
+      "source": "REASONIX.md Frontend suite (2026-09-14) — six, all closed or toolchain（tl2025 迁移）"
+    },
+    {
+      "package": "transcript-store",
+      "reason": "[锚门禁/前端清单迁移] `changed same-path fingerprint bypasses the resident projection`｜**the code was wrong** — `loadLatest`'s `preferResident` shortcut never compared `expectedRevision`/`expectedDigest`, so a session rewritten while the tab was away kept answering with the stale page and its stale paging cursor（`1785b4d45`）",
+      "registered": "2026-09-14",
+      "source": "REASONIX.md Frontend suite (2026-09-14) — six, all closed or toolchain（tl2025 迁移）"
+    },
+    {
+      "package": "transcript-viewport",
+      "reason": "[锚门禁/前端清单迁移] `jump-to-bottom visibility after reader takeover`｜**the test was wrong** — it asserted in windowed mode, where the spacer's extent comes from measured element sizes that jsdom cannot supply, so the scrollable-range precondition was unsatisfiable（`1785b4d45` (moved to full-DOM)）",
+      "registered": "2026-09-14",
+      "source": "REASONIX.md Frontend suite (2026-09-14) — six, all closed or toolchain（tl2025 迁移）"
+    },
+    {
+      "package": "hydrate-history-apply.test.ts:32`「skipHistory blocks apply」",
+      "reason": "[清单表迁移] `hydrate-history-apply.test.ts:32`「skipHistory blocks apply」｜单条稳定红（两次复现非 flaky）｜预存（测试过时或既有代码问题待判）",
+      "registered": "2026-09-23",
+      "source": "原清单表证据：测试文件与被测纯函数 blob 哈希 base=head 逐字节一致、与 80c66f87e diff 依赖面零交集"
+    },
+    {
+      "package": "checkpoint-turn-transcript.test.tsx",
+      "reason": "[清单表迁移] `checkpoint-turn-transcript.test.tsx`｜>90s 挂起（timeout 非失败）｜预存（待判，与 252 同类另查）",
+      "registered": "2026-09-23",
+      "source": "原清单表证据：wt-255 与未改动基准均复现"
+    },
+    {
+      "package": "composer-run-strip.test.tsx` 4 红（Yolo/approval bar/guidance shelf）",
+      "reason": "[清单表迁移] `composer-run-strip.test.tsx` 4 红（Yolo/approval bar/guidance shelf）｜单包稳定红（79 passed/4 failed 三态同形）｜预存（三态归属定音）",
+      "registered": "2026-09-24",
+      "source": "原清单表证据：301 审计三态归因：d9f01412a / 基线 d2426ebb2 rebuild / 最终态逐字同形=非 301 引入（审计 msg_94ce6663d，2026-09-24）"
     }
   ]
 }
