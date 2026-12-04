@@ -189,6 +189,8 @@ node scripts/turn-trace.mjs --turn <turnId> --log <desktop.log 或目录> --out 
 
 破坏即红（验收 5）：缺 trace_id / 字段损坏 / begin 无 end / turn 无 span → 显式报错非零退出，不产出错误图。
 
+唯一容忍例外（tl1979 r2 防御层）：同 trace_id+span 的 end 行且 dur_ms/deltas 与上一条已配对 end **逐值相同** → 按重复落行 stderr WARN 跳过、非 fatal（历史滚动日志里可能留有 r2 修打点前的双行：`internal/turntrace` 已修为每 stage 每回合恰一条 end）；数值不同仍是真孤儿，照旧红。
+
 ## 7. 滚动策略核查（logs-3）
 
 - 现状：`desktop_log.go:19-20` 4MB/份 × 25 份 ≈ 100MB 硬顶。
