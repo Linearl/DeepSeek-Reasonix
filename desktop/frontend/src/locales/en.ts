@@ -6588,6 +6588,10 @@ export const en = {
   "compaction.rescueResume": "The previous turn ended unexpectedly; a continuation turn was started automatically",
   "compaction.rescueInterrupt": "This turn was interrupted: completed output is preserved — continue or roll back",
   "compaction.episodeNotes": "Compaction details ({n} internal statuses)",
+  // tl2023: fold map minimal form — clickable #n source locations on the fold
+  // receipt card; clicking scrolls to this fold's original segment.
+  "compaction.foldMapHint": "#n marks the source location — click to jump to this fold's original segment",
+  "compaction.foldMapRefTitle": "Jump to the original segment around source #n",
   "composer.quickCommandsTitle": "Quick commands",
   "heartbeat.fieldModelOverride": "Model override",
   "heartbeat.modelOverrideHint": "Optional. Accepts provider/model, a provider name, or a bare model name. Empty keeps the topic's current model.",

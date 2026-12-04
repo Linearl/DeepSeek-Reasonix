@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import type { CheckpointMeta, WireCompletionSummary } from "../lib/types";
-import type { ToolItem, TranscriptRow } from "../lib/transcriptRows";
+import type { CompactionItem, ToolItem, TranscriptRow } from "../lib/transcriptRows";
 import { assistantAnswerOnly } from "../lib/transcriptLiveTurn";
 import { questionAnchorId } from "../lib/transcriptGrouping";
 import { reportFrontendLog } from "../lib/frontendLog";
@@ -29,6 +29,7 @@ export function useTranscriptRowRenderer({
   turnStartAt,
   lastTurn,
   onFoldToggle,
+  onFoldRefClick,
   onReasoningManualOpen,
   reasoningFoldIntent,
   onReasoningFoldIntent,
@@ -52,6 +53,9 @@ export function useTranscriptRowRenderer({
   turnStartAt?: number;
   lastTurn: number | undefined;
   onFoldToggle: (segmentKey: string, open: boolean) => void;
+  /** tl2023: 折叠地图最小形态——回执卡 #n 点击滚动到本折原文段（Transcript
+   * 层实现段区间解析+内核跳转；缺省 = 卡上 #n 保持纯文本）。 */
+  onFoldRefClick?: (item: CompactionItem) => void;
   onReasoningManualOpen: (segmentKey: string) => void;
   /** 任务 765: persisted user fold intent for one reasoning panel (undefined =
    * the user never touched it; tier semantics decide). */
@@ -129,7 +133,7 @@ export function useTranscriptRowRenderer({
       // nudge 等英文长段）折叠为一行紧凑条，不再全宽铺开。work-process fold 内
       // 同口径。
       case "process-notice": return <div className="turn-collapse__body">{isHostProtocolNoticeText(row.item.text) ? <HostProtocolNoticeCard item={row.item} /> : <NoticeCard item={row.item} />}</div>;
-      case "compaction": return <div className="turn-collapse__body"><CompactionCard item={row.item} /></div>;
+      case "compaction": return <div className="turn-collapse__body"><CompactionCard item={row.item} onFoldRefClick={onFoldRefClick} /></div>;
       case "answer": return <LiveAssistantMessage
         item={assistantAnswerOnly(row.item)}
         explicitFold={reasoningFoldIntent(row.item.id)}

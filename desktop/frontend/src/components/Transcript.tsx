@@ -33,6 +33,7 @@ import {
   foldSegmentStates,
   NO_LIVE,
   reconcileFoldEntries,
+  type CompactionItem,
   type FoldMap,
   type TranscriptLiveFlags,
 } from "../lib/transcriptRows";
@@ -54,6 +55,9 @@ import {
   publishWorkProcessFoldState,
 } from "../lib/workProcessFoldState";
 import { useTranscriptCommand } from "../lib/useTranscriptCommand";
+// tl2023: 折叠地图最小形态——段区间解析与落点行命中（纯逻辑，测试无渲染
+// 环境可跑；本组件只做滚动接线）。
+import { findFirstFoldSegmentRowHit, foldSegmentContentIds, foldSegmentSpan } from "../lib/compactionFoldMap";
 import {
   EMPTY_FIND_INDEX,
   buildTranscriptFindIndex,
@@ -408,6 +412,48 @@ export function Transcript(props: TranscriptProps) {
     return true;
   });
 
+  // tl2023: 折叠地图最小形态——回执卡 #n 点击滚动到本折原文段。段区间 =
+  // 上一张折叠/压缩卡之后到本卡（foldSegmentSpan，纯逻辑见 compactionFoldMap
+  // ——tl1993/tl2007 区间映射的 UI 消费面：ref 区间↔原文段的对应由卡片顺序
+  // 承载）。落点 = 段内首个内容行（user/answer/tool），复用 find 命中的
+  // mountBlock + 逐行测量 + jumpToBlock sanctioned 跳转链（单一滚动写者契约
+  // 不破）。段内无可落点内容行 → 诚实不跳（false）。
+  const jumpToFoldSegment = useTranscriptCommand((item: CompactionItem) => {
+    const span = foldSegmentSpan(items, item);
+    if (!span) return false;
+    const contentIds = foldSegmentContentIds(items, span);
+    if (contentIds.size === 0) return false;
+    const element = scrollRef.current;
+    for (const block of blocks) {
+      const hit = findFirstFoldSegmentRowHit(block.rows, contentIds);
+      if (!hit) continue;
+      const rowKey = hit.row?.key;
+      if (!rowKey) return false;
+      const blockKey = block.key;
+      document.getSelection()?.removeAllRanges();
+      clearSelection("fold-map");
+      if (element) viewportRef.current?.mountBlock(blockKey);
+      const measure = (): number | null => {
+        if (!element) return null;
+        const blockEl = element.querySelector<HTMLElement>(findAttributeSelector("data-transcript-block-key", blockKey));
+        const rowEl = element.querySelector<HTMLElement>(findAttributeSelector("data-row-key", rowKey));
+        if (!blockEl || !rowEl) return null;
+        // 落点行略低于视口顶（同 find 56px 余量），clamp 0（内核不出负偏移）。
+        const rowOffset = Math.round(rowEl.getBoundingClientRect().top - blockEl.getBoundingClientRect().top);
+        return Math.max(0, rowOffset - 56);
+      };
+      const offset = measure();
+      if (offset !== null) return jumpToBlock(blockKey, offset);
+      // Pin 未画完——下一帧补测（同 find 的 late 路径）；测不到落 block 顶。
+      requestAnimationFrame(() => {
+        const lateOffset = measure();
+        jumpToBlock(blockKey, lateOffset ?? 0);
+      });
+      return true;
+    }
+    return false;
+  });
+
   const stepFind = useTranscriptCommand((direction: 1 | -1) => {
     const total = findResult.hits.length;
     if (total === 0) return;
@@ -538,7 +584,7 @@ export function Transcript(props: TranscriptProps) {
   const renderRow = useTranscriptRowRenderer({
     tabId, checkpoints, subcallsByParent, running, actionPending,
     rewindDisabled, turnStartAt, lastTurn,
-    onFoldToggle: handleFoldToggle, onReasoningManualOpen: handleReasoningManualOpen,
+    onFoldToggle: handleFoldToggle, onFoldRefClick: jumpToFoldSegment, onReasoningManualOpen: handleReasoningManualOpen,
     reasoningFoldIntent, onReasoningFoldIntent,
     onPrompt, onDeliveryContinue, onAcceptDelivery, onOpenChanges, onOpenVerification, onConsolidateRecovery,
     onViewVersions, onEditPrompt, onResendPrompt, onRewind,

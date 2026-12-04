@@ -35,6 +35,9 @@ import { hostProtocolNoticeBody } from "../lib/hostProtocolNotice";
 // tl1689: 压缩卡 hover 指标——对标 tl1671 思考指标卡，同一条 Tooltip 载体。
 import { Tooltip } from "./Tooltip";
 import { CompactionMetricsCard, compactionHasMetrics } from "./CompactionMetricsCard";
+// tl2023: 折叠地图最小形态——笔记 #n 源引用切分与可点渲染（纯逻辑见
+// lib/compactionFoldMap.ts；点击滚动的落点解析在 Transcript 层接线）。
+import { splitFoldNoteRefs } from "../lib/compactionFoldMap";
 
 export function PhaseCard({ id, text }: { id: string; text: string }) {
   return <div className="phase" data-entrance={id}><ProcessPhaseIcon size={12} /><span>{text}</span></div>;
@@ -516,7 +519,7 @@ function CompactionEpisodeBlock({ notes }: { notes: readonly CompactionEpisodeNo
   );
 }
 
-export function CompactionCard({ item }: { item: CompactionItem }) {
+export function CompactionCard({ item, onFoldRefClick }: { item: CompactionItem; /** tl2023: #n 源位置点击回调（Transcript 层滚动接线）；缺省 = 纯文本展示（预览面/旧调用点零变化）。 */ onFoldRefClick?: (item: CompactionItem) => void }) {
   const t = useT();
   const [open, setOpen] = useState(false);
   const beginUserResize = useTranscriptUserResizeIntent();
@@ -530,6 +533,11 @@ export function CompactionCard({ item }: { item: CompactionItem }) {
   // keeps the elapsed leg moving between events; resolved/failed cards
   // (pending=false) never start the interval.
   const now = useTick(item.pending);
+  // tl2023: #n 源引用切分——钩子必须挂在本函数全部早退（pending/failed 分支）
+  // 之前：同一组件实例会从 pending 翻转到 resolved，早退后挂钩子会让钩子数
+  // 随分支变化（React 「Rendered fewer/more hooks」即崩）。折叠只在终局卡
+  // 展开（open）时消费，这里无条件计算、渲染处再门控。
+  const refSegments = useMemo(() => (open ? splitFoldNoteRefs(item.summary) : null), [open, item.summary]);
   if (item.pending) {
     // 任务 1021: a multi-pass compression session shows its round —「压缩中（第 2 轮…）」—
     // so the user never reads a mid-session round as the final state. The
@@ -575,6 +583,11 @@ export function CompactionCard({ item }: { item: CompactionItem }) {
   // 卡面文本零变化（973 精确串钉不受影响：Tooltip 只在 hover 时渲染 label）。
   // 只有 messages 的水合卡不挂——那个数字卡面上已有。
   const hasMetrics = compactionHasMetrics(item);
+  // tl2023: 折叠地图最小形态——笔记全文里的 #n 源位置（tl1992 E7 产出面）
+  // 渲染为可点按钮，点击经 onFoldRefClick 滚动到本折原文段。接线存在且笔记
+  // 确有引用时才启用；无回调（预览面）或无引用（全量压缩摘要、旧会话）时
+  // 卡面与改动前逐字节一致（collapsed 态恒零变化——hint 只在展开体内）。
+  const foldMapLive = Boolean(onFoldRefClick && refSegments?.some((segment) => segment.kind === "ref"));
   const head = (
     <button type="button" className="compaction__head" onClick={() => { beginUserResize(); setOpen((v) => !v); }} aria-expanded={open}>
       <ProcessCompactIcon size={12} />
@@ -588,7 +601,22 @@ export function CompactionCard({ item }: { item: CompactionItem }) {
   return (
     <div className="compaction compaction--episode" data-entrance={item.id} data-transcript-layout-variant={open ? "compaction-expanded" : "compaction-collapsed"}>
       {hasMetrics ? <Tooltip side="top" label={<CompactionMetricsCard item={item} />}>{head}</Tooltip> : head}
-      {open && <pre className="compaction__body">{item.summary}</pre>}
+      {open && (
+        foldMapLive ? (
+          <>
+            <div className="compaction__foldmap-hint">{t("compaction.foldMapHint")}</div>
+            <pre className="compaction__body">
+              {refSegments!.map((segment, i) =>
+                segment.kind === "text"
+                  ? <span key={i}>{segment.text}</span>
+                  : <button key={i} type="button" className="compaction__ref" data-fold-ref={segment.n} title={t("compaction.foldMapRefTitle", { n: segment.n })} aria-label={t("compaction.foldMapRefTitle", { n: segment.n })} onClick={() => onFoldRefClick?.(item)}>#{segment.n}</button>,
+              )}
+            </pre>
+          </>
+        ) : (
+          <pre className="compaction__body">{item.summary}</pre>
+        )
+      )}
       {/* tl1588: 终局卡继承的回合详情——压缩结束后仍可展开查证。 */}
       {item.episodeNotes?.length ? <CompactionEpisodeBlock notes={item.episodeNotes} /> : null}
     </div>
