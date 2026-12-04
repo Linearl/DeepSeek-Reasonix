@@ -1047,10 +1047,11 @@
   padding: 4px 6px;
   border-radius: var(--radius-sm);
   color: var(--fg);
-  /* tl2020：字号单源——wb 会话分组标题随项目名 token 派生（token−1px =
-     14px，原第二真相源 --text-md 的 13px 比会话行 14px 还小一档，层级
-     瑕疵顺带归位：folder 15 > group-title 14 = topic 14）。 */
-  font-size: calc(var(--project-tree-project-font) - 1px);
+  /* tl2020（18:59 口径）：字号单源 + 3 档层级——wb 会话分组标题归**中档**，
+     与项目名同字号（= token），层级辨识靠本条 font-weight:560/颜色/缩进。
+     3 档映射：大=pgroup(+1px) / 中=folder+group-title(token) /
+     小=topic(−1px)。 */
+  font-size: var(--project-tree-project-font);
   font-weight: 560;
   cursor: pointer;
   user-select: none;

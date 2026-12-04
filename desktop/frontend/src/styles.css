@@ -30942,8 +30942,10 @@ button.statusbar__mcp:focus-visible {
   padding-right: 8px;
   border-radius: var(--project-tree-row-radius);
   color: var(--fg-dim);
-  /* tl2020：字号单源——会话行随项目名 token 派生（经典 13px 等值零视觉差；
-     主题下 12px 与分组标题同字号加粗区分，不再反超 12.5px 的项目名） */
+  /* tl2020（18:59 口径）：字号单源 + 3 档层级——会话行是唯一**小档**（token
+     −0.5px，任意缩放档下与中档恒差 0.5×scale > 0）；层级辨识靠缩进/颜色。
+     原走 --text-md（13px）不随主题 token 联动：主题下 13px 会反超被压到
+     12.5px 的项目名。 */
   font-size: calc(var(--project-tree-project-font) - 0.5px);
   cursor: default;
 }
@@ -35541,8 +35543,8 @@ button.statusbar__mcp:focus-visible {
 
 :root[data-theme-style] .project-tree__topic-label {
   color: var(--fg);
-  /* tl2020：单源化——会话行随项目名 token 派生（原裸 12.5px 不乘
-     --font-scale；主题下 12 = 会话分组标题同字号，层级 跟经典一致） */
+  /* tl2020（18:59 口径）：单源化——会话行归**小档**（token−0.5px；原裸
+     12.5px 不乘 --font-scale，主题下不随字体档位） */
   font-size: calc(var(--project-tree-project-font) - 0.5px);
   font-weight: 500;
 }
@@ -37413,11 +37415,13 @@ button.statusbar__mcp:focus-visible {
   padding: 5px 6px;
   border-radius: var(--radius-sm);
   color: var(--color-text-muted, inherit);
-  /* tl2020：字号单源——会话分组标题随项目名 token 派生（经典 13px 等值零
-     视觉差；主题下 12px < 12.5px 项目名，倒挂修复）。原第二真相源
-     --text-md 不随主题 token 联动：主题把项目名降到 12.5px 时分组标题
-     停在 13px，造成「主题下会话分组标题 > 项目名」的层级倒挂（tl2020 现场）。 */
-  font-size: calc(var(--project-tree-project-font) - 0.5px);
+  /* tl2020（18:59 口径）：字号单源 + 3 档层级——会话分组标题归**中档**，与
+     项目名同字号（= --project-tree-project-font），层级辨识靠本条已有的
+     font-weight:600/颜色/缩进表达，不靠字号。原第二真相源 --text-md 不随
+     主题 token 联动：主题把项目名压到 12.5px 时分组标题停在 13px，造成
+     「主题下会话分组标题 > 项目名」的层级倒挂（tl2020 现场）。3 档映射：
+     大=pgroup(+1px) / 中=项目名+会话分组标题(token) / 小=会话行(−0.5px)。 */
+  font-size: var(--project-tree-project-font);
   font-weight: 600;
   letter-spacing: 0;
   cursor: pointer;
