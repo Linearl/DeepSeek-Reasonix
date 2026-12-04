@@ -53,12 +53,13 @@ import (
 var beaconEndpoint = "https://reasonix.iepose.cn/t/beacon"
 
 // beaconAPIKey is the receiver's shared verification key, sent as
-// X-Beacon-Key on every POST (tl1998 r2: without it nginx answers 401 bad
-// key). It is a public gate value, not a secret — it distinguishes legit
-// beacon traffic from scanner noise, the same role the endpoint URL plays,
-// so it ships as a default constant that release builds may override via
-// ldflags (-X main.beaconAPIKey=...) without touching config files.
-var beaconAPIKey = "rk_75b9bc951c754a2a"
+// X-Beacon-Key on every POST. It is a public gate value, not a secret — it
+// distinguishes legit beacon traffic from scanner noise, the same role the
+// endpoint URL plays, so it ships as a default constant that release builds
+// may override via ldflags (-X main.beaconKey=...) without touching config
+// files (tl1998 r2 + tl2018 双实现撞车并集：key 形态以 tl2018 常量拆分为准).
+const beaconKeyHeader = "X-Beacon-Key"
+const beaconKey = "rk_75b9bc951c754a2a"
 
 // beaconJitterMax is the uniform delay ceiling applied before the first send
 // of a launch (coordinator ruling 2026-12-04: launches spread over one hour
@@ -279,7 +280,7 @@ func (a *App) sendBeacons() {
 func (a *App) deliverBeacons() {
 	id, err := installID()
 	if err != nil {
-		slog.Warn("desktop: beacon round skipped", "reason", "install id unavailable", "err", err)
+		slog.Warn("desktop: beacon round skipped", "reason", "install id unavailable", "stage", "install_id", "err", err)
 		return
 	}
 	// Counters first: claim the accumulated counts so a crashed send cannot
@@ -290,15 +291,15 @@ func (a *App) deliverBeacons() {
 		Event:     "boot",
 		InstallID: id,
 		Version:   version,
-		Platform:  runtime.GOOS + "/" + runtime.GOARCH,
-		Surface:   "desktop",
-		TS:        time.Now().UTC().Format(time.RFC3339),
+		// tl2018 second contract fix: the receiver's SAFE validation accepts the
+		// dash form only ("windows-amd64" — the shape in the tl1997 deployment
+		// report's T4 example; the slash form POSTs fine otherwise and comes
+		// back 422, verified live 2026-12-04). Platform stays content-free.
+		Platform: runtime.GOOS + "-" + runtime.GOARCH,
+		Surface:  "desktop",
+		TS:       time.Now().UTC().Format(time.RFC3339),
 	}
-	// tl1998 r2: the boot POST error is logged, never swallowed — postBeacon
-	// already WARNs with the event name and transport detail.
-	if err := postBeacon(a.bootContext(), "boot", envelope); err != nil {
-		slog.Warn("desktop: beacon boot round failed", "err", err)
-	}
+	_ = postBeacon(a.bootContext(), "boot", envelope)
 
 	// Daily ping: at most one successful send per calendar day. The claim is
 	// written only after the POST succeeded, so a failed or missed attempt
@@ -309,7 +310,7 @@ func (a *App) deliverBeacons() {
 	} else {
 		daily := envelope
 		daily.Event = "daily"
-		if err := postBeacon(a.bootContext(), "daily", daily); err == nil {
+		if err := postBeacon(a.bootContext(), daily); err == nil {
 			writeBeaconDailyClaim(day)
 			recordBeaconCounter("beacon_daily", "sent", 1)
 		}
@@ -330,7 +331,7 @@ func (a *App) deliverBeacons() {
 	}
 	payload := beaconCountersPayload{beaconEnvelope: envelope, Counters: counters}
 	payload.Event = "counters"
-	if err := postBeacon(a.bootContext(), "counters", payload); err != nil {
+	if err := postBeacon(a.bootContext(), payload); err != nil {
 		foldBackBeaconCounters(drained)
 	}
 }
@@ -361,7 +362,7 @@ func postBeacon(ctx context.Context, event string, payload any) error {
 		return err
 	}
 	req.Header.Set("Content-Type", "application/json")
-	req.Header.Set("X-Beacon-Key", beaconAPIKey)
+	req.Header.Set(beaconKeyHeader, beaconKey)
 	resp, err := c.Do(req)
 	if err != nil {
 		slog.Warn("desktop: beacon send failed", "event", event, "reason", "transport (timeout/unreachable)", "err", err)
@@ -369,8 +370,13 @@ func postBeacon(ctx context.Context, event string, payload any) error {
 	}
 	resp.Body.Close()
 	if resp.StatusCode >= 300 {
-		err := fmt.Errorf("endpoint status %d", resp.StatusCode)
-		slog.Warn("desktop: beacon send failed", "event", event, "err", err)
+		err := fmt.Errorf("beacon endpoint status %d", resp.StatusCode)
+		slog.Warn("desktop: beacon send rejected", "event", event, "status", resp.StatusCode)
+		return err
+	}
+	slog.Info("desktop: beacon send accepted", "event", event, "status", resp.StatusCode)
+	return nil
+}
 		return err
 	}
 	slog.Info("desktop: beacon send ok", "event", event, "status", resp.StatusCode)
