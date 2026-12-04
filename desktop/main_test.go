@@ -136,6 +136,9 @@ func TestMain(m *testing.M) {
 	// tl1998: no jitter in tests — an incidental sendBeacons fires immediately
 	// against the dead endpoint above instead of lurking in a goroutine.
 	beaconJitterMax = 0
+	// tl1998: the endpoint override env must not leak a developer's local mock
+	// (or worse, a production domain) into incidental sends either.
+	os.Unsetenv("REASONIX_TELEMETRY_ENDPOINT")
 	// Neutralize the Wails runtime-event bridge for the whole test binary:
 	// outside a running Wails app, runtime.EventsEmit log.Fatals on the plain
 	// contexts tests use, killing the process from any emitting code path.
