@@ -105,8 +105,12 @@ func TestNewMiniMaxM3BinaryVocabularyUnchanged(t *testing.T) {
 			t.Errorf("effort=%q should still be rejected on M3 (binary knob)", bad)
 			continue
 		}
-		if !strings.Contains(err.Error(), "adaptive or disabled") {
-			t.Errorf("effort=%q error = %q, want the M3 binary-vocabulary hint", bad, err.Error())
+		// Rejection can surface from either gate — the capability Validate in
+		// configuredEffort ("UNSUPPORTED_REASONING_EFFORT ... supported:
+		// [adaptive disabled]") or the factory's binary branch ("effort must
+		// be adaptive or disabled") — both name the binary vocabulary.
+		if !strings.Contains(err.Error(), "adaptive") || !strings.Contains(err.Error(), "disabled") {
+			t.Errorf("effort=%q error = %q, want the M3 binary vocabulary named", bad, err.Error())
 		}
 	}
 }
