@@ -1,0 +1,55 @@
+{
+  "_meta": {
+    "note": "desktop 域依赖方向存量违规登记（tl2027，宪法 D14 机械钉②）。形态仿根目录 architecture-baseline.json：指纹=sha256(rule\\0file\\0target)，与 scripts/check-architecture.mjs 同式；行号不入指纹，行漂移不换指纹。本文件无自动刷新通道（repolint -update 不写本文件），只能人工核对后编辑；条目只减不增——违规还清后删除对应指纹（lint 会提示 stale）。新增违规不走本文件：域↔域互引登记 tools/repolint/layers.go 的 desktopCrossDomains；反向 import/壳符号必须修。",
+    "generated": "2026-12-05",
+    "commit": "db4005d7dc33",
+    "count": 9
+  },
+  "violations": {
+    "091a3e5bde06b287353a7950f48c7452098efe4c1f69deb71fc2df9ca382e4f0": {
+      "rule": "desktop-dep",
+      "file": "desktop/internal/desktop/screenshot/screenshot_screen_windows.go",
+      "target": "reasonix/desktop/internal/desktop/open"
+    },
+    "20d04e6b77965b0d6132ae3602961c069683464e7ab75cf8710397eccd23b056": {
+      "rule": "desktop-shell-symbol",
+      "file": "desktop/internal/desktop/instances/instances.go",
+      "target": "github.com/wailsapp/wails/v2/pkg/runtime"
+    },
+    "210fdbde8c41c2280365ed6b8d01710bb8420e03bad9d870e9f566359f6e29f3": {
+      "rule": "desktop-dep",
+      "file": "desktop/internal/desktop/instances/instance_close_other.go",
+      "target": "reasonix/desktop/internal/desktop/procliveness"
+    },
+    "223e9418a489c7c27f1be6078ee8e0ce16176ea3e657c0ee90eced38947fb53a": {
+      "rule": "desktop-dep",
+      "file": "desktop/internal/desktop/tray/tray_loop_windows.go",
+      "target": "reasonix/desktop/internal/desktop/instances"
+    },
+    "2a6758aeb243c11942cee1e4486af52f9874f8a6611eb4613a08f8fdafba3ed8": {
+      "rule": "desktop-shell-symbol",
+      "file": "desktop/internal/desktop/instances/single_instance.go",
+      "target": "github.com/wailsapp/wails/v2/pkg/options"
+    },
+    "59e512550bce446fad614959ee1f2592128b3e04836d89bc304acbcded4ef4a0": {
+      "rule": "desktop-shell-symbol",
+      "file": "desktop/internal/desktop/theme/theme_binds_impl.go",
+      "target": "github.com/wailsapp/wails/v2/pkg/runtime"
+    },
+    "6331c16f02802f8971e5ba1b0e5869cc938f78f82b96fe023aa44b7a40da2355": {
+      "rule": "desktop-shell-symbol",
+      "file": "desktop/internal/desktop/webview/webview2_recovery_windows.go",
+      "target": "github.com/wailsapp/wails/v2/pkg/runtime"
+    },
+    "8285255f066515e9ce2a165b5b1a48ebf0ee88857bf969bd5d8597bf9d83b419": {
+      "rule": "desktop-dep",
+      "file": "desktop/internal/desktop/devtools/cdp_debug_port.go",
+      "target": "reasonix/desktop/internal/desktop/applog"
+    },
+    "f19682671eb07645d6f9bb183464b0b3b3acfee3ea09df811637df14bff5015f": {
+      "rule": "desktop-dep",
+      "file": "desktop/internal/desktop/instances/instance_close_windows.go",
+      "target": "reasonix/desktop/internal/desktop/procliveness"
+    }
+  }
+}

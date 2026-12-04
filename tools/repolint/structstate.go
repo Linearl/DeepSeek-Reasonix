@@ -110,10 +110,10 @@ func checkStructState(s *sourceFile) []Finding {
 			return false
 		}
 		if n := scalarFieldCount(st); n > maxScalarFields {
-			out = append(out, Finding{s.rel, s.line(spec.Pos()), ruleStructState,
-				fmt.Sprintf("%s carries %d scalar state fields, over the %d ceiling; group them by lifetime",
+			out = append(out, Finding{File: s.rel, Line: s.line(spec.Pos()), Rule: ruleStructState,
+				Msg: fmt.Sprintf("%s carries %d scalar state fields, over the %d ceiling; group them by lifetime",
 					spec.Name.Name, n, maxScalarFields),
-				n - maxScalarFields})
+				Weight: n - maxScalarFields})
 		}
 		return false
 	})

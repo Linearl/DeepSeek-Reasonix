@@ -23,12 +23,12 @@ func checkComplexity(s *sourceFile) []Finding {
 		}
 		line := s.line(fn.Pos())
 		if n := s.line(fn.Body.Rbrace) - s.line(fn.Body.Lbrace); n > maxFuncLines {
-			out = append(out, Finding{s.rel, line, ruleFuncSize,
-				fmt.Sprintf("%s is %d lines, over the %d-line limit", funcName(fn), n, maxFuncLines), n - maxFuncLines})
+			out = append(out, Finding{File: s.rel, Line: line, Rule: ruleFuncSize,
+				Msg: fmt.Sprintf("%s is %d lines, over the %d-line limit", funcName(fn), n, maxFuncLines), Weight: n - maxFuncLines})
 		}
 		if c := cyclomatic(fn.Body); c > maxComplexity {
-			out = append(out, Finding{s.rel, line, ruleComplexity,
-				fmt.Sprintf("%s has cyclomatic complexity %d, over %d", funcName(fn), c, maxComplexity), c - maxComplexity})
+			out = append(out, Finding{File: s.rel, Line: line, Rule: ruleComplexity,
+				Msg: fmt.Sprintf("%s has cyclomatic complexity %d, over %d", funcName(fn), c, maxComplexity), Weight: c - maxComplexity})
 		}
 	}
 	return out
