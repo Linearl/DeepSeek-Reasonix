@@ -11,6 +11,7 @@ import (
 	"math/rand"
 	"os"
 	"path/filepath"
+	"reasonix/desktop/internal/desktop/botapp"
 	"strings"
 	"time"
 
@@ -134,7 +135,7 @@ func newHeartbeatHost(app *App) *heartbeat.Host {
 				return nil
 			}
 			log.Printf("[heartbeat] bot forwarding attached: %d target(s) for tab %s", len(targets), tabID)
-			return newBotEventForwarder(runtime, targets)
+			return botapp.NewBotEventForwarder(runtime, targets)
 		},
 	}
 }

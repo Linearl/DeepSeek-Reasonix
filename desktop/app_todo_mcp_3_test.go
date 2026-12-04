@@ -1,6 +1,8 @@
 package main
 
 import (
+	"log/slog"
+	"reasonix/desktop/internal/desktop/botapp"
 	"fmt"
 	"net"
 	"os"
@@ -360,10 +362,7 @@ func waitForRuntimeAdmissionBarrier(t *testing.T, app *App) {
 func TestBridgeDriveReleasesRuntimeAdmissionWhenTakeoverWasReclaimed(t *testing.T) {
 	fixture := newGatedDesktopMCPLaunchFixture(t, "")
 	fixture.app.tabs["active"].sink = &tabEventSink{tabID: "active", app: fixture.app}
-	fixture.app.botBridge = &botBridgeHub{
-		takeovers:    make(map[string]bot.DesktopWatchRoute),
-		takeoverTabs: make(map[string]string),
-	}
+	fixture.app.botBridge = botapp.NewBridgeHub(botapp.BridgeDeps{Logger: slog.Default()})
 
 	err := fixture.app.bridgeDrive("active", "hello", bot.DesktopWatchRoute{})
 	if err == nil || !strings.Contains(err.Error(), "接管已解除") {

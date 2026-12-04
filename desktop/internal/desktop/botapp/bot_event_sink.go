@@ -1,4 +1,4 @@
-package main
+package botapp
 
 import (
 	"context"
@@ -16,8 +16,8 @@ const botForwardQueueSize = 64
 
 // ── Forward target ──────────────────────────────────────────────────────────
 
-// botForwardTarget identifies one remote chat to send forwarded events to.
-type botForwardTarget struct {
+// ForwardTarget identifies one remote chat to send forwarded events to.
+type ForwardTarget struct {
 	ConnID   string
 	Domain   string
 	ChatID   string
@@ -26,16 +26,16 @@ type botForwardTarget struct {
 
 // ── Event forwarder ─────────────────────────────────────────────────────────
 
-// botEventForwarder implements event.Sink and forwards relevant events to
-// connected bot channels through the desktopBotRuntime. It is attached to a
+// BotEventForwarder implements event.Sink and forwards relevant events to
+// connected bot channels through the DesktopBotRuntime. It is attached to a
 // tabEventSink when a heartbeat task should push AI output to IM channels.
 //
 // It accumulates Text events and sends them as complete messages on TurnDone
 // (and occasionally during generation when the buffer grows large enough), so
 // the remote side sees progressive streaming output rather than one big blob.
-type botEventForwarder struct {
-	runtime *desktopBotRuntime
-	targets []botForwardTarget
+type BotEventForwarder struct {
+	runtime *DesktopBotRuntime
+	targets []ForwardTarget
 
 	mu        sync.Mutex
 	buf       strings.Builder
@@ -45,10 +45,10 @@ type botEventForwarder struct {
 	closeOnce sync.Once
 }
 
-// newBotEventForwarder creates a forwarder that sends to all given targets.
+// NewBotEventForwarder creates a forwarder that sends to all given targets.
 // runtime may be nil — Emit calls are then no-ops.
-func newBotEventForwarder(runtime *desktopBotRuntime, targets []botForwardTarget) *botEventForwarder {
-	f := &botEventForwarder{
+func NewBotEventForwarder(runtime *DesktopBotRuntime, targets []ForwardTarget) *BotEventForwarder {
+	f := &BotEventForwarder{
 		runtime: runtime,
 		targets: targets,
 		queue:   make(chan string, botForwardQueueSize),
@@ -60,7 +60,7 @@ func newBotEventForwarder(runtime *desktopBotRuntime, targets []botForwardTarget
 // Emit implements event.Sink. It forwards text and lifecycle events to the
 // connected bot channels; reasoning, tool dispatch, and other internal events
 // are dropped to avoid noisy IM output.
-func (f *botEventForwarder) Emit(e event.Event) {
+func (f *BotEventForwarder) Emit(e event.Event) {
 	if f.runtime == nil || len(f.targets) == 0 {
 		return
 	}
@@ -119,7 +119,7 @@ func (f *botEventForwarder) Emit(e event.Event) {
 }
 
 // flush sends the accumulated buffer as one message per target channel.
-func (f *botEventForwarder) flush() {
+func (f *BotEventForwarder) flush() {
 	f.mu.Lock()
 	text := strings.TrimSpace(f.buf.String())
 	if text == "" {
@@ -134,7 +134,7 @@ func (f *botEventForwarder) flush() {
 
 // sendToAll dispatches text to every target channel. Errors are logged and
 // non-fatal; a failed target does not block other targets.
-func (f *botEventForwarder) sendToAll(text string) {
+func (f *BotEventForwarder) sendToAll(text string) {
 	text = strings.TrimSpace(text)
 	if f.runtime == nil || len(f.targets) == 0 || text == "" {
 		return
@@ -151,13 +151,13 @@ func (f *botEventForwarder) sendToAll(text string) {
 	}
 }
 
-func (f *botEventForwarder) run() {
+func (f *BotEventForwarder) run() {
 	for text := range f.queue {
 		f.sendToAllNow(text)
 	}
 }
 
-func (f *botEventForwarder) sendToAllNow(text string) {
+func (f *BotEventForwarder) sendToAllNow(text string) {
 	for _, tgt := range f.targets {
 		ctx, cancel := context.WithTimeout(context.Background(), botForwardSendTimeout)
 		_, err := f.runtime.SendToAdapter(ctx, tgt.ConnID, tgt.Domain, bot.OutboundMessage{
@@ -172,7 +172,7 @@ func (f *botEventForwarder) sendToAllNow(text string) {
 	}
 }
 
-func (f *botEventForwarder) Close() {
+func (f *BotEventForwarder) Close() {
 	f.closeOnce.Do(func() {
 		f.flush()
 		f.queueMu.Lock()

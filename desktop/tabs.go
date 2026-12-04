@@ -1695,7 +1695,7 @@ func (s *tabEventSink) Emit(e event.Event) {
 	// its whole lifetime (god view: /desktop status, watch subscriptions,
 	// remote approvals). observe only does in-memory bookkeeping and queueing.
 	if app != nil && app.botBridge != nil {
-		app.botBridge.observe(tabID, e)
+		app.botBridge.Observe(tabID, e)
 	}
 	if e.Kind == event.TurnDone {
 		s.mu.Lock()
@@ -2633,7 +2633,7 @@ func (a *App) tabMeta(tab *WorkspaceTab, active bool) TabMeta {
 		}
 	}
 	if a.botBridge != nil {
-		m.RemoteControlled = a.botBridge.remoteControlledTabs()[tab.ID]
+		m.RemoteControlled = a.botBridge.RemoteControlledTabs()[tab.ID]
 	}
 	if meta, ok, err := agent.LoadBranchMeta(tab.currentSessionPath()); err == nil && ok {
 		m.VersionKind = string(meta.EffectiveVersionKind())

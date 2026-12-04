@@ -5,6 +5,7 @@ import (
 	"log/slog"
 	"net/http"
 	"reasonix/desktop/internal/desktop/boot"
+	"reasonix/desktop/internal/desktop/botapp"
 	"reasonix/desktop/internal/desktop/devtools"
 	"reasonix/desktop/internal/desktop/gctune"
 	"reasonix/desktop/internal/desktop/heartbeat"
@@ -62,7 +63,7 @@ func NewApp() *App {
 		detachedSessions:     map[string]*WorkspaceTab{},
 		mediaTokens:          newMediaTokenStore(),
 		botInstalls:          map[string]*botInstallSession{},
-		botRuntime:           newDesktopBotRuntime(),
+		botRuntime:           botapp.NewDesktopBotRuntime(),
 		remoteWindows:        newRemoteWindowRegistry(),
 		topicState:           desktopTopicState,
 		worktreeReservations: worktreeRuntimeReservations{

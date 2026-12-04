@@ -115,7 +115,7 @@ func (a *App) beginRuntimeTurn(tabID string, reclaim, detached bool, submissionI
 			return nil, nil, errTabYieldingToTakeover
 		}
 		if reclaim && a.botBridge != nil {
-			a.botBridge.reclaimFromDesktop(tab.ID)
+			a.botBridge.ReclaimFromDesktop(tab.ID)
 		}
 		ctrl = a.controllerForTab(tab)
 		if err := a.workspaceRuntimeAdmissionErr(tab, ctrl); err != nil {
