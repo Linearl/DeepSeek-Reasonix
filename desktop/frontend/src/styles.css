@@ -28748,7 +28748,10 @@ button.statusbar__mcp:focus-visible {
 }
 /* 任务 910：三面（性能/卡顿/崩溃入口）的 analyze 按钮并入统一 .rt-btn 族
    （含 rt-btn--primary 严重度描边）；这里只留全屏 crash overlay 一族。 */
-.crash-overlay__analyze {
+.crash-overlay__analyze,
+/* tl2030: 恢复界面按钮与 analyze/restart 同族同款（独立类名，选择器语义
+   不与 restart 共享——测试与样式都经 analyze 类定位重启按钮）。 */
+.crash-overlay__restore {
   min-height: 30px;
   padding: 5px 10px;
   border: 1px solid var(--border);
@@ -28757,7 +28760,8 @@ button.statusbar__mcp:focus-visible {
   color: var(--fg);
   font-size: var(--text-sm);
 }
-.crash-overlay__analyze[disabled] {
+.crash-overlay__analyze[disabled],
+.crash-overlay__restore[disabled] {
   opacity: 0.65;
 }
 .crash-overlay__analysis {

@@ -1143,17 +1143,63 @@ export function analyzeEntryButton(
   return analyze;
 }
 
+// ── tl2030: recoverable crash face ──────────────────────────────────────────
+// A React render crash leaves the Go engine untouched — jobs, streams and
+// sessions keep running in the backend, so a restart is the heavy hammer. The
+// recovery action resets the top-level ErrorBoundary (see ErrorBoundary.tsx),
+// which remounts the whole React subtree: the same chain a fresh boot runs
+// (bridge bindings rebind, tab.hydrate replays, stream subscriptions and
+// cursors re-establish from engine snapshots) while the engine keeps working.
+// Structure (20261205 现场定版): the initial banner stays analysis/copy only —
+// recovery rides the expanded report face beside the restart button, recovery
+// first (the lighter action on the left). Same-frame guard: a recovery attempt
+// followed by another crash inside the guard window means the tree cannot come
+// back on a remount — the face falls back to plain report mode (restore button
+// hidden) so a remount loop can never churn.
+
+export const UI_RECOVERY_EVENT = "reasonix:ui-recovery";
+const RECOVERY_RETRY_GUARD_MS = 1500;
+let lastRecoveryAttemptAt = 0;
+
+export function uiRecoveryBlocked(): boolean {
+  return Date.now() - lastRecoveryAttemptAt < RECOVERY_RETRY_GUARD_MS;
+}
+
+/** Test seam: clear the guard window between blocks. */
+export function resetUiRecoveryGuardForTest(): void {
+  lastRecoveryAttemptAt = 0;
+}
+
+export function recoveryButton(): HTMLButtonElement {
+  const button = document.createElement("button");
+  // Own class only — the restart button is located via the shared
+  // `crash-overlay__analyze` class in tests and styles; never share it here.
+  button.className = "crash-overlay__restore";
+  button.textContent = t("crash.restoreUi");
+  button.onclick = () => {
+    lastRecoveryAttemptAt = Date.now();
+    window.dispatchEvent(new CustomEvent(UI_RECOVERY_EVENT));
+    // Optimistic dismissal: a successful reset brings the UI back; a re-crash
+    // re-paints this overlay through reportCrash anyway.
+    document.getElementById("crash-overlay")?.remove();
+  };
+  return button;
+}
+
 // Task 663 ②: the progress face. Polls CrashAnalysisProgress while the note is
 // attached; the polling backend state machine classifies done (turn settled,
 // terminal status, or hosting tab gone), so a fast failure can never read as
 // an endless "running". The restart button (gap ③) rides along from the start
 // — the analysis conclusion usually wants an app restart to take effect.
+// tl2030: recovery precedes it (restore left of restart); while the same-frame
+// guard is live the restore button is withheld — plain report mode, no loop.
 function paintAnalysisProgress(note: HTMLDivElement, className: string, summary: string) {
   const started = document.createElement("span");
   started.textContent = `${t("crash.analyzeStarted")}\n${summary}`;
   const status = document.createElement("span");
   status.textContent = t("crash.analyzeRunning");
   const actions = document.createElement("span");
+  if (!uiRecoveryBlocked()) actions.append(recoveryButton());
   const restart = restartButton(className, note);
   if (restart) actions.append(restart);
   note.replaceChildren(started, status, actions);

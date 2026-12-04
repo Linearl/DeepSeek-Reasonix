@@ -217,13 +217,22 @@ ok(note(overlay).includes("Analysis finished"), "the note folds to the done face
 
 // Task 663 ③: the restart button rides the progress face; a click paints the
 // explicit confirm, and only the confirm fires RestartDesktop.
-const restart = overlay.querySelector(".crash-overlay__analysis button") as HTMLButtonElement;
+// tl2030: the progress face is [恢复界面][重启 Reasonix] — restore sits LEFT of
+// restart, so the restart button is located by its label (the old
+// "first button in the analysis note" read is now the restore button; that
+// face is pinned in crash-restore-ui.test.ts).
+const analysisButtons = () => [...overlay.querySelectorAll<HTMLElement>(".crash-overlay__analysis button")];
+const restore = analysisButtons()[0];
+const restart = analysisButtons().find((b) => b.textContent === "Restart Reasonix") as HTMLButtonElement;
+ok(Boolean(restore) && restore.textContent === "Restore UI (keeps background tasks running)", "the progress face carries the restore button left of restart");
 ok(restart?.textContent === "Restart Reasonix", "the progress face carries the restart button");
 restart.click();
 await tick();
 ok(note(overlay).includes("auto-resume"), "restart click paints the explicit confirm first");
 ok(restartCalls === 0, "the confirm alone does not restart");
-const restartGo = overlay.querySelector(".crash-overlay__analysis button") as HTMLButtonElement;
+// The confirm face replaces the note content: [Restart now][Cancel] — the go
+// button is the first of that face.
+const restartGo = analysisButtons()[0] as HTMLButtonElement;
 restartGo.click();
 await tick();
 await tick();

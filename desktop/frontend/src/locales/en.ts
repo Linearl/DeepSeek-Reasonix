@@ -6467,6 +6467,7 @@ export const en = {
   // pending-crash entry reuse the analyze confirm/cancel/failed keys above.
   "crash.analyzeRunning": "Analysis running…",
   "crash.analyzeDone": "Analysis finished — the conclusion (issue link or root-cause notes) has been posted into that session.",
+  "crash.restoreUi": "Restore UI (keeps background tasks running)",
   "crash.restart": "Restart Reasonix",
   "crash.restartConfirm": "Restarting closes and reopens Reasonix; running conversations are interrupted safely and auto-resume after the relaunch.",
   "crash.restartGo": "Restart now",
