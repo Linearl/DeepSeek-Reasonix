@@ -9,11 +9,13 @@ package main
 // pruning), (3) the occupied tree is retained.
 
 import (
+	"context"
 	"fmt"
 	"io"
 	"os"
 	"os/exec"
 	"path/filepath"
+	"reasonix/desktop/internal/desktop/instances"
 	"reasonix/desktop/internal/desktop/procliveness"
 	"strings"
 	"testing"
@@ -86,12 +88,12 @@ func spawnDesktopTreeInstance(t *testing.T, installRoot, version string) (pid in
 
 func TestVersionSwitchAndPruneScenario(t *testing.T) {
 	t.Cleanup(func() {
-		versionSwitchOtherInstances = scanOtherVersionInstances
-		versionSwitchConfirmClose = confirmCloseOtherInstances
-		versionSwitchCloseOtherInstance = gracefulCloseOtherInstance
-		instanceCloseGrace = 10 * time.Second
+		versionSwitchOtherInstances = instances.ScanOtherVersionInstances
+		versionSwitchConfirmClose = instances.ConfirmCloseOtherInstances
+		versionSwitchCloseOtherInstance = instances.GracefulCloseOtherInstance
+		instances.InstanceCloseGrace = 10 * time.Second
 	})
-	instanceCloseGrace = 700 * time.Millisecond // survivors must not stall the scenario
+	instances.InstanceCloseGrace = 700 * time.Millisecond // survivors must not stall the scenario
 
 	// Two old instances (the 2026-10-29 incident shape) plus the target tree.
 	oldA := "v1.38.3-20261024-2200"
@@ -107,7 +109,7 @@ func TestVersionSwitchAndPruneScenario(t *testing.T) {
 	// the confirm seam records exactly what the user is asked.
 	var promptInstances []installlayout.OccupiedProcess
 	promptTarget := ""
-	versionSwitchConfirmClose = func(a *App, others []installlayout.OccupiedProcess, target string) bool {
+	versionSwitchConfirmClose = func(ctx context.Context, others []installlayout.OccupiedProcess, target string) bool {
 		promptInstances = others
 		promptTarget = target
 		return true // user confirms closing
@@ -119,7 +121,7 @@ func TestVersionSwitchAndPruneScenario(t *testing.T) {
 		if pid == pidA {
 			return true // pretend A closed cleanly
 		}
-		return gracefulCloseOtherInstance(pid) // B: no windows -> survivor
+		return instances.GracefulCloseOtherInstance(pid) // B: no windows -> survivor
 	}
 
 	quit := make(chan struct{})

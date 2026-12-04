@@ -14,6 +14,7 @@ import (
 	"os"
 	"path/filepath"
 	boottime "reasonix/desktop/internal/desktop/boot"
+	"reasonix/desktop/internal/desktop/open"
 	"reasonix/desktop/internal/desktop/silenttrace"
 	"reasonix/internal/agent"
 	"reasonix/internal/billing"
@@ -2745,8 +2746,8 @@ func (a *App) openGlobalTabInactive(topicID string) (TabMeta, error) {
 // 失败/慢打开日志（desktop/open_session_trace.go），分相耗时区分
 // 锁等待（tabLock）/文件 IO（sessionCreate、profile）/路径解析（resolve）。
 func (a *App) openTopicTabWithActivation(scope, workspaceRoot, topicID, sessionPath string, activate bool) (meta TabMeta, err error) {
-	tr := beginOpenSessionTrace(scope, workspaceRoot, topicID, sessionPath)
-	defer func() { tr.finish(err) }()
+	tr := open.BeginOpenSessionTrace(scope, workspaceRoot, topicID, sessionPath)
+	defer func() { tr.Finish(err) }()
 	// 任务 451 方案 B：开话题是预取候选变化的事件（被开的会话离开候选、
 	// 其余冷 tab 仍待预取），kick 一轮防抖预取；失败路径 kick 是空转无害。
 	defer a.kickHistoryIdlePrefetch()
@@ -2783,13 +2784,13 @@ func (a *App) openTopicTabWithActivation(scope, workspaceRoot, topicID, sessionP
 	if strings.TrimSpace(sessionPath) == "" && topicArchivedInTrashDirs(a.knownSessionDirs(), topicID) {
 		return TabMeta{}, errTopicOpenArchived
 	}
-	tr.mark("resolve")
+	tr.Mark("resolve")
 	releaseAdmission, err := a.beginProjectRuntimeAdmission(scope, actualRoot)
 	if err != nil {
 		return TabMeta{}, err
 	}
 	defer releaseAdmission()
-	tr.mark("admission")
+	tr.Mark("admission")
 	if strings.TrimSpace(scope) == "project" {
 		saveWorkspace(actualRoot)
 		a.registerProjectRoot(actualRoot)
@@ -2797,7 +2798,7 @@ func (a *App) openTopicTabWithActivation(scope, workspaceRoot, topicID, sessionP
 	targetKey := sessionRuntimeKey(sessionPath)
 
 	a.mu.Lock()
-	tr.mark("tabLock")
+	tr.Mark("tabLock")
 	if targetKey != "" {
 		for _, tab := range a.tabs {
 			if tab == nil {
@@ -2892,10 +2893,10 @@ func (a *App) openTopicTabWithActivation(scope, workspaceRoot, topicID, sessionP
 			a.mu.Unlock()
 			return TabMeta{}, err
 		}
-		tr.mark("sessionCreate")
+		tr.Mark("sessionCreate")
 	}
 	profile := loadTabSessionProfile(sessionPath)
-	tr.mark("profile")
+	tr.Mark("profile")
 	tab := &WorkspaceTab{
 		ID:               tabID,
 		Scope:            scope,

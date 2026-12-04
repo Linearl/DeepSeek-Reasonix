@@ -16,6 +16,7 @@ import (
 	"os"
 	"path"
 	"path/filepath"
+	"reasonix/desktop/internal/desktop/updater"
 	"regexp"
 	"runtime"
 	"strconv"
@@ -174,7 +175,7 @@ type UpdateInfo struct {
 	Latest            string `json:"latest"`
 	Notes             string `json:"notes"`
 	Channel           string `json:"channel"`
-	CanSelfUpdate     bool   `json:"canSelfUpdate"` // win/linux true; macOS true only for signed/notarized builds
+	CanSelfUpdate     bool   `json:"updater.CanSelfUpdate"` // win/linux true; macOS true only for signed/notarized builds
 	ManualOnly        bool   `json:"manualOnly,omitempty"`
 	ManualReason      string `json:"manualReason,omitempty"`
 	InstallMode       string `json:"installMode"`                 // portable | deb | manual
@@ -261,20 +262,6 @@ func isTrustedUpdateRedirectHost(host string) bool {
 		strings.HasSuffix(host, ".reasonix.io") ||
 		host == "github.com" ||
 		strings.HasSuffix(host, ".githubusercontent.com")
-}
-
-// canSelfUpdate reports whether in-place update is possible. Windows and Linux
-// can replace the verified artifact directly; macOS requires an explicitly
-// signed/notarized build flag so local or ad-hoc builds stay manual.
-func canSelfUpdate() bool {
-	return runtime.GOOS != "darwin" || macSelfUpdateAllowed()
-}
-
-func manualUpdateReason() string {
-	if runtime.GOOS == "darwin" && !macSelfUpdateAllowed() {
-		return "macOS automatic updates require a Developer ID signed and notarized build"
-	}
-	return ""
 }
 
 // normalizeVersion canonicalizes a version to semver "vX.Y.Z". It reports ok=false
@@ -456,16 +443,16 @@ func fetchManifestBytes(ctx context.Context, c, fallback *http.Client, selected,
 // manifest and builds the frontend-facing result. I/O is limited to install-profile
 // detection and cache probes so tests can inject a fixed profile below.
 func evaluateForChannel(current, selected string, m *update.Manifest) UpdateInfo {
-	return evaluateWithProfileForChannel(current, selected, m, profileForManifest(detectInstallProfile(), m))
+	return evaluateWithProfileForChannel(current, selected, m, updater.ProfileForManifest(updater.DetectInstallProfile(), m))
 }
 
-func evaluateWithProfile(current string, m *update.Manifest, profile installProfile) UpdateInfo {
+func evaluateWithProfile(current string, m *update.Manifest, profile updater.InstallProfile) UpdateInfo {
 	return evaluateWithProfileForChannel(current, runningUpdateChannel(), m, profile)
 }
 
 // evaluateWithProfileForChannel is the pure comparison core once the install
 // profile and selected update channel are known.
-func evaluateWithProfileForChannel(current, selected string, m *update.Manifest, profile installProfile) UpdateInfo {
+func evaluateWithProfileForChannel(current, selected string, m *update.Manifest, profile updater.InstallProfile) UpdateInfo {
 	selected = normalizeUpdateChannel(selected)
 	page := manifestDownloadPage(selected, m.DownloadPage)
 	info := UpdateInfo{
@@ -482,13 +469,13 @@ func evaluateWithProfileForChannel(current, selected string, m *update.Manifest,
 	}
 	// Preserve the pre-existing macOS gate when profile detection would otherwise
 	// claim portable self-update on an unsigned build.
-	if runtime.GOOS == "darwin" && !canSelfUpdate() {
+	if runtime.GOOS == "darwin" && !updater.CanSelfUpdate() {
 		info.CanSelfUpdate = false
 		info.ManualOnly = true
 		info.RequiresElevation = false
-		info.InstallMode = installModeManual
+		info.InstallMode = updater.InstallModeManual
 		if info.ManualReason == "" {
-			info.ManualReason = manualUpdateReason()
+			info.ManualReason = updater.ManualUpdateReason()
 		}
 	}
 	cur, okCur := normalizeVersion(current)
@@ -507,7 +494,7 @@ func evaluateWithProfileForChannel(current, selected string, m *update.Manifest,
 			info.Available = true
 		}
 	}
-	if a, kind, ok := selectUpdateAsset(m, profile); ok {
+	if a, kind, ok := updater.SelectUpdateAsset(m, profile); ok {
 		info.AssetSize = a.Size
 		info.Downloaded = cachedUpdateMatchesForChannel(selected, m.Version, a, kind)
 	} else if a, ok := m.Asset(); ok {
@@ -518,44 +505,8 @@ func evaluateWithProfileForChannel(current, selected string, m *update.Manifest,
 	return info
 }
 
-type cachedUpdate struct {
-	Version       string `json:"version"`
-	Channel       string `json:"channel"`
-	Platform      string `json:"platform"`
-	Path          string `json:"path"`
-	Size          int64  `json:"size"`
-	SHA256        string `json:"sha256"`
-	DownloadedAt  string `json:"downloadedAt"`
-	ArtifactKind  string `json:"artifactKind,omitempty"`  // tarball | deb
-	SignaturePath string `json:"signaturePath,omitempty"` // required for deb
-}
-
-var updateCacheBaseDir = defaultUpdateCacheBaseDir
-
-func defaultUpdateCacheBaseDir() (string, error) {
-	if cd := config.CacheDir(); cd != "" {
-		return filepath.Join(cd, "updates"), nil
-	}
-	base, err := os.UserCacheDir()
-	if err != nil {
-		base = os.TempDir()
-	}
-	return filepath.Join(base, "Reasonix", "updates"), nil
-}
-
-func updateCacheDir() (string, error) {
-	dir, err := updateCacheBaseDir()
-	if err != nil {
-		return "", err
-	}
-	if err := os.MkdirAll(dir, 0o700); err != nil {
-		return "", err
-	}
-	return dir, nil
-}
-
 func updateMetadataPath() (string, error) {
-	dir, err := updateCacheDir()
+	dir, err := updater.UpdateCacheDir()
 	if err != nil {
 		return "", err
 	}
@@ -604,17 +555,17 @@ func writeAtomic(path string, data []byte, mode os.FileMode) error {
 	return nil
 }
 
-func saveCachedUpdate(version string, asset update.Asset, data []byte, kind string, signature []byte) (*cachedUpdate, error) {
+func saveCachedUpdate(version string, asset update.Asset, data []byte, kind string, signature []byte) (*updater.CachedUpdate, error) {
 	return saveCachedUpdateForChannel(runningUpdateChannel(), version, asset, data, kind, signature)
 }
 
-func saveCachedUpdateForChannel(selected, version string, asset update.Asset, data []byte, kind string, signature []byte) (*cachedUpdate, error) {
+func saveCachedUpdateForChannel(selected, version string, asset update.Asset, data []byte, kind string, signature []byte) (*updater.CachedUpdate, error) {
 	selected = normalizeUpdateChannel(selected)
 	if err := checkSHA256(data, asset.SHA256); err != nil {
 		return nil, err
 	}
-	kind = artifactKindFromMeta(kind)
-	dir, err := updateCacheDir()
+	kind = updater.ArtifactKindFromMeta(kind)
+	dir, err := updater.UpdateCacheDir()
 	if err != nil {
 		return nil, err
 	}
@@ -622,7 +573,7 @@ func saveCachedUpdateForChannel(selected, version string, asset update.Asset, da
 	if err := writeAtomic(path, data, 0o600); err != nil {
 		return nil, err
 	}
-	meta := &cachedUpdate{
+	meta := &updater.CachedUpdate{
 		Version:      version,
 		Channel:      selected,
 		Platform:     update.CurrentPlatform(),
@@ -632,7 +583,7 @@ func saveCachedUpdateForChannel(selected, version string, asset update.Asset, da
 		DownloadedAt: time.Now().UTC().Format(time.RFC3339),
 		ArtifactKind: kind,
 	}
-	if kind == artifactKindDeb {
+	if kind == updater.ArtifactKindDeb {
 		if len(signature) == 0 {
 			return nil, fmt.Errorf("update: deb cache requires a signature")
 		}
@@ -656,7 +607,7 @@ func saveCachedUpdateForChannel(selected, version string, asset update.Asset, da
 	return meta, nil
 }
 
-func loadCachedUpdate() (*cachedUpdate, error) {
+func loadCachedUpdate() (*updater.CachedUpdate, error) {
 	path, err := updateMetadataPath()
 	if err != nil {
 		return nil, err
@@ -665,7 +616,7 @@ func loadCachedUpdate() (*cachedUpdate, error) {
 	if err != nil {
 		return nil, err
 	}
-	var meta cachedUpdate
+	var meta updater.CachedUpdate
 	if err := json.Unmarshal(raw, &meta); err != nil {
 		return nil, err
 	}
@@ -685,18 +636,18 @@ func cachedUpdateMatchesForChannel(selected, version string, asset update.Asset,
 	if err != nil {
 		return false
 	}
-	kind = artifactKindFromMeta(kind)
-	metaKind := artifactKindFromMeta(meta.ArtifactKind)
+	kind = updater.ArtifactKindFromMeta(kind)
+	metaKind := updater.ArtifactKindFromMeta(meta.ArtifactKind)
 	// Legacy portable caches omit artifactKind and remain valid for tarball only.
 	// Deb installs never reuse a cache that lacks a matching signature file.
-	if kind == artifactKindDeb {
-		if metaKind != artifactKindDeb || meta.SignaturePath == "" {
+	if kind == updater.ArtifactKindDeb {
+		if metaKind != updater.ArtifactKindDeb || meta.SignaturePath == "" {
 			return false
 		}
 		if _, err := os.Stat(meta.SignaturePath); err != nil {
 			return false
 		}
-	} else if metaKind != artifactKindTarball {
+	} else if metaKind != updater.ArtifactKindTarball {
 		return false
 	}
 	return meta.Version == version &&
@@ -720,11 +671,11 @@ func fileSHA256Matches(path, want string) bool {
 	return strings.EqualFold(hex.EncodeToString(h.Sum(nil)), want)
 }
 
-func readVerifiedCachedUpdate() (*cachedUpdate, []byte, error) {
+func readVerifiedCachedUpdate() (*updater.CachedUpdate, []byte, error) {
 	return readVerifiedCachedUpdateForChannel(runningUpdateChannel())
 }
 
-func readVerifiedCachedUpdateForChannel(selected string) (*cachedUpdate, []byte, error) {
+func readVerifiedCachedUpdateForChannel(selected string) (*updater.CachedUpdate, []byte, error) {
 	selected = normalizeUpdateChannel(selected)
 	meta, err := loadCachedUpdate()
 	if err != nil {
@@ -743,8 +694,8 @@ func readVerifiedCachedUpdateForChannel(selected string) (*cachedUpdate, []byte,
 	if err := checkSHA256(data, meta.SHA256); err != nil {
 		return nil, nil, err
 	}
-	meta.ArtifactKind = artifactKindFromMeta(meta.ArtifactKind)
-	if meta.ArtifactKind == artifactKindDeb {
+	meta.ArtifactKind = updater.ArtifactKindFromMeta(meta.ArtifactKind)
+	if meta.ArtifactKind == updater.ArtifactKindDeb {
 		if meta.SignaturePath == "" {
 			return nil, nil, fmt.Errorf("update: cached deb is missing its signature")
 		}
@@ -1210,7 +1161,7 @@ var applyLinuxReleaseUnit = func(
 func applyWindowsFile(path, expectedSHA256, targetVersion string, prepared *repair.UpdateTransaction) error {
 	installDir := currentInstallDir()
 	if installlayout.HasCurrent(installDir) {
-		return startWindowsVersionedUpdateHandoff(
+		return updater.StartWindowsVersionedUpdateHandoff(
 			path,
 			expectedSHA256,
 			installDir,
@@ -1221,7 +1172,7 @@ func applyWindowsFile(path, expectedSHA256, targetVersion string, prepared *repa
 	if prepared == nil {
 		return fmt.Errorf("update: prepared transaction is unavailable")
 	}
-	return startWindowsUpdateHandoff(
+	return updater.StartWindowsUpdateHandoff(
 		path,
 		expectedSHA256,
 		installDir,

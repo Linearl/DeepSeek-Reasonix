@@ -14,6 +14,7 @@ import (
 	"net/url"
 	"os"
 	"path/filepath"
+	"reasonix/desktop/internal/desktop/instances"
 	goruntime "runtime"
 	"strconv"
 	"strings"
@@ -252,7 +253,7 @@ func remoteWindowTitle(hostID string) string {
 // this digest in argv and validates it against the ticket before consuming.
 func remoteWindowHostKey(hostID string) string {
 	h := sha256.New()
-	_, _ = io.WriteString(h, singleInstanceIDPrefix+"|")
+	_, _ = io.WriteString(h, instances.SingleInstanceIDPrefix+"|")
 	_, _ = io.WriteString(h, strings.TrimSpace(config.ReasonixHomeDir())+"|")
 	_, _ = io.WriteString(h, hostID)
 	return hex.EncodeToString(h.Sum(nil)[:16])

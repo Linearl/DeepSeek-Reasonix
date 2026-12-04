@@ -5,6 +5,8 @@ package main
 import (
 	"encoding/json"
 	"os"
+	"reasonix/desktop/internal/desktop/instances"
+	"reasonix/desktop/internal/desktop/tray"
 	"testing"
 	"time"
 	"unsafe"
@@ -23,8 +25,8 @@ func TestNativeTrayAcceptanceWorker(t *testing.T) {
 		t.Skip("native acceptance subprocess only")
 	}
 	ready := make(chan struct{})
-	quit := startDesktopTray(func() {
-		systray.SetIcon(trayIconBytes)
+	quit := tray.StartDesktopTray(func() {
+		systray.SetIcon(tray.TrayIconBytes)
 		systray.SetTooltip("Reasonix isolated acceptance")
 		systray.AddMenuItem("Open", "Acceptance menu")
 		close(ready)
@@ -39,8 +41,8 @@ func TestNativeTrayAcceptanceWorker(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	signed := verifyTraySignature(exe) == nil
-	guid, err := windows.GUIDFromString(instanceidentity.TrayGUID(singleInstanceID()))
+	signed := tray.VerifyTraySignature(exe) == nil
+	guid, err := windows.GUIDFromString(instanceidentity.TrayGUID(instances.SingleInstanceID()))
 	if err != nil {
 		t.Fatal(err)
 	}

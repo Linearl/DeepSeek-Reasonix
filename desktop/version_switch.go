@@ -1,10 +1,13 @@
 package main
 
 import (
+	"context"
+
 	"fmt"
 	"log/slog"
 	"os"
 	"path/filepath"
+	"reasonix/desktop/internal/desktop/instances"
 	"sort"
 	"strings"
 	"time"
@@ -53,12 +56,14 @@ var (
 	// versionSwitchRunningVersion reports which versions/<name> tree this
 	// process runs from ("" when none); a hook so tests can simulate a
 	// versioned layout without copying the test binary into one.
-	versionSwitchRunningVersion = runningVersionName
+	versionSwitchRunningVersion = runningVersionName // 原地保留；instances 包经 init 注入引用本变量
 	// Task 1259 seams for the pre-switch instance sweep (scan/confirm/close),
 	// same interception pattern as the relaunch hooks above.
-	versionSwitchOtherInstances     = scanOtherVersionInstances
-	versionSwitchConfirmClose       = confirmCloseOtherInstances
-	versionSwitchCloseOtherInstance = gracefulCloseOtherInstance
+	versionSwitchOtherInstances = instances.ScanOtherVersionInstances
+	versionSwitchConfirmClose   = func(ctx context.Context, others []installlayout.OccupiedProcess, target string) bool {
+		return instances.ConfirmCloseOtherInstances(ctx, others, target)
+	}
+	versionSwitchCloseOtherInstance = instances.GracefulCloseOtherInstance
 )
 
 // runningVersionName reports the version tree this process executes from
@@ -220,8 +225,8 @@ func (a *App) switchToVersionExempt(version, callerSession string) (string, erro
 	// informed switch proceeds regardless.
 	if others := versionSwitchOtherInstances(installRoot, version); len(others) > 0 {
 		slog.Info("restart: other instances detected before version switch",
-			"target", version, "instances", occupiedProcessDescriptions(others))
-		if versionSwitchConfirmClose(a, others, version) {
+			"target", version, "instances", instances.OccupiedProcessDescriptions(others))
+		if versionSwitchConfirmClose(a.ctx, others, version) {
 			var survivors []installlayout.OccupiedProcess
 			for _, p := range others {
 				if versionSwitchCloseOtherInstance(p.PID) {
@@ -232,8 +237,8 @@ func (a *App) switchToVersionExempt(version, callerSession string) (string, erro
 			}
 			if len(survivors) > 0 {
 				slog.Warn("restart: instances did not close gracefully; manual close required",
-					"instances", occupiedProcessDescriptions(survivors))
-				a.informUnclosedInstances(survivors)
+					"instances", instances.OccupiedProcessDescriptions(survivors))
+				instances.InformUnclosedInstances(a.ctx, survivors)
 			}
 		}
 	}
@@ -350,4 +355,10 @@ func (a *App) DeleteInstalledVersion(version string) error {
 		return fmt.Errorf("restart: delete version %s: %w", version, err)
 	}
 	return nil
+}
+
+// tl1942 批次A：instances 包的运行版本名探针在编译期安装（闭包读本包间接
+// 变量 versionSwitchRunningVersion，测试换桩后探针跟随）。
+func init() {
+	instances.RunningVersionName = func() string { return versionSwitchRunningVersion() }
 }

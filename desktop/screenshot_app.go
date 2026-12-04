@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"reasonix/desktop/internal/desktop/screenshot"
 	"strings"
 	"time"
 
@@ -51,7 +52,7 @@ func (a *App) CaptureScreenshotAtCursor() (ScreenShotCapture, error) {
 	if err != nil {
 		return ScreenShotCapture{}, err
 	}
-	w, h, originX, originY, err := captureScreenAtCursor(path)
+	w, h, originX, originY, err := screenshot.CaptureScreenAtCursor(path)
 	if err != nil {
 		_ = os.RemoveAll(dir)
 		return ScreenShotCapture{}, err
@@ -69,7 +70,7 @@ func (a *App) CaptureScreenshotVirtualDesktop() (ScreenShotCapture, error) {
 	if err != nil {
 		return ScreenShotCapture{}, err
 	}
-	metrics, err := captureVirtualScreenPNG(path)
+	metrics, err := screenshot.CaptureVirtualScreenPNG(path)
 	if err != nil {
 		_ = os.RemoveAll(dir)
 		return ScreenShotCapture{}, err
@@ -96,7 +97,7 @@ type ScreenCursorMonitor struct {
 // behaviour the user pinned as the acceptance baseline. The virtual-desktop
 // capture chain (tl 1088/1130) is untouched by this path.
 func (a *App) ScreenshotCursorMonitor() (ScreenCursorMonitor, error) {
-	device, m, err := cursorMonitorKey()
+	device, m, err := screenshot.CursorMonitorKey()
 	if err != nil {
 		return ScreenCursorMonitor{}, err
 	}
@@ -216,5 +217,5 @@ func (a *App) PickScreenshotExportFile() (string, error) {
 // image (tl 1088) so external apps can paste it. Windows-only below; other
 // platforms keep the frontend's navigator.clipboard fallback.
 func (a *App) CopyScreenshotToClipboard(dataURL string) error {
-	return writeClipboardImageDataURL(dataURL)
+	return screenshot.WriteClipboardImageDataURL(dataURL)
 }

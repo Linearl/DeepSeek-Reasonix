@@ -3,6 +3,7 @@ package main
 import (
 	"os"
 	"path/filepath"
+	"reasonix/desktop/internal/desktop/open"
 	"strings"
 )
 
@@ -11,7 +12,7 @@ import (
 // 这里再做权威判定；返回非空即菜单可以显示两项，空串即必须隐藏。
 //
 // 判定与打开链路（opener 家族，任务 944 门禁）完全一致：绝对路径走
-// normalizeLocalOpenPath + openTargetPathAllowed，探针为真 ⟺ OpenLocalPath
+// open.NormalizeLocalOpenPath + open.OpenTargetPathAllowed，探针为真 ⟺ OpenLocalPath
 // 能开（点击必有响应，不给死按钮）。相对路径用右侧边栏同款解析器
 // （workspacePathForBase）按会话所属项目根解析：无项目根的会话（Global）
 // 一律拒绝——绝不回落到 desktop 进程工作目录（那是误报源头）；
@@ -24,7 +25,7 @@ func (a *App) ResolveOpenablePathForTab(tabID, path string) (string, error) {
 	if err != nil || normalized == "" {
 		return "", err
 	}
-	if !openTargetPathAllowed(normalized, info) {
+	if !open.OpenTargetPathAllowed(normalized, info) {
 		return "", nil
 	}
 	return normalized, nil
@@ -33,7 +34,7 @@ func (a *App) ResolveOpenablePathForTab(tabID, path string) (string, error) {
 // tl1641：产物栏（右栏·产物/参考 dock 行菜单）「在文件管理器中显示」「在内置
 // 终端打开」两项的后端探针。与 ResolveOpenablePathForTab 共用同一个解析+
 // 存在性判定面（resolveExistingLocalPathForTab），但不套 opener 门禁
-// （openTargetPathAllowed / executableOpenSuffixes）：reveal 是 explorer
+// （open.OpenTargetPathAllowed / executableOpenSuffixes）：reveal 是 explorer
 // /select 定位、终端是 cd 到所在目录，两者都不执行目标文件，可执行扩展名
 // 黑名单对它们没有安全意义——.ps1/.bat 等「不可用默认应用打开」的类型同样
 // 能被定位/被 cd（用户 tl1641 现场：.ps1 右键三项齐缺）。存在性 stat 保留：
@@ -70,7 +71,7 @@ func (a *App) resolveExistingLocalPathForTab(tabID, path string) (string, os.Fil
 		}
 		path = joined
 	}
-	normalized, err := normalizeLocalOpenPath(path)
+	normalized, err := open.NormalizeLocalOpenPath(path)
 	if err != nil {
 		return "", nil, nil
 	}

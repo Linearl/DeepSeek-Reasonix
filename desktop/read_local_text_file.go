@@ -2,7 +2,7 @@ package main
 
 // tl1565（G3 打开能力）：附件卡片右键「复制内容」的读侧桥。opener 家族
 // （OpenLocalPath / ResolveOpenablePathForTab，任务 944 门禁）的读侧延伸：
-// 同一道 normalizeLocalOpenPath + openTargetPathAllowed 门禁（拒绝可执行
+// 同一道 open.NormalizeLocalOpenPath + open.OpenTargetPathAllowed 门禁（拒绝可执行
 // 目标与 symlink 落点可执行），在此之上只多一个「文本读回」——用户显式
 // 点选的附件，内容进的是用户自己的剪贴板，与用资源管理器打开文件复制同权。
 //
@@ -17,6 +17,7 @@ import (
 	"fmt"
 	"io"
 	"os"
+	"reasonix/desktop/internal/desktop/open"
 )
 
 const readLocalTextFileLimit = 2 * 1024 * 1024 // 2 MiB — same bound as workspace file previews
@@ -27,7 +28,7 @@ const readLocalTextFileLimit = 2 * 1024 * 1024 // 2 MiB — same bound as worksp
 // are refused with explicit errors — the frontend surfaces them as toasts,
 // never silently.
 func (a *App) ReadLocalTextFile(path string) (string, error) {
-	path, err := normalizeLocalOpenPath(path)
+	path, err := open.NormalizeLocalOpenPath(path)
 	if err != nil {
 		return "", err
 	}
@@ -38,7 +39,7 @@ func (a *App) ReadLocalTextFile(path string) (string, error) {
 	if info.IsDir() {
 		return "", fmt.Errorf("refusing to read directory %q as text", path)
 	}
-	if !openTargetPathAllowed(path, info) {
+	if !open.OpenTargetPathAllowed(path, info) {
 		return "", fmt.Errorf("refusing to read executable target %q", path)
 	}
 	if info.Size() > readLocalTextFileLimit {

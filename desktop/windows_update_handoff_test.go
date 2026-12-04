@@ -2,15 +2,16 @@ package main
 
 import (
 	"os"
+	"reasonix/desktop/internal/desktop/updater"
 	"strings"
 	"testing"
 )
 
 func TestInstallerCommandLineUsesVisibleUpdateModeAndKeepsDFlagLast(t *testing.T) {
-	got := installerCommandLine(`C:\Temp\Reasonix Installer.exe`, `D:\Tools\Reasonix App`)
+	got := updater.InstallerCommandLine(`C:\Temp\Reasonix Installer.exe`, `D:\Tools\Reasonix App`)
 	want := `"C:\Temp\Reasonix Installer.exe" /REASONIXUPDATE=1 /REASONIXSTAGE=1 /D=D:\Tools\Reasonix App`
 	if got != want {
-		t.Fatalf("installerCommandLine = %q, want %q", got, want)
+		t.Fatalf("updater.InstallerCommandLine = %q, want %q", got, want)
 	}
 	if strings.Contains(got, " /S") {
 		t.Fatalf("auto-update must expose progress instead of using silent mode, got %q", got)
@@ -21,7 +22,7 @@ func TestInstallerCommandLineUsesVisibleUpdateModeAndKeepsDFlagLast(t *testing.T
 }
 
 func TestWindowsUpdateHandoffArgsCarryParentInstallAndRelaunch(t *testing.T) {
-	got := windowsUpdateHandoffArgs(
+	got := updater.WindowsUpdateHandoffArgs(
 		4242,
 		`C:\Users\Jane Doe\AppData\Local\Reasonix\updates\Reasonix-windows-amd64-installer.exe`,
 		strings.Repeat("a", 64),
@@ -47,7 +48,7 @@ func TestWindowsUpdateHandoffArgsCarryParentInstallAndRelaunch(t *testing.T) {
 }
 
 func TestWindowsVersionedUpdateHandoffArgsDoNotRequireLegacyPendingIdentity(t *testing.T) {
-	got := windowsVersionedUpdateHandoffArgs(
+	got := updater.WindowsVersionedUpdateHandoffArgs(
 		4242,
 		`C:\Temp\Reasonix-installer.exe`,
 		strings.Repeat("b", 64),
@@ -260,7 +261,7 @@ func TestWindowsUpdateRequiresObservedHelperHandoff(t *testing.T) {
 	if !strings.Contains(helperSource, "reconcileWindowsUninstallRegistrationFn(installDir, toVersion)") {
 		t.Fatal("versioned Windows activation must refresh its managed uninstall registration")
 	}
-	if strings.Contains(helperSource, "installerCommandLine(installer, installDir), HideWindow: true") {
+	if strings.Contains(helperSource, "updater.InstallerCommandLine(installer, installDir), HideWindow: true") {
 		t.Fatal("update helper still hides the NSIS progress window")
 	}
 }

@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"os"
 	"runtime"
+	"syscall"
 	"testing"
 	"time"
 	"unsafe"
@@ -25,7 +26,37 @@ import (
 // is not acceptable), a single-display box skips (no boundary to cross), and
 // every setup failure is a t.Fatal — never a silent pass.
 
-var screenshotProcSetCursorPos = screenshotUser32.NewProc("SetCursorPos")
+// liveFollow 私有 user32 探针（tl1942 批次A：枚举/取info所需最小面，语义同
+// screenshot 包内部绑定；避免为一条 opt-in live 测试导出包内部）。
+var (
+	liveFollowUser32           = windows.NewLazySystemDLL("user32.dll")
+	liveFollowProcEnumMon      = liveFollowUser32.NewProc("EnumDisplayMonitors")
+	liveFollowProcGetMonInfo   = liveFollowUser32.NewProc("GetMonitorInfoW")
+	liveFollowProcSetCursorPos = liveFollowUser32.NewProc("SetCursorPos")
+	liveFollowProcGetCursorPos = liveFollowUser32.NewProc("GetCursorPos")
+)
+
+const liveFollowMonitorInfoHeaderSize = 104
+
+type liveFollowMonitorInfo struct {
+	cbSize    uint32
+	rcMonitor struct{ left, top, right, bottom int32 }
+	rcWork    struct{ left, top, right, bottom int32 }
+	dwFlags   uint32
+	szDevice  [32]uint16
+}
+
+func liveFollowEnumMonitorHandles() []uintptr {
+	var handles []uintptr
+	cb := syscall.NewCallback(func(hmon, _hwnd, _rect uintptr) uintptr {
+		handles = append(handles, hmon)
+		return 1
+	})
+	liveFollowProcEnumMon.Call(0, 0, cb, 0)
+	return handles
+}
+
+var screenshotProcSetCursorPos = liveFollowUser32.NewProc("SetCursorPos")
 
 type liveMonitorRect struct {
 	device string
@@ -33,7 +64,7 @@ type liveMonitorRect struct {
 }
 
 func setCursorPos(x, y int32) error {
-	r, _, _ := screenshotProcSetCursorPos.Call(uintptr(uint32(uint16(x))), uintptr(uint32(uint16(y))))
+	r, _, _ := liveFollowProcSetCursorPos.Call(uintptr(uint32(uint16(x))), uintptr(uint32(uint16(y))))
 	if r == 0 {
 		return fmt.Errorf("SetCursorPos(%d,%d) failed", x, y)
 	}
@@ -43,9 +74,9 @@ func setCursorPos(x, y int32) error {
 func liveMonitorRects(t *testing.T) []liveMonitorRect {
 	t.Helper()
 	var monitors []liveMonitorRect
-	for _, hmon := range enumMonitorHandles() {
-		info := screenshotMonitorInfo{cbSize: monitorInfoHeaderSize}
-		if r, _, callErr := screenshotProcGetMonitorInf.Call(hmon, uintptr(unsafe.Pointer(&info))); r == 0 {
+	for _, hmon := range liveFollowEnumMonitorHandles() {
+		info := liveFollowMonitorInfo{cbSize: liveFollowMonitorInfoHeaderSize}
+		if r, _, callErr := liveFollowProcGetMonInfo.Call(hmon, uintptr(unsafe.Pointer(&info))); r == 0 {
 			t.Fatalf("GetMonitorInfo failed during enumeration: %v", callErr)
 		}
 		monitors = append(monitors, liveMonitorRect{
@@ -68,8 +99,8 @@ func TestScreenshotCursorFollowLiveDualMonitor(t *testing.T) {
 		t.Skip("live cursor-follow is Windows-only (the query itself fails explicitly off-Windows)")
 	}
 
-	var origin screenshotPoint
-	if r, _, _ := screenshotProcGetCursorPos.Call(uintptr(unsafe.Pointer(&origin))); r == 0 {
+	var origin struct{ x, y int32 } // 语义同 screenshot 包内 screenshotPoint（私有类型不外引）
+	if r, _, _ := liveFollowProcGetCursorPos.Call(uintptr(unsafe.Pointer(&origin))); r == 0 {
 		t.Fatal("GetCursorPos failed; live follow needs a real desktop session")
 	}
 	t.Cleanup(func() {

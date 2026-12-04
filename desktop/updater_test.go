@@ -15,6 +15,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"reasonix/desktop/internal/desktop/updater"
 	"reflect"
 	"runtime"
 	"strings"
@@ -166,7 +167,7 @@ func TestUpdaterReconcilesPendingUpdateBeforeInstallModeDispatch(t *testing.T) {
 		}
 		return repair.PendingUpdateReconcileResult{Pending: true, Cleared: true}, nil
 	}
-	meta := &cachedUpdate{Channel: "preview", Version: "v1.18.0-preview.65", Size: 42}
+	meta := &updater.CachedUpdate{Channel: "preview", Version: "v1.18.0-preview.65", Size: 42}
 	if err := (&App{}).reconcilePendingUpdateForRequest("install-1", meta); err != nil {
 		t.Fatal(err)
 	}
@@ -197,7 +198,7 @@ func TestUpdaterArchivesSupersededUpdateBeforeReconciliation(t *testing.T) {
 		}
 		return repair.PendingUpdateReconcileResult{}, nil
 	}
-	meta := &cachedUpdate{Channel: "stable", Version: "v1.20.0", Size: 42}
+	meta := &updater.CachedUpdate{Channel: "stable", Version: "v1.20.0", Size: 42}
 	if err := (&App{}).reconcilePendingUpdateForRequest("install-1", meta); err != nil {
 		t.Fatal(err)
 	}
@@ -241,7 +242,7 @@ func TestUpdaterBlocksInstallWhilePreviousReleaseAwaitsHealth(t *testing.T) {
 	reconcilePendingUpdateForInstall = func(string) (repair.PendingUpdateReconcileResult, error) {
 		return repair.PendingUpdateReconcileResult{Pending: true, AwaitingHealth: true}, repair.ErrPendingUpdateAwaitingHealth
 	}
-	meta := &cachedUpdate{Channel: "preview", Version: "v1.18.0-preview.65", Size: 42}
+	meta := &updater.CachedUpdate{Channel: "preview", Version: "v1.18.0-preview.65", Size: 42}
 	err := (&App{}).reconcilePendingUpdateForRequest("install-1", meta)
 	if err == nil || !strings.Contains(err.Error(), "startup health check") {
 		t.Fatalf("health-check recovery error = %v", err)
@@ -283,14 +284,14 @@ func TestEvaluate(t *testing.T) {
 			Platforms: map[string]update.Asset{update.CurrentPlatform(): {Size: 999}},
 		}
 	}
-	portable := installProfile{
-		Mode:          installModePortable,
+	portable := updater.InstallProfile{
+		Mode:          updater.InstallModePortable,
 		CanSelfUpdate: runtime.GOOS != "darwin",
-		ArtifactKind:  artifactKindTarball,
+		ArtifactKind:  updater.ArtifactKindTarball,
 	}
 	if runtime.GOOS == "darwin" {
-		portable.Mode = installModeManual
-		portable.ManualReason = manualUpdateReason()
+		portable.Mode = updater.InstallModeManual
+		portable.ManualReason = updater.ManualUpdateReason()
 	}
 
 	if got := evaluateWithProfile("v1.0.0", mk("v1.1.0"), portable); !got.Available {
@@ -325,7 +326,7 @@ func TestEvaluate(t *testing.T) {
 }
 
 func TestEvaluateDebSelectsNativePackage(t *testing.T) {
-	if runtime.GOOS == "darwin" && !canSelfUpdate() {
+	if runtime.GOOS == "darwin" && !updater.CanSelfUpdate() {
 		// evaluateWithProfile applies the macOS signed-build gate; synthetic deb
 		// profiles are only meaningful on Linux (or a notarized macOS build).
 		t.Skip("deb install mode is a Linux packaging path")
@@ -339,17 +340,17 @@ func TestEvaluateDebSelectsNativePackage(t *testing.T) {
 			update.CurrentPlatform(): {URL: "https://example/pkg.deb", Size: 200, SHA256: "bb"},
 		},
 	}
-	deb := installProfile{
-		Mode:          installModeDeb,
+	deb := updater.InstallProfile{
+		Mode:          updater.InstallModeDeb,
 		CanSelfUpdate: true,
 		RequiresElev:  true,
-		ArtifactKind:  artifactKindDeb,
+		ArtifactKind:  updater.ArtifactKindDeb,
 	}
 	got := evaluateWithProfile("v1.0.0", m, deb)
 	if !got.Available || got.AssetSize != 200 {
 		t.Fatalf("deb evaluate should use native package size: %+v", got)
 	}
-	if !got.RequiresElevation || got.InstallMode != installModeDeb {
+	if !got.RequiresElevation || got.InstallMode != updater.InstallModeDeb {
 		t.Fatalf("deb flags missing: %+v", got)
 	}
 	// Without native_packages, deb profile becomes manual.
@@ -357,15 +358,15 @@ func TestEvaluateDebSelectsNativePackage(t *testing.T) {
 		Version:   "v2.0.0",
 		Platforms: map[string]update.Asset{update.CurrentPlatform(): {Size: 100}},
 	}
-	adjusted := profileForManifest(deb, m2)
+	adjusted := updater.ProfileForManifest(deb, m2)
 	got = evaluateWithProfile("v1.0.0", m2, adjusted)
-	if got.CanSelfUpdate || got.InstallMode != installModeManual {
+	if got.CanSelfUpdate || got.InstallMode != updater.InstallModeManual {
 		t.Fatalf("missing native package should force manual: %+v (profile=%+v)", got, adjusted)
 	}
 }
 
 func TestManualUpdateRequiredErrorPreservesReason(t *testing.T) {
-	err := manualUpdateRequiredError(installProfile{ManualReason: "system update helper is unavailable"})
+	err := manualUpdateRequiredError(updater.InstallProfile{ManualReason: "system update helper is unavailable"})
 	if !errors.Is(err, errUpdateManualRequired) {
 		t.Fatalf("error = %v, want manual-update sentinel", err)
 	}
@@ -811,9 +812,9 @@ func TestValidateUpdateRedirect(t *testing.T) {
 func withUpdateCacheDir(t *testing.T) string {
 	t.Helper()
 	dir := t.TempDir()
-	restore := updateCacheBaseDir
-	updateCacheBaseDir = func() (string, error) { return dir, nil }
-	t.Cleanup(func() { updateCacheBaseDir = restore })
+	restore := updater.UpdateCacheBaseDir
+	updater.UpdateCacheBaseDir = func() (string, error) { return dir, nil }
+	t.Cleanup(func() { updater.UpdateCacheBaseDir = restore })
 	return dir
 }
 
@@ -838,11 +839,11 @@ func TestSaveCachedUpdateMarksEvaluateDownloaded(t *testing.T) {
 		Version:   "v9.9.9",
 		Platforms: map[string]update.Asset{update.CurrentPlatform(): asset},
 	}
-	portable := installProfile{Mode: installModePortable, CanSelfUpdate: true, ArtifactKind: artifactKindTarball}
+	portable := updater.InstallProfile{Mode: updater.InstallModePortable, CanSelfUpdate: true, ArtifactKind: updater.ArtifactKindTarball}
 	if got := evaluateWithProfile("v1.0.0", manifest, portable); got.Downloaded {
 		t.Fatal("fresh cache should not report a downloaded update")
 	}
-	meta, err := saveCachedUpdate("v9.9.9", asset, data, artifactKindTarball, nil)
+	meta, err := saveCachedUpdate("v9.9.9", asset, data, updater.ArtifactKindTarball, nil)
 	if err != nil {
 		t.Fatalf("saveCachedUpdate: %v", err)
 	}
@@ -866,14 +867,14 @@ func TestCachedUpdateRejectsTamperedArtifact(t *testing.T) {
 		Size:   int64(len(data)),
 		SHA256: sha256Hex(data),
 	}
-	meta, err := saveCachedUpdate("v9.9.9", asset, data, artifactKindTarball, nil)
+	meta, err := saveCachedUpdate("v9.9.9", asset, data, updater.ArtifactKindTarball, nil)
 	if err != nil {
 		t.Fatalf("saveCachedUpdate: %v", err)
 	}
 	if err := os.WriteFile(meta.Path, []byte("tampered"), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	if cachedUpdateMatches("v9.9.9", asset, artifactKindTarball) {
+	if cachedUpdateMatches("v9.9.9", asset, updater.ArtifactKindTarball) {
 		t.Fatal("tampered cached artifact should not match")
 	}
 	if _, _, err := readVerifiedCachedUpdate(); err == nil {
@@ -890,7 +891,7 @@ func TestCachedUpdateAcceptsLegacyChannelAlias(t *testing.T) {
 		Size:   int64(len(data)),
 		SHA256: sha256Hex(data),
 	}
-	if _, err := saveCachedUpdateForChannel("stable", "v9.9.9", asset, data, artifactKindTarball, nil); err != nil {
+	if _, err := saveCachedUpdateForChannel("stable", "v9.9.9", asset, data, updater.ArtifactKindTarball, nil); err != nil {
 		t.Fatalf("saveCachedUpdateForChannel: %v", err)
 	}
 	if _, _, err := readVerifiedCachedUpdateForChannel("preview"); err != nil {
@@ -913,7 +914,7 @@ func TestLegacyChannelAliasDoesNotPermitDowngrade(t *testing.T) {
 		"v1.7.0-preview.12",
 		"stable",
 		m,
-		installProfile{Mode: installModePortable, CanSelfUpdate: true},
+		updater.InstallProfile{Mode: updater.InstallModePortable, CanSelfUpdate: true},
 	)
 	if got.Available {
 		t.Fatalf("legacy Preview alias permitted an official downgrade: %+v", got)
@@ -935,29 +936,29 @@ func TestDebCacheRequiresSignatureAndRejectsTarballReuse(t *testing.T) {
 		Size:   int64(len(data)),
 		SHA256: sha256Hex(data),
 	}
-	if _, err := saveCachedUpdate("v9.9.9", asset, data, artifactKindDeb, nil); err == nil {
+	if _, err := saveCachedUpdate("v9.9.9", asset, data, updater.ArtifactKindDeb, nil); err == nil {
 		t.Fatal("deb cache without signature must fail")
 	}
 	sig := []byte("minisig-bytes")
-	meta, err := saveCachedUpdate("v9.9.9", asset, data, artifactKindDeb, sig)
+	meta, err := saveCachedUpdate("v9.9.9", asset, data, updater.ArtifactKindDeb, sig)
 	if err != nil {
 		t.Fatalf("saveCachedUpdate deb: %v", err)
 	}
 	if meta.SignaturePath == "" {
 		t.Fatal("deb cache must record signature path")
 	}
-	if !cachedUpdateMatches("v9.9.9", asset, artifactKindDeb) {
+	if !cachedUpdateMatches("v9.9.9", asset, updater.ArtifactKindDeb) {
 		t.Fatal("deb cache with matching signature should match")
 	}
 	// A tarball install must not reuse a deb cache.
-	if cachedUpdateMatches("v9.9.9", asset, artifactKindTarball) {
+	if cachedUpdateMatches("v9.9.9", asset, updater.ArtifactKindTarball) {
 		t.Fatal("deb cache must not match tarball requests")
 	}
 	// Signature removal invalidates the download marker.
 	if err := os.Remove(meta.SignaturePath); err != nil {
 		t.Fatal(err)
 	}
-	if cachedUpdateMatches("v9.9.9", asset, artifactKindDeb) {
+	if cachedUpdateMatches("v9.9.9", asset, updater.ArtifactKindDeb) {
 		t.Fatal("deb cache without signature file must not match")
 	}
 
@@ -968,7 +969,7 @@ func TestDebCacheRequiresSignatureAndRejectsTarballReuse(t *testing.T) {
 		Size:   int64(len(tarball)),
 		SHA256: sha256Hex(tarball),
 	}
-	meta, err = saveCachedUpdate("v9.9.9", tAsset, tarball, artifactKindTarball, nil)
+	meta, err = saveCachedUpdate("v9.9.9", tAsset, tarball, updater.ArtifactKindTarball, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -979,21 +980,21 @@ func TestDebCacheRequiresSignatureAndRejectsTarballReuse(t *testing.T) {
 	if err := os.WriteFile(path, append(raw, '\n'), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	if !cachedUpdateMatches("v9.9.9", tAsset, artifactKindTarball) {
+	if !cachedUpdateMatches("v9.9.9", tAsset, updater.ArtifactKindTarball) {
 		t.Fatal("legacy portable cache should still match tarball")
 	}
-	if cachedUpdateMatches("v9.9.9", tAsset, artifactKindDeb) {
+	if cachedUpdateMatches("v9.9.9", tAsset, updater.ArtifactKindDeb) {
 		t.Fatal("legacy portable cache must not match deb")
 	}
 }
 
 func TestProfileForManifestDebWithoutHelperBecomesManual(t *testing.T) {
-	// profileForManifest checks linuxDebHelperReady(); on non-linux it is always
+	// updater.ProfileForManifest checks linuxDebHelperReady(); on non-linux it is always
 	// false, so a synthetic deb profile without native assets becomes manual.
-	base := installProfile{Mode: installModeDeb, CanSelfUpdate: true, RequiresElev: true, ArtifactKind: artifactKindDeb}
+	base := updater.InstallProfile{Mode: updater.InstallModeDeb, CanSelfUpdate: true, RequiresElev: true, ArtifactKind: updater.ArtifactKindDeb}
 	m := &update.Manifest{Version: "v1.0.0"}
-	got := profileForManifest(base, m)
-	if got.Mode != installModeManual || got.CanSelfUpdate {
+	got := updater.ProfileForManifest(base, m)
+	if got.Mode != updater.InstallModeManual || got.CanSelfUpdate {
 		t.Fatalf("expected manual without native package: %+v", got)
 	}
 }

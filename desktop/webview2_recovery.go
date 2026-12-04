@@ -1,6 +1,7 @@
 package main
 
 import (
+	"reasonix/desktop/internal/desktop/webview"
 	"bufio"
 	"context"
 	"encoding/json"
@@ -415,7 +416,7 @@ func (c *webView2RecoveryCoordinator) startGuidance(ctx context.Context) {
 		if c.app != nil {
 			c.app.showMainWindowFrom("webview2_recovery_guidance")
 		}
-		showWindowsWebView2RecoveryGuidance(ctx)
+		webview.ShowWindowsWebView2RecoveryGuidance(ctx)
 		_ = c.journal.append("guidance_shown", "crash_loop_guard")
 	}()
 }

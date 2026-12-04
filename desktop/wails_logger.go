@@ -2,6 +2,7 @@ package main
 
 import (
 	"fmt"
+	"reasonix/desktop/internal/desktop/webview"
 	goruntime "runtime"
 	"strconv"
 	"strings"
@@ -72,7 +73,7 @@ func (l *crashCaptureLogger) captureWebView2Failure(message string) {
 	if !shouldReport {
 		return
 	}
-	report := webView2ProcessFailureReportWithContext(kind, occurrence, webView2RuntimeVersion())
+	report := webView2ProcessFailureReportWithContext(kind, occurrence, webview.WebView2RuntimeVersion())
 	_ = writePendingReport(report, true)
 }
 

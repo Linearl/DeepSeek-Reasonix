@@ -1,6 +1,7 @@
 package main
 
 import (
+	"reasonix/desktop/internal/desktop/open"
 	"bytes"
 	"crypto/rand"
 	"encoding/base64"
@@ -347,7 +348,7 @@ func (a *App) OpenWorkspacePathForTab(tabID, rel string) error {
 	if err != nil || !ok {
 		return os.ErrInvalid
 	}
-	return openWorkspacePath(path)
+	return open.OpenWorkspacePath(path)
 }
 
 // RevealWorkspacePath shows a workspace or authorized external-ref file in the

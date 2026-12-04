@@ -15,6 +15,9 @@ import (
 	"reasonix/desktop/internal/desktop/applog"
 	"reasonix/desktop/internal/desktop/boot"
 	"reasonix/desktop/internal/desktop/devtools"
+	"reasonix/desktop/internal/desktop/instances"
+	"reasonix/desktop/internal/desktop/updater"
+	"reasonix/desktop/internal/desktop/webview"
 	"reasonix/desktop/internal/desktop/window"
 	goruntime "runtime"
 	"strconv"
@@ -175,7 +178,7 @@ func main() {
 	prepareLinuxRendererCompatibilityEnvironment()
 	// Detached macOS self-update child: wait for the old PID, hold the shared
 	// repair mutation lock, then swap the .app bundle. Must run before Wails.
-	if handled, exitCode := maybeRunMacUpdateHandoff(os.Args[1:]); handled {
+	if handled, exitCode := updater.MaybeRunMacUpdateHandoff(os.Args[1:]); handled {
 		os.Exit(exitCode)
 	}
 	capturePreviousFatalCrash()
@@ -203,7 +206,7 @@ func main() {
 
 	app := NewApp()
 	title := "Reasonix"
-	singleInstance := singleInstanceLock(app)
+	singleInstance := instances.SingleInstanceLock(app.secondInstanceLaunch)
 	appMenu := app.createAppMenu()
 	dragAndDrop := &options.DragAndDrop{EnableFileDrop: true}
 	bindings := []any{app}
@@ -240,7 +243,7 @@ func main() {
 
 	// On Linux, cover JavaScriptCore's lazy signal-handler installation window.
 	// Other platforms provide a no-op implementation.
-	scheduleWebKitSignalHandlerRepair()
+	webview.ScheduleWebKitSignalHandlerRepair()
 
 	// tl 1163: everything after this point (window creation, WebView2
 	// environment, frontend page load) hides inside wails.Run until the
@@ -365,4 +368,10 @@ func parseDesktopLaunchArgs(args []string) desktopLaunchOptions {
 		}
 	}
 	return out
+}
+
+// tl1942 批次A：updater 包的 macOS 自更标志注入（读 ldflags 变量 macSelfUpdate，
+// -X 目标必须留在 main 包）。init 保证先于任何 updater 调用。
+func init() {
+	updater.MacSelfUpdateAllowed = macSelfUpdateAllowed
 }

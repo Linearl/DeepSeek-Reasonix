@@ -5,6 +5,7 @@ import (
 	"log/slog"
 	"reasonix/desktop/internal/desktop/boot"
 	"reasonix/desktop/internal/desktop/playbooks"
+	"reasonix/desktop/internal/desktop/webview"
 	"reasonix/desktop/internal/desktop/window"
 	goruntime "runtime"
 	"strings"
@@ -363,7 +364,7 @@ func (a *App) domReady(_ context.Context) {
 	boot.BootTimelineNoteMark("dom_ready")
 	// JSC has installed its lazy signal handlers by this point. Restore the
 	// SA_ONSTACK flags required by Go; this is a no-op outside Linux.
-	repairWebKitSignalHandlers()
+	webview.RepairWebKitSignalHandlers()
 
 	if a.remoteWindowTicket != "" {
 		a.domReadyRemoteWindow()

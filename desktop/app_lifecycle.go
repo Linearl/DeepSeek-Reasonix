@@ -16,7 +16,6 @@ import (
 
 	"github.com/wailsapp/wails/v2/pkg/runtime"
 
-	"reasonix/desktop/internal/instanceidentity"
 	"reasonix/internal/agent"
 	"reasonix/internal/config"
 	"reasonix/internal/control"
@@ -30,10 +29,6 @@ import (
 // `kind` field discriminates — the desktop analogue of the serve transport's SSE
 // `data:` frames.
 const eventChannel = "agent:event"
-
-const singleInstanceIDPrefix = instanceidentity.Prefix
-
-func singleInstanceID() string { return instanceidentity.ForHome(config.ReasonixHomeDir()) }
 
 type desktopShellRuntimeState struct {
 	coordinator   *desktopShellCoordinator
