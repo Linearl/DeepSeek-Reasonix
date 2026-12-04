@@ -4,9 +4,10 @@
 // code. Each instance picks the wire shape from its base URL:
 //   - api.deepseek.com → emits thinking.type=enabled (DeepSeek-flavor CoT) plus
 //     reasoning_effort as a depth hint.
-//   - api.minimaxi.com → M3 emits thinking.type=adaptive|disabled (its binary
-//     knob) instead of reasoning_effort, since M3 has no level scale; the M3.1
-//     family (task 1031) is the inverse — it emits reasoning_effort
+//   - api.minimaxi.com / api.minimax.cn → M3 emits thinking.type=adaptive|
+//     disabled (its binary knob) instead of reasoning_effort, since M3 has no
+//     level scale; the effort-scale family — M3.1 (task 1031) and M4 (task
+//     tl2028) — is the inverse: it emits reasoning_effort
 //     low|medium|high|xhigh|max and never thinking.type, which it rejects.
 //   - open.bigmodel.cn / api.z.ai (Zhipu GLM) → emits thinking.type=enabled|
 //     disabled instead of reasoning_effort, which Zhipu silently ignores.
@@ -194,16 +195,18 @@ func New(cfg provider.Config) (provider.Provider, error) {
 		}
 	case minimax:
 		effort = strings.ToLower(strings.TrimSpace(effort))
-		if IsMiniMaxM31(cfg.Model) {
-			// Task 1031: the M3.1 family speaks reasoning_effort, not the M3
-			// binary thinking knob. "adaptive"/"disabled" would either be a
-			// no-op or a guaranteed 400 (thinking.type=disabled, error 2013),
-			// so they are rejected here at boot instead of failing per-request.
+		if IsMiniMaxEffortScale(cfg.Model) {
+			// Task 1031 (M3.1) / task tl2028 (M4): the effort-scale family
+			// speaks reasoning_effort, not the M3 binary thinking knob.
+			// "adaptive"/"disabled" would either be a no-op or a guaranteed
+			// 400 (thinking.type=disabled: M3.1 error 2013, M4 "requires
+			// adaptive thinking"), so they are rejected here at boot instead
+			// of failing per-request.
 			switch effort {
 			case "": // auto — omit reasoning_effort; the model defaults to max
 			case "low", "medium", "high", "xhigh", "max":
 			default:
-				return nil, fmt.Errorf("openai: provider %q uses MiniMax M3.1 reasoning_effort; effort must be low, medium, high, xhigh, or max (thinking cannot be disabled on M3.1)", name)
+				return nil, fmt.Errorf("openai: provider %q uses MiniMax reasoning_effort; effort must be low, medium, high, xhigh, or max (thinking cannot be disabled on MiniMax M3.1/M4)", name)
 			}
 		} else {
 			// The adapter capability admits only the binary M3 vocabulary.
@@ -387,7 +390,7 @@ type client struct {
 	model           string
 	http            *http.Client
 	deepseek        bool
-	minimax         bool   // true for api.minimaxi.com — M3 emits its thinking knob, the M3.1 family emits reasoning_effort (task 1031)
+	minimax         bool   // true for api.minimaxi.com / api.minimax.cn — M3 emits its thinking knob, the M3.1/M4 effort-scale family emits reasoning_effort (task 1031, task tl2028)
 	zhipu           bool   // true for Zhipu GLM (bigmodel.cn / z.ai) — gates thinking via thinking.type, ignores reasoning_effort
 	longcat         bool   // true for LongCat — gates thinking via thinking.type, ignores reasoning_effort
 	kimiK3          bool   // true for the explicit K3 protocol or kimi-k3 on Moonshot's direct API hosts

@@ -155,9 +155,10 @@ func TestUsesGeminiThoughtSignatures(t *testing.T) {
 	}
 }
 
-// TestIsMiniMax pins the host-matching rule for MiniMax. The spelling is
-// `minimaxi`, not `minimax` — the latter is reserved for any future
-// minimax-branded gateway so the two never collide.
+// TestIsMiniMax pins the host-matching rule for MiniMax. The apex spelling is
+// `minimaxi` (international) or `minimax.cn` (China, task tl2028) — plain
+// `minimax.com` is reserved for any future minimax-branded gateway so the two
+// never collide.
 func TestIsMiniMax(t *testing.T) {
 	for _, tc := range []struct {
 		baseURL string
@@ -170,15 +171,24 @@ func TestIsMiniMax(t *testing.T) {
 		// Regional subdomains under the apex
 		{"https://eu.minimaxi.com/v1", true},
 		{"https://us.minimaxi.com/v1", true},
-		// Apex rejected
+		// China host — api.minimax.cn (task tl2028: used to fall through to the
+		// generic empty capability, surfacing as `supported: []`)
+		{"https://api.minimax.cn/v1", true},
+		{"https://api.minimax.cn", true},
+		// Regional subdomains under the China apex
+		{"https://cn.minimax.cn/v1", true},
+		// Apex rejected (same canonical-only policy as minimaxi.com)
+		{"https://minimax.cn/v1", false},
 		{"https://minimaxi.com/v1", false},
 		{"https://minimaxi.com", false},
 		// Other vendors must not match
 		{"https://api.deepseek.com", false},
 		{"https://api.openai.com/v1", false},
-		// Wrong spelling — minimax, not minimaxi — must not match
+		// Wrong spelling — minimax.com, not minimaxi.com/minimax.cn — must not match
 		{"https://api.minimax.com/v1", false},
 		{"https://api.minimax.example.com", false},
+		// Similarly-prefixed apexes must not match
+		{"https://api.notminimax.cn/v1", false},
 		// Garbage
 		{"", false},
 		{"not-a-url", false},

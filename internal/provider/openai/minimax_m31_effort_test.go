@@ -15,7 +15,7 @@ import (
 // thinking.type=disabled outright (error 2013). The 2026-09-01 M3 survey (no
 // depth scale) is stale for this generation; these tests pin the split.
 
-func TestIsMiniMaxM31(t *testing.T) {
+func TestIsMiniMaxEffortScale(t *testing.T) {
 	cases := []struct {
 		model string
 		want  bool
@@ -24,14 +24,20 @@ func TestIsMiniMaxM31(t *testing.T) {
 		{"MiniMax-M3.1-Flash", true},
 		{"minimax-m3.1-flash", true},               // case-insensitive
 		{"minimax/MiniMax-M3.1", true},             // provider-ref prefix stripped
-		{"MiniMax-M3", false},                      // M3 is NOT M3.1
+		{"MiniMax-M4", true},                       // task tl2028: M4 joins the effort-scale family
+		{"MiniMax-M4-Flash", true},                 // suffixed variant
+		{"minimax-m4", true},                       // case-insensitive
+		{"minimax/MiniMax-M4", true},               // provider-ref prefix stripped
+		{"MiniMax-M3", false},                      // M3 is NOT M3.1/M4
 		{"MiniMax-M2.7", false},                    // earlier generation
 		{"MiniMax-M3.10", false},                   // longer number must not prefix-match
+		{"MiniMax-M40", false},                     // longer M4 number must not prefix-match
 		{"some-miniMax-m3.1-gateway-model", false}, /* bare substring is not a SKU match */
+		{"some-miniMax-m4-gateway-model", false},   /* bare substring is not a SKU match */
 	}
 	for _, tc := range cases {
-		if got := IsMiniMaxM31(tc.model); got != tc.want {
-			t.Errorf("IsMiniMaxM31(%q) = %v, want %v", tc.model, got, tc.want)
+		if got := IsMiniMaxEffortScale(tc.model); got != tc.want {
+			t.Errorf("IsMiniMaxEffortScale(%q) = %v, want %v", tc.model, got, tc.want)
 		}
 	}
 }

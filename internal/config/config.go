@@ -3794,7 +3794,10 @@ func (e *ProviderEntry) RequiresAPIKey() bool {
 
 func providerBaseURLRequiresAPIKey(raw string) bool {
 	switch officialProviderHost(raw) {
-	case "api.deepseek.com", "api.xiaomimimo.com", "token-plan-cn.xiaomimimo.com", "api.minimaxi.com", "api.openai.com":
+	// Task tl2028: api.minimax.cn is MiniMax's official China endpoint and
+	// joins api.minimaxi.com — an official host with a blank api_key_env is a
+	// config mistake, not an intentional no-auth setup.
+	case "api.deepseek.com", "api.xiaomimimo.com", "token-plan-cn.xiaomimimo.com", "api.minimaxi.com", "api.minimax.cn", "api.openai.com":
 		return true
 	default:
 		return false

@@ -124,19 +124,22 @@ func EffortCapabilityForEntry(e *ProviderEntry) EffortCapability {
 		return openAIEffortCapability()
 	}
 	switch {
-	case isMiniMaxM31Entry(e):
-		// Task 1031: the M3.1 family exposes reasoning_effort
-		// (low|medium|high|xhigh|max; omission defaults to max) and rejects
-		// thinking.type=disabled outright (error 2013), so "disabled" is
-		// deliberately absent from the menu — offering it would promise a
-		// guaranteed 400. "auto" means "don't send reasoning_effort".
+	case isMiniMaxEffortScaleEntry(e):
+		// Task 1031 (M3.1) / task tl2028 (M4): the effort-scale family exposes
+		// reasoning_effort (low|medium|high|xhigh|max; omission defaults to
+		// max) and rejects thinking.type=disabled outright (M3.1 error 2013,
+		// M4 "requires adaptive thinking" 400), so "disabled" is deliberately
+		// absent from the menu — offering it would promise a guaranteed 400.
+		// "auto" means "don't send reasoning_effort" (server default max).
 		return EffortCapability{Supported: true, Levels: []string{"auto", "low", "medium", "high", "xhigh", "max"}, Default: "auto"}
 	case isMiniMaxEntry(e):
 		// MiniMax-M3 only exposes a binary thinking knob (adaptive|disabled)
 		// on its OpenAI-compatible endpoint, so /effort mirrors the API
 		// vocabulary verbatim. Default is "adaptive" because the M3 model
 		// runs with thinking on out of the box; "auto" means "don't override
-		// the model default" (== adaptive for M3).
+		// the model default" (== adaptive for M3). M3.1/M4 never reach this
+		// branch — the effort-scale case above is matched first (task tl2028:
+		// M4 must not fall through to the binary menu).
 		return EffortCapability{Supported: true, Levels: []string{"auto", "adaptive", "disabled"}, Default: "adaptive"}
 	case isZhipuEntry(e):
 		// Zhipu GLM exposes a binary thinking knob (enabled|disabled) on its
@@ -225,21 +228,21 @@ func NormalizeEffort(e *ProviderEntry, raw string) (string, error) {
 		return normalizeGLMEffort(level)
 	}
 	switch {
-	case isMiniMaxM31Entry(e):
-		// Task 1031: M3.1's reasoning_effort domain passes through verbatim.
-		// "adaptive" is the M3-era value the old three-state menu offered
-		// M3.1 users; it means "provider default" exactly like auto, so it
-		// folds to "" instead of failing every already-persisted entry.
-		// "disabled"/"off"/"none" request thinking-off, which M3.1 rejects
-		// outright (thinking.type=disabled → 400, error 2013) — fail fast
-		// with the M3.1-specific hint rather than storing a doomed level.
+	case isMiniMaxEffortScaleEntry(e):
+		// Task 1031 (M3.1) / task tl2028 (M4): the effort-scale domain passes
+		// through verbatim. "adaptive" is the M3-era value the old three-state
+		// menu offered these users; it means "provider default" exactly like
+		// auto, so it folds to "" instead of failing every already-persisted
+		// entry. "disabled"/"off"/"none" request thinking-off, which the
+		// family rejects outright (thinking.type=disabled → 400) — fail fast
+		// with the family-specific hint rather than storing a doomed level.
 		switch level {
 		case "low", "medium", "high", "xhigh", "max":
 			return level, nil
 		case "adaptive":
 			return "", nil
 		default:
-			return "", fmt.Errorf("usage: /effort auto|low|medium|high|xhigh|max (MiniMax M3.1 cannot disable thinking)")
+			return "", fmt.Errorf("usage: /effort auto|low|medium|high|xhigh|max (MiniMax M3.1/M4 cannot disable thinking)")
 		}
 	case isMiniMaxEntry(e):
 		// The M3 knob is binary; map Anthropic / OpenAI-style levels onto the
@@ -329,8 +332,8 @@ func EffectiveEffort(e *ProviderEntry) string {
 			return ""
 		}
 		// Saved pre-contract aliases keep working: DeepSeek medium/xhigh
-		// resolve to the declared high level; a MiniMax M3.1 entry's
-		// M3-era "adaptive" resolves to auto (task 1031).
+		// resolve to the declared high level; a MiniMax effort-scale entry's
+		// (M3.1, M4) M3-era "adaptive" resolves to auto (task 1031, tl2028).
 		return migrateStoredMiniMaxEffort(e, migrateStoredDeepSeekEffort(e, effort))
 	}
 	if explicitReasoningProtocol(e) == ReasoningProtocolKimiK3 {
@@ -449,14 +452,15 @@ func isMiniMaxEntry(e *ProviderEntry) bool {
 	return e != nil && e.Kind == "openai" && openai.IsMiniMax(e.BaseURL)
 }
 
-// isMiniMaxM31Entry reports whether the entry points at MiniMax's endpoint with
-// an M3.1-family model (task 1031). M3.1 speaks reasoning_effort
-// (low|medium|high|xhigh|max) and cannot disable thinking; the M3 generation
-// keeps the binary adaptive|disabled knob. Mirrors the provider-layer branch in
+// isMiniMaxEffortScaleEntry reports whether the entry points at MiniMax's
+// endpoint with an effort-scale-family model (task 1031 M3.1, task tl2028
+// M4). M3.1/M4 speak reasoning_effort (low|medium|high|xhigh|max) and cannot
+// disable thinking; the M3 generation keeps the binary adaptive|disabled knob.
+// Mirrors the provider-layer branch in
 // internal/provider/openai/reasoning_capability.go so the menu, the /effort
 // validation and the wire never disagree.
-func isMiniMaxM31Entry(e *ProviderEntry) bool {
-	return isMiniMaxEntry(e) && openai.IsMiniMaxM31(e.Model)
+func isMiniMaxEffortScaleEntry(e *ProviderEntry) bool {
+	return isMiniMaxEntry(e) && openai.IsMiniMaxEffortScale(e.Model)
 }
 
 // isZhipuEntry reports whether the entry points at Zhipu's OpenAI-compatible
