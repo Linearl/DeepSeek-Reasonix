@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"log/slog"
 	"os"
+	"reasonix/desktop/internal/desktop/procliveness"
 	"strings"
 	"time"
 
@@ -276,7 +277,7 @@ func (a *App) canReclaimCurrentProcessSessionLease(tab *WorkspaceTab, path strin
 	// A readable info naming a foreign runtime is respected here; reclaim
 	// would refuse it anyway. A nil Info (lease.json deleted by the user,
 	// quarantined by AV, or torn by a crash) must still attempt the reclaim: the OS lock is the arbiter there, and refusing on missing metadata wedges a session nobody actually holds as permanently busy. Task 244 B5: with the experiment on, a foreign lease whose recorded owner process is DEAD is an orphan (crash leftover), not a holder — taking it back is the registry's "reclaim orphans by instance identity after restart". A live foreign owner keeps being respected, exactly as before; the switch off keeps the original decision byte-for-byte.
-	if leaseErr.Info != nil && !leaseReclaimDecision(leaseErr.Info, os.Getpid(), agent.SessionWriterID(), a.experimentalOrphanLeaseReclaim(), desktopProcessAlive) {
+	if leaseErr.Info != nil && !leaseReclaimDecision(leaseErr.Info, os.Getpid(), agent.SessionWriterID(), a.experimentalOrphanLeaseReclaim(), procliveness.DesktopProcessAlive) {
 		return false
 	}
 	a.mu.RLock()

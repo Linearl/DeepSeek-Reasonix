@@ -4,6 +4,7 @@ package main
 
 import (
 	"context"
+	"reasonix/desktop/internal/desktop/tray"
 	goruntime "runtime"
 	"sync"
 
@@ -36,7 +37,7 @@ func (a *App) startTray() bool {
 	if a == nil || a.shuttingDown.Load() || a.forceQuit.Load() {
 		return false
 	}
-	if !traySupported() {
+	if !tray.TraySupported() {
 		reason := "no_session_bus"
 		if goruntime.GOOS == "darwin" {
 			reason = "platform_no_tray"
@@ -56,8 +57,8 @@ func (a *App) startTray() bool {
 	a.trayReady = false
 	a.mu.Unlock()
 
-	end := startDesktopTray(func() {
-		systray.SetIcon(trayIconBytes)
+	end := tray.StartDesktopTray(func() {
+		systray.SetIcon(tray.TrayIconBytes)
 		systray.SetTitle("Reasonix")
 		systray.SetTooltip("Reasonix")
 		// Run off the systray Win32 message loop: SetOnTapped fires inside wndProc,

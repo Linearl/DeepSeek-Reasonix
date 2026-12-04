@@ -3,6 +3,7 @@ package main
 import (
 	"context"
 	"path/filepath"
+	"reasonix/desktop/internal/desktop/silenttrace"
 	"strings"
 
 	"reasonix/internal/agent"
@@ -74,14 +75,14 @@ func (a *App) historyHitFromCandidate(
 			catalog.EnqueueExisting(context.Background(), candidate.SessionPath)
 			return HistorySearchHit{}, false
 		}
-		tr := beginSilentLoader("history_search_collect", candidate.SessionPath)
+		tr := silenttrace.BeginSilentLoader("history_search_collect", candidate.SessionPath)
 		session, loadErr := agent.LoadSession(candidate.SessionPath)
 		if loadErr != nil {
-			tr.finish(loadErr, -1)
+			tr.Finish(loadErr, -1)
 			return HistorySearchHit{}, false
 		}
 		messages = session.Snapshot()
-		tr.finish(nil, len(messages))
+		tr.Finish(nil, len(messages))
 		loaded[candidate.SessionPath] = messages
 	}
 	text, ok := desktopHistoryText(messages, candidate)

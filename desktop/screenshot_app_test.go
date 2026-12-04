@@ -4,6 +4,7 @@ import (
 	"encoding/base64"
 	"os"
 	"path/filepath"
+	"reasonix/desktop/internal/desktop/screenshot"
 	"runtime"
 	"strings"
 	"testing"
@@ -75,45 +76,19 @@ func TestSaveScreenshotToPathAppendsPngAndDecodesPayload(t *testing.T) {
 }
 
 func TestWriteClipboardImageDataURLRejectsNonDataURL(t *testing.T) {
-	if err := writeClipboardImageDataURL("not-a-data-url"); err == nil {
+	if err := screenshot.WriteClipboardImageDataURL("not-a-data-url"); err == nil {
 		t.Fatal("expected an error for a non-data-URL payload")
 	}
-	if err := writeClipboardImageDataURL("data:image/png;base64,!!!!"); err == nil {
+	if err := screenshot.WriteClipboardImageDataURL("data:image/png;base64,!!!!"); err == nil {
 		t.Fatal("expected an error for invalid base64")
 	}
 	if runtime.GOOS != "windows" {
-		if err := writeClipboardImageDataURL("data:image/png;base64,AAAA"); err == nil {
+		if err := screenshot.WriteClipboardImageDataURL("data:image/png;base64,AAAA"); err == nil {
 			t.Fatal("non-Windows stub must fail explicitly")
 		}
 	}
 }
 
-func TestCaptureScreenAtCursorStubFailsOffWindows(t *testing.T) {
-	if runtime.GOOS == "windows" {
-		t.Skip("real capture needs a display; stub contract is non-Windows only")
-	}
-	if _, _, _, _, err := captureScreenAtCursor("out.png"); err == nil {
-		t.Fatal("non-Windows stub must fail explicitly")
-	}
-	if _, err := screenMetricsAtCursor(); err == nil {
-		t.Fatal("non-Windows stub must fail explicitly")
-	}
-	if _, err := virtualScreenMetrics(); err == nil {
-		t.Fatal("non-Windows stub must fail explicitly")
-	}
-	if _, err := captureVirtualScreenPNG("out.png"); err == nil {
-		t.Fatal("non-Windows stub must fail explicitly")
-	}
-	if _, _, err := cursorMonitorKey(); err == nil {
-		t.Fatal("non-Windows stub must fail explicitly")
-	}
-}
-
-// TestScreenshotCursorMonitorContract pins the tl 1370 cursor-follow query
-// contract on both build variants: the JSON field set the frontend bridge
-// declares must stay stable, and on a real display (Windows with a monitor)
-// the device identity and geometry must be populated — a pure query, no
-// capture side effect, so it is safe to call anywhere the capture itself is.
 func TestScreenshotCursorMonitorContract(t *testing.T) {
 	var shape ScreenCursorMonitor = ScreenCursorMonitor{Device: `\\.\DISPLAY1`, X: -1920, Y: 0, Width: 1920, Height: 1080}
 	if shape.Device != `\\.\DISPLAY1` || shape.Width != 1920 || shape.Height != 1080 || shape.X != -1920 || shape.Y != 0 {
@@ -137,11 +112,11 @@ func TestScreenshotCursorMonitorContract(t *testing.T) {
 
 func TestScreenMetricsShapeIsStable(t *testing.T) {
 	// Both build variants declare the same JSON contract; compile-time check
-	// via a struct literal that typechecks against ScreenMetrics regardless of
+	// via a struct literal that typechecks against screenshot.ScreenMetrics regardless of
 	// which platform's file wins the build.
-	var got ScreenMetrics = ScreenMetrics{Width: 1920, Height: 1080, X: -1920, Y: 0}
+	var got screenshot.ScreenMetrics = screenshot.ScreenMetrics{Width: 1920, Height: 1080, X: -1920, Y: 0}
 	if got.Width != 1920 || got.Height != 1080 || got.X != -1920 || got.Y != 0 {
-		t.Fatalf("ScreenMetrics field wiring broken: %+v", got)
+		t.Fatalf("screenshot.ScreenMetrics field wiring broken: %+v", got)
 	}
 }
 

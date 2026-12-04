@@ -3,6 +3,7 @@ package main
 import (
 	"os"
 	"path/filepath"
+	"reasonix/desktop/internal/desktop/instances"
 	"strings"
 	"testing"
 
@@ -12,17 +13,17 @@ import (
 func TestSingleInstanceLockRestoresExistingInstance(t *testing.T) {
 	t.Setenv("REASONIX_HOME", t.TempDir())
 	app := NewApp()
-	lock := singleInstanceLock(app)
+	lock := instances.SingleInstanceLock(app.secondInstanceLaunch)
 
 	if lock == nil {
 		t.Fatal("singleInstanceLock returned nil")
 	}
-	id := singleInstanceID()
+	id := instances.SingleInstanceID()
 	if lock.UniqueId != id {
 		t.Fatalf("UniqueId = %q, want %q", lock.UniqueId, id)
 	}
-	if !strings.HasPrefix(lock.UniqueId, singleInstanceIDPrefix+".") {
-		t.Fatalf("UniqueId = %q, want prefix %s.", lock.UniqueId, singleInstanceIDPrefix)
+	if !strings.HasPrefix(lock.UniqueId, instances.SingleInstanceIDPrefix+".") {
+		t.Fatalf("UniqueId = %q, want prefix %s.", lock.UniqueId, instances.SingleInstanceIDPrefix)
 	}
 	if lock.OnSecondInstanceLaunch == nil {
 		t.Fatal("OnSecondInstanceLaunch should restore the existing window")
@@ -35,13 +36,13 @@ func TestSingleInstanceIDScopesToReasonixHome(t *testing.T) {
 	first := filepath.Join(t.TempDir(), "first")
 	second := filepath.Join(t.TempDir(), "second")
 	t.Setenv("REASONIX_HOME", first)
-	firstID := singleInstanceID()
+	firstID := instances.SingleInstanceID()
 	t.Setenv("REASONIX_HOME", filepath.Join(first, "."))
-	if got := singleInstanceID(); got != firstID {
+	if got := instances.SingleInstanceID(); got != firstID {
 		t.Fatalf("same data home produced different ids: %q != %q", got, firstID)
 	}
 	t.Setenv("REASONIX_HOME", second)
-	if got := singleInstanceID(); got == firstID {
+	if got := instances.SingleInstanceID(); got == firstID {
 		t.Fatalf("different data homes produced the same id %q", got)
 	}
 }
@@ -51,9 +52,9 @@ func TestSingleInstanceIDDoesNotSplitReleaseChannels(t *testing.T) {
 	oldChannel := channel
 	t.Cleanup(func() { channel = oldChannel })
 	channel = "stable"
-	stableID := singleInstanceID()
+	stableID := instances.SingleInstanceID()
 	channel = "canary"
-	if got := singleInstanceID(); got != stableID {
+	if got := instances.SingleInstanceID(); got != stableID {
 		t.Fatalf("same data home split by channel: stable=%q canary=%q", stableID, got)
 	}
 }
@@ -69,16 +70,16 @@ func TestSingleInstanceIDResolvesMissingHomeThroughSymlink(t *testing.T) {
 		t.Skipf("symlink unavailable: %v", err)
 	}
 	t.Setenv("REASONIX_HOME", filepath.Join(realParent, "not-created", "home"))
-	realID := singleInstanceID()
+	realID := instances.SingleInstanceID()
 	t.Setenv("REASONIX_HOME", filepath.Join(aliasParent, "not-created", "home"))
-	if got := singleInstanceID(); got != realID {
+	if got := instances.SingleInstanceID(); got != realID {
 		t.Fatalf("aliased missing data home produced different ids: %q != %q", got, realID)
 	}
 }
 
 func TestSingleInstanceLockSkipsInDevMode(t *testing.T) {
 	t.Setenv("REASONIX_DEV", "1")
-	if lock := singleInstanceLock(NewApp()); lock != nil {
+	if lock := instances.SingleInstanceLock(NewApp().secondInstanceLaunch); lock != nil {
 		t.Fatalf("singleInstanceLock returned %#v, want nil in dev mode", lock)
 	}
 }

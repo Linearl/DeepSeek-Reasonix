@@ -2,6 +2,7 @@ package main
 
 import (
 	"os"
+	"reasonix/desktop/internal/desktop/boot"
 	"runtime"
 	"sort"
 	"time"
@@ -83,8 +84,8 @@ type ResourceSubagentRow struct {
 
 // ResourceSnapshotView is the whole panel payload for one refresh tick.
 type ResourceSnapshotView struct {
-	TS            string                `json:"ts"`
-	UptimeSeconds float64               `json:"uptimeSeconds"`
+	TS            string  `json:"ts"`
+	UptimeSeconds float64 `json:"uptimeSeconds"`
 	// MemoryMetric declares the OS process memory counter reported in
 	// Main/Children ("ws" on Windows WorkingSetSize, "rss" on Linux RSS,
 	// empty when unimplemented).
@@ -217,7 +218,7 @@ func resourceSubagentRows(subagents []ForegroundSubagentView) []ResourceSubagent
 func (a *App) ResourceSnapshot() ResourceSnapshotView {
 	return assembleResourceSnapshot(
 		time.Now(),
-		bootTimelineStartedAt,
+		boot.BootTimelineStartedAt,
 		readProcCounters(),
 		readRuntimeMemStats(),
 		readSystemMemory(),

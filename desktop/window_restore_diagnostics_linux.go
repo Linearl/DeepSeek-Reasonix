@@ -130,6 +130,7 @@ static void reasonix_quit_unreachable_window(void) {
 import "C"
 
 import (
+	"reasonix/desktop/internal/desktop/procliveness"
 	"time"
 
 	"github.com/wailsapp/wails/v2/pkg/runtime"
@@ -140,7 +141,7 @@ const windowRestoreFailureVisibilityTimeout = 2 * time.Second
 func windowRestoreDiagnosticsSupported() bool { return true }
 
 func windowRestoreOwnerAlive(pid int) bool {
-	return desktopProcessAlive(pid)
+	return procliveness.DesktopProcessAlive(pid)
 }
 
 func windowRestoreConfirmed() bool {

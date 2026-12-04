@@ -2,6 +2,10 @@
 
 package main
 
+import (
+	"reasonix/desktop/internal/desktop/procliveness"
+)
+
 var (
 	isWindowVisibleProc = user32DLL.NewProc("IsWindowVisible")
 	isIconicProc        = user32DLL.NewProc("IsIconic")
@@ -10,7 +14,7 @@ var (
 func windowRestoreDiagnosticsSupported() bool { return true }
 
 func windowRestoreOwnerAlive(pid int) bool {
-	return desktopProcessAlive(pid)
+	return procliveness.DesktopProcessAlive(pid)
 }
 
 func windowRestoreConfirmed() bool {

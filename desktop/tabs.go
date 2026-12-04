@@ -13,6 +13,9 @@ import (
 	"maps"
 	"os"
 	"path/filepath"
+	boottime "reasonix/desktop/internal/desktop/boot"
+	"reasonix/desktop/internal/desktop/open"
+	"reasonix/desktop/internal/desktop/silenttrace"
 	"reasonix/internal/agent"
 	"reasonix/internal/billing"
 	"reasonix/internal/boot"
@@ -1097,49 +1100,49 @@ func (t *WorkspaceTab) recordUsage(e event.Event) {
 			CacheWriteBilledTokens: u.CacheWriteBilledTokens,
 			Estimated:              u.Estimated,
 		}
-			t.usageTelemetry.CostLedger.Add(*q, tokens, time.Now().UTC())
-			persistedDisplay := billing.NormalizeCurrency(t.usageTelemetry.SessionCurrency)
-			if persistedDisplay == "" && q.Selected != nil {
-				persistedDisplay = billing.NormalizeCurrency(q.Selected.Currency)
-			}
-			if persistedDisplay == "" {
-				persistedDisplay = billing.NormalizeCurrency(q.Original.Currency)
-			}
-			display := billing.NormalizeCurrency(t.runtimeCostDisplayCurrency)
-			if display == "" {
-				display = persistedDisplay
-			}
-			total := t.usageTelemetry.CostLedger.Total(display)
-			if t.runtimeCostDisplayCurrency != "" {
-				t.runtimeCostQuote = &total
-			} else {
-				t.usageTelemetry.SessionCostQuote = &total
-				t.usageTelemetry.SessionCostComplete = total.Complete
-			}
-			if total.Selected != nil {
-				if t.runtimeCostDisplayCurrency == "" {
-					t.usageTelemetry.SessionCost = total.Selected.Float64()
-					t.usageTelemetry.SessionCurrency = total.LegacyCurrencyCode()
-					t.usageTelemetry.SessionCostUsd = t.usageTelemetry.SessionCost
-				}
-			} else {
-				// tl1379: zero-priced (partial_priced) totals arrive here with
-				// Selected set, so this branch now only fires for true anomalies
-				// (unrecoverable records). Keep the last-known amounts — wiping
-				// them would erase accrued history — and mark the quote incomplete
-				// so surfaces render「不可估算」instead of a stale number.
-				if t.runtimeCostDisplayCurrency == "" {
-					t.usageTelemetry.SessionCostComplete = false
-				}
-			}
-			t.usageTelemetry.Sources[source] = src
-			// tl1922 (Cost-B): derive per-source cost stats from CostLedger via
-			// EntriesBySource() instead of raw float64 addition + currency symbol.
-			rebindSourcesFromLedger(&t.usageTelemetry, persistedDisplay)
-		} else {
-			t.usageTelemetry.Sources[source] = src
+		t.usageTelemetry.CostLedger.Add(*q, tokens, time.Now().UTC())
+		persistedDisplay := billing.NormalizeCurrency(t.usageTelemetry.SessionCurrency)
+		if persistedDisplay == "" && q.Selected != nil {
+			persistedDisplay = billing.NormalizeCurrency(q.Selected.Currency)
 		}
-		t.telemMu.Unlock()
+		if persistedDisplay == "" {
+			persistedDisplay = billing.NormalizeCurrency(q.Original.Currency)
+		}
+		display := billing.NormalizeCurrency(t.runtimeCostDisplayCurrency)
+		if display == "" {
+			display = persistedDisplay
+		}
+		total := t.usageTelemetry.CostLedger.Total(display)
+		if t.runtimeCostDisplayCurrency != "" {
+			t.runtimeCostQuote = &total
+		} else {
+			t.usageTelemetry.SessionCostQuote = &total
+			t.usageTelemetry.SessionCostComplete = total.Complete
+		}
+		if total.Selected != nil {
+			if t.runtimeCostDisplayCurrency == "" {
+				t.usageTelemetry.SessionCost = total.Selected.Float64()
+				t.usageTelemetry.SessionCurrency = total.LegacyCurrencyCode()
+				t.usageTelemetry.SessionCostUsd = t.usageTelemetry.SessionCost
+			}
+		} else {
+			// tl1379: zero-priced (partial_priced) totals arrive here with
+			// Selected set, so this branch now only fires for true anomalies
+			// (unrecoverable records). Keep the last-known amounts — wiping
+			// them would erase accrued history — and mark the quote incomplete
+			// so surfaces render「不可估算」instead of a stale number.
+			if t.runtimeCostDisplayCurrency == "" {
+				t.usageTelemetry.SessionCostComplete = false
+			}
+		}
+		t.usageTelemetry.Sources[source] = src
+		// tl1922 (Cost-B): derive per-source cost stats from CostLedger via
+		// EntriesBySource() instead of raw float64 addition + currency symbol.
+		rebindSourcesFromLedger(&t.usageTelemetry, persistedDisplay)
+	} else {
+		t.usageTelemetry.Sources[source] = src
+	}
+	t.telemMu.Unlock()
 }
 
 func (a *App) repriceTabUsageForCurrentCurrency(tab *WorkspaceTab) {
@@ -2742,8 +2745,8 @@ func (a *App) openGlobalTabInactive(topicID string) (TabMeta, error) {
 // 失败/慢打开日志（desktop/open_session_trace.go），分相耗时区分
 // 锁等待（tabLock）/文件 IO（sessionCreate、profile）/路径解析（resolve）。
 func (a *App) openTopicTabWithActivation(scope, workspaceRoot, topicID, sessionPath string, activate bool) (meta TabMeta, err error) {
-	tr := beginOpenSessionTrace(scope, workspaceRoot, topicID, sessionPath)
-	defer func() { tr.finish(err) }()
+	tr := open.BeginOpenSessionTrace(scope, workspaceRoot, topicID, sessionPath)
+	defer func() { tr.Finish(err) }()
 	// 任务 451 方案 B：开话题是预取候选变化的事件（被开的会话离开候选、
 	// 其余冷 tab 仍待预取），kick 一轮防抖预取；失败路径 kick 是空转无害。
 	defer a.kickHistoryIdlePrefetch()
@@ -2780,13 +2783,13 @@ func (a *App) openTopicTabWithActivation(scope, workspaceRoot, topicID, sessionP
 	if strings.TrimSpace(sessionPath) == "" && topicArchivedInTrashDirs(a.knownSessionDirs(), topicID) {
 		return TabMeta{}, errTopicOpenArchived
 	}
-	tr.mark("resolve")
+	tr.Mark("resolve")
 	releaseAdmission, err := a.beginProjectRuntimeAdmission(scope, actualRoot)
 	if err != nil {
 		return TabMeta{}, err
 	}
 	defer releaseAdmission()
-	tr.mark("admission")
+	tr.Mark("admission")
 	if strings.TrimSpace(scope) == "project" {
 		saveWorkspace(actualRoot)
 		a.registerProjectRoot(actualRoot)
@@ -2794,7 +2797,7 @@ func (a *App) openTopicTabWithActivation(scope, workspaceRoot, topicID, sessionP
 	targetKey := sessionRuntimeKey(sessionPath)
 
 	a.mu.Lock()
-	tr.mark("tabLock")
+	tr.Mark("tabLock")
 	if targetKey != "" {
 		for _, tab := range a.tabs {
 			if tab == nil {
@@ -2889,10 +2892,10 @@ func (a *App) openTopicTabWithActivation(scope, workspaceRoot, topicID, sessionP
 			a.mu.Unlock()
 			return TabMeta{}, err
 		}
-		tr.mark("sessionCreate")
+		tr.Mark("sessionCreate")
 	}
 	profile := loadTabSessionProfile(sessionPath)
-	tr.mark("profile")
+	tr.Mark("profile")
 	tab := &WorkspaceTab{
 		ID:               tabID,
 		Scope:            scope,
@@ -4640,7 +4643,7 @@ func (a *App) startTabControllerBuildThrottled(tab *WorkspaceTab, sem chan struc
 		// 造成，这里现形。纯计时，等待语义不变。
 		slotQueuedAt := time.Now()
 		slot.acquire()
-		bootTimelineNoteSlotWait(tab.ID, time.Since(slotQueuedAt))
+		boottime.BootTimelineNoteSlotWait(tab.ID, time.Since(slotQueuedAt))
 		defer slot.release()
 		a.buildTabControllerWithContext(tab, loadedTabSession{}, buildCtx, generation, cancel)
 	}()
@@ -4746,7 +4749,7 @@ func (a *App) buildTabControllerWithContextCore(tab *WorkspaceTab, loadedSession
 	// 任务 824 ②: 每路构建（P3/P4）的 leg 取证——desktop 侧 total + boot 内部
 	// stage（mcp/prompt/agent:tools）。outcome 缺省 error，成功/被放弃路径各自
 	// 改写；bootStageSummary 由 boot.Options.OnStageTiming 回填。收集窗关闭后
-	// bootTimelineNoteLeg 自动静默，启动后的 rebuild 零日志噪音。
+	// boottime.BootTimelineNoteLeg 自动静默，启动后的 rebuild 零日志噪音。
 	legStart := time.Now()
 	legOutcome := "error"
 	bootStageSummary := ""
@@ -4759,7 +4762,7 @@ func (a *App) buildTabControllerWithContextCore(tab *WorkspaceTab, loadedSession
 	buildTrace := beginTabBuildTrace(legTabID, "open_build", legInitialPath)
 	defer func() {
 		buildTrace.finish(legOutcome)
-		bootTimelineNoteLeg(legTabID, legOutcome, time.Since(legStart), bootStageSummary)
+		boottime.BootTimelineNoteLeg(legTabID, legOutcome, time.Since(legStart), bootStageSummary)
 	}()
 	keepBuildContext := false
 	defer func() {
@@ -6389,13 +6392,13 @@ func topicTitleUserTurnsFromSession(path string) []string {
 	// Event-log aware: decoding the .jsonl checkpoint directly would stop
 	// seeing user turns after the first save, silently disabling the ≥3-turn
 	// title upgrade.
-	tr := beginSilentLoader("topic_title_from_session", path)
+	tr := silenttrace.BeginSilentLoader("topic_title_from_session", path)
 	msgs, err := agent.LoadSessionUserMessages(path)
 	if err != nil {
-		tr.finish(err, -1)
+		tr.Finish(err, -1)
 		return nil
 	}
-	tr.finish(nil, len(msgs))
+	tr.Finish(nil, len(msgs))
 	var users []string
 	for _, msg := range msgs {
 		// Host-injected synthetic turns (readiness nudges, recovery retries) and

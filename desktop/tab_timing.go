@@ -2,6 +2,7 @@ package main
 
 import (
 	"log/slog"
+	"reasonix/desktop/internal/desktop/boot"
 	"strings"
 )
 
@@ -43,7 +44,7 @@ func (a *App) ReportFrontendLog(feature string, level string, message string, de
 	// 进 Go 侧收集器，汇入 boot:summary。解析失败静默丢弃——诊断通道绝不
 	// 能反过来让调用方失败。随后照常打日志。
 	if feature == "boot-timeline" {
-		bootTimelineNoteFrontendEvent(detail)
+		boot.BootTimelineNoteFrontendEvent(detail)
 	}
 	// tl1979: 前端三 stage（subscription-deliver / reducer-commit /
 	// render-flush）的 turn 级计数回传行——并入 telemetry 累计面（boot-timeline

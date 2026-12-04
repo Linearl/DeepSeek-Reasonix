@@ -10,6 +10,7 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	"reasonix/desktop/internal/desktop/updater"
 	"runtime"
 	"strings"
 	"time"
@@ -215,7 +216,7 @@ func (a *App) ForkApplyUpdate(expectedVersion, requestID string) error {
 	// The same pending-transaction healing pass the official path runs before
 	// paying download costs: a stuck previous update must not strand the user
 	// mid-download.
-	if err := a.reconcilePendingUpdateForRequest(requestID, &cachedUpdate{
+	if err := a.reconcilePendingUpdateForRequest(requestID, &updater.CachedUpdate{
 		Channel: channel,
 		Version: target.String(),
 	}); err != nil {
@@ -226,8 +227,8 @@ func (a *App) ForkApplyUpdate(expectedVersion, requestID string) error {
 	// unit in a versioned layout. Outside that, route to the manual download
 	// page — an explicit refusal with a working alternative, never noise.
 	if !forkApplyGate() {
-		profile := installProfile{
-			Mode:          installModeManual,
+		profile := updater.InstallProfile{
+			Mode:          updater.InstallModeManual,
 			CanSelfUpdate: false,
 			ManualReason: fmt.Sprintf(
 				"one-click fork updates currently support Windows versioned installs; download from %s",

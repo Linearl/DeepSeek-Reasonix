@@ -5,6 +5,7 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"reasonix/desktop/internal/desktop/procliveness"
 	"runtime/debug"
 	"strconv"
 	"strings"
@@ -27,7 +28,7 @@ const (
 	fatalCrashLogHeaderPrefix = "reasonix fatal-crash sink"
 )
 
-var fatalCrashProcessAlive = desktopProcessAlive
+var fatalCrashProcessAlive = procliveness.DesktopProcessAlive
 
 func fatalCrashDir() string {
 	return filepath.Join(config.MemoryUserDir(), fatalCrashDirName)

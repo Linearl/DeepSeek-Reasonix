@@ -14,6 +14,7 @@ import (
 	"fmt"
 	"log/slog"
 	"os"
+	"reasonix/desktop/internal/desktop/procliveness"
 	"strings"
 	"time"
 
@@ -22,8 +23,8 @@ import (
 
 // desktopLeaseAlive is the holder-liveness seam for the desktop lease
 // surfaces (mirrors leaseReconcileProcessAlive): production uses
-// desktopProcessAlive; tests inject deterministic verdicts.
-var desktopLeaseAlive = desktopProcessAlive
+// procliveness.DesktopProcessAlive; tests inject deterministic verdicts.
+var desktopLeaseAlive = procliveness.DesktopProcessAlive
 
 // sessionLeaseHolderClass classifies the recorded holder of a lease refusal.
 // tl1429 枚举化:分类全集收敛为常量,新增分类必须落在这里,拒绝日志/文案/
@@ -53,7 +54,7 @@ const (
 	holderClassUnknown  = "unknown"
 )
 
-// desktopProcessAlive (not agent.ProcessAlive) is passed by callers that want
+// procliveness.DesktopProcessAlive (not agent.ProcessAlive) is passed by callers that want
 // the desktop test seams; both implement the same husk-aware verdict.
 func sessionLeaseHolderClass(info *agent.SessionLeaseInfo, alive func(int) bool) string {
 	if info == nil || info.PID <= 0 {

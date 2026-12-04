@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"log/slog"
 	"os"
+	"reasonix/desktop/internal/desktop/silenttrace"
 	"strings"
 
 	"reasonix/internal/agent"
@@ -94,12 +95,12 @@ func resumeWithFreshSystemPrompt(ctrl interface {
 		logSystemPromptSwap(persisted, fresh, path)
 		next := withFreshSystemPrompt(messages, fresh)
 		if path != "" {
-			tr := beginSilentLoader("session_prompt_resume", path)
+			tr := silenttrace.BeginSilentLoader("session_prompt_resume", path)
 			loaded, err := agent.LoadSession(path)
 			if err != nil || loaded == nil {
-				tr.finish(err, -1)
+				tr.Finish(err, -1)
 			} else {
-				tr.finish(nil, loaded.Len())
+				tr.Finish(nil, loaded.Len())
 				if resumed, ok := loaded.CloneWithMessagesIfCompatible(next); ok {
 					noteLegacyPinnedSystemMigration(resumed, persisted, fresh)
 					ctrl.Resume(resumed, path)

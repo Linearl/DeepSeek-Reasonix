@@ -6,6 +6,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"reasonix/desktop/internal/desktop/relaunch"
 	"strconv"
 	"strings"
 	"time"
@@ -452,14 +453,14 @@ func startDetachedLauncher(launcherPath string, exitingPID int) error {
 	cmd := exec.Command(launcherPath, args...)
 	cmd.Dir = filepath.Dir(launcherPath)
 	cmd.Stdin, cmd.Stdout, cmd.Stderr = nil, nil, nil
-	configureDetachedRelaunch(cmd, relaunchCreationFlags)
+	relaunch.ConfigureDetachedRelaunch(cmd, relaunch.RelaunchCreationFlags)
 	if err := cmd.Start(); err != nil {
 		// Jobs that forbid breakaway fail the whole Start; retry attached to
 		// the current job rather than losing the relaunch entirely.
 		cmd = exec.Command(launcherPath, args...)
 		cmd.Dir = filepath.Dir(launcherPath)
 		cmd.Stdin, cmd.Stdout, cmd.Stderr = nil, nil, nil
-		configureDetachedRelaunch(cmd, detachedRelaunchFallbackFlags)
+		relaunch.ConfigureDetachedRelaunch(cmd, relaunch.DetachedRelaunchFallbackFlags)
 		if retryErr := cmd.Start(); retryErr != nil {
 			return err
 		}

@@ -15,6 +15,7 @@ import (
 	"sync"
 	"time"
 
+	"reasonix/desktop/internal/desktop/devinfo"
 	"reasonix/internal/config"
 	"reasonix/internal/event"
 	"reasonix/internal/recovery"
@@ -656,7 +657,7 @@ func (a *App) flushMetrics() {
 	}
 	metricsPendingMu.Unlock()
 	flat := flatten(readCounters(temp))
-	device := collectDeviceInfo()
+	device := devinfo.CollectDeviceInfo()
 	runtimeContext := webRuntimeContextForTelemetry(500 * time.Millisecond)
 	payload := metricsPayload{
 		Version: version, OS: runtime.GOOS, Arch: runtime.GOARCH, Channel: channel,

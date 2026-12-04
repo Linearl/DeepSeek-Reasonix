@@ -9,6 +9,9 @@ import (
 	"log/slog"
 	"os"
 	"path/filepath"
+	"reasonix/desktop/internal/desktop/relaunch"
+	"reasonix/desktop/internal/desktop/webview"
+	"reasonix/desktop/internal/desktop/window"
 	"slices"
 	"strings"
 	"sync"
@@ -376,14 +379,14 @@ func (c *webView2RecoveryCoordinator) requestRestart(reason string) {
 		}
 
 		if c.app != nil {
-			c.app.saveWindowStateSync()
+			window.SaveWindowStateSync()
 			c.app.snapshotAllTabs()
 			c.app.lifecycle.tracker.markAsync(webview2RestartingPhase)
 		}
 		if err := c.journal.append("auto_restart", reason); err != nil {
 			slog.Warn("desktop: append WebView2 restart journal", "err", err)
 		}
-		if err := relaunchThroughLauncher(); err != nil {
+		if err := relaunch.RelaunchThroughLauncher(); err != nil {
 			_ = c.journal.append("restart_launch_failed", fmt.Sprintf("%s: %v", reason, err))
 			slog.Error("desktop: relaunch after WebView2 failure", "err", err)
 			return
@@ -413,7 +416,7 @@ func (c *webView2RecoveryCoordinator) startGuidance(ctx context.Context) {
 		if c.app != nil {
 			c.app.showMainWindowFrom("webview2_recovery_guidance")
 		}
-		showWindowsWebView2RecoveryGuidance(ctx)
+		webview.ShowWindowsWebView2RecoveryGuidance(ctx)
 		_ = c.journal.append("guidance_shown", "crash_loop_guard")
 	}()
 }

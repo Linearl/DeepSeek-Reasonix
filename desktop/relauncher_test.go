@@ -3,6 +3,7 @@ package main
 import (
 	"os"
 	"path/filepath"
+	"reasonix/desktop/internal/desktop/relaunch"
 	"testing"
 
 	"reasonix/internal/installlayout"
@@ -46,13 +47,13 @@ func TestRelaunchTargetUsesLauncherInsteadOfRetainedDesktop(t *testing.T) {
 	root := t.TempDir()
 	oldDesktop := seedDesktopVersionedLayout(t, root, "v1.24.0", "old")
 	_ = seedDesktopVersionedLayout(t, root, "v1.24.1", "new")
-	got, err := relaunchTarget(oldDesktop)
+	got, err := relaunch.RelaunchTarget(oldDesktop)
 	if err != nil {
 		t.Fatal(err)
 	}
 	want := filepath.Join(root, installlayout.LauncherBinaryName())
 	if got != want {
-		t.Fatalf("relaunchTarget = %s, want %s", got, want)
+		t.Fatalf("relaunch.RelaunchTarget = %s, want %s", got, want)
 	}
 }
 
@@ -73,12 +74,12 @@ func TestRelaunchTargetAllowsCurrentDesktopFallback(t *testing.T) {
 			} else if err := os.WriteFile(exe, []byte("desktop"), 0o755); err != nil {
 				t.Fatal(err)
 			}
-			got, err := relaunchTarget(exe)
+			got, err := relaunch.RelaunchTarget(exe)
 			if err != nil {
 				t.Fatal(err)
 			}
 			if got != exe {
-				t.Fatalf("relaunchTarget = %s, want current desktop %s", got, exe)
+				t.Fatalf("relaunch.RelaunchTarget = %s, want current desktop %s", got, exe)
 			}
 		})
 	}
@@ -88,14 +89,14 @@ func TestSupersededDesktopNeedsRelaunch(t *testing.T) {
 	root := t.TempDir()
 	oldDesktop := seedDesktopVersionedLayout(t, root, "v1.24.0", "old")
 	newDesktop := seedDesktopVersionedLayout(t, root, "v1.24.1", "new")
-	if supersededDesktopNeedsRelaunch(newDesktop) {
+	if relaunch.SupersededDesktopNeedsRelaunch(newDesktop) {
 		t.Fatal("active desktop should not relaunch")
 	}
-	if !supersededDesktopNeedsRelaunch(oldDesktop) {
+	if !relaunch.SupersededDesktopNeedsRelaunch(oldDesktop) {
 		t.Fatal("retained previous desktop must relaunch through the launcher")
 	}
 	t.Setenv("REASONIX_DEV", "1")
-	if supersededDesktopNeedsRelaunch(oldDesktop) {
+	if relaunch.SupersededDesktopNeedsRelaunch(oldDesktop) {
 		t.Fatal("REASONIX_DEV must skip superseded relaunch")
 	}
 }

@@ -4,6 +4,7 @@ package main
 
 import (
 	"log/slog"
+	"reasonix/desktop/internal/desktop/webview"
 	"sync"
 	"sync/atomic"
 
@@ -43,7 +44,7 @@ func installWebView2ProcessObserver(app *App) {
 		if !app.diagnosticsTelemetry {
 			return
 		}
-		report, outcome := webView2NativeFailureReport(event, webView2RuntimeVersion(), windowsWebview2GPUDisabled())
+		report, outcome := webView2NativeFailureReport(event, webview.WebView2RuntimeVersion(), windowsWebview2GPUDisabled())
 		_ = writePendingReport(report, true)
 		if report.WebRuntime != nil {
 			app.recordDiagnosticMetric("desktop_web_runtime_failure", "webview2."+report.WebRuntime.Kind+"."+report.WebRuntime.Reason)
@@ -109,6 +110,6 @@ func refreshWebRuntimeContext() {
 		gpuMode = "disabled"
 	}
 	publishWebRuntimeContext(webRuntimeContext{
-		Engine: "webview2", RuntimeVersion: webView2RuntimeVersion(), GPUMode: gpuMode,
+		Engine: "webview2", RuntimeVersion: webview.WebView2RuntimeVersion(), GPUMode: gpuMode,
 	})
 }

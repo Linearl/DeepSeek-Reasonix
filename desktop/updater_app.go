@@ -6,6 +6,8 @@ import (
 	"fmt"
 	"log/slog"
 	"os"
+	"reasonix/desktop/internal/desktop/relaunch"
+	"reasonix/desktop/internal/desktop/updater"
 	"regexp"
 	"runtime"
 	"strings"
@@ -99,13 +101,13 @@ func (a *App) Version() string { return version }
 // caller; the boolean return exists for the Wails binding shape.
 func (a *App) CheckUpdate(selectedChannel string) (*UpdateInfo, error) {
 	selectedChannel = targetUpdateChannel(selectedChannel)
-	profile := detectInstallProfile()
+	profile := updater.DetectInstallProfile()
 	info := &UpdateInfo{
 		Current:           version,
 		Channel:           selectedChannel,
-		CanSelfUpdate:     profile.CanSelfUpdate && canSelfUpdate(),
-		ManualOnly:        !(profile.CanSelfUpdate && canSelfUpdate()),
-		ManualReason:      firstNonEmptyStr(profile.ManualReason, manualUpdateReason()),
+		CanSelfUpdate:     profile.CanSelfUpdate && updater.CanSelfUpdate(),
+		ManualOnly:        !(profile.CanSelfUpdate && updater.CanSelfUpdate()),
+		ManualReason:      firstNonEmptyStr(profile.ManualReason, updater.ManualUpdateReason()),
 		InstallMode:       profile.Mode,
 		RequiresElevation: profile.RequiresElev,
 		DownloadURL:       forkupdate.ReleasesPage,
@@ -170,8 +172,8 @@ func (a *App) downloadUpdateRequest(selectedChannel, expectedVersion, requestID 
 	if err != nil {
 		return nil, err
 	}
-	profile := detectInstallProfile()
-	if !profile.CanSelfUpdate || !canSelfUpdate() {
+	profile := updater.DetectInstallProfile()
+	if !profile.CanSelfUpdate || !updater.CanSelfUpdate() {
 		return nil, a.requireManualUpdate(requestID, selectedChannel, expectedVersion, profile)
 	}
 	c, err := httpClient()
@@ -188,11 +190,11 @@ func (a *App) downloadUpdateRequest(selectedChannel, expectedVersion, requestID 
 	if err := ensureExpectedUpdateVersion(selectedChannel, expectedVersion, m.Version); err != nil {
 		return nil, a.failUpdate(requestID, selectedChannel, expectedVersion, err)
 	}
-	profile = profileForManifest(profile, m)
+	profile = updater.ProfileForManifest(profile, m)
 	if !profile.CanSelfUpdate {
 		return nil, a.requireManualUpdate(requestID, selectedChannel, expectedVersion, profile)
 	}
-	asset, kind, ok := selectUpdateAsset(m, profile)
+	asset, kind, ok := updater.SelectUpdateAsset(m, profile)
 	if !ok {
 		return nil, a.failUpdate(requestID, selectedChannel, expectedVersion, fmt.Errorf("no update artifact for %s", update.CurrentPlatform()))
 	}
@@ -223,8 +225,8 @@ func (a *App) installUpdateRequest(selectedChannel, expectedVersion, requestID s
 	if err != nil {
 		return err
 	}
-	profile := detectInstallProfile()
-	if !profile.CanSelfUpdate || !canSelfUpdate() {
+	profile := updater.DetectInstallProfile()
+	if !profile.CanSelfUpdate || !updater.CanSelfUpdate() {
 		return a.requireManualUpdate(requestID, selectedChannel, expectedVersion, profile)
 	}
 	meta, data, err := readVerifiedCachedUpdateForChannel(selectedChannel)
@@ -245,34 +247,34 @@ func (a *App) installUpdateRequest(selectedChannel, expectedVersion, requestID s
 		defer cancel()
 		v4, _ := httpClientIPv4()
 		if m, err := fetchManifest(ctx, c, v4, selectedChannel); err == nil {
-			profile = profileForManifest(detectInstallProfile(), m)
+			profile = updater.ProfileForManifest(updater.DetectInstallProfile(), m)
 		} else {
-			profile = detectInstallProfile()
+			profile = updater.DetectInstallProfile()
 		}
 	} else {
-		profile = detectInstallProfile()
+		profile = updater.DetectInstallProfile()
 	}
 	if !profile.CanSelfUpdate {
 		return a.requireManualUpdate(requestID, selectedChannel, expectedVersion, profile)
 	}
-	if err := ensureDebCacheMatchesProfile(meta, profile); err != nil {
+	if err := updater.EnsureDebCacheMatchesProfile(meta, profile); err != nil {
 		return a.failUpdate(requestID, selectedChannel, expectedVersion, err)
 	}
 	// Portable cache vs deb profile (and the reverse) are also rejected when
 	// artifact kinds disagree with the active mode.
 	wantKind := profile.ArtifactKind
 	if wantKind == "" {
-		wantKind = artifactKindTarball
+		wantKind = updater.ArtifactKindTarball
 	}
-	if artifactKindFromMeta(meta.ArtifactKind) != artifactKindFromMeta(wantKind) {
-		return a.failUpdate(requestID, selectedChannel, expectedVersion, errUpdateCacheMismatch)
+	if updater.ArtifactKindFromMeta(meta.ArtifactKind) != updater.ArtifactKindFromMeta(wantKind) {
+		return a.failUpdate(requestID, selectedChannel, expectedVersion, updater.ErrUpdateCacheMismatch)
 	}
 	if err := a.reconcilePendingUpdateForRequest(requestID, meta); err != nil {
 		return err
 	}
 
 	switch profile.Mode {
-	case installModeDeb:
+	case updater.InstallModeDeb:
 		return a.installDebUpdate(requestID, meta)
 	default:
 		return a.installPortableUpdate(requestID, meta, data)
@@ -283,7 +285,7 @@ func (a *App) installUpdateRequest(selectedChannel, expectedVersion, requestID s
 // install-mode dispatch. The early pass avoids paying download and verification
 // costs for a blocked update; the second pass prevents a profile change or a
 // concurrent process from bypassing an unfinished release-unit transaction.
-func (a *App) reconcilePendingUpdateForRequest(requestID string, meta *cachedUpdate) error {
+func (a *App) reconcilePendingUpdateForRequest(requestID string, meta *updater.CachedUpdate) error {
 	if pendingUpdateExistsForInstall() {
 		a.emitProgress(requestID, meta.Channel, meta.Version, "recovering", meta.Size, meta.Size, "")
 		// A user-initiated update proves the desktop reached a usable UI. Retire
@@ -359,17 +361,17 @@ func (a *App) AbandonPendingUpdate() error {
 	return nil
 }
 
-func (a *App) installDebUpdate(requestID string, meta *cachedUpdate) error {
+func (a *App) installDebUpdate(requestID string, meta *updater.CachedUpdate) error {
 	// authorizing = Polkit password dialog. The helper streams
 	// REASONIX_UPDATE_PHASE=installing on stderr after validation and before
 	// apt-get, so the UI can leave authorizing while the package manager runs.
 	a.emitProgress(requestID, meta.Channel, meta.Version, "authorizing", meta.Size, meta.Size, "")
-	err := applyDebLinux(meta.Path, meta.SignaturePath, func(phase string) {
+	err := updater.ApplyDebLinux(meta.Path, meta.SignaturePath, func(phase string) {
 		if phase == "installing" {
 			a.emitProgress(requestID, meta.Channel, meta.Version, "installing", meta.Size, meta.Size, "")
 		}
 	})
-	if isAuthCancelled(err) {
+	if updater.IsAuthCancelled(err) {
 		// User dismissed the Polkit dialog: keep the verified cache and return to
 		// the downloaded state so they can retry. Do not count as an update error.
 		a.recordUpdateEvent("authorization_cancelled")
@@ -377,9 +379,9 @@ func (a *App) installDebUpdate(requestID string, meta *cachedUpdate) error {
 		return nil
 	}
 	if err != nil {
-		if errors.Is(err, errUpdateAuthFailed) {
+		if errors.Is(err, updater.ErrUpdateAuthFailed) {
 			// Surface a manual-install hint without writing /usr/bin ourselves.
-			return a.failUpdate(requestID, meta.Channel, meta.Version, fmt.Errorf("%w. %s", err, manualDebInstallHint()))
+			return a.failUpdate(requestID, meta.Channel, meta.Version, fmt.Errorf("%w. %s", err, updater.ManualDebInstallHint()))
 		}
 		return a.failUpdate(requestID, meta.Channel, meta.Version, err)
 	}
@@ -393,12 +395,12 @@ func (a *App) installDebUpdate(requestID string, meta *cachedUpdate) error {
 	// exemption (running ≠ active is the design past the swap).
 	a.updateRestartExit.Store(true)
 	a.shutdown(a.ctx)
-	_ = relaunchThroughLauncher()
+	_ = relaunch.RelaunchThroughLauncher()
 	os.Exit(0)
 	return nil
 }
 
-func (a *App) installPortableUpdate(requestID string, meta *cachedUpdate, data []byte) error {
+func (a *App) installPortableUpdate(requestID string, meta *updater.CachedUpdate, data []byte) error {
 	a.emitProgress(requestID, meta.Channel, meta.Version, "installing", meta.Size, meta.Size, "")
 	var preparedUpdate *repair.UpdateTransaction
 	versionedPortable := (runtime.GOOS == "windows" || runtime.GOOS == "linux") && installlayout.HasCurrent(currentInstallDir())
@@ -418,7 +420,7 @@ func (a *App) installPortableUpdate(requestID string, meta *cachedUpdate, data [
 	case "windows":
 		err = applyWindowsFile(meta.Path, meta.SHA256, meta.Version, preparedUpdate)
 	case "darwin":
-		err = applyMac(meta.Path, meta.Version)
+		err = updater.ApplyMac(meta.Path, meta.Version)
 	case "linux":
 		if versionedPortable {
 			err = applyLinuxVersioned(data, meta.Version)
@@ -474,7 +476,7 @@ func (a *App) installPortableUpdate(requestID string, meta *cachedUpdate, data [
 	// macOS the installer/helper we launched takes over once we exit.
 	a.shutdown(a.ctx)
 	if runtime.GOOS == "linux" {
-		_ = relaunchThroughLauncher()
+		_ = relaunch.RelaunchThroughLauncher()
 	}
 	os.Exit(0)
 	return nil
@@ -497,7 +499,7 @@ func (a *App) ApplyUpdateRequest(selectedChannel, expectedVersion, requestID str
 	// sequence, so another request cannot slip into the former phase gap.
 	defer finish()
 
-	if err := a.reconcilePendingUpdateForRequest(requestID, &cachedUpdate{
+	if err := a.reconcilePendingUpdateForRequest(requestID, &updater.CachedUpdate{
 		Channel: selectedChannel,
 		Version: expectedVersion,
 	}); err != nil {
@@ -582,14 +584,14 @@ func (a *App) failUpdate(requestID, selectedChannel, expectedVersion string, err
 // the download page. Install mode and manifest availability are re-checked at
 // each updater boundary, so either can legitimately change after the frontend
 // started downloading or authorizing.
-func (a *App) requireManualUpdate(requestID, selectedChannel, expectedVersion string, profile installProfile) error {
+func (a *App) requireManualUpdate(requestID, selectedChannel, expectedVersion string, profile updater.InstallProfile) error {
 	err := a.failUpdate(requestID, selectedChannel, expectedVersion, manualUpdateRequiredError(profile))
 	a.openDownloadPage(selectedChannel)
 	return err
 }
 
-func manualUpdateRequiredError(profile installProfile) error {
-	reason := firstNonEmptyStr(profile.ManualReason, manualUpdateReason(), "automatic update is unavailable for this install")
+func manualUpdateRequiredError(profile updater.InstallProfile) error {
+	reason := firstNonEmptyStr(profile.ManualReason, updater.ManualUpdateReason(), "automatic update is unavailable for this install")
 	return fmt.Errorf("%w: %s", errUpdateManualRequired, reason)
 }
 
@@ -597,7 +599,7 @@ func (a *App) recordUpdateError(err error) {
 	if err == nil || version == "dev" {
 		return
 	}
-	if isAuthCancelled(err) {
+	if updater.IsAuthCancelled(err) {
 		// Cancellation is an expected user action, not a failure rate signal.
 		return
 	}

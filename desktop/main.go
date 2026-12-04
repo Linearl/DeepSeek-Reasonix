@@ -12,6 +12,13 @@ import (
 	"log/slog"
 	"os"
 	"path/filepath"
+	"reasonix/desktop/internal/desktop/applog"
+	"reasonix/desktop/internal/desktop/boot"
+	"reasonix/desktop/internal/desktop/devtools"
+	"reasonix/desktop/internal/desktop/instances"
+	"reasonix/desktop/internal/desktop/updater"
+	"reasonix/desktop/internal/desktop/webview"
+	"reasonix/desktop/internal/desktop/window"
 	goruntime "runtime"
 	"strconv"
 	"strings"
@@ -42,7 +49,7 @@ var assets embed.FS
 
 // version is injected at build time via `wails build -ldflags "-X main.version=..."`,
 // mirroring cmd/reasonix/main.go. The auto-updater reads it (App.Version) to compare
-// against the published manifest; an un-injected dev build stays "dev" and never
+// against the published theme.Manifest; an un-injected dev build stays "dev" and never
 // prompts to update.
 var version = "dev"
 
@@ -119,7 +126,7 @@ func preparePrimaryDesktopRuntime(app *App) {
 	// default this is a no-op that only clears any stale endpoint file. The
 	// resolved port lands in the endpoint file so the five-step CDP
 	// verification flow can connect without guessing.
-	prepareCDPDebugEndpoint()
+	devtools.PrepareCDPDebugEndpoint()
 }
 
 // sandboxWebviewUserDataPath returns the WebView2 user-data folder for
@@ -138,7 +145,7 @@ func main() {
 	// tl 1163: the main-chain milestone origin — everything before this line
 	// (Go runtime init, package inits) is what main_enter hides from the
 	// boot:summary marks list. Pure计时，零行为。
-	bootTimelineNoteMark("main_enter")
+	boot.BootTimelineNoteMark("main_enter")
 	// 任务 846：home 指针文件应用 + 迁移期双开拒绝。必须发生在日志装配之前
 	// （logs\desktop 也随 home 走），且在任何路径相关子系统解析 home 之前。
 	// 缺省零行为：没有 home-pointer.json 时 ApplyHomePointerEnv 不动任何东西，
@@ -162,7 +169,7 @@ func main() {
 	// Rolling file logging first: every later goroutine, http.Server, and
 	// slog line lands in logs\desktop\desktop.log instead of a console the
 	// GUI subsystem does not have (fd=2 writes are lost on Windows GUI).
-	installDesktopLogging()
+	applog.InstallDesktopLogging()
 	// tl1977 steer③: pin this boot's provenance into the log before anything
 	// else happens — launch mode (update-restart marker present) plus the
 	// previous abnormal exit's PID/code/class read-only from the launcher's
@@ -171,7 +178,7 @@ func main() {
 	prepareLinuxRendererCompatibilityEnvironment()
 	// Detached macOS self-update child: wait for the old PID, hold the shared
 	// repair mutation lock, then swap the .app bundle. Must run before Wails.
-	if handled, exitCode := maybeRunMacUpdateHandoff(os.Args[1:]); handled {
+	if handled, exitCode := updater.MaybeRunMacUpdateHandoff(os.Args[1:]); handled {
 		os.Exit(exitCode)
 	}
 	capturePreviousFatalCrash()
@@ -199,7 +206,7 @@ func main() {
 
 	app := NewApp()
 	title := "Reasonix"
-	singleInstance := singleInstanceLock(app)
+	singleInstance := instances.SingleInstanceLock(app.secondInstanceLaunch)
 	appMenu := app.createAppMenu()
 	dragAndDrop := &options.DragAndDrop{EnableFileDrop: true}
 	bindings := []any{app}
@@ -230,23 +237,24 @@ func main() {
 		defer app.releaseDesktopDiagnosticsOwnership()
 	}
 
-	width, height := initialDesktopWindowSize(remoteWindow)
-	zoomFactor := initialDesktopZoomFactor()
+	width, height := window.InitialDesktopWindowSize(remoteWindow)
+	zoomFactor := window.InitialDesktopZoomFactor()
+	boot.SetIdentity(version, channel)
 
 	// On Linux, cover JavaScriptCore's lazy signal-handler installation window.
 	// Other platforms provide a no-op implementation.
-	scheduleWebKitSignalHandlerRepair()
+	webview.ScheduleWebKitSignalHandlerRepair()
 
 	// tl 1163: everything after this point (window creation, WebView2
 	// environment, frontend page load) hides inside wails.Run until the
 	// OnStartup callback fires — the pre_wails_done → startup_cb gap IS the
 	// WebView2 cold-start segment the 941ms baseline could not attribute.
-	bootTimelineNoteMark("pre_wails_done")
+	boot.BootTimelineNoteMark("pre_wails_done")
 	err := wails.Run(&options.App{
 		Title:     title,
 		Width:     width,
 		Height:    height,
-		Frameless: desktopWindowFrameless(goruntime.GOOS, remoteWindow),
+		Frameless: window.DesktopWindowFrameless(goruntime.GOOS, remoteWindow),
 		Logger:    newCrashCaptureLogger(app),
 		MinWidth:  760,
 		MinHeight: 480,
@@ -260,7 +268,7 @@ func main() {
 				app.jsProfilingMiddleware(),
 				app.remoteMarkdownImageMiddleware(),
 				app.workspaceMediaMiddleware(),
-				app.themeAssetMiddleware(),
+				app.ThemeAssetMiddleware(),
 			),
 		},
 		OnStartup:          app.startup,
@@ -360,4 +368,10 @@ func parseDesktopLaunchArgs(args []string) desktopLaunchOptions {
 		}
 	}
 	return out
+}
+
+// tl1942 批次A：updater 包的 macOS 自更标志注入（读 ldflags 变量 macSelfUpdate，
+// -X 目标必须留在 main 包）。init 保证先于任何 updater 调用。
+func init() {
+	updater.MacSelfUpdateAllowed = macSelfUpdateAllowed
 }

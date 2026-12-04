@@ -4,6 +4,8 @@ import (
 	"context"
 	"log/slog"
 	"os"
+	"reasonix/desktop/internal/desktop/devtools"
+	"reasonix/desktop/internal/desktop/window"
 	"time"
 
 	"reasonix/internal/config"
@@ -107,7 +109,7 @@ func (a *App) shutdownBody() {
 	// Task 342: the endpoint file must never survive the process — a stale
 	// port would point the CDP verification flow at a dead (or worse, a
 	// different) browser. Best effort, before anything else can fail.
-	removeCDPDebugEndpointFile()
+	devtools.RemoveCDPDebugEndpointFile()
 	if a.perfMonitor != nil {
 		a.perfMonitor.Stop()
 		a.perfMonitor = nil
@@ -181,7 +183,7 @@ func (a *App) shutdownBody() {
 	}
 	// Save window geometry synchronously from Go so it's persisted even if the
 	// frontend's beforeunload promise hasn't resolved yet.
-	a.saveWindowStateSync()
+	window.SaveWindowStateSync()
 	// Serialize shutdown with controller rebuilds and live MCP mutations. This
 	// uses the same lifecycle lock order as lockMCPMutation so launch authorization
 	// or reconnect cannot have its captured Host closed underneath it.

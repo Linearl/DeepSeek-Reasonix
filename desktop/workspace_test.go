@@ -1140,7 +1140,7 @@ func TestOpenProjectTabUpdatesActiveWorkspacePointer(t *testing.T) {
 }
 
 func TestWindowsOpenWorkspacePathAvoidsCmdShell(t *testing.T) {
-	src, err := os.ReadFile("open_workspace_windows.go")
+	src, err := os.ReadFile("internal/desktop/open/open_workspace_windows.go")
 	if err != nil {
 		t.Fatal(err)
 	}

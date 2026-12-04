@@ -57,11 +57,11 @@ const (
 // MiMo key shapes per tl1817: api keys ride the sk- prefix, token-plan keys
 // the tp- prefix — either counts as a MiMo credential.
 const (
-	mimoApiKeyShapePrefix          = "sk-"
-	mimoTokenPlanKeyShapePrefix    = "tp-"
-	mimoTokenPlanHostFragment      = "token-plan"
-	mimoEndpointHostSuffix         = "xiaomimimo.com"
-	mimoAnthropicPathSuffix        = "/anthropic"
+	mimoApiKeyShapePrefix       = "sk-"
+	mimoTokenPlanKeyShapePrefix = "tp-"
+	mimoTokenPlanHostFragment   = "token-plan"
+	mimoEndpointHostSuffix      = "xiaomimimo.com"
+	mimoAnthropicPathSuffix     = "/anthropic"
 	// TTS synthesis of a MAX_SPEAK_CHARS (5000) selection takes tens of
 	// seconds; the reference script uses 120s — same ceiling here.
 	mimoTtsRequestTimeout = 120 * time.Second

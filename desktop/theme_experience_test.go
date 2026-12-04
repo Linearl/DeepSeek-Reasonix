@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"os"
 	"path/filepath"
+	"reasonix/desktop/internal/desktop/theme"
 	"testing"
 
 	"reasonix/internal/config"
@@ -15,16 +16,16 @@ func TestActivateBaseStyleClearsActivePack(t *testing.T) {
 	app := NewApp()
 
 	// Seed a user pack and activate it.
-	m := &ThemePackManifest{
+	m := &theme.ThemePackManifest{
 		SchemaVersion: 1, ID: "user-amber-skin", Name: "User Amber", BaseStyle: "amber",
-		Recipes: defaultThemePackRecipes(),
+		Recipes: theme.DefaultThemePackRecipes(),
 	}
-	staging, err := writeThemeStaging(m, "", nil)
+	staging, err := theme.WriteThemeStaging(m, "", nil)
 	if err != nil {
 		t.Fatal(err)
 	}
 	defer os.RemoveAll(staging)
-	if err := publishThemeDir(m.ID, staging, false); err != nil {
+	if err := theme.PublishThemeDir(m.ID, staging, false); err != nil {
 		t.Fatal(err)
 	}
 	if err := app.ActivateThemePack(m.ID); err != nil {
@@ -58,7 +59,7 @@ func TestMigrateV1BaseActiveIDToBaseStyle(t *testing.T) {
 	home := t.TempDir()
 	t.Setenv("REASONIX_HOME", home)
 	// Write v1 state with base style as activeThemeId.
-	statePath := filepath.Join(config.MemoryUserDir(), themeStateFileName)
+	statePath := filepath.Join(config.MemoryUserDir(), theme.ThemeStateFileName)
 	if err := os.MkdirAll(filepath.Dir(statePath), 0o755); err != nil {
 		t.Fatal(err)
 	}
@@ -78,21 +79,21 @@ func TestMigrateV1BaseActiveIDToBaseStyle(t *testing.T) {
 		t.Fatalf("baseStyle = %q, want amber after migration", exp.BaseStyle)
 	}
 	// File rewritten as v2 without base id.
-	st := loadThemeDesktopState()
-	if st.SchemaVersion != themeStateSchemaVer || st.ActiveThemeID != "" {
+	st := theme.LoadThemeDesktopState()
+	if st.SchemaVersion != theme.ThemeStateSchemaVer || st.ActiveThemeID != "" {
 		t.Fatalf("persisted state = %+v", st)
 	}
 }
 
 func TestOfficialThemeOrderFixed(t *testing.T) {
-	resetOfficialRegistryForTest()
-	themes := officialThemes()
-	if len(themes) != len(officialThemeOrderFixed) {
-		t.Fatalf("count %d want %d", len(themes), len(officialThemeOrderFixed))
+	theme.ResetOfficialRegistryForTest()
+	themes := theme.OfficialThemes()
+	if len(themes) != len(theme.OfficialThemeOrderFixed) {
+		t.Fatalf("count %d want %d", len(themes), len(theme.OfficialThemeOrderFixed))
 	}
 	for i, ot := range themes {
-		if ot.manifest.ID != officialThemeOrderFixed[i] {
-			t.Fatalf("order[%d] = %q, want %q", i, ot.manifest.ID, officialThemeOrderFixed[i])
+		if ot.Manifest.ID != theme.OfficialThemeOrderFixed[i] {
+			t.Fatalf("order[%d] = %q, want %q", i, ot.Manifest.ID, theme.OfficialThemeOrderFixed[i])
 		}
 	}
 }
@@ -105,10 +106,10 @@ func TestDisableThemePackKeepsBaseStyle(t *testing.T) {
 		t.Fatal(err)
 	}
 	// Activate official if present.
-	if len(officialThemes()) == 0 {
+	if len(theme.OfficialThemes()) == 0 {
 		t.Skip("no official themes")
 	}
-	id := officialThemes()[0].manifest.ID
+	id := theme.OfficialThemes()[0].Manifest.ID
 	if err := app.ActivateThemePack(id); err != nil {
 		t.Fatal(err)
 	}
@@ -132,8 +133,8 @@ func TestRestoreGraphiteAppearance(t *testing.T) {
 	t.Setenv("REASONIX_HOME", home)
 	app := NewApp()
 	_ = app.ActivateBaseStyle("carbon")
-	if len(officialThemes()) > 0 {
-		_ = app.ActivateThemePack(officialThemes()[0].manifest.ID)
+	if len(theme.OfficialThemes()) > 0 {
+		_ = app.ActivateThemePack(theme.OfficialThemes()[0].Manifest.ID)
 	}
 	if err := app.RestoreGraphiteAppearance(); err != nil {
 		t.Fatal(err)

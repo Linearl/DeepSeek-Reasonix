@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"os"
 	"path/filepath"
+	"reasonix/desktop/internal/desktop/procliveness"
 	"sort"
 	"strconv"
 	"strings"
@@ -153,7 +154,7 @@ func newDesktopLifecycleTracker(root, appVersion, appChannel string) *desktopLif
 			UpdatedAt:     now.Format(time.RFC3339Nano),
 		},
 		now:          func() time.Time { return time.Now().UTC() },
-		processAlive: desktopProcessAlive,
+		processAlive: procliveness.DesktopProcessAlive,
 		updates:      make(chan string, 1),
 		writerStop:   make(chan struct{}),
 		writerDone:   make(chan struct{}),

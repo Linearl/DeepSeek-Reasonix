@@ -3,6 +3,7 @@ package main
 import (
 	"context"
 	"fmt"
+	"reasonix/desktop/internal/desktop/silenttrace"
 	"regexp"
 	"strings"
 
@@ -144,17 +145,17 @@ func historyProviderMessagesWithPersistedTimes(msgs []provider.Message, sessionP
 	if !needsPersistedTime {
 		return msgs
 	}
-	tr := beginSilentLoader("history_time_backfill", sessionPath)
+	tr := silenttrace.BeginSilentLoader("history_time_backfill", sessionPath)
 	users, err := agent.LoadSessionUserMessages(sessionPath)
 	if err != nil {
-		tr.finish(err, -1)
+		tr.Finish(err, -1)
 		return msgs
 	}
 	if len(users) == 0 {
-		tr.finish(nil, 0)
+		tr.Finish(nil, 0)
 		return msgs
 	}
-	tr.finish(nil, len(users))
+	tr.Finish(nil, len(users))
 	out := append([]provider.Message(nil), msgs...)
 	userIndex := 0
 	for i := range out {
@@ -230,10 +231,10 @@ func (a *App) HistoryPageForTab(tabID string, beforeTurn, limit int) HistoryPage
 				// 翻旧页：需要窗口之前的完整内容，走全量加载。同进程内这一笔
 				// 已被 P18-R1 load 缓存与 会话图缓存摊薄为 O(materialize)；
 				// 冷启动后第一次翻旧才付一次全量解码。
-				if l, ok := silentLoadSessionSnapshot("history_page_v4_fallback", path); ok {
+				if l, ok := silenttrace.SilentLoadSessionSnapshot("history_page_v4_fallback", path); ok {
 					msgs = l
 				}
-			} else if l, truncated, ok := silentLoadSessionTailSnapshot("history_page_tail", path); ok {
+			} else if l, truncated, ok := silenttrace.SilentLoadSessionTailSnapshot("history_page_tail", path); ok {
 				// 首屏（beforeTurn==0）只载尾部：831③ 把 v4 miss 时的全量解码
 				// （728MB 会话切入的 history/bridge 3335ms）砍到 20MiB 尾窗；
 				// 小日志在 loader 内部直通全量，行为不变。更早内容由前端翻页

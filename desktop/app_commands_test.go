@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"reasonix/desktop/internal/desktop/sysquit"
 	"reflect"
 	"regexp"
 	"strings"
@@ -172,8 +173,8 @@ func TestRestoreArchivedMemoryRecoversFactForCurrentSession(t *testing.T) {
 
 func TestBeforeCloseAllowsSystemQuitWhenBackgroundCloseEnabled(t *testing.T) {
 	isolateDesktopUserDirs(t)
-	consumeSystemQuitRequested()
-	t.Cleanup(func() { consumeSystemQuitRequested() })
+	sysquit.ConsumeSystemQuitRequested()
+	t.Cleanup(func() { sysquit.ConsumeSystemQuitRequested() })
 
 	userCfg := config.LoadForEdit(config.UserConfigPath())
 	if err := userCfg.SetDesktopCloseBehavior("background"); err != nil {
@@ -183,11 +184,11 @@ func TestBeforeCloseAllowsSystemQuitWhenBackgroundCloseEnabled(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	markSystemQuitRequested()
+	sysquit.MarkSystemQuitRequested()
 	if prevent := NewApp().beforeClose(context.Background()); prevent {
 		t.Fatal("system quit should bypass background close-to-tray behavior")
 	}
-	if consumeSystemQuitRequested() {
+	if sysquit.ConsumeSystemQuitRequested() {
 		t.Fatal("system quit marker should be consumed by beforeClose")
 	}
 }

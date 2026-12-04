@@ -12,6 +12,7 @@ import (
 	"net/url"
 	"os"
 	"path/filepath"
+	"reasonix/desktop/internal/desktop/gctune"
 	"runtime"
 	"slices"
 	"sort"
@@ -1895,7 +1896,7 @@ func (a *App) DesktopStartupSettings() (view DesktopStartupSettingsView) {
 		view.PerfMonitorHeapHighThresholdMB = perfMonitorHeapHighThresholdForView(cfg)
 		view.SessionCollabHopLimit = cfg.Desktop.SessionCollabHopLimit
 		view.DetachedIdleReleaseMinutes = cfg.Desktop.DetachedIdleReleaseMinutes
-		view.GCPercent = gcPercentForView(cfg)
+		view.GCPercent = gctune.GCPercentForView(cfg)
 		// tl 1097: 告警日志时间/大小档位 readback（读到的是原始配置值；
 		// 0 = 内置默认，前端据此渲染「7 天 / 100 MB」选中态）。
 		view.DesktopAlertLogRetentionDays = cfg.Desktop.DesktopAlertLogRetentionDays
@@ -2224,7 +2225,7 @@ func (a *App) Settings() SettingsView {
 		PerfMonitorHeapHighThresholdMB: perfMonitorHeapHighThresholdForView(cfg),
 		SessionCollabHopLimit:          cfg.Desktop.SessionCollabHopLimit,
 		DetachedIdleReleaseMinutes:     cfg.Desktop.DetachedIdleReleaseMinutes,
-		GCPercent:                      gcPercentForView(cfg),
+		GCPercent:                      gctune.GCPercentForView(cfg),
 		// tl 1097: 告警日志时间/大小档位 readback（启动快照）。
 		DesktopAlertLogRetentionDays: cfg.Desktop.DesktopAlertLogRetentionDays,
 		DesktopAlertLogMaxTotalMB:    cfg.Desktop.DesktopAlertLogMaxTotalMB,

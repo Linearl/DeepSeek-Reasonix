@@ -6,6 +6,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"reasonix/desktop/internal/desktop/theme"
 	"strings"
 	"testing"
 )
@@ -13,19 +14,19 @@ import (
 // The release gate: all eight embedded official themes must parse through the
 // Theme Pack V1 validator with unique ids/names, valid images and budgets.
 func TestOfficialThemesAllValid(t *testing.T) {
-	resetOfficialRegistryForTest()
-	if err := validateOfficialThemes(); err != nil {
+	theme.ResetOfficialRegistryForTest()
+	if err := theme.ValidateOfficialThemes(); err != nil {
 		t.Fatalf("official registry invalid: %v", err)
 	}
-	themes := officialThemes()
-	if len(themes) != officialExpectedCount {
-		t.Fatalf("expected %d official themes, got %d", officialExpectedCount, len(themes))
+	themes := theme.OfficialThemes()
+	if len(themes) != theme.OfficialExpectedCount {
+		t.Fatalf("expected %d official themes, got %d", theme.OfficialExpectedCount, len(themes))
 	}
 	ids := map[string]bool{}
 	names := map[string]bool{}
 	var total int64
 	for _, ot := range themes {
-		m := ot.manifest
+		m := ot.Manifest
 		if ids[m.ID] {
 			t.Fatalf("duplicate official id %q", m.ID)
 		}
@@ -37,7 +38,7 @@ func TestOfficialThemesAllValid(t *testing.T) {
 		if !strings.HasPrefix(m.ID, "official-") {
 			t.Fatalf("official id %q must carry the official- prefix", m.ID)
 		}
-		if isBuiltinThemeID(m.ID) {
+		if theme.IsBuiltinThemeID(m.ID) {
 			t.Fatalf("official id %q collides with a base style", m.ID)
 		}
 		if m.Background == nil || m.Background.Image != "background.webp" {
@@ -55,14 +56,14 @@ func TestOfficialThemesAllValid(t *testing.T) {
 		if m.Author != "Reasonix Contributors" || m.License != "MIT" {
 			t.Fatalf("%s: author/license = %q/%q", m.ID, m.Author, m.License)
 		}
-		if ot.bgSize > officialMaxBackground {
-			t.Fatalf("%s: background %d bytes exceeds budget", m.ID, ot.bgSize)
+		if ot.BgSize > theme.OfficialMaxBackground {
+			t.Fatalf("%s: background %d bytes exceeds budget", m.ID, ot.BgSize)
 		}
-		if len(ot.bgDigest) != 16 || len(ot.previewDigest) != 16 {
+		if len(ot.BgDigest) != 16 || len(ot.PreviewDigest) != 16 {
 			t.Fatalf("%s: digests not computed", m.ID)
 		}
-		total += ot.bgSize
-		// Every official manifest must ship full light+dark surface coverage and
+		total += ot.BgSize
+		// Every official Manifest must ship full light+dark surface coverage and
 		// zero contrast warnings.
 		for _, mode := range []string{"light", "dark"} {
 			tk := m.Tokens.Light
@@ -81,43 +82,43 @@ func TestOfficialThemesAllValid(t *testing.T) {
 				}
 			}
 		}
-		if warns := computeContrastWarnings(&m); len(warns) != 0 {
+		if warns := theme.ComputeContrastWarnings(&m); len(warns) != 0 {
 			t.Fatalf("%s: contrast warnings: %v", m.ID, warns)
 		}
 	}
-	if total > officialMaxTotalBytes {
-		t.Fatalf("official backgrounds total %d bytes exceeds %d", total, officialMaxTotalBytes)
+	if total > theme.OfficialMaxTotalBytes {
+		t.Fatalf("official backgrounds total %d bytes exceeds %d", total, theme.OfficialMaxTotalBytes)
 	}
 }
 
 func TestOfficialImagesDimensionsAndBudgets(t *testing.T) {
-	for _, ot := range officialThemes() {
-		bg, err := officialThemesFS.ReadFile(officialThemeDirName + "/" + ot.manifest.ID + "/background.webp")
+	for _, ot := range theme.OfficialThemes() {
+		bg, err := theme.OfficialThemesFS.ReadFile(theme.OfficialThemeDirName + "/" + ot.Manifest.ID + "/background.webp")
 		if err != nil {
 			t.Fatal(err)
 		}
-		if err := validateOfficialImage(bg, "background.webp", officialBackgroundWidth, officialBackgroundHeight, officialMaxBackground); err != nil {
-			t.Fatalf("%s background: %v", ot.manifest.ID, err)
+		if err := theme.ValidateOfficialImage(bg, "background.webp", theme.OfficialBackgroundWidth, theme.OfficialBackgroundHeight, theme.OfficialMaxBackground); err != nil {
+			t.Fatalf("%s background: %v", ot.Manifest.ID, err)
 		}
-		pv, err := officialThemesFS.ReadFile(officialThemeDirName + "/" + ot.manifest.ID + "/preview.webp")
+		pv, err := theme.OfficialThemesFS.ReadFile(theme.OfficialThemeDirName + "/" + ot.Manifest.ID + "/preview.webp")
 		if err != nil {
 			t.Fatal(err)
 		}
-		if err := validateOfficialImage(pv, "preview.webp", officialPreviewWidth, officialPreviewHeight, officialMaxPreview); err != nil {
-			t.Fatalf("%s preview: %v", ot.manifest.ID, err)
+		if err := theme.ValidateOfficialImage(pv, "preview.webp", theme.OfficialPreviewWidth, theme.OfficialPreviewHeight, theme.OfficialMaxPreview); err != nil {
+			t.Fatalf("%s preview: %v", ot.Manifest.ID, err)
 		}
 	}
 }
 
 // Fail-closed: a broken entry never makes it into the registry.
 func TestOfficialFailClosedSkipsInvalid(t *testing.T) {
-	if _, err := loadOfficialTheme("does-not-exist"); err == nil {
+	if _, err := theme.LoadOfficialTheme("does-not-exist"); err == nil {
 		t.Fatal("expected error for missing official theme")
 	}
-	if findOfficialTheme("does-not-exist") != nil {
+	if theme.FindOfficialTheme("does-not-exist") != nil {
 		t.Fatal("missing theme must not enter the registry")
 	}
-	if isOfficialThemeID("graphite") {
+	if theme.IsOfficialThemeID("graphite") {
 		t.Fatal("base styles are not official themes")
 	}
 }
@@ -127,9 +128,9 @@ func TestOfficialReservedIDsRefused(t *testing.T) {
 	t.Setenv("REASONIX_HOME", home)
 	app := NewApp()
 
-	officialID := officialThemes()[0].manifest.ID
+	officialID := theme.OfficialThemes()[0].Manifest.ID
 	for _, id := range []string{"graphite", "aurora", officialID} {
-		if !isReservedThemeID(id) {
+		if !theme.IsReservedThemeID(id) {
 			t.Fatalf("%s must be reserved", id)
 		}
 		if err := app.DeleteThemePack(id); err == nil {
@@ -149,21 +150,21 @@ func TestOfficialReservedIDsRefused(t *testing.T) {
 		}
 	}
 	// Overwrite path must refuse reserved ids too.
-	if err := publishThemeDir(officialID, t.TempDir(), true); err == nil {
+	if err := theme.PublishThemeDir(officialID, t.TempDir(), true); err == nil {
 		t.Fatal("publish over official id must fail")
 	}
 }
 
 // importThemePackZIPBytesForID builds an in-memory package for a reserved id.
-func importThemePackZIPBytesForID(id string) (*ThemePackManifest, string, error) {
+func importThemePackZIPBytesForID(id string) (*theme.ThemePackManifest, string, error) {
 	raw := fmt.Sprintf(`{"schemaVersion":1,"id":%q,"name":"Hijack","baseStyle":"graphite"}`, id)
 	tmp := filepath.Join(os.TempDir(), "hijack-"+id+".reasonix-theme")
-	if err := writeThemeZip(tmp, &ThemePackManifest{SchemaVersion: 1, ID: id, Name: "Hijack", BaseStyle: "graphite"}, nil); err != nil {
+	if err := theme.WriteThemeZip(tmp, &theme.ThemePackManifest{SchemaVersion: 1, ID: id, Name: "Hijack", BaseStyle: "graphite"}, nil); err != nil {
 		return nil, "", err
 	}
 	defer os.Remove(tmp)
 	_ = raw
-	return importThemePackZIP(tmp)
+	return theme.ImportThemePackZIP(tmp)
 }
 
 func TestOfficialListOrderAndKinds(t *testing.T) {
@@ -173,13 +174,13 @@ func TestOfficialListOrderAndKinds(t *testing.T) {
 
 	// Two user themes.
 	for _, id := range []string{"user-a", "user-b"} {
-		m := &ThemePackManifest{SchemaVersion: 1, ID: id, Name: id, BaseStyle: "slate", Recipes: defaultThemePackRecipes()}
-		staging, err := writeThemeStaging(m, "", nil)
+		m := &theme.ThemePackManifest{SchemaVersion: 1, ID: id, Name: id, BaseStyle: "slate", Recipes: theme.DefaultThemePackRecipes()}
+		staging, err := theme.WriteThemeStaging(m, "", nil)
 		if err != nil {
 			t.Fatal(err)
 		}
 		defer os.RemoveAll(staging)
-		if err := publishThemeDir(id, staging, false); err != nil {
+		if err := theme.PublishThemeDir(id, staging, false); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -192,12 +193,12 @@ func TestOfficialListOrderAndKinds(t *testing.T) {
 	seenOfficial := 0
 	for i, p := range list {
 		switch p.Kind {
-		case themeKindBase:
+		case theme.ThemeKindBase:
 			base++
 			if !p.Builtin {
 				t.Fatal("base must keep builtin=true")
 			}
-		case themeKindOfficial:
+		case theme.ThemeKindOfficial:
 			official++
 			seenOfficial = i
 			if !p.Builtin || !p.HasBackground || p.BackgroundURL == "" || p.PreviewURL == "" {
@@ -206,7 +207,7 @@ func TestOfficialListOrderAndKinds(t *testing.T) {
 			if p.NameKey == "" || p.DescriptionKey == "" {
 				t.Fatalf("official i18n keys missing: %+v", p)
 			}
-		case themeKindMedia:
+		case theme.ThemeKindMedia:
 			// tl1343: media presets ride the same list; token-only with i18n keys.
 			media++
 			if !p.Builtin {
@@ -218,7 +219,7 @@ func TestOfficialListOrderAndKinds(t *testing.T) {
 			if p.NameKey == "" || p.DescriptionKey == "" {
 				t.Fatalf("media i18n keys missing: %+v", p)
 			}
-		case themeKindUser:
+		case theme.ThemeKindUser:
 			user++
 			if p.Builtin {
 				t.Fatal("user theme must not be builtin")
@@ -227,7 +228,7 @@ func TestOfficialListOrderAndKinds(t *testing.T) {
 			t.Fatalf("unknown kind %q", p.Kind)
 		}
 	}
-	if base != 6 || official != officialExpectedCount || media != mediaExpectedCount || user < 2 {
+	if base != 6 || official != theme.OfficialExpectedCount || media != theme.MediaExpectedCount || user < 2 {
 		t.Fatalf("list = %d base + %d official + %d media + %d user", base, official, media, user)
 	}
 	haveA, haveB := false, false
@@ -243,7 +244,7 @@ func TestOfficialListOrderAndKinds(t *testing.T) {
 		t.Fatal("expected user-a and user-b in list")
 	}
 	// Order: base first, then official, then user.
-	if list[0].Kind != themeKindBase || list[6].Kind != themeKindOfficial || list[len(list)-1].Kind != themeKindUser {
+	if list[0].Kind != theme.ThemeKindBase || list[6].Kind != theme.ThemeKindOfficial || list[len(list)-1].Kind != theme.ThemeKindUser {
 		t.Fatal("list order must be base, official, user")
 	}
 	_ = seenOfficial
@@ -254,7 +255,7 @@ func TestOfficialActivateRestoreReset(t *testing.T) {
 	t.Setenv("REASONIX_HOME", home)
 	app := NewApp()
 
-	id := officialThemes()[1].manifest.ID
+	id := theme.OfficialThemes()[1].Manifest.ID
 	if err := app.ActivateThemePack(id); err != nil {
 		t.Fatal(err)
 	}
@@ -262,7 +263,7 @@ func TestOfficialActivateRestoreReset(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if active.ActiveThemeID != id || active.Pack == nil || active.Pack.Kind != themeKindOfficial {
+	if active.ActiveThemeID != id || active.Pack == nil || active.Pack.Kind != theme.ThemeKindOfficial {
 		t.Fatalf("active = %+v", active)
 	}
 	if active.Pack.BackgroundURL == "" || active.Pack.PreviewURL == "" {
@@ -292,27 +293,27 @@ func TestOfficialCopyBecomesEditableUserTheme(t *testing.T) {
 	t.Setenv("REASONIX_HOME", home)
 	app := NewApp()
 
-	src := officialThemes()[2].manifest.ID
+	src := theme.OfficialThemes()[2].Manifest.ID
 	created, err := app.CopyThemePack(src, "my-fortune", "My Fortune")
 	if err != nil {
 		t.Fatal(err)
 	}
-	if created.Kind != themeKindUser || created.ID != "my-fortune" {
+	if created.Kind != theme.ThemeKindUser || created.ID != "my-fortune" {
 		t.Fatalf("copy view = %+v", created)
 	}
 	// Background bytes were embedded -> private copy on disk.
-	m, err := loadUserThemeManifest("my-fortune")
+	m, err := theme.LoadUserThemeManifest("my-fortune")
 	if err != nil {
 		t.Fatal(err)
 	}
 	if m.Background == nil || m.Background.Image == "" {
 		t.Fatal("copy must keep the background")
 	}
-	img, err := resolveThemeImageAbs("my-fortune", m.Background.Image)
+	img, err := theme.ResolveThemeImageAbs("my-fortune", m.Background.Image)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := validateThemeImageFile(img); err != nil {
+	if err := theme.ValidateThemeImageFile(img); err != nil {
 		t.Fatalf("copied background invalid: %v", err)
 	}
 	// The copy is an ordinary user theme: editable and exportable.
@@ -329,18 +330,18 @@ func TestOfficialAssetRoute(t *testing.T) {
 	t.Setenv("REASONIX_HOME", home)
 	app := NewApp()
 
-	ot := officialThemes()[0]
-	id := ot.manifest.ID
-	bgURL := officialAssetURL(id, "background.webp")
-	pvURL := officialAssetURL(id, officialPreviewName)
+	ot := theme.OfficialThemes()[0]
+	id := ot.Manifest.ID
+	bgURL := theme.OfficialAssetURL(id, "background.webp")
+	pvURL := theme.OfficialAssetURL(id, theme.OfficialPreviewName)
 	if bgURL == "" || pvURL == "" {
 		t.Fatal("official URLs empty")
 	}
-	if officialAssetURL(id, "theme.json") != "" || officialAssetURL(id, "../theme.json") != "" {
+	if theme.OfficialAssetURL(id, "theme.json") != "" || theme.OfficialAssetURL(id, "../theme.json") != "" {
 		t.Fatal("undeclared assets must not resolve")
 	}
 
-	mw := app.themeAssetMiddleware()
+	mw := app.ThemeAssetMiddleware()
 	handler := mw(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.WriteHeader(http.StatusTeapot)
 	}))
@@ -357,8 +358,8 @@ func TestOfficialAssetRoute(t *testing.T) {
 	if cc := rec.Header().Get("Cache-Control"); !strings.Contains(cc, "immutable") {
 		t.Fatalf("official cache-control %q", cc)
 	}
-	if rec.Body.Len() != int(ot.bgSize) {
-		t.Fatalf("bg bytes %d != %d", rec.Body.Len(), ot.bgSize)
+	if rec.Body.Len() != int(ot.BgSize) {
+		t.Fatalf("bg bytes %d != %d", rec.Body.Len(), ot.BgSize)
 	}
 
 	// HEAD preview
@@ -370,21 +371,21 @@ func TestOfficialAssetRoute(t *testing.T) {
 
 	// Wrong digest
 	rec = httptest.NewRecorder()
-	handler.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, themeAssetURLPrefix+id+"/deadbeefdeadbeef/background.webp", nil))
+	handler.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, theme.ThemeAssetURLPrefix+id+"/deadbeefdeadbeef/background.webp", nil))
 	if rec.Code != http.StatusNotFound {
 		t.Fatalf("wrong digest status %d", rec.Code)
 	}
 
 	// Undeclared filename
 	rec = httptest.NewRecorder()
-	handler.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, themeAssetURLPrefix+id+"/"+ot.bgDigest+"/theme.json", nil))
+	handler.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, theme.ThemeAssetURLPrefix+id+"/"+ot.BgDigest+"/theme.json", nil))
 	if rec.Code != http.StatusNotFound {
 		t.Fatalf("undeclared file status %d", rec.Code)
 	}
 
 	// Path traversal stays rejected
 	rec = httptest.NewRecorder()
-	handler.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, themeAssetURLPrefix+id+"/x/../background.webp", nil))
+	handler.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, theme.ThemeAssetURLPrefix+id+"/x/../background.webp", nil))
 	if rec.Code != http.StatusNotFound {
 		t.Fatalf("traversal status %d", rec.Code)
 	}
@@ -412,7 +413,7 @@ func TestOfficialThemesAvailableDespiteSafeModeEnv(t *testing.T) {
 		t.Fatalf("official themes must remain available, got %d packs", len(list))
 	}
 	// Activation of an official pack must not be refused solely by Safe Mode env.
-	if err := app.ActivateThemePack(officialThemes()[0].manifest.ID); err != nil {
+	if err := app.ActivateThemePack(theme.OfficialThemes()[0].Manifest.ID); err != nil {
 		t.Fatalf("official activation: %v", err)
 	}
 }
