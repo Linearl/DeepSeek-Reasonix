@@ -95,11 +95,36 @@ func (a *Agent) recallContext(_ context.Context, req tool.RecallRequest) (tool.R
 	// tl1993: ranges 笔记的 #n 源引用按折叠时视图编号，非 canonical 坐标——
 	// ref 值越过覆盖边界时不得再假称「仍在上下文」。
 	noteRefs := parseRecallNoteRefs(state.Projection.Messages)
+	// tl2007: 折叠区间登记（append-only，ranges 折叠事务随件写入）。查表翻译
+	// 取代现算：pos 命中登记 ref 区间 → 翻译到 canonical 后按折叠路径读回。
+	// 旧会话无字段（空日志）或守门不过时逐字回退下面的现算路径，行为不变。
+	foldRanges := state.FoldRanges
 	var body strings.Builder
 	var recalled, missing []int
 	for _, pos := range req.Positions {
 		if pos < 0 {
 			missing = append(missing, pos)
+			continue
+		}
+		// tl2007 查表翻译：ref → canonical。三重守门，任一不过即逐字回退旧
+		// 语义：① pos 命中登记 ref 区间（查表——几何来源）；② pos 也在现算
+		// 笔记引用区间内（在场域——笔记 bullet 实际引用了该编号，模型才可能
+		// 以 ref 语义调用；笔记被替换后幽灵登记失效，指针文档 canonical 坐标
+		// 因 parseRecallNoteRefs 的指针排除而不入此域，防数值重叠误翻译）；
+		// ③ 翻译结果落在可读折叠域 [0, min(covered, len(canonical)))——绝不
+		// 因登记失真放大可读域。ref ≥ covered 的诚实拒因由此升级为直接读回
+		// 内容（拒因保留为无登记时的降级路径）；ref < covered 不再静默读错
+		// 文（读回头的 note ref 标注让模型可自察坐标系切换、可回退重读）。
+		if c, ok := foldRangeTranslate(foldRanges, pos); ok &&
+			refIntervalsContain(noteRefs, pos) &&
+			c >= 0 && c < covered && c < len(canonical) {
+			rendered := renderRecallSpan(recallSpan(canonical, c))
+			if strings.TrimSpace(rendered) == "" {
+				missing = append(missing, pos)
+				continue
+			}
+			fmt.Fprintf(&body, "#%d (note ref #%d)\n%s\n", c, pos, strings.TrimRight(rendered, "\n"))
+			recalled = append(recalled, pos)
 			continue
 		}
 		if pos >= covered {

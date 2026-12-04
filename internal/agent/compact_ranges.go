@@ -742,12 +742,19 @@ func (a *Agent) compactRangesFoldLocked(ctx context.Context, trigger, instructio
 
 	inputHash := providerVisibleFingerprint(modelInputMessages(msgs))
 	outputHash := providerVisibleFingerprint(modelInputMessages(spliced))
+	// tl2007: fold-time note-reference registration (the sole write point).
+	// The note instruction quotes the segment as view coordinates #segStart to
+	// #end-1 (rangesNoteInstruction); translateRefToCanonical is the same
+	// branch structure projectionCoverageForFold uses, so the recorded interval
+	// and the committed coverage stay geometrically consistent by construction.
+	foldRange := rangesFoldRangeRecord(stateSnapshot, onProjection, segStart, end, startProjectionVersion+1, summary)
 	state, err := a.commitSummaryProjection(summaryProjectionCommit{
 		canonical: canonical, fold: fold, projected: projection,
 		transcriptVersion: transcriptVersion, projectionVersion: startProjectionVersion,
 		generation: startGeneration, activeTurn: a.activeTurnCreatedAt.Load(), trigger: trigger,
 		summary: summary, inputHash: inputHash, outputHash: outputHash,
 		sourceTokens: sourceTokens, projectionTokens: projTokens, covered: covEnd,
+		foldRange: foldRange,
 	})
 	if err != nil {
 		tele.Error = err.Error()

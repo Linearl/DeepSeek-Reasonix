@@ -18,6 +18,12 @@ type summaryProjectionCommit struct {
 	// covered is the canonical length the frozen projection body represents;
 	// messages past it splice live from the transcript.
 	covered int
+	// foldRange (tl2007) is the ranges fold's note-reference geometry record.
+	// Only the ranges fold transaction sets it (the sole write point — other
+	// commits pass nil and merely inherit the existing log); commitSummaryProjection
+	// appends it to the inherited FoldRanges so the registration lands atomically
+	// with the projection it describes, in the same persisted sidecar write.
+	foldRange *FoldRangeRecord
 }
 
 // commitSummaryProjection CAS-installs a checkpoint under compactionMu:
@@ -37,6 +43,18 @@ func (a *Agent) commitSummaryProjection(commit summaryProjectionCommit) (Compact
 		return CompactionState{}, errCompressStaleContext
 	}
 	prev := a.sess.compactionState
+	// tl2007: carry the fold-range log across the state replacement. The
+	// commit's own record (ranges folds only) is appended here — inside the
+	// CAS window, so the registration can never outlive or precede the
+	// projection it describes (one sidecar write, one write point). A fresh
+	// backing slice keeps prev's array untouched: a persist failure rolls
+	// back to prev without leaving an appended record behind.
+	state.FoldRanges = prev.FoldRanges
+	if commit.foldRange != nil {
+		inherited := make([]FoldRangeRecord, len(prev.FoldRanges), len(prev.FoldRanges)+1)
+		copy(inherited, prev.FoldRanges)
+		state.FoldRanges = append(inherited, *commit.foldRange)
+	}
 	a.sess.compactionState = state
 	if err := a.persistCompactionStateLocked(); err != nil {
 		a.sess.compactionState = prev
