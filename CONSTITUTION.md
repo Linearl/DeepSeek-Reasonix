@@ -113,10 +113,10 @@ D13 选的是**宪法 IV 三终局中的哪一个**（转正删开关 / 保留�
 
 **规则三条**：
 1. **新功能默认不进 App**：域逻辑落 `internal/desktop/<域>/` 子包；根包绑定壳文件（tabs.go / settings_app.go / app.go 等）只做绑定委托（3-5 行壳形态，评估报告 §4.0），禁止域实现入驻；
-2. **新增 `func (a *App)` 必须随件报数并归类**：只允许两类——绑定面委托壳 / 装配（装配收敛随 G 批），其余=违例退回。机械棘轮（方法总量上限，G 批收拢后锁定现值只减不增）候派；
+2. **新增 `func (a *App)` 必须随件报数并归类**：只允许两类——绑定面委托壳 / 装配（装配收敛随 G 批），其余=违例退回。机械钉已立项：**tl2026**（方法总量棘轮，G 批收拢后锁现值只减不增）+ **tl2027**（repolint 依赖方向：编排→域服务单向，域服务禁反向 import/未登记互引；frontend/壳符号引用即红；基线棘轮仿 architecture-baseline）——均定包140；
 3. **验收判据（tl2010 拍板口径）**：C 批=四子包落地 + tabs.go/app.go 出边归零 + 巨簇 ≤250；**SCC<100 移 G 批**（壳收拢+binds.go 合并=断环末刀）。迁移动带护栏（跳过与包名同名符号 / HEAD 字符串字面量 diff 复核 / AST codemod 自第二段起必带）。
 
-**目标层次（D–G 方向，参考 anc_host_rebuild_v2 三层模型）**：组装根纯装配（app.go 只剩 boot.Build+绑定注册）→ 绑定壳 → 编排层（tabcore/appstate/appruntime）→ 域服务（internal/desktop/<域>/ 与 internal/*）单向依赖；域服务禁 import 壳与前端类型（参考不变量：algorithm/ 零 Qt 依赖，DSP 核心纯函数可脱离 UI 链直测）；域内层次方向由 repolint 扩展机械钉（随 tl2026 候派）。
+**目标层次（D–G 方向，参考 anc_host_rebuild_v2 三层模型）**：组装根纯装配（app.go 只剩 boot.Build+绑定注册）→ 绑定壳 → 编排层（tabcore/appstate/appruntime）→ 域服务（internal/desktop/<域>/ 与 internal/*）单向依赖；域服务禁 import 壳与前端类型（参考不变量：algorithm/ 零 Qt 依赖，DSP 核心纯函数可脱离 UI 链直测）；域内层次方向由 **tl2027** 机械钉（用户拍板：分层不得只靠指令文件软约束）。
 
 域内操作细则见 `desktop/AGENTS.md`「Desktop split discipline」节。
 

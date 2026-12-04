@@ -267,7 +267,7 @@ The `App` struct is a god-object: **2,188 methods scattered across 331 root file
 Rules (authority: `CONSTITUTION.md` D14; domain summary here):
 
 1. **New features default to `internal/desktop/<domain>/` subpackages.** Root binding shells (tabs.go / settings_app.go / app.go …) delegate only (3-5-line shell, evaluation report §4.0) — no domain logic moves in.
-2. **Every new `func (a *App)` must be declared in the delivery report with its class**: binding-shell delegate or assembly. Anything else is a short-circuit violation and gets bounced. A method-count ratchet gate (lock post-G value, ratchet down) is queued (P3).
+2. **Every new `func (a *App)` must be declared in the delivery report with its class**: binding-shell delegate or assembly. Anything else is a short-circuit violation and gets bounced. Mechanical pins are queued in pkg140: tl2026 (method-count ratchet, lock post-G value and ratchet down) + tl2027 (dependency-direction lint: orchestration→domain one-way, reverse/unregistered imports red, baseline ratchet after architecture-baseline shape).
 3. **Acceptance criteria (tl2010 拍板口径)**: C-batch = four subpackages landed + tabs.go/app.go out-edges zero + cluster ≤ 250; **SCC < 100 is verified at G-batch** (shell collapse + binds.go merge = the last cut).
 
 Migration guardrails (A-batch rework lessons, mandatory for every batch):
