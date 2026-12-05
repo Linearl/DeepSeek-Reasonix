@@ -152,10 +152,10 @@ func TestRenderTOMLRoundTripsLabSwitches(t *testing.T) {
 		"experimental_table_wrap = true",
 		// 任务 959 ②：发送目标形态键无条件渲染（fixed-key-set rule）。
 		"experimental_send_target_select = true",
-	// tl 1165：流式滚动平滑跟随键无条件渲染（fixed-key-set rule）。
-	"experimental_smooth_scroll_follow = true",
-	// tl1855：startup_splash 键随撤开关退役（遮罩恒显），期望行同步移除。
-	// 任务 686：工作流可视化面板键无条件渲染（fixed-key-set rule）。
+		// tl 1165：流式滚动平滑跟随键无条件渲染（fixed-key-set rule）。
+		"experimental_smooth_scroll_follow = true",
+		// tl1855：startup_splash 键随撤开关退役（遮罩恒显），期望行同步移除。
+		// 任务 686：工作流可视化面板键无条件渲染（fixed-key-set rule）。
 		// (workflow_panel/templates absent: tl1741 retired the switches.)
 		"experimental_question_search = true",
 		// tl1787 续作：pre-repair 自愈拼接开关键无条件渲染（fixed-key-set）。
@@ -252,7 +252,7 @@ func TestRenderTOMLRoundTripsLabSwitches(t *testing.T) {
 		"agent.experimental_prepair_autosplice": got.Agent.ExperimentalPrepairAutosplice,
 		// tl1746 撤开关常开（1870）：panel 开关往返面随字段退役——路径家族
 		// 子键 tasklist_db_path 往返仍在下方（路径配置非开关）。
-		"agent.experimental_full_access":             got.Agent.ExperimentalFullAccess,
+		"agent.experimental_full_access": got.Agent.ExperimentalFullAccess,
 		// tl1816：总开关键退役——往返面改钉三子开关显式值。
 		"agent.safety_idle_terminate":                got.Agent.SafetyIdleTerminate != nil && *got.Agent.SafetyIdleTerminate,
 		"agent.safety_loop_streak_note":              got.Agent.SafetyLoopStreakNote != nil && !*got.Agent.SafetyLoopStreakNote,
