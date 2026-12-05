@@ -2101,8 +2101,8 @@ export interface AppBindings extends ToolRecoveryBindings, ModelSettingsBindings
   SetExperimentalSessionMonitor(enabled: boolean): Promise<void>;
   // Task 70-1: tab-bar split view (experimental).
   SetExperimentalSplitView(enabled: boolean): Promise<void>;
-  // Task 677: sidebar group-chat entry switch (experimental; pure frontend gate).
-  SetExperimentalCollabGroupView(enabled: boolean): Promise<void>;
+  // tl2041: SetExperimentalCollabGroupView retired with the legacy task-677
+  // key (no panel caller, no Go view field; SetExperimentalCollabHub precedent).
   // Task 705: cross-session message auto-fold switch (experimental; pure display pref).
   SetExperimentalSessionCollabAutoFold(enabled: boolean): Promise<void>;
   // Task 704: trajectory view switch (experimental; pure frontend gate).
@@ -7484,7 +7484,6 @@ function makeMockApp(): AppBindings {
     async ResolveTakeoverDecision() { return false; },
     async SetExperimentalSessionMonitor() {},
     async SetExperimentalSplitView() {},
-    async SetExperimentalCollabGroupView() {},
     async SetExperimentalSessionCollabAutoFold() {},
     async SetExperimentalTrajectoryView() {},
     async SetExperimentalTodoSidebar() {},

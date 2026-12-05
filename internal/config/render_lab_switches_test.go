@@ -108,9 +108,10 @@ func TestRenderTOMLRoundTripsLabSwitches(t *testing.T) {
 	orig.Desktop.ExperimentalACPListen = true // acpListen (task 790)
 	orig.Desktop.ACPListenPort = 8791         // acpListen family key
 	// tl1487 七组③：pathRules fixture 行随键退役移除。
-	orig.Agent.ExperimentalOrphanHandling = true          // orphanHandling
-	orig.Desktop.ExperimentalLocalServer = true           // localServer
-	orig.Desktop.ExperimentalModelCapabilityFilter = true // modelCapabilityFilter (retired, read-only in M2)
+	orig.Agent.ExperimentalOrphanHandling = true // orphanHandling
+	orig.Desktop.ExperimentalLocalServer = true  // localServer
+	// (modelCapabilityFilter absent: tl2041 retired both struct fields — task 551
+	// removed the gate, the key never rendered, deprecated warn carries leftovers.)
 
 	rendered := RenderTOML(orig)
 

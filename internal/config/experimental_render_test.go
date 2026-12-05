@@ -36,7 +36,6 @@ func TestExperimentalSwitchesRoundTripThroughRender(t *testing.T) {
 	c.Desktop.ExperimentalRecoveryOrphanSweep = true
 	c.Desktop.ExperimentalLifecycleNoiseGate = true
 
-	c.Agent.ExperimentalModelCapabilityFilter = true
 	// Task 545: the session-cwd follow switch must survive the render.
 	c.Agent.ExperimentalSessionCwdFollow = true
 	// Task 632: the general-purpose subagent switch must survive the render.
@@ -393,18 +392,7 @@ func TestPlanResearchGateRoundTripThroughRender(t *testing.T) {
 	}
 }
 
-// Task 551: the task-244 B9 gate is removed (it misjudged turn-level
-// attachment candidates as the subagent's own inputs). The legacy key stays
-// READ-ONLY for load compatibility but must stop rendering, so a stale true in
-// an old config vanishes on the next save instead of springing the retired
-// behaviour back on.
-func TestLegacyModelCapabilityFilterStopsRendering(t *testing.T) {
-	c := &Config{}
-	c.Desktop.ExperimentalModelCapabilityFilter = true
-	c.Agent.ExperimentalModelCapabilityFilter = true
-	for _, scope := range []RenderScope{RenderScopeUser, RenderScopeProject} {
-		if out := RenderTOMLForScope(c, scope); strings.Contains(out, "experimental_model_capability_filter") {
-			t.Fatalf("scope %v still renders the retired B9 key\n---\n%s", scope, out)
-		}
-	}
-}
+// tl2041：TestLegacyModelCapabilityFilterStopsRendering 随双侧键退役删除——
+// task 551 移除 gate 后键已读入不渲染，本批把两侧 toml 字段一并删净；
+// 存量手写键的承接面（deprecated WARN + 保存掉行）由 config_key_warn 与
+// fixed-key-set 渲染规则共同保证。

@@ -2539,13 +2539,10 @@ type AgentConfig struct {
 	// carries only the merged key (task 449).
 	ExperimentalOrphanLeaseReclaim  bool `toml:"experimental_orphan_lease_reclaim"`
 	ExperimentalRecoveryOrphanSweep bool `toml:"experimental_recovery_orphan_sweep"`
-	// ExperimentalModelCapabilityFilter is the legacy task-244 B9 key, kept
-	// READ-ONLY so old configs still load (task 551): the B9 rejection gate
-	// itself is removed because it judged the turn-level attachment candidates
-	// instead of the subagent's own inputs and blocked every image-bearing
-	// dispatch. No longer rendered or writable; a stale true in an old config
-	// is inert and vanishes on the next save.
-	ExperimentalModelCapabilityFilter bool `toml:"experimental_model_capability_filter"`
+	// tl2041 A 段（真死键删除）：ExperimentalModelCapabilityFilter（task-244
+	// B9 legacy 键）自 struct 退役——task 551 已移除 B9 gate，读入不渲染无
+	// 消费面；宪法 IV 三表对账的 2 个未登记欠账键之一，删除即清账。存量手写
+	// 键由 config_key_warn deprecated 清单承接（agent/desktop 两段拼写同删）。
 	// tl1741：ExperimentalRuntimeReuse（task 363A 运行时复用池总闸）随「稳定
 	// 档不再提供开关」退役（用户 20261121 三拍）——复用池无条件启用（原默认
 	// 即开，行为零变化）。存量手写键由 deprecated 清单承接。

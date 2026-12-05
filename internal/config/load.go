@@ -908,7 +908,8 @@ func migrateLabMirrorKeysToAgent(c *Config) bool {
 	fold(&c.Agent.ExperimentalLoopStreakNote, &c.Desktop.ExperimentalLoopStreakNote)
 	fold(&c.Agent.ExperimentalEventWaitRecheck, &c.Desktop.ExperimentalEventWaitRecheck)
 	fold(&c.Agent.ExperimentalOrphanHandling, &c.Desktop.ExperimentalOrphanHandling)
-	fold(&c.Agent.ExperimentalModelCapabilityFilter, &c.Desktop.ExperimentalModelCapabilityFilter)
+	// tl2041：model_capability_filter 双侧键自 struct 退役（task 551 gate
+	// 已移除、读入不渲染）——fold 出表，deprecated 清单承接存量手写键。
 	fold(&c.Agent.CollabGuidanceMerge, &c.Desktop.CollabGuidanceMerge)
 	return changed
 }

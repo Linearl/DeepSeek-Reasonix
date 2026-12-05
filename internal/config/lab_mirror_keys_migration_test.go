@@ -43,9 +43,8 @@ var labMirrorCases = []struct {
 	{"experimental_orphan_handling", "experimental_orphan_handling",
 		func(c *Config) *bool { return &c.Agent.ExperimentalOrphanHandling },
 		func(c *Config) *bool { return &c.Desktop.ExperimentalOrphanHandling }},
-	{"experimental_model_capability_filter", "experimental_model_capability_filter",
-		func(c *Config) *bool { return &c.Agent.ExperimentalModelCapabilityFilter },
-		func(c *Config) *bool { return &c.Desktop.ExperimentalModelCapabilityFilter }},
+	// tl2041：experimental_model_capability_filter 出 fold 表（双侧键自 struct
+	// 退役——task 551 gate 已移除，读入不渲染；deprecated 清单承接存量键）。
 	// tl1741：experimental_runtime_reuse 出 fold 表（双侧键退役）。
 	{"collab_guidance_merge", "collab_guidance_merge",
 		func(c *Config) *bool { return &c.Agent.CollabGuidanceMerge },
@@ -163,14 +162,6 @@ func TestLabMirrorKeysRenderExactlyOnce(t *testing.T) {
 		// numeric-mirror comment texts may still mention a key name.
 		assignment := tc.desktopKey + " ="
 		if tc.desktopKey == tc.agentKey {
-			// Task 551: the B9 gate is removed — the legacy key is accepted on
-			// read and deliberately NEVER rendered, so its expected count is 0.
-			if tc.desktopKey == "experimental_model_capability_filter" {
-				if got := strings.Count(out, assignment); got != 0 {
-					t.Fatalf("the retired B9 key %s must not render (task 551), got %d:\n%s", tc.desktopKey, got, out)
-				}
-				continue
-			}
 			if got := strings.Count(out, assignment); got != 1 {
 				t.Fatalf("%s must be assigned exactly once in the render (the [agent] row), got %d:\n%s", tc.desktopKey, got, out)
 			}
@@ -197,7 +188,8 @@ func TestLabMirrorKeysRenderExactlyOnce(t *testing.T) {
 		"experimental_loop_streak_note = false",
 		"experimental_event_wait_recheck = false",
 		"experimental_orphan_handling = false",
-		// (experimental_model_capability_filter absent: task 551 never renders it.)
+		// (experimental_model_capability_filter absent: tl2041 retired both
+		// struct fields; task 551 had already stopped rendering it.)
 		// (experimental_runtime_reuse absent: tl1741 retired the key from the render face.)
 		"collab_guidance_merge = false",
 	} {
@@ -236,9 +228,9 @@ func TestLabMirrorSettersSingleWrite(t *testing.T) {
 		{"SetExperimentalOrphanHandling", c.SetExperimentalOrphanHandling,
 			func() bool { return c.Agent.ExperimentalOrphanHandling },
 			func() bool { return c.Desktop.ExperimentalOrphanHandling }},
-		// Task 551 retired the B9 writable path (gate removed, desktop mirror
-		// read-only); the migrate fold still covers legacy [desktop] values at
-		// load, but the key no longer participates in the setter table below.
+		// tl2041：experimental_model_capability_filter 双侧键自 struct 退役
+		// （task 551 已移除 gate 与写路径）——setter 表无此项，deprecated
+		// 清单承接存量手写键。
 		// tl1741：SetExperimentalRuntimeReuse 条目随撤开关退役。
 		{"SetCollabGuidanceMerge", c.SetCollabGuidanceMerge,
 			func() bool { return c.Agent.CollabGuidanceMerge },

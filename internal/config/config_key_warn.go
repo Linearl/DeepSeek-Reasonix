@@ -63,6 +63,12 @@ var deprecatedConfigKeys = map[string]string{
 	"desktop.experimental_autopilot_composer": "retired key (tl1796 r2): the composer mode bar always offers the autopilot tier — the opt-in switch was removed",
 	// tl1855（用户 20261127 实验室清理令件①）：启动遮罩开关退役——遮罩恒显。
 	"desktop.experimental_startup_splash": "retired key (tl1855): the DSH-style startup splash is now always shown — the switch was removed",
+	// tl2041 实验开关清理批（3 真死键）：task-244 B9 legacy 键双侧删（task 551
+	// 已移除 gate，读入不渲染无消费面）+ task-677 群聊入口 legacy 键（collabHub
+	// 改名退役 task856）。加载不阻断，fixed-key-set 渲染下次保存清行。
+	"agent.experimental_model_capability_filter":   "retired key (tl2041): the task-244 B9 gate was removed (task 551) and the key had no consumer — the line is inert and vanishes on the next save",
+	"desktop.experimental_model_capability_filter": "retired key (tl2041): [desktop] mirror of the task-244 B9 legacy key; both struct fields are gone",
+	"desktop.experimental_collab_group_view":       "retired key (tl2041): the task-677 group-chat entry switch was retired by the collabHub rename (task 856); the hub entry is always shown",
 }
 
 // unknownKeyWarned tracks which unrecognized keys this process has already

@@ -45,11 +45,10 @@ var desktopRenderOmissions = map[string]string{
 	// plan path renders only while set.
 	"experimental_autopilot_batch_context": "task 394: rendered inside the autopilot block, only when the injection dial is minimal/full",
 	"autopilot_batch_plan":                 "task 394: rendered inside the autopilot block, only when the plan path is set",
-	// Task 551: the B9 gate is removed; the legacy key is READ-ONLY for load
-	// compatibility and deliberately never written back (a stale true is inert
-	// and vanishes on the next save).
-	"experimental_model_capability_filter": "task 551: legacy task-244 B9 key, accepted on read, never rendered (gate removed)",
-	"session_experience":                   "rendered by renderDesktopSessionExperience",
+	// (experimental_model_capability_filter absent: tl2041 retired both struct
+	// fields — task 551 had already removed the gate; deprecated warn carries
+	// leftover lines.)
+	"session_experience": "rendered by renderDesktopSessionExperience",
 	"reasoning_display_mode":               "rendered by renderDesktopReasoningDisplayMode",
 	"conversation_width":                   "rendered with the session-experience block",
 	// Task 473: the [desktop] boolean mirrors of the [agent] lab switches are
@@ -59,11 +58,9 @@ var desktopRenderOmissions = map[string]string{
 	// one has a renamed [agent] key (trace_as_state), so its [desktop] spelling
 	// must be listed here.
 	"experimental_trace_as_state": "task 473: retired [desktop] mirror of [agent] trace_as_state; folded at load, never rendered",
-	// Task 856 ③: the legacy task-677 group-chat switch, retired by the
-	// collabHub rename — accepted on read (decode inherits it into
-	// experimental_collab_hub), never rendered; a stale line vanishes on the
-	// next save via the fixed-key-set rule.
-	"experimental_collab_group_view": "task 856: legacy task-677 key retired by the collabHub rename; decode-side migration source, never rendered",
+	// (experimental_collab_group_view absent: tl2041 retired the struct field —
+	// legacy task-677 key, collabHub rename already retired the feature;
+	// deprecated warn carries leftover lines.)
 	// tl1746: conditionally rendered — the tasklist db override is written
 	// only once the user sets it; empty = the built-in default path, so an
 	// untouched config stays short (staging_dir precedent).

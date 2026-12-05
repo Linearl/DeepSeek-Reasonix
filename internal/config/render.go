@@ -753,12 +753,14 @@ func RenderTOMLForScope(c *Config, scope RenderScope) string {
 		// Task 473: the [desktop] settings-view mirrors of the lab boolean
 		// switches (trace_as_state / session_collab / auto_load_older /
 		// perf_monitor / heap_high_profile / idle_terminate / loop_streak_note /
-		// event_wait_recheck / orphan_handling / model_capability_filter /
-		// runtime_reuse / collab_guidance_merge) are retired — the [agent] key
+		// event_wait_recheck / orphan_handling / runtime_reuse /
+		// collab_guidance_merge) are retired — the [agent] key
 		// is the single source of truth and the [desktop] field folds into it
 		// at load (migrateLabMirrorKeysToAgent), so no mirror row is rendered
 		// here anymore. tl1453: experimental_dream left the set entirely (the
-		// retired feature's tombstone field never renders). The two task-244
+		// retired feature's tombstone field never renders). tl2041: the
+		// model_capability_filter mirror fields are retired from the struct as
+		// well. The two task-244
 		// orphan legacy keys below stay rendered per task 449 so an older
 		// binary sees the migrated-off state.
 
@@ -1136,10 +1138,11 @@ func RenderTOMLForScope(c *Config, scope RenderScope) string {
 	fmt.Fprintf(&b, "experimental_orphan_lease_reclaim = %v   # task 244 B5: legacy key, migrated into experimental_orphan_handling (task 449)\n", c.Agent.ExperimentalOrphanLeaseReclaim)
 
 	fmt.Fprintf(&b, "experimental_recovery_orphan_sweep = %v   # task 244 B4: legacy key, migrated into experimental_orphan_handling (task 449)\n", c.Agent.ExperimentalRecoveryOrphanSweep)
-	// Task 551: the legacy experimental_model_capability_filter line is gone —
-	// the B9 gate was removed (it misjudged turn-level attachment candidates as
-	// the subagent's own inputs). The toml field stays READ-ONLY so old configs
-	// still load; a stale true is inert and vanishes on the next save.
+	// Task 551 + tl2041: the legacy experimental_model_capability_filter line
+	// is gone and both toml struct fields are retired — the B9 gate was removed
+	// (it misjudged turn-level attachment candidates as the subagent's own
+	// inputs) and the key had no consumer. A leftover line warns via the
+	// deprecated-key list and vanishes on the next save (fixed-key-set rule).
 	// tl1741：experimental_runtime_reuse 渲染行随撤开关退役（复用池无条件
 	// 启用，deprecated 清单承接存量手写键）。
 	fmt.Fprintf(&b, "perf_monitor_interval_seconds = %d   # task 184: sampler interval in seconds (default 5, clamped 1..300)\n", c.Agent.PerfMonitorIntervalSeconds)

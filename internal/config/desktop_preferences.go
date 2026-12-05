@@ -99,11 +99,10 @@ type DesktopConfig struct {
 	// ships off: with it off the tab context menu looks exactly as it did before the
 	// split existed (zero regression), and the split stays an opt-in experiment.
 	ExperimentalSplitView bool `toml:"experimental_split_view"`
-	// ExperimentalCollabGroupView gates the sidebar group-chat entry (task 409
-	// view, task 677 switch). It ships off per 铁律 2: with it off the sidebar
-	// utility row renders exactly the pre-409 four-icon layout, and the panel
-	// becomes unreachable — the 409 deliverable itself is untouched.
-	ExperimentalCollabGroupView bool `toml:"experimental_collab_group_view"`
+	// tl2041：ExperimentalCollabGroupView（task-677 群聊入口 legacy 键，
+	// collabHub 改名退役 task856，decode-only 迁移源）自 struct 退役——无
+	// setter 调用方、无渲染面、无消费面；宪法 IV 三表对账的 2 个未登记欠账
+	// 键之二，删除即清账。存量手写键由 config_key_warn deprecated 清单承接。
 	// tl1741：collabHub 实验室开关随「稳定档不再提供开关」退役（用户 20261121
 	// 三拍）——协作中心入口常显，decode 侧 legacy 键继承（task-856③）随之退役。
 	// 存量手写 experimental_collab_hub 键由 deprecated 清单承接。
@@ -384,10 +383,9 @@ type DesktopConfig struct {
 	ExperimentalOrphanLeaseReclaim  bool `toml:"experimental_orphan_lease_reclaim"`
 	ExperimentalRecoveryOrphanSweep bool `toml:"experimental_recovery_orphan_sweep"`
 
-	// ExperimentalModelCapabilityFilter is the legacy task-244 B9 mirror key,
-	// kept READ-ONLY so old configs still load (task 551; the [agent] gate is
-	// removed). Never rendered or written back.
-	ExperimentalModelCapabilityFilter bool `toml:"experimental_model_capability_filter"`
+	// tl2041：ExperimentalModelCapabilityFilter 的 [desktop] 镜像随 [agent]
+	// legacy 键一并退役（task-244 B9，task 551 gate 已移除）；存量手写键由
+	// deprecated 清单承接。
 	// tl1741：ExperimentalRuntimeReuse 的 [desktop] 镜像随撤开关退役——
 	// [agent] 主键一并退役，load fold 迁移删除，deprecated 清单承接存量键。
 	// CollabInboxMerge is the settings-view mirror for Agent.CollabInboxMerge
