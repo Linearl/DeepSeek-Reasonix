@@ -247,6 +247,21 @@ func (m ContextManager) Prepare(ctx context.Context, policy ContextPreparePolicy
 	if m.agent == nil {
 		return PreparedContext{}, nil
 	}
+	// tl2045 (消息先到不等折叠):回合尾 gap fold 在飞时(它持有
+	// compactionRunMu 却不抬 maintaining——见 ranges_turn_gap_tl2045.go 头注
+	// 的对账),到达的自动请求凡视图低于全量触发线,直接用当前视图返回,不
+	// 排队等锁——这正是 prepareOnce 低于触发线分支如今的全部语义,折叠在
+	// 间隙装好后下一轮自然接上。仅健康投影享有此兜底:投影失效态
+	// (staleProjectionServing/tailView)的恢复道照旧等待,timing 迁移不改
+	// 恢复路径语义;手动/overflow 类触发同样不兜底(显式回收请求照旧排队)。
+	if m.agent.rangesGapFolding.Load() && !policy.Force &&
+		policy.Trigger == CompactionTriggerPressure &&
+		!m.agent.sess.tailView.active() && !m.agent.staleProjectionServing() {
+		if prepared := m.currentPrepared(); prepared.InputTokens < m.agent.compactTrigger() &&
+			prepared.InputTokens < m.agent.hardInputCeiling() {
+			return prepared, nil
+		}
+	}
 	m.agent.sess.compactionRunMu.Lock()
 	defer m.agent.sess.compactionRunMu.Unlock()
 	// Cancellation may have arrived while another maintenance transaction held the lock.
@@ -376,11 +391,11 @@ func (m ContextManager) prepareOnce(ctx context.Context, policy ContextPreparePo
 	// usage sat below the fold trigger (the issue 7935 contract).
 	forceFold := policy.Force || IsManualClassTrigger(policy.Trigger) || policy.Trigger == CompactionTriggerOverflow || est >= hard
 	if est < fold && !forceFold {
-		// tl1397(实验档,默认关):低于全量触发线的 ranges 主动小折通道——
-		// 开关关闭时此分支零行为(铁律 2),触发线之上的回收责任仍归全量路径。
-		if out, err, ran := m.rangesFoldBeforeTrigger(ctx, policy, est, fold, hard); ran {
-			return out, err
-		}
+		// tl2045(回合尾部时序):低于全量触发线的 ranges 主动小折检测已迁出
+		// 请求路径——检测+执行在回合结束钩子的空闲窗口跑
+		// (ranges_turn_gap_tl2045.go rangesFoldAtTurnGap),折叠不再阻塞请求。
+		// 低于触发线的 Prepare 如今就是「用当前视图发请求」(消息先到不等
+		// 折叠的常态半边);触发线之上的回收责任仍归全量路径(非 goals)。
 		return prepared, nil
 	}
 

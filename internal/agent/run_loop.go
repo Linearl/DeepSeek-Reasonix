@@ -172,6 +172,10 @@ func (a *Agent) beginRunTurn(ctx context.Context, input string, pinned pinnedRev
 	//（append 在其后），canonical 静默；上回合遗留的 parked fold 安装在此
 	// 补落地（覆盖回合结束 flush 因并发 pass 在飞而回队的情形）。
 	a.flushParkedFoldInstalls("turn-start")
+	// tl2045 (计价半边)：本回合 start 相对上一回合尾 gap fold 安装点的时延
+	// 读数落 compactmetrics（规格 §五 F「实测差值计价」，验收⑤）；无未消费
+	// 安装戳时零成本返回。
+	a.recordRangesGapFoldTurnStart()
 	userCreatedAt := time.Now().UnixMilli()
 	a.activeTurnCreatedAt.Store(userCreatedAt)
 	rawContent := rawInput

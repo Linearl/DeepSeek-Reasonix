@@ -124,6 +124,15 @@ type CompactMetricsRecord struct {
 	// RangesVetoCooldownCount 是累计拒绝次数(veto-rejected 冷却计数)。
 	RangesVetoCooldownCount int64 `json:"ranges_veto_cooldown_count,omitempty"`
 
+	// --- tl2045 ranges_gap_timing fields (回合尾部时序计价) ---
+	// RangesGapPhase 区分两半读数:install(相对回合尾的时延+是否撞下一回合)
+	// 与 next_turn_start(相对安装点的时延)。append-only 审计面,与 context
+	// sidecar 无关,零 sidecar 同步代价。
+	RangesGapPhase   string `json:"ranges_gap_phase,omitempty"`
+	RangesGapLeadMs  int64  `json:"ranges_gap_lead_ms,omitempty"`
+	RangesGapRaced   bool   `json:"ranges_gap_raced,omitempty"`
+	RangesGapFoldIdx int64  `json:"ranges_gap_fold_index,omitempty"`
+
 	// --- fold_declined / fold_failed ---
 	Reason string `json:"reason,omitempty"` // declined gate reason
 	Err    string `json:"err,omitempty"`    // failed attempt error
@@ -153,11 +162,12 @@ type CompactMetricsBuckets struct {
 
 // compactMetrics record kinds.
 const (
-	compactMetricsKindFoldPlan   = "fold_plan"
-	compactMetricsKindFoldDone   = "fold_done"
-	compactMetricsKindRangesFold = "ranges_fold"
-	compactMetricsKindDeclined   = "fold_declined"
-	compactMetricsKindFailed     = "fold_failed"
+	compactMetricsKindFoldPlan        = "fold_plan"
+	compactMetricsKindFoldDone        = "fold_done"
+	compactMetricsKindRangesFold      = "ranges_fold"
+	compactMetricsKindDeclined        = "fold_declined"
+	compactMetricsKindFailed          = "fold_failed"
+	compactMetricsKindRangesGapTiming = "ranges_gap_timing"
 )
 
 // recordCompactMetrics stamps the common fields and appends one line to the

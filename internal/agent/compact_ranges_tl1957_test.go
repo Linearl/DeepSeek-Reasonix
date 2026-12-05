@@ -129,10 +129,12 @@ func TestRangesFoldRespectsProtectedTail(t *testing.T) {
 	a := New(prov, tool.NewRegistry(), sess, Options{
 		ContextWindow: 400_000, CompactRatio: 0.8, RecentKeep: 2,
 	}, event.Discard)
-	prepared, err := a.contextManager().Prepare(context.Background(), ContextPreparePolicy{Trigger: CompactionTriggerPressure})
-	if err != nil {
-		t.Fatalf("Prepare: %v", err)
+	// tl2045: 低于触发线的折叠驱动面随检测点迁移搬进回合尾 gap 通道(断言原样);
+	// prepared 视图=折叠后当前视图(与旧 Prepare 返回语义一致)。
+	if !rangesGapFoldMaintenanceForTest(t, a) {
+		t.Fatalf("ranges lane did not arm below the fold trigger")
 	}
+	prepared := a.contextManager().currentPrepared()
 	if got := countRangesSummaries(a.modelVisibleMessages()); got != 2 {
 		t.Fatalf("summaries = %d, want 2 (digest + ranges note; fold declined unexpectedly)", got)
 	}
@@ -169,8 +171,8 @@ func TestRangesSummaryInputIncludesProtectedTail(t *testing.T) {
 	a := New(prov, tool.NewRegistry(), rangesABCDESession(), Options{
 		ContextWindow: 400_000, CompactRatio: 0.8, RecentKeep: 2,
 	}, event.Discard)
-	if _, err := a.contextManager().Prepare(context.Background(), ContextPreparePolicy{Trigger: CompactionTriggerPressure}); err != nil {
-		t.Fatalf("Prepare: %v", err)
+	if !rangesGapFoldMaintenanceForTest(t, a) {
+		t.Fatalf("ranges lane did not arm below the fold trigger")
 	}
 	reqs := prov.requests()
 	if len(reqs) == 0 {
@@ -283,10 +285,10 @@ func TestRangesVetoStatementMode(t *testing.T) {
 		t.Fatalf("baseline compact: %v", err)
 	}
 	addRangesDelta(sess, 2)
-	prepared, err := a.contextManager().Prepare(context.Background(), ContextPreparePolicy{Trigger: CompactionTriggerPressure})
-	if err != nil {
-		t.Fatalf("Prepare: %v", err)
+	if !rangesGapFoldMaintenanceForTest(t, a) {
+		t.Fatalf("ranges lane did not arm below the fold trigger")
 	}
+	prepared := a.contextManager().currentPrepared()
 	if got := countRangesSummaries(a.modelVisibleMessages()); got != 2 {
 		t.Fatalf("summaries = %d, want 2 (merged consult FOLD must install)", got)
 	}
@@ -330,9 +332,9 @@ func TestRangesVetoConsultAndCooldown(t *testing.T) {
 	}, event.Discard)
 	prepare := func() {
 		t.Helper()
-		if _, err := a.contextManager().Prepare(context.Background(), ContextPreparePolicy{Trigger: CompactionTriggerPressure}); err != nil {
-			t.Fatalf("Prepare: %v", err)
-		}
+		// tl2045: 驱动面搬进回合尾 gap 通道;冷却期检测照常 armed、事务在
+		// 冷却门 decline(不发模型请求)——断言不变。
+		rangesGapFoldMaintenanceForTest(t, a)
 	}
 	// 轮1: 合并式征询返回 KEEP → 不折叠，进入 2 轮冷却。
 	prepare()

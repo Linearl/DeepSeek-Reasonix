@@ -653,6 +653,17 @@ type Agent struct {
 	rangesVetoCooldownLeft atomic.Int64
 	rangesVetoRejections   atomic.Int64
 	rangesInternalTurn     atomic.Bool
+	// tl2045: 回合尾部 gap fold 的两个内存标志(重启归零)。
+	//   rangesGapFolding — gap fold 全程持有 compactionRunMu 期间的在飞标记;
+	//     请求路径读到它且视图低于全量触发线时直接用当前视图发请求(消息先到
+	//     不等折叠),不排队等锁。它刻意**不**抬 maintaining——任务920 的三族
+	//     消费方(控制器准入 park / 写入漏斗 await / steer 注入门)对
+	//     maintaining 的语义都是「等它 settle」,而 gap fold 是可让路的空闲
+	//     工作,等待者一律放行;单飞由 compactionRunMu.TryLock 承担。
+	//   rangesGapFoldInstalledAt — 最近一次 gap fold 安装时刻(UnixNano),下一
+	//     回合 start 消费出「相对下一回合 start 的时延」计价读数(验收⑤)。
+	rangesGapFolding         atomic.Bool
+	rangesGapFoldInstalledAt atomic.Int64
 	// tl1419: 模型驱动 ranges 折叠(model_ranges 触发源)在洪水闸滑动窗口
 	// 内的安装时刻表(UnixNano)。窗口参数与上限由配置活读
 	// (config.ModelRangesFoldWindowLive);并发安全由 compactionRunMu 承担
@@ -2432,6 +2443,13 @@ func (a *Agent) Run(ctx context.Context, input string) (runErr error) {
 	if _, scoped := DeliveryExecutionScopeFromContext(ctx); scoped {
 		defer func() { a.updateDeliveryCheckpoint(runErr) }()
 	}
+	// tl2045 (回合尾部时序)：低于触发线的 ranges 小折检测+执行挪到回合结束
+	// 后的空闲窗口。注册在 Store(0) 之前，LIFO 使钩子在回合标志清零之后跑
+	// （检测+执行都看到「无活跃回合」世界，折点=保护区边界，规格 §二段语义），
+	// 也在 tl2017 的 parked fold flush 之后（检测读的是 flush 后的新鲜视图）。
+	// 执行是异步的（TryLock 单飞、不抬 maintaining），回合立即返回，请求前
+	// 不再被折叠阻塞。
+	defer a.rangesFoldAtTurnGap("turn-end")
 	defer a.activeTurnCreatedAt.Store(0)
 	// tl2017 (B leg)：回合间隙 flush 点①——回合的 canonical 写入已全部完成
 	//（本 defer 链在函数体之后运行），parked 的 fold 安装在此落地。注册在
