@@ -673,12 +673,16 @@ eq(
     );
     const d = new Date(activityAt);
     const pad = (n: number) => String(n).padStart(2, "0");
-    const expectedDate = `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
-    return { exactIsHyphenDate: card.exactTime === expectedDate, metaHasTurns: card.metaLine.startsWith("3 turns · ") };
+    // tl1960: the hover exact time is the tl1547 hyphen calendar date PLUS a
+    // space and local HH:MM ("2026-12-03 11:06", byte-stable across locales).
+    // tl2050 随件修：本断言期望值漏跟 tl1960 形态变更（仍钉纯日期）致全量
+    // UNREGISTERED_FAIL——expected 从同一 activityAt 确定性推导日期+时分，零时钟竞争。
+    const expectedExact = `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())} ${pad(d.getHours())}:${pad(d.getMinutes())}`;
+    return { exactIsHyphenDate: card.exactTime === expectedExact, metaHasTurns: card.metaLine.startsWith("3 turns · ") };
   })(),
   // tl1547 (B1/B2): the meta line follows the 1299 contract and stays
-  // relative in the day band; the exact date is its own line and rides the
-  // hyphen YYYY-MM-DD convention (never locale slashes).
+  // relative in the day band; the exact time rides the hyphen YYYY-MM-DD
+  // convention (never locale slashes) — tl1960 appended local HH:MM.
   { exactIsHyphenDate: true, metaHasTurns: true },
   "hover card pairs the relative meta line with the exact hyphen calendar date for month-old sessions",
 );
