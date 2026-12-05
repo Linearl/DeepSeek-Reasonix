@@ -2245,18 +2245,6 @@ func (c *Config) SetExperimentalCheckpointDrift(enabled bool) error {
 	return nil
 }
 
-// CheckpointDriftLive is the package-level read for the tl2024 detector
-// switch, same read-only live semantics as PrepairAutospliceLive. The detector
-// reads it once per load before any drift-specific IO; with the switch off the
-// load path is byte-for-byte identical to the pre-tl2024 baseline.
-func CheckpointDriftLive() bool {
-	cfg, err := LoadUserConfigReadOnly()
-	if err != nil || cfg == nil {
-		return false
-	}
-	return cfg.Agent.ExperimentalCheckpointDrift
-}
-
 // ModelRangesFoldWindowLive returns the effective flood-gate window
 // parameters (minutes, max folds), resolving the 0 = built-in defaults so
 // callers never see unset knobs. Invalid stored values (hand-edited TOML

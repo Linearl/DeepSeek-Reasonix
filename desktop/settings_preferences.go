@@ -660,10 +660,16 @@ func (a *App) SetExperimentalPrepairAutosplice(enabled bool) error {
 
 // SetExperimentalCheckpointDrift toggles tl2024's checkpoint external-change
 // drift detection (iron rule 2: default off — off keeps the detector out of
-// the load path entirely). Live read per load; advisory only, nothing is ever
-// blocked or rewritten; the lab card communicates the unstable tier.
+// the load path entirely). Advisory only, nothing is ever blocked or
+// rewritten; the lab card communicates the unstable tier. The config write
+// rides applyConfigOnly and the package gate re-stores on success, so the
+// banner path applies without a restart (boot covers the restart case).
 func (a *App) SetExperimentalCheckpointDrift(enabled bool) error {
-	return a.applyConfigOnly(func(c *config.Config) error { return c.SetExperimentalCheckpointDrift(enabled) })
+	if err := a.applyConfigOnly(func(c *config.Config) error { return c.SetExperimentalCheckpointDrift(enabled) }); err != nil {
+		return err
+	}
+	agent.SetCheckpointDriftGate(enabled)
+	return nil
 }
 
 // SetExperimentalModelRangesCompact toggles tl1419's model-driven ranges

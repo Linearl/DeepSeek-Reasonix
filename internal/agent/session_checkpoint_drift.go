@@ -5,8 +5,8 @@ import (
 	"encoding/hex"
 	"log/slog"
 	"os"
+	"sync/atomic"
 
-	"reasonix/internal/config"
 	"reasonix/internal/store"
 )
 
@@ -69,6 +69,20 @@ func (s *Session) CheckpointDrift() *SessionCheckpointDrift {
 	return s.checkpointDrift
 }
 
+// checkpointDriftGate carries the tl2024 lab switch as a boot-resolved atomic
+// (SetPinnedIndexMode precedent): internal/boot resolves
+// experimental_checkpoint_drift once at build time and the desktop flip
+// re-stores it live, so the load path reads one atomic word instead of
+// re-parsing config.toml on every load/save-classify. Default off keeps the
+// load path byte-identical (iron rule 2).
+var checkpointDriftGate atomic.Bool
+
+// SetCheckpointDriftGate resolves the tl2024 lab switch into the package
+// gate. internal/boot calls it once per build with the saved config value;
+// desktop's SetExperimentalCheckpointDrift re-stores it after a config flip
+// so the banner path applies without a restart.
+func SetCheckpointDriftGate(on bool) { checkpointDriftGate.Store(on) }
+
 // detectSessionCheckpointDrift runs the tl2024 gate ladder after a successful
 // native event-log replay. Callers hold the save-path lock (the load itself
 // took it), so the checkpoint/index/log reads are serialized against saves and
@@ -77,8 +91,9 @@ func (s *Session) CheckpointDrift() *SessionCheckpointDrift {
 // just accumulated); a hasher-level encode failure falls back to a fresh pass
 // over replay.msgs, mirroring the loadSessionDisplayMessages digest funnel.
 func detectSessionCheckpointDrift(ctx context.Context, sessionPath, logPath string, replay sessionEventReplay, replayHasher *sessionTranscriptHasher) *SessionCheckpointDrift {
-	// 门1：开关关 = 判定体整体不进入，零 drift 专属 IO。
-	if !config.CheckpointDriftLive() {
+	// 门1：开关关 = 判定体整体不进入，零 drift 专属 IO（boot 解析的原子门，
+	// 读路径只碰一个 atomic word）。
+	if !checkpointDriftGate.Load() {
 		return nil
 	}
 	// 门2：torn/corrupt log（重放到 last clean record）与空重放都交给既有

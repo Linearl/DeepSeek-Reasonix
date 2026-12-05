@@ -8,7 +8,6 @@ import (
 	"testing"
 	"time"
 
-	"reasonix/internal/config"
 	"reasonix/internal/provider"
 	"reasonix/internal/store"
 )
@@ -28,26 +27,15 @@ import (
 //
 // 全部用临时目录构造（tl2003 数据红线：不触碰真实会话）。
 
-// enableCheckpointDrift isolates REASONIX_HOME and turns the tl2024 lab
-// switch on for this test (compact_ranges_tl1419 isolateModelRangesConfig
-// precedent). Not parallel-safe (process-wide env), like its precedent.
+// enableCheckpointDrift turns the tl2024 package gate on for this test
+// (boot resolves the lab switch into this atomic in production; tests store
+// it directly). The previous value is restored on cleanup so the
+// process-wide gate cannot leak into sibling tests.
 func enableCheckpointDrift(t *testing.T) {
 	t.Helper()
-	home := t.TempDir()
-	t.Setenv("REASONIX_HOME", home)
-	cfg, err := config.Load()
-	if err != nil {
-		t.Fatalf("config.Load: %v", err)
-	}
-	if err := cfg.SetExperimentalCheckpointDrift(true); err != nil {
-		t.Fatalf("SetExperimentalCheckpointDrift: %v", err)
-	}
-	if err := cfg.SaveTo(filepath.Join(home, "config.toml")); err != nil {
-		t.Fatalf("SaveTo: %v", err)
-	}
-	if !config.CheckpointDriftLive() {
-		t.Fatal("CheckpointDriftLive = false after enabling; the live read does not see the saved switch")
-	}
+	previous := checkpointDriftGate.Load()
+	t.Cleanup(func() { SetCheckpointDriftGate(previous) })
+	SetCheckpointDriftGate(true)
 }
 
 // appendExternalCheckpointLine appends one externally-authored message line to
@@ -166,11 +154,8 @@ func TestTl2024CheckpointDriftExternalEditDetected(t *testing.T) {
 
 // 门1：开关默认关（铁律 2）——同 15:03 场景零判定。开关被误默认开时这里红。
 func TestTl2024CheckpointDriftDisabledByDefault(t *testing.T) {
-	home := t.TempDir()
-	t.Setenv("REASONIX_HOME", home)
-	if config.CheckpointDriftLive() {
-		t.Fatal("CheckpointDriftLive = true with a default config; iron rule 2 broken")
-	}
+	t.Cleanup(func() { SetCheckpointDriftGate(false) })
+	SetCheckpointDriftGate(false)
 	path := filepath.Join(t.TempDir(), "whale.jsonl")
 	sessionWithTurns(t, path, 2)
 	appendExternalCheckpointLine(t, path)

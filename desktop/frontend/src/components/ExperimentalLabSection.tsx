@@ -2326,8 +2326,8 @@ const [selected, setSelected] = useState<ExperimentFeatureId>("autopilot");
           {selected === "checkpointDrift" && (
             /* tl2024: checkpoint 外部改动漂移检测（存储组独立卡）。读侧防线：
                load 时判定 checkpoint 与事件日志重放的一致性，判中只上浮横幅
-               不阻断任何行为、写路径零触碰；未稳定档，默认关=load 路径零新增
-               IO；load 现读开关，翻转即生效。 */
+               不阻断任何行为、写路径零触碰；未稳定档，默认关=load 路径只读
+               一个原子门；boot 快照消费，桌面翻转成功即时同步门（免重启）。 */
             <SettingsField testId="lab-toggle-checkpointDrift" label={labLabel("checkpointDrift", t("settings.checkpointDrift"))} hint={t("settings.checkpointDriftHint")} icon={<Sparkles size={18} />}>
               <SettingsOptions layout="field" className="set-seg">
                 {[false, true].map((on) => (

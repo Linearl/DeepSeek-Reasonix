@@ -1020,6 +1020,13 @@ func build(ctx context.Context, opts Options) (*BuildResult, error) {
 	// bypass (background index stops injecting, pinned only), OFF keeps the
 	// default slimmed injection pipeline. Restart to apply.
 	memory.SetMemoryIndexSlimMode(cfg.Agent.ExperimentalMemoryIndexSlim)
+	// tl2024: resolve the checkpoint external-change drift detector gate
+	// (agent experimental_checkpoint_drift) the same way — the load path reads
+	// one atomic word instead of re-parsing config on every load/save
+	// classify; the desktop flip re-stores the gate live so the banner path
+	// applies without a restart. Default off keeps the load path
+	// byte-identical (iron rule 2).
+	agent.SetCheckpointDriftGate(cfg.Agent.ExperimentalCheckpointDrift)
 	if !memReused {
 		mem = memory.Load(memOptions)
 	}
