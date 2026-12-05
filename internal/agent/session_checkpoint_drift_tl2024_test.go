@@ -71,7 +71,7 @@ func appendExternalCheckpointLine(t *testing.T, path string) {
 	if err := f.Close(); err != nil {
 		t.Fatalf("close checkpoint: %v", err)
 	}
-	forceMtimes(t, path, 2*time.Hour, 1*time.Hour)
+	forceMtimes(t, path, 1*time.Hour, 2*time.Hour)
 }
 
 // truncateLastCheckpointLine drops the checkpoint's final line and ages the
@@ -88,7 +88,7 @@ func truncateLastCheckpointLine(t *testing.T, path string) {
 	if err := os.WriteFile(path, []byte(trimmed[:idx+1]), 0o644); err != nil {
 		t.Fatalf("truncate checkpoint: %v", err)
 	}
-	forceMtimes(t, path, 1*time.Hour, 2*time.Hour)
+	forceMtimes(t, path, 2*time.Hour, 1*time.Hour)
 }
 
 // forceMtimes pins deterministic mtimes: the checkpoint dated checkpointAge
@@ -191,7 +191,7 @@ func TestTl2024CheckpointDriftHealthySaveSilent(t *testing.T) {
 	sessionWithTurns(t, path, 2)
 	// 正常保存的时序里 checkpoint 恒晚于事件日志落笔；把两个文件都拨到
 	// 「checkpoint 更新」的明确形态，字节相等门（门4）必须独自压住。
-	forceMtimes(t, path, 2*time.Hour, 1*time.Hour)
+	forceMtimes(t, path, 1*time.Hour, 2*time.Hour)
 	for i := 0; i < 2; i++ {
 		loaded, err := LoadSession(path)
 		if err != nil {
@@ -268,12 +268,13 @@ func TestTl2024CheckpointDriftCheckpointOnlySilent(t *testing.T) {
 }
 
 // 附加：display index sidecar 缺失 → 快拒失守，退化为全判定——digest 相等
-// 仍然静默（sidecar 延迟只多耗时，不多报）。
+// 仍然静默（sidecar 延迟只多耗时，不多报）。checkpoint 拨到更新形态，让
+// 全判定真正走满（若只靠 mtime 门排除则本测试空转）。
 func TestTl2024CheckpointDriftMissingSidecarStillSilent(t *testing.T) {
 	enableCheckpointDrift(t)
 	path := filepath.Join(t.TempDir(), "whale.jsonl")
 	sessionWithTurns(t, path, 2)
-	forceMtimes(t, path, 2*time.Hour, 1*time.Hour)
+	forceMtimes(t, path, 1*time.Hour, 2*time.Hour)
 	if err := os.Remove(store.SessionDisplayIndex(path)); err != nil {
 		t.Fatalf("remove display index: %v", err)
 	}
