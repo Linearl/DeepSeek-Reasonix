@@ -74,8 +74,6 @@ func TestRenderTOMLRoundTripsLabSwitches(t *testing.T) {
 	orig.Desktop.ExperimentalCompletionSummary = boolPtr(true) // completionSummary (*bool, nil means on)
 	orig.Agent.ExperimentalAutoLoadOlder = true                // autoLoadOlder ([agent] authoritative after task 473)
 	orig.Desktop.ExperimentalSplitView = true                  // splitView
-	orig.Agent.ExperimentalComposerDraft = true                // draftPersistence
-	orig.Agent.ExperimentalSelectionActions = true             // selectionActions
 	orig.Desktop.ExperimentalQuestionSearch = boolPtr(true)    // questionSearch (*bool, nil means on)
 	// tl1487 四组：opencodeGoUsage fixture 行随键退役移除。
 	orig.Desktop.ExperimentalRestartUpdate = true // M6
@@ -203,8 +201,8 @@ func TestRenderTOMLRoundTripsLabSwitches(t *testing.T) {
 		"experimental_curate_context = true",
 		// tl1378：review hint 提示层（同卡附属行，只提示不代劳）。
 		"experimental_review_hint = true",
-		"experimental_composer_draft = true",
-		"experimental_selection_actions = true",
+		// tl2053 B2：composer_draft 期望行随字段退役移除（保存掉行）。
+		// tl2053 B2：selection_actions 期望行随字段退役移除（保存掉行）。
 		// tl1487 四组：experimental_opencode_go_usage 键随「不提供开关、始终
 		// 打开」退役，渲染表不再输出（fixed-key-set 集合随键收缩）。
 	} {
@@ -252,14 +250,13 @@ func TestRenderTOMLRoundTripsLabSwitches(t *testing.T) {
 		// 子键 tasklist_db_path 往返仍在下方（路径配置非开关）。
 		"agent.experimental_full_access": got.Agent.ExperimentalFullAccess,
 		// tl1816：总开关键退役——往返面改钉三子开关显式值。
-		"agent.safety_idle_terminate":                got.Agent.SafetyIdleTerminate != nil && *got.Agent.SafetyIdleTerminate,
-		"agent.safety_loop_streak_note":              got.Agent.SafetyLoopStreakNote != nil && !*got.Agent.SafetyLoopStreakNote,
-		"agent.safety_event_wait_recheck":            got.Agent.SafetyEventWaitRecheck != nil && *got.Agent.SafetyEventWaitRecheck,
-		"agent.experimental_proactive_compact":       got.Agent.ExperimentalProactiveCompact,
-		"agent.experimental_cold_cache_compact":      got.Agent.ExperimentalColdCacheCompact,
-		"agent.experimental_high_speed_model":        got.Agent.ExperimentalHighSpeedModel,
-		"agent.experimental_composer_draft":          got.Agent.ExperimentalComposerDraft,
-		"agent.experimental_selection_actions":       got.Agent.ExperimentalSelectionActions,
+		"agent.safety_idle_terminate":           got.Agent.SafetyIdleTerminate != nil && *got.Agent.SafetyIdleTerminate,
+		"agent.safety_loop_streak_note":         got.Agent.SafetyLoopStreakNote != nil && !*got.Agent.SafetyLoopStreakNote,
+		"agent.safety_event_wait_recheck":       got.Agent.SafetyEventWaitRecheck != nil && *got.Agent.SafetyEventWaitRecheck,
+		"agent.experimental_proactive_compact":  got.Agent.ExperimentalProactiveCompact,
+		"agent.experimental_cold_cache_compact": got.Agent.ExperimentalColdCacheCompact,
+		"agent.experimental_high_speed_model":   got.Agent.ExperimentalHighSpeedModel,
+		// tl2053 B2：composer_draft/selection_actions 往返行随字段退役移除。
 		"agent.experimental_orphan_handling":         got.Agent.ExperimentalOrphanHandling,
 		"desktop.experimental_cache_tuning":          got.Desktop.ExperimentalCacheTuning,
 		"desktop.experimental_quick_commands":        got.Desktop.ExperimentalQuickCommands,

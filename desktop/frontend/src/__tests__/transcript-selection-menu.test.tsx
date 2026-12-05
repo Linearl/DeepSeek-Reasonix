@@ -606,7 +606,7 @@ console.log(`\n${passed} passed, ${failed} failed, ${passed + failed} total`);
   await act(async () => {
     root2.render(
       <LocaleProvider>
-        <TranscriptSelectionMenu onAddToChat={(text) => additions.push(text)} onQuickAction={runner} quickActionsEnabled />
+        <TranscriptSelectionMenu onAddToChat={(text) => additions.push(text)} onQuickAction={runner} />
       </LocaleProvider>,
     );
     await flushTimers();
@@ -685,7 +685,7 @@ console.log(`\n${passed} passed, ${failed} failed, ${passed + failed} total`);
   await act(async () => {
     root3.render(
       <LocaleProvider>
-        <TranscriptSelectionMenu onAddToChat={(text) => additions.push(text)} onQuickAction={failing} quickActionsEnabled />
+        <TranscriptSelectionMenu onAddToChat={(text) => additions.push(text)} onQuickAction={failing} />
       </LocaleProvider>,
     );
     await flushTimers();
@@ -734,7 +734,6 @@ console.log(`\n${passed} passed, ${failed} failed, ${passed + failed} total`);
           resetKey="tab-logical"
           onAddToChat={() => {}}
           onQuickAction={runner}
-          quickActionsEnabled
         />
       </LocaleProvider>,
     );

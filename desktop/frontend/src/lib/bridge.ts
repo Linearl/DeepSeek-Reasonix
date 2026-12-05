@@ -7364,9 +7364,7 @@ function makeMockApp(): AppBindings {
         statusBarItems,
         checkUpdates,
         conversationWidth,
-        // Task 514: boot snapshot carries the task-369 gate like the real
-        // backend, so the preference store does not reset on a mock reload.
-        experimentalSelectionActions: settings.experimentalSelectionActions === true,
+        // tl2053 B2：task-369 gate 快照项随撤开关退役（悬浮卡恒开）。
         // tl1817: the MiMo TTS speak gate rides the same boot snapshot.
         experimentalMimoTts: settings.experimentalMimoTts === true,
       })) as DesktopStartupSettingsView;

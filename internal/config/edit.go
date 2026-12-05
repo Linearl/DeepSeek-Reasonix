@@ -2375,13 +2375,7 @@ func (c *Config) ProactiveCompactCooldownMinutesLive() int {
 	return c.Agent.ProactiveCompactCooldownMinutes
 }
 
-// SetExperimentalComposerDraft toggles cross-restart composer draft
-// persistence (task 318.3, iron rule 2: default off — off restores the
-// pre-#9580 runtime-memory-only drafts).
-func (c *Config) SetExperimentalComposerDraft(enabled bool) error {
-	c.Agent.ExperimentalComposerDraft = enabled
-	return nil
-}
+// tl2053 B2：SetExperimentalComposerDraft 随「输入与选区」页移除退役（草稿恒持久化，无键可写）。
 
 // SetFallbackModel stores the provider/model pair used after a quota
 // exhaustion. A bare model id is rejected: without the provider half the

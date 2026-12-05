@@ -2989,11 +2989,11 @@ export interface DesktopStartupSettingsView {
   experimentalHighSpeedModel?: boolean;
   experimentalProactiveCompact?: boolean;
   proactiveCompactCooldownMinutes?: number;
-  experimentalComposerDraft?: boolean;
+  // tl2053 B2：experimentalComposerDraft 视图字段随页移除退役（草稿恒持久化）。
   // Task 514: task-369 selection quick-actions gate on the boot snapshot —
   // without it the preference store resets to off on every restart while the
   // settings switch (full Settings() view) still reads on.
-  experimentalSelectionActions?: boolean;
+  // tl2053 B2：experimentalSelectionActions 视图字段随页移除退役（悬浮卡恒开）。
   /** tl1817: read-aloud MiMo TTS speak gate on the boot snapshot (task 514 rule). */
   experimentalMimoTts?: boolean;
   bot: BotSettingsView;

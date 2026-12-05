@@ -132,8 +132,8 @@ var labBulkSetters = map[string]func(*Config, bool) error{
 	"completionSummary": func(c *Config, on bool) error { return c.SetExperimentalCompletionSummary(on) },
 	"autoLoadOlder":     func(c *Config, on bool) error { return c.SetExperimentalAutoLoadOlder(on) },
 	"splitView":         func(c *Config, on bool) error { return c.SetExperimentalSplitView(on) },
-	"draftPersistence":  func(c *Config, on bool) error { return c.SetExperimentalComposerDraft(on) },
-	"selectionActions":  func(c *Config, on bool) error { c.Agent.ExperimentalSelectionActions = on; return nil },
+	// tl2053 B2：draftPersistence/selectionActions 批量条目随「输入与选区」页
+	// 移除退役（恒开，无 setter 可调）。
 	"questionSearch":    func(c *Config, on bool) error { return c.SetExperimentalQuestionSearch(on) },
 	"feedback":          func(c *Config, on bool) error { return c.SetExperimentalFeedback(on) },
 	"sidebarHoverLeft":  func(c *Config, on bool) error { return c.SetExperimentalSidebarHoverLeft(on) },

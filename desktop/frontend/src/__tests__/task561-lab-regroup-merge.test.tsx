@@ -139,7 +139,8 @@ console.log("\ntask 561 lab regroup + merged cards");
   // 卡随撤开关整体退役（页内仅启动遮罩一项）——27→26。
   // tl2024：checkpointDrift 入存储组——26→27（基点预存红收口，tl2039）。
   // tl2053 B1/B2：subagentSuite 页移除（B1 commit）——27→26。
-  ok(defEntries.length === 26, `default layout carries exactly 26 rail entries (tl2053 B1 retirement; got ${defEntries.length})`);
+  // tl2053 B2：inputSelection 页移除——26→25。
+  ok(defEntries.length === 25, `default layout carries exactly 25 rail entries (tl2053 B1+B2 retirement; got ${defEntries.length})`);
   // yaml 与内置默认同构同序（yaml 用 6 空格缩进标 entries、10 空格标 members）。
   const yamlText = readFileSync(fileURLToPath(new URL("../lab/lab-layout.yaml", import.meta.url)), "utf8");
   const yamlEntries = [...yamlText.matchAll(/^ {6}- id: (\w+)$/gm)].map((m) => m[1]);
@@ -185,11 +186,11 @@ console.log("\ntask 561 lab regroup + merged cards");
   // 退役 → ui 8→7，总数 26。tl2024：checkpointDrift 卡入存储组 → storage
   // 3→4、总数 27（本 pin 漏跟=基点预存红，tl2039 顺手收口；tl2039 成员行
   // 登记不占 rail，census 不变）。
-  // tl2053 B1：subagentSuite 页移除出 ui 组——ui 7→6。
-  ok(groups["automation"] === 4 && groups["efficiency"] === 5 && groups["ui"] === 6 &&
+  // tl2053 B1/B2：subagentSuite/inputSelection 两页移除出 ui 组——ui 7→5。
+  ok(groups["automation"] === 4 && groups["efficiency"] === 5 && groups["ui"] === 5 &&
      groups["observability"] === 4 && groups["dev-debug"] === 1 && groups["storage"] === 4 && groups["infra"] === 2 &&
      groups["memory-context"] === undefined,
-    `group counts are 4/5/6/4/1/4/2 across 7 groups (tl2053 B1 retirement; got ${JSON.stringify(groups)})`);
+    `group counts are 4/5/5/4/1/4/2 across 7 groups (tl2053 B1+B2 retirement; got ${JSON.stringify(groups)})`);
   ok(new Set(defEntries).size === defEntries.length, "no duplicate rail ids");
   // 任务 722 六点：safetyCostControl 在提效组；sessionCollabAutoFold /
   // messageMerge 以成员身份存在，不再占 rail 入口（tl2002: compactModel 成员
@@ -302,14 +303,12 @@ const families: Array<{ id: string; endMarker: string; members: Array<{ label: s
     { label: "782 questionSearch", field: "s.experimentalQuestionSearch", setter: "app.SetExperimentalQuestionSearch(on)" },
     { label: "782 autoLoadOlder", field: "s.experimentalAutoLoadOlder", setter: "app.SetExperimentalAutoLoadOlder(on)" },
   ] },
-  // tl1309 卡④：completionSummary pane 退役入「会话与任务面板」卡——endMarker 随迁。
-  // tl1309 卡④②段修订：completionSummary 分支退役后，inputSelection 的物理
-  // 后继分支是 interactionPresentation——endMarker 随迁（sessionTaskPanels 分支
-  // 在文件更早位置，作 endMarker 会把 slice 截断为空）。
-  { id: "inputSelection", endMarker: '{selected === "interactionPresentation" && (', members: [
-    { label: "782 draftPersistence", field: "s.experimentalComposerDraft", setter: "app.SetExperimentalComposerDraft(on)" },
-    { label: "782 selectionActions", field: "s.experimentalSelectionActions", setter: "app.SetExperimentalSelectionActions(on)" },
-  ] },
+  // tl2053 B2（用户图6「输入与选区移除，所有选项常开」）：inputSelection
+  // pane/两成员行（draftPersistence/selectionActions）随页整页移除退役——
+  // searchHistory 的 endMarker 随迁到 inputSelection 的物理后继分支
+  // interactionPresentation？否——searchHistory 的原 endMarker 是 homePointer
+  // （782 源码序），保持不动；inputSelection 条目随页消亡（重加 setter 接线
+  // 而无 pane 即红）。
   // 任务 783：用量监测卡——GLM Plan 行只读（无键）；tl1487 四组：Go 用量行
   // 亦退役为只读展示行（「不提供开关、始终打开」，SettingsOpenCodeGoUsageCard
   // 无 props 渲染）。
@@ -502,7 +501,8 @@ for (const id of [
   "safetyCostControl", "modelStrategy", "contextGovernance",
   "devDebug", "updateFeedback", "sessionStore",
   // 任务 782：三张合并卡容器 id 进 union。
-  "viewLayout", "searchHistory", "inputSelection",
+  // tl2053 B2：inputSelection id 随页移除出 union（重加 id 而无 pane 即红）。
+  "viewLayout", "searchHistory",
   // 任务 783：用量监测容器 id 进 union。
   "usageMonitoring",
   // 任务 961：两张合并卡容器 id 进 union。

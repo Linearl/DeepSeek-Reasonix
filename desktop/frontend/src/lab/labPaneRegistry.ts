@@ -87,7 +87,6 @@ export type ExperimentFeatureId =
 
   // 任务 782：输入与选区合并卡（草稿持久化 + 选区快捷操作）——
   // draftPersistence/selectionActions 独立 pane 退役为卡内成员行。
-  | "inputSelection"
   // Task 385a: lab 回答风格 (output style selector + persistence)——任务 961
   // 随「交互与呈现」合并卡退役为卡内成员行（union id 摘除，742 先例）。
   // Task 257: full access (yolo).
@@ -191,10 +190,8 @@ export const LAB_PANE_IDS: ReadonlySet<string> = new Set([
   // 四散条独立 pane id 摘除（961 先例）。
   "sessionTaskPanels",
   "searchHistory",
-  // tl2053 B1：subagentSuite 白名单 id 随页整页移除（3 能力恒开，无配置面；
-  // 旧配置值忽略）。tl2053 B2：inputSelection 白名单 id 随页移除（同口径，
-  // 随 B2 commit 摘除）。
-  "inputSelection",
+  // tl2053 B1/B2：subagentSuite / inputSelection 白名单 id 随页整页移除
+  // （恒开能力，无配置面；旧配置值忽略）。
   "usageMonitoring",
   "updateFeedback",
   // tl1309 卡②：monitoring 独立 pane 退役——「运行可观测」合并卡成员行

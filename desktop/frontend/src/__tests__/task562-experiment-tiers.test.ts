@@ -211,7 +211,7 @@ console.log("\ntask 562 lab three-tier badges");
   // tl2053 B1：subagentPanel pick 随「子代理」页整页移除出墙（页已退役，
   // 「发现并开启」收录目的已尽；fork-features.yaml labPicks 条目随件摘除）
   // ——16→15。
-  ok(LAB_WALL_PICKS.length === 15, `wall carries exactly 15 picks (tl2053 B1 retirement; got ${LAB_WALL_PICKS.length})`);
+  ok(LAB_WALL_PICKS.length === 14, `wall carries exactly 14 picks (tl2053 B1+B2 retirement; got ${LAB_WALL_PICKS.length})`);
   const picks = LAB_WALL_PICKS as readonly string[];
   ok(picks.every((id) => isTierFeatureId(id)), "every pick is a registered 表A feature");
   const pickCounts: Record<LabTier, number> = { stable: 0, recommended: 0, optional: 0, unstable: 0, retired: 0 };
@@ -223,9 +223,9 @@ console.log("\ntask 562 lab three-tier badges");
   // tl1265 第2轮：splitView 可选→推荐（图墙 pick 随之变推荐）——
   // pick 拆分 3 稳定 + 13 推荐 + 0 可选。
   // tl2053 B1：subagentPanel（推荐）出墙——3 稳定 + 12 推荐 + 0 可选。
-  ok(pickCounts.stable === 3 && pickCounts.recommended === 12 && pickCounts.optional === 0,
-    `pick tier split is 稳定 3 + 推荐 12 + 可选 0 (tl2053 B1; got ${JSON.stringify(pickCounts)})`);
-  ok(new Set(picks).size === 15, "no duplicate picks");
+  ok(pickCounts.stable === 3 && pickCounts.recommended === 11 && pickCounts.optional === 0,
+    `pick tier split is 稳定 3 + 推荐 11 + 可选 0 (tl2053 B1+B2; got ${JSON.stringify(pickCounts)})`);
+  ok(new Set(picks).size === 14, "no duplicate picks");
 }
 
 // ③ frontend register ↔ Go registry (render.go) agreement.
@@ -311,7 +311,9 @@ console.log("\ntask 562 lab three-tier badges");
   // 随件下调（本件 B1：subagentPanel/subagentDetail/subagentTps 三条，74→71；
   // B2 draftPersistence/selectionActions 两条、B3 sessionWall 一条随各 commit
   // 再下调）。
-  ok(Object.keys(goTiers).length >= 71, `Go registry parses to >= 71 entries (tl1844 ratchet, 71 after the tl2053 B1 retirement; got ${Object.keys(goTiers).length})`);
+  // tl2053 B2：draftPersistence/selectionActions 两 Go 条目随页退役——71→69
+  // （有意退役批次随件下调，棘轮口径不变）。
+  ok(Object.keys(goTiers).length >= 69, `Go registry parses to >= 69 entries (tl1844 ratchet, 69 after the tl2053 B1+B2 retirement; got ${Object.keys(goTiers).length})`);
 
   const feIds = Object.keys(EXPERIMENT_FEATURE_TIERS).sort();
   const goIds = Object.keys(goTiers).sort();
@@ -348,8 +350,10 @@ console.log("\ntask 562 lab three-tier badges");
   // tl2039：reasoningOnlyContinuation（图5→推荐；键在 labNonFeatureKeys 豁免
   // 表 config-only）+ autonomousIdleTerminate/loopStreakNote/eventWaitRecheck
   // （图6 三条→推荐；517 键级合并后随 safetyCostControl 族，Go 渲染表无条目）
-  // 四 feOnly 豁免随登记入清单——24→28。
-  ok(JSON.stringify(feOnly) === JSON.stringify(["autonomousIdleTerminate", "autopilot", "coldCacheCompact", "collabHub", "eventWaitRecheck", "fallbackModel", "gcPercent", "glmPlanUsage", "goalTokenBudgetM", "heartbeatRotation", "idleReleaseMinutes", "inputSelection", "interactionPresentation", "logManagement", "loopStreakNote", "opencodeGoUsage", "reasoningOnlyContinuation", "resourceGovernance", "runtimeObservability", "searchHistory", "sessionCollab", "sessionStorage", "sessionTaskPanels", "smartAutomation", "tabManagement", "usageMonitoring", "viewLayout", "workflowPanel", "workflowTemplates"]),
+  // 四 feOnly 豁免随登记入清单——24→28。tl2053 B1/B2：subagentSuite/
+  // inputSelection 两页随页退役出豁免清单（两侧注册表同步退役，tl1855
+  // startupSplash 先例）。
+  ok(JSON.stringify(feOnly) === JSON.stringify(["autonomousIdleTerminate", "autopilot", "coldCacheCompact", "collabHub", "eventWaitRecheck", "fallbackModel", "gcPercent", "glmPlanUsage", "goalTokenBudgetM", "heartbeatRotation", "idleReleaseMinutes", "interactionPresentation", "logManagement", "loopStreakNote", "opencodeGoUsage", "reasoningOnlyContinuation", "resourceGovernance", "runtimeObservability", "searchHistory", "sessionCollab", "sessionStorage", "sessionTaskPanels", "smartAutomation", "tabManagement", "usageMonitoring", "viewLayout", "workflowPanel", "workflowTemplates"]),
     `frontend-only ids are exactly the display/json-bridge/container exemptions (got ${JSON.stringify(feOnly)})`);
   let mismatch = 0;
   for (const id of feIds) {
@@ -530,8 +534,7 @@ console.log("\ntask 562 lab three-tier badges");
     `searchHistory: tl1487 all-recommended input aggregates to the single 推荐 badge (got ${JSON.stringify(railTiersForDefault("searchHistory"))} → ${String(agg("searchHistory"))})`);
   ok(JSON.stringify(railTiersForDefault("viewLayout")) === JSON.stringify(["recommended", "optional"]) && agg("viewLayout") === "recommended",
     `viewLayout: tl 1125 推荐 container + optional members aggregate to the single 推荐 badge (got ${JSON.stringify(railTiersForDefault("viewLayout"))} → ${String(agg("viewLayout"))})`);
-  ok(JSON.stringify(railTiersForDefault("inputSelection")) === JSON.stringify(["recommended"]) && agg("inputSelection") === "recommended",
-    `inputSelection: tl1487 三组 all-recommended members aggregate to 推荐 (got ${JSON.stringify(railTiersForDefault("inputSelection"))})`);
+  // tl2053 B2：inputSelection 聚合钉随页整页移除退役（容器与成员出表，恒开无卡）。
   // 任务 961：automation/efficiency 两张合并卡钉聚合终值——容器徽章 =
   // 成员最高档。tl1265 第2轮：heartbeatBackground 可选→推荐（dec-73872eee136e22de）
   // ——smartAutomation 输入 [推荐,可选] → 终值 可选→推荐。

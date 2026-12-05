@@ -711,8 +711,8 @@ type SettingsView struct {
 	ExperimentalHighSpeedModel      bool `json:"experimentalHighSpeedModel"`
 	ExperimentalProactiveCompact    bool `json:"experimentalProactiveCompact"`
 	ProactiveCompactCooldownMinutes int  `json:"proactiveCompactCooldownMinutes"`
-	ExperimentalComposerDraft       bool `json:"experimentalComposerDraft"`
-	ExperimentalSelectionActions    bool `json:"experimentalSelectionActions"`
+	// tl2053 B2：experimentalComposerDraft/SelectionActions 视图字段随页移除退役
+	// （草稿恒持久化、悬浮卡恒开）。
 	// tl1817: read-aloud MiMo TTS transport gate (interactionPresentation lab
 	// member; default off = system speechSynthesis unchanged).
 	ExperimentalMimoTts bool `json:"experimentalMimoTts"`
@@ -1070,12 +1070,8 @@ type DesktopStartupSettingsView struct {
 	ExperimentalHighSpeedModel      bool `json:"experimentalHighSpeedModel"`
 	ExperimentalProactiveCompact    bool `json:"experimentalProactiveCompact"`
 	ProactiveCompactCooldownMinutes int  `json:"proactiveCompactCooldownMinutes"`
-	ExperimentalComposerDraft       bool `json:"experimentalComposerDraft"`
-	// Task 514: selection quick-actions gate (task 369) rides the same boot
-	// snapshot. This view missing the field is the "开不了" root cause: every
-	// restart fed the frontend store an undefined flag (= off) while the
-	// settings switch — reading the full Settings() view — still showed on.
-	ExperimentalSelectionActions bool `json:"experimentalSelectionActions"`
+	// tl2053 B2：experimentalComposerDraft/SelectionActions 视图字段随页移除
+	// 退役（草稿恒持久化、悬浮卡恒开——task 514 的「开不了」教训面随键退役）。
 	// tl1817: MiMo TTS gate rides the boot snapshot like task 514 — without
 	// it the frontend speak gate resets to off on every restart while the
 	// settings switch keeps reading on.
@@ -2263,8 +2259,7 @@ func (a *App) Settings() SettingsView {
 		ExperimentalCurateContext:       cfg.Agent.ExperimentalCurateContext,
 		ExperimentalReviewHint:          cfg.Agent.ExperimentalReviewHint,
 		ProactiveCompactCooldownMinutes: cfg.Agent.ProactiveCompactCooldownMinutes,
-		ExperimentalComposerDraft:       cfg.Agent.ExperimentalComposerDraft,
-		ExperimentalSelectionActions:    cfg.Agent.ExperimentalSelectionActions,
+		// tl2053 B2：视图装配随字段退役删除（两能力恒开）。
 		// tl1817: MiMo TTS transport gate readback (click-time live read).
 		ExperimentalMimoTts:            cfg.Desktop.ExperimentalMimoTts,
 		ExperimentalLocalServer:        cfg.Desktop.ExperimentalLocalServer,

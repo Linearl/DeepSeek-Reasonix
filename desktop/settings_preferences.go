@@ -715,17 +715,8 @@ func (a *App) SetExperimentalReviewHint(enabled bool) error {
 	return a.applyConfigOnly(func(c *config.Config) error { return c.SetExperimentalReviewHint(enabled) })
 }
 
-// SetExperimentalComposerDraft toggles cross-restart composer draft
-// persistence (task 318.3; the frontend live-reads this on settings change).
-// SetExperimentalSelectionActions toggles the selection quick-actions
-// floating card (task 369). Ships off (fork rule 2): off = the selection
-// menu is exactly the pre-369 surface.
-func (a *App) SetExperimentalSelectionActions(enabled bool) error {
-	return a.applyConfigOnly(func(c *config.Config) error {
-		c.Agent.ExperimentalSelectionActions = enabled
-		return nil
-	})
-}
+// tl2053 B2：SetExperimentalSelectionActions 随「输入与选区」页移除退役
+// （划选悬浮卡恒开，无键可写）。
 
 // SetExperimentalMimoTts toggles the tl1817 read-aloud MiMo TTS transport.
 // The speak path re-reads the gate and re-resolves the MiMo credential at
@@ -735,9 +726,7 @@ func (a *App) SetExperimentalMimoTts(enabled bool) error {
 	return a.applyConfigOnly(func(c *config.Config) error { return c.SetExperimentalMimoTts(enabled) })
 }
 
-func (a *App) SetExperimentalComposerDraft(enabled bool) error {
-	return a.applyConfigOnly(func(c *config.Config) error { return c.SetExperimentalComposerDraft(enabled) })
-}
+// tl2053 B2：SetExperimentalComposerDraft 随页移除退役（草稿恒持久化，无键可写）。
 
 // SetExperimentalContextBudget toggles the per-turn context-state line (265).
 func (a *App) SetExperimentalContextBudget(enabled bool) error {

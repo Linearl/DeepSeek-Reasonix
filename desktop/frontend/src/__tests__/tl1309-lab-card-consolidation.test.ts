@@ -89,8 +89,9 @@ const membersOf = (id: string) => findLabEntry(LAB_LAYOUT_DEFAULT_DATA, id)?.mem
   }
   // 界面组零散条：7 张卡全部是合并卡/容器卡/自带成员卡（tl1855：startupLoading
   // 卡随撤开关整体退役——页内仅启动遮罩一项）。
-  ok(entryIdsOf("ui").join(",") === "tabManagement,viewLayout,sessionTaskPanels,searchHistory,subagentSuite,inputSelection,updateFeedback",
-    "① ui group carries only merged/container cards (零散条; startupLoading card retired by tl1855)");
+  // tl2053 B1/B2：subagentSuite/inputSelection 两页随页退役——ui 组 7→5 卡。
+  ok(entryIdsOf("ui").join(",") === "tabManagement,viewLayout,sessionTaskPanels,searchHistory,updateFeedback",
+    "① ui group carries only merged/container cards (tl2053 B1+B2 retirement; startupLoading card retired by tl1855)");
   // 剩余独立卡逐项点名（任务书范围外的既有语义，不属散条）：
   //   automation: autopilot/fullAccess（稳定主卡，任务书未列 automation 组）；
   //   efficiency: collabHub（协作中心入口，自带依赖联动）；

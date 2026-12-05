@@ -215,7 +215,6 @@ async function renderMenu() {
         <TranscriptSelectionMenu
           onAddToChat={(text: string) => void text}
           onQuickAction={async () => "RESULT:stub"}
-          quickActionsEnabled
         />
       </LocaleProvider>,
     );

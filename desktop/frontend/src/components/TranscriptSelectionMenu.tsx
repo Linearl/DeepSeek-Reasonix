@@ -3,7 +3,6 @@ import type { PointerEvent as ReactPointerEvent } from "react";
 import { createPortal } from "react-dom";
 import { ExternalLink, FolderOpen, MessageSquare, Languages, Pin, Sparkles, Volume2, X } from "lucide-react";
 import { app } from "../lib/bridge";
-import { useSelectionActionsEnabled } from "../lib/selectionActionsPreference";
 import { selectionPathCandidate } from "../lib/selectionPathCandidate";
 import { ContextMenu, type ContextMenuPoint } from "./ContextMenu";
 import { Markdown } from "./Markdown";
@@ -207,17 +206,16 @@ export function TranscriptSelectionMenu({
   tabId,
   onAddToChat,
   onQuickAction,
-  quickActionsEnabled: quickActionsEnabledProp,
 }: {
   enabled?: boolean;
   resetKey?: string | number;
   /** 任务 1060：探针的目标会话（相对路径按该会话的项目根解析）。缺省回落 resetKey（两处挂载点里它就是 activeTabId）。 */
   tabId?: string;
   onAddToChat?: (text: string) => void;
-  /** Task 369: runs the one-shot side query; result renders in the floating card. */
+  /** Task 369: runs the one-shot side query; result renders in the floating card.
+   *  tl2053 B2：原 quickActionsEnabled prop（store-fed; prop overrides for tests）
+   *  随 experimental_selection_actions 撤开关退役删除——悬浮卡恒渲染。 */
   onQuickAction?: (action: string, text: string, contextText: string) => Promise<string>;
-  /** Task 369: experimental_selection_actions gate (store-fed; prop overrides for tests). */
-  quickActionsEnabled?: boolean;
 }) {
   const t = useT();
   const { showToast } = useToast();
@@ -284,10 +282,10 @@ export function TranscriptSelectionMenu({
     ) return null;
     return text;
   }, []);
-  // Task 369: selection quick-actions (translate/explain) behind the
-  // experimental_selection_actions switch — off = byte-identical legacy menu.
-  const quickActionsEnabledStore = useSelectionActionsEnabled();
-  const quickActionsEnabled = quickActionsEnabledProp ?? quickActionsEnabledStore;
+  // Task 369 → tl2053 B2（用户图6）：选区快捷操作撤开关恒开——原
+  // experimental_selection_actions 门与 selectionActionsPreference store 随
+  // 「输入与选区」页整页移除退役（悬浮卡恒渲染）。
+  const quickActionsEnabled = true;
   const [quickAction, setQuickAction] = useState<QuickActionKind | null>(null);
   const [quickResult, setQuickResult] = useState("");
   const [quickError, setQuickError] = useState(false);

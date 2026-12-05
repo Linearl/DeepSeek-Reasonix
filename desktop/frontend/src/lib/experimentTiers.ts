@@ -116,8 +116,6 @@ export type TierFeatureId =
   // tl2053 B2：draftPersistence/selectionActions 两 id 随「输入与选区」页整页
   // 移除出表出类型（用户图6「所有选项常开」）——两能力恒开，存储异常降级
   // 纯内存的保底保留；Go 渲染表条目同步退役。随 B2 commit 摘除。
-  | "draftPersistence"
-  | "selectionActions"
   | "questionSearch"
   | "opencodeGoUsage"
   | "feedback"
@@ -194,7 +192,6 @@ export type TierFeatureId =
   // id——没有自有配置键，卡内各行各写各的键；Go 渲染表无条目（562 测试 ③
   // 的前端独有豁免，同 tabManagement）。
   | "searchHistory"
-  | "inputSelection"
   | "viewLayout"
   // 任务 783: 可观测性组「用量监测」合并卡容器 id（纯前端，无配置键）+
   // GLM Plan 用量子项（PlanUsageCard 已上线、provider 解析显示，无开关——
@@ -403,8 +400,6 @@ export const EXPERIMENT_FEATURE_TIERS: Readonly<Record<TierFeatureId, LabTier>> 
   // tl1487 三组②：草稿持久化、选区快捷操作可选→推荐（用户 20261107 八组
   // 清单；Go 渲染表同步翻）。tl2053 B2：两 id 出表（随页整页移除——两能力
   // 恒开），条目随 B2 commit 摘除。
-  draftPersistence: "recommended",
-  selectionActions: "recommended",
   questionSearch: "recommended",
   opencodeGoUsage: "recommended",
   // tl1265 第2轮（2026-11-13 拍板 dec-73872eee136e22de）：可选→推荐——
@@ -503,7 +498,6 @@ export const EXPERIMENT_FEATURE_TIERS: Readonly<Record<TierFeatureId, LabTier>> 
   // 容器压过可选成员 → 推荐）。tl1487 三组②：inputSelection 两成员升推荐，
   // 容器档=成员最高档随之升推荐。合并是入口层组织，不降级任何成员特性。
   searchHistory: "recommended",
-  inputSelection: "recommended",
   // tl 1125：视图布局合并卡升「推荐」（tl 1125 同指令，与 tabManagement 一并）。
   viewLayout: "recommended",
   // 任务 826：左右边栏 hover 展开（左右各一行，独立开关，默认关）。
@@ -597,7 +591,6 @@ export const LAB_WALL_PICKS = [
   // 面板恒开后「发现并开启」的收录目的已尽——16→15，fork-features.yaml
   // labPicks 条目随件摘除）。tl2053 B2：selectionActions pick 同口径随 B2
   // commit 摘除。
-  "selectionActions",
   "completionSummary",
 ] as const;
 
@@ -636,10 +629,8 @@ export const LAB_SETTINGS_LOCATION: Readonly<Partial<Record<LabWallPickId, reado
   completionSummary: ["settings.labGroup.ui", "settings.sessionTaskPanels"],
   // 任务 782：分栏并入「视图布局」卡——设置位置指到新卡。
   splitView: ["settings.labGroup.ui", "settings.viewLayout"],
-  // tl2053 B1：subagentPanel location 随 pick 摘除（页已退役，防悬空指向）。
-  // 任务 782：选区快捷操作并入「输入与选区」卡——设置位置指到新卡。
-  // tl2053 B2：selectionActions location 随 pick 摘除（随 B2 commit）。
-  selectionActions: ["settings.labGroup.ui", "settings.inputSelection"],
+  // tl2053 B1/B2：subagentPanel/selectionActions location 随 pick 摘除
+  // （页已退役，防悬空指向）。
   // ── observability（可观测性）─────────────────────────────────
   // tl1309 卡②：监控并入「运行可观测」合并卡——设置位置指到新卡（742
   // tabCompress → tabManagement 同款）。

@@ -228,8 +228,9 @@ var labFeatureTiers = []labFeatureTier{
 	{"splitView", LabTierRecommended, []string{"experimental_split_view"}, "ui"},
 	// tl1487 三组②：草稿持久化、选区快捷操作可选→推荐（用户 20261107 八组
 	// 清单；前端同步）。
-	{"draftPersistence", LabTierRecommended, []string{"experimental_composer_draft"}, "ui"},
-	{"selectionActions", LabTierRecommended, []string{"experimental_selection_actions"}, "ui"},
+	// tl2053 B2（用户图6）：draftPersistence/selectionActions 条目随「输入与
+	// 选区」页整页移除退役——草稿持久化/选区快捷操作恒开，deprecated 清单
+	// 承接存量键。
 	{"questionSearch", LabTierRecommended, []string{"experimental_question_search"}, "ui"},
 	// tl1487 四组：opencodeGoUsage 渲染表条目随「不提供开关、始终打开」移除
 	// （config 键整链退役，存量键走 deprecated 清单）；前端注册表保留
@@ -1258,11 +1259,7 @@ func RenderTOMLForScope(c *Config, scope RenderScope) string {
 	fmt.Fprintf(&b, "experimental_zero_summary_compact = %v   # tl1691: zero-summary compaction — a fold installs a content-hash pointer + folded-work index instead of a digest, saving the full-prefill summary request; folded content comes back via the recall tool (experimental, off by default; live read at fold time)\n", c.Agent.ExperimentalZeroSummaryCompact)
 	fmt.Fprintf(&b, "experimental_recall_tool = %v   # tl1691: register the recall tool (bring folded conversation back by #n address or keyword search; one budget per compaction; off by default; restart to add/remove the tool)\n", c.Agent.ExperimentalRecallTool)
 	fmt.Fprintf(&b, "experimental_review_hint = %v   # tl1378: append an advisory review line to the latest tool result every 25 batches or +20k tokens (off by default)\n", c.Agent.ExperimentalReviewHint)
-	fmt.Fprintf(&b, "experimental_composer_draft = %v   # task 318.3: persist composer drafts across restarts (off by default)\n", c.Agent.ExperimentalComposerDraft)
-	// Task 514: task-369 selection quick-actions gate. Must render under
-	// [agent] — the field lives on the Agent struct, and the [desktop] line it
-	// shipped with was silently dropped on load (switch could never stay on).
-	fmt.Fprintf(&b, "experimental_selection_actions = %v   # task 369: selection quick-actions (translate/explain floating card)\n", c.Agent.ExperimentalSelectionActions)
+		// tl2053 B2：本键写出行随字段退役删除——恒开/恒显，fixed-key-set 渲染下次保存掉行（deprecated 清单承接存量键）。
 	fmt.Fprintf(&b, "collab_inbox_merge = %q   # task 221: inbox drain merge mode (off | same_sender | all; default off)\n", NormalizeCollabInboxMerge(c.Agent.CollabInboxMerge))
 	fmt.Fprintf(&b, "collab_guidance_merge = %v   # task 153: guidance shelf manual merge-next button\n", c.Agent.CollabGuidanceMerge)
 	fmt.Fprintf(&b, "experimental_collab_background_delivery = %v   # task 224: collab delivery opens tabs inactive (woken conversation runs in background)\n", c.Agent.ExperimentalCollabBackgroundDelivery)

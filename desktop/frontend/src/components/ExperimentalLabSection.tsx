@@ -757,11 +757,7 @@ const [selected, setSelected] = useState<ExperimentFeatureId>("autopilot");
           // 读它自己的键。
           map[pick] = Boolean(s.experimentalSplitView);
           break;
-        case "selectionActions":
-          // 任务 782：选区快捷操作并入 inputSelection 合并卡后不再是 rail
-          // 条目——墙灯读它自己的键。
-          map[pick] = Boolean(s.experimentalSelectionActions);
-          break;
+        // tl2053 B2：selectionActions pick 随页移除出图墙，case 随之退役。
         default:
           map[pick] = false;
       }
@@ -3575,54 +3571,10 @@ const [selected, setSelected] = useState<ExperimentFeatureId>("autopilot");
               快捷操作条目级合并。两行各读各的键、各写各的 setter；行级徽章
               经 labLabel 保留，rail 卡头聚合徽章取成员最高档（可选）。已存
               偏好零迁移：两键原样保留。 */}
-          {selected === "inputSelection" && (
-            <>
-              <SettingsField testId="lab-toggle-inputSelection" label={labLabel("inputSelection", t("settings.inputSelection"))} hint={t("settings.inputSelectionHint")} icon={<Sparkles size={18} />} stacked>{null}</SettingsField>
-              <SettingsField testId="lab-toggle-draftPersistence" label={labLabel("draftPersistence", t("settings.draftPersistence"))} hint={t("settings.draftPersistenceHint")} icon={<Sparkles size={18} />}>
-                {/* Task 318.3: off (default) = runtime-memory-only drafts
-                    (pre-#9580 contract); the settings refresh feeds the live
-                    gate in composerDraftPersistence. */}
-                <SettingsOptions layout="field" className="set-seg">
-                  {[false, true].map((on) => (
-                    <button
-                      key={String(on)}
-                      className={`set-seg__btn${Boolean(s.experimentalComposerDraft) === on ? " set-seg__btn--on" : ""}`}
-                      disabled={busy}
-                      onClick={() => void apply(async () => {
-                        await app.SetExperimentalComposerDraft(on);
-                      })}
-                    >
-                      {t(on ? "settings.draftPersistence.on" : "settings.draftPersistence.off")}
-                    </button>
-                  ))}
-                </SettingsOptions>
-              </SettingsField>
-              <SettingsField testId="lab-toggle-selectionActions" label={labLabel("selectionActions", t("settings.selectionActions"))} hint={t("settings.selectionActionsHint")} icon={<Sparkles size={18} />}>
-                {/* Task 369: off (default) = the selection menu is exactly the
-                    pre-369 surface (fork rule 2). */}
-                <SettingsOptions layout="field" className="set-seg">
-                  {[false, true].map((on) => (
-                    <button
-                      key={String(on)}
-                      className={`set-seg__btn${Boolean(s.experimentalSelectionActions) === on ? " set-seg__btn--on" : ""}`}
-                      disabled={busy}
-                      onClick={() => void apply(async () => {
-                        await app.SetExperimentalSelectionActions(on);
-                      })}
-                    >
-                      {t(on ? "settings.selectionActions.on" : "settings.selectionActions.off")}
-                    </button>
-                  ))}
-                </SettingsOptions>
-              </SettingsField>
-            </>
-          )}
-                    {/* tl1309 卡④：completionSummary 独立 pane 退役——并入「会话与
-              任务面板」合并卡（sessionTaskPanels）成员行承载。 */}
-          {/* 任务 961：交互与呈现（合并卡，742/782 条目级合并先例）——快捷指令 +
-              轨迹状态 + 回答风格三散条并卡。卡内三行各读各的键、各写各的
-              setter；行级徽章经 labLabel 保留，rail 卡头聚合徽章取成员最高档
-              （推荐）。已存偏好零迁移：三键原样保留。 */}
+          {/* tl2053 B2（用户图6「输入与选区移除，所有选项常开，清理false分支」）：
+              「输入与选区」页整页移除——草稿恒持久化落盘（「存储异常自动降级
+              为纯内存」保底保留）、选区快捷操作悬浮卡恒开；pane 分支与两
+              setter 接线随页删除；旧配置值忽略（Go deprecated 清单承接）。 */}
           {selected === "interactionPresentation" && (
             <>
               <SettingsField testId="lab-toggle-interactionPresentation" label={labLabel("interactionPresentation", t("settings.interactionPresentation"))} hint={t("settings.interactionPresentationHint")} icon={<Sparkles size={18} />} stacked>{null}</SettingsField>

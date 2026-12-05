@@ -88,6 +88,11 @@ var deprecatedConfigKeys = map[string]string{
 	"desktop.experimental_subagent_panel":  "retired key (tl2053 B1): the subagent panel is now always on — the switch was removed (the dock tab visibility still follows the sidebar tab wall)",
 	"desktop.experimental_subagent_detail": "retired key (tl2053 B1): the subagent detail view is now always on (row click opens the read-only detail view) — the switch was removed",
 	"desktop.experimental_subagent_tps":    "retired key (tl2053 B1): sub-agent tok/s readouts are now always shown — the switch was removed",
+	// tl2053 B2（用户图6「所有选项常开」）：输入与选区两键随实验室页整页移除
+	// 退役——草稿恒持久化落盘（存储异常自动降级纯内存的保底保留）、划选悬浮
+	// 卡恒开；旧配置值忽略（加载不阻断，保存清行）。
+	"agent.experimental_composer_draft":    "retired key (tl2053 B2): composer drafts are now always persisted across restarts — the switch was removed (storage failures still degrade to memory-only drafts)",
+	"agent.experimental_selection_actions": "retired key (tl2053 B2): the selection quick-actions floating card is now always shown — the switch was removed",
 }
 
 // unknownKeyWarned tracks which unrecognized keys this process has already

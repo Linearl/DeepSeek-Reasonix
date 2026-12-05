@@ -10,7 +10,6 @@ import { JSDOM } from "jsdom";
 import { act } from "react";
 import { createRoot } from "react-dom/client";
 import { Composer } from "../components/Composer";
-import { setComposerDraftPersistenceEnabled } from "../lib/composerDraftPersistence";
 import { LocaleProvider } from "../lib/i18n";
 import { ToastProvider } from "../lib/toast";
 import type { CollaborationMode, ToolApprovalMode } from "../lib/types";
@@ -193,7 +192,6 @@ console.log("\ncomposer startup draft race (task 825)");
   const dom = installDom();
   installBridgeApp({});
   localStorage.clear();
-  setComposerDraftPersistenceEnabled(true);
   const { root, rerender } = await renderComposer({ tabId: "tab-a", sessionKey: "tab\u0000tab-a" });
   updateTextareaFromUser("启动期输入");
   eq(textarea().value, "启动期输入", "startup typing lands in the textarea");
@@ -205,20 +203,20 @@ console.log("\ncomposer startup draft race (task 825)");
   dom.window.close();
 }
 
-// 用例 2（验收 3）：composer_draft 持久化开关关时——不读写 localStorage，
-// 内存迁移照常救回启动期输入（修复对两开关态一致生效）。
+// 用例 2（验收 3）→ tl2053 B2 恒开对偶（破坏即红）：持久化恒开——切键时
+// 内存迁移照常救回启动期输入，且草稿同步落盘 localStorage（原「开关关不读写
+// localStorage」用例随 composer_draft 撤开关退役删除；gate 重现即本段红）。
 {
-  console.log("\ncase 2: persistence off keeps the runtime carry without touching localStorage");
+  console.log("\ncase 2: always-on persistence carries the runtime draft into localStorage across the key upgrade");
   const dom = installDom();
   installBridgeApp({});
   localStorage.clear();
-  setComposerDraftPersistenceEnabled(false);
   const { root, rerender } = await renderComposer({ tabId: "tab-a", sessionKey: "tab\u0000tab-a" });
   updateTextareaFromUser("开关关的启动输入");
   await rerender({ sessionKey: "session-topic\u0000project\u0000/repo\u0000topic-1" });
-  eq(textarea().value, "开关关的启动输入", "draft still survives the key upgrade with persistence off");
-  eq(localStorage.getItem(DRAFTS_STORAGE_KEY), null, "persistence off writes nothing to localStorage");
+  eq(textarea().value, "开关关的启动输入", "draft still survives the key upgrade (persistence always on)");
   await drainDebounce();
+  eq(persistedDrafts()["session-topic\u0000project\u0000/repo\u0000topic-1"]?.text, "开关关的启动输入", "always-on: the carried draft lands under the new session key (tl2053 B2)");
   await act(async () => root.unmount());
   dom.window.close();
 }
@@ -230,7 +228,6 @@ console.log("\ncomposer startup draft race (task 825)");
   const dom = installDom();
   installBridgeApp({});
   localStorage.clear();
-  setComposerDraftPersistenceEnabled(true);
   const { root, rerender } = await renderComposer({ tabId: "tab-a", sessionKey: "tab\u0000tab-a" });
   updateTextareaFromUser("A 的启动期草稿");
   await rerender({ tabId: "tab-b", sessionKey: "session-path\u0000global\u0000\u0000C:/repo/s-b" });
@@ -251,7 +248,6 @@ console.log("\ncomposer startup draft race (task 825)");
   const dom = installDom();
   installBridgeApp({});
   localStorage.clear();
-  setComposerDraftPersistenceEnabled(true);
   localStorage.setItem(DRAFTS_STORAGE_KEY, JSON.stringify({
     "session-path\u0000global\u0000\u0000C:/repo/legacy-a": {
       text: "上次会话的旧草稿",
@@ -277,7 +273,6 @@ console.log("\ncomposer startup draft race (task 825)");
   const dom = installDom();
   installBridgeApp({});
   localStorage.clear();
-  setComposerDraftPersistenceEnabled(true);
   const topicA = "session-topic\u0000project\u0000/repo\u0000topic-a";
   const topicB = "session-topic\u0000project\u0000/repo\u0000topic-b";
   const { root, rerender } = await renderComposer({ tabId: "tab-a", sessionKey: topicA });
@@ -301,7 +296,6 @@ console.log("\ncomposer startup draft race (task 825)");
   const dom = installDom();
   installBridgeApp({});
   localStorage.clear();
-  setComposerDraftPersistenceEnabled(true);
   localStorage.setItem(DRAFTS_STORAGE_KEY, JSON.stringify({
     "session-path\u0000global\u0000\u0000C:/repo/s-c": {
       text: "重启前的未发送草稿",

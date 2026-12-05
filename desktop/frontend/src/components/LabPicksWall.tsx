@@ -40,8 +40,7 @@ const PICK_TITLE_KEYS = {
   sessionCollab: "settings.sessionCollab",
   fullAccess: "settings.fullAccess",
   splitView: "settings.splitView",
-  // tl2053 B1：subagentPanel pick 随「子代理」页移除出墙，标题键随行退役。
-  selectionActions: "settings.selectionActions",
+  // tl2053 B1/B2：subagentPanel/selectionActions 两 pick 随页移除出墙，标题键随行退役。
   completionSummary: "settings.completionSummary",
 } as const satisfies Readonly<Record<LabWallPickId, string>>;
 

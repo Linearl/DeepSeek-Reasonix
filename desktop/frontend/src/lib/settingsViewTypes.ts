@@ -317,9 +317,9 @@ export interface SettingsView {
   experimentalModelCapabilityFilter?: boolean;
   experimentalProactiveCompact?: boolean;
   proactiveCompactCooldownMinutes?: number;
-  experimentalComposerDraft?: boolean;
+  // tl2053 B2：experimentalComposerDraft 视图字段随页移除退役（草稿恒持久化）。
   /** Task 369: selection quick-actions floating card (translate/explain). */
-  experimentalSelectionActions?: boolean;
+  // tl2053 B2：experimentalSelectionActions 视图字段随页移除退役（悬浮卡恒开）。
   /** tl1817: read-aloud MiMo TTS transport (interactionPresentation lab member; off = system speechSynthesis). */
   experimentalMimoTts?: boolean;
   // Task 297: cold-cache compact pass (lab storage cost card).

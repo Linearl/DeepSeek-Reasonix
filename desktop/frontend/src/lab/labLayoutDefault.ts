@@ -430,16 +430,8 @@ export const LAB_LAYOUT_DEFAULT: StrictLabLayout = {
         // tl2053 B2：本页整页移除（用户图6「所有选项常开」）——条目随 B2
         // commit 摘除。
         {
-          id: "inputSelection",
-          labelKey: "settings.inputSelection",
-          tier: "recommended",
-          onKeys: ["experimentalComposerDraft", "experimentalSelectionActions"],
-          members: [
-            { id: "draftPersistence", labelKey: "settings.draftPersistence", tier: "recommended" },
-            { id: "selectionActions", labelKey: "settings.selectionActions", tier: "recommended" },
-          ],
-        },
-        {
+        // tl2053 B2（用户图6）：inputSelection 页整页移除——草稿持久化/选区
+        // 快捷操作恒开（存储异常降级保底保留），旧配置值忽略。
           id: "updateFeedback",
           labelKey: "settings.updateFeedback",
           // 任务 971 曾迁 restartUpdate 至工具优化聚合页；任务 992（用户 1018 21:34）

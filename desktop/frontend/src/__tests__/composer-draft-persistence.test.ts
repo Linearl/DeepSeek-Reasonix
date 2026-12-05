@@ -4,17 +4,16 @@ import {
   deletePersistedComposerDraft,
   loadPersistedComposerDraft,
   persistComposerDraft,
-  setComposerDraftPersistenceEnabled,
   type PersistedComposerDraft,
 } from "../lib/composerDraftPersistence";
 
 // jsdom provides localStorage
 const dom = new JSDOM("<!doctype html><html><body></body></html>", { url: "http://localhost" });
 (globalThis as unknown as { localStorage: Storage }).localStorage = dom.window.localStorage;
-// Task 318.3: the module gate ships off (iron rule 2); the round-trip cases
-// below describe the ON state, so they enable it explicitly. The gate's own
-// off-state behavior is pinned at the bottom of this file.
-setComposerDraftPersistenceEnabled(true);
+// tl2053 B2（用户图6）：跨重启持久化撤开关恒开——原 task 318.3 的模块 gate
+// （ships off + 显式启用）随「输入与选区」页移除退役；「gate off 不读不写」
+// 用例随 gate 退役删除（重加 setComposerDraftPersistenceEnabled 即 TS 编译错）。
+
 
 let passed = 0;
 let failed = 0;
@@ -90,17 +89,10 @@ function main() {
   deletePersistedComposerDraft("key-c");
   ok(loadPersistedComposerDraft("key-c") === null, "deletePersistedComposerDraft clears the entry");
 
-  // Task 318.3: gate off (the shipped default) — no reads, no writes; the
-  // stored bytes merely stay on disk untouched.
-  setComposerDraftPersistenceEnabled(true);
-  persistComposerDraft("key-gate", sample({ text: "stored while on" }), true);
-  setComposerDraftPersistenceEnabled(false);
-  ok(loadPersistedComposerDraft("key-gate") === null, "gate off: load never rehydrates");
-  persistComposerDraft("key-gate", sample({ text: "ignored while off" }), true);
-  ok(loadPersistedComposerDraft("key-gate") === null, "gate off: persist writes nothing");
-  setComposerDraftPersistenceEnabled(true);
-  ok(loadPersistedComposerDraft("key-gate") !== null, "gate re-enabled: stored draft is readable again");
-  setComposerDraftPersistenceEnabled(false);
+  // tl2053 B2 恒开对偶（破坏即红）：写入即落盘、读取即回填（原 gate off
+  // 不读不写用例随 gate 退役删除——gate 重现即本段红）。
+  persistComposerDraft("key-gate", sample({ text: "persisted while always-on" }), true);
+  ok(loadPersistedComposerDraft("key-gate") !== null, "always-on: persisted draft rehydrates (tl2053 B2)");
 
   dom.window.localStorage.clear();
   process.stdout.write(`\n${passed} passed, ${failed} failed\n`);
