@@ -2825,7 +2825,7 @@ export const zh: Record<DictKey, string> = {
   "settings.subagentDefaults": "子代理默认值",
   "settings.subagentModel": "子代理模型",
   "settings.subagentModelFollowHint": "使用发起任务时主代理的模型。",
-  "settings.subagentAdvanced": "高级运行设置",
+  "settings.subagentAdvanced": "高级运行设置 - 子代理",
   "settings.subagentModelDefault": "跟随主代理模型",
   "settings.subagentEffort": "子代理推理力度",
   "settings.subagentEffortDefault": "沿用默认（模型服务默认）",
@@ -6679,10 +6679,10 @@ export const zh: Record<DictKey, string> = {
   "settings.proactiveCompact.cooldownHint": "两次 fold 之间的最小间隔分钟数（默认 10；仅在上方开关开启时生效，填 0 或负数按 10 处理）。",
   // tl2002：「冷压缩模型」= miss 场景执行模型（常驻模型偏好项，实验室开关已退役）。
   "settings.compactModelPreference": "冷压缩模型",
-  "settings.compactModelPreferenceHelp": "仅用于无法命中缓存的压缩请求（如冷对话批量压缩）；热压缩自动走对话模型以命中前缀缓存、更省。provider/model 形式，需已在连接中配置；留空则全部压缩走对话模型。改动在会话下一轮运行前生效。",
+  "settings.compactModelPreferenceHelp": "仅用于无法命中缓存的压缩请求（如冷对话批量压缩）；热压缩自动走对话模型以命中前缀缓存、更省。provider/model 形式，需已在连接中配置；留空则全部压缩走对话模型。改动在会话下一轮运行前生效。其批量阈值（冷却时间/体积门限）在下方「高级运行设置 - 冷压缩」折叠内。",
   "settings.compactModelPreference.none": "不使用冷压缩模型（压缩全走对话模型）",
-  // tl2001：冷批量阈值（压缩模型下方「高级运行设置」折叠区）。
-  "settings.coldBatchAdvanced": "高级运行设置",
+  // tl2001：冷批量阈值（压缩模型下方「高级运行设置 - 冷压缩」折叠区；tl2037 改名区分同名折叠）。
+  "settings.coldBatchAdvanced": "高级运行设置 - 冷压缩",
   "settings.coldBatchIdleHours": "冷对话冷却时间（小时）",
   "settings.coldBatchIdleHoursHint": "「一键压缩冷对话」只处理超过该时长未活跃的会话。1–720 小时，默认 144（7 天）。",
   "settings.coldBatchMinKB": "冷对话体积门限（KB）",
