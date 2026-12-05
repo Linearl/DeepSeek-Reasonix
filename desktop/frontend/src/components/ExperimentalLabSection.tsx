@@ -1894,72 +1894,81 @@ const [selected, setSelected] = useState<ExperimentFeatureId>("autopilot");
               <SettingsField testId="lab-toggle-tabManagement" label={labLabel("tabManagement", t("settings.tabManagement"))} hint={t("settings.tabManagementHint")} icon={<Sparkles size={18} />} stacked>
                 <p className="settings-field__hint-line">{t("settings.tabManagement.subHint")}</p>
               </SettingsField>
-              <SettingsField testId="lab-toggle-tabCompress" label={labLabel("tabCompress", t("settings.tabCompress"))} hint={t("settings.tabCompressHint")} icon={<Sparkles size={18} />}>
-                <SettingsOptions layout="field" className="set-seg">
-                  {[false, true].map((on) => (
-                    <button
-                      key={String(on)}
-                      className={`set-seg__btn${Boolean(s.experimentalTabCompress) === on ? " set-seg__btn--on" : ""}`}
-                      disabled={busy}
-                      onClick={() => void apply(async () => {
-                        // 任务 506：纯前端门——设置保存后的 onChanged 会重放
-                        // 快照（applyLabFlags），标签栏即时换档，无需重启。
-                        await app.SetExperimentalTabCompress(on);
-                      })}
-                    >
-                      {t(on ? "settings.tabCompress.on" : "settings.tabCompress.off")}
-                    </button>
-                  ))}
-                </SettingsOptions>
-              </SettingsField>
-              <SettingsField testId="lab-toggle-tabModeTint" label={labLabel("tabModeTint", t("settings.tabModeTint"))} hint={t("settings.tabModeTintHint")} icon={<Sparkles size={18} />}>
-                <SettingsOptions layout="field" className="set-seg">
-                  {(["badge", "off", "background"] as const).map((mode) => (
-                    <button
-                      key={mode}
-                      className={`set-seg__btn${(s.tabPermissionIndicator ?? "badge") === mode ? " set-seg__btn--on" : ""}`}
-                      disabled={busy}
-                      onClick={() => void apply(async () => {
-                        // 任务 651：纯前端门——设置保存后的 onChanged 会重放
-                        // 快照（applyTabPermissionIndicator），标签栏即时换档，
-                        // 无需重启。
-                        await app.SetTabPermissionIndicator(mode);
-                      })}
-                    >
-                      {t(`settings.tabModeTint.${mode}`)}
-                    </button>
-                  ))}
-                </SettingsOptions>
-              </SettingsField>
-              {/* tl1309 卡④：todoSidebar（侧栏增强）成员行迁入本卡（任务书④
-                  按「标签页管理」先例归卡）——侧栏标签显隐墙与标签栏压缩/权限
-                  指示同属标签页管理面。开关行+标签显隐墙原样随迁，配置键
-                  experimental_todo_sidebar 与各显隐 checkbox 零变化。 */}
-              <SettingsField testId="lab-toggle-todoSidebar" label={labLabel("todoSidebar", t("settings.todoSidebar"))} hint={t("settings.todoSidebarHint")} icon={<Sparkles size={18} />}>
-                <SettingsOptions layout="field" className="set-seg">
-                  {[false, true].map((on) => (
-                    <button
-                      key={String(on)}
-                      className={`set-seg__btn${Boolean(s.experimentalTodoSidebar) === on ? " set-seg__btn--on" : ""}`}
-                      disabled={busy}
-                      onClick={() => void apply(async () => {
-                        // Boot snapshot (task 259): the dock reads the flag once at
-                        // startup, so saving raises the restart banner instead of
-                        // flipping the layout mid-session.
-                        await app.SetExperimentalTodoSidebar(on);
-                        setRestartNeeded(true);
-                      })}
-                    >
-                      {t(on ? "settings.todoSidebar.on" : "settings.todoSidebar.off")}
-                    </button>
-                  ))}
-                </SettingsOptions>
-              </SettingsField>
-              <SettingsField
-                label={t("settings.dockTabVisibility")}
-                hint={Boolean(s.experimentalTodoSidebar) ? t("settings.dockTabVisibilityHint") : t("settings.dockTabsDisabledHint")}
-                icon={<Sparkles size={18} />}
-              >
+              {/* tl2053 A4（用户图8「按标签栏和侧栏，创建两个卡片进行收拢」）：
+                  「标签栏」卡=自适应压缩+权限指示（lab-layout.yaml 同族归卡），
+                  「侧栏」卡=侧栏增强+标签显隐墙（tl1309 卡④迁入行随卡）。
+                  LabSectionCard 纯视觉容器，各行读写键/默认值/保存语义零变化，
+                  条目无丢失（页面顶部卡头行保留=截图截断项按 yaml 归属收拢）。 */}
+              <LabSectionCard title={t("settings.tabBarCard")}>
+                <SettingsField testId="lab-toggle-tabCompress" label={labLabel("tabCompress", t("settings.tabCompress"))} hint={t("settings.tabCompressHint")} icon={<Sparkles size={18} />}>
+                  <SettingsOptions layout="field" className="set-seg">
+                    {[false, true].map((on) => (
+                      <button
+                        key={String(on)}
+                        className={`set-seg__btn${Boolean(s.experimentalTabCompress) === on ? " set-seg__btn--on" : ""}`}
+                        disabled={busy}
+                        onClick={() => void apply(async () => {
+                          // 任务 506：纯前端门——设置保存后的 onChanged 会重放
+                          // 快照（applyLabFlags），标签栏即时换档，无需重启。
+                          await app.SetExperimentalTabCompress(on);
+                        })}
+                      >
+                        {t(on ? "settings.tabCompress.on" : "settings.tabCompress.off")}
+                      </button>
+                    ))}
+                  </SettingsOptions>
+                </SettingsField>
+                <SettingsField testId="lab-toggle-tabModeTint" label={labLabel("tabModeTint", t("settings.tabModeTint"))} hint={t("settings.tabModeTintHint")} icon={<Sparkles size={18} />}>
+                  <SettingsOptions layout="field" className="set-seg">
+                    {(["badge", "off", "background"] as const).map((mode) => (
+                      <button
+                        key={mode}
+                        className={`set-seg__btn${(s.tabPermissionIndicator ?? "badge") === mode ? " set-seg__btn--on" : ""}`}
+                        disabled={busy}
+                        onClick={() => void apply(async () => {
+                          // 任务 651：纯前端门——设置保存后的 onChanged 会重放
+                          // 快照（applyTabPermissionIndicator），标签栏即时换档，
+                          // 无需重启。
+                          await app.SetTabPermissionIndicator(mode);
+                        })}
+                      >
+                        {t(`settings.tabModeTint.${mode}`)}
+                      </button>
+                    ))}
+                  </SettingsOptions>
+                </SettingsField>
+              </LabSectionCard>
+              <LabSectionCard title={t("settings.sidebarCard")}>
+                {/* tl1309 卡④：todoSidebar（侧栏增强）成员行迁入本卡（任务书④
+                    按「标签页管理」先例归卡）——侧栏标签显隐墙与标签栏压缩/权限
+                    指示同属标签页管理面。开关行+标签显隐墙原样随迁，配置键
+                    experimental_todo_sidebar 与各显隐 checkbox 零变化。
+                    tl2053 A4：自「标签页管理」散行收进「侧栏」卡（同族归卡）。 */}
+                <SettingsField testId="lab-toggle-todoSidebar" label={labLabel("todoSidebar", t("settings.todoSidebar"))} hint={t("settings.todoSidebarHint")} icon={<Sparkles size={18} />}>
+                  <SettingsOptions layout="field" className="set-seg">
+                    {[false, true].map((on) => (
+                      <button
+                        key={String(on)}
+                        className={`set-seg__btn${Boolean(s.experimentalTodoSidebar) === on ? " set-seg__btn--on" : ""}`}
+                        disabled={busy}
+                        onClick={() => void apply(async () => {
+                          // Boot snapshot (task 259): the dock reads the flag once at
+                          // startup, so saving raises the restart banner instead of
+                          // flipping the layout mid-session.
+                          await app.SetExperimentalTodoSidebar(on);
+                          setRestartNeeded(true);
+                        })}
+                      >
+                        {t(on ? "settings.todoSidebar.on" : "settings.todoSidebar.off")}
+                      </button>
+                    ))}
+                  </SettingsOptions>
+                </SettingsField>
+                <SettingsField
+                  label={t("settings.dockTabVisibility")}
+                  hint={Boolean(s.experimentalTodoSidebar) ? t("settings.dockTabVisibilityHint") : t("settings.dockTabsDisabledHint")}
+                  icon={<Sparkles size={18} />}
+                >
                 <div className="set-gates">
                   {([
                     ["context", "rightDock.overview"],
@@ -2012,6 +2021,7 @@ const [selected, setSelected] = useState<ExperimentFeatureId>("autopilot");
                   )}
                 </div>
               </SettingsField>
+              </LabSectionCard>
             </>
           )}
           {/* 任务 742：心跳任务后台化（默认关=742 前行为逐位不变）。开启后

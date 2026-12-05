@@ -71,6 +71,22 @@ const membersOf = (id: string) => findLabEntry(LAB_LAYOUT_DEFAULT_DATA, id)?.mem
   ok(membersOf("tabManagement").includes("todoSidebar") &&
      membersOf("sessionTaskPanels").join(",") === "sessionWall,workflowPanel,completionSummary",
     "① ui: todoSidebar 并标签页管理卡、workflowPanel 成员行回归（tl1741r2 无开关展示行）");
+  // tl2053 A4（用户图8）：标签页管理 pane 收拢为「标签栏」「侧栏」两卡——
+  // 标签栏=tabCompress+tabModeTint，侧栏=todoSidebar+标签显隐墙；布局成员
+  // 与灯键零变化（本断言只钉 pane 渲染结构，yaml 断言上方原样）。
+  {
+    const tmStart = panel.indexOf('{selected === "tabManagement" && (');
+    const tmEnd = panel.indexOf('{selected === "smartAutomation" && (');
+    ok(tmStart >= 0 && tmEnd > tmStart, "① tl2053 A4: tabManagement pane branch located");
+    const tmPane = panel.slice(tmStart, tmEnd);
+    ok(tmPane.includes('<LabSectionCard title={t("settings.tabBarCard")}>') &&
+       tmPane.includes('<LabSectionCard title={t("settings.sidebarCard")}>') &&
+       (tmPane.match(/<LabSectionCard /g) ?? []).length === 2,
+      "① tl2053 A4: the pane folds into exactly the tab-bar and sidebar cards");
+    ok(tmPane.indexOf('lab-toggle-tabCompress') < tmPane.indexOf('lab-toggle-todoSidebar') &&
+       tmPane.indexOf('settings.tabBarCard') < tmPane.indexOf('settings.sidebarCard'),
+      "① tl2053 A4: tab-bar rows precede sidebar rows (两卡同族归位，条目无丢失)");
+  }
   // 界面组零散条：7 张卡全部是合并卡/容器卡/自带成员卡（tl1855：startupLoading
   // 卡随撤开关整体退役——页内仅启动遮罩一项）。
   ok(entryIdsOf("ui").join(",") === "tabManagement,viewLayout,sessionTaskPanels,searchHistory,subagentSuite,inputSelection,updateFeedback",

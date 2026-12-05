@@ -3460,8 +3460,13 @@ export const en = {
 // 任务 742: merged tab-management card (entry-level merge of tabCompress +
 // tabModeTint — both member rows keep their own keys above).
 "settings.tabManagement": "Tab management",
-"settings.tabManagementHint": "One card for the two tab-strip experiments: adaptive compression (task 506) and the permission indicator (task 651). Entry-level merge only — each row keeps its own switch, its own saved preference and its own tier badge; existing settings keep working exactly as before, nothing is migrated or reset. Both apply immediately on save, no restart.",
-"settings.tabManagement.subHint": "Two independent switches below — each keeps its own semantics and default; untouched preferences carry over as-is.",
+// tl2053 A4 (user screenshot 8, "group by tab bar and sidebar into two cards"):
+// two in-page card heads + the head hint rewritten for the two-card layout;
+// every row keeps its own read/write key, default and save semantics.
+"settings.tabManagementHint": "Two cards — tab bar and sidebar: the tab bar holds adaptive compression (task 506) and the permission indicator (task 651); the sidebar holds the sidebar enhancement and the tab visibility wall. Each row keeps its own switch, its own saved preference and its own tier badge; existing settings keep working exactly as before, nothing is migrated or reset. The two tab-bar rows apply immediately on save; the sidebar enhancement switch needs a restart.",
+"settings.tabManagement.subHint": "Every row in both cards is an independent switch — each keeps its own semantics and default; untouched preferences carry over as-is.",
+"settings.tabBarCard": "Tab bar",
+"settings.sidebarCard": "Sidebar",
 // 任务 742: heartbeat background mode (default off = pre-742 visible-tab behaviour).
 "settings.heartbeatBackground": "Heartbeat background mode",
 "settings.heartbeatBackgroundHint": "Controls how scheduled heartbeat runs appear in the tab strip (experimental, off by default). On: a run still opens its topic tab briefly — the prompt is submitted through it — then immediately parks the conversation as a detached session (task 264 semantics); the turn keeps running in the background and the tab is removed from the strip once the run finishes, so it appears during the run but does not stay (it is not hidden the whole time). A topic you opened yourself is never parked; bot-channel forwarding keeps working while detached, and the next run brings the session back automatically. Off: every run keeps the previous behaviour — the topic tab stays in the strip after opening. Applies to the next scheduled run after you save, no restart.",
