@@ -1,5 +1,6 @@
 import { asArray } from "./array";
 import { formatRelativeAgeLabel } from "./durationFormat";
+import { formatTokens } from "./format";
 import { formatCalendarDate } from "./messageTimestamp";
 import type { DictKey, Translator } from "./i18n";
 import type { ProjectNode, ProjectTopicStatus } from "./types";
@@ -452,6 +453,24 @@ export type ProjectTreeTopicHoverCard = {
 // meta line's last part), so callers pairing the two keep a single copy.
 export function projectTreeDedupedExactTime(metaLine: string, exactTime: string): string {
   return exactTime && metaLine.endsWith(exactTime) ? "" : exactTime;
+}
+
+// tl2033：hover 卡「上次实测上下文长度」行的纯文案拼装。
+// 口径 = context_baseline sidecar 落盘的 provider 实价（上次压缩/采样时的真实
+// 测量），不是实时估算——时刻用 topicActivityExactTimeLabel 的 1012/1547 契约
+// （YYYY-MM-DD HH:mm 逐字节跨locale一致），陈旧值靠时间戳自明。
+// loaded=false（拉取在途）答空串不渲染；loaded 且无实测答「暂无实测数据」
+// （验收②：不拿 0/估算冒充）；采样戳缺失只显值（persist 链今天总会盖戳）。
+export function projectTreeContextBaselineLine(
+  baseline: { promptTokens: number; sampledAtMs: number } | null | undefined,
+  loaded: boolean,
+  t: Translator,
+): string {
+  if (!loaded) return "";
+  if (!baseline || !(baseline.promptTokens > 0)) return t("projectTree.contextBaselineMissing");
+  const value = t("projectTree.contextBaselineValue", { tokens: formatTokens(baseline.promptTokens) });
+  const when = baseline.sampledAtMs > 0 ? topicActivityExactTimeLabel(baseline.sampledAtMs) : "";
+  return when ? t("projectTree.contextBaselineLine", { value, time: when }) : value;
 }
 
 export function projectTreeTopicHoverCardModel(node: ProjectNode, t: Translator, projectLabel: string, purpose = ""): ProjectTreeTopicHoverCard {

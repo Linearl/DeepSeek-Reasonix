@@ -30625,6 +30625,10 @@ button.statusbar__mcp:focus-visible {
   display: inline-flex;
   align-items: flex-start;
   gap: 5px;
+
+/* tl2033：hover 卡「上次实测上下文长度」行——读数+测量时刻一行呈现；
+   anywhere 断长词（与预览/职责行同纪律），fg-dim 略强于预览行（数据事实非陪衬）。 */
+.project-tree__hover-card-context {
   color: var(--fg-dim);
   font-size: var(--text-xs);
   line-height: 1.45;
@@ -30636,6 +30640,7 @@ button.statusbar__mcp:focus-visible {
   flex: 0 0 auto;
   margin-top: 1px;
 }
+
 
 
 /* 938：「编辑职责」弹窗（AnchoredPopover portal 到 body，529 先例）。
