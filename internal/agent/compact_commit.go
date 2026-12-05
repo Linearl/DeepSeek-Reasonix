@@ -26,6 +26,25 @@ type summaryProjectionCommit struct {
 	foldRange *FoldRangeRecord
 }
 
+// inheritRecallLedger (tl2042) carries the previous generation's recall spend
+// into a fold commit that re-covers the SAME canonical prefix — the rebuild
+// shape: the projection body was discarded (hash_mismatch fail-closed, kept-
+// stale replacement, sidecar body drop) and a fresh fold re-summarizes the
+// identical covered region. The ledger's FoldAnchor names the covered prefix
+// hash the budget was born under; canonical is never rewritten, so a same-
+// region refold reproduces the anchor bit-for-bit and the spend inherits
+// (re-keyed to the new generation). Without this, every rebuild minted a
+// fresh allowance for the same folded content — trigger-rebuild-then-recall
+// farming. A genuine growth fold changes the covered hash and returns nil:
+// the per-generation fresh-budget design (tl1691) is untouched. Legacy
+// ledgers (no anchor) never match and keep today's behavior.
+func inheritRecallLedger(prev CompactionState, generation uint64, coveredHash string) *RecallLedger {
+	if prev.Recall == nil || prev.Recall.FoldAnchor == "" || prev.Recall.FoldAnchor != coveredHash {
+		return nil
+	}
+	return &RecallLedger{Generation: generation, SpentTokens: prev.Recall.SpentTokens, FoldAnchor: coveredHash}
+}
+
 // commitSummaryProjection CAS-installs a checkpoint under compactionMu:
 // transcript version/hash, projection version, and generation must still match.
 // The maintenance event is emitted only after the lock is released so a sink
@@ -55,6 +74,10 @@ func (a *Agent) commitSummaryProjection(commit summaryProjectionCommit) (Compact
 		copy(inherited, prev.FoldRanges)
 		state.FoldRanges = append(inherited, *commit.foldRange)
 	}
+	// tl2042: same-generation refolds (rebuilds over unchanged canonical —
+	// covered hash reproduced) inherit the previous generation's recall spend
+	// instead of minting a fresh allowance; growth folds keep theirs fresh.
+	state.Recall = inheritRecallLedger(prev, state.Generation, state.Projection.CoveredPrefixHash)
 	a.sess.compactionState = state
 	if err := a.persistCompactionStateLocked(); err != nil {
 		a.sess.compactionState = prev

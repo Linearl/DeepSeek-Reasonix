@@ -269,6 +269,10 @@ func (a *Agent) commitCurateProjection(commit curateProjectionCommit) (Compactio
 	// valid — carry it through instead of dropping it. Curate derives no
 	// records of its own (the append write point is the ranges fold only).
 	state.FoldRanges = prev.FoldRanges
+	// tl2042: curate rewrites the view without touching canonical coverage —
+	// when the covered hash is reproduced the recall spend inherits (same rule
+	// as the fold commit's inheritRecallLedger; single logic source).
+	state.Recall = inheritRecallLedger(prev, state.Generation, state.Projection.CoveredPrefixHash)
 	a.sess.compactionState = state
 	if err := a.persistCompactionStateLocked(); err != nil {
 		a.sess.compactionState = prev
