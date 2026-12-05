@@ -2909,12 +2909,17 @@ export const en = {
   // Task 971: persistent top-of-page warning for the tool-optimization hub (tl1251
   // revision: effective points are a new session / a restart — compaction is not
   // one; the tool list is fixed at session boot, /compact only rebuilds the prefix).
+  // tl2053 A1 (user screenshot 1, "several banners repeat content — merge them"):
+  // the former warning/effect/pending/notice/scope five banners collapse into
+  // one — effectiveness info is deduped (the old "effective state" repeated the
+  // effective points; "applies on restart (a new session immediately)" is said
+  // once), swap notice / scope keep one short sentence each, no information is
+  // lost (two effective points / compaction is not one / both-way semantics /
+  // mid-task risk all preserved). The merged copy lives in the original warning
+  // key (banner container and the tool-opt-hub-warning anchor unchanged); the
+  // effect/pending/notice/scope keys are retired.
   "settings.toolOptHub": "Tool optimization (tool-list switches)",
-  "settings.toolOptHub.warning": "⚠️ The switches on this page change the tool list the model can see: ①the current conversation picks the change up on restart (a new session picks it up immediately); ②when it lands the tool list really gains or loses entries — work in progress that depends on a tool you just turned off may break, so avoid switching mid-task. To apply a change to this conversation, restart the session; otherwise this conversation keeps its current tool list — newly enabled tools stay unavailable and disabled tools remain callable.",
-  "settings.toolOptHub.effect": "When it applies (two effective points): a new session / a session-resume restart. Once a switch change is written to config, the current conversation runs on the new tool list after a restart; a new session picks it up immediately. Compaction (/compact) only rebuilds the dialogue prefix, not the tool list — the list is fixed when the session boots, so a change needs a restart to reach this conversation.",
-  "settings.toolOptHub.pending": "Effective state: a change takes effect in the current conversation after a restart (a new session immediately).",
-  "settings.toolOptHub.notice": "Swap notice: the first request after the tool list is rebuilt from new settings carries a one-line notice naming the removed or added tools, so the model and you can confirm the list changed.",
-  "settings.toolOptHub.scope": "Scope: this page only hosts switches with a pure schema effect (they change the tool list itself); switches carrying runtime state take effect under their own semantics and live elsewhere.",
+  "settings.toolOptHub.warning": "⚠️ The switches on this page change the tool list the model can see: a change has two effective points — a new session picks it up immediately, and the current conversation runs on the new tool list after a session-resume restart (compaction (/compact) only rebuilds the dialogue prefix, not the tool list — it is not an effective point). When it lands the tool list really gains or loses entries — work in progress that depends on a tool you just turned off may break, so avoid switching mid-task; until the session restarts, this conversation keeps its current tool list — newly enabled tools stay unavailable and disabled tools remain callable. Swap notice: the first request after the tool list is rebuilt from new settings carries a one-line notice naming the removed or added tools. Scope: this page only hosts switches with a pure schema effect (they change the tool list itself); switches carrying runtime state take effect under their own semantics and live elsewhere.",
   "settings.capabilityGroups": "Capability groups + session_hub aggregation",
   "settings.capabilityGroupsHint": "One switch for tasks 953/954/955: while on, use_capability list/search carries capability-group rows and group cards (volume gates cap the total), the cross-session collaboration aggregator session_hub registers (send / contacts / liveness / tail / create / delivery tracking / task card / budget behind one entry; the nine collaboration tools stay callable directly), and the standing capability directory renders with group attribution. Off = none of that registers or discloses — byte-identical behaviour to before. Applies on restart (or a new session).",
   "settings.capabilityGroups.on": "On",

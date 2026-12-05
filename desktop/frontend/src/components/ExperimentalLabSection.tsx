@@ -3826,16 +3826,14 @@ const [selected, setSelected] = useState<ExperimentFeatureId>("autopilot");
                语义不变；任务 943 两开关独立语义保持（合并入页不回并，各持各键
                各 setter）。 */
             <>
-            {/* 任务 971：顶部常驻警告（tl1251 修订稿，双向语义保留）。 */}
+            {/* 任务 971：顶部常驻警告（tl1251 修订稿，双向语义保留）。
+                tl2053 A1（用户图1）：原 warning + effect/pending/notice/scope
+                四条说明行并为这一条横幅——生效类信息去重（生效时机只说一次），
+                换装通知/适用范围保留短句；容器与 tool-opt-hub-warning 锚点
+                不变。 */}
             <div className="banner banner--warning" role="alert" data-testid="tool-opt-hub-warning">
               {t("settings.toolOptHub.warning")}
             </div>
-            {/* 任务 971：两生效点机制说明 + 四配套（pending 态/换装 notice/
-                纯 schema 范围；tl1251：压缩不是生效点，勿再承诺 /compact）。 */}
-            <p className="approval-mode-hint">{t("settings.toolOptHub.effect")}</p>
-            <p className="approval-mode-hint">{t("settings.toolOptHub.pending")}</p>
-            <p className="approval-mode-hint">{t("settings.toolOptHub.notice")}</p>
-            <p className="approval-mode-hint">{t("settings.toolOptHub.scope")}</p>
             <SettingsField testId="lab-toggle-toolOptimizations" label={labLabel("toolOptimizations", t("settings.toolOptimizations"))} hint={t("settings.toolOptimizationsHint")} icon={<Sparkles size={18} />} stacked>
               <SettingsOptions layout="field" className="set-seg">
                 {[false, true].map((on) => (

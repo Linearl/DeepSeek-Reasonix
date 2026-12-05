@@ -33,20 +33,30 @@ const panel = read("components/SettingsPanel.tsx") + "\n" + read("components/Exp
 
 console.log("\ntask 971 tool-optimization hub: aggregated page + rev2 warning + migration");
 
-// ① 聚合页渲染 + 警告原文（tl1251 修订稿逐字）。
+// ① 聚合页渲染 + 警告原文（tl2053 A1 合并版逐字——五条横幅并为一条）。
 {
   const zh = read("locales/zh.ts");
-  // tl1251 修订稿全文——生效点=新会话/重启，压缩不是生效点；双向语义
-  // （关了但没关掉=安全类误导）必须保留。
-  const warningZh = "⚠️ 本页开关影响模型可用的工具列表：①当前对话将于重启后生效（新会话立即生效）；②生效时工具列表会实际增减，正在进行的工作若依赖被关闭的工具可能中断，请避免在任务中途切换。修改后如需在当前对话生效，请重启会话；否则当前对话保持原工具列表——新开的工具不可用、已关的工具仍可被调用。";
-  ok(zh.includes(warningZh), "zh locale carries the tl1251 warning verbatim");
+  // tl2053 A1 合并稿全文——两生效点 + 压缩不是生效点 + 双向语义 + 换装通知
+  // + 适用范围，全部落在唯一横幅键 toolOptHub.warning 内。
+  const warningZh = "⚠️ 本页开关影响模型可用的工具列表：改动有两个生效点——新会话立即生效，当前对话在会话恢复重启后按新工具表运行（压缩 /compact 只重建对话前缀、不重建工具表，不是生效点）。";
+  ok(zh.includes(warningZh), "zh locale carries the tl2053 merged banner verbatim");
   ok(panel.includes('data-testid="tool-opt-hub-warning"'), "pane renders the persistent top warning banner");
   ok(panel.includes('t("settings.toolOptHub.warning")'), "banner pulls the warning text from the locale key");
-  // 两生效点机制说明 + 四配套。
-  ok(panel.includes('t("settings.toolOptHub.effect")'), "pane explains the two effective points");
-  ok(panel.includes('t("settings.toolOptHub.pending")'), "pane states the pending-state hint (配套①)");
-  ok(panel.includes('t("settings.toolOptHub.notice")'), "pane documents the swap notice (配套③)");
-  ok(panel.includes('t("settings.toolOptHub.scope")'), "pane scopes to pure-schema switches (配套④)");
+  // tl2053 A1：effect/pending/notice/scope 四条说明行随合并退役——pane 不再
+  // 渲染四个 <p> 行，locale 四键退场（只断 zh：三语齐备由 ④ 统一断）。
+  ok(!panel.includes('t("settings.toolOptHub.effect")')
+    && !panel.includes('t("settings.toolOptHub.pending")')
+    && !panel.includes('t("settings.toolOptHub.notice")')
+    && !panel.includes('t("settings.toolOptHub.scope")'),
+    "pane renders ONE banner (the four explanation rows are merged away)");
+  ok(!read("locales/zh.ts").includes('"settings.toolOptHub.effect"')
+    && !read("locales/zh.ts").includes('"settings.toolOptHub.pending"')
+    && !read("locales/zh.ts").includes('"settings.toolOptHub.notice"')
+    && !read("locales/zh.ts").includes('"settings.toolOptHub.scope"'),
+    "retired toolOptHub explanation keys are gone from zh");
+  // 换装通知 / 适用范围短句保留在合并横幅内（信息不丢失）。
+  ok(zh.includes("换装通知：") && zh.includes("适用范围："),
+    "merged banner keeps the swap notice and scope sentences");
   // 开关全集在页。
   ok(panel.includes('app.SetExperimentalToolOptimizations(on)'), "hub hosts the readBack switch");
   ok(panel.includes('app.SetExperimentalEditEvidenceRelaxed(on)'), "hub hosts the edit-evidence-relaxed switch");
@@ -116,11 +126,9 @@ console.log("\ntask 971 tool-optimization hub: aggregated page + rev2 warning + 
 {
   const keys = [
     "settings.toolOptHub",
+    // tl2053 A1：五条横幅并为一条——唯一保留的横幅键=warning（合并文案）；
+    // effect/pending/notice/scope 四键退役（退役断言在下方）。
     "settings.toolOptHub.warning",
-    "settings.toolOptHub.effect",
-    "settings.toolOptHub.pending",
-    "settings.toolOptHub.notice",
-    "settings.toolOptHub.scope",
     // 任务 979：占位键（sessionHubSlot/SlotHint）退役，替换为真开关键。
     "settings.capabilityGroups",
     "settings.capabilityGroupsHint",
@@ -148,9 +156,10 @@ console.log("\ntask 971 tool-optimization hub: aggregated page + rev2 warning + 
     "default layout keeps the switches as distinct member rows (not re-merged)");
 }
 
-// ⑤ tl1251 文案对齐后端：生效点=新会话/重启，压缩不是生效点——三语的
-//    warning/effect/pending 均不得再承诺「执行 /compact 即可生效」，且旧
-//    承诺句逐字退场。
+// ⑤ tl1251 文案对齐后端（tl2053 A1 合并后口径）：生效点=新会话/重启，压缩
+//    不是生效点——三语的合并横幅键（toolOptHub.warning）不得再承诺
+//    「执行 /compact 即可生效」，且旧承诺句逐字退场；四条配套信息（两生效点/
+//    压缩澄清/换装通知/适用范围）在合并键内逐项在场，退役四键零残留。
 {
   // 旧承诺句（tl1251 修订前的原文片段）——三语逐字退场。
   const retired = [
@@ -168,21 +177,25 @@ console.log("\ntask 971 tool-optimization hub: aggregated page + rev2 warning + 
   for (const locale of ["zh", "zh-TW", "en"]) {
     const src = read(`locales/${locale}.ts`);
     const warnIdx = src.indexOf('"settings.toolOptHub.warning": "');
-    const scopeIdx = src.indexOf('"settings.toolOptHub.scope": "');
-    ok(warnIdx >= 0 && scopeIdx > warnIdx, `tl1251 ${locale}: warning..scope key span located`);
-    // 三键连续落在 warning..scope 区间内，取该区间核对（避免跨键误配）。
-    const span = src.slice(warnIdx, scopeIdx);
+    ok(warnIdx >= 0, `tl1251 ${locale}: merged banner key located`);
+    // tl2053 A1：取合并键到下一键之间的 span 核对（单键，span 截到行尾即可）。
+    const span = src.slice(warnIdx, warnIdx + 2000);
     const leaked = retired.filter((s) => span.includes(s));
     ok(leaked.length === 0, `tl1251 ${locale}: retired compaction promises are gone${leaked.length ? ` (leaked: ${leaked.join(" | ")})` : ""}`);
-    // 新口径正锚：重启是唯一生效路径 + 明示压缩只重建前缀。
-    ok(/将于重启后生效|將於重啟後生效|picks the change up on restart/.test(span),
-      `tl1251 ${locale}: warning states restart as the effective point`);
-    ok(/两生效点|兩生效點|two effective points/.test(span),
-      `tl1251 ${locale}: effect explains the two effective points`);
-    ok(/压缩（\/compact）只重建|壓縮（\/compact）只重建|Compaction \(\/compact\) only rebuilds/.test(span),
-      `tl1251 ${locale}: effect clarifies compaction does not rebuild the tool list`);
-    ok(/改动将在重启后|改動將在重啟後|after a restart/.test(span),
-      `tl1251 ${locale}: pending states restart as the effective point`);
+    // 合并横幅四要素逐项在场（信息不丢失）。
+    ok(/两个生效点|兩個生效點|two effective points/.test(span),
+      `tl2053 A1 ${locale}: banner explains the two effective points`);
+    ok(/只重建对话前缀、不重建工具表|只重建對話前綴、不重建工具表|only rebuilds the dialogue prefix, not the tool list/.test(span),
+      `tl1251 ${locale}: banner clarifies compaction does not rebuild the tool list`);
+    ok(/换装通知：|換裝通知：|Swap notice:/.test(span),
+      `tl2053 A1 ${locale}: banner keeps the swap notice sentence`);
+    ok(/适用范围：|適用範圍：|Scope: /.test(span),
+      `tl2053 A1 ${locale}: banner keeps the scope sentence`);
+    // 退役四键零残留（三语一致）。
+    const retiredKeys = ["effect", "pending", "notice", "scope"]
+      .map((k) => `"settings.toolOptHub.${k}"`);
+    const leftover = retiredKeys.filter((k) => src.includes(k));
+    ok(leftover.length === 0, `tl2053 A1 ${locale}: retired explanation keys are gone${leftover.length ? ` (left: ${leftover.join(", ")})` : ""}`);
   }
 }
 
