@@ -92,13 +92,17 @@ export const CHECKS = [
   { feature: "#9580 草稿持久化存储层", file: "desktop/frontend/src/lib/composerDraftPersistence.ts", patterns: ["composer:drafts:v1", "pagehide", "MAX_PERSISTED_BYTES"] },
   { feature: "task 369 选区快捷操作 one-shot 通道", file: "internal/control/side_query.go", patterns: ["func (c *Controller) SideQuery(", "sideQueryMaxTextRunes", "boundedllm.Call"] },
   { feature: "task 369 选区快捷操作前端（开关两态+结果卡）", file: "desktop/frontend/src/components/TranscriptSelectionMenu.tsx", patterns: ["quickActionsEnabled", "transcript-selection-result-card", "runQuickAction"] },
-  { feature: "task 369 选区快捷操作桥接线（App 设置回调）", file: "desktop/frontend/src/App.tsx", patterns: ["RunSelectionSideQuery(action, text, contextText)", "setSelectionActionsEnabled"] },
+  // tl2053 B2：task 369 桥接线锚随撤开关退役（setSelectionActionsEnabled
+  // 与 store 模块已删）；换代为草稿持久化恒开锚（同模块存活的存活面）+
+  // 选区菜单恒开锚。
+  { feature: "tl2053 B2 草稿持久化恒开（composerDraftPersistence 无 gate）", file: "desktop/frontend/src/lib/composerDraftPersistence.ts", patterns: ["export function loadPersistedComposerDraft", "export function persistComposerDraft"] },
+  { feature: "tl2053 B2 选区快捷操作恒开（TranscriptSelectionMenu 无门）", file: "desktop/frontend/src/components/TranscriptSelectionMenu.tsx", patterns: ["const quickActionsEnabled = true"] },
   // 任务514（选区开关"开不了"修复）：369 把渲染行写进 [desktop] 段而字段在
   // Agent struct，读回即丢（开关弹回关）；启动快照又缺字段（重启即失效）。
   // 三处锚定防上游合并静默回退，段落归属由 internal/config 往返测试把守。
-  { feature: "任务514 选区开关渲染行落 [agent] 段", file: "internal/config/render.go", patterns: ["experimental_selection_actions = %v   # task 369: selection quick-actions"] },
-  { feature: "任务514 启动快照 struct 携带选区开关", file: "desktop/settings_app.go", patterns: ["ExperimentalSelectionActions bool `json:\"experimentalSelectionActions\"`"] },
-  { feature: "任务514 启动快照 builder 回填选区开关", file: "desktop/reasoning_display_app.go", patterns: ["ExperimentalSelectionActions: cfg.Agent.ExperimentalSelectionActions"] },
+  // tl2053 B2（用户图6）：任务514 选区开关随「输入与选区」页整页移除退役——
+  // 原「渲染行落 [agent] 段」三锚（render/settings_app/reasoning_display）随键
+  // 退役；换代为退役钉（task514 掉行测试在位=退役形态被守护，重加链即红）。
   // 任务461 P1（收件箱锁挂起修复）：filelock.go 与上游共享，合并可能静默回退
   // 无界等待；锚定默认上限常量与 ctx.Done 分支（终止 ≤1s 的实现载体）。
   { feature: "任务461 锁等待一律有界+取消即时生效", file: "internal/filelock/filelock.go", patterns: ["DefaultWaitTimeout", "case <-ctx.Done():"] },
@@ -126,7 +130,9 @@ export const CHECKS = [
   // 任务620（UI 三小修）：立即清理按钮与子代理标签移墙均为 fork 侧接缝，
   // 上游无此面，合并静默回退即丢功能，逐条锚定。
   { feature: "任务620 收件箱立即清理（按钮直通 ApplyRetention，免 511 节流，回传新快照）", file: "desktop/internal/desktop/collab/collab_inbox_app.go", patterns: ["func CleanNow(", "ApplyRetention(collabInboxCtx())"], note: "tl2009: 方法体下沉包函数 CleanNow(viewer)，main 留壳" },
-  { feature: "任务620 子代理标签显隐移侧栏增强墙（子代理面板前置置灰联动；1134 迁 ExperimentalLabSection）", file: "desktop/frontend/src/components/ExperimentalLabSection.tsx", patterns: ["[\"subagents\", \"workspace.subagentsTab\"]", "tabId === \"subagents\" && !Boolean(s.experimentalSubagentPanel)"] },
+  // tl2053 B1（用户图4）：子代理面板撤开关恒开——前置置灰联动闸随双态退役；
+  // 显隐墙行锚保留（标签显隐仍听侧栏墙），联动闸模式锚撤销。
+  { feature: "任务620/tl2053 B1 子代理标签显隐移侧栏增强墙（面板恒开，墙行保留）", file: "desktop/frontend/src/components/ExperimentalLabSection.tsx", patterns: ["[\"subagents\", \"workspace.subagentsTab\"]"] },
   // 任务649（收件箱改进包）：分段控件上移+胶囊分段 / 收发双方标签词 / 行 hover
   // 均为 fork 侧 UI 面，合并静默回退即复发「交付了但看不见」，逐条锚定。
   { feature: "任务649 排序/视图分段控件（716 定稿重排后落位视图工具条行，原头行 actions 容器拆解；649① 语义保留）", file: "desktop/frontend/src/components/CollabInboxPanel.tsx", patterns: ["collab-inbox-panel__toolbar", "collab-inbox-panel__ordertoggle", "collab-inbox-panel__viewtoggle", "collabInbox.viewGroup"] },
