@@ -59,9 +59,11 @@ console.log("\ntask 637 comment-leak guard");
     "utf8",
   );
   // tl1901(6bd3832143) 将 cdpDebugPort(Task 342) 迁出实验室页归位设置→本地服务页，
-  // ExperimentalLabSection devDebug 卡现仅留 Task 377 注释块；上方 bare // 负断言保留。
+  // ExperimentalLabSection devDebug 卡仅余退役留痕注释（tl2054 换代：Task 377
+  // 开关行随门退役，注释块改为 tl2054 退役说明，形态仍为 {/* */}）；上方 bare //
+  // 负断言保留。
   ok(!/(^|\n)\s*\/\/ Task 342: WebView2 CDP debug endpoint/.test(labSource), "ExperimentalLabSection: no bare Task 342 comment leak");
-  ok(labSource.includes("{/* Task 377: crash-report lifecycle noise triage."), "ExperimentalLabSection: Task 377 note kept as {/* */} comment");
+  ok(labSource.includes("{/* tl2054: the task-377 noise-triage switch row retired"), "ExperimentalLabSection: tl2054 retirement note kept as {/* */} comment");
 }
 
 // ④ 三语文案锚定：17 个被清理键不以任务号署名开头（R3 清零的字面锚定）。

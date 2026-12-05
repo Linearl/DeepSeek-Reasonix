@@ -552,6 +552,7 @@ export const LAB_LAYOUT_DEFAULT: StrictLabLayout = {
           // kind:action 动作卡（tl1227 先例），pane 内仅余 mock crash drill
           // 动作行（Task 642），无开关无字段无折叠成员。
           kind: "action",
+          onKeys: [],
         },
       ],
     },
