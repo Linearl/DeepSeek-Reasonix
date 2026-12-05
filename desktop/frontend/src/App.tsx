@@ -185,6 +185,8 @@ import { ClearContextCard } from "./components/ClearContextCard";
 import { RuntimeDecisionCard } from "./components/RuntimeDecisionCard";
 import { decisionSurfaceMockFromInput } from "./lib/decisionSurfaceMock";
 const UndoRewindBanner = lazy(() => import("./components/UndoRewindBanner").then((module) => ({ default: module.UndoRewindBanner })));
+// tl2024：checkpoint 外部改动漂移提示（读侧横幅，非阻断）。
+const CheckpointDriftBanner = lazy(() => import("./components/CheckpointDriftBanner").then((module) => ({ default: module.CheckpointDriftBanner })));
 const SessionTakeoverDialog = lazy(() => import("./components/SessionTakeoverDialog").then((module) => ({ default: module.SessionTakeoverDialog })));
 const ProjectTree = lazy(() => import("./components/ProjectTree").then((module) => ({ default: module.ProjectTree })));
 const ExtensionFormDialog = lazy(() => import("./components/ExtensionFormDialog").then((module) => ({ default: module.ExtensionFormDialog })));
@@ -6771,6 +6773,13 @@ export default function App() {
                     onResend={handleBannerResend}
                     onHandled={() => setUnfiledHandledSeq((v) => v + 1)}
                   />
+                )}
+                {/* tl2024：checkpoint 外部改动漂移提示（meta 无字段/检测关时
+                    组件自身返回 null——默认视图零改动）。 */}
+                {!runtimeTransitioning && (
+                  <Suspense fallback={null}>
+                    <CheckpointDriftBanner drift={state.meta?.sessionCheckpointDrift} />
+                  </Suspense>
                 )}
                 <div className="transcript-navigation-surface" aria-busy={runtimeTransitioning}>
                   <div

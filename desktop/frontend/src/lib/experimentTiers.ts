@@ -259,7 +259,10 @@ export type TierFeatureId =
   | "modelRangesCompact"
   // tl1787 续作：pre-repair 分叉后台元信息拼接（Go 渲染表新条目两侧共享，
   // 未稳定档）。
-  | "prepairAutosplice";
+  | "prepairAutosplice"
+  // tl2024：checkpoint 外部改动漂移检测（Go 渲染表新条目两侧共享，storage
+  // 组相邻登记，未稳定档，默认关=load 路径零新增 IO）。
+  | "checkpointDrift";
 
 export const EXPERIMENT_FEATURE_TIERS: Readonly<Record<TierFeatureId, LabTier>> = {
   // ── automation（自动化，6 项；任务 650：optimisticParallel 迁提效）──
@@ -315,6 +318,9 @@ export const EXPERIMENT_FEATURE_TIERS: Readonly<Record<TierFeatureId, LabTier>> 
   modelRangesCompact: "unstable",
   // tl1787 续作：pre-repair 分叉后台元信息拼接（未稳定档，镜像 Go 渲染表）。
   prepairAutosplice: "unstable",
+  // tl2024：checkpoint 外部改动漂移检测（未稳定档，镜像 Go 渲染表——读侧
+  // 提示不阻断，写路径零触碰）。
+  checkpointDrift: "unstable",
   // tl1487 一组④：冷缓存压缩独立可选档（compressOpt 附属行起挂自己的徽章；
   // 用户 20261107 八组清单「冷缓存压缩→可选」）。
   coldCacheCompact: "optional",

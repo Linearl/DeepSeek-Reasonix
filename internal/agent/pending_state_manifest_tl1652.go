@@ -83,8 +83,8 @@ type pendingStateEntry struct {
 // pendingStateManifest is the tl1652 registry. Generated from the 20261117
 // repository sweep; the manifest test keeps it in lockstep with the code.
 var pendingStateManifest = []pendingStateEntry{
-	{"internal\\agent\\session.go:108", "Session.pendingAttribution", dispDurableAtWrite, "tl1652 新增：归因侧车待写缓冲，产生即 flush"},
-	{"internal\\agent\\session.go:99", "Session.pendingContentReasons", dispDurableAtWrite, "tl1652 修复：队列同时进 .rewritelog.jsonl（flushRewriteAttribution，产生即写）"},
+	{"internal\\agent\\session.go:114", "Session.pendingAttribution", dispDurableAtWrite, "tl1652 新增：归因侧车待写缓冲，产生即 flush"},
+	{"internal\\agent\\session.go:105", "Session.pendingContentReasons", dispDurableAtWrite, "tl1652 修复：队列同时进 .rewritelog.jsonl（flushRewriteAttribution，产生即写）"},
 	{"desktop\\app.go:380", "App.tabsSaveQueue", dispShutdownFlush, "flushQueuedTabsSave 在 shutdownBody"},
 	{"desktop\\tabs_save_queue.go:61", "tabsSaveQueue.sinceFlush", dispShutdownFlush, "tabsSaveQueue flush 由 shutdownBody flushQueuedTabsSave 兜底"},
 	{"desktop\\tabs_save_queue.go:62", "tabsSaveQueue.drained", dispShutdownFlush, "同上"},
@@ -204,8 +204,8 @@ var pendingStateManifest = []pendingStateEntry{
 	{"internal\\cli\\setup_manager.go:24", "providerSetupSession.pendingCredentials", dispExplicitDrop, "设置向导在途输入；用户重填"},
 	{"internal\\config\\config.go:111", "Config.stagedModelCredentials", dispExplicitDrop, "内存 staged 待确认；未确认凭据不落盘（安全语义），用户重输"},
 	{"internal\\control\\controller.go:481", "Controller.interruptDeferred", dispExplicitDrop, "回合内中断标志"},
-	{"internal\\control\\controller.go:589", "pendingApproval.autoDrain", dispExplicitDrop, "在途审批；用户重试"},
-	{"internal\\control\\controller.go:602", "pendingAsk.queued", dispExplicitDrop, "在途 ask 批次；用户重试"},
+	{"internal\\control\\controller.go:595", "pendingApproval.autoDrain", dispExplicitDrop, "在途审批；用户重试"},
+	{"internal\\control\\controller.go:608", "pendingAsk.queued", dispExplicitDrop, "在途 ask 批次；用户重试"},
 	{"internal\\control\\inbox.go:115", "inboxState.stallRequeue", dispExplicitDrop, "inbox 派发在途；disk store 为事实源，重启重派"},
 	{"internal\\control\\inbox.go:116", "inboxState.stallRequeueGen", dispExplicitDrop, "同上世代计数"},
 	{"internal\\control\\inbox.go:141", "inboxState.dispatchPending", dispExplicitDrop, "同上派发在途标志"},
@@ -282,7 +282,7 @@ var pendingStateManifest = []pendingStateEntry{
 	{"desktop\\settings_app.go:334", "BotSettingsView.QueueCap", dispPersistedElsewhere, "配置投影"},
 	{"desktop\\settings_app.go:335", "BotSettingsView.QueueDrop", dispPersistedElsewhere, "配置投影"},
 	{"desktop\\settings_app.go:440", "SettingsView.SessionStorageRestartPending", dispPersistedElsewhere, "投影"},
-	{"desktop\\settings_app.go:855", "DesktopStartupSettingsView.SessionStorageRestartPending", dispPersistedElsewhere, "投影"},
+	{"desktop\\settings_app.go:857", "DesktopStartupSettingsView.SessionStorageRestartPending", dispPersistedElsewhere, "投影"},
 	{"desktop\\subagents_app.go:63", "SubagentArtifactView.PendingMail", dispPersistedElsewhere, "投影"},
 	{"desktop\\tasklist_panel.go:59", "TasklistOverview.Pending", dispPersistedElsewhere, "投影"},
 	{"desktop\\pre_repair_cleanup.go:482", "PreRepairBatchCleanupView.Staged", dispPersistedElsewhere, "前端视图投影（批清理暂存状态）"},
@@ -323,7 +323,10 @@ var pendingStateManifest = []pendingStateEntry{
 	// tl2002×tl2001 合并随件重钉：config.go 的 compact_model 注释扩写+冷批量
 	// 键并入使 RetryQueueMax 由 2676 经 2679 到 2691（纯行号漂移，字段与处置
 	// 不变；行号以合并树 manifest 测试实测为准）。
-	{"internal\\config\\config.go:2691", "AgentConfig.RetryQueueMax", dispPersistedElsewhere, "配置"},
+	// tl2024 随件重钉：Session/Controller/Config/SettingsView 七锚随本件字段
+	// 插入行号漂移（105/114/857/2702/595/608/655；纯行号漂移，字段与处置零
+	// 变化，行号以 manifest 测试实测为准）。
+	{"internal\\config\\config.go:2702", "AgentConfig.RetryQueueMax", dispPersistedElsewhere, "配置"},
 	{"internal\\servepool\\servelog.go:97", "serveLogFile.queueDepth", dispPersistedElsewhere, "轮转队列深度=构造参数镜像，重启由配置重建"},
 	{"internal\\sidecarsweep\\classify.go:199", "classification.deferredReason", dispExplicitDrop, "扫描分类统计，重启重扫重算"},
 	{"internal\\sidecarsweep\\scan.go:101", "Totals.Deferred", dispExplicitDrop, "扫描汇总统计，重启重扫重算"},
@@ -331,7 +334,7 @@ var pendingStateManifest = []pendingStateEntry{
 	{"internal\\config\\config.go:929", "BotConfig.QueueMode", dispPersistedElsewhere, "配置"},
 	{"internal\\config\\config.go:930", "BotConfig.QueueCap", dispPersistedElsewhere, "配置"},
 	{"internal\\config\\config.go:931", "BotConfig.QueueDrop", dispPersistedElsewhere, "配置"},
-	{"internal\\control\\controller.go:649", "RuntimeStatus.PendingPrompt", dispPersistedElsewhere, "前端投影"},
+	{"internal\\control\\controller.go:655", "RuntimeStatus.PendingPrompt", dispPersistedElsewhere, "前端投影"},
 	{"internal\\control\\snapshot_conflict_diagnostic.go:62", "snapshotConflictDiagnostic.RewritePending", dispPersistedElsewhere, "诊断投影字段"},
 	{"internal\\control\\stop_review.go:117", "stopReviewFacts.TodosPending", dispPersistedElsewhere, "facts 读取快照"},
 	{"internal\\control\\stop_review.go:122", "stopReviewFacts.PlanStepsPending", dispPersistedElsewhere, "facts 读取快照"},

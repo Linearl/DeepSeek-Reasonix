@@ -204,6 +204,10 @@ var labBulkSetters = map[string]func(*Config, bool) error{
 	// 批量开=events idle sweep 开始登记拼接档案袋——纯元信息写（投影零改
 	// 动）且每 pass 限流+幂等闸，随批量面无护栏冲突。
 	"prepairAutosplice": func(c *Config, on bool) error { return c.SetExperimentalPrepairAutosplice(on) },
+	// tl2024：checkpoint 外部改动漂移检测（未稳定档，默认关）。批量开=load
+	// 时多一次读侧判定——判中只上浮提示（横幅+日志），不阻断任何行为、写
+	// 路径零触碰，随批量面无护栏冲突。
+	"checkpointDrift": func(c *Config, on bool) error { return c.SetExperimentalCheckpointDrift(on) },
 	// ── tool-opt ──
 	"toolOptimizations":   func(c *Config, on bool) error { return c.SetExperimentalToolOptimizations(on) },
 	"editEvidenceRelaxed": func(c *Config, on bool) error { return c.SetExperimentalEditEvidenceRelaxed(on) },

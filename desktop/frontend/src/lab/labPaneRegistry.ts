@@ -111,6 +111,9 @@ export type ExperimentFeatureId =
   | "homePointer"
   // tl-1174: cold-session transcript zstd archive card (storage group; optional, default off).
   | "jsonlZstd"
+  // tl2024: checkpoint external-change drift detection card (storage group;
+  // unstable, default off — read-side advisory, write path untouched).
+  | "checkpointDrift"
   // tl1193b: plan-E pinned standing-tier index mode card (memory-context
   // group; unstable, default off, restart to apply).
   // tl1816：pinnedIndex 独立 pane 退役——并入 safetyCostControl 卡成员行
@@ -200,6 +203,8 @@ export const LAB_PANE_IDS: ReadonlySet<string> = new Set([
   "homePointer",
   // tl-1174: cold-session transcript zstd archive pane (storage group).
   "jsonlZstd",
+  // tl2024: checkpoint external-change drift detection pane (storage group).
+  "checkpointDrift",
   // tl1193b: pinned index mode pane (memory-context group). tl1816：白名单 id
   // 随移组摘除——safetyCostControl 卡成员行承载（tl1772 memoryIndexSlim 同款，
   // union id 同步摘除，键/setter 零变化）。

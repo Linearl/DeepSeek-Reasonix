@@ -145,6 +145,8 @@ export interface SettingsView {
   rangesVetoCooldownTurns?: number;
   // tl1787 续作: pre-repair 分叉后台元信息拼接开关读数（默认关）。
   experimentalPrepairAutosplice?: boolean;
+  // tl2024: checkpoint 外部改动漂移检测开关读数（默认关，读侧提示）。
+  experimentalCheckpointDrift?: boolean;
   // Task 262: gates the whole quick-commands surface (ships off).
   experimentalQuickCommands?: boolean;
   // tl1901：experimentalCDPDebugPort 随开关恢复回归——ships off，endpoint 在

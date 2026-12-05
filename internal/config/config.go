@@ -2346,6 +2346,17 @@ type AgentConfig struct {
 	// (登记面与引入前逐字节一致); on 且登记失败时不阻塞既有 sweep
 	// (静默记日志, 不告警不重试风暴)。
 	ExperimentalPrepairAutosplice bool `toml:"experimental_prepair_autosplice"`
+	// tl2024 (实验档, 铁律 2 默认关): checkpoint 外部改动漂移检测（读侧防线）。
+	// load 时若 .jsonl checkpoint 与事件日志重放结果不一致且 checkpoint mtime
+	// 新于 events.jsonl，判「外部 checkpoint 改动」（用户手工合并/编辑器/同步
+	// 工具改过 .jsonl 而 events.jsonl 未动 = 2026-12-04 15:03 现场），上浮提示
+	// 指引按 docs-site/troubleshooting/session-merge.md 规程处置——不阻断任何
+	// 行为，写路径零触碰（fail-closed 属 B 选项，未立项）。off = 判定完全不
+	// 跑（与引入前逐字节一致）。未稳定档：新机制无现场数据，误报表现即
+	// 「不稳定」。boot 快照消费（SetPinnedIndexMode 先例）：internal/boot 把
+	// 保存值解析进 agent 包原子门，load/save 路径只读一个 atomic word；桌面
+	// 翻转成功后即时同步门，免重启。
+	ExperimentalCheckpointDrift bool `toml:"experimental_checkpoint_drift"`
 	// tl1419: sliding window length (minutes) for the model-driven ranges
 	// flood gate. 0 = built-in default (5). Configurable so observation data
 	// from the tl1397 telemetry surface can retune the limits without a

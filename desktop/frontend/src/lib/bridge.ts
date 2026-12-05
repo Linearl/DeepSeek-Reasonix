@@ -2430,6 +2430,8 @@ export interface AppBindings extends ToolRecoveryBindings, ModelSettingsBindings
   // tl1787 续作: pre-repair 分叉后台元信息拼接开关（events idle sweep 独立
   // pass；默认关）。
   SetExperimentalPrepairAutosplice(enabled: boolean): Promise<void>;
+  /** tl2024: checkpoint 外部改动漂移检测开关（读侧提示，默认关）。 */
+  SetExperimentalCheckpointDrift(enabled: boolean): Promise<void>;
   SetExperimentalComposerDraft(enabled: boolean): Promise<void>;
   /** Task 369: selection quick-actions floating card switch. */
   SetExperimentalSelectionActions(enabled: boolean): Promise<void>;
@@ -7733,6 +7735,7 @@ function makeMockApp(): AppBindings {
     async SetRangesFoldThresholdTokens() {},
     async SetRangesVetoCooldownTurns() {},
     async SetExperimentalPrepairAutosplice() {},
+    async SetExperimentalCheckpointDrift() {},
     async RunSelectionSideQuery() { return ""; },
     async SetExperimentalSelectionActions() {},
     // tl1817 mocks: browser/dev shell has no MiMo credential store — status

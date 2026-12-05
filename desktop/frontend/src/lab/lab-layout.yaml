@@ -618,6 +618,15 @@ groups:
         # tl1487 六组：冷会话归档（zstd）可选→推荐（用户 20261107 八组清单）。
         tier: recommended
         onKeys: [experimentalJsonlZstd]
+      # tl2024：checkpoint 外部改动漂移检测（存储组独立卡·未稳定档·默认关）。
+      # load 时判定 .jsonl checkpoint 与权威事件日志重放的一致性，判中只上浮
+      # 横幅（指引 docs-site/troubleshooting/session-merge.md 会话合并规程）
+      # 不阻断任何行为、写路径零触碰；关=load 路径零新增 IO。深链
+      # #settings/lab/checkpointDrift。与 labLayoutDefault 同构同值。
+      - id: checkpointDrift
+        labelKey: settings.checkpointDrift
+        tier: unstable
+        onKeys: [experimentalCheckpointDrift]
       # tl1309 卡③：GC 策略（tl1286）与闲置释放（775）两参数卡迁出本组——
       # 入基础设施组「资源治理」卡成员行（同为内存/资源生命周期面；字段绑定
       # 仍在 labParamFields 注册表，配置键/setter 零变化）。

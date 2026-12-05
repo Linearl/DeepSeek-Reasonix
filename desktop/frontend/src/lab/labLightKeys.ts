@@ -54,6 +54,8 @@ export const LAB_LIGHT_KEYS = {
   // tl1787 续作：pre-repair 分叉后台元信息拼接灯（events idle sweep 独立
   // pass；默认关）。
   experimentalPrepairAutosplice: (s: SettingsView) => Boolean(s.experimentalPrepairAutosplice),
+  // tl2024：checkpoint 外部改动漂移检测灯（读侧提示不阻断；默认关）。
+  experimentalCheckpointDrift: (s: SettingsView) => Boolean(s.experimentalCheckpointDrift),
   experimentalColdCacheCompact: (s: SettingsView) => Boolean(s.experimentalColdCacheCompact),
   experimentalCurateContext: (s: SettingsView) => Boolean(s.experimentalCurateContext),
   experimentalReviewHint: (s: SettingsView) => Boolean(s.experimentalReviewHint),

@@ -575,6 +575,16 @@ export const LAB_LAYOUT_DEFAULT: StrictLabLayout = {
           tier: "recommended",
           onKeys: ["experimentalJsonlZstd"],
         },
+        // tl2024：checkpoint 外部改动漂移检测（存储组独立卡·未稳定档·默认
+        // 关）——load 时判定 .jsonl checkpoint 与权威事件日志重放的一致性，
+        // 判中只上浮横幅（指引会话合并规程）不阻断任何行为、写路径零触碰；
+        // 关=load 路径零新增 IO。与 yaml 同构同值（724 安全网约束）。
+        {
+          id: "checkpointDrift",
+          labelKey: "settings.checkpointDrift",
+          tier: "unstable",
+          onKeys: ["experimentalCheckpointDrift"],
+        },
         // tl1287：schema-2 迁移卡已转正迁出实验室——pane 与扫描/执行动作改宿主
         // 会话存储卡（sessionStore 分支内，EventLogMigrationSection），不再占
         // rail。rail 卡与 pane 白名单随之摘除 id（yaml 同步删除）。

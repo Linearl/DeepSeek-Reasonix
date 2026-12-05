@@ -2323,6 +2323,26 @@ const [selected, setSelected] = useState<ExperimentFeatureId>("autopilot");
               </SettingsOptions>
             </SettingsField>
           )}
+          {selected === "checkpointDrift" && (
+            /* tl2024: checkpoint 外部改动漂移检测（存储组独立卡）。读侧防线：
+               load 时判定 checkpoint 与事件日志重放的一致性，判中只上浮横幅
+               不阻断任何行为、写路径零触碰；未稳定档，默认关=load 路径只读
+               一个原子门；boot 快照消费，桌面翻转成功即时同步门（免重启）。 */
+            <SettingsField testId="lab-toggle-checkpointDrift" label={labLabel("checkpointDrift", t("settings.checkpointDrift"))} hint={t("settings.checkpointDriftHint")} icon={<Sparkles size={18} />}>
+              <SettingsOptions layout="field" className="set-seg">
+                {[false, true].map((on) => (
+                  <button
+                    key={String(on)}
+                    className={`set-seg__btn${Boolean(s.experimentalCheckpointDrift) === on ? " set-seg__btn--on" : ""}`}
+                    disabled={busy}
+                    onClick={() => void apply(() => app.SetExperimentalCheckpointDrift(on))}
+                  >
+                    {t(on ? "settings.checkpointDrift.on" : "settings.checkpointDrift.off")}
+                  </button>
+                ))}
+              </SettingsOptions>
+            </SettingsField>
+          )}
           {/* tl1816：pinnedIndex 独立 pane 退役——开关行并入 safetyCostControl
               卡（用户拍板「置顶记忆索引化归组安全/成本控制」；键/setter 零变化，
               tl1772 memoryIndexSlim 先例）。tl1193b：plan-E pinned standing-tier

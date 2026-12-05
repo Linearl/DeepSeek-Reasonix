@@ -1370,7 +1370,7 @@ export const CHECKS = [
   { feature: "465 门文件新 notice 码（决策记录）", file: "desktop/autopilot_gate.go", patterns: ["NoticeCodeAutopilotAssumedYolo = \"autopilot_assumed_yolo\"", "autopilotAssumedYoloText"] },
   // tl1933：SubagentPolicy 字段随三档退役摘除后该行 gofmt 对齐收窄（多空格→
   // 单空格），锚随件换代——Autopilot 字段与赋值行本身语义不变（465 原锚）。
-  { feature: "465 wire 裸旗（Meta/TabMeta autopilot 字段+赋值；tl1933 摘 SubagentPolicy 后 gofmt 对齐换代）", file: "desktop/app_tab_status.go", patterns: ["Autopilot bool `json:\"autopilot,omitempty\"`", "Autopilot:             snap.autopilot,"] },
+  { feature: "465 wire 裸旗（Meta/TabMeta autopilot 字段+赋值；tl1933 摘 SubagentPolicy 后 gofmt 对齐换代；tl2024 Meta 加 SessionCheckpointDrift 字段再换代）", file: "desktop/app_tab_status.go", patterns: ["Autopilot bool `json:\"autopilot,omitempty\"`", "Autopilot:              snap.autopilot,"] },
   { feature: "465 TabMeta 裸旗赋值", file: "desktop/tabs.go", patterns: ["Autopilot:         tab.autopilot,"] },
   { feature: "465 profile 裸旗（两维底层状态同时在）", file: "desktop/frontend/src/lib/composerProfile.ts", patterns: ["autopilot: boolean", "function profileAutopilot(raw: boolean | undefined, label: CollaborationMode): boolean", "autopilot: profileAutopilot(meta.autopilot, collaborationMode)"] },
   { feature: "465 模式条第四档（按钮+滑块跟随裸旗）", file: "desktop/frontend/src/components/Composer.tsx", patterns: ["composer-modebar__item--autopilot", "data-mode={autopilotModeOn ? \"autopilot\" : toolApprovalMode}", "onClick={() => chooseTaskMode(\"autopilot\")}"] },

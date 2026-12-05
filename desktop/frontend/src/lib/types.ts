@@ -668,8 +668,20 @@ export interface TabMeta extends RemoteTabMetaFields {
   versionState?: "active" | "pending" | "resolved" | "trashed" | string;
   parentVersionId?: string;
   startupErr?: string;
+  /** tl2024: checkpoint 外部改动漂移判定（读侧提示，实验开关默认关）。
+   *  Absent = 无漂移/检测关/未评估。 */
+  sessionCheckpointDrift?: SessionCheckpointDriftInfo;
   active: boolean;
   cwd: string;
+}
+
+/** tl2024: checkpoint 外部改动漂移 wire 形状（desktop SessionCheckpointDriftView）。
+ *  两侧条数+两文件时间；digest 全值只在 desktop 日志。 */
+export interface SessionCheckpointDriftInfo {
+  replayMessages: number;
+  checkpointMessages: number;
+  checkpointMtimeUnix?: number;
+  eventsMtimeUnix?: number;
 }
 
 export interface TerminalSessionView {
@@ -1313,6 +1325,7 @@ export interface Meta extends RemoteSessionMetaFields {
   sessionRevision?: number;
   sessionDigest?: string;
   sessionGeneration?: number;
+  sessionCheckpointDrift?: SessionCheckpointDriftInfo;
   cwd: string;
   workspaceRoot?: string;
   workspaceName?: string;
@@ -2854,6 +2867,8 @@ export interface DesktopStartupSettingsView {
   /** tl1787 续作: pre-repair 分叉后台元信息拼接开关（events idle sweep 独立
    *  pass；默认关=登记面与引入前逐字节一致）。 */
   experimentalPrepairAutosplice?: boolean;
+  /** tl2024: checkpoint 外部改动漂移检测开关读数（实验档默认关，读侧提示）。 */
+  experimentalCheckpointDrift?: boolean;
   /** Task 262: gates the whole quick-commands surface; ships off; boot snapshot. */
   experimentalQuickCommands?: boolean;
   /** Task 342 / tl1901: WebView2 CDP debug endpoint (loopback-only random port); ships off; restart to apply. */

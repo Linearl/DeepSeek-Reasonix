@@ -39,6 +39,13 @@ type sessionLoadResult struct {
 	// timings carries tl1956 read-only sub-phase durations from
 	// loadSessionTranscriptMode (materialize / probe / decode).
 	timings transcriptReadTimings
+	// checkpointDrift is the tl2024 read-side verdict: non-nil when the
+	// .jsonl checkpoint decodes differently from the authoritative replay with
+	// a newer checkpoint mtime (external checkpoint edit signature). The
+	// detector is behind experimental_checkpoint_drift (default off), so this
+	// stays nil unless the lab switch is on. Nil on checkpoint-only loads and
+	// on damaged-log loads (the heal chain owns those).
+	checkpointDrift *SessionCheckpointDrift
 }
 
 // tl1227: the schema-2-only first-paint tail window
@@ -167,7 +174,11 @@ func loadSessionTranscriptMode(ctx context.Context, sessionPath string, limits s
 		}
 		if replay.records > 0 {
 			timings.decode = sessionLoadNow().Sub(decodeStart)
-			return sessionLoadResult{msgs: replay.msgs, times: replay.times, fromEvents: true, damaged: replay.damaged, timings: timings}, nil
+			// tl2024：checkpoint 外部改动漂移检测（读侧，实验开关默认关=函数
+			// 首行即返回、零 drift 专属 IO）。判定与重放同锁串行，verdict 随
+			// 结果上浮（hydrate/resume 与全量读共用本分支）。
+			drift := detectSessionCheckpointDrift(ctx, sessionPath, logPath, replay)
+			return sessionLoadResult{msgs: replay.msgs, times: replay.times, fromEvents: true, damaged: replay.damaged, checkpointDrift: drift, timings: timings}, nil
 		}
 		// Defensive: the probe saw a native head but nothing replayed; fall
 		// back to the checkpoint and let the next save rebuild the log.
@@ -413,7 +424,7 @@ func loadSessionWithReaderTraced(path string, tr *sessionLoadTrace, read func(*s
 	if res.state != nil {
 		sessionGraphCachePut(store.SessionEventLog(path), res.state)
 	}
-	s := &Session{Messages: msgs, eventLogDamaged: res.damaged, tailTruncated: res.tailTruncated, head: sessionHeadState{ref: res.head, schema2: res.schema2, headCount: res.headCount, state: nil, openTurn: res.openTurn, events: res.events}}
+	s := &Session{Messages: msgs, eventLogDamaged: res.damaged, tailTruncated: res.tailTruncated, checkpointDrift: res.checkpointDrift, head: sessionHeadState{ref: res.head, schema2: res.schema2, headCount: res.headCount, state: nil, openTurn: res.openTurn, events: res.events}}
 	// Repair persisted-history-safe issues before anything reads the session.
 	// Old sessions (pre adde2d3e) and interrupted turns can carry empty tool-call
 	// names, dangling tool_calls, or half-streamed argument JSON that DeepSeek

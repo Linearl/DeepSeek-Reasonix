@@ -2237,6 +2237,14 @@ func PrepairAutospliceLive() bool {
 	return cfg.Agent.ExperimentalPrepairAutosplice
 }
 
+// SetExperimentalCheckpointDrift toggles tl2024's checkpoint external-change
+// drift detection (iron rule 2: default off — off keeps the detector entirely
+// out of the load path, zero extra IO before the quick-reject would even run).
+func (c *Config) SetExperimentalCheckpointDrift(enabled bool) error {
+	c.Agent.ExperimentalCheckpointDrift = enabled
+	return nil
+}
+
 // ModelRangesFoldWindowLive returns the effective flood-gate window
 // parameters (minutes, max folds), resolving the 0 = built-in defaults so
 // callers never see unset knobs. Invalid stored values (hand-edited TOML
