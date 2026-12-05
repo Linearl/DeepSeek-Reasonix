@@ -8,9 +8,6 @@ import (
 	fileencoding "reasonix/internal/fileutil/encoding"
 )
 
-func readFileUTF8(path string) ([]byte, error) {
-	return fileencoding.ReadFileUTF8(path)
-}
 
 func readFileUTF8Limit(path string, limit int64) ([]byte, bool, error) {
 	if limit < 0 {

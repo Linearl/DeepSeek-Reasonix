@@ -6791,3 +6791,1322 @@ func mergeSessionInfos(dir string, infos []agent.SessionInfo, titles map[string]
 		topicSummaries[key] = summary
 	}
 }
+
+// ---- reverted (tl2010e converge) ----
+// indexNewTopicForSidebar prepends a freshly created topic to the projects-file
+// index the sidebar renders from, then reads that index back so topic creation
+// can tell "listed" apart from "silently not listed".
+//
+// One successful call lands the topic in both sidebar data sources: the write
+// goes through the registerTopic funnel, and saveProjectsFile mirrors the resulting
+// order into the organization sidecar (global.topicOrder) on the way out.
+// Failures here are usually transient lock/IO errors, hence the single retry;
+// the read-back also catches a write that reports success but changes nothing.
+func indexNewTopicForSidebar(workspaceRoot, topicID string) error {
+	ensureProject := workspaceRoot != ""
+	// tl1208: 写口收点（前置插入语义不变；索引随写同步）。
+	err := registerTopic(scopeForTopicRoot(workspaceRoot), workspaceRoot, topicRegisterOpts{ensureProject: ensureProject}, topicID)
+	if err == nil && topicIndexedInProjectsFile(workspaceRoot, topicID) {
+		return nil
+	}
+	retryErr := registerTopic(scopeForTopicRoot(workspaceRoot), workspaceRoot, topicRegisterOpts{ensureProject: ensureProject}, topicID)
+	if retryErr == nil && topicIndexedInProjectsFile(workspaceRoot, topicID) {
+		return nil
+	}
+	if retryErr != nil {
+		err = retryErr
+	}
+	if err == nil {
+		err = fmt.Errorf("topic %q absent from the sidebar index after the write", topicID)
+	}
+	return err
+}
+
+// ---- reverted (tl2010e converge) ----
+// loadTabsFile reads the persisted tab snapshot. Task 371 (B3): an unreadable
+// or corrupt file used to be indistinguishable from "no tabs" — the very next
+// save then overwrote the file with an empty snapshot and every tab layout /
+// session binding was gone for good. A corrupt file is now backed up beside
+// itself before that happens and the loss is logged.
+func loadTabsFile() desktopTabsFile {
+	path := filepath.Join(desktopConfigDir(), tabsFileName)
+	b, err := readFileUTF8(path)
+	if err != nil {
+		if !errors.Is(err, os.ErrNotExist) {
+			slog.Warn("desktop: failed to read tabs file; starting with empty tab layout", "path", path, "err", err)
+		}
+		return desktopTabsFile{}
+	}
+	var f desktopTabsFile
+	if err := json.Unmarshal(b, &f); err != nil {
+		if bakErr := backupCorruptJSONFile(path, b, 0o644); bakErr != nil {
+			slog.Error("desktop: tabs file corrupt AND backup failed; next save destroys the only copy", "path", path, "err", err, "backupErr", bakErr)
+		} else {
+			slog.Error("desktop: tabs file corrupt; corrupt copy backed up, starting with empty tab layout", "path", path, "backup", path+".corrupt", "err", err)
+		}
+		return desktopTabsFile{}
+	}
+	return f
+}
+
+// ---- reverted (tl2010e converge) ----
+func topicTitleFromUserTurns(users []string) string {
+	type candidate struct {
+		title string
+		score int
+	}
+	best := candidate{score: -1}
+	for i, text := range users {
+		title := topicTitleFromText(text)
+		if title == "" || lowSignalTopicTitle(title) {
+			continue
+		}
+		runes := len([]rune(title))
+		score := min(runes, 24)
+		if i == 0 {
+			score += 3
+		}
+		if runes < 5 {
+			score -= 6
+		}
+		if score > best.score {
+			best = candidate{title: title, score: score}
+		}
+	}
+	if best.title != "" {
+		return best.title
+	}
+	if len(users) > 0 {
+		return topicTitleFromText(users[0])
+	}
+	return ""
+}
+
+// ---- reverted (tl2010e converge) ----
+func topicTitleFromSession(path string) string {
+	users := topicTitleUserTurnsFromSession(path)
+	if len(users) == 0 {
+		return ""
+	}
+	return topicTitleFromText(users[0])
+}
+
+// ---- reverted (tl2010e converge) ----
+func (s *tabEventSink) flushDisplay(turnID string, cancelRequested bool) bool {
+	tab, ctrl := s.eventTabAndController()
+	if tab == nil || ctrl == nil {
+		return false
+	}
+	history := ctrl.History()
+	keepExecutorDisplay := cancelRequested && (lastHistoryMessageIsUser(history) || hasPendingInterruptedRecovery(history))
+	messages := tab.takeDisplayTurn(keepExecutorDisplay)
+	if len(messages) == 0 {
+		acknowledgeProjectionForController(ctrl, turnID)
+		return true
+	}
+	sessionPath := ctrl.SessionPath()
+	if sessionPath == "" {
+		return false
+	}
+	userContent := lastUserMessageContent(history)
+	if strings.TrimSpace(userContent) == "" {
+		return false
+	}
+	return persistOrEnqueueDisplayWrite(tab.displayBufferState(), &pendingDisplayWrite{
+		dir:         controllerSessionDir(ctrl),
+		sessionPath: sessionPath,
+		userContent: userContent,
+		messages:    messages,
+		persist: func(dir, sessionPath, userContent string, messages []HistoryMessage) error {
+			return recordSessionPlannerDisplayForTurn(dir, sessionPath, turnID, userContent, messages)
+		},
+		onPersisted: func() { acknowledgeProjectionForController(ctrl, turnID) },
+		onRetry:     func() { observeProjectionRetryForController(ctrl) },
+	})
+}
+
+// ---- reverted (tl2010e converge) ----
+func readFileWithTimeout(path string, timeout time.Duration) ([]byte, error) {
+	if timeout <= 0 {
+		return readFileUTF8(path)
+	}
+	select {
+	case readFileWithTimeoutSlots <- struct{}{}:
+	default:
+		return nil, fmt.Errorf("too many pending file reads")
+	}
+	type result struct {
+		data []byte
+		err  error
+	}
+	ch := make(chan result, 1)
+	go func() {
+		data, err := readFileUTF8(path)
+		<-readFileWithTimeoutSlots
+		ch <- result{data: data, err: err}
+	}()
+	timer := time.NewTimer(timeout)
+	defer timer.Stop()
+	select {
+	case r := <-ch:
+		return r.data, r.err
+	case <-timer.C:
+		return nil, fmt.Errorf("timed out after %v reading %s", timeout, filepath.Base(path))
+	}
+}
+
+// ---- reverted (tl2010e converge) ----
+func globalProjectTitle() string {
+	if title := strings.TrimSpace(loadProjectsFile().GlobalTitle); title != "" {
+		return title
+	}
+	return "Global"
+}
+
+// ---- reverted (tl2010e converge) ----
+func globalProjectColor() string {
+	return normalizeProjectColor(loadProjectsFile().GlobalColor)
+}
+
+// ---- reverted (tl2010e converge) ----
+func projectDisplayName(p desktopProject) string {
+	if title := strings.TrimSpace(p.Title); title != "" {
+		return title
+	}
+	return workspaceName(p.Root)
+}
+
+// ---- reverted (tl2010e converge) ----
+// projectRootExists reports whether any project in the file already uses this
+// root. Callers that are about to append a new project MUST check this first —
+// appending a duplicate root silently creates two entries that the sidebar
+// renders as separate projects with identical paths.
+func projectRootExists(f *desktopProjectFile, root string) bool {
+	return projectIndexByRoot(f.Projects, root) >= 0
+}
+
+// ---- reverted (tl2010e converge) ----
+func autoTopicTitleProposalFromSession(path string) autoTopicTitleProposal {
+	users := topicTitleUserTurnsFromSession(path)
+	if len(users) == 0 {
+		return autoTopicTitleProposal{}
+	}
+	stage := 1
+	if len(users) >= 3 {
+		stage = 3
+	}
+	basis := users
+	if len(basis) > stage {
+		basis = basis[:stage]
+	}
+	title := topicTitleFromUserTurns(basis)
+	if title == "" {
+		return autoTopicTitleProposal{}
+	}
+	sum := sha256.Sum256(fmt.Appendf(nil, "%d\x00%s", stage, strings.Join(basis, "\x00")))
+	return autoTopicTitleProposal{
+		Title:     title,
+		Stage:     stage,
+		UserTurns: len(users),
+		BasisHash: hex.EncodeToString(sum[:8]),
+	}
+}
+
+// ---- reverted (tl2010e converge) ----
+func saveTopicTitles(workspaceRoot string, m map[string]string) error {
+	return desktopTopicState.replaceTitles(workspaceRoot, m)
+}
+
+// ---- reverted (tl2010e converge) ----
+func loadTopicTitlesForUpdate(workspaceRoot string) (map[string]string, error) {
+	snapshot, err := desktopTopicState.snapshot(workspaceRoot)
+	if err != nil {
+		if !legacyTopicFilesExist(workspaceRoot) {
+			return nil, err
+		}
+		legacy, legacyErr := loadLegacyStringMap(topicTitlesPath(workspaceRoot))
+		if legacyErr != nil {
+			return nil, errors.Join(err, legacyErr)
+		}
+		return legacy, nil
+	}
+	values := make(map[string]string, len(snapshot.Records))
+	for id, record := range snapshot.Records {
+		if record.Title != "" {
+			values[id] = agent.UserPreviewText(record.Title)
+		}
+	}
+	return values, nil
+}
+
+// ---- reverted (tl2010e converge) ----
+func loadStringMapForUpdate(path string) (map[string]string, error) {
+	m := map[string]string{}
+	b, err := readFileUTF8(path)
+	if err != nil {
+		if errors.Is(err, os.ErrNotExist) {
+			return m, nil
+		}
+		return nil, err
+	}
+	if err := json.Unmarshal(b, &m); err != nil || m == nil {
+		return map[string]string{}, nil
+	}
+	return m, nil
+}
+
+// ---- reverted (tl2010e converge) ----
+// resolveTopicIndexTarget 是 tl1283 的唯一归属改道口：global 补登先问注册
+// 表唯一归属——topic 已注册在某项目时按归属改道 project scope（754 绑定
+// 纠正同款），补登与后续 meta 重钉（restoreSessionTopicIndex）都落归属侧，
+// 而不是把项目会话灌回 Global（tab 修复按 tab.Scope 补登、空壳 meta 按
+// meta.Scope 重钉即本批复发面）。读侧 miss（冷机索引未建）保持原路径；
+// 归属为 global 不改道；反方向（project 调用撞 global 归属）不动——归属
+// 裁决判 project。改道发生时打一条 Info，复发现场可直接归因。
+func resolveTopicIndexTarget(scope, workspaceRoot, topicID string) (string, string) {
+	if strings.TrimSpace(scope) != "global" {
+		return scope, workspaceRoot
+	}
+	if owner, ok := topicRegistryOwnerOf(topicID); ok &&
+		owner.Scope == topicregistry.ScopeProject && strings.TrimSpace(owner.Root) != "" {
+		slog.Info("desktop: global topic index repair retargeted to project owner",
+			"topic", topicID, "root", owner.Root)
+		return "project", owner.Root
+	}
+	return scope, workspaceRoot
+}
+
+// ---- reverted (tl2010e converge) ----
+// topicDeletedTombstoned reports whether the topic id sits in DeletedTopics —
+// the one deleteTopic leaves behind precisely so scans and repairs cannot
+// resurrect it. tl1363b: the runtime write-back faces (tab-build repair, the
+// heartbeat bound-topic reuse) consult this instead of re-reading the projects
+// file by hand.
+func topicDeletedTombstoned(topicID string) bool {
+	topicID = strings.TrimSpace(topicID)
+	if topicID == "" {
+		return false
+	}
+	return containsDesktopString(loadProjectsFile().DeletedTopics, topicID)
+}
+
+// ---- reverted (tl2010e converge) ----
+func deleteTopicState(workspaceRoot, topicID string) error {
+	return desktopTopicState.delete(workspaceRoot, topicID)
+}
+
+// ---- reverted (tl2010e converge) ----
+func setTopicCreatedAt(workspaceRoot, topicID string, createdAt int64) error {
+	return desktopTopicState.setCreatedAt(workspaceRoot, topicID, createdAt)
+}
+
+// ---- reverted (tl2010e converge) ----
+func createTopicState(workspaceRoot, topicID, title, source string, createdAt int64) error {
+	return desktopTopicState.createTopic(workspaceRoot, topicID, title, source, createdAt)
+}
+
+// ---- reverted (tl2010e converge) ----
+func setTopicTitleWithSource(workspaceRoot, topicID, title, source string) error {
+	return desktopTopicState.setTitle(workspaceRoot, topicID, title, source)
+}
+
+// ---- reverted (tl2010e converge) ----
+func saveTopicCreatedAts(workspaceRoot string, m map[string]int64) error {
+	return desktopTopicState.replaceCreatedAts(workspaceRoot, m)
+}
+
+// ---- reverted (tl2010e converge) ----
+func restoredSessionTopicTitle(dir, sessionPath string, meta agent.BranchMeta) string {
+	if title := storedSessionTopicTitle(dir, sessionPath, meta); title != "" {
+		return title
+	}
+	if s, err := agent.LoadSession(sessionPath); err == nil {
+		for _, msg := range s.Messages {
+			if agent.IsUserAuthoredTurnMessage(msg) {
+				if title := topicTitleFromText(agent.UserMessageText(msg)); title != "" {
+					return title
+				}
+			}
+		}
+	}
+	return ""
+}
+
+// ---- reverted (tl2010e converge) ----
+func legacySessionMetaMatchesMigrationTarget(meta agent.BranchMeta, scope, workspaceRoot string) bool {
+	if strings.TrimSpace(meta.TopicID) != "" {
+		return false
+	}
+	return legacySessionScopeMatchesMigrationTarget(meta, scope, workspaceRoot)
+}
+
+// ---- reverted (tl2010e converge) ----
+func normalizeTopicStatus(status string) string {
+	switch status {
+	case TopicStatusThinking, TopicStatusStreaming, TopicStatusWaitingConfirmation, TopicStatusBackgroundJob, TopicStatusPaused, topicStatusAwaitingDelivery, TopicStatusError, TopicStatusDivergedRecovery:
+		return status
+	default:
+		return ""
+	}
+}
+
+// ---- reverted (tl2010e converge) ----
+func loadTelemetry(path string) tabTelemetrySnapshot {
+	b, err := readFileUTF8(path)
+	if err != nil {
+		return tabTelemetrySnapshot{Version: 3, ReadFiles: []ReadFileRecord{}}
+	}
+	var snapshot tabTelemetrySnapshot
+	if err := json.Unmarshal(b, &snapshot); err == nil && (snapshot.Version > 0 || snapshot.ReadFiles != nil) {
+		if snapshot.ReadFiles == nil {
+			snapshot.ReadFiles = []ReadFileRecord{}
+		}
+		if snapshot.Usage.SessionCost == 0 && snapshot.Usage.SessionCostUsd > 0 {
+			snapshot.Usage.SessionCost = snapshot.Usage.SessionCostUsd
+		}
+		// Lazy-migrate pre-CostQuote telemetry: keep original amount, mark legacy.
+		// Never reconstruct wiped mixed-currency zeros from current price tables.
+		if snapshot.Version < 3 && snapshot.Usage.CostLedger == nil && snapshot.Usage.SessionCost > 0 {
+			q := billing.MigrateLegacyUsage(billing.LegacyUsageRecord{
+				SessionCost:     snapshot.Usage.SessionCost,
+				SessionCurrency: snapshot.Usage.SessionCurrency,
+				EndedAt:         time.Now().UTC(),
+			})
+			ledger := billing.NewLedger()
+			ledger.Add(q, billing.UsageTokens{
+				PromptTokens:     snapshot.Usage.PromptTokens,
+				CompletionTokens: snapshot.Usage.CompletionTokens,
+			}, time.Now().UTC())
+			snapshot.Usage.CostLedger = ledger
+			total := ledger.Total(billing.NormalizeCurrency(snapshot.Usage.SessionCurrency))
+			snapshot.Usage.SessionCostQuote = &total
+			snapshot.Usage.SessionCostComplete = total.Complete
+			snapshot.Version = 3
+		} else if snapshot.Version < 3 && snapshot.Usage.SessionCost <= 0 && strings.TrimSpace(snapshot.Usage.SessionCurrency) != "" {
+			// Explicit zero with currency: prior mixed-currency wipe — mark incomplete.
+			q := billing.MigrateLegacyUsage(billing.LegacyUsageRecord{
+				SessionCost:     0,
+				SessionCurrency: snapshot.Usage.SessionCurrency,
+			})
+			snapshot.Usage.SessionCostQuote = &q
+			snapshot.Usage.SessionCostComplete = false
+			snapshot.Version = 3
+		} else if snapshot.Version < 3 {
+			snapshot.Version = 3
+		}
+		return snapshot
+	}
+	var records []ReadFileRecord
+	if err := json.Unmarshal(b, &records); err != nil || records == nil {
+		records = []ReadFileRecord{}
+	}
+	return tabTelemetrySnapshot{Version: 1, ReadFiles: records}
+}
+
+// ---- reverted (tl2010e converge) ----
+func setTopicTitle(workspaceRoot, topicID, title string) error {
+	return setTopicTitleWithSource(workspaceRoot, topicID, title, topicTitleSourceManual)
+}
+
+// ---- reverted (tl2010e converge) ----
+// normalizedRuntime reads live Controller state only after the App snapshot has
+// released a.mu. Rebuild callers hold turnStartMu while invoking it, so all
+// three axes and the legacy Goal fallback describe one admitted runtime state.
+func (s tabRuntimeSnapshot) normalizedRuntime() normalizedTabRuntime {
+	plan := tabModeHasPlan(normalizeTabMode(s.mode))
+	approvalMode := normalizeToolApprovalMode(s.toolApprovalMode)
+	goal := strings.TrimSpace(s.goal)
+	goalStatus := control.GoalStatusStopped
+	if goal != "" {
+		goalStatus = control.GoalStatusRunning
+	}
+	if s.ctrl != nil {
+		plan = s.ctrl.PlanMode()
+		approvalMode = normalizeToolApprovalMode(s.ctrl.ToolApprovalMode())
+		goal = strings.TrimSpace(s.ctrl.Goal())
+		goalStatus = s.ctrl.GoalStatus()
+	}
+
+	qualityFloor := s.qualityFloor
+	if qualityFloor == "" {
+		qualityFloor = tabQualityFloor(s.workspaceRoot, "")
+	}
+	rt := normalizedTabRuntime{
+		collaborationMode: "normal",
+		toolApprovalMode:  approvalMode,
+		tokenMode:         boot.NormalizeTokenMode(s.tokenMode),
+		qualityFloor:      qualityFloor,
+	}
+	switch {
+	case plan:
+		runtime.collaborationMode = "plan"
+	case goal != "" && goalStatus == control.GoalStatusRunning:
+		runtime.collaborationMode = "goal"
+		runtime.legacyGoal = goal
+	}
+	return runtime
+}
+
+// ---- reverted (tl2010e converge) ----
+// snapshotTabRuntimeLocked copies the racy per-tab fields. Callers must hold
+// a.mu (read or write side).
+func snapshotTabRuntimeLocked(tab *WorkspaceTab) tabRuntimeSnapshot {
+	if tab == nil {
+		return tabRuntimeSnapshot{}
+	}
+	return tabRuntimeSnapshot{
+		ctrl:                       tab.Ctrl,
+		sink:                       tab.sink,
+		label:                      tab.Label,
+		ready:                      tab.Ready,
+		readOnly:                   tab.ReadOnly,
+		startupErr:                 tab.StartupErr,
+		scope:                      tab.Scope,
+		workspaceRoot:              tab.WorkspaceRoot,
+		sessionPath:                tab.SessionPath,
+		topicID:                    tab.TopicID,
+		topicTitle:                 tab.TopicTitle,
+		sharedHostKey:              tab.SharedHostKey,
+		model:                      tab.model,
+		effort:                     cloneStringPtr(tab.effort),
+		tokenMode:                  currentTabTokenMode(tab),
+		qualityFloor:               tab.qualityFloor,
+		mode:                       tab.mode,
+		goal:                       tab.goal,
+		toolApprovalMode:           tab.toolApprovalMode,
+		autopilot:                  tab.autopilot,
+		autopilotMaxRuntime:        tab.autopilotMaxRuntime,
+		autopilotApprovalGrace:     tab.autopilotApprovalGrace,
+		autopilotAskTimeoutEnabled: tab.autopilotAskTimeoutEnabled,
+		autopilotAskWait:           tab.autopilotAskWait,
+	}
+}
+
+// ---- reverted (tl2010e converge) ----
+// syncTelemetryToSession keys the in-memory telemetry to the runtime's current
+// session. When the runtime rotated to a different session underneath the tab
+// (typed /new routes through Controller.Submit and never reaches App.NewSession),
+// the previous session's totals must not bleed into the new one: swap in the
+// new session's persisted sidecar, or start from zero when none exists. The
+// sidecar is rewritten on every recorded event, so a reload never loses more
+// than the sub-second in-memory delta of an in-flight record.
+func (t *WorkspaceTab) syncTelemetryToSession(sessionPath string) {
+	key := sessionRuntimeKey(sessionPath)
+	if key == "" {
+		return
+	}
+	t.telemMu.Lock()
+	same := t.telemetrySessionKey == key
+	t.telemMu.Unlock()
+	if same {
+		return
+	}
+	// File I/O stays outside telemMu; re-check the key after reacquiring in
+	// case a concurrent sync or reset re-keyed the tab first.
+	snapshot := loadTelemetry(sessionPath + ".telemetry.json")
+	t.telemMu.Lock()
+	if t.telemetrySessionKey != key {
+		t.readTelemetry = snapshot.ReadFiles
+		t.usageTelemetry = snapshot.Usage
+		t.runtimeCostDisplayCurrency = ""
+		t.runtimeCostQuote = nil
+		t.runtimeCostGeneration++
+		t.telemetrySessionKey = key
+	}
+	t.telemMu.Unlock()
+}
+
+// ---- reverted (tl2010e converge) ----
+// tabSessionAutopilot reports whether the persisted goal state says this run was
+// unattended (task 49 A2). A missing or unreadable sidecar is not evidence of an
+// unattended run, so it returns false and the tab keeps whatever the preferences
+// decided at build time.
+func tabSessionAutopilot(sessionPath string) bool {
+	if strings.TrimSpace(sessionPath) == "" {
+		return false
+	}
+	data, err := readFileUTF8(store.SessionGoalState(sessionPath))
+	if err != nil {
+		return false
+	}
+	var state tabSessionGoalState
+	if err := json.Unmarshal(data, &state); err != nil {
+		return false
+	}
+	return state.Autopilot && state.Status == control.GoalStatusRunning
+}
+
+// ---- reverted (tl2010e converge) ----
+func migratedPinnedTabSessionPath(dir, sessionPath string) (string, bool) {
+	sessionPath = strings.TrimSpace(sessionPath)
+	if sessionPath == "" || dir == "" || !filepath.IsAbs(sessionPath) {
+		return "", false
+	}
+	if _, err := os.Stat(sessionPath); err == nil || !os.IsNotExist(err) {
+		return "", false
+	}
+	base := filepath.Base(sessionPath)
+	if base == "." || base == string(filepath.Separator) || !strings.HasSuffix(base, ".jsonl") {
+		return "", false
+	}
+	path, _, err := validateSessionPath(dir, filepath.Join(dir, base))
+	if err != nil {
+		return "", false
+	}
+	return path, true
+}
+
+// ---- reverted (tl2010e converge) ----
+func runningTabSessionGoal(sessionPath, fallback string) string {
+	fallback = strings.TrimSpace(fallback)
+	if fallback == "" {
+		return ""
+	}
+	data, err := readFileUTF8(store.SessionGoalState(sessionPath))
+	if err != nil {
+		return fallback
+	}
+	var state tabSessionGoalState
+	if err := json.Unmarshal(data, &state); err != nil {
+		return fallback
+	}
+	switch state.Status {
+	case control.GoalStatusRunning:
+		if goal := strings.TrimSpace(state.Goal); goal != "" {
+			return goal
+		}
+		return fallback
+	case "", control.GoalStatusStopped:
+		return ""
+	default:
+		return ""
+	}
+}
+
+// ---- reverted (tl2010e converge) ----
+func canonicalTabSessionPath(path string) string {
+	path = strings.TrimSpace(path)
+	if path == "" {
+		return ""
+	}
+	if validPath, _, err := validateSessionPath(config.SessionDir(), path); err == nil {
+		return validPath
+	}
+	// Project-scope sessions live outside config.SessionDir(), so validation
+	// against it always fails. Still normalize the shape: without clean+abs,
+	// the same file spelled with a different separator or a relative prefix
+	// splits into distinct runtime keys.
+	cleaned := filepath.Clean(path)
+	if abs, err := filepath.Abs(cleaned); err == nil {
+		return abs
+	}
+	return cleaned
+}
+
+// ---- reverted (tl2010e converge) ----
+func tabSessionProfileFromMeta(sessionPath string, meta agent.BranchMeta) tabSessionProfile {
+	profile := defaultTabSessionProfile()
+	// Prefer agent_preset/quality_floor; fall back to legacy token_mode.
+	profile.tokenMode = boot.NormalizeTokenMode(meta.TokenMode)
+	if meta.AgentPreset != "" {
+		profile.tokenMode = boot.TokenModeFromAgentPreset(meta.AgentPreset)
+	}
+	switch {
+	case strings.TrimSpace(meta.QualityFloor) != "":
+		profile.qualityFloor = meta.QualityFloor
+	case boot.NormalizeTokenMode(meta.TokenMode) == boot.TokenModeDelivery || meta.AgentPreset == boot.AgentPresetDelivery:
+		profile.qualityFloor = control.QualityFloorDelivery
+	default:
+		profile.qualityFloor = control.QualityFloorStandard
+	}
+	profile.mode = normalizeTabMode(meta.Mode)
+	profile.toolApprovalMode = normalizeToolApprovalMode(meta.ToolApprovalMode)
+	if profile.toolApprovalMode == control.ToolApprovalAsk && tabModeHasAutoApproveTools(meta.Mode) {
+		profile.toolApprovalMode = control.ToolApprovalYolo
+	}
+	profile.goal = runningTabSessionGoal(sessionPath, meta.Goal)
+	return profile
+}
+
+// ---- reverted (tl2010e converge) ----
+// cloneDetachedRuntimeTab copies a running tab's runtime state into a fresh
+// detached tab. Callers must hold a.mu: the copied fields (Ctrl, Ready,
+// ActivityStatus, disabledMCP, ...) are written under a.mu by bound methods
+// and the event sink, and the disabledMCP map read would otherwise race those
+// writers. The session lease is transferred separately by the caller through
+// the sessionLeaseMu helpers. key is the runtime identity (map key / tab id
+// hash); path is the real session path — keys are case-folded on Windows and
+// must not leak into SessionPath, which is displayed and persisted.
+func cloneDetachedRuntimeTab(tab *WorkspaceTab, key, path string) *WorkspaceTab {
+	if tab == nil {
+		return nil
+	}
+	tab.telemMu.Lock()
+	readTelemetry := append([]ReadFileRecord(nil), tab.readTelemetry...)
+	usageTelemetry := CloneSessionUsageStats(tab.usageTelemetry)
+	telemetrySessionKey := tab.telemetrySessionKey
+	tab.telemMu.Unlock()
+	pinnedFiles, pendingLegacyPinnedFiles := tab.pinnedFilesState()
+
+	return &WorkspaceTab{
+		ID:                       detachedRuntimeTabID(key),
+		Scope:                    tab.Scope,
+		WorkspaceRoot:            tab.WorkspaceRoot,
+		SharedHostKey:            tab.SharedHostKey,
+		TopicID:                  tab.TopicID,
+		TopicTitle:               tab.TopicTitle,
+		topicTitleSource:         tab.topicTitleSource,
+		SessionPath:              canonicalTabSessionPath(path),
+		Ctrl:                     tab.Ctrl,
+		Label:                    tab.Label,
+		Ready:                    tab.Ready,
+		StartupErr:               tab.StartupErr,
+		StartupErrLeaseHeld:      tab.StartupErrLeaseHeld,
+		modelApplication:         tab.modelApplication,
+		lastBuildResult:          tab.lastBuildResult,
+		runtimeID:                tab.runtimeID,
+		sink:                     tab.sink,
+		ActivityStatus:           tab.ActivityStatus,
+		readTelemetry:            readTelemetry,
+		usageTelemetry:           usageTelemetry,
+		telemetrySessionKey:      telemetrySessionKey,
+		displayState:             tab.displayBufferState(),
+		model:                    tab.model,
+		effort:                   cloneStringPtr(tab.effort),
+		qualityFloor:             tab.qualityFloor,
+		mode:                     tab.mode,
+		goal:                     tab.goal,
+		toolApprovalMode:         tab.toolApprovalMode,
+		disabledMCP:              cloneServerViewMap(tab.disabledMCP),
+		mcpOrder:                 append([]string(nil), tab.mcpOrder...),
+		PinnedFiles:              pinnedFiles,
+		pendingLegacyPinnedFiles: pendingLegacyPinnedFiles,
+	}
+}
+
+// ---- reverted (tl2010e converge) ----
+// sessionRuntimeKey is the comparison/map key for "same session" checks. It
+// layers agent.CanonicalSessionPath on top of the desktop path normalization
+// so the key matches the form held by session leases (lowercased on Windows).
+// Comparing a lease's Path() against a raw tab path without this fold made
+// every rebuild on Windows look like a foreign holder (self-lock, #5999).
+// Keys are identities only — never use them as display or file paths.
+func sessionRuntimeKey(path string) string {
+	return agent.CanonicalSessionPath(canonicalTabSessionPath(path))
+}
+
+// ---- reverted (tl2010e converge) ----
+func (t *WorkspaceTab) resetTelemetry(sessionPath string) {
+	t.telemMu.Lock()
+	t.readTelemetry = nil
+	t.usageTelemetry = SessionUsageStats{}
+	t.runtimeCostDisplayCurrency = ""
+	t.runtimeCostQuote = nil
+	t.runtimeCostGeneration++
+	t.telemetrySessionKey = sessionRuntimeKey(sessionPath)
+	t.telemMu.Unlock()
+}
+
+// ---- reverted (tl2010e converge) ----
+// releaseSessionLeaseForKey releases the tab's lease only when it is bound to
+// key. Superseded builds clean up with this instead of releaseSessionLease:
+// on a removed tab the keys match and the lease is released as before, but
+// when a session rebind superseded the build, the rebind's replacement build
+// holds a lease for a *different* session key (rebind early-returns on equal
+// keys), and releasing that here would strip the live session's protection.
+func (t *WorkspaceTab) releaseSessionLeaseForKey(key string) {
+	if t == nil || key == "" {
+		return
+	}
+	t.sessionLeaseMu.Lock()
+	lease := t.sessionLease
+	if lease == nil || sessionRuntimeKey(lease.Path()) != key {
+		t.sessionLeaseMu.Unlock()
+		return
+	}
+	t.sessionLease = nil
+	t.storeSessionLeaseRuntimeKey("")
+	t.sessionLeaseMu.Unlock()
+	lease.Release()
+}
+
+// ---- reverted (tl2010e converge) ----
+// adoptSessionLease installs lease as the tab's session lease, releasing any
+// previously held lease unless it is the very same lease. A nil tab releases
+// the lease immediately so ownership is never dropped on the floor.
+func (t *WorkspaceTab) adoptSessionLease(lease *agent.SessionLease) {
+	if t == nil {
+		if lease != nil {
+			lease.Release()
+		}
+		return
+	}
+	t.sessionLeaseMu.Lock()
+	old := t.sessionLease
+	t.sessionLease = lease
+	key := ""
+	if lease != nil {
+		key = sessionRuntimeKey(lease.Path())
+	}
+	t.storeSessionLeaseRuntimeKey(key)
+	t.sessionLeaseMu.Unlock()
+	if lease != nil {
+		t.startTakeoverRequestWatcher(key)
+	} else {
+		t.stopTakeoverRequestWatcher()
+	}
+	if old != nil && old != lease {
+		old.Release()
+	}
+}
+
+// ---- reverted (tl2010e converge) ----
+func (t *WorkspaceTab) ensureSessionLease(path string) error {
+	if t == nil || t.ReadOnly {
+		return nil
+	}
+	key := sessionRuntimeKey(path)
+	if key == "" {
+		return nil
+	}
+	t.sessionLeaseMu.Lock()
+	if t.sessionLease != nil && sessionRuntimeKey(t.sessionLease.Path()) == key {
+		t.storeSessionLeaseRuntimeKey(key)
+		t.sessionLeaseMu.Unlock()
+		return nil
+	}
+	lease, err := agent.TryAcquireSessionLease(key)
+	if err != nil {
+		t.sessionLeaseMu.Unlock()
+		return err
+	}
+	// tl1392 boot re-acquire diagnosis: a REAL acquire here means this tab
+	// just took the cross-process lock (a fresh bind — restore after restart,
+	// session switch, failed-lease rebuild). Leases reconfirmed on the same
+	// key never reach the acquire, so the line stays rare and greppable; it
+	// pairs with the acp session/load line to answer "who re-locked this
+	// session after the restart" from desktop.log alone.
+	slog.Info("desktop: session lease acquired on tab bind",
+		"session_base", filepath.Base(key))
+	if hook := sessionLeaseAcquireHookForTest; hook != nil {
+		hook()
+	}
+	old := t.sessionLease
+	t.sessionLease = lease
+	t.storeSessionLeaseRuntimeKey(key)
+	t.sessionLeaseMu.Unlock()
+	if old != nil {
+		old.Release()
+	}
+	return nil
+}
+
+// ---- reverted (tl2010e converge) ----
+func (t *WorkspaceTab) currentSessionPath() string {
+	if t == nil {
+		return ""
+	}
+	tabPath := strings.TrimSpace(t.SessionPath)
+	// Recovery handoff is two-phase: the desktop callback acquires the new
+	// lease and updates SessionPath before Controller commits its own path. The
+	// lease-backed tab path is authoritative during that window; otherwise a
+	// concurrent, newer tab-layout save can overwrite the recovery anchor with
+	// the controller's old path. Outside a handoff, keep the controller-first
+	// behavior so an unleased/stale tab field cannot mask the live runtime.
+	if tabPath != "" && sessionRuntimeKey(tabPath) == t.sessionLeaseRuntimeKey() {
+		return tabPath
+	}
+	if t.Ctrl != nil {
+		if path := strings.TrimSpace(t.Ctrl.SessionPath()); path != "" {
+			return path
+		}
+	}
+	return tabPath
+}
+
+// ---- reverted (tl2010e converge) ----
+func projectSessionNodeKey(scope, sessionPath string) string {
+	sum := sha256.Sum256([]byte(sessionRuntimeKey(sessionPath)))
+	return scope + "_session_" + hex.EncodeToString(sum[:8])
+}
+
+// ---- reverted (tl2010e converge) ----
+func (s loadedTabSession) matches(path string) bool {
+	return s.Session != nil && sessionRuntimeKey(s.Path) != "" && sessionRuntimeKey(s.Path) == sessionRuntimeKey(path)
+}
+
+// ---- reverted (tl2010e converge) ----
+func loadTabSessionProfile(sessionPath string) tabSessionProfile {
+	meta, ok, err := agent.LoadBranchMeta(sessionPath)
+	if err != nil || !ok {
+		return defaultTabSessionProfile()
+	}
+	return tabSessionProfileFromMeta(sessionPath, meta)
+}
+
+// ---- telemetry/display method family reverted (tl2010e round2) ----
+func (t *WorkspaceTab) recordTurnDone(now int64) {
+	t.telemMu.Lock()
+	t.usageTelemetry.EndTurn(now)
+	t.telemMu.Unlock()
+}
+
+func (t *WorkspaceTab) telemetrySnapshot() tabTelemetrySnapshot {
+	t.telemMu.Lock()
+	defer t.telemMu.Unlock()
+	records := make([]ReadFileRecord, len(t.readTelemetry))
+	copy(records, t.readTelemetry)
+	usage := t.usageTelemetry
+	now := time.Now().UnixMilli()
+
+	if len(t.usageTelemetry.Sources) > 0 {
+		usage.Sources = make(map[string]UsageSourceStats, len(t.usageTelemetry.Sources))
+		maps.Copy(usage.Sources, t.usageTelemetry.Sources)
+	}
+	usage.FoldVolatileForSnapshot(now)
+	// tl1979: turn 观测块（幂等快照，不消耗 hub 记录）。
+	return tabTelemetrySnapshot{Version: 3, ReadFiles: records, Usage: usage, Trace: appTurnTraceHub.snapshotForSession(t.currentSessionPath())}
+}
+
+// displayTelemetrySnapshot overlays the live wallet hint onto a copy used by
+// UI reads. The persisted snapshot remains the occurrence-time/original view.
+func (t *WorkspaceTab) displayTelemetrySnapshot() tabTelemetrySnapshot {
+	snapshot := t.telemetrySnapshot()
+	t.telemMu.Lock()
+	quote := t.runtimeCostQuote
+	runtimeDisplay := t.runtimeCostDisplayCurrency
+	t.telemMu.Unlock()
+	if quote == nil {
+		return snapshot
+	}
+	snapshot.Usage.SessionCostQuote = quote
+	snapshot.Usage.SessionCostComplete = quote.Complete
+	if quote.Selected != nil {
+		snapshot.Usage.SessionCost = quote.Selected.Float64()
+		snapshot.Usage.SessionCurrency = quote.LegacyCurrencyCode()
+		snapshot.Usage.SessionCostUsd = snapshot.Usage.SessionCost
+	} else {
+		// tl1379: true anomalies keep the last-known amounts instead of wiping
+		// them; SessionCostComplete=false drives the「不可估算」rendering.
+		snapshot.Usage.SessionCostComplete = false
+	}
+	// tl1922 (Cost-B): rebind per-source stats on the display copy so wallet
+	// hints keep Sources strictly consistent with the top-line session total
+	// without mutating persisted telemetry.
+	RebindSourcesFromLedger(&snapshot.Usage, runtimeDisplay)
+	return snapshot
+}
+
+func (t *WorkspaceTab) resetDisplayTurn() {
+	state := t.displayBufferState()
+	state.mu.Lock()
+	if len(state.planner.messages) == 0 {
+		state.planner.tools = nil
+	}
+	if len(state.executor.messages) == 0 {
+		state.executor.tools = nil
+	}
+	state.mu.Unlock()
+}
+
+func (t *WorkspaceTab) recordDisplayEvent(e event.Event) {
+	state := t.displayBufferState()
+	state.mu.Lock()
+	defer state.mu.Unlock()
+	buffer := &state.executor
+	if strings.TrimSpace(e.Source) == event.UsageSourcePlanner {
+		buffer = &state.planner
+	}
+	recordHistoryDisplayEvent(buffer, e)
+}
+
+func (t *WorkspaceTab) displayBufferState() *tabDisplayState {
+	t.displayStateMu.Lock()
+	defer t.displayStateMu.Unlock()
+	if t.displayState == nil {
+		t.displayState = &tabDisplayState{}
+	}
+	return t.displayState
+}
+
+func (t *WorkspaceTab) adoptDisplayState(state *tabDisplayState) {
+	if t == nil || state == nil {
+		return
+	}
+	t.displayStateMu.Lock()
+	t.displayState = state
+	t.displayStateMu.Unlock()
+}
+
+func (t *WorkspaceTab) takeDisplayTurn(cancelled bool) []HistoryMessage {
+	state := t.displayBufferState()
+	state.mu.Lock()
+	defer state.mu.Unlock()
+	out := state.planner.materialize()
+	if !cancelled {
+		out = append(out, state.executor.resultMessages()...)
+	}
+	if cancelled {
+		out = append(out, state.executor.materialize()...)
+		if len(out) > 0 {
+			out = append(out, HistoryMessage{
+				Role:    "notice",
+				Level:   "info",
+				Code:    event.NoticeCodeCancelledTurn,
+				Content: "This turn was interrupted. Partial output is kept for reference; only completed tool pairs and a bounded recovery summary enter the next model turn. Inspect the workspace before continuing or reverting changes.",
+			})
+		}
+	}
+	state.planner.reset()
+	state.executor.reset()
+	return out
+}
+
+func (s *tabEventSink) Emit(e event.Event) {
+	// Typed-nil sinks can appear as non-nil event.Sink interfaces when a tab
+	// controller is built before the tab sink binding is installed.
+	if s == nil {
+		return
+	}
+	if e.Kind == event.TurnStarted {
+		s.mu.Lock()
+		s.turn.inFlight = true
+		s.mu.Unlock()
+	}
+	tabID, app := s.binding()
+	var turnStartedAt int64
+	if app != nil {
+		if e.Kind == event.TurnDone {
+			// Keep the legacy completion as a cheap missed-event safety net. The
+			// hub owns the actual resource invalidation and coalesces this probe.
+			app.ReconcileWorkspaceForTab(tabID)
+		}
+		// Task 557: foreground sub-agents cannot outlive their parent turn, so
+		// the turn boundary is the authoritative count-reset — TurnDone clears
+		// normally (interrupted and abnormally ended turns included), and
+		// TurnStarted clears defensively so residue from a turn whose TurnDone
+		// was lost can never leak into the new turn's count.
+		if e.Kind == event.TurnStarted || e.Kind == event.TurnDone {
+			app.ClearForegroundSubagents(tabID)
+		}
+		// tl1447: 子代理活跃性——进度管道的每个事件（带 SubagentRef 的
+		// ToolProgress）刷新前台登记行的 lastActivity，运行行静默时长由此
+		// 可判（越阈值=心跳警示徽章）。仅刷新既有行：无主 ref 是 no-op，
+		// 本钩子永远不凭活动事件造行。
+		if e.Kind == event.ToolProgress && e.Tool.SubagentRef != "" {
+			app.NoteSubagentActivity(tabID, e.Tool.SubagentRef)
+		}
+		switch e.Kind {
+		case event.TurnStarted:
+			s.resetDisplayTurn()
+			turnStartedAt = s.recordTurnStarted()
+		case event.Usage:
+			s.recordUsageTelemetry(e)
+		case event.TurnDone:
+			s.recordTurnDone()
+		}
+		if e.Kind == event.TurnDone {
+			s.recordDisplay(e)
+			s.flushDisplay(e.TurnID, e.Cancelled)
+		}
+		// 任务731: the abnormal-stop auto-resume watchdog consumes the same
+		// in-process turn plane (signal matrix in autopilot_resume.go). The
+		// tap only classifies and schedules — real work runs on the
+		// watchdog's own timer goroutine, never on the Emit path.
+		switch e.Kind {
+		case event.TurnStarted:
+			app.ObserveAutopilotResumeTurnStarted(tabID)
+		case event.TurnDone:
+			app.ObserveAutopilotResumeTurnDone(tabID, e)
+		}
+		// 任务 801（Phase 3）：autopilot 下压缩成功完成后重新置位决策模式注
+		// 入标记，下一条消息经同一条提交路径重注入（修订五③）。 aborted pass
+		// （空 Summary）不重注入——旧上下文未折叠，已注入块仍在历史中。
+		app.RearmDecisionPatternsForTab(tabID, e)
+		// tl1979: turn 关闭时收 Go 侧 span 摘要进 telemetry 累计面（独立
+		// 打点行，不改变任何既有判定）。
+		app.NoteGoTurnTrace(tabID, e)
+		app.ObserveMetrics(tabID, e)
+	}
+	s.emitRuntimeEvent(appruntime.EventChannel, toWireTabWithSubmission(e, tabID, s.runtimeEpochSnapshot(), s.submissionIDSnapshot(), turnStartedAt, s.sessionGenerationSnapshot()))
+	if e.Kind == event.AskRequest && app != nil {
+		// 任务991: the panel wire event above already reached every tab's
+		// reducer; this second hop is only the UI hint for the case the
+		// reducer cannot act on — the ask landed on a background tab, so the
+		// panel is mounted where the user cannot see or touch it.
+		app.NoteBackgroundAskToast(tabID, e, func(_ context.Context, name string, payload ...any) { s.emitRuntimeEvent(name, payload...) })
+	}
+	if m := s.takeoverMirror.Load(); m != nil {
+		m.forwardEvent(e)
+	}
+	if app != nil {
+		if status, update := topicActivityStatusFromEvent(e); update {
+			changed := app.SetTabActivityStatus(tabID, status)
+			if changed || isBackgroundJobLifecycleNotice(e) {
+				// Runtime status is an in-memory projection, not catalog metadata.
+				// Publish it directly so a turn never fans out into one catalog read
+				// per expanded project folder.
+				app.EmitProjectTreeRuntimeChangedWithLegacy()
+			}
+		}
+	}
+	// Record read_file successes in the tab's telemetry.
+	if e.Kind == event.ToolResult && e.Tool.Name == "read_file" && e.Tool.Err == "" {
+		s.recordReadTelemetry(e)
+	}
+	if app != nil && e.Kind != event.TurnDone {
+		s.recordDisplay(e)
+	}
+	// Persist after each turn so a force-kill loses at most the in-flight prompt.
+	if e.Kind == event.TurnDone && app != nil {
+		app.ScheduleTabSnapshot(tabID)
+	}
+	// Forward event to bot channels when a bot forwarder is attached.
+	// Read the sink under the read lock so SetBotSink can safely swap it
+	// from another goroutine.
+	bs, botSinkGen := s.botSinkSnapshot()
+	if bs != nil {
+		bs.Emit(e)
+		// Detach the forwarder after TurnDone so subsequent turns on the
+		// same tab do not keep pushing to bot channels.
+		if e.Kind == event.TurnDone {
+			s.clearBotSink(botSinkGen)
+		}
+	}
+	// Unlike the transient botSink above, the bridge observes every tab for
+	// its whole lifetime (god view: /desktop status, watch subscriptions,
+	// remote approvals). observe only does in-memory bookkeeping and queueing.
+	if app != nil {
+		if bb := app.BotBridge(); bb != nil {
+			bb.Observe(tabID, e)
+		}
+	}
+	if e.Kind == event.TurnDone {
+		s.mu.Lock()
+		s.turn = turnSubmissionState{}
+		s.mu.Unlock()
+	}
+}
+
+func (s *tabEventSink) recordReadTelemetry(e event.Event) {
+	tabID, app := s.binding()
+	if app == nil {
+		return
+	}
+	tab := app.TabByEventSinkID(tabID)
+	var ctrl control.SessionAPI
+	if tab != nil {
+		ctrl = tab.Ctrl
+	}
+	if tab == nil {
+		return
+	}
+	turn := 0
+	if ctrl != nil {
+		turn = ctrl.Turn()
+	}
+
+	// Parse read_file args: {"path": "...", "offset": N, "limit": N}
+	var args struct {
+		Path   string `json:"path"`
+		Offset int    `json:"offset"`
+		Limit  int    `json:"limit"`
+	}
+	path := e.Tool.Args
+	offset := 0
+	limit := 0
+	if err := json.Unmarshal([]byte(e.Tool.Args), &args); err == nil && args.Path != "" {
+		path = args.Path
+		offset = args.Offset
+		limit = args.Limit
+	}
+
+	truncated := e.Tool.Truncated || strings.Contains(e.Tool.Output, "truncated") ||
+		strings.Contains(e.Tool.Output, "File truncated")
+
+	sp := ""
+	if ctrl != nil {
+		sp = ctrl.SessionPath()
+	}
+	if sp != "" {
+		tab.syncTelemetryToSession(sp)
+	}
+	tab.recordReadFile(ReadFileRecord{
+		Path:      path,
+		Turn:      turn,
+		Time:      time.Now().UnixMilli(),
+		Offset:    offset,
+		Limit:     limit,
+		Truncated: truncated,
+	})
+	if sp != "" {
+		_ = saveTelemetry(sp+".telemetry.json", tab.telemetrySnapshot())
+	}
+}
+
+func (s *tabEventSink) recordTurnStarted() int64 {
+	tab, sp := s.telemetryTab()
+	if tab == nil {
+		return 0
+	}
+	if sp != "" {
+		tab.syncTelemetryToSession(sp)
+	}
+	startedAt := tab.recordTurnStarted(time.Now().UnixMilli())
+	if sp != "" {
+		_ = saveTelemetry(sp+".telemetry.json", tab.telemetrySnapshot())
+	}
+	return startedAt
+}
+
+func (s *tabEventSink) recordTurnDone() {
+	tab, sp := s.telemetryTab()
+	if tab == nil {
+		return
+	}
+	if sp != "" {
+		tab.syncTelemetryToSession(sp)
+	}
+	tab.recordTurnDone(time.Now().UnixMilli())
+	if sp != "" {
+		_ = saveTelemetry(sp+".telemetry.json", tab.telemetrySnapshot())
+	}
+}
+
+func (s *tabEventSink) recordUsageTelemetry(e event.Event) {
+	tab, sp := s.telemetryTab()
+	if tab == nil {
+		return
+	}
+	if sp != "" {
+		tab.syncTelemetryToSession(sp)
+	}
+	tab.recordUsage(e)
+	if sp != "" {
+		_ = saveTelemetry(sp+".telemetry.json", tab.telemetrySnapshot())
+	}
+}
+
+func (s *tabEventSink) resetDisplayTurn() {
+	tab, _ := s.eventTabAndController()
+	if tab != nil {
+		tab.resetDisplayTurn()
+	}
+}
+
+func (s *tabEventSink) recordDisplay(e event.Event) {
+	tab, _ := s.eventTabAndController()
+	if tab != nil {
+		tab.recordDisplayEvent(e)
+	}
+}
+
+func (t *WorkspaceTab) recordTurnStarted(now int64) int64 {
+	t.telemMu.Lock()
+	defer t.telemMu.Unlock()
+	return t.usageTelemetry.BeginTurn(now)
+}
+
+// ---- topic session index family reverted (tl2010e round3) ----
+func topicSessionDirSnapshot(dir string) ([]topicSessionFileSignature, []string, error) {
+	entries, err := os.ReadDir(dir)
+	if err != nil {
+		return nil, nil, err
+	}
+	signature := []topicSessionFileSignature{}
+	sessionNames := []string{}
+	for _, entry := range entries {
+		name := entry.Name()
+		if entry.IsDir() {
+			continue
+		}
+		isSession := store.IsSessionTranscriptName(name)
+		isMeta := strings.HasSuffix(name, store.SessionMetaFileSuffix)
+		if !isSession && !isMeta {
+			continue
+		}
+		info, err := entry.Info()
+		if err != nil {
+			continue
+		}
+		signature = append(signature, topicSessionFileSignature{
+			Name:    name,
+			Size:    info.Size(),
+			ModTime: info.ModTime().UnixNano(),
+		})
+		if isSession {
+			sessionNames = append(sessionNames, name)
+		}
+	}
+	sort.Slice(signature, func(i, j int) bool {
+		return signature[i].Name < signature[j].Name
+	})
+	sort.Strings(sessionNames)
+	return signature, sessionNames, nil
+}
+
+func topicSessionIndexForDir(dir string) (topicSessionDirIndex, error) {
+	key := topicSessionDirKey(dir)
+	if key == "" {
+		return topicSessionDirIndex{}, nil
+	}
+	signature, sessionNames, err := topicSessionDirSnapshot(key)
+	if err != nil {
+		if os.IsNotExist(err) {
+			return topicSessionDirIndex{}, nil
+		}
+		return topicSessionDirIndex{}, err
+	}
+	topicSessionIndexCache.Lock()
+	cached, ok := topicSessionIndexCache.byDir[key]
+	if ok && slices.Equal(cached.signature, signature) {
+		topicSessionIndexCache.Unlock()
+		return cached, nil
+	}
+	topicSessionIndexCache.Unlock()
+
+	index := topicSessionDirIndex{
+		signature: signature,
+		byTopic:   map[string][]topicSessionMatch{},
+	}
+	for _, name := range sessionNames {
+		path := filepath.Join(key, name)
+		meta, ok, err := agent.LoadBranchMeta(path)
+		if err != nil || !ok {
+			continue
+		}
+		topicID := strings.TrimSpace(meta.TopicID)
+		if topicID == "" {
+			continue
+		}
+		index.byTopic[topicID] = append(index.byTopic[topicID], topicSessionMatch{
+			path:          path,
+			updatedAt:     meta.UpdatedAt,
+			scope:         meta.DefaultScope(),
+			workspaceRoot: meta.WorkspaceRoot,
+		})
+	}
+
+	topicSessionIndexCache.Lock()
+	topicSessionIndexCache.byDir[key] = index
+	topicSessionIndexCache.Unlock()
+	return index, nil
+}
+
+func invalidateTopicSessionIndex(dir string) {
+	key := topicSessionDirKey(dir)
+	if key == "" {
+		return
+	}
+	topicSessionIndexCache.Lock()
+	delete(topicSessionIndexCache.byDir, key)
+	topicSessionIndexCache.Unlock()
+}
+
+func invalidateTopicSessionIndexForPath(path string) {
+	path = strings.TrimSpace(path)
+	if path == "" {
+		return
+	}
+	invalidateTopicSessionIndex(filepath.Dir(path))
+}
