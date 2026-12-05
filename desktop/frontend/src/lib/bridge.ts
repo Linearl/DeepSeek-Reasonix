@@ -2455,6 +2455,9 @@ export interface AppBindings extends ToolRecoveryBindings, ModelSettingsBindings
   ListAddressableSessions(): Promise<{ contactId: string; purpose?: string; title?: string; topicId?: string; sessionPath: string; scope?: string; workspaceRoot?: string; open: boolean }[]>;
   // 938: hover/编辑弹窗按需读一个会话登记的职责（sidecar purpose；缺失=空串）。
   GetSessionPurpose(sessionPath: string): Promise<string>;
+  // tl2033: hover 卡按需读一个会话的上次实测上下文长度（context_baseline sidecar
+  // 记录，tl1570 落盘口径；无实测/新会话=null，前端显「暂无实测数据」不冒充）。
+  GetSessionContextBaseline(sessionPath: string): Promise<{ promptTokens: number; completionTokens: number; coveredChars: number; imageTokens: number; providerName: string; modelRef: string; sampledAtMs: number } | null>;
   // 938: 「编辑职责」弹窗保存（空串=清除登记；identity/duties 结构化字段不动）。
   SetSessionPurpose(sessionPath: string, purpose: string): Promise<void>;
   // Task 19: run one collaboration delivery pass.
@@ -7760,6 +7763,8 @@ function makeMockApp(): AppBindings {
       if (next) mockSessionPurposes.set(key, next);
       else mockSessionPurposes.delete(key);
     },
+    // tl2033：浏览器 dev 无落盘实测，答 null（诚实显示「暂无实测数据」，不造假值）。
+    async GetSessionContextBaseline(_sessionPath: string) { return null; },
     async DrainSessionCollabMail() { return { delivered: 0, refused: 0, targets: [] }; },
     async CreateDecisionPatternHeartbeatTask() { return false; },
     async SetServePoolPort() {},

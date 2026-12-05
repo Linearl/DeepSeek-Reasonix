@@ -30614,6 +30614,15 @@ button.statusbar__mcp:focus-visible {
   overflow-wrap: anywhere;
 }
 
+/* tl2033：hover 卡「上次实测上下文长度」行——读数+测量时刻一行呈现；
+   anywhere 断长词（与预览/职责行同纪律），fg-dim 略强于预览行（数据事实非陪衬）。 */
+.project-tree__hover-card-context {
+  color: var(--fg-dim);
+  font-size: var(--text-xs);
+  line-height: 1.45;
+  overflow-wrap: anywhere;
+}
+
 
 /* 938：「编辑职责」弹窗（AnchoredPopover portal 到 body，529 先例）。
    批39 返修（1538 用户验收反馈「太小」）：320px 卡片宽 → 内容弹窗先例同级

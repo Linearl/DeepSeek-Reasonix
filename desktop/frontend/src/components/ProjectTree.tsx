@@ -9,13 +9,14 @@ import { app, onColdBatchCompactDone, type ColdBatchCompactDonePayload } from ".
 import { writeClipboardText } from "../lib/clipboard";
 import { OpenerIcon } from "./ExternalOpener";
 import { cachedSessionPurpose, loadSessionPurpose, setCachedSessionPurpose, subscribeSessionPurposes } from "../lib/sessionPurpose";
+import { cachedSessionContextBaseline, loadSessionContextBaseline, sessionContextBaselineLoaded, subscribeSessionContextBaselines } from "../lib/sessionContextBaseline";
 import { rememberLiveSessionModel, sessionModelHover, titleWithSessionModel } from "../lib/sessionModelHover";
 import { modelRefDisplayLabel } from "../lib/modelRefLabel";
 import { onProjectTreeChangedV2 } from "../lib/sessionCatalogBridge";
 import { installStartupDegradeListener, retryStartupCatalogScan } from "../lib/startupDegradeBridge";
 import { useStartupDegradeStore } from "../store/startupDegrade";
 import { catalogStatusSettlesRebuildFailure, createRepairNoticeGate, sessionCatalogNotice, type SessionCatalogNotice } from "../lib/sessionCatalogPresentation";
-import { isRuntimeSessionNode, isTopicNode, loadWorkbenchOrganizeMode, loadWorkbenchSortMode, mergeIncompleteProjectTopicPage, mergeProjectTopicFirstPage, mergeProjectTopicPage, projectTreeDedupedExactTime, projectTreeEventAffectsFolder, projectTreeFolderDisclosure, projectTreePageLoadFlipsIndicator, projectTreeBrowsePageContinues, projectTreeReadActivityKey, projectTreeRevisionIsFresh, projectTreeShellChildren, projectTreeShellSignature, projectTreeShouldApplyShellSnapshot, projectTreeShouldRenderTopicActions, projectTreeShouldSuppressOpenForRename, projectTreeTopicArchiveBlocked, projectTreeTopicHasUnreadActivity, projectTreeTopicHoverCardModel, projectTreeTopicMenuOffersPin, projectTreeTopicMetaLine, projectTreeTopicOpenRequest, projectTreeTopicPageIsFresh, projectTreeTopicPageSignature, projectTreeWithoutTopic, projectTreeWithTopicTitle, topicActivityAt, topicActivityCompactLabel, topicActivityExactTimeLabel, topicIsActive, topicStatus, topicStatusLabel, topicUnknownTimeLabel, WORKBENCH_ORGANIZE_KEY, WORKBENCH_SORT_KEY, type ProjectTreePendingTopicOpen, type ProjectTreeReadActivity, type ProjectTreeTopicHoverCard, type WorkbenchOrganizeMode, type WorkbenchSortMode } from "../lib/projectTreeTopic";
+import { isRuntimeSessionNode, isTopicNode, loadWorkbenchOrganizeMode, loadWorkbenchSortMode, mergeIncompleteProjectTopicPage, mergeProjectTopicFirstPage, mergeProjectTopicPage, projectTreeContextBaselineLine, projectTreeDedupedExactTime, projectTreeEventAffectsFolder, projectTreeFolderDisclosure, projectTreePageLoadFlipsIndicator, projectTreeBrowsePageContinues, projectTreeReadActivityKey, projectTreeRevisionIsFresh, projectTreeShellChildren, projectTreeShellSignature, projectTreeShouldApplyShellSnapshot, projectTreeShouldRenderTopicActions, projectTreeShouldSuppressOpenForRename, projectTreeTopicArchiveBlocked, projectTreeTopicHasUnreadActivity, projectTreeTopicHoverCardModel, projectTreeTopicMenuOffersPin, projectTreeTopicMetaLine, projectTreeTopicOpenRequest, projectTreeTopicPageIsFresh, projectTreeTopicPageSignature, projectTreeWithoutTopic, projectTreeWithTopicTitle, topicActivityAt, topicActivityCompactLabel, topicActivityExactTimeLabel, topicIsActive, topicStatus, topicStatusLabel, topicUnknownTimeLabel, WORKBENCH_ORGANIZE_KEY, WORKBENCH_SORT_KEY, type ProjectTreePendingTopicOpen, type ProjectTreeReadActivity, type ProjectTreeTopicHoverCard, type WorkbenchOrganizeMode, type WorkbenchSortMode } from "../lib/projectTreeTopic";
 export * from "../lib/projectTreeTopic";
 import { arrangeClassicProjectTree, arrangeWorkbenchTree, classicTopicWindow, CLASSIC_TOPIC_PREVIEW_LIMIT, projectTreeBodyState, projectTreeWithoutBuiltinWorkspaceNodes, splitPinnedProjectTree, type PinnedTreeSections } from "../lib/projectTreePresentation";
 export * from "../lib/projectTreePresentation";
@@ -354,6 +355,10 @@ export function ProjectTree({
   // 938：职责缓存变更 → 行 title/「编辑职责」弹窗即时反映（保存成功即 bump）。
   const [, setPurposeRevision] = useState(0);
   useEffect(() => subscribeSessionPurposes(() => setPurposeRevision((n) => n + 1)), []);
+  // tl2033：上次实测上下文缓存变更 → hover 卡上下文行即时补现（晚到拉取即刷；
+  // 缓存模块仅值/状态真变化才 notify，hover 不引发无谓重渲染）。
+  const [, setContextBaselineRevision] = useState(0);
+  useEffect(() => subscribeSessionContextBaselines(() => setContextBaselineRevision((n) => n + 1)), []);
   // 938：「编辑职责」弹窗（锚定右键的行元素，AnchoredPopover portal 到 body）。
   const [purposeEditorSessionPath, setPurposeEditorSessionPath] = useState<string | null>(null);
   const purposeEditorAnchorRef = useRef<HTMLElement | null>(null);
@@ -1707,6 +1712,9 @@ export function ProjectTree({
       const projectLabel = globalScope
         ? projectLabelByRoot.get(GLOBAL_PROJECT_ORDER_KEY) ?? "Global"
         : projectLabelByRoot.get(node.root ?? "") ?? "";
+      // tl2033：开卡即（重）拉上次实测上下文（350ms 去抖后单文件小读，非 hover
+      // 期零查询）；缓存先显，晚到刷新经订阅即时补现。
+      if (node.sessionPath) void loadSessionContextBaseline(node.sessionPath);
       setHoverCard({
         key: rowKey,
         card: projectTreeTopicHoverCardModel(node, t, projectLabel, node.sessionPath ? cachedSessionPurpose(node.sessionPath) : ""),
@@ -3815,6 +3823,17 @@ export function ProjectTree({
               {hoverCard.sessionPath ? cachedSessionPurpose(hoverCard.sessionPath) ?? hoverCard.card.purpose : hoverCard.card.purpose}
             </div>
           )}
+          {/* tl2033：上次实测上下文行——实时读缓存（开卡重拉，晚到即时补现）；
+              拉取在途不渲染（空串=不渲染行，不留 flex gap 空缝），拉过且无实测
+              显「暂无实测数据」（不拿 0/估算冒充）。 */}
+          {hoverCard.sessionPath && (() => {
+            const contextLine = projectTreeContextBaselineLine(
+              cachedSessionContextBaseline(hoverCard.sessionPath),
+              sessionContextBaselineLoaded(hoverCard.sessionPath),
+              t,
+            );
+            return contextLine ? <div className="project-tree__hover-card-context">{contextLine}</div> : null;
+          })()}
           {/* tl1769：预览行——完整对话名升级为首行标题后，最近消息预览降级为此补充行（与名同文不重复）。 */}
           {hoverCard.card.preview && (
             <div className="project-tree__hover-card-preview">{hoverCard.card.preview}</div>
