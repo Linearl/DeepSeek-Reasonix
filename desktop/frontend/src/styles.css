@@ -30621,6 +30621,7 @@ button.statusbar__mcp:focus-visible {
   display: inline-flex;
   align-items: flex-start;
   gap: 5px;
+}
 
 /* tl2033：hover 卡「上次实测上下文长度」行——读数+测量时刻一行呈现；
    anywhere 断长词（与预览/职责行同纪律），fg-dim 略强于预览行（数据事实非陪衬）。 */

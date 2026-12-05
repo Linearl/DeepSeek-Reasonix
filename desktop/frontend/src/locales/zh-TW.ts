@@ -1656,6 +1656,9 @@ export const zhTW: Record<DictKey, string> = {
   "projectTree.coldBatchCompactRunning": "已有冷對話壓縮批次在進行，請等結果通知",
   "projectTree.coldBatchCompactDone": "冷對話壓縮完成：壓縮 {compacted} · 跳過 {skipped} · 失敗 {failed}（模型 {model}）",
   "projectTree.coldBatchCompactFailures": "失敗明細：{items}",
+  // tl2038：Global 批次在未設定壓縮模型時回退對話模型（tl2036 R4 口徑），
+  // 完成通知裡的模型位回退顯示本詞條。
+  "projectTree.coldBatchCompactConversationModel": "對話模型",
   "projectTree.reloadSessions": "重載會話列表",
   "projectTree.reloadSessionsDone": "已清理 {n} 條殘留並重載列表",
   // tl1543：啟動目錄掃描預算打滿降級（背景繼續掃描，介面可用）+ 可重試。

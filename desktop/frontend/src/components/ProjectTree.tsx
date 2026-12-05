@@ -721,8 +721,10 @@ export function ProjectTree({
   // tl2001: the project cold-batch compact runs in the backend after the
   // context-menu click; this terminal event is the only summary channel.
   // Component-scoped listener, same shape as installStartupDegradeListener.
+  // tl2038: the Global (whole-library) batch rides the same event; an empty
+  // model field means the conversation-model fallback (tl2036 R4 口径).
   useEffect(() => onColdBatchCompactDone((payload: ColdBatchCompactDonePayload) => {
-    const summary = t("projectTree.coldBatchCompactDone", { compacted: payload.compacted, skipped: payload.skipped, failed: payload.failed, model: payload.model });
+    const summary = t("projectTree.coldBatchCompactDone", { compacted: payload.compacted, skipped: payload.skipped, failed: payload.failed, model: payload.model || t("projectTree.coldBatchCompactConversationModel") });
     const failures = (payload.results ?? []).filter((r) => r.status === "failed").slice(0, 3)
       .map((r) => `${r.title || r.path}: ${r.reason || ""}`.trim());
     const detail = failures.length > 0 ? "\n" + t("projectTree.coldBatchCompactFailures", { items: failures.join("；") }) : "";
@@ -2666,6 +2668,23 @@ export function ProjectTree({
         }
       });
     };
+    // tl2038: the Global-view (whole-library) batch. Same guard family as the
+    // project entry, but NO model door — the backend falls back to the
+    // conversation model when no compact model is armed (tl2036 R4 口径),
+    // so there is no "no compact model" error to map here.
+    const handleColdBatchCompactGlobal = () => {
+      closeMenu();
+      app.CompactColdSessionsGlobal().then(() => {
+        showToast(t("projectTree.coldBatchCompactStarted"), "info", { durationMs: 4000 });
+      }).catch((err) => {
+        const msg = String(err ?? "");
+        if (msg.includes("already running")) {
+          showToast(t("projectTree.coldBatchCompactRunning"), "error", { durationMs: 6000 });
+        } else {
+          showToast(msg, "error", { durationMs: 6000 });
+        }
+      });
+    };
     const isolatedWorkspaceItems: ContextMenuItem[] = scope === "project"
       ? [{
           key: "isolated-delivery-workspace",
@@ -2768,6 +2787,20 @@ export function ProjectTree({
               icon: <Snowflake size={13} />,
               label: t("projectTree.coldBatchCompact"),
               onSelect: handleColdBatchCompact,
+            },
+          ]
+        : []),
+      ...(scope === "global"
+        ? [
+            {
+              // tl2038：Global 视图右键「一键压缩冷对话」——全库范围（对应
+              // 项目右键的项目范围），分批派发（每批≤5、批间间隔），未配
+              // 压缩模型时回退对话模型（tl2036 R4 口径），后台跑，结果走
+              // 同一 coldBatchCompact:done 事件 toast 通知。
+              key: "cold-batch-compact-global",
+              icon: <Snowflake size={13} />,
+              label: t("projectTree.coldBatchCompact"),
+              onSelect: handleColdBatchCompactGlobal,
             },
           ]
         : []),
