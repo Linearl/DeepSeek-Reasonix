@@ -11,24 +11,33 @@ import (
 
 // tl2002 retired the task-707 compact-model lab switch (常驻化: the cold
 // target is an always-visible model preference; the dispatch keys on request
-// shape, so no on/off remains).
-// Acceptance (破坏即红对偶用例): a legacy config.toml still carrying
-// experimental_compact_model = true/false must decode silently without error,
-// preserve neighbouring keys, and drop the retired key on save — while a
-// malformed value type must still fail TOML decode.
+// shape, so no on/off remains); tl2041 retired the decode-only tombstone
+// field itself (window passed). New contract (破坏即红对偶用例): a legacy
+// config.toml still carrying experimental_compact_model = true/false must
+// decode silently without error with the key reported as undecoded (no struct
+// field left — re-adding a tombstone field would fail this pin), preserve the
+// live compact_model target, and drop the retired key on save. A stale
+// value's type is no longer validated: an unknown key accepts any value shape
+// (removed with the field).
 func TestRetiredExperimentalCompactModelStillDecodes(t *testing.T) {
 	for _, val := range []string{"true", "false"} {
 		oldCfg := "\n[agent]\nexperimental_compact_model = " + val + "\ncompact_model = \"minimax/minimax-m3\"\n"
 		var got Config
-		if _, err := toml.Decode(oldCfg, &got); err != nil {
+		md, err := toml.Decode(oldCfg, &got)
+		if err != nil {
 			t.Fatalf("old config with experimental_compact_model = %s failed to parse: %v", val, err)
-		}
-		want := val == "true"
-		if got.Agent.ExperimentalCompactModel != want {
-			t.Fatalf("tombstone field got=%v want=%v", got.Agent.ExperimentalCompactModel, want)
 		}
 		if got.Agent.CompactModel != "minimax/minimax-m3" {
 			t.Fatalf("live neighbour key must survive decode untouched, got %q", got.Agent.CompactModel)
+		}
+		found := false
+		for _, k := range md.Undecoded() {
+			if k.String() == "agent.experimental_compact_model" {
+				found = true
+			}
+		}
+		if !found {
+			t.Fatal("the retired key must be undecoded (tl2041: no tombstone field left)")
 		}
 
 		rendered := RenderTOMLForScope(&got, RenderScopeUser)
@@ -38,12 +47,6 @@ func TestRetiredExperimentalCompactModelStillDecodes(t *testing.T) {
 		if !strings.Contains(rendered, `compact_model = "minimax/minimax-m3"`) {
 			t.Fatalf("live neighbour key missing from re-render:\n%s", rendered)
 		}
-	}
-
-	// Dual check (破坏即红): non-bool value for the retired key must still fail decode.
-	var bad Config
-	if _, err := toml.Decode("[agent]\nexperimental_compact_model = \"invalid\"\n", &bad); err == nil {
-		t.Fatal("malformed experimental_compact_model value must still fail TOML decode")
 	}
 }
 

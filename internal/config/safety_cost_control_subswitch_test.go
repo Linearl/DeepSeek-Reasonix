@@ -8,12 +8,14 @@ import (
 )
 
 // 任务 722 验收：安全/成本控制细粒度子开关——
+//
 //	① 显式值优先：关总开子=开、开总关子=关（tl1816 后总开关已退役，
 //	  「关总开子/开总关子」由「显式子键 vs 兄弟子键缺省」表达）；
 //	② 条件渲染：nil 子键不落盘（否则任一次保存都会把跟随者转成显式关——
 //	  81/123 丢存教训的反向面；tl1816 后 nil 只在 hand-built/hand-edited
 //	  配置出现，读数=退役总开关自身默认 false），非 nil 键逐值往返；
 //	③ setter 只写对应子键，不动兄弟子键与已退役总开关。
+//
 // tl1816（方案A 一次性迁移）语义收口：nil 继承总开关的旧读数面退役——
 // load 时 migrateSafetyCostControlMasterRetire 把 nil 全部写实（行为逐位
 // 不变），此后 Effective 读数只看显式子键（缺省=false）。
@@ -91,8 +93,7 @@ func TestSafetyCostSubSwitchInheritAndOverride(t *testing.T) {
 		if c.Agent.SafetyIdleTerminate != nil || c.Agent.SafetyEventWaitRecheck != nil {
 			t.Fatal("a sub-switch setter must not touch its siblings")
 		}
-		if c.Agent.ExperimentalSafetyCostControl {
-			t.Fatal("a sub-switch setter must not flip the retired master tombstone")
-		}
+		// (tl2041: the retired master tombstone is gone from the struct — a
+		// sub-switch setter structurally cannot flip it anymore.)
 	})
 }

@@ -153,9 +153,10 @@ ok(!goRender.includes("experimental_safety_cost_control = %v"),
   "tl1816: the retired master line is gone from the render face");
 ok(goRender.includes("legacy key, migrated into experimental_safety_cost_control (task 517)"),
   "render face keeps the three legacy rows (task 449 precedent)");
-ok(goLoad.includes("func migrateSafetyCostControlMerge"), "load.go owns migrateSafetyCostControlMerge");
-ok(goLoad.includes("func migrateSafetyCostControlMasterRetire"),
-  "tl1816: load.go owns the plan-A one-shot materialization (master → nil sub-switches)");
+// tl2041：migrateSafetyCostControlMerge 随合并键字段退役删除——迁移链收编进
+// migrateSafetyCostControlMasterRetire 单函数（legacy B 组 true 直接写实）。
+ok(!goLoad.includes("func migrateSafetyCostControlMerge") && goLoad.includes("func migrateSafetyCostControlMasterRetire"),
+  "tl2041: load.go owns the single folded migration (legacy B trues → nil sub-switches, merge gone)");
 // 任务 722 + tl1816：三个门读 Effective helper（显式子键唯一真相；缺省=off）。
 // 正则不锚空白——gfmt 对齐变化不再弄红钉点（基线曾因此预存红）。
 ok(/return\s+cfg\.SafetyIdleTerminateEnabled\(\)/.test(goLifecycle), "B1 heartbeat gate reads the effective value (sub-switch only, tl1816)");

@@ -2800,8 +2800,9 @@ export interface DesktopStartupSettingsView {
   experimentalSessionMonitor?: boolean;
   /** Split-view experiment switch (task 70-1); off unless the user opts in. */
   experimentalSplitView?: boolean;
-  /** LEGACY group-chat entry switch (task 677; task 856 migration source only). */
-  experimentalCollabGroupView?: boolean;
+  // tl2041：experimentalCollabGroupView（task-677 legacy）类型残留随键退役——
+  // config [desktop] 字段、config/App/bridge 三层 setter 链全拆，恒 undefined
+  // 的死类型残留不再保留（tl1741x experimentalCollabHub 同款口径）。
   // tl1741x：experimentalCollabHub（856③）镜像字段随撤开关退役——协作中心
   // 入口常显，Go view 侧已无此字段（settings_app.go tl1741 注记），恒
   // undefined 的死类型残留不再保留。

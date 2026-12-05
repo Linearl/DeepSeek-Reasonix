@@ -45,25 +45,22 @@ var desktopRenderOmissions = map[string]string{
 	// plan path renders only while set.
 	"experimental_autopilot_batch_context": "task 394: rendered inside the autopilot block, only when the injection dial is minimal/full",
 	"autopilot_batch_plan":                 "task 394: rendered inside the autopilot block, only when the plan path is set",
-	// Task 551: the B9 gate is removed; the legacy key is READ-ONLY for load
-	// compatibility and deliberately never written back (a stale true is inert
-	// and vanishes on the next save).
-	"experimental_model_capability_filter": "task 551: legacy task-244 B9 key, accepted on read, never rendered (gate removed)",
-	"session_experience":                   "rendered by renderDesktopSessionExperience",
-	"reasoning_display_mode":               "rendered by renderDesktopReasoningDisplayMode",
-	"conversation_width":                   "rendered with the session-experience block",
+	// (experimental_model_capability_filter absent: tl2041 retired both struct
+	// fields — task 551 had already removed the gate; deprecated warn carries
+	// leftover lines.)
+	"session_experience":     "rendered by renderDesktopSessionExperience",
+	"reasoning_display_mode": "rendered by renderDesktopReasoningDisplayMode",
+	"conversation_width":     "rendered with the session-experience block",
 	// Task 473: the [desktop] boolean mirrors of the [agent] lab switches are
 	// retired — migrateLabMirrorKeysToAgent folds them into the [agent] key at
-	// load and the render face only carries the [agent] row. The other twelve
-	// mirrors pass the Contains check via their same-named [agent] row; this
-	// one has a renamed [agent] key (trace_as_state), so its [desktop] spelling
-	// must be listed here.
-	"experimental_trace_as_state": "task 473: retired [desktop] mirror of [agent] trace_as_state; folded at load, never rendered",
-	// Task 856 ③: the legacy task-677 group-chat switch, retired by the
-	// collabHub rename — accepted on read (decode inherits it into
-	// experimental_collab_hub), never rendered; a stale line vanishes on the
-	// next save via the fixed-key-set rule.
-	"experimental_collab_group_view": "task 856: legacy task-677 key retired by the collabHub rename; decode-side migration source, never rendered",
+	// load and the render face only carries the [agent] row. The other mirrors
+	// pass the Contains check via their same-named [agent] row.
+	// (experimental_trace_as_state absent: tl2041 retired the [desktop] spelling
+	// from the struct — the task-473 fold had already been materializing it into
+	// the [agent] trace_as_state key for weeks; deprecated warn carries leftovers.)
+	// (experimental_collab_group_view absent: tl2041 retired the struct field —
+	// legacy task-677 key, collabHub rename already retired the feature;
+	// deprecated warn carries leftover lines.)
 	// tl1746: conditionally rendered — the tasklist db override is written
 	// only once the user sets it; empty = the built-in default path, so an
 	// untouched config stays short (staging_dir precedent).
@@ -73,10 +70,8 @@ var desktopRenderOmissions = map[string]string{
 	// configs decode and the one-shot migration hint can name the value; the
 	// replacement dial [agent] gc_percent renders in the [agent] face.
 	"go_mem_limit_mb": "tl1286: retired key, accepted on read (migration hint), never rendered",
-	// tl1453: the dream/distill curation feature was retired (constitution Q1);
-	// the [desktop] experimental_dream mirror is a tombstone field now — the
-	// [agent] render row is gone with it, decode-only, never rendered.
-	"experimental_dream": "tl1453: retired with the dream/distill feature (constitution Q1); tombstone field, decode-only, never rendered",
+	// (experimental_dream absent: tl1453 retired the feature; tl2041 retired
+	// both tombstone fields — deprecated warn carries leftover lines.)
 }
 
 // TestDesktopRenderTableCoversEveryKey is the single guard against that class of bug:

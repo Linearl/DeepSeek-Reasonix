@@ -1846,14 +1846,9 @@ type AgentConfig struct {
 	// sub-agents (task 118). 0 keeps the formula max(parent*2/3, 12); an
 	// explicit task max_steps argument still wins.
 	SubagentDefaultSteps int `toml:"subagent_default_steps"`
-	// Deprecated: ExperimentalDream gated the task-115 dream/distill
-	// memory-curation tools, retired by tl1453 (constitution Q1 ruling: the
-	// periodic-reflection goal is served by plain scheduled tasks, not a
-	// product mechanism). The tombstone field survives only so old configs
-	// carrying experimental_dream still decode silently; it is never read,
-	// never rendered, and the line vanishes on the next save (fixed-key-set
-	// render). go_mem_limit_mb (tl1286) precedent.
-	ExperimentalDream bool `toml:"experimental_dream"`
+	// tl2041 B 段（墓碑删除）：ExperimentalDream 墓碑（task-115 dream/distill，
+	// tl1453 宪法 Q1 退役）自 struct 删除——退役数周、保存掉行机制已验证
+	// （tombstone 窗口已过），存量手写键由 config_key_warn deprecated 清单承接。
 	// ExperimentalDecisionPatterns enables the task-801 decision-pattern
 	// extraction (MVP Phase 1): after each successful compaction (plus a
 	// turn-interval fallback), the bound transcript is scanned incrementally
@@ -1979,13 +1974,9 @@ type AgentConfig struct {
 	// path (#10054). Off falls back to the plain 10-round nudge; the
 	// extend_research_budget tool disappears from the model's toolset.
 	ExperimentalResearchBudget *bool `toml:"experimental_research_budget"`
-	// Deprecated: ExperimentalSubagentPolicy gated the delegation-tier entry
-	// points (task 265), retired together with SubagentPolicy by tl1933. The
-	// tombstone field survives only so old configs carrying
-	// experimental_subagent_policy still decode silently; it is never read,
-	// never rendered, and the line vanishes on the next save (experimental_dream
-	// / tl1453 precedent).
-	ExperimentalSubagentPolicy *bool `toml:"experimental_subagent_policy"`
+	// tl2041 B 段（墓碑删除）：ExperimentalSubagentPolicy 墓碑（task-265 委派
+	// 档位入口，tl1933 随三档策略整体退役）自 struct 删除——tombstone 窗口已过，
+	// 存量手写键由 deprecated 清单承接（SubagentPolicy 字符串墓碑保留）。
 	// ExperimentalSubagentMessaging keeps the runtime message channel to
 	// running sub-agents (task 616): the parent-side send_message tool, the
 	// desktop send box in the subagent panel, and the per-ref mailboxes
@@ -2273,14 +2264,9 @@ type AgentConfig struct {
 	// create_collab_session approver convention). Empty = the switch is on but
 	// no target is configured, which keeps the primary behavior.
 	FallbackModel string `toml:"fallback_model"`
-	// Deprecated: ExperimentalCompactModel gated task 707's summary-model
-	// switch. tl2002 (用户 20261204 拍板 B) retired the switch — the summary
-	// lane dispatches by request shape (aligned replay → conversation model,
-	// miss-shaped / cold batch → the 冷压缩模型), so there is no on/off left to
-	// gate. The field stays as a decode-only tombstone (tl1954 precedent): an
-	// old config.toml carrying experimental_compact_model still loads without
-	// error and the key is dropped on the next save.
-	ExperimentalCompactModel bool `toml:"experimental_compact_model"`
+	// tl2041 B 段（墓碑删除）：ExperimentalCompactModel 墓碑（tl2002 随开关
+	// 退役——摘要道按请求形态分派，无 on/off 可门）自 struct 删除——tombstone
+	// 窗口已过，存量手写键由 deprecated 清单承接；compact_model 偏好键不受影响。
 	// CompactModel is the provider/model pair serving MISS-SHAPED summary
 	// requests — the「冷压缩模型」(tl2002; e.g. an economic MiniMax M3 for the
 	// cold-batch compaction of stale sessions). Always visible in the model
@@ -2365,12 +2351,9 @@ type AgentConfig struct {
 	// tl1419: max model-driven ranges folds allowed inside the sliding
 	// window. 0 = built-in default (2).
 	ModelRangesFoldWindowMax int `toml:"model_ranges_fold_window_max"`
-	// Deprecated: ExperimentalLiveCompact gated the tl1899 turn-end local
-	// live-compact lane, retired by tl1954. The tombstone field survives only
-	// so old configs carrying experimental_live_compact still decode silently;
-	// it is never read, never rendered, and the line vanishes on the next save
-	// (fixed-key-set render). experimental_dream (tl1453) precedent.
-	ExperimentalLiveCompact bool `toml:"experimental_live_compact"`
+	// tl2041 B 段（墓碑删除）：ExperimentalLiveCompact 墓碑（tl1954 随
+	// live-compact 车道退役）自 struct 删除——tombstone 窗口已过，存量手写键
+	// 由 deprecated 清单承接。
 	// Task 318.3: persist composer drafts across restarts (localStorage
 	// cold-start layer, #9580). Off by default (iron rule 2): drafts are
 	// runtime-memory only, exactly the pre-#9580 contract.
@@ -2476,24 +2459,18 @@ type AgentConfig struct {
 	// is byte-identical to the pre-369 surface.
 	ExperimentalSelectionActions bool `toml:"experimental_selection_actions"`
 
-	// ExperimentalSafetyCostControl is the RETIRED task-517 master switch
-	// (「安全 / 成本控制」): tl1816 (plan A, one-shot migration) retired it —
-	// the three task-722 fine-grained sub-switches below are the only control
-	// surface now. The field stays decode-only so old configs still load: at
-	// load, migrateSafetyCostControlMasterRetire materializes the master value
-	// into every nil sub-switch (behaviour bit-identical to the old inherit
-	// semantics) and the next save drops the key (the render face no longer
-	// writes it). No setter writes it; no gate reads it (the Effective helpers
-	// below read the sub-switches only).
-	ExperimentalSafetyCostControl bool `toml:"experimental_safety_cost_control"`
+	// tl2041 B 段（墓碑删除）：ExperimentalSafetyCostControl（task-517 合并键
+	// 总开关，tl1816 方案A 退役）自 struct 删除——tl1816 起无 setter 无消费面
+	// （Effective 读数只看三子键），迁移链收编为单函数：legacy B 组 true 直接
+	// 写实进 nil 子键（见 migrateSafetyCostControlMasterRetire）。tombstone
+	// 窗口已过，存量手写键由 deprecated 清单承接。
 	// ExperimentalAutonomousIdleTerminate / ExperimentalLoopStreakNote /
 	// ExperimentalEventWaitRecheck are the legacy task-244 B1/B2/B3 keys,
 	// kept READ-ONLY so old configs still load.
-	// migrateSafetyCostControlMerge folds any legacy true into
-	// ExperimentalSafetyCostControl at load and clears them, so the next save
-	// carries only the merged key (task 517; task 449 precedent).
-	// tl1816：合并键本身亦退役——fold 后由
-	// migrateSafetyCostControlMasterRetire 一次性写实到三子键。
+	// tl2041：原 migrateSafetyCostControlMerge（legacy true→合并键）随合并键
+	// 字段退役——legacy true 现由 migrateSafetyCostControlMasterRetire 直接
+	// 写实进 nil 子键后清零，迁移终态不变（task 449「either half on = on」
+	// union 口径保持）。
 	ExperimentalAutonomousIdleTerminate bool `toml:"experimental_autonomous_idle_terminate"`
 	ExperimentalLoopStreakNote          bool `toml:"experimental_loop_streak_note"`
 	ExperimentalEventWaitRecheck        bool `toml:"experimental_event_wait_recheck"`
@@ -2539,13 +2516,10 @@ type AgentConfig struct {
 	// carries only the merged key (task 449).
 	ExperimentalOrphanLeaseReclaim  bool `toml:"experimental_orphan_lease_reclaim"`
 	ExperimentalRecoveryOrphanSweep bool `toml:"experimental_recovery_orphan_sweep"`
-	// ExperimentalModelCapabilityFilter is the legacy task-244 B9 key, kept
-	// READ-ONLY so old configs still load (task 551): the B9 rejection gate
-	// itself is removed because it judged the turn-level attachment candidates
-	// instead of the subagent's own inputs and blocked every image-bearing
-	// dispatch. No longer rendered or writable; a stale true in an old config
-	// is inert and vanishes on the next save.
-	ExperimentalModelCapabilityFilter bool `toml:"experimental_model_capability_filter"`
+	// tl2041 A 段（真死键删除）：ExperimentalModelCapabilityFilter（task-244
+	// B9 legacy 键）自 struct 退役——task 551 已移除 B9 gate，读入不渲染无
+	// 消费面；宪法 IV 三表对账的 2 个未登记欠账键之一，删除即清账。存量手写
+	// 键由 config_key_warn deprecated 清单承接（agent/desktop 两段拼写同删）。
 	// tl1741：ExperimentalRuntimeReuse（task 363A 运行时复用池总闸）随「稳定
 	// 档不再提供开关」退役（用户 20261121 三拍）——复用池无条件启用（原默认
 	// 即开，行为零变化）。存量手写键由 deprecated 清单承接。

@@ -1051,18 +1051,10 @@ func (c *Config) SetExperimentalSplitView(enabled bool) error {
 	return nil
 }
 
-// SetExperimentalCollabGroupView toggles the sidebar group-chat entry (task 677:
-// the task-409 group-chat view entered without its lab switch). Pure frontend
-// gate: the sidebar reads the flag from the settings snapshot, so a flip is
-// visible without a restart.
-//
-// 任务 856 起此键为 legacy 迁移源（tl1741x 注：承接新键
-// SetExperimentalCollabHub 的 setter 已随 tl1741 撤开关退役——两键现均无
-// 面板调用方，本 setter 仅为旧绑定保留，decode 继承把存量值搬进新键）。
-func (c *Config) SetExperimentalCollabGroupView(enabled bool) error {
-	c.Desktop.ExperimentalCollabGroupView = enabled
-	return nil
-}
+// tl2041：SetExperimentalCollabGroupView 随 legacy 键退役——task-677 群聊
+// 入口键自 struct 退役（collabHub 改名退役 task856 后无调用方、无消费面），
+// deprecated 清单承接存量手写键；App/bridge 层 setter 链同步拆除（tl1741
+// SetExperimentalCollabHub 同款先例）。
 
 // tl1741：SetExperimentalCollabHub 随撤开关退役——协作中心入口常显
 // （键自 struct 退役，deprecated 清单承接存量手写键）。
@@ -1512,11 +1504,11 @@ func (c *Config) SetTranscriptCacheTuning(maxCachedTabs, historyBodyBudgetMb, ma
 }
 
 // SetExperimentalTraceAsState toggles Trace-as-State compaction (task 60).
-// Single-writes the [agent] key (task 473); the [desktop] mirror is retired
-// and only cleared here.
+// Single-writes the [agent] key (task 473); the [desktop] mirror spelling is
+// retired outright (tl2041: the struct field is gone, deprecated warn carries
+// leftover lines).
 func (c *Config) SetExperimentalTraceAsState(enabled bool) error {
 	c.Agent.TraceAsState = enabled
-	c.Desktop.ExperimentalTraceAsState = false
 	return nil
 }
 

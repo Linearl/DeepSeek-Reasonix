@@ -5,6 +5,8 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"github.com/BurntSushi/toml"
 )
 
 // Task 473 (X7-②/M1): the [desktop] boolean mirrors of the [agent] lab
@@ -14,19 +16,18 @@ import (
 // the render face carries each key exactly once (in the [agent] section).
 
 // labMirrorCases pins the whole fold table: [desktop] TOML key in, [agent]
-// field (and its rendered [agent] key) out. experimental_trace_as_state is
-// the odd one — the [agent] key has no experimental_ prefix.
+// field (and its rendered [agent] key) out. tl2041 C 段：experimental_
+// trace_as_state（[agent] trace_as_state 的旧拼写，原 odd-one 用例）自 struct
+// 退役出表——task-473 折算运行数周=写实验证完毕，旧拼写承接见
+// TestRetiredDesktopTraceAsStateMirrorSpelling。
 var labMirrorCases = []struct {
 	desktopKey string // [desktop] legacy TOML key
 	agentKey   string // rendered [agent] TOML key
 	agentField func(*Config) *bool
 	desktopFld func(*Config) *bool
 }{
-	{"experimental_trace_as_state", "trace_as_state",
-		func(c *Config) *bool { return &c.Agent.TraceAsState },
-		func(c *Config) *bool { return &c.Desktop.ExperimentalTraceAsState }},
-	// tl1453: experimental_dream left the fold table with its feature — the
-	// tombstone fields decode and are ignored (retired_experimental_dream_test).
+	// tl1453: experimental_dream left the fold table with its feature; tl2041
+	// retired both tombstone fields from the struct (retired_experimental_dream_test).
 	// tl1741：experimental_session_collab 出 fold 表（双侧键退役，deprecated 清单承接）。
 	{"experimental_auto_load_older", "experimental_auto_load_older",
 		func(c *Config) *bool { return &c.Agent.ExperimentalAutoLoadOlder },
@@ -43,9 +44,8 @@ var labMirrorCases = []struct {
 	{"experimental_orphan_handling", "experimental_orphan_handling",
 		func(c *Config) *bool { return &c.Agent.ExperimentalOrphanHandling },
 		func(c *Config) *bool { return &c.Desktop.ExperimentalOrphanHandling }},
-	{"experimental_model_capability_filter", "experimental_model_capability_filter",
-		func(c *Config) *bool { return &c.Agent.ExperimentalModelCapabilityFilter },
-		func(c *Config) *bool { return &c.Desktop.ExperimentalModelCapabilityFilter }},
+	// tl2041：experimental_model_capability_filter 出 fold 表（双侧键自 struct
+	// 退役——task 551 gate 已移除，读入不渲染；deprecated 清单承接存量键）。
 	// tl1741：experimental_runtime_reuse 出 fold 表（双侧键退役）。
 	{"collab_guidance_merge", "collab_guidance_merge",
 		func(c *Config) *bool { return &c.Agent.CollabGuidanceMerge },
@@ -154,41 +154,24 @@ experimental_auto_load_older = true
 
 // 验收②: the render face carries each mirror key at most once — the
 // [desktop] mirror rows are gone, the [agent] row (unconditional, fixed key
-// set) remains. experimental_trace_as_state disappears entirely: the [agent]
-// key spells trace_as_state.
+// set) remains. tl2041 C 段：experimental_trace_as_state 旧拼写已不在任何
+// 渲染面（[agent] 键拼 trace_as_state，见下方 wanted 断言）。
 func TestLabMirrorKeysRenderExactlyOnce(t *testing.T) {
 	out := RenderTOMLForScope(&Config{}, RenderScopeUser)
 	for _, tc := range labMirrorCases {
 		// Count the "key =" assignment form, not the bare key: surviving
 		// numeric-mirror comment texts may still mention a key name.
 		assignment := tc.desktopKey + " ="
-		if tc.desktopKey == tc.agentKey {
-			// Task 551: the B9 gate is removed — the legacy key is accepted on
-			// read and deliberately NEVER rendered, so its expected count is 0.
-			if tc.desktopKey == "experimental_model_capability_filter" {
-				if got := strings.Count(out, assignment); got != 0 {
-					t.Fatalf("the retired B9 key %s must not render (task 551), got %d:\n%s", tc.desktopKey, got, out)
-				}
-				continue
-			}
-			if got := strings.Count(out, assignment); got != 1 {
-				t.Fatalf("%s must be assigned exactly once in the render (the [agent] row), got %d:\n%s", tc.desktopKey, got, out)
-			}
-			continue
-		}
-		// Spelling mismatch (trace_as_state): the retired [desktop] spelling
-		// must vanish; the [agent] spelling remains exactly once.
-		if strings.Contains(out, tc.desktopKey) {
-			t.Fatalf("the retired [desktop] spelling %s must not render:\n%s", tc.desktopKey, out)
-		}
-		if got := strings.Count(out, tc.agentKey+" ="); got != 1 {
-			t.Fatalf("%s must be assigned exactly once in the render, got %d:\n%s", tc.agentKey, got, out)
+		if got := strings.Count(out, assignment); got != 1 {
+			t.Fatalf("%s must be assigned exactly once in the render (the [agent] row), got %d:\n%s", tc.desktopKey, got, out)
 		}
 	}
 	for _, want := range []string{
 		"trace_as_state = false",
-		// (experimental_dream absent: tl1453 retired the feature; the tombstone
-		// field never renders — retired_experimental_dream_test pins that.)
+		// (experimental_trace_as_state absent: tl2041 retired the [desktop]
+		// spelling — the [agent] row above is the only face.)
+		// (experimental_dream absent: tl1453 retired the feature; tl2041 retired
+		// both tombstone fields.)
 		// (experimental_session_collab absent: tl1741 retired the key from the render face.)
 		"experimental_auto_load_older = false",
 		"experimental_perf_monitor = false",
@@ -197,7 +180,8 @@ func TestLabMirrorKeysRenderExactlyOnce(t *testing.T) {
 		"experimental_loop_streak_note = false",
 		"experimental_event_wait_recheck = false",
 		"experimental_orphan_handling = false",
-		// (experimental_model_capability_filter absent: task 551 never renders it.)
+		// (experimental_model_capability_filter absent: tl2041 retired both
+		// struct fields; task 551 had already stopped rendering it.)
 		// (experimental_runtime_reuse absent: tl1741 retired the key from the render face.)
 		"collab_guidance_merge = false",
 	} {
@@ -207,8 +191,68 @@ func TestLabMirrorKeysRenderExactlyOnce(t *testing.T) {
 	}
 }
 
+// tl2041 C 段（写实序列收尾）：[desktop] 旧拼写 experimental_trace_as_state
+// 的存量行——字段已删，decode 后必须出现在 Undecoded（重加镜像字段即红），
+// [agent] trace_as_state 照常渲染；LoadForEdit+SaveTo 掉行（deprecated WARN
+// 承接可见性）。task-473 折算已把历史 true 写实进 [agent] 键数周，此测试钉
+// 「旧拼写不再承载任何值」。
+func TestRetiredDesktopTraceAsStateMirrorSpelling(t *testing.T) {
+	oldCfg := `
+[agent]
+trace_as_state = true
+
+[desktop]
+experimental_trace_as_state = true
+`
+	var got Config
+	md, err := toml.Decode(oldCfg, &got)
+	if err != nil {
+		t.Fatalf("old config with the retired mirror spelling does not parse: %v", err)
+	}
+	if !got.Agent.TraceAsState {
+		t.Fatal("the [agent] key must keep carrying the value")
+	}
+	undecoded := map[string]bool{}
+	for _, k := range md.Undecoded() {
+		undecoded[k.String()] = true
+	}
+	if !undecoded["desktop.experimental_trace_as_state"] {
+		t.Fatalf("the retired [desktop] spelling must be undecoded (tl2041: no mirror field left), got %v", undecoded)
+	}
+	rendered := RenderTOMLForScope(&got, RenderScopeUser)
+	if strings.Contains(rendered, "experimental_trace_as_state") {
+		t.Fatalf("the retired [desktop] spelling rendered back on save:\n%s", rendered)
+	}
+	if !strings.Contains(rendered, "trace_as_state = true") {
+		t.Fatalf("the [agent] trace_as_state row must survive the re-render:\n%s", rendered)
+	}
+
+	home := isolateUserConfigHome(t)
+	path := UserConfigPath()
+	requireTestPathWithin(t, home, path)
+	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(path, []byte("[desktop]\nexperimental_trace_as_state = true\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	cfg := LoadForEdit(path)
+	if err := cfg.SaveTo(path); err != nil {
+		t.Fatal(err)
+	}
+	raw, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if strings.Contains(string(raw), "experimental_trace_as_state") {
+		t.Fatalf("save must drop the retired [desktop] spelling:\n%s", raw)
+	}
+}
+
 // The settings setters are the only write path: they write the [agent] key
 // and clear the retired [desktop] mirror, so a save drops the legacy key.
+// tl2041 C 段：SetExperimentalTraceAsState 的镜像清零动作随字段退役消失——
+// setter 现单写 [agent] 键（下方独立断言钉住）。
 func TestLabMirrorSettersSingleWrite(t *testing.T) {
 	c := &Config{}
 	setters := []struct {
@@ -217,9 +261,6 @@ func TestLabMirrorSettersSingleWrite(t *testing.T) {
 		agent   func() bool
 		desktop func() bool
 	}{
-		{"SetExperimentalTraceAsState", c.SetExperimentalTraceAsState,
-			func() bool { return c.Agent.TraceAsState },
-			func() bool { return c.Desktop.ExperimentalTraceAsState }},
 		// tl1741：SetExperimentalSessionCollab 条目随撤开关退役。
 		{"SetExperimentalAutoLoadOlder", c.SetExperimentalAutoLoadOlder,
 			func() bool { return c.Agent.ExperimentalAutoLoadOlder },
@@ -236,9 +277,9 @@ func TestLabMirrorSettersSingleWrite(t *testing.T) {
 		{"SetExperimentalOrphanHandling", c.SetExperimentalOrphanHandling,
 			func() bool { return c.Agent.ExperimentalOrphanHandling },
 			func() bool { return c.Desktop.ExperimentalOrphanHandling }},
-		// Task 551 retired the B9 writable path (gate removed, desktop mirror
-		// read-only); the migrate fold still covers legacy [desktop] values at
-		// load, but the key no longer participates in the setter table below.
+		// tl2041：experimental_model_capability_filter 双侧键自 struct 退役
+		// （task 551 已移除 gate 与写路径）——setter 表无此项，deprecated
+		// 清单承接存量手写键。
 		// tl1741：SetExperimentalRuntimeReuse 条目随撤开关退役。
 		{"SetCollabGuidanceMerge", c.SetCollabGuidanceMerge,
 			func() bool { return c.Agent.CollabGuidanceMerge },
@@ -262,5 +303,23 @@ func TestLabMirrorSettersSingleWrite(t *testing.T) {
 				t.Fatalf("%s(false) must clear both fields", s.name)
 			}
 		})
+	}
+}
+
+// tl2041 C 段：SetExperimentalTraceAsState 单写 [agent] trace_as_state——
+// 镜像字段已删，无第二写面可清（labMirrorCases 出表后的独立钉）。
+func TestSetExperimentalTraceAsStateSingleWritesAgentKey(t *testing.T) {
+	c := &Config{}
+	if err := c.SetExperimentalTraceAsState(true); err != nil {
+		t.Fatal(err)
+	}
+	if !c.Agent.TraceAsState {
+		t.Fatal("SetExperimentalTraceAsState(true) must write the [agent] key")
+	}
+	if err := c.SetExperimentalTraceAsState(false); err != nil {
+		t.Fatal(err)
+	}
+	if c.Agent.TraceAsState {
+		t.Fatal("SetExperimentalTraceAsState(false) must clear the [agent] key")
 	}
 }

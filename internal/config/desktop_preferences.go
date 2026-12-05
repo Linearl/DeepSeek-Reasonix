@@ -99,11 +99,10 @@ type DesktopConfig struct {
 	// ships off: with it off the tab context menu looks exactly as it did before the
 	// split existed (zero regression), and the split stays an opt-in experiment.
 	ExperimentalSplitView bool `toml:"experimental_split_view"`
-	// ExperimentalCollabGroupView gates the sidebar group-chat entry (task 409
-	// view, task 677 switch). It ships off per 铁律 2: with it off the sidebar
-	// utility row renders exactly the pre-409 four-icon layout, and the panel
-	// becomes unreachable — the 409 deliverable itself is untouched.
-	ExperimentalCollabGroupView bool `toml:"experimental_collab_group_view"`
+	// tl2041：ExperimentalCollabGroupView（task-677 群聊入口 legacy 键，
+	// collabHub 改名退役 task856，decode-only 迁移源）自 struct 退役——无
+	// setter 调用方、无渲染面、无消费面；宪法 IV 三表对账的 2 个未登记欠账
+	// 键之二，删除即清账。存量手写键由 config_key_warn deprecated 清单承接。
 	// tl1741：collabHub 实验室开关随「稳定档不再提供开关」退役（用户 20261121
 	// 三拍）——协作中心入口常显，decode 侧 legacy 键继承（task-856③）随之退役。
 	// 存量手写 experimental_collab_hub 键由 deprecated 清单承接。
@@ -331,13 +330,14 @@ type DesktopConfig struct {
 	// tl1487 七组③：ExperimentalPathRules（task-134 结构化路径作用域判定）
 	// 随实验室整卡移除退役——过时技术（从未接线，生产走 confine+allow_write+
 	// 写入审批），用户 20261107 裁决；存量键走 config_key_warn deprecated 清单。
-	// ExperimentalTraceAsState mirrored Agent.TraceAsState (task 60).
-	ExperimentalTraceAsState bool `toml:"experimental_trace_as_state"`
-	// Deprecated: ExperimentalDream mirrored Agent.ExperimentalDream (task
-	// 115); the tools were retired by tl1453 (constitution Q1). Tombstone
-	// field, kept only so old configs still decode; never folded, never
-	// rendered — a leftover line vanishes on the next save.
-	ExperimentalDream bool `toml:"experimental_dream"`
+	// tl2041 C 段（迁移写实收尾）：ExperimentalTraceAsState（task-60 [desktop]
+	// 旧拼写镜像）自 struct 删除——task-473 起的 load 折算（旧拼写 true→[agent]
+	// trace_as_state，编辑路径持久化）已运行数周=写实通道验证完毕，本删除为
+	// 写实序列收尾；存量 [desktop] 旧拼写行由 deprecated 清单承接（WARN 可见，
+	// 保存掉行）。设置视图镜像字段 experimentalTraceAsState（json）不受影响
+	// ——源头是 [agent] TraceAsState（settings_app.go）。
+	// tl2041 B 段（墓碑删除）：ExperimentalDream 的 [desktop] 镜像墓碑随
+	// [agent] 主墓碑一并删除（tl1453 退役；deprecated 清单承接存量键）。
 	// tl1741：ExperimentalSessionCollab 的 [desktop] 镜像随撤开关退役——
 	// [agent] 主键一并退役（跨会话协作常开），load.go 的 fold 迁移逻辑随之
 	// 删除。存量 [desktop]/[agent] 两段手写键均由 deprecated 清单承接。
@@ -384,10 +384,9 @@ type DesktopConfig struct {
 	ExperimentalOrphanLeaseReclaim  bool `toml:"experimental_orphan_lease_reclaim"`
 	ExperimentalRecoveryOrphanSweep bool `toml:"experimental_recovery_orphan_sweep"`
 
-	// ExperimentalModelCapabilityFilter is the legacy task-244 B9 mirror key,
-	// kept READ-ONLY so old configs still load (task 551; the [agent] gate is
-	// removed). Never rendered or written back.
-	ExperimentalModelCapabilityFilter bool `toml:"experimental_model_capability_filter"`
+	// tl2041：ExperimentalModelCapabilityFilter 的 [desktop] 镜像随 [agent]
+	// legacy 键一并退役（task-244 B9，task 551 gate 已移除）；存量手写键由
+	// deprecated 清单承接。
 	// tl1741：ExperimentalRuntimeReuse 的 [desktop] 镜像随撤开关退役——
 	// [agent] 主键一并退役，load fold 迁移删除，deprecated 清单承接存量键。
 	// CollabInboxMerge is the settings-view mirror for Agent.CollabInboxMerge
