@@ -1,8 +1,10 @@
 package main
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
+	"log/slog"
 	"os"
 	"path/filepath"
 	"strings"
@@ -655,5 +657,65 @@ func TestForegroundTurnExecuteQueuesForTurnBoundary(t *testing.T) {
 	_, _, slotEmpty = boundaryQueueSnapshot(app)
 	if !slotEmpty {
 		t.Fatal("boundary execution must drain the queue slot")
+	}
+}
+
+// tl2051 (CodeQL #352 go/clear-text-logging): both boundary-restart log lines
+// in autonomous_update.go must NOT carry the caller session verbatim —
+// CallerSession is the transcript JSONL path, so the raw value leaks local
+// filesystem structure into logs. Each line logs the sha256 8-hex prefix
+// instead: the queued line and the committed line stay correlatable for the
+// same session while the plaintext path never reaches the log. 破坏即红:
+// reverting either site to the raw session value re-flags this test.
+func TestBoundaryRestartLogsRedactCallerSession(t *testing.T) {
+	isolateDesktopUserDirs(t)
+	active := "v1.38.3-20260923-1010"
+	root := fakeInstallRoot(t, []string{active}, active)
+	stubBoundaryRestartSeams(t, root)
+
+	var buf bytes.Buffer
+	prevLogger := slog.Default()
+	slog.SetDefault(slog.New(slog.NewTextHandler(&buf, nil)))
+	t.Cleanup(func() { slog.SetDefault(prevLogger) })
+
+	session := filepath.Join(t.TempDir(), "caller.session.jsonl")
+	prefix := sessionLogPrefix(session)
+	if prefix == session || len(prefix) != 8 {
+		t.Fatalf("session prefix must be an 8-hex non-identity value, got %q", prefix)
+	}
+
+	app := &App{}
+	controller := newAutonomousUpdateController(app)
+	turnCtx, cancel := context.WithCancel(t.Context())
+	defer cancel() // the waiter fires on an already-drained slot: no-op
+
+	if _, err := controller.RestartOnly(turnCtx, session); err != nil {
+		t.Fatal(err)
+	}
+	// Drain the slot synchronously so the committed line is deterministic
+	// (the real waiter fires later on ctx cancel).
+	app.runQueuedBoundaryRestart()
+
+	// Only the two autonomous_update.go faces are under test: resume staging
+	// (autonomous_update_resume.go) may still log outside this file's scope.
+	var faces int
+	for _, line := range strings.Split(buf.String(), "\n") {
+		if !strings.Contains(line, midTurnRestartQueuedMarker) &&
+			!strings.Contains(line, "queued boundary restart committed") {
+			continue
+		}
+		faces++
+		if strings.Contains(line, session) || strings.Contains(line, "caller.session.jsonl") {
+			t.Fatalf("log line must not carry the caller session verbatim: %q", line)
+		}
+		if !strings.Contains(line, "action=restart") {
+			t.Fatalf("log line must keep the non-session attrs for debugging: %q", line)
+		}
+		if !strings.Contains(line, prefix) {
+			t.Fatalf("log line must carry the stable sha256 prefix for correlation: %q (want %q)", line, prefix)
+		}
+	}
+	if faces < 2 {
+		t.Fatalf("expected the queued line and the committed line, got %d from: %q", faces, buf.String())
 	}
 }

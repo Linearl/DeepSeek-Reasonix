@@ -2,6 +2,8 @@ package main
 
 import (
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
 	"fmt"
 	"log/slog"
 	"os"
@@ -17,6 +19,20 @@ import (
 // midTurnRestartQueuedMarker is the greppable token the queued note carries —
 // the 返修 replacement for the retired mid_turn_host_restart_refused cause.
 const midTurnRestartQueuedMarker = "mid_turn_host_restart_queued"
+
+// sessionLogPrefix is the tl2051 (CodeQL #352 go/clear-text-logging) log face
+// of a caller session: CallerSession is the transcript JSONL path, so the raw
+// value leaks local filesystem structure into logs. Log sites carry only the
+// sha256 8-hex prefix instead — one-way (the hash also breaks the CodeQL
+// sensitive-data flow), while staying stable enough to correlate the
+// queued/committed log lines of the same session during debugging.
+func sessionLogPrefix(session string) string {
+	if session == "" {
+		return ""
+	}
+	sum := sha256.Sum256([]byte(session))
+	return hex.EncodeToString(sum[:4])
+}
 
 // queueMidTurnHostRestartNote is the tool-facing result for a queued restart.
 // It must read as a SUCCESS (not a refusal): the model should finish the turn
@@ -74,7 +90,7 @@ func (c autonomousUpdateController) queueBoundaryRestart(turnCtx context.Context
 		<-turnCtx.Done()
 		a.runQueuedBoundaryRestart()
 	}()
-	slog.Info("restart: mid-turn host restart queued for the turn boundary ("+midTurnRestartQueuedMarker+")", "action", action, "session", callerSession)
+	slog.Info("restart: mid-turn host restart queued for the turn boundary ("+midTurnRestartQueuedMarker+")", "action", action, "session", sessionLogPrefix(callerSession))
 	return queueMidTurnHostRestartNote(action), nil
 }
 
@@ -107,7 +123,7 @@ func (a *App) runQueuedBoundaryRestart() {
 		slog.Warn("restart: queued boundary restart failed ("+midTurnRestartQueuedMarker+")", "action", req.Action, "err", err)
 		return
 	}
-	slog.Info("restart: queued boundary restart committed", "action", req.Action, "session", req.CallerSession, "note", msg)
+	slog.Info("restart: queued boundary restart committed", "action", req.Action, "session", sessionLogPrefix(req.CallerSession), "note", msg)
 }
 
 // Task 254: the host side of the restart_update tool. Listing and target
