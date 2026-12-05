@@ -26,7 +26,6 @@ import (
 // steer is never a candidate, and the active (visible) tab can never be one —
 // detached entries are by definition not on screen.
 
-const detachedIdleReleaseTick = 5 * time.Minute
 
 // detachedIdleReleaseMinutes resolves the idle threshold: the config value is
 // authoritative (task-308-O4 settings key); the env override still wins for

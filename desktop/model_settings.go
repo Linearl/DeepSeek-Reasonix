@@ -13,16 +13,6 @@ import (
 
 var errModelSettingsSuperseded = errors.New("model settings changed while building the session")
 
-type tabModelApplicationState struct {
-	startupRetry bool
-	failure      *modelSettingsApplyFailure
-}
-
-type modelSettingsApplyFailure struct {
-	controller control.SessionAPI
-	revision   string
-	message    string
-}
 
 type modelSettingsSnapshot interface {
 	ModelSettingsState() (applied, desired string, err error)

@@ -9,13 +9,6 @@ import (
 	"reasonix/internal/tool"
 )
 
-type ToolView struct {
-	Name            string `json:"name"`
-	Description     string `json:"description"`
-	ReadOnlyHint    bool   `json:"readOnlyHint,omitempty"`
-	DestructiveHint bool   `json:"destructiveHint,omitempty"`
-	SchemaError     string `json:"schemaError,omitempty"`
-}
 
 // subagentOverrideFor resolves a per-name subagent override with the same
 // underscore/hyphen alias fallback the runtime dispatch uses

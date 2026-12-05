@@ -28,13 +28,6 @@ var (
 	errPinnedFileTooLarge = errors.New("pinned file exceeds the size limit")
 )
 
-// PinnedFileInfo holds metadata about one pinned context file.
-type PinnedFileInfo struct {
-	Path          string `json:"path"`
-	SizeBytes     int64  `json:"sizeBytes"`
-	TokenEstimate int    `json:"tokenEstimate"`
-	Error         string `json:"error,omitempty"`
-}
 
 type pinnedContextBuild struct {
 	Snapshot agent.PinnedContextSnapshot
@@ -193,121 +186,6 @@ func pinnedInfoForPath(infos []PinnedFileInfo, path string) (PinnedFileInfo, boo
 	return PinnedFileInfo{}, false
 }
 
-func (t *WorkspaceTab) setPinnedFiles(files []string) {
-	t.setPinnedFilesState(files, nil)
-}
-
-func (t *WorkspaceTab) setPinnedFilesState(files, pendingLegacy []string) {
-	if t == nil {
-		return
-	}
-	t.pinnedFilesMu.Lock()
-	t.PinnedFiles = append([]string(nil), files...)
-	t.pendingLegacyPinnedFiles = append([]string(nil), pendingLegacy...)
-	t.pinnedFilesMu.Unlock()
-}
-
-func (t *WorkspaceTab) pinnedFilesState() ([]string, []string) {
-	if t == nil {
-		return []string{}, []string{}
-	}
-	t.pinnedFilesMu.RLock()
-	defer t.pinnedFilesMu.RUnlock()
-	return append([]string{}, t.PinnedFiles...), append([]string{}, t.pendingLegacyPinnedFiles...)
-}
-
-func (t *WorkspaceTab) retainLegacyPinnedFiles(files []string) {
-	normalized, err := normalizePinnedContextFiles(files)
-	if err != nil {
-		normalized = []string{}
-	}
-	t.setPinnedFilesState(normalized, files)
-}
-
-func (t *WorkspaceTab) pendingLegacyPinnedFilesForPersistence() []string {
-	_, pending := t.pinnedFilesState()
-	return pending
-}
-
-func (t *WorkspaceTab) clearPendingLegacyPinnedFiles() {
-	if t == nil {
-		return
-	}
-	t.pinnedFilesMu.Lock()
-	t.pendingLegacyPinnedFiles = nil
-	t.pinnedFilesMu.Unlock()
-}
-
-// PinFile updates the tab-local cache. Durable desktop mutations go through
-// PinFileForTab so the session sidecar and controller change atomically.
-func (t *WorkspaceTab) PinFile(relPath string) (PinnedFileInfo, error) {
-	if t == nil {
-		return PinnedFileInfo{}, errors.New("tab is nil")
-	}
-	clean, err := normalizePinnedRelPath(relPath)
-	if err != nil {
-		return PinnedFileInfo{}, err
-	}
-	files := t.GetPinnedFiles()
-	if slices.Contains(files, clean) {
-		build := buildPinnedContext(t.WorkspaceRoot, files)
-		info, _ := pinnedInfoForPath(build.Infos, clean)
-		return info, nil
-	}
-	if len(files) >= maxPinnedFileCount {
-		return PinnedFileInfo{}, fmt.Errorf("at most %d files can be pinned", maxPinnedFileCount)
-	}
-	candidate := append(files, clean)
-	candidate, err = normalizePinnedContextFiles(candidate)
-	if err != nil {
-		return PinnedFileInfo{}, err
-	}
-	build := buildPinnedContext(t.WorkspaceRoot, candidate)
-	info, ok := pinnedInfoForPath(build.Infos, clean)
-	if !ok {
-		return PinnedFileInfo{}, errors.New("pinned file could not be inspected")
-	}
-	if info.Error != "" {
-		return PinnedFileInfo{}, errors.New(info.Error)
-	}
-	t.setPinnedFiles(candidate)
-	return info, nil
-}
-
-func (t *WorkspaceTab) UnpinFile(relPath string) error {
-	if t == nil {
-		return errors.New("tab is nil")
-	}
-	clean, err := normalizePinnedRelPath(relPath)
-	if err != nil {
-		return err
-	}
-	files := t.GetPinnedFiles()
-	next := make([]string, 0, len(files))
-	for _, path := range files {
-		if path != clean {
-			next = append(next, path)
-		}
-	}
-	t.setPinnedFiles(next)
-	return nil
-}
-
-func (t *WorkspaceTab) GetPinnedFiles() []string {
-	if t == nil {
-		return []string{}
-	}
-	t.pinnedFilesMu.RLock()
-	defer t.pinnedFilesMu.RUnlock()
-	return append([]string{}, t.PinnedFiles...)
-}
-
-func (t *WorkspaceTab) GetPinnedFilesInfo() []PinnedFileInfo {
-	if t == nil {
-		return []PinnedFileInfo{}
-	}
-	return buildPinnedContext(t.WorkspaceRoot, t.GetPinnedFiles()).Infos
-}
 
 func estimateTokensFromBytes(bytes int64) int {
 	if bytes <= 0 {

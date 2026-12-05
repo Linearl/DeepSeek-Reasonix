@@ -44,39 +44,6 @@ import (
 // current model/effort fields, so an effort or model change is visible on the
 // very next read regardless of the memo.
 
-// tabReconcileMemoKey is the fingerprint of every input the session-binding
-// reconcile can read on behalf of one tab. Field-for-field: the tab state
-// reconcileTabWithPinnedSessionMeta mutates (and therefore proves current
-// by matching), the build generation session rebinds bump, and the registry
-// files knownSessionDirs/legacyMigrationTargetForDir read. Task 691 adds the
-// session file and its branch-meta sidecar — the reconcile resolves the tab's
-// session path against disk, so a moved, deleted, or externally rewritten
-// session must re-heal. Task 1161: the session file's own stamp is
-// existence-only (sessionTranscriptStampOf) — a live session appends to its
-// transcript between reads, and that append moves no input the reconcile
-// reads, so an mtime/size stamp here kept the memo permanently busted on
-// active tabs (the 8-12s reconcile_walk behind the 2026-10-25 effort-read
-// timeouts). The sidecar keeps its full fingerprint: its content IS binding
-// truth.
-type tabReconcileMemoKey struct {
-	sessionPath   string
-	scope         string
-	workspaceRoot string
-	topicID       string
-	buildGen      uint64
-	projectsStamp appstate.ConfigFileStamp
-	orgStamp      appstate.ConfigFileStamp
-	sessionStamp  appstate.ConfigFileStamp
-	metaStamp     appstate.ConfigFileStamp
-}
-
-// tabReconcileMemo is the stored outcome of one full reconcile plus the
-// input fingerprint it was true under.
-type tabReconcileMemo struct {
-	key  tabReconcileMemoKey
-	path string
-	ok   bool
-}
 
 // tabReconcileMemoKeyOf snapshots the key inputs for tab. Callers must not
 // hold App.mu.

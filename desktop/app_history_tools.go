@@ -72,12 +72,6 @@ func historyToolResultContent(content string, canArchive bool) (display string, 
 	return "", true, ""
 }
 
-func clipHistoryToolPreview(s string) string {
-	if len(s) <= historyToolPreviewLimit {
-		return s
-	}
-	return strings.TrimSpace(clipStringBytes(s, historyToolPreviewLimit)) + "\n..."
-}
 
 func historyToolSubject(name, args string) string {
 	a := parseHistoryToolArgs(args)
@@ -121,56 +115,6 @@ func historyToolSubject(name, args string) string {
 	return clipSingleLine(subject, 240)
 }
 
-func historyToolSummary(name, args, output string) string {
-	if historyToolResultFailed(output) {
-		return ""
-	}
-	a := parseHistoryToolArgs(args)
-	switch name {
-	case "write_file":
-		if content := historyArgString(a, "content"); content != "" {
-			return fmt.Sprintf("%d lines", historyLineCount(content))
-		}
-	case "edit_file":
-		oldText := historyArgString(a, "old_string")
-		newText := historyArgString(a, "new_string")
-		if oldText != "" || newText != "" {
-			return fmt.Sprintf("%d -> %d lines", historyLineCount(oldText), historyLineCount(newText))
-		}
-	case "multi_edit":
-		if edits, ok := a["edits"].([]any); ok && len(edits) > 0 {
-			return fmt.Sprintf("%d edits", len(edits))
-		}
-	}
-	if output == "" {
-		return ""
-	}
-	switch name {
-	case "read_file":
-		if strings.HasPrefix(output, "(empty file)") {
-			return "empty file"
-		}
-		if arrows := strings.Count(output, "→"); arrows > 0 {
-			return fmt.Sprintf("%d lines", arrows)
-		}
-		return fmt.Sprintf("%d lines", historyLineCount(output))
-	case "grep":
-		return fmt.Sprintf("%d matches", historyNonEmptyLineCount(output))
-	case "glob":
-		return fmt.Sprintf("%d files", historyNonEmptyLineCount(output))
-	case "ls":
-		return fmt.Sprintf("%d entries", historyNonEmptyLineCount(output))
-	case "web_fetch":
-		return clipSingleLine(strings.SplitN(output, "\n", 2)[0], 80)
-	case "bash":
-		if strings.TrimSpace(output) == "" {
-			return "no output"
-		}
-		return fmt.Sprintf("%d lines", historyLineCount(output))
-	default:
-		return ""
-	}
-}
 
 func parseHistoryToolArgs(args string) map[string]any {
 	if args == "" {
@@ -244,75 +188,6 @@ func historyTodoArgsWithCompleteSteps(msgs []provider.Message) map[string]string
 	return state.out
 }
 
-// historyTodoArgsState retains only the derived todo state needed to render a
-// todo_write call. It lets windowed history compute the same result as the
-// legacy full conversion while streaming messages in bounded chunks.
-type historyTodoArgsState struct {
-	successful   map[string]bool
-	out          map[string]string
-	todos        []evidence.TodoItem
-	latestTodoID string
-}
-
-func newHistoryTodoArgsState(successful map[string]bool) *historyTodoArgsState {
-	return &historyTodoArgsState{successful: successful, out: map[string]string{}}
-}
-
-func (state *historyTodoArgsState) consume(m provider.Message) {
-	for _, tc := range m.ToolCalls {
-		if tc.ID == "" || !state.successful[tc.ID] {
-			continue
-		}
-		switch tc.Name {
-		case "todo_write":
-			rec := evidence.ReceiptFromToolCall(tc.Name, json.RawMessage(tc.Arguments), true, true)
-			// Task 976: replay ops against the reconstructed base so history
-			// renders ops-based writes instead of silently skipping them.
-			rec = evidence.ExpandTodoOpsReceipt(rec, state.todos)
-			if len(rec.Todos) == 0 {
-				continue
-			}
-			state.todos = evidence.NormalizeSerialTodos(rec.Todos)
-			state.latestTodoID = tc.ID
-			if args, ok := todoArgsJSON(state.todos); ok {
-				state.out[state.latestTodoID] = args
-			}
-		case "complete_step":
-			if state.latestTodoID == "" || len(state.todos) == 0 {
-				continue
-			}
-			rec := evidence.ReceiptFromToolCall(tc.Name, json.RawMessage(tc.Arguments), true, true)
-			match, ok := evidence.MatchStep(rec.Step, state.todos)
-			if !ok || !evidence.AdvanceSerialTodo(state.todos, match.Index-1) {
-				continue
-			}
-			if args, ok := todoArgsJSON(state.todos); ok {
-				state.out[state.latestTodoID] = args
-			}
-		}
-	}
-}
-
-func successfulHistoryToolCallIDs(msgs []provider.Message) map[string]bool {
-	successful := map[string]bool{}
-	for _, msg := range msgs {
-		if msg.Role != provider.RoleTool || msg.ToolCallID == "" {
-			continue
-		}
-		if !historyToolResultFailed(msg.Content) {
-			successful[msg.ToolCallID] = true
-		}
-	}
-	return successful
-}
-
-func historyToolResultFailed(content string) bool {
-	content = strings.TrimSpace(content)
-	return strings.HasPrefix(content, "error:") ||
-		strings.HasPrefix(content, "blocked:") ||
-		strings.HasPrefix(content, "Error:") ||
-		strings.HasPrefix(content, "[error")
-}
 
 func todoArgsJSON(todos []evidence.TodoItem) (string, bool) {
 	b, err := json.Marshal(map[string]any{"todos": todos})

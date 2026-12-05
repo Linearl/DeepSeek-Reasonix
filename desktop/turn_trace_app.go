@@ -33,53 +33,10 @@ import (
 	"reasonix/internal/turntrace"
 )
 
-// turnTraceRecord 是一个回合的观测计数行（无正文、无路径，仅计数与毫秒
-// 边界——与 metrics 既有隐私口径一致）。
-type turnTraceRecord struct {
-	TurnID string `json:"turnId"`
-
-	// Go 侧两 stage（turntrace.Summary 摘要）。
-	WireDeltas    int64   `json:"wireDeltas,omitempty"`
-	BridgeDeltas  int64   `json:"bridgeDeltas,omitempty"`
-	WireBeginMs   int64   `json:"wireBeginMs,omitempty"`
-	WireLastMs    int64   `json:"wireLastMs,omitempty"`
-	GapBuckets    []int64 `json:"gapBuckets,omitempty"` // lt50/lt200/lt1000/ge1000
-	BridgeBeginMs int64   `json:"bridgeBeginMs,omitempty"`
-	BridgeLastMs  int64   `json:"bridgeLastMs,omitempty"`
-
-	// 前端三 stage（feature=turn-metrics 回传）。
-	SubDeltas    int64 `json:"subDeltas,omitempty"`    // subscription-deliver
-	CommitDeltas int64 `json:"commitDeltas,omitempty"` // reducer-commit
-	FlushCount   int64 `json:"flushCount,omitempty"`   // render-flush
-	FenceDrops   int64 `json:"fenceDrops,omitempty"`   // stream-fence 丢弃
-	ReplaySkips  int64 `json:"replaySkips,omitempty"`  // replay 已渲染跳过
-}
-
-// turnTraceSnapshotBlock 是 telemetry.json 的 turnTrace 块：bounded 回合计数
-// + 进程级 IO 慢态累计（tl1977 iostate 的当前值快照）。
-type turnTraceSnapshotBlock struct {
-	Turns   []turnTraceRecord `json:"turns,omitempty"`
-	Iostate iostate.Snapshot  `json:"iostate"`
-}
-
-// turnTraceSession 是一个会话的累计面：按 turnId 归并、按到达序成环
-// （bounded window），快照幂等（不 drain——额外一次快照不丢记录）。
-type turnTraceSession struct {
-	order   []string // turnId 到达序，旧者先出窗
-	byTurn  map[string]*turnTraceRecord
-	iostate iostate.Snapshot
-}
-
-// turnTraceHub 是进程级 hub：sessionPath → 累计面。
-type turnTraceHub struct {
-	mu       sync.Mutex
-	sessions map[string]*turnTraceSession
-}
 
 // maxTraceTurnsPerSession 是单会话保留的回合数窗口。
 const maxTraceTurnsPerSession = 32
 
-var appTurnTraceHub = &turnTraceHub{sessions: map[string]*turnTraceSession{}}
 
 func (h *turnTraceHub) sessionLocked(sessionPath string) *turnTraceSession {
 	s := h.sessions[sessionPath]
@@ -144,28 +101,6 @@ func (h *turnTraceHub) noteFrontendMetrics(sessionPath string, rec turnTraceReco
 }
 
 // snapshotForSession 返回 bounded 副本 + 当前 iostate 累计。幂等：不消耗。
-func (h *turnTraceHub) snapshotForSession(sessionPath string) *turnTraceSnapshotBlock {
-	if sessionPath == "" {
-		return nil
-	}
-	h.mu.Lock()
-	defer h.mu.Unlock()
-	s := h.sessions[sessionPath]
-	if s == nil {
-		return nil
-	}
-	block := &turnTraceSnapshotBlock{Iostate: iostate.CurrentSnapshot()}
-	if len(s.order) == 0 {
-		return block
-	}
-	block.Turns = make([]turnTraceRecord, 0, len(s.order))
-	for _, id := range s.order {
-		if rec := s.byTurn[id]; rec != nil {
-			block.Turns = append(block.Turns, *rec)
-		}
-	}
-	return block
-}
 
 // observeBridgeEnqueueSpan 是 bridge-enqueue span 的打点入口：仅认 turn 通道
 // 载荷（wireEventTab），其余 runtime 事件名（InboxChanged 等）零开销路过。

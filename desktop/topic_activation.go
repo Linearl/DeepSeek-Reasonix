@@ -350,22 +350,6 @@ type TabMetaRefreshEvent struct {
 	Meta  Meta   `json:"meta"`
 }
 
-// tabMetaExtras is the per-tab cached snapshot of the MetaForTab fields that
-// are too expensive to compute on the request path. It is keyed conservatively
-// by the workspace root the values were computed for: a root mismatch serves
-// empty values rather than another root's branch/capability. model keys the
-// image-input computation so a model switch invalidates it without
-// invalidating the (root-scoped) git branch or fallback setting.
-type tabMetaExtras struct {
-	workspaceRoot         string
-	model                 string
-	gitBranch             string
-	imageInputEnabled     bool
-	audioInputEnabled     bool // task 1008: gates the composer audio attachment entry
-	videoInputEnabled     bool // tl1767: gates the composer video attachment entry
-	visionFallbackEnabled bool
-	fetchedAt             time.Time
-}
 
 // tabMetaExtrasFor returns the cached extras valid for (root, model) and
 // whether a background refresh should be scheduled. A stale-but-root-matching

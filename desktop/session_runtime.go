@@ -13,46 +13,6 @@ import (
 	"reasonix/internal/agent"
 )
 
-type SessionRuntimePhase string
-
-const (
-	sessionRuntimeStarting     SessionRuntimePhase = "starting"
-	sessionRuntimeReady        SessionRuntimePhase = "ready"
-	sessionRuntimeLeaseBlocked SessionRuntimePhase = "lease_blocked"
-	sessionRuntimeFailed       SessionRuntimePhase = "failed"
-	sessionRuntimeClosing      SessionRuntimePhase = "closing"
-)
-
-type SessionRuntimeIssue struct {
-	Code       string `json:"code"`
-	Message    string `json:"message"`
-	Retryable  bool   `json:"retryable"`
-	HolderPID  int    `json:"holderPid,omitempty"`
-	HolderHost string `json:"holderHost,omitempty"`
-	AcquiredAt string `json:"acquiredAt,omitempty"`
-}
-
-type SessionRuntimeView struct {
-	Phase SessionRuntimePhase  `json:"phase"`
-	Epoch string               `json:"epoch"`
-	Issue *SessionRuntimeIssue `json:"issue,omitempty"`
-}
-
-// desktopSessionRuntime is the process-local ownership record for one writable
-// session. WorkspaceTab still carries compatibility projections of controller
-// and lease fields while the desktop code migrates, but this registry is the
-// authority that prevents a second local build from competing for the same
-// session path.
-//
-// All fields are guarded by App.mu.
-type desktopSessionRuntime struct {
-	ID, Key, Epoch         string
-	Phase                  SessionRuntimePhase
-	Issue                  *SessionRuntimeIssue
-	Owner                  *WorkspaceTab
-	suppressStartupRestore bool
-	readyCh                chan struct{}
-}
 
 func newSessionRuntimeID(prefix string) string {
 	var b [12]byte

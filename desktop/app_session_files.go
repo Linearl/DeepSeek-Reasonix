@@ -85,15 +85,6 @@ type WorkspaceMeta struct {
 	Current bool   `json:"current"`
 }
 
-func controllerSessionDir(ctrl control.SessionAPI) string {
-	if ctrl != nil {
-		if dir := ctrl.SessionDir(); dir != "" {
-			return dir
-		}
-	}
-	return desktopSessionDir("")
-}
-
 func tabSessionDir(tab *WorkspaceTab) string {
 	if tab != nil {
 		if tab.WorkspaceRoot != "" {

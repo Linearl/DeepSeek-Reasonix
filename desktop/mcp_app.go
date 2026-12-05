@@ -18,57 +18,6 @@ import (
 	"reasonix/internal/plugin"
 )
 
-// ServerView is one MCP server for the drawer. Status is "connected" (with
-// tool/prompt/resource counts), "deferred" (enabled but idle), "failed" (with
-// the connection error), "initializing" (background startup in progress), or
-// "disabled".
-//
-// Product fields for the simplified MCP panel are Enabled/Installed/
-// Availability/RuntimeState/ToolCount/ToolList/Action. Legacy AutoStart, Tier,
-// and StartIntent remain for one major as derived compatibility fields only.
-type ServerView struct {
-	Name                   string         `json:"name"`
-	Transport              string         `json:"transport"`
-	Status                 string         `json:"status"`
-	HostProfile            string         `json:"hostProfile,omitempty"`
-	ElicitationNegotiated  bool           `json:"elicitationNegotiated,omitempty"`
-	AppsNegotiated         bool           `json:"appsNegotiated,omitempty"`
-	StartIntent            string         `json:"startIntent,omitempty"` // deprecated: derived from Enabled
-	RuntimeState           string         `json:"runtimeState,omitempty"`
-	ProtocolVersion        string         `json:"protocolVersion,omitempty"`
-	SessionState           string         `json:"sessionState,omitempty"`
-	ReconnectAttempts      int            `json:"reconnectAttempts,omitempty"`
-	ErrorKind              string         `json:"errorKind,omitempty"`
-	Availability           string         `json:"availability,omitempty"`
-	Enabled                bool           `json:"enabled"`
-	Installed              bool           `json:"installed"`
-	Action                 string         `json:"action,omitempty"`
-	Source                 string         `json:"source,omitempty"`
-	ConfigSource           string         `json:"configSource,omitempty"`
-	BuiltIn                bool           `json:"builtIn,omitempty"`
-	Configured             bool           `json:"configured,omitempty"`
-	AutoStart              bool           `json:"autoStart"` // deprecated: same as Enabled
-	Tier                   string         `json:"tier,omitempty"`
-	Command                string         `json:"command,omitempty"`
-	Args                   []string       `json:"args,omitempty"`
-	URL                    string         `json:"url,omitempty"`
-	EnvKeys                []string       `json:"envKeys,omitempty"`
-	HeaderKeys             []string       `json:"headerKeys,omitempty"`
-	Tools                  int            `json:"tools"`
-	ToolCount              int            `json:"toolCount"`
-	Prompts                int            `json:"prompts"`
-	Resources              int            `json:"resources"`
-	HasTools               bool           `json:"hasTools,omitempty"`
-	Error                  string         `json:"error,omitempty"`
-	ToolList               []ToolView     `json:"toolList"`
-	CallTimeoutSeconds     int            `json:"callTimeoutSeconds,omitempty"`
-	ToolTimeoutSeconds     map[string]int `json:"toolTimeoutSeconds,omitempty"`
-	RequiresLaunchApproval bool           `json:"requiresLaunchApproval,omitempty"`
-	AuthStatus             string         `json:"authStatus,omitempty"`
-	AuthURL                string         `json:"authUrl,omitempty"`
-	AuthConfigured         bool           `json:"authConfigured,omitempty"`
-	ManagedByPlugin        string         `json:"managedByPlugin,omitempty"`
-}
 
 // MCPServers returns only MCP server status for settings pages that do not need
 // skill discovery.

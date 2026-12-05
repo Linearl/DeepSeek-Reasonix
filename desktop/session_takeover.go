@@ -50,15 +50,6 @@ type SessionTakeoverView struct {
 	HolderHost     string `json:"holderHost,omitempty"`
 }
 
-type takeoverGrant struct {
-	SessionPath     string `json:"sessionPath"`
-	MirrorID        string `json:"mirrorId"`
-	HandoffID       string `json:"handoffId,omitempty"`
-	ReturnHandoffID string `json:"returnHandoffId"`
-	SourceWriterID  string `json:"sourceWriterId"`
-	TargetWriterID  string `json:"targetWriterId"`
-	Status          string `json:"status"`
-}
 
 // takeoverHandoffTimeout bounds the drain window for a wait-mode takeover.
 const takeoverHandoffTimeout = 5 * time.Minute
@@ -70,14 +61,6 @@ var takeoverAfterGrantHookForTest func()
 
 var takeoverFindTargetForTest func(context.Context, *App, string) (takeoverServeRecord, *http.Client, SessionTakeoverView, error)
 
-// takeoverServeRecord is one resident serve discovered from this machine's
-// remote state directory, reachable over loopback HTTP.
-type takeoverServeRecord struct {
-	slug  string
-	state bootstrap.ServeState
-	base  string
-	token string
-}
 
 // discoverLocalTakeoverServes enumerates the serve state files under
 // <Reasonix home>/remote. The bootstrap wrote them over SFTP; the takeover
@@ -422,41 +405,6 @@ func (a *App) endFailedTakeover(record takeoverServeRecord, client *http.Client,
 	}
 }
 
-// takeoverMirror forwards one local tab's events to the serve that used to own
-// the session, so the remote tab keeps rendering, and watches the heartbeat
-// responses for a reclaim request. One mirror per session key.
-type takeoverMirror struct {
-	app         *App
-	key         string
-	sessionPath string
-
-	// sendMu serializes every binding user and writer: HTTP forwarding,
-	// re-adoption, grant replacement, reverse reservation, and mirror-end.
-	// Code holding sendMu may take mu; the inverse order is forbidden.
-	sendMu          sync.Mutex
-	mu              sync.Mutex
-	tabID           string
-	sink            *tabEventSink
-	client          *http.Client
-	record          takeoverServeRecord
-	grant           takeoverGrant
-	bindingRevision uint64
-	queue           eventwire.MirrorQueue
-	pendingReturn   *agent.SessionLease
-	returnNextTry   time.Time
-	returnBackoff   time.Duration
-	releaseHandoff  func(*agent.SessionLease, string, string) error
-
-	reclaimRequested    atomic.Bool
-	returned            atomic.Bool
-	stopping            atomic.Bool
-	consecutiveFailures int32
-	stop                chan struct{}
-	done                chan struct{}
-	wake                chan struct{}
-	stopOnce            sync.Once
-	detachOnce          sync.Once
-}
 
 const (
 	takeoverMirrorMaxQueue   = eventwire.MirrorBatchMaxFrames
@@ -652,22 +600,6 @@ func (a *App) returnTakeoverLeaseForShutdown(tab *WorkspaceTab) bool {
 		return false
 	}
 	return true
-}
-
-// forwardEvent enqueues one local event for the mirror. Called from the tab
-// sink's Emit; must never block the agent loop.
-func (m *takeoverMirror) forwardEvent(e event.Event) {
-	if m == nil {
-		return
-	}
-	wired := eventwire.ToWire(e)
-	m.mu.Lock()
-	m.queue.Push(wired)
-	m.mu.Unlock()
-	select {
-	case m.wake <- struct{}{}:
-	default:
-	}
 }
 
 // holdPendingReturn transfers a failed takeover target into the mirror. The

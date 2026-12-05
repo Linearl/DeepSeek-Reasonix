@@ -22,11 +22,6 @@ var remoteTabModelSeq atomic.Uint64
 
 // ── View structs mirrored in frontend/src/lib/types.ts ──
 
-// RemoteTabRef marks a tab as remote and binds it to a host+workspace pair.
-type RemoteTabRef struct {
-	HostID    string `json:"hostId"`
-	Workspace string `json:"workspace"`
-}
 
 type RemoteProjectView struct {
 	HostID    string `json:"hostId"`
