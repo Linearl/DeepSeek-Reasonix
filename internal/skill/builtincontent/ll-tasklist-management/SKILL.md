@@ -24,7 +24,7 @@ description: tasklist（tl）操作速查——agent 无内置 tasklist 工具�
 
 | 命令 | 用途 |
 |---|---|
-| `add "标题" --prio P1 --domain 领域 --body "$(cat file)"` | 立项。**prio 取值 P0-P3**（写数字 2 会被拒）；正文含 shell 反引号/长文用 `--body-file` |
+| `add "标题" --prio P1 --domain 领域 --body "$(cat file)"` | 立项。**`--prio` 与 `--domain` 均必填**（缺省 argparse 直接拒绝——20261205 起强制，tl2045 空字段判例）；**prio 取值 P0-P3**（写数字 2 会被拒）；正文含 shell 反引号/长文用 `--body-file` |
 | `set <num> <status> --note "…"` | 改状态+追加备注（status 必须英文枚举）；只给 `--note` 不给 status=只补备注 |
 | `show <num>` | 看单条（**没有 `get` 子命令**） |
 | `list --status pending` / `search 关键词` | 列表/搜索 |
