@@ -413,8 +413,8 @@ export const CHECKS = [
   // legacy 键降 read-only 仍渲染（迁移后读 false），迁移 union 语义任一
   // legacy true ⇒ 合并键开；三个运行时门（B1 心跳/B2 循环/B3 事件复查）
   // 全部读合并键。丢任一半边即报警。
-  { feature: "任务517 安全/成本控制合并键（配置字段）", file: "internal/config/config.go", patterns: ["experimental_safety_cost_control", "migrateSafetyCostControlMerge"] },
-  { feature: "任务517 安全/成本控制合并键（union 迁移）", file: "internal/config/load.go", patterns: ["func migrateSafetyCostControlMerge", "migrateSafetyCostControlMerge(cfg)"] },
+  { feature: "任务517 安全/成本控制合并键（tl2041 退役后写实注释）", file: "internal/config/config.go", patterns: ["tl2041：原 migrateSafetyCostControlMerge（legacy true→合并键）随合并键"] },
+  { feature: "任务517 安全/成本控制合并键（tl2041 收编单函数 union 迁移）", file: "internal/config/load.go", patterns: ["func migrateSafetyCostControlMasterRetire", "migrateSafetyCostControlMasterRetire(cfg)"] },
   { feature: "任务517 安全/成本控制合并键（渲染面 legacy 三行；主键赋值行随 tl1816 总开关退役不再渲染）", file: "internal/config/render.go", patterns: ["legacy key, migrated into experimental_safety_cost_control (task 517)", "master retired tl1816 (sub-switches carry the state)"] },
   { feature: "任务517 三个运行时门读合并键（B1 心跳/B2 循环/B3 事件复查）", file: "internal/boot/boot.go", patterns: ["cfg.SafetyLoopStreakNoteEnabled()", "cfg.SafetyEventWaitRecheckEnabled()"] },
   { feature: "任务517 B1 心跳门读合并键（call-time 评估）", file: "desktop/app_lifecycle.go", patterns: ["cfg.SafetyIdleTerminateEnabled()"] },
@@ -427,8 +427,8 @@ export const CHECKS = [
   { feature: "任务244 B7 heldBy 方向语义注释", file: "internal/servepool/servepool.go", patterns: ["never route into a corpse", "experimental_orphan_lease_reclaim"] },
   { feature: "任务244 B7 roster 可路由方向注释", file: "internal/agent/session_collab_tools.go", patterns: ["routing into a corpse", "never a guessed idle"] },
   { feature: "任务244 B8 失败级联豁免面分类", file: "internal/agent/execute_batch.go", patterns: ["task 244 B8", "fail-cascade admission", "exemption face"] },
-  { feature: "任务551 B9 键降 legacy read-only（旧 config 仍加载，B9 拦截已移除）", file: "internal/config/config.go", patterns: ["legacy task-244 B9 key", "READ-ONLY"] },
-  { feature: "任务551 B9 键停渲染负断言测试（stale true 下次 save 消失）", file: "internal/config/experimental_render_test.go", patterns: ["TestLegacyModelCapabilityFilterStopsRendering"] },
+  { feature: "任务551 B9 键降 legacy read-only（tl2041 capability_filter 同款 READ-ONLY 注释随删键保留口径）", file: "internal/config/config.go", patterns: ["legacy task-244 keys, kept READ-ONLY so old configs still load."] },
+  { feature: "任务551 键停渲染负断言测试（tl2041：capability_filter 双侧退役，该测试随删，残注释为换代锚）", file: "internal/config/experimental_render_test.go", patterns: ["TestLegacyModelCapabilityFilterStopsRendering 随双侧键退役删除"] },
   { feature: "任务551 B9 拦截移除·附件 opt-in 转发保留+结构化日志（误归因教训）", file: "internal/agent/task.go", patterns: ["forwardTurnAttachments", "subagent: forwarding turn attachments"] },
   { feature: "任务243 A2 dispatch ledger 轮内回显", file: "internal/agent/dispatch_ledger.go", patterns: ["dispatchLedger", "RecentDispatches", "maxDispatchLedger"] },
   { feature: "任务243 A3 恢复不变量测试（Task 1013 09607cf32 重写：bolt cache 三不变量收敛为纯读/拒读不动盘/缓存不复生 + 发布身份钉）", file: "internal/session/recovery_invariants_test.go", patterns: ["ClassificationReadsArePure", "RejectPathsLeaveFilesUntouched", "TestRecoveryPublishKeepsIdentityWithoutCacheFiles"] },
