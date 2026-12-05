@@ -80,6 +80,12 @@ type Session struct {
 	// what is actually on disk, and the repaired view no longer represents
 	// those bytes — a session that kept running extends the raw transcript.
 	rawMessages []provider.Message
+	// checkpointDrift carries the tl2024 read-side verdict from the load that
+	// produced this Session (nil = no drift / detector off / not evaluated).
+	// Write-once at construction before the Session is published, so readers
+	// need no lock; see session_checkpoint_drift.go for the gate ladder. This
+	// is advisory only — nothing in the save path consults it.
+	checkpointDrift *SessionCheckpointDrift
 	// takeoverMu / takeoverArmed carry tl1409's armed stale-disk takeover
 	// intent: one diverged conflict fingerprint the next save may resolve by
 	// persisting the live transcript over the dead disk writer's state, but
