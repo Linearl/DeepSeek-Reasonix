@@ -16,7 +16,6 @@ const testDir = dirname(fileURLToPath(import.meta.url));
 const srcRoot = resolve(testDir, "..");
 const styles = readFileSync(resolve(srcRoot, "styles.css"), "utf8");
 const appTsx = readFileSync(resolve(srcRoot, "App.tsx"), "utf8");
-const sidebarRegion = readFileSync(resolve(srcRoot, "app-shell/SidebarRegion.tsx"), "utf8");
 const welcomeTsx = readFileSync(resolve(srcRoot, "components/Welcome.tsx"), "utf8");
 
 let passed = 0;
@@ -50,7 +49,7 @@ function ruleBlock(selector: string): string {
 console.log("\nTask 401 sidebar brand logo theme tint");
 
 // 1. Render sites: masked span, not <img>.
-for (const [name, source] of [["App.tsx", appTsx], ["SidebarRegion.tsx", sidebarRegion]] as const) {
+for (const [name, source] of [["App.tsx", appTsx]] as const) {
   ok(!/<img[^>]*sidebar__brand-logo/.test(source), `${name}: no <img> carries sidebar__brand-logo`);
   const spans = source.match(/<span role="img" aria-label="Reasonix" className="sidebar__brand-logo[^"]*" \/>/g) ?? [];
   ok(spans.length === 2, `${name}: both brand variants render role=img span (got ${spans.length})`);

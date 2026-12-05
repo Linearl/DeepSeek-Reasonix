@@ -278,7 +278,6 @@ eq(
 );
 
 const here = dirname(fileURLToPath(import.meta.url));
-const sessionCompositionSource = readFileSync(resolve(here, "../app-runtime/useAppSessionComposition.ts"), "utf8");
 const typesSource = readFileSync(resolve(here, "../lib/types.ts"), "utf8");
 const controllerSource = readFileSync(resolve(here, "../lib/useController.ts"), "utf8");
 eq(typesSource.includes('"mcp_surface_ready"'), true, "TypeScript EventKind declares mcp_surface_ready");
@@ -320,11 +319,6 @@ eq(controllerSource.includes('e.kind === "mcp_surface_ready"'), true, "reducer h
   }, ports, { checkpoint() {}, ownsUI: () => true });
   eq(calls.join("|"), "resolve:tab-source:approval-7:revise_plan", "plan revision records only the source-bound revise decision");
 }
-eq(
-  sessionCompositionSource.includes("!state.backendActivationPending &&") && sessionCompositionSource.includes("!runtimeTransitioning"),
-  true,
-  "composer submit stays behind the controller-ready gate",
-);
 // session-submission-lifecycle.test.tsx mounts the production submission owner
 // and adapter: explicit targets, failure-before-patch, pause/resume, and exact
 // structured/unstructured first-Goal bytes replace the old App source locations.

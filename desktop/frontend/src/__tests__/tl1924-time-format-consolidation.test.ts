@@ -232,7 +232,6 @@ describe("tl1924 source-level consolidation guard (anti-drift)", () => {
     const dayLabelConsumers = [
       "components/HistoryPanel.tsx",
       "App.tsx",
-      "app-runtime/usePaletteCommands.tsx",
       "components/SessionWallPanel.tsx",
     ];
     for (const r of dayLabelConsumers) {

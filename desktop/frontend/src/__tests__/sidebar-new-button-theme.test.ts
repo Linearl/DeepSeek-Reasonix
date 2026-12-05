@@ -26,7 +26,6 @@ const styles = [
   readFileSync(resolve(srcRoot, "styles/mode-workbench.css"), "utf8"),
 ].join("\n");
 const appTsx = readFileSync(resolve(srcRoot, "App.tsx"), "utf8");
-const sidebarRegion = readFileSync(resolve(srcRoot, "app-shell/SidebarRegion.tsx"), "utf8");
 
 let passed = 0;
 let failed = 0;
@@ -69,7 +68,6 @@ console.log("\nTask 358 sidebar new-chat button follows theme accent");
 
 // 1. Render sites: both sidebar variants emit the new-chat button.
 ok(appTsx.includes('<button\n                className="sidebar__new"') || /<button[^>]*className="sidebar__new"/.test(appTsx), "App.tsx renders sidebar__new button");
-ok(/<button className="sidebar__new"/.test(sidebarRegion), "SidebarRegion.tsx renders sidebar__new button");
 
 // 2. Base button block: theme variables only, zero hardcoded colours.
 const baseBlock = stripComments(blockStartingWith("\n.sidebar__new {"));

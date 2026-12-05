@@ -24,7 +24,6 @@ function ok(cond: boolean, label: string) {
 }
 
 const here = dirname(fileURLToPath(import.meta.url));
-const paletteSource = readFileSync(resolve(here, "../app-runtime/usePaletteCommands.tsx"), "utf8");
 const bridgeSource = readFileSync(resolve(here, "../lib/bridge.ts"), "utf8");
 const configWarningsSource = readFileSync(resolve(here, "../lib/useConfigLoadWarnings.ts"), "utf8");
 const settingsSource = readFileSync(resolve(here, "../components/SettingsPanel.tsx"), "utf8");
@@ -58,11 +57,6 @@ ok(
 ok(
   !settingsSource.includes("modelFocusHandledRef"),
   "each fresh model focus object can re-target the same subtab again",
-);
-ok(
-  /setSettingsFocus\(\(current\) => \(\{[\s\S]*?target: "model-stats",[\s\S]*?requestId: settingsFocusRequestId\(current\) \+ 1,[\s\S]*?\}\)\)/.test(paletteSource) &&
-    /settingsFocusRequestId\(initialFocus\)/.test(settingsSource),
-  "usage statistics commands derive a monotonic request id from the shared focus state",
 );
 ok(
   settingsSource.includes("ProviderCatalogPicker") && !settingsSource.includes("function providerPresetDescription"),

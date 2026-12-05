@@ -88,7 +88,7 @@ function browserMockAcceptsCreation(source: string): boolean {
   const prodSources = [
     "App.tsx", "lib/desktopLayoutStyle.ts", "lib/transcriptRows.ts", "lib/projectTreeTopic.ts",
     "store/layout.ts", "components/ToolGroup.tsx", "components/ProjectTree.tsx",
-    "app-shell/SidebarRegion.tsx", "app-runtime/useShellGeometry.ts",
+    "app-runtime/useShellGeometry.ts",
   ].map(read).join("\n");
   ok(!/sidebarCreation|creationEmptyHero|creationTopics|creationMode|CREATION_[A-Z_]+|clampCreation|defaultCreation|isCreationGroupableTool|app--creation(?!-hero)|layout--creation-chrome-hidden|data-creation-label/.test(prodSources),
     "no retired layout symbol remains in the core production files");

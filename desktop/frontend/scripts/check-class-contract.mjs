@@ -113,7 +113,6 @@ const TAILWIND_EXEMPT_FILES = new Set([
 // Legacy files carrying Tailwind-shaped classes before this contract existed
 // (PinnedFilesShelf 型). Tier-2 cleanup removes entries; never add.
   "App.tsx",
-  "app-shell/SidebarRegion.tsx",
   "components/Composer.tsx",
   "components/ModelImageInputControl.tsx",
   "components/ProjectTree.tsx",

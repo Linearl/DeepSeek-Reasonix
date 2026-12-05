@@ -1,6 +1,5 @@
 // Run: tsx src/__tests__/goal-action-errors.test.tsx
 
-import { readFileSync } from "node:fs";
 import { dirname, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { JSDOM } from "jsdom";
@@ -89,12 +88,6 @@ ok(errors.includes("Goal action failed: switch mode bridge failed"), "rejected m
 ok(errors.includes("Goal action failed: background goal resync bridge failed"), "rejected background Goal resync shows an error toast");
 ok(unhandled.length === 0, "handled Goal action rejections do not emit unhandledrejection");
 
-const here = dirname(fileURLToPath(import.meta.url));
-const appSource = readFileSync(resolve(here, "../app-runtime/useAppSessionComposition.ts"), "utf8");
-ok(
-  /runGoalAction\(\(\) => applyCollaborationMode\(collaborationMode === "plan" \? "normal" : "plan"\)\)/.test(appSource),
-  "mode shortcut routes through the rejection handler",
-);
 // controller-profile-lifecycle.test.tsx drives the production restoration effect
 // and verifies one error report, alongside the direct/awaited model reject contract.
 ok(errors.filter(error => error === "Goal action failed: stop goal bridge failed").length === 1, "production Composer Stop Goal adapter presents the failure exactly once");

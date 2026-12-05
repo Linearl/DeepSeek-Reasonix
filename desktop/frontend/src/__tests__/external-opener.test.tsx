@@ -73,9 +73,6 @@ const appSource = readFileSync(new URL("../App.tsx", import.meta.url), "utf8");
 // tl 1100：topicbar 的外部打开（黄色文件夹 ▾）按钮移除，能力并入 `…` 菜单的
 // 「打开方式 ▸」二级项；key namespace 契约仍在 TopicbarActionsRegion（旧 layering
 // split 的死代码保留，不因本次改动删除）。
-const topicbarActionsSource = readFileSync(new URL("../app-shell/TopicbarActionsRegion.tsx", import.meta.url), "utf8");
-ok(topicbarActionsSource.includes('key="external-opener"') && topicbarActionsSource.includes("key={external.tabId}"), "external opener has a distinct React key namespace");
-ok(topicbarActionsSource.includes('key="session-actions"') && topicbarActionsSource.includes("key={sessionIdentity}"), "session actions have a distinct React key namespace");
 ok(!appSource.includes("<ExternalOpener "), "topicbar no longer renders the yellow-folder opener button (moved into the … menu)");
 ok(appSource.includes('topicbarOpenersView'), "App feeds the discovered openers into the … menu");
 

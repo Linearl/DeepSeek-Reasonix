@@ -12,10 +12,7 @@ const appChromeSource = readFileSync(resolve(testDir, "../components/AppChrome.t
 const commandPaletteSource = readFileSync(resolve(testDir, "../components/CommandPalette.tsx"), "utf8");
 const projectTreeSource = readFileSync(resolve(testDir, "../components/ProjectTree.tsx"), "utf8");
 const topicShortcutsSource = readFileSync(resolve(testDir, "../lib/topicShortcuts.ts"), "utf8");
-const topicShortcutOwnerSource = readFileSync(resolve(testDir, "../app-runtime/useTopicNavigationShortcuts.ts"), "utf8");
 const runtimeHandlersSource = readFileSync(resolve(testDir, "../app-runtime/useRuntimeEventHandlers.ts"), "utf8");
-const sessionNavigationSource = readFileSync(resolve(testDir, "../app-runtime/useSessionNavigationCommands.ts"), "utf8");
-const chromeCommandsSource = readFileSync(resolve(testDir, "../app-runtime/useAppChromeCommands.ts"), "utf8");
 const chatPaneSource = readFileSync(resolve(testDir, "../app-shell/ChatPaneRegion.tsx"), "utf8");
 const transcriptSurfaceSource = readFileSync(resolve(testDir, "../app-runtime/useTranscriptSurfaceProjection.ts"), "utf8");
 const transcriptSource = readFileSync(resolve(testDir, "../components/Transcript.tsx"), "utf8");
@@ -389,12 +386,6 @@ ok(
 );
 
 ok(
-  /topicShortcutIndexFromEvent\(event, input\.platform\)/.test(topicShortcutOwnerSource) &&
-    /useTopicShortcuts\(input\.enabled, input\.platform\)/.test(topicShortcutOwnerSource),
-  "topic shortcuts use the resolved desktop platform",
-);
-
-ok(
   /topicShortcutLabel\(shortcutIndex, shortcutPlatform\)/.test(projectTreeSource),
   "topic shortcut badges render the platform-specific modifier",
 );
@@ -453,15 +444,6 @@ ok(/const transcriptHydrating = input\.hydrating && !input\.hydrateHistoryLoaded
 );
 
 
-
-ok(
-  /return navigation\.enqueueNavigation\(\{ kind: "topic", scope, workspaceRoot, topicId, sessionPath \}\);/.test(sessionNavigationSource) &&
-    /const targetRoot = scope === "project" \? workspaceRoot : ""/.test(sessionNavigationSource) &&
-    /enqueueNavigation\(\{ kind: "blank", scope, workspaceRoot: targetRoot \}\)/.test(sessionNavigationSource) &&
-    /return navigation\.enqueueNavigation\(\{ kind: "sidebar-im", connection \}\);/.test(sessionNavigationSource) &&
-    /return navigation\.enqueueNavigation\(\{ kind: "resume-session", session \}\);/.test(sessionNavigationSource),
-  "topic, blank, IM, and history navigation all use the shared coalescing path",
-);
 
 
 for (const selector of [
@@ -695,18 +677,6 @@ ok(
   finalDeclaration(".skip-to-composer", "box-shadow") === "none" &&
     finalDeclaration(".skip-to-composer:focus-visible", "box-shadow")?.includes("0 12px 28px"),
   "offscreen skip link does not leak its focus shadow into the workbench title area",
-);
-
-// The Wails drag runtime drops any mousedown with detail !== 1, so a double
-// click on a drag region never reaches the OS: both title-bar-hiding platforms
-// have to zoom from here or not at all.
-ok(
-  /chromeDoubleClickZooms\s*=\s*input\.windowsFrameless\s*\|\|\s*input\.platform === "darwin"/.test(chromeCommandsSource),
-  "title-bar double click zooms on macOS as well as frameless Windows",
-);
-ok(
-  /handleChromeTitlebarDoubleClick[\s\S]{0,700}?closest\("button, input, textarea, select, a, \[role='button'\], \[role='tab'\], \.windows-window-controls"\)/.test(chromeCommandsSource),
-  "title-bar double click still ignores interactive controls",
 );
 
 console.log(`\n${passed} passed, ${failed} failed`);

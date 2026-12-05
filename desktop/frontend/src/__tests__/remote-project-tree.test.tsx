@@ -44,11 +44,9 @@ const bridgeSource = readFileSync(resolve(here, "../lib/remoteProjectBridge.ts")
 const remoteOpenSource = readFileSync(resolve(here, "../../../remote_projects.go"), "utf8");
 const remotePendingSelectionSource = readFileSync(resolve(here, "../../../remote_tab_pending_selection.go"), "utf8");
 // 件5d 随迁：27fa47f76/a141c4aa1 分层重构后的新落点（App.tsx 单体 → 投影/owner 层）。
-const compositionSource = readFileSync(resolve(here, "../app-runtime/useAppSessionComposition.ts"), "utf8");
 const projectionSource = readFileSync(resolve(here, "../app-runtime/conversationProjection.ts"), "utf8");
 const remoteComposerOwnerSource = readFileSync(resolve(here, "../app-runtime/remoteComposerOwner.ts"), "utf8");
 const composerModeOwnerSource = readFileSync(resolve(here, "../app-runtime/composerModeOwner.ts"), "utf8");
-const paletteSource = readFileSync(resolve(here, "../app-runtime/usePaletteCommands.tsx"), "utf8");
 const todoPanelSource = readFileSync(resolve(here, "../app-runtime/useTodoPanelCommands.ts"), "utf8");
 const terminalCommandsSource = readFileSync(resolve(here, "../app-runtime/useTerminalPanelCommands.ts"), "utf8");
 const composerRouterSource = readFileSync(resolve(here, "../app-runtime/useComposerRouter.ts"), "utf8");
@@ -126,8 +124,7 @@ ok(
   "an explicit session refresh preserves the last successful rows and cache when Serve fails",
 );
 ok(
-  /useComposerModeActions\(\{[\s\S]*?remote: remoteSurfaceActive,/.test(compositionSource) &&
-    /if \(input\.remote\) \{[\s\S]*?ports\.setRemote\(tabId, patch\.collaborationMode \?\? "normal", patch\.toolApprovalMode \?\? "ask", ""\)/.test(composerModeOwnerSource),
+  /if \(input\.remote\) \{[\s\S]*?ports\.setRemote\(tabId, patch\.collaborationMode \?\? "normal", patch\.toolApprovalMode \?\? "ask", ""\)/.test(composerModeOwnerSource),
   "remote composer mode changes publish all axes through one remote transaction",
 );
 ok(
@@ -162,10 +159,6 @@ ok(
   "global New Session routes the active remote tab through its Serve controller",
 );
 ok(
-  /remoteSurfaceActive \? cmds\.filter\(\(item\) => item\.id !== "cmd-terminal" && item\.id !== "cmd-reload-runtime"\) : cmds/.test(paletteSource),
-  "remote command palettes hide local-only terminal and runtime reload actions",
-);
-ok(
   /const remote = index\.get\(topicId\);[\s\S]*?if \(!remote\) return false;[\s\S]*?await action\(remote\);/.test(remoteSource) &&
     !/if \(remote\.name\) await action\(remote\)/.test(remoteSource),
   "synthetic blank remote sessions still invoke rename, pin, and delete mutations",
@@ -189,8 +182,7 @@ ok(
   "running remote guidance uses the Serve inbox instead of the local durable inbox",
 );
 ok(
-  /const exportItems = remoteSurfaceActive \? remoteSession\.transcript\.items : state\.items;/.test(compositionSource) &&
-    /sessionItemsToMarkdown\(sessionTitle, exportItems, exportLive\)/.test(appSource),
+  /sessionItemsToMarkdown\(sessionTitle, exportItems, exportLive\)/.test(appSource),
   "remote exports use the visible remote transcript",
 );
 ok(
@@ -217,21 +209,18 @@ ok(
   "remote Goal pause and resume actions route to the remote session",
 );
 ok(
-  /items: visibleRuntimeState\.items,/.test(compositionSource) &&
-    /for \(let i = items\.length - 1; i >= 0; i--\)/.test(todoPanelSource) &&
+  /for \(let i = items\.length - 1; i >= 0; i--\)/.test(todoPanelSource) &&
     /!remote && activeTabId && todoBatch/.test(todoPanelSource),
   "remote todo shelf projects the visible transcript without calling the local dismissal backend",
 );
 ok(
   /if \(!input\.enabled\) return;/.test(terminalCommandsSource) &&
-    /enabled: conversationView\.localToolsEnabled/.test(compositionSource) &&
     /localToolsEnabled: !remoteActive/.test(projectionSource) &&
     /disabled=\{!terminalEnabled\}/.test(topicbarMenuSource),
   "remote surfaces disable terminal shortcuts, mounting, and menu actions",
 );
 ok(
   /ports\.setRemote\(tabId, mode, request\.mode, input\.goal\)/.test(composerModeOwnerSource) &&
-    /desktopBridge\.setRemoteTabComposerProfile\(tabId, mode, approvalMode, goal\)/.test(compositionSource) &&
     !/Promise\.allSettled\(\[[\s\S]*?SetRemoteTabGoal\(activeTabId, goal\)/.test(modeActionsSource),
   "remote collaboration changes rely on the atomic backend transaction instead of tunnel rollback",
 );

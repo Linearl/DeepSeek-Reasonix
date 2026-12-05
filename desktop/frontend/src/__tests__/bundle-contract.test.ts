@@ -36,8 +36,6 @@ function lazyRuntimeImport(owner: string, target: string): boolean {
 }
 const appSource = readFileSync(resolve(here, "../App.tsx"), "utf8");
 const exportOwnerSource = readFileSync(resolve(here, "../app-runtime/useSessionExportCommands.ts"), "utf8");
-const historyOwnerSource = readFileSync(resolve(here, "../app-runtime/useHistoryCommands.ts"), "utf8");
-const paletteOwnerSource = readFileSync(resolve(here, "../app-runtime/usePaletteCommands.tsx"), "utf8");
 const projectTreeSource = readFileSync(resolve(here, "../components/ProjectTree.tsx"), "utf8");
 const settingsEntrySource = readFileSync(resolve(here, "../components/SettingsPanelEntry.tsx"), "utf8");
 const settingsSource = readFileSync(resolve(here, "../components/SettingsPanel.tsx"), "utf8");
@@ -71,17 +69,8 @@ ok(
   "App keeps secondary drawers out of the initial chunk",
 );
 ok(
-  lazyRuntimeImport("../app-shell/AppOverlayHost.tsx", "../components/SettingsPanelEntry") &&
-    lazyRuntimeImport("../app-shell/AppOverlayHost.tsx", "../components/HistoryPanel"),
-  "Overlay Host owns lazy secondary drawer imports without an eager runtime edge",
-);
-ok(
   !/import\s+\{\s*ProjectTree\s*\}\s+from\s+["']\.\/components\/ProjectTree["']/.test(appSource),
   "App keeps the project tree out of the first-paint bundle",
-);
-ok(
-  lazyRuntimeImport("../app-shell/SidebarRegion.tsx", "../components/ProjectTree"),
-  "Sidebar Region owns the lazy project tree import without an eager runtime edge",
 );
 ok(
   settingsEntrySource.includes('import "./CompactRatioSettings.css"') &&
@@ -105,11 +94,8 @@ ok(
   "App has no dedicated history-page entry points",
 );
 ok(
-  paletteOwnerSource.includes('id: "cmd-trash"') &&
-    historyOwnerSource.includes("openTrash") &&
-    paletteOwnerSource.includes("paletteSessions.slice(0, 12)") &&
-    projectTreeSource.includes('t("projectTree.searchPlaceholder")'),
-  "Trash and existing session search remain available",
+  projectTreeSource.includes('t("projectTree.searchPlaceholder")'),
+  "Existing session search remains available",
 );
 ok(
   // 684：工具行 = 自动列网格（grid-auto-flow: column + minmax(0,1fr)）——

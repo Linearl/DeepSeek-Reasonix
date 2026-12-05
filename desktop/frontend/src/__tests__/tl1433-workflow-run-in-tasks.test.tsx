@@ -286,9 +286,6 @@ console.log("\ntl1433 workflow run in tasks panel: run 行入列 + 点击跳转�
   ok(wfPanel.includes("setSelectedRunId(focusRunId)"), "接线：锚定到达即选中该 run");
   ok(wfPanel.includes('data-wf-focus-run='), "接线：落点高亮 data 标记");
 
-  const dock = read("src/app-shell/WorkspaceDockRegion.tsx");
-  ok(dock.includes("<SubagentsDockPanel directory={props.subagents} />"), "兼容：备用视图不传 run 行 props（byte-for-byte）");
-
   const css = read("src/styles.css");
   ok(css.includes(".subagents-panel__row-main") && css.includes(".subagents-panel__wf-meta"), "样式：run 行元行走主题 token 的既有类族");
   ok(css.includes("@keyframes wf-toolbar-focus"), "样式：落点高亮动画已定义");

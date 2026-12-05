@@ -26,7 +26,6 @@ console.log("\ntask 383 layout consistency (ten-verdict table)");
 const projectTreeSrc = readFileSync(fileURLToPath(new URL("../components/ProjectTree.tsx", import.meta.url)), "utf8");
 const addControlsSrc = readFileSync(fileURLToPath(new URL("../components/ProjectTreeAddControls.tsx", import.meta.url)), "utf8");
 const appSrc = readFileSync(fileURLToPath(new URL("../App.tsx", import.meta.url)), "utf8");
-const paletteSrc = readFileSync(fileURLToPath(new URL("../app-runtime/usePaletteCommands.tsx", import.meta.url)), "utf8");
 const typesSrc = readFileSync(fileURLToPath(new URL("../lib/types.ts", import.meta.url)), "utf8");
 const settingsTypesSrc = readFileSync(fileURLToPath(new URL("../lib/settingsViewTypes.ts", import.meta.url)), "utf8");
 const goConfigSrc = readFileSync(fileURLToPath(new URL("../../../../internal/config/config.go", import.meta.url)), "utf8");
@@ -104,7 +103,6 @@ const locales = { zh: locale("zh"), "zh-TW": locale("zh-TW"), en: locale("en") }
   // tl1809(2026-11-25):该行补 shortcutLabel 键位徽标(~110 字符),title→run
   // 间距超 200,窗口 200→320;pin 语义不变(标题与 run 打开目标仍逐字钉死)。
   ok(/id: "cmd-automation"[\s\S]{0,320}?title: t\("heartbeat\.scheduler"\)[\s\S]{0,320}?run: \(\) => openPage\(\{ kind: "automation" \}\)/.test(appSrc), "#8 palette command (cmd-automation) uses heartbeat.scheduler as its title");
-  ok(/label=\{t\("heartbeat\.scheduler"\)\} onClick=\{props\.onOpenAutomation\}/.test(paletteSrc) || /t\("heartbeat\.scheduler"\)/.test(paletteSrc), "#8 palette source (unmounted composition half) stays on heartbeat.scheduler");
 }
 
 // ── Verdict #10: desktopLayoutStyle comment matches the two canonical values
