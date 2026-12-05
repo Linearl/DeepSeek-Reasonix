@@ -20,12 +20,11 @@ type labIntakeSwitches interface {
 	SetExperimentalContextBudget(bool) error
 	SetExperimentalResearchBudget(bool) error
 	SetExperimentalQuestionSearch(bool) error
-	SetExperimentalSubagentTps(bool) error
 	SetExperimentalCompletionSummary(bool) error
 	// 任务 506: tab-strip adaptive compression (tiered tab width once >8 tabs).
 	SetExperimentalTabCompress(bool) error
-	// 任务 507: subagent detail view (row click → read-only in-dock detail + back).
-	SetExperimentalSubagentDetail(bool) error
+	// tl2053 B1：SetExperimentalSubagentPanel/Detail/Tps 绑定随「子代理」页
+	// 移除退役（恒开，无 setter 可调——interface 行与用例一并撤除）。
 	// 任务 651: tab permission indicator three-mode setting (badge | off | background).
 	SetTabPermissionIndicator(mode string) error
 }
@@ -155,38 +154,7 @@ func TestSetExperimentalSessionCollabAutoFoldPersistsAndReadsBack(t *testing.T) 
 	}
 }
 
-// 任务 507（铁律 2 双态开关）：App 层 setter 落盘、启动视图与设置视图都必须
-// 把保存后的开关值读回来——配置层往返由 internal/config 的 render 测试钉住，
-// 这里钉 Wails 暴露面与两个视图映射面。
-func TestSetExperimentalSubagentDetailPersistsAndReadsBack(t *testing.T) {
-	isolateDesktopUserDirs(t)
-	app := &App{}
-
-	if err := app.SetExperimentalSubagentDetail(true); err != nil {
-		t.Fatalf("SetExperimentalSubagentDetail(true): %v", err)
-	}
-	cfg, err := config.LoadForEditReadOnlyStrict(config.UserConfigPath())
-	if err != nil {
-		t.Fatalf("load saved user config: %v", err)
-	}
-	if !cfg.Desktop.ExperimentalSubagentDetail {
-		t.Fatal("saved user config must carry experimental_subagent_detail = true")
-	}
-	if boot := app.DesktopStartupSettings(); !boot.ExperimentalSubagentDetail {
-		t.Fatal("DesktopStartupSettings view must read back the saved switch")
-	}
-	if view := app.Settings(); !view.ExperimentalSubagentDetail {
-		t.Fatal("Settings view must read back the saved switch")
-	}
-
-	if err := app.SetExperimentalSubagentDetail(false); err != nil {
-		t.Fatalf("SetExperimentalSubagentDetail(false): %v", err)
-	}
-	cfg, err = config.LoadForEditReadOnlyStrict(config.UserConfigPath())
-	if err != nil {
-		t.Fatalf("reload user config after flip off: %v", err)
-	}
-	if cfg.Desktop.ExperimentalSubagentDetail {
-		t.Fatal("flipping the switch back off must persist (never spring back on)")
-	}
-}
+// tl2053 B1（用户图4「相当于常开」）：App 层 SetExperimentalSubagentDetail/
+// Panel/Tps 绑定随页移除退役——labIntakeSwitches interface 行撤除即编译面
+// 退役证据（重加绑定而无 App 方法即红）；配置层掉行由 internal/config 的
+// retired 测试钉住（Undecoded + 保存掉行）。

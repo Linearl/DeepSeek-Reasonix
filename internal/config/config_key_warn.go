@@ -81,6 +81,13 @@ var deprecatedConfigKeys = map[string]string{
 	// tl2041 C 段：[desktop] 旧拼写镜像随写实序列收尾退役（task-473 折算运行
 	// 数周）；语义开关=[agent] trace_as_state，设置面板照常读写新键。
 	"desktop.experimental_trace_as_state": "retired key (tl2041): the [desktop] mirror spelling is gone — use [agent] trace_as_state (the task-473 fold already migrated the value)",
+	// tl2053 B1（用户图4「移除子代理页，相当于常开」）：子代理三键随实验室页
+	// 整页移除退役——任务面板/详情视图/进度吞吐恒开（详情视图删保底形态分支
+	// 只留增强形态；吞吐读数恒显），旧配置值忽略（加载不阻断，fixed-key-set
+	// 渲染下次保存清行）。
+	"desktop.experimental_subagent_panel":  "retired key (tl2053 B1): the subagent panel is now always on — the switch was removed (the dock tab visibility still follows the sidebar tab wall)",
+	"desktop.experimental_subagent_detail": "retired key (tl2053 B1): the subagent detail view is now always on (row click opens the read-only detail view) — the switch was removed",
+	"desktop.experimental_subagent_tps":    "retired key (tl2053 B1): sub-agent tok/s readouts are now always shown — the switch was removed",
 }
 
 // unknownKeyWarned tracks which unrecognized keys this process has already

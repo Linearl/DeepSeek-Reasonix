@@ -478,9 +478,7 @@ type SettingsView struct {
 	// the DAG flow view). Rendered in both views for the 81/123 two-view
 	// lesson; pure frontend gate, settings save re-applies.
 	// tl1454: user workflow templates (workflowPanel family sub-key; live-read).
-	// Task 495: subagent panel package (dock tab + ended-card collapse);
-	// boot snapshot, restart to apply.
-	ExperimentalSubagentPanel bool `json:"experimentalSubagentPanel"`
+	// tl2053 B1：experimentalSubagentPanel 视图字段随页移除退役（面板恒开）。
 	// Task 505: session graph wall (palette 跳转会话 entry + grid wall);
 	// boot snapshot, restart to apply.
 	ExperimentalSessionWall bool `json:"experimentalSessionWall"`
@@ -493,10 +491,7 @@ type SettingsView struct {
 	// Task 742: heartbeat background mode (default false); the engine reads
 	// the switch at call time, so the next scheduled run applies it.
 	ExperimentalHeartbeatBackground bool `json:"experimentalHeartbeatBackground"`
-	// Task 507: subagent detail view (row click → read-only in-dock detail +
-	// back); off keeps the inline preview + widen affordance; the settings
-	// save re-applies the snapshot, no restart needed.
-	ExperimentalSubagentDetail bool `json:"experimentalSubagentDetail"`
+	// tl2053 B1：experimentalSubagentDetail 视图字段随页移除退役（恒走增强形态）。
 	// Task 651: tab permission indicator three-mode setting (badge | off |
 	// background); the settings save re-applies the snapshot, no restart
 	// needed. Resolved server-side: a legacy experimental_tab_mode_tint = true
@@ -507,7 +502,7 @@ type SettingsView struct {
 	ExperimentalContextBudget      bool `json:"experimentalContextBudget"`
 	ExperimentalResearchBudget     bool `json:"experimentalResearchBudget"`
 	ExperimentalQuestionSearch     bool `json:"experimentalQuestionSearch"`
-	ExperimentalSubagentTps        bool `json:"experimentalSubagentTps"`
+	// tl2053 B1：experimentalSubagentTps 视图字段随页移除退役（读数恒显）。
 	ExperimentalCompletionSummary  bool `json:"experimentalCompletionSummary"`
 	ExperimentalQuickCommands      bool `json:"experimentalQuickCommands"`
 	// tl1787 件⑤/A: tl1397/tl1419 ranges 主动局部压缩族的设置面读数（此前只有
@@ -904,9 +899,7 @@ type DesktopStartupSettingsView struct {
 	// 任务 686: the workflow visualization panel gate, rendered in this view
 	// too (81/123 two-view lesson); pure frontend gate, no restart needed.
 	// tl1454: user workflow templates, rendered in this view too (81/123).
-	// ExperimentalSubagentPanel gates the subagent panel package (task 495);
-	// the frontend snapshots it at boot, so a change needs a restart.
-	ExperimentalSubagentPanel bool `json:"experimentalSubagentPanel"`
+	// tl2053 B1：experimentalSubagentPanel 视图字段随页移除退役（面板恒开）。
 	// ExperimentalSessionWall gates the session graph wall (task 505);
 	// the frontend snapshots it at boot, so a change needs a restart.
 	ExperimentalSessionWall bool `json:"experimentalSessionWall"`
@@ -919,9 +912,7 @@ type DesktopStartupSettingsView struct {
 	// ExperimentalHeartbeatBackground is the heartbeat background mode (task
 	// 742, default false); the engine reads the switch at call time.
 	ExperimentalHeartbeatBackground bool `json:"experimentalHeartbeatBackground"`
-	// ExperimentalSubagentDetail gates the subagent detail view (task 507);
-	// the frontend re-applies it on settings save, no restart needed.
-	ExperimentalSubagentDetail bool `json:"experimentalSubagentDetail"`
+	// tl2053 B1：experimentalSubagentDetail 视图字段随页移除退役（恒走增强形态）。
 	// TabPermissionIndicator is the resolved tab permission indicator setting
 	// (task 651): badge (default) | off | background. The frontend re-applies
 	// it on settings save, no restart needed.
@@ -940,7 +931,7 @@ type DesktopStartupSettingsView struct {
 	ExperimentalContextBudget      bool `json:"experimentalContextBudget"`
 	ExperimentalResearchBudget     bool `json:"experimentalResearchBudget"`
 	ExperimentalQuestionSearch     bool `json:"experimentalQuestionSearch"`
-	ExperimentalSubagentTps        bool `json:"experimentalSubagentTps"`
+	// tl2053 B1：experimentalSubagentTps 视图字段随页移除退役（读数恒显）。
 	ExperimentalCompletionSummary  bool `json:"experimentalCompletionSummary"`
 	ExperimentalQuickCommands      bool `json:"experimentalQuickCommands"`
 	// tl1787 件⑤/A: ranges 主动局部压缩族读数（与上一个 struct 同字段集）。
@@ -1809,7 +1800,7 @@ func (a *App) DesktopStartupSettings() (view DesktopStartupSettingsView) {
 		// applyLabFlags，缺此行折叠开关永远读 false）。
 		view.ExperimentalComposerToolsFold = cfg.Desktop.ExperimentalComposerToolsFold
 		// 任务 686: workflow visualization panel readback (two-view lesson).
-		view.ExperimentalSubagentPanel = cfg.Desktop.ExperimentalSubagentPanel
+		// tl2053 B1：视图填充随字段退役删除（面板恒开）。
 		view.ExperimentalSessionWall = cfg.Desktop.ExperimentalSessionWall
 		view.ExperimentalPromptHistoryPicker = cfg.Desktop.ExperimentalPromptHistoryPicker
 		// Task 506: tab-strip adaptive compression readback.
@@ -1817,7 +1808,7 @@ func (a *App) DesktopStartupSettings() (view DesktopStartupSettingsView) {
 		// Task 742: heartbeat background mode readback.
 		view.ExperimentalHeartbeatBackground = cfg.Desktop.ExperimentalHeartbeatBackground
 		// Task 507: subagent detail view readback.
-		view.ExperimentalSubagentDetail = cfg.Desktop.ExperimentalSubagentDetail
+		// tl2053 B1：视图填充随字段退役删除（恒走增强形态）。
 		// Task 651: tab permission indicator readback (resolved — legacy
 		// experimental_tab_mode_tint folds in server-side).
 		view.TabPermissionIndicator = cfg.TabPermissionIndicatorResolved()
@@ -1826,7 +1817,7 @@ func (a *App) DesktopStartupSettings() (view DesktopStartupSettingsView) {
 		view.ExperimentalContextBudget = cfg.ContextBudgetEnabled()
 		view.ExperimentalResearchBudget = cfg.ResearchBudgetEnabled()
 		view.ExperimentalQuestionSearch = cfg.DesktopQuestionSearchEnabled()
-		view.ExperimentalSubagentTps = cfg.DesktopSubagentTpsEnabled()
+		// tl2053 B1：视图填充随字段退役删除（读数恒显）。
 		view.ExperimentalCompletionSummary = cfg.DesktopCompletionSummaryEnabled()
 		view.ExperimentalQuickCommands = cfg.Desktop.ExperimentalQuickCommands
 		// tl1787 件⑤/A: ranges 主动局部压缩族读数（tl1397 迭代一开关 +
@@ -2126,7 +2117,7 @@ func (a *App) Settings() SettingsView {
 		// tl 1165: smooth streaming scroll follow readback (two-view lesson).
 		ExperimentalSmoothScrollFollow: cfg.Desktop.ExperimentalSmoothScrollFollow,
 		// tl1855：startup splash 快照 readback 随撤开关退役（遮罩恒显，件①）。
-		ExperimentalSubagentPanel:       cfg.Desktop.ExperimentalSubagentPanel,
+		// tl2053 B1：视图装配随字段退役删除（面板恒开）。
 		ExperimentalSessionWall:         cfg.Desktop.ExperimentalSessionWall,
 		ExperimentalPromptHistoryPicker: cfg.Desktop.ExperimentalPromptHistoryPicker,
 		// Task 506: tab-strip adaptive compression readback.
@@ -2134,7 +2125,7 @@ func (a *App) Settings() SettingsView {
 		// Task 742: heartbeat background mode readback.
 		ExperimentalHeartbeatBackground: cfg.Desktop.ExperimentalHeartbeatBackground,
 		// Task 507: subagent detail view readback.
-		ExperimentalSubagentDetail: cfg.Desktop.ExperimentalSubagentDetail,
+		// tl2053 B1：视图装配随字段退役删除（恒走增强形态）。
 		// Task 651: tab permission indicator readback (resolved).
 		TabPermissionIndicator: cfg.TabPermissionIndicatorResolved(),
 		// Task 265 lab intake: nil-means-on switches resolved here.
@@ -2142,7 +2133,7 @@ func (a *App) Settings() SettingsView {
 		ExperimentalContextBudget:      cfg.ContextBudgetEnabled(),
 		ExperimentalResearchBudget:     cfg.ResearchBudgetEnabled(),
 		ExperimentalQuestionSearch:     cfg.DesktopQuestionSearchEnabled(),
-		ExperimentalSubagentTps:        cfg.DesktopSubagentTpsEnabled(),
+		// tl2053 B1：视图装配随字段退役删除（读数恒显）。
 		ExperimentalCompletionSummary:  cfg.DesktopCompletionSummaryEnabled(),
 		ExperimentalQuickCommands:      cfg.Desktop.ExperimentalQuickCommands,
 		// tl1787 件⑤/A: ranges 主动局部压缩族读数（与 view 装配点同字段集）。

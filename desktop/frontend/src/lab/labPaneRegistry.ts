@@ -12,8 +12,9 @@ export type ExperimentFeatureId =
   //                        modelCapabilityFilter shown read-only inside the card)
   //   contextGovernance  = M3 压缩/预算族 (compactionParallel + budgetControl +
   //                        compressOpt + cacheTuning)
-  //   subagentSuite      = M4 子代理族   (subagentPanel + subagentDetail +
-  //                        subagentTps; subagentPolicy retired by tl1933)
+  //   （tl2053 B1：subagentSuite = 原 M4 子代理族 (subagentPanel +
+  //     subagentDetail + subagentTps) 随页整页移除——3 能力恒开（详情视图删
+  //     保底形态分支只留增强形态），旧配置值忽略。）
   //   devDebug           = M5 开发调试族 (lifecycleNoiseGate; cdpDebugPort
   //                        moved to the Local-server settings page since tl1901)
   //   updateFeedback     = M6 更新/反馈族 (restartUpdate + feedback)
@@ -100,10 +101,10 @@ export type ExperimentFeatureId =
   // single-switch card.
   | "safetyCostControl"
   // Task 561: the merged family-card ids (M1 autonomousRunGuard was absorbed
-  // by safetyCostControl in task 517).
+  // by safetyCostControl in task 517). tl2053 B1：subagentSuite id 随页移除
+  // 出 union（3 能力恒开，无配置面）。
   | "modelStrategy"
   | "contextGovernance"
-  | "subagentSuite"
   | "devDebug"
   | "updateFeedback"
   | "sessionStore"
@@ -190,7 +191,9 @@ export const LAB_PANE_IDS: ReadonlySet<string> = new Set([
   // 四散条独立 pane id 摘除（961 先例）。
   "sessionTaskPanels",
   "searchHistory",
-  "subagentSuite",
+  // tl2053 B1：subagentSuite 白名单 id 随页整页移除（3 能力恒开，无配置面；
+  // 旧配置值忽略）。tl2053 B2：inputSelection 白名单 id 随页移除（同口径，
+  // 随 B2 commit 摘除）。
   "inputSelection",
   "usageMonitoring",
   "updateFeedback",

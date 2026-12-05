@@ -1,6 +1,5 @@
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { Activity, CircleDollarSign, CircleGauge, Database, FileOutput, Folder, Gauge, GitBranch, HardDrive, Layers, Percent, PieChart, Puzzle, RefreshCw, Repeat, RotateCw, Server, Settings, Square, Timer, Unplug, Wallet, Zap, CircleAlert } from "lucide-react";
-import { labFlagEnabled } from "../lib/labFlags";
 import { AnchoredPopover } from "./AnchoredPopover";
 import { McpFailureAdvicePopover } from "./McpFailureAdvicePopover";
 import { RemoteConnectionErrorDialog } from "./RemoteConnectionErrorDialog";
@@ -858,7 +857,8 @@ function JobsStatusBarChip({
                         <small>
                           {job.kind} · {job.status}
                           {open ? ` · ${formatJobElapsed(job.startedAt, now, t)}` : ""}
-                          {labFlagEnabled("subagentTps") && job.tps ? ` · ~${job.tps} tok/s` : ""}
+                          {/* tl2053 B1：读数恒显（subagentTps 开关退役，false 分支删除）。 */}
+                          {job.tps ? ` · ~${job.tps} tok/s` : ""}
                         </small>
                       </span>
                       <button

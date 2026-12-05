@@ -4,6 +4,8 @@ import (
 	"fmt"
 	"strings"
 	"testing"
+
+	"github.com/BurntSushi/toml"
 )
 
 // Same failure mode as the autopilot keys next door: the user-config renderer writes
@@ -141,42 +143,44 @@ func TestTask506TabCompressRoundTrip(t *testing.T) {
 	}
 }
 
-// 任务 507: subagent detail view is a plain default-off desktop bool (dual
-// state: off = plan C inline preview + widen affordance, on = plan A read-only
-// in-dock detail view). An untouched config must render false (ships off,
-// 铁律 2), enabling must render true, and flipping back off must stay
-// recorded — the fixed-key-set renderer would otherwise drop the key on the
-// next save and the switch would spring back off (81/123 lesson).
-func TestTask507SubagentDetailRoundTrip(t *testing.T) {
-	out := RenderTOMLForScope(&Config{}, RenderScopeUser)
-	if !strings.Contains(out, "experimental_subagent_detail = false") {
-		t.Fatalf("subagent detail ships off: missing false render\n---\n%s", out)
+// tl2053 B1（用户图4「移除子代理页，相当于常开」）：任务 507 的双态开关随
+// 「子代理」页整页移除退役——三键字段自 struct 删除，手写存量行 decode 后
+// 必须落在 Undecoded（重加墓碑字段即红），渲染面不再输出（fixed-key-set
+// 下次保存掉行），deprecated 清单承接可见性。原 TestTask507SubagentDetail
+// RoundTrip（ships off + 双态往返）随开关退役删除。
+func TestRetiredSubagentPageKeysSaveDropLines(t *testing.T) {
+	oldCfg := `
+[desktop]
+experimental_subagent_panel = true
+experimental_subagent_detail = false
+experimental_subagent_tps = true
+`
+	var got Config
+	md, err := toml.Decode(oldCfg, &got)
+	if err != nil {
+		t.Fatalf("config with the three retired subagent keys does not parse: %v", err)
 	}
-	// The sibling task-495 key must stay rendered too — inserting the new
-	// line must not displace its neighbours.
-	if !strings.Contains(out, "experimental_subagent_panel = false") {
-		t.Fatalf("rendering the 507 key displaced the 495 panel key\n---\n%s", out)
+	undecoded := map[string]bool{}
+	for _, k := range md.Undecoded() {
+		undecoded[k.String()] = true
 	}
-
-	on := &Config{}
-	if err := on.SetExperimentalSubagentDetail(true); err != nil {
-		t.Fatalf("set subagent detail: %v", err)
+	for _, key := range []string{
+		"desktop.experimental_subagent_panel",
+		"desktop.experimental_subagent_detail",
+		"desktop.experimental_subagent_tps",
+	} {
+		if !undecoded[key] {
+			t.Fatalf("retired key %s must be undecoded (tl2053 B1: no struct field left — re-adding the tombstone field turns this red), got %v", key, undecoded)
+		}
+		if hint, ok := deprecatedConfigKeys[key]; !ok || !strings.Contains(hint, "tl2053 B1") {
+			t.Fatalf("retired key %s must carry a tl2053 B1 deprecated hint (got %q, %v)", key, hint, ok)
+		}
 	}
-	if !on.Desktop.ExperimentalSubagentDetail {
-		t.Fatal("the setter must flip the desktop field")
-	}
-	out = RenderTOMLForScope(on, RenderScopeUser)
-	if !strings.Contains(out, "experimental_subagent_detail = true") {
-		t.Fatalf("enable must render true\n---\n%s", out)
-	}
-
-	off := &Config{}
-	if err := off.SetExperimentalSubagentDetail(false); err != nil {
-		t.Fatalf("set subagent detail off: %v", err)
-	}
-	out = RenderTOMLForScope(off, RenderScopeUser)
-	if !strings.Contains(out, "experimental_subagent_detail = false") {
-		t.Fatalf("explicit off must survive the render\n---\n%s", out)
+	rendered := RenderTOMLForScope(&got, RenderScopeUser)
+	for _, key := range []string{"experimental_subagent_panel", "experimental_subagent_detail", "experimental_subagent_tps"} {
+		if strings.Contains(rendered, key) {
+			t.Fatalf("retired key %s must not render back on save (fixed-key-set drops the line):\n%s", key, rendered)
+		}
 	}
 }
 
@@ -193,13 +197,11 @@ func TestTask651TabPermissionIndicatorRoundTrip(t *testing.T) {
 	if !strings.Contains(out, "experimental_tab_mode_tint = false") {
 		t.Fatalf("legacy 504 key must stay rendered (449 precedent): %s", out)
 	}
-	// The task-506/507 sibling keys must stay rendered too — inserting the new
-	// line must not displace its neighbours.
+	// The task-506 sibling key must stay rendered too — inserting the new
+	// line must not displace its neighbours. tl2053 B1：507 detail 邻位断言随
+	// 键退役移除（fixed-key-set 集合随键收缩）。
 	if !strings.Contains(out, "experimental_tab_compress = false") {
 		t.Fatalf("rendering the 651 key displaced the 506 compress key: %s", out)
-	}
-	if !strings.Contains(out, "experimental_subagent_detail = false") {
-		t.Fatalf("rendering the 651 key displaced the 507 detail key: %s", out)
 	}
 
 	for _, mode := range []string{"badge", "off", "background"} {
@@ -261,7 +263,7 @@ func TestTask265NilMeansOnSwitchesRoundTrip(t *testing.T) {
 		"experimental_context_budget = true",
 		"experimental_research_budget = true",
 		"experimental_question_search = true",
-		"experimental_subagent_tps = true",
+		// tl2053 B1：subagent_tps 期望行随字段退役移除（读数恒显，键已退役）。
 		"experimental_completion_summary = true",
 	} {
 		if !strings.Contains(out, want) {
@@ -283,16 +285,14 @@ func TestTask265NilMeansOnSwitchesRoundTrip(t *testing.T) {
 	if err := off.SetExperimentalQuestionSearch(false); err != nil {
 		t.Fatalf("set question search: %v", err)
 	}
-	if err := off.SetExperimentalSubagentTps(false); err != nil {
-		t.Fatalf("set subagent tps: %v", err)
-	}
+	// tl2053 B1：SetExperimentalSubagentTps 行随字段退役删除。
 	if err := off.SetExperimentalCompletionSummary(false); err != nil {
 		t.Fatalf("set completion summary: %v", err)
 	}
 	if off.CompactionParallelEnabled() || off.ContextBudgetEnabled() || off.ResearchBudgetEnabled() {
 		t.Fatal("explicitly off agent switches must read back disabled")
 	}
-	if off.DesktopQuestionSearchEnabled() || off.DesktopSubagentTpsEnabled() || off.DesktopCompletionSummaryEnabled() {
+	if off.DesktopQuestionSearchEnabled() || off.DesktopCompletionSummaryEnabled() {
 		t.Fatal("explicitly off desktop switches must read back disabled")
 	}
 	out = RenderTOMLForScope(off, RenderScopeUser)
@@ -301,7 +301,6 @@ func TestTask265NilMeansOnSwitchesRoundTrip(t *testing.T) {
 		"experimental_context_budget = false",
 		"experimental_research_budget = false",
 		"experimental_question_search = false",
-		"experimental_subagent_tps = false",
 		"experimental_completion_summary = false",
 	} {
 		if !strings.Contains(out, want) {

@@ -206,14 +206,14 @@ export function findMatchingJobTps(
 }
 
 /**
- * Formats the live sub-agent throughput readout (`~N tok/s`, TPS-A C1 contract)
- * gated by the `subagentTps` lab flag. Returns `""` when disabled or zero.
+ * Formats the live sub-agent throughput readout (`~N tok/s`, TPS-A C1 contract).
+ * tl2053 B1：`subagentTps` lab flag 随子代理页移除退役——读数恒显（原
+ * `enabled` 形参与其 false 分支删除）。Returns `""` for zero/invalid values.
  */
 export function formatSubagentTps(
   tps: number | undefined,
-  enabled: boolean,
 ): string {
-  if (!enabled || typeof tps !== "number" || !Number.isFinite(tps) || tps <= 0) {
+  if (typeof tps !== "number" || !Number.isFinite(tps) || tps <= 0) {
     return "";
   }
   return `~${Math.round(tps)} tok/s`;

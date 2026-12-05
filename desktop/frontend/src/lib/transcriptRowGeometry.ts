@@ -1,6 +1,6 @@
 import type { ResolvedReasoningDisplayMode } from "./reasoningDisplayPreference";
 import type { SessionExperience, WorkProcessPresentation } from "./sessionExperience";
-import { labFlagEnabled } from "./labFlags";
+// tl2053 B1：labFlags import 随 subagentPanel gate 退役摘除（本文件已无 flag 读点）。
 import { isGeometryFrameOpen, noteGeometrySample } from "./sessionMonitor";
 import { isSubagentToolName } from "./subagentDirectory";
 import { isTerminalSubagentPhase } from "./useController";
@@ -82,10 +82,11 @@ export function resolveToolCardDefaultOpen(
   // subagent card opts out of the unconditional deep expand: terminal phase on
   // a live card, or a non-running status on a hydrated card whose in-memory
   // progress preview is gone. Running cards keep every existing expand path
-  // below.
+  // below. tl2053 B1：面板开关退役恒开——`!(ended && true)` 化简为 `!ended`，
+  // 行为=开关常开用户的原语义（flag 读取与 false 分支删除）。
   const subagentEnded = (item.subagentProgress !== undefined && isTerminalSubagentPhase(item.subagentProgress.phase))
     || (isSubagentToolName(item.name) && item.status !== "running");
-  const keepSubagentReasoningExpanded = experience === "deep" && !(subagentEnded && labFlagEnabled("subagentPanel"));
+  const keepSubagentReasoningExpanded = experience === "deep" && !subagentEnded;
   return (nestedCount > 0 && item.status === "running")
     || (liveFollow && Boolean(item.subagentProgress) && item.status === "running")
     || (liveFollow && subagentReasoningRunning)

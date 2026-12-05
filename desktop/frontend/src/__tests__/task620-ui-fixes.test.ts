@@ -46,29 +46,18 @@ ok(inbox.includes('className="collab-inbox-panel__maint"')
 ok(inbox.includes("collabInbox.cleaned") && inbox.includes("collabInbox.cleanNothing"),
   "the clean-now click renders a removed-count feedback");
 
-// ② 子代理标签 checkbox 移墙 + 前置闸。
+// ② 子代理标签 checkbox 移墙（tl2053 B1：前置闸随面板撤开关退役——标签恒
+//    可勾选，原置灰联动与指认提示随双态退役；重加闸而无开关即红）。
 {
   // tl1309 卡④：todoSidebar 面板分支退役并入 tabManagement 卡——切片随迁
   // tabManagement→smartAutomation（标签显隐墙现在挂标签页管理卡尾部）。
   const sidebarCard = cardSlice('{selected === "tabManagement" && (', '{selected === "smartAutomation" && (');
   ok(sidebarCard.includes('["subagents", "workspace.subagentsTab"]'),
     "the subagents tab row lives in the sidebar-enhancement card's visibility wall");
-  ok(sidebarCard.includes('tabId === "subagents" && !Boolean(s.experimentalSubagentPanel)'),
-    "the subagents row carries its own subagent-panel precondition (grey-out linkage)");
-  ok(sidebarCard.includes('t("settings.subagentPanelTabDisabledHint")'),
-    "the wall names the switch to flip when the subagent panel is off");
-  // 742 合卡后 tabCompress 面板分支已并入 tabManagement，subagentSuite 的
-  // 下一分支变为 sessionWall——切片终点随分支序更新（778 收口）。
-  // tl1309 卡④：sessionWall 分支退役入 sessionTaskPanels（其在源码序中位于
-  // subagentSuite 之前，不能作终点）——终点随迁物理下一分支 startupLoading。
-  // tl1855 件①：startupLoading pane 随撤开关整体退役——终点再随迁物理下一
-  // 分支 tabManagement（旧 marker 不存在会让 cardSlice 返回空，742 同款教训）。
-  const subagentCard = cardSlice('{selected === "subagentSuite" && (', '{selected === "tabManagement" && (');
-  ok(subagentCard.length > 0, "the subagent-suite card branch located");
-  ok(!subagentCard.includes('isDockTabHidden("subagents")'),
-    "the subagent-suite card no longer renders its own tab-visibility checkbox");
-  ok(subagentCard.includes("app.SetExperimentalSubagentPanel(on)"),
-    "the subagent-panel switch itself stays in the subagent-suite card");
+  ok(!sidebarCard.includes("s.experimentalSubagentPanel") && !sidebarCard.includes("subagentPanelTabDisabledHint"),
+    "tl2053 B1: the subagent-panel precondition gate and its hint are retired from the wall");
+  ok(!sidebarCard.includes("isDockTabHidden(\"subagents\")") || sidebarCard.includes('["subagents", "workspace.subagentsTab"]'),
+    "the subagents row keeps its visibility-wall checkbox (hide/show still user-controlled)");
 }
 
 // ③ hover 反馈。

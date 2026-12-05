@@ -138,7 +138,8 @@ console.log("\ntask 561 lab regroup + merged cards");
   // 组退役——28→27（tl1772 memoryIndexSlim 同款）。tl1855：「启动与加载」
   // 卡随撤开关整体退役（页内仅启动遮罩一项）——27→26。
   // tl2024：checkpointDrift 入存储组——26→27（基点预存红收口，tl2039）。
-  ok(defEntries.length === 27, `default layout carries exactly 27 rail entries (tl2024 checkpointDrift rides storage; got ${defEntries.length})`);
+  // tl2053 B1/B2：subagentSuite 页移除（B1 commit）——27→26。
+  ok(defEntries.length === 26, `default layout carries exactly 26 rail entries (tl2053 B1 retirement; got ${defEntries.length})`);
   // yaml 与内置默认同构同序（yaml 用 6 空格缩进标 entries、10 空格标 members）。
   const yamlText = readFileSync(fileURLToPath(new URL("../lab/lab-layout.yaml", import.meta.url)), "utf8");
   const yamlEntries = [...yamlText.matchAll(/^ {6}- id: (\w+)$/gm)].map((m) => m[1]);
@@ -184,10 +185,11 @@ console.log("\ntask 561 lab regroup + merged cards");
   // 退役 → ui 8→7，总数 26。tl2024：checkpointDrift 卡入存储组 → storage
   // 3→4、总数 27（本 pin 漏跟=基点预存红，tl2039 顺手收口；tl2039 成员行
   // 登记不占 rail，census 不变）。
-  ok(groups["automation"] === 4 && groups["efficiency"] === 5 && groups["ui"] === 7 &&
+  // tl2053 B1：subagentSuite 页移除出 ui 组——ui 7→6。
+  ok(groups["automation"] === 4 && groups["efficiency"] === 5 && groups["ui"] === 6 &&
      groups["observability"] === 4 && groups["dev-debug"] === 1 && groups["storage"] === 4 && groups["infra"] === 2 &&
      groups["memory-context"] === undefined,
-    `group counts are 4/5/7/4/1/4/2 across 7 groups (tl2024 checkpointDrift rides storage; got ${JSON.stringify(groups)})`);
+    `group counts are 4/5/6/4/1/4/2 across 7 groups (tl2053 B1 retirement; got ${JSON.stringify(groups)})`);
   ok(new Set(defEntries).size === defEntries.length, "no duplicate rail ids");
   // 任务 722 六点：safetyCostControl 在提效组；sessionCollabAutoFold /
   // messageMerge 以成员身份存在，不再占 rail 入口（tl2002: compactModel 成员
@@ -234,14 +236,10 @@ const families: Array<{ id: string; endMarker: string; members: Array<{ label: s
     { label: "M3 coldCacheCompact", field: "s.experimentalColdCacheCompact", setter: "app.SetExperimentalColdCacheCompact(on)" },
     { label: "M3 cacheTuning", field: "s.experimentalCacheTuning", setter: "app.SetExperimentalCacheTuning(on)" },
   ] },
-  // 任务 742：tabCompress pane 退役并入 tabManagement 合并卡——endMarker
-  // 随迁到新卡（旧 marker 不存在会让 cardSlice 返回空、测试假红/假绿）。
-  { id: "subagentSuite", endMarker: '{selected === "tabManagement" && (', members: [
-    { label: "M4 subagentPanel", field: "s.experimentalSubagentPanel", setter: "app.SetExperimentalSubagentPanel(on)" },
-    { label: "M4 subagentDetail", field: "s.experimentalSubagentDetail", setter: "app.SetExperimentalSubagentDetail(on)" },
-    // tl1933：subagentPolicy 成员行随三档整体退役摘除（成员清单 4→3）。
-    { label: "M4 subagentTps", field: "s.experimentalSubagentTps", setter: "app.SetExperimentalSubagentTps(on)" },
-  ] },
+  // tl2053 B1（用户图4「移除子代理页，相当于常开」）：subagentSuite pane/
+  // 三成员行随页整页移除退役——原 M4 家族条目（panel/detail/tps 三键三
+  // setter）随页消亡（重加 setter 接线而无 pane 即红）；退役配置面由
+  // internal/config retired 测试承接。
   // tl-1048：zcodeTaskBus pane 随 8787 任务总线退役——devDebug 的 endMarker
   // 随迁到物理下一个卡（旧 marker 不存在会让 cardSlice 返回空、测试假红/假
   // 绿）。tl1741 返修：cdpDebugPort 成员行回归为无开关展示行（主键退役）。
@@ -500,7 +498,8 @@ for (const id of [
   ok(!panel.includes(`{selected === "${id}" &&`), `pane drops the folded ${id} branch`);
 }
 for (const id of [
-  "safetyCostControl", "modelStrategy", "contextGovernance", "subagentSuite",
+  // tl2053 B1：subagentSuite id 随页移除出 union（重加 id 而无 pane 即红）。
+  "safetyCostControl", "modelStrategy", "contextGovernance",
   "devDebug", "updateFeedback", "sessionStore",
   // 任务 782：三张合并卡容器 id 进 union。
   "viewLayout", "searchHistory", "inputSelection",
@@ -532,10 +531,9 @@ for (const setter of [
   "app.SetExperimentalProactiveCompact(on)",
   "app.SetExperimentalColdCacheCompact(on)",
   "app.SetExperimentalCacheTuning(on)",
-  "app.SetExperimentalSubagentPanel(on)",
-  "app.SetExperimentalSubagentDetail(on)",
+  // tl2053 B1：app.SetExperimentalSubagentPanel/Detail/Tps(on) 三行随「子代理」
+  // 页整页移除退役（pane 与 setter 接线随页消亡；tl1933 subagentPolicy 同款）。
   // tl1933: app.SetExperimentalSubagentPolicy(on) retired with the three-tier policy.
-  "app.SetExperimentalSubagentTps(on)",
   // tl1741 返修：SetExperimentalCDPDebugPort 随主键退役撤出清单（cdpDebugPort
   // 成员行=无开关展示行；负钉在 M8 撤开关清单）。
   "app.SetExperimentalLifecycleNoiseGate(on)",

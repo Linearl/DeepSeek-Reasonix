@@ -216,10 +216,9 @@ var labFeatureTiers = []labFeatureTier{
 	{"sessionWall", LabTierRecommended, []string{"experimental_session_wall"}, "ui"},
 	// tl1741：workflowPanel 条目随撤开关退役（用户 20261121 三拍；工作流模板
 	// 家族子键随之）——面板/模板常显，deprecated 清单承接存量键。
-	// tl1487 三组①：任务面板、子代理详情视图可选→推荐（用户 20261107 八组
-	// 清单；前端同步）。
-	{"subagentPanel", LabTierRecommended, []string{"experimental_subagent_panel"}, "ui"},
-	{"subagentDetail", LabTierRecommended, []string{"experimental_subagent_detail"}, "ui"},
+	// tl2053 B1（用户图4）：subagentPanel/subagentDetail 条目随「子代理」页
+	// 整页移除退役——任务面板恒开、详情视图恒走增强形态，deprecated 清单
+	// 承接存量键。
 	// tl1487 二组⑤/⑥：任务完成摘要、自动加载更早消息可选→推荐（用户
 	// 20261107 八组清单；前端同步）。
 	{"completionSummary", LabTierRecommended, []string{"experimental_completion_summary"}, "ui"},
@@ -246,7 +245,8 @@ var labFeatureTiers = []labFeatureTier{
 	{"editResend", LabTierOptional, []string{"experimental_edit_resend"}, "ui"},
 	// ── observability（可观测性，2 项）───────────────────────────
 	{"monitoring", LabTierRecommended, []string{"experimental_session_monitor", "experimental_perf_monitor", "experimental_heap_high_profile"}, "observability"}, // heap_high_profile 为 task 501 家族子键（rides perf_monitor）
-	{"subagentTps", LabTierOptional, []string{"experimental_subagent_tps"}, "observability"},
+	// tl2053 B1：subagentTps 条目随页移除退役——吞吐读数恒显（原「关闭只
+	// 隐藏读数」分支删除）。
 	// tl1746：任务面板（桌面内嵌只读直读 tasklist.db；铁律 2 默认关=命令面
 	// 板/实验室两入口零渲染，tl serve/export/tl.py 三件套照常）。路径覆盖为
 	// 家族子键（decision_pattern_file_path 先例）；未稳定档——一期纯只读
@@ -670,7 +670,7 @@ func RenderTOMLForScope(c *Config, scope RenderScope) string {
 		fmt.Fprintf(&b, "experimental_todo_sidebar = %v   # desktop: right-dock todo tab + tab visibility/wrap settings (task 259; boot snapshot)\n", c.Desktop.ExperimentalTodoSidebar)
 		// Task 495: fixed-key-set rule - an unlisted key would be dropped on every
 		// save and the switch would flip itself back off (81/123 lesson).
-		fmt.Fprintf(&b, "experimental_subagent_panel = %v   # desktop: right-dock subagent tab + default-collapsed ended subagent cards in deep mode (task 495; boot snapshot)\n", c.Desktop.ExperimentalSubagentPanel)
+		// tl2053 B1：本键写出行随字段退役删除——恒开/恒显，fixed-key-set 渲染下次保存掉行（deprecated 清单承接存量键）。
 		// Task 261: fixed-key-set rule - an unlisted key would be dropped on every
 		// save and the switch would flip itself back off (81/123 lesson).
 		fmt.Fprintf(&b, "experimental_prompt_history_picker = %v   # desktop: composer clock-icon history picker + narrowed ArrowUp trigger (task 261; boot snapshot)\n", c.Desktop.ExperimentalPromptHistoryPicker)
@@ -683,9 +683,7 @@ func RenderTOMLForScope(c *Config, scope RenderScope) string {
 		// Task 742: same fixed-key-set rule — an unlisted key is dropped on
 		// every save and the switch would flip itself back off (81/123 lesson).
 		fmt.Fprintf(&b, "experimental_heartbeat_background = %v   # desktop: heartbeat runs open the topic tab only to submit the prompt, then park it detached (task 264 semantics) — the tab is removed from the strip when the run finishes instead of staying (task 742; default off = pre-742 visible-tab behaviour; engine reads at call time, next run applies)\n", c.Desktop.ExperimentalHeartbeatBackground)
-		// Task 507: same fixed-key-set rule — an unlisted key is dropped on
-		// every save and the switch would flip itself back off (81/123 lesson).
-		fmt.Fprintf(&b, "experimental_subagent_detail = %v   # desktop: subagent dock row click opens the read-only detail view; off keeps the inline preview + widen affordance (task 507; settings save re-applies, no restart)\n", c.Desktop.ExperimentalSubagentDetail)
+		// tl2053 B1：本键写出行随字段退役删除——恒开/恒显，fixed-key-set 渲染下次保存掉行（deprecated 清单承接存量键）。
 		// Task 826: same fixed-key-set rule — an unlisted key is dropped on
 		// every save and the switch would flip itself back off (81/123
 		// lesson). Off renders no hover zone at all (铁律 2 zero regression).
@@ -729,7 +727,7 @@ func RenderTOMLForScope(c *Config, scope RenderScope) string {
 		fmt.Fprintf(&b, "experimental_tab_mode_tint = %v   # desktop: legacy key (task 504), superseded by tab_permission_indicator (task 651; only read while the new key is empty)\n", c.Desktop.ExperimentalTabModeTint)
 		// Task 265 lab intake: render-surface features, nil-means-on pointers.
 		fmt.Fprintf(&b, "experimental_question_search = %v   # desktop: topic-bar search-my-questions entry (task 265; boot snapshot)\n", c.DesktopQuestionSearchEnabled())
-		fmt.Fprintf(&b, "experimental_subagent_tps = %v   # desktop: ~N tok/s readouts on sub-agent cards and the job table (task 265; boot snapshot)\n", c.DesktopSubagentTpsEnabled())
+		// tl2053 B1：本键写出行随字段退役删除——恒开/恒显，fixed-key-set 渲染下次保存掉行（deprecated 清单承接存量键）。
 		fmt.Fprintf(&b, "experimental_completion_summary = %v   # desktop: per-turn result notice on the transcript (task 265; boot snapshot)\n", c.DesktopCompletionSummaryEnabled())
 		fmt.Fprintf(&b, "experimental_quick_commands = %v   # desktop: gate the whole quick-commands surface (task 262; boot snapshot)\n", c.Desktop.ExperimentalQuickCommands)
 		// Task 342 / tl1901: fixed-key-set rule — an unlisted key would be dropped

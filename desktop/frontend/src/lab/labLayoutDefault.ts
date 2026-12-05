@@ -422,26 +422,13 @@ export const LAB_LAYOUT_DEFAULT: StrictLabLayout = {
         },
         // tl1309 卡④：sessionWall/workflowPanel/completionSummary 三散条迁出——
         // 并入上方「会话与任务面板」合并卡（sessionTaskPanels）。
-        {
-          id: "subagentSuite",
-          labelKey: "settings.subagentSuite",
-          // tl1933：experimentalSubagentPolicy 随子代理三档整体退役，onKeys/成员摘除。
-          onKeys: [
-            "experimentalSubagentPanel",
-            "experimentalSubagentDetail",
-            "experimentalSubagentTps",
-          ],
-          members: [
-            // tl1487 三组①：任务面板、子代理详情视图可选→推荐（用户 20261107
-            // 八组清单）。
-            { id: "subagentPanel", labelKey: "settings.subagentPanel", tier: "recommended" },
-            { id: "subagentDetail", labelKey: "settings.subagentDetail", tier: "recommended" },
-            { id: "subagentTps", labelKey: "settings.subagentTps", tier: "optional" },
-          ],
-        },
+        // tl2053 B1（用户图4）：subagentSuite 页整页移除——3 开关恒开（任务
+        // 面板/详情视图/进度吞吐），旧配置值忽略（deprecated 清单承接）。
         // tl1309 卡④：completionSummary 散条迁出——并入「会话与任务面板」卡。
         // 任务 782：输入与选区（合并卡）——草稿持久化 + 选区快捷操作。容器
         // 档 =成员最高档。tl1487 三组②：两成员可选→推荐，容器随之升推荐。
+        // tl2053 B2：本页整页移除（用户图6「所有选项常开」）——条目随 B2
+        // commit 摘除。
         {
           id: "inputSelection",
           labelKey: "settings.inputSelection",

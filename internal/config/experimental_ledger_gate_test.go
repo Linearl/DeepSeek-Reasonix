@@ -107,18 +107,19 @@ func unregisteredExperimentalKeys(keys []string) []string {
 
 // TestExperimentalKeysAllRegisteredInLedgers —— 正例门禁：Config 树上每个
 // experimental_* 键必须落三表之一，任一键账外即红。三重防御：
-//   - 键数下限 112 = tl2041 删键批后对账（20261205 实测
-//     collectExperimentalTOMLKeys(Default())：A/B/C 三段 10 字段退役后余
-//     112；此前 20261116 快照为 108，期间活键自然增长）；扫描器若漏扫某个
+//   - 键数下限 109 = tl2053 B1 删键批后对账（20261205 实测
+//     collectExperimentalTOMLKeys(Default())：B1 三字段退役后余 109；tl2041
+//     删键批后为 112，期间活键自然增长按实测为准）；扫描器若漏扫某个
 //     定义区，键数跌破下限立刻红（防假阴性）。退役删键合法跌破时随删键
-//     commit 顺手下调本数字——删键留痕，免费的清账哨兵；
-//   - 空集防御并入下限（0 < 112 同样触发）；
+//     commit 顺手下调本数字——删键留痕，免费的清账哨兵（B2 两键、B3 一键
+//     随各 commit 再下调）；
+//   - 空集防御并入下限（0 < 109 同样触发）；
 //   - owner 列断言（tl2041 D 段）：三表全部登记键缺 owner 即红（宪法判据
 //     D13「保留终局须登记 owner」的结构化落点）。
 func TestExperimentalKeysAllRegisteredInLedgers(t *testing.T) {
 	keys := collectExperimentalTOMLKeys(Default())
-	if len(keys) < 112 {
-		t.Fatalf("collectExperimentalTOMLKeys(Default()) 只扫到 %d 个 experimental_* 键（下限 112 = tl2041 删键批后对账全集）——扫描器漏扫，本门禁不可信", len(keys))
+	if len(keys) < 109 {
+		t.Fatalf("collectExperimentalTOMLKeys(Default()) 只扫到 %d 个 experimental_* 键（下限 109 = tl2053 B1 删键批后对账全集）——扫描器漏扫，本门禁不可信", len(keys))
 	}
 	if missing := unregisteredExperimentalKeys(keys); len(missing) > 0 {
 		t.Fatalf("这些 experimental_* 键未落任何登记表（宪法 IV：新实验键必须入 labFeatureTiers / labNonFeatureKeys / desktopRenderOmissions 之一并逐键给理由——账外欠条清不到，违宪审查 20261115 违宪-1）: %v", missing)

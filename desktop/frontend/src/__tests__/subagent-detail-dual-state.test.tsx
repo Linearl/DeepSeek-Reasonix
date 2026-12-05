@@ -1,24 +1,31 @@
 // Run: tsx src/__tests__/subagent-detail-dual-state.test.tsx
-// 任务 507: the subagent detail view dual state behind ONE switch
-// (experimental_subagent_detail, default off). Contract under test:
-// - widen clamp math (plan C): target 620, available width always wins,
-//   dock minimum floors the result, already-wider widths stay untouched;
-// - lab flags: the new gate ships off and flips live via applyLabFlags;
-// - OFF state (plan C fallback, 行为等价): a row click expands the exact 495
-//   inline preview (no detail view, no back button), the widen toolbar only
-//   renders where the width commands are wired, and clicking it toggles;
-// - ON state (plan A): a row click opens the read-only in-dock detail view
-//   (back button + read-only notice, zero input elements), running entries
-//   show the in-memory progress preview, ended hydrated entries fall back to
-//   the name+status note, back returns to the list, and nothing survives a
-//   remount (不持久化).
+// 任务 507 → tl2053 B1（用户图4「相当于常开」）：子代理详情视图撤开关常开——
+// 增强形态（plan A）恒走，plan-C 保底形态（行内预览展开 + 双态 gate）随
+// 开关退役删除（重加 detailEnabled prop 或 subagentDetail flag 即 TS 编译错
+// =破坏即红）。Contract under test:
+// - widen clamp math: target 620, available width always wins, dock minimum
+//   floors the result, already-wider widths stay untouched;
+// - lab flags: the retired flags are gone from the registry (zero residue);
+// - 恒开增强形态: a row click opens the read-only in-dock detail view (back
+//   button + read-only notice, zero input elements), running entries show the
+//   in-memory progress preview, ended hydrated entries fall back to the
+//   name+status note, back returns to the list, and nothing survives a
+//   remount (不持久化); the inline plan-C expansion never renders again.
 
+import { readFileSync } from "node:fs";
+import { dirname, resolve } from "node:path";
 import assert from "node:assert/strict";
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { JSDOM } from "jsdom";
 
-const dom = new JSDOM("<!doctype html><html><body></body></html>", { url: "http://localhost/" });
+// tl2053 B1：恒开详情视图合法渲染 transcript replay 面（TranscriptProjection
+// 系组件依赖 rAF）——JSDOM 启 pretendToBeVisual 供 requestAnimationFrame。
+const dom = new JSDOM("<!doctype html><html><body></body></html>", { url: "http://localhost/", pretendToBeVisual: true });
+if (typeof globalThis.requestAnimationFrame !== "function") {
+  globalThis.requestAnimationFrame = dom.window.requestAnimationFrame.bind(dom.window) as typeof requestAnimationFrame;
+  globalThis.cancelAnimationFrame = dom.window.cancelAnimationFrame.bind(dom.window) as typeof cancelAnimationFrame;
+}
 (globalThis as typeof globalThis & { IS_REACT_ACT_ENVIRONMENT: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 globalThis.window = dom.window as unknown as Window & typeof globalThis;
 globalThis.document = dom.window.document;
@@ -36,8 +43,8 @@ function eq(actual: unknown, expected: unknown, label: string) {
   }
 }
 
+const here = dirname(fileURLToPath(import.meta.url));
 const layout = await import("../store/layout");
-const labFlags = await import("../lib/labFlags");
 const { buildSubagentDirectory } = await import("../lib/subagentDirectory");
 const { SubagentsDockPanel } = await import("../components/SubagentsDockPanel");
 const { LocaleProvider } = await import("../lib/i18n");
@@ -45,6 +52,7 @@ await import("react");
 const { createRoot } = await import("react-dom/client");
 const { act } = await import("react");
 
+import { fileURLToPath } from "node:url";
 import type { Item } from "../lib/useController";
 import type { HistoryMessage } from "../lib/types";
 
@@ -77,14 +85,16 @@ console.log("\nsubagent detail dual state (task 507)");
   eq(clampSubagentsWideWidth(700, 1200), 700, "widen: an already-wider dock stays untouched");
 }
 
-// 2. Lab flags: ships off, flips live.
+// 2. tl2053 B1：subagentDetail/subagentPanel/subagentTps 三 flag 随撤开关
+//    退役出 labFlags 注册表——源级零残留钉（defaults/类型里重加该键即红；
+//    applyLabFlags({subagentDetail:…}) / labFlagEnabled("subagentDetail")
+//    已是 TS 编译错=破坏即红）。
 {
-  labFlags.applyLabFlags({});
-  eq(labFlags.labFlagEnabled("subagentDetail"), false, "flags: subagentDetail ships off");
-  labFlags.applyLabFlags({ subagentDetail: true });
-  eq(labFlags.labFlagEnabled("subagentDetail"), true, "flags: subagentDetail flips live");
-  labFlags.applyLabFlags({});
-  eq(labFlags.labFlagEnabled("subagentDetail"), false, "flags: default restored after reset");
+  const flagsSrc = readFileSync(resolve(here, "../lib/labFlags.ts"), "utf-8");
+  for (const retired of ["subagentDetail", "subagentPanel", "subagentTps"]) {
+    eq(new RegExp(`"${retired}"`).test(flagsSrc.replace(/\/\*\*[\s\S]*?\*\//g, "").replace(/\/\/.*$/gm, "")), false,
+      `flags: retired ${retired} flag is gone from the labFlags registry (tl2053 B1)`);
+  }
 }
 
 const running = subagentTool({
@@ -149,42 +159,43 @@ async function mountPanel(props: Record<string, unknown>) {
   };
 }
 
-// 3. OFF state (plan C fallback): 行为等价 + widen toolbar contract.
+// 3. 恒开增强形态：面板恒走分屏（列表+详情同屏）——plan-C 行内展开面
+//    （subagents-panel__detail / data-subagents-row-live）退役零渲染。
 {
-  eq(markupFor(createElement(SubagentsDockPanel, { directory })).includes("subagents-panel__toolbar"), false,
-    "off: no widen toolbar without the width commands");
-  eq(markupFor(createElement(SubagentsDockPanel, { directory })).includes("subagents-panel__detailview"), false,
-    "off: static render has no detail view");
+  eq(markupFor(createElement(SubagentsDockPanel, { directory })).includes("subagents-panel__detailview"), true,
+    "always-on: static render carries the split detail pane (pick-entry note)");
+  eq(markupFor(createElement(SubagentsDockPanel, { directory })).includes("subagents-panel__detail\""), false,
+    "破坏即红: the plan-C inline expansion markup never renders again (tl2053 B1)");
 
   const panel = await mountPanel({ onToggleWide: () => {} });
   eq(panel.container.querySelector(".subagents-panel__toolbar") !== null, true,
-    "off: the widen toolbar renders where the commands are wired");
+    "the widen toolbar renders where the commands are wired");
   eq(panel.container.querySelectorAll(".subagents-panel__row").length, 3,
-    "off: all three rows render");
+    "all three rows render");
   const widen = panel.container.querySelector(".subagents-panel__wide") as HTMLButtonElement;
-  eq(widen.getAttribute("aria-pressed"), "false", "off: widen starts not-pressed");
+  eq(widen.getAttribute("aria-pressed"), "false", "widen starts not-pressed");
 
-  // Row click: the exact 495 inline preview — never the detail view.
+  // Row click: the read-only detail view — never an inline preview.
   await panel.click(".subagents-panel__row");
-  eq(panel.container.querySelector(".subagents-panel__detail") !== null, true,
-    "off: row click expands the inline preview");
-  eq(panel.container.querySelector(".subagents-panel__detailview") === null, true,
-    "off: row click never opens the detail view");
-  eq(panel.container.querySelector(".subagents-panel__back") === null, true,
-    "off: no back button in the fallback state");
+  eq(panel.container.querySelector(".subagents-panel__detailview") !== null, true,
+    "row click opens the detail view");
+  eq(panel.container.querySelector(".subagents-panel__back") !== null, true,
+    "the detail view carries a back button");
+  eq(panel.container.querySelector(".subagents-panel__detail") === null, true,
+    "破坏即红: row click never renders the inline preview (plan C retired)");
   await panel.unmount();
 }
 
-// 4. OFF state: widen toggle round-trips through the callback.
+// 4. Widen toggle round-trips through the callback.
 {
   let lastNext: boolean | null = null;
   const panel = await mountPanel({ onToggleWide: (next: boolean) => { lastNext = next; } });
   await panel.click(".subagents-panel__wide");
-  eq(lastNext, true, "off: widen click asks for wide");
+  eq(lastNext, true, "widen click asks for wide");
   await panel.unmount();
   const widePanel = await mountPanel({ wide: true, onToggleWide: (next: boolean) => { lastNext = next; } });
   await widePanel.click(".subagents-panel__wide");
-  eq(lastNext, false, "off: a second click asks to restore");
+  eq(lastNext, false, "a second click asks to restore");
   await widePanel.unmount();
 }
 
@@ -193,7 +204,7 @@ async function mountPanel(props: Record<string, unknown>) {
 //    falsely claim the child has ended; ended entries carry the ended
 //    read-only notice and zero inputs).
 {
-  const panel = await mountPanel({ detailEnabled: true });
+  const panel = await mountPanel({});
   // Running entry first: detail shows the in-memory progress preview.
   await panel.click(".subagents-panel__list .subagents-panel__row");
   eq(panel.container.querySelector(".subagents-panel__detailview") !== null, true,
@@ -242,30 +253,30 @@ async function mountPanel(props: Record<string, unknown>) {
 // 6. ON state: selection is component state — a remount lands back on the
 //    pick-entry state (不持久化; the preview itself is memory-only).
 {
-  const panel = await mountPanel({ detailEnabled: true });
+  const panel = await mountPanel({});
   await panel.click(".subagents-panel__list .subagents-panel__row");
   eq(panel.container.querySelector(".subagents-panel__detailview-note") === null, true,
     "persist: detail open before remount");
   await panel.unmount();
-  const fresh = await mountPanel({ detailEnabled: true });
+  const fresh = await mountPanel({});
   eq(fresh.container.querySelector(".subagents-panel__detailview-note") !== null, true,
     "persist: a remount lands back on the pick-entry note");
   await fresh.unmount();
 }
 
-// 7. Gate isolation: with the switch off, even repeated row clicks never
-//    produce the detail view — the click keeps toggling the inline preview
-//    (open → closed), byte-for-byte the plan-C fallback.
+// 7. tl2053 B1 对偶（破坏即红）：恒开形态下行点击恒产详情视图——原「gate
+//    off 时反复点击只切行内预览」分支随双态退役删除；重加 detailEnabled
+//    prop（TS 编译错）或行内展开面（第 3 段负钉）即红。
 {
-  const panel = await mountPanel({ detailEnabled: false });
-  await panel.click(".subagents-panel__row");
-  eq(panel.container.querySelector(".subagents-panel__detail") !== null, true,
-    "gate: first click expands the inline preview");
-  await panel.click(".subagents-panel__row");
-  eq(panel.container.querySelector(".subagents-panel__detail") === null, true,
-    "gate: second click collapses it (toggle still works)");
-  eq(panel.container.querySelector(".subagents-panel__detailview") === null, true,
-    "gate: repeated clicks never render the detail view");
+  const panel = await mountPanel({});
+  await panel.click(".subagents-panel__list .subagents-panel__row");
+  eq(panel.container.querySelector(".subagents-panel__detailview") !== null, true,
+    "always-on: the first row click opens the detail view");
+  await panel.click(".subagents-panel__back");
+  const rows = panel.container.querySelectorAll(".subagents-panel__list .subagents-panel__row");
+  await act(async () => { (rows[rows.length - 1] as HTMLButtonElement).click(); });
+  eq(panel.container.querySelector(".subagents-panel__detailview") !== null, true,
+    "always-on: switching rows re-opens the detail view (no inline fallback)");
   await panel.unmount();
 }
 
@@ -320,7 +331,6 @@ async function mountPanel(props: Record<string, unknown>) {
   await act(async () => {
     root.render(createElement(LocaleProvider, null, createElement(SubagentsDockPanel, {
       directory: liveDirectory,
-      detailEnabled: true,
       sessionPath: "dock-parent.jsonl",
       onReadSubagent,
     })));
@@ -376,7 +386,6 @@ async function mountPanel(props: Record<string, unknown>) {
   await act(async () => {
     root.render(createElement(LocaleProvider, null, createElement(SubagentsDockPanel, {
       directory: buildSubagentDirectory([endedWithRef]),
-      detailEnabled: true,
       sessionPath: "dock-parent.jsonl",
       onReadSubagent,
     })));
@@ -406,7 +415,6 @@ async function mountPanel(props: Record<string, unknown>) {
   await act(async () => {
     pendingRoot.render(createElement(LocaleProvider, null, createElement(SubagentsDockPanel, {
       directory: liveDirectory,
-      detailEnabled: true,
       sessionPath: "dock-parent.jsonl",
       onReadSubagent,
     })));
@@ -449,7 +457,6 @@ async function mountPanel(props: Record<string, unknown>) {
   await act(async () => {
     failedRoot.render(createElement(LocaleProvider, null, createElement(SubagentsDockPanel, {
       directory: buildSubagentDirectory([endedWithRef]),
-      detailEnabled: true,
       sessionPath: "dock-parent.jsonl",
       onReadSubagent,
     })));
@@ -505,7 +512,6 @@ async function mountPanel(props: Record<string, unknown>) {
   await act(async () => {
     reflessRoot.render(createElement(LocaleProvider, null, createElement(SubagentsDockPanel, {
       directory: reflessDirectory,
-      detailEnabled: true,
       sessionPath: "dock-parent.jsonl",
       onReadSubagent,
     })));

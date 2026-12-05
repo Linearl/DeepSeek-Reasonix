@@ -140,9 +140,8 @@ labPicks:
   - id: splitView
     effect: 一个窗口并排看两个会话
     detail: tab 右键菜单插入 / 移除分屏；⚠️ off 不会关闭已存在的分屏
-  - id: subagentPanel
-    effect: 谁在跑、跑到哪，右栏一目了然
-    detail: dock 的 Subagents 标签；ended 卡片默认折叠、running 自动展开
+  # tl2053 B1/B2：subagentPanel / selectionActions 两 pick 随实验室页移除出墙
+  # （能力恒开，「发现并开启」收录目的已尽；LAB_WALL_PICKS 随件同步）。
   - id: selectionActions
     effect: 选中一段文字，直接翻译或解释
     detail: 选区浮卡（Translate / Explain）+ 右键菜单项

@@ -510,13 +510,7 @@ func (a *App) mirrorStandardContinuationToControllers(enabled bool) {
 	}
 }
 
-// SetExperimentalSubagentPanel toggles the subagent panel package (task 495):
-// the right-dock subagent tab plus default-collapsed ended subagent cards in
-// deep mode. The frontend snapshots the flag at boot, so the change shows up
-// after a restart.
-func (a *App) SetExperimentalSubagentPanel(enabled bool) error {
-	return a.applyConfigOnly(func(c *config.Config) error { return c.SetExperimentalSubagentPanel(enabled) })
-}
+// tl2053 B1：SetExperimentalSubagentPanel 随「子代理」页移除退役（面板恒开）。
 
 // SetExperimentalSessionWall toggles the session graph wall (task 505): the
 // command-palette "跳转会话" entry plus the grid wall it opens. The frontend
@@ -549,14 +543,7 @@ func (a *App) SetExperimentalHeartbeatBackground(enabled bool) error {
 	return a.applyConfigOnly(func(c *config.Config) error { return c.SetExperimentalHeartbeatBackground(enabled) })
 }
 
-// SetExperimentalSubagentDetail toggles the subagent detail view (task 507):
-// a dock row click opens the read-only in-dock detail view with a back
-// button; off keeps the inline preview expansion plus the widen affordance.
-// The frontend re-applies the snapshot on settings save, so the change is
-// visible without a restart.
-func (a *App) SetExperimentalSubagentDetail(enabled bool) error {
-	return a.applyConfigOnly(func(c *config.Config) error { return c.SetExperimentalSubagentDetail(enabled) })
-}
+// tl2053 B1：SetExperimentalSubagentDetail 随页移除退役（恒走增强形态）。
 
 // SetTabPermissionIndicator stores the tab permission indicator setting
 // (task 651): "badge" keeps the plan/goal/auto/yolo text badges, "off" hides
@@ -838,10 +825,7 @@ func (a *App) SetExperimentalQuestionSearch(enabled bool) error {
 	return a.applyConfigOnly(func(c *config.Config) error { return c.SetExperimentalQuestionSearch(enabled) })
 }
 
-// SetExperimentalSubagentTps toggles the sub-agent tok/s readouts (265).
-func (a *App) SetExperimentalSubagentTps(enabled bool) error {
-	return a.applyConfigOnly(func(c *config.Config) error { return c.SetExperimentalSubagentTps(enabled) })
-}
+// tl2053 B1：SetExperimentalSubagentTps 随页移除退役（读数恒显）。
 
 // SetExperimentalCompletionSummary toggles the per-turn result notice (265).
 func (a *App) SetExperimentalCompletionSummary(enabled bool) error {

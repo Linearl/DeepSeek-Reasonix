@@ -719,9 +719,7 @@ const [selected, setSelected] = useState<ExperimentFeatureId>("autopilot");
         case "restartUpdate":
           map[pick] = Boolean(s.experimentalRestartUpdate);
           break;
-        case "subagentPanel":
-          map[pick] = Boolean(s.experimentalSubagentPanel);
-          break;
+        // tl2053 B1：subagentPanel pick 随页移除出图墙，case 随之退役。
         case "messageMerge":
           // 任务 722：messageMerge 并入 safetyCostControl 卡后不再是 rail
           // 条目——墙灯读它自己的键（563 教训：成员永远读自己的键，不读卡灯）。
@@ -1815,71 +1813,11 @@ const [selected, setSelected] = useState<ExperimentFeatureId>("autopilot");
               </SettingsField>
             </>
           )}
-          {/* Task 561 M4 子代理族: panel + detail + policy + tps fold into ONE card
-              (the members used to sit in ui / automation / observability);
-              every switch keeps its own setter (81/123 lost-save rule). */}
-          {selected === "subagentSuite" && (
-            <>
-              <>
-                <SettingsField testId="lab-toggle-subagentPanel" label={labLabel("subagentPanel", t("settings.subagentPanel"))} hint={t("settings.subagentPanelHint")} icon={<Sparkles size={18} />}>
-                  <SettingsOptions layout="field" className="set-seg">
-                    {[false, true].map((on) => (
-                      <button
-                        key={String(on)}
-                        className={`set-seg__btn${Boolean(s.experimentalSubagentPanel) === on ? " set-seg__btn--on" : ""}`}
-                        disabled={busy}
-                        onClick={() => void apply(async () => {
-                          // Boot snapshot (task 495): the dock tab and the
-                          // ended-card collapse read the flag once at startup,
-                          // so saving raises the restart banner.
-                          await app.SetExperimentalSubagentPanel(on);
-                          setRestartNeeded(true);
-                        })}
-                      >
-                        {t(on ? "settings.subagentPanel.on" : "settings.subagentPanel.off")}
-                      </button>
-                    ))}
-                  </SettingsOptions>
-                </SettingsField>
-                {/* 任务620：「子代理」标签显隐 checkbox 已移入「侧栏增强」卡的
-                    「侧栏标签显示」墙（与其余侧栏标签同墙配置、同一套置灰联动），
-                    此处不再重复渲染——面板开关本身保留在本卡首位。 */}
-              </>
-              <SettingsField testId="lab-toggle-subagentDetail" label={labLabel("subagentDetail", t("settings.subagentDetail"))} hint={t("settings.subagentDetailHint")} icon={<Sparkles size={18} />}>
-                <SettingsOptions layout="field" className="set-seg">
-                  {[false, true].map((on) => (
-                    <button
-                      key={String(on)}
-                      className={`set-seg__btn${Boolean(s.experimentalSubagentDetail) === on ? " set-seg__btn--on" : ""}`}
-                      disabled={busy}
-                      onClick={() => void apply(async () => {
-                        // 任务 507：纯前端门——设置保存后的 onChanged 会重放
-                        // 快照（applyLabFlags），面板交互即时换态，无需重启。
-                        await app.SetExperimentalSubagentDetail(on);
-                      })}
-                    >
-                      {t(on ? "settings.subagentDetail.on" : "settings.subagentDetail.off")}
-                    </button>
-                  ))}
-                </SettingsOptions>
-              </SettingsField>
-              {/* tl1933: subagentPolicy 开关行随子代理三档整体退役移除 */}
-              <SettingsField testId="lab-toggle-subagentTps" label={labLabel("subagentTps", t("settings.subagentTps"))} hint={t("settings.subagentTpsHint")} icon={<Sparkles size={18} />}>
-                <SettingsOptions layout="field" className="set-seg">
-                  {[false, true].map((on) => (
-                    <button
-                      key={String(on)}
-                      className={`set-seg__btn${Boolean(s.experimentalSubagentTps) === on ? " set-seg__btn--on" : ""}`}
-                      disabled={busy}
-                      onClick={() => void apply(() => app.SetExperimentalSubagentTps(on))}
-                    >
-                      {t(on ? "settings.subagentTps.on" : "settings.subagentTps.off")}
-                    </button>
-                  ))}
-                </SettingsOptions>
-              </SettingsField>
-            </>
-          )}
+          {/* tl2053 B1（用户图4「移除子代理页，相当于常开，清理关闭 false 分支代码」）：
+              「子代理」分类页整页移除——任务面板/子代理详情视图/子代理进度吞吐
+              三开关恒开（面板恒显、详情视图恒走增强形态、吞吐读数恒显），
+              pane 分支与三 setter 接线随页删除；旧配置值忽略（Go deprecated
+              清单承接，保存掉行）。 */}
           {/* tl1309 卡④：sessionWall/workflowPanel 两独立 pane 退役——并入上方
               「会话与任务面板」合并卡（sessionTaskPanels）成员行承载。 */}
           {/* tl1855：startupLoading pane 随撤开关整体退役（用户 20261127
@@ -1979,18 +1917,17 @@ const [selected, setSelected] = useState<ExperimentFeatureId>("autopilot");
                     ["artifacts", "workspace.artifactsTab"],
                     ["references", "workspace.referencesTab"],
                     // 任务620：子代理标签的显隐从「子代理族」卡移进这面墙，与其余
-                    // 侧栏标签同处配置；它另有前置开关「子代理面板」——面板未开启
-                    // 时此项置灰不可勾选（依赖联动），下方提示指认要开的开关。
+                    // 侧栏标签同处配置。tl2053 B1：原前置开关「子代理面板」随页
+                    // 移除退役——此项与其余标签同一道显隐墙闸（面板恒开）。
                     ["subagents", "workspace.subagentsTab"],
                   ] as const).map(([tabId, labelKey]) => {
                     // Task 259: the visibility checkboxes live under the todo-sidebar
                     // switch; with it off they stay visible and readable but disabled,
                     // with a hint naming the switch to flip (task 253's lesson).
-                    // 任务620：subagents 行还要过「子代理面板」这道前置——两道闸任
-                    // 一关闭即置灰，提示行分别指认各自的开关。
+                    // tl2053 B1：subagents 行的「子代理面板」前置闸随面板撤开关
+                    // 退役删除——子代理标签恒可勾选（面板恒开）。
                     const locked = busy
-                      || !Boolean(s.experimentalTodoSidebar)
-                      || (tabId === "subagents" && !Boolean(s.experimentalSubagentPanel));
+                      || !Boolean(s.experimentalTodoSidebar);
                     const on = !isDockTabHidden(tabId);
                     // Keep at least one RENDERABLE tab visible (audit-2 minor c):
                     // gated-off tabs — remote with no hosts, overview in creation —
@@ -1998,7 +1935,6 @@ const [selected, setSelected] = useState<ExperimentFeatureId>("autopilot");
                     // the dock actually shows and end up with zero tabs.
                     const lastOn = isLastRenderableVisibleTab(tabId, {
                       todoSidebar: Boolean(s.experimentalTodoSidebar),
-                      subagentsPanel: Boolean(s.experimentalSubagentPanel),
                       remoteAvailable,
                     });
                     return (
@@ -2015,9 +1951,6 @@ const [selected, setSelected] = useState<ExperimentFeatureId>("autopilot");
                   })}
                   {!Boolean(s.experimentalTodoSidebar) && (
                     <div className="set-gates__hint">{t("settings.dockTabsDisabledHint")}</div>
-                  )}
-                  {!Boolean(s.experimentalSubagentPanel) && (
-                    <div className="set-gates__hint">{t("settings.subagentPanelTabDisabledHint")}</div>
                   )}
                 </div>
               </SettingsField>

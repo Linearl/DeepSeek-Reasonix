@@ -2816,8 +2816,7 @@ export interface DesktopStartupSettingsView {
   experimentalFeedbackNudge?: boolean;
   /** Todo-sidebar experiment switch (task 259); off unless the user opts in; boot snapshot. */
   experimentalTodoSidebar?: boolean;
-  /** Subagent panel package (task 495); off unless the user opts in; boot snapshot. */
-  experimentalSubagentPanel?: boolean;
+  // tl2053 B1：experimentalSubagentPanel 视图字段随子代理页移除退役（恒开）。
   /** Session graph wall (task 505); off unless the user opts in; boot snapshot. */
   experimentalSessionWall?: boolean;
   /** Composer history picker + narrowed ArrowUp (task 261); off by default; boot snapshot. */
@@ -2843,8 +2842,7 @@ export interface DesktopStartupSettingsView {
   // 退役——面板与模板常显（键退役，deprecated 清单承接）。
   /** 心跳任务后台化（任务 742）；默认关；开启后心跳触发不进标签栏（264 detached 语义）。 */
   experimentalHeartbeatBackground?: boolean;
-  /** Subagent detail view (task 507); off = inline preview + widen affordance, on = read-only in-dock detail view. */
-  experimentalSubagentDetail?: boolean;
+  // tl2053 B1：experimentalSubagentDetail 视图字段随页移除退役（恒走增强形态）。
   /** Tab permission indicator (task 651): badge (default) | off | background — resolved server-side, legacy 504 tint bool folds in. */
   tabPermissionIndicator?: string;
   /** Task 265 lab intake: nil-means-on switches resolved server-side; boot snapshots. */
@@ -2852,7 +2850,7 @@ export interface DesktopStartupSettingsView {
   experimentalContextBudget?: boolean;
   experimentalResearchBudget?: boolean;
   experimentalQuestionSearch?: boolean;
-  experimentalSubagentTps?: boolean;
+  // tl2053 B1：experimentalSubagentTps 视图字段随页移除退役（读数恒显）。
   experimentalCompletionSummary?: boolean;
   /** tl1787 件⑤/A: tl1397/tl1419 ranges 主动局部压缩族（此前仅 config 键，
    *  无设置面读数）。两开关默认关；窗口两键 0 = 内置默认。 */

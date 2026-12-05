@@ -5,15 +5,17 @@
 //      sp.tokensPerSec on live streaming phases, preserves it across preview
 //      deltas, and clears it on tool phase, stall decay (0/omitted), nested
 //      tool touchSubagentParent, and terminal phases.
+//   tl2053 B1（用户图4）：experimentalSubagentTps 开关随「子代理」页移除
+//   退役——读数恒显（原 flag ON/OFF 用例退役；0/undefined/终态隐藏语义保留，
+//   由 formatSubagentTps 值判定承载）。
 //   2. Surface ⑥ (ToolCard): renders `~N tok/s` (TPS-A C1 ~ prefix) when
-//      experimentalSubagentTps is ON and sp.tokensPerSec > 0; hides when flag
-//      is OFF, rate is 0/undefined, or phase is terminal.
+//      sp.tokensPerSec > 0; hides when rate is 0/undefined or phase is terminal.
 //   3. Surface ⑦ (StatusBar jobs popover): renders `~N tok/s` (TPS-A C1 ~)
 //      for running background sub-agent jobs (both via backgroundRuntimes and
 //      fallback jobs prop), invokes onJobsRefresh when opened, and hides when
-//      experimentalSubagentTps is OFF or job.tps is 0.
-//   4. Three-locale copy alignment (`settings.subagentTpsHint` in en/zh/zh-TW)
-//      matches the wired behavior (no longer a false promise).
+//      job.tps is 0.
+//   4. Three-locale retired-key zero-residue (`settings.subagentTpsHint` gone
+//      from en/zh/zh-TW — tl2053 B1 retirement pin).
 //   5. Dual-fail guards: static checks proving eventwire/tool.go forwards
 //      TokensPerSec, desktop/background_runtime.go forwards Tps, and
 //      useController.ts writes sp.tokensPerSec.
@@ -28,7 +30,6 @@ import { createRoot } from "react-dom/client";
 import { StatusBar } from "../components/StatusBar";
 import { ToolCard } from "../components/ToolCard";
 import { LocaleProvider } from "../lib/i18n";
-import { applyLabFlags } from "../lib/labFlags";
 import { hydrateSessionExperience } from "../lib/sessionExperience";
 import type { WireTool } from "../lib/types";
 import {
@@ -201,26 +202,15 @@ function progressTool(s: TestState, tool: WireTool): TestState {
     };
   };
 
-  // Flag ON (default): renders ~42 tok/s.
-  applyLabFlags({ subagentTps: true });
+  // tl2053 B1：flag 门随撤开关退役——读数恒显（原 flag ON 用例保留为恒显断言）。
   await act(async () => {
     root.render(React.createElement(LocaleProvider, null, React.createElement(ToolCard, { item: makeCardItem() })));
     await flushTimers();
   });
   const chipOn = document.querySelector(".tool__subagent-chip")?.textContent ?? "";
-  ok(chipOn.includes("~42 tok/s"), `ToolCard displays ~42 tok/s when flag ON (got: ${JSON.stringify(chipOn)})`);
+  ok(chipOn.includes("~42 tok/s"), `ToolCard displays ~42 tok/s (readout always on after tl2053 B1; got: ${JSON.stringify(chipOn)})`);
 
-  // Flag OFF: hides ~42 tok/s without dropping card chip.
-  applyLabFlags({ subagentTps: false });
-  await act(async () => {
-    root.render(React.createElement(LocaleProvider, null, React.createElement(ToolCard, { item: makeCardItem() })));
-    await flushTimers();
-  });
-  const chipOff = document.querySelector(".tool__subagent-chip")?.textContent ?? "";
-  ok(chipOff.length > 0 && !chipOff.includes("tok/s"), `ToolCard hides tok/s when flag OFF (got: ${JSON.stringify(chipOff)})`);
-
-  // Flag ON, tool phase (tokensPerSec omitted/0): hides tok/s cleanly.
-  applyLabFlags({ subagentTps: true });
+  // Tool phase (tokensPerSec omitted/0): hides tok/s cleanly.
   await act(async () => {
     root.render(React.createElement(LocaleProvider, null, React.createElement(ToolCard, { item: makeCardItem({ phase: "tool", tokensPerSec: undefined }) })));
     await flushTimers();
@@ -228,7 +218,7 @@ function progressTool(s: TestState, tool: WireTool): TestState {
   const chipTool = document.querySelector(".tool__subagent-chip")?.textContent ?? "";
   ok(!chipTool.includes("tok/s"), `ToolCard hides tok/s in tool phase when rate is absent (got: ${JSON.stringify(chipTool)})`);
 
-  // Flag ON, terminal phase: hides tok/s cleanly.
+  // Terminal phase: hides tok/s cleanly.
   await act(async () => {
     root.render(React.createElement(LocaleProvider, null, React.createElement(ToolCard, { item: makeCardItem({ phase: "completed", durationMs: 3000, tokensPerSec: 42 }) })));
     await flushTimers();
@@ -249,8 +239,8 @@ function progressTool(s: TestState, tool: WireTool): TestState {
 
   let refreshCount = 0;
   const startedAt = Date.now() - 8_000;
-  const renderBar = (tps: number, flagOn: boolean) => {
-    applyLabFlags({ subagentTps: flagOn });
+  // tl2053 B1：flag 参数随撤开关退役删除（读数恒显）。
+  const renderBar = (tps: number) => {
     return React.createElement(
       LocaleProvider,
       null,
@@ -277,7 +267,7 @@ function progressTool(s: TestState, tool: WireTool): TestState {
   };
 
   await act(async () => {
-    root.render(renderBar(38, true));
+    root.render(renderBar(38));
     await flushTimers();
   });
   const trigger = document.querySelector<HTMLButtonElement>(".statusbar__jobs-trigger");
@@ -288,35 +278,30 @@ function progressTool(s: TestState, tool: WireTool): TestState {
   });
   ok(refreshCount >= 1, `opening jobs popover invokes onJobsRefresh (calls=${refreshCount})`);
   const jobCopyOn = document.querySelector(".jobs-popover__copy small")?.textContent ?? "";
-  ok(jobCopyOn.includes("~38 tok/s"), `StatusBar jobs popover displays ~38 tok/s when flag ON (got: ${JSON.stringify(jobCopyOn)})`);
+  ok(jobCopyOn.includes("~38 tok/s"), `StatusBar jobs popover displays ~38 tok/s (always on after tl2053 B1; got: ${JSON.stringify(jobCopyOn)})`);
 
-  // Flag OFF hides ~38 tok/s.
+  // tps=0 hides tok/s cleanly.
   await act(async () => {
-    root.render(renderBar(38, false));
-    await flushTimers();
-  });
-  const jobCopyOff = document.querySelector(".jobs-popover__copy small")?.textContent ?? "";
-  ok(!jobCopyOff.includes("tok/s"), `StatusBar jobs popover hides tok/s when flag OFF (got: ${JSON.stringify(jobCopyOff)})`);
-
-  // Flag ON with tps=0 hides tok/s cleanly.
-  await act(async () => {
-    root.render(renderBar(0, true));
+    root.render(renderBar(0));
     await flushTimers();
   });
   const jobCopyZero = document.querySelector(".jobs-popover__copy small")?.textContent ?? "";
   ok(!jobCopyZero.includes("tok/s"), `StatusBar jobs popover hides tok/s when job.tps === 0 (got: ${JSON.stringify(jobCopyZero)})`);
 
-  applyLabFlags({ subagentTps: true });
+  // tl2053 B1：applyLabFlags 快照项随撤开关退役（无 flag 可 apply）。
   await act(async () => root.unmount());
   dom.window.close();
 }
 
-// ── 4. Three-locale copy & dual-fail full-chain static guards ────────────────
+// ── 4. Retired-key zero-residue & dual-fail full-chain static guards ─────────
 {
-  process.stdout.write("Copy & Dual-Fail: 3-locale promise alignment + full-chain wiring guards\n");
-  ok(en["settings.subagentTpsHint"].includes("~N tok/s") && /tool card/i.test(en["settings.subagentTpsHint"]) && /job table/i.test(en["settings.subagentTpsHint"]), "en hint promises ~N tok/s on both tool card and job table");
-  ok(zh["settings.subagentTpsHint"].includes("~N tok/s") && zh["settings.subagentTpsHint"].includes("工具卡片") && zh["settings.subagentTpsHint"].includes("状态栏任务表"), "zh hint promises ~N tok/s on both 工具卡片 and 状态栏任务表");
-  ok(zhTW["settings.subagentTpsHint"].includes("~N tok/s") && zhTW["settings.subagentTpsHint"].includes("工具卡片") && zhTW["settings.subagentTpsHint"].includes("狀態欄任務表"), "zh-TW hint promises ~N tok/s on both 工具卡片 and 狀態欄任務表");
+  process.stdout.write("Retired-key & Dual-Fail: tl2053 B1 zero-residue + full-chain wiring guards |");
+  // tl2053 B1：settings.subagentTps(+Hint/.on/.off) 三语退役零残留（重加即红）。
+  const retiredTpsKeys = ["settings.subagentTps", "settings.subagentTpsHint", "settings.subagentTps.on", "settings.subagentTps.off"];
+  for (const [label, dict] of [["en", en], ["zh", zh], ["zh-TW", zhTW]] as Array<[string, Record<string, string>]>) {
+    const leftover = retiredTpsKeys.filter((k) => k in dict);
+    ok(leftover.length === 0, `${label}: retired subagentTps keys gone (tl2053 B1)${leftover.length ? ` (left: ${leftover.join(", ")})` : ""}`);
+  }
 
   // Dual-fail guards: break any link in the 3-stage pipeline and these fail immediately.
   const eventwireToolSrc = readFileSync(resolve(repoRoot, "internal/eventwire/tool.go"), "utf8");

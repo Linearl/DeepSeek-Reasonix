@@ -83,25 +83,24 @@ function subagentTool(overrides: Partial<ToolItem> = {}): ToolItem {
 
 console.log("\nsubagent panel dock (task 495)");
 
-// 1. Dock mode gate: own switch, legacy two-arg calls unchanged.
+// 1. Dock mode gate: tl2053 B1 撤开关常开——subagents 模式 gate 随面板开关
+//    退役直通（第三参删除，传第三参=TS 编译错=重加 gate 即红）；todo 族
+//    259 gate 逐字节不变。
 {
-  eq(layout.dockModeWithinSidebarGates("subagents", false), "files", "gate: subagents falls back to files when its switch is omitted");
-  eq(layout.dockModeWithinSidebarGates("subagents", false, false), "files", "gate: subagents falls back to files when its switch is off");
-  eq(layout.dockModeWithinSidebarGates("subagents", false, true), "subagents", "gate: subagents passes when its switch is on (todo family off)");
-  eq(layout.dockModeWithinSidebarGates("subagents", true, true), "subagents", "gate: subagents passes with both switches on");
+  eq(layout.dockModeWithinSidebarGates("subagents", false), "subagents", "gate: subagents passes through (panel always on after tl2053 B1)");
+  eq(layout.dockModeWithinSidebarGates("subagents", true), "subagents", "gate: subagents passes with sidebar on");
   eq(layout.dockModeWithinSidebarGates("todos", false), "files", "gate 259 unchanged: todos falls back when todo switch off");
   eq(layout.dockModeWithinSidebarGates("todos", true), "todos", "gate 259 unchanged: todos passes when todo switch on");
-  eq(layout.dockModeWithinSidebarGates("todos", true, false), "todos", "gate: subagents switch off must NOT gate the todo family");
 }
 
 // 2. Tab ids + renderable set (the keep-one-tab guard math).
+//    tl2053 B1：subagents 恒可渲染（ctx.subagentsPanel 项随 gate 退役删除），
+//    显隐只听 hiddenDockTabs。
 {
   eq(dockTabs.DOCK_TAB_IDS.includes("subagents"), true, "tab ids: subagents is hideable");
-  const off = dockTabs.renderableDockTabs({ todoSidebar: true, remoteAvailable: true, creation: false });
-  eq(off.includes("subagents"), false, "renderable: subagents absent without its switch");
-  const on = dockTabs.renderableDockTabs({ todoSidebar: true, remoteAvailable: true, creation: false, subagentsPanel: true });
-  eq(on.includes("subagents"), true, "renderable: subagents present with its switch on");
-  eq(dockTabs.renderableDockTabs({ todoSidebar: false, remoteAvailable: true, creation: false, subagentsPanel: true }).length, 0, "renderable: todo switch off keeps the empty set (legacy literals path)");
+  const ctx = dockTabs.renderableDockTabs({ todoSidebar: true, remoteAvailable: true, creation: false });
+  eq(ctx.includes("subagents"), true, "renderable: subagents always present (panel always on)");
+  eq(dockTabs.renderableDockTabs({ todoSidebar: false, remoteAvailable: true, creation: false }).length, 0, "renderable: todo switch off keeps the empty set (legacy literals path)");
 }
 
 // 3. Directory model: classification + ordering.
@@ -140,20 +139,16 @@ console.log("\nsubagent panel dock (task 495)");
   const hydratedEnded = subagentTool({ id: "g-hydrated", name: "explore", status: "done" });
   const plainCard = subagentTool({ id: "g-bash", name: "bash", status: "done" });
 
-  labFlags.applyLabFlags({ subagentPanel: false });
-  eq(resolveToolCardDefaultOpen(endedCard, 0, "deep"), true, "off: legacy deep keeps the ended subagent card expanded");
-  eq(resolveToolCardDefaultOpen(hydratedEnded, 0, "deep"), true, "off: legacy deep keeps a hydrated subagent card expanded");
-  eq(resolveToolCardDefaultOpen(endedCard, 0, "standard"), false, "off: standard mode stays collapsed (unchanged)");
-
-  labFlags.applyLabFlags({ subagentPanel: true });
-  eq(resolveToolCardDefaultOpen(endedCard, 0, "deep"), false, "on: deep collapses the ended subagent card (terminal phase)");
-  eq(resolveToolCardDefaultOpen(hydratedEnded, 0, "deep"), false, "on: deep collapses the hydrated ended card (name+status)");
-  eq(resolveToolCardDefaultOpen(runningCard, 0, "deep"), true, "on: deep still auto-expands the running subagent card");
-  eq(resolveToolCardDefaultOpen(plainCard, 0, "deep"), true, "on: non-subagent deep expand untouched");
-  eq(resolveToolCardDefaultOpen(endedCard, 1, "deep"), false, "on: ended card stays collapsed even with nested subcalls");
-
-  labFlags.applyLabFlags({});
-  eq(resolveToolCardDefaultOpen(endedCard, 0, "deep"), true, "default off restored after reset");
+  // tl2053 B1（用户图4「相当于常开」）：subagentPanel 开关随「子代理」页移除
+  // 退役——恒为原「on」行为（ended 卡 deep 折叠/运行卡自动展开），原 off 态
+  // 矩阵与 reset 用例随双态退役删除；flag 已出 labFlags 注册表（重加即红，
+  // applyLabFlags({subagentPanel:…}) 现为 TS 编译错）。
+  eq(resolveToolCardDefaultOpen(endedCard, 0, "deep"), false, "deep collapses the ended subagent card (terminal phase)");
+  eq(resolveToolCardDefaultOpen(hydratedEnded, 0, "deep"), false, "deep collapses a hydrated ended card (name+status)");
+  eq(resolveToolCardDefaultOpen(runningCard, 0, "deep"), true, "deep still auto-expands the running subagent card");
+  eq(resolveToolCardDefaultOpen(plainCard, 0, "deep"), true, "non-subagent deep expand untouched");
+  eq(resolveToolCardDefaultOpen(endedCard, 1, "deep"), false, "ended card stays collapsed even with nested subcalls");
+  eq(resolveToolCardDefaultOpen(endedCard, 0, "standard"), false, "standard mode stays collapsed (unchanged)");
 }
 
 // 5. Panel: sections, folded rows, 20-per-page reveal.
@@ -222,7 +217,7 @@ console.log("\nsubagent panel dock (task 495)");
   const root = createRoot(container);
   await act(async () => {
     root.render(createElement(LocaleProvider, null,
-      createElement(SubagentsDockPanel, { directory, detailEnabled: true })));
+      createElement(SubagentsDockPanel, { directory, })));
   });
   const rowStatuses = () =>
     Array.from(container.querySelectorAll(".subagents-panel__row-status")).map((el) => el.textContent);
@@ -443,7 +438,7 @@ console.log("\nsubagent panel dock (task 495)");
   const root = createRoot(container);
   await act(async () => {
     root.render(createElement(LocaleProvider, null,
-      createElement(SubagentsDockPanel, { directory: dir, detailEnabled: true, transcriptItems })));
+      createElement(SubagentsDockPanel, { directory: dir, transcriptItems })));
   });
 
   // Open the RUNNING row's detail: the live stream renders all three child
@@ -486,7 +481,7 @@ console.log("\nsubagent panel dock (task 495)");
   const bareDir = buildSubagentDirectory([runningCard]);
   await act(async () => {
     bareRoot.render(createElement(LocaleProvider, null,
-      createElement(SubagentsDockPanel, { directory: bareDir, detailEnabled: true })));
+      createElement(SubagentsDockPanel, { directory: bareDir, })));
   });
   const bareRow = Array.from(bareContainer.querySelectorAll<HTMLButtonElement>(".subagents-panel__row"))
     .find((el) => el.textContent?.includes("抓取并核对报告"));
@@ -513,7 +508,7 @@ console.log("\nsubagent panel dock (task 495)");
   const reflessRoot = createRoot(reflessContainer);
   await act(async () => {
     reflessRoot.render(createElement(LocaleProvider, null,
-      createElement(SubagentsDockPanel, { directory: buildSubagentDirectory([reflessCard]), detailEnabled: true, transcriptItems: [reflessCard] })));
+      createElement(SubagentsDockPanel, { directory: buildSubagentDirectory([reflessCard]), transcriptItems: [reflessCard] })));
   });
   const reflessRow = reflessContainer.querySelector<HTMLButtonElement>(".subagents-panel__row");
   await act(async () => { reflessRow!.click(); });

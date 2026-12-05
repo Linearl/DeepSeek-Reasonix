@@ -123,7 +123,7 @@ console.log("\ntl1927 (tl1953 r2 口径) right-dock detail: input demoted to mai
   await act(async () => {
     root.render(createElement(LocaleProvider, null, createElement(SubagentsDockPanel, {
       directory: buildSubagentDirectory([runningItem]),
-      detailEnabled: true,
+     
       sessionPath: "C:/sessions/parent.jsonl",
       onReadSubagent,
     })));
@@ -174,7 +174,7 @@ console.log("\ntl1927 (tl1953 r2 口径) right-dock detail: input demoted to mai
     await act(async () => {
       root.render(createElement(LocaleProvider, null, createElement(SubagentsDockPanel, {
         directory: buildSubagentDirectory([item]),
-        detailEnabled: true,
+       
         sessionPath: "C:/sessions/parent.jsonl",
         onReadSubagent: async () => [],
       })));
@@ -200,7 +200,7 @@ console.log("\ntl1927 (tl1953 r2 口径) right-dock detail: input demoted to mai
   await act(async () => {
     root.render(createElement(LocaleProvider, null, createElement(SubagentsDockPanel, {
       directory: buildSubagentDirectory([reflessRunning]),
-      detailEnabled: true,
+     
       sessionPath: "C:/sessions/parent.jsonl",
     })));
   });
@@ -238,7 +238,8 @@ console.log("\ntl1927 (tl1953 r2 口径) right-dock detail: input demoted to mai
     "subagentPanel.detailReadOnly",
     "subagentPanel.replayReadOnly",
     "subagentPanel.sendFromMainHint",
-    "settings.subagentDetailHint",
+    // tl2053 B1：settings.subagentDetailHint 随实验室页退役出词表（键级退役
+    // 由 tl1425 退役零残留钉承接，此处只钉面板内条目键）。
   ] as const;
   const dicts = [
     ["zh", zh],

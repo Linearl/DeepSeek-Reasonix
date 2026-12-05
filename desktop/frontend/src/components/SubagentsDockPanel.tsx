@@ -34,8 +34,6 @@ import {
 import { Tooltip } from "./Tooltip";
 import { BashJobOutputDetail, jobStatusLabel } from "./BashJobOutputDetail";
 import { historyMessagesToItems, type Item } from "../lib/useController";
-import { labFlagEnabled } from "../lib/labFlags";
-import { useReasoningScrollFollow } from "../lib/useReasoningScrollFollow";
 import {
   appendSubagentLiveItem,
   formatSubagentTps,
@@ -117,7 +115,6 @@ function isTranscriptPending(err: unknown): boolean {
 // the 备用视图 (no transcriptItems) and the no-running-entries states share
 // this identity so every DirectoryRow's liveTools prop stays undefined and
 // those rows render byte-for-byte the pre-刀1 shape.
-const EMPTY_LIVE_TOOLS_MAP: ReadonlyMap<string, SubagentDirectoryItem[]> = new Map();
 
 // Task 495: right-dock "子代理" tab body, modeled on the zcode subagent
 // directory (SubagentDirectorySidePane): a running section and an ended
@@ -375,10 +372,11 @@ const DirectoryRow = memo(function DirectoryRow({
   now,
   onContinue,
   nested = false,
-  liveTools,
 }: {
   entry: SubagentDirectoryEntry;
-  onSelect?: () => void;
+  /** tl2053 B1：恒传（详情视图撤开关常开）——行点击开增强形态详情视图，
+   *  原「onSelect 缺席=行内预览展开」保底分支随双态退役删除。 */
+  onSelect: () => void;
   /** tl1209: per-child terminate bridge for RUNNING rows (App
    *  CancelSubagentForTab). Absent (or ended) keeps the row byte-for-byte. */
   onTerminate?: (ref: string) => Promise<boolean>;
@@ -390,36 +388,18 @@ const DirectoryRow = memo(function DirectoryRow({
   onContinue?: (ref: string) => Promise<SubagentSendReceiptView>;
   /** tl1433 四缺口③: placed under a workflow run row (hierarchy view). */
   nested?: boolean;
-  /** tl1387 三轮（刀1）: the running child's live tool-call stream, computed
-   *  by the panel body (the same lookup the plan-A detail view does — nested
-   *  events keyed by the dispatch call id). Rendered in the inline expansion
-   *  so the DEFAULT (plan-C) row click shows the work process too. Only
-   *  running rows receive it; ended rows and the 备用视图 never do — their
-   *  expansion stays byte-for-byte. */
-  liveTools?: readonly SubagentDirectoryItem[];
 }) {
   const t = useT();
-  const [open, setOpen] = useState(false);
   const [terminating, setTerminating] = useState(false);
   const [confirming, setConfirming] = useState(false);
   const [continuing, setContinuing] = useState(false);
   const [receipt, setReceipt] = useState<SubagentSendReceiptView | null>(null);
   const [continueError, setContinueError] = useState<string | null>(null);
   const title = rowTitle(entry) || rowTitleFallback(entry, t);
-  const summary = entry.item.summary || entry.item.error || "";
   const progress = entry.item.subagentProgress;
-  const durationSeconds = entryDurationSeconds(entry, now);
-  const startedClock = entryStartedClock(entry);
   const ref = entry.ref;
   const tpsValue = resolveSubagentTps(progress, entry.tps, entry.running);
-  const tpsLabel = entry.running ? formatSubagentTps(tpsValue, labFlagEnabled("subagentTps")) : "";
-  const rowLiveStream = useMemo(
-    () => (open && entry.running ? resolveSubagentLiveStream([], progress, entry.running, `dock-row-${entry.item.id}`) : undefined),
-    [open, entry.running, progress, entry.item.id],
-  );
-  const rowLiveReasoning = open && entry.running ? (rowLiveStream?.reasoning || progress?.reasoning || "") : "";
-  const rowLiveText = open && entry.running ? (rowLiveStream?.text || progress?.text || "") : "";
-  const [rowLivePreRef, handleRowLiveScroll] = useReasoningScrollFollow<HTMLPreElement>(rowLiveText, open && entry.running && Boolean(rowLiveText));
+  const tpsLabel = entry.running ? formatSubagentTps(tpsValue) : "";
   const canTerminate = Boolean(onTerminate && ref && entry.running);
   // tl1447 缺陷①: 静默判定只作用于运行行 + 有活跃面的行（lastActivityAt 由
   // 前台登记表权威供给，转录卡经 merge 继承）；时钟缺省 = 永不示警。
@@ -467,18 +447,13 @@ const DirectoryRow = memo(function DirectoryRow({
     : "composer.capsuleMailDisabled"
     : null;
   const handleClick = () => {
-    if (onSelect) {
-      onSelect();
-      return;
-    }
-    setOpen((value) => !value);
+    onSelect();
   };
   return (
     <li className="subagents-panel__row-wrap" data-wf-child={nested ? ref ?? entry.item.id : undefined}>
       <button
         type="button"
-        className={`subagents-panel__row${open ? " subagents-panel__row--open" : ""}`}
-        aria-expanded={onSelect ? undefined : open}
+        className="subagents-panel__row"
         onClick={handleClick}
       >
         <StatusIcon entry={entry} />
@@ -548,51 +523,9 @@ const DirectoryRow = memo(function DirectoryRow({
             : receiptKey !== null ? t(receiptKey) : null}
         </div>
       )}
-      {open && (
-        <div className="subagents-panel__detail">
-          {summary ? <p className="subagents-panel__detail-summary">{summary}</p> : null}
-          <p className="subagents-panel__detail-meta">
-            {startedClock ? <span>{t("subagentPanel.startedAt", { time: startedClock })}</span> : null}
-            {durationSeconds > 0 ? <span>{t("subagent.phase.elapsed", { n: formatDurationLabel(durationSeconds, t) })}</span> : null}
-            {tpsLabel ? <span data-subagent-row-detail-tps="true">{tpsLabel}</span> : null}
-          </p>
-          {/* tl1928 live3: running row inline expansion streams live reasoning/text
-              from the shared SubagentProgress channel (reusing detailview-block
-              classes, zero layout changes; ended rows stay byte-for-byte). */}
-          {entry.running && (rowLiveReasoning || rowLiveText) ? (
-            <div data-subagents-row-live="true">
-              {rowLiveReasoning ? (
-                <div className="subagents-panel__detailview-block">
-                  <div className="subagents-panel__detailview-label">{t("subagent.preview.reasoning")}</div>
-                  <pre className="subagents-panel__detailview-text">{rowLiveReasoning}</pre>
-                </div>
-              ) : null}
-              {rowLiveText ? (
-                <div className="subagents-panel__detailview-block" data-subagents-row-live-text="true">
-                  <div className="subagents-panel__detailview-label">{t("subagent.preview.text")}</div>
-                  <pre ref={rowLivePreRef} className="subagents-panel__detailview-text" onScroll={handleRowLiveScroll}>{rowLiveText}</pre>
-                </div>
-              ) : null}
-            </div>
-          ) : null}
-          {/* tl1387 三轮（刀1）: the running row's inline expansion carries the
-              same live tool-call stream the plan-A detail view projects —
-              the work process itself, not just the static summary/meta. Same
-              ChildToolRow markup and classes (零新 CSS); renders only while
-              the panel supplies tools (running rows with nested transcript
-              events), so ended rows and the 备用视图 stay byte-for-byte. */}
-          {liveTools && liveTools.length > 0 ? (
-            <div className="subagents-panel__livetools" data-subagents-livetools="true">
-              <div className="subagents-panel__detailview-label">{t("subagentPanel.liveTools")}</div>
-              <ul className="subagents-panel__livetool-list">
-                {liveTools.map((tool) => (
-                  <ChildToolRow key={tool.id} tool={tool} />
-                ))}
-              </ul>
-            </div>
-          ) : null}
-        </div>
-      )}
+      {/* tl2053 B1：行内预览展开面（open 态：summary/startedAt/elapsed/meta +
+          live reasoning/text + liveTools 流）随保底形态退役删除——行点击恒开
+          右栏只读详情视图（增强形态承载同一信息面）。 */}
     </li>
   );
 });
@@ -785,7 +718,7 @@ function SubagentDetailView({
   const startedClock = entryStartedClock(entry);
   const ref = entry.ref;
   const detailTpsValue = resolveSubagentTps(progress, entry.tps, entry.running);
-  const detailTpsLabel = entry.running ? formatSubagentTps(detailTpsValue, labFlagEnabled("subagentTps")) : "";
+  const detailTpsLabel = entry.running ? formatSubagentTps(detailTpsValue) : "";
   // 任务440 (as amended by tl1202, then tl1537): entries with a persisted ref
   // read through the bridge. tl1202 made running entries skip the read because
   // the transcript was written only on completion; tl1537 ships the mid-run
@@ -1110,7 +1043,6 @@ function SubagentDetailView({
 
 export function SubagentsDockPanel({
   directory,
-  detailEnabled = false,
   wide = false,
   onToggleWide,
   sessionPath,
@@ -1130,8 +1062,8 @@ export function SubagentsDockPanel({
   mainTurnTool,
 }: {
   directory: SubagentDirectory;
-  /** Task 507 plan-A gate: row clicks open the read-only detail view. */
-  detailEnabled?: boolean;
+  // tl2053 B1：Task 507 plan-A gate（detailEnabled prop）随详情视图撤开关
+  // 退役删除——行点击恒开只读详情视图（增强形态），保底形态已删。
   /** Task 507 plan-C widen affordance state (session-local, App-owned). */
   wide?: boolean;
   /** Provided only where the dock width commands are wired; without it the
@@ -1384,24 +1316,9 @@ export function SubagentsDockPanel({
     () => enrichRunningSubagentsWithLiveProgress(rawRunning, liveProgressByKey),
     [rawRunning, liveProgressByKey],
   );
-  // tl1387 三轮（刀1）: the plan-C inline expansion projects the running
-  // child's live tool-call stream — the same lookup the plan-A detail view
-  // does (lib/subagentDirectory.subagentChildTools over the nested_sink
-  // re-parented events, keyed by the dispatch call id; a transcript card's
-  // item.id IS that id, registry rows carry it as entry.callId). Computed
-  // per transcript change for RUNNING entries only; ended rows and the
-  // 备用视图 (transcriptItems undefined → EMPTY_LIVE_TOOLS_MAP) never receive
-  // the prop, so their rows stay byte-for-byte.
-  const runningLiveTools = useMemo(() => {
-    if (!transcriptItems) return EMPTY_LIVE_TOOLS_MAP;
-    const map = new Map<string, SubagentDirectoryItem[]>();
-    for (const entry of running) {
-      if (!entry.running) continue;
-      const tools = subagentChildTools(transcriptItems, entry.callId ?? entry.item.id);
-      if (tools.length > 0) map.set(entry.item.id, tools);
-    }
-    return map;
-  }, [running, transcriptItems]);
+  // tl2053 B1：tl1387 的 runningLiveTools map 只喂保底形态的行内展开
+  // （liveTools prop）——随展开面一并退役删除；详情视图自行按 transcriptItems
+  // 投影 live 工具流（subagentChildTools 读取点在 SubagentDetailView 内不变）。
   // tl1433: 运行中的工作流 run 行视图（纯投影）；行渲染与「运行中」计数、
   // 空态判定都要计入，工作流在跑时面板不再读「暂无」。时长墙钟只在有运行
   // 行时跳（15s），静止面板零定时器。入列条件在本面板再过滤一道（App 下发
@@ -1509,15 +1426,16 @@ export function SubagentsDockPanel({
   // tl1109 方案 E: 有打开的子代理内容 ⇒ 抬宽边栏；卸载/取消选中 ⇒ 回落。
   // tl1548: bash 输出详情是同一张「打开的内容面」，纳入同一抬宽判据
   // （bashDetail 缺席时判据逐字节不变）。
+  // tl2053 B1：detailEnabled 恒真（prop 退役）——判据化简为内容在场即抬宽。
   useEffect(() => {
-    setSideDockWideActive(detailEnabled && Boolean(selected));
+    setSideDockWideActive(Boolean(selected));
     // tl1426: 同步上报来源标识（详情打开=子代理驱动），App 据此默认 1:1。
-    setSubagentsDetailWideActive(detailEnabled && (Boolean(selected) || Boolean(bashDetail)));
+    setSubagentsDetailWideActive(Boolean(selected) || Boolean(bashDetail));
     return () => {
       setSideDockWideActive(false);
       setSubagentsDetailWideActive(false);
     };
-  }, [detailEnabled, selected, bashDetail, setSideDockWideActive, setSubagentsDetailWideActive]);
+  }, [selected, bashDetail, setSideDockWideActive, setSubagentsDetailWideActive]);
   const widenToolbar = onToggleWide ? (
     <div className="subagents-panel__toolbar">
       <button
@@ -1548,23 +1466,10 @@ export function SubagentsDockPanel({
   // tl1548: 非分屏态点开后台命令 → 面板体切换为输出详情（与胶囊同语义：
   // 详情替换列表，返回即回列表）。工具条不渲染（详情态无加宽语义）。
   // 分屏态不早退——bash 详情在右栏内容面渲染（见下方 detailEnabled 分支）。
-  if (bashDetail && !detailEnabled) {
-    return (
-      <div className="subagents-panel" aria-label={t("workspace.subagentsTab")}>
-        <BashJobOutputDetail
-          job={bashDetail}
-          tabId=""
-          onJobOutput={onJobOutput}
-          onBack={() => setBashDetail(null)}
-        />
-      </div>
-    );
-  }
-  // tl1109 方案 E: detailEnabled 时列表与内容同屏（左列列表、右列只读回放），
-  // 复用 1108 的容器与标签组件语义；detailview 原有的返回按钮在同屏形态下
-  // 无意义（列表就在旁边），点击它等价于取消选中。
-  if (detailEnabled) {
-    return (
+  // tl2053 B1：detailEnabled prop 随子代理详情视图撤开关退役删除——面板恒走
+  // 增强形态（列表+详情同屏；bash 详情恒在右栏内容面渲染），保底形态
+  // （行点开内联预览 + 非分屏 bash 详情整面替换）分支整体删除。
+  return (
       <div
         ref={splitRef}
         className={`subagents-panel subagents-panel--split${splitResizing ? " subagents-panel--split-resizing" : ""}`}
@@ -1675,83 +1580,7 @@ export function SubagentsDockPanel({
         )}
       </div>
     );
-  }
-  return (
-    <div className="subagents-panel" aria-label={t("workspace.subagentsTab")}>
-      {widenToolbar}
-      <section className="subagents-panel__section">
-        <h3 className="subagents-panel__section-title">
-          {t("subagent.phase.running")} · {running.length + workflowViews.length + (hasMainTurnToolRow ? 1 : 0)}
-        </h3>
-        {running.length === 0 && !hasWorkflowRows && !hasMainTurnToolRow ? (
-          <p className="subagents-panel__section-empty">{t("subagentPanel.runningEmpty")}</p>
-        ) : (
-          <ul className="subagents-panel__list">
-            {/* tl1932: 主对话工具执行态行排在最前（当前主对话正在进行的事）；
-                空闲（prop 缺席）时不占行。 */}
-            {mainTurnTool ? <MainTurnToolRow tool={mainTurnTool} /> : null}
-            {/* tl1433: 运行中的工作流 run 行并入运行列表（点击跳出详情语义，
-                与子代理行的行内展开/详情不同，走 onOpenWorkflowRun）。
-                四缺口③：归属到该 run 的子代理行缩进挂在其下（层级）。 */}
-            {workflowViews.map((view) => (
-              <WorkflowRunRow key={`wf:${view.runId}`} view={view} now={wallNow} onOpen={onOpenWorkflowRun}>
-                {workflowChildren.byRun.get(view.runId)?.map((entry) => (
-                  <DirectoryRow
-                    key={entry.callId || entry.ref || entry.item.id}
-                    entry={entry}
-                    nested
-                    onSelect={detailEnabled ? () => openSubagent(entry) : undefined}
-                    onTerminate={onTerminateSubagent}
-                    now={wallNow}
-                    onContinue={continueBridge}
-                    liveTools={runningLiveTools.get(entry.item.id)}
-                  />
-                ))}
-              </WorkflowRunRow>
-            ))}
-            {workflowChildren.topLevel.map((entry) => (
-              <DirectoryRow
-                key={entry.callId || entry.ref || entry.item.id}
-                entry={entry}
-                onSelect={detailEnabled ? () => openSubagent(entry) : undefined}
-                onTerminate={onTerminateSubagent}
-                now={wallNow}
-                onContinue={continueBridge}
-                liveTools={runningLiveTools.get(entry.item.id)}
-              />
-            ))}
-          </ul>
-        )}
-      </section>
-      {/* tl1548: 后台命令段——运行段之后、已结束段之前（运行态任务聚在一处）。 */}
-      {bashSection}
-      <section className="subagents-panel__section">
-        <h3 className="subagents-panel__section-title">
-          {t("subagentPanel.ended")} · {ended.length}
-        </h3>
-        {visibleEnded.length === 0 ? (
-          <p className="subagents-panel__section-empty">{t("subagentPanel.endedEmpty")}</p>
-        ) : (
-          <ul className="subagents-panel__list">
-            {visibleEnded.map((entry) => (
-              <DirectoryRow
-                key={entry.item.id}
-                entry={entry}
-                onSelect={detailEnabled ? () => openSubagent(entry) : undefined}
-              />
-            ))}
-          </ul>
-        )}
-        {hiddenEnded > 0 && (
-          <div className="subagents-panel__foot">
-            <button type="button" className="btn btn--small" onClick={() => setRevealed((value) => value + SUBAGENT_DIRECTORY_PAGE_SIZE)}>
-              {t("subagentPanel.showMore", { count: hiddenEnded })}
-            </button>
-          </div>
-        )}
-      </section>
-      {/* tl1433 四缺口④：刚结束的工作流 run（历史入口）。 */}
-      {recentSection}
-    </div>
-  );
+  // tl2053 B1：原保底形态 return（无详情列表面板——行点开内联预览展开、
+  // onSelect 传 undefined 的整段列表渲染）随双态退役删除；组件恒走上方
+  // 增强形态（列表+详情同屏），原 if(detailEnabled) 包裹随 prop 退役拆除。
 }

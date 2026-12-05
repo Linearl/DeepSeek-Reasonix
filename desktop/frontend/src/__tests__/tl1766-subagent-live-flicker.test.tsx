@@ -147,7 +147,7 @@ try {
   await act(async () => {
     root.render(createElement(LocaleProvider, null, createElement(SubagentsDockPanel, {
       directory: liveDirectory,
-      detailEnabled: true,
+     
       sessionPath: "dock-parent.jsonl",
       onReadSubagent,
       transcriptItems,

@@ -208,7 +208,10 @@ console.log("\ntask 562 lab three-tier badges");
 
 // ② wall picks (表B W1).
 {
-  ok(LAB_WALL_PICKS.length === 16, `wall carries exactly 16 picks (got ${LAB_WALL_PICKS.length})`);
+  // tl2053 B1：subagentPanel pick 随「子代理」页整页移除出墙（页已退役，
+  // 「发现并开启」收录目的已尽；fork-features.yaml labPicks 条目随件摘除）
+  // ——16→15。
+  ok(LAB_WALL_PICKS.length === 15, `wall carries exactly 15 picks (tl2053 B1 retirement; got ${LAB_WALL_PICKS.length})`);
   const picks = LAB_WALL_PICKS as readonly string[];
   ok(picks.every((id) => isTierFeatureId(id)), "every pick is a registered 表A feature");
   const pickCounts: Record<LabTier, number> = { stable: 0, recommended: 0, optional: 0, unstable: 0, retired: 0 };
@@ -219,9 +222,10 @@ console.log("\ntask 562 lab three-tier badges");
   // （三组）可选→推荐——pick 拆分 3 稳定 + 12 推荐 + 1 可选（splitView）。
   // tl1265 第2轮：splitView 可选→推荐（图墙 pick 随之变推荐）——
   // pick 拆分 3 稳定 + 13 推荐 + 0 可选。
-  ok(pickCounts.stable === 3 && pickCounts.recommended === 13 && pickCounts.optional === 0,
-    `pick tier split is 稳定 3 + 推荐 13 + 可选 0 (got ${JSON.stringify(pickCounts)})`);
-  ok(new Set(picks).size === 16, "no duplicate picks");
+  // tl2053 B1：subagentPanel（推荐）出墙——3 稳定 + 12 推荐 + 0 可选。
+  ok(pickCounts.stable === 3 && pickCounts.recommended === 12 && pickCounts.optional === 0,
+    `pick tier split is 稳定 3 + 推荐 12 + 可选 0 (tl2053 B1; got ${JSON.stringify(pickCounts)})`);
+  ok(new Set(picks).size === 15, "no duplicate picks");
 }
 
 // ③ frontend register ↔ Go registry (render.go) agreement.
@@ -302,8 +306,12 @@ console.log("\ntask 562 lab three-tier badges");
   // ——75→74；退役 commit 漏随件下调（基线 5a769951e4 起预存红，tl1957 收
   // 口时按棘轮自身协议随件下调，条目零增减）。
   // tl2002：compactModel 条目随开关退役出 Go 渲染表——74→73（有意退役批次
-  // 随件下调，棘轮口径不变）。
-  ok(Object.keys(goTiers).length >= 73, `Go registry parses to >= 73 entries (tl1844 ratchet, exact 73 @ tl2002 retirement; got ${Object.keys(goTiers).length})`);
+  // 随件下调，棘轮口径不变）。tl2053 B1：sessionWall/subagentPanel/
+  // subagentDetail/subagentTps… 等六条随撤开关常开批出 Go 表——见各 B commit
+  // 随件下调（本件 B1：subagentPanel/subagentDetail/subagentTps 三条，74→71；
+  // B2 draftPersistence/selectionActions 两条、B3 sessionWall 一条随各 commit
+  // 再下调）。
+  ok(Object.keys(goTiers).length >= 71, `Go registry parses to >= 71 entries (tl1844 ratchet, 71 after the tl2053 B1 retirement; got ${Object.keys(goTiers).length})`);
 
   const feIds = Object.keys(EXPERIMENT_FEATURE_TIERS).sort();
   const goIds = Object.keys(goTiers).sort();
@@ -465,12 +473,8 @@ console.log("\ntask 562 lab three-tier badges");
   ok(JSON.stringify(railTiersForDefault("safetyCostControl")) === JSON.stringify(["recommended", "optional"]) && agg("safetyCostControl") === "recommended",
     `safetyCostControl: input [推荐,可选] aggregates to the single 推荐 badge after the 722 folds (got ${String(agg("safetyCostControl"))})`);
   // tl1741：sessionCollab 卡（含 autoFold 成员）随撤开关移除——聚合断言随件退役。
-  // 任务 774 验收件②：子代理套件（无自有档）按最高档单枚。tl1487 三组①：
-  // 成员 [推荐×2, 可选, 未稳定] → 单枚 推荐。tl1265 第2轮：subagentPolicy
-  // 未稳定→可选。tl1933：subagentPolicy 成员行随三档整体退役——输入变
-  // [推荐, 可选(subagentTps)]，终值仍推荐。
-  ok(JSON.stringify(railTiersForDefault("subagentSuite")) === JSON.stringify(["recommended", "optional"]) && agg("subagentSuite") === "recommended",
-    `subagentSuite aggregates to the single 推荐 badge after tl1933 (got ${JSON.stringify(railTiersForDefault("subagentSuite"))})`);
+  // tl2053 B1：subagentSuite 聚合断言随页整页移除退役（任务 774 验收件②的
+  // [推荐×2, 可选] 输入与推荐终值随 3 成员出表一并消亡——恒开无卡）。
   // 其余合并卡逐卡钉聚合终值（722 布局现值）。
   // 任务 971：restartUpdate 迁至工具优化聚合页——updateFeedback 仅余 feedback
   // （可选档），聚合终值 推荐→可选。任务 992（用户 1018 21:34）：restartUpdate
