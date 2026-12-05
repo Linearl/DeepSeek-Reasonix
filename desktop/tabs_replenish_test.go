@@ -75,7 +75,7 @@ func TestCloseNonLastTabDoesNotReplenish(t *testing.T) {
 		t.Fatalf("EnsureBlankTab: %v", err)
 	}
 	app.mu.Lock()
-	app.tabs["survivor"] = &WorkspaceTab{ID: "survivor", Scope: "global", Ready: true, disabledMCP: map[string]ServerView{}}
+	app.tabs["survivor"] = &WorkspaceTab{ID: "survivor", Scope: "global", Ready: true, DisabledMCP: map[string]ServerView{}}
 	app.tabOrder = []string{first.ID, "survivor"}
 	app.activeTabID = first.ID
 	app.mu.Unlock()

@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"reasonix/desktop/internal/desktop/tabcore"
 	"strings"
 	"testing"
 
@@ -143,8 +144,8 @@ func TestMain(m *testing.M) {
 	// outside a running Wails app, runtime.EventsEmit log.Fatals on the plain
 	// contexts tests use, killing the process from any emitting code path.
 	// Tests that assert on runtime events install their own capture through
-	// the per-instance runtimeEvents.emit hook, which takes precedence.
-	runtimeEventsEmitFallback = func(context.Context, string, ...any) {}
+	// the per-instance runtimeEvents.EmitFn hook, which takes precedence.
+	tabcore.RuntimeEventsEmitFallback = func(context.Context, string, ...any) {}
 	// 任务 1862（M1 治本，挂死排查报告 20261128）：整包钉死 shell 解析，
 	// 消除全包所有 probeBash 子进程探测。根因：每个走 boot 链
 	// （buildTabController / boot.build）的测试都可能触发同步 shell 全量探测

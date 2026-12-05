@@ -20,12 +20,12 @@ func TestRuntimeStateCompletedTurnPublishesIdleProjectTree(t *testing.T) {
 	defer cancel()
 	app.ctx = ctx
 	snapshots := make(chan ProjectTreeRuntimeSnapshot, 64)
-	app.runtimeEvents.emit = func(_ context.Context, name string, payload ...any) {
+	app.runtimeEvents.EmitFn = func(_ context.Context, name string, payload ...any) {
 		if name == "project-tree:runtime-changed" {
 			snapshots <- payload[0].(ProjectTreeRuntimeSnapshot)
 		}
 	}
-	sink := &tabEventSink{tabID: "runtime-regression", app: app}
+	sink := newTabSink("runtime-regression", app, nil)
 	runner := &blockingRunner{started: make(chan struct{}), release: make(chan struct{})}
 	releaseRunner := sync.OnceFunc(func() { close(runner.release) })
 	// 任务 757 顺手清零：任务 550 ③ 的 blank 规则（1179cafce）把「默认标题 +
@@ -42,14 +42,14 @@ func TestRuntimeStateCompletedTurnPublishesIdleProjectTree(t *testing.T) {
 	defer ctrl.Close()
 	defer releaseRunner()
 	tab := &WorkspaceTab{
-		ID: sink.tabID, Scope: "global", TopicID: "runtime-regression-topic",
+		ID: sink.TabID, Scope: "global", TopicID: "runtime-regression-topic",
 		SessionPath: sessionPath,
-		Ctrl:        ctrl, Ready: true, sink: sink, disabledMCP: map[string]ServerView{},
+		Ctrl:        ctrl, Ready: true, Sink: sink, DisabledMCP: map[string]ServerView{},
 	}
 	// Hold the independent metadata-save lane busy: runtime completion must
 	// not depend on an autosave/catalog refresh happening to repair its state.
 	// scheduleTabSnapshot will only mark saveAgain while this lane is occupied.
-	tab.saving = true
+	tab.Saving = true
 	app.tabs[tab.ID] = tab
 	app.tabOrder = []string{tab.ID}
 	app.activeTabID = tab.ID

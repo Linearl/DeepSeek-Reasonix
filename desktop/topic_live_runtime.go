@@ -41,7 +41,7 @@ func (a *App) liveSessionPathForTopic(scope, workspaceRoot, topicID string) stri
 	a.mu.RLock()
 	defer a.mu.RUnlock()
 	if tab := a.liveRuntimeForTopicLocked(scope, workspaceRoot, topicID); tab != nil {
-		return tab.currentSessionPath()
+		return tabCurrentSessionPath(tab)
 	}
 	return ""
 }
@@ -52,7 +52,7 @@ func (a *App) liveRuntimeForTopicLocked(scope, workspaceRoot, topicID string) *W
 		if tab == nil || !tabMatchesTopicTarget(tab, scope, workspaceRoot, topicID) {
 			return
 		}
-		if tab.currentSessionPath() == "" {
+		if tabCurrentSessionPath(tab) == "" {
 			return
 		}
 		if best == nil {

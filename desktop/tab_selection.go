@@ -124,10 +124,10 @@ func (a *App) SetActiveTab(tabID string) error {
 	a.saveTabsWrite(dir, entries, activeID, version)
 	saveMs = time.Since(segStart).Milliseconds()
 	if active != nil {
-		active.clearRuntimeDisplayCurrency()
+		active.ClearRuntimeDisplayCurrency()
 	}
 	if next != nil {
-		next.clearRuntimeDisplayCurrency()
+		next.ClearRuntimeDisplayCurrency()
 	}
 	if supersededReq != "" {
 		a.emitTopicActivation(TopicActivationEvent{RequestID: supersededReq, TabID: supersededTab, Phase: topicActivationPhaseCancelled})

@@ -56,13 +56,13 @@ type SessionUsageStats struct {
 	// across persisted telemetry repricing without changing hit-rate totals.
 	CacheWriteBilledTokens float64 `json:"cacheWriteBilledTokens,omitempty"`
 	Estimated              bool    `json:"estimated,omitempty"`
-	// LastUsedTokens is the executor-reported context fill (prompt+completion)
-	// from the most recent turn. It is persisted so the status bar / context
+	// LastUsedTokens is the executor-reported Context fill (prompt+completion)
+	// from the most recent turn. It is persisted so the status bar / Context
 	// panel can show a meaningful fill percentage after a session rebind
 	// rebuilds the controller (which resets the in-memory executor state).
 	LastUsedTokens int `json:"lastUsedTokens,omitempty"`
 	// Per-turn token breakdown from the most recent turn. Persisted separately
-	// from the cumulative totals above so the context-panel donut chart and
+	// from the cumulative totals above so the Context-panel donut chart and
 	// type breakdown survive a session rebind (which resets executor.LastUsage).
 	LastPromptTokens     int     `json:"lastPromptTokens,omitempty"`
 	LastCompletionTokens int     `json:"lastCompletionTokens,omitempty"`

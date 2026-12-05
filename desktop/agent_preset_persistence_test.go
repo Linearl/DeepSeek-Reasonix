@@ -21,7 +21,7 @@ func TestSaveTabSessionMetaPersistsDeliveryFloor(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	if err := saveTabSessionMetaSnapshot(tabSessionMetaSnapshot{path: path, qualityFloor: control.QualityFloorDelivery}); err != nil {
+	if err := saveTabSessionMetaSnapshot(tabSessionMetaSnapshot{Path: path, QualityFloor: control.QualityFloorDelivery}); err != nil {
 		t.Fatal(err)
 	}
 	got, ok, err := agent.LoadBranchMeta(path)
@@ -44,7 +44,7 @@ func TestSaveTabSessionMetaStandardWritesNoFloor(t *testing.T) {
 	if _, err := agent.EnsureBranchMeta(path); err != nil {
 		t.Fatal(err)
 	}
-	if err := saveTabSessionMetaSnapshot(tabSessionMetaSnapshot{path: path, qualityFloor: control.QualityFloorStandard}); err != nil {
+	if err := saveTabSessionMetaSnapshot(tabSessionMetaSnapshot{Path: path, QualityFloor: control.QualityFloorStandard}); err != nil {
 		t.Fatal(err)
 	}
 	got, ok, err := agent.LoadBranchMeta(path)
@@ -65,12 +65,12 @@ func TestTabSessionProfileFromMetaDecodesLegacyDelivery(t *testing.T) {
 	meta.AgentPreset = boot.AgentPresetDelivery
 	meta.TokenMode = boot.TokenModeDelivery
 	profile := tabSessionProfileFromMeta(path, meta)
-	if profile.qualityFloor != control.QualityFloorDelivery {
-		t.Fatalf("legacy decode floor = %q, want delivery", profile.qualityFloor)
+	if profile.QualityFloor != control.QualityFloorDelivery {
+		t.Fatalf("legacy decode floor = %q, want delivery", profile.QualityFloor)
 	}
 	tab := &WorkspaceTab{}
 	applyTabSessionProfile(tab, profile)
-	if got := tab.qualityFloor; got != control.QualityFloorDelivery {
+	if got := tab.QualityFloor; got != control.QualityFloorDelivery {
 		t.Fatalf("legacy delivery must reach the tab floor: got %q", got)
 	}
 	if got := currentTabTokenMode(tab); got != boot.TokenModeDelivery {
@@ -87,7 +87,7 @@ func TestTabSessionProfileFromMetaFoldsLegacyLight(t *testing.T) {
 	meta.AgentPreset = "light"
 	meta.TokenMode = "economy"
 	profile := tabSessionProfileFromMeta(path, meta)
-	if profile.qualityFloor != control.QualityFloorStandard {
-		t.Fatalf("legacy light must fold to standard, got %q", profile.qualityFloor)
+	if profile.QualityFloor != control.QualityFloorStandard {
+		t.Fatalf("legacy light must fold to standard, got %q", profile.QualityFloor)
 	}
 }

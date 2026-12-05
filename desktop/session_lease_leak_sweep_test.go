@@ -28,7 +28,7 @@ func TestSweepOrphanedSessionLeasesReleasesOrphan(t *testing.T) {
 		t.Fatalf("TryAcquireSessionLease: %v", err)
 	}
 	tab := &WorkspaceTab{ID: "orphan_tab"}
-	tab.adoptSessionLease(lease)
+	tabAdoptSessionLease(tab, lease)
 	key := sessionRuntimeKey(sessionPath)
 	if !agent.SessionLeaseHeldByCurrentRuntime(key) {
 		t.Fatal("precondition: lease must be registered active")
@@ -68,10 +68,10 @@ func TestSweepOrphanedSessionLeasesSparesLiveTab(t *testing.T) {
 		t.Fatalf("TryAcquireSessionLease: %v", err)
 	}
 	tab := &WorkspaceTab{ID: "live_tab"}
-	tab.adoptSessionLease(lease)
+	tabAdoptSessionLease(tab, lease)
 	key := sessionRuntimeKey(sessionPath)
 	a.tabs[tab.ID] = tab
-	defer tab.releaseSessionLease()
+	defer tab.ReleaseSessionLease()
 
 	a.sweepOrphanedSessionLeases(time.Now())
 
@@ -93,7 +93,7 @@ func TestSweepOrphanedSessionLeasesRespectsAgeThreshold(t *testing.T) {
 		t.Fatalf("TryAcquireSessionLease: %v", err)
 	}
 	tab := &WorkspaceTab{ID: "young_tab"}
-	tab.adoptSessionLease(lease)
+	tabAdoptSessionLease(tab, lease)
 
 	a.sweepOrphanedSessionLeases(time.Now())
 
@@ -113,9 +113,9 @@ func TestSweepOrphanedSessionLeasesPrunesStaleTrackerEntry(t *testing.T) {
 		t.Fatalf("TryAcquireSessionLease: %v", err)
 	}
 	tab := &WorkspaceTab{ID: "stale_tab"}
-	tab.adoptSessionLease(lease)
+	tabAdoptSessionLease(tab, lease)
 	key := sessionRuntimeKey(sessionPath)
-	tab.releaseSessionLease()
+	tab.ReleaseSessionLease()
 	if !lease.Released() {
 		t.Fatal("precondition: the lease must be released before the sweep")
 	}

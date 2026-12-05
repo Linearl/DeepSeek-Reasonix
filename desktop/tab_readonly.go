@@ -12,7 +12,7 @@ func (a *App) setTabReadOnly(tabID string, readOnly bool) {
 		if readOnly {
 			// Close the creation gate and detach existing sessions before
 			// exposing the tab as read-only. The process I/O cleanup happens
-			// after App.mu is released.
+			// after App.Mu is released.
 			terminalSessions = a.terminals.detachForTab(tabID)
 		} else {
 			// Reopen the terminal gate before exposing the tab as writable. A

@@ -1509,7 +1509,7 @@ func TestDefaultGlobalTabDoesNotWaitForLegacyMigration(t *testing.T) {
 		Scope:         "global",
 		WorkspaceRoot: globalTabWorkspaceRoot(),
 		Ready:         false,
-		disabledMCP:   map[string]ServerView{},
+		DisabledMCP:   map[string]ServerView{},
 	}
 	app := &App{
 		tabs:        map[string]*WorkspaceTab{"tab_legacy": tab},
@@ -1553,7 +1553,7 @@ func TestBuildTabControllerRestoresPinnedSessionBeforeTopicFallback(t *testing.T
 	tab := app.createTabEntryWithID("global", globalTabWorkspaceRoot(), topicID, "tab_pinned")
 	tab.TopicTitle = topicTitle
 	tab.SessionPath = pinned
-	tab.sink = &tabEventSink{tabID: tab.ID, app: app}
+	tab.Sink = newTabSink(tab.ID, app, nil)
 	app.tabs[tab.ID] = tab
 	app.tabOrder = []string{tab.ID}
 	app.activeTabID = tab.ID
@@ -1602,7 +1602,7 @@ func TestBuildTabControllerUsesPinnedSessionMetaWorkspace(t *testing.T) {
 	tab := app.createTabEntryWithID("project", projectB, topicID, "tab_stale_workspace")
 	tab.TopicTitle = topicTitle
 	tab.SessionPath = pinned
-	tab.sink = &tabEventSink{tabID: tab.ID, app: app}
+	tab.Sink = newTabSink(tab.ID, app, nil)
 	app.tabs[tab.ID] = tab
 	app.tabOrder = []string{tab.ID}
 	app.activeTabID = tab.ID
@@ -1719,8 +1719,8 @@ api_key_env = "REASONIX_TEST_KEY"
 	app := NewApp()
 	tab := app.createTabEntryWithID("global", globalTabWorkspaceRoot(), "", "tab_stale_model")
 	tab.SessionPath = pinned
-	tab.model = "tab-provider/tab-model"
-	tab.sink = &tabEventSink{tabID: tab.ID, app: app}
+	tab.Model = "tab-provider/tab-model"
+	tab.Sink = newTabSink(tab.ID, app, nil)
 	app.tabs[tab.ID] = tab
 	app.tabOrder = []string{tab.ID}
 	app.activeTabID = tab.ID
@@ -1730,8 +1730,8 @@ api_key_env = "REASONIX_TEST_KEY"
 		t.Fatalf("tab controller was not built: %s", tab.StartupErr)
 	}
 	defer tab.Ctrl.Close()
-	if tab.model != "tab-provider/tab-model" {
-		t.Fatalf("tab model = %q, want valid tab model", tab.model)
+	if tab.Model != "tab-provider/tab-model" {
+		t.Fatalf("tab model = %q, want valid tab model", tab.Model)
 	}
 }
 
@@ -1852,8 +1852,8 @@ api_key_env = "REASONIX_TEST_KEY"
 	app := NewApp()
 	tab := app.createTabEntryWithID("global", globalTabWorkspaceRoot(), "", "tab_unsafe_startup")
 	tab.SessionPath = path
-	tab.model = "test-provider/test-model"
-	tab.sink = &tabEventSink{tabID: tab.ID, app: app}
+	tab.Model = "test-provider/test-model"
+	tab.Sink = newTabSink(tab.ID, app, nil)
 	app.tabs[tab.ID] = tab
 	app.tabOrder = []string{tab.ID}
 	app.activeTabID = tab.ID
@@ -1898,7 +1898,7 @@ func TestBuildTabControllerSkipsCleanupPendingPinnedSession(t *testing.T) {
 	app := NewApp()
 	tab := app.createTabEntryWithID("global", globalTabWorkspaceRoot(), "", "tab_pending")
 	tab.SessionPath = pending
-	tab.sink = &tabEventSink{tabID: tab.ID, app: app}
+	tab.Sink = newTabSink(tab.ID, app, nil)
 	app.tabs[tab.ID] = tab
 	app.tabOrder = []string{tab.ID}
 	app.activeTabID = tab.ID
@@ -1935,7 +1935,7 @@ func TestBuildTabControllerKeepsMissingPinnedSessionPath(t *testing.T) {
 	tab := app.createTabEntryWithID("global", globalTabWorkspaceRoot(), topicID, "tab_empty")
 	tab.TopicTitle = topicTitle
 	tab.SessionPath = pinned
-	tab.sink = &tabEventSink{tabID: tab.ID, app: app}
+	tab.Sink = newTabSink(tab.ID, app, nil)
 	app.tabs[tab.ID] = tab
 	app.tabOrder = []string{tab.ID}
 	app.activeTabID = tab.ID
@@ -2812,7 +2812,7 @@ func TestTrashTopicRemovesStaleMissingSession(t *testing.T) {
 				TopicTitle:    "Missing trash",
 				SessionPath:   missingPath,
 				Ready:         true,
-				disabledMCP:   map[string]ServerView{},
+				DisabledMCP:   map[string]ServerView{},
 			},
 			"other": {ID: "other", Scope: "project", WorkspaceRoot: projectRoot, TopicID: "other", Ready: true},
 		},
@@ -3015,7 +3015,7 @@ func TestTrashTopicMovesOpenSessionToTrash(t *testing.T) {
 		TopicTitle:    "Open trash",
 		Ctrl:          controllerWithContent(t, sessionPath),
 		Ready:         true,
-		disabledMCP:   map[string]ServerView{},
+		DisabledMCP:   map[string]ServerView{},
 	}
 	otherTab := &WorkspaceTab{
 		ID:            "tab_other",
@@ -3024,7 +3024,7 @@ func TestTrashTopicMovesOpenSessionToTrash(t *testing.T) {
 		TopicID:       "topic_keep",
 		TopicTitle:    "Keep",
 		Ready:         true,
-		disabledMCP:   map[string]ServerView{},
+		DisabledMCP:   map[string]ServerView{},
 	}
 	app := &App{
 		tabs:        map[string]*WorkspaceTab{"tab_open": openTab, "tab_other": otherTab},
@@ -3096,7 +3096,7 @@ func TestTrashTopicRejectsRunningSessionRuntime(t *testing.T) {
 				TopicTitle:    "Running trash",
 				Ctrl:          ctrl,
 				Ready:         true,
-				disabledMCP:   map[string]ServerView{},
+				DisabledMCP:   map[string]ServerView{},
 			},
 			"keep": {
 				ID:            "keep",
@@ -3105,7 +3105,7 @@ func TestTrashTopicRejectsRunningSessionRuntime(t *testing.T) {
 				TopicID:       "topic_keep",
 				TopicTitle:    "Keep",
 				Ready:         true,
-				disabledMCP:   map[string]ServerView{},
+				DisabledMCP:   map[string]ServerView{},
 			},
 		},
 		tabOrder:    []string{"running", "keep"},
@@ -3169,7 +3169,7 @@ func TestTrashTopicRejectsRunningDetachedRuntime(t *testing.T) {
 		SessionPath:   sessionPath,
 		Ctrl:          ctrl,
 		Ready:         true,
-		disabledMCP:   map[string]ServerView{},
+		DisabledMCP:   map[string]ServerView{},
 	}
 	app := &App{
 		tabs:             map[string]*WorkspaceTab{},
@@ -3226,7 +3226,7 @@ func TestTrashTopicRejectsConcurrentTurnAdmissionWithoutWaiting(t *testing.T) {
 		SessionPath:   sessionPath,
 		Ctrl:          ctrl,
 		Ready:         true,
-		disabledMCP:   map[string]ServerView{},
+		DisabledMCP:   map[string]ServerView{},
 	}
 	app := &App{
 		tabs:        map[string]*WorkspaceTab{tab.ID: tab},
@@ -3236,11 +3236,11 @@ func TestTrashTopicRejectsConcurrentTurnAdmissionWithoutWaiting(t *testing.T) {
 
 	// Hold the per-tab gate so SubmitToTab owns the shared admission lock but
 	// cannot make the controller observably busy yet.
-	tab.turnStartMu.Lock()
+	tab.TurnStartMu.Lock()
 	turnGateHeld := true
 	defer func() {
 		if turnGateHeld {
-			tab.turnStartMu.Unlock()
+			tab.TurnStartMu.Unlock()
 		}
 	}()
 	submitDone := make(chan error, 1)
@@ -3262,7 +3262,7 @@ func TestTrashTopicRejectsConcurrentTurnAdmissionWithoutWaiting(t *testing.T) {
 	if elapsed := time.Since(started); elapsed > time.Second {
 		t.Fatalf("concurrent TrashTopic waited %s instead of returning busy", elapsed)
 	}
-	tab.turnStartMu.Unlock()
+	tab.TurnStartMu.Unlock()
 	turnGateHeld = false
 
 	if err := <-submitDone; err != nil {
@@ -3308,7 +3308,7 @@ func TestTrashTopicRejectsPendingPrompt(t *testing.T) {
 				TopicTitle:    "Pending trash",
 				Ctrl:          &runtimeStatusSessionController{status: control.RuntimeStatus{PendingPrompt: true}},
 				Ready:         true,
-				disabledMCP:   map[string]ServerView{},
+				DisabledMCP:   map[string]ServerView{},
 			},
 		},
 		tabOrder:    []string{"pending"},
@@ -3354,7 +3354,7 @@ func TestTrashTopicFallbackCreatesUnindexedBlank(t *testing.T) {
 				TopicTitle:    "Only topic",
 				Ctrl:          ctrl,
 				Ready:         true,
-				disabledMCP:   map[string]ServerView{},
+				DisabledMCP:   map[string]ServerView{},
 			},
 		},
 		tabOrder:    []string{"only"},
@@ -3413,7 +3413,7 @@ func TestTransientFallbackIndexesOnFirstUserTurn(t *testing.T) {
 				TopicTitle:    "Only topic",
 				Ctrl:          ctrl,
 				Ready:         true,
-				disabledMCP:   map[string]ServerView{},
+				DisabledMCP:   map[string]ServerView{},
 			},
 		},
 		tabOrder:    []string{"only"},
@@ -3484,7 +3484,7 @@ func TestTransientFallbackDiscardedWhenSingleSurfaceNavigatesAway(t *testing.T) 
 				TopicTitle:    defaultTopicTitle,
 				SessionPath:   transientPath,
 				Ready:         true,
-				disabledMCP:   map[string]ServerView{},
+				DisabledMCP:   map[string]ServerView{},
 			},
 			"target": {
 				ID:            "target",
@@ -3494,7 +3494,7 @@ func TestTransientFallbackDiscardedWhenSingleSurfaceNavigatesAway(t *testing.T) 
 				TopicTitle:    "Target",
 				SessionPath:   targetPath,
 				Ready:         true,
-				disabledMCP:   map[string]ServerView{},
+				DisabledMCP:   map[string]ServerView{},
 			},
 		},
 		tabOrder:    []string{"transient", "target"},
@@ -3543,7 +3543,7 @@ func TestCloseTabDiscardsUnusedTransientBlankSession(t *testing.T) {
 				TopicTitle:    defaultTopicTitle,
 				SessionPath:   transientPath,
 				Ready:         true,
-				disabledMCP:   map[string]ServerView{},
+				DisabledMCP:   map[string]ServerView{},
 			},
 			"other": {
 				ID:          "other",
@@ -3551,7 +3551,7 @@ func TestCloseTabDiscardsUnusedTransientBlankSession(t *testing.T) {
 				TopicID:     "topic_other",
 				TopicTitle:  "Other",
 				Ready:       true,
-				disabledMCP: map[string]ServerView{},
+				DisabledMCP: map[string]ServerView{},
 			},
 		},
 		tabOrder:    []string{"transient", "other"},
@@ -3598,7 +3598,7 @@ func TestCloseTabKeepsIndexedBlankSession(t *testing.T) {
 				TopicTitle:    defaultTopicTitle,
 				SessionPath:   indexedPath,
 				Ready:         true,
-				disabledMCP:   map[string]ServerView{},
+				DisabledMCP:   map[string]ServerView{},
 			},
 			"other": {
 				ID:          "other",
@@ -3606,7 +3606,7 @@ func TestCloseTabKeepsIndexedBlankSession(t *testing.T) {
 				TopicID:     "topic_other",
 				TopicTitle:  "Other",
 				Ready:       true,
-				disabledMCP: map[string]ServerView{},
+				DisabledMCP: map[string]ServerView{},
 			},
 		},
 		tabOrder:    []string{"indexed", "other"},
@@ -3652,7 +3652,7 @@ func TestTrashTopicTrashConflictAllowsIdleRuntime(t *testing.T) {
 				TopicTitle:    "Trash conflict",
 				Ctrl:          ctrl,
 				Ready:         true,
-				disabledMCP:   map[string]ServerView{},
+				DisabledMCP:   map[string]ServerView{},
 			},
 		},
 		tabOrder:    []string{"idle"},
@@ -3715,7 +3715,7 @@ func TestTrashTopicValidTrashRemovesEmptyLiveStub(t *testing.T) {
 				TopicTitle:    "Valid trash",
 				SessionPath:   sessionPath,
 				Ready:         true,
-				disabledMCP:   map[string]ServerView{},
+				DisabledMCP:   map[string]ServerView{},
 			},
 			"other": {ID: "other", Scope: "project", WorkspaceRoot: projectRoot, TopicID: "other", Ready: true},
 		},

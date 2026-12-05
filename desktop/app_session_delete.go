@@ -25,8 +25,8 @@ func (a *App) clearActiveSessionRuntime(tab *WorkspaceTab, oldCtrl control.Sessi
 	// interleave a second swap. Lock order: runtimeRebuildMu → sessionRemovalMu.
 	a.runtimeRebuildMu.Lock()
 	defer a.runtimeRebuildMu.Unlock()
-	tab.turnStartMu.Lock()
-	defer tab.turnStartMu.Unlock()
+	tab.TurnStartMu.Lock()
+	defer tab.TurnStartMu.Unlock()
 	// This path destroys the old session's files (removeDesktopSessionArtifacts);
 	// serialize with DeleteSession/TrashTopic/workspace removal so they never
 	// trash or restore the same files mid-clear.
@@ -35,16 +35,16 @@ func (a *App) clearActiveSessionRuntime(tab *WorkspaceTab, oldCtrl control.Sessi
 
 	a.reconciledSessionPathForTab(tab)
 	oldPath := oldCtrl.SessionPath()
-	// Snapshot the tab profile under a.mu: bound methods write these fields
+	// Snapshot the tab profile under a.Mu: bound methods write these fields
 	// under the lock while this rebuild runs off-lock.
 	snap := a.tabRuntimeSnapshot(tab)
-	oldSink := snap.sink
+	oldSink := snap.Sink
 	if oldSink != nil {
 		// Rebind under the runtime key, matching the id cloneDetachedRuntimeTab
 		// derives — a raw path here would hash to a different detached id on
 		// Windows where keys are case-folded.
-		oldSink.setBinding(detachedRuntimeTabID(sessionRuntimeKey(oldPath)), nil)
-		oldSink.clearContext()
+		sinkRebind(oldSink, detachedRuntimeTabID(sessionRuntimeKey(oldPath)), nil)
+		oldSink.ClearContext()
 	}
 	if oldCtrl.RuntimeStatus().Cancellable {
 		oldCtrl.Cancel()
@@ -61,10 +61,10 @@ func (a *App) clearActiveSessionRuntime(tab *WorkspaceTab, oldCtrl control.Sessi
 		}
 	}
 
-	newSink := &tabEventSink{tabID: tab.ID, app: a, ctx: a.ctx}
-	sharedHost := a.lookupSharedHost(snap.sharedHostKey)
+	newSink := newTabSink(tab.ID, a, a.ctx)
+	sharedHost := a.lookupSharedHost(snap.SharedHostKey)
 	runtimeBuildStart := time.Now()
-	slog.Info("desktop: runtime build begin", "tab", tab.ID, "trigger", "clear-session", "model", snap.model, "autopilot", snap.autopilot) // task 196: name who is building a runtime, so a startup burst can be attributed instead of inferred.
+	slog.Info("desktop: runtime build begin", "tab", tab.ID, "trigger", "clear-session", "model", snap.Model, "autopilot", snap.Autopilot) // task 196: name who is building a runtime, so a startup burst can be attributed instead of inferred.
 	defer logRuntimeBuildEnd("clear-session", runtimeBuildStart, sharedHost != nil)                                                        // task 334: begin→end pair = begin → function exit.
 	newCtrl, err := boot.Build(a.bootContext(), a.clearSessionBuildOptions(tab, snap, newSink, sharedHost))
 	if err != nil {
@@ -76,8 +76,8 @@ func (a *App) clearActiveSessionRuntime(tab *WorkspaceTab, oldCtrl control.Sessi
 			finishDestroyHandles(destroys)
 		}
 		if oldSink != nil {
-			oldSink.setBinding(tab.ID, nil)
-			oldSink.setContext(a.ctx)
+			sinkRebind(oldSink, tab.ID, nil)
+			oldSink.SetContext(a.ctx)
 		}
 		return SessionClearResult{}, err
 	}
@@ -93,8 +93,8 @@ func (a *App) clearActiveSessionRuntime(tab *WorkspaceTab, oldCtrl control.Sessi
 	}
 	a.bindControllerDisplayRecorder(newCtrl)
 	newCtrl.EnableInteractiveApproval()
-	applyTabModeToController(newCtrl, snap.mode)
-	applyTabToolApprovalModeToController(newCtrl, snap.toolApprovalMode)
+	applyTabModeToController(newCtrl, snap.Mode)
+	applyTabToolApprovalModeToController(newCtrl, snap.ToolApprovalMode)
 	// Keep the replacement controller's merged Auto Guard default. Clearing also
 	// drops the active goal, which must not seed the replacement conversation.
 	path := agent.NewSessionPath(newCtrl.SessionDir(), newCtrl.Label())
@@ -123,14 +123,14 @@ func (a *App) installClearedSessionReplacement(tab *WorkspaceTab, newCtrl *contr
 		// clear acquired for the replaced tab (fresh controller and its
 		// lease) so neither leaks, and still finish the old runtime teardown.
 		newCtrl.Close()
-		tab.releaseSessionLease()
+		tab.ReleaseSessionLease()
 		oldCtrl.CloseAfterDestroy()
 		a.emitProjectTreeChangedForSessionDirs(newCtrl.SessionDir())
 		return SessionClearResult{}, err
 	}
 	installClearedTabRuntime(tab, newCtrl, newSink, path)
 	clearTabStartupError(tab)
-	tab.goal = ""
+	tab.Goal = ""
 	// Supersede any in-flight startup build: the session it was resuming
 	// was just destroyed, and finishing later would pass the generation
 	// check and overwrite this controller.
@@ -139,7 +139,7 @@ func (a *App) installClearedSessionReplacement(tab *WorkspaceTab, newCtrl *contr
 	a.mu.Unlock()
 	// Same contract as ClearSession's non-running path: the replacement
 	// session starts with zero spend.
-	tab.resetTelemetry(path)
+	tabResetTelemetry(tab, path)
 	a.persistTabSessionPath(tab, path)
 	oldCtrl.CloseAfterDestroy()
 	a.emitProjectTreeChangedForSessionDirs(newCtrl.SessionDir())
@@ -164,27 +164,27 @@ func (a *App) clearSessionBuildOptions(tab *WorkspaceTab, snap tabRuntimeSnapsho
 	return boot.Options{
 		AutonomousUpdateController: newAutonomousUpdateController(a),
 		WorktreeProjectOpener:      appWorktreeProjectOpener{app: a}, // 任务128：会话自主建项目——注册为项目并开后台 tab
-		Model:                      snap.model,
-		Autopilot:                  snap.autopilot,
-		MaxRuntime:                 snap.autopilotMaxRuntime,
-		AutopilotApprovalGrace:     snap.autopilotApprovalGrace,
-		AutopilotAskTimeoutEnabled: snap.autopilotAskTimeoutEnabled,
-		AutopilotAskWait:           snap.autopilotAskWait,
-		AutopilotAskAutoContinue:   snap.autopilotAskAutoContinue,
+		Model:                      snap.Model,
+		Autopilot:                  snap.Autopilot,
+		MaxRuntime:                 snap.AutopilotMaxRuntime,
+		AutopilotApprovalGrace:     snap.AutopilotApprovalGrace,
+		AutopilotAskTimeoutEnabled: snap.AutopilotAskTimeoutEnabled,
+		AutopilotAskWait:           snap.AutopilotAskWait,
+		AutopilotAskAutoContinue:   snap.AutopilotAskAutoContinue,
 		RequireKey:                 false,
 		StatsSource:                "desktop",
 		TaskStore:                  a.taskStore(),
 		OnConfigLoadWarnings:       a.configLoadWarningsHandler(),
 		Sink:                       newSink,
-		WorkspaceRoot:              snap.workspaceRoot,
+		WorkspaceRoot:              snap.WorkspaceRoot,
 		SessionDir:                 sessionDirForSnapshot(snap),
-		EffortOverride:             cloneStringPtr(snap.effort),
+		EffortOverride:             cloneStringPtr(snap.Effort),
 		SharedHost:                 sharedHost,
 		MCPHostProfile:             plugin.HostProfileDesktopApps,
 		CleanupPendingReconciler:   a.reconcileDesktopCleanupPending,
 		SubagentParentLive:         a.subagentParentProbeForBuild(tab),
 		SessionRecoveryMeta:        a.tabSessionRecoveryMeta(tab),
-		PinnedContextLoader:        pinnedContextLoader(snap.workspaceRoot),
+		PinnedContextLoader:        pinnedContextLoader(snap.WorkspaceRoot),
 		OnSessionRecovered:         a.handleTabSessionRecovered(tab),
 		OnSessionTransition:        a.handleTabSessionTransition(tab),
 		OnSessionPromoted:          a.handleTabSessionPromoted(tab),
@@ -393,7 +393,7 @@ func removedRuntimeFromTab(tab *WorkspaceTab, dir, sessionPath string) removedSe
 	return removedSessionRuntime{
 		tab:           tab,
 		ctrl:          tab.Ctrl,
-		sink:          tab.sink,
+		sink:          tab.Sink,
 		sessionDir:    dir,
 		sessionPath:   sessionPath,
 		scope:         tab.Scope,
@@ -407,21 +407,21 @@ func tabMatchesSession(tab *WorkspaceTab, dir, sessionPath string) bool {
 	if tab == nil {
 		return false
 	}
-	currentPath, _, err := validateSessionPath(dir, tab.currentSessionPath())
+	currentPath, _, err := validateSessionPath(dir, tabCurrentSessionPath(tab))
 	if err == nil && currentPath == sessionPath {
 		return true
 	}
 	if tabRuntimeSessionDir(tab) != dir {
 		return false
 	}
-	currentPath, _, err = validateSessionPath(dir, tab.currentSessionPath())
+	currentPath, _, err = validateSessionPath(dir, tabCurrentSessionPath(tab))
 	return err == nil && currentPath == sessionPath
 }
 
 func (a *App) prepareRemovedSessionRuntimes(removed []removedSessionRuntime) error {
 	for _, item := range removed {
 		if item.sink != nil {
-			item.sink.clearContext()
+			item.sink.ClearContext()
 		}
 		if item.ctrl == nil {
 			continue
@@ -554,7 +554,7 @@ func (a *App) closeRemovedSessionRuntime(item removedSessionRuntime, closed map[
 				releasedTabs[item.tab] = true
 			}
 			a.releaseTabSharedHost(item.tab)
-			item.tab.releaseSessionLease()
+			item.tab.ReleaseSessionLease()
 		}
 	}
 	if item.ctrl == nil {
@@ -638,17 +638,18 @@ func (a *App) openTransientBlankRuntime(scope, workspaceRoot string) error {
 		Scope:            scope,
 		WorkspaceRoot:    actualRoot,
 		TopicTitle:       defaultTopicTitle,
-		topicTitleSource: topicTitleSourceAuto,
+		TopicTitleSource: topicTitleSourceAuto,
 		SessionPath:      sessionPath,
-		model:            model,
-		qualityFloor:     "",
-		mode:             tabModeFromAxes(false, toolApprovalMode == control.ToolApprovalYolo),
-		toolApprovalMode: toolApprovalMode,
-		disabledMCP:      map[string]ServerView{},
+		Model:            model,
+		QualityFloor:     "",
+		Mode:             tabModeFromAxes(false, toolApprovalMode == control.ToolApprovalYolo),
+		ToolApprovalMode: toolApprovalMode,
+		DisabledMCP:      map[string]ServerView{},
 	}
+	wireTabHooks(tab)
 	a.mu.Lock()
 	tab.ID = a.newUniqueTabIDLocked()
-	tab.sink = &tabEventSink{tabID: tab.ID, app: a}
+	tab.Sink = newTabSink(tab.ID, a, nil)
 	a.tabs[tab.ID] = tab
 	a.tabOrder = append(a.tabOrder, tab.ID)
 	a.activeTabID = tab.ID
@@ -677,7 +678,7 @@ func (a *App) openSessionPaths(dir string) map[string]struct{} {
 	paths := make([]string, 0, len(a.tabs)+len(a.detachedSessions))
 	for _, tab := range a.runtimeTabsLocked() {
 		if tab != nil {
-			paths = append(paths, tab.currentSessionPath())
+			paths = append(paths, tabCurrentSessionPath(tab))
 		}
 	}
 	a.mu.RUnlock()
@@ -696,7 +697,7 @@ func (a *App) activeSessionPath(dir string) string {
 	a.mu.RLock()
 	var path string
 	if tab := a.tabs[a.activeTabID]; tab != nil {
-		path = tab.currentSessionPath()
+		path = tabCurrentSessionPath(tab)
 	}
 	a.mu.RUnlock()
 	currentPath, _, err := validateSessionPath(dir, path)

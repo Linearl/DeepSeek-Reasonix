@@ -8,7 +8,7 @@ import (
 )
 
 // Task 450 note2 (audit-2): the task-254 roster is staged from the tab's
-// Ctrl.SessionPath() spelling, and consumed through tab.currentSessionPath() —
+// Ctrl.SessionPath() spelling, and consumed through tabCurrentSessionPath(tab) —
 // which inside the two-phase recovery-handoff window legitimately returns the
 // lease-backed tab form, a different spelling of the SAME session. Raw ==
 // comparisons split that one session into a silently missed resume, so both
@@ -72,8 +72,8 @@ func TestResumeRosterMatchesAcrossPathForms(t *testing.T) {
 	ctrl := &retargetRuntimeController{path: staged}
 	tab := &WorkspaceTab{ID: "t1", SessionPath: consumed, Ready: true, Ctrl: ctrl}
 	leaseKey := sessionRuntimeKey(consumed)
-	tab.sessionLeaseKey.Store(&leaseKey)
-	if got := tab.currentSessionPath(); got != consumed {
+	tab.SessionLeaseKey.Store(&leaseKey)
+	if got := tabCurrentSessionPath(tab); got != consumed {
 		t.Fatalf("precondition: currentSessionPath must return the lease-backed tab form %q, got %q", consumed, got)
 	}
 

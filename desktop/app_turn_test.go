@@ -221,15 +221,15 @@ func TestDeleteSessionCancelsPreReadyBlankBuild(t *testing.T) {
 		Scope:         "global",
 		WorkspaceRoot: globalRoot,
 		SessionPath:   path,
-		buildCancel:   func() { cancelled = true },
-		disabledMCP:   map[string]ServerView{},
+		BuildCancel:   func() { cancelled = true },
+		DisabledMCP:   map[string]ServerView{},
 	}
 	keep := &WorkspaceTab{
 		ID:            "keep",
 		Scope:         "global",
 		WorkspaceRoot: globalRoot,
 		Ready:         true,
-		disabledMCP:   map[string]ServerView{},
+		DisabledMCP:   map[string]ServerView{},
 	}
 	app := &App{
 		tabs:        map[string]*WorkspaceTab{"blank": blank, "keep": keep},
@@ -243,7 +243,7 @@ func TestDeleteSessionCancelsPreReadyBlankBuild(t *testing.T) {
 	if !cancelled {
 		t.Fatal("pre-ready blank build was not cancelled")
 	}
-	if !blank.removed {
+	if !blank.Removed {
 		t.Fatal("pre-ready blank tab was not marked removed")
 	}
 	if _, ok := app.tabs["blank"]; ok {
@@ -281,7 +281,7 @@ func TestDeleteLastTopicSessionFallbackDoesNotReuseDeletedTopic(t *testing.T) {
 				TopicTitle:    "Delete last",
 				Ctrl:          ctrl,
 				Ready:         true,
-				disabledMCP:   map[string]ServerView{},
+				DisabledMCP:   map[string]ServerView{},
 			},
 		},
 		tabOrder:    []string{"only"},
@@ -337,7 +337,7 @@ func TestDeleteSessionFallbackKeepsTopicWithRemainingHistory(t *testing.T) {
 				TopicTitle:    "Keep history",
 				Ctrl:          ctrl,
 				Ready:         true,
-				disabledMCP:   map[string]ServerView{},
+				DisabledMCP:   map[string]ServerView{},
 			},
 		},
 		tabOrder:    []string{"only"},
@@ -352,7 +352,7 @@ func TestDeleteSessionFallbackKeepsTopicWithRemainingHistory(t *testing.T) {
 	for _, tab := range app.tabs {
 		if tab.TopicID == topicID {
 			found = true
-			if got := filepath.Clean(tab.currentSessionPath()); got != filepath.Clean(remainingPath) {
+			if got := filepath.Clean(tabCurrentSessionPath(tab)); got != filepath.Clean(remainingPath) {
 				t.Fatalf("fallback session path = %q, want remaining history %q", got, remainingPath)
 			}
 		}

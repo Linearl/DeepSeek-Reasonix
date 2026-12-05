@@ -53,10 +53,10 @@ func (a *App) rebindTabToLoadedSessionPath(tab *WorkspaceTab, sessionPath string
 	defer a.runtimeRebuildMu.Unlock()
 
 	// Fence an in-flight startup before waiting for the admission barrier: it
-	// discards itself at its short publication check once superseded. App.mu is
+	// discards itself at its short publication check once superseded. App.Mu is
 	// released before barrier acquisition, so no inverted lock nesting appears.
 	a.mu.Lock()
-	if tab.removed || a.tabs[tab.ID] != tab {
+	if tab.Removed || a.tabs[tab.ID] != tab {
 		a.mu.Unlock()
 		return fmt.Errorf("tab is not ready")
 	}
@@ -97,26 +97,26 @@ func (a *App) rebindTabToLoadedSessionPath(tab *WorkspaceTab, sessionPath string
 // runtimeRebuildMu; the source snapshot must be current.
 func (a *App) rebindViaDetachedReattach(tab *WorkspaceTab, sessionPath string, source tabRuntimeSnapshot, pendingSequence uint64) error {
 	a.runtimeAdmissionMu.Lock()
-	tab.turnStartMu.Lock()
+	tab.TurnStartMu.Lock()
 
 	a.mu.Lock()
-	if tab.removed || a.tabs[tab.ID] != tab || tab.Ctrl != source.ctrl {
+	if tab.Removed || a.tabs[tab.ID] != tab || tab.Ctrl != source.Ctrl {
 		a.mu.Unlock()
-		tab.turnStartMu.Unlock()
+		tab.TurnStartMu.Unlock()
 		a.runtimeAdmissionMu.Unlock()
 		return fmt.Errorf("tab changed while reattaching session; retry")
 	}
 	a.mu.Unlock()
 
-	if source.ctrl != nil {
+	if source.Ctrl != nil {
 		if err := a.snapshotTabForAction(tab, "switching sessions"); err != nil {
-			tab.turnStartMu.Unlock()
+			tab.TurnStartMu.Unlock()
 			a.runtimeAdmissionMu.Unlock()
 			return err
 		}
 		if oldPath := a.reconciledSessionPathForTab(tab); oldPath != "" {
 			if err := a.saveTabSessionMeta(tab, oldPath); err != nil {
-				tab.turnStartMu.Unlock()
+				tab.TurnStartMu.Unlock()
 				a.runtimeAdmissionMu.Unlock()
 				return fmt.Errorf("save current session metadata before switching sessions: %w", err)
 			}
@@ -124,32 +124,32 @@ func (a *App) rebindViaDetachedReattach(tab *WorkspaceTab, sessionPath string, s
 	}
 
 	a.mu.Lock()
-	if tab.removed || a.tabs[tab.ID] != tab || tab.Ctrl != source.ctrl {
+	if tab.Removed || a.tabs[tab.ID] != tab || tab.Ctrl != source.Ctrl {
 		a.mu.Unlock()
-		tab.turnStartMu.Unlock()
+		tab.TurnStartMu.Unlock()
 		a.runtimeAdmissionMu.Unlock()
 		return fmt.Errorf("tab changed while reattaching session; retry")
 	}
 	a.mu.Unlock()
 
-	detachSource := controllerHasActiveRuntimeWork(source.ctrl)
+	detachSource := controllerHasActiveRuntimeWork(source.Ctrl)
 	oldCtrl, oldSink, oldLease, oldHostKey, attached := a.reattachDetachedSessionRuntimeForRebind(
 		tab, source, sessionPath, detachSource,
 	)
 	if !attached {
-		tab.turnStartMu.Unlock()
+		tab.TurnStartMu.Unlock()
 		a.runtimeAdmissionMu.Unlock()
 		return fmt.Errorf("failed to reattach detached session runtime")
 	}
 
 	if oldSink != nil {
-		oldSink.setBinding("", nil)
-		oldSink.clearContext()
+		sinkRebind(oldSink, "", nil)
+		oldSink.ClearContext()
 		// 任务922（886 机制①）: the idle source's controller closes below and
 		// will never emit TurnDone again — release any lingering turn
 		// reservation in the rebind window instead of leaving permanent
 		// residue on the retired sink.
-		oldSink.cancelTurnStart()
+		oldSink.CancelTurnStart()
 	}
 	if oldCtrl != nil {
 		oldCtrl.Close()
@@ -164,7 +164,7 @@ func (a *App) rebindViaDetachedReattach(tab *WorkspaceTab, sessionPath string, s
 	a.clearDeferredRebuildVersion(tab.ID, pendingSequence)
 	a.emitReady(a.ctx, tab.ID)
 
-	tab.turnStartMu.Unlock()
+	tab.TurnStartMu.Unlock()
 	a.runtimeAdmissionMu.Unlock()
 	return nil
 }
@@ -174,17 +174,17 @@ func (a *App) rebindViaDetachedReattach(tab *WorkspaceTab, sessionPath string, s
 func (a *App) rebindViaFreshBuild(tab *WorkspaceTab, sessionPath string, loaded *agent.Session, pendingSequence uint64, source tabRuntimeSnapshot) error {
 	a.runtimeAdmissionMu.Lock()
 	defer a.runtimeAdmissionMu.Unlock()
-	tab.turnStartMu.Lock()
-	defer tab.turnStartMu.Unlock()
+	tab.TurnStartMu.Lock()
+	defer tab.TurnStartMu.Unlock()
 	a.mu.Lock()
-	if tab.removed || a.tabs[tab.ID] != tab || tab.Ctrl != source.ctrl {
+	if tab.Removed || a.tabs[tab.ID] != tab || tab.Ctrl != source.Ctrl {
 		a.mu.Unlock()
 		return fmt.Errorf("tab changed while preparing to switch sessions; retry")
 	}
 	source = snapshotTabRuntimeLocked(tab)
 	a.mu.Unlock()
 
-	if source.ctrl != nil {
+	if source.Ctrl != nil {
 		if err := a.snapshotTabForAction(tab, "switching sessions"); err != nil {
 			return err
 		}
@@ -198,7 +198,7 @@ func (a *App) rebindViaFreshBuild(tab *WorkspaceTab, sessionPath string, loaded 
 	// Snapshot recovery may have retargeted the source controller and runtime.
 	// Refresh the identity before reserving the target alias.
 	a.mu.Lock()
-	if tab.removed || a.tabs[tab.ID] != tab || tab.Ctrl != source.ctrl {
+	if tab.Removed || a.tabs[tab.ID] != tab || tab.Ctrl != source.Ctrl {
 		a.mu.Unlock()
 		return fmt.Errorf("tab changed while preparing to switch sessions; retry")
 	}
@@ -226,8 +226,8 @@ func (a *App) rebindViaFreshBuild(tab *WorkspaceTab, sessionPath string, loaded 
 	profileStart := tabBuildNow()
 	profile := loadTabSessionProfile(sessionPath)
 	buildTrace.record("prepare", tabBuildNow().Sub(profileStart))
-	detachSource := controllerHasActiveRuntimeWork(source.ctrl)
-	candidateNeedsHostRef := detachSource || source.ctrl == nil
+	detachSource := controllerHasActiveRuntimeWork(source.Ctrl)
+	candidateNeedsHostRef := detachSource || source.Ctrl == nil
 	candidate, err := a.buildSessionRebindCandidateTraced(tab, source, sessionPath, loaded, profile, candidateNeedsHostRef, buildTrace)
 	if err != nil {
 		return fmt.Errorf("resume session: %w", err)
@@ -265,13 +265,13 @@ func (a *App) rebindViaFreshBuild(tab *WorkspaceTab, sessionPath string, loaded 
 }
 
 // commitSessionRebind revalidates the source runtime generation, atomically
-// publishes the target controller/lease/profile/path under App.mu, and runs
+// publishes the target controller/lease/profile/path under App.Mu, and runs
 // the post-commit teardown outside the lock. *committed flips to true at the
 // original set point so the caller's rollback defers keep their semantics.
 func (a *App) commitSessionRebind(tab *WorkspaceTab, source tabRuntimeSnapshot, transition sessionRuntimePathTransition, candidate *sessionRebindCandidate, targetLease *agent.SessionLease, sessionPath string, detachSource bool, pendingSequence uint64, committed *bool) error {
 	// All fallible candidate work is complete. Revalidate the source runtime
 	// generation, atomically publish the target controller/lease/profile/path,
-	// and advance the epoch in the same App.mu commit.
+	// and advance the epoch in the same App.Mu commit.
 	a.mu.Lock()
 	if err := a.validateAndBindSessionRebindLocked(tab, source, transition, candidate, targetLease); err != nil {
 		a.mu.Unlock()
@@ -279,7 +279,7 @@ func (a *App) commitSessionRebind(tab *WorkspaceTab, source tabRuntimeSnapshot, 
 	}
 	var oldLease *agent.SessionLease
 	oldCtrl := tab.Ctrl
-	oldSink := tab.sink
+	oldSink := tab.Sink
 	if detachSource {
 		if !a.detachRuntimeForReplacementLocked(tab) {
 			a.mu.Unlock()
@@ -293,26 +293,26 @@ func (a *App) commitSessionRebind(tab *WorkspaceTab, source tabRuntimeSnapshot, 
 			a.mu.Unlock()
 			return fmt.Errorf("tab runtime changed while switching sessions; retry")
 		}
-		oldLease = tab.takeSessionLease()
+		oldLease = tab.TakeSessionLease()
 	}
-	tab.adoptSessionLease(targetLease)
+	tabAdoptSessionLease(tab, targetLease)
 	targetLease = nil
 	tab.Ctrl = candidate.ctrl
-	tab.sink = candidate.sink
+	tab.Sink = candidate.sink
 	tab.SessionPath = sessionPath
-	tab.model = candidate.model
+	tab.Model = candidate.model
 	tab.Label = candidate.ctrl.Label()
 	applyNormalizedRuntimeToTabLocked(tab, candidate.runtime)
 	tab.Ready = true
 	clearTabStartupError(tab)
 	tab.ActivityStatus = ""
-	tab.replaceTelemetry(candidate.telemetry, sessionRuntimeKey(sessionPath))
-	if tab.sink != nil {
-		tab.sink.setBinding(tab.ID, a, tab.SessionGeneration)
-		tab.sink.setContext(a.ctx)
+	tab.ReplaceTelemetry(candidate.telemetry, sessionRuntimeKey(sessionPath))
+	if tab.Sink != nil {
+		sinkRebind(tab.Sink, tab.ID, newHostApp(a), tab.SessionGeneration)
+		tab.Sink.SetContext(a.ctx)
 	}
 	// Mirror wiring and async adoption inspect App state, so run them after
-	// this transaction releases App.mu: publishing the committed identity
+	// this transaction releases App.Mu: publishing the committed identity
 	// first lets the stale-result fence observe one coherent generation.
 	shouldAdopt := !tab.ReadOnly
 	if detachSource {
@@ -333,17 +333,17 @@ func (a *App) commitSessionRebind(tab *WorkspaceTab, source tabRuntimeSnapshot, 
 	// fences that sink below.
 	_ = a.runRebindCandidateHook("committed")
 
-	// Teardown happens after publication and outside App.mu, so every target
+	// Teardown happens after publication and outside App.Mu, so every target
 	// failure above leaves source ownership intact. Fence the retired sink
 	// before closing the old controller so a close-time event cannot interfere.
 	if !detachSource {
 		if oldSink != nil {
-			oldSink.setBinding("", nil)
-			oldSink.clearContext()
+			sinkRebind(oldSink, "", nil)
+			oldSink.ClearContext()
 			// 任务922（886 机制①）: same rebind-window reservation release as
 			// the reattach teardown — the closed controller below never emits
 			// TurnDone, so a held inFlight here would be permanent residue.
-			oldSink.cancelTurnStart()
+			oldSink.CancelTurnStart()
 		}
 		if oldCtrl != nil {
 			oldCtrl.Close()
@@ -362,9 +362,9 @@ func (a *App) commitSessionRebind(tab *WorkspaceTab, source tabRuntimeSnapshot, 
 // reattachDetachedSessionRuntimeForRebind atomically replaces tab with the
 // already-running detached target. If the visible source is still active, its
 // controller, sink, lease, and runtime registry entry move to detachedSessions
-// in the same App.mu transaction; an idle source is returned for off-lock
+// in the same App.Mu transaction; an idle source is returned for off-lock
 // teardown. The caller must hold runtimeRebuildMu, runtimeAdmissionMu, and
-// tab.turnStartMu so detachSource cannot become stale through new turn admission.
+// tab.TurnStartMu so detachSource cannot become stale through new turn admission.
 func (a *App) reattachDetachedSessionRuntimeForRebind(
 	tab *WorkspaceTab,
 	source tabRuntimeSnapshot,
@@ -377,7 +377,7 @@ func (a *App) reattachDetachedSessionRuntimeForRebind(
 	}
 
 	a.mu.Lock()
-	if tab.removed || a.tabs[tab.ID] != tab || tab.Ctrl != source.ctrl {
+	if tab.Removed || a.tabs[tab.ID] != tab || tab.Ctrl != source.Ctrl {
 		a.mu.Unlock()
 		return nil, nil, nil, "", false
 	}
@@ -399,7 +399,7 @@ func (a *App) reattachDetachedSessionRuntimeForRebind(
 	}
 
 	oldCtrl := tab.Ctrl
-	oldSink := tab.sink
+	oldSink := tab.Sink
 	var oldLease *agent.SessionLease
 	oldHostKey := ""
 	if detachSource {
@@ -415,7 +415,7 @@ func (a *App) reattachDetachedSessionRuntimeForRebind(
 		// Prevent applyRuntimeTab from overwriting resources owned by the idle
 		// source. Teardown remains outside the app lock as on the normal rebuild
 		// path; the detached target already owns a separate shared-host ref.
-		oldLease = tab.takeSessionLease()
+		oldLease = tab.TakeSessionLease()
 		oldHostKey = takeTabSharedHostKey(tab)
 	}
 
@@ -423,7 +423,7 @@ func (a *App) reattachDetachedSessionRuntimeForRebind(
 	applyRuntimeTab(tab, detached, sessionPath, a.ctx, a)
 	a.saveTabsLocked()
 	attachedCtrl := tab.Ctrl
-	attachedSink := tab.sink
+	attachedSink := tab.Sink
 	attachedEpoch := a.runtimeEpochForTabLocked(tab)
 	a.mu.Unlock()
 
@@ -454,7 +454,7 @@ func (c *sessionRebindCandidate) close() {
 		return
 	}
 	if c.sink != nil {
-		c.sink.clearContext()
+		c.sink.ClearContext()
 	}
 	if c.ctrl != nil {
 		c.ctrl.Close()
@@ -468,8 +468,9 @@ func (c *sessionRebindCandidate) close() {
 
 func normalizedRuntimeForSessionProfile(profile tabSessionProfile) normalizedTabRuntime {
 	temp := &WorkspaceTab{}
+	wireTabHooks(temp)
 	applyTabSessionProfile(temp, profile)
-	return snapshotTabRuntimeLocked(temp).normalizedRuntime()
+	return snapshotTabRuntimeLocked(temp).NormalizedRuntime()
 }
 
 func (a *App) runRebindCandidateHook(stage string) error {
@@ -499,7 +500,7 @@ func (a *App) buildSessionRebindCandidateTraced(
 	separateRuntime bool,
 	buildTrace *tabBuildTrace,
 ) (*sessionRebindCandidate, error) {
-	root := strings.TrimSpace(source.workspaceRoot)
+	root := strings.TrimSpace(source.WorkspaceRoot)
 	if root == "" {
 		if wd, err := os.Getwd(); err == nil {
 			root = wd
@@ -514,7 +515,7 @@ func (a *App) buildSessionRebindCandidateTraced(
 	}
 
 	prepStart := tabBuildNow()
-	model := strings.TrimSpace(source.model)
+	model := strings.TrimSpace(source.Model)
 	// tl1654 (round 3): a historical session ref naming a deleted provider no
 	// longer resurrects that connection; it simply stops resolving here and
 	// lands on the default model through the fallback chain below.
@@ -530,16 +531,16 @@ func (a *App) buildSessionRebindCandidateTraced(
 		model = resolved
 	}
 
-	sessionDir := controllerSessionDir(source.ctrl)
+	sessionDir := controllerSessionDir(source.Ctrl)
 	if strings.TrimSpace(sessionDir) == "" {
 		sessionDir = filepath.Dir(sessionPath)
 	}
-	sink := &tabEventSink{tabID: tab.ID, app: a}
+	sink := newTabSink(tab.ID, a, nil)
 	runtimeProfile := normalizedRuntimeForSessionProfile(profile)
-	sharedHost := a.lookupSharedHost(source.sharedHostKey)
+	sharedHost := a.lookupSharedHost(source.SharedHostKey)
 	ownsSharedHostRef := false
-	if separateRuntime && source.sharedHostKey != "" {
-		sharedHost = a.acquireSharedHost(source.sharedHostKey)
+	if separateRuntime && source.SharedHostKey != "" {
+		sharedHost = a.acquireSharedHost(source.SharedHostKey)
 		ownsSharedHostRef = true
 	}
 	if _, err := loadPinnedContextState(sessionPath); err != nil {
@@ -548,7 +549,7 @@ func (a *App) buildSessionRebindCandidateTraced(
 	}
 	buildTrace.record("prepare", tabBuildNow().Sub(prepStart))
 	runtimeBuildStart := time.Now()
-	slog.Info("desktop: runtime build begin", "trigger", "rebind", "model", model, "session", sessionPath, "autopilot", source.autopilot) // task 196: name who is building a runtime, so a startup burst can be attributed instead of inferred.
+	slog.Info("desktop: runtime build begin", "trigger", "rebind", "model", model, "session", sessionPath, "autopilot", source.Autopilot) // task 196: name who is building a runtime, so a startup burst can be attributed instead of inferred.
 	defer logRuntimeBuildEnd("rebind", runtimeBuildStart, sharedHost != nil)                                                              // task 334: begin→end pair.
 	// Task 363A: feed the pooled assembly so discovery is skipped on the
 	// second same-key tab. tl1859（方案A）：identity=root-only——复用产物按
@@ -559,16 +560,16 @@ func (a *App) buildSessionRebindCandidateTraced(
 	ctrl, assembly, err := boot.BuildWithAssembly(a.bootContext(), a.rebindCandidateBuildOptions(tab, source, model, root, sessionDir, sink, cfg, sharedHost, runtimeProfile, assemblyKey))
 	buildTrace.record("boot", tabBuildNow().Sub(bootStart))
 	if err != nil {
-		sink.clearContext()
+		sink.ClearContext()
 		if ownsSharedHostRef {
-			a.releaseSharedHost(source.sharedHostKey)
+			a.releaseSharedHost(source.SharedHostKey)
 		}
 		return nil, err
 	}
 	a.storeRuntimeAssembly(assemblyKey, assembly)
 	candidate := &sessionRebindCandidate{
 		app: a, ctrl: ctrl, sink: sink, model: model, runtime: runtimeProfile,
-		sharedHostKey: source.sharedHostKey, ownsSharedHostRef: ownsSharedHostRef,
+		sharedHostKey: source.SharedHostKey, ownsSharedHostRef: ownsSharedHostRef,
 	}
 	a.bindControllerDisplayRecorder(ctrl)
 	configureControllerRuntime(ctrl, nil, runtimeProfile)
@@ -612,7 +613,7 @@ func (a *App) acquireCandidateSessionLease(tab *WorkspaceTab, path string) (*age
 	if err == nil {
 		// Watch for remote takeover requests on every leased tab (the main
 		// lease path — remote clients yield the desktop via this watcher).
-		tab.startTakeoverRequestWatcher(sessionRuntimeKey(path))
+		tabStartTakeoverRequestWatcher(tab, sessionRuntimeKey(path))
 	}
 	if err != nil {
 		return nil, userFacingSessionLeaseError("", err)
@@ -639,12 +640,12 @@ func (a *App) rebindCandidateBuildOptions(tab *WorkspaceTab, source tabRuntimeSn
 		AutonomousUpdateController: newAutonomousUpdateController(a),
 		WorktreeProjectOpener:      appWorktreeProjectOpener{app: a}, // 任务128：会话自主建项目——注册为项目并开后台 tab
 		Model:                      model,
-		Autopilot:                  source.autopilot,
-		MaxRuntime:                 source.autopilotMaxRuntime,
-		AutopilotApprovalGrace:     source.autopilotApprovalGrace,
-		AutopilotAskTimeoutEnabled: source.autopilotAskTimeoutEnabled,
-		AutopilotAskWait:           source.autopilotAskWait,
-		AutopilotAskAutoContinue:   source.autopilotAskAutoContinue,
+		Autopilot:                  source.Autopilot,
+		MaxRuntime:                 source.AutopilotMaxRuntime,
+		AutopilotApprovalGrace:     source.AutopilotApprovalGrace,
+		AutopilotAskTimeoutEnabled: source.AutopilotAskTimeoutEnabled,
+		AutopilotAskWait:           source.AutopilotAskWait,
+		AutopilotAskAutoContinue:   source.AutopilotAskAutoContinue,
 		RequireKey:                 false,
 		StatsSource:                "desktop",
 		TaskStore:                  a.taskStore(),
@@ -652,7 +653,7 @@ func (a *App) rebindCandidateBuildOptions(tab *WorkspaceTab, source tabRuntimeSn
 		Sink:                       a.desktopControllerSink(sink, cfg.Notifications),
 		WorkspaceRoot:              root,
 		SessionDir:                 sessionDir,
-		EffortOverride:             cloneStringPtr(source.effort),
+		EffortOverride:             cloneStringPtr(source.Effort),
 		SharedHost:                 sharedHost,
 		MCPHostProfile:             plugin.HostProfileDesktopApps,
 		CleanupPendingReconciler:   a.reconcileDesktopCleanupPending,

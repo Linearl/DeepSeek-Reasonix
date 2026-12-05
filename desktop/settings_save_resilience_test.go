@@ -66,10 +66,10 @@ func newSettingsSaveFixture(t *testing.T, withProviders bool) *settingsSaveFixtu
 		Scope:         "global",
 		WorkspaceRoot: globalTabWorkspaceRoot(),
 		Ready:         true,
-		model:         "old/old-model",
+		Model:         "old/old-model",
 		Ctrl:          ctrl,
-		sink:          &tabEventSink{tabID: "tab_settings_save", app: app, ctx: context.Background()},
-		disabledMCP:   map[string]ServerView{},
+		Sink:          newTabSink("tab_settings_save", app, context.Background()),
+		DisabledMCP:   map[string]ServerView{},
 	}
 	app.tabs = map[string]*WorkspaceTab{tab.ID: tab}
 	app.tabOrder = []string{tab.ID}

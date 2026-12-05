@@ -451,7 +451,7 @@ func (a *App) HistorySliceForTab(tabID string, req HistorySliceRequest) HistoryS
 	if tab != nil {
 		ctrl = tab.Ctrl
 		sessionDir = tabSessionDir(tab)
-		sessionPath = tab.currentSessionPath()
+		sessionPath = tabCurrentSessionPath(tab)
 	}
 	a.mu.RUnlock()
 
@@ -1495,13 +1495,13 @@ func historyTodoArgsForSource(src *historySliceSource) (map[string]string, error
 	state := newHistoryTodoArgsState(successful)
 	if err := forEachHistorySourceChunk(src, src.total, func(msgs []provider.Message) error {
 		for _, msg := range msgs {
-			state.consume(msg)
+			state.Consume(msg)
 		}
 		return nil
 	}); err != nil {
 		return nil, err
 	}
-	return state.out, nil
+	return state.Out, nil
 }
 
 // primeHistoryPlannerState consumes the non-rendered prefix so planner
@@ -1730,7 +1730,7 @@ func (a *App) HistoryContentForTab(tabID string, ref HistoryContentRef, chunkInd
 	if tab != nil {
 		ctrl = tab.Ctrl
 		sessionDir = tabSessionDir(tab)
-		sessionPath = tab.currentSessionPath()
+		sessionPath = tabCurrentSessionPath(tab)
 	}
 	a.mu.RUnlock()
 	if ctrl != nil {

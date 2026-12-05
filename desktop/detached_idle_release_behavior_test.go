@@ -190,7 +190,7 @@ func TestSessionActivityByPathEmpty(t *testing.T) {
 }
 
 // compile-time: the mutex field stays guarded as written (releaseDetachedSession
-// takes a.mu around map reads/writes).
+// takes a.Mu around map reads/writes).
 var _ sync.Locker = &sync.Mutex{}
 
 // TestReleaseDetachedSessionInvalidatesGraphCache is the task-499 ② desktop

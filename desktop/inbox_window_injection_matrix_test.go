@@ -108,7 +108,7 @@ func windowMatrixTestApp(t *testing.T) (*App, *WorkspaceTab, *windowMatrixProvid
 	prov := &windowMatrixProvider{gate: make(chan struct{})}
 	sess := agent.NewSession("sys")
 	exec := agent.New(prov, tool.NewRegistry(), sess, agent.Options{}, event.Discard)
-	inner := &tabEventSink{tabID: "tab-window-matrix", ctx: context.Background()}
+	inner := newTabSink("tab-window-matrix", nil, context.Background())
 	doneCh := make(chan event.Event, 16)
 	sink := event.FuncSink(func(e event.Event) {
 		if e.Kind == event.TurnDone {
@@ -129,11 +129,11 @@ func windowMatrixTestApp(t *testing.T) (*App, *WorkspaceTab, *windowMatrixProvid
 		time.Sleep(200 * time.Millisecond)
 		_ = os.RemoveAll(dir)
 	})
-	tab := &WorkspaceTab{ID: inner.tabID, Scope: "global", Ready: true, Ctrl: ctrl, sink: inner}
+	tab := &WorkspaceTab{ID: inner.TabID, Scope: "global", Ready: true, Ctrl: ctrl, Sink: inner}
 	app := &App{tabs: map[string]*WorkspaceTab{tab.ID: tab}, activeTabID: tab.ID}
-	inner.app = app
-	inner.setContext(context.Background())
-	inner.runtimeEvents.emit = func(_ context.Context, _ string, _ ...any) {}
+	setSinkApp(inner, app)
+	inner.SetContext(context.Background())
+	inner.RuntimeEvents.EmitFn = func(_ context.Context, _ string, _ ...any) {}
 	t.Cleanup(func() { prov.openGate() })
 	return app, tab, prov, doneCh
 }

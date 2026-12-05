@@ -274,7 +274,7 @@ func TestStartCrashAnalysisHostsSessionInGlobalNotActiveProject(t *testing.T) {
 	app := NewApp()
 	app.ctx = context.Background()
 	app.readyHook = func() {}
-	app.runtimeEvents.emit = func(context.Context, string, ...any) {}
+	app.runtimeEvents.EmitFn = func(context.Context, string, ...any) {}
 	app.mu.Lock()
 	// The user tab already has a live runtime; without a controller here the
 	// stub publisher below would grab this tab instead of the analysis tab.
@@ -330,7 +330,7 @@ func TestStartCrashAnalysisHostsSessionInGlobalNotActiveProject(t *testing.T) {
 	var scope, root, topicID, sessionPath, tabMode, approvalMode string
 	if tab != nil {
 		scope, root, topicID, sessionPath = tab.Scope, tab.WorkspaceRoot, tab.TopicID, tab.SessionPath
-		tabMode, approvalMode = tab.mode, tab.toolApprovalMode
+		tabMode, approvalMode = tab.Mode, tab.ToolApprovalMode
 	}
 	userTopic := ""
 	if userTab := app.tabs["tab-user"]; userTab != nil {
@@ -424,8 +424,8 @@ func publishControllerAndStealActivation(t *testing.T, app *App, ctrl control.Se
 				if tab == nil || tab.Ctrl != nil {
 					continue
 				}
-				tab.removed = true
-				target, cancel = tab, tab.buildCancel
+				tab.Removed = true
+				target, cancel = tab, tab.BuildCancel
 				break
 			}
 			app.mu.Unlock()
@@ -472,7 +472,7 @@ func TestStartCrashAnalysisNamesAnalysisSessionNotInitiator(t *testing.T) {
 	app := NewApp()
 	app.ctx = context.Background()
 	app.readyHook = func() {}
-	app.runtimeEvents.emit = func(context.Context, string, ...any) {}
+	app.runtimeEvents.EmitFn = func(context.Context, string, ...any) {}
 
 	// The initiator's conversation: a real session file whose sidecar carries a
 	// manual CustomTitle — exactly the state the incident corrupted.
@@ -633,7 +633,7 @@ func TestStartCrashAnalysisNeverRenamesForeignSession(t *testing.T) {
 	app := NewApp()
 	app.ctx = context.Background()
 	app.readyHook = func() {}
-	app.runtimeEvents.emit = func(context.Context, string, ...any) {}
+	app.runtimeEvents.EmitFn = func(context.Context, string, ...any) {}
 
 	// The victim: a project-scoped evaluation session carrying the user's own
 	// name and an old topic binding — the 858 incident's exact sidecar state.
@@ -726,7 +726,7 @@ func TestCrashAnalysisSessionOpenTimesOutWithoutController(t *testing.T) {
 	app := NewApp()
 	app.ctx = context.Background()
 	app.readyHook = func() {}
-	app.runtimeEvents.emit = func(context.Context, string, ...any) {}
+	app.runtimeEvents.EmitFn = func(context.Context, string, ...any) {}
 
 	origWait := crashAnalysisControllerWaitTimeout
 	crashAnalysisControllerWaitTimeout = 250 * time.Millisecond
@@ -821,7 +821,7 @@ func TestCrashAnalysisSubmitAnnouncesUserInputOnVisibleStream(t *testing.T) {
 	app.setTestCtrl(ctrl, "deepseek/test")
 	// setTestCtrl leaves the production sink unbuilt; install one so the
 	// announcement has the same per-tab visible stream it rides in prod.
-	app.tabs["test"].sink = &tabEventSink{tabID: "test", app: app}
+	app.tabs["test"].Sink = newTabSink("test", app, nil)
 
 	const instruction = "请对照诊断载荷定位根因，并提交 issue 后把链接发回本会话"
 	if err := crashAnalysisSubmit(app, "test", instruction); err != nil {
@@ -841,19 +841,19 @@ func TestCrashAnalysisSubmitAnnouncesUserInputOnVisibleStream(t *testing.T) {
 	// The tab sink has no wails ctx in tests, so the wire envelope lands in
 	// the #9601 pending buffer — the same bytes setContext would flush.
 	tab := app.tabs["test"]
-	if tab == nil || tab.sink == nil {
+	if tab == nil || tab.Sink == nil {
 		t.Fatal("test tab and sink must exist")
 	}
-	tab.sink.mu.RLock()
-	buffered := append([]runtimeEventEnvelope(nil), tab.sink.pendingRuntimeEvents...)
-	tab.sink.mu.RUnlock()
+	tab.Sink.Mu.RLock()
+	buffered := append([]runtimeEventEnvelope(nil), tab.Sink.PendingRuntimeEvents...)
+	tab.Sink.Mu.RUnlock()
 
 	var announced bool
 	for _, env := range buffered {
-		if env.name != eventChannel || len(env.payload) == 0 {
+		if env.Name != eventChannel || len(env.Payload) == 0 {
 			continue
 		}
-		wire, err := json.Marshal(env.payload[0])
+		wire, err := json.Marshal(env.Payload[0])
 		if err != nil {
 			continue
 		}

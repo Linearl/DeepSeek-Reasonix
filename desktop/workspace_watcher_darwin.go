@@ -96,8 +96,8 @@ func (w *darwinWorkspaceWatcher) Add(path string, recursive bool) error {
 		return fmt.Errorf("start FSEvents stream: empty path")
 	}
 
-	w.mu.Lock()
-	defer w.mu.Unlock()
+	w.Mu.Lock()
+	defer w.Mu.Unlock()
 	if w.isClosed {
 		return fsnotify.ErrClosed
 	}
@@ -121,13 +121,13 @@ func (w *darwinWorkspaceWatcher) Add(path string, recursive bool) error {
 
 func (w *darwinWorkspaceWatcher) Remove(path string) error {
 	path = canonicalWorkspaceRoot(path)
-	w.mu.Lock()
+	w.Mu.Lock()
 	sub := w.watches[path]
 	delete(w.watches, path)
 	if sub != nil {
 		w.stopWG.Add(1)
 	}
-	w.mu.Unlock()
+	w.Mu.Unlock()
 	if sub != nil {
 		sub.stop()
 		w.stopWG.Done()
@@ -136,10 +136,10 @@ func (w *darwinWorkspaceWatcher) Remove(path string) error {
 }
 
 func (w *darwinWorkspaceWatcher) Close() error {
-	w.mu.Lock()
+	w.Mu.Lock()
 	if w.isClosed {
 		done := w.closeDone
-		w.mu.Unlock()
+		w.Mu.Unlock()
 		<-done
 		return nil
 	}
@@ -150,7 +150,7 @@ func (w *darwinWorkspaceWatcher) Close() error {
 		subs = append(subs, sub)
 	}
 	w.watches = make(map[string]*darwinWorkspaceSubscription)
-	w.mu.Unlock()
+	w.Mu.Unlock()
 
 	for _, sub := range subs {
 		sub.stop()

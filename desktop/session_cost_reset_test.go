@@ -28,13 +28,13 @@ func newCostTrackingTab(t *testing.T) (*App, *WorkspaceTab, string) {
 // tl1557：非零费用重置必须 slog 留痕（前值可追溯），幂等重写不产生日志行。
 func TestClearSessionCostLogsPrevValue(t *testing.T) {
 	app, tab, sessionPath := newCostTrackingTab(t)
-	tab.recordUsage(event.Event{
+	tab.RecordUsage(event.Event{
 		Usage:       &provider.Usage{PromptTokens: 100_000, TotalTokens: 100_000},
 		Pricing:     &provider.Pricing{Input: 1, Currency: "CNY"},
 		UsageSource: event.UsageSourceExecutor,
 	})
-	if tab.telemetrySnapshot().Usage.SessionCost <= 0 {
-		t.Fatalf("fixture setup wrong: cost=%f", tab.telemetrySnapshot().Usage.SessionCost)
+	if tabTelemetrySnapshotFor(tab).Usage.SessionCost <= 0 {
+		t.Fatalf("fixture setup wrong: cost=%f", tabTelemetrySnapshotFor(tab).Usage.SessionCost)
 	}
 
 	var buf bytes.Buffer
@@ -68,14 +68,14 @@ func TestClearSessionCostLogsPrevValue(t *testing.T) {
 
 func TestClearSessionCostClearsCostKeepsTokens(t *testing.T) {
 	app, tab, sessionPath := newCostTrackingTab(t)
-	tab.recordUsage(event.Event{
+	tab.RecordUsage(event.Event{
 		Usage:       &provider.Usage{PromptTokens: 1_000_000, CompletionTokens: 500_000, TotalTokens: 1_500_000, ReasoningTokens: 100_000},
 		Pricing:     &provider.Pricing{Input: 1, Currency: "CNY"},
 		UsageSource: event.UsageSourceExecutor,
 		SessionHit:  200_000,
 		SessionMiss: 800_000,
 	})
-	before := tab.telemetrySnapshot().Usage
+	before := tabTelemetrySnapshotFor(tab).Usage
 	if before.SessionCost <= 0 || before.TotalTokens != 1_500_000 || before.RequestCount != 1 {
 		t.Fatalf("fixture setup wrong: cost=%f tokens=%d requests=%d", before.SessionCost, before.TotalTokens, before.RequestCount)
 	}
@@ -83,7 +83,7 @@ func TestClearSessionCostClearsCostKeepsTokens(t *testing.T) {
 	if err := app.ClearSessionCostForTab(tab.ID); err != nil {
 		t.Fatalf("reset: %v", err)
 	}
-	got := tab.telemetrySnapshot().Usage
+	got := tabTelemetrySnapshotFor(tab).Usage
 	if got.SessionCost != 0 || got.SessionCostUsd != 0 || got.SessionCurrency != "" {
 		t.Fatalf("cost scalars not cleared: %+v", got)
 	}
@@ -123,7 +123,7 @@ func TestClearSessionCostClearsCostKeepsTokens(t *testing.T) {
 
 func TestClearSessionCostIdempotent(t *testing.T) {
 	app, tab, _ := newCostTrackingTab(t)
-	tab.recordUsage(event.Event{
+	tab.RecordUsage(event.Event{
 		Usage:       &provider.Usage{PromptTokens: 100_000, TotalTokens: 100_000},
 		Pricing:     &provider.Pricing{Input: 1, Currency: "CNY"},
 		UsageSource: event.UsageSourceExecutor,
@@ -131,11 +131,11 @@ func TestClearSessionCostIdempotent(t *testing.T) {
 	if err := app.ClearSessionCostForTab(tab.ID); err != nil {
 		t.Fatalf("first reset: %v", err)
 	}
-	first := tab.telemetrySnapshot().Usage
+	first := tabTelemetrySnapshotFor(tab).Usage
 	if err := app.ClearSessionCostForTab(tab.ID); err != nil {
 		t.Fatalf("second reset: %v", err)
 	}
-	second := tab.telemetrySnapshot().Usage
+	second := tabTelemetrySnapshotFor(tab).Usage
 	if first.SessionCost != second.SessionCost || first.TotalTokens != second.TotalTokens {
 		t.Fatalf("second reset drifted: first=%+v second=%+v", first.SessionCost, second.SessionCost)
 	}
@@ -147,7 +147,7 @@ func TestClearSessionCostIdempotent(t *testing.T) {
 // 后续用量事件照常入账：重置不是「冻结」，新费用从零重新累计。
 func TestClearSessionCostThenNewUsageAccrues(t *testing.T) {
 	app, tab, _ := newCostTrackingTab(t)
-	tab.recordUsage(event.Event{
+	tab.RecordUsage(event.Event{
 		Usage:       &provider.Usage{PromptTokens: 1_000_000, TotalTokens: 1_000_000},
 		Pricing:     &provider.Pricing{Input: 1, Currency: "CNY"},
 		UsageSource: event.UsageSourceExecutor,
@@ -155,12 +155,12 @@ func TestClearSessionCostThenNewUsageAccrues(t *testing.T) {
 	if err := app.ClearSessionCostForTab(tab.ID); err != nil {
 		t.Fatalf("reset: %v", err)
 	}
-	tab.recordUsage(event.Event{
+	tab.RecordUsage(event.Event{
 		Usage:       &provider.Usage{PromptTokens: 500_000, TotalTokens: 500_000},
 		Pricing:     &provider.Pricing{Input: 2, Currency: "CNY"},
 		UsageSource: event.UsageSourceExecutor,
 	})
-	got := tab.telemetrySnapshot().Usage
+	got := tabTelemetrySnapshotFor(tab).Usage
 	if got.SessionCost < 0.99 || got.SessionCost > 1.01 {
 		t.Fatalf("post-reset accrual = %f, want ~1", got.SessionCost)
 	}
@@ -174,7 +174,7 @@ func TestClearSessionCostThenNewUsageAccrues(t *testing.T) {
 // idempotent re-resets while falling back to CNY when no currency was established.
 func TestClearSessionCostPreservesActiveCurrency(t *testing.T) {
 	app, tab, _ := newCostTrackingTab(t)
-	tab.recordUsage(event.Event{
+	tab.RecordUsage(event.Event{
 		Usage:       &provider.Usage{PromptTokens: 1_000_000, TotalTokens: 1_000_000},
 		Pricing:     &provider.Pricing{Input: 2, Currency: "USD"},
 		UsageSource: event.UsageSourceExecutor,
@@ -182,7 +182,7 @@ func TestClearSessionCostPreservesActiveCurrency(t *testing.T) {
 	if err := app.ClearSessionCostForTab(tab.ID); err != nil {
 		t.Fatalf("reset USD session: %v", err)
 	}
-	got := tab.telemetrySnapshot().Usage
+	got := tabTelemetrySnapshotFor(tab).Usage
 	if got.SessionCostQuote == nil || got.SessionCostQuote.Selected == nil {
 		t.Fatalf("post-reset quote missing Selected: %+v", got.SessionCostQuote)
 	}
@@ -196,7 +196,7 @@ func TestClearSessionCostPreservesActiveCurrency(t *testing.T) {
 	if err := app.ClearSessionCostForTab(tab.ID); err != nil {
 		t.Fatalf("second reset USD session: %v", err)
 	}
-	got2 := tab.telemetrySnapshot().Usage
+	got2 := tabTelemetrySnapshotFor(tab).Usage
 	if got2.SessionCostQuote == nil || got2.SessionCostQuote.Selected == nil || got2.SessionCostQuote.Selected.Currency != "USD" {
 		t.Fatalf("second reset drifted currency: %+v", got2.SessionCostQuote)
 	}
@@ -206,7 +206,7 @@ func TestClearSessionCostPreservesActiveCurrency(t *testing.T) {
 	if err := app2.ClearSessionCostForTab(tab2.ID); err != nil {
 		t.Fatalf("reset fresh session: %v", err)
 	}
-	fresh := tab2.telemetrySnapshot().Usage
+	fresh := tabTelemetrySnapshotFor(tab).Usage
 	if fresh.SessionCostQuote == nil || fresh.SessionCostQuote.Selected == nil || fresh.SessionCostQuote.Selected.Currency != "CNY" {
 		t.Fatalf("fresh reset currency = %+v, want CNY default", fresh.SessionCostQuote)
 	}

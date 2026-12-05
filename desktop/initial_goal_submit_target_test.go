@@ -47,8 +47,8 @@ func TestSubmitInitialGoalAcceptsCurrentLocalTarget(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if tab.goal != "ship the fix" {
-		t.Fatalf("tab goal = %q, want %q", tab.goal, "ship the fix")
+	if tab.Goal != "ship the fix" {
+		t.Fatalf("tab goal = %q, want %q", tab.Goal, "ship the fix")
 	}
 	if got := ctrl.Goal(); got != "ship the fix" {
 		t.Fatalf("controller goal = %q, want %q", got, "ship the fix")
@@ -84,8 +84,8 @@ func TestSubmitInitialGoalAppliesToolApprovalProfileBeforeSubmit(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if tab.toolApprovalMode != string(control.ToolApprovalYolo) {
-		t.Fatalf("tab approval mode = %q, want %q", tab.toolApprovalMode, control.ToolApprovalYolo)
+	if tab.ToolApprovalMode != string(control.ToolApprovalYolo) {
+		t.Fatalf("tab approval mode = %q, want %q", tab.ToolApprovalMode, control.ToolApprovalYolo)
 	}
 	if got := recorder.ToolApprovalMode(); got != string(control.ToolApprovalYolo) {
 		t.Fatalf("controller approval mode = %q, want %q", got, control.ToolApprovalYolo)

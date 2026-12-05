@@ -37,8 +37,8 @@ func injectHeartbeatCtrl(t *testing.T, app *App, ctrl *heartbeatExecuteTaskCtrlS
 					if tab == nil {
 						continue
 					}
-					tab.removed = true
-					cancel = tab.buildCancel
+					tab.Removed = true
+					cancel = tab.BuildCancel
 					tabToInject = tab
 					break
 				}
@@ -72,7 +72,7 @@ func newReuseSessionTestEngine(t *testing.T) (*heartbeat.HeartbeatEngine, *App) 
 	app := NewApp()
 	app.ctx = context.Background()
 	app.readyHook = func() {}
-	app.runtimeEvents.emit = func(context.Context, string, ...any) {}
+	app.runtimeEvents.EmitFn = func(context.Context, string, ...any) {}
 	engine := heartbeat.NewEngine(newHeartbeatHost(app))
 	return engine, app
 }
@@ -110,14 +110,14 @@ func idleHeartbeatConversation(t *testing.T, app *App, ctrl *heartbeatExecuteTas
 	app.mu.Lock()
 	var sink *tabEventSink
 	for _, tab := range app.tabs {
-		if tab != nil && tab.sink != nil {
-			sink = tab.sink
+		if tab != nil && tab.Sink != nil {
+			sink = tab.Sink
 			break
 		}
 	}
 	app.mu.Unlock()
 	if sink != nil {
-		sink.cancelTurnStart()
+		sink.CancelTurnStart()
 	}
 	ctrl.status = control.RuntimeStatus{}
 }

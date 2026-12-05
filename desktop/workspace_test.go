@@ -441,7 +441,7 @@ func TestSyncTabWorkspaceRootSpellingsOnWindows(t *testing.T) {
 		Scope:         "project",
 		WorkspaceRoot: normalizeProjectRoot(projectRoot),
 		Ready:         true,
-		disabledMCP:   map[string]ServerView{},
+		DisabledMCP:   map[string]ServerView{},
 	}
 	app.tabOrder = []string{"tab_case"}
 

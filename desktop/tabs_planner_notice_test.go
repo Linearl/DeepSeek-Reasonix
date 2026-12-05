@@ -13,14 +13,14 @@ import (
 // a reload even though the live transcript showed them.
 func TestRecordPlannerDisplayEventKeepsNoticeDetail(t *testing.T) {
 	tab := &WorkspaceTab{}
-	tab.recordDisplayEvent(event.Event{
+	tab.RecordDisplayEvent(event.Event{
 		Kind:   event.Notice,
 		Level:  event.LevelWarn,
 		Source: event.UsageSourcePlanner,
 		Text:   "An MCP server failed to start.",
 		Detail: `mcp server "github" failed to start: command not found`,
 	})
-	messages := tab.takeDisplayTurn(false)
+	messages := tab.TakeDisplayTurn(false)
 	if len(messages) != 1 {
 		t.Fatalf("planner display len = %d, want 1", len(messages))
 	}
@@ -46,7 +46,7 @@ func TestCancelledDisplaySidecarReplaysStructuredDecisionReceipt(t *testing.T) {
 		Outcome: "allow_once",
 	}
 	tab := &WorkspaceTab{}
-	tab.recordDisplayEvent(event.Event{
+	tab.RecordDisplayEvent(event.Event{
 		Kind:            event.Notice,
 		Level:           event.LevelInfo,
 		Source:          event.UsageSourceExecutor,
@@ -54,7 +54,7 @@ func TestCancelledDisplaySidecarReplaysStructuredDecisionReceipt(t *testing.T) {
 		Code:            event.NoticeCodeDecisionReceipt,
 		DecisionReceipt: receipt,
 	})
-	display := tab.takeDisplayTurn(true)
+	display := tab.TakeDisplayTurn(true)
 	if len(display) != 2 || display[0].DecisionReceipt == nil || display[1].Code != event.NoticeCodeCancelledTurn {
 		t.Fatalf("cancelled display = %+v, want structured receipt plus cancellation notice", display)
 	}

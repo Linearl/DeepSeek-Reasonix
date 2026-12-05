@@ -165,14 +165,6 @@ func (state *historyMessageConvertState) consumeHistoryPlannerState(m provider.M
 	}
 }
 
-func cloneDecisionReceipt(in *provider.DecisionReceipt) *provider.DecisionReceipt {
-	if in == nil {
-		return nil
-	}
-	copy := *in
-	return &copy
-}
-
 func plannerDisplaySuppressesCanonical(turn plannerDisplayTurn) bool {
 	for _, message := range turn.Messages {
 		if message.Role == "notice" && message.Code == event.NoticeCodeCancelledTurn {

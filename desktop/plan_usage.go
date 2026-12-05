@@ -238,7 +238,7 @@ func (a *App) activePlanUsageContext(tabID string) ([]config.ProviderEntry, stri
 	a.mu.RLock()
 	var curModel, root string
 	if tab := a.tabByIDLocked(tabID); tab != nil {
-		curModel = strings.TrimSpace(tab.model)
+		curModel = strings.TrimSpace(tab.Model)
 		root = tab.WorkspaceRoot
 	}
 	a.mu.RUnlock()

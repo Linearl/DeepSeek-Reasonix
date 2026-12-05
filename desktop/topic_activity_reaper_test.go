@@ -24,7 +24,7 @@ func TestTopicActivityReapLoopBodyClearsStaleAndBroadcasts(t *testing.T) {
 	// goroutine), so capture under a mutex and poll for the broadcast below.
 	var mu sync.Mutex
 	var broadcast []string
-	app.runtimeEvents.emit = func(_ context.Context, name string, _ ...any) {
+	app.runtimeEvents.EmitFn = func(_ context.Context, name string, _ ...any) {
 		mu.Lock()
 		broadcast = append(broadcast, name)
 		mu.Unlock()
@@ -44,7 +44,7 @@ func TestTopicActivityReapLoopBodyClearsStaleAndBroadcasts(t *testing.T) {
 			TopicID:        "topic_" + id,
 			Ready:          true,
 			ActivityStatus: status,
-			disabledMCP:    map[string]ServerView{},
+			DisabledMCP:    map[string]ServerView{},
 		}
 		app.projectTreeRuntime.SetActivityAt(id, now.Add(-topicActivityStatusTTL-time.Minute))
 		app.tabs[id] = tab

@@ -116,8 +116,8 @@ func TestTabScopedSessionActionsIgnoreFocusedTab(t *testing.T) {
 	focusedCtrl := newTabScopedActionController()
 	app := &App{
 		tabs: map[string]*WorkspaceTab{
-			"target":  {ID: "target", Scope: "global", Ready: true, Ctrl: targetCtrl, disabledMCP: map[string]ServerView{}},
-			"focused": {ID: "focused", Scope: "global", Ready: true, Ctrl: focusedCtrl, disabledMCP: map[string]ServerView{}},
+			"target":  {ID: "target", Scope: "global", Ready: true, Ctrl: targetCtrl, DisabledMCP: map[string]ServerView{}},
+			"focused": {ID: "focused", Scope: "global", Ready: true, Ctrl: focusedCtrl, DisabledMCP: map[string]ServerView{}},
 		},
 		tabOrder:    []string{"target", "focused"},
 		activeTabID: "focused",
@@ -170,7 +170,7 @@ func TestForkForTabDoesNotOverrideLaterActiveTab(t *testing.T) {
 	app := NewApp()
 	app.setTestCtrl(ctrl, "")
 	app.tabs["test"].TopicTitle = "Source topic"
-	app.tabs["other"] = &WorkspaceTab{ID: "other", Scope: "global", Ready: true, disabledMCP: map[string]ServerView{}}
+	app.tabs["other"] = &WorkspaceTab{ID: "other", Scope: "global", Ready: true, DisabledMCP: map[string]ServerView{}}
 	app.tabOrder = []string{"test", "other"}
 
 	type forkResult struct {

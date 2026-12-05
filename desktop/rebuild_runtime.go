@@ -30,7 +30,7 @@ func (a *App) tabBuildResultForController(tab *WorkspaceTab, ctrl *control.Contr
 	if tab.ID != "" && !a.ownsRuntimeTabLocked(tab) {
 		return nil
 	}
-	res := tab.lastBuildResult
+	res := tab.LastBuildResult
 	if res == nil || res.Controller != ctrl || tab.Ctrl != ctrl {
 		return nil
 	}
@@ -46,7 +46,7 @@ func (a *App) setTabLastBuildResult(tab *WorkspaceTab, res *boot.BuildResult) {
 	if tab.ID != "" && !a.ownsRuntimeTabLocked(tab) {
 		return
 	}
-	tab.lastBuildResult = res
+	tab.LastBuildResult = res
 }
 
 // RuntimeDoctorReport is the desktop/Wails view of extension runtime diagnostics.
@@ -73,7 +73,7 @@ func (a *App) RuntimeDoctor() RuntimeDoctorReport {
 		// query diagnostics while another goroutine finishes a runtime rebuild.
 		a.mu.RLock()
 		if tab := a.activeTabLocked(); tab != nil {
-			candidate := tab.lastBuildResult
+			candidate := tab.LastBuildResult
 			if candidate != nil && candidate.Controller == tab.Ctrl {
 				res = candidate
 			}

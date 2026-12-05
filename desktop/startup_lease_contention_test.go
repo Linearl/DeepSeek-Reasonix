@@ -30,7 +30,7 @@ func TestEnsureTabSessionLeaseForRebuildSurvivesTransientHolder(t *testing.T) {
 		tabs:     map[string]*WorkspaceTab{tab.ID: tab},
 		tabOrder: []string{tab.ID},
 	}
-	t.Cleanup(tab.releaseSessionLease)
+	t.Cleanup(tab.ReleaseSessionLease)
 
 	// Simulate CleanupStaleRunning's transient parent-session lease probe:
 	// acquire, hold briefly, then release. The probe targets the same runtime
@@ -75,7 +75,7 @@ func TestEnsureTabSessionLeaseForRebuildSurvivesTransientHolder(t *testing.T) {
 	}
 	<-probeDone
 
-	if key := tab.sessionLeaseRuntimeKey(); key != sessionRuntimeKey(path) {
+	if key := tab.SessionLeaseRuntimeKey(); key != sessionRuntimeKey(path) {
 		t.Fatalf("tab lease key = %q, want %q", key, sessionRuntimeKey(path))
 	}
 }

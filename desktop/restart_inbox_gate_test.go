@@ -156,7 +156,7 @@ func TestUnattendedRestartGateAutoContinues(t *testing.T) {
 
 	ctrl := &gateStoreController{store: st}
 	app := &App{}
-	tab := &WorkspaceTab{ID: "t1", Ready: true, Ctrl: ctrl, autopilot: true}
+	tab := &WorkspaceTab{ID: "t1", Ready: true, Ctrl: ctrl, Autopilot: true}
 
 	app.autoContinueInboxGateForTab(tab)
 
@@ -195,7 +195,7 @@ func TestAttendedRestartGateAutoContinues(t *testing.T) {
 
 	ctrl := &gateStoreController{store: st}
 	app := &App{}
-	tab := &WorkspaceTab{ID: "t1", Ready: true, Ctrl: ctrl, autopilot: false}
+	tab := &WorkspaceTab{ID: "t1", Ready: true, Ctrl: ctrl, Autopilot: false}
 
 	app.autoContinueInboxGateForTab(tab)
 
@@ -235,7 +235,7 @@ func TestUnattendedUserHeldPauseKept(t *testing.T) {
 
 	ctrl := &gateStoreController{store: st}
 	app := &App{}
-	tab := &WorkspaceTab{ID: "t1", Ready: true, Ctrl: ctrl, autopilot: true}
+	tab := &WorkspaceTab{ID: "t1", Ready: true, Ctrl: ctrl, Autopilot: true}
 
 	app.autoContinueInboxGateForTab(tab)
 
@@ -281,7 +281,7 @@ func TestUnattendedPureReviewShelfKept(t *testing.T) {
 
 	ctrl := &gateStoreController{store: reopened}
 	app := &App{}
-	tab := &WorkspaceTab{ID: "t1", Ready: true, Ctrl: ctrl, autopilot: true}
+	tab := &WorkspaceTab{ID: "t1", Ready: true, Ctrl: ctrl, Autopilot: true}
 
 	app.autoContinueInboxGateForTab(tab)
 
@@ -307,7 +307,7 @@ func TestUnattendedInterruptedToolKeepsGate(t *testing.T) {
 
 	ctrl := &gateStoreController{store: st, interrupted: true}
 	app := &App{}
-	tab := &WorkspaceTab{ID: "t1", Ready: true, Ctrl: ctrl, autopilot: true}
+	tab := &WorkspaceTab{ID: "t1", Ready: true, Ctrl: ctrl, Autopilot: true}
 
 	app.autoContinueInboxGateForTab(tab)
 
@@ -340,7 +340,7 @@ func TestUnattendedGateDialOffKept(t *testing.T) {
 
 	ctrl := &gateStoreController{store: st}
 	app := &App{}
-	tab := &WorkspaceTab{ID: "t1", Ready: true, Ctrl: ctrl, autopilot: true}
+	tab := &WorkspaceTab{ID: "t1", Ready: true, Ctrl: ctrl, Autopilot: true}
 
 	app.autoContinueInboxGateForTab(tab)
 
@@ -364,7 +364,7 @@ func TestUnattendedNoGateIsNoop(t *testing.T) {
 
 	ctrl := &gateStoreController{store: st}
 	app := &App{}
-	tab := &WorkspaceTab{ID: "t1", Ready: true, Ctrl: ctrl, autopilot: true}
+	tab := &WorkspaceTab{ID: "t1", Ready: true, Ctrl: ctrl, Autopilot: true}
 
 	app.autoContinueInboxGateForTab(tab)
 

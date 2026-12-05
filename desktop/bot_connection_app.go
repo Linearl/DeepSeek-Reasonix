@@ -138,7 +138,7 @@ func (a *App) StartBotConnectionInstall(provider, domain string) (BotInstallStar
 
 func (a *App) PollBotConnectionInstall(installID string) (BotInstallPollResult, error) {
 	installID = strings.TrimSpace(installID)
-	// Copy the session under a.mu: overlapping polls of the same install can
+	// Copy the session under a.Mu: overlapping polls of the same install can
 	// race the locked PollDomain upgrade below with unlocked field reads.
 	a.mu.RLock()
 	sessionPtr := a.botInstalls[installID]

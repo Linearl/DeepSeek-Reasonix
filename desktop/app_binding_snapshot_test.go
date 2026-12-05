@@ -14,12 +14,12 @@ import (
 //
 // 诊断报告（worktrees/tl1493/docs/reports-diag/装机挂死诊断-20261108.md §2.1）
 // 定案的主链：设置/用量/指标/切 tab 的 UI 绑定都要在解析 config 之前先拿
-// a.mu.RLock（loadDesktopUserConfigForView → activeWorkspaceRoot → activeTab /
+// a.Mu.RLock（loadDesktopUserConfigForView → activeWorkspaceRoot → activeTab /
 // reconcileTabWithPinnedSessionMetaObserved；右栏指标 ContextUsageForTab 同一把
 // 锁；Settings 后段还有 activeCtrl）。Go RWMutex 写者优先：保存家族长时持锁
 // 时所有新读者排队，前端 400/1200ms 重试放弃后全局挂死。
 //
-// 钉的构造（与任务书一致）：测试内直接持住 a.mu 写锁（不真挂 30s——构造出
+// 钉的构造（与任务书一致）：测试内直接持住 a.Mu 写锁（不真挂 30s——构造出
 // 「写锁被占住」这一状态即可），断言设置快照/用量链/指标/切 tab 绑定各读者
 // 在 100ms 内返回。修前红：activeTab/reconcile 入口在写锁下排队，读者永不到
 // 达完成（1.5s 兜底判红）；修后绿：<100ms 返回（哪怕数据是快照旧值）。
@@ -28,7 +28,7 @@ func TestBindingReadersReturnWhileWriteLockHeld(t *testing.T) {
 	app := NewApp()
 	app.ctx = context.Background()
 	app.readyHook = func() {}
-	app.runtimeEvents.emit = func(context.Context, string, ...any) {}
+	app.runtimeEvents.EmitFn = func(context.Context, string, ...any) {}
 
 	root := filepath.Join("C:\\", "ws", "held-root")
 	ctrl := control.New(control.Options{Label: "held"})
@@ -66,7 +66,7 @@ func TestBindingReadersReturnWhileWriteLockHeld(t *testing.T) {
 	_ = app.openCodeGoUsageKey()
 	_ = app.Settings()
 
-	// 写锁 holder（测试内构造）：整个断言窗口内 a.mu 写锁被本测试持有。
+	// 写锁 holder（测试内构造）：整个断言窗口内 a.Mu 写锁被本测试持有。
 	app.mu.Lock()
 	defer app.mu.Unlock()
 
@@ -84,7 +84,7 @@ func TestBindingReadersReturnWhileWriteLockHeld(t *testing.T) {
 				t.Fatalf("%s took %v (>100ms) while the write lock is held — reader did not serve from the snapshot", name, ms)
 			}
 		case <-time.After(1500 * time.Millisecond):
-			t.Fatalf("%s still blocked after 1.5s while the write lock is held — a.mu reader convoy (tl1500 刀① red nail)", name)
+			t.Fatalf("%s still blocked after 1.5s while the write lock is held — a.Mu reader convoy (tl1500 刀① red nail)", name)
 		}
 	}
 

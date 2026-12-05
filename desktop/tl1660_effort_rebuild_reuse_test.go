@@ -63,8 +63,8 @@ func TestTL1660R2EffortRebuildReuseWiring(t *testing.T) {
 	}
 	for _, needle := range []string{
 		"boot.BuildWithAssembly(",
-		"a.acquireRuntimeAssembly(runtimeAssemblyKeyForTab(snap.workspaceRoot))",
-		"a.storeRuntimeAssembly(runtimeAssemblyKeyForTab(snap.workspaceRoot), assembly)",
+		"a.acquireRuntimeAssembly(runtimeAssemblyKeyForTab(snap.WorkspaceRoot))",
+		"a.storeRuntimeAssembly(runtimeAssemblyKeyForTab(snap.WorkspaceRoot), assembly)",
 		"boot.RuntimeReload{",
 		"boot.FullReusePlan()",
 	} {

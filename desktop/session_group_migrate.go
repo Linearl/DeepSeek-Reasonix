@@ -588,7 +588,7 @@ func (a *App) groupMigrationBoundTabs(members []string, plannedPaths []string) [
 				out = append(out, tab)
 				continue
 			}
-			if path := strings.TrimSpace(tab.currentSessionPath()); path != "" && paths[strings.ToLower(path)] {
+			if path := strings.TrimSpace(tabCurrentSessionPath(tab)); path != "" && paths[strings.ToLower(path)] {
 				out = append(out, tab)
 			}
 		}

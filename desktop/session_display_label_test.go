@@ -142,12 +142,12 @@ func TestProjectTreeSessionChildRowsUseFriendlyLabels(t *testing.T) {
 	app.detachedSessions[sessionRuntimeKey(main)] = &WorkspaceTab{
 		ID: "detached", Scope: "global", WorkspaceRoot: globalTabWorkspaceRoot(),
 		TopicID: topicID, TopicTitle: topicTitle, SessionPath: main, Ctrl: ctrlMain, Ready: true,
-		sink: &tabEventSink{tabID: "detached", app: app}, disabledMCP: map[string]ServerView{},
+		Sink: newTabSink("detached", app, nil), DisabledMCP: map[string]ServerView{},
 	}
 	app.tabs["visible"] = &WorkspaceTab{
 		ID: "visible", Scope: "global", WorkspaceRoot: globalTabWorkspaceRoot(),
 		TopicID: topicID, TopicTitle: topicTitle, SessionPath: fork, Ctrl: ctrlFork, Ready: true,
-		sink: &tabEventSink{tabID: "visible", app: app}, disabledMCP: map[string]ServerView{},
+		Sink: newTabSink("visible", app, nil), DisabledMCP: map[string]ServerView{},
 	}
 	app.tabOrder = []string{"visible"}
 	app.activeTabID = "visible"

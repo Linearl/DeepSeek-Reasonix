@@ -32,7 +32,7 @@ func newMaxRunsEngine(t *testing.T, seed HeartbeatTask) (*App, *heartbeat.Heartb
 	app := NewApp()
 	app.ctx = context.Background()
 	app.readyHook = func() {}
-	app.runtimeEvents.emit = func(context.Context, string, ...any) {}
+	app.runtimeEvents.EmitFn = func(context.Context, string, ...any) {}
 	engine := heartbeat.NewEngine(newHeartbeatHost(app))
 	if err := engine.SaveTasks([]HeartbeatTask{seed}); err != nil {
 		t.Fatalf("seed tasks: %v", err)
@@ -64,8 +64,8 @@ func newMaxRunsEngine(t *testing.T, seed HeartbeatTask) (*App, *heartbeat.Heartb
 					break
 				}
 				if target != nil {
-					target.removed = true
-					if cancel := target.buildCancel; cancel != nil {
+					target.Removed = true
+					if cancel := target.BuildCancel; cancel != nil {
 						cancel()
 					}
 					target.Ctrl = ctrl
@@ -117,8 +117,8 @@ func runMaxRunsAttempt(app *App, engine *heartbeat.HeartbeatEngine, ctrl *heartb
 	ctrl.status = control.RuntimeStatus{}
 	app.mu.Lock()
 	for _, tab := range app.tabs {
-		if tab != nil && tab.sink != nil {
-			tab.sink.cancelTurnStart()
+		if tab != nil && tab.Sink != nil {
+			tab.Sink.CancelTurnStart()
 		}
 	}
 	app.mu.Unlock()

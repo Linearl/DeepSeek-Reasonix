@@ -59,7 +59,7 @@ func TestCanWakeSessionTriStateVerdicts(t *testing.T) {
 		},
 		{
 			name: "in-flight build owns it (building)",
-			tabs: map[string]*WorkspaceTab{"tab-boot": {ID: "tab-boot", SessionPath: sp, buildCancel: func() {}}},
+			tabs: map[string]*WorkspaceTab{"tab-boot": {ID: "tab-boot", SessionPath: sp, BuildCancel: func() {}}},
 			path: sp,
 			want: wakeVerdict{Owner: wakeOwnerBuilding, HasSurface: true, RuntimeLive: true},
 			why:  "a booting tab has machinery running — waking again would double-build",
@@ -80,7 +80,7 @@ func TestCanWakeSessionTriStateVerdicts(t *testing.T) {
 		},
 		{
 			name: "removed tab is no surface",
-			tabs: map[string]*WorkspaceTab{"tab-gone": {ID: "tab-gone", SessionPath: sp, Ctrl: ctrl, removed: true}},
+			tabs: map[string]*WorkspaceTab{"tab-gone": {ID: "tab-gone", SessionPath: sp, Ctrl: ctrl, Removed: true}},
 			path: sp,
 			want: wakeVerdict{Owner: wakeOwnerNone},
 			why:  "a removed tab owns nothing",
@@ -253,11 +253,11 @@ func TestWakeLedgerSinglePointAccounting(t *testing.T) {
 //   c) 仲裁层原语全部在位、四文件各自的问询接线计数达标。
 
 // wakeGuardTokens 是「直接判定状态」的字面 token（字段级，大小写敏感）：
-// 小写 t.ctrl/target.ctrl 是仲裁层扫描器回填的快照读数，允许；这里禁的是
+// 小写 t.Ctrl/target.Ctrl 是仲裁层扫描器回填的快照读数，允许；这里禁的是
 // 触发源直接摸 WorkspaceTab/App 注册表。
 var wakeGuardTokens = []string{
 	"tab.Ctrl", "Ctrl == nil", "Ctrl != nil", "buildCancel", "detachedSessions",
-	"a.tabs", "p.app.tabs", "tab.Ready", "tab.removed", ".ReadOnly", ".Spectator",
+	"a.tabs", "p.app.tabs", "tab.Ready", "tab.Removed", ".ReadOnly", ".Spectator",
 	"StartupErr", "sessionLease", "tabByID(",
 }
 
@@ -425,7 +425,7 @@ func TestRestoreChainAsksArbiterForGateClear(t *testing.T) {
 		app := &App{}
 		// 无 Ctrl 的 published skeleton（619② 形态）+ 无人值守姿态：旧形按
 		// tab.Ready 拦、新形按仲裁层拦——两种都不得清门。
-		tab := &WorkspaceTab{ID: "t-skel", SessionPath: session, autopilot: true}
+		tab := &WorkspaceTab{ID: "t-skel", SessionPath: session, Autopilot: true}
 		app.autoContinueInboxGateForTab(tab)
 
 		after := st.Snapshot()
@@ -444,7 +444,7 @@ func TestRestoreChainAsksArbiterForGateClear(t *testing.T) {
 		app := &App{}
 		// 构建在飞（buildCancel != nil，Ctrl 未发布）：1185 反向判据——机制
 		// 已运行，清门抢跑只会踢空。
-		tab := &WorkspaceTab{ID: "t-boot", SessionPath: session, autopilot: true, buildCancel: func() {}}
+		tab := &WorkspaceTab{ID: "t-boot", SessionPath: session, Autopilot: true, BuildCancel: func() {}}
 		app.autoContinueInboxGateForTab(tab)
 
 		if after := st.Snapshot(); !after.Paused || !after.Recovered {
@@ -458,7 +458,7 @@ func TestRestoreChainAsksArbiterForGateClear(t *testing.T) {
 
 		ctrl := &gateStoreController{store: st}
 		app := &App{}
-		tab := &WorkspaceTab{ID: "t-live", SessionPath: session, Ready: true, Ctrl: ctrl, autopilot: true}
+		tab := &WorkspaceTab{ID: "t-live", SessionPath: session, Ready: true, Ctrl: ctrl, Autopilot: true}
 		app.autoContinueInboxGateForTab(tab)
 
 		after := st.Snapshot()

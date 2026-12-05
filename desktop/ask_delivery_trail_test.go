@@ -42,7 +42,7 @@ func TestAsyncRuntimeEmitterWarnsOnQueueLag(t *testing.T) {
 
 	gate := make(chan struct{})
 	var calls atomic.Int32
-	em := &asyncRuntimeEmitter{emit: func(context.Context, string, ...any) {
+	em := &asyncRuntimeEmitter{EmitFn: func(context.Context, string, ...any) {
 		if calls.Add(1) == 1 {
 			// 首条卡住 drain（webview 通道堵塞的现场形状），后到的在队列里老化。
 			<-gate

@@ -93,7 +93,7 @@ func (a *App) topicControllerOwnsSession(topicID string, ctrl *control.Controlle
 		if tab == nil || tab.TopicID != topicID || tab.Ctrl != ctrl {
 			continue
 		}
-		return sessionRuntimeKey(tab.currentSessionPath()) == sessionRuntimeKey(sessionPath)
+		return sessionRuntimeKey(tabCurrentSessionPath(tab)) == sessionRuntimeKey(sessionPath)
 	}
 	return false
 }

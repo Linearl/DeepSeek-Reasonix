@@ -31,14 +31,14 @@ func (a *App) NewSessionForTab(tabID string) error {
 	// Serialize the session rotation with rebuilds, foreground admission, and
 	// Pin/Unpin. The default-model rebuild starts only after these locks release.
 	unlockRuntime := a.lockRuntimeMutation("new session")
-	tab.turnStartMu.Lock()
+	tab.TurnStartMu.Lock()
 	released := false
 	releaseAdmission := func() {
 		if released {
 			return
 		}
 		released = true
-		tab.turnStartMu.Unlock()
+		tab.TurnStartMu.Unlock()
 		unlockRuntime()
 	}
 	defer releaseAdmission()
@@ -66,11 +66,11 @@ func (a *App) NewSessionForTab(tabID string) error {
 			return fmt.Errorf("initialize empty pinned context for new session: %w", err)
 		}
 	}
-	tab.setPinnedFiles(nil)
+	tab.SetPinnedFiles(nil)
 	// The rotated session starts with zero spend: without this reset the tab
 	// telemetry keeps the previous session's totals and the status bar 会话费用
 	// silently turns into an all-sessions running total (#5850).
-	tab.resetTelemetry(ctrl.SessionPath())
+	tabResetTelemetry(tab, ctrl.SessionPath())
 	// Mirror the controller: NewSession cleared the active goal, and the tab's
 	// persisted copy must follow — otherwise the next rebuild/restart would
 	// re-seed the old goal into the fresh session via SetGoal(tab.goal).
@@ -92,16 +92,16 @@ func clearBlankSessionPinnedContext(tab *WorkspaceTab, ctrl control.SessionAPI) 
 		}
 	}
 	if len(oldFiles) > 0 {
-		tab.setPinnedFiles(nil)
+		tab.SetPinnedFiles(nil)
 	}
 	return nil
 }
 
 func installClearedTabRuntime(tab *WorkspaceTab, ctrl *control.Controller, sink *tabEventSink, path string) {
 	tab.Ctrl = ctrl
-	tab.sink = sink
+	tab.Sink = sink
 	tab.SessionPath = path
 	tab.Label = ctrl.Label()
 	tab.Ready = true
-	tab.setPinnedFiles(nil)
+	tab.SetPinnedFiles(nil)
 }

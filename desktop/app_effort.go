@@ -99,15 +99,15 @@ func (a *App) SetEffortForTab(tabID, level string) error {
 	// directly; the fallback path keeps its own runtime build end line.
 	switchStarted := time.Now()
 	a.runtimeRebuildMu.Lock()
-	tab.turnStartMu.Lock()
+	tab.TurnStartMu.Lock()
 	handled, err := a.tryEffortFastPaths(tab, tabID, level, switchStarted)
 	if err != nil || handled {
 		a.runtimeRebuildMu.Unlock()
-		tab.turnStartMu.Unlock()
+		tab.TurnStartMu.Unlock()
 		return err
 	}
 	a.runtimeRebuildMu.Unlock()
-	tab.turnStartMu.Unlock()
+	tab.TurnStartMu.Unlock()
 	// Keep the active-work refusal synchronous (the pre-tl1388 contract): the
 	// guard read is cheap, and the caller formats this error into the composer's
 	// busy hint — deferring it to the background rebuild would turn an
@@ -178,10 +178,10 @@ func (a *App) runAsyncEffortRebuild(tab *WorkspaceTab, tabID string, st *appstat
 		// rebuild queued; rebuilding into a stale tab would only fail
 		// authorization late and noisy. Drop the pending request with the tab.
 		// Shutdown is NOT an exit condition here: the synchronous path ran with
-		// a nil App.ctx (bootContext falls back) and boot.Build drives its own
+		// a nil App.Ctx (bootContext falls back) and boot.Build drives its own
 		// cancellation, so only the tab identity gates this exit.
 		a.mu.RLock()
-		gone := tab.removed || a.tabs[tab.ID] != tab
+		gone := tab.Removed || a.tabs[tab.ID] != tab
 		a.mu.RUnlock()
 		if gone {
 			a.asyncEffortMu.Lock()
@@ -234,14 +234,14 @@ func (a *App) effortRebuildInFlight(tabID string) bool {
 // fast paths declined, so the tab's controller is rebuilt around the new
 // depth. It acquires the rebuild locks itself so it can run on the background
 // goroutine (tl1388); callers must NOT hold runtimeRebuildMu or
-// tab.turnStartMu. It reports whether a fast path ended up serving the switch
+// tab.TurnStartMu. It reports whether a fast path ended up serving the switch
 // (see the re-check below) and, otherwise, the rebuild/swap error.
 func (a *App) rebuildTabEffortFallback(tab *WorkspaceTab, tabID, level string, switchStarted time.Time) (bool, error) {
 	pendingSequence := a.deferredRebuildSequence(tab.ID)
 	a.runtimeRebuildMu.Lock()
 	defer a.runtimeRebuildMu.Unlock()
-	tab.turnStartMu.Lock()
-	defer tab.turnStartMu.Unlock()
+	tab.TurnStartMu.Lock()
+	defer tab.TurnStartMu.Unlock()
 	// Re-check under the locks: the caller's decline can be stale by the time
 	// this goroutine acquires them — an overlapping path may have applied the
 	// level meanwhile. A same-level or per-request hit settles without a
@@ -284,7 +284,7 @@ func (a *App) rebuildTabEffortFallback(tab *WorkspaceTab, tabID, level string, s
 		}
 	}
 	snap := a.tabRuntimeSnapshot(tab)
-	runtime := snap.normalizedRuntime()
+	runtime := snap.NormalizedRuntime()
 	entry, err := a.currentProviderEntryForTab(tabID)
 	if err != nil {
 		return false, err
@@ -309,9 +309,9 @@ func (a *App) rebuildTabEffortFallback(tab *WorkspaceTab, tabID, level string, s
 		prevPath = sessionPathAfterSnapshot(oldCtrl, prevPath)
 		carried = oldCtrl.History()
 	}
-	sharedHost := a.lookupSharedHost(snap.sharedHostKey)
+	sharedHost := a.lookupSharedHost(snap.SharedHostKey)
 	runtimeBuildStart := time.Now()
-	slog.Info("desktop: runtime build begin", "tab", tabID, "trigger", "set-effort", "model", modelRef, "effort", level, "autopilot", tab.autopilot) // task 196: name who is building a runtime, so a startup burst can be attributed instead of inferred.
+	slog.Info("desktop: runtime build begin", "tab", tabID, "trigger", "set-effort", "model", modelRef, "effort", level, "autopilot", tab.Autopilot) // task 196: name who is building a runtime, so a startup burst can be attributed instead of inferred.
 	defer logRuntimeBuildEnd("set-effort", runtimeBuildStart, sharedHost != nil, "path", "fallback")                                                 // task 334: reaching the build = both fast paths declined; reason rides the agent: effort override declined line.
 	newCtrl, err := a.buildEffortController(tab, tabID, modelRef, effort, snap, runtime, oldCtrl, sharedHost)
 	if err != nil {
@@ -322,15 +322,15 @@ func (a *App) rebuildTabEffortFallback(tab *WorkspaceTab, tabID, level string, s
 
 // tryEffortFastPaths attempts the same-level short circuit and the
 // per-request effort override; it reports whether the switch was handled
-// without a rebuild. Callers hold runtimeRebuildMu and tab.turnStartMu.
+// without a rebuild. Callers hold runtimeRebuildMu and tab.TurnStartMu.
 func (a *App) tryEffortFastPaths(tab *WorkspaceTab, tabID, level string, switchStarted time.Time) (bool, error) {
 	// Same-level short circuit, before any attach/workspace side effects:
 	// switching to the depth this tab already runs must not pay for a full
 	// runtime rebuild (nor even re-enter the attach/workspace paths). tab.effort holds the depth the tab currently runs — seeded from the provider entry at attach time and rewritten by every effort/model switch.
-	if tab.effort != nil {
+	if tab.Effort != nil {
 		if entry, err := a.currentProviderEntryForTab(tabID); err == nil {
 			if effort, err := config.NormalizeEffort(entry, level); err == nil &&
-				strings.EqualFold(strings.TrimSpace(*tab.effort), effort) {
+				strings.EqualFold(strings.TrimSpace(*tab.Effort), effort) {
 				slog.Info("desktop: effort switch", "tab", tabID, "path", "fast-same-level", "level", effort, "elapsed_ms", time.Since(switchStarted).Milliseconds()) // task 334: fast path observability (paired against runtime build end path=fallback); elapsed_ms: task 148.
 				return true, nil
 			}
@@ -353,7 +353,7 @@ func (a *App) tryEffortFastPaths(tab *WorkspaceTab, tabID, level string, switchS
 					SetSessionEffortOverride(string) bool
 				}); ok && setter.SetSessionEffortOverride(effort) {
 					a.mu.Lock()
-					tab.effort = &effort
+					tab.Effort = &effort
 					a.mu.Unlock()
 					slog.Info("desktop: effort switch", "tab", tabID, "path", "fast-per-request", "level", effort, "elapsed_ms", time.Since(switchStarted).Milliseconds()) // task 334: fast path observability; declines log on the agent side with reason; elapsed_ms: task 148.
 					return true, nil
@@ -401,23 +401,23 @@ func (a *App) buildEffortController(tab *WorkspaceTab, tabID, modelRef string, e
 	// tl1859（方案A）：键放宽为 root-only——effort 本就不进复用内容，键里也
 	// 不再有 model/effort 维度，出向/入向天然同键。ReuseAssembly 仅在池冷时
 	// 为 nil，构建退化为 boot.Build 同形。
-	reuseAssembly := a.acquireRuntimeAssembly(runtimeAssemblyKeyForTab(snap.workspaceRoot))
+	reuseAssembly := a.acquireRuntimeAssembly(runtimeAssemblyKeyForTab(snap.WorkspaceRoot))
 	buildSegmentStart := time.Now()
 	newCtrl, assembly, err := boot.BuildWithAssembly(a.bootContext(), boot.Options{
 		AutonomousUpdateController: newAutonomousUpdateController(a),
 		WorktreeProjectOpener:      appWorktreeProjectOpener{app: a}, // 任务128：会话自主建项目——注册为项目并开后台 tab
 		Model:                      modelRef,
-		Autopilot:                  tab.autopilot,
-		MaxRuntime:                 tab.autopilotMaxRuntime,
-		AutopilotApprovalGrace:     tab.autopilotApprovalGrace,
-		AutopilotAskTimeoutEnabled: tab.autopilotAskTimeoutEnabled,
-		AutopilotAskWait:           tab.autopilotAskWait,
+		Autopilot:                  tab.Autopilot,
+		MaxRuntime:                 tab.AutopilotMaxRuntime,
+		AutopilotApprovalGrace:     tab.AutopilotApprovalGrace,
+		AutopilotAskTimeoutEnabled: tab.AutopilotAskTimeoutEnabled,
+		AutopilotAskWait:           tab.AutopilotAskWait,
 		RequireKey:                 false,
 		StatsSource:                "desktop",
 		TaskStore:                  a.taskStore(),
 		OnConfigLoadWarnings:       a.configLoadWarningsHandler(),
-		Sink:                       snap.sink,
-		WorkspaceRoot:              snap.workspaceRoot,
+		Sink:                       snap.Sink,
+		WorkspaceRoot:              snap.WorkspaceRoot,
 		SessionDir:                 sessionDirForSnapshot(snap),
 		EffortOverride:             &effort,
 		SharedHost:                 sharedHost,
@@ -425,7 +425,7 @@ func (a *App) buildEffortController(tab *WorkspaceTab, tabID, modelRef string, e
 		CleanupPendingReconciler:   a.reconcileDesktopCleanupPending,
 		SubagentParentLive:         a.subagentParentProbeForBuild(tab),
 		SessionRecoveryMeta:        a.tabSessionRecoveryMeta(tab),
-		PinnedContextLoader:        pinnedContextLoader(snap.workspaceRoot),
+		PinnedContextLoader:        pinnedContextLoader(snap.WorkspaceRoot),
 		OnSessionRecovered:         a.handleTabSessionRecovered(tab),
 		OnSessionTransition:        a.handleTabSessionTransition(tab),
 		OnSessionPromoted:          a.handleTabSessionPromoted(tab),
@@ -477,7 +477,7 @@ func (a *App) buildEffortController(tab *WorkspaceTab, tabID, modelRef string, e
 	// tl1859（方案A）：identity=root-only，换 effort/模型 命中同一池条目
 	// （last-writer-wins）。No-op when the build reused without producing a new
 	// assembly.
-	a.storeRuntimeAssembly(runtimeAssemblyKeyForTab(snap.workspaceRoot), assembly)
+	a.storeRuntimeAssembly(runtimeAssemblyKeyForTab(snap.WorkspaceRoot), assembly)
 	a.bindControllerDisplayRecorder(newCtrl)
 	configureControllerRuntime(newCtrl, oldCtrl, runtime)
 	// tl1660: the build/swap boundary read — boot's stage timings cover only
@@ -506,12 +506,12 @@ func (a *App) swapEffortController(tab *WorkspaceTab, newCtrl *control.Controlle
 	if err := a.authorizeTabReplacementLocked(tab, newCtrl, "switching effort", "effort-switch"); err != nil {
 		a.mu.Unlock()
 		newCtrl.Close()
-		tab.releaseSessionLease()
+		tab.ReleaseSessionLease()
 		return err
 	}
 	tab.Ctrl = newCtrl
-	tab.model = modelRef
-	tab.effort = &effort
+	tab.Model = modelRef
+	tab.Effort = &effort
 	tab.Label = newCtrl.Label()
 	applyNormalizedRuntimeToTabLocked(tab, restoredRuntime)
 	clearTabStartupError(tab)
@@ -689,9 +689,9 @@ func (a *App) currentProviderEntryForTab(tabID string) (*config.ProviderEntry, e
 	workspaceRoot := ""
 	effortOverride := (*string)(nil)
 	if tab := a.tabByIDLocked(tabID); tab != nil {
-		ref = tab.model
+		ref = tab.Model
 		workspaceRoot = tab.WorkspaceRoot
-		effortOverride = cloneStringPtr(tab.effort)
+		effortOverride = cloneStringPtr(tab.Effort)
 	}
 	a.mu.RUnlock()
 	// Task 609: resolve against the per-root config snapshot instead of a

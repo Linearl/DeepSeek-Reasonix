@@ -70,7 +70,7 @@ func pinnedConcurrencyFixture(t *testing.T, prov provider.Provider) (*App, *Work
 		SessionPath:   path,
 		Ready:         true,
 		Ctrl:          ctrl,
-		disabledMCP:   map[string]ServerView{},
+		DisabledMCP:   map[string]ServerView{},
 	}
 	app.tabs = map[string]*WorkspaceTab{tab.ID: tab}
 	app.tabOrder = []string{tab.ID}
@@ -139,7 +139,7 @@ func TestGetPinnedFilesForTabDoesNotOverwriteNewerCachedPins(t *testing.T) {
 
 	// Model the stale-read window: Get loaded the old sidecar while a newer
 	// Pin/Unpin or session binding already published the current tab cache.
-	tab.setPinnedFiles([]string{"new.md"})
+	tab.SetPinnedFiles([]string{"new.md"})
 	infos, err := app.GetPinnedFilesForTab(tab.ID)
 	if err != nil {
 		t.Fatal(err)
@@ -175,7 +175,7 @@ func TestNewSessionWaitsForPinAndClearsItsResult(t *testing.T) {
 	app.ctx = context.Background()
 	tab := &WorkspaceTab{
 		ID: "pin-new-race", Scope: "global", WorkspaceRoot: root, SessionPath: path,
-		Ready: true, Ctrl: ctrl, model: oldRef, disabledMCP: map[string]ServerView{},
+		Ready: true, Ctrl: ctrl, Model: oldRef, DisabledMCP: map[string]ServerView{},
 	}
 	app.tabs = map[string]*WorkspaceTab{tab.ID: tab}
 	app.tabOrder = []string{tab.ID}
@@ -184,7 +184,7 @@ func TestNewSessionWaitsForPinAndClearsItsResult(t *testing.T) {
 		if tab.Ctrl != nil {
 			tab.Ctrl.Close()
 		}
-		tab.releaseSessionLease()
+		tab.ReleaseSessionLease()
 	})
 
 	readStarted := make(chan struct{})
@@ -232,14 +232,14 @@ func TestNewSessionWaitsForPinAndClearsItsResult(t *testing.T) {
 	if err := <-newDone; err != nil {
 		t.Fatalf("NewSessionForTab: %v", err)
 	}
-	state, err := loadPinnedContextState(tab.currentSessionPath())
+	state, err := loadPinnedContextState(tabCurrentSessionPath(tab))
 	if err != nil {
 		t.Fatal(err)
 	}
 	if len(state.Files) != 0 || len(tab.GetPinnedFiles()) != 0 {
 		t.Fatalf("new session inherited racing pin: sidecar=%v cache=%v", state.Files, tab.GetPinnedFiles())
 	}
-	if _, err := os.Stat(store.SessionPinnedContext(tab.currentSessionPath())); err != nil {
+	if _, err := os.Stat(store.SessionPinnedContext(tabCurrentSessionPath(tab))); err != nil {
 		t.Fatalf("new session did not write an empty pinned sidecar: %v", err)
 	}
 	if got := tab.Ctrl.SystemPrompt(); got == "" || strings.Contains(got, "<pinned_context>") {
@@ -256,9 +256,9 @@ func TestRunningClearDoesNotMigrateOldPinnedCache(t *testing.T) {
 		if tab.Ctrl != nil && tab.Ctrl != ctrl {
 			tab.Ctrl.Close()
 		}
-		tab.releaseSessionLease()
+		tab.ReleaseSessionLease()
 	})
-	tab.model = oldRef
+	tab.Model = oldRef
 	if err := os.WriteFile(filepath.Join(tab.WorkspaceRoot, "context.md"), []byte("context"), 0o600); err != nil {
 		t.Fatal(err)
 	}
@@ -296,11 +296,11 @@ func TestRunningClearDoesNotMigrateOldPinnedCache(t *testing.T) {
 	if got := tab.GetPinnedFiles(); len(got) != 0 {
 		t.Fatalf("running clear retained cached pins: %v", got)
 	}
-	state, err := loadPinnedContextState(tab.currentSessionPath())
+	state, err := loadPinnedContextState(tabCurrentSessionPath(tab))
 	if err != nil || len(state.Files) != 0 {
 		t.Fatalf("replacement pins = %+v, err=%v", state, err)
 	}
-	if _, err := os.Stat(store.SessionPinnedContext(tab.currentSessionPath())); err != nil {
+	if _, err := os.Stat(store.SessionPinnedContext(tabCurrentSessionPath(tab))); err != nil {
 		t.Fatalf("running clear did not write an empty pinned sidecar: %v", err)
 	}
 }

@@ -23,7 +23,7 @@ import (
 func TestTL1447ActivityRefreshesRegistryLastActivity(t *testing.T) {
 	app, tab := foregroundApp(t)
 
-	tab.sink.RecordSubagentLifecycle(lifecycleInfo("child_created", false))
+	tabSinkRecordSubagentLifecycle(app, tab.ID, lifecycleInfo("child_created", false))
 	views := app.RunningSubagents()
 	if len(views) != 1 {
 		t.Fatalf("registry must hold the running child: %+v", views)
@@ -33,7 +33,7 @@ func TestTL1447ActivityRefreshesRegistryLastActivity(t *testing.T) {
 	}
 
 	// 带该 ref 的进度事件 → lastActivity 刷新。
-	tab.sink.Emit(event.Event{
+	tab.Sink.Emit(event.Event{
 		Kind: event.ToolProgress,
 		Tool: event.Tool{ID: "child-call", Name: event.SubagentProgressStatusName, SubagentRef: "sa_child_created"},
 	})
@@ -47,7 +47,7 @@ func TestTL1447ActivityRefreshesRegistryLastActivity(t *testing.T) {
 	}
 
 	// 无主 ref 的进度事件：不造行、不碰既有行。
-	tab.sink.Emit(event.Event{
+	tab.Sink.Emit(event.Event{
 		Kind: event.ToolProgress,
 		Tool: event.Tool{ID: "other", Name: event.SubagentProgressStatusName, SubagentRef: "sa_unknown"},
 	})
@@ -57,7 +57,7 @@ func TestTL1447ActivityRefreshesRegistryLastActivity(t *testing.T) {
 	}
 
 	// 非进度事件即使带 ref 也不刷新（活性源=进度管道，口径单一）。
-	tab.sink.Emit(event.Event{Kind: event.Text, Text: "noise", Tool: event.Tool{SubagentRef: "sa_child_created"}})
+	tab.Sink.Emit(event.Event{Kind: event.Text, Text: "noise", Tool: event.Tool{SubagentRef: "sa_child_created"}})
 	if views := app.RunningSubagents(); views[0].LastActivityAt != bumped {
 		t.Fatalf("non-progress events must not refresh activity: %d", views[0].LastActivityAt)
 	}
@@ -171,7 +171,7 @@ func TestTL1447ContinueRejectsForeignRef(t *testing.T) {
 // 时间格式守卫：静默计算的输入面（unix ms）不漂。
 func TestTL1447LastActivityIsUnixMilli(t *testing.T) {
 	app, tab := foregroundApp(t)
-	tab.sink.RecordSubagentLifecycle(event.SubagentLifecycleInfo{
+	tabSinkRecordSubagentLifecycle(app, tab.ID, event.SubagentLifecycleInfo{
 		Phase: "child_created", Ref: "sa_clock", Skill: "时钟",
 		StartUnixMs: time.Now().UnixMilli(),
 	})

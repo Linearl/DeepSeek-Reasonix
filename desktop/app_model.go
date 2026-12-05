@@ -139,11 +139,11 @@ func (a *App) persistTabModelIfCurrent(tab *WorkspaceTab, model string) error {
 	defer a.runtimeRebuildMu.Unlock()
 
 	a.mu.RLock()
-	if tab.removed || a.tabs[tab.ID] != tab {
+	if tab.Removed || a.tabs[tab.ID] != tab {
 		a.mu.RUnlock()
 		return fmt.Errorf("tab %q changed while persisting model; retry", tab.ID)
 	}
-	if tab.Ctrl == nil || strings.TrimSpace(tab.model) != model {
+	if tab.Ctrl == nil || strings.TrimSpace(tab.Model) != model {
 		a.mu.RUnlock()
 		return nil
 	}
@@ -208,7 +208,7 @@ func (a *App) resolveTabModelRef(tab *WorkspaceTab, cfg *config.Config, name str
 // cannot drift from the switch path; a ref that does not resolve (unknown
 // model, nil config, no controller for plugin refs) falls back to the raw
 // input — the old behavior — rather than failing the caller. cfg is the
-// caller's load; call this OFF a.mu (it reads the controller catalog).
+// caller's load; call this OFF a.Mu (it reads the controller catalog).
 func (a *App) resolvedTabModelLabel(tab *WorkspaceTab, cfg *config.Config, ref string) string {
 	raw := strings.TrimSpace(ref)
 	if raw == "" || cfg == nil {
@@ -315,7 +315,7 @@ func (a *App) SetModelForTab(tabID, name string) (retErr error) {
 	}
 	pendingSequence := a.deferredRebuildSequence(tab.ID)
 	a.mu.RLock()
-	currentModel := tab.model
+	currentModel := tab.Model
 	a.mu.RUnlock()
 	if name == currentModel {
 		return nil
@@ -330,14 +330,14 @@ func (a *App) SetModelForTab(tabID, name string) (retErr error) {
 	timing.LockWait = time.Since(stageStarted)
 	defer a.runtimeRebuildMu.Unlock()
 	stageStarted = time.Now()
-	tab.turnStartMu.Lock()
-	defer tab.turnStartMu.Unlock()
+	tab.TurnStartMu.Lock()
+	defer tab.TurnStartMu.Unlock()
 	switchSnap := a.tabRuntimeSnapshot(tab)
 	// tl1389 P0: one config load feeds the whole switch — fast-path
 	// resolution, override extras and the effort fold all read
 	// this snapshot. Was three+ full loads per switch (one per helper); the
 	// rebuild path still loads its own inside boot.Build, unchanged.
-	switchCfg, err := config.LoadForRoot(switchSnap.workspaceRoot)
+	switchCfg, err := config.LoadForRoot(switchSnap.WorkspaceRoot)
 	if err != nil {
 		return err
 	}
@@ -382,12 +382,12 @@ func (a *App) SetModelForTab(tabID, name string) (retErr error) {
 		}
 	}
 	timing.Prepare = time.Since(stageStarted)
-	// Snapshot the tab profile under a.mu: SetModeForTab/SetGoalForTab and the
+	// Snapshot the tab profile under a.Mu: SetModeForTab/SetGoalForTab and the
 	// event sink write these fields under the lock while this rebuild runs
 	// off-lock.
 	stageStarted = time.Now()
 	snap := a.tabRuntimeSnapshot(tab)
-	runtime := snap.normalizedRuntime()
+	runtime := snap.NormalizedRuntime()
 	// Same resolution as the fast path above (task 148): one helper so the
 	// build+swap fallback cannot drift from what the fast path accepts.
 	// tl1389 P0: on the same root the fast-path resolution already pinned the
@@ -398,10 +398,10 @@ func (a *App) SetModelForTab(tabID, name string) (retErr error) {
 	var canonicalRef string
 	var entry *config.ProviderEntry
 	var pluginRef bool
-	if snap.workspaceRoot == switchSnap.workspaceRoot {
+	if snap.WorkspaceRoot == switchSnap.WorkspaceRoot {
 		canonicalRef, entry, pluginRef = switchRef, switchEntry, switchPluginRef
 	} else {
-		cfg, cfgErr := config.LoadForRoot(snap.workspaceRoot)
+		cfg, cfgErr := config.LoadForRoot(snap.WorkspaceRoot)
 		if cfgErr != nil {
 			return cfgErr
 		}
@@ -411,7 +411,7 @@ func (a *App) SetModelForTab(tabID, name string) (retErr error) {
 		}
 	}
 	name = canonicalRef
-	effortOverride := cloneStringPtr(snap.effort)
+	effortOverride := cloneStringPtr(snap.Effort)
 	if effortOverride != nil && !pluginRef {
 		normalized, err := config.NormalizeEffort(entry, config.EffortDisplay(&config.ProviderEntry{Effort: *effortOverride}))
 		if err != nil {
@@ -442,11 +442,11 @@ func (a *App) SetModelForTab(tabID, name string) (retErr error) {
 
 	// Preserve the shared plugin host across controller rebuilds — the tab
 	// stays in the same workspace root, so MCP processes must not be restarted.
-	sharedHost := a.lookupSharedHost(snap.sharedHostKey)
+	sharedHost := a.lookupSharedHost(snap.SharedHostKey)
 
 	stageStarted = time.Now()
 	runtimeBuildStart := time.Now()
-	slog.Info("desktop: runtime build begin", "tab", tabID, "trigger", "set-model", "model", name, "autopilot", tab.autopilot) // task 196: name who is building a runtime, so a startup burst can be attributed instead of inferred.
+	slog.Info("desktop: runtime build begin", "tab", tabID, "trigger", "set-model", "model", name, "autopilot", tab.Autopilot) // task 196: name who is building a runtime, so a startup burst can be attributed instead of inferred.
 	defer logRuntimeBuildEnd("set-model", runtimeBuildStart, sharedHost != nil)                                                // task 334: begin→end pair (begin → function exit).
 	newCtrl, err := a.buildModelSwitchController(tab, tabID, name, snap, effortOverride, runtime, oldCtrl, sharedHost, stageStarted, &timing)
 	if err != nil {
@@ -460,7 +460,7 @@ func (a *App) SetModelForTab(tabID, name string) (retErr error) {
 // override on the running controller, so the next request carries the new model with no runtime rebuild. Task 602 lifts the same-provider restriction: every destination-scoped surface (protocol shaping, wire, pricing, window scalars, controller identity) follows the override, so cross-provider targets take this path too. An active turn is no longer a rejection reason — the in-flight request stays frozen and the override lands from the next request freeze — tl1963 removed the persona-boundary crossing and tl1967 the recovery-fork decline (the tl1660 four-axis analysis carries to the model seam: the override touches no session file or branch identity) — the build+swap path below keeps its active-work guard for everything that still declines here (no controller, or an agent-side arm refusal).
 // tryModelSessionOverride performs the override attempt described above and
 // reports whether the switch was handled without a rebuild. Callers hold
-// runtimeRebuildMu and tab.turnStartMu. switchStarted is the entry clock of
+// runtimeRebuildMu and tab.TurnStartMu. switchStarted is the entry clock of
 // SetModelForTab (before the rebuild locks) so the fast-path elapsed_ms on
 // the log line measures what the user's click actually waited — the same
 // seam task 148 already wired for the effort fast path (task 909: the model
@@ -470,7 +470,7 @@ func (a *App) tryModelSessionOverride(tab *WorkspaceTab, tabID, switchRef string
 	// Alias-folded same-model short circuit: the raw check above runs before
 	// resolution; tab.model holds the canonical ref the tab currently runs.
 	a.mu.RLock()
-	sameModel := switchRef == tab.model
+	sameModel := switchRef == tab.Model
 	a.mu.RUnlock()
 	if sameModel {
 		slog.Info("desktop: model switch", "tab", tabID, "path", "fast-same-model", "model", switchRef, "elapsed_ms", time.Since(switchStarted).Milliseconds()) // task 148: same-model exits before arming anything.
@@ -497,8 +497,8 @@ func (a *App) tryModelSessionOverride(tab *WorkspaceTab, tabID, switchRef string
 		if switchEntry != nil {
 			foldKnown = true
 			a.mu.RLock()
-			carried := cloneStringPtr(tab.effort)
-			srcRef := tab.model
+			carried := cloneStringPtr(tab.Effort)
+			srcRef := tab.Model
 			a.mu.RUnlock()
 			if carried != nil {
 				display := config.EffortDisplay(&config.ProviderEntry{Effort: *carried})
@@ -562,12 +562,12 @@ func (a *App) tryModelSessionOverride(tab *WorkspaceTab, tabID, switchRef string
 			idSetter.SetModelIdentity(switchRef, identity.label, identity.balanceURL, identity.balanceKey, identity.imageInput, identity.audioInput, identity.videoInput)
 		}
 		a.mu.Lock()
-		tab.model = switchRef
+		tab.Model = switchRef
 		if foldKnown {
 			// Task 1161b: the tab now runs the folded depth — the value the
 			// destination actually expresses ("" = auto), the same shape the
 			// build+swap swapModelController persists.
-			tab.effort = cloneStringPtr(&foldedEffort)
+			tab.Effort = cloneStringPtr(&foldedEffort)
 		}
 		tab.Label = identity.label
 		a.saveTabsLocked()
@@ -597,7 +597,7 @@ func (a *App) tryModelSessionOverride(tab *WorkspaceTab, tabID, switchRef string
 		}
 		// A model switch changes the pricing context; discard the
 		// session-local automatic wallet hint, same as the rebuild path.
-		tab.clearRuntimeDisplayCurrency()
+		tab.ClearRuntimeDisplayCurrency()
 		logAttrs := []any{"tab", tabID, "path", "fast-per-request", "model", switchRef, "elapsed_ms", time.Since(switchStarted).Milliseconds()} // task 148/602: fast path observability (paired against runtime build end path=fallback); elapsed_ms: task 909.
 		if foldFrom != "" {
 			logAttrs = append(logAttrs, "effort_fold", foldFrom+"->"+foldedEffort) // task 1161b: the depth that rode the switch.
@@ -627,23 +627,23 @@ func (a *App) buildModelSwitchController(tab *WorkspaceTab, tabID, name string, 
 	// tl1963：跨模型 prompt 边界已不存在（persona 拼接层移除，system prompt
 	// 无 per-model 分支），effort 不进复用内容。
 	// ReuseAssembly 仅在池冷时为 nil，构建退化为 boot.Build 同形。
-	reuseAssembly := a.acquireRuntimeAssembly(runtimeAssemblyKeyForTab(snap.workspaceRoot))
+	reuseAssembly := a.acquireRuntimeAssembly(runtimeAssemblyKeyForTab(snap.WorkspaceRoot))
 	newCtrl, assembly, err := boot.BuildWithAssembly(a.bootContext(), boot.Options{
 		AutonomousUpdateController: newAutonomousUpdateController(a),
 		WorktreeProjectOpener:      appWorktreeProjectOpener{app: a}, // 任务128：会话自主建项目——注册为项目并开后台 tab
 		Model:                      name,
-		Autopilot:                  tab.autopilot,
-		MaxRuntime:                 tab.autopilotMaxRuntime,
-		AutopilotApprovalGrace:     tab.autopilotApprovalGrace,
-		AutopilotAskTimeoutEnabled: tab.autopilotAskTimeoutEnabled,
-		AutopilotAskWait:           tab.autopilotAskWait,
-		AutopilotAskAutoContinue:   tab.autopilotAskAutoContinue,
+		Autopilot:                  tab.Autopilot,
+		MaxRuntime:                 tab.AutopilotMaxRuntime,
+		AutopilotApprovalGrace:     tab.AutopilotApprovalGrace,
+		AutopilotAskTimeoutEnabled: tab.AutopilotAskTimeoutEnabled,
+		AutopilotAskWait:           tab.AutopilotAskWait,
+		AutopilotAskAutoContinue:   tab.AutopilotAskAutoContinue,
 		RequireKey:                 false,
 		StatsSource:                "desktop",
 		TaskStore:                  a.taskStore(),
 		OnConfigLoadWarnings:       a.configLoadWarningsHandler(),
-		Sink:                       snap.sink,
-		WorkspaceRoot:              snap.workspaceRoot,
+		Sink:                       snap.Sink,
+		WorkspaceRoot:              snap.WorkspaceRoot,
 		SessionDir:                 sessionDirForSnapshot(snap),
 		EffortOverride:             cloneStringPtr(effortOverride),
 		SharedHost:                 sharedHost,
@@ -651,7 +651,7 @@ func (a *App) buildModelSwitchController(tab *WorkspaceTab, tabID, name string, 
 		CleanupPendingReconciler:   a.reconcileDesktopCleanupPending,
 		SubagentParentLive:         a.subagentParentProbeForBuild(tab),
 		SessionRecoveryMeta:        a.tabSessionRecoveryMeta(tab),
-		PinnedContextLoader:        pinnedContextLoader(snap.workspaceRoot),
+		PinnedContextLoader:        pinnedContextLoader(snap.WorkspaceRoot),
 		OnSessionRecovered:         a.handleTabSessionRecovered(tab),
 		OnSessionTransition:        a.handleTabSessionTransition(tab),
 		OnSessionPromoted:          a.handleTabSessionPromoted(tab),
@@ -703,7 +703,7 @@ func (a *App) buildModelSwitchController(tab *WorkspaceTab, tabID, name string, 
 	// rebuild) skips discovery too. tl1859（方案A）：identity=root-only，切回
 	// 模型/换 effort 命中同一池条目（last-writer-wins）。No-op when the build
 	// reused without producing a new assembly.
-	a.storeRuntimeAssembly(runtimeAssemblyKeyForTab(snap.workspaceRoot), assembly)
+	a.storeRuntimeAssembly(runtimeAssemblyKeyForTab(snap.WorkspaceRoot), assembly)
 	timing.Build = time.Since(stageStarted)
 	a.bindControllerDisplayRecorder(newCtrl)
 	configureControllerRuntime(newCtrl, oldCtrl, runtime)
@@ -734,12 +734,12 @@ func (a *App) swapModelController(tab *WorkspaceTab, tabID, name string, newCtrl
 		// session lease forever.
 		a.mu.Unlock()
 		newCtrl.Close()
-		tab.releaseSessionLease()
+		tab.ReleaseSessionLease()
 		return err
 	}
 	tab.Ctrl = newCtrl
-	tab.model = name
-	tab.effort = cloneStringPtr(effortOverride)
+	tab.Model = name
+	tab.Effort = cloneStringPtr(effortOverride)
 	tab.Label = newCtrl.Label()
 	applyNormalizedRuntimeToTabLocked(tab, restoredRuntime)
 	// Supersede any in-flight startup build: it would otherwise finish later,
@@ -763,7 +763,7 @@ func (a *App) swapModelController(tab *WorkspaceTab, tabID, name string, newCtrl
 	}
 	// A model switch changes the pricing context; discard the session-local
 	// automatic wallet hint and let the next balance response rebind it.
-	tab.clearRuntimeDisplayCurrency()
+	tab.ClearRuntimeDisplayCurrency()
 	a.notifyTabRuntimeRebuilt(tab)
 	// tl1389: push the settled meta right behind the runtime:rebuilt fence on
 	// the same sink lane — the rebuild wrote tab.Label/tab.effort with no

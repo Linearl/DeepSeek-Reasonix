@@ -192,13 +192,13 @@ func (a *App) submitTurnToTabWithSinkBody(tabID, input string, forwarder event.S
 	tab := admission.tab
 	var generation uint64
 	if forwarder != nil {
-		generation = tab.sink.SetBotSink(forwarder)
+		generation = tab.Sink.SetBotSink(forwarder)
 	}
 	a.ensureTabTopicIndexedForUserTurn(tab)
 	submit(ctrl)
 	started := admission.finish(ctrl)
 	if !started && forwarder != nil {
-		tab.sink.clearBotSink(generation)
+		tab.Sink.ClearBotSink(generation)
 	}
 	return started
 }
@@ -259,7 +259,7 @@ func (a *App) emitBackendSubmittedUserInput(tabID, display string) {
 	if tab == nil {
 		return
 	}
-	tab.sink.Emit(event.Event{Kind: event.UserInput, Text: display})
+	tab.Sink.Emit(event.Event{Kind: event.UserInput, Text: display})
 }
 
 func (a *App) SubmitDisplay(display, input string) error {
@@ -327,9 +327,9 @@ func (a *App) submitInitialGoalToLocalTab(
 		a.mu.Unlock()
 		return []string{}, a.workspaceNotReadyErr(nil)
 	}
-	tab.toolApprovalMode = toolApprovalMode
-	tab.goal = goal
-	tab.mode = tabModeFromAxes(false, toolApprovalMode == control.ToolApprovalYolo)
+	tab.ToolApprovalMode = toolApprovalMode
+	tab.Goal = goal
+	tab.Mode = tabModeFromAxes(false, toolApprovalMode == control.ToolApprovalYolo)
 	a.saveTabsLocked()
 	a.mu.Unlock()
 
@@ -534,7 +534,7 @@ func (a *App) tabAndCtrlByID(tabID string) (*WorkspaceTab, control.SessionAPI) {
 		return nil, nil
 	}
 	ctrl := tab.Ctrl
-	retryStartup := ctrl == nil && (tab.StartupErrLeaseHeld || tab.modelApplication.startupRetry)
+	retryStartup := ctrl == nil && (tab.StartupErrLeaseHeld || tab.ModelApplication.StartupRetry)
 	a.mu.RUnlock()
 	if retryStartup && a.tryRecoverStartupLeaseHeldTab(tab) {
 		a.mu.RLock()

@@ -36,7 +36,7 @@ func (a *App) servePoolInboxGate(req servepool.InboxGateRequest) (bool, int, str
 	a.mu.Lock()
 	tabs := make([]*WorkspaceTab, 0, 2)
 	for _, tab := range a.tabs {
-		if tab != nil && sessionRuntimeKey(tab.currentSessionPath()) == key {
+		if tab != nil && sessionRuntimeKey(tabCurrentSessionPath(tab)) == key {
 			tabs = append(tabs, tab)
 		}
 	}

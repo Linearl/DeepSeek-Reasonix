@@ -92,8 +92,8 @@ func TestOpenTopicNewSessionPersistsConfigApprovalDefaultIntoMeta(t *testing.T) 
 	if tab == nil {
 		t.Fatalf("tab %q not found after open", meta.ID)
 	}
-	if tab.toolApprovalMode != control.ToolApprovalYolo {
-		t.Fatalf("tab toolApprovalMode = %q, want yolo (first turn must run yolo)", tab.toolApprovalMode)
+	if tab.ToolApprovalMode != control.ToolApprovalYolo {
+		t.Fatalf("tab toolApprovalMode = %q, want yolo (first turn must run yolo)", tab.ToolApprovalMode)
 	}
 }
 
@@ -166,8 +166,8 @@ func TestOpenTopicReuseLeavesExistingSessionApprovalMetaUntouched(t *testing.T) 
 	if tab == nil {
 		t.Fatalf("tab %q not found", tabMeta.ID)
 	}
-	if tab.toolApprovalMode != control.ToolApprovalAsk {
-		t.Fatalf("legacy session (absent meta key) opened as %q, want ask (restore semantics unchanged)", tab.toolApprovalMode)
+	if tab.ToolApprovalMode != control.ToolApprovalAsk {
+		t.Fatalf("legacy session (absent meta key) opened as %q, want ask (restore semantics unchanged)", tab.ToolApprovalMode)
 	}
 	if got := readSessionApprovalMode(t, legacyPath); got != "" {
 		t.Fatalf("reuse branch wrote tool_approval_mode=%q into legacy meta, want untouched absent key", got)
@@ -191,12 +191,12 @@ func TestOpenTopicReuseLeavesExistingSessionApprovalMetaUntouched(t *testing.T) 
 	app.mu.RLock()
 	var restored *WorkspaceTab
 	for _, tt := range app.tabs {
-		if tt != nil && strings.HasSuffix(tt.currentSessionPath(), "tl1298-yolo.jsonl") {
+		if tt != nil && strings.HasSuffix(tabCurrentSessionPath(tt), "tl1298-yolo.jsonl") {
 			restored = tt
 		}
 	}
 	app.mu.RUnlock()
-	if restored == nil || restored.toolApprovalMode != control.ToolApprovalYolo {
+	if restored == nil || restored.ToolApprovalMode != control.ToolApprovalYolo {
 		t.Fatalf("stored yolo session restored as %v, want tab yolo", restored)
 	}
 }
@@ -216,7 +216,7 @@ func TestHeartbeatFreshRunPersistsTaskApprovalModeIntoSessionMeta(t *testing.T) 
 	app := NewApp()
 	app.ctx = context.Background()
 	app.readyHook = func() {}
-	app.runtimeEvents.emit = func(context.Context, string, ...any) {}
+	app.runtimeEvents.EmitFn = func(context.Context, string, ...any) {}
 	engine := heartbeat.NewEngine(newHeartbeatHost(app))
 	if err := engine.SaveTasks([]HeartbeatTask{seed}); err != nil {
 		t.Fatalf("seed tasks: %v", err)
@@ -239,8 +239,8 @@ func TestHeartbeatFreshRunPersistsTaskApprovalModeIntoSessionMeta(t *testing.T) 
 					if tab == nil || tab.Ctrl != nil {
 						continue
 					}
-					tab.removed = true
-					if cancel := tab.buildCancel; cancel != nil {
+					tab.Removed = true
+					if cancel := tab.BuildCancel; cancel != nil {
 						cancel()
 					}
 					tab.Ctrl = ctrl
@@ -275,10 +275,10 @@ func TestHeartbeatFreshRunPersistsTaskApprovalModeIntoSessionMeta(t *testing.T) 
 	if tab == nil {
 		t.Fatal("heartbeat tab not found after run")
 	}
-	if tab.toolApprovalMode != control.ToolApprovalYolo {
-		t.Fatalf("heartbeat tab toolApprovalMode = %q, want yolo", tab.toolApprovalMode)
+	if tab.ToolApprovalMode != control.ToolApprovalYolo {
+		t.Fatalf("heartbeat tab toolApprovalMode = %q, want yolo", tab.ToolApprovalMode)
 	}
-	sessionPath := tab.currentSessionPath()
+	sessionPath := tabCurrentSessionPath(tab)
 	if strings.TrimSpace(sessionPath) == "" {
 		t.Fatal("heartbeat tab has no session path")
 	}
@@ -301,7 +301,7 @@ func TestHeartbeatNonFreshRunLeavesSessionApprovalMetaUntouched(t *testing.T) {
 	app := NewApp()
 	app.ctx = context.Background()
 	app.readyHook = func() {}
-	app.runtimeEvents.emit = func(context.Context, string, ...any) {}
+	app.runtimeEvents.EmitFn = func(context.Context, string, ...any) {}
 	engine := heartbeat.NewEngine(newHeartbeatHost(app))
 	if err := engine.SaveTasks([]HeartbeatTask{seed}); err != nil {
 		t.Fatalf("seed tasks: %v", err)
@@ -324,8 +324,8 @@ func TestHeartbeatNonFreshRunLeavesSessionApprovalMetaUntouched(t *testing.T) {
 					if tab == nil || tab.Ctrl != nil {
 						continue
 					}
-					tab.removed = true
-					if cancel := tab.buildCancel; cancel != nil {
+					tab.Removed = true
+					if cancel := tab.BuildCancel; cancel != nil {
 						cancel()
 					}
 					tab.Ctrl = ctrl
@@ -353,10 +353,10 @@ func TestHeartbeatNonFreshRunLeavesSessionApprovalMetaUntouched(t *testing.T) {
 	if tab == nil {
 		t.Fatal("heartbeat tab not found")
 	}
-	if tab.toolApprovalMode != control.ToolApprovalYolo {
-		t.Fatalf("in-memory tab mode = %q, want yolo (existing pre-submit behavior)", tab.toolApprovalMode)
+	if tab.ToolApprovalMode != control.ToolApprovalYolo {
+		t.Fatalf("in-memory tab mode = %q, want yolo (existing pre-submit behavior)", tab.ToolApprovalMode)
 	}
-	sessionPath := tab.currentSessionPath()
+	sessionPath := tabCurrentSessionPath(tab)
 	if strings.TrimSpace(sessionPath) == "" {
 		t.Fatal("legacy tab has no session path")
 	}

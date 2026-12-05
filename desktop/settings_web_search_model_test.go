@@ -59,8 +59,8 @@ func TestSetWebSearchModelPersistsAndRebuilds(t *testing.T) {
 	a := NewApp()
 	tab := testTab("search-assignment", globalWorkspaceRoot())
 	tab.Scope = "global"
-	tab.model = "local/main"
-	tab.sink = &tabEventSink{tabID: tab.ID, app: a}
+	tab.Model = "local/main"
+	tab.Sink = newTabSink(tab.ID, a, nil)
 	a.tabs = map[string]*WorkspaceTab{tab.ID: tab}
 	a.tabOrder = []string{tab.ID}
 	a.activeTabID = tab.ID
@@ -75,7 +75,7 @@ func TestSetWebSearchModelPersistsAndRebuilds(t *testing.T) {
 	if tab.Ctrl == nil {
 		t.Fatal("controller not rebuilt")
 	}
-	if tab.model != "local/main" {
+	if tab.Model != "local/main" {
 		t.Fatal("search changed conversation model")
 	}
 	raw, err := os.ReadFile(config.UserConfigPath())

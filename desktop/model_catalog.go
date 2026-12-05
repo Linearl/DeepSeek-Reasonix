@@ -50,7 +50,7 @@ func (a *App) ModelsForTab(tabID string) []ModelInfo {
 	workspaceRoot := ""
 	var ctrl control.SessionAPI
 	if tab := a.tabByIDLocked(tabID); tab != nil {
-		curModel = tab.model
+		curModel = tab.Model
 		workspaceRoot = tab.WorkspaceRoot
 		ctrl = tab.Ctrl
 	}
@@ -112,7 +112,7 @@ func pickerProviderVisible(cfg *config.Config, p *config.ProviderEntry) bool {
 
 func (a *App) desktopModelCatalog(curModel, workspaceRoot string, ctrl control.SessionAPI) []ModelInfo {
 	// A cold extension catalog fetch can block on a sidecar RPC, so read it
-	// before loading config and without holding App.mu.
+	// before loading config and without holding App.Mu.
 	var extensionCatalog []provider.Descriptor
 	if ctrl != nil {
 		extensionCatalog = ctrl.ProviderCatalog()

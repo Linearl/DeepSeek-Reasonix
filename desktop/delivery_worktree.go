@@ -262,7 +262,7 @@ func (a *App) forgetFinalizedWorktreeProject(request worktree.CleanupRequest) er
 }
 
 // CloseMergedWorktreeTab closes only the exact idle worktree view after the
-// exact source tab is active. It rechecks the predicate under App.mu at the
+// exact source tab is active. It rechecks the predicate under App.Mu at the
 // removal point; an already-pruned single-surface worktree is idempotent only
 // when no detached runtime references it.
 func (a *App) CloseMergedWorktreeTab(request CloseMergedWorktreeTabRequest) (CloseMergedWorktreeTabResult, error) {
@@ -302,7 +302,7 @@ func (a *App) CloseMergedWorktreeTab(request CloseMergedWorktreeTabRequest) (Clo
 	}
 
 	// Linearization order: navigation fence -> runtime barrier -> removal gate
-	// -> App.mu. A newer intent published during the first snapshot wins here.
+	// -> App.Mu. A newer intent published during the first snapshot wins here.
 	a.navigationIntent.Mu.Lock()
 	defer a.navigationIntent.Mu.Unlock()
 	if a.navigationIntent.Token != strings.TrimSpace(request.NavigationIntentToken) {
@@ -385,7 +385,7 @@ func (a *App) validateMergedWorktreeCloseLocked(request CloseMergedWorktreeTabRe
 	if canonicalRuntimeRoot(tab.WorkspaceRoot) != worktreeKey {
 		return nil, fmt.Errorf("worktree tab identity changed; resources were preserved")
 	}
-	if tab.hasActiveRuntimeWork() || mergeActivityActive(tab.ActivityStatus) {
+	if tab.HasActiveRuntimeWork() || mergeActivityActive(tab.ActivityStatus) {
 		return nil, fmt.Errorf("worktree tab is no longer idle; resources were preserved")
 	}
 	return tab, nil
@@ -463,7 +463,7 @@ func (a *App) worktreeMergeRuntimeBlockers(rootKeys []string) []worktree.MergeBl
 		if !tab.Ready || tab.Ctrl == nil || strings.TrimSpace(tab.StartupErr) != "" {
 			building = true
 		}
-		if tab.hasActiveRuntimeWork() || mergeActivityActive(tab.ActivityStatus) {
+		if tab.HasActiveRuntimeWork() || mergeActivityActive(tab.ActivityStatus) {
 			active = true
 		}
 	}
@@ -735,8 +735,8 @@ func (a *App) reserveWorktreeCleanup(worktreeRoot string) (func(), error) {
 }
 
 // beginWorkspaceRuntimeAdmission holds every worktree maintenance-reservation
-// gate through a runtime owner's final App.mu publication. Callers must invoke
-// it before acquiring App.mu and defer the returned release.
+// gate through a runtime owner's final App.Mu publication. Callers must invoke
+// it before acquiring App.Mu and defer the returned release.
 func (a *App) beginWorkspaceRuntimeAdmission(workspaceRoot string) (func(), error) {
 	key, err := canonicalRuntimeRootErr(workspaceRoot)
 	if err != nil {

@@ -48,11 +48,11 @@ func newSnapshotEffortFixture(t *testing.T, cfg *config.Config) (*App, *Workspac
 		ID:          "tab_effort_snapshot",
 		Scope:       "global",
 		Ready:       true,
-		model:       "snap/snap-model",
-		disabledMCP: map[string]ServerView{},
+		Model:       "snap/snap-model",
+		DisabledMCP: map[string]ServerView{},
 	}
-	tab.sink = &tabEventSink{tabID: tab.ID, app: app}
-	installNoopRuntimeEvents(app, tab.sink)
+	tab.Sink = newTabSink(tab.ID, app, nil)
+	installNoopRuntimeEvents(app, tab.Sink)
 	app.tabs = map[string]*WorkspaceTab{tab.ID: tab}
 	app.tabOrder = []string{tab.ID}
 	app.activeTabID = tab.ID
@@ -232,7 +232,7 @@ func TestEffortForTabFallbackStillBoundedAfterSnapshot(t *testing.T) {
 	app.effortStaleServeAgeOverride = time.Millisecond
 	time.Sleep(5 * time.Millisecond)
 	notices := make(chan event.Event, 4)
-	tab.sink.SetBotSink(event.FuncSink(func(e event.Event) {
+	tab.Sink.SetBotSink(event.FuncSink(func(e event.Event) {
 		if e.Kind == event.Notice {
 			notices <- e
 		}

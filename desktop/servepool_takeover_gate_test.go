@@ -62,8 +62,8 @@ func TestGatewayTakeoverGateAcceptYieldsLease(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	f.tab.sessionLease = lease
-	f.tab.storeSessionLeaseRuntimeKey(sessionRuntimeKey(f.path))
+	f.tab.SessionLease = lease
+	f.tab.StoreSessionLeaseRuntimeKey(sessionRuntimeKey(f.path))
 	// The forwarded serve request writes the plain marker right after the
 	// gate allows; pre-write it so the yield machine discovers the target
 	// writer and completes with a handoff reservation (the normal path when
@@ -119,8 +119,8 @@ func TestGatewayTakeoverGateForcedSkipsPromptAndCancels(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	f.tab.sessionLease = lease
-	f.tab.storeSessionLeaseRuntimeKey(sessionRuntimeKey(f.path))
+	f.tab.SessionLease = lease
+	f.tab.StoreSessionLeaseRuntimeKey(sessionRuntimeKey(f.path))
 	if err := os.WriteFile(agent.TakeoverRequestMarkerPath(f.path), []byte(agent.SessionWriterID()), 0o600); err != nil {
 		t.Fatal(err)
 	}
@@ -159,7 +159,7 @@ func TestGatewayTakeoverGateRejectDenies(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	f.tab.sessionLease = lease
+	f.tab.SessionLease = lease
 
 	RegisterTakeoverPromptSink(func(req takeoverDecisionReq) {
 		SubmitTakeoverDecision(req.Marker, false)
@@ -192,7 +192,7 @@ func TestGatewayTakeoverGateTimeoutAllowsAndYields(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	f.tab.sessionLease = lease
+	f.tab.SessionLease = lease
 	// The forwarded serve request writes the plain marker right after the gate
 	// allows; pre-write it so the yield machine can complete deterministically.
 	if err := os.WriteFile(agent.TakeoverRequestMarkerPath(f.path), []byte(agent.SessionWriterID()), 0o600); err != nil {
@@ -242,7 +242,7 @@ func TestGatewayTakeoverGateTimeoutStaleRejectIsDropped(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	f.tab.sessionLease = lease
+	f.tab.SessionLease = lease
 	if err := os.WriteFile(agent.TakeoverRequestMarkerPath(f.path), []byte(agent.SessionWriterID()), 0o600); err != nil {
 		t.Fatal(err)
 	}
@@ -377,8 +377,8 @@ func TestGatewayTakeoverGateBindSpawnResumeSequenceJudgesEachSession(t *testing.
 	if err != nil {
 		t.Fatal(err)
 	}
-	f.tab.sessionLease = leaseA
-	f.tab.storeSessionLeaseRuntimeKey(sessionRuntimeKey(f.path))
+	f.tab.SessionLease = leaseA
+	f.tab.StoreSessionLeaseRuntimeKey(sessionRuntimeKey(f.path))
 
 	// spawn (20:03): servepool spawns the serve subprocess. Nothing to
 	// simulate on the desktop side — the audit confirmed the spawn chain

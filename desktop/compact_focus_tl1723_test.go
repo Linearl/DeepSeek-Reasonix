@@ -46,7 +46,7 @@ func (c *tl1723FocusCapture) CompactForTrigger(_ context.Context, instructions, 
 func newTl1723FocusApp(ctrl *tl1723FocusCapture) *App {
 	return &App{
 		tabs: map[string]*WorkspaceTab{
-			"t": {ID: "t", Scope: "global", Ready: true, Ctrl: ctrl, disabledMCP: map[string]ServerView{}},
+			"t": {ID: "t", Scope: "global", Ready: true, Ctrl: ctrl, DisabledMCP: map[string]ServerView{}},
 		},
 		tabOrder:    []string{"t"},
 		activeTabID: "t",

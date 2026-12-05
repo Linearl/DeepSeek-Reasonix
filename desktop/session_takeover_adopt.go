@@ -6,6 +6,7 @@ import (
 	"io"
 	"log/slog"
 	"net/http"
+	"reasonix/desktop/internal/desktop/tabcore"
 	"strings"
 	"time"
 
@@ -29,7 +30,7 @@ func (a *App) adoptSessionFromLocalServe(tabID, sessionPath string) {
 	// the remote side can see the foreign lease but cannot reclaim it cleanly.
 	time.AfterFunc(serveProbeBackoffWindow, func() {
 		if tab := a.tabByID(tabID); tab != nil && !tab.ReadOnly &&
-			strings.TrimSpace(tab.currentSessionPath()) == strings.TrimSpace(sessionPath) {
+			strings.TrimSpace(tabCurrentSessionPath(tab)) == strings.TrimSpace(sessionPath) {
 			a.adoptSessionFromLocalServeOnce(tabID, sessionPath)
 		}
 	})
@@ -46,9 +47,9 @@ func (a *App) beginTakeoverAdopt(tabID, sessionPath, key string) (takeoverAdoptF
 	a.mu.RLock()
 	tab := a.tabByIDLocked(tabID)
 	fence := takeoverAdoptFence{tab: tab}
-	valid := tab != nil && !tab.ReadOnly && sessionRuntimeKey(tab.currentSessionPath()) == key && tab.sink != nil
+	valid := tab != nil && !tab.ReadOnly && sessionRuntimeKey(tabCurrentSessionPath(tab)) == key && tab.Sink != nil
 	if valid {
-		fence.sink = tab.sink
+		fence.sink = tab.Sink
 		fence.epoch = a.runtimeEpochForTabLocked(tab)
 	}
 	a.mu.RUnlock()
@@ -68,7 +69,7 @@ func (a *App) beginTakeoverAdopt(tabID, sessionPath, key string) (takeoverAdoptF
 	return fence, true
 }
 
-func newTakeoverMirror(app *App, key, tabID, sessionPath string, sink *tabEventSink, record takeoverServeRecord, client *http.Client, grant takeoverGrant) *takeoverMirror {
+func newTakeoverMirror(app *App, key, tabID, sessionPath string, sink *tabcore.TabEventSink, record takeoverServeRecord, client *http.Client, grant takeoverGrant) *takeoverMirror {
 	return &takeoverMirror{
 		app: app, key: key, tabID: tabID, sessionPath: sessionPath, sink: sink,
 		record: record, client: client, grant: grant, bindingRevision: 1,
@@ -85,8 +86,8 @@ func (a *App) commitTakeoverAdopt(fence takeoverAdoptFence, key, tabID, sessionP
 	defer a.runtimeRebuildMu.Unlock()
 	a.mu.RLock()
 	tab := a.tabByIDLocked(tabID)
-	valid := tab != nil && tab == fence.tab && !tab.ReadOnly && tab.sink == fence.sink &&
-		a.runtimeEpochForTabLocked(tab) == fence.epoch && sessionRuntimeKey(tab.currentSessionPath()) == key
+	valid := tab != nil && tab == fence.tab && !tab.ReadOnly && tab.Sink == fence.sink &&
+		a.runtimeEpochForTabLocked(tab) == fence.epoch && sessionRuntimeKey(tabCurrentSessionPath(tab)) == key
 	a.mu.RUnlock()
 	if !valid {
 		return false
@@ -104,7 +105,7 @@ func (a *App) commitTakeoverAdopt(fence takeoverAdoptFence, key, tabID, sessionP
 	a.takeoverMirrors[key] = m
 	delete(a.takeoverAdoptRevisions, key)
 	a.takeoverMu.Unlock()
-	fence.sink.setTakeoverMirror(m)
+	fence.sink.SetTakeoverMirror(m)
 	go m.run(client, record)
 	return true
 }

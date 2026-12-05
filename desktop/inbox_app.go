@@ -4,6 +4,7 @@ import (
 	"errors"
 	"fmt"
 	"reasonix/desktop/internal/desktop/appstate"
+	"reasonix/desktop/internal/desktop/tabcore"
 	"strings"
 
 	"reasonix/internal/agent"
@@ -589,7 +590,7 @@ func (a *App) emitInboxChanged(tabID string) {
 	if a == nil || a.ctx == nil {
 		return
 	}
-	runtimeEventsEmitFallback(a.ctx, "InboxChanged", map[string]string{"tabId": tabID})
+	tabcore.RuntimeEventsEmitFallback(a.ctx, "InboxChanged", map[string]string{"tabId": tabID})
 }
 
 // ClearSessionConfirm checks for a non-empty inbox before clear.
@@ -621,10 +622,10 @@ func (a *App) isConversationDualOpen(sessionPath string) bool {
 	samePath := 0
 	targetTopic := ""
 	for _, tab := range a.tabs {
-		if tab == nil || tab.removed {
+		if tab == nil || tab.Removed {
 			continue
 		}
-		if p := strings.TrimSpace(tab.currentSessionPath()); p == sessionPath {
+		if p := strings.TrimSpace(tabCurrentSessionPath(tab)); p == sessionPath {
 			samePath++
 			if samePath > 1 {
 				return true
@@ -641,7 +642,7 @@ func (a *App) isConversationDualOpen(sessionPath string) bool {
 	// several tabs with different session paths — that is the real dual writer.
 	topicTabs := 0
 	for _, tab := range a.tabs {
-		if tab == nil || tab.removed {
+		if tab == nil || tab.Removed {
 			continue
 		}
 		if strings.TrimSpace(tab.TopicID) == targetTopic {

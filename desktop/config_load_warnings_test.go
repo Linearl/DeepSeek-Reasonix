@@ -23,7 +23,7 @@ func TestEmitConfigLoadWarningsRequiresContextAndOwnsPayload(t *testing.T) {
 	release := make(chan struct{})
 	events := make(chan emittedEvent, 1)
 	app := &App{ctx: context.Background()}
-	app.runtimeEvents.emit = func(_ context.Context, name string, payload ...any) {
+	app.runtimeEvents.EmitFn = func(_ context.Context, name string, payload ...any) {
 		close(started)
 		<-release
 		warnings, _ := payload[0].([]string)
@@ -67,7 +67,7 @@ func TestConfigLoadWarningRevisionsFenceEventsStartedBeforeReload(t *testing.T) 
 		revision uint64
 	}
 	events := make(chan warningEvent, 2)
-	app.runtimeEvents.emit = func(_ context.Context, _ string, payload ...any) {
+	app.runtimeEvents.EmitFn = func(_ context.Context, _ string, payload ...any) {
 		warnings, _ := payload[0].([]string)
 		revision, _ := payload[1].(uint64)
 		events <- warningEvent{warnings: warnings, revision: revision}

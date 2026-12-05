@@ -152,9 +152,9 @@ func configureControllerRuntime(ctrl, oldCtrl control.SessionAPI, runtime normal
 		return
 	}
 	ctrl.EnableInteractiveApproval()
-	applyTabModeToController(ctrl, runtime.tabMode())
-	applyTabToolApprovalModeToController(ctrl, runtime.toolApprovalMode)
-	applyTabQualityFloorToController(ctrl, runtime.qualityFloor)
+	applyTabModeToController(ctrl, runtime.TabMode())
+	applyTabToolApprovalModeToController(ctrl, runtime.ToolApprovalMode)
+	applyTabQualityFloorToController(ctrl, runtime.QualityFloor)
 	if next, ok := ctrl.(*control.Controller); ok {
 		if prev, ok := oldCtrl.(*control.Controller); ok {
 			next.RestoreSessionAuthorizations(prev.SessionAuthorizations())
@@ -166,9 +166,9 @@ func normalizeRestoredControllerRuntime(ctrl control.SessionAPI, requested norma
 	if ctrl == nil {
 		return normalizedTabRuntime{}, fmt.Errorf("replacement controller is nil")
 	}
-	plan := requested.collaborationMode == "plan"
+	plan := requested.CollaborationMode == "plan"
 	ctrl.SetPlanMode(plan)
-	applyTabToolApprovalModeToController(ctrl, requested.toolApprovalMode)
+	applyTabToolApprovalModeToController(ctrl, requested.ToolApprovalMode)
 	if plan && ctrl.GoalStatus() == control.GoalStatusRunning {
 		// Explicit Plan wins over inconsistent legacy data. Clearing the running
 		// Goal also prevents a stale scope from being executed after approval.
@@ -176,35 +176,35 @@ func normalizeRestoredControllerRuntime(ctrl control.SessionAPI, requested norma
 	}
 
 	actual := requested
-	actual.collaborationMode = "normal"
-	actual.legacyGoal = ""
+	actual.CollaborationMode = "normal"
+	actual.LegacyGoal = ""
 	switch {
 	case ctrl.PlanMode():
-		actual.collaborationMode = "plan"
+		actual.CollaborationMode = "plan"
 	case ctrl.GoalStatus() == control.GoalStatusRunning && strings.TrimSpace(ctrl.Goal()) != "":
-		actual.collaborationMode = "goal"
-		actual.legacyGoal = strings.TrimSpace(ctrl.Goal())
+		actual.CollaborationMode = "goal"
+		actual.LegacyGoal = strings.TrimSpace(ctrl.Goal())
 	}
-	actual.toolApprovalMode = normalizeToolApprovalMode(ctrl.ToolApprovalMode())
-	if ctrl.PlanMode() != (actual.collaborationMode == "plan") {
+	actual.ToolApprovalMode = normalizeToolApprovalMode(ctrl.ToolApprovalMode())
+	if ctrl.PlanMode() != (actual.CollaborationMode == "plan") {
 		return normalizedTabRuntime{}, fmt.Errorf("replacement collaboration mode validation failed")
 	}
-	if actual.toolApprovalMode != normalizeToolApprovalMode(requested.toolApprovalMode) {
-		return normalizedTabRuntime{}, fmt.Errorf("replacement tool approval mode = %q, want %q", actual.toolApprovalMode, requested.toolApprovalMode)
+	if actual.ToolApprovalMode != normalizeToolApprovalMode(requested.ToolApprovalMode) {
+		return normalizedTabRuntime{}, fmt.Errorf("replacement tool approval mode = %q, want %q", actual.ToolApprovalMode, requested.ToolApprovalMode)
 	}
 	return actual, nil
 }
 
 func resumeControllerRuntimeWithMessages(ctrl control.SessionAPI, messages []provider.Message, path string, requested normalizedTabRuntime) (normalizedTabRuntime, error) {
-	resumeWithFreshSystemPromptAndGoal(ctrl, messages, path, requested.legacyGoal)
+	resumeWithFreshSystemPromptAndGoal(ctrl, messages, path, requested.LegacyGoal)
 	return normalizeRestoredControllerRuntime(ctrl, requested)
 }
 
 func resumeControllerRuntimeWithSession(ctrl control.SessionAPI, session *agent.Session, path string, requested normalizedTabRuntime) (normalizedTabRuntime, error) {
 	if session != nil {
-		resumeLoadedSessionAndGoal(ctrl, session, path, requested.legacyGoal)
+		resumeLoadedSessionAndGoal(ctrl, session, path, requested.LegacyGoal)
 	} else {
-		resumeWithFreshSystemPromptAndGoal(ctrl, nil, path, requested.legacyGoal)
+		resumeWithFreshSystemPromptAndGoal(ctrl, nil, path, requested.LegacyGoal)
 	}
 	return normalizeRestoredControllerRuntime(ctrl, requested)
 }

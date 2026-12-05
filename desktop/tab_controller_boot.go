@@ -80,7 +80,7 @@ func (a *App) handleTabControllerBootError(
 	}
 	leaseHeld, save := a.markTabStartupFailureLocked(tab, err, keepStartupRestore)
 	hostKey := takeTabSharedHostKey(tab)
-	tab.releaseSessionLease()
+	tab.ReleaseSessionLease()
 	a.mu.Unlock()
 	a.writeTabsSaveRequest(save)
 	if hostKey != "" {

@@ -39,15 +39,15 @@ func newContextUsageFixture(t *testing.T) *contextUsageFixture {
 		Scope:       "global",
 		Ready:       true,
 		Ctrl:        control.New(control.Options{Executor: ag, Sink: event.Discard, SessionDir: dir, SessionPath: filepath.Join(dir, "session.jsonl")}),
-		disabledMCP: map[string]ServerView{},
+		DisabledMCP: map[string]ServerView{},
 	}
-	tab.sink = &tabEventSink{tabID: tab.ID, app: app}
-	installNoopRuntimeEvents(app, tab.sink)
+	tab.Sink = newTabSink(tab.ID, app, nil)
+	installNoopRuntimeEvents(app, tab.Sink)
 	app.tabs = map[string]*WorkspaceTab{tab.ID: tab}
 	app.tabOrder = []string{tab.ID}
 	app.activeTabID = tab.ID
 	f := &contextUsageFixture{app: app, tab: tab, notice: make(chan event.Event, 8)}
-	tab.sink.SetBotSink(event.FuncSink(func(e event.Event) {
+	tab.Sink.SetBotSink(event.FuncSink(func(e event.Event) {
 		if e.Kind == event.Notice {
 			f.notice <- e
 		}
@@ -232,7 +232,7 @@ func TestContextUsageForTabFastPathKeepsTelemetryLive(t *testing.T) {
 
 	// Telemetry moves after the gauge was cached; a later (timed-out) read
 	// must still report the fresh telemetry alongside the cached gauge.
-	f.tab.recordUsage(event.Event{
+	f.tab.RecordUsage(event.Event{
 		Usage:       &provider.Usage{TotalTokens: 140, RequestCount: 1},
 		UsageSource: event.UsageSourceExecutor,
 	})

@@ -46,6 +46,7 @@ import (
 	"log/slog"
 	"os"
 	"path/filepath"
+	"reasonix/desktop/internal/desktop/tabcore"
 	"strings"
 
 	"reasonix/internal/agent"
@@ -494,7 +495,7 @@ func (a *App) emitPreRepairCleanupProgress(index, total int, label, status strin
 	if a == nil || a.ctx == nil {
 		return
 	}
-	runtimeEventsEmitFallback(a.ctx, preRepairCleanupProgressEvent, map[string]any{
+	tabcore.RuntimeEventsEmitFallback(a.ctx, preRepairCleanupProgressEvent, map[string]any{
 		"index":  index,
 		"total":  total,
 		"label":  label,

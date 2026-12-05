@@ -145,29 +145,29 @@ func (a *App) SetModeForTab(tabID, mode string) []string {
 	if tab == nil {
 		return nil
 	}
-	tab.turnStartMu.Lock()
-	defer tab.turnStartMu.Unlock()
+	tab.TurnStartMu.Lock()
+	defer tab.TurnStartMu.Unlock()
 	normalized := normalizeTabMode(mode)
 	a.mu.Lock()
 	if a.tabs[tab.ID] != tab {
 		a.mu.Unlock()
 		return nil
 	}
-	tab.mode = normalized
-	tab.toolApprovalMode = normalizeToolApprovalMode(tab.toolApprovalMode)
+	tab.Mode = normalized
+	tab.ToolApprovalMode = normalizeToolApprovalMode(tab.ToolApprovalMode)
 	if tabModeHasAutoApproveTools(normalized) {
-		tab.toolApprovalMode = control.ToolApprovalYolo
-	} else if tab.toolApprovalMode == control.ToolApprovalYolo {
-		tab.toolApprovalMode = control.ToolApprovalAsk
+		tab.ToolApprovalMode = control.ToolApprovalYolo
+	} else if tab.ToolApprovalMode == control.ToolApprovalYolo {
+		tab.ToolApprovalMode = control.ToolApprovalAsk
 	}
 	// tl1795 audit finding: this legacy setter bypassed the task-325 reverse
 	// linkage — "normal"/"plan" under a holding autopilot flipped approval to
 	// ask and left the unattended flag standing (the exact stale-posture
 	// shape tl1795 closes on the tier path). Same fail-closed family, same
 	// live-posture drop.
-	autopilotClosed := closeAutopilotForOffYolo(tab, tab.toolApprovalMode)
+	autopilotClosed := closeAutopilotForOffYolo(tab, tab.ToolApprovalMode)
 	ctrl := tab.Ctrl
-	approvalMode := tab.toolApprovalMode
+	approvalMode := tab.ToolApprovalMode
 	tabIDForSave := tab.ID
 	a.mu.Unlock()
 	if autopilotClosed {
@@ -260,35 +260,35 @@ func (a *App) SetComposerProfileForTab(tabID, collaborationMode, toolApprovalMod
 	if tab == nil {
 		return []string{}, fmt.Errorf("tab is no longer available")
 	}
-	tab.turnStartMu.Lock()
-	defer tab.turnStartMu.Unlock()
+	tab.TurnStartMu.Lock()
+	defer tab.TurnStartMu.Unlock()
 
 	a.mu.Lock()
 	if a.tabs[tab.ID] != tab {
 		a.mu.Unlock()
 		return []string{}, fmt.Errorf("tab is no longer available")
 	}
-	tab.toolApprovalMode = toolApprovalMode
+	tab.ToolApprovalMode = toolApprovalMode
 	// Task 325 reverse linkage: a composer profile that would pair autopilot
 	// with a non-yolo approval posture turns autopilot off instead (same
 	// fail-closed direction as SetToolApprovalModeForTab).
 	autopilotClosed := closeAutopilotForOffYolo(tab, toolApprovalMode)
 	if goal != "" {
-		tab.goal = goal
-		tab.mode = tabModeFromAxes(false, toolApprovalMode == control.ToolApprovalYolo)
+		tab.Goal = goal
+		tab.Mode = tabModeFromAxes(false, toolApprovalMode == control.ToolApprovalYolo)
 	} else {
-		tab.goal = ""
-		tab.mode = tabModeFromAxes(collaborationMode == "plan", toolApprovalMode == control.ToolApprovalYolo)
+		tab.Goal = ""
+		tab.Mode = tabModeFromAxes(collaborationMode == "plan", toolApprovalMode == control.ToolApprovalYolo)
 	}
 	ctrl := tab.Ctrl
-	mode := tab.mode
-	goal = tab.goal
+	mode := tab.Mode
+	goal = tab.Goal
 	tabIDForSave := tab.ID
 	a.mu.Unlock()
 
 	if autopilotClosed {
 		a.noticeCodeForTab(tabIDForSave, event.LevelWarn, NoticeCodeAutopilotClosedOffYolo, autopilotClosedOffYoloText)
-		// tl1795: the tab-side reverse linkage cleared tab.autopilot; the live
+		// tl1795: the tab-side reverse linkage cleared tab.Autopilot; the live
 		// controller must drop its construction-time autopilot posture in the
 		// same switch, or the ask chain keeps the unattended timers armed.
 		dropAutopilotLivePosture(ctrl)
@@ -315,10 +315,10 @@ func (a *App) SetCollaborationModeForTab(tabID, mode string) {
 	if tab == nil {
 		return
 	}
-	tab.turnStartMu.Lock()
-	defer tab.turnStartMu.Unlock()
+	tab.TurnStartMu.Lock()
+	defer tab.TurnStartMu.Unlock()
 	mode = normalizeCollaborationMode(mode)
-	approvalMode := a.tabRuntimeSnapshot(tab).currentToolApprovalMode()
+	approvalMode := a.tabRuntimeSnapshot(tab).CurrentToolApprovalMode()
 	a.mu.Lock()
 	if a.tabs[tab.ID] != tab {
 		a.mu.Unlock()
@@ -327,12 +327,12 @@ func (a *App) SetCollaborationModeForTab(tabID, mode string) {
 	// Task 465 two-axis matrix: plan/goal/normal are the SECOND axis and no
 	// longer touch the first (approval posture + autopilot flag): a dim-2
 	// switch seeds autopilot fields from the tab's current values.
-	autopilotOn, autopilotRuntime, autopilotGrace := tab.autopilot, tab.autopilotMaxRuntime, tab.autopilotApprovalGrace
-	autopilotAskEnabled, autopilotAskWait := tab.autopilotAskTimeoutEnabled, tab.autopilotAskWait
+	autopilotOn, autopilotRuntime, autopilotGrace := tab.Autopilot, tab.AutopilotMaxRuntime, tab.AutopilotApprovalGrace
+	autopilotAskEnabled, autopilotAskWait := tab.AutopilotAskTimeoutEnabled, tab.AutopilotAskWait
 	var autopilotAskAutoContinue bool
 	// Remember whether autopilot was on before this switch so the [tab-mode]
 	// switch log carries the before/after edge (task 806).
-	wasAutopilot := tab.autopilot
+	wasAutopilot := tab.Autopilot
 	// Task 325 legacy refusal flag: the tier switch no longer refuses (task 465
 	// auto-satisfies), so this stays false on the composer path; the field
 	// remains in the X4 判据锚 log line for schema stability.
@@ -342,10 +342,10 @@ func (a *App) SetCollaborationModeForTab(tabID, mode string) {
 	assumedYolo := false
 	switch mode {
 	case "plan":
-		tab.mode = tabModeFromAxes(true, approvalMode == control.ToolApprovalYolo)
-		tab.goal = ""
+		tab.Mode = tabModeFromAxes(true, approvalMode == control.ToolApprovalYolo)
+		tab.Goal = ""
 	case "goal":
-		tab.mode = tabModeFromAxes(false, approvalMode == control.ToolApprovalYolo)
+		tab.Mode = tabModeFromAxes(false, approvalMode == control.ToolApprovalYolo)
 	case "autopilot":
 		// The bound comes from the [desktop] preferences; without one autopilot
 		// stays off - the same refusal the CLI makes - and the tier falls back
@@ -361,12 +361,12 @@ func (a *App) SetCollaborationModeForTab(tabID, mode string) {
 			// dim-2 (plan/goal) survives the tier switch: goal × autopilot is a
 			// legal product state (the goal guard works unattended too); approval
 			// is pinned to yolo (autopilot implies yolo).
-			tab.mode = tabModeFromAxes(tabModeHasPlan(tab.mode), true)
-			tab.toolApprovalMode = control.ToolApprovalYolo
+			tab.Mode = tabModeFromAxes(tabModeHasPlan(tab.Mode), true)
+			tab.ToolApprovalMode = control.ToolApprovalYolo
 		} else {
 			// Preference off: leave the posture untouched and drop back out of
 			// the tier (bounds stay zeroed — an unbounded run is never implicit).
-			tab.mode = tabModeFromAxes(tabModeHasPlan(tab.mode), approvalMode == control.ToolApprovalYolo)
+			tab.Mode = tabModeFromAxes(tabModeHasPlan(tab.Mode), approvalMode == control.ToolApprovalYolo)
 			autopilotOn, autopilotRuntime, autopilotGrace = false, 0, 0
 			autopilotAskEnabled, autopilotAskWait = false, 0
 		}
@@ -376,41 +376,41 @@ func (a *App) SetCollaborationModeForTab(tabID, mode string) {
 		slog.Info("desktop: autopilot toggle", "tab", tab.ID, "preference_on", prefOn, "approval_mode", approvalMode,
 			"applied", autopilotOn, "refused_requires_yolo", autopilotRefused, "assumed_yolo", assumedYolo, "max_runtime", autopilotRuntime.String())
 	default:
-		tab.mode = tabModeFromAxes(false, approvalMode == control.ToolApprovalYolo)
-		tab.goal = ""
+		tab.Mode = tabModeFromAxes(false, approvalMode == control.ToolApprovalYolo)
+		tab.Goal = ""
 	}
-	tab.autopilot = autopilotOn
-	tab.autopilotMaxRuntime = autopilotRuntime
-	tab.autopilotApprovalGrace = autopilotGrace
-	tab.autopilotAskTimeoutEnabled = autopilotAskEnabled
-	tab.autopilotAskWait = autopilotAskWait
-	tab.autopilotAskAutoContinue = autopilotAskAutoContinue
+	tab.Autopilot = autopilotOn
+	tab.AutopilotMaxRuntime = autopilotRuntime
+	tab.AutopilotApprovalGrace = autopilotGrace
+	tab.AutopilotAskTimeoutEnabled = autopilotAskEnabled
+	tab.AutopilotAskWait = autopilotAskWait
+	tab.AutopilotAskAutoContinue = autopilotAskAutoContinue
 	// 任务 801（Phase 3）：同源判定——切到 autopilot 后下一条消息注入决策模
 	// 式块（修订五③）；切出清位，非 autopilot 永不注入。
-	tab.decisionPatternsPending.Store(autopilotOn)
+	tab.DecisionPatternsPending.Store(autopilotOn)
 	ctrl := tab.Ctrl
-	goal := tab.goal
-	plan := tabModeHasPlan(tab.mode)
+	goal := tab.Goal
+	plan := tabModeHasPlan(tab.Mode)
 	tabIDForSave := tab.ID
 	// Task 806 (P2): the collaboration axis had no switch log — the 2026-10-12
 	// ask 事故的唯一悬案就是"模式从哪条入口切成了什么"无法定案. One line per
 	// switch: target mode plus the before/after autopilot and approval posture,
 	// joinable with the approval-axis line by the [tab-mode] tag.
 	slog.Info("[tab-mode] collaboration mode switch", "tab", tabIDForSave, "mode", mode,
-		"autopilot_pre", wasAutopilot, "autopilot_post", autopilotOn, "approval_post", tab.toolApprovalMode)
+		"autopilot_pre", wasAutopilot, "autopilot_post", autopilotOn, "approval_post", tab.ToolApprovalMode)
 	a.mu.Unlock()
 	a.applyCollabModeEffects(tab, tabIDForSave, ctrl, plan, goal, autopilotOn, wasAutopilot, autopilotRefused, assumedYolo)
 }
 
 // applyCollabModeEffects fires the user-visible notices and the controller
-// posture apply for a collaboration-mode switch. Callers have released a.mu.
+// posture apply for a collaboration-mode switch. Callers have released a.Mu.
 func (a *App) applyCollabModeEffects(tab *WorkspaceTab, tabIDForSave string, ctrl control.SessionAPI, plan bool, goal string, autopilotOn, wasAutopilot, autopilotRefused, assumedYolo bool) {
 	if autopilotRefused {
 		// Task 325: the refusal tells the user exactly which switch to flip.
 		a.noticeCodeForTab(tabIDForSave, event.LevelWarn, NoticeCodeAutopilotRequiresYolo, autopilotRequiresYoloText)
 	}
 	if wasAutopilot && !autopilotOn {
-		// tl1795: the engagement path can clear tab.autopilot (preference off /
+		// tl1795: the engagement path can clear tab.Autopilot (preference off /
 		// no runtime bound) while a live controller still carries the
 		// construction-time autopilot posture — drop it here too, or the next
 		// ask arms the unattended timers behind an attended tab.
@@ -418,7 +418,7 @@ func (a *App) applyCollabModeEffects(tab *WorkspaceTab, tabIDForSave string, ctr
 	}
 	if !wasAutopilot && autopilotOn {
 		// tl1804: the mirror join direction. The tier switch wrote
-		// tab.autopilot and the five runtime fields above (under turnStartMu),
+		// tab.Autopilot and the five runtime fields above (under turnStartMu),
 		// but the live controller kept its construction-time attended posture
 		// until the next rebuild — the ask chain waited attended waits in a
 		// session the user had just handed to a run with nobody watching. Arm
@@ -515,9 +515,9 @@ func (a *App) CompactForTabWithFocus(tabID, focus string) error {
 // controller existed: still starting, or failed to start. Silently returning
 // nil here swallowed the click with no feedback (#3938).
 //
-// This is the bound-method form: StartupErr is written under a.mu by the
+// This is the bound-method form: StartupErr is written under a.Mu by the
 // build goroutine while Submit-family calls race it, so read it under the
-// lock. Callers must not hold a.mu.
+// lock. Callers must not hold a.Mu.
 func (a *App) workspaceNotReadyErr(tab *WorkspaceTab) error {
 	a.mu.RLock()
 	defer a.mu.RUnlock()
@@ -540,8 +540,8 @@ func (a *App) workspaceNotReadyErrLocked(tab *WorkspaceTab) error {
 	return fmt.Errorf("workspace is still starting")
 }
 
-// tabIsReadOnly reads tab.ReadOnly under a.mu; setTabReadOnly can flip it
-// concurrently with Submit-family bound calls. Callers must not hold a.mu.
+// tabIsReadOnly reads tab.ReadOnly under a.Mu; setTabReadOnly can flip it
+// concurrently with Submit-family bound calls. Callers must not hold a.Mu.
 func (a *App) tabIsReadOnly(tab *WorkspaceTab) bool {
 	if tab == nil {
 		return false
@@ -580,7 +580,7 @@ func (a *App) assignFreshSessionTopic(tab *WorkspaceTab) {
 	workspaceRoot := tab.WorkspaceRoot
 	tab.TopicID = topicID
 	tab.TopicTitle = defaultTopicTitle
-	tab.topicTitleSource = topicTitleSourceAuto
+	tab.TopicTitleSource = topicTitleSourceAuto
 	if current := a.tabs[tab.ID]; current == tab {
 		a.saveTabsLocked()
 	}
@@ -614,7 +614,7 @@ func (a *App) ensureTabTopicIndexedForUserTurn(tab *WorkspaceTab) {
 	workspaceRoot := tab.WorkspaceRoot
 	tab.TopicID = topicID
 	tab.TopicTitle = defaultTopicTitle
-	tab.topicTitleSource = topicTitleSourceAuto
+	tab.TopicTitleSource = topicTitleSourceAuto
 	if current := a.tabs[tab.ID]; current == tab {
 		a.saveTabsLocked()
 	}
@@ -696,10 +696,10 @@ func (a *App) setToolApprovalModeForTabInner(tabID, mode string, tierSingleSelec
 	if tab == nil {
 		return nil, fmt.Errorf("tab is no longer available")
 	}
-	tab.turnStartMu.Lock()
-	defer tab.turnStartMu.Unlock()
+	tab.TurnStartMu.Lock()
+	defer tab.TurnStartMu.Unlock()
 	mode = normalizeToolApprovalMode(mode)
-	plan := tabModeHasPlan(a.tabRuntimeSnapshot(tab).currentMode())
+	plan := tabModeHasPlan(a.tabRuntimeSnapshot(tab).CurrentMode())
 	a.mu.Lock()
 	if a.tabs[tab.ID] != tab {
 		a.mu.Unlock()
@@ -708,9 +708,9 @@ func (a *App) setToolApprovalModeForTabInner(tabID, mode string, tierSingleSelec
 	// Task 806 (P2): capture the before state for the switch log below — the
 	// 2026-10-12 ask 事故的唯一悬案就是"用户从哪条入口把模式切成了什么"无法
 	// 定案，because neither approval-axis entry wrote a log line.
-	preApproval, preAutopilot := tab.toolApprovalMode, tab.autopilot
-	tab.toolApprovalMode = mode
-	tab.mode = tabModeFromAxes(plan, mode == control.ToolApprovalYolo)
+	preApproval, preAutopilot := tab.ToolApprovalMode, tab.Autopilot
+	tab.ToolApprovalMode = mode
+	tab.Mode = tabModeFromAxes(plan, mode == control.ToolApprovalYolo)
 	// Task 325 reverse linkage (fail-closed): autopilot on + approval leaving
 	// yolo must not persist, and blocking the approval switch here would also
 	// trap heartbeat runs that legitimately set their task's mode — so the unattended flag is the side that yields. The live controller keeps its built-in autopilot posture until the next rebuild, but its approval mode is updated below in the same call, so no build accepts the combination. Task 595: the composer tier path additionally treats a yolo pick under a holding autopilot as leaving the tier (single-select bar).
@@ -750,7 +750,7 @@ func (a *App) setToolApprovalModeForTabInner(tabID, mode string, tierSingleSelec
 		"tab", tabIDForSave,
 		"entry", map[bool]string{true: "tier", false: "legacy"}[tierSingleSelect],
 		"approval_pre", preApproval, "approval_post", mode,
-		"autopilot_pre", preAutopilot, "autopilot_post", tab.autopilot,
+		"autopilot_pre", preAutopilot, "autopilot_post", tab.Autopilot,
 		"tier_yolo_leave", tierYoloLeave)
 	return drained, nil
 }

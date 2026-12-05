@@ -279,11 +279,11 @@ func (a *App) effortServeFingerprintOf(tabID string) effortServeFingerprint {
 	defer a.mu.RUnlock()
 	fp := effortServeFingerprint{}
 	if tab := a.tabByIDLocked(tabID); tab != nil {
-		fp.modelRef = tab.model
-		if tab.effort != nil {
-			fp.effortOvr = *tab.effort
+		fp.modelRef = tab.Model
+		if tab.Effort != nil {
+			fp.effortOvr = *tab.Effort
 		}
-		fp.buildGen = tab.buildGeneration
+		fp.buildGen = tab.BuildGeneration
 	}
 	return fp
 }

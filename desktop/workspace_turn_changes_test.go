@@ -83,15 +83,15 @@ func TestTurnResultDisplayPersistsAndReplaysWithoutModelMessages(t *testing.T) {
 	receipt := &event.CompletionReceipt{Verdict: "partial", Diff: &checkpoint.TurnChanges{ID: "frozen", Turn: 0, Coverage: "complete", Files: []checkpoint.TurnFile{}, Reasons: []string{}}, Verifications: []event.ReceiptVerification{{Command: "go test ./...", ToolCallID: "check-id", Passed: true}}}
 	done := event.Event{Kind: event.TurnDone, TurnID: "turn-id", CheckpointTurn: &turn, Receipt: receipt}
 	var tab WorkspaceTab
-	tab.recordDisplayEvent(event.Event{Kind: event.Message, Text: "normal answer"})
-	tab.recordDisplayEvent(done)
-	rows := tab.takeDisplayTurn(false)
+	tab.RecordDisplayEvent(event.Event{Kind: event.Message, Text: "normal answer"})
+	tab.RecordDisplayEvent(done)
+	rows := tab.TakeDisplayTurn(false)
 	if len(rows) != 1 || rows[0].CompletionReceipt == nil || rows[0].CheckpointTurn == nil || *rows[0].CheckpointTurn != 0 {
 		t.Fatalf("display rows: %+v", rows)
 	}
 	dir := t.TempDir()
 	path := filepath.Join(dir, "session.json")
-	if err := recordSessionPlannerDisplayForTurn(dir, path, "turn-id", "prompt", rows); err != nil {
+	if err := tabRecordSessionPlannerDisplayForTurn(dir, path, "turn-id", "prompt", rows); err != nil {
 		t.Fatal(err)
 	}
 	stored := sessionPlannerDisplayTurns(dir, path)

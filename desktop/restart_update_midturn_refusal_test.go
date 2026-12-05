@@ -19,7 +19,7 @@ import (
 //
 // 诊断报告 §7 定案第一因的机理约束不变：心跳回合 T28 于 11:03:45 执行
 // restart_update execute 把宿主拦腰打断（回合内自杀）→ 恢复链 35 分钟失败 →
-// a.mu 读者车队。返修改变的只是处置——回合内不杀宿主这一点照旧，拒绝文案
+// a.Mu 读者车队。返修改变的只是处置——回合内不杀宿主这一点照旧，拒绝文案
 // （cause=mid_turn_host_restart_refused）退役为排队文案
 // （cause=mid_turn_host_restart_queued），等待者在本回合收尾（转录落盘、
 // TurnDone 发出）后执行同一目标，不再等下一轮心跳周期。tl1585 补前台半边：

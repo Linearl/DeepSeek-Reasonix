@@ -31,8 +31,8 @@ func newReconcileMemoFixture(t *testing.T) (*App, *WorkspaceTab, *atomic.Int32) 
 		ID:          "tab_reconcile_memo",
 		Scope:       "global",
 		Ready:       true,
-		model:       "snap/snap-model",
-		disabledMCP: map[string]ServerView{},
+		Model:       "snap/snap-model",
+		DisabledMCP: map[string]ServerView{},
 	}
 	app.tabs = map[string]*WorkspaceTab{tab.ID: tab}
 	app.tabOrder = []string{tab.ID}
@@ -126,7 +126,7 @@ func TestEffortReadReconcileMemoInvalidatedByTabBindingChange(t *testing.T) {
 	}
 
 	app.mu.Lock()
-	tab.buildGeneration++
+	tab.BuildGeneration++
 	app.mu.Unlock()
 	if _, err := app.currentProviderEntryForTab(tab.ID); err != nil {
 		t.Fatalf("post-generation-bump read: %v", err)
@@ -148,7 +148,7 @@ func TestEffortReadMemoKeepsEntryValuesFresh(t *testing.T) {
 
 	high := "high"
 	app.mu.Lock()
-	tab.effort = &high
+	tab.Effort = &high
 	app.mu.Unlock()
 	entry, err := app.currentProviderEntryForTab(tab.ID)
 	if err != nil {

@@ -58,7 +58,7 @@ func TestRestoreTabWriteAuthorityAfterStaleRebindsLiveLease(t *testing.T) {
 	if err != nil {
 		t.Fatalf("acquire lease: %v", err)
 	}
-	tab.adoptSessionLease(lease)
+	tabAdoptSessionLease(tab, lease)
 
 	// 第一代 authority 绑给本 controller；再让同一 lease 给一个旁路
 	// controller 发新一代——本 controller 的 authority 立即 stale（即
@@ -79,9 +79,9 @@ func TestRestoreTabWriteAuthorityAfterStaleRebindsLiveLease(t *testing.T) {
 	if got := ctrl.WriteAuthorityGeneration(); got <= staleGen {
 		t.Fatalf("generation after restore = %d, want a fresh value above %d", got, staleGen)
 	}
-	tab.sessionLeaseMu.Lock()
-	sameLease := tab.sessionLease == lease
-	tab.sessionLeaseMu.Unlock()
+	tab.SessionLeaseMu.Lock()
+	sameLease := tab.SessionLease == lease
+	tab.SessionLeaseMu.Unlock()
 	if !sameLease {
 		t.Fatal("fast path replaced the lease object; want an in-place rebind")
 	}
@@ -108,12 +108,12 @@ func TestRestoreTabWriteAuthorityAfterStaleTakesOverFreeLease(t *testing.T) {
 	if !app.restoreTabWriteAuthorityAfterStale(tab) {
 		t.Fatal("restore failed with a free lock to take over")
 	}
-	if got := tab.sessionLeaseRuntimeKey(); got != sessionRuntimeKey(path) {
+	if got := tab.SessionLeaseRuntimeKey(); got != sessionRuntimeKey(path) {
 		t.Fatalf("tab lease key after restore = %q, want %q", got, sessionRuntimeKey(path))
 	}
-	tab.sessionLeaseMu.Lock()
-	fresh := tab.sessionLease
-	tab.sessionLeaseMu.Unlock()
+	tab.SessionLeaseMu.Lock()
+	fresh := tab.SessionLease
+	tab.SessionLeaseMu.Unlock()
 	if fresh == nil || fresh.Released() {
 		t.Fatal("tab did not adopt a live lease after the takeover")
 	}
@@ -130,7 +130,7 @@ func TestRestoreTabWriteAuthorityAfterStaleRefusesLiveHolder(t *testing.T) {
 	if err != nil {
 		t.Fatalf("acquire holder lease: %v", err)
 	}
-	tab1.adoptSessionLease(lease)
+	tabAdoptSessionLease(tab1, lease)
 
 	// 第二个 tab 指向同一会话（同 key），authority 落伍、手上没有 lease。
 	tab2 := &WorkspaceTab{ID: "restore_mutex_contender", Scope: "global"}
@@ -152,13 +152,13 @@ func TestRestoreTabWriteAuthorityAfterStaleRefusesLiveHolder(t *testing.T) {
 	if !agent.SessionLeaseHeldByCurrentRuntime(sessionRuntimeKey(path)) {
 		t.Fatal("holder lease lost during a refused restore")
 	}
-	tab1.sessionLeaseMu.Lock()
-	sameLease := tab1.sessionLease == lease
-	tab1.sessionLeaseMu.Unlock()
+	tab1.SessionLeaseMu.Lock()
+	sameLease := tab1.SessionLease == lease
+	tab1.SessionLeaseMu.Unlock()
 	if !sameLease {
 		t.Fatal("holder tab's lease object was swapped by a refused restore")
 	}
-	if got := tab2.sessionLeaseRuntimeKey(); got != "" {
+	if got := tab2.SessionLeaseRuntimeKey(); got != "" {
 		t.Fatalf("contender adopted lease key %q after a refused restore", got)
 	}
 }

@@ -7,7 +7,7 @@ import "testing"
 // conversation, so an unrelated conversation's dual open never gates this one.
 func TestIsConversationDualOpen(t *testing.T) {
 	mk := func(path, topic string, removed bool) *WorkspaceTab {
-		return &WorkspaceTab{SessionPath: path, TopicID: topic, removed: removed}
+		return &WorkspaceTab{SessionPath: path, TopicID: topic, Removed: removed}
 	}
 	app := func(tabs ...*WorkspaceTab) *App {
 		m := map[string]*WorkspaceTab{}

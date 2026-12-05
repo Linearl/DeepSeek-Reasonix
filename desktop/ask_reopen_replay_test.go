@@ -31,8 +31,8 @@ func TestCloseTabDetachThenReopenReplaysPendingAsk(t *testing.T) {
 		askID string
 	}
 	wire := make(chan wireMsg, 32)
-	sink := &tabEventSink{tabID: "asktab", ctx: context.Background()}
-	sink.runtimeEvents.emit = func(_ context.Context, name string, payload ...any) {
+	sink := newTabSink("asktab", nil, context.Background())
+	sink.RuntimeEvents.EmitFn = func(_ context.Context, name string, payload ...any) {
 		if name != eventChannel || len(payload) == 0 {
 			return
 		}
@@ -81,14 +81,14 @@ func TestCloseTabDetachThenReopenReplaysPendingAsk(t *testing.T) {
 		SessionPath:   path,
 		Ctrl:          ctrl,
 		Ready:         true,
-		sink:          sink,
-		disabledMCP:   map[string]ServerView{},
+		Sink:          sink,
+		DisabledMCP:   map[string]ServerView{},
 	}
 	app := NewApp()
 	app.ctx = context.Background()
 	app.tabs = map[string]*WorkspaceTab{
 		"asktab": tab,
-		"other":  {ID: "other", Scope: "global", Ready: true, disabledMCP: map[string]ServerView{}},
+		"other":  {ID: "other", Scope: "global", Ready: true, DisabledMCP: map[string]ServerView{}},
 	}
 	app.tabOrder = []string{"asktab", "other"}
 	app.activeTabID = "asktab"
@@ -123,7 +123,7 @@ func TestCloseTabDetachThenReopenReplaysPendingAsk(t *testing.T) {
 	if _, ok := app.detachedSessions[sessionRuntimeKey(path)]; !ok {
 		t.Fatalf("detached runtime missing for %q", path)
 	}
-	if sink.context() != nil {
+	if sink.Context() != nil {
 		t.Fatal("detached sink should have a nil context")
 	}
 	if st := ctrl.RuntimeStatus(); !st.PendingPrompt {
@@ -133,7 +133,7 @@ func TestCloseTabDetachThenReopenReplaysPendingAsk(t *testing.T) {
 	// 重开：新 tab 走真实 build/attach 链。
 	reopened := app.createTabEntryWithID("global", globalTabWorkspaceRoot(), "", "asktab-reopen")
 	reopened.SessionPath = path
-	reopened.sink = &tabEventSink{tabID: reopened.ID, app: app}
+	reopened.Sink = newTabSink("asktab", nil, context.Background())
 	app.tabs[reopened.ID] = reopened
 	app.tabOrder = append(app.tabOrder, reopened.ID)
 	app.activeTabID = reopened.ID

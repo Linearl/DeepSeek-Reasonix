@@ -52,8 +52,8 @@ func TestSetGoalForTabSucceedsAndPersistsLocalGoal(t *testing.T) {
 	if err := app.SetGoalForTab(tab.ID, "finish the goal skill path"); err != nil {
 		t.Fatalf("SetGoalForTab: %v", err)
 	}
-	if tab.goal != "finish the goal skill path" {
-		t.Fatalf("tab.goal = %q, want set", tab.goal)
+	if tab.Goal != "finish the goal skill path" {
+		t.Fatalf("tab.Goal = %q, want set", tab.Goal)
 	}
 	if tab.Ctrl.Goal() != "finish the goal skill path" {
 		t.Fatalf("controller goal = %q, want set", tab.Ctrl.Goal())
@@ -62,8 +62,8 @@ func TestSetGoalForTabSucceedsAndPersistsLocalGoal(t *testing.T) {
 	if err := app.ClearGoalForTab(tab.ID); err != nil {
 		t.Fatalf("ClearGoalForTab: %v", err)
 	}
-	if tab.goal != "" {
-		t.Fatalf("cleared tab.goal = %q, want empty", tab.goal)
+	if tab.Goal != "" {
+		t.Fatalf("cleared tab.Goal = %q, want empty", tab.Goal)
 	}
 	if tab.Ctrl.Goal() != "" {
 		t.Fatalf("cleared controller goal = %q, want empty", tab.Ctrl.Goal())

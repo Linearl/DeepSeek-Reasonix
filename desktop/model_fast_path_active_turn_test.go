@@ -108,7 +108,7 @@ func savedConfigResolver(t *testing.T) provider.Resolver {
 func tabModelOf(app *App, tab *WorkspaceTab) string {
 	app.mu.RLock()
 	defer app.mu.RUnlock()
-	return tab.model
+	return tab.Model
 }
 
 // TestSetModelForTabFastPathAheadOfActiveWorkGuard: with the controller
@@ -165,7 +165,7 @@ func TestSetEffortForTabFastPathAheadOfActiveWorkGuard(t *testing.T) {
 		t.Fatalf("RuntimeStatus read %d times on the effort fast path; the switch must run ahead of the active-work guard", wrapped.reads)
 	}
 	app.mu.RLock()
-	effort := tab.effort
+	effort := tab.Effort
 	app.mu.RUnlock()
 	if effort == nil || *effort != "high" {
 		t.Fatalf("tab.effort = %v, want high", effort)
@@ -282,7 +282,7 @@ func TestSetModelForTabDeepSeekV4ProTakesFastPath(t *testing.T) {
 	// The tab runs the official DeepSeek-V4-Pro entry: the harness default
 	// points at prov-a, which this config does not carry.
 	app.mu.Lock()
-	tab.model = "official-ds/deepseek-v4-pro"
+	tab.Model = "official-ds/deepseek-v4-pro"
 	app.mu.Unlock()
 
 	if err := app.SetModelForTab("test", "prov-b/model-b1"); err != nil {

@@ -124,13 +124,13 @@ func TestMigratedSessionWithoutSystemPromptPersistsThroughDesktopSwitch(t *testi
 		Scope:       "global",
 		SessionPath: path,
 		Ready:       true,
-		disabledMCP: map[string]ServerView{},
+		DisabledMCP: map[string]ServerView{},
 	}
 	target := &WorkspaceTab{
 		ID:          "target",
 		Scope:       "global",
 		Ready:       true,
-		disabledMCP: map[string]ServerView{},
+		DisabledMCP: map[string]ServerView{},
 	}
 	app := &App{
 		tabs:        map[string]*WorkspaceTab{"legacy": active, "target": target},
@@ -197,7 +197,7 @@ func TestParallelDesktopTabsPersistCompleteTranscriptsAcrossReload(t *testing.T)
 			Scope:       "global",
 			SessionPath: path,
 			Ready:       true,
-			disabledMCP: map[string]ServerView{},
+			DisabledMCP: map[string]ServerView{},
 		}
 	}
 	app := &App{

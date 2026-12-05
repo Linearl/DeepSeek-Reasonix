@@ -74,7 +74,7 @@ func (a *App) startTray() bool {
 		openItem := systray.AddMenuItem(labels.openTitle, labels.openTooltip)
 		quitItem := systray.AddMenuItem(labels.quitTitle, labels.quitTooltip)
 
-		// Publish the menu items under a.mu: this callback runs on the systray
+		// Publish the menu items under a.Mu: this callback runs on the systray
 		// goroutine while bound settings calls (updateTrayLocale) read them.
 		a.mu.Lock()
 		t.openItem = openItem

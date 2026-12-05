@@ -53,10 +53,10 @@ func (a *App) ContextUsageForTab(tabID string) ContextInfo {
 		// would otherwise be reported — and then persisted — under the new session (#5850).
 		if ctrl != nil {
 			if sp := ctrl.SessionPath(); sp != "" {
-				tab.syncTelemetryToSession(sp)
+				tabSyncTelemetryToSession(tab, sp)
 			}
 		}
-		snap = tab.displayTelemetrySnapshot()
+		snap = tabDisplayTelemetrySnapshot(tab)
 		info.SessionTokens = snap.Usage.TotalTokens
 		info.SessionCost = snap.Usage.SessionCost
 		info.SessionCurrency = snap.Usage.SessionCurrency
@@ -350,35 +350,35 @@ func (a *App) MetaForTab(tabID string) Meta {
 			Issue: sessionMissingRuntimeIssue(),
 		}
 	}
-	cwd := snap.workspaceRoot
+	cwd := snap.WorkspaceRoot
 	if cwd == "" {
 		cwd, _ = os.Getwd()
 	}
 	// Git branch and image-input capability come from the per-tab cache
 	// refreshed in the background (refreshTabMetaExtras); computing them here
 	// put a config load + model resolution on every meta request. A miss or stale entry schedules a refresh and serves the last known values (empty on the very first call; the "tab:meta" event delivers the refresh).
-	extras, refreshExtras := tabMetaExtrasFor(tab, cwd, snap.model)
+	extras, refreshExtras := tabMetaExtrasFor(tab, cwd, snap.Model)
 	// Native image routing is already frozen in the Controller. Reading this
 	// cheap snapshot also makes rebuilds visible immediately, without mixing
 	// newly saved config with a provider from the preceding runtime generation.
-	if capability, ok := snap.ctrl.(interface{ ImageInputSnapshot() (bool, bool, bool) }); ok {
+	if capability, ok := snap.Ctrl.(interface{ ImageInputSnapshot() (bool, bool, bool) }); ok {
 		if enabled, fallback, available := capability.ImageInputSnapshot(); available {
-			extras.imageInputEnabled, extras.visionFallbackEnabled = enabled, fallback
+			extras.ImageInputEnabled, extras.VisionFallbackEnabled = enabled, fallback
 		}
 	}
 	if refreshExtras {
 		a.scheduleTabMetaExtrasRefresh(tab.ID)
 	}
-	autoApproveTools := snap.ctrl != nil && snap.ctrl.AutoApproveTools()
-	collaborationMode := snap.collaborationMode()
-	toolApprovalMode := snap.currentToolApprovalMode()
+	autoApproveTools := snap.Ctrl != nil && snap.Ctrl.AutoApproveTools()
+	collaborationMode := snap.CollaborationMode()
+	toolApprovalMode := snap.CurrentToolApprovalMode()
 	// Deprecated dual-write wire values: pinned so one-version-old frontends
 	// keep parsing meta; nothing branches on them anymore.
 	tokenMode := boot.TokenModeFull
 	agentPreset := boot.AgentPresetBalanced
-	goal := snap.currentGoal()
-	goalStatus := snap.currentGoalStatus()
-	sessionPath := strings.TrimSpace(snap.sessionPath)
+	goal := snap.CurrentGoal()
+	goalStatus := snap.CurrentGoalStatus()
+	sessionPath := strings.TrimSpace(snap.SessionPath)
 	var sessionRevision int64
 	var sessionDigest string
 	if branchMeta, ok, err := agent.LoadBranchMeta(sessionPath); err == nil && ok {
@@ -390,7 +390,7 @@ func (a *App) MetaForTab(tabID string) Meta {
 	// precedent). Nil for controllers without the method (test fakes) and for
 	// sessions whose load found no drift — the banner stays absent either way.
 	var checkpointDrift *SessionCheckpointDriftView
-	if capability, ok := snap.ctrl.(interface {
+	if capability, ok := snap.Ctrl.(interface {
 		CheckpointDriftSnapshot() (*agent.SessionCheckpointDrift, bool)
 	}); ok {
 		if drift, has := capability.CheckpointDriftSnapshot(); has && drift != nil {
@@ -403,10 +403,10 @@ func (a *App) MetaForTab(tabID string) Meta {
 		}
 	}
 	return Meta{
-		Label:                  snap.label,
-		Ready:                  runtimeView.Phase == sessionRuntimeReady && snap.ctrl != nil,
+		Label:                  snap.Label,
+		Ready:                  runtimeView.Phase == sessionRuntimeReady && snap.Ctrl != nil,
 		Runtime:                runtimeView,
-		StartupErr:             snap.startupErr,
+		StartupErr:             snap.StartupErr,
 		EventChannel:           eventChannel,
 		SessionPath:            sessionPath,
 		SessionRevision:        sessionRevision,
@@ -415,27 +415,27 @@ func (a *App) MetaForTab(tabID string) Meta {
 		SessionCheckpointDrift: checkpointDrift,
 		Cwd:                    cwd,
 		WorkspaceRoot:          cwd,
-		WorkspaceName:          tabWorkspaceNameForScope(snap.scope, cwd),
+		WorkspaceName:          tabWorkspaceNameForScope(snap.Scope, cwd),
 		WorkspacePath:          cwd,
-		GitBranch:              extras.gitBranch,
-		ImageInputEnabled:      extras.imageInputEnabled,
-		AudioInputEnabled:      extras.audioInputEnabled,
-		VideoInputEnabled:      extras.videoInputEnabled,
-		VisionFallbackEnabled:  extras.visionFallbackEnabled,
+		GitBranch:              extras.GitBranch,
+		ImageInputEnabled:      extras.ImageInputEnabled,
+		AudioInputEnabled:      extras.AudioInputEnabled,
+		VideoInputEnabled:      extras.VideoInputEnabled,
+		VisionFallbackEnabled:  extras.VisionFallbackEnabled,
 		AutoApproveTools:       autoApproveTools,
 		Bypass:                 autoApproveTools,
 		CollaborationMode:      collaborationMode,
 		TokenMode:              tokenMode,
 		AgentPreset:            agentPreset,
 		ToolApprovalMode:       toolApprovalMode,
-		Autopilot:              snap.autopilot,
+		Autopilot:              snap.Autopilot,
 		Goal:                   goal,
 		GoalStatus:             goalStatus,
-		GoalRuntime:            goalRuntimeViewFromController(snap.ctrl),
-		GoalObject:             goalObjectFromController(snap.ctrl),
-		CanonicalTodos:         ctrlTodos(snap.ctrl),
+		GoalRuntime:            goalRuntimeViewFromController(snap.Ctrl),
+		GoalObject:             goalObjectFromController(snap.Ctrl),
+		CanonicalTodos:         ctrlTodos(snap.Ctrl),
 		DismissedTodoBatches:   a.dismissedTodoBatchesForSession(sessionPath),
-		PinnedFiles:            buildPinnedContext(snap.workspaceRoot, tab.GetPinnedFiles()).Infos,
+		PinnedFiles:            buildPinnedContext(snap.WorkspaceRoot, tab.GetPinnedFiles()).Infos,
 	}
 }
 
@@ -474,8 +474,8 @@ func (a *App) SetGoalTokenBudgetForTab(tabID string, tokens int) error {
 	if err := a.SetGoalTokenBudget(tokens); err != nil {
 		return err
 	}
-	tab.turnStartMu.Lock()
-	defer tab.turnStartMu.Unlock()
+	tab.TurnStartMu.Lock()
+	defer tab.TurnStartMu.Unlock()
 	a.mu.Lock()
 	if a.tabs[tab.ID] != tab {
 		a.mu.Unlock()
@@ -497,21 +497,21 @@ func (a *App) SetGoalForTab(tabID, goal string) error {
 	if tab == nil {
 		return a.workspaceNotReadyErr(nil)
 	}
-	tab.turnStartMu.Lock()
-	defer tab.turnStartMu.Unlock()
+	tab.TurnStartMu.Lock()
+	defer tab.TurnStartMu.Unlock()
 	goal = strings.TrimSpace(goal)
-	approvalMode := a.tabRuntimeSnapshot(tab).currentToolApprovalMode()
+	approvalMode := a.tabRuntimeSnapshot(tab).CurrentToolApprovalMode()
 	a.mu.Lock()
 	if a.tabs[tab.ID] != tab {
 		a.mu.Unlock()
 		return a.workspaceNotReadyErr(nil)
 	}
-	tab.goal = goal
+	tab.Goal = goal
 	if goal != "" {
-		tab.mode = tabModeFromAxes(false, approvalMode == control.ToolApprovalYolo)
+		tab.Mode = tabModeFromAxes(false, approvalMode == control.ToolApprovalYolo)
 	}
 	ctrl := tab.Ctrl
-	plan := tabModeHasPlan(tab.mode)
+	plan := tabModeHasPlan(tab.Mode)
 	tabIDForSave := tab.ID
 	a.mu.Unlock()
 	if ctrl != nil {
@@ -555,15 +555,15 @@ func (a *App) ResumeGoalForTab(tabID string) bool {
 	if tab == nil {
 		return false
 	}
-	tab.turnStartMu.Lock()
-	defer tab.turnStartMu.Unlock()
+	tab.TurnStartMu.Lock()
+	defer tab.TurnStartMu.Unlock()
 	ctrl := a.controllerForTab(tab)
 	if ctrl == nil || !ctrl.ResumeGoal() {
 		return false
 	}
 	a.mu.Lock()
 	if a.tabs[tab.ID] == tab {
-		tab.goal = strings.TrimSpace(ctrl.Goal())
+		tab.Goal = strings.TrimSpace(ctrl.Goal())
 		a.saveTabsLocked()
 	}
 	a.mu.Unlock()
@@ -577,8 +577,8 @@ func (a *App) PauseGoalForTab(tabID string) bool {
 	if tab == nil {
 		return false
 	}
-	tab.turnStartMu.Lock()
-	defer tab.turnStartMu.Unlock()
+	tab.TurnStartMu.Lock()
+	defer tab.TurnStartMu.Unlock()
 	ctrl := a.controllerForTab(tab)
 	return ctrl != nil && ctrl.PauseGoal()
 }

@@ -70,7 +70,7 @@ func seedPlanUsageTab(t *testing.T, app *App, modelRef string) string {
 	if app.tabs == nil {
 		app.tabs = map[string]*WorkspaceTab{}
 	}
-	app.tabs[id] = &WorkspaceTab{ID: id, model: modelRef}
+	app.tabs[id] = &WorkspaceTab{ID: id, Model: modelRef}
 	app.mu.Unlock()
 	t.Cleanup(func() {
 		app.mu.Lock()

@@ -139,14 +139,14 @@ func tl1281EvictableTab(t *testing.T, path string) (*App, *WorkspaceTab) {
 		SessionPath: path,
 		Scope:       "global",
 		Ready:       true,
-		disabledMCP: map[string]ServerView{},
+		DisabledMCP: map[string]ServerView{},
 	}
-	tab.sink = &tabEventSink{tabID: tab.ID, app: nil}
+	tab.Sink = newTabSink(tab.ID, nil, nil)
 	a := &App{
 		tabs:        map[string]*WorkspaceTab{tab.ID: tab},
 		activeTabID: tab.ID,
 	}
-	tab.sink.app = a
+	setSinkApp(tab.Sink, a)
 	return a, tab
 }
 

@@ -59,9 +59,9 @@ func waitForAutosaveIdleWithin(t *testing.T, tab *WorkspaceTab, timeout time.Dur
 	t.Helper()
 	deadline := time.Now().Add(timeout)
 	for time.Now().Before(deadline) {
-		tab.saveMu.Lock()
-		idle := !tab.saving && !tab.saveAgain
-		tab.saveMu.Unlock()
+		tab.SaveMu.Lock()
+		idle := !tab.Saving && !tab.SaveAgain
+		tab.SaveMu.Unlock()
 		if idle {
 			return
 		}
@@ -79,14 +79,14 @@ func appWithTab(t *testing.T, path string) (*App, *WorkspaceTab) {
 		Scope:         "global",
 		WorkspaceRoot: "",
 		Ready:         true,
-		disabledMCP:   map[string]ServerView{},
+		DisabledMCP:   map[string]ServerView{},
 	}
-	tab.sink = &tabEventSink{tabID: tab.ID, app: nil}
+	tab.Sink = newTabSink(tab.ID, nil, nil)
 	a := &App{
 		tabs:        map[string]*WorkspaceTab{"test_tab": tab},
 		activeTabID: "test_tab",
 	}
-	tab.sink.app = a
+	setSinkApp(tab.Sink, a)
 	return a, tab
 }
 
@@ -97,7 +97,7 @@ func TestTurnDonePersistsSession(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "session.jsonl")
 	_, tab := appWithTab(t, path)
 
-	tab.sink.Emit(event.Event{Kind: event.TurnDone})
+	tab.Sink.Emit(event.Event{Kind: event.TurnDone})
 
 	waitForFile(t, path, "remember this turn")
 	waitForAutosaveIdle(t, tab)
@@ -110,7 +110,7 @@ func TestNonTurnDoneDoesNotPersist(t *testing.T) {
 	a, tab := appWithTab(t, path)
 	_ = a
 
-	tab.sink.Emit(event.Event{Kind: event.Text, Text: "tok"})
+	tab.Sink.Emit(event.Event{Kind: event.Text, Text: "tok"})
 
 	time.Sleep(50 * time.Millisecond)
 	if _, err := os.Stat(path); !os.IsNotExist(err) {
@@ -128,7 +128,7 @@ func TestScheduleSnapshotCoalesces(t *testing.T) {
 	var wg sync.WaitGroup
 	for range 64 {
 		wg.Go(func() {
-			tab.sink.Emit(event.Event{Kind: event.TurnDone})
+			tab.Sink.Emit(event.Event{Kind: event.TurnDone})
 		})
 	}
 	wg.Wait()
@@ -145,12 +145,12 @@ func TestAutosaveFailureRetriesAndRecoversOnNextTurnDone(t *testing.T) {
 	a, tab := appWithTab(t, path)
 	_ = a
 
-	tab.sink.Emit(event.Event{Kind: event.TurnDone})
+	tab.Sink.Emit(event.Event{Kind: event.TurnDone})
 	waitForAutosaveIdleWithin(t, tab, 5*time.Second)
 
-	tab.saveMu.Lock()
-	failures := tab.saveFailures
-	tab.saveMu.Unlock()
+	tab.SaveMu.Lock()
+	failures := tab.SaveFailures
+	tab.SaveMu.Unlock()
 	if failures == 0 {
 		t.Fatal("autosave failure should be recorded and retried")
 	}
@@ -161,13 +161,13 @@ func TestAutosaveFailureRetriesAndRecoversOnNextTurnDone(t *testing.T) {
 	if err := os.Remove(path); err != nil {
 		t.Fatalf("remove blocked dir: %v", err)
 	}
-	tab.sink.Emit(event.Event{Kind: event.TurnDone})
+	tab.Sink.Emit(event.Event{Kind: event.TurnDone})
 	waitForFile(t, path, "remember this turn")
 	waitForAutosaveIdle(t, tab)
 
-	tab.saveMu.Lock()
-	failures = tab.saveFailures
-	tab.saveMu.Unlock()
+	tab.SaveMu.Lock()
+	failures = tab.SaveFailures
+	tab.SaveMu.Unlock()
 	if failures != 0 {
 		t.Fatalf("autosave failures after recovery = %d, want 0", failures)
 	}
@@ -223,16 +223,16 @@ func TestDesktopSnapshotConflictRecoveryUpdatesTabAndProjectTree(t *testing.T) {
 		TopicTitle:    "Original",
 		SessionPath:   originalPath,
 		Ready:         true,
-		model:         "test-model",
-		disabledMCP:   map[string]ServerView{},
+		Model:         "test-model",
+		DisabledMCP:   map[string]ServerView{},
 	}
-	tab.sink = &tabEventSink{tabID: tab.ID, app: app}
+	tab.Sink = newTabSink(tab.ID, app, nil)
 	tab.Ctrl = control.New(control.Options{
 		Executor:            staleExec,
 		SessionDir:          dir,
 		SessionPath:         originalPath,
 		Label:               "test",
-		Sink:                tab.sink,
+		Sink:                tab.Sink,
 		SessionRecoveryMeta: app.tabSessionRecoveryMeta(tab),
 		OnSessionRecovered:  app.handleTabSessionRecovered(tab),
 	})
@@ -337,11 +337,11 @@ func TestDesktopSnapshotConflictRecoveryRequiresRecoveryLease(t *testing.T) {
 		detachedSessions: map[string]*WorkspaceTab{},
 		activeTabID:      "recovery_tab",
 	}
-	app.runtimeEvents.emit = func(ctx context.Context, name string, payload ...any) {
+	app.runtimeEvents.EmitFn = func(ctx context.Context, name string, payload ...any) {
 		runtimeEvents <- runtimeEventEnvelope{
-			ctx:     ctx,
-			name:    name,
-			payload: append([]any(nil), payload...),
+			Ctx:     ctx,
+			Name:    name,
+			Payload: append([]any(nil), payload...),
 		}
 	}
 	tab := &WorkspaceTab{
@@ -352,16 +352,16 @@ func TestDesktopSnapshotConflictRecoveryRequiresRecoveryLease(t *testing.T) {
 		TopicTitle:    "Original",
 		SessionPath:   originalPath,
 		Ready:         true,
-		model:         "test-model",
-		disabledMCP:   map[string]ServerView{},
+		Model:         "test-model",
+		DisabledMCP:   map[string]ServerView{},
 	}
-	tab.sink = &tabEventSink{tabID: tab.ID, app: app}
+	tab.Sink = newTabSink(tab.ID, app, nil)
 	tab.Ctrl = control.New(control.Options{
 		Executor:            staleExec,
 		SessionDir:          dir,
 		SessionPath:         originalPath,
 		Label:               "test",
-		Sink:                tab.sink,
+		Sink:                tab.Sink,
 		SessionRecoveryMeta: app.tabSessionRecoveryMeta(tab),
 		OnSessionRecovered:  app.handleTabSessionRecovered(tab),
 	})
@@ -392,15 +392,15 @@ func TestDesktopSnapshotConflictRecoveryRequiresRecoveryLease(t *testing.T) {
 	for {
 		select {
 		case emitted := <-runtimeEvents:
-			if emitted.name != "session:recovery-failed" {
+			if emitted.Name != "session:recovery-failed" {
 				continue
 			}
-			if len(emitted.payload) != 1 {
-				t.Fatalf("session:recovery-failed payload count = %d, want 1", len(emitted.payload))
+			if len(emitted.Payload) != 1 {
+				t.Fatalf("session:recovery-failed payload count = %d, want 1", len(emitted.Payload))
 			}
-			failed, ok := emitted.payload[0].(sessionRecoveryFailedEvent)
+			failed, ok := emitted.Payload[0].(sessionRecoveryFailedEvent)
 			if !ok {
-				t.Fatalf("session:recovery-failed payload type = %T, want sessionRecoveryFailedEvent", emitted.payload[0])
+				t.Fatalf("session:recovery-failed payload type = %T, want sessionRecoveryFailedEvent", emitted.Payload[0])
 			}
 			if failed.Reason != "lease_held" {
 				t.Fatalf("session:recovery-failed reason = %q, want lease_held", failed.Reason)
@@ -426,7 +426,7 @@ func TestSetActiveTabProceedsWhenCurrentSessionCannotPersist(t *testing.T) {
 		ID:          "target_tab",
 		Scope:       "global",
 		Ready:       true,
-		disabledMCP: map[string]ServerView{},
+		DisabledMCP: map[string]ServerView{},
 	}
 	a.tabOrder = []string{"test_tab", "target_tab"}
 
@@ -460,7 +460,7 @@ func TestRebindSessionBlocksWhenCurrentSessionCannotPersist(t *testing.T) {
 		t.Fatalf("rebind error = %v, want persistence failure", err)
 	}
 	if tab.Ctrl == nil || tab.Ctrl.SessionPath() != path {
-		t.Fatalf("tab controller/path changed after failed save: ctrl=%v path=%q", tab.Ctrl, tab.currentSessionPath())
+		t.Fatalf("tab controller/path changed after failed save: ctrl=%v path=%q", tab.Ctrl, tabCurrentSessionPath(tab))
 	}
 }
 
@@ -479,21 +479,21 @@ func TestCloseTabNoResurrectionFromAutosave(t *testing.T) {
 		ID:          "survivor_tab",
 		Scope:       "global",
 		Ready:       true,
-		disabledMCP: map[string]ServerView{},
+		DisabledMCP: map[string]ServerView{},
 	}
-	survivor.sink = &tabEventSink{tabID: survivor.ID, app: doomed}
+	survivor.Sink = newTabSink(survivor.ID, doomed, nil)
 	doomed.tabs["survivor_tab"] = survivor
 	doomed.activeTabID = "test_tab"
 
 	// Write the session file once via the autosave loop, then wait for idle so
 	// the next TurnDone reliably kicks off a fresh loop.
-	doomedTab.sink.Emit(event.Event{Kind: event.TurnDone})
+	doomedTab.Sink.Emit(event.Event{Kind: event.TurnDone})
 	waitForFile(t, path, "acknowledged")
 	waitForAutosaveIdle(t, doomedTab)
 
 	// Kick the autosave loop and close the tab in close succession. The loop
 	// will be in flight when CloseTab runs — exactly the #4384 window.
-	doomedTab.sink.Emit(event.Event{Kind: event.TurnDone})
+	doomedTab.Sink.Emit(event.Event{Kind: event.TurnDone})
 	if err := doomed.CloseTab("test_tab"); err != nil {
 		t.Fatalf("CloseTab: %v", err)
 	}
@@ -529,9 +529,9 @@ func TestCloseTabBlocksWhenSessionCannotPersist(t *testing.T) {
 		ID:          "survivor_tab",
 		Scope:       "global",
 		Ready:       true,
-		disabledMCP: map[string]ServerView{},
+		DisabledMCP: map[string]ServerView{},
 	}
-	survivor.sink = &tabEventSink{tabID: survivor.ID, app: a}
+	survivor.Sink = newTabSink(survivor.ID, a, nil)
 	a.tabs[survivor.ID] = survivor
 	a.tabOrder = []string{tab.ID, survivor.ID}
 
@@ -543,7 +543,7 @@ func TestCloseTabBlocksWhenSessionCannotPersist(t *testing.T) {
 		t.Fatal("tab was removed even though its session could not be saved")
 	}
 	if tab.Ctrl == nil || tab.Ctrl.SessionPath() != path {
-		t.Fatalf("tab controller/path changed after failed close: ctrl=%v path=%q", tab.Ctrl, tab.currentSessionPath())
+		t.Fatalf("tab controller/path changed after failed close: ctrl=%v path=%q", tab.Ctrl, tabCurrentSessionPath(tab))
 	}
 }
 
@@ -560,13 +560,13 @@ func TestCloseTabSurvivorKeepsAutosave(t *testing.T) {
 		Ctrl:        survivorCtrl,
 		Scope:       "global",
 		Ready:       true,
-		disabledMCP: map[string]ServerView{},
+		DisabledMCP: map[string]ServerView{},
 	}
-	survivor.sink = &tabEventSink{tabID: survivor.ID, app: a}
+	survivor.Sink = newTabSink(survivor.ID, a, nil)
 	a.tabs["survivor_tab"] = survivor
 	a.activeTabID = "test_tab"
 
-	survivor.sink.Emit(event.Event{Kind: event.TurnDone})
+	survivor.Sink.Emit(event.Event{Kind: event.TurnDone})
 	waitForFile(t, survivorPath, "acknowledged")
 	waitForAutosaveIdle(t, survivor)
 
@@ -577,7 +577,7 @@ func TestCloseTabSurvivorKeepsAutosave(t *testing.T) {
 	if got := survivor.Ctrl.SessionPath(); got != survivorPath {
 		t.Fatalf("survivor session path = %q, want %q", got, survivorPath)
 	}
-	if survivor.closing {
+	if survivor.Closing {
 		t.Fatal("survivor tab was marked closing — closing flag leaked across tabs")
 	}
 }
@@ -593,7 +593,7 @@ func TestDeleteSessionClearsRemovedRuntimeSessionPath(t *testing.T) {
 		Scope:       "global",
 		Ready:       true,
 		Ctrl:        ctrl,
-		disabledMCP: map[string]ServerView{},
+		DisabledMCP: map[string]ServerView{},
 	}
 	app := &App{
 		tabs:        map[string]*WorkspaceTab{"delete_open": tab},
@@ -651,13 +651,13 @@ func TestTrashTopicClearsRemovedRuntimeSessionPath(t *testing.T) {
 		TopicTitle:    "Clear removed runtime",
 		Ready:         true,
 		Ctrl:          ctrl,
-		disabledMCP:   map[string]ServerView{},
+		DisabledMCP:   map[string]ServerView{},
 	}
 	survivor := &WorkspaceTab{
 		ID:          "survivor",
 		Scope:       "global",
 		Ready:       true,
-		disabledMCP: map[string]ServerView{},
+		DisabledMCP: map[string]ServerView{},
 	}
 	app := &App{
 		tabs:        map[string]*WorkspaceTab{"trash_open": tab, "survivor": survivor},

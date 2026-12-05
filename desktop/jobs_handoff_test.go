@@ -102,7 +102,7 @@ func TestSetModelForTabBackgroundJobsSurviveRebuild(t *testing.T) {
 	// The harness executor wires no model resolver, so the per-request fast
 	// path declines (resolver-not-wired) and the guarded build+swap path under
 	// test runs. tl1963: the old persona-boundary trigger is gone.
-	tab.model = "official-ds/deepseek-v4-pro"
+	tab.Model = "official-ds/deepseek-v4-pro"
 
 	if err := app.SetModelForTab(tab.ID, "prov-b/model-b1"); err != nil {
 		t.Fatalf("model switch with a background job (running=false) refused: %v", err)
@@ -190,7 +190,7 @@ func TestRefreshTabModelSettingsAppliesDespiteBackgroundJobs(t *testing.T) {
 		t.Fatal("settings rebuild did not hand the job manager to the replacement")
 	}
 	app.mu.RLock()
-	failure := tab.modelApplication.failure
+	failure := tab.ModelApplication.Failure
 	app.mu.RUnlock()
 	if failure != nil {
 		t.Fatalf("half-commit residue: modelApplication.failure = %+v", failure)

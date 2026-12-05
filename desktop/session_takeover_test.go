@@ -83,7 +83,7 @@ func TestTakeoverGrantCannotCommitAfterTabRuntimeChanges(t *testing.T) {
 	tab.SessionPath = path
 	tab.StartupErrLeaseHeld = true
 	tab.StartupErr = (&sessionLeaseBusyError{}).Error()
-	tab.sink = &tabEventSink{tabID: tab.ID, app: app}
+	tab.Sink = newTabSink(tab.ID, app, nil)
 	app.mu.Lock()
 	app.tabs[tab.ID] = tab
 	app.tabOrder = []string{tab.ID}
@@ -127,10 +127,10 @@ func TestTakeoverGrantCannotCommitAfterTabRuntimeChanges(t *testing.T) {
 	if err := <-done; err == nil {
 		t.Fatal("stale takeover unexpectedly committed")
 	}
-	if tab.Ctrl != replacement || tab.currentSessionPath() != newPath {
-		t.Fatalf("replacement runtime was overwritten: ctrl=%p path=%q", tab.Ctrl, tab.currentSessionPath())
+	if tab.Ctrl != replacement || tabCurrentSessionPath(tab) != newPath {
+		t.Fatalf("replacement runtime was overwritten: ctrl=%p path=%q", tab.Ctrl, tabCurrentSessionPath(tab))
 	}
-	if got := tab.sessionLeaseRuntimeKey(); got != "" {
+	if got := tab.SessionLeaseRuntimeKey(); got != "" {
 		t.Fatalf("stale takeover installed lease %q", got)
 	}
 	if mirror := app.takeoverMirrorForKey(sessionRuntimeKey(path)); mirror != nil {
@@ -171,8 +171,8 @@ func TestDirectAdoptGrantCannotAttachAfterTabRuntimeChanges(t *testing.T) {
 	app.ctx = context.Background()
 	tab := app.createTabEntryWithID("global", globalTabWorkspaceRoot(), "", "adopt-tab")
 	tab.SessionPath = path
-	oldSink := &tabEventSink{tabID: tab.ID, app: app}
-	tab.sink = oldSink
+	oldSink := newTabSink(tab.ID, app, nil)
+	tab.Sink = oldSink
 	app.mu.Lock()
 	app.tabs[tab.ID] = tab
 	app.tabOrder = []string{tab.ID}
@@ -201,11 +201,11 @@ func TestDirectAdoptGrantCannotAttachAfterTabRuntimeChanges(t *testing.T) {
 	go func() { done <- app.adoptSessionFromLocalServeOnce(tab.ID, path) }()
 	<-grantSeen
 	newPath := filepath.Join(sessionDir, "replacement.jsonl")
-	newSink := &tabEventSink{tabID: tab.ID, app: app}
+	newSink := newTabSink(tab.ID, app, nil)
 	app.runtimeRebuildMu.Lock()
 	app.mu.Lock()
 	tab.SessionPath = newPath
-	tab.sink = newSink
+	tab.Sink = newSink
 	app.advanceSessionRuntimeEpochLocked(tab)
 	app.mu.Unlock()
 	app.runtimeRebuildMu.Unlock()
@@ -216,7 +216,7 @@ func TestDirectAdoptGrantCannotAttachAfterTabRuntimeChanges(t *testing.T) {
 	if mirror := app.takeoverMirrorForKey(sessionRuntimeKey(path)); mirror != nil {
 		t.Fatal("stale adoption installed a mirror")
 	}
-	if oldSink.takeoverMirror.Load() != nil || newSink.takeoverMirror.Load() != nil {
+	if oldSink.TakeoverMirror.Load() != nil || newSink.TakeoverMirror.Load() != nil {
 		t.Fatal("stale adoption attached to an old or replacement event sink")
 	}
 	select {
@@ -315,8 +315,8 @@ func TestTakeoverMirrorRetriesSameDrainedFramesInOrder(t *testing.T) {
 		record: takeoverServeRecord{base: srv.URL}, grant: takeoverGrant{MirrorID: "mirror-1"},
 		wake: make(chan struct{}, 1),
 	}
-	m.forwardEvent(event.Event{Kind: event.Text, Text: "first"})
-	m.forwardEvent(event.Event{Kind: event.Text, Text: "second"})
+	m.ForwardEvent(event.Event{Kind: event.Text, Text: "first"})
+	m.ForwardEvent(event.Event{Kind: event.Text, Text: "second"})
 	if !m.pushOnce(false) {
 		t.Fatal("forwarder stopped unexpectedly")
 	}
@@ -378,7 +378,7 @@ func TestTakeoverMirrorReadoptsAfterServeMoves(t *testing.T) {
 		wake:        make(chan struct{}, 1),
 	}
 	m.bindingRevision = 1
-	m.forwardEvent(event.Event{Kind: event.Text, Text: "recover"})
+	m.ForwardEvent(event.Event{Kind: event.Text, Text: "recover"})
 	if !m.pushOnce(false) {
 		t.Fatal("desktop mirror stopped during re-adoption")
 	}
@@ -452,13 +452,13 @@ func TestTakeoverMirrorDemotionReturnsRefreshedGeneration(t *testing.T) {
 		t.Fatal(err)
 	}
 	tab := &WorkspaceTab{ID: "demote-tab"}
-	tab.adoptSessionLease(lease)
+	tabAdoptSessionLease(tab, lease)
 	app := NewApp()
 	m := newTakeoverMirror(app, sessionRuntimeKey(path), tab.ID, path, nil,
 		takeoverServeRecord{base: oldServe.URL}, oldServe.Client(),
 		takeoverGrant{SessionPath: path, MirrorID: "mirror-old", ReturnHandoffID: "return-old", SourceWriterID: "serve-old", TargetWriterID: agent.SessionWriterID()},
 	)
-	m.forwardEvent(event.Event{Kind: event.Text, Text: "generation fence"})
+	m.ForwardEvent(event.Event{Kind: event.Text, Text: "generation fence"})
 	pushDone := make(chan bool, 1)
 	go func() { pushDone <- m.pushOnce(false) }()
 	<-oldStarted
@@ -486,8 +486,8 @@ func TestTakeoverMirrorDemotionReturnsRefreshedGeneration(t *testing.T) {
 	case <-time.After(3 * time.Second):
 		t.Fatal("refreshed mirror generation was not ended")
 	}
-	if oldEnds.Load() != 0 || tab.sessionLeaseRuntimeKey() != "" || !m.returned.Load() {
-		t.Fatalf("old ends=%d tab lease=%q returned=%v", oldEnds.Load(), tab.sessionLeaseRuntimeKey(), m.returned.Load())
+	if oldEnds.Load() != 0 || tab.SessionLeaseRuntimeKey() != "" || !m.returned.Load() {
+		t.Fatalf("old ends=%d tab lease=%q returned=%v", oldEnds.Load(), tab.SessionLeaseRuntimeKey(), m.returned.Load())
 	}
 }
 
@@ -514,7 +514,7 @@ func TestTakeoverMirrorChunksWithoutDroppingFrames(t *testing.T) {
 		grant: takeoverGrant{MirrorID: "mirror-1"}, wake: make(chan struct{}, 1),
 	}
 	for i := range takeoverMirrorMaxQueue + 37 {
-		m.forwardEvent(event.Event{Kind: event.Text, Text: strconv.Itoa(i)})
+		m.ForwardEvent(event.Event{Kind: event.Text, Text: strconv.Itoa(i)})
 	}
 	if !m.pushOnce(false) {
 		t.Fatal("chunked frame push stopped unexpectedly")

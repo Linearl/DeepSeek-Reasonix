@@ -59,9 +59,9 @@ func newResumeHarness(t *testing.T, autopilot bool) *resumeHarness {
 	tab := &WorkspaceTab{
 		ID:          "resume_tab",
 		Ready:       true,
-		disabledMCP: map[string]ServerView{},
+		DisabledMCP: map[string]ServerView{},
 	}
-	tab.autopilot = autopilot
+	tab.Autopilot = autopilot
 	a := &App{
 		tabs:        map[string]*WorkspaceTab{tab.ID: tab},
 		activeTabID: tab.ID,
@@ -369,9 +369,9 @@ func TestAutopilotAbnormalStopClassification(t *testing.T) {
 // S1 tap 接线：tabEventSink.Emit 上的 TurnDone 进得来看门狗（轻集成）。
 func TestSinkEmitFeedsAutopilotResumeWatchdog(t *testing.T) {
 	h := newResumeHarness(t, true)
-	h.tab.sink = &tabEventSink{tabID: h.tab.ID, app: h.a}
+	h.tab.Sink = newTabSink(h.tab.ID, h.a, nil)
 
-	h.tab.sink.Emit(abnormalStopEvent())
+	h.tab.Sink.Emit(abnormalStopEvent())
 	got := waitResumeSubmits(t, h, 1)
 	if len(got) != 1 || !strings.Contains(autopilotAbnormalResumePrompt, "Continue the interrupted work") {
 		t.Fatalf("sink tap failed to feed the watchdog: %v", got)

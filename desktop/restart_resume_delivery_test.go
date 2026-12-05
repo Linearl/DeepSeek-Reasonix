@@ -238,7 +238,7 @@ func TestGoalResumeDeliveryWiringThroughRestorePoint(t *testing.T) {
 	ctrl := &resumeProbeController{path: "goal-wired.session.jsonl"}
 	ctrl.maintain.Store(true) // boot compaction running
 	submits := submitRecorder(t, ctrl, 2)
-	tab := &WorkspaceTab{ID: "tg", SessionPath: "goal-wired.session.jsonl", Ready: true, Ctrl: ctrl, autopilot: true, goal: "tl2016 wiring goal"}
+	tab := &WorkspaceTab{ID: "tg", SessionPath: "goal-wired.session.jsonl", Ready: true, Ctrl: ctrl, Autopilot: true, Goal: "tl2016 wiring goal"}
 	app := &App{}
 
 	app.maybeResumeAutopilotTab(tab)

@@ -36,7 +36,7 @@ func (a *App) handleTabSessionRecovered(tab *WorkspaceTab) func(control.SessionR
 		a.mu.Lock()
 		sinkGeneration := uint64(0)
 		sink := (*tabEventSink)(nil)
-		if tab != nil && !tab.removed {
+		if tab != nil && !tab.Removed {
 			oldKey := sessionRuntimeKey(info.OriginalPath)
 			newKey := sessionRuntimeKey(info.RecoveryPath)
 			if oldKey != "" && newKey != "" && a.detachedSessions[oldKey] == tab {
@@ -56,18 +56,18 @@ func (a *App) handleTabSessionRecovered(tab *WorkspaceTab) func(control.SessionR
 			// fence and the moved-to surface would go permanently quiet.
 			tab.SessionGeneration++
 			sinkGeneration = tab.SessionGeneration
-			sink = tab.sink
+			sink = tab.Sink
 			if a.tabs[tab.ID] == tab {
 				a.saveTabsLocked()
 			}
 		}
 		a.mu.Unlock()
 		if sink != nil {
-			sink.setSessionGeneration(sinkGeneration)
+			sink.SetSessionGeneration(sinkGeneration)
 		}
 		info.OnCommit(func() {
 			if tab != nil {
-				tab.setPinnedFiles(pinnedState.Files)
+				tab.SetPinnedFiles(pinnedState.Files)
 				// tl1403: the open tab's surface follows the fork. The frontend
 				// only re-hydrates onto the recovery path when the authoritative
 				// meta reaches it — the "tab:meta" push is that channel (the
@@ -81,20 +81,20 @@ func (a *App) handleTabSessionRecovered(tab *WorkspaceTab) func(control.SessionR
 		// The fork continues the same conversation, so its cost history moves
 		// with it: re-key the in-memory telemetry from the original session to
 		// the recovery path and persist the sidecar right away.
-		if tab != nil && !tab.removed {
+		if tab != nil && !tab.Removed {
 			origKey := sessionRuntimeKey(info.OriginalPath)
 			newKey := sessionRuntimeKey(info.RecoveryPath)
 			carried := false
 			if newKey != "" {
-				tab.telemMu.Lock()
-				if tab.telemetrySessionKey == origKey || tab.telemetrySessionKey == "" {
-					tab.telemetrySessionKey = newKey
+				tab.TelemMu.Lock()
+				if tab.TelemetrySessionKey == origKey || tab.TelemetrySessionKey == "" {
+					tab.TelemetrySessionKey = newKey
 					carried = true
 				}
-				tab.telemMu.Unlock()
+				tab.TelemMu.Unlock()
 			}
 			if carried {
-				_ = saveTelemetry(info.RecoveryPath+".telemetry.json", tab.telemetrySnapshot())
+				_ = saveTelemetry(info.RecoveryPath+".telemetry.json", tabTelemetrySnapshotFor(tab))
 			}
 		}
 		a.emitSessionRecoveredAndRefresh(sessionDirectoryForPath(info.RecoveryPath), sessionRecoveryEvent{

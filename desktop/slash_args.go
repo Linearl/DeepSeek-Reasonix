@@ -35,7 +35,7 @@ func (a *App) SlashArgs(input string) SlashArgsResult {
 	model := ""
 	tabID := ""
 	if tab := a.activeTabLocked(); tab != nil {
-		model = tab.model
+		model = tab.Model
 		tabID = tab.ID
 	}
 	a.mu.RUnlock()

@@ -19,7 +19,7 @@ import (
 
 func TestStartupBuildSetForegroundFirstAndAutopilot(t *testing.T) {
 	mk := func(id string, autopilot bool) *WorkspaceTab {
-		return &WorkspaceTab{ID: id, autopilot: autopilot, disabledMCP: map[string]ServerView{}}
+		return &WorkspaceTab{ID: id, Autopilot: autopilot, DisabledMCP: map[string]ServerView{}}
 	}
 	// Active-first 已排序：active 在首位；bg-autopilot 是必须恢复无人值守的
 	// 后台 tab；其余是纯骨架。
@@ -59,7 +59,7 @@ func six19TabIDs(tabs []*WorkspaceTab) []string {
 }
 
 // TestSetActiveTabKicksLazyTabBuild：点击无 controller 的骨架 tab 必须触发其
-// 构建（a.ctx == nil 时走同步构建路径，与 task-405 节流测试同一钩子观测点）。
+// 构建（a.Ctx == nil 时走同步构建路径，与 task-405 节流测试同一钩子观测点）。
 func TestSetActiveTabKicksLazyTabBuild(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "p619-lazy.jsonl")
 	a, _ := appWithTab(t, path)
@@ -67,8 +67,8 @@ func TestSetActiveTabKicksLazyTabBuild(t *testing.T) {
 	a.tabs["lazy_tab"] = &WorkspaceTab{
 		ID:          "lazy_tab",
 		Scope:       "global",
-		disabledMCP: map[string]ServerView{},
-		sink:        &tabEventSink{tabID: "lazy_tab", app: a},
+		DisabledMCP: map[string]ServerView{},
+		Sink:        newTabSink("lazy_tab", a, nil),
 	}
 	a.tabOrder = []string{"test_tab", "lazy_tab"}
 	a.mu.Unlock()
@@ -84,7 +84,7 @@ func TestSetActiveTabKicksLazyTabBuild(t *testing.T) {
 	if err := a.SetActiveTab("lazy_tab"); err != nil {
 		t.Fatalf("SetActiveTab on lazy tab: %v", err)
 	}
-	// a.ctx == nil：构建在 SetActiveTab 内同步启动，返回即已过钩子。
+	// a.Ctx == nil：构建在 SetActiveTab 内同步启动，返回即已过钩子。
 	mu.Lock()
 	defer mu.Unlock()
 	if len(kicks) != 1 || kicks[0] != "lazy_tab" {
@@ -124,8 +124,8 @@ func TestSetActiveTabDoesNotRekickFailedLazyTab(t *testing.T) {
 		ID:          "failed_tab",
 		Scope:       "global",
 		StartupErr:  "boom",
-		disabledMCP: map[string]ServerView{},
-		sink:        &tabEventSink{tabID: "failed_tab", app: a},
+		DisabledMCP: map[string]ServerView{},
+		Sink:        newTabSink("failed_tab", a, nil),
 	}
 	a.tabOrder = []string{"test_tab", "failed_tab"}
 	a.mu.Unlock()
@@ -183,7 +183,7 @@ func TestLazyTabSkeletonPersistsThreeCycles(t *testing.T) {
 				TopicID:     entry.TopicID,
 				SessionPath: entry.SessionPath,
 				TopicTitle:  "topic-" + entry.TopicID,
-				disabledMCP: map[string]ServerView{},
+				DisabledMCP: map[string]ServerView{},
 			}
 			a.tabs[tab.ID] = tab
 			a.tabOrder = append(a.tabOrder, tab.ID)

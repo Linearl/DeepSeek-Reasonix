@@ -91,7 +91,7 @@ func gateRestoredAutopilotDefaults(on bool, maxRuntime, approvalGrace time.Durat
 // true when the combination was present and got cleared — the reverse linkage
 // fired. Caller holds the App lock and decides on notice emission.
 func closeAutopilotForOffYolo(tab *WorkspaceTab, approvalMode string) bool {
-	if tab == nil || !tab.autopilot || autopilotGateAllowed(approvalMode) {
+	if tab == nil || !tab.Autopilot || autopilotGateAllowed(approvalMode) {
 		return false
 	}
 	return closeAutopilotForTier(tab)
@@ -106,15 +106,15 @@ func closeAutopilotForOffYolo(tab *WorkspaceTab, approvalMode string) bool {
 // closeAutopilotForOffYolo, which leaves (autopilot, yolo) untouched. Caller
 // holds the App lock; returns true when the flag was cleared.
 func closeAutopilotForTier(tab *WorkspaceTab) bool {
-	if tab == nil || !tab.autopilot {
+	if tab == nil || !tab.Autopilot {
 		return false
 	}
-	tab.autopilot = false
-	tab.autopilotMaxRuntime = 0
-	tab.autopilotApprovalGrace = 0
-	tab.autopilotAskTimeoutEnabled = false
-	tab.autopilotAskWait = 0
-	tab.autopilotAskAutoContinue = false
+	tab.Autopilot = false
+	tab.AutopilotMaxRuntime = 0
+	tab.AutopilotApprovalGrace = 0
+	tab.AutopilotAskTimeoutEnabled = false
+	tab.AutopilotAskWait = 0
+	tab.AutopilotAskAutoContinue = false
 	return true
 }
 
@@ -124,8 +124,8 @@ func closeAutopilotForTier(tab *WorkspaceTab) bool {
 // 从 locale 词典取，Go 侧不再回填）。
 func (a *App) noticeCodeForTab(tabID string, level event.Level, code, text string) {
 	tab := a.tabByID(tabID)
-	if tab != nil && tab.sink != nil {
-		event.EmitEvent(tab.sink, event.Event{Kind: event.Notice, Level: level, Code: code, Text: text})
+	if tab != nil && tab.Sink != nil {
+		event.EmitEvent(tab.Sink, event.Event{Kind: event.Notice, Level: level, Code: code, Text: text})
 	}
 }
 
@@ -139,10 +139,10 @@ type autopilotPostureDropper interface {
 
 // dropAutopilotLivePosture drops the unattended posture from a live
 // controller (tl1795). The task-595 tier leave and the task-325 reverse
-// linkage clear tab.autopilot on the desktop side, but the controller's
+// linkage clear tab.Autopilot on the desktop side, but the controller's
 // construction-time copy fed the ask chain until the next rebuild — the
 // "switched to YOLO, ask still self-answers at 15s" defect. Call after
-// releasing a.mu, next to applyTabToolApprovalModeToController. Reports
+// releasing a.Mu, next to applyTabToolApprovalModeToController. Reports
 // whether a live posture was actually dropped.
 func dropAutopilotLivePosture(ctrl control.SessionAPI) bool {
 	if ctrl == nil {
@@ -166,7 +166,7 @@ type autopilotPostureArmer interface {
 
 // armAutopilotLivePosture raises the unattended posture on a live controller
 // (tl1804) — the mirror of dropAutopilotLivePosture. The composer tier switch
-// onto the autopilot tier writes tab.autopilot and the five runtime fields,
+// onto the autopilot tier writes tab.Autopilot and the five runtime fields,
 // but the live controller kept its construction-time attended posture until
 // the next rebuild — the ask chain waited attended waits in a session with
 // nobody watching (the join-direction half of the tl1795 three-layer desync).
@@ -175,13 +175,13 @@ type autopilotPostureArmer interface {
 // whether a live posture was actually armed (a refused unbounded arm reports
 // false and the controller stays attended).
 func armAutopilotLivePosture(ctrl control.SessionAPI, tab *WorkspaceTab) bool {
-	if ctrl == nil || tab == nil || tab.autopilotMaxRuntime <= 0 {
+	if ctrl == nil || tab == nil || tab.AutopilotMaxRuntime <= 0 {
 		return false
 	}
 	armer, ok := ctrl.(autopilotPostureArmer)
 	if !ok || armer == nil {
 		return false
 	}
-	return armer.ArmAutopilotPosture(tab.autopilotApprovalGrace, tab.autopilotAskWait,
-		tab.autopilotAskTimeoutEnabled, tab.autopilotAskAutoContinue, tab.autopilotMaxRuntime)
+	return armer.ArmAutopilotPosture(tab.AutopilotApprovalGrace, tab.AutopilotAskWait,
+		tab.AutopilotAskTimeoutEnabled, tab.AutopilotAskAutoContinue, tab.AutopilotMaxRuntime)
 }

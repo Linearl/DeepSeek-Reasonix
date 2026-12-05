@@ -49,16 +49,16 @@ func reloadRuntimeTab(t *testing.T, app *App, dir string, oldCtrl *control.Contr
 		ID:          "tab_a",
 		Scope:       "global",
 		Ready:       true,
-		model:       "old/old-model",
+		Model:       "old/old-model",
 		Ctrl:        oldCtrl,
-		sink:        &tabEventSink{tabID: "tab_a", app: app},
-		disabledMCP: map[string]ServerView{},
+		Sink:        newTabSink("tab_a", app, nil),
+		DisabledMCP: map[string]ServerView{},
 	}
 	app.tabs = map[string]*WorkspaceTab{tab.ID: tab}
 	app.tabOrder = []string{tab.ID}
 	app.activeTabID = tab.ID
 	t.Cleanup(func() {
-		tab.releaseSessionLease()
+		tab.ReleaseSessionLease()
 		if tab.Ctrl != nil {
 			tab.Ctrl.Close()
 		}
@@ -80,7 +80,7 @@ func TestReloadRuntimeSwapsAndClosesOldAfterSwap(t *testing.T) {
 	app.readyHook = func() {}
 	var fenceMu sync.Mutex
 	var fenceNames []string
-	app.runtimeEvents.emit = func(_ context.Context, name string, _ ...any) {
+	app.runtimeEvents.EmitFn = func(_ context.Context, name string, _ ...any) {
 		fenceMu.Lock()
 		fenceNames = append(fenceNames, name)
 		fenceMu.Unlock()

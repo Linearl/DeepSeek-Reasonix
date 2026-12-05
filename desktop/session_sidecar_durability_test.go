@@ -111,7 +111,7 @@ func TestRecordSessionDisplayExternalLockUsesShortBudget(t *testing.T) {
 			t.Fatalf("acquire external display lock: %v", err)
 		}
 		defer release()
-		if err := os.WriteFile(filepath.Join(dir, "display-lock.ready"), []byte("ready"), 0o600); err != nil {
+		if err := os.WriteFile(filepath.Join(dir, "display-lock.Ready"), []byte("ready"), 0o600); err != nil {
 			t.Fatal(err)
 		}
 		if !waitForPlannerDisplayTestFile(filepath.Join(dir, "display-lock.release"), 10*time.Second) {
@@ -136,7 +136,7 @@ func TestRecordSessionDisplayExternalLockUsesShortBudget(t *testing.T) {
 	releaseHelper := func() {
 		_ = os.WriteFile(releasePath, []byte("release"), 0o600)
 	}
-	if !waitForPlannerDisplayTestFile(filepath.Join(dir, "display-lock.ready"), 5*time.Second) {
+	if !waitForPlannerDisplayTestFile(filepath.Join(dir, "display-lock.Ready"), 5*time.Second) {
 		releaseHelper()
 		_ = cmd.Wait()
 		t.Fatalf("external display-lock helper did not start: %s", output.String())

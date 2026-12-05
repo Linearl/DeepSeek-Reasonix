@@ -34,7 +34,7 @@ func (a *App) markTabStartupFailureLocked(tab *WorkspaceTab, err error, policy s
 	rt := a.runtimeForTabLocked(tab)
 	suppress := !leaseHeld && policy == suppressStartupRestore
 	if rt != nil {
-		rt.suppressStartupRestore = suppress
+		rt.SuppressStartupRestore = suppress
 	}
 	if !suppress {
 		return leaseHeld, nil
@@ -51,7 +51,7 @@ func (a *App) writeTabsSaveRequest(req *tabsSaveRequest) {
 
 func (a *App) suppressTabStartupRestoreLocked(tab *WorkspaceTab) bool {
 	rt := a.runtimeForTabLocked(tab)
-	return rt != nil && rt.Phase == sessionRuntimeFailed && rt.suppressStartupRestore
+	return rt != nil && rt.Phase == sessionRuntimeFailed && rt.SuppressStartupRestore
 }
 
 func persistedActiveTabID(entries []desktopTabEntry, activeID string) string {

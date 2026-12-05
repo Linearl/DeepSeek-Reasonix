@@ -150,8 +150,8 @@ export const CHECKS = [
   { feature: "任务461-P16 P7×ask 交叉钉（终止打断 ask 等待+撤僵尸卡片）", file: "internal/control/stop_escalation_ask_test.go", patterns: ["TestCancelStopInterruptsAskWait", "TestCancelStopInterruptsQueuedAsk"] },
   // 任务461-P16 投递链打点：三症状（ask 弹窗延迟/不弹/用户消息不渲染）共用
   // 后端→webview 单通道；锚定 emittedAt 锚点、队列积压告警与前端收据/挂载行。
-  { feature: "任务461-P16 wire emittedAt 锚点（量化 emit→前端收到延迟）", file: "desktop/tabs.go", patterns: ["EmittedAt int64", "EmittedAt:         time.Now().UnixMilli()"] },
-  { feature: "任务461-P16 发射队列积压告警（一次拥塞一报）", file: "desktop/tabs.go", patterns: ["runtimeEventLagWarnThreshold", "runtime event lagged in the webview emit queue"] },
+  { feature: "任务461-P16 wire emittedAt 锚点（量化 emit→前端收到延迟；tl2010e 随类型面迁 tabcore 换代）", file: "desktop/internal/desktop/tabcore/types.go", patterns: ["EmittedAt int64 `json:\"emittedAt,omitempty\"`", "EmittedAt:         time.Now().UnixMilli()"] },
+  { feature: "任务461-P16 发射队列积压告警（一次拥塞一报；tl2010e 随类型面迁 tabcore 换代）", file: "desktop/internal/desktop/tabcore/types.go", patterns: ["RuntimeEventLagWarnThreshold", "runtime event lagged in the webview emit queue"] },
   { feature: "任务461-P16 前端收据+挂载打点（ask received / card mounted）", file: "desktop/frontend/src/lib/useController.ts", patterns: ["reportAskPanelReceipt", "describeAskReceipt", "ask received"] },
   { feature: "任务461-P16 AskCard 挂载打点", file: "desktop/frontend/src/components/AskCard.tsx", patterns: ["ask card mounted"] },
   // 任务439（zcode 任务总线内置化）门禁锚点已随 tl-1048 退役同批移除
@@ -514,7 +514,7 @@ export const CHECKS = [
   // desktop 提交受理链分段计时留痕（580 事发三无盲区的观测面）。少任何一个都会
   // 退回「拒收无痕 / 卡死无定位」。
   { feature: "任务581 用户手发提交 running/finishing 门 park 不丢（Submit 族直提路径）", file: "internal/control/controller.go", patterns: ["every function below admits user-authored text", "user-authored input parks behind a running turn"] },
-  { feature: "任务581 desktop 提交受理链分段留痕（四段计时，阈值 2s Warn）", file: "desktop/turn_submission_app.go", patterns: ["timedSubmitStage", "submitAdmissionSlowWarn", "submit admission stage slow"] },
+  { feature: "任务581 desktop 提交受理链分段留痕（四段计时，阈值 2s Warn；tl2010e 慢警迁 tabcore 换代）", file: "desktop/internal/desktop/tabcore/types.go", patterns: ["SubmitAdmissionSlowWarn", "submit admission stage slow"] },
   // 任务 580：消息边界渲染信号链。两个锚点按链路登记——inbox 项被消费为新轮输入时
   // 广播 UserInput（wire 协议唯一「用户消息进会话」通道；退回无事件会重现「消费后
   // 正文无用户行」）、切回 resident 快路径先对 meta fingerprint 核对新鲜度（退回无
@@ -948,7 +948,7 @@ export const CHECKS = [
   { feature: "任务442 浮层数据模型（分段归一+provider 门+更多事件）", file: "desktop/frontend/src/lib/contextGaugePopup.ts", patterns: ["compositionSegments", "normalizeShares", "isOpencodeGoProvider", "OPEN_CONTEXT_OVERVIEW_EVENT"] },
   { feature: "任务442 构成分段条+额度卡浮层（渲染）", file: "desktop/frontend/src/components/ContextWindowRing.tsx", patterns: ["context-composition__bar", "context-quota__card", "context-ring-popover__more", "GetOpenCodeGoUsage"] },
   { feature: "任务442 Go 构成访问器", file: "internal/agent/context_composition.go", patterns: ["func (a *Agent) ContextComposition", "computeContextComposition", "skillToolNames"] },
-  { feature: "任务442 ContextPanel 构成/ProviderName 接线", file: "desktop/tabs.go", patterns: ["Composition *ContextCompositionInfo", "ProviderName string", "ctrl.ContextComposition()"] },
+  { feature: "任务442 ContextPanel 构成/ProviderName 类型面（tl2010e 迁 tabcore 换代）", file: "desktop/internal/desktop/tabcore/types.go", patterns: ["Composition *ContextCompositionInfo", "ProviderName string"] },
   { feature: "任务442 浮层 CSS（分段条+额度卡+更多）", file: "desktop/frontend/src/styles.css", patterns: [".context-composition__bar", ".context-quota__card", ".context-ring-popover__more"] },
   // 任务443：用量分析「推理」计数口径（267 vs 700K 疑似漏统计）。根因=面板 Token 构成
   // 是最近一轮口径，会话累计推理从未暴露。锚点锁三层：
@@ -969,7 +969,7 @@ export const CHECKS = [
   { feature: "任务544 ask 答复后自动续跑（控制层触发+排除集+一次性标记）", file: "internal/control/ask_auto_continue.go", patterns: ["func (o *turnOrchestrator) maybeAskAutoContinueTurn", "askAutoContinueNoticeCode = \"ask_auto_continue\"", "consumeTurnAskAnswered", "ErrAutopilotAskUnanswered", "RecoveryPauseError", "FinalReadinessError"] },
   { feature: "任务544 三处答复置位点（人工/477 拒绝/低风险自答）", file: "internal/control/controller.go", patterns: ["c.markTurnAskAnswered(askDecisionSummary(questions, answers))", "c.markTurnAskAnswered(askDecisionSummary(pending.questions, answers))", "AutopilotAskAutoContinue bool"] },
   { feature: "任务544 回合起点清标记（标记恰好覆盖一个回合）", file: "internal/control/turn_orchestrator.go", patterns: ["c.clearTurnAskAnswered()", "maybeAskAutoContinueTurn(ctx, err)"] },
-  { feature: "任务544 desktop 六元组接线（默认快照+闸门+反向联动）", file: "desktop/autopilot_gate.go", patterns: ["askAutoContinue bool, approvalMode string", "tab.autopilotAskAutoContinue = false"] },
+  { feature: "任务544 desktop 六元组接线（默认快照+闸门+反向联动；tl2010e 字段导出换代）", file: "desktop/autopilot_gate.go", patterns: ["askAutoContinue bool, approvalMode string", "tab.AutopilotAskAutoContinue = false"] },
   { feature: "任务544 设置面+三语（开关读写）", file: "desktop/settings_app.go", patterns: ["ExperimentalAutopilotAskAutoContinue bool `json:\"experimentalAutopilotAskAutoContinue\"`", "func (a *App) SetDesktopAutopilotAskAutoContinue(enabled bool) error"] },
   // 任务325 设置默认值前置校验（拒绝非 yolo）随 tl1741（3ae58d0e54）撤开关退役：SetDesktopAutopilot
   // 整函数退役（新会话恒默认 unattended，max_runtime 护栏键保留），替代语义=恢复路径仍过 325 闸门
@@ -1193,8 +1193,8 @@ export const CHECKS = [
   // 会重新出现「需要人工核实」的交互卡——519 测试与锚会一起拦。
   { feature: "519 面板降级：无按钮/无 resolve 调用（前端测试钉死）", file: "desktop/frontend/src/__tests__/x3x4-autopilot-view-and-recovery-dismiss.test.ts", patterns: ["panel must not call the resolve action API (task 519)", "panel must not wire any per-call action (task 519)", "must no longer carry the review-interaction key"] },
   { feature: "519 记录行三语中性文案（不再出现「需要核实」标题）", file: "desktop/frontend/src/locales/zh.ts", patterns: ['"toolRecovery.title": "中断的工具调用记录"'] },
-  { feature: "X4 断点 A 初始构建补传 autopilot 三元组（477 起四/五元组含 ask 超时对）", file: "desktop/tabs.go", patterns: ["Autopilot:                  tab.autopilot", "AutopilotApprovalGrace:     tab.autopilotApprovalGrace", "AutopilotAskTimeoutEnabled: tab.autopilotAskTimeoutEnabled"] },
-  { feature: "X4 断点 B 后端视图携带 autopilot", file: "desktop/tabs.go", patterns: ['if s.autopilot {\n\t\treturn "autopilot"'] },
+  { feature: "X4 断点 A 初始构建补传 autopilot 三元组（tl2010e 字段导出换代）", file: "desktop/app_effort.go", patterns: ["Autopilot:                  tab.Autopilot", "AutopilotApprovalGrace:     tab.AutopilotApprovalGrace", "AutopilotAskTimeoutEnabled: tab.AutopilotAskTimeoutEnabled"] },
+  { feature: "X4 断点 B 后端视图携带 autopilot（tl2010e 迁 tabcore 换代）", file: "desktop/internal/desktop/tabcore/types.go", patterns: ['if s.Autopilot {\n\t\treturn "autopilot"'] },
   { feature: "X4 断点 B 前端 normalize 放行 autopilot", file: "desktop/frontend/src/lib/types.ts", patterns: ['mode === "autopilot"'] },
   { feature: "X4 toggle 判据锚（preference/approval/applied 一行）", file: "desktop/app_modes.go", patterns: ["desktop: autopilot toggle"] },
 
@@ -1215,10 +1215,10 @@ export const CHECKS = [
   // detached/idle 释放链必须连 tab 的 session lease 一起放（2026-10-05 泄漏
   // 根因）：merge 若顶掉这段，锁句柄随 runtime 释放泄漏、会话永久 busy，
   // 且无冲突标记无编译错误。
-  { feature: "485 P0 detached 释放链补 lease 释放", file: "desktop/detached_idle_release.go", patterns: ["if old := tab.swapSessionLease(nil); old != nil {", "old.Release()"] },
+  { feature: "485 P0 detached 释放链补 lease 释放（tl2010e 方法降级换代）", file: "desktop/detached_idle_release.go", patterns: ["if old := tabSwapSessionLease(tab, nil); old != nil {", "old.Release()"] },
   // P1 兜底靠「tracker 在唯一汇合点登记 tab 租约」才成立：store 丢登记则兜
   // 底失明，孤儿锁永远无人释放。
-  { feature: "485 P1 租约 tracker 汇合点接线", file: "desktop/tabs.go", patterns: ["syncSessionLeaseTracker(t, key)"] },
+  { feature: "485 P1 租约 tracker 汇合点接线（tl2010e 迁 tabcore 换代）", file: "desktop/internal/desktop/tabcore/types.go", patterns: ["syncSessionLeaseTracker(t, key)"] },
   { feature: "485 P1 孤儿自持租约扫描器", file: "desktop/session_lease_leak_sweep.go", patterns: ["orphan in-process session lease released", "sessionLeaseLeakDecision", "agent.SessionLeaseActiveOwnerKeys()"] },
   // agent 侧活动租约键快照是 P1 的数据源，静默回退会让扫描空转。
   { feature: "485 P1 agent 活动租约键快照", file: "internal/agent/session_lease.go", patterns: ["func SessionLeaseActiveOwnerKeys()"] },
@@ -1363,15 +1363,16 @@ export const CHECKS = [
   // 合法同开，合成标签不再承载全部状态（wire 裸旗）；「+」菜单运行中不可点的
   // 缺口由模式条第四档承接；desktopTabEntry 补 autopilot 列，重启忠实保留。
   // merge 若顶掉任一环：档位静默失效 / 重启丢旗 / goal 被清——均无编译错误。
-  { feature: "465 断点C desktopTabEntry autopilot 列（持久化+恢复写入）", file: "desktop/tabs_persistence_types.go", patterns: ["Autopilot bool `json:\"autopilot,omitempty\"`", "Autopilot:   tab.autopilot,"] },
-  { feature: "465 恢复路径双源+325 再过门", file: "desktop/app_tabs.go", patterns: ["entry.Autopilot || sidecarAutopilot", "gateRestoredAutopilotDefaults(on, maxRuntime, grace, askEnabled, askWait, askAutoContinue, tab.toolApprovalMode)"] },
+  { feature: "465 断点C desktopTabEntry autopilot 列（持久化 decl tl2010e 迁 tabcore+恢复写入换代）", file: "desktop/tabs_persistence_types.go", patterns: ["Autopilot:   tab.Autopilot,"] },
+	{ feature: "465 断点C desktopTabEntry autopilot 列 decl（tl2010e 迁 tabcore）", file: "desktop/internal/desktop/tabcore/types.go", patterns: ["Autopilot bool `json:\"autopilot,omitempty\"`"] },
+  { feature: "465 恢复路径双源+325 再过门（tl2010e 字段导出换代）", file: "desktop/app_tabs.go", patterns: ["entry.Autopilot || sidecarAutopilot", "tab.Autopilot, tab.AutopilotMaxRuntime, tab.AutopilotApprovalGrace"] },
   { feature: "465 档位自动满足 yolo+双留痕（slog assumed_yolo+notice）", file: "desktop/app_modes.go", patterns: ["effectiveApproval = control.ToolApprovalYolo", "\"assumed_yolo\", assumedYolo", "NoticeCodeAutopilotAssumedYolo, autopilotAssumedYoloText"] },
-  { feature: "465 两维独立：dim-2 播种不清旗（task806 起边沿守卫改 [tab-mode] 前后值日志行，边沿锚随形态换代）", file: "desktop/app_modes.go", patterns: ["autopilotOn, autopilotRuntime, autopilotGrace := tab.autopilot, tab.autopilotMaxRuntime, tab.autopilotApprovalGrace", "\"autopilot_pre\", wasAutopilot, \"autopilot_post\", autopilotOn"] },
+  { feature: "465 两维独立：dim-2 播种不清旗（tl2010e 字段导出换代）", file: "desktop/app_modes.go", patterns: ["autopilotOn, autopilotRuntime, autopilotGrace := tab.Autopilot, tab.AutopilotMaxRuntime, tab.AutopilotApproval", "\"autopilot_pre\", wasAutopilot, \"autopilot_post\", autopilotOn"] },
   { feature: "465 门文件新 notice 码（决策记录）", file: "desktop/autopilot_gate.go", patterns: ["NoticeCodeAutopilotAssumedYolo = \"autopilot_assumed_yolo\"", "autopilotAssumedYoloText"] },
   // tl1933：SubagentPolicy 字段随三档退役摘除后该行 gofmt 对齐收窄（多空格→
   // 单空格），锚随件换代——Autopilot 字段与赋值行本身语义不变（465 原锚）。
-  { feature: "465 wire 裸旗（Meta/TabMeta autopilot 字段+赋值；tl1933 摘 SubagentPolicy 后 gofmt 对齐换代；tl2024 Meta 加 SessionCheckpointDrift 字段再换代）", file: "desktop/app_tab_status.go", patterns: ["Autopilot bool `json:\"autopilot,omitempty\"`", "Autopilot:              snap.autopilot,"] },
-  { feature: "465 TabMeta 裸旗赋值", file: "desktop/tabs.go", patterns: ["Autopilot:         tab.autopilot,"] },
+  { feature: "465 wire 裸旗（tl2010e 字段导出换代）", file: "desktop/app_tab_status.go", patterns: ["Autopilot bool `json:\"autopilot,omitempty\"`", "Autopilot:              snap.Autopilot,"] },
+  { feature: "465 TabMeta 裸旗赋值（tl2010e 字段导出换代）", file: "desktop/tabs.go", patterns: ["Autopilot: tab.Autopilot,"] },
   { feature: "465 profile 裸旗（两维底层状态同时在）", file: "desktop/frontend/src/lib/composerProfile.ts", patterns: ["autopilot: boolean", "function profileAutopilot(raw: boolean | undefined, label: CollaborationMode): boolean", "autopilot: profileAutopilot(meta.autopilot, collaborationMode)"] },
   { feature: "465 模式条第四档（按钮+滑块跟随裸旗）", file: "desktop/frontend/src/components/Composer.tsx", patterns: ["composer-modebar__item--autopilot", "data-mode={autopilotModeOn ? \"autopilot\" : toolApprovalMode}", "onClick={() => chooseTaskMode(\"autopilot\")}"] },
   { feature: "465 徽章只承载第二维+菜单 autopilot 撤出", file: "desktop/frontend/src/components/Composer.tsx", patterns: ["(planModeOn || goalModeOn)", "任务 465 两维矩阵：autopilot 移入模式条第四档（第一维）"] },

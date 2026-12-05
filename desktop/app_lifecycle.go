@@ -13,6 +13,7 @@ import (
 	"reasonix/desktop/internal/desktop/heartbeat"
 	"reasonix/desktop/internal/desktop/iconrepair"
 	"reasonix/desktop/internal/desktop/sysquit"
+	"reasonix/desktop/internal/desktop/tabcore"
 	"reasonix/desktop/internal/desktop/window"
 	goruntime "runtime"
 	"strconv"
@@ -82,7 +83,7 @@ func NewApp() *App {
 	// Task 539: yield lifecycle notices reach the frontend as runtime events.
 	a.registerRemoteWriteAuthorityHook()
 	RegisterTakeoverPromptSink(func(req takeoverDecisionReq) {
-		runtimeEventsEmitFallback(a.ctx, "app:takeover-request", map[string]string{
+		tabcore.RuntimeEventsEmitFallback(a.ctx, "app:takeover-request", map[string]string{
 			"marker":         req.Marker,
 			"path":           req.Path,
 			"from":           req.From,
@@ -90,7 +91,7 @@ func NewApp() *App {
 		})
 	})
 	RegisterTakeoverYieldNotifier(func(kind, path, detail string) {
-		runtimeEventsEmitFallback(a.ctx, "app:takeover-yield", map[string]string{
+		tabcore.RuntimeEventsEmitFallback(a.ctx, "app:takeover-yield", map[string]string{
 			"kind":   kind,
 			"path":   path,
 			"detail": detail,
@@ -206,7 +207,7 @@ func (a *App) startupStartLocalServices(ctx context.Context) {
 	sysquit.InstallSystemQuitHook()
 	// Task 653: from here on this process owns local tabs -- start the
 	// desktop-tabs.json flusher so saveTabsLocked enqueues instead of writing
-	// under App.mu (the remote web-window child kept the sync fallback).
+	// under App.Mu (the remote web-window child kept the sync fallback).
 	a.startTabsSaveFlusher()
 	// Task 211 P2: clear shadow project roots (registry entries pointing into the
 	// app's own session storage) before anything reads the project tree.
@@ -528,7 +529,7 @@ func (a *App) trayReadySignal() <-chan struct{} {
 // channel was never created (tests that drive App without startup).
 func (a *App) markTabsRestored() {
 	// tl 1163: restore path endpoint milestone (before the lock — the mark
-	// only touches the boot.BootTimeline collector, never a.mu).
+	// only touches the boot.BootTimeline collector, never a.Mu).
 	boot.BootTimelineNoteMark("tabs_restored")
 	a.mu.Lock()
 	defer a.mu.Unlock()

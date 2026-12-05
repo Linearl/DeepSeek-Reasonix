@@ -52,7 +52,7 @@ func queueMidTurnHostRestartDuplicateNote(action string) string {
 // 刀④ refusal, widened by tl1585 (2026-11-14 用户令) to EVERY turn: no turn —
 // heartbeat-scheduled or attended foreground — may kill the host from inside
 // itself; the call QUEUES instead. 诊断 §7 定案第一因（心跳回合 T28 于 11:03:45
-// 执行 restart_update execute 把宿主拦腰打断 → 恢复链 35.4 分钟失败 → a.mu
+// 执行 restart_update execute 把宿主拦腰打断 → 恢复链 35.4 分钟失败 → a.Mu
 // 读者车队）的机理约束不变；tl1585 补的是前台半边：前台「立即执行」自带
 // autonomousUpdateQuitGrace=3s+relaunch 链数秒窗口，回合收尾快于窗口=体感正常、
 // 慢于窗口=拦腰打断（包92 装机实例）——排队把这个竞态改成确定性等待（秒级延迟

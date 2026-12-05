@@ -31,7 +31,7 @@ func (a *App) keepOnlyRemoteVisibleTab(tabID string) (TabMeta, error) {
 		}
 		a.mu.Unlock()
 
-		// Snapshot while bindings remain visible and without a.mu: controller
+		// Snapshot while bindings remain visible and without a.Mu: controller
 		// recovery can re-enter App. sessionRemovalMu keeps destructive session
 		// operations away from the same files until the prune commits.
 		for _, candidate := range candidates {
@@ -80,7 +80,7 @@ func (a *App) keepOnlyRemoteVisibleTab(tabID string) (TabMeta, error) {
 			if tab == nil || a.tabs[candidate.id] != tab {
 				continue
 			}
-			if tab.Ctrl == nil || !tab.hasActiveRuntimeWork() {
+			if tab.Ctrl == nil || !tab.HasActiveRuntimeWork() {
 				a.markTabRemovedLocked(tab)
 			}
 			removedLocal = append(removedLocal, tab)

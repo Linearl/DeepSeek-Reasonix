@@ -32,14 +32,14 @@ func TestEnsureBlankTabInheritsActiveTabLocalSettings(t *testing.T) {
 		WorkspaceRoot:    workspace,
 		TopicID:          "topic_src",
 		SessionPath:      filepath.Join(workspace, "src.jsonl"), // non-empty so src isn't reused as the blank tab
-		model:            "inherit/model",
-		effort:           &effort,
-		mode:             "plan",
-		toolApprovalMode: control.ToolApprovalYolo,
-		disabledMCP:      map[string]ServerView{"srv-x": {}},
-		mcpOrder:         []string{"srv-x", "srv-y"},
+		Model:            "inherit/model",
+		Effort:           &effort,
+		Mode:             "plan",
+		ToolApprovalMode: control.ToolApprovalYolo,
+		DisabledMCP:      map[string]ServerView{"srv-x": {}},
+		McpOrder:         []string{"srv-x", "srv-y"},
 	}
-	src.sink = &tabEventSink{tabID: "src", app: app}
+	src.Sink = newTabSink("src", app, nil)
 	app.tabs["src"] = src
 	app.tabOrder = []string{"src"}
 	app.activeTabID = "src"
@@ -56,23 +56,23 @@ func TestEnsureBlankTabInheritsActiveTabLocalSettings(t *testing.T) {
 	if created == nil {
 		t.Fatalf("new tab %q missing from app.tabs", meta.ID)
 	}
-	if created.effort == nil || *created.effort != "max" {
-		t.Fatalf("effort = %v, want inherited \"max\"", created.effort)
+	if created.Effort == nil || *created.Effort != "max" {
+		t.Fatalf("effort = %v, want inherited \"max\"", created.Effort)
 	}
-	if created.qualityFloor != "" && created.qualityFloor != control.QualityFloorStandard {
-		t.Fatalf("qualityFloor = %q, want standard default (must not inherit economy)", created.qualityFloor)
+	if created.QualityFloor != "" && created.QualityFloor != control.QualityFloorStandard {
+		t.Fatalf("qualityFloor = %q, want standard default (must not inherit economy)", created.QualityFloor)
 	}
-	if created.toolApprovalMode != control.ToolApprovalAuto {
-		t.Fatalf("toolApprovalMode = %q, want global default auto", created.toolApprovalMode)
+	if created.ToolApprovalMode != control.ToolApprovalAuto {
+		t.Fatalf("toolApprovalMode = %q, want global default auto", created.ToolApprovalMode)
 	}
-	if created.mode != "normal" {
-		t.Fatalf("mode = %q, want global default normal", created.mode)
+	if created.Mode != "normal" {
+		t.Fatalf("mode = %q, want global default normal", created.Mode)
 	}
-	if _, ok := created.disabledMCP["srv-x"]; !ok {
-		t.Fatalf("disabledMCP = %v, want inherited key \"srv-x\"", created.disabledMCP)
+	if _, ok := created.DisabledMCP["srv-x"]; !ok {
+		t.Fatalf("disabledMCP = %v, want inherited key \"srv-x\"", created.DisabledMCP)
 	}
-	if len(created.mcpOrder) != 2 || created.mcpOrder[0] != "srv-x" {
-		t.Fatalf("mcpOrder = %v, want inherited [srv-x srv-y]", created.mcpOrder)
+	if len(created.McpOrder) != 2 || created.McpOrder[0] != "srv-x" {
+		t.Fatalf("mcpOrder = %v, want inherited [srv-x srv-y]", created.McpOrder)
 	}
 }
 
@@ -106,12 +106,12 @@ func TestEnsureBlankTabUsesGlobalSessionDefaultsForModelAndToolApproval(t *testi
 		WorkspaceRoot:    workspace,
 		TopicID:          "topic_src",
 		SessionPath:      filepath.Join(workspace, "src.jsonl"),
-		model:            "deepseek-flash/deepseek-v4-flash",
-		mode:             "plan",
-		toolApprovalMode: control.ToolApprovalAsk,
-		disabledMCP:      map[string]ServerView{},
+		Model:            "deepseek-flash/deepseek-v4-flash",
+		Mode:             "plan",
+		ToolApprovalMode: control.ToolApprovalAsk,
+		DisabledMCP:      map[string]ServerView{},
 	}
-	src.sink = &tabEventSink{tabID: "src", app: app}
+	src.Sink = newTabSink("src", app, nil)
 	app.tabs["src"] = src
 	app.tabOrder = []string{"src"}
 	app.activeTabID = "src"
@@ -124,14 +124,14 @@ func TestEnsureBlankTabUsesGlobalSessionDefaultsForModelAndToolApproval(t *testi
 	if created == nil {
 		t.Fatalf("new tab %q missing from app.tabs", meta.ID)
 	}
-	if created.model != "deepseek-pro/deepseek-v4-pro" {
-		t.Fatalf("new tab model = %q, want global default model", created.model)
+	if created.Model != "deepseek-pro/deepseek-v4-pro" {
+		t.Fatalf("new tab model = %q, want global default model", created.Model)
 	}
-	if created.toolApprovalMode != control.ToolApprovalAuto {
-		t.Fatalf("new tab toolApprovalMode = %q, want global default auto", created.toolApprovalMode)
+	if created.ToolApprovalMode != control.ToolApprovalAuto {
+		t.Fatalf("new tab toolApprovalMode = %q, want global default auto", created.ToolApprovalMode)
 	}
-	if src.model != "deepseek-flash/deepseek-v4-flash" || src.toolApprovalMode != control.ToolApprovalAsk {
-		t.Fatalf("existing tab should not be overwritten, got model=%q approval=%q", src.model, src.toolApprovalMode)
+	if src.Model != "deepseek-flash/deepseek-v4-flash" || src.ToolApprovalMode != control.ToolApprovalAsk {
+		t.Fatalf("existing tab should not be overwritten, got model=%q approval=%q", src.Model, src.ToolApprovalMode)
 	}
 	if !strings.Contains(filepath.Base(created.SessionPath), "deepseek-v4-pro") {
 		t.Fatalf("new session path = %q, want filename seeded by global default model", created.SessionPath)
@@ -157,9 +157,9 @@ func TestEnsureBlankTabRetargetsReusedSameNameModelToDefaultProvider(t *testing.
 	tab.Scope = "global"
 	tab.WorkspaceRoot = globalRoot
 	tab.SessionPath = path
-	tab.model = oldRef
+	tab.Model = oldRef
 	tab.Ctrl.SetSessionPath(path)
-	tab.sink = &tabEventSink{tabID: tab.ID, app: app}
+	tab.Sink = newTabSink(tab.ID, app, nil)
 	app.tabs = map[string]*WorkspaceTab{tab.ID: tab}
 	app.tabOrder = []string{tab.ID}
 	app.activeTabID = tab.ID
@@ -167,7 +167,7 @@ func TestEnsureBlankTabRetargetsReusedSameNameModelToDefaultProvider(t *testing.
 		if tab.Ctrl != nil {
 			tab.Ctrl.Close()
 		}
-		tab.releaseSessionLease()
+		tab.ReleaseSessionLease()
 	})
 
 	meta, err := app.EnsureBlankTab("global", "")
@@ -177,10 +177,10 @@ func TestEnsureBlankTabRetargetsReusedSameNameModelToDefaultProvider(t *testing.
 	if meta.ID != tab.ID {
 		t.Fatalf("reused tab = %q, want %q", meta.ID, tab.ID)
 	}
-	if tab.model != defaultRef || tab.Ctrl.ModelRef() != defaultRef {
-		t.Fatalf("reused runtime model = tab:%q controller:%q, want %q", tab.model, tab.Ctrl.ModelRef(), defaultRef)
+	if tab.Model != defaultRef || tab.Ctrl.ModelRef() != defaultRef {
+		t.Fatalf("reused runtime model = tab:%q controller:%q, want %q", tab.Model, tab.Ctrl.ModelRef(), defaultRef)
 	}
-	if stored, ok := agent.LoadSessionModel(tab.currentSessionPath()); !ok || stored != defaultRef {
+	if stored, ok := agent.LoadSessionModel(tabCurrentSessionPath(tab)); !ok || stored != defaultRef {
 		t.Fatalf("stored session model = %q, %v, want %q", stored, ok, defaultRef)
 	}
 
@@ -214,9 +214,9 @@ func TestEnsureBlankTabRepairsStaleStoredProviderWhenRuntimeAlreadyDefault(t *te
 	tab.Scope = "global"
 	tab.WorkspaceRoot = globalRoot
 	tab.SessionPath = path
-	tab.model = oldRef
+	tab.Model = oldRef
 	tab.Ctrl.SetSessionPath(path)
-	tab.sink = &tabEventSink{tabID: tab.ID, app: app}
+	tab.Sink = newTabSink(tab.ID, app, nil)
 	app.tabs = map[string]*WorkspaceTab{tab.ID: tab}
 	app.tabOrder = []string{tab.ID}
 	app.activeTabID = tab.ID
@@ -224,7 +224,7 @@ func TestEnsureBlankTabRepairsStaleStoredProviderWhenRuntimeAlreadyDefault(t *te
 		if tab.Ctrl != nil {
 			tab.Ctrl.Close()
 		}
-		tab.releaseSessionLease()
+		tab.ReleaseSessionLease()
 	})
 
 	if err := app.SetModelForTab(tab.ID, defaultRef); err != nil {
@@ -237,10 +237,10 @@ func TestEnsureBlankTabRepairsStaleStoredProviderWhenRuntimeAlreadyDefault(t *te
 	if _, err := app.EnsureBlankTab("global", ""); err != nil {
 		t.Fatalf("EnsureBlankTab: %v", err)
 	}
-	if tab.model != defaultRef || tab.Ctrl.ModelRef() != defaultRef {
-		t.Fatalf("runtime model = tab:%q controller:%q, want %q", tab.model, tab.Ctrl.ModelRef(), defaultRef)
+	if tab.Model != defaultRef || tab.Ctrl.ModelRef() != defaultRef {
+		t.Fatalf("runtime model = tab:%q controller:%q, want %q", tab.Model, tab.Ctrl.ModelRef(), defaultRef)
 	}
-	if stored, ok := agent.LoadSessionModel(tab.currentSessionPath()); !ok || stored != defaultRef {
+	if stored, ok := agent.LoadSessionModel(tabCurrentSessionPath(tab)); !ok || stored != defaultRef {
 		t.Fatalf("stored session model = %q, %v, want repaired %q", stored, ok, defaultRef)
 	}
 }
@@ -264,9 +264,9 @@ func TestEnsureBlankTabConcurrentModelSwitchKeepsLastSelection(t *testing.T) {
 	tab.Scope = "global"
 	tab.WorkspaceRoot = globalRoot
 	tab.SessionPath = path
-	tab.model = oldRef
+	tab.Model = oldRef
 	tab.Ctrl.SetSessionPath(path)
-	tab.sink = &tabEventSink{tabID: tab.ID, app: app}
+	tab.Sink = newTabSink(tab.ID, app, nil)
 	app.tabs = map[string]*WorkspaceTab{tab.ID: tab}
 	app.tabOrder = []string{tab.ID}
 	app.activeTabID = tab.ID
@@ -274,7 +274,7 @@ func TestEnsureBlankTabConcurrentModelSwitchKeepsLastSelection(t *testing.T) {
 		if tab.Ctrl != nil {
 			tab.Ctrl.Close()
 		}
-		tab.releaseSessionLease()
+		tab.ReleaseSessionLease()
 	})
 
 	// tl-prered: the hook fires synchronously inside EnsureBlankTab's default
@@ -322,10 +322,10 @@ func TestEnsureBlankTabConcurrentModelSwitchKeepsLastSelection(t *testing.T) {
 		t.Fatal("timed out waiting for EnsureBlankTab")
 	}
 
-	if tab.model != oldRef || tab.Ctrl.ModelRef() != oldRef {
-		t.Fatalf("last selected runtime = tab:%q controller:%q, want %q (default was %q)", tab.model, tab.Ctrl.ModelRef(), oldRef, defaultRef)
+	if tab.Model != oldRef || tab.Ctrl.ModelRef() != oldRef {
+		t.Fatalf("last selected runtime = tab:%q controller:%q, want %q (default was %q)", tab.Model, tab.Ctrl.ModelRef(), oldRef, defaultRef)
 	}
-	if stored, ok := agent.LoadSessionModel(tab.currentSessionPath()); !ok || stored != oldRef {
+	if stored, ok := agent.LoadSessionModel(tabCurrentSessionPath(tab)); !ok || stored != oldRef {
 		t.Fatalf("stored session model = %q, %v, want last selection %q", stored, ok, oldRef)
 	}
 }
@@ -350,11 +350,11 @@ func TestEnsureBlankTabRestartsStartingBlankWithDefaultProvider(t *testing.T) {
 		Scope:         "global",
 		WorkspaceRoot: globalRoot,
 		SessionPath:   path,
-		model:         oldRef,
-		buildCancel:   func() { cancelled = true },
-		disabledMCP:   map[string]ServerView{},
+		Model:         oldRef,
+		BuildCancel:   func() { cancelled = true },
+		DisabledMCP:   map[string]ServerView{},
 	}
-	tab.sink = &tabEventSink{tabID: tab.ID, app: app}
+	tab.Sink = newTabSink(tab.ID, app, nil)
 	app.tabs = map[string]*WorkspaceTab{tab.ID: tab}
 	app.tabOrder = []string{tab.ID}
 	app.activeTabID = tab.ID
@@ -362,7 +362,7 @@ func TestEnsureBlankTabRestartsStartingBlankWithDefaultProvider(t *testing.T) {
 		if tab.Ctrl != nil {
 			tab.Ctrl.Close()
 		}
-		tab.releaseSessionLease()
+		tab.ReleaseSessionLease()
 	})
 
 	meta, err := app.EnsureBlankTab("global", "")
@@ -372,10 +372,10 @@ func TestEnsureBlankTabRestartsStartingBlankWithDefaultProvider(t *testing.T) {
 	if meta.ID != tab.ID || !cancelled {
 		t.Fatalf("starting blank reuse = id:%q cancelled:%v, want %q and cancelled old build", meta.ID, cancelled, tab.ID)
 	}
-	if !tab.Ready || tab.Ctrl == nil || tab.model != defaultRef || tab.Ctrl.ModelRef() != defaultRef {
-		t.Fatalf("restarted blank runtime = ready:%v controller:%v tab:%q, want %q", tab.Ready, tab.Ctrl != nil, tab.model, defaultRef)
+	if !tab.Ready || tab.Ctrl == nil || tab.Model != defaultRef || tab.Ctrl.ModelRef() != defaultRef {
+		t.Fatalf("restarted blank runtime = ready:%v controller:%v tab:%q, want %q", tab.Ready, tab.Ctrl != nil, tab.Model, defaultRef)
 	}
-	if stored, ok := agent.LoadSessionModel(tab.currentSessionPath()); !ok || stored != defaultRef {
+	if stored, ok := agent.LoadSessionModel(tabCurrentSessionPath(tab)); !ok || stored != defaultRef {
 		t.Fatalf("stored session model = %q, %v, want %q", stored, ok, defaultRef)
 	}
 }
@@ -520,8 +520,8 @@ func TestDesktopNewSessionDefaultsRejectsNonChatDefaultWithoutFallback(t *testin
 	if created == nil {
 		t.Fatalf("new tab %q missing from app.tabs", meta.ID)
 	}
-	if created.model != "" {
-		t.Fatalf("new session model = %q, want no ineligible model selected", created.model)
+	if created.Model != "" {
+		t.Fatalf("new session model = %q, want no ineligible model selected", created.Model)
 	}
 	if created.Ctrl != nil || !strings.Contains(created.StartupErr, "chat-capable provider") {
 		t.Fatalf("new session runtime = (%v, %q), want an actionable no-chat-model startup error", created.Ctrl, created.StartupErr)
@@ -557,8 +557,8 @@ func TestDesktopNewSessionDefaultsHonorExplicitEmptyProviderAccess(t *testing.T)
 	if created == nil {
 		t.Fatalf("new tab %q missing from app.tabs", meta.ID)
 	}
-	if created.model != "" {
-		t.Fatalf("new session model = %q, want no provider selected", created.model)
+	if created.Model != "" {
+		t.Fatalf("new session model = %q, want no provider selected", created.Model)
 	}
 	if created.Ctrl != nil || !strings.Contains(created.StartupErr, "chat-capable provider") {
 		t.Fatalf("new session runtime = (%v, %q), want an actionable no-provider startup error", created.Ctrl, created.StartupErr)
@@ -602,8 +602,8 @@ func TestDesktopNewSessionDefaultsUsesProjectDefaultAndSkipsItsKeylessProvider(t
 	if created == nil {
 		t.Fatalf("new tab %q missing from app.tabs", meta.ID)
 	}
-	if created.model != "test-prov/test-model" {
-		t.Fatalf("new project session model = %q, want configured fallback test-prov/test-model", created.model)
+	if created.Model != "test-prov/test-model" {
+		t.Fatalf("new project session model = %q, want configured fallback test-prov/test-model", created.Model)
 	}
 	if !strings.Contains(filepath.Base(created.SessionPath), "test-model") {
 		t.Fatalf("new project session path = %q, want filename seeded by fallback model", created.SessionPath)
@@ -633,9 +633,9 @@ func TestSetDefaultModelPreservesExistingSession(t *testing.T) {
 	tab.Scope = "global"
 	tab.WorkspaceRoot = globalRoot
 	tab.SessionPath = path
-	tab.model = oldRef
+	tab.Model = oldRef
 	tab.Ctrl.SetSessionPath(path)
-	tab.sink = &tabEventSink{tabID: tab.ID, app: app}
+	tab.Sink = newTabSink(tab.ID, app, nil)
 	app.tabs = map[string]*WorkspaceTab{tab.ID: tab}
 	app.tabOrder = []string{tab.ID}
 	app.activeTabID = tab.ID
@@ -651,8 +651,8 @@ func TestSetDefaultModelPreservesExistingSession(t *testing.T) {
 	if got := config.LoadForEdit(config.UserConfigPath()).DefaultModel; got != newRef {
 		t.Fatalf("default_model = %q, want %q", got, newRef)
 	}
-	if tab.model != oldRef {
-		t.Fatalf("tab model = %q, want %q", tab.model, oldRef)
+	if tab.Model != oldRef {
+		t.Fatalf("tab model = %q, want %q", tab.Model, oldRef)
 	}
 	if stored, ok := agent.LoadSessionModel(path); !ok || stored != oldRef {
 		t.Fatalf("stored session model = %q, %v, want %q", stored, ok, oldRef)
@@ -685,11 +685,11 @@ func TestNewSessionForTabUsesConfiguredDefaultModel(t *testing.T) {
 		ID:          "new-session-default",
 		Scope:       "global",
 		Ready:       true,
-		model:       oldRef,
+		Model:       oldRef,
 		SessionPath: oldPath,
 		Ctrl:        oldCtrl,
-		sink:        &tabEventSink{tabID: "new-session-default", app: app},
-		disabledMCP: map[string]ServerView{},
+		Sink:        newTabSink("new-session-default", app, nil),
+		DisabledMCP: map[string]ServerView{},
 	}
 	app.tabs = map[string]*WorkspaceTab{tab.ID: tab}
 	app.tabOrder = []string{tab.ID}
@@ -698,16 +698,16 @@ func TestNewSessionForTabUsesConfiguredDefaultModel(t *testing.T) {
 		if tab.Ctrl != nil {
 			tab.Ctrl.Close()
 		}
-		tab.releaseSessionLease()
+		tab.ReleaseSessionLease()
 	})
 
 	if err := app.NewSessionForTab(tab.ID); err != nil {
 		t.Fatalf("NewSessionForTab: %v", err)
 	}
-	if tab.model != newRef {
-		t.Fatalf("new session tab model = %q, want configured default %q", tab.model, newRef)
+	if tab.Model != newRef {
+		t.Fatalf("new session tab model = %q, want configured default %q", tab.Model, newRef)
 	}
-	if stored, ok := agent.LoadSessionModel(tab.currentSessionPath()); !ok || stored != newRef {
+	if stored, ok := agent.LoadSessionModel(tabCurrentSessionPath(tab)); !ok || stored != newRef {
 		t.Fatalf("new session stored model = %q, %v, want %q", stored, ok, newRef)
 	}
 	if oldStored, ok := agent.LoadSessionModel(oldPath); !ok || oldStored != oldRef {
@@ -739,11 +739,11 @@ func TestNewSessionForTabAlignsBlankTabToDefault(t *testing.T) {
 		Scope:         "global",
 		WorkspaceRoot: globalRoot,
 		Ready:         true,
-		model:         oldRef,
+		Model:         oldRef,
 		SessionPath:   path,
 		Ctrl:          ctrl,
-		sink:          &tabEventSink{tabID: "blank-default", app: app},
-		disabledMCP:   map[string]ServerView{},
+		Sink:          newTabSink("blank-default", app, nil),
+		DisabledMCP:   map[string]ServerView{},
 	}
 	app.tabs = map[string]*WorkspaceTab{tab.ID: tab}
 	app.tabOrder = []string{tab.ID}
@@ -752,16 +752,16 @@ func TestNewSessionForTabAlignsBlankTabToDefault(t *testing.T) {
 		if tab.Ctrl != nil {
 			tab.Ctrl.Close()
 		}
-		tab.releaseSessionLease()
+		tab.ReleaseSessionLease()
 	})
 
 	if err := app.NewSessionForTab(tab.ID); err != nil {
 		t.Fatalf("NewSessionForTab: %v", err)
 	}
-	if tab.model != newRef {
-		t.Fatalf("blank tab model = %q, want configured default %q", tab.model, newRef)
+	if tab.Model != newRef {
+		t.Fatalf("blank tab model = %q, want configured default %q", tab.Model, newRef)
 	}
-	if stored, ok := agent.LoadSessionModel(tab.currentSessionPath()); !ok || stored != newRef {
+	if stored, ok := agent.LoadSessionModel(tabCurrentSessionPath(tab)); !ok || stored != newRef {
 		t.Fatalf("blank stored model = %q, %v, want %q", stored, ok, newRef)
 	}
 }

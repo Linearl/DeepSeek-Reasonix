@@ -3,7 +3,7 @@ package main
 // tl1795 回归（autopilot 裸旗与显示层脱节）：
 //  ① 档位离开必须落到活控制器——真实复现里控制器在构建期就带着 unattended
 //     姿态（新 tab 默认 yolo+tl1741 默认开，或重启恢复），用户点 Yolo 档后
-//     tab 裸旗已清、c.autopilot 还是 true，ask 仍按 autopilot 15s 自决
+//     tab 裸旗已清、c.Autopilot 还是 true，ask 仍按 autopilot 15s 自决
 //     （dec-c9f7a50a 实锤）。断言切档后 AutopilotActive()==false。
 //  ② SetApprovalTierForTab fail-fast：tab 失效必须报错（前端据此回滚乐观
 //     落旗），不再静默 nil；legacy setter 保持静默兼容。
@@ -29,7 +29,7 @@ import (
 )
 
 // tl1795PostureTab mirrors the real initial-build inputs (tabs.go passes
-// tab.autopilot* into boot.Options): a tab whose live controller was built
+// tab.Autopilot* into boot.Options): a tab whose live controller was built
 // unattended — the state every "switched to YOLO, ask still self-answered"
 // report started from.
 func tl1795PostureTab(t *testing.T, app *App, id string) (*WorkspaceTab, *control.Controller) {
@@ -47,15 +47,15 @@ func tl1795PostureTab(t *testing.T, app *App, id string) (*WorkspaceTab, *contro
 		WorkspaceRoot:              globalTabWorkspaceRoot(),
 		Ready:                      true,
 		Ctrl:                       ag,
-		mode:                       tabModeFromAxes(false, true),
-		disabledMCP:                map[string]ServerView{},
-		toolApprovalMode:           control.ToolApprovalYolo,
-		autopilot:                  true,
-		autopilotMaxRuntime:        8 * time.Hour,
-		autopilotAskTimeoutEnabled: true,
-		autopilotAskWait:           15 * time.Second,
+		Mode:                       tabModeFromAxes(false, true),
+		DisabledMCP:                map[string]ServerView{},
+		ToolApprovalMode:           control.ToolApprovalYolo,
+		Autopilot:                  true,
+		AutopilotMaxRuntime:        8 * time.Hour,
+		AutopilotAskTimeoutEnabled: true,
+		AutopilotAskWait:           15 * time.Second,
 	}
-	tab.sink = &tabEventSink{tabID: tab.ID, app: app, ctx: context.Background()}
+	tab.Sink = newTabSink(tab.ID, app, context.Background())
 	app.tabs = map[string]*WorkspaceTab{tab.ID: tab}
 	app.tabOrder = []string{tab.ID}
 	app.activeTabID = tab.ID
@@ -86,19 +86,19 @@ func TestTl1795TierLeaveDropsLiveAutopilotPosture(t *testing.T) {
 	if !ag.AutopilotActive() {
 		t.Fatal("precondition failed: built controller must carry the unattended posture")
 	}
-	if !tab.autopilot {
+	if !tab.Autopilot {
 		t.Fatal("precondition failed: tab flag must start engaged")
 	}
 
 	app.SetApprovalTierForTab(tab.ID, control.ToolApprovalYolo)
-	if tab.autopilot {
-		t.Fatal("yolo tier pick must clear tab.autopilot (595)")
+	if tab.Autopilot {
+		t.Fatal("yolo tier pick must clear tab.Autopilot (595)")
 	}
 	if ag.AutopilotActive() {
 		t.Fatal("yolo tier pick must drop the live controller posture; a stale true re-arms the 15s ask self-answer (tl1795)")
 	}
-	if tab.toolApprovalMode != control.ToolApprovalYolo {
-		t.Fatalf("approval after tier leave = %q, want yolo", tab.toolApprovalMode)
+	if tab.ToolApprovalMode != control.ToolApprovalYolo {
+		t.Fatalf("approval after tier leave = %q, want yolo", tab.ToolApprovalMode)
 	}
 }
 
@@ -133,7 +133,7 @@ func TestTl1795RestoreReconcileAttendedEntryBeatsStaleSidecar(t *testing.T) {
 	app, tab, _ := autopilotGateTestApp(t, control.ToolApprovalYolo)
 	// 参与 autopilot（真实序列第一步），再让运行写下 sidecar 标记。
 	app.SetCollaborationModeForTab(tab.ID, "autopilot")
-	if !tab.autopilot {
+	if !tab.Autopilot {
 		t.Fatal("precondition failed: autopilot tier must engage")
 	}
 	tab.SessionPath = filepath.Join(t.TempDir(), "session-20261124.jsonl")
@@ -141,7 +141,7 @@ func TestTl1795RestoreReconcileAttendedEntryBeatsStaleSidecar(t *testing.T) {
 
 	// 用户切回 Yolo 档（task-595 leave）→ tab 旗清 + 落盘（真实序列第二步）。
 	app.SetApprovalTierForTab(tab.ID, control.ToolApprovalYolo)
-	if tab.autopilot {
+	if tab.Autopilot {
 		t.Fatal("tier leave must clear the flag before persisting")
 	}
 	app.mu.Lock()
@@ -165,11 +165,11 @@ func TestTl1795RestoreReconcileAttendedEntryBeatsStaleSidecar(t *testing.T) {
 	if gotTab == nil {
 		t.Fatal("restored tab missing")
 	}
-	if gotTab.autopilot {
+	if gotTab.Autopilot {
 		t.Fatal("restore resurrected autopilot from the stale sidecar behind a YOLO composer (tl1795 reconcile failed)")
 	}
-	if gotTab.toolApprovalMode != control.ToolApprovalYolo {
-		t.Fatalf("restored approval = %q, want yolo", gotTab.toolApprovalMode)
+	if gotTab.ToolApprovalMode != control.ToolApprovalYolo {
+		t.Fatalf("restored approval = %q, want yolo", gotTab.ToolApprovalMode)
 	}
 	if !strings.Contains(logBuf.String(), "[autopilot-restore] reconcile") {
 		t.Fatalf("reconcile anchor log missing; got:\n%s", logBuf.String())
@@ -204,7 +204,7 @@ func TestTl1795RestoreEngagedEntryStillArms(t *testing.T) {
 	if gotTab == nil {
 		t.Fatal("restored tab missing")
 	}
-	if !gotTab.autopilot {
+	if !gotTab.Autopilot {
 		t.Fatal("a genuinely engaged entry must still restore unattended (reconcile must not over-suppress)")
 	}
 	_ = os.Remove(store.SessionGoalState(tab.SessionPath))
@@ -231,16 +231,16 @@ func tabSessionGoalStateFixture(t *testing.T, sessionPath string, autopilot bool
 func TestTl1795LegacySetModeNormalClosesAutopilot(t *testing.T) {
 	app, tab, codes := autopilotGateTestApp(t, control.ToolApprovalYolo)
 	app.SetCollaborationModeForTab(tab.ID, "autopilot")
-	if !tab.autopilot {
+	if !tab.Autopilot {
 		t.Fatal("precondition failed: autopilot tier must engage")
 	}
 
 	app.SetModeForTab(tab.ID, "normal")
-	if tab.autopilot {
+	if tab.Autopilot {
 		t.Fatal("legacy SetModeForTab(normal) must close autopilot — approval flipped to ask, the unattended flag may not stand (325/tl1795)")
 	}
-	if tab.toolApprovalMode != control.ToolApprovalAsk {
-		t.Fatalf("approval after legacy normal = %q, want ask", tab.toolApprovalMode)
+	if tab.ToolApprovalMode != control.ToolApprovalAsk {
+		t.Fatalf("approval after legacy normal = %q, want ask", tab.ToolApprovalMode)
 	}
 	if !waitForNoticeCode(t, codes, NoticeCodeAutopilotClosedOffYolo) {
 		t.Fatalf("off-yolo close notice %q not emitted, got %v", NoticeCodeAutopilotClosedOffYolo, *codes)

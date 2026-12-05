@@ -23,7 +23,7 @@ func TestReleaseDetachedSessionReleasesLease(t *testing.T) {
 	}
 	ctrl := &idleReleaseCtrl{}
 	tab := &WorkspaceTab{ID: "lease_tab", Ctrl: ctrl}
-	tab.adoptSessionLease(lease)
+	tabAdoptSessionLease(tab, lease)
 	key := sessionRuntimeKey(sessionPath)
 	a.detachedSessions[key] = tab
 
@@ -39,8 +39,8 @@ func TestReleaseDetachedSessionReleasesLease(t *testing.T) {
 	if ctrl.closeCalls.Load() != 1 {
 		t.Fatalf("close calls = %d, want 1", ctrl.closeCalls.Load())
 	}
-	if tab.sessionLeaseRuntimeKey() != "" {
-		t.Fatalf("tab still reports lease key %q after release", tab.sessionLeaseRuntimeKey())
+	if tab.SessionLeaseRuntimeKey() != "" {
+		t.Fatalf("tab still reports lease key %q after release", tab.SessionLeaseRuntimeKey())
 	}
 	if agent.SessionLeaseHeldByCurrentRuntime(key) {
 		t.Fatal("lease registry still lists the session as held after the release")
@@ -70,7 +70,7 @@ func TestReleaseDetachedSessionKeepsLeaseWhenSnapshotFails(t *testing.T) {
 	}
 	ctrl := &idleReleaseCtrl{unsaved: true, snapshotErr: context.DeadlineExceeded}
 	tab := &WorkspaceTab{ID: "lease_tab_snapshot", Ctrl: ctrl}
-	tab.adoptSessionLease(lease)
+	tabAdoptSessionLease(tab, lease)
 	key := sessionRuntimeKey(sessionPath)
 	a.detachedSessions[key] = tab
 

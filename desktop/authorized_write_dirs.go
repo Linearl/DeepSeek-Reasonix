@@ -66,7 +66,7 @@ func (a *App) ListSessionWriteDirs() []*SessionWriteDirsView {
 	a.mu.RLock()
 	defer a.mu.RUnlock()
 	for _, tab := range a.tabs {
-		if tab == nil || tab.removed || tab.Ctrl == nil {
+		if tab == nil || tab.Removed || tab.Ctrl == nil {
 			continue
 		}
 		view := &SessionWriteDirsView{
@@ -104,7 +104,7 @@ func (a *App) sessionWriteDirsController(tabID string) (*control.Controller, err
 		return nil, fmt.Errorf("no active session for session-scope write directory")
 	}
 	tab := a.tabByID(tabID)
-	if tab == nil || tab.removed || tab.Ctrl == nil {
+	if tab == nil || tab.Removed || tab.Ctrl == nil {
 		return nil, fmt.Errorf("session %q is not available for write directories", tabID)
 	}
 	if c, ok := tab.Ctrl.(*control.Controller); ok {

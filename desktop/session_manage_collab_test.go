@@ -175,8 +175,8 @@ func TestMoveCollabTopicToGroupMovesAndPublishesRevision(t *testing.T) {
 		t.Fatal(err)
 	}
 	events := make(chan runtimeEventEnvelope, 8)
-	app.runtimeEvents.emit = func(ctx context.Context, name string, payload ...any) {
-		events <- runtimeEventEnvelope{ctx: ctx, name: name, payload: append([]any(nil), payload...)}
+	app.runtimeEvents.EmitFn = func(ctx context.Context, name string, payload ...any) {
+		events <- runtimeEventEnvelope{Ctx: ctx, Name: name, Payload: append([]any(nil), payload...)}
 	}
 
 	result, err := app.moveCollabTopicToGroup("topic-a", "", "project", root, "", "Team")
@@ -195,7 +195,7 @@ func TestMoveCollabTopicToGroupMovesAndPublishesRevision(t *testing.T) {
 	for !found {
 		select {
 		case event := <-events:
-			if event.name == "project-tree:changed" {
+			if event.Name == "project-tree:changed" {
 				found = true
 			}
 		case <-deadline:

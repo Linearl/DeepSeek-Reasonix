@@ -30,14 +30,14 @@ func (a *App) SetQualityFloorForTab(tabID, floor string) error {
 	if tab == nil {
 		return a.workspaceNotReadyErr(nil)
 	}
-	tab.turnStartMu.Lock()
-	defer tab.turnStartMu.Unlock()
+	tab.TurnStartMu.Lock()
+	defer tab.TurnStartMu.Unlock()
 	a.mu.Lock()
 	if a.tabs[tab.ID] != tab {
 		a.mu.Unlock()
 		return a.workspaceNotReadyErr(nil)
 	}
-	tab.qualityFloor = normalized
+	tab.QualityFloor = normalized
 	ctrl := tab.Ctrl
 	tabIDForSave := tab.ID
 	a.mu.Unlock()
@@ -81,7 +81,7 @@ func derivedQualityFloor(tab *WorkspaceTab) derivedFloor {
 		return derivedFloor{floor: control.QualityFloorStandard}
 	}
 	isolated := worktree.IsManagedPath(tab.WorkspaceRoot, config.DeliveryWorktreeDir())
-	if strings.TrimSpace(tab.qualityFloor) == control.QualityFloorDelivery {
+	if strings.TrimSpace(tab.QualityFloor) == control.QualityFloorDelivery {
 		return derivedFloor{floor: control.QualityFloorDelivery, isolated: isolated}
 	}
 	if isolated {
@@ -97,15 +97,6 @@ func derivedQualityFloor(tab *WorkspaceTab) derivedFloor {
 // left empty — derivedQualityFloor infers delivery for them at read time —
 // so the UI keeps the "(inferred)" distinction until the user chooses.
 // Other tabs inherit the sibling tab's explicit delivery choice.
-func tabQualityFloor(workspaceRoot string, siblingExplicit string) string {
-	if worktree.IsManagedPath(workspaceRoot, config.DeliveryWorktreeDir()) {
-		return ""
-	}
-	if strings.TrimSpace(siblingExplicit) == control.QualityFloorDelivery {
-		return control.QualityFloorDelivery
-	}
-	return control.QualityFloorStandard
-}
 
 // applyTabQualityFloorToController pushes the recorded floor (or the
 // worktree-inferred one) onto a controller before it takes over a session.
@@ -147,14 +138,6 @@ func agentPresetForFloor(floor string) string {
 		return boot.AgentPresetDelivery
 	}
 	return boot.AgentPresetStandard
-}
-
-// qualityFloorSafe reads the recorded floor; nil-safe for lookups.
-func (t *WorkspaceTab) qualityFloorSafe() string {
-	if t == nil {
-		return ""
-	}
-	return t.qualityFloor
 }
 
 // firstCtrlFloor prefers the controller's live floor, falling back to the

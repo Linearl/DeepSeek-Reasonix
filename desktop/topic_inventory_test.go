@@ -164,9 +164,9 @@ func TestBlankTopicRuntimeVisibilityIsDeterministic(t *testing.T) {
 	app := NewApp()
 	app.mu.Lock()
 	app.tabs["blank"] = &WorkspaceTab{ID: "blank", Scope: "global", TopicID: "topic-blank",
-		TopicTitle: defaultTopicTitle, topicTitleSource: topicTitleSourceAuto, SessionPath: blankPath}
+		TopicTitle: defaultTopicTitle, TopicTitleSource: topicTitleSourceAuto, SessionPath: blankPath}
 	app.tabs["content"] = &WorkspaceTab{ID: "content", Scope: "global", TopicID: "topic-content",
-		TopicTitle: defaultTopicTitle, topicTitleSource: topicTitleSourceAuto, SessionPath: contentPath}
+		TopicTitle: defaultTopicTitle, TopicTitleSource: topicTitleSourceAuto, SessionPath: contentPath}
 	app.mu.Unlock()
 
 	labels := func() map[string]string {

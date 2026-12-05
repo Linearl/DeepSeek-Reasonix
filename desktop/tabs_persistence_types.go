@@ -1,63 +1,26 @@
 package main
 
-type desktopTabEntry struct {
-	ID                string  `json:"id"`
-	Scope             string  `json:"scope"`
-	WorkspaceRoot     string  `json:"workspaceRoot"`
-	TopicID           string  `json:"topicId"`
-	SessionPath       string  `json:"sessionPath,omitempty"`
-	ReadOnly          bool    `json:"readOnly,omitempty"`
-	TakeoverSpectator bool    `json:"takeoverSpectator,omitempty"`
-	Model             string  `json:"model,omitempty"`
-	Effort            *string `json:"effort,omitempty"`
-	TokenMode         string  `json:"tokenMode,omitempty"`
-	AgentPreset       string  `json:"agentPreset,omitempty"`
-	QualityFloor      string  `json:"qualityFloor,omitempty"`
-	Mode              string  `json:"mode,omitempty"`
-	Goal              string  `json:"goal,omitempty"`
-	ToolApprovalMode  string  `json:"toolApprovalMode,omitempty"`
-	// Autopilot persists the bare-tab unattended flag (task 465, X4 断点 C).
-	// The goal-state sidecar only covers autopilot WITH a running goal; the
-	// bare toggle (SetCollaborationModeForTab("autopilot") with no goal) had
-	// no persistence at all, so every restart silently demoted the tab back
-	// to attended. The restore path re-gates through the task-325 yolo
-	// precondition, so a stale true can never resurrect unattended under
-	// ask/auto.
-	Autopilot bool `json:"autopilot,omitempty"`
-	// PinnedFiles is read-only upgrade input from the unmerged tab-scoped
-	// implementation. New writers persist pins beside the owning session.
-	PinnedFiles []string `json:"pinnedFiles,omitempty"`
-}
-
-type desktopTabsFile struct {
-	Tabs           []desktopTabEntry       `json:"tabs"`
-	ActiveTab      string                  `json:"activeTab"`
-	RemoteTabs     []desktopRemoteTabEntry `json:"remoteTabs,omitempty"`
-	RemoteTabOrder []string                `json:"remoteTabOrder,omitempty"`
-	TabOrder       []string                `json:"tabOrder,omitempty"`
-}
-
 func persistedDesktopTabEntry(tab *WorkspaceTab) desktopTabEntry {
 	return desktopTabEntry{
 		ID:                tab.ID,
 		Scope:             tab.Scope,
 		WorkspaceRoot:     tab.WorkspaceRoot,
 		TopicID:           tab.TopicID,
-		SessionPath:       tab.currentSessionPath(),
+		SessionPath:       tabCurrentSessionPath(tab),
 		ReadOnly:          tab.ReadOnly,
 		TakeoverSpectator: tab.Takeover.Spectator,
-		Model:             tab.model,
-		Effort:            cloneStringPtr(tab.effort),
+		Model:             tab.Model,
+		Effort:            cloneStringPtr(tab.Effort),
 		AgentPreset:       currentTabAgentPreset(tab),
 		TokenMode:         currentTabTokenMode(tab),
-		QualityFloor:      tab.qualityFloor,
+		QualityFloor:      tab.QualityFloor,
 		Mode:              persistedTabMode(currentTabMode(tab)),
 		Goal:              persistedTabGoal(tab),
 		ToolApprovalMode:  persistedToolApprovalMode(currentTabToolApprovalMode(tab)),
-		// tab.autopilot is gate-filtered at every write site (task 325), so
+		// tab.Autopilot is gate-filtered at every write site (task 325), so
 		// the persisted flag is already yolo-consistent; restore re-gates
 		// anyway (X4 断点 C, task 465).
-		Autopilot:   tab.autopilot,
-		PinnedFiles: tab.pendingLegacyPinnedFilesForPersistence(),
+		Autopilot:   tab.Autopilot,
+		PinnedFiles: tab.PendingLegacyPinnedFilesForPersistence(),
 	}
 }

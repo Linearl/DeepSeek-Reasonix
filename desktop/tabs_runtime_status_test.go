@@ -29,7 +29,7 @@ func TestProjectTreeShowsDetachedRuntimeStatus(t *testing.T) {
 	path := writeTopicSessionWithPrompt(t, dir, "detached.jsonl", topicID, topicTitle, "", "detached prompt", time.Now())
 
 	app := NewApp()
-	sink := &tabEventSink{tabID: "detached", app: app}
+	sink := newTabSink("detached", app, nil)
 	runner := &blockingRunner{started: make(chan struct{}), release: make(chan struct{})}
 	ctrl := control.New(control.Options{Runner: runner, SessionDir: dir, SessionPath: path, Label: "detached", Sink: sink})
 	defer ctrl.Close()
@@ -42,8 +42,8 @@ func TestProjectTreeShowsDetachedRuntimeStatus(t *testing.T) {
 		SessionPath:   path,
 		Ctrl:          ctrl,
 		Ready:         true,
-		sink:          sink,
-		disabledMCP:   map[string]ServerView{},
+		Sink:          sink,
+		DisabledMCP:   map[string]ServerView{},
 	}
 
 	ctrl.Submit("keep detached runtime running")
@@ -103,7 +103,7 @@ func TestProjectTreeSplitsMultipleRuntimeSessionsInSameTopic(t *testing.T) {
 		Ctrl:           ctrlA,
 		Ready:          true,
 		ActivityStatus: topicStatusWaitingConfirmation,
-		disabledMCP:    map[string]ServerView{},
+		DisabledMCP:    map[string]ServerView{},
 	}
 	visible := &WorkspaceTab{
 		ID:             "visible",
@@ -115,7 +115,7 @@ func TestProjectTreeSplitsMultipleRuntimeSessionsInSameTopic(t *testing.T) {
 		Ctrl:           ctrlB,
 		Ready:          true,
 		ActivityStatus: topicStatusThinking,
-		disabledMCP:    map[string]ServerView{},
+		DisabledMCP:    map[string]ServerView{},
 	}
 	app.detachedSessions[sessionRuntimeKey(sessionA)] = detached
 	app.tabs[visible.ID] = visible
@@ -203,7 +203,7 @@ func TestProjectTreeShowsBackgroundJobStatus(t *testing.T) {
 		SessionPath:   path,
 		Ctrl:          ctrl,
 		Ready:         true,
-		disabledMCP:   map[string]ServerView{},
+		DisabledMCP:   map[string]ServerView{},
 	}
 	app.tabOrder = []string{"job"}
 	app.activeTabID = "job"
@@ -251,7 +251,7 @@ func TestBackgroundJobNoticeForcesProjectTreeRefresh(t *testing.T) {
 	legacyInvalidations := 0
 	app.projectTreeChangedHook = func() { legacyInvalidations++ }
 	events := make(chan ProjectTreeRuntimeSnapshot, 1)
-	app.runtimeEvents.emit = func(_ context.Context, name string, payload ...any) {
+	app.runtimeEvents.EmitFn = func(_ context.Context, name string, payload ...any) {
 		if name == "project-tree:runtime-changed" && len(payload) == 1 {
 			if snapshot, ok := payload[0].(ProjectTreeRuntimeSnapshot); ok {
 				events <- snapshot
@@ -263,9 +263,9 @@ func TestBackgroundJobNoticeForcesProjectTreeRefresh(t *testing.T) {
 		Scope:       "global",
 		TopicID:     "topic_background_notice",
 		Ready:       true,
-		disabledMCP: map[string]ServerView{},
+		DisabledMCP: map[string]ServerView{},
 	}
-	sink := &tabEventSink{tabID: "job", app: app}
+	sink := newTabSink("job", app, nil)
 
 	sink.Emit(event.Event{Kind: event.Notice, Level: event.LevelInfo, Text: "background bash finished: bash-1"})
 	if legacyInvalidations != 0 {
@@ -334,7 +334,7 @@ func TestTopicActivityStatusClearsOnCompactionDone(t *testing.T) {
 func TestApprovalSettlementEventsDriveSidebarBadge(t *testing.T) {
 	isolateDesktopUserDirs(t)
 	app := NewApp()
-	sink := &tabEventSink{tabID: "settle-badge", app: app}
+	sink := newTabSink("settle-badge", app, nil)
 	app.mu.Lock()
 	app.detachedSessions[sessionRuntimeKey("settle-badge.jsonl")] = &WorkspaceTab{
 		ID:            "settle-badge",
@@ -343,8 +343,8 @@ func TestApprovalSettlementEventsDriveSidebarBadge(t *testing.T) {
 		TopicID:       "topic_settle_badge",
 		SessionPath:   "settle-badge.jsonl",
 		Ready:         true,
-		sink:          sink,
-		disabledMCP:   map[string]ServerView{},
+		Sink:          sink,
+		DisabledMCP:   map[string]ServerView{},
 	}
 	app.mu.Unlock()
 	readBadge := func() string {

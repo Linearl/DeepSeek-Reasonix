@@ -165,10 +165,9 @@ func TestTabEventSinkForwardsImmediateWorkspaceMutation(t *testing.T) {
 	app.workspaceHub = newWorkspaceChangeHub(app)
 	t.Cleanup(func() { app.workspaceHub.close() })
 	waitForWorkspaceHubStartupToSettle(t, app, "a")
-	sink := event.Sync(&tabEventSink{tabID: "a", app: app})
 	before := app.WorkspaceRevisionForTab("a").Revisions
 
-	event.RecordWorkspaceMutation(sink, event.WorkspaceMutation{
+	tabSinkRecordWorkspaceMutation(app, "a", event.WorkspaceMutation{
 		ToolID: "write", ToolName: "write_file", Paths: []string{"file.go"}, Content: true, Tree: true, WorkingTree: true,
 	})
 	after := app.WorkspaceRevisionForTab("a").Revisions

@@ -48,8 +48,8 @@ func (a *App) controllerForTab(tab *WorkspaceTab) control.SessionAPI {
 }
 
 // currentSessionPathFor is the locked form of tab.currentSessionPath: it
-// snapshots Ctrl/SessionPath under a.mu, then queries the controller off-lock.
-// Use it on paths that do not otherwise hold a.mu.
+// snapshots Ctrl/SessionPath under a.Mu, then queries the controller off-lock.
+// Use it on paths that do not otherwise hold a.Mu.
 func (a *App) currentSessionPathFor(tab *WorkspaceTab) string {
 	if tab == nil {
 		return ""
@@ -69,11 +69,11 @@ func (a *App) currentSessionPathFor(tab *WorkspaceTab) string {
 // sessionDirForSnapshot mirrors tabSessionDir for callers that hold a
 // tabRuntimeSnapshot instead of reading the live tab.
 func sessionDirForSnapshot(s tabRuntimeSnapshot) string {
-	if s.workspaceRoot != "" {
-		return desktopSessionDir(s.workspaceRoot)
+	if s.WorkspaceRoot != "" {
+		return desktopSessionDir(s.WorkspaceRoot)
 	}
-	if s.ctrl != nil {
-		if dir := s.ctrl.SessionDir(); dir != "" {
+	if s.Ctrl != nil {
+		if dir := s.Ctrl.SessionDir(); dir != "" {
 			return dir
 		}
 	}
@@ -156,27 +156,27 @@ func (a *App) reportTabSnapshotError(tab *WorkspaceTab, action string, err error
 		tabID = tab.ID
 	}
 	slog.Warn("desktop: session snapshot failed", "tab", tabID, "action", action, "err", err)
-	if tab == nil || tab.sink == nil {
+	if tab == nil || tab.Sink == nil {
 		return
 	}
 	// Autosave fires once per turn; on a persistently failing disk that would
 	// stream a chat warning after every turn. Rate-limit the user-facing
 	// notice per tab (the slog line above records every failure).
 	if action == "autosave" {
-		tab.saveMu.Lock()
+		tab.SaveMu.Lock()
 		now := time.Now()
-		if !tab.lastAutosaveWarnAt.IsZero() && now.Sub(tab.lastAutosaveWarnAt) < autosaveWarnInterval {
-			tab.saveMu.Unlock()
+		if !tab.LastAutosaveWarnAt.IsZero() && now.Sub(tab.LastAutosaveWarnAt) < autosaveWarnInterval {
+			tab.SaveMu.Unlock()
 			return
 		}
-		tab.lastAutosaveWarnAt = now
-		tab.saveMu.Unlock()
+		tab.LastAutosaveWarnAt = now
+		tab.SaveMu.Unlock()
 	}
 	prefix := "Session autosave failed"
 	if strings.TrimSpace(action) != "" && action != "autosave" {
 		prefix = "Session save failed before " + action
 	}
-	tab.sink.Emit(event.Event{Kind: event.Notice, Level: event.LevelWarn, Text: prefix + ": " + snapshotUserNoticeReason(err)})
+	tab.Sink.Emit(event.Event{Kind: event.Notice, Level: event.LevelWarn, Text: prefix + ": " + snapshotUserNoticeReason(err)})
 }
 
 // snapshotInternalErrorMarkers flag Go-internal error texts that must never
@@ -214,8 +214,8 @@ func (a *App) ensureTabControllerWorkspace(tab *WorkspaceTab) error {
 	if tab == nil {
 		return nil
 	}
-	tab.reconcileMu.Lock()
-	defer tab.reconcileMu.Unlock()
+	tab.ReconcileMu.Lock()
+	defer tab.ReconcileMu.Unlock()
 
 	a.mu.RLock()
 	current := a.tabs[tab.ID]
@@ -243,8 +243,8 @@ func (a *App) ensureTabControllerWorkspace(tab *WorkspaceTab) error {
 		tab.Ready = false
 		clearTabStartupError(tab)
 		tab.ActivityStatus = ""
-		if tab.sink == nil {
-			tab.sink = &tabEventSink{tabID: tab.ID, app: a, ctx: a.ctx}
+		if tab.Sink == nil {
+			tab.Sink = newTabSink(tab.ID, a, a.ctx)
 		}
 		hostKey = takeTabSharedHostKey(tab)
 		a.saveTabsLocked()
@@ -292,7 +292,7 @@ func safeControllerSessionDir(ctrl control.SessionAPI) (dir string, ok bool) {
 
 // tabWorkspaceRebuildNeeded reports whether the tab's controller is bound to a
 // workspace or session other than what the tab now wants — the rebuild
-// trigger ensureTabControllerWorkspace acts on. Callers hold tab.reconcileMu.
+// trigger ensureTabControllerWorkspace acts on. Callers hold tab.ReconcileMu.
 func (a *App) tabWorkspaceRebuildNeeded(tab *WorkspaceTab, ctrl control.SessionAPI) bool {
 	path, hasBinding := a.reconcileTabWithPinnedSessionMeta(tab)
 	desiredRoot := strings.TrimSpace(tab.WorkspaceRoot)

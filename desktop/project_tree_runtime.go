@@ -31,9 +31,9 @@ func syncRuntimeWorkspaceRootSpelling(tab *WorkspaceTab, projects []desktopProje
 	return true
 }
 
-// catalogRuntimeSnapshots copies runtime identity under App.mu, then lets all
+// catalogRuntimeSnapshots copies runtime identity under App.Mu, then lets all
 // controller calls happen after the app lock is released. Controllers own
-// their own locks and must never become part of the App.mu lock order.
+// their own locks and must never become part of the App.Mu lock order.
 func (a *App) catalogRuntimeSnapshots() []catalogRuntimeSnapshot {
 	if a == nil {
 		return []catalogRuntimeSnapshot{}
@@ -47,7 +47,7 @@ func (a *App) catalogRuntimeSnapshots() []catalogRuntimeSnapshot {
 		snapshots = append(snapshots, catalogRuntimeSnapshot{
 			scope: tab.Scope, workspaceRoot: tab.WorkspaceRoot, topicID: tab.TopicID,
 			sessionPath: tab.SessionPath, activity: tab.ActivityStatus, topicTitle: tab.TopicTitle,
-			topicTitleSource: tab.topicTitleSource, ctrl: tab.Ctrl, open: open,
+			topicTitleSource: tab.TopicTitleSource, ctrl: tab.Ctrl, open: open,
 		})
 	}
 	for _, tab := range a.tabs {
@@ -59,7 +59,7 @@ func (a *App) catalogRuntimeSnapshots() []catalogRuntimeSnapshot {
 	a.mu.RUnlock()
 	// 740: re-attribute each snapshot to the catalog filing after the lock is
 	// released (the catalog read takes its own lock, so it must never join the
-	// App.mu lock order) so every consumer — runtime overlays, runtime-only
+	// App.Mu lock order) so every consumer — runtime overlays, runtime-only
 	// page merges, and the runtime snapshot grouping — sees one identity.
 	a.applyCatalogFiledIdentity(snapshots)
 	return snapshots
@@ -157,7 +157,7 @@ func (a *App) closeTab(tabID string, allowDetach bool) error {
 // replenishScopeForTab captures the scope/workspace root a replacement blank
 // tab should inherit, BEFORE the close removes the binding. A project tab
 // replenishes into the same project; anything else replenishes as a global
-// new-conversation tab. Called without holding a.mu (takes a read lock).
+// new-conversation tab. Called without holding a.Mu (takes a read lock).
 func (a *App) replenishScopeForTab(tabID string) (string, string) {
 	a.mu.RLock()
 	defer a.mu.RUnlock()
@@ -284,7 +284,7 @@ func (a *App) reapStaleTopicActivityStatus(now time.Time) {
 // "待确认" badge over a finished conversation). waiting_confirmation still
 // waits on the USER, so the silence-based TTL watchdog must never reap it; the
 // controller corroboration here is the only sanctioned clear. The controller
-// query takes the controller's own lock, so it runs outside App.mu (the same
+// query takes the controller's own lock, so it runs outside App.Mu (the same
 // lock order rule as catalogRuntimeSnapshots).
 func (a *App) reconcileTabActivityStatus(tab *WorkspaceTab) bool {
 	if a == nil || tab == nil {

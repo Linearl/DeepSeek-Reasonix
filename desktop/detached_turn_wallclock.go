@@ -5,7 +5,7 @@ package main
 // 诊断报告（worktrees/tl1493/docs/reports-diag/装机挂死诊断-20261108.md）§2.2
 // 定案的车队源头：协调线自检心跳（task 264 detached 后台）的回合 10:27 起失
 // 控——checkpoint/jsonl 冻结、CPU 268%、goroutine 80→111，保存家族随之停摆
-// 并长时占 a.mu 写锁（§3 同类扫描 #7：所有 detached 长回合任务机制上都有此
+// 并长时占 a.Mu 写锁（§3 同类扫描 #7：所有 detached 长回合任务机制上都有此
 // 风险）。心跳引擎此前对提交出去的回合没有任何时长上界。
 //
 // 机制：后台心跳回合提交成功后（与 park 同一 fence，background &&
@@ -65,7 +65,7 @@ func (a *App) detachedTurnWallClockLimit() time.Duration {
 
 // armDetachedTurnWallClock watches one submitted detached/background turn and
 // cancels it through the existing cancel path when it exceeds the cap. Never
-// touches a.mu — the captured controller answers for itself.
+// touches a.Mu — the captured controller answers for itself.
 func (a *App) armDetachedTurnWallClock(taskID, tabID string, ctrl control.SessionAPI) {
 	limit := a.detachedTurnWallClockLimit()
 	if limit <= 0 || ctrl == nil {

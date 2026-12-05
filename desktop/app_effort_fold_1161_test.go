@@ -74,16 +74,16 @@ func effortFold1161App(t *testing.T) (*App, *WorkspaceTab, *runningStatusControl
 		ID:          "test",
 		Scope:       "global",
 		Ready:       true,
-		disabledMCP: map[string]ServerView{},
+		DisabledMCP: map[string]ServerView{},
 	}
 	notices := &[]event.Event{}
-	tab.sink = &tabEventSink{tabID: tab.ID, app: app}
-	tab.sink.SetBotSink(event.FuncSink(func(e event.Event) {
+	tab.Sink = newTabSink(tab.ID, app, nil)
+	tab.Sink.SetBotSink(event.FuncSink(func(e event.Event) {
 		if e.Kind == event.Notice {
 			*notices = append(*notices, e)
 		}
 	}))
-	installNoopRuntimeEvents(app, tab.sink)
+	installNoopRuntimeEvents(app, tab.Sink)
 	app.tabs = map[string]*WorkspaceTab{tab.ID: tab}
 	app.tabOrder = []string{tab.ID}
 	app.activeTabID = tab.ID
@@ -99,7 +99,7 @@ func effortFold1161App(t *testing.T) (*App, *WorkspaceTab, *runningStatusControl
 func tabEffortOf1161(app *App, tab *WorkspaceTab) *string {
 	app.mu.RLock()
 	defer app.mu.RUnlock()
-	return cloneStringPtr(tab.effort)
+	return cloneStringPtr(tab.Effort)
 }
 
 // TestEffortSwitchPerRequestOnOfficialDeepSeek is the root-cause regression

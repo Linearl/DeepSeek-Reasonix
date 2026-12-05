@@ -593,7 +593,7 @@ func TestStartHangAnalysisHostsSessionInGlobalNotActiveProject(t *testing.T) {
 	app.ctx = context.Background()
 	app.readyHook = func() {}
 	var activatedEvent *BackendTabActivatedEvent
-	app.runtimeEvents.emit = func(_ context.Context, name string, args ...any) {
+	app.runtimeEvents.EmitFn = func(_ context.Context, name string, args ...any) {
 		if name != tabBackendActivatedEvent || len(args) == 0 {
 			return
 		}

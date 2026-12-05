@@ -111,7 +111,7 @@ tier = "lazy"
 	if err := config.DefaultMCPActivationStore().SetServerEnabled(entry, dir, false); err != nil {
 		t.Fatal(err)
 	}
-	app.activeTab().disabledMCP["playwright"] = ServerView{Name: "playwright", Status: "disabled", Enabled: false}
+	app.activeTab().DisabledMCP["playwright"] = ServerView{Name: "playwright", Status: "disabled", Enabled: false}
 
 	if err := app.UpdateMCPServer("playwright", MCPServerInput{
 		Name:      "playwright",
@@ -177,7 +177,7 @@ args = ["-y", "@playwright/mcp"]
 	app := NewApp()
 	app.setTestCtrl(control.New(control.Options{Host: plugin.NewHost()}), "")
 	defer app.activeCtrl().Close()
-	app.activeTab().disabledMCP["playwright"] = ServerView{}
+	app.activeTab().DisabledMCP["playwright"] = ServerView{}
 
 	if err := app.UpdateMCPServer("playwright", MCPServerInput{
 		Name:      "playwright",

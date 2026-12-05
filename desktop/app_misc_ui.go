@@ -79,15 +79,15 @@ var previewMediaMIMEs = map[string]string{
 
 func (a *App) noticeForTab(tabID, text string) {
 	tab := a.tabByID(tabID)
-	if tab != nil && tab.sink != nil {
-		tab.sink.Emit(event.Event{Kind: event.Notice, Level: event.LevelInfo, Text: text})
+	if tab != nil && tab.Sink != nil {
+		tab.Sink.Emit(event.Event{Kind: event.Notice, Level: event.LevelInfo, Text: text})
 	}
 }
 
 func (a *App) warnForTab(tabID, text string) {
 	tab := a.tabByID(tabID)
-	if tab != nil && tab.sink != nil {
-		tab.sink.Emit(event.Event{Kind: event.Notice, Level: event.LevelWarn, Text: text})
+	if tab != nil && tab.Sink != nil {
+		tab.Sink.Emit(event.Event{Kind: event.Notice, Level: event.LevelWarn, Text: text})
 	}
 }
 

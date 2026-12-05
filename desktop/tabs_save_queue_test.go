@@ -69,7 +69,7 @@ func TestSaveTabsQueueSyncFallbackBeforeFlusherStarts(t *testing.T) {
 }
 
 // TestSaveTabsQueueDefersWriteOffLockUntilDrain is the task-653 core
-// assertion: with the flusher running, saveTabsLocked under App.mu leaves no
+// assertion: with the flusher running, saveTabsLocked under App.Mu leaves no
 // file behind — the write moved out of the lock-held caller — and
 // flushQueuedTabsSave drains the newest snapshot to disk with the collected
 // version.
@@ -117,11 +117,11 @@ func TestSaveTabsQueueCoalescesBurstIntoSingleFlush(t *testing.T) {
 	openGate, flushCount := startGatedTabsFlusher(t, app)
 
 	app.mu.Lock()
-	tab.model = "burst-1"
+	tab.Model = "burst-1"
 	app.saveTabsLocked()
-	tab.model = "burst-2"
+	tab.Model = "burst-2"
 	app.saveTabsLocked()
-	tab.model = "burst-3"
+	tab.Model = "burst-3"
 	app.saveTabsLocked()
 	v3 := app.TabsSaveVersion
 	app.tabsSaveQueue.mu.Lock()

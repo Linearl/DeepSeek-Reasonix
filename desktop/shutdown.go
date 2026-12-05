@@ -240,7 +240,7 @@ func (a *App) shutdownBody() {
 				"tab", it.tab.ID, "timeout", shutdownTabCloseTimeout)
 		}
 		if !a.returnTakeoverLeaseForShutdown(it.tab) {
-			it.tab.releaseSessionLease()
+			it.tab.ReleaseSessionLease()
 		}
 		a.mu.Lock()
 		a.releaseSessionRuntimeLocked(it.tab)

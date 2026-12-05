@@ -57,7 +57,7 @@ func TestSetDesktopCurrencyRebindsLedgerWithoutControllerRebuild(t *testing.T) {
 	}, billing.UsageTokens{PromptTokens: 1_000_000}, nowUTC())
 	tab := &WorkspaceTab{
 		ID: "billing", Ctrl: ctrl,
-		usageTelemetry: tabcore.SessionUsageStats{CostLedger: ledger, SessionCost: 1, SessionCurrency: "USD", SessionCostComplete: true},
+		UsageTelemetry: tabcore.SessionUsageStats{CostLedger: ledger, SessionCost: 1, SessionCurrency: "USD", SessionCostComplete: true},
 	}
 	app := &App{tabs: map[string]*WorkspaceTab{tab.ID: tab}, tabOrder: []string{tab.ID}, activeTabID: tab.ID}
 
@@ -67,7 +67,7 @@ func TestSetDesktopCurrencyRebindsLedgerWithoutControllerRebuild(t *testing.T) {
 	if tab.Ctrl != ctrl {
 		t.Fatal("display-only currency change replaced the controller")
 	}
-	quote := tab.telemetrySnapshot().Usage.SessionCostQuote
+	quote := tabTelemetrySnapshotFor(tab).Usage.SessionCostQuote
 	if quote == nil || quote.Selected == nil || quote.Selected.Currency != "CNY" || quote.Selected.Amount != "7" {
 		t.Fatalf("rebound quote = %+v, want selected CNY 7", quote)
 	}
@@ -81,7 +81,7 @@ func TestBalanceForTabRejectsPreviousSessionResponse(t *testing.T) {
 		balance: &billing.Balance{Available: true, Infos: []billing.Info{{Currency: "CNY", TotalBalance: "70.16"}}},
 	}
 	tab := &WorkspaceTab{ID: "billing", Ctrl: ctrl}
-	tab.resetTelemetry("old-session.jsonl")
+	tabResetTelemetry(tab, "old-session.jsonl")
 	app := &App{
 		ctx: context.Background(), tabs: map[string]*WorkspaceTab{tab.ID: tab},
 		tabOrder: []string{tab.ID}, activeTabID: tab.ID,
@@ -90,13 +90,13 @@ func TestBalanceForTabRejectsPreviousSessionResponse(t *testing.T) {
 	done := make(chan BalanceInfo, 1)
 	go func() { done <- app.BalanceForTab(tab.ID) }()
 	<-ctrl.started
-	tab.resetTelemetry("new-session.jsonl")
+	tabResetTelemetry(tab, "new-session.jsonl")
 	close(ctrl.release)
 	<-done
 
-	tab.telemMu.Lock()
-	display := tab.runtimeCostDisplayCurrency
-	tab.telemMu.Unlock()
+	tab.TelemMu.Lock()
+	display := tab.RuntimeCostDisplayCurrency
+	tab.TelemMu.Unlock()
 	if display != "" {
 		t.Fatalf("previous-session balance rebound new session to %q", display)
 	}
@@ -120,9 +120,9 @@ func TestBalanceForTabRejectsPreviousControllerResponse(t *testing.T) {
 	close(ctrl.release)
 	<-done
 
-	tab.telemMu.Lock()
-	display := tab.runtimeCostDisplayCurrency
-	tab.telemMu.Unlock()
+	tab.TelemMu.Lock()
+	display := tab.RuntimeCostDisplayCurrency
+	tab.TelemMu.Unlock()
 	if display != "" {
 		t.Fatalf("previous-controller balance rebound current controller to %q", display)
 	}
@@ -146,9 +146,9 @@ func TestBalanceForTabRejectsResponseAfterExplicitCurrencyChange(t *testing.T) {
 	close(ctrl.release)
 	<-done
 
-	tab.telemMu.Lock()
-	display := tab.runtimeCostDisplayCurrency
-	tab.telemMu.Unlock()
+	tab.TelemMu.Lock()
+	display := tab.RuntimeCostDisplayCurrency
+	tab.TelemMu.Unlock()
 	if display != "" {
 		t.Fatalf("auto balance response overrode explicit USD with %q", display)
 	}
@@ -164,9 +164,9 @@ func TestBalanceForTabFailureDoesNotChangeDisplayBinding(t *testing.T) {
 	if got.Err == "" {
 		t.Fatal("BalanceForTab error was not reported")
 	}
-	tab.telemMu.Lock()
-	display := tab.runtimeCostDisplayCurrency
-	tab.telemMu.Unlock()
+	tab.TelemMu.Lock()
+	display := tab.RuntimeCostDisplayCurrency
+	tab.TelemMu.Unlock()
 	if display != "" {
 		t.Fatalf("failed balance rebound display to %q", display)
 	}

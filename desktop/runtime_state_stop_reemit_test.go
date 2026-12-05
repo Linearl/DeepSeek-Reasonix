@@ -18,33 +18,33 @@ func TestTabSinkRuntimeStateChangedReemitsSupersededEvents(t *testing.T) {
 	tab := &WorkspaceTab{ID: "tab-510", Scope: "global", Ctrl: ctrl}
 	a := &App{tabs: map[string]*WorkspaceTab{tab.ID: tab}, detachedSessions: map[string]*WorkspaceTab{}, ctx: context.Background()}
 	delivered := make(chan capturedWireEvent, 16)
-	a.runtimeEvents.emit = func(_ context.Context, name string, payload ...any) {
+	a.runtimeEvents.EmitFn = func(_ context.Context, name string, payload ...any) {
 		if len(payload) != 1 {
 			t.Errorf("runtime emit payload count = %d, want 1", len(payload))
 			return
 		}
 		delivered <- capturedWireEvent{name: name, payload: payload[0]}
 	}
-	tab.sink = &tabEventSink{tabID: tab.ID, app: a}
+	tab.Sink = newTabSink(tab.ID, a, nil)
 	// 预热投影：revision 记账一次，此后内容不变则 revision 稳定（重复补发自去重）。
 	a.GetRuntimeStateSnapshot()
 
 	// ① 落后修订的事件（旧代码在此静默 return）：必须仍补发，且带控制器现状。
-	tab.sink.RuntimeStateChanged(event.RuntimeStateSnapshot{SchemaVersion: 1, RuntimeEpoch: "e1", Revision: 1})
+	tab.Sink.RuntimeStateChanged(event.RuntimeStateSnapshot{SchemaVersion: 1, RuntimeEpoch: "e1", Revision: 1})
 	projection := waitForRuntimeReemit(t, delivered)
 	if len(projection.Sessions) != 1 || projection.Sessions[0].State.Revision != 5 || !projection.Sessions[0].State.Running {
 		t.Fatalf("re-emitted projection lost the current controller state: %+v", projection.Sessions)
 	}
 
 	// ② 换纪元的事件同样补发（epoch 不匹配也曾被静默吞掉）。
-	tab.sink.RuntimeStateChanged(event.RuntimeStateSnapshot{SchemaVersion: 1, RuntimeEpoch: "epoch-from-a-past-life", Revision: 99})
+	tab.Sink.RuntimeStateChanged(event.RuntimeStateSnapshot{SchemaVersion: 1, RuntimeEpoch: "epoch-from-a-past-life", Revision: 99})
 	waitForRuntimeReemit(t, delivered)
 
 	// ③ 无控制器的 tab 不发（通道语义保持）。
 	bare := &WorkspaceTab{ID: "tab-510-bare", Scope: "global"}
 	a.tabs[bare.ID] = bare
-	bare.sink = &tabEventSink{tabID: bare.ID, app: a}
-	bare.sink.RuntimeStateChanged(event.RuntimeStateSnapshot{SchemaVersion: 1, RuntimeEpoch: "e1", Revision: 1})
+	bare.Sink = newTabSink(bare.ID, a, nil)
+	bare.Sink.RuntimeStateChanged(event.RuntimeStateSnapshot{SchemaVersion: 1, RuntimeEpoch: "e1", Revision: 1})
 	select {
 	case got := <-delivered:
 		t.Fatalf("sink without a controller must not emit: %+v", got)

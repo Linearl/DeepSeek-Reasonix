@@ -58,27 +58,6 @@ type ContextMaintenanceInfo struct {
 	ContextBudget     *ContextBudgetInfo             `json:"contextBudget,omitempty"`
 }
 
-// ContextBudgetInfo is the optional send-time admission view. Older desktop
-// builds ignore unknown fields; omission is the compatibility default.
-type ContextBudgetInfo struct {
-	WindowMode            string `json:"windowMode,omitempty"`
-	LimitMode             string `json:"limitMode,omitempty"`
-	Source                string `json:"source,omitempty"`
-	WindowTokens          int    `json:"windowTokens,omitempty"`
-	PromptTokens          int    `json:"promptTokens,omitempty"`
-	AutoOutputTokens      int    `json:"autoOutputTokens,omitempty"`
-	MaxOutputTokens       int    `json:"maxOutputTokens,omitempty"`
-	RequestedOutputTokens int    `json:"requestedOutputTokens,omitempty"`
-	EffectiveOutputTokens int    `json:"effectiveOutputTokens,omitempty"`
-	ReserveTokens         int    `json:"reserveTokens,omitempty"`
-	PhysicalRemaining     int    `json:"physicalRemaining,omitempty"`
-	Clipped               bool   `json:"clipped,omitempty"`
-	LastRecovery          string `json:"lastRecovery,omitempty"`
-	ObservedWindow        int    `json:"observedWindow,omitempty"`
-	ObservedPrompt        int    `json:"observedPrompt,omitempty"`
-	ObservedCompletion    int    `json:"observedCompletion,omitempty"`
-}
-
 type ContextMaintenanceReceiptInfo struct {
 	OperationID         string `json:"operationId,omitempty"`
 	Status              string `json:"status,omitempty"`

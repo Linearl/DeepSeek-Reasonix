@@ -67,7 +67,7 @@ func TestHeartbeatBackgroundParksOwnTurnAfterSubmit(t *testing.T) {
 	app := NewApp()
 	app.ctx = context.Background()
 	app.readyHook = func() {}
-	app.runtimeEvents.emit = func(context.Context, string, ...any) {}
+	app.runtimeEvents.EmitFn = func(context.Context, string, ...any) {}
 	engine := heartbeat.NewEngine(newHeartbeatHost(app))
 	engine.HeartbeatBackground = func() bool { return true }
 	seed := HeartbeatTask{
@@ -117,8 +117,8 @@ func TestHeartbeatBackgroundParksOwnTurnAfterSubmit(t *testing.T) {
 	// Publish over the async build (same injection shape as the cold-boot
 	// harness): stop the real build, then land the real controller as ready.
 	app.mu.Lock()
-	if hbTab.buildCancel != nil {
-		hbTab.buildCancel()
+	if hbTab.BuildCancel != nil {
+		hbTab.BuildCancel()
 	}
 	hbTab.Ctrl = ctrl
 	hbTab.Ready = true
@@ -236,7 +236,7 @@ func TestHeartbeatBackgroundLeavesUserVisibleTabAlone(t *testing.T) {
 	app := NewApp()
 	app.ctx = context.Background()
 	app.readyHook = func() {}
-	app.runtimeEvents.emit = func(context.Context, string, ...any) {}
+	app.runtimeEvents.EmitFn = func(context.Context, string, ...any) {}
 	engine := heartbeat.NewEngine(newHeartbeatHost(app))
 	engine.HeartbeatBackground = func() bool { return true }
 	seed := HeartbeatTask{
@@ -279,7 +279,7 @@ func TestHeartbeatBackgroundLeavesUserVisibleTabAlone(t *testing.T) {
 	// The stub controller never emits the TurnDone whose fan-out clears the
 	// tab sink's in-flight marker; the user-visible equivalent (a finished
 	// turn) is what run 2 needs the surface to look like.
-	tab.sink.cancelTurnStart()
+	tab.Sink.CancelTurnStart()
 
 	// Run 2: the tab is user-visible before the snapshot — it must stay.
 	engine.ExecuteTask(first)
@@ -407,7 +407,7 @@ func TestHeartbeatBackgroundBusySkipDefersParkUntilIdle(t *testing.T) {
 	app := NewApp()
 	app.ctx = context.Background()
 	app.readyHook = func() {}
-	app.runtimeEvents.emit = func(context.Context, string, ...any) {}
+	app.runtimeEvents.EmitFn = func(context.Context, string, ...any) {}
 	engine := heartbeat.NewEngine(newHeartbeatHost(app))
 	engine.HeartbeatBackground = func() bool { return true }
 	seed := HeartbeatTask{
@@ -464,7 +464,7 @@ func TestHeartbeatBackgroundSlowBootDefersParkAfterPublish(t *testing.T) {
 	app := NewApp()
 	app.ctx = context.Background()
 	app.readyHook = func() {}
-	app.runtimeEvents.emit = func(context.Context, string, ...any) {}
+	app.runtimeEvents.EmitFn = func(context.Context, string, ...any) {}
 	engine := heartbeat.NewEngine(newHeartbeatHost(app))
 	engine.HeartbeatBackground = func() bool { return true }
 	seed := HeartbeatTask{

@@ -3,6 +3,7 @@ package main
 import (
 	"os"
 	"path/filepath"
+	"reasonix/desktop/internal/desktop/tabcore"
 	"runtime"
 	"strings"
 	"testing"
@@ -81,21 +82,21 @@ func TestEnsureSessionLeaseReusesHeldLease(t *testing.T) {
 	}
 
 	tab := &WorkspaceTab{ID: "tab_reuse"}
-	if err := tab.ensureSessionLease(path); err != nil {
+	if err := tabEnsureSessionLease(tab, path); err != nil {
 		t.Fatalf("first ensure: %v", err)
 	}
-	defer tab.releaseSessionLease()
+	defer tab.ReleaseSessionLease()
 
 	acquires := 0
-	sessionLeaseAcquireHookForTest = func() { acquires++ }
-	defer func() { sessionLeaseAcquireHookForTest = nil }()
+	tabcore.SessionLeaseAcquireHookForTest = func() { acquires++ }
+	defer func() { tabcore.SessionLeaseAcquireHookForTest = nil }()
 
 	// Same path again — and the lease's own (canonical) form: both must hit
 	// the fast path instead of re-acquiring against our own registry entry.
-	if err := tab.ensureSessionLease(path); err != nil {
+	if err := tabEnsureSessionLease(tab, path); err != nil {
 		t.Fatalf("re-ensure same path: %v", err)
 	}
-	if err := tab.ensureSessionLease(tab.sessionLeaseRuntimeKey()); err != nil {
+	if err := tabEnsureSessionLease(tab, tab.SessionLeaseRuntimeKey()); err != nil {
 		t.Fatalf("re-ensure canonical form: %v", err)
 	}
 	if acquires != 0 {

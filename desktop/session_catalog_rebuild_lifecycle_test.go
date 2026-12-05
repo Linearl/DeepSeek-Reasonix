@@ -126,7 +126,7 @@ func TestRebuildSessionCatalogReturnsWithOrdinaryWatcherRunning(t *testing.T) {
 	oldRevision := oldCatalog.Status().Revision
 	app.ctx = context.Background()
 	events := make(chan ProjectTreeChangedV2, 8)
-	app.runtimeEvents.emit = func(_ context.Context, name string, payload ...any) {
+	app.runtimeEvents.EmitFn = func(_ context.Context, name string, payload ...any) {
 		if name != "project-tree:changed-v2" || len(payload) != 1 {
 			return
 		}

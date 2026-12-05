@@ -70,11 +70,11 @@ func asyncEffortTab(t *testing.T, app *App, dir string, record func(name string)
 
 	app.readyHook = func() {}
 	tab := reloadRuntimeTab(t, app, dir, oldCtrl)
-	tab.sink = &tabEventSink{tabID: tab.ID, app: app, ctx: context.Background()}
-	tab.sink.runtimeEvents.emit = func(_ context.Context, name string, _ ...any) { record(name) }
+	tab.Sink = newTabSink(tab.ID, app, context.Background())
+	tab.Sink.RuntimeEvents.EmitFn = func(_ context.Context, name string, _ ...any) { record(name) }
 	// The stub executor's provider exposes no per-request vocabulary, so the
 	// fast paths decline and the fallback (async since tl1388) runs.
-	tab.model = "official-ds/deepseek-v4-pro"
+	tab.Model = "official-ds/deepseek-v4-pro"
 	return tab, oldCtrl
 }
 
@@ -90,7 +90,7 @@ func TestSetEffortForTabAsyncFallbackReturnsBeforeSwap(t *testing.T) {
 	var eventNames []string
 	app := NewApp()
 	app.ctx = context.Background()
-	app.runtimeEvents.emit = func(_ context.Context, name string, _ ...any) {
+	app.runtimeEvents.EmitFn = func(_ context.Context, name string, _ ...any) {
 		mu.Lock()
 		eventNames = append(eventNames, name)
 		mu.Unlock()
@@ -125,7 +125,7 @@ func TestSetEffortForTabAsyncFallbackReturnsBeforeSwap(t *testing.T) {
 		t.Fatalf("tab.Ctrl = %T, want the rebuilt replacement controller", tab.Ctrl)
 	}
 	app.mu.RLock()
-	effort := tab.effort
+	effort := tab.Effort
 	app.mu.RUnlock()
 	if effort == nil || *effort != "low" {
 		t.Fatalf("tab.effort after the async rebuild = %v, want low", effort)
@@ -158,7 +158,7 @@ func TestSetEffortForTabTwoRapidSwitchesLandLastLevel(t *testing.T) {
 	asyncEffortTestConfig(t)
 	app := NewApp()
 	app.ctx = context.Background()
-	app.runtimeEvents.emit = func(context.Context, string, ...any) {}
+	app.runtimeEvents.EmitFn = func(context.Context, string, ...any) {}
 	dir := config.SessionDir()
 	tab, _ := asyncEffortTab(t, app, dir, func(string) {})
 
@@ -176,7 +176,7 @@ func TestSetEffortForTabTwoRapidSwitchesLandLastLevel(t *testing.T) {
 	waitForEffortSettled(t, app, tab.ID)
 
 	app.mu.RLock()
-	effort := tab.effort
+	effort := tab.Effort
 	app.mu.RUnlock()
 	if effort == nil || *effort != "high" {
 		t.Fatalf("tab.effort after two rapid switches = %v, want high (last request wins)", effort)

@@ -54,7 +54,7 @@ func TestRecoveryChainSelectedMatchesSwitchGateOnTabVsCanonical(t *testing.T) {
 	tab := &WorkspaceTab{
 		ID: "topic-tab", Scope: "global", WorkspaceRoot: globalTabWorkspaceRoot(),
 		TopicID: "topic", SessionPath: fork, Ctrl: ctrl, Ready: true,
-		sink: &tabEventSink{tabID: "topic-tab", app: app}, disabledMCP: map[string]ServerView{},
+		Sink: newTabSink("topic-tab", app, nil), DisabledMCP: map[string]ServerView{},
 	}
 	app.tabs[tab.ID] = tab
 	app.tabOrder = []string{tab.ID}

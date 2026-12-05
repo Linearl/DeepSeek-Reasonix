@@ -32,7 +32,7 @@ func (s *blockingCloseTrackingSink) Emit(event.Event) {
 }
 
 func TestTabEventSinkSetBotSinkClosesPreviousSink(t *testing.T) {
-	sink := &tabEventSink{}
+	sink := newTabSink("", nil, nil)
 	first := &closeTrackingSink{}
 	second := &closeTrackingSink{}
 
@@ -56,14 +56,14 @@ func TestTabEventSinkSetBotSinkClosesPreviousSink(t *testing.T) {
 }
 
 func TestTabEventSinkOldTurnDoneDoesNotClearReplacement(t *testing.T) {
-	sink := &tabEventSink{}
+	sink := newTabSink("", nil, nil)
 	old := &blockingCloseTrackingSink{
 		entered: make(chan struct{}),
 		release: make(chan struct{}),
 	}
 	replacement := &closeTrackingSink{}
 
-	if !sink.tryBeginTurn() {
+	if !sink.TryBeginTurn() {
 		t.Fatal("failed to reserve initial turn")
 	}
 	sink.SetBotSink(old)
@@ -79,7 +79,7 @@ func TestTabEventSinkOldTurnDoneDoesNotClearReplacement(t *testing.T) {
 	}
 
 	sink.SetBotSink(replacement)
-	if sink.tryBeginTurn() {
+	if sink.TryBeginTurn() {
 		t.Fatal("new turn admitted before old TurnDone completed")
 	}
 	close(old.release)
@@ -92,14 +92,14 @@ func TestTabEventSinkOldTurnDoneDoesNotClearReplacement(t *testing.T) {
 	if replacement.closed.Load() {
 		t.Fatal("old TurnDone cleared the replacement forwarder")
 	}
-	got, _ := sink.botSinkSnapshot()
+	got, _ := sink.BotSinkSnapshot()
 	if got != replacement {
 		t.Fatalf("attached forwarder = %T, want replacement", got)
 	}
-	if !sink.tryBeginTurn() {
+	if !sink.TryBeginTurn() {
 		t.Fatal("next turn was not admitted after TurnDone completed")
 	}
-	sink.cancelTurnStart()
+	sink.CancelTurnStart()
 	sink.SetBotSink(nil)
 }
 
@@ -109,8 +109,8 @@ func TestTabEventSinkDoesNotBlockOnRuntimeEventsEmit(t *testing.T) {
 	delivered := make(chan string, 2)
 	var calls atomic.Int32
 
-	sink := &tabEventSink{tabID: "tab", ctx: context.Background()}
-	sink.runtimeEvents.emit = func(_ context.Context, name string, payload ...any) {
+	sink := newTabSink("tab", nil, context.Background())
+	sink.RuntimeEvents.EmitFn = func(_ context.Context, name string, payload ...any) {
 		if name != eventChannel {
 			t.Errorf("event name = %q, want %q", name, eventChannel)
 		}
@@ -173,7 +173,7 @@ func TestEmitProjectTreeChangedDoesNotBlockOnRuntimeEventsEmit(t *testing.T) {
 	var legacyCalls atomic.Int32
 
 	app := &App{ctx: context.Background()}
-	app.runtimeEvents.emit = func(_ context.Context, name string, payload ...any) {
+	app.runtimeEvents.EmitFn = func(_ context.Context, name string, payload ...any) {
 		switch name {
 		case "project-tree:runtime-changed":
 			runtimeCalls.Add(1)
@@ -244,7 +244,7 @@ func TestAsyncRuntimeEmitterDrainsBacklogInOrder(t *testing.T) {
 	var calls atomic.Int32
 
 	emitter := &asyncRuntimeEmitter{}
-	emitter.emit = func(_ context.Context, _ string, payload ...any) {
+	emitter.EmitFn = func(_ context.Context, _ string, payload ...any) {
 		if len(payload) != 1 {
 			t.Errorf("payload count = %d, want 1", len(payload))
 			return

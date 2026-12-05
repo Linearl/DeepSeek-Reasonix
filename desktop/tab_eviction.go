@@ -37,7 +37,7 @@ const historyTabEvictionDebounce = 10 * time.Second
 // kickTabEviction schedules an async eviction check for the tab that just lost
 // the foreground. Safe to call for tabs that cannot be evicted — the gate
 // re-verifies everything after the debounce. Armed only on the Wails runtime
-// (a.ctx non-nil), the same convention as startHistoryIdlePrefetch /
+// (a.Ctx non-nil), the same convention as startHistoryIdlePrefetch /
 // startHistoryIndexMigration: a test-constructed App never spawns background
 // goroutines that would reach back into a stale App after the test returns.
 func (a *App) kickTabEviction(tabID string) {
@@ -81,7 +81,7 @@ func (a *App) evictIdleTabRuntimeUnderBarrier(tabID string) {
 
 	a.mu.RLock()
 	tab := a.tabs[tabID]
-	if tab == nil || tab.removed || tab.closing || tab.autopilot || tab.ReadOnly {
+	if tab == nil || tab.Removed || tab.Closing || tab.Autopilot || tab.ReadOnly {
 		a.mu.RUnlock()
 		return
 	}
@@ -91,15 +91,15 @@ func (a *App) evictIdleTabRuntimeUnderBarrier(tabID string) {
 		return
 	}
 	ctrl := tab.Ctrl
-	if ctrl == nil || tab.buildCancel != nil || strings.TrimSpace(tab.StartupErr) != "" {
+	if ctrl == nil || tab.BuildCancel != nil || strings.TrimSpace(tab.StartupErr) != "" {
 		a.mu.RUnlock()
 		return
 	}
-	if tab.hasActiveRuntimeWork() {
+	if tab.HasActiveRuntimeWork() {
 		a.mu.RUnlock()
 		return
 	}
-	sessionPath := tab.currentSessionPath()
+	sessionPath := tabCurrentSessionPath(tab)
 	if strings.TrimSpace(sessionPath) == "" {
 		a.mu.RUnlock()
 		return
@@ -135,11 +135,11 @@ func (a *App) evictIdleTabRuntimeUnderBarrier(tabID string) {
 	a.mu.RLock()
 	// 驱逐执行期间 tab 可能被关掉/换绑：指针与绑定以锁内最新为准。
 	tab = a.tabs[tabID]
-	if tab == nil || tab.removed || tab.Ctrl != ctrl {
+	if tab == nil || tab.Removed || tab.Ctrl != ctrl {
 		a.mu.RUnlock()
 		return
 	}
-	closeSink := tab.sink
+	closeSink := tab.Sink
 	a.mu.RUnlock()
 
 	slog.Info("desktop: evicting idle background tab runtime (tl1281)",
@@ -154,9 +154,9 @@ func (a *App) evictIdleTabRuntimeUnderBarrier(tabID string) {
 	ctrl.Close()
 	a.releaseTabSharedHost(tab)
 	if closeSink != nil {
-		closeSink.clearContext()
+		closeSink.ClearContext()
 	}
-	tab.releaseSessionLease()
+	tab.ReleaseSessionLease()
 	a.mu.Lock()
 	if cur := a.tabs[tabID]; cur == tab {
 		// 回到任务 619② 骨架态：无控制器、冷读可读、点击懒构建。
@@ -179,9 +179,9 @@ func (a *App) awaitIdleTabAutosave(tab *WorkspaceTab) bool {
 	}
 	deadline := time.Now().Add(5 * time.Second)
 	for {
-		tab.saveMu.Lock()
-		saving := tab.saving
-		tab.saveMu.Unlock()
+		tab.SaveMu.Lock()
+		saving := tab.Saving
+		tab.SaveMu.Unlock()
 		if !saving {
 			return true
 		}

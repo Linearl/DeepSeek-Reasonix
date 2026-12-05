@@ -48,7 +48,7 @@ func TestRuntimeStateProjectionRevalidatesLocalBindingAfterSampling(t *testing.T
 			case <-time.After(5 * time.Second):
 				t.Fatal("projection did not reach controller read")
 			}
-			// Acquiring App.mu here is also the deterministic proof that the
+			// Acquiring App.Mu here is also the deterministic proof that the
 			// runtime reader never runs while holding the application lock.
 			a.mu.Lock()
 			switch mutation {

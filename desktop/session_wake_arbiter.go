@@ -109,7 +109,7 @@ func (v wakeVerdict) skipOutcome() appstate.WakeOutcome {
 // （Ctrl 已发布）+ 可写 + 非旁观 + 未移除。1185 的 skeleton 语义（Ctrl=nil
 // 不算活）由此单点定义——四个触发源的投递面扫描全部经它判定。
 func wakeSurfaceLive(tab *WorkspaceTab) bool {
-	return tab != nil && !tab.removed && tab.Ctrl != nil && !tab.ReadOnly && !tab.Takeover.Spectator
+	return tab != nil && !tab.Removed && tab.Ctrl != nil && !tab.ReadOnly && !tab.Takeover.Spectator
 }
 
 // canWakeSession 回答唯一问题：「此会话是否可开轮、谁负责、排除原因」。
@@ -135,7 +135,7 @@ func (a *App) canWakeSession(sessionPath string) wakeVerdict {
 		if tab == nil || !tabMatchesSessionKey(tab, want) {
 			return
 		}
-		if liveOwner != wakeOwnerDetached && tab.removed {
+		if liveOwner != wakeOwnerDetached && tab.Removed {
 			return
 		}
 		v.HasSurface = true
@@ -149,7 +149,7 @@ func (a *App) canWakeSession(sessionPath string) wakeVerdict {
 			if tab.Takeover.Spectator {
 				v.Spectator = true
 			}
-		case tab.buildCancel != nil:
+		case tab.BuildCancel != nil:
 			v.RuntimeLive = true
 			promote(wakeOwnerBuilding)
 		}
@@ -178,7 +178,7 @@ func (a *App) sessionHasLiveRuntimeForPath(sessionPath string) bool {
 // SessionPath），问的是「这张表面的 runtime 活不活」，与路径臂同判据（1185
 // 语义），同在本文件单点定义。
 func wakeTabRuntimeLive(tab *WorkspaceTab) bool {
-	return tab != nil && !tab.removed && (tab.Ctrl != nil || tab.buildCancel != nil)
+	return tab != nil && !tab.Removed && (tab.Ctrl != nil || tab.BuildCancel != nil)
 }
 
 // wakeTabLiveCtrl 是 per-tab 臂的取用器：触发源从仲裁层拿已发布控制器，
@@ -206,7 +206,7 @@ func (a *App) dormantWakeCtrlForSessionPath(sessionPath string) (control.Session
 	defer a.mu.RUnlock()
 	var startupErr string
 	for _, tab := range a.tabs {
-		if tab == nil || tab.removed {
+		if tab == nil || tab.Removed {
 			continue
 		}
 		if !tabMatchesSessionKey(tab, want) {
@@ -417,7 +417,7 @@ func (a *App) sessionCollabTargets() []sessionCollabTarget {
 	a.mu.Lock()
 	tabs := make([]*WorkspaceTab, 0, len(a.tabs))
 	for _, tab := range a.tabs {
-		if tab != nil && !tab.removed {
+		if tab != nil && !tab.Removed {
 			tabs = append(tabs, tab)
 		}
 	}

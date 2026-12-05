@@ -58,7 +58,7 @@ func (a *App) RewriteDraftForChannel(draft, contextTail string, contextBudgetKB 
 
 // borrowReadyRewriteCtrlLocked picks the controller to host a channel rewrite:
 // the active tab first (the one the user is most likely to consider "current"),
-// then any other ready, writable tab. Callers must hold a.mu (read).
+// then any other ready, writable tab. Callers must hold a.Mu (read).
 func (a *App) borrowReadyRewriteCtrlLocked() control.SessionAPI {
 	if tab := a.tabs[a.activeTabID]; tab != nil && tab.Ctrl != nil && tab.Ready && !tab.ReadOnly {
 		return tab.Ctrl

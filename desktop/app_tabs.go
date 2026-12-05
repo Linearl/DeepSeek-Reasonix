@@ -102,7 +102,7 @@ func (a *App) restoreOrBuildTabs() {
 
 	// First launch: create a default Global tab.
 	tab := a.createTabEntry("global", globalTabWorkspaceRoot(), "")
-	tab.sink = &tabEventSink{tabID: tab.ID, app: a, ctx: ctx}
+	tab.Sink = newTabSink(tab.ID, a, ctx)
 	tab.TopicTitle = "Global"
 	a.mu.Lock()
 	a.tabs[tab.ID] = tab
@@ -135,23 +135,23 @@ func (a *App) restorePersistedTabs(ctx context.Context, f desktopTabsFile) []*Wo
 		} else {
 			tab = a.createTabEntryWithID("global", globalTabWorkspaceRoot(), entry.TopicID, id)
 		}
-		tab.model = entry.Model
-		tab.effort = cloneStringPtr(entry.Effort)
+		tab.Model = entry.Model
+		tab.Effort = cloneStringPtr(entry.Effort)
 		// The role entry seeds the quality floor: delivery (and legacy
 		// delivery labels) raise it; light folds to standard.
 		if entry.QualityFloor == control.QualityFloorDelivery {
-			tab.qualityFloor = control.QualityFloorDelivery
+			tab.QualityFloor = control.QualityFloorDelivery
 		} else {
-			tab.qualityFloor = ""
+			tab.QualityFloor = ""
 		}
-		tab.mode = persistedTabMode(entry.Mode)
+		tab.Mode = persistedTabMode(entry.Mode)
 		// Validate the persisted goal against the session's goal-state sidecar:
 		// a typed /new or /clear rotates the session without passing
 		// App.NewSession/ClearSession, so entry.Goal can be stale.
-		tab.goal = runningTabSessionGoal(strings.TrimSpace(entry.SessionPath), strings.TrimSpace(entry.Goal))
-		tab.toolApprovalMode = normalizeToolApprovalMode(entry.ToolApprovalMode)
-		if tab.toolApprovalMode == control.ToolApprovalAsk && tabModeHasAutoApproveTools(entry.Mode) {
-			tab.toolApprovalMode = control.ToolApprovalYolo
+		tab.Goal = runningTabSessionGoal(strings.TrimSpace(entry.SessionPath), strings.TrimSpace(entry.Goal))
+		tab.ToolApprovalMode = normalizeToolApprovalMode(entry.ToolApprovalMode)
+		if tab.ToolApprovalMode == control.ToolApprovalAsk && tabModeHasAutoApproveTools(entry.Mode) {
+			tab.ToolApprovalMode = control.ToolApprovalYolo
 		}
 		// Task 49 A2 + 465 (X4 断点 C): the tab entry column and goal-state
 		// sidecar feed the unattended flag, then the task-325 gate has the
@@ -169,7 +169,7 @@ func (a *App) restorePersistedTabs(ctx context.Context, f desktopTabsFile) []*Wo
 				"tab", tab.ID, "session", tab.SessionPath)
 		} else if entry.Autopilot || sidecarAutopilot {
 			if on, maxRuntime, grace, askEnabled, askWait, askAutoContinue := desktopAutopilotDefaults(); on {
-				tab.autopilot, tab.autopilotMaxRuntime, tab.autopilotApprovalGrace, tab.autopilotAskTimeoutEnabled, tab.autopilotAskWait, tab.autopilotAskAutoContinue = gateRestoredAutopilotDefaults(on, maxRuntime, grace, askEnabled, askWait, askAutoContinue, tab.toolApprovalMode)
+				tab.Autopilot, tab.AutopilotMaxRuntime, tab.AutopilotApprovalGrace, tab.AutopilotAskTimeoutEnabled, tab.AutopilotAskWait, tab.AutopilotAskAutoContinue = gateRestoredAutopilotDefaults(on, maxRuntime, grace, askEnabled, askWait, askAutoContinue, tab.ToolApprovalMode)
 			}
 		}
 		tab.SessionPath = strings.TrimSpace(entry.SessionPath)
@@ -179,16 +179,16 @@ func (a *App) restorePersistedTabs(ctx context.Context, f desktopTabsFile) []*Wo
 		// 「已断开」可见态，受理链（方向③）据此拒绝提交。本进程新建的 tab
 		// 不经过这里，不带标记，首发消息不受断开守卫影响。
 		if tabSessionDisconnectedForPath(tab.SessionPath, true) {
-			tab.restoredMissingPath = tab.SessionPath
+			tab.RestoredMissingPath = tab.SessionPath
 		}
 		tab.ReadOnly = entry.ReadOnly
 		restoreTabPinnedContext(tab, entry.PinnedFiles)
 		tab.Takeover.Spectator = entry.TakeoverSpectator
-		tab.sink = &tabEventSink{tabID: tab.ID, app: a, ctx: ctx}
+		tab.Sink = newTabSink(tab.ID, a, ctx)
 		if restoreReconciledAttended {
 			// tl1795: tell the user why a formerly unattended session came
 			// back attended (best effort — a missing sink drops it).
-			event.EmitEvent(tab.sink, event.Event{Kind: event.Notice, Level: event.LevelInfo, Code: NoticeCodeAutopilotRestoreReconciled, Text: autopilotRestoreReconciledText})
+			event.EmitEvent(tab.Sink, event.Event{Kind: event.Notice, Level: event.LevelInfo, Code: NoticeCodeAutopilotRestoreReconciled, Text: autopilotRestoreReconciledText})
 		}
 		a.publishRestoredTab(tab, releaseAdmission)
 		toBuild = append(toBuild, tab)
@@ -309,25 +309,27 @@ func (a *App) createTabEntryWithID(scope, workspaceRoot, topicID, id string) *Wo
 	// is yolo — otherwise desktopAutopilotDefaults is refused here too.
 	autopilot, maxRuntime, approvalGrace, askEnabled, askWait, askAutoContinue := desktopAutopilotDefaults()
 	autopilot, maxRuntime, approvalGrace, askEnabled, askWait, askAutoContinue = gateRestoredAutopilotDefaults(autopilot, maxRuntime, approvalGrace, askEnabled, askWait, askAutoContinue, toolApprovalMode)
-	return &WorkspaceTab{
+	tab := &WorkspaceTab{
 		ID:                         id,
 		Scope:                      scope,
 		WorkspaceRoot:              workspaceRoot,
 		TopicID:                    topicID,
 		TopicTitle:                 topicTitleForTab(scope, workspaceRoot, topicID),
-		topicTitleSource:           loadTopicTitleSource(topicTitleRoot(scope, workspaceRoot), topicID),
-		model:                      model,
-		qualityFloor:               "",
-		mode:                       tabModeFromAxes(false, toolApprovalMode == control.ToolApprovalYolo),
-		toolApprovalMode:           toolApprovalMode,
-		autopilot:                  autopilot,
-		autopilotMaxRuntime:        maxRuntime,
-		autopilotApprovalGrace:     approvalGrace,
-		autopilotAskTimeoutEnabled: askEnabled,
-		autopilotAskWait:           askWait,
-		autopilotAskAutoContinue:   askAutoContinue,
-		disabledMCP:                map[string]ServerView{},
+		TopicTitleSource:           loadTopicTitleSource(topicTitleRoot(scope, workspaceRoot), topicID),
+		Model:                      model,
+		QualityFloor:               "",
+		Mode:                       tabModeFromAxes(false, toolApprovalMode == control.ToolApprovalYolo),
+		ToolApprovalMode:           toolApprovalMode,
+		Autopilot:                  autopilot,
+		AutopilotMaxRuntime:        maxRuntime,
+		AutopilotApprovalGrace:     approvalGrace,
+		AutopilotAskTimeoutEnabled: askEnabled,
+		AutopilotAskWait:           askWait,
+		AutopilotAskAutoContinue:   askAutoContinue,
+		DisabledMCP:                map[string]ServerView{},
 	}
+	wireTabHooks(tab)
+	return tab
 }
 
 func (a *App) snapshotAllTabs() {

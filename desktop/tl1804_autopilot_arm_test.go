@@ -41,7 +41,7 @@ func tl1804AttendedTab(t *testing.T, app *App, id string) (*WorkspaceTab, *contr
 		autopilotAskTimeoutEnabled: false,
 		autopilotAskWait:           0,
 	}
-	tab.sink = &tabEventSink{tabID: tab.ID, app: app, ctx: context.Background()}
+	tab.Sink = newTabSink(tab.ID, app, context.Background())
 	app.tabs = map[string]*WorkspaceTab{tab.ID: tab}
 	app.tabOrder = []string{tab.ID}
 	app.activeTabID = tab.ID
@@ -54,7 +54,7 @@ func TestTl1804TierJoinArmsLiveAutopilotPosture(t *testing.T) {
 	isolateDesktopUserDirs(t)
 	tl1795AutopilotConfig(t)
 	app := NewApp()
-	app.ctx = context.Background()
+	app.Ctx = context.Background()
 	app.readyHook = func() {}
 	tab, ag := tl1804AttendedTab(t, app, "tl1804-join")
 	defer tab.Ctrl.Close()
@@ -63,17 +63,17 @@ func TestTl1804TierJoinArmsLiveAutopilotPosture(t *testing.T) {
 	if ag.AutopilotActive() {
 		t.Fatal("precondition failed: the built controller must start attended")
 	}
-	if tab.autopilot {
+	if tab.Autopilot {
 		t.Fatal("precondition failed: tab flag must start disengaged")
 	}
 
 	app.SetCollaborationModeForTab(tab.ID, "autopilot")
 
-	if !tab.autopilot {
-		t.Fatal("autopilot tier pick must engage tab.autopilot")
+	if !tab.Autopilot {
+		t.Fatal("autopilot tier pick must engage tab.Autopilot")
 	}
-	if tab.autopilotMaxRuntime != 8*time.Hour {
-		t.Fatalf("tab.maxRuntime after join = %v, want the configured 8h bound", tab.autopilotMaxRuntime)
+	if tab.AutopilotMaxRuntime != 8*time.Hour {
+		t.Fatalf("tab.maxRuntime after join = %v, want the configured 8h bound", tab.AutopilotMaxRuntime)
 	}
 	if !ag.AutopilotActive() {
 		t.Fatal("autopilot tier join must arm the live controller posture; a stale false leaves the ask chain waiting attended in an unattended session (tl1804)")
@@ -85,7 +85,7 @@ func TestTl1804JoinThenLeaveRoundTrip(t *testing.T) {
 	isolateDesktopUserDirs(t)
 	tl1795AutopilotConfig(t)
 	app := NewApp()
-	app.ctx = context.Background()
+	app.Ctx = context.Background()
 	app.readyHook = func() {}
 	tab, ag := tl1804AttendedTab(t, app, "tl1804-roundtrip")
 	defer tab.Ctrl.Close()
@@ -96,8 +96,8 @@ func TestTl1804JoinThenLeaveRoundTrip(t *testing.T) {
 	}
 
 	app.SetApprovalTierForTab(tab.ID, control.ToolApprovalYolo)
-	if tab.autopilot {
-		t.Fatal("yolo tier pick must clear tab.autopilot (595)")
+	if tab.Autopilot {
+		t.Fatal("yolo tier pick must clear tab.Autopilot (595)")
 	}
 	if ag.AutopilotActive() {
 		t.Fatal("yolo tier pick must drop the armed live posture (tl1795 drop semantics intact)")
@@ -114,13 +114,13 @@ func TestTl1804TierJoinWithoutBoundStaysAttended(t *testing.T) {
 		t.Fatalf("save config: %v", err)
 	}
 	app := NewApp()
-	app.ctx = context.Background()
+	app.Ctx = context.Background()
 	app.readyHook = func() {}
 	tab, ag := tl1804AttendedTab(t, app, "tl1804-nobound")
 	defer tab.Ctrl.Close()
 
 	app.SetCollaborationModeForTab(tab.ID, "autopilot")
-	if tab.autopilot {
+	if tab.Autopilot {
 		t.Fatal("no runtime bound must keep the tier off (unbounded unattended is never implicit)")
 	}
 	if ag.AutopilotActive() {

@@ -33,67 +33,10 @@ const (
 	maxProjectGroups = 100
 )
 
-type desktopProject struct {
-	Root             string         `json:"root"`
-	Title            string         `json:"title,omitempty"`
-	Color            string         `json:"color,omitempty"`
-	ProjectGroup     string         `json:"projectGroup,omitempty"`
-	Topics           []string       `json:"topics"`
-	PinnedTopics     []string       `json:"pinnedTopics,omitempty"`
-	ManualTopicOrder bool           `json:"manualTopicOrder,omitempty"`
-	Groups           []desktopGroup `json:"groups,omitempty"`
-	GroupsRevision   uint64         `json:"-"`
-}
-
-type desktopGroup struct {
-	ID       string   `json:"id"`
-	Title    string   `json:"title"`
-	TopicIDs []string `json:"topicIds,omitempty"`
-	// Parent (task 350) nests this group under another group of the same
-	// workspace. Purely additive and optional: empty for flat data, and old
-	// binaries ignore the unknown JSON key, so flat and hierarchical saves stay
-	// interchangeable. HIERARCHY IS DISPLAY ONLY — it must never imply
-	// permission or command semantics (层级≠指挥权); addressing keeps using the
-	// flat group id.
-	Parent string `json:"parent,omitempty"`
-}
-
 type ProjectGroupsSnapshot struct {
 	Groups   []desktopGroup `json:"groups"`
 	Revision uint64         `json:"revision"`
 	Applied  bool           `json:"applied"`
-}
-
-type desktopProjectFile struct {
-	GlobalTitle            string         `json:"globalTitle,omitempty"`
-	GlobalColor            string         `json:"globalColor,omitempty"`
-	GlobalTopics           []string       `json:"globalTopics,omitempty"`
-	GlobalPinnedTopics     []string       `json:"globalPinnedTopics,omitempty"`
-	GlobalManualTopicOrder bool           `json:"globalManualTopicOrder,omitempty"`
-	GlobalGroups           []desktopGroup `json:"globalGroups,omitempty"`
-	GlobalGroupsRevision   uint64         `json:"-"`
-	DeletedTopics          []string       `json:"deletedTopics,omitempty"`
-	PinnedProjects         []string       `json:"pinnedProjects,omitempty"`
-	SidebarOrder           []string       `json:"sidebarOrder,omitempty"`
-	// ProjectGroups (task 892) is the project-group catalog: the entities a
-	// project's projectGroup field points at. Before 892 the frontend kept the
-	// entity list in localStorage only; the backend just carried the pointer
-	// string. Moving the roster into the catalog file makes nesting (parent)
-	// and tool-managed CRUD durable and cross-window consistent. Flat/absent
-	// data reads as an empty list — old saves never carried the key.
-	ProjectGroups []desktopProjectGroup `json:"projectGroups,omitempty"`
-	Projects      []desktopProject      `json:"projects"`
-}
-
-// desktopProjectGroup is one project-group entity in the catalog, mirroring
-// desktopGroup's nesting contract: parent references another project group's
-// id, empty = top level. Hierarchy is display organization only (层级≠指挥权);
-// a project references its group through the desktopProject.ProjectGroup id.
-type desktopProjectGroup struct {
-	ID        string `json:"id"`
-	Title     string `json:"title"`
-	Parent    string `json:"parent,omitempty"`
-	SortOrder int    `json:"sortOrder,omitempty"`
 }
 
 func normalizeGroups(groups []desktopGroup) []desktopGroup {

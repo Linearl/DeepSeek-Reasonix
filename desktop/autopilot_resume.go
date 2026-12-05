@@ -40,7 +40,7 @@ package main
 // 3 次续轮后仍异常终止 → 停止续轮、封存、发用户可见告警（对齐「自动重试
 // 必须有界」「无界等待=可用性缺陷」判据）。
 //
-// 开关（任务书要点 4）：tab.autopilot（自动驾驶总开关）——调度时与触发时
+// 开关（任务书要点 4）：tab.Autopilot（自动驾驶总开关）——调度时与触发时
 // 双查；开关关闭时本件不调度不注入，行为与现状完全一致。不设独立子开关
 // （579 同款口径：能力随主开关，不再造一层开关面）。
 
@@ -420,11 +420,11 @@ func (w *autopilotResumeWatchdog) fire(tabID, reason string) {
 		return
 	}
 	tab := w.app.tabByID(tabID)
-	if tab == nil || tab.removed {
+	if tab == nil || tab.Removed {
 		return
 	}
 	w.app.mu.RLock()
-	autopilotOn, ready := tab.autopilot, tab.Ready
+	autopilotOn, ready := tab.Autopilot, tab.Ready
 	w.app.mu.RUnlock()
 	if !autopilotOn {
 		// 开关关闭：不注入不留痕，行为与现状一致（验收④）。
@@ -495,7 +495,7 @@ func (a *App) escalateStuckInboxForTab(tabID string, attempts int, lastErr error
 		return
 	}
 	a.mu.RLock()
-	on := tab.autopilot
+	on := tab.Autopilot
 	a.mu.RUnlock()
 	if !on {
 		return

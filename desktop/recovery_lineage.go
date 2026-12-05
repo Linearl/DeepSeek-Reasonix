@@ -220,7 +220,7 @@ func (a *App) SetActiveSessionVersion(req RecoveryPreferenceRequest) error {
 			continue
 		}
 		tabID = tab.ID
-		if candidate := strings.TrimSpace(tab.currentSessionPath()); candidate != "" && recoveryTopicHasGroupMember(topic, groupID, candidate) {
+		if candidate := strings.TrimSpace(tabCurrentSessionPath(tab)); candidate != "" && recoveryTopicHasGroupMember(topic, groupID, candidate) {
 			tabFromPath = candidate
 		}
 		break
@@ -331,7 +331,7 @@ func (a *App) recoveryAuthorityMainPath(catalog *sessioncatalog.Catalog, mainPat
 			(scope == "project" && tab.WorkspaceRoot != workspaceRoot) {
 			continue
 		}
-		if candidate := strings.TrimSpace(tab.currentSessionPath()); candidate != "" && recoveryTopicHasGroupMember(topic, groupID, candidate) {
+		if candidate := strings.TrimSpace(tabCurrentSessionPath(tab)); candidate != "" && recoveryTopicHasGroupMember(topic, groupID, candidate) {
 			authPath = candidate
 		}
 		break

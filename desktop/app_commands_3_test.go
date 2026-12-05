@@ -55,7 +55,7 @@ func TestTrashTopicRejectsBackgroundJob(t *testing.T) {
 				TopicTitle:    "Stuck trash",
 				Ctrl:          ctrl,
 				Ready:         true,
-				disabledMCP:   map[string]ServerView{},
+				DisabledMCP:   map[string]ServerView{},
 			},
 			"keep": {
 				ID:            "keep",
@@ -64,7 +64,7 @@ func TestTrashTopicRejectsBackgroundJob(t *testing.T) {
 				TopicID:       "topic_keep",
 				TopicTitle:    "Keep",
 				Ready:         true,
-				disabledMCP:   map[string]ServerView{},
+				DisabledMCP:   map[string]ServerView{},
 			},
 		},
 		tabOrder:    []string{"stuck", "keep"},
@@ -521,7 +521,7 @@ func TestCloseReadOnlyChannelTabDoesNotSnapshotTranscript(t *testing.T) {
 		t.Fatalf("OpenChannelSessionForTab: %v", err)
 	}
 	app.mu.Lock()
-	app.tabs["survivor"] = &WorkspaceTab{ID: "survivor", Scope: "global", Ready: true, disabledMCP: map[string]ServerView{}}
+	app.tabs["survivor"] = &WorkspaceTab{ID: "survivor", Scope: "global", Ready: true, DisabledMCP: map[string]ServerView{}}
 	app.tabOrder = []string{"test", "survivor"}
 	app.activeTabID = "test"
 	app.mu.Unlock()

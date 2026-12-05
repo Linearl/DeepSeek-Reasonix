@@ -133,7 +133,7 @@ func TestFailedLegacyMigrationRemainsRoundTrippable(t *testing.T) {
 		t.Fatal(err)
 	}
 	migratePendingLegacyPinnedFiles(tab, sessionPath)
-	if pending := tab.pendingLegacyPinnedFilesForPersistence(); len(pending) != 0 {
+	if pending := tab.PendingLegacyPinnedFilesForPersistence(); len(pending) != 0 {
 		t.Fatalf("pending legacy pins after migration = %v", pending)
 	}
 	state, err := loadPinnedContextState(sessionPath)
@@ -145,7 +145,7 @@ func TestFailedLegacyMigrationRemainsRoundTrippable(t *testing.T) {
 func TestPathlessLegacyPinsRemainRoundTrippable(t *testing.T) {
 	tab := &WorkspaceTab{ID: "tab", Scope: "project"}
 	restoreTabPinnedContext(tab, []string{"legacy.md"})
-	if got := tab.pendingLegacyPinnedFilesForPersistence(); !reflect.DeepEqual(got, []string{"legacy.md"}) {
+	if got := tab.PendingLegacyPinnedFilesForPersistence(); !reflect.DeepEqual(got, []string{"legacy.md"}) {
 		t.Fatalf("pending pathless legacy pins = %v", got)
 	}
 	sessionPath := filepath.Join(t.TempDir(), "session.jsonl")
@@ -154,7 +154,7 @@ func TestPathlessLegacyPinsRemainRoundTrippable(t *testing.T) {
 	if err != nil || !reflect.DeepEqual(state.Files, []string{"legacy.md"}) {
 		t.Fatalf("startup migration state = %+v, err = %v", state, err)
 	}
-	if pending := tab.pendingLegacyPinnedFilesForPersistence(); len(pending) != 0 {
+	if pending := tab.PendingLegacyPinnedFilesForPersistence(); len(pending) != 0 {
 		t.Fatalf("pending legacy pins after startup migration = %v", pending)
 	}
 }

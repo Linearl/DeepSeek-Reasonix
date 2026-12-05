@@ -104,7 +104,7 @@ func (a *App) bridgeAnnounce(tabID, text string) {
 	tab := a.tabByEventSinkIDLocked(tabID)
 	var sink *tabEventSink
 	if tab != nil {
-		sink = tab.sink
+		sink = tab.Sink
 	}
 	a.mu.RUnlock()
 	if sink == nil {
@@ -125,7 +125,7 @@ func (a *App) bridgeDrive(tabID, text string, route bot.DesktopWatchRoute) error
 	}
 	defer admission.abort()
 	tab := admission.tab
-	if tab.sink == nil {
+	if tab.Sink == nil {
 		return fmt.Errorf("会话事件通道不可用，无法驱动")
 	}
 	// A local submission may have reclaimed the tab while this drive was waiting
@@ -140,14 +140,14 @@ func (a *App) bridgeDrive(tabID, text string, route bot.DesktopWatchRoute) error
 		ChatID:   route.ChatID,
 		ChatType: route.ChatType,
 	}
-	generation := tab.sink.SetBotSink(botapp.NewBotEventForwarder(a.botRuntime, []botForwardTarget{target}))
+	generation := tab.Sink.SetBotSink(botapp.NewBotEventForwarder(a.botRuntime, []botForwardTarget{target}))
 	a.ensureTabTopicIndexedForUserTurn(tab)
 	ctrl.SubmitDisplay(text, text)
 	// Confirm the submit actually started a turn. If nothing is running now, the
 	// controller was rotating and the submit no-oped — detach this exact
 	// generation so a later turn's output does not leak.
 	if !admission.finish(ctrl) {
-		tab.sink.clearBotSink(generation)
+		tab.Sink.ClearBotSink(generation)
 		return botapp.ErrDriveBusy
 	}
 	return nil

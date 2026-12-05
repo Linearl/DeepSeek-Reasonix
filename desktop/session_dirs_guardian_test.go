@@ -109,7 +109,7 @@ func TestIsSessionShapedFileNameStaysScanTight(t *testing.T) {
 		"20261024.session.guardian.events.jsonl": false,
 		"notes.txt":                              false,
 		"20261024.session.repairlog.jsonl":       false,
-		"20261024.session.turns.jsonl":           false,
+		"20261024.session.Turns.jsonl":           false,
 		"20261024.session.conflicts.jsonl":       false,
 	}
 	for name, want := range cases {

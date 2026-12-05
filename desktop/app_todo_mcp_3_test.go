@@ -62,7 +62,7 @@ func TestReconnectMCPServerSerializesConcurrentDisable(t *testing.T) {
 	if _, found := fixture.activeRegistry.Get("mcp__h__greet"); found {
 		t.Fatal("authorization reconnect overrode the later per-tab disable")
 	}
-	if _, disabled := fixture.app.tabs["active"].disabledMCP["h"]; !disabled {
+	if _, disabled := fixture.app.tabs["active"].DisabledMCP["h"]; !disabled {
 		t.Fatal("active tab did not retain the later disable decision")
 	}
 	if _, found := fixture.siblingRegistry.Get("mcp__h__greet"); !found {
@@ -282,7 +282,7 @@ func TestRemovePluginRejectsBusyDetachedRuntime(t *testing.T) {
 	fixture.app.detachedSessions = map[string]*WorkspaceTab{
 		"detached": {
 			ID: "detached", Scope: "global", Ready: true,
-			Ctrl: busy, disabledMCP: map[string]ServerView{},
+			Ctrl: busy, DisabledMCP: map[string]ServerView{},
 		},
 	}
 	fixture.app.mu.Unlock()
@@ -309,7 +309,7 @@ func TestReconnectMCPServerWaitsForSiblingTurnGate(t *testing.T) {
 
 	// Simulate the racing turn: it takes the gate first, and only transitions
 	// its controller to busy while holding it.
-	sibling.turnStartMu.Lock()
+	sibling.TurnStartMu.Lock()
 	authorizeDone := make(chan error, 1)
 	go func() { authorizeDone <- fixture.app.ReconnectMCPServer("h") }()
 	select {
@@ -326,7 +326,7 @@ func TestReconnectMCPServerWaitsForSiblingTurnGate(t *testing.T) {
 	fixture.app.mu.Lock()
 	sibling.Ctrl = busy
 	fixture.app.mu.Unlock()
-	sibling.turnStartMu.Unlock()
+	sibling.TurnStartMu.Unlock()
 
 	err := <-authorizeDone
 	if err == nil || !strings.Contains(err.Error(), "stop background jobs") {
@@ -361,7 +361,7 @@ func waitForRuntimeAdmissionBarrier(t *testing.T, app *App) {
 
 func TestBridgeDriveReleasesRuntimeAdmissionWhenTakeoverWasReclaimed(t *testing.T) {
 	fixture := newGatedDesktopMCPLaunchFixture(t, "")
-	fixture.app.tabs["active"].sink = &tabEventSink{tabID: "active", app: fixture.app}
+	fixture.app.tabs["active"].Sink = newTabSink("active", fixture.app, nil)
 	fixture.app.botBridge = botapp.NewBridgeHub(botapp.BridgeDeps{Logger: slog.Default()})
 
 	err := fixture.app.bridgeDrive("active", "hello", bot.DesktopWatchRoute{})
@@ -376,7 +376,7 @@ func TestBridgeDriveReleasesRuntimeAdmissionWhenTakeoverWasReclaimed(t *testing.
 
 func TestBeginTabTurnWorkspaceRepairStaysOutsideLifecycleAdmission(t *testing.T) {
 	fixture := newStaleWorkspaceBindingFixture(t, "admission_writer")
-	fixture.tab.reconcileMu.Lock()
+	fixture.tab.ReconcileMu.Lock()
 
 	turnDone := make(chan error, 1)
 	go func() {
@@ -404,10 +404,10 @@ func TestBeginTabTurnWorkspaceRepairStaysOutsideLifecycleAdmission(t *testing.T)
 		// The repair is still blocked on reconcileMu; acquiring the lifecycle
 		// writer here proves no slow repair/build I/O owns the read side.
 	case <-time.After(15 * time.Second):
-		fixture.tab.reconcileMu.Unlock()
+		fixture.tab.ReconcileMu.Unlock()
 		t.Fatal("workspace repair held runtimeAdmissionMu while waiting")
 	}
-	fixture.tab.reconcileMu.Unlock()
+	fixture.tab.ReconcileMu.Unlock()
 
 	// Completing the turn means a full controller rebuild, and on Windows that
 	// build's prompt stage alone has been measured at ~5.8s on an idle machine
@@ -448,7 +448,7 @@ func TestReconnectMCPServerSerializesCloseOfCapturedRuntime(t *testing.T) {
 		"active": fixture.app.tabs["active"],
 		"other": {
 			ID: "other", Scope: "project", WorkspaceRoot: otherRoot, Ready: true,
-			Ctrl: otherCtrl, disabledMCP: map[string]ServerView{},
+			Ctrl: otherCtrl, DisabledMCP: map[string]ServerView{},
 		},
 	}
 	fixture.app.tabOrder = []string{"active", "other"}
@@ -515,7 +515,7 @@ func TestCloseTabWaitsForPendingTurnAdmission(t *testing.T) {
 func TestCloseTabRemainsVisibleToPendingMCPHostGateSnapshot(t *testing.T) {
 	fixture := newGatedDesktopMCPLaunchFixture(t, "")
 	active := fixture.app.tabs["active"]
-	active.turnStartMu.Lock()
+	active.TurnStartMu.Lock()
 
 	authorizeDone := make(chan error, 1)
 	go func() { authorizeDone <- fixture.app.ReconnectMCPServer("h") }()
@@ -528,17 +528,17 @@ func TestCloseTabRemainsVisibleToPendingMCPHostGateSnapshot(t *testing.T) {
 	stillVisible := fixture.app.tabs["active"] == active
 	fixture.app.mu.RUnlock()
 	if !stillVisible {
-		active.turnStartMu.Unlock()
+		active.TurnStartMu.Unlock()
 		t.Fatal("CloseTab unlinked the runtime before the pending MCP Host gate snapshot")
 	}
 	select {
 	case err := <-closeDone:
-		active.turnStartMu.Unlock()
+		active.TurnStartMu.Unlock()
 		t.Fatalf("CloseTab bypassed the lifecycle barrier: %v", err)
 	default:
 	}
 
-	active.turnStartMu.Unlock()
+	active.TurnStartMu.Unlock()
 	if err := <-authorizeDone; err != nil {
 		t.Fatalf("ReconnectMCPServer(h): %v", err)
 	}
@@ -554,20 +554,20 @@ func TestReconnectMCPServerKeepsInvokingWorkspaceWhenActiveTabChanges(t *testing
 	t.Cleanup(otherCtrl.Close)
 	fixture.app.tabs["other"] = &WorkspaceTab{
 		ID: "other", Scope: "project", WorkspaceRoot: otherRoot, Ready: true,
-		Ctrl: otherCtrl, disabledMCP: map[string]ServerView{},
+		Ctrl: otherCtrl, DisabledMCP: map[string]ServerView{},
 	}
 	fixture.app.tabOrder = []string{"active", "sibling", "disabled", "other"}
 
 	sibling := fixture.app.tabs["sibling"]
-	sibling.turnStartMu.Lock()
+	sibling.TurnStartMu.Lock()
 	authorizeDone := make(chan error, 1)
 	go func() { authorizeDone <- fixture.app.ReconnectMCPServer("h") }()
 	waitForRuntimeAdmissionBarrier(t, fixture.app)
 	if err := fixture.app.SetActiveTab("other"); err != nil {
-		sibling.turnStartMu.Unlock()
+		sibling.TurnStartMu.Unlock()
 		t.Fatalf("SetActiveTab(other): %v", err)
 	}
-	sibling.turnStartMu.Unlock()
+	sibling.TurnStartMu.Unlock()
 
 	if err := <-authorizeDone; err != nil {
 		t.Fatalf("authorization operation drifted from its invoking workspace: %v", err)
@@ -585,7 +585,7 @@ func TestRemovePluginBlocksLateTurnAdmission(t *testing.T) {
 	// Hold an existing tab's gate so the uninstall blocks mid-acquisition
 	// with the admission barrier already held.
 	sibling := fixture.app.tabs["sibling"]
-	sibling.turnStartMu.Lock()
+	sibling.TurnStartMu.Lock()
 	removeDone := make(chan error, 1)
 	go func() { removeDone <- fixture.app.RemovePlugin("review-helper") }()
 	waitForRuntimeAdmissionBarrier(t, fixture.app)
@@ -595,7 +595,7 @@ func TestRemovePluginBlocksLateTurnAdmission(t *testing.T) {
 	fixture.app.mu.Lock()
 	fixture.app.tabs["late"] = &WorkspaceTab{
 		ID: "late", Scope: "global", WorkspaceRoot: dir, Ready: true,
-		Ctrl: lateCtrl, disabledMCP: map[string]ServerView{},
+		Ctrl: lateCtrl, DisabledMCP: map[string]ServerView{},
 	}
 	fixture.app.mu.Unlock()
 	type admission struct {
@@ -614,7 +614,7 @@ func TestRemovePluginBlocksLateTurnAdmission(t *testing.T) {
 	case <-time.After(300 * time.Millisecond):
 	}
 
-	sibling.turnStartMu.Unlock()
+	sibling.TurnStartMu.Unlock()
 	if err := <-removeDone; err != nil {
 		t.Fatalf("RemovePlugin(review-helper): %v", err)
 	}
@@ -649,15 +649,15 @@ func TestReconnectMCPServerBlocksLateControllerBuild(t *testing.T) {
 
 	late := &WorkspaceTab{
 		ID: "late", Scope: "global", WorkspaceRoot: dir,
-		disabledMCP: map[string]ServerView{},
+		DisabledMCP: map[string]ServerView{},
 	}
-	late.sink = &tabEventSink{tabID: "late", app: fixture.app}
+	late.Sink = newTabSink("late", fixture.app, nil)
 	fixture.app.mu.Lock()
 	fixture.app.tabs["late"] = late
 	fixture.app.mu.Unlock()
 	buildDone := make(chan struct{})
 	go func() {
-		// a.ctx is nil in this fixture, so the build runs synchronously on
+		// a.Ctx is nil in this fixture, so the build runs synchronously on
 		// this goroutine — through the real buildTabControllerWithContext.
 		fixture.app.startTabControllerBuild(late)
 		close(buildDone)
@@ -695,7 +695,7 @@ func TestSetMCPServerEnabledRejectsBackgroundJobs(t *testing.T) {
 	if err == nil || !strings.Contains(err.Error(), "stop background jobs") {
 		t.Fatalf("SetMCPServerEnabled with background job error = %v, want active-work guard", err)
 	}
-	if tab := app.activeTab(); tab == nil || len(tab.disabledMCP) != 0 {
+	if tab := app.activeTab(); tab == nil || len(tab.DisabledMCP) != 0 {
 		t.Fatalf("disabled MCP state changed after rejected toggle: %+v", tab)
 	}
 }

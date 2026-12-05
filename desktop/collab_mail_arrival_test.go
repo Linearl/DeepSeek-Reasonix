@@ -6,6 +6,7 @@ package main
 
 import (
 	"context"
+	"reasonix/desktop/internal/desktop/tabcore"
 	"testing"
 	"time"
 
@@ -21,8 +22,8 @@ type collabMailArrivalCapture struct {
 func stubCollabMailArrivalEmitter(t *testing.T) chan collabMailArrivalCapture {
 	t.Helper()
 	ch := make(chan collabMailArrivalCapture, 8)
-	orig := runtimeEventsEmitFallback
-	runtimeEventsEmitFallback = func(_ context.Context, name string, data ...any) {
+	orig := tabcore.RuntimeEventsEmitFallback
+	tabcore.RuntimeEventsEmitFallback = func(_ context.Context, name string, data ...any) {
 		cap := collabMailArrivalCapture{name: name}
 		if len(data) > 0 {
 			if m, ok := data[0].(map[string]string); ok {
@@ -31,7 +32,7 @@ func stubCollabMailArrivalEmitter(t *testing.T) chan collabMailArrivalCapture {
 		}
 		ch <- cap
 	}
-	t.Cleanup(func() { runtimeEventsEmitFallback = orig })
+	t.Cleanup(func() { tabcore.RuntimeEventsEmitFallback = orig })
 	return ch
 }
 

@@ -1,101 +1,21 @@
 package main
 
-// Task 485 (P1): self-held orphan session lease sweeper.
-//
-// Background: every automatic lease cleanup path (TryReclaim,
-// ClearStaleSessionLeaseInfo, SessionLeaseHeldByOtherRuntime) takes the OS
-// lease lock as its first step, so all three are structurally blind to a lock
-// held by a leaked handle INSIDE this process (LockFileEx is per-handle; a
-// second handle in the same process gets ERROR_LOCK_VIOLATION). The 2026-10-05
-// incident: releaseDetachedSession (task 308-O4) released a detached runtime
-// but not its tab's lease — the session stayed "refusing session access"
-// forever, 568 WARN lines in one morning.
-//
-// P0 fixes that release chain. P1 is the backstop for ANY future leak path:
-// the desktop layer owns the one fact the lock cannot express — whether any
-// in-process runtime still owns the session. A lease that (a) is registered
-// active for this process, (b) names THIS process as holder, (c) has no live
-// tab/detached runtime behind it, and (d) has sat in that state past a
-// two-tick age threshold (absorbing the acquire middle window between
-// TryAcquire and tab registration) is provably a leak: release it through the
-// tracked lease object, so the real OS handle unlocks and the blessed Release
-// path cleans registry, info file and lock file in the usual order.
-//
-// Deliberately NOT a TTL: only leases with no live in-process owner qualify.
-// A long turn behind a visible tab is never a candidate, so long-turn
-// double-write risk (the reason TTL was rejected) does not exist here.
-//
-// The tracker only records leases a desktop TAB bound through the standard
-// helpers (every mutation funnels through storeSessionLeaseRuntimeKey).
-// Serve-side or transient holders (cleanup, catalog persistence) never enter
-// the tracker, so the sweeper cannot touch them.
-
 import (
 	"log/slog"
 	"os"
-	"sync"
 	"time"
 
 	"reasonix/desktop/internal/desktop/procutil"
+	"reasonix/desktop/internal/desktop/tabcore"
 	"reasonix/internal/agent"
 )
 
-// sessionLeaseLeakSweepInterval is the sweeper cadence; reusing the detached
-// idle release tick keeps the two backstops phase-aligned.
-const sessionLeaseLeakSweepInterval = detachedIdleReleaseTick
-
-// sessionLeaseLeakMinAge is how long a lease must sit orphaned before the
-// sweeper acts: two release ticks, so an acquire still inside its
-// registration middle window (acquired, not yet bound to a tab) can never be
-// mistaken for a leak. Var only so tests can shrink the window; production
-// keeps the two-tick buffer.
-var sessionLeaseLeakMinAge = 2 * detachedIdleReleaseTick
-
-// trackedSessionLease is one tab-bound lease. Holding the lease object is the
-// whole point: without it the leaked OS handle is unreachable and the lock
-// could only be broken by deleting the file out from under it.
-type trackedSessionLease struct {
-	tab   *WorkspaceTab
-	lease *agent.SessionLease
+func trackedSessionLeaseEntry(key string) (tabcore.TrackedSessionLease, bool) {
+	return tabcore.TrackedSessionLeaseEntry(key)
 }
 
-var (
-	sessionLeaseTrackerMu sync.Mutex
-	sessionLeaseTracker   = map[string]trackedSessionLease{}
-)
-
-// syncSessionLeaseTracker mirrors every tab lease mutation into the tracker.
-// Callers are the storeSessionLeaseRuntimeKey sites, all of which hold
-// t.sessionLeaseMu; reading t.sessionLease here is safe under that same lock.
-// A tab owns at most one tracked entry: rebinding to a new key retires the
-// old entry, clearing the key (release/take) drops the tab's entries.
-func syncSessionLeaseTracker(t *WorkspaceTab, key string) {
-	sessionLeaseTrackerMu.Lock()
-	defer sessionLeaseTrackerMu.Unlock()
-	for k, entry := range sessionLeaseTracker {
-		if entry.tab == t && (key == "" || k != key) {
-			delete(sessionLeaseTracker, k)
-		}
-	}
-	if key == "" || t == nil || t.sessionLease == nil {
-		return
-	}
-	sessionLeaseTracker[key] = trackedSessionLease{tab: t, lease: t.sessionLease}
-}
-
-func trackedSessionLeaseEntry(key string) (trackedSessionLease, bool) {
-	sessionLeaseTrackerMu.Lock()
-	defer sessionLeaseTrackerMu.Unlock()
-	entry, ok := sessionLeaseTracker[key]
-	return entry, ok
-}
-
-func removeSessionLeaseTrackerEntry(key string, entry trackedSessionLease) {
-	sessionLeaseTrackerMu.Lock()
-	defer sessionLeaseTrackerMu.Unlock()
-	if current, ok := sessionLeaseTracker[key]; ok && current == entry {
-		delete(sessionLeaseTracker, key)
-	}
+func removeSessionLeaseTrackerEntry(key string, entry tabcore.TrackedSessionLease) {
+	tabcore.RemoveSessionLeaseTrackerEntry(key, entry)
 }
 
 // sessionLeaseLeakDecision is the pure half of the sweeper (same family as
@@ -125,10 +45,10 @@ func (a *App) sessionLeaseHasLiveInProcessOwner(key string) bool {
 		if candidate == nil {
 			continue
 		}
-		if candidate.sessionLeaseRuntimeKey() == key {
+		if candidate.SessionLeaseRuntimeKey() == key {
 			return true
 		}
-		if candidate.Ctrl != nil && sessionRuntimeKey(candidate.currentSessionPath()) == key {
+		if candidate.Ctrl != nil && sessionRuntimeKey(tabCurrentSessionPath(candidate)) == key {
 			return true
 		}
 	}
@@ -145,7 +65,7 @@ func (a *App) sweepOrphanedSessionLeases(now time.Time) {
 		if !ok {
 			continue
 		}
-		if entry.lease.Released() {
+		if entry.Lease.Released() {
 			// Properly retired elsewhere; drop the stale tracker entry.
 			removeSessionLeaseTrackerEntry(key, entry)
 			continue
@@ -175,7 +95,7 @@ func (a *App) sweepOrphanedSessionLeases(now time.Time) {
 			"path", key,
 			"acquired_at", info.AcquiredAt.UTC().Format(time.RFC3339Nano),
 			"idleMinutes", int(idle.Minutes()))
-		entry.lease.Release()
+		entry.Lease.Release()
 	}
 }
 

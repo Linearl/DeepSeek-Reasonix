@@ -16,7 +16,7 @@ import (
 // ，命中一次 stat 即回），用户点 tab 时首响从秒级降到 stat 级。
 //
 // 纪律（都是给「不添堵」上的约束）：
-//   - 只在 Wails startup 钩子武装（a.ctx 非 nil），测试构造的 App 永不
+//   - 只在 Wails startup 钩子武装（a.Ctx 非 nil），测试构造的 App 永不
 //     后台起循环——与 startHistoryIndexMigration 同一约定；
 //   - 事件驱动为主：tabsRestored（启动恢复完）/ SetActiveTab（切 tab）/
 //     openTopicTabWithActivation（开话题）各 kick 一次，防抖后跑一轮；
@@ -133,15 +133,15 @@ func (a *App) historyIdlePrefetchRound(ctx context.Context) {
 	candidates := make([]prefetchCandidate, 0, len(a.tabs))
 	busy := false
 	for _, tab := range a.tabs {
-		if tab == nil || tab.removed || tab.closing {
+		if tab == nil || tab.Removed || tab.Closing {
 			continue
 		}
 		if tab.Ctrl != nil {
 			// 活 tab 走内存活路径，无需预取；但它在跑就是前台工作。
-			busy = busy || tab.hasActiveRuntimeWork()
+			busy = busy || tab.HasActiveRuntimeWork()
 			continue
 		}
-		if tab.buildDone != nil {
+		if tab.BuildDone != nil {
 			// 构建中：boot 是 5-15s 的重 IO 段（471 报告），预取不跑、
 			// 也不把该 tab 当候选（boot 完成后它走活路径，无需预取）。
 			busy = true
@@ -155,7 +155,7 @@ func (a *App) historyIdlePrefetchRound(ctx context.Context) {
 	}
 	// 471 报告实锤：detached 会话（协作泵 stand-up）在后台跑轮，同属让路面。
 	for _, tab := range a.detachedSessions {
-		if tab != nil && tab.Ctrl != nil && tab.hasActiveRuntimeWork() {
+		if tab != nil && tab.Ctrl != nil && tab.HasActiveRuntimeWork() {
 			busy = true
 			break
 		}
@@ -202,12 +202,12 @@ func (a *App) anyTabRuntimeWork() bool {
 	a.mu.RLock()
 	defer a.mu.RUnlock()
 	for _, tab := range a.tabs {
-		if tab != nil && tab.Ctrl != nil && tab.hasActiveRuntimeWork() {
+		if tab != nil && tab.Ctrl != nil && tab.HasActiveRuntimeWork() {
 			return true
 		}
 	}
 	for _, tab := range a.detachedSessions {
-		if tab != nil && tab.Ctrl != nil && tab.hasActiveRuntimeWork() {
+		if tab != nil && tab.Ctrl != nil && tab.HasActiveRuntimeWork() {
 			return true
 		}
 	}

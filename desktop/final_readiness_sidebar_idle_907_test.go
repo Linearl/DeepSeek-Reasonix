@@ -23,12 +23,12 @@ func TestFinalReadinessTurnEndsSidebarIdleAwaitingDelivery(t *testing.T) {
 	defer cancel()
 	app.ctx = ctx
 	snapshots := make(chan ProjectTreeRuntimeSnapshot, 64)
-	app.runtimeEvents.emit = func(_ context.Context, name string, payload ...any) {
+	app.runtimeEvents.EmitFn = func(_ context.Context, name string, payload ...any) {
 		if name == "project-tree:runtime-changed" {
 			snapshots <- payload[0].(ProjectTreeRuntimeSnapshot)
 		}
 	}
-	sink := &tabEventSink{tabID: "readiness-907", app: app}
+	sink := newTabSink("readiness-907", app, nil)
 	runner := &blockingRunner{started: make(chan struct{}), release: make(chan struct{})}
 	releaseRunner := sync.OnceFunc(func() { close(runner.release) })
 	sessionDir := t.TempDir()
@@ -39,9 +39,9 @@ func TestFinalReadinessTurnEndsSidebarIdleAwaitingDelivery(t *testing.T) {
 	defer ctrl.Close()
 	defer releaseRunner()
 	tab := &WorkspaceTab{
-		ID: sink.tabID, Scope: "global", TopicID: "readiness-907-topic",
+		ID: sink.TabID, Scope: "global", TopicID: "readiness-907-topic",
 		SessionPath: sessionPath,
-		Ctrl:        ctrl, Ready: true, sink: sink, disabledMCP: map[string]ServerView{},
+		Ctrl:        ctrl, Ready: true, Sink: sink, DisabledMCP: map[string]ServerView{},
 	}
 	app.tabs[tab.ID] = tab
 	app.tabOrder = []string{tab.ID}

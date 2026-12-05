@@ -72,7 +72,7 @@ func newLiveHistoryTab(t *testing.T, app *App, dir, sessionPath string, sess *ag
 		SessionPath: sessionPath,
 		Ready:       true,
 		Ctrl:        ctrl,
-		disabledMCP: map[string]ServerView{},
+		DisabledMCP: map[string]ServerView{},
 	}
 	app.tabs = map[string]*WorkspaceTab{tab.ID: tab}
 	app.tabOrder = []string{tab.ID}
@@ -88,7 +88,7 @@ func newColdHistoryTab(t *testing.T, app *App) *WorkspaceTab {
 		ID:          "cold",
 		Scope:       "global",
 		Ready:       true,
-		disabledMCP: map[string]ServerView{},
+		DisabledMCP: map[string]ServerView{},
 	}
 	app.tabs = map[string]*WorkspaceTab{tab.ID: tab}
 	app.tabOrder = []string{tab.ID}

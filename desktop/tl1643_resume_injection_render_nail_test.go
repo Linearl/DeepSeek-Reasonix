@@ -83,7 +83,7 @@ func (l *tl1643WireLog) waitWireUserInput(t *testing.T, textNeedle string) {
 // for the recorder.
 func attachTl1643WireRecorder(h *tl1606Harness) *tl1643WireLog {
 	log := &tl1643WireLog{}
-	h.sink.runtimeEvents.emit = log.emit
+	h.sink.RuntimeEvents.EmitFn = log.emit
 	return log
 }
 
@@ -175,8 +175,8 @@ func TestTl1643AutopilotGoalResumeInjectionRendersWithoutTabSwitch(t *testing.T)
 	h := attachTl1606TabSinkHarness(t, dir, path, []tl1606Round{{text: "tl1643 goal 注入回合答案"}})
 	wire := attachTl1643WireRecorder(h)
 
-	h.tab.autopilot = true
-	h.tab.goal = "tl1643 unattended goal"
+	h.tab.Autopilot = true
+	h.tab.Goal = "tl1643 unattended goal"
 
 	h.app.maybeResumeAutopilotTab(h.tab)
 

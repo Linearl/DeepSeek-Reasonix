@@ -36,15 +36,15 @@ func newSessionScopeHookFixture(t *testing.T) (*App, []*WorkspaceTab, []string) 
 		if err != nil {
 			t.Fatal(err)
 		}
-		tab.sessionLease = lease
-		tab.storeSessionLeaseRuntimeKey(sessionRuntimeKey(path))
+		tab.SessionLease = lease
+		tab.StoreSessionLeaseRuntimeKey(sessionRuntimeKey(path))
 		tabs = append(tabs, tab)
 		paths = append(paths, path)
 	}
 	app := &App{tabs: map[string]*WorkspaceTab{tabs[0].ID: tabs[0], tabs[1].ID: tabs[1]}}
 	t.Cleanup(func() {
 		for _, tab := range tabs {
-			tab.releaseSessionLeaseQuietly()
+			tab.ReleaseSessionLeaseQuietly()
 		}
 	})
 	return app, tabs, paths
@@ -63,10 +63,10 @@ func TestRemoteWriteAuthorityHookIsSessionScoped(t *testing.T) {
 	if RemoteDeviceHoldsSession(pathB) {
 		t.Fatal("session B marked remote-held without any event for it")
 	}
-	if tabs[0].sessionLease != nil {
+	if tabs[0].SessionLease != nil {
 		t.Fatal("tab A lease not released by the session-scoped hook")
 	}
-	if tabs[1].sessionLease == nil {
+	if tabs[1].SessionLease == nil {
 		t.Fatal("tab B lease released by a hook scoped to session A (S5 regression: all-tabs release)")
 	}
 
@@ -79,12 +79,12 @@ func TestRemoteWriteAuthorityHookIsSessionScoped(t *testing.T) {
 	// A held=true without a session releases nothing app-wide (the global
 	// effect must never resurrect): tab B's lease survives this no-op.
 	app.handleRemoteWriteAuthority("gc-device-1", true, "")
-	if tabs[1].sessionLease == nil {
+	if tabs[1].SessionLease == nil {
 		t.Fatal("tab B lease released by a session-less hold (all-tabs release resurrected)")
 	}
 	// A scoped hold for B releases tab B (that session IS taken over).
 	app.handleRemoteWriteAuthority("gc-device-1", true, pathB)
-	if tabs[1].sessionLease != nil {
+	if tabs[1].SessionLease != nil {
 		t.Fatal("tab B lease not released by its own session's hold")
 	}
 	// Legacy device-wide release (empty session) clears the whole set.

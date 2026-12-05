@@ -16,7 +16,7 @@ func seedGlobalTabForRemovalTest(app *App) {
 		ID:          "tab_seed_global",
 		Scope:       "global",
 		Ready:       true,
-		disabledMCP: map[string]ServerView{},
+		DisabledMCP: map[string]ServerView{},
 	}
 	app.tabOrder = []string{"tab_seed_global"}
 	app.activeTabID = "tab_seed_global"
@@ -91,7 +91,7 @@ func TestRemoveWorkspaceMissingRootWithBoundTabSucceeds(t *testing.T) {
 		WorkspaceRoot: normalizeProjectRoot(missing),
 		TopicID:       "topic_gone",
 		Ready:         true,
-		disabledMCP:   map[string]ServerView{},
+		DisabledMCP:   map[string]ServerView{},
 	}
 	app.tabOrder = append(app.tabOrder, "tab_bound")
 

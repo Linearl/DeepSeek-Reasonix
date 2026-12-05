@@ -1526,31 +1526,7 @@ func updateSessionPlannerDisplays(dir string, recoverCorrupt bool, mutate func(s
 }
 
 func recordSessionPlannerDisplay(dir, sessionPath, userContent string, messages []HistoryMessage) error {
-	return recordSessionPlannerDisplayForTurn(dir, sessionPath, "", userContent, messages)
-}
-
-func recordSessionPlannerDisplayForTurn(dir, sessionPath, turnID, userContent string, messages []HistoryMessage) error {
-	if strings.TrimSpace(sessionPath) == "" || strings.TrimSpace(userContent) == "" || len(messages) == 0 {
-		return nil
-	}
-	key := filepath.Base(sessionPath)
-	turn := plannerDisplayTurn{
-		TurnID:   strings.TrimSpace(turnID),
-		UserHash: messageDisplayKey(userContent),
-		Messages: cloneHistoryMessages(messages),
-	}
-	return updateSessionPlannerDisplays(dir, false, func(m sessionPlannerDisplayMap) bool {
-		if turn.TurnID != "" {
-			for i := range m[key] {
-				if m[key][i].TurnID == turn.TurnID {
-					m[key][i] = turn
-					return true
-				}
-			}
-		}
-		m[key] = append(m[key], turn)
-		return true
-	})
+	return tabRecordSessionPlannerDisplayForTurn(dir, sessionPath, "", userContent, messages)
 }
 
 func removeSessionPlannerDisplay(dir, sessionPath string) error {

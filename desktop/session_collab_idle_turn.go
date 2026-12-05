@@ -907,7 +907,7 @@ func (p *sessionCollabPump) sweepForegroundTurnHeals(now time.Time) {
 
 // idleTurnTargetViews flattens one sweep pass's live collab targets into sweep
 // views. 任务922（886 机制②）: sessionCollabTargets builds visible-tab targets
-// WITHOUT the ctrl field, so the previous unconditional `t.ctrl == nil`
+// WITHOUT the ctrl field, so the previous unconditional `t.Ctrl == nil`
 // skip made the bridge blind to every visible tab — including an over-limit
 // long session left sitting on one (2026-10-14 新6 现场：reattach 后会话在
 // 可见 tab，桥全程看不见，queued_followup 4 次 drain 空转无人接续；佐证是

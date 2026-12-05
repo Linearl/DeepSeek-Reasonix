@@ -60,11 +60,11 @@ func newSwitchSavePathFixture(t *testing.T) (*App, *WorkspaceTab, *switchSavePat
 		ID:          "target_tab",
 		Scope:       "global",
 		Ready:       true,
-		disabledMCP: map[string]ServerView{},
-		// 测试环境 a.ctx==nil 时 lazy controller build 是同步的（整段 boot
+		DisabledMCP: map[string]ServerView{},
+		// 测试环境 a.Ctx==nil 时 lazy controller build 是同步的（整段 boot
 		// 3-4s），会把 SetActiveTab 拖过断言窗——本组测试只关心切换与快照
 		// 的时序，不关心 build，占位一个 buildCancel 把 lazy build 关掉。
-		buildCancel: func() {},
+		BuildCancel: func() {},
 	}
 	a.tabOrder = []string{"test_tab", "target_tab"}
 	fake := &switchSavePathCtrl{
@@ -203,8 +203,8 @@ func TestSetActiveTabLegacyControllerAlsoDefersToBackground(t *testing.T) {
 		ID:          "target_tab",
 		Scope:       "global",
 		Ready:       true,
-		disabledMCP: map[string]ServerView{},
-		buildCancel: func() {}, // 见 newSwitchSavePathFixture：免同步 lazy build
+		DisabledMCP: map[string]ServerView{},
+		BuildCancel: func() {}, // 见 newSwitchSavePathFixture：免同步 lazy build
 	}
 	a.tabOrder = []string{"test_tab", "target_tab"}
 	fake := &legacySnapshotCtrl{

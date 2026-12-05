@@ -1157,8 +1157,8 @@ func TestSetProviderWebSearchPreservesEveryVisibleRuntime(t *testing.T) {
 		close(old.releaseSnapshot)
 		tab := &WorkspaceTab{
 			ID: id, Scope: "global", Ready: true, Ctrl: old,
-			model: cfg.DefaultModel, Label: cfg.DefaultModel,
-			sink: &tabEventSink{tabID: id, app: app}, disabledMCP: map[string]ServerView{},
+			Model: cfg.DefaultModel, Label: cfg.DefaultModel,
+			Sink: newTabSink(id, app, nil), DisabledMCP: map[string]ServerView{},
 		}
 		return tab, old
 	}
@@ -1172,7 +1172,7 @@ func TestSetProviderWebSearchPreservesEveryVisibleRuntime(t *testing.T) {
 			if tab.Ctrl != nil {
 				tab.Ctrl.Close()
 			}
-			tab.releaseSessionLease()
+			tab.ReleaseSessionLease()
 		}
 	})
 
@@ -1207,7 +1207,7 @@ func TestSetProviderWebSearchSavesWithDetachedRuntime(t *testing.T) {
 	app := NewApp()
 	app.ctx = context.Background()
 	detachedCtrl := control.New(control.Options{Label: cfg.DefaultModel, Sink: event.Discard})
-	detached := &WorkspaceTab{ID: "detached", Scope: "global", Ctrl: detachedCtrl, model: cfg.DefaultModel}
+	detached := &WorkspaceTab{ID: "detached", Scope: "global", Ctrl: detachedCtrl, Model: cfg.DefaultModel}
 	app.detachedSessions = map[string]*WorkspaceTab{detached.ID: detached}
 	t.Cleanup(detachedCtrl.Close)
 
@@ -1510,13 +1510,13 @@ api_key_env = "DEEPSEEK_API_KEY"
 	app.readyHook = func() {}
 	tabA := &WorkspaceTab{
 		ID: "tab-a", Scope: "global", WorkspaceRoot: workspace, Ready: true,
-		Ctrl: oldA, model: "deepseek/deepseek-v4-flash", sink: &tabEventSink{tabID: "tab-a", app: app},
-		disabledMCP: map[string]ServerView{},
+		Ctrl: oldA, Model: "deepseek/deepseek-v4-flash", Sink: newTabSink("tab-a", app, nil),
+		DisabledMCP: map[string]ServerView{},
 	}
 	tabB := &WorkspaceTab{
 		ID: "tab-b", Scope: "global", WorkspaceRoot: workspace, Ready: true,
-		Ctrl: oldB, model: "deepseek/deepseek-v4-flash", sink: &tabEventSink{tabID: "tab-b", app: app},
-		disabledMCP: map[string]ServerView{},
+		Ctrl: oldB, Model: "deepseek/deepseek-v4-flash", Sink: newTabSink("tab-b", app, nil),
+		DisabledMCP: map[string]ServerView{},
 	}
 	app.tabs = map[string]*WorkspaceTab{tabA.ID: tabA, tabB.ID: tabB}
 	app.tabOrder = []string{tabA.ID, tabB.ID}
@@ -1526,7 +1526,7 @@ api_key_env = "DEEPSEEK_API_KEY"
 			if tab.Ctrl != nil {
 				tab.Ctrl.Close()
 			}
-			tab.releaseSessionLease()
+			tab.ReleaseSessionLease()
 		}
 	})
 
@@ -1603,13 +1603,13 @@ system_prompt_file = "/outside-workspace/system.md"
 	app.readyHook = func() {}
 	broken := &WorkspaceTab{
 		ID: "a-broken", Scope: "project", WorkspaceRoot: brokenRoot, Ready: true,
-		Ctrl: oldBroken, model: "deepseek/deepseek-v4-flash", sink: &tabEventSink{tabID: "a-broken", app: app},
-		disabledMCP: map[string]ServerView{},
+		Ctrl: oldBroken, Model: "deepseek/deepseek-v4-flash", Sink: newTabSink("a-broken", app, nil),
+		DisabledMCP: map[string]ServerView{},
 	}
 	working := &WorkspaceTab{
 		ID: "b-working", Scope: "project", WorkspaceRoot: workingRoot, Ready: true,
-		Ctrl: oldWorking, model: "deepseek/deepseek-v4-flash", sink: &tabEventSink{tabID: "b-working", app: app},
-		disabledMCP: map[string]ServerView{},
+		Ctrl: oldWorking, Model: "deepseek/deepseek-v4-flash", Sink: newTabSink("b-working", app, nil),
+		DisabledMCP: map[string]ServerView{},
 	}
 	app.tabs = map[string]*WorkspaceTab{broken.ID: broken, working.ID: working}
 	app.tabOrder = []string{broken.ID, working.ID}
@@ -1619,7 +1619,7 @@ system_prompt_file = "/outside-workspace/system.md"
 			if tab.Ctrl != nil {
 				tab.Ctrl.Close()
 			}
-			tab.releaseSessionLease()
+			tab.ReleaseSessionLease()
 		}
 	})
 
@@ -1698,13 +1698,13 @@ api_key_env = "DEEPSEEK_API_KEY"
 	app.readyHook = func() {}
 	leased := &WorkspaceTab{
 		ID: "a-leased", Scope: "global", WorkspaceRoot: workspace, SessionPath: leasedPath, Ready: true,
-		Ctrl: oldLeased, model: "deepseek/deepseek-v4-flash", sink: &tabEventSink{tabID: "a-leased", app: app},
-		disabledMCP: map[string]ServerView{},
+		Ctrl: oldLeased, Model: "deepseek/deepseek-v4-flash", Sink: newTabSink("a-leased", app, nil),
+		DisabledMCP: map[string]ServerView{},
 	}
 	working := &WorkspaceTab{
 		ID: "b-working", Scope: "global", WorkspaceRoot: workspace, SessionPath: workingPath, Ready: true,
-		Ctrl: oldWorking, model: "deepseek/deepseek-v4-flash", sink: &tabEventSink{tabID: "b-working", app: app},
-		disabledMCP: map[string]ServerView{},
+		Ctrl: oldWorking, Model: "deepseek/deepseek-v4-flash", Sink: newTabSink("b-working", app, nil),
+		DisabledMCP: map[string]ServerView{},
 	}
 	app.tabs = map[string]*WorkspaceTab{leased.ID: leased, working.ID: working}
 	app.tabOrder = []string{leased.ID, working.ID}
@@ -1714,7 +1714,7 @@ api_key_env = "DEEPSEEK_API_KEY"
 			if tab.Ctrl != nil {
 				tab.Ctrl.Close()
 			}
-			tab.releaseSessionLease()
+			tab.ReleaseSessionLease()
 		}
 	})
 
@@ -1999,7 +1999,7 @@ func TestSetDesktopLanguagePersistsResponseLanguageAndUpdatesLiveTabs(t *testing
 			Scope:       "global",
 			Ctrl:        userCtrl,
 			Ready:       true,
-			disabledMCP: map[string]ServerView{},
+			DisabledMCP: map[string]ServerView{},
 		},
 		"project": {
 			ID:            "project",
@@ -2007,7 +2007,7 @@ func TestSetDesktopLanguagePersistsResponseLanguageAndUpdatesLiveTabs(t *testing
 			WorkspaceRoot: projectRoot,
 			Ctrl:          projectCtrl,
 			Ready:         true,
-			disabledMCP:   map[string]ServerView{},
+			DisabledMCP:   map[string]ServerView{},
 		},
 	}
 	app.activeTabID = "user"
@@ -2068,7 +2068,7 @@ func TestSetReasoningLanguageUpdatesLiveTabControllers(t *testing.T) {
 			Scope:       "global",
 			Ctrl:        userCtrl,
 			Ready:       true,
-			disabledMCP: map[string]ServerView{},
+			DisabledMCP: map[string]ServerView{},
 		},
 		"project": {
 			ID:            "project",
@@ -2076,7 +2076,7 @@ func TestSetReasoningLanguageUpdatesLiveTabControllers(t *testing.T) {
 			WorkspaceRoot: projectRoot,
 			Ctrl:          projectCtrl,
 			Ready:         true,
-			disabledMCP:   map[string]ServerView{},
+			DisabledMCP:   map[string]ServerView{},
 		},
 	}
 	app.activeTabID = "user"

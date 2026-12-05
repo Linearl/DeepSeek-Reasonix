@@ -438,19 +438,19 @@ func TestHistoryForTabRestoresPlannerDisplayAfterReload(t *testing.T) {
 		tabs:        map[string]*WorkspaceTab{},
 		activeTabID: "planner_tab",
 	}
-	tab := &WorkspaceTab{ID: "planner_tab", Scope: "global", Ctrl: ctrl, Ready: true, disabledMCP: map[string]ServerView{}}
-	tab.sink = &tabEventSink{tabID: tab.ID, app: app}
+	tab := &WorkspaceTab{ID: "planner_tab", Scope: "global", Ctrl: ctrl, Ready: true, DisabledMCP: map[string]ServerView{}}
+	tab.Sink = newTabSink(tab.ID, app, nil)
 	app.tabs[tab.ID] = tab
 
-	tab.sink.Emit(event.Event{Kind: event.TurnStarted})
-	tab.sink.Emit(event.Event{Kind: event.Phase, Text: "deepseek-v4-pro · planning", Source: event.UsageSourcePlanner})
-	tab.sink.Emit(event.Event{Kind: event.Reasoning, Text: "planner thinking\n", Source: event.UsageSourcePlanner})
-	tab.sink.Emit(event.Event{Kind: event.Text, Text: "planner visible plan", Source: event.UsageSourcePlanner})
-	tab.sink.Emit(event.Event{Kind: event.Message, Text: "planner visible plan", Reasoning: "planner thinking\n", Source: event.UsageSourcePlanner})
-	tab.sink.Emit(event.Event{Kind: event.TurnStarted})
-	tab.sink.Emit(event.Event{Kind: event.Text, Text: "executor kept working", Source: event.UsageSourceExecutor})
-	tab.sink.Emit(event.Event{Kind: event.Message, Text: "executor kept working", Source: event.UsageSourceExecutor})
-	tab.sink.Emit(event.Event{Kind: event.TurnDone})
+	tab.Sink.Emit(event.Event{Kind: event.TurnStarted})
+	tab.Sink.Emit(event.Event{Kind: event.Phase, Text: "deepseek-v4-pro · planning", Source: event.UsageSourcePlanner})
+	tab.Sink.Emit(event.Event{Kind: event.Reasoning, Text: "planner thinking\n", Source: event.UsageSourcePlanner})
+	tab.Sink.Emit(event.Event{Kind: event.Text, Text: "planner visible plan", Source: event.UsageSourcePlanner})
+	tab.Sink.Emit(event.Event{Kind: event.Message, Text: "planner visible plan", Reasoning: "planner thinking\n", Source: event.UsageSourcePlanner})
+	tab.Sink.Emit(event.Event{Kind: event.TurnStarted})
+	tab.Sink.Emit(event.Event{Kind: event.Text, Text: "executor kept working", Source: event.UsageSourceExecutor})
+	tab.Sink.Emit(event.Event{Kind: event.Message, Text: "executor kept working", Source: event.UsageSourceExecutor})
+	tab.Sink.Emit(event.Event{Kind: event.TurnDone})
 	waitForAutosaveIdle(t, tab)
 
 	got := app.HistoryForTab(tab.ID)
@@ -512,11 +512,11 @@ func TestHistoryForTabRestoresCancelledExecutorDisplayAfterReload(t *testing.T) 
 	path := agent.NewSessionPath(dir, "test-model")
 	sess := agent.NewSession("system")
 	app := &App{tabs: map[string]*WorkspaceTab{}, activeTabID: "cancelled_tab"}
-	tab := &WorkspaceTab{ID: "cancelled_tab", Scope: "global", Ready: true, disabledMCP: map[string]ServerView{}}
-	tab.sink = &tabEventSink{tabID: tab.ID, app: app}
-	runner := &cancelledDisplayRunner{session: sess, sink: tab.sink, started: make(chan struct{})}
+	tab := &WorkspaceTab{ID: "cancelled_tab", Scope: "global", Ready: true, DisabledMCP: map[string]ServerView{}}
+	tab.Sink = newTabSink(tab.ID, app, nil)
+	runner := &cancelledDisplayRunner{session: sess, sink: tab.Sink, started: make(chan struct{})}
 	ag := agent.New(stubProvider{}, tool.NewRegistry(), sess, agent.Options{}, event.Discard)
-	ctrl := control.New(control.Options{Runner: runner, Executor: ag, SessionDir: dir, SessionPath: path, Sink: tab.sink})
+	ctrl := control.New(control.Options{Runner: runner, Executor: ag, SessionDir: dir, SessionPath: path, Sink: tab.Sink})
 	tab.Ctrl = ctrl
 	app.tabs[tab.ID] = tab
 
@@ -555,13 +555,13 @@ func TestHistoryForTabRestoresPlannerDisplayWhenCancelledBeforeExecutorStarts(t 
 	dir := t.TempDir()
 	path := agent.NewSessionPath(dir, "test-model")
 	app := &App{tabs: map[string]*WorkspaceTab{}, activeTabID: "planner_cancelled_tab"}
-	tab := &WorkspaceTab{ID: "planner_cancelled_tab", Scope: "global", Ready: true, disabledMCP: map[string]ServerView{}}
-	tab.sink = &tabEventSink{tabID: tab.ID, app: app}
+	tab := &WorkspaceTab{ID: "planner_cancelled_tab", Scope: "global", Ready: true, DisabledMCP: map[string]ServerView{}}
+	tab.Sink = newTabSink(tab.ID, app, nil)
 	executorSession := agent.NewSession("system")
-	executor := agent.New(stubProvider{}, tool.NewRegistry(), executorSession, agent.Options{}, tab.sink)
+	executor := agent.New(stubProvider{}, tool.NewRegistry(), executorSession, agent.Options{}, tab.Sink)
 	planner := &blockingPlannerProvider{started: make(chan struct{})}
-	runner := agent.NewCoordinator(planner, agent.NewSession("planner system"), nil, agent.PlannerToolRegistry(tool.NewRegistry()), agent.Options{}, executor, 0, tab.sink, nil)
-	ctrl := control.New(control.Options{Runner: runner, Executor: executor, SessionDir: dir, SessionPath: path, Sink: tab.sink})
+	runner := agent.NewCoordinator(planner, agent.NewSession("planner system"), nil, agent.PlannerToolRegistry(tool.NewRegistry()), agent.Options{}, executor, 0, tab.Sink, nil)
+	ctrl := control.New(control.Options{Runner: runner, Executor: executor, SessionDir: dir, SessionPath: path, Sink: tab.Sink})
 	defer ctrl.Close()
 	ctrl.SetPlanMode(true)
 	tab.Ctrl = ctrl
@@ -600,12 +600,12 @@ func TestCancelledExecutorDisplayFollowsDetachedAndReattachedRuntime(t *testing.
 	dir := t.TempDir()
 	path := agent.NewSessionPath(dir, "test-model")
 	app := &App{tabs: map[string]*WorkspaceTab{}, detachedSessions: map[string]*WorkspaceTab{}, activeTabID: "source_tab"}
-	source := &WorkspaceTab{ID: "source_tab", Scope: "global", Ready: true, SessionPath: path, disabledMCP: map[string]ServerView{}}
-	source.sink = &tabEventSink{tabID: source.ID, app: app}
+	source := &WorkspaceTab{ID: "source_tab", Scope: "global", Ready: true, SessionPath: path, DisabledMCP: map[string]ServerView{}}
+	source.Sink = newTabSink(source.ID, app, nil)
 	sess := agent.NewSession("system")
-	runner := &cancelledDisplayRunner{session: sess, sink: source.sink, started: make(chan struct{})}
+	runner := &cancelledDisplayRunner{session: sess, sink: source.Sink, started: make(chan struct{})}
 	executor := agent.New(stubProvider{}, tool.NewRegistry(), sess, agent.Options{}, event.Discard)
-	ctrl := control.New(control.Options{Runner: runner, Executor: executor, SessionDir: dir, SessionPath: path, Sink: source.sink})
+	ctrl := control.New(control.Options{Runner: runner, Executor: executor, SessionDir: dir, SessionPath: path, Sink: source.Sink})
 	defer ctrl.Close()
 	source.Ctrl = ctrl
 	app.tabs[source.ID] = source
@@ -624,7 +624,7 @@ func TestCancelledExecutorDisplayFollowsDetachedAndReattachedRuntime(t *testing.
 	if detached == nil {
 		t.Fatal("detached runtime missing")
 	}
-	target := &WorkspaceTab{ID: "reattached_tab", Scope: "global", Ready: true, disabledMCP: map[string]ServerView{}}
+	target := &WorkspaceTab{ID: "reattached_tab", Scope: "global", Ready: true, DisabledMCP: map[string]ServerView{}}
 	app.mu.Lock()
 	delete(app.tabs, source.ID)
 	app.tabs[target.ID] = target
@@ -632,7 +632,7 @@ func TestCancelledExecutorDisplayFollowsDetachedAndReattachedRuntime(t *testing.
 	applyRuntimeTab(target, detached, path, app.ctx, app)
 	app.activeTabID = target.ID
 	app.mu.Unlock()
-	target.sink.Emit(event.Event{Kind: event.Text, Text: "after reattach", Source: event.UsageSourceExecutor})
+	target.Sink.Emit(event.Event{Kind: event.Text, Text: "after reattach", Source: event.UsageSourceExecutor})
 
 	ctrl.Cancel()
 	waitNotRunning(t, ctrl)
@@ -672,7 +672,7 @@ func TestHistoryForTabUsesPinnedSessionBeforeControllerReady(t *testing.T) {
 		WorkspaceRoot: root,
 		SessionPath:   path,
 		Ready:         false,
-		disabledMCP:   map[string]ServerView{},
+		DisabledMCP:   map[string]ServerView{},
 	}
 	app.tabs[tab.ID] = tab
 	app.tabOrder = []string{tab.ID}
@@ -1107,8 +1107,8 @@ func TestResumeSessionForTabTargetsSpecifiedTab(t *testing.T) {
 				WorkspaceRoot: globalTabWorkspaceRoot(),
 				Ctrl:          activeCtrl,
 				Ready:         true,
-				sink:          &tabEventSink{tabID: "active"},
-				disabledMCP:   map[string]ServerView{},
+				Sink:          newTabSink("active", nil, nil),
+				DisabledMCP:   map[string]ServerView{},
 			},
 			"inactive": {
 				ID:            "inactive",
@@ -1117,8 +1117,8 @@ func TestResumeSessionForTabTargetsSpecifiedTab(t *testing.T) {
 				SessionPath:   inactivePath,
 				Ctrl:          inactiveCtrl,
 				Ready:         true,
-				sink:          &tabEventSink{tabID: "inactive"},
-				disabledMCP:   map[string]ServerView{},
+				Sink:          newTabSink("inactive", nil, nil),
+				DisabledMCP:   map[string]ServerView{},
 			},
 		},
 		tabOrder:    []string{"active", "inactive"},
@@ -1191,8 +1191,8 @@ func TestResumeSessionForTabDetachesRunningRuntimeForDifferentSessionPath(t *tes
 		SessionPath:   sessionA,
 		Ctrl:          ctrlA,
 		Ready:         true,
-		sink:          &tabEventSink{tabID: "topic-tab", app: app},
-		disabledMCP:   map[string]ServerView{},
+		Sink:          newTabSink("topic-tab", app, nil),
+		DisabledMCP:   map[string]ServerView{},
 	}
 	app.tabs[tab.ID] = tab
 	app.tabOrder = []string{tab.ID}
@@ -1218,11 +1218,11 @@ func TestResumeSessionForTabDetachesRunningRuntimeForDifferentSessionPath(t *tes
 	if detached.ID == tab.ID {
 		t.Fatalf("detached runtime kept visible tab id %q", detached.ID)
 	}
-	if detached.sink == nil {
+	if detached.Sink == nil {
 		t.Fatal("detached runtime lost its event sink")
 	}
-	if detached.sink.tabID == tab.ID {
-		t.Fatalf("detached sink tab id = %q, want non-visible id", detached.sink.tabID)
+	if detached.Sink.TabID == tab.ID {
+		t.Fatalf("detached sink tab id = %q, want non-visible id", detached.Sink.TabID)
 	}
 	if app.tabs[tab.ID].Ctrl == ctrlA {
 		t.Fatal("visible tab still points at session A runtime after resuming session B")
@@ -1236,34 +1236,34 @@ func TestResumeSessionForTabDetachesRunningRuntimeForDifferentSessionPath(t *tes
 	}
 
 	visible := app.tabs[tab.ID]
-	detached.sink.Emit(event.Event{Kind: event.TurnStarted})
+	detached.Sink.Emit(event.Event{Kind: event.TurnStarted})
 	if visible.ActivityStatus != "" {
 		t.Fatalf("detached runtime event changed visible tab status to %q", visible.ActivityStatus)
 	}
-	detached.sink.Emit(event.Event{Kind: event.ToolResult, Tool: event.Tool{
+	detached.Sink.Emit(event.Event{Kind: event.ToolResult, Tool: event.Tool{
 		Name:   "read_file",
 		Args:   `{"path":"detached.go","offset":3,"limit":7}`,
 		Output: "package main",
 	}})
-	if got := detached.telemetrySnapshot().ReadFiles; len(got) != 1 || got[0].Path != "detached.go" || got[0].Offset != 3 || got[0].Limit != 7 {
+	if got := tabTelemetrySnapshotFor(detached).ReadFiles; len(got) != 1 || got[0].Path != "detached.go" || got[0].Offset != 3 || got[0].Limit != 7 {
 		t.Fatalf("detached runtime read telemetry = %+v", got)
 	}
-	if got := visible.telemetrySnapshot().ReadFiles; len(got) != 0 {
+	if got := tabTelemetrySnapshotFor(detached).ReadFiles; len(got) != 0 {
 		t.Fatalf("detached runtime read telemetry was recorded on visible tab: %+v", got)
 	}
-	detached.sink.Emit(event.Event{Kind: event.Usage, Usage: &provider.Usage{PromptTokens: 42}})
-	detached.sink.Emit(event.Event{Kind: event.TurnDone})
-	if detached.usageTelemetry.PromptTokens != 42 {
-		t.Fatalf("detached runtime usage was not recorded on detached tab: %+v", detached.usageTelemetry)
+	detached.Sink.Emit(event.Event{Kind: event.Usage, Usage: &provider.Usage{PromptTokens: 42}})
+	detached.Sink.Emit(event.Event{Kind: event.TurnDone})
+	if detached.UsageTelemetry.PromptTokens != 42 {
+		t.Fatalf("detached runtime usage was not recorded on detached tab: %+v", detached.UsageTelemetry)
 	}
-	if detached.usageTelemetry.RequestCount != 1 {
-		t.Fatalf("detached runtime request count = %d, want 1", detached.usageTelemetry.RequestCount)
+	if detached.UsageTelemetry.RequestCount != 1 {
+		t.Fatalf("detached runtime request count = %d, want 1", detached.UsageTelemetry.RequestCount)
 	}
-	if visible.usageTelemetry.PromptTokens != 0 {
-		t.Fatalf("detached runtime usage was recorded on visible tab: %+v", visible.usageTelemetry)
+	if visible.UsageTelemetry.PromptTokens != 0 {
+		t.Fatalf("detached runtime usage was recorded on visible tab: %+v", visible.UsageTelemetry)
 	}
-	if visible.saveAgain || visible.saving {
-		t.Fatalf("detached runtime scheduled visible tab snapshot: saving=%v saveAgain=%v", visible.saving, visible.saveAgain)
+	if visible.SaveAgain || visible.Saving {
+		t.Fatalf("detached runtime scheduled visible tab snapshot: saving=%v saveAgain=%v", visible.Saving, visible.SaveAgain)
 	}
 
 	close(runner.release)
@@ -1302,8 +1302,8 @@ func TestRebindTabToLoadedSessionReusesPreloadedTranscript(t *testing.T) {
 		SessionPath:   currentPath,
 		Ctrl:          ctrl,
 		Ready:         true,
-		sink:          &tabEventSink{tabID: "tab", app: app},
-		disabledMCP:   map[string]ServerView{},
+		Sink:          newTabSink("tab", app, nil),
+		DisabledMCP:   map[string]ServerView{},
 	}
 	app.tabs[tab.ID] = tab
 	app.tabOrder = []string{tab.ID}
@@ -1359,10 +1359,10 @@ func TestRebindTabToLoadedSessionPersistsAndRestoresSessionProfile(t *testing.T)
 		SessionPath:      currentPath,
 		Ctrl:             ctrl,
 		Ready:            true,
-		mode:             "plan",
-		toolApprovalMode: control.ToolApprovalAuto,
-		sink:             &tabEventSink{tabID: "tab", app: app},
-		disabledMCP:      map[string]ServerView{},
+		Mode:             "plan",
+		ToolApprovalMode: control.ToolApprovalAuto,
+		Sink:             newTabSink("tab", app, nil),
+		DisabledMCP:      map[string]ServerView{},
 	}
 	app.tabs[tab.ID] = tab
 	app.tabOrder = []string{tab.ID}
@@ -1414,8 +1414,8 @@ func TestRebindTabToDetachedSessionPreservesRunningSourceRuntime(t *testing.T) {
 	app.readyHook = func() {}
 
 	sourceRunner := &blockingRunner{started: make(chan struct{}), release: make(chan struct{})}
-	sourceSink := &tabEventSink{tabID: "visible", app: app, ctx: app.ctx}
-	targetSink := &tabEventSink{tabID: "detached", app: app}
+	sourceSink := newTabSink("visible", app, app.ctx)
+	targetSink := newTabSink("detached", app, nil)
 	installNoopRuntimeEvents(app, sourceSink, targetSink)
 	sourceCtrl := control.New(control.Options{
 		Runner: sourceRunner, SessionDir: dir, SessionPath: sourcePath,
@@ -1426,13 +1426,13 @@ func TestRebindTabToDetachedSessionPreservesRunningSourceRuntime(t *testing.T) {
 	})
 	tab := &WorkspaceTab{
 		ID: "visible", Scope: "global", WorkspaceRoot: root,
-		SessionPath: sourcePath, Ctrl: sourceCtrl, Ready: true, sink: sourceSink,
-		disabledMCP: map[string]ServerView{},
+		SessionPath: sourcePath, Ctrl: sourceCtrl, Ready: true, Sink: sourceSink,
+		DisabledMCP: map[string]ServerView{},
 	}
 	app.tabs[tab.ID] = tab
 	app.tabOrder = []string{tab.ID}
 	app.activeTabID = tab.ID
-	if err := tab.ensureSessionLease(sourcePath); err != nil {
+	if err := tabEnsureSessionLease(tab, sourcePath); err != nil {
 		t.Fatalf("lease source: %v", err)
 	}
 	app.mu.Lock()
@@ -1447,9 +1447,9 @@ func TestRebindTabToDetachedSessionPreservesRunningSourceRuntime(t *testing.T) {
 	detachedTarget := &WorkspaceTab{
 		ID: detachedRuntimeTabID(sessionRuntimeKey(targetPath)), Scope: "global",
 		WorkspaceRoot: root, SessionPath: targetPath, Ctrl: targetCtrl,
-		Ready: true, sink: targetSink, disabledMCP: map[string]ServerView{},
+		Ready: true, Sink: targetSink, DisabledMCP: map[string]ServerView{},
 	}
-	detachedTarget.adoptSessionLease(targetLease)
+	tabAdoptSessionLease(detachedTarget, targetLease)
 	app.mu.Lock()
 	app.detachedSessions[sessionRuntimeKey(targetPath)] = detachedTarget
 	app.newSessionRuntimeLocked(detachedTarget, sessionRuntimeKey(targetPath))
@@ -1462,12 +1462,12 @@ func TestRebindTabToDetachedSessionPreservesRunningSourceRuntime(t *testing.T) {
 		}
 		sourceCtrl.Close()
 		targetCtrl.Close()
-		tab.releaseSessionLease()
+		tab.ReleaseSessionLease()
 		app.mu.RLock()
 		detachedSource := app.detachedSessions[sessionRuntimeKey(sourcePath)]
 		app.mu.RUnlock()
 		if detachedSource != nil {
-			detachedSource.releaseSessionLease()
+			detachedSource.ReleaseSessionLease()
 		}
 	})
 
@@ -1481,9 +1481,9 @@ func TestRebindTabToDetachedSessionPreservesRunningSourceRuntime(t *testing.T) {
 	if err := app.rebindTabToLoadedSessionPath(tab, targetPath, loaded); err != nil {
 		t.Fatalf("reattach target: %v", err)
 	}
-	if tab.Ctrl != targetCtrl || tab.sessionLeaseRuntimeKey() != sessionRuntimeKey(targetPath) {
+	if tab.Ctrl != targetCtrl || tab.SessionLeaseRuntimeKey() != sessionRuntimeKey(targetPath) {
 		t.Fatalf("visible target runtime = ctrl %p lease %q, want %p/%q",
-			tab.Ctrl, tab.sessionLeaseRuntimeKey(), targetCtrl, sessionRuntimeKey(targetPath))
+			tab.Ctrl, tab.SessionLeaseRuntimeKey(), targetCtrl, sessionRuntimeKey(targetPath))
 	}
 	if !sourceCtrl.Running() {
 		t.Fatal("reattaching the target cancelled the running source controller")
@@ -1493,7 +1493,7 @@ func TestRebindTabToDetachedSessionPreservesRunningSourceRuntime(t *testing.T) {
 	targetStillDetached := app.detachedSessions[sessionRuntimeKey(targetPath)]
 	app.mu.RUnlock()
 	if detachedSource == nil || detachedSource.Ctrl != sourceCtrl ||
-		detachedSource.sessionLeaseRuntimeKey() != sessionRuntimeKey(sourcePath) {
+		detachedSource.SessionLeaseRuntimeKey() != sessionRuntimeKey(sourcePath) {
 		t.Fatalf("running source was not preserved as detached runtime: %#v", detachedSource)
 	}
 	if targetStillDetached != nil {
@@ -1531,8 +1531,8 @@ func TestRebindTabToDetachedSessionReleasesIdleSourceSharedHost(t *testing.T) {
 		t.Fatal("source and detached target did not share one plugin host")
 	}
 
-	sourceSink := &tabEventSink{tabID: "visible", app: app, ctx: app.ctx}
-	targetSink := &tabEventSink{tabID: "detached", app: app}
+	sourceSink := newTabSink("visible", app, app.ctx)
+	targetSink := newTabSink("detached", app, nil)
 	installNoopRuntimeEvents(app, sourceSink, targetSink)
 	sourceCtrl := control.New(control.Options{
 		SessionDir: dir, SessionPath: sourcePath, Label: "source",
@@ -1544,13 +1544,13 @@ func TestRebindTabToDetachedSessionReleasesIdleSourceSharedHost(t *testing.T) {
 	})
 	tab := &WorkspaceTab{
 		ID: "visible", Scope: "global", WorkspaceRoot: root,
-		SessionPath: sourcePath, Ctrl: sourceCtrl, Ready: true, sink: sourceSink,
-		SharedHostKey: hostKey, disabledMCP: map[string]ServerView{},
+		SessionPath: sourcePath, Ctrl: sourceCtrl, Ready: true, Sink: sourceSink,
+		SharedHostKey: hostKey, DisabledMCP: map[string]ServerView{},
 	}
 	app.tabs[tab.ID] = tab
 	app.tabOrder = []string{tab.ID}
 	app.activeTabID = tab.ID
-	if err := tab.ensureSessionLease(sourcePath); err != nil {
+	if err := tabEnsureSessionLease(tab, sourcePath); err != nil {
 		t.Fatalf("lease source: %v", err)
 	}
 	app.mu.Lock()
@@ -1565,10 +1565,10 @@ func TestRebindTabToDetachedSessionReleasesIdleSourceSharedHost(t *testing.T) {
 	detachedTarget := &WorkspaceTab{
 		ID: detachedRuntimeTabID(sessionRuntimeKey(targetPath)), Scope: "global",
 		WorkspaceRoot: root, SessionPath: targetPath, Ctrl: targetCtrl,
-		Ready: true, sink: targetSink, SharedHostKey: hostKey,
-		disabledMCP: map[string]ServerView{},
+		Ready: true, Sink: targetSink, SharedHostKey: hostKey,
+		DisabledMCP: map[string]ServerView{},
 	}
-	detachedTarget.adoptSessionLease(targetLease)
+	tabAdoptSessionLease(detachedTarget, targetLease)
 	app.mu.Lock()
 	app.detachedSessions[sessionRuntimeKey(targetPath)] = detachedTarget
 	app.newSessionRuntimeLocked(detachedTarget, sessionRuntimeKey(targetPath))
@@ -1577,8 +1577,8 @@ func TestRebindTabToDetachedSessionReleasesIdleSourceSharedHost(t *testing.T) {
 	t.Cleanup(func() {
 		sourceCtrl.Close()
 		targetCtrl.Close()
-		tab.releaseSessionLease()
-		detachedTarget.releaseSessionLease()
+		tab.ReleaseSessionLease()
+		detachedTarget.ReleaseSessionLease()
 		app.closeAllSharedHosts()
 	})
 
@@ -1642,16 +1642,16 @@ func newAtomicRebindTestApp(t *testing.T) (*App, *WorkspaceTab, control.SessionA
 		SessionPath:      sourcePath,
 		Ctrl:             oldCtrl,
 		Ready:            true,
-		model:            "",
-		mode:             "plan-yolo",
-		toolApprovalMode: control.ToolApprovalYolo,
-		sink:             &tabEventSink{tabID: "atomic-rebind", app: app, ctx: app.ctx},
-		disabledMCP:      map[string]ServerView{},
+		Model:            "",
+		Mode:             "plan-yolo",
+		ToolApprovalMode: control.ToolApprovalYolo,
+		Sink:             newTabSink("atomic-rebind", app, app.ctx),
+		DisabledMCP:      map[string]ServerView{},
 	}
 	app.tabs[tab.ID] = tab
 	app.tabOrder = []string{tab.ID}
 	app.activeTabID = tab.ID
-	if err := tab.ensureSessionLease(sourcePath); err != nil {
+	if err := tabEnsureSessionLease(tab, sourcePath); err != nil {
 		t.Fatalf("lease source: %v", err)
 	}
 	app.mu.Lock()
@@ -1662,7 +1662,7 @@ func newAtomicRebindTestApp(t *testing.T) (*App, *WorkspaceTab, control.SessionA
 		if ctrl := app.controllerForTab(tab); ctrl != nil {
 			ctrl.Close()
 		}
-		tab.releaseSessionLease()
+		tab.ReleaseSessionLease()
 	})
 	return app, tab, oldCtrl, sourcePath, targetPath, loaded
 }
@@ -1680,10 +1680,10 @@ func assertAtomicRebindFailurePreservedSource(
 	if got := app.controllerForTab(tab); got != oldCtrl {
 		t.Fatalf("controller after failed rebind = %p, want source %p", got, oldCtrl)
 	}
-	if got := tab.currentSessionPath(); sessionRuntimeKey(got) != sessionRuntimeKey(sourcePath) {
+	if got := tabCurrentSessionPath(tab); sessionRuntimeKey(got) != sessionRuntimeKey(sourcePath) {
 		t.Fatalf("session path after failed rebind = %q, want %q", got, sourcePath)
 	}
-	if got := tab.sessionLeaseRuntimeKey(); got != sessionRuntimeKey(sourcePath) {
+	if got := tab.SessionLeaseRuntimeKey(); got != sessionRuntimeKey(sourcePath) {
 		t.Fatalf("lease after failed rebind = %q, want source key %q", got, sessionRuntimeKey(sourcePath))
 	}
 	if !oldCtrl.PlanMode() || oldCtrl.ToolApprovalMode() != control.ToolApprovalYolo ||
@@ -1782,10 +1782,10 @@ func TestCloseTabPersistsSessionProfileBeforeRemovingVisibleTab(t *testing.T) {
 		SessionPath:      currentPath,
 		Ctrl:             ctrl,
 		Ready:            true,
-		mode:             "plan",
-		toolApprovalMode: control.ToolApprovalAuto,
-		sink:             &tabEventSink{tabID: "profile", app: app},
-		disabledMCP:      map[string]ServerView{},
+		Mode:             "plan",
+		ToolApprovalMode: control.ToolApprovalAuto,
+		Sink:             newTabSink("profile", app, nil),
+		DisabledMCP:      map[string]ServerView{},
 	}
 	other := &WorkspaceTab{
 		ID:            "other",
@@ -1793,7 +1793,7 @@ func TestCloseTabPersistsSessionProfileBeforeRemovingVisibleTab(t *testing.T) {
 		WorkspaceRoot: root,
 		SessionPath:   otherPath,
 		Ready:         true,
-		disabledMCP:   map[string]ServerView{},
+		DisabledMCP:   map[string]ServerView{},
 	}
 	app.tabs[tab.ID] = tab
 	app.tabs[other.ID] = other
@@ -1843,7 +1843,7 @@ func TestKeepOnlyVisibleTabPersistsRemovedSessionProfile(t *testing.T) {
 		WorkspaceRoot: root,
 		SessionPath:   keepPath,
 		Ready:         true,
-		disabledMCP:   map[string]ServerView{},
+		DisabledMCP:   map[string]ServerView{},
 	}
 	removed := &WorkspaceTab{
 		ID:               "removed",
@@ -1852,10 +1852,10 @@ func TestKeepOnlyVisibleTabPersistsRemovedSessionProfile(t *testing.T) {
 		SessionPath:      removedPath,
 		Ctrl:             removedCtrl,
 		Ready:            true,
-		mode:             "plan",
-		toolApprovalMode: control.ToolApprovalAuto,
-		sink:             &tabEventSink{tabID: "removed", app: app},
-		disabledMCP:      map[string]ServerView{},
+		Mode:             "plan",
+		ToolApprovalMode: control.ToolApprovalAuto,
+		Sink:             newTabSink("removed", app, nil),
+		DisabledMCP:      map[string]ServerView{},
 	}
 	app.tabs[keep.ID] = keep
 	app.tabs[removed.ID] = removed
@@ -1893,7 +1893,7 @@ func TestLoadTabSessionProfileIgnoresTerminalGoalState(t *testing.T) {
 		t.Fatal(err)
 	}
 	profile := loadTabSessionProfile(sessionPath)
-	if profile.goal != "" || profile.tokenMode != "full" || profile.qualityFloor != control.QualityFloorStandard || profile.mode != "plan" || profile.toolApprovalMode != control.ToolApprovalAuto {
+	if profile.Goal != "" || profile.TokenMode != "full" || profile.QualityFloor != control.QualityFloorStandard || profile.Mode != "plan" || profile.ToolApprovalMode != control.ToolApprovalAuto {
 		t.Fatalf("profile=%+v", profile)
 	}
 	tab := &WorkspaceTab{}
@@ -1913,8 +1913,8 @@ func TestLoadTabSessionProfileMissingApprovalDefaultsAsk(t *testing.T) {
 	if err := agent.SaveBranchMetaPreserveUpdated(sessionPath, agent.BranchMeta{Mode: "normal"}); err != nil {
 		t.Fatal(err)
 	}
-	if profile := loadTabSessionProfile(sessionPath); profile.toolApprovalMode != control.ToolApprovalAsk {
-		t.Fatalf("legacy missing tool approval mode = %q, want ask", profile.toolApprovalMode)
+	if profile := loadTabSessionProfile(sessionPath); profile.ToolApprovalMode != control.ToolApprovalAsk {
+		t.Fatalf("legacy missing tool approval mode = %q, want ask", profile.ToolApprovalMode)
 	}
 }
 

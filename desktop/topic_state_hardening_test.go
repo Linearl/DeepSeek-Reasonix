@@ -279,7 +279,7 @@ func TestManualRenamePublishesAfterInFlightAutomaticTitle(t *testing.T) {
 	defer ctrl.Close()
 	tab := &WorkspaceTab{
 		ID: "rename-race", Scope: "project", WorkspaceRoot: workspaceRoot,
-		TopicID: topic.ID, TopicTitle: defaultTopicTitle, topicTitleSource: topicTitleSourceAuto,
+		TopicID: topic.ID, TopicTitle: defaultTopicTitle, TopicTitleSource: topicTitleSourceAuto,
 		SessionPath: path, Ctrl: ctrl,
 	}
 	app.tabs[tab.ID] = tab
@@ -314,8 +314,8 @@ func TestManualRenamePublishesAfterInFlightAutomaticTitle(t *testing.T) {
 	if got := loadTopicTitle(workspaceRoot, topic.ID); got != "Manual title wins" {
 		t.Fatalf("authoritative title = %q", got)
 	}
-	if tab.TopicTitle != "Manual title wins" || tab.topicTitleSource != topicTitleSourceManual {
-		t.Fatalf("tab title publication = %q source=%q", tab.TopicTitle, tab.topicTitleSource)
+	if tab.TopicTitle != "Manual title wins" || tab.TopicTitleSource != topicTitleSourceManual {
+		t.Fatalf("tab title publication = %q source=%q", tab.TopicTitle, tab.TopicTitleSource)
 	}
 	meta, ok, err := agent.LoadBranchMeta(path)
 	if err != nil || !ok {

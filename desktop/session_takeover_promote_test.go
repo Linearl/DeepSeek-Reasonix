@@ -65,7 +65,7 @@ func TestTakeoverSessionPromotesLocalSpectatorFromFreshDiskState(t *testing.T) {
 	tab.Takeover.Spectator = true
 	app := NewApp()
 	app.ctx = context.Background()
-	tab.sink = &tabEventSink{tabID: tab.ID, app: app, ctx: app.ctx}
+	tab.Sink = newTabSink(tab.ID, app, app.ctx)
 	app.mu.Lock()
 	app.tabs[tab.ID] = tab
 	app.tabOrder = []string{tab.ID}
@@ -83,7 +83,7 @@ func TestTakeoverSessionPromotesLocalSpectatorFromFreshDiskState(t *testing.T) {
 		if ctrl != nil {
 			ctrl.Close()
 		}
-		tab.releaseSessionLease()
+		tab.ReleaseSessionLease()
 		sourceLease.Release()
 	})
 
@@ -126,8 +126,8 @@ func TestTakeoverSessionPromotesLocalSpectatorFromFreshDiskState(t *testing.T) {
 			SessionDir: dir, SessionPath: candidatePath,
 		})
 		return &sessionRebindCandidate{
-			app: a, ctrl: ctrl, sink: &tabEventSink{tabID: candidateTab.ID, app: a},
-			model: source.model, runtime: source.normalizedRuntime(),
+			app: a, ctrl: ctrl, sink: newTabSink(candidateTab.ID, a, nil),
+			model: source.Model, runtime: source.NormalizedRuntime(),
 		}, nil
 	}
 	t.Cleanup(func() {
@@ -148,7 +148,7 @@ func TestTakeoverSessionPromotesLocalSpectatorFromFreshDiskState(t *testing.T) {
 	if replacement == nil || replacement == oldCtrl || readOnly || spectator {
 		t.Fatalf("promoted tab = ctrl %p old %p readOnly=%v spectator=%v", replacement, oldCtrl, readOnly, spectator)
 	}
-	if got := tab.sessionLeaseRuntimeKey(); got != sessionRuntimeKey(path) {
+	if got := tab.SessionLeaseRuntimeKey(); got != sessionRuntimeKey(path) {
 		t.Fatalf("promoted lease = %q, want %q", got, sessionRuntimeKey(path))
 	}
 	if meta := app.tabMeta(tab, true); meta.TakenOver || meta.ReadOnly {
@@ -180,7 +180,7 @@ func TestTakeoverSessionBuildFailureKeepsLocalSpectatorAndReturnsLease(t *testin
 	tab.Takeover.Spectator = true
 	app := NewApp()
 	app.ctx = context.Background()
-	tab.sink = &tabEventSink{tabID: tab.ID, app: app, ctx: app.ctx}
+	tab.Sink = newTabSink(tab.ID, app, app.ctx)
 	app.mu.Lock()
 	app.tabs[tab.ID] = tab
 	app.newSessionRuntimeLocked(tab, sessionRuntimeKey(path))
@@ -231,8 +231,8 @@ func TestTakeoverSessionBuildFailureKeepsLocalSpectatorAndReturnsLease(t *testin
 	app.mu.RLock()
 	gotCtrl, readOnly, spectator := tab.Ctrl, tab.ReadOnly, tab.Takeover.Spectator
 	app.mu.RUnlock()
-	if gotCtrl != oldCtrl || !readOnly || !spectator || tab.sessionLeaseRuntimeKey() != "" {
-		t.Fatalf("failed promotion changed spectator: ctrl=%p old=%p readOnly=%v spectator=%v lease=%q", gotCtrl, oldCtrl, readOnly, spectator, tab.sessionLeaseRuntimeKey())
+	if gotCtrl != oldCtrl || !readOnly || !spectator || tab.SessionLeaseRuntimeKey() != "" {
+		t.Fatalf("failed promotion changed spectator: ctrl=%p old=%p readOnly=%v spectator=%v lease=%q", gotCtrl, oldCtrl, readOnly, spectator, tab.SessionLeaseRuntimeKey())
 	}
 
 	deadline := time.Now().Add(5 * time.Second)

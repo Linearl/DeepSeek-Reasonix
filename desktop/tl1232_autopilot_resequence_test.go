@@ -5,7 +5,7 @@ package main
 //   段1 yolo 档点 autopilot → SetCollaborationModeForTab("autopilot")
 //   段2 autopilot 持有点 yolo → SetApprovalTierForTab("yolo")（595 单选原子离开）
 //   段3 再点 autopilot   → SetCollaborationModeForTab("autopilot")
-// 每段后断言引擎态（tab.autopilot / toolApprovalMode）与两条 wire 呈现
+// 每段后断言引擎态（tab.Autopilot / toolApprovalMode）与两条 wire 呈现
 // （composer 快照 collaborationMode + tab-strip currentTabCollaborationMode）。
 // 另附段2 走 legacy SetToolApprovalModeForTab("yolo") 的变体（325 反向联动语义）。
 
@@ -17,13 +17,13 @@ import (
 
 func tl1232AssertEngaged(t *testing.T, app *App, tab *WorkspaceTab, stage string) {
 	t.Helper()
-	if !tab.autopilot {
-		t.Fatalf("%s: tab.autopilot = false, want true", stage)
+	if !tab.Autopilot {
+		t.Fatalf("%s: tab.Autopilot = false, want true", stage)
 	}
-	if tab.toolApprovalMode != control.ToolApprovalYolo {
-		t.Fatalf("%s: approval = %q, want yolo", stage, tab.toolApprovalMode)
+	if tab.ToolApprovalMode != control.ToolApprovalYolo {
+		t.Fatalf("%s: approval = %q, want yolo", stage, tab.ToolApprovalMode)
 	}
-	if got := app.tabRuntimeSnapshot(tab).collaborationMode(); got != "autopilot" {
+	if got := app.tabRuntimeSnapshot(tab).CollaborationMode(); got != "autopilot" {
 		t.Fatalf("%s: composer wire = %q, want autopilot", stage, got)
 	}
 	if got := currentTabCollaborationMode(tab); got != "autopilot" {
@@ -33,13 +33,13 @@ func tl1232AssertEngaged(t *testing.T, app *App, tab *WorkspaceTab, stage string
 
 func tl1232AssertYolo(t *testing.T, app *App, tab *WorkspaceTab, stage string) {
 	t.Helper()
-	if tab.autopilot {
-		t.Fatalf("%s: tab.autopilot = true, want false", stage)
+	if tab.Autopilot {
+		t.Fatalf("%s: tab.Autopilot = true, want false", stage)
 	}
-	if tab.toolApprovalMode != control.ToolApprovalYolo {
-		t.Fatalf("%s: approval = %q, want yolo", stage, tab.toolApprovalMode)
+	if tab.ToolApprovalMode != control.ToolApprovalYolo {
+		t.Fatalf("%s: approval = %q, want yolo", stage, tab.ToolApprovalMode)
 	}
-	if got := app.tabRuntimeSnapshot(tab).collaborationMode(); got != "normal" {
+	if got := app.tabRuntimeSnapshot(tab).CollaborationMode(); got != "normal" {
 		t.Fatalf("%s: composer wire = %q, want normal", stage, got)
 	}
 	if got := currentTabCollaborationMode(tab); got != "normal" {
@@ -72,13 +72,13 @@ func TestTl1232YoloAutopilotYoloAutopilotLegacyPath(t *testing.T) {
 	// 段2 legacy 写入者：SetToolApprovalModeForTab("yolo") —— 325 反向联动对
 	// (autopilot, yolo) 不动作，autopilot 保持开（pre-595 语义）。
 	app.SetToolApprovalModeForTab(tab.ID, control.ToolApprovalYolo)
-	if !tab.autopilot {
+	if !tab.Autopilot {
 		t.Fatal("段2 legacy yolo: autopilot 应保持开（yolo 兼容，pre-595 语义）")
 	}
 
 	// 段2' 由 autopilot 直切 ask（325 反向联动必须关）再回 yolo，再复选 autopilot。
 	app.SetToolApprovalModeForTab(tab.ID, control.ToolApprovalAsk)
-	if tab.autopilot {
+	if tab.Autopilot {
 		t.Fatal("段2' legacy ask: 审批离开 yolo 必须自动关 autopilot（325 反向联动）")
 	}
 	app.SetToolApprovalModeForTab(tab.ID, control.ToolApprovalYolo)

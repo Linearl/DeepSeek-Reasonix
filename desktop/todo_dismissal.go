@@ -16,7 +16,7 @@ func (a *App) DismissTodoBatchForTab(tabID, batchKey string) error {
 	if tab == nil {
 		return a.workspaceNotReadyErr(nil)
 	}
-	sessionPath := strings.TrimSpace(tab.currentSessionPath())
+	sessionPath := strings.TrimSpace(tabCurrentSessionPath(tab))
 	batchKey = strings.TrimSpace(batchKey)
 	if sessionPath == "" || batchKey == "" {
 		return nil

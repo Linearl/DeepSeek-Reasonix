@@ -33,7 +33,7 @@ func TestDisplayTurnBufferPreservesStreamingReplacementAndTools(t *testing.T) {
 		ID: "call-1", Output: "settings contents",
 	}})
 
-	got := buffer.materialize()
+	got := buffer.Materialize()
 	if len(got) != 3 {
 		t.Fatalf("messages = %d, want 3: %+v", len(got), got)
 	}
@@ -64,7 +64,7 @@ func TestDisplayTurnBufferStreamingAllocationsStayNearLinear(t *testing.T) {
 			for range chunks {
 				recordHistoryDisplayEvent(&buffer, event.Event{Kind: event.Text, Text: chunk})
 			}
-			messages := buffer.materialize()
+			messages := buffer.Materialize()
 			if len(messages) != 1 || len(messages[0].Content) != chunks*chunkSize {
 				b.Fatalf("materialized display length changed")
 			}
@@ -90,11 +90,11 @@ func TestPendingDisplayWriteRetriesWithoutDroppingTurn(t *testing.T) {
 	persisted := make(chan struct{})
 	acknowledged := make(chan struct{})
 	write := &pendingDisplayWrite{
-		dir:         "sessions",
-		sessionPath: "sessions/session.jsonl",
-		userContent: "prompt",
-		messages:    []HistoryMessage{{Role: "assistant", Content: "partial answer"}},
-		persist: func(_, _, _ string, messages []HistoryMessage) error {
+		Dir:         "sessions",
+		SessionPath: "sessions/session.jsonl",
+		UserContent: "prompt",
+		Messages:    []HistoryMessage{{Role: "assistant", Content: "partial answer"}},
+		Persist: func(_, _, _ string, messages []HistoryMessage) error {
 			attempt := attempts.Add(1)
 			if len(messages) != 1 || messages[0].Content != "partial answer" {
 				return errors.New("queued turn changed")
@@ -105,7 +105,7 @@ func TestPendingDisplayWriteRetriesWithoutDroppingTurn(t *testing.T) {
 			close(persisted)
 			return nil
 		},
-		onPersisted: func() {
+		OnPersisted: func() {
 			acknowledgements.Add(1)
 			close(acknowledged)
 		},
@@ -121,10 +121,10 @@ func TestPendingDisplayWriteRetriesWithoutDroppingTurn(t *testing.T) {
 	case <-time.After(time.Second):
 		t.Fatal("durable display write was not acknowledged")
 	}
-	state.mu.Lock()
-	pending := len(state.pendingWrites)
-	running := state.persistRunning
-	state.mu.Unlock()
+	state.Mu.Lock()
+	pending := len(state.PendingWrites)
+	running := state.PersistRunning
+	state.Mu.Unlock()
 	if pending != 0 || running {
 		t.Fatalf("retry worker did not drain before acknowledgement: pending=%d running=%v", pending, running)
 	}

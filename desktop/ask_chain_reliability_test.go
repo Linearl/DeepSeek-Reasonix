@@ -26,7 +26,7 @@ type capturedWireEvent struct {
 func captureRuntimeEmits(t *testing.T, sink *tabEventSink) <-chan capturedWireEvent {
 	t.Helper()
 	delivered := make(chan capturedWireEvent, 64)
-	sink.runtimeEvents.emit = func(_ context.Context, name string, payload ...any) {
+	sink.RuntimeEvents.EmitFn = func(_ context.Context, name string, payload ...any) {
 		if len(payload) != 1 {
 			t.Errorf("runtime emit payload count = %d, want 1", len(payload))
 			return
@@ -38,11 +38,11 @@ func captureRuntimeEmits(t *testing.T, sink *tabEventSink) <-chan capturedWireEv
 
 // ① 切走切回：detach 窗口（ctx=nil）内的 ask 不丢，setContext 冲账时按序送达。
 func TestTabSinkFlushesBufferedAskOnSetContext(t *testing.T) {
-	sink := &tabEventSink{tabID: "tab-469"}
+	sink := newTabSink("tab-469", nil, nil)
 	delivered := captureRuntimeEmits(t, sink)
 
 	// 切走：clearContext 后 sink 进入缓冲模式（#9601）。
-	sink.clearContext()
+	sink.ClearContext()
 	askEvent := event.Event{
 		Kind:   event.AskRequest,
 		TurnID: "turn-469",
@@ -59,7 +59,7 @@ func TestTabSinkFlushesBufferedAskOnSetContext(t *testing.T) {
 	}
 
 	// 切回：setContext 冲账。
-	sink.setContext(context.Background())
+	sink.SetContext(context.Background())
 	select {
 	case got := <-delivered:
 		wire, ok := got.payload.(wireEventTab)
@@ -89,8 +89,8 @@ func TestTabSinkFlushesBufferedAskOnSetContext(t *testing.T) {
 // ② 多会话并发：A 通道拥堵时 B 的 ask 即时送达；A 解阻后自身 ask 也不丢。
 func TestConcurrentTabSinksDeliverAsksIndependently(t *testing.T) {
 	newTabSink := func(id string) (*tabEventSink, <-chan capturedWireEvent) {
-		sink := &tabEventSink{tabID: id}
-		sink.setContext(context.Background())
+		sink := newTabSink(id, nil, nil)
+		sink.SetContext(context.Background())
 		return sink, captureRuntimeEmits(t, sink)
 	}
 	askFor := func(id string) event.Event {
@@ -108,8 +108,8 @@ func TestConcurrentTabSinksDeliverAsksIndependently(t *testing.T) {
 	// A 的 webview 通道卡住（单通道拥堵现场形状）。
 	blockA := make(chan struct{})
 	aEmitted := make(chan struct{}, 8)
-	prevEmit := sinkA.runtimeEvents.emit
-	sinkA.runtimeEvents.emit = func(ctx context.Context, name string, payload ...any) {
+	prevEmit := sinkA.RuntimeEvents.EmitFn
+	sinkA.RuntimeEvents.EmitFn = func(ctx context.Context, name string, payload ...any) {
 		aEmitted <- struct{}{}
 		prevEmit(ctx, name, payload...)
 		if len(aEmitted) == 1 {

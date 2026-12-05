@@ -194,7 +194,7 @@ func TestExecuteTargetRollbackSwitchesAndStagesResume(t *testing.T) {
 	callerSession := filepath.Join(t.TempDir(), "caller.session.jsonl")
 	callerCtrl := &retargetRuntimeController{status: control.RuntimeStatus{Running: true}, path: callerSession}
 	app := &App{tabs: map[string]*WorkspaceTab{
-		"t1": {ID: "t1", SessionPath: callerSession, Ctrl: callerCtrl, autopilot: true, Ready: true},
+		"t1": {ID: "t1", SessionPath: callerSession, Ctrl: callerCtrl, Autopilot: true, Ready: true},
 	}}
 	// The busy guard must exempt the calling session's own turn (task 254):
 	// the caller is RUNNING, and the swap still has to go through.
@@ -256,7 +256,7 @@ func TestStageAutonomousUpdateResumeSkipsNonAutopilot(t *testing.T) {
 	isolateDesktopUserDirs(t)
 	callerSession := filepath.Join(t.TempDir(), "attended.session.jsonl")
 	app := &App{tabs: map[string]*WorkspaceTab{
-		"t1": {ID: "t1", SessionPath: callerSession, Ctrl: &retargetRuntimeController{path: callerSession}, autopilot: false, Ready: true},
+		"t1": {ID: "t1", SessionPath: callerSession, Ctrl: &retargetRuntimeController{path: callerSession}, Autopilot: false, Ready: true},
 	}}
 	app.stageAutonomousUpdateResume(callerSession)
 	state := readAutonomousUpdateResumeFile()
@@ -286,7 +286,7 @@ func TestStageAutonomousUpdateResumeDial(t *testing.T) {
 			callerSession := filepath.Join(t.TempDir(), "caller.session.jsonl")
 			otherSession := filepath.Join(t.TempDir(), "other-running.session.jsonl")
 			app := &App{tabs: map[string]*WorkspaceTab{
-				"t1": {ID: "t1", SessionPath: callerSession, Ctrl: &retargetRuntimeController{path: callerSession, status: control.RuntimeStatus{Running: true}}, autopilot: !tc.attended, Ready: true},
+				"t1": {ID: "t1", SessionPath: callerSession, Ctrl: &retargetRuntimeController{path: callerSession, status: control.RuntimeStatus{Running: true}}, Autopilot: !tc.attended, Ready: true},
 				"t2": {ID: "t2", SessionPath: otherSession, Ctrl: &retargetRuntimeController{path: otherSession, status: control.RuntimeStatus{Running: true}}, Ready: true},
 			}}
 			if err := app.applyConfigOnly(func(c *config.Config) error { return c.SetAutonomousUpdateResume(tc.mode) }); err != nil {

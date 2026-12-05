@@ -165,7 +165,7 @@ func TestGraceWindowThreeBusyTabsStillExecute(t *testing.T) {
 	heartbeat := filepath.Join(t.TempDir(), "heartbeat.session.jsonl")
 	audit := filepath.Join(t.TempDir(), "audit.session.jsonl")
 	app := &App{tabs: map[string]*WorkspaceTab{
-		"t1": {ID: "t1", SessionPath: caller, Ctrl: &restartProbeController{path: caller, status: control.RuntimeStatus{Running: true}}, autopilot: true, Ready: true},
+		"t1": {ID: "t1", SessionPath: caller, Ctrl: &restartProbeController{path: caller, status: control.RuntimeStatus{Running: true}}, Autopilot: true, Ready: true},
 		"t2": {ID: "t2", SessionPath: heartbeat, Ctrl: &restartProbeController{path: heartbeat, status: control.RuntimeStatus{Running: true}}, Ready: true},
 		"t3": {ID: "t3", SessionPath: audit, Ctrl: &restartProbeController{path: audit, status: control.RuntimeStatus{BackgroundJobs: 2}}, Ready: true},
 	}}
@@ -232,7 +232,7 @@ func TestGraceWindowNaturalSettlingCancelsNothing(t *testing.T) {
 	heartbeatCtrl := &restartProbeController{path: filepath.Join(t.TempDir(), "heartbeat.session.jsonl"), status: control.RuntimeStatus{Running: true}}
 	auditCtrl := &restartProbeController{path: filepath.Join(t.TempDir(), "audit.session.jsonl"), status: control.RuntimeStatus{BackgroundJobs: 1}}
 	app := &App{tabs: map[string]*WorkspaceTab{
-		"t1": {ID: "t1", SessionPath: caller, Ctrl: &restartProbeController{path: caller, status: control.RuntimeStatus{Running: true}}, autopilot: true, Ready: true},
+		"t1": {ID: "t1", SessionPath: caller, Ctrl: &restartProbeController{path: caller, status: control.RuntimeStatus{Running: true}}, Autopilot: true, Ready: true},
 		"t2": {ID: "t2", SessionPath: heartbeatCtrl.path, Ctrl: heartbeatCtrl, Ready: true},
 		"t3": {ID: "t3", SessionPath: auditCtrl.path, Ctrl: auditCtrl, Ready: true},
 	}}
@@ -283,7 +283,7 @@ func TestGraceWindowExpiryCancelsAndStagesInterruptedSession(t *testing.T) {
 	// the cancellation path must stage it anyway.
 	otherCtrl := &restartProbeController{path: filepath.Join(t.TempDir(), "attended-busy.session.jsonl"), status: control.RuntimeStatus{Running: true}}
 	app := &App{tabs: map[string]*WorkspaceTab{
-		"t1": {ID: "t1", SessionPath: caller, Ctrl: &restartProbeController{path: caller, status: control.RuntimeStatus{Running: true}}, autopilot: true, Ready: true},
+		"t1": {ID: "t1", SessionPath: caller, Ctrl: &restartProbeController{path: caller, status: control.RuntimeStatus{Running: true}}, Autopilot: true, Ready: true},
 		"t2": {ID: "t2", SessionPath: otherCtrl.path, Ctrl: otherCtrl, Ready: true},
 	}}
 	if err := app.applyConfigOnly(func(c *config.Config) error { return c.SetAutonomousUpdateResume("goal_autopilot") }); err != nil {
@@ -366,7 +366,7 @@ func TestGraceWindowNeverCancelsAPendingPrompt(t *testing.T) {
 	caller := filepath.Join(t.TempDir(), "caller.session.jsonl")
 	promptCtrl := &restartProbeController{path: filepath.Join(t.TempDir(), "prompt.session.jsonl"), status: control.RuntimeStatus{Running: true, PendingPrompt: true}}
 	app := &App{tabs: map[string]*WorkspaceTab{
-		"t1": {ID: "t1", SessionPath: caller, Ctrl: &restartProbeController{path: caller, status: control.RuntimeStatus{Running: true}}, autopilot: true, Ready: true},
+		"t1": {ID: "t1", SessionPath: caller, Ctrl: &restartProbeController{path: caller, status: control.RuntimeStatus{Running: true}}, Autopilot: true, Ready: true},
 		"t2": {ID: "t2", SessionPath: promptCtrl.path, Ctrl: promptCtrl, Ready: true},
 	}}
 

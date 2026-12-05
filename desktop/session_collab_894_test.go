@@ -52,7 +52,7 @@ func TestSilentSteerNoticeSurfacesOnSenderTabNotModel(t *testing.T) {
 	}
 	rec := &collab894EventRecorder{}
 	app := &App{tabs: map[string]*WorkspaceTab{
-		"tab_sender": {ID: "tab_sender", Ctrl: &collab894Ctrl{sessionPath: path}, sink: &tabEventSink{tabID: "tab_sender", botSink: rec}},
+		"tab_sender": {ID: "tab_sender", Ctrl: &collab894Ctrl{sessionPath: path}, Sink: newTabSink("tab_sender", nil, nil)},
 	}}
 	p := &sessionCollabPump{app: app}
 	msg := sessioncollab.MailMessage{ID: "msg_s1", From: contact, To: "sc_target", Delivery: "steer"}

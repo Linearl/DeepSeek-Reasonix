@@ -482,7 +482,7 @@ func (a *App) headlessCompactWithTrigger(path, workspaceRoot string, sink event.
 
 // controllerForSessionPath finds the live tab/controller bound to a session
 // path (identity comparison through sessionRuntimeKey, the same fold the
-// restart and lease checks use). Callers must not hold a.mu.
+// restart and lease checks use). Callers must not hold a.Mu.
 func (a *App) controllerForSessionPath(path string) (*WorkspaceTab, control.SessionAPI) {
 	want := sessionRuntimeKey(path)
 	a.mu.Lock()

@@ -79,10 +79,10 @@ func newOutputStyleFixture(t *testing.T, withProviders bool) *outputStyleFixture
 		Scope:         "global",
 		WorkspaceRoot: globalTabWorkspaceRoot(),
 		Ready:         true,
-		model:         "old/old-model",
+		Model:         "old/old-model",
 		Ctrl:          ctrl,
-		sink:          &tabEventSink{tabID: "tab_output_style", app: app, ctx: context.Background()},
-		disabledMCP:   map[string]ServerView{},
+		Sink:          newTabSink("tab_output_style", app, context.Background()),
+		DisabledMCP:   map[string]ServerView{},
 	}
 	observed := func(_ context.Context, name string, payload ...any) {
 		if name != "runtime:rebuilt" {
@@ -96,7 +96,7 @@ func newOutputStyleFixture(t *testing.T, withProviders bool) *outputStyleFixture
 		f.rebuilt = append(f.rebuilt, tabID)
 		f.mu.Unlock()
 	}
-	tab.sink.runtimeEvents.emit = observed
+	tab.Sink.RuntimeEvents.EmitFn = observed
 	app.tabs = map[string]*WorkspaceTab{tab.ID: tab}
 	app.tabOrder = []string{tab.ID}
 	app.activeTabID = tab.ID
@@ -151,10 +151,10 @@ func TestOutputStyleSwitchRebuildsActiveSessionOnly(t *testing.T) {
 		Scope:         "global",
 		WorkspaceRoot: globalTabWorkspaceRoot(),
 		Ready:         true,
-		model:         "old/old-model",
+		Model:         "old/old-model",
 		Ctrl:          &retargetRuntimeController{path: filepath.Join(config.SessionDir(), "other.jsonl")},
-		sink:          &tabEventSink{tabID: "tab_other", app: f.app, ctx: context.Background()},
-		disabledMCP:   map[string]ServerView{},
+		Sink:          newTabSink("tab_other", f.app, context.Background()),
+		DisabledMCP:   map[string]ServerView{},
 	}
 	f.app.tabs[other.ID] = other
 	f.app.tabOrder = append(f.app.tabOrder, other.ID)

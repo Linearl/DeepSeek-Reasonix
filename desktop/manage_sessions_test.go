@@ -31,9 +31,9 @@ func newManageSessionsTestApp(t *testing.T) *App {
 func captureManageSessionsEvents(t *testing.T, app *App) (expectMetadataV2 func(wait time.Duration)) {
 	t.Helper()
 	events := make(chan runtimeEventEnvelope, 64)
-	app.runtimeEvents.emit = func(ctx context.Context, name string, payload ...any) {
+	app.runtimeEvents.EmitFn = func(ctx context.Context, name string, payload ...any) {
 		select {
-		case events <- runtimeEventEnvelope{ctx: ctx, name: name, payload: append([]any(nil), payload...)}:
+		case events <- runtimeEventEnvelope{Ctx: ctx, Name: name, Payload: append([]any(nil), payload...)}:
 		default:
 		}
 	}
@@ -43,10 +43,10 @@ func captureManageSessionsEvents(t *testing.T, app *App) (expectMetadataV2 func(
 		for {
 			select {
 			case event := <-events:
-				if event.name != "project-tree:changed-v2" || len(event.payload) == 0 {
+				if event.Name != "project-tree:changed-v2" || len(event.Payload) == 0 {
 					continue
 				}
-				if v2, ok := event.payload[0].(ProjectTreeChangedV2); ok && v2.Reason == "metadata" {
+				if v2, ok := event.Payload[0].(ProjectTreeChangedV2); ok && v2.Reason == "metadata" {
 					return
 				}
 			case <-deadline:

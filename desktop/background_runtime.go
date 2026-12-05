@@ -245,7 +245,7 @@ func (a *App) RevealBackgroundRuntime(tabID string) (TabMeta, error) {
 	scope := tab.Scope
 	workspaceRoot := tab.WorkspaceRoot
 	topicID := tab.TopicID
-	sessionPath := tab.currentSessionPath()
+	sessionPath := tabCurrentSessionPath(tab)
 	a.mu.RUnlock()
 	if strings.TrimSpace(sessionPath) == "" {
 		return TabMeta{}, fmt.Errorf("background task session is unavailable")

@@ -33,7 +33,7 @@ func setTabStartupError(tab *WorkspaceTab, err error) bool {
 	}
 	tab.StartupErr = userFacingSessionLeaseError("", err).Error()
 	tab.StartupErrLeaseHeld = errors.Is(err, agent.ErrSessionLeaseHeld)
-	tab.modelApplication.startupRetry = errors.Is(err, errNoDesktopChatModel) || errors.Is(err, boot.ErrUnknownModel) || errors.Is(err, errModelSettingsSuperseded)
+	tab.ModelApplication.StartupRetry = errors.Is(err, errNoDesktopChatModel) || errors.Is(err, boot.ErrUnknownModel) || errors.Is(err, errModelSettingsSuperseded)
 	return tab.StartupErrLeaseHeld
 }
 
@@ -43,7 +43,7 @@ func clearTabStartupError(tab *WorkspaceTab) {
 	}
 	tab.StartupErr = ""
 	tab.StartupErrLeaseHeld = false
-	tab.modelApplication.startupRetry = false
+	tab.ModelApplication.StartupRetry = false
 }
 
 func (a *App) recordTabStartupFailure(tab *WorkspaceTab, buildGeneration uint64, wailsCtx context.Context, err error) {
@@ -53,7 +53,7 @@ func (a *App) recordTabStartupFailure(tab *WorkspaceTab, buildGeneration uint64,
 		return
 	}
 	leaseHeld, save := a.markTabStartupFailureLocked(tab, err, keepStartupRestore)
-	tab.releaseSessionLease()
+	tab.ReleaseSessionLease()
 	a.mu.Unlock()
 	a.writeTabsSaveRequest(save)
 	if leaseHeld {
@@ -102,7 +102,7 @@ func (a *App) finishStartupPublication(tab *WorkspaceTab, ctrl control.SessionAP
 	// A directly-opened session announces itself to a resident serve so the
 	// remote side can watch it read-only and reclaim it (see
 	// adoptSessionFromLocalServe). First-open path of the takeover flow.
-	if path := strings.TrimSpace(tab.currentSessionPath()); path != "" && !tab.ReadOnly {
+	if path := strings.TrimSpace(tabCurrentSessionPath(tab)); path != "" && !tab.ReadOnly {
 		a.attachTakeoverMirror(tab.ID, path)
 		go a.adoptSessionFromLocalServe(tab.ID, path)
 	}
@@ -118,15 +118,4 @@ type tabStartupState struct {
 	leaseHeld        bool
 	ready            bool
 	modelApplication tabModelApplicationState
-}
-
-func (t *WorkspaceTab) startupState() tabStartupState {
-	return tabStartupState{t.StartupErr, t.StartupErrLeaseHeld, t.Ready, t.modelApplication}
-}
-
-func (t *WorkspaceTab) restoreStartupState(state tabStartupState) {
-	t.StartupErr = state.err
-	t.StartupErrLeaseHeld = state.leaseHeld
-	t.Ready = state.ready
-	t.modelApplication = state.modelApplication
 }

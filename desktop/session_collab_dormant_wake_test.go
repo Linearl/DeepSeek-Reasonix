@@ -493,7 +493,7 @@ func TestSessionHasLiveRuntimeForPathGuardsDormantClaim(t *testing.T) {
 		},
 		{
 			name:     "in-flight build is excluded (would double-build)",
-			tabs:     map[string]*WorkspaceTab{"tab-boot": {ID: "tab-boot", SessionPath: sp, buildCancel: func() {}}},
+			tabs:     map[string]*WorkspaceTab{"tab-boot": {ID: "tab-boot", SessionPath: sp, BuildCancel: func() {}}},
 			wantLive: true,
 			why:      "a booting tab has machinery running — a second build races the first",
 		},
@@ -511,13 +511,13 @@ func TestSessionHasLiveRuntimeForPathGuardsDormantClaim(t *testing.T) {
 		},
 		{
 			name:     "detached booting tab is excluded",
-			detached: map[string]*WorkspaceTab{"tab-dboot": {ID: "tab-dboot", SessionPath: sp, buildCancel: func() {}}},
+			detached: map[string]*WorkspaceTab{"tab-dboot": {ID: "tab-dboot", SessionPath: sp, BuildCancel: func() {}}},
 			wantLive: true,
 			why:      "detached build in flight — same double-build edge",
 		},
 		{
 			name:     "removed tab with live ctrl does not count",
-			tabs:     map[string]*WorkspaceTab{"tab-gone": {ID: "tab-gone", SessionPath: sp, Ctrl: ctrl, removed: true}},
+			tabs:     map[string]*WorkspaceTab{"tab-gone": {ID: "tab-gone", SessionPath: sp, Ctrl: ctrl, Removed: true}},
 			wantLive: false,
 			why:      "a removed tab is not a surface",
 		},

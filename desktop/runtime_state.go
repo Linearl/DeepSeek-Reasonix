@@ -48,7 +48,7 @@ type localRuntimeBinding struct {
 }
 
 // localRuntimeBindingsLocked copies identity and display metadata as one
-// binding. App.mu must be held; controller methods must stay outside that lock.
+// binding. App.Mu must be held; controller methods must stay outside that lock.
 func (a *App) localRuntimeBindingsLocked() map[localRuntimeBindingKey]localRuntimeBinding {
 	bindings := make(map[localRuntimeBindingKey]localRuntimeBinding, len(a.tabs)+len(a.detachedSessions))
 	collect := func(key string, tab *WorkspaceTab, open bool) {
@@ -66,7 +66,7 @@ func (a *App) localRuntimeBindingsLocked() map[localRuntimeBindingKey]localRunti
 				// reads as a stale copy and the active-session split never
 				// reaches the frontend projection.
 				ctrl:     tab.Ctrl,
-				activity: tab.ActivityStatus, topicTitle: tab.TopicTitle, topicTitleSource: tab.topicTitleSource, open: open}}
+				activity: tab.ActivityStatus, topicTitle: tab.TopicTitle, topicTitleSource: tab.TopicTitleSource, open: open}}
 	}
 	for key, tab := range a.tabs {
 		collect(key, tab, true)
@@ -165,7 +165,7 @@ func catalogStateStatus(state event.RuntimeStateSnapshot, activity string) (stri
 }
 
 // GetRuntimeStateSnapshot reads committed controller snapshots after copying
-// bindings off App.mu. A projection revision is allocated together with content.
+// bindings off App.Mu. A projection revision is allocated together with content.
 func (a *App) GetRuntimeStateSnapshot() RuntimeStateProjection {
 	r := &a.runtimeStateProjection
 	r.mu.Lock()
@@ -241,29 +241,4 @@ func (a *App) emitRuntimeStateChanged() {
 	if a != nil {
 		a.emitRuntimeEvent("runtime-state:changed", a.GetRuntimeStateSnapshot())
 	}
-}
-
-func (s *tabEventSink) RuntimeStateChanged(snapshot event.RuntimeStateSnapshot) {
-	id, app := s.binding()
-	if app == nil {
-		return
-	}
-	app.mu.RLock()
-	tab := app.tabByEventSinkIDLocked(id)
-	var ctrl control.SessionAPI
-	if tab != nil {
-		ctrl = tab.Ctrl
-	}
-	app.mu.RUnlock()
-	if ctrl == nil {
-		return
-	}
-	// 任务510: 落后修订/换纪元的事件曾在此被静默丢弃——若最新状态从未推给前端，
-	// turn 开始态就只能等周期 sync 兜底（用户实测约 40s 才恢复，期间 composer 处于
-	// unknown 降级态、停止按钮整个消失）。改为统一补发当前投影：
-	// emitProjectTreeRuntimeChangedWithLegacy 重新采样控制器现状，事件本身过期与
-	// 否不影响投影正确性；投影内容不变时后端 revision 不前移、前端 reducer 判
-	// duplicate 不通知，重复事件不会形成风暴。上游合并器（event.coalescer）已把
-	// 高频状态事件收敛过一轮，此处不再有额外放大。
-	app.emitProjectTreeRuntimeChangedWithLegacy()
 }

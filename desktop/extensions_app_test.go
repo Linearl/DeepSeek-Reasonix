@@ -45,8 +45,8 @@ func (c *extensionUIController) SubmitExtensionForm(_ context.Context, pluginID,
 func newExtensionTestApp(ctrl control.SessionAPI) *App {
 	return &App{
 		tabs: map[string]*WorkspaceTab{
-			"target":  {ID: "target", Scope: "global", Ready: true, Ctrl: ctrl, disabledMCP: map[string]ServerView{}},
-			"focused": {ID: "focused", Scope: "global", Ready: true, disabledMCP: map[string]ServerView{}},
+			"target":  {ID: "target", Scope: "global", Ready: true, Ctrl: ctrl, DisabledMCP: map[string]ServerView{}},
+			"focused": {ID: "focused", Scope: "global", Ready: true, DisabledMCP: map[string]ServerView{}},
 		},
 		tabOrder:    []string{"target", "focused"},
 		activeTabID: "focused",
@@ -86,7 +86,7 @@ func TestExtensionActionsMapsControlViewsAndRoutesByTab(t *testing.T) {
 
 	// Unknown tabs and tabs without a running runtime yield an empty list.
 	for _, tabID := range []string{"missing", "focused-noruntime"} {
-		app.tabs["focused-noruntime"] = &WorkspaceTab{ID: "focused-noruntime", Scope: "global", disabledMCP: map[string]ServerView{}}
+		app.tabs["focused-noruntime"] = &WorkspaceTab{ID: "focused-noruntime", Scope: "global", DisabledMCP: map[string]ServerView{}}
 		got, err := app.ExtensionActions(tabID)
 		if err != nil {
 			t.Fatalf("ExtensionActions(%q): %v", tabID, err)

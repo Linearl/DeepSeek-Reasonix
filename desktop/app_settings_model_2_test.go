@@ -383,10 +383,10 @@ func TestSetProviderKeyLeaseHeldKeepsCurrentController(t *testing.T) {
 		Scope:       "global",
 		SessionPath: sessionPath,
 		Ready:       true,
-		model:       "old/old-model",
+		Model:       "old/old-model",
 		Ctrl:        oldCtrl,
-		sink:        &tabEventSink{tabID: "tab_provider", app: app},
-		disabledMCP: map[string]ServerView{},
+		Sink:        newTabSink("tab_provider", app, nil),
+		DisabledMCP: map[string]ServerView{},
 	}
 	app.tabs = map[string]*WorkspaceTab{tab.ID: tab}
 	app.tabOrder = []string{tab.ID}
@@ -453,21 +453,21 @@ func TestSetProviderKeyPreservesInFlightStartupBuild(t *testing.T) {
 		ID:              "tab_key_rebuild",
 		Scope:           "global",
 		SessionPath:     sessionPath,
-		model:           "old/old-model",
-		buildGeneration: startupGeneration,
-		buildCancel:     buildCancel,
-		disabledMCP:     map[string]ServerView{},
+		Model:           "old/old-model",
+		BuildGeneration: startupGeneration,
+		BuildCancel:     buildCancel,
+		DisabledMCP:     map[string]ServerView{},
 	}
-	tab.sink = &tabEventSink{tabID: tab.ID, app: app}
+	tab.Sink = newTabSink(tab.ID, app, nil)
 	app.tabs = map[string]*WorkspaceTab{tab.ID: tab}
 	app.tabOrder = []string{tab.ID}
 	app.activeTabID = tab.ID
-	t.Cleanup(tab.releaseSessionLease)
+	t.Cleanup(tab.ReleaseSessionLease)
 
 	if _, err := app.SetProviderKey("OLD_MODEL_KEY", "sk-new"); err != nil {
 		t.Fatalf("SetProviderKey: %v", err)
 	}
-	if tab.Ctrl != nil || tab.buildGeneration != startupGeneration || buildCtx.Err() != nil {
+	if tab.Ctrl != nil || tab.BuildGeneration != startupGeneration || buildCtx.Err() != nil {
 		t.Fatal("saving a key published or cancelled an in-flight startup; publication owns its version check")
 	}
 	buildCancel()
@@ -518,10 +518,10 @@ func TestSaveProviderWithKeyLeaseHeldPersistsCustomProvider(t *testing.T) {
 		Scope:       "global",
 		SessionPath: sessionPath,
 		Ready:       true,
-		model:       "old/old-model",
+		Model:       "old/old-model",
 		Ctrl:        oldCtrl,
-		sink:        &tabEventSink{tabID: "tab_custom_provider", app: app},
-		disabledMCP: map[string]ServerView{},
+		Sink:        newTabSink("tab_custom_provider", app, nil),
+		DisabledMCP: map[string]ServerView{},
 	}
 	app.tabs = map[string]*WorkspaceTab{tab.ID: tab}
 	app.tabOrder = []string{tab.ID}
@@ -610,10 +610,10 @@ func TestConfigChangeLeaseHeldPersistsAndDefersRefresh(t *testing.T) {
 		Scope:       "global",
 		SessionPath: sessionPath,
 		Ready:       true,
-		model:       "old/old-model",
+		Model:       "old/old-model",
 		Ctrl:        oldCtrl,
-		sink:        &tabEventSink{tabID: "tab_settings", app: app},
-		disabledMCP: map[string]ServerView{},
+		Sink:        newTabSink("tab_settings", app, nil),
+		DisabledMCP: map[string]ServerView{},
 	}
 	app.tabs = map[string]*WorkspaceTab{tab.ID: tab}
 	app.tabOrder = []string{tab.ID}
@@ -680,12 +680,12 @@ func TestDeferredRebuildRetryAppliesAfterLeaseRelease(t *testing.T) {
 		Scope:       "global",
 		SessionPath: sessionPath,
 		Ready:       true,
-		model:       "old/old-model",
+		Model:       "old/old-model",
 		Ctrl:        oldCtrl,
-		sink:        &tabEventSink{tabID: "tab_deferred_retry", app: app},
-		disabledMCP: map[string]ServerView{},
+		Sink:        newTabSink("tab_deferred_retry", app, nil),
+		DisabledMCP: map[string]ServerView{},
 	}
-	installNoopRuntimeEvents(app, tab.sink)
+	installNoopRuntimeEvents(app, tab.Sink)
 	app.tabs = map[string]*WorkspaceTab{tab.ID: tab}
 	app.tabOrder = []string{tab.ID}
 	app.activeTabID = tab.ID
@@ -693,7 +693,7 @@ func TestDeferredRebuildRetryAppliesAfterLeaseRelease(t *testing.T) {
 		if c := app.controllerForTab(tab); c != nil && c != oldCtrl {
 			c.Close()
 		}
-		tab.releaseSessionLease()
+		tab.ReleaseSessionLease()
 	})
 
 	if err := app.SetAgentParams(0.2, 0, 0, "updated prompt"); err != nil {
