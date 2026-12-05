@@ -515,6 +515,8 @@ type SettingsView struct {
 	ExperimentalRangesCompact bool `json:"experimentalRangesCompact"`
 	// tl1787 续作: pre-repair 分叉后台元信息拼接开关读数（实验档默认关）。
 	ExperimentalPrepairAutosplice  bool `json:"experimentalPrepairAutosplice"`
+	// tl2024: checkpoint 外部改动漂移检测开关读数（实验档默认关，读侧提示）。
+	ExperimentalCheckpointDrift    bool `json:"experimentalCheckpointDrift"`
 	ExperimentalModelRangesCompact bool `json:"experimentalModelRangesCompact"`
 	ModelRangesFoldWindowMinutes   int  `json:"modelRangesFoldWindowMinutes"`
 	ModelRangesFoldWindowMax       int  `json:"modelRangesFoldWindowMax"`
@@ -945,6 +947,8 @@ type DesktopStartupSettingsView struct {
 	ExperimentalRangesCompact bool `json:"experimentalRangesCompact"`
 	// tl1787 续作: pre-repair 分叉后台元信息拼接开关读数（实验档默认关）。
 	ExperimentalPrepairAutosplice  bool `json:"experimentalPrepairAutosplice"`
+	// tl2024: checkpoint 外部改动漂移检测开关读数（实验档默认关，读侧提示）。
+	ExperimentalCheckpointDrift    bool `json:"experimentalCheckpointDrift"`
 	ExperimentalModelRangesCompact bool `json:"experimentalModelRangesCompact"`
 	ModelRangesFoldWindowMinutes   int  `json:"modelRangesFoldWindowMinutes"`
 	ModelRangesFoldWindowMax       int  `json:"modelRangesFoldWindowMax"`
@@ -1829,6 +1833,7 @@ func (a *App) DesktopStartupSettings() (view DesktopStartupSettingsView) {
 		// tl1419 模型驱动开关 + 滑动窗口两家族子键；0=内置默认）。
 		view.ExperimentalRangesCompact = cfg.Agent.ExperimentalRangesCompact
 		view.ExperimentalPrepairAutosplice = cfg.Agent.ExperimentalPrepairAutosplice
+		view.ExperimentalCheckpointDrift = cfg.Agent.ExperimentalCheckpointDrift
 		view.ExperimentalModelRangesCompact = cfg.Agent.ExperimentalModelRangesCompact
 		view.ModelRangesFoldWindowMinutes = cfg.Agent.ModelRangesFoldWindowMinutes
 		view.ModelRangesFoldWindowMax = cfg.Agent.ModelRangesFoldWindowMax
@@ -2143,6 +2148,7 @@ func (a *App) Settings() SettingsView {
 		// tl1787 件⑤/A: ranges 主动局部压缩族读数（与 view 装配点同字段集）。
 		ExperimentalRangesCompact:      cfg.Agent.ExperimentalRangesCompact,
 		ExperimentalPrepairAutosplice:  cfg.Agent.ExperimentalPrepairAutosplice,
+		ExperimentalCheckpointDrift:    cfg.Agent.ExperimentalCheckpointDrift,
 		ExperimentalModelRangesCompact: cfg.Agent.ExperimentalModelRangesCompact,
 		ModelRangesFoldWindowMinutes:   cfg.Agent.ModelRangesFoldWindowMinutes,
 		ModelRangesFoldWindowMax:       cfg.Agent.ModelRangesFoldWindowMax,

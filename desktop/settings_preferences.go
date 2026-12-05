@@ -658,6 +658,14 @@ func (a *App) SetExperimentalPrepairAutosplice(enabled bool) error {
 	return a.applyConfigOnly(func(c *config.Config) error { return c.SetExperimentalPrepairAutosplice(enabled) })
 }
 
+// SetExperimentalCheckpointDrift toggles tl2024's checkpoint external-change
+// drift detection (iron rule 2: default off — off keeps the detector out of
+// the load path entirely). Live read per load; advisory only, nothing is ever
+// blocked or rewritten; the lab card communicates the unstable tier.
+func (a *App) SetExperimentalCheckpointDrift(enabled bool) error {
+	return a.applyConfigOnly(func(c *config.Config) error { return c.SetExperimentalCheckpointDrift(enabled) })
+}
+
 // SetExperimentalModelRangesCompact toggles tl1419's model-driven ranges
 // folds (iron rule 2: default off — off keeps compress_ranges out of the
 // registry entirely, boot-gated injection). Run-time folding additionally

@@ -266,6 +266,12 @@ var labFeatureTiers = []labFeatureTier{
 	// 关=登记面与引入前逐字节一致）。挂在 events idle sweep tick 上的独立
 	// pass（Task 945 后台机制族），故与 eventsRotation 同域相邻登记。
 	{"prepairAutosplice", LabTierUnstable, []string{"experimental_prepair_autosplice"}},
+	// tl2024：checkpoint 外部改动漂移检测（读侧防线，未稳定档，铁律 2 默认
+	// 关=load 路径零新增 IO）。storage 域相邻登记（与 eventsRotation/
+	// prepairAutosplice 同为会话存储面）：判中只上浮提示不阻断任何行为，
+	// 写路径零触碰。判据=形态层（checkpoint 解码 vs 事件重放 + mtime 联用），
+	// 不含内容亲缘判断（tl2003 亲缘闸判例 #8294/#8457/tl1459）。
+	{"checkpointDrift", LabTierUnstable, []string{"experimental_checkpoint_drift"}},
 	// tl1338（用户 2026-11-01 拍板）：未稳定→稳定。fork 已锁定 v3（916），卡内
 	// 余项（v4/v5 迁移、扫描清理）皆迁移工具非实验能力。
 	// tl1741：sessionStorage 档位条目随「稳定档不再提供开关」撤出实验室 UI
@@ -1230,6 +1236,11 @@ func RenderTOMLForScope(c *Config, scope RenderScope) string {
 	// runs an extra pass that registers splice points/segment bounds/checksums
 	// into the session's splice ledger — projection content is never touched.
 	fmt.Fprintf(&b, "experimental_prepair_autosplice = %v   # tl1787: register pre-repair fork splices into the session's metadata ledger during the events idle sweep (pure metadata; the transcript and event log stay byte-for-byte unchanged; off by default)\n", c.Agent.ExperimentalPrepairAutosplice)
+	// tl2024: checkpoint external-change drift detection (read-side guard,
+	// experimental, off by default). At load, a .jsonl checkpoint that decodes
+	// differently from the event-log replay AND carries a newer mtime than the
+	// log is reported (banner + warning log) — nothing is blocked or rewritten.
+	fmt.Fprintf(&b, "experimental_checkpoint_drift = %v   # tl2024: detect an externally edited .jsonl checkpoint at load (decodes differently from the event-log replay with a newer mtime) and surface a banner pointing at the session-merge runbook; advisory only, nothing is blocked; off by default\n", c.Agent.ExperimentalCheckpointDrift)
 	fmt.Fprintf(&b, "experimental_cold_cache_compact = %v   # task 297: compact a long conversation once before it goes cold (off by default)\n", c.Agent.ExperimentalColdCacheCompact)
 	fmt.Fprintf(&b, "cold_cache_compact_min_bytes = %d   # task 297: visible-context size floor in bytes (0 = built-in 614400 = 600 KiB)\n", c.Agent.ColdCacheCompactMinBytes)
 	fmt.Fprintf(&b, "cold_cache_compact_idle_minutes = %d   # task 297: idle minutes before the cold-cache pass fires (0 = built-in 300 = 5h)\n", c.Agent.ColdCacheCompactIdleMinutes)

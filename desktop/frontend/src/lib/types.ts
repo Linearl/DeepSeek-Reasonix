@@ -2854,6 +2854,8 @@ export interface DesktopStartupSettingsView {
   /** tl1787 续作: pre-repair 分叉后台元信息拼接开关（events idle sweep 独立
    *  pass；默认关=登记面与引入前逐字节一致）。 */
   experimentalPrepairAutosplice?: boolean;
+  /** tl2024: checkpoint 外部改动漂移检测开关读数（实验档默认关，读侧提示）。 */
+  experimentalCheckpointDrift?: boolean;
   /** Task 262: gates the whole quick-commands surface; ships off; boot snapshot. */
   experimentalQuickCommands?: boolean;
   /** Task 342 / tl1901: WebView2 CDP debug endpoint (loopback-only random port); ships off; restart to apply. */

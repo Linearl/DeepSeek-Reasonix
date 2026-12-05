@@ -1430,6 +1430,23 @@ const [selected, setSelected] = useState<ExperimentFeatureId>("autopilot");
                   ))}
                 </SettingsOptions>
               </SettingsField>
+              {/* tl2024 成员行：checkpoint 外部改动漂移检测（load 时读侧判定，
+                  判中只上浮横幅不阻断任何行为、写路径零触碰；未稳定档，默认
+                  关=load 路径零新增 IO）。 */}
+              <SettingsField testId="lab-toggle-checkpointDrift" label={labLabel("checkpointDrift", t("settings.checkpointDrift"))} hint={t("settings.checkpointDriftHint")} icon={<Sparkles size={18} />}>
+                <SettingsOptions layout="field" className="set-seg">
+                  {[false, true].map((on) => (
+                    <button
+                      key={String(on)}
+                      className={`set-seg__btn${Boolean(s.experimentalCheckpointDrift) === on ? " set-seg__btn--on" : ""}`}
+                      disabled={busy}
+                      onClick={() => void apply(() => app.SetExperimentalCheckpointDrift(on))}
+                    >
+                      {t(on ? "settings.checkpointDrift.on" : "settings.checkpointDrift.off")}
+                    </button>
+                  ))}
+                </SettingsOptions>
+              </SettingsField>
             </>
           )}
           {/* Task 561 M7 会话存储族: storage-version + event-rotation fold into ONE
