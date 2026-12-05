@@ -429,11 +429,13 @@ func (a *Agent) singleCallSummary(ctx context.Context, res foldSummary, fold []p
 }
 
 func (a *Agent) foldSummaryWithTelemetry(ctx context.Context, trigger string, fold []provider.Message, instructions string, sourceTokens int, inputMode string, fullSend []provider.Message) (foldSummary, CompactionTelemetry, error) {
-	// tl2002: a cold_batch pass dispatches every request to the cold lane
-	// regardless of shape — the session's prefix cache has gone stale, so even
-	// the aligned replay form cannot hit (its hot dispatch would pay the
-	// conversation model's full-price miss).
-	res, err := a.foldToSummaryLane(ctx, fold, instructions, inputMode, fullSend, trigger != CompactionTriggerColdBatch)
+	// tl2002, revised by tl2036 R1: only the cold_batch label forces the cold
+	// lane regardless of shape (its sessions' prefixes are structurally
+	// stale). Every other pass — including the task-297 cold-cache loop's
+	// cold_cache — dispatches by shape: the aligned replay form rides the hot
+	// conversation-model lane so the still-warm prefix cache is hit instead
+	// of burned (promptCacheKey carries modelRef).
+	res, err := a.foldToSummaryLane(ctx, fold, instructions, inputMode, fullSend, !triggerForcesColdLane(trigger))
 	tele := compactionTelemetryFromSummary(trigger, a.CacheState(), sourceTokens, res)
 	if err != nil {
 		tele.Error = err.Error()

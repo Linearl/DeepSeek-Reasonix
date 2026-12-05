@@ -95,11 +95,31 @@ func (a *Agent) compactionDestination() summaryDestination {
 // goes to the COLD lane — the armed 冷压缩模型 — whose full-price miss is ~4x
 // cheaper than the conversation model's. Conservative by construction: an
 // uncertain shape dispatches cold (losing at most the hit discount), never
-// hot. The trigger half (cold_batch forces cold) is applied by the callers —
-// foldSummaryWithTelemetry for the pass lane, foldToSummaryLane(false) for the
-// chunked lane.
+// hot. The trigger half (which label forces cold regardless of shape) is
+// triggerForcesColdLane below, applied by the callers —
+// foldSummaryWithTelemetry for the pass lane, foldToSummaryLane(false) for
+// the chunked lane.
 func summaryLaneHot(inputMode string) bool {
 	return inputMode == SummaryInputCachePrefix
+}
+
+// triggerForcesColdLane is the TRIGGER half of the dispatch rule (tl2036 R1
+// 语义拆分, revising tl2002's "cold_batch only" blanket): the ONLY label that
+// forces the cold lane regardless of request shape is cold_batch — the tl2001
+// project-menu batch compacts sessions whose prefix has long gone stale, so
+// even the aligned replay form cannot hit and the full-price miss belongs on
+// the cheap 冷压缩模型. The task-297 desktop loop (cold_cache) deliberately
+// does NOT force cold: it compacts before the session cools, so its aligned
+// replay form can still hit the warm conversation prefix — dispatching it to
+// another model would burn the very prefix the pass exists to save
+// (promptCacheKey carries modelRef). Every other label — manual/ui/slash/
+// serve, cold_cache, unknown future labels — reads false and lets the SHAPE
+// rule decide (an aligned form rides hot, a miss shape rides cold). The
+// paired trigger→lane mapping is pinned by
+// TestTriggerForcesColdLaneMappingTl2036 (破坏即红: flipping either half of
+// the mapping turns the pair red).
+func triggerForcesColdLane(trigger string) bool {
+	return trigger == CompactionTriggerColdBatch
 }
 
 // compactionDestinationFor resolves the summary request's destination for one
