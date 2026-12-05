@@ -1175,6 +1175,9 @@ export function metaFromTab(tab: TabMeta, existing?: Meta): Meta {
     sessionRevision: tab.sessionRevision !== undefined ? tab.sessionRevision : existing?.sessionRevision,
     sessionDigest: tab.sessionDigest !== undefined ? tab.sessionDigest : existing?.sessionDigest,
     sessionGeneration: tab.sessionGeneration !== undefined ? tab.sessionGeneration : existing?.sessionGeneration,
+    // tl2024: checkpoint drift verdict rides the tab meta push; pass-through
+    // keeps the reference stable between pushes that don't change it.
+    sessionCheckpointDrift: tab.sessionCheckpointDrift !== undefined ? tab.sessionCheckpointDrift : existing?.sessionCheckpointDrift,
     gitBranch: tab.gitBranch || existing?.gitBranch,
     imageInputEnabled: existing?.imageInputEnabled,
     visionFallbackEnabled: existing?.visionFallbackEnabled,
@@ -1218,6 +1221,13 @@ export function sameMeta(a?: Meta, b?: Meta): boolean {
     a.sessionRevision === b.sessionRevision &&
     a.sessionDigest === b.sessionDigest &&
     a.sessionGeneration === b.sessionGeneration &&
+    // tl2024: compare by value — each meta push re-marshals a fresh object,
+    // reference equality would re-render on every push while the verdict
+    // stays the same.
+    a.sessionCheckpointDrift?.replayMessages === b.sessionCheckpointDrift?.replayMessages &&
+    a.sessionCheckpointDrift?.checkpointMessages === b.sessionCheckpointDrift?.checkpointMessages &&
+    a.sessionCheckpointDrift?.checkpointMtimeUnix === b.sessionCheckpointDrift?.checkpointMtimeUnix &&
+    a.sessionCheckpointDrift?.eventsMtimeUnix === b.sessionCheckpointDrift?.eventsMtimeUnix &&
     a.gitBranch === b.gitBranch &&
     a.imageInputEnabled === b.imageInputEnabled &&
     a.visionFallbackEnabled === b.visionFallbackEnabled &&
