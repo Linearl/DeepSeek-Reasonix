@@ -3,6 +3,7 @@ package main
 import (
 	"context"
 	"errors"
+	"reasonix/desktop/internal/desktop/tabcore"
 	"sync"
 	"testing"
 	"time"
@@ -282,10 +283,10 @@ func TestBeginTabTurnRetriesWhenFinishingBoundaryExpiresBetweenChecks(t *testing
 func TestTabEventSinkDropsCorrelationWhenFrontendBindingChanges(t *testing.T) {
 	for _, tc := range []struct {
 		name   string
-		change func(*tabEventSink)
+		change func(*tabcore.TabEventSink)
 	}{
-		{name: "tab", change: func(s *tabEventSink) { s.SetBinding("replacement", nil) }},
-		{name: "runtime epoch", change: func(s *tabEventSink) { s.SetRuntimeEpoch("runtime-2") }},
+		{name: "tab", change: func(s *tabcore.TabEventSink) { sinkRebind(s, "replacement", nil) }},
+		{name: "runtime epoch", change: func(s *tabcore.TabEventSink) { s.SetRuntimeEpoch("runtime-2") }},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			delivered := make(chan any, 1)

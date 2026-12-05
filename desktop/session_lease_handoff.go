@@ -4,6 +4,7 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"reasonix/desktop/internal/desktop/tabcore"
 	"strings"
 	"sync"
 
@@ -271,7 +272,7 @@ func (a *App) handleRemoteWriteAuthority(deviceID string, held bool, session str
 			a.releaseTabSessionLeasesForSession(session)
 		}
 	}
-	runtimeEventsEmitFallback(a.ctx, "app:remote-write-authority", map[string]any{
+	tabcore.RuntimeEventsEmitFallback(a.ctx, "app:remote-write-authority", map[string]any{
 		"device":  deviceID,
 		"held":    held,
 		"session": session,

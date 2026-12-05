@@ -3,6 +3,7 @@ package main
 import (
 	"context"
 	"encoding/json"
+	"reasonix/desktop/internal/desktop/tabcore"
 	"reflect"
 	"strings"
 	"testing"
@@ -73,8 +74,8 @@ func TestQuickCommandsStoreReplaceEmitsChangeEvent(t *testing.T) {
 
 	var eventName string
 	var payload []config.QuickCommandEntry
-	orig := runtimeEventsEmitFallback
-	runtimeEventsEmitFallback = func(_ context.Context, name string, data ...any) {
+	orig := tabcore.RuntimeEventsEmitFallback
+	tabcore.RuntimeEventsEmitFallback = func(_ context.Context, name string, data ...any) {
 		if eventName == "" {
 			eventName = name
 			if len(data) > 0 {
@@ -84,7 +85,7 @@ func TestQuickCommandsStoreReplaceEmitsChangeEvent(t *testing.T) {
 			}
 		}
 	}
-	t.Cleanup(func() { runtimeEventsEmitFallback = orig })
+	t.Cleanup(func() { tabcore.RuntimeEventsEmitFallback = orig })
 
 	if err := store.Replace([]config.QuickCommandEntry{{Title: "转线", Text: "切换"}}); err != nil {
 		t.Fatalf("replace: %v", err)
@@ -108,9 +109,9 @@ func TestQuickCommandsStoreReplaceFailureEmitsNoEvent(t *testing.T) {
 	store := newQuickCommandsStoreAdapter(app)
 
 	emitted := false
-	orig := runtimeEventsEmitFallback
-	runtimeEventsEmitFallback = func(context.Context, string, ...any) { emitted = true }
-	t.Cleanup(func() { runtimeEventsEmitFallback = orig })
+	orig := tabcore.RuntimeEventsEmitFallback
+	tabcore.RuntimeEventsEmitFallback = func(context.Context, string, ...any) { emitted = true }
+	t.Cleanup(func() { tabcore.RuntimeEventsEmitFallback = orig })
 
 	if err := store.Replace([]config.QuickCommandEntry{{Text: "no title"}}); err == nil {
 		t.Fatal("entry without title must be rejected")

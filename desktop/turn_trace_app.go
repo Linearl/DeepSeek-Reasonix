@@ -22,6 +22,7 @@ package main
 // telemetrySnapshot 返回字面量的一个新字段（候对账清单见交付报告 §7）。
 
 import (
+	"reasonix/desktop/internal/desktop/tabcore"
 	"strconv"
 	"strings"
 	"time"
@@ -50,7 +51,7 @@ func noteGoTurnTrace(app *App, tabID string, e event.Event) {
 		return
 	}
 	if sum, ok := turntrace.TakeTurnSummary(e.TurnID); ok {
-		appTurnTraceHub.NoteGoSummary(sp, sum)
+		tabcore.AppTurnTraceHub.NoteGoSummary(sp, sum)
 	}
 }
 
@@ -70,7 +71,7 @@ func (a *App) noteTurnTraceFrontendMetrics(message, detail string) {
 	if sp == "" {
 		return
 	}
-	appTurnTraceHub.NoteFrontendMetrics(sp, *rec)
+	tabcore.AppTurnTraceHub.NoteFrontendMetrics(sp, *rec)
 	procutil.GoSafe("turnTraceDelayedSave", func() {
 		time.AfterFunc(1500*time.Millisecond, func() {
 			// 会话可能已切换/关闭：重新解析当前路径，找不到就放弃（记录仍在

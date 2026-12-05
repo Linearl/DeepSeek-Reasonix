@@ -4,6 +4,7 @@ import (
 	"errors"
 	"fmt"
 	"reasonix/desktop/internal/desktop/appstate"
+	"reasonix/desktop/internal/desktop/tabcore"
 	"strings"
 
 	"reasonix/internal/agent"
@@ -589,7 +590,7 @@ func (a *App) emitInboxChanged(tabID string) {
 	if a == nil || a.ctx == nil {
 		return
 	}
-	runtimeEventsEmitFallback(a.ctx, "InboxChanged", map[string]string{"tabId": tabID})
+	tabcore.RuntimeEventsEmitFallback(a.ctx, "InboxChanged", map[string]string{"tabId": tabID})
 }
 
 // ClearSessionConfirm checks for a non-empty inbox before clear.

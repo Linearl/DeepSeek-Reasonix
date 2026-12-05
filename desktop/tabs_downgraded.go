@@ -71,7 +71,7 @@ func tabHandoffSessionLease(t *tabcore.WorkspaceTab, path string) (*agent.Sessio
 
 	}
 
-	if hook := sessionLeaseAcquireHookForTest; hook != nil {
+	if hook := tabcore.SessionLeaseAcquireHookForTest; hook != nil {
 
 		hook()
 
@@ -1107,7 +1107,7 @@ func tabEnsureSessionLease(t *tabcore.WorkspaceTab, path string) error {
 
 		"session_base", filepath.Base(key))
 
-	if hook := sessionLeaseAcquireHookForTest; hook != nil {
+	if hook := tabcore.SessionLeaseAcquireHookForTest; hook != nil {
 
 		hook()
 
@@ -1201,7 +1201,7 @@ func tabTelemetrySnapshotFor(t *tabcore.WorkspaceTab) tabTelemetrySnapshot {
 
 	// tl1979: turn 观测块（幂等快照，不消耗 hub 记录）。
 
-	return tabTelemetrySnapshot{Version: 3, ReadFiles: records, Usage: usage, Trace: appTurnTraceHub.SnapshotForSession(tabCurrentSessionPath(t))}
+	return tabTelemetrySnapshot{Version: 3, ReadFiles: records, Usage: usage, Trace: tabcore.AppTurnTraceHub.SnapshotForSession(tabCurrentSessionPath(t))}
 
 }
 

@@ -3,6 +3,7 @@ package main
 import (
 	"os"
 	"path/filepath"
+	"reasonix/desktop/internal/desktop/tabcore"
 	"runtime"
 	"strings"
 	"testing"
@@ -87,8 +88,8 @@ func TestEnsureSessionLeaseReusesHeldLease(t *testing.T) {
 	defer tab.ReleaseSessionLease()
 
 	acquires := 0
-	sessionLeaseAcquireHookForTest = func() { acquires++ }
-	defer func() { sessionLeaseAcquireHookForTest = nil }()
+	tabcore.SessionLeaseAcquireHookForTest = func() { acquires++ }
+	defer func() { tabcore.SessionLeaseAcquireHookForTest = nil }()
 
 	// Same path again — and the lease's own (canonical) form: both must hit
 	// the fast path instead of re-acquiring against our own registry entry.

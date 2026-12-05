@@ -1,6 +1,7 @@
 package main
 
 import (
+	"reasonix/desktop/internal/desktop/tabcore"
 	"reasonix/internal/config"
 	"reasonix/internal/tool/builtin"
 )
@@ -47,7 +48,7 @@ func (s quickCommandsStoreAdapter) Replace(entries []config.QuickCommandEntry) e
 	}
 	// Push the persisted list so the composer mirror updates immediately.
 	if fresh, err := s.List(); err == nil {
-		runtimeEventsEmitFallback(s.app.ctx, quickCommandsChangedEvent, fresh)
+		tabcore.RuntimeEventsEmitFallback(s.app.ctx, quickCommandsChangedEvent, fresh)
 	}
 	return nil
 }

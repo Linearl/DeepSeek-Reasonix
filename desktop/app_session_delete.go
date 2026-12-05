@@ -43,7 +43,7 @@ func (a *App) clearActiveSessionRuntime(tab *WorkspaceTab, oldCtrl control.Sessi
 		// Rebind under the runtime key, matching the id cloneDetachedRuntimeTab
 		// derives — a raw path here would hash to a different detached id on
 		// Windows where keys are case-folded.
-		oldSink.SetBinding(detachedRuntimeTabID(sessionRuntimeKey(oldPath)), nil)
+		sinkRebind(oldSink, detachedRuntimeTabID(sessionRuntimeKey(oldPath)), nil)
 		oldSink.ClearContext()
 	}
 	if oldCtrl.RuntimeStatus().Cancellable {
@@ -76,7 +76,7 @@ func (a *App) clearActiveSessionRuntime(tab *WorkspaceTab, oldCtrl control.Sessi
 			finishDestroyHandles(destroys)
 		}
 		if oldSink != nil {
-			oldSink.SetBinding(tab.ID, nil)
+			sinkRebind(oldSink, tab.ID, nil)
 			oldSink.SetContext(a.ctx)
 		}
 		return SessionClearResult{}, err

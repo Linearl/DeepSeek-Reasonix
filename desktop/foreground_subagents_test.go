@@ -171,7 +171,7 @@ func TestForegroundSubagentMoveOnRebind(t *testing.T) {
 	}
 
 	app.detachedSessions["detached-1"] = &WorkspaceTab{ID: "detached-1", TopicTitle: "分离会话"}
-	tab.Sink.SetBinding("detached-1", nil)
+	sinkRebind(tab.Sink, "detached-1", nil)
 
 	views := app.RunningSubagents()
 	if len(views) != 1 {

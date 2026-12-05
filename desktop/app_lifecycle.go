@@ -13,6 +13,7 @@ import (
 	"reasonix/desktop/internal/desktop/heartbeat"
 	"reasonix/desktop/internal/desktop/iconrepair"
 	"reasonix/desktop/internal/desktop/sysquit"
+	"reasonix/desktop/internal/desktop/tabcore"
 	"reasonix/desktop/internal/desktop/window"
 	goruntime "runtime"
 	"strconv"
@@ -82,7 +83,7 @@ func NewApp() *App {
 	// Task 539: yield lifecycle notices reach the frontend as runtime events.
 	a.registerRemoteWriteAuthorityHook()
 	RegisterTakeoverPromptSink(func(req takeoverDecisionReq) {
-		runtimeEventsEmitFallback(a.ctx, "app:takeover-request", map[string]string{
+		tabcore.RuntimeEventsEmitFallback(a.ctx, "app:takeover-request", map[string]string{
 			"marker":         req.Marker,
 			"path":           req.Path,
 			"from":           req.From,
@@ -90,7 +91,7 @@ func NewApp() *App {
 		})
 	})
 	RegisterTakeoverYieldNotifier(func(kind, path, detail string) {
-		runtimeEventsEmitFallback(a.ctx, "app:takeover-yield", map[string]string{
+		tabcore.RuntimeEventsEmitFallback(a.ctx, "app:takeover-yield", map[string]string{
 			"kind":   kind,
 			"path":   path,
 			"detail": detail,

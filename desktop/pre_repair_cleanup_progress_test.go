@@ -12,6 +12,7 @@ package main
 
 import (
 	"context"
+	"reasonix/desktop/internal/desktop/tabcore"
 	"strings"
 	"testing"
 
@@ -44,8 +45,8 @@ func TestPreRepairBatchCleanupEmitsProgressPerItem(t *testing.T) {
 		status       string
 	}
 	var got []progressEvent
-	previousEmit := runtimeEventsEmitFallback
-	runtimeEventsEmitFallback = func(_ context.Context, name string, payload ...any) {
+	previousEmit := tabcore.RuntimeEventsEmitFallback
+	tabcore.RuntimeEventsEmitFallback = func(_ context.Context, name string, payload ...any) {
 		if name != preRepairCleanupProgressEvent {
 			return
 		}
@@ -63,7 +64,7 @@ func TestPreRepairBatchCleanupEmitsProgressPerItem(t *testing.T) {
 			status: m["status"].(string),
 		})
 	}
-	t.Cleanup(func() { runtimeEventsEmitFallback = previousEmit })
+	t.Cleanup(func() { tabcore.RuntimeEventsEmitFallback = previousEmit })
 
 	app := &App{ctx: context.Background()}
 	run, err := app.DeletePreRepairBackups([]string{b1, b2}, false)
@@ -103,11 +104,11 @@ func TestPreRepairBatchCleanupProgressWithoutCtxIsSilent(t *testing.T) {
 	withPreRepairTrashSpy(t, nil)
 
 	fired := false
-	previousEmit := runtimeEventsEmitFallback
-	runtimeEventsEmitFallback = func(_ context.Context, _ string, _ ...any) {
+	previousEmit := tabcore.RuntimeEventsEmitFallback
+	tabcore.RuntimeEventsEmitFallback = func(_ context.Context, _ string, _ ...any) {
 		fired = true
 	}
-	t.Cleanup(func() { runtimeEventsEmitFallback = previousEmit })
+	t.Cleanup(func() { tabcore.RuntimeEventsEmitFallback = previousEmit })
 
 	app := &App{} // ctx 未设（nil）
 	if _, err := app.DeletePreRepairBackups([]string{backup}, false); err != nil {

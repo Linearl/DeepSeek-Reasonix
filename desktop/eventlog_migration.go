@@ -17,6 +17,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"reasonix/desktop/internal/desktop/tabcore"
 	"runtime"
 	"sort"
 	"strings"
@@ -214,7 +215,7 @@ func (a *App) emitEventLogMigrationProgress(index, total int, label, status stri
 	if a == nil || a.ctx == nil {
 		return
 	}
-	runtimeEventsEmitFallback(a.ctx, eventLogMigrationProgressEvent, map[string]any{
+	tabcore.RuntimeEventsEmitFallback(a.ctx, eventLogMigrationProgressEvent, map[string]any{
 		"index":   index + 1,
 		"total":   total,
 		"label":   label,

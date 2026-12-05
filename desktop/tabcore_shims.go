@@ -168,13 +168,8 @@ const topicTitleSourcesFile = tabcore.TopicTitleSourcesFile
 const topicTitlesFile = tabcore.TopicTitlesFile
 
 // tl2010e 补漏（var 语义件，const 不可用）
-var sessionLeaseAcquireHookForTest = tabcore.SessionLeaseAcquireHookForTest
 
 var sessionLeaseLeakMinAge = tabcore.SessionLeaseLeakMinAge
-
-var runtimeEventsEmitFallback = tabcore.RuntimeEventsEmitFallback
-
-var appTurnTraceHub = tabcore.AppTurnTraceHub
 
 type tabTelemetrySnapshot = tabcore.TabTelemetrySnapshot
 

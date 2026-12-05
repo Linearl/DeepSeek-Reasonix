@@ -10,6 +10,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"reasonix/desktop/internal/desktop/tabcore"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -246,10 +247,10 @@ func TestModelSettingsStartupPublicationRejectsCandidateBuiltBeforeSave(t *testi
 	installNoopRuntimeEvents(app, tab.Sink)
 	entered, release, done := make(chan struct{}), make(chan struct{}), make(chan struct{})
 	var once sync.Once
-	previousHook := sessionLeaseAcquireHookForTest
-	sessionLeaseAcquireHookForTest = func() { once.Do(func() { close(entered); <-release }) }
+	previousHook := tabcore.SessionLeaseAcquireHookForTest
+	tabcore.SessionLeaseAcquireHookForTest = func() { once.Do(func() { close(entered); <-release }) }
 	t.Cleanup(func() {
-		sessionLeaseAcquireHookForTest = previousHook
+		tabcore.SessionLeaseAcquireHookForTest = previousHook
 		if tab.Ctrl != nil {
 			tab.Ctrl.Close()
 		}
@@ -275,7 +276,7 @@ func TestModelSettingsStartupPublicationRejectsCandidateBuiltBeforeSave(t *testi
 	if tab.Ctrl != nil || !tab.ModelApplication.StartupRetry {
 		t.Fatalf("stale candidate published: controller=%T error=%q", tab.Ctrl, tab.StartupErr)
 	}
-	sessionLeaseAcquireHookForTest = previousHook
+	tabcore.SessionLeaseAcquireHookForTest = previousHook
 	app.buildTabController(tab)
 	if tab.Ctrl == nil {
 		t.Fatalf("latest startup failed: %s", tab.StartupErr)

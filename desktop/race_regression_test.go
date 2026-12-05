@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"reasonix/desktop/internal/desktop/tabcore"
 	"sync"
 	"testing"
 	"time"
@@ -149,7 +150,7 @@ func TestTabEventSinkEmitConcurrentRebind(t *testing.T) {
 	go func() {
 		defer wg.Done()
 		for i := range iterations {
-			sink.SetBinding(fmt.Sprintf("tab-%d", i%2), nil)
+			sinkRebind(sink, fmt.Sprintf("tab-%d", i%2), nil)
 			sink.ClearContext()
 		}
 	}()
@@ -443,13 +444,13 @@ func TestRebindInvalidatesInFlightAsyncBuildBeforeSnapshot(t *testing.T) {
 	stalled := make(chan struct{})
 	releaseHook := make(chan struct{})
 	var once sync.Once
-	sessionLeaseAcquireHookForTest = func() {
+	tabcore.SessionLeaseAcquireHookForTest = func() {
 		once.Do(func() {
 			close(stalled)
 			<-releaseHook
 		})
 	}
-	t.Cleanup(func() { sessionLeaseAcquireHookForTest = nil })
+	t.Cleanup(func() { tabcore.SessionLeaseAcquireHookForTest = nil })
 	t.Cleanup(func() {
 		select {
 		case <-releaseHook:

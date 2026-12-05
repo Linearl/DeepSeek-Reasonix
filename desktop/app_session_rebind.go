@@ -143,7 +143,7 @@ func (a *App) rebindViaDetachedReattach(tab *WorkspaceTab, sessionPath string, s
 	}
 
 	if oldSink != nil {
-		oldSink.SetBinding("", nil)
+		sinkRebind(oldSink, "", nil)
 		oldSink.ClearContext()
 		// 任务922（886 机制①）: the idle source's controller closes below and
 		// will never emit TurnDone again — release any lingering turn
@@ -308,7 +308,7 @@ func (a *App) commitSessionRebind(tab *WorkspaceTab, source tabRuntimeSnapshot, 
 	tab.ActivityStatus = ""
 	tab.ReplaceTelemetry(candidate.telemetry, sessionRuntimeKey(sessionPath))
 	if tab.Sink != nil {
-		tab.Sink.SetBinding(tab.ID, newHostApp(a), tab.SessionGeneration)
+		sinkRebind(tab.Sink, tab.ID, newHostApp(a), tab.SessionGeneration)
 		tab.Sink.SetContext(a.ctx)
 	}
 	// Mirror wiring and async adoption inspect App state, so run them after
@@ -338,7 +338,7 @@ func (a *App) commitSessionRebind(tab *WorkspaceTab, source tabRuntimeSnapshot, 
 	// before closing the old controller so a close-time event cannot interfere.
 	if !detachSource {
 		if oldSink != nil {
-			oldSink.SetBinding("", nil)
+			sinkRebind(oldSink, "", nil)
 			oldSink.ClearContext()
 			// 任务922（886 机制①）: same rebind-window reservation release as
 			// the reattach teardown — the closed controller below never emits

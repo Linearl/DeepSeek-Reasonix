@@ -294,7 +294,7 @@ func (a *App) detachRuntimeForReplacementLocked(tab *WorkspaceTab) bool {
 
 	if detached.Sink != nil {
 
-		detached.Sink.SetBinding(detached.ID, nil)
+		sinkRebind(detached.Sink, detached.ID, nil)
 
 		// clearContext (locked nil + drain the queued emitter), not a bare
 
@@ -9314,7 +9314,7 @@ func applyRuntimeTab(target, source *tabcore.WorkspaceTab, path string, wailsCtx
 
 	if source.Sink != nil {
 
-		source.Sink.SetBinding(target.ID, newHostApp(app))
+		sinkRebind(source.Sink, target.ID, newHostApp(app))
 
 		source.Sink.SetSessionGeneration(target.SessionGeneration)
 

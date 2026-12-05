@@ -1,6 +1,7 @@
 package main
 
 import (
+	"reasonix/desktop/internal/desktop/tabcore"
 	"sync"
 
 	"reasonix/internal/config"
@@ -39,7 +40,7 @@ func (a *App) collabMailArrivalObserver() func(msg sessioncollab.MailMessage, ma
 		if mailDir != config.SessionCollabMailDir() {
 			return // 别处目录的投递与本窗口的信件角标无关
 		}
-		runtimeEventsEmitFallback(a.ctx, collabMailChangedEvent, map[string]string{
+		tabcore.RuntimeEventsEmitFallback(a.ctx, collabMailChangedEvent, map[string]string{
 			"id":   msg.ID,
 			"from": msg.From,
 			"to":   msg.To,

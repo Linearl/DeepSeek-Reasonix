@@ -39,7 +39,7 @@ func TestEmitTurnDoneClearsDetachedSinkReservation(t *testing.T) {
 
 	// detachRuntimeForReplacementLocked 的 fence 形状：reroute binding、清 ctx，
 	// 不动 turn 预留。
-	sink.SetBinding("", nil)
+	sinkRebind(sink, "", nil)
 	sink.ClearContext()
 
 	sink.Emit(event.Event{Kind: event.TurnDone})

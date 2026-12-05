@@ -20,40 +20,67 @@ func newHostApp(a *App) *hostApp { return &hostApp{a: a} }
 var _ tabcore.Host = (*hostApp)(nil)
 
 func (h *hostApp) TabByEventSinkID(sinkID string) *tabcore.WorkspaceTab {
+	if h.a == nil {
+		return nil
+	}
 	h.a.mu.RLock()
 	defer h.a.mu.RUnlock()
 	return h.a.tabByEventSinkIDLocked(sinkID)
 }
 
 func (h *hostApp) ReconcileWorkspaceForTab(tabID string) {
+	if h.a == nil {
+		return
+	}
 	h.a.reconcileWorkspaceForTab(tabID)
 }
 
 func (h *hostApp) ClearForegroundSubagents(tabID string) {
+	if h.a == nil {
+		return
+	}
 	h.a.clearForegroundSubagents(tabID)
 }
 
 func (h *hostApp) NoteSubagentActivity(tabID, subagentRef string) {
+	if h.a == nil {
+		return
+	}
 	h.a.noteSubagentActivity(tabID, subagentRef)
 }
 
 func (h *hostApp) ObserveAutopilotResumeTurnStarted(tabID string) {
+	if h.a == nil {
+		return
+	}
 	h.a.observeAutopilotResumeTurnStarted(tabID)
 }
 
 func (h *hostApp) ObserveAutopilotResumeTurnDone(tabID string, e event.Event) {
+	if h.a == nil {
+		return
+	}
 	h.a.observeAutopilotResumeTurnDone(tabID, e)
 }
 
 func (h *hostApp) RearmDecisionPatternsForTab(tabID string, e event.Event) {
+	if h.a == nil {
+		return
+	}
 	h.a.rearmDecisionPatternsForTab(tabID, e)
 }
 
 func (h *hostApp) NoteGoTurnTrace(tabID string, e event.Event) {
+	if h.a == nil {
+		return
+	}
 	noteGoTurnTrace(h.a, tabID, e)
 }
 
 func (h *hostApp) ObserveMetrics(tabID string, e event.Event) {
+	if h.a == nil {
+		return
+	}
 	// HEAD 原语义（Emit 内联块）：metrics hub observe + 持久化。
 	if m := h.a.metrics.Load(); m != nil {
 		m.observe(e)
@@ -68,23 +95,35 @@ func (h *hostApp) NoteBackgroundAskToast(tabID string, e event.Event, emit func(
 }
 
 func (h *hostApp) ScheduleTabSnapshot(tabID string) {
+	if h.a == nil {
+		return
+	}
 	h.a.scheduleTabSnapshot(tabID)
 }
 
 func (h *hostApp) SetTabActivityStatus(tabID, status string) bool {
+	if h.a == nil {
+		return false
+	}
 	return h.a.setTabActivityStatus(tabID, status)
 }
 
 func (h *hostApp) EmitProjectTreeRuntimeChangedWithLegacy() {
+	if h.a == nil {
+		return
+	}
 	h.a.emitProjectTreeRuntimeChangedWithLegacy()
 }
 
 func (h *hostApp) NoteSubagentLifecycle(tabID string, info event.SubagentLifecycleInfo) {
+	if h.a == nil {
+		return
+	}
 	h.a.noteSubagentLifecycle(tabID, info)
 }
 
 func (h *hostApp) BotBridge() tabcore.BotBridgeView {
-	if h.a.botBridge == nil {
+	if h.a == nil || h.a.botBridge == nil {
 		return nil
 	}
 	return botBridgeView{h.a.botBridge}
@@ -114,4 +153,17 @@ func wireTabHooks(t *tabcore.WorkspaceTab) {
 	}
 	t.TakeoverWatchStart = func(key string) { tabStartTakeoverRequestWatcher(t, key) }
 	t.TakeoverWatchStop = func() { tabStopTakeoverRequestWatcher(t) }
+}
+
+// sinkRebind is the main-side rebind orchestration wrapper: SetBinding
+// primitive + Task 557 foreground-subagent move (semantics preserved from the
+// pre-migration setBinding body; the move runs outside the sink lock).
+func sinkRebind(s *tabcore.TabEventSink, tabID string, host tabcore.Host, generation ...uint64) {
+	prev, prevHost := s.Binding()
+	s.SetBinding(tabID, host, generation...)
+	if prev != tabID {
+		if ha, ok := prevHost.(*hostApp); ok && ha.a != nil {
+			ha.a.moveForegroundSubagents(prev, tabID)
+		}
+	}
 }

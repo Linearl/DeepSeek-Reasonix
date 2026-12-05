@@ -11,6 +11,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"reasonix/desktop/internal/desktop/tabcore"
 	"strings"
 	"sync"
 	"time"
@@ -177,7 +178,7 @@ func (a *App) runSessionV4Backfill() (*SessionStorageMigrationReportView, error)
 		return nil, err
 	}
 	progress := func(format string, args ...any) {
-		runtimeEventsEmitFallback(a.ctx, sessionStorageMigrationProgressEvent, map[string]string{
+		tabcore.RuntimeEventsEmitFallback(a.ctx, sessionStorageMigrationProgressEvent, map[string]string{
 			"kind": "v4-backfill",
 			"line": fmt.Sprintf(format, args...),
 		})
@@ -355,7 +356,7 @@ func (a *App) runSessionV5Import() (*SessionStorageMigrationReportView, error) {
 		return nil, err
 	}
 	progress := func(format string, args ...any) {
-		runtimeEventsEmitFallback(a.ctx, sessionStorageMigrationProgressEvent, map[string]string{
+		tabcore.RuntimeEventsEmitFallback(a.ctx, sessionStorageMigrationProgressEvent, map[string]string{
 			"kind": "v5-import",
 			"line": fmt.Sprintf(format, args...),
 		})

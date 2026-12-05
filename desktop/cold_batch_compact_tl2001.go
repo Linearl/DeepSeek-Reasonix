@@ -34,6 +34,7 @@ import (
 	"fmt"
 	"log/slog"
 	"path/filepath"
+	"reasonix/desktop/internal/desktop/tabcore"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -288,19 +289,19 @@ func (a *App) coldBatchCompactOne(job coldBatchJob, usage *coldCacheUsageCapture
 
 // emitColdBatchProgress pushes one session row to the frontend; silent when
 // no wails context exists (tests, offscreen runs) — the emit seam is the
-// replaceable runtimeEventsEmitFallback.
+// replaceable tabcore.RuntimeEventsEmitFallback.
 func (a *App) emitColdBatchProgress(result coldBatchSessionResult) {
 	if a == nil || a.ctx == nil {
 		return
 	}
-	runtimeEventsEmitFallback(a.ctx, coldBatchCompactProgressEvent, result)
+	tabcore.RuntimeEventsEmitFallback(a.ctx, coldBatchCompactProgressEvent, result)
 }
 
 func (a *App) emitColdBatchDone(payload coldBatchCompactDonePayload) {
 	if a == nil || a.ctx == nil {
 		return
 	}
-	runtimeEventsEmitFallback(a.ctx, coldBatchCompactDoneEvent, payload)
+	tabcore.RuntimeEventsEmitFallback(a.ctx, coldBatchCompactDoneEvent, payload)
 }
 
 // canonicalColdBatchRoot normalizes a workspace root for identity comparison:

@@ -184,7 +184,7 @@ func (a *App) promoteLocalTakeoverSpectator(
 	tab.ActivityStatus = ""
 	tab.ReplaceTelemetry(candidate.telemetry, key)
 	if tab.Sink != nil {
-		tab.Sink.SetBinding(tab.ID, newHostApp(a), tab.SessionGeneration)
+		sinkRebind(tab.Sink, tab.ID, newHostApp(a), tab.SessionGeneration)
 		tab.Sink.SetContext(a.ctx)
 	}
 	a.supersedeTabBuildLocked(tab)
@@ -200,7 +200,7 @@ func (a *App) promoteLocalTakeoverSpectator(
 	a.setTabReadOnly(tab.ID, false)
 	a.attachTakeoverMirror(tab.ID, path)
 	if oldSink != nil {
-		oldSink.SetBinding("", nil)
+		sinkRebind(oldSink, "", nil)
 		oldSink.ClearContext()
 	}
 	if oldCtrl != nil {

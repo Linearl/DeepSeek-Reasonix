@@ -4,6 +4,7 @@ import (
 	"context"
 	"os"
 	"path/filepath"
+	"reasonix/desktop/internal/desktop/tabcore"
 	"strings"
 	"sync"
 	"testing"
@@ -426,13 +427,13 @@ func TestEnsureSessionLeaseSerializesConcurrentSameTabAcquire(t *testing.T) {
 	acquired := make(chan struct{})
 	releaseHook := make(chan struct{})
 	var once sync.Once
-	sessionLeaseAcquireHookForTest = func() {
+	tabcore.SessionLeaseAcquireHookForTest = func() {
 		once.Do(func() {
 			close(acquired)
 			<-releaseHook
 		})
 	}
-	t.Cleanup(func() { sessionLeaseAcquireHookForTest = nil })
+	t.Cleanup(func() { tabcore.SessionLeaseAcquireHookForTest = nil })
 
 	firstErr := make(chan error, 1)
 	go func() {
