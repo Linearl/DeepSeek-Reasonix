@@ -170,7 +170,6 @@ for (const locale of ["zh", "en", "zh-TW"]) {
     "settings.preapproveManagedPaths",
     "settings.activeTabResident",
     "settings.opencodeGoUsage",
-    "settings.lifecycleNoiseGate",
     "settings.cdpDebugPort",
     "settings.outputStyle",
     "settings.coldCacheCompact",

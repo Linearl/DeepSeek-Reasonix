@@ -3872,10 +3872,6 @@ export const en = {
 "settings.quickCommandsLab.on": "On",
 "settings.quickCommandsLab.off": "Off",
 // Task 342: WebView2 CDP debug endpoint (lab, debug group).
-"settings.lifecycleNoiseGate": "Crash lifecycle noise triage",
-"settings.lifecycleNoiseGateHint": "Skips crash reports for clean-shutdown lifecycle residue (phases shutting_down/healthy left behind by clean()/exit races). Wedged shutdowns and unknown phases are never suppressed; each suppression is counted in the log summary and metrics. The gate is read once at startup, so a change needs a restart. Off (default) keeps reporting byte-for-byte unchanged.",
-"settings.lifecycleNoiseGate.on": "On",
-"settings.lifecycleNoiseGate.off": "Off",
 "settings.cdpDebugPort": "CDP debug endpoint",
 "settings.cdpDebugPortHint": "Off by default. When turned on, a restart applies it: the embedded WebView2 browser opens a Chrome DevTools Protocol debug endpoint so scripted UI verification (connectOverCDP) can drive the real interface. When on, it binds the 127.0.0.1 loopback only with a random port — not reachable from other machines; the port is written to logs/desktop/cdp-endpoint.txt. When off, browser arguments and network behavior stay byte-for-byte unchanged.",
 "settings.cdpDebugPort.on": "On",

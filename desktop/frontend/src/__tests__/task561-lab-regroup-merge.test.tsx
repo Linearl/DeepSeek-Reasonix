@@ -245,11 +245,11 @@ const families: Array<{ id: string; endMarker: string; members: Array<{ label: s
   // tl-1048：zcodeTaskBus pane 随 8787 任务总线退役——devDebug 的 endMarker
   // 随迁到物理下一个卡（旧 marker 不存在会让 cardSlice 返回空、测试假红/假
   // 绿）。tl1741 返修：cdpDebugPort 成员行回归为无开关展示行（主键退役）。
-  // tl1901：cdpDebugPort 行随开关恢复移出实验室（归「本地服务」页）——
-  // devDebug 卡只剩 lifecycleNoiseGate（撤开关负钉仍在 M8 清单）。
-  { id: "devDebug", endMarker: '{selected === "toolOptimizations" && (', members: [
-    { label: "M5 lifecycleNoiseGate", field: "s.experimentalLifecycleNoiseGate", setter: "app.SetExperimentalLifecycleNoiseGate(on)" },
-  ] },
+  // tl1901：cdpDebugPort 行随开关恢复移出实验室（归「本地服务」页）。
+  // tl2054：最后一个开关成员（M5 噪音门行）随功能整体退役——devDebug 卡转
+  // kind:action 动作卡（pane 内仅余 mock crash drill 动作行），成员清单
+  // 清空；本条目保留只为钉 pane 分支存在（cardSlice 非空防假红/假绿）。
+  { id: "devDebug", endMarker: '{selected === "toolOptimizations" && (', members: [] },
   // 任务 785：S1 常驻底座开关详情卡退役——endMarker 随迁到物理下一个卡
   // monitoring（旧 marker 不存在会让 cardSlice 返回空、测试假红/假绿）。
   // tl1309 卡②：monitoring pane 退役并入「运行可观测」合并卡——endMarker
@@ -446,7 +446,9 @@ for (const id of [
   "subagentPanel", "subagentDetail", "subagentTps",
   // tl1933: subagentPolicy retired with the three-tier delegation policy —
   // it left this folded-ids list with the tier entries above.
-  "cdpDebugPort", "lifecycleNoiseGate", "restartUpdate", "feedback",
+  // tl2054: the M5 noise-triage switch id retired wholesale with its gate —
+  // it left this folded-ids list together with its union/tier entries.
+  "cdpDebugPort", "restartUpdate", "feedback",
   "sessionStorage", "eventsRotation",
   // 任务 517：eventWaitRecheck 并入 safetyCostControl，autonomousRunGuard 卡消亡。
   "eventWaitRecheck",
@@ -538,7 +540,7 @@ for (const setter of [
   "app.SetExperimentalSubagentTps(on)",
   // tl1741 返修：SetExperimentalCDPDebugPort 随主键退役撤出清单（cdpDebugPort
   // 成员行=无开关展示行；负钉在 M8 撤开关清单）。
-  "app.SetExperimentalLifecycleNoiseGate(on)",
+  // tl2054：M5 噪音门 setter 随功能退役撤出清单（gate 后桥面无此方法）。
   "app.SetExperimentalRestartUpdate(on)",
   "app.SetExperimentalFeedback(on)",
   "app.SetSessionStorage(mode)",

@@ -196,8 +196,6 @@ export interface SettingsView {
   experimentalMultiEditErrorDetail?: boolean;
   experimentalMultiEditEvidenceNarrow?: boolean;
   experimentalMultiEditSkipFailed?: boolean;
-  // Task 377: crash-report lifecycle noise triage (boot snapshot; restart to apply).
-  experimentalLifecycleNoiseGate?: boolean;
   // Task 130: exposes the Settings → 本地服务 page and serve-pool controls.
   experimentalLocalServer?: boolean;
   /** Task 846: change-data-home lab switch; gates the migration wizard write path. */

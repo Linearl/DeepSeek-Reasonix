@@ -14,8 +14,11 @@ export type ExperimentFeatureId =
   //                        compressOpt + cacheTuning)
   //   subagentSuite      = M4 子代理族   (subagentPanel + subagentDetail +
   //                        subagentTps; subagentPolicy retired by tl1933)
-  //   devDebug           = M5 开发调试族 (lifecycleNoiseGate; cdpDebugPort
-  //                        moved to the Local-server settings page since tl1901)
+  //   devDebug           = M5 开发调试族 (switch rows retired: cdpDebugPort
+  //                        moved to the Local-server settings page since
+  //                        tl1901; the task-377 noise-triage switch retired
+  //                        wholesale with its gate by tl2054 — the card is a
+  //                        kind:action card hosting the mock crash drill)
   //   updateFeedback     = M6 更新/反馈族 (restartUpdate + feedback)
   //   sessionStore       = M7 会话存储族 (sessionStorage + eventsRotation)
   //   （任务 517：M1 autonomousRunGuard 与 standalone eventWaitRecheck 已并入

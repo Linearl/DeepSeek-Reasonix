@@ -3769,26 +3769,9 @@ const [selected, setSelected] = useState<ExperimentFeatureId>("autopilot");
               a default-off switch does not belong on the lab stable shelf). */}
           {selected === "devDebug" && (
             <>
-              {/* Task 377: crash-report lifecycle noise triage. Startup
-                  diagnostics read the gate once per process, so the flip lands on
-                  restart. */}
-              <SettingsField testId="lab-toggle-lifecycleNoiseGate" label={labLabel("lifecycleNoiseGate", t("settings.lifecycleNoiseGate"))} hint={t("settings.lifecycleNoiseGateHint")} icon={<Volume2 size={18} />}>
-                <SettingsOptions layout="field" className="set-seg">
-                  {[false, true].map((on) => (
-                    <button
-                      key={String(on)}
-                      className={`set-seg__btn${Boolean(s.experimentalLifecycleNoiseGate) === on ? " set-seg__btn--on" : ""}`}
-                      disabled={busy}
-                      onClick={() => void apply(async () => {
-                        await app.SetExperimentalLifecycleNoiseGate(on);
-                        setRestartNeeded(true);
-                      })}
-                    >
-                      {t(on ? "settings.lifecycleNoiseGate.on" : "settings.lifecycleNoiseGate.off")}
-                    </button>
-                  ))}
-                </SettingsOptions>
-              </SettingsField>
+              {/* tl2054: the task-377 noise-triage switch row retired with the
+                  gate itself (847 marker vouch + startup sweep keep user-visible
+                  behavior unchanged without it). */}
               {/* Task 642: mock crash drill. Not a flag — a one-shot action that
                   synthesizes a clearly marked test report and opens the real
                   crash overlay, so 617/618 (report channel, pending queue,

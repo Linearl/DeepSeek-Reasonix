@@ -2901,8 +2901,6 @@ export interface DesktopStartupSettingsView {
   experimentalMultiEditErrorDetail?: boolean;
   experimentalMultiEditEvidenceNarrow?: boolean;
   experimentalMultiEditSkipFailed?: boolean;
-  /** Task 377: lifecycle noise triage (crash-pending residue); boot snapshot; restart to apply. */
-  experimentalLifecycleNoiseGate?: boolean;
   /** Local-server page experiment switch (task 130); off unless the user opts in. */
   experimentalLocalServer?: boolean;
   /** Task 846: change-data-home lab switch; gates the migration wizard write path. */

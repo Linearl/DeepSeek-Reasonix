@@ -83,7 +83,6 @@ console.log("\ntask 637 comment-leak guard");
     "settings.sessionCollabDailySendLimitHint",
     "settings.cascadeApprovalHint",
     "settings.fallbackModelSwitchHint",
-    "settings.lifecycleNoiseGateHint",
   ];
   for (const key of keys) {
     for (const [dialect, table] of [["zh", zh], ["en", en], ["zh-TW", zhTW]] as const) {
