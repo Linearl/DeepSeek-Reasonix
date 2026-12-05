@@ -151,9 +151,12 @@ func (s *SubagentStore) ReadFinalAnswer(ref, parentSession, workspaceRoot string
 	if meta.Status == SubagentRunning {
 		return "", meta.Status, fmt.Errorf("subagent reference %q is still in progress", ref)
 	}
-	if meta.Status == SubagentInterrupted && meta.Outcome != string(SubagentOutcomeCancelled) {
-		return "", meta.Status, fmt.Errorf("subagent reference %q was interrupted; only completed or retained partial results can be read", ref)
-	}
+	// tl2044: interrupted refs no longer hard-refuse. Their run is gone and
+	// nothing is still appending to the transcript, so the extraction below
+	// returns the latest assistant text or — when the run was killed before any
+	// prose landed — a bounded last-tool-activity summary with the transcript
+	// path (guaranteed fallback output for forensic-style runs). Only running
+	// stays rejected: its transcript may be mid-append.
 
 	sess, err := LoadSession(s.sessionPath(ref))
 	if err != nil {
@@ -164,10 +167,10 @@ func (s *SubagentStore) ReadFinalAnswer(ref, parentSession, workspaceRoot string
 		status = SubagentStatus(meta.Outcome)
 	}
 	if meta.Status != SubagentCompleted {
-		if partial := latestSubagentPartialAnswer(sess, 0); partial != "" {
+		if partial := latestSubagentPartialAnswer(sess, 0, s.sessionPath(ref)); partial != "" {
 			return partial, status, nil
 		}
-		return "", meta.Status, fmt.Errorf("subagent reference %q has no final assistant answer", ref)
+		return "", meta.Status, fmt.Errorf("subagent reference %q has no recoverable output", ref)
 	}
 	msgs := sess.Snapshot()
 	for _, v := range slices.Backward(msgs) {

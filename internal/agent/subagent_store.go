@@ -42,8 +42,19 @@ type SubagentMeta struct {
 	Outcome   string         `json:"outcome,omitempty"`
 	Retryable bool           `json:"retryable,omitempty"`
 	ErrorCode string         `json:"errorCode,omitempty"`
-	Kind      string         `json:"kind"` // task | skill
-	Name      string         `json:"name"`
+	// PartialSummary is the bounded last-activity snapshot written by orphan
+	// reconciliation when a crash-leftover running record is rewritten to
+	// interrupted (tl2044). At that moment the parent lease is held and the
+	// child process is gone, so the transcript is final and safe to summarize:
+	// the snapshot carries the latest assistant text or, when none was produced,
+	// the last tool-activity projection plus the transcript path. Empty when the
+	// transcript is missing or holds nothing extractable — the interrupted
+	// outcome itself is the load-bearing part. Consumers outside this package
+	// read it as a display fallback; read_subagent_result always re-extracts
+	// from the transcript and does not depend on this field.
+	PartialSummary string         `json:"partialSummary,omitempty"`
+	Kind           string         `json:"kind"` // task | skill
+	Name           string         `json:"name"`
 	// Description is the human-readable dispatch line (task 工具的 description
 	// 入参, tl1209). Display-only: panels prefer it over Name so same-profile
 	// runs are distinguishable. Deliberately NOT part of the continuation
@@ -169,6 +180,18 @@ func (r *SubagentRun) effectiveAgentID() string {
 		return ref
 	}
 	return strings.TrimSpace(r.agentID)
+}
+
+// transcriptPath returns the on-disk full-transcript path for a persisted run
+// (empty for ephemeral runs without a ref or store). Surfaced in partial-output
+// recovery and failure handbacks so the parent model can be pointed at the
+// real-time persisted transcript even when no assistant prose was produced
+// (tl2044).
+func (r *SubagentRun) transcriptPath() string {
+	if r == nil || r.store == nil || strings.TrimSpace(r.Ref) == "" {
+		return ""
+	}
+	return r.store.sessionPath(r.Ref)
 }
 
 // ensureAgentID binds a non-empty agentID onto the run so ephemeral runs
@@ -612,7 +635,17 @@ func (s *SubagentStore) CleanupStaleRunning() (int, error) {
 			if meta.Status != SubagentRunning || strings.TrimSpace(meta.ParentSession) != parentID {
 				continue
 			}
+			// tl2044 中断终笔: a crash leftover gets its terminal outcome written
+			// here instead of only a status flip — the parent lease is held and
+			// the child process is gone, so the transcript is no longer growing
+			// and this is the safe write window (zcode writeStoppedAgentArtifacts
+			// 思想: commit the terminal state first; artifact extraction failure
+			// must not block the rewrite).
 			meta.Status = SubagentInterrupted
+			meta.Outcome = string(SubagentOutcomeCancelled)
+			if summary := s.interruptedPartialSummary(ref); summary != "" {
+				meta.PartialSummary = summary
+			}
 			meta.UpdatedAt = now
 			if err := s.saveMeta(meta); err != nil {
 				lease.Release()
@@ -623,6 +656,23 @@ func (s *SubagentStore) CleanupStaleRunning() (int, error) {
 		lease.Release()
 	}
 	return cleaned, nil
+}
+
+// interruptedPartialSummary extracts the bounded last-activity snapshot from a
+// crash-leftover subagent transcript for the orphan-reconciliation terminal
+// rewrite (tl2044). Read-only over data already on disk; extraction failure
+// (missing transcript, undecodable tail) returns "" and never blocks the
+// interrupted outcome itself — matching the zcode writeStoppedAgentArtifacts
+// contract that artifact work must not block the terminal transition.
+func (s *SubagentStore) interruptedPartialSummary(ref string) string {
+	if s == nil {
+		return ""
+	}
+	sess, err := LoadSession(s.sessionPath(ref))
+	if err != nil {
+		return ""
+	}
+	return latestSubagentPartialAnswer(sess, 0, s.sessionPath(ref))
 }
 
 func (s *SubagentStore) parentSessionPath(parentSession string) (string, bool) {
