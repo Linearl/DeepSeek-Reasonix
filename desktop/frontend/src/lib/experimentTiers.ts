@@ -52,13 +52,27 @@ export type TierFeatureId =
   // deprecated 清单。
   // 任务 517:「安全 / 成本控制」单键卡（吸收 561 的 autonomousIdleTerminate +
   // loopStreakNote 与 standalone eventWaitRecheck 三个表A id → 一个 id）。
+  // tl2039（用户 20261205 图6 指令「3条设置为推荐」）：三条安全行为子开关
+  // 各自独立登记推荐档——档位只表达成熟度裁决，默认关语义不变（铁律 2）。
+  // Go 渲染表无条目（517 键级合并后三子键随 safetyCostControl 族，562 测试
+  // ③ 前端独有豁免清单收录）。
   | "safetyCostControl"
+  | "autonomousIdleTerminate"
+  | "loopStreakNote"
+  | "eventWaitRecheck"
   // tl1933: subagentPolicy retired with the three-tier delegation policy.
   // tl1193b: plan-E pinned standing-tier index mode (实验室「记忆与上下文」
   // 新组首卡；未稳定档，默认关——关时常驻注入与引入前逐字节一致)。
   // tl1816：卡移组安全/成本控制卡成员行（tl1772 memoryIndexSlim 同款），
   // 注册表标注保留（562 展示面），档位不动。
+  // tl2039（用户 20261205 图8 指令「设置为推荐」）：可选→推荐，默认关不变
+  // （档位只表达成熟度，不动铁律 2）；Go 渲染表同步翻（562 双侧一致门禁）。
   | "pinnedIndex"
+  // tl2039（用户 20261205 图5 指令「设置徽章等级为推荐」）：仅思考无正文续写
+  // （tl-1166 reasoning-only 终局修复，默认开 nil=ON）独立登记推荐档。Go
+  // 渲染表无条目（键在 labNonFeatureKeys 豁免表，config-only 逃生阀——562
+  // 测试 ③ 前端独有豁免清单收录）。
+  | "reasoningOnlyContinuation"
   // tl1835：goalMode 激活确认弹窗（安全/成本控制卡成员行，可选档默认关；
   // 开=激活 goalMode 先弹预算确认，取消=不激活）+ 默认预算数值行（M 兆
   // token 显示层换算，键保持裸 token 语义向后兼容）。
@@ -280,12 +294,20 @@ export const EXPERIMENT_FEATURE_TIERS: Readonly<Record<TierFeatureId, LabTier>> 
   // 组，档位可选（铁律 2，默认关）。
   stalledIntentNudge: "optional",
   safetyCostControl: "optional",
+  // tl2039（用户 20261205 图6 三条→推荐）：心跳空转自终止 / 循环中性继续注记 /
+  // 等待返回前复查——安全/成本控制卡成员行（pane 顶部三行），推荐档，默认关
+  // 语义逐字节不变（档位只表达成熟度裁决；hint 内「默认关闭」保持默认关闭）。
+  autonomousIdleTerminate: "recommended",
+  loopStreakNote: "recommended",
+  eventWaitRecheck: "recommended",
   // tl1933：subagentPolicy 出表（原可选档）——子代理三档整体退役。
   // ── memory-context（记忆/上下文，1 项；tl1193b 增 pinnedIndex）──────
   // tl1193b: pinned 常驻层索引化——boot 快照消费，重启生效。
   // tl1487 八组：未稳定→可选（用户 20261107 八组清单；默认关=铁律 2 不变，
   // Go 渲染表同步翻）。
-  pinnedIndex: "optional",
+  // tl2039（用户 20261205 图8）：可选→推荐（Go 渲染表同步翻 LabTierRecommended，
+  // 562 双侧一致门禁）；默认关不变，档位只表达成熟度。
+  pinnedIndex: "recommended",
   // tl1835：goalMode 激活确认弹窗 + 默认预算行——安全/成本控制卡成员行，
   // 均可选档（不开启零行为：弹窗不弹、预算跟随 tl1312 默认 2M）。
   goalBudgetConfirm: "optional",
@@ -318,6 +340,10 @@ export const EXPERIMENT_FEATURE_TIERS: Readonly<Record<TierFeatureId, LabTier>> 
   modelRangesCompact: "unstable",
   // tl1787 续作：pre-repair 分叉后台元信息拼接（未稳定档，镜像 Go 渲染表）。
   prepairAutosplice: "unstable",
+  // tl2039（用户 20261205 图5）：仅思考无正文续写——上下文治理卡成员行
+  // （tl1309 卡尾家族伴生行），推荐档。默认开（nil=ON）不变——档位只表达
+  // 成熟度，不动开关语义。
+  reasoningOnlyContinuation: "recommended",
   // tl2024：checkpoint 外部改动漂移检测（未稳定档，镜像 Go 渲染表——读侧
   // 提示不阻断，写路径零触碰）。
   checkpointDrift: "unstable",

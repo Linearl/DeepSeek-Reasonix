@@ -158,6 +158,11 @@ console.log("\ntask 562 lab three-tier badges");
   // 可选→推荐——推荐 39（含 inputSelection 容器）、可选 32，总数不变 87。
   // tl1487 五/六/八组：cdpDebugPort 未稳定→稳定、jsonlZstd 可选→推荐、
   // pinnedIndex 未稳定→可选——稳定 9、推荐 40、可选 32、未稳定 6，总数不变 87。
+  // tl2039（20261205 用户 8 截图指派·徽章只改等级）：pinnedIndex 可选→推荐
+  // （图8，Go 渲染表同步翻 LabTierRecommended）；reasoningOnlyContinuation
+  // （图5）+ autonomousIdleTerminate/loopStreakNote/eventWaitRecheck（图6）
+  // 四新 id 按推荐档入表——推荐 +4，总数 87→91（tl1844 换代后计数由活注册
+  // 表自洽断言承接，本注只留档位步进史）。
   // tl1487 七组：gcPercent + 工具优化六键可选→推荐（推荐 47、可选 25）；
   // pathRules（未稳定）随 tl134 整卡移除出表——未稳定 5、总数 87→86。
   // tl1265 第2轮（2026-11-13 拍板 dec-73872eee136e22de）：localServer/
@@ -332,7 +337,11 @@ console.log("\ntask 562 lab three-tier badges");
   // Go 渲染表无条目，本属 feOnly——992 漏同步 drift 收口同款）。
   // tl1901：cdpDebugPort 出 feOnly——开关恢复，Go 表 stable 条目回归（两侧
   // 共享），清单 25→24。
-  ok(JSON.stringify(feOnly) === JSON.stringify(["autopilot", "coldCacheCompact", "collabHub", "fallbackModel", "gcPercent", "glmPlanUsage", "goalTokenBudgetM", "heartbeatRotation", "idleReleaseMinutes", "inputSelection", "interactionPresentation", "logManagement", "opencodeGoUsage", "resourceGovernance", "runtimeObservability", "searchHistory", "sessionCollab", "sessionStorage", "sessionTaskPanels", "smartAutomation", "tabManagement", "usageMonitoring", "viewLayout", "workflowPanel", "workflowTemplates"]),
+  // tl2039：reasoningOnlyContinuation（图5→推荐；键在 labNonFeatureKeys 豁免
+  // 表 config-only）+ autonomousIdleTerminate/loopStreakNote/eventWaitRecheck
+  // （图6 三条→推荐；517 键级合并后随 safetyCostControl 族，Go 渲染表无条目）
+  // 四 feOnly 豁免随登记入清单——24→28。
+  ok(JSON.stringify(feOnly) === JSON.stringify(["autonomousIdleTerminate", "autopilot", "coldCacheCompact", "collabHub", "eventWaitRecheck", "fallbackModel", "gcPercent", "glmPlanUsage", "goalTokenBudgetM", "heartbeatRotation", "idleReleaseMinutes", "inputSelection", "interactionPresentation", "logManagement", "loopStreakNote", "opencodeGoUsage", "reasoningOnlyContinuation", "resourceGovernance", "runtimeObservability", "searchHistory", "sessionCollab", "sessionStorage", "sessionTaskPanels", "smartAutomation", "tabManagement", "usageMonitoring", "viewLayout", "workflowPanel", "workflowTemplates"]),
     `frontend-only ids are exactly the display/json-bridge/container exemptions (got ${JSON.stringify(feOnly)})`);
   let mismatch = 0;
   for (const id of feIds) {
@@ -398,6 +407,8 @@ console.log("\ntask 562 lab three-tier badges");
   // 67→66。
   // tl2002：compactModel 成员行随开关退役出 safetyCostControl 卡——66→65
   //（有意退役批次随件下调，棘轮口径不变）。
+  // tl2039：reasoningOnlyContinuation 入 contextGovernance 卡 + 三条安全行为
+  // 入 safetyCostControl 卡——65→69（纯增员登记，棘轮上移零风险）。
   ok(members.length >= 65, `merged cards carry >= 65 member features (tl1844 ratchet, exact 65 @ tl2002; got ${members.length})`);  ok(members.every((id) => isTierFeatureId(id)), "every merged member is a registered 表A feature");
   const covered = new Set([...members, ...Object.keys(EXPERIMENT_FEATURE_TIERS).filter((id) => !members.includes(id as TierFeatureId))]);
   // 任务 782 三容器 → 56；任务 783 用量监测容器+子项 → 58；任务 815

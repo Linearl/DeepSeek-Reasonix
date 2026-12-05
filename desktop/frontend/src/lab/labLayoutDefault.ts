@@ -44,6 +44,12 @@
 //       sessionStore 卡迁出）+ trajectoryView（自界面组 viewLayout 卡迁出）
 //       三成员并「运行可观测」卡（runtimeObservability，容器档=成员最高档
 //       推荐；配置键/setter/徽章零变化）。
+//   tl2039（20261205 用户 8 截图逐条指派·纯 UI 布局与徽章批，yaml 同步）：
+//       contextGovernance 卡补 reasoningOnlyContinuation 成员行（图5→推荐）；
+//       safetyCostControl 卡头部补 autonomousIdleTerminate/loopStreakNote/
+//       eventWaitRecheck 三成员行（图6 三条→推荐）；pinnedIndex 可选→推荐
+//       （图8，Go 渲染表同步翻）。全部新成员不进 onKeys（卡灯口径不变）；
+//       铁律=不改任何默认值/行为，徽章只改等级。
 
 import type { DictKey } from "../locales/en";
 import type { LabTier, TierFeatureId } from "../lib/experimentTiers";
@@ -180,6 +186,11 @@ export const LAB_LAYOUT_DEFAULT: StrictLabLayout = {
             // bash_heavy_guard / reasoning_only_continuation 为其家族伴生行，
             // 不挂独立徽章——621 附属行口径）。
             { id: "optimisticParallel", labelKey: "settings.optimisticParallel", tier: "recommended" },
+            // tl2039（图5→推荐）：仅思考无正文续写（tl-1166 reasoning-only
+            // 终局修复，默认开 nil=ON）——pane 卡尾家族伴生行转正为成员行
+            // （键 experimental_reasoning_only_continuation 与 setter 零变化；
+            // Go 渲染表无条目，562 ③ feOnly 豁免）。推荐档，徽章只改等级。
+            { id: "reasoningOnlyContinuation", labelKey: "settings.reasoningOnlyContinuation", tier: "recommended" },
           ],
         },
         {
@@ -208,6 +219,15 @@ export const LAB_LAYOUT_DEFAULT: StrictLabLayout = {
             "goalTokenBudgetM",
           ],
           members: [
+            // tl2039（图6 三条→推荐）：心跳空转自终止 / 循环中性继续注记 /
+            // 等待返回前复查——任务 517 键级合并进本卡的三个安全行为子开关
+            // （pane 顶部三行）转正为成员行。推荐档，各键各 setter 零变化；
+            // 默认关语义逐字节不变（档位只表达成熟度，hint 内「默认关闭」保持
+            // 默认关闭）；Go 渲染表无条目（562 ③ feOnly 豁免）。不进 onKeys
+            // ——卡灯口径不变。
+            { id: "autonomousIdleTerminate", labelKey: "settings.autonomousIdleTerminate", tier: "recommended" },
+            { id: "loopStreakNote", labelKey: "settings.loopStreakNote", tier: "recommended" },
+            { id: "eventWaitRecheck", labelKey: "settings.eventWaitRecheck", tier: "recommended" },
             // tl2002：compactModel 成员行随开关退役（冷压缩模型=模型偏好恒显项，
             // 见 SettingsPanel；experimental_compact_model 键 retired 出灯键族）。
             // 任务 722 点6：消息合并归安全/成本控制。
@@ -239,7 +259,9 @@ export const LAB_LAYOUT_DEFAULT: StrictLabLayout = {
             // tl1193b：pinned 常驻层索引化（plan E）。默认关=常驻层 body 全量
             // 注入与引入前逐字节一致（铁律 2）；开启后常驻层一行一条索引，
             // body 转按需召回。boot 快照消费（capabilityGroups 先例），重启生效。
-            { id: "pinnedIndex", labelKey: "settings.pinnedIndex", tier: "optional" },
+            // tl2039（图8→推荐）：可选→推荐（Go 渲染表同步翻
+            // LabTierRecommended，562 双侧一致门禁）；默认关不变。
+            { id: "pinnedIndex", labelKey: "settings.pinnedIndex", tier: "recommended" },
             // tl1835：goalMode 激活确认弹窗（用户 20261127 指定归属本卡）——
             // 开=激活 goalMode 先弹窗展示预算可调整再确认，取消=不激活；关
             // （默认）=激活直通现状。可选档，保存即生效免重启。

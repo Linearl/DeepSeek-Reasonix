@@ -18,7 +18,10 @@ try {
   now = 21_000;
   const completed = done(active);
   assert.equal(completed.turnDoneAt - completed.turnStartAt, 20_000);
-  assert.equal(completed.lastTurnOutputTokens, 24);
+  // tl1913 双密度估算（ASCII 0.3 token/char）落地时本文件漏跟（旧 ÷4 口径
+  // 期望 24；红被 screenshot-overlay-contract 的 tl1942a ENOENT 崩掩盖，
+  // tl2039 预存红收口随件换锚）：20 + round(16×0.3) = 20+5 = 25。
+  assert.equal(completed.lastTurnOutputTokens, 25);
   now = 90_000;
   const jobsEnded = idle(completed);
   assert.equal(jobsEnded.backgroundJobs, 0);
@@ -63,7 +66,7 @@ try {
   const retry = reducer(active, { type: "event", e: { kind: "retrying", retryAttempt: 1, retryMax: 3 } });
   assert.equal(retry.turnStartAt, active.turnStartAt);
   assert.equal(retry.turnOutputTokens, 20, "same-turn retry retains counters");
-  assert.deepEqual(metrics(completed), [21_000, 21_000, 24, 2_000, 0, true], "other tab transitions cannot mutate a completed state");
+  assert.deepEqual(metrics(completed), [21_000, 21_000, 25, 2_000, 0, true], "other tab transitions cannot mutate a completed state");
   console.log("completed-turn telemetry: all assertions passed");
 } finally {
   Date.now = originalNow;

@@ -2375,7 +2375,12 @@ const [selected, setSelected] = useState<ExperimentFeatureId>("autopilot");
                   旧总开关值写实到全部 nil 子键（行为逐位不变），此后本卡唯一
                   控制面=下方细粒度子开关（722 口径）；SetExperimentalSafetyCostControl
                   与灯键 experimentalSafetyCostControl 同步退役。 */}
-              <SettingsField label={t("settings.autonomousIdleTerminate")} hint={t("settings.autonomousIdleTerminateHint")} icon={<Sparkles size={18} />}>
+              {/* tl2039（图6 三条→推荐）：心跳空转自终止 / 循环中性继续注记 /
+                  等待返回前复查——任务 517 键级合并的三条安全行为子开关转正为
+                  布局成员行（推荐档，labLabel 行级徽章承载）；各键各 setter 零
+                  变化，默认关语义逐字节不变（档位只表达成熟度，hint 内「默认
+                  关闭」保持默认关闭）。 */}
+              <SettingsField testId="lab-toggle-autonomousIdleTerminate" label={labLabel("autonomousIdleTerminate", t("settings.autonomousIdleTerminate"))} hint={t("settings.autonomousIdleTerminateHint")} icon={<Sparkles size={18} />}>
                 <SettingsOptions layout="field" className="set-seg">
                   {[false, true].map((on) => (
                     <button
@@ -2391,7 +2396,7 @@ const [selected, setSelected] = useState<ExperimentFeatureId>("autopilot");
                   ))}
                 </SettingsOptions>
               </SettingsField>
-              <SettingsField label={t("settings.loopStreakNote")} hint={t("settings.loopStreakNoteHint")} icon={<Sparkles size={18} />}>
+              <SettingsField testId="lab-toggle-loopStreakNote" label={labLabel("loopStreakNote", t("settings.loopStreakNote"))} hint={t("settings.loopStreakNoteHint")} icon={<Sparkles size={18} />}>
                 <SettingsOptions layout="field" className="set-seg">
                   {[false, true].map((on) => (
                     <button
@@ -2408,7 +2413,7 @@ const [selected, setSelected] = useState<ExperimentFeatureId>("autopilot");
                   ))}
                 </SettingsOptions>
               </SettingsField>
-              <SettingsField label={t("settings.eventWaitRecheck")} hint={t("settings.eventWaitRecheckHint")} icon={<Sparkles size={18} />}>
+              <SettingsField testId="lab-toggle-eventWaitRecheck" label={labLabel("eventWaitRecheck", t("settings.eventWaitRecheck"))} hint={t("settings.eventWaitRecheckHint")} icon={<Sparkles size={18} />}>
                 <SettingsOptions layout="field" className="set-seg">
                   {[false, true].map((on) => (
                     <button
@@ -2572,48 +2577,58 @@ const [selected, setSelected] = useState<ExperimentFeatureId>("autopilot");
                   ))}
                 </SettingsOptions>
               </SettingsField>
-              {/* tl1835（用户 20261127 指定归属）：goalMode 激活确认弹窗开关——
-                  开=激活 goalMode（composer 草稿提交与 /goal 命令两条用户显式
-                  入口）先弹窗展示目标名+默认预算可调整再确认，取消=不激活；
-                  关（默认）=激活直通现状逐字节不变。心跳自动激活路径不经弹窗
-                  （非目标）。保存即生效免重启。 */}
-              <SettingsField testId="lab-toggle-goalBudgetConfirm" label={labLabel("goalBudgetConfirm", t("settings.goalBudgetConfirm"))} hint={t("settings.goalBudgetConfirmHint")} icon={<Sparkles size={18} />}>
-                <SettingsOptions layout="field" className="set-seg">
-                  {[false, true].map((on) => (
-                    <button
-                      key={String(on)}
-                      className={`set-seg__btn${Boolean(s.goalBudgetConfirm) === on ? " set-seg__btn--on" : ""}`}
-                      disabled={busy}
-                      onClick={() => void apply(() => app.SetGoalBudgetConfirm(on))}
-                    >
-                      {t(on ? "settings.goalBudgetConfirm.on" : "settings.goalBudgetConfirm.off")}
-                    </button>
-                  ))}
-                </SettingsOptions>
-              </SettingsField>
-              {/* tl1835：goalMode 默认预算（M 兆 token）——弹窗的预填值，也是
-                  心跳无人值守循环的 tl1312 上限来源（goal_token_budget）。UI
-                  显示/编辑按 M 换算，桥接写裸 token（向后兼容：既有手写值不
-                  迁移照常生效）。0/空=跟随 tl1312 默认 2M。未来会话生效。 */}
-              <SettingsField testId="lab-toggle-goalTokenBudgetM" label={labLabel("goalTokenBudgetM", t("settings.goalTokenBudgetM"))} hint={t("settings.goalTokenBudgetMHint")} icon={<Sparkles size={18} />}>
-                <input
-                  type="number"
-                  min={0.1}
-                  max={10000}
-                  step={0.1}
-                  value={goalBudgetMDraft}
-                  disabled={busy}
-                  onChange={(e) => setGoalBudgetMDraft(e.target.value)}
-                  onBlur={() => {
-                    const m = Number(goalBudgetMDraft);
-                    if (!Number.isFinite(m) || m <= 0) return;
-                    void apply(async () => {
-                      await app.SetGoalTokenBudget(Math.round(m * 1_000_000));
-                      setGoalBudgetMDraft(String(m));
-                    });
-                  }}
-                />
-              </SettingsField>
+              {/* tl2039（图7）：目标模式激活预算确认 + 目标模式默认预算并一张
+                  「目标模式预算」大卡（tl1957 .set-ranges-card 带头子卡先例
+                  ——title+note 承载组卡标题与两行关系说明）。两行各读各键各写
+                  各 setter，行级徽章经 labLabel 保留，默认值/保存语义零变化。 */}
+              <div className="set-ranges-card">
+                <div className="set-ranges-card__head">
+                  <div className="set-ranges-card__title">{t("settings.goalBudgetCard")}</div>
+                  <div className="set-ranges-card__note">{t("settings.goalBudgetCardNote")}</div>
+                </div>
+                {/* tl1835（用户 20261127 指定归属）：goalMode 激活确认弹窗开关——
+                    开=激活 goalMode（composer 草稿提交与 /goal 命令两条用户显式
+                    入口）先弹窗展示目标名+默认预算可调整再确认，取消=不激活；
+                    关（默认）=激活直通现状逐字节不变。心跳自动激活路径不经弹窗
+                    （非目标）。保存即生效免重启。 */}
+                <SettingsField testId="lab-toggle-goalBudgetConfirm" label={labLabel("goalBudgetConfirm", t("settings.goalBudgetConfirm"))} hint={t("settings.goalBudgetConfirmHint")} icon={<Sparkles size={18} />}>
+                  <SettingsOptions layout="field" className="set-seg">
+                    {[false, true].map((on) => (
+                      <button
+                        key={String(on)}
+                        className={`set-seg__btn${Boolean(s.goalBudgetConfirm) === on ? " set-seg__btn--on" : ""}`}
+                        disabled={busy}
+                        onClick={() => void apply(() => app.SetGoalBudgetConfirm(on))}
+                      >
+                        {t(on ? "settings.goalBudgetConfirm.on" : "settings.goalBudgetConfirm.off")}
+                      </button>
+                    ))}
+                  </SettingsOptions>
+                </SettingsField>
+                {/* tl1835：goalMode 默认预算（M 兆 token）——弹窗的预填值，也是
+                    心跳无人值守循环的 tl1312 上限来源（goal_token_budget）。UI
+                    显示/编辑按 M 换算，桥接写裸 token（向后兼容：既有手写值不
+                    迁移照常生效）。0/空=跟随 tl1312 默认 2M。未来会话生效。 */}
+                <SettingsField testId="lab-toggle-goalTokenBudgetM" label={labLabel("goalTokenBudgetM", t("settings.goalTokenBudgetM"))} hint={t("settings.goalTokenBudgetMHint")} icon={<Sparkles size={18} />}>
+                  <input
+                    type="number"
+                    min={0.1}
+                    max={10000}
+                    step={0.1}
+                    value={goalBudgetMDraft}
+                    disabled={busy}
+                    onChange={(e) => setGoalBudgetMDraft(e.target.value)}
+                    onBlur={() => {
+                      const m = Number(goalBudgetMDraft);
+                      if (!Number.isFinite(m) || m <= 0) return;
+                      void apply(async () => {
+                        await app.SetGoalTokenBudget(Math.round(m * 1_000_000));
+                        setGoalBudgetMDraft(String(m));
+                      });
+                    }}
+                  />
+                </SettingsField>
+              </div>
             </>
           )}
           {/* tl1741 返修：sessionCollab 卡回归（无主开关卡——跨会话协作常开，
@@ -3143,9 +3158,10 @@ const [selected, setSelected] = useState<ExperimentFeatureId>("autopilot");
                     ))}
                   </SettingsOptions>
                 </SettingsField>
-                <SettingsField label={t("settings.contextBudgetCompress")} hint={t("settings.contextBudgetCompressHint")} icon={<Sparkles size={18} />}>
-                  <span />
-                </SettingsField>
+                {/* tl2039（图1）：恒开的 compress 工具说明行（无开关，独立条目
+                    无交互意义）退役——「相当于只留开的分支」。有效信息（两道
+                    保险表述）并入下方「主动压缩」卡头 note（i18n key 保留不删，
+                    仅去渲染挂载）。 */}
                 {/* 任务 621：researchBudget 是 budgetControl 的附属开关——徽章只在
                     主控开关行（contextBudget），附属行不重复挂。 */}
                 <SettingsField label={t("settings.researchBudget")} hint={t("settings.researchBudgetHint")} icon={<Sparkles size={18} />}>
@@ -3163,7 +3179,19 @@ const [selected, setSelected] = useState<ExperimentFeatureId>("autopilot");
                   </SettingsOptions>
                 </SettingsField>
               </>
-              <>
+              {/* tl2039（图2 三项并一张「主动压缩」卡）：compress 工具说明 +
+                  主动压缩冷却开关 + 冷却分钟数已核实同一机制
+                  （internal/agent/compact_projection.go foldCooldownInterval()
+                  单一 gate）——三行装进同一张带头子卡（tl1957 .set-ranges-card
+                  先例）。卡头 note 承载原 compress 独立条目的恒开说明（图1
+                  移除后信息迁此）；「10 分钟」硬编码值只在冷却开关 hint 一处
+                  出现（文案去重：note 引用下方冷却设置，分钟数 hint 不再复述
+                  默认值）。开关/分钟数读写键与 setter 零变化。 */}
+              <div className="set-ranges-card">
+                <div className="set-ranges-card__head">
+                  <div className="set-ranges-card__title">{t("settings.proactiveCompactCard")}</div>
+                  <div className="set-ranges-card__note">{t("settings.proactiveCompactCardNote")}</div>
+                </div>
                 <SettingsField testId="lab-toggle-compressOpt" label={labLabel("compressOpt", t("settings.proactiveCompact"))} hint={t("settings.proactiveCompactHint")} icon={<Sparkles size={18} />}>
                   {/* Task 318.2: off (default) keeps the hard-coded 10-minute
                       fold cooldown byte-for-byte; on makes the minutes below
@@ -3196,6 +3224,7 @@ const [selected, setSelected] = useState<ExperimentFeatureId>("autopilot");
                     })}
                   />
                 </SettingsField>
+              </div>
                 {/* tl1957（组卡,规格 §四）+ tl1992（三改拍板：组卡 5→2 控件）：
                     「局部压缩（ranges）」卡现剩两控件——总开关 / 拒绝冷却轮数
                     输入（旧 veto 开关退役=模型始终有选择权·合并式征询常开，
@@ -3334,8 +3363,13 @@ const [selected, setSelected] = useState<ExperimentFeatureId>("autopilot");
                     ))}
                   </SettingsOptions>
                 </SettingsField>
-              </>
-              <>
+              {/* tl2039（图3）：缓存调优开关与其参数族并一张「缓存调优」卡
+                  （.set-coldcache-card 1124 聚合子卡先例）——开关 hint 明言
+                  「调整会话缓存预算」，驻留会话状态上限/正文缓存上限/渲染缓存
+                  上限/活跃会话驻留/会话回放缓存容量同属该预算族（合并边界=
+                  开关所调参数族，任务书口径）。各行各读各键各写各 setter，
+                  默认值/滑块范围/保存语义零变化。 */}
+              <div className="set-coldcache-card">
                 <SettingsField testId="lab-toggle-cacheTuning" label={labLabel("cacheTuning", t("settings.cacheTuning"))} hint={t("settings.cacheTuningHint")} icon={<FolderLock size={18} />}>
                   <SettingsOptions layout="field" className="set-seg">
                     {[false, true].map((on) => (
@@ -3357,7 +3391,6 @@ const [selected, setSelected] = useState<ExperimentFeatureId>("autopilot");
                 {!Boolean(s.experimentalCacheTuning) && (
                   <p className="settings-field__hint-line">{t("settings.cacheTuning.inactiveHint")}</p>
                 )}
-                <>
                   <SettingsField label={t("settings.cacheTuning.tabs")} hint={t("settings.cacheTuning.tabsHint")}>
                       <input
                         type="number"
@@ -3473,57 +3506,64 @@ const [selected, setSelected] = useState<ExperimentFeatureId>("autopilot");
                       />
                     </SettingsField>
                     <p style={{ opacity: 0.7, fontSize: 12 }}>{t("settings.cacheTuning.restartHint")}</p>
-                  </>
-              </>
+              </div>
               {/* tl1309：optimisticParallel 散条并入本卡（任务书①，961 先例）——
                   独立 pane 退役为卡尾成员行：乐观并行主行（写并发，lamp 键
                   optimistic_write）+ 家族伴生两行（重 bash 写守护 575 / 推理-
                   only 续跑修复 tl-1166）。各读各键、各写各 setter（81/123 丢存
                   铁律）；主行行级徽章经 labLabel 保留，伴生行不挂独立徽章
                   （621 附属行口径）。关联说明：写并发开 → 大写入不再阻塞转录
-                  渲染；守护行是同一写入面的安全伴生（依赖/派生关系）。 */}
-              <SettingsField testId="lab-toggle-optimisticParallel" label={labLabel("optimisticParallel", t("settings.optimisticParallel"))} hint={t("settings.optimisticParallelHint")} icon={<Sparkles size={18} />}>
-                {/* Task 650: the checkbox became a two-segment capsule control
-                    (Off | On) matching the permission-tier switch style; the
-                    binding still reads the field upright (On = optimistic). */}
-                <SettingsOptions layout="field" className="set-seg">
-                  {[false, true].map((on) => (
-                    <button
-                      key={String(on)}
-                      className={`set-seg__btn${Boolean(s.sandbox?.optimisticWrite) === on ? " set-seg__btn--on" : ""}`}
-                      disabled={busy}
-                      onClick={() => void apply(() => app.SetOptimisticWrite(on))}
-                    >
-                      {t(on ? "settings.optimisticParallel.on" : "settings.optimisticParallel.off")}
-                    </button>
-                  ))}
-                </SettingsOptions>
-              </SettingsField>
-              {/* Task 575 → 815: the heavy-bash write guard joins the card as a
-                  family sibling row (researchBudget/coldCacheCompact precedent:
-                  companion rows read their own key, save through their own
-                  setter, carry no separate tier badge). Off keeps pre-575
-                  behavior byte-for-byte. */}
-              <SettingsField label={t("settings.bashHeavyGuard")} hint={t("settings.bashHeavyGuardHint")} icon={<Sparkles size={18} />}>
-                <SettingsOptions layout="field" className="set-seg">
-                  {[false, true].map((on) => (
-                    <button
-                      key={String(on)}
-                      className={`set-seg__btn${Boolean(s.experimentalBashHeavyGuard) === on ? " set-seg__btn--on" : ""}`}
-                      disabled={busy}
-                      onClick={() => void apply(() => app.SetExperimentalBashHeavyGuard(on))}
-                    >
-                      {t(on ? "settings.bashHeavyGuard.on" : "settings.bashHeavyGuard.off")}
-                    </button>
-                  ))}
-                </SettingsOptions>
-              </SettingsField>
+                  渲染；守护行是同一写入面的安全伴生（依赖/派生关系）。
+                  tl2039（图4）：乐观并行主行 + 重命令写守卫并一张卡
+                  （.set-coldcache-card 同款子卡）——守卫行描述明言「仅在乐观
+                  并行开启时有意义」，同主题一族；仅思考无正文续写行语义独立
+                  （续写修复≠写并发面），留卡外独行。 */}
+              <div className="set-coldcache-card">
+                <SettingsField testId="lab-toggle-optimisticParallel" label={labLabel("optimisticParallel", t("settings.optimisticParallel"))} hint={t("settings.optimisticParallelHint")} icon={<Sparkles size={18} />}>
+                  {/* Task 650: the checkbox became a two-segment capsule control
+                      (Off | On) matching the permission-tier switch style; the
+                      binding still reads the field upright (On = optimistic). */}
+                  <SettingsOptions layout="field" className="set-seg">
+                    {[false, true].map((on) => (
+                      <button
+                        key={String(on)}
+                        className={`set-seg__btn${Boolean(s.sandbox?.optimisticWrite) === on ? " set-seg__btn--on" : ""}`}
+                        disabled={busy}
+                        onClick={() => void apply(() => app.SetOptimisticWrite(on))}
+                      >
+                        {t(on ? "settings.optimisticParallel.on" : "settings.optimisticParallel.off")}
+                      </button>
+                    ))}
+                  </SettingsOptions>
+                </SettingsField>
+                {/* Task 575 → 815: the heavy-bash write guard joins the card as a
+                    family sibling row (researchBudget/coldCacheCompact precedent:
+                    companion rows read their own key, save through their own
+                    setter, carry no separate tier badge). Off keeps pre-575
+                    behavior byte-for-byte. */}
+                <SettingsField label={t("settings.bashHeavyGuard")} hint={t("settings.bashHeavyGuardHint")} icon={<Sparkles size={18} />}>
+                  <SettingsOptions layout="field" className="set-seg">
+                    {[false, true].map((on) => (
+                      <button
+                        key={String(on)}
+                        className={`set-seg__btn${Boolean(s.experimentalBashHeavyGuard) === on ? " set-seg__btn--on" : ""}`}
+                        disabled={busy}
+                        onClick={() => void apply(() => app.SetExperimentalBashHeavyGuard(on))}
+                      >
+                        {t(on ? "settings.bashHeavyGuard.on" : "settings.bashHeavyGuard.off")}
+                      </button>
+                    ))}
+                  </SettingsOptions>
+                </SettingsField>
+              </div>
               {/* tl-1166: the reasoning-only final repair joins the same card as
                   a sibling row (bashHeavyGuard precedent: own key, own setter,
                   no tier badge). Ships ON — the readback is the resolved gate,
                   so the toggle always writes an explicit value. Restart to
-                  apply (the gate rides the agent Options boot snapshot). */}
-              <SettingsField label={t("settings.reasoningOnlyContinuation")} hint={t("settings.reasoningOnlyContinuationHint")} icon={<Sparkles size={18} />}>
+                  apply (the gate rides the agent Options boot snapshot).
+                  tl2039（图5→推荐）：行级徽章经 labLabel 挂推荐档（布局成员行
+                  双登记），键/setter/默认开语义零变化。 */}
+              <SettingsField testId="lab-toggle-reasoningOnlyContinuation" label={labLabel("reasoningOnlyContinuation", t("settings.reasoningOnlyContinuation"))} hint={t("settings.reasoningOnlyContinuationHint")} icon={<Sparkles size={18} />}>
                 <SettingsOptions layout="field" className="set-seg">
                   {[false, true].map((on) => (
                     <button

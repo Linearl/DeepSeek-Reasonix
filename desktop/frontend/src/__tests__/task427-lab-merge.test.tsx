@@ -88,7 +88,9 @@ ok(panel.includes('{selected === "contextGovernance" && ('), "pane branch render
   ok(card.includes("app.SetColdCacheCompactIdleMinutes("), "card: idle knob intact");
   ok(card.includes("app.SetTranscriptCacheTuning("), "card: cache-tuning knobs intact");
   ok(card.includes("app.SetSessionGraphCacheCapacity(v)"), "card: session-graph-cache capacity knob intact");
-  ok(card.includes("settings.contextBudgetCompress"), "card keeps the compress note field");
+  // tl2039（图1+图2）：compress 说明独立条目行退役（恒开无交互），有效信息
+  // 迁「主动压缩」卡头 note（proactiveCompactCardNote）——原 pin 随件换锚。
+  ok(card.includes("settings.proactiveCompactCardNote"), "card keeps the compress note as the proactive-compaction card head note (tl2039)");
   ok(card.includes('t("settings.cacheTuning.dagCache")'), "card keeps the replay-cache label");
   ok(
     card.indexOf("app.SetExperimentalProactiveCompact(") < card.indexOf("app.SetExperimentalColdCacheCompact("),

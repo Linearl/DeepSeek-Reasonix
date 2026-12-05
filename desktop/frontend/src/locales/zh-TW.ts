@@ -2282,7 +2282,7 @@ export const zhTW: Record<DictKey, string> = {
 "settings.jsonlZstd.on": "開",
 "settings.jsonlZstd.off": "關",
 "settings.pinnedIndex": "置頂記憶索引化",
-"settings.pinnedIndex.hint": "開啟後，置頂（pinned）記憶的常駐注入改為每個事實一行索引（標題 + memory 工具引用 + 範圍/類型 + 最多 150 字元描述），完整正文不再每輪佔用會話上下文，改為按需召回；常駐條目數上限 12 條。預設關：關閉時置頂記憶與引入前逐位元組一致地全量注入。檔位=未穩定；boot 時讀取已儲存的開關，變更重啟後生效。",
+"settings.pinnedIndex.hint": "開啟後，置頂（pinned）記憶的常駐注入改為每個事實一行索引（標題 + memory 工具引用 + 範圍/類型 + 最多 150 字元描述），完整正文不再每輪佔用會話上下文，改為按需召回；常駐條目數上限 12 條。預設關：關閉時置頂記憶與引入前逐位元組一致地全量注入。檔位=推薦；boot 時讀取已儲存的開關，變更重啟後生效。",
 "settings.pinnedIndex.on": "開",
 "settings.pinnedIndex.off": "關",
 "settings.goalBudgetConfirm": "目標模式啟用預算確認（tl1835）",
@@ -2291,6 +2291,9 @@ export const zhTW: Record<DictKey, string> = {
 "settings.goalBudgetConfirm.off": "關",
 "settings.goalTokenBudgetM": "目標模式預設預算（兆 token）",
 "settings.goalTokenBudgetMHint": "目標模式預算彈窗的預填值，也是心跳無人值守目標循環的 token 上限（goal_token_budget）。單位為兆 token（M）：2 = 2,000,000（預設）。介面按兆顯示與編輯，配置鍵保持裸 token 語義，既有手寫值無需遷移；留空/未設定即跟隨預設 2M。變更對未來會話生效。",
+// tl2039（圖7 兩件並「目標模式預算」大卡）：卡頭標題 + 兩行關係說明。
+"settings.goalBudgetCard": "目標模式預算",
+"settings.goalBudgetCardNote": "啟用預算確認與預設預算同屬目標模式預算面：彈窗預填值即下方預設預算（兆 token）。兩行各讀各鍵、各寫各 setter。",
 "settings.memoryIndexSlim": "記憶注入瘦身（僅保留置頂）",
 "settings.memoryIndexSlim.hint": "控制後台記憶索引的注入方式。預設關=瘦身注入管線：每條事實一行有界行（標題 + 範圍/類型標記 + 最多 150 字元描述，不含檔案引用），建立超 30 天且 30 天窗口內零召回的條目在打點累計滿 14 天後不再注入，段落仍超 20K 字元時按最近召回優先保留——memory 工具仍可搜尋全量記憶。開啟=應急旁路：後台索引段整體停注，僅保留置頂（pinned）記憶，memory search/read 不受影響。檔位=可選（安全/成本控制卡）；boot 時讀取已儲存的開關，變更重啟後生效。",
 "settings.memoryIndexSlim.on": "開",
@@ -6663,7 +6666,12 @@ export const zhTW: Record<DictKey, string> = {
   "settings.proactiveCompact.on": "開啟",
   "settings.proactiveCompact.off": "關閉",
   "settings.proactiveCompact.cooldown": "冷卻分鐘數",
-  "settings.proactiveCompact.cooldownHint": "兩次 fold 之間的最小間隔分鐘數（預設 10；僅在上方開關開啟時生效，填 0 或負數按 10 處理）。",
+  "settings.proactiveCompact.cooldownHint": "兩次 fold 之間的最小間隔分鐘數（僅在上方開關開啟時生效，填 0 或負數回落預設冷卻）。",
+  // tl2039（圖2 三項並「主動壓縮」卡）：卡頭標題 + 恆開 compress 工具說明
+  // （原 contextBudgetCompress 獨立條目的有效資訊遷此；「10 分鐘」硬編碼值
+  // 只在上方 proactiveCompactHint 一處出現——文案去重）。
+  "settings.proactiveCompactCard": "主動壓縮",
+  "settings.proactiveCompactCardNote": "模型可在階段邊界主動調 compress 提前摺疊歷史（可見歷史不刪、正本不動），恆開、不提供關閉。兩道保險：未達壓縮閾值一半不許折、兩次摺疊最小間隔見下方冷卻設定。",
   // tl2002：「冷壓縮模型」= miss 場景執行模型（常駐模型偏好項，實驗室開關已退役）。
   "settings.compactModelPreference": "冷壓縮模型",
   "settings.compactModelPreferenceHelp": "僅用於無法命中快取的壓縮請求（如冷對話批次壓縮）；熱壓縮自動走對話模型以命中前綴快取、更省。provider/model 形式，需已在連線中配置；留空則全部壓縮走對話模型。改動在會話下一輪執行前生效。",

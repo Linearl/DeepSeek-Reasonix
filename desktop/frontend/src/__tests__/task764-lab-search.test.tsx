@@ -78,8 +78,11 @@ ok(panel.includes("for (const member of entry.members ?? []) parts.push(t(member
     "「心跳任务后台化」 resolves to its parent merged card smartAutomation (zh)");
   ok(findLabEntryIdByQuery(LAB_LAYOUT_DEFAULT_DATA, "Heartbeat background mode", tEn) === "smartAutomation",
     "English label resolves to the same parent card (locale-driven, no extra word list)");
-  ok(findLabEntryIdByQuery(LAB_LAYOUT_DEFAULT_DATA, "指定压缩模型", tZh) === "safetyCostControl",
-    "member hit (指定压缩模型) resolves to its parent merged card");
+  // tl2002：compactModel（指定压缩模型）成员行随开关退役出卡——查询词换
+  // pinnedIndex（置顶记忆索引化，tl1816 成员行；tl2039 随件换锚，契约不变：
+  // 成员命中返回父卡）。
+  ok(findLabEntryIdByQuery(LAB_LAYOUT_DEFAULT_DATA, "置顶记忆索引化", tZh) === "safetyCostControl",
+    "member hit (置顶记忆索引化) resolves to its parent merged card");
   ok(findLabEntryIdByQuery(LAB_LAYOUT_DEFAULT_DATA, "  心跳任务后台化  ", tZh) === "smartAutomation",
     "query is trimmed (nav input whitespace tolerated)");
   ok(findLabEntryIdByQuery(LAB_LAYOUT_DEFAULT_DATA, "", tZh) === null && findLabEntryIdByQuery(LAB_LAYOUT_DEFAULT_DATA, "   ", tZh) === null,

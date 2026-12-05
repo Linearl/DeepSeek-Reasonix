@@ -102,7 +102,9 @@ var labFeatureTiers = []labFeatureTier{
 	// 出常驻转按需召回、预算换成条数上限），默认关=常驻注入与引入前逐字节
 	// 一致（铁律 2）。boot 快照消费（capabilityGroups 先例），重启生效。
 	// tl1487 八组：置顶记忆索引化未稳定→可选（用户 20261107 八组清单；前端同步）。
-	{"pinnedIndex", LabTierOptional, []string{"experimental_pinned_index"}},
+	// tl2039：可选→推荐（用户 20261205 图8 指令「设置为推荐」；前端注册表同步
+	// 翻，562 双侧一致门禁；默认关语义不变——档位只表达成熟度）。
+	{"pinnedIndex", LabTierRecommended, []string{"experimental_pinned_index"}},
 	// ── efficiency（提效，11 项；任务 517 B3 并入 safetyCostControl；────
 	//    任务 650：optimisticParallel 自自动化组迁入——减少写锁等待属提效）
 	{"optimisticParallel", LabTierRecommended, []string{"optimistic_write", "experimental_bash_heavy_guard"}}, // bash_heavy_guard 为 task 575 家族子键（815 补实验室入口：optimistic-parallel 卡成员行）

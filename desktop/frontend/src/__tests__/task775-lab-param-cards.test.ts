@@ -58,8 +58,9 @@ const paneIds = new Set<string>();
 
   const storage = LAB_LAYOUT_DEFAULT_DATA.groups.find((g) => g.key === "storage");
   // tl1309 卡③：GC 策略/闲置释放两参数卡迁出存储组——存储组回落
-  // sessionStore/homePointer/jsonlZstd 三项。
-  ok(storage?.entries.length === 3, "storage group carries sessionStore + homePointer + jsonlZstd (tl1309 card-3 move)");
+  // sessionStore/homePointer/jsonlZstd 三项。tl2024：checkpointDrift 卡入组
+  // → 4（本 pin 漏跟=基点预存红，tl2039 顺手收口）。
+  ok(storage?.entries.length === 4, "storage group carries sessionStore + homePointer + jsonlZstd + checkpointDrift (tl1309 card-3 move; tl2024 rides storage)");
   const infra = LAB_LAYOUT_DEFAULT_DATA.groups.find((g) => g.key === "infra");
   // tl1741r2 打回返修：资源治理合并卡（tl1309 卡③）卡体回归（无主开关卡
   // ——runtimeReuse 主键退役），五成员随卡（775 两参数回成员行承载，tier/

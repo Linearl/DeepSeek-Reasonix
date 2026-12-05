@@ -112,8 +112,10 @@ console.log("\ntask 815 lab entry completeness (config key ↔ lab entry)");
 
 // ── ④ REASONIX.md 交付检查条目 ──
 {
-  ok(reasonix.includes("must have a lab") && reasonix.includes("task 815"),
-    "REASONIX.md carries the render-table→lab-entry delivery check");
+  // tl2025 REASONIX.md 精简重写：原「must have a lab (task 815)」表述收拢为
+  // 「needs a lab entry + Gates 门禁指针」（语义等价；tl2039 预存红收口随件换锚）。
+  ok(reasonix.includes("needs a lab entry") && reasonix.includes("experimental_ledger_gate_test.go"),
+    "REASONIX.md carries the render-table→lab-entry delivery check (tl2025 wording)");
 }
 
 process.stdout.write(`\n${passed} passed, ${failed} failed\n`);

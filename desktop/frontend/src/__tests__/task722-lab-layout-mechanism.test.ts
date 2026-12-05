@@ -195,7 +195,10 @@ items:
     "bridge declares + stubs the heartbeat-rotation status/setter pair");
   ok(panel.includes("app.HeartbeatRotationStatus()") && panel.includes("app.SetHeartbeatRotationEnabled(on)"),
     "the safety/cost card hosts the rotation toggle (on-demand status, no second switch)");
-  const rotationGo = readFileSync(`${repoRoot}/desktop/heartbeat_rotation_app.go`, "utf8");
+  // tl2009 heartbeat 域分包：rotation 桥接自 desktop/heartbeat_rotation_app.go
+  // 迁 desktop/internal/desktop/heartbeat/rotation_binding.go——本读路径漏跟
+  // 致 ENOENT 崩测试（tl2039 预存红顺手收口；断言锚点不变）。
+  const rotationGo = readFileSync(`${repoRoot}/desktop/internal/desktop/heartbeat/rotation_binding.go`, "utf8");
   ok(rotationGo.includes("heartbeat-rotation.json") && rotationGo.includes("doc[\"enabled\"] = enabled"),
     "Go bridge reads/writes heartbeat-rotation.json in place (preserve other fields)");
   const memberIds = LAB_LAYOUT_DEFAULT_DATA.groups

@@ -2991,7 +2991,7 @@ export const en = {
 "settings.jsonlZstd.on": "On",
 "settings.jsonlZstd.off": "Off",
 "settings.pinnedIndex": "Pinned-memory index mode",
-"settings.pinnedIndex.hint": "When on, the standing pinned tier renders one index line per pinned fact (title + memory-tool reference + scope/type + up to 150 characters of description); full bodies leave the session-context prefix and come back through on-demand recall; the standing tier is capped at 12 entries. Off by default: with the switch off, pinned memories ride session-context byte-for-byte unchanged. Unstable tier; boot resolves the saved switch, so changes apply after a restart.",
+"settings.pinnedIndex.hint": "When on, the standing pinned tier renders one index line per pinned fact (title + memory-tool reference + scope/type + up to 150 characters of description); full bodies leave the session-context prefix and come back through on-demand recall; the standing tier is capped at 12 entries. Off by default: with the switch off, pinned memories ride session-context byte-for-byte unchanged. Recommended tier; boot resolves the saved switch, so changes apply after a restart.",
 "settings.pinnedIndex.on": "On",
 "settings.pinnedIndex.off": "Off",
 "settings.goalBudgetConfirm": "Goal-mode activation budget confirm (tl1835)",
@@ -3000,6 +3000,10 @@ export const en = {
 "settings.goalBudgetConfirm.off": "Off",
 "settings.goalTokenBudgetM": "Goal-mode default budget (mega tokens)",
 "settings.goalTokenBudgetMHint": "Prefill for the goal-mode budget dialog, and the token ceiling for heartbeat-driven unattended goal loops (goal_token_budget). Unit: mega tokens (M) — 2 = 2,000,000 (default). The UI displays and edits mega tokens while the config key keeps raw-token semantics, so hand-written values need no migration; empty/unset follows the 2M default. Applies to future sessions.",
+// tl2039 (figure 7, two rows into one "goal-mode budget" card): card head
+// title + how the two rows relate.
+"settings.goalBudgetCard": "Goal-mode budget",
+"settings.goalBudgetCardNote": "Activation budget confirm and the default budget belong to the same goal-mode budget surface: the dialog prefill is the default budget below (mega tokens). Each row reads its own key and writes its own setter.",
 "settings.memoryIndexSlim": "Memory injection slimming (pinned only)",
 "settings.memoryIndexSlim.hint": "Controls how the background memory index is injected. Off (default) = the slimmed injection pipeline: one bounded line per fact (title + scope/type marker + description capped at 150 characters, no file reference), facts older than 30 days with zero recalls inside the 30-day window drop out of the section once usage data has accumulated for 14 days, and a 20K-character budget keeps the most recently recalled facts when the section still runs long — the memory tool still searches the full pool. On = emergency bypass: the background index stops injecting entirely and only pinned guidance rides session-context; memory search/read stay complete. Optional tier (safety/cost-control card); boot resolves the saved switch, so changes apply after a restart.",
 "settings.memoryIndexSlim.on": "On",
@@ -6740,7 +6744,13 @@ export const en = {
   "settings.proactiveCompact.on": "On",
   "settings.proactiveCompact.off": "Off",
   "settings.proactiveCompact.cooldown": "Cooldown minutes",
-  "settings.proactiveCompact.cooldownHint": "Minimum minutes between two folds (default 10; only while the switch above is on; 0 or negative normalizes to 10).",
+  "settings.proactiveCompact.cooldownHint": "Minimum minutes between two folds (only while the switch above is on; 0 or negative falls back to the default cooldown).",
+  // tl2039 (figure 2, three rows into one "proactive compaction" card): card
+  // head title + the always-on compress tool note (info migrated from the
+  // retired standalone contextBudgetCompress row; the hard-coded 10-minute
+  // value now lives only in proactiveCompactHint above — copy de-dup).
+  "settings.proactiveCompactCard": "Proactive compaction",
+  "settings.proactiveCompactCardNote": "The model may invoke compress at stage boundaries to fold history early (visible history is never deleted; the canonical transcript stays untouched); always on, no off switch. Two guards: no folding below half the compaction threshold, and the minimum interval between folds follows the cooldown setting below.",
   // tl2002: "Cold compaction model" = the miss-scenario serving model (an
   // always-visible model preference; the lab switch is retired).
   "settings.compactModelPreference": "Cold compaction model",

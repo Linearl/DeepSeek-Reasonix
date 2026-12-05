@@ -74,9 +74,14 @@ ok(sectionSrc.includes('data-testid={`lab-entry-${feature.id}`}'),
 
 let memberTotal = 0;
 const missingRows: string[] = [];
+// tl1992（三改拍板）：modelRangesCompact 工具开关控件移出组卡 UI（配置键与
+// 注册代码保留、toml 可开不回 UI，lab-layout.yaml 成员保留）——UI 无锚是
+// 拍板形态非缺口（562 ⑤ 豁免口径；本豁免 tl2039 预存红收口随件补）。
+const TL1992_NO_ANCHOR = new Set(["modelRangesCompact"]);
 for (const { entry, group } of entryRows) {
   for (const member of entry.members ?? []) {
     memberTotal += 1;
+    if (TL1992_NO_ANCHOR.has(member.id)) continue;
     if (!rowSrc.includes(`lab-toggle-${member.id}`)) missingRows.push(`${group}/${entry.id}:${member.id}`);
   }
   if (entry.fields) {
@@ -256,6 +261,7 @@ for (const { entry } of entryRows) {
   const memberIds = (entry.members ?? []).map((m) => m.id)
     .concat((entry.fields ?? []).map((f) => f.id));
   const missing = memberIds.filter((id) => {
+    if (TL1992_NO_ANCHOR.has(id)) return false; // tl1992 控件移出 UI（上方同款豁免）
     const paneCard = DRIFT_PANE[id] ?? entry.id;
     if (paneCard !== entry.id) return false; // 漂移行由独立断言收口
     return !q(`[data-testid="lab-toggle-${id}"]`);

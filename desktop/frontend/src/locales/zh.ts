@@ -2966,7 +2966,7 @@ export const zh: Record<DictKey, string> = {
 "settings.jsonlZstd.on": "开",
 "settings.jsonlZstd.off": "关",
 "settings.pinnedIndex": "置顶记忆索引化",
-"settings.pinnedIndex.hint": "开启后，置顶（pinned）记忆的常驻注入改为每个事实一行索引（标题 + memory 工具引用 + 范围/类型 + 最多 150 字符描述），完整正文不再每轮占用会话上下文，改为按需召回；常驻条目数上限 12 条。默认关：关闭时置顶记忆与引入前逐字节一致地全量注入。档位=未稳定；boot 时读取已保存的开关，改动重启后生效。",
+"settings.pinnedIndex.hint": "开启后，置顶（pinned）记忆的常驻注入改为每个事实一行索引（标题 + memory 工具引用 + 范围/类型 + 最多 150 字符描述），完整正文不再每轮占用会话上下文，改为按需召回；常驻条目数上限 12 条。默认关：关闭时置顶记忆与引入前逐字节一致地全量注入。档位=推荐；boot 时读取已保存的开关，改动重启后生效。",
 "settings.pinnedIndex.on": "开",
 "settings.pinnedIndex.off": "关",
 "settings.goalBudgetConfirm": "目标模式激活预算确认（tl1835）",
@@ -2975,6 +2975,9 @@ export const zh: Record<DictKey, string> = {
 "settings.goalBudgetConfirm.off": "关",
 "settings.goalTokenBudgetM": "目标模式默认预算（兆 token）",
 "settings.goalTokenBudgetMHint": "目标模式预算弹窗的预填值，也是心跳无人值守目标循环的 token 上限（goal_token_budget）。单位为兆 token（M）：2 = 2,000,000（默认）。界面按兆显示与编辑，配置键保持裸 token 语义，既有手写值无需迁移；留空/未配置即跟随默认 2M。改动对未来会话生效。",
+// tl2039（图7 两件并「目标模式预算」大卡）：卡头标题 + 两行关系说明。
+"settings.goalBudgetCard": "目标模式预算",
+"settings.goalBudgetCardNote": "激活预算确认与默认预算同属目标模式预算面：弹窗预填值即下方默认预算（兆 token）。两行各读各键、各写各 setter。",
 "settings.memoryIndexSlim": "记忆注入瘦身（仅保留置顶）",
 "settings.memoryIndexSlim.hint": "控制后台记忆索引的注入方式。默认关=瘦身注入管线：每条事实一行有界行（标题 + 范围/类型标记 + 最多 150 字符描述，不含文件引用），创建超 30 天且 30 天窗口内零召回的条目在打点累计满 14 天后不再注入，段落仍超 20K 字符时按最近召回优先保留——memory 工具仍可搜索全量记忆。开启=应急旁路：后台索引段整体停注，仅保留置顶（pinned）记忆，memory search/read 不受影响。档位=可选（安全/成本控制卡）；boot 时读取已保存的开关，改动重启后生效。",
 "settings.memoryIndexSlim.on": "开",
@@ -6676,7 +6679,12 @@ export const zh: Record<DictKey, string> = {
   "settings.proactiveCompact.on": "开启",
   "settings.proactiveCompact.off": "关闭",
   "settings.proactiveCompact.cooldown": "冷却分钟数",
-  "settings.proactiveCompact.cooldownHint": "两次 fold 之间的最小间隔分钟数（默认 10；仅在上方开关开启时生效，填 0 或负数按 10 处理）。",
+  "settings.proactiveCompact.cooldownHint": "两次 fold 之间的最小间隔分钟数（仅在上方开关开启时生效，填 0 或负数回落默认冷却）。",
+  // tl2039（图2 三项并「主动压缩」卡）：卡头标题 + 恒开 compress 工具说明
+  // （原 contextBudgetCompress 独立条目的有效信息迁此；「10 分钟」硬编码值
+  // 只在上方 proactiveCompactHint 一处出现——文案去重）。
+  "settings.proactiveCompactCard": "主动压缩",
+  "settings.proactiveCompactCardNote": "模型可在阶段边界主动调 compress 提前折叠历史（可见历史不删、正本不动），恒开、不提供关闭。两道保险：未达压缩阈值一半不许折、两次折叠最小间隔见下方冷却设置。",
   // tl2002：「冷压缩模型」= miss 场景执行模型（常驻模型偏好项，实验室开关已退役）。
   "settings.compactModelPreference": "冷压缩模型",
   "settings.compactModelPreferenceHelp": "仅用于无法命中缓存的压缩请求（如冷对话批量压缩）；热压缩自动走对话模型以命中前缀缓存、更省。provider/model 形式，需已在连接中配置；留空则全部压缩走对话模型。改动在会话下一轮运行前生效。",

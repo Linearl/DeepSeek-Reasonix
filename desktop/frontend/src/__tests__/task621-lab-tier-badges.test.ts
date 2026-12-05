@@ -88,6 +88,12 @@ const badge = readFileSync(fileURLToPath(new URL("../components/TierBadge.tsx", 
       // tl1901：开关恢复，CDP 行随开关移组「本地服务」页（ACP 行下方，
       // TierBadge=stable）——acpListen 同口径，562 ⑤ 专属断言把守徽章。
       if (n !== 0) dupes.push(`${id}×${n}`);
+    } else if (id === "modelRangesCompact") {
+      // tl1992（三改拍板）：modelRangesCompact 工具开关控件移出组卡 UI
+      // （配置键与注册代码保留、toml 可开不回 UI——labLayoutDefault/
+      // lab-layout.yaml 成员与 labLightKeys 白名单不动，rail 聚合面不再
+      // 渲染该行）。562 ⑤ 同款豁免（tl2039 预存红收口随件对齐）。
+      if (n !== 0) dupes.push(`${id}×${n}`);
     } else if (LAB1741_RETIRED.has(id)) {
       // tl1741r2：豁免集合清空——全部恢复 labLabel 包装，走通用恰一枚校验。
       if (n !== 0) dupes.push(`${id}×${n}`);
