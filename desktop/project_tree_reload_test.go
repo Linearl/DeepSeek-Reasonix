@@ -207,6 +207,15 @@ func TestReloadProjectTreeSessionsMergesLegacyDoubleRegistration(t *testing.T) {
 }
 
 // ④ scope 隔离：global reload 不动 project 条目；project reload 不动 global 条目。
+//
+// tl2048：移除断言从「恰好一条」放宽为「命中已见 + 不出 scope」。注册表
+// （desktop-projects.json）由 TestMain 钉在整包共享的单个 state 目录里，
+// global scope 不按 root 隔离——套件中任何更早的测试用 ensureTopicIndexed
+// （默认 CreatedAtMS=0 的零绑定形态）补登过 global 条目且未清理，都会被本测
+// 的 global reload 一并扫进 RemovedTopicIDs，精确计数即顺序性闪红（tl2041
+// 全包两分支皆红、单跑皆绿的实锤形状）。本测的契约是 scope 隔离本身：
+// global reload 必须扫掉自己的 global 残留、绝不碰 project 条目——这一半
+// 断言原样保留；「共享注册表里还有几条别人的残留」不是本测的对象。
 func TestReloadProjectTreeSessionsScopedToRequestedScope(t *testing.T) {
 	app, root, _, _ := seedReloadScene(t)
 	if err := ensureTopicIndexedWithCreatedAt("global", "", "topic-global-shadow", "Global Shadow", topicTitleSourceAuto, 0); err != nil {
@@ -217,8 +226,17 @@ func TestReloadProjectTreeSessionsScopedToRequestedScope(t *testing.T) {
 	if err != nil {
 		t.Fatalf("ReloadProjectTreeSessions(global): %v", err)
 	}
-	if len(result.RemovedTopicIDs) != 1 || result.RemovedTopicIDs[0] != "topic-global-shadow" {
-		t.Fatalf("global reload removed %v, want exactly the global shadow", result.RemovedTopicIDs)
+	removedGlobal := map[string]bool{}
+	for _, id := range result.RemovedTopicIDs {
+		removedGlobal[id] = true
+	}
+	if !removedGlobal["topic-global-shadow"] {
+		t.Fatalf("global reload removed %v, want the global shadow among them", result.RemovedTopicIDs)
+	}
+	for _, projectEntry := range []string{"topic-shadow", "topic-live"} {
+		if removedGlobal[projectEntry] {
+			t.Fatalf("global reload swept a project entry — scope isolation broken: %v", result.RemovedTopicIDs)
+		}
 	}
 	if topics := projectTopicsForRoot(t, root); !containsDesktopString(topics, "topic-shadow") {
 		t.Fatal("global reload swept a project entry — scope isolation broken")
@@ -228,11 +246,18 @@ func TestReloadProjectTreeSessionsScopedToRequestedScope(t *testing.T) {
 	if err != nil {
 		t.Fatalf("ReloadProjectTreeSessions(project): %v", err)
 	}
-	if len(result.RemovedTopicIDs) != 1 || result.RemovedTopicIDs[0] != "topic-shadow" {
-		t.Fatalf("project reload removed %v, want exactly the project shadow", result.RemovedTopicIDs)
+	removedProject := map[string]bool{}
+	for _, id := range result.RemovedTopicIDs {
+		removedProject[id] = true
 	}
-	if containsDesktopString(loadProjectsFile().GlobalTopics, "topic-global-shadow") {
-		t.Fatal("project reload disturbed the global scope")
+	if !removedProject["topic-shadow"] {
+		t.Fatalf("project reload removed %v, want the project shadow among them", result.RemovedTopicIDs)
+	}
+	if removedProject["topic-global-shadow"] || removedProject["topic-live"] {
+		t.Fatalf("project reload swept the bound entry or out-of-scope global entry: %v", result.RemovedTopicIDs)
+	}
+	if containsDesktopString(loadProjectsFile().GlobalTopics, "topic-shadow") {
+		t.Fatal("project reload leaked a project entry into the global scope")
 	}
 }
 
