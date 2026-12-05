@@ -93,7 +93,6 @@ func TestRenderTOMLRoundTripsLabSwitches(t *testing.T) {
 	// 为家族子键（条件渲染：非空才落盘，fixture 给非空值验证往返面）。
 	orig.Desktop.TasklistDBPath = "D:/tmp/tasklist.db" // tasklistPanel family key
 	orig.Desktop.ExperimentalCDPDebugPort = true       // M5 (tl1901 restored)
-	orig.Desktop.ExperimentalLifecycleNoiseGate = true // M5
 
 	// storage（存储）
 	orig.SessionStorage = "dual_write_read_v4" // M7 (sessionStorage)
@@ -286,10 +285,11 @@ func TestRenderTOMLRoundTripsLabSwitches(t *testing.T) {
 		// (retired from render — task 473 single-key fold.)
 		"desktop.experimental_restart_update":       got.Desktop.ExperimentalRestartUpdate,
 		"desktop.experimental_feedback":             got.Desktop.ExperimentalFeedback,
-		"desktop.experimental_cdp_debug_port":       got.Desktop.ExperimentalCDPDebugPort,
-		"desktop.experimental_lifecycle_noise_gate": got.Desktop.ExperimentalLifecycleNoiseGate,
-		"desktop.experimental_acp_listen":           got.Desktop.ExperimentalACPListen,
-		"desktop.experimental_local_server":         got.Desktop.ExperimentalLocalServer,
+		"desktop.experimental_cdp_debug_port": got.Desktop.ExperimentalCDPDebugPort,
+		// (the task-377 noise-gate key retired from render — tl2054 removed the
+		// gate; 847 fixes ①/③ stand on their own.)
+		"desktop.experimental_acp_listen":   got.Desktop.ExperimentalACPListen,
+		"desktop.experimental_local_server": got.Desktop.ExperimentalLocalServer,
 		// (desktop.experimental_model_capability_filter retired from render — task 551.)
 	} {
 		if !ok {

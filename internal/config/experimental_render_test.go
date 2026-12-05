@@ -34,7 +34,6 @@ func TestExperimentalSwitchesRoundTripThroughRender(t *testing.T) {
 	c.Desktop.ExperimentalOrphanLeaseReclaim = true
 	c.Agent.ExperimentalOrphanLeaseReclaim = true
 	c.Desktop.ExperimentalRecoveryOrphanSweep = true
-	c.Desktop.ExperimentalLifecycleNoiseGate = true
 
 	// Task 545: the session-cwd follow switch must survive the render.
 	c.Agent.ExperimentalSessionCwdFollow = true
