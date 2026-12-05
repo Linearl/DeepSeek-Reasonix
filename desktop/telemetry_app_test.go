@@ -680,10 +680,12 @@ func TestBeaconAuthHeaderRequired(t *testing.T) {
 }
 
 // TestBeaconSendOutcomeLogged pins tl1998 r2 fix 2: the send path must leave
-// an attributable desktop.log trail — every acceptance INFO, every failure
-// WARN with the event name and transport detail, every gate rejection WARN
-// with the blocking channel. This is the exact evidence that was missing when
-// the shipped build reported nothing.
+// an attributable desktop.log trail — every acceptance INFO ("beacon send
+// accepted", tl2048: the acceptance wording since tl1998r2/tl2018), every
+// transport-failure WARN ("beacon send failed" with reason+err), every
+// endpoint-rejection WARN ("beacon send rejected" with the status), and every
+// gate rejection WARN with the blocking channel. This is the exact evidence
+// that was missing when the shipped build reported nothing.
 func TestBeaconSendOutcomeLogged(t *testing.T) {
 	t.Run("successInfoPerPayload", func(t *testing.T) {
 		ts := armBeaconTest(t)
@@ -696,8 +698,8 @@ func TestBeaconSendOutcomeLogged(t *testing.T) {
 		out := logs.String()
 		for _, event := range []string{"boot", "daily"} {
 			want := "event=" + event
-			if !strings.Contains(out, "desktop: beacon send ok") || !strings.Contains(out, want) {
-				t.Fatalf("log missing beacon send ok line for %q:\n%s", event, out)
+			if !strings.Contains(out, "desktop: beacon send accepted") || !strings.Contains(out, want) {
+				t.Fatalf("log missing beacon send accepted line for %q:\n%s", event, out)
 			}
 		}
 		if !strings.Contains(out, "desktop: beacon round scheduled") {
@@ -714,11 +716,11 @@ func TestBeaconSendOutcomeLogged(t *testing.T) {
 		})
 		NewApp().sendBeacons()
 		out := logs.String()
-		if !strings.Contains(out, "desktop: beacon send failed") {
-			t.Fatalf("log missing the send-failure WARN:\n%s", out)
+		if !strings.Contains(out, "desktop: beacon send rejected") {
+			t.Fatalf("log missing the endpoint-rejection WARN:\n%s", out)
 		}
-		if !strings.Contains(out, "status 401") {
-			t.Fatalf("failure WARN does not carry the 401 status for attribution:\n%s", out)
+		if !strings.Contains(out, "status=401") {
+			t.Fatalf("rejection WARN does not carry the 401 status for attribution:\n%s", out)
 		}
 	})
 
