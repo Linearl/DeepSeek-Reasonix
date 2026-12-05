@@ -158,8 +158,8 @@ var pendingStateManifest = []pendingStateEntry{
 	{"internal\\acp\\service.go:294", "acpSession.pendingConfig", dispExplicitDrop, "reload 在途"},
 	{"internal\\acp\\service.go:298", "acpSession.pendingReload", dispExplicitDrop, "reload 在途"},
 	{"internal\\agent\\agent.go:537", "Agent.turnTimedOutPendingContinue", dispExplicitDrop, "回合内标志；回合随进程终止，重启后无可恢复对象"},
-	{"internal\\agent\\agent.go:710", "Agent.steerQueue", dispExplicitDrop, "回合内 steer 在途队列；中断语义即丢弃，用户重发"},
-	{"internal\\agent\\agent.go:798", "Agent.pending", dispExplicitDrop, "下一回合武装意图；进程终止后用户重发即可"},
+	{"internal\\agent\\agent.go:721", "Agent.steerQueue", dispExplicitDrop, "回合内 steer 在途队列；中断语义即丢弃，用户重发"},
+	{"internal\\agent\\agent.go:809", "Agent.pending", dispExplicitDrop, "下一回合武装意图；进程终止后用户重发即可"},
 	{"internal\\agent\\execute_batch.go:109", "toolOutcome.pendingReceiptCitation", dispExplicitDrop, "tl1762 新增：执行期算好的 citation 后缀，批收尾器终局落笔；中断即随 toolOutcome 废弃，重发即再生"},
 	{"internal\\agent\\incomplete_read.go:84", "incompleteRead.pendingObserved", dispExplicitDrop, "工具执行在途阶段；中断即废弃，重启后重读"},
 	{"internal\\agent\\incomplete_read.go:91", "incompleteRead.pendingReceipt", dispExplicitDrop, "工具执行在途回执；中断即废弃"},
@@ -293,8 +293,8 @@ var pendingStateManifest = []pendingStateEntry{
 	{"desktop\\turn_trace_app.go:53", "turnTraceRecord.FlushCount", dispPersistedElsewhere, "telemetry turnTrace 快照的 JSON 投影字段（tl1979），非内存待落盘态"},
 	{"desktop\\internal\\desktop\\theme\\theme_pack.go:230", "ThemeImportResult.PendingID", dispPersistedElsewhere, "结果投影"},
 	{"internal\\acp\\protocol.go:567", "SessionReloadExtensionsResult.Queued", dispPersistedElsewhere, "结果投影"},
-	{"internal\\agent\\agent.go:1800", "Options.MemoryQueue", dispPersistedElsewhere, "配置注入，非内存待落盘态"},
-	{"internal\\agent\\agent.go:2004", "Options.RetryQueueMax", dispPersistedElsewhere, "配置数值，非内存待落盘态"},
+	{"internal\\agent\\agent.go:1811", "Options.MemoryQueue", dispPersistedElsewhere, "配置注入，非内存待落盘态"},
+	{"internal\\agent\\agent.go:2015", "Options.RetryQueueMax", dispPersistedElsewhere, "配置数值，非内存待落盘态"},
 	{"internal\\agent\\agent.go:610", "Agent.retryQueueMax", dispPersistedElsewhere, "配置数值，非内存待落盘态"},
 	{"internal\\appidentity\\identity_windows.go:124", "persistFileVTable.IsDirty", dispPersistedElsewhere, "COM vtable 方法，非状态字段"},
 	{"internal\\boot\\boot.go:205", "Options.CleanupPendingReconciler", dispPersistedElsewhere, "配置"},
@@ -318,15 +318,15 @@ var pendingStateManifest = []pendingStateEntry{
 	{"internal\\collabchannel\\collabchannel.go:564", "ClearResult.CancelledQueued", dispPersistedElsewhere, "tl1789 登记：清空结果统计投影（停止的在途 fan-out 行数，随行落库），非内存待落盘态"},
 	{"internal\\collabinbox\\collabinbox.go:164", "Entry.PendingMe", dispPersistedElsewhere, "DB 行字段"},
 	{"internal\\config\\config.go:1009", "BotPairingConfig.MaxPendingPerPlatform", dispPersistedElsewhere, "配置"},
-	{"internal\\config\\config.go:2259", "AgentConfig.ExperimentalPendingCards", dispPersistedElsewhere, "配置（实验开关）"},
-	{"internal\\config\\config.go:2263", "AgentConfig.PendingCardTTLMinutes", dispPersistedElsewhere, "配置"},
+	{"internal\\config\\config.go:2250", "AgentConfig.ExperimentalPendingCards", dispPersistedElsewhere, "配置（实验开关）"},
+	{"internal\\config\\config.go:2254", "AgentConfig.PendingCardTTLMinutes", dispPersistedElsewhere, "配置"},
 	// tl2002×tl2001 合并随件重钉：config.go 的 compact_model 注释扩写+冷批量
 	// 键并入使 RetryQueueMax 由 2676 经 2679 到 2691（纯行号漂移，字段与处置
 	// 不变；行号以合并树 manifest 测试实测为准）。
 	// tl2024 随件重钉：Session/Controller/Config/SettingsView 七锚随本件字段
 	// 插入行号漂移（105/114/857/2702/595/608/655；纯行号漂移，字段与处置零
 	// 变化，行号以 manifest 测试实测为准）。
-	{"internal\\config\\config.go:2702", "AgentConfig.RetryQueueMax", dispPersistedElsewhere, "配置"},
+	{"internal\\config\\config.go:2676", "AgentConfig.RetryQueueMax", dispPersistedElsewhere, "配置"},
 	{"internal\\servepool\\servelog.go:97", "serveLogFile.queueDepth", dispPersistedElsewhere, "轮转队列深度=构造参数镜像，重启由配置重建"},
 	{"internal\\sidecarsweep\\classify.go:199", "classification.deferredReason", dispExplicitDrop, "扫描分类统计，重启重扫重算"},
 	{"internal\\sidecarsweep\\scan.go:101", "Totals.Deferred", dispExplicitDrop, "扫描汇总统计，重启重扫重算"},
