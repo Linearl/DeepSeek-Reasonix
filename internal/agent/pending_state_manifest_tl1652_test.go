@@ -18,9 +18,22 @@ import (
 //     什么？丢失后果？该完成落盘还是关机 flush 还是显式放弃？）——先登记再合入；
 //   - 清单 ⊄ 实测 → 清单过期（字段已删/改名），把过期项清掉。
 //
+// tl2049（20261205）锚形态换代：登记键从「file:line + Type.field」改为
+// 「file + Type.field」（行号锚退役）。行号不是语义（字段存在性+处置决定才
+// 是）；自 tl1652 基线以来本清单几乎每次触碰都是「行号漂移→随件重钉」
+// （20261124/包136/包137/包138/包139/包141 六轮），行号锚把存在性门禁变成
+// 行号保鲜负担——任何无关插行都打红门禁，逼出「预存红搁置」文化，这正是
+// tl2042/2044/2045 三支撞 7 锚预存红欠账的发生机制。换代后行号漂移不再红，
+// 仅字段新增/删除/改名红，门禁语义不变。
+//
 // 扫描规则与 20261117 基线扫描（tmp/tl1652/enum_pending.go）一致：非测试 Go
-// 文件的全部 struct 字段，字段名（小写化）含命名族子串即命中。排除域：
-// desktop/third_party、cmd/e2ebench、*_test.go、生成代码。
+// 文件的结构体字段，字段名（小写化）含命名族子串即命中。符号形态：
+//   - 顶层具名结构体 = "Type.field"（tl1652 原形态）；
+//   - 匿名/函数局部结构体 = "anon.field"（tl2049 盲区补扫——wire JSON 解码
+//     结构形态此前不在扫描面；同文件同字段名的多个匿名实例合并为一行登记，
+//     门禁逼的是处置决定，不追求定位精度）。
+//
+// 排除域：desktop/third_party、cmd/e2ebench、*_test.go、生成代码。
 func TestPendingStateManifestCoversRepository(t *testing.T) {
 	root, err := filepath.Abs(filepath.Join("..", ".."))
 	if err != nil {
@@ -33,7 +46,7 @@ func TestPendingStateManifestCoversRepository(t *testing.T) {
 	}
 	scanned := scanPendingFields(t, root)
 
-	manifest := map[string]bool{} // "loc\tsym"
+	manifest := map[string]bool{} // "rel\tsymbol"
 	for _, entry := range pendingStateManifest {
 		manifest[entry.Location+"\t"+entry.Symbol] = true
 	}
@@ -91,7 +104,11 @@ func TestPendingStateManifestCoversRepository(t *testing.T) {
 	}
 }
 
-// scanPendingFields mirrors tmp/tl1652/enum_pending.go's sweep rules.
+// scanPendingFields sweeps the repo for struct fields whose names carry a
+// pending-family substring and keys them "rel\tsymbol" (symbol-anchor,
+// tl2049): top-level named struct types emit "Type.field", anonymous and
+// function-local struct types emit "anon.field". Mirrors the 20261117 baseline
+// sweep rules (tmp/tl1652/enum_pending.go).
 func scanPendingFields(t *testing.T, root string) map[string]bool {
 	t.Helper()
 	nameFamilies := []string{
@@ -113,6 +130,19 @@ func scanPendingFields(t *testing.T, root string) map[string]bool {
 	}
 
 	out := map[string]bool{}
+	// collect records the direct named fields of one struct type under sym.
+	collect := func(st *ast.StructType, rel, sym string) {
+		for _, fld := range st.Fields.List {
+			if len(fld.Names) == 0 {
+				continue // embedded: not a named state field
+			}
+			fname := fld.Names[0].Name
+			if !match(fname) {
+				continue
+			}
+			out[rel+"\t"+sym+"."+fname] = true
+		}
+	}
 	fset := token.NewFileSet()
 	walkErr := filepath.Walk(root, func(path string, info os.FileInfo, err error) error {
 		if err != nil {
@@ -140,6 +170,8 @@ func scanPendingFields(t *testing.T, root string) map[string]bool {
 		if perr != nil {
 			return nil
 		}
+		// Pass 1: top-level named struct types (unchanged tl1652 rule).
+		topLevel := map[*ast.StructType]bool{}
 		for _, decl := range f.Decls {
 			gd, ok := decl.(*ast.GenDecl)
 			if !ok || gd.Tok != token.TYPE {
@@ -154,18 +186,23 @@ func scanPendingFields(t *testing.T, root string) map[string]bool {
 				if !ok {
 					continue
 				}
-				for _, fld := range st.Fields.List {
-					if len(fld.Names) == 0 {
-						continue // embedded: not a named state field
-					}
-					fname := fld.Names[0].Name
-					if !match(fname) {
-						continue
-					}
-					out[rel+":"+itoa(fset.Position(fld.Pos()).Line)+"\t"+ts.Name.Name+"."+fname] = true
-				}
+				topLevel[st] = true
+				collect(st, rel, ts.Name.Name)
 			}
 		}
+		// Pass 2 (tl2049 blind-spot cover): every other struct type in the
+		// file — anonymous vars/fields/params and function-local types —
+		// registers as "anon.field". Inspect descends into nested anonymous
+		// structs (e.g. wire-decode shapes inside named structs), so they are
+		// guarded too.
+		ast.Inspect(f, func(n ast.Node) bool {
+			st, ok := n.(*ast.StructType)
+			if !ok || topLevel[st] {
+				return true
+			}
+			collect(st, rel, "anon")
+			return true
+		})
 		return nil
 	})
 	if walkErr != nil {
@@ -175,18 +212,4 @@ func scanPendingFields(t *testing.T, root string) map[string]bool {
 		t.Fatal("scanner found nothing — the sweep rules or the scan root are broken, do not trust this green")
 	}
 	return out
-}
-
-func itoa(n int) string {
-	if n == 0 {
-		return "0"
-	}
-	var b [20]byte
-	i := len(b)
-	for n > 0 {
-		i--
-		b[i] = byte('0' + n%10)
-		n /= 10
-	}
-	return string(b[i:])
 }
