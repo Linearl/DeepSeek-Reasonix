@@ -63,6 +63,11 @@ type SubagentOutcome struct {
 	ErrorMessage string                `json:"error_message,omitempty"`
 	Usage        string                `json:"usage,omitempty"`
 	Retryable    bool                  `json:"retryable"`
+	// TranscriptPath is the on-disk full-transcript path of a persisted run
+	// (tl2044, 段6): surfaced on the failure handback identity line so the
+	// parent model knows the real-time persisted transcript survives the
+	// failure even when nothing else was recoverable. Empty for ephemeral runs.
+	TranscriptPath string `json:"transcript_path,omitempty"`
 }
 
 // SubagentRunError carries a recoverable result envelope while preserving the
@@ -105,6 +110,7 @@ func newSubagentRunErrorWithUsage(run *SubagentRun, cause error, usageLine strin
 		outcome.Ref = run.Ref
 		outcome.AgentID = run.effectiveAgentID()
 		outcome.FinalAnswer = latestSubagentPartialAnswer(run.Session, run.runStartMessages, run.transcriptPath())
+		outcome.TranscriptPath = run.transcriptPath()
 	}
 	if cause == nil {
 		cause = errors.New("subagent run failed")
@@ -369,14 +375,22 @@ func formatSubagentFailureIdentityLine(outcome SubagentOutcome) string {
 	if status == "" {
 		status = SubagentOutcomeFailed
 	}
+	var line string
 	switch {
 	case outcome.Retryable || status == SubagentOutcomePartial:
-		return fmt.Sprintf("agentId: %s (pass as continue_from to resume this subagent transcript, or pass to read_subagent_result to inspect retained output)", agentID)
+		line = fmt.Sprintf("agentId: %s (pass as continue_from to resume this subagent transcript, or pass to read_subagent_result to inspect retained output", agentID)
 	case status == SubagentOutcomeCancelled:
-		return fmt.Sprintf("agentId: %s (cancelled; transcript cannot be resumed with continue_from — pass to read_subagent_result if retained output exists, or start a fresh subagent)", agentID)
+		line = fmt.Sprintf("agentId: %s (cancelled; transcript cannot be resumed with continue_from — pass to read_subagent_result if retained output exists, or start a fresh subagent", agentID)
 	default:
-		return fmt.Sprintf("agentId: %s (non-resumable failure; pass to read_subagent_result if retained output exists, or start a fresh subagent)", agentID)
+		line = fmt.Sprintf("agentId: %s (non-resumable failure; pass to read_subagent_result if retained output exists, or start a fresh subagent", agentID)
 	}
+	// tl2044 段6: point the parent model at the real-time persisted transcript
+	// explicitly — the mechanism-level guarantee ("the data is already on disk")
+	// must be visible in the handback instead of relying on prompt habits.
+	if path := strings.TrimSpace(outcome.TranscriptPath); path != "" {
+		line += fmt.Sprintf("; full transcript persisted at %s", path)
+	}
+	return line + ")"
 }
 
 // normalizeSubagentReportLineBreaks converts CRLF, CR, and Unicode/ASCII line

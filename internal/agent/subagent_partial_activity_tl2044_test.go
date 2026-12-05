@@ -355,3 +355,49 @@ func TestTL2044OrphanReconciliationWithoutTranscriptKeepsOutcome(t *testing.T) {
 		t.Fatalf("partialSummary = %q without a transcript, want empty", meta.PartialSummary)
 	}
 }
+
+// tl2044 段6：失败 handback 的 agentId 行追加完整转录落盘路径提示。
+func TestTL2044FailureHandbackIdentityLineCarriesTranscriptPath(t *testing.T) {
+	store := NewSubagentStore(t.TempDir())
+	spec := testSubagentSpec(t, "review")
+	run, err := store.PrepareFresh(spec)
+	if err != nil {
+		t.Fatalf("PrepareFresh: %v", err)
+	}
+	defer run.Release()
+	run.Session.Add(provider.Message{Role: provider.RoleUser, Content: "work"})
+
+	subErr := NewSubagentRunError(run, context.Canceled)
+	line := formatSubagentFailureIdentityLine(subErr.Outcome)
+	wantPath := store.sessionPath(run.Ref)
+	if !strings.Contains(line, "full transcript persisted at "+wantPath) {
+		t.Fatalf("identity line missing transcript path %q:\n%s", wantPath, line)
+	}
+	// cancelled 语义分支同样带路径。
+	subErr.Outcome.Status = SubagentOutcomeCancelled
+	if line = formatSubagentFailureIdentityLine(subErr.Outcome); !strings.Contains(line, "full transcript persisted at "+wantPath) {
+		t.Fatalf("cancelled identity line missing transcript path:\n%s", line)
+	}
+	// 端到端：FormatSubagentOutcome 的完整输出含该行。
+	subErr.Outcome.Status = SubagentOutcomeFailed
+	rendered := FormatSubagentOutcome(subErr.Outcome)
+	if !strings.Contains(rendered, "agentId: "+run.Ref) || !strings.Contains(rendered, wantPath) {
+		t.Fatalf("formatted outcome missing identity/path:\n%s", rendered)
+	}
+}
+
+// tl2044 段6 对偶：ephemeral run（无 ref）路径提示不出现，原文案保持。
+func TestTL2044EphemeralHandbackIdentityLineStaysUnchanged(t *testing.T) {
+	line := formatSubagentFailureIdentityLine(SubagentOutcome{AgentID: "call_1"})
+	if line != "agentId: call_1 (ephemeral run; no persisted transcript to resume)" {
+		t.Fatalf("ephemeral identity line changed: %q", line)
+	}
+	// persisted outcome 但未填充 TranscriptPath（旧路径构造）→ 不追加空路径。
+	line = formatSubagentFailureIdentityLine(SubagentOutcome{AgentID: "sa_x", Ref: "sa_x", Status: SubagentOutcomeFailed})
+	if strings.Contains(line, "full transcript persisted at") {
+		t.Fatalf("identity line appended an empty transcript path: %q", line)
+	}
+	if !strings.Contains(line, "non-resumable failure") {
+		t.Fatalf("default branch text lost: %q", line)
+	}
+}
