@@ -51,6 +51,7 @@ type labFeatureTier struct {
 	id         string   // 表A id（与前端镜像 desktop/frontend/src/lib/experimentTiers.ts 同名）
 	tier       LabTier  // 推荐等级（表A「推荐等级」列）
 	renderKeys []string // 该特性在渲染表中的全部开关键（含家族子键与镜像键）
+	owner      string   // tl2041 D 段：owner 列=登记域（automation/efficiency/ui/…），宪法判据 D13 的结构化落点，gate 断言缺 owner 即红
 }
 
 var labFeatureTiers = []labFeatureTier{
@@ -58,43 +59,43 @@ var labFeatureTiers = []labFeatureTier{
 	// 任务 1069：stalledIntentNudge（模型提前结束判定器续轮提醒，默认关）——
 	// 此前仅手写 TOML（stalled_intent_nudge，117），无实验室设置页入口；本件
 	// 补入口（铁律 2，可选档），键语义/默认值零变化。
-	{"stalledIntentNudge", LabTierOptional, []string{"stalled_intent_nudge"}},
+	{"stalledIntentNudge", LabTierOptional, []string{"stalled_intent_nudge"}, "automation"},
 	// tl1741：autopilot / sessionCollab 条目随撤开关退役（用户 20261121 三拍：
 	// 稳定档不再提供开关，1005 C4 kill switch 口径对二者废止）——条目与
 	// renderKeys 全部出表，功能常开；ask-timeout/authorize_*/ask_round_limit
 	// 家族子键仍为活键（config 手写可调，无实验室 UI 入口）。fullAccess 保留。
-	{"fullAccess", LabTierStable, []string{"experimental_full_access", "experimental_parallel_full_access"}}, // parallel_full_access 为 task 127 家族子键
+	{"fullAccess", LabTierStable, []string{"experimental_full_access", "experimental_parallel_full_access"}, "automation"}, // parallel_full_access 为 task 127 家族子键
 	// 任务 801：决策模式自动提取（提取链+固化链，默认关）。归自动化组——产物
 	// 服务于 autopilot 的决策边界（决策模式文件+注入）；档位按 550 口径可选
 	// （不开启零行为）。三个键同卡渲染：文件位置/阈值/跳过人工批准为 801
 	// 家族子键（477 ask-timeout 先例）。tl1453：同族的 dream 卡随
 	// experimental_dream 实验退役（宪法 Q1），出表。
-	{"decisionPatterns", LabTierOptional, []string{"experimental_decision_patterns", "decision_pattern_file_path", "decision_pattern_threshold", "decision_pattern_auto_approve"}},
+	{"decisionPatterns", LabTierOptional, []string{"experimental_decision_patterns", "decision_pattern_file_path", "decision_pattern_threshold", "decision_pattern_auto_approve"}, "automation"},
 	// tl1772：决策模式注入分层（decisionPatterns 档位族伴生开关，可选档，
 	// 默认关）。开=注入只带索引行（编号 场景→决策，18 条 ≈1.5KB）+ 按需读
 	// 全文硬指令；关=原全量注入逐字节一致（回退路径）。注入面现读 config，
 	// 拨动对下一条 autopilot 消息生效（无 boot 快照）。
-	{"decisionPatternsLayered", LabTierOptional, []string{"experimental_decision_patterns_layered"}},
+	{"decisionPatternsLayered", LabTierOptional, []string{"experimental_decision_patterns_layered"}, "automation"},
 	// 任务 1070：Standard 流续跑总闸（hostContinuationEnabled 解除专用流限制）。
 	// 与 1069（stalledIntent 判定器改造）同实验室-自动化族；默认关=关态逐字
 	// 等价现状（铁律 2）。开启后 Standard 会话续跑通道可达，但既有边界不变：
 	// 有界上限、无进展即停、planMode/只读/ForbidMutation/subagentDepth 排除。
-	{"standardContinuation", LabTierOptional, []string{"standard_continuation"}},
+	{"standardContinuation", LabTierOptional, []string{"standard_continuation"}, "automation"},
 	// tl 1105：中断自动续轮（outcome_unknown 中断→一次宿主续轮，默认关，
 	// 与 standardContinuation 同族不同触发源——后者管续跑通道可达性，本项
 	// 管中断停轮后是否有兜底触发源消费恢复摘要）。
-	{"interruptedAutoResume", LabTierOptional, []string{"interrupted_auto_resume"}},
+	{"interruptedAutoResume", LabTierOptional, []string{"interrupted_auto_resume"}, "automation"},
 	// 任务 517：B1/B2/B3 三开关合并为「安全 / 成本控制」单键；三个 legacy 键
 	// 仍渲染（迁移后读 false），归入本特性 renderKeys（task 449 先例）。
 	// 任务 722：三个细粒度子开关（条件渲染，nil=跟随总开关不落盘）同归本卡。
 	// tl1816：总开关键退役出 renderKeys；tl2041：合并键 decode-only 字段亦退役
 	// （迁移链收编进 migrateSafetyCostControlMasterRetire 单函数），三子开关+
 	// 三 legacy 键仍归本卡。
-	{"safetyCostControl", LabTierOptional, []string{"safety_idle_terminate", "safety_loop_streak_note", "safety_event_wait_recheck", "experimental_autonomous_idle_terminate", "experimental_loop_streak_note", "experimental_event_wait_recheck"}},
+	{"safetyCostControl", LabTierOptional, []string{"safety_idle_terminate", "safety_loop_streak_note", "safety_event_wait_recheck", "experimental_autonomous_idle_terminate", "experimental_loop_streak_note", "experimental_event_wait_recheck"}, "automation"},
 	// tl1835：goalMode 激活确认弹窗（goal_budget_confirm，默认关）——弹窗行
 	// 为挂「安全 / 成本控制」卡成员行（用户 20261127 指定归属）；关闭=激活
 	// 直通现状（tl1312 默认 2M 不变）。可选档（不开启零行为）。
-	{"goalBudgetConfirm", LabTierOptional, []string{"goal_budget_confirm"}},
+	{"goalBudgetConfirm", LabTierOptional, []string{"goal_budget_confirm"}, "automation"},
 	// tl1933: subagentPolicy (experimental_subagent_policy) retired with the
 	// three-tier delegation policy (constitution subtraction-first ruling).
 	// ── memory-context（记忆/上下文，1 项；tl1193b 增 pinnedIndex）──────
@@ -103,21 +104,21 @@ var labFeatureTiers = []labFeatureTier{
 	// 出常驻转按需召回、预算换成条数上限），默认关=常驻注入与引入前逐字节
 	// 一致（铁律 2）。boot 快照消费（capabilityGroups 先例），重启生效。
 	// tl1487 八组：置顶记忆索引化未稳定→可选（用户 20261107 八组清单；前端同步）。
-	{"pinnedIndex", LabTierOptional, []string{"experimental_pinned_index"}},
+	{"pinnedIndex", LabTierOptional, []string{"experimental_pinned_index"}, "memory"},
 	// ── efficiency（提效，11 项；任务 517 B3 并入 safetyCostControl；────
 	//    任务 650：optimisticParallel 自自动化组迁入——减少写锁等待属提效）
-	{"optimisticParallel", LabTierRecommended, []string{"optimistic_write", "experimental_bash_heavy_guard"}}, // bash_heavy_guard 为 task 575 家族子键（815 补实验室入口：optimistic-parallel 卡成员行）
-	{"budgetControl", LabTierRecommended, []string{"experimental_context_budget", "experimental_research_budget"}},
+	{"optimisticParallel", LabTierRecommended, []string{"optimistic_write", "experimental_bash_heavy_guard"}, "efficiency"}, // bash_heavy_guard 为 task 575 家族子键（815 补实验室入口：optimistic-parallel 卡成员行）
+	{"budgetControl", LabTierRecommended, []string{"experimental_context_budget", "experimental_research_budget"}, "efficiency"},
 	// tl1741→tl2002: compressOpt 卡承接 compact_model 家族子键（477 先例：
 	// 同族键入条目键表，条目数不变）——compactModel 卡随 experimental_compact_model
 	// 开关退役（tl2002 常驻化：冷压缩模型=模型偏好恒显项，键值 compact_model
 	// 存续由本表登记保证，渲染面在 [agent] 固定键段）。
-	{"compressOpt", LabTierRecommended, []string{"experimental_proactive_compact", "experimental_cold_cache_compact", "compact_model"}},
-	{"messageMerge", LabTierRecommended, []string{"collab_inbox_merge", "collab_guidance_merge"}},
-	{"quickCommands", LabTierRecommended, []string{"experimental_quick_commands"}},
-	{"highSpeedModel", LabTierOptional, []string{"experimental_high_speed_model"}},
-	{"compactionParallel", LabTierOptional, []string{"experimental_compaction_parallel"}},
-	{"traceAsState", LabTierOptional, []string{"trace_as_state"}}, // 任务 473 单键化：[desktop] 旧拼写已退役
+	{"compressOpt", LabTierRecommended, []string{"experimental_proactive_compact", "experimental_cold_cache_compact", "compact_model"}, "efficiency"},
+	{"messageMerge", LabTierRecommended, []string{"collab_inbox_merge", "collab_guidance_merge"}, "efficiency"},
+	{"quickCommands", LabTierRecommended, []string{"experimental_quick_commands"}, "efficiency"},
+	{"highSpeedModel", LabTierOptional, []string{"experimental_high_speed_model"}, "efficiency"},
+	{"compactionParallel", LabTierOptional, []string{"experimental_compaction_parallel"}, "efficiency"},
+	{"traceAsState", LabTierOptional, []string{"trace_as_state"}, "efficiency"}, // 任务 473 单键化：[desktop] 旧拼写已退役
 	// 任务 707：压缩模型指定（经济模型压缩）。上下文治理卡内 compressOpt 下方；
 	// 档位按任务书建议可选——不开启不影响体验，只影响成本。
 	// tl2002：compactModel 卡随开关退役（experimental_compact_model 出表，
@@ -128,33 +129,33 @@ var labFeatureTiers = []labFeatureTier{
 	// 收益依赖 provider 缓存行为（tl1396 态③红线运行时兜底，破线回退全量）。
 	// 默认关=压缩路径逐字节一致（铁律 2）。tl1957 收编阈值与 veto 两家族
 	// 子键（477 先例：同族键入条目键表，条目数不变）。
-	{"rangesCompact", LabTierUnstable, []string{"experimental_ranges_compact", "ranges_fold_threshold_tokens", "ranges_veto_cooldown_turns"}},
+	{"rangesCompact", LabTierUnstable, []string{"experimental_ranges_compact", "ranges_fold_threshold_tokens", "ranges_veto_cooldown_turns"}, "efficiency"},
 	// tl1733：记忆注入瘦身总闸（提效组，可选档）。默认关=默认瘦身注入管线
 	// （短行+零召回裁条带数据成熟期门槛+20K 字符预算，裁剪不落 IndexFrom 本
 	// 体）；开启=应急旁路——背景索引段整体停注仅留 pinned，按需层（memory
 	// search/read）不受影响。boot 快照消费（pinnedIndex 先例），重启生效。
-	{"memoryIndexSlim", LabTierOptional, []string{"experimental_memory_index_slim"}},
+	{"memoryIndexSlim", LabTierOptional, []string{"experimental_memory_index_slim"}, "efficiency"},
 	// tl1419（迭代三）：模型驱动 ranges 折叠，未稳定档——ranges 通道上叠加
 	// 新触发「发起源」（compress_ranges 工具，boot 门控注入，铁律 2 默认关
 	// =模型可见面逐字节一致）；折叠仍走 tl1397 事务，判据硬闸不变，冷却由
 	// 「单次收益限+滑动窗口」替代（约束①②）。窗口两键为家族子键（477
 	// 先例）：参数化预留，调参等 tl1397 观测面出数。
-	{"modelRangesCompact", LabTierUnstable, []string{"experimental_model_ranges_compact", "model_ranges_fold_window_minutes", "model_ranges_fold_window_max"}},
+	{"modelRangesCompact", LabTierUnstable, []string{"experimental_model_ranges_compact", "model_ranges_fold_window_minutes", "model_ranges_fold_window_max"}, "efficiency"},
 	// tl1691：recall 回读工具注册（boot 门控注入，铁律 2 默认关=模型可见面
 	// 逐字节一致）——折叠区按 #n 地址/关键词取回原文，每代预算 max(2000,
 	// 窗口×10%)。摘要道下也可独立使用（tl1679 灰度①），未稳定档。
-	{"recallTool", LabTierUnstable, []string{"experimental_recall_tool"}},
+	{"recallTool", LabTierUnstable, []string{"experimental_recall_tool"}, "efficiency"},
 	// tl1691：零摘要折叠道（live read at fold time，铁律 2 默认关=摘要路径
 	// 逐字节一致）——折叠装 fold-<sha6> 指针+折叠工索引替代摘要请求，省
 	// 全量 prefill 摘要调用（tl1679 实测 8~12万 in/次）；回读出口即上条
 	// recall 工具。未稳定档（与 rangesCompact 同族不同道）。
-	{"zeroSummaryCompact", LabTierUnstable, []string{"experimental_zero_summary_compact"}},
+	{"zeroSummaryCompact", LabTierUnstable, []string{"experimental_zero_summary_compact"}, "efficiency"},
 	// tl1487 一组②：回答风格可选→推荐（用户 20261107 八组清单；前端同步）。
-	{"outputStyle", LabTierRecommended, []string{"experimental_output_style_ui"}},
+	{"outputStyle", LabTierRecommended, []string{"experimental_output_style_ui"}, "efficiency"},
 	// tl1817：朗读 MiMo TTS 传输层（交互与呈现卡成员行，可选档，默认关=
 	// 系统 TTS 逐字节一致；配 key+开开关才走 MiMo，失败自动降级回系统链）。
-	{"mimoTts", LabTierOptional, []string{"experimental_mimo_tts"}},
-	{"cacheTuning", LabTierOptional, []string{"experimental_cache_tuning", "experimental_active_tab_resident"}}, // resident 为 task 192/347 家族子键
+	{"mimoTts", LabTierOptional, []string{"experimental_mimo_tts"}, "efficiency"},
+	{"cacheTuning", LabTierOptional, []string{"experimental_cache_tuning", "experimental_active_tab_resident"}, "efficiency"}, // resident 为 task 192/347 家族子键
 	// tl1741：collabHub 条目随撤开关退役（用户 20261121 三拍）——协作中心
 	// 入口常显，decode 侧 legacy 继承（task-856③）一并删除，deprecated 清单
 	// 承接存量手写键。
@@ -164,97 +165,97 @@ var labFeatureTiers = []labFeatureTier{
 	// （键保持活键，config 手写可调；tl1741r2 卡体回归后恢复展示）。
 	// 案C/tl1265 级升档（2026-11-27 用户拍板 A1 同意、A2 highSpeedModel 不升）：
 	// 可选→推荐——长跨会话消息刷屏是协作高频痛点，关闭即体验缺口（前端同步）。
-	{"sessionCollabAutoFold", LabTierRecommended, []string{"experimental_session_collab_auto_fold"}},
+	{"sessionCollabAutoFold", LabTierRecommended, []string{"experimental_session_collab_auto_fold"}, "efficiency"},
 	// ── ui（界面，16 项）────────────────────────────────────────
 	// 任务 704：轨迹视图（DSH 同款可观测性视图，纯前端投影）。展示类开关按
 	// 550 口径定档可选——不开启时标题栏与转录视图与引入前完全一致（铁律 2，
 	// 默认关）。
-	{"trajectoryView", LabTierOptional, []string{"experimental_trajectory_view"}},
+	{"trajectoryView", LabTierOptional, []string{"experimental_trajectory_view"}, "ui"},
 	// 任务 1165：流式滚动跟随改原生平滑动画（对齐 DSH ScrollFollow）。
 	// tl1487 二组④：可选→推荐（用户 20261107 八组清单；前端同步）。
-	{"smoothScrollFollow", LabTierRecommended, []string{"experimental_smooth_scroll_follow"}},
-	{"tabCompress", LabTierRecommended, []string{"experimental_tab_compress"}},
+	{"smoothScrollFollow", LabTierRecommended, []string{"experimental_smooth_scroll_follow"}, "ui"},
+	{"tabCompress", LabTierRecommended, []string{"experimental_tab_compress"}, "ui"},
 	// 任务 826：左右边栏 hover 展开（300ms 防误触）+ 离开 15s 延时折叠（只回收
 	// hover 自动展开，手动展开不回收）。两键左右独立（各写各的 setter），按 550
 	// 口径定档可选——不开启时不渲染任何热区、不挂任何事件，左右栏行为与引入前
 	// 完全一致（铁律 2，默认关）。
 	// tl1487 二组②：左/右边栏悬停展开、对话权限下拉框、表格按栏宽换行
 	// 可选→推荐（用户 20261107 八组清单；前端同步）。
-	{"sidebarHoverLeft", LabTierRecommended, []string{"experimental_sidebar_hover_left"}},
-	{"sidebarHoverRight", LabTierRecommended, []string{"experimental_sidebar_hover_right"}},
+	{"sidebarHoverLeft", LabTierRecommended, []string{"experimental_sidebar_hover_left"}, "ui"},
+	{"sidebarHoverRight", LabTierRecommended, []string{"experimental_sidebar_hover_right"}, "ui"},
 	// 任务 940：对话权限选择器形态二选一（composer 权限档位：按钮组 vs 下拉框，
 	// zcode 同款下拉省空间）。
-	{"approvalSelect", LabTierRecommended, []string{"experimental_approval_select"}},
+	{"approvalSelect", LabTierRecommended, []string{"experimental_approval_select"}, "ui"},
 	// 任务 959 ①：对话 markdown 表格按栏宽自动换行（分栏拖窄后随新宽度
 	// 重排，不再横向溢出）。
-	{"tableWrap", LabTierRecommended, []string{"experimental_table_wrap"}},
+	{"tableWrap", LabTierRecommended, []string{"experimental_table_wrap"}, "ui"},
 	// 任务 959 ②：composer 分栏发送目标选择器形态二选一（按钮组 vs 下拉框，
 	// 复用 940 形态机制）。展示形态开关按 550 口径定档可选——不开启时
 	// composer 发送目标区与引入前逐字节一致（铁律 2，默认关）。
 	// tl1487 二组③：开启态下拉框位置改分栏下方（渲染面 Composer.tsx）。
-	{"sendTargetSelect", LabTierOptional, []string{"experimental_send_target_select"}},
+	{"sendTargetSelect", LabTierOptional, []string{"experimental_send_target_select"}, "ui"},
 	// tl1718：composer 工具组默认折叠（宽窗口同样折叠为单图标，工具全集在
 	// 既有「⋯ 工具」二级菜单查看——复用窄宽折叠形态与入口，菜单本体零改动）。
 	// 推荐档（工具栏常态占宽是 composer 宽度痛点，关闭即缺口持续存在）；
 	// 默认关=宽度驱动的折叠行为与引入前逐字节一致（铁律 2）。纯前端门，
 	// 设置保存即换态免重启。
-	{"composerToolsFold", LabTierRecommended, []string{"experimental_composer_tools_fold"}},
+	{"composerToolsFold", LabTierRecommended, []string{"experimental_composer_tools_fold"}, "ui"},
 	// tl1855：startupSplash 条目随撤开关退役（用户 20261127 实验室清理令件①）
 	// ——遮罩恒显，deprecated 清单承接存量手写键。
 	// 任务 742：心跳任务后台化（默认关）。开启后心跳触发不进标签栏（复用 264
 	// detached 语义，提交成功后 park）；原按 550 口径可选。
 	// tl1265 第2轮（2026-11-13 拍板 dec-73872eee136e22de）：可选→推荐——
 	// 关闭则心跳 tab 常驻堆积，tab 拥挤痛点（tl264）复发，属体验缺口（前端同步）。
-	{"heartbeatBackground", LabTierRecommended, []string{"experimental_heartbeat_background"}},
-	{"todoSidebar", LabTierRecommended, []string{"experimental_todo_sidebar"}},
-	{"promptHistoryPicker", LabTierRecommended, []string{"experimental_prompt_history_picker"}},
-	{"restartUpdate", LabTierRecommended, []string{"experimental_restart_update", "experimental_autonomous_update"}}, // autonomous_update 为 task 254 家族子键
-	{"sessionWall", LabTierRecommended, []string{"experimental_session_wall"}},
+	{"heartbeatBackground", LabTierRecommended, []string{"experimental_heartbeat_background"}, "ui"},
+	{"todoSidebar", LabTierRecommended, []string{"experimental_todo_sidebar"}, "ui"},
+	{"promptHistoryPicker", LabTierRecommended, []string{"experimental_prompt_history_picker"}, "ui"},
+	{"restartUpdate", LabTierRecommended, []string{"experimental_restart_update", "experimental_autonomous_update"}, "ui"}, // autonomous_update 为 task 254 家族子键
+	{"sessionWall", LabTierRecommended, []string{"experimental_session_wall"}, "ui"},
 	// tl1741：workflowPanel 条目随撤开关退役（用户 20261121 三拍；工作流模板
 	// 家族子键随之）——面板/模板常显，deprecated 清单承接存量键。
 	// tl1487 三组①：任务面板、子代理详情视图可选→推荐（用户 20261107 八组
 	// 清单；前端同步）。
-	{"subagentPanel", LabTierRecommended, []string{"experimental_subagent_panel"}},
-	{"subagentDetail", LabTierRecommended, []string{"experimental_subagent_detail"}},
+	{"subagentPanel", LabTierRecommended, []string{"experimental_subagent_panel"}, "ui"},
+	{"subagentDetail", LabTierRecommended, []string{"experimental_subagent_detail"}, "ui"},
 	// tl1487 二组⑤/⑥：任务完成摘要、自动加载更早消息可选→推荐（用户
 	// 20261107 八组清单；前端同步）。
-	{"completionSummary", LabTierRecommended, []string{"experimental_completion_summary"}},
-	{"autoLoadOlder", LabTierRecommended, []string{"experimental_auto_load_older"}},
+	{"completionSummary", LabTierRecommended, []string{"experimental_completion_summary"}, "ui"},
+	{"autoLoadOlder", LabTierRecommended, []string{"experimental_auto_load_older"}, "ui"},
 	// tl1265 第2轮（2026-11-13 拍板 dec-73872eee136e22de）：可选→推荐——
 	// 分栏是核心视图能力，关闭即能力缺失（recommended 定义），≥21 天零报障（前端同步）。
-	{"splitView", LabTierRecommended, []string{"experimental_split_view"}},
+	{"splitView", LabTierRecommended, []string{"experimental_split_view"}, "ui"},
 	// tl1487 三组②：草稿持久化、选区快捷操作可选→推荐（用户 20261107 八组
 	// 清单；前端同步）。
-	{"draftPersistence", LabTierRecommended, []string{"experimental_composer_draft"}},
-	{"selectionActions", LabTierRecommended, []string{"experimental_selection_actions"}},
-	{"questionSearch", LabTierRecommended, []string{"experimental_question_search"}},
+	{"draftPersistence", LabTierRecommended, []string{"experimental_composer_draft"}, "ui"},
+	{"selectionActions", LabTierRecommended, []string{"experimental_selection_actions"}, "ui"},
+	{"questionSearch", LabTierRecommended, []string{"experimental_question_search"}, "ui"},
 	// tl1487 四组：opencodeGoUsage 渲染表条目随「不提供开关、始终打开」移除
 	// （config 键整链退役，存量键走 deprecated 清单）；前端注册表保留
 	// recommended 展示行（783 成员行同 glmPlanUsage 口径，562 ③ feOnly 豁免）。
 	// tl1265 第2轮（2026-11-13 拍板 dec-73872eee136e22de）：可选→推荐——
 	// 关闭即失去 submit_feedback 工具+意见箱面板，反馈闭环入口缺失；≥21 天零报障
 	// （邻近 1494 属独立键 feedback_nudge，已 verified；前端同步）。
-	{"feedback", LabTierRecommended, []string{"experimental_feedback", "experimental_feedback_nudge"}}, // nudge 为 task 172 家族子键
+	{"feedback", LabTierRecommended, []string{"experimental_feedback", "experimental_feedback_nudge"}, "ui"}, // nudge 为 task 172 家族子键
 	// 任务 1024：composer 草稿优化（改写按钮）。
 	// tl1487 二组④：可选→推荐（用户 20261107 八组清单；前端同步）。
-	{"draftRewrite", LabTierRecommended, []string{"experimental_draft_rewrite"}},
+	{"draftRewrite", LabTierRecommended, []string{"experimental_draft_rewrite"}, "ui"},
 	// tl1544：运行中编辑历史消息回溯重发（EditAndResend 原子编排的运行中入口）。
-	{"editResend", LabTierOptional, []string{"experimental_edit_resend"}},
+	{"editResend", LabTierOptional, []string{"experimental_edit_resend"}, "ui"},
 	// ── observability（可观测性，2 项）───────────────────────────
-	{"monitoring", LabTierRecommended, []string{"experimental_session_monitor", "experimental_perf_monitor", "experimental_heap_high_profile"}}, // heap_high_profile 为 task 501 家族子键（rides perf_monitor）
-	{"subagentTps", LabTierOptional, []string{"experimental_subagent_tps"}},
+	{"monitoring", LabTierRecommended, []string{"experimental_session_monitor", "experimental_perf_monitor", "experimental_heap_high_profile"}, "observability"}, // heap_high_profile 为 task 501 家族子键（rides perf_monitor）
+	{"subagentTps", LabTierOptional, []string{"experimental_subagent_tps"}, "observability"},
 	// tl1746：任务面板（桌面内嵌只读直读 tasklist.db；铁律 2 默认关=命令面
 	// 板/实验室两入口零渲染，tl serve/export/tl.py 三件套照常）。路径覆盖为
 	// 家族子键（decision_pattern_file_path 先例）；未稳定档——一期纯只读
 	// 无写路径，二期（项目分库+工具内嵌）候拍板。
 	// tl1746 撤开关常开（1870）：面板无开关，卡仅保留 dbPath 家族子键（路径配置非开关）。
-	{"tasklistPanel", LabTierUnstable, []string{"tasklist_db_path"}},
+	{"tasklistPanel", LabTierUnstable, []string{"tasklist_db_path"}, "observability"},
 	// ── dev-debug（开发调试，2 项）───────────────────────────────
 	// tl1901（用户 20261130 四拍 / 宪法判据 D13）：恢复 CDP 调试端口开关——
 	// 有本机攻击面且非普遍需求，默认关、归位「设置 → 本地服务」页（不进实验
 	// 室），标识等级稳定（loopback-only 随机端口姿态不变）。
-	{"cdpDebugPort", LabTierStable, []string{"experimental_cdp_debug_port"}},
-	{"lifecycleNoiseGate", LabTierUnstable, []string{"experimental_lifecycle_noise_gate"}},
+	{"cdpDebugPort", LabTierStable, []string{"experimental_cdp_debug_port"}, "dev-debug"},
+	{"lifecycleNoiseGate", LabTierUnstable, []string{"experimental_lifecycle_noise_gate"}, "dev-debug"},
 	// ── storage（存储，5 项；846 增 homePointer，tl-1174 增 jsonlZstd，
 	// tl1875 增 attachmentDetach 已随特性退役（tl1904 方案B彻底删，20261201）。
 	// tl 1172：experimental_events_slim_oversize 以家族子键并入本卡（477
@@ -262,17 +263,17 @@ var labFeatureTiers = []labFeatureTier{
 	// （L1 折叠保留 10% 门槛；L2 整文件 zstd 归档无损可逆；L3 超大 tool 结果
 	// 确定性裁剪头尾+标记），档位可选，默认关=超限且 fold 不回本的会话维持
 	// 现状（left in place + WARN），铁律 2。
-	{"eventsRotation", LabTierOptional, []string{"events_auto_rotation", "experimental_events_slim_oversize"}},
+	{"eventsRotation", LabTierOptional, []string{"events_auto_rotation", "experimental_events_slim_oversize"}, "storage"},
 	// tl1787 续作：pre-repair 分叉的后台元信息拼接（未稳定档，铁律 2 默认
 	// 关=登记面与引入前逐字节一致）。挂在 events idle sweep tick 上的独立
 	// pass（Task 945 后台机制族），故与 eventsRotation 同域相邻登记。
-	{"prepairAutosplice", LabTierUnstable, []string{"experimental_prepair_autosplice"}},
+	{"prepairAutosplice", LabTierUnstable, []string{"experimental_prepair_autosplice"}, "storage"},
 	// tl2024：checkpoint 外部改动漂移检测（读侧防线，未稳定档，铁律 2 默认
 	// 关=load 路径零新增 IO）。storage 域相邻登记（与 eventsRotation/
 	// prepairAutosplice 同为会话存储面）：判中只上浮提示不阻断任何行为，
 	// 写路径零触碰。判据=形态层（checkpoint 解码 vs 事件重放 + mtime 联用），
 	// 不含内容亲缘判断（tl2003 亲缘闸判例 #8294/#8457/tl1459）。
-	{"checkpointDrift", LabTierUnstable, []string{"experimental_checkpoint_drift"}},
+	{"checkpointDrift", LabTierUnstable, []string{"experimental_checkpoint_drift"}, "storage"},
 	// tl1338（用户 2026-11-01 拍板）：未稳定→稳定。fork 已锁定 v3（916），卡内
 	// 余项（v4/v5 迁移、扫描清理）皆迁移工具非实验能力。
 	// tl1741：sessionStorage 档位条目随「稳定档不再提供开关」撤出实验室 UI
@@ -281,86 +282,94 @@ var labFeatureTiers = []labFeatureTier{
 	// 做降级决定），REASONIX_SESSION_STORAGE env override 语义不变。
 	// 任务 846：配置数据目录可更改（home-pointer.json + 事务化迁移向导）。
 	// 开关只守写路径（设置页入口+向导）；默认关=无入口、无指针文件=零行为。
-	{"homePointer", LabTierUnstable, []string{"experimental_home_pointer"}},
+	{"homePointer", LabTierUnstable, []string{"experimental_home_pointer"}, "storage"},
 	// tl-1174：冷会话主转录整文件 zstd 压缩（热会话保持明文，冷读透明解压、
 	// 恢复活跃时物化回明文）。存储优化型实验开关，档位=可选（用户 20261026 定：
 	// 未来稳定后再考虑提升到推荐）——不开启时会话文件与引入前逐字节一致
 	// （铁律 2，默认关）：不压、不建归档、无额外文件，空闲 sweep 每 tick
 	// 现读开关（921 先例），翻转免重启。
 	// tl1487 六组：冷会话 zstd 归档可选→推荐（用户 20261107 八组清单；前端同步）。
-	{"jsonlZstd", LabTierRecommended, []string{"experimental_jsonl_zstd"}},
+	{"jsonlZstd", LabTierRecommended, []string{"experimental_jsonl_zstd"}, "storage"},
 	// ── infra（基础设施，5 项；785 退役 S1 常驻底座开关，790 增 acpListen，tl-1048 退役 zcodeTaskBus）──────
 	// tl1741：runtimeReuse 条目随撤开关退役（用户 20261121 三拍）——复用池
 	// 无条件启用，deprecated 清单承接存量手写键。
 	// tl-1048：zcodeTaskBus 卡随 8787 任务总线退役（原 unstable，键 experimental_zcode_task_bus）。
-	{"acpListen", LabTierUnstable, []string{"experimental_acp_listen", "acp_listen_port"}}, // 任务 790：ACP 常驻监听（端口键为家族子键，仅开关开时生效）
-	{"sessionCwdFollow", LabTierUnstable, []string{"experimental_session_cwd_follow"}},     // 任务 545：会话 cwd 跟随，默认关新实验
+	{"acpListen", LabTierUnstable, []string{"experimental_acp_listen", "acp_listen_port"}, "infra"}, // 任务 790：ACP 常驻监听（端口键为家族子键，仅开关开时生效）
+	{"sessionCwdFollow", LabTierUnstable, []string{"experimental_session_cwd_follow"}, "infra"},     // 任务 545：会话 cwd 跟随，默认关新实验
 	// tl1487 二组①：标签权限指示未稳定→可选（用户 20261107 八组清单；前端同步）。
-	{"tabModeTint", LabTierOptional, []string{"tab_permission_indicator", "experimental_tab_mode_tint"}},                                                        // 任务 651：标签权限指示三档（badge|off|background），后者为 504 legacy 别名键
-	{"orphanHandling", LabTierRecommended, []string{"experimental_orphan_handling", "experimental_orphan_lease_reclaim", "experimental_recovery_orphan_sweep"}}, // 后两个为 task 449 迁移遗留键；任务 992：随复用池升推荐（用户 1018）
+	{"tabModeTint", LabTierOptional, []string{"tab_permission_indicator", "experimental_tab_mode_tint"}, "infra"},                                                        // 任务 651：标签权限指示三档（badge|off|background），后者为 504 legacy 别名键
+	{"orphanHandling", LabTierRecommended, []string{"experimental_orphan_handling", "experimental_orphan_lease_reclaim", "experimental_recovery_orphan_sweep"}, "infra"}, // 后两个为 task 449 迁移遗留键；任务 992：随复用池升推荐（用户 1018）
 	// tl1265 第2轮（2026-11-13 拍板 dec-73872eee136e22de）：未稳定→可选——
 	// 四采样点 ≥21 天持续开启零报障，正面使用实例 tl1536（二维码分享；前端同步）。
-	{"localServer", LabTierOptional, []string{"experimental_local_server"}},
+	{"localServer", LabTierOptional, []string{"experimental_local_server"}, "infra"},
 	// ── tool-opt（工具优化，4 项；815 登记窗口：789 证据门宽松转正入表；
 	//    943 族拆两卡：multiEditInjection 独立入表；979 capabilityGroups
 	//    自 labNonFeatureKeys 豁免表转正入表）──
-	{"toolOptimizations", LabTierRecommended, []string{"experimental_tool_optimizations"}}, // 任务 603：「工具优化」族首件（edit readBack + evidence gate 联动）；任务 783④：编辑读回（readBack）随 22.5 交付转正，未稳定→推荐（前端注册表同步升档，562 两侧一致断言守护）；任务 943：族拆两键后本键只管 readBack 面
+	{"toolOptimizations", LabTierRecommended, []string{"experimental_tool_optimizations"}, "tool-opt"}, // 任务 603：「工具优化」族首件（edit readBack + evidence gate 联动）；任务 783④：编辑读回（readBack）随 22.5 交付转正，未稳定→推荐（前端注册表同步升档，562 两侧一致断言守护）；任务 943：族拆两键后本键只管 readBack 面
 	// 任务 789/815：编辑证据门宽松模式（工具优化卡成员行，未稳定档默认关）。
 	// 789 先行（Go 侧开关+前端登记半程），815 登记窗口补齐设置页入口后转正入表。
 	// tl1487 七组②：工具优化五项全部可选→推荐（用户 20261107 八组清单；前端同步）。
-	{"editEvidenceRelaxed", LabTierRecommended, []string{"experimental_edit_evidence_relaxed"}},
+	{"editEvidenceRelaxed", LabTierRecommended, []string{"experimental_edit_evidence_relaxed"}, "tool-opt"},
 	// 任务 943：multi_edit 直注独立卡（原族键第二效果拆出，可选档——550 口径：
 	// 不开启只小幅影响，multi_edit 仍可经 use_capability 调用）。
-	{"multiEditInjection", LabTierRecommended, []string{"experimental_multi_edit_injection"}},
+	{"multiEditInjection", LabTierRecommended, []string{"experimental_multi_edit_injection"}, "tool-opt"},
 	// 任务 979：能力组披露 + session_hub 聚合件 + 常驻目录组归属（953/954/955
 	// 三件共用一键，config.go 用户拍板「提效类可选档」）——979 补设置页入口
 	// 自豁免表转正；工具优化聚合页成员行，重启生效（boot 快照三处门控）。
-	{"capabilityGroups", LabTierRecommended, []string{"experimental_capability_groups"}},
+	{"capabilityGroups", LabTierRecommended, []string{"experimental_capability_groups"}, "tool-opt"},
 	// tl-1218：multi_edit 三条增强（工具优化聚合页成员行，可选档，默认关
 	// 重启生效）。①错误详情增强 ②证据门连坐收窄 ③跳过失败项模式。
-	{"multiEditErrorDetail", LabTierRecommended, []string{"experimental_multi_edit_error_detail"}},
-	{"multiEditEvidenceNarrow", LabTierRecommended, []string{"experimental_multi_edit_evidence_narrow"}},
-	{"multiEditSkipFailed", LabTierRecommended, []string{"experimental_multi_edit_skip_failed"}},
+	{"multiEditErrorDetail", LabTierRecommended, []string{"experimental_multi_edit_error_detail"}, "tool-opt"},
+	{"multiEditEvidenceNarrow", LabTierRecommended, []string{"experimental_multi_edit_evidence_narrow"}, "tool-opt"},
+	{"multiEditSkipFailed", LabTierRecommended, []string{"experimental_multi_edit_skip_failed"}, "tool-opt"},
 	// ── network（网络，1 项）────────────────────────────────────
 	// 任务 1056：网络重试预算分级（dial 短超时快退避 + MaxRetries/DialTimeout
 	// 配置化 + 强制重解析 DNS + turn 级 wall-clock 上限）。未稳定档默认关——
 	// 涉及全 provider 共享路径语义变更（retry.go 是 anthropic/openai/responses
 	// 共用的 SendWithRetry  chokepoint），铁律 2：不开启时请求序列与失败语义
 	// 与现状一致（[network.retry_budget] 默认不渲染任何非默认值）。
-	{"networkRetryBudget", LabTierUnstable, []string{"network_retry_budget"}},
+	{"networkRetryBudget", LabTierUnstable, []string{"network_retry_budget"}, "network"},
+}
+
+// labExemptKey：labNonFeatureKeys 的值结构——豁免理由 + 宪法 D13 owner。
+// tl2041 D 段：owner=需要它的那类用户/维护域（判据 D13 口径），gate 断言
+// 缺 owner 即红；reason 保留原豁免口径（为何非表A 46 项、无实验室卡）。
+type labExemptKey struct {
+	reason string
+	owner  string
 }
 
 // labNonFeatureKeys：渲染表里存在、但不属于表A 46 项的实验室族键（豁免门禁，
-// 逐键给理由；键消亡后应从此清单移除）。
-var labNonFeatureKeys = map[string]string{
-	"experimental_preapprove_managed":            "task 231/364 域：入口并入 autopilot 卡，非表A 46 项，不挂档位",
-	"experimental_cascade_approval":              "task 225：派遣审批回投任务源（815 核验：sessionCollab 卡内行级开关已交付，非缺口；家族伴生行不挂独立徽章，621 附属行口径）",
-	"experimental_fallback_model":                "task 242：额度耗尽切 fallback_model（815 核验：722 点1 已迁 modelStrategy 卡行级开关+灯，非缺口；模型策略域伴生行不挂独立徽章）",
-	"experimental_collab_background_delivery":    "task 224：协作投递后台化——boot-resolved 服务端开关（collab_drain_gate.go：drain_inbox 注册与 pump 跳过均取 boot 快照，翻转重启才生效），config-only 是合理形态（815 定档不建卡）",
-	"experimental_collab_admission_gate":         "tl1340：投递泵准入策略表代码门（来源×名单×@→三值确定性判定，先于模型语义层）+ 结构化决策日志 + 滞留 WARN——live 读每 pass 生效，判定只改路由不改消费权，config-only 手编键（默认关=泵逐字节旧行为）",
-	"experimental_parallel_writer_readonly_bash": "task 573：并行 writer 只读 bash 回退（写隔离伴生开关，write_paths 象限自证能力，实验室 tab 无入口）",
-	"experimental_gc_child_session":              "task 540：GC 远端派生子会话（serve 域开关，能力经 /capabilities 下发给 GrandCouncil 客户端，桌面实验室 tab 无入口）",
-	"experimental_pending_cards":                 "task 408：异步决策点回访待批卡片（审批语义外的用户级记账，config.toml 开关，实验室 tab 无入口）",
-	"experimental_general_purpose_subagent":      "task 632：通用型写者 profile 暴露开关（任务 632 交付，档位待用户定档后入表A；实验室 tab 暂无入口）",
-	"experimental_effort_cross_model_map":        "tl 1169：切模型档位按相对位置映射（rank-based）的总闸——desktop 模型快路径消费，实验室 tab 暂无入口（手写 TOML 键；默认关=1161b 折叠行为不变）",
+// 逐键给理由；键消亡后应从此清单移除）。tl2041 D 段起每条目带 owner 列。
+var labNonFeatureKeys = map[string]labExemptKey{
+	"experimental_preapprove_managed":            {reason: "task 231/364 域：入口并入 autopilot 卡，非表A 46 项，不挂档位", owner: "autopilot 审批域（任务源消费方）"},
+	"experimental_cascade_approval":              {reason: "task 225：派遣审批回投任务源（815 核验：sessionCollab 卡内行级开关已交付，非缺口；家族伴生行不挂独立徽章，621 附属行口径）", owner: "autopilot 派遣审批域"},
+	"experimental_fallback_model":                {reason: "task 242：额度耗尽切 fallback_model（815 核验：722 点1 已迁 modelStrategy 卡行级开关+灯，非缺口；模型策略域伴生行不挂独立徽章）", owner: "模型策略域（额度耗尽切档用户）"},
+	"experimental_collab_background_delivery":    {reason: "task 224：协作投递后台化——boot-resolved 服务端开关（collab_drain_gate.go：drain_inbox 注册与 pump 跳过均取 boot 快照，翻转重启才生效），config-only 是合理形态（815 定档不建卡）", owner: "协作投递泵（serve 域）"},
+	"experimental_collab_admission_gate":         {reason: "tl1340：投递泵准入策略表代码门（来源×名单×@→三值确定性判定，先于模型语义层）+ 结构化决策日志 + 滞留 WARN——live 读每 pass 生效，判定只改路由不改消费权，config-only 手编键（默认关=泵逐字节旧行为）", owner: "协作投递泵路由（serve 域）"},
+	"experimental_parallel_writer_readonly_bash": {reason: "task 573：并行 writer 只读 bash 回退（写隔离伴生开关，write_paths 象限自证能力，实验室 tab 无入口）", owner: "并行 writer 写隔离（自动化域）"},
+	"experimental_gc_child_session":              {reason: "task 540：GC 远端派生子会话（serve 域开关，能力经 /capabilities 下发给 GrandCouncil 客户端，桌面实验室 tab 无入口）", owner: "GC/GrandCouncil 客户端（serve 域）"},
+	"experimental_pending_cards":                 {reason: "task 408：异步决策点回访待批卡片（审批语义外的用户级记账，config.toml 开关，实验室 tab 无入口）", owner: "autopilot 异步决策回访域"},
+	"experimental_general_purpose_subagent":      {reason: "task 632：通用型写者 profile 暴露开关（任务 632 交付，档位待用户定档后入表A；实验室 tab 暂无入口）", owner: "任务编排域（子代理 profile 用户）"},
+	"experimental_effort_cross_model_map":        {reason: "tl 1169：切模型档位按相对位置映射（rank-based）的总闸——desktop 模型快路径消费，实验室 tab 暂无入口（手写 TOML 键；默认关=1161b 折叠行为不变）", owner: "desktop 模型快路径域（切模型用户）"},
 	// ── tl1598 违宪审查 20261115 补账（违宪-1）：以下 11 键全部确立前引入、
 	//    从未落任何登记表（三表并集对账 108-97=11，双周清账轮按表点名清不到）。
 	//    逐键甄别后归本豁免表——全部为「无实验室设置页入口的手写 TOML /
 	//    config-only 开关」（这正是它们此前漏账的原因：渲染表面看不到它们）。
 	//    纯登记不动行为语义；7 个默认关键的转正/删除留双周清账轮按三终局裁。
 	//    宪法 IV 门禁：TestExperimentalKeysAllRegisteredInLedgers——新增
-	//    experimental_* 键不落三表之一即红。
-	"experimental_ui_driver":                   "task 233：ui_interact 受控 UI 驱动工具（activate/click/type/key，agent 运行验证用）——高危能力须显式 opt-in，手写 TOML 键（无实验室 tab 入口）",
-	"experimental_event_trigger":               "task 230：事件触发引擎 live 消费者总闸（phase 1 引擎为库形态、无默认消费面，event_wait 不依赖它）——手写 TOML 键（无实验室 tab 入口）",
-	"experimental_tool_flood_limit":            "task 243 A1：每回合工具调用上限（16，超限整批取消+结构化续跑提示）——单回合计数面（跨回合防重复归 storm breaker），手写 TOML 键（无实验室 tab 入口）",
-	"experimental_session_control":             "task 274/tl1311：跨会话控制工具（stop/set_model fail-closed，中途回合拒绝换模型）——agent 工具注册面开关+能力组披露（capability/groups.go），手写 TOML 键（无实验室 tab 入口）",
-	"experimental_gc_manage_sessions":          "task 911：GC 远端客户端分组名册管理（serve 域 boot-resolved 开关，能力经 /capabilities 下发给 GrandCouncil 客户端，桌面实验室 tab 无入口；gc_child_session 同族先例）",
-	"experimental_curate_context":              "tl1378 增量1：curate_context 工具（模型把单条已处理工具结果置换为一行注记，prompt-cache 低温维护，补 fold 冷却窗空档）——模型可见面注册开关，手写 TOML 键（无实验室 tab 入口）",
-	"experimental_review_hint":                 "tl1378 增量2：压缩审查提示层（按批量/增量阈值在工具结果后追加 advisory line，只提示不压缩）——宿主提示面开关，手写 TOML 键（无实验室 tab 入口）",
-	"experimental_subagent_messaging":          "task 616：子代理消息通道总闸（parent send_message 工具+桌面 subagent 面板 send box+mailbox 持久化）——默认开 nil=ON（用户 2026-10-08 裁定的 fork 默认关规则例外，见 config.go 字段注释），面板内嵌面无独立实验室卡",
-	"experimental_session_selfheal":            "task 1011：会话自愈修复动作（选中头被更长新链支配时切链+超窗投影本地瘦身，逐步备份可逆）——默认开 nil=ON（1010 检测常在、1011 只补修复），显式 false 回 1010 只读姿态；config-only 逃生阀键",
-	"experimental_session_reminders":           "task 1001：会话延时自提醒工具（session_remind set|cancel|list+到期注入+任务 579 空闲桥）——默认开 nil=ON（拍板 commit 9457057：纯增量实验默认开以便发现），工具注册面开关，无独立实验室卡",
-	"experimental_reasoning_only_continuation": "tl1166：reasoning-only 终局修复（仅含推理的空答案回合一次提醒直答+双思考段合成展示，每回合有界）——默认开 nil=ON（只改已破回正常回合逐字节），经 ReasoningOnlyContinuationEnabled() helper 读；config-only 逃生阀键",
+	//    experimental_* 键不落三表之一即红；tl2041 D 段起缺 owner 同红。
+	"experimental_ui_driver":                   {reason: "task 233：ui_interact 受控 UI 驱动工具（activate/click/type/key，agent 运行验证用）——高危能力须显式 opt-in，手写 TOML 键（无实验室 tab 入口）", owner: "自动化工具链（agent 运行验证）"},
+	"experimental_event_trigger":               {reason: "task 230：事件触发引擎 live 消费者总闸（phase 1 引擎为库形态、无默认消费面，event_wait 不依赖它）——手写 TOML 键（无实验室 tab 入口）", owner: "事件引擎库消费者（phase 1 无默认面）"},
+	"experimental_tool_flood_limit":            {reason: "task 243 A1：每回合工具调用上限（16，超限整批取消+结构化续跑提示）——单回合计数面（跨回合防重复归 storm breaker），手写 TOML 键（无实验室 tab 入口）", owner: "回合工具防刷（storm breaker 族）"},
+	"experimental_session_control":             {reason: "task 274/tl1311：跨会话控制工具（stop/set_model fail-closed，中途回合拒绝换模型）——agent 工具注册面开关+能力组披露（capability/groups.go），手写 TOML 键（无实验室 tab 入口）", owner: "跨会话控制工具（自动化工具链）"},
+	"experimental_gc_manage_sessions":          {reason: "task 911：GC 远端客户端分组名册管理（serve 域 boot-resolved 开关，能力经 /capabilities 下发给 GrandCouncil 客户端，桌面实验室 tab 无入口；gc_child_session 同族先例）", owner: "GC/GrandCouncil 客户端（serve 域）"},
+	"experimental_curate_context":              {reason: "tl1378 增量1：curate_context 工具（模型把单条已处理工具结果置换为一行注记，prompt-cache 低温维护，补 fold 冷却窗空档）——模型可见面注册开关，手写 TOML 键（无实验室 tab 入口）", owner: "模型可见面（prompt-cache 维护）"},
+	"experimental_review_hint":                 {reason: "tl1378 增量2：压缩审查提示层（按批量/增量阈值在工具结果后追加 advisory line，只提示不压缩）——宿主提示面开关，手写 TOML 键（无实验室 tab 入口）", owner: "宿主压缩审查提示面"},
+	"experimental_subagent_messaging":          {reason: "task 616：子代理消息通道总闸（parent send_message 工具+桌面 subagent 面板 send box+mailbox 持久化）——默认开 nil=ON（用户 2026-10-08 裁定的 fork 默认关规则例外，见 config.go 字段注释），面板内嵌面无独立实验室卡", owner: "子代理消息通道（面板+mailbox 用户）"},
+	"experimental_session_selfheal":            {reason: "task 1011：会话自愈修复动作（选中头被更长新链支配时切链+超窗投影本地瘦身，逐步备份可逆）——默认开 nil=ON（1010 检测常在、1011 只补修复），显式 false 回 1010 只读姿态；config-only 逃生阀键", owner: "会话自愈（投影修复）"},
+	"experimental_session_reminders":           {reason: "task 1001：会话延时自提醒工具（session_remind set|cancel|list+到期注入+任务 579 空闲桥）——默认开 nil=ON（拍板 commit 9457057：纯增量实验默认开以便发现），工具注册面开关，无独立实验室卡", owner: "会话自提醒（定时注入用户）"},
+	"experimental_reasoning_only_continuation": {reason: "tl1166：reasoning-only 终局修复（仅含推理的空答案回合一次提醒直答+双思考段合成展示，每回合有界）——默认开 nil=ON（只改已破回正常回合逐字节），经 ReasoningOnlyContinuationEnabled() helper 读；config-only 逃生阀键", owner: "推理空答案回合修复（长思考 provider 用户）"},
 	// tl2041 墓碑清理批：experimental_safety_cost_control（tl1816）/
 	// experimental_subagent_policy（tl1933）/ experimental_live_compact（tl1954）/
 	// experimental_compact_model（tl2002）四键自 struct 退役（tombstone 窗口
@@ -371,50 +380,51 @@ var labNonFeatureKeys = map[string]string{
 }
 
 // labSpecialKeys：非 experimental_ 前缀、但属于实验室特性开关键的渲染键
-// （连同 experimental_* 一起纳入门禁扫描范围）。
-var labSpecialKeys = map[string]bool{
+// （连同 experimental_* 一起纳入门禁扫描范围）。tl2041 D 段起值为 owner 列
+// （归属卡/域），gate 断言缺 owner 即红。
+var labSpecialKeys = map[string]string{
 	// tl1741："autopilot" 随撤开关出表（键退役，deprecated 清单承接）。
-	"optimistic_write":      true,
-	"session_storage":       true,
-	"events_auto_rotation":  true,
-	"collab_inbox_merge":    true,
-	"collab_guidance_merge": true,
-	"trace_as_state":        true,
+	"optimistic_write":      "optimisticParallel 卡（提效域）",
+	"session_storage":       "sessionStorage（916 设置锁定，迁移工具面延续；storage 域）",
+	"events_auto_rotation":  "eventsRotation 卡（storage 域）",
+	"collab_inbox_merge":    "messageMerge 卡（提效域）",
+	"collab_guidance_merge": "messageMerge 卡（提效域）",
+	"trace_as_state":        "traceAsState 卡（提效域）",
 	// 任务 707：compact_model 是压缩模型指定的偏好键（无 experimental_ 前缀的
 	// 实验室特性键，随 compactModel 档位族登记）。
-	"compact_model": true,
+	"compact_model": "compressOpt 卡（提效域家族子键，tl2002 常驻化）",
 	// 任务 722：安全/成本控制三个细粒度子开关（无 experimental_ 前缀的实验室
 	// 特性键，随 safetyCostControl 档位族登记；条件渲染——nil=跟随总开关不落盘）。
-	"safety_idle_terminate":     true,
-	"safety_loop_streak_note":   true,
-	"safety_event_wait_recheck": true,
+	"safety_idle_terminate":     "safetyCostControl 卡（722 子开关）",
+	"safety_loop_streak_note":   "safetyCostControl 卡（722 子开关）",
+	"safety_event_wait_recheck": "safetyCostControl 卡（722 子开关）",
 	// 任务 651：tab 权限指示三档键（无 experimental_ 前缀的实验室特性键，
 	// 随 tabModeTint 档位族登记）。
-	"tab_permission_indicator": true,
+	"tab_permission_indicator": "tabModeTint 卡（infra 域）",
 	// 任务 790：ACP 常驻监听端口键（无 experimental_ 前缀的实验室特性键，
 	// 随 acpListen 档位族登记；0 = 默认 8790）。
-	"acp_listen_port": true,
+	"acp_listen_port": "acpListen 卡（infra 域家族子键）",
 	// 任务 801：决策模式固化链三键（无 experimental_ 前缀的实验室特性键，
 	// 随 decisionPatterns 档位族登记：文件位置/整合阈值/跳过人工批准）。
-	"decision_pattern_file_path":    true,
-	"decision_pattern_threshold":    true,
-	"decision_pattern_auto_approve": true,
+	"decision_pattern_file_path":    "decisionPatterns 卡（自动化域家族子键）",
+	"decision_pattern_threshold":    "decisionPatterns 卡（自动化域家族子键）",
+	"decision_pattern_auto_approve": "decisionPatterns 卡（自动化域家族子键）",
 	// 任务 1069：模型提前结束判定器续轮提醒主开关（无 experimental_ 前缀的
 	// 实验室特性键，117 首落地，本件补实验室设置页入口，随 stalledIntentNudge
 	// 档位族登记）。
-	"stalled_intent_nudge": true,
+	"stalled_intent_nudge": "stalledIntentNudge 卡（自动化域）",
 	// 任务 1070：standard_continuation 是 Standard 流续跑总闸的实验室特性键
 	// （无 experimental_ 前缀，随 standardContinuation 档位族登记）。
-	"standard_continuation": true,
+	"standard_continuation": "standardContinuation 卡（自动化域）",
 	// tl 1105：interrupted_auto_resume 是中断自动续轮的实验室特性键
 	// （无 experimental_ 前缀，随 interruptedAutoResume 档位族登记）。
-	"interrupted_auto_resume": true,
+	"interrupted_auto_resume": "interruptedAutoResume 卡（自动化域）",
 	// 任务 1056：network_retry_budget 是 [network.retry_budget] 实验室特性键
 	// （无 experimental_ 前缀，随 networkRetryBudget 档位族登记）。
-	"network_retry_budget": true,
+	"network_retry_budget": "networkRetryBudget 卡（网络域）",
 	// tl1835：goal_budget_confirm 是 goalMode 激活确认弹窗的实验室特性键
 	// （无 experimental_ 前缀，随 goalBudgetConfirm 档位族登记）。
-	"goal_budget_confirm": true,
+	"goal_budget_confirm": "goalBudgetConfirm 卡（自动化域）",
 }
 
 // RenderTOML renders the config as annotated TOML in the `reasonix setup` house style:
