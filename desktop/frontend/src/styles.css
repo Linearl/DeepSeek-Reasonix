@@ -44793,6 +44793,61 @@ button.statusbar__mcp:focus-visible {
   white-space: pre-wrap;
   word-break: break-word;
 }
+/* tl2035: 长文本粘贴块默认折叠——摘要行（首行 preview + 行数/字符数徽标 +
+   展开钮），形态抄任务 705/811 的 im-source-card__fold 族；全部走既有主题
+   token，三主题×明暗随 token 自动适配。折叠纯显示层：全文留在展开态与
+   模型上下文里，fold 仅视觉。 */
+.channel-chat__fold {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  white-space: nowrap;
+}
+.channel-chat__fold-preview {
+  flex: 1 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  opacity: 0.88;
+}
+.channel-chat__fold-meta {
+  flex: 0 0 auto;
+  padding: 1px 8px;
+  border: 1px solid var(--border-soft);
+  border-radius: var(--radius-pill);
+  background: color-mix(in srgb, var(--bg-soft) 72%, var(--bg-elev));
+  color: var(--fg-dim);
+  font-size: var(--text-xs);
+}
+.channel-chat__fold-toggle {
+  flex: 0 0 auto;
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  border: 0;
+  padding: 2px 6px;
+  border-radius: var(--radius-md);
+  background: transparent;
+  color: var(--accent);
+  font: inherit;
+  font-size: var(--text-sm);
+  font-weight: 650;
+  cursor: pointer;
+  transition: color var(--dur-fast), background var(--dur-fast);
+}
+.channel-chat__fold-toggle:hover {
+  background: var(--accent-soft);
+  color: var(--accent-strong);
+}
+.channel-chat__fold-toggle svg {
+  transition: transform var(--dur-fast);
+}
+.channel-chat__fold-toggle[data-expanded="true"] svg {
+  transform: rotate(180deg);
+}
+.channel-chat__unfold .channel-chat__fold-toggle {
+  margin-top: 4px;
+}
 .channel-chat__receipts {
   display: flex;
   flex-wrap: wrap;
