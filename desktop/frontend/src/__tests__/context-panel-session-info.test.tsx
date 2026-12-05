@@ -47,6 +47,22 @@ function installDom() {
     pretendToBeVisual: true,
     url: "http://localhost/",
   });
+  // tl2050 随件加固：本套件断言 en 词条字面，但 Node ≥21 的全局 navigator.language
+  // 读 OS locale（本机 zh-CN，且不受 LANG/LC_ALL 影响）——detectLocale("") 解析成 zh，
+  // LocaleProvider 异步懒载 zh 词典，加载完成的窗口内 t() 输出中文 → 英文断言随词典
+  // 加载时序翻转（全量跑 UNREGISTERED_FAIL 三词条缺、单跑绿，tl2050 判例）。测试意图
+  // 是 en 形态，锁死检测输入；Proxy 透传其余 navigator 面不伤 jsdom/React 的读取。
+  const realNavigator = globalThis.navigator;
+  Object.defineProperty(globalThis, "navigator", {
+    value: new Proxy(realNavigator, {
+      get(target, prop) {
+        if (prop === "language") return "en-US";
+        const v = Reflect.get(target, prop, target);
+        return typeof v === "function" ? v.bind(target) : v;
+      },
+    }),
+    configurable: true,
+  });
   (globalThis as typeof globalThis & { IS_REACT_ACT_ENVIRONMENT: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
   globalThis.window = dom.window as unknown as Window & typeof globalThis;
   globalThis.document = dom.window.document;
