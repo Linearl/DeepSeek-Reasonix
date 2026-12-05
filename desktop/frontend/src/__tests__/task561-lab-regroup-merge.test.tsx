@@ -137,7 +137,8 @@ console.log("\ntask 561 lab regroup + merged cards");
   // tl1816：pinnedIndex 独立卡移组安全/成本控制卡成员行，「记忆与上下文」
   // 组退役——28→27（tl1772 memoryIndexSlim 同款）。tl1855：「启动与加载」
   // 卡随撤开关整体退役（页内仅启动遮罩一项）——27→26。
-  ok(defEntries.length === 26, `default layout carries exactly 26 rail entries (tl1855 retired the startupLoading card; got ${defEntries.length})`);
+  // tl2024：checkpointDrift 入存储组——26→27（基点预存红收口，tl2039）。
+  ok(defEntries.length === 27, `default layout carries exactly 27 rail entries (tl2024 checkpointDrift rides storage; got ${defEntries.length})`);
   // yaml 与内置默认同构同序（yaml 用 6 空格缩进标 entries、10 空格标 members）。
   const yamlText = readFileSync(fileURLToPath(new URL("../lab/lab-layout.yaml", import.meta.url)), "utf8");
   const yamlEntries = [...yamlText.matchAll(/^ {6}- id: (\w+)$/gm)].map((m) => m[1]);
@@ -180,11 +181,13 @@ console.log("\ntask 561 lab regroup + merged cards");
   // efficiency 6→5 → 2/4/8/4/1/3/6/1。
   // tl1816：pinnedIndex 出「记忆与上下文」组（并入安全/成本控制卡成员行，
   // 该组退役）→ 4/5/8/4/1/3/2（七组，总数 27）。tl1855：startupLoading 卡
-  // 退役 → ui 8→7，总数 26。
+  // 退役 → ui 8→7，总数 26。tl2024：checkpointDrift 卡入存储组 → storage
+  // 3→4、总数 27（本 pin 漏跟=基点预存红，tl2039 顺手收口；tl2039 成员行
+  // 登记不占 rail，census 不变）。
   ok(groups["automation"] === 4 && groups["efficiency"] === 5 && groups["ui"] === 7 &&
-     groups["observability"] === 4 && groups["dev-debug"] === 1 && groups["storage"] === 3 && groups["infra"] === 2 &&
+     groups["observability"] === 4 && groups["dev-debug"] === 1 && groups["storage"] === 4 && groups["infra"] === 2 &&
      groups["memory-context"] === undefined,
-    `group counts are 4/5/7/4/1/3/2 across 7 groups (tl1816 retired the memory-context group, tl1855 retired the startupLoading card; got ${JSON.stringify(groups)})`);
+    `group counts are 4/5/7/4/1/4/2 across 7 groups (tl2024 checkpointDrift rides storage; got ${JSON.stringify(groups)})`);
   ok(new Set(defEntries).size === defEntries.length, "no duplicate rail ids");
   // 任务 722 六点：safetyCostControl 在提效组；sessionCollabAutoFold /
   // messageMerge 以成员身份存在，不再占 rail 入口（tl2002: compactModel 成员
@@ -203,9 +206,11 @@ console.log("\ntask 561 lab regroup + merged cards");
   ok(!eff!.entries.some((e: { id: string }) => e.id === "memoryIndexSlim"),
     "tl1772: no standalone memoryIndexSlim entry remains in the efficiency group");
   // tl1816：pinnedIndex 移组收口——「记忆与上下文」组整组消失、成员行落位
-  // 安全/成本控制卡（档位与键不动；灯键随迁 onKeys）。
-  ok(memberIds.includes("pinnedIndex") && safety!.members!.find((m: { id: string }) => m.id === "pinnedIndex")?.tier === "optional",
-    "tl1816: pinnedIndex rides as an optional safetyCostControl member (tier unchanged)");
+  // 安全/成本控制卡（灯键随迁 onKeys）。
+  // tl2039（图8）：档位可选→推荐（用户「设置为推荐」；Go 渲染表同步翻，
+  // 默认关语义不变——档位只表达成熟度）。
+  ok(memberIds.includes("pinnedIndex") && safety!.members!.find((m: { id: string }) => m.id === "pinnedIndex")?.tier === "recommended",
+    "tl2039: pinnedIndex rides as a recommended safetyCostControl member");
   ok(safety!.onKeys.includes("experimentalPinnedIndex"),
     "tl1816: the pinnedIndex light key rides with the re-home (onKeys)");
   ok(!LAB_LAYOUT_DEFAULT_DATA.groups.some((g: { key: string }) => g.key === "memory-context"),

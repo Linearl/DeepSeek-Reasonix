@@ -87,9 +87,11 @@ const membersOf = (id: string) => findLabEntry(LAB_LAYOUT_DEFAULT_DATA, id)?.mem
   //   摘除，改钉该组不再存在。
   ok(entryIdsOf("dev-debug").join(",") === "devDebug" && entryIdsOf("memory-context").length === 0,
     "① dev-debug stays a single-card group; memory-context retired by tl1816 (pinnedIndex re-homed)");
+  // tl2024：checkpointDrift（外部改动漂移检测）入存储组——storage 精确清单
+  // 随件 +1（本 pin 漏跟=基点预存红，tl2039 顺手收口）。
   ok(entryIdsOf("infra").join(",") === "resourceGovernance,toolOptimizations" &&
-     entryIdsOf("storage").join(",") === "sessionStore,homePointer,jsonlZstd",
-    "① infra/storage residual standalone entries (tl1741r2: governance card body restored)");
+     entryIdsOf("storage").join(",") === "sessionStore,homePointer,jsonlZstd,checkpointDrift",
+    "① infra/storage residual standalone entries (tl1741r2 governance card restored; tl2024 checkpointDrift rides storage)");
 }
 
 // ── ② 卡内关联说明完整（依赖/派生）──

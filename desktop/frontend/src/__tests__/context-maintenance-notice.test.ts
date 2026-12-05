@@ -81,11 +81,14 @@ ok(
 // tl1656 把 canonical 的取数从字面 `context?.maintenance?.canonicalTokens` 重构成
 // 先取 maintenanceInfo 再读 `maintenanceInfo?.canonicalTokens`——语义不变，钉按
 // 字面 grep 失配（基线 59f4eed299 即红，本件顺手把钉收成语义等价的两种写法）。
+// tl1752 单源收口：主读数取数再重构为 resolveContextDisplayMetrics 唯一真相源
+// （projectedTokens/canonicalTokens 自解构变量承载，字面链彻底消失）——语义不
+// 变，钉再收成语义等价形态（基点 04c78530a8 即红，tl2039 预存红顺手收口；
+// 「投影失效中」可见标注键不变）。
 ok(
-  contextPanelSource.includes("context?.maintenance?.projectedTokens")
+  contextPanelSource.includes("resolveContextDisplayMetrics(context, info)")
     && contextPanelSource.includes('t("context.projectionInvalidTitle"')
-    && (contextPanelSource.includes("context.maintenance?.canonicalTokens")
-      || contextPanelSource.includes("maintenanceInfo?.canonicalTokens")),
+    && contextPanelSource.includes("canonicalTokens,"),
   "ContextPanel main readout uses projected tokens and labels projection-invalid state visibly (任务549)",
 );
 ok(

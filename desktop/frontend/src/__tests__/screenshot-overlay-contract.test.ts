@@ -175,7 +175,7 @@ ok(
 
 ok(
   /func \(a \*App\) CopyScreenshotToClipboard\(/.test(backendSource) ||
-    readFileSync(resolve(here, "../../../screenshot_clipboard_windows.go"), "utf8").includes("func writeClipboardImage("),
+    readFileSync(resolve(here, "../../../internal/desktop/screenshot/screenshot_clipboard_windows.go"), "utf8").includes("func writeClipboardImage("),
   "the backend clipboard write path exists (CF_PNG + CF_DIB via syscall)",
 );
 
@@ -222,7 +222,7 @@ ok(
 // picture must follow the cursor across display boundaries (WeChat/Snipaste
 // baseline), re-capturing through the same chain the toggle uses — and the
 // tl 1088 virtual-desktop chain stays untouched by the follow path.
-const followBackendSource = readFileSync(resolve(here, "../../../screenshot_screen_windows.go"), "utf8");
+const followBackendSource = readFileSync(resolve(here, "../../../internal/desktop/screenshot/screenshot_screen_windows.go"), "utf8");
 ok(
   /export const CURSOR_FOLLOW_POLL_MS = 250/.test(overlaySource),
   "the cursor-follow poll interval is a named throttle constant (boundary-crossing detection, not per-move)",
@@ -247,8 +247,11 @@ ok(
   /if \(captureInflightRef\.current\) return;/.test(overlaySource) && /captureInflightRef\.current = true/.test(overlaySource),
   "captures are serialised through an in-flight guard (a crossing storm cannot stack re-captures)",
 );
+// tl1942a 迁移重构：cursorMonitorKey() 改名 cursorMonitorFromPoint()（同一
+// 「光标所在 monitor 纯查询」语义，共享给 DXGI capture 与 tl1370 follow——
+// needle 随件换锚，tl2039 预存红收口；旧红被 ENOENT 崩掩盖）。
 ok(
-  /func cursorMonitorKey\(/.test(followBackendSource) && /func \(a \*App\) ScreenshotCursorMonitor\(/.test(previewBackendSource),
+  /func cursorMonitorFromPoint\(/.test(followBackendSource) && /func \(a \*App\) ScreenshotCursorMonitor\(/.test(previewBackendSource),
   "the backend exposes the cursor-monitor identity query (pure query, no capture side effect)",
 );
 
