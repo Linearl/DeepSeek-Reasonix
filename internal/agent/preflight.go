@@ -364,6 +364,37 @@ func (a *Agent) kickForeignPairingRebuild() {
 	a.armRebuildEpisode(projectionFailForeignPairing)
 }
 
+// foldRangesDegradedTL2042 (tl2042 B 段) logs once when a rebuild episode
+// installed a projection that lost the fold-range registration the episode
+// started from: old records > 0 while the installed state carries none. The
+// registration (tl2007) is what translates a ranges note's #n citations to
+// canonical positions; losing it silently degrades those citations to the
+// computed-intervals path. tl2007's commit carry means healthy rebuilds keep
+// the records, so this line firing names a real loss (a mid-episode lineage
+// reset, or a future commit path forgetting the carry) — the trail a later
+// "#n 引用错位" report reconstructs its root cause from. Info level, same
+// density class as SaveCompactionState's publish line. logged dedupes within
+// one episode; oldCount <= 0 short-circuits (nothing to lose).
+func (a *Agent) foldRangesDegradedTL2042(oldCount int, reason string, logged *bool) {
+	if *logged || oldCount <= 0 {
+		return
+	}
+	a.sess.compactionMu.Lock()
+	remaining := len(a.sess.compactionState.FoldRanges)
+	session := a.sess.path
+	a.sess.compactionMu.Unlock()
+	if remaining > 0 {
+		return
+	}
+	*logged = true
+	slog.Info("agent: fold_ranges_degraded — projection rebuild lost the fold-range registration",
+		"writer", SessionWriterID(),
+		"old_records", oldCount,
+		"remaining_records", remaining,
+		"session", session,
+		"reason", reason)
+}
+
 // armRebuildEpisode arms the singleflight background rebuild goroutine
 // (任务549): rebuildPending deduplicates so a burst of invalidations queues
 // one episode, not one per trigger. Reports whether this call armed it.
@@ -371,6 +402,12 @@ func (a *Agent) armRebuildEpisode(reason string) bool {
 	if !a.sess.rebuildPending.CompareAndSwap(false, true) {
 		return false
 	}
+	// tl2042: snapshot the fold-range registration the episode starts from,
+	// so the install point can detect a rebuild that lost it.
+	a.sess.compactionMu.Lock()
+	oldFoldRanges := len(a.sess.compactionState.FoldRanges)
+	a.sess.compactionMu.Unlock()
+	degradedLogged := false
 	go func() {
 		defer a.sess.rebuildPending.Store(false)
 		episodeStart := time.Now()
@@ -419,6 +456,9 @@ func (a *Agent) armRebuildEpisode(reason string) bool {
 					"reason", reason, "rounds", round, "round_ms", roundMs, "elapsed_ms", time.Since(episodeStart).Milliseconds())
 				return
 			}
+			// tl2042: an install landed this round — the moment a rebuild can
+			// have lost the fold-range registration.
+			a.foldRangesDegradedTL2042(oldFoldRanges, reason, &degradedLogged)
 		}
 		if a.projectionRebuildSettled() {
 			slog.Info("agent: post-invalidation projection rebuilt",

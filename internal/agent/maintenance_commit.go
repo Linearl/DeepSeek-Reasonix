@@ -56,6 +56,12 @@ func (a *Agent) installMaintenanceProjection(in maintenanceInstall) (bool, error
 		ProjectionTokens:     resultTokens, ViewInputHash: inputHash, ViewOutputHash: outputHash, CreatedAt: now,
 	}
 	next.LastReceipt = receipt
+	// tl2042: prune/truncate/clear keep canonical coverage identical
+	// (covered hash reproduced) — inherit the recall spend under the same
+	// rule as the fold commit; a retracted canonical changes the hash and
+	// starts fresh. next := in.state already copied the stale pointer, so the
+	// helper's verdict (re-keyed carry or nil) replaces it explicitly.
+	next.Recall = inheritRecallLedger(in.state, next.Generation, next.Projection.CoveredPrefixHash)
 	next.UpdatedAt = now
 
 	a.sess.compactionMu.Lock()

@@ -81,7 +81,10 @@ func (a *Agent) recallContext(_ context.Context, req tool.RecallRequest) (tool.R
 		return tool.RecallResult{}, fmt.Errorf("recall: nothing has been folded in this session yet, so every message is still in your context")
 	}
 	if state.Recall == nil || state.Recall.Generation != state.Generation {
-		state.Recall = &RecallLedger{Generation: state.Generation}
+		// tl2042: stamp the canonical covered-prefix hash this budget belongs
+		// to, so the commit paths can recognize a same-generation refold (a
+		// projection rebuild over unchanged canonical) and carry the spend.
+		state.Recall = &RecallLedger{Generation: state.Generation, FoldAnchor: state.Projection.CoveredPrefixHash}
 	}
 	budget := a.recallBudget()
 	left := budget - state.Recall.SpentTokens
