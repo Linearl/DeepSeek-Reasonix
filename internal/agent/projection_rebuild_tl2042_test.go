@@ -217,7 +217,7 @@ func TestTL2042FoldRangesDegradedLogged(t *testing.T) {
 	if !strings.Contains(out, "old_records=2") {
 		t.Fatalf("fold_ranges_degraded log missing the old record count:\n%s", out)
 	}
-	if !strings.Contains(out, `session="`+sessionPath+`"`) {
+	if !strings.Contains(out, "session="+sessionPath) {
 		t.Fatalf("fold_ranges_degraded log missing the session path %q:\n%s", sessionPath, out)
 	}
 	a.sess.compactionMu.Lock()
