@@ -30614,6 +30614,29 @@ button.statusbar__mcp:focus-visible {
   overflow-wrap: anywhere;
 }
 
+/* tl2032: project-row hover card. Same container family as the topic card
+   (one hover style for the whole sidebar); slightly wider because a disk path
+   is the longest line a card carries. */
+.project-tree__hover-card--project {
+  max-width: 340px;
+}
+
+.project-tree__hover-card-path {
+  display: inline-flex;
+  align-items: flex-start;
+  gap: 5px;
+  color: var(--fg-dim);
+  font-size: var(--text-xs);
+  line-height: 1.45;
+  overflow-wrap: anywhere;
+}
+
+.project-tree__hover-card-path svg {
+  color: var(--fg-faint);
+  flex: 0 0 auto;
+  margin-top: 1px;
+}
+
 
 /* 938：「编辑职责」弹窗（AnchoredPopover portal 到 body，529 先例）。
    批39 返修（1538 用户验收反馈「太小」）：320px 卡片宽 → 内容弹窗先例同级

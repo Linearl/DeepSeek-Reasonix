@@ -2126,6 +2126,10 @@ export const en = {
   "projectTree.readingFolders": "Reading folders…",
   "projectTree.newTopicTooltip": "New session",
   "projectTree.addProjectTooltip": "Add new project",
+  // tl2032: project-row hover card meta lines.
+  "projectTree.hoverCard.sessionCount": "Sessions: {n}",
+  "projectTree.hoverCard.noSessions": "No sessions",
+  "projectTree.hoverCard.lastActive": "Last active: {time}",
     "projectTree.remoteNewSession": "New remote session",
   "projectTree.remoteOpenWindow": "Open in remote window",
   "projectTree.remoteStopServer": "Stop remote server",
