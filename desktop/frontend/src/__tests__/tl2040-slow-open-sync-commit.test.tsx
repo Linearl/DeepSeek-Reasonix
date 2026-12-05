@@ -19,8 +19,7 @@
 //
 // Run: node scripts/tsx-test.mjs src/__tests__/tl2040-slow-open-sync-commit.test.tsx
 
-import * as React from "react"; // tsconfig exclude 了 __tests__，classic JSX 需显式绑定
-import { JSDOM } from "jsdom";
+import { JSDOM } from "jsdom"; // tsconfig jsx=react-jsx（自动运行时），JSX 无需手动绑定 React
 
 const dom = new JSDOM('<div id="root"></div>', { url: "http://localhost/", pretendToBeVisual: true });
 Object.assign(globalThis, {
@@ -37,7 +36,6 @@ Object.assign(globalThis, {
 });
 Object.defineProperty(globalThis, "navigator", { configurable: true, value: dom.window.navigator });
 globalThis.requestAnimationFrame = dom.window.requestAnimationFrame.bind(dom.window);
-// @ts-expect-error test harness global
 globalThis.cancelAnimationFrame = dom.window.cancelAnimationFrame.bind(dom.window);
 
 let passed = 0;
