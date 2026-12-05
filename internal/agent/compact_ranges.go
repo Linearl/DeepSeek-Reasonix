@@ -316,36 +316,6 @@ func rangesCompactArmed(a *Agent, policy ContextPreparePolicy, est, fold, hard i
 	return a.rangesCompactEnabled()
 }
 
-// rangesFoldBeforeTrigger 在 prepareOnce 的「低于触发线」分支运行一次 ranges
-// 小折。返回 ran=true 表示本次检查已被 ranges 通道接管(含折叠后的刷新视图);
-// 出错不向采样轮传播——主动通道的失败不配让轮次失败,下轮检查自然重试。
-func (m ContextManager) rangesFoldBeforeTrigger(ctx context.Context, policy ContextPreparePolicy, est, fold, hard int) (PreparedContext, error, bool) {
-	a := m.agent
-	if !rangesCompactArmed(a, policy, est, fold, hard) {
-		return PreparedContext{}, nil, false
-	}
-	// 与压力路径同型的单飞门:以下要做真实的分钟级摘要工作。
-	a.maintaining.Add(1)
-	defer a.endMaintenance()
-	report, err := a.compactRangesFoldLocked(ctx, policy.Trigger, policy.Instructions)
-	if ctx.Err() != nil {
-		return PreparedContext{}, ctx.Err(), true
-	}
-	if err != nil {
-		// 主动通道失败:留痕、不传播、不失败轮次(与压力路径的关键差异)。
-		slog.Warn("agent: ranges fold failed (below-trigger lane parks this attempt)",
-			"trigger", policy.Trigger, "reason", report.reason, "err", err)
-		// tl1837：失败现场落侧车（desktop.log 轮转不再吞掉 ranges 失败）。
-		a.recordCompactMetrics(foldFailedMetricsRecord(policy.Trigger, err.Error()))
-	}
-	if report.outcome == CompactionInstalled {
-		slog.Info("agent: ranges fold installed below the fold trigger",
-			"trigger", policy.Trigger, "est_before", est, "fold_trigger", fold)
-		// tl1992 (E11): 合并式征询下模型即决策者，已知折叠发生，陈述式尾注可省。
-	}
-	return m.currentPrepared(), nil, true
-}
-
 // rangesSegmentStart 返回未折叠增量的起点:视图里最新一条压缩摘要之后。
 // 返回 -1 表示视图没有摘要基线(raw 会话)——基线由全量路径建立。
 func rangesSegmentStart(msgs []provider.Message) int {
