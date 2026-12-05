@@ -2109,6 +2109,10 @@ export const zh: Record<DictKey, string> = {
   "projectTree.readingFolders": "正在读取项目…",
   "projectTree.newTopicTooltip": "新建会话",
   "projectTree.addProjectTooltip": "添加新项目",
+  // tl2032：项目行悬浮卡片 meta 行。
+  "projectTree.hoverCard.sessionCount": "会话数：{n}",
+  "projectTree.hoverCard.noSessions": "无会话",
+  "projectTree.hoverCard.lastActive": "最近活跃：{time}",
     "projectTree.remoteNewSession": "新建远程会话",
   "projectTree.remoteOpenWindow": "在远程窗口打开",
   "projectTree.remoteStopServer": "停止远程服务",

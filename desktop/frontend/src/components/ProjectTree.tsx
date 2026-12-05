@@ -36,6 +36,10 @@ import { clearSearchHistory, readSearchHistory, recordSearchTerm, removeSearchTe
 import { SearchHistoryMenu } from "./SearchHistoryMenu";
 import { ContextMenu, contextMenuPointFromEvent, type ContextMenuItem, type ContextMenuPoint } from "./ContextMenu";
 import { Tooltip } from "./Tooltip";
+// tl2032: project-row hover card (path/session count/last activity). Shares the
+// .project-tree__hover-card family with the topic card; stats ride the existing
+// catalog pagination — zero backend change.
+import { projectHoverCardModel, projectHoverStatsLoader, type ProjectSessionStats } from "../lib/projectHoverCard";
 import { WorktreeBadge } from "./WorktreeBadge";
 import { useProjectCreation } from "./useProjectCreation";
 import { useProjectTreeRuntimeProjection } from "../lib/useProjectTreeRuntimeProjection";
@@ -350,6 +354,10 @@ export function ProjectTree({
   };
   const [showAllTopics, setShowAllTopics] = useState<Set<string>>(new Set());
   const [hoverCard, setHoverCard] = useState<{ key: string; card: ProjectTreeTopicHoverCard; left: number; top: number; sessionPath: string } | null>(null);
+  // tl2032: project-row hover card state (sibling of the topic hover card).
+  // stats may resolve a tick after the 350ms delay — null renders nothing
+  // because the card only mounts after the load settles (see scheduler).
+  const [projectHoverCard, setProjectHoverCard] = useState<{ key: string; left: number; top: number; model: ReturnType<typeof projectHoverCardModel> } | null>(null);
   const [aiRenamingTopic, setAiRenamingTopic] = useState<string | null>(null);
   // 938：职责缓存变更 → 行 title/「编辑职责」弹窗即时反映（保存成功即 bump）。
   const [, setPurposeRevision] = useState(0);
@@ -358,6 +366,11 @@ export function ProjectTree({
   const [purposeEditorSessionPath, setPurposeEditorSessionPath] = useState<string | null>(null);
   const purposeEditorAnchorRef = useRef<HTMLElement | null>(null);
   const hoverCardTimerRef = useRef<number | null>(null);
+  // tl2032: the project card runs its own timer + sequence. The sequence gates
+  // the async stats load: a resolve that lands after the pointer moved on
+  // (cancel bumped the seq) or onto a different row must never paint a card.
+  const projectHoverCardTimerRef = useRef<number | null>(null);
+  const projectHoverCardSeqRef = useRef(0);
   const creatingRef = useRef(false);
   const closeMenu = useCallback(() => {
     setMenuNodeKey(null);
@@ -413,6 +426,7 @@ export function ProjectTree({
     return () => {
       if (clickTimerRef.current !== null) clearTimeout(clickTimerRef.current.timer);
       if (hoverCardTimerRef.current !== null) window.clearTimeout(hoverCardTimerRef.current);
+      if (projectHoverCardTimerRef.current !== null) window.clearTimeout(projectHoverCardTimerRef.current);
     };
   }, []);
   const manuallyCollapsedRef = useRef(manuallyCollapsed);
@@ -424,6 +438,52 @@ export function ProjectTree({
     }
     setHoverCard((current) => (current === null ? current : null));
   }, []);
+
+  // tl2032: cancel + schedule for the PROJECT-row card. Same delay (350ms) and
+  // gate set as the topic card so both cards behave as one family; the seq
+  // bump makes a cancelled/overridden schedule forget its in-flight stats.
+  const cancelProjectHoverCard = useCallback(() => {
+    if (projectHoverCardTimerRef.current !== null) {
+      window.clearTimeout(projectHoverCardTimerRef.current);
+      projectHoverCardTimerRef.current = null;
+    }
+    projectHoverCardSeqRef.current += 1;
+    setProjectHoverCard((current) => (current === null ? current : null));
+  }, []);
+
+  const scheduleProjectHoverCard = useCallback((element: HTMLElement, rowKey: string, node: ProjectNode) => {
+    if (projectHoverCardTimerRef.current !== null) window.clearTimeout(projectHoverCardTimerRef.current);
+    const seq = projectHoverCardSeqRef.current + 1;
+    projectHoverCardSeqRef.current = seq;
+    projectHoverCardTimerRef.current = window.setTimeout(() => {
+      projectHoverCardTimerRef.current = null;
+      if (!element.isConnected) return;
+      if (seq !== projectHoverCardSeqRef.current) return;
+      // Same gate family as the topic card: menus, inline renames and drags
+      // all suppress the card (the acceptance's "context menu keeps working").
+      if (menuNodeKey || menuProject || editingTopic || editingProject || dragProjectRoot) return;
+      // Remote rows have no local disk path or local session stats — no card.
+      if (node.remote) return;
+      const rect = element.getBoundingClientRect();
+      const scope = node.kind === "global_folder" ? "global" : "project";
+      const root = node.kind === "global_folder" ? "" : node.root ?? "";
+      void projectHoverStatsLoader.load(scope, root)
+        .then((stats: ProjectSessionStats) => {
+          if (!element.isConnected) return;
+          if (seq !== projectHoverCardSeqRef.current) return;
+          setProjectHoverCard({
+            key: rowKey,
+            model: projectHoverCardModel(node, stats, t),
+            left: rect.right + 10,
+            top: Math.max(8, Math.min(rect.top, window.innerHeight - 150)),
+          });
+        })
+        .catch(() => {
+          // The card is an enhancement surface: a failed stats pull just
+          // leaves no card (same quiet posture as the topic card's data gaps).
+        });
+    }, 350);
+  }, [menuNodeKey, menuProject, editingTopic, editingProject, dragProjectRoot, t]);
 
   const toggleShowAllTopics = useCallback((key: string) => {
     setShowAllTopics((prev) => {
@@ -3002,6 +3062,18 @@ export function ProjectTree({
           onDrop={handleProjectDrop}
           onDragEnd={clearProjectDrag}
           onContextMenu={openProjectMenu}
+          // tl2032: project-row hover card. Leaving for a child row (topics)
+          // fires mouseleave here and the child's own enter handler re-arms
+          // the topic card, so the two cards never share the screen.
+          onMouseEnter={(event) => {
+            // Entering the project row disarms the topic card (topic rows sit
+            // inside this subtree, so their own mouseleave already cancelled
+            // it — this is the belt-and-braces for enter-from-elsewhere).
+            cancelHoverCard();
+            scheduleProjectHoverCard(event.currentTarget, key, node);
+          }}
+          onMouseLeave={cancelProjectHoverCard}
+          onMouseDown={cancelProjectHoverCard}
         >
           <button
             type="button"
@@ -3756,7 +3828,7 @@ export function ProjectTree({
       {compactTopics ? (
         <>
           {renderProjectHeader("workbench")}
-          <div className="project-tree__list project-tree__list--workbench" onContextMenu={openBlankMenu}>
+          <div className="project-tree__list project-tree__list--workbench" onScroll={cancelProjectHoverCard} onContextMenu={openBlankMenu}>
             {treeBody === "loading" ? (
               renderTreeLoadingState()
             ) : treeBody === "empty" ? (
@@ -3780,7 +3852,7 @@ export function ProjectTree({
       ) : (
         <>
           {renderProjectHeader("classic")}
-          <div className="project-tree__list" onScroll={cancelHoverCard} onContextMenu={openBlankMenu}>
+          <div className="project-tree__list" onScroll={() => { cancelHoverCard(); cancelProjectHoverCard(); }} onContextMenu={openBlankMenu}>
             {treeBody === "loading" ? (
               renderTreeLoadingState()
             ) : treeBody === "empty" ? (
@@ -3828,6 +3900,26 @@ export function ProjectTree({
               <span>{hoverCard.card.projectLabel}</span>
             </div>
           )}
+        </div>,
+        document.body,
+      )}
+      {/* tl2032: project-row hover card — same body-portal + fixed-position
+          family as the topic card above, same pointer-events:none posture.
+          Lines: project name → masked disk path → sessions · last activity. */}
+      {projectHoverCard && createPortal(
+        <div
+          className="project-tree__hover-card project-tree__hover-card--project"
+          style={{ left: projectHoverCard.left, top: projectHoverCard.top }}
+          aria-hidden="true"
+        >
+          <div className="project-tree__hover-card-title">{projectHoverCard.model.title}</div>
+          {projectHoverCard.model.pathLine && (
+            <div className="project-tree__hover-card-path">
+              <FolderOpen size={12} aria-hidden="true" />
+              <span>{projectHoverCard.model.pathLine}</span>
+            </div>
+          )}
+          <div className="project-tree__hover-card-meta">{projectHoverCard.model.metaLine}</div>
         </div>,
         document.body,
       )}
