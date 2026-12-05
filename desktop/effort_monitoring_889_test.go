@@ -80,12 +80,12 @@ func TestEffortReadMarksPhasesOnTrail(t *testing.T) {
 	t.Cleanup(func() { app.finishEffortReadPhase(tab.ID, gen) })
 
 	// Cold read: the first snapshot access pays the load, so the trail must
-	// show the snapshot.Load sub-step too.
+	// show the snapshot.load sub-step too.
 	if got := effortDirectRead(app, tab.ID); !got.Supported {
 		t.Fatalf("prime read = %+v, want supported", got)
 	}
 	rendered := app.effortPhaseTrailString(tab.ID, gen)
-	for _, phase := range []string{"start=", "reconcile=", "memo=", "snapshot=", "snapshot.Load=", "model=", "done="} {
+	for _, phase := range []string{"start=", "reconcile=", "memo=", "snapshot=", "snapshot.load=", "model=", "done="} {
 		if !strings.Contains(rendered, phase) {
 			t.Fatalf("phase trail %q missing %q", rendered, phase)
 		}
@@ -94,7 +94,7 @@ func TestEffortReadMarksPhasesOnTrail(t *testing.T) {
 		t.Fatal("completed read reports after_timeout")
 	}
 
-	// Warm read: no reload, so snapshot.Load must drop out of the trail
+	// Warm read: no reload, so snapshot.load must drop out of the trail
 	// while the top-level segments remain.
 	app.finishEffortReadPhase(tab.ID, gen)
 	gen = app.beginEffortReadPhase(tab.ID)
@@ -103,7 +103,7 @@ func TestEffortReadMarksPhasesOnTrail(t *testing.T) {
 		t.Fatalf("warm read = %+v, want supported", got)
 	}
 	rendered = app.effortPhaseTrailString(tab.ID, gen)
-	if strings.Contains(rendered, "snapshot.Load") {
+	if strings.Contains(rendered, "snapshot.load") {
 		t.Fatalf("warm read trail claims a load: %q", rendered)
 	}
 	for _, phase := range []string{"reconcile=", "snapshot.stat=", "model="} {
