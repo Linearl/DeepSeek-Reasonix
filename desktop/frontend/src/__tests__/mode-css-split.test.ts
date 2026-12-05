@@ -19,6 +19,16 @@
 //      blocks were deleted, not grandfathered);
 //   4. source contract: the chrome chunk stays lazy, mode sheets load through
 //      lib/desktopLayoutStyle.ts only, and main.tsx joins the boot prefetch.
+// tl2050 (2026-12-05) added invariant 0: brace-balance precondition. A real
+// incident (styles.css:30620 lost its closing brace in a merge conflict
+// resolution) made the block lexer swallow ~492KB of the sheet into one
+// synthetic block, turning the inventory diff into noise (lost=1/added=424)
+// that diagnosed nothing and masked other suites' failures behind npm test
+// exit 1. Every sheet — both baseline and working tree — is now checked with
+// findImbalance (comment/string-aware delimiter state machine) before the
+// reconciler runs; malformed input exits with a file:line diagnosis instead.
+// parseBlocks carries a defensive throw as the bottom line, and the detector
+// itself is pinned by inline self-test assertions (check 0).
 
 import { execFileSync } from "node:child_process";
 import { readFileSync } from "node:fs";
@@ -84,6 +94,16 @@ function parseBlocks(input: string): string[] {
         else if (c === "}") depth--;
         j++;
       }
+      if (depth > 0) {
+        // tl2050 defensive bottom line: the brace precondition (assertBalanced
+        // on every input below) runs before any parseBlocks call on file-scale
+        // text, so reaching here means an unbalanced string leaked through a
+        // future call path. Throw with a location instead of returning a block
+        // that silently swallows the rest of the input.
+        throw new Error(
+          `parseBlocks: unbalanced input — "{" at offset ${blockStart} is still open at EOF (depth ${depth}); run the brace precondition before parsing`,
+        );
+      }
       blocks.push(input.slice(blockStart, j));
       i = j;
       continue;
@@ -101,6 +121,100 @@ function parseBlocks(input: string): string[] {
 // 反向也踩过：修复注释里写字面前缀，把刚搬回共享层的块又判成模式块。
 function stripComments(text: string): string {
   return text.replace(/\/\*[\s\S]*?\*\//g, " ");
+}
+
+// --- malformed-input guard (tl2050) ------------------------------------------------
+// 2026-12-05 事故（tl2039 报告候拍板 A）：styles.css:30620（.project-tree__hover-card-path）
+// 在一次 merge 冲突解决中丢了闭合大括号，本 harness 的对账状态机把从该处到文件尾的
+// ~492KB 全部吞成一个合成块，对账读数变成 lost=1/added=424 的噪声——既诊断不了真实
+// 根因，又以 UNREGISTERED_FAIL 形态打红 npm test 掩蔽其他真红。教训：对账型 harness
+// 必须先验输入再跑状态机（失败模式③「快路径省了对账」在测试基建上的同款）。
+// findImbalance 是同一语义在 scripts/check-css-syntax.mjs（check:css 门禁）里已有
+// 实现的 harness 内联版：check-css-syntax.mjs 是 CLI 形态无法被 TS harness 复用，
+// 这里独立实现但错误信息互相指路。下方 self-test 断言是本检测器的破坏即红钉。
+function findImbalance(text: string): { line: number; message: string } | null {
+  const stack: { offset: number; line: number }[] = [];
+  let state: "normal" | "comment" | "single" | "double" = "normal";
+  let line = 1;
+  let commentOpenLine = 0;
+  let stringOpenLine = 0;
+  for (let i = 0; i < text.length; i += 1) {
+    const ch = text[i];
+    const next = i + 1 < text.length ? text[i + 1] : "";
+    if (ch === "\n") line += 1;
+    if (state === "comment") {
+      if (ch === "*" && next === "/") {
+        i += 1;
+        state = "normal";
+      }
+      continue;
+    }
+    if (state === "single" || state === "double") {
+      if (ch === "\\") {
+        i += 1;
+        continue;
+      }
+      if ((state === "single" && ch === "'") || (state === "double" && ch === '"')) state = "normal";
+      continue;
+    }
+    if (ch === "/" && next === "*") {
+      i += 1;
+      state = "comment";
+      commentOpenLine = line;
+      continue;
+    }
+    if (ch === "'") {
+      state = "single";
+      stringOpenLine = line;
+      continue;
+    }
+    if (ch === '"') {
+      state = "double";
+      stringOpenLine = line;
+      continue;
+    }
+    if (ch === "{") {
+      stack.push({ offset: i, line });
+      continue;
+    }
+    if (ch === "}") {
+      if (stack.length === 0) return { line, message: "closing brace with no matching opening brace" };
+      stack.pop();
+    }
+  }
+  if (state === "comment") return { line: commentOpenLine, message: "unterminated comment (no closing */)" };
+  if (state === "single" || state === "double") return { line: stringOpenLine, message: "unterminated string" };
+  if (stack.length > 0) {
+    const open = stack[0];
+    const headerStart = Math.max(
+      text.lastIndexOf("\n", open.offset),
+      text.lastIndexOf("}", open.offset),
+      text.lastIndexOf(";", open.offset),
+    );
+    const header = text
+      .slice(headerStart + 1, open.offset)
+      .replace(/\/\*[\s\S]*?\*\//g, " ")
+      .trim()
+      .slice(0, 80);
+    return {
+      line: open.line,
+      message: `unclosed block opens here: '${header || "?"}' (${stack.length} "{" never closed before EOF)`,
+    };
+  }
+  return null;
+}
+
+function assertBalanced(text: string, label: string): void {
+  const bad = findImbalance(text);
+  if (bad === null) return;
+  process.stderr.write(
+    `mode css split: malformed input — ${label}:${bad.line}: ${bad.message}\n` +
+      `  refusing to run the block reconciler on unbalanced braces: the lexer would swallow the rest of the\n` +
+      `  sheet into one synthetic block and turn the inventory diff into noise (lost=1/added=424 shape,\n` +
+      `  tl2050) instead of a diagnosis. Fix the braces first; check:css gate gives the full delimiter report:\n` +
+      `  node scripts/check-css-syntax.mjs <file>   (run from desktop/frontend)\n`,
+  );
+  process.exit(1);
 }
 
 function signature(selectorHeader: string): "classic" | "workbench" | "creation" | null {
@@ -229,7 +343,10 @@ function showOrNull(rev: string, path: string): string | null {
   }
 }
 let baselineHow = "";
-const baseParts: string[] = [];
+// tl2050: keep (path, rev, raw text) triples so the brace precondition below
+// can point at a real file:line instead of a byte offset inside the joined
+// reconciliation text.
+const baseSources: { path: string; rev: string; text: string }[] = [];
 if (envPin) {
   const pinned = showOrNull(envPin, sheetPaths[0]);
   if (pinned === null) {
@@ -237,16 +354,18 @@ if (envPin) {
     process.exit(1);
   }
   baselineHow = `${envPin.slice(0, 10)} ${BASELINE_ENV} pin (frozen)`;
-  baseParts.push(pinned);
+  baseSources.push({ path: sheetPaths[0], rev: envPin, text: pinned });
 } else {
   baselineHow = `HEAD ${execFileSync("git", ["rev-parse", "--short=10", "HEAD"], { cwd: frontendRoot, encoding: "utf8" }).trim()} (rolling)`;
   for (const path of sheetPaths) {
     const text = showOrNull("HEAD", path);
-    // Mode 文件带声明 banner：与工作树副本同口径剥掉再比（否则 banner 块假 lost）。
-    if (text !== null) baseParts.push(path.endsWith("styles.css") ? text : stripBanner(text));
+    if (text !== null) baseSources.push({ path, rev: "HEAD", text });
   }
 }
-const baseStyles = baseParts.join("\n");
+const baseStyles = baseSources
+  // Mode 文件带声明 banner：与工作树副本同口径剥掉再比（否则 banner 块假 lost）。
+  .map((s) => (s.path.endsWith("styles.css") ? s.text : stripBanner(s.text)))
+  .join("\n");
 const mainStyles = readFileSync(resolve(frontendRoot, "src/styles.css"), "utf8");
 // Strip each mode file's declaration banner so the inventory compares CSS
 // blocks only (the banner would otherwise fuse with the first rule into a
@@ -255,8 +374,45 @@ function stripBanner(text: string): string {
   const trimmed = text.trimStart();
   return trimmed.startsWith("/*") ? trimmed.slice(trimmed.indexOf("*/") + 2) : trimmed;
 }
-const classicStyles = stripBanner(readFileSync(resolve(frontendRoot, "src/styles/mode-classic.css"), "utf8"));
-const workbenchStyles = stripBanner(readFileSync(resolve(frontendRoot, "src/styles/mode-workbench.css"), "utf8"));
+const classicRaw = readFileSync(resolve(frontendRoot, "src/styles/mode-classic.css"), "utf8");
+const workbenchRaw = readFileSync(resolve(frontendRoot, "src/styles/mode-workbench.css"), "utf8");
+const classicStyles = stripBanner(classicRaw);
+const workbenchStyles = stripBanner(workbenchRaw);
+
+// --- 0. malformed-input guard: self-test, then precondition (tl2050).
+// Detector first: if anyone breaks findImbalance, these assertions turn red
+// BEFORE the guard can silently degrade back to the synthetic-block shape.
+{
+  ok(findImbalance(".a { color: red; }") === null, "guard self-test: balanced sheet passes");
+  const unclosed = findImbalance(".a { color: red;");
+  ok(
+    unclosed !== null && unclosed.line === 1 && /unclosed block/.test(unclosed.message),
+    "guard self-test: unclosed block detected with opener line",
+  );
+  const inString = findImbalance('x {\n}\n.a[data-x="{"] {\n  color: red;\n');
+  ok(inString !== null && inString.line === 3, "guard self-test: brace-in-string does not fool the opener line");
+  const comment = findImbalance("/* never closed");
+  ok(comment !== null && /unterminated comment/.test(comment.message), "guard self-test: unterminated comment detected");
+  const str = findImbalance(".a { content: 'oops");
+  ok(str !== null && /unterminated string/.test(str.message), "guard self-test: unterminated string detected");
+  ok(
+    findImbalance("/* comment } */ .a { color: red; }") === null,
+    "guard self-test: braces inside comments are inert",
+  );
+  ok(findImbalance('.a { content: "}"; }') === null, "guard self-test: braces inside strings are inert");
+  const stray = findImbalance(".a { color: red; }\n}");
+  ok(
+    stray !== null && stray.line === 2 && /no matching opening/.test(stray.message),
+    "guard self-test: stray closing brace detected with line",
+  );
+}
+// Precondition: every sheet on BOTH sides of the inventory must be
+// brace-balanced before the reconciler runs. On failure this exits with a
+// file:line diagnosis instead of producing the tl2050 synthetic-block noise.
+for (const s of baseSources) assertBalanced(s.text, `${s.path} @ ${s.rev.slice(0, 10)}`);
+assertBalanced(mainStyles, "src/styles.css (working tree)");
+assertBalanced(classicRaw, "src/styles/mode-classic.css (working tree)");
+assertBalanced(workbenchRaw, "src/styles/mode-workbench.css (working tree)");
 const appSource = readFileSync(resolve(frontendRoot, "src/App.tsx"), "utf8");
 const layoutLibSource = readFileSync(resolve(frontendRoot, "src/lib/desktopLayoutStyle.ts"), "utf8");
 const mainSource = readFileSync(resolve(frontendRoot, "src/main.tsx"), "utf8");
