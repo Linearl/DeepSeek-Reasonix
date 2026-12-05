@@ -1,5 +1,6 @@
 import { app } from "./bridge";
 import type { SettingsView } from "./types";
+import { beginSettingsLoadTimeline, noteSettingsPrefetchTaken, noteSettingsResponseArrived, type SettingsLoadTimeline } from "./settingsLoadTimeline";
 
 // 任务 739：设置数据请求的「点击即发」通道。
 //
@@ -33,6 +34,11 @@ export const SETTINGS_PREFETCH_TTL_MS = 10_000;
 export interface SettingsViewPrefetch {
   promise: Promise<SettingsView>;
   startedAt: number;
+  /** tl 2040（c）：本次请求的归因时间线——发起/resolve 时刻在预取侧已记录
+   *  （resolve 挂在分支 promise 上，不影响面板 await 原 promise 的语义）；
+   *  消费/就绪/paint 时刻由面板续记，dataReadyMs>2s 时合成归因行落
+   *  desktop.log（区分「后端慢 vs 排队饿」，见 settingsLoadTimeline.ts）。 */
+  timeline: SettingsLoadTimeline;
 }
 
 let cached: { at: number; prefetch: SettingsViewPrefetch } | null = null;
@@ -42,7 +48,13 @@ export function prefetchSettingsView(): void {
   if (cached && Date.now() - cached.at < SETTINGS_PREFETCH_TTL_MS) return;
   const at = Date.now();
   const promise = app.Settings();
-  const prefetch: SettingsViewPrefetch = { startedAt: at, promise };
+  const timeline = beginSettingsLoadTimeline("prefetch", at);
+  // tl 2040（c）：resolve 时刻钩子（分支 promise，静默拒绝）。登记先于面板
+  // 的 await——resolve 后同一微任务排空内先记 resolvedAt，面板续体接着跑。
+  void promise.then(() => {
+    noteSettingsResponseArrived(timeline);
+  }, () => {});
+  const prefetch: SettingsViewPrefetch = { startedAt: at, promise, timeline };
   // 失败即弃：下次点击重新发，不把拒绝态缓存留给面板消费。接管必须静默
   // （不 rethrow）——预取发出后面板可能永远不消费它（用户又点回工作区），
   // rethrow 会制造无人处理的 rejection；面板若已消费同一 promise，由面板
@@ -54,10 +66,12 @@ export function prefetchSettingsView(): void {
 }
 
 /** 面板挂载时消费预取；无预取或已超 TTL 返回 null（面板自行 app.Settings()）。
- *  消费即取走（缓存清空），startedAt 供消费方把计时起点对齐到这次请求。 */
+ *  消费即取走（缓存清空），startedAt 供消费方把计时起点对齐到这次请求。
+ *  tl 2040（c）：消费帧同时记入时间线（takenAt）——归因行的「消费」时刻。 */
 export function takeSettingsViewPrefetch(): SettingsViewPrefetch | null {
   const hit = cached && Date.now() - cached.at < SETTINGS_PREFETCH_TTL_MS ? cached.prefetch : null;
   cached = null;
+  if (hit) noteSettingsPrefetchTaken(hit.timeline);
   return hit;
 }
 

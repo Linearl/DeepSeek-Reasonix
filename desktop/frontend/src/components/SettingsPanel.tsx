@@ -28,6 +28,7 @@ import { catalogForPreset } from "../lib/providerCatalog";
 import { ProviderCatalogPicker, type CatalogChoice } from "./ProviderCatalogPicker";
 import { Eye, EyeOff, Files } from "lucide-react";
 import { lazy, memo, Suspense, startTransition, useCallback, useDeferredValue, useEffect, useId, useMemo, useRef, useState, type KeyboardEvent as ReactKeyboardEvent, type ReactNode } from "react";
+import { flushSync } from "react-dom";
 // tl 1134：实验室二级 chunk 拆分——外壳/注册表/布局归一自本文件下沉；实验室面板改为二级 chunk 按需加载。
 import { SettingsPageShell, settingsTabLabel, type SectionProps } from "./SettingsPageShell";
 import { LAB_LAYOUT_FOR_SEARCH, type ExperimentFeatureId } from "../lab/labPaneRegistry";
@@ -43,6 +44,7 @@ import { FORK_CHANGELOG_URL, FORK_NEW_ISSUE_URL, FORK_OPEN_ISSUES_URL } from "..
 import { ForkReleasesList } from "./ForkReleasesList";
 import { useRevealLocation } from "../lib/revealLocation";
 import { takeSettingsViewPrefetch, invalidateSettingsViewPrefetch } from "../lib/settingsPrefetch";
+import { beginSettingsLoadTimeline, noteSettingsDataReady, noteSettingsFirstPaint, noteSettingsResponseArrived, reportSlowSettingsAttribution, SETTINGS_SLOW_OPEN_MS, type SettingsLoadTimeline } from "../lib/settingsLoadTimeline";
 import { settingsLoadRetry } from "../lib/settingsLoadRetry";
 import { normalizeLangPref, useI18n, type DictKey, type LangPref } from "../lib/i18n";
 import { createLatestRequestGate, installedProviderCatalogDraft, mergedFetchedProviderModels, mergeProviderModelContextWindows, newlyAddedProviders, providerApiKeyEnvForSave, providerDefaultModel, providerIsConfigured, providerModelCandidates, providerModelContextWindowDrafts, providerRequiresKey, reconcileManualModels } from "../lib/providerModels";
@@ -210,6 +212,8 @@ export function SettingsPanel({
   // 消费/作废/关面板后仍留存，面板重开会把上一次点击当起点（20:01 例
   // dataReadyMs=23545 即此伪影，后端当时仅 316ms）。
   const labReloadStartRef = useRef<number | null>(null);
+  // tl 2040（c）：本次 reload 的归因时间线（first-paint effect 回填 paint 时刻用）。
+  const labTimelineRef = useRef<SettingsLoadTimeline | null>(null);
   const [pendingScopes, setPendingScopes] = useState<Record<string, number>>({});
   const [err, setErr] = useState<string | null>(null);
   const [warning, setWarning] = useState<string | null>(null);
@@ -269,6 +273,11 @@ export function SettingsPanel({
     const prefetch = opts?.preferPrefetch ? takeSettingsViewPrefetch() : null;
     const prefetchStart = prefetch?.startedAt ?? null;
     const reloadStart = prefetchStart ?? Date.now();
+    // tl 2040（c）：归因时间线。prefetch 路径复用预取侧建好的（发起/resolve/
+    // 消费三时刻已在预取模块记了前两个，消费帧 takeSettingsViewPrefetch 已记
+    // 第三个）；direct 路径（TTL 过期/写后读现拉）此刻新建，resolve 时刻由
+    // 下面每次尝试的静默钩子回填。
+    const timeline = prefetch?.timeline ?? beginSettingsLoadTimeline("direct", reloadStart);
     setLoadingSettings(true);
     setSettingsLoadFailed(false);
     // tl 1307：实际发出的视图读次数，catch 里的终态打点也要读它，故提到
@@ -286,12 +295,24 @@ export function SettingsPanel({
       // 1284 预取语义只作用于首试（attempt 0），不变。
       let view: Awaited<ReturnType<typeof app.Settings>> | null = null;
       let lastLoadError: unknown = null;
+      // tl 2040（c）：direct 路径 resolve 钩子的现役标记——重试会发新请求，
+      // 被取代的旧请求若迟到 resolve 不得覆盖 resolvedAt（那次数据没被消费）。
+      let attemptActive = false;
       for (; attempts <= settingsLoadRetry.delaysMs.length; attempts += 1) {
         if (attempts > 0) {
           await new Promise((r) => setTimeout(r, settingsLoadRetry.delaysMs[attempts - 1]));
           if (seq !== settingsLoadSeq.current) return null;
           reportFrontendLog("lab", "settings load retry",
             `attempt=${attempts + 1} max=${settingsLoadRetry.delaysMs.length + 1} elapsedMs=${Date.now() - reloadStart}`);
+        }
+        const requestPromise = attempts === 0 && prefetch ? prefetch.promise : app.Settings();
+        attemptActive = true;
+        // resolve 时刻静默钩子（拒绝不记不 rethrow；prefetch 路径的时间线已在
+        // 预取模块挂过钩，这里跳过避免重复）。
+        if (!prefetch) {
+          void requestPromise.then(() => {
+            if (attemptActive) noteSettingsResponseArrived(timeline);
+          }, () => {});
         }
         try {
           // 任务 739：入口点击时已预发请求（lib/settingsPrefetch），挂载即消费；
@@ -300,10 +321,11 @@ export function SettingsPanel({
           // 一律现拉。设置面板内切 tab 会经 openPage 钩子重新填预取缓存（写前
           // 快照留存 TTL 10s），保存后的读回若吃到它，UI/行为就停在旧态，表现
           // 为「开关点两次才生效」。
-          view = attempts === 0 && prefetch ? await prefetch.promise : await app.Settings();
+          view = await requestPromise;
           break;
         } catch (e) {
           lastLoadError = e;
+          attemptActive = false;
         }
       }
       if (view == null) {
@@ -317,11 +339,37 @@ export function SettingsPanel({
       // 每次数据就绪都落一条（数据到达耗时），不区分 tab——lab 页本身也走这
       // 条 reload，且保存后 reload 同样能从这条线看出是「后端慢」还是「没变慢」。
       reportFrontendLog("lab", "settings data ready", `dataReadyMs=${dataReadyMs} prefetchStart=${prefetchStart != null}`);
+      // tl 2040（c）：慢例自动归因。>2s 即把本加载的 发起/resolve/消费/就绪
+      // 各时刻 + 同窗 long task 明细落 desktop.log（能区分「后端慢 vs 排队
+      // 饿」，与 Go 侧 settings view loaded 行配对）。延 200ms 合成：让迟到
+      // 的 longtask 观测回调与 first paint 落袋再读（timer 任务照常排队执行，
+      // fire-and-forget 不回流本链路）；每条时间线只归因一次。
+      noteSettingsDataReady(timeline);
+      if (dataReadyMs > SETTINGS_SLOW_OPEN_MS) {
+        window.setTimeout(() => reportSlowSettingsAttribution(timeline, { dataReadyMs }), 200);
+      }
       if (seq !== settingsLoadSeq.current) return next;
       labDataReadyMs.current = dataReadyMs;
       labReloadStartRef.current = reloadStart;
+      labTimelineRef.current = timeline;
       labFirstPaintPending.current = true;
-      setS(next);
+      // tl 2040（b 机制②残余）：内容提交不进调度队列。数据 promise 的消费
+      // 续体被 transcript hydrate 长任务风暴饿过（20261030 例：骨架 359ms
+      // 画出、内容 17.2s 后才到；20261205 08:38 例：后端 4.5s 就绪、前端
+      // 11.8s 才消费）——消费这一步物理上无法提前（任务队列 FIFO，IPC 投递
+      // 排在风暴任务后面），但消费后的「内容上屏」可以不再二次排队：flushSync
+      // 在消费续体的同一任务里把骨架→内容提交掉（面板内容门控是 s 本身，见
+      // JSX `needsSettings && !s` 分支，loadingSettings 不参与内容门控），
+      // React 调度器的 macrotask 再排队饿不到这一步。这是任务书「消费超时
+      // 兜底」的强化形态：不等 N ms 超时补一帧，消费同帧直接提交，空窗上界
+      // = 同步渲染耗时本身（实测 20-50ms）。正常路径零回归：渲染工作量不变，
+      // 只是提交时机从「下一个调度拍」提前到「当前任务末尾」；tl 1284 起点语
+      // 义、prefetch TTL/作废语义零触碰。残余边界（如实声明）：后端发出响应
+      // 到渲染进程消费这段投递排队，前端侧无解，由（c）的归因锚给启动线定
+      // 位——flushSync 保证的是「数据在手→内容上屏」有界。
+      flushSync(() => {
+        setS(next);
+      });
       if (application && applicationSeq === modelApplicationSeq.current) {
         setModelApplication(application);
         // tl1496b: a landed application read (e.g. the post-save reload) is
@@ -368,6 +416,10 @@ export function SettingsPanel({
       const firstPaintTotal = Date.now() - (labReloadStartRef.current ?? readyAt);
       // 面板页签也带上：默认 general，从 lab 入口直接开则是 experimental。
       reportFrontendLog("lab", "settings first paint", `tab=${tab} totalMs=${firstPaintTotal} dataReadyMs=${labDataReadyMs.current}`);
+      // tl 2040（c）：paint 时刻回填时间线（归因行的 ready->paint 段；若归因
+      // 合成先于此发生，paint 显示 pending——那本身就是提交后渲染机会被饿的
+      // 证据）。
+      if (labTimelineRef.current) noteSettingsFirstPaint(labTimelineRef.current);
       labLoadReportedAt.current = Date.now();
     });
     return () => {
