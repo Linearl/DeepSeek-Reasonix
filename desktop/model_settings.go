@@ -117,7 +117,7 @@ func (a *App) refreshTabModelSettings(tab *WorkspaceTab) error {
 			if current != nil {
 				a.mu.Lock()
 				if a.ownsRuntimeTabLocked(tab) && tab.Ctrl == current {
-					tab.ModelApplication.Failure = &modelSettingsApplyFailure{current, attempted, modelSettingsIssue("apply_failed", err).Message}
+					tab.ModelApplication.Failure = &modelSettingsApplyFailure{Controller: current, Revision: attempted, Message: modelSettingsIssue("apply_failed", err).Message}
 				}
 				a.mu.Unlock()
 			}

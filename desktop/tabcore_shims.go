@@ -139,10 +139,6 @@ var workspaceGitOutputWithTimeout = tabcore.WorkspaceGitOutputWithTimeout
 var workspaceRelPathFromGitPrefix = tabcore.WorkspaceRelPathFromGitPrefix
 var writeLegacyProjectSidebarRecoveryMarker = tabcore.WriteLegacyProjectSidebarRecoveryMarker
 
-var AutoTitleIdentityMu = tabcore.AutoTitleIdentityMu
-var AutoTitleIdentitySeen = tabcore.AutoTitleIdentitySeen
-var autoTitleDerivations = tabcore.AutoTitleDerivations
-
 const TopicStatusBackgroundJob = tabcore.TopicStatusBackgroundJob
 const TopicStatusDivergedRecovery = tabcore.TopicStatusDivergedRecovery
 const TopicStatusError = tabcore.TopicStatusError

@@ -7,6 +7,7 @@ package main
 
 import (
 	"path/filepath"
+	"reasonix/desktop/internal/desktop/tabcore"
 	"sync/atomic"
 	"testing"
 
@@ -38,9 +39,9 @@ func TestP18AutoTitleIdentityGuard(t *testing.T) {
 	if autoTitleIdentityUnchanged(path) {
 		t.Fatal("unknown identity must derive")
 	}
-	before := autoTitleDerivations.Load()
+	before := tabcore.AutoTitleDerivations.Load()
 	rememberAutoTitleIdentity(path)
-	if got := autoTitleDerivations.Load(); got != before+1 {
+	if got := tabcore.AutoTitleDerivations.Load(); got != before+1 {
 		t.Fatalf("derivation counter did not advance: %d -> %d", before, got)
 	}
 	if !autoTitleIdentityUnchanged(path) {
@@ -61,7 +62,7 @@ func TestP18AutoTitleIdentityUnknownSidecar(t *testing.T) {
 		t.Fatal("missing session must derive")
 	}
 	rememberAutoTitleIdentity(missing) // no-op on unknown identity
-	if got := autoTitleDerivations.Load(); got == 0 {
+	if got := tabcore.AutoTitleDerivations.Load(); got == 0 {
 		// counter is process-global; only assert it did not advance FOR this path
 		_ = got
 	}

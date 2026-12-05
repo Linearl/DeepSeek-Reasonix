@@ -12257,11 +12257,11 @@ func autoTitleIdentityUnchanged(sessionPath string) bool {
 
 	}
 
-	AutoTitleIdentityMu.Lock()
+	tabcore.AutoTitleIdentityMu.Lock()
 
-	defer AutoTitleIdentityMu.Unlock()
+	defer tabcore.AutoTitleIdentityMu.Unlock()
 
-	last, ok := AutoTitleIdentitySeen[sessionPath]
+	last, ok := tabcore.AutoTitleIdentitySeen[sessionPath]
 
 	return ok && last == state.DigestHex
 
@@ -12281,13 +12281,13 @@ func rememberAutoTitleIdentity(sessionPath string) {
 
 	}
 
-	AutoTitleIdentityMu.Lock()
+	tabcore.AutoTitleIdentityMu.Lock()
 
-	AutoTitleIdentitySeen[sessionPath] = state.DigestHex
+	tabcore.AutoTitleIdentitySeen[sessionPath] = state.DigestHex
 
-	AutoTitleIdentityMu.Unlock()
+	tabcore.AutoTitleIdentityMu.Unlock()
 
-	autoTitleDerivations.Add(1)
+	tabcore.AutoTitleDerivations.Add(1)
 
 }
 

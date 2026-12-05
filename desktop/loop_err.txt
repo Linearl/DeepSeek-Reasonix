@@ -1,7 +1,0 @@
-# reasonix/desktop/internal/desktop/tabcore
-internal\desktop\tabcore\telemetry.go:171:8: declared and not used: Ok
-internal\desktop\tabcore\telemetry.go:173:6: undefined: ok
-internal\desktop\tabcore\types.go:2758:9: declared and not used: Ok
-internal\desktop\tabcore\types.go:2759:16: undefined: ok
-internal\desktop\tabcore\types.go:3405:5: declared and not used: Ok
-internal\desktop\tabcore\types.go:3406:6: undefined: ok
