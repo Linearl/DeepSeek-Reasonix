@@ -78,6 +78,9 @@ var deprecatedConfigKeys = map[string]string{
 	"agent.experimental_compact_model":       "retired key (tl2002): compaction dispatches by request shape — set agent.compact_model (冷压缩模型) for the miss/cold-batch destination",
 	"agent.experimental_live_compact":        "retired key (tl1954): the turn-end local live-compact lane was removed; plain compaction covers the same goal",
 	"agent.experimental_safety_cost_control": "retired key (tl1816/tl2041): the master switch is gone — set safety_idle_terminate / safety_loop_streak_note / safety_event_wait_recheck individually (absent reads off)",
+	// tl2041 C 段：[desktop] 旧拼写镜像随写实序列收尾退役（task-473 折算运行
+	// 数周）；语义开关=[agent] trace_as_state，设置面板照常读写新键。
+	"desktop.experimental_trace_as_state": "retired key (tl2041): the [desktop] mirror spelling is gone — use [agent] trace_as_state (the task-473 fold already migrated the value)",
 }
 
 // unknownKeyWarned tracks which unrecognized keys this process has already

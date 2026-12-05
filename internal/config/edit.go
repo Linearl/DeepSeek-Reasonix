@@ -1504,11 +1504,11 @@ func (c *Config) SetTranscriptCacheTuning(maxCachedTabs, historyBodyBudgetMb, ma
 }
 
 // SetExperimentalTraceAsState toggles Trace-as-State compaction (task 60).
-// Single-writes the [agent] key (task 473); the [desktop] mirror is retired
-// and only cleared here.
+// Single-writes the [agent] key (task 473); the [desktop] mirror spelling is
+// retired outright (tl2041: the struct field is gone, deprecated warn carries
+// leftover lines).
 func (c *Config) SetExperimentalTraceAsState(enabled bool) error {
 	c.Agent.TraceAsState = enabled
-	c.Desktop.ExperimentalTraceAsState = false
 	return nil
 }
 

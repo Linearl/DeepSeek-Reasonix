@@ -330,8 +330,12 @@ type DesktopConfig struct {
 	// tl1487 七组③：ExperimentalPathRules（task-134 结构化路径作用域判定）
 	// 随实验室整卡移除退役——过时技术（从未接线，生产走 confine+allow_write+
 	// 写入审批），用户 20261107 裁决；存量键走 config_key_warn deprecated 清单。
-	// ExperimentalTraceAsState mirrored Agent.TraceAsState (task 60).
-	ExperimentalTraceAsState bool `toml:"experimental_trace_as_state"`
+	// tl2041 C 段（迁移写实收尾）：ExperimentalTraceAsState（task-60 [desktop]
+	// 旧拼写镜像）自 struct 删除——task-473 起的 load 折算（旧拼写 true→[agent]
+	// trace_as_state，编辑路径持久化）已运行数周=写实通道验证完毕，本删除为
+	// 写实序列收尾；存量 [desktop] 旧拼写行由 deprecated 清单承接（WARN 可见，
+	// 保存掉行）。设置视图镜像字段 experimentalTraceAsState（json）不受影响
+	// ——源头是 [agent] TraceAsState（settings_app.go）。
 	// tl2041 B 段（墓碑删除）：ExperimentalDream 的 [desktop] 镜像墓碑随
 	// [agent] 主墓碑一并删除（tl1453 退役；deprecated 清单承接存量键）。
 	// tl1741：ExperimentalSessionCollab 的 [desktop] 镜像随撤开关退役——

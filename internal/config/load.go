@@ -895,7 +895,10 @@ func migrateLabMirrorKeysToAgent(c *Config) bool {
 			changed = true
 		}
 	}
-	fold(&c.Agent.TraceAsState, &c.Desktop.ExperimentalTraceAsState)
+	// tl2041 C 段：experimental_trace_as_state 的 [desktop] 旧拼写折算随字段
+	// 退役出 fold 表——task-473 起本 fold 即写实通道（旧拼写 true→[agent]
+	// trace_as_state，编辑路径持久化），运行数周窗口已过；存量行由 deprecated
+	// 清单承接。
 	// tl1453: the dream fold is gone with the feature. tl2041: both dream
 	// tombstone fields are retired from the struct as well — deprecated-key
 	// warnings cover leftover lines, no fold target exists anymore.
