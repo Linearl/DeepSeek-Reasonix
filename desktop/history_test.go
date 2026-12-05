@@ -1248,7 +1248,7 @@ func TestResumeSessionForTabDetachesRunningRuntimeForDifferentSessionPath(t *tes
 	if got := tabTelemetrySnapshotFor(detached).ReadFiles; len(got) != 1 || got[0].Path != "detached.go" || got[0].Offset != 3 || got[0].Limit != 7 {
 		t.Fatalf("detached runtime read telemetry = %+v", got)
 	}
-	if got := tabTelemetrySnapshotFor(detached).ReadFiles; len(got) != 0 {
+	if got := tabTelemetrySnapshotFor(visible).ReadFiles; len(got) != 0 {
 		t.Fatalf("detached runtime read telemetry was recorded on visible tab: %+v", got)
 	}
 	detached.Sink.Emit(event.Event{Kind: event.Usage, Usage: &provider.Usage{PromptTokens: 42}})

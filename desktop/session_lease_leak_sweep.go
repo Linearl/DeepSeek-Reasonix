@@ -80,7 +80,7 @@ func (a *App) sweepOrphanedSessionLeases(now time.Time) {
 		if classifyLeaseHolder(info, os.Getpid(), agent.SessionWriterID(), leaseReconcileProcessAlive) != leaseHolderSelf {
 			continue
 		}
-		if !sessionLeaseLeakDecision(info, now, sessionLeaseLeakMinAge) {
+		if !sessionLeaseLeakDecision(info, now, tabcore.SessionLeaseLeakMinAge) {
 			continue
 		}
 		// The lock guarantees nobody re-acquired under the orphan: while the

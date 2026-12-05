@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"reasonix/desktop/internal/desktop/tabcore"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -30,13 +31,13 @@ func TestToWireTabStampsEmittedAt(t *testing.T) {
 }
 
 func TestAsyncRuntimeEmitterWarnsOnQueueLag(t *testing.T) {
-	oldThreshold, oldWarn := runtimeEventLagWarnThreshold, runtimeEventLagWarnFunc
-	runtimeEventLagWarnThreshold = 30 * time.Millisecond
+	oldThreshold, oldWarn := tabcore.RuntimeEventLagWarnThreshold, tabcore.RuntimeEventLagWarnFunc
+	tabcore.RuntimeEventLagWarnThreshold = 30 * time.Millisecond
 	t.Cleanup(func() {
-		runtimeEventLagWarnThreshold, runtimeEventLagWarnFunc = oldThreshold, oldWarn
+		tabcore.RuntimeEventLagWarnThreshold, tabcore.RuntimeEventLagWarnFunc = oldThreshold, oldWarn
 	})
 	warns := make(chan string, 8)
-	runtimeEventLagWarnFunc = func(name string, _ time.Duration, _ int) {
+	tabcore.RuntimeEventLagWarnFunc = func(name string, _ time.Duration, _ int) {
 		warns <- name
 	}
 

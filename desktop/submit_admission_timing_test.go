@@ -3,6 +3,7 @@ package main
 import (
 	"bytes"
 	"log/slog"
+	"reasonix/desktop/internal/desktop/tabcore"
 	"strings"
 	"testing"
 	"time"
@@ -11,9 +12,9 @@ import (
 // 任务581: 提交链分段留痕的观测契约——超阈值段必须留一行带 stage 名的 Warn
 // （下次事故直接读出「卡在哪一段」），快段保持静默；stage fn 必须被执行。
 func TestTimedSubmitStageWarnsAboveThreshold(t *testing.T) {
-	prev := submitAdmissionSlowWarn
-	submitAdmissionSlowWarn = time.Millisecond
-	defer func() { submitAdmissionSlowWarn = prev }()
+	prev := tabcore.SubmitAdmissionSlowWarn
+	tabcore.SubmitAdmissionSlowWarn = time.Millisecond
+	defer func() { tabcore.SubmitAdmissionSlowWarn = prev }()
 
 	var buf bytes.Buffer
 	prevHandler := slog.Default()
@@ -34,9 +35,9 @@ func TestTimedSubmitStageWarnsAboveThreshold(t *testing.T) {
 }
 
 func TestTimedSubmitStageSilentBelowThreshold(t *testing.T) {
-	prev := submitAdmissionSlowWarn
-	submitAdmissionSlowWarn = time.Hour
-	defer func() { submitAdmissionSlowWarn = prev }()
+	prev := tabcore.SubmitAdmissionSlowWarn
+	tabcore.SubmitAdmissionSlowWarn = time.Hour
+	defer func() { tabcore.SubmitAdmissionSlowWarn = prev }()
 
 	var buf bytes.Buffer
 	prevHandler := slog.Default()

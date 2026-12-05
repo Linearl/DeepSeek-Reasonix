@@ -2,6 +2,7 @@ package main
 
 import (
 	"path/filepath"
+	"reasonix/desktop/internal/desktop/tabcore"
 	"testing"
 	"time"
 
@@ -10,9 +11,9 @@ import (
 
 func shrinkLeakAgeForTest(t *testing.T, d time.Duration) {
 	t.Helper()
-	old := sessionLeaseLeakMinAge
-	sessionLeaseLeakMinAge = d
-	t.Cleanup(func() { sessionLeaseLeakMinAge = old })
+	old := tabcore.SessionLeaseLeakMinAge
+	tabcore.SessionLeaseLeakMinAge = d
+	t.Cleanup(func() { tabcore.SessionLeaseLeakMinAge = old })
 }
 
 // Task 485 P1 验收（正例）：租约登记为活跃、holder 是本进程、但 tabs /

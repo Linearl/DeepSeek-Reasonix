@@ -169,8 +169,6 @@ const topicTitlesFile = tabcore.TopicTitlesFile
 
 // tl2010e 补漏（var 语义件，const 不可用）
 
-var sessionLeaseLeakMinAge = tabcore.SessionLeaseLeakMinAge
-
 type tabTelemetrySnapshot = tabcore.TabTelemetrySnapshot
 
 var tabQualityFloor = tabcore.TabQualityFloor
@@ -181,9 +179,6 @@ const sessionLeaseLeakSweepInterval = tabcore.SessionLeaseLeakSweepInterval
 
 type runtimeEventEnvelope = tabcore.RuntimeEventEnvelope
 
-var runtimeEventLagWarnThreshold = tabcore.RuntimeEventLagWarnThreshold
-var runtimeEventLagWarnFunc = tabcore.RuntimeEventLagWarnFunc
-
 type correlatedWireEventTab = tabcore.CorrelatedWireEventTab
 
 const topicStatusDivergedRecovery = tabcore.TopicStatusDivergedRecovery
@@ -193,7 +188,6 @@ var topicStatusFromTurnDone = tabcore.TopicStatusFromTurnDone
 type displayTurnBuffer = tabcore.DisplayTurnBuffer
 
 var recordHistoryDisplayEvent = tabcore.RecordHistoryDisplayEvent
-var submitAdmissionSlowWarn = tabcore.SubmitAdmissionSlowWarn
 
 type tabDisplayState = tabcore.TabDisplayState
 
