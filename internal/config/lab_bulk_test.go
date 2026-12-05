@@ -24,8 +24,9 @@ func TestLabBulkScopeBoundary(t *testing.T) {
 	p := PlanLabBulk(LabBulkScopeOptional, true, stable, true)
 	got := planIDs(p)
 	// tl1453：dream 退役后，可选档样例换 decisionPatterns（同可选、可批量）。
-	if !got["sessionWall"] || !got["decisionPatterns"] {
-		t.Fatalf("optional scope should include recommended(sessionWall) and optional(decisionPatterns): %v", p.Targets)
+	// tl2053 B3：sessionWall 随撤开关退役出批量面——推荐档样例改 todoSidebar。
+	if !got["todoSidebar"] || !got["decisionPatterns"] {
+		t.Fatalf("optional scope should include recommended(todoSidebar) and optional(decisionPatterns): %v", p.Targets)
 	}
 	for _, id := range p.Targets {
 		f := findLabFeatureTier(t, id)
@@ -39,8 +40,9 @@ func TestLabBulkScopeBoundary(t *testing.T) {
 	// 仍为可选档的 decisionPatterns（自动化）+ highSpeedModel（提效）双点。
 	p = PlanLabBulk(LabBulkScopeRecommended, true, stable, true)
 	got = planIDs(p)
-	if !got["sessionWall"] {
-		t.Fatalf("recommended scope should include recommended-tier sessionWall")
+	// tl2053 B3：sessionWall 撤开关退役出批量面——推荐档在场证人改 todoSidebar。
+	if !got["todoSidebar"] {
+		t.Fatalf("recommended scope should include recommended-tier todoSidebar")
 	}
 	if got["decisionPatterns"] || got["highSpeedModel"] || got["splitView"] && findLabFeatureTier(t, "splitView").tier == LabTierOptional {
 		t.Fatalf("recommended scope must NOT include optional-tier features: %v", p.Targets)
@@ -134,8 +136,9 @@ func TestLabBulkExcludedFeatures(t *testing.T) {
 
 func TestLabBulkApplyWritesConfig(t *testing.T) {
 	c := Default()
-	// 全部默认关的推荐/可选键先确认零值。
-	if c.Desktop.ExperimentalSessionWall || c.Desktop.ExperimentalTodoSidebar {
+	// 全部默认关的推荐/可选键先确认零值。tl2053 B3：sessionWall 键/批量面随
+	// 撤开关退役——本测试的推荐档写键证人由 todoSidebar 单独承接。
+	if c.Desktop.ExperimentalTodoSidebar {
 		t.Fatalf("fixture sanity: defaults should start off")
 	}
 
@@ -146,9 +149,8 @@ func TestLabBulkApplyWritesConfig(t *testing.T) {
 	if len(applied) == 0 || len(applied) != len(plan.Targets) {
 		t.Fatalf("applied (%d) must cover every target (%d)", len(applied), len(plan.Targets))
 	}
-	if !c.Desktop.ExperimentalSessionWall || !c.Desktop.ExperimentalTodoSidebar {
-		t.Fatalf("recommended/on must write session_wall/todo_sidebar keys, got wall=%v todo=%v",
-			c.Desktop.ExperimentalSessionWall, c.Desktop.ExperimentalTodoSidebar)
+	if !c.Desktop.ExperimentalTodoSidebar {
+		t.Fatalf("recommended/on must write the todo_sidebar key, got %v", c.Desktop.ExperimentalTodoSidebar)
 	}
 	// 家族子键不动：批量只翻主开关。
 	if c.Desktop.ExperimentalAutopilotAskTimeout {
@@ -156,12 +158,13 @@ func TestLabBulkApplyWritesConfig(t *testing.T) {
 	}
 	// tl1741：sessionCollab/collabHub 断言随撤开关退役（键/批量面不存在）。
 
-	// 反向：批量关；sessionWall 关掉。tl1741：sessionCollab SkippedStable
-	// 断言随撤开关退役（稳定档可批量集合已空）。
+	// 反向：批量关；todoSidebar 关掉。tl1741：sessionCollab SkippedStable
+	// 断言随撤开关退役（稳定档可批量集合已空）。tl2053 B3：sessionWall
+	// 断言随撤开关退役（图墙恒开无键可写）。
 	if _, _, err := c.ApplyLabBulk(LabBulkScopeRecommended, false); err != nil {
 		t.Fatalf("ApplyLabBulk recommended/off: %v", err)
 	}
-	if c.Desktop.ExperimentalSessionWall {
+	if c.Desktop.ExperimentalTodoSidebar {
 		t.Fatalf("recommended/off must clear the master switches")
 	}
 }
@@ -302,9 +305,10 @@ func TestLabBulkRecommendedOffCoversFourStableAndNotSilent(t *testing.T) {
 	p := PlanLabBulk(LabBulkScopeRecommended, false, stableIDs, false)
 	got := planIDs(p)
 
-	// sessionWall 推荐档零回归：照常进 Targets。
-	if !got["sessionWall"] {
-		t.Fatalf("recommended/off must still target sessionWall (1037 零回归), got %v", p.Targets)
+	// tl2053 B3：sessionWall 撤开关退役出批量面（图墙恒开）——推荐档零回归
+	// 证人改 todoSidebar（同为推荐档、照常进 Targets）。
+	if !got["todoSidebar"] {
+		t.Fatalf("recommended/off must still target todoSidebar (1037 零回归, witness swapped at tl2053 B3), got %v", p.Targets)
 	}
 	// 退役项绝不出现在 plan 任何面。
 	for _, id := range []string{"autopilot", "sessionCollab", "runtimeReuse"} {

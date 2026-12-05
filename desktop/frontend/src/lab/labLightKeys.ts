@@ -96,7 +96,7 @@ export const LAB_LIGHT_KEYS = {
   experimentalTrajectoryView: (s: SettingsView) => Boolean(s.experimentalTrajectoryView),
   experimentalTodoSidebar: (s: SettingsView) => Boolean(s.experimentalTodoSidebar),
   experimentalPromptHistoryPicker: (s: SettingsView) => Boolean(s.experimentalPromptHistoryPicker),
-  experimentalSessionWall: (s: SettingsView) => Boolean(s.experimentalSessionWall),
+  // tl2053 B3：experimentalSessionWall 谓词随撤开关退役摘除（图墙恒开）。
   // tl1741：experimentalWorkflowPanel / experimentalWorkflowTemplates 谓词随撤开关摘除。
   // tl2053 B1：experimentalSubagentPanel/Detail/Tps 谓词随子代理页整页移除摘除
   // （3 能力恒开，旧配置值忽略）；tl1933：experimentalSubagentPolicy 谓词随子

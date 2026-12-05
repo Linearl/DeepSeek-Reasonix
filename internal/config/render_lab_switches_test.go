@@ -56,7 +56,6 @@ func TestRenderTOMLRoundTripsLabSwitches(t *testing.T) {
 	orig.Desktop.ExperimentalTabCompress = true         // tabCompress
 	orig.Desktop.ExperimentalTodoSidebar = true         // todoSidebar
 	orig.Desktop.ExperimentalPromptHistoryPicker = true // promptHistoryPicker
-	orig.Desktop.ExperimentalSessionWall = true         // sessionWall
 	// tl2053 B1：subagentPanel/subagentDetail fixture 行随页移除退役（字段已删）。
 	// 任务 826：左右边栏 hover 展开（默认关，两键独立）。
 	orig.Desktop.ExperimentalSidebarHoverLeft = true  // sidebarHoverLeft
@@ -137,7 +136,7 @@ func TestRenderTOMLRoundTripsLabSwitches(t *testing.T) {
 		"experimental_todo_sidebar = true",
 		// tl2053 B1：subagent_panel/detail 期望行随字段退役移除（保存掉行）。
 		"experimental_prompt_history_picker = true",
-		"experimental_session_wall = true",
+		// tl2053 B3：session_wall 期望行随字段退役移除（图墙恒开，保存掉行）。
 		"experimental_tab_compress = true",
 		// 任务 826：左右边栏 hover 展开两键无条件渲染（fixed-key-set rule）。
 		"experimental_sidebar_hover_left = true",
@@ -264,7 +263,7 @@ func TestRenderTOMLRoundTripsLabSwitches(t *testing.T) {
 		"desktop.experimental_tab_compress":          got.Desktop.ExperimentalTabCompress,
 		"desktop.experimental_todo_sidebar":          got.Desktop.ExperimentalTodoSidebar,
 		"desktop.experimental_prompt_history_picker": got.Desktop.ExperimentalPromptHistoryPicker,
-		"desktop.experimental_session_wall":          got.Desktop.ExperimentalSessionWall,
+		// tl2053 B3：session_wall 往返行随字段退役移除。
 		// tl2053 B1：subagent_panel/detail 往返行随字段退役移除。
 		// 任务 826：左右边栏 hover 展开两键往返。
 		"desktop.experimental_sidebar_hover_left":  got.Desktop.ExperimentalSidebarHoverLeft,

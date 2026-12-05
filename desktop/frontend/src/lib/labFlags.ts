@@ -8,7 +8,7 @@ import { reportFrontendLog } from "./frontendLog";
 // tl2053 B1：subagentPanel/subagentDetail/subagentTps 三 flag 随「子代理」页
 // 整页移除退役——任务面板/详情视图/进度吞吐恒开（false 分支删除），旧配置值
 // 忽略（deprecated 清单承接）。
-export type LabFeatureFlag = "questionSearch" | "completionSummary" | "quickCommands" | "sessionWall" | "tabCompress" | "trajectoryView" | "sidebarHoverLeft" | "sidebarHoverRight" | "perfMonitor" | "approvalSelect" | "tableWrap" | "sendTargetSelect" | "smoothScrollFollow" | "draftRewrite" | "editResend" | "composerToolsFold"
+export type LabFeatureFlag = "questionSearch" | "completionSummary" | "quickCommands" | "tabCompress" | "trajectoryView" | "sidebarHoverLeft" | "sidebarHoverRight" | "perfMonitor" | "approvalSelect" | "tableWrap" | "sendTargetSelect" | "smoothScrollFollow" | "draftRewrite" | "editResend" | "composerToolsFold"
 
 const defaults: Record<LabFeatureFlag, boolean> = {
   questionSearch: true,
@@ -17,9 +17,8 @@ const defaults: Record<LabFeatureFlag, boolean> = {
   // tl1933: subagentPolicy flag removed with the retired three-tier delegation policy.
   // tl2053 B1：subagentPanel/subagentDetail/subagentTps 三 flag 同口径退役
   // （任务面板/详情视图/进度吞吐恒开；详情视图删保底形态分支只留增强形态）。
-  // Task 505: the session graph wall (palette 跳转会话 entry + grid wall)
-  // ships off — with it off the palette item list is byte-for-byte unchanged.
-  sessionWall: false,
+  // tl2053 B3：sessionWall flag 随撤开关退役——图墙恒开（palette「跳转会话」
+  // 入口常在），旧配置值忽略（deprecated 清单承接）。
   // Task 506: tab-strip adaptive compression (tiered tab width once >8 tabs,
   // floor 84px) ships off — with it off the strip keeps the exact fixed widths.
   tabCompress: false,
@@ -117,7 +116,7 @@ export function applyLabFlags(next: Partial<Record<LabFeatureFlag, boolean>>): v
   reportFrontendLog(
     "desktop-prefs",
     "lab flags",
-    `questionSearch=${flags.questionSearch} completionSummary=${flags.completionSummary} quickCommands=${flags.quickCommands} sessionWall=${flags.sessionWall} tabCompress=${flags.tabCompress} trajectoryView=${flags.trajectoryView} sidebarHoverLeft=${flags.sidebarHoverLeft} sidebarHoverRight=${flags.sidebarHoverRight} perfMonitor=${flags.perfMonitor} approvalSelect=${flags.approvalSelect} tableWrap=${flags.tableWrap} sendTargetSelect=${flags.sendTargetSelect} smoothScrollFollow=${flags.smoothScrollFollow} draftRewrite=${flags.draftRewrite} editResend=${flags.editResend} composerToolsFold=${flags.composerToolsFold}`,
+    `questionSearch=${flags.questionSearch} completionSummary=${flags.completionSummary} quickCommands=${flags.quickCommands} tabCompress=${flags.tabCompress} trajectoryView=${flags.trajectoryView} sidebarHoverLeft=${flags.sidebarHoverLeft} sidebarHoverRight=${flags.sidebarHoverRight} perfMonitor=${flags.perfMonitor} approvalSelect=${flags.approvalSelect} tableWrap=${flags.tableWrap} sendTargetSelect=${flags.sendTargetSelect} smoothScrollFollow=${flags.smoothScrollFollow} draftRewrite=${flags.draftRewrite} editResend=${flags.editResend} composerToolsFold=${flags.composerToolsFold}`,
   );
   for (const listener of listeners) listener();
 }

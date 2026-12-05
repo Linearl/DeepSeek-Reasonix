@@ -184,13 +184,8 @@ type DesktopConfig struct {
 	// composer keeps the exact legacy ArrowUp/ArrowDown behaviour. The flag is
 	// snapshotted at boot, so changes take effect after a restart.
 	ExperimentalPromptHistoryPicker bool `toml:"experimental_prompt_history_picker"`
-	// ExperimentalSessionWall gates the session graph wall (task 505): a
-	// "跳转会话" command-palette entry that opens a grid wall of session cards
-	// (dozens at once, grouped by project or recent activity, searchable).
-	// It ships off (铁律 2): with it off the palette keeps the exact legacy
-	// item list (recent-sessions slice unchanged, no extra entry). The flag is
-	// snapshotted at boot, so changes take effect after a restart.
-	ExperimentalSessionWall bool `toml:"experimental_session_wall"`
+	// tl2053 B3（用户图7）：ExperimentalSessionWall 字段随撤开关退役——会话
+	// 图墙恒开（命令面板「跳转会话」入口常在），旧配置值由 deprecated 清单承接。
 	// ExperimentalTabCompress gates the tab-strip adaptive compression (task
 	// 506): once more than 8 tabs are open the tab width steps down in tiers
 	// (9→148px, 13→122px, 17→100px with mode badges hidden, ≥21→84px floor) so

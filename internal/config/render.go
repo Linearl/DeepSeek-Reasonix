@@ -213,7 +213,8 @@ var labFeatureTiers = []labFeatureTier{
 	{"todoSidebar", LabTierRecommended, []string{"experimental_todo_sidebar"}, "ui"},
 	{"promptHistoryPicker", LabTierRecommended, []string{"experimental_prompt_history_picker"}, "ui"},
 	{"restartUpdate", LabTierRecommended, []string{"experimental_restart_update", "experimental_autonomous_update"}, "ui"}, // autonomous_update 为 task 254 家族子键
-	{"sessionWall", LabTierRecommended, []string{"experimental_session_wall"}, "ui"},
+	// tl2053 B3：sessionWall 条目随撤开关退役——图墙恒开（命令面板「跳转会话」
+	// 入口常在；前端注册表标注保留=图墙 pick 徽章面，feOnly 豁免）。
 	// tl1741：workflowPanel 条目随撤开关退役（用户 20261121 三拍；工作流模板
 	// 家族子键随之）——面板/模板常显，deprecated 清单承接存量键。
 	// tl2053 B1（用户图4）：subagentPanel/subagentDetail 条目随「子代理」页
@@ -677,7 +678,7 @@ func RenderTOMLForScope(c *Config, scope RenderScope) string {
 		fmt.Fprintf(&b, "experimental_prompt_history_picker = %v   # desktop: composer clock-icon history picker + narrowed ArrowUp trigger (task 261; boot snapshot)\n", c.Desktop.ExperimentalPromptHistoryPicker)
 		// Task 505: fixed-key-set rule - an unlisted key would be dropped on every
 		// save and the switch would flip itself back off (81/123 lesson).
-		fmt.Fprintf(&b, "experimental_session_wall = %v   # desktop: command-palette 跳转会话 entry + session grid wall (task 505; boot snapshot)\n", c.Desktop.ExperimentalSessionWall)
+		// tl2053 B3：experimental_session_wall 写出行随字段退役删除——图墙恒开，保存掉行。
 		// Task 506: same fixed-key-set rule — an unlisted key is dropped on
 		// every save and the switch would flip itself back off (81/123 lesson).
 		fmt.Fprintf(&b, "experimental_tab_compress = %v   # desktop: tiered tab-width reduction once >8 tabs are open, floor 84px (task 506; settings save re-applies, no restart)\n", c.Desktop.ExperimentalTabCompress)

@@ -996,11 +996,9 @@ export default function App() {
   // Task 259: per-tab visibility inside the right dock; applies live.
   const [hiddenDockTabs, setHiddenDockTabs] = useState<readonly DockTabId[]>(loadHiddenDockTabs);
   useEffect(() => onHiddenDockTabsChange(setHiddenDockTabs), []);
-  // Task 505: the session wall (palette entry + grid) rides the same boot
-  // snapshot; the wall overlay itself is lazy so the closed-by-default switch
-  // costs the startup bundle nothing.
-  const [sessionWallEnabled, setSessionWallEnabled] = useState(labFlagEnabled("sessionWall"));
-  useEffect(() => onLabFlagsChange(() => setSessionWallEnabled(labFlagEnabled("sessionWall"))), []);
+  // tl2053 B3（用户图7「会话图墙移除，相当于常开」）：会话图墙的开关 gate 态
+  // 随撤开关退役——图墙与命令面板「跳转会话/跳转标签页」入口恒在
+  // （快捷键恒注册），旧配置值忽略。
   // Task 265/1101：提问搜索 lab 开关。topicbar 入口移除后，命令面板宫格的
   //「搜索历史提问」项与 Ctrl+Shift+F 快捷键继续受它门控（关 = 不渲染/不生效）。
   const [questionSearchEnabled, setQuestionSearchEnabled] = useState(labFlagEnabled("questionSearch"));
@@ -1703,7 +1701,7 @@ export default function App() {
   }, []);
 
   const applyDesktopPreferences = useCallback(
-    (settings: Pick<SettingsView, "desktopTheme" | "desktopThemeStyle" | "desktopTerminalTheme" | "desktopLayoutStyle" | "desktopLanguage" | "checkUpdates" | "statusBarStyle" | "statusBarItems" | "conversationWidth" | "quickCommands"> & { autopilot?: boolean; reasoningDisplayMode?: string; reasoningDisplayModeExplicit?: boolean; experimentalRestartUpdate?: boolean; experimentalSessionMonitor?: boolean; experimentalSplitView?: boolean; experimentalFeedback?: boolean; experimentalTodoSidebar?: boolean; experimentalPromptHistoryPicker?: boolean; experimentalQuestionSearch?: boolean; experimentalCompletionSummary?: boolean; experimentalQuickCommands?: boolean; experimentalMimoTts?: boolean; experimentalSessionWall?: boolean; experimentalTabCompress?: boolean; tabPermissionIndicator?: string; experimentalCollabGroupView?: boolean; experimentalCollabHub?: boolean; experimentalSessionCollabAutoFold?: boolean; experimentalTrajectoryView?: boolean; experimentalSidebarHoverLeft?: boolean; experimentalSidebarHoverRight?: boolean; experimentalApprovalSelect?: boolean; experimentalTableWrap?: boolean; experimentalSendTargetSelect?: boolean; experimentalSmoothScrollFollow?: boolean; experimentalWorkflowPanel?: boolean; experimentalWorkflowTemplates?: boolean; experimentalPerfMonitor?: boolean; experimentalDraftRewrite?: boolean; experimentalEditResend?: boolean; experimentalComposerToolsFold?: boolean; goalBudgetConfirm?: boolean; goalTokenBudget?: number }) => {
+    (settings: Pick<SettingsView, "desktopTheme" | "desktopThemeStyle" | "desktopTerminalTheme" | "desktopLayoutStyle" | "desktopLanguage" | "checkUpdates" | "statusBarStyle" | "statusBarItems" | "conversationWidth" | "quickCommands"> & { autopilot?: boolean; reasoningDisplayMode?: string; reasoningDisplayModeExplicit?: boolean; experimentalRestartUpdate?: boolean; experimentalSessionMonitor?: boolean; experimentalSplitView?: boolean; experimentalFeedback?: boolean; experimentalTodoSidebar?: boolean; experimentalPromptHistoryPicker?: boolean; experimentalQuestionSearch?: boolean; experimentalCompletionSummary?: boolean; experimentalQuickCommands?: boolean; experimentalMimoTts?: boolean; experimentalTabCompress?: boolean; tabPermissionIndicator?: string; experimentalCollabGroupView?: boolean; experimentalCollabHub?: boolean; experimentalSessionCollabAutoFold?: boolean; experimentalTrajectoryView?: boolean; experimentalSidebarHoverLeft?: boolean; experimentalSidebarHoverRight?: boolean; experimentalApprovalSelect?: boolean; experimentalTableWrap?: boolean; experimentalSendTargetSelect?: boolean; experimentalSmoothScrollFollow?: boolean; experimentalWorkflowPanel?: boolean; experimentalWorkflowTemplates?: boolean; experimentalPerfMonitor?: boolean; experimentalDraftRewrite?: boolean; experimentalEditResend?: boolean; experimentalComposerToolsFold?: boolean; goalBudgetConfirm?: boolean; goalTokenBudget?: number }) => {
       const nextTheme = normalizeThemePreference(settings.desktopTheme);
       const nextStyle = normalizeThemeStyleForTheme(settings.desktopThemeStyle, nextTheme);
       applyConfiguredBaseAppearance(nextTheme, nextStyle);
@@ -1747,9 +1745,8 @@ export default function App() {
         quickCommands: settings.experimentalQuickCommands ?? false,
         // tl2053 B1：subagentPanel/subagentTps/subagentDetail 快照项随撤开关
         // 退役（恒开，无 flag 可 apply；tl1741 workflowPanel 同款）。
-        // Task 505: the session graph wall reads the same module gate
-        // (default-false, same boot snapshot; off = palette unchanged).
-        sessionWall: settings.experimentalSessionWall ?? false,
+        // tl2053 B3：sessionWall 快照项随撤开关退役（图墙恒开，无 flag 可
+        // apply——tl1741 workflowPanel 同款）。
         // Task 506: tab-strip adaptive compression (tiered width once >8 tabs,
         // floor 84px); default-false, re-applied on every settings save.
         tabCompress: settings.experimentalTabCompress ?? false,
@@ -5493,13 +5490,13 @@ export default function App() {
   useGlobalShortcut("palette.gotoTab", () => {
     setWallPresetOpenOnly(true);
     setSessionWallOpen(true);
-  }, [], sessionWallEnabled);
+  }, []);
   useGlobalShortcut("palette.gotoTopic", () => {
     void openPalette().then(() => {
       setWallPresetOpenOnly(false);
       setSessionWallOpen(true);
     });
-  }, [openPalette], sessionWallEnabled);
+  }, [openPalette]);
   useGlobalShortcut("palette.searchQuestions", () => {
     if (!questionSearchEnabled || !activeTabId) return;
     void openPalette().then(() => setQuestionSearchOpen(true));
@@ -5611,29 +5608,25 @@ export default function App() {
   // 既有键不冲突（Ctrl+P / Ctrl+Shift+T / Ctrl+Shift+F / Ctrl+Shift+L / F1 /
   // Ctrl+Alt+B 均空闲；Ctrl+K 已归 commandPalette.open，不重复注册）。
   const paletteItems = useMemo<PaletteItem[]>(() => {
-    // 会话组：搜索历史提问 / 定时任务。「跳转标签页」与「跳转会话」一样走
-    // lab 门控插条（tl 1175 起它也指向会话图墙，须受同一实验开关约束）。
+    // 会话组：搜索历史提问 / 定时任务。「跳转标签页」与「跳转会话」同为
+    // 图墙入口（tl 1175 起它指向会话图墙）——tl2053 B3 撤开关后恒插。
     const sessionCmds: PaletteItem[] = [
-      ...(sessionWallEnabled
-        ? [
-            {
-              id: "cmd-goto-tab",
-              group: t("palette.group.session"),
-              title: t("palette.cmd.gotoTab"),
-              icon: <Layers size={15} />,
-              compact: true,
-              shortcutLabel: formatShortcutCombo(defaultShortcutCombo("palette.gotoTab", desktopPlatform), desktopPlatform),
-              keywords: ["tab", "tabs", "goto", "标签", "标签页", "跳转"],
-              // tl 1175:「跳转标签页」= 打开同一张会话图墙并预置「仅已打开」
-              // 过滤；面板内的标签页列表视图退役（两入口统一，不再维护第二套
-              // 渲染）。
-              run: () => {
-                setWallPresetOpenOnly(true);
-                setSessionWallOpen(true);
-              },
-            } satisfies PaletteItem,
-          ]
-        : []),
+      {
+        id: "cmd-goto-tab",
+        group: t("palette.group.session"),
+        title: t("palette.cmd.gotoTab"),
+        icon: <Layers size={15} />,
+        compact: true,
+        shortcutLabel: formatShortcutCombo(defaultShortcutCombo("palette.gotoTab", desktopPlatform), desktopPlatform),
+        keywords: ["tab", "tabs", "goto", "标签", "标签页", "跳转"],
+        // tl 1175:「跳转标签页」= 打开同一张会话图墙并预置「仅已打开」
+        // 过滤；面板内的标签页列表视图退役（两入口统一，不再维护第二套
+        // 渲染）。
+        run: () => {
+          setWallPresetOpenOnly(true);
+          setSessionWallOpen(true);
+        },
+      } satisfies PaletteItem,
       {
         id: "cmd-search-questions",
         group: t("palette.group.session"),
@@ -5890,7 +5883,6 @@ export default function App() {
         ...remoteItems,
         ...sessionItems,
       ],
-      sessionWallEnabled,
       {
         id: "cmd-session-wall",
         group: t("palette.group.session"),
@@ -5924,7 +5916,7 @@ export default function App() {
       },
     } as (typeof cmdsWithWorkflow)[number]);
     return cmdsWithWorkflow;
-  }, [t, paletteSessions, paletteExtensionActions, remoteHosts, remoteStatuses, activeTab?.id, handleNewTab, openTrash, onResumeSession, openRemoteWorkspaceFromStatus, connectAndOpenRemoteWorkspace, openRightDockMode, showToast, sessionWallEnabled, questionSearchEnabled, desktopPlatform]);
+  }, [t, paletteSessions, paletteExtensionActions, remoteHosts, remoteStatuses, activeTab?.id, handleNewTab, openTrash, onResumeSession, openRemoteWorkspaceFromStatus, connectAndOpenRemoteWorkspace, openRightDockMode, showToast, questionSearchEnabled, desktopPlatform]);
   // Delete / rename act on disk, then re-fetch so the panel reflects the change.
   const onDeleteSession = useCallback(
     async (path: string) => {

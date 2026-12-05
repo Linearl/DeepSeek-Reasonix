@@ -735,8 +735,8 @@ const [selected, setSelected] = useState<ExperimentFeatureId>("autopilot");
           map[pick] = Boolean(s.experimentalTodoSidebar);
           break;
         case "sessionWall":
-          // tl1309 卡④：sessionWall 并入「会话与任务面板」卡——墙灯读自己的键。
-          map[pick] = Boolean(s.experimentalSessionWall);
+          // tl2053 B3：图墙撤开关恒开——墙灯恒亮（原读键分支退役）。
+          map[pick] = true;
           break;
         case "completionSummary":
           // tl1309 卡④：completionSummary 并入「会话与任务面板」卡——同上。
@@ -1759,28 +1759,9 @@ const [selected, setSelected] = useState<ExperimentFeatureId>("autopilot");
           {selected === "sessionTaskPanels" && (
             <>
               <SettingsField testId="lab-toggle-sessionTaskPanels" label={labLabel("sessionTaskPanels", t("settings.sessionTaskPanels"))} hint={t("settings.sessionTaskPanelsHint")} icon={<Sparkles size={18} />} stacked>{null}</SettingsField>
-              {/* 成员行 1：会话图墙（原 ui 独立卡，推荐档——palette 入口 +
-                  会话网格墙；boot 快照，翻转需重启）。 */}
-              <SettingsField testId="lab-toggle-sessionWall" label={labLabel("sessionWall", t("settings.sessionWall"))} hint={t("settings.sessionWallHint")} icon={<Sparkles size={18} />}>
-                <SettingsOptions layout="field" className="set-seg">
-                  {[false, true].map((on) => (
-                    <button
-                      key={String(on)}
-                      className={`set-seg__btn${Boolean(s.experimentalSessionWall) === on ? " set-seg__btn--on" : ""}`}
-                      disabled={busy}
-                      onClick={() => void apply(async () => {
-                        // Boot snapshot (task 505): the palette entry and the
-                        // wall read the flag once at startup, so saving raises
-                        // the restart banner.
-                        await app.SetExperimentalSessionWall(on);
-                        setRestartNeeded(true);
-                      })}
-                    >
-                      {t(on ? "settings.sessionWall.on" : "settings.sessionWall.off")}
-                    </button>
-                  ))}
-                </SettingsOptions>
-              </SettingsField>
+              {/* tl2053 B3：原成员行 1「会话图墙」随撤开关退役删除——图墙恒开
+                  （palette「跳转会话」入口常在）；同页 workflowPanel/模板/
+                  completionSummary 三卡不动。 */}
               {/* 成员行 2：工作流可视化面板（原 ui 独立卡，稳定档——palette
                   入口开 DAG 流程图）。tl1741 返修：无开关展示行（面板/模板
                   常显，主键+家族子键已退役；glmPlanUsage 展示行先例）。 */}

@@ -426,19 +426,17 @@ groups:
       # 完成摘要（每轮结果卡）三散条并卡：三者同为「运行状态/产出的可视化
       # 面板面」（任务书④按先例归卡）。容器档 = 成员最高档（图墙推荐 →
       # 推荐）；卡内三行各读各的键、各写各的 setter，配置键零变化。
+      # tl2053 B3（用户图7「会话图墙移除，相当于常开，清理关闭false分支代码」）：
+      # sessionWall 成员行随撤开关退役——图墙恒开（命令面板「跳转会话」入口
+      # 常在），同页工作流面板/工作流模板/任务完成摘要三卡不动；档位注册表
+      # 标注保留（图墙 pick 徽章面），Go 渲染表条目退役走 feOnly 豁免。
       - id: sessionTaskPanels
         labelKey: settings.sessionTaskPanels
         tier: recommended
         # tl1741 返修：workflowPanel 成员行回归为无开关展示行——面板/模板常显
         # （主键+家族子键 workflowTemplates 已退役，deprecated 清单承接残留）。
-        onKeys: [experimentalSessionWall, experimentalCompletionSummary]
+        onKeys: [experimentalCompletionSummary]
         members:
-          - id: sessionWall
-            labelKey: settings.sessionWall
-            tier: recommended
-          # 任务 686：工作流可视化面板（palette 入口开 DAG 流程图）。tl1741
-          # 返修：稳定档无主开关——成员行保留档位展示（tl1487 二组⑤稳定档），
-          # 面板/模板常开；workflowTemplates 为 pane 附属展示行。
           - id: workflowPanel
             labelKey: settings.workflowPanel
             tier: stable

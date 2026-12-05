@@ -512,12 +512,7 @@ func (a *App) mirrorStandardContinuationToControllers(enabled bool) {
 
 // tl2053 B1：SetExperimentalSubagentPanel 随「子代理」页移除退役（面板恒开）。
 
-// SetExperimentalSessionWall toggles the session graph wall (task 505): the
-// command-palette "跳转会话" entry plus the grid wall it opens. The frontend
-// snapshots the flag at boot, so the change shows up after a restart.
-func (a *App) SetExperimentalSessionWall(enabled bool) error {
-	return a.applyConfigOnly(func(c *config.Config) error { return c.SetExperimentalSessionWall(enabled) })
-}
+// tl2053 B3：SetExperimentalSessionWall 随撤开关退役（图墙恒开，无键可写）。
 
 // SetExperimentalPromptHistoryPicker toggles the composer history-navigation
 // safety rework (task 261, upstream #10425): clock-icon history picker plus

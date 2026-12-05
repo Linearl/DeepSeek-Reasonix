@@ -311,9 +311,10 @@ console.log("\ntask 562 lab three-tier badges");
   // 随件下调（本件 B1：subagentPanel/subagentDetail/subagentTps 三条，74→71；
   // B2 draftPersistence/selectionActions 两条、B3 sessionWall 一条随各 commit
   // 再下调）。
-  // tl2053 B2：draftPersistence/selectionActions 两 Go 条目随页退役——71→69
-  // （有意退役批次随件下调，棘轮口径不变）。
-  ok(Object.keys(goTiers).length >= 69, `Go registry parses to >= 69 entries (tl1844 ratchet, 69 after the tl2053 B1+B2 retirement; got ${Object.keys(goTiers).length})`);
+  // tl2053 B2：draftPersistence/selectionActions 两 Go 条目随页退役——71→69。
+  // tl2053 B3：sessionWall Go 条目随撤开关退役——69→68（前端注册表标注保留
+  // =图墙 pick 徽章面，转 feOnly 豁免；有意退役批次随件下调，棘轮口径不变）。
+  ok(Object.keys(goTiers).length >= 68, `Go registry parses to >= 68 entries (tl1844 ratchet, 68 after the tl2053 B1+B2+B3 retirement; got ${Object.keys(goTiers).length})`);
 
   const feIds = Object.keys(EXPERIMENT_FEATURE_TIERS).sort();
   const goIds = Object.keys(goTiers).sort();
@@ -352,8 +353,9 @@ console.log("\ntask 562 lab three-tier badges");
   // （图6 三条→推荐；517 键级合并后随 safetyCostControl 族，Go 渲染表无条目）
   // 四 feOnly 豁免随登记入清单——24→28。tl2053 B1/B2：subagentSuite/
   // inputSelection 两页随页退役出豁免清单（两侧注册表同步退役，tl1855
-  // startupSplash 先例）。
-  ok(JSON.stringify(feOnly) === JSON.stringify(["autonomousIdleTerminate", "autopilot", "coldCacheCompact", "collabHub", "eventWaitRecheck", "fallbackModel", "gcPercent", "glmPlanUsage", "goalTokenBudgetM", "heartbeatRotation", "idleReleaseMinutes", "interactionPresentation", "logManagement", "loopStreakNote", "opencodeGoUsage", "reasoningOnlyContinuation", "resourceGovernance", "runtimeObservability", "searchHistory", "sessionCollab", "sessionStorage", "sessionTaskPanels", "smartAutomation", "tabManagement", "usageMonitoring", "viewLayout", "workflowPanel", "workflowTemplates"]),
+  // startupSplash 先例）。tl2053 B3：sessionWall 入 feOnly——Go 渲染表条目
+  // 随撤开关退役，前端注册表标注保留（图墙 pick 徽章面）。
+  ok(JSON.stringify(feOnly) === JSON.stringify(["autonomousIdleTerminate", "autopilot", "coldCacheCompact", "collabHub", "eventWaitRecheck", "fallbackModel", "gcPercent", "glmPlanUsage", "goalTokenBudgetM", "heartbeatRotation", "idleReleaseMinutes", "interactionPresentation", "logManagement", "loopStreakNote", "opencodeGoUsage", "reasoningOnlyContinuation", "resourceGovernance", "runtimeObservability", "searchHistory", "sessionCollab", "sessionStorage", "sessionTaskPanels", "sessionWall", "smartAutomation", "tabManagement", "usageMonitoring", "viewLayout", "workflowPanel", "workflowTemplates"]),
     `frontend-only ids are exactly the display/json-bridge/container exemptions (got ${JSON.stringify(feOnly)})`);
   let mismatch = 0;
   for (const id of feIds) {
@@ -421,7 +423,9 @@ console.log("\ntask 562 lab three-tier badges");
   //（有意退役批次随件下调，棘轮口径不变）。
   // tl2039：reasoningOnlyContinuation 入 contextGovernance 卡 + 三条安全行为
   // 入 safetyCostControl 卡——65→69（纯增员登记，棘轮上移零风险）。
-  ok(members.length >= 65, `merged cards carry >= 65 member features (tl1844 ratchet, exact 65 @ tl2002; got ${members.length})`);  ok(members.every((id) => isTierFeatureId(id)), "every merged member is a registered 表A feature");
+  // tl2053 B3：sessionWall 成员行随撤开关退役——69→64（有意退役批次随件下调，
+  // 棘轮口径不变；图墙恒开无成员行）。
+  ok(members.length >= 64, `merged cards carry >= 64 member features (tl1844 ratchet, 64 after the tl2053 B3 retirement; got ${members.length})`);  ok(members.every((id) => isTierFeatureId(id)), "every merged member is a registered 表A feature");
   const covered = new Set([...members, ...Object.keys(EXPERIMENT_FEATURE_TIERS).filter((id) => !members.includes(id as TierFeatureId))]);
   // 任务 782 三容器 → 56；任务 783 用量监测容器+子项 → 58；任务 815
   // 登记窗口收口（sidebarHover×2 + editEvidenceRelaxed + homePointer 计入）
@@ -602,8 +606,10 @@ console.log("\ntask 562 lab three-tier badges");
     // tl1992 豁免：modelRangesCompact 工具开关控件移出组卡 UI（三改拍板：
     // 配置键与注册代码保留、toml 可开不回 UI——labLayoutDefault/lab-layout.yaml
     // 成员与 labLightKeys 白名单不动，rail 聚合面不再渲染该行）。
+    // tl2053 B3 豁免：sessionWall 撤开关恒开（图墙 pick 徽章面由 LabPicksWall
+    // 承接，实验室页成员行随撤开关退役——tl1992/1855 同款豁免口径）。
     if (["opencodeGoUsage", "modelCapabilityFilter", "logManagement",
-         "tasklistPanel", "tasklistTools", "safetyCostControl", "acpListen", "cdpDebugPort", "resourceGovernance", "modelRangesCompact"].includes(id)) continue;
+         "tasklistPanel", "tasklistTools", "safetyCostControl", "acpListen", "cdpDebugPort", "resourceGovernance", "modelRangesCompact", "sessionWall"].includes(id)) continue;
     if (!wrapped.has(id)) missing.push(id);
 
   }

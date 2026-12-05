@@ -395,9 +395,11 @@ export const LAB_LAYOUT_DEFAULT: StrictLabLayout = {
           tier: "recommended",
           // tl1741 返修：workflowPanel 成员行回归为无开关展示行——面板/模板
           // 常显（主键+家族子键 workflowTemplates 已退役）。
-          onKeys: ["experimentalSessionWall", "experimentalCompletionSummary"],
+          // tl2053 B3：experimentalSessionWall 灯键随撤开关退役（图墙恒开）。
+          onKeys: ["experimentalCompletionSummary"],
           members: [
-            { id: "sessionWall", labelKey: "settings.sessionWall", tier: "recommended" },
+            // tl2053 B3：sessionWall 成员行随撤开关退役（图墙恒开；档位注册表
+            // 标注保留=图墙 pick 徽章面）。
             // 任务 686：工作流可视化面板（palette 入口开 DAG 流程图）。tl1741
             // 返修：稳定档无主开关——成员行保留档位展示（tl1487 二组⑤稳定档），
             // 面板/模板常开；workflowTemplates 为 pane 附属展示行。

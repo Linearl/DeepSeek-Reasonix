@@ -90,9 +90,12 @@ console.log("\ntl 1275 wall shortcut lab gating");
     const next = appSource.indexOf("useGlobalShortcut(", start + 1);
     return appSource.slice(start, next === -1 ? undefined : next);
   };
-  const gatedTail = /\}\s*,\s*\[[^\]]*\]\s*,\s*sessionWallEnabled\s*\)\s*;/;
-  ok(gatedTail.test(registrationSlice("palette.gotoTopic")), "App.tsx: palette.gotoTopic (Ctrl+P) passes sessionWallEnabled as enabled");
-  ok(gatedTail.test(registrationSlice("palette.gotoTab")), "App.tsx: palette.gotoTab (Ctrl+Shift+T) passes sessionWallEnabled as enabled");
+  // tl2053 B3：sessionWall 撤开关恒开——两图墙快捷键恒注册（enabled 第三参
+  // 随 gate 退役删除；重加 sessionWallEnabled 门即红，破坏即红对偶）。
+  const ungatedTail = /\}\s*,\s*\[[^\]]*\]\s*\)\s*;/;
+  ok(ungatedTail.test(registrationSlice("palette.gotoTopic")), "App.tsx: palette.gotoTopic (Ctrl+P) registers unconditionally (wall always on, tl2053 B3)");
+  ok(ungatedTail.test(registrationSlice("palette.gotoTab")), "App.tsx: palette.gotoTab (Ctrl+Shift+T) registers unconditionally (wall always on, tl2053 B3)");
+  ok(!appSource.includes("sessionWallEnabled"), "tl2053 B1 破坏即红: the sessionWallEnabled gate state is fully retired from App.tsx");
 
   const { readdirSync, statSync } = await import("node:fs");
   const srcRoot = fileURLToPath(new URL("..", import.meta.url));

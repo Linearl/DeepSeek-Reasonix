@@ -93,6 +93,10 @@ var deprecatedConfigKeys = map[string]string{
 	// 卡恒开；旧配置值忽略（加载不阻断，保存清行）。
 	"agent.experimental_composer_draft":    "retired key (tl2053 B2): composer drafts are now always persisted across restarts — the switch was removed (storage failures still degrade to memory-only drafts)",
 	"agent.experimental_selection_actions": "retired key (tl2053 B2): the selection quick-actions floating card is now always shown — the switch was removed",
+	// tl2053 B3（用户图7「相当于常开」）：会话图墙键随撤开关退役——图墙恒开
+	// （命令面板「跳转会话」入口常在，这个特性开着对不适用它的用户也无困扰）；
+	// 旧配置值忽略（加载不阻断，保存清行）。
+	"desktop.experimental_session_wall": "retired key (tl2053 B3): the session graph wall is now always on (the command-palette jump entries are permanent) — the switch was removed",
 }
 
 // unknownKeyWarned tracks which unrecognized keys this process has already

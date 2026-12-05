@@ -126,7 +126,7 @@ var labBulkSetters = map[string]func(*Config, bool) error{
 	"todoSidebar":         func(c *Config, on bool) error { return c.SetExperimentalTodoSidebar(on) },
 	"promptHistoryPicker": func(c *Config, on bool) error { return c.SetExperimentalPromptHistoryPicker(on) },
 	"restartUpdate":       func(c *Config, on bool) error { return c.SetExperimentalRestartUpdate(on) },
-	"sessionWall":         func(c *Config, on bool) error { return c.SetExperimentalSessionWall(on) },
+	// tl2053 B3：sessionWall 批量条目随撤开关退役（图墙恒开，无 setter 可调）。
 	// tl2053 B1：subagentPanel/subagentDetail/subagentTps 批量条目随「子代理」
 	// 页移除退役（恒开，无 setter 可调）。
 	"completionSummary": func(c *Config, on bool) error { return c.SetExperimentalCompletionSummary(on) },

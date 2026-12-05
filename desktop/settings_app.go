@@ -479,9 +479,7 @@ type SettingsView struct {
 	// lesson; pure frontend gate, settings save re-applies.
 	// tl1454: user workflow templates (workflowPanel family sub-key; live-read).
 	// tl2053 B1：experimentalSubagentPanel 视图字段随页移除退役（面板恒开）。
-	// Task 505: session graph wall (palette 跳转会话 entry + grid wall);
-	// boot snapshot, restart to apply.
-	ExperimentalSessionWall bool `json:"experimentalSessionWall"`
+	// tl2053 B3：experimentalSessionWall 视图字段随撤开关退役（图墙恒开）。
 	// Task 261: composer history-navigation safety (clock picker + narrowed
 	// ArrowUp); boot snapshot, restart to apply.
 	ExperimentalPromptHistoryPicker bool `json:"experimentalPromptHistoryPicker"`
@@ -900,9 +898,7 @@ type DesktopStartupSettingsView struct {
 	// too (81/123 two-view lesson); pure frontend gate, no restart needed.
 	// tl1454: user workflow templates, rendered in this view too (81/123).
 	// tl2053 B1：experimentalSubagentPanel 视图字段随页移除退役（面板恒开）。
-	// ExperimentalSessionWall gates the session graph wall (task 505);
-	// the frontend snapshots it at boot, so a change needs a restart.
-	ExperimentalSessionWall bool `json:"experimentalSessionWall"`
+	// tl2053 B3：experimentalSessionWall 视图字段随撤开关退役（图墙恒开）。
 	// ExperimentalPromptHistoryPicker gates the composer history picker plus
 	// the narrowed ArrowUp trigger (task 261); boot snapshot - restart to apply.
 	ExperimentalPromptHistoryPicker bool `json:"experimentalPromptHistoryPicker"`
@@ -1797,7 +1793,7 @@ func (a *App) DesktopStartupSettings() (view DesktopStartupSettingsView) {
 		view.ExperimentalComposerToolsFold = cfg.Desktop.ExperimentalComposerToolsFold
 		// 任务 686: workflow visualization panel readback (two-view lesson).
 		// tl2053 B1：视图填充随字段退役删除（面板恒开）。
-		view.ExperimentalSessionWall = cfg.Desktop.ExperimentalSessionWall
+		// tl2053 B3：视图填充随字段退役删除（图墙恒开）。
 		view.ExperimentalPromptHistoryPicker = cfg.Desktop.ExperimentalPromptHistoryPicker
 		// Task 506: tab-strip adaptive compression readback.
 		view.ExperimentalTabCompress = cfg.Desktop.ExperimentalTabCompress
@@ -2114,7 +2110,7 @@ func (a *App) Settings() SettingsView {
 		ExperimentalSmoothScrollFollow: cfg.Desktop.ExperimentalSmoothScrollFollow,
 		// tl1855：startup splash 快照 readback 随撤开关退役（遮罩恒显，件①）。
 		// tl2053 B1：视图装配随字段退役删除（面板恒开）。
-		ExperimentalSessionWall:         cfg.Desktop.ExperimentalSessionWall,
+		// tl2053 B3：视图装配随字段退役删除（图墙恒开）。
 		ExperimentalPromptHistoryPicker: cfg.Desktop.ExperimentalPromptHistoryPicker,
 		// Task 506: tab-strip adaptive compression readback.
 		ExperimentalTabCompress: cfg.Desktop.ExperimentalTabCompress,
