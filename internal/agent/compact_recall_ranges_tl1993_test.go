@@ -79,8 +79,8 @@ func rangesRecallFullFlow(t *testing.T) (*Agent, []provider.Message, int, int) {
 	}
 	sess.Add(activeUser)
 	a.activeTurnCreatedAt.Store(activeUser.CreatedAt)
-	if _, err := a.contextManager().Prepare(context.Background(), ContextPreparePolicy{Trigger: CompactionTriggerPressure}); err != nil {
-		t.Fatalf("Prepare (ranges fold): %v", err)
+	if !rangesGapFoldMaintenanceForTest(t, a) {
+		t.Fatalf("ranges lane did not arm below the fold trigger (ranges fold)")
 	}
 	a.sess.compactionMu.Lock()
 	covered := a.sess.compactionState.Projection.CoveredCount

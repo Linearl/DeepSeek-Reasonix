@@ -128,10 +128,10 @@ type CompactMetricsRecord struct {
 	// RangesGapPhase 区分两半读数:install(相对回合尾的时延+是否撞下一回合)
 	// 与 next_turn_start(相对安装点的时延)。append-only 审计面,与 context
 	// sidecar 无关,零 sidecar 同步代价。
-	RangesGapPhase    string `json:"ranges_gap_phase,omitempty"`
-	RangesGapLeadMs   int64  `json:"ranges_gap_lead_ms,omitempty"`
-	RangesGapRaced    bool   `json:"ranges_gap_raced,omitempty"`
-	RangesGapFoldIdx  int64  `json:"ranges_gap_fold_index,omitempty"`
+	RangesGapPhase   string `json:"ranges_gap_phase,omitempty"`
+	RangesGapLeadMs  int64  `json:"ranges_gap_lead_ms,omitempty"`
+	RangesGapRaced   bool   `json:"ranges_gap_raced,omitempty"`
+	RangesGapFoldIdx int64  `json:"ranges_gap_fold_index,omitempty"`
 
 	// --- fold_declined / fold_failed ---
 	Reason string `json:"reason,omitempty"` // declined gate reason

@@ -2443,14 +2443,14 @@ func (a *Agent) Run(ctx context.Context, input string) (runErr error) {
 	if _, scoped := DeliveryExecutionScopeFromContext(ctx); scoped {
 		defer func() { a.updateDeliveryCheckpoint(runErr) }()
 	}
-	defer a.activeTurnCreatedAt.Store(0)
 	// tl2045 (回合尾部时序)：低于触发线的 ranges 小折检测+执行挪到回合结束
 	// 后的空闲窗口。注册在 Store(0) 之前，LIFO 使钩子在回合标志清零之后跑
-	// （检测看到「无活跃回合」世界，折点=保护区边界，规格 §二段语义），也在
-	// tl2017 的 parked fold flush 之后（检测读的是 flush 后的新鲜视图）。执行
-	// 是异步的（TryLock 单飞、不抬 maintaining），回合立即返回，请求前不再
-	// 被折叠阻塞。
+	// （检测+执行都看到「无活跃回合」世界，折点=保护区边界，规格 §二段语义），
+	// 也在 tl2017 的 parked fold flush 之后（检测读的是 flush 后的新鲜视图）。
+	// 执行是异步的（TryLock 单飞、不抬 maintaining），回合立即返回，请求前
+	// 不再被折叠阻塞。
 	defer a.rangesFoldAtTurnGap("turn-end")
+	defer a.activeTurnCreatedAt.Store(0)
 	// tl2017 (B leg)：回合间隙 flush 点①——回合的 canonical 写入已全部完成
 	//（本 defer 链在函数体之后运行），parked 的 fold 安装在此落地。注册在
 	// Store(0) 之后，LIFO 使 flush 先于回合标志清零执行；TryLock 语义保证

@@ -184,10 +184,11 @@ func TestRangesFoldSummarizerInputBoundedBySegment(t *testing.T) {
 		if got := countRangesSummaries(a.modelVisibleMessages()); got != 1 {
 			t.Fatalf("baseline summaries = %d, want 1", got)
 		}
-		// 增量:跨过 delta 触发下限,走低于触发线的 ranges 通道。
+		// 增量:跨过 delta 触发下限,走低于触发线的 ranges 通道(tl2045 起
+		// 该通道在回合尾 gap 执行,驱动面随迁移搬,断言原样)。
 		addRangesDelta(sess, 2)
-		if err := a.PrepareContext(context.Background()); err != nil {
-			t.Fatalf("PrepareContext (ranges lane): %v", err)
+		if !rangesGapFoldMaintenanceForTest(t, a) {
+			t.Fatalf("ranges lane did not arm below the fold trigger")
 		}
 		summaries = countRangesSummaries(a.modelVisibleMessages())
 		reqs := prov.requests()
@@ -237,8 +238,8 @@ func TestRangesFoldKeepsHeadPrefixByteIdentical(t *testing.T) {
 	}
 	addRangesDelta(sess, 2)
 	pre := a.modelVisibleMessages()
-	if err := a.PrepareContext(context.Background()); err != nil {
-		t.Fatalf("PrepareContext: %v", err)
+	if !rangesGapFoldMaintenanceForTest(t, a) {
+		t.Fatalf("ranges lane did not arm below the fold trigger")
 	}
 	post := a.modelVisibleMessages()
 	idx := -1
@@ -284,8 +285,8 @@ func TestRangesFoldRejectsViewGrowingNote(t *testing.T) {
 		t.Fatalf("baseline compact: %v", err)
 	}
 	addRangesDelta(sess, 2)
-	if err := a.PrepareContext(context.Background()); err != nil {
-		t.Fatalf("PrepareContext: %v", err)
+	if !rangesGapFoldMaintenanceForTest(t, a) {
+		t.Fatalf("ranges lane did not arm below the fold trigger")
 	}
 	if got := countRangesSummaries(a.modelVisibleMessages()); got != 1 {
 		t.Fatalf("view-growing note was installed: summaries = %d, want 1 (must-shrink reject)", got)
@@ -341,12 +342,12 @@ func TestRangesFoldCoexistsWithFullCompression(t *testing.T) {
 		t.Fatalf("baseline compact: %v", err)
 	}
 	addRangesDelta(sess, 2)
-	if err := a.PrepareContext(context.Background()); err != nil {
-		t.Fatalf("first PrepareContext: %v", err)
+	if !rangesGapFoldMaintenanceForTest(t, a) {
+		t.Fatalf("ranges lane did not arm (first fold)")
 	}
 	addRangesDelta(sess, 2)
-	if err := a.PrepareContext(context.Background()); err != nil {
-		t.Fatalf("second PrepareContext: %v", err)
+	if !rangesGapFoldMaintenanceForTest(t, a) {
+		t.Fatalf("ranges lane did not arm (second fold)")
 	}
 	if got := countRangesSummaries(a.modelVisibleMessages()); got != 3 {
 		t.Fatalf("after two ranges folds summaries = %d, want 3 (digest + n1 + n2)", got)
@@ -407,8 +408,12 @@ func TestRangesFoldVersusFullCompactionScaling(t *testing.T) {
 		}
 		addRangesDelta(sess, deltaExchanges)
 		start := time.Now()
-		if err := a.PrepareContext(context.Background()); err != nil {
-			t.Fatalf("PrepareContext: %v", err)
+		// tl2045 时序分工:低于触发线归回合尾 gap 通道(armed=false 时落到
+		// PrepareContext=above-trigger 全量道),与生产分道几何一致。
+		if !rangesGapFoldMaintenanceForTest(t, a) {
+			if err := a.PrepareContext(context.Background()); err != nil {
+				t.Fatalf("PrepareContext: %v", err)
+			}
 		}
 		wall = time.Since(start)
 		reqs := prov.requests()
@@ -444,8 +449,8 @@ func TestRangesFoldTelemetryObservationSurface(t *testing.T) {
 		t.Fatalf("baseline compact: %v", err)
 	}
 	addRangesDelta(sess, 2)
-	if err := a.PrepareContext(context.Background()); err != nil {
-		t.Fatalf("PrepareContext: %v", err)
+	if !rangesGapFoldMaintenanceForTest(t, a) {
+		t.Fatalf("ranges lane did not arm below the fold trigger")
 	}
 	notices := sink.telemetryNotices()
 	found := false

@@ -62,8 +62,8 @@ func runRangesFoldScenario_TL2019(t *testing.T, window, digestChars, deltaPairs 
 		ContextWindow: window, CompactRatio: 0.8, RecentKeep: 2,
 	}, event.Discard)
 	pre := a.modelVisibleMessages()
-	if _, err := a.contextManager().Prepare(context.Background(), ContextPreparePolicy{Trigger: CompactionTriggerPressure}); err != nil {
-		t.Fatalf("Prepare: %v", err)
+	if !rangesGapFoldMaintenanceForTest(t, a) {
+		t.Fatalf("ranges lane did not arm below the fold trigger")
 	}
 	post := a.modelVisibleMessages()
 	reqs := prov.requests()

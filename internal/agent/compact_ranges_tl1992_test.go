@@ -73,8 +73,8 @@ func TestRangesMergedConsultMalformedRetriesThenCooldown_TL1992(t *testing.T) {
 		t.Fatalf("baseline compact: %v", err)
 	}
 	addRangesDelta(sess, 2)
-	if _, err := a.contextManager().Prepare(context.Background(), ContextPreparePolicy{Trigger: CompactionTriggerPressure}); err != nil {
-		t.Fatalf("Prepare #1: %v", err)
+	if !rangesGapFoldMaintenanceForTest(t, a) {
+		t.Fatalf("ranges lane did not arm below the fold trigger (Prepare #1)")
 	}
 	// 第一次不规范：重问一次后仍不规范 → 放弃 + 冷却置位 + 零折叠。
 	if got := a.rangesVetoCooldownLeft.Load(); got <= 0 {
@@ -88,8 +88,8 @@ func TestRangesMergedConsultMalformedRetriesThenCooldown_TL1992(t *testing.T) {
 	}
 	// 冷却期再 Prepare：不发模型请求（零模型调用）、不折叠。
 	before := len(prov.requests())
-	if _, err := a.contextManager().Prepare(context.Background(), ContextPreparePolicy{Trigger: CompactionTriggerPressure}); err != nil {
-		t.Fatalf("Prepare #2 (cooldown): %v", err)
+	if !rangesGapFoldMaintenanceForTest(t, a) {
+		t.Fatalf("ranges lane did not arm below the fold trigger (Prepare #2 cooldown)")
 	}
 	if len(prov.requests()) != before {
 		t.Fatalf("cooldown must make zero model calls: %d -> %d", before, len(prov.requests()))
@@ -117,8 +117,8 @@ func TestRangesAppendCarrierNoLandingFiveFrames_TL1992(t *testing.T) {
 	canonicalBefore := len(sess.Messages)
 	viewBefore := viewInputText(a.modelVisibleMessages())
 	addRangesDelta(sess, 2)
-	if _, err := a.contextManager().Prepare(context.Background(), ContextPreparePolicy{Trigger: CompactionTriggerPressure}); err != nil {
-		t.Fatalf("Prepare: %v", err)
+	if !rangesGapFoldMaintenanceForTest(t, a) {
+		t.Fatalf("ranges lane did not arm below the fold trigger")
 	}
 	reqs := prov.requests()
 	if len(reqs) < 2 {
@@ -270,8 +270,8 @@ func TestRangesNoCacheProviderSamePrice_TL1992(t *testing.T) {
 		t.Fatalf("baseline compact: %v", err)
 	}
 	addRangesDelta(sess, 2)
-	if _, err := a.contextManager().Prepare(context.Background(), ContextPreparePolicy{Trigger: CompactionTriggerPressure}); err != nil {
-		t.Fatalf("Prepare: %v", err)
+	if !rangesGapFoldMaintenanceForTest(t, a) {
+		t.Fatalf("ranges lane did not arm below the fold trigger")
 	}
 	if got := countRangesSummaries(a.modelVisibleMessages()); got != 2 {
 		t.Fatalf("fold must install on the no-cache provider: summaries = %d, want 2", got)
@@ -352,8 +352,8 @@ func TestRangesFoldLogChainAttributable_TL1992(t *testing.T) {
 		t.Fatalf("baseline compact: %v", err)
 	}
 	addRangesDelta(sess, 2)
-	if _, err := a.contextManager().Prepare(context.Background(), ContextPreparePolicy{Trigger: CompactionTriggerPressure}); err != nil {
-		t.Fatalf("Prepare: %v", err)
+	if !rangesGapFoldMaintenanceForTest(t, a) {
+		t.Fatalf("ranges lane did not arm below the fold trigger")
 	}
 	// 折叠必须安装（E9 的日志在真实 slog handler；此处锚定事件面配对完整）。
 	if got := countRangesSummaries(a.modelVisibleMessages()); got != 2 {
@@ -389,8 +389,8 @@ func TestRangesKeepVsFoldDecisionAccounting_TL1992(t *testing.T) {
 		t.Fatal(err)
 	}
 	addRangesDelta(sessK, 2)
-	if _, err := aK.contextManager().Prepare(context.Background(), ContextPreparePolicy{Trigger: CompactionTriggerPressure}); err != nil {
-		t.Fatal(err)
+	if !rangesGapFoldMaintenanceForTest(t, aK) {
+		t.Fatal("ranges lane did not arm below the fold trigger (KEEP arm)")
 	}
 	if got := countRangesSummaries(aK.modelVisibleMessages()); got != 1 {
 		t.Fatalf("KEEP must not fold: summaries = %d", got)
@@ -408,8 +408,8 @@ func TestRangesKeepVsFoldDecisionAccounting_TL1992(t *testing.T) {
 		t.Fatal(err)
 	}
 	addRangesDelta(sessF, 2)
-	if _, err := aF.contextManager().Prepare(context.Background(), ContextPreparePolicy{Trigger: CompactionTriggerPressure}); err != nil {
-		t.Fatal(err)
+	if !rangesGapFoldMaintenanceForTest(t, aF) {
+		t.Fatal("ranges lane did not arm below the fold trigger (FOLD arm)")
 	}
 	if got := countRangesSummaries(aF.modelVisibleMessages()); got != 2 {
 		t.Fatalf("FOLD must fold: summaries = %d, want 2", got)

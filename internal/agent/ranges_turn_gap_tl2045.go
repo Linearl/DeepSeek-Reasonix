@@ -76,10 +76,12 @@ func (a *Agent) rangesGapThresholdReadings() (est, fold, hard int) {
 }
 
 // rangesFoldAtTurnGap is the turn-end hook (registered in the run turn's defer
-// chain AFTER activeTurnCreatedAt.Store(0), so the detection reads the
+// chain BEFORE the activeTurnCreatedAt.Store(0) defer, so the LIFO unwind runs
+// it AFTER the flag clears: detection and execution both see the
 // no-active-turn world and the fold endpoint is the protected-tail boundary —
-// 规格 §二段语义). Detection is synchronous and millisecond-cheap; the fold
-// itself runs on a goroutine so the turn returns instantly.
+// 规格 §二段语义; it also unwinds after the tl2017 parked-fold flush, reading
+// the post-flush view). Detection is synchronous and millisecond-cheap; the
+// fold itself runs on a goroutine so the turn returns instantly.
 func (a *Agent) rangesFoldAtTurnGap(reason string) {
 	if a == nil || a.sess.conversation == nil {
 		return
@@ -194,11 +196,11 @@ const (
 
 func rangesGapTimingMetricsRecord(phase string, leadMs int64, raced bool, foldIndex int64) CompactMetricsRecord {
 	return CompactMetricsRecord{
-		Kind:              compactMetricsKindRangesGapTiming,
-		Trigger:           CompactionTriggerPressure,
-		RangesGapPhase:    phase,
-		RangesGapLeadMs:   leadMs,
-		RangesGapRaced:    raced,
-		RangesGapFoldIdx:  foldIndex,
+		Kind:             compactMetricsKindRangesGapTiming,
+		Trigger:          CompactionTriggerPressure,
+		RangesGapPhase:   phase,
+		RangesGapLeadMs:  leadMs,
+		RangesGapRaced:   raced,
+		RangesGapFoldIdx: foldIndex,
 	}
 }

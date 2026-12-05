@@ -83,8 +83,8 @@ func rangesFoldRegistrationFlow(t *testing.T) (*Agent, []provider.Message, Compa
 	a.sess.compactionMu.Lock()
 	before := a.sess.compactionState
 	a.sess.compactionMu.Unlock()
-	if _, err := a.contextManager().Prepare(context.Background(), ContextPreparePolicy{Trigger: CompactionTriggerPressure}); err != nil {
-		t.Fatalf("Prepare (ranges fold): %v", err)
+	if !rangesGapFoldMaintenanceForTest(t, a) {
+		t.Fatalf("ranges lane did not arm below the fold trigger (ranges fold)")
 	}
 	a.sess.compactionMu.Lock()
 	after := a.sess.compactionState
