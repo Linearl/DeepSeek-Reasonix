@@ -32,9 +32,9 @@ func (a *App) TurnCheckLog(tabID, sessionPath, toolID, resultID string) *TurnChe
 	if output == "" {
 		output = source.Content
 	}
-	truncated := len(output) > workspaceChangeDetailLimit
+	truncated := len(output) > tabcore.WorkspaceChangeDetailLimit
 	if truncated {
-		output = output[len(output)-workspaceChangeDetailLimit:]
+		output = output[len(output)-tabcore.WorkspaceChangeDetailLimit:]
 		for len(output) > 0 && !utf8.RuneStart(output[0]) {
 			output = output[1:]
 		}

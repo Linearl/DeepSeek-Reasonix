@@ -15,7 +15,6 @@ import (
 	"reasonix/internal/provider"
 )
 
-const historyToolPreviewLimit = 2_000
 
 func historyToolCall(tc provider.ToolCall, args string, result provider.Message) HistoryToolCall {
 	call := HistoryToolCall{
@@ -72,110 +71,12 @@ func historyToolResultContent(content string, canArchive bool) (display string, 
 	return "", true, ""
 }
 
-func historyToolSubject(name, args string) string {
-	a := parseHistoryToolArgs(args)
-	// tl1613: the model-filled description wins as the human title; a blank or
-	// whitespace-only value never does (trim before the chain so an empty
-	// description falls through instead of blanking the subject).
-	desc := strings.TrimSpace(historyArgString(a, "description"))
-	var subject string
-	switch name {
-	case "bash":
-		// The raw command stays in the card's expandable command block
-		// (frontend shellCommandOf reads it from args directly). Fall back to
-		// the command when the description is absent so old sessions and
-		// description-less calls render exactly as before.
-		subject = firstNonEmpty(desc, historyArgString(a, "command"))
-	case "grep", "glob":
-		subject = firstNonEmpty(desc, historyArgString(a, "pattern"), historyArgString(a, "path"))
-	case "read_file", "edit_file", "write_file", "multi_edit":
-		subject = firstNonEmpty(desc, historyArgString(a, "path"), historyArgString(a, "file_path"))
-	case "web_fetch":
-		subject = historyArgString(a, "url")
-	case "task":
-		subject = firstNonEmpty(historyArgString(a, "description"), historyArgString(a, "prompt"))
-	case "run_skill":
-		subject = historyArgString(a, "name")
-	case "move_file":
-		src := historyArgString(a, "source_path")
-		dst := historyArgString(a, "destination_path")
-		if src != "" && dst != "" {
-			subject = src + " -> " + dst
-		} else {
-			subject = firstNonEmpty(src, dst)
-		}
-	case "remember":
-		subject = firstNonEmpty(historyArgString(a, "name"), historyArgString(a, "description"))
-	case "todo_write", "exit_plan_mode":
-		subject = ""
-	default:
-		subject = firstNonEmpty(historyArgString(a, "path"), historyArgString(a, "file_path"))
-	}
-	return clipSingleLine(subject, 240)
-}
 
-func parseHistoryToolArgs(args string) map[string]any {
-	if args == "" {
-		return map[string]any{}
-	}
-	var out map[string]any
-	if err := json.Unmarshal([]byte(args), &out); err != nil {
-		return map[string]any{}
-	}
-	return out
-}
 
-func historyArgString(args map[string]any, key string) string {
-	if v, ok := args[key].(string); ok {
-		return v
-	}
-	return ""
-}
 
-func historyLineCount(s string) int {
-	if s == "" {
-		return 0
-	}
-	s = strings.TrimSuffix(s, "\n")
-	if s == "" {
-		return 0
-	}
-	return strings.Count(s, "\n") + 1
-}
 
-func historyNonEmptyLineCount(s string) int {
-	count := 0
-	for line := range strings.SplitSeq(s, "\n") {
-		if strings.TrimSpace(line) != "" {
-			count++
-		}
-	}
-	return count
-}
 
-func clipSingleLine(s string, max int) string {
-	s = strings.Join(strings.Fields(strings.TrimSpace(s)), " ")
-	if len(s) <= max {
-		return s
-	}
-	if max <= 3 {
-		return clipStringBytes(s, max)
-	}
-	return clipStringBytes(s, max-3) + "..."
-}
 
-func clipStringBytes(s string, max int) string {
-	if max <= 0 {
-		return ""
-	}
-	if len(s) <= max {
-		return s
-	}
-	for max > 0 && !utf8.RuneStart(s[max]) {
-		max--
-	}
-	return s[:max]
-}
 
 func historyTodoArgsWithCompleteSteps(msgs []provider.Message) map[string]string {
 	successful := successfulHistoryToolCallIDs(msgs)
@@ -186,13 +87,6 @@ func historyTodoArgsWithCompleteSteps(msgs []provider.Message) map[string]string
 	return state.out
 }
 
-func todoArgsJSON(todos []evidence.TodoItem) (string, bool) {
-	b, err := json.Marshal(map[string]any{"todos": todos})
-	if err != nil {
-		return "", false
-	}
-	return string(b), true
-}
 
 func previewSessionMessages(sessionDir, path string) ([]HistoryMessage, error) {
 	sessionPath, _, err := validateSessionPath(sessionDir, path)
@@ -427,11 +321,3 @@ func updateHistoryToolCallSummary(out []HistoryMessage, callID, output string) {
 	}
 }
 
-func firstNonEmpty(values ...string) string {
-	for _, value := range values {
-		if value != "" {
-			return value
-		}
-	}
-	return ""
-}

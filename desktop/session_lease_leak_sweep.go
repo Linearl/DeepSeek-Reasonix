@@ -1,19 +1,17 @@
 package main
 
-func trackedSessionLeaseEntry(key string) (trackedSessionLease, bool) {
-	sessionLeaseTrackerMu.Lock()
-	defer sessionLeaseTrackerMu.Unlock()
-	entry, ok := sessionLeaseTracker[key]
-	return entry, ok
+import (
+	"reasonix/desktop/internal/desktop/tabcore"
+)
+
+func trackedSessionLeaseEntry(key string) (tabcore.TrackedSessionLease, bool) {
+	return tabcore.TrackedSessionLeaseEntry(key)
 }
 
-func removeSessionLeaseTrackerEntry(key string, entry trackedSessionLease) {
-	sessionLeaseTrackerMu.Lock()
-	defer sessionLeaseTrackerMu.Unlock()
-	if current, ok := sessionLeaseTracker[key]; ok && current == entry {
-		delete(sessionLeaseTracker, key)
-	}
+func removeSessionLeaseTrackerEntry(key string, entry tabcore.TrackedSessionLease) {
+	tabcore.RemoveSessionLeaseTrackerEntry(key, entry)
 }
+
 
 // sessionLeaseLeakDecision is the pure half of the sweeper (same family as
 // leaseReclaimDecision): given the published holder info, is this old enough
@@ -42,7 +40,7 @@ func (a *App) sessionLeaseHasLiveInProcessOwner(key string) bool {
 		if candidate == nil {
 			continue
 		}
-		if candidate.sessionLeaseRuntimeKey() == key {
+		if candidate.SessionLeaseRuntimeKey() == key {
 			return true
 		}
 		if candidate.Ctrl != nil && sessionRuntimeKey(candidate.currentSessionPath()) == key {

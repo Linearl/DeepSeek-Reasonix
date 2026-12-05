@@ -5082,7 +5082,7 @@ func workspaceCheckpointChangeDetail(base, rel string, old *string) (WorkspaceCh
 	}
 	oldText := ""
 	if old != nil {
-		if len(*old) > workspaceChangeDetailLimit {
+		if len(*old) > tabcore.WorkspaceChangeDetailLimit {
 			return WorkspaceChangeDetailView{Source: "session", Truncated: true}, nil
 		}
 		oldText = *old
@@ -5101,7 +5101,7 @@ func workspaceCheckpointChangeDetail(base, rel string, old *string) (WorkspaceCh
 		kind = diff.Delete
 	}
 	change := diff.Build(rel, oldText, newText, kind)
-	if len(change.Diff) > workspaceChangeDetailLimit {
+	if len(change.Diff) > tabcore.WorkspaceChangeDetailLimit {
 		return WorkspaceChangeDetailView{Source: "session", Truncated: true}, nil
 	}
 	if change.Diff == "" && !change.Binary {
@@ -8043,6 +8043,126 @@ func topicSessionDirSnapshot(dir string) ([]topicSessionFileSignature, []string,
 	})
 	sort.Strings(sessionNames)
 	return signature, sessionNames, nil
+}
+
+type topicSessionFileSignature struct {
+	Name    string `json:"name"`
+	Size    int64  `json:"size"`
+	ModTime int64  `json:"mod_time"`
+}
+
+type topicSessionMatch struct {
+	path          string
+	updatedAt     time.Time
+	scope         string
+	workspaceRoot string
+}
+
+type topicSessionDirIndex struct {
+	signature []topicSessionFileSignature
+	byTopic   map[string][]topicSessionMatch
+}
+
+func topicSessionDirKey(dir string) string {
+	dir = strings.TrimSpace(dir)
+	if dir == "" {
+		return ""
+	}
+	if abs, err := filepath.Abs(dir); err == nil {
+		return abs
+	}
+	return dir
+}
+
+func topicSessionIndexHasContentTopic(index topicSessionDirIndex, topicID string) bool {
+	matches := index.byTopic[strings.TrimSpace(topicID)]
+	for _, match := range matches {
+		if sessionFileHasConversationContent(match.path) {
+			return true
+		}
+	}
+	return false
+}
+
+// topicSessionIndexHasForeignLeaseTopic reports whether any session file
+// indexed under topicID is currently lease-held by a runtime other than this
+// process. A blank topic can still be lease-held — its session lease keeper
+// keeps a leftover blank tab's lease alive across a hide-to-tray close, and a
+// stale-but-live holder blocks a genuinely new session from ever settling on
+// this path. Reusing it anyway would make the "new" tab collide with that
+// holder: every lease-gated switch (effort/model/token mode) would fail as if
+// a foreign window owned it, and creating another "new" conversation would
+// keep re-picking the same stuck topic (#6028, #6109).
+func topicSessionIndexHasForeignLeaseTopic(index topicSessionDirIndex, topicID string) bool {
+	matches := index.byTopic[strings.TrimSpace(topicID)]
+	for _, match := range matches {
+		if agent.SessionLeaseHeldByOtherRuntime(match.path) {
+			return true
+		}
+	}
+	return false
+}
+
+// topicIDForSessionPath reverse-maps a session file to its project-tree topic
+// (id + workspace root) using the topic-session index. ok=false when the
+// session has no indexed topic (catalog-only sessions, cleanup-pending
+// entries, or an index that failed to build).
+func topicIDForSessionPath(dir, sessionPath string) (topicID, workspaceRoot string, ok bool) {
+	index, err := topicSessionIndexForDir(dir)
+	if err != nil {
+		return "", "", false
+	}
+	sessionPath = strings.TrimSpace(sessionPath)
+	if sessionPath == "" {
+		return "", "", false
+	}
+	for id, matches := range index.byTopic {
+		for _, match := range matches {
+			if match.path == sessionPath {
+				return id, match.workspaceRoot, true
+			}
+		}
+	}
+	return "", "", false
+}
+
+func topicSessionMatches(dir, topicID string) []topicSessionMatch {
+	index, err := topicSessionIndexForDir(dir)
+	if err != nil {
+		return nil
+	}
+	matches := index.byTopic[strings.TrimSpace(topicID)]
+	if len(matches) == 0 {
+		return nil
+	}
+	out := make([]topicSessionMatch, 0, len(matches))
+	for _, match := range matches {
+		if agent.IsCleanupPending(match.path) {
+			continue
+		}
+		out = append(out, match)
+	}
+	if len(out) == 0 {
+		return nil
+	}
+	return out
+}
+
+// findTopicSession returns the most recently updated .jsonl file whose .meta
+// carries the given topicID, using a directory-level sidecar index cache.
+func findTopicSession(dir, topicID string) string {
+	if topicID == "" || dir == "" {
+		return ""
+	}
+	var bestPath string
+	var bestTime time.Time
+	for _, match := range topicSessionMatches(dir, topicID) {
+		if match.updatedAt.After(bestTime) {
+			bestTime = match.updatedAt
+			bestPath = match.path
+		}
+	}
+	return bestPath
 }
 
 func topicSessionIndexForDir(dir string) (topicSessionDirIndex, error) {

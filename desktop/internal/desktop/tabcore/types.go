@@ -5,28 +5,29 @@ package tabcore
 import (
 	"context"
 	crand "crypto/rand"
+	"io"
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
 	"fmt"
 	"log/slog"
-	"maps"
 	"net/http"
 	"os"
 	"os/exec"
 	"path/filepath"
-	"runtime"
 
 	wailsruntime "github.com/wailsapp/wails/v2/pkg/runtime"
 	"slices"
-	"sort"
 	"strings"
 	"sync"
 	"sync/atomic"
 	"time"
 	"unicode"
+	"unicode/utf8"
 
+	fileencoding "reasonix/internal/fileutil/encoding"
 	"reasonix/desktop/internal/desktop/silenttrace"
+	"reasonix/internal/turntrace"
 	"reasonix/internal/agent"
 	"reasonix/internal/fileutil"
 	"reasonix/internal/gitcmd"
@@ -34,7 +35,6 @@ import (
 	"reasonix/internal/remote/bootstrap"
 	"reasonix/internal/turnevent"
 
-	"reasonix/desktop/internal/desktop/appruntime"
 	"reasonix/desktop/internal/desktop/appstate"
 	"reasonix/internal/billing"
 	"reasonix/internal/boot"
@@ -109,6 +109,10 @@ type WorkspaceTab struct {
 	takeoverWatchStop   chan struct{}
 	sessionLeaseKey     atomic.Pointer[string] // lock-free mirror; updated with sessionLease under sessionLeaseMu
 	sink                *tabEventSink          // routes events with this tab's ID
+	// TakeoverWatchStart/Stop 是 main 侧接管桥的钩子（tl2010e：域控制留 main，
+	// 构造点注入；nil 安全）。storeSessionLeaseRuntimeKey 收敛点经此驱动。
+	TakeoverWatchStart func(key string)
+	TakeoverWatchStop  func()
 	buildCancel         context.CancelFunc     // cancels in-flight boot for tabs removed before Ready
 	buildGeneration     uint64                 // identifies the current in-flight build
 	// buildDone is closed exactly once when the build that owns buildDoneGen
@@ -281,7 +285,9 @@ func (t *WorkspaceTab) storeSessionLeaseRuntimeKey(key string) {
 		if t != nil {
 			t.sessionLeaseKey.Store(nil)
 		}
-		t.stopTakeoverRequestWatcher()
+		if t.TakeoverWatchStop != nil {
+			t.TakeoverWatchStop()
+		}
 		// Task 485: every lease mutation funnels through here, so the leak
 		// sweeper's tracker converges at the same point. Callers hold
 		// sessionLeaseMu (see syncSessionLeaseTracker's contract).
@@ -291,7 +297,9 @@ func (t *WorkspaceTab) storeSessionLeaseRuntimeKey(key string) {
 	// Single convergence point: every lease path (acquire, handoff, swap,
 	// adopt, deferred rebuild) funnels through here, so the takeover watcher
 	// always tracks whichever session lease the tab currently holds.
-	t.startTakeoverRequestWatcher(key)
+	if t.TakeoverWatchStart != nil {
+		t.TakeoverWatchStart(key)
+	}
 	stored := key
 	t.sessionLeaseKey.Store(&stored)
 	syncSessionLeaseTracker(t, key)
@@ -301,7 +309,7 @@ func (t *WorkspaceTab) storeSessionLeaseRuntimeKey(key string) {
 // or "" when no lease is held. The mirror is lock-free so callers holding
 // App.mu never wait on a concurrent lease acquisition (whose test hook and
 // platform file operations run under sessionLeaseMu).
-func (t *WorkspaceTab) sessionLeaseRuntimeKey() string {
+func (t *WorkspaceTab) SessionLeaseRuntimeKey() string {
 	if t == nil {
 		return ""
 	}
@@ -487,7 +495,7 @@ func updateBufferedHistoryToolCallSummary(messages []*bufferedHistoryMessage, ca
 				continue
 			}
 			if call.Summary == "" {
-				call.Summary = historyToolSummary(call.Name, call.Arguments, output)
+				call.Summary = HistoryToolSummary(call.Name, call.Arguments, output)
 			}
 			return
 		}
@@ -499,7 +507,7 @@ func plannerToolResultDisplay(content string, failed bool) (display, errPreview 
 		return "", ""
 	}
 	if failed || historyToolResultFailed(content) {
-		display = clipHistoryToolPreview(strings.TrimSpace(content))
+		display = ClipHistoryToolPreview(strings.TrimSpace(content))
 		return display, display
 	}
 	return "", ""
@@ -657,6 +665,9 @@ type closeableEventSink interface {
 }
 
 // binding snapshots the sink's current tab routing under the sink lock.
+// Binding is the exported accessor for main-side rebind orchestration.
+func (s *tabEventSink) Binding() (string, Host) { return s.binding() }
+
 func (s *tabEventSink) binding() (string, Host) {
 	if s == nil {
 		return "", nil
@@ -1110,21 +1121,6 @@ type wireEventTab struct {
 	SessionCostUsd float64 `json:"sessionCostUsd,omitempty"`
 }
 
-func enrichTabMeta(meta TabMeta) TabMeta {
-	if meta.Active {
-		meta.GitBranch = workspaceGitBranchForMeta(meta.WorkspaceRoot)
-	}
-	return meta
-}
-
-func enrichTabMetas(metas []TabMeta) []TabMeta {
-	for i := range metas {
-		if metas[i].Active {
-			metas[i].GitBranch = workspaceGitBranchForMeta(metas[i].WorkspaceRoot)
-		}
-	}
-	return metas
-}
 
 func createEmptySessionFile(dir, model string) (string, error) {
 	dir = strings.TrimSpace(dir)
@@ -2121,126 +2117,6 @@ type tabSessionGoalState struct {
 	Autopilot bool `json:"autopilot,omitempty"`
 }
 
-type topicSessionFileSignature struct {
-	Name    string `json:"name"`
-	Size    int64  `json:"size"`
-	ModTime int64  `json:"mod_time"`
-}
-
-type topicSessionMatch struct {
-	path          string
-	updatedAt     time.Time
-	scope         string
-	workspaceRoot string
-}
-
-type topicSessionDirIndex struct {
-	signature []topicSessionFileSignature
-	byTopic   map[string][]topicSessionMatch
-}
-
-func topicSessionDirKey(dir string) string {
-	dir = strings.TrimSpace(dir)
-	if dir == "" {
-		return ""
-	}
-	if abs, err := filepath.Abs(dir); err == nil {
-		return abs
-	}
-	return dir
-}
-
-func topicSessionIndexHasContentTopic(index topicSessionDirIndex, topicID string) bool {
-	matches := index.byTopic[strings.TrimSpace(topicID)]
-	for _, match := range matches {
-		if sessionFileHasConversationContent(match.path) {
-			return true
-		}
-	}
-	return false
-}
-
-// topicSessionIndexHasForeignLeaseTopic reports whether any session file
-// indexed under topicID is currently lease-held by a runtime other than this
-// process. A blank topic can still be lease-held — its session lease keeper
-// keeps a leftover blank tab's lease alive across a hide-to-tray close, and a
-// stale-but-live holder blocks a genuinely new session from ever settling on
-// this path. Reusing it anyway would make the "new" tab collide with that
-// holder: every lease-gated switch (effort/model/token mode) would fail as if
-// a foreign window owned it, and creating another "new" conversation would
-// keep re-picking the same stuck topic (#6028, #6109).
-func topicSessionIndexHasForeignLeaseTopic(index topicSessionDirIndex, topicID string) bool {
-	matches := index.byTopic[strings.TrimSpace(topicID)]
-	for _, match := range matches {
-		if agent.SessionLeaseHeldByOtherRuntime(match.path) {
-			return true
-		}
-	}
-	return false
-}
-
-// topicIDForSessionPath reverse-maps a session file to its project-tree topic
-// (id + workspace root) using the topic-session index. ok=false when the
-// session has no indexed topic (catalog-only sessions, cleanup-pending
-// entries, or an index that failed to build).
-func topicIDForSessionPath(dir, sessionPath string) (topicID, workspaceRoot string, ok bool) {
-	index, err := topicSessionIndexForDir(dir)
-	if err != nil {
-		return "", "", false
-	}
-	sessionPath = strings.TrimSpace(sessionPath)
-	if sessionPath == "" {
-		return "", "", false
-	}
-	for id, matches := range index.byTopic {
-		for _, match := range matches {
-			if match.path == sessionPath {
-				return id, match.workspaceRoot, true
-			}
-		}
-	}
-	return "", "", false
-}
-
-func topicSessionMatches(dir, topicID string) []topicSessionMatch {
-	index, err := topicSessionIndexForDir(dir)
-	if err != nil {
-		return nil
-	}
-	matches := index.byTopic[strings.TrimSpace(topicID)]
-	if len(matches) == 0 {
-		return nil
-	}
-	out := make([]topicSessionMatch, 0, len(matches))
-	for _, match := range matches {
-		if agent.IsCleanupPending(match.path) {
-			continue
-		}
-		out = append(out, match)
-	}
-	if len(out) == 0 {
-		return nil
-	}
-	return out
-}
-
-// findTopicSession returns the most recently updated .jsonl file whose .meta
-// carries the given topicID, using a directory-level sidecar index cache.
-func findTopicSession(dir, topicID string) string {
-	if topicID == "" || dir == "" {
-		return ""
-	}
-	var bestPath string
-	var bestTime time.Time
-	for _, match := range topicSessionMatches(dir, topicID) {
-		if match.updatedAt.After(bestTime) {
-			bestTime = match.updatedAt
-			bestPath = match.path
-		}
-	}
-	return bestPath
-}
-
 type displayTurnBuffer struct {
 	messages   []*bufferedHistoryMessage
 	tools      map[string]string
@@ -2803,14 +2679,6 @@ func (t *WorkspaceTab) pinnedFilesState() ([]string, []string) {
 	return append([]string{}, t.PinnedFiles...), append([]string{}, t.pendingLegacyPinnedFiles...)
 }
 
-func (t *WorkspaceTab) retainLegacyPinnedFiles(files []string) {
-	normalized, err := normalizePinnedContextFiles(files)
-	if err != nil {
-		normalized = []string{}
-	}
-	t.setPinnedFilesState(normalized, files)
-}
-
 func (t *WorkspaceTab) pendingLegacyPinnedFilesForPersistence() []string {
 	_, pending := t.pinnedFilesState()
 	return pending
@@ -2825,61 +2693,6 @@ func (t *WorkspaceTab) clearPendingLegacyPinnedFiles() {
 	t.pinnedFilesMu.Unlock()
 }
 
-// PinFile updates the tab-local cache. Durable desktop mutations go through
-// PinFileForTab so the session sidecar and controller change atomically.
-func (t *WorkspaceTab) PinFile(relPath string) (PinnedFileInfo, error) {
-	if t == nil {
-		return PinnedFileInfo{}, errors.New("tab is nil")
-	}
-	clean, err := normalizePinnedRelPath(relPath)
-	if err != nil {
-		return PinnedFileInfo{}, err
-	}
-	files := t.GetPinnedFiles()
-	if slices.Contains(files, clean) {
-		build := buildPinnedContext(t.WorkspaceRoot, files)
-		info, _ := pinnedInfoForPath(build.Infos, clean)
-		return info, nil
-	}
-	if len(files) >= maxPinnedFileCount {
-		return PinnedFileInfo{}, fmt.Errorf("at most %d files can be pinned", maxPinnedFileCount)
-	}
-	candidate := append(files, clean)
-	candidate, err = normalizePinnedContextFiles(candidate)
-	if err != nil {
-		return PinnedFileInfo{}, err
-	}
-	build := buildPinnedContext(t.WorkspaceRoot, candidate)
-	info, ok := pinnedInfoForPath(build.Infos, clean)
-	if !ok {
-		return PinnedFileInfo{}, errors.New("pinned file could not be inspected")
-	}
-	if info.Error != "" {
-		return PinnedFileInfo{}, errors.New(info.Error)
-	}
-	t.setPinnedFiles(candidate)
-	return info, nil
-}
-
-func (t *WorkspaceTab) UnpinFile(relPath string) error {
-	if t == nil {
-		return errors.New("tab is nil")
-	}
-	clean, err := normalizePinnedRelPath(relPath)
-	if err != nil {
-		return err
-	}
-	files := t.GetPinnedFiles()
-	next := make([]string, 0, len(files))
-	for _, path := range files {
-		if path != clean {
-			next = append(next, path)
-		}
-	}
-	t.setPinnedFiles(next)
-	return nil
-}
-
 func (t *WorkspaceTab) GetPinnedFiles() []string {
 	if t == nil {
 		return []string{}
@@ -2889,177 +2702,6 @@ func (t *WorkspaceTab) GetPinnedFiles() []string {
 	return append([]string{}, t.PinnedFiles...)
 }
 
-func (t *WorkspaceTab) GetPinnedFilesInfo() []PinnedFileInfo {
-	if t == nil {
-		return []PinnedFileInfo{}
-	}
-	return buildPinnedContext(t.WorkspaceRoot, t.GetPinnedFiles()).Infos
-}
-
-// ---- session_lease_handoff.go recv methods ----
-// handoffSessionLease acquires path and publishes it on the tab without
-// releasing the previous lease. Recovery callbacks use the returned lease to
-// retire the old path only after the current authority-guarded save returns.
-func (t *WorkspaceTab) handoffSessionLease(path string) (*agent.SessionLease, error) {
-	if t == nil || t.ReadOnly {
-		return nil, nil
-	}
-	key := sessionRuntimeKey(path)
-	if key == "" {
-		return nil, nil
-	}
-	t.sessionLeaseMu.Lock()
-	if t.sessionLease != nil && sessionRuntimeKey(t.sessionLease.Path()) == key {
-		t.storeSessionLeaseRuntimeKey(key)
-		t.sessionLeaseMu.Unlock()
-		return nil, nil
-	}
-	lease, err := agent.TryAcquireSessionLease(key)
-	if err != nil {
-		t.sessionLeaseMu.Unlock()
-		return nil, err
-	}
-	if hook := sessionLeaseAcquireHookForTest; hook != nil {
-		hook()
-	}
-	old := t.sessionLease
-	t.sessionLease = lease
-	t.storeSessionLeaseRuntimeKey(key)
-	t.sessionLeaseMu.Unlock()
-	t.startTakeoverRequestWatcher(key)
-	return old, nil
-}
-
-func (t *WorkspaceTab) swapSessionLease(lease *agent.SessionLease) *agent.SessionLease {
-	if t == nil {
-		return lease
-	}
-	t.sessionLeaseMu.Lock()
-	old := t.sessionLease
-	t.sessionLease = lease
-	key := ""
-	if lease != nil {
-		key = sessionRuntimeKey(lease.Path())
-	}
-	t.storeSessionLeaseRuntimeKey(key)
-	t.sessionLeaseMu.Unlock()
-	if lease != nil {
-		t.startTakeoverRequestWatcher(key)
-	} else {
-		t.stopTakeoverRequestWatcher()
-	}
-	return old
-}
-
-// startTakeoverRequestWatcher polls for a remote takeover request marker
-// (<session>.takeover-request, written by the serve takeover endpoint) while
-// this tab holds the session lease. When a request arrives the tab prompts;
-// on accept (or headless) the tab ENTERS THE YIELDING STATE (539 route A):
-// the lease is kept, the running turn finishes, then the lease is released
-// with a handoff reservation and the marker flips to the yielded ack. The
-// tab never cancels the turn here — only a forced request does (T3).
-func (t *WorkspaceTab) startTakeoverRequestWatcher(path string) {
-	if t == nil || t.takeoverWatchStop != nil {
-		return
-	}
-	stop := make(chan struct{})
-	t.takeoverWatchStop = stop
-	go func() {
-		marker := path[:len(path)-len(".jsonl")] + ".takeover-request"
-		slog.Info("desktop: takeover watcher started", "path", path, "marker", marker)
-		ticker := time.NewTicker(3 * time.Second)
-		defer ticker.Stop()
-		for {
-			select {
-			case <-stop:
-				return
-			case <-ticker.C:
-				if _, err := os.Stat(marker); err != nil {
-					continue
-				}
-				raw, rerr := os.ReadFile(marker)
-				if rerr != nil {
-					continue
-				}
-				state := agent.ParseTakeoverMarker(string(raw))
-				switch state.Kind {
-				case agent.TakeoverMarkerKindForced:
-					// Remote forced takeover (GC's double-gated button) in the
-					// direct-serve topology: no desktop prompt — cancel and
-					// yield (T3). The machine cancels the running turn.
-					slog.Info("desktop: forced takeover request detected, yielding without prompt", "marker", marker)
-					beginSessionYieldToTakeover(t, path, marker, true)
-					return
-				case agent.TakeoverMarkerKindPending, agent.TakeoverMarkerKindYielded:
-					// A takeover already in flight (the gateway gate accepted
-					// it, or this very tab's yield machine published the ack):
-					// never double-prompt.
-					continue
-				case agent.TakeoverMarkerKindRequest:
-					if sessionYieldActiveForTab(t) {
-						// Our own yield machine is about to rewrite this
-						// marker to pending; don't race it with a prompt.
-						continue
-					}
-				default:
-					continue
-				}
-				from := state.TargetWriterID
-				takeoverBridgeMu.Lock()
-				sink := takeoverPromptSink
-				takeoverBridgeMu.Unlock()
-				if sink == nil {
-					// Headless: no prompt, but the yield still honors the
-					// running turn (539: headless skips the dialog, not the
-					// wait).
-					slog.Info("desktop: takeover request detected, yielding (no prompt sink)", "marker", marker)
-					beginSessionYieldToTakeover(t, path, marker, false)
-					return
-				}
-				slog.Info("desktop: takeover request detected, prompting user", "marker", marker, "from", from)
-				reply := registerTakeoverPending(marker)
-				sink(takeoverDecisionReq{Marker: marker, Path: path, From: from, Reply: reply})
-				promptTimeout := takeoverPromptTimeoutForTest
-				select {
-				case accept := <-reply:
-					unregisterTakeoverPending(marker)
-					if !accept {
-						slog.Info("desktop: takeover request rejected by user", "marker", marker)
-						_ = os.Remove(marker)
-						continue // tab keeps its lease; keep watching
-					}
-					beginSessionYieldToTakeover(t, path, marker, false)
-					return
-				case <-time.After(promptTimeout):
-					// Serve's takeover poll waits T2 for a PENDING yield; a
-					// never-answered prompt must resolve as a refusal so the
-					// remote side is not strung along.
-					unregisterTakeoverPending(marker)
-					slog.Info("desktop: takeover prompt timed out, refusing", "marker", marker)
-					_ = os.Remove(marker)
-				case <-stop:
-					unregisterTakeoverPending(marker)
-					return
-				}
-			}
-		}
-	}()
-}
-
-func (t *WorkspaceTab) stopTakeoverRequestWatcher() {
-	if t == nil || t.takeoverWatchStop == nil {
-		return
-	}
-	select {
-	case <-t.takeoverWatchStop:
-	default:
-		close(t.takeoverWatchStop)
-	}
-	t.takeoverWatchStop = nil
-}
-
-// releaseSessionLeaseQuietly drops this tab's lease without touching
-// persisted ReadOnly and without detaching the tab's terminal.
 func (t *WorkspaceTab) releaseSessionLeaseQuietly() {
 	if t == nil {
 		return
@@ -3129,14 +2771,14 @@ var sessionLeaseLeakMinAge = 2 * detachedIdleReleaseTick
 // trackedSessionLease is one tab-bound lease. Holding the lease object is the
 // whole point: without it the leaked OS handle is unreachable and the lock
 // could only be broken by deleting the file out from under it.
-type trackedSessionLease struct {
-	tab   *WorkspaceTab
-	lease *agent.SessionLease
+type TrackedSessionLease struct {
+	Tab   *WorkspaceTab
+	Lease *agent.SessionLease
 }
 
 var (
 	sessionLeaseTrackerMu sync.Mutex
-	sessionLeaseTracker   = map[string]trackedSessionLease{}
+	sessionLeaseTracker   = map[string]TrackedSessionLease{}
 )
 
 // syncSessionLeaseTracker mirrors every tab lease mutation into the tracker.
@@ -3144,18 +2786,36 @@ var (
 // t.sessionLeaseMu; reading t.sessionLease here is safe under that same lock.
 // A tab owns at most one tracked entry: rebinding to a new key retires the
 // old entry, clearing the key (release/take) drops the tab's entries.
+// TrackedSessionLeaseEntry returns the tracked lease registration for key.
+func TrackedSessionLeaseEntry(key string) (TrackedSessionLease, bool) {
+	sessionLeaseTrackerMu.Lock()
+	defer sessionLeaseTrackerMu.Unlock()
+	entry, ok := sessionLeaseTracker[key]
+	return entry, ok
+}
+
+// RemoveSessionLeaseTrackerEntry drops the registration for key iff it still
+// names the same lease generation the caller observed.
+func RemoveSessionLeaseTrackerEntry(key string, entry TrackedSessionLease) {
+	sessionLeaseTrackerMu.Lock()
+	defer sessionLeaseTrackerMu.Unlock()
+	if current, ok := sessionLeaseTracker[key]; ok && current == entry {
+		delete(sessionLeaseTracker, key)
+	}
+}
+
 func syncSessionLeaseTracker(t *WorkspaceTab, key string) {
 	sessionLeaseTrackerMu.Lock()
 	defer sessionLeaseTrackerMu.Unlock()
 	for k, entry := range sessionLeaseTracker {
-		if entry.tab == t && (key == "" || k != key) {
+		if entry.Tab == t && (key == "" || k != key) {
 			delete(sessionLeaseTracker, k)
 		}
 	}
 	if key == "" || t == nil || t.sessionLease == nil {
 		return
 	}
-	sessionLeaseTracker[key] = trackedSessionLease{tab: t, lease: t.sessionLease}
+	sessionLeaseTracker[key] = TrackedSessionLease{Tab: t, Lease: t.sessionLease}
 }
 
 // PinnedFileInfo holds metadata about one pinned context file.
@@ -3212,7 +2872,7 @@ func recordHistoryDisplayEvent(buffer *displayTurnBuffer, e event.Event) {
 		recordHistoryToolDispatch(buffer, e)
 	case event.ToolResult:
 		callID := strings.TrimSpace(e.Tool.ID)
-		content := firstNonEmpty(e.Tool.Output, e.Tool.Err)
+		content := FirstNonEmpty(e.Tool.Output, e.Tool.Err)
 		display, errPreview := plannerToolResultDisplay(content, e.Tool.Err != "")
 		if callID != "" {
 			updateBufferedHistoryToolCallSummary(buffer.messages, callID, content)
@@ -3248,7 +2908,7 @@ func recordHistoryDisplayEvent(buffer *displayTurnBuffer, e event.Event) {
 				Detail:          e.Detail,
 				Code:            e.Code,
 				Suggestion:      e.Suggestion,
-				DecisionReceipt: cloneDecisionReceipt(e.DecisionReceipt),
+				DecisionReceipt: CloneDecisionReceipt(e.DecisionReceipt),
 			}})
 		}
 	}
@@ -3355,19 +3015,19 @@ func displayEventFromEnvelope(envelope turnevent.Envelope) (event.Event, bool) {
 	return e, true
 }
 
-func historyToolSummary(name, args, output string) string {
+func HistoryToolSummary(name, args, output string) string {
 	if historyToolResultFailed(output) {
 		return ""
 	}
-	a := parseHistoryToolArgs(args)
+	a := ParseHistoryToolArgs(args)
 	switch name {
 	case "write_file":
-		if content := historyArgString(a, "content"); content != "" {
+		if content := HistoryArgString(a, "content"); content != "" {
 			return fmt.Sprintf("%d lines", historyLineCount(content))
 		}
 	case "edit_file":
-		oldText := historyArgString(a, "old_string")
-		newText := historyArgString(a, "new_string")
+		oldText := HistoryArgString(a, "old_string")
+		newText := HistoryArgString(a, "new_string")
 		if oldText != "" || newText != "" {
 			return fmt.Sprintf("%d -> %d lines", historyLineCount(oldText), historyLineCount(newText))
 		}
@@ -3395,7 +3055,7 @@ func historyToolSummary(name, args, output string) string {
 	case "ls":
 		return fmt.Sprintf("%d entries", historyNonEmptyLineCount(output))
 	case "web_fetch":
-		return clipSingleLine(strings.SplitN(output, "\n", 2)[0], 80)
+		return ClipSingleLine(strings.SplitN(output, "\n", 2)[0], 80)
 	case "bash":
 		if strings.TrimSpace(output) == "" {
 			return "no output"
@@ -3476,11 +3136,11 @@ func historyToolResultFailed(content string) bool {
 		strings.HasPrefix(content, "[error")
 }
 
-func clipHistoryToolPreview(s string) string {
+func ClipHistoryToolPreview(s string) string {
 	if len(s) <= historyToolPreviewLimit {
 		return s
 	}
-	return strings.TrimSpace(clipStringBytes(s, historyToolPreviewLimit)) + "\n..."
+	return strings.TrimSpace(ClipStringBytes(s, historyToolPreviewLimit)) + "\n..."
 }
 
 // ---- display buffer recv methods ----
@@ -3564,32 +3224,6 @@ func (b *displayTurnBuffer) materialize() []HistoryMessage {
 	return out
 }
 
-func recordSessionPlannerDisplayForTurn(dir, sessionPath, turnID, userContent string, messages []HistoryMessage) error {
-	if strings.TrimSpace(sessionPath) == "" || strings.TrimSpace(userContent) == "" || len(messages) == 0 {
-		return nil
-	}
-	key := filepath.Base(sessionPath)
-	turn := plannerDisplayTurn{
-		TurnID:   strings.TrimSpace(turnID),
-		UserHash: messageDisplayKey(userContent),
-		Messages: cloneHistoryMessages(messages),
-	}
-	return updateSessionPlannerDisplays(dir, false, func(m sessionPlannerDisplayMap) bool {
-		if turn.TurnID != "" {
-			for i := range m[key] {
-				if m[key][i].TurnID == turn.TurnID {
-					m[key][i] = turn
-					return true
-				}
-			}
-		}
-		m[key] = append(m[key], turn)
-		return true
-	})
-}
-
-// turnTraceSession 是一个会话的累计面：按 turnId 归并、按到达序成环
-// （bounded window），快照幂等（不 drain——额外一次快照不丢记录）。
 type turnTraceSession struct {
 	order   []string // turnId 到达序，旧者先出窗
 	byTurn  map[string]*turnTraceRecord
@@ -3671,7 +3305,7 @@ func (t *WorkspaceTab) turnStartedAt() int64 {
 
 // setBinding reroutes the sink while invalidating correlations that were
 // created for a different frontend tab.
-func (s *tabEventSink) setBinding(tabID string, host Host, generation ...uint64) {
+func (s *tabEventSink) SetBinding(tabID string, host Host, generation ...uint64) {
 	s.mu.Lock()
 	previous := s.tabID
 	if s.tabID != tabID {
@@ -3684,19 +3318,11 @@ func (s *tabEventSink) setBinding(tabID string, host Host, generation ...uint64)
 		}
 		s.sessionGeneration = generation[0]
 	}
-	if app != nil {
-		s.app = app
+	if host != nil {
+		s.host = host
 	}
-	boundApp := s.app
 	s.mu.Unlock()
-	// Task 557: the same controller keeps emitting across a detach (tab closed,
-	// session kept running) or a reattach onto another tab, so its running
-	// foreground sub-agents move with the binding — otherwise the old tab's
-	// entries would linger with no turn left to clear them. Runs outside the
-	// sink lock; the registry mutex is never taken under s.mu.
-	if previous != tabID {
-		boundApp.moveForegroundSubagents(previous, tabID)
-	}
+	_ = previous
 }
 
 func (s *tabEventSink) setSessionGeneration(generation uint64) {
@@ -3848,7 +3474,7 @@ func workspaceGitDiffOutput(args ...string) ([]byte, bool, error) {
 		_ = stdout.Close()
 		return nil, false, err
 	}
-	raw, readErr := io.ReadAll(io.LimitReader(stdout, workspaceChangeDetailLimit+1))
+	raw, readErr := io.ReadAll(io.LimitReader(stdout, WorkspaceChangeDetailLimit+1))
 	if readErr != nil {
 		_ = stdout.Close()
 		if cmd.Process != nil {
@@ -3857,7 +3483,7 @@ func workspaceGitDiffOutput(args ...string) ([]byte, bool, error) {
 		_ = cmd.Wait()
 		return nil, false, readErr
 	}
-	if len(raw) > workspaceChangeDetailLimit {
+	if len(raw) > WorkspaceChangeDetailLimit {
 		_ = stdout.Close()
 		if cmd.Process != nil {
 			_ = cmd.Process.Kill()
@@ -3887,7 +3513,7 @@ func workspaceCurrentText(path string) (string, bool, bool, error) {
 	if !info.Mode().IsRegular() {
 		return "", true, false, fmt.Errorf("workspace change path %q is not a regular file", path)
 	}
-	raw, truncated, err := readFileUTF8Limit(path, workspaceChangeDetailLimit)
+	raw, truncated, err := readFileUTF8Limit(path, WorkspaceChangeDetailLimit)
 	return string(raw), true, truncated, err
 }
 
@@ -3958,39 +3584,6 @@ func workspaceRelPathFromGitPrefix(base, prefix, path string) string {
 	return normalizeWorkspaceRelPath(base, filepath.FromSlash(path))
 }
 
-// workspaceGitBranchForMeta is the cached variant used by high-frequency UI
-// metadata refreshes. It never waits for git on the caller path: stale branch
-// metadata is less harmful than blocking tab activation or hydration. Workflows
-// that need an immediate git read, such as WorkspaceChanges, should call
-// workspaceGitBranch directly.
-func workspaceGitBranchForMeta(base string) string {
-	key := filepath.Clean(base)
-	now := time.Now()
-
-	workspaceGitBranchCache.Lock()
-	if cached, ok := workspaceGitBranchCache.entries[key]; ok {
-		branch := cached.branch
-		if now.Before(cached.expires) || cached.refreshing {
-			workspaceGitBranchCache.Unlock()
-			return branch
-		}
-		cached.refreshing = true
-		workspaceGitBranchCache.entries[key] = cached
-		workspaceGitBranchCache.Unlock()
-		go refreshWorkspaceGitBranchForMeta(key, base)
-		return branch
-	}
-
-	workspaceGitBranchCache.entries[key] = workspaceGitBranchCacheEntry{
-		expires:    now.Add(workspaceGitBranchCacheTTL),
-		refreshing: true,
-	}
-	workspaceGitBranchCache.Unlock()
-
-	go refreshWorkspaceGitBranchForMeta(key, base)
-	return ""
-}
-
 func topicStatusFromTurnDone(outcome string) (string, bool) {
 	switch outcome {
 	case event.TurnOutcomeFinalReadiness:
@@ -4029,3 +3622,190 @@ var (
 func readFileUTF8(path string) ([]byte, error) {
 	return fileencoding.ReadFileUTF8(path)
 }
+
+// ---- tl2010e 纯助手迁入（main 域共用件导出，独占件自含；拍板①）----
+
+func ParseHistoryToolArgs(args string) map[string]any {
+	if args == "" {
+		return map[string]any{}
+	}
+	var out map[string]any
+	if err := json.Unmarshal([]byte(args), &out); err != nil {
+		return map[string]any{}
+	}
+	return out
+}
+func HistoryArgString(args map[string]any, key string) string {
+	if v, ok := args[key].(string); ok {
+		return v
+	}
+	return ""
+}
+func ClipSingleLine(s string, max int) string {
+	s = strings.Join(strings.Fields(strings.TrimSpace(s)), " ")
+	if len(s) <= max {
+		return s
+	}
+	if max <= 3 {
+		return ClipStringBytes(s, max)
+	}
+	return ClipStringBytes(s, max-3) + "..."
+}
+func ClipStringBytes(s string, max int) string {
+	if max <= 0 {
+		return ""
+	}
+	if len(s) <= max {
+		return s
+	}
+	for max > 0 && !utf8.RuneStart(s[max]) {
+		max--
+	}
+	return s[:max]
+}
+func FirstNonEmpty(values ...string) string {
+	for _, value := range values {
+		if value != "" {
+			return value
+		}
+	}
+	return ""
+}
+func HistoryToolSubject(name, args string) string {
+	a := ParseHistoryToolArgs(args)
+	// tl1613: the model-filled description wins as the human title; a blank or
+	// whitespace-only value never does (trim before the chain so an empty
+	// description falls through instead of blanking the subject).
+	desc := strings.TrimSpace(HistoryArgString(a, "description"))
+	var subject string
+	switch name {
+	case "bash":
+		// The raw command stays in the card's expandable command block
+		// (frontend shellCommandOf reads it from args directly). Fall back to
+		// the command when the description is absent so old sessions and
+		// description-less calls render exactly as before.
+		subject = FirstNonEmpty(desc, HistoryArgString(a, "command"))
+	case "grep", "glob":
+		subject = FirstNonEmpty(desc, HistoryArgString(a, "pattern"), HistoryArgString(a, "path"))
+	case "read_file", "edit_file", "write_file", "multi_edit":
+		subject = FirstNonEmpty(desc, HistoryArgString(a, "path"), HistoryArgString(a, "file_path"))
+	case "web_fetch":
+		subject = HistoryArgString(a, "url")
+	case "task":
+		subject = FirstNonEmpty(HistoryArgString(a, "description"), HistoryArgString(a, "prompt"))
+	case "run_skill":
+		subject = HistoryArgString(a, "name")
+	case "move_file":
+		src := HistoryArgString(a, "source_path")
+		dst := HistoryArgString(a, "destination_path")
+		if src != "" && dst != "" {
+			subject = src + " -> " + dst
+		} else {
+			subject = FirstNonEmpty(src, dst)
+		}
+	case "remember":
+		subject = FirstNonEmpty(HistoryArgString(a, "name"), HistoryArgString(a, "description"))
+	case "todo_write", "exit_plan_mode":
+		subject = ""
+	default:
+		subject = FirstNonEmpty(HistoryArgString(a, "path"), HistoryArgString(a, "file_path"))
+	}
+	return ClipSingleLine(subject, 240)
+}
+func CloneDecisionReceipt(in *provider.DecisionReceipt) *provider.DecisionReceipt {
+	if in == nil {
+		return nil
+	}
+	copy := *in
+	return &copy
+}
+
+func historyLineCount(s string) int {
+	if s == "" {
+		return 0
+	}
+	s = strings.TrimSuffix(s, "\n")
+	if s == "" {
+		return 0
+	}
+	return strings.Count(s, "\n") + 1
+}
+func historyNonEmptyLineCount(s string) int {
+	count := 0
+	for line := range strings.SplitSeq(s, "\n") {
+		if strings.TrimSpace(line) != "" {
+			count++
+		}
+	}
+	return count
+}
+func todoArgsJSON(todos []evidence.TodoItem) (string, bool) {
+	b, err := json.Marshal(map[string]any{"todos": todos})
+	if err != nil {
+		return "", false
+	}
+	return string(b), true
+}
+func readFileUTF8Limit(path string, limit int64) ([]byte, bool, error) {
+	if limit < 0 {
+		return nil, false, fmt.Errorf("invalid read limit %d", limit)
+	}
+	f, err := os.Open(path)
+	if err != nil {
+		return nil, false, err
+	}
+	defer f.Close()
+
+	raw, err := io.ReadAll(io.LimitReader(f, limit+1))
+	if err != nil {
+		return nil, false, err
+	}
+	if int64(len(raw)) > limit {
+		return nil, true, nil
+	}
+	decoded := fileencoding.DecodeToUTF8(raw)
+	if int64(len(decoded)) > limit {
+		return nil, true, nil
+	}
+	return decoded, false, nil
+}
+func recordHistoryToolDispatch(buffer *displayTurnBuffer, e event.Event) {
+	if e.Tool.Partial || strings.TrimSpace(e.Tool.Name) == "" {
+		return
+	}
+	hm := ensureDisplayAssistantForTool(buffer)
+	resolvedReadOnly := e.Tool.ReadOnly
+	call := HistoryToolCall{
+		ID:               e.Tool.ID,
+		Name:             e.Tool.Name,
+		Arguments:        e.Tool.Args,
+		ResolvedName:     e.Tool.ResolvedName,
+		CapabilityID:     e.Tool.CapabilityID,
+		ResolvedReadOnly: &resolvedReadOnly,
+		Subject:          HistoryToolSubject(e.Tool.Name, e.Tool.Args),
+		Summary:          HistoryToolSummary(e.Tool.Name, e.Tool.Args, ""),
+		Diff:             e.Tool.Diff,
+		Added:            e.Tool.Added,
+		Removed:          e.Tool.Removed,
+	}
+	replaced := false
+	if call.ID != "" {
+		for i := range hm.message.ToolCalls {
+			if hm.message.ToolCalls[i].ID == call.ID {
+				hm.message.ToolCalls[i] = call
+				replaced = true
+				break
+			}
+		}
+		if buffer.tools == nil {
+			buffer.tools = map[string]string{}
+		}
+		buffer.tools[call.ID] = call.Name
+	}
+	if !replaced {
+		hm.message.ToolCalls = append(hm.message.ToolCalls, call)
+	}
+}
+const historyToolPreviewLimit = 2_000
+
+const WorkspaceChangeDetailLimit = 2 * 1024 * 1024
