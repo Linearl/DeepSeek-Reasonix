@@ -29,8 +29,6 @@ function freezeIdentity(identity: OperationIdentity): OperationIdentity {
   return Object.freeze({ ...identity, target: Object.freeze({ ...identity.target }) });
 }
 
-export type OperationOwner = ReturnType<typeof createOperationOwner>;
-
 /**
  * Owns a last-request-wins interaction without retaining request payloads.
  * Resource data may complete independently; `owns` governs current UI rights.

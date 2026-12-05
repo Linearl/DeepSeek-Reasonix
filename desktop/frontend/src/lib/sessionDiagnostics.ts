@@ -57,18 +57,9 @@ export interface MountedRowsDiagnostic {
   total: number;
 }
 
-export interface TranscriptRecoveryDiagnostic {
-  done: number;
-  cancelled: number;
-  expired: number;
-  lastOutcome?: "done" | "cancelled" | "expired";
-  lastReason?: string;
-}
-
 // Task 137: bounded-preview / DOM-budget counters. Content-free — only
 // aggregate counts and the budget numbers themselves.
 export interface ResourceBudgetDiagnostic {
-  toolPreviewTruncations: number;
   markdownDomRejections: number;
   markdownTableCellClamps: number;
 }
@@ -99,11 +90,7 @@ let historyIndexMisses = 0;
 
 let mountedRows: MountedRowsDiagnostic = { mounted: 0, total: 0 };
 
-const transcriptRecovery: TranscriptRecoveryDiagnostic = { done: 0, cancelled: 0, expired: 0 };
-let transcriptRecoverySeen = false;
-
 const resourceBudget: ResourceBudgetDiagnostic = {
-  toolPreviewTruncations: 0,
   markdownDomRejections: 0,
   markdownTableCellClamps: 0,
 };
@@ -180,12 +167,6 @@ export function noteTranscriptRowCounts(mounted: number, total: number): void {
   mountedRows = { mounted, total };
 }
 
-/** Task 137: a tool payload preview was truncated to its byte/block budget. */
-export function noteToolPreviewTruncation(): void {
-  resourceBudget.toolPreviewTruncations += 1;
-  resourceBudgetSeen = true;
-}
-
 /** Task 137: a markdown block was replaced by a placeholder (DOM budget). */
 export function noteMarkdownDomRejection(): void {
   resourceBudget.markdownDomRejections += 1;
@@ -221,7 +202,6 @@ export interface SessionPipelineDiagnostics {
     indexMisses: number;
   };
   mountedRows?: MountedRowsDiagnostic;
-  transcriptRecovery?: TranscriptRecoveryDiagnostic;
   markdownWorker?: MarkdownWorkerDiagnostic;
   transcriptCache?: TranscriptCacheDiagnostic;
   resourceBudget?: ResourceBudgetDiagnostic;
@@ -254,7 +234,6 @@ export function sessionPipelineDiagnostics(): SessionPipelineDiagnostics {
     };
   }
   if (mountedRows.mounted > 0 || mountedRows.total > 0) out.mountedRows = { ...mountedRows };
-  if (transcriptRecoverySeen) out.transcriptRecovery = { ...transcriptRecovery };
   if (resourceBudgetSeen) out.resourceBudget = { ...resourceBudget };
   if (markdownWorkerProvider) {
     try {
@@ -294,13 +273,6 @@ export function resetSessionDiagnostics(): void {
   historyIndexHits = 0;
   historyIndexMisses = 0;
   mountedRows = { mounted: 0, total: 0 };
-  transcriptRecovery.done = 0;
-  transcriptRecovery.cancelled = 0;
-  transcriptRecovery.expired = 0;
-  transcriptRecovery.lastOutcome = undefined;
-  transcriptRecovery.lastReason = undefined;
-  transcriptRecoverySeen = false;
-  resourceBudget.toolPreviewTruncations = 0;
   resourceBudget.markdownDomRejections = 0;
   resourceBudget.markdownTableCellClamps = 0;
   resourceBudgetSeen = false;

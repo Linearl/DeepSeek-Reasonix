@@ -16,9 +16,6 @@ export const MARKDOWN_BUDGET_BYTES = 256 << 20; // 256 MiB
 /** Tool payload preview: max UTF-8 bytes kept in a live preview slice. */
 export const TOOL_PREVIEW_MAX_BYTES = 16 * 1024;
 
-/** Tool payload preview: max logical blocks (lines / list items) kept. */
-export const TOOL_PREVIEW_MAX_BLOCKS = 64;
-
 /** Markdown DOM: max HAST elements published per page/block batch. */
 export const MARKDOWN_DOM_MAX_ELEMENTS = 4_000;
 
@@ -30,7 +27,6 @@ export type ResourceBudgetSnapshot = {
   historyBodyBudgetBytes: number;
   markdownBudgetBytes: number;
   toolPreviewMaxBytes: number;
-  toolPreviewMaxBlocks: number;
   markdownDomMaxElements: number;
   markdownDomMaxTableCells: number;
 };
@@ -41,7 +37,6 @@ export function resourceBudgetSnapshot(): ResourceBudgetSnapshot {
     historyBodyBudgetBytes: HISTORY_BODY_BUDGET_BYTES,
     markdownBudgetBytes: MARKDOWN_BUDGET_BYTES,
     toolPreviewMaxBytes: TOOL_PREVIEW_MAX_BYTES,
-    toolPreviewMaxBlocks: TOOL_PREVIEW_MAX_BLOCKS,
     markdownDomMaxElements: MARKDOWN_DOM_MAX_ELEMENTS,
     markdownDomMaxTableCells: MARKDOWN_DOM_MAX_TABLE_CELLS,
   };

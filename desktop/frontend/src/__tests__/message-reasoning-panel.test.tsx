@@ -6,7 +6,7 @@ import React, { act } from "react";
 import { createRoot } from "react-dom/client";
 import { LocaleProvider } from "../lib/i18n";
 import { AssistantMessage } from "../components/Message";
-import { setReasoningSummaryEnabled } from "../lib/reasoningSummaryPreference";
+import { setReasoningSummaryEnabled } from "../lib/reasoningDisplayPreference";
 import { applyReasoningDisplayMode } from "../lib/reasoningDisplayPreference";
 import { applySessionExperience, hydrateSessionExperience } from "../lib/sessionExperience";
 
