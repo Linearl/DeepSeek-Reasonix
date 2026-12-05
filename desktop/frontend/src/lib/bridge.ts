@@ -2408,6 +2408,10 @@ export interface AppBindings extends ToolRecoveryBindings, ModelSettingsBindings
   SetColdBatchCompactIdleHours(hours: number): Promise<void>;
   SetColdBatchCompactMinBytes(bytes: number): Promise<void>;
   CompactColdSessionsForProject(workspaceRoot: string): Promise<void>;
+  // tl2038: the Global-view (whole-library) batch entry — waves of ≤5 with a
+  // pause between waves; an unarmed compact model serves by the conversation
+  // model (tl2036 R4 口径) instead of refusing.
+  CompactColdSessionsGlobal(): Promise<void>;
   // Task 318: lab internal optimizations (three switches + cooldown minutes).
   SetExperimentalHighSpeedModel(enabled: boolean): Promise<void>;
   // Task 468: provider-level high-speed mark (ProviderView.highSpeedModels).
@@ -7727,6 +7731,7 @@ function makeMockApp(): AppBindings {
     async SetColdBatchCompactIdleHours() {},
     async SetColdBatchCompactMinBytes() {},
     async CompactColdSessionsForProject() {},
+    async CompactColdSessionsGlobal() {},
     async SetExperimentalHighSpeedModel() {},
     async SetProviderModelHighSpeed() {},
     async SetExperimentalProactiveCompact() {},

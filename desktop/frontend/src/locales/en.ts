@@ -2096,6 +2096,9 @@ export const en = {
   "projectTree.coldBatchCompactRunning": "A cold-conversation compaction batch is already running; wait for its summary",
   "projectTree.coldBatchCompactDone": "Cold-conversation compaction finished: compacted {compacted} · skipped {skipped} · failed {failed} (model {model})",
   "projectTree.coldBatchCompactFailures": "Failures: {items}",
+  // tl2038: the Global batch falls back to the conversation model when no
+  // compact model is armed (tl2036 R4); the summary toast uses this label.
+  "projectTree.coldBatchCompactConversationModel": "conversation model",
   "projectTree.reloadSessions": "Reload session list",
   "projectTree.reloadSessionsDone": "Removed {n} leftover entries and reloaded",
   // tl1543: startup catalog scan degrade (background scan continues, UI usable) + retry.
