@@ -2848,7 +2848,7 @@ export const en = {
   "settings.subagentDefaults": "Subagent defaults",
   "settings.subagentModel": "Subagent model",
   "settings.subagentModelFollowHint": "Use the parent agent model when the task starts.",
-  "settings.subagentAdvanced": "Advanced execution settings",
+  "settings.subagentAdvanced": "Advanced execution settings - subagent",
   "settings.subagentModelDefault": "Follow parent agent model",
   "settings.subagentEffort": "Subagent reasoning effort",
   "settings.subagentEffortDefault": "Inherit default (provider default)",
@@ -6744,11 +6744,12 @@ export const en = {
   // tl2002: "Cold compaction model" = the miss-scenario serving model (an
   // always-visible model preference; the lab switch is retired).
   "settings.compactModelPreference": "Cold compaction model",
-  "settings.compactModelPreferenceHelp": "Only for summary requests that cannot hit the prompt cache (e.g. cold-batch compaction of stale sessions); hot compaction automatically serves on the conversation model to hit the prefix cache, which is cheaper. provider/model form; configure it under Connections first. Empty keeps every summary on the conversation model. Changes apply before the session's next run.",
+  "settings.compactModelPreferenceHelp": "Only for summary requests that cannot hit the prompt cache (e.g. cold-batch compaction of stale sessions); hot compaction automatically serves on the conversation model to hit the prefix cache, which is cheaper. provider/model form; configure it under Connections first. Empty keeps every summary on the conversation model. Changes apply before the session's next run. Its batch thresholds (cooldown / size floor) live in the \"Advanced run settings - cold compaction\" fold below.",
   "settings.compactModelPreference.none": "No cold compaction model (compaction on the conversation model)",
-  // tl2001: cold-batch thresholds (the advanced run settings fold under the
-  // compaction model row).
-  "settings.coldBatchAdvanced": "Advanced run settings",
+  // tl2001: cold-batch thresholds (the "advanced run settings - cold
+  // compaction" fold under the compaction model row; tl2037 renamed to
+  // disambiguate the two same-named folds).
+  "settings.coldBatchAdvanced": "Advanced run settings - cold compaction",
   "settings.coldBatchIdleHours": "Cold-conversation cooldown (hours)",
   "settings.coldBatchIdleHoursHint": "\"Compact cold conversations\" only picks sessions idle for longer than this. 1–720 hours, default 144 (7 days).",
   "settings.coldBatchMinKB": "Cold-conversation size floor (KB)",
