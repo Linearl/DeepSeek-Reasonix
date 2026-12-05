@@ -2078,7 +2078,9 @@ export const zh: Record<DictKey, string> = {
   "projectTree.coldBatchCompactNoModel": "未设置冷压缩模型：本次直接使用对话模型压缩",
   "projectTree.coldBatchCompactRunning": "已有冷对话压缩批次在进行，请等结果通知",
   "projectTree.coldBatchCompactDone": "冷对话压缩完成：压缩 {compacted} · 跳过 {skipped} · 失败 {failed}（模型 {model}）",
-  "projectTree.coldBatchCompactFallbackModel": "对话模型（未设置冷压缩模型，已回退）",
+  // tl2038：Global 批量在未配压缩模型时回退对话模型（tl2036 R4 口径），
+  // 完成通知里的模型位回退显示本词条。
+  "projectTree.coldBatchCompactConversationModel": "对话模型",
   "projectTree.coldBatchCompactFailures": "失败明细：{items}",
   "projectTree.reloadSessions": "重载会话列表",
   "projectTree.reloadSessionsDone": "已清理 {n} 条残留并重载列表",

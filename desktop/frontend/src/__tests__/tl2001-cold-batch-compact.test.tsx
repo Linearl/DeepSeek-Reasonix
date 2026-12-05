@@ -22,7 +22,7 @@ const PROJECT_TREE_KEYS = [
   "projectTree.coldBatchCompactRunning",
   "projectTree.coldBatchCompactDone",
   "projectTree.coldBatchCompactFailures",
-  "projectTree.coldBatchCompactFallbackModel",
+  "projectTree.coldBatchCompactConversationModel",
 ] as const;
 
 const SETTINGS_KEYS = [
@@ -57,7 +57,7 @@ test("tl2001: the project context menu wires the batch entry to the backend call
   assert.match(source, /onColdBatchCompactDone\(/, "done-event listener missing");
   assert.match(source, /t\("projectTree\.coldBatchCompactDone", \{ compacted: payload\.compacted/, "summary interpolation missing");
   // tl2036 R4：model 为空 = 回退批次，展示面渲染本地化回退标签，不裸显空串。
-  assert.match(source, /payload\.model \|\| t\("projectTree\.coldBatchCompactFallbackModel"\)/, "fallback model label interpolation missing");
+  assert.match(source, /payload\.model \|\| t\("projectTree\.coldBatchCompactConversationModel"\)/, "fallback model label interpolation missing");
   // 门条件错误映射保留作防御（后端已不再产生该签名）；文案必须是回退口径。
   assert.match(source, /msg\.includes\("no compact model"\)/, "no-compact-model error mapping missing");
 });
@@ -72,12 +72,12 @@ test("tl2036 R4: the no-model copy speaks fallback and the fallback label is loc
     for (const banned of ["不会改用对话模型", "不會改用對話模型", "not used as a fallback", "NOT used as a fallback"]) {
       assert.ok(!noModel.includes(banned), `${name} coldBatchCompactNoModel still carries the retired refusal wording: ${banned}`);
     }
-    const fallback = (dict as Record<string, string>)["projectTree.coldBatchCompactFallbackModel"] ?? "";
-    assert.ok(fallback.trim().length > 0, `${name} missing the coldBatchCompactFallbackModel copy`);
+    const fallback = (dict as Record<string, string>)["projectTree.coldBatchCompactConversationModel"] ?? "";
+    assert.ok(fallback.trim().length > 0, `${name} missing the coldBatchCompactConversationModel copy`);
   }
-  assert.equal(zh["projectTree.coldBatchCompactFallbackModel"], "对话模型（未设置冷压缩模型，已回退）");
-  assert.equal(zhTW["projectTree.coldBatchCompactFallbackModel"], "對話模型（未設定冷壓縮模型，已回退）");
-  assert.equal(en["projectTree.coldBatchCompactFallbackModel"], "conversation model (no cold compaction model set — fallback)");
+  assert.equal(zh["projectTree.coldBatchCompactConversationModel"], "对话模型");
+  assert.equal(zhTW["projectTree.coldBatchCompactConversationModel"], "對話模型");
+  assert.equal(en["projectTree.coldBatchCompactConversationModel"], "conversation model");
 });
 
 test("tl2001: thresholds live in the advanced fold under the compaction model row", () => {
