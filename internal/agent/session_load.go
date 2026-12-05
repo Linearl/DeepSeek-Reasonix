@@ -177,7 +177,7 @@ func loadSessionTranscriptMode(ctx context.Context, sessionPath string, limits s
 			// tl2024：checkpoint 外部改动漂移检测（读侧，实验开关默认关=函数
 			// 首行即返回、零 drift 专属 IO）。判定与重放同锁串行，verdict 随
 			// 结果上浮（hydrate/resume 与全量读共用本分支）。
-			drift := detectSessionCheckpointDrift(ctx, sessionPath, logPath, replay, hasher)
+			drift := detectSessionCheckpointDrift(ctx, sessionPath, logPath, replay)
 			return sessionLoadResult{msgs: replay.msgs, times: replay.times, fromEvents: true, damaged: replay.damaged, checkpointDrift: drift, timings: timings}, nil
 		}
 		// Defensive: the probe saw a native head but nothing replayed; fall

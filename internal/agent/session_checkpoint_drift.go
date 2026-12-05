@@ -87,10 +87,12 @@ func SetCheckpointDriftGate(on bool) { checkpointDriftGate.Store(on) }
 // native event-log replay. Callers hold the save-path lock (the load itself
 // took it), so the checkpoint/index/log reads are serialized against saves and
 // repair transactions exactly like the replay they extend. The replayed
-// transcript digest comes from replayHasher (the shared load hasher the replay
-// just accumulated); a hasher-level encode failure falls back to a fresh pass
-// over replay.msgs, mirroring the loadSessionDisplayMessages digest funnel.
-func detectSessionCheckpointDrift(ctx context.Context, sessionPath, logPath string, replay sessionEventReplay, replayHasher *sessionTranscriptHasher) *SessionCheckpointDrift {
+// transcript digest is recomputed from replay.msgs with a fresh hasher rather
+// than reusing the shared load hasher's accumulated state: the over-cap
+// trailing-replace salvage path (session_events.go replayFromTrailingReplace)
+// never feeds the shared hasher, so its state and replay.msgs can disagree and
+// comparing a partial accumulation would false-flag a healthy checkpoint.
+func detectSessionCheckpointDrift(ctx context.Context, sessionPath, logPath string, replay sessionEventReplay) *SessionCheckpointDrift {
 	// 门1：开关关 = 判定体整体不进入，零 drift 专属 IO（boot 解析的原子门，
 	// 读路径只碰一个 atomic word）。
 	if !checkpointDriftGate.Load() {
@@ -102,14 +104,11 @@ func detectSessionCheckpointDrift(ctx context.Context, sessionPath, logPath stri
 	if replay.damaged || replay.records == 0 {
 		return nil
 	}
-	replayDigest, ok := replayHasher.sum()
+	h := newSessionTranscriptHasher()
+	h.addAll(replay.msgs)
+	replayDigest, ok := h.sum()
 	if !ok {
-		h := newSessionTranscriptHasher()
-		h.addAll(replay.msgs)
-		replayDigest, ok = h.sum()
-		if !ok {
-			return nil
-		}
+		return nil
 	}
 	ckptInfo, err := os.Stat(sessionPath)
 	if err != nil || ckptInfo.IsDir() {
