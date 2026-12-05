@@ -18,10 +18,24 @@
 // DisplayAttachment 直接喂 MessageAttachments，跨会话绝对路径的读侧分流
 // （isChannelAttachmentRef → ChannelAttachmentDataURL 包含边界）由
 // MessageAttachments.loadPreview 原样承载，本组件零附件逻辑。
+//
+// tl2035：长文本粘贴块默认折叠——对齐跨会话消息的既有折叠原则（任务 705/811：
+// 超阈值默认折叠为摘要行，点击展开/收起，重挂/重启后按同一确定性判定回到
+// 默认折叠）。判定与估算器复用 lib/messageFold 单源（COLLAB_MSG_FOLD_LINE_
+// THRESHOLD + estimateUserMessageLines + firstDisplayLine，与跨会话卡同一
+// 阈值 8 估算行、CJK 双权）；摘要行 UI 形态抄 im-source-card__fold 族（首行
+// preview + 行数/字符数徽标 + 展开钮）。折叠纯显示层：消息体存储与引用结构
+// 不动（tl2035 non-goals），展开态 renderBody 全量照旧（@提及/附件一并可见）。
 
-import { lazy, Suspense, type MouseEvent as ReactMouseEvent, type ReactNode } from "react";
+import { lazy, Suspense, useState, type MouseEvent as ReactMouseEvent, type ReactNode } from "react";
+import { ChevronDown } from "lucide-react";
 import type { CollabChannelMemberView, CollabChannelMessageView } from "../lib/bridge";
 import { parseAttachmentRefsForDisplay } from "../lib/attachmentDisplay";
+import {
+  COLLAB_MSG_FOLD_LINE_THRESHOLD,
+  estimateUserMessageLines,
+  firstDisplayLine,
+} from "../lib/messageFold";
 import { HUMAN_LOCAL } from "./ChannelChatPanel";
 import { getLocale, useT } from "../lib/i18n";
 // 任务1012：消息列表时间戳补日期——与消息气泡同一三档契约（lib/messageTimestamp.ts）。
@@ -38,6 +52,70 @@ function formatChatTimestamp(ms: number): string {
   if (!ms) return "";
   const date = new Date(ms);
   return formatMessageTimestamp(date, new Date(), getLocale());
+}
+
+// tl2035: 摘要行「N 行」用真实行数（Composer lineCount 同款 split 口径）——
+// 用户对「236 行」的感知是编辑器行数，不是 CJK 双权估算行数（估算只用于折叠
+// 判定，与跨会话卡同一门）。
+function channelBodyLineCount(text: string): number {
+  if (text === "") return 0;
+  return text.split(/\r\n|\r|\n/).length;
+}
+
+// tl2035: 长文本粘贴块默认折叠（对齐跨会话消息原则，任务 705/811 同构）。
+//   - 判定：estimateUserMessageLines(剥附件引用后的显示文本) ≥
+//     COLLAB_MSG_FOLD_LINE_THRESHOLD（8 估算行，CJK 双权）——短粘贴保持展开
+//     不折叠（验收 2）；判定基于显示文本而非原始 body，附件引用路径行不虚增
+//     行数（引用行是单行 @path，通常 1 行）。
+//   - 折叠态：摘要行 = 首行 preview + 「N 行 · M 字符」徽标 + 展开钮（验收 1）；
+//     摘要行不调 renderBody——长消息折叠态的渲染成本反而低于全量直渲。
+//   - 展开态：renderBody 全量（@提及高亮/附件照旧）+ 收起钮。
+//   - 持久化口径：与跨会话卡一致——per-mount useState(false)，无 per-message
+//     展开态持久化；消息体由后端持久化，重启/翻历史读回同一文本走同一确定性
+//     判定 → 折叠天然跨会话/重启保持（验收 3）。
+//   - displayText 在组件内自算（body 含 "@" 才 parse），折叠态全程不调
+//     renderBody → 判定多出的这一次 parse 只发生在带附件引用的消息上，量级
+//     可忽略；非 @ 消息零额外开销。
+function ChannelLongTextFold({ body, renderBody }: { body: string; renderBody: () => ReactNode }) {
+  const t = useT();
+  const [expanded, setExpanded] = useState(false);
+  const displayText = body.includes("@") ? parseAttachmentRefsForDisplay(body).text : body;
+  const foldCandidate = estimateUserMessageLines(displayText) >= COLLAB_MSG_FOLD_LINE_THRESHOLD;
+  if (!foldCandidate) return <>{renderBody()}</>;
+  if (!expanded) {
+    return (
+      <div className="channel-chat__fold" data-longtext-fold="folded">
+        <span className="channel-chat__fold-preview">{firstDisplayLine(displayText)}</span>
+        <span className="channel-chat__fold-meta">
+          {t("collabGroup.chat.longFoldMeta", { lines: channelBodyLineCount(displayText), chars: [...displayText].length })}
+        </span>
+        <button
+          type="button"
+          className="channel-chat__fold-toggle"
+          aria-expanded={false}
+          onClick={() => setExpanded(true)}
+        >
+          <ChevronDown size={13} />
+          {t("collabGroup.chat.longFoldExpand")}
+        </button>
+      </div>
+    );
+  }
+  return (
+    <div className="channel-chat__unfold" data-longtext-fold="open">
+      {renderBody()}
+      <button
+        type="button"
+        className="channel-chat__fold-toggle"
+        data-expanded="true"
+        aria-expanded={true}
+        onClick={() => setExpanded(false)}
+      >
+        <ChevronDown size={13} />
+        {t("collabGroup.chat.longFoldCollapse")}
+      </button>
+    </div>
+  );
 }
 
 export interface ChannelMessageStreamProps {
@@ -215,10 +293,10 @@ export function ChannelMessageStream({
           : undefined;
         // 卡体/气泡共用的消息体渲染（@提及快捷入口；附件经 renderBody 内
         // parseAttachmentRefsForDisplay → MessageAttachments 统一承载，tl1565）。
+        // tl2035：长文本粘贴块默认折叠（对齐跨会话消息原则）——普通气泡与
+        // 派活卡 body 同走 ChannelLongTextFold，折叠纯显示层、消息体不动。
         const bodyContent = (
-          <>
-            {renderBody(m.body)}
-          </>
+          <ChannelLongTextFold body={m.body} renderBody={() => renderBody(m.body)} />
         );
         return (
           <div key={m.id} className={`channel-chat__row${own ? " channel-chat__row--own" : ""}`}>
