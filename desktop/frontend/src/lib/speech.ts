@@ -19,6 +19,12 @@
 // voice exists for a segment's language the segment still speaks (utterance
 // lang hint, engine best effort) and the caller shows install guidance —
 // a missing English pack is no longer a hard error.
+//
+// tl2022: every settle path here is now backed by a watchdog (an engine that
+// fires neither onend nor onerror no longer deadlocks the caller's speaking
+// toggle) and the queue entry resets the engine (paused-stuck synth resumed,
+// busy synth given a settle gap after cancel) so chain switches sound on the
+// first click. See speakSegments below.
 
 export type SpeakLang = "zh-CN" | "en-US";
 
@@ -104,6 +110,41 @@ export function findVoiceFor(lang: string): SpeechSynthesisVoice | null {
 }
 
 export type SpeakSegment = { text: string; lang: SpeakLang };
+
+// tl2022 watchdog + chain-switch timing knobs. Defaults are the production
+// values; tests shrink them to keep suites fast (a test seam, not a
+// user-facing switch):
+//   - watchdogBaseMs: phase-1 hang window armed at queue time — if the engine
+//     fires no utterance event at all (WebView2 synth hangs, neither onend
+//     nor onerror ever arrives), the watchdog force-aborts and resets it.
+//   - watchdogPerCharMsZh/En: phase-2 scaling per active utterance — every
+//     engine event (onstart/onboundary/onend) re-arms the window sized by the
+//     playing utterance's length, so legitimately long single reads are never
+//     cut mid-sentence (a 5k-char read lasts minutes; 1s/char zh, 0.3s/char
+//     en sits far above every observed speech rate).
+//   - afterCancelDelayMs: settle gap between the entry cancel and the first
+//     speak when the engine was busy (the cancel-then-speak race used to
+//     swallow the fresh utterance on chain switches).
+type SpeakTimingKnobs = {
+  watchdogBaseMs: number;
+  watchdogPerCharMsZh: number;
+  watchdogPerCharMsEn: number;
+  afterCancelDelayMs: number;
+};
+const SPEAK_TIMING_DEFAULTS: SpeakTimingKnobs = {
+  watchdogBaseMs: 15_000,
+  watchdogPerCharMsZh: 1_000,
+  watchdogPerCharMsEn: 300,
+  afterCancelDelayMs: 50,
+};
+let speakTiming: SpeakTimingKnobs = { ...SPEAK_TIMING_DEFAULTS };
+export function setSpeakTimingForTests(patch: Partial<SpeakTimingKnobs>): void {
+  speakTiming = { ...SPEAK_TIMING_DEFAULTS, ...patch };
+}
+
+// tl2022 C: external stops (cancelSpeech) bump this epoch; a delayed queue
+// start waking up after a stop lands must not speak — stop means stop.
+let cancelEpoch = 0;
 
 // zh "letters" — the speakable CJK scripts, excluding the punctuation block.
 const ZH_LETTER_RE = /[\u3040-\u30ff\u3400-\u4dbf\u4e00-\u9fff\uf900-\ufaff\uac00-\ud7af]/;
@@ -204,7 +245,21 @@ export function segmentSpeakText(text: string): SpeakSegment[] {
 // `onDone` settles exactly once: after the last utterance ends naturally, or
 // on the first failure (remaining utterances are cancelled — the caller's
 // speaking state must always land, never hang mid-queue).
-export function speakSegments(segments: SpeakSegment[], onDone?: () => void): void {
+//
+// tl2022: the settle above used to rely solely on utterance onend/onerror —
+// when the WebView2 engine hangs neither ever fires and the caller's
+// speaking toggle deadlocks (every later click reads as "stop"; sound only
+// came back after an app restart). Two hardening layers now wrap the same
+// queue:
+//   A (watchdog) — a timer armed at queue time and re-armed on every engine
+//     event force-aborts the dead queue, resets the engine (cancel + resume)
+//     and settles unaided when no event arrives in time;
+//   C (chain-switch reset) — entering the chain resumes a paused-stuck synth
+//     and lets a busy engine settle briefly after the entry cancel before the
+//     first speak (cancel-then-speak race). `onProgress` (optional) reports
+//     engine liveness so the caller can tell a playing session from a dead
+//     one (toggle stale self-heal).
+export function speakSegments(segments: SpeakSegment[], onDone?: () => void, onProgress?: () => void): void {
   const synth = typeof window !== "undefined" ? window.speechSynthesis : undefined;
   if (!synth || typeof synth.speak !== "function") {
     onDone?.();
@@ -219,53 +274,138 @@ export function speakSegments(segments: SpeakSegment[], onDone?: () => void): vo
     onDone?.();
     return;
   }
-  let pending = segments.length;
-  let settled = false;
-  const settle = () => {
-    if (settled) return;
-    settled = true;
-    onDone?.();
-  };
-  const step = () => {
-    pending -= 1;
-    if (pending <= 0) settle();
-  };
-  const abort = () => {
+  // tl2022 C: entering the system chain resets the engine first. A synth left
+  // paused by a stuck session is resumed (cancel alone historically does not
+  // clear Chromium's paused state — the next read would stay silent); a busy
+  // engine gets a short settle gap between the cancel above and the first
+  // speak below (the cancel-then-speak race used to swallow the fresh
+  // utterance: flip the gate → click → silence until restart).
+  const engineBusy = Boolean(synth.speaking) || Boolean(synth.pending);
+  if (synth.paused && typeof synth.resume === "function") {
     try {
-      synth.cancel();
+      synth.resume();
     } catch {
-      // Dropping the rest of the queue is best-effort.
-    }
-    settle();
-  };
-  for (const segment of segments) {
-    let utterance: SpeechSynthesisUtterance;
-    try {
-      utterance = new window.SpeechSynthesisUtterance(segment.text);
-    } catch {
-      // Constructor missing or throwing (jsdom, hardened webviews) — surface
-      // as "nothing played" via onDone; the caller already validated support.
-      abort();
-      return;
-    }
-    utterance.lang = segment.lang;
-    const voice = findVoiceFor(segment.lang);
-    if (voice) {
-      try {
-        utterance.voice = voice;
-      } catch {
-        // Voice pinning is an optimization; the lang hint still stands.
-      }
-    }
-    utterance.onend = () => step();
-    utterance.onerror = () => abort();
-    try {
-      synth.speak(utterance);
-    } catch {
-      abort();
-      return;
+      // Resume is best-effort; the queue below still stands.
     }
   }
+  const startQueue = () => {
+    let pending = segments.length;
+    let settled = false;
+    let watchdog: ReturnType<typeof setTimeout> | null = null;
+    const clearWatchdog = () => {
+      if (watchdog !== null) {
+        clearTimeout(watchdog);
+        watchdog = null;
+      }
+    };
+    const settle = () => {
+      if (settled) return;
+      settled = true;
+      clearWatchdog();
+      onDone?.();
+    };
+    const armWatchdog = (timeoutMs: number) => {
+      clearWatchdog();
+      watchdog = setTimeout(() => {
+        watchdog = null;
+        // tl2022 A: the engine went silent past the window — force abort +
+        // engine reset (cancel clears the dead queue, resume unsticks a
+        // paused engine for the next read), then settle so the caller's
+        // speaking state lands without waiting for an app restart.
+        try {
+          synth.cancel();
+        } catch {
+          // Best-effort: settling proceeds regardless.
+        }
+        if (typeof synth.resume === "function") {
+          try {
+            synth.resume();
+          } catch {
+            // Best-effort: settling proceeds regardless.
+          }
+        }
+        settle();
+      }, timeoutMs);
+      // Tests run full suites with unsettled queues on purpose; never let a
+      // pending watchdog hold the process open. Browsers ignore unref.
+      (watchdog as unknown as { unref?: () => void } | null)?.unref?.();
+    };
+    // Phase-2 window: sized by the active utterance's length so a legitimately
+    // long single read is never cut mid-sentence (see SpeakTimingKnobs).
+    const watchdogFor = (utterance: { text: string; lang: string }): number =>
+      speakTiming.watchdogBaseMs
+      + utterance.text.length
+        * (utterance.lang === "zh-CN" ? speakTiming.watchdogPerCharMsZh : speakTiming.watchdogPerCharMsEn);
+    const step = () => {
+      pending -= 1;
+      if (pending <= 0) settle();
+      else armWatchdog(speakTiming.watchdogBaseMs);
+    };
+    const abort = () => {
+      try {
+        synth.cancel();
+      } catch {
+        // Dropping the rest of the queue is best-effort.
+      }
+      settle();
+    };
+    for (const segment of segments) {
+      let utterance: SpeechSynthesisUtterance;
+      try {
+        utterance = new window.SpeechSynthesisUtterance(segment.text);
+      } catch {
+        // Constructor missing or throwing (jsdom, hardened webviews) — surface
+        // as "nothing played" via onDone; the caller already validated support.
+        abort();
+        return;
+      }
+      utterance.lang = segment.lang;
+      const voice = findVoiceFor(segment.lang);
+      if (voice) {
+        try {
+          utterance.voice = voice;
+        } catch {
+          // Voice pinning is an optimization; the lang hint still stands.
+        }
+      }
+      utterance.onstart = () => {
+        onProgress?.();
+        armWatchdog(watchdogFor(utterance));
+      };
+      utterance.onboundary = () => {
+        onProgress?.();
+        armWatchdog(watchdogFor(utterance));
+      };
+      utterance.onend = () => {
+        onProgress?.();
+        step();
+      };
+      utterance.onerror = () => abort();
+      try {
+        synth.speak(utterance);
+      } catch {
+        abort();
+        return;
+      }
+    }
+    // Phase-1 window: nothing fired at all (the reported hang shape — the
+    // click queues, the engine never starts, neither callback ever arrives).
+    armWatchdog(speakTiming.watchdogBaseMs);
+  };
+  if (engineBusy && speakTiming.afterCancelDelayMs > 0) {
+    const epoch = cancelEpoch;
+    setTimeout(() => {
+      if (epoch !== cancelEpoch) {
+        // A stop landed inside the settle gap — stop means stop; land the
+        // caller's state without speaking.
+        onDone?.();
+        return;
+      }
+      startQueue();
+    }, speakTiming.afterCancelDelayMs);
+    return;
+  }
+  startQueue();
 }
 
 // Speak `text` with the OS voice for `lang`. tl1709 single-utterance entry,
@@ -282,6 +422,9 @@ export function speakSelection(text: string, lang: string, onDone?: () => void):
 }
 
 export function cancelSpeech(): void {
+  // tl2022 C: an external stop invalidates any delayed queue start still in
+  // its settle gap (stop means stop — the pending speak must not fire).
+  cancelEpoch += 1;
   try {
     if (typeof window === "undefined") return;
     window.speechSynthesis?.cancel();
