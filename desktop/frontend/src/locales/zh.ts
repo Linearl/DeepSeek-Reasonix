@@ -6671,7 +6671,10 @@ export const zh: Record<DictKey, string> = {
   "settings.monitoring": "监控（会话 + 性能）",
   // tl1309 卡②：「运行可观测」合并卡（监控 + events 瘦身 + 轨迹观测）。
   "settings.runtimeObservability": "运行可观测",
-  "settings.runtimeObservabilityHint": "聚合会话/性能监控、事件日志瘦身与轨迹投影三面：监控看运行指标（perf 每 5s 采样），events 轮转给事件日志瘦身，轨迹视图是会话数据面的只读投影——三者同属 events/perf 数据面。",
+  // tl2053 A2：采样文案去重（错位修正）——原卡头 hint 内嵌「perf 每 5s 采样」
+  // 复读性能监控正文，悬浮时紧贴会话监控行易被当成其 tooltip；采样与保留细节
+  // 只保留在性能监控卡内（perfMonitorHint）一处。
+  "settings.runtimeObservabilityHint": "聚合监控、事件日志瘦身与轨迹观测三面（同属 events/perf 数据面）：监控看运行指标（会话/性能两张卡，采样与保留细节见「性能监控」卡内说明），events 轮转给事件日志瘦身，轨迹视图是会话数据面的只读投影。",
   // tl1309 卡③：「资源治理」合并卡（复用池/孤儿回收/监听/本地服务/GC/闲置释放）。
   "settings.resourceGovernance": "资源治理",
   // tl1309 卡④：「会话与任务面板」合并卡（会话图墙/工作流面板/完成摘要）。

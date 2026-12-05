@@ -1277,115 +1277,130 @@ const [selected, setSelected] = useState<ExperimentFeatureId>("autopilot");
           {selected === "runtimeObservability" && (
             <>
               <SettingsField testId="lab-toggle-runtimeObservability" label={labLabel("runtimeObservability", t("settings.runtimeObservability"))} hint={t("settings.runtimeObservabilityHint")} icon={<Sparkles size={18} />} stacked>{null}</SettingsField>
-              <SettingsField testId="lab-toggle-monitoring" label={labLabel("monitoring", t("settings.sessionMonitor"))} hint={t("settings.sessionMonitorHint")} icon={<Sparkles size={18} />}>
-                <SettingsOptions layout="field" className="set-seg">
-                  {[false, true].map((on) => (
-                    <button
-                      key={String(on)}
-                      className={`set-seg__btn${Boolean(s.experimentalSessionMonitor) === on ? " set-seg__btn--on" : ""}`}
-                      disabled={busy}
-                      onClick={() => void apply(async () => {
-                        await app.SetExperimentalSessionMonitor(on);
-                        setSessionMonitorEnabled(on);
-                      })}
-                    >
-                      {t(on ? "settings.sessionMonitor.on" : "settings.sessionMonitor.off")}
-                    </button>
-                  ))}
-                </SettingsOptions>
-              </SettingsField>
-              <SettingsField label={t("settings.sessionMonitorOpen")} hint={t("settings.sessionMonitorOpenHint")} icon={<Sparkles size={18} />}>
-                <button
-                  type="button"
-                  className="btn btn--secondary btn--small"
-                  disabled={busy || !Boolean(s.experimentalSessionMonitor)}
-                  onClick={() => setSessionMonitorOpen(true)}
-                >
-                  {t("settings.sessionMonitorOpenAction")}
-                </button>
-              </SettingsField>
-              {/* 任务 621：perfMonitor 是 monitoring 特性的附属开关——徽章只挂
-                  主控开关行（sessionMonitor），附属行不再重复挂。 */}
-              <SettingsField label={t("settings.perfMonitor")} hint={t("settings.perfMonitorHint")} icon={<Sparkles size={18} />}>
-                <SettingsOptions layout="field" className="set-seg">
-                  {[false, true].map((on) => (
-                    <button
-                      key={String(on)}
-                      className={`set-seg__btn${Boolean(s.experimentalPerfMonitor) === on ? " set-seg__btn--on" : ""}`}
-                      disabled={busy}
-                      onClick={() => void apply(async () => {
-                        await app.SetExperimentalPerfMonitor(on);
-                      })}
-                    >
-                      {t(on ? "settings.perfMonitorMode.on" : "settings.perfMonitorMode.off")}
-                    </button>
-                  ))}
-                </SettingsOptions>
-              </SettingsField>
-              <SettingsField label={t("settings.perfMonitor.interval")} hint={t("settings.perfMonitor.intervalHint")} icon={<Sparkles size={18} />}>
-                <input
-                  type="number"
-                  min={1}
-                  max={300}
-                  value={perfInterval}
-                  disabled={busy}
-                  onChange={(event) => setPerfInterval(Number(event.target.value))}
-                  onBlur={() => void apply(async () => {
-                    await app.SetPerfMonitorIntervalSeconds(perfInterval);
-                  })}
-                />
-              </SettingsField>
-              <SettingsField label={t("settings.perfMonitor.heap")} hint={t("settings.perfMonitor.heapHint")} icon={<Sparkles size={18} />}>
-                <button
-                  type="button"
-                  className="btn btn--secondary btn--sm"
-                  disabled={busy}
-                  onClick={() => void apply(async () => {
-                    await app.SaveHeapProfile();
-                  })}
-                >
-                  {t("settings.perfMonitor.heapAction")}
-                </button>
-              </SettingsField>
-              {/* Task 501: threshold-triggered heap snapshot — an experimental
-                  switch in the same lab section, off by default. */}
-              <SettingsField label={t("settings.perfMonitor.heapHigh")} hint={t("settings.perfMonitor.heapHighHint")} icon={<Sparkles size={18} />}>
-                <SettingsOptions layout="field" className="set-seg">
-                  {[false, true].map((on) => (
-                    <button
-                      key={String(on)}
-                      className={`set-seg__btn${Boolean(s.experimentalHeapHighProfile) === on ? " set-seg__btn--on" : ""}`}
-                      disabled={busy}
-                      onClick={() => void apply(async () => {
-                        await app.SetExperimentalHeapHighProfile(on);
-                      })}
-                    >
-                      {t(on ? "settings.perfMonitorMode.on" : "settings.perfMonitorMode.off")}
-                    </button>
-                  ))}
-                </SettingsOptions>
-              </SettingsField>
-              {/* Task 528: the trigger threshold gets a real input (MiB). It only
-                  matters while the 501 switch is on, so the box stays disabled
-                  otherwise (zero behaviour when off); the config layer clamps
-                  into 1024..131072, and a change needs a restart to arm. */}
-              <SettingsField label={t("settings.perfMonitor.heapHighThreshold")} hint={t("settings.perfMonitor.heapHighThresholdHint")} icon={<Sparkles size={18} />}>
-                <input
-                  type="number"
-                  min={1024}
-                  max={131072}
-                  step={1024}
-                  value={perfHeapHighThreshold}
-                  disabled={busy || !Boolean(s.experimentalHeapHighProfile)}
-                  onChange={(event) => setPerfHeapHighThreshold(Number(event.target.value))}
-                  onBlur={() => void apply(async () => {
-                    await app.SetPerfMonitorHeapHighThresholdMB(perfHeapHighThreshold);
-                  })}
-                />
-              </SettingsField>
-              {/* Task 338: WS series + heap pie, read-only over the existing
-                  samples (no new sampling cost; the switch stays authoritative). */}
-              <PerfMemorySection busy={busy} apply={apply} />
+              {/* tl2053 A2（用户图3+拍板 dec-a8f7f7a332e37c1b）：会话监控/性能
+                  监控保持两张卡，各自把自家散条目收拢成一卡，页面不再散落
+                  独立参数条目。卡1「会话监控」=开关+打开面板入口（1099 决策
+                  模式族卡同款 LabSectionCard，纯视觉容器，各键各 setter 零
+                  变化）。tooltip 错位核实结论：会话监控行自身 hint（逐 tab
+                  驻留文案）无误；用户所见采样文案来自卡头行 runtimeObservability
+                  Hint（紧贴会话监控行上方、内含「perf 每 5s 采样」复读）——
+                  随本件去重改写（采样细节只在性能监控卡内说明一处）。 */}
+              <LabSectionCard title={t("settings.sessionMonitor")}>
+                <SettingsField testId="lab-toggle-monitoring" label={labLabel("monitoring", t("settings.sessionMonitor"))} hint={t("settings.sessionMonitorHint")} icon={<Sparkles size={18} />}>
+                  <SettingsOptions layout="field" className="set-seg">
+                    {[false, true].map((on) => (
+                      <button
+                        key={String(on)}
+                        className={`set-seg__btn${Boolean(s.experimentalSessionMonitor) === on ? " set-seg__btn--on" : ""}`}
+                        disabled={busy}
+                        onClick={() => void apply(async () => {
+                          await app.SetExperimentalSessionMonitor(on);
+                          setSessionMonitorEnabled(on);
+                        })}
+                      >
+                        {t(on ? "settings.sessionMonitor.on" : "settings.sessionMonitor.off")}
+                      </button>
+                    ))}
+                  </SettingsOptions>
+                </SettingsField>
+                <SettingsField label={t("settings.sessionMonitorOpen")} hint={t("settings.sessionMonitorOpenHint")} icon={<Sparkles size={18} />}>
+                  <button
+                    type="button"
+                    className="btn btn--secondary btn--small"
+                    disabled={busy || !Boolean(s.experimentalSessionMonitor)}
+                    onClick={() => setSessionMonitorOpen(true)}
+                  >
+                    {t("settings.sessionMonitorOpenAction")}
+                  </button>
+                </SettingsField>
+              </LabSectionCard>
+              {/* 卡2「性能监控」=性能监控开关+采样间隔+Heap profile+阈值高峰
+                  快照+高峰阈值+内存趋势图（621：徽章只挂主控行 sessionMonitor，
+                  附属行不重复挂；各键各 setter 零变化）。 */}
+              <LabSectionCard title={t("settings.perfMonitor")}>
+                {/* 任务 621：perfMonitor 是 monitoring 特性的附属开关——徽章只挂
+                    主控开关行（sessionMonitor），附属行不再重复挂。 */}
+                <SettingsField label={t("settings.perfMonitor")} hint={t("settings.perfMonitorHint")} icon={<Sparkles size={18} />}>
+                  <SettingsOptions layout="field" className="set-seg">
+                    {[false, true].map((on) => (
+                      <button
+                        key={String(on)}
+                        className={`set-seg__btn${Boolean(s.experimentalPerfMonitor) === on ? " set-seg__btn--on" : ""}`}
+                        disabled={busy}
+                        onClick={() => void apply(async () => {
+                          await app.SetExperimentalPerfMonitor(on);
+                        })}
+                      >
+                        {t(on ? "settings.perfMonitorMode.on" : "settings.perfMonitorMode.off")}
+                      </button>
+                    ))}
+                  </SettingsOptions>
+                </SettingsField>
+                <SettingsField label={t("settings.perfMonitor.interval")} hint={t("settings.perfMonitor.intervalHint")} icon={<Sparkles size={18} />}>
+                  <input
+                    type="number"
+                    min={1}
+                    max={300}
+                    value={perfInterval}
+                    disabled={busy}
+                    onChange={(event) => setPerfInterval(Number(event.target.value))}
+                    onBlur={() => void apply(async () => {
+                      await app.SetPerfMonitorIntervalSeconds(perfInterval);
+                    })}
+                  />
+                </SettingsField>
+                <SettingsField label={t("settings.perfMonitor.heap")} hint={t("settings.perfMonitor.heapHint")} icon={<Sparkles size={18} />}>
+                  <button
+                    type="button"
+                    className="btn btn--secondary btn--sm"
+                    disabled={busy}
+                    onClick={() => void apply(async () => {
+                      await app.SaveHeapProfile();
+                    })}
+                  >
+                    {t("settings.perfMonitor.heapAction")}
+                  </button>
+                </SettingsField>
+                {/* Task 501: threshold-triggered heap snapshot — an experimental
+                    switch in the same lab section, off by default. */}
+                <SettingsField label={t("settings.perfMonitor.heapHigh")} hint={t("settings.perfMonitor.heapHighHint")} icon={<Sparkles size={18} />}>
+                  <SettingsOptions layout="field" className="set-seg">
+                    {[false, true].map((on) => (
+                      <button
+                        key={String(on)}
+                        className={`set-seg__btn${Boolean(s.experimentalHeapHighProfile) === on ? " set-seg__btn--on" : ""}`}
+                        disabled={busy}
+                        onClick={() => void apply(async () => {
+                          await app.SetExperimentalHeapHighProfile(on);
+                        })}
+                      >
+                        {t(on ? "settings.perfMonitorMode.on" : "settings.perfMonitorMode.off")}
+                      </button>
+                    ))}
+                  </SettingsOptions>
+                </SettingsField>
+                {/* Task 528: the trigger threshold gets a real input (MiB). It only
+                    matters while the 501 switch is on, so the box stays disabled
+                    otherwise (zero behaviour when off); the config layer clamps
+                    into 1024..131072, and a change needs a restart to arm. */}
+                <SettingsField label={t("settings.perfMonitor.heapHighThreshold")} hint={t("settings.perfMonitor.heapHighThresholdHint")} icon={<Sparkles size={18} />}>
+                  <input
+                    type="number"
+                    min={1024}
+                    max={131072}
+                    step={1024}
+                    value={perfHeapHighThreshold}
+                    disabled={busy || !Boolean(s.experimentalHeapHighProfile)}
+                    onChange={(event) => setPerfHeapHighThreshold(Number(event.target.value))}
+                    onBlur={() => void apply(async () => {
+                      await app.SetPerfMonitorHeapHighThresholdMB(perfHeapHighThreshold);
+                    })}
+                  />
+                </SettingsField>
+                {/* Task 338: WS series + heap pie, read-only over the existing
+                    samples (no new sampling cost; the switch stays authoritative). */}
+                <PerfMemorySection busy={busy} apply={apply} />
+              </LabSectionCard>
               {/* tl1309 卡②成员行：events 瘦身（事件日志轮转，自存储组
                   sessionStore 卡迁入；SessionEventsPanel 原样随迁，配置键
                   events_auto_rotation/阈值族零变化，行级徽章经 labLabel 保留）。 */}

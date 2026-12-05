@@ -6739,7 +6739,12 @@ export const en = {
   "settings.monitoring": "Monitoring (session + performance)",
   // tl1309 card 2: "Runtime Observability" merged card (monitoring + events slimming + trajectory).
   "settings.runtimeObservability": "Runtime Observability",
-  "settings.runtimeObservabilityHint": "Aggregates three faces of the same events/perf data plane: session/performance monitoring (perf samples every 5s), event-log slimming via rotation, and the read-only trajectory projection of session data.",
+  // tl2053 A2: sampling copy deduped (misplacement fix) — the card-head hint
+  // used to re-quote "perf samples every 5s" from the performance body, and its
+  // hover sits right above the session-monitor row, reading like its tooltip;
+  // sampling/retention details stay in exactly one place (perfMonitorHint,
+  // inside the performance card).
+  "settings.runtimeObservabilityHint": "Aggregates three faces of the same events/perf data plane: monitoring (the session and performance cards; sampling and retention details live inside the performance card), event-log slimming via rotation, and the read-only trajectory projection of session data.",
   // tl1309 card 3: "Resource Governance" merged card (reuse pool / orphan reclaim / ACP / local server / GC / idle release).
   "settings.resourceGovernance": "Resource Governance",
   // tl1309 card 4: "Session & Task Panels" merged card (session wall / workflow panel / completion summary).

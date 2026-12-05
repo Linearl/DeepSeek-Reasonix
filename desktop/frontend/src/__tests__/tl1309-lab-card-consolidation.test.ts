@@ -109,6 +109,26 @@ const membersOf = (id: string) => findLabEntry(LAB_LAYOUT_DEFAULT_DATA, id)?.mem
   ok(panel.includes('labLabel("runtimeObservability", t("settings.runtimeObservability"))') &&
      panel.includes('t("settings.runtimeObservabilityHint")'),
     "② runtimeObservability pane head carries the association hint");
+  // tl2053 A2（用户图3+拍板 dec-a8f7f7a332e37c1b）：runtimeObservability pane
+  // 内会话监控/性能监控各成一张 LabSectionCard（两张卡保持独立，散条目收拢）；
+  // 卡头 hint 去采样复读（采样细节只在性能监控卡内 perfMonitorHint 一处）。
+  {
+    const paneStart = panel.indexOf('{selected === "runtimeObservability" && (');
+    const paneEnd = panel.indexOf('{selected === "sessionStore" && (');
+    ok(paneStart >= 0 && paneEnd > paneStart, "② runtimeObservability pane branch located (tl2053 A2)");
+    const pane = panel.slice(paneStart, paneEnd);
+    ok(pane.includes('<LabSectionCard title={t("settings.sessionMonitor")}>') &&
+       pane.includes('<LabSectionCard title={t("settings.perfMonitor")}>'),
+      "② tl2053 A2: session + performance monitors render as two separate LabSectionCards");
+    ok((pane.match(/<LabSectionCard /g) ?? []).length === 2,
+      "② tl2053 A2: the pane hosts exactly the two monitor cards (events/trajectory/prepair rows stay outside)");
+    // 采样文案去重：卡头 hint 值不再含「perf 每 5s」复读（采样细节只在
+    // perfMonitorHint——性能监控卡内——一处，其措辞为「每 5 秒」不受影响）。
+    const zhSrc = readFileSync(`${frontendRoot}/src/locales/zh.ts`, "utf8");
+    const hintLine = zhSrc.slice(zhSrc.indexOf('"settings.runtimeObservabilityHint"'), zhSrc.indexOf('"settings.runtimeObservabilityHint"') + 400).split("\n")[0];
+    ok(!hintLine.includes("perf 每 5s"),
+      "② tl2053 A2: the card-head hint no longer re-quotes the perf sampling copy");
+  }
   // tl1741r2：resourceGovernance 卡体回归——pane head 随卡回归（hint 键本就
   // 未删，tl1741 期间保留的重挂位直接复用）。tl1855 件③①：卡头聚合说明行
   // 下架（组头已表达，冗余）——pane head 与 hint 键一并退役（负钉）。
