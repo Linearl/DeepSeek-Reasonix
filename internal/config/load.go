@@ -835,9 +835,10 @@ func normalizeConfigForEdit(cfg *Config) bool {
 	migrateBillingDisplayCurrency(cfg)
 	changed = migrateOrphanHandlingMerge(cfg) || changed
 	changed = migrateLabMirrorKeysToAgent(cfg) || changed
-	changed = migrateSafetyCostControlMerge(cfg) || changed
-	// tl1816（方案A 一次性迁移）：总开关退役——把总开关现值写实到全部 nil
-	// 子键，行为逐位不变；此后渲染面不再写总开关行。
+	// tl1816（方案A 一次性迁移）→ tl2041 链收编：合并键字段退役后，
+	// migrateSafetyCostControlMasterRetire 一函数承接全链——legacy B 组 true
+	// 直接写实到全部 nil 子键（union 口径不变）后清零；此后渲染面不再写
+	// 总开关行（键已自 struct 退役，deprecated 清单承接存量行）。
 	changed = migrateSafetyCostControlMasterRetire(cfg) || changed
 	freezeProviderBillingCurrencies(cfg)
 	applyDeepSeekOfficialDefaultPricing(cfg)
@@ -895,9 +896,9 @@ func migrateLabMirrorKeysToAgent(c *Config) bool {
 		}
 	}
 	fold(&c.Agent.TraceAsState, &c.Desktop.ExperimentalTraceAsState)
-	// tl1453: the dream fold is gone with the feature — both tombstone fields
-	// decode and are ignored (a stale mirror true stays inert; nothing consumes
-	// either side anymore).
+	// tl1453: the dream fold is gone with the feature. tl2041: both dream
+	// tombstone fields are retired from the struct as well — deprecated-key
+	// warnings cover leftover lines, no fold target exists anymore.
 	// tl1741: the sessionCollab / runtimeReuse folds are gone with the retired
 	// switches — both sides retired from the struct, deprecated-key warnings
 	// cover leftover lines, no fold target exists anymore.
@@ -914,52 +915,43 @@ func migrateLabMirrorKeysToAgent(c *Config) bool {
 	return changed
 }
 
-// migrateSafetyCostControlMerge folds the three legacy task-244 B-group keys
-// (B1 idle terminate / B2 loop streak note / B3 event-wait recheck) into the
-// single task-517 experimental_safety_cost_control switch. It runs AFTER
-// migrateLabMirrorKeysToAgent so a stale [desktop] mirror true has already
-// converged onto the [agent] legacy field. Any legacy true means the user had
-// that guard enabled before the merge, so the merged switch reads on (union
-// migration — the guards are one safety class; task 449 precedent); the
-// legacy fields are then cleared so an explicit off (which only writes the
-// merged key) can never be resurrected by a stale legacy true on the next
-// load. Returns true when anything changed so loadForEditStrict can persist
-// the folded state.
-func migrateSafetyCostControlMerge(c *Config) bool {
-	if c == nil {
-		return false
-	}
-	// A bool cannot distinguish "absent" from false, so only legacy true
-	// carries intent: any guard on = the merged switch on (all three follow).
-	if !(c.Agent.ExperimentalAutonomousIdleTerminate ||
-		c.Agent.ExperimentalLoopStreakNote ||
-		c.Agent.ExperimentalEventWaitRecheck) {
-		return false
-	}
-	c.Agent.ExperimentalSafetyCostControl = true
-	c.Agent.ExperimentalAutonomousIdleTerminate = false
-	c.Agent.ExperimentalLoopStreakNote = false
-	c.Agent.ExperimentalEventWaitRecheck = false
-	return true
-}
-
 // migrateSafetyCostControlMasterRetire materializes the retired task-517
 // master switch into the task-722 fine-grained sub-switches (tl1816 方案A,
-// one-shot): every nil sub-switch is written the master's current value, so
-// post-migration behaviour is bit-identical to the pre-retirement inherit
-// semantics (总开关 true + 子键 nil ⇒ 三子键 true；false 同理). The master
-// field itself stays decode-only and the next save drops the line (the render
-// face no longer writes it). Runs AFTER migrateSafetyCostControlMerge so a
-// legacy B-group true has already folded into the master before
-// materialization. Idempotent: once the sub-switches are explicit, later
-// loads see no nils and change nothing. Returns true when anything changed so
-// loadForEditStrict can persist the materialized state.
+// one-shot). tl2041 retired the decode-only master field itself, so the
+// master's value is now derived at load from its only remaining legacy
+// sources: the task-244 B-group keys (B1 idle terminate / B2 loop streak
+// note / B3 event-wait recheck), whose [desktop] mirrors have already been
+// folded onto the [agent] fields by migrateLabMirrorKeysToAgent. Any legacy
+// true means the user had that guard enabled before the merge, so it
+// materializes as on (union migration — the guards are one safety class;
+// task 449 precedent); the legacy fields are then cleared so an explicit off
+// can never be resurrected by a stale legacy true on the next load. Every
+// nil sub-switch is written the folded master value (总开关 true + 子键 nil
+// ⇒ 三子键 true；false 同理 — bit-identical to the pre-tl2041 chain where
+// migrateSafetyCostControlMerge folded the legacy trues into the master and
+// this function materialized it). Idempotent: once the sub-switches are
+// explicit and no legacy true remains, later loads change nothing. A config
+// still carrying the literal experimental_safety_cost_control line (written
+// before tl1816 and not loaded since) now warns via the deprecated-key list;
+// the retired master's own default (off) is what nil sub-switches
+// materialize. Returns true when anything changed so loadForEditStrict can
+// persist the materialized state.
 func migrateSafetyCostControlMasterRetire(c *Config) bool {
 	if c == nil {
 		return false
 	}
-	master := c.Agent.ExperimentalSafetyCostControl
+	// A bool cannot distinguish "absent" from false, so only legacy true
+	// carries intent: any guard on = the folded master on (all three follow).
+	master := c.Agent.ExperimentalAutonomousIdleTerminate ||
+		c.Agent.ExperimentalLoopStreakNote ||
+		c.Agent.ExperimentalEventWaitRecheck
 	changed := false
+	if master {
+		c.Agent.ExperimentalAutonomousIdleTerminate = false
+		c.Agent.ExperimentalLoopStreakNote = false
+		c.Agent.ExperimentalEventWaitRecheck = false
+		changed = true
+	}
 	if c.Agent.SafetyIdleTerminate == nil {
 		v := master
 		c.Agent.SafetyIdleTerminate = &v

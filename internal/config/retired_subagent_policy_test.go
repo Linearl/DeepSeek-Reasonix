@@ -12,12 +12,16 @@ import (
 // tl1933 retired the three-tier sub-agent delegation policy (light/balanced/
 // aggressive) and its experimental_subagent_policy lab switch (constitution
 // subtraction-first ruling: delegation guidance lives in TaskTool.Description()
-// and hard concurrency/budget guardrails stay independent). Acceptance: an old
-// config.toml carrying subagent_policy = "aggressive" and/or
-// experimental_subagent_policy = true|false must decode cleanly with zero
-// errors, preserve every neighboring live key, never render either retired key
-// back, and drop both keys cleanly on the next save (tl1453 experimental_dream
-// tombstone precedent).
+// and hard concurrency/budget guardrails stay independent). tl2041 retired the
+// experimental_subagent_policy tombstone field itself (window passed); the
+// subagent_policy string tombstone stays for now (non-experimental key, not in
+// this batch). Acceptance: an old config.toml carrying subagent_policy =
+// "aggressive" and/or experimental_subagent_policy = true|false must decode
+// cleanly with zero errors — subagent_policy into its surviving tombstone,
+// experimental_subagent_policy reported as undecoded (no struct field left;
+// re-adding a tombstone field would fail this pin) —, preserve every
+// neighboring live key, never render either retired key back, and drop both
+// keys cleanly on the next save.
 func TestRetiredSubagentPolicyStillDecodesAndNeverRenders(t *testing.T) {
 	oldCfg := `
 [agent]
@@ -31,14 +35,18 @@ max_subagent_concurrency = 8
 	if err != nil {
 		t.Fatalf("old config with retired subagent_policy keys failed to parse: %v", err)
 	}
-	if undecoded := md.Undecoded(); len(undecoded) != 0 {
-		t.Fatalf("retired keys must decode into tombstones (no undecoded keys), got: %v", undecoded)
-	}
 	if got.Agent.SubagentPolicy != "aggressive" {
 		t.Fatalf("SubagentPolicy tombstone = %q, want %q", got.Agent.SubagentPolicy, "aggressive")
 	}
-	if got.Agent.ExperimentalSubagentPolicy == nil || !*got.Agent.ExperimentalSubagentPolicy {
-		t.Fatal("ExperimentalSubagentPolicy tombstone must decode explicit true")
+	undecoded := map[string]bool{}
+	for _, k := range md.Undecoded() {
+		undecoded[k.String()] = true
+	}
+	if !undecoded["agent.experimental_subagent_policy"] {
+		t.Fatalf("the retired lab switch must be undecoded (tl2041: no tombstone field left), got %v", undecoded)
+	}
+	if undecoded["agent.subagent_policy"] {
+		t.Fatal("the string tombstone subagent_policy still decodes (kept out of the tl2041 batch)")
 	}
 	if !got.Agent.ExperimentalFullAccess || got.Agent.MaxSubagentConcurrency != 8 {
 		t.Fatal("neighbouring live keys must survive decode untouched")

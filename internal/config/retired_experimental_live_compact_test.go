@@ -9,24 +9,33 @@ import (
 	"github.com/BurntSushi/toml"
 )
 
-// tl1954 retired the tl1899 live-compact feature and its switch.
-// Acceptance (破坏即红对偶用例): a legacy config.toml still carrying
-// experimental_live_compact = true/false must decode silently without error,
-// preserve neighbouring keys, and drop the retired key on save — while a
-// malformed value type must still fail TOML decode.
+// tl1954 retired the tl1899 live-compact feature and its switch; tl2041
+// retired the decode-only tombstone field itself (window passed). New
+// contract (破坏即红对偶用例): a legacy config.toml still carrying
+// experimental_live_compact = true/false must decode silently without error
+// with the key reported as undecoded (no struct field left — re-adding a
+// tombstone field would fail this pin), preserve neighbouring keys, and drop
+// the retired key on save. A stale value's type is no longer validated: an
+// unknown key accepts any value shape (removed with the field).
 func TestRetiredExperimentalLiveCompactStillDecodes(t *testing.T) {
 	for _, val := range []string{"true", "false"} {
 		oldCfg := "\n[agent]\nexperimental_live_compact = " + val + "\nexperimental_full_access = true\n"
 		var got Config
-		if _, err := toml.Decode(oldCfg, &got); err != nil {
+		md, err := toml.Decode(oldCfg, &got)
+		if err != nil {
 			t.Fatalf("old config with experimental_live_compact = %s failed to parse: %v", val, err)
-		}
-		want := val == "true"
-		if got.Agent.ExperimentalLiveCompact != want {
-			t.Fatalf("tombstone field got=%v want=%v", got.Agent.ExperimentalLiveCompact, want)
 		}
 		if !got.Agent.ExperimentalFullAccess {
 			t.Fatal("neighbouring live key must survive decode untouched")
+		}
+		found := false
+		for _, k := range md.Undecoded() {
+			if k.String() == "agent.experimental_live_compact" {
+				found = true
+			}
+		}
+		if !found {
+			t.Fatal("the retired key must be undecoded (tl2041: no tombstone field left)")
 		}
 
 		rendered := RenderTOMLForScope(&got, RenderScopeUser)
@@ -36,12 +45,6 @@ func TestRetiredExperimentalLiveCompactStillDecodes(t *testing.T) {
 		if !strings.Contains(rendered, "experimental_full_access = true") {
 			t.Fatalf("live neighbour key missing from re-render:\n%s", rendered)
 		}
-	}
-
-	// Dual check (破坏即红): non-bool value for the retired key must still fail decode.
-	var bad Config
-	if _, err := toml.Decode("[agent]\nexperimental_live_compact = \"invalid\"\n", &bad); err == nil {
-		t.Fatal("malformed experimental_live_compact value must still fail TOML decode")
 	}
 }
 

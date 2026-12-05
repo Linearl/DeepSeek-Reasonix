@@ -81,9 +81,10 @@ ok(
   "bridge declares and stubs only the target setter",
 );
 
-// 4. Go chain: retired switch = decode-only tombstone, target setter, gateless
-//    CompactModelLive, render lines, both settings views, App setter.
-ok(goConfig.includes('ExperimentalCompactModel bool `toml:"experimental_compact_model"`'), "config keeps the tombstone key (old toml must decode)");
+// 4. Go chain: retired switch = struct field fully retired (tl2041: the decode-only
+//    tombstone is gone; leftover lines warn via the deprecated-key list), target
+//    setter, gateless CompactModelLive, render lines, both settings views, App setter.
+ok(!goConfig.includes("ExperimentalCompactModel") && !goConfig.includes("experimental_compact_model"), "config no longer carries the retired switch in any form (tl2041: tombstone field deleted)");
 ok(goConfig.includes('CompactModel string `toml:"compact_model"`'), "config key compact_model");
 ok(!goEdit.includes("func (c *Config) SetExperimentalCompactModel(enabled bool) error") && goEdit.includes("func (c *Config) SetCompactModel(model string) error") && goEdit.includes("func (c *Config) CompactModelLive() string"), "config keeps the target setter + CompactModelLive, switch setter retired");
 ok(!goRender.includes("experimental_compact_model = %v") && goRender.includes(`compact_model = %q`), "render.go emits only the target key (fixed-key-set rule)");

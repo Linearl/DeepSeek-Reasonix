@@ -25,8 +25,8 @@ var labMirrorCases = []struct {
 	{"experimental_trace_as_state", "trace_as_state",
 		func(c *Config) *bool { return &c.Agent.TraceAsState },
 		func(c *Config) *bool { return &c.Desktop.ExperimentalTraceAsState }},
-	// tl1453: experimental_dream left the fold table with its feature — the
-	// tombstone fields decode and are ignored (retired_experimental_dream_test).
+	// tl1453: experimental_dream left the fold table with its feature; tl2041
+	// retired both tombstone fields from the struct (retired_experimental_dream_test).
 	// tl1741：experimental_session_collab 出 fold 表（双侧键退役，deprecated 清单承接）。
 	{"experimental_auto_load_older", "experimental_auto_load_older",
 		func(c *Config) *bool { return &c.Agent.ExperimentalAutoLoadOlder },

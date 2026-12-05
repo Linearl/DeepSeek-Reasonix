@@ -69,6 +69,15 @@ var deprecatedConfigKeys = map[string]string{
 	"agent.experimental_model_capability_filter":   "retired key (tl2041): the task-244 B9 gate was removed (task 551) and the key had no consumer — the line is inert and vanishes on the next save",
 	"desktop.experimental_model_capability_filter": "retired key (tl2041): [desktop] mirror of the task-244 B9 legacy key; both struct fields are gone",
 	"desktop.experimental_collab_group_view":       "retired key (tl2041): the task-677 group-chat entry switch was retired by the collabHub rename (task 856); the hub entry is always shown",
+	// tl2041 B 段（墓碑窗口已过批）：6 个 decode-only 墓碑字段自 struct 退役
+	// （tl1453/tl1933/tl1954/tl2002/tl1816 退役均数周以上，保存掉行机制已
+	// 验证）。加载不阻断、值不再承接；行为面去向见各 hint。
+	"agent.experimental_dream":               "retired key (tl1453): the dream/distill memory-curation tools were removed — scheduled tasks serve the periodic-reflection goal; the line is inert and vanishes on the next save",
+	"desktop.experimental_dream":             "retired key (tl1453): [desktop] mirror of the dream/distill switch; both struct fields are gone",
+	"agent.experimental_subagent_policy":     "retired key (tl1933): the three-tier delegation policy was removed — delegation guidance lives in the Task tool description and concurrency/budget guardrails are separate knobs",
+	"agent.experimental_compact_model":       "retired key (tl2002): compaction dispatches by request shape — set agent.compact_model (冷压缩模型) for the miss/cold-batch destination",
+	"agent.experimental_live_compact":        "retired key (tl1954): the turn-end local live-compact lane was removed; plain compaction covers the same goal",
+	"agent.experimental_safety_cost_control": "retired key (tl1816/tl2041): the master switch is gone — set safety_idle_terminate / safety_loop_streak_note / safety_event_wait_recheck individually (absent reads off)",
 }
 
 // unknownKeyWarned tracks which unrecognized keys this process has already

@@ -48,8 +48,9 @@ func requireMaterialized(t *testing.T, c *Config, want bool) {
 	}
 }
 
-// 验收②：每个 legacy [agent] true 都把合并键点亮，随后 legacy 字段清零
-// （agent + desktop 两侧）；tl1816 后写实进三子键（真终态）。
+// 验收②（tl2041 收编后）：每个 legacy [agent] true 直接写实进三子键
+// （union 口径不变，task 449「either half on = on」），随后 legacy 字段清零
+// （agent + desktop 两侧）——原「点亮合并键」中间态随合并键字段退役消失。
 func TestSafetyCostControlMergeFoldsLegacyAgentTrues(t *testing.T) {
 	legacy := map[string]func(c *Config) bool{
 		"experimental_autonomous_idle_terminate": func(c *Config) bool { return c.Agent.ExperimentalAutonomousIdleTerminate },
@@ -59,32 +60,25 @@ func TestSafetyCostControlMergeFoldsLegacyAgentTrues(t *testing.T) {
 	for key := range legacy {
 		t.Run(key, func(t *testing.T) {
 			cfg := writeSafetyCostConfig(t, "[agent]\n"+key+" = true\n")
-			if !cfg.Agent.ExperimentalSafetyCostControl {
-				t.Fatalf("legacy %s = true must fold into experimental_safety_cost_control", key)
-			}
 			if cfg.Agent.ExperimentalAutonomousIdleTerminate || cfg.Agent.ExperimentalLoopStreakNote || cfg.Agent.ExperimentalEventWaitRecheck {
 				t.Fatal("all legacy [agent] fields must be cleared after the fold")
 			}
 			if cfg.Desktop.ExperimentalAutonomousIdleTerminate || cfg.Desktop.ExperimentalLoopStreakNote || cfg.Desktop.ExperimentalEventWaitRecheck {
 				t.Fatal("all retired [desktop] mirrors must stay cleared after the fold")
 			}
-			// tl1816：fold 后一次性写实——三子键显式 true（行为逐位不变）。
+			// tl1816→tl2041：fold 后一次性写实——三子键显式 true（行为逐位不变）。
 			requireMaterialized(t, cfg, true)
 		})
 	}
 }
 
 // 验收②：旧桌面版只写 [desktop] 的 legacy true 经 473 fold（镜像→[agent]
-// legacy 字段）再经 517 merge（→合并键）再经 tl1816 materialize（→子键），
-// 同样无损。
+// legacy 字段）再经 tl2041 收编函数（→nil 子键写实），同样无损。
 func TestSafetyCostControlMergeFoldsLegacyDesktopTrues(t *testing.T) {
 	cfg := writeSafetyCostConfig(t, `[desktop]
 experimental_autonomous_idle_terminate = true
 experimental_event_wait_recheck = true
 `)
-	if !cfg.Agent.ExperimentalSafetyCostControl {
-		t.Fatal("[desktop]-only legacy trues must fold into experimental_safety_cost_control")
-	}
 	if cfg.Desktop.ExperimentalAutonomousIdleTerminate || cfg.Desktop.ExperimentalEventWaitRecheck {
 		t.Fatal("the retired [desktop] mirrors must be cleared after the fold")
 	}
@@ -94,67 +88,59 @@ experimental_event_wait_recheck = true
 	requireMaterialized(t, cfg, true)
 }
 
-// 验收②：部分开启（仅 B1）也迁移为合并键开——三个守卫同属一个安全类，
+// 验收②：部分开启（仅 B1）也迁移为全开——三个守卫同属一个安全类，
 // union 迁移意味着此前关闭的子项随合并键一并生效（任务书「首次加载自动归并」
 // 口径，task 449 先例「either half on = the merged switch on」）。
 func TestSafetyCostControlMergePartialOnUnions(t *testing.T) {
 	cfg := writeSafetyCostConfig(t, `[agent]
 experimental_autonomous_idle_terminate = true
 `)
-	if !cfg.Agent.ExperimentalSafetyCostControl {
-		t.Fatal("a single legacy true must turn the merged switch on")
-	}
 	if cfg.Agent.ExperimentalAutonomousIdleTerminate {
 		t.Fatal("the folded legacy field must be cleared")
 	}
 	requireMaterialized(t, cfg, true)
 }
 
-// 验收③（铁律 2）：全关配置零变化——合并键与全部 legacy 字段保持 false；
+// 验收③（铁律 2）：全关配置零变化——legacy 字段保持 false；
 // tl1816 后三子键写实为显式 false（验收⑤「总开关 false+子键 nil 的配置→
 // 移除后三子项=false」），Effective 读数仍全 false。
 func TestSafetyCostControlAllOffStaysOff(t *testing.T) {
 	cfg := writeSafetyCostConfig(t, "[agent]\nmodel = \"m\"\n")
-	if cfg.Agent.ExperimentalSafetyCostControl {
-		t.Fatal("an all-off config must not light the merged switch")
-	}
 	if cfg.Agent.ExperimentalAutonomousIdleTerminate || cfg.Agent.ExperimentalLoopStreakNote || cfg.Agent.ExperimentalEventWaitRecheck {
 		t.Fatal("an all-off config must not light any legacy guard")
 	}
 	requireMaterialized(t, cfg, false)
 }
 
-// 合并键显式关 + 残留 legacy true：legacy true 携带意图（bool 无法区分
-// 「缺失」与 false），按 449 口径迁移为开，避免旧意图丢失。
+// 残留 legacy true（bool 无法区分「缺失」与 false）携带意图：按 449 口径
+// 迁移为开，避免旧意图丢失。tl2041 起合并键行本身为 unknown 键（deprecated
+// WARN 承接），不再阻挡 legacy true 的写实。
 func TestSafetyCostControlStaleLegacyTrueStillMerges(t *testing.T) {
 	cfg := writeSafetyCostConfig(t, `[agent]
 experimental_safety_cost_control = false
 experimental_loop_streak_note = true
 `)
-	if !cfg.Agent.ExperimentalSafetyCostControl {
-		t.Fatal("a stale legacy true must merge on (bool cannot carry an explicit off)")
-	}
 	if cfg.Agent.ExperimentalLoopStreakNote {
 		t.Fatal("the stale legacy field must be cleared after the merge")
 	}
 	requireMaterialized(t, cfg, true)
 }
 
-// tl1816（方案A 验收⑤）：总开关显式 true + 三子键 nil 的存量配置——迁移后
-// 三子键 = true（行为逐位不变）；总开关显式 false + 三子键 nil——迁移后
-// 三子键 = false。
+// tl1816（方案A 验收⑤）→ tl2041 语义换代：合并键字段退役后，其遗留行是
+// unknown 键——不再承接任何值（残留 true 行为变化：写实为 off；deprecated
+// WARN 提示改设三子键，tl1816 起每次加载已把存量配置写实成显式子键，窗口
+// 已过）。nil 子键一律按「无 legacy true = off」写实。
 func TestSafetyCostControlMasterRetireMaterializesNilSubs(t *testing.T) {
-	t.Run("on master materializes true", func(t *testing.T) {
+	t.Run("leftover master line is unknown and materializes off (documented residual)", func(t *testing.T) {
 		cfg := writeSafetyCostConfig(t, "[agent]\nexperimental_safety_cost_control = true\n")
-		requireMaterialized(t, cfg, true)
+		requireMaterialized(t, cfg, false)
 	})
-	t.Run("off master materializes false", func(t *testing.T) {
-		cfg := writeSafetyCostConfig(t, "[agent]\nexperimental_safety_cost_control = false\n")
+	t.Run("no legacy source materializes false", func(t *testing.T) {
+		cfg := writeSafetyCostConfig(t, "[agent]\nmodel = \"m\"\n")
 		requireMaterialized(t, cfg, false)
 	})
 	t.Run("explicit sub-switch is never overwritten", func(t *testing.T) {
 		cfg := writeSafetyCostConfig(t, `[agent]
-experimental_safety_cost_control = false
 safety_loop_streak_note = true
 `)
 		if cfg.Agent.SafetyLoopStreakNote == nil || !*cfg.Agent.SafetyLoopStreakNote {
@@ -209,9 +195,10 @@ experimental_event_wait_recheck = true
 }
 
 // tl1816：幂等——已写实配置二次 load 零改动（idempotent materialization），
-// 且渲染面不再携带总开关（save 即弃键的机制级保证）。
+// 且渲染面不再携带总开关（save 即弃键的机制级保证）。tl2041 起迁移源=
+// legacy B 组 true（合并键字段已退役）。
 func TestSafetyCostControlMasterRetireIdempotent(t *testing.T) {
-	cfg := writeSafetyCostConfig(t, "[agent]\nexperimental_safety_cost_control = true\n")
+	cfg := writeSafetyCostConfig(t, "[agent]\nexperimental_event_wait_recheck = true\n")
 	out := RenderTOMLForScope(cfg, RenderScopeUser)
 	path := filepath.Join(t.TempDir(), "config.toml")
 	if err := os.WriteFile(path, []byte(out), 0o644); err != nil {

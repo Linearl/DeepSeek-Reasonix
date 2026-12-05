@@ -332,11 +332,8 @@ type DesktopConfig struct {
 	// 写入审批），用户 20261107 裁决；存量键走 config_key_warn deprecated 清单。
 	// ExperimentalTraceAsState mirrored Agent.TraceAsState (task 60).
 	ExperimentalTraceAsState bool `toml:"experimental_trace_as_state"`
-	// Deprecated: ExperimentalDream mirrored Agent.ExperimentalDream (task
-	// 115); the tools were retired by tl1453 (constitution Q1). Tombstone
-	// field, kept only so old configs still decode; never folded, never
-	// rendered — a leftover line vanishes on the next save.
-	ExperimentalDream bool `toml:"experimental_dream"`
+	// tl2041 B 段（墓碑删除）：ExperimentalDream 的 [desktop] 镜像墓碑随
+	// [agent] 主墓碑一并删除（tl1453 退役；deprecated 清单承接存量键）。
 	// tl1741：ExperimentalSessionCollab 的 [desktop] 镜像随撤开关退役——
 	// [agent] 主键一并退役（跨会话协作常开），load.go 的 fold 迁移逻辑随之
 	// 删除。存量 [desktop]/[agent] 两段手写键均由 deprecated 清单承接。

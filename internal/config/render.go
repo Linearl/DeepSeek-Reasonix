@@ -87,8 +87,9 @@ var labFeatureTiers = []labFeatureTier{
 	// 任务 517：B1/B2/B3 三开关合并为「安全 / 成本控制」单键；三个 legacy 键
 	// 仍渲染（迁移后读 false），归入本特性 renderKeys（task 449 先例）。
 	// 任务 722：三个细粒度子开关（条件渲染，nil=跟随总开关不落盘）同归本卡。
-	// tl1816：总开关键退役出 renderKeys（渲染面不再写该行；字段保留 decode-only
-	// 供一次性迁移 materialize），三子开关+三 legacy 键仍归本卡。
+	// tl1816：总开关键退役出 renderKeys；tl2041：合并键 decode-only 字段亦退役
+	// （迁移链收编进 migrateSafetyCostControlMasterRetire 单函数），三子开关+
+	// 三 legacy 键仍归本卡。
 	{"safetyCostControl", LabTierOptional, []string{"safety_idle_terminate", "safety_loop_streak_note", "safety_event_wait_recheck", "experimental_autonomous_idle_terminate", "experimental_loop_streak_note", "experimental_event_wait_recheck"}},
 	// tl1835：goalMode 激活确认弹窗（goal_budget_confirm，默认关）——弹窗行
 	// 为挂「安全 / 成本控制」卡成员行（用户 20261127 指定归属）；关闭=激活
@@ -360,19 +361,11 @@ var labNonFeatureKeys = map[string]string{
 	"experimental_session_selfheal":            "task 1011：会话自愈修复动作（选中头被更长新链支配时切链+超窗投影本地瘦身，逐步备份可逆）——默认开 nil=ON（1010 检测常在、1011 只补修复），显式 false 回 1010 只读姿态；config-only 逃生阀键",
 	"experimental_session_reminders":           "task 1001：会话延时自提醒工具（session_remind set|cancel|list+到期注入+任务 579 空闲桥）——默认开 nil=ON（拍板 commit 9457057：纯增量实验默认开以便发现），工具注册面开关，无独立实验室卡",
 	"experimental_reasoning_only_continuation": "tl1166：reasoning-only 终局修复（仅含推理的空答案回合一次提醒直答+双思考段合成展示，每回合有界）——默认开 nil=ON（只改已破回正常回合逐字节），经 ReasoningOnlyContinuationEnabled() helper 读；config-only 逃生阀键",
-	// tl1816：任务517 总开关键退役（方案A 一次性迁移——load 把旧值写实到
-	// 722 三子键后不再渲染；字段 decode-only 承接迁移，无 setter 无消费面）。
-	"experimental_safety_cost_control": "task 517 合并键：tl1816 总开关退役（load 一次性写实到 safety_* 三子键，渲染面不再写；decode-only 墓碑字段）",
-	// tl1933：子代理三档（subagent_policy + experimental_subagent_policy）整体
-	// 退役（宪法减法优先）——键不再渲染，tombstone 字段 decode-only 承接存量
-	// 手写键，下次保存自然消失（tl1453 experimental_dream 先例）。
-	"experimental_subagent_policy": "tl1933：子代理三档退役（delegation guidance 并入 TaskTool.Description，并发/预算硬护栏独立配置）——tombstone 字段 decode-only，渲染面不再写",
-	// tl1954：live-compact 全量退役删除，字段仅保留 decode-only 墓碑承接旧配置，渲染面不再写。
-	"experimental_live_compact": "tl1954：retired with the live-compact feature; decode-only tombstone field, never rendered",
-	// tl2002：压缩模型实验室开关退役（常驻化——冷压缩模型=模型偏好恒显项，
-	// compact_model 键由 compressOpt 家族 renderKeys 承接存续）；字段仅保留
-	// decode-only 墓碑承接旧配置，渲染面不再写（tl1954 同款）。
-	"experimental_compact_model": "tl2002：retired with the compact-model lab switch (常驻化); decode-only tombstone field, never rendered",
+	// tl2041 墓碑清理批：experimental_safety_cost_control（tl1816）/
+	// experimental_subagent_policy（tl1933）/ experimental_live_compact（tl1954）/
+	// experimental_compact_model（tl2002）四键自 struct 退役（tombstone 窗口
+	// 已过、保存掉行机制已验证）——豁免表条目随键消亡移除（表头口径「键消亡
+	// 后应从此清单移除」），存量手写键由 config_key_warn deprecated 清单承接。
 	// 任务 979：experimental_capability_groups 自本豁免表转正入表A（见
 	// tool-opt 段 capabilityGroups 条目）——953/954/955 设置页入口补齐。
 }
@@ -1088,9 +1081,11 @@ func RenderTOMLForScope(c *Config, scope RenderScope) string {
 	fmt.Fprintf(&b, "experimental_perf_monitor = %v   # task 184: host performance monitor (5s samples of memory/IO/key files)\n", c.Agent.ExperimentalPerfMonitor)
 
 	// tl1816: the task-517 master switch is retired — the render face no longer
-	// writes experimental_safety_cost_control (the field stays decode-only for
-	// the one-shot materialization; the next save drops the line). The three
-	// task-722 sub-switches below are the only control surface.
+	// writes experimental_safety_cost_control. tl2041: the decode-only field is
+	// retired too (the legacy B-group fold materializes straight into the
+	// sub-switches; a leftover line warns via the deprecated-key list and
+	// vanishes on the next save). The three task-722 sub-switches below are the
+	// only control surface.
 
 	// Task 517: legacy B1/B2/B3 keys stay rendered (post-migration they read
 	// false) so the render face keeps the pinned task-244 round-trip and an
@@ -1102,7 +1097,8 @@ func RenderTOMLForScope(c *Config, scope RenderScope) string {
 	// Task 722 + tl1816: the fine-grained safety/cost sub-switches render
 	// CONDITIONALLY — nil stays absent from the file. Pre-retirement nil meant
 	// "follow the master"; tl1816 retires the master, so load materializes
-	// every nil with the master's value (plan A one-shot) and a hand-deleted
+	// every nil with the master's value (plan A one-shot — tl2041 收编后由
+	// legacy B 组 true 直接写实) and a hand-deleted
 	// line afterwards reads off (the retired master's own default). Keeping
 	// the render conditional still honors an explicit hand-edit choice to
 	// delete a line rather than pinning an unrequested value.

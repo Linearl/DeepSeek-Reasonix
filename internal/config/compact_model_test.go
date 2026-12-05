@@ -100,9 +100,10 @@ func TestCompactModelLiveIgnoresRetiredSwitchKeepsTarget(t *testing.T) {
 	if got := cfg.CompactModelLive(); got != "minimax/minimax-m3" {
 		t.Fatalf("configured live = %q, want the target", got)
 	}
-	// The retired switch's stored true must not change the resolution and must
-	// not round-trip back to disk on the next save.
-	cfg.Agent.ExperimentalCompactModel = true
+	// tl2041: the retired switch's struct field is gone — the render face
+	// structurally cannot emit the key, and no field exists for a stale true
+	// to occupy (retired_experimental_compact_model_test pins the unknown-key
+	// decode path).
 	rendered := RenderTOML(cfg)
 	if strings.Contains(rendered, "experimental_compact_model") {
 		t.Fatalf("retired switch rendered back on save:\n%s", rendered)
@@ -132,10 +133,10 @@ func TestCompactModelParticipatesInRuntimeFingerprint(t *testing.T) {
 		t.Fatal("identical compact-model state produced different fingerprints")
 	}
 
-	// The retired tombstone flip must not move the fingerprint — it cannot
-	// re-apply anything (the switch has no runtime consumer any more).
-	c.Agent.ExperimentalCompactModel = true
+	// tl2041: the retired tombstone cannot move the fingerprint — the struct
+	// field no longer exists, so nothing but the target key participates
+	// (model_runtime_snapshot.go reads Agent.CompactModel only).
 	if c.ModelRuntimeFingerprint(c.DefaultModel) != same.ModelRuntimeFingerprint(c.DefaultModel) {
-		t.Fatal("the retired switch still moves the runtime fingerprint")
+		t.Fatal("identical compact-model state drifted across loads")
 	}
 }
