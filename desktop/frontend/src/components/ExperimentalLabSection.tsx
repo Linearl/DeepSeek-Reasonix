@@ -1074,44 +1074,53 @@ const [selected, setSelected] = useState<ExperimentFeatureId>("autopilot");
               427/318.5 merge precedent). */}
           {selected === "updateFeedback" && (
             <>
-              {/* Task 670: the fork first-launch notice switch. Default ON per
-                  user ruling (pure UI notice, 铁律 2 not applicable); a live
-                  config flip, no restart. Re-enabling also clears the dialog's
-                  「下次不提醒」 mute, so ON means the notice really comes back. */}
-              <SettingsField label={t("settings.forkNotice")} hint={t("settings.forkNoticeHint")} icon={<RefreshCw size={18} />}>
-                <SettingsOptions layout="field" className="set-seg">
-                  {[false, true].map((on) => (
-                    <button
-                      key={String(on)}
-                      className={`set-seg__btn${Boolean(s.forkNotice) === on ? " set-seg__btn--on" : ""}`}
-                      disabled={busy}
-                      onClick={() => void apply(() => app.SetDesktopForkNotice(on))}
-                    >
-                      {t(on ? "settings.forkNotice.on" : "settings.forkNotice.off")}
-                    </button>
-                  ))}
-                </SettingsOptions>
-              </SettingsField>
-              {/* 任务 971 曾把本行迁至「工具优化」聚合页；任务 992（用户 1018
-                  21:34）裁定归位回本卡——配置面随 1005 补同步，渲染面由
-                  tl1805（20261125）补齐：行回到 971 迁出前的原位（forkNotice
-                  之后、stagingDir 之前），键/setter/testId 零变化。
-                  testId=tl1791 lab-toggle-restartUpdate 锚点（跟 id 不跟卡）。 */}
-              <SettingsField testId="lab-toggle-restartUpdate" label={labLabel("restartUpdate", t("settings.restartUpdate"))} hint={t("settings.restartUpdateHint")} icon={<RefreshCw size={18} />}>
-                <SettingsOptions layout="field" className="set-seg">
-                  {[false, true].map((on) => (
-                    <button
-                      key={String(on)}
-                      className={`set-seg__btn${Boolean(s.experimentalRestartUpdate) === on ? " set-seg__btn--on" : ""}`}
-                      disabled={busy}
-                      onClick={() => void apply(() => app.SetExperimentalRestartUpdate(on))}
-                    >
-                      {t(on ? "settings.restartUpdate.on" : "settings.restartUpdate.off")}
-                    </button>
-                  ))}
-                </SettingsOptions>
-              </SettingsField>
-              <>
+              {/* tl2053 A3（用户图5）：「更新」大卡——forkNotice/restartUpdate/
+                  stagingDir/autonomousUpdate/autonomousUpdateResume 五项收拢，
+                  卡内按「提示/调试/自主更新」三组排布（LabSectionCard 纯视觉
+                  容器，各开关读写键、默认值、保存语义零变化；反馈类项不动，
+                  更新提示音两行语义独立留卡外）。 */}
+              <LabSectionCard title={t("settings.updateCard")} hint={t("settings.updateCardNote")}>
+                {/* 分组一「提示」：首启提示 + 重启更新。 */}
+                <p className="settings-field__hint-line">{t("settings.updateCard.groupNotices")}</p>
+                {/* Task 670: the fork first-launch notice switch. Default ON per
+                    user ruling (pure UI notice, 铁律 2 not applicable); a live
+                    config flip, no restart. Re-enabling also clears the dialog's
+                    「下次不提醒」 mute, so ON means the notice really comes back. */}
+                <SettingsField label={t("settings.forkNotice")} hint={t("settings.forkNoticeHint")} icon={<RefreshCw size={18} />}>
+                  <SettingsOptions layout="field" className="set-seg">
+                    {[false, true].map((on) => (
+                      <button
+                        key={String(on)}
+                        className={`set-seg__btn${Boolean(s.forkNotice) === on ? " set-seg__btn--on" : ""}`}
+                        disabled={busy}
+                        onClick={() => void apply(() => app.SetDesktopForkNotice(on))}
+                      >
+                        {t(on ? "settings.forkNotice.on" : "settings.forkNotice.off")}
+                      </button>
+                    ))}
+                  </SettingsOptions>
+                </SettingsField>
+                {/* 任务 971 曾把本行迁至「工具优化」聚合页；任务 992（用户 1018
+                    21:34）裁定归位回本卡——配置面随 1005 补同步，渲染面由
+                    tl1805（20261125）补齐：行回到 971 迁出前的原位（forkNotice
+                    之后、stagingDir 之前），键/setter/testId 零变化。
+                    testId=tl1791 lab-toggle-restartUpdate 锚点（跟 id 不跟卡）。 */}
+                <SettingsField testId="lab-toggle-restartUpdate" label={labLabel("restartUpdate", t("settings.restartUpdate"))} hint={t("settings.restartUpdateHint")} icon={<RefreshCw size={18} />}>
+                  <SettingsOptions layout="field" className="set-seg">
+                    {[false, true].map((on) => (
+                      <button
+                        key={String(on)}
+                        className={`set-seg__btn${Boolean(s.experimentalRestartUpdate) === on ? " set-seg__btn--on" : ""}`}
+                        disabled={busy}
+                        onClick={() => void apply(() => app.SetExperimentalRestartUpdate(on))}
+                      >
+                        {t(on ? "settings.restartUpdate.on" : "settings.restartUpdate.off")}
+                      </button>
+                    ))}
+                  </SettingsOptions>
+                </SettingsField>
+                {/* 分组二「调试」：快速切换暂存目录（Task 381）。 */}
+                <p className="settings-field__hint-line">{t("settings.updateCard.groupDebug")}</p>
                 {/*
                  * Task 381: the fast-switch staging directory. Empty = the
                  * historical default under the install root; the restart-and-
@@ -1143,45 +1152,47 @@ const [selected, setSelected] = useState<ExperimentFeatureId>("autopilot");
                     </button>
                   </div>
                 </SettingsField>
-              </>
-              {/* Task 254: the agent-facing half of the restart-and-update lab. The
-                  restart_update tool registers at boot only, so saving sets
-                  restartNeeded — the same signal that raises the restart banner. */}
-              <SettingsField label={t("settings.autonomousUpdate")} hint={t("settings.autonomousUpdateHint")} icon={<RefreshCw size={18} />}>
-                <SettingsOptions layout="field" className="set-seg">
-                  {[false, true].map((on) => (
-                    <button
-                      key={String(on)}
-                      className={`set-seg__btn${Boolean(s.experimentalAutonomousUpdate) === on ? " set-seg__btn--on" : ""}`}
-                      disabled={busy}
-                      onClick={() => void apply(async () => {
-                        await app.SetExperimentalAutonomousUpdate(on);
-                        setRestartNeeded(true);
-                      })}
-                    >
-                      {t(on ? "settings.autonomousUpdate.on" : "settings.autonomousUpdate.off")}
-                    </button>
-                  ))}
-                </SettingsOptions>
-              </SettingsField>
-              {/* Task 254 (user ruling): the auto-resume scope dial. Unlike the
-                  tool toggle this takes effect live — execute reads it when it
-                  fires and restore reads it when the new process boots — so no
-                  restartNeeded here. */}
-              <SettingsField label={t("settings.autonomousUpdateResume")} hint={t("settings.autonomousUpdateResumeHint")} icon={<RefreshCw size={18} />}>
-                <SettingsOptions layout="field" className="set-seg">
-                  {(["off", "goal_autopilot", "all"] as const).map((mode) => (
-                    <button
-                      key={mode}
-                      className={`set-seg__btn${(s.autonomousUpdateResume ?? "goal_autopilot") === mode ? " set-seg__btn--on" : ""}`}
-                      disabled={busy}
-                      onClick={() => void apply(() => app.SetAutonomousUpdateResume(mode))}
-                    >
-                      {t(`settings.autonomousUpdateResume.${mode}`)}
-                    </button>
-                  ))}
-                </SettingsOptions>
-              </SettingsField>
+                {/* 分组三「自主更新」：restart_update 工具开关 + 更新后自动续轮。 */}
+                <p className="settings-field__hint-line">{t("settings.updateCard.groupAutonomous")}</p>
+                {/* Task 254: the agent-facing half of the restart-and-update lab. The
+                    restart_update tool registers at boot only, so saving sets
+                    restartNeeded — the same signal that raises the restart banner. */}
+                <SettingsField label={t("settings.autonomousUpdate")} hint={t("settings.autonomousUpdateHint")} icon={<RefreshCw size={18} />}>
+                  <SettingsOptions layout="field" className="set-seg">
+                    {[false, true].map((on) => (
+                      <button
+                        key={String(on)}
+                        className={`set-seg__btn${Boolean(s.experimentalAutonomousUpdate) === on ? " set-seg__btn--on" : ""}`}
+                        disabled={busy}
+                        onClick={() => void apply(async () => {
+                          await app.SetExperimentalAutonomousUpdate(on);
+                          setRestartNeeded(true);
+                        })}
+                      >
+                        {t(on ? "settings.autonomousUpdate.on" : "settings.autonomousUpdate.off")}
+                      </button>
+                    ))}
+                  </SettingsOptions>
+                </SettingsField>
+                {/* Task 254 (user ruling): the auto-resume scope dial. Unlike the
+                    tool toggle this takes effect live — execute reads it when it
+                    fires and restore reads it when the new process boots — so no
+                    restartNeeded here. */}
+                <SettingsField label={t("settings.autonomousUpdateResume")} hint={t("settings.autonomousUpdateResumeHint")} icon={<RefreshCw size={18} />}>
+                  <SettingsOptions layout="field" className="set-seg">
+                    {(["off", "goal_autopilot", "all"] as const).map((mode) => (
+                      <button
+                        key={mode}
+                        className={`set-seg__btn${(s.autonomousUpdateResume ?? "goal_autopilot") === mode ? " set-seg__btn--on" : ""}`}
+                        disabled={busy}
+                        onClick={() => void apply(() => app.SetAutonomousUpdateResume(mode))}
+                      >
+                        {t(`settings.autonomousUpdateResume.${mode}`)}
+                      </button>
+                    ))}
+                  </SettingsOptions>
+                </SettingsField>
+              </LabSectionCard>
               {/* Task 277: update-complete chime. The one-shot gate lives in the
                   frontend (last-chimed version), so the flip applies immediately. */}
               <SettingsField label={t("settings.updateChime")} hint={t("settings.updateChimeHint")} icon={<Volume2 size={18} />}>

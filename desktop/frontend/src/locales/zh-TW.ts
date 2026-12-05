@@ -2003,6 +2003,14 @@ export const zhTW: Record<DictKey, string> = {
   "settings.subagentSuite": "子代理",
   "settings.devDebug": "開發除錯",
   "settings.updateFeedback": "更新與回饋",
+  // tl2053 A3（用戶圖5「多個跟更新相關的配置項合併到一個卡片」）：「更新」
+  // 大卡頭 + 卡內三組小標（提示/除錯/自主更新）；五項各讀寫鍵/預設值/保存
+  // 語義零變化；回饋類項不進卡。
+  "settings.updateCard": "更新",
+  "settings.updateCardNote": "版本提示、暫存目錄與自主更新一族收攏一卡；卡內各開關保留各自的讀寫鍵、預設值與保存語義。",
+  "settings.updateCard.groupNotices": "提示",
+  "settings.updateCard.groupDebug": "除錯",
+  "settings.updateCard.groupAutonomous": "自主更新",
   "settings.sessionStore": "會話儲存",
   "settings.modelCapabilityFilter.retired": "已退役（任務 551）：能力攔截已移除，「帶圖派子代理」已轉為無條件預設行為；此處僅展示歷史值，不可修改。",
   "settings.modelCapabilityFilter.value": "目前值：{value}（唯讀展示，鍵已退役）",

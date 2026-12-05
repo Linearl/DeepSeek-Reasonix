@@ -2545,6 +2545,14 @@ export const zh: Record<DictKey, string> = {
   "settings.subagentSuite": "子代理",
   "settings.devDebug": "开发调试",
   "settings.updateFeedback": "更新与反馈",
+  // tl2053 A3（用户图5「多个跟更新相关的配置项合并到一个卡片」）：「更新」
+  // 大卡头 + 卡内三组小标（提示/调试/自主更新）；五项各读写键/默认值/保存
+  // 语义零变化；反馈类项不进卡。
+  "settings.updateCard": "更新",
+  "settings.updateCardNote": "版本提示、暂存目录与自主更新一族收拢一卡；卡内各开关保留各自的读写键、默认值与保存语义。",
+  "settings.updateCard.groupNotices": "提示",
+  "settings.updateCard.groupDebug": "调试",
+  "settings.updateCard.groupAutonomous": "自主更新",
   "settings.sessionStore": "会话存储",
   "settings.modelCapabilityFilter.retired": "已退役（任务 551）：能力拦截已移除，「带图派子代理」已转为无条件默认行为；此处仅展示历史值，不可修改。",
   "settings.modelCapabilityFilter.value": "当前值：{value}（只读展示，键已退役）",

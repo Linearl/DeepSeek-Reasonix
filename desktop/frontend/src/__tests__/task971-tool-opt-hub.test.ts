@@ -84,6 +84,16 @@ console.log("\ntask 971 tool-optimization hub: aggregated page + rev2 warning + 
     "updateFeedback pane hosts the restartUpdate switch again (992 ruling, render face by tl1805)");
   ok(ufSlice.includes('Boolean(s.experimentalRestartUpdate)'),
     "restartUpdate switch still reads its own key");
+  // tl2053 A3（用户图5）：更新五项一卡分组——「更新」LabSectionCard + 三组
+  // 小标（提示/调试/自主更新）；键/setter 零变化（上方断言照旧全绿=同证）。
+  ok(ufSlice.includes('<LabSectionCard title={t("settings.updateCard")}') &&
+     ufSlice.includes('t("settings.updateCard.groupNotices")') &&
+     ufSlice.includes('t("settings.updateCard.groupDebug")') &&
+     ufSlice.includes('t("settings.updateCard.groupAutonomous")'),
+    "tl2053 A3: the five update items fold into ONE card with notices/debug/autonomous groups");
+  // 反馈类项不进卡（卡外三行原样）。
+  ok(ufSlice.includes('lab-toggle-feedback') && ufSlice.indexOf('lab-toggle-feedback') > ufSlice.indexOf('</LabSectionCard>'),
+    "tl2053 A3: feedback rows stay OUTSIDE the updates card");
   // 聚合页不再承载 restartUpdate（键/setter 语义不变，仅 UI 落点归位）。
   const hubStart = panel.indexOf('{selected === "toolOptimizations" && (');
   ok(hubStart >= 0, "toolOptimizations hub pane branch located");

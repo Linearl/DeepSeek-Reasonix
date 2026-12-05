@@ -2565,6 +2565,15 @@ export const en = {
   "settings.subagentSuite": "Subagents",
   "settings.devDebug": "Developer debugging",
   "settings.updateFeedback": "Update & feedback",
+  // tl2053 A3 (user screenshot 5, "merge the update-related items into one
+  // card"): the "Updates" card head + three in-card group captions (notices /
+  // debugging / autonomous update); all five items keep their own read/write
+  // keys, defaults and save semantics; feedback items stay outside the card.
+  "settings.updateCard": "Updates",
+  "settings.updateCardNote": "The update family — version notices, the staging directory and autonomous update — lives in one card; each switch inside keeps its own read/write key, default and save semantics.",
+  "settings.updateCard.groupNotices": "Notices",
+  "settings.updateCard.groupDebug": "Debugging",
+  "settings.updateCard.groupAutonomous": "Autonomous update",
   "settings.sessionStore": "Session storage",
   "settings.modelCapabilityFilter.retired": "Retired (task 551): the capability rejection gate is gone and image forwarding to subagents is now unconditional; this read-only line shows the historical value only.",
   "settings.modelCapabilityFilter.value": "Stored value: {value} (read-only; the key is retired)",
