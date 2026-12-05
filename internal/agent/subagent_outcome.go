@@ -29,6 +29,19 @@ const (
 	// subagentFailurePartialMaxBytes caps partial prose embedded directly in a
 	// failure handback (middle-truncated via subagentAnswerPreview).
 	subagentFailurePartialMaxBytes = subagentResultDefaultBytes
+
+	// subagentPartialToolActivityCount is how many most-recent tool calls (each
+	// paired with its tool result) the interrupted-subagent fallback projects
+	// when no assistant text was produced (tl2044). The last calls are the
+	// evidence closest to the cut-off point, so they form the minimal
+	// guaranteed output for forensic-style runs whose prose only ever lands in
+	// the final turn.
+	subagentPartialToolActivityCount = 3
+
+	// subagentPartialToolArgMaxBytes / subagentPartialToolResultMaxBytes bound
+	// one projection line so N activity rows stay well inside a tool result.
+	subagentPartialToolArgMaxBytes    = 160
+	subagentPartialToolResultMaxBytes = 240
 )
 
 type SubagentOutcomeStatus string
@@ -91,7 +104,7 @@ func newSubagentRunErrorWithUsage(run *SubagentRun, cause error, usageLine strin
 	if run != nil {
 		outcome.Ref = run.Ref
 		outcome.AgentID = run.effectiveAgentID()
-		outcome.FinalAnswer = latestSubagentPartialAnswer(run.Session, run.runStartMessages)
+		outcome.FinalAnswer = latestSubagentPartialAnswer(run.Session, run.runStartMessages, run.transcriptPath())
 	}
 	if cause == nil {
 		cause = errors.New("subagent run failed")
@@ -107,7 +120,14 @@ func newSubagentRunErrorWithUsage(run *SubagentRun, cause error, usageLine strin
 // or interruption. It reads both committed assistant steps (e.g. text written
 // before a later 429 or max_steps stop) and LocalOnly interrupted-turn records
 // (text streamed before a stream reset, abort, or timeout).
-func latestSubagentPartialAnswer(sess *Session, startIdx int) string {
+//
+// tl2044 fallback: when no assistant text exists at all — the shape of a
+// forensic-style subagent killed mid-tool-loop — the answer degrades to a
+// bounded projection of the last subagentPartialToolActivityCount tool calls
+// plus their tool results, with a pointer to the persisted transcript when
+// transcriptPath is non-empty. Read-only: everything projected is already on
+// disk; nothing new is persisted here.
+func latestSubagentPartialAnswer(sess *Session, startIdx int, transcriptPath string) string {
 	if sess == nil {
 		return ""
 	}
@@ -127,7 +147,62 @@ func latestSubagentPartialAnswer(sess *Session, startIdx int) string {
 			return m.Content
 		}
 	}
-	return ""
+	return latestSubagentToolActivity(msgs, startIdx, transcriptPath)
+}
+
+// latestSubagentToolActivity projects the most recent tool calls and their tool
+// results as bounded text (tl2044). Tool-result messages are indexed by call ID
+// in one forward pass; the calls themselves are then collected backwards from
+// the newest assistant tool-call round, so the summary leads with the activity
+// nearest the cut-off. Returns "" when the window has no tool activity at all.
+func latestSubagentToolActivity(msgs []provider.Message, startIdx int, transcriptPath string) string {
+	results := make(map[string]string, len(msgs))
+	for _, m := range msgs {
+		if m.Role == provider.RoleTool && strings.TrimSpace(m.Content) != "" {
+			results[m.ToolCallID] = m.Content
+		}
+	}
+	type toolActivity struct {
+		name   string
+		args   string
+		result string
+	}
+	activities := make([]toolActivity, 0, subagentPartialToolActivityCount)
+	for i := len(msgs) - 1; i >= startIdx && len(activities) < subagentPartialToolActivityCount; i-- {
+		m := msgs[i]
+		if m.Role != provider.RoleAssistant || len(m.ToolCalls) == 0 {
+			continue
+		}
+		for j := len(m.ToolCalls) - 1; j >= 0 && len(activities) < subagentPartialToolActivityCount; j-- {
+			call := m.ToolCalls[j]
+			activities = append(activities, toolActivity{
+				name:   call.Name,
+				args:   boundedInline(call.Arguments, subagentPartialToolArgMaxBytes),
+				result: boundedInline(results[call.ID], subagentPartialToolResultMaxBytes),
+			})
+		}
+	}
+	if len(activities) == 0 {
+		return ""
+	}
+	var b strings.Builder
+	b.WriteString(subagentPartialOutputNote)
+	b.WriteString("\nNo final assistant text was produced before the subagent was cut off. Last tool activity (most recent first):\n")
+	for _, a := range activities {
+		b.WriteString("- ")
+		b.WriteString(a.name)
+		if a.args != "" {
+			fmt.Fprintf(&b, "(%s)", a.args)
+		}
+		if a.result != "" {
+			fmt.Fprintf(&b, " -> %s", a.result)
+		}
+		b.WriteByte('\n')
+	}
+	if transcriptPath != "" {
+		fmt.Fprintf(&b, "\nFull transcript persisted at %s — inspect earlier activity by this subagent reference.\n", transcriptPath)
+	}
+	return strings.TrimSpace(b.String())
 }
 
 func formatSubagentFailureError(cause error) string {

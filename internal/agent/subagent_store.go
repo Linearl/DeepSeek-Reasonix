@@ -171,6 +171,18 @@ func (r *SubagentRun) effectiveAgentID() string {
 	return strings.TrimSpace(r.agentID)
 }
 
+// transcriptPath returns the on-disk full-transcript path for a persisted run
+// (empty for ephemeral runs without a ref or store). Surfaced in partial-output
+// recovery and failure handbacks so the parent model can be pointed at the
+// real-time persisted transcript even when no assistant prose was produced
+// (tl2044).
+func (r *SubagentRun) transcriptPath() string {
+	if r == nil || r.store == nil || strings.TrimSpace(r.Ref) == "" {
+		return ""
+	}
+	return r.store.sessionPath(r.Ref)
+}
+
 // ensureAgentID binds a non-empty agentID onto the run so ephemeral runs
 // (empty Ref) still carry an identifiable agentId in failure handbacks.
 func (r *SubagentRun) ensureAgentID(parentToolCallID string) {

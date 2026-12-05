@@ -164,7 +164,7 @@ func (s *SubagentStore) ReadFinalAnswer(ref, parentSession, workspaceRoot string
 		status = SubagentStatus(meta.Outcome)
 	}
 	if meta.Status != SubagentCompleted {
-		if partial := latestSubagentPartialAnswer(sess, 0); partial != "" {
+		if partial := latestSubagentPartialAnswer(sess, 0, s.sessionPath(ref)); partial != "" {
 			return partial, status, nil
 		}
 		return "", meta.Status, fmt.Errorf("subagent reference %q has no final assistant answer", ref)
