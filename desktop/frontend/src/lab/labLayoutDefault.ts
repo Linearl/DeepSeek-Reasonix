@@ -548,10 +548,11 @@ export const LAB_LAYOUT_DEFAULT: StrictLabLayout = {
           // tl1901：CDP 展示行随开关恢复移出实验室（归位「设置 → 本地服务」
           // 页 ACP 常驻监听下方，默认关 + stable 徽章——默认关的开关不属
           // 实验室 stable 档「默认开+UI锁定」语义）。
-          onKeys: ["experimentalLifecycleNoiseGate"],
-          members: [
-            { id: "lifecycleNoiseGate", labelKey: "settings.lifecycleNoiseGate", tier: "unstable" },
-          ],
+          // tl2054：最后一个开关成员随 task-377 噪音门整体退役——本卡转
+          // kind:action 动作卡（tl1227 先例），pane 内仅余 mock crash drill
+          // 动作行（Task 642），无开关无字段无折叠成员。
+          kind: "action",
+          onKeys: [],
         },
       ],
     },

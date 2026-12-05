@@ -81,10 +81,6 @@ type desktopLifecycleRuntime struct {
 	previousRun  repair.PreviousRunObservation
 	previousRuns []desktopLifecycleObservation
 	tracker      *desktopLifecycleTracker
-	// noiseGate (task 377): when on, recordPreviousRunDiagnostics skips the
-	// crash-pending report for clean-shutdown phases (shutting_down/healthy).
-	// Default off — every dead-process record keeps reporting exactly as before.
-	noiseGate bool
 	// priorPassAt (task 1002) is when the PREVIOUS boot's consume pass scanned
 	// the lifecycle directory, read from the on-disk stamp before this boot
 	// overwrites it. recordPreviousRunDiagnostics uses it to distinguish a
@@ -235,11 +231,9 @@ func initializeLifecycleDiagnostics(app *App) {
 	if tracker != nil {
 		app.lifecycle.priorPassAt = tracker.priorPassAt
 	}
-	// Task 377: the noise triage reads its own desktop switch; a load failure
-	// leaves the gate off (the default), never silently on.
-	if cfg, cfgErr := config.Load(); cfgErr == nil {
-		app.lifecycle.noiseGate = cfg.Desktop.ExperimentalLifecycleNoiseGate
-	}
+	// tl2054: the task-377 noise gate is retired wholesale — the reporting
+	// dispositions below never depended on it (task 1018 read-and-clear +
+	// 847 marker vouch / startup sweep stand on their own).
 	if enabled {
 		refreshWebRuntimeContext()
 	}

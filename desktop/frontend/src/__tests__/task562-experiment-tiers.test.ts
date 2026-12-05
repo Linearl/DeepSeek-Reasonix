@@ -513,9 +513,11 @@ console.log("\ntask 562 lab three-tier badges");
     `sessionTaskPanels: tl1741r2 input [稳定,推荐] aggregates to the single 稳定 badge (got ${JSON.stringify(railTiersForDefault("sessionTaskPanels"))})`);
   // tl1487 五组 → tl1741r2：cdpDebugPort 成员行（稳定展示行）回归——devDebug
   // 聚合输入 [稳定, 未稳定] → 卡头单枚 稳定。tl1901：cdpDebugPort 行随开关
-  // 恢复移出实验室（归「本地服务」页）——聚合输入只剩 [未稳定] → 单枚 未稳定。
-  ok(JSON.stringify(railTiersForDefault("devDebug")) === JSON.stringify(["unstable"]) && agg("devDebug") === "unstable",
-    `devDebug: tl1901 input [未稳定] aggregates to the single 未稳定 badge (got ${JSON.stringify(railTiersForDefault("devDebug"))})`);
+  // 恢复移出实验室（归「本地服务」页）。tl2054：最后一个开关成员（未稳定）
+  // 随 task-377 噪音门整体退役，devDebug 转 kind:action 动作卡——聚合输入
+  // 空集 → 无徽章（labEntryBadgeTier 返回 null，rail 不渲染徽章）。
+  ok(JSON.stringify(railTiersForDefault("devDebug")) === JSON.stringify([]) && agg("devDebug") === null,
+    `devDebug: tl2054 action card with no tier inputs renders no badge (got ${JSON.stringify(railTiersForDefault("devDebug"))})`);
   // 任务 782：界面组三张合并卡逐卡钉聚合终值——容器徽章 = 成员最高档
   // （searchHistory 三成员 tl1487 二组⑥ 后全推荐 → 推荐；inputSelection
   // 全可选成员 → 可选）。

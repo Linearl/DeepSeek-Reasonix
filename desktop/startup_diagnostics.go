@@ -21,17 +21,22 @@ func (a *App) recordPreviousRunDiagnostics() {
 			m.persist()
 		}
 	}
-	// Task 377: the noise gate (experimental, default off) skips the report for
-	// phases that prove a clean shutdown was already underway — the clean()/exit
-	// race C-20260920-02 documented, not crash evidence. Suppression stays
-	// observable: one summary line + a metrics bucket, never a silent drop.
+	// Task 377 introduced the crash-report noise triage for phases that prove a
+	// clean shutdown was already underway — the clean()/exit race C-20260920-02
+	// documented, not crash evidence. The task-377 opt-in gate shipped default
+	// off and later stopped changing report behavior entirely (task 1018 made
+	// benign-phase read-and-clear unconditional); tl2054 retired the gate
+	// wholesale. Suppression stays observable: the summary line below counts
+	// every disposition, never a silent drop.
 	// Task 847 (763 复发#2, 20261011 装机实测): an update restart is a PLANNED
 	// exit — the exiting process wrote the update-restart marker right before
 	// quitting, so a residue in a clean-shutdown phase from that same PID is
 	// the marker-writer's clean()/exit race, not a crash. The marker vouches
-	// for exactly that record (fresh window + PID match), independent of the
-	// gate: gate=false installs (the field default) must not re-surface the
-	// 0911 false "上次运行崩溃" banner on every update restart.
+	// for exactly that record (fresh window + PID match) with no config
+	// dependency: the original proof ran on gate-off installs, and the tl2054
+	// gate retirement leaves the vouch byte-for-byte unchanged — no install
+	// may re-surface the 0911 false "上次运行崩溃" banner on every update
+	// restart.
 	//
 	// Task 873: the marker check must precede the phase gate. A forced update
 	// restart (grace window expired → forced quit) can leave the record in a
@@ -122,9 +127,10 @@ func (a *App) recordPreviousRunDiagnostics() {
 			case "webview2_restart":
 				m.inc("desktop_exit_phase", "webview2_restart_suppressed")
 			case "clean_shutdown":
-				if a.lifecycle.noiseGate {
-					m.inc("desktop_exit_phase", "noise_gate_suppressed")
-				}
+				// tl2054: the task-377 gate's metrics bucket went away with the
+				// gate itself; the case stays to keep clean_shutdown out of the
+				// abnormal_phase default (it is already counted in the summary
+				// line below — the disposition's observability surface).
 			default:
 				m.inc("desktop_exit_phase", "abnormal_phase_reported")
 				m.inc("desktop_exit", "residue_reported")

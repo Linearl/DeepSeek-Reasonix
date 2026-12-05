@@ -607,9 +607,6 @@
     "src/__tests__/session-wall.test.tsx": [
       "TS6133"
     ],
-    "src/__tests__/settings-lifecycle-noise-gate.test.ts": [
-      "TS6133"
-    ],
     "src/__tests__/settings-refresh-snapshot.test.tsx": [
       "TS18048",
       "TS2322",

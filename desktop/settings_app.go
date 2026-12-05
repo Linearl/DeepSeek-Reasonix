@@ -576,11 +576,8 @@ type SettingsView struct {
 	ExperimentalMultiEditErrorDetail    bool `json:"experimentalMultiEditErrorDetail"`
 	ExperimentalMultiEditEvidenceNarrow bool `json:"experimentalMultiEditEvidenceNarrow"`
 	ExperimentalMultiEditSkipFailed     bool `json:"experimentalMultiEditSkipFailed"`
-	// ExperimentalLifecycleNoiseGate is the task-377 crash-report noise
-	// triage; the gate is read once at startup diagnostics, restart to apply.
-	ExperimentalLifecycleNoiseGate bool `json:"experimentalLifecycleNoiseGate"`
-	ExperimentalLocalServer        bool `json:"experimentalLocalServer"`
-	ExperimentalTraceAsState       bool `json:"experimentalTraceAsState"`
+	ExperimentalLocalServer             bool `json:"experimentalLocalServer"`
+	ExperimentalTraceAsState            bool `json:"experimentalTraceAsState"`
 	// Task 846: change-data-home lab switch; gates the wizard's write path.
 	ExperimentalHomePointer bool `json:"experimentalHomePointer"`
 	// tl-1174: cold-session transcript zstd archive lab switch (storage group,
@@ -1099,9 +1096,6 @@ type DesktopStartupSettingsView struct {
 	ExperimentalReviewHint bool `json:"experimentalReviewHint"`
 	// ExperimentalLocalServer exposes the Settings → 本地服务 page (task 130).
 	ExperimentalLocalServer bool `json:"experimentalLocalServer"`
-	// ExperimentalLifecycleNoiseGate is the task-377 crash-report noise
-	// triage; the gate is read once at startup diagnostics, restart to apply.
-	ExperimentalLifecycleNoiseGate bool `json:"experimentalLifecycleNoiseGate"`
 	// Task 161: transcript cache tuning (max resident tab states + the two
 	// transcript budgets). Applied by the frontend on startup; changes take
 	// effect after a restart.
@@ -1910,8 +1904,6 @@ func (a *App) DesktopStartupSettings() (view DesktopStartupSettingsView) {
 		view.CollabInboxMerge = config.NormalizeCollabInboxMerge(cfg.Agent.CollabInboxMerge)
 		view.CollabGuidanceMerge = cfg.Agent.CollabGuidanceMerge
 		view.ExperimentalLocalServer = cfg.Desktop.ExperimentalLocalServer
-		// Task 377: noise-triage readback (boot snapshot).
-		view.ExperimentalLifecycleNoiseGate = cfg.Desktop.ExperimentalLifecycleNoiseGate
 		return view
 	}
 	cfg, path, err := a.loadDesktopUserConfigForView()
@@ -2277,7 +2269,6 @@ func (a *App) Settings() SettingsView {
 		// tl1817: MiMo TTS transport gate readback (click-time live read).
 		ExperimentalMimoTts:            cfg.Desktop.ExperimentalMimoTts,
 		ExperimentalLocalServer:        cfg.Desktop.ExperimentalLocalServer,
-		ExperimentalLifecycleNoiseGate: cfg.Desktop.ExperimentalLifecycleNoiseGate,
 		ExperimentalHomePointer:        cfg.Desktop.ExperimentalHomePointer,
 		ExperimentalJsonlZstd:          cfg.Desktop.ExperimentalJsonlZstd,
 		MaxCachedTabs:                  cfg.Desktop.MaxCachedTabs,

@@ -121,7 +121,6 @@ export type TierFeatureId =
   | "monitoring"
   | "subagentTps"
   | "cdpDebugPort"
-  | "lifecycleNoiseGate"
   | "eventsRotation"
   | "sessionStorage"
   // 任务 846: 配置数据目录可更改（home-pointer.json + 事务化迁移向导）。
@@ -431,10 +430,10 @@ export const EXPERIMENT_FEATURE_TIERS: Readonly<Record<TierFeatureId, LabTier>> 
   // 任务 783：GLM Plan 用量子项（PlanUsageCard 已上线，287 provider 解析
   // 显示、666 显示条件）——已上线能力按推荐档登记（无开关，展示行）。
   glmPlanUsage: "recommended",
-  // ── dev-debug（开发调试，2 项）───────────────────────────────
+  // ── dev-debug（开发调试，1 项）───────────────────────────────
   // tl1487 五组：CDP 调试端口未稳定→稳定（默认关语义不变）。
+  // tl2054：task-377 噪音门开关（unstable）随功能整体退役出档位表。
   cdpDebugPort: "stable",
-  lifecycleNoiseGate: "unstable",
   // ── storage（存储，4 项；846 增 homePointer，tl-1174 增 jsonlZstd）────
   eventsRotation: "optional",
   // tl1338（用户 2026-11-01 拍板）：未稳定→稳定。fork 已锁定 v3（916），会话

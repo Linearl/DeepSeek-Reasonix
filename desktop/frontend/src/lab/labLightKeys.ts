@@ -118,7 +118,7 @@ export const LAB_LIGHT_KEYS = {
   // tl1741：experimentalCDPDebugPort / experimentalRuntimeReuse 谓词随撤开关摘除。
   // tl1855：experimentalACPListen 谓词随行移组「本地服务」页摘除（本页不再
   // 有卡灯面；本地服务页开关行直读 SettingsView，不实验室灯）。
-  experimentalLifecycleNoiseGate: (s: SettingsView) => Boolean(s.experimentalLifecycleNoiseGate),
+  // tl2054：task-377 噪音门谓词随功能退役摘除（devDebug 卡转 kind:action）。
   experimentalOrphanHandling: (s: SettingsView) => Boolean(s.experimentalOrphanHandling),
   experimentalLocalServer: (s: SettingsView) => Boolean(s.experimentalLocalServer),
   // 任务 915：键未写入（null/undefined）按面板层默认开判亮——与卡片开态

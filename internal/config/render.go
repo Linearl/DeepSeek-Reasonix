@@ -253,12 +253,13 @@ var labFeatureTiers = []labFeatureTier{
 	// 无写路径，二期（项目分库+工具内嵌）候拍板。
 	// tl1746 撤开关常开（1870）：面板无开关，卡仅保留 dbPath 家族子键（路径配置非开关）。
 	{"tasklistPanel", LabTierUnstable, []string{"tasklist_db_path"}, "observability"},
-	// ── dev-debug（开发调试，2 项）───────────────────────────────
+	// ── dev-debug（开发调试，1 项）───────────────────────────────
 	// tl1901（用户 20261130 四拍 / 宪法判据 D13）：恢复 CDP 调试端口开关——
 	// 有本机攻击面且非普遍需求，默认关、归位「设置 → 本地服务」页（不进实验
 	// 室），标识等级稳定（loopback-only 随机端口姿态不变）。
+	// tl2054（用户 20261205 拍板删除档）：task-377 噪音门开关随功能整体退役出
+	// 注册表（847 修法①③独立保留，报告行为与门无关）。
 	{"cdpDebugPort", LabTierStable, []string{"experimental_cdp_debug_port"}, "dev-debug"},
-	{"lifecycleNoiseGate", LabTierUnstable, []string{"experimental_lifecycle_noise_gate"}, "dev-debug"},
 	// ── storage（存储，5 项；846 增 homePointer，tl-1174 增 jsonlZstd，
 	// tl1875 增 attachmentDetach 已随特性退役（tl1904 方案B彻底删，20261201）。
 	// tl 1172：experimental_events_slim_oversize 以家族子键并入本卡（477
@@ -620,7 +621,6 @@ func RenderTOMLForScope(c *Config, scope RenderScope) string {
 			fmt.Fprintf(&b, "staging_dir = %q   # desktop: fast-switch staging override (task 381); empty = the default staging directory\n", dir)
 		}
 		fmt.Fprintf(&b, "experimental_autonomous_update = %v   # desktop: register the agent restart_update tool (task 254; boot snapshot)\n", c.Desktop.ExperimentalAutonomousUpdate)
-		fmt.Fprintf(&b, "experimental_lifecycle_noise_gate = %v   # desktop: task 377 - skip crash reports for clean-shutdown lifecycle residue (shutting_down/healthy)\n", c.Desktop.ExperimentalLifecycleNoiseGate)
 		fmt.Fprintf(&b, "autonomous_update_resume = %q   # desktop: auto-resume after an update restart: off | goal_autopilot | all (task 254)\n", c.AutonomousUpdateResumeMode())
 		fmt.Fprintf(&b, "autopilot_proxy_scope = %q   # desktop: autopilot proxy-approval scope: related (level 1) | all (level 2) (task 388)\n", c.AutopilotProxyScopeLevel())
 		if p := strings.TrimSpace(c.Desktop.AutopilotProxyManifest); p != "" {
