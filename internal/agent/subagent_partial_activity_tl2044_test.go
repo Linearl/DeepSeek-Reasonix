@@ -3,6 +3,7 @@ package agent
 import (
 	"context"
 	"encoding/json"
+	"path/filepath"
 	"strings"
 	"testing"
 	"time"
@@ -269,5 +270,88 @@ func TestTL2044ReadResultErrorsWhenInterruptedHasNothingToExtract(t *testing.T) 
 	ctx := WithParentSession(context.Background(), "parent-session")
 	if _, err := reader.Execute(ctx, json.RawMessage(`{"ref":"`+ref+`"}`)); err == nil || !strings.Contains(err.Error(), "no recoverable output") {
 		t.Fatalf("interrupted empty transcript err = %v, want no-recoverable-output", err)
+	}
+}
+
+// tl2044 验收②（破坏即红对偶用例）：孤儿对账必须写中断终笔——meta 含
+// outcome=cancelled + partialSummary，不再只改 status。
+func TestTL2044OrphanReconciliationWritesTerminalOutcomeAndSummary(t *testing.T) {
+	sessionDir := t.TempDir()
+	store := NewSubagentStore(filepath.Join(sessionDir, "subagents"))
+	spec := testSubagentSpec(t, "review")
+	run, err := store.PrepareFresh(spec)
+	if err != nil {
+		t.Fatalf("PrepareFresh: %v", err)
+	}
+	ref := run.Ref
+	// 崩溃残留形态：转录已落盘（多轮工具调用无正文），meta 停在 running。
+	toolRound(run.Session, "c1", "read_file", `{"path":"a.go"}`, "func A() {}")
+	toolRound(run.Session, "c2", "grep", `{"pattern":"TODO"}`, "a.go:3: TODO fix")
+	if err := run.Session.Save(store.sessionPath(ref)); err != nil {
+		t.Fatalf("save crash-leftover transcript: %v", err)
+	}
+	run.Release()
+
+	cleaned, err := store.CleanupStaleRunning()
+	if err != nil {
+		t.Fatalf("CleanupStaleRunning: %v", err)
+	}
+	if cleaned != 1 {
+		t.Fatalf("cleaned = %d, want 1", cleaned)
+	}
+	meta, err := store.LoadMeta(ref)
+	if err != nil {
+		t.Fatalf("LoadMeta: %v", err)
+	}
+	// 破坏即红锚：旧实现只改 status，outcome 与 partialSummary 均空。
+	if meta.Status != SubagentInterrupted {
+		t.Fatalf("status = %q, want interrupted", meta.Status)
+	}
+	if meta.Outcome != string(SubagentOutcomeCancelled) {
+		t.Fatalf("outcome = %q, want cancelled terminal outcome", meta.Outcome)
+	}
+	for _, want := range []string{
+		"Last tool activity",
+		`- grep({"pattern":"TODO"}) -> a.go:3: TODO fix`,
+		"Full transcript persisted at",
+	} {
+		if !strings.Contains(meta.PartialSummary, want) {
+			t.Fatalf("partialSummary missing %q:\n%s", want, meta.PartialSummary)
+		}
+	}
+}
+
+// tl2044：孤儿对账时转录不存在（普通 task 派发无 autosave 即被 kill）→
+// outcome 终笔照写、partialSummary 留空，对账本身不受阻断。
+func TestTL2044OrphanReconciliationWithoutTranscriptKeepsOutcome(t *testing.T) {
+	sessionDir := t.TempDir()
+	store := NewSubagentStore(filepath.Join(sessionDir, "subagents"))
+	spec := testSubagentSpec(t, "review")
+	run, err := store.PrepareFresh(spec)
+	if err != nil {
+		t.Fatalf("PrepareFresh: %v", err)
+	}
+	ref := run.Ref
+	if err := store.MarkRunning(run); err != nil {
+		t.Fatalf("MarkRunning: %v", err)
+	}
+	run.Release()
+
+	cleaned, err := store.CleanupStaleRunning()
+	if err != nil {
+		t.Fatalf("CleanupStaleRunning: %v", err)
+	}
+	if cleaned != 1 {
+		t.Fatalf("cleaned = %d, want 1", cleaned)
+	}
+	meta, err := store.LoadMeta(ref)
+	if err != nil {
+		t.Fatalf("LoadMeta: %v", err)
+	}
+	if meta.Status != SubagentInterrupted || meta.Outcome != string(SubagentOutcomeCancelled) {
+		t.Fatalf("terminal rewrite = status %q outcome %q, want interrupted+cancelled", meta.Status, meta.Outcome)
+	}
+	if meta.PartialSummary != "" {
+		t.Fatalf("partialSummary = %q without a transcript, want empty", meta.PartialSummary)
 	}
 }
