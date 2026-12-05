@@ -28,6 +28,7 @@ import (
 	"strings"
 	"sync"
 	"testing"
+	"time"
 
 	"reasonix/internal/agent"
 	"reasonix/internal/config"
@@ -105,6 +106,35 @@ func tl1653SeededController(t *testing.T, dir, name string, msgs []provider.Mess
 	return c
 }
 
+// tl1653WriteServedAnchor persists a tl1570-shaped usage anchor into the
+// session's .jsonl.meta sidecar, simulating "this transcript was really
+// served at an over-window size" (the anchor reads ≈6.2K tokens against the
+// 5K window the nail drives). tl2015 修②（20261204）：估算-only 的超窗不再
+// 自动 Diet（diet_blocked_no_trusted_actual，估算口径有 ~60% 高估实锤）——
+// 钉的 Diet 现场必须落在实账段，所以 fixture 自带一枚落盘实账锚。覆盖字符
+// 数压在活视图之下（-50 安全余量），shrink 门放行；provider/model 引用两侧
+// 皆空（fixture executor 无 provider），目的地匹配门放行。
+func tl1653WriteServedAnchor(t *testing.T, path string, msgs []provider.Message) {
+	t.Helper()
+	covered := int64(0)
+	for _, m := range msgs {
+		covered += int64(len(m.Content))
+	}
+	covered -= 50
+	err := agent.UpdateBranchMeta(path, false, func(m *agent.BranchMeta) error {
+		m.ContextBaseline = &agent.ContextBaselineMeta{
+			PromptTokens:     6000,
+			CompletionTokens: 200,
+			CoveredChars:     covered,
+			SampledAt:        time.Now().UTC(),
+		}
+		return nil
+	})
+	if err != nil {
+		t.Fatalf("write served anchor into meta sidecar: %v", err)
+	}
+}
+
 // 钉③：Diet 改写落盘 → session_changed+SessionReset 上线 + 改写后转录在册
 // 可渲染（非空、含折叠占位、revision 前进）。1606 族的「改写后必渲染」
 // 在 Diet 形态上的扩展。
@@ -114,6 +144,11 @@ func TestTL1653DietRewriteAnnouncesResetAndServesFoldedTranscript(t *testing.T) 
 	sink, snapshotEvents := tl1653RecordSink()
 	c := tl1653SeededController(t, dir, "tl1653-diet.jsonl", msgs, sink)
 	path := c.SessionPath()
+
+	// tl2015 修②后 fixture 必须自带实账锚（tl2048）：无锚时判定落在估算段，
+	// Diet 被 diet_blocked_no_trusted_actual 拦下，钉守的「改写→通知→可渲染」
+	// 链条根本不会发生。锚=「该转录真实以超窗规模被服务过」的落盘形态。
+	tl1653WriteServedAnchor(t, path, msgs)
 
 	preMeta, ok, err := agent.LoadBranchMeta(path)
 	if err != nil || !ok {
