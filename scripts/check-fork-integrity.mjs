@@ -35,11 +35,12 @@ export const CHECKS = [
   { feature: "任务368 locale", file: "desktop/frontend/src/locales/zh.ts", patterns: ["tabBar.closeInactiveTabs"] },
   // 任务 1002 合入（2026-10-20 合并线）：原第二个 pattern 是 1002 分支的
   // `if !lifecycleNoiseBenign(lifecycle.Phase) {` 写法；1018 × 1002 并集解把判定
-  // 归入 switch 的 `case lifecycleNoiseBenign(...)` + metrics 侧的 `a.lifecycle.noiseGate`
-  // 分支（语义未变：benign 相位不报崩溃 + 门控抑制可观测）。锚点随实际形态同步。
-  { feature: "任务377 lifecycle 噪音门控（默认关）", file: "desktop/startup_diagnostics.go", patterns: ["lifecycleNoiseBenign", "a.lifecycle.noiseGate"] },
+  // 归入 switch 的 `case lifecycleNoiseBenign(...)`（语义未变：benign 相位不报
+  // 崩溃）。tl2054（20261206）：task-377 门控随删除档整体退役——运行时字段、
+  // metrics 门控分支、config 开关三锚一并撤销；本锚只守 lifecycleNoiseBenign
+  // 分类器（1018 读后即清判定 + 面呈前清扫共用），锚点随实际形态同步。
+  { feature: "任务377/1018 lifecycle 相位分类器（tl2054 门退役后仅存分类器）", file: "desktop/startup_diagnostics.go", patterns: ["lifecycleNoiseBenign"] },
   { feature: "任务377 fatal log 头行（不再 0 字节）", file: "desktop/crash_fatal.go", patterns: ["fatalCrashLogHeaderPrefix", "stripFatalCrashHeader"] },
-  { feature: "任务377 config 开关", file: "internal/config/desktop_preferences.go", patterns: ["experimental_lifecycle_noise_gate"] },
   { feature: "#9222 项目分组 CSS", file: "desktop/frontend/src/styles.css", patterns: [".project-tree__group", ".project-tree__group-count", ".project-tree__group-caret"] },
   { feature: "#9221 颜色筛选 CSS", file: "desktop/frontend/src/styles.css", patterns: [".project-tree__color-filter", ".project-tree__color-opt", ".project-tree__color-swatch", ".project-tree__action-btn--active"] },
   { feature: "#9221 颜色筛选锚点", file: "desktop/frontend/src/styles.css", patterns: [".project-tree__color-filter {\n  position: relative;"] },
