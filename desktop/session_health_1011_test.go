@@ -234,7 +234,7 @@ func Test1011DesktopVersionGroupsSamplePanel(t *testing.T) {
 	}
 	var path string
 	for _, e := range entries {
-		if strings.HasSuffix(e.Name(), ".jsonl") && !strings.HasSuffix(e.Name(), ".events.jsonl") && !strings.HasSuffix(e.Name(), ".turns.jsonl") {
+		if strings.HasSuffix(e.Name(), ".jsonl") && !strings.HasSuffix(e.Name(), ".events.jsonl") && !strings.HasSuffix(e.Name(), ".Turns.jsonl") {
 			blob, err := os.ReadFile(filepath.Join(sample, e.Name()))
 			if err != nil {
 				t.Fatal(err)

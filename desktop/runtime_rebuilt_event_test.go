@@ -55,7 +55,7 @@ func TestRuntimeRebuildsEmitRuntimeRebuiltForTab(t *testing.T) {
 	// The App-level queue must stay silent: ordering against the tab's agent
 	// events only holds when the notice rides the tab sink's own queue, so a
 	// notice showing up here means the routing regressed to the fallback.
-	app.runtimeEvents.emit = func(_ context.Context, name string, _ ...any) {
+	app.runtimeEvents.EmitFn = func(_ context.Context, name string, _ ...any) {
 		if name == "runtime:rebuilt" {
 			mu.Lock()
 			rebuilt = append(rebuilt, "VIA-APP-QUEUE")
@@ -80,12 +80,12 @@ func TestRuntimeRebuildsEmitRuntimeRebuiltForTab(t *testing.T) {
 		Scope:         "global",
 		WorkspaceRoot: globalTabWorkspaceRoot(),
 		Ready:         true,
-		model:         "old/old-model",
+		Model:         "old/old-model",
 		Ctrl:          ctrl,
-		sink:          &tabEventSink{tabID: "tab_rebuild_events", app: app, ctx: context.Background()},
-		disabledMCP:   map[string]ServerView{},
+		Sink:          newTabSink("tab_rebuild_events", app, context.Background()),
+		DisabledMCP:   map[string]ServerView{},
 	}
-	tab.sink.runtimeEvents.emit = sinkEmit
+	tab.Sink.RuntimeEvents.EmitFn = sinkEmit
 	app.tabs = map[string]*WorkspaceTab{tab.ID: tab}
 	app.tabOrder = []string{tab.ID}
 	app.activeTabID = tab.ID
@@ -151,12 +151,8 @@ func TestRuntimeReattachFencesPendingAskBeforeReplay(t *testing.T) {
 		payload []any
 	}
 	emitted := make(chan emittedEvent, 4)
-	sink := &tabEventSink{
-		tabID:        "tab-reattach",
-		ctx:          context.Background(),
-		runtimeEpoch: "runtime-new",
-	}
-	sink.runtimeEvents.emit = func(_ context.Context, name string, payload ...any) {
+	sink := newTabSink("tab-reattach", nil, context.Background())
+	sink.RuntimeEvents.EmitFn = func(_ context.Context, name string, payload ...any) {
 		emitted <- emittedEvent{name: name, payload: payload}
 	}
 
@@ -183,7 +179,7 @@ func TestRuntimeReattachFencesPendingAskBeforeReplay(t *testing.T) {
 	}
 
 	app := NewApp()
-	tab := &WorkspaceTab{ID: "tab-reattach", Ctrl: ctrl, sink: sink, Ready: true}
+	tab := &WorkspaceTab{ID: "tab-reattach", Ctrl: ctrl, Sink: sink, Ready: true}
 	app.replayPendingPromptsAfterRuntimeAttach(tab.ID, sink, ctrl, "runtime-new")
 
 	var got []emittedEvent

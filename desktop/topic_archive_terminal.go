@@ -145,10 +145,10 @@ func (a *App) forceReleaseTopicTabLeases(key string) {
 	released := 0
 	for _, tabs := range []map[string]*WorkspaceTab{a.tabs, a.detachedSessions} {
 		for _, tab := range tabs {
-			if tab == nil || tab.sessionLeaseRuntimeKey() != key {
+			if tab == nil || tab.SessionLeaseRuntimeKey() != key {
 				continue
 			}
-			tab.releaseSessionLeaseForKey(key)
+			tabReleaseSessionLeaseForKey(tab, key)
 			released++
 		}
 	}

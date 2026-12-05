@@ -43,13 +43,13 @@ func idleAllHeartbeatConversations(t *testing.T, app *App, ctrl *heartbeatExecut
 	app.mu.Lock()
 	var sinks []*tabEventSink
 	for _, tab := range app.tabs {
-		if tab != nil && tab.sink != nil {
-			sinks = append(sinks, tab.sink)
+		if tab != nil && tab.Sink != nil {
+			sinks = append(sinks, tab.Sink)
 		}
 	}
 	app.mu.Unlock()
 	for _, sink := range sinks {
-		sink.cancelTurnStart()
+		sink.CancelTurnStart()
 	}
 	ctrl.status = control.RuntimeStatus{}
 }

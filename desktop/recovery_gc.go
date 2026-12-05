@@ -136,7 +136,7 @@ func (a *App) sessionOpenInAnyTab(path string) bool {
 		if tab == nil {
 			continue
 		}
-		if sessionRuntimeKey(tab.currentSessionPath()) == key {
+		if sessionRuntimeKey(tabCurrentSessionPath(tab)) == key {
 			return true
 		}
 	}

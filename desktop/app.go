@@ -32,7 +32,7 @@ type App struct {
 
 	// bindingNoticeSeen records the task-211 binding-switch banner keys already
 	// shown in this process (audit-3 M2: per-process, not per-tab — reopening a
-	// settled session in a fresh tab must not warn again). Guarded by a.mu.
+	// settled session in a fresh tab must not warn again). Guarded by a.Mu.
 	bindingNoticeSeen map[string]bool
 
 	// autonomousMu guards the pending update target staged by the restart_update
@@ -214,7 +214,7 @@ type App struct {
 	configLoadForRootHook func(root string)
 
 	// runtimeByID/runtimeBySessionKey form the process-local ownership registry.
-	// App.mu guards both maps and every desktopSessionRuntime field.
+	// App.Mu guards both maps and every desktopSessionRuntime field.
 	runtimeByID         map[string]*desktopSessionRuntime
 	runtimeBySessionKey map[string]*desktopSessionRuntime
 
@@ -228,7 +228,7 @@ type App struct {
 
 	// projectTreeChangedHook is test-only: set once before any concurrency
 	// starts, then read lock-free from emitProjectTreeChanged (whose callers
-	// may or may not hold a.mu, so it cannot re-lock). Never write it after
+	// may or may not hold a.Mu, so it cannot re-lock). Never write it after
 	// startup.
 	projectTreeChangedHook func()
 	projectTreeRuntime     appstate.ProjectTreeRuntimeState
@@ -244,18 +244,18 @@ type App struct {
 	// boundary. Git identities are still revalidated after workspace leases are
 	// acquired; this mutex only prevents duplicate in-process Wails calls.
 	worktreeMergeMu sync.Mutex
-	// Worktree runtime reservations are ordered before App.mu. Runtime owners
+	// Worktree runtime reservations are ordered before App.Mu. Runtime owners
 	// hold this gate through final publication; callers must never acquire it
-	// under App.mu. Merge reservations cover both the source and isolated roots,
+	// under App.Mu. Merge reservations cover both the source and isolated roots,
 	// while cleanup reservations cover the complete allocation through removal.
 	worktreeReservations appstate.WorktreeRuntimeReservations
 	// navigationIntent linearizes frontend intent publication with the final
-	// merged-worktree removal before the runtime mutation barrier and App.mu.
+	// merged-worktree removal before the runtime mutation barrier and App.Mu.
 	navigationIntent appstate.NavigationIntentFence
 
 	// sessionRemovalMu serializes operations that remove visible or detached
 	// session bindings. Those operations may snapshot controllers before
-	// deletion; keep that snapshot outside a.mu, but do not let DeleteSession or
+	// deletion; keep that snapshot outside a.Mu, but do not let DeleteSession or
 	// topic/workspace removal trash the same files while it is in flight.
 	sessionRemovalMu sync.Mutex
 
@@ -264,7 +264,7 @@ type App struct {
 	// pass the tab-identity check at swap time, while MCP launch authorization racing
 	// a toggle/reconnect can restore stale tools or launch a second single-instance
 	// server. MCP paths insert extensionBuildMu between runtimeRebuildMu and
-	// runtimeAdmissionMu; both orders end at App.mu -> Host/Registry.
+	// runtimeAdmissionMu; both orders end at App.Mu -> Host/Registry.
 	runtimeRebuildMu sync.Mutex
 	// runtimeAdmissionMu is the runtime lifecycle barrier. Foreground turn-start
 	// tokens and the short publication phase of asynchronous controller builds
@@ -300,7 +300,7 @@ type App struct {
 	// foreground_subagents.go). Foreground children block inside the parent
 	// turn and never register as jobs, so the capsule's job-based running
 	// list cannot see them; this registry is the third running-work source.
-	// Lazy-init under its own mutex — never held together with a.mu.
+	// Lazy-init under its own mutex — never held together with a.Mu.
 	foregroundSubagentsMu sync.RWMutex
 	foregroundSubagents   map[string]map[string]appstate.ForegroundSubagentEntry
 
@@ -316,14 +316,14 @@ type App struct {
 	// Entries are added when a switch spawns the goroutine and removed when it
 	// exits; a switch arriving mid-rebuild coalesces onto the running
 	// goroutine (latest level wins). Same lazy-init contract as
-	// foregroundSubagents: guarded by its own mutex, never held with a.mu.
+	// foregroundSubagents: guarded by its own mutex, never held with a.Mu.
 	asyncEffortMu      sync.Mutex
 	asyncEffortRebuild map[string]*appstate.AsyncEffortRebuildState
 
 	// collabParkWaiters tracks the per-tab deferred-park goroutines (task 738):
 	// collaboration stand-up tabs whose park attempt raced the async controller
 	// build. The waiter parks the tab once the runtime publishes; entries are
-	// added and removed under a.mu and never persisted.
+	// added and removed under a.Mu and never persisted.
 	collabParkWaiters map[string]bool
 
 	// heartbeatParkWaiters tracks the per-tab deferred-park goroutines for
@@ -331,7 +331,7 @@ type App struct {
 	// park yet (busy turn, controller still building). The waiter parks the
 	// tab once its own turn goes idle; heartbeatTopicTabVisible reads the map
 	// to keep a pending tab from counting as user-opened. Same locking contract
-	// as collabParkWaiters: added and removed under a.mu, never persisted.
+	// as collabParkWaiters: added and removed under a.Mu, never persisted.
 	heartbeatParkWaiters map[string]bool
 
 	// historySliceMu guards the windowed-history background bookkeeping:
@@ -373,7 +373,7 @@ type App struct {
 
 	appstate.TabsSaveState
 	// tabsSaveQueue (task 653) defers the desktop-tabs.json write out of the
-	// App.mu critical section: saveTabsLocked collects under the lock and
+	// App.Mu critical section: saveTabsLocked collects under the lock and
 	// enqueues; one flusher goroutine (started by App.startup) coalesces and
 	// writes. Before the flusher starts, enqueues fall back to the pre-653
 	// synchronous write. See tabs_save_queue.go.
@@ -406,7 +406,7 @@ type App struct {
 	mcpAppsSandbox mcpAppsSandbox
 
 	// terminals owns local PTY/ConPTY sessions. It is intentionally separate
-	// from chat runtimes: terminal lifecycle must never acquire App.mu or the
+	// from chat runtimes: terminal lifecycle must never acquire App.Mu or the
 	// controller rebuild locks while process I/O is blocked.
 	terminals *terminalManager
 

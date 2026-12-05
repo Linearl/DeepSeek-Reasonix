@@ -29,7 +29,7 @@ func TestTerminalStartupFailureRemainsInProjectHistoryAfterRestart(t *testing.T)
 	failed := &WorkspaceTab{
 		ID: "failed", Scope: "project", WorkspaceRoot: projectRoot,
 		TopicID: topicID, TopicTitle: topicTitle, SessionPath: sessionPath,
-		Ready: true, disabledMCP: map[string]ServerView{},
+		Ready: true, DisabledMCP: map[string]ServerView{},
 	}
 	app.tabs[failed.ID] = failed
 	app.tabOrder = []string{failed.ID}

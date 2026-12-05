@@ -27,7 +27,7 @@ func TestDecisionPatternsInjectRequiresAutopilotAndPending(t *testing.T) {
 	tab := &WorkspaceTab{ID: "t1", Scope: "global"}
 
 	// 非 autopilot：即便 pending 被意外置位也不注入（同源判定的双保险分支）。
-	tab.decisionPatternsPending.Store(true)
+	tab.DecisionPatternsPending.Store(true)
 	if block, ok := app.decisionPatternsInjectBlock(tab); ok || block != "" {
 		t.Fatalf("non-autopilot tab must never inject, got ok=%v block=%q", ok, block)
 	}
@@ -38,11 +38,11 @@ func TestDecisionPatternsInjectRequiresAutopilotAndPending(t *testing.T) {
 
 	// autopilot + pending：允许进入读文件步骤。用户目录被隔离且开关默认关，
 	// 读到的内容为空 → 不注入，但 pending 已被消费。
-	tab.autopilot = true
+	tab.Autopilot = true
 	if block, ok := app.decisionPatternsInjectBlock(tab); ok || block != "" {
 		t.Fatalf("switch off must not inject, got ok=%v block=%q", ok, block)
 	}
-	if tab.decisionPatternsPending.Load() {
+	if tab.DecisionPatternsPending.Load() {
 		t.Fatal("pending must be consumed even when the file read yields nothing (no retry churn)")
 	}
 	// pending 已清：第二条消息不再进入读步骤。
@@ -89,37 +89,37 @@ func TestDecisionPatternsBlockBodyFramesContent(t *testing.T) {
 
 func TestDecisionPatternsRearmOnCompactionDone(t *testing.T) {
 	app := NewApp()
-	tab := &WorkspaceTab{ID: "t2", Scope: "global", autopilot: true}
+	tab := &WorkspaceTab{ID: "t2", Scope: "global", Autopilot: true}
 	app.mu.Lock()
 	app.tabs = map[string]*WorkspaceTab{"t2": tab}
 	app.mu.Unlock()
 
 	success := event.Event{Kind: event.CompactionDone, Compaction: event.Compaction{Trigger: "auto", Summary: "briefing"}}
 	app.rearmDecisionPatternsForTab("t2", success)
-	if !tab.decisionPatternsPending.Load() {
+	if !tab.DecisionPatternsPending.Load() {
 		t.Fatal("successful compaction must re-arm injection for an autopilot tab")
 	}
 
 	// aborted pass（空 Summary）：不重注入。
-	tab.decisionPatternsPending.Store(false)
+	tab.DecisionPatternsPending.Store(false)
 	aborted := event.Event{Kind: event.CompactionDone, Compaction: event.Compaction{Trigger: "auto"}}
 	app.rearmDecisionPatternsForTab("t2", aborted)
-	if tab.decisionPatternsPending.Load() {
+	if tab.DecisionPatternsPending.Load() {
 		t.Fatal("aborted compaction must not re-arm (old context still intact)")
 	}
 
 	// 非 autopilot：不置位。
-	tab.autopilot = false
+	tab.Autopilot = false
 	app.rearmDecisionPatternsForTab("t2", success)
-	if tab.decisionPatternsPending.Load() {
+	if tab.DecisionPatternsPending.Load() {
 		t.Fatal("non-autopilot tab must not re-arm")
 	}
-	tab.autopilot = true
+	tab.Autopilot = true
 
 	// 非 CompactionDone 事件：不置位。
-	tab.decisionPatternsPending.Store(false)
+	tab.DecisionPatternsPending.Store(false)
 	app.rearmDecisionPatternsForTab("t2", event.Event{Kind: event.TurnDone})
-	if tab.decisionPatternsPending.Load() {
+	if tab.DecisionPatternsPending.Load() {
 		t.Fatal("non-compaction events must not re-arm")
 	}
 	// 未知 tab：安全。
@@ -150,8 +150,8 @@ func TestSubmitToTabSwitchOffInjectsNothing(t *testing.T) {
 	app.mu.RLock()
 	tab := app.tabs["test"]
 	app.mu.RUnlock()
-	tab.autopilot = true
-	tab.decisionPatternsPending.Store(true) // 即便意外置位，开关关也必须零注入
+	tab.Autopilot = true
+	tab.DecisionPatternsPending.Store(true) // 即便意外置位，开关关也必须零注入
 
 	const prompt = "继续推进任务"
 	app.SubmitToTab("test", prompt)
@@ -163,7 +163,7 @@ func TestSubmitToTabSwitchOffInjectsNothing(t *testing.T) {
 	if !strings.Contains(composed, prompt) {
 		t.Fatalf("user input must reach the model untouched, got %q", composed)
 	}
-	if tab.decisionPatternsPending.Load() {
+	if tab.DecisionPatternsPending.Load() {
 		t.Fatal("pending consumed by the submission even in the off state (no retry churn)")
 	}
 }
@@ -207,8 +207,8 @@ func TestSubmitToTabAutopilotInjectsDecisionPatternsOnce(t *testing.T) {
 	app.mu.RLock()
 	tab := app.tabs["test"]
 	app.mu.RUnlock()
-	tab.autopilot = true
-	tab.decisionPatternsPending.Store(true)
+	tab.Autopilot = true
+	tab.DecisionPatternsPending.Store(true)
 
 	app.SubmitToTab("test", "继续推进")
 	composed := <-runner.started
@@ -219,7 +219,7 @@ func TestSubmitToTabAutopilotInjectsDecisionPatternsOnce(t *testing.T) {
 	if !strings.Contains(composed, "用户消息：\n继续推进") {
 		t.Fatalf("user words must follow the block, got %q", composed)
 	}
-	if tab.decisionPatternsPending.Load() {
+	if tab.DecisionPatternsPending.Load() {
 		t.Fatal("pending must be consumed by the first injection")
 	}
 
@@ -351,8 +351,8 @@ func armDecisionPatternsForTest(t *testing.T, path string, layered bool) (*App, 
 	if err := app.SetDecisionPatternFilePath(path); err != nil {
 		t.Fatal(err)
 	}
-	tab := &WorkspaceTab{ID: "t-l1772", Scope: "global", autopilot: true}
-	tab.decisionPatternsPending.Store(true)
+	tab := &WorkspaceTab{ID: "t-l1772", Scope: "global", Autopilot: true}
+	tab.DecisionPatternsPending.Store(true)
 	return app, tab
 }
 
@@ -372,7 +372,7 @@ func TestDecisionPatternsLayeredSwitchOffByteIdentical(t *testing.T) {
 	if want := decisionPatternsBlockBody(strings.TrimSpace(string(raw))); block != want {
 		t.Fatalf("layered-off block must be byte-identical to the legacy full-content block\ngot:  %q\nwant: %q", block, want)
 	}
-	if tab.decisionPatternsPending.Load() {
+	if tab.DecisionPatternsPending.Load() {
 		t.Fatal("pending must be consumed by the injection")
 	}
 }

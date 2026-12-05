@@ -78,7 +78,7 @@ func TestRetryInboxItemAutoHealsStaleWriteAuthorityAndRedrives(t *testing.T) {
 		t.Fatalf("acquire lease: %v", err)
 	}
 	t.Cleanup(lease.Release)
-	tab.adoptSessionLease(lease)
+	tabAdoptSessionLease(tab, lease)
 	if err := control.IssueAndBindWriteAuthority(ctrl, lease); err != nil {
 		t.Fatalf("bind first generation: %v", err)
 	}
@@ -128,7 +128,7 @@ func TestResumeInboxAutoHealsStaleWriteAuthorityAndRedrives(t *testing.T) {
 	if err := ctrl.SetInboxPausedPassive(true); err != nil {
 		t.Fatalf("pause inbox: %v", err)
 	}
-	tab.adoptSessionLease(lease)
+	tabAdoptSessionLease(tab, lease)
 	if err := control.IssueAndBindWriteAuthority(ctrl, lease); err != nil {
 		t.Fatalf("bind first generation: %v", err)
 	}
@@ -246,7 +246,7 @@ func TestInboxHealConcurrentTakeoverConvergesToSingleLiveAuthority(t *testing.T)
 	if err != nil {
 		t.Fatalf("acquire lease: %v", err)
 	}
-	tab.adoptSessionLease(lease)
+	tabAdoptSessionLease(tab, lease)
 	if err := control.IssueAndBindWriteAuthority(ctrl, lease); err != nil {
 		t.Fatalf("bind first generation: %v", err)
 	}
@@ -278,9 +278,9 @@ func TestInboxHealConcurrentTakeoverConvergesToSingleLiveAuthority(t *testing.T)
 		extra.Release()
 		t.Fatal("a second lease acquire succeeded — concurrent heals minted a duplicate holder")
 	}
-	tab.sessionLeaseMu.Lock()
-	adopted := tab.sessionLease
-	tab.sessionLeaseMu.Unlock()
+	tab.SessionLeaseMu.Lock()
+	adopted := tab.SessionLease
+	tab.SessionLeaseMu.Unlock()
 	if adopted == nil || adopted.Released() {
 		t.Fatal("tab did not converge on a live lease after concurrent heals")
 	}
@@ -303,7 +303,7 @@ func TestInboxHealthySurfacesNeverHeal(t *testing.T) {
 		t.Fatalf("acquire lease: %v", err)
 	}
 	t.Cleanup(lease.Release)
-	tab.adoptSessionLease(lease)
+	tabAdoptSessionLease(tab, lease)
 	if err := control.IssueAndBindWriteAuthority(ctrl, lease); err != nil {
 		t.Fatalf("bind authority: %v", err)
 	}
@@ -339,7 +339,7 @@ func TestHealedNoticeStaysSilentWhenItemStaysQueued(t *testing.T) {
 	if err := ctrl.SetInboxPausedPassive(true); err != nil {
 		t.Fatalf("pause inbox: %v", err)
 	}
-	tab.adoptSessionLease(lease)
+	tabAdoptSessionLease(tab, lease)
 	if err := control.IssueAndBindWriteAuthority(ctrl, lease); err != nil {
 		t.Fatalf("bind authority: %v", err)
 	}

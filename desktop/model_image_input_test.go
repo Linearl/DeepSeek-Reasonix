@@ -200,16 +200,16 @@ func TestImageInputSaveDefersAllTabsUntilNextTurn(t *testing.T) {
 	app.readyHook = func() {}
 	app.setTestCtrl(active, "relay/relay-model")
 	app.activeTab().WorkspaceRoot = root
-	otherTab := &WorkspaceTab{ID: "other-image", Scope: "global", WorkspaceRoot: root, model: "relay/relay-model", Label: "relay/relay-model", Ctrl: other, Ready: true, disabledMCP: map[string]ServerView{}}
-	otherTab.sink = &tabEventSink{tabID: otherTab.ID, app: app, ctx: context.Background()}
+	otherTab := &WorkspaceTab{ID: "other-image", Scope: "global", WorkspaceRoot: root, Model: "relay/relay-model", Label: "relay/relay-model", Ctrl: other, Ready: true, DisabledMCP: map[string]ServerView{}}
+	otherTab.Sink = newTabSink(otherTab.ID, app, context.Background())
 	app.tabs[otherTab.ID] = otherTab
-	installNoopRuntimeEvents(app, otherTab.sink)
+	installNoopRuntimeEvents(app, otherTab.Sink)
 	t.Cleanup(func() {
 		for _, tab := range app.tabs {
 			if tab.Ctrl != nil {
 				tab.Ctrl.Close()
 			}
-			tab.releaseSessionLease()
+			tab.ReleaseSessionLease()
 		}
 	})
 	on := true

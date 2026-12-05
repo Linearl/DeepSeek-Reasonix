@@ -117,7 +117,7 @@ func TestPinnedSessionMetaKeepsProjectBindingOutsideKnownDirectories(t *testing.
 		TopicID:       topicID,
 		TopicTitle:    topicTitle,
 		SessionPath:   sessionPath,
-		disabledMCP:   map[string]ServerView{},
+		DisabledMCP:   map[string]ServerView{},
 	}
 	app.tabs[tab.ID] = tab
 	app.tabOrder = []string{tab.ID}

@@ -174,7 +174,7 @@ func TestBatchTrashTopicsReportsPartialFailure(t *testing.T) {
 				TopicTitle:    "Batch running",
 				Ctrl:          ctrl,
 				Ready:         true,
-				disabledMCP:   map[string]ServerView{},
+				DisabledMCP:   map[string]ServerView{},
 			},
 		},
 		tabOrder:    []string{"running"},

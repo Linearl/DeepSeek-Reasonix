@@ -30,7 +30,7 @@ func (a *App) sessionCatalogTargets() []sessioncatalog.DirectoryTarget {
 			if tab == nil {
 				return
 			}
-			path := strings.TrimSpace(tab.currentSessionPath())
+			path := strings.TrimSpace(tabCurrentSessionPath(tab))
 			if path == "" {
 				return
 			}
@@ -60,7 +60,7 @@ func (a *App) indexRestoredSessionPaths(ctx context.Context, catalog *sessioncat
 		if tab == nil {
 			return
 		}
-		path := strings.TrimSpace(tab.currentSessionPath())
+		path := strings.TrimSpace(tabCurrentSessionPath(tab))
 		if path == "" {
 			return
 		}

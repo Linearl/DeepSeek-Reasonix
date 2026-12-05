@@ -102,7 +102,7 @@ func workspaceName(path string) string {
 }
 
 // tabWorkspaceNameForScope resolves the display name for a tab's workspace.
-// Callers pass tab.Scope copied under a.mu instead of re-reading the tab.
+// Callers pass tab.Scope copied under a.Mu instead of re-reading the tab.
 func tabWorkspaceNameForScope(scope, cwd string) string {
 	if scope == "global" {
 		return globalProjectTitle()
@@ -246,7 +246,7 @@ func (a *App) removeWorkspaceSessions(dir string) (*WorkspaceTab, error) {
 		if len(a.tabs) == 0 {
 			fallback = a.createTabEntry("global", globalTabWorkspaceRoot(), "")
 			fallback.TopicTitle = "Global"
-			fallback.sink = &tabEventSink{tabID: fallback.ID, app: a, ctx: a.ctx}
+			fallback.Sink = newTabSink(fallback.ID, a, a.ctx)
 			a.tabs[fallback.ID] = fallback
 			a.tabOrder = append(a.tabOrder, fallback.ID)
 			a.activeTabID = fallback.ID
@@ -272,15 +272,15 @@ func (a *App) removeWorkspaceSessions(dir string) (*WorkspaceTab, error) {
 }
 
 // workspaceHasRunningSessions reports whether any tab bound to dir still has
-// active runtime work. Callers hold a.mu.
+// active runtime work. Callers hold a.Mu.
 func (a *App) workspaceHasRunningSessions(dir string) bool {
 	for _, tab := range a.tabs {
-		if tabInWorkspace(tab, dir) && tab.hasActiveRuntimeWork() {
+		if tabInWorkspace(tab, dir) && tab.HasActiveRuntimeWork() {
 			return true
 		}
 	}
 	for _, tab := range a.detachedSessions {
-		if tabInWorkspace(tab, dir) && tab.hasActiveRuntimeWork() {
+		if tabInWorkspace(tab, dir) && tab.HasActiveRuntimeWork() {
 			return true
 		}
 	}

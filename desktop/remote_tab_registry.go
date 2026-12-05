@@ -10,8 +10,8 @@ import (
 	"time"
 )
 
-// hasRemoteTabSurface is called while App.mu protects the local registry.
-// The repository lock order is local App.mu before remoteTabMu.
+// hasRemoteTabSurface is called while App.Mu protects the local registry.
+// The repository lock order is local App.Mu before remoteTabMu.
 func (a *App) hasRemoteTabSurface() bool {
 	a.remoteTabMu.Lock()
 	defer a.remoteTabMu.Unlock()

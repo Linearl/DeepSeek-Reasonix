@@ -524,9 +524,9 @@ func TestTerminalWorkspaceRebindClosesOldSessionsAndReopensTheTabGate(t *testing
 	}
 
 	app.applySessionBindingToTab(tab, sessionBinding{
-		path:          filepath.Join(newRoot, "new-session.jsonl"),
-		scope:         "project",
-		workspaceRoot: newRoot,
+		Path:          filepath.Join(newRoot, "new-session.jsonl"),
+		Scope:         "project",
+		WorkspaceRoot: newRoot,
 	})
 
 	select {

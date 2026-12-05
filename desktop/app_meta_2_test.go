@@ -113,7 +113,7 @@ func TestSetTokenModeDeliveryRebuildsAndPersistsProfile(t *testing.T) {
 	if got := old.QualityFloor(); got != control.QualityFloorDelivery {
 		t.Fatalf("controller QualityFloor = %q, want delivery", got)
 	}
-	if got := tab.qualityFloor; got != control.QualityFloorDelivery {
+	if got := tab.QualityFloor; got != control.QualityFloorDelivery {
 		t.Fatalf("tab qualityFloor = %q, want delivery", got)
 	}
 
@@ -154,10 +154,10 @@ func TestSetTokenModeReusesCurrentSessionLease(t *testing.T) {
 		ID:          "tab_a",
 		Scope:       "global",
 		Ready:       true,
-		model:       "old/old-model",
+		Model:       "old/old-model",
 		Ctrl:        oldCtrl,
-		sink:        &tabEventSink{tabID: "tab_a", app: app},
-		disabledMCP: map[string]ServerView{},
+		Sink:        newTabSink("tab_a", app, nil),
+		DisabledMCP: map[string]ServerView{},
 	}
 	app.tabs = map[string]*WorkspaceTab{tab.ID: tab}
 	app.tabOrder = []string{tab.ID}
@@ -166,10 +166,10 @@ func TestSetTokenModeReusesCurrentSessionLease(t *testing.T) {
 		if tab.Ctrl != nil {
 			tab.Ctrl.Close()
 		}
-		tab.releaseSessionLease()
+		tab.ReleaseSessionLease()
 	})
 
-	if err := tab.ensureSessionLease(path); err != nil {
+	if err := tabEnsureSessionLease(tab, path); err != nil {
 		t.Fatalf("ensureSessionLease: %v", err)
 	}
 	notices := captureTabNotices(app, tab)
@@ -177,8 +177,8 @@ func TestSetTokenModeReusesCurrentSessionLease(t *testing.T) {
 		t.Fatalf("SetTokenModeForTab: %v", err)
 	}
 	assertDeprecatedExecutionModeNoop(t, app, tab, oldCtrl, *notices)
-	if tab.sessionLease == nil || sessionRuntimeKey(tab.sessionLease.Path()) != sessionRuntimeKey(path) {
-		t.Fatalf("session lease path = %q, want %q", tab.currentSessionPath(), path)
+	if tab.SessionLease == nil || sessionRuntimeKey(tab.SessionLease.Path()) != sessionRuntimeKey(path) {
+		t.Fatalf("session lease path = %q, want %q", tabCurrentSessionPath(tab), path)
 	}
 	history := tab.Ctrl.History()
 	if len(history) < 2 || history[1].Role != provider.RoleUser || history[1].Content != "hello" {
@@ -226,10 +226,10 @@ func TestSetTokenModeLeaseHeldKeepsCurrentController(t *testing.T) {
 		ID:          "tab_a",
 		Scope:       "global",
 		Ready:       true,
-		model:       "old/old-model",
+		Model:       "old/old-model",
 		Ctrl:        oldCtrl,
-		sink:        &tabEventSink{tabID: "tab_a", app: app},
-		disabledMCP: map[string]ServerView{},
+		Sink:        newTabSink("tab_a", app, nil),
+		DisabledMCP: map[string]ServerView{},
 	}
 	app.tabs = map[string]*WorkspaceTab{tab.ID: tab}
 	app.tabOrder = []string{tab.ID}
@@ -287,8 +287,8 @@ func TestSetTokenModeMigratesStaleOfficialDeepSeekTabModel(t *testing.T) {
 	}
 	// SetTokenMode does not rebuild, so stale model aliases stay put
 	// (migration still runs on model/effort rebuilds).
-	if tab.model != "deepseek-flash/deepseek-v4-flash" {
-		t.Fatalf("tab model = %q, want unchanged stale ref without rebuild", tab.model)
+	if tab.Model != "deepseek-flash/deepseek-v4-flash" {
+		t.Fatalf("tab model = %q, want unchanged stale ref without rebuild", tab.Model)
 	}
 	assertDeprecatedExecutionModeNoop(t, app, tab, old, *notices)
 }
@@ -586,7 +586,7 @@ func TestClearSessionCancelsRunningRuntimeAndKeepsTopic(t *testing.T) {
 	if _, err := os.Stat(path); !os.IsNotExist(err) {
 		t.Fatalf("old cleared session artifacts should be removed, stat err = %v", err)
 	}
-	if got := tab.currentSessionPath(); got == "" || got == path {
+	if got := tabCurrentSessionPath(tab); got == "" || got == path {
 		t.Fatalf("new session path = %q, want fresh path", got)
 	}
 }

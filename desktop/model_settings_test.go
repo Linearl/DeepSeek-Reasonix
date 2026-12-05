@@ -32,7 +32,7 @@ func modelSettingsBootTab(t *testing.T, app *App, id, root, model string) *Works
 	path := filepath.Join(ctrl.SessionDir(), id+".jsonl")
 	history := append(ctrl.History(), provider.Message{Role: provider.RoleUser, Content: "keep history " + id})
 	ctrl.AdoptHistory(history, path)
-	tab := &WorkspaceTab{ID: id, Scope: "project", WorkspaceRoot: root, Ready: true, Ctrl: ctrl, model: model, SessionPath: path, disabledMCP: map[string]ServerView{}, sink: &tabEventSink{tabID: id, app: app}}
+	tab := &WorkspaceTab{ID: id, Scope: "project", WorkspaceRoot: root, Ready: true, Ctrl: ctrl, Model: model, SessionPath: path, DisabledMCP: map[string]ServerView{}, Sink: newTabSink(id, app, nil)}
 	if app.tabs == nil {
 		app.tabs = map[string]*WorkspaceTab{}
 	}
@@ -41,12 +41,12 @@ func modelSettingsBootTab(t *testing.T, app *App, id, root, model string) *Works
 	if err := app.saveTabSessionMeta(tab, path); err != nil {
 		t.Fatal(err)
 	}
-	installNoopRuntimeEvents(app, tab.sink)
+	installNoopRuntimeEvents(app, tab.Sink)
 	t.Cleanup(func() {
 		if tab.Ctrl != nil {
 			tab.Ctrl.Close()
 		}
-		tab.releaseSessionLease()
+		tab.ReleaseSessionLease()
 	})
 	return tab
 }
@@ -69,11 +69,11 @@ func TestModelSettingsRemovalRetryKeepsFailedTargetAndAppliesInactiveSibling(t *
 		t.Fatal(err)
 	}
 	result := app.RetryModelSettingsApplication(broken.ID)
-	if result.Application != "failed" || broken.Ctrl != oldBroken || broken.model != oldRef {
+	if result.Application != "failed" || broken.Ctrl != oldBroken || broken.Model != oldRef {
 		t.Fatalf("failed target was not preserved: %+v", result)
 	}
 	result = app.RetryModelSettingsApplication(working.ID)
-	if working.Ctrl == oldWorking || working.model != newRef || broken.Ctrl != oldBroken {
+	if working.Ctrl == oldWorking || working.Model != newRef || broken.Ctrl != oldBroken {
 		t.Fatal("retry did not target the inactive sibling")
 	}
 	for _, tab := range []*WorkspaceTab{broken, working} {
@@ -89,7 +89,7 @@ func TestModelSettingsRemovalRetryKeepsFailedTargetAndAppliesInactiveSibling(t *
 	if admission, accepted, err := app.beginTabTurn(broken.ID, false); err == nil {
 		admission.abort()
 		applied, desired, stateErr := accepted.(modelSettingsSnapshot).ModelSettingsState()
-		t.Fatalf("failed target accepted: old=%v model=%q rootMatches=%v fresh=%v stateErr=%v status=%+v", accepted == oldBroken, broken.model, broken.WorkspaceRoot == brokenRoot, applied == desired, stateErr, app.GetModelSettingsApplication())
+		t.Fatalf("failed target accepted: old=%v model=%q rootMatches=%v fresh=%v stateErr=%v status=%+v", accepted == oldBroken, broken.Model, broken.WorkspaceRoot == brokenRoot, applied == desired, stateErr, app.GetModelSettingsApplication())
 	}
 }
 
@@ -184,7 +184,7 @@ func TestModelSettingsQueuedFollowupAppliesLatestBeforeDispatch(t *testing.T) {
 		t.Fatal(err)
 	}
 	done := make(chan struct{}, 1)
-	tab.sink.SetBotSink(event.FuncSink(func(e event.Event) {
+	tab.Sink.SetBotSink(event.FuncSink(func(e event.Event) {
 		if e.Kind == event.TurnDone {
 			done <- struct{}{}
 		}
@@ -239,11 +239,11 @@ func TestModelSettingsStartupPublicationRejectsCandidateBuiltBeforeSave(t *testi
 	app.ctx = context.Background()
 	app.readyHook = func() {}
 	app.stopDeferredRebuildRetry()
-	tab := &WorkspaceTab{ID: "startup", Scope: "project", WorkspaceRoot: t.TempDir(), model: oldRef, disabledMCP: map[string]ServerView{}, sink: &tabEventSink{tabID: "startup", app: app}}
+	tab := &WorkspaceTab{ID: "startup", Scope: "project", WorkspaceRoot: t.TempDir(), Model: oldRef, DisabledMCP: map[string]ServerView{}, Sink: newTabSink("startup", app, nil)}
 	app.tabs = map[string]*WorkspaceTab{tab.ID: tab}
 	app.tabOrder = []string{tab.ID}
 	app.activeTabID = tab.ID
-	installNoopRuntimeEvents(app, tab.sink)
+	installNoopRuntimeEvents(app, tab.Sink)
 	entered, release, done := make(chan struct{}), make(chan struct{}), make(chan struct{})
 	var once sync.Once
 	previousHook := sessionLeaseAcquireHookForTest
@@ -253,7 +253,7 @@ func TestModelSettingsStartupPublicationRejectsCandidateBuiltBeforeSave(t *testi
 		if tab.Ctrl != nil {
 			tab.Ctrl.Close()
 		}
-		tab.releaseSessionLease()
+		tab.ReleaseSessionLease()
 	})
 	go func() { defer close(done); app.buildTabController(tab) }()
 	select {
@@ -272,7 +272,7 @@ func TestModelSettingsStartupPublicationRejectsCandidateBuiltBeforeSave(t *testi
 	case <-time.After(10 * time.Second):
 		t.Fatal("startup did not settle after save")
 	}
-	if tab.Ctrl != nil || !tab.modelApplication.startupRetry {
+	if tab.Ctrl != nil || !tab.ModelApplication.StartupRetry {
 		t.Fatalf("stale candidate published: controller=%T error=%q", tab.Ctrl, tab.StartupErr)
 	}
 	sessionLeaseAcquireHookForTest = previousHook
@@ -512,14 +512,14 @@ func TestModelSettingsRunningToolContinuationKeepsOldConnection(t *testing.T) {
 	path := filepath.Join(old.SessionDir(), "snapshot-test.jsonl")
 	old.AdoptHistory(old.History(), path)
 	tab.SessionPath = path
-	installNoopRuntimeEvents(app, tab.sink)
+	installNoopRuntimeEvents(app, tab.Sink)
 	t.Cleanup(func() {
 		once.Do(func() { close(release) })
 		cancel()
 		if tab.Ctrl != nil {
 			tab.Ctrl.Close()
 		}
-		tab.releaseSessionLease()
+		tab.ReleaseSessionLease()
 	})
 	if needed, err := modelSettingsNeedApply(old); err != nil || needed {
 		t.Fatalf("fresh boot stale: %v %v", needed, err)

@@ -70,16 +70,16 @@ func TestAlignReusableBlankTabModelSeedsResolvedLabel(t *testing.T) {
 		ID:          "tab_label_align",
 		Scope:       "global",
 		Ready:       false,
-		model:       "prov-a/model-a2",
-		disabledMCP: map[string]ServerView{},
+		Model:       "prov-a/model-a2",
+		DisabledMCP: map[string]ServerView{},
 	}
-	tab.sink = &tabEventSink{tabID: tab.ID, app: app}
+	tab.Sink = newTabSink(tab.ID, app, nil)
 	tab.Ctrl = nil
 	app.tabs = map[string]*WorkspaceTab{tab.ID: tab}
 	app.tabOrder = []string{tab.ID}
 	app.activeTabID = tab.ID
 	t.Cleanup(func() {
-		tab.releaseSessionLease()
+		tab.ReleaseSessionLease()
 		if tab.Ctrl != nil {
 			tab.Ctrl.Close()
 		}
@@ -90,7 +90,7 @@ func TestAlignReusableBlankTabModelSeedsResolvedLabel(t *testing.T) {
 	}
 	app.mu.RLock()
 	label := tab.Label
-	model := tab.model
+	model := tab.Model
 	app.mu.RUnlock()
 	if label != "model-a1" {
 		t.Fatalf("pre-build tab.Label = %q, want model-a1 (resolved display name, not the provider ref)", label)

@@ -36,16 +36,16 @@ func autopilotGateTestApp(t *testing.T, approvalMode string) (*App, *WorkspaceTa
 	app.readyHook = func() {}
 	codes := &[]string{}
 	tab := testTab("ap-gate", t.TempDir())
-	tab.toolApprovalMode = normalizeToolApprovalMode(approvalMode)
+	tab.ToolApprovalMode = normalizeToolApprovalMode(approvalMode)
 	// The live controller is the snapshot's first source for the current
 	// approval mode — keep it in sync with the preset.
 	if tab.Ctrl != nil {
-		tab.Ctrl.SetToolApprovalMode(tab.toolApprovalMode)
+		tab.Ctrl.SetToolApprovalMode(tab.ToolApprovalMode)
 	}
-	tab.sink = &tabEventSink{tabID: tab.ID, app: app}
+	tab.Sink = newTabSink(tab.ID, app, nil)
 	// tabEventSink carries its own runtime emitter (a different instance than
 	// the App-level one), so the capture hooks the sink's emitter.
-	tab.sink.runtimeEvents.emit = func(_ context.Context, _ string, payload ...any) {
+	tab.Sink.RuntimeEvents.EmitFn = func(_ context.Context, _ string, payload ...any) {
 		for _, p := range payload {
 			switch wire := p.(type) {
 			case wireEventTab:
@@ -59,7 +59,7 @@ func autopilotGateTestApp(t *testing.T, approvalMode string) (*App, *WorkspaceTa
 			}
 		}
 	}
-	tab.sink.setContext(context.Background()) // without a ctx the sink buffers runtime events instead of emitting
+	tab.Sink.SetContext(context.Background()) // without a ctx the sink buffers runtime events instead of emitting
 	app.tabs = map[string]*WorkspaceTab{tab.ID: tab}
 	app.tabOrder = []string{tab.ID}
 	app.activeTabID = tab.ID
@@ -113,21 +113,21 @@ func TestAutopilotCollaborationModeMatrix(t *testing.T) {
 	for _, mode := range []string{control.ToolApprovalAsk, control.ToolApprovalAuto, control.ToolApprovalYolo} {
 		app, tab, codes := autopilotGateTestApp(t, mode)
 		app.SetCollaborationModeForTab(tab.ID, "autopilot")
-		if !tab.autopilot {
-			t.Fatalf("mode %q: tab.autopilot = false, want true (the tier switch auto-satisfies yolo)", mode)
+		if !tab.Autopilot {
+			t.Fatalf("mode %q: tab.Autopilot = false, want true (the tier switch auto-satisfies yolo)", mode)
 		}
-		if tab.autopilotMaxRuntime <= 0 {
+		if tab.AutopilotMaxRuntime <= 0 {
 			t.Fatalf("mode %q: autopilot on must carry a runtime bound", mode)
 		}
 		// Autopilot implies yolo: the tab posture must land there in the same
 		// switch, whatever it was before.
-		if tab.toolApprovalMode != control.ToolApprovalYolo {
-			t.Fatalf("mode %q: tab.toolApprovalMode = %q, want yolo (assumed)", mode, tab.toolApprovalMode)
+		if tab.ToolApprovalMode != control.ToolApprovalYolo {
+			t.Fatalf("mode %q: tab.ToolApprovalMode = %q, want yolo (assumed)", mode, tab.ToolApprovalMode)
 		}
 		// X4 断点 B: the applied flag must reach the composer's wire value —
 		// this used to render "normal" forever (view structurally incapable
 		// of "autopilot"), hiding the state the user just switched on.
-		if got := app.tabRuntimeSnapshot(tab).collaborationMode(); got != "autopilot" {
+		if got := app.tabRuntimeSnapshot(tab).CollaborationMode(); got != "autopilot" {
 			t.Fatalf("mode %q: collaboration mode = %q, want autopilot (applied)", mode, got)
 		}
 		// 任务 711: the tab-strip wire value (ListTabs TabMeta, fed by
@@ -163,13 +163,13 @@ func TestAutopilotTierPreservesTaskDimension(t *testing.T) {
 		t.Fatal(err)
 	}
 	app.SetCollaborationModeForTab(tab.ID, "autopilot")
-	if !tab.autopilot {
+	if !tab.Autopilot {
 		t.Fatal("tier switch must turn autopilot on")
 	}
-	if got := app.tabRuntimeSnapshot(tab).currentGoal(); got != "unattended objective" {
+	if got := app.tabRuntimeSnapshot(tab).CurrentGoal(); got != "unattended objective" {
 		t.Fatalf("goal after autopilot tier switch = %q, want it preserved (goal × autopilot)", got)
 	}
-	if got := app.tabRuntimeSnapshot(tab).collaborationMode(); got != "goal" {
+	if got := app.tabRuntimeSnapshot(tab).CollaborationMode(); got != "goal" {
 		t.Fatalf("view = %q, want goal (label precedence goal>autopilot; raw flag is the first axis)", got)
 	}
 	// 任务 711: the tab-strip helper mirrors the same precedence (goal wins
@@ -180,10 +180,10 @@ func TestAutopilotTierPreservesTaskDimension(t *testing.T) {
 	// dim-2 switches must not clear the first axis.
 	for _, dim2 := range []string{"goal", "plan", "normal"} {
 		app.SetCollaborationModeForTab(tab.ID, dim2)
-		if !tab.autopilot {
+		if !tab.Autopilot {
 			t.Fatalf("dim-2 switch %q cleared the autopilot flag (axes must be independent)", dim2)
 		}
-		if tab.toolApprovalMode != control.ToolApprovalYolo {
+		if tab.ToolApprovalMode != control.ToolApprovalYolo {
 			t.Fatalf("dim-2 switch %q moved approval off yolo while autopilot is on", dim2)
 		}
 	}
@@ -191,12 +191,12 @@ func TestAutopilotTierPreservesTaskDimension(t *testing.T) {
 	// posture, a pre-existing legal tab mode).
 	app.SetCollaborationModeForTab(tab.ID, "plan")
 	app.SetCollaborationModeForTab(tab.ID, "autopilot")
-	if !tabModeHasPlan(tab.mode) || !tab.autopilot {
-		t.Fatalf("plan × autopilot: plan=%v autopilot=%v, want both preserved", tabModeHasPlan(tab.mode), tab.autopilot)
+	if !tabModeHasPlan(tab.Mode) || !tab.Autopilot {
+		t.Fatalf("plan × autopilot: plan=%v autopilot=%v, want both preserved", tabModeHasPlan(tab.Mode), tab.Autopilot)
 	}
 	// The reverse linkage stays the only dim-1 way off autopilot.
 	app.SetToolApprovalModeForTab(tab.ID, control.ToolApprovalAsk)
-	if tab.autopilot {
+	if tab.Autopilot {
 		t.Fatal("approval leaving yolo must still turn autopilot off (325 reverse linkage)")
 	}
 }
@@ -211,20 +211,20 @@ func TestAutopilotTierPreservesTaskDimension(t *testing.T) {
 func TestApprovalTierSingleSelectLeavesAutopilot(t *testing.T) {
 	app, tab, codes := autopilotGateTestApp(t, control.ToolApprovalAsk)
 	app.SetApprovalTierForTab(tab.ID, "autopilot")
-	if !tab.autopilot {
+	if !tab.Autopilot {
 		t.Fatal("precondition failed — autopilot tier must engage autopilot")
 	}
-	if tab.toolApprovalMode != control.ToolApprovalYolo {
-		t.Fatalf("approval after autopilot tier = %q, want yolo (465 assumed yolo)", tab.toolApprovalMode)
+	if tab.ToolApprovalMode != control.ToolApprovalYolo {
+		t.Fatalf("approval after autopilot tier = %q, want yolo (465 assumed yolo)", tab.ToolApprovalMode)
 	}
 
 	// yolo pick leaves autopilot in the same call — the "autopilot 切不到 yolo" fix.
 	app.SetApprovalTierForTab(tab.ID, control.ToolApprovalYolo)
-	if tab.autopilot {
+	if tab.Autopilot {
 		t.Fatal("yolo tier pick under autopilot must leave autopilot (595 single-select)")
 	}
-	if tab.toolApprovalMode != control.ToolApprovalYolo {
-		t.Fatalf("approval after yolo tier pick = %q, want yolo", tab.toolApprovalMode)
+	if tab.ToolApprovalMode != control.ToolApprovalYolo {
+		t.Fatalf("approval after yolo tier pick = %q, want yolo", tab.ToolApprovalMode)
 	}
 	// The deliberate leave fires no surprise notice (the bar moving is the
 	// feedback); the 325 off-yolo close keeps its warn.
@@ -237,21 +237,21 @@ func TestApprovalTierSingleSelectLeavesAutopilot(t *testing.T) {
 	// auto pick re-engages nothing but still lands the axis; the round trip
 	// autopilot → yolo → auto → autopilot flips in one hop per direction.
 	app.SetApprovalTierForTab(tab.ID, control.ToolApprovalAuto)
-	if tab.autopilot || tab.toolApprovalMode != control.ToolApprovalAuto {
-		t.Fatalf("auto tier pick = autopilot:%v approval:%q, want plain auto", tab.autopilot, tab.toolApprovalMode)
+	if tab.Autopilot || tab.ToolApprovalMode != control.ToolApprovalAuto {
+		t.Fatalf("auto tier pick = autopilot:%v approval:%q, want plain auto", tab.Autopilot, tab.ToolApprovalMode)
 	}
 	app.SetApprovalTierForTab(tab.ID, "autopilot")
-	if !tab.autopilot || tab.toolApprovalMode != control.ToolApprovalYolo {
-		t.Fatalf("autopilot tier pick from auto = autopilot:%v approval:%q, want engaged+yolo", tab.autopilot, tab.toolApprovalMode)
+	if !tab.Autopilot || tab.ToolApprovalMode != control.ToolApprovalYolo {
+		t.Fatalf("autopilot tier pick from auto = autopilot:%v approval:%q, want engaged+yolo", tab.Autopilot, tab.ToolApprovalMode)
 	}
 
 	// The plan axis rides along every tier switch (定版：模式轴保持不变随行).
 	app.SetCollaborationModeForTab(tab.ID, "plan")
 	app.SetApprovalTierForTab(tab.ID, "yolo")
-	if !tabModeHasPlan(tab.mode) {
+	if !tabModeHasPlan(tab.Mode) {
 		t.Fatal("yolo tier pick must preserve the plan axis")
 	}
-	if tab.autopilot {
+	if tab.Autopilot {
 		t.Fatal("yolo tier pick must leave autopilot even with plan riding")
 	}
 }
@@ -262,11 +262,11 @@ func TestApprovalTierSingleSelectLeavesAutopilot(t *testing.T) {
 func TestLegacyApprovalWriterKeepsAutopilotOnYolo(t *testing.T) {
 	app, tab, _ := autopilotGateTestApp(t, control.ToolApprovalAsk)
 	app.SetCollaborationModeForTab(tab.ID, "autopilot")
-	if !tab.autopilot {
+	if !tab.Autopilot {
 		t.Fatal("precondition failed — autopilot tier must engage autopilot")
 	}
 	app.SetToolApprovalModeForTab(tab.ID, control.ToolApprovalYolo)
-	if !tab.autopilot {
+	if !tab.Autopilot {
 		t.Fatal("legacy yolo write must keep autopilot on (yolo-compatible posture)")
 	}
 }
@@ -277,7 +277,7 @@ func TestLegacyApprovalWriterKeepsAutopilotOnYolo(t *testing.T) {
 func TestRestoreTabEntryCarriesAutopilotFlag(t *testing.T) {
 	app, tab, _ := autopilotGateTestApp(t, control.ToolApprovalAsk)
 	app.SetCollaborationModeForTab(tab.ID, "autopilot")
-	if !tab.autopilot {
+	if !tab.Autopilot {
 		t.Fatal("precondition failed — tier switch should enable autopilot")
 	}
 	entry := persistedDesktopTabEntry(tab)
@@ -320,15 +320,15 @@ func TestDesktopTabsFileRoundTripsAutopilotColumn(t *testing.T) {
 	app.ctx = context.Background()
 	app.readyHook = func() {}
 	tab := testTab("ap-persist", t.TempDir())
-	tab.toolApprovalMode = control.ToolApprovalYolo
+	tab.ToolApprovalMode = control.ToolApprovalYolo
 	// The live controller is the persistence read's first source — keep it in
 	// sync or the entry persists an empty approval and the flag would come
 	// back gate-refused.
 	if tab.Ctrl != nil {
-		tab.Ctrl.SetToolApprovalMode(tab.toolApprovalMode)
+		tab.Ctrl.SetToolApprovalMode(tab.ToolApprovalMode)
 	}
-	tab.autopilot = true
-	tab.autopilotMaxRuntime = 8 * time.Hour
+	tab.Autopilot = true
+	tab.AutopilotMaxRuntime = 8 * time.Hour
 	app.tabs = map[string]*WorkspaceTab{tab.ID: tab}
 	app.tabOrder = []string{tab.ID}
 	app.activeTabID = tab.ID
@@ -382,22 +382,22 @@ func TestInitialTabBuildCarriesAutopilotTriple(t *testing.T) {
 func TestAutopilotViewYieldsToRunningGoalThenReturns(t *testing.T) {
 	app, tab, _ := autopilotGateTestApp(t, control.ToolApprovalYolo)
 	app.SetCollaborationModeForTab(tab.ID, "autopilot")
-	if !tab.autopilot {
+	if !tab.Autopilot {
 		t.Fatal("precondition failed — autopilot should be on under yolo")
 	}
-	if got := app.tabRuntimeSnapshot(tab).collaborationMode(); got != "autopilot" {
+	if got := app.tabRuntimeSnapshot(tab).CollaborationMode(); got != "autopilot" {
 		t.Fatalf("bare autopilot view = %q, want autopilot", got)
 	}
 	if err := app.SetGoalForTab(tab.ID, "unattended objective"); err != nil {
 		t.Fatal(err)
 	}
-	if got := app.tabRuntimeSnapshot(tab).collaborationMode(); got != "goal" {
+	if got := app.tabRuntimeSnapshot(tab).CollaborationMode(); got != "goal" {
 		t.Fatalf("autopilot+goal view = %q, want goal (documented precedence)", got)
 	}
 	if err := app.SetGoalForTab(tab.ID, ""); err != nil {
 		t.Fatal(err)
 	}
-	if got := app.tabRuntimeSnapshot(tab).collaborationMode(); got != "autopilot" {
+	if got := app.tabRuntimeSnapshot(tab).CollaborationMode(); got != "autopilot" {
 		t.Fatalf("autopilot view after goal clear = %q, want autopilot", got)
 	}
 }
@@ -408,17 +408,17 @@ func TestAutopilotReverseLinkageOnApprovalModeChange(t *testing.T) {
 	for _, mode := range []string{control.ToolApprovalAsk, control.ToolApprovalAuto, control.ToolApprovalYolo} {
 		app, tab, codes := autopilotGateTestApp(t, control.ToolApprovalYolo)
 		app.SetCollaborationModeForTab(tab.ID, "autopilot")
-		if !tab.autopilot {
+		if !tab.Autopilot {
 			t.Fatalf("mode %q: precondition failed — autopilot should be on under yolo", mode)
 		}
 		*codes = nil
 		app.SetToolApprovalModeForTab(tab.ID, mode)
 		wantAutopilot := mode == control.ToolApprovalYolo
-		if tab.autopilot != wantAutopilot {
-			t.Fatalf("approval %q: tab.autopilot = %v, want %v", mode, tab.autopilot, wantAutopilot)
+		if tab.Autopilot != wantAutopilot {
+			t.Fatalf("approval %q: tab.Autopilot = %v, want %v", mode, tab.Autopilot, wantAutopilot)
 		}
-		if tab.toolApprovalMode != mode {
-			t.Fatalf("approval %q: tab.toolApprovalMode = %q (the switch itself must never be trapped)", mode, tab.toolApprovalMode)
+		if tab.ToolApprovalMode != mode {
+			t.Fatalf("approval %q: tab.ToolApprovalMode = %q (the switch itself must never be trapped)", mode, tab.ToolApprovalMode)
 		}
 		if !wantAutopilot {
 			if !waitForNoticeCode(t, codes, NoticeCodeAutopilotClosedOffYolo) {
@@ -431,14 +431,14 @@ func TestAutopilotReverseLinkageOnApprovalModeChange(t *testing.T) {
 func TestAutopilotReverseLinkageOnComposerProfile(t *testing.T) {
 	app, tab, codes := autopilotGateTestApp(t, control.ToolApprovalYolo)
 	app.SetCollaborationModeForTab(tab.ID, "autopilot")
-	if !tab.autopilot {
+	if !tab.Autopilot {
 		t.Fatal("precondition failed — autopilot should be on under yolo")
 	}
 	*codes = nil
 	if _, err := app.SetComposerProfileForTab(tab.ID, "normal", control.ToolApprovalAuto, ""); err != nil {
 		t.Fatalf("SetComposerProfileForTab: %v", err)
 	}
-	if tab.autopilot {
+	if tab.Autopilot {
 		t.Fatal("composer profile with auto approval must turn autopilot off")
 	}
 	if !waitForNoticeCode(t, codes, NoticeCodeAutopilotClosedOffYolo) {
@@ -458,10 +458,10 @@ func TestAutopilotGateOnNewTabDefaults(t *testing.T) {
 	// Default approval is auto (config.Default) → the new tab must NOT start
 	// unattended even though the [desktop] autopilot preference is on.
 	tab := app.createTabEntryWithID("global", globalTabWorkspaceRoot(), "", "tab-gate-auto")
-	if tab.autopilot {
+	if tab.Autopilot {
 		t.Fatal("new tab under auto approval default must not start unattended (task 325)")
 	}
-	if tab.autopilotMaxRuntime != 0 || tab.autopilotApprovalGrace != 0 {
+	if tab.AutopilotMaxRuntime != 0 || tab.AutopilotApprovalGrace != 0 {
 		t.Fatal("refused autopilot must leave no partial bounds behind")
 	}
 
@@ -471,11 +471,11 @@ func TestAutopilotGateOnNewTabDefaults(t *testing.T) {
 		t.Fatalf("save config: %v", err)
 	}
 	tabYolo := app.createTabEntryWithID("global", globalTabWorkspaceRoot(), "", "tab-gate-yolo")
-	if !tabYolo.autopilot {
+	if !tabYolo.Autopilot {
 		t.Fatal("new tab under yolo approval default should start unattended")
 	}
-	if tabYolo.toolApprovalMode != control.ToolApprovalYolo {
-		t.Fatalf("tab approval mode = %q, want yolo", tabYolo.toolApprovalMode)
+	if tabYolo.ToolApprovalMode != control.ToolApprovalYolo {
+		t.Fatalf("tab approval mode = %q, want yolo", tabYolo.ToolApprovalMode)
 	}
 }
 

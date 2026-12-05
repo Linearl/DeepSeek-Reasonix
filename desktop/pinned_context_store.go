@@ -182,41 +182,41 @@ func loadPinnedContextStateOrEmpty(sessionPath, logMessage string) pinnedContext
 func prepareStartupPinnedContext(tab *WorkspaceTab, startupPath, persistedPath string) {
 	if startupPath != "" {
 		migratePendingLegacyPinnedFiles(tab, startupPath)
-		if len(tab.pendingLegacyPinnedFilesForPersistence()) > 0 {
+		if len(tab.PendingLegacyPinnedFilesForPersistence()) > 0 {
 			return
 		}
 		state := loadPinnedContextStateOrEmpty(startupPath, "desktop: load startup pinned context")
-		tab.setPinnedFiles(state.Files)
+		tab.SetPinnedFiles(state.Files)
 	} else if strings.TrimSpace(persistedPath) != "" {
 		// A rejected persisted path must not seed its replacement. A pathless
 		// legacy entry keeps its cache until the one-time migration runs.
-		tab.setPinnedFiles(nil)
+		tab.SetPinnedFiles(nil)
 	}
 }
 
 func restoreTabPinnedContext(tab *WorkspaceTab, legacy []string) {
 	state, err := loadOrMigratePinnedContextState(tab.SessionPath, legacy)
 	if err != nil {
-		tab.retainLegacyPinnedFiles(legacy)
+		tabRetainLegacyPinnedFiles(tab, legacy)
 		slog.Warn("desktop: restore pinned context", "err", err)
 		return
 	}
 	if strings.TrimSpace(tab.SessionPath) == "" && len(legacy) > 0 {
-		tab.setPinnedFilesState(state.Files, legacy)
+		tab.SetPinnedFilesState(state.Files, legacy)
 		return
 	}
-	tab.setPinnedFiles(state.Files)
+	tab.SetPinnedFiles(state.Files)
 }
 
 func migratePendingLegacyPinnedFiles(tab *WorkspaceTab, sessionPath string) {
-	legacy := tab.pendingLegacyPinnedFilesForPersistence()
+	legacy := tab.PendingLegacyPinnedFilesForPersistence()
 	if len(legacy) == 0 || strings.TrimSpace(sessionPath) == "" {
 		return
 	}
 	sidecar := store.SessionPinnedContext(sessionPath)
 	if _, err := os.Stat(sidecar); err == nil {
 		if _, loadErr := loadPinnedContextState(sessionPath); loadErr == nil {
-			tab.clearPendingLegacyPinnedFiles()
+			tab.ClearPendingLegacyPinnedFiles()
 		}
 		return
 	} else if !errors.Is(err, os.ErrNotExist) {
@@ -226,11 +226,11 @@ func migratePendingLegacyPinnedFiles(tab *WorkspaceTab, sessionPath string) {
 		slog.Warn("desktop: migrate pending legacy pinned context", "err", err)
 		return
 	}
-	tab.clearPendingLegacyPinnedFiles()
+	tab.ClearPendingLegacyPinnedFiles()
 }
 
 func pinnedContextStateForSessionBinding(tab *WorkspaceTab, sessionPath string) (pinnedContextState, bool) {
-	pendingLegacy := tab.pendingLegacyPinnedFilesForPersistence()
+	pendingLegacy := tab.PendingLegacyPinnedFilesForPersistence()
 	_, sidecarErr := os.Stat(store.SessionPinnedContext(sessionPath))
 	state, err := loadPinnedContextState(sessionPath)
 	if err != nil {
@@ -242,7 +242,7 @@ func pinnedContextStateForSessionBinding(tab *WorkspaceTab, sessionPath string) 
 
 func applyPinnedContextSessionBinding(tab *WorkspaceTab, state pinnedContextState, preserveLegacy bool) {
 	if !preserveLegacy {
-		tab.setPinnedFiles(state.Files)
+		tab.SetPinnedFiles(state.Files)
 	}
 }
 

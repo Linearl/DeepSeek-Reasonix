@@ -109,7 +109,7 @@ func mcpMarketplaceEntryView(entry mcpregistry.Entry) MCPMarketplaceEntryView {
 
 // lockRuntimeMutation serializes controller rebuild/teardown operations and
 // freezes runtime admission so a captured controller or Host cannot be replaced
-// or closed in flight. The caller must not hold App.mu; the lock order is
+// or closed in flight. The caller must not hold App.Mu; the lock order is
 // runtimeRebuildMu -> runtimeAdmissionMu -> App/Host/Registry.
 func (a *App) lockRuntimeMutation(operation string) func() {
 	if hook := a.runtimeMutationBeforeLockHook; hook != nil {
@@ -177,8 +177,8 @@ func (a *App) clearMCPServerTabState(name string, controllers []mcpControllerTar
 		if tab == nil || !selected[tab.Ctrl] {
 			continue
 		}
-		delete(tab.disabledMCP, name)
-		tab.mcpOrder = removeServerOrder(tab.mcpOrder, name)
+		delete(tab.DisabledMCP, name)
+		tab.McpOrder = removeServerOrder(tab.McpOrder, name)
 	}
 	a.mu.Unlock()
 }
@@ -219,7 +219,7 @@ func reconnectMCPServerControllers(entry config.PluginEntry, controllers []mcpCo
 }
 
 // mcpControllersSharingHost snapshots visible and detached runtimes before
-// calling controller methods. App.mu is never held across Host/controller
+// calling controller methods. App.Mu is never held across Host/controller
 // locks or network work. preferred (normally the active tab) is returned first.
 func (a *App) mcpControllersSharingHost(host *plugin.Host, name string, preferred control.SessionAPI) []mcpControllerTarget {
 	if host == nil {
@@ -227,7 +227,7 @@ func (a *App) mcpControllersSharingHost(host *plugin.Host, name string, preferre
 		a.mu.RLock()
 		for _, tab := range a.runtimeTabsLocked() {
 			if tab != nil && tab.Ctrl == preferred {
-				_, disabled := tab.disabledMCP[name]
+				_, disabled := tab.DisabledMCP[name]
 				enabled = !disabled
 				break
 			}
@@ -241,7 +241,7 @@ func (a *App) mcpControllersSharingHost(host *plugin.Host, name string, preferre
 		if tab == nil || tab.Ctrl == nil {
 			continue
 		}
-		_, disabled := tab.disabledMCP[name]
+		_, disabled := tab.DisabledMCP[name]
 		candidates = append(candidates, mcpControllerTarget{ctrl: tab.Ctrl, enabled: !disabled})
 	}
 	a.mu.RUnlock()
@@ -291,14 +291,14 @@ func (a *App) lockRuntimeTurnGates(setting string, affected func(*WorkspaceTab) 
 	locked := 0
 	release := func() {
 		for i := locked - 1; i >= 0; i-- {
-			tabs[i].turnStartMu.Unlock()
+			tabs[i].TurnStartMu.Unlock()
 		}
 	}
 	for _, tab := range tabs {
-		tab.turnStartMu.Lock()
+		tab.TurnStartMu.Lock()
 		locked++
 	}
-	// Read tab.Ctrl under a.mu rather than through controllerForTab: detached
+	// Read tab.Ctrl under a.Mu rather than through controllerForTab: detached
 	// runtimes live in detachedSessions, not a.tabs, and their work counts too.
 	a.mu.RLock()
 	for _, tab := range tabs {
@@ -348,9 +348,9 @@ func (a *App) mcpServersView() []ServerView {
 		return out
 	}
 	ctrl := tab.Ctrl
-	disabled := make(map[string]ServerView, len(tab.disabledMCP))
-	maps.Copy(disabled, tab.disabledMCP)
-	order := append([]string(nil), tab.mcpOrder...)
+	disabled := make(map[string]ServerView, len(tab.DisabledMCP))
+	maps.Copy(disabled, tab.DisabledMCP)
+	order := append([]string(nil), tab.McpOrder...)
 	workspaceRoot := tab.WorkspaceRoot
 	tabID := tab.ID
 	a.mu.RUnlock()
@@ -459,8 +459,8 @@ func (a *App) mcpServersView() []ServerView {
 		for name := range connected {
 			delete(retainedDisabled, name)
 		}
-		tab.disabledMCP = retainedDisabled
-		tab.mcpOrder = mergeServerOrder(tab.mcpOrder, out)
+		tab.DisabledMCP = retainedDisabled
+		tab.McpOrder = mergeServerOrder(tab.McpOrder, out)
 	}
 	a.mu.Unlock()
 	return out
@@ -954,7 +954,7 @@ func (a *App) ReconnectMCPServer(name string) error {
 		return err
 	}
 	a.mu.Lock()
-	delete(tab.disabledMCP, name)
+	delete(tab.DisabledMCP, name)
 	a.mu.Unlock()
 	a.bumpExtensionGeneration()
 	return nil
@@ -1000,7 +1000,7 @@ func (a *App) SetMCPServerEnabled(name string, enabled bool) error {
 		_, err := a.registerConfiguredMCPServerForTab(tab, name)
 		if err == nil {
 			a.mu.Lock()
-			delete(tab.disabledMCP, name)
+			delete(tab.DisabledMCP, name)
 			a.mu.Unlock()
 			return nil
 		}
@@ -1018,20 +1018,20 @@ func (a *App) SetMCPServerEnabled(name string, enabled bool) error {
 		s.Error = ""
 		s = finalizeServerView(s)
 		a.mu.Lock()
-		if tab.disabledMCP == nil {
-			tab.disabledMCP = map[string]ServerView{}
+		if tab.DisabledMCP == nil {
+			tab.DisabledMCP = map[string]ServerView{}
 		}
-		tab.disabledMCP[name] = s
-		tab.mcpOrder = mergeServerOrder(tab.mcpOrder, []ServerView{s})
+		tab.DisabledMCP[name] = s
+		tab.McpOrder = mergeServerOrder(tab.McpOrder, []ServerView{s})
 		a.mu.Unlock()
 	} else {
 		s := finalizeServerView(withPluginConfig(ServerView{Name: name, Status: "disabled", Enabled: false}, configuredEntry))
 		a.mu.Lock()
-		if tab.disabledMCP == nil {
-			tab.disabledMCP = map[string]ServerView{}
+		if tab.DisabledMCP == nil {
+			tab.DisabledMCP = map[string]ServerView{}
 		}
-		tab.disabledMCP[name] = s
-		tab.mcpOrder = mergeServerOrder(tab.mcpOrder, []ServerView{s})
+		tab.DisabledMCP[name] = s
+		tab.McpOrder = mergeServerOrder(tab.McpOrder, []ServerView{s})
 		a.mu.Unlock()
 	}
 	if hostKey != "" {

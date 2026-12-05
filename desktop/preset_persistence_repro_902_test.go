@@ -41,11 +41,11 @@ func presetReproApp(t *testing.T, id, approval string) (*App, *WorkspaceTab) {
 		WorkspaceRoot:    globalTabWorkspaceRoot(),
 		Ready:            true,
 		Ctrl:             control.New(control.Options{Label: id}),
-		mode:             "normal",
-		disabledMCP:      map[string]ServerView{},
-		toolApprovalMode: normalizeToolApprovalMode(approval),
+		Mode:             "normal",
+		DisabledMCP:      map[string]ServerView{},
+		ToolApprovalMode: normalizeToolApprovalMode(approval),
 	}
-	tab.sink = &tabEventSink{tabID: tab.ID, app: app, ctx: context.Background()}
+	tab.Sink = newTabSink(tab.ID, app, context.Background())
 	app.tabs = map[string]*WorkspaceTab{tab.ID: tab}
 	app.tabOrder = []string{tab.ID}
 	app.activeTabID = tab.ID
@@ -107,11 +107,11 @@ func TestPreset902RestartRoundTripKeepsApprovalMode(t *testing.T) {
 			if gotTab == nil {
 				t.Fatalf("restored tab %q missing", tab.ID)
 			}
-			if got := normalizeToolApprovalMode(gotTab.toolApprovalMode); got != approval {
+			if got := normalizeToolApprovalMode(gotTab.ToolApprovalMode); got != approval {
 				t.Fatalf("restart-equivalent restore: toolApprovalMode = %q, want %q", got, approval)
 			}
 			// 控制器构建输入同源（tabs.go buildToolApprovalMode := tab.toolApprovalMode）。
-			if got := normalizeToolApprovalMode(gotTab.toolApprovalMode); got != approval {
+			if got := normalizeToolApprovalMode(gotTab.ToolApprovalMode); got != approval {
 				t.Fatalf("controller build input = %q, want %q", got, approval)
 			}
 		})
@@ -139,7 +139,7 @@ func TestPreset902RestartRoundTripAskStaysDefault(t *testing.T) {
 	if gotTab == nil {
 		t.Fatalf("restored tab missing")
 	}
-	if got := normalizeToolApprovalMode(gotTab.toolApprovalMode); got != control.ToolApprovalAsk {
+	if got := normalizeToolApprovalMode(gotTab.ToolApprovalMode); got != control.ToolApprovalAsk {
 		t.Fatalf("restored approval = %q, want ask", got)
 	}
 }
@@ -162,8 +162,8 @@ func TestPreset902SessionSidecarRoundTripKeepsApprovalMode(t *testing.T) {
 				t.Fatalf("saveTabSessionMeta: %v", err)
 			}
 			profile := loadTabSessionProfile(path)
-			if profile.toolApprovalMode != approval {
-				t.Fatalf("切页 sidecar 回读 toolApprovalMode = %q, want %q", profile.toolApprovalMode, approval)
+			if profile.ToolApprovalMode != approval {
+				t.Fatalf("切页 sidecar 回读 toolApprovalMode = %q, want %q", profile.ToolApprovalMode, approval)
 			}
 		})
 	}
@@ -185,9 +185,9 @@ func TestPreset902SessionOpenAppliesOwnSidecarPreset(t *testing.T) {
 				t.Fatalf("saveTabSessionMeta: %v", err)
 			}
 
-			fresh := &WorkspaceTab{ID: "op-target", disabledMCP: map[string]ServerView{}}
+			fresh := &WorkspaceTab{ID: "op-target", DisabledMCP: map[string]ServerView{}}
 			applyTabSessionProfile(fresh, loadTabSessionProfile(path))
-			if got := normalizeToolApprovalMode(fresh.toolApprovalMode); got != approval {
+			if got := normalizeToolApprovalMode(fresh.ToolApprovalMode); got != approval {
 				t.Fatalf("session open applies preset = %q, want %q", got, approval)
 			}
 		})

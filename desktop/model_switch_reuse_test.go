@@ -37,13 +37,13 @@ func TestSetModelForTabRebuildReusesRuntimeAssembly(t *testing.T) {
 		ID:          "tab_model_reuse",
 		Scope:       "global",
 		Ready:       true,
-		model:       "ds/deepseek-v4-pro",
-		disabledMCP: map[string]ServerView{},
+		Model:       "ds/deepseek-v4-pro",
+		DisabledMCP: map[string]ServerView{},
 	}
-	tab.sink = &tabEventSink{tabID: tab.ID, app: app}
+	tab.Sink = newTabSink(tab.ID, app, nil)
 	oldCtrl := control.New(control.Options{
 		Executor: agent.New(nil, nil, agent.NewSession("old system"), agent.Options{}, event.Discard),
-		Sink:     tab.sink,
+		Sink:     tab.Sink,
 	})
 	tab.Ctrl = oldCtrl
 	app.tabs = map[string]*WorkspaceTab{tab.ID: tab}
@@ -53,7 +53,7 @@ func TestSetModelForTabRebuildReusesRuntimeAssembly(t *testing.T) {
 		if tab.Ctrl != nil {
 			tab.Ctrl.Close()
 		}
-		tab.releaseSessionLease()
+		tab.ReleaseSessionLease()
 	})
 
 	// The tab runs no effort override and holds no workspace root in this

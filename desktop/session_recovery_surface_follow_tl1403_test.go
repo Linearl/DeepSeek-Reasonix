@@ -85,7 +85,7 @@ func Test1403RecoveredHandlerMovesSurfaceIdentity(t *testing.T) {
 		activeTabID:      "tl1403_tab",
 		ctx:              context.Background(),
 	}
-	app.runtimeEvents.emit = rec.record
+	app.runtimeEvents.EmitFn = rec.record
 	tab := &WorkspaceTab{
 		ID:            "tl1403_tab",
 		Scope:         "global",
@@ -94,16 +94,16 @@ func Test1403RecoveredHandlerMovesSurfaceIdentity(t *testing.T) {
 		TopicTitle:    "TL1403 Fork",
 		SessionPath:   originalPath,
 		Ready:         true,
-		model:         "test-model",
-		disabledMCP:   map[string]ServerView{},
+		Model:         "test-model",
+		DisabledMCP:   map[string]ServerView{},
 	}
-	tab.sink = &tabEventSink{tabID: tab.ID, app: app}
+	tab.Sink = newTabSink(tab.ID, app, nil)
 	tab.Ctrl = control.New(control.Options{
 		Executor:            exec,
 		SessionDir:          dir,
 		SessionPath:         originalPath,
 		Label:               "test",
-		Sink:                tab.sink,
+		Sink:                tab.Sink,
 		SessionRecoveryMeta: app.tabSessionRecoveryMeta(tab),
 		OnSessionRecovered:  app.handleTabSessionRecovered(tab),
 	})
@@ -122,7 +122,7 @@ func Test1403RecoveredHandlerMovesSurfaceIdentity(t *testing.T) {
 	if tab.SessionGeneration != 1 {
 		t.Fatalf("tab session generation = %d, want 1 after the fork move", tab.SessionGeneration)
 	}
-	if got := tab.sink.sessionGenerationSnapshot(); got != tab.SessionGeneration {
+	if got := tab.Sink.SessionGenerationSnapshot(); got != tab.SessionGeneration {
 		t.Fatalf("sink session generation = %d, want %d (wire events must stay inside the frontend fence)", got, tab.SessionGeneration)
 	}
 	meta := tabMetaEventFor(t, rec, recoveryPath)
@@ -164,7 +164,7 @@ func Test1403PromotedHandlerFollowsMainPath(t *testing.T) {
 		activeTabID:      "tl1403_tab",
 		ctx:              context.Background(),
 	}
-	app.runtimeEvents.emit = rec.record
+	app.runtimeEvents.EmitFn = rec.record
 	tab := &WorkspaceTab{
 		ID:                "tl1403_tab",
 		Scope:             "global",
@@ -174,9 +174,9 @@ func Test1403PromotedHandlerFollowsMainPath(t *testing.T) {
 		SessionPath:       copyPath,
 		SessionGeneration: 3,
 		Ready:             true,
-		disabledMCP:       map[string]ServerView{},
+		DisabledMCP:       map[string]ServerView{},
 	}
-	tab.sink = &tabEventSink{tabID: tab.ID, app: app}
+	tab.Sink = newTabSink(tab.ID, app, nil)
 	app.tabs[tab.ID] = tab
 	// fork 时 detached 注册表挂在副本键上（handleTabSessionRecovered 的既有行为）。
 	copyKey := sessionRuntimeKey(copyPath)
@@ -191,15 +191,15 @@ func Test1403PromotedHandlerFollowsMainPath(t *testing.T) {
 	if tab.SessionGeneration != 4 {
 		t.Fatalf("tab session generation = %d, want 4 after the promote move", tab.SessionGeneration)
 	}
-	if got := tab.sink.sessionGenerationSnapshot(); got != 4 {
+	if got := tab.Sink.SessionGenerationSnapshot(); got != 4 {
 		t.Fatalf("sink session generation = %d, want 4", got)
 	}
 	mainKey := sessionRuntimeKey(mainPath)
 	if app.detachedSessions[copyKey] == tab || app.detachedSessions[mainKey] != tab {
 		t.Fatalf("detached registry did not rekey from copy to main (copy=%v main=%v)", app.detachedSessions[copyKey], app.detachedSessions[mainKey])
 	}
-	if tab.sessionLeaseRuntimeKey() != mainKey {
-		t.Fatalf("tab lease runtime key = %q, want main key %q (write authority must follow the promotion)", tab.sessionLeaseRuntimeKey(), mainKey)
+	if tab.SessionLeaseRuntimeKey() != mainKey {
+		t.Fatalf("tab lease runtime key = %q, want main key %q (write authority must follow the promotion)", tab.SessionLeaseRuntimeKey(), mainKey)
 	}
 	meta := tabMetaEventFor(t, rec, mainPath)
 	if meta.SessionGeneration != 4 {
@@ -232,15 +232,15 @@ func Test1403PromotedHandlerDeclinesWhenControllerMovedOn(t *testing.T) {
 		activeTabID:      "tl1403_tab",
 		ctx:              context.Background(),
 	}
-	app.runtimeEvents.emit = (&runtimeEventRecorder{}).record
+	app.runtimeEvents.EmitFn = (&runtimeEventRecorder{}).record
 	// 现场形态：通知在路上时控制器又被下一轮 fork 换道（不再住在被通知的主路径）。
 	// 用一个假控制器模拟 controller.SessionPath() ≠ mainPath。
 	tab := &WorkspaceTab{
 		ID: "tl1403_tab", Scope: "global", WorkspaceRoot: root,
 		SessionPath: filepath.Join(dir, "copy.jsonl"), Ready: true,
-		disabledMCP: map[string]ServerView{},
+		DisabledMCP: map[string]ServerView{},
 	}
-	tab.sink = &tabEventSink{tabID: tab.ID, app: app}
+	tab.Sink = newTabSink(tab.ID, app, nil)
 	otherPath := filepath.Join(dir, "newer-fork.jsonl")
 	stub := control.New(control.Options{SessionDir: dir, SessionPath: otherPath, Sink: event.Discard})
 	tab.Ctrl = stub
@@ -299,19 +299,19 @@ func Test1403ThreeConflictRoundsKeepSurfaceOnWriterPath(t *testing.T) {
 		activeTabID:      "tl1403_rounds",
 		ctx:              context.Background(),
 	}
-	app.runtimeEvents.emit = (&runtimeEventRecorder{}).record
+	app.runtimeEvents.EmitFn = (&runtimeEventRecorder{}).record
 	tab := &WorkspaceTab{
 		ID: "tl1403_rounds", Scope: "global", WorkspaceRoot: root,
 		TopicID: topic, TopicTitle: "TL1403 Rounds", SessionPath: livePath,
-		Ready: true, model: "test-model", disabledMCP: map[string]ServerView{},
+		Ready: true, Model: "test-model", DisabledMCP: map[string]ServerView{},
 	}
-	tab.sink = &tabEventSink{tabID: tab.ID, app: app}
+	tab.Sink = newTabSink(tab.ID, app, nil)
 	tab.Ctrl = control.New(control.Options{
 		Executor:            exec,
 		SessionDir:          dir,
 		SessionPath:         livePath,
 		Label:               "test",
-		Sink:                tab.sink,
+		Sink:                tab.Sink,
 		SessionRecoveryMeta: app.tabSessionRecoveryMeta(tab),
 		OnSessionRecovered:  app.handleTabSessionRecovered(tab),
 	})
@@ -348,7 +348,7 @@ func Test1403ThreeConflictRoundsKeepSurfaceOnWriterPath(t *testing.T) {
 			if tab.SessionGeneration != beforeGeneration+1 {
 				t.Fatalf("round %d: generation = %d, want %d after the fork move", round, tab.SessionGeneration, beforeGeneration+1)
 			}
-			if got := tab.sink.sessionGenerationSnapshot(); got != tab.SessionGeneration {
+			if got := tab.Sink.SessionGenerationSnapshot(); got != tab.SessionGeneration {
 				t.Fatalf("round %d: sink generation = %d, want %d", round, got, tab.SessionGeneration)
 			}
 		}

@@ -5,7 +5,7 @@ package main
 // Effort pull chain), and a switch that took the rebuild fallback must
 // announce "model:applying" while the rebuild runs — the task-1301 effort
 // seam carried to the model side. Both events ride the runtime event
-// channel; the tests stub app.runtimeEvents.emit to capture them.
+// channel; the tests stub app.RuntimeEvents.EmitFn to capture them.
 
 import (
 	"context"
@@ -103,7 +103,7 @@ func TestSetModelForTabFastPathPushesTabMeta(t *testing.T) {
 	modelFastPathTestConfig(t)
 	app, tab, wrapped, _, _ := activeTabApp(t, provAStubProvider{}, savedConfigResolver(t))
 	rec := &runtimeEventRecorder{}
-	app.runtimeEvents.emit = rec.record
+	app.runtimeEvents.EmitFn = rec.record
 
 	if err := app.SetModelForTab("test", "prov-a/model-a2"); err != nil {
 		t.Fatalf("fast path switch: %v", err)
@@ -154,19 +154,19 @@ func TestSetModelForTabRebuildEmitsApplyingThenMeta(t *testing.T) {
 	app := NewApp()
 	app.ctx = context.Background()
 	rec := &runtimeEventRecorder{}
-	app.runtimeEvents.emit = rec.record
+	app.runtimeEvents.EmitFn = rec.record
 
 	tab := &WorkspaceTab{
 		ID:          "tab_model_applying",
 		Scope:       "global",
 		Ready:       true,
-		model:       "ds/deepseek-v4-pro",
-		disabledMCP: map[string]ServerView{},
+		Model:       "ds/deepseek-v4-pro",
+		DisabledMCP: map[string]ServerView{},
 	}
-	tab.sink = &tabEventSink{tabID: tab.ID, app: app}
+	tab.Sink = newTabSink(tab.ID, app, nil)
 	oldCtrl := control.New(control.Options{
 		Executor: agent.New(nil, nil, agent.NewSession("old system"), agent.Options{}, event.Discard),
-		Sink:     tab.sink,
+		Sink:     tab.Sink,
 	})
 	tab.Ctrl = oldCtrl
 	app.tabs = map[string]*WorkspaceTab{tab.ID: tab}
@@ -176,7 +176,7 @@ func TestSetModelForTabRebuildEmitsApplyingThenMeta(t *testing.T) {
 		if tab.Ctrl != nil {
 			tab.Ctrl.Close()
 		}
-		tab.releaseSessionLease()
+		tab.ReleaseSessionLease()
 	})
 
 	if err := app.SetModelForTab(tab.ID, "prov-b/model-b1"); err != nil {

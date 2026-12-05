@@ -28,8 +28,8 @@ func (a *App) tabMetaAfterHeadSwitch(tab *WorkspaceTab) TabMeta {
 	}
 	a.mu.Lock()
 	tab.SessionGeneration++
-	if tab.sink != nil {
-		tab.sink.setSessionGeneration(tab.SessionGeneration)
+	if tab.Sink != nil {
+		tab.Sink.SetSessionGeneration(tab.SessionGeneration)
 	}
 	meta := a.tabMeta(tab, a.activeTabID == tab.ID)
 	a.mu.Unlock()
@@ -48,7 +48,7 @@ func (a *App) tabForSessionPath(path string) (*WorkspaceTab, control.SessionAPI)
 	a.mu.RLock()
 	defer a.mu.RUnlock()
 	for _, tab := range a.runtimeTabsLocked() {
-		if sessionRuntimeKey(tab.currentSessionPath()) == key {
+		if sessionRuntimeKey(tabCurrentSessionPath(tab)) == key {
 			return tab, tab.Ctrl
 		}
 	}

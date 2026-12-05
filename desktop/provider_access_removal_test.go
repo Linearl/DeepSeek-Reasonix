@@ -43,8 +43,8 @@ func TestRemoveProviderAccessesRemovesGroupedOfficialAliasesAtomically(t *testin
 	}
 
 	app := NewApp()
-	flashTab := &WorkspaceTab{ID: "flash", Scope: "global", model: "deepseek-flash/deepseek-v4-flash"}
-	proTab := &WorkspaceTab{ID: "pro", Scope: "global", model: "deepseek-pro/deepseek-v4-pro"}
+	flashTab := &WorkspaceTab{ID: "flash", Scope: "global", Model: "deepseek-flash/deepseek-v4-flash"}
+	proTab := &WorkspaceTab{ID: "pro", Scope: "global", Model: "deepseek-pro/deepseek-v4-pro"}
 	app.tabs = map[string]*WorkspaceTab{flashTab.ID: flashTab, proTab.ID: proTab}
 	app.tabOrder = []string{flashTab.ID, proTab.ID}
 	app.activeTabID = flashTab.ID
@@ -62,8 +62,8 @@ func TestRemoveProviderAccessesRemovesGroupedOfficialAliasesAtomically(t *testin
 	if got.DefaultModel != fallback || got.Agent.PlannerModel != fallback || got.Agent.SubagentModel != fallback || got.Agent.SubagentModels["review"] != fallback {
 		t.Fatalf("grouped provider refs were not retargeted: default=%q planner=%q subagent=%q skills=%+v", got.DefaultModel, got.Agent.PlannerModel, got.Agent.SubagentModel, got.Agent.SubagentModels)
 	}
-	if flashTab.model != "deepseek-flash/deepseek-v4-flash" || proTab.model != "deepseek-pro/deepseek-v4-pro" {
-		t.Fatalf("saving grouped removal changed current tab models: %q, %q", flashTab.model, proTab.model)
+	if flashTab.Model != "deepseek-flash/deepseek-v4-flash" || proTab.Model != "deepseek-pro/deepseek-v4-pro" {
+		t.Fatalf("saving grouped removal changed current tab models: %q, %q", flashTab.Model, proTab.Model)
 	}
 	flash, flashOK := got.Provider("deepseek-flash")
 	pro, proOK := got.Provider("deepseek-pro")
@@ -92,7 +92,7 @@ func TestDeleteProviderSavesWithoutBuildingInvalidFallback(t *testing.T) {
 	close(ctrl.releaseSnapshot)
 	app := NewApp()
 	app.ctx = context.Background()
-	tab := &WorkspaceTab{ID: "active", Scope: "global", Ready: true, Ctrl: ctrl, model: cfg.DefaultModel, Label: cfg.DefaultModel}
+	tab := &WorkspaceTab{ID: "active", Scope: "global", Ready: true, Ctrl: ctrl, Model: cfg.DefaultModel, Label: cfg.DefaultModel}
 	app.tabs = map[string]*WorkspaceTab{tab.ID: tab}
 	app.tabOrder = []string{tab.ID}
 	app.activeTabID = tab.ID
@@ -109,8 +109,8 @@ func TestDeleteProviderSavesWithoutBuildingInvalidFallback(t *testing.T) {
 	if tab.Ctrl != ctrl || ctrl.closeCount.Load() != 0 {
 		t.Fatalf("failed replacement closed or replaced the old controller: ctrl=%T closes=%d", tab.Ctrl, ctrl.closeCount.Load())
 	}
-	if tab.model != cfg.DefaultModel || tab.Label != cfg.DefaultModel {
-		t.Fatalf("failed replacement changed live tab identity: model=%q label=%q", tab.model, tab.Label)
+	if tab.Model != cfg.DefaultModel || tab.Label != cfg.DefaultModel {
+		t.Fatalf("failed replacement changed live tab identity: model=%q label=%q", tab.Model, tab.Label)
 	}
 }
 
@@ -140,8 +140,8 @@ func TestRemoveOfficialProviderAccessPreservesLiveTabUntilNextRun(t *testing.T) 
 	app.readyHook = func() {}
 	tab := &WorkspaceTab{
 		ID: "active", Scope: "global", Ready: true, Ctrl: old,
-		model: cfg.DefaultModel, Label: cfg.DefaultModel,
-		sink: &tabEventSink{tabID: "active", app: app}, disabledMCP: map[string]ServerView{},
+		Model: cfg.DefaultModel, Label: cfg.DefaultModel,
+		Sink: newTabSink("active", app, nil), DisabledMCP: map[string]ServerView{},
 	}
 	app.tabs = map[string]*WorkspaceTab{tab.ID: tab}
 	app.tabOrder = []string{tab.ID}
@@ -150,14 +150,14 @@ func TestRemoveOfficialProviderAccessPreservesLiveTabUntilNextRun(t *testing.T) 
 		if tab.Ctrl != nil {
 			tab.Ctrl.Close()
 		}
-		tab.releaseSessionLease()
+		tab.ReleaseSessionLease()
 	})
 
 	if err := app.RemoveProviderAccess("deepseek"); err != nil {
 		t.Fatalf("RemoveProviderAccess: %v", err)
 	}
-	if tab.model != cfg.DefaultModel || tab.Ctrl != old || old.closeCount.Load() != 0 {
-		t.Fatalf("saving removal changed the live tab: model=%q ctrl=%T old closes=%d", tab.model, tab.Ctrl, old.closeCount.Load())
+	if tab.Model != cfg.DefaultModel || tab.Ctrl != old || old.closeCount.Load() != 0 {
+		t.Fatalf("saving removal changed the live tab: model=%q ctrl=%T old closes=%d", tab.Model, tab.Ctrl, old.closeCount.Load())
 	}
 	got := config.LoadForEdit(config.UserConfigPath())
 	if providerAccessSet(got.Desktop.ProviderAccess)["deepseek"] {
@@ -190,8 +190,8 @@ func TestDeleteProviderPreservesEveryVisibleRuntimeUsingAuxiliaryProvider(t *tes
 		close(old.releaseSnapshot)
 		tab := &WorkspaceTab{
 			ID: id, Scope: "global", Ready: true, Ctrl: old,
-			model: cfg.DefaultModel, Label: cfg.DefaultModel,
-			sink: &tabEventSink{tabID: id, app: app}, disabledMCP: map[string]ServerView{},
+			Model: cfg.DefaultModel, Label: cfg.DefaultModel,
+			Sink: newTabSink(id, app, nil), DisabledMCP: map[string]ServerView{},
 		}
 		return tab, old
 	}
@@ -205,7 +205,7 @@ func TestDeleteProviderPreservesEveryVisibleRuntimeUsingAuxiliaryProvider(t *tes
 			if tab.Ctrl != nil {
 				tab.Ctrl.Close()
 			}
-			tab.releaseSessionLease()
+			tab.ReleaseSessionLease()
 		}
 	})
 
@@ -215,8 +215,8 @@ func TestDeleteProviderPreservesEveryVisibleRuntimeUsingAuxiliaryProvider(t *tes
 	if first.Ctrl != oldFirst || second.Ctrl != oldSecond || oldFirst.closeCount.Load() != 0 || oldSecond.closeCount.Load() != 0 {
 		t.Fatalf("saving auxiliary-provider removal replaced a runtime: first=%T/%d second=%T/%d", first.Ctrl, oldFirst.closeCount.Load(), second.Ctrl, oldSecond.closeCount.Load())
 	}
-	if first.model != cfg.DefaultModel || second.model != cfg.DefaultModel {
-		t.Fatalf("unaffected chat models changed: first=%q second=%q", first.model, second.model)
+	if first.Model != cfg.DefaultModel || second.Model != cfg.DefaultModel {
+		t.Fatalf("unaffected chat models changed: first=%q second=%q", first.Model, second.Model)
 	}
 	got := config.LoadForEdit(config.UserConfigPath())
 	if _, ok := got.Provider("removed"); ok {
@@ -256,8 +256,8 @@ func TestDeleteProviderPreservesNonActiveWorkspaceAndProjectAuxiliaryReference(t
 		close(old.releaseSnapshot)
 		tab := &WorkspaceTab{
 			ID: id, Scope: "project", WorkspaceRoot: root, Ready: true, Ctrl: old,
-			model: cfg.DefaultModel, Label: cfg.DefaultModel,
-			sink: &tabEventSink{tabID: id, app: app}, disabledMCP: map[string]ServerView{},
+			Model: cfg.DefaultModel, Label: cfg.DefaultModel,
+			Sink: newTabSink(id, app, nil), DisabledMCP: map[string]ServerView{},
 		}
 		return tab, old
 	}
@@ -271,7 +271,7 @@ func TestDeleteProviderPreservesNonActiveWorkspaceAndProjectAuxiliaryReference(t
 			if tab.Ctrl != nil {
 				tab.Ctrl.Close()
 			}
-			tab.releaseSessionLease()
+			tab.ReleaseSessionLease()
 		}
 	})
 
@@ -310,7 +310,7 @@ func TestDeleteProviderPreservesDetachedRuntimeUsingAuxiliaryProvider(t *testing
 	app := NewApp()
 	app.ctx = context.Background()
 	detachedCtrl := control.New(control.Options{Label: cfg.DefaultModel, Sink: event.Discard})
-	detached := &WorkspaceTab{ID: "detached", Scope: "global", Ctrl: detachedCtrl, model: cfg.DefaultModel}
+	detached := &WorkspaceTab{ID: "detached", Scope: "global", Ctrl: detachedCtrl, Model: cfg.DefaultModel}
 	app.detachedSessions = map[string]*WorkspaceTab{detached.ID: detached}
 	t.Cleanup(detachedCtrl.Close)
 
@@ -359,7 +359,7 @@ func TestDeleteProviderPreservesLiveHistoryAndSharedHost(t *testing.T) {
 	close(old.releaseSnapshot)
 	tab := &WorkspaceTab{
 		ID: "active", Scope: "global", Ready: true, Ctrl: old, SessionPath: path,
-		model: cfg.DefaultModel, Label: cfg.DefaultModel, SharedHostKey: hostKey, disabledMCP: map[string]ServerView{},
+		Model: cfg.DefaultModel, Label: cfg.DefaultModel, SharedHostKey: hostKey, DisabledMCP: map[string]ServerView{},
 	}
 	app.tabs = map[string]*WorkspaceTab{tab.ID: tab}
 	app.tabOrder = []string{tab.ID}
@@ -368,7 +368,7 @@ func TestDeleteProviderPreservesLiveHistoryAndSharedHost(t *testing.T) {
 		if tab.Ctrl != nil {
 			tab.Ctrl.Close()
 		}
-		tab.releaseSessionLease()
+		tab.ReleaseSessionLease()
 		app.releaseSharedHost(hostKey)
 	})
 
@@ -378,8 +378,8 @@ func TestDeleteProviderPreservesLiveHistoryAndSharedHost(t *testing.T) {
 	if tab.Ctrl != old || old.closeCount.Load() != 0 {
 		t.Fatalf("saving removal replaced current controller = %T, old closes = %d", tab.Ctrl, old.closeCount.Load())
 	}
-	if tab.model != cfg.DefaultModel || tab.Label != cfg.DefaultModel {
-		t.Fatalf("saving removal changed current identity = model:%q label:%q", tab.model, tab.Label)
+	if tab.Model != cfg.DefaultModel || tab.Label != cfg.DefaultModel {
+		t.Fatalf("saving removal changed current identity = model:%q label:%q", tab.Model, tab.Label)
 	}
 	if !sameDesktopPath(tab.Ctrl.SessionPath(), path) || !sameDesktopPath(tab.SessionPath, path) {
 		t.Fatalf("replacement session path = ctrl:%q tab:%q, want %q", tab.Ctrl.SessionPath(), tab.SessionPath, path)
@@ -416,7 +416,7 @@ func TestRemoveProviderAccessSavesWhilePreservingDetachedRuntime(t *testing.T) {
 	detachedCtrl := control.New(control.Options{Label: "deepseek"})
 	detached := &WorkspaceTab{
 		ID: detachedRuntimeTabID("detached-provider-removal"), Scope: "global", Ready: true,
-		Ctrl: detachedCtrl, model: "deepseek/deepseek-v4-flash", Label: "deepseek",
+		Ctrl: detachedCtrl, Model: "deepseek/deepseek-v4-flash", Label: "deepseek",
 	}
 	app.detachedSessions = map[string]*WorkspaceTab{"detached-provider-removal": detached}
 	t.Cleanup(detachedCtrl.Close)
@@ -429,8 +429,8 @@ func TestRemoveProviderAccessSavesWhilePreservingDetachedRuntime(t *testing.T) {
 	if providerAccessSet(got.Desktop.ProviderAccess)["deepseek"] {
 		t.Fatalf("provider access removal was not committed: %+v", got.Desktop.ProviderAccess)
 	}
-	if detached.Ctrl != detachedCtrl || detached.model != "deepseek/deepseek-v4-flash" {
-		t.Fatalf("detached runtime changed after rejection: ctrl=%T model=%q", detached.Ctrl, detached.model)
+	if detached.Ctrl != detachedCtrl || detached.Model != "deepseek/deepseek-v4-flash" {
+		t.Fatalf("detached runtime changed after rejection: ctrl=%T model=%q", detached.Ctrl, detached.Model)
 	}
 }
 
@@ -588,7 +588,7 @@ func TestRemoveProviderAccessesSavesAndBlocksNewRunWithoutConfiguredFallback(t *
 	}
 
 	app := NewApp()
-	tab := &WorkspaceTab{ID: "deepseek", Scope: "global", model: cfg.DefaultModel}
+	tab := &WorkspaceTab{ID: "deepseek", Scope: "global", Model: cfg.DefaultModel}
 	app.tabs = map[string]*WorkspaceTab{tab.ID: tab}
 	app.tabOrder = []string{tab.ID}
 	app.activeTabID = tab.ID
@@ -602,10 +602,10 @@ func TestRemoveProviderAccessesSavesAndBlocksNewRunWithoutConfiguredFallback(t *
 	if access["deepseek"] || !access["mimo-pro"] {
 		t.Fatalf("provider access was not committed: %+v", got.Desktop.ProviderAccess)
 	}
-	if got.DefaultModel != "" || tab.model != cfg.DefaultModel {
-		t.Fatalf("saved/current models are incorrect: config=%q tab=%q", got.DefaultModel, tab.model)
+	if got.DefaultModel != "" || tab.Model != cfg.DefaultModel {
+		t.Fatalf("saved/current models are incorrect: config=%q tab=%q", got.DefaultModel, tab.Model)
 	}
-	if _, err := resolveModelSettingsRuntime(got, tab.model); err == nil {
+	if _, err := resolveModelSettingsRuntime(got, tab.Model); err == nil {
 		t.Fatal("new run was allowed without a configured fallback")
 	}
 }
@@ -624,7 +624,7 @@ func TestRemoveProviderAccessesRejectsOfficialProviderChangedBeforeCommit(t *tes
 
 	app := NewApp()
 	ctrl := newBlockingSnapshotCtrl(control.New(control.Options{Label: "deepseek"}))
-	tab := &WorkspaceTab{ID: "deepseek", Scope: "global", model: cfg.DefaultModel, Ctrl: ctrl}
+	tab := &WorkspaceTab{ID: "deepseek", Scope: "global", Model: cfg.DefaultModel, Ctrl: ctrl}
 	app.tabs = map[string]*WorkspaceTab{tab.ID: tab}
 	app.tabOrder = []string{tab.ID}
 	app.activeTabID = tab.ID
@@ -653,8 +653,8 @@ func TestRemoveProviderAccessesRejectsOfficialProviderChangedBeforeCommit(t *tes
 	if !access["deepseek"] || !access["mimo-pro"] {
 		t.Fatalf("provider access changed after rejected overlap: %+v", got.Desktop.ProviderAccess)
 	}
-	if ctrl.closeCount.Load() != 0 || tab.Ctrl != ctrl || tab.model != cfg.DefaultModel {
-		t.Fatalf("runtime mutated after rejected overlap: closes=%d ctrl=%T model=%q", ctrl.closeCount.Load(), tab.Ctrl, tab.model)
+	if ctrl.closeCount.Load() != 0 || tab.Ctrl != ctrl || tab.Model != cfg.DefaultModel {
+		t.Fatalf("runtime mutated after rejected overlap: closes=%d ctrl=%T model=%q", ctrl.closeCount.Load(), tab.Ctrl, tab.Model)
 	}
 }
 
@@ -672,7 +672,7 @@ func TestRemoveProviderAccessesRejectsCredentialChangeBeforeCommit(t *testing.T)
 
 	app := NewApp()
 	ctrl := newBlockingSnapshotCtrl(control.New(control.Options{Label: "deepseek"}))
-	tab := &WorkspaceTab{ID: "deepseek", Scope: "global", model: cfg.DefaultModel, Ctrl: ctrl}
+	tab := &WorkspaceTab{ID: "deepseek", Scope: "global", Model: cfg.DefaultModel, Ctrl: ctrl}
 	app.tabs = map[string]*WorkspaceTab{tab.ID: tab}
 	app.tabOrder = []string{tab.ID}
 	app.activeTabID = tab.ID
@@ -688,7 +688,7 @@ func TestRemoveProviderAccessesRejectsCredentialChangeBeforeCommit(t *testing.T)
 	if !access["deepseek"] || !access["mimo-pro"] {
 		t.Fatalf("provider access changed after rejected credential overlap: %+v", got.Desktop.ProviderAccess)
 	}
-	if ctrl.closeCount.Load() != 0 || tab.Ctrl != ctrl || tab.model != cfg.DefaultModel {
-		t.Fatalf("runtime mutated after rejected credential overlap: closes=%d ctrl=%T model=%q", ctrl.closeCount.Load(), tab.Ctrl, tab.model)
+	if ctrl.closeCount.Load() != 0 || tab.Ctrl != ctrl || tab.Model != cfg.DefaultModel {
+		t.Fatalf("runtime mutated after rejected credential overlap: closes=%d ctrl=%T model=%q", ctrl.closeCount.Load(), tab.Ctrl, tab.Model)
 	}
 }

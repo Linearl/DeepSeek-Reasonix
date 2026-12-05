@@ -71,7 +71,7 @@ func (a *App) enableDeferredRebuildRetry() {
 }
 
 // startDeferredRebuildLoopLocked starts the loop when it is armed, idle, and
-// has work. Callers must hold d.mu.
+// has work. Callers must hold d.Mu.
 func (a *App) startDeferredRebuildLoopLocked() {
 	d := &a.deferredRebuild
 	if !d.enabled || d.running || d.stopped || len(d.pending) == 0 {
@@ -97,7 +97,7 @@ func (a *App) scheduleDeferredRebuild(tabID, setting string) {
 	request := deferredRebuildRequest{label: setting, target: tab}
 	var snapshot modelSettingsSnapshot
 	if tab != nil {
-		request.runtimeID = tab.runtimeID
+		request.runtimeID = tab.RuntimeID
 		snapshot, _ = tab.Ctrl.(modelSettingsSnapshot)
 	}
 	a.mu.RUnlock()
@@ -228,7 +228,7 @@ func (a *App) retryDeferredRebuild(tabID string, request deferredRebuildRequest)
 	}
 	tab := a.tabByID(tabID)
 	a.mu.RLock()
-	valid := tab != nil && tab == request.target && tab.runtimeID == request.runtimeID
+	valid := tab != nil && tab == request.target && tab.RuntimeID == request.runtimeID
 	a.mu.RUnlock()
 	if !valid {
 		// The tab is gone; nothing left to refresh.
@@ -248,8 +248,8 @@ func (a *App) retryDeferredRebuild(tabID string, request deferredRebuildRequest)
 	// would see that probe as "held by another runtime" and spuriously defer.
 	a.runtimeRebuildMu.Lock()
 	defer a.runtimeRebuildMu.Unlock()
-	tab.turnStartMu.Lock()
-	defer tab.turnStartMu.Unlock()
+	tab.TurnStartMu.Lock()
+	defer tab.TurnStartMu.Unlock()
 	ctrl := a.controllerForTab(tab)
 	if ctrl == nil {
 		// Mid-(re)build on another path (provider retarget, workspace repair);
@@ -384,13 +384,13 @@ func (a *App) tabHasRetryableStartupLeaseError(tab *WorkspaceTab) bool {
 	}
 	a.mu.RLock()
 	defer a.mu.RUnlock()
-	return a.tabs[tab.ID] == tab && !tab.removed && tab.Ctrl == nil && (tab.StartupErrLeaseHeld || tab.modelApplication.startupRetry)
+	return a.tabs[tab.ID] == tab && !tab.Removed && tab.Ctrl == nil && (tab.StartupErrLeaseHeld || tab.ModelApplication.StartupRetry)
 }
 
 func (a *App) rebuildStartupTabLocked(tab *WorkspaceTab) error {
 	buildCtx, cancel := context.WithCancel(a.bootContext())
 	a.mu.Lock()
-	if tab == nil || a.tabs[tab.ID] != tab || tab.removed {
+	if tab == nil || a.tabs[tab.ID] != tab || tab.Removed {
 		a.mu.Unlock()
 		cancel()
 		return nil
@@ -400,23 +400,23 @@ func (a *App) rebuildStartupTabLocked(tab *WorkspaceTab) error {
 		cancel()
 		return nil
 	}
-	if !tab.StartupErrLeaseHeld && !tab.modelApplication.startupRetry {
+	if !tab.StartupErrLeaseHeld && !tab.ModelApplication.StartupRetry {
 		a.mu.Unlock()
 		cancel()
 		return nil
 	}
-	tab.buildGeneration++
-	generation := tab.buildGeneration
-	if tab.buildCancel != nil {
-		tab.buildCancel()
+	tab.BuildGeneration++
+	generation := tab.BuildGeneration
+	if tab.BuildCancel != nil {
+		tab.BuildCancel()
 	}
-	tab.buildCancel = cancel
+	tab.BuildCancel = cancel
 	tab.Ready = false
 	clearTabStartupError(tab)
 	a.setSessionRuntimePhaseLocked(tab, sessionRuntimeStarting, nil)
 	tab.ActivityStatus = ""
-	if tab.sink == nil {
-		tab.sink = &tabEventSink{tabID: tab.ID, app: a, ctx: a.ctx}
+	if tab.Sink == nil {
+		tab.Sink = newTabSink(tab.ID, a, a.ctx)
 	}
 	a.saveTabsLocked()
 	a.mu.Unlock()
@@ -429,7 +429,7 @@ func (a *App) rebuildStartupTabLocked(tab *WorkspaceTab) error {
 	startupErr := ""
 	leaseHeld := false
 	if tab != nil {
-		stillCurrent = a.tabs[tab.ID] == tab && !tab.removed
+		stillCurrent = a.tabs[tab.ID] == tab && !tab.Removed
 		ctrl = tab.Ctrl
 		startupErr = tab.StartupErr
 		leaseHeld = tab.StartupErrLeaseHeld
@@ -501,7 +501,7 @@ func (a *App) deferredRebuildLeaseLooksFree(tab *WorkspaceTab) bool {
 	if ownedByOther {
 		return false
 	}
-	if ownedByTab && tab.sessionLeaseRuntimeKey() == key {
+	if ownedByTab && tab.SessionLeaseRuntimeKey() == key {
 		return true
 	}
 	lease, err := agent.TryAcquireSessionLease(key)

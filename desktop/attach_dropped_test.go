@@ -387,10 +387,10 @@ func TestAttachDroppedOutsideWorkspaceDirRegistersAfterPinnedOwnerRebuild(t *tes
 		TopicTitle:    "External ref",
 		SessionPath:   sessionPathA,
 		Ready:         true,
-		model:         "test/test-model",
+		Model:         "test/test-model",
 		Ctrl:          oldCtrl,
-		sink:          &tabEventSink{tabID: "project", app: app},
-		disabledMCP:   map[string]ServerView{},
+		Sink:          newTabSink("project", app, nil),
+		DisabledMCP:   map[string]ServerView{},
 	}
 	app.tabs = map[string]*WorkspaceTab{tab.ID: tab}
 	app.tabOrder = []string{tab.ID}

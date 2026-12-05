@@ -612,7 +612,7 @@ func (h *workspaceChangeHub) tabsForRoot(key string) []workspaceSinkTarget {
 	h.app.mu.RLock()
 	tabs := make([]workspaceSinkTarget, 0, len(h.app.tabs))
 	for id, tab := range h.app.tabs {
-		if tab == nil || tab.sink == nil {
+		if tab == nil || tab.Sink == nil {
 			continue
 		}
 		tabRoot := tab.WorkspaceRoot
@@ -623,7 +623,7 @@ func (h *workspaceChangeHub) tabsForRoot(key string) []workspaceSinkTarget {
 		} else if canonicalWorkspaceRoot(tabRoot) != key {
 			continue
 		}
-		tabs = append(tabs, workspaceSinkTarget{id: id, sink: tab.sink})
+		tabs = append(tabs, workspaceSinkTarget{id: id, sink: tab.Sink})
 	}
 	h.app.mu.RUnlock()
 	return tabs
@@ -764,15 +764,6 @@ func (a *App) WorkspaceRevisionForTab(tabID string) WorkspaceRevisionView {
 		return WorkspaceRevisionView{WatchState: event.WorkspaceWatchUnavailable}
 	}
 	return a.workspaceHub.revisionForTab(tabID, a.workspaceRootForTab(tabID))
-}
-
-// RecordWorkspaceMutation bypasses ToolResult's provider-ordered presentation
-// stream so a later long-running tool cannot delay the host refresh signal.
-func (s *tabEventSink) RecordWorkspaceMutation(mutation event.WorkspaceMutation) {
-	tabID, app := s.binding()
-	if app != nil && app.workspaceHub != nil {
-		app.workspaceHub.observeAgentMutation(tabID, mutation)
-	}
 }
 
 func (a *App) reconcileWorkspaceForTab(tabID string) {

@@ -120,7 +120,7 @@ func TestHeartbeatTaskLeaseCoversRunStatePersistence(t *testing.T) {
 			TopicTitle:  "Heartbeat",
 			Ready:       true,
 			Ctrl:        ctrl,
-			disabledMCP: map[string]ServerView{},
+			DisabledMCP: map[string]ServerView{},
 		},
 	}
 	app.tabOrder = []string{"heartbeat-tab"}

@@ -60,8 +60,8 @@ func TestSynthesizeSessionHeadsEmitsSessionConsolidatedEvent(t *testing.T) {
 	a := newBranchDeleteApp(t)
 	a.ctx = context.Background()
 	emitted := make(chan runtimeEventEnvelope, 4)
-	a.runtimeEvents.emit = func(_ context.Context, name string, payload ...any) {
-		emitted <- runtimeEventEnvelope{name: name, payload: append([]any(nil), payload...)}
+	a.runtimeEvents.EmitFn = func(_ context.Context, name string, payload ...any) {
+		emitted <- runtimeEventEnvelope{Name: name, Payload: append([]any(nil), payload...)}
 	}
 
 	report, err := a.SynthesizeSessionHeads(mainPath, "")
@@ -83,7 +83,7 @@ collect:
 	for {
 		select {
 		case item := <-emitted:
-			if item.name == "session:consolidated" {
+			if item.Name == "session:consolidated" {
 				ev = &item
 				break collect
 			}
@@ -95,10 +95,10 @@ collect:
 	if ev == nil {
 		t.Fatal("a successful synthesis must emit session:consolidated so open tabs reload")
 	}
-	if len(ev.payload) != 1 {
-		t.Fatalf("event must carry exactly one payload, got %d", len(ev.payload))
+	if len(ev.Payload) != 1 {
+		t.Fatalf("event must carry exactly one payload, got %d", len(ev.Payload))
 	}
-	raw, err := json.Marshal(ev.payload[0])
+	raw, err := json.Marshal(ev.Payload[0])
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -136,8 +136,8 @@ func TestSynthesizeSessionHeadsRefusalEmitsNothing(t *testing.T) {
 	a := newBranchDeleteApp(t)
 	a.ctx = context.Background()
 	emitted := make(chan runtimeEventEnvelope, 4)
-	a.runtimeEvents.emit = func(_ context.Context, name string, payload ...any) {
-		emitted <- runtimeEventEnvelope{name: name, payload: append([]any(nil), payload...)}
+	a.runtimeEvents.EmitFn = func(_ context.Context, name string, payload ...any) {
+		emitted <- runtimeEventEnvelope{Name: name, Payload: append([]any(nil), payload...)}
 	}
 
 	if _, err := a.SynthesizeSessionHeads(mainPath, ""); err == nil {
@@ -148,7 +148,7 @@ func TestSynthesizeSessionHeadsRefusalEmitsNothing(t *testing.T) {
 	time.Sleep(100 * time.Millisecond)
 	select {
 	case item := <-emitted:
-		if item.name == "session:consolidated" {
+		if item.Name == "session:consolidated" {
 			t.Fatalf("a refused synthesis must not emit session:consolidated, got %+v", item)
 		}
 	default:

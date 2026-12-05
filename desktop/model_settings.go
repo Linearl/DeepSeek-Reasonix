@@ -73,7 +73,7 @@ func (a *App) modelSettingsSaved(setting string) {
 	count, active := len(a.tabs), a.activeTabID != ""
 	var retry []*WorkspaceTab
 	for _, tab := range a.tabs {
-		if tab != nil && tab.Ctrl == nil && tab.modelApplication.startupRetry {
+		if tab != nil && tab.Ctrl == nil && tab.ModelApplication.StartupRetry {
 			retry = append(retry, tab)
 		}
 	}
@@ -92,8 +92,8 @@ func (a *App) modelSettingsSaved(setting string) {
 func (a *App) refreshTabModelSettings(tab *WorkspaceTab) error {
 	a.runtimeRebuildMu.Lock()
 	defer a.runtimeRebuildMu.Unlock()
-	tab.turnStartMu.Lock()
-	defer tab.turnStartMu.Unlock()
+	tab.TurnStartMu.Lock()
+	defer tab.TurnStartMu.Unlock()
 	for {
 		if err := a.reqCtx().Err(); err != nil {
 			return err
@@ -117,7 +117,7 @@ func (a *App) refreshTabModelSettings(tab *WorkspaceTab) error {
 			if current != nil {
 				a.mu.Lock()
 				if a.ownsRuntimeTabLocked(tab) && tab.Ctrl == current {
-					tab.modelApplication.failure = &modelSettingsApplyFailure{current, attempted, modelSettingsIssue("apply_failed", err).Message}
+					tab.ModelApplication.Failure = &modelSettingsApplyFailure{current, attempted, modelSettingsIssue("apply_failed", err).Message}
 				}
 				a.mu.Unlock()
 			}

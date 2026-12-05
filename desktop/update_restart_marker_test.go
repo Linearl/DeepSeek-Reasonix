@@ -150,7 +150,7 @@ func TestAutopilotResumeSkipsReplayWhenInterruptedToolPending(t *testing.T) {
 	session := filepath.Join(t.TempDir(), "goal-stuck.session.jsonl")
 
 	ctrl := &interruptedToolProbeController{path: session, pending: []provider.ToolCallRecord{interruptedWriteRecord()}}
-	tab := &WorkspaceTab{ID: "t2", SessionPath: session, Ready: true, Ctrl: ctrl, autopilot: true, goal: "watch the inbox"}
+	tab := &WorkspaceTab{ID: "t2", SessionPath: session, Ready: true, Ctrl: ctrl, Autopilot: true, Goal: "watch the inbox"}
 
 	submits := 0
 	oldSubmit := restartResumeSubmit

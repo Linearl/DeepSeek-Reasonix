@@ -22,12 +22,12 @@ func zeroPricedQuote(modelRef string) billing.CostQuote {
 
 func TestZeroPricedUsageKeepsSessionCostUsable(t *testing.T) {
 	tab := &WorkspaceTab{}
-	tab.recordUsage(event.Event{
+	tab.RecordUsage(event.Event{
 		Usage:       &provider.Usage{PromptTokens: 100_000, TotalTokens: 100_000},
 		CostQuote:   func() *billing.CostQuote { q := zeroPricedQuote("mimo-token-plan/mimo-v2.6-flash"); return &q }(),
 		UsageSource: event.UsageSourceExecutor,
 	})
-	got := tab.telemetrySnapshot().Usage
+	got := tabTelemetrySnapshotFor(tab).Usage
 	if !got.SessionCostComplete {
 		t.Fatalf("zero-priced session must stay complete (tl1379 口径): %+v", got.SessionCostQuote)
 	}
@@ -45,17 +45,17 @@ func TestZeroPricedUsageKeepsSessionCostUsable(t *testing.T) {
 
 func TestMixedPricedAndZeroPricedUsageSumsPricedOnly(t *testing.T) {
 	tab := &WorkspaceTab{}
-	tab.recordUsage(event.Event{
+	tab.RecordUsage(event.Event{
 		Usage:       &provider.Usage{PromptTokens: 100_000, TotalTokens: 100_000},
 		CostQuote:   func() *billing.CostQuote { q := zeroPricedQuote("mimo-token-plan/mimo-v2.6-flash"); return &q }(),
 		UsageSource: event.UsageSourceExecutor,
 	})
-	tab.recordUsage(event.Event{
+	tab.RecordUsage(event.Event{
 		Usage:       &provider.Usage{PromptTokens: 1_000_000, TotalTokens: 1_000_000},
 		Pricing:     &provider.Pricing{Input: 1, Currency: "CNY"},
 		UsageSource: event.UsageSourceExecutor,
 	})
-	got := tab.telemetrySnapshot().Usage
+	got := tabTelemetrySnapshotFor(tab).Usage
 	if !got.SessionCostComplete {
 		t.Fatalf("mixed session must stay complete: %+v", got.SessionCostQuote)
 	}
@@ -70,12 +70,12 @@ func TestMixedPricedAndZeroPricedUsageSumsPricedOnly(t *testing.T) {
 // 真不可算（不可恢复记录）：标记 incomplete 但保留历史费用，不再清零。
 func TestTrueAnomalyKeepsAccruedCost(t *testing.T) {
 	tab := &WorkspaceTab{}
-	tab.recordUsage(event.Event{
+	tab.RecordUsage(event.Event{
 		Usage:       &provider.Usage{PromptTokens: 1_000_000, TotalTokens: 1_000_000},
 		Pricing:     &provider.Pricing{Input: 1, Currency: "CNY"},
 		UsageSource: event.UsageSourceExecutor,
 	})
-	before := tab.telemetrySnapshot().Usage.SessionCost
+	before := tabTelemetrySnapshotFor(tab).Usage.SessionCost
 	if before <= 0 {
 		t.Fatalf("priced event must accrue cost, got %f", before)
 	}
@@ -88,12 +88,12 @@ func TestTrueAnomalyKeepsAccruedCost(t *testing.T) {
 		IncompleteReason: "legacy_wiped_or_zero",
 		ModelRef:         "legacy/migrated",
 	}
-	tab.recordUsage(event.Event{
+	tab.RecordUsage(event.Event{
 		Usage:       &provider.Usage{PromptTokens: 10, TotalTokens: 10},
 		CostQuote:   &anomalous,
 		UsageSource: event.UsageSourceExecutor,
 	})
-	got := tab.telemetrySnapshot().Usage
+	got := tabTelemetrySnapshotFor(tab).Usage
 	if got.SessionCostComplete {
 		t.Fatalf("anomalous segment must mark the quote incomplete: %+v", got.SessionCostQuote)
 	}
@@ -105,7 +105,7 @@ func TestTrueAnomalyKeepsAccruedCost(t *testing.T) {
 // 显示快照（wallet hint 覆盖路径）同样不抹历史费用。
 func TestDisplaySnapshotKeepsAccruedCostOnAnomaly(t *testing.T) {
 	tab := &WorkspaceTab{}
-	tab.recordUsage(event.Event{
+	tab.RecordUsage(event.Event{
 		Usage:       &provider.Usage{PromptTokens: 1_000_000, TotalTokens: 1_000_000},
 		Pricing:     &provider.Pricing{Input: 1, Currency: "CNY"},
 		UsageSource: event.UsageSourceExecutor,
@@ -118,12 +118,12 @@ func TestDisplaySnapshotKeepsAccruedCostOnAnomaly(t *testing.T) {
 		DisplayStatus:    billing.DisplayStatusUnavailable,
 		IncompleteReason: "legacy_wiped_or_zero",
 	}
-	tab.recordUsage(event.Event{
+	tab.RecordUsage(event.Event{
 		Usage:       &provider.Usage{PromptTokens: 10, TotalTokens: 10},
 		CostQuote:   &anomalous,
 		UsageSource: event.UsageSourceExecutor,
 	})
-	snapshot := tab.displayTelemetrySnapshot()
+	snapshot := tabDisplayTelemetrySnapshot(tab)
 	usage := snapshot.Usage
 	if usage.SessionCostComplete {
 		t.Fatal("anomalous overlay must stay incomplete")

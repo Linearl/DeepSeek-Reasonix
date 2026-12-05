@@ -870,7 +870,7 @@ func (p *sessionCollabPump) applyPendingPurposes() {
 	}
 	var candidates []topicTab
 	for _, tab := range a.tabs {
-		if tab == nil || tab.removed || tab.Ctrl == nil {
+		if tab == nil || tab.Removed || tab.Ctrl == nil {
 			continue
 		}
 		topicID := strings.TrimSpace(tab.TopicID)
@@ -2144,7 +2144,7 @@ func (a *App) collabSessionInfo(contactID string) (modelRef string, provider str
 			return "", "", false
 		}
 		a.mu.RLock()
-		model := strings.TrimSpace(tab.model)
+		model := strings.TrimSpace(tab.Model)
 		a.mu.RUnlock()
 		if model == "" {
 			return "", "", false
@@ -2218,7 +2218,7 @@ func (a *App) collabSessionSetModel(contactID, model string) (applied, wasRunnin
 		}
 		if tab := a.tabByID(target.tabID); tab != nil {
 			a.mu.RLock()
-			newRef = strings.TrimSpace(tab.model)
+			newRef = strings.TrimSpace(tab.Model)
 			a.mu.RUnlock()
 		}
 		return true, false, true, newRef, nil

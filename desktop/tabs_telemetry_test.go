@@ -49,17 +49,17 @@ func TestTelemetryLoadsLegacyReadFileArray(t *testing.T) {
 func TestWorkspaceTabAggregatesSessionUsageTelemetry(t *testing.T) {
 	tab := &WorkspaceTab{}
 	start := time.Now().Add(-2 * time.Second).UnixMilli()
-	tab.recordTurnStarted(start)
-	tab.recordUsage(event.Event{
+	tab.RecordTurnStarted(start)
+	tab.RecordUsage(event.Event{
 		Usage:       &provider.Usage{PromptTokens: 100, CompletionTokens: 40, TotalTokens: 140, CacheHitTokens: 70, CacheMissTokens: 30, ReasoningTokens: 10, RequestCount: 3, Estimated: true},
 		UsageSource: event.UsageSourceSubagent,
 		SessionHit:  70,
 		SessionMiss: 30,
 		Pricing:     &provider.Pricing{CacheHit: 1, Input: 2, Output: 3, Currency: "¥"},
 	})
-	tab.recordTurnDone(start + 1500)
+	tab.RecordTurnDone(start + 1500)
 
-	got := tab.telemetrySnapshot().Usage
+	got := tabTelemetrySnapshotFor(tab).Usage
 	if got.RequestCount != 3 || got.PromptTokens != 100 || got.CompletionTokens != 40 || got.TotalTokens != 140 || got.ReasoningTokens != 10 {
 		t.Fatalf("usage tokens = %+v", got)
 	}
@@ -104,7 +104,7 @@ func TestWorkspaceTabAggregatesSessionUsageTelemetry(t *testing.T) {
 func TestTabMetaReportsActiveTurnStartedAt(t *testing.T) {
 	const startedAt = int64(1_723_456_789_000)
 	tab := &WorkspaceTab{ID: "tab", WorkspaceRoot: t.TempDir()}
-	tab.recordTurnStarted(startedAt)
+	tab.RecordTurnStarted(startedAt)
 	app := &App{tabs: map[string]*WorkspaceTab{"tab": tab}}
 
 	if got := app.tabMeta(tab, true).TurnStartedAt; got != startedAt {
@@ -114,11 +114,11 @@ func TestTabMetaReportsActiveTurnStartedAt(t *testing.T) {
 
 func TestWorkspaceTabMarksEstimatedExecutorTurn(t *testing.T) {
 	tab := &WorkspaceTab{}
-	tab.recordUsage(event.Event{
+	tab.RecordUsage(event.Event{
 		Usage:       &provider.Usage{PromptTokens: 10, CompletionTokens: 5, TotalTokens: 15, Estimated: true},
 		UsageSource: event.UsageSourceExecutor,
 	})
-	got := tab.telemetrySnapshot().Usage
+	got := tabTelemetrySnapshotFor(tab).Usage
 	if !got.Estimated || !got.LastEstimated {
 		t.Fatalf("executor usage lost estimated marker: %+v", got)
 	}
@@ -132,18 +132,18 @@ func TestWorkspaceTabMarksEstimatedExecutorTurn(t *testing.T) {
 func TestWorkspaceTabRepricesUsageWithoutMixingCurrencies(t *testing.T) {
 	// repriceUsage is now a display rebind: it must not recompute from new rates.
 	tab := &WorkspaceTab{}
-	tab.recordUsage(event.Event{
+	tab.RecordUsage(event.Event{
 		Usage:       &provider.Usage{PromptTokens: 1_000_000, CompletionTokens: 100_000, TotalTokens: 1_100_000},
 		UsageSource: event.UsageSourceExecutor,
 		Pricing:     &provider.Pricing{Input: 1, Output: 2, Currency: "CNY"},
 	})
-	before := tab.telemetrySnapshot().Usage.SessionCost
-	if ok := tab.repriceUsage(map[string]*provider.Pricing{
+	before := tabTelemetrySnapshotFor(tab).Usage.SessionCost
+	if ok := tab.RepriceUsage(map[string]*provider.Pricing{
 		event.UsageSourceExecutor: {Input: 0.14, Output: 0.28, Currency: "USD"},
 	}); !ok {
 		t.Fatal("repriceUsage rejected display rebind")
 	}
-	got := tab.telemetrySnapshot().Usage
+	got := tabTelemetrySnapshotFor(tab).Usage
 	if got.SessionCost != before {
 		t.Fatalf("display rebind mutated occurrence cost: before=%f after=%f", before, got.SessionCost)
 	}
@@ -154,25 +154,25 @@ func TestWorkspaceTabRepricesUsageWithoutMixingCurrencies(t *testing.T) {
 
 func TestRuntimeWalletHintDoesNotPersistTelemetry(t *testing.T) {
 	tab := &WorkspaceTab{}
-	tab.recordUsage(event.Event{
+	tab.RecordUsage(event.Event{
 		ModelRef: "deepseek/deepseek-v4-flash",
 		Usage:    &provider.Usage{PromptTokens: 1_000_000, TotalTokens: 1_000_000},
 		Pricing:  &provider.Pricing{CacheHit: 0.014, Input: 0.44, Output: 1.32, Currency: "USD"},
 	})
-	persisted := tab.telemetrySnapshot().Usage
+	persisted := tabTelemetrySnapshotFor(tab).Usage
 	if persisted.SessionCurrency != "USD" || persisted.SessionCost <= 0 {
 		t.Fatalf("persisted original = %+v", persisted)
 	}
-	if !tab.selectRuntimeDisplayCurrency("CNY") {
+	if !tab.SelectRuntimeDisplayCurrency("CNY") {
 		t.Fatal("runtime wallet hint rejected")
 	}
-	displayed := tab.displayTelemetrySnapshot().Usage
+	displayed := tabDisplayTelemetrySnapshot(tab).Usage
 	if displayed.SessionCurrency != "CNY" || displayed.SessionCostQuote == nil || displayed.SessionCostQuote.DisplayStatus != billing.DisplayStatusMatched {
 		t.Fatalf("runtime display = %+v", displayed)
 	}
 	// Persistence and a later session reload must remain on the occurrence-time
 	// original currency; the automatic wallet hint is process-local only.
-	persisted = tab.telemetrySnapshot().Usage
+	persisted = tabTelemetrySnapshotFor(tab).Usage
 	if persisted.SessionCurrency != "USD" || persisted.SessionCostQuote == displayed.SessionCostQuote {
 		t.Fatalf("runtime hint leaked into persisted telemetry = %+v", persisted)
 	}
@@ -184,20 +184,20 @@ func TestRuntimeWalletHintDoesNotPersistTelemetry(t *testing.T) {
 // never float-sum mixed currencies.
 func TestSourcesRebindFromLedgerOnDisplayCurrencyAndWalletHint(t *testing.T) {
 	tab := &WorkspaceTab{}
-	tab.recordUsage(event.Event{
+	tab.RecordUsage(event.Event{
 		ModelRef:    "deepseek/deepseek-v4-flash",
 		UsageSource: event.UsageSourceExecutor,
 		Usage:       &provider.Usage{PromptTokens: 1_000_000, TotalTokens: 1_000_000},
 		Pricing:     &provider.Pricing{CacheHit: 0.014, Input: 0.44, Output: 1.32, Currency: "USD"},
 	})
-	tab.recordUsage(event.Event{
+	tab.RecordUsage(event.Event{
 		ModelRef:    "deepseek/deepseek-v4-flash",
 		UsageSource: event.UsageSourceSubagent,
 		Usage:       &provider.Usage{PromptTokens: 500_000, TotalTokens: 500_000},
 		Pricing:     &provider.Pricing{CacheHit: 0.014, Input: 0.44, Output: 1.32, Currency: "USD"},
 	})
 
-	persisted := tab.telemetrySnapshot().Usage
+	persisted := tabTelemetrySnapshotFor(tab).Usage
 	execSrc := persisted.Sources[event.UsageSourceExecutor]
 	subSrc := persisted.Sources[event.UsageSourceSubagent]
 	if execSrc.SessionCurrency != "USD" || subSrc.SessionCurrency != "USD" {
@@ -212,10 +212,10 @@ func TestSourcesRebindFromLedgerOnDisplayCurrencyAndWalletHint(t *testing.T) {
 
 	// Runtime wallet hint to CNY: display copy rebinds BOTH total and Sources;
 	// persisted snapshot stays on original USD.
-	if !tab.selectRuntimeDisplayCurrency("CNY") {
+	if !tab.SelectRuntimeDisplayCurrency("CNY") {
 		t.Fatal("runtime wallet hint rejected")
 	}
-	displayed := tab.displayTelemetrySnapshot().Usage
+	displayed := tabDisplayTelemetrySnapshot(tab).Usage
 	dExec := displayed.Sources[event.UsageSourceExecutor]
 	dSub := displayed.Sources[event.UsageSourceSubagent]
 	if dExec.SessionCurrency != "CNY" || dSub.SessionCurrency != "CNY" {
@@ -224,16 +224,16 @@ func TestSourcesRebindFromLedgerOnDisplayCurrencyAndWalletHint(t *testing.T) {
 	if diff := (dExec.SessionCost + dSub.SessionCost) - displayed.SessionCost; diff < -1e-9 || diff > 1e-9 {
 		t.Fatalf("runtime display source sum (%f + %f) != total (%f)", dExec.SessionCost, dSub.SessionCost, displayed.SessionCost)
 	}
-	afterHintPersisted := tab.telemetrySnapshot().Usage
+	afterHintPersisted := tabTelemetrySnapshotFor(tab).Usage
 	if afterHintPersisted.Sources[event.UsageSourceExecutor].SessionCurrency != "USD" {
 		t.Fatalf("runtime hint mutated persisted source currency: %+v", afterHintPersisted.Sources[event.UsageSourceExecutor])
 	}
 
 	// Explicit display currency switch rebinds persisted Sources too.
-	if !tab.selectDisplayCurrency("CNY") {
+	if !tab.SelectDisplayCurrency("CNY") {
 		t.Fatal("explicit display currency switch rejected")
 	}
-	switched := tab.telemetrySnapshot().Usage
+	switched := tabTelemetrySnapshotFor(tab).Usage
 	sExec := switched.Sources[event.UsageSourceExecutor]
 	sSub := switched.Sources[event.UsageSourceSubagent]
 	if sExec.SessionCurrency != "CNY" || sSub.SessionCurrency != "CNY" {
@@ -246,20 +246,20 @@ func TestSourcesRebindFromLedgerOnDisplayCurrencyAndWalletHint(t *testing.T) {
 
 func TestSourcesMixedCurrencyDoesNotSumAcrossCurrencies(t *testing.T) {
 	tab := &WorkspaceTab{}
-	tab.recordUsage(event.Event{
+	tab.RecordUsage(event.Event{
 		ModelRef:    "custom/usd-model",
 		UsageSource: event.UsageSourceExecutor,
 		Usage:       &provider.Usage{PromptTokens: 1_000_000, TotalTokens: 1_000_000},
 		Pricing:     &provider.Pricing{Input: 1.5, Currency: "USD"},
 	})
-	tab.recordUsage(event.Event{
+	tab.RecordUsage(event.Event{
 		ModelRef:    "custom/cny-model",
 		UsageSource: event.UsageSourceExecutor,
 		Usage:       &provider.Usage{PromptTokens: 1_000_000, TotalTokens: 1_000_000},
 		Pricing:     &provider.Pricing{Input: 2.0, Currency: "CNY"},
 	})
 
-	got := tab.telemetrySnapshot().Usage
+	got := tabTelemetrySnapshotFor(tab).Usage
 	execSrc := got.Sources[event.UsageSourceExecutor]
 	if execSrc.SessionCost != 0 || execSrc.SessionCurrency != "" {
 		t.Fatalf("mixed-currency source must not float-sum scalar: cost=%f currency=%q", execSrc.SessionCost, execSrc.SessionCurrency)
@@ -274,7 +274,7 @@ func TestSourcesMixedCurrencyDoesNotSumAcrossCurrencies(t *testing.T) {
 
 func TestWorkspaceTabRepricesCacheWritesWithoutLosingBillingTier(t *testing.T) {
 	tab := &WorkspaceTab{}
-	tab.recordUsage(event.Event{
+	tab.RecordUsage(event.Event{
 		Usage: &provider.Usage{
 			PromptTokens:           500_000,
 			TotalTokens:            500_000,
@@ -286,7 +286,7 @@ func TestWorkspaceTabRepricesCacheWritesWithoutLosingBillingTier(t *testing.T) {
 		Pricing:     &provider.Pricing{Input: 2, Currency: "CNY"},
 	})
 	// 400K ordinary input units + 200K billed cache-write units at input=2 → 1.2 CNY.
-	got := tab.telemetrySnapshot().Usage
+	got := tabTelemetrySnapshotFor(tab).Usage
 	if got.SessionCost < 1.19 || got.SessionCost > 1.21 {
 		t.Fatalf("cache-write usage cost = %f, want ~1.2", got.SessionCost)
 	}
@@ -295,12 +295,12 @@ func TestWorkspaceTabRepricesCacheWritesWithoutLosingBillingTier(t *testing.T) {
 	}
 	// Display rebind must preserve occurrence-time cost.
 	before := got.SessionCost
-	if ok := tab.repriceUsage(map[string]*provider.Pricing{
+	if ok := tab.RepriceUsage(map[string]*provider.Pricing{
 		event.UsageSourceExecutor: {Input: 1, Currency: "USD"},
 	}); !ok {
 		t.Fatal("repriceUsage rejected cache-write usage")
 	}
-	got = tab.telemetrySnapshot().Usage
+	got = tabTelemetrySnapshotFor(tab).Usage
 	if got.SessionCost != before {
 		t.Fatalf("display rebind mutated cost: before=%f after=%f", before, got.SessionCost)
 	}
@@ -312,19 +312,19 @@ func TestRepriceTabUsageLeavesAutoCurrencyUnresolved(t *testing.T) {
 	if err := cfg.SaveTo(config.UserConfigPath()); err != nil {
 		t.Fatalf("save auto config: %v", err)
 	}
-	tab := &WorkspaceTab{WorkspaceRoot: t.TempDir(), model: "deepseek-flash/deepseek-v4-flash"}
-	tab.recordUsage(event.Event{
+	tab := &WorkspaceTab{WorkspaceRoot: t.TempDir(), Model: "deepseek-flash/deepseek-v4-flash"}
+	tab.RecordUsage(event.Event{
 		Usage:       &provider.Usage{PromptTokens: 1_000_000, TotalTokens: 1_000_000},
 		UsageSource: event.UsageSourceExecutor,
 		Pricing:     &provider.Pricing{Input: 0.14, Currency: "USD"},
 	})
-	before := tab.telemetrySnapshot().Usage.SessionCost
+	before := tabTelemetrySnapshotFor(tab).Usage.SessionCost
 	app := NewApp()
 	app.setDesktopLocale("zh-CN")
 
 	app.repriceTabUsageForCurrentCurrency(tab)
 
-	got := tab.telemetrySnapshot().Usage
+	got := tabTelemetrySnapshotFor(tab).Usage
 	// Locale must not rebind or recompute pricing in automatic mode.
 	if got.SessionCost <= 0 {
 		t.Fatalf("auto-locale lost cost: %f", got.SessionCost)
@@ -337,15 +337,15 @@ func TestRepriceTabUsageLeavesAutoCurrencyUnresolved(t *testing.T) {
 
 func TestWorkspaceTabDoesNotAddDifferentCurrencies(t *testing.T) {
 	tab := &WorkspaceTab{}
-	tab.recordUsage(event.Event{
+	tab.RecordUsage(event.Event{
 		Usage:   &provider.Usage{PromptTokens: 1_000_000, TotalTokens: 1_000_000},
 		Pricing: &provider.Pricing{Input: 1, Currency: "CNY"},
 	})
-	tab.recordUsage(event.Event{
+	tab.RecordUsage(event.Event{
 		Usage:   &provider.Usage{PromptTokens: 1_000_000, TotalTokens: 1_000_000},
 		Pricing: &provider.Pricing{Input: 0.14, Currency: "USD"},
 	})
-	got := tab.telemetrySnapshot().Usage
+	got := tabTelemetrySnapshotFor(tab).Usage
 	// Mixed originals stay in the ledger; we never invent a cross-currency float sum.
 	if got.CostLedger == nil || len(got.CostLedger.Entries) < 2 {
 		t.Fatalf("expected separate ledger entries for mixed currencies, got %+v", got.CostLedger)
@@ -357,26 +357,26 @@ func TestWorkspaceTabDoesNotAddDifferentCurrencies(t *testing.T) {
 
 func TestWorkspaceTabSubagentUsageDoesNotOverwriteExecutorSessionCache(t *testing.T) {
 	tab := &WorkspaceTab{}
-	tab.recordUsage(event.Event{
+	tab.RecordUsage(event.Event{
 		Usage:       &provider.Usage{PromptTokens: 1000, CompletionTokens: 10, TotalTokens: 1010, CacheHitTokens: 0, CacheMissTokens: 0},
 		UsageSource: event.UsageSourceExecutor,
 		SessionHit:  700,
 		SessionMiss: 300,
 	})
-	tab.recordUsage(event.Event{
+	tab.RecordUsage(event.Event{
 		Usage:       &provider.Usage{PromptTokens: 20, CompletionTokens: 5, TotalTokens: 25, CacheHitTokens: 5, CacheMissTokens: 10},
 		UsageSource: event.UsageSourceSubagent,
 		SessionHit:  999,
 		SessionMiss: 999,
 	})
-	tab.recordUsage(event.Event{
+	tab.RecordUsage(event.Event{
 		Usage:       &provider.Usage{PromptTokens: 200, CompletionTokens: 20, TotalTokens: 220, CacheHitTokens: 100, CacheMissTokens: 100},
 		UsageSource: event.UsageSourceExecutor,
 		SessionHit:  800,
 		SessionMiss: 400,
 	})
 
-	got := tab.telemetrySnapshot().Usage
+	got := tabTelemetrySnapshotFor(tab).Usage
 	if got.CacheHitTokens != 805 || got.CacheMissTokens != 410 {
 		t.Fatalf("cache tokens = hit %d miss %d, want executor deltas plus subagent delta 805/410", got.CacheHitTokens, got.CacheMissTokens)
 	}
@@ -390,20 +390,20 @@ func TestWorkspaceTabSubagentUsageDoesNotOverwriteExecutorSessionCache(t *testin
 
 func TestWorkspaceTabTracksPlannerAndExecutorCacheBySource(t *testing.T) {
 	tab := &WorkspaceTab{}
-	tab.recordUsage(event.Event{
+	tab.RecordUsage(event.Event{
 		Usage:       &provider.Usage{PromptTokens: 120, CompletionTokens: 15, TotalTokens: 135},
 		UsageSource: event.UsageSourcePlanner,
 		SessionHit:  60,
 		SessionMiss: 40,
 	})
-	tab.recordUsage(event.Event{
+	tab.RecordUsage(event.Event{
 		Usage:       &provider.Usage{PromptTokens: 300, CompletionTokens: 40, TotalTokens: 340},
 		UsageSource: event.UsageSourceExecutor,
 		SessionHit:  210,
 		SessionMiss: 90,
 	})
 
-	got := tab.telemetrySnapshot().Usage
+	got := tabTelemetrySnapshotFor(tab).Usage
 	if got.CacheHitTokens != 270 || got.CacheMissTokens != 130 {
 		t.Fatalf("aggregate cache tokens = hit %d miss %d, want planner+executor 270/130", got.CacheHitTokens, got.CacheMissTokens)
 	}
@@ -417,7 +417,7 @@ func TestWorkspaceTabTracksPlannerAndExecutorCacheBySource(t *testing.T) {
 
 func TestWorkspaceTabKeepsLastContextScopedToExecutor(t *testing.T) {
 	tab := &WorkspaceTab{}
-	tab.recordUsage(event.Event{
+	tab.RecordUsage(event.Event{
 		Usage: &provider.Usage{
 			PromptTokens:     100,
 			CompletionTokens: 20,
@@ -428,7 +428,7 @@ func TestWorkspaceTabKeepsLastContextScopedToExecutor(t *testing.T) {
 		},
 		UsageSource: event.UsageSourceExecutor,
 	})
-	tab.recordUsage(event.Event{
+	tab.RecordUsage(event.Event{
 		Usage: &provider.Usage{
 			PromptTokens:     900,
 			CompletionTokens: 90,
@@ -440,7 +440,7 @@ func TestWorkspaceTabKeepsLastContextScopedToExecutor(t *testing.T) {
 		UsageSource: event.UsageSourceSubagent,
 	})
 
-	got := tab.telemetrySnapshot().Usage
+	got := tabTelemetrySnapshotFor(tab).Usage
 	if got.LastUsedTokens != 120 ||
 		got.LastPromptTokens != 100 ||
 		got.LastCompletionTokens != 20 ||
@@ -520,7 +520,7 @@ func TestContextGaugeMeasuresLiveViewAfterRebind(t *testing.T) {
 		Scope: "global",
 		Ready: true,
 	}
-	tab.recordUsage(event.Event{
+	tab.RecordUsage(event.Event{
 		Usage: &provider.Usage{
 			PromptTokens:     100,
 			CompletionTokens: 20,
@@ -531,7 +531,7 @@ func TestContextGaugeMeasuresLiveViewAfterRebind(t *testing.T) {
 		},
 		UsageSource: event.UsageSourceExecutor,
 	})
-	tab.recordUsage(event.Event{
+	tab.RecordUsage(event.Event{
 		Usage:       &provider.Usage{PromptTokens: 900, CompletionTokens: 90, TotalTokens: 990},
 		UsageSource: event.UsageSourceSubagent,
 	})
@@ -571,7 +571,7 @@ func TestContextFallbackUsesLatestAttemptAfterMultiAttemptUsage(t *testing.T) {
 		Ready: true,
 	}
 	// Two 30K prompt attempts: billable sum 60K+5, latest context 30K+2.
-	tab.recordUsage(event.Event{
+	tab.RecordUsage(event.Event{
 		Usage: &provider.Usage{
 			PromptTokens:            60_000,
 			CompletionTokens:        5,
@@ -584,7 +584,7 @@ func TestContextFallbackUsesLatestAttemptAfterMultiAttemptUsage(t *testing.T) {
 		},
 		UsageSource: event.UsageSourceExecutor,
 	})
-	got := tab.telemetrySnapshot().Usage
+	got := tabTelemetrySnapshotFor(tab).Usage
 	if got.LastUsedTokens != 30_002 ||
 		got.LastPromptTokens != 30_000 ||
 		got.LastCompletionTokens != 2 ||
@@ -617,7 +617,7 @@ func TestContextFallbackUsesLatestAttemptAfterMultiAttemptUsage(t *testing.T) {
 // multi-attempt billable cache aggregate.
 func TestContextTelemetryKeepsZeroCacheWhenContextShapePresent(t *testing.T) {
 	tab := &WorkspaceTab{ID: "tab", Scope: "global", Ready: true}
-	tab.recordUsage(event.Event{
+	tab.RecordUsage(event.Event{
 		Usage: &provider.Usage{
 			PromptTokens:            60_000,
 			CompletionTokens:        5,
@@ -631,7 +631,7 @@ func TestContextTelemetryKeepsZeroCacheWhenContextShapePresent(t *testing.T) {
 		SessionHit:  0,
 		SessionMiss: 60_000,
 	})
-	got := tab.telemetrySnapshot().Usage
+	got := tabTelemetrySnapshotFor(tab).Usage
 	if got.LastPromptTokens != 30_000 || got.LastCompletionTokens != 2 {
 		t.Fatalf("last context tokens = prompt %d completion %d, want 30000/2", got.LastPromptTokens, got.LastCompletionTokens)
 	}
@@ -668,7 +668,7 @@ func TestContextPanelUsesLastUsageBreakdownWithTelemetryTotal(t *testing.T) {
 		Scope: "global",
 		Ready: true,
 	}
-	tab.recordUsage(event.Event{
+	tab.RecordUsage(event.Event{
 		Usage: &provider.Usage{
 			PromptTokens:     100,
 			CompletionTokens: 40,
@@ -707,32 +707,32 @@ func TestSyncTelemetryToSessionReKeysAcrossRotation(t *testing.T) {
 	pathB := filepath.Join(dir, "b.jsonl")
 
 	tab := &WorkspaceTab{}
-	tab.syncTelemetryToSession(pathA)
-	tab.recordUsage(costedUsageEvent())
-	costA := tab.telemetrySnapshot().Usage.SessionCost
+	tabSyncTelemetryToSession(tab, pathA)
+	tab.RecordUsage(costedUsageEvent())
+	costA := tabTelemetrySnapshotFor(tab).Usage.SessionCost
 	if costA <= 0 {
 		t.Fatalf("seed cost = %f, want positive", costA)
 	}
-	if err := saveTelemetry(pathA+".telemetry.json", tab.telemetrySnapshot()); err != nil {
+	if err := saveTelemetry(pathA+".telemetry.json", tabTelemetrySnapshotFor(tab)); err != nil {
 		t.Fatalf("save telemetry A: %v", err)
 	}
 
 	// Same session: in-memory totals survive.
-	tab.syncTelemetryToSession(pathA)
-	if got := tab.telemetrySnapshot().Usage.SessionCost; got != costA {
+	tabSyncTelemetryToSession(tab, pathA)
+	if got := tabTelemetrySnapshotFor(tab).Usage.SessionCost; got != costA {
 		t.Fatalf("same-session sync cost = %f, want %f", got, costA)
 	}
 
 	// Rotation to a session without a sidecar starts from zero — the previous
 	// session's totals must not bleed over (#5850).
-	tab.syncTelemetryToSession(pathB)
-	if got := tab.telemetrySnapshot().Usage; got.SessionCost != 0 || got.TotalTokens != 0 || got.RequestCount != 0 {
+	tabSyncTelemetryToSession(tab, pathB)
+	if got := tabTelemetrySnapshotFor(tab).Usage; got.SessionCost != 0 || got.TotalTokens != 0 || got.RequestCount != 0 {
 		t.Fatalf("rotated telemetry = %+v, want zeroed", got)
 	}
 
 	// Rotating back restores session A's persisted totals.
-	tab.syncTelemetryToSession(pathA)
-	if got := tab.telemetrySnapshot().Usage.SessionCost; got != costA {
+	tabSyncTelemetryToSession(tab, pathA)
+	if got := tabTelemetrySnapshotFor(tab).Usage.SessionCost; got != costA {
 		t.Fatalf("restored cost = %f, want %f", got, costA)
 	}
 }
@@ -749,15 +749,15 @@ func TestContextUsageForTabReKeysAfterControllerRotation(t *testing.T) {
 	}
 	// Telemetry still keyed to the pre-rotation session: a typed /new routes
 	// through Controller.Submit and rotates without App.NewSession running.
-	tab.syncTelemetryToSession(stale)
-	tab.recordUsage(costedUsageEvent())
+	tabSyncTelemetryToSession(tab, stale)
+	tab.RecordUsage(costedUsageEvent())
 
 	app := &App{tabs: map[string]*WorkspaceTab{"tab": tab}}
 	info := app.ContextUsageForTab("tab")
 	if info.SessionCost != 0 || info.SessionTokens != 0 {
 		t.Fatalf("context after rotation = cost %f tokens %d, want zeros", info.SessionCost, info.SessionTokens)
 	}
-	if got := tab.telemetrySnapshot().Usage.RequestCount; got != 0 {
+	if got := tabTelemetrySnapshotFor(tab).Usage.RequestCount; got != 0 {
 		t.Fatalf("telemetry request count after rotation = %d, want 0", got)
 	}
 }
@@ -786,29 +786,29 @@ func TestNewSessionResetsTabUsageTelemetry(t *testing.T) {
 		WorkspaceRoot: root,
 		SessionPath:   sessPath,
 		Ready:         true,
-		model:         "test-model",
-		disabledMCP:   map[string]ServerView{},
+		Model:         "test-model",
+		DisabledMCP:   map[string]ServerView{},
 	}
-	tab.sink = &tabEventSink{tabID: tab.ID, app: app}
+	tab.Sink = newTabSink(tab.ID, app, nil)
 	tab.Ctrl = control.New(control.Options{
 		Executor:    exec,
 		SessionDir:  dir,
 		SessionPath: sessPath,
 		Label:       "test",
-		Sink:        tab.sink,
+		Sink:        tab.Sink,
 	})
 	app.tabs[tab.ID] = tab
 
-	tab.syncTelemetryToSession(sessPath)
-	tab.recordUsage(costedUsageEvent())
-	if seed := tab.telemetrySnapshot().Usage.SessionCost; seed <= 0 {
+	tabSyncTelemetryToSession(tab, sessPath)
+	tab.RecordUsage(costedUsageEvent())
+	if seed := tabTelemetrySnapshotFor(tab).Usage.SessionCost; seed <= 0 {
 		t.Fatalf("seed cost = %f, want positive", seed)
 	}
 
 	if err := app.NewSession(); err != nil {
 		t.Fatalf("NewSession: %v", err)
 	}
-	if got := tab.telemetrySnapshot().Usage; got.SessionCost != 0 || got.RequestCount != 0 || got.TotalTokens != 0 {
+	if got := tabTelemetrySnapshotFor(tab).Usage; got.SessionCost != 0 || got.RequestCount != 0 || got.TotalTokens != 0 {
 		t.Fatalf("telemetry after NewSession = %+v, want zeroed", got)
 	}
 	if info := app.ContextUsageForTab("tab"); info.SessionCost != 0 || info.SessionTokens != 0 {
@@ -850,24 +850,24 @@ func TestSnapshotConflictRecoveryCarriesTelemetryToFork(t *testing.T) {
 		WorkspaceRoot: root,
 		SessionPath:   originalPath,
 		Ready:         true,
-		model:         "test-model",
-		disabledMCP:   map[string]ServerView{},
+		Model:         "test-model",
+		DisabledMCP:   map[string]ServerView{},
 	}
-	tab.sink = &tabEventSink{tabID: tab.ID, app: app}
+	tab.Sink = newTabSink(tab.ID, app, nil)
 	tab.Ctrl = control.New(control.Options{
 		Executor:            staleExec,
 		SessionDir:          dir,
 		SessionPath:         originalPath,
 		Label:               "test",
-		Sink:                tab.sink,
+		Sink:                tab.Sink,
 		SessionRecoveryMeta: app.tabSessionRecoveryMeta(tab),
 		OnSessionRecovered:  app.handleTabSessionRecovered(tab),
 	})
 	app.tabs[tab.ID] = tab
 
-	tab.syncTelemetryToSession(originalPath)
-	tab.recordUsage(costedUsageEvent())
-	want := tab.telemetrySnapshot().Usage.SessionCost
+	tabSyncTelemetryToSession(tab, originalPath)
+	tab.RecordUsage(costedUsageEvent())
+	want := tabTelemetrySnapshotFor(tab).Usage.SessionCost
 	if want <= 0 {
 		t.Fatalf("seed cost = %f, want positive", want)
 	}
@@ -882,8 +882,8 @@ func TestSnapshotConflictRecoveryCarriesTelemetryToFork(t *testing.T) {
 
 	// The fork continues the conversation: in-memory totals carry over and a
 	// later sync against the fork path must not wipe them.
-	tab.syncTelemetryToSession(recoveryPath)
-	if got := tab.telemetrySnapshot().Usage.SessionCost; got != want {
+	tabSyncTelemetryToSession(tab, recoveryPath)
+	if got := tabTelemetrySnapshotFor(tab).Usage.SessionCost; got != want {
 		t.Fatalf("carried cost = %f, want %f", got, want)
 	}
 	// The fork's sidecar was persisted at retarget time, so cost survives an
@@ -922,7 +922,7 @@ func TestContextPanelExposesSessionCumulativeReasoning(t *testing.T) {
 		Scope: "global",
 		Ready: true,
 	}
-	tab.recordUsage(event.Event{
+	tab.RecordUsage(event.Event{
 		Usage: &provider.Usage{
 			PromptTokens:     7959592,
 			CompletionTokens: 1579963,

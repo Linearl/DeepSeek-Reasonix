@@ -119,8 +119,8 @@ func newStaleRetryFixture(t *testing.T, name string) (*App, *WorkspaceTab, *cont
 	}
 	path := filepath.Join(dir, name+".jsonl")
 	rec := &retryEventRecorder{}
-	sink := &tabEventSink{tabID: "stale_" + name, ctx: context.Background()}
-	sink.runtimeEvents.emit = func(_ context.Context, _ string, payload ...any) {
+	sink := newTabSink("stale_"+name, nil, context.Background())
+	sink.RuntimeEvents.EmitFn = func(_ context.Context, _ string, payload ...any) {
 		rec.add(payload[0])
 	}
 	executor := agent.New(nil, tool.NewRegistry(), agent.NewSession("sys"), agent.Options{}, event.Discard)
@@ -133,7 +133,7 @@ func newStaleRetryFixture(t *testing.T, name string) (*App, *WorkspaceTab, *cont
 		Label:       name,
 	})
 	t.Cleanup(ctrl.Close)
-	tab := &WorkspaceTab{ID: "stale_" + name, Scope: "global", Ready: true, Ctrl: ctrl, sink: sink}
+	tab := &WorkspaceTab{ID: "stale_" + name, Scope: "global", Ready: true, Ctrl: ctrl, Sink: sink}
 	app := &App{
 		tabs:        map[string]*WorkspaceTab{tab.ID: tab},
 		activeTabID: tab.ID,
@@ -172,7 +172,7 @@ func TestSubmitToTabResultAutoHealsStaleWriteAuthorityAndRetries(t *testing.T) {
 		t.Fatalf("acquire lease: %v", err)
 	}
 	t.Cleanup(lease.Release)
-	tab.adoptSessionLease(lease)
+	tabAdoptSessionLease(tab, lease)
 	if err := control.IssueAndBindWriteAuthority(ctrl, lease); err != nil {
 		t.Fatalf("bind first generation: %v", err)
 	}
@@ -195,9 +195,9 @@ func TestSubmitToTabResultAutoHealsStaleWriteAuthorityAndRetries(t *testing.T) {
 	if got := ctrl.WriteAuthorityGeneration(); got <= staleGen {
 		t.Fatalf("authority generation after heal = %d, want fresh value above %d", got, staleGen)
 	}
-	tab.sessionLeaseMu.Lock()
-	sameLease := tab.sessionLease == lease
-	tab.sessionLeaseMu.Unlock()
+	tab.SessionLeaseMu.Lock()
+	sameLease := tab.SessionLease == lease
+	tab.SessionLeaseMu.Unlock()
 	if !sameLease {
 		t.Fatal("heal replaced the lease object; want an in-place rebind on the live lease")
 	}
@@ -235,7 +235,7 @@ func TestSubmitDeliveryRecoveryToTabAutoHealsStaleWriteAuthority(t *testing.T) {
 		t.Fatalf("acquire lease: %v", err)
 	}
 	t.Cleanup(lease.Release)
-	tab.adoptSessionLease(lease)
+	tabAdoptSessionLease(tab, lease)
 	if err := control.IssueAndBindWriteAuthority(ctrl, lease); err != nil {
 		t.Fatalf("bind first generation: %v", err)
 	}
@@ -309,7 +309,7 @@ func TestSubmitToTabResultHealthyPathsNeverRetry(t *testing.T) {
 		t.Fatalf("acquire lease: %v", err)
 	}
 	t.Cleanup(lease.Release)
-	tab.adoptSessionLease(lease)
+	tabAdoptSessionLease(tab, lease)
 	if err := control.IssueAndBindWriteAuthority(ctrl, lease); err != nil {
 		t.Fatalf("bind authority: %v", err)
 	}

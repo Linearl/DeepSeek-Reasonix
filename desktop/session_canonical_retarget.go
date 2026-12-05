@@ -162,11 +162,11 @@ func (a *App) findTopicSessionAcrossScopes(topicID, currentPath string) (string,
 	if !ok {
 		return "", "", "", false
 	}
-	scope := strings.TrimSpace(binding.scope)
+	scope := strings.TrimSpace(binding.Scope)
 	if scope != "project" {
 		return best.path, "global", "", true
 	}
-	root := normalizeProjectRoot(binding.workspaceRoot)
+	root := normalizeProjectRoot(binding.WorkspaceRoot)
 	if root == "" {
 		return "", "", "", false
 	}
@@ -192,7 +192,7 @@ func (a *App) sessionHasLiveController(path string) bool {
 	defer a.mu.RUnlock()
 	for _, tabs := range []map[string]*WorkspaceTab{a.tabs, a.detachedSessions} {
 		for _, tab := range tabs {
-			if tab != nil && tab.Ctrl != nil && sessionRuntimeKey(tab.currentSessionPath()) == key {
+			if tab != nil && tab.Ctrl != nil && sessionRuntimeKey(tabCurrentSessionPath(tab)) == key {
 				return true
 			}
 		}
@@ -204,7 +204,7 @@ func (a *App) skipContinuationRebind(tab *WorkspaceTab, target string) bool {
 	if tab == nil || tab.Ctrl == nil {
 		return false
 	}
-	next := a.continuePathForOpen(tab.currentSessionPath())
+	next := a.continuePathForOpen(tabCurrentSessionPath(tab))
 	return next != "" && sessionRuntimeKey(next) == sessionRuntimeKey(target)
 }
 
@@ -498,8 +498,8 @@ func (a *App) resumeSessionPageForTab(tabID, path string, limit int) (HistoryPag
 		return HistoryPage{}, fmt.Errorf("tab is not ready")
 	}
 	if continued := a.continuePathForOpen(path); continued != "" {
-		current := tab.currentSessionPath()
-		if !tab.hasActiveRuntimeWork() || sessionRuntimeKey(current) != sessionRuntimeKey(path) {
+		current := tabCurrentSessionPath(tab)
+		if !tab.HasActiveRuntimeWork() || sessionRuntimeKey(current) != sessionRuntimeKey(path) {
 			path = continued
 		}
 	}
@@ -523,7 +523,7 @@ func (a *App) resumeSessionPageForTab(tabID, path string, limit int) (HistoryPag
 		return HistoryPage{}, err
 	}
 	rebindMs := int64(0)
-	if sessionRuntimeKey(tab.currentSessionPath()) != sessionRuntimeKey(sessionPath) {
+	if sessionRuntimeKey(tabCurrentSessionPath(tab)) != sessionRuntimeKey(sessionPath) {
 		rebindStart := time.Now()
 		if err := a.rebindTabToLoadedSessionPath(tab, sessionPath, loaded); err != nil {
 			slog.Info("desktop: resume session page stages", "tab", tabID, "path", sessionPath,
@@ -553,10 +553,10 @@ func (a *App) retargetOpenTabsToContinuations() {
 	a.mu.RLock()
 	items := make([]candidate, 0, len(a.tabs)+len(a.detachedSessions))
 	collect := func(tab *WorkspaceTab) {
-		if tab == nil || tab.hasActiveRuntimeWork() {
+		if tab == nil || tab.HasActiveRuntimeWork() {
 			return
 		}
-		items = append(items, candidate{tab: tab, current: tab.currentSessionPath()})
+		items = append(items, candidate{tab: tab, current: tabCurrentSessionPath(tab)})
 	}
 	for _, tab := range a.tabs {
 		collect(tab)
@@ -578,12 +578,12 @@ func (a *App) retargetOpenTabsToContinuations() {
 		ready = append(ready, pending{tab: item.tab, next: next})
 	}
 	for _, item := range ready {
-		if item.tab.hasActiveRuntimeWork() {
+		if item.tab.HasActiveRuntimeWork() {
 			continue
 		}
 		if item.tab.Ctrl == nil {
 			a.mu.Lock()
-			if !item.tab.hasActiveRuntimeWork() && (a.tabs[item.tab.ID] == item.tab || a.detachedSessions[sessionRuntimeKey(item.tab.currentSessionPath())] == item.tab) {
+			if !item.tab.HasActiveRuntimeWork() && (a.tabs[item.tab.ID] == item.tab || a.detachedSessions[sessionRuntimeKey(tabCurrentSessionPath(item.tab))] == item.tab) {
 				item.tab.SessionPath = item.next
 				a.saveTabsLocked()
 			}

@@ -70,15 +70,15 @@ func TestObserveBridgeEnqueueSpanLogsSchemaFields(t *testing.T) {
 // Go summary + frontend metrics merge by turnId; the 32-turn window rolls
 // the oldest out; snapshots are idempotent (no drain).
 func TestTurnTraceHubMergesAndBounds(t *testing.T) {
-	hub := &turnTraceHub{sessions: map[string]*turnTraceSession{}}
+	hub := &turnTraceHub{Sessions: map[string]*turnTraceSession{}}
 	sum := turntrace.Summary{TurnID: "turn_h1", WireDeltas: 7, BridgeDeltas: 7, GapBuckets: []int64{1, 2, 3, 1}}
-	hub.noteGoSummary("s.jsonl", sum)
-	hub.noteFrontendMetrics("s.jsonl", turnTraceRecord{TurnID: "turn_h1", SubDeltas: 7, CommitDeltas: 6, FlushCount: 5, FenceDrops: 1, ReplaySkips: 2})
+	hub.NoteGoSummary("s.jsonl", sum)
+	hub.NoteFrontendMetrics("s.jsonl", turnTraceRecord{TurnID: "turn_h1", SubDeltas: 7, CommitDeltas: 6, FlushCount: 5, FenceDrops: 1, ReplaySkips: 2})
 	// A second turn arrives only from the frontend (Go summary lost — e.g.
 	// crash before TurnDone): the record must still exist.
-	hub.noteFrontendMetrics("s.jsonl", turnTraceRecord{TurnID: "turn_h2", CommitDeltas: 1})
+	hub.NoteFrontendMetrics("s.jsonl", turnTraceRecord{TurnID: "turn_h2", CommitDeltas: 1})
 
-	snap := hub.snapshotForSession("s.jsonl")
+	snap := hub.SnapshotForSession("s.jsonl")
 	if snap == nil || len(snap.Turns) != 2 {
 		t.Fatalf("snapshot turns = %v", snap)
 	}
@@ -90,17 +90,17 @@ func TestTurnTraceHubMergesAndBounds(t *testing.T) {
 		t.Fatalf("gap buckets lost: %v", first.GapBuckets)
 	}
 	// Idempotent snapshot.
-	if again := hub.snapshotForSession("s.jsonl"); len(again.Turns) != 2 {
+	if again := hub.SnapshotForSession("s.jsonl"); len(again.Turns) != 2 {
 		t.Fatalf("second snapshot drained records: %d turns", len(again.Turns))
 	}
 	// Window bound: 33 turns keep the newest 32.
 	for i := 0; i < maxTraceTurnsPerSession+1; i++ {
-		hub.noteFrontendMetrics("s.jsonl", turnTraceRecord{TurnID: "turn_roll_" + strconv.Itoa(i), CommitDeltas: 1})
+		hub.NoteFrontendMetrics("s.jsonl", turnTraceRecord{TurnID: "turn_roll_" + strconv.Itoa(i), CommitDeltas: 1})
 	}
-	if got := hub.snapshotForSession("s.jsonl"); len(got.Turns) != maxTraceTurnsPerSession {
+	if got := hub.SnapshotForSession("s.jsonl"); len(got.Turns) != maxTraceTurnsPerSession {
 		t.Fatalf("window holds %d turns, want %d", len(got.Turns), maxTraceTurnsPerSession)
 	}
-	if hub.snapshotForSession("") != nil || hub.snapshotForSession("unknown.jsonl") != nil {
+	if hub.SnapshotForSession("") != nil || hub.SnapshotForSession("unknown.jsonl") != nil {
 		t.Fatal("empty/unknown session snapshot contract broken")
 	}
 }

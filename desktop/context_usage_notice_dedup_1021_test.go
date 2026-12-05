@@ -36,14 +36,14 @@ func newContextUsageTab(t *testing.T, f *contextUsageFixture, id string) chan ev
 		Scope:       "global",
 		Ready:       true,
 		Ctrl:        control.New(control.Options{Executor: ag, Sink: event.Discard, SessionDir: dir, SessionPath: filepath.Join(dir, "session.jsonl")}),
-		disabledMCP: map[string]ServerView{},
+		DisabledMCP: map[string]ServerView{},
 	}
-	tab.sink = &tabEventSink{tabID: tab.ID, app: f.app}
-	installNoopRuntimeEvents(f.app, tab.sink)
+	tab.Sink = newTabSink(tab.ID, f.app, nil)
+	installNoopRuntimeEvents(f.app, tab.Sink)
 	f.app.tabs[tab.ID] = tab
 	f.app.tabOrder = append(f.app.tabOrder, tab.ID)
 	notices := make(chan event.Event, 8)
-	tab.sink.SetBotSink(event.FuncSink(func(e event.Event) {
+	tab.Sink.SetBotSink(event.FuncSink(func(e event.Event) {
 		if e.Kind == event.Notice {
 			notices <- e
 		}

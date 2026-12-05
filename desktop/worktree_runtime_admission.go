@@ -37,7 +37,7 @@ func (a *App) publishRestoredTab(tab *WorkspaceTab, releaseAdmission func()) {
 }
 
 // workspaceRuntimeAdmissionErr rejects submits that race cleanup reservation
-// or controller readiness. Callers must not hold App.mu.
+// or controller readiness. Callers must not hold App.Mu.
 func (a *App) workspaceRuntimeAdmissionErr(tab *WorkspaceTab, ctrl control.SessionAPI) error {
 	a.worktreeReservations.Mu.Lock()
 	defer a.worktreeReservations.Mu.Unlock()
@@ -60,7 +60,7 @@ func (a *App) workspaceRuntimeAdmissionErr(tab *WorkspaceTab, ctrl control.Sessi
 
 // workspaceRuntimeReservationErrLocked applies every destructive worktree
 // lifecycle reservation to one canonical project root. The caller holds
-// worktreeReservations.mu so a successful check stays ordered with reservation
+// worktreeReservations.Mu so a successful check stays ordered with reservation
 // publication.
 func (a *App) workspaceRuntimeReservationErrLocked(workspaceKey string) error {
 	if a.workspaceCleanupReservedLocked(workspaceKey) {

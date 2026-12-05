@@ -10,8 +10,8 @@ import (
 )
 
 // All tabEventSink context mutations go through the locked setContext /
-// clearContext accessors (no bare s.ctx = ... writes that data-race the
-// s.context() reads in emitRuntimeEvent). After clearContext the sink stops
+// clearContext accessors (no bare s.Ctx = ... writes that data-race the
+// s.Context() reads in emitRuntimeEvent). After clearContext the sink stops
 // emitting — emitRuntimeEvent sees a nil ctx and no-ops — and the queued
 // emitter is drained, so a detached/backgrounded session can't flush stale
 // events onto the now-rebound tab (#5352: stale "AI 不断输出" on the visible
@@ -19,25 +19,25 @@ import (
 func TestTabEventSinkClearContextStopsEmission(t *testing.T) {
 	var mu sync.Mutex
 	var emitted int
-	s := &tabEventSink{tabID: "t"}
-	s.runtimeEvents.emit = func(context.Context, string, ...any) {
+	s := newTabSink("t", nil, nil)
+	s.RuntimeEvents.EmitFn = func(context.Context, string, ...any) {
 		mu.Lock()
 		emitted++
 		mu.Unlock()
 	}
 
-	s.setContext(context.Background())
-	if s.context() == nil {
+	s.SetContext(context.Background())
+	if s.Context() == nil {
 		t.Fatal("setContext did not install the context")
 	}
 
-	s.clearContext()
-	if s.context() != nil {
+	s.ClearContext()
+	if s.Context() != nil {
 		t.Fatal("clearContext did not clear the context")
 	}
 
 	// An emit after clearContext must not reach the runtime bridge.
-	s.emitRuntimeEvent(eventChannel, toWireTab(event.Event{}, s.tabID))
+	s.EmitRuntimeEvent(eventChannel, toWireTab(event.Event{}, s.TabID))
 
 	mu.Lock()
 	defer mu.Unlock()
@@ -54,33 +54,33 @@ func TestTabEventSinkClearContextStopsEmission(t *testing.T) {
 func TestTabEventSinkClearContextDropsContextlessBuffer(t *testing.T) {
 	var mu sync.Mutex
 	var emitted int
-	s := &tabEventSink{tabID: "t"}
-	s.runtimeEvents.emit = func(context.Context, string, ...any) {
+	s := newTabSink("t", nil, nil)
+	s.RuntimeEvents.EmitFn = func(context.Context, string, ...any) {
 		mu.Lock()
 		emitted++
 		mu.Unlock()
 	}
 
-	s.setContext(context.Background())
-	s.clearContext()
+	s.SetContext(context.Background())
+	s.ClearContext()
 	// Arrives in the ctx=nil window between retirements: buffered by #9601,
 	// not queued.
-	s.emitRuntimeEvent(eventChannel, toWireTab(event.Event{}, s.tabID))
+	s.EmitRuntimeEvent(eventChannel, toWireTab(event.Event{}, s.TabID))
 	// The sink retires again (rapid switch/detach cycle): the second
 	// clearContext must drop the buffered window too, not just the queue.
-	s.clearContext()
+	s.ClearContext()
 
 	// Verdict (synchronous): clearContext must drop the buffer together with
 	// the queue.
-	s.mu.Lock()
-	buffered := len(s.pendingRuntimeEvents)
-	s.mu.Unlock()
+	s.Mu.Lock()
+	buffered := len(s.PendingRuntimeEvents)
+	s.Mu.Unlock()
 	if buffered != 0 {
 		t.Fatalf("clearContext left %d context-less buffered events; a reused sink's setContext would flush them onto the new context (#5352 window)", buffered)
 	}
 
 	// Behavior half: reinstalling a context (sink reuse) must deliver nothing.
-	s.setContext(context.Background())
+	s.SetContext(context.Background())
 	time.Sleep(50 * time.Millisecond)
 	mu.Lock()
 	defer mu.Unlock()
@@ -90,10 +90,10 @@ func TestTabEventSinkClearContextDropsContextlessBuffer(t *testing.T) {
 }
 
 func TestTabEventSinkUsesBoundSessionGeneration(t *testing.T) {
-	sink := &tabEventSink{tabID: "tab", ctx: context.Background()}
-	sink.setSessionGeneration(7)
+	sink := newTabSink("tab", nil, context.Background())
+	sink.SetSessionGeneration(7)
 	delivered := make(chan uint64, 1)
-	sink.runtimeEvents.emit = func(_ context.Context, name string, payload ...any) {
+	sink.RuntimeEvents.EmitFn = func(_ context.Context, name string, payload ...any) {
 		if name != eventChannel || len(payload) != 1 {
 			t.Fatalf("runtime event = %q/%d, want one %q event", name, len(payload), eventChannel)
 		}

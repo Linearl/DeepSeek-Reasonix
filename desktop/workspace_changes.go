@@ -2,20 +2,13 @@ package main
 
 import (
 	"bytes"
-	"context"
 	"fmt"
-	"io"
-	"os"
-	"os/exec"
-	"path/filepath"
 	"sort"
 	"strings"
 	"sync"
 	"time"
 
 	"reasonix/internal/control"
-	"reasonix/internal/diff"
-	"reasonix/internal/gitcmd"
 )
 
 type gitStatusEntry struct {

@@ -112,8 +112,8 @@ func TestApplySessionBindingToTabHealsWorkspaceLabelTitle(t *testing.T) {
 		TopicID:       topicID,
 		TopicTitle:    globalWorkspaceTabLabel,
 		SessionPath:   sessionPath,
-		sink:          &tabEventSink{tabID: "tab_755_apply", app: app},
-		disabledMCP:   map[string]ServerView{},
+		Sink:          newTabSink("tab_755_apply", app, nil),
+		DisabledMCP:   map[string]ServerView{},
 	}
 	app.tabs[tab.ID] = tab
 

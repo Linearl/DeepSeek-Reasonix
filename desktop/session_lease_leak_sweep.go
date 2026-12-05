@@ -1,7 +1,13 @@
 package main
 
 import (
+	"log/slog"
+	"os"
+	"time"
+
+	"reasonix/desktop/internal/desktop/procutil"
 	"reasonix/desktop/internal/desktop/tabcore"
+	"reasonix/internal/agent"
 )
 
 func trackedSessionLeaseEntry(key string) (tabcore.TrackedSessionLease, bool) {
@@ -11,7 +17,6 @@ func trackedSessionLeaseEntry(key string) (tabcore.TrackedSessionLease, bool) {
 func removeSessionLeaseTrackerEntry(key string, entry tabcore.TrackedSessionLease) {
 	tabcore.RemoveSessionLeaseTrackerEntry(key, entry)
 }
-
 
 // sessionLeaseLeakDecision is the pure half of the sweeper (same family as
 // leaseReclaimDecision): given the published holder info, is this old enough
@@ -43,7 +48,7 @@ func (a *App) sessionLeaseHasLiveInProcessOwner(key string) bool {
 		if candidate.SessionLeaseRuntimeKey() == key {
 			return true
 		}
-		if candidate.Ctrl != nil && sessionRuntimeKey(candidate.currentSessionPath()) == key {
+		if candidate.Ctrl != nil && sessionRuntimeKey(tabCurrentSessionPath(candidate)) == key {
 			return true
 		}
 	}
@@ -60,7 +65,7 @@ func (a *App) sweepOrphanedSessionLeases(now time.Time) {
 		if !ok {
 			continue
 		}
-		if entry.lease.Released() {
+		if entry.Lease.Released() {
 			// Properly retired elsewhere; drop the stale tracker entry.
 			removeSessionLeaseTrackerEntry(key, entry)
 			continue
@@ -90,7 +95,7 @@ func (a *App) sweepOrphanedSessionLeases(now time.Time) {
 			"path", key,
 			"acquired_at", info.AcquiredAt.UTC().Format(time.RFC3339Nano),
 			"idleMinutes", int(idle.Minutes()))
-		entry.lease.Release()
+		entry.Lease.Release()
 	}
 }
 

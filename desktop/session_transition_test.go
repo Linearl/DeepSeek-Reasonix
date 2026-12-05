@@ -40,10 +40,10 @@ func TestDesktopBranchTransitionMovesLeaseAndTabAtomically(t *testing.T) {
 	app.mu.Lock()
 	app.newSessionRuntimeLocked(tab, sessionRuntimeKey(originalPath))
 	app.mu.Unlock()
-	if err := tab.ensureSessionLease(originalPath); err != nil {
+	if err := tabEnsureSessionLease(tab, originalPath); err != nil {
 		t.Fatal(err)
 	}
-	defer tab.releaseSessionLease()
+	defer tab.ReleaseSessionLease()
 	if err := bindTabWriteAuthority(tab, ctrl); err != nil {
 		t.Fatal(err)
 	}
@@ -55,9 +55,9 @@ func TestDesktopBranchTransitionMovesLeaseAndTabAtomically(t *testing.T) {
 	if tab.SessionPath != branchPath || ctrl.SessionPath() != branchPath {
 		t.Fatalf("tab/controller paths = %q/%q, want %q", tab.SessionPath, ctrl.SessionPath(), branchPath)
 	}
-	tab.sessionLeaseMu.Lock()
-	lease := tab.sessionLease
-	tab.sessionLeaseMu.Unlock()
+	tab.SessionLeaseMu.Lock()
+	lease := tab.SessionLease
+	tab.SessionLeaseMu.Unlock()
 	if lease == nil || lease.Path() != agent.CanonicalSessionPath(branchPath) {
 		t.Fatalf("tab lease = %v, want branch path", lease)
 	}

@@ -25,15 +25,15 @@ func TestTabMetaExtrasRefreshDoesNotPinCredentials(t *testing.T) {
 		t.Fatal(err)
 	}
 	app := NewApp()
-	tab := &WorkspaceTab{ID: "meta-read", WorkspaceRoot: t.TempDir(), model: cfg.DefaultModel}
+	tab := &WorkspaceTab{ID: "meta-read", WorkspaceRoot: t.TempDir(), Model: cfg.DefaultModel}
 	app.tabs[tab.ID] = tab
 	app.activeTabID = tab.ID
 	app.refreshTabMetaExtras(tab)
 	if got := os.Getenv(key); got != "existing-environment" {
 		t.Fatalf("metadata refresh rewrote process credential environment: %q", got)
 	}
-	extras := tab.metaExtras.Load()
-	if extras == nil || !extras.imageInputEnabled || !extras.visionFallbackEnabled {
+	extras := tab.MetaExtras.Load()
+	if extras == nil || !extras.ImageInputEnabled || !extras.VisionFallbackEnabled {
 		t.Fatalf("credential-free metadata lost configured image capabilities: %+v", extras)
 	}
 }

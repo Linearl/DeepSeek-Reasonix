@@ -37,18 +37,18 @@ func (a *App) ClearSessionCostForTab(tabID string) error {
 	if a.tabIsReadOnly(tab) {
 		return readOnlyChannelErr()
 	}
-	prev := tab.clearSessionCost()
+	prev := tabClearSessionCost(tab)
 	if prev != nil {
 		slog.Info("desktop: session cost reset",
 			"tab", tab.ID,
-			"session", tab.currentSessionPath(),
+			"session", tabCurrentSessionPath(tab),
 			"prev_cost", prev.cost,
 			"prev_currency", prev.currency,
 			"prev_usd", prev.usd,
 		)
 	}
-	if path := tab.currentSessionPath(); path != "" {
-		_ = saveTelemetry(path+".telemetry.json", tab.telemetrySnapshot())
+	if path := tabCurrentSessionPath(tab); path != "" {
+		_ = saveTelemetry(path+".telemetry.json", tabTelemetrySnapshotFor(tab))
 	}
 	return nil
 }
@@ -60,55 +60,6 @@ type resetCostSnapshot struct {
 	cost     float64
 	currency string
 	usd      float64
-}
-
-// resetSessionCost zeroes the cost bookkeeping under the telemetry lock and
-// bumps the runtime generation so in-flight display hints cannot rebind a
-// stale quote onto the reset state. Returns the pre-reset cost trace for the
-// caller's log line (nil = already zero).
-func (t *WorkspaceTab) clearSessionCost() *resetCostSnapshot {
-	if t == nil {
-		return nil
-	}
-	t.telemMu.Lock()
-	defer t.telemMu.Unlock()
-	var prev *resetCostSnapshot
-	if t.usageTelemetry.SessionCost != 0 || t.usageTelemetry.SessionCostUsd != 0 || t.usageTelemetry.SessionCurrency != "" {
-		prev = &resetCostSnapshot{
-			cost:     t.usageTelemetry.SessionCost,
-			currency: t.usageTelemetry.SessionCurrency,
-			usd:      t.usageTelemetry.SessionCostUsd,
-		}
-	}
-	activeCurrency := billing.NormalizeCurrency(t.runtimeCostDisplayCurrency)
-	if activeCurrency == "" {
-		activeCurrency = billing.NormalizeCurrency(t.usageTelemetry.SessionCurrency)
-	}
-	if activeCurrency == "" && t.usageTelemetry.SessionCostQuote != nil {
-		if t.usageTelemetry.SessionCostQuote.Selected != nil {
-			activeCurrency = billing.NormalizeCurrency(t.usageTelemetry.SessionCostQuote.Selected.Currency)
-		}
-		if activeCurrency == "" {
-			activeCurrency = billing.NormalizeCurrency(t.usageTelemetry.SessionCostQuote.Original.Currency)
-		}
-	}
-	t.usageTelemetry.SessionCost = 0
-	t.usageTelemetry.SessionCurrency = ""
-	t.usageTelemetry.SessionCostUsd = 0
-	t.usageTelemetry.SessionCostComplete = true
-	t.usageTelemetry.CostLedger = billing.NewLedger()
-	quote := resetZeroCostQuote(activeCurrency)
-	t.usageTelemetry.SessionCostQuote = &quote
-	for name, src := range t.usageTelemetry.Sources {
-		src.SessionCost = 0
-		src.SessionCostUsd = 0
-		src.SessionCurrency = ""
-		src.CostQuote = nil
-		t.usageTelemetry.Sources[name] = src
-	}
-	t.runtimeCostQuote = nil
-	t.runtimeCostGeneration++
-	return prev
 }
 
 // resetZeroCostQuote is the explicit post-reset quote: a complete, matched zero

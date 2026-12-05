@@ -1,11 +1,7 @@
 package main
 
 import (
-	"log/slog"
-	"time"
-
 	"reasonix/internal/control"
-	"reasonix/internal/event"
 )
 
 // The WithID entry points correlate one optimistic desktop user item with the

@@ -154,7 +154,7 @@ func TestWorkspaceGitBranchForMetaDoesNotBlockOnColdProbe(t *testing.T) {
 	}()
 
 	start := time.Now()
-	if got := workspaceGitBranchForMeta("/tmp/reasonix-cold-probe"); got != "" {
+	if got := tabWorkspaceGitBranchForMeta("/tmp/reasonix-cold-probe"); got != "" {
 		t.Fatalf("cold branch = %q, want empty while async refresh runs", got)
 	}
 	if elapsed := time.Since(start); elapsed > 100*time.Millisecond {
@@ -195,7 +195,7 @@ func TestWorkspaceGitBranchForMetaReturnsStaleDuringRefresh(t *testing.T) {
 	}()
 
 	start := time.Now()
-	if got := workspaceGitBranchForMeta("/tmp/reasonix-stale-probe"); got != "feature/stale" {
+	if got := tabWorkspaceGitBranchForMeta("/tmp/reasonix-stale-probe"); got != "feature/stale" {
 		t.Fatalf("stale branch = %q, want feature/stale", got)
 	}
 	if elapsed := time.Since(start); elapsed > 100*time.Millisecond {
@@ -222,7 +222,7 @@ func eventuallyBranchForMeta(t *testing.T, base, want string) {
 	t.Helper()
 	deadline := time.Now().Add(time.Second)
 	for time.Now().Before(deadline) {
-		if got := workspaceGitBranchForMeta(base); got == want {
+		if got := tabWorkspaceGitBranchForMeta(base); got == want {
 			return
 		}
 		time.Sleep(10 * time.Millisecond)

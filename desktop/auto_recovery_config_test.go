@@ -59,12 +59,12 @@ api_key_env = "REASONIX_TEST_KEY_UNSET"
 		ID:               "project-auto-guard-off",
 		Scope:            "project",
 		WorkspaceRoot:    root,
-		model:            "test-model",
-		mode:             "normal",
-		toolApprovalMode: control.ToolApprovalAuto,
-		disabledMCP:      map[string]ServerView{},
+		Model:            "test-model",
+		Mode:             "normal",
+		ToolApprovalMode: control.ToolApprovalAuto,
+		DisabledMCP:      map[string]ServerView{},
 	}
-	tab.sink = &tabEventSink{tabID: tab.ID, app: app}
+	tab.Sink = newTabSink(tab.ID, app, nil)
 	app.tabs = map[string]*WorkspaceTab{tab.ID: tab}
 	app.tabOrder = []string{tab.ID}
 	app.activeTabID = tab.ID
@@ -73,7 +73,7 @@ api_key_env = "REASONIX_TEST_KEY_UNSET"
 			tab.Ctrl.Close()
 		}
 		app.releaseTabSharedHost(tab)
-		tab.releaseSessionLease()
+		tab.ReleaseSessionLease()
 	}()
 
 	app.buildTabController(tab)

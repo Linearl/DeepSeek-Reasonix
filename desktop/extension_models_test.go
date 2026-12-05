@@ -35,7 +35,7 @@ func TestModelsForTabIncludesExtensionProviders(t *testing.T) {
 		ID:    "tab_a",
 		Scope: "global",
 		Ready: true,
-		model: "plugin/demo/fake/x",
+		Model: "plugin/demo/fake/x",
 		Ctrl: &extensionCatalogCtrl{catalog: []provider.Descriptor{
 			{Ref: "plugin/demo/fake/x", Model: "x"},
 			{Ref: "plugin/demo/fake/y", Model: "y"},
@@ -46,7 +46,7 @@ func TestModelsForTabIncludesExtensionProviders(t *testing.T) {
 			{Ref: "deepseek-responses", DisplayName: "deepseek-responses"},
 			{Ref: "siliconflow-cn", DisplayName: "siliconflow-cn"},
 		}},
-		disabledMCP: map[string]ServerView{},
+		DisabledMCP: map[string]ServerView{},
 	}
 	app.tabs = map[string]*WorkspaceTab{tab.ID: tab}
 	app.tabOrder = []string{tab.ID}

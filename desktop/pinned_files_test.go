@@ -28,7 +28,7 @@ func TestTabPinFile(t *testing.T) {
 		WorkspaceRoot: dir,
 	}
 
-	info, err := tab.PinFile("api_spec.md")
+	info, err := tabPinFile(tab, "api_spec.md")
 	if err != nil {
 		t.Fatalf("unexpected error pinning file: %v", err)
 	}
@@ -43,7 +43,7 @@ func TestTabPinFile(t *testing.T) {
 	}
 
 	// Test idempotency
-	info2, err := tab.PinFile("api_spec.md")
+	info2, err := tabPinFile(tab, "api_spec.md")
 	if err != nil {
 		t.Fatalf("unexpected error on duplicate pin: %v", err)
 	}
@@ -55,7 +55,7 @@ func TestTabPinFile(t *testing.T) {
 	}
 
 	// Test non-existent file
-	if _, err := tab.PinFile("missing.txt"); err == nil {
+	if _, err := tabPinFile(tab, "missing.txt"); err == nil {
 		t.Fatal("expected error for non-existent file, got nil")
 	}
 
@@ -64,12 +64,12 @@ func TestTabPinFile(t *testing.T) {
 	if err := os.Mkdir(subDir, 0o755); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := tab.PinFile("subdir"); err == nil {
+	if _, err := tabPinFile(tab, "subdir"); err == nil {
 		t.Fatal("expected error for directory pin, got nil")
 	}
 
 	// Test path traversal rejection
-	if _, err := tab.PinFile("../outside.txt"); err == nil {
+	if _, err := tabPinFile(tab, "../outside.txt"); err == nil {
 		t.Fatal("expected error for path traversal, got nil")
 	}
 }
@@ -92,7 +92,7 @@ func TestTabPinSymlinkOutsideWorkspaceForbidden(t *testing.T) {
 		WorkspaceRoot: wsDir,
 	}
 
-	_, err := tab.PinFile("escape_link.txt")
+	_, err := tabPinFile(tab, "escape_link.txt")
 	if err == nil {
 		t.Fatal("expected error when pinning symlink pointing outside workspace, got nil")
 	}
@@ -119,7 +119,7 @@ func TestTabPinSymlinkInsideWorkspaceAllowed(t *testing.T) {
 		WorkspaceRoot: wsDir,
 	}
 
-	info, err := tab.PinFile("config_link.json")
+	info, err := tabPinFile(tab, "config_link.json")
 	if err != nil {
 		t.Fatalf("expected pinning valid inside-workspace symlink to succeed, got: %v", err)
 	}
@@ -144,7 +144,7 @@ func TestTabPinFileSizeLimit(t *testing.T) {
 		WorkspaceRoot: dir,
 	}
 
-	if _, err := tab.PinFile("big.dat"); err == nil {
+	if _, err := tabPinFile(tab, "big.dat"); err == nil {
 		t.Fatal("expected error for file exceeding size limit, got nil")
 	}
 }
@@ -165,17 +165,17 @@ func TestTabUnpinFile(t *testing.T) {
 		WorkspaceRoot: dir,
 	}
 
-	if _, err := tab.PinFile("f1.txt"); err != nil {
+	if _, err := tabPinFile(tab, "f1.txt"); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := tab.PinFile("f2.txt"); err != nil {
+	if _, err := tabPinFile(tab, "f2.txt"); err != nil {
 		t.Fatal(err)
 	}
 	if len(tab.GetPinnedFiles()) != 2 {
 		t.Fatalf("expected 2 pinned files, got %d", len(tab.GetPinnedFiles()))
 	}
 
-	if err := tab.UnpinFile("f1.txt"); err != nil {
+	if err := tabUnpinFile(tab, "f1.txt"); err != nil {
 		t.Fatal(err)
 	}
 	pinned := tab.GetPinnedFiles()
@@ -184,7 +184,7 @@ func TestTabUnpinFile(t *testing.T) {
 	}
 
 	// Unpin non-existent should succeed without error
-	if err := tab.UnpinFile("nonexistent.txt"); err != nil {
+	if err := tabUnpinFile(tab, "nonexistent.txt"); err != nil {
 		t.Fatalf("unexpected error unpinning non-existent file: %v", err)
 	}
 }
@@ -202,7 +202,7 @@ func TestTabPinnedContextSnapshot(t *testing.T) {
 		WorkspaceRoot: dir,
 	}
 
-	if _, err := tab.PinFile("schema.sql"); err != nil {
+	if _, err := tabPinFile(tab, "schema.sql"); err != nil {
 		t.Fatal(err)
 	}
 
@@ -211,7 +211,7 @@ func TestTabPinnedContextSnapshot(t *testing.T) {
 		t.Fatalf("snapshot = %+v", build.Snapshot)
 	}
 
-	infoList := tab.GetPinnedFilesInfo()
+	infoList := tabGetPinnedFilesInfo(tab)
 	if len(infoList) != 1 {
 		t.Fatalf("expected 1 info item, got %d", len(infoList))
 	}
@@ -233,7 +233,7 @@ func TestPinnedContextEndToEndProviderRequest(t *testing.T) {
 		WorkspaceRoot: dir,
 	}
 
-	if _, err := tab.PinFile("architecture.md"); err != nil {
+	if _, err := tabPinFile(tab, "architecture.md"); err != nil {
 		t.Fatalf("pin file: %v", err)
 	}
 
@@ -279,7 +279,7 @@ func TestPinnedContextEndToEndProviderRequest(t *testing.T) {
 	}
 
 	// 2. Unpin updates the sidecar; the next admitted turn appends a tombstone.
-	if err := tab.UnpinFile("architecture.md"); err != nil {
+	if err := tabUnpinFile(tab, "architecture.md"); err != nil {
 		t.Fatalf("UnpinFile: %v", err)
 	}
 	if err := savePinnedContextState(sessionPath, tab.GetPinnedFiles()); err != nil {

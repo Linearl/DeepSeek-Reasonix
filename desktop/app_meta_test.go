@@ -69,20 +69,20 @@ func TestDeferredRebuildAppliesToItsInactiveTarget(t *testing.T) {
 		Scope:       "global",
 		SessionPath: sessionPath,
 		Ready:       true,
-		model:       "old/old-model",
+		Model:       "old/old-model",
 		Ctrl:        oldCtrl,
-		sink:        &tabEventSink{tabID: "tab_pending", app: app},
-		disabledMCP: map[string]ServerView{},
+		Sink:        newTabSink("tab_pending", app, nil),
+		DisabledMCP: map[string]ServerView{},
 	}
-	installNoopRuntimeEvents(app, tab.sink)
+	installNoopRuntimeEvents(app, tab.Sink)
 	other := &WorkspaceTab{
 		ID:          "tab_other",
 		Scope:       "global",
 		Ready:       true,
-		model:       "old/old-model",
+		Model:       "old/old-model",
 		Ctrl:        otherCtrl,
-		sink:        &tabEventSink{tabID: "tab_other", app: app},
-		disabledMCP: map[string]ServerView{},
+		Sink:        newTabSink("tab_other", app, nil),
+		DisabledMCP: map[string]ServerView{},
 	}
 	app.tabs = map[string]*WorkspaceTab{tab.ID: tab, other.ID: other}
 	app.tabOrder = []string{tab.ID, other.ID}
@@ -91,7 +91,7 @@ func TestDeferredRebuildAppliesToItsInactiveTarget(t *testing.T) {
 		if c := app.controllerForTab(tab); c != nil && c != oldCtrl {
 			c.Close()
 		}
-		tab.releaseSessionLease()
+		tab.ReleaseSessionLease()
 	})
 
 	if err := app.SetAgentParams(0.2, 0, 0, "updated prompt"); err != nil {
@@ -165,10 +165,10 @@ func TestSetEffortForTabLeaseHeldKeepsOldControllerAlive(t *testing.T) {
 		Scope:       "global",
 		SessionPath: sessionPath,
 		Ready:       true,
-		model:       "old/old-model",
+		Model:       "old/old-model",
 		Ctrl:        oldCtrl,
-		sink:        &tabEventSink{tabID: "tab_effort", app: app},
-		disabledMCP: map[string]ServerView{},
+		Sink:        newTabSink("tab_effort", app, nil),
+		DisabledMCP: map[string]ServerView{},
 	}
 	app.tabs = map[string]*WorkspaceTab{tab.ID: tab}
 	app.tabOrder = []string{tab.ID}
@@ -177,7 +177,7 @@ func TestSetEffortForTabLeaseHeldKeepsOldControllerAlive(t *testing.T) {
 		if c := app.controllerForTab(tab); c != nil && c != oldCtrl {
 			c.Close()
 		}
-		tab.releaseSessionLease()
+		tab.ReleaseSessionLease()
 	})
 
 	// tl1388: the fallback rebuild runs on the background goroutine, so the
@@ -192,11 +192,11 @@ func TestSetEffortForTabLeaseHeldKeepsOldControllerAlive(t *testing.T) {
 		eventNames = append(eventNames, name)
 		mu.Unlock()
 	}
-	app.runtimeEvents.emit = record
-	tab.sink = &tabEventSink{tabID: tab.ID, app: app, ctx: context.Background()}
-	tab.sink.runtimeEvents.emit = record
+	app.runtimeEvents.EmitFn = record
+	tab.Sink = newTabSink("tab_effort", app, nil)
+	tab.Sink.RuntimeEvents.EmitFn = record
 	notices := make(chan string, 8)
-	tab.sink.SetBotSink(event.FuncSink(func(e event.Event) {
+	tab.Sink.SetBotSink(event.FuncSink(func(e event.Event) {
 		if e.Kind == event.Notice {
 			select {
 			case notices <- e.Text:
@@ -300,22 +300,22 @@ func TestSetEffortForTabReanchorsDepthCapRecoveryBranch(t *testing.T) {
 
 	app := NewApp()
 	app.ctx = context.Background()
-	app.runtimeEvents.emit = func(context.Context, string, ...any) {}
+	app.runtimeEvents.EmitFn = func(context.Context, string, ...any) {}
 	tab := &WorkspaceTab{
 		ID:          "tab_depth_cap_effort",
 		Scope:       "global",
 		SessionPath: recoveryPath,
 		Ready:       true,
-		model:       "old/old-model",
-		disabledMCP: map[string]ServerView{},
+		Model:       "old/old-model",
+		DisabledMCP: map[string]ServerView{},
 	}
-	tab.sink = &tabEventSink{tabID: tab.ID, app: app}
+	tab.Sink = newTabSink(tab.ID, app, context.Background())
 	oldCtrl := control.New(control.Options{
 		Executor:            oldExec,
 		SessionDir:          dir,
 		SessionPath:         recoveryPath,
 		Label:               "old",
-		Sink:                tab.sink,
+		Sink:                tab.Sink,
 		SessionRecoveryMeta: app.tabSessionRecoveryMeta(tab),
 		OnSessionRecovered:  app.handleTabSessionRecovered(tab),
 	})
@@ -327,7 +327,7 @@ func TestSetEffortForTabReanchorsDepthCapRecoveryBranch(t *testing.T) {
 		if tab.Ctrl != nil {
 			tab.Ctrl.Close()
 		}
-		tab.releaseSessionLease()
+		tab.ReleaseSessionLease()
 	})
 	stale.IncrementRewrite()
 
@@ -341,11 +341,11 @@ func TestSetEffortForTabReanchorsDepthCapRecoveryBranch(t *testing.T) {
 	if isolatedPath == recoveryPath || !strings.Contains(isolatedPath, "-recovery-") {
 		t.Fatalf("session path after effort switch = %q, want an isolated recovery branch", isolatedPath)
 	}
-	if got := tab.currentSessionPath(); got != isolatedPath {
+	if got := tabCurrentSessionPath(tab); got != isolatedPath {
 		t.Fatalf("tab current session path = %q, want %q", got, isolatedPath)
 	}
-	if tab.sessionLease == nil || sessionRuntimeKey(tab.sessionLease.Path()) != sessionRuntimeKey(isolatedPath) {
-		t.Fatalf("tab lease path = %q, want %q", tab.sessionLeaseRuntimeKey(), isolatedPath)
+	if tab.SessionLease == nil || sessionRuntimeKey(tab.SessionLease.Path()) != sessionRuntimeKey(isolatedPath) {
+		t.Fatalf("tab lease path = %q, want %q", tab.SessionLeaseRuntimeKey(), isolatedPath)
 	}
 	matches, err := filepath.Glob(filepath.Join(dir, "*-recovery-*.jsonl"))
 	if err != nil {
@@ -411,28 +411,28 @@ func TestSetEffortForTabSameLevelShortCircuit(t *testing.T) {
 
 	app := NewApp()
 	app.ctx = context.Background()
-	app.runtimeEvents.emit = func(context.Context, string, ...any) {}
+	app.runtimeEvents.EmitFn = func(context.Context, string, ...any) {}
 	tab := &WorkspaceTab{
 		ID:          "tab_effort_short_circuit",
 		Scope:       "global",
 		Ready:       true,
-		model:       "old/old-model",
-		disabledMCP: map[string]ServerView{},
+		Model:       "old/old-model",
+		DisabledMCP: map[string]ServerView{},
 	}
-	tab.sink = &tabEventSink{tabID: tab.ID, app: app}
+	tab.Sink = newTabSink(tab.ID, app, nil)
 	tab.Ctrl = control.New(control.Options{
 		Executor:    exec,
 		SessionDir:  dir,
 		SessionPath: filepath.Join(dir, "effort-short-circuit.jsonl"),
 		Label:       "old",
-		Sink:        tab.sink,
+		Sink:        tab.Sink,
 	})
 	app.tabs = map[string]*WorkspaceTab{tab.ID: tab}
 	app.tabOrder = []string{tab.ID}
 	app.activeTabID = tab.ID
 	t.Cleanup(func() {
 		tab.Ctrl.Close()
-		tab.releaseSessionLease()
+		tab.ReleaseSessionLease()
 	})
 
 	if err := app.SetEffortForTab(tab.ID, "max"); err != nil {
@@ -442,8 +442,8 @@ func TestSetEffortForTabSameLevelShortCircuit(t *testing.T) {
 	// wait for the swap so the short-circuit assertions below compare against
 	// a quiescent tab.
 	waitForEffortSettled(t, app, tab.ID)
-	if tab.effort == nil || *tab.effort != "max" {
-		t.Fatalf("tab effort after switch = %v, want max", tab.effort)
+	if tab.Effort == nil || *tab.Effort != "max" {
+		t.Fatalf("tab effort after switch = %v, want max", tab.Effort)
 	}
 	rebuilt := tab.Ctrl
 	t.Logf("before-second: ctrl=%p rebuilt=%p", tab.Ctrl, rebuilt)
@@ -453,7 +453,7 @@ func TestSetEffortForTabSameLevelShortCircuit(t *testing.T) {
 	if err := app.SetEffortForTab(tab.ID, "max"); err != nil {
 		t.Fatalf("SetEffortForTab same level: %v", err)
 	}
-	t.Logf("after-second: ctrl=%p rebuilt=%p tab.effort=%v", tab.Ctrl, rebuilt, tab.effort)
+	t.Logf("after-second: ctrl=%p rebuilt=%p tab.Effort=%v", tab.Ctrl, rebuilt, tab.Effort)
 	if tab.Ctrl != rebuilt {
 		t.Fatal("same-level effort switch rebuilt the controller")
 	}
@@ -467,8 +467,8 @@ func TestSetEffortForTabSameLevelShortCircuit(t *testing.T) {
 	if tab.Ctrl != rebuilt {
 		t.Fatal("different-level effort switch rebuilt the controller despite a per-request-capable provider")
 	}
-	if tab.effort == nil || *tab.effort != "low" {
-		t.Fatalf("tab effort after different-level switch = %v, want low", tab.effort)
+	if tab.Effort == nil || *tab.Effort != "low" {
+		t.Fatalf("tab effort after different-level switch = %v, want low", tab.Effort)
 	}
 }
 
@@ -503,28 +503,28 @@ func TestSetEffortForTabMiMoVocabularyFastPath(t *testing.T) {
 
 	app := NewApp()
 	app.ctx = context.Background()
-	app.runtimeEvents.emit = func(context.Context, string, ...any) {}
+	app.runtimeEvents.EmitFn = func(context.Context, string, ...any) {}
 	tab := &WorkspaceTab{
 		ID:          "tab_effort_mimo_fast",
 		Scope:       "global",
 		Ready:       true,
-		model:       "mimo/mimo-v2.6-flash",
-		disabledMCP: map[string]ServerView{},
+		Model:       "mimo/mimo-v2.6-flash",
+		DisabledMCP: map[string]ServerView{},
 	}
-	tab.sink = &tabEventSink{tabID: tab.ID, app: app}
+	tab.Sink = newTabSink(tab.ID, app, nil)
 	tab.Ctrl = control.New(control.Options{
 		Executor:    exec,
 		SessionDir:  dir,
 		SessionPath: filepath.Join(dir, "effort-mimo-fast.jsonl"),
 		Label:       "mimo",
-		Sink:        tab.sink,
+		Sink:        tab.Sink,
 	})
 	app.tabs = map[string]*WorkspaceTab{tab.ID: tab}
 	app.tabOrder = []string{tab.ID}
 	app.activeTabID = tab.ID
 	t.Cleanup(func() {
 		tab.Ctrl.Close()
-		tab.releaseSessionLease()
+		tab.ReleaseSessionLease()
 	})
 
 	// First switch builds the real controller (boot-time provider wiring),
@@ -534,8 +534,8 @@ func TestSetEffortForTabMiMoVocabularyFastPath(t *testing.T) {
 	}
 	// tl1388: that first switch rebuilds in the background; wait for the swap.
 	waitForEffortSettled(t, app, tab.ID)
-	if tab.effort == nil || *tab.effort != "medium" {
-		t.Fatalf("tab effort after medium switch = %v, want medium", tab.effort)
+	if tab.Effort == nil || *tab.Effort != "medium" {
+		t.Fatalf("tab effort after medium switch = %v, want medium", tab.Effort)
 	}
 	built := tab.Ctrl
 
@@ -547,8 +547,8 @@ func TestSetEffortForTabMiMoVocabularyFastPath(t *testing.T) {
 	if tab.Ctrl != built {
 		t.Fatal("mimo high switch rebuilt the controller despite the four-level request vocabulary")
 	}
-	if tab.effort == nil || *tab.effort != "high" {
-		t.Fatalf("tab effort after high switch = %v, want high", tab.effort)
+	if tab.Effort == nil || *tab.Effort != "high" {
+		t.Fatalf("tab effort after high switch = %v, want high", tab.Effort)
 	}
 
 	// A level outside the provider's input vocabulary is a usage error: fail
@@ -559,8 +559,8 @@ func TestSetEffortForTabMiMoVocabularyFastPath(t *testing.T) {
 	if tab.Ctrl != built {
 		t.Fatal("unsupported effort level rebuilt the controller; want fail-fast with the old controller kept")
 	}
-	if tab.effort == nil || *tab.effort != "high" {
-		t.Fatalf("tab effort after failed switch = %v, want high (unchanged)", tab.effort)
+	if tab.Effort == nil || *tab.Effort != "high" {
+		t.Fatalf("tab effort after failed switch = %v, want high (unchanged)", tab.Effort)
 	}
 }
 

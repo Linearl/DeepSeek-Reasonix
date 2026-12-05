@@ -697,7 +697,7 @@ func (m *terminalManager) closeForTab(tabID string) {
 // detachForTab closes the creation gate and removes every registered session
 // without waiting on process I/O. Callers can use it while serializing an App
 // capability transition, then close the returned processes after releasing
-// App.mu.
+// App.Mu.
 func (m *terminalManager) detachForTab(tabID string) []*terminalSession {
 	if m == nil {
 		return nil

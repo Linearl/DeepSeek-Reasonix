@@ -422,9 +422,9 @@ func (a *App) restoreRemoteTabShells(f desktopTabsFile) {
 	if len(f.RemoteTabs) == 0 {
 		return
 	}
-	// Local ids are snapshotted under a.mu BEFORE taking remoteTabMu — the
-	// save path locks in the a.mu → tabsSaveMu → remoteTabMu order, so this
-	// function must never hold remoteTabMu while wanting a.mu.
+	// Local ids are snapshotted under a.Mu BEFORE taking remoteTabMu — the
+	// save path locks in the a.Mu → tabsSaveMu → remoteTabMu order, so this
+	// function must never hold remoteTabMu while wanting a.Mu.
 	a.mu.RLock()
 	localIDs := make(map[string]bool, len(a.tabs))
 	for id := range a.tabs {

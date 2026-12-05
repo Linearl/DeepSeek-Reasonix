@@ -6,21 +6,21 @@ func persistedDesktopTabEntry(tab *WorkspaceTab) desktopTabEntry {
 		Scope:             tab.Scope,
 		WorkspaceRoot:     tab.WorkspaceRoot,
 		TopicID:           tab.TopicID,
-		SessionPath:       tab.currentSessionPath(),
+		SessionPath:       tabCurrentSessionPath(tab),
 		ReadOnly:          tab.ReadOnly,
 		TakeoverSpectator: tab.Takeover.Spectator,
-		Model:             tab.model,
-		Effort:            cloneStringPtr(tab.effort),
+		Model:             tab.Model,
+		Effort:            cloneStringPtr(tab.Effort),
 		AgentPreset:       currentTabAgentPreset(tab),
 		TokenMode:         currentTabTokenMode(tab),
-		QualityFloor:      tab.qualityFloor,
+		QualityFloor:      tab.QualityFloor,
 		Mode:              persistedTabMode(currentTabMode(tab)),
 		Goal:              persistedTabGoal(tab),
 		ToolApprovalMode:  persistedToolApprovalMode(currentTabToolApprovalMode(tab)),
-		// tab.autopilot is gate-filtered at every write site (task 325), so
+		// tab.Autopilot is gate-filtered at every write site (task 325), so
 		// the persisted flag is already yolo-consistent; restore re-gates
 		// anyway (X4 断点 C, task 465).
-		Autopilot:   tab.autopilot,
-		PinnedFiles: tab.pendingLegacyPinnedFilesForPersistence(),
+		Autopilot:   tab.Autopilot,
+		PinnedFiles: tab.PendingLegacyPinnedFilesForPersistence(),
 	}
 }

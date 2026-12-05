@@ -141,7 +141,7 @@ func (a *App) topicHasActiveRuntimeWork(topicID string) bool {
 	defer a.mu.RUnlock()
 	for _, tabs := range []map[string]*WorkspaceTab{a.tabs, a.detachedSessions} {
 		for _, tab := range tabs {
-			if tab != nil && tab.TopicID == topicID && tab.hasActiveRuntimeWork() {
+			if tab != nil && tab.TopicID == topicID && tab.HasActiveRuntimeWork() {
 				return true
 			}
 		}
@@ -156,7 +156,7 @@ func (a *App) topicHasActiveRuntimeWork(topicID string) bool {
 // state that topicArchiveLeaseOwners cannot match — leaving its jsonl.lease.lock
 // held by this process and blocking the removal guard. Releasing here is safe:
 // it only touches leases whose owning tab reports no active work, so a genuinely
-// in-use session is never stripped. Caller holds sessionRemovalMu; a.mu is
+// in-use session is never stripped. Caller holds sessionRemovalMu; a.Mu is
 // taken here.
 func (a *App) reclaimTopicSelfLeasesLocked(topicID string, targets []topicTrashTarget) {
 	a.mu.Lock()
@@ -171,16 +171,16 @@ func (a *App) reclaimTopicSelfLeasesLocked(topicID string, targets []topicTrashT
 				if tab == nil || tab.TopicID != topicID {
 					continue
 				}
-				if tab.sessionLeaseRuntimeKey() != key {
+				if tab.SessionLeaseRuntimeKey() != key {
 					continue
 				}
-				if tab.hasActiveRuntimeWork() {
+				if tab.HasActiveRuntimeWork() {
 					continue // genuinely in use — protect
 				}
 				// No runtime activity: release the self-held lease so the
 				// removal guard can acquire it. Only release on the exact key
 				// so an unrelated rebuild's lease is untouched.
-				tab.releaseSessionLeaseForKey(key)
+				tabReleaseSessionLeaseForKey(tab, key)
 			}
 		}
 	}
@@ -791,7 +791,7 @@ func (a *App) appendTopicRuntimeTrashTargets(topicID string, targets []topicTras
 		if tab == nil || tab.TopicID != topicID {
 			continue
 		}
-		if path := canonicalTabSessionPath(tab.currentSessionPath()); path != "" {
+		if path := canonicalTabSessionPath(tabCurrentSessionPath(tab)); path != "" {
 			dir := tabSessionDir(tab)
 			if filepath.IsAbs(path) {
 				dir = filepath.Dir(path)

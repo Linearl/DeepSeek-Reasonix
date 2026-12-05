@@ -209,7 +209,7 @@ func Test1019DesktopRecoveryChainsSamplePanel(t *testing.T) {
 		if err := os.WriteFile(filepath.Join(dir, e.Name()), blob, 0o600); err != nil {
 			t.Fatal(err)
 		}
-		if strings.HasSuffix(e.Name(), ".jsonl") && !strings.HasSuffix(e.Name(), ".events.jsonl") && !strings.HasSuffix(e.Name(), ".turns.jsonl") {
+		if strings.HasSuffix(e.Name(), ".jsonl") && !strings.HasSuffix(e.Name(), ".events.jsonl") && !strings.HasSuffix(e.Name(), ".Turns.jsonl") {
 			path = filepath.Join(dir, e.Name())
 		}
 	}

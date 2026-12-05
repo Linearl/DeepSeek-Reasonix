@@ -203,11 +203,11 @@ func (a *App) mutatePinnedFiles(tabID, relPath string, pin bool) (PinnedFileInfo
 	if tab == nil {
 		return PinnedFileInfo{}, "", errors.New("tab not found")
 	}
-	tab.turnStartMu.Lock()
-	defer tab.turnStartMu.Unlock()
+	tab.TurnStartMu.Lock()
+	defer tab.TurnStartMu.Unlock()
 
 	a.mu.RLock()
-	if a.tabs[tab.ID] != tab || tab.removed {
+	if a.tabs[tab.ID] != tab || tab.Removed {
 		a.mu.RUnlock()
 		return PinnedFileInfo{}, "", errors.New("tab changed while updating pinned context")
 	}
@@ -270,7 +270,7 @@ func (a *App) mutatePinnedFiles(tabID, relPath string, pin bool) (PinnedFileInfo
 			return PinnedFileInfo{}, "", err
 		}
 	}
-	tab.setPinnedFiles(candidate)
+	tab.SetPinnedFiles(candidate)
 	return info, tab.ID, nil
 }
 
@@ -302,7 +302,7 @@ func (a *App) GetPinnedFilesForTab(tabID string) ([]PinnedFileInfo, error) {
 		return []PinnedFileInfo{}, errors.New("tab not found")
 	}
 	a.mu.RLock()
-	if a.tabs[tab.ID] != tab || tab.removed {
+	if a.tabs[tab.ID] != tab || tab.Removed {
 		a.mu.RUnlock()
 		return []PinnedFileInfo{}, errors.New("tab not found")
 	}

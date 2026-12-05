@@ -46,8 +46,8 @@ func TestTL1859RootOnlyKeyIgnoresModelAndEffort(t *testing.T) {
 func TestTL1859FourChainsUseRootOnlyKeyWiring(t *testing.T) {
 	chains := map[string]string{
 		"tabs.go":               "runtimeAssemblyKeyForTab(root)",
-		"app_model.go":          "runtimeAssemblyKeyForTab(snap.workspaceRoot)",
-		"app_effort.go":         "runtimeAssemblyKeyForTab(snap.workspaceRoot)",
+		"app_model.go":          "runtimeAssemblyKeyForTab(snap.WorkspaceRoot)",
+		"app_effort.go":         "runtimeAssemblyKeyForTab(snap.WorkspaceRoot)",
 		"app_session_rebind.go": "runtimeAssemblyKeyForTab(root)",
 	}
 	for _, file := range []string{"tabs.go", "app_model.go", "app_effort.go", "app_session_rebind.go"} {

@@ -180,7 +180,7 @@ func (y *sessionYield) run() {
 	target := ""
 	for {
 		time.Sleep(sessionYieldPollTick)
-		if y.tab == nil || sessionRuntimeKey(y.tab.currentSessionPath()) != y.key {
+		if y.tab == nil || sessionRuntimeKey(tabCurrentSessionPath(y.tab)) != y.key {
 			// The tab moved to another session mid-yield: the yield lost its
 			// subject (and its lease went with the swap). Roll back quietly.
 			slog.Info("desktop: yield tab switched sessions, rolling back", "path", y.path)
@@ -201,7 +201,7 @@ func (y *sessionYield) run() {
 			y.rollback("接管请求未到达（转发失败或已取消）")
 			return
 		}
-		if y.tab.hasActiveRuntimeWork() {
+		if y.tab.HasActiveRuntimeWork() {
 			if time.Now().After(deadline) {
 				y.rollback("桌面回合在等待窗口内未结束")
 				return
@@ -274,10 +274,10 @@ func (y *sessionYield) complete(target string) {
 		return
 	}
 	tab := y.tab
-	tab.sessionLeaseMu.Lock()
-	old := tab.sessionLease
-	tab.sessionLease = nil
-	tab.sessionLeaseMu.Unlock()
+	tab.SessionLeaseMu.Lock()
+	old := tab.SessionLease
+	tab.SessionLease = nil
+	tab.SessionLeaseMu.Unlock()
 	handoffID := fmt.Sprintf("%s-takeover-%d", agent.SessionWriterID(), time.Now().UnixNano())
 	if old != nil {
 		if target != "" {
@@ -296,8 +296,8 @@ func (y *sessionYield) complete(target string) {
 	// Retire the lease bookkeeping exactly like the other release paths
 	// (task 611): clear the runtime key mirror and stop the marker watcher —
 	// the yielded marker would only confuse it.
-	tab.storeSessionLeaseRuntimeKey("")
-	tab.stopTakeoverRequestWatcher()
+	tab.StoreSessionLeaseRuntimeKey("")
+	tabStopTakeoverRequestWatcher(tab)
 	// Yield-ack for the serve poll (it consumes the reservation from here).
 	if y.marker != "" {
 		_ = os.WriteFile(y.marker, []byte(agent.FormatTakeoverMarkerYielded(agent.SessionWriterID(), handoffID)), 0o600)

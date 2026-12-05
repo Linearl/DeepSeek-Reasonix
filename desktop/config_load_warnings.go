@@ -6,7 +6,7 @@ func (a *App) nextConfigLoadWarningsRevision() uint64 {
 	if a == nil {
 		return 0
 	}
-	return a.runtimeEvents.configWarningsRevision.Add(1)
+	return a.runtimeEvents.ConfigWarningsRevision.Add(1)
 }
 
 func (a *App) configLoadWarningsHandler() func([]string) bool {

@@ -9,7 +9,7 @@ import (
 func TestSessionRecoveredEventPrecedesImmediateCatalogRevision(t *testing.T) {
 	events := make(chan string, 4)
 	app := &App{ctx: context.Background()}
-	app.runtimeEvents.emit = func(_ context.Context, name string, _ ...any) {
+	app.runtimeEvents.EmitFn = func(_ context.Context, name string, _ ...any) {
 		events <- name
 	}
 	app.projectTreeChangedHook = func() {

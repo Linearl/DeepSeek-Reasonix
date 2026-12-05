@@ -303,9 +303,9 @@ func TestTabBindAcquireLeavesDiagnosisLog(t *testing.T) {
 
 	app := NewApp()
 	tab := app.createTabEntryWithID("global", globalTabWorkspaceRoot(), "", "bind-log-probe")
-	t.Cleanup(func() { tab.releaseSessionLease() })
+	t.Cleanup(func() { tab.ReleaseSessionLease() })
 
-	if err := tab.ensureSessionLease(sessionPath); err != nil {
+	if err := tabEnsureSessionLease(tab, sessionPath); err != nil {
 		t.Fatalf("ensureSessionLease: %v", err)
 	}
 	if text := logs.String(); !strings.Contains(text, "session lease acquired on tab bind") {
@@ -314,7 +314,7 @@ func TestTabBindAcquireLeavesDiagnosisLog(t *testing.T) {
 
 	// Reconfirmation on the same key must NOT re-log: the line stays rare.
 	logs.Reset()
-	if err := tab.ensureSessionLease(sessionPath); err != nil {
+	if err := tabEnsureSessionLease(tab, sessionPath); err != nil {
 		t.Fatalf("reconfirmed ensureSessionLease: %v", err)
 	}
 	if text := logs.String(); strings.Contains(text, "session lease acquired on tab bind") {

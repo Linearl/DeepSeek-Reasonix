@@ -23,14 +23,14 @@ func bindTabWriteAuthority(tab *WorkspaceTab, ctrl control.SessionAPI) error {
 	if !ok || c == nil {
 		return nil
 	}
-	tab.sessionLeaseMu.Lock()
-	lease := tab.sessionLease
-	tab.sessionLeaseMu.Unlock()
+	tab.SessionLeaseMu.Lock()
+	lease := tab.SessionLease
+	tab.SessionLeaseMu.Unlock()
 	return c.BindSessionWriteAuthority(lease)
 }
 
 // authorizeTabReplacementLocked validates and binds a replacement before it
-// is published. App.mu must be held by the caller.
+// is published. App.Mu must be held by the caller.
 func (a *App) authorizeTabReplacementLocked(tab *WorkspaceTab, ctrl control.SessionAPI, action, authority string) error {
 	if !a.ownsRuntimeTabLocked(tab) {
 		return fmt.Errorf("tab %q changed while %s; retry", tab.ID, action)
@@ -82,7 +82,7 @@ func (a *App) restoreTabWriteAuthorityAfterStale(tab *WorkspaceTab) bool {
 	}
 	a.mu.RLock()
 	ctrl := tab.Ctrl
-	resident := !tab.removed && a.tabs[tab.ID] == tab
+	resident := !tab.Removed && a.tabs[tab.ID] == tab
 	a.mu.RUnlock()
 	if !resident || ctrl == nil {
 		return false
@@ -109,7 +109,7 @@ func (a *App) healCollabTargetWriteAuthority(tabID string) bool {
 	}
 	a.mu.RLock()
 	tab := a.tabs[tabID]
-	resident := tab != nil && !tab.removed
+	resident := tab != nil && !tab.Removed
 	if tab == nil {
 		for _, detached := range a.detachedSessions {
 			if detached != nil && detached.ID == tabID {
@@ -135,7 +135,7 @@ func (a *App) healCollabTargetWriteAuthority(tabID string) bool {
 // residency/read-only/controller preconditions; this body is the actual
 // remount:
 func (a *App) repairTabWriteAuthority(tab *WorkspaceTab, concrete *control.Controller) bool {
-	key := tab.sessionLeaseRuntimeKey()
+	key := tab.SessionLeaseRuntimeKey()
 	if key == "" {
 		key = sessionRuntimeKey(concrete.SessionPath())
 	}
@@ -145,9 +145,9 @@ func (a *App) repairTabWriteAuthority(tab *WorkspaceTab, concrete *control.Contr
 
 	// Fast path: the tab still holds a live lease — a fresh generation from
 	// the same lease object is the whole repair.
-	tab.sessionLeaseMu.Lock()
-	held := tab.sessionLease
-	tab.sessionLeaseMu.Unlock()
+	tab.SessionLeaseMu.Lock()
+	held := tab.SessionLease
+	tab.SessionLeaseMu.Unlock()
 	if held != nil && sessionRuntimeKey(held.Path()) == key &&
 		control.IssueAndBindWriteAuthority(concrete, held) == nil {
 		return true
@@ -163,8 +163,8 @@ func (a *App) repairTabWriteAuthority(tab *WorkspaceTab, concrete *control.Contr
 			"tab", tab.ID, "holder", err.Error())
 		return false
 	}
-	old := tab.takeSessionLease()
-	tab.adoptSessionLease(fresh)
+	old := tab.TakeSessionLease()
+	tabAdoptSessionLease(tab, fresh)
 	if old != nil {
 		old.Release()
 	}
@@ -176,11 +176,11 @@ func (a *App) repairTabWriteAuthority(tab *WorkspaceTab, concrete *control.Contr
 }
 
 // validateAndBindSessionRebindLocked performs the final identity check and
-// authority bind as one publication admission. App.mu must be held.
+// authority bind as one publication admission. App.Mu must be held.
 func (a *App) validateAndBindSessionRebindLocked(tab *WorkspaceTab, source tabRuntimeSnapshot, transition sessionRuntimePathTransition, candidate *sessionRebindCandidate, lease *agent.SessionLease) error {
-	if tab.removed ||
+	if tab.Removed ||
 		a.tabs[tab.ID] != tab ||
-		tab.Ctrl != source.ctrl ||
+		tab.Ctrl != source.Ctrl ||
 		a.runtimeForTabLocked(tab) != transition.runtime ||
 		!a.sessionRuntimePathTransitionValidLocked(transition) {
 		return fmt.Errorf("tab runtime changed while switching sessions; retry")
@@ -192,7 +192,7 @@ func (a *App) validateAndBindSessionRebindLocked(tab *WorkspaceTab, source tabRu
 }
 
 // commitStartupWriteAuthorityLocked commits extension registration and write
-// authority under the final publication lock. App.mu must be held on entry;
+// authority under the final publication lock. App.Mu must be held on entry;
 // failure paths release it and retire the unpublished controller.
 func (a *App) commitStartupWriteAuthorityLocked(tab *WorkspaceTab, ctrl control.SessionAPI, registration *sharedHostMCPRegistration, rootKey, acquiredLeaseKey string, wailsCtx context.Context) bool {
 	if !registration.commit() {

@@ -3,18 +3,14 @@ package main
 import (
 	"encoding/json"
 	"errors"
-	"fmt"
 	"io"
 	"os"
 	"slices"
 	"strings"
-	"unicode/utf8"
 
 	"reasonix/internal/agent"
-	"reasonix/internal/evidence"
 	"reasonix/internal/provider"
 )
-
 
 func historyToolCall(tc provider.ToolCall, args string, result provider.Message) HistoryToolCall {
 	call := HistoryToolCall{
@@ -71,22 +67,14 @@ func historyToolResultContent(content string, canArchive bool) (display string, 
 	return "", true, ""
 }
 
-
-
-
-
-
-
-
 func historyTodoArgsWithCompleteSteps(msgs []provider.Message) map[string]string {
 	successful := successfulHistoryToolCallIDs(msgs)
 	state := newHistoryTodoArgsState(successful)
 	for _, m := range msgs {
-		state.consume(m)
+		state.Consume(m)
 	}
-	return state.out
+	return state.Out
 }
-
 
 func previewSessionMessages(sessionDir, path string) ([]HistoryMessage, error) {
 	sessionPath, _, err := validateSessionPath(sessionDir, path)
@@ -320,4 +308,3 @@ func updateHistoryToolCallSummary(out []HistoryMessage, callID, output string) {
 		}
 	}
 }
-

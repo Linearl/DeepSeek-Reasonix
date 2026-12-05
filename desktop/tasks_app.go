@@ -159,7 +159,7 @@ func (a *App) taskMonitorTargetForTab(tabID string) (taskMonitorTabTarget, error
 	workspaceRoot := strings.TrimSpace(tab.WorkspaceRoot)
 	tabSessionPath := strings.TrimSpace(tab.SessionPath)
 	ctrl := tab.Ctrl
-	leaseKey := tab.sessionLeaseRuntimeKey()
+	leaseKey := tab.SessionLeaseRuntimeKey()
 	a.mu.RUnlock()
 
 	projectDir := workspaceRoot

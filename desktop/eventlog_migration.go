@@ -74,7 +74,7 @@ var eventLogMigrationRunning atomic.Bool
 
 // ScanEventLogMigration 扫描全库并返回待迁移清单（check 模式，绝不写盘）。
 // tl1573-r2（缺陷①）：Sessions 必须初始化为空切片——Go 的 nil slice 经 Wails
-// 序列化成 JSON `null`，前端 `scan.sessions.filter` 直接崩（全库已迁移=零命中
+// 序列化成 JSON `null`，前端 `scan.Sessions.filter` 直接崩（全库已迁移=零命中
 // 时必现，用户实测「扫描后页面加载失败」的根因）。
 func (a *App) ScanEventLogMigration() eventLogMigrationScanView {
 	started := time.Now()
@@ -249,7 +249,7 @@ func (a *App) eventLogMigrationActiveSessions() map[string]struct{} {
 	paths := make([]string, 0, len(a.tabs)+len(a.detachedSessions))
 	for _, tab := range a.runtimeTabsLocked() {
 		if tab != nil {
-			paths = append(paths, tab.currentSessionPath())
+			paths = append(paths, tabCurrentSessionPath(tab))
 		}
 	}
 	a.mu.RUnlock()

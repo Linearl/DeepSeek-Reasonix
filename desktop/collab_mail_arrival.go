@@ -21,7 +21,7 @@ const collabMailChangedEvent = "CollabMailChanged"
 var collabMailArrivalWatch sync.Once
 
 // watchCollabMailArrivals registers the process-wide delivery observer (once).
-// startup calls it after a.ctx is captured; the observer itself filters to this
+// startup calls it after a.Ctx is captured; the observer itself filters to this
 // app's own mail directory before emitting.
 func (a *App) watchCollabMailArrivals() {
 	collabMailArrivalWatch.Do(func() {

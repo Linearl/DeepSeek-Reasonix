@@ -1,17 +1,5 @@
 package main
 
-// Local takeover of a session held by a same-machine serve process — the
-// desktop half of the single-writer handoff protocol (internal/serve's
-// /ownership, /handoff, /external/frames, /reclaim and /mirror-end).
-//
-// The scenario: a remote desktop connected to this machine over SSH and left a
-// resident serve holding session leases. The user now sits at THIS machine and
-// opens the project locally. The tab lands in lease_blocked; instead of the
-// dead-end banner it can now take the session over: Serve releases the lease,
-// this window rebuilds on it, and the remote tab keeps watching through the
-// frame mirror. When the remote side reclaims, this tab demotes itself to a
-// read-only spectator fed by the same mirror in reverse.
-
 import (
 	"bufio"
 	"context"
@@ -36,6 +24,84 @@ import (
 	"reasonix/internal/remote/bootstrap"
 	"reasonix/internal/store"
 )
+
+// ---- tl2010e 回归 main：takeover 镜像类型（WIP 曾移入 tabcore，接口反转后回归）----
+
+type takeoverMirror struct {
+	app         *App
+	key         string
+	sessionPath string
+
+	// sendMu serializes every binding user and writer: HTTP forwarding,
+	// re-adoption, grant replacement, reverse reservation, and mirror-end.
+	// Code holding sendMu may take mu; the inverse order is forbidden.
+	sendMu          sync.Mutex
+	mu              sync.Mutex
+	tabID           string
+	sink            *tabEventSink
+	client          *http.Client
+	record          takeoverServeRecord
+	grant           takeoverGrant
+	bindingRevision uint64
+	queue           eventwire.MirrorQueue
+	pendingReturn   *agent.SessionLease
+	returnNextTry   time.Time
+	returnBackoff   time.Duration
+	releaseHandoff  func(*agent.SessionLease, string, string) error
+
+	reclaimRequested    atomic.Bool
+	returned            atomic.Bool
+	stopping            atomic.Bool
+	consecutiveFailures int32
+	stop                chan struct{}
+	done                chan struct{}
+	wake                chan struct{}
+	stopOnce            sync.Once
+	detachOnce          sync.Once
+}
+
+type takeoverServeRecord struct {
+	slug  string
+	state bootstrap.ServeState
+	base  string
+	token string
+}
+
+type takeoverGrant struct {
+	SessionPath     string `json:"sessionPath"`
+	MirrorID        string `json:"mirrorId"`
+	HandoffID       string `json:"handoffId,omitempty"`
+	ReturnHandoffID string `json:"returnHandoffId"`
+	SourceWriterID  string `json:"sourceWriterId"`
+	TargetWriterID  string `json:"targetWriterId"`
+	Status          string `json:"status"`
+}
+
+func (m *takeoverMirror) ForwardEvent(e event.Event) {
+	if m == nil {
+		return
+	}
+	wired := eventwire.ToWire(e)
+	m.mu.Lock()
+	m.queue.Push(wired)
+	m.mu.Unlock()
+	select {
+	case m.wake <- struct{}{}:
+	default:
+	}
+}
+
+// Local takeover of a session held by a same-machine serve process — the
+// desktop half of the single-writer handoff protocol (internal/serve's
+// /ownership, /handoff, /external/frames, /reclaim and /mirror-end).
+//
+// The scenario: a remote desktop connected to this machine over SSH and left a
+// resident serve holding session leases. The user now sits at THIS machine and
+// opens the project locally. The tab lands in lease_blocked; instead of the
+// dead-end banner it can now take the session over: Serve releases the lease,
+// this window rebuilds on it, and the remote tab keeps watching through the
+// frame mirror. When the remote side reclaims, this tab demotes itself to a
+// read-only spectator fed by the same mirror in reverse.
 
 // SessionTakeoverView is what the confirmation dialog is built from.
 type SessionTakeoverView struct {
@@ -199,7 +265,7 @@ func (a *App) QuerySessionTakeover(tabID string) (*SessionTakeoverView, error) {
 	if tab == nil {
 		return nil, fmt.Errorf("unknown tab")
 	}
-	path := strings.TrimSpace(tab.currentSessionPath())
+	path := strings.TrimSpace(tabCurrentSessionPath(tab))
 	if path == "" {
 		path = strings.TrimSpace(tab.SessionPath)
 	}
@@ -248,7 +314,7 @@ func (a *App) TakeoverSession(tabID, mode string) error {
 	if a.takeoverTabState(tab) == takeoverTabUnavailable {
 		return fmt.Errorf("tab is no longer waiting for a session lease")
 	}
-	path := strings.TrimSpace(tab.currentSessionPath())
+	path := strings.TrimSpace(tabCurrentSessionPath(tab))
 	if path == "" {
 		path = strings.TrimSpace(tab.SessionPath)
 	}
@@ -333,7 +399,7 @@ func (a *App) TakeoverSession(tabID, mode string) error {
 	a.runtimeRebuildMu.Lock()
 	defer a.runtimeRebuildMu.Unlock()
 	switch state := a.takeoverTabStateAt(tab, sourceEpoch, path); {
-	case state == takeoverTabUnavailable || tab.sessionLeaseRuntimeKey() != "":
+	case state == takeoverTabUnavailable || tab.SessionLeaseRuntimeKey() != "":
 		a.endFailedTakeover(record, client, grant)
 		return fmt.Errorf("tab changed while taking over the session; retry")
 	case state == takeoverTabLocalSpectator:
@@ -344,9 +410,9 @@ func (a *App) TakeoverSession(tabID, mode string) error {
 		a.endFailedTakeover(record, client, grant)
 		return userFacingSessionLeaseError("", err)
 	}
-	oldLease := tab.swapSessionLease(lease)
+	oldLease := tabSwapSessionLease(tab, lease)
 	if oldLease != nil {
-		tab.swapSessionLease(oldLease)
+		tabSwapSessionLease(tab, oldLease)
 		if err := lease.ReleaseForHandoff(grant.SourceWriterID, grant.ReturnHandoffID); err != nil {
 			// This cannot be installed on the changed tab; let a return-only
 			// mirror retain and retry it without disturbing the old tab lease.
@@ -361,26 +427,26 @@ func (a *App) TakeoverSession(tabID, mode string) error {
 
 	key := sessionRuntimeKey(path)
 	a.registerTakeoverMirror(key, tabID, path, record, client, grant)
-	previousStartup := tab.startupState()
+	previousStartup := tabGetStartupState(tab)
 	pendingSequence := a.deferredRebuildSequence(tab.ID)
 	err = a.rebuildStartupTabLocked(tab)
 	if err == nil {
 		ctrl := a.controllerForTab(tab)
-		if ctrl == nil || sessionRuntimeKey(ctrl.SessionPath()) != key || tab.sessionLeaseRuntimeKey() != key {
+		if ctrl == nil || sessionRuntimeKey(ctrl.SessionPath()) != key || tab.SessionLeaseRuntimeKey() != key {
 			err = fmt.Errorf("session startup did not publish the handed-off controller")
 		}
 	}
 	if err != nil {
-		if returned := tab.takeSessionLease(); returned != nil {
+		if returned := tab.TakeSessionLease(); returned != nil {
 			if m := a.takeoverMirrorForKey(key); m != nil {
 				m.returnLeaseAfterFailedTakeover(returned)
 			} else if releaseErr := returned.ReleaseForHandoff(grant.SourceWriterID, grant.ReturnHandoffID); releaseErr != nil {
-				tab.adoptSessionLease(returned)
+				tabAdoptSessionLease(tab, returned)
 			}
 		}
 		a.mu.Lock()
-		if a.tabs[tab.ID] == tab && !tab.removed && tab.Ctrl == nil {
-			tab.restoreStartupState(previousStartup)
+		if a.tabs[tab.ID] == tab && !tab.Removed && tab.Ctrl == nil {
+			tabRestoreStartupState(tab, previousStartup)
 			a.setSessionRuntimePhaseLocked(tab, sessionRuntimeLeaseBlocked, &sessionLeaseBusyError{})
 			a.saveTabsLocked()
 		}
@@ -517,7 +583,7 @@ func (a *App) attachTakeoverMirror(tabID, sessionPath string) {
 	tab := a.tabByIDLocked(tabID)
 	var sink *tabEventSink
 	if tab != nil {
-		sink = tab.sink
+		sink = tab.Sink
 	}
 	a.mu.RUnlock()
 	if tab == nil || sink == nil {
@@ -527,7 +593,7 @@ func (a *App) attachTakeoverMirror(tabID, sessionPath string) {
 	m.tabID = tabID
 	m.sink = sink
 	m.mu.Unlock()
-	sink.setTakeoverMirror(m)
+	sink.SetTakeoverMirror(m)
 }
 
 func (a *App) takeoverMirrorForKey(key string) *takeoverMirror {
@@ -578,7 +644,7 @@ func (a *App) returnTakeoverLeaseForShutdown(tab *WorkspaceTab) bool {
 	if tab == nil {
 		return false
 	}
-	path := strings.TrimSpace(tab.currentSessionPath())
+	path := strings.TrimSpace(tabCurrentSessionPath(tab))
 	m := a.takeoverMirrorForKey(sessionRuntimeKey(path))
 	if m == nil {
 		return false
@@ -587,12 +653,12 @@ func (a *App) returnTakeoverLeaseForShutdown(tab *WorkspaceTab) bool {
 	if grant.SourceWriterID == "" || grant.ReturnHandoffID == "" {
 		return false
 	}
-	lease := tab.takeSessionLease()
+	lease := tab.TakeSessionLease()
 	if lease == nil {
 		return false
 	}
 	if err := lease.ReleaseForHandoff(grant.SourceWriterID, grant.ReturnHandoffID); err != nil {
-		tab.adoptSessionLease(lease)
+		tabAdoptSessionLease(tab, lease)
 		slog.Warn("desktop: reserve takeover lease return during shutdown", "session", path, "err", err)
 		return false
 	}
@@ -1065,7 +1131,7 @@ func (m *takeoverMirror) demote(interrupt bool) {
 	var sink *tabEventSink
 	if tab != nil {
 		a.mu.RLock()
-		sink = tab.sink
+		sink = tab.Sink
 		a.mu.RUnlock()
 		// Block new submits before waiting for the current turn to drain.
 		a.setTabReadOnly(tab.ID, true)
@@ -1117,12 +1183,12 @@ func (m *takeoverMirror) returnLeaseForDemotion(tab *WorkspaceTab) error {
 	if client == nil || grant.MirrorID == "" || grant.SourceWriterID == "" || grant.ReturnHandoffID == "" {
 		return fmt.Errorf("takeover return binding unavailable")
 	}
-	lease := tab.takeSessionLease()
+	lease := tab.TakeSessionLease()
 	if lease == nil {
 		return fmt.Errorf("takeover session lease unavailable")
 	}
 	if err := lease.ReleaseForHandoff(grant.SourceWriterID, grant.ReturnHandoffID); err != nil {
-		tab.adoptSessionLease(lease)
+		tabAdoptSessionLease(tab, lease)
 		return err
 	}
 	m.returned.Store(true)
@@ -1143,9 +1209,9 @@ func (m *takeoverMirror) emitNoticeSink(sink *tabEventSink, level event.Level, c
 	if sink == nil {
 		return
 	}
-	tabID, _ := sink.binding()
+	tabID, _ := sink.Binding()
 	e := event.Event{Kind: event.Notice, Level: level, Code: code, Text: text, SessionPath: m.sessionPath}
-	sink.emitRuntimeEvent(eventChannel, toWireTabWithSubmission(e, tabID, sink.runtimeEpochSnapshot(), "", 0, sink.sessionGenerationSnapshot()))
+	sink.EmitRuntimeEvent(eventChannel, toWireTabWithSubmission(e, tabID, sink.RuntimeEpochSnapshot(), "", 0, sink.SessionGenerationSnapshot()))
 }
 
 // mirrorEnd tells Serve the writer is gone so the remote side resumes without
@@ -1194,7 +1260,7 @@ func (m *takeoverMirror) detach() {
 		}
 		m.app.takeoverMu.Unlock()
 		if sink := m.currentSink(); sink != nil {
-			sink.setTakeoverMirror(nil)
+			sink.SetTakeoverMirror(nil)
 		}
 	})
 }
@@ -1260,7 +1326,7 @@ func (m *takeoverMirror) startSpectate(tab *WorkspaceTab, sink *tabEventSink) {
 			if frame.SessionPath != canonical {
 				continue
 			}
-			sink.emitRuntimeEvent(eventChannel, wireEventTab{Event: frame, TabID: m.tabIDSnapshot()})
+			sink.EmitRuntimeEvent(eventChannel, wireEventTab{Event: frame, TabID: m.tabIDSnapshot()})
 		}
 	}()
 }

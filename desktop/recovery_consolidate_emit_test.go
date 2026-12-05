@@ -61,8 +61,8 @@ func TestConsolidateEmitsSessionConsolidatedEvent(t *testing.T) {
 	a := newBranchDeleteApp(t)
 	a.ctx = context.Background()
 	emitted := make(chan runtimeEventEnvelope, 4)
-	a.runtimeEvents.emit = func(_ context.Context, name string, payload ...any) {
-		emitted <- runtimeEventEnvelope{name: name, payload: append([]any(nil), payload...)}
+	a.runtimeEvents.EmitFn = func(_ context.Context, name string, payload ...any) {
+		emitted <- runtimeEventEnvelope{Name: name, Payload: append([]any(nil), payload...)}
 	}
 
 	report, err := a.ConsolidateSessionRecoveryCopies(mainPath, copyPath)
@@ -80,7 +80,7 @@ func TestConsolidateEmitsSessionConsolidatedEvent(t *testing.T) {
 	for ev == nil && time.Now().Before(deadline) {
 		select {
 		case item := <-emitted:
-			if item.name == "session:consolidated" {
+			if item.Name == "session:consolidated" {
 				ev = &item
 			}
 			continue
@@ -90,10 +90,10 @@ func TestConsolidateEmitsSessionConsolidatedEvent(t *testing.T) {
 	if ev == nil {
 		t.Fatal("a promoted consolidation must emit session:consolidated")
 	}
-	if len(ev.payload) != 1 {
-		t.Fatalf("event must carry exactly one payload, got %d", len(ev.payload))
+	if len(ev.Payload) != 1 {
+		t.Fatalf("event must carry exactly one payload, got %d", len(ev.Payload))
 	}
-	raw, err := json.Marshal(ev.payload[0])
+	raw, err := json.Marshal(ev.Payload[0])
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -131,8 +131,8 @@ func TestConsolidateWithoutCopiesEmitsNothing(t *testing.T) {
 	a := newBranchDeleteApp(t)
 	a.ctx = context.Background()
 	emitted := make(chan runtimeEventEnvelope, 4)
-	a.runtimeEvents.emit = func(_ context.Context, name string, payload ...any) {
-		emitted <- runtimeEventEnvelope{name: name, payload: append([]any(nil), payload...)}
+	a.runtimeEvents.EmitFn = func(_ context.Context, name string, payload ...any) {
+		emitted <- runtimeEventEnvelope{Name: name, Payload: append([]any(nil), payload...)}
 	}
 
 	_, err := a.ConsolidateSessionRecoveryCopies(mainPath, "")
@@ -141,7 +141,7 @@ func TestConsolidateWithoutCopiesEmitsNothing(t *testing.T) {
 	}
 	select {
 	case item := <-emitted:
-		if item.name == "session:consolidated" {
+		if item.Name == "session:consolidated" {
 			t.Fatalf("a refused consolidation must not emit session:consolidated, got %+v", item)
 		}
 	default:

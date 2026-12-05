@@ -70,11 +70,11 @@ func TestSessionBindingFromMetaHealsShadowWorkspace(t *testing.T) {
 	if !ok {
 		t.Fatal("a healed session must still resolve to a binding (it must open)")
 	}
-	if binding.scope != "global" {
-		t.Fatalf("scope = %q, want global", binding.scope)
+	if binding.Scope != "global" {
+		t.Fatalf("scope = %q, want global", binding.Scope)
 	}
-	if sessionBindingWorkspaceRootBlocked(binding.workspaceRoot) {
-		t.Fatalf("healed root %q is still inside session storage", binding.workspaceRoot)
+	if sessionBindingWorkspaceRootBlocked(binding.WorkspaceRoot) {
+		t.Fatalf("healed root %q is still inside session storage", binding.WorkspaceRoot)
 	}
 }
 
@@ -87,11 +87,11 @@ func TestSessionBindingFromMetaKeepsNormalProject(t *testing.T) {
 	if !ok {
 		t.Fatal("normal project session must resolve")
 	}
-	if binding.scope != "project" {
-		t.Fatalf("scope = %q, want project", binding.scope)
+	if binding.Scope != "project" {
+		t.Fatalf("scope = %q, want project", binding.Scope)
 	}
-	if !sameDesktopPath(binding.workspaceRoot, normalizeProjectRoot(root)) {
-		t.Fatalf("workspaceRoot = %q, want %q", binding.workspaceRoot, normalizeProjectRoot(root))
+	if !sameDesktopPath(binding.WorkspaceRoot, normalizeProjectRoot(root)) {
+		t.Fatalf("workspaceRoot = %q, want %q", binding.WorkspaceRoot, normalizeProjectRoot(root))
 	}
 }
 

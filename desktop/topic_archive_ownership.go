@@ -27,14 +27,14 @@ func takeTopicArchiveSessionLease(tab *WorkspaceTab, sessionPath string) *agent.
 		return nil
 	}
 	key := sessionRuntimeKey(sessionPath)
-	tab.sessionLeaseMu.Lock()
-	defer tab.sessionLeaseMu.Unlock()
-	lease := tab.sessionLease
+	tab.SessionLeaseMu.Lock()
+	defer tab.SessionLeaseMu.Unlock()
+	lease := tab.SessionLease
 	if lease == nil || sessionRuntimeKey(lease.Path()) != key {
 		return nil
 	}
-	tab.sessionLease = nil
-	tab.storeSessionLeaseRuntimeKey("")
+	tab.SessionLease = nil
+	tab.StoreSessionLeaseRuntimeKey("")
 	return lease
 }
 
@@ -45,7 +45,7 @@ func topicArchiveLeaseOwners(removed []removedSessionRuntime) map[string]*Worksp
 			continue
 		}
 		key := sessionRuntimeKey(item.sessionPath)
-		if key != "" && item.tab.sessionLeaseRuntimeKey() == key {
+		if key != "" && item.tab.SessionLeaseRuntimeKey() == key {
 			owners[key] = item.tab
 		}
 	}
@@ -191,7 +191,7 @@ func acquireTopicArchiveOwnership(a *App, targets []topicTrashTarget, removed []
 			// Lease conversion failed (stale authority, mismatched generation,
 			// etc.). Release the lease and fall back to a non-runtime guard
 			// instead of aborting the entire archive.
-			tab.adoptSessionLease(lease)
+			tabAdoptSessionLease(tab, lease)
 			if errors.Is(err, agent.ErrSessionLeaseHeld) {
 				if terminal {
 					// tl1404 terminal: the conversion lost a lock this process
@@ -277,7 +277,7 @@ func (b *topicArchiveOwnershipBatch) rollback() {
 				slog.Warn("desktop: restoring topic archive session ownership failed")
 				entry.guard.Release()
 			} else {
-				entry.restoreTab.adoptSessionLease(lease)
+				tabAdoptSessionLease(entry.restoreTab, lease)
 			}
 		} else {
 			entry.guard.Release()

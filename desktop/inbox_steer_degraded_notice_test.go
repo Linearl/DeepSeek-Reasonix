@@ -67,7 +67,7 @@ func steerNoticeTestAppWithTurn(t *testing.T) (*App, *WorkspaceTab, *[]string, *
 	prov := &blockingSteerProvider{started: make(chan struct{}), release: make(chan struct{})}
 	sess := agent.NewSession("sys")
 	exec := agent.New(prov, tool.NewRegistry(), sess, agent.Options{}, event.Discard)
-	sink := &tabEventSink{tabID: "tab-steer-notice", ctx: context.Background()}
+	sink := newTabSink("tab-steer-notice", nil, context.Background())
 	terminal := make(chan event.Event, 1)
 	sink.SetBotSink(event.FuncSink(func(e event.Event) {
 		if e.Kind == event.TurnDone {
@@ -90,13 +90,13 @@ func steerNoticeTestAppWithTurn(t *testing.T) (*App, *WorkspaceTab, *[]string, *
 		time.Sleep(200 * time.Millisecond)
 		_ = os.RemoveAll(dir)
 	})
-	tab := &WorkspaceTab{ID: sink.tabID, Scope: "global", Ready: true, Ctrl: ctrl, sink: sink}
+	tab := &WorkspaceTab{ID: sink.TabID, Scope: "global", Ready: true, Ctrl: ctrl, Sink: sink}
 	app := &App{tabs: map[string]*WorkspaceTab{tab.ID: tab}, activeTabID: tab.ID}
-	sink.app = app
+	setSinkApp(sink, app)
 
 	codes := &[]string{}
 	var codesMu sync.Mutex
-	sink.runtimeEvents.emit = func(_ context.Context, _ string, payload ...any) {
+	sink.RuntimeEvents.EmitFn = func(_ context.Context, _ string, payload ...any) {
 		for _, p := range payload {
 			switch wire := p.(type) {
 			case wireEventTab:
@@ -114,7 +114,7 @@ func steerNoticeTestAppWithTurn(t *testing.T) (*App, *WorkspaceTab, *[]string, *
 			}
 		}
 	}
-	sink.setContext(context.Background())
+	sink.SetContext(context.Background())
 
 	var releaseOnce sync.Once
 	t.Cleanup(func() { releaseOnce.Do(func() { close(prov.release) }) })

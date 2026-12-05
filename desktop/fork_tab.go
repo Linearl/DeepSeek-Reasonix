@@ -168,12 +168,12 @@ func (a *App) openForkedSessionTabWithWorkspace(sourceTab *WorkspaceTab, newPath
 	// next save strips.
 	scope, workspaceRoot = normalizeWorkspaceScope(scope, workspaceRoot)
 	sourceTitle := sourceTab.TopicTitle
-	model := sourceTab.model
-	effort := cloneStringPtr(sourceTab.effort)
+	model := sourceTab.Model
+	effort := cloneStringPtr(sourceTab.Effort)
 	mode := currentTabMode(sourceTab)
 	toolApprovalMode := currentTabToolApprovalMode(sourceTab)
-	disabledMCP := cloneServerViewMap(sourceTab.disabledMCP)
-	mcpOrder := append([]string(nil), sourceTab.mcpOrder...)
+	disabledMCP := cloneServerViewMap(sourceTab.DisabledMCP)
+	mcpOrder := append([]string(nil), sourceTab.McpOrder...)
 	a.mu.RUnlock()
 	if scope == "project" {
 		releaseAdmission, err := a.beginWorkspaceRuntimeAdmission(workspaceRoot)
@@ -227,16 +227,17 @@ func (a *App) openForkedSessionTabWithWorkspace(sourceTab *WorkspaceTab, newPath
 		WorkspaceRoot:    workspaceRoot,
 		TopicID:          topicID,
 		TopicTitle:       topicTitle,
-		topicTitleSource: topicTitleSourceManual,
+		TopicTitleSource: topicTitleSourceManual,
 		SessionPath:      newPath,
-		model:            model,
-		effort:           effort,
-		mode:             mode,
-		toolApprovalMode: toolApprovalMode,
-		disabledMCP:      disabledMCP,
-		mcpOrder:         mcpOrder,
+		Model:            model,
+		Effort:           effort,
+		Mode:             mode,
+		ToolApprovalMode: toolApprovalMode,
+		DisabledMCP:      disabledMCP,
+		McpOrder:         mcpOrder,
 	}
-	tab.sink = &tabEventSink{tabID: newTabID, app: a}
+	wireTabHooks(tab)
+	tab.Sink = newTabSink(newTabID, a, nil)
 	a.tabs[newTabID] = tab
 	a.tabOrder = append(a.tabOrder, newTabID)
 	activateFork := a.activeTabID == sourceTab.ID

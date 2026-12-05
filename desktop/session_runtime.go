@@ -67,7 +67,7 @@ func (a *App) newSessionRuntimeLocked(tab *WorkspaceTab, key string) *desktopSes
 		Epoch:   newSessionRuntimeID("epoch"),
 		Phase:   sessionRuntimeStarting,
 		Owner:   tab,
-		readyCh: make(chan struct{}),
+		ReadyCh: make(chan struct{}),
 	}
 	if tab != nil && tab.Ctrl != nil && tab.Ready {
 		rt.Phase = sessionRuntimeReady
@@ -84,19 +84,19 @@ func (a *App) newSessionRuntimeLocked(tab *WorkspaceTab, key string) *desktopSes
 		a.runtimeBySessionKey[key] = rt
 	}
 	if tab != nil {
-		tab.runtimeID = rt.ID
-		if tab.sink != nil {
-			tab.sink.setRuntimeEpoch(rt.Epoch)
+		tab.RuntimeID = rt.ID
+		if tab.Sink != nil {
+			tab.Sink.SetRuntimeEpoch(rt.Epoch)
 		}
 	}
 	return rt
 }
 
 func (a *App) runtimeForTabLocked(tab *WorkspaceTab) *desktopSessionRuntime {
-	if tab == nil || strings.TrimSpace(tab.runtimeID) == "" {
+	if tab == nil || strings.TrimSpace(tab.RuntimeID) == "" {
 		return nil
 	}
-	rt := a.runtimeByID[tab.runtimeID]
+	rt := a.runtimeByID[tab.RuntimeID]
 	if rt == nil || rt.Owner != tab {
 		return nil
 	}
@@ -110,8 +110,8 @@ func (a *App) runtimeEpochForTabLocked(tab *WorkspaceTab) string {
 	if rt := a.runtimeForTabLocked(tab); rt != nil {
 		return rt.Epoch
 	}
-	if tab != nil && tab.sink != nil {
-		return tab.sink.runtimeEpochSnapshot()
+	if tab != nil && tab.Sink != nil {
+		return tab.Sink.RuntimeEpochSnapshot()
 	}
 	return ""
 }
@@ -144,11 +144,11 @@ func (a *App) removeSessionRuntimeMappingsLocked(rt *desktopSessionRuntime) {
 }
 
 func closeRuntimeReadyChannelLocked(rt *desktopSessionRuntime) {
-	if rt == nil || rt.readyCh == nil {
+	if rt == nil || rt.ReadyCh == nil {
 		return
 	}
-	close(rt.readyCh)
-	rt.readyCh = nil
+	close(rt.ReadyCh)
+	rt.ReadyCh = nil
 }
 
 func (a *App) setSessionRuntimePhaseLocked(tab *WorkspaceTab, phase SessionRuntimePhase, err error) {
@@ -165,17 +165,17 @@ func (a *App) setSessionRuntimePhaseLocked(tab *WorkspaceTab, phase SessionRunti
 	}
 	rt.Phase = phase
 	rt.Issue = sessionRuntimeIssueForError(err)
-	rt.suppressStartupRestore = false
+	rt.SuppressStartupRestore = false
 	if phase == sessionRuntimeStarting {
 		rt.Issue = nil
-		if rt.readyCh == nil {
-			rt.readyCh = make(chan struct{})
+		if rt.ReadyCh == nil {
+			rt.ReadyCh = make(chan struct{})
 		}
 	} else {
 		closeRuntimeReadyChannelLocked(rt)
 	}
-	if tab.sink != nil {
-		tab.sink.setRuntimeEpoch(rt.Epoch)
+	if tab.Sink != nil {
+		tab.Sink.SetRuntimeEpoch(rt.Epoch)
 	}
 }
 
@@ -190,10 +190,10 @@ func (a *App) advanceSessionRuntimeEpochLocked(tab *WorkspaceTab) string {
 	rt.Epoch = newSessionRuntimeID("epoch")
 	rt.Phase = sessionRuntimeReady
 	rt.Issue = nil
-	rt.suppressStartupRestore = false
+	rt.SuppressStartupRestore = false
 	closeRuntimeReadyChannelLocked(rt)
-	if tab.sink != nil {
-		tab.sink.setRuntimeEpoch(rt.Epoch)
+	if tab.Sink != nil {
+		tab.Sink.SetRuntimeEpoch(rt.Epoch)
 	}
 	return rt.Epoch
 }
@@ -270,7 +270,7 @@ func (a *App) reserveSessionRuntimePath(tab *WorkspaceTab, path string) (session
 		// A path transition must retain the source identity until commit. Using
 		// targetKey here would make a failed first rebind forget the still-live
 		// source controller and its lease.
-		rt = a.newSessionRuntimeLocked(tab, sessionRuntimeKey(tab.currentSessionPath()))
+		rt = a.newSessionRuntimeLocked(tab, sessionRuntimeKey(tabCurrentSessionPath(tab)))
 	}
 	transition := sessionRuntimePathTransition{
 		runtime:       rt,
@@ -302,7 +302,7 @@ func (a *App) commitSessionRuntimePath(transition sessionRuntimePathTransition) 
 
 // commitSessionRuntimePathLocked commits a previously reserved path only when
 // the same runtime generation still owns both aliases. It lets controller
-// swaps make the registry update part of their single App.mu commit.
+// swaps make the registry update part of their single App.Mu commit.
 func (a *App) commitSessionRuntimePathLocked(transition sessionRuntimePathTransition) bool {
 	if transition.runtime == nil || transition.targetKey == "" {
 		return false
@@ -356,7 +356,7 @@ func (a *App) claimSessionRuntime(tab *WorkspaceTab, path string, ctx context.Co
 	}
 	for {
 		a.mu.Lock()
-		if tab.removed || a.tabs[tab.ID] != tab {
+		if tab.Removed || a.tabs[tab.ID] != tab {
 			a.mu.Unlock()
 			return false
 		}
@@ -385,8 +385,8 @@ func (a *App) claimSessionRuntime(tab *WorkspaceTab, path string, ctx context.Co
 			// registry. Let attachExistingSessionRuntime adopt that usable
 			// controller; otherwise this remains the owner build.
 			return a.attachExistingSessionRuntime(tab, path, a.ctx)
-		case rt.Phase == sessionRuntimeStarting && rt.readyCh != nil:
-			wait := rt.readyCh
+		case rt.Phase == sessionRuntimeStarting && rt.ReadyCh != nil:
+			wait := rt.ReadyCh
 			a.mu.Unlock()
 			select {
 			case <-wait:
@@ -409,7 +409,7 @@ func (a *App) releaseSessionRuntimeLocked(tab *WorkspaceTab) {
 	rt := a.runtimeForTabLocked(tab)
 	if rt == nil {
 		if tab != nil {
-			tab.runtimeID = ""
+			tab.RuntimeID = ""
 		}
 		return
 	}
@@ -417,7 +417,7 @@ func (a *App) releaseSessionRuntimeLocked(tab *WorkspaceTab) {
 	closeRuntimeReadyChannelLocked(rt)
 	a.removeSessionRuntimeMappingsLocked(rt)
 	if tab != nil {
-		tab.runtimeID = ""
+		tab.RuntimeID = ""
 	}
 }
 

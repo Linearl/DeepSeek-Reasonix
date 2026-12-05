@@ -59,9 +59,9 @@ func TestRemoveProviderAccessesRemovesGroupedOpenCodeGoRoutesAtomically(t *testi
 
 	app := NewApp()
 	tabs := []*WorkspaceTab{
-		{ID: "chat", Scope: "global", model: cfg.DefaultModel},
-		{ID: "planner", Scope: "global", model: cfg.Agent.PlannerModel},
-		{ID: "subagent", Scope: "global", model: cfg.Agent.SubagentModel},
+		{ID: "chat", Scope: "global", Model: cfg.DefaultModel},
+		{ID: "planner", Scope: "global", Model: cfg.Agent.PlannerModel},
+		{ID: "subagent", Scope: "global", Model: cfg.Agent.SubagentModel},
 	}
 	app.tabs = map[string]*WorkspaceTab{}
 	for _, tab := range tabs {
@@ -95,8 +95,8 @@ func TestRemoveProviderAccessesRemovesGroupedOpenCodeGoRoutesAtomically(t *testi
 		t.Fatalf("bot refs were not retargeted selectively: model=%q qq=%q dingtalk=%q routes=%+v connections=%+v", got.Bot.Model, got.Bot.QQ.Model, got.Bot.Dingtalk.Model, got.Bot.Routes, got.Bot.Connections)
 	}
 	for index, tab := range tabs {
-		if tab.model != []string{cfg.DefaultModel, cfg.Agent.PlannerModel, cfg.Agent.SubagentModel}[index] {
-			t.Fatalf("saving grouped removal changed tab %q model = %q", tab.ID, tab.model)
+		if tab.Model != []string{cfg.DefaultModel, cfg.Agent.PlannerModel, cfg.Agent.SubagentModel}[index] {
+			t.Fatalf("saving grouped removal changed tab %q model = %q", tab.ID, tab.Model)
 		}
 	}
 }

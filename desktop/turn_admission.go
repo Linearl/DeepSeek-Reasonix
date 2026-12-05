@@ -13,8 +13,8 @@ type imageCapabilitySnapshot interface{ ImageCapabilityChanged() bool }
 func (a *App) refreshTabImageCapability(tab *WorkspaceTab) error {
 	a.runtimeRebuildMu.Lock()
 	defer a.runtimeRebuildMu.Unlock()
-	tab.turnStartMu.Lock()
-	defer tab.turnStartMu.Unlock()
+	tab.TurnStartMu.Lock()
+	defer tab.TurnStartMu.Unlock()
 	current, ok := a.controllerForTab(tab).(imageCapabilitySnapshot)
 	if !ok || !current.ImageCapabilityChanged() {
 		return nil
@@ -45,11 +45,11 @@ func (admission *tabTurnAdmission) finish(ctrl control.SessionAPI) bool {
 	if tab != nil {
 		// Defers preserve lock release if RuntimeStatus panics.
 		defer admission.app.runtimeAdmissionMu.RUnlock()
-		defer tab.turnStartMu.Unlock()
+		defer tab.TurnStartMu.Unlock()
 	}
 	started := ctrl != nil && ctrl.RuntimeStatus().Running
-	if !started && tab != nil && tab.sink != nil {
-		tab.sink.cancelTurnStart()
+	if !started && tab != nil && tab.Sink != nil {
+		tab.Sink.CancelTurnStart()
 	}
 	return started
 }
@@ -102,10 +102,10 @@ func (a *App) beginRuntimeTurn(tabID string, reclaim, detached bool, submissionI
 
 		a.runtimeAdmissionMu.RLock()
 		abort := func() {
-			tab.turnStartMu.Unlock()
+			tab.TurnStartMu.Unlock()
 			a.runtimeAdmissionMu.RUnlock()
 		}
-		tab.turnStartMu.Lock()
+		tab.TurnStartMu.Lock()
 		if a.tabIsReadOnly(tab) {
 			abort()
 			return nil, nil, readOnlyChannelErr()
@@ -167,7 +167,7 @@ func (a *App) beginRuntimeTurn(tabID string, reclaim, detached bool, submissionI
 			}
 			continue
 		}
-		if tab.sink != nil && !tab.sink.tryBeginTurn(submissionID...) {
+		if tab.Sink != nil && !tab.Sink.TryBeginTurn(submissionID...) {
 			abort()
 			return nil, nil, control.ErrTurnRunning
 		}
@@ -175,8 +175,8 @@ func (a *App) beginRuntimeTurn(tabID string, reclaim, detached bool, submissionI
 			SetTurnEventRoutingMetadata(runtimeEpoch, submissionID string)
 		}); ok {
 			epoch := ""
-			if tab.sink != nil {
-				epoch = tab.sink.runtimeEpochSnapshot()
+			if tab.Sink != nil {
+				epoch = tab.Sink.RuntimeEpochSnapshot()
 			}
 			metadata.SetTurnEventRoutingMetadata(epoch, firstSubmissionID(submissionID))
 		}

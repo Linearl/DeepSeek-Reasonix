@@ -34,7 +34,7 @@ func TestWalkProjectsTopsNamesLargestSessionFiles(t *testing.T) {
 	writeSessionFixture(t, root, "sessions", map[string]int{
 		"20261010-collab.jsonl":          70 << 20,  // 70MB transcript → 超 64MB 哨兵线
 		"20261010-collab.events.jsonl":   120 << 20, // 120MB events → 超 100MB 哨兵线
-		"20261010-collab.turns.jsonl":    1 << 10,
+		"20261010-collab.Turns.jsonl":    1 << 10,
 		"20261010-collab.guardian.jsonl": 1 << 10,
 	})
 	writeSessionFixture(t, root, "sessions", map[string]int{

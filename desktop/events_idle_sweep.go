@@ -61,7 +61,7 @@ type eventsIdleSweepSlim struct {
 	Compress func(path string) (int64, int64, error)
 	Trim     func(path string) (int64, int64, int, error)
 	// CompactLedger 是 tl 1172 剩余部分的 checkpoint 截断（turnevent.
-	// CompactSessionLedgerWith，<id>.turns.jsonl 的 idle checkpoint 截断）。
+	// CompactSessionLedgerWith，<id>.Turns.jsonl 的 idle checkpoint 截断）。
 	// 与 events.jsonl 的 L1/L2/L3 正交：fold 判的是主事件日志的折叠收益，
 	// turn ledger 的断点在投影 ack 供给（ack 只在 desktop 重建投影时发出，
 	// 冷存量/弃用会话永远等不到，cutoff 停死），两者互不替代。注入以便测试

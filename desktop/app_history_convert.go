@@ -165,7 +165,6 @@ func (state *historyMessageConvertState) consumeHistoryPlannerState(m provider.M
 	}
 }
 
-
 func plannerDisplaySuppressesCanonical(turn plannerDisplayTurn) bool {
 	for _, message := range turn.Messages {
 		if message.Role == "notice" && message.Code == event.NoticeCodeCancelledTurn {

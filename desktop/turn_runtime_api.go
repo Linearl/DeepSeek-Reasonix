@@ -33,7 +33,7 @@ func (a *App) validatePromptIdentity(tabID, turnID, runtimeEpoch string) (contro
 	if strings.TrimSpace(turnID) == "" || status.TurnID != strings.TrimSpace(turnID) {
 		return nil, fmt.Errorf("turn %q is not the active turn for tab %q", turnID, tabID)
 	}
-	if epoch := strings.TrimSpace(runtimeEpoch); epoch != "" && tab != nil && tab.sink != nil && tab.sink.runtimeEpochSnapshot() != epoch {
+	if epoch := strings.TrimSpace(runtimeEpoch); epoch != "" && tab != nil && tab.Sink != nil && tab.Sink.RuntimeEpochSnapshot() != epoch {
 		return nil, fmt.Errorf("runtime changed while resolving prompt for tab %q", tabID)
 	}
 	return ctrl, nil
@@ -93,14 +93,14 @@ func (a *App) StartTurnForTab(tabID, input, submissionID string) (TurnStartView,
 		// reducer ignores falsy ids) and the command's own Notice events
 		// carry the outcome.
 		epoch := ""
-		if tab != nil && tab.sink != nil {
-			epoch = tab.sink.runtimeEpochSnapshot()
+		if tab != nil && tab.Sink != nil {
+			epoch = tab.Sink.RuntimeEpochSnapshot()
 		}
 		return TurnStartView{TurnID: "", Status: "", RuntimeEpoch: epoch, SubmissionID: submissionID}, nil
 	}
 	epoch := ""
-	if tab != nil && tab.sink != nil {
-		epoch = tab.sink.runtimeEpochSnapshot()
+	if tab != nil && tab.Sink != nil {
+		epoch = tab.Sink.RuntimeEpochSnapshot()
 	}
 	// This is an admission receipt, not a potentially raced runtime snapshot.
 	// Ordered events carry every later transition, including a provider that
@@ -230,8 +230,8 @@ func (a *App) TurnEventsForTab(tabID string, afterSeq uint64) (TurnEventReplayVi
 	epoch := ""
 	a.mu.RLock()
 	bound := tab != nil && a.tabs[tabID] == tab && tab.Ctrl == ctrl
-	if bound && tab.sink != nil {
-		epoch = tab.sink.runtimeEpochSnapshot()
+	if bound && tab.Sink != nil {
+		epoch = tab.Sink.RuntimeEpochSnapshot()
 	}
 	a.mu.RUnlock()
 	if !bound {

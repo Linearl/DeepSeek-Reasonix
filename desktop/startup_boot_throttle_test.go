@@ -102,10 +102,10 @@ func TestBuildSlotNilSemUnthrottled(t *testing.T) {
 	var slot buildSlot
 	done := make(chan struct{})
 	go func() {
-		slot.acquire()
-		slot.acquire()
-		slot.release()
-		slot.release()
+		slot.Acquire()
+		slot.Acquire()
+		slot.Release()
+		slot.Release()
 		close(done)
 	}()
 	select {

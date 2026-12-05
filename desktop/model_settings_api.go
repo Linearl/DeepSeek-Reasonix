@@ -482,7 +482,7 @@ func (a *App) GetModelSettingsApplication() ModelSettingsResult {
 	for i, tab := range tabs {
 		if tab != nil {
 			controllers[i], _ = tab.Ctrl.(modelSettingsSnapshot)
-			failures[i] = tab.modelApplication.failure
+			failures[i] = tab.ModelApplication.Failure
 			titles[i] = tab.TopicTitle
 			if titles[i] == "" {
 				titles[i] = tab.Label
@@ -506,10 +506,10 @@ func (a *App) GetModelSettingsApplication() ModelSettingsResult {
 			result.Issues = append(result.Issues, modelSettingsIssue("read_failed", err))
 		} else if applied != desired {
 			state = "pending"
-			if failure := failures[i]; failure != nil && failure.revision == desired {
+			if failure := failures[i]; failure != nil && failure.Revision == desired {
 				state = "failed"
 				result.Application = "failed"
-				result.Issues = append(result.Issues, ModelSettingsIssue{Code: "apply_failed", Message: failure.message})
+				result.Issues = append(result.Issues, ModelSettingsIssue{Code: "apply_failed", Message: failure.Message})
 			}
 			if result.Application != "failed" {
 				result.Application = "pending"

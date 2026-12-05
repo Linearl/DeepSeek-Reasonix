@@ -37,28 +37,28 @@ func TestSessionLeaseHelpersConcurrentAccess(t *testing.T) {
 	go func() {
 		defer wg.Done()
 		for range iterations {
-			_ = tabA.ensureSessionLease(path)
-			_ = tabA.sessionLeaseRuntimeKey()
+			_ = tabEnsureSessionLease(tabA, path)
+			_ = tabA.SessionLeaseRuntimeKey()
 		}
 	}()
 	go func() {
 		defer wg.Done()
 		for range iterations {
 			// The applyRuntimeTab transfer shape: move A's lease to B and back.
-			tabB.adoptSessionLease(tabA.takeSessionLease())
-			tabA.adoptSessionLease(tabB.takeSessionLease())
+			tabAdoptSessionLease(tabB, tabA.TakeSessionLease())
+			tabAdoptSessionLease(tabA, tabB.TakeSessionLease())
 		}
 	}()
 	go func() {
 		defer wg.Done()
 		for range iterations {
-			tabA.releaseSessionLease()
+			tabA.ReleaseSessionLease()
 		}
 	}()
 	wg.Wait()
 
-	tabA.releaseSessionLease()
-	tabB.releaseSessionLease()
+	tabA.ReleaseSessionLease()
+	tabB.ReleaseSessionLease()
 	lease, err := agent.TryAcquireSessionLease(key)
 	if err != nil {
 		t.Fatalf("lease leaked through concurrent helper interleavings: %v", err)
@@ -78,13 +78,13 @@ func TestDetachRuntimeForReplacementTransfersLease(t *testing.T) {
 	key := sessionRuntimeKey(path)
 	tab := &WorkspaceTab{ID: "tab", Scope: "global", SessionPath: path}
 	app := &App{tabs: map[string]*WorkspaceTab{"tab": tab}}
-	if err := tab.ensureSessionLease(path); err != nil {
+	if err := tabEnsureSessionLease(tab, path); err != nil {
 		t.Fatalf("ensureSessionLease: %v", err)
 	}
 	t.Cleanup(func() {
-		tab.releaseSessionLease()
+		tab.ReleaseSessionLease()
 		for _, d := range app.detachedSessions {
-			d.releaseSessionLease()
+			d.ReleaseSessionLease()
 		}
 	})
 
@@ -95,10 +95,10 @@ func TestDetachRuntimeForReplacementTransfersLease(t *testing.T) {
 	if detached == nil {
 		t.Fatal("detached runtime was not registered")
 	}
-	if got := detached.sessionLeaseRuntimeKey(); got != key {
+	if got := detached.SessionLeaseRuntimeKey(); got != key {
 		t.Fatalf("detached clone lease key = %q, want %q", got, key)
 	}
-	if got := tab.sessionLeaseRuntimeKey(); got != "" {
+	if got := tab.SessionLeaseRuntimeKey(); got != "" {
 		t.Fatalf("visible tab still holds lease key %q after detach", got)
 	}
 }
@@ -114,7 +114,7 @@ func TestDetachRuntimeForReplacementSkipsRemovedTab(t *testing.T) {
 	}
 	path := filepath.Join(dir, "detach-removed.jsonl")
 
-	removed := &WorkspaceTab{ID: "removed", SessionPath: path, removed: true}
+	removed := &WorkspaceTab{ID: "removed", SessionPath: path, Removed: true}
 	app := &App{tabs: map[string]*WorkspaceTab{"removed": removed}}
 	if app.detachRuntimeForReplacement(removed) {
 		t.Fatal("removed tab was detached into the background registry")
@@ -136,7 +136,7 @@ func TestDetachRuntimeForReplacementSkipsRemovedTab(t *testing.T) {
 // goroutine while detach/reattach rebinds the sink's tab routing. Run with
 // -race; before setBinding existed the tabID write raced every Emit.
 func TestTabEventSinkEmitConcurrentRebind(t *testing.T) {
-	sink := &tabEventSink{tabID: "before"}
+	sink := newTabSink("before", nil, nil)
 	const iterations = 500
 	var wg sync.WaitGroup
 	wg.Add(2)
@@ -149,19 +149,19 @@ func TestTabEventSinkEmitConcurrentRebind(t *testing.T) {
 	go func() {
 		defer wg.Done()
 		for i := range iterations {
-			sink.setBinding(fmt.Sprintf("tab-%d", i%2), nil)
-			sink.clearContext()
+			sink.SetBinding(fmt.Sprintf("tab-%d", i%2), nil)
+			sink.ClearContext()
 		}
 	}()
 	wg.Wait()
-	if tabID, _ := sink.binding(); tabID == "" {
+	if tabID, _ := sink.Binding(); tabID == "" {
 		t.Fatal("sink lost its tab binding")
 	}
 }
 
 func TestModeRebuildAndABANavigationFenceLeaseFailureAndOldEpochEvent(t *testing.T) {
 	app, tab, oldCtrl, pathA, pathB, loadedB := newAtomicRebindTestApp(t)
-	oldSink := tab.sink
+	oldSink := tab.Sink
 	app.mu.RLock()
 	epochA := app.sessionRuntimeViewLocked(tab).Epoch
 	app.mu.RUnlock()
@@ -170,7 +170,7 @@ func TestModeRebuildAndABANavigationFenceLeaseFailureAndOldEpochEvent(t *testing
 	continueCommit := make(chan struct{})
 	oldEvent := make(chan wireEventTab, 1)
 	var capturedOldEvent wireEventTab
-	oldSink.runtimeEvents.emit = func(_ context.Context, name string, payload ...any) {
+	oldSink.RuntimeEvents.EmitFn = func(_ context.Context, name string, payload ...any) {
 		if name != eventChannel || len(payload) != 1 {
 			return
 		}
@@ -229,10 +229,10 @@ func TestModeRebuildAndABANavigationFenceLeaseFailureAndOldEpochEvent(t *testing
 		t.Fatalf("epoch fence stale=%q source=%q target=%q", stale.RuntimeEpoch, epochA, epochB)
 	}
 	if app.controllerForTab(tab) == oldCtrl ||
-		sessionRuntimeKey(tab.currentSessionPath()) != sessionRuntimeKey(pathB) ||
+		sessionRuntimeKey(tabCurrentSessionPath(tab)) != sessionRuntimeKey(pathB) ||
 		currentTabTokenMode(tab) != boot.TokenModeFull {
 		t.Fatalf("A to B plus SetTokenModeForTab did not converge: ctrl=%p path=%q token=%q",
-			app.controllerForTab(tab), tab.currentSessionPath(), currentTabTokenMode(tab))
+			app.controllerForTab(tab), tabCurrentSessionPath(tab), currentTabTokenMode(tab))
 	}
 
 	// A is now free. Hold it as an external target, then attempt B to A. The
@@ -254,11 +254,11 @@ func TestModeRebuildAndABANavigationFenceLeaseFailureAndOldEpochEvent(t *testing
 		t.Fatalf("B to A error = %v, want ErrSessionLeaseHeld", err)
 	}
 	if app.controllerForTab(tab) != ctrlB ||
-		sessionRuntimeKey(tab.currentSessionPath()) != sessionRuntimeKey(pathB) ||
-		tab.sessionLeaseRuntimeKey() != sessionRuntimeKey(pathB) ||
+		sessionRuntimeKey(tabCurrentSessionPath(tab)) != sessionRuntimeKey(pathB) ||
+		tab.SessionLeaseRuntimeKey() != sessionRuntimeKey(pathB) ||
 		currentTabTokenMode(tab) != boot.TokenModeFull {
 		t.Fatalf("failed B to A changed B runtime: ctrl=%p path=%q lease=%q token=%q",
-			app.controllerForTab(tab), tab.currentSessionPath(), tab.sessionLeaseRuntimeKey(), currentTabTokenMode(tab))
+			app.controllerForTab(tab), tabCurrentSessionPath(tab), tab.SessionLeaseRuntimeKey(), currentTabTokenMode(tab))
 	}
 	app.mu.RLock()
 	finalView := app.sessionRuntimeViewLocked(tab)
@@ -278,13 +278,13 @@ func TestTabBuildSupersededByRebindGeneration(t *testing.T) {
 	tab := &WorkspaceTab{ID: "tab"}
 	app := &App{tabs: map[string]*WorkspaceTab{"tab": tab}}
 	app.mu.Lock()
-	tab.buildGeneration = 3
+	tab.BuildGeneration = 3
 	app.mu.Unlock()
 	if app.tabBuildSuperseded(tab, 3) {
 		t.Fatal("build with the current generation must not be superseded")
 	}
 	app.mu.Lock()
-	tab.buildGeneration++ // the rebind-side invalidation
+	tab.BuildGeneration++ // the rebind-side invalidation
 	app.mu.Unlock()
 	if !app.tabBuildSuperseded(tab, 3) {
 		t.Fatal("stale-generation build must be superseded after a rebind bump")
@@ -293,7 +293,7 @@ func TestTabBuildSupersededByRebindGeneration(t *testing.T) {
 		t.Fatal("synchronous rebuild (generation 0) must not be superseded by generation bumps")
 	}
 	app.mu.Lock()
-	tab.removed = true
+	tab.Removed = true
 	app.mu.Unlock()
 	if !app.tabBuildSuperseded(tab, 0) {
 		t.Fatal("removed tab must supersede every build, including synchronous ones")
@@ -312,17 +312,17 @@ func TestReleaseSessionLeaseForKeyOnlyMatchesOwnKey(t *testing.T) {
 	pathA := filepath.Join(dir, "lease-key-a.jsonl")
 	pathB := filepath.Join(dir, "lease-key-b.jsonl")
 	tab := &WorkspaceTab{ID: "tab"}
-	t.Cleanup(tab.releaseSessionLease)
-	if err := tab.ensureSessionLease(pathB); err != nil {
+	t.Cleanup(tab.ReleaseSessionLease)
+	if err := tabEnsureSessionLease(tab, pathB); err != nil {
 		t.Fatalf("ensureSessionLease: %v", err)
 	}
 
-	tab.releaseSessionLeaseForKey(sessionRuntimeKey(pathA))
+	tabReleaseSessionLeaseForKey(tab, sessionRuntimeKey(pathA))
 	if _, err := agent.TryAcquireSessionLease(sessionRuntimeKey(pathB)); err == nil {
 		t.Fatal("mismatched key released the tab's live lease")
 	}
 
-	tab.releaseSessionLeaseForKey(sessionRuntimeKey(pathB))
+	tabReleaseSessionLeaseForKey(tab, sessionRuntimeKey(pathB))
 	lease, err := agent.TryAcquireSessionLease(sessionRuntimeKey(pathB))
 	if err != nil {
 		t.Fatalf("matching key did not release the lease: %v", err)
@@ -353,8 +353,8 @@ func TestAbandonSupersededBuildPreservesNewBuildOwnership(t *testing.T) {
 
 	tab := &WorkspaceTab{ID: "tab", SharedHostKey: "root"}
 	app.tabs["tab"] = tab
-	t.Cleanup(tab.releaseSessionLease)
-	if err := tab.ensureSessionLease(newPath); err != nil {
+	t.Cleanup(tab.ReleaseSessionLease)
+	if err := tabEnsureSessionLease(tab, newPath); err != nil {
 		t.Fatalf("ensureSessionLease(new): %v", err)
 	}
 
@@ -378,7 +378,7 @@ func TestAbandonSupersededBuildPreservesNewBuildOwnership(t *testing.T) {
 	if refs != 1 {
 		t.Fatalf("shared host refs = %d after stale-build cleanup, want 1 (the live build's reference)", refs)
 	}
-	if got := tab.sessionLeaseRuntimeKey(); got != newKey {
+	if got := tab.SessionLeaseRuntimeKey(); got != newKey {
 		t.Fatalf("stale build released the replacement build's lease: key = %q, want %q", got, newKey)
 	}
 
@@ -422,8 +422,8 @@ func TestRebindInvalidatesInFlightAsyncBuildBeforeSnapshot(t *testing.T) {
 		Scope:         "global",
 		WorkspaceRoot: root,
 		SessionPath:   oldPath,
-		sink:          &tabEventSink{tabID: "tab", app: app},
-		disabledMCP:   map[string]ServerView{},
+		Sink:          newTabSink("tab", app, nil),
+		DisabledMCP:   map[string]ServerView{},
 	}
 	app.tabs[tab.ID] = tab
 	app.tabOrder = []string{tab.ID}
@@ -435,7 +435,7 @@ func TestRebindInvalidatesInFlightAsyncBuildBeforeSnapshot(t *testing.T) {
 		if ctrl != nil {
 			ctrl.Close()
 		}
-		tab.releaseSessionLease()
+		tab.ReleaseSessionLease()
 	})
 
 	// Stall the async build inside its lease bind: at that point it already
@@ -459,13 +459,13 @@ func TestRebindInvalidatesInFlightAsyncBuildBeforeSnapshot(t *testing.T) {
 	})
 
 	// startTabControllerBuild only backgrounds the build when a Wails context
-	// exists; expand its goroutine branch by hand so a.ctx can stay nil (the
+	// exists; expand its goroutine branch by hand so a.Ctx can stay nil (the
 	// nil-ctx emit guards are what every other build test relies on too).
 	buildCtx, cancel := context.WithCancel(context.Background())
 	app.mu.Lock()
-	tab.buildGeneration++
-	generation := tab.buildGeneration
-	tab.buildCancel = cancel
+	tab.BuildGeneration++
+	generation := tab.BuildGeneration
+	tab.BuildCancel = cancel
 	app.mu.Unlock()
 	buildDone := make(chan struct{})
 	go func() {
@@ -493,7 +493,7 @@ func TestRebindInvalidatesInFlightAsyncBuildBeforeSnapshot(t *testing.T) {
 	deadline := time.Now().Add(15 * time.Second)
 	for {
 		app.mu.RLock()
-		generation := tab.buildGeneration
+		generation := tab.BuildGeneration
 		app.mu.RUnlock()
 		if generation >= 2 {
 			break
@@ -532,7 +532,7 @@ func TestRebindInvalidatesInFlightAsyncBuildBeforeSnapshot(t *testing.T) {
 	if sessionPath != newPath {
 		t.Fatalf("tab.SessionPath = %q, want %q", sessionPath, newPath)
 	}
-	if got := tab.sessionLeaseRuntimeKey(); got != newKey {
+	if got := tab.SessionLeaseRuntimeKey(); got != newKey {
 		t.Fatalf("tab lease key = %q, want the rebound session %q", got, newKey)
 	}
 	// The stale build's lease must be gone (released by its superseded
@@ -558,7 +558,7 @@ func TestRebindInvalidatesInFlightAsyncBuildBeforeSnapshot(t *testing.T) {
 
 // TestMetaForTabConcurrentWithBuildSwap polls MetaForTab (the frontend's boot
 // probe) while a fake build goroutine flips Ready/Label/StartupErr/model under
-// a.mu — the write pattern of buildTabControllerWithContext. Run with -race.
+// a.Mu — the write pattern of buildTabControllerWithContext. Run with -race.
 func TestMetaForTabConcurrentWithBuildSwap(t *testing.T) {
 	isolateDesktopUserDirs(t)
 	tab := &WorkspaceTab{ID: "tab", Scope: "project", WorkspaceRoot: t.TempDir()}
@@ -577,8 +577,8 @@ func TestMetaForTabConcurrentWithBuildSwap(t *testing.T) {
 			tab.Ready = !tab.Ready
 			tab.Label = fmt.Sprintf("model-%d", i)
 			tab.StartupErr = ""
-			tab.model = fmt.Sprintf("provider/m%d", i)
-			tab.goal = fmt.Sprintf("goal-%d", i)
+			tab.Model = fmt.Sprintf("provider/m%d", i)
+			tab.Goal = fmt.Sprintf("goal-%d", i)
 			app.mu.Unlock()
 		}
 	}()

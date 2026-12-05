@@ -96,8 +96,8 @@ func (a *App) emitInboxAuthorityHealedNotice(tabID, id string, ctrl control.Sess
 	if ok && (state == sessioninbox.StateQueued || state == sessioninbox.StateUncertain || state == sessioninbox.StateBlocked) {
 		return // still stranded — the refusal notice stays the last word
 	}
-	if tab := a.tabByID(tabID); tab != nil && tab.sink != nil {
-		tab.sink.Emit(event.Event{Kind: event.Notice, Level: event.LevelInfo,
+	if tab := a.tabByID(tabID); tab != nil && tab.Sink != nil {
+		tab.Sink.Emit(event.Event{Kind: event.Notice, Level: event.LevelInfo,
 			Code: noticeCodeWriteAuthorityRecovered, Text: noticeInboxAuthorityAutoRetried})
 	}
 }

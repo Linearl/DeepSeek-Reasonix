@@ -35,7 +35,7 @@ func TestReapStaleTopicActivityStatus(t *testing.T) {
 				TopicID:        "topic_ttl",
 				Ready:          true,
 				ActivityStatus: tc.status,
-				disabledMCP:    map[string]ServerView{},
+				DisabledMCP:    map[string]ServerView{},
 			}
 			if tc.age > 0 {
 				app.projectTreeRuntime.SetActivityAt(tab.ID, now.Add(-tc.age))
@@ -67,7 +67,7 @@ func TestReconcileTabActivityStatus(t *testing.T) {
 			Ctrl:           ctrl,
 			Ready:          true,
 			ActivityStatus: topicStatusThinking,
-			disabledMCP:    map[string]ServerView{},
+			DisabledMCP:    map[string]ServerView{},
 		}
 	}
 

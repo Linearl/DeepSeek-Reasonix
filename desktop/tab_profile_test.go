@@ -18,9 +18,9 @@ func testTab(id, root string) *WorkspaceTab {
 		WorkspaceRoot: root,
 		Ready:         true,
 		Ctrl:          control.New(control.Options{Label: id}),
-		model:         "deepseek-flash/deepseek-v4-flash",
-		mode:          "normal",
-		disabledMCP:   map[string]ServerView{},
+		Model:         "deepseek-flash/deepseek-v4-flash",
+		Mode:          "normal",
+		DisabledMCP:   map[string]ServerView{},
 	}
 }
 
@@ -34,8 +34,8 @@ func TestSetEffortForTabIsTabLocal(t *testing.T) {
 	app.readyHook = func() {}
 	tabA := testTab("a", rootA)
 	tabB := testTab("b", rootB)
-	tabA.sink = &tabEventSink{tabID: tabA.ID, app: app}
-	tabB.sink = &tabEventSink{tabID: tabB.ID, app: app}
+	tabA.Sink = newTabSink(tabA.ID, app, nil)
+	tabB.Sink = newTabSink(tabB.ID, app, nil)
 	app.tabs = map[string]*WorkspaceTab{tabA.ID: tabA, tabB.ID: tabB}
 	app.tabOrder = []string{tabA.ID, tabB.ID}
 	app.activeTabID = tabA.ID
@@ -60,8 +60,8 @@ func TestSetEffortForTabIsTabLocal(t *testing.T) {
 	if got := effortDirectRead(app, tabB.ID).Current; got != "auto" {
 		t.Fatalf("tab B effort = %q, want auto", got)
 	}
-	if tabB.effort != nil {
-		t.Fatalf("tab B stored effort = %q, want nil", *tabB.effort)
+	if tabB.Effort != nil {
+		t.Fatalf("tab B stored effort = %q, want nil", *tabB.Effort)
 	}
 	body, err := os.ReadFile(userConfigPathForTest())
 	if err == nil && strings.Contains(string(body), `effort`) {
@@ -88,7 +88,7 @@ effort = "max"
 
 	app := NewApp()
 	tab := testTab("project", projectRoot)
-	tab.model = "project-provider/deepseek-v4-flash"
+	tab.Model = "project-provider/deepseek-v4-flash"
 	app.tabs = map[string]*WorkspaceTab{tab.ID: tab}
 	app.activeTabID = tab.ID
 	defer tab.Ctrl.Close()
@@ -118,7 +118,7 @@ api_key_env = "PROJECT_API_KEY"
 
 	app := NewApp()
 	tab := testTab("project", projectRoot)
-	tab.model = "project-provider/deepseek-v4-flash"
+	tab.Model = "project-provider/deepseek-v4-flash"
 	app.tabs = map[string]*WorkspaceTab{tab.ID: tab}
 	app.activeTabID = tab.ID
 	defer tab.Ctrl.Close()
@@ -145,9 +145,9 @@ func TestSaveTabsPersistsModelAndEffort(t *testing.T) {
 	effort := "max"
 	app := NewApp()
 	tab := testTab("a", t.TempDir())
-	tab.effort = &effort
-	tab.model = "deepseek/deepseek-v4-pro"
-	tab.mode = "plan"
+	tab.Effort = &effort
+	tab.Model = "deepseek/deepseek-v4-pro"
+	tab.Mode = "plan"
 	tab.Ctrl.SetPlanMode(true)
 	app.tabs = map[string]*WorkspaceTab{tab.ID: tab}
 	app.tabOrder = []string{tab.ID}
@@ -161,8 +161,8 @@ func TestSaveTabsPersistsModelAndEffort(t *testing.T) {
 	if len(got.Tabs) != 1 {
 		t.Fatalf("tabs len = %d, want 1", len(got.Tabs))
 	}
-	if got.Tabs[0].Model != tab.model {
-		t.Fatalf("saved model = %q, want %q", got.Tabs[0].Model, tab.model)
+	if got.Tabs[0].Model != tab.Model {
+		t.Fatalf("saved model = %q, want %q", got.Tabs[0].Model, tab.Model)
 	}
 	if got.Tabs[0].Effort == nil || *got.Tabs[0].Effort != effort {
 		t.Fatalf("saved effort = %#v, want %q", got.Tabs[0].Effort, effort)
@@ -200,7 +200,7 @@ api_key_env = "REASONIX_TEST_KEY"
 			app := NewApp()
 			app.readyHook = func() {}
 			tab := testTab("mimo", root)
-			tab.model = staleRef
+			tab.Model = staleRef
 			app.tabs = map[string]*WorkspaceTab{tab.ID: tab}
 			app.tabOrder = []string{tab.ID}
 			app.activeTabID = tab.ID
@@ -210,8 +210,8 @@ api_key_env = "REASONIX_TEST_KEY"
 				t.Fatalf("tab startup error = %q", tab.StartupErr)
 			}
 			defer tab.Ctrl.Close()
-			if tab.model != "deepseek-flash/deepseek-v4-flash" {
-				t.Fatalf("tab model = %q, want the default model", tab.model)
+			if tab.Model != "deepseek-flash/deepseek-v4-flash" {
+				t.Fatalf("tab model = %q, want the default model", tab.Model)
 			}
 		})
 	}
@@ -224,13 +224,13 @@ func TestSaveTabsPersistsNonBalancedTokenModes(t *testing.T) {
 
 	app := NewApp()
 	tab := testTab("a", t.TempDir())
-	tab.qualityFloor = control.QualityFloorStandard
+	tab.QualityFloor = control.QualityFloorStandard
 	app.tabs = map[string]*WorkspaceTab{tab.ID: tab}
 	app.tabOrder = []string{tab.ID}
 	app.activeTabID = tab.ID
 
 	for _, inMemory := range []string{"", "delivery", ""} {
-		tab.qualityFloor = inMemory
+		tab.QualityFloor = inMemory
 		app.mu.Lock()
 		app.saveTabsLocked()
 		app.mu.Unlock()
@@ -301,7 +301,7 @@ func TestSaveTabsPersistsYoloMode(t *testing.T) {
 
 	app := NewApp()
 	tab := testTab("a", t.TempDir())
-	tab.mode = "yolo"
+	tab.Mode = "yolo"
 	tab.Ctrl.SetAutoApproveTools(true)
 	app.tabs = map[string]*WorkspaceTab{tab.ID: tab}
 	app.tabOrder = []string{tab.ID}
@@ -325,7 +325,7 @@ func TestSaveTabsPersistsPlanYoloMode(t *testing.T) {
 
 	app := NewApp()
 	tab := testTab("a", t.TempDir())
-	tab.mode = "plan-yolo"
+	tab.Mode = "plan-yolo"
 	tab.Ctrl.SetMode(true, true)
 	app.tabs = map[string]*WorkspaceTab{tab.ID: tab}
 	app.tabOrder = []string{tab.ID}
@@ -349,9 +349,9 @@ func TestSaveTabsPersistsGoalAndToolApprovalMode(t *testing.T) {
 
 	app := NewApp()
 	tab := testTab("a", t.TempDir())
-	tab.goal = "finish the mode redesign"
-	tab.toolApprovalMode = control.ToolApprovalAuto
-	tab.Ctrl.SetGoal(tab.goal)
+	tab.Goal = "finish the mode redesign"
+	tab.ToolApprovalMode = control.ToolApprovalAuto
+	tab.Ctrl.SetGoal(tab.Goal)
 	tab.Ctrl.SetToolApprovalMode(control.ToolApprovalAuto)
 	app.tabs = map[string]*WorkspaceTab{tab.ID: tab}
 	app.tabOrder = []string{tab.ID}
@@ -534,7 +534,7 @@ func TestMetaReportsGoalStatus(t *testing.T) {
 
 	app.SetCollaborationModeForTab(tab.ID, "plan")
 	app.mu.Lock()
-	tab.qualityFloor = ""
+	tab.QualityFloor = ""
 	app.mu.Unlock()
 	meta = app.MetaForTab(tab.ID)
 	if meta.CollaborationMode != "plan" || meta.TokenMode != boot.TokenModeFull || meta.AgentPreset != boot.AgentPresetStandard {
@@ -549,8 +549,8 @@ func TestMetaReportsStoredCollaborationModeWhileControllerRebuilds(t *testing.T)
 	tab := testTab("a", t.TempDir())
 	tab.Ctrl.Close()
 	tab.Ctrl = nil
-	tab.mode = "plan-yolo"
-	tab.toolApprovalMode = control.ToolApprovalYolo
+	tab.Mode = "plan-yolo"
+	tab.ToolApprovalMode = control.ToolApprovalYolo
 	app.tabs = map[string]*WorkspaceTab{tab.ID: tab}
 	app.tabOrder = []string{tab.ID}
 	app.activeTabID = tab.ID
@@ -560,8 +560,8 @@ func TestMetaReportsStoredCollaborationModeWhileControllerRebuilds(t *testing.T)
 		t.Fatalf("rebuilding plan-yolo meta = %+v, want plan/yolo", meta)
 	}
 
-	tab.mode = "normal"
-	tab.goal = "finish the goal runner"
+	tab.Mode = "normal"
+	tab.Goal = "finish the goal runner"
 	meta = app.MetaForTab(tab.ID)
 	if meta.CollaborationMode != "goal" || meta.Goal != "finish the goal runner" || meta.GoalStatus != control.GoalStatusRunning {
 		t.Fatalf("rebuilding goal meta = %+v, want running goal", meta)

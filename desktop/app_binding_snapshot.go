@@ -1,10 +1,10 @@
 package main
 
-// tl1500 刀①（装机全局挂死修复件）——活动绑定快照，把 UI 读者面与 a.mu 解耦。
+// tl1500 刀①（装机全局挂死修复件）——活动绑定快照，把 UI 读者面与 a.Mu 解耦。
 //
 // 诊断报告（worktrees/tl1493/docs/reports-diag/装机挂死诊断-20261108.md §2.1）
 // 定案的主链：设置/用量/指标/切 tab 的 UI 绑定都要在解析 config 之前先拿
-// a.mu.RLock（loadDesktopUserConfigForView → activeWorkspaceRoot → activeTab /
+// a.Mu.RLock（loadDesktopUserConfigForView → activeWorkspaceRoot → activeTab /
 // reconcileTabWithPinnedSessionMetaObserved；右栏指标 ContextUsageForTab、
 // Settings 后段的 activeCtrl 同一把锁）。Go RWMutex 写者优先：保存家族长时
 // 持锁/排队时（settings_app.go:1958 注释自证的场景），所有新读者排队，前端
@@ -23,9 +23,9 @@ package main
 // 的配置值缓存」收窄为「活动绑定三元组」，无 Set* 失效审计问题；②stale
 // 应答逐次落 slog（可观测），不吞任何既有打点；③见上。
 //
-// 并发合同：快照内字段都是发布时在 a.mu 保护下拷出的不可变值（tab 指针、
+// 并发合同：快照内字段都是发布时在 a.Mu 保护下拷出的不可变值（tab 指针、
 // ctrl 接口值、root 字符串）；stale 应答只读这些拷贝，不触碰活 tab 的可变
-// 字段——活字段仍然只准在 a.mu 下读写（tab.SessionPath/WorkspaceRoot 的锁外
+// 字段——活字段仍然只准在 a.Mu 下读写（tab.SessionPath/WorkspaceRoot 的锁外
 // 读沿用 settings_app.go activeWorkspaceRoot 既有模式，本文件不新增锁外读）。
 
 import (
@@ -48,7 +48,7 @@ type appBindingSnapshot struct {
 }
 
 // publishBindingSnapshotLocked copies the current binding into a fresh
-// snapshot and publishes it. Caller must hold a.mu (read or write).
+// snapshot and publishes it. Caller must hold a.Mu (read or write).
 func (a *App) publishBindingSnapshotLocked() *appBindingSnapshot {
 	snap := &appBindingSnapshot{at: time.Now()}
 	if tab := a.activeTabLocked(); tab != nil {
@@ -62,10 +62,10 @@ func (a *App) publishBindingSnapshotLocked() *appBindingSnapshot {
 	return snap
 }
 
-// bindingSnapshotNow returns the newest binding state without waiting on a.mu.
+// bindingSnapshotNow returns the newest binding state without waiting on a.Mu.
 // fresh=true: the TryRLock succeeded and the snapshot was refreshed from live
 // state — byte-identical to the old RLock read. fresh=false: a writer holds or
-// is queued on a.mu (Go RWMutex writer priority); the last published snapshot
+// is queued on a.Mu (Go RWMutex writer priority); the last published snapshot
 // answers instead and every stale answer is logged (tl1307 precondition ②).
 func (a *App) bindingSnapshotNow() (*appBindingSnapshot, bool) {
 	if a.mu.TryRLock() {
@@ -81,7 +81,7 @@ func (a *App) bindingSnapshotNow() (*appBindingSnapshot, bool) {
 		snap = &appBindingSnapshot{at: time.Now()}
 		a.bindingSnap.CompareAndSwap(nil, snap)
 	}
-	slog.Warn("desktop: binding snapshot stale fallback (writer holds a.mu; tl1500 刀①)",
+	slog.Warn("desktop: binding snapshot stale fallback (writer holds a.Mu; tl1500 刀①)",
 		"age_ms", time.Since(snap.at).Milliseconds(),
 		"active_tab", snap.activeTabID,
 		"has_tab", snap.present)

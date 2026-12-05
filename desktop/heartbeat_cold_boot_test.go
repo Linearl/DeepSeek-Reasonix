@@ -43,8 +43,8 @@ func publishControllerAfterDelay(t *testing.T, app *App, ctrl control.SessionAPI
 				if tab == nil || tab.Ctrl != nil {
 					continue
 				}
-				tab.removed = true
-				target, cancel = tab, tab.buildCancel
+				tab.Removed = true
+				target, cancel = tab, tab.BuildCancel
 				break
 			}
 			app.mu.Unlock()
@@ -87,7 +87,7 @@ func TestHeartbeatExecuteTaskWaitsForSlowColdBoot(t *testing.T) {
 	app := NewApp()
 	app.ctx = context.Background()
 	app.readyHook = func() {}
-	app.runtimeEvents.emit = func(context.Context, string, ...any) {}
+	app.runtimeEvents.EmitFn = func(context.Context, string, ...any) {}
 	engine := heartbeat.NewEngine(newHeartbeatHost(app))
 	seed := HeartbeatTask{
 		ID:           "cold-boot",
@@ -136,7 +136,7 @@ func TestHeartbeatExecuteTaskSkipsWhenTheBuildNeverFinishes(t *testing.T) {
 	app := NewApp()
 	app.ctx = context.Background()
 	app.readyHook = func() {}
-	app.runtimeEvents.emit = func(context.Context, string, ...any) {}
+	app.runtimeEvents.EmitFn = func(context.Context, string, ...any) {}
 	engine := heartbeat.NewEngine(newHeartbeatHost(app))
 	seed := HeartbeatTask{
 		ID:           "stuck-boot",
@@ -199,7 +199,7 @@ func TestAwaitTabControllerReturnsOnBuildSignal(t *testing.T) {
 	app := NewApp()
 	engine := heartbeat.NewEngine(newHeartbeatHost(app))
 
-	tab := &WorkspaceTab{ID: "tab-signal", buildDone: make(chan struct{})}
+	tab := &WorkspaceTab{ID: "tab-signal", BuildDone: make(chan struct{})}
 	app.mu.Lock()
 	app.tabs[tab.ID] = tab
 	app.mu.Unlock()
@@ -211,8 +211,8 @@ func TestAwaitTabControllerReturnsOnBuildSignal(t *testing.T) {
 		tab.Ctrl = ctrl
 		tab.Ready = true
 		app.advanceSessionRuntimeEpochLocked(tab)
-		close(tab.buildDone)
-		tab.buildDone = nil
+		close(tab.BuildDone)
+		tab.BuildDone = nil
 		app.mu.Unlock()
 	}()
 
@@ -269,8 +269,8 @@ func TestTabControllerWaitReasonDescribesEveryTimeoutState(t *testing.T) {
 
 	app.mu.Lock()
 	app.tabs["tab-failed"] = &WorkspaceTab{ID: "tab-failed", StartupErr: "build exploded"}
-	app.tabs["tab-removed"] = &WorkspaceTab{ID: "tab-removed", removed: true}
-	app.tabs["tab-building"] = &WorkspaceTab{ID: "tab-building", buildDone: make(chan struct{})}
+	app.tabs["tab-removed"] = &WorkspaceTab{ID: "tab-removed", Removed: true}
+	app.tabs["tab-building"] = &WorkspaceTab{ID: "tab-building", BuildDone: make(chan struct{})}
 	app.tabs["tab-idle"] = &WorkspaceTab{ID: "tab-idle"}
 	app.mu.Unlock()
 

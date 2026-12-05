@@ -275,7 +275,7 @@ func (a *App) adoptLocalLeaseHeldSession(tab *WorkspaceTab, path string) error {
 	a.runtimeRebuildMu.Lock()
 	defer a.runtimeRebuildMu.Unlock()
 	switch state := a.takeoverTabStateAt(tab, sourceEpoch, path); {
-	case state == takeoverTabUnavailable || tab.sessionLeaseRuntimeKey() != "":
+	case state == takeoverTabUnavailable || tab.SessionLeaseRuntimeKey() != "":
 		return fmt.Errorf("tab changed while taking over the session; retry")
 	case state == takeoverTabLocalSpectator:
 		// A spectator tab is fed by a serve mirror; its session returns via
@@ -285,7 +285,7 @@ func (a *App) adoptLocalLeaseHeldSession(tab *WorkspaceTab, path string) error {
 	if err := a.rebuildStartupTabLocked(tab); err != nil {
 		return err
 	}
-	if ctrl := a.controllerForTab(tab); ctrl == nil || sessionRuntimeKey(ctrl.SessionPath()) != key || tab.sessionLeaseRuntimeKey() != key {
+	if ctrl := a.controllerForTab(tab); ctrl == nil || sessionRuntimeKey(ctrl.SessionPath()) != key || tab.SessionLeaseRuntimeKey() != key {
 		return fmt.Errorf("session startup did not publish the adopted controller")
 	}
 	a.setTabReadOnly(tab.ID, false)
@@ -296,14 +296,14 @@ func (a *App) adoptLocalLeaseHeldSession(tab *WorkspaceTab, path string) error {
 
 // zombieLeaseHolderLocked reports whether tab is a provable in-process zombie
 // holder of key: it bound the lease but never published a controller and has
-// no build in flight, so nothing functional can ever release it. App.mu must
+// no build in flight, so nothing functional can ever release it. App.Mu must
 // be held. The registry phase guards the pre-restore corner where a tab
 // object exists without runtime bookkeeping.
 func (a *App) zombieLeaseHolderLocked(tab *WorkspaceTab, key string) bool {
-	if tab == nil || tab.Ctrl != nil || tab.buildDone != nil {
+	if tab == nil || tab.Ctrl != nil || tab.BuildDone != nil {
 		return false
 	}
-	if tab.sessionLeaseRuntimeKey() != key {
+	if tab.SessionLeaseRuntimeKey() != key {
 		return false
 	}
 	if rt := a.runtimeForTabLocked(tab); rt != nil && rt.Phase == sessionRuntimeReady {
@@ -316,9 +316,9 @@ func (a *App) zombieLeaseHolderLocked(tab *WorkspaceTab, key string) bool {
 // in-process zombie holder of key (task 456 ②: desktop-internal adoption of
 // the incident shape). It returns how many holders were released; 0 means a
 // functional owner is holding the key and the caller must not proceed.
-// Zombies are collected and released under App.mu: the lease helpers only
-// take the tab's leaf sessionLeaseMu, never App.mu, so the order is safe, and
-// holding App.mu closes the check-to-release race against a build starting.
+// Zombies are collected and released under App.Mu: the lease helpers only
+// take the tab's leaf sessionLeaseMu, never App.Mu, so the order is safe, and
+// holding App.Mu closes the check-to-release race against a build starting.
 func (a *App) releaseZombieSessionLeaseHoldersForKey(key string, except *WorkspaceTab) int {
 	a.mu.Lock()
 	defer a.mu.Unlock()
@@ -330,14 +330,14 @@ func (a *App) releaseZombieSessionLeaseHoldersForKey(key string, except *Workspa
 		if !a.zombieLeaseHolderLocked(candidate, key) {
 			continue
 		}
-		candidate.releaseSessionLease()
+		candidate.ReleaseSessionLease()
 		if rt := a.runtimeForTabLocked(candidate); rt != nil {
 			a.removeSessionRuntimeMappingsLocked(rt)
 		}
 		released++
 	}
 	if detached := a.detachedSessions[key]; detached != nil && detached != except && a.zombieLeaseHolderLocked(detached, key) {
-		detached.releaseSessionLease()
+		detached.ReleaseSessionLease()
 		if rt := a.runtimeForTabLocked(detached); rt != nil {
 			a.removeSessionRuntimeMappingsLocked(rt)
 		}

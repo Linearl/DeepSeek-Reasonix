@@ -46,8 +46,8 @@ func TestYieldMachineCompletesAfterRuntimeDrains(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	tab.sessionLease = lease
-	tab.storeSessionLeaseRuntimeKey(sessionRuntimeKey(path))
+	tab.SessionLease = lease
+	tab.StoreSessionLeaseRuntimeKey(sessionRuntimeKey(path))
 	ctrl := &yieldCtrlStub{status: control.RuntimeStatus{Running: true}}
 	tab.Ctrl = ctrl
 	marker := agent.TakeoverRequestMarkerPath(path)
@@ -105,8 +105,8 @@ func TestYieldMachineRollsBackWhenMarkerWithdrawn(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	tab.sessionLease = lease
-	tab.storeSessionLeaseRuntimeKey(sessionRuntimeKey(path))
+	tab.SessionLease = lease
+	tab.StoreSessionLeaseRuntimeKey(sessionRuntimeKey(path))
 	tab.Ctrl = &yieldCtrlStub{status: control.RuntimeStatus{Running: true}}
 	marker := agent.TakeoverRequestMarkerPath(path)
 	if err := os.WriteFile(marker, []byte(agent.SessionWriterID()), 0o600); err != nil {
@@ -148,8 +148,8 @@ func TestYieldForcedCancelsTheTurn(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	tab.sessionLease = lease
-	tab.storeSessionLeaseRuntimeKey(sessionRuntimeKey(path))
+	tab.SessionLease = lease
+	tab.StoreSessionLeaseRuntimeKey(sessionRuntimeKey(path))
 	ctrl := &yieldCtrlStub{status: control.RuntimeStatus{Running: true}}
 	tab.Ctrl = ctrl
 	marker := agent.TakeoverRequestMarkerPath(path)

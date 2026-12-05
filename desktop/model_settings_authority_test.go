@@ -21,7 +21,7 @@ func TestModelSettingsFinalAuthorityFailurePreservesRuntimeAndRecovers(t *testin
 	tab := modelSettingsBootTab(t, app, "authority", t.TempDir(), oldRef)
 	app.activeTabID = tab.ID
 	old := tab.Ctrl.(*control.Controller)
-	if err := tab.ensureSessionLease(old.SessionPath()); err != nil {
+	if err := tabEnsureSessionLease(tab, old.SessionPath()); err != nil {
 		t.Fatal(err)
 	}
 	if err := bindTabWriteAuthority(tab, old); err != nil {
@@ -37,9 +37,9 @@ func TestModelSettingsFinalAuthorityFailurePreservesRuntimeAndRecovers(t *testin
 	lost := false
 	app.rebindCandidateHook = func(stage string) error {
 		if stage == "settings_before_authority" && !lost {
-			tab.sessionLeaseMu.Lock()
-			lease := tab.sessionLease
-			tab.sessionLeaseMu.Unlock()
+			tab.SessionLeaseMu.Lock()
+			lease := tab.SessionLease
+			tab.SessionLeaseMu.Unlock()
 			if lease == nil {
 				t.Fatal("candidate has no lease")
 			}
@@ -49,7 +49,7 @@ func TestModelSettingsFinalAuthorityFailurePreservesRuntimeAndRecovers(t *testin
 		return nil
 	}
 	result := app.RetryModelSettingsApplication(tab.ID)
-	if !lost || result.Application != "failed" || tab.Ctrl != old || tab.model != oldRef || !reflect.DeepEqual(old.History(), history) {
+	if !lost || result.Application != "failed" || tab.Ctrl != old || tab.Model != oldRef || !reflect.DeepEqual(old.History(), history) {
 		t.Fatalf("failed final bind changed the runtime: lost=%v result=%+v", lost, result)
 	}
 	if err := old.Run(context.Background(), "must be refused before a provider call"); !errors.Is(err, agent.ErrSessionWriteAuthorityStale) {
@@ -58,7 +58,7 @@ func TestModelSettingsFinalAuthorityFailurePreservesRuntimeAndRecovers(t *testin
 	files, err := filepath.Glob(filepath.Join(old.SessionDir(), "*.jsonl"))
 	var transcripts []string
 	for _, path := range files {
-		if !strings.HasSuffix(path, ".events.jsonl") && !strings.HasSuffix(path, ".turns.jsonl") {
+		if !strings.HasSuffix(path, ".events.jsonl") && !strings.HasSuffix(path, ".Turns.jsonl") {
 			transcripts = append(transcripts, path)
 		}
 	}

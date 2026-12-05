@@ -59,16 +59,16 @@ func TestTrashTopicForceUnlocksInProcessZombieHolder(t *testing.T) {
 	app := NewApp()
 	zombie := app.createTabEntryWithID("global", globalTabWorkspaceRoot(), "", "force-zombie")
 	zombie.SessionPath = sessionPath
-	zombie.sink = &tabEventSink{tabID: zombie.ID, app: app}
-	if err := zombie.ensureSessionLease(sessionPath); err != nil {
+	zombie.Sink = newTabSink(zombie.ID, app, nil)
+	if err := tabEnsureSessionLease(zombie, sessionPath); err != nil {
 		t.Fatalf("zombie lease bind: %v", err)
 	}
-	installNoopRuntimeEvents(app, zombie.sink)
+	installNoopRuntimeEvents(app, zombie.Sink)
 	app.mu.Lock()
 	app.tabs[zombie.ID] = zombie
 	app.tabOrder = append(app.tabOrder, zombie.ID)
 	app.mu.Unlock()
-	t.Cleanup(func() { zombie.releaseSessionLease() })
+	t.Cleanup(func() { zombie.ReleaseSessionLease() })
 
 	// The regular archive is refused by the in-process holder (the pre-line-4
 	// shape the force path exists for).
@@ -83,7 +83,7 @@ func TestTrashTopicForceUnlocksInProcessZombieHolder(t *testing.T) {
 	if err := app.TrashTopicForce(topicID); err != nil {
 		t.Fatalf("TrashTopicForce against a zombie holder: %v", err)
 	}
-	if zombie.sessionLeaseRuntimeKey() != "" {
+	if zombie.SessionLeaseRuntimeKey() != "" {
 		t.Fatal("zombie still holds the lease after the force archive")
 	}
 	if _, err := os.Stat(sessionPath); !os.IsNotExist(err) {
@@ -392,16 +392,16 @@ func TestTrashTopicForceClosesOpenTopicTabAndArchives(t *testing.T) {
 	tab := app.createTabEntryWithID("global", globalTabWorkspaceRoot(), topicID, "force-open-tab")
 	tab.SessionPath = sessionPath
 	tab.Ctrl = ctrl
-	tab.sink = &tabEventSink{tabID: tab.ID, app: app}
-	if err := tab.ensureSessionLease(sessionPath); err != nil {
+	tab.Sink = newTabSink(tab.ID, app, nil)
+	if err := tabEnsureSessionLease(tab, sessionPath); err != nil {
 		t.Fatalf("tab lease bind: %v", err)
 	}
-	installNoopRuntimeEvents(app, tab.sink)
+	installNoopRuntimeEvents(app, tab.Sink)
 	app.mu.Lock()
 	app.tabs[tab.ID] = tab
 	app.tabOrder = append(app.tabOrder, tab.ID)
 	app.mu.Unlock()
-	t.Cleanup(func() { tab.releaseSessionLease() })
+	t.Cleanup(func() { tab.ReleaseSessionLease() })
 
 	// The regular archive is refused at the active-work gate: the session is
 	// running in this window's tab.

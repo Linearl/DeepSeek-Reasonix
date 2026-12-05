@@ -247,7 +247,7 @@ func TestStartTopicActivationRapidSwitchOutOfOrderBuilds(t *testing.T) {
 
 func TestStartTopicActivationSyncBuildAndReuseFastPath(t *testing.T) {
 	isolateDesktopUserDirs(t)
-	app := NewApp() // a.ctx == nil: builds run synchronously inside the call
+	app := NewApp() // a.Ctx == nil: builds run synchronously inside the call
 	app.readyHook = func() {}
 	installNoopRuntimeEvents(app)
 	events := newActivationEventRecorder(app)
@@ -367,11 +367,11 @@ func TestStartTopicActivationFailureDetachesPreviousAndReattaches(t *testing.T) 
 		Ctrl:          stub,
 		Label:         "stub-model",
 		Ready:         true,
-		disabledMCP:   map[string]ServerView{},
+		DisabledMCP:   map[string]ServerView{},
 	}
-	tabA.sink = &tabEventSink{tabID: tabA.ID, app: app}
-	installNoopRuntimeEvents(app, tabA.sink)
-	if err := tabA.ensureSessionLease(pathA); err != nil {
+	tabA.Sink = newTabSink(tabA.ID, app, nil)
+	installNoopRuntimeEvents(app, tabA.Sink)
+	if err := tabEnsureSessionLease(tabA, pathA); err != nil {
 		t.Fatalf("ensureSessionLease A: %v", err)
 	}
 	app.tabs[tabA.ID] = tabA
@@ -490,7 +490,7 @@ func TestActivateTopicSupersedesPendingTicketedActivation(t *testing.T) {
 		// Snapshot the build-done channel now: closeTabBuildDone nils the
 		// field after closing it, so reading it after the fact would block on
 		// a nil channel forever.
-		tabABuildDone = tabA.buildDone
+		tabABuildDone = tabA.BuildDone
 	}
 	app.mu.RUnlock()
 	if tabA == nil {
@@ -590,7 +590,7 @@ func TestSetActiveTabSupersedesPendingPublication(t *testing.T) {
 	if tabA != nil {
 		// Snapshot before the build terminates: closeTabBuildDone nils the
 		// field after closing the channel.
-		tabABuildDone = tabA.buildDone
+		tabABuildDone = tabA.BuildDone
 	}
 	app.mu.RUnlock()
 	if tabA == nil || tabABuildDone == nil {
@@ -662,9 +662,9 @@ func TestMetaForTabFastPathCachesExpensiveFields(t *testing.T) {
 	app.readyHook = func() {}
 	metaEvents := make(chan TabMetaRefreshEvent, 8)
 	// NOTE: install the capture AFTER any installNoopRuntimeEvents call — that
-	// helper overwrites app.runtimeEvents.emit.
+	// helper overwrites app.RuntimeEvents.EmitFn.
 	installNoopRuntimeEvents(app)
-	app.runtimeEvents.emit = func(_ context.Context, name string, payload ...any) {
+	app.runtimeEvents.EmitFn = func(_ context.Context, name string, payload ...any) {
 		if name != tabMetaRefreshEventChannel || len(payload) == 0 {
 			return
 		}
@@ -698,11 +698,11 @@ func TestMetaForTabFastPathCachesExpensiveFields(t *testing.T) {
 		Scope:         "project",
 		WorkspaceRoot: repoRoot,
 		Label:         "custom/vision-pro",
-		model:         "custom/vision-pro",
-		disabledMCP:   map[string]ServerView{},
+		Model:         "custom/vision-pro",
+		DisabledMCP:   map[string]ServerView{},
 	}
-	tab.sink = &tabEventSink{tabID: tab.ID, app: app}
-	installNoopRuntimeEvents(nil, tab.sink) // sink only — keep the capture on app.runtimeEvents
+	tab.Sink = newTabSink(tab.ID, app, nil)
+	installNoopRuntimeEvents(nil, tab.Sink) // sink only — keep the capture on app.RuntimeEvents
 	app.tabs[tab.ID] = tab
 	app.tabOrder = []string{tab.ID}
 	app.activeTabID = tab.ID

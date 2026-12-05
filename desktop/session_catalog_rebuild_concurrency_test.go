@@ -55,7 +55,7 @@ func TestConcurrentRebuildSessionCatalogCallersShareFailure(t *testing.T) {
 
 	app.ctx = context.Background()
 	rebuildStarted := make(chan struct{})
-	app.runtimeEvents.emit = func(_ context.Context, name string, payload ...any) {
+	app.runtimeEvents.EmitFn = func(_ context.Context, name string, payload ...any) {
 		if name != "project-tree:changed-v2" || len(payload) != 1 {
 			return
 		}

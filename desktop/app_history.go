@@ -10,7 +10,6 @@ import (
 	"reasonix/internal/agent"
 	"reasonix/internal/control"
 	"reasonix/internal/event"
-	"reasonix/internal/eventwire"
 	"reasonix/internal/i18n"
 	"reasonix/internal/provider"
 )
@@ -127,7 +126,7 @@ func (a *App) HistoryPageForTab(tabID string, beforeTurn, limit int) HistoryPage
 	if tab != nil {
 		ctrl = tab.Ctrl
 		sessionDir = tabSessionDir(tab)
-		sessionPath = tab.currentSessionPath()
+		sessionPath = tabCurrentSessionPath(tab)
 	}
 	a.mu.RUnlock()
 	if ctrl == nil {
@@ -296,7 +295,7 @@ func (a *App) HistoryForTab(tabID string) []HistoryMessage {
 	if tab != nil {
 		ctrl = tab.Ctrl
 		sessionDir = tabSessionDir(tab)
-		sessionPath = tab.currentSessionPath()
+		sessionPath = tabCurrentSessionPath(tab)
 	}
 	a.mu.RUnlock()
 	if ctrl == nil {

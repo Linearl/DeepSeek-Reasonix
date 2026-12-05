@@ -364,7 +364,7 @@ func TestHeartbeatExecuteTaskPersistsFreshConversationTopicID(t *testing.T) {
 	app := NewApp()
 	app.ctx = context.Background()
 	app.readyHook = func() {}
-	app.runtimeEvents.emit = func(context.Context, string, ...any) {}
+	app.runtimeEvents.EmitFn = func(context.Context, string, ...any) {}
 	engine := heartbeat.NewEngine(newHeartbeatHost(app))
 	seed := HeartbeatTask{
 		ID:                     "fresh",
@@ -395,8 +395,8 @@ func TestHeartbeatExecuteTaskPersistsFreshConversationTopicID(t *testing.T) {
 					if tab == nil {
 						continue
 					}
-					tab.removed = true
-					cancel = tab.buildCancel
+					tab.Removed = true
+					cancel = tab.BuildCancel
 					tabToInject = tab
 					break
 				}
@@ -447,7 +447,7 @@ func TestHeartbeatExecuteTaskSkipsPendingPrompt(t *testing.T) {
 	app := NewApp()
 	app.ctx = context.Background()
 	app.readyHook = func() {}
-	app.runtimeEvents.emit = func(context.Context, string, ...any) {}
+	app.runtimeEvents.EmitFn = func(context.Context, string, ...any) {}
 	engine := heartbeat.NewEngine(newHeartbeatHost(app))
 	seed := HeartbeatTask{
 		ID:                     "fresh",
@@ -478,8 +478,8 @@ func TestHeartbeatExecuteTaskSkipsPendingPrompt(t *testing.T) {
 					if tab == nil {
 						continue
 					}
-					tab.removed = true
-					cancel = tab.buildCancel
+					tab.Removed = true
+					cancel = tab.BuildCancel
 					tabToInject = tab
 					break
 				}
@@ -672,7 +672,7 @@ func TestHeartbeatInactiveOpenDoesNotChangeActiveTab(t *testing.T) {
 				TopicID:       "topic-heartbeat",
 				TopicTitle:    "Heartbeat",
 				Ready:         true,
-				disabledMCP:   map[string]ServerView{},
+				DisabledMCP:   map[string]ServerView{},
 			},
 			"active": {
 				ID:            "active",
@@ -681,7 +681,7 @@ func TestHeartbeatInactiveOpenDoesNotChangeActiveTab(t *testing.T) {
 				TopicID:       "topic-active",
 				TopicTitle:    "Active",
 				Ready:         true,
-				disabledMCP:   map[string]ServerView{},
+				DisabledMCP:   map[string]ServerView{},
 			},
 		},
 		tabOrder:    []string{"heartbeat", "active"},

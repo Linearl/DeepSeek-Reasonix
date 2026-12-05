@@ -514,7 +514,7 @@ type SettingsView struct {
 	// config 键与 Go 渲染表登记，无 desktop 快照字段=设置页无处读值）。
 	ExperimentalRangesCompact bool `json:"experimentalRangesCompact"`
 	// tl1787 续作: pre-repair 分叉后台元信息拼接开关读数（实验档默认关）。
-	ExperimentalPrepairAutosplice  bool `json:"experimentalPrepairAutosplice"`
+	ExperimentalPrepairAutosplice bool `json:"experimentalPrepairAutosplice"`
 	// tl2024: checkpoint 外部改动漂移检测开关读数（实验档默认关，读侧提示）。
 	ExperimentalCheckpointDrift    bool `json:"experimentalCheckpointDrift"`
 	ExperimentalModelRangesCompact bool `json:"experimentalModelRangesCompact"`
@@ -946,7 +946,7 @@ type DesktopStartupSettingsView struct {
 	// tl1787 件⑤/A: ranges 主动局部压缩族读数（与上一个 struct 同字段集）。
 	ExperimentalRangesCompact bool `json:"experimentalRangesCompact"`
 	// tl1787 续作: pre-repair 分叉后台元信息拼接开关读数（实验档默认关）。
-	ExperimentalPrepairAutosplice  bool `json:"experimentalPrepairAutosplice"`
+	ExperimentalPrepairAutosplice bool `json:"experimentalPrepairAutosplice"`
 	// tl2024: checkpoint 外部改动漂移检测开关读数（实验档默认关，读侧提示）。
 	ExperimentalCheckpointDrift    bool `json:"experimentalCheckpointDrift"`
 	ExperimentalModelRangesCompact bool `json:"experimentalModelRangesCompact"`
@@ -2053,7 +2053,7 @@ func (a *App) Settings() SettingsView {
 	if len(writeRoots) > 0 {
 		effectiveWorkspaceRoot = writeRoots[0]
 	}
-	// ③ activeCtrl（a.mu.RLock；session 保存族长时持锁会在此排队）。
+	// ③ activeCtrl（a.Mu.RLock；session 保存族长时持锁会在此排队）。
 	activeCtrlStart := time.Now()
 	ctrl := a.activeCtrl()
 	settingsBlock("active_ctrl_lock", time.Since(activeCtrlStart), 0, "ctrl_present="+boolLabel(ctrl != nil))
@@ -3119,14 +3119,14 @@ func configDeclaresProviderAccess(path string) bool {
 // read (诊断报告 §2.1 的车队点), so under a write-lock holder it must answer
 // from the binding snapshot instead of queueing: fresh (uncontended) keeps the
 // old semantics verbatim — activeTab + reconcile + live-field read; stale
-// serves the snapshot root without the reconcile (which would take a.mu again).
+// serves the snapshot root without the reconcile (which would take a.Mu again).
 func (a *App) activeWorkspaceRoot() string {
 	snap, fresh := a.bindingSnapshotNow()
 	if snap != nil && snap.present && snap.tab != nil {
 		if fresh {
 			a.reconcileTabWithPinnedSessionMeta(snap.tab)
 			// Lock-free field read: the uncontended pattern this function always
-			// had (reconcile publishes binding updates under a.mu, the read here
+			// had (reconcile publishes binding updates under a.Mu, the read here
 			// mirrors the pre-existing post-reconcile read).
 			if root := strings.TrimSpace(snap.tab.WorkspaceRoot); root != "" {
 				return root
@@ -3189,8 +3189,8 @@ func (a *App) rebuildSettingLocked(setting string) error {
 	if tab == nil {
 		return fmt.Errorf("no active tab")
 	}
-	tab.turnStartMu.Lock()
-	defer tab.turnStartMu.Unlock()
+	tab.TurnStartMu.Lock()
+	defer tab.TurnStartMu.Unlock()
 	return a.rebuildSettingTurnLocked(setting, tab, false, false)
 }
 
@@ -3249,12 +3249,12 @@ func (a *App) rebuildSettingTurnLockedWithModel(setting string, tab *WorkspaceTa
 		carried = oldCtrl.History()
 	}
 	snap := a.tabRuntimeSnapshot(tab)
-	runtime := snap.normalizedRuntime()
-	model := snap.model
+	runtime := snap.NormalizedRuntime()
+	model := snap.Model
 	if override := strings.TrimSpace(modelOverride); override != "" {
 		model = override
 	}
-	if cfg, err := config.LoadForRoot(snap.workspaceRoot); err == nil {
+	if cfg, err := config.LoadForRoot(snap.WorkspaceRoot); err == nil {
 		if setting == "saved model settings" {
 			model, err = resolveModelSettingsRuntime(cfg, model)
 			if err != nil {
@@ -3294,12 +3294,12 @@ func (a *App) rebuildSettingTurnLockedWithModel(setting string, tab *WorkspaceTa
 	if err := a.authorizeTabReplacementLocked(tab, ctrl, "rebuilding settings", "rebuilt"); err != nil {
 		a.mu.Unlock()
 		ctrl.Close()
-		tab.releaseSessionLease()
+		tab.ReleaseSessionLease()
 		return err
 	}
 	tab.Ctrl = ctrl
-	tab.modelApplication.failure = nil
-	tab.model = model
+	tab.ModelApplication.Failure = nil
+	tab.Model = model
 	tab.Label = ctrl.Label()
 	applyNormalizedRuntimeToTabLocked(tab, restoredRuntime)
 	clearTabStartupError(tab)
@@ -3337,15 +3337,15 @@ func (a *App) buildSettingReplacementController(tab *WorkspaceTab, snap tabRunti
 		TaskStore:                 a.taskStore(),
 		WorktreeProjectOpener:     appWorktreeProjectOpener{app: a}, // 任务128：注册为项目并开后台 tab
 		OnConfigLoadWarnings:      a.configLoadWarningsHandler(),
-		Sink:                      snap.sink,
-		WorkspaceRoot:             snap.workspaceRoot,
+		Sink:                      snap.Sink,
+		WorkspaceRoot:             snap.WorkspaceRoot,
 		SessionDir:                sessionDirForSnapshot(snap),
-		EffortOverride:            cloneStringPtr(snap.effort),
-		SharedHost:                a.lookupSharedHost(snap.sharedHostKey),
+		EffortOverride:            cloneStringPtr(snap.Effort),
+		SharedHost:                a.lookupSharedHost(snap.SharedHostKey),
 		CleanupPendingReconciler:  a.reconcileDesktopCleanupPending,
 		SubagentParentLive:        a.subagentParentProbeForBuild(tab),
 		SessionRecoveryMeta:       a.tabSessionRecoveryMeta(tab),
-		PinnedContextLoader:       pinnedContextLoader(snap.workspaceRoot),
+		PinnedContextLoader:       pinnedContextLoader(snap.WorkspaceRoot),
 		OnSessionRecovered:        a.handleTabSessionRecovered(tab),
 		OnSessionTransition:       a.handleTabSessionTransition(tab),
 		OnSessionPromoted:         a.handleTabSessionPromoted(tab),
@@ -3400,7 +3400,7 @@ func (a *App) buildSettingReplacementController(tab *WorkspaceTab, snap tabRunti
 		// mode are desktop wiring Rebuild deliberately leaves out — the
 		// mode re-apply also restores yolo, which Rebuild does not carry.
 		ctrl.EnableInteractiveApproval()
-		applyTabModeToController(ctrl, runtime.tabMode())
+		applyTabModeToController(ctrl, runtime.TabMode())
 		// Same path Rebuild pinned internally (identical inputs), recomputed
 		// for the lease move and the post-swap persistence.
 		path := agent.ContinueSessionPath(prevPath, ctrl.SessionDir(), ctrl.Label())
@@ -3484,8 +3484,8 @@ func (a *App) reloadRuntimeTurnLocked(tab *WorkspaceTab) error {
 	if a.ctx == nil {
 		return nil
 	}
-	tab.turnStartMu.Lock()
-	defer tab.turnStartMu.Unlock()
+	tab.TurnStartMu.Lock()
+	defer tab.TurnStartMu.Unlock()
 	return a.rebuildSettingTurnLocked(runtimeReloadSettingLabel, tab, false, true)
 }
 

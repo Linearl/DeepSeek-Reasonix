@@ -86,16 +86,16 @@ func TestMergeSessionInfosCountsRecoveryActivity(t *testing.T) {
 	}
 	mergeSessionInfos(dir, infos, map[string]string{}, map[string]agent.SessionInfo{}, map[string]string{}, summaries)
 	summary := summaries[topicSummaryKey("global", "", "topic-1")]
-	if !summary.hasNormalSession || !summary.hasRecoveryOnly {
+	if !summary.HasNormalSession || !summary.HasRecoveryOnly {
 		t.Fatalf("summary flags = %+v, want both normal and recovery seen", summary)
 	}
-	if summary.turns != 3 {
-		t.Fatalf("turns = %d, want 3 (recovery copies must not double-count)", summary.turns)
+	if summary.Turns != 3 {
+		t.Fatalf("turns = %d, want 3 (recovery copies must not double-count)", summary.Turns)
 	}
 	// The copy is the live transcript after recovery: its newer activity must
 	// drive topic recency, unread state, and time filters.
-	if summary.lastActivityAt != now.UnixMilli() {
-		t.Fatalf("lastActivityAt = %d, want recovery activity %d", summary.lastActivityAt, now.UnixMilli())
+	if summary.LastActivityAt != now.UnixMilli() {
+		t.Fatalf("lastActivityAt = %d, want recovery activity %d", summary.LastActivityAt, now.UnixMilli())
 	}
 }
 
@@ -115,13 +115,13 @@ func TestMergeSessionInfosKeepsContinuedRecoveryVisible(t *testing.T) {
 
 	mergeSessionInfos(dir, infos, map[string]string{}, map[string]agent.SessionInfo{}, map[string]string{}, summaries)
 	summary := summaries[topicSummaryKey("global", "", "topic-continued")]
-	if !summary.hasAdoptedRecovery || summary.hasRecoveryOnly {
+	if !summary.HasAdoptedRecovery || summary.HasRecoveryOnly {
 		t.Fatalf("summary flags = %+v, want adopted recovery only", summary)
 	}
 	if topicHiddenAsRecoveryOnly(summary, false, nil) {
 		t.Fatal("continued recovery was hidden after its tab closed")
 	}
-	if got := summary.displayTurns(); got != 5 {
+	if got := summary.DisplayTurns(); got != 5 {
 		t.Fatalf("display turns = %d, want 5", got)
 	}
 }
@@ -224,7 +224,7 @@ func TestRecoveryCopyCleanupKeepsOpenBranch(t *testing.T) {
 }
 
 func TestTopicHiddenAsRecoveryOnly(t *testing.T) {
-	recoveryOnly := topicSummary{hasRecoveryOnly: true}
+	recoveryOnly := topicSummary{HasRecoveryOnly: true}
 	cases := []struct {
 		name     string
 		summary  topicSummary
@@ -233,14 +233,14 @@ func TestTopicHiddenAsRecoveryOnly(t *testing.T) {
 		want     bool
 	}{
 		{"recovery-only idle", recoveryOnly, false, nil, true},
-		{"normal session present", topicSummary{hasRecoveryOnly: true, hasNormalSession: true}, false, nil, false},
-		{"continued recovery present", topicSummary{hasRecoveryOnly: true, hasAdoptedRecovery: true}, false, nil, false},
+		{"normal session present", topicSummary{HasRecoveryOnly: true, HasNormalSession: true}, false, nil, false},
+		{"continued recovery present", topicSummary{HasRecoveryOnly: true, HasAdoptedRecovery: true}, false, nil, false},
 		{"pinned stays visible", recoveryOnly, true, nil, false},
-		{"single open runtime", recoveryOnly, false, []runtimeSessionStatus{{open: true}}, false},
+		{"single open runtime", recoveryOnly, false, []runtimeSessionStatus{{Open: true}}, false},
 		// topicRuntimeStatus reports open/running only for single-session
 		// topics; the hide rule must still see a two-session topic as live.
-		{"two runtime sessions one open", recoveryOnly, false, []runtimeSessionStatus{{open: true}, {running: false}}, false},
-		{"detached running runtime", recoveryOnly, false, []runtimeSessionStatus{{running: true}, {}}, false},
+		{"two runtime sessions one open", recoveryOnly, false, []runtimeSessionStatus{{Open: true}, {Running: false}}, false},
+		{"detached running runtime", recoveryOnly, false, []runtimeSessionStatus{{Running: true}, {}}, false},
 		{"idle runtime entries only", recoveryOnly, false, []runtimeSessionStatus{{}, {}}, true},
 	}
 	for _, c := range cases {

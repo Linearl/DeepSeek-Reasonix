@@ -9,8 +9,8 @@ func TestSetDefaultModelConcurrentTabModelUpdateIsRaceFree(t *testing.T) {
 	app := NewApp()
 	tab := testTab("default-model-race", globalWorkspaceRoot())
 	tab.Scope = "global"
-	tab.model = oldRef
-	tab.sink = &tabEventSink{tabID: tab.ID, app: app}
+	tab.Model = oldRef
+	tab.Sink = newTabSink(tab.ID, app, nil)
 	app.tabs = map[string]*WorkspaceTab{tab.ID: tab}
 	app.tabOrder = []string{tab.ID}
 	app.activeTabID = tab.ID
@@ -26,7 +26,7 @@ func TestSetDefaultModelConcurrentTabModelUpdateIsRaceFree(t *testing.T) {
 	go func() {
 		defer close(done)
 		app.mu.Lock()
-		tab.model = oldRef
+		tab.Model = oldRef
 		app.mu.Unlock()
 		close(started)
 		for {
@@ -35,7 +35,7 @@ func TestSetDefaultModelConcurrentTabModelUpdateIsRaceFree(t *testing.T) {
 				return
 			default:
 				app.mu.Lock()
-				tab.model = oldRef
+				tab.Model = oldRef
 				app.mu.Unlock()
 			}
 		}

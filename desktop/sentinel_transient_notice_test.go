@@ -33,7 +33,7 @@ func TestDisplayBufferSkipsTransientSentinelNotice(t *testing.T) {
 		Kind: event.Notice, Level: event.LevelWarn,
 		Text: "ordinary persisted warning",
 	})
-	got := buffer.materialize()
+	got := buffer.Materialize()
 	if len(got) != 1 {
 		t.Fatalf("messages = %d, want only the ordinary notice: %+v", len(got), got)
 	}

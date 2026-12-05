@@ -340,20 +340,20 @@ func TestConfirmRemoteSecretDelegatesWithoutPersisting(t *testing.T) {
 func TestRemoteStatusBridgesToAsyncEmitter(t *testing.T) {
 	a := &App{ctx: context.Background()}
 	events := make(chan runtimeEventEnvelope, 4)
-	a.runtimeEvents.emit = func(ctx context.Context, name string, payload ...any) {
-		events <- runtimeEventEnvelope{ctx: ctx, name: name, payload: payload}
+	a.runtimeEvents.EmitFn = func(ctx context.Context, name string, payload ...any) {
+		events <- runtimeEventEnvelope{Ctx: ctx, Name: name, Payload: payload}
 	}
 	a.onStatus(RemoteConnectionStatusView{HostID: "box", State: "connected"})
 
 	// The async emitter delivers on a background goroutine, so block briefly.
 	select {
 	case ev := <-events:
-		if ev.name != "remote:status" {
-			t.Fatalf("event name = %q, want remote:status", ev.name)
+		if ev.Name != "remote:status" {
+			t.Fatalf("event name = %q, want remote:status", ev.Name)
 		}
-		s, ok := ev.payload[0].(RemoteConnectionStatusView)
+		s, ok := ev.Payload[0].(RemoteConnectionStatusView)
 		if !ok || s.HostID != "box" || s.State != "connected" {
-			t.Fatalf("payload = %+v", ev.payload[0])
+			t.Fatalf("payload = %+v", ev.Payload[0])
 		}
 	case <-time.After(2 * time.Second):
 		t.Fatal("no remote:status event emitted")

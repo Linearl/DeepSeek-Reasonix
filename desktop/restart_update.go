@@ -372,7 +372,7 @@ func (a *App) clearRestartPath(callerSession string) restartWindowReport {
 	for len(toCancel) > 0 && time.Now().Before(settleDeadline) {
 		stillBusy := false
 		for _, tab := range toCancel {
-			if tab.hasActiveRuntimeWork() {
+			if tab.HasActiveRuntimeWork() {
 				stillBusy = true
 				break
 			}
@@ -434,7 +434,7 @@ func (a *App) busyRestartTabs(callerSession string) []*WorkspaceTab {
 				continue
 			}
 		}
-		if tab.hasActiveRuntimeWork() {
+		if tab.HasActiveRuntimeWork() {
 			out = append(out, tab)
 		}
 	}

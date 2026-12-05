@@ -13,7 +13,7 @@ import (
 
 // 任务 801 Phase 3（注入链）：把固化决策模式文件注入 autopilot 会话。
 //
-// 同源判定（设计修订四）：注入挂在「进入 autopilot」的同一信号 tab.autopilot
+// 同源判定（设计修订四）：注入挂在「进入 autopilot」的同一信号 tab.Autopilot
 // 上——切档分支置位 pending，desktop 提交汇聚点 submitToTabResult 消费；非
 // autopilot 会话在代码路径级零注入（decisionPatternsInjectBlock 首个分支）。
 //
@@ -42,11 +42,11 @@ import (
 // flag is consumed atomically so exactly one submission per arm carries the
 // block; a failed read still consumes the arm (no retry churn, no spam).
 func (a *App) decisionPatternsInjectBlock(tab *WorkspaceTab) (string, bool) {
-	if tab == nil || !tab.autopilot {
+	if tab == nil || !tab.Autopilot {
 		// 非 autopilot 零注入：切档分支之外该标记永不置位，此处双保险短路。
 		return "", false
 	}
-	if !tab.decisionPatternsPending.CompareAndSwap(true, false) {
+	if !tab.DecisionPatternsPending.CompareAndSwap(true, false) {
 		return "", false
 	}
 	cfg := config.LoadForEdit(config.UserConfigPath())
@@ -83,10 +83,10 @@ func (a *App) rearmDecisionPatternsForTab(tabID string, e event.Event) {
 		return
 	}
 	tab, _ := a.tabAndCtrlByID(tabID)
-	if tab == nil || !tab.autopilot {
+	if tab == nil || !tab.Autopilot {
 		return
 	}
-	tab.decisionPatternsPending.Store(true)
+	tab.DecisionPatternsPending.Store(true)
 }
 
 // decisionPatternIDRe extracts the DP id from a固化条目标题（如

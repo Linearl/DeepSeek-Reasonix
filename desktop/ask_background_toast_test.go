@@ -100,7 +100,7 @@ func TestBackgroundNoticeIgnoresAsklessEvent(t *testing.T) {
 // ② 点击跳板：NotifyAskReattachForTab 把重置窗口信号转给该 tab 的控制器。
 func TestNotifyAskReattachForTabForwardsToController(t *testing.T) {
 	probe := &reattachProbe{got: make(chan string, 1)}
-	tab := &WorkspaceTab{ID: "tab-bg", Ctrl: probe, sink: &tabEventSink{tabID: "tab-bg"}}
+	tab := &WorkspaceTab{ID: "tab-bg", Ctrl: probe, Sink: newTabSink("tab-bg", nil, nil)}
 	app := &App{tabs: map[string]*WorkspaceTab{"tab-bg": tab}, activeTabID: "tab-active"}
 	app.NotifyAskReattachForTab("tab-bg", "ask-bg")
 	select {
@@ -129,8 +129,8 @@ func TestAskBackgroundNoticeChannelName(t *testing.T) {
 // 静默删除而 toast 链路无声失效（前端测试无法覆盖后端 Emit 内部）。
 func TestTabSinkEmitWiresBackgroundAskNotice(t *testing.T) {
 	app := &App{tabs: map[string]*WorkspaceTab{}, activeTabID: "tab-active"}
-	sink := &tabEventSink{tabID: "tab-bg", app: app}
-	sink.setContext(context.Background())
+	sink := newTabSink("tab-bg", app, nil)
+	sink.SetContext(context.Background())
 	delivered := captureRuntimeEmits(t, sink)
 
 	sink.Emit(backgroundAskEvent(15000))

@@ -31,7 +31,7 @@ func TestContextPanelCarriesCompositionAndProviderName(t *testing.T) {
 		Ctrl:  control.New(control.Options{Executor: ag, Sink: event.Discard}),
 		Scope: "global",
 		Ready: true,
-		model: "opencode-go/glm-5.3",
+		Model: "opencode-go/glm-5.3",
 	}
 	app := &App{tabs: map[string]*WorkspaceTab{"tab": tab}}
 
@@ -50,7 +50,7 @@ func TestContextPanelCarriesCompositionAndProviderName(t *testing.T) {
 		t.Fatalf("system prompt segment = %d, want the session prompt measured: %+v", c.SystemPromptTokens, c)
 	}
 	if panel.ProviderName != "opencode-go" {
-		t.Fatalf("providerName = %q, want the provider half of %q", panel.ProviderName, tab.model)
+		t.Fatalf("providerName = %q, want the provider half of %q", panel.ProviderName, tab.Model)
 	}
 
 	// Conversation content lands in the message segment and the total keeps
@@ -74,15 +74,15 @@ func TestContextPanelCarriesCompositionAndProviderName(t *testing.T) {
 
 	// A different provider keeps the cards off (conditional display, no lab
 	// switch), and a model ref without a provider half degrades to "".
-	tab.model = "zhipu/glm-5"
+	tab.Model = "zhipu/glm-5"
 	if got := app.ContextPanel("tab").ProviderName; got != "zhipu" {
 		t.Fatalf("providerName = %q, want %q", got, "zhipu")
 	}
-	tab.model = "bare-model"
+	tab.Model = "bare-model"
 	if got := app.ContextPanel("tab").ProviderName; got != "" {
 		t.Fatalf("providerName = %q, want empty for a model ref without a provider half", got)
 	}
-	tab.model = "  opencode-go-anthropic/qwen3.7-max  "
+	tab.Model = "  opencode-go-anthropic/qwen3.7-max  "
 	if got := app.ContextPanel("tab").ProviderName; got != "opencode-go-anthropic" {
 		t.Fatalf("providerName = %q, want the trimmed provider half", got)
 	}

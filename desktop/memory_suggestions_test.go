@@ -99,7 +99,7 @@ func TestMemorySuggestionsForTabUsesSelectedTab(t *testing.T) {
 			SessionDir: selectedSessionDir,
 		}),
 		Ready:       true,
-		disabledMCP: map[string]ServerView{},
+		DisabledMCP: map[string]ServerView{},
 	}
 
 	if view := app.MemorySuggestions(); len(view.Memories) != 0 {

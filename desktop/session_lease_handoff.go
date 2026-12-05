@@ -4,10 +4,8 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
-	"os"
 	"strings"
 	"sync"
-	"time"
 
 	"reasonix/internal/agent"
 	"reasonix/internal/control"
@@ -22,7 +20,7 @@ func (a *App) handoffTabRecoveryLease(tab *WorkspaceTab, recoveryPath string) er
 	if err != nil {
 		return fmt.Errorf("acquire recovery session lease: %w", userFacingSessionLeaseError("", err))
 	}
-	oldLease, err := tab.handoffSessionLease(recoveryPath)
+	oldLease, err := tabHandoffSessionLease(tab, recoveryPath)
 	if err != nil {
 		a.rollbackSessionRuntimePath(transition)
 		slog.Warn("desktop: acquire recovery session lease", "path", recoveryPath, "err", err)
@@ -44,7 +42,7 @@ func (a *App) handoffTabRecoveryLease(tab *WorkspaceTab, recoveryPath string) er
 		return fmt.Errorf("acquire recovery session lease: %w", userFacingSessionLeaseError("", err))
 	}
 	if err := bindTabWriteAuthority(tab, tab.Ctrl); err != nil {
-		newLease := tab.swapSessionLease(oldLease)
+		newLease := tabSwapSessionLease(tab, oldLease)
 		_ = bindTabWriteAuthority(tab, tab.Ctrl)
 		a.rollbackSessionRuntimePath(transition)
 		if newLease != nil {
@@ -80,16 +78,16 @@ func (a *App) handleTabSessionTransition(tab *WorkspaceTab) func(control.Session
 		if err != nil {
 			return fmt.Errorf("acquire target session lease: %w", userFacingSessionLeaseError("", err))
 		}
-		oldLease, err := tab.handoffSessionLease(info.TargetPath)
+		oldLease, err := tabHandoffSessionLease(tab, info.TargetPath)
 		if err != nil {
 			a.rollbackSessionRuntimePath(transition)
 			return fmt.Errorf("acquire target session lease: %w", userFacingSessionLeaseError("", err))
 		}
-		tab.sessionLeaseMu.Lock()
-		lease := tab.sessionLease
-		tab.sessionLeaseMu.Unlock()
+		tab.SessionLeaseMu.Lock()
+		lease := tab.SessionLease
+		tab.SessionLeaseMu.Unlock()
 		if err := info.BindWriteAuthority(lease); err != nil {
-			newLease := tab.swapSessionLease(oldLease)
+			newLease := tabSwapSessionLease(tab, oldLease)
 			a.rollbackSessionRuntimePath(transition)
 			if newLease != nil {
 				newLease.Release()
@@ -97,9 +95,9 @@ func (a *App) handleTabSessionTransition(tab *WorkspaceTab) func(control.Session
 			return fmt.Errorf("bind target session authority: %w", err)
 		}
 		a.mu.Lock()
-		if tab.removed || !a.runtimeOwnerLiveLocked(transition.runtime) || !a.commitSessionRuntimePathLocked(transition) {
+		if tab.Removed || !a.runtimeOwnerLiveLocked(transition.runtime) || !a.commitSessionRuntimePathLocked(transition) {
 			a.mu.Unlock()
-			newLease := tab.swapSessionLease(oldLease)
+			newLease := tabSwapSessionLease(tab, oldLease)
 			a.rollbackSessionRuntimePath(transition)
 			if newLease != nil {
 				newLease.Release()
@@ -120,7 +118,7 @@ func (a *App) handleTabSessionTransition(tab *WorkspaceTab) func(control.Session
 			go oldLease.Release()
 		}
 		info.OnCommit(func() {
-			tab.setPinnedFiles(pinnedState.Files)
+			tab.SetPinnedFiles(pinnedState.Files)
 			a.emitRuntimeEvent(tabMetaRefreshEventChannel, TabMetaRefreshEvent{TabID: tab.ID, Meta: a.MetaForTab(tab.ID)})
 		})
 		a.emitProjectTreeChangedForSessionDirs(sessionDirectoryForPath(info.TargetPath))
@@ -298,17 +296,17 @@ func (a *App) releaseTabSessionLeasesForSession(session string) {
 	a.mu.Lock()
 	tabs := make([]*WorkspaceTab, 0, 2)
 	for _, tab := range a.tabs {
-		if tab != nil && sessionRuntimeKey(tab.currentSessionPath()) == key {
+		if tab != nil && sessionRuntimeKey(tabCurrentSessionPath(tab)) == key {
 			tabs = append(tabs, tab)
 		}
 	}
 	a.mu.Unlock()
 	for _, tab := range tabs {
-		if tab.hasActiveRuntimeWork() && tab.Ctrl != nil {
+		if tab.HasActiveRuntimeWork() && tab.Ctrl != nil {
 			slog.Info("desktop: remote device holds write authority, cancelling active turn before lease release", "tab", tab.ID, "session", session)
 			tab.Ctrl.Cancel()
 			notifyTakeoverYield("forced", session, "远程设备已接管该会话，本地回合被中断")
 		}
-		tab.releaseSessionLeaseQuietly()
+		tab.ReleaseSessionLeaseQuietly()
 	}
 }

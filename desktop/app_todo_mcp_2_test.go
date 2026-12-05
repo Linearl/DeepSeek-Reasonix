@@ -158,7 +158,7 @@ url = %q
 			Ready:         true,
 			Ctrl:          ctrl,
 			SharedHostKey: dir,
-			disabledMCP:   map[string]ServerView{},
+			DisabledMCP:   map[string]ServerView{},
 		},
 	}
 	app.activeTabID = "test"
@@ -343,7 +343,7 @@ url = %q
 			Ready:         true,
 			Ctrl:          activeCtrl,
 			SharedHostKey: dir,
-			disabledMCP:   map[string]ServerView{},
+			DisabledMCP:   map[string]ServerView{},
 		},
 		"sibling": {
 			ID:            "sibling",
@@ -352,7 +352,7 @@ url = %q
 			Ready:         true,
 			Ctrl:          siblingCtrl,
 			SharedHostKey: dir,
-			disabledMCP:   map[string]ServerView{},
+			DisabledMCP:   map[string]ServerView{},
 		},
 	}
 	app.activeTabID = "active"
@@ -483,7 +483,7 @@ url = %q
 	app.tabs = map[string]*WorkspaceTab{
 		"active": {
 			ID: "active", Scope: "global", WorkspaceRoot: dir, Ready: true,
-			Ctrl: ctrl, disabledMCP: map[string]ServerView{},
+			Ctrl: ctrl, DisabledMCP: map[string]ServerView{},
 		},
 	}
 	app.activeTabID = "active"
@@ -567,7 +567,7 @@ func TestRemoveMCPServerClearsEverySharedHostRegistry(t *testing.T) {
 		}
 	}
 	for id, tab := range fixture.app.tabs {
-		if _, disabled := tab.disabledMCP["h"]; disabled {
+		if _, disabled := tab.DisabledMCP["h"]; disabled {
 			t.Fatalf("tab %s retained removed-server disabled state", id)
 		}
 	}
@@ -684,16 +684,16 @@ network = true
 	app.tabs = map[string]*WorkspaceTab{
 		"active": {
 			ID: "active", Scope: "global", WorkspaceRoot: dir, Ready: true,
-			Ctrl: activeCtrl, SharedHostKey: dir, disabledMCP: map[string]ServerView{},
+			Ctrl: activeCtrl, SharedHostKey: dir, DisabledMCP: map[string]ServerView{},
 		},
 		"sibling": {
 			ID: "sibling", Scope: "global", WorkspaceRoot: dir, Ready: true,
-			Ctrl: siblingCtrl, SharedHostKey: dir, disabledMCP: map[string]ServerView{},
+			Ctrl: siblingCtrl, SharedHostKey: dir, DisabledMCP: map[string]ServerView{},
 		},
 		"disabled": {
 			ID: "disabled", Scope: "global", WorkspaceRoot: dir, Ready: true,
 			Ctrl: disabledCtrl, SharedHostKey: dir,
-			disabledMCP: map[string]ServerView{"h": {Name: "h", Status: "disabled"}},
+			DisabledMCP: map[string]ServerView{"h": {Name: "h", Status: "disabled"}},
 		},
 	}
 	app.activeTabID = "active"

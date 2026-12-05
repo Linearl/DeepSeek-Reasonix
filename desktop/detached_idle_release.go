@@ -106,7 +106,7 @@ func (a *App) releaseIdleDetachedSessions(now time.Time) {
 		if tab.Ctrl.RuntimeStatus().Cancellable {
 			continue
 		}
-		last := activity[tab.currentSessionPath()]
+		last := activity[tabCurrentSessionPath(tab)]
 		if last.IsZero() || now.Sub(last) < idleFor {
 			continue
 		}
@@ -147,7 +147,7 @@ func (a *App) releaseDetachedSession(key string, tab *WorkspaceTab, idle time.Du
 	hostKey := takeTabSharedHostKey(tab)
 	// Task 499 ②: captured before the teardown — ctrl.Close() and the lease
 	// swap below blank both sources currentSessionPath reads.
-	closingSessionPath := tab.currentSessionPath()
+	closingSessionPath := tabCurrentSessionPath(tab)
 	a.mu.Lock()
 	if a.detachedSessions[key] != tab {
 		// Lost a race (reattach or removal) — the runtime has an owner again.
@@ -174,7 +174,7 @@ func (a *App) releaseDetachedSession(key string, tab *WorkspaceTab, idle time.Du
 	// swap helper the handoff paths use (session_lease_handoff.go) so the
 	// takeover watcher stops with it; Release runs after ctrl.Close, so any
 	// final authority-guarded save has drained before the lock unlocks.
-	if old := tab.swapSessionLease(nil); old != nil {
+	if old := tabSwapSessionLease(tab, nil); old != nil {
 		old.Release()
 	}
 	// Task 499 ②: the runtime is released — drop the process-wide replayed

@@ -218,7 +218,7 @@ func (a *App) RunningSubagents() []ForegroundSubagentView {
 	}
 	a.foregroundSubagentsMu.RUnlock()
 
-	// Titles resolve outside the registry lock: a.mu and the registry mutex
+	// Titles resolve outside the registry lock: a.Mu and the registry mutex
 	// are never held together. Same title fallback as BackgroundRuntimes.
 	titles := make(map[string]string, len(a.tabs)+len(a.detachedSessions))
 	a.mu.RLock()

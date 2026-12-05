@@ -17,7 +17,7 @@ func (a *App) captureTopicRuntimeBindings(topicID string) []removedSessionRuntim
 			if tab == nil || tab.TopicID != topicID {
 				continue
 			}
-			item := removedRuntimeFromTab(tab, tabRuntimeSessionDir(tab), canonicalTabSessionPath(tab.currentSessionPath()))
+			item := removedRuntimeFromTab(tab, tabRuntimeSessionDir(tab), canonicalTabSessionPath(tabCurrentSessionPath(tab)))
 			item.failedStartup = a.suppressTabStartupRestoreLocked(tab)
 			captured = append(captured, item)
 		}
@@ -70,7 +70,7 @@ func (a *App) topicRuntimeBindingsMatchLocked(tabs map[string]*WorkspaceTab, top
 		}
 		item, ok := expected[tab]
 		if !ok || tab.Ctrl != item.ctrl || tabRuntimeSessionDir(tab) != item.sessionDir ||
-			canonicalTabSessionPath(tab.currentSessionPath()) != item.sessionPath ||
+			canonicalTabSessionPath(tabCurrentSessionPath(tab)) != item.sessionPath ||
 			a.suppressTabStartupRestoreLocked(tab) != item.failedStartup {
 			return 0, false
 		}
@@ -134,7 +134,7 @@ func (a *App) removeTopicRuntimeBindingsIfUnchanged(topicID string, captured []r
 func (a *App) finalizeRemovedTopicRuntimes(removed []removedSessionRuntime) {
 	for _, item := range removed {
 		if item.sink != nil {
-			item.sink.clearContext()
+			item.sink.ClearContext()
 		}
 		if item.ctrl == nil || item.readOnly {
 			continue

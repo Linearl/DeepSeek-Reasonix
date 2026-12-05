@@ -47,7 +47,7 @@ func TestRestartOnlyRelaunchesSameVersionAndContinues(t *testing.T) {
 	// and staged — 谁断谁续 through the new entry, same family semantics.
 	otherCtrl := &restartProbeController{path: filepath.Join(t.TempDir(), "busy.session.jsonl"), status: control.RuntimeStatus{Running: true}}
 	app := &App{tabs: map[string]*WorkspaceTab{
-		"t1": {ID: "t1", SessionPath: caller, Ctrl: &restartProbeController{path: caller, status: control.RuntimeStatus{Running: true}}, autopilot: true, Ready: true},
+		"t1": {ID: "t1", SessionPath: caller, Ctrl: &restartProbeController{path: caller, status: control.RuntimeStatus{Running: true}}, Autopilot: true, Ready: true},
 		"t2": {ID: "t2", SessionPath: otherCtrl.path, Ctrl: otherCtrl, Ready: true},
 	}}
 	// tl1585 钉面同步: concrete type — the planned-restart chain lives in the
@@ -137,7 +137,7 @@ func TestRestartOnlyAttendedCallerNamedUnstaged(t *testing.T) {
 
 	caller := filepath.Join(t.TempDir(), "attended.session.jsonl")
 	app := &App{tabs: map[string]*WorkspaceTab{
-		"t1": {ID: "t1", SessionPath: caller, Ctrl: &restartProbeController{path: caller, status: control.RuntimeStatus{Running: true}}, autopilot: false, Ready: true},
+		"t1": {ID: "t1", SessionPath: caller, Ctrl: &restartProbeController{path: caller, status: control.RuntimeStatus{Running: true}}, Autopilot: false, Ready: true},
 	}}
 	// tl1585 钉面同步: concrete type — the planned-restart chain lives in the
 	// body the boundary waiter runs (restartOnlyBoundary), not behind the ctx
@@ -178,7 +178,7 @@ func TestRestartOnlyRefusesPortableBuildWithoutSideEffects(t *testing.T) {
 
 	caller := filepath.Join(t.TempDir(), "caller.session.jsonl")
 	app := &App{tabs: map[string]*WorkspaceTab{
-		"t1": {ID: "t1", SessionPath: caller, Ctrl: &restartProbeController{path: caller, status: control.RuntimeStatus{Running: true}}, autopilot: true, Ready: true},
+		"t1": {ID: "t1", SessionPath: caller, Ctrl: &restartProbeController{path: caller, status: control.RuntimeStatus{Running: true}}, Autopilot: true, Ready: true},
 	}}
 	// tl1585 钉面同步: concrete type — the planned-restart chain lives in the
 	// body the boundary waiter runs (restartOnlyBoundary), not behind the ctx

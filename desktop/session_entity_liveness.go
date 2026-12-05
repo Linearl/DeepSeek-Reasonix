@@ -23,7 +23,7 @@ import (
 // 落盘前文件也不存在——对它误报断开会拦掉每一段新对话的第一条消息。因此
 // 「查无」判定必须带来源：
 //   - 重启恢复的 tab：restorePersistedTabs 在还原布局时对声明路径做一次
-//     存在性判定，查无则把那条路径记入 tab.restoredMissingPath（那是唯一
+//     存在性判定，查无则把那条路径记入 tab.RestoredMissingPath（那是唯一
 //     知道「这条路径来自上一进程、文件该在而不在」的时刻），此后联合实时
 //     Stat 生效且只对同一路径生效；
 //   - 清理待执行（IsCleanupPending，延迟删除标记在案）：任何 tab 即时生效，
@@ -72,7 +72,7 @@ func sessionEntityExists(sessionPath string) bool {
 }
 
 // tabSessionDisconnected 判定一个 tab 是否处于「会话实体查无」断开态。调用方
-// 需持有 App.mu（读 tab.restoredMissingPath 与 currentSessionPath）或已确认
+// 需持有 App.Mu（读 tab.RestoredMissingPath 与 currentSessionPath）或已确认
 // tab 不再变更。判定口径见文件头注释：
 //   - 清理待执行即时生效（删除进行中的会话没有「继续」可言）；
 //   - 恢复时标记只对同一条路径生效（sessionRuntimeKey 归一比对）——tab 轮换
@@ -82,15 +82,15 @@ func tabSessionDisconnected(tab *WorkspaceTab) bool {
 	if tab == nil {
 		return false
 	}
-	path := strings.TrimSpace(tab.currentSessionPath())
+	path := strings.TrimSpace(tabCurrentSessionPath(tab))
 	if path == "" {
 		return false
 	}
 	if agent.IsCleanupPending(path) {
 		return true
 	}
-	if tab.restoredMissingPath == "" ||
-		sessionRuntimeKey(tab.restoredMissingPath) != sessionRuntimeKey(path) {
+	if tab.RestoredMissingPath == "" ||
+		sessionRuntimeKey(tab.RestoredMissingPath) != sessionRuntimeKey(path) {
 		return false
 	}
 	return !sessionEntityExists(path)

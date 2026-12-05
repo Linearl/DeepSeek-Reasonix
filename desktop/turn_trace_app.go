@@ -24,79 +24,14 @@ package main
 import (
 	"strconv"
 	"strings"
-	"sync"
 	"time"
 
 	"reasonix/desktop/internal/desktop/procutil"
 	"reasonix/internal/event"
-	"reasonix/internal/iostate"
 	"reasonix/internal/turntrace"
 )
 
 // maxTraceTurnsPerSession 是单会话保留的回合数窗口。
-const maxTraceTurnsPerSession = 32
-
-func (h *turnTraceHub) sessionLocked(sessionPath string) *turnTraceSession {
-	s := h.sessions[sessionPath]
-	if s == nil {
-		s = &turnTraceSession{byTurn: map[string]*turnTraceRecord{}}
-		h.sessions[sessionPath] = s
-	}
-	return s
-}
-
-// noteGoSummary 并入 Go 侧摘要（TurnDone 时调用）；锁等待计数随快照随带。
-func (h *turnTraceHub) noteGoSummary(sessionPath string, sum turntrace.Summary) {
-	if sessionPath == "" || sum.TurnID == "" {
-		return
-	}
-	h.mu.Lock()
-	defer h.mu.Unlock()
-	s := h.sessionLocked(sessionPath)
-	rec := s.byTurn[sum.TurnID]
-	if rec == nil {
-		rec = &turnTraceRecord{TurnID: sum.TurnID}
-		s.byTurn[sum.TurnID] = rec
-		s.order = append(s.order, sum.TurnID)
-		for len(s.order) > maxTraceTurnsPerSession {
-			delete(s.byTurn, s.order[0])
-			s.order = s.order[1:]
-		}
-	}
-	rec.WireDeltas = sum.WireDeltas
-	rec.BridgeDeltas = sum.BridgeDeltas
-	rec.WireBeginMs = sum.WireBeginMs
-	rec.WireLastMs = sum.WireLastMs
-	rec.GapBuckets = sum.GapBuckets
-	rec.BridgeBeginMs = sum.BridgeBeginMs
-	rec.BridgeLastMs = sum.BridgeLastMs
-	s.iostate = iostate.CurrentSnapshot()
-}
-
-// noteFrontendMetrics 并入前端三 stage 计数（feature=turn-metrics 回传行）。
-func (h *turnTraceHub) noteFrontendMetrics(sessionPath string, rec turnTraceRecord) {
-	if sessionPath == "" || rec.TurnID == "" {
-		return
-	}
-	h.mu.Lock()
-	defer h.mu.Unlock()
-	s := h.sessionLocked(sessionPath)
-	cur := s.byTurn[rec.TurnID]
-	if cur == nil {
-		cur = &turnTraceRecord{TurnID: rec.TurnID}
-		s.byTurn[rec.TurnID] = cur
-		s.order = append(s.order, rec.TurnID)
-		for len(s.order) > maxTraceTurnsPerSession {
-			delete(s.byTurn, s.order[0])
-			s.order = s.order[1:]
-		}
-	}
-	cur.SubDeltas += rec.SubDeltas
-	cur.CommitDeltas += rec.CommitDeltas
-	cur.FlushCount += rec.FlushCount
-	cur.FenceDrops += rec.FenceDrops
-	cur.ReplaySkips += rec.ReplaySkips
-}
 
 // snapshotForSession 返回 bounded 副本 + 当前 iostate 累计。幂等：不消耗。
 
@@ -110,12 +45,12 @@ func noteGoTurnTrace(app *App, tabID string, e event.Event) {
 	if tab == nil {
 		return
 	}
-	sp := tab.currentSessionPath()
+	sp := tabCurrentSessionPath(tab)
 	if sp == "" {
 		return
 	}
 	if sum, ok := turntrace.TakeTurnSummary(e.TurnID); ok {
-		appTurnTraceHub.noteGoSummary(sp, sum)
+		appTurnTraceHub.NoteGoSummary(sp, sum)
 	}
 }
 
@@ -131,18 +66,18 @@ func (a *App) noteTurnTraceFrontendMetrics(message, detail string) {
 	if tab == nil {
 		return
 	}
-	sp := tab.currentSessionPath()
+	sp := tabCurrentSessionPath(tab)
 	if sp == "" {
 		return
 	}
-	appTurnTraceHub.noteFrontendMetrics(sp, *rec)
+	appTurnTraceHub.NoteFrontendMetrics(sp, *rec)
 	procutil.GoSafe("turnTraceDelayedSave", func() {
 		time.AfterFunc(1500*time.Millisecond, func() {
 			// 会话可能已切换/关闭：重新解析当前路径，找不到就放弃（记录仍在
 			// hub，随下一次生命周期保存带出）。
 			if cur := a.tabByID(tabID); cur != nil {
-				if curSp := cur.currentSessionPath(); curSp != "" {
-					_ = saveTelemetry(curSp+".telemetry.json", cur.telemetrySnapshot())
+				if curSp := tabCurrentSessionPath(cur); curSp != "" {
+					_ = saveTelemetry(curSp+".telemetry.json", tabTelemetrySnapshotFor(cur))
 				}
 			}
 		})

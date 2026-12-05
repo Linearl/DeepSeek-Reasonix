@@ -35,7 +35,7 @@ args = ["serve"]
 	app := NewApp()
 	app.setTestCtrl(control.New(control.Options{Host: plugin.NewHost()}), "")
 	defer app.activeCtrl().Close()
-	app.activeTab().disabledMCP["time"] = ServerView{Name: "time", Status: "disabled", Enabled: false}
+	app.activeTab().DisabledMCP["time"] = ServerView{Name: "time", Status: "disabled", Enabled: false}
 
 	if err := app.UpdateMCPServer("time", MCPServerInput{
 		Name:      "time",
@@ -321,7 +321,7 @@ func TestUpdateMCPServerEditsProjectMCPJSONEntry(t *testing.T) {
 	if err := config.DefaultMCPActivationStore().SetServerEnabled(entry, dir, false); err != nil {
 		t.Fatal(err)
 	}
-	app.activeTab().disabledMCP["codegraph"] = ServerView{}
+	app.activeTab().DisabledMCP["codegraph"] = ServerView{}
 
 	if err := app.UpdateMCPServer("codegraph", MCPServerInput{
 		Name:      "codegraph",
@@ -385,7 +385,7 @@ command = "project-docs"
 	if err := config.DefaultMCPActivationStore().SetServerEnabled(entry, dir, false); err != nil {
 		t.Fatal(err)
 	}
-	app.activeTab().disabledMCP["docs"] = ServerView{}
+	app.activeTab().DisabledMCP["docs"] = ServerView{}
 
 	if err := app.UpdateMCPServer("docs", MCPServerInput{
 		Name: "docs", Transport: "stdio", Command: "project-docs-updated",

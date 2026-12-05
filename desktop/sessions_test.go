@@ -1412,10 +1412,10 @@ func TestRecordSessionPlannerDisplayForTurnIsIdempotent(t *testing.T) {
 	path := filepath.Join(dir, "session.jsonl")
 	first := []HistoryMessage{{Role: "assistant", Content: "partial"}}
 	final := []HistoryMessage{{Role: "assistant", Content: "recovered partial"}, {Role: "notice", Content: "interrupted"}}
-	if err := recordSessionPlannerDisplayForTurn(dir, path, "turn-1", "prompt", first); err != nil {
+	if err := tabRecordSessionPlannerDisplayForTurn(dir, path, "turn-1", "prompt", first); err != nil {
 		t.Fatalf("record first projection: %v", err)
 	}
-	if err := recordSessionPlannerDisplayForTurn(dir, path, "turn-1", "prompt", final); err != nil {
+	if err := tabRecordSessionPlannerDisplayForTurn(dir, path, "turn-1", "prompt", final); err != nil {
 		t.Fatalf("upsert recovered projection: %v", err)
 	}
 

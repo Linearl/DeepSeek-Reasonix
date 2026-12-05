@@ -19,7 +19,7 @@ func TestListSessionWriteDirsListsLiveTabsAndMarksActive(t *testing.T) {
 		tabs: map[string]*WorkspaceTab{
 			"live":    {ID: "live", TopicTitle: "Live session", Ctrl: &control.Controller{}},
 			"booting": {ID: "booting", TopicTitle: "Still booting"},
-			"gone":    {ID: "gone", TopicTitle: "Removed", Ctrl: &control.Controller{}, removed: true},
+			"gone":    {ID: "gone", TopicTitle: "Removed", Ctrl: &control.Controller{}, Removed: true},
 			"other":   {ID: "other", TopicTitle: "Other session", Ctrl: &control.Controller{}},
 		},
 		activeTabID: "other",

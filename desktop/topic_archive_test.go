@@ -48,13 +48,13 @@ func TestTrashTopicSnapshotFailureKeepsRuntimeAndFiles(t *testing.T) {
 	snapshotErr := errors.New("snapshot blocked")
 	ctrl := &snapshotErrorSessionController{SessionAPI: base, err: snapshotErr}
 	tab := &WorkspaceTab{ID: "snapshot-failure", Scope: "project", WorkspaceRoot: projectRoot, TopicID: topicID,
-		TopicTitle: "Snapshot failure", SessionPath: sessionPath, Ctrl: ctrl, Ready: true, disabledMCP: map[string]ServerView{}}
+		TopicTitle: "Snapshot failure", SessionPath: sessionPath, Ctrl: ctrl, Ready: true, DisabledMCP: map[string]ServerView{}}
 	app := &App{tabs: map[string]*WorkspaceTab{tab.ID: tab}, tabOrder: []string{tab.ID}, activeTabID: tab.ID}
 	if err := app.TrashTopic(topicID); !errors.Is(err, snapshotErr) {
 		t.Fatalf("TrashTopic snapshot error = %v, want %v", err, snapshotErr)
 	}
-	if got := app.tabs[tab.ID]; got != tab || tab.removed {
-		t.Fatalf("snapshot failure changed runtime binding: got=%p removed=%v", got, tab.removed)
+	if got := app.tabs[tab.ID]; got != tab || tab.Removed {
+		t.Fatalf("snapshot failure changed runtime binding: got=%p removed=%v", got, tab.Removed)
 	}
 	if got := ctrl.SessionPath(); !sameDesktopPath(got, sessionPath) {
 		t.Fatalf("snapshot failure session path = %q, want %q", got, sessionPath)
@@ -231,8 +231,8 @@ func TestTrashTopicConvertsLocalLeaseWithoutUnlockWindow(t *testing.T) {
 	ctrl := control.New(control.Options{SessionDir: dir, SessionPath: sessionPath, Label: "test", WorkspaceRoot: projectRoot})
 	defer ctrl.Close()
 	tab := &WorkspaceTab{ID: "local", Scope: "project", WorkspaceRoot: projectRoot, TopicID: topicID,
-		TopicTitle: "Local lease", SessionPath: sessionPath, Ctrl: ctrl, Ready: true, disabledMCP: map[string]ServerView{}}
-	if err := tab.ensureSessionLease(sessionPath); err != nil {
+		TopicTitle: "Local lease", SessionPath: sessionPath, Ctrl: ctrl, Ready: true, DisabledMCP: map[string]ServerView{}}
+	if err := tabEnsureSessionLease(tab, sessionPath); err != nil {
 		t.Fatalf("ensureSessionLease: %v", err)
 	}
 	keep := &WorkspaceTab{ID: "keep", Scope: "project", WorkspaceRoot: projectRoot, TopicID: "keep", Ready: true}
@@ -461,10 +461,10 @@ func TestTopicArchiveOwnershipRollbackRestoresLocalLease(t *testing.T) {
 		t.Fatalf("write session: %v", err)
 	}
 	tab := &WorkspaceTab{ID: "rollback", SessionPath: sessionPath, Ready: true}
-	if err := tab.ensureSessionLease(sessionPath); err != nil {
+	if err := tabEnsureSessionLease(tab, sessionPath); err != nil {
 		t.Fatalf("ensureSessionLease: %v", err)
 	}
-	defer tab.releaseSessionLease()
+	defer tab.ReleaseSessionLease()
 	removed := []removedSessionRuntime{{tab: tab, sessionDir: dir, sessionPath: sessionPath}}
 	targets := []topicTrashTarget{{dir: dir, sessionPath: sessionPath, key: filepath.Base(sessionPath)}}
 
@@ -472,12 +472,12 @@ func TestTopicArchiveOwnershipRollbackRestoresLocalLease(t *testing.T) {
 	if err != nil {
 		t.Fatalf("acquireTopicArchiveOwnership: %v", err)
 	}
-	if tab.sessionLeaseRuntimeKey() != "" {
+	if tab.SessionLeaseRuntimeKey() != "" {
 		batch.rollback()
 		t.Fatal("converted ownership remained attached to the runtime tab")
 	}
 	batch.rollback()
-	if got := tab.sessionLeaseRuntimeKey(); got != sessionRuntimeKey(sessionPath) {
+	if got := tab.SessionLeaseRuntimeKey(); got != sessionRuntimeKey(sessionPath) {
 		t.Fatalf("rolled back lease key = %q, want %q", got, sessionRuntimeKey(sessionPath))
 	}
 	if next, err := agent.TryAcquireSessionLease(sessionPath); !errors.Is(err, agent.ErrSessionLeaseHeld) {
@@ -540,7 +540,7 @@ func TestTrashTopicFallbackStaysOffCatalogSidebar(t *testing.T) {
 			"archive": {
 				ID: "archive", Scope: "project", WorkspaceRoot: projectRoot,
 				TopicID: archiveID, TopicTitle: "Archive me", Ctrl: ctrl, Ready: true,
-				disabledMCP: map[string]ServerView{},
+				DisabledMCP: map[string]ServerView{},
 			},
 		},
 		tabOrder:    []string{"archive"},
@@ -701,7 +701,7 @@ func TestTrashTopicArchivesFailedRuntimeWithStaleWriteAuthority(t *testing.T) {
 	}
 
 	failed := &WorkspaceTab{ID: "failed", Scope: "project", WorkspaceRoot: projectRoot, TopicID: topicID,
-		TopicTitle: "Failed authority", SessionPath: sessionPath, Ctrl: ctrl, disabledMCP: map[string]ServerView{}}
+		TopicTitle: "Failed authority", SessionPath: sessionPath, Ctrl: ctrl, DisabledMCP: map[string]ServerView{}}
 	keep := &WorkspaceTab{ID: "keep", Scope: "project", WorkspaceRoot: projectRoot, TopicID: "keep", Ready: true}
 	app := &App{tabs: map[string]*WorkspaceTab{failed.ID: failed, keep.ID: keep}, tabOrder: []string{failed.ID, keep.ID}, activeTabID: failed.ID}
 	app.mu.Lock()
@@ -737,7 +737,7 @@ func TestTopicArchiveRejectsFailedRuntimeThatStartedRetrying(t *testing.T) {
 	if _, unchanged := app.removeTopicRuntimeBindingsIfUnchanged(topicID, captured); unchanged {
 		t.Fatal("archive detached a failed runtime after its retry changed generation state")
 	}
-	if app.tabs[tab.ID] != tab || tab.removed {
+	if app.tabs[tab.ID] != tab || tab.Removed {
 		t.Fatal("rejected stale archive changed the retrying tab")
 	}
 }
@@ -777,7 +777,7 @@ func TestTrashTopicForceSkipsActiveWork(t *testing.T) {
 				TopicTitle:    "Force trash",
 				Ctrl:          ctrl,
 				Ready:         true,
-				disabledMCP:   map[string]ServerView{},
+				DisabledMCP:   map[string]ServerView{},
 			},
 		},
 		tabOrder:    []string{"force"},

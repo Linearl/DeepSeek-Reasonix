@@ -152,13 +152,13 @@ func TestTL1653DietRewriteAnnouncesResetAndServesFoldedTranscript(t *testing.T) 
 	app := NewApp()
 	app.ctx = context.Background()
 	app.readyHook = func() {}
-	tab := &WorkspaceTab{ID: "tab_tl1653", Scope: "global", Ready: true, Ctrl: c, model: "old/old-model",
-		sink: &tabEventSink{tabID: "tab_tl1653", app: app, ctx: context.Background()}, disabledMCP: map[string]ServerView{}}
+	tab := &WorkspaceTab{ID: "tab_tl1653", Scope: "global", Ready: true, Ctrl: c, Model: "old/old-model",
+		Sink: newTabSink("tab_tl1653", app, context.Background()), DisabledMCP: map[string]ServerView{}}
 	app.tabs = map[string]*WorkspaceTab{tab.ID: tab}
 	app.tabOrder = []string{tab.ID}
 	app.activeTabID = tab.ID
 	t.Cleanup(func() {
-		tab.releaseSessionLease()
+		tab.ReleaseSessionLease()
 	})
 
 	slice := app.HistorySliceForTab(tab.ID, HistorySliceRequest{Cursor: "", Turns: 60})
@@ -200,7 +200,7 @@ func TestTL1653EffortFallbackSwapPushesMetaRefresh(t *testing.T) {
 	}
 	app := NewApp()
 	app.ctx = context.Background()
-	app.runtimeEvents.emit = func(_ context.Context, name string, _ ...any) { record(name) }
+	app.runtimeEvents.EmitFn = func(_ context.Context, name string, _ ...any) { record(name) }
 	dir := config.SessionDir()
 	tab, oldCtrl := asyncEffortTab(t, app, dir, record)
 
@@ -240,13 +240,13 @@ func TestTL1653EffortFastPathLogsNoControllerSkip(t *testing.T) {
 	app := NewApp()
 	app.ctx = context.Background()
 	app.readyHook = func() {}
-	tab := &WorkspaceTab{ID: "tab_noc", Scope: "global", Ready: true, disabledMCP: map[string]ServerView{}}
-	tab.sink = &tabEventSink{tabID: tab.ID, app: app, ctx: context.Background()}
+	tab := &WorkspaceTab{ID: "tab_noc", Scope: "global", Ready: true, DisabledMCP: map[string]ServerView{}}
+	tab.Sink = newTabSink(tab.ID, app, context.Background())
 	app.tabs = map[string]*WorkspaceTab{tab.ID: tab}
 	app.tabOrder = []string{tab.ID}
 	app.activeTabID = tab.ID
 	t.Cleanup(func() {
-		tab.releaseSessionLease()
+		tab.ReleaseSessionLease()
 		app.mu.RLock()
 		ctrl := tab.Ctrl
 		app.mu.RUnlock()

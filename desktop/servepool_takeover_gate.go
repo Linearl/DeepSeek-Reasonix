@@ -163,8 +163,8 @@ func (a *App) resolveGatewayTakeoverSessionPath(projectRoot, sessionName string)
 // desktopHoldsSessionLease reports whether any workspace tab currently holds
 // the session's lease — the only takeover shape a desktop yield can serve
 // (tl1854 R2). Snapshot the tab list under the app mutex, then read each
-// tab's lease without holding a.mu (same lock order as
-// releaseAllTabSessionLeases: a.mu is never held across sessionLeaseMu).
+// tab's lease without holding a.Mu (same lock order as
+// releaseAllTabSessionLeases: a.Mu is never held across sessionLeaseMu).
 func (a *App) desktopHoldsSessionLease(path string) bool {
 	key := sessionRuntimeKey(path)
 	if key == "" {
@@ -179,9 +179,9 @@ func (a *App) desktopHoldsSessionLease(path string) bool {
 	}
 	a.mu.Unlock()
 	for _, tab := range tabs {
-		tab.sessionLeaseMu.Lock()
-		lease := tab.sessionLease
-		tab.sessionLeaseMu.Unlock()
+		tab.SessionLeaseMu.Lock()
+		lease := tab.SessionLease
+		tab.SessionLeaseMu.Unlock()
 		if lease != nil && sessionRuntimeKey(lease.Path()) == key {
 			return true
 		}
@@ -197,7 +197,7 @@ func (a *App) desktopHoldsSessionLease(path string) bool {
 // misdiagnosis (phone targeted a different session than the tab held) cost a
 // lock-file and rewritelog dig to learn what this field states outright.
 // Same locking discipline as desktopHoldsSessionLease: snapshot tabs under
-// a.mu, read each lease under the tab's leaf mutex only.
+// a.Mu, read each lease under the tab's leaf mutex only.
 func (a *App) desktopHeldSessionBases() []string {
 	a.mu.Lock()
 	tabs := make([]*WorkspaceTab, 0, len(a.tabs))
@@ -209,9 +209,9 @@ func (a *App) desktopHeldSessionBases() []string {
 	a.mu.Unlock()
 	bases := make([]string, 0, len(tabs))
 	for _, tab := range tabs {
-		tab.sessionLeaseMu.Lock()
-		lease := tab.sessionLease
-		tab.sessionLeaseMu.Unlock()
+		tab.SessionLeaseMu.Lock()
+		lease := tab.SessionLease
+		tab.SessionLeaseMu.Unlock()
 		if lease != nil {
 			bases = append(bases, filepath.Base(lease.Path()))
 		}
@@ -233,7 +233,7 @@ func (a *App) yieldTabsToGatewayTakeover(path string, force bool) {
 	a.mu.Lock()
 	tabs := make([]*WorkspaceTab, 0, 2)
 	for _, tab := range a.tabs {
-		if tab != nil && sessionRuntimeKey(tab.currentSessionPath()) == key {
+		if tab != nil && sessionRuntimeKey(tabCurrentSessionPath(tab)) == key {
 			tabs = append(tabs, tab)
 		}
 	}
@@ -247,7 +247,7 @@ func (a *App) yieldTabsToGatewayTakeover(path string, force bool) {
 		return
 	}
 	for _, tab := range tabs {
-		if force && tab.hasActiveRuntimeWork() && tab.Ctrl != nil {
+		if force && tab.HasActiveRuntimeWork() && tab.Ctrl != nil {
 			slog.Info("desktop: forced takeover, cancelling active turn", "path", path, "tab", tab.ID)
 			tab.Ctrl.Cancel()
 			notifyTakeoverYield("forced", path, "远程设备已强制接管，本地回合被中断")

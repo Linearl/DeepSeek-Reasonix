@@ -77,8 +77,8 @@ func TestTabEventSinkCorrelatesDelayedTurnDoneBySubmission(t *testing.T) {
 	entered := make(chan struct{})
 	release := make(chan struct{})
 	delivered := make(chan any, 2)
-	sink := &tabEventSink{tabID: "tab", ctx: context.Background()}
-	sink.runtimeEvents.emit = func(_ context.Context, _ string, payload ...any) {
+	sink := newTabSink("tab", nil, context.Background())
+	sink.RuntimeEvents.EmitFn = func(_ context.Context, _ string, payload ...any) {
 		delivered <- payload[0]
 		if len(delivered) == 1 {
 			close(entered)
@@ -87,7 +87,7 @@ func TestTabEventSinkCorrelatesDelayedTurnDoneBySubmission(t *testing.T) {
 	}
 
 	firstTurn := 0
-	if !sink.tryBeginTurn("u-first") {
+	if !sink.TryBeginTurn("u-first") {
 		t.Fatal("failed to reserve first turn")
 	}
 	sink.Emit(event.Event{Kind: event.TurnDone, CheckpointTurn: &firstTurn})
@@ -98,7 +98,7 @@ func TestTabEventSinkCorrelatesDelayedTurnDoneBySubmission(t *testing.T) {
 	}
 
 	secondTurn := 1
-	if !sink.tryBeginTurn("u-second") {
+	if !sink.TryBeginTurn("u-second") {
 		t.Fatal("delayed frontend delivery blocked the next raw turn")
 	}
 	sink.Emit(event.Event{Kind: event.TurnDone, CheckpointTurn: &secondTurn})
@@ -116,16 +116,16 @@ func TestTabEventSinkCorrelatesDelayedTurnDoneBySubmission(t *testing.T) {
 
 func TestTabEventSinkClearsRejectedSubmissionCorrelation(t *testing.T) {
 	delivered := make(chan any, 2)
-	sink := &tabEventSink{tabID: "tab", ctx: context.Background()}
-	sink.runtimeEvents.emit = func(_ context.Context, _ string, payload ...any) {
+	sink := newTabSink("tab", nil, context.Background())
+	sink.RuntimeEvents.EmitFn = func(_ context.Context, _ string, payload ...any) {
 		delivered <- payload[0]
 	}
 
-	if !sink.tryBeginTurn("u-local-command") {
+	if !sink.TryBeginTurn("u-local-command") {
 		t.Fatal("failed to reserve local command")
 	}
 	sink.Emit(event.Event{Kind: event.Notice, Text: "local result"})
-	sink.cancelTurnStart()
+	sink.CancelTurnStart()
 	if id, gotTurn := correlatedSubmissionID(t, <-delivered); id != "u-local-command" || gotTurn != nil {
 		t.Fatalf("local command correlation = (%q, %v), want (u-local-command, nil)", id, gotTurn)
 	}
@@ -135,7 +135,7 @@ func TestTabEventSinkClearsRejectedSubmissionCorrelation(t *testing.T) {
 	}
 
 	turn := 4
-	if !sink.tryBeginTurn("u-model-turn") {
+	if !sink.TryBeginTurn("u-model-turn") {
 		t.Fatal("rejected local command left the sink reserved")
 	}
 	sink.Emit(event.Event{Kind: event.TurnDone, CheckpointTurn: &turn})
@@ -146,13 +146,13 @@ func TestTabEventSinkClearsRejectedSubmissionCorrelation(t *testing.T) {
 
 func TestSubmitToTabWithIDCorrelatesOnlyAdmittedGuardedTurn(t *testing.T) {
 	delivered := make(chan any, 8)
-	sink := &tabEventSink{tabID: "tab", ctx: context.Background()}
-	sink.runtimeEvents.emit = func(_ context.Context, _ string, payload ...any) {
+	sink := newTabSink("tab", nil, context.Background())
+	sink.RuntimeEvents.EmitFn = func(_ context.Context, _ string, payload ...any) {
 		delivered <- payload[0]
 	}
 	ctrl := control.New(control.Options{Sink: sink})
 	defer ctrl.Close()
-	tab := &WorkspaceTab{ID: "tab", Scope: "global", Ready: true, Ctrl: ctrl, sink: sink}
+	tab := &WorkspaceTab{ID: "tab", Scope: "global", Ready: true, Ctrl: ctrl, Sink: sink}
 	app := &App{tabs: map[string]*WorkspaceTab{tab.ID: tab}, activeTabID: tab.ID}
 
 	if err := app.SubmitToTabWithID(tab.ID, "/tree", "u-local"); err != nil {
@@ -185,14 +185,14 @@ func TestSubmitToTabWithIDCorrelatesOnlyAdmittedGuardedTurn(t *testing.T) {
 }
 
 func TestBeginTabTurnWaitsForTurnDoneFanoutBeforeRetry(t *testing.T) {
-	sink := &tabEventSink{tabID: "tab", ctx: context.Background()}
+	sink := newTabSink("tab", nil, context.Background())
 	gate := &turnFanoutGate{kind: event.TurnDone, entered: make(chan struct{}), release: make(chan struct{})}
 	sink.SetBotSink(gate)
 	ctrl := control.New(control.Options{Sink: sink})
 	t.Cleanup(ctrl.Close)
-	tab := &WorkspaceTab{ID: "tab", Scope: "global", Ready: true, Ctrl: ctrl, sink: sink}
+	tab := &WorkspaceTab{ID: "tab", Scope: "global", Ready: true, Ctrl: ctrl, Sink: sink}
 	app := &App{tabs: map[string]*WorkspaceTab{tab.ID: tab}, activeTabID: tab.ID}
-	sink.app = app
+	setSinkApp(sink, app)
 
 	if err := app.SubmitToTabWithID(tab.ID, "/mcp__definitely_missing", "u-first"); err != nil {
 		t.Fatalf("first submit: %v", err)
@@ -234,13 +234,13 @@ func TestBeginTabTurnWaitsForTurnDoneFanoutBeforeRetry(t *testing.T) {
 }
 
 func TestBeginTabTurnStillRejectsGenuinelyRunningTurn(t *testing.T) {
-	sink := &tabEventSink{tabID: "tab", ctx: context.Background()}
+	sink := newTabSink("tab", nil, context.Background())
 	base := control.New(control.Options{Sink: sink})
 	t.Cleanup(base.Close)
 	ctrl := &activeTurnStatusController{SessionAPI: base}
-	tab := &WorkspaceTab{ID: "tab", Scope: "global", Ready: true, Ctrl: ctrl, sink: sink}
+	tab := &WorkspaceTab{ID: "tab", Scope: "global", Ready: true, Ctrl: ctrl, Sink: sink}
 	app := &App{tabs: map[string]*WorkspaceTab{tab.ID: tab}, activeTabID: tab.ID}
-	sink.app = app
+	setSinkApp(sink, app)
 
 	result := make(chan admissionResult, 1)
 	go func() {
@@ -261,13 +261,13 @@ func TestBeginTabTurnStillRejectsGenuinelyRunningTurn(t *testing.T) {
 }
 
 func TestBeginTabTurnRetriesWhenFinishingBoundaryExpiresBetweenChecks(t *testing.T) {
-	sink := &tabEventSink{tabID: "tab", ctx: context.Background()}
+	sink := newTabSink("tab", nil, context.Background())
 	base := control.New(control.Options{Sink: sink})
 	t.Cleanup(base.Close)
 	ctrl := &expiredTurnFinishingController{SessionAPI: base}
-	tab := &WorkspaceTab{ID: "tab", Scope: "global", Ready: true, Ctrl: ctrl, sink: sink}
+	tab := &WorkspaceTab{ID: "tab", Scope: "global", Ready: true, Ctrl: ctrl, Sink: sink}
 	app := &App{tabs: map[string]*WorkspaceTab{tab.ID: tab}, activeTabID: tab.ID}
-	sink.app = app
+	setSinkApp(sink, app)
 
 	admission, _, err := app.beginTabTurn(tab.ID, false, "u-second")
 	if err != nil {
@@ -284,16 +284,16 @@ func TestTabEventSinkDropsCorrelationWhenFrontendBindingChanges(t *testing.T) {
 		name   string
 		change func(*tabEventSink)
 	}{
-		{name: "tab", change: func(s *tabEventSink) { s.setBinding("replacement", nil) }},
-		{name: "runtime epoch", change: func(s *tabEventSink) { s.setRuntimeEpoch("runtime-2") }},
+		{name: "tab", change: func(s *tabEventSink) { s.SetBinding("replacement", nil) }},
+		{name: "runtime epoch", change: func(s *tabEventSink) { s.SetRuntimeEpoch("runtime-2") }},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			delivered := make(chan any, 1)
-			sink := &tabEventSink{tabID: "original", ctx: context.Background(), runtimeEpoch: "runtime-1"}
-			sink.runtimeEvents.emit = func(_ context.Context, _ string, payload ...any) {
+			sink := newTabSink("original", nil, context.Background())
+			sink.RuntimeEvents.EmitFn = func(_ context.Context, _ string, payload ...any) {
 				delivered <- payload[0]
 			}
-			if !sink.tryBeginTurn("u-original") {
+			if !sink.TryBeginTurn("u-original") {
 				t.Fatal("failed to reserve original turn")
 			}
 			tc.change(sink)

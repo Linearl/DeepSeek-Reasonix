@@ -129,7 +129,7 @@ func TestSetModelForTabRejectsProviderOutsideAccess(t *testing.T) {
 
 	app := NewApp()
 	app.ctx = context.Background()
-	tab := &WorkspaceTab{ID: "tab_a", Scope: "global", Ready: true, model: "deepseek-flash/deepseek-v4-flash"}
+	tab := &WorkspaceTab{ID: "tab_a", Scope: "global", Ready: true, Model: "deepseek-flash/deepseek-v4-flash"}
 	app.tabs = map[string]*WorkspaceTab{tab.ID: tab}
 	app.tabOrder = []string{tab.ID}
 	app.activeTabID = tab.ID
@@ -179,17 +179,17 @@ func TestSetModelForTabRefreshesCarriedSystemPromptWithoutChangingDefaults(t *te
 		ID:          "tab_a",
 		Scope:       "global",
 		Ready:       true,
-		model:       "old/old-model",
+		Model:       "old/old-model",
 		Ctrl:        oldCtrl,
-		sink:        &tabEventSink{tabID: "tab_a", app: app},
-		disabledMCP: map[string]ServerView{},
+		Sink:        newTabSink("tab_a", app, nil),
+		DisabledMCP: map[string]ServerView{},
 	}
 	sibling := &WorkspaceTab{
 		ID:          "tab_b",
 		Scope:       "global",
 		Ready:       true,
-		model:       "old/old-model",
-		disabledMCP: map[string]ServerView{},
+		Model:       "old/old-model",
+		DisabledMCP: map[string]ServerView{},
 	}
 	app.tabs = map[string]*WorkspaceTab{tab.ID: tab, sibling.ID: sibling}
 	app.tabOrder = []string{tab.ID, sibling.ID}
@@ -221,8 +221,8 @@ func TestSetModelForTabRefreshesCarriedSystemPromptWithoutChangingDefaults(t *te
 	if got := config.LoadForEdit(config.UserConfigPath()).DefaultModel; got != "old/old-model" {
 		t.Fatalf("default model after session switch = %q, want old/old-model", got)
 	}
-	if sibling.model != "old/old-model" {
-		t.Fatalf("sibling tab model after session switch = %q, want old/old-model", sibling.model)
+	if sibling.Model != "old/old-model" {
+		t.Fatalf("sibling tab model after session switch = %q, want old/old-model", sibling.Model)
 	}
 	if switchTiming.Outcome != "ok" || switchTiming.Total <= 0 {
 		t.Fatalf("model switch timing = %+v, want successful non-zero observation", switchTiming)
@@ -269,10 +269,10 @@ func TestSetModelForTabRestoresSessionAuthorizations(t *testing.T) {
 		ID:          "tab_a",
 		Scope:       "global",
 		Ready:       true,
-		model:       "old/old-model",
+		Model:       "old/old-model",
 		Ctrl:        oldCtrl,
-		sink:        &tabEventSink{tabID: "tab_a", app: app},
-		disabledMCP: map[string]ServerView{},
+		Sink:        newTabSink("tab_a", app, nil),
+		DisabledMCP: map[string]ServerView{},
 	}
 	app.tabs = map[string]*WorkspaceTab{tab.ID: tab}
 	app.tabOrder = []string{tab.ID}
@@ -335,10 +335,10 @@ func TestRebuildSettingLockedRestoresSessionAuthorizations(t *testing.T) {
 		ID:          "tab_a",
 		Scope:       "global",
 		Ready:       true,
-		model:       "old/old-model",
+		Model:       "old/old-model",
 		Ctrl:        oldCtrl,
-		sink:        &tabEventSink{tabID: "tab_a", app: app},
-		disabledMCP: map[string]ServerView{},
+		Sink:        newTabSink("tab_a", app, nil),
+		DisabledMCP: map[string]ServerView{},
 	}
 	app.tabs = map[string]*WorkspaceTab{tab.ID: tab}
 	app.tabOrder = []string{tab.ID}
@@ -404,22 +404,22 @@ func TestSetModelForTabContinuesRecoveryPathAfterSnapshotConflict(t *testing.T) 
 
 	app := NewApp()
 	app.ctx = context.Background()
-	app.runtimeEvents.emit = func(context.Context, string, ...any) {}
+	app.runtimeEvents.EmitFn = func(context.Context, string, ...any) {}
 	tab := &WorkspaceTab{
 		ID:          "tab_recovery_model",
 		Scope:       "global",
 		SessionPath: originalPath,
 		Ready:       true,
-		model:       "old/old-model",
-		disabledMCP: map[string]ServerView{},
+		Model:       "old/old-model",
+		DisabledMCP: map[string]ServerView{},
 	}
-	tab.sink = &tabEventSink{tabID: tab.ID, app: app}
+	tab.Sink = newTabSink(tab.ID, app, nil)
 	oldCtrl := control.New(control.Options{
 		Executor:            oldExec,
 		SessionDir:          dir,
 		SessionPath:         originalPath,
 		Label:               "old",
-		Sink:                tab.sink,
+		Sink:                tab.Sink,
 		SessionRecoveryMeta: app.tabSessionRecoveryMeta(tab),
 		OnSessionRecovered:  app.handleTabSessionRecovered(tab),
 	})
@@ -431,7 +431,7 @@ func TestSetModelForTabContinuesRecoveryPathAfterSnapshotConflict(t *testing.T) 
 		if tab.Ctrl != nil {
 			tab.Ctrl.Close()
 		}
-		tab.releaseSessionLease()
+		tab.ReleaseSessionLease()
 	})
 
 	if err := app.SetModelForTab(tab.ID, "new/new-model"); err != nil {
@@ -441,11 +441,11 @@ func TestSetModelForTabContinuesRecoveryPathAfterSnapshotConflict(t *testing.T) 
 	if recoveryPath == "" || recoveryPath == originalPath || !strings.Contains(filepath.Base(recoveryPath), "-recovery-") {
 		t.Fatalf("model switch session path = %q, want recovery path distinct from %q", recoveryPath, originalPath)
 	}
-	if got := tab.currentSessionPath(); got != recoveryPath {
+	if got := tabCurrentSessionPath(tab); got != recoveryPath {
 		t.Fatalf("tab current session path = %q, want recovery path %q", got, recoveryPath)
 	}
-	if tab.sessionLease == nil || sessionRuntimeKey(tab.sessionLease.Path()) != sessionRuntimeKey(recoveryPath) {
-		t.Fatalf("tab lease path = %q, want recovery path %q", tab.sessionLeaseRuntimeKey(), recoveryPath)
+	if tab.SessionLease == nil || sessionRuntimeKey(tab.SessionLease.Path()) != sessionRuntimeKey(recoveryPath) {
+		t.Fatalf("tab lease path = %q, want recovery path %q", tab.SessionLeaseRuntimeKey(), recoveryPath)
 	}
 
 	matches, err := filepath.Glob(filepath.Join(dir, "*-recovery-*.jsonl"))
@@ -501,10 +501,10 @@ func TestSetModelForTabReusesCurrentSessionLease(t *testing.T) {
 		ID:          "tab_a",
 		Scope:       "global",
 		Ready:       true,
-		model:       "old/old-model",
+		Model:       "old/old-model",
 		Ctrl:        oldCtrl,
-		sink:        &tabEventSink{tabID: "tab_a", app: app},
-		disabledMCP: map[string]ServerView{},
+		Sink:        newTabSink("tab_a", app, nil),
+		DisabledMCP: map[string]ServerView{},
 	}
 	app.tabs = map[string]*WorkspaceTab{tab.ID: tab}
 	app.tabOrder = []string{tab.ID}
@@ -513,10 +513,10 @@ func TestSetModelForTabReusesCurrentSessionLease(t *testing.T) {
 		if tab.Ctrl != nil {
 			tab.Ctrl.Close()
 		}
-		tab.releaseSessionLease()
+		tab.ReleaseSessionLease()
 	})
 
-	if err := tab.ensureSessionLease(oldPath); err != nil {
+	if err := tabEnsureSessionLease(tab, oldPath); err != nil {
 		t.Fatalf("ensureSessionLease: %v", err)
 	}
 	if err := app.SetModelForTab(tab.ID, "new/new-model"); err != nil {
@@ -525,11 +525,11 @@ func TestSetModelForTabReusesCurrentSessionLease(t *testing.T) {
 	if tab.Ctrl == nil || tab.Ctrl == oldCtrl {
 		t.Fatalf("tab controller was not rebuilt")
 	}
-	if got := tab.model; got != "new/new-model" {
+	if got := tab.Model; got != "new/new-model" {
 		t.Fatalf("tab model = %q, want new/new-model", got)
 	}
-	if tab.sessionLease == nil || sessionRuntimeKey(tab.sessionLease.Path()) != sessionRuntimeKey(oldPath) {
-		t.Fatalf("session lease path = %q, want %q", tab.currentSessionPath(), oldPath)
+	if tab.SessionLease == nil || sessionRuntimeKey(tab.SessionLease.Path()) != sessionRuntimeKey(oldPath) {
+		t.Fatalf("session lease path = %q, want %q", tabCurrentSessionPath(tab), oldPath)
 	}
 	history := tab.Ctrl.History()
 	if len(history) < 2 || history[1].Role != provider.RoleUser || history[1].Content != "hello" {
@@ -570,9 +570,9 @@ func TestSetModelForTabWaitsForConcurrentBlankSessionLease(t *testing.T) {
 		WorkspaceRoot: globalTabWorkspaceRoot(),
 		SessionPath:   path,
 		Ready:         true,
-		model:         "old/old-model",
-		sink:          &tabEventSink{tabID: "tab_blank_race", app: app},
-		disabledMCP:   map[string]ServerView{},
+		Model:         "old/old-model",
+		Sink:          newTabSink("tab_blank_race", app, nil),
+		DisabledMCP:   map[string]ServerView{},
 	}
 	app.tabs = map[string]*WorkspaceTab{tab.ID: tab}
 	app.tabOrder = []string{tab.ID}
@@ -581,7 +581,7 @@ func TestSetModelForTabWaitsForConcurrentBlankSessionLease(t *testing.T) {
 		if tab.Ctrl != nil {
 			tab.Ctrl.Close()
 		}
-		tab.releaseSessionLease()
+		tab.ReleaseSessionLease()
 	})
 
 	acquired := make(chan struct{})
@@ -597,7 +597,7 @@ func TestSetModelForTabWaitsForConcurrentBlankSessionLease(t *testing.T) {
 
 	buildErr := make(chan error, 1)
 	go func() {
-		buildErr <- tab.ensureSessionLease(path)
+		buildErr <- tabEnsureSessionLease(tab, path)
 	}()
 
 	select {
@@ -629,11 +629,11 @@ func TestSetModelForTabWaitsForConcurrentBlankSessionLease(t *testing.T) {
 	if tab.Ctrl == nil {
 		t.Fatal("model switch did not build a controller")
 	}
-	if got := tab.model; got != "new/new-model" {
+	if got := tab.Model; got != "new/new-model" {
 		t.Fatalf("tab model = %q, want new/new-model", got)
 	}
-	if tab.sessionLease == nil || sessionRuntimeKey(tab.sessionLease.Path()) != sessionRuntimeKey(path) {
-		t.Fatalf("session lease path = %q, want %q", tab.currentSessionPath(), path)
+	if tab.SessionLease == nil || sessionRuntimeKey(tab.SessionLease.Path()) != sessionRuntimeKey(path) {
+		t.Fatalf("session lease path = %q, want %q", tabCurrentSessionPath(tab), path)
 	}
 }
 
@@ -679,10 +679,10 @@ func TestSetModelForTabLeaseHeldKeepsCurrentController(t *testing.T) {
 		ID:          "tab_a",
 		Scope:       "global",
 		Ready:       true,
-		model:       "old/old-model",
+		Model:       "old/old-model",
 		Ctrl:        oldCtrl,
-		sink:        &tabEventSink{tabID: "tab_a", app: app},
-		disabledMCP: map[string]ServerView{},
+		Sink:        newTabSink("tab_a", app, nil),
+		DisabledMCP: map[string]ServerView{},
 	}
 	app.tabs = map[string]*WorkspaceTab{tab.ID: tab}
 	app.tabOrder = []string{tab.ID}
@@ -698,7 +698,7 @@ func TestSetModelForTabLeaseHeldKeepsCurrentController(t *testing.T) {
 	if tab.Ctrl != oldCtrl {
 		t.Fatalf("tab controller changed after failed switch")
 	}
-	if got := tab.model; got != "old/old-model" {
+	if got := tab.Model; got != "old/old-model" {
 		t.Fatalf("tab model = %q, want old/old-model", got)
 	}
 	info, err := os.Stat(oldPath)
@@ -749,20 +749,20 @@ func TestSetModelForTabReattachesDetachedRuntime(t *testing.T) {
 		SessionPath:    path,
 		Ctrl:           oldCtrl,
 		Ready:          true,
-		model:          "old/old-model",
-		disabledMCP:    map[string]ServerView{},
+		Model:          "old/old-model",
+		DisabledMCP:    map[string]ServerView{},
 		SharedHostKey:  "detached-host",
 		ActivityStatus: "",
 	}
-	detached.adoptSessionLease(lease)
+	tabAdoptSessionLease(detached, lease)
 	tab := &WorkspaceTab{
 		ID:          "tab_a",
 		Scope:       "global",
 		SessionPath: path,
 		Ready:       true,
-		model:       "old/old-model",
-		sink:        &tabEventSink{tabID: "tab_a", app: app},
-		disabledMCP: map[string]ServerView{},
+		Model:       "old/old-model",
+		Sink:        newTabSink("tab_a", app, nil),
+		DisabledMCP: map[string]ServerView{},
 	}
 	app.tabs = map[string]*WorkspaceTab{tab.ID: tab}
 	app.detachedSessions = map[string]*WorkspaceTab{key: detached}
@@ -772,9 +772,9 @@ func TestSetModelForTabReattachesDetachedRuntime(t *testing.T) {
 		if tab.Ctrl != nil {
 			tab.Ctrl.Close()
 		}
-		tab.releaseSessionLease()
-		if detached.sessionLease != nil {
-			detached.releaseSessionLease()
+		tab.ReleaseSessionLease()
+		if detached.SessionLease != nil {
+			detached.ReleaseSessionLease()
 		}
 	})
 
@@ -787,11 +787,11 @@ func TestSetModelForTabReattachesDetachedRuntime(t *testing.T) {
 	if tab.Ctrl == nil || tab.Ctrl == oldCtrl {
 		t.Fatalf("tab controller was not rebuilt from detached runtime")
 	}
-	if got := tab.model; got != "new/new-model" {
+	if got := tab.Model; got != "new/new-model" {
 		t.Fatalf("tab model = %q, want new/new-model", got)
 	}
-	if tab.sessionLease == nil || sessionRuntimeKey(tab.sessionLease.Path()) != key {
-		t.Fatalf("session lease path = %q, want %q", tab.currentSessionPath(), path)
+	if tab.SessionLease == nil || sessionRuntimeKey(tab.SessionLease.Path()) != key {
+		t.Fatalf("session lease path = %q, want %q", tabCurrentSessionPath(tab), path)
 	}
 	history := tab.Ctrl.History()
 	if len(history) < 2 || history[1].Content != "hello from detached" {

@@ -114,8 +114,8 @@ func TestStartupCatalogDegradedEventOnlyOnDeferred(t *testing.T) {
 	app.ctx = context.Background()
 	t.Cleanup(func() { app.shutdown(context.Background()) })
 	events := make(chan runtimeEventEnvelope, 8)
-	app.runtimeEvents.emit = func(ctx context.Context, name string, payload ...any) {
-		events <- runtimeEventEnvelope{ctx: ctx, name: name, payload: append([]any(nil), payload...)}
+	app.runtimeEvents.EmitFn = func(ctx context.Context, name string, payload ...any) {
+		events <- runtimeEventEnvelope{Ctx: ctx, Name: name, Payload: append([]any(nil), payload...)}
 	}
 	receive := func() runtimeEventEnvelope {
 		select {
@@ -130,21 +130,21 @@ func TestStartupCatalogDegradedEventOnlyOnDeferred(t *testing.T) {
 	app.emitStartupCatalogDegraded(0)
 	select {
 	case ev := <-events:
-		t.Fatalf("deferred=0 emitted %q, want silence (normal startup must stay byte-identical)", ev.name)
+		t.Fatalf("deferred=0 emitted %q, want silence (normal startup must stay byte-identical)", ev.Name)
 	case <-time.After(50 * time.Millisecond):
 	}
 
 	app.emitStartupCatalogDegraded(2)
 	ev := receive()
-	if ev.name != startupCatalogDegradedEvent {
-		t.Fatalf("deferred=2 event = %q, want %q", ev.name, startupCatalogDegradedEvent)
+	if ev.Name != startupCatalogDegradedEvent {
+		t.Fatalf("deferred=2 event = %q, want %q", ev.Name, startupCatalogDegradedEvent)
 	}
-	if len(ev.payload) != 1 {
-		t.Fatalf("payload arity = %d, want 1", len(ev.payload))
+	if len(ev.Payload) != 1 {
+		t.Fatalf("payload arity = %d, want 1", len(ev.Payload))
 	}
-	m, ok := ev.payload[0].(map[string]any)
+	m, ok := ev.Payload[0].(map[string]any)
 	if !ok {
-		t.Fatalf("payload = %#v, want map[string]any", ev.payload[0])
+		t.Fatalf("payload = %#v, want map[string]any", ev.Payload[0])
 	}
 	if m["deferred"] != 2 || m["mode"] != "deferred_to_async_queue" {
 		t.Fatalf("payload = %v, want deferred=2 mode=deferred_to_async_queue", m)

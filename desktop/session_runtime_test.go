@@ -170,32 +170,32 @@ func TestDeferredStartupReusesSameProcessTabLease(t *testing.T) {
 	tab.StartupErr = (&sessionLeaseBusyError{}).Error()
 	tab.StartupErrLeaseHeld = true
 	tab.Ready = false
-	tab.sink = &tabEventSink{tabID: tab.ID, app: app}
-	installNoopRuntimeEvents(app, tab.sink)
+	tab.Sink = newTabSink(tab.ID, app, nil)
+	installNoopRuntimeEvents(app, tab.Sink)
 	app.tabs[tab.ID] = tab
 	app.tabOrder = []string{tab.ID}
 	app.activeTabID = tab.ID
-	if err := tab.ensureSessionLease(path); err != nil {
+	if err := tabEnsureSessionLease(tab, path); err != nil {
 		t.Fatalf("pre-acquire tab lease: %v", err)
 	}
 	t.Cleanup(func() {
 		if ctrl := app.controllerForTab(tab); ctrl != nil {
 			ctrl.Close()
 		}
-		tab.releaseSessionLease()
+		tab.ReleaseSessionLease()
 	})
 	app.mu.Lock()
 	app.bindSessionRuntimeKeyLocked(tab, path)
 	app.setSessionRuntimePhaseLocked(tab, sessionRuntimeLeaseBlocked, &sessionLeaseBusyError{})
 	app.mu.Unlock()
 
-	before := tab.buildGeneration
+	before := tab.BuildGeneration
 	app.retryDeferredStartupBuild(tab.ID, tab)
 	if tab.Ctrl == nil {
 		t.Fatal("same-process owner was not rebuilt using its existing lease")
 	}
-	if tab.buildGeneration != before+1 {
-		t.Fatalf("build generation = %d, want exactly one retry from %d", tab.buildGeneration, before)
+	if tab.BuildGeneration != before+1 {
+		t.Fatalf("build generation = %d, want exactly one retry from %d", tab.BuildGeneration, before)
 	}
 	app.mu.RLock()
 	view := app.sessionRuntimeViewLocked(tab)
@@ -216,12 +216,12 @@ func TestStartingRuntimePlaceholderIsNotOverwrittenByDuplicateTab(t *testing.T) 
 	first := &WorkspaceTab{
 		ID:          "first",
 		SessionPath: path,
-		sink:        &tabEventSink{tabID: "first", app: app},
+		Sink:        newTabSink("first", app, nil),
 	}
 	second := &WorkspaceTab{
 		ID:          "second",
 		SessionPath: path,
-		sink:        &tabEventSink{tabID: "second", app: app},
+		Sink:        newTabSink("second", app, nil),
 	}
 	app.tabs[first.ID] = first
 	app.tabs[second.ID] = second
@@ -232,7 +232,7 @@ func TestStartingRuntimePlaceholderIsNotOverwrittenByDuplicateTab(t *testing.T) 
 	key := sessionRuntimeKey(path)
 	owner := app.runtimeBySessionKey[key]
 	runtimeCount := len(app.runtimeBySessionKey)
-	secondRuntimeID := second.runtimeID
+	secondRuntimeID := second.RuntimeID
 	app.mu.Unlock()
 
 	if owner == nil || owner.Owner != first {

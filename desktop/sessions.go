@@ -1526,7 +1526,7 @@ func updateSessionPlannerDisplays(dir string, recoverCorrupt bool, mutate func(s
 }
 
 func recordSessionPlannerDisplay(dir, sessionPath, userContent string, messages []HistoryMessage) error {
-	return recordSessionPlannerDisplayForTurn(dir, sessionPath, "", userContent, messages)
+	return tabRecordSessionPlannerDisplayForTurn(dir, sessionPath, "", userContent, messages)
 }
 
 func removeSessionPlannerDisplay(dir, sessionPath string) error {

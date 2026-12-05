@@ -228,7 +228,7 @@ func (a *App) onStatus(s RemoteConnectionStatusView) {
 	// Close web windows after terminal SSH failures; transient reconnects keep
 	// them open while the status event explains the failure.
 	if s.State == "stopped" && s.Error != "" {
-		// Status callbacks may run while desktopRemoteManager.mu is held, so never
+		// Status callbacks may run while desktopRemoteManager.Mu is held, so never
 		// wait on the host lifecycle mutex here. Capturing the generation before
 		// queueing makes a later explicit reconnect/open supersede this close.
 		op := a.beginRemoteWindowHostOperation(s.HostID)
@@ -1100,7 +1100,7 @@ func (m *desktopRemoteManager) onClientStatus(hostID string, generation *managed
 	mh.status = view
 	if view.State == "connected" {
 		// Reconnects rebind the reverse forward, so force the next ensure to
-		// heal the new credential channel while m.mu is already held.
+		// heal the new credential channel while m.Mu is already held.
 		mh.credPort.Store(0)
 	}
 	if m.sink != nil {

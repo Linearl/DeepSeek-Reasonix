@@ -60,18 +60,18 @@ func TestClearActiveSessionRuntimeSupersedesInFlightStartupBuild(t *testing.T) {
 		ID:              "tab_clear",
 		Scope:           "global",
 		SessionPath:     sessionPath,
-		model:           "old/old-model",
+		Model:           "old/old-model",
 		Ready:           true,
 		Ctrl:            oldCtrl,
-		buildGeneration: 1,
-		buildCancel:     buildCancel,
-		disabledMCP:     map[string]ServerView{},
+		BuildGeneration: 1,
+		BuildCancel:     buildCancel,
+		DisabledMCP:     map[string]ServerView{},
 	}
-	tab.sink = &tabEventSink{tabID: tab.ID, app: app}
+	tab.Sink = newTabSink(tab.ID, app, nil)
 	app.tabs = map[string]*WorkspaceTab{tab.ID: tab}
 	app.tabOrder = []string{tab.ID}
 	app.activeTabID = tab.ID
-	t.Cleanup(tab.releaseSessionLease)
+	t.Cleanup(tab.ReleaseSessionLease)
 
 	if _, err := app.clearActiveSessionRuntime(tab, oldCtrl); err != nil {
 		t.Fatalf("clearActiveSessionRuntime: %v", err)
@@ -119,19 +119,19 @@ func TestClearActiveSessionRuntimeReleasesResourcesWhenTabReplaced(t *testing.T)
 		ID:          "tab_replaced",
 		Scope:       "global",
 		SessionPath: sessionPath,
-		model:       "old/old-model",
+		Model:       "old/old-model",
 		Ready:       true,
 		Ctrl:        oldCtrl,
-		disabledMCP: map[string]ServerView{},
+		DisabledMCP: map[string]ServerView{},
 	}
-	tab.sink = &tabEventSink{tabID: tab.ID, app: app}
+	tab.Sink = newTabSink(tab.ID, app, nil)
 	// The tab entry now points at a replacement struct (the tab was closed and
 	// reopened while the clear ran off-lock), so the swap must not apply.
 	replacement := &WorkspaceTab{ID: tab.ID, Scope: "global"}
 	app.tabs = map[string]*WorkspaceTab{tab.ID: replacement}
 	app.tabOrder = []string{tab.ID}
 	app.activeTabID = tab.ID
-	t.Cleanup(tab.releaseSessionLease)
+	t.Cleanup(tab.ReleaseSessionLease)
 
 	_, err := app.clearActiveSessionRuntime(tab, oldCtrl)
 	if err == nil || !strings.Contains(err.Error(), "changed while clearing") {
@@ -143,7 +143,7 @@ func TestClearActiveSessionRuntimeReleasesResourcesWhenTabReplaced(t *testing.T)
 	if tab.Ctrl != oldCtrl {
 		t.Fatalf("replaced tab controller = %v, want left on the destroyed runtime", tab.Ctrl)
 	}
-	if key := tab.sessionLeaseRuntimeKey(); key != "" {
+	if key := tab.SessionLeaseRuntimeKey(); key != "" {
 		t.Fatalf("replaced tab still holds a session lease for %q; the fresh lease leaked", key)
 	}
 	if _, err := os.Stat(sessionPath); !os.IsNotExist(err) {
@@ -246,7 +246,7 @@ func TestDeleteProviderPreservesAffectedTabSharedHostReference(t *testing.T) {
 	ctrl := control.New(control.Options{Host: host})
 	tab := &WorkspaceTab{
 		ID: "affected", Scope: "global", Ready: true, Ctrl: ctrl,
-		model: "prov-a/model-a1", SharedHostKey: hostKey, disabledMCP: map[string]ServerView{},
+		Model: "prov-a/model-a1", SharedHostKey: hostKey, DisabledMCP: map[string]ServerView{},
 	}
 	app.tabs = map[string]*WorkspaceTab{tab.ID: tab}
 	app.tabOrder = []string{tab.ID}
@@ -288,7 +288,7 @@ func TestRemoveBuiltInProviderAccessPreservesAffectedTabSharedHostReference(t *t
 	ctrl := control.New(control.Options{Host: host})
 	tab := &WorkspaceTab{
 		ID: "affected", Scope: "global", Ready: true, Ctrl: ctrl,
-		model: "deepseek/deepseek-chat", SharedHostKey: hostKey, disabledMCP: map[string]ServerView{},
+		Model: "deepseek/deepseek-chat", SharedHostKey: hostKey, DisabledMCP: map[string]ServerView{},
 	}
 	app.tabs = map[string]*WorkspaceTab{tab.ID: tab}
 	app.tabOrder = []string{tab.ID}
@@ -607,10 +607,10 @@ func TestConnectKeyRebuildLeaseHeldKeepsCurrentController(t *testing.T) {
 		Scope:       "global",
 		SessionPath: sessionPath,
 		Ready:       true,
-		model:       "old/old-model",
+		Model:       "old/old-model",
 		Ctrl:        oldCtrl,
-		sink:        &tabEventSink{tabID: "tab_connect", app: app},
-		disabledMCP: map[string]ServerView{},
+		Sink:        newTabSink("tab_connect", app, nil),
+		DisabledMCP: map[string]ServerView{},
 	}
 	app.tabs = map[string]*WorkspaceTab{tab.ID: tab}
 	app.tabOrder = []string{tab.ID}
@@ -733,17 +733,17 @@ func TestSetEffortMigratesStaleOfficialDeepSeekTabModel(t *testing.T) {
 	if tab == nil {
 		t.Fatal("active tab missing")
 	}
-	if tab.model != "deepseek/deepseek-v4-flash" {
-		t.Fatalf("tab model = %q, want migrated official ref", tab.model)
+	if tab.Model != "deepseek/deepseek-v4-flash" {
+		t.Fatalf("tab model = %q, want migrated official ref", tab.Model)
 	}
 }
 
 func captureTabNotices(app *App, tab *WorkspaceTab) *[]string {
 	var notices []string
-	if tab.sink == nil {
-		tab.sink = &tabEventSink{tabID: tab.ID, app: app, ctx: context.Background()}
+	if tab.Sink == nil {
+		tab.Sink = newTabSink(tab.ID, app, context.Background())
 	}
-	tab.sink.SetBotSink(event.FuncSink(func(e event.Event) {
+	tab.Sink.SetBotSink(event.FuncSink(func(e event.Event) {
 		if e.Kind == event.Notice && strings.TrimSpace(e.Text) != "" {
 			notices = append(notices, e.Text)
 		}

@@ -23,7 +23,7 @@ func (a *App) handleTabSessionPromoted(tab *WorkspaceTab) func(control.SessionPr
 	return func(info control.SessionPromotionInfo) error {
 		mainPath := strings.TrimSpace(info.MainPath)
 		copyPath := strings.TrimSpace(info.CopyPath)
-		if mainPath == "" || copyPath == "" || tab == nil || tab.removed {
+		if mainPath == "" || copyPath == "" || tab == nil || tab.Removed {
 			return nil
 		}
 		a.mu.RLock()
@@ -65,7 +65,7 @@ func (a *App) handleTabSessionPromoted(tab *WorkspaceTab) func(control.SessionPr
 		a.mu.Lock()
 		generation := uint64(0)
 		sink := (*tabEventSink)(nil)
-		if tab != nil && !tab.removed && a.tabs[tab.ID] == tab {
+		if tab != nil && !tab.Removed && a.tabs[tab.ID] == tab {
 			oldKey := sessionRuntimeKey(copyPath)
 			newKey := sessionRuntimeKey(mainPath)
 			if oldKey != "" && newKey != "" && a.detachedSessions[oldKey] == tab {
@@ -80,12 +80,12 @@ func (a *App) handleTabSessionPromoted(tab *WorkspaceTab) func(control.SessionPr
 			// wire events inside the frontend's generation fence.
 			tab.SessionGeneration++
 			generation = tab.SessionGeneration
-			sink = tab.sink
+			sink = tab.Sink
 			a.saveTabsLocked()
 		}
 		a.mu.Unlock()
 		if sink != nil {
-			sink.setSessionGeneration(generation)
+			sink.SetSessionGeneration(generation)
 		}
 		a.emitRuntimeEvent(tabMetaRefreshEventChannel, TabMetaRefreshEvent{TabID: tab.ID, Meta: a.MetaForTab(tab.ID)})
 		a.emitProjectTreeChangedForSessionDirs(sessionDirectoryForPath(mainPath))

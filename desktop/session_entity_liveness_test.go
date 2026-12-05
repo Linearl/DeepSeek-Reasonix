@@ -78,7 +78,7 @@ func TestSessionEntityDisconnectedBoundaries(t *testing.T) {
 	rotated := &WorkspaceTab{
 		ID:                  "tl1266_rotated",
 		SessionPath:         missing,
-		restoredMissingPath: missing,
+		RestoredMissingPath: missing,
 	}
 	app.tabs[rotated.ID] = rotated
 	app.mu.RLock()
@@ -106,7 +106,7 @@ func TestTabMetaClearsRunningGhostWhenSessionEntityMissing(t *testing.T) {
 	path := writeTopicSessionWithPrompt(t, dir, "tl1266-ghost.jsonl", "topic_tl1266_ghost", "tl1266 ghost", "", "ghost prompt", time.Now())
 
 	app := NewApp()
-	sink := &tabEventSink{tabID: "tl1266_ghost", app: app}
+	sink := newTabSink("tl1266_ghost", app, nil)
 	runner := &blockingRunner{started: make(chan struct{}), release: make(chan struct{})}
 	ctrl := control.New(control.Options{Runner: runner, SessionDir: dir, SessionPath: path, Label: "tl1266 ghost", Sink: sink})
 	defer ctrl.Close()
@@ -116,11 +116,11 @@ func TestTabMetaClearsRunningGhostWhenSessionEntityMissing(t *testing.T) {
 		WorkspaceRoot:       globalTabWorkspaceRoot(),
 		TopicID:             "topic_tl1266_ghost",
 		SessionPath:         path,
-		restoredMissingPath: path, // 重启恢复标记（查无的那条路径本身）：生产残影 tab 的来源
+		RestoredMissingPath: path, // 重启恢复标记（查无的那条路径本身）：生产残影 tab 的来源
 		Ctrl:                ctrl,
 		Ready:               true,
-		sink:                sink,
-		disabledMCP:         map[string]ServerView{},
+		Sink:                sink,
+		DisabledMCP:         map[string]ServerView{},
 	}
 	app.tabs[tab.ID] = tab
 	app.tabOrder = []string{tab.ID}
@@ -200,7 +200,7 @@ func TestTabMetaMarksRestoredSkeletonDisconnectedWhenEntityMissing(t *testing.T)
 		WorkspaceRoot:       globalTabWorkspaceRoot(),
 		TopicID:             "topic_tl1266_skeleton",
 		SessionPath:         path,
-		restoredMissingPath: path, // 恢复时点标记（生产由 restorePersistedTabs 写入）
+		RestoredMissingPath: path, // 恢复时点标记（生产由 restorePersistedTabs 写入）
 	}
 	app.tabs[tab.ID] = tab
 	app.tabOrder = []string{tab.ID}
@@ -278,7 +278,7 @@ func TestTurnAdmissionRejectsMissingSessionEntity(t *testing.T) {
 		WorkspaceRoot:       globalTabWorkspaceRoot(),
 		TopicID:             "topic_tl1266_admission",
 		SessionPath:         path,
-		restoredMissingPath: path, // 重启恢复标记
+		RestoredMissingPath: path, // 重启恢复标记
 	}
 	app.tabs[tab.ID] = tab
 	app.tabOrder = []string{tab.ID}

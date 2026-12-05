@@ -90,7 +90,7 @@ type bindingResolveFlight struct {
 }
 
 // bindingResolveCache is the App-level memo. Its mutex is its own (never
-// a.mu): the warm path takes it for map access only, and walks run entirely
+// a.Mu): the warm path takes it for map access only, and walks run entirely
 // outside it so one slow disk never blocks unrelated resolves.
 type bindingResolveCache struct {
 	mu       sync.Mutex
@@ -119,7 +119,7 @@ func bindingResolveKeyPath(sessionPath string) string {
 // bindingTabDirsFingerprint captures the tab-derived part of
 // knownSessionDirs: open and detached tabs contribute directories the
 // registry does not list. Purely in-memory (tab fields + controller state
-// read under a.mu.RLock, the same lock knownSessionDirs holds).
+// read under a.Mu.RLock, the same lock knownSessionDirs holds).
 func (a *App) bindingTabDirsFingerprint() string {
 	a.mu.RLock()
 	defer a.mu.RUnlock()
@@ -136,7 +136,7 @@ func (a *App) bindingTabDirsFingerprint() string {
 }
 
 // bindingResolveKeyOf snapshots the key inputs for one session path. Callers
-// must not hold a.mu or the cache mutex.
+// must not hold a.Mu or the cache mutex.
 func (a *App) bindingResolveKeyOf(sessionPath string) bindingResolveKey {
 	return bindingResolveKey{
 		projects: configFileStampOf(filepath.Join(desktopConfigDir(), desktopProjectsFile)),
@@ -339,7 +339,7 @@ func sessionBindingInDirTracked(dir, sessionPath string, record func(string)) (s
 	}
 	binding, ok := sessionBindingInDir(dir, sessionPath)
 	if ok {
-		record(binding.path)
+		record(binding.Path)
 	}
 	return binding, ok
 }

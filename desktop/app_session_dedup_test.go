@@ -115,7 +115,7 @@ func TestEnsureBlankTabReusesPrecreatedBlankBeforeControllerReady(t *testing.T) 
 		TopicID:       topic.ID,
 		TopicTitle:    defaultTopicTitle,
 		SessionPath:   sessionPath,
-		disabledMCP:   map[string]ServerView{},
+		DisabledMCP:   map[string]ServerView{},
 	}
 	app.tabOrder = []string{"blank"}
 	app.activeTabID = "blank"

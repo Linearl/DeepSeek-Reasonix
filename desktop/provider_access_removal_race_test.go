@@ -25,7 +25,7 @@ func TestRemoveProviderAccessRejectsCustomProviderThatBecameOfficialBeforeCommit
 
 	app := NewApp()
 	ctrl := newBlockingSnapshotCtrl(control.New(control.Options{Label: "custom-deepseek"}))
-	tab := &WorkspaceTab{ID: "custom-deepseek", Scope: "global", model: cfg.DefaultModel, Ctrl: ctrl}
+	tab := &WorkspaceTab{ID: "custom-deepseek", Scope: "global", Model: cfg.DefaultModel, Ctrl: ctrl}
 	app.tabs = map[string]*WorkspaceTab{tab.ID: tab}
 	app.tabOrder = []string{tab.ID}
 	app.activeTabID = tab.ID
@@ -59,7 +59,7 @@ func TestRemoveProviderAccessRejectsCustomProviderThatBecameOfficialBeforeCommit
 	if !access["deepseek"] && !access["deepseek-flash"] {
 		t.Fatalf("provider access changed after rejected overlap: %+v", got.Desktop.ProviderAccess)
 	}
-	if ctrl.closeCount.Load() != 0 || tab.Ctrl != ctrl || tab.model != cfg.DefaultModel {
-		t.Fatalf("runtime mutated after rejected overlap: closes=%d ctrl=%T model=%q", ctrl.closeCount.Load(), tab.Ctrl, tab.model)
+	if ctrl.closeCount.Load() != 0 || tab.Ctrl != ctrl || tab.Model != cfg.DefaultModel {
+		t.Fatalf("runtime mutated after rejected overlap: closes=%d ctrl=%T model=%q", ctrl.closeCount.Load(), tab.Ctrl, tab.Model)
 	}
 }

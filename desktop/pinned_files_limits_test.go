@@ -19,7 +19,7 @@ func TestPinnedContextSnapshotPreservesSpecialPathAndContent(t *testing.T) {
 		t.Fatal(err)
 	}
 	tab := &WorkspaceTab{WorkspaceRoot: root}
-	if _, err := tab.PinFile(name); err != nil {
+	if _, err := tabPinFile(tab, name); err != nil {
 		t.Fatalf("PinFile: %v", err)
 	}
 	build := buildPinnedContext(root, tab.GetPinnedFiles())
@@ -39,7 +39,7 @@ func TestPinFileEnforcesCountLimit(t *testing.T) {
 		if err := os.WriteFile(filepath.Join(root, name), []byte(name), 0o600); err != nil {
 			t.Fatal(err)
 		}
-		_, err := tab.PinFile(name)
+		_, err := tabPinFile(tab, name)
 		if i < maxPinnedFileCount && err != nil {
 			t.Fatalf("pin %d: %v", i, err)
 		}
@@ -59,7 +59,7 @@ func TestPinnedFileGrowthKeepsRecordAndStagesUnavailable(t *testing.T) {
 		t.Fatal(err)
 	}
 	tab := &WorkspaceTab{WorkspaceRoot: root}
-	if _, err := tab.PinFile("growing.txt"); err != nil {
+	if _, err := tabPinFile(tab, "growing.txt"); err != nil {
 		t.Fatal(err)
 	}
 	if err := os.WriteFile(path, bytes.Repeat([]byte{'x'}, maxPinnedFileSize+1), 0o600); err != nil {
@@ -85,7 +85,7 @@ func TestPinnedFileXMLNormalizationGrowthUsesFileTooLargeIssue(t *testing.T) {
 		t.Fatal(err)
 	}
 	tab := &WorkspaceTab{WorkspaceRoot: root}
-	if _, err := tab.PinFile(name); err == nil {
+	if _, err := tabPinFile(tab, name); err == nil {
 		t.Fatal("file whose XML-normalized form exceeds the file budget was accepted")
 	}
 	build := buildPinnedContext(root, []string{name})
@@ -102,7 +102,7 @@ func TestPinnedReadFailureKeepsRecordAndStagesUnavailable(t *testing.T) {
 		t.Fatal(err)
 	}
 	tab := &WorkspaceTab{WorkspaceRoot: root}
-	if _, err := tab.PinFile("removed.txt"); err != nil {
+	if _, err := tabPinFile(tab, "removed.txt"); err != nil {
 		t.Fatal(err)
 	}
 	if err := os.Remove(path); err != nil {
@@ -126,7 +126,7 @@ func TestPinnedContextTotalBudgetStagesOverflowAsIssues(t *testing.T) {
 		if err := os.WriteFile(filepath.Join(root, name), []byte("small"), 0o600); err != nil {
 			t.Fatal(err)
 		}
-		if _, err := tab.PinFile(name); err != nil {
+		if _, err := tabPinFile(tab, name); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -157,7 +157,7 @@ func TestNewPinIsRejectedWhenItCannotFitTotalBudget(t *testing.T) {
 		if err := os.WriteFile(filepath.Join(root, name), bytes.Repeat([]byte{'x'}, maxPinnedFileSize), 0o600); err != nil {
 			t.Fatal(err)
 		}
-		_, err := tab.PinFile(name)
+		_, err := tabPinFile(tab, name)
 		if i < 3 && err != nil {
 			t.Fatalf("pin %d: %v", i, err)
 		}
@@ -177,7 +177,7 @@ func TestPinnedContextSnapshotStableUntilFileChanges(t *testing.T) {
 		t.Fatal(err)
 	}
 	tab := &WorkspaceTab{WorkspaceRoot: root}
-	if _, err := tab.PinFile("stable.txt"); err != nil {
+	if _, err := tabPinFile(tab, "stable.txt"); err != nil {
 		t.Fatal(err)
 	}
 	first := buildPinnedContext(root, tab.GetPinnedFiles()).Snapshot

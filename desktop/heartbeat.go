@@ -131,7 +131,7 @@ func newHeartbeatHost(app *App) *heartbeat.Host {
 				return nil // no session-mapped channels to forward to
 			}
 			tab := app.tabByID(tabID)
-			if tab == nil || tab.sink == nil {
+			if tab == nil || tab.Sink == nil {
 				return nil
 			}
 			log.Printf("[heartbeat] bot forwarding attached: %d target(s) for tab %s", len(targets), tabID)
@@ -313,7 +313,7 @@ func (a *App) pinHeartbeatToolApprovalModeForTab(tabID, mode string) {
 	a.mu.RLock()
 	var sessionPath string
 	if tab := a.tabs[tabID]; tab != nil {
-		sessionPath = tab.currentSessionPath()
+		sessionPath = tabCurrentSessionPath(tab)
 	}
 	a.mu.RUnlock()
 	if strings.TrimSpace(sessionPath) == "" {

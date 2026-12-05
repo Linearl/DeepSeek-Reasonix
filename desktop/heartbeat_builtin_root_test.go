@@ -63,7 +63,7 @@ func TestHeartbeatExecuteTaskListsBuiltinRootTopic(t *testing.T) {
 	app := NewApp()
 	app.ctx = context.Background()
 	app.readyHook = func() {}
-	app.runtimeEvents.emit = func(context.Context, string, ...any) {}
+	app.runtimeEvents.EmitFn = func(context.Context, string, ...any) {}
 	engine := heartbeat.NewEngine(newHeartbeatHost(app))
 	seed := HeartbeatTask{
 		ID:            "iterintake-probe",

@@ -249,9 +249,9 @@ func attachTl1606HarnessWithSink(t *testing.T, dir, path string, rounds []tl1606
 		WorkspaceRoot: "",
 		Ready:         true,
 		SessionPath:   path,
-		disabledMCP:   map[string]ServerView{},
+		DisabledMCP:   map[string]ServerView{},
 	}
-	tab.sink = &tabEventSink{tabID: tab.ID, app: app, ctx: context.Background()}
+	tab.Sink = newTabSink(tab.ID, app, context.Background())
 	app.tabs = map[string]*WorkspaceTab{tab.ID: tab}
 	app.activeTabID = tab.ID
 	// 生产装配同款：控制器自主派发收件箱项前先过 App 准入（beforeInboxDispatch）。
@@ -264,7 +264,7 @@ func attachTl1606HarnessWithSink(t *testing.T, dir, path string, rounds []tl1606
 		tab:      tab,
 		ctrl:     ctrl,
 		prov:     prov,
-		sink:     tab.sink,
+		sink:     tab.Sink,
 		sessionP: path,
 	}
 }
@@ -408,14 +408,14 @@ func attachTl1606TabSinkHarness(t *testing.T, dir, path string, rounds []tl1606R
 		WorkspaceRoot: "",
 		Ready:         true,
 		SessionPath:   path,
-		disabledMCP:   map[string]ServerView{},
+		DisabledMCP:   map[string]ServerView{},
 	}
-	tab.sink = &tabEventSink{tabID: tab.ID, app: app, ctx: context.Background()}
-	tab.sink.runtimeEvents.emit = func(context.Context, string, ...any) {}
+	tab.Sink = newTabSink(tab.ID, app, context.Background())
+	tab.Sink.RuntimeEvents.EmitFn = func(context.Context, string, ...any) {}
 	ctrl := control.New(control.Options{
 		Runner:      ag,
 		Executor:    ag,
-		Sink:        tab.sink,
+		Sink:        tab.Sink,
 		SessionDir:  dir,
 		SessionPath: path,
 	})
@@ -432,7 +432,7 @@ func attachTl1606TabSinkHarness(t *testing.T, dir, path string, rounds []tl1606R
 		tab:      tab,
 		ctrl:     ctrl,
 		prov:     prov,
-		sink:     tab.sink,
+		sink:     tab.Sink,
 		sessionP: path,
 	}
 }

@@ -46,7 +46,7 @@ func newAcknowledgeTestApp(t *testing.T, ctrl control.SessionAPI) *App {
 	isolateDesktopUserDirs(t)
 	tab := &WorkspaceTab{
 		ID: "tab-ack", Scope: "global", TopicID: "topic_ack", TopicTitle: "ack",
-		Ready: true, disabledMCP: map[string]ServerView{}, Ctrl: ctrl,
+		Ready: true, DisabledMCP: map[string]ServerView{}, Ctrl: ctrl,
 	}
 	return &App{tabs: map[string]*WorkspaceTab{tab.ID: tab}, tabOrder: []string{tab.ID}, activeTabID: tab.ID}
 }

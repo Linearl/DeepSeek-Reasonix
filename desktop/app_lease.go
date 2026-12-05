@@ -214,14 +214,14 @@ func (a *App) ensureTabSessionLeaseForRebuild(tab *WorkspaceTab, path, setting s
 		return userFacingSessionLeaseError(setting, reserveErr)
 	}
 	if _, err := withSessionLeaseContentionRetry(func() (struct{}, error) {
-		if err := tab.ensureSessionLease(path); err != nil {
+		if err := tabEnsureSessionLease(tab, path); err != nil {
 			if a.canReclaimCurrentProcessSessionLease(tab, path, err) {
 				// Task 456: the reclaim decision may have passed because every
 				// same-key holder in this process is a zombie (bound lease, no
 				// controller, no build). Those zombies hold the OS lock the reclaim needs, so release them first; with none released the call is a no-op and the reclaim behaves exactly as before.
 				a.releaseZombieSessionLeaseHoldersForKey(sessionRuntimeKey(path), tab)
 				if lease, reclaimErr := agent.TryReclaimCurrentProcessSessionLease(path); reclaimErr == nil {
-					tab.adoptSessionLease(lease)
+					tabAdoptSessionLease(tab, lease)
 					return struct{}{}, nil
 				} else {
 					err = reclaimErr
@@ -286,7 +286,7 @@ func (a *App) canReclaimCurrentProcessSessionLease(tab *WorkspaceTab, path strin
 		if candidate == nil || candidate == tab {
 			continue
 		}
-		if candidate.sessionLeaseRuntimeKey() == key {
+		if candidate.SessionLeaseRuntimeKey() == key {
 			// Task 456: a sibling that bound the lease but never published a
 			// controller and has no build in flight is a zombie holder — the
 			// incident's self-deadlock shape (this window's own runtime holds the lease while the visible tab is refused). It cannot release itself, so it must not veto the reclaim forever; the caller releases it via releaseZombieSessionLeaseHoldersForKey before reclaiming. A functional or still-building sibling vetoes.
@@ -295,7 +295,7 @@ func (a *App) canReclaimCurrentProcessSessionLease(tab *WorkspaceTab, path strin
 			}
 			continue
 		}
-		if candidate.Ctrl != nil && sessionRuntimeKey(candidate.currentSessionPath()) == key {
+		if candidate.Ctrl != nil && sessionRuntimeKey(tabCurrentSessionPath(candidate)) == key {
 			return false
 		}
 	}

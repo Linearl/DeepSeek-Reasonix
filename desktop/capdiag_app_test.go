@@ -23,7 +23,7 @@ func TestCapabilityDiagnosticsStaticUsesWorkspaceRoot(t *testing.T) {
 		Scope:         "project",
 		WorkspaceRoot: root,
 		Ready:         true,
-		disabledMCP:   map[string]ServerView{},
+		DisabledMCP:   map[string]ServerView{},
 	}
 	app.tabs = map[string]*WorkspaceTab{"diag": tab}
 	app.tabOrder = []string{"diag"}
@@ -66,7 +66,7 @@ func TestCapabilityDiagnosticsAtomicSnapshot(t *testing.T) {
 	app.tabs = map[string]*WorkspaceTab{
 		"t1": {
 			ID: "t1", Scope: "project", WorkspaceRoot: root, Ready: true,
-			Ctrl: ctrl, disabledMCP: map[string]ServerView{},
+			Ctrl: ctrl, DisabledMCP: map[string]ServerView{},
 		},
 	}
 	app.tabOrder = []string{"t1"}

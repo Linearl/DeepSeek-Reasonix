@@ -119,8 +119,8 @@ func (a *App) retryTabTurnAfterStaleWriteAuthority(
 	if retryStarted {
 		slog.Info("desktop: stale write authority healed, submission retried on a fresh admission",
 			"tab", tabID)
-		if retryTab := retryAdmission.tab; retryTab != nil && retryTab.sink != nil {
-			retryTab.sink.Emit(event.Event{Kind: event.Notice, Level: event.LevelInfo,
+		if retryTab := retryAdmission.tab; retryTab != nil && retryTab.Sink != nil {
+			retryTab.Sink.Emit(event.Event{Kind: event.Notice, Level: event.LevelInfo,
 				Code: noticeCodeWriteAuthorityRecovered, Text: noticeWriteAuthorityAutoRetried})
 		}
 	}

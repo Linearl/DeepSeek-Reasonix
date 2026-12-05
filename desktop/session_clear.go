@@ -19,7 +19,7 @@ type SessionClearResult struct {
 func initClearedPins(path string, newCtrl, oldCtrl control.SessionAPI, tab *WorkspaceTab) error {
 	if err := savePinnedContextState(path, []string{}); err != nil {
 		newCtrl.Close()
-		tab.releaseSessionLease()
+		tab.ReleaseSessionLease()
 		oldCtrl.CloseAfterDestroy()
 		return fmt.Errorf("initialize empty pinned context for cleared session: %w", err)
 	}
@@ -61,13 +61,13 @@ func (a *App) ClearSessionForTab(tabID string) (SessionClearResult, error) {
 			return SessionClearResult{}, fmt.Errorf("initialize empty pinned context for cleared session: %w", err)
 		}
 	}
-	tab.setPinnedFiles(nil)
+	tab.SetPinnedFiles(nil)
 	if err := a.ensureTabSessionLeaseForRebuild(tab, ctrl.SessionPath(), ""); err != nil {
 		// Wails bridge return: a raw lease error would carry the session path
 		// and holder id across to the frontend.
 		return SessionClearResult{}, userFacingSessionLeaseError("", err)
 	}
-	tab.resetTelemetry(ctrl.SessionPath())
+	tabResetTelemetry(tab, ctrl.SessionPath())
 	// Mirror the controller: ClearSession cleared the active goal.
 	a.clearTabGoal(tab)
 	a.persistTabSessionPath(tab, ctrl.SessionPath())
@@ -82,10 +82,10 @@ func (a *App) bumpAndSnapshotSessionClear(tab *WorkspaceTab) SessionClearResult 
 	a.mu.Lock()
 	tab.SessionGeneration++
 	gen := tab.SessionGeneration
-	if tab.sink != nil {
-		tab.sink.setSessionGeneration(gen)
+	if tab.Sink != nil {
+		tab.Sink.SetSessionGeneration(gen)
 	}
-	path := tab.currentSessionPath()
+	path := tabCurrentSessionPath(tab)
 	if path == "" && tab.Ctrl != nil {
 		path = tab.Ctrl.SessionPath()
 	}
@@ -108,7 +108,7 @@ func (a *App) clearTabGoal(tab *WorkspaceTab) {
 		return
 	}
 	a.mu.Lock()
-	tab.goal = ""
+	tab.Goal = ""
 	if current := a.tabs[tab.ID]; current == tab {
 		a.saveTabsLocked()
 	}

@@ -64,7 +64,7 @@ func TestSetEffortForTabBackgroundJobsSurviveRebuild(t *testing.T) {
 	tab := reloadRuntimeTab(t, app, dir, oldCtrl)
 	// The stub executor's provider exposes no per-request vocabulary, so the
 	// fast path declines and the guarded build+swap path under test runs.
-	tab.model = "official-ds/deepseek-v4-pro"
+	tab.Model = "official-ds/deepseek-v4-pro"
 
 	if err := app.SetEffortForTab(tab.ID, "low"); err != nil {
 		t.Fatalf("effort switch with a background job (running=false) refused: %v", err)
@@ -123,8 +123,8 @@ func TestSetEffortForTabBackgroundJobsSurviveRebuild(t *testing.T) {
 		}
 		app.mu.RLock()
 		got := ""
-		if tab.effort != nil {
-			got = *tab.effort
+		if tab.Effort != nil {
+			got = *tab.Effort
 		}
 		app.mu.RUnlock()
 		if got != want {

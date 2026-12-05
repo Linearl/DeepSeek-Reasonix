@@ -50,11 +50,11 @@ func TestBindingResolveCacheServesWarmHitAndInvalidates(t *testing.T) {
 	if !ok {
 		t.Fatalf("prime resolve missed")
 	}
-	if binding.path != sessionPath || binding.scope != "project" || !sameProjectRoot(binding.workspaceRoot, projectRoot) {
+	if binding.Path != sessionPath || binding.Scope != "project" || !sameProjectRoot(binding.WorkspaceRoot, projectRoot) {
 		t.Fatalf("prime binding = %+v, want project/%q at %s", binding, projectRoot, sessionPath)
 	}
-	if binding.topicID != "topic_691" {
-		t.Fatalf("prime topicID = %q, want topic_691", binding.topicID)
+	if binding.TopicID != "topic_691" {
+		t.Fatalf("prime topicID = %q, want topic_691", binding.TopicID)
 	}
 	if got := walks.Load(); got != 1 {
 		t.Fatalf("walks after prime resolve = %d, want 1", got)
@@ -63,7 +63,7 @@ func TestBindingResolveCacheServesWarmHitAndInvalidates(t *testing.T) {
 	// Warm resolves: the cached entry serves every repeat without a walk.
 	for i := 0; i < 20; i++ {
 		got, ok := app.resolveSessionBinding(sessionPath)
-		if !ok || got.path != sessionPath || got.topicID != "topic_691" {
+		if !ok || got.Path != sessionPath || got.TopicID != "topic_691" {
 			t.Fatalf("warm resolve %d = (%+v, %v), mismatch", i, got, ok)
 		}
 	}
@@ -93,7 +93,7 @@ func TestBindingResolveCacheServesWarmHitAndInvalidates(t *testing.T) {
 		t.Fatalf("pinSessionBranchMeta: %v", err)
 	}
 	got, ok := app.resolveSessionBinding(sessionPath)
-	if !ok || got.topicID != "topic_691_renamed" {
+	if !ok || got.TopicID != "topic_691_renamed" {
 		t.Fatalf("post-sidecar-resolve = (%+v, %v), want renamed topic", got, ok)
 	}
 	if got := walks.Load(); got != 3 {
@@ -196,11 +196,11 @@ func TestBindingResolveCacheSingleFlightsConcurrentWalks(t *testing.T) {
 		t.Fatalf("walks = %d for %d concurrent callers, want strictly fewer (single flight did not collapse the stampede)", got, callers)
 	}
 	first := results[0]
-	if !first.ok || first.binding.path != sessionPath || first.binding.topicID != "topic_691" {
+	if !first.ok || first.binding.Path != sessionPath || first.binding.TopicID != "topic_691" {
 		t.Fatalf("first result = %+v ok=%v, want the project binding", first.binding, first.ok)
 	}
 	for i, r := range results {
-		if r.ok != first.ok || r.binding.path != first.binding.path || r.binding.topicID != first.binding.topicID {
+		if r.ok != first.ok || r.binding.Path != first.binding.Path || r.binding.TopicID != first.binding.TopicID {
 			t.Fatalf("caller %d = (%+v, %v), disagrees with first (%+v, %v)", i, r.binding, r.ok, first.binding, first.ok)
 		}
 	}
@@ -462,7 +462,7 @@ func TestBindingResolveCacheIgnoresTranscriptAppends(t *testing.T) {
 		t.Fatalf("pinSessionBranchMeta: %v", err)
 	}
 	got, ok := app.resolveSessionBinding(sessionPath)
-	if !ok || got.topicID != "topic_1161" {
+	if !ok || got.TopicID != "topic_1161" {
 		t.Fatalf("post-sidecar resolve = (%+v, %v), want the new topic", got, ok)
 	}
 	if got := walks.Load(); got != 2 {

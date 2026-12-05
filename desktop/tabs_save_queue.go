@@ -13,15 +13,15 @@ import (
 // the 639 threshold regression pinned the Duration-vs-untyped-constant trap.
 const slowTabsSaveFlushLogMs = 150 * time.Millisecond
 
-// tabsSaveQueue defers the desktop-tabs.json write out of the App.mu critical
+// tabsSaveQueue defers the desktop-tabs.json write out of the App.Mu critical
 // section (task 653).
 //
-// Before 653, saveTabsLocked — called under App.mu at ~50 sites (SetModel/
+// Before 653, saveTabsLocked — called under App.Mu at ~50 sites (SetModel/
 // SetEffort/SetGoal per-tab setters, open/close/switch tab, controller build
 // publication, session recovery/takeover, turn admission) — performed the
 // disk write inline: MkdirAll + remote-tab registry read + marshal + tmp-file
 // replace, all while holding the app-wide tab lock. Any disk stall (a
-// concurrent controller build's IO pressure, antivirus scans) held App.mu for
+// concurrent controller build's IO pressure, antivirus scans) held App.Mu for
 // the write's full duration and stalled every other tab's state reads behind
 // it — the root cause 639 fixed at one call site by hand. Draining the
 // remaining sites one by one would have meant ~50 hand splits of the same
@@ -39,8 +39,8 @@ const slowTabsSaveFlushLogMs = 150 * time.Millisecond
 // path (App.startup) and shutdown drains whatever is still queued
 // (flushQueuedTabsSave, bounded like the stats.Flush precedent).
 //
-// Lock order: a.mu → (enqueue) → tabsSaveQueue.mu; flusher:
-// tabsSaveQueue.mu released → tabsSaveMu → remoteTabMu — never touches a.mu,
+// Lock order: a.Mu → (enqueue) → tabsSaveQueue.Mu; flusher:
+// tabsSaveQueue.Mu released → tabsSaveMu → remoteTabMu — never touches a.Mu,
 // so a slow flush can no longer hold the tab lock.
 type tabsSaveQueue struct {
 	mu   sync.Mutex
@@ -87,7 +87,7 @@ func (a *App) startTabsSaveFlusher() {
 }
 
 // enqueue stores the newest snapshot and wakes the flusher. Called under
-// App.mu from saveTabsLocked. With no flusher running it writes synchronously
+// App.Mu from saveTabsLocked. With no flusher running it writes synchronously
 // — the pre-653 behavior every existing caller and test observes.
 func (q *tabsSaveQueue) enqueue(a *App, dir string, entries []desktopTabEntry, activeID string, version uint64) {
 	q.mu.Lock()
@@ -109,7 +109,7 @@ func (q *tabsSaveQueue) enqueue(a *App, dir string, entries []desktopTabEntry, a
 }
 
 // flusherLoop coalesces queued snapshots and writes the newest one. It never
-// acquires App.mu — a slow disk write cannot hold the tab lock.
+// acquires App.Mu — a slow disk write cannot hold the tab lock.
 func (q *tabsSaveQueue) flusherLoop(a *App) {
 	for range q.kick {
 		for {

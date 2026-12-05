@@ -21,7 +21,7 @@ func foregroundApp(t *testing.T) (*App, *WorkspaceTab) {
 	tab := &WorkspaceTab{ID: "tab-fg", TopicTitle: "前台子代理页", Label: "fallback-label"}
 	app.tabs[tab.ID] = tab
 	app.tabOrder = []string{tab.ID}
-	tab.sink = &tabEventSink{tabID: tab.ID, app: app}
+	tab.Sink = newTabSink(tab.ID, app, nil)
 	return app, tab
 }
 
@@ -41,10 +41,10 @@ func runningForegroundCount(app *App) int {
 // listed by the App-level registry, so the capsule badge can show it (task
 // 557 screenshot: a 55-minute foreground child with badge zero).
 func TestForegroundSubagentRegistryCountsRunningChild(t *testing.T) {
-	app, tab := foregroundApp(t)
+	app, _ := foregroundApp(t)
 
-	tab.sink.RecordSubagentLifecycle(lifecycleInfo("child_created", false))
-	tab.sink.RecordSubagentLifecycle(event.SubagentLifecycleInfo{
+	tabSinkRecordSubagentLifecycle(app, "tab-fg", lifecycleInfo("child_created", false))
+	tabSinkRecordSubagentLifecycle(app, "tab-fg", event.SubagentLifecycleInfo{
 		Phase: "child_running", Ref: "sa_child_created", Skill: "调研子代理",
 		StartUnixMs: 1700000000000,
 	})
@@ -71,8 +71,8 @@ func TestForegroundSubagentRegistryCountsRunningChild(t *testing.T) {
 func TestForegroundSubagentTerminalAndTurnBoundaryClear(t *testing.T) {
 	app, tab := foregroundApp(t)
 
-	tab.sink.RecordSubagentLifecycle(lifecycleInfo("child_created", false))
-	tab.sink.RecordSubagentLifecycle(event.SubagentLifecycleInfo{
+	tabSinkRecordSubagentLifecycle(app, "tab-fg", lifecycleInfo("child_created", false))
+	tabSinkRecordSubagentLifecycle(app, "tab-fg", event.SubagentLifecycleInfo{
 		Phase: "child_running", Ref: "sa_child_created", Skill: "task",
 	})
 	if runningForegroundCount(app) != 1 {
@@ -81,7 +81,7 @@ func TestForegroundSubagentTerminalAndTurnBoundaryClear(t *testing.T) {
 
 	// Terminal phase removes the entry (removal ignores the Background flag:
 	// self-healing for any ref shape).
-	tab.sink.RecordSubagentLifecycle(event.SubagentLifecycleInfo{
+	tabSinkRecordSubagentLifecycle(app, "tab-fg", event.SubagentLifecycleInfo{
 		Phase: "child_cancelled", Ref: "sa_child_created",
 	})
 	if runningForegroundCount(app) != 0 {
@@ -89,19 +89,19 @@ func TestForegroundSubagentTerminalAndTurnBoundaryClear(t *testing.T) {
 	}
 
 	// Missed terminal: TurnDone is the backstop.
-	tab.sink.RecordSubagentLifecycle(lifecycleInfo("child_created", false))
+	tabSinkRecordSubagentLifecycle(app, "tab-fg", lifecycleInfo("child_created", false))
 	if runningForegroundCount(app) != 1 {
 		t.Fatalf("running count = %d, want 1 before turn end", runningForegroundCount(app))
 	}
-	tab.sink.Emit(event.Event{Kind: event.TurnDone})
+	tab.Sink.Emit(event.Event{Kind: event.TurnDone})
 	if runningForegroundCount(app) != 0 {
 		t.Fatalf("running count = %d, want 0 after turn done", runningForegroundCount(app))
 	}
 
 	// Missed TurnDone (abnormal end): TurnStarted defensively clears residue
 	// so it can never leak into the next turn's count.
-	tab.sink.RecordSubagentLifecycle(lifecycleInfo("child_created", false))
-	tab.sink.Emit(event.Event{Kind: event.TurnStarted})
+	tabSinkRecordSubagentLifecycle(app, "tab-fg", lifecycleInfo("child_created", false))
+	tab.Sink.Emit(event.Event{Kind: event.TurnStarted})
 	if runningForegroundCount(app) != 0 {
 		t.Fatalf("running count = %d, want 0 after next turn started", runningForegroundCount(app))
 	}
@@ -120,8 +120,8 @@ func TestForegroundSubagentBackgroundEventsNeverCount(t *testing.T) {
 	tab.Ctrl = ctrl
 
 	// The background child's lifecycle events flow through the same sink.
-	tab.sink.RecordSubagentLifecycle(lifecycleInfo("child_created", true))
-	tab.sink.RecordSubagentLifecycle(event.SubagentLifecycleInfo{
+	tabSinkRecordSubagentLifecycle(app, tab.ID, lifecycleInfo("child_created", true))
+	tabSinkRecordSubagentLifecycle(app, "tab-fg", event.SubagentLifecycleInfo{
 		Phase: "child_running", Ref: "sa_child_created", Background: true,
 	})
 
@@ -133,7 +133,7 @@ func TestForegroundSubagentBackgroundEventsNeverCount(t *testing.T) {
 
 	// A genuinely foreground child alongside the background one adds exactly
 	// one more row — no cross-contamination in either direction.
-	tab.sink.RecordSubagentLifecycle(event.SubagentLifecycleInfo{
+	tabSinkRecordSubagentLifecycle(app, "tab-fg", event.SubagentLifecycleInfo{
 		Phase: "child_running", Ref: "sa_foreground", Skill: "task", Background: false,
 	})
 	if got := len(activeWorkForController(ctrl).Jobs) + runningForegroundCount(app); got != 2 {
@@ -145,16 +145,16 @@ func TestForegroundSubagentBackgroundEventsNeverCount(t *testing.T) {
 // breadth: parallel_tasks (and foreground fleet) children each carry a ref,
 // so the count equals the actual running children.
 func TestForegroundSubagentFleetChildrenParallelTasksCount(t *testing.T) {
-	app, tab := foregroundApp(t)
+	app, _ := foregroundApp(t)
 	for _, ref := range []string{"sa_a", "sa_b", "sa_c"} {
-		tab.sink.RecordSubagentLifecycle(event.SubagentLifecycleInfo{
+		tabSinkRecordSubagentLifecycle(app, "tab-fg", event.SubagentLifecycleInfo{
 			Phase: "child_running", Ref: ref, Skill: "task",
 		})
 	}
 	if got := runningForegroundCount(app); got != 3 {
 		t.Fatalf("running count = %d, want 3 concurrent foreground children", got)
 	}
-	tab.sink.RecordSubagentLifecycle(event.SubagentLifecycleInfo{Phase: "child_failed", Ref: "sa_b"})
+	tabSinkRecordSubagentLifecycle(app, "tab-fg", event.SubagentLifecycleInfo{Phase: "child_failed", Ref: "sa_b"})
 	if got := runningForegroundCount(app); got != 2 {
 		t.Fatalf("running count = %d, want 2 after one child failed", got)
 	}
@@ -165,13 +165,13 @@ func TestForegroundSubagentFleetChildrenParallelTasksCount(t *testing.T) {
 // so the old tab cannot keep a phantom row no turn will ever clear.
 func TestForegroundSubagentMoveOnRebind(t *testing.T) {
 	app, tab := foregroundApp(t)
-	tab.sink.RecordSubagentLifecycle(lifecycleInfo("child_created", false))
+	tabSinkRecordSubagentLifecycle(app, "tab-fg", lifecycleInfo("child_created", false))
 	if runningForegroundCount(app) != 1 {
 		t.Fatalf("running count = %d, want 1 before rebind", runningForegroundCount(app))
 	}
 
 	app.detachedSessions["detached-1"] = &WorkspaceTab{ID: "detached-1", TopicTitle: "分离会话"}
-	tab.sink.setBinding("detached-1", nil)
+	tab.Sink.SetBinding("detached-1", nil)
 
 	views := app.RunningSubagents()
 	if len(views) != 1 {
@@ -186,9 +186,9 @@ func TestForegroundSubagentMoveOnRebind(t *testing.T) {
 // Label is the title fallback (same as BackgroundRuntimes), and an unknown
 // tab (rebound runtime whose tab is gone) still lists with an empty title.
 func TestForegroundSubagentTitleFallbackAndUnknownTab(t *testing.T) {
-	app, tab := foregroundApp(t)
+	app, _ := foregroundApp(t)
 	app.tabs["tab-fg"].TopicTitle = ""
-	tab.sink.RecordSubagentLifecycle(lifecycleInfo("child_created", false))
+	tabSinkRecordSubagentLifecycle(app, "tab-fg", lifecycleInfo("child_created", false))
 
 	views := app.RunningSubagents()
 	if len(views) != 1 || views[0].Title != "fallback-label" {
@@ -213,9 +213,9 @@ func TestForegroundSubagentTitleFallbackAndUnknownTab(t *testing.T) {
 // foreground view — same-profile children ("ask") are otherwise ten
 // indistinguishable rows.
 func TestForegroundSubagentViewCarriesDescription(t *testing.T) {
-	app, tab := foregroundApp(t)
+	app, _ := foregroundApp(t)
 
-	tab.sink.RecordSubagentLifecycle(event.SubagentLifecycleInfo{
+	tabSinkRecordSubagentLifecycle(app, "tab-fg", event.SubagentLifecycleInfo{
 		Phase: "child_created", Ref: "sa_desc", Skill: "ask",
 		Description: "核对凭据读取链", StartUnixMs: 1700000000000,
 	})

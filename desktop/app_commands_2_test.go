@@ -108,10 +108,10 @@ func newStaleWorkspaceBindingFixtureWithLayout(t *testing.T, suffix, layoutStyle
 		TopicTitle:    topicTitle,
 		SessionPath:   sessionPathA,
 		Ready:         true,
-		model:         "test/test-model",
+		Model:         "test/test-model",
 		Ctrl:          oldCtrl,
-		sink:          &tabEventSink{tabID: "tab_stale_workspace_" + suffix, app: app},
-		disabledMCP:   map[string]ServerView{},
+		Sink:          newTabSink("tab_stale_workspace_"+suffix, app, nil),
+		DisabledMCP:   map[string]ServerView{},
 	}
 	app.tabs = map[string]*WorkspaceTab{tab.ID: tab}
 	app.tabOrder = []string{tab.ID}
@@ -216,7 +216,7 @@ func TestEnsureTabControllerWorkspaceRebuildsStaleWorkspace(t *testing.T) {
 func TestEnsureTabControllerWorkspaceWarnsWhenPinnedSessionSwitchesWorkspace(t *testing.T) {
 	f := newStaleWorkspaceBindingFixture(t, "warn_workspace_switch")
 	events := make(chan event.Event, 8)
-	f.tab.sink.SetBotSink(event.FuncSink(func(e event.Event) {
+	f.tab.Sink.SetBotSink(event.FuncSink(func(e event.Event) {
 		events <- e
 	}))
 
@@ -336,8 +336,8 @@ reasoning_protocol = "none"
 		SessionPath:   sessionPathA,
 		Ready:         true,
 		Ctrl:          oldCtrl,
-		sink:          &tabEventSink{tabID: "tab_stale_effort", app: app},
-		disabledMCP:   map[string]ServerView{},
+		Sink:          newTabSink("tab_stale_effort", app, nil),
+		DisabledMCP:   map[string]ServerView{},
 	}
 	app.tabs = map[string]*WorkspaceTab{tab.ID: tab}
 	app.tabOrder = []string{tab.ID}
@@ -357,19 +357,19 @@ reasoning_protocol = "none"
 	landed := time.Now().Add(30 * time.Second)
 	for {
 		app.mu.RLock()
-		ok := tab.effort != nil && *tab.effort == "max"
+		ok := tab.Effort != nil && *tab.Effort == "max"
 		app.mu.RUnlock()
 		if ok {
 			break
 		}
 		if time.Now().After(landed) {
-			t.Fatalf("tab effort = %#v, want max from pinned project A provider", tab.effort)
+			t.Fatalf("tab effort = %#v, want max from pinned project A provider", tab.Effort)
 		}
 		time.Sleep(5 * time.Millisecond)
 	}
 	waitNotRunning(t, tab.Ctrl)
-	if tab.effort == nil || *tab.effort != "max" {
-		t.Fatalf("tab effort = %#v, want max from pinned project A provider", tab.effort)
+	if tab.Effort == nil || *tab.Effort != "max" {
+		t.Fatalf("tab effort = %#v, want max from pinned project A provider", tab.Effort)
 	}
 	if got := normalizeProjectRoot(tab.WorkspaceRoot); got != normalizeProjectRoot(projectA) {
 		t.Fatalf("tab workspace root = %q, want project A %q", got, normalizeProjectRoot(projectA))
@@ -505,7 +505,7 @@ func TestListSessionsUsesPinnedSessionOwnerBeforeStaleRuntimeDir(t *testing.T) {
 		SessionPath:   sessionPathA,
 		Ready:         true,
 		Ctrl:          oldCtrl,
-		disabledMCP:   map[string]ServerView{},
+		DisabledMCP:   map[string]ServerView{},
 	}
 	app.tabs = map[string]*WorkspaceTab{tab.ID: tab}
 	app.tabOrder = []string{tab.ID}
@@ -547,7 +547,7 @@ func TestSetDefaultModelRejectsProviderWithoutKey(t *testing.T) {
 	}
 
 	app := NewApp()
-	tab := &WorkspaceTab{ID: "tab_a", Scope: "global", Ready: true, model: "deepseek-flash/deepseek-v4-flash"}
+	tab := &WorkspaceTab{ID: "tab_a", Scope: "global", Ready: true, Model: "deepseek-flash/deepseek-v4-flash"}
 	app.tabs = map[string]*WorkspaceTab{tab.ID: tab}
 	app.tabOrder = []string{tab.ID}
 	app.activeTabID = tab.ID
@@ -556,8 +556,8 @@ func TestSetDefaultModelRejectsProviderWithoutKey(t *testing.T) {
 	if err == nil || !strings.Contains(err.Error(), "has no key") {
 		t.Fatalf("SetDefaultModel no-key error = %v, want has no key", err)
 	}
-	if tab.model != "deepseek-flash/deepseek-v4-flash" {
-		t.Fatalf("tab model after failed default change = %q, want previous", tab.model)
+	if tab.Model != "deepseek-flash/deepseek-v4-flash" {
+		t.Fatalf("tab model after failed default change = %q, want previous", tab.Model)
 	}
 }
 
@@ -619,7 +619,7 @@ func TestDeleteProviderMigratesConfigAndPreservesOpenTabs(t *testing.T) {
 	ctrl := control.New(control.Options{Label: "old"})
 	defer ctrl.Close()
 	app := NewApp()
-	tab := &WorkspaceTab{ID: "tab_a", Scope: "global", Ctrl: ctrl, Label: "prov-a/model-a1", Ready: true, model: "prov-a/model-a1"}
+	tab := &WorkspaceTab{ID: "tab_a", Scope: "global", Ctrl: ctrl, Label: "prov-a/model-a1", Ready: true, Model: "prov-a/model-a1"}
 	app.tabs = map[string]*WorkspaceTab{tab.ID: tab}
 	app.tabOrder = []string{tab.ID}
 	app.activeTabID = tab.ID
@@ -638,8 +638,8 @@ func TestDeleteProviderMigratesConfigAndPreservesOpenTabs(t *testing.T) {
 	if providerAccessSet(got.Desktop.ProviderAccess)["prov-a"] {
 		t.Fatalf("provider access still contains prov-a: %+v", got.Desktop.ProviderAccess)
 	}
-	if tab.model != "prov-a/model-a1" || tab.Label != "prov-a/model-a1" {
-		t.Fatalf("saving deletion changed current identity: model:%q label:%q", tab.model, tab.Label)
+	if tab.Model != "prov-a/model-a1" || tab.Label != "prov-a/model-a1" {
+		t.Fatalf("saving deletion changed current identity: model:%q label:%q", tab.Model, tab.Label)
 	}
 	if tab.Ctrl != ctrl {
 		t.Fatal("saving deletion closed the current controller")
@@ -662,7 +662,7 @@ func assertTabBuildSuperseded(t *testing.T, app *App, tab *WorkspaceTab, generat
 	default:
 		t.Fatal("in-flight startup build context was not cancelled")
 	}
-	if tab.buildCancel != nil {
+	if tab.BuildCancel != nil {
 		t.Fatal("build cancel was not cleared")
 	}
 }
@@ -689,9 +689,9 @@ func TestDeleteProviderLeavesStartupPublicationToVersionFence(t *testing.T) {
 	tab := &WorkspaceTab{
 		ID:              "tab_a",
 		Scope:           "global",
-		model:           "prov-a/model-a1",
-		buildGeneration: 1,
-		buildCancel:     buildCancel,
+		Model:           "prov-a/model-a1",
+		BuildGeneration: 1,
+		BuildCancel:     buildCancel,
 	}
 	app.tabs = map[string]*WorkspaceTab{tab.ID: tab}
 	app.tabOrder = []string{tab.ID}
@@ -700,7 +700,7 @@ func TestDeleteProviderLeavesStartupPublicationToVersionFence(t *testing.T) {
 	if err := app.DeleteProvider("prov-a"); err != nil {
 		t.Fatalf("DeleteProvider: %v", err)
 	}
-	if tab.buildGeneration != 1 || buildCtx.Err() != nil || tab.model != "prov-a/model-a1" {
+	if tab.BuildGeneration != 1 || buildCtx.Err() != nil || tab.Model != "prov-a/model-a1" {
 		t.Fatal("saving deletion changed an in-flight startup before its publication fence")
 	}
 	buildCancel()
@@ -726,9 +726,9 @@ func TestRemoveBuiltInProviderAccessLeavesStartupPublicationToVersionFence(t *te
 	tab := &WorkspaceTab{
 		ID:              "tab_ds",
 		Scope:           "global",
-		model:           "deepseek/deepseek-chat",
-		buildGeneration: 1,
-		buildCancel:     buildCancel,
+		Model:           "deepseek/deepseek-chat",
+		BuildGeneration: 1,
+		BuildCancel:     buildCancel,
 	}
 	app.tabs = map[string]*WorkspaceTab{tab.ID: tab}
 	app.tabOrder = []string{tab.ID}
@@ -737,7 +737,7 @@ func TestRemoveBuiltInProviderAccessLeavesStartupPublicationToVersionFence(t *te
 	if err := app.RemoveProviderAccess("deepseek"); err != nil {
 		t.Fatalf("RemoveProviderAccess: %v", err)
 	}
-	if tab.buildGeneration != 1 || buildCtx.Err() != nil || tab.model != "deepseek/deepseek-chat" {
+	if tab.BuildGeneration != 1 || buildCtx.Err() != nil || tab.Model != "deepseek/deepseek-chat" {
 		t.Fatal("saving access removal changed an in-flight startup before its publication fence")
 	}
 	buildCancel()

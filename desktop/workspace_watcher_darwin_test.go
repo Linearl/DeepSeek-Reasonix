@@ -145,16 +145,16 @@ func TestDarwinWorkspaceWatcherMapsFlagsAndDegradesHub(t *testing.T) {
 		t.Fatalf("initial watch state = %s, want active", state)
 	}
 	key := canonicalWorkspaceRoot(root)
-	app.workspaceHub.mu.Lock()
+	app.workspaceHub.Mu.Lock()
 	r := app.workspaceHub.roots[key]
 	watcher, watcherOK := r.watcher.(*darwinWorkspaceWatcher)
-	app.workspaceHub.mu.Unlock()
+	app.workspaceHub.Mu.Unlock()
 	if !watcherOK {
 		t.Fatalf("watcher type = %T, want Darwin FSEvents watcher", r.watcher)
 	}
-	watcher.mu.Lock()
+	watcher.Mu.Lock()
 	sub := watcher.watches[key]
-	watcher.mu.Unlock()
+	watcher.Mu.Unlock()
 	if sub == nil {
 		t.Fatal("workspace root subscription is missing")
 	}
@@ -165,9 +165,9 @@ func TestDarwinWorkspaceWatcherMapsFlagsAndDegradesHub(t *testing.T) {
 
 	deadline := time.Now().Add(time.Second)
 	for time.Now().Before(deadline) {
-		app.workspaceHub.mu.Lock()
+		app.workspaceHub.Mu.Lock()
 		degraded := r.state == "degraded" && r.allPaths
-		app.workspaceHub.mu.Unlock()
+		app.workspaceHub.Mu.Unlock()
 		if degraded {
 			return
 		}
@@ -309,9 +309,9 @@ func TestDarwinWorkspaceWatcherConcurrentLifecycle(t *testing.T) {
 		t.Fatalf("second Close: %v", err)
 	}
 	darwin := w.(*darwinWorkspaceWatcher)
-	darwin.mu.Lock()
+	darwin.Mu.Lock()
 	remaining := len(darwin.watches)
-	darwin.mu.Unlock()
+	darwin.Mu.Unlock()
 	if remaining != 0 {
 		t.Fatalf("remaining subscriptions after Close = %d", remaining)
 	}
@@ -334,9 +334,9 @@ func TestDarwinWorkspaceWatcherCloseWaitsForConcurrentRemove(t *testing.T) {
 			<-allowStop
 		},
 	}
-	w.mu.Lock()
+	w.Mu.Lock()
 	w.watches[root] = sub
-	w.mu.Unlock()
+	w.Mu.Unlock()
 
 	removeDone := make(chan error, 1)
 	go func() { removeDone <- w.Remove(root) }()

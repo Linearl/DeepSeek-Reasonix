@@ -26,7 +26,7 @@ func testAppWithOrderedTabs(t *testing.T, active string, ids ...string) *App {
 			TopicID:     "topic_" + id,
 			TopicTitle:  id,
 			Ready:       true,
-			disabledMCP: map[string]ServerView{},
+			DisabledMCP: map[string]ServerView{},
 		}
 	}
 	return &App{tabs: tabs, tabOrder: append([]string(nil), ids...), activeTabID: active}
@@ -35,11 +35,11 @@ func testAppWithOrderedTabs(t *testing.T, active string, ids ...string) *App {
 func installNoopRuntimeEvents(app *App, sinks ...*tabEventSink) {
 	emit := func(context.Context, string, ...any) {}
 	if app != nil {
-		app.runtimeEvents.emit = emit
+		app.runtimeEvents.EmitFn = emit
 	}
 	for _, sink := range sinks {
 		if sink != nil {
-			sink.runtimeEvents.emit = emit
+			sink.RuntimeEvents.EmitFn = emit
 		}
 	}
 }
@@ -186,10 +186,10 @@ func TestKeepOnlyVisibleTabDetachesRunningHiddenTab(t *testing.T) {
 		SessionPath:   path,
 		Ctrl:          ctrl,
 		Ready:         true,
-		sink:          &tabEventSink{tabID: "running"},
-		disabledMCP:   map[string]ServerView{},
+		Sink:          newTabSink("running", nil, nil),
+		DisabledMCP:   map[string]ServerView{},
 	}
-	target := &WorkspaceTab{ID: "target", Scope: "global", Ready: true, disabledMCP: map[string]ServerView{}}
+	target := &WorkspaceTab{ID: "target", Scope: "global", Ready: true, DisabledMCP: map[string]ServerView{}}
 	app := &App{
 		tabs:             map[string]*WorkspaceTab{"running": running, "target": target},
 		tabOrder:         []string{"running", "target"},
@@ -237,14 +237,14 @@ func TestKeepOnlyVisibleTabSnapshotsHiddenTabWithoutAppLock(t *testing.T) {
 		TopicID:       "topic-hidden",
 		Ctrl:          hiddenCtrl,
 		Ready:         true,
-		sink:          &tabEventSink{tabID: "hidden"},
-		disabledMCP:   map[string]ServerView{},
+		Sink:          newTabSink("hidden", nil, nil),
+		DisabledMCP:   map[string]ServerView{},
 	}
 	target := &WorkspaceTab{
 		ID:          "target",
 		Scope:       "global",
 		Ready:       true,
-		disabledMCP: map[string]ServerView{},
+		DisabledMCP: map[string]ServerView{},
 	}
 	app.tabs["hidden"] = hidden
 	app.tabs["target"] = target
@@ -279,14 +279,14 @@ func TestCloseTabSnapshotsWithoutAppLock(t *testing.T) {
 		TopicID:       "topic-closing",
 		Ctrl:          closingCtrl,
 		Ready:         true,
-		sink:          &tabEventSink{tabID: "closing"},
-		disabledMCP:   map[string]ServerView{},
+		Sink:          newTabSink("closing", nil, nil),
+		DisabledMCP:   map[string]ServerView{},
 	}
 	survivor := &WorkspaceTab{
 		ID:          "survivor",
 		Scope:       "global",
 		Ready:       true,
-		disabledMCP: map[string]ServerView{},
+		DisabledMCP: map[string]ServerView{},
 	}
 	app.tabs["closing"] = closing
 	app.tabs["survivor"] = survivor
@@ -309,11 +309,11 @@ func TestKeepOnlyVisibleTabCancelsBuildingHiddenTab(t *testing.T) {
 		ID:          "building",
 		Scope:       "global",
 		Ready:       false,
-		buildCancel: func() { cancelled = true },
-		sink:        &tabEventSink{tabID: "building"},
-		disabledMCP: map[string]ServerView{},
+		BuildCancel: func() { cancelled = true },
+		Sink:        newTabSink("building", nil, nil),
+		DisabledMCP: map[string]ServerView{},
 	}
-	target := &WorkspaceTab{ID: "target", Scope: "global", Ready: true, disabledMCP: map[string]ServerView{}}
+	target := &WorkspaceTab{ID: "target", Scope: "global", Ready: true, DisabledMCP: map[string]ServerView{}}
 	app := &App{
 		tabs:        map[string]*WorkspaceTab{"building": building, "target": target},
 		tabOrder:    []string{"building", "target"},
@@ -328,7 +328,7 @@ func TestKeepOnlyVisibleTabCancelsBuildingHiddenTab(t *testing.T) {
 	if !cancelled {
 		t.Fatal("building tab build was not cancelled")
 	}
-	if !building.removed {
+	if !building.Removed {
 		t.Fatal("building tab was not marked removed")
 	}
 }
@@ -381,12 +381,12 @@ func TestConcurrentActivateTopicSerializesSingleSurfacePruning(t *testing.T) {
 func TestClearTabBuildCancelKeepsSuccessfulControllerContext(t *testing.T) {
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
-	tab := &WorkspaceTab{ID: "tab", buildGeneration: 1, buildCancel: cancel}
+	tab := &WorkspaceTab{ID: "tab", BuildGeneration: 1, BuildCancel: cancel}
 	app := &App{}
 
 	app.clearTabBuildCancel(tab, 1, cancel, true)
 
-	if tab.buildCancel != nil {
+	if tab.BuildCancel != nil {
 		t.Fatal("build cancel was not cleared")
 	}
 	select {
@@ -398,12 +398,12 @@ func TestClearTabBuildCancelKeepsSuccessfulControllerContext(t *testing.T) {
 
 func TestClearTabBuildCancelCancelsAbandonedBuildContext(t *testing.T) {
 	ctx, cancel := context.WithCancel(context.Background())
-	tab := &WorkspaceTab{ID: "tab", buildGeneration: 1, buildCancel: cancel}
+	tab := &WorkspaceTab{ID: "tab", BuildGeneration: 1, BuildCancel: cancel}
 	app := &App{}
 
 	app.clearTabBuildCancel(tab, 1, cancel, false)
 
-	if tab.buildCancel != nil {
+	if tab.BuildCancel != nil {
 		t.Fatal("build cancel was not cleared")
 	}
 	select {
@@ -421,7 +421,7 @@ func TestEnsureSessionLeaseSerializesConcurrentSameTabAcquire(t *testing.T) {
 	}
 	path := filepath.Join(dir, "same-tab-concurrent-lease.jsonl")
 	tab := &WorkspaceTab{ID: "tab"}
-	t.Cleanup(tab.releaseSessionLease)
+	t.Cleanup(tab.ReleaseSessionLease)
 
 	acquired := make(chan struct{})
 	releaseHook := make(chan struct{})
@@ -436,7 +436,7 @@ func TestEnsureSessionLeaseSerializesConcurrentSameTabAcquire(t *testing.T) {
 
 	firstErr := make(chan error, 1)
 	go func() {
-		firstErr <- tab.ensureSessionLease(path)
+		firstErr <- tabEnsureSessionLease(tab, path)
 	}()
 
 	select {
@@ -449,7 +449,7 @@ func TestEnsureSessionLeaseSerializesConcurrentSameTabAcquire(t *testing.T) {
 
 	secondErr := make(chan error, 1)
 	go func() {
-		secondErr <- tab.ensureSessionLease(path)
+		secondErr <- tabEnsureSessionLease(tab, path)
 	}()
 
 	select {
@@ -484,16 +484,16 @@ func TestAttachExistingSessionRuntimeSkipsRemovedTab(t *testing.T) {
 		Ctrl:          detachedCtrl,
 		Ready:         true,
 		SharedHostKey: "detached-host",
-		sink:          &tabEventSink{tabID: "detached"},
-		disabledMCP:   map[string]ServerView{},
+		Sink:          newTabSink("detached", nil, nil),
+		DisabledMCP:   map[string]ServerView{},
 	}
 	target := &WorkspaceTab{
 		ID:          "target",
 		Scope:       "global",
 		SessionPath: path,
-		removed:     true,
-		sink:        &tabEventSink{tabID: "target"},
-		disabledMCP: map[string]ServerView{},
+		Removed:     true,
+		Sink:        newTabSink("target", nil, nil),
+		DisabledMCP: map[string]ServerView{},
 	}
 	app := &App{
 		tabs:             map[string]*WorkspaceTab{},
@@ -519,8 +519,8 @@ func TestRemoveWorkspaceDropsVisibleTabsAndPersistedEntries(t *testing.T) {
 	}
 	app := &App{
 		tabs: map[string]*WorkspaceTab{
-			"project": {ID: "project", Scope: "project", WorkspaceRoot: projectRoot, TopicID: "topic-project", Ready: true, disabledMCP: map[string]ServerView{}},
-			"global":  {ID: "global", Scope: "global", WorkspaceRoot: globalTabWorkspaceRoot(), TopicID: "topic-global", Ready: true, disabledMCP: map[string]ServerView{}},
+			"project": {ID: "project", Scope: "project", WorkspaceRoot: projectRoot, TopicID: "topic-project", Ready: true, DisabledMCP: map[string]ServerView{}},
+			"global":  {ID: "global", Scope: "global", WorkspaceRoot: globalTabWorkspaceRoot(), TopicID: "topic-global", Ready: true, DisabledMCP: map[string]ServerView{}},
 		},
 		tabOrder:         []string{"project", "global"},
 		activeTabID:      "project",
@@ -550,8 +550,8 @@ func TestRemoveWorkspaceSnapshotsProjectTabBeforeRemovingBinding(t *testing.T) {
 	}
 	app := &App{
 		tabs: map[string]*WorkspaceTab{
-			"project": {ID: "project", Scope: "project", WorkspaceRoot: projectRoot, TopicID: "topic-project", Ready: true, disabledMCP: map[string]ServerView{}},
-			"global":  {ID: "global", Scope: "global", WorkspaceRoot: globalTabWorkspaceRoot(), TopicID: "topic-global", Ready: true, disabledMCP: map[string]ServerView{}},
+			"project": {ID: "project", Scope: "project", WorkspaceRoot: projectRoot, TopicID: "topic-project", Ready: true, DisabledMCP: map[string]ServerView{}},
+			"global":  {ID: "global", Scope: "global", WorkspaceRoot: globalTabWorkspaceRoot(), TopicID: "topic-global", Ready: true, DisabledMCP: map[string]ServerView{}},
 		},
 		tabOrder:         []string{"project", "global"},
 		activeTabID:      "project",
@@ -581,8 +581,8 @@ func TestRemoveWorkspaceSnapshotsProjectTabWithoutAppLock(t *testing.T) {
 	}
 	app := &App{
 		tabs: map[string]*WorkspaceTab{
-			"project": {ID: "project", Scope: "project", WorkspaceRoot: projectRoot, TopicID: "topic-project", Ready: true, disabledMCP: map[string]ServerView{}},
-			"global":  {ID: "global", Scope: "global", WorkspaceRoot: globalTabWorkspaceRoot(), TopicID: "topic-global", Ready: true, disabledMCP: map[string]ServerView{}},
+			"project": {ID: "project", Scope: "project", WorkspaceRoot: projectRoot, TopicID: "topic-project", Ready: true, DisabledMCP: map[string]ServerView{}},
+			"global":  {ID: "global", Scope: "global", WorkspaceRoot: globalTabWorkspaceRoot(), TopicID: "topic-global", Ready: true, DisabledMCP: map[string]ServerView{}},
 		},
 		tabOrder:         []string{"project", "global"},
 		activeTabID:      "project",
@@ -626,13 +626,13 @@ func TestRemoveWorkspaceRejectsRunningProjectRuntime(t *testing.T) {
 		SessionPath:   path,
 		Ctrl:          ctrl,
 		Ready:         true,
-		sink:          &tabEventSink{tabID: "project"},
-		disabledMCP:   map[string]ServerView{},
+		Sink:          newTabSink("project", nil, nil),
+		DisabledMCP:   map[string]ServerView{},
 	}
 	app := &App{
 		tabs: map[string]*WorkspaceTab{
 			"project": project,
-			"global":  {ID: "global", Scope: "global", WorkspaceRoot: globalTabWorkspaceRoot(), Ready: true, disabledMCP: map[string]ServerView{}},
+			"global":  {ID: "global", Scope: "global", WorkspaceRoot: globalTabWorkspaceRoot(), Ready: true, DisabledMCP: map[string]ServerView{}},
 		},
 		tabOrder:         []string{"project", "global"},
 		activeTabID:      "project",
@@ -768,13 +768,13 @@ func TestCloseRunningTabDetachesSessionRuntime(t *testing.T) {
 		SessionPath:   path,
 		Ctrl:          ctrl,
 		Ready:         true,
-		sink:          &tabEventSink{tabID: "running"},
-		disabledMCP:   map[string]ServerView{},
+		Sink:          newTabSink("running", nil, nil),
+		DisabledMCP:   map[string]ServerView{},
 	}
 	app := &App{
 		tabs: map[string]*WorkspaceTab{
 			"running": tab,
-			"other":   {ID: "other", Scope: "global", Ready: true, disabledMCP: map[string]ServerView{}},
+			"other":   {ID: "other", Scope: "global", Ready: true, DisabledMCP: map[string]ServerView{}},
 		},
 		tabOrder:         []string{"running", "other"},
 		activeTabID:      "running",
@@ -792,7 +792,7 @@ func TestCloseRunningTabDetachesSessionRuntime(t *testing.T) {
 	if _, ok := app.detachedSessions[sessionRuntimeKey(path)]; !ok {
 		t.Fatalf("detached runtime missing for %q", path)
 	}
-	if tab.sink.ctx != nil {
+	if tab.Sink.Ctx != nil {
 		t.Fatal("detached tab sink should stop emitting to the closed view")
 	}
 
@@ -808,7 +808,7 @@ func TestBuildTabControllerReattachesDetachedSessionRuntime(t *testing.T) {
 		t.Fatalf("mkdir sessions: %v", err)
 	}
 	path := filepath.Join(dir, "reattach.jsonl")
-	oldSink := &tabEventSink{tabID: "old"}
+	oldSink := newTabSink("old", nil, nil)
 	oldCtrl := control.New(control.Options{SessionDir: dir, SessionPath: path, Label: "detached", Sink: oldSink})
 	defer oldCtrl.Close()
 	app := NewApp()
@@ -820,13 +820,13 @@ func TestBuildTabControllerReattachesDetachedSessionRuntime(t *testing.T) {
 		Ctrl:          oldCtrl,
 		Label:         "detached",
 		Ready:         true,
-		sink:          oldSink,
-		model:         "detached-model",
-		disabledMCP:   map[string]ServerView{},
+		Sink:          oldSink,
+		Model:         "detached-model",
+		DisabledMCP:   map[string]ServerView{},
 	}
 	tab := app.createTabEntryWithID("global", globalTabWorkspaceRoot(), "", "new")
 	tab.SessionPath = path
-	tab.sink = &tabEventSink{tabID: "new", app: app}
+	tab.Sink = newTabSink("new", app, nil)
 	app.tabs[tab.ID] = tab
 	app.tabOrder = []string{tab.ID}
 	app.activeTabID = tab.ID
@@ -835,11 +835,11 @@ func TestBuildTabControllerReattachesDetachedSessionRuntime(t *testing.T) {
 	if tab.Ctrl != oldCtrl {
 		t.Fatalf("reattached controller = %p, want detached %p", tab.Ctrl, oldCtrl)
 	}
-	if tab.sink != oldSink {
-		t.Fatalf("reattached sink = %p, want detached %p", tab.sink, oldSink)
+	if tab.Sink != oldSink {
+		t.Fatalf("reattached sink = %p, want detached %p", tab.Sink, oldSink)
 	}
-	if oldSink.tabID != "new" {
-		t.Fatalf("sink tab id = %q, want new", oldSink.tabID)
+	if oldSink.TabID != "new" {
+		t.Fatalf("sink tab id = %q, want new", oldSink.TabID)
 	}
 	if _, ok := app.detachedSessions[sessionRuntimeKey(path)]; ok {
 		t.Fatal("detached runtime was not removed after reattach")
@@ -853,7 +853,7 @@ func TestBuildTabControllerReusesOpenSessionPathRuntime(t *testing.T) {
 		t.Fatalf("mkdir sessions: %v", err)
 	}
 	path := filepath.Join(dir, "open-runtime.jsonl")
-	oldSink := &tabEventSink{tabID: "old"}
+	oldSink := newTabSink("old", nil, nil)
 	oldCtrl := control.New(control.Options{SessionDir: dir, SessionPath: path, Label: "open", Sink: oldSink})
 	defer oldCtrl.Close()
 	app := NewApp()
@@ -865,12 +865,12 @@ func TestBuildTabControllerReusesOpenSessionPathRuntime(t *testing.T) {
 		Ctrl:          oldCtrl,
 		Label:         "open",
 		Ready:         true,
-		sink:          oldSink,
-		disabledMCP:   map[string]ServerView{},
+		Sink:          oldSink,
+		DisabledMCP:   map[string]ServerView{},
 	}
 	tab := app.createTabEntryWithID("global", globalTabWorkspaceRoot(), "", "new")
 	tab.SessionPath = path
-	tab.sink = &tabEventSink{tabID: "new", app: app}
+	tab.Sink = newTabSink("new", app, nil)
 	app.tabs[oldTab.ID] = oldTab
 	app.tabs[tab.ID] = tab
 	app.tabOrder = []string{oldTab.ID, tab.ID}
@@ -880,8 +880,8 @@ func TestBuildTabControllerReusesOpenSessionPathRuntime(t *testing.T) {
 	if tab.Ctrl != oldCtrl {
 		t.Fatalf("reused controller = %p, want open %p", tab.Ctrl, oldCtrl)
 	}
-	if oldSink.tabID != "new" {
-		t.Fatalf("sink tab id = %q, want new", oldSink.tabID)
+	if oldSink.TabID != "new" {
+		t.Fatalf("sink tab id = %q, want new", oldSink.TabID)
 	}
 	if _, ok := app.tabs[oldTab.ID]; ok {
 		t.Fatal("source tab for reused runtime should be removed")
@@ -931,7 +931,7 @@ func TestBuildTabControllerBlocksWhenSessionLeaseHeld(t *testing.T) {
 	app := NewApp()
 	tab := app.createTabEntryWithID("global", globalTabWorkspaceRoot(), "", "leased")
 	tab.SessionPath = path
-	tab.sink = &tabEventSink{tabID: "leased", app: app}
+	tab.Sink = newTabSink("leased", app, nil)
 	app.tabs[tab.ID] = tab
 	app.tabOrder = []string{tab.ID}
 	app.activeTabID = tab.ID
@@ -996,8 +996,8 @@ func TestDeferredStartupRetryBuildsAfterLeaseRelease(t *testing.T) {
 	t.Cleanup(app.stopDeferredRebuildRetry)
 	tab := app.createTabEntryWithID("global", globalTabWorkspaceRoot(), "", "startup_retry")
 	tab.SessionPath = path
-	tab.sink = &tabEventSink{tabID: tab.ID, app: app}
-	installNoopRuntimeEvents(app, tab.sink)
+	tab.Sink = newTabSink(tab.ID, app, nil)
+	installNoopRuntimeEvents(app, tab.Sink)
 	app.tabs[tab.ID] = tab
 	app.tabOrder = []string{tab.ID}
 	app.activeTabID = tab.ID
@@ -1005,7 +1005,7 @@ func TestDeferredStartupRetryBuildsAfterLeaseRelease(t *testing.T) {
 		if ctrl := app.controllerForTab(tab); ctrl != nil {
 			ctrl.Close()
 		}
-		tab.releaseSessionLease()
+		tab.ReleaseSessionLease()
 	})
 
 	app.buildTabController(tab)
@@ -1066,8 +1066,8 @@ func TestTabAndCtrlByIDRecoversStartupLeaseBeforeAction(t *testing.T) {
 	app.readyHook = func() {}
 	tab := app.createTabEntryWithID("global", globalTabWorkspaceRoot(), "", "startup_action")
 	tab.SessionPath = path
-	tab.sink = &tabEventSink{tabID: tab.ID, app: app}
-	installNoopRuntimeEvents(app, tab.sink)
+	tab.Sink = newTabSink(tab.ID, app, nil)
+	installNoopRuntimeEvents(app, tab.Sink)
 	app.tabs[tab.ID] = tab
 	app.tabOrder = []string{tab.ID}
 	app.activeTabID = tab.ID
@@ -1075,7 +1075,7 @@ func TestTabAndCtrlByIDRecoversStartupLeaseBeforeAction(t *testing.T) {
 		if ctrl := app.controllerForTab(tab); ctrl != nil {
 			ctrl.Close()
 		}
-		tab.releaseSessionLease()
+		tab.ReleaseSessionLease()
 	})
 
 	app.buildTabController(tab)
@@ -1112,11 +1112,11 @@ func TestOpenGlobalTabResolvesTopicToLatestSessionRuntime(t *testing.T) {
 	newPath := writeTopicSessionWithPrompt(t, dir, "new.jsonl", topicID, topicTitle, "", "new session prompt", time.Now().Add(-time.Hour))
 
 	runner := &blockingRunner{started: make(chan struct{}), release: make(chan struct{})}
-	oldSink := &tabEventSink{tabID: "topic-tab"}
+	oldSink := newTabSink("topic-tab", nil, nil)
 	oldCtrl := control.New(control.Options{Runner: runner, SessionDir: dir, SessionPath: oldPath, Label: "old", Sink: oldSink})
 	defer oldCtrl.Close()
 	app := NewApp()
-	oldSink.app = app
+	setSinkApp(oldSink, app)
 	oldTab := &WorkspaceTab{
 		ID:            "topic-tab",
 		Scope:         "global",
@@ -1126,8 +1126,8 @@ func TestOpenGlobalTabResolvesTopicToLatestSessionRuntime(t *testing.T) {
 		SessionPath:   oldPath,
 		Ctrl:          oldCtrl,
 		Ready:         true,
-		sink:          oldSink,
-		disabledMCP:   map[string]ServerView{},
+		Sink:          oldSink,
+		DisabledMCP:   map[string]ServerView{},
 	}
 	app.tabs[oldTab.ID] = oldTab
 	app.tabOrder = []string{oldTab.ID}

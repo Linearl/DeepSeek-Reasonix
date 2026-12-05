@@ -1,7 +1,7 @@
 package main
 
 // 任务 922（886 机制②桥盲区）：可见 tab target 曾不带 ctrl 字段，而
-// sweepIdleInboxTurns 对 t.ctrl == nil 静默 continue——空闲桥对全部可见 tab
+// sweepIdleInboxTurns 对 t.Ctrl == nil 静默 continue——空闲桥对全部可见 tab
 // 全盲（2026-10-14 新6 现场：超限长会话 reattach 后停在可见 tab，
 // queued_followup 4 次 drain 空转，桥全程看不见；佐证：全量生产日志
 // decision=skip:active_tab 0 条——该分支当时不可达）。修复先经 tabByID.Ctrl

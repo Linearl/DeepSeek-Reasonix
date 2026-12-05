@@ -1,6 +1,7 @@
 package main
 
 import (
+	"reasonix/desktop/internal/desktop/tabcore"
 	"reasonix/internal/checkpoint"
 	"reasonix/internal/provider"
 	"unicode/utf8"

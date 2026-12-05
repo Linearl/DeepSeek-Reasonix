@@ -80,16 +80,16 @@ func newGoalDeliveryYoloTestApp(t *testing.T, goalStatus string) (*App, *Workspa
 	app.readyHook = func() {}
 	tab := &WorkspaceTab{
 		ID: "tab_goal_delivery_yolo", Scope: "global", Ready: true,
-		SessionPath: path, model: "test/model",
-		mode: "yolo", toolApprovalMode: control.ToolApprovalYolo,
-		goal: "stale tab goal", Ctrl: oldCtrl,
-		disabledMCP: map[string]ServerView{},
+		SessionPath: path, Model: "test/model",
+		Mode: "yolo", ToolApprovalMode: control.ToolApprovalYolo,
+		Goal: "stale tab goal", Ctrl: oldCtrl,
+		DisabledMCP: map[string]ServerView{},
 	}
-	tab.sink = &tabEventSink{tabID: tab.ID, app: app}
+	tab.Sink = newTabSink(tab.ID, app, nil)
 	app.tabs = map[string]*WorkspaceTab{tab.ID: tab}
 	app.tabOrder = []string{tab.ID}
 	app.activeTabID = tab.ID
-	if err := tab.ensureSessionLease(path); err != nil {
+	if err := tabEnsureSessionLease(tab, path); err != nil {
 		t.Fatalf("ensure session lease: %v", err)
 	}
 	app.mu.Lock()
@@ -100,7 +100,7 @@ func newGoalDeliveryYoloTestApp(t *testing.T, goalStatus string) (*App, *Workspa
 		if ctrl := app.controllerForTab(tab); ctrl != nil {
 			ctrl.Close()
 		}
-		tab.releaseSessionLease()
+		tab.ReleaseSessionLease()
 	})
 	return app, tab, oldCtrl, path
 }
@@ -170,8 +170,8 @@ func TestPlanYoloDeliveryRebuildUsesLiveControllerAxes(t *testing.T) {
 	// Simulate stale tab metadata: the rebuild must snapshot the admitted
 	// Controller state, not restore these lagging persistence fields.
 	app.mu.Lock()
-	tab.mode = "normal"
-	tab.toolApprovalMode = ""
+	tab.Mode = "normal"
+	tab.ToolApprovalMode = ""
 	app.mu.Unlock()
 
 	if err := app.SetTokenModeForTab(tab.ID, boot.TokenModeDelivery); err != nil {
@@ -200,9 +200,9 @@ func TestPlanWinsRunningGoalConflictDuringDeliveryRebuild(t *testing.T) {
 	oldCtrl.SetPlanMode(true)
 	oldCtrl.SetToolApprovalMode(control.ToolApprovalYolo)
 	app.mu.Lock()
-	tab.mode = "plan-yolo"
-	tab.goal = "ship the combined mode"
-	tab.qualityFloor = control.QualityFloorDelivery
+	tab.Mode = "plan-yolo"
+	tab.Goal = "ship the combined mode"
+	tab.QualityFloor = control.QualityFloorDelivery
 	app.mu.Unlock()
 
 	if err := app.SetModelForTab(tab.ID, "alt/alt-model"); err != nil {
@@ -282,7 +282,7 @@ func TestGoalDeliveryYoloSurvivesEveryControllerRebuildPath(t *testing.T) {
 			name: "settings",
 			prepare: func(app *App, tab *WorkspaceTab) {
 				app.mu.Lock()
-				tab.qualityFloor = control.QualityFloorDelivery
+				tab.QualityFloor = control.QualityFloorDelivery
 				app.mu.Unlock()
 			},
 			rebuild: func(app *App, _ *WorkspaceTab) error {
@@ -293,7 +293,7 @@ func TestGoalDeliveryYoloSurvivesEveryControllerRebuildPath(t *testing.T) {
 			name: "model",
 			prepare: func(app *App, tab *WorkspaceTab) {
 				app.mu.Lock()
-				tab.qualityFloor = control.QualityFloorDelivery
+				tab.QualityFloor = control.QualityFloorDelivery
 				app.mu.Unlock()
 			},
 			rebuild: func(app *App, tab *WorkspaceTab) error {
@@ -304,7 +304,7 @@ func TestGoalDeliveryYoloSurvivesEveryControllerRebuildPath(t *testing.T) {
 			name: "effort",
 			prepare: func(app *App, tab *WorkspaceTab) {
 				app.mu.Lock()
-				tab.qualityFloor = control.QualityFloorDelivery
+				tab.QualityFloor = control.QualityFloorDelivery
 				app.mu.Unlock()
 			},
 			rebuild: func(app *App, tab *WorkspaceTab) error {
@@ -478,8 +478,8 @@ func TestEveryCollaborationAndTokenModeCombinationConvergesInBothOrders(t *testi
 				if runtimeForPath == nil || runtimeForPath.Owner != tab || runtimeCount != 1 {
 					t.Fatalf("runtime registry owner=%#v count=%d, want one runtime for tab", runtimeForPath, runtimeCount)
 				}
-				if view.Phase != sessionRuntimeReady || tab.sessionLeaseRuntimeKey() != sessionRuntimeKey(path) {
-					t.Fatalf("runtime phase=%q lease=%q, want ready/%q", view.Phase, tab.sessionLeaseRuntimeKey(), sessionRuntimeKey(path))
+				if view.Phase != sessionRuntimeReady || tab.SessionLeaseRuntimeKey() != sessionRuntimeKey(path) {
+					t.Fatalf("runtime phase=%q lease=%q, want ready/%q", view.Phase, tab.SessionLeaseRuntimeKey(), sessionRuntimeKey(path))
 				}
 			})
 		}
@@ -488,7 +488,7 @@ func TestEveryCollaborationAndTokenModeCombinationConvergesInBothOrders(t *testi
 
 func TestGoalAndCollaborationResyncBeforeSendPreserveRunningDeliveryScope(t *testing.T) {
 	app, tab, ctrl, path := newGoalDeliveryYoloTestApp(t, control.GoalStatusRunning)
-	tab.goal = ctrl.Goal()
+	tab.Goal = ctrl.Goal()
 	app.SetCollaborationModeForTab(tab.ID, "goal")
 	app.SetGoalForTab(tab.ID, ctrl.Goal())
 
@@ -510,7 +510,7 @@ func TestGoalAndCollaborationResyncBeforeSendPreserveRunningDeliveryScope(t *tes
 func TestTokenModeSwitchWaitsForForegroundTurnAdmission(t *testing.T) {
 	// The floor switch waits for turn admission, then applies in place.
 	app, tab, oldCtrl, _ := newGoalDeliveryYoloTestApp(t, control.GoalStatusBlocked)
-	tab.turnStartMu.Lock()
+	tab.TurnStartMu.Lock()
 	done := make(chan error, 1)
 	go func() {
 		done <- app.SetTokenModeForTab(tab.ID, boot.TokenModeDelivery)
@@ -522,7 +522,7 @@ func TestTokenModeSwitchWaitsForForegroundTurnAdmission(t *testing.T) {
 		}
 	case <-time.After(300 * time.Millisecond):
 	}
-	tab.turnStartMu.Unlock()
+	tab.TurnStartMu.Unlock()
 	if err := <-done; err != nil {
 		t.Fatalf("SetTokenModeForTab after release: %v", err)
 	}

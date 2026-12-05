@@ -185,14 +185,14 @@ func TestDesktopMCPHelperProcess(t *testing.T) {
 }
 
 // setTestCtrl creates a minimal workspace tab (if needed) and sets its
-// controller, so tests don't depend on the old App.ctrl field.
+// controller, so tests don't depend on the old App.Ctrl field.
 func (a *App) setTestCtrl(ctrl control.SessionAPI, model string) {
 	if len(a.tabs) == 0 {
 		tab := &WorkspaceTab{
 			ID:          "test",
 			Scope:       "global",
 			Ready:       true,
-			disabledMCP: map[string]ServerView{},
+			DisabledMCP: map[string]ServerView{},
 		}
 		a.tabs = map[string]*WorkspaceTab{"test": tab}
 		a.activeTabID = "test"
@@ -200,7 +200,7 @@ func (a *App) setTestCtrl(ctrl control.SessionAPI, model string) {
 	tab := a.tabs["test"]
 	tab.Ctrl = ctrl
 	a.bindControllerDisplayRecorder(ctrl)
-	tab.model = model
+	tab.Model = model
 }
 
 func isolateDesktopUserDirs(t *testing.T) string {
@@ -583,7 +583,7 @@ func TestMetaForTabIncludesWorkspaceContext(t *testing.T) {
 		Scope:         "project",
 		WorkspaceRoot: repo,
 		Ready:         true,
-		disabledMCP:   map[string]ServerView{},
+		DisabledMCP:   map[string]ServerView{},
 	}}
 	app.activeTabID = "tab-1"
 
@@ -631,7 +631,7 @@ func TestListTabsDoesNotExposeConfiguredSandboxPath(t *testing.T) {
 		Scope:         "project",
 		WorkspaceRoot: workspace,
 		Ready:         true,
-		disabledMCP:   map[string]ServerView{},
+		DisabledMCP:   map[string]ServerView{},
 	}}
 	app.activeTabID = "tab-1"
 	app.tabOrder = []string{"tab-1"}
@@ -704,7 +704,7 @@ func TestMetaForTabLeavesGitBranchEmptyOutsideGit(t *testing.T) {
 		Scope:         "project",
 		WorkspaceRoot: workspace,
 		Ready:         true,
-		disabledMCP:   map[string]ServerView{},
+		DisabledMCP:   map[string]ServerView{},
 	}}
 	app.activeTabID = "tab-1"
 

@@ -77,14 +77,14 @@ func TestCollabSessionWorkDetailSameSourceAsPanels(t *testing.T) {
 		detachedSessions: map[string]*WorkspaceTab{"sess-b": detachedTab},
 		activeTabID:      "tab-a",
 	}
-	visibleTab.sink = &tabEventSink{tabID: visibleTab.ID, app: app}
+	visibleTab.Sink = newTabSink(visibleTab.ID, app, nil)
 
 	// 前台子代理经真实生命周期链进入 557 注册表；call_9 是并行派发批次键。
-	visibleTab.sink.RecordSubagentLifecycle(event.SubagentLifecycleInfo{
+	tabSinkRecordSubagentLifecycle(app, visibleTab.ID, event.SubagentLifecycleInfo{
 		Phase: "child_running", Ref: "sa_1", Skill: "调研子代理",
 		StartUnixMs: 1700000000003, ParentToolCallID: "call_9",
 	})
-	visibleTab.sink.RecordSubagentLifecycle(event.SubagentLifecycleInfo{
+	tabSinkRecordSubagentLifecycle(app, visibleTab.ID, event.SubagentLifecycleInfo{
 		Phase: "child_running", Ref: "sa_2", Skill: "审计子代理",
 		StartUnixMs: 1700000000004,
 	})
@@ -123,7 +123,7 @@ func TestCollabSessionWorkDetailSameSourceAsPanels(t *testing.T) {
 		t.Fatalf("startedAt must come from the lifecycle telemetry: %+v", detail.Subagents)
 	}
 
-	// detached 运行时：同函数可达，任务行来自 target.ctrl。
+	// detached 运行时：同函数可达，任务行来自 target.Ctrl。
 	detail, known = app.collabSessionWorkDetail("sc_detached")
 	if !known || len(detail.Tasks) != 1 || detail.Tasks[0].ID != "job-det" {
 		t.Fatalf("detached detail = %+v known=%v, want its own job row", detail, known)

@@ -31,15 +31,15 @@ func newEffortFetchFixture(t *testing.T) *effortFetchFixture {
 		ID:          "tab_effort_fetch",
 		Scope:       "global",
 		Ready:       true,
-		disabledMCP: map[string]ServerView{},
+		DisabledMCP: map[string]ServerView{},
 	}
-	tab.sink = &tabEventSink{tabID: tab.ID, app: app}
-	installNoopRuntimeEvents(app, tab.sink)
+	tab.Sink = newTabSink(tab.ID, app, nil)
+	installNoopRuntimeEvents(app, tab.Sink)
 	app.tabs = map[string]*WorkspaceTab{tab.ID: tab}
 	app.tabOrder = []string{tab.ID}
 	app.activeTabID = tab.ID
 	f := &effortFetchFixture{app: app, tab: tab, notice: make(chan event.Event, 8)}
-	tab.sink.SetBotSink(event.FuncSink(func(e event.Event) {
+	tab.Sink.SetBotSink(event.FuncSink(func(e event.Event) {
 		if e.Kind == event.Notice {
 			f.notice <- e
 		}
@@ -298,7 +298,7 @@ func TestEffortForTabFreshCacheInvalidatedByEffortSwitch(t *testing.T) {
 
 	low := "low"
 	f.app.mu.Lock()
-	f.tab.effort = &low
+	f.tab.Effort = &low
 	f.app.mu.Unlock()
 	f.app.effortReadStub = func(string) EffortInfo { return effortInfoFor("low") }
 

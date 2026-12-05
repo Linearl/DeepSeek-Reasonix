@@ -200,7 +200,7 @@ func (a *App) sessionsWithActiveWork() []string {
 	defer a.mu.RUnlock()
 	out := make([]string, 0, len(a.tabs))
 	for _, tab := range a.tabs {
-		if tab == nil || tab.Ctrl == nil || !tab.hasActiveRuntimeWork() {
+		if tab == nil || tab.Ctrl == nil || !tab.HasActiveRuntimeWork() {
 			continue
 		}
 		if sp := tab.Ctrl.SessionPath(); strings.TrimSpace(sp) != "" {
@@ -401,7 +401,7 @@ func (a *App) settleRestartFenceForTab(tab *WorkspaceTab) int {
 //
 // Task 450 note2 (audit-2): the entry was staged from the tab's
 // Ctrl.SessionPath() spelling before the restart, while this consumption side
-// reads tab.currentSessionPath() — which inside the two-phase recovery-handoff
+// reads tabCurrentSessionPath(tab) — which inside the two-phase recovery-handoff
 // window legitimately returns the lease-backed tab form, a different spelling
 // of the SAME session. A raw == comparison would miss it and silently drop the
 // resume, so both sides fold through sessionRuntimeKey before comparing.
@@ -410,10 +410,10 @@ func (a *App) maybeResumeAutonomousUpdateTab(tab *WorkspaceTab) {
 		return
 	}
 	a.mu.RLock()
-	ready := tab.Ready && !tab.removed
+	ready := tab.Ready && !tab.Removed
 	sessionPath := ""
 	if ready {
-		sessionPath = tab.currentSessionPath()
+		sessionPath = tabCurrentSessionPath(tab)
 	}
 	a.mu.RUnlock()
 	if !ready || sessionPath == "" {
@@ -492,10 +492,10 @@ func (a *App) resumeTabStillMatches(tab *WorkspaceTab, sessionKey string) bool {
 	}
 	a.mu.RLock()
 	defer a.mu.RUnlock()
-	if !tab.Ready || tab.removed || tab.Ctrl == nil {
+	if !tab.Ready || tab.Removed || tab.Ctrl == nil {
 		return false
 	}
-	return sessionRuntimeKey(tab.currentSessionPath()) == sessionKey
+	return sessionRuntimeKey(tabCurrentSessionPath(tab)) == sessionKey
 }
 
 // resumeDelivered watches the tab's transcript for growth past baseline — the
@@ -649,7 +649,7 @@ func (a *App) sessionRunsAutopilot(callerSession string) bool {
 			continue
 		}
 		if sp := tab.Ctrl.SessionPath(); sp != "" && sessionRuntimeKey(sp) == key {
-			return tab.autopilot
+			return tab.Autopilot
 		}
 	}
 	// A tool call always comes from a live tab, so reaching this point means

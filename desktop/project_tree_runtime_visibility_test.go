@@ -30,7 +30,7 @@ func TestProjectTreeRuntimeSnapshotLocalizesAutoTopicTitle(t *testing.T) {
 	app.setDesktopLocale("en-US")
 	app.tabs["auto"] = &WorkspaceTab{
 		ID: "auto", Scope: "global", TopicID: "topic-auto",
-		TopicTitle: defaultTopicTitle, topicTitleSource: topicTitleSourceAuto,
+		TopicTitle: defaultTopicTitle, TopicTitleSource: topicTitleSourceAuto,
 		SessionPath: sessionPath,
 	}
 
@@ -110,8 +110,8 @@ func TestKeepOnlyVisibleTabPublishesDetachedRuntimeProjection(t *testing.T) {
 	broadCatalogRefreshes := 0
 	app.projectTreeCatalogRefreshHook = func() { broadCatalogRefreshes++ }
 	events := make(chan runtimeEventEnvelope, 8)
-	app.runtimeEvents.emit = func(ctx context.Context, name string, payload ...any) {
-		events <- runtimeEventEnvelope{ctx: ctx, name: name, payload: append([]any(nil), payload...)}
+	app.runtimeEvents.EmitFn = func(ctx context.Context, name string, payload ...any) {
+		events <- runtimeEventEnvelope{Ctx: ctx, Name: name, Payload: append([]any(nil), payload...)}
 	}
 	t.Cleanup(func() { app.shutdown(context.Background()) })
 
@@ -120,15 +120,15 @@ func TestKeepOnlyVisibleTabPublishesDetachedRuntimeProjection(t *testing.T) {
 	running := &WorkspaceTab{
 		ID: "tab-a", Scope: "project", WorkspaceRoot: projectA,
 		TopicID: "topic-a", TopicTitle: "Running A", SessionPath: sessionA,
-		Ctrl: runningCtrl, Ready: true, disabledMCP: map[string]ServerView{},
+		Ctrl: runningCtrl, Ready: true, DisabledMCP: map[string]ServerView{},
 	}
 	visible := &WorkspaceTab{
 		ID: "tab-b", Scope: "project", WorkspaceRoot: projectB,
 		TopicID: "topic-b", TopicTitle: "Visible B", SessionPath: sessionB,
-		Ctrl: visibleCtrl, Ready: true, disabledMCP: map[string]ServerView{},
+		Ctrl: visibleCtrl, Ready: true, DisabledMCP: map[string]ServerView{},
 	}
-	running.sink = &tabEventSink{tabID: running.ID, app: app}
-	visible.sink = &tabEventSink{tabID: visible.ID, app: app}
+	running.Sink = newTabSink(running.ID, app, nil)
+	visible.Sink = newTabSink(visible.ID, app, nil)
 	app.tabs[running.ID] = running
 	app.tabs[visible.ID] = visible
 	app.tabOrder = []string{running.ID, visible.ID}
@@ -153,14 +153,14 @@ func TestKeepOnlyVisibleTabPublishesDetachedRuntimeProjection(t *testing.T) {
 	for {
 		select {
 		case emitted := <-events:
-			switch emitted.name {
+			switch emitted.Name {
 			case "project-tree:runtime-changed":
-				if len(emitted.payload) != 1 {
-					t.Fatalf("project-tree:runtime-changed payload count = %d, want 1", len(emitted.payload))
+				if len(emitted.Payload) != 1 {
+					t.Fatalf("project-tree:runtime-changed payload count = %d, want 1", len(emitted.Payload))
 				}
-				event, ok := emitted.payload[0].(ProjectTreeRuntimeSnapshot)
+				event, ok := emitted.Payload[0].(ProjectTreeRuntimeSnapshot)
 				if !ok {
-					t.Fatalf("project-tree:runtime-changed payload type = %T, want ProjectTreeRuntimeSnapshot", emitted.payload[0])
+					t.Fatalf("project-tree:runtime-changed payload type = %T, want ProjectTreeRuntimeSnapshot", emitted.Payload[0])
 				}
 				if event.Topics == nil || event.Revision == 0 {
 					t.Fatalf("project-tree:runtime-changed event = %+v, want a versioned runtime snapshot", event)
@@ -171,10 +171,10 @@ func TestKeepOnlyVisibleTabPublishesDetachedRuntimeProjection(t *testing.T) {
 					}
 				}
 			case "project-tree:changed":
-				if len(emitted.payload) != 1 {
-					t.Fatalf("legacy runtime invalidation payload = %#v, want one tagged payload", emitted.payload)
+				if len(emitted.Payload) != 1 {
+					t.Fatalf("legacy runtime invalidation payload = %#v, want one tagged payload", emitted.Payload)
 				}
-				reason, ok := emitted.payload[0].(map[string]string)
+				reason, ok := emitted.Payload[0].(map[string]string)
 				foundLegacy = ok && reason["reason"] == "runtime"
 			}
 			if foundRuntime && foundLegacy {
@@ -195,19 +195,19 @@ func TestProjectTreeCatalogV2CompatibilityEventIsTagged(t *testing.T) {
 	app := NewApp()
 	app.ctx = context.Background()
 	events := make(chan runtimeEventEnvelope, 2)
-	app.runtimeEvents.emit = func(ctx context.Context, name string, payload ...any) {
-		events <- runtimeEventEnvelope{ctx: ctx, name: name, payload: append([]any(nil), payload...)}
+	app.runtimeEvents.EmitFn = func(ctx context.Context, name string, payload ...any) {
+		events <- runtimeEventEnvelope{Ctx: ctx, Name: name, Payload: append([]any(nil), payload...)}
 	}
 
 	app.emitProjectTreeChangedV2(7, nil, "metadata")
 	first := <-events
 	second := <-events
-	if first.name != "project-tree:changed-v2" || second.name != "project-tree:changed" {
+	if first.Name != "project-tree:changed-v2" || second.Name != "project-tree:changed" {
 		t.Fatalf("catalog events = %#v, %#v, want v2 followed by compatibility event", first, second)
 	}
-	reason, ok := second.payload[0].(map[string]string)
+	reason, ok := second.Payload[0].(map[string]string)
 	if !ok || reason["reason"] != "catalog-v2" {
-		t.Fatalf("catalog compatibility payload = %#v, want reason catalog-v2", second.payload)
+		t.Fatalf("catalog compatibility payload = %#v, want reason catalog-v2", second.Payload)
 	}
 }
 
@@ -217,8 +217,8 @@ func TestOpenProjectTabPublishesTaggedRuntimeInvalidation(t *testing.T) {
 	app.ctx = context.Background()
 	t.Cleanup(func() { app.shutdown(context.Background()) })
 	events := make(chan runtimeEventEnvelope, 8)
-	app.runtimeEvents.emit = func(ctx context.Context, name string, payload ...any) {
-		events <- runtimeEventEnvelope{ctx: ctx, name: name, payload: append([]any(nil), payload...)}
+	app.runtimeEvents.EmitFn = func(ctx context.Context, name string, payload ...any) {
+		events <- runtimeEventEnvelope{Ctx: ctx, Name: name, Payload: append([]any(nil), payload...)}
 	}
 	projectRoot := t.TempDir()
 	topic, err := app.CreateTopic("project", projectRoot, "Stable row")
@@ -233,13 +233,13 @@ func TestOpenProjectTabPublishesTaggedRuntimeInvalidation(t *testing.T) {
 	for {
 		select {
 		case event := <-events:
-			if event.name != "project-tree:changed" {
+			if event.Name != "project-tree:changed" {
 				continue
 			}
-			if len(event.payload) != 1 {
+			if len(event.Payload) != 1 {
 				continue
 			}
-			reason, ok := event.payload[0].(map[string]string)
+			reason, ok := event.Payload[0].(map[string]string)
 			if !ok || reason["reason"] != "runtime" {
 				continue
 			}

@@ -43,8 +43,8 @@ func new456AppWithTab(t *testing.T, tabID, path string) (*App, *WorkspaceTab) {
 	app.readyHook = func() {}
 	tab := app.createTabEntryWithID("global", globalTabWorkspaceRoot(), "", tabID)
 	tab.SessionPath = path
-	tab.sink = &tabEventSink{tabID: tab.ID, app: app}
-	installNoopRuntimeEvents(app, tab.sink)
+	tab.Sink = newTabSink(tab.ID, app, nil)
+	installNoopRuntimeEvents(app, tab.Sink)
 	app.mu.Lock()
 	app.tabs[tab.ID] = tab
 	app.tabOrder = []string{tab.ID}
@@ -54,7 +54,7 @@ func new456AppWithTab(t *testing.T, tabID, path string) (*App, *WorkspaceTab) {
 		if ctrl := app.controllerForTab(tab); ctrl != nil {
 			ctrl.Close()
 		}
-		tab.releaseSessionLease()
+		tab.ReleaseSessionLease()
 	})
 	return app, tab
 }
@@ -159,24 +159,24 @@ func TestLeaseBlockedTabReclaimsAfterZombieSiblingRelease(t *testing.T) {
 	// after the lease bind.
 	zombie := app.createTabEntryWithID("global", globalTabWorkspaceRoot(), "", "zombie")
 	zombie.SessionPath = path
-	zombie.sink = &tabEventSink{tabID: zombie.ID, app: app}
-	if err := zombie.ensureSessionLease(path); err != nil {
+	zombie.Sink = newTabSink(zombie.ID, app, nil)
+	if err := tabEnsureSessionLease(zombie, path); err != nil {
 		t.Fatalf("zombie lease bind: %v", err)
 	}
 	app.mu.Lock()
 	app.tabs[zombie.ID] = zombie
 	app.tabOrder = append(app.tabOrder, zombie.ID)
 	app.mu.Unlock()
-	t.Cleanup(func() { zombie.releaseSessionLease() })
+	t.Cleanup(func() { zombie.ReleaseSessionLease() })
 
 	// Pre-fix this failed with ErrSessionLeaseHeld forever (the sibling veto).
 	if err := app.ensureTabSessionLeaseForRebuild(blocked, path, ""); err != nil {
 		t.Fatalf("startup bind against own zombie holder: %v", err)
 	}
-	if blocked.sessionLeaseRuntimeKey() != key {
-		t.Fatalf("blocked tab lease key = %q, want %q", blocked.sessionLeaseRuntimeKey(), key)
+	if blocked.SessionLeaseRuntimeKey() != key {
+		t.Fatalf("blocked tab lease key = %q, want %q", blocked.SessionLeaseRuntimeKey(), key)
 	}
-	if zombie.sessionLeaseRuntimeKey() != "" {
+	if zombie.SessionLeaseRuntimeKey() != "" {
 		t.Fatal("zombie sibling still holds the lease after the reclaim")
 	}
 	// The zombie's registry entry must not survive as a phantom owner.
@@ -200,7 +200,7 @@ func TestLeaseBlockedTabStillRefusesFunctionalSibling(t *testing.T) {
 
 	owner := app.createTabEntryWithID("global", globalTabWorkspaceRoot(), "", "owner")
 	owner.SessionPath = path
-	owner.sink = &tabEventSink{tabID: owner.ID, app: app}
+	owner.Sink = newTabSink(owner.ID, app, nil)
 	ctrl := control.New(control.Options{
 		Executor:    agent.New(nil, nil, agent.NewSession("system"), agent.Options{}, event.Discard),
 		SessionPath: path,
@@ -208,20 +208,20 @@ func TestLeaseBlockedTabStillRefusesFunctionalSibling(t *testing.T) {
 	})
 	owner.Ctrl = ctrl
 	t.Cleanup(ctrl.Close)
-	if err := owner.ensureSessionLease(path); err != nil {
+	if err := tabEnsureSessionLease(owner, path); err != nil {
 		t.Fatalf("owner lease bind: %v", err)
 	}
 	app.mu.Lock()
 	app.tabs[owner.ID] = owner
 	app.tabOrder = append(app.tabOrder, owner.ID)
 	app.mu.Unlock()
-	t.Cleanup(func() { owner.releaseSessionLease() })
+	t.Cleanup(func() { owner.ReleaseSessionLease() })
 
 	err := app.ensureTabSessionLeaseForRebuild(blocked, path, "")
 	if !errors.Is(err, agent.ErrSessionLeaseHeld) {
 		t.Fatalf("bind against a functional sibling = %v, want ErrSessionLeaseHeld", err)
 	}
-	if owner.sessionLeaseRuntimeKey() == "" {
+	if owner.SessionLeaseRuntimeKey() == "" {
 		t.Fatal("functional sibling lost its lease")
 	}
 }
@@ -276,15 +276,15 @@ func TestTakeoverSessionAdoptsSelfHeldSession(t *testing.T) {
 
 	zombie := app.createTabEntryWithID("global", globalTabWorkspaceRoot(), "", "zombie")
 	zombie.SessionPath = path
-	zombie.sink = &tabEventSink{tabID: zombie.ID, app: app}
-	if err := zombie.ensureSessionLease(path); err != nil {
+	zombie.Sink = newTabSink(zombie.ID, app, nil)
+	if err := tabEnsureSessionLease(zombie, path); err != nil {
 		t.Fatalf("zombie lease bind: %v", err)
 	}
 	app.mu.Lock()
 	app.tabs[zombie.ID] = zombie
 	app.tabOrder = append(app.tabOrder, zombie.ID)
 	app.mu.Unlock()
-	t.Cleanup(func() { zombie.releaseSessionLease() })
+	t.Cleanup(func() { zombie.ReleaseSessionLease() })
 
 	if err := app.TakeoverSession(blocked.ID, "wait"); err != nil {
 		t.Fatalf("takeover of a self-held session: %v", err)
@@ -292,10 +292,10 @@ func TestTakeoverSessionAdoptsSelfHeldSession(t *testing.T) {
 	if ctrl := app.controllerForTab(blocked); ctrl == nil {
 		t.Fatal("adopted tab has no controller")
 	}
-	if blocked.sessionLeaseRuntimeKey() != key {
-		t.Fatalf("adopted tab lease key = %q, want %q", blocked.sessionLeaseRuntimeKey(), key)
+	if blocked.SessionLeaseRuntimeKey() != key {
+		t.Fatalf("adopted tab lease key = %q, want %q", blocked.SessionLeaseRuntimeKey(), key)
 	}
-	if zombie.sessionLeaseRuntimeKey() != "" {
+	if zombie.SessionLeaseRuntimeKey() != "" {
 		t.Fatal("zombie still holds the lease after the adoption")
 	}
 }

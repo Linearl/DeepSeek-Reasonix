@@ -502,7 +502,7 @@ func (a *App) TrySubagentProfile(input SubagentProfileInput, task string) (strin
 	// Resolve config against the active tab's workspace, not the desktop
 	// process's CWD — project-level reasonix.toml (sandbox roots, permissions)
 	// must apply to the try run exactly as it would to a real session there.
-	// Snapshot under the lock: WorkspaceRoot is rewritten under a.mu (spelling
+	// Snapshot under the lock: WorkspaceRoot is rewritten under a.Mu (spelling
 	// normalization, session-binding redirects) and must not be read bare.
 	root := ""
 	a.mu.RLock()

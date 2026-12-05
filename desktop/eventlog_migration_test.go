@@ -57,7 +57,7 @@ func TestEventLogMigrationCollectClassifies(t *testing.T) {
 	snapshot := filepath.Join(sessions, "s1.pre-repair-20261030T144135")
 	write(filepath.Join(snapshot, "s1.events.jsonl"))
 	// 非 events 文件不该被收
-	write(filepath.Join(sessions, "s1.turns.jsonl"))
+	write(filepath.Join(sessions, "s1.Turns.jsonl"))
 
 	targets, backups, warnings, err := eventLogMigrationCollect(root)
 	if err != nil {

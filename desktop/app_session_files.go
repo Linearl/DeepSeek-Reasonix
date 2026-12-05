@@ -13,7 +13,6 @@ import (
 
 	"reasonix/internal/agent"
 	"reasonix/internal/config"
-	"reasonix/internal/control"
 	"reasonix/internal/sessioncatalog"
 	"reasonix/internal/store"
 )
@@ -102,7 +101,7 @@ func tabSessionDir(tab *WorkspaceTab) string {
 func tabRuntimeSessionDir(tab *WorkspaceTab) string {
 	if tab != nil && tab.Ctrl != nil {
 		if dir, ok := safeControllerSessionDir(tab.Ctrl); ok && strings.TrimSpace(dir) != "" {
-			if path := strings.TrimSpace(tab.currentSessionPath()); path != "" {
+			if path := strings.TrimSpace(tabCurrentSessionPath(tab)); path != "" {
 				if _, _, err := validateSessionPath(dir, path); err == nil {
 					return dir
 				}
@@ -735,7 +734,7 @@ func (a *App) resumeSessionForTab(tabID, path string, followContinuation bool) (
 	if err != nil {
 		return nil, err
 	}
-	if sessionRuntimeKey(tab.currentSessionPath()) == sessionRuntimeKey(sessionPath) {
+	if sessionRuntimeKey(tabCurrentSessionPath(tab)) == sessionRuntimeKey(sessionPath) {
 		a.mu.RLock()
 		takeoverSpectator := a.tabs[tab.ID] == tab && tab.Takeover.Spectator
 		a.mu.RUnlock()
@@ -809,7 +808,7 @@ func (a *App) OpenChannelSessionForTab(tabID, path string) ([]HistoryMessage, er
 	if err != nil {
 		return nil, err
 	}
-	if sessionRuntimeKey(tab.currentSessionPath()) != sessionRuntimeKey(sessionPath) {
+	if sessionRuntimeKey(tabCurrentSessionPath(tab)) != sessionRuntimeKey(sessionPath) {
 		if err := a.rebindTabToLoadedSessionPath(tab, sessionPath, loaded); err != nil {
 			return nil, err
 		}
@@ -831,7 +830,7 @@ func (a *App) OpenChannelSessionPageForTab(tabID, path string, limit int) (Histo
 	if err != nil {
 		return HistoryPage{}, err
 	}
-	if sessionRuntimeKey(tab.currentSessionPath()) != sessionRuntimeKey(sessionPath) {
+	if sessionRuntimeKey(tabCurrentSessionPath(tab)) != sessionRuntimeKey(sessionPath) {
 		if err := a.rebindTabToLoadedSessionPath(tab, sessionPath, loaded); err != nil {
 			return HistoryPage{}, err
 		}

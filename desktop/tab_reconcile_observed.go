@@ -22,7 +22,7 @@ type reconcileObservation struct {
 	memoHit bool
 	walkMs  time.Duration
 	// stale (tl1500 刀①) marks the entry-level snapshot fallback: a writer
-	// held or queued on a.mu, so the entry answered "binding unchanged" from
+	// held or queued on a.Mu, so the entry answered "binding unchanged" from
 	// the tab's own session path without probing (no memo, no walk, no apply).
 	stale bool
 }
@@ -56,11 +56,11 @@ func (a *App) reconcileTabWithPinnedSessionMetaObserved(tab *WorkspaceTab, mark 
 	if !entryFresh {
 		// tl1500 刀①: 写锁被持有/排队时不排队应答——「无法探测变更」按
 		// 「绑定未变」处理：tab 自身的绑定路径原样作为 settled 结果返回
-		// （与 memo 命中同形状），绝不进入走 a.mu 的 memo/apply 后段。无
+		// （与 memo 命中同形状），绝不进入走 a.Mu 的 memo/apply 后段。无
 		// 绑定路径则按无绑定应答。切 tab 绑定/文件/记忆等读者在保存家族
 		// 占锁期间由此保持 <100ms 返回（2026-11-08 装机挂死主链）。
 		obs.stale = true
-		slog.Warn("desktop: session reconcile stale fallback (writer holds a.mu; tl1500 刀①)",
+		slog.Warn("desktop: session reconcile stale fallback (writer holds a.Mu; tl1500 刀①)",
 			"tab", tab.ID, "cause", "binding_snapshot_stale")
 		a.logSlowSessionReconcile(tab, start, "stale_snapshot", time.Since(start))
 		if sessionPath != "" {
@@ -130,7 +130,7 @@ func (a *App) reconcileTabWithPinnedSessionMetaObserved(tab *WorkspaceTab, mark 
 		a.storeTabReconcileResult(tab, "", false)
 		return "", false, obs
 	}
-	if scope == "project" && binding.scope != "project" && normalizeProjectRoot(workspaceRoot) != "" {
+	if scope == "project" && binding.Scope != "project" && normalizeProjectRoot(workspaceRoot) != "" {
 		if root, ok := safeControllerWorkspaceRoot(ctrl); ok && sameProjectRoot(root, workspaceRoot) {
 			a.storeTabReconcileResult(tab, "", false)
 			return "", false, obs
@@ -141,8 +141,8 @@ func (a *App) reconcileTabWithPinnedSessionMetaObserved(tab *WorkspaceTab, mark 
 	a.applySessionBindingToTab(tab, binding)
 	applyMs := time.Since(applyStart)
 	a.logSlowSessionReconcile(tab, start, "apply", applyMs)
-	a.storeTabReconcileResult(tab, binding.path, true)
-	return binding.path, true, obs
+	a.storeTabReconcileResult(tab, binding.Path, true)
+	return binding.Path, true, obs
 }
 
 func (a *App) reconcileTabWithSessionPath(tab *WorkspaceTab, sessionPath string) (string, bool) {
@@ -152,11 +152,11 @@ func (a *App) reconcileTabWithSessionPath(tab *WorkspaceTab, sessionPath string)
 // readReconcileEntry reads the reconcile inputs (tab identity + binding
 // fields). tl1500 刀①: TryRLock first — on success this is the exact locked
 // read the old entry did, plus a binding-snapshot publish; when a writer holds
-// or queues on a.mu, fresh=false and only the tab's own session path is
+// or queues on a.Mu, fresh=false and only the tab's own session path is
 // served, letting the caller treat "cannot probe for changes" as "binding
 // unchanged" instead of joining the reader convoy. The lock-free field read in
 // the stale arm follows the activeWorkspaceRoot precedent (binding reads may
-// be served outside a.mu when the probing lock is unavailable).
+// be served outside a.Mu when the probing lock is unavailable).
 func (a *App) readReconcileEntry(tab *WorkspaceTab) (sessionPath string, ctrl control.SessionAPI, scope, workspaceRoot string, current *WorkspaceTab, fresh bool) {
 	if a.mu.TryRLock() {
 		current = a.tabs[tab.ID]
@@ -176,7 +176,7 @@ func (a *App) readReconcileEntry(tab *WorkspaceTab) (sessionPath string, ctrl co
 // reconcileTabWithSessionPath: identical body, with the resolve/apply
 // sub-steps announced to the effort-read phase trail when mark is non-nil.
 // The split matters during congestion — the binding walk (disk) and the
-// apply (App.mu publish, where field samples queued for 90s+) are different
+// apply (App.Mu publish, where field samples queued for 90s+) are different
 // culprits behind the same reconcile_ms.
 func (a *App) reconcileTabWithSessionPathMarked(tab *WorkspaceTab, sessionPath string, mark func(phase string)) (string, bool) {
 	if tab == nil || strings.TrimSpace(sessionPath) == "" {
@@ -193,5 +193,5 @@ func (a *App) reconcileTabWithSessionPathMarked(tab *WorkspaceTab, sessionPath s
 		mark("apply")
 	}
 	a.applySessionBindingToTab(tab, binding)
-	return binding.path, true
+	return binding.Path, true
 }

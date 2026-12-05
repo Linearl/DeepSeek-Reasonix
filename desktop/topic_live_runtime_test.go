@@ -41,11 +41,11 @@ func TestStartTopicActivationPrefersLiveRuntimeOverRepresentative(t *testing.T) 
 		Label:          "stub-model",
 		Ready:          true,
 		ActivityStatus: topicStatusPaused,
-		disabledMCP:    map[string]ServerView{},
+		DisabledMCP:    map[string]ServerView{},
 	}
-	live.sink = &tabEventSink{tabID: live.ID, app: app}
-	installNoopRuntimeEvents(app, live.sink)
-	if err := live.ensureSessionLease(livePath); err != nil {
+	live.Sink = newTabSink(live.ID, app, nil)
+	installNoopRuntimeEvents(app, live.Sink)
+	if err := tabEnsureSessionLease(live, livePath); err != nil {
 		t.Fatalf("ensureSessionLease live: %v", err)
 	}
 	app.detachedSessions[sessionRuntimeKey(livePath)] = live
@@ -71,8 +71,8 @@ func TestStartTopicActivationPrefersLiveRuntimeOverRepresentative(t *testing.T) 
 	if tab.Ctrl != stub {
 		t.Fatal("clicking the live topic row opened the catalog representative instead of attaching the live controller")
 	}
-	if sessionRuntimeKey(tab.currentSessionPath()) != sessionRuntimeKey(livePath) {
-		t.Fatalf("session path = %q, want live %q", tab.currentSessionPath(), livePath)
+	if sessionRuntimeKey(tabCurrentSessionPath(tab)) != sessionRuntimeKey(livePath) {
+		t.Fatalf("session path = %q, want live %q", tabCurrentSessionPath(tab), livePath)
 	}
 	if stub.closed.Load() {
 		t.Fatal("live controller was closed while attaching")
@@ -110,11 +110,11 @@ func TestStartTopicActivationReadyDoesNotWaitForRebuildMutex(t *testing.T) {
 		Ctrl:          stubA,
 		Label:         "stub-a",
 		Ready:         true,
-		disabledMCP:   map[string]ServerView{},
+		DisabledMCP:   map[string]ServerView{},
 	}
-	tabA.sink = &tabEventSink{tabID: tabA.ID, app: app}
-	installNoopRuntimeEvents(app, tabA.sink)
-	if err := tabA.ensureSessionLease(pathA); err != nil {
+	tabA.Sink = newTabSink(tabA.ID, app, nil)
+	installNoopRuntimeEvents(app, tabA.Sink)
+	if err := tabEnsureSessionLease(tabA, pathA); err != nil {
 		t.Fatalf("ensureSessionLease A: %v", err)
 	}
 	app.tabs[tabA.ID] = tabA
@@ -132,11 +132,11 @@ func TestStartTopicActivationReadyDoesNotWaitForRebuildMutex(t *testing.T) {
 		Ctrl:          stubB,
 		Label:         "stub-b",
 		Ready:         true,
-		disabledMCP:   map[string]ServerView{},
+		DisabledMCP:   map[string]ServerView{},
 	}
-	live.sink = &tabEventSink{tabID: live.ID, app: app}
-	installNoopRuntimeEvents(app, live.sink)
-	if err := live.ensureSessionLease(liveB); err != nil {
+	live.Sink = newTabSink(live.ID, app, nil)
+	installNoopRuntimeEvents(app, live.Sink)
+	if err := tabEnsureSessionLease(live, liveB); err != nil {
 		t.Fatalf("ensureSessionLease B: %v", err)
 	}
 	app.detachedSessions[sessionRuntimeKey(liveB)] = live
@@ -312,11 +312,11 @@ func TestStartTopicActivationAttachesPausedLiveWhenOpeningCoveringParent(t *test
 		Label:          "stub-model",
 		Ready:          true,
 		ActivityStatus: topicStatusPaused,
-		disabledMCP:    map[string]ServerView{},
+		DisabledMCP:    map[string]ServerView{},
 	}
-	live.sink = &tabEventSink{tabID: live.ID, app: app}
-	installNoopRuntimeEvents(app, live.sink)
-	if err := live.ensureSessionLease(livePath); err != nil {
+	live.Sink = newTabSink(live.ID, app, nil)
+	installNoopRuntimeEvents(app, live.Sink)
+	if err := tabEnsureSessionLease(live, livePath); err != nil {
 		t.Fatalf("ensureSessionLease live: %v", err)
 	}
 	app.detachedSessions[sessionRuntimeKey(livePath)] = live
@@ -341,8 +341,8 @@ func TestStartTopicActivationAttachesPausedLiveWhenOpeningCoveringParent(t *test
 	if tab.Ctrl != stub {
 		t.Fatal("clicking the covering parent opened the catalog leaf instead of attaching the paused live controller")
 	}
-	if sessionRuntimeKey(tab.currentSessionPath()) != sessionRuntimeKey(livePath) {
-		t.Fatalf("session path = %q, want live %q (parent %q leaf %q)", tab.currentSessionPath(), livePath, parent, leaf)
+	if sessionRuntimeKey(tabCurrentSessionPath(tab)) != sessionRuntimeKey(livePath) {
+		t.Fatalf("session path = %q, want live %q (parent %q leaf %q)", tabCurrentSessionPath(tab), livePath, parent, leaf)
 	}
 	if ticket.Meta.SessionPath != "" && sessionRuntimeKey(ticket.Meta.SessionPath) != sessionRuntimeKey(livePath) {
 		t.Fatalf("ticket session path = %q, want live %q", ticket.Meta.SessionPath, livePath)

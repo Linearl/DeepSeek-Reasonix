@@ -32,14 +32,14 @@ func (a *App) takeoverTabStateAt(tab *WorkspaceTab, epoch, path string) takeover
 	}
 	a.mu.RLock()
 	defer a.mu.RUnlock()
-	if a.runtimeEpochForTabLocked(tab) != epoch || sessionRuntimeKey(tab.currentSessionPath()) != sessionRuntimeKey(path) {
+	if a.runtimeEpochForTabLocked(tab) != epoch || sessionRuntimeKey(tabCurrentSessionPath(tab)) != sessionRuntimeKey(path) {
 		return takeoverTabUnavailable
 	}
 	return a.takeoverTabStateLocked(tab)
 }
 
 func (a *App) takeoverTabStateLocked(tab *WorkspaceTab) takeoverTabState {
-	if a.tabs[tab.ID] != tab || tab.removed {
+	if a.tabs[tab.ID] != tab || tab.Removed {
 		return takeoverTabUnavailable
 	}
 	if tab.Ctrl == nil && tab.StartupErrLeaseHeld {
@@ -57,7 +57,7 @@ func (a *App) markLocalTakeoverSpectator(tab *WorkspaceTab) {
 	}
 	marked := false
 	a.mu.Lock()
-	if a.tabs[tab.ID] == tab && !tab.removed {
+	if a.tabs[tab.ID] == tab && !tab.Removed {
 		tab.ReadOnly = true
 		tab.Takeover.Spectator = true
 		a.saveTabsLocked()
@@ -107,16 +107,16 @@ func (a *App) promoteLocalTakeoverSpectator(
 ) error {
 	a.runtimeAdmissionMu.Lock()
 	defer a.runtimeAdmissionMu.Unlock()
-	tab.turnStartMu.Lock()
-	defer tab.turnStartMu.Unlock()
+	tab.TurnStartMu.Lock()
+	defer tab.TurnStartMu.Unlock()
 
 	a.mu.RLock()
-	valid := a.tabs[tab.ID] == tab && !tab.removed && tab.Ctrl != nil && tab.ReadOnly && tab.Takeover.Spectator &&
+	valid := a.tabs[tab.ID] == tab && !tab.Removed && tab.Ctrl != nil && tab.ReadOnly && tab.Takeover.Spectator &&
 		a.runtimeEpochForTabLocked(tab) == sourceEpoch &&
-		sessionRuntimeKey(tab.currentSessionPath()) == sessionRuntimeKey(path)
+		sessionRuntimeKey(tabCurrentSessionPath(tab)) == sessionRuntimeKey(path)
 	source := snapshotTabRuntimeLocked(tab)
 	a.mu.RUnlock()
-	if !valid || tab.sessionLeaseRuntimeKey() != "" || controllerHasActiveRuntimeWork(source.ctrl) {
+	if !valid || tab.SessionLeaseRuntimeKey() != "" || controllerHasActiveRuntimeWork(source.Ctrl) {
 		a.endFailedTakeover(record, client, grant)
 		return fmt.Errorf("tab changed while reclaiming the session; retry")
 	}
@@ -150,8 +150,8 @@ func (a *App) promoteLocalTakeoverSpectator(
 			candidate.close()
 		}
 	}()
-	desiredRuntime := source.normalizedRuntime()
-	configureControllerRuntime(candidate.ctrl, source.ctrl, desiredRuntime)
+	desiredRuntime := source.NormalizedRuntime()
+	configureControllerRuntime(candidate.ctrl, source.Ctrl, desiredRuntime)
 	restoredRuntime, err := normalizeRestoredControllerRuntime(candidate.ctrl, desiredRuntime)
 	if err != nil {
 		return a.failLocalSpectatorTakeover(key, lease, record, client, grant, fmt.Errorf("restore reclaimed runtime: %w", err))
@@ -159,10 +159,10 @@ func (a *App) promoteLocalTakeoverSpectator(
 	candidate.runtime = restoredRuntime
 
 	a.mu.Lock()
-	valid = a.tabs[tab.ID] == tab && !tab.removed && tab.Ctrl == source.ctrl && tab.ReadOnly && tab.Takeover.Spectator &&
+	valid = a.tabs[tab.ID] == tab && !tab.Removed && tab.Ctrl == source.Ctrl && tab.ReadOnly && tab.Takeover.Spectator &&
 		a.runtimeEpochForTabLocked(tab) == sourceEpoch &&
-		sessionRuntimeKey(tab.currentSessionPath()) == key
-	if !valid || tab.sessionLeaseRuntimeKey() != "" {
+		sessionRuntimeKey(tabCurrentSessionPath(tab)) == key
+	if !valid || tab.SessionLeaseRuntimeKey() != "" {
 		a.mu.Unlock()
 		return a.failLocalSpectatorTakeover(key, lease, record, client, grant, fmt.Errorf("tab changed while reclaiming the session; retry"))
 	}
@@ -170,22 +170,22 @@ func (a *App) promoteLocalTakeoverSpectator(
 		a.mu.Unlock()
 		return a.failLocalSpectatorTakeover(key, lease, record, client, grant, fmt.Errorf("bind reclaimed session authority: %w", err))
 	}
-	oldCtrl, oldSink := tab.Ctrl, tab.sink
-	tab.adoptSessionLease(lease)
+	oldCtrl, oldSink := tab.Ctrl, tab.Sink
+	tabAdoptSessionLease(tab, lease)
 	tab.Ctrl = candidate.ctrl
-	tab.sink = candidate.sink
+	tab.Sink = candidate.sink
 	tab.SessionPath = path
-	tab.model = candidate.model
+	tab.Model = candidate.model
 	tab.Label = candidate.ctrl.Label()
 	applyNormalizedRuntimeToTabLocked(tab, candidate.runtime)
 	tab.Takeover.Spectator = false
 	tab.Ready = true
 	clearTabStartupError(tab)
 	tab.ActivityStatus = ""
-	tab.replaceTelemetry(candidate.telemetry, key)
-	if tab.sink != nil {
-		tab.sink.setBinding(tab.ID, a, tab.SessionGeneration)
-		tab.sink.setContext(a.ctx)
+	tab.ReplaceTelemetry(candidate.telemetry, key)
+	if tab.Sink != nil {
+		tab.Sink.SetBinding(tab.ID, newHostApp(a), tab.SessionGeneration)
+		tab.Sink.SetContext(a.ctx)
 	}
 	a.supersedeTabBuildLocked(tab)
 	newEpoch := a.advanceSessionRuntimeEpochLocked(tab)
@@ -200,8 +200,8 @@ func (a *App) promoteLocalTakeoverSpectator(
 	a.setTabReadOnly(tab.ID, false)
 	a.attachTakeoverMirror(tab.ID, path)
 	if oldSink != nil {
-		oldSink.setBinding("", nil)
-		oldSink.clearContext()
+		oldSink.SetBinding("", nil)
+		oldSink.ClearContext()
 	}
 	if oldCtrl != nil {
 		oldCtrl.Close()

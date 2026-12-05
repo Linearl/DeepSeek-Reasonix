@@ -29,7 +29,7 @@ func (r *exactTurnRunner) Run(ctx context.Context, _ string) error {
 func TestTurnRuntimeAPIRoutesStopAnswerAndReplayByExactTurn(t *testing.T) {
 	dir := t.TempDir()
 	runner := &exactTurnRunner{started: make(chan struct{})}
-	sink := &tabEventSink{tabID: "tab", ctx: context.Background()}
+	sink := newTabSink("tab", nil, context.Background())
 	terminal := make(chan event.Event, 1)
 	sink.SetBotSink(event.FuncSink(func(e event.Event) {
 		if e.Kind == event.TurnDone {
@@ -41,9 +41,9 @@ func TestTurnRuntimeAPIRoutesStopAnswerAndReplayByExactTurn(t *testing.T) {
 		SessionPath: filepath.Join(dir, "session.jsonl"),
 	})
 	t.Cleanup(ctrl.Close)
-	tab := &WorkspaceTab{ID: "tab", Scope: "global", Ready: true, Ctrl: ctrl, sink: sink}
+	tab := &WorkspaceTab{ID: "tab", Scope: "global", Ready: true, Ctrl: ctrl, Sink: sink}
 	app := &App{tabs: map[string]*WorkspaceTab{tab.ID: tab}, activeTabID: tab.ID}
-	sink.app = app
+	setSinkApp(sink, app)
 
 	start, err := app.StartTurnForTab(tab.ID, "hold this turn", "submission-1")
 	if err != nil {
@@ -107,7 +107,7 @@ func TestTurnRuntimeAPIRoutesStopAnswerAndReplayByExactTurn(t *testing.T) {
 func TestInterruptTurnForTabStopsActiveWorkDespiteStaleTurnID(t *testing.T) {
 	dir := t.TempDir()
 	runner := &exactTurnRunner{started: make(chan struct{})}
-	sink := &tabEventSink{tabID: "tab", ctx: context.Background()}
+	sink := newTabSink("tab", nil, context.Background())
 	terminal := make(chan event.Event, 1)
 	sink.SetBotSink(event.FuncSink(func(e event.Event) {
 		if e.Kind == event.TurnDone {
@@ -119,9 +119,9 @@ func TestInterruptTurnForTabStopsActiveWorkDespiteStaleTurnID(t *testing.T) {
 		SessionPath: filepath.Join(dir, "session.jsonl"),
 	})
 	t.Cleanup(ctrl.Close)
-	tab := &WorkspaceTab{ID: "tab", Scope: "global", Ready: true, Ctrl: ctrl, sink: sink}
+	tab := &WorkspaceTab{ID: "tab", Scope: "global", Ready: true, Ctrl: ctrl, Sink: sink}
 	app := &App{tabs: map[string]*WorkspaceTab{tab.ID: tab}, activeTabID: tab.ID}
-	sink.app = app
+	setSinkApp(sink, app)
 
 	if err := app.InterruptTurnForTab(tab.ID, "turn_none"); !errors.Is(err, errTurnNotRunning) {
 		t.Fatalf("idle stop = %v, want %v", err, errTurnNotRunning)
@@ -153,12 +153,12 @@ func TestInterruptTurnForTabStopsActiveWorkDespiteStaleTurnID(t *testing.T) {
 
 func TestStartTurnForTabReturnsManagementDispositionWithoutTurnID(t *testing.T) {
 	dir := t.TempDir()
-	sink := &tabEventSink{tabID: "tab", ctx: context.Background()}
+	sink := newTabSink("tab", nil, context.Background())
 	ctrl := control.New(control.Options{SessionDir: dir, SessionPath: filepath.Join(dir, "session.jsonl"), Sink: sink})
 	t.Cleanup(ctrl.Close)
-	tab := &WorkspaceTab{ID: "tab", Scope: "global", Ready: true, Ctrl: ctrl, sink: sink}
+	tab := &WorkspaceTab{ID: "tab", Scope: "global", Ready: true, Ctrl: ctrl, Sink: sink}
 	app := &App{tabs: map[string]*WorkspaceTab{tab.ID: tab}, activeTabID: tab.ID}
-	sink.app = app
+	setSinkApp(sink, app)
 
 	start, err := app.StartTurnForTab(tab.ID, "/context", "submission-management")
 	if err != nil {
@@ -185,16 +185,16 @@ func TestStartTurnForTabReturnsManagementDispositionWithoutTurnID(t *testing.T) 
 func TestStartTurnForTabAnswersWithAdmittingControllerReceipt(t *testing.T) {
 	dir := t.TempDir()
 	runner := &exactTurnRunner{started: make(chan struct{})}
-	sink := &tabEventSink{tabID: "tab", ctx: context.Background()}
+	sink := newTabSink("tab", nil, context.Background())
 	terminal := make(chan event.Event, 1)
 	sink.SetBotSink(event.FuncSink(func(e event.Event) {
 		if e.Kind == event.TurnDone {
 			terminal <- e
 		}
 	}))
-	tab := &WorkspaceTab{ID: "tab", Scope: "global", Ready: true, sink: sink}
+	tab := &WorkspaceTab{ID: "tab", Scope: "global", Ready: true, Sink: sink}
 	app := &App{tabs: map[string]*WorkspaceTab{tab.ID: tab}, activeTabID: tab.ID}
-	sink.app = app
+	setSinkApp(sink, app)
 
 	replacementDir := t.TempDir()
 	replacement := control.New(control.Options{SessionDir: replacementDir, SessionPath: filepath.Join(replacementDir, "session.jsonl")})
@@ -245,7 +245,7 @@ func TestStartTurnForTabAnswersWithAdmittingControllerReceipt(t *testing.T) {
 func TestStartTurnForTabRejectsManagementDuringActiveTurn(t *testing.T) {
 	dir := t.TempDir()
 	runner := &exactTurnRunner{started: make(chan struct{})}
-	sink := &tabEventSink{tabID: "tab", ctx: context.Background()}
+	sink := newTabSink("tab", nil, context.Background())
 	terminal := make(chan event.Event, 1)
 	sink.SetBotSink(event.FuncSink(func(e event.Event) {
 		if e.Kind == event.TurnDone {
@@ -257,9 +257,9 @@ func TestStartTurnForTabRejectsManagementDuringActiveTurn(t *testing.T) {
 		SessionPath: filepath.Join(dir, "session.jsonl"),
 	})
 	t.Cleanup(ctrl.Close)
-	tab := &WorkspaceTab{ID: "tab", Scope: "global", Ready: true, Ctrl: ctrl, sink: sink}
+	tab := &WorkspaceTab{ID: "tab", Scope: "global", Ready: true, Ctrl: ctrl, Sink: sink}
 	app := &App{tabs: map[string]*WorkspaceTab{tab.ID: tab}, activeTabID: tab.ID}
-	sink.app = app
+	setSinkApp(sink, app)
 
 	start, err := app.StartTurnForTab(tab.ID, "hold this turn", "submission-active")
 	if err != nil {
@@ -323,7 +323,7 @@ func TestInterruptTurnForTabDrivesStopEscalationLevels(t *testing.T) {
 		}
 	})
 	runner := &wedgedTurnRunner{started: make(chan struct{}, 1), release: make(chan struct{})}
-	sink := &tabEventSink{tabID: "tab", ctx: context.Background()}
+	sink := newTabSink("tab", nil, context.Background())
 	sink.SetBotSink(event.FuncSink(func(event.Event) {}))
 	ctrl := control.New(control.Options{
 		Runner: runner, Sink: sink, SessionDir: dir,
@@ -331,9 +331,9 @@ func TestInterruptTurnForTabDrivesStopEscalationLevels(t *testing.T) {
 	})
 	t.Cleanup(ctrl.Close)
 	t.Cleanup(func() { close(runner.release) })
-	tab := &WorkspaceTab{ID: "tab", Scope: "global", Ready: true, Ctrl: ctrl, sink: sink}
+	tab := &WorkspaceTab{ID: "tab", Scope: "global", Ready: true, Ctrl: ctrl, Sink: sink}
 	app := &App{tabs: map[string]*WorkspaceTab{tab.ID: tab}, activeTabID: tab.ID}
-	sink.app = app
+	setSinkApp(sink, app)
 
 	if _, err := app.StartTurnForTab(tab.ID, "wedged turn", "submission-1"); err != nil {
 		t.Fatalf("StartTurnForTab: %v", err)

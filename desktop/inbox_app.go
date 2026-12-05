@@ -621,10 +621,10 @@ func (a *App) isConversationDualOpen(sessionPath string) bool {
 	samePath := 0
 	targetTopic := ""
 	for _, tab := range a.tabs {
-		if tab == nil || tab.removed {
+		if tab == nil || tab.Removed {
 			continue
 		}
-		if p := strings.TrimSpace(tab.currentSessionPath()); p == sessionPath {
+		if p := strings.TrimSpace(tabCurrentSessionPath(tab)); p == sessionPath {
 			samePath++
 			if samePath > 1 {
 				return true
@@ -641,7 +641,7 @@ func (a *App) isConversationDualOpen(sessionPath string) bool {
 	// several tabs with different session paths — that is the real dual writer.
 	topicTabs := 0
 	for _, tab := range a.tabs {
-		if tab == nil || tab.removed {
+		if tab == nil || tab.Removed {
 			continue
 		}
 		if strings.TrimSpace(tab.TopicID) == targetTopic {

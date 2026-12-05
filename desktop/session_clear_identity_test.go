@@ -20,7 +20,7 @@ func TestClearSessionForTabReturnsReplacementIdentity(t *testing.T) {
 	if err := savePinnedContextState(oldPath, []string{"README.md"}); err != nil {
 		t.Fatalf("save pinned sidecar: %v", err)
 	}
-	tab.setPinnedFiles([]string{"README.md"})
+	tab.SetPinnedFiles([]string{"README.md"})
 	beforeGen := tab.SessionGeneration
 
 	result, err := app.ClearSessionForTab(tab.ID)
@@ -39,8 +39,8 @@ func TestClearSessionForTabReturnsReplacementIdentity(t *testing.T) {
 	if tab.SessionGeneration != result.SessionGeneration {
 		t.Fatalf("tab generation = %d, result = %d", tab.SessionGeneration, result.SessionGeneration)
 	}
-	if !sameDesktopPath(tab.currentSessionPath(), result.SessionPath) {
-		t.Fatalf("tab path = %q, result = %q", tab.currentSessionPath(), result.SessionPath)
+	if !sameDesktopPath(tabCurrentSessionPath(tab), result.SessionPath) {
+		t.Fatalf("tab path = %q, result = %q", tabCurrentSessionPath(tab), result.SessionPath)
 	}
 	meta := app.tabMeta(tab, true)
 	if meta.SessionGeneration != result.SessionGeneration || !sameDesktopPath(meta.SessionPath, result.SessionPath) {

@@ -263,7 +263,7 @@ func TestHistoryIdlePrefetchRoundSkipsActiveAndBuildingTabs(t *testing.T) {
 	_, building := warmPageTestSession(t, app, root, "prefetch-building.jsonl", 20)
 	app.mu.Lock()
 	app.activeTabID = active.ID
-	app.tabs[building.ID].buildDone = make(chan struct{})
+	app.tabs[building.ID].BuildDone = make(chan struct{})
 	app.mu.Unlock()
 
 	app.historyIdlePrefetchRound(context.Background())
