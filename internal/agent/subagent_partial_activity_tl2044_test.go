@@ -1,10 +1,14 @@
 package agent
 
 import (
+	"context"
+	"encoding/json"
 	"strings"
 	"testing"
+	"time"
 
 	"reasonix/internal/provider"
+	"reasonix/internal/tool"
 )
 
 // tl2044 段1：latestSubagentPartialAnswer 扩数据源——最后 N 条工具调用+工具结果
@@ -95,5 +99,175 @@ func TestTL2044ToolActivityBoundsLongArgsAndResults(t *testing.T) {
 	}
 	if !strings.Contains(got, "…") {
 		t.Fatalf("long arg/result not ellipsized:\n%s", got)
+	}
+}
+
+// persistInterruptedToolOnly seeds a crash-leftover artifact: the transcript
+// (tool rounds, no assistant prose) is on disk while the meta is stuck at
+// running→interrupted with no outcome — exactly what a killed process leaves
+// behind before orphan reconciliation runs.
+func persistInterruptedToolOnly(t *testing.T, store *SubagentStore, ref string) {
+	t.Helper()
+	sess := NewSession("sys")
+	sess.Add(provider.Message{Role: provider.RoleUser, Content: "investigate"})
+	toolRound(sess, "c1", "read_file", `{"path":"a.go"}`, "func A() {}")
+	toolRound(sess, "c2", "grep", `{"pattern":"TODO"}`, "a.go:3: TODO fix")
+	toolRound(sess, "c3", "read_file", `{"path":"b.go"}`, "func B() {}")
+	if err := sess.Save(store.sessionPath(ref)); err != nil {
+		t.Fatalf("save interrupted transcript: %v", err)
+	}
+	meta, err := store.LoadMeta(ref)
+	if err != nil {
+		t.Fatalf("LoadMeta: %v", err)
+	}
+	meta.Status = SubagentInterrupted
+	meta.UpdatedAt = meta.UpdatedAt.Add(-time.Minute)
+	if err := store.saveMeta(meta); err != nil {
+		t.Fatalf("saveMeta interrupted: %v", err)
+	}
+}
+
+// tl2044 验收①（破坏即红对偶用例）：interrupted 子代理多轮工具调用无正文 →
+// read_subagent_result 必须读到最后工具活动摘要+转录路径。修前 gate 拒绝（红），
+// 段3 放宽后放行（绿）。
+func TestTL2044ReadResultReturnsToolActivityForInterruptedWithoutProse(t *testing.T) {
+	workspace := t.TempDir()
+	store := NewSubagentStore(t.TempDir())
+	spec := SubagentSpec{
+		Kind:          "task",
+		Name:          "task",
+		WorkspaceRoot: workspace,
+		ParentSession: "parent-session",
+		SystemPrompt:  "sys",
+		Registry:      tool.NewRegistry(),
+	}
+	run, err := store.PrepareFresh(spec)
+	if err != nil {
+		t.Fatalf("PrepareFresh: %v", err)
+	}
+	ref := run.Ref
+	run.Release()
+	persistInterruptedToolOnly(t, store, ref)
+
+	reader := &SubagentResultTool{store: store, workspaceRoot: workspace}
+	ctx := WithParentSession(context.Background(), "parent-session")
+	got, err := reader.Execute(ctx, json.RawMessage(`{"ref":"`+ref+`"}`))
+	if err != nil {
+		t.Fatalf("read_subagent_result rejected an interrupted tool-only transcript: %v", err)
+	}
+	for _, want := range []string{
+		"status=interrupted",
+		"No final assistant text was produced",
+		"- grep({\"pattern\":\"TODO\"}) -> a.go:3: TODO fix",
+		"Full transcript persisted at",
+	} {
+		if !strings.Contains(got, want) {
+			t.Fatalf("interrupted read missing %q:\n%s", want, got)
+		}
+	}
+}
+
+// tl2044 验收①对偶：终笔落地的 interrupted+cancelled（孤儿对账形态）同样放行，
+// 且状态标注为 outcome 语义 cancelled。
+func TestTL2044ReadResultReturnsToolActivityForCancelledTerminal(t *testing.T) {
+	workspace := t.TempDir()
+	store := NewSubagentStore(t.TempDir())
+	spec := SubagentSpec{
+		Kind:          "task",
+		Name:          "task",
+		WorkspaceRoot: workspace,
+		ParentSession: "parent-session",
+		SystemPrompt:  "sys",
+		Registry:      tool.NewRegistry(),
+	}
+	run, err := store.PrepareFresh(spec)
+	if err != nil {
+		t.Fatalf("PrepareFresh: %v", err)
+	}
+	ref := run.Ref
+	run.Release()
+	persistInterruptedToolOnly(t, store, ref)
+	meta, err := store.LoadMeta(ref)
+	if err != nil {
+		t.Fatalf("LoadMeta: %v", err)
+	}
+	meta.Outcome = string(SubagentOutcomeCancelled)
+	if err := store.saveMeta(meta); err != nil {
+		t.Fatalf("saveMeta cancelled: %v", err)
+	}
+
+	reader := &SubagentResultTool{store: store, workspaceRoot: workspace}
+	ctx := WithParentSession(context.Background(), "parent-session")
+	got, err := reader.Execute(ctx, json.RawMessage(`{"ref":"`+ref+`"}`))
+	if err != nil {
+		t.Fatalf("read_subagent_result rejected interrupted+cancelled: %v", err)
+	}
+	if !strings.Contains(got, "status=cancelled") || !strings.Contains(got, "Last tool activity") {
+		t.Fatalf("cancelled read missing status/summary markers:\n%s", got)
+	}
+}
+
+// tl2044 验收③：段3 放行后 running 仍拒绝——转录可能正在被追加。
+func TestTL2044ReadResultStillRejectsRunning(t *testing.T) {
+	workspace := t.TempDir()
+	store := NewSubagentStore(t.TempDir())
+	spec := SubagentSpec{
+		Kind:          "task",
+		Name:          "task",
+		WorkspaceRoot: workspace,
+		ParentSession: "parent-session",
+		SystemPrompt:  "sys",
+		Registry:      tool.NewRegistry(),
+	}
+	run, err := store.PrepareFresh(spec)
+	if err != nil {
+		t.Fatalf("PrepareFresh: %v", err)
+	}
+	ref := run.Ref
+	toolRound(run.Session, "c1", "read_file", "{}", "mid-write data")
+	run.Release()
+
+	reader := &SubagentResultTool{store: store, workspaceRoot: workspace}
+	ctx := WithParentSession(context.Background(), "parent-session")
+	if _, err := reader.Execute(ctx, json.RawMessage(`{"ref":"`+ref+`"}`)); err == nil || !strings.Contains(err.Error(), "still in progress") {
+		t.Fatalf("running ref not rejected with in-progress error: err=%v", err)
+	}
+}
+
+// tl2044：interrupted 但转录空（无可提取产出）→ 明确报错而非空串。
+func TestTL2044ReadResultErrorsWhenInterruptedHasNothingToExtract(t *testing.T) {
+	workspace := t.TempDir()
+	store := NewSubagentStore(t.TempDir())
+	spec := SubagentSpec{
+		Kind:          "task",
+		Name:          "task",
+		WorkspaceRoot: workspace,
+		ParentSession: "parent-session",
+		SystemPrompt:  "sys",
+		Registry:      tool.NewRegistry(),
+	}
+	run, err := store.PrepareFresh(spec)
+	if err != nil {
+		t.Fatalf("PrepareFresh: %v", err)
+	}
+	ref := run.Ref
+	run.Release()
+	// 落盘一个只有 system 的空壳转录（无任何可提取活动）。
+	if err := NewSession("sys").Save(store.sessionPath(ref)); err != nil {
+		t.Fatalf("save shell transcript: %v", err)
+	}
+	meta, err := store.LoadMeta(ref)
+	if err != nil {
+		t.Fatalf("LoadMeta: %v", err)
+	}
+	meta.Status = SubagentInterrupted
+	if err := store.saveMeta(meta); err != nil {
+		t.Fatalf("saveMeta: %v", err)
+	}
+
+	reader := &SubagentResultTool{store: store, workspaceRoot: workspace}
+	ctx := WithParentSession(context.Background(), "parent-session")
+	if _, err := reader.Execute(ctx, json.RawMessage(`{"ref":"`+ref+`"}`)); err == nil || !strings.Contains(err.Error(), "no recoverable output") {
+		t.Fatalf("interrupted empty transcript err = %v, want no-recoverable-output", err)
 	}
 }
