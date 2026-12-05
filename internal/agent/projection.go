@@ -205,6 +205,19 @@ const (
 type RecallLedger struct {
 	Generation  uint64 `json:"generation,omitempty"`
 	SpentTokens int    `json:"spent_tokens,omitempty"`
+	// FoldAnchor (tl2042) fingerprints the canonical covered prefix this
+	// ledger's budget belongs to: coveredPrefixHash of the fold the ledger was
+	// born under, stamped at lazy creation. Canonical is never rewritten, so
+	// the anchor is stable for the fold's whole life, and a rebuild that
+	// re-covers the SAME canonical prefix reproduces the anchor bit-for-bit
+	// even though its summary text differs. The commit paths read the anchor
+	// to recognize a same-generation refold and carry the spend into the new
+	// generation (so discarding-and-rebuilding a projection cannot farm a
+	// fresh allowance); a genuine growth fold changes the hash and starts
+	// fresh, per the established per-generation design. Absent on pre-tl2042
+	// ledgers — those never match a commit hash and keep today's behavior, so
+	// no schema bump (the established unknown-field tolerance on this sidecar).
+	FoldAnchor string `json:"fold_anchor,omitempty"`
 }
 
 // FoldRangeRecord (tl2007) registers one ranges fold's source-reference
