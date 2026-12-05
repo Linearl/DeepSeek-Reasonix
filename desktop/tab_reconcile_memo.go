@@ -44,7 +44,6 @@ import (
 // current model/effort fields, so an effort or model change is visible on the
 // very next read regardless of the memo.
 
-
 // tabReconcileMemoKeyOf snapshots the key inputs for tab. Callers must not
 // hold App.mu.
 func (a *App) tabReconcileMemoKeyOf(tab *WorkspaceTab) tabReconcileMemoKey {

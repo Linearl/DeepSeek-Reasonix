@@ -1,6 +1,5 @@
 package main
 
-
 func persistedDesktopTabEntry(tab *WorkspaceTab) desktopTabEntry {
 	return desktopTabEntry{
 		ID:                tab.ID,

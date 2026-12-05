@@ -8,7 +8,6 @@ import (
 	"reasonix/internal/event"
 )
 
-
 // The WithID entry points correlate one optimistic desktop user item with the
 // raw TurnDone produced by the turn that this call actually admits.
 func (a *App) SubmitToTabWithID(tabID, input, submissionID string) error {

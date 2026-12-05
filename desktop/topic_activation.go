@@ -350,7 +350,6 @@ type TabMetaRefreshEvent struct {
 	Meta  Meta   `json:"meta"`
 }
 
-
 // tabMetaExtrasFor returns the cached extras valid for (root, model) and
 // whether a background refresh should be scheduled. A stale-but-root-matching
 // git branch is served while refreshing (same policy the old

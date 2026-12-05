@@ -13,7 +13,6 @@ import (
 	"reasonix/internal/agent"
 )
 
-
 func newSessionRuntimeID(prefix string) string {
 	var b [12]byte
 	if _, err := rand.Read(b[:]); err == nil {

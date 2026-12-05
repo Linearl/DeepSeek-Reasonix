@@ -1529,7 +1529,6 @@ func recordSessionPlannerDisplay(dir, sessionPath, userContent string, messages 
 	return recordSessionPlannerDisplayForTurn(dir, sessionPath, "", userContent, messages)
 }
 
-
 func removeSessionPlannerDisplay(dir, sessionPath string) error {
 	if strings.TrimSpace(sessionPath) == "" {
 		return nil

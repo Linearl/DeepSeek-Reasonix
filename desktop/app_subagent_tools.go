@@ -9,7 +9,6 @@ import (
 	"reasonix/internal/tool"
 )
 
-
 // subagentOverrideFor resolves a per-name subagent override with the same
 // underscore/hyphen alias fallback the runtime dispatch uses
 // (boot.SubagentModelKeys) — an exact-key read would show a legacy `security_review` config entry as "inherit default" while it still won at dispatch time.

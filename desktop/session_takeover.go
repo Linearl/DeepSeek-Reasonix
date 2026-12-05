@@ -50,7 +50,6 @@ type SessionTakeoverView struct {
 	HolderHost     string `json:"holderHost,omitempty"`
 }
 
-
 // takeoverHandoffTimeout bounds the drain window for a wait-mode takeover.
 const takeoverHandoffTimeout = 5 * time.Minute
 
@@ -60,7 +59,6 @@ const takeoverHandoffTimeout = 5 * time.Minute
 var takeoverAfterGrantHookForTest func()
 
 var takeoverFindTargetForTest func(context.Context, *App, string) (takeoverServeRecord, *http.Client, SessionTakeoverView, error)
-
 
 // discoverLocalTakeoverServes enumerates the serve state files under
 // <Reasonix home>/remote. The bootstrap wrote them over SFTP; the takeover
@@ -404,7 +402,6 @@ func (a *App) endFailedTakeover(record takeoverServeRecord, client *http.Client,
 		resp.Body.Close()
 	}
 }
-
 
 const (
 	takeoverMirrorMaxQueue   = eventwire.MirrorBatchMaxFrames

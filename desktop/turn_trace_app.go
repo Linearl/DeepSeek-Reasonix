@@ -33,10 +33,8 @@ import (
 	"reasonix/internal/turntrace"
 )
 
-
 // maxTraceTurnsPerSession 是单会话保留的回合数窗口。
 const maxTraceTurnsPerSession = 32
-
 
 func (h *turnTraceHub) sessionLocked(sessionPath string) *turnTraceSession {
 	s := h.sessions[sessionPath]
@@ -101,20 +99,6 @@ func (h *turnTraceHub) noteFrontendMetrics(sessionPath string, rec turnTraceReco
 }
 
 // snapshotForSession 返回 bounded 副本 + 当前 iostate 累计。幂等：不消耗。
-
-// observeBridgeEnqueueSpan 是 bridge-enqueue span 的打点入口：仅认 turn 通道
-// 载荷（wireEventTab），其余 runtime 事件名（InboxChanged 等）零开销路过。
-// 由 tabEventSink.emitRuntimeEvent 顶部的一行独立调用（只增不改）。
-func observeBridgeEnqueueSpan(payload []any) {
-	if len(payload) == 0 {
-		return
-	}
-	w, ok := payload[0].(wireEventTab)
-	if !ok || w.TurnID == "" {
-		return
-	}
-	turntrace.Observe(turntrace.BridgeEnqueue, w.TurnID, w.Kind)
-}
 
 // noteGoTurnTrace 挂在 tabEventSink.Emit 的遥测 switch 之前：TurnDone 时把
 // 该回合的 Go 侧 span 摘要（关闭仍开着的 span 并产出 end 行）并回 hub。

@@ -43,26 +43,7 @@ import (
 
 // WorkspaceTab
 
-
-
 var errNoDesktopChatModel = errors.New("no desktop chat model is available; add a chat-capable provider in Settings > Model > Access")
-
-
-const (
-	topicStatusThinking            = "thinking"
-	topicStatusStreaming           = "streaming"
-	topicStatusWaitingConfirmation = "waiting_confirmation"
-	topicStatusBackgroundJob       = "background_job"
-	topicStatusPaused              = "paused"
-	topicStatusError               = "error"
-	// topicStatusDivergedRecovery marks a topic holding two or more independent
-	// recovery branches. It is informational: the user picks which to keep, so
-	// it must not gate archiving the way live runtime states do.
-	topicStatusDivergedRecovery = "diverged_recovery"
-)
-
-
-
 
 func (a *App) ensureDetachedSessionsLocked() {
 	if a.detachedSessions == nil {
@@ -131,7 +112,6 @@ func (a *App) detachSessionRuntime(tab *WorkspaceTab) bool {
 	return true
 }
 
-
 func (a *App) detachRuntimeForReplacement(tab *WorkspaceTab) bool {
 	if tab == nil {
 		return false
@@ -193,7 +173,6 @@ func (a *App) detachRuntimeForReplacementLocked(tab *WorkspaceTab) bool {
 	a.detachedSessions[key] = detached
 	return true
 }
-
 
 func (a *App) attachExistingSessionRuntimeCore(tab *WorkspaceTab, path string, wailsCtx context.Context) bool {
 	key := sessionRuntimeKey(path)
@@ -313,7 +292,6 @@ func (a *App) attachExistingSessionRuntimeCore(tab *WorkspaceTab, path string, w
 	return true
 }
 
-
 func (a *App) repriceTabUsageForCurrentCurrency(tab *WorkspaceTab) {
 	if a == nil || tab == nil {
 		return
@@ -335,32 +313,6 @@ func (a *App) repriceTabUsageForCurrentCurrency(tab *WorkspaceTab) {
 		_ = saveTelemetry(path+".telemetry.json", tab.telemetrySnapshot())
 	}
 }
-
-
-// runtimeEventLagWarnThreshold bounds how long an event may sit in the async
-// emitter queue before the drain loop logs the lag (任务461-P16). A lag here
-// means the single webview event channel backed up — every tab's events
-// (ask cards included) queue behind it, which is the shared-channel shape
-// behind "ask popup late / never". Var so tests can shrink it.
-var runtimeEventLagWarnThreshold = time.Second
-
-// runtimeEventLagWarnFunc is the lag report hook; production logs, tests
-// observe. Swapped as a var alongside the threshold.
-var runtimeEventLagWarnFunc = func(name string, age time.Duration, queued int) {
-	slog.Warn("desktop: runtime event lagged in the webview emit queue",
-		"event", name, "age_ms", age.Milliseconds(), "queued", queued)
-}
-
-// asyncRuntimeEmitter decouples Wails' runtime event bridge from agent emission.
-// runtime.EventsEmit can block when the single webview event channel backs up;
-// callers enqueue in-order work and return without holding the agent event lock.
-// runtimeEventsEmitFallback is the emit used when no per-instance override is
-// installed. Production keeps the real Wails bridge; the test binary swaps in
-// a no-op via TestMain, because Wails EventsEmit log.Fatals outside a running
-// Wails app and would kill the whole test process from any code path that
-// emits a runtime event with a plain Background context.
-var runtimeEventsEmitFallback runtimeEventEmitFunc = runtime.EventsEmit
-
 
 // notifyTabRuntimeRebuilt tells the frontend a tab's controller was replaced
 // in place (model/effort/token-mode switch, clear-while-running). A rebuilt
@@ -559,12 +511,9 @@ func (a *App) emitReady(ctx context.Context, tabID ...string) {
 	}
 }
 
-
 // wire event with tab
 
-
 // Tab management on App
-
 
 func (a *App) tabMeta(tab *WorkspaceTab, active bool) TabMeta {
 	runtimeView := a.sessionRuntimeViewLocked(tab)
@@ -1509,7 +1458,6 @@ func (a *App) ensureBlankSurface(scope, workspaceRoot string) (TabMeta, error) {
 	return a.keepOnlyVisibleTab(meta.ID)
 }
 
-
 // EnsureBlankTab activates the existing blank tab for the target scope, or
 // creates one if none exists. Reusing a blank tab keeps repeated "new session"
 // clicks from piling up empty conversations.
@@ -1813,7 +1761,6 @@ func (a *App) blankTabMatchesTargetLocked(tab *WorkspaceTab, scope, workspaceRoo
 	}
 	return !messagesHaveConversationContent(tab.Ctrl.History())
 }
-
 
 // indexedBlankTopicIDLocked finds a blank topic ID that is indexed on disk
 // but not open in any tab — for reusing without creating a new topic.
@@ -2395,7 +2342,6 @@ func (a *App) closeTabRuntimeAdmissionHeld(tab *WorkspaceTab) {
 // behind a config switch — it is a resource guard, not a behavior change.
 const startupBootConcurrency = 2
 
-
 // startTabControllerBuildThrottled is startTabControllerBuild with the
 // task-405 Q2 startup semaphore: the goroutine waits for a free slot BEFORE
 // doing any build work, then releases when the build core returns. The wait
@@ -2470,7 +2416,6 @@ func (a *App) startTabControllerBuild(tab *WorkspaceTab) {
 func (a *App) buildTabController(tab *WorkspaceTab) {
 	a.buildTabControllerWithLoadedSession(tab, loadedTabSession{})
 }
-
 
 func (a *App) buildTabControllerWithLoadedSession(tab *WorkspaceTab, loadedSession loadedTabSession) {
 	a.buildTabControllerWithContext(tab, loadedSession, a.bootContext(), 0, nil)
@@ -3191,7 +3136,6 @@ func (a *App) maybeResumeAutopilotTab(tab *WorkspaceTab) {
 	go a.resumeRosterSession(tab, id, sessionRuntimeKey(sessionPath), autopilotResumePrompt, "autopilot-goal")
 }
 
-
 // slowSessionReconcileLogMs is the threshold under which the task-639
 // session-reconcile segment logs stay silent (matches slowTabSwitchLogMs):
 // reconcile runs on session open and rebind flows where a fast walk is
@@ -3393,7 +3337,6 @@ func (a *App) applySessionBindingToTab(tab *WorkspaceTab, binding sessionBinding
 	}
 }
 
-
 // resolveSessionBindingWalk is the uncached session-binding walk behind the
 // task-691 cache (binding_resolve_cache.go). Same disk shape the task-639
 // timers named — dirs_ms is knownSessionDirs (project registry reads),
@@ -3460,7 +3403,6 @@ func (a *App) resolveSessionBindingWalk(sessionPath string) (sessionBinding, boo
 	binding, ok := sessionBindingFromMeta(path, meta)
 	return binding, ok, probed
 }
-
 
 // active tab helpers
 
@@ -3581,7 +3523,6 @@ const maxTabSnapshotFailureRetries = 2
 // autosaveWarnInterval rate-limits the user-facing autosave-failure notice
 // per tab; slog keeps recording every failure regardless.
 const autosaveWarnInterval = 5 * time.Minute
-
 
 func (a *App) scheduleTabSnapshot(tabID string) {
 	a.mu.RLock()
@@ -3768,16 +3709,9 @@ func (a *App) maybeAutoTitleTopic(tab *WorkspaceTab) bool {
 	return true
 }
 
-
 // autoTitleIdentityMu guards the P18-R2 derivation-skip memo below. In-process
 // only: after a restart the first pass per tab re-derives once (and the load
 // cache makes that cheap), so no persistence or invalidation protocol exists.
-var (
-	autoTitleIdentityMu   sync.Mutex
-	autoTitleIdentitySeen = map[string]string{}
-	autoTitleDerivations  atomic.Uint64
-)
-
 
 // persistence: desktop-projects.json
 
@@ -3787,7 +3721,6 @@ const desktopGlobalOrderToken = "__global__"
 const legacyProjectSidebarRecoveryMarker = "desktop-projects-legacy-recovered"
 
 var desktopProjectsFileMu sync.Mutex
-
 
 // saveTabsLocked persists the tab snapshot. Task 653: it no longer performs
 // disk IO under App.mu — every one of its ~50 call sites (per-tab setters,
@@ -3917,30 +3850,15 @@ func (a *App) removeTabOrderLocked(tabID string) {
 	a.tabOrder = next
 }
 
-
 // tl1208: 三个旧写口 helper（prependTopicInProjectsFile /
 // prependTopicsInProjectsFile / prependTopicsInProjectsFileOpts）整体迁入
 // topic_registry.go 的写口收点 registerTopic（unregister 收点对应
 // removeTopicFromProjectsFile）；此处不再保留本地实现。
 
-
 // tl1208: removeTopicFromProjectsFile 已迁入 topic_registry.go 的
 // unregisterTopic 收点（含墓碑/分组成员清扫语义），此处不再保留本地实现。
 
-
 // topic helpers
-
-const (
-	topicTitlesFile        = "desktop-topic-titles.json"
-	topicTitleSourcesFile  = "desktop-topic-title-sources.json"
-	topicCreatedAtsFile    = "desktop-topic-created-at.json"
-	topicAutoTitlesFile    = "desktop-topic-auto-title-meta.json"
-	defaultTopicTitle      = "新的会话"
-	defaultTopicTitleEn    = "New session"
-	defaultTopicTitleZhTW  = "新的會話"
-	topicTitleSourceAuto   = "auto"
-	topicTitleSourceManual = "manual"
-)
 
 const (
 	desktopLocaleUnknown int32 = iota
@@ -3974,7 +3892,6 @@ func (a *App) localizedDefaultTopicTitle() string {
 	}
 }
 
-
 func (a *App) localizedTopicTitle(title, source string) string {
 	if strings.TrimSpace(source) == topicTitleSourceAuto && isDefaultTopicTitle(title) {
 		return a.localizedDefaultTopicTitle()
@@ -3986,14 +3903,12 @@ const topicFileReadTimeout = 200 * time.Millisecond
 
 var readFileWithTimeoutSlots = make(chan struct{}, 16)
 
-
 // globalWorkspaceTabLabel is the workspace surface's own name: the default
 // Global tab (no conversation bound) shows it. Task 755 pinned down that it is
 // a workspace label, never a conversation name — the old global-scope title
 // fallback leaked it into pinned session meta and the index repair, which
 // permanently renamed heartbeat conversations "Global".
 const globalWorkspaceTabLabel = "Global"
-
 
 func (a *App) forkTopicTitle(title string) string {
 	base := strings.TrimSpace(title)
@@ -4015,7 +3930,6 @@ func (a *App) forkTopicTitle(title string) string {
 	}
 	return base + " · 分叉"
 }
-
 
 func (a *App) tabSessionRecoveryMeta(tab *WorkspaceTab) func(control.SessionRecoveryRequest) agent.BranchMeta {
 	return func(req control.SessionRecoveryRequest) agent.BranchMeta {
@@ -4078,7 +3992,6 @@ func (a *App) emitSessionRecoveredAndRefresh(dir string, recovered sessionRecove
 	a.emitProjectTreeChangedForSessionDirs(dir)
 }
 
-
 // topicIndexMu serializes recovery writes to desktop-projects.json and topic
 // title indexes. Startup builds restored tabs concurrently, and each tab may
 // repair its missing index.
@@ -4087,7 +4000,6 @@ var topicIndexMu sync.Mutex
 // topicAutoTitleCommittedHookForTest pauses between the authoritative auto
 // title commit and its in-memory/session publication. Production leaves it nil.
 var topicAutoTitleCommittedHookForTest func()
-
 
 // repairTopicIndexAfterBuild is the tab-build completion's sidebar index
 // repair (the old inline ensureTopicIndexed call), gated for deleted topics:
@@ -4102,12 +4014,9 @@ func (a *App) repairTopicIndexAfterBuild(scope, workspaceRoot, topicID, title, s
 	return ensureTopicIndexed(scope, workspaceRoot, topicID, title, source)
 }
 
-
 // telemetry
 
-
 // project tree
-
 
 // CreateTopic creates a new topic under a project workspace and returns its metadata.
 func (a *App) CreateTopic(scope, workspaceRoot, title string) (TopicMeta, error) {
@@ -4563,7 +4472,6 @@ func (a *App) SetTopicPinned(topicID string, pinned bool) error {
 	return nil
 }
 
-
 // ContextPanel returns the context usage, read files, and changed files for a
 // specific tab.
 func (a *App) ContextPanel(tabID string) ContextPanelInfo {
@@ -4711,7 +4619,6 @@ func (a *App) restoredTabIDLocked(id string) string {
 	return id
 }
 
-
 func (a *App) tabRuntimeSnapshot(tab *WorkspaceTab) tabRuntimeSnapshot {
 	if tab == nil {
 		return tabRuntimeSnapshot{}
@@ -4723,7 +4630,6 @@ func (a *App) tabRuntimeSnapshot(tab *WorkspaceTab) tabRuntimeSnapshot {
 
 // Snapshot-based forms of the currentTabX helpers, for callers that already
 // hold a consistent tabRuntimeSnapshot.
-
 
 // saveTabSessionMeta persists the tab's scope/topic/mode fields into the
 // session's branch-meta sidecar at path. Tab fields are snapshotted under a.mu
@@ -4758,7 +4664,6 @@ func (a *App) saveTabSessionMeta(tab *WorkspaceTab, path string) error {
 	}
 	return saveTabSessionMetaSnapshot(snap)
 }
-
 
 func (a *App) saveTabSessionMetaForCurrentSession(tab *WorkspaceTab) error {
 	snap, ok := a.tabSessionMetaSnapshotForCurrentSession(tab)
@@ -4855,7 +4760,6 @@ func (a *App) tabSessionMetaSnapshotForCurrentSession(tab *WorkspaceTab) (tabSes
 	}, true
 }
 
-
 func (a *App) rememberTabSessionPath(tab *WorkspaceTab, path string) {
 	path = canonicalTabSessionPath(path)
 	if tab == nil || path == "" {
@@ -4936,7 +4840,6 @@ func (a *App) knownSessionDirs() []string {
 	return out
 }
 
-
 func (a *App) findTopicSessionForTarget(scope, workspaceRoot, topicID string) (string, string) {
 	return a.findTopicSessionForTargetByContent(scope, workspaceRoot, topicID, false)
 }
@@ -4986,13 +4889,10 @@ func (a *App) findTopicSessionForTargetByContent(scope, workspaceRoot, topicID s
 	return candidates[0].match.path, candidates[0].dir
 }
 
-
 var topicSessionIndexCache = struct {
 	sync.Mutex
 	byDir map[string]topicSessionDirIndex
 }{byDir: map[string]topicSessionDirIndex{}}
-
-
 
 // applyRuntimeTab moves source's runtime (controller, sink, lease, telemetry)
 // onto target. path is the real session path for display/persistence; the
@@ -5068,5 +4968,1826 @@ func applyRuntimeTab(target, source *tabcore.WorkspaceTab, path string, wailsCtx
 		if target.sink != nil {
 			target.sink.setRuntimeEpoch(rt.Epoch)
 		}
+	}
+}
+
+// WorkspaceChangeDetail returns the current patch for one file in the
+// requested tab. Git is authoritative when available because HEAD -> worktree
+// includes both staged and unstaged edits. Session checkpoints provide a
+// git-free fallback and cover files edited by Reasonix before Git notices them.
+func (a *App) WorkspaceChangeDetail(tabID, path string) (tabcore.WorkspaceChangeDetailView, error) {
+	workspaceRoot, ctrl, ok := a.workspaceChangesTarget(strings.TrimSpace(tabID))
+	if !ok {
+		return tabcore.WorkspaceChangeDetailView{}, fmt.Errorf("tab %q not found", tabID)
+	}
+	base, err := workspaceBaseFromRoot(workspaceRoot)
+	if err != nil {
+		return tabcore.WorkspaceChangeDetailView{}, err
+	}
+	rel := normalizeWorkspaceRelPath(base, path)
+	if rel == "" {
+		return tabcore.WorkspaceChangeDetailView{}, os.ErrInvalid
+	}
+	if _, ok, err := workspacePathForBase(base, filepath.FromSlash(rel)); err != nil || !ok {
+		if err != nil {
+			return tabcore.WorkspaceChangeDetailView{}, err
+		}
+		return tabcore.WorkspaceChangeDetailView{}, os.ErrInvalid
+	}
+
+	if detail, found := workspaceGitChangeDetail(base, rel); found {
+		return detail, nil
+	}
+	if ctrl != nil {
+		if state, found := ctrl.CheckpointFileState(rel); found {
+			return workspaceCheckpointChangeDetail(base, rel, state.Content)
+		}
+	}
+	return tabcore.WorkspaceChangeDetailView{}, nil
+}
+
+// ---- workspace git detail family reverted from tabcore (tl2010d) ----
+func pinNewEmptySessionBranchMeta(path, scope, workspaceRoot, topicID, topicTitle, toolApprovalMode string) error {
+	if err := pinSessionBranchMeta(path, scope, workspaceRoot, topicID, topicTitle, toolApprovalMode); err != nil {
+		pinErr := fmt.Errorf("pin empty session metadata: %w", err)
+		if cleanupErr := removeDesktopSessionArtifacts(path); cleanupErr != nil {
+			return errors.Join(pinErr, fmt.Errorf("clean up unbound empty session: %w", cleanupErr))
+		}
+		return pinErr
+	}
+	return nil
+}
+
+func blankTabSessionPathHasNoContent(tab *WorkspaceTab) bool {
+	if tab == nil {
+		return false
+	}
+	if strings.TrimSpace(tab.SessionPath) == "" {
+		return true
+	}
+	return sessionPathHasNoContent(tabSessionDir(tab), tab.SessionPath)
+}
+
+func workspaceGitChangeDetail(base, rel string) (WorkspaceChangeDetailView, bool) {
+	entries, err := workspaceGitStatus(base)
+	if err != nil {
+		return WorkspaceChangeDetailView{}, false
+	}
+	var entry *gitStatusEntry
+	for i := range entries {
+		if entries[i].Path == rel {
+			entry = &entries[i]
+			break
+		}
+	}
+	if entry == nil {
+		return WorkspaceChangeDetailView{}, false
+	}
+
+	// Untracked files are omitted by git diff. In an unborn repository HEAD is
+	// absent as well, so synthesize the same create/delete patch from disk.
+	if entry.Status == "??" || !workspaceGitHasHead(base) {
+		detail, err := workspaceCheckpointChangeDetail(base, rel, nil)
+		if err != nil {
+			return WorkspaceChangeDetailView{}, false
+		}
+		detail.Source = "git"
+		return detail, true
+	}
+
+	args := []string{"-C", base, "diff", "--no-ext-diff", "--no-textconv", "--relative", "HEAD", "--", filepath.FromSlash(rel)}
+	if entry.OldPath != "" && entry.OldPath != rel {
+		args = append(args, filepath.FromSlash(entry.OldPath))
+	}
+	raw, truncated, err := workspaceGitDiffOutput(args...)
+	if err != nil {
+		return WorkspaceChangeDetailView{}, false
+	}
+	if truncated {
+		return WorkspaceChangeDetailView{Source: "git", Truncated: true}, true
+	}
+	patch := strings.TrimSpace(string(raw))
+	if patch == "" {
+		return WorkspaceChangeDetailView{}, false
+	}
+	added, removed := tallyUnifiedPatch(patch)
+	binary := strings.Contains(patch, "Binary files ") || strings.Contains(patch, "GIT binary patch")
+	return WorkspaceChangeDetailView{Diff: &patch, Source: "git", Added: added, Removed: removed, Binary: binary}, true
+}
+
+func workspaceCheckpointChangeDetail(base, rel string, old *string) (WorkspaceChangeDetailView, error) {
+	path, ok, err := workspacePathForBase(base, filepath.FromSlash(rel))
+	if err != nil || !ok {
+		return WorkspaceChangeDetailView{}, err
+	}
+	oldText := ""
+	if old != nil {
+		if len(*old) > workspaceChangeDetailLimit {
+			return WorkspaceChangeDetailView{Source: "session", Truncated: true}, nil
+		}
+		oldText = *old
+	}
+	newText, exists, truncated, err := workspaceCurrentText(path)
+	if err != nil {
+		return WorkspaceChangeDetailView{}, err
+	}
+	if truncated {
+		return WorkspaceChangeDetailView{Source: "session", Truncated: true}, nil
+	}
+	kind := diff.Modify
+	if old == nil {
+		kind = diff.Create
+	} else if !exists {
+		kind = diff.Delete
+	}
+	change := diff.Build(rel, oldText, newText, kind)
+	if len(change.Diff) > workspaceChangeDetailLimit {
+		return WorkspaceChangeDetailView{Source: "session", Truncated: true}, nil
+	}
+	if change.Diff == "" && !change.Binary {
+		return WorkspaceChangeDetailView{Source: "session"}, nil
+	}
+	patch := change.Diff
+	return WorkspaceChangeDetailView{
+		Diff:    &patch,
+		Source:  "session",
+		Added:   change.Added,
+		Removed: change.Removed,
+		Binary:  change.Binary,
+	}, nil
+}
+
+func workspaceGitStatus(base string) ([]gitStatusEntry, error) {
+	// Git's porcelain paths are repository-relative even when -C points at a
+	// subdirectory. Derive the textual repository prefix from Git itself instead
+	// of comparing absolute paths: Windows may spell the same directory once as
+	// an 8.3 path and once as a long path, which makes filepath.Rel reject every
+	// otherwise valid status entry.
+	prefixCmd := workspaceGit("-C", base, "rev-parse", "--show-prefix")
+	prefixRaw, err := prefixCmd.Output()
+	if err != nil {
+		return nil, err
+	}
+	prefix := strings.TrimSpace(string(prefixRaw))
+	cmd := workspaceGit("-C", base, "status", "--porcelain=v1", "-z", "--untracked-files=all", "--", ".")
+	raw, err := cmd.Output()
+	if err != nil {
+		return nil, err
+	}
+	entries := parseGitStatusPorcelainZ(raw)
+	out := make([]gitStatusEntry, 0, len(entries))
+	for _, entry := range entries {
+		entry.Path = workspaceRelPathFromGitPrefix(base, prefix, entry.Path)
+		if entry.Path == "" {
+			continue
+		}
+		entry.OldPath = workspaceRelPathFromGitPrefix(base, prefix, entry.OldPath)
+		out = append(out, entry)
+	}
+	return out, nil
+}
+
+func parseGitStatusPorcelainZ(raw []byte) []gitStatusEntry {
+	parts := bytes.Split(raw, []byte{0})
+	out := make([]gitStatusEntry, 0, len(parts))
+	for i := 0; i < len(parts); i++ {
+		part := parts[i]
+		if len(part) < 4 {
+			continue
+		}
+		status := string(part[:2])
+		path := string(part[3:])
+		entry := gitStatusEntry{Path: path, Status: strings.TrimSpace(status)}
+		if strings.ContainsAny(status, "RC") && i+1 < len(parts) {
+			i++
+			entry.OldPath = string(parts[i])
+		}
+		out = append(out, entry)
+	}
+	return out
+}
+
+// ---- session binding family reverted (depends on session-domain dirs) ----
+// pinSessionBranchMeta stores the workspace scope, root, and topic on a newly
+// created session before a controller can reconcile the tab against it.
+//
+// tl1298: toolApprovalMode (when non-empty) is persisted alongside so the
+// session's meta carries the approval tier the creating tab actually runs
+// under. Without it the next open of this session derives the tab mode from
+// an empty meta field and normalizeToolApprovalMode falls back to ask — the
+// first turn then waits on an approval panel even though the creator (a
+// heartbeat task or an inheriting new-tab) intended yolo/auto. Ask persists
+// as the absent key (persistedToolApprovalMode), keeping the on-disk shape of
+// ask sessions byte-identical to the pre-tl1298 layout; the read path
+// normalizes absent back to ask, so the round-trip is lossless.
+func pinSessionBranchMeta(sessionPath, scope, workspaceRoot, topicID, topicTitle, toolApprovalMode string) error {
+	unlock, err := agent.LockSessionMetaPath(sessionPath)
+	if err != nil {
+		return err
+	}
+	defer unlock()
+	m, err := agent.EnsureBranchMetaLocked(sessionPath)
+	if err != nil {
+		return err
+	}
+	if strings.TrimSpace(scope) == "project" {
+		workspaceRoot = normalizeProjectRoot(workspaceRoot)
+		if workspaceRoot == "" {
+			return fmt.Errorf("project workspace root is required")
+		}
+		scope = "project"
+	} else {
+		scope = "global"
+		workspaceRoot = ""
+	}
+	m.Scope = scope
+	m.WorkspaceRoot = workspaceRoot
+	m.TopicID = topicID
+	m.TopicTitle = topicTitle
+	if mode := persistedToolApprovalMode(toolApprovalMode); mode != "" {
+		m.ToolApprovalMode = mode
+	}
+	return agent.SaveBranchMetaPreserveUpdatedLocked(sessionPath, m)
+}
+
+func sessionBindingWorkspaceRootBlockedFor(root string, storages []string) bool {
+	root = normalizeProjectRoot(root)
+	if root == "" {
+		return false
+	}
+	for _, storage := range storages {
+		storage = normalizeProjectRoot(storage)
+		if storage == "" {
+			continue
+		}
+		if sameDesktopPath(root, storage) {
+			return true
+		}
+		if strings.HasPrefix(strings.ToLower(root), strings.ToLower(storage)+string(filepath.Separator)) {
+			return true
+		}
+	}
+	return false
+}
+
+func sessionBindingCandidateDirs(meta agent.BranchMeta) []string {
+	if meta.DefaultScope() == "project" {
+		if root := normalizeProjectRoot(meta.WorkspaceRoot); root != "" {
+			return []string{desktopSessionDir(root)}
+		}
+		return nil
+	}
+	return []string{desktopSessionDir(globalWorkspaceRoot()), config.SessionDir()}
+}
+
+func sessionBindingInDir(dir, sessionPath string) (sessionBinding, bool) {
+	path, ok := pinnedTabSessionPath(dir, sessionPath)
+	if !ok {
+		return sessionBinding{}, false
+	}
+	meta, hasMeta, err := agent.LoadBranchMeta(path)
+	if err != nil {
+		return sessionBinding{}, false
+	}
+	scope, workspaceRoot, _, ownerOK := legacyMigrationTargetForDir(dir)
+	if !ownerOK {
+		if !hasMeta {
+			return sessionBinding{}, false
+		}
+		return sessionBindingFromMeta(path, meta)
+	}
+	if scope == "global" {
+		if !hasMeta {
+			return sessionBinding{}, false
+		}
+		return sessionBindingFromMeta(path, meta)
+	}
+	binding := sessionBinding{
+		path:          path,
+		scope:         scope,
+		workspaceRoot: workspaceRoot,
+		hasMeta:       hasMeta,
+		meta:          meta,
+	}
+	if hasMeta {
+		binding.topicID = strings.TrimSpace(meta.TopicID)
+		binding.topicTitle = strings.TrimSpace(meta.TopicTitle)
+	}
+	if binding.scope == "project" {
+		binding.workspaceRoot = normalizeProjectRoot(binding.workspaceRoot)
+		// Task 211: defensive mirror of the meta-side heal — a derived project
+		// binding must never point into the app's own session storage.
+		if sessionBindingWorkspaceRootBlocked(binding.workspaceRoot) {
+			slog.Warn("desktop: healed shadow workspace binding from directory derivation", "path", binding.path, "root", binding.workspaceRoot)
+			binding.scope = "global"
+			binding.workspaceRoot = globalTabWorkspaceRoot()
+		}
+	}
+	return binding, true
+}
+
+func sessionBindingFromMeta(path string, meta agent.BranchMeta) (sessionBinding, bool) {
+	scope := meta.DefaultScope()
+	workspaceRoot := ""
+	if scope == "project" {
+		workspaceRoot = normalizeProjectRoot(meta.WorkspaceRoot)
+		if workspaceRoot == "" {
+			return sessionBinding{}, false
+		}
+		// Task 211: meta written before 156.B could name the app's own session
+		// storage as the workspace root. Open the session as global instead of
+		// resurrecting a shadow project tab, and leave a log trail.
+		if sessionBindingWorkspaceRootBlocked(workspaceRoot) {
+			slog.Warn("desktop: healed shadow workspace binding from session meta", "path", path, "metaRoot", workspaceRoot)
+			scope = "global"
+			workspaceRoot = globalTabWorkspaceRoot()
+		}
+	} else {
+		scope = "global"
+		workspaceRoot = globalTabWorkspaceRoot()
+	}
+	return sessionBinding{
+		path:          path,
+		scope:         scope,
+		workspaceRoot: workspaceRoot,
+		topicID:       strings.TrimSpace(meta.TopicID),
+		topicTitle:    strings.TrimSpace(meta.TopicTitle),
+		hasMeta:       true,
+		meta:          meta,
+	}, true
+}
+
+func desktopMCPMigrationRoots(tabs desktopTabsFile) []string {
+	seen := map[string]bool{}
+	var roots []string
+	add := func(root string) {
+		root = normalizeProjectRoot(root)
+		key := projectRootKey(root)
+		if root == "" || seen[key] {
+			return
+		}
+		seen[key] = true
+		roots = append(roots, root)
+	}
+	if cur := loadWorkspace(); cur != "" {
+		add(cur)
+	}
+	for _, root := range loadWorkspaces() {
+		add(root)
+	}
+	for _, entry := range tabs.Tabs {
+		if entry.Scope == "project" {
+			add(entry.WorkspaceRoot)
+		}
+	}
+	for _, project := range loadProjectsFile().Projects {
+		add(project.Root)
+	}
+	return roots
+}
+
+func recoverLegacyProjectSidebarRoots(tabs desktopTabsFile) (bool, error) {
+	markerPath := filepath.Join(desktopConfigDir(), legacyProjectSidebarRecoveryMarker)
+	if _, err := os.Stat(markerPath); err == nil {
+		return false, nil
+	}
+
+	changed := false
+	err := updateProjectsFile(func(f *desktopProjectFile) (bool, error) {
+		seen := map[string]bool{}
+		for _, project := range f.Projects {
+			root := normalizeProjectRoot(project.Root)
+			if root != "" {
+				seen[projectRootKey(root)] = true
+			}
+		}
+
+		add := func(root string) {
+			root = normalizeProjectRoot(root)
+			key := projectRootKey(root)
+			if root == "" || seen[key] || !existingDirectory(root) {
+				return
+			}
+			seen[key] = true
+			f.Projects = append(f.Projects, desktopProject{Root: root})
+			changed = true
+		}
+		if cur := loadWorkspace(); cur != "" {
+			add(cur)
+		}
+		for _, root := range loadWorkspaces() {
+			add(root)
+		}
+		for _, entry := range tabs.Tabs {
+			if entry.Scope == "project" {
+				add(entry.WorkspaceRoot)
+			}
+		}
+		return changed, nil
+	})
+	if err != nil {
+		return false, err
+	}
+	return changed, writeLegacyProjectSidebarRecoveryMarker(markerPath)
+}
+
+func normalizeProjectRoot(root string) string {
+	root = strings.TrimSpace(root)
+	if root == "" {
+		return ""
+	}
+	if abs, err := filepath.Abs(root); err == nil {
+		return abs
+	}
+	return root
+}
+
+func sameProjectRoot(a, b string) bool {
+	// Strict identity: two project roots must resolve to the same normalized
+	// path. Case-folded on Windows (sameDesktopPath), trailing slashes cleaned.
+	// Two projects with the same path are one project — never two.
+	return sameDesktopPath(normalizeProjectRoot(a), normalizeProjectRoot(b))
+}
+
+func projectIndexByRoot(projects []desktopProject, root string) int {
+	root = normalizeProjectRoot(root)
+	if root == "" {
+		return -1
+	}
+	for i, project := range projects {
+		if sameProjectRoot(project.Root, root) {
+			return i
+		}
+	}
+	return -1
+}
+
+func projectRootInList(roots []string, root string) bool {
+	root = normalizeProjectRoot(root)
+	if root == "" {
+		return false
+	}
+	for _, candidate := range roots {
+		if sameProjectRoot(candidate, root) {
+			return true
+		}
+	}
+	return false
+}
+
+func normalizeProjectsFile(f desktopProjectFile) desktopProjectFile {
+	out := desktopProjectFile{
+		GlobalTitle:            strings.TrimSpace(f.GlobalTitle),
+		GlobalColor:            normalizeProjectColor(f.GlobalColor),
+		GlobalTopics:           uniqueStrings(f.GlobalTopics),
+		GlobalPinnedTopics:     uniqueStrings(f.GlobalPinnedTopics),
+		GlobalManualTopicOrder: f.GlobalManualTopicOrder,
+		GlobalGroups:           normalizeGroups(f.GlobalGroups),
+		GlobalGroupsRevision:   f.GlobalGroupsRevision,
+		DeletedTopics:          uniqueStrings(f.DeletedTopics),
+		// Task 892: the project-group catalog rides the same normalize-on-load
+		// path as every other field; an absent key reads as an empty slice.
+		ProjectGroups: normalizeProjectGroups(f.ProjectGroups),
+	}
+	for _, p := range f.Projects {
+		root := normalizeProjectRoot(p.Root)
+		if root == "" {
+			continue
+		}
+		p.Root = root
+		p.Title = strings.TrimSpace(p.Title)
+		p.Color = normalizeProjectColor(p.Color)
+		p.Topics = uniqueStrings(p.Topics)
+		p.PinnedTopics = uniqueStrings(p.PinnedTopics)
+		p.Groups = normalizeGroups(p.Groups)
+		if i := projectIndexByRoot(out.Projects, root); i >= 0 {
+			if out.Projects[i].Title == "" && p.Title != "" {
+				out.Projects[i].Title = p.Title
+			}
+			if out.Projects[i].Color == "" && p.Color != "" {
+				out.Projects[i].Color = p.Color
+			}
+			out.Projects[i].Topics = uniqueStrings(append(out.Projects[i].Topics, p.Topics...))
+			out.Projects[i].PinnedTopics = uniqueStrings(append(out.Projects[i].PinnedTopics, p.PinnedTopics...))
+			out.Projects[i].ManualTopicOrder = out.Projects[i].ManualTopicOrder || p.ManualTopicOrder
+			out.Projects[i].Groups = mergeDesktopGroups(out.Projects[i].Groups, p.Groups)
+			out.Projects[i].GroupsRevision = max(out.Projects[i].GroupsRevision, p.GroupsRevision)
+			continue
+		}
+		out.Projects = append(out.Projects, p)
+	}
+	for _, root := range uniqueStrings(f.PinnedProjects) {
+		root = normalizeProjectRoot(root)
+		if i := projectIndexByRoot(out.Projects, root); i >= 0 && !projectRootInList(out.PinnedProjects, out.Projects[i].Root) {
+			out.PinnedProjects = append(out.PinnedProjects, out.Projects[i].Root)
+		}
+	}
+	out.SidebarOrder = normalizeSidebarOrder(f.SidebarOrder, out.Projects)
+	return out
+}
+
+func normalizeSidebarOrder(order []string, projects []desktopProject) []string {
+	seenGlobal := false
+	// Dedupe roots against a roots-only list: out also holds the global order
+	// token, which must never be path-compared against project roots.
+	var seenRoots []string
+	out := make([]string, 0, len(order))
+	for _, value := range order {
+		value = strings.TrimSpace(value)
+		if value == desktopGlobalOrderToken {
+			if !seenGlobal {
+				seenGlobal = true
+				out = append(out, value)
+			}
+			continue
+		}
+		root := normalizeProjectRoot(value)
+		i := projectIndexByRoot(projects, root)
+		if i < 0 {
+			continue
+		}
+		root = projects[i].Root
+		if projectRootInList(seenRoots, root) {
+			continue
+		}
+		seenRoots = append(seenRoots, root)
+		out = append(out, root)
+	}
+	return out
+}
+
+func projectTreeOrderKey(node ProjectNode) string {
+	switch node.Kind {
+	case "global_folder":
+		return desktopGlobalOrderToken
+	case "project":
+		return normalizeProjectRoot(node.Root)
+	default:
+		return ""
+	}
+}
+
+func applyProjectTreeOrder(nodes []ProjectNode, order []string) []ProjectNode {
+	if len(order) == 0 {
+		return nodes
+	}
+	byKey := make(map[string]ProjectNode, len(nodes))
+	for _, node := range nodes {
+		key := projectTreeOrderKey(node)
+		if key != "" {
+			byKey[key] = node
+		}
+	}
+	seen := make(map[string]bool, len(nodes))
+	out := make([]ProjectNode, 0, len(nodes))
+	for _, value := range order {
+		key := strings.TrimSpace(value)
+		if key != desktopGlobalOrderToken {
+			key = normalizeProjectRoot(key)
+		}
+		if key == "" || seen[key] {
+			continue
+		}
+		node, ok := byKey[key]
+		if !ok {
+			continue
+		}
+		seen[key] = true
+		out = append(out, node)
+	}
+	for _, node := range nodes {
+		key := projectTreeOrderKey(node)
+		if key != "" && seen[key] {
+			continue
+		}
+		if key != "" {
+			seen[key] = true
+		}
+		out = append(out, node)
+	}
+	return out
+}
+
+func applyPinnedProjectOrder(nodes []ProjectNode, pinnedRoots []string) []ProjectNode {
+	pinnedRoots = uniqueStrings(pinnedRoots)
+	if len(pinnedRoots) == 0 {
+		return nodes
+	}
+	byRoot := make(map[string]ProjectNode, len(nodes))
+	for _, node := range nodes {
+		if node.Kind == "project" && node.Root != "" {
+			byRoot[normalizeProjectRoot(node.Root)] = node
+		}
+	}
+	seen := make(map[string]bool, len(pinnedRoots))
+	out := make([]ProjectNode, 0, len(nodes))
+	for _, root := range pinnedRoots {
+		root = normalizeProjectRoot(root)
+		node, ok := byRoot[root]
+		if !ok || seen[root] {
+			continue
+		}
+		seen[root] = true
+		out = append(out, node)
+	}
+	for _, node := range nodes {
+		if node.Kind == "project" && node.Root != "" && seen[normalizeProjectRoot(node.Root)] {
+			continue
+		}
+		out = append(out, node)
+	}
+	return out
+}
+
+func projectColor(root string) string {
+	root = normalizeProjectRoot(root)
+	if root == "" {
+		return globalProjectColor()
+	}
+	for _, p := range loadProjectsFile().Projects {
+		if sameProjectRoot(p.Root, root) {
+			return normalizeProjectColor(p.Color)
+		}
+	}
+	return ""
+}
+
+func addProject(root, title string) error {
+	root = normalizeProjectRoot(root)
+	if root == "" {
+		return fmt.Errorf("project root is required")
+	}
+	title = strings.TrimSpace(title)
+	return updateProjectsFile(func(f *desktopProjectFile) (bool, error) {
+		for i, p := range f.Projects {
+			if sameProjectRoot(p.Root, root) {
+				changed := false
+				if f.Projects[i].Root != root {
+					f.Projects[i].Root = root
+					changed = true
+				}
+				if title != "" && f.Projects[i].Title != title {
+					f.Projects[i].Title = title
+					changed = true
+				}
+				if !changed {
+					return false, nil
+				}
+				return true, nil
+			}
+		}
+		f.Projects = append(f.Projects, desktopProject{Root: root, Title: title})
+		return true, nil
+	})
+}
+
+func renameProject(root, title string) error {
+	title = strings.TrimSpace(title)
+	root = normalizeProjectRoot(root)
+	return updateProjectsFile(func(f *desktopProjectFile) (bool, error) {
+		if root == "" {
+			if f.GlobalTitle == title {
+				return false, nil
+			}
+			f.GlobalTitle = title
+			return true, nil
+		}
+		for i, p := range f.Projects {
+			if sameProjectRoot(p.Root, root) {
+				if f.Projects[i].Root == root && f.Projects[i].Title == title {
+					return false, nil
+				}
+				f.Projects[i].Root = root
+				f.Projects[i].Title = title
+				return true, nil
+			}
+		}
+		f.Projects = append(f.Projects, desktopProject{Root: root, Title: title})
+		return true, nil
+	})
+}
+
+func setProjectColor(root, color string) error {
+	root = normalizeProjectRoot(root)
+	color = normalizeProjectColor(color)
+	return updateProjectsFile(func(f *desktopProjectFile) (bool, error) {
+		if root == "" {
+			if f.GlobalColor == color {
+				return false, nil
+			}
+			f.GlobalColor = color
+			return true, nil
+		}
+		for i, p := range f.Projects {
+			if sameProjectRoot(p.Root, root) {
+				if f.Projects[i].Root == root && f.Projects[i].Color == color {
+					return false, nil
+				}
+				f.Projects[i].Root = root
+				f.Projects[i].Color = color
+				return true, nil
+			}
+		}
+		f.Projects = append(f.Projects, desktopProject{Root: root, Color: color})
+		return true, nil
+	})
+}
+
+func removeProject(root string) error {
+	root = normalizeProjectRoot(root)
+	return updateProjectsFile(func(f *desktopProjectFile) (bool, error) {
+		projects := make([]desktopProject, 0, len(f.Projects))
+		for _, p := range f.Projects {
+			if !sameProjectRoot(p.Root, root) {
+				projects = append(projects, p)
+			}
+		}
+		if len(projects) == len(f.Projects) {
+			return false, nil
+		}
+		f.Projects = projects
+		return true, nil
+	})
+}
+
+func ensureTopicIndexedState(scope, workspaceRoot, topicID, title, source string, createdAt int64) error {
+	topicID = strings.TrimSpace(topicID)
+	if topicID == "" {
+		return fmt.Errorf("topicID is required")
+	}
+	topicIndexMu.Lock()
+	defer topicIndexMu.Unlock()
+	scope, workspaceRoot = resolveTopicIndexTarget(scope, workspaceRoot, topicID)
+	if strings.TrimSpace(scope) == "global" {
+		workspaceRoot = ""
+	} else {
+		workspaceRoot = normalizeProjectRoot(workspaceRoot)
+	}
+	title = strings.TrimSpace(title)
+	if title == "" {
+		title = defaultTopicTitle
+	}
+	source = strings.TrimSpace(source)
+	if source == "" {
+		source = topicTitleSourceManual
+	}
+	wasDeleted := containsDesktopString(loadProjectsFile().DeletedTopics, topicID)
+	if wasDeleted {
+		// A migrated scope prunes tombstoned SQLite rows before mirroring. Clear
+		// the tombstone first for an explicit restore; if the authoritative state
+		// write then fails, restore the tombstone so the topic cannot be half shown.
+		// tl1208: 登记一律走写口收点 registerTopic（默认路径清墓碑复活）。
+		if err := registerTopic(scope, workspaceRoot, topicRegisterOpts{ensureProject: true}, topicID); err != nil {
+			return err
+		}
+	}
+	var err error
+	if createdAt > 0 {
+		err = createTopicState(workspaceRoot, topicID, title, source, createdAt)
+	} else {
+		err = setTopicTitleWithSource(workspaceRoot, topicID, title, source)
+	}
+	if err != nil {
+		if wasDeleted {
+			if rollbackErr := unregisterTopic(topicID, topicUnregisterOpts{tombstone: true}); rollbackErr != nil {
+				return errors.Join(err, fmt.Errorf("restore topic tombstone: %w", rollbackErr))
+			}
+		}
+		return err
+	}
+	if wasDeleted {
+		return nil
+	}
+	// tl1208: 常规补登同样走收点（前置插入语义不变，索引随写同步）。
+	return registerTopic(scope, workspaceRoot, topicRegisterOpts{ensureProject: true}, topicID)
+}
+
+func legacySessionScopeMatchesMigrationTarget(meta agent.BranchMeta, scope, workspaceRoot string) bool {
+	metaScope := strings.TrimSpace(meta.Scope)
+	if metaScope != "" && metaScope != scope {
+		return false
+	}
+	metaRoot := normalizeProjectRoot(meta.WorkspaceRoot)
+	if scope == "project" {
+		return metaRoot == "" || sameProjectRoot(workspaceRoot, metaRoot)
+	}
+	return metaRoot == "" || sameProjectRoot(globalWorkspaceRoot(), metaRoot)
+}
+
+// restoreSessionTopicIndex heals a session file's sidebar index after the
+// file landed. It returns the session path the heal ended at: a tl1331 (G11)
+// empty-shell move relocates the file, and the caller must tell the session
+// catalog about BOTH paths.
+func restoreSessionTopicIndex(dir, sessionPath string) (string, error) {
+	sessionPath = strings.TrimSpace(sessionPath)
+	if sessionPath == "" {
+		return sessionPath, nil
+	}
+	meta, ok, err := agent.LoadBranchMeta(sessionPath)
+	if err != nil {
+		return sessionPath, err
+	}
+	if !ok || strings.TrimSpace(meta.TopicID) == "" {
+		// The migration pass takes per-session meta locks itself, so it must
+		// run outside the lock taken below.
+		migrateLegacySessionsIntoGlobalTopics(dir)
+		return sessionPath, nil
+	}
+
+	// tl1331 (G11 空壳自愈扩展): resolve ownership the same way the heal
+	// below will, and before taking any meta lock relocate a 0-byte shell
+	// whose registry owner is a project into the owning scope's session dir.
+	// tl1283 healed the shell's meta + registration but left the file in the
+	// global dir — the directory kept regenerating catalog_sessions(global,
+	// T) rows, which shielded the leaked catalog topic row from SyncMetadata
+	// cleanup forever (catalog_sessions 永存 → 清理豁免 → 永不收敛). Moving
+	// the shell removes that fuel; catalog convergence then flows through the
+	// existing removal path. Best-effort by contract: any failure logs and
+	// heals in place, exactly as pre-tl1331. Content-bearing files never move
+	// here — their placement is G9/G12 范畴，需用户确认，不归自动自愈裁决。
+	shellScope := strings.TrimSpace(meta.Scope)
+	shellRoot := strings.TrimSpace(meta.WorkspaceRoot)
+	if shellScope != "global" && shellScope != "project" {
+		if shellRoot == "" {
+			shellScope = "global"
+		} else {
+			shellScope = "project"
+		}
+	}
+	healedFrom := ""
+	if healScope, healRoot := resolveTopicIndexTarget(shellScope, shellRoot, strings.TrimSpace(meta.TopicID)); healScope == "project" {
+		moved, moveErr := moveEmptyShellSessionToScope(sessionPath, healRoot)
+		if moveErr != nil {
+			slog.Warn("desktop: empty shell stays in place after move failure; healing at original path",
+				"path", sessionPath, "err", moveErr)
+		} else if moved != sessionPath {
+			healedFrom = sessionPath
+			sessionPath = moved
+			dir = filepath.Dir(moved)
+		}
+	}
+
+	// Read-modify-write on the branch-meta sidecar: re-read and save under the
+	// per-path meta lock so a concurrent save's revision bump can't land in
+	// between and get rolled back by the write at the end.
+	unlock, err := agent.LockSessionMetaPath(sessionPath)
+	if err != nil {
+		return sessionPath, err
+	}
+	defer unlock()
+	meta, ok, err = agent.LoadBranchMeta(sessionPath)
+	if err != nil {
+		return sessionPath, err
+	}
+	if !ok || strings.TrimSpace(meta.TopicID) == "" {
+		return sessionPath, nil
+	}
+
+	topicID := strings.TrimSpace(meta.TopicID)
+	scope := strings.TrimSpace(meta.Scope)
+	workspaceRoot := strings.TrimSpace(meta.WorkspaceRoot)
+	if scope != "global" && scope != "project" {
+		if workspaceRoot == "" {
+			scope = "global"
+		} else {
+			scope = "project"
+		}
+	}
+	if scope == "global" {
+		workspaceRoot = ""
+	} else {
+		workspaceRoot = normalizeProjectRoot(workspaceRoot)
+		if workspaceRoot == "" {
+			scope = "global"
+		}
+	}
+	// tl1283: meta 推导出的 global 落点先过唯一归属改道——项目归属的会话
+	// （含 global 目录里的空壳误钉件）按注册表归属重钉 meta + 补登，补登与
+	// 下方 meta 回写共用同一改道结果，杜绝「补登落了项目、meta 又钉回
+	// global」的半程收敛。
+	scope, workspaceRoot = resolveTopicIndexTarget(scope, workspaceRoot, topicID)
+	if scope == "global" {
+		workspaceRoot = ""
+	} else {
+		workspaceRoot = normalizeProjectRoot(workspaceRoot)
+	}
+
+	title := restoredSessionTopicTitle(dir, sessionPath, meta)
+	if title == "" {
+		title = defaultTopicTitle
+	}
+	if err := ensureTopicIndexed(scope, workspaceRoot, topicID, title, topicTitleSourceManual); err != nil {
+		return sessionPath, err
+	}
+
+	if scope == "global" {
+		meta.Scope = "global"
+		meta.WorkspaceRoot = ""
+	} else {
+		meta.Scope = "project"
+		meta.WorkspaceRoot = workspaceRoot
+	}
+	meta.TopicID = topicID
+	meta.TopicTitle = title
+	if err := agent.SaveBranchMetaPreserveUpdatedLocked(sessionPath, meta); err != nil {
+		return sessionPath, err
+	}
+	if healedFrom != "" {
+		invalidateTopicSessionIndexForPath(healedFrom)
+	}
+	invalidateTopicSessionIndexForPath(sessionPath)
+	return sessionPath, nil
+}
+
+// moveEmptyShellSessionToScope relocates a 0-byte empty shell session file
+// (plus its branch-meta sidecar) into the owning scope's session directory.
+// Returns the path the shell lives at afterwards (input path when nothing
+// moved). tl1331 (G11): the transcript is empty, so the move is lossless —
+// the topic binding rides the meta, which the heal re-pins at the new path.
+// On a meta-sidecar failure the transcript is rolled back so the shell never
+// sits split across scopes.
+func moveEmptyShellSessionToScope(sessionPath, workspaceRoot string) (string, error) {
+	info, err := os.Stat(sessionPath)
+	if err != nil {
+		return sessionPath, err
+	}
+	if info.Size() != 0 {
+		return sessionPath, nil
+	}
+	targetDir := desktopSessionDir(workspaceRoot)
+	if sameDesktopPath(filepath.Dir(sessionPath), targetDir) {
+		return sessionPath, nil
+	}
+	if err := os.MkdirAll(targetDir, 0o755); err != nil {
+		return sessionPath, err
+	}
+	target := filepath.Join(targetDir, filepath.Base(sessionPath))
+	if _, statErr := os.Stat(target); os.IsNotExist(statErr) {
+		// Name free — keep it.
+	} else if statErr != nil {
+		return sessionPath, statErr
+	} else {
+		// Name collision in the owning scope: an empty shell may take a fresh
+		// name (topic binding rides the meta, not the filename).
+		target = agent.NewSessionPath(targetDir, "")
+	}
+	if err := os.Rename(sessionPath, target); err != nil {
+		return sessionPath, err
+	}
+	metaPath := agent.BranchMetaPath(sessionPath)
+	_, statErr := os.Stat(metaPath)
+	if os.IsNotExist(statErr) {
+		slog.Info("desktop: empty shell session moved to owning scope (no meta sidecar)",
+			"from", sessionPath, "to", target)
+		return target, nil
+	}
+	if statErr != nil {
+		_ = os.Rename(target, sessionPath)
+		return sessionPath, statErr
+	}
+	if renameErr := os.Rename(metaPath, agent.BranchMetaPath(target)); renameErr != nil {
+		if backErr := os.Rename(target, sessionPath); backErr != nil {
+			return sessionPath, errors.Join(renameErr, fmt.Errorf("roll back shell move: %w", backErr))
+		}
+		return sessionPath, renameErr
+	}
+	slog.Info("desktop: empty shell session moved to owning scope",
+		"from", sessionPath, "to", target)
+	return target, nil
+}
+
+func globalWorkspaceRoot() string {
+	return filepath.Join(desktopConfigDir(), "global-workspace")
+}
+
+func ensureGlobalWorkspaceRoot() (string, error) {
+	root := globalWorkspaceRoot()
+	if err := os.MkdirAll(root, 0o755); err != nil {
+		return "", err
+	}
+	return root, nil
+}
+
+func globalTabWorkspaceRoot() string {
+	root, err := ensureGlobalWorkspaceRoot()
+	if err != nil {
+		return globalWorkspaceRoot()
+	}
+	return root
+}
+
+func saveTabSessionMetaSnapshot(snap tabSessionMetaSnapshot) error {
+	if strings.TrimSpace(snap.path) == "" {
+		return nil
+	}
+	// Read-modify-write on the branch-meta sidecar: hold the per-path meta lock
+	// so agent-side writers (autosave UpdateSessionMeta, in-flight markers)
+	// can't interleave and drop fields.
+	unlock, err := agent.LockSessionMetaPath(snap.path)
+	if err != nil {
+		return err
+	}
+	defer unlock()
+	m, err := agent.EnsureBranchMetaLocked(snap.path)
+	if err != nil {
+		return err
+	}
+	scope := snap.scope
+	workspaceRoot := snap.workspaceRoot
+	if ownerScope, ownerRoot, _, ok := legacyMigrationTargetForDir(filepath.Dir(snap.path)); ok {
+		if ownerScope == "project" {
+			scope = ownerScope
+			workspaceRoot = ownerRoot
+		}
+	}
+	if scope == "project" {
+		workspaceRoot = normalizeProjectRoot(workspaceRoot)
+	} else {
+		scope = "global"
+		workspaceRoot = ""
+	}
+	m.Scope = scope
+	m.WorkspaceRoot = workspaceRoot
+	m.TopicID = snap.topicID
+	m.TopicTitle = snap.topicTitle
+	delivery := strings.TrimSpace(snap.qualityFloor) == control.QualityFloorDelivery
+	m.QualityFloor, m.TokenMode, m.AgentPreset = "", boot.TokenModeFull, ""
+	if delivery {
+		m.QualityFloor, m.TokenMode, m.AgentPreset = control.QualityFloorDelivery, boot.TokenModeDelivery, boot.AgentPresetDelivery
+	}
+	m.Mode = persistedTabMode(snap.mode)
+	m.ToolApprovalMode = persistedToolApprovalMode(snap.toolApprovalMode)
+	m.Goal = strings.TrimSpace(snap.goal)
+	if err := agent.SaveBranchMetaPreserveUpdatedLocked(snap.path, m); err != nil {
+		return err
+	}
+	invalidateTopicSessionIndexForPath(snap.path)
+	return nil
+}
+
+func controllerSessionDir(ctrl control.SessionAPI) string {
+	if ctrl != nil {
+		if dir := ctrl.SessionDir(); dir != "" {
+			return dir
+		}
+	}
+	return desktopSessionDir("")
+}
+
+// ---- session binding net round2 reverted ----
+func recoverPendingTurnProjections(tab *WorkspaceTab, ctrl control.SessionAPI) {
+	if tab == nil || ctrl == nil {
+		return
+	}
+	projectionCtrl, ok := ctrl.(interface {
+		PendingTurnProjections() []turnevent.PendingProjection
+		AcknowledgeTurnProjection(string) error
+	})
+	if !ok {
+		return
+	}
+	pending := projectionCtrl.PendingTurnProjections()
+	if len(pending) == 0 {
+		return
+	}
+	users := make([]string, 0)
+	for _, message := range ctrl.History() {
+		if agent.IsUserAuthoredTurnMessage(message) {
+			if text := strings.TrimSpace(agent.UserMessageText(message)); text != "" {
+				users = append(users, text)
+			}
+		}
+	}
+	firstUser := len(users) - len(pending)
+	for i, projection := range pending {
+		messages := displayMessagesFromProjection(projection)
+		if len(messages) == 0 {
+			if err := projectionCtrl.AcknowledgeTurnProjection(projection.TurnID); err != nil {
+				slog.Warn("desktop: acknowledge empty recovered projection", "err", err)
+			}
+			continue
+		}
+		userIndex := firstUser + i
+		if userIndex < 0 || userIndex >= len(users) {
+			slog.Warn("desktop: retain unacknowledged projection without matching user turn")
+			continue
+		}
+		turnID := projection.TurnID
+		persistOrEnqueueDisplayWrite(tab.displayBufferState(), &pendingDisplayWrite{
+			dir: controllerSessionDir(ctrl), sessionPath: ctrl.SessionPath(), userContent: users[userIndex], messages: messages,
+			persist: func(dir, sessionPath, userContent string, messages []HistoryMessage) error {
+				return recordSessionPlannerDisplayForTurn(dir, sessionPath, turnID, userContent, messages)
+			},
+			onPersisted: func() {
+				if err := projectionCtrl.AcknowledgeTurnProjection(turnID); err != nil {
+					slog.Warn("desktop: acknowledge recovered turn projection", "err", err)
+				}
+			},
+			onRetry: func() {
+				if observer, ok := ctrl.(interface{ ObserveTurnProjectionRetry() }); ok {
+					observer.ObserveTurnProjectionRetry()
+				}
+			},
+		})
+	}
+}
+
+func tabMatchesTopicTarget(tab *WorkspaceTab, scope, workspaceRoot, topicID string) bool {
+	if tab == nil || tab.Scope != scope || tab.TopicID != topicID {
+		return false
+	}
+	if scope == "global" {
+		return true
+	}
+	return sameProjectRoot(tab.WorkspaceRoot, workspaceRoot)
+}
+
+func tabInWorkspace(tab *WorkspaceTab, workspaceRoot string) bool {
+	return tab != nil &&
+		tab.Scope == "project" &&
+		sameProjectRoot(tab.WorkspaceRoot, workspaceRoot)
+}
+
+func sessionPathHasNoContent(sessionDir, sessionPath string) bool {
+	if strings.TrimSpace(sessionPath) == "" {
+		return true
+	}
+	path, ok := pinnedTabSessionPath(sessionDir, sessionPath)
+	if !ok {
+		return false
+	}
+	info, err := os.Stat(path)
+	if err != nil {
+		return false
+	}
+	if info.IsDir() {
+		return false
+	}
+	if info.Size() == 0 {
+		return true
+	}
+	session, err := agent.LoadSession(path)
+	if err != nil {
+		return false
+	}
+	return !session.HasContent()
+}
+
+// sessionBindingWorkspaceRootBlocked reports whether root lands inside the app's own
+// session storage: the two storage trees (sessions/ and sessions-v4/ under the
+// support dir) plus the whole projects tree. Task 211 audit-3 M1: the real
+// corrupt roots observed were home\projects itself and orphan home\projects\<slug>
+// directories — ancestors of the per-project session dirs the old table listed,
+// so a leaf-dir prefix check never hit them. Blocking the two tree roots covers
+// every current and future slug at once. A real project root never lives there.
+func sessionBindingWorkspaceRootBlocked(root string) bool {
+	return sessionBindingWorkspaceRootBlockedFor(root, sessionStorageTreeRoots())
+}
+
+// sessionStorageTreeRoots lists the whole trees the app owns for session
+// storage (task 211 audit-3 M1). sessionBindingWorkspaceRootBlockedFor blocks a
+// root that EQUALS one of these trees or lives BENEATH one — not their
+// ancestors: home\projects is blocked because it is itself listed here.
+func sessionStorageTreeRoots() []string {
+	roots := []string{config.SessionDir(), config.SessionStoreDir()}
+	if base := config.MemoryUserDir(); base != "" {
+		roots = append(roots, filepath.Join(base, "projects"))
+	}
+	return roots
+}
+
+// pruneShadowProjectRoots is the task 211 P2 startup self-check: registry entries
+// whose root lives inside the app's own session storage are legacy corruption from
+// pre-156.B writers. The binding-side heal already refuses to use them, but leaving
+// them in desktop-projects.json resurrects the shadow project node on every boot.
+// The untouched registry is kept as <desktop-projects>.prune-bak before any write,
+// and every removal is logged, so a rollback is a file rename plus the log.
+func pruneShadowProjectRoots() {
+	f := loadProjectsFile()
+	if len(f.Projects) == 0 {
+		return
+	}
+	// Audit M4: only refresh the rollback copy when a prune actually happens,
+	// so a later unrelated registry failure cannot destroy the only backup.
+	// Task 211 audit-3 M1: block the whole storage trees, not the leaf session
+	// dirs — the corrupt roots observed were the projects tree root and orphan
+	// slugs beneath it.
+	storages := sessionStorageTreeRoots()
+	prunedAny := false
+	_ = updateProjectsFile(func(cur *desktopProjectFile) (bool, error) {
+		kept, pruned := pruneShadowProjectsFor(cur.Projects, storages)
+		if len(pruned) == 0 {
+			return false, nil
+		}
+		for _, p := range pruned {
+			slog.Warn("desktop: pruned shadow project root from registry", "root", p.Root, "title", p.Title)
+		}
+		cur.Projects = kept
+		prunedAny = true
+		return true, nil
+	})
+	// Keep the untouched registry as the rollback copy only when we actually
+	// pruned something (audit M4).
+	if prunedAny {
+		if b, err := json.MarshalIndent(f, "", "  "); err == nil {
+			_ = os.WriteFile(filepath.Join(desktopConfigDir(), desktopProjectsFile+".prune-bak"), b, 0o644)
+		}
+	}
+}
+
+// pruneShadowProjectsFor splits registry entries into the ones that keep and the
+// ones whose root is the app's own session storage.
+func pruneShadowProjectsFor(projects []desktopProject, storages []string) (kept, pruned []desktopProject) {
+	for _, p := range projects {
+		if sessionBindingWorkspaceRootBlockedFor(p.Root, storages) {
+			pruned = append(pruned, p)
+			continue
+		}
+		kept = append(kept, p)
+	}
+	return kept, pruned
+}
+
+func loadProjectsFile() desktopProjectFile {
+	path := filepath.Join(desktopConfigDir(), desktopProjectsFile)
+	b, err := readFileUTF8(path)
+	if err != nil {
+		return desktopProjectFile{}
+	}
+	var f desktopProjectFile
+	_ = json.Unmarshal(b, &f)
+	f = normalizeProjectsFile(f)
+	if organization, ok := loadProjectOrganizationFile(); ok {
+		return stripBuiltinProjects(applyProjectOrganization(f, organization))
+	}
+	// Upgrade existing inline organization state immediately. The sidecar is
+	// what makes a later old-version save non-destructive.
+	if projectsFileHasOrganization(f) {
+		_ = saveProjectOrganizationFile(f)
+	}
+	return stripBuiltinProjects(f)
+}
+
+func saveProjectsFile(f desktopProjectFile) error {
+	dir := desktopConfigDir()
+	if err := os.MkdirAll(dir, 0o755); err != nil {
+		return err
+	}
+	f = normalizeProjectsFile(f)
+	if err := saveProjectOrganizationFile(f); err != nil {
+		return err
+	}
+	b, err := json.MarshalIndent(f, "", "  ")
+	if err != nil {
+		return err
+	}
+	path := filepath.Join(dir, desktopProjectsFile)
+	return fileutil.AtomicWriteFile(path, b, 0o644)
+}
+
+func updateProjectsFile(mutator func(*desktopProjectFile) (bool, error)) error {
+	desktopProjectsFileMu.Lock()
+	defer desktopProjectsFileMu.Unlock()
+
+	f := loadProjectsFile()
+	changed, err := mutator(&f)
+	if err != nil {
+		return err
+	}
+	if !changed {
+		return nil
+	}
+	// Task 186: a mutator can add a builtin root — or re-add the entry the user just
+	// deleted. Strip it before the write so the node cannot come back on the next boot.
+	return saveProjectsFile(stripBuiltinProjects(f))
+}
+
+// topicIndexedInProjectsFile reports whether topicID is listed in the sidebar
+// index for the given root ("" = Global).
+func topicIndexedInProjectsFile(workspaceRoot, topicID string) bool {
+	desktopProjectsFileMu.Lock()
+	defer desktopProjectsFileMu.Unlock()
+	f := loadProjectsFile()
+	if workspaceRoot == "" {
+		return containsDesktopString(f.GlobalTopics, topicID) ||
+			containsDesktopString(f.GlobalPinnedTopics, topicID)
+	}
+	for _, p := range f.Projects {
+		if sameProjectRoot(p.Root, workspaceRoot) {
+			return containsDesktopString(p.Topics, topicID) ||
+				containsDesktopString(p.PinnedTopics, topicID)
+		}
+	}
+	return false
+}
+
+func loadPinnedTabSession(dir, sessionPath string) (*agent.Session, string, bool, error) {
+	return loadPinnedTabSessionWithPreloadAndMigrationFallback(dir, sessionPath, loadedTabSession{}, true)
+}
+
+func loadPinnedTabSessionWithPreload(dir, sessionPath string, preloaded loadedTabSession) (*agent.Session, string, bool, error) {
+	return loadPinnedTabSessionWithPreloadAndMigrationFallback(dir, sessionPath, preloaded, false)
+}
+
+func loadPinnedTabSessionWithPreloadAndMigrationFallback(dir, sessionPath string, preloaded loadedTabSession, allowMigrationFallback bool) (*agent.Session, string, bool, error) {
+	path, ok := pinnedTabSessionPath(dir, sessionPath)
+	if !ok && allowMigrationFallback {
+		path, ok = migratedPinnedTabSessionPath(dir, sessionPath)
+	}
+	if !ok {
+		return nil, "", false, nil
+	}
+	if agent.IsCleanupPending(path) {
+		return nil, "", false, nil
+	}
+	if preloaded.matches(path) {
+		if preloaded.Session != nil && len(preloaded.Session.Snapshot()) == 0 {
+			return nil, path, true, nil
+		}
+		return preloaded.Session, path, true, nil
+	}
+	loaded, err := agent.LoadSession(path)
+	if err != nil {
+		if os.IsNotExist(err) {
+			return nil, path, true, nil
+		}
+		return nil, path, true, err
+	}
+	// An empty file (0 messages) is a pre-created placeholder, not a real
+	// session to resume.  Treating it as valid would make ctrl.Resume replace
+	// the executor's live session (with system prompt) with the empty one,
+	// causing the saved transcript to lack the agent identity contract.
+	if len(loaded.Snapshot()) == 0 {
+		return nil, path, true, nil
+	}
+	return loaded, path, true, nil
+}
+
+func pinnedTabSessionPath(dir, sessionPath string) (string, bool) {
+	sessionPath = strings.TrimSpace(sessionPath)
+	if sessionPath == "" || dir == "" {
+		return "", false
+	}
+	path, _, err := validateSessionPath(dir, sessionPath)
+	if err != nil {
+		if filepath.IsAbs(sessionPath) {
+			return "", false
+		}
+		base := filepath.Base(sessionPath)
+		if base == "." || base == string(filepath.Separator) || !strings.HasSuffix(base, ".jsonl") {
+			return "", false
+		}
+		path, _, err = validateSessionPath(dir, filepath.Join(dir, base))
+		if err != nil {
+			return "", false
+		}
+	}
+	return path, true
+}
+
+func pinnedTabSessionPathForBuild(scope, workspaceRoot, targetDir, sessionPath string) (string, bool) {
+	if path, ok := pinnedTabSessionPath(targetDir, sessionPath); ok {
+		return path, true
+	}
+	// Before per-project storage, desktop tabs persisted exact paths under the
+	// global session directory. Accept only that owned legacy root, and require
+	// project ownership metadata before routing a project tab through it.
+	legacyDir := config.SessionDir()
+	path, ok := pinnedTabSessionPath(legacyDir, sessionPath)
+	if !ok {
+		return "", false
+	}
+	meta, hasMeta, err := agent.LoadBranchMeta(path)
+	if strings.TrimSpace(scope) == "project" {
+		if err != nil || !hasMeta || meta.Scope != "project" || !sameProjectRoot(meta.WorkspaceRoot, workspaceRoot) {
+			return "", false
+		}
+	} else if err == nil && hasMeta && meta.Scope == "project" {
+		return "", false
+	}
+	return path, true
+}
+
+func tabSessionMetaPathForSession(runtimeDir, sessionDir, sessionPath string) string {
+	sessionPath = strings.TrimSpace(sessionPath)
+	if sessionPath == "" {
+		return ""
+	}
+	for _, dir := range []string{runtimeDir, sessionDir} {
+		if resolved, ok := pinnedTabSessionPath(dir, sessionPath); ok {
+			return resolved
+		}
+	}
+	path := canonicalTabSessionPath(sessionPath)
+	if filepath.IsAbs(path) {
+		return path
+	}
+	return ""
+}
+
+func topicSessionMatchMatchesTarget(match topicSessionMatch, scope, workspaceRoot string) bool {
+	if scope == "project" {
+		return match.scope == "project" && sameProjectRoot(match.workspaceRoot, workspaceRoot)
+	}
+	return match.scope == "" || match.scope == "global"
+}
+
+// ---- round3 topic-title net reverted ----
+func resetReusableBlankTabTitle(tab *WorkspaceTab, scope, workspaceRoot string) error {
+	if tab == nil {
+		return nil
+	}
+	topicID := strings.TrimSpace(tab.TopicID)
+	if topicID == "" {
+		return nil
+	}
+	titleRoot := topicTitleRoot(scope, workspaceRoot)
+	if source := loadTopicTitleSource(titleRoot, topicID); source != topicTitleSourceAuto {
+		return nil
+	}
+	if err := setTopicTitleWithSource(titleRoot, topicID, defaultTopicTitle, topicTitleSourceAuto); err != nil {
+		return err
+	}
+	_ = deleteTopicAutoTitleMeta(titleRoot, topicID)
+	tab.TopicTitle = defaultTopicTitle
+	tab.topicTitleSource = topicTitleSourceAuto
+	return nil
+}
+
+func autoTitleTopicFromSession(workspaceRoot, topicID, sessionPath string) (string, bool) {
+	if source := loadTopicTitleSource(workspaceRoot, topicID); source != topicTitleSourceAuto {
+		return "", false
+	}
+	if sessionHasManualDisplayTitle(sessionPath) {
+		return "", false
+	}
+	// P18-R2: this runs on the tab autosave goroutine after every snapshot, and
+	// deriving the proposal re-reads the session's user turns. Skip the whole
+	// derivation while the session content identity is unchanged since the last
+	// pass — shouldApplyAutoTopicTitle would reject an identical BasisHash
+	// anyway, so the replay was pure cost. The identity is a sidecar read
+	// (revision + content digest), not a transcript decode.
+	if autoTitleIdentityUnchanged(sessionPath) {
+		return "", false
+	}
+	proposal := autoTopicTitleProposalFromSession(sessionPath)
+	if proposal.Title == "" {
+		return "", false
+	}
+	rememberAutoTitleIdentity(sessionPath)
+	if !shouldApplyAutoTopicTitle(workspaceRoot, topicID, proposal) {
+		return "", false
+	}
+	nextTitle := proposal.Title
+	sameTitle := nextTitle == strings.TrimSpace(loadTopicTitle(workspaceRoot, topicID))
+	applied, err := applyAutoTopicTitle(workspaceRoot, topicID, nextTitle, proposal)
+	if err != nil || !applied {
+		return "", false
+	}
+	if sameTitle {
+		return "", false
+	}
+	return nextTitle, true
+}
+
+// autoTitleIdentityUnchanged reports whether the session content identity
+// matches the one recorded at the last derivation, meaning the BasisHash check
+// downstream can only reject the proposal again. Unknown identity (first pass,
+// missing sidecar) derives as before.
+func autoTitleIdentityUnchanged(sessionPath string) bool {
+	state, known, err := agent.SessionContentIdentity(sessionPath)
+	if err != nil || !known || state.DigestHex == "" {
+		return false
+	}
+	AutoTitleIdentityMu.Lock()
+	defer AutoTitleIdentityMu.Unlock()
+	last, ok := AutoTitleIdentitySeen[sessionPath]
+	return ok && last == state.DigestHex
+}
+
+// rememberAutoTitleIdentity records the session content identity just derived
+// against, and counts one derivation for tests and on-device proof.
+func rememberAutoTitleIdentity(sessionPath string) {
+	state, known, err := agent.SessionContentIdentity(sessionPath)
+	if err != nil || !known || state.DigestHex == "" {
+		return
+	}
+	AutoTitleIdentityMu.Lock()
+	AutoTitleIdentitySeen[sessionPath] = state.DigestHex
+	AutoTitleIdentityMu.Unlock()
+	autoTitleDerivations.Add(1)
+}
+
+func shouldApplyAutoTopicTitle(workspaceRoot, topicID string, proposal autoTopicTitleProposal) bool {
+	if proposal.Stage <= 0 || proposal.BasisHash == "" {
+		return false
+	}
+	meta := loadTopicAutoTitleMeta(workspaceRoot)[topicID]
+	if meta.Stage > proposal.Stage {
+		return false
+	}
+	if meta.Stage == proposal.Stage && meta.BasisHash == proposal.BasisHash {
+		return false
+	}
+	return true
+}
+
+func sessionHasManualDisplayTitle(sessionPath string) bool {
+	sessionPath = strings.TrimSpace(sessionPath)
+	if sessionPath == "" {
+		return false
+	}
+	if meta, ok, err := agent.LoadBranchMeta(sessionPath); err == nil && ok {
+		if strings.TrimSpace(meta.CustomTitle) != "" {
+			return true
+		}
+	}
+	dir := filepath.Dir(sessionPath)
+	if dir == "." || dir == string(filepath.Separator) {
+		return false
+	}
+	return strings.TrimSpace(loadSessionTitles(dir)[filepath.Base(sessionPath)]) != ""
+}
+
+func topicTitleFallbackForOpen(workspaceRoot, topicID, sessionPath string) (string, string, bool) {
+	topicID = strings.TrimSpace(topicID)
+	sessionPath = strings.TrimSpace(sessionPath)
+	if topicID == "" || sessionPath == "" {
+		return "", "", false
+	}
+	storedTitle := strings.TrimSpace(loadTopicTitle(workspaceRoot, topicID))
+	storedSource := strings.TrimSpace(loadTopicTitleSource(workspaceRoot, topicID))
+	if storedTitle != "" {
+		if storedSource == topicTitleSourceManual || !isDefaultTopicTitle(storedTitle) {
+			return "", "", false
+		}
+	}
+
+	if storedTitle == "" {
+		dir := filepath.Dir(sessionPath)
+		if meta, ok, err := agent.LoadBranchMeta(sessionPath); err == nil && ok {
+			// Task 755: a sidecar topic title of exactly the workspace label is
+			// the corruption shape (the old display fallback pinned by a save),
+			// not a name — never promote it into the registry as manual.
+			if title := storedSessionTopicTitle(dir, sessionPath, meta); title != "" && title != globalWorkspaceTabLabel {
+				return title, topicTitleSourceManual, true
+			}
+		} else if title := topicTitleFromText(loadSessionTitles(dir)[filepath.Base(sessionPath)]); title != "" {
+			return title, topicTitleSourceManual, true
+		}
+	}
+
+	if storedSource == topicTitleSourceManual {
+		return "", "", false
+	}
+	if storedSource == "" || storedSource == topicTitleSourceAuto {
+		if title := topicTitleFromSession(sessionPath); title != "" {
+			return title, topicTitleSourceAuto, true
+		}
+	}
+	return "", "", false
+}
+
+func topicTitleFromText(text string) string {
+	text = strings.TrimSpace(text)
+	if text == "" {
+		return ""
+	}
+	text = strings.Join(strings.Fields(text), " ")
+	text = strings.Trim(text, " \t\r\n，。！？；：、,.!?;:\"'`“”‘’()（）[]【】")
+	if text == "" {
+		return ""
+	}
+	const maxRunes = 18
+	runes := []rune(text)
+	if len(runes) > maxRunes {
+		text = strings.TrimRightFunc(string(runes[:maxRunes]), unicode.IsPunct) + "…"
+	}
+	if isDefaultTopicTitle(text) {
+		return ""
+	}
+	return text
+}
+
+func isDefaultTopicTitle(title string) bool {
+	switch strings.TrimSpace(title) {
+	case defaultTopicTitle, defaultTopicTitleEn, defaultTopicTitleZhTW:
+		return true
+	default:
+		return false
+	}
+}
+
+func loadTopicTitleSourcesForUpdate(workspaceRoot string) (map[string]string, error) {
+	snapshot, err := desktopTopicState.snapshot(workspaceRoot)
+	if err != nil {
+		if !legacyTopicFilesExist(workspaceRoot) {
+			return nil, err
+		}
+		legacy, legacyErr := loadLegacyStringMap(topicTitleSourcesPath(workspaceRoot))
+		if legacyErr != nil {
+			return nil, errors.Join(err, legacyErr)
+		}
+		return legacy, nil
+	}
+	values := make(map[string]string, len(snapshot.Records))
+	for id, record := range snapshot.Records {
+		if record.TitleSource != "" {
+			values[id] = record.TitleSource
+		}
+	}
+	return values, nil
+}
+
+func saveTopicTitleSources(workspaceRoot string, m map[string]string) error {
+	return desktopTopicState.replaceSources(workspaceRoot, m)
+}
+
+func loadTopicTitle(workspaceRoot, topicID string) string {
+	return loadTopicTitles(workspaceRoot)[topicID]
+}
+
+func loadTopicTitleSource(workspaceRoot, topicID string) string {
+	return loadTopicTitleSources(workspaceRoot)[topicID]
+}
+
+func loadTopicCreatedAt(workspaceRoot, topicID string) int64 {
+	return loadTopicCreatedAts(workspaceRoot)[topicID]
+}
+
+func topicTitleForTab(scope, workspaceRoot, topicID string) string {
+	titleRoot := topicTitleRoot(scope, workspaceRoot)
+	if title := strings.TrimSpace(loadTopicTitle(titleRoot, topicID)); title != "" {
+		return title
+	}
+	// Task 755: only a topic-less surface wears the workspace label. A tab
+	// bound to a concrete topic falls back to the same default title a
+	// project-scope topic gets — the old "Global" fallback for global scope is
+	// exactly how conversations got renamed "Global" once their registry entry
+	// went missing.
+	if strings.TrimSpace(topicID) == "" {
+		return globalWorkspaceTabLabel
+	}
+	return defaultTopicTitle
+}
+
+// sessionBindingDisplayTitle resolves the name a session-bound tab carries.
+//
+// Task 718 made the topic-title registry the authority for a conversation's
+// name; the session sidecar's topic_title is a tab-opinion cache that a save
+// can pin stale, so it only fills a registry gap. Task 755 adds the corruption
+// guard: a title of exactly the workspace label is the shape the old display
+// fallback leaked into persisted stores, so it reads as absent and the next
+// source in the chain fills the gap. Order: registry → sidecar → topic-bound
+// default.
+func sessionBindingDisplayTitle(scope, workspaceRoot, topicID, sidecarTitle string) string {
+	if title := strings.TrimSpace(loadTopicTitle(topicTitleRoot(scope, workspaceRoot), topicID)); title != "" && title != globalWorkspaceTabLabel {
+		return title
+	}
+	if title := strings.TrimSpace(sidecarTitle); title != "" && title != globalWorkspaceTabLabel {
+		return title
+	}
+	if strings.TrimSpace(topicID) == "" {
+		return globalWorkspaceTabLabel
+	}
+	return defaultTopicTitle
+}
+
+// bindingApplyFillsTabTitle reports whether the tab's current title is a
+// vacant value a binding apply may fill. Task 791: a real name already on
+// the tab is never overwritten — only the vacant shapes are, and those are
+// exactly the values 755 treats as absent: empty, the workspace label
+// itself, or a default conversation title.
+func bindingApplyFillsTabTitle(current string) bool {
+	current = strings.TrimSpace(current)
+	if current == "" || current == globalWorkspaceTabLabel {
+		return true
+	}
+	return isDefaultTopicTitle(current)
+}
+
+func recordTopicAutoTitleMeta(workspaceRoot, topicID string, proposal autoTopicTitleProposal) error {
+	topicID = strings.TrimSpace(topicID)
+	if topicID == "" || proposal.Stage <= 0 || proposal.BasisHash == "" {
+		return nil
+	}
+	value := topicAutoTitleMeta{
+		Stage:     proposal.Stage,
+		UserTurns: proposal.UserTurns,
+		BasisHash: proposal.BasisHash,
+		UpdatedAt: time.Now().UnixMilli(),
+	}
+	return desktopTopicState.setAutoMeta(workspaceRoot, topicID, &value)
+}
+
+func applyAutoTopicTitle(workspaceRoot, topicID, title string, proposal autoTopicTitleProposal) (bool, error) {
+	topicID = strings.TrimSpace(topicID)
+	if topicID == "" || proposal.Stage <= 0 || proposal.BasisHash == "" {
+		return false, nil
+	}
+	return desktopTopicState.applyAutoTitle(workspaceRoot, topicID, title, topicAutoTitleMeta{
+		Stage: proposal.Stage, UserTurns: proposal.UserTurns,
+		BasisHash: proposal.BasisHash, UpdatedAt: time.Now().UnixMilli(),
+	})
+}
+
+func deleteTopicAutoTitleMeta(workspaceRoot, topicID string) error {
+	topicID = strings.TrimSpace(topicID)
+	if topicID == "" {
+		return nil
+	}
+	return desktopTopicState.setAutoMeta(workspaceRoot, topicID, nil)
+}
+
+func ensureTopicIndexed(scope, workspaceRoot, topicID, title, source string) error {
+	return ensureTopicIndexedState(scope, workspaceRoot, topicID, title, source, 0)
+}
+
+func ensureTopicIndexedWithCreatedAt(scope, workspaceRoot, topicID, title, source string, createdAt int64) error {
+	return ensureTopicIndexedState(scope, workspaceRoot, topicID, title, source, createdAt)
+}
+
+func storedSessionTopicTitle(dir, sessionPath string, meta agent.BranchMeta) string {
+	if title := topicTitleFromText(meta.TopicTitle); title != "" {
+		return title
+	}
+	return topicTitleFromText(loadSessionTitles(dir)[filepath.Base(sessionPath)])
+}
+
+func (s topicSummary) displayTurns() int {
+	if s.adoptedRecoveryTurns > s.turns {
+		return s.adoptedRecoveryTurns
+	}
+	return s.turns
+}
+
+// topicHiddenAsRecoveryOnly keeps the legacy runtime fallback from creating a
+// duplicate row for an idle recovery-only topic. The catalog-backed tree now
+// supplies one logical row for recovery-only topics, and physical branches
+// remain available from History.
+func topicHiddenAsRecoveryOnly(summary topicSummary, pinned bool, runtimeSessions []runtimeSessionStatus) bool {
+	if !summary.hasRecoveryOnly || summary.hasNormalSession || summary.hasAdoptedRecovery || pinned {
+		return false
+	}
+	for _, session := range runtimeSessions {
+		if session.open || session.running {
+			return false
+		}
+	}
+	return true
+}
+
+func topicSummaryKey(scope, workspaceRoot, topicID string) string {
+	if scope == "global" {
+		return "global::" + topicID
+	}
+	// Producers key by the live tab's root spelling while the sidebar keys by
+	// the registry's canonical spelling; fold both so runtime status never
+	// splits across equivalent roots.
+	return "project:" + projectRootKey(workspaceRoot) + ":" + topicID
+}
+
+// mergeSessionInfos merges one directory's session listing into the maps used by
+// ListProjectTree. The result collection loop calls it serially.
+func mergeSessionInfos(dir string, infos []agent.SessionInfo, titles map[string]string, sessionInfos map[string]agent.SessionInfo, sessionTitles map[string]string, topicSummaries map[string]topicSummary) {
+	for _, info := range infos {
+		sessionKey := sessionRuntimeKey(info.Path)
+		if sessionKey != "" {
+			sessionInfos[sessionKey] = info
+			title := strings.TrimSpace(info.CustomTitle)
+			if title == "" {
+				title = titles[filepath.Base(info.Path)]
+			}
+			sessionTitles[sessionKey] = title
+		}
+		if strings.TrimSpace(info.TopicID) == "" {
+			continue
+		}
+		key := topicSummaryKey(info.Scope, info.WorkspaceRoot, info.TopicID)
+		summary := topicSummaries[key]
+		lastActivityAt := info.LastActivityAt.UnixMilli()
+		if sessionInfoIsAutomaticRecovery(info) {
+			// A covered conflict copy duplicates its parent, so its turns must not
+			// be added. Any branch with unique content keeps the topic visible.
+			if sessionInfoIsUnmodifiedRecoveryCopy(info, dir) {
+				summary.hasRecoveryOnly = true
+			} else {
+				summary.hasAdoptedRecovery = true
+				if info.Turns > summary.adoptedRecoveryTurns {
+					summary.adoptedRecoveryTurns = info.Turns
+				}
+			}
+			if lastActivityAt > summary.lastActivityAt {
+				summary.lastActivityAt = lastActivityAt
+			}
+			topicSummaries[key] = summary
+			continue
+		}
+		summary.hasNormalSession = true
+		summary.turns += info.Turns
+		if lastActivityAt > summary.lastActivityAt {
+			summary.lastActivityAt = lastActivityAt
+		}
+		topicSummaries[key] = summary
 	}
 }

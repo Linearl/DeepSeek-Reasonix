@@ -22,7 +22,6 @@ var remoteTabModelSeq atomic.Uint64
 
 // ── View structs mirrored in frontend/src/lib/types.ts ──
 
-
 type RemoteProjectView struct {
 	HostID    string `json:"hostId"`
 	Workspace string `json:"workspace"`

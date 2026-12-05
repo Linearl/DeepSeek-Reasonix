@@ -15,7 +15,6 @@ import (
 	"reasonix/internal/provider"
 )
 
-
 func interruptedTurnHistoryNotice(recovery *provider.InterruptedTurnRecovery) HistoryMessage {
 	if recovery != nil && recovery.TerminalStatus == "failed" {
 		diagnostic := recovery.FailureDiagnostic
@@ -48,7 +47,6 @@ func interruptedTurnHistoryNotice(recovery *provider.InterruptedTurnRecovery) Hi
 		Content: "This turn was interrupted. Partial output is kept for reference; only completed tool pairs and a bounded recovery summary enter the next model turn. Inspect the workspace before continuing or reverting changes.",
 	}
 }
-
 
 const (
 	defaultHistoryPageTurns = 60

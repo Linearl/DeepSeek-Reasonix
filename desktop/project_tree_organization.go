@@ -33,13 +33,11 @@ const (
 	maxProjectGroups = 100
 )
 
-
 type ProjectGroupsSnapshot struct {
 	Groups   []desktopGroup `json:"groups"`
 	Revision uint64         `json:"revision"`
 	Applied  bool           `json:"applied"`
 }
-
 
 func normalizeGroups(groups []desktopGroup) []desktopGroup {
 	out := make([]desktopGroup, 0, len(groups))

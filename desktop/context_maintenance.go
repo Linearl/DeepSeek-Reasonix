@@ -58,7 +58,6 @@ type ContextMaintenanceInfo struct {
 	ContextBudget     *ContextBudgetInfo             `json:"contextBudget,omitempty"`
 }
 
-
 type ContextMaintenanceReceiptInfo struct {
 	OperationID         string `json:"operationId,omitempty"`
 	Status              string `json:"status,omitempty"`

@@ -14,7 +14,6 @@ import (
 	"reasonix/internal/serve"
 )
 
-
 func (a *App) handoffTabRecoveryLease(tab *WorkspaceTab, recoveryPath string) error {
 	if tab == nil || tab.ReadOnly {
 		return nil
@@ -137,7 +136,6 @@ var takeoverPromptTimeout = agent.SessionTakeoverYieldWindow
 
 // takeoverPromptTimeoutForTest lets tests shrink the blocking window.
 var takeoverPromptTimeoutForTest = takeoverPromptTimeout
-
 
 // takeoverDecisionReq is one pending remote-takeover prompt handed to the
 // App-owned sink (task 36 Phase 1). Reply receives the user's verdict.
@@ -314,4 +312,3 @@ func (a *App) releaseTabSessionLeasesForSession(session string) {
 		tab.releaseSessionLeaseQuietly()
 	}
 }
-

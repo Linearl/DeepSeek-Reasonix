@@ -13,7 +13,6 @@ import (
 
 var errModelSettingsSuperseded = errors.New("model settings changed while building the session")
 
-
 type modelSettingsSnapshot interface {
 	ModelSettingsState() (applied, desired string, err error)
 }

@@ -18,7 +18,6 @@ import (
 	"reasonix/internal/plugin"
 )
 
-
 // MCPServers returns only MCP server status for settings pages that do not need
 // skill discovery.
 func (a *App) MCPServers() []ServerView {

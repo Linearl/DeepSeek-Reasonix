@@ -8,7 +8,6 @@ import (
 	"strings"
 )
 
-
 func recordHistoryToolDispatch(buffer *displayTurnBuffer, e event.Event) {
 	if e.Tool.Partial || strings.TrimSpace(e.Tool.Name) == "" {
 		return

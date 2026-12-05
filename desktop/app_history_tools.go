@@ -72,7 +72,6 @@ func historyToolResultContent(content string, canArchive bool) (display string, 
 	return "", true, ""
 }
 
-
 func historyToolSubject(name, args string) string {
 	a := parseHistoryToolArgs(args)
 	// tl1613: the model-filled description wins as the human title; a blank or
@@ -114,7 +113,6 @@ func historyToolSubject(name, args string) string {
 	}
 	return clipSingleLine(subject, 240)
 }
-
 
 func parseHistoryToolArgs(args string) map[string]any {
 	if args == "" {
@@ -187,7 +185,6 @@ func historyTodoArgsWithCompleteSteps(msgs []provider.Message) map[string]string
 	}
 	return state.out
 }
-
 
 func todoArgsJSON(todos []evidence.TodoItem) (string, bool) {
 	b, err := json.Marshal(map[string]any{"todos": todos})

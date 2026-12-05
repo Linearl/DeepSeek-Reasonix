@@ -28,7 +28,6 @@ var (
 	errPinnedFileTooLarge = errors.New("pinned file exceeds the size limit")
 )
 
-
 type pinnedContextBuild struct {
 	Snapshot agent.PinnedContextSnapshot
 	Infos    []PinnedFileInfo
@@ -185,7 +184,6 @@ func pinnedInfoForPath(infos []PinnedFileInfo, path string) (PinnedFileInfo, boo
 	}
 	return PinnedFileInfo{}, false
 }
-
 
 func estimateTokensFromBytes(bytes int64) int {
 	if bytes <= 0 {

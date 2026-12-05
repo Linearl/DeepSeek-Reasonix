@@ -2,7 +2,6 @@ package main
 
 import "strings"
 
-
 func singleSurfaceLayoutStyle(style string) bool {
 	switch strings.ToLower(strings.TrimSpace(style)) {
 	// tl1450: workbench is the only single-surface layout — creation is retired

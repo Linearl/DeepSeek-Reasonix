@@ -1,6 +1,5 @@
 package main
 
-
 func trackedSessionLeaseEntry(key string) (trackedSessionLease, bool) {
 	sessionLeaseTrackerMu.Lock()
 	defer sessionLeaseTrackerMu.Unlock()
