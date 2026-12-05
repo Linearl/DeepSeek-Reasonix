@@ -5,6 +5,7 @@ import (
 	"encoding/hex"
 	"log/slog"
 	"os"
+	"strings"
 	"sync/atomic"
 
 	"reasonix/internal/store"
@@ -23,6 +24,9 @@ import (
 // revision+活体授权+内存态漂移」写不经此路：活体写发生时盘上 checkpoint 与
 // 事件重放构造性相等，判定天然沉默）：
 //
+//	门0 路径屏障（tl2052，CodeQL go/path-injection #353/#354）：sessionPath/
+//	    logPath 含 ".." 段 → 不判定（nil 静默，零 drift IO 不 panic；穿越串交
+//	    既有 heal 链管辖——WinnerPath taint 链的入口屏障，tl1999/tl2021 同款）。
 //	门1 开关关 → 不判定（任何 drift 专属 IO 都不发生，load 路径逐字节一致）。
 //	门2 重放 damaged / 零记录 → 不判定（torn log 走既有 heal 链，修复优先）。
 //	门3 快拒：display index sidecar 证明 checkpoint 自物化后未被触碰
@@ -93,6 +97,21 @@ func SetCheckpointDriftGate(on bool) { checkpointDriftGate.Store(on) }
 // never feeds the shared hasher, so its state and replay.msgs can disagree and
 // comparing a partial accumulation would false-flag a healthy checkpoint.
 func detectSessionCheckpointDrift(ctx context.Context, sessionPath, logPath string, replay sessionEventReplay) *SessionCheckpointDrift {
+	// 门0 tl2052（CodeQL go/path-injection #353/#354）：DotDot 路径屏障。
+	// sessionPath 经恢复面板 WinnerPath（App.ConsolidateSessionRecoveryCopies
+	// 是 Wails 绑定，前端可控）到达此处，logPath 由其派生；filepath.Clean 只
+	// 规整格式、不消除 ".." 穿越，而本函数全部 IO 面（两处 os.Stat、display
+	// index sidecar 读、checkpoint 解码）都在这两个参数的下游。strings.Contains
+	// if-guard 是 CodeQL TaintedPathCustomizations.qll 认可的 barrier 形态
+	// （tl1999 #342 / tl2021 #348-351 同款，先例 internal/tool/builtin/recall.go）。
+	// 含 ".." 段 → 静默 return nil：不 panic、不触发任何 drift IO，判定让位
+	// 既有 heal 链；对每个可达的真实输入都是 no-op（真实路径不含 ".."）。
+	if strings.Contains(sessionPath, "..") {
+		return nil
+	}
+	if strings.Contains(logPath, "..") {
+		return nil
+	}
 	// 门1：开关关 = 判定体整体不进入，零 drift 专属 IO（boot 解析的原子门，
 	// 读路径只碰一个 atomic word）。
 	if !checkpointDriftGate.Load() {
