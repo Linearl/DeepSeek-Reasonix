@@ -30,6 +30,7 @@ import (
 	"os"
 	"path/filepath"
 	"runtime"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -357,8 +358,17 @@ func buildTasklistWhere(filters TasklistQueryFilters) (string, []any) {
 		args = append(args, d)
 	}
 	if q := strings.TrimSpace(filters.Search); q != "" {
-		conds = append(conds, `title LIKE ? ESCAPE '\'`)
-		args = append(args, "%"+escapeTasklistLike(q)+"%")
+		// tl2047：纯数字搜索词双通道——编号精确匹配 OR 标题含该数字串（输入
+		// `1860` 同时命中 tl1860 与标题含「1860」的任务）；混合文本仍走标题
+		// LIKE（零回归）。超 int64 的长数字串 Atoi 失败 → 回落纯标题 LIKE，
+		// 不报错不崩溃。
+		if n, err := strconv.Atoi(q); err == nil {
+			conds = append(conds, `(num = ? OR title LIKE ? ESCAPE '\')`)
+			args = append(args, n, "%"+escapeTasklistLike(q)+"%")
+		} else {
+			conds = append(conds, `title LIKE ? ESCAPE '\'`)
+			args = append(args, "%"+escapeTasklistLike(q)+"%")
+		}
 	}
 	if from := strings.TrimSpace(filters.CreatedFrom); from != "" {
 		conds = append(conds, `COALESCE(created_at,'') >= ?`)

@@ -336,6 +336,48 @@ func TestQueryTasksFilters(t *testing.T) {
 	}
 }
 
+// tl2047 — 纯数字搜索词按编号匹配：编号精确命中 OR 标题含该数字串；混合
+// 文本仍走标题 LIKE（零回归）；超 int64 长数字串回落标题 LIKE 不报错。
+func TestQueryTasksSearchByNum(t *testing.T) {
+	path := seedTasklistDB(t) // 先造库：TempDir 清理后注册，LIFO 让句柄关闭先于删文件
+	resetTasklistCaches(t)
+	app := &App{}
+	run := func(q string) *TasklistQueryResult {
+		t.Helper()
+		res, err := app.QueryTasks(path, TasklistQueryFilters{Search: q})
+		if err != nil {
+			t.Fatalf("query %q: %v", q, err)
+		}
+		return res
+	}
+	// 编号精确命中：fixture 标题均为中文数字（无阿拉伯数字），纯编号通道命中。
+	res := run("4")
+	if res.Total != 1 || len(res.Rows) != 1 || res.Rows[0].Num != 4 {
+		t.Fatalf("num exact: total=%d rows=%v", res.Total, res.Rows)
+	}
+	// OR 双通道：50 无此编号，但 row5 标题含「50」→ 标题通道命中（编号列
+	// 之外不丢常规匹配）。
+	res = run("50")
+	if res.Total != 1 || len(res.Rows) != 1 || res.Rows[0].Num != 5 {
+		t.Fatalf("num-or-title: total=%d rows=%v", res.Total, res.Rows)
+	}
+	// 不存在的编号且标题不含该数字串 → 0 命中。
+	res = run("999")
+	if res.Total != 0 || len(res.Rows) != 0 {
+		t.Fatalf("no-hit: total=%d rows=%v", res.Total, res.Rows)
+	}
+	// 混合文本零回归：仍按标题 LIKE。
+	res = run("任务四")
+	if res.Total != 1 || res.Rows[0].Num != 4 {
+		t.Fatalf("mixed-text: %v", res.Rows)
+	}
+	// 超 int64 长数字串：Atoi 失败回落标题 LIKE，不报错不 panic。
+	res = run("99999999999999999999")
+	if res.Total != 0 || len(res.Rows) != 0 {
+		t.Fatalf("overflow digits: total=%d rows=%v", res.Total, res.Rows)
+	}
+}
+
 func TestQueryTasksAndOverviewMissingDB(t *testing.T) {
 	missing := filepath.Join(t.TempDir(), "nope.db") // 先建目录，同 LIFO 顺序理由
 	resetTasklistCaches(t)
