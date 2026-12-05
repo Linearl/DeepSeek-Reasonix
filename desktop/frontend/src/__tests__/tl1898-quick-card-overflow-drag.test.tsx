@@ -155,7 +155,6 @@ await act(async () => {
         enabled
         resetKey="tab-1"
         onAddToChat={() => {}}
-        quickActionsEnabled
         onQuickAction={async () => "Detailed explanation text for low-res viewport test."}
       />
     </LocaleProvider>,

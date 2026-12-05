@@ -387,8 +387,6 @@ import { shouldIgnoreFindShortcutTarget } from "./lib/transcriptFind";
 import { useWarmTerminalPanel } from "./lib/useWarmTerminalPanel";
 import { topicShortcutIndexFromEvent, useTopicShortcuts, type TopicShortcutEntry } from "./lib/topicShortcuts";
 import { composerDraftKeyForTab } from "./lib/composerDraftKey";
-import { setComposerDraftPersistenceEnabled } from "./lib/composerDraftPersistence";
-import { setSelectionActionsEnabled } from "./lib/selectionActionsPreference";
 import { setMimoTtsEnabled } from "./lib/mimoTtsPreference";
 import { continueDelivery } from "./lib/deliveryContinue";
 import { activateGoalAndSubmitOnTab } from "./lib/goalSubmit";
@@ -980,13 +978,9 @@ export default function App() {
   // Task 259: todo-sidebar experiment, snapshotted at boot — a mid-session
   // config change only takes effect after a restart, same as the flag above.
   const [todoSidebarEnabled, setTodoSidebarEnabled] = useState(false);
-  // Task 495: subagent panel experiment (dock tab + ended-card collapse), its
-  // own boot-snapshot switch — not part of the todo-sidebar family.
-  const [subagentsPanelEnabled, setSubagentsPanelEnabled] = useState(false);
-  // 任务 507: subagent detail view gate — off = plan C (inline preview +
-  // widen affordance), on = plan A (row click → read-only in-dock detail).
-  // Re-applied on every settings save, so a flip needs no restart.
-  const [subagentDetailEnabled, setSubagentDetailEnabled] = useState(false);
+  // tl2053 B1：subagentsPanelEnabled/subagentDetailEnabled 两 gate 态随「子代
+  // 理」页移除退役——任务面板恒显（显隐仍听侧栏标签显隐墙）、详情视图恒走
+  // 增强形态（保底形态分支删除）。
   // tl1835：goalMode 激活确认弹窗开关（goal_budget_confirm，默认关）+ 当前
   // 默认 goal token 预算（goal_token_budget，裸 token；0=未配置=tl1312 默认
   // 2M）。随设置加载/保存刷新（applyDesktopPreferences）；激活门控读开关，
@@ -1002,11 +996,9 @@ export default function App() {
   // Task 259: per-tab visibility inside the right dock; applies live.
   const [hiddenDockTabs, setHiddenDockTabs] = useState<readonly DockTabId[]>(loadHiddenDockTabs);
   useEffect(() => onHiddenDockTabsChange(setHiddenDockTabs), []);
-  // Task 505: the session wall (palette entry + grid) rides the same boot
-  // snapshot; the wall overlay itself is lazy so the closed-by-default switch
-  // costs the startup bundle nothing.
-  const [sessionWallEnabled, setSessionWallEnabled] = useState(labFlagEnabled("sessionWall"));
-  useEffect(() => onLabFlagsChange(() => setSessionWallEnabled(labFlagEnabled("sessionWall"))), []);
+  // tl2053 B3（用户图7「会话图墙移除，相当于常开」）：会话图墙的开关 gate 态
+  // 随撤开关退役——图墙与命令面板「跳转会话/跳转标签页」入口恒在
+  // （快捷键恒注册），旧配置值忽略。
   // Task 265/1101：提问搜索 lab 开关。topicbar 入口移除后，命令面板宫格的
   //「搜索历史提问」项与 Ctrl+Shift+F 快捷键继续受它门控（关 = 不渲染/不生效）。
   const [questionSearchEnabled, setQuestionSearchEnabled] = useState(labFlagEnabled("questionSearch"));
@@ -1709,7 +1701,7 @@ export default function App() {
   }, []);
 
   const applyDesktopPreferences = useCallback(
-    (settings: Pick<SettingsView, "desktopTheme" | "desktopThemeStyle" | "desktopTerminalTheme" | "desktopLayoutStyle" | "desktopLanguage" | "checkUpdates" | "statusBarStyle" | "statusBarItems" | "conversationWidth" | "quickCommands"> & { autopilot?: boolean; reasoningDisplayMode?: string; reasoningDisplayModeExplicit?: boolean; experimentalRestartUpdate?: boolean; experimentalSessionMonitor?: boolean; experimentalSplitView?: boolean; experimentalFeedback?: boolean; experimentalTodoSidebar?: boolean; experimentalSubagentPanel?: boolean; experimentalPromptHistoryPicker?: boolean; experimentalQuestionSearch?: boolean; experimentalSubagentTps?: boolean; experimentalCompletionSummary?: boolean; experimentalQuickCommands?: boolean; experimentalComposerDraft?: boolean; experimentalSelectionActions?: boolean; experimentalMimoTts?: boolean; experimentalSessionWall?: boolean; experimentalTabCompress?: boolean; tabPermissionIndicator?: string; experimentalSubagentDetail?: boolean; experimentalCollabGroupView?: boolean; experimentalCollabHub?: boolean; experimentalSessionCollabAutoFold?: boolean; experimentalTrajectoryView?: boolean; experimentalSidebarHoverLeft?: boolean; experimentalSidebarHoverRight?: boolean; experimentalApprovalSelect?: boolean; experimentalTableWrap?: boolean; experimentalSendTargetSelect?: boolean; experimentalSmoothScrollFollow?: boolean; experimentalWorkflowPanel?: boolean; experimentalWorkflowTemplates?: boolean; experimentalPerfMonitor?: boolean; experimentalDraftRewrite?: boolean; experimentalEditResend?: boolean; experimentalComposerToolsFold?: boolean; goalBudgetConfirm?: boolean; goalTokenBudget?: number }) => {
+    (settings: Pick<SettingsView, "desktopTheme" | "desktopThemeStyle" | "desktopTerminalTheme" | "desktopLayoutStyle" | "desktopLanguage" | "checkUpdates" | "statusBarStyle" | "statusBarItems" | "conversationWidth" | "quickCommands"> & { autopilot?: boolean; reasoningDisplayMode?: string; reasoningDisplayModeExplicit?: boolean; experimentalRestartUpdate?: boolean; experimentalSessionMonitor?: boolean; experimentalSplitView?: boolean; experimentalFeedback?: boolean; experimentalTodoSidebar?: boolean; experimentalPromptHistoryPicker?: boolean; experimentalQuestionSearch?: boolean; experimentalCompletionSummary?: boolean; experimentalQuickCommands?: boolean; experimentalMimoTts?: boolean; experimentalTabCompress?: boolean; tabPermissionIndicator?: string; experimentalCollabGroupView?: boolean; experimentalCollabHub?: boolean; experimentalSessionCollabAutoFold?: boolean; experimentalTrajectoryView?: boolean; experimentalSidebarHoverLeft?: boolean; experimentalSidebarHoverRight?: boolean; experimentalApprovalSelect?: boolean; experimentalTableWrap?: boolean; experimentalSendTargetSelect?: boolean; experimentalSmoothScrollFollow?: boolean; experimentalWorkflowPanel?: boolean; experimentalWorkflowTemplates?: boolean; experimentalPerfMonitor?: boolean; experimentalDraftRewrite?: boolean; experimentalEditResend?: boolean; experimentalComposerToolsFold?: boolean; goalBudgetConfirm?: boolean; goalTokenBudget?: number }) => {
       const nextTheme = normalizeThemePreference(settings.desktopTheme);
       const nextStyle = normalizeThemeStyleForTheme(settings.desktopThemeStyle, nextTheme);
       applyConfiguredBaseAppearance(nextTheme, nextStyle);
@@ -1731,18 +1723,15 @@ export default function App() {
       // Task 259: the todo sidebar is a boot snapshot — the flag read here is
       // the one this process runs with until the next restart.
       setTodoSidebarEnabled(Boolean(settings.experimentalTodoSidebar));
-      // Task 495: the subagent panel package rides the same boot snapshot
-      // (dock tab + ended-card collapse under one switch).
-      setSubagentsPanelEnabled(Boolean(settings.experimentalSubagentPanel));
-      // 任务 507: subagent detail view gate (plan C off / plan A on),
-      // re-applied on every settings save — no restart needed.
-      setSubagentDetailEnabled(Boolean(settings.experimentalSubagentDetail));
+      // tl2053 B1：子代理面板/详情视图 gate 随「子代理」页移除退役——面板恒显
+      // （显隐仍听侧栏标签显隐墙）、详情视图恒走增强形态（false 分支已删），
+      // 旧配置值忽略。
       // Task 261: composer history picker + narrowed ArrowUp, same boot snapshot.
       setPromptHistoryPickerEnabled(Boolean(settings.experimentalPromptHistoryPicker));
       // Task 318.3: draft persistence gate — off (default) means no reads and
       // no writes for the whole session; flips live on the settings refresh.
-      setComposerDraftPersistenceEnabled(Boolean(settings.experimentalComposerDraft));
-      setSelectionActionsEnabled(Boolean(settings.experimentalSelectionActions));
+      // tl2053 B2：composerDraft/selectionActions 快照项随撤开关退役——草稿恒持久化、
+      // 悬浮卡恒开（两 gate 与其 store/模块一并退役）。
       // tl1817: the MiMo TTS speak gate rides the same boot snapshot (task
       // 514 rule); the speak path re-checks the credential server-side per
       // click, so the flip lands on the next read-aloud without restart.
@@ -1752,21 +1741,15 @@ export default function App() {
       // consumed in Go and only feed the lab pane from the settings view.
       applyLabFlags({
         questionSearch: settings.experimentalQuestionSearch ?? true,
-        subagentTps: settings.experimentalSubagentTps ?? true,
         completionSummary: settings.experimentalCompletionSummary ?? true,
         quickCommands: settings.experimentalQuickCommands ?? false,
-        // Task 495: the transcript half of the subagent panel package reads
-        // this module gate (default-false, same boot snapshot).
-        subagentPanel: settings.experimentalSubagentPanel ?? false,
-        // Task 505: the session graph wall reads the same module gate
-        // (default-false, same boot snapshot; off = palette unchanged).
-        sessionWall: settings.experimentalSessionWall ?? false,
+        // tl2053 B1：subagentPanel/subagentTps/subagentDetail 快照项随撤开关
+        // 退役（恒开，无 flag 可 apply；tl1741 workflowPanel 同款）。
+        // tl2053 B3：sessionWall 快照项随撤开关退役（图墙恒开，无 flag 可
+        // apply——tl1741 workflowPanel 同款）。
         // Task 506: tab-strip adaptive compression (tiered width once >8 tabs,
         // floor 84px); default-false, re-applied on every settings save.
         tabCompress: settings.experimentalTabCompress ?? false,
-        // 任务 507: subagent detail view (plan A on / plan C off);
-        // default-false, re-applied on every settings save.
-        subagentDetail: settings.experimentalSubagentDetail ?? false,
         // tl1746: embedded read-only tasklist panel (default-false — 铁律 2,
         // off keeps the palette item list byte-for-byte unchanged; re-applied
         // on settings save, no restart).
@@ -1818,7 +1801,7 @@ export default function App() {
       applyTabPermissionIndicator(settings.tabPermissionIndicator);
       // One line per startup so a missing rail entry can be traced from desktop.log
       // instead of guessed at (the switches read back correctly in config.toml).
-      reportFrontendLog("desktop-prefs", "experiment flags", `restartUpdate=${Boolean(settings.experimentalRestartUpdate)} sessionMonitor=${Boolean(settings.experimentalSessionMonitor)} splitView=${Boolean(settings.experimentalSplitView)} feedback=${Boolean(settings.experimentalFeedback)} todoSidebar=${Boolean(settings.experimentalTodoSidebar)} subagentPanel=${Boolean(settings.experimentalSubagentPanel)} historyPicker=${Boolean(settings.experimentalPromptHistoryPicker)} subagentDetail=${Boolean(settings.experimentalSubagentDetail)}`);
+      reportFrontendLog("desktop-prefs", "experiment flags", `restartUpdate=${Boolean(settings.experimentalRestartUpdate)} sessionMonitor=${Boolean(settings.experimentalSessionMonitor)} splitView=${Boolean(settings.experimentalSplitView)} feedback=${Boolean(settings.experimentalFeedback)} todoSidebar=${Boolean(settings.experimentalTodoSidebar)} historyPicker=${Boolean(settings.experimentalPromptHistoryPicker)}`);
       setStartupUpdateChecksEnabled(settings.checkUpdates !== false);
       setStatusBarStyle(settings.statusBarStyle === "text" ? "text" : "icon");
       // 任务 705: cross-session message auto-fold — written once per settings
@@ -2080,14 +2063,14 @@ export default function App() {
   // files, so the dock never shows a selected tab it does not render. With the
   // experiment on the mode passes through unchanged.
   // Task 260: artifacts/references join the same gate (one shared pure helper).
-  // Task 495: "subagents" answers to its own switch (third argument).
-  const effectiveRightDockMode: RightDockMode = dockModeWithinSidebarGates(rightDockMode, todoSidebarEnabled, subagentsPanelEnabled);
+  // tl2053 B1：subagents 模式 gate 随子代理面板撤开关退役——面板恒开，模式
+  // 直通（第三参删除）。
+  const effectiveRightDockMode: RightDockMode = dockModeWithinSidebarGates(rightDockMode, todoSidebarEnabled);
   // Task 259: tab visibility applies live while the todo sidebar is on; with the
   // switch off the tab row is the original literal list.
   const dockTabVisible = (id: DockTabId) => todoSidebarEnabled && !hiddenDockTabs.includes(id);
-  // Task 495: the subagent tab visibility rides its own switch + the same
-  // per-tab hidden set.
-  const subagentsTabVisible = subagentsPanelEnabled && !hiddenDockTabs.includes("subagents");
+  // tl2053 B1：子代理标签显隐只剩侧栏显隐墙一道闸（面板开关已退役）。
+  const subagentsTabVisible = !hiddenDockTabs.includes("subagents");
 
   // Remote tab became ready: refresh the tab list so the spectator banner
   // (takenOver) renders. The agent:ready event only fires for local tabs;
@@ -5507,13 +5490,13 @@ export default function App() {
   useGlobalShortcut("palette.gotoTab", () => {
     setWallPresetOpenOnly(true);
     setSessionWallOpen(true);
-  }, [], sessionWallEnabled);
+  }, []);
   useGlobalShortcut("palette.gotoTopic", () => {
     void openPalette().then(() => {
       setWallPresetOpenOnly(false);
       setSessionWallOpen(true);
     });
-  }, [openPalette], sessionWallEnabled);
+  }, [openPalette]);
   useGlobalShortcut("palette.searchQuestions", () => {
     if (!questionSearchEnabled || !activeTabId) return;
     void openPalette().then(() => setQuestionSearchOpen(true));
@@ -5625,29 +5608,25 @@ export default function App() {
   // 既有键不冲突（Ctrl+P / Ctrl+Shift+T / Ctrl+Shift+F / Ctrl+Shift+L / F1 /
   // Ctrl+Alt+B 均空闲；Ctrl+K 已归 commandPalette.open，不重复注册）。
   const paletteItems = useMemo<PaletteItem[]>(() => {
-    // 会话组：搜索历史提问 / 定时任务。「跳转标签页」与「跳转会话」一样走
-    // lab 门控插条（tl 1175 起它也指向会话图墙，须受同一实验开关约束）。
+    // 会话组：搜索历史提问 / 定时任务。「跳转标签页」与「跳转会话」同为
+    // 图墙入口（tl 1175 起它指向会话图墙）——tl2053 B3 撤开关后恒插。
     const sessionCmds: PaletteItem[] = [
-      ...(sessionWallEnabled
-        ? [
-            {
-              id: "cmd-goto-tab",
-              group: t("palette.group.session"),
-              title: t("palette.cmd.gotoTab"),
-              icon: <Layers size={15} />,
-              compact: true,
-              shortcutLabel: formatShortcutCombo(defaultShortcutCombo("palette.gotoTab", desktopPlatform), desktopPlatform),
-              keywords: ["tab", "tabs", "goto", "标签", "标签页", "跳转"],
-              // tl 1175:「跳转标签页」= 打开同一张会话图墙并预置「仅已打开」
-              // 过滤；面板内的标签页列表视图退役（两入口统一，不再维护第二套
-              // 渲染）。
-              run: () => {
-                setWallPresetOpenOnly(true);
-                setSessionWallOpen(true);
-              },
-            } satisfies PaletteItem,
-          ]
-        : []),
+      {
+        id: "cmd-goto-tab",
+        group: t("palette.group.session"),
+        title: t("palette.cmd.gotoTab"),
+        icon: <Layers size={15} />,
+        compact: true,
+        shortcutLabel: formatShortcutCombo(defaultShortcutCombo("palette.gotoTab", desktopPlatform), desktopPlatform),
+        keywords: ["tab", "tabs", "goto", "标签", "标签页", "跳转"],
+        // tl 1175:「跳转标签页」= 打开同一张会话图墙并预置「仅已打开」
+        // 过滤；面板内的标签页列表视图退役（两入口统一，不再维护第二套
+        // 渲染）。
+        run: () => {
+          setWallPresetOpenOnly(true);
+          setSessionWallOpen(true);
+        },
+      } satisfies PaletteItem,
       {
         id: "cmd-search-questions",
         group: t("palette.group.session"),
@@ -5904,7 +5883,6 @@ export default function App() {
         ...remoteItems,
         ...sessionItems,
       ],
-      sessionWallEnabled,
       {
         id: "cmd-session-wall",
         group: t("palette.group.session"),
@@ -5938,7 +5916,7 @@ export default function App() {
       },
     } as (typeof cmdsWithWorkflow)[number]);
     return cmdsWithWorkflow;
-  }, [t, paletteSessions, paletteExtensionActions, remoteHosts, remoteStatuses, activeTab?.id, handleNewTab, openTrash, onResumeSession, openRemoteWorkspaceFromStatus, connectAndOpenRemoteWorkspace, openRightDockMode, showToast, sessionWallEnabled, questionSearchEnabled, desktopPlatform]);
+  }, [t, paletteSessions, paletteExtensionActions, remoteHosts, remoteStatuses, activeTab?.id, handleNewTab, openTrash, onResumeSession, openRemoteWorkspaceFromStatus, connectAndOpenRemoteWorkspace, openRightDockMode, showToast, questionSearchEnabled, desktopPlatform]);
   // Delete / rename act on disk, then re-fetch so the panel reflects the change.
   const onDeleteSession = useCallback(
     async (path: string) => {
@@ -7511,7 +7489,8 @@ export default function App() {
                     /* tl1433 四缺口④: 刚结束的 run 进「最近工作流」段（历史入口）。 */
                     workflowRecentRuns={workflowRecentRows}
                     onOpenWorkflowRun={openWorkflowRunFromTasks}
-                    detailEnabled={subagentDetailEnabled}
+                    /* tl2053 B1：详情视图恒走增强形态（detailEnabled prop 随
+                       保底形态分支一并删除）。 */
                     wide={subagentsWide}
                     onToggleWide={toggleSubagentsWide}
                     /* 任务440: the dock detail's live transcript reads through

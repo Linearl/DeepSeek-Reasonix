@@ -2357,7 +2357,9 @@ type AgentConfig struct {
 	// Task 318.3: persist composer drafts across restarts (localStorage
 	// cold-start layer, #9580). Off by default (iron rule 2): drafts are
 	// runtime-memory only, exactly the pre-#9580 contract.
-	ExperimentalComposerDraft bool `toml:"experimental_composer_draft"`
+	// tl2053 B2（用户图6）：ExperimentalComposerDraft 字段随「输入与选区」页
+	// 整页移除退役——草稿恒持久化落盘（存储异常自动降级纯内存的保底保留），
+	// 旧配置值由 deprecated 清单承接。
 	// Task 297: before a long conversation goes cold, compact it once while
 	// the cache is still warm — one compaction fee now beats a full-price
 	// input on every later wake (a switched model invalidates the whole
@@ -2457,7 +2459,8 @@ type AgentConfig struct {
 	// Task 369: selection quick-actions (translate/explain floating card on
 	// transcript selection). Ships off (fork rule 2): off = the selection menu
 	// is byte-identical to the pre-369 surface.
-	ExperimentalSelectionActions bool `toml:"experimental_selection_actions"`
+	// tl2053 B2（用户图6）：ExperimentalSelectionActions 字段随页移除退役——
+	// 划选悬浮卡恒开（原 pre-369 面板形态分支删除）。
 
 	// tl2041 B 段（墓碑删除）：ExperimentalSafetyCostControl（task-517 合并键
 	// 总开关，tl1816 方案A 退役）自 struct 删除——tl1816 起无 setter 无消费面

@@ -395,9 +395,11 @@ export const LAB_LAYOUT_DEFAULT: StrictLabLayout = {
           tier: "recommended",
           // tl1741 返修：workflowPanel 成员行回归为无开关展示行——面板/模板
           // 常显（主键+家族子键 workflowTemplates 已退役）。
-          onKeys: ["experimentalSessionWall", "experimentalCompletionSummary"],
+          // tl2053 B3：experimentalSessionWall 灯键随撤开关退役（图墙恒开）。
+          onKeys: ["experimentalCompletionSummary"],
           members: [
-            { id: "sessionWall", labelKey: "settings.sessionWall", tier: "recommended" },
+            // tl2053 B3：sessionWall 成员行随撤开关退役（图墙恒开；档位注册表
+            // 标注保留=图墙 pick 徽章面）。
             // 任务 686：工作流可视化面板（palette 入口开 DAG 流程图）。tl1741
             // 返修：稳定档无主开关——成员行保留档位展示（tl1487 二组⑤稳定档），
             // 面板/模板常开；workflowTemplates 为 pane 附属展示行。
@@ -422,37 +424,16 @@ export const LAB_LAYOUT_DEFAULT: StrictLabLayout = {
         },
         // tl1309 卡④：sessionWall/workflowPanel/completionSummary 三散条迁出——
         // 并入上方「会话与任务面板」合并卡（sessionTaskPanels）。
-        {
-          id: "subagentSuite",
-          labelKey: "settings.subagentSuite",
-          // tl1933：experimentalSubagentPolicy 随子代理三档整体退役，onKeys/成员摘除。
-          onKeys: [
-            "experimentalSubagentPanel",
-            "experimentalSubagentDetail",
-            "experimentalSubagentTps",
-          ],
-          members: [
-            // tl1487 三组①：任务面板、子代理详情视图可选→推荐（用户 20261107
-            // 八组清单）。
-            { id: "subagentPanel", labelKey: "settings.subagentPanel", tier: "recommended" },
-            { id: "subagentDetail", labelKey: "settings.subagentDetail", tier: "recommended" },
-            { id: "subagentTps", labelKey: "settings.subagentTps", tier: "optional" },
-          ],
-        },
+        // tl2053 B1（用户图4）：subagentSuite 页整页移除——3 开关恒开（任务
+        // 面板/详情视图/进度吞吐），旧配置值忽略（deprecated 清单承接）。
         // tl1309 卡④：completionSummary 散条迁出——并入「会话与任务面板」卡。
         // 任务 782：输入与选区（合并卡）——草稿持久化 + 选区快捷操作。容器
         // 档 =成员最高档。tl1487 三组②：两成员可选→推荐，容器随之升推荐。
+        // tl2053 B2：本页整页移除（用户图6「所有选项常开」）——条目随 B2
+        // commit 摘除。
         {
-          id: "inputSelection",
-          labelKey: "settings.inputSelection",
-          tier: "recommended",
-          onKeys: ["experimentalComposerDraft", "experimentalSelectionActions"],
-          members: [
-            { id: "draftPersistence", labelKey: "settings.draftPersistence", tier: "recommended" },
-            { id: "selectionActions", labelKey: "settings.selectionActions", tier: "recommended" },
-          ],
-        },
-        {
+        // tl2053 B2（用户图6）：inputSelection 页整页移除——草稿持久化/选区
+        // 快捷操作恒开（存储异常降级保底保留），旧配置值忽略。
           id: "updateFeedback",
           labelKey: "settings.updateFeedback",
           // 任务 971 曾迁 restartUpdate 至工具优化聚合页；任务 992（用户 1018 21:34）

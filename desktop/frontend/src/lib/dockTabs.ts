@@ -76,8 +76,8 @@ export type DockTabRenderContext = {
   todoSidebar: boolean;
   /** Remote hosts exist, so the remote tab can actually render. */
   remoteAvailable: boolean;
-  /** Task 495: the subagent panel switch (its tab renders only with it on). */
-  subagentsPanel?: boolean;
+  // tl2053 B1：subagentsPanel ctx 项随子代理面板撤开关退役——subagents 标签
+  // 恒可渲染（显隐仍听 hiddenDockTabs）。
 };
 
 /**
@@ -101,8 +101,8 @@ export function renderableDockTabs(ctx: DockTabRenderContext): DockTabId[] {
   // Task 260: the two session side-files tabs render alongside todos while the
   // family switch is on, so the last-tab guard must count them the same way.
   out.push("artifacts", "references");
-  // Task 495: the subagent tab counts as renderable only under its own switch.
-  if (ctx.subagentsPanel) out.push("subagents");
+  // tl2053 B1：subagents 标签恒可渲染（任务面板开关退役，false 分支删除）。
+  out.push("subagents");
   return out;
 }
 

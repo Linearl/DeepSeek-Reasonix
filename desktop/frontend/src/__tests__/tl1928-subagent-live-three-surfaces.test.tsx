@@ -81,7 +81,6 @@ const {
   SUBAGENT_PROGRESS_REASONING,
   SUBAGENT_PROGRESS_TEXT,
 } = await import("../lib/useController");
-const { applyLabFlags } = await import("../lib/labFlags");
 const { hydrateSessionExperience } = await import("../lib/sessionExperience");
 const {
   buildSubagentDirectory,
@@ -172,7 +171,6 @@ process.stdout.write("\n0. Reducer: cardless wire liveProgress map & all subagen
 // ---------------------------------------------------------------------------
 process.stdout.write("\n1. Surface ①: ToolCard + ProcessFoldHeader (streaming / TPS / fold)\n");
 {
-  applyLabFlags({ subagentTps: true });
   hydrateSessionExperience("standard");
 
   const host = document.createElement("div");
@@ -286,7 +284,6 @@ process.stdout.write("\n1. Surface ①: ToolCard + ProcessFoldHeader (streaming 
 // ---------------------------------------------------------------------------
 process.stdout.write("\n2. Surface ②: SubagentsDockPanel (ListSubagentsByParent wire enrichment / TPS / fold)\n");
 {
-  applyLabFlags({ subagentTps: true });
   setDockLivePollMsForTests(50_000);
 
   // Build wire-only live progress (no transcript card in directory!) for a
@@ -315,8 +312,9 @@ process.stdout.write("\n2. Surface ②: SubagentsDockPanel (ListSubagentsByParen
   }, "tab-1");
   eq(bgReg[0]?.tps, 37, "② registryRunningEntries preserves background JobView.tps");
 
-  // 2A. Default plan-C mode (detailEnabled=false): collapsed row shows live TPS,
-  // expanding row inline streams all ≥1500 chars incrementally from liveProgressByKey!
+  // 2A. tl2053 B1（用户图4）：详情视图撤开关常开——增强形态恒走（原 plan-C
+  // 行内展开用例随保底形态退役删除；行内展开 data-subagents-row-live 面
+  // 重现即红）。行状态 TPS 恒显；行点击直达分屏详情。
   const hostC = document.createElement("div");
   document.body.appendChild(hostC);
   const rootC = createRoot(hostC);
@@ -325,9 +323,11 @@ process.stdout.write("\n2. Surface ②: SubagentsDockPanel (ListSubagentsByParen
     await act(async () => {
       rootC.render(createElement(LocaleProvider, null, createElement(SubagentsDockPanel, {
         directory: buildSubagentDirectory([]),
-        detailEnabled: false,
         sessionPath: "C:/session.jsonl",
         onListPersisted: async () => [persistedView],
+        // 增强形态详情走 onReadSubagent（盘上快照未落盘=抛错）+live 流富化，
+        // 与 2B 同链路（原 plan-C 行内展开不需要该桥，随形态退役）。
+        onReadSubagent: async () => { throw new Error('subagent transcript "sa_dock_long" has not been saved yet'); },
         liveProgressByKey: liveMap,
       })));
     });
@@ -335,16 +335,8 @@ process.stdout.write("\n2. Surface ②: SubagentsDockPanel (ListSubagentsByParen
 
   await renderDockC(s.subagentLiveProgress);
   ok(await waitFor(() => (hostC.textContent ?? "").includes("右侧面板长文子代理")), "② ListSubagentsByParent running row renders");
-  eq(hostC.querySelector('[data-subagents-row-live="true"]'), null, "② default folded row hides inline live stream until expanded");
-  ok((hostC.querySelector(".subagents-panel__row-status")?.textContent ?? "").includes("~48 tok/s"), "② collapsed ListSubagentsByParent row displays live ~48 tok/s");
-
-  // Expand inline row fold -> chunk 1 streams immediately.
-  await act(async () => {
-    hostC.querySelector<HTMLButtonElement>(".subagents-panel__row")?.click();
-  });
-  ok(Boolean(hostC.querySelector('[data-subagents-row-live="true"]')), "② expanding row mounts inline live stream block");
-  ok((hostC.querySelector('[data-subagent-row-detail-tps="true"]')?.textContent ?? "").includes("~48 tok/s"), "② inline expanded meta displays live ~48 tok/s");
-  ok((hostC.querySelector('[data-subagents-row-live-text="true"]')?.textContent ?? "").includes("【第一段·背景盘点】"), "② inline row shows chunk 1");
+  eq(hostC.querySelector('[data-subagents-row-live="true"]'), null, "② 破坏即红: plan-C inline expansion stays retired (tl2053 B1)");
+  ok((hostC.querySelector(".subagents-panel__row-status")?.textContent ?? "").includes("~48 tok/s"), "② row displays live ~48 tok/s (readout always on)");
 
   // Stream chunks 2..6 (≥1500 chars) + TPS 48 -> 64.
   for (let i = 1; i < LONG_STREAM_CHUNKS.length; i += 1) {
@@ -354,26 +346,23 @@ process.stdout.write("\n2. Surface ②: SubagentsDockPanel (ListSubagentsByParen
     ]);
     await renderDockC(s.subagentLiveProgress);
   }
-  const inlineText = hostC.querySelector('[data-subagents-row-live-text="true"] pre')?.textContent ?? "";
-  eq(inlineText.length, FULL_LONG_TEXT.length, `② dock inline row streamed full >=1500-char text (${inlineText.length} chars)`);
-  ok(inlineText.includes("#TL1928-LONG-END"), "② dock inline row contains final chunk marker");
-  ok((hostC.querySelector(".subagents-panel__row-status")?.textContent ?? "").includes("~64 tok/s"), "② dock row updates to live ~64 tok/s");
+  ok((hostC.querySelector(".subagents-panel__row-status")?.textContent ?? "").includes("~64 tok/s"), "② row updates to live ~64 tok/s");
 
-  // Re-collapse row fold cleanly hides inline stream while keeping row TPS.
+  // Row click -> split detail view mounts directly (增强形态恒走) and streams
+  // the full >=1500-char text.
   await act(async () => {
     hostC.querySelector<HTMLButtonElement>(".subagents-panel__row")?.click();
   });
-  eq(hostC.querySelector('[data-subagents-row-live="true"]'), null, "② re-collapsing row hides inline live stream");
+  ok(await waitFor(() => (hostC.textContent ?? "").includes("#TL1928-LONG-END")), "② detail view streams >=1500-char text for the row");
 
-  // 2B. Split detail view (detailEnabled=true): ListSubagentsByParent row with
-  // pending on-disk transcript streams full ≥1500 chars live inside Transcript + shows detail TPS.
+  // 2B. Split detail view with pending on-disk transcript: row with no live
+  // enrichment yet streams full ≥1500 chars live inside Transcript after click.
   const hostA = document.createElement("div");
   document.body.appendChild(hostA);
   const rootA = createRoot(hostA);
   await act(async () => {
     rootA.render(createElement(LocaleProvider, null, createElement(SubagentsDockPanel, {
       directory: buildSubagentDirectory([]),
-      detailEnabled: true,
       sessionPath: "C:/session.jsonl",
       onListPersisted: async () => [persistedView],
       onReadSubagent: async () => { throw new Error('subagent transcript "sa_dock_long" has not been saved yet'); },
@@ -416,7 +405,6 @@ process.stdout.write("\n2. Surface ②: SubagentsDockPanel (ListSubagentsByParen
 // ---------------------------------------------------------------------------
 process.stdout.write("\n3. Surface ③: CapsuleIndicator (streaming / TPS / pre-snapshot / fold)\n");
 {
-  applyLabFlags({ subagentTps: true });
   setCapsuleLivePollMsForTests(60);
 
   const runningArtifact: SubagentArtifactView = {
@@ -596,7 +584,6 @@ process.stdout.write("\n4. Static dual-fail wiring guards (all 3 surfaces)\n");
 // ---------------------------------------------------------------------------
 process.stdout.write("\n5. tl1928 live4: Background task survival, DOM incremental growth & dual-fail proofs\n");
 {
-  applyLabFlags({ subagentTps: true });
   hydrateSessionExperience("standard");
 
   // Helper that checks strict multi-step incremental DOM text growth (fails on 1-shot dump).
@@ -769,7 +756,6 @@ process.stdout.write("\n5. tl1928 live4: Background task survival, DOM increment
         directory: { running: [], ended: [] },
         registryRunning: dockReg,
         liveProgressByKey: liveState.subagentLiveProgress,
-        detailEnabled: true,
         sessionPath: "C:/session.jsonl",
         onListPersisted: async () => persistedList,
         onReadSubagent: async () => { throw new Error("subagent transcript has not been saved yet"); },
@@ -873,9 +859,9 @@ process.stdout.write("\n5. tl1928 live4: Background task survival, DOM increment
   });
   eq(hostCap.querySelector("[data-capsule-trigger-tps]"), null, "tl2031 ③ stale data path also stays numberless on the collapsed trigger");
 
-  // Lab flag OFF/ON is irrelevant to the trigger now (unconditionally hidden);
-  // badge must stay intact either way.
-  applyLabFlags({ subagentTps: false });
+  // tl2053 B1：subagentTps 开关退役恒显——trigger 恒无数（无条件隐藏）语义
+  // 保留（原 flag OFF/ON 两态用例随开关退役删除，重加 applyLabFlags 调用即
+  // TS 编译错）。
   await act(async () => {
     rootCap.render(createElement(LocaleProvider, null, createElement(CapsuleIndicator, {
       jobs: mergedJobs,
@@ -885,19 +871,8 @@ process.stdout.write("\n5. tl1928 live4: Background task survival, DOM increment
       onListSubagents: async () => [],
     })));
   });
-  eq(hostCap.querySelector("[data-capsule-trigger-tps]"), null, "tl2031 ③ trigger stays numberless with subagentTps lab flag OFF");
-  eq(hostCap.querySelector(".capsule__badge")?.textContent, "1", "live4 ③ Capsule trigger keeps running badge when subagentTps flag is OFF");
-  applyLabFlags({ subagentTps: true });
-  await act(async () => {
-    rootCap.render(createElement(LocaleProvider, null, createElement(CapsuleIndicator, {
-      jobs: mergedJobs,
-      subagents: [],
-      subagentProgress: capLiveState.subagentLiveProgress,
-      sessionPath: "C:/session.jsonl",
-      onListSubagents: async () => [],
-    })));
-  });
-  eq(hostCap.querySelector("[data-capsule-trigger-tps]"), null, "tl2031 ③ trigger stays numberless even with subagentTps lab flag ON (unconditional hide)");
+  eq(hostCap.querySelector("[data-capsule-trigger-tps]"), null, "tl2031 ③ trigger stays numberless (unconditional hide after tl2053 B1)");
+  eq(hostCap.querySelector(".capsule__badge")?.textContent, "1", "live4 ③ Capsule trigger keeps running badge");
 
   await act(async () => rootCap.unmount());
   hostCap.remove();

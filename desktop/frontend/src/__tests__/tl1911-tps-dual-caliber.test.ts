@@ -247,9 +247,11 @@ function extractCJKRangeHexLiterals(src: string, fnHeader: string): string {
   const probeTimingLines = probeLocaleSrc.split(/\r?\n/).filter((l) => l.includes("providerUI.testTiming"));
   ok(probeTimingLines.length >= 6 && probeTimingLines.every((l) => !l.includes("~")), "surface ⑤ provider probe actuals carry no ~ prefix");
 
-  // ⑥⑦ Sub-agent readouts already follow ~N tok/s contract
-  ok(toolCardSrc.includes("` · ~${sp.tokensPerSec} tok/s`"), "surface ⑥ ToolCard sub-agent readout carries ~ prefix");
-  ok(statusBarSrc.includes("` · ~${job.tps} tok/s`"), "surface ⑦ StatusBar job-table sub-agent readout carries ~ prefix");
+  // ⑥⑦ Sub-agent readouts already follow ~N tok/s contract.
+  // tl2053 B1：两读数恒显化——ToolCard 走 formatSubagentTps（~ 前缀在该函数内）、
+  // StatusBar 走恒显三元（原 flag 读点删除），锚随件换代。
+  ok(toolCardSrc.includes("formatSubagentTps"), "surface ⑥ ToolCard sub-agent readout goes through formatSubagentTps (~ prefix contract)");
+  ok(statusBarSrc.includes("~${job.tps} tok/s"), "surface ⑦ StatusBar job-table sub-agent readout carries ~ prefix");
 }
 
 // ── 5. Three-locale copy alignment ("估算 vs 实际") ──────────────────────────
@@ -263,9 +265,11 @@ function extractCJKRangeHexLiterals(src: string, fnHeader: string): string {
   ok(zh["status.tpsTitle"].includes("~") && zh["status.tpsTitle"].includes("实际") && zh["status.tpsTitle"].includes("估算"), "zh status.tpsTitle explains 实际 vs ~ 估算");
   ok(zhTW["status.tpsTitle"].includes("~") && zhTW["status.tpsTitle"].includes("實際") && zhTW["status.tpsTitle"].includes("估算"), "zh-TW status.tpsTitle explains 實際 vs ~ 估算");
 
-  ok(en["settings.subagentTpsHint"].includes("~N tok/s") && /estimated/i.test(en["settings.subagentTpsHint"]), "en subagentTpsHint marks ~N tok/s as estimated");
-  ok(zh["settings.subagentTpsHint"].includes("~N tok/s") && zh["settings.subagentTpsHint"].includes("估算"), "zh subagentTpsHint marks ~N tok/s as 估算");
-  ok(zhTW["settings.subagentTpsHint"].includes("~N tok/s") && zhTW["settings.subagentTpsHint"].includes("估算"), "zh-TW subagentTpsHint marks ~N tok/s as 估算");
+  // tl2053 B1：settings.subagentTpsHint 随「子代理」页退役出词表——三语零残留
+  // （原「~N tok/s 标记为估算」钉随键退役；估算口径由 status.tpsTitle 承接）。
+  for (const [lang, dict] of [["en", en], ["zh", zh], ["zh-TW", zhTW]] as Array<[string, Record<string, string>]>) {
+    ok(!("settings.subagentTpsHint" in dict), `${lang}: retired settings.subagentTpsHint gone (tl2053 B1)`);
+  }
 
   eq(new Set([en["composer.runStripEstimateHint"], zh["composer.runStripEstimateHint"], zhTW["composer.runStripEstimateHint"]]).size, 3, "three locales have distinct runStripEstimateHint copy");
   eq(new Set([en["status.tpsTitle"], zh["status.tpsTitle"], zhTW["status.tpsTitle"]]).size, 3, "three locales have distinct status.tpsTitle copy");

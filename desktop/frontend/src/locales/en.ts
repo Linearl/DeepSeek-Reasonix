@@ -2562,9 +2562,17 @@ export const en = {
   // switch still saves through its own setter).
   "settings.modelStrategy": "Model strategy",
   "settings.contextGovernance": "Context governance",
-  "settings.subagentSuite": "Subagents",
   "settings.devDebug": "Developer debugging",
   "settings.updateFeedback": "Update & feedback",
+  // tl2053 A3 (user screenshot 5, "merge the update-related items into one
+  // card"): the "Updates" card head + three in-card group captions (notices /
+  // debugging / autonomous update); all five items keep their own read/write
+  // keys, defaults and save semantics; feedback items stay outside the card.
+  "settings.updateCard": "Updates",
+  "settings.updateCardNote": "The update family — version notices, the staging directory and autonomous update — lives in one card; each switch inside keeps its own read/write key, default and save semantics.",
+  "settings.updateCard.groupNotices": "Notices",
+  "settings.updateCard.groupDebug": "Debugging",
+  "settings.updateCard.groupAutonomous": "Autonomous update",
   "settings.sessionStore": "Session storage",
   "settings.modelCapabilityFilter.retired": "Retired (task 551): the capability rejection gate is gone and image forwarding to subagents is now unconditional; this read-only line shows the historical value only.",
   "settings.modelCapabilityFilter.value": "Stored value: {value} (read-only; the key is retired)",
@@ -2909,12 +2917,17 @@ export const en = {
   // Task 971: persistent top-of-page warning for the tool-optimization hub (tl1251
   // revision: effective points are a new session / a restart — compaction is not
   // one; the tool list is fixed at session boot, /compact only rebuilds the prefix).
+  // tl2053 A1 (user screenshot 1, "several banners repeat content — merge them"):
+  // the former warning/effect/pending/notice/scope five banners collapse into
+  // one — effectiveness info is deduped (the old "effective state" repeated the
+  // effective points; "applies on restart (a new session immediately)" is said
+  // once), swap notice / scope keep one short sentence each, no information is
+  // lost (two effective points / compaction is not one / both-way semantics /
+  // mid-task risk all preserved). The merged copy lives in the original warning
+  // key (banner container and the tool-opt-hub-warning anchor unchanged); the
+  // effect/pending/notice/scope keys are retired.
   "settings.toolOptHub": "Tool optimization (tool-list switches)",
-  "settings.toolOptHub.warning": "⚠️ The switches on this page change the tool list the model can see: ①the current conversation picks the change up on restart (a new session picks it up immediately); ②when it lands the tool list really gains or loses entries — work in progress that depends on a tool you just turned off may break, so avoid switching mid-task. To apply a change to this conversation, restart the session; otherwise this conversation keeps its current tool list — newly enabled tools stay unavailable and disabled tools remain callable.",
-  "settings.toolOptHub.effect": "When it applies (two effective points): a new session / a session-resume restart. Once a switch change is written to config, the current conversation runs on the new tool list after a restart; a new session picks it up immediately. Compaction (/compact) only rebuilds the dialogue prefix, not the tool list — the list is fixed when the session boots, so a change needs a restart to reach this conversation.",
-  "settings.toolOptHub.pending": "Effective state: a change takes effect in the current conversation after a restart (a new session immediately).",
-  "settings.toolOptHub.notice": "Swap notice: the first request after the tool list is rebuilt from new settings carries a one-line notice naming the removed or added tools, so the model and you can confirm the list changed.",
-  "settings.toolOptHub.scope": "Scope: this page only hosts switches with a pure schema effect (they change the tool list itself); switches carrying runtime state take effect under their own semantics and live elsewhere.",
+  "settings.toolOptHub.warning": "⚠️ The switches on this page change the tool list the model can see: a change has two effective points — a new session picks it up immediately, and the current conversation runs on the new tool list after a session-resume restart (compaction (/compact) only rebuilds the dialogue prefix, not the tool list — it is not an effective point). When it lands the tool list really gains or loses entries — work in progress that depends on a tool you just turned off may break, so avoid switching mid-task; until the session restarts, this conversation keeps its current tool list — newly enabled tools stay unavailable and disabled tools remain callable. Swap notice: the first request after the tool list is rebuilt from new settings carries a one-line notice naming the removed or added tools. Scope: this page only hosts switches with a pure schema effect (they change the tool list itself); switches carrying runtime state take effect under their own semantics and live elsewhere.",
   "settings.capabilityGroups": "Capability groups + session_hub aggregation",
   "settings.capabilityGroupsHint": "One switch for tasks 953/954/955: while on, use_capability list/search carries capability-group rows and group cards (volume gates cap the total), the cross-session collaboration aggregator session_hub registers (send / contacts / liveness / tail / create / delivery tracking / task card / budget behind one entry; the nine collaboration tools stay callable directly), and the standing capability directory renders with group attribution. Off = none of that registers or discloses — byte-identical behaviour to before. Applies on restart (or a new session).",
   "settings.capabilityGroups.on": "On",
@@ -3430,10 +3443,6 @@ export const en = {
 "settings.todoSidebarHint": "Moves the live todo list from above the composer into a Todos tab in the right dock, where tabs can wrap and be shown or hidden, and adds two read-only tabs: Artifacts (files this session wrote) and References (files this session read). Experimental, off by default - with it off the todo list stays above the composer and the dock tabs look exactly as before. Changes take effect after a restart. Applies to the right dock of the main session surfaces; reserved fallback views intentionally do not respond to this switch.",
 "settings.todoSidebar.on": "On",
 "settings.todoSidebar.off": "Off",
-"settings.subagentPanel": "Task panel",
-"settings.subagentPanelHint": "Adds a Tasks tab to the right dock listing this session's subagents in two sections - running and ended. Rows are folded by default; clicking a row expands its details right in the sidebar. The ended list reveals 20 rows at a time via Show more. The switch also makes ended subagent cards in the transcript default to collapsed (running cards still auto-expand). Experimental, off by default - with it off the dock and transcript behave exactly as before. Changes take effect after a restart. Applies to the right dock of the main session surfaces.",
-"settings.subagentPanel.on": "On",
-"settings.subagentPanel.off": "Off",
 "settings.tabCompress": "Adaptive tab compression",
 "settings.tabCompressHint": "Tabs adapt to the actual space available: when the strip runs out of room, widths step down tier by tier (176 - 148 - 122 - 100 - 84px floor); if everything fits, nothing changes - a narrow window compresses even with a couple of tabs, a wide window keeps full width even with many. From the 100px tier on, plan/goal/auto/yolo badges are hidden, and the strip keeps fitting instead of scrolling sideways. Hovering any tab still shows the full annotated title (state - workspace / topic). Experimental, off by default - with it off tabs keep their fixed width (176px wide windows, 148px narrow ones). Applies immediately on save, no restart. Search and recent-session jumps are unaffected and remain the fallback.",
 "settings.tabCompress.on": "On",
@@ -3446,8 +3455,13 @@ export const en = {
 // 任务 742: merged tab-management card (entry-level merge of tabCompress +
 // tabModeTint — both member rows keep their own keys above).
 "settings.tabManagement": "Tab management",
-"settings.tabManagementHint": "One card for the two tab-strip experiments: adaptive compression (task 506) and the permission indicator (task 651). Entry-level merge only — each row keeps its own switch, its own saved preference and its own tier badge; existing settings keep working exactly as before, nothing is migrated or reset. Both apply immediately on save, no restart.",
-"settings.tabManagement.subHint": "Two independent switches below — each keeps its own semantics and default; untouched preferences carry over as-is.",
+// tl2053 A4 (user screenshot 8, "group by tab bar and sidebar into two cards"):
+// two in-page card heads + the head hint rewritten for the two-card layout;
+// every row keeps its own read/write key, default and save semantics.
+"settings.tabManagementHint": "Two cards — tab bar and sidebar: the tab bar holds adaptive compression (task 506) and the permission indicator (task 651); the sidebar holds the sidebar enhancement and the tab visibility wall. Each row keeps its own switch, its own saved preference and its own tier badge; existing settings keep working exactly as before, nothing is migrated or reset. The two tab-bar rows apply immediately on save; the sidebar enhancement switch needs a restart.",
+"settings.tabManagement.subHint": "Every row in both cards is an independent switch — each keeps its own semantics and default; untouched preferences carry over as-is.",
+"settings.tabBarCard": "Tab bar",
+"settings.sidebarCard": "Sidebar",
 // 任务 742: heartbeat background mode (default off = pre-742 visible-tab behaviour).
 "settings.heartbeatBackground": "Heartbeat background mode",
 "settings.heartbeatBackgroundHint": "Controls how scheduled heartbeat runs appear in the tab strip (experimental, off by default). On: a run still opens its topic tab briefly — the prompt is submitted through it — then immediately parks the conversation as a detached session (task 264 semantics); the turn keeps running in the background and the tab is removed from the strip once the run finishes, so it appears during the run but does not stay (it is not hidden the whole time). A topic you opened yourself is never parked; bot-channel forwarding keeps working while detached, and the next run brings the session back automatically. Off: every run keeps the previous behaviour — the topic tab stays in the strip after opening. Applies to the next scheduled run after you save, no restart.",
@@ -3458,15 +3472,7 @@ export const en = {
 "settings.standardContinuationHint": "Controls whether an ordinary (Standard) conversation may take bounded same-run continuation rounds (experimental, off by default). On: when the model leaves a todo list unexecuted or announces a next step and then stops, the host appends one continuation round; every round is announced, bounded by a round cap and a no-progress stop, and plan mode / read-only / no-mutation / sub-agent boundaries never continue. Off (default): an ordinary conversation keeps today's behaviour — a clean stop ends the turn with no auto-continuation (dedicated Goal/review/guardian flows are unaffected either way). Applies to the next run after you save, no restart.",
 "settings.standardContinuation.on": "On",
 "settings.standardContinuation.off": "Off",
-"settings.subagentDetail": "Subagent detail view",
-"settings.subagentDetailHint": "Controls what clicking a row in the right-dock Tasks panel does (experimental dual state, off by default). Off keeps the fallback: a row click expands the inline preview in place, plus a Widen preview / Restore width button that widens the dock in one click (dragging and double-click reset are unaffected). On is the enhanced form: a row click opens the in-dock subagent detail view with a Back button, where running subagents accept injected messages and ended subagents remain read-only; the dock keeps its remembered width. Applies immediately on save, no restart.",
-"settings.subagentDetail.on": "On",
-"settings.subagentDetail.off": "Off",
-"settings.subagentPanelTabDisabledHint": "Turn on the task panel and restart to configure.",
 "settings.sessionWall": "Session graph wall",
-"settings.sessionWallHint": "Adds a Jump to session entry next to Reload Runtime in the command palette. It opens a wall of session cards - dozens at once - grouped by project or recent activity and filterable by search; one click jumps straight into that session, including ones not currently open. Experimental, off by default - with it off the palette behaves exactly as before. Changes take effect after a restart.",
-"settings.sessionWall.on": "On",
-"settings.sessionWall.off": "Off",
 "settings.workflowPanel": "Workflow panel",
 "settings.workflowPanelHint": "Adds a Workflow panel entry next to Reload Runtime in the command palette. It opens a flow view of the workflow: before a run you see the whole plan (node cards, dependencies, phases), and during a run nodes light up live from the event stream (queued grey, running pulse, done green, unconfirmed amber, failed red). Click a node for details: the full instruction, the typed result, the independent confirmation record, or the gate command with its exit code and stderr. Experimental, off by default - with it off the palette behaves exactly as before. Changes apply immediately, no restart.",
 "settings.workflowPanel.on": "On",
@@ -3822,22 +3828,12 @@ export const en = {
 "planUsage.note.unsupported": "This provider does not support usage queries.",
 "planUsage.note.failed": "Usage query failed — retrying automatically.",
 "planUsage.note.empty": "No usage windows reported.",
-"settings.draftPersistence": "Composer draft persistence",
-"settings.draftPersistenceHint": "After the app closes or restarts, each session's unsent draft (body/pasted blocks/attachment refs) comes back verbatim; edits flush in ~150ms and on page hide, with graceful fallback to memory-only. Task 318: off by default (off = drafts live in memory only and are lost on restart).",
-  "settings.selectionActions": "Selection quick actions",
-  "settings.selectionActionsHint": "Translate/explain selected text in a floating card",
-  "settings.selectionActions.on": "On",
-  "settings.selectionActions.off": "Off",
-"settings.draftPersistence.on": "On",
-"settings.draftPersistence.off": "Off",
 "settings.questionSearch": "Question search",
 "settings.questionSearchHint": "Filter your own past questions by keyword in a long session and jump straight to the turn (not a re-ask); older history pages in first when needed. Off hides the topic-bar entry.",
 "settings.questionSearch.on": "On",
 "settings.questionSearch.off": "Off",
 "settings.searchHistory": "Search & History",
 "settings.searchHistoryHint": "Search & history merged card (task 782): prompt history picker + question search + auto-load older messages in one card. Each row keeps its own switch and its own config key; the rail badge shows the highest member tier (recommended).",
-"settings.inputSelection": "Input & Selection",
-"settings.inputSelectionHint": "Input & selection merged card (task 782): composer draft persistence + selection quick actions in one card. Each row keeps its own switch and its own config key; the rail badge shows the highest member tier (optional).",
 "settings.viewLayout": "View Layout",
 "settings.smartAutomation": "Smart Automation",
 "settings.smartAutomationHint": "Smart automation merged card (task 961): decision-pattern extraction + background heartbeat mode and more in one card. Each row keeps its own switch and its own config key; the rail badge shows the highest member tier.",
@@ -3860,10 +3856,6 @@ export const en = {
 "settings.usageMonitoringHint": "Usage monitoring merged card (task 783): one place for coding plan subscription usage windows. GLM Plan usage is live (shown automatically in the right dock based on the tab's current model, no switch); OpenCode Go usage appears in the right dock once enabled via the switch below. Further preset families (GLM CN / Z.AI Global / Qwen / Kimi, etc.) join as needed.",
 "settings.glmPlanUsage": "GLM Plan usage",
 "settings.glmPlanUsageHint": "GLM Plan subscription usage (live): the right dock shows the 5-hour/weekly window headroom and reset countdown for the tab's current model, only when that model resolves to a plan subscription; no separate switch.",
-"settings.subagentTps": "Sub-agent throughput",
-"settings.subagentTpsHint": "While a sub-agent streams, its tool card, the Tasks & Subagents panel, the composer sub-agent popover, and the status-bar job table show a live estimated throughput (~N tok/s) to tell \"generating\" from \"stuck\"; 0 during tool phases is normal. Off hides the readouts only; backend events are unchanged.",
-"settings.subagentTps.on": "On",
-"settings.subagentTps.off": "Off",
 "settings.completionSummary": "Turn completion summary",
 "settings.completionSummaryHint": "At the end of each turn a \"turn result\" receipt shows files changed, lines added/removed and checks passed/failed, turning amber when quality looks doubtful. Off hides the desktop notice only; dock entry points and the CLI receipt are unaffected.",
 "settings.completionSummary.on": "On",
@@ -6730,7 +6722,12 @@ export const en = {
   "settings.monitoring": "Monitoring (session + performance)",
   // tl1309 card 2: "Runtime Observability" merged card (monitoring + events slimming + trajectory).
   "settings.runtimeObservability": "Runtime Observability",
-  "settings.runtimeObservabilityHint": "Aggregates three faces of the same events/perf data plane: session/performance monitoring (perf samples every 5s), event-log slimming via rotation, and the read-only trajectory projection of session data.",
+  // tl2053 A2: sampling copy deduped (misplacement fix) — the card-head hint
+  // used to re-quote "perf samples every 5s" from the performance body, and its
+  // hover sits right above the session-monitor row, reading like its tooltip;
+  // sampling/retention details stay in exactly one place (perfMonitorHint,
+  // inside the performance card).
+  "settings.runtimeObservabilityHint": "Aggregates three faces of the same events/perf data plane: monitoring (the session and performance cards; sampling and retention details live inside the performance card), event-log slimming via rotation, and the read-only trajectory projection of session data.",
   // tl1309 card 3: "Resource Governance" merged card (reuse pool / orphan reclaim / ACP / local server / GC / idle release).
   "settings.resourceGovernance": "Resource Governance",
   // tl1309 card 4: "Session & Task Panels" merged card (session wall / workflow panel / completion summary).

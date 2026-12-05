@@ -370,7 +370,8 @@ console.log("\ntl1746 tasklist panel: overview/list behavior + lab gate + wiring
 
   // Go 侧同档登记（对账另一半）：render.go tasklistPanel 条目 unstable + 家族子键。
   const goRender = read("../../internal/config/render.go");
-  ok(goRender.includes('{"tasklistPanel", LabTierUnstable, []string{"tasklist_db_path"}}'), "Go labFeatureTiers keeps the card with dbPath-only renderKeys (开关键随撤)");
+  // tl2053 预存红顺手收口：needle 补 tl2041 D 段归属组列（base stash 对照同红，非本件引入）。
+  ok(goRender.includes('{"tasklistPanel", LabTierUnstable, []string{"tasklist_db_path"}, "observability"}'), "Go labFeatureTiers keeps the card with dbPath-only renderKeys (开关键随撤)");
 
   // 三语键齐 + 关键读数（palette 标题三语；面板状态词锚点）。
   ok(zh["palette.cmd.tasklistPanel"] === "任务面板", "zh palette key");

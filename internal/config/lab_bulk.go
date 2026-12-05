@@ -126,21 +126,21 @@ var labBulkSetters = map[string]func(*Config, bool) error{
 	"todoSidebar":         func(c *Config, on bool) error { return c.SetExperimentalTodoSidebar(on) },
 	"promptHistoryPicker": func(c *Config, on bool) error { return c.SetExperimentalPromptHistoryPicker(on) },
 	"restartUpdate":       func(c *Config, on bool) error { return c.SetExperimentalRestartUpdate(on) },
-	"sessionWall":         func(c *Config, on bool) error { return c.SetExperimentalSessionWall(on) },
-	"subagentPanel":       func(c *Config, on bool) error { return c.SetExperimentalSubagentPanel(on) },
-	"subagentDetail":      func(c *Config, on bool) error { return c.SetExperimentalSubagentDetail(on) },
-	"completionSummary":   func(c *Config, on bool) error { return c.SetExperimentalCompletionSummary(on) },
-	"autoLoadOlder":       func(c *Config, on bool) error { return c.SetExperimentalAutoLoadOlder(on) },
-	"splitView":           func(c *Config, on bool) error { return c.SetExperimentalSplitView(on) },
-	"draftPersistence":    func(c *Config, on bool) error { return c.SetExperimentalComposerDraft(on) },
-	"selectionActions":    func(c *Config, on bool) error { c.Agent.ExperimentalSelectionActions = on; return nil },
-	"questionSearch":      func(c *Config, on bool) error { return c.SetExperimentalQuestionSearch(on) },
-	"feedback":            func(c *Config, on bool) error { return c.SetExperimentalFeedback(on) },
-	"sidebarHoverLeft":    func(c *Config, on bool) error { return c.SetExperimentalSidebarHoverLeft(on) },
-	"sidebarHoverRight":   func(c *Config, on bool) error { return c.SetExperimentalSidebarHoverRight(on) },
-	"approvalSelect":      func(c *Config, on bool) error { return c.SetExperimentalApprovalSelect(on) },
-	"tableWrap":           func(c *Config, on bool) error { return c.SetExperimentalTableWrap(on) },
-	"sendTargetSelect":    func(c *Config, on bool) error { return c.SetExperimentalSendTargetSelect(on) },
+	// tl2053 B3：sessionWall 批量条目随撤开关退役（图墙恒开，无 setter 可调）。
+	// tl2053 B1：subagentPanel/subagentDetail/subagentTps 批量条目随「子代理」
+	// 页移除退役（恒开，无 setter 可调）。
+	"completionSummary": func(c *Config, on bool) error { return c.SetExperimentalCompletionSummary(on) },
+	"autoLoadOlder":     func(c *Config, on bool) error { return c.SetExperimentalAutoLoadOlder(on) },
+	"splitView":         func(c *Config, on bool) error { return c.SetExperimentalSplitView(on) },
+	// tl2053 B2：draftPersistence/selectionActions 批量条目随「输入与选区」页
+	// 移除退役（恒开，无 setter 可调）。
+	"questionSearch":    func(c *Config, on bool) error { return c.SetExperimentalQuestionSearch(on) },
+	"feedback":          func(c *Config, on bool) error { return c.SetExperimentalFeedback(on) },
+	"sidebarHoverLeft":  func(c *Config, on bool) error { return c.SetExperimentalSidebarHoverLeft(on) },
+	"sidebarHoverRight": func(c *Config, on bool) error { return c.SetExperimentalSidebarHoverRight(on) },
+	"approvalSelect":    func(c *Config, on bool) error { return c.SetExperimentalApprovalSelect(on) },
+	"tableWrap":         func(c *Config, on bool) error { return c.SetExperimentalTableWrap(on) },
+	"sendTargetSelect":  func(c *Config, on bool) error { return c.SetExperimentalSendTargetSelect(on) },
 	// tl 1165：流式滚动平滑跟随（默认关；纯布尔展示开关，无护栏/前置，随批量面）。
 	"smoothScrollFollow": func(c *Config, on bool) error { return c.SetExperimentalSmoothScrollFollow(on) },
 	"draftRewrite":       func(c *Config, on bool) error { return c.SetExperimentalDraftRewrite(on) },
@@ -164,8 +164,7 @@ var labBulkSetters = map[string]func(*Config, bool) error{
 		return c.SetNetworkRetryBudget(b)
 	},
 	// ── observability ──
-	"monitoring":  func(c *Config, on bool) error { return c.SetExperimentalSessionMonitor(on) },
-	"subagentTps": func(c *Config, on bool) error { return c.SetExperimentalSubagentTps(on) },
+	"monitoring": func(c *Config, on bool) error { return c.SetExperimentalSessionMonitor(on) },
 	// ── automation（自动化族；tl1453：dream 随 experimental_dream 实验退役出批量面）──
 	"decisionPatterns": func(c *Config, on bool) error { return c.SetExperimentalDecisionPatterns(on) },
 	// tl1772：决策模式注入分层（可选档，默认关=原全量注入逐字节一致）。注入

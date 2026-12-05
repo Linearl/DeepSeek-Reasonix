@@ -81,6 +81,22 @@ var deprecatedConfigKeys = map[string]string{
 	// tl2041 C 段：[desktop] 旧拼写镜像随写实序列收尾退役（task-473 折算运行
 	// 数周）；语义开关=[agent] trace_as_state，设置面板照常读写新键。
 	"desktop.experimental_trace_as_state": "retired key (tl2041): the [desktop] mirror spelling is gone — use [agent] trace_as_state (the task-473 fold already migrated the value)",
+	// tl2053 B1（用户图4「移除子代理页，相当于常开」）：子代理三键随实验室页
+	// 整页移除退役——任务面板/详情视图/进度吞吐恒开（详情视图删保底形态分支
+	// 只留增强形态；吞吐读数恒显），旧配置值忽略（加载不阻断，fixed-key-set
+	// 渲染下次保存清行）。
+	"desktop.experimental_subagent_panel":  "retired key (tl2053 B1): the subagent panel is now always on — the switch was removed (the dock tab visibility still follows the sidebar tab wall)",
+	"desktop.experimental_subagent_detail": "retired key (tl2053 B1): the subagent detail view is now always on (row click opens the read-only detail view) — the switch was removed",
+	"desktop.experimental_subagent_tps":    "retired key (tl2053 B1): sub-agent tok/s readouts are now always shown — the switch was removed",
+	// tl2053 B2（用户图6「所有选项常开」）：输入与选区两键随实验室页整页移除
+	// 退役——草稿恒持久化落盘（存储异常自动降级纯内存的保底保留）、划选悬浮
+	// 卡恒开；旧配置值忽略（加载不阻断，保存清行）。
+	"agent.experimental_composer_draft":    "retired key (tl2053 B2): composer drafts are now always persisted across restarts — the switch was removed (storage failures still degrade to memory-only drafts)",
+	"agent.experimental_selection_actions": "retired key (tl2053 B2): the selection quick-actions floating card is now always shown — the switch was removed",
+	// tl2053 B3（用户图7「相当于常开」）：会话图墙键随撤开关退役——图墙恒开
+	// （命令面板「跳转会话」入口常在，这个特性开着对不适用它的用户也无困扰）；
+	// 旧配置值忽略（加载不阻断，保存清行）。
+	"desktop.experimental_session_wall": "retired key (tl2053 B3): the session graph wall is now always on (the command-palette jump entries are permanent) — the switch was removed",
 }
 
 // unknownKeyWarned tracks which unrecognized keys this process has already

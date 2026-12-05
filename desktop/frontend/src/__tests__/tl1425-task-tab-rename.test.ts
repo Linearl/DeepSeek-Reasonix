@@ -4,11 +4,10 @@
 // 后台任务并入做语义准备。改名只落在**入口/容器层**，面板内列表项仍是
 // 子代理条目（它们本来就是子代理）。三层钉死：
 // ① tab 标签三语（workspace.subagentsTab）＝ 任务/任務/Tasks；
-// ② 实验室开关标题与描述三语（settings.subagentPanel / …Hint /
-//    …TabDisabledHint / subagentDetailHint 的容器指称）同步；
-// ③ 语义边界锁——面板内条目文案（subagentPanel.*）、实验室「子代理族」卡
-//    标题（settings.subagentSuite，容器是真子代理开关 policy/tps 等）保持
-//    「子代理」不动；Go 侧 send_message 回执指向面板处的指称同步为 task panel。
+// ② 实验室开关键三语随 tl2053 B1 页退役零残留（原开关标题/描述同步钉随
+//    页退役——能力恒开无开关）；
+// ③ 语义边界锁——面板内条目文案（subagentPanel.*）保持「子代理」不动；
+//    Go 侧 send_message 回执指向面板处的指称同步为 task panel。
 
 import { readFileSync } from "node:fs";
 import { dirname, resolve } from "node:path";
@@ -57,79 +56,39 @@ ok(
   "SubagentsDockPanel: aria-label 同键跟随（改名不换键）",
 );
 
-// ── ② 实验室开关标题/描述三语 ──────────────────────────────────
-ok(zh["settings.subagentPanel"] === "任务面板", "zh 开关标题＝任务面板");
-ok(zhTW["settings.subagentPanel"] === "任務面板", "zh-TW 開關標題＝任務面板");
-ok(en["settings.subagentPanel"] === "Task panel", "en toggle title = Task panel");
-
-// 开关描述：标签页名指称同步；面板内条目（子代理）描述保留。
-ok(
-  zh["settings.subagentPanelHint"].includes("「任务」标签页") &&
-    !zh["settings.subagentPanelHint"].includes("「子代理」标签页"),
-  "zh 开关描述：标签页指称＝「任务」标签页",
-);
-ok(
-  zh["settings.subagentPanelHint"].includes("列出本会话的子代理"),
-  "zh 开关描述：面板列出的条目仍表述为子代理（边界保留）",
-);
-ok(
-  zhTW["settings.subagentPanelHint"].includes("「任務」標籤頁") &&
-    !zhTW["settings.subagentPanelHint"].includes("「子代理」標籤頁"),
-  "zh-TW 開關描述：標籤頁指稱＝「任務」標籤頁",
-);
-ok(
-  zhTW["settings.subagentPanelHint"].includes("列出本會話的子代理"),
-  "zh-TW 開關描述：條目表述保留子代理（邊界保留）",
-);
-ok(
-  en["settings.subagentPanelHint"].includes("Adds a Tasks tab") &&
-    !en["settings.subagentPanelHint"].includes("Subagents tab"),
-  "en hint: tab reference = Tasks tab",
-);
-ok(
-  en["settings.subagentPanelHint"].includes("listing this session's subagents"),
-  "en hint: listed entries still described as subagents (boundary kept)",
-);
-
-// 联动提示（标签显示墙的置灰指认）与详情开关描述的容器指称：同步面板新名。
-ok(
-  zh["settings.subagentPanelTabDisabledHint"].includes("「任务面板」") &&
-    !zh["settings.subagentPanelTabDisabledHint"].includes("「子代理面板」"),
-  "zh 标签显示墙联动提示指认＝「任务面板」",
-);
-ok(
-  zhTW["settings.subagentPanelTabDisabledHint"].includes("「任務面板」") &&
-    !zhTW["settings.subagentPanelTabDisabledHint"].includes("「子代理面板」"),
-  "zh-TW 標籤顯示牆聯動提示指認＝「任務面板」",
-);
-ok(
-  zh["settings.subagentDetailHint"].includes("右栏「任务」面板") &&
-    !zh["settings.subagentDetailHint"].includes("「子代理」面板"),
-  "zh 详情开关描述容器指称＝右栏「任务」面板",
-);
-ok(
-  zhTW["settings.subagentDetailHint"].includes("右欄「任務」面板") &&
-    !zhTW["settings.subagentDetailHint"].includes("「子代理」面板"),
-  "zh-TW 詳情開關描述容器指稱＝右欄「任務」面板",
-);
-ok(
-  en["settings.subagentPanelTabDisabledHint"].includes("task panel") &&
-    !en["settings.subagentPanelTabDisabledHint"].includes("subagent panel"),
-  "en disabled hint names the task panel",
-);
-ok(
-  en["settings.subagentDetailHint"].includes("right-dock Tasks panel") &&
-    !en["settings.subagentDetailHint"].includes("Subagents panel"),
-  "en detail hint: container reference = Tasks panel",
-);
+// ── ② 实验室开关键随 tl2053 B1 页退役零残留 ─────────────────────
+// tl2053 B1（用户图4「移除子代理页，相当于常开」）：「子代理」实验室页整页
+// 移除——settings.subagentPanel(+Hint/.on/.off)/subagentDetail(+Hint)/
+// subagentTps(+Hint)/subagentPanelTabDisabledHint/subagentSuite 等开关键三语
+// 一并退役（零残留=重加死键即红）；tab 改名边界（①）与面板内条目指称（③）
+// 不受影响。
+{
+  const retiredKeys = [
+    "settings.subagentPanel",
+    "settings.subagentPanelHint",
+    "settings.subagentPanel.on",
+    "settings.subagentPanel.off",
+    "settings.subagentDetail",
+    "settings.subagentDetailHint",
+    "settings.subagentTps",
+    "settings.subagentTpsHint",
+    "settings.subagentPanelTabDisabledHint",
+    "settings.subagentSuite",
+  ];
+  const dicts: Array<[string, Record<string, string>]> = [["zh", zh as unknown as Record<string, string>], ["zh-TW", zhTW as unknown as Record<string, string>], ["en", en as unknown as Record<string, string>]];
+  for (const [label, dict] of dicts) {
+    const leftover = retiredKeys.filter((k) => k in dict);
+    ok(leftover.length === 0, label + ": tl2053 B1 退役开关键零残留" + (leftover.length ? "（残留 " + leftover.join(", ") + "）" : ""));
+  }
+}
 
 // ── ③ 语义边界锁：面板内条目/真子代理配置面不改 ────────────────
 ok(zh["subagentPanel.empty"] === "当前会话暂无子代理", "边界锁: 面板空态仍称子代理（列表项语义）");
 ok(zh["subagentPanel.detailTitle"] === "子代理详情", "边界锁: 行详情标题仍称子代理");
 ok(zhTW["subagentPanel.empty"] === "目前會話暫無子代理", "边界锁: zh-TW 面板空態仍稱子代理");
 ok(en["subagentPanel.empty"].includes("subagents"), "boundary: en panel empty state still says subagents");
-ok(zh["settings.subagentSuite"] === "子代理", "边界锁: 实验室「子代理族」卡标题不动（容器=真子代理开关）");
-ok(zh["settings.subagentDetail"] === "子代理详情视图", "边界锁: 详情开关标题不动（描述的是条目详情形态）");
+// tl2053 B1：settings.subagentSuite/subagentDetail 两边界锁随实验室页退役
+// 删除（卡与开关已不存在）；面板内条目边界锁（subagentPanel.*）原样保留。
 ok(zh["settings.subagentModel"] === "子代理模型", "边界锁: 子代理配置面（设置页）不动");
 
 // ── ④ Go 侧回执指称同步（用户可见工具输出，指向此面板）────────

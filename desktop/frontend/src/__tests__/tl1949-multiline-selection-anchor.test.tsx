@@ -427,7 +427,6 @@ await act(async () => {
         enabled
         resetKey="tab-1949"
         onAddToChat={() => {}}
-        quickActionsEnabled
         onQuickAction={async () => "Multi-line explanation result."}
       />
     </LocaleProvider>,

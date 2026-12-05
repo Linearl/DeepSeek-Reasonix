@@ -56,9 +56,7 @@ func TestRenderTOMLRoundTripsLabSwitches(t *testing.T) {
 	orig.Desktop.ExperimentalTabCompress = true         // tabCompress
 	orig.Desktop.ExperimentalTodoSidebar = true         // todoSidebar
 	orig.Desktop.ExperimentalPromptHistoryPicker = true // promptHistoryPicker
-	orig.Desktop.ExperimentalSessionWall = true         // sessionWall
-	orig.Desktop.ExperimentalSubagentPanel = true       // M4
-	orig.Desktop.ExperimentalSubagentDetail = true      // M4
+	// tl2053 B1：subagentPanel/subagentDetail fixture 行随页移除退役（字段已删）。
 	// 任务 826：左右边栏 hover 展开（默认关，两键独立）。
 	orig.Desktop.ExperimentalSidebarHoverLeft = true  // sidebarHoverLeft
 	orig.Desktop.ExperimentalSidebarHoverRight = true // sidebarHoverRight
@@ -75,8 +73,6 @@ func TestRenderTOMLRoundTripsLabSwitches(t *testing.T) {
 	orig.Desktop.ExperimentalCompletionSummary = boolPtr(true) // completionSummary (*bool, nil means on)
 	orig.Agent.ExperimentalAutoLoadOlder = true                // autoLoadOlder ([agent] authoritative after task 473)
 	orig.Desktop.ExperimentalSplitView = true                  // splitView
-	orig.Agent.ExperimentalComposerDraft = true                // draftPersistence
-	orig.Agent.ExperimentalSelectionActions = true             // selectionActions
 	orig.Desktop.ExperimentalQuestionSearch = boolPtr(true)    // questionSearch (*bool, nil means on)
 	// tl1487 四组：opencodeGoUsage fixture 行随键退役移除。
 	orig.Desktop.ExperimentalRestartUpdate = true // M6
@@ -137,11 +133,10 @@ func TestRenderTOMLRoundTripsLabSwitches(t *testing.T) {
 		"tasklist_db_path = \"D:/tmp/tasklist.db\"",
 		"experimental_feedback = true",
 		"experimental_todo_sidebar = true",
-		"experimental_subagent_panel = true",
+		// tl2053 B1：subagent_panel/detail 期望行随字段退役移除（保存掉行）。
 		"experimental_prompt_history_picker = true",
-		"experimental_session_wall = true",
+		// tl2053 B3：session_wall 期望行随字段退役移除（图墙恒开，保存掉行）。
 		"experimental_tab_compress = true",
-		"experimental_subagent_detail = true",
 		// 任务 826：左右边栏 hover 展开两键无条件渲染（fixed-key-set rule）。
 		"experimental_sidebar_hover_left = true",
 		"experimental_sidebar_hover_right = true",
@@ -159,7 +154,7 @@ func TestRenderTOMLRoundTripsLabSwitches(t *testing.T) {
 		"experimental_question_search = true",
 		// tl1787 续作：pre-repair 自愈拼接开关键无条件渲染（fixed-key-set）。
 		"experimental_prepair_autosplice = true",
-		"experimental_subagent_tps", // rendered from the nil-means-on helper; presence only
+		// tl2053 B1：subagent_tps 期望行随字段退役移除（读数恒显，保存掉行）。
 		"experimental_completion_summary = true",
 		"experimental_quick_commands = true",
 		"experimental_cdp_debug_port = true",
@@ -204,8 +199,8 @@ func TestRenderTOMLRoundTripsLabSwitches(t *testing.T) {
 		"experimental_curate_context = true",
 		// tl1378：review hint 提示层（同卡附属行，只提示不代劳）。
 		"experimental_review_hint = true",
-		"experimental_composer_draft = true",
-		"experimental_selection_actions = true",
+		// tl2053 B2：composer_draft 期望行随字段退役移除（保存掉行）。
+		// tl2053 B2：selection_actions 期望行随字段退役移除（保存掉行）。
 		// tl1487 四组：experimental_opencode_go_usage 键随「不提供开关、始终
 		// 打开」退役，渲染表不再输出（fixed-key-set 集合随键收缩）。
 	} {
@@ -253,14 +248,13 @@ func TestRenderTOMLRoundTripsLabSwitches(t *testing.T) {
 		// 子键 tasklist_db_path 往返仍在下方（路径配置非开关）。
 		"agent.experimental_full_access": got.Agent.ExperimentalFullAccess,
 		// tl1816：总开关键退役——往返面改钉三子开关显式值。
-		"agent.safety_idle_terminate":                got.Agent.SafetyIdleTerminate != nil && *got.Agent.SafetyIdleTerminate,
-		"agent.safety_loop_streak_note":              got.Agent.SafetyLoopStreakNote != nil && !*got.Agent.SafetyLoopStreakNote,
-		"agent.safety_event_wait_recheck":            got.Agent.SafetyEventWaitRecheck != nil && *got.Agent.SafetyEventWaitRecheck,
-		"agent.experimental_proactive_compact":       got.Agent.ExperimentalProactiveCompact,
-		"agent.experimental_cold_cache_compact":      got.Agent.ExperimentalColdCacheCompact,
-		"agent.experimental_high_speed_model":        got.Agent.ExperimentalHighSpeedModel,
-		"agent.experimental_composer_draft":          got.Agent.ExperimentalComposerDraft,
-		"agent.experimental_selection_actions":       got.Agent.ExperimentalSelectionActions,
+		"agent.safety_idle_terminate":           got.Agent.SafetyIdleTerminate != nil && *got.Agent.SafetyIdleTerminate,
+		"agent.safety_loop_streak_note":         got.Agent.SafetyLoopStreakNote != nil && !*got.Agent.SafetyLoopStreakNote,
+		"agent.safety_event_wait_recheck":       got.Agent.SafetyEventWaitRecheck != nil && *got.Agent.SafetyEventWaitRecheck,
+		"agent.experimental_proactive_compact":  got.Agent.ExperimentalProactiveCompact,
+		"agent.experimental_cold_cache_compact": got.Agent.ExperimentalColdCacheCompact,
+		"agent.experimental_high_speed_model":   got.Agent.ExperimentalHighSpeedModel,
+		// tl2053 B2：composer_draft/selection_actions 往返行随字段退役移除。
 		"agent.experimental_orphan_handling":         got.Agent.ExperimentalOrphanHandling,
 		"desktop.experimental_cache_tuning":          got.Desktop.ExperimentalCacheTuning,
 		"desktop.experimental_quick_commands":        got.Desktop.ExperimentalQuickCommands,
@@ -268,9 +262,8 @@ func TestRenderTOMLRoundTripsLabSwitches(t *testing.T) {
 		"desktop.experimental_tab_compress":          got.Desktop.ExperimentalTabCompress,
 		"desktop.experimental_todo_sidebar":          got.Desktop.ExperimentalTodoSidebar,
 		"desktop.experimental_prompt_history_picker": got.Desktop.ExperimentalPromptHistoryPicker,
-		"desktop.experimental_session_wall":          got.Desktop.ExperimentalSessionWall,
-		"desktop.experimental_subagent_panel":        got.Desktop.ExperimentalSubagentPanel,
-		"desktop.experimental_subagent_detail":       got.Desktop.ExperimentalSubagentDetail,
+		// tl2053 B3：session_wall 往返行随字段退役移除。
+		// tl2053 B1：subagent_panel/detail 往返行随字段退役移除。
 		// 任务 826：左右边栏 hover 展开两键往返。
 		"desktop.experimental_sidebar_hover_left":  got.Desktop.ExperimentalSidebarHoverLeft,
 		"desktop.experimental_sidebar_hover_right": got.Desktop.ExperimentalSidebarHoverRight,
@@ -312,7 +305,8 @@ func TestRenderTOMLRoundTripsLabSwitches(t *testing.T) {
 	if !got.CompactionParallelEnabled() || !got.ContextBudgetEnabled() || !got.ResearchBudgetEnabled() {
 		t.Error("nil-means-on helpers disagree with the round-tripped pointers")
 	}
-	if !got.DesktopQuestionSearchEnabled() || !got.DesktopSubagentTpsEnabled() || !got.DesktopCompletionSummaryEnabled() {
+	// tl2053 B1：DesktopSubagentTpsEnabled 助手随字段退役删除，判定随之收缩。
+	if !got.DesktopQuestionSearchEnabled() || !got.DesktopCompletionSummaryEnabled() {
 		t.Error("desktop nil-means-on helpers disagree with the round-tripped pointers")
 	}
 	// tl1746：路径家族子键往返（条件渲染的字符串键）。

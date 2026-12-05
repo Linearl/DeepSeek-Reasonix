@@ -165,14 +165,10 @@ type DesktopConfig struct {
 	// above the composer and the dock tabs look exactly as they did before, and
 	// the extra tab plus the tab-visibility and wrap settings stay opt-in. The
 	// flag is snapshotted at boot, so changes take effect after a restart.
+	// tl2053 B1（用户图4）：ExperimentalSubagentPanel 字段随「子代理」页整页
+	// 移除退役——任务面板恒开（dock 标签+转录已结束卡折叠语义保留），旧配置
+	// 值由 deprecated 清单承接（加载 WARN、保存掉行）。
 	ExperimentalTodoSidebar bool `toml:"experimental_todo_sidebar"`
-	// ExperimentalSubagentPanel gates the subagent panel package (task 495):
-	// a persistent "子代理" right-dock tab (running/ended sections, 20-per-page
-	// ended list) plus default-collapsed transcript cards for ended subagents
-	// in deep mode. It ships off: with it off ended subagent cards keep the
-	// deep-mode expanded default and the dock has no extra tab. The flag is
-	// snapshotted at boot, so changes take effect after a restart.
-	ExperimentalSubagentPanel bool `toml:"experimental_subagent_panel"`
 	// ExperimentalPromptHistoryPicker gates the composer history-navigation
 	// safety rework (task 261, upstream #10425): the clock-icon history picker
 	// plus the narrowed plain-ArrowUp trigger (up enters history only from an
@@ -180,13 +176,8 @@ type DesktopConfig struct {
 	// composer keeps the exact legacy ArrowUp/ArrowDown behaviour. The flag is
 	// snapshotted at boot, so changes take effect after a restart.
 	ExperimentalPromptHistoryPicker bool `toml:"experimental_prompt_history_picker"`
-	// ExperimentalSessionWall gates the session graph wall (task 505): a
-	// "跳转会话" command-palette entry that opens a grid wall of session cards
-	// (dozens at once, grouped by project or recent activity, searchable).
-	// It ships off (铁律 2): with it off the palette keeps the exact legacy
-	// item list (recent-sessions slice unchanged, no extra entry). The flag is
-	// snapshotted at boot, so changes take effect after a restart.
-	ExperimentalSessionWall bool `toml:"experimental_session_wall"`
+	// tl2053 B3（用户图7）：ExperimentalSessionWall 字段随撤开关退役——会话
+	// 图墙恒开（命令面板「跳转会话」入口常在），旧配置值由 deprecated 清单承接。
 	// ExperimentalTabCompress gates the tab-strip adaptive compression (task
 	// 506): once more than 8 tabs are open the tab width steps down in tiers
 	// (9→148px, 13→122px, 17→100px with mode badges hidden, ≥21→84px floor) so
@@ -196,14 +187,8 @@ type DesktopConfig struct {
 	// the settings save re-applies the boot snapshot, so a change is visible
 	// without a restart.
 	ExperimentalTabCompress bool `toml:"experimental_tab_compress"`
-	// ExperimentalSubagentDetail gates the subagent detail view (task 507):
-	// with it off (default, plan C) a dock row click keeps the legacy inline
-	// preview expansion plus the widen/narrow dock-width affordance; with it
-	// on (plan A) a row click switches the dock to a read-only detail view
-	// with a back button — no input surface, width still follows the persisted
-	// dock width. It ships off (铁律 2). Pure frontend gate: the settings save
-	// re-applies the boot snapshot, so a change is visible without a restart.
-	ExperimentalSubagentDetail bool `toml:"experimental_subagent_detail"`
+	// tl2053 B1（用户图4）：ExperimentalSubagentDetail 字段随页移除退役——
+	// 详情视图恒走增强形态（行点击开只读详情视图，保底形态分支已删）。
 	// ExperimentalSidebarHoverLeft enables hover-to-expand for the left
 	// sidebar (task 826): with it on and the sidebar collapsed, resting the
 	// pointer on the slim left-edge hover zone for 300ms (the mis-touch
@@ -311,10 +296,8 @@ type DesktopConfig struct {
 	// ExperimentalQuestionSearch keeps the topic-bar "search my questions"
 	// button and panel (jump-to-turn, not re-ask). Off hides the entry.
 	ExperimentalQuestionSearch *bool `toml:"experimental_question_search"`
-	// ExperimentalSubagentTps keeps the ~N tok/s heartbeat on sub-agent tool
-	// cards and the status-bar job table. Off hides the readouts; the backend
-	// progress events are unchanged.
-	ExperimentalSubagentTps *bool `toml:"experimental_subagent_tps"`
+	// tl2053 B1（用户图4）：ExperimentalSubagentTps 字段随页移除退役——吞吐
+	// 读数恒显（原「关闭只隐藏读数」分支删除，后端事件本就不受影响）。
 	// ExperimentalCompletionSummary keeps the per-turn "本轮结果" notice on the
 	// desktop transcript. Off silences the notice; the dock entry points and
 	// the CLI receipt card are unaffected.
@@ -588,11 +571,7 @@ func (c *Config) DesktopQuestionSearchEnabled() bool {
 	return c == nil || c.Desktop.ExperimentalQuestionSearch == nil || *c.Desktop.ExperimentalQuestionSearch
 }
 
-// DesktopSubagentTpsEnabled reports whether sub-agent tok/s readouts render
-// (task 265). Nil means on.
-func (c *Config) DesktopSubagentTpsEnabled() bool {
-	return c == nil || c.Desktop.ExperimentalSubagentTps == nil || *c.Desktop.ExperimentalSubagentTps
-}
+// tl2053 B1：DesktopSubagentTpsEnabled 随字段退役删除（读数恒显，无门可判）。
 
 // DesktopCompletionSummaryEnabled reports whether the per-turn result notice
 // renders on the desktop transcript (task 265). Nil means on.

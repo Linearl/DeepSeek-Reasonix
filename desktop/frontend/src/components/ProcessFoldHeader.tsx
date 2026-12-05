@@ -15,7 +15,6 @@ import { useTick, resolveRunningDurationMs, workStatusLabel } from "../lib/workS
 import { compactionLiveReadout } from "../lib/compactionLive";
 import { clampLine, hasLiveAssistant, latestReasoningText, latestRunningTool, LIVE_TEXT_THROTTLE_MS, useThrottledValue } from "../lib/workProcessLiveStatus";
 import { useWorkProcessPresentation } from "../lib/sessionExperience";
-import { labFlagEnabled } from "../lib/labFlags";
 import {
   findMatchingJobTps,
   formatSubagentTps,
@@ -137,7 +136,7 @@ export function ProcessFoldHeader({
   const resolvedTps = runningTool
     ? resolveSubagentTps(runningSubagentProgress, matchingJobTps, Boolean(runningSubagentProgress || matchingJobTps !== undefined))
     : undefined;
-  const subagentTpsLabel = formatSubagentTps(resolvedTps, labFlagEnabled("subagentTps"));
+  const subagentTpsLabel = formatSubagentTps(resolvedTps);
   // tl1928 live3: when a running process fold is collapsed in standard/deep
   // mode, surface the active sub-agent's live TPS on the fold header label
   // without mounting [data-live-status] (preserving tl1141 contract D).

@@ -4,7 +4,8 @@ import { useSyncExternalStore } from "react";
 // default — the speak path is then exactly the system speechSynthesis chain
 // (tl1709/tl1815, byte-for-byte).
 //
-// Same store shape as selectionActionsPreference: the speak path reads the
+// Same store shape as the retired selectionActionsPreference (tl2053 B2 deleted
+// that module; the shape reference remains for the store pattern): the speak path reads the
 // flag here instead of taking it as a prop, because the switch can flip
 // while the transcript is live and the settings snapshot arrives
 // asynchronously. Boot-snapshot fed (App.tsx applies it on every settings

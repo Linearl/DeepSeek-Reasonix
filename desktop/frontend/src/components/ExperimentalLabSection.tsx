@@ -719,9 +719,7 @@ const [selected, setSelected] = useState<ExperimentFeatureId>("autopilot");
         case "restartUpdate":
           map[pick] = Boolean(s.experimentalRestartUpdate);
           break;
-        case "subagentPanel":
-          map[pick] = Boolean(s.experimentalSubagentPanel);
-          break;
+        // tl2053 B1：subagentPanel pick 随页移除出图墙，case 随之退役。
         case "messageMerge":
           // 任务 722：messageMerge 并入 safetyCostControl 卡后不再是 rail
           // 条目——墙灯读它自己的键（563 教训：成员永远读自己的键，不读卡灯）。
@@ -737,8 +735,8 @@ const [selected, setSelected] = useState<ExperimentFeatureId>("autopilot");
           map[pick] = Boolean(s.experimentalTodoSidebar);
           break;
         case "sessionWall":
-          // tl1309 卡④：sessionWall 并入「会话与任务面板」卡——墙灯读自己的键。
-          map[pick] = Boolean(s.experimentalSessionWall);
+          // tl2053 B3：图墙撤开关恒开——墙灯恒亮（原读键分支退役）。
+          map[pick] = true;
           break;
         case "completionSummary":
           // tl1309 卡④：completionSummary 并入「会话与任务面板」卡——同上。
@@ -759,11 +757,7 @@ const [selected, setSelected] = useState<ExperimentFeatureId>("autopilot");
           // 读它自己的键。
           map[pick] = Boolean(s.experimentalSplitView);
           break;
-        case "selectionActions":
-          // 任务 782：选区快捷操作并入 inputSelection 合并卡后不再是 rail
-          // 条目——墙灯读它自己的键。
-          map[pick] = Boolean(s.experimentalSelectionActions);
-          break;
+        // tl2053 B2：selectionActions pick 随页移除出图墙，case 随之退役。
         default:
           map[pick] = false;
       }
@@ -1074,44 +1068,53 @@ const [selected, setSelected] = useState<ExperimentFeatureId>("autopilot");
               427/318.5 merge precedent). */}
           {selected === "updateFeedback" && (
             <>
-              {/* Task 670: the fork first-launch notice switch. Default ON per
-                  user ruling (pure UI notice, 铁律 2 not applicable); a live
-                  config flip, no restart. Re-enabling also clears the dialog's
-                  「下次不提醒」 mute, so ON means the notice really comes back. */}
-              <SettingsField label={t("settings.forkNotice")} hint={t("settings.forkNoticeHint")} icon={<RefreshCw size={18} />}>
-                <SettingsOptions layout="field" className="set-seg">
-                  {[false, true].map((on) => (
-                    <button
-                      key={String(on)}
-                      className={`set-seg__btn${Boolean(s.forkNotice) === on ? " set-seg__btn--on" : ""}`}
-                      disabled={busy}
-                      onClick={() => void apply(() => app.SetDesktopForkNotice(on))}
-                    >
-                      {t(on ? "settings.forkNotice.on" : "settings.forkNotice.off")}
-                    </button>
-                  ))}
-                </SettingsOptions>
-              </SettingsField>
-              {/* 任务 971 曾把本行迁至「工具优化」聚合页；任务 992（用户 1018
-                  21:34）裁定归位回本卡——配置面随 1005 补同步，渲染面由
-                  tl1805（20261125）补齐：行回到 971 迁出前的原位（forkNotice
-                  之后、stagingDir 之前），键/setter/testId 零变化。
-                  testId=tl1791 lab-toggle-restartUpdate 锚点（跟 id 不跟卡）。 */}
-              <SettingsField testId="lab-toggle-restartUpdate" label={labLabel("restartUpdate", t("settings.restartUpdate"))} hint={t("settings.restartUpdateHint")} icon={<RefreshCw size={18} />}>
-                <SettingsOptions layout="field" className="set-seg">
-                  {[false, true].map((on) => (
-                    <button
-                      key={String(on)}
-                      className={`set-seg__btn${Boolean(s.experimentalRestartUpdate) === on ? " set-seg__btn--on" : ""}`}
-                      disabled={busy}
-                      onClick={() => void apply(() => app.SetExperimentalRestartUpdate(on))}
-                    >
-                      {t(on ? "settings.restartUpdate.on" : "settings.restartUpdate.off")}
-                    </button>
-                  ))}
-                </SettingsOptions>
-              </SettingsField>
-              <>
+              {/* tl2053 A3（用户图5）：「更新」大卡——forkNotice/restartUpdate/
+                  stagingDir/autonomousUpdate/autonomousUpdateResume 五项收拢，
+                  卡内按「提示/调试/自主更新」三组排布（LabSectionCard 纯视觉
+                  容器，各开关读写键、默认值、保存语义零变化；反馈类项不动，
+                  更新提示音两行语义独立留卡外）。 */}
+              <LabSectionCard title={t("settings.updateCard")} hint={t("settings.updateCardNote")}>
+                {/* 分组一「提示」：首启提示 + 重启更新。 */}
+                <p className="settings-field__hint-line">{t("settings.updateCard.groupNotices")}</p>
+                {/* Task 670: the fork first-launch notice switch. Default ON per
+                    user ruling (pure UI notice, 铁律 2 not applicable); a live
+                    config flip, no restart. Re-enabling also clears the dialog's
+                    「下次不提醒」 mute, so ON means the notice really comes back. */}
+                <SettingsField label={t("settings.forkNotice")} hint={t("settings.forkNoticeHint")} icon={<RefreshCw size={18} />}>
+                  <SettingsOptions layout="field" className="set-seg">
+                    {[false, true].map((on) => (
+                      <button
+                        key={String(on)}
+                        className={`set-seg__btn${Boolean(s.forkNotice) === on ? " set-seg__btn--on" : ""}`}
+                        disabled={busy}
+                        onClick={() => void apply(() => app.SetDesktopForkNotice(on))}
+                      >
+                        {t(on ? "settings.forkNotice.on" : "settings.forkNotice.off")}
+                      </button>
+                    ))}
+                  </SettingsOptions>
+                </SettingsField>
+                {/* 任务 971 曾把本行迁至「工具优化」聚合页；任务 992（用户 1018
+                    21:34）裁定归位回本卡——配置面随 1005 补同步，渲染面由
+                    tl1805（20261125）补齐：行回到 971 迁出前的原位（forkNotice
+                    之后、stagingDir 之前），键/setter/testId 零变化。
+                    testId=tl1791 lab-toggle-restartUpdate 锚点（跟 id 不跟卡）。 */}
+                <SettingsField testId="lab-toggle-restartUpdate" label={labLabel("restartUpdate", t("settings.restartUpdate"))} hint={t("settings.restartUpdateHint")} icon={<RefreshCw size={18} />}>
+                  <SettingsOptions layout="field" className="set-seg">
+                    {[false, true].map((on) => (
+                      <button
+                        key={String(on)}
+                        className={`set-seg__btn${Boolean(s.experimentalRestartUpdate) === on ? " set-seg__btn--on" : ""}`}
+                        disabled={busy}
+                        onClick={() => void apply(() => app.SetExperimentalRestartUpdate(on))}
+                      >
+                        {t(on ? "settings.restartUpdate.on" : "settings.restartUpdate.off")}
+                      </button>
+                    ))}
+                  </SettingsOptions>
+                </SettingsField>
+                {/* 分组二「调试」：快速切换暂存目录（Task 381）。 */}
+                <p className="settings-field__hint-line">{t("settings.updateCard.groupDebug")}</p>
                 {/*
                  * Task 381: the fast-switch staging directory. Empty = the
                  * historical default under the install root; the restart-and-
@@ -1143,45 +1146,47 @@ const [selected, setSelected] = useState<ExperimentFeatureId>("autopilot");
                     </button>
                   </div>
                 </SettingsField>
-              </>
-              {/* Task 254: the agent-facing half of the restart-and-update lab. The
-                  restart_update tool registers at boot only, so saving sets
-                  restartNeeded — the same signal that raises the restart banner. */}
-              <SettingsField label={t("settings.autonomousUpdate")} hint={t("settings.autonomousUpdateHint")} icon={<RefreshCw size={18} />}>
-                <SettingsOptions layout="field" className="set-seg">
-                  {[false, true].map((on) => (
-                    <button
-                      key={String(on)}
-                      className={`set-seg__btn${Boolean(s.experimentalAutonomousUpdate) === on ? " set-seg__btn--on" : ""}`}
-                      disabled={busy}
-                      onClick={() => void apply(async () => {
-                        await app.SetExperimentalAutonomousUpdate(on);
-                        setRestartNeeded(true);
-                      })}
-                    >
-                      {t(on ? "settings.autonomousUpdate.on" : "settings.autonomousUpdate.off")}
-                    </button>
-                  ))}
-                </SettingsOptions>
-              </SettingsField>
-              {/* Task 254 (user ruling): the auto-resume scope dial. Unlike the
-                  tool toggle this takes effect live — execute reads it when it
-                  fires and restore reads it when the new process boots — so no
-                  restartNeeded here. */}
-              <SettingsField label={t("settings.autonomousUpdateResume")} hint={t("settings.autonomousUpdateResumeHint")} icon={<RefreshCw size={18} />}>
-                <SettingsOptions layout="field" className="set-seg">
-                  {(["off", "goal_autopilot", "all"] as const).map((mode) => (
-                    <button
-                      key={mode}
-                      className={`set-seg__btn${(s.autonomousUpdateResume ?? "goal_autopilot") === mode ? " set-seg__btn--on" : ""}`}
-                      disabled={busy}
-                      onClick={() => void apply(() => app.SetAutonomousUpdateResume(mode))}
-                    >
-                      {t(`settings.autonomousUpdateResume.${mode}`)}
-                    </button>
-                  ))}
-                </SettingsOptions>
-              </SettingsField>
+                {/* 分组三「自主更新」：restart_update 工具开关 + 更新后自动续轮。 */}
+                <p className="settings-field__hint-line">{t("settings.updateCard.groupAutonomous")}</p>
+                {/* Task 254: the agent-facing half of the restart-and-update lab. The
+                    restart_update tool registers at boot only, so saving sets
+                    restartNeeded — the same signal that raises the restart banner. */}
+                <SettingsField label={t("settings.autonomousUpdate")} hint={t("settings.autonomousUpdateHint")} icon={<RefreshCw size={18} />}>
+                  <SettingsOptions layout="field" className="set-seg">
+                    {[false, true].map((on) => (
+                      <button
+                        key={String(on)}
+                        className={`set-seg__btn${Boolean(s.experimentalAutonomousUpdate) === on ? " set-seg__btn--on" : ""}`}
+                        disabled={busy}
+                        onClick={() => void apply(async () => {
+                          await app.SetExperimentalAutonomousUpdate(on);
+                          setRestartNeeded(true);
+                        })}
+                      >
+                        {t(on ? "settings.autonomousUpdate.on" : "settings.autonomousUpdate.off")}
+                      </button>
+                    ))}
+                  </SettingsOptions>
+                </SettingsField>
+                {/* Task 254 (user ruling): the auto-resume scope dial. Unlike the
+                    tool toggle this takes effect live — execute reads it when it
+                    fires and restore reads it when the new process boots — so no
+                    restartNeeded here. */}
+                <SettingsField label={t("settings.autonomousUpdateResume")} hint={t("settings.autonomousUpdateResumeHint")} icon={<RefreshCw size={18} />}>
+                  <SettingsOptions layout="field" className="set-seg">
+                    {(["off", "goal_autopilot", "all"] as const).map((mode) => (
+                      <button
+                        key={mode}
+                        className={`set-seg__btn${(s.autonomousUpdateResume ?? "goal_autopilot") === mode ? " set-seg__btn--on" : ""}`}
+                        disabled={busy}
+                        onClick={() => void apply(() => app.SetAutonomousUpdateResume(mode))}
+                      >
+                        {t(`settings.autonomousUpdateResume.${mode}`)}
+                      </button>
+                    ))}
+                  </SettingsOptions>
+                </SettingsField>
+              </LabSectionCard>
               {/* Task 277: update-complete chime. The one-shot gate lives in the
                   frontend (last-chimed version), so the flip applies immediately. */}
               <SettingsField label={t("settings.updateChime")} hint={t("settings.updateChimeHint")} icon={<Volume2 size={18} />}>
@@ -1277,115 +1282,130 @@ const [selected, setSelected] = useState<ExperimentFeatureId>("autopilot");
           {selected === "runtimeObservability" && (
             <>
               <SettingsField testId="lab-toggle-runtimeObservability" label={labLabel("runtimeObservability", t("settings.runtimeObservability"))} hint={t("settings.runtimeObservabilityHint")} icon={<Sparkles size={18} />} stacked>{null}</SettingsField>
-              <SettingsField testId="lab-toggle-monitoring" label={labLabel("monitoring", t("settings.sessionMonitor"))} hint={t("settings.sessionMonitorHint")} icon={<Sparkles size={18} />}>
-                <SettingsOptions layout="field" className="set-seg">
-                  {[false, true].map((on) => (
-                    <button
-                      key={String(on)}
-                      className={`set-seg__btn${Boolean(s.experimentalSessionMonitor) === on ? " set-seg__btn--on" : ""}`}
-                      disabled={busy}
-                      onClick={() => void apply(async () => {
-                        await app.SetExperimentalSessionMonitor(on);
-                        setSessionMonitorEnabled(on);
-                      })}
-                    >
-                      {t(on ? "settings.sessionMonitor.on" : "settings.sessionMonitor.off")}
-                    </button>
-                  ))}
-                </SettingsOptions>
-              </SettingsField>
-              <SettingsField label={t("settings.sessionMonitorOpen")} hint={t("settings.sessionMonitorOpenHint")} icon={<Sparkles size={18} />}>
-                <button
-                  type="button"
-                  className="btn btn--secondary btn--small"
-                  disabled={busy || !Boolean(s.experimentalSessionMonitor)}
-                  onClick={() => setSessionMonitorOpen(true)}
-                >
-                  {t("settings.sessionMonitorOpenAction")}
-                </button>
-              </SettingsField>
-              {/* 任务 621：perfMonitor 是 monitoring 特性的附属开关——徽章只挂
-                  主控开关行（sessionMonitor），附属行不再重复挂。 */}
-              <SettingsField label={t("settings.perfMonitor")} hint={t("settings.perfMonitorHint")} icon={<Sparkles size={18} />}>
-                <SettingsOptions layout="field" className="set-seg">
-                  {[false, true].map((on) => (
-                    <button
-                      key={String(on)}
-                      className={`set-seg__btn${Boolean(s.experimentalPerfMonitor) === on ? " set-seg__btn--on" : ""}`}
-                      disabled={busy}
-                      onClick={() => void apply(async () => {
-                        await app.SetExperimentalPerfMonitor(on);
-                      })}
-                    >
-                      {t(on ? "settings.perfMonitorMode.on" : "settings.perfMonitorMode.off")}
-                    </button>
-                  ))}
-                </SettingsOptions>
-              </SettingsField>
-              <SettingsField label={t("settings.perfMonitor.interval")} hint={t("settings.perfMonitor.intervalHint")} icon={<Sparkles size={18} />}>
-                <input
-                  type="number"
-                  min={1}
-                  max={300}
-                  value={perfInterval}
-                  disabled={busy}
-                  onChange={(event) => setPerfInterval(Number(event.target.value))}
-                  onBlur={() => void apply(async () => {
-                    await app.SetPerfMonitorIntervalSeconds(perfInterval);
-                  })}
-                />
-              </SettingsField>
-              <SettingsField label={t("settings.perfMonitor.heap")} hint={t("settings.perfMonitor.heapHint")} icon={<Sparkles size={18} />}>
-                <button
-                  type="button"
-                  className="btn btn--secondary btn--sm"
-                  disabled={busy}
-                  onClick={() => void apply(async () => {
-                    await app.SaveHeapProfile();
-                  })}
-                >
-                  {t("settings.perfMonitor.heapAction")}
-                </button>
-              </SettingsField>
-              {/* Task 501: threshold-triggered heap snapshot — an experimental
-                  switch in the same lab section, off by default. */}
-              <SettingsField label={t("settings.perfMonitor.heapHigh")} hint={t("settings.perfMonitor.heapHighHint")} icon={<Sparkles size={18} />}>
-                <SettingsOptions layout="field" className="set-seg">
-                  {[false, true].map((on) => (
-                    <button
-                      key={String(on)}
-                      className={`set-seg__btn${Boolean(s.experimentalHeapHighProfile) === on ? " set-seg__btn--on" : ""}`}
-                      disabled={busy}
-                      onClick={() => void apply(async () => {
-                        await app.SetExperimentalHeapHighProfile(on);
-                      })}
-                    >
-                      {t(on ? "settings.perfMonitorMode.on" : "settings.perfMonitorMode.off")}
-                    </button>
-                  ))}
-                </SettingsOptions>
-              </SettingsField>
-              {/* Task 528: the trigger threshold gets a real input (MiB). It only
-                  matters while the 501 switch is on, so the box stays disabled
-                  otherwise (zero behaviour when off); the config layer clamps
-                  into 1024..131072, and a change needs a restart to arm. */}
-              <SettingsField label={t("settings.perfMonitor.heapHighThreshold")} hint={t("settings.perfMonitor.heapHighThresholdHint")} icon={<Sparkles size={18} />}>
-                <input
-                  type="number"
-                  min={1024}
-                  max={131072}
-                  step={1024}
-                  value={perfHeapHighThreshold}
-                  disabled={busy || !Boolean(s.experimentalHeapHighProfile)}
-                  onChange={(event) => setPerfHeapHighThreshold(Number(event.target.value))}
-                  onBlur={() => void apply(async () => {
-                    await app.SetPerfMonitorHeapHighThresholdMB(perfHeapHighThreshold);
-                  })}
-                />
-              </SettingsField>
-              {/* Task 338: WS series + heap pie, read-only over the existing
-                  samples (no new sampling cost; the switch stays authoritative). */}
-              <PerfMemorySection busy={busy} apply={apply} />
+              {/* tl2053 A2（用户图3+拍板 dec-a8f7f7a332e37c1b）：会话监控/性能
+                  监控保持两张卡，各自把自家散条目收拢成一卡，页面不再散落
+                  独立参数条目。卡1「会话监控」=开关+打开面板入口（1099 决策
+                  模式族卡同款 LabSectionCard，纯视觉容器，各键各 setter 零
+                  变化）。tooltip 错位核实结论：会话监控行自身 hint（逐 tab
+                  驻留文案）无误；用户所见采样文案来自卡头行 runtimeObservability
+                  Hint（紧贴会话监控行上方、内含「perf 每 5s 采样」复读）——
+                  随本件去重改写（采样细节只在性能监控卡内说明一处）。 */}
+              <LabSectionCard title={t("settings.sessionMonitor")}>
+                <SettingsField testId="lab-toggle-monitoring" label={labLabel("monitoring", t("settings.sessionMonitor"))} hint={t("settings.sessionMonitorHint")} icon={<Sparkles size={18} />}>
+                  <SettingsOptions layout="field" className="set-seg">
+                    {[false, true].map((on) => (
+                      <button
+                        key={String(on)}
+                        className={`set-seg__btn${Boolean(s.experimentalSessionMonitor) === on ? " set-seg__btn--on" : ""}`}
+                        disabled={busy}
+                        onClick={() => void apply(async () => {
+                          await app.SetExperimentalSessionMonitor(on);
+                          setSessionMonitorEnabled(on);
+                        })}
+                      >
+                        {t(on ? "settings.sessionMonitor.on" : "settings.sessionMonitor.off")}
+                      </button>
+                    ))}
+                  </SettingsOptions>
+                </SettingsField>
+                <SettingsField label={t("settings.sessionMonitorOpen")} hint={t("settings.sessionMonitorOpenHint")} icon={<Sparkles size={18} />}>
+                  <button
+                    type="button"
+                    className="btn btn--secondary btn--small"
+                    disabled={busy || !Boolean(s.experimentalSessionMonitor)}
+                    onClick={() => setSessionMonitorOpen(true)}
+                  >
+                    {t("settings.sessionMonitorOpenAction")}
+                  </button>
+                </SettingsField>
+              </LabSectionCard>
+              {/* 卡2「性能监控」=性能监控开关+采样间隔+Heap profile+阈值高峰
+                  快照+高峰阈值+内存趋势图（621：徽章只挂主控行 sessionMonitor，
+                  附属行不重复挂；各键各 setter 零变化）。 */}
+              <LabSectionCard title={t("settings.perfMonitor")}>
+                {/* 任务 621：perfMonitor 是 monitoring 特性的附属开关——徽章只挂
+                    主控开关行（sessionMonitor），附属行不再重复挂。 */}
+                <SettingsField label={t("settings.perfMonitor")} hint={t("settings.perfMonitorHint")} icon={<Sparkles size={18} />}>
+                  <SettingsOptions layout="field" className="set-seg">
+                    {[false, true].map((on) => (
+                      <button
+                        key={String(on)}
+                        className={`set-seg__btn${Boolean(s.experimentalPerfMonitor) === on ? " set-seg__btn--on" : ""}`}
+                        disabled={busy}
+                        onClick={() => void apply(async () => {
+                          await app.SetExperimentalPerfMonitor(on);
+                        })}
+                      >
+                        {t(on ? "settings.perfMonitorMode.on" : "settings.perfMonitorMode.off")}
+                      </button>
+                    ))}
+                  </SettingsOptions>
+                </SettingsField>
+                <SettingsField label={t("settings.perfMonitor.interval")} hint={t("settings.perfMonitor.intervalHint")} icon={<Sparkles size={18} />}>
+                  <input
+                    type="number"
+                    min={1}
+                    max={300}
+                    value={perfInterval}
+                    disabled={busy}
+                    onChange={(event) => setPerfInterval(Number(event.target.value))}
+                    onBlur={() => void apply(async () => {
+                      await app.SetPerfMonitorIntervalSeconds(perfInterval);
+                    })}
+                  />
+                </SettingsField>
+                <SettingsField label={t("settings.perfMonitor.heap")} hint={t("settings.perfMonitor.heapHint")} icon={<Sparkles size={18} />}>
+                  <button
+                    type="button"
+                    className="btn btn--secondary btn--sm"
+                    disabled={busy}
+                    onClick={() => void apply(async () => {
+                      await app.SaveHeapProfile();
+                    })}
+                  >
+                    {t("settings.perfMonitor.heapAction")}
+                  </button>
+                </SettingsField>
+                {/* Task 501: threshold-triggered heap snapshot — an experimental
+                    switch in the same lab section, off by default. */}
+                <SettingsField label={t("settings.perfMonitor.heapHigh")} hint={t("settings.perfMonitor.heapHighHint")} icon={<Sparkles size={18} />}>
+                  <SettingsOptions layout="field" className="set-seg">
+                    {[false, true].map((on) => (
+                      <button
+                        key={String(on)}
+                        className={`set-seg__btn${Boolean(s.experimentalHeapHighProfile) === on ? " set-seg__btn--on" : ""}`}
+                        disabled={busy}
+                        onClick={() => void apply(async () => {
+                          await app.SetExperimentalHeapHighProfile(on);
+                        })}
+                      >
+                        {t(on ? "settings.perfMonitorMode.on" : "settings.perfMonitorMode.off")}
+                      </button>
+                    ))}
+                  </SettingsOptions>
+                </SettingsField>
+                {/* Task 528: the trigger threshold gets a real input (MiB). It only
+                    matters while the 501 switch is on, so the box stays disabled
+                    otherwise (zero behaviour when off); the config layer clamps
+                    into 1024..131072, and a change needs a restart to arm. */}
+                <SettingsField label={t("settings.perfMonitor.heapHighThreshold")} hint={t("settings.perfMonitor.heapHighThresholdHint")} icon={<Sparkles size={18} />}>
+                  <input
+                    type="number"
+                    min={1024}
+                    max={131072}
+                    step={1024}
+                    value={perfHeapHighThreshold}
+                    disabled={busy || !Boolean(s.experimentalHeapHighProfile)}
+                    onChange={(event) => setPerfHeapHighThreshold(Number(event.target.value))}
+                    onBlur={() => void apply(async () => {
+                      await app.SetPerfMonitorHeapHighThresholdMB(perfHeapHighThreshold);
+                    })}
+                  />
+                </SettingsField>
+                {/* Task 338: WS series + heap pie, read-only over the existing
+                    samples (no new sampling cost; the switch stays authoritative). */}
+                <PerfMemorySection busy={busy} apply={apply} />
+              </LabSectionCard>
               {/* tl1309 卡②成员行：events 瘦身（事件日志轮转，自存储组
                   sessionStore 卡迁入；SessionEventsPanel 原样随迁，配置键
                   events_auto_rotation/阈值族零变化，行级徽章经 labLabel 保留）。 */}
@@ -1739,28 +1759,9 @@ const [selected, setSelected] = useState<ExperimentFeatureId>("autopilot");
           {selected === "sessionTaskPanels" && (
             <>
               <SettingsField testId="lab-toggle-sessionTaskPanels" label={labLabel("sessionTaskPanels", t("settings.sessionTaskPanels"))} hint={t("settings.sessionTaskPanelsHint")} icon={<Sparkles size={18} />} stacked>{null}</SettingsField>
-              {/* 成员行 1：会话图墙（原 ui 独立卡，推荐档——palette 入口 +
-                  会话网格墙；boot 快照，翻转需重启）。 */}
-              <SettingsField testId="lab-toggle-sessionWall" label={labLabel("sessionWall", t("settings.sessionWall"))} hint={t("settings.sessionWallHint")} icon={<Sparkles size={18} />}>
-                <SettingsOptions layout="field" className="set-seg">
-                  {[false, true].map((on) => (
-                    <button
-                      key={String(on)}
-                      className={`set-seg__btn${Boolean(s.experimentalSessionWall) === on ? " set-seg__btn--on" : ""}`}
-                      disabled={busy}
-                      onClick={() => void apply(async () => {
-                        // Boot snapshot (task 505): the palette entry and the
-                        // wall read the flag once at startup, so saving raises
-                        // the restart banner.
-                        await app.SetExperimentalSessionWall(on);
-                        setRestartNeeded(true);
-                      })}
-                    >
-                      {t(on ? "settings.sessionWall.on" : "settings.sessionWall.off")}
-                    </button>
-                  ))}
-                </SettingsOptions>
-              </SettingsField>
+              {/* tl2053 B3：原成员行 1「会话图墙」随撤开关退役删除——图墙恒开
+                  （palette「跳转会话」入口常在）；同页 workflowPanel/模板/
+                  completionSummary 三卡不动。 */}
               {/* 成员行 2：工作流可视化面板（原 ui 独立卡，稳定档——palette
                   入口开 DAG 流程图）。tl1741 返修：无开关展示行（面板/模板
                   常显，主键+家族子键已退役；glmPlanUsage 展示行先例）。 */}
@@ -1789,71 +1790,11 @@ const [selected, setSelected] = useState<ExperimentFeatureId>("autopilot");
               </SettingsField>
             </>
           )}
-          {/* Task 561 M4 子代理族: panel + detail + policy + tps fold into ONE card
-              (the members used to sit in ui / automation / observability);
-              every switch keeps its own setter (81/123 lost-save rule). */}
-          {selected === "subagentSuite" && (
-            <>
-              <>
-                <SettingsField testId="lab-toggle-subagentPanel" label={labLabel("subagentPanel", t("settings.subagentPanel"))} hint={t("settings.subagentPanelHint")} icon={<Sparkles size={18} />}>
-                  <SettingsOptions layout="field" className="set-seg">
-                    {[false, true].map((on) => (
-                      <button
-                        key={String(on)}
-                        className={`set-seg__btn${Boolean(s.experimentalSubagentPanel) === on ? " set-seg__btn--on" : ""}`}
-                        disabled={busy}
-                        onClick={() => void apply(async () => {
-                          // Boot snapshot (task 495): the dock tab and the
-                          // ended-card collapse read the flag once at startup,
-                          // so saving raises the restart banner.
-                          await app.SetExperimentalSubagentPanel(on);
-                          setRestartNeeded(true);
-                        })}
-                      >
-                        {t(on ? "settings.subagentPanel.on" : "settings.subagentPanel.off")}
-                      </button>
-                    ))}
-                  </SettingsOptions>
-                </SettingsField>
-                {/* 任务620：「子代理」标签显隐 checkbox 已移入「侧栏增强」卡的
-                    「侧栏标签显示」墙（与其余侧栏标签同墙配置、同一套置灰联动），
-                    此处不再重复渲染——面板开关本身保留在本卡首位。 */}
-              </>
-              <SettingsField testId="lab-toggle-subagentDetail" label={labLabel("subagentDetail", t("settings.subagentDetail"))} hint={t("settings.subagentDetailHint")} icon={<Sparkles size={18} />}>
-                <SettingsOptions layout="field" className="set-seg">
-                  {[false, true].map((on) => (
-                    <button
-                      key={String(on)}
-                      className={`set-seg__btn${Boolean(s.experimentalSubagentDetail) === on ? " set-seg__btn--on" : ""}`}
-                      disabled={busy}
-                      onClick={() => void apply(async () => {
-                        // 任务 507：纯前端门——设置保存后的 onChanged 会重放
-                        // 快照（applyLabFlags），面板交互即时换态，无需重启。
-                        await app.SetExperimentalSubagentDetail(on);
-                      })}
-                    >
-                      {t(on ? "settings.subagentDetail.on" : "settings.subagentDetail.off")}
-                    </button>
-                  ))}
-                </SettingsOptions>
-              </SettingsField>
-              {/* tl1933: subagentPolicy 开关行随子代理三档整体退役移除 */}
-              <SettingsField testId="lab-toggle-subagentTps" label={labLabel("subagentTps", t("settings.subagentTps"))} hint={t("settings.subagentTpsHint")} icon={<Sparkles size={18} />}>
-                <SettingsOptions layout="field" className="set-seg">
-                  {[false, true].map((on) => (
-                    <button
-                      key={String(on)}
-                      className={`set-seg__btn${Boolean(s.experimentalSubagentTps) === on ? " set-seg__btn--on" : ""}`}
-                      disabled={busy}
-                      onClick={() => void apply(() => app.SetExperimentalSubagentTps(on))}
-                    >
-                      {t(on ? "settings.subagentTps.on" : "settings.subagentTps.off")}
-                    </button>
-                  ))}
-                </SettingsOptions>
-              </SettingsField>
-            </>
-          )}
+          {/* tl2053 B1（用户图4「移除子代理页，相当于常开，清理关闭 false 分支代码」）：
+              「子代理」分类页整页移除——任务面板/子代理详情视图/子代理进度吞吐
+              三开关恒开（面板恒显、详情视图恒走增强形态、吞吐读数恒显），
+              pane 分支与三 setter 接线随页删除；旧配置值忽略（Go deprecated
+              清单承接，保存掉行）。 */}
           {/* tl1309 卡④：sessionWall/workflowPanel 两独立 pane 退役——并入上方
               「会话与任务面板」合并卡（sessionTaskPanels）成员行承载。 */}
           {/* tl1855：startupLoading pane 随撤开关整体退役（用户 20261127
@@ -1868,72 +1809,81 @@ const [selected, setSelected] = useState<ExperimentFeatureId>("autopilot");
               <SettingsField testId="lab-toggle-tabManagement" label={labLabel("tabManagement", t("settings.tabManagement"))} hint={t("settings.tabManagementHint")} icon={<Sparkles size={18} />} stacked>
                 <p className="settings-field__hint-line">{t("settings.tabManagement.subHint")}</p>
               </SettingsField>
-              <SettingsField testId="lab-toggle-tabCompress" label={labLabel("tabCompress", t("settings.tabCompress"))} hint={t("settings.tabCompressHint")} icon={<Sparkles size={18} />}>
-                <SettingsOptions layout="field" className="set-seg">
-                  {[false, true].map((on) => (
-                    <button
-                      key={String(on)}
-                      className={`set-seg__btn${Boolean(s.experimentalTabCompress) === on ? " set-seg__btn--on" : ""}`}
-                      disabled={busy}
-                      onClick={() => void apply(async () => {
-                        // 任务 506：纯前端门——设置保存后的 onChanged 会重放
-                        // 快照（applyLabFlags），标签栏即时换档，无需重启。
-                        await app.SetExperimentalTabCompress(on);
-                      })}
-                    >
-                      {t(on ? "settings.tabCompress.on" : "settings.tabCompress.off")}
-                    </button>
-                  ))}
-                </SettingsOptions>
-              </SettingsField>
-              <SettingsField testId="lab-toggle-tabModeTint" label={labLabel("tabModeTint", t("settings.tabModeTint"))} hint={t("settings.tabModeTintHint")} icon={<Sparkles size={18} />}>
-                <SettingsOptions layout="field" className="set-seg">
-                  {(["badge", "off", "background"] as const).map((mode) => (
-                    <button
-                      key={mode}
-                      className={`set-seg__btn${(s.tabPermissionIndicator ?? "badge") === mode ? " set-seg__btn--on" : ""}`}
-                      disabled={busy}
-                      onClick={() => void apply(async () => {
-                        // 任务 651：纯前端门——设置保存后的 onChanged 会重放
-                        // 快照（applyTabPermissionIndicator），标签栏即时换档，
-                        // 无需重启。
-                        await app.SetTabPermissionIndicator(mode);
-                      })}
-                    >
-                      {t(`settings.tabModeTint.${mode}`)}
-                    </button>
-                  ))}
-                </SettingsOptions>
-              </SettingsField>
-              {/* tl1309 卡④：todoSidebar（侧栏增强）成员行迁入本卡（任务书④
-                  按「标签页管理」先例归卡）——侧栏标签显隐墙与标签栏压缩/权限
-                  指示同属标签页管理面。开关行+标签显隐墙原样随迁，配置键
-                  experimental_todo_sidebar 与各显隐 checkbox 零变化。 */}
-              <SettingsField testId="lab-toggle-todoSidebar" label={labLabel("todoSidebar", t("settings.todoSidebar"))} hint={t("settings.todoSidebarHint")} icon={<Sparkles size={18} />}>
-                <SettingsOptions layout="field" className="set-seg">
-                  {[false, true].map((on) => (
-                    <button
-                      key={String(on)}
-                      className={`set-seg__btn${Boolean(s.experimentalTodoSidebar) === on ? " set-seg__btn--on" : ""}`}
-                      disabled={busy}
-                      onClick={() => void apply(async () => {
-                        // Boot snapshot (task 259): the dock reads the flag once at
-                        // startup, so saving raises the restart banner instead of
-                        // flipping the layout mid-session.
-                        await app.SetExperimentalTodoSidebar(on);
-                        setRestartNeeded(true);
-                      })}
-                    >
-                      {t(on ? "settings.todoSidebar.on" : "settings.todoSidebar.off")}
-                    </button>
-                  ))}
-                </SettingsOptions>
-              </SettingsField>
-              <SettingsField
-                label={t("settings.dockTabVisibility")}
-                hint={Boolean(s.experimentalTodoSidebar) ? t("settings.dockTabVisibilityHint") : t("settings.dockTabsDisabledHint")}
-                icon={<Sparkles size={18} />}
-              >
+              {/* tl2053 A4（用户图8「按标签栏和侧栏，创建两个卡片进行收拢」）：
+                  「标签栏」卡=自适应压缩+权限指示（lab-layout.yaml 同族归卡），
+                  「侧栏」卡=侧栏增强+标签显隐墙（tl1309 卡④迁入行随卡）。
+                  LabSectionCard 纯视觉容器，各行读写键/默认值/保存语义零变化，
+                  条目无丢失（页面顶部卡头行保留=截图截断项按 yaml 归属收拢）。 */}
+              <LabSectionCard title={t("settings.tabBarCard")}>
+                <SettingsField testId="lab-toggle-tabCompress" label={labLabel("tabCompress", t("settings.tabCompress"))} hint={t("settings.tabCompressHint")} icon={<Sparkles size={18} />}>
+                  <SettingsOptions layout="field" className="set-seg">
+                    {[false, true].map((on) => (
+                      <button
+                        key={String(on)}
+                        className={`set-seg__btn${Boolean(s.experimentalTabCompress) === on ? " set-seg__btn--on" : ""}`}
+                        disabled={busy}
+                        onClick={() => void apply(async () => {
+                          // 任务 506：纯前端门——设置保存后的 onChanged 会重放
+                          // 快照（applyLabFlags），标签栏即时换档，无需重启。
+                          await app.SetExperimentalTabCompress(on);
+                        })}
+                      >
+                        {t(on ? "settings.tabCompress.on" : "settings.tabCompress.off")}
+                      </button>
+                    ))}
+                  </SettingsOptions>
+                </SettingsField>
+                <SettingsField testId="lab-toggle-tabModeTint" label={labLabel("tabModeTint", t("settings.tabModeTint"))} hint={t("settings.tabModeTintHint")} icon={<Sparkles size={18} />}>
+                  <SettingsOptions layout="field" className="set-seg">
+                    {(["badge", "off", "background"] as const).map((mode) => (
+                      <button
+                        key={mode}
+                        className={`set-seg__btn${(s.tabPermissionIndicator ?? "badge") === mode ? " set-seg__btn--on" : ""}`}
+                        disabled={busy}
+                        onClick={() => void apply(async () => {
+                          // 任务 651：纯前端门——设置保存后的 onChanged 会重放
+                          // 快照（applyTabPermissionIndicator），标签栏即时换档，
+                          // 无需重启。
+                          await app.SetTabPermissionIndicator(mode);
+                        })}
+                      >
+                        {t(`settings.tabModeTint.${mode}`)}
+                      </button>
+                    ))}
+                  </SettingsOptions>
+                </SettingsField>
+              </LabSectionCard>
+              <LabSectionCard title={t("settings.sidebarCard")}>
+                {/* tl1309 卡④：todoSidebar（侧栏增强）成员行迁入本卡（任务书④
+                    按「标签页管理」先例归卡）——侧栏标签显隐墙与标签栏压缩/权限
+                    指示同属标签页管理面。开关行+标签显隐墙原样随迁，配置键
+                    experimental_todo_sidebar 与各显隐 checkbox 零变化。
+                    tl2053 A4：自「标签页管理」散行收进「侧栏」卡（同族归卡）。 */}
+                <SettingsField testId="lab-toggle-todoSidebar" label={labLabel("todoSidebar", t("settings.todoSidebar"))} hint={t("settings.todoSidebarHint")} icon={<Sparkles size={18} />}>
+                  <SettingsOptions layout="field" className="set-seg">
+                    {[false, true].map((on) => (
+                      <button
+                        key={String(on)}
+                        className={`set-seg__btn${Boolean(s.experimentalTodoSidebar) === on ? " set-seg__btn--on" : ""}`}
+                        disabled={busy}
+                        onClick={() => void apply(async () => {
+                          // Boot snapshot (task 259): the dock reads the flag once at
+                          // startup, so saving raises the restart banner instead of
+                          // flipping the layout mid-session.
+                          await app.SetExperimentalTodoSidebar(on);
+                          setRestartNeeded(true);
+                        })}
+                      >
+                        {t(on ? "settings.todoSidebar.on" : "settings.todoSidebar.off")}
+                      </button>
+                    ))}
+                  </SettingsOptions>
+                </SettingsField>
+                <SettingsField
+                  label={t("settings.dockTabVisibility")}
+                  hint={Boolean(s.experimentalTodoSidebar) ? t("settings.dockTabVisibilityHint") : t("settings.dockTabsDisabledHint")}
+                  icon={<Sparkles size={18} />}
+                >
                 <div className="set-gates">
                   {([
                     ["context", "rightDock.overview"],
@@ -1944,18 +1894,17 @@ const [selected, setSelected] = useState<ExperimentFeatureId>("autopilot");
                     ["artifacts", "workspace.artifactsTab"],
                     ["references", "workspace.referencesTab"],
                     // 任务620：子代理标签的显隐从「子代理族」卡移进这面墙，与其余
-                    // 侧栏标签同处配置；它另有前置开关「子代理面板」——面板未开启
-                    // 时此项置灰不可勾选（依赖联动），下方提示指认要开的开关。
+                    // 侧栏标签同处配置。tl2053 B1：原前置开关「子代理面板」随页
+                    // 移除退役——此项与其余标签同一道显隐墙闸（面板恒开）。
                     ["subagents", "workspace.subagentsTab"],
                   ] as const).map(([tabId, labelKey]) => {
                     // Task 259: the visibility checkboxes live under the todo-sidebar
                     // switch; with it off they stay visible and readable but disabled,
                     // with a hint naming the switch to flip (task 253's lesson).
-                    // 任务620：subagents 行还要过「子代理面板」这道前置——两道闸任
-                    // 一关闭即置灰，提示行分别指认各自的开关。
+                    // tl2053 B1：subagents 行的「子代理面板」前置闸随面板撤开关
+                    // 退役删除——子代理标签恒可勾选（面板恒开）。
                     const locked = busy
-                      || !Boolean(s.experimentalTodoSidebar)
-                      || (tabId === "subagents" && !Boolean(s.experimentalSubagentPanel));
+                      || !Boolean(s.experimentalTodoSidebar);
                     const on = !isDockTabHidden(tabId);
                     // Keep at least one RENDERABLE tab visible (audit-2 minor c):
                     // gated-off tabs — remote with no hosts, overview in creation —
@@ -1963,7 +1912,6 @@ const [selected, setSelected] = useState<ExperimentFeatureId>("autopilot");
                     // the dock actually shows and end up with zero tabs.
                     const lastOn = isLastRenderableVisibleTab(tabId, {
                       todoSidebar: Boolean(s.experimentalTodoSidebar),
-                      subagentsPanel: Boolean(s.experimentalSubagentPanel),
                       remoteAvailable,
                     });
                     return (
@@ -1981,11 +1929,9 @@ const [selected, setSelected] = useState<ExperimentFeatureId>("autopilot");
                   {!Boolean(s.experimentalTodoSidebar) && (
                     <div className="set-gates__hint">{t("settings.dockTabsDisabledHint")}</div>
                   )}
-                  {!Boolean(s.experimentalSubagentPanel) && (
-                    <div className="set-gates__hint">{t("settings.subagentPanelTabDisabledHint")}</div>
-                  )}
                 </div>
               </SettingsField>
+              </LabSectionCard>
             </>
           )}
           {/* 任务 742：心跳任务后台化（默认关=742 前行为逐位不变）。开启后
@@ -3606,54 +3552,10 @@ const [selected, setSelected] = useState<ExperimentFeatureId>("autopilot");
               快捷操作条目级合并。两行各读各的键、各写各的 setter；行级徽章
               经 labLabel 保留，rail 卡头聚合徽章取成员最高档（可选）。已存
               偏好零迁移：两键原样保留。 */}
-          {selected === "inputSelection" && (
-            <>
-              <SettingsField testId="lab-toggle-inputSelection" label={labLabel("inputSelection", t("settings.inputSelection"))} hint={t("settings.inputSelectionHint")} icon={<Sparkles size={18} />} stacked>{null}</SettingsField>
-              <SettingsField testId="lab-toggle-draftPersistence" label={labLabel("draftPersistence", t("settings.draftPersistence"))} hint={t("settings.draftPersistenceHint")} icon={<Sparkles size={18} />}>
-                {/* Task 318.3: off (default) = runtime-memory-only drafts
-                    (pre-#9580 contract); the settings refresh feeds the live
-                    gate in composerDraftPersistence. */}
-                <SettingsOptions layout="field" className="set-seg">
-                  {[false, true].map((on) => (
-                    <button
-                      key={String(on)}
-                      className={`set-seg__btn${Boolean(s.experimentalComposerDraft) === on ? " set-seg__btn--on" : ""}`}
-                      disabled={busy}
-                      onClick={() => void apply(async () => {
-                        await app.SetExperimentalComposerDraft(on);
-                      })}
-                    >
-                      {t(on ? "settings.draftPersistence.on" : "settings.draftPersistence.off")}
-                    </button>
-                  ))}
-                </SettingsOptions>
-              </SettingsField>
-              <SettingsField testId="lab-toggle-selectionActions" label={labLabel("selectionActions", t("settings.selectionActions"))} hint={t("settings.selectionActionsHint")} icon={<Sparkles size={18} />}>
-                {/* Task 369: off (default) = the selection menu is exactly the
-                    pre-369 surface (fork rule 2). */}
-                <SettingsOptions layout="field" className="set-seg">
-                  {[false, true].map((on) => (
-                    <button
-                      key={String(on)}
-                      className={`set-seg__btn${Boolean(s.experimentalSelectionActions) === on ? " set-seg__btn--on" : ""}`}
-                      disabled={busy}
-                      onClick={() => void apply(async () => {
-                        await app.SetExperimentalSelectionActions(on);
-                      })}
-                    >
-                      {t(on ? "settings.selectionActions.on" : "settings.selectionActions.off")}
-                    </button>
-                  ))}
-                </SettingsOptions>
-              </SettingsField>
-            </>
-          )}
-                    {/* tl1309 卡④：completionSummary 独立 pane 退役——并入「会话与
-              任务面板」合并卡（sessionTaskPanels）成员行承载。 */}
-          {/* 任务 961：交互与呈现（合并卡，742/782 条目级合并先例）——快捷指令 +
-              轨迹状态 + 回答风格三散条并卡。卡内三行各读各的键、各写各的
-              setter；行级徽章经 labLabel 保留，rail 卡头聚合徽章取成员最高档
-              （推荐）。已存偏好零迁移：三键原样保留。 */}
+          {/* tl2053 B2（用户图6「输入与选区移除，所有选项常开，清理false分支」）：
+              「输入与选区」页整页移除——草稿恒持久化落盘（「存储异常自动降级
+              为纯内存」保底保留）、选区快捷操作悬浮卡恒开；pane 分支与两
+              setter 接线随页删除；旧配置值忽略（Go deprecated 清单承接）。 */}
           {selected === "interactionPresentation" && (
             <>
               <SettingsField testId="lab-toggle-interactionPresentation" label={labLabel("interactionPresentation", t("settings.interactionPresentation"))} hint={t("settings.interactionPresentationHint")} icon={<Sparkles size={18} />} stacked>{null}</SettingsField>
@@ -3809,16 +3711,14 @@ const [selected, setSelected] = useState<ExperimentFeatureId>("autopilot");
                语义不变；任务 943 两开关独立语义保持（合并入页不回并，各持各键
                各 setter）。 */
             <>
-            {/* 任务 971：顶部常驻警告（tl1251 修订稿，双向语义保留）。 */}
+            {/* 任务 971：顶部常驻警告（tl1251 修订稿，双向语义保留）。
+                tl2053 A1（用户图1）：原 warning + effect/pending/notice/scope
+                四条说明行并为这一条横幅——生效类信息去重（生效时机只说一次），
+                换装通知/适用范围保留短句；容器与 tool-opt-hub-warning 锚点
+                不变。 */}
             <div className="banner banner--warning" role="alert" data-testid="tool-opt-hub-warning">
               {t("settings.toolOptHub.warning")}
             </div>
-            {/* 任务 971：两生效点机制说明 + 四配套（pending 态/换装 notice/
-                纯 schema 范围；tl1251：压缩不是生效点，勿再承诺 /compact）。 */}
-            <p className="approval-mode-hint">{t("settings.toolOptHub.effect")}</p>
-            <p className="approval-mode-hint">{t("settings.toolOptHub.pending")}</p>
-            <p className="approval-mode-hint">{t("settings.toolOptHub.notice")}</p>
-            <p className="approval-mode-hint">{t("settings.toolOptHub.scope")}</p>
             <SettingsField testId="lab-toggle-toolOptimizations" label={labLabel("toolOptimizations", t("settings.toolOptimizations"))} hint={t("settings.toolOptimizationsHint")} icon={<Sparkles size={18} />} stacked>
               <SettingsOptions layout="field" className="set-seg">
                 {[false, true].map((on) => (

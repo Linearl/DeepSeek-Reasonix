@@ -329,7 +329,7 @@ process.stdout.write("3. DOM: SubagentsDockPanel detail streams incrementally\n"
     await act(async () => {
       root.render(createElement(LocaleProvider, null, createElement(SubagentsDockPanel, {
         directory: buildSubagentDirectory([card]),
-        detailEnabled: true,
+       
         sessionPath: "parent.jsonl",
         onReadSubagent,
       })));

@@ -12,7 +12,7 @@ import (
 
 func TestTask318SwitchesDefaultOffAndRender(t *testing.T) {
 	cfg := Default()
-	if cfg.Agent.ExperimentalHighSpeedModel || cfg.Agent.ExperimentalProactiveCompact || cfg.Agent.ExperimentalComposerDraft {
+	if cfg.Agent.ExperimentalHighSpeedModel || cfg.Agent.ExperimentalProactiveCompact {
 		t.Fatalf("task 318 switches must default off: %+v", cfg.Agent)
 	}
 	if cfg.Agent.ProactiveCompactCooldownMinutes != 0 {
@@ -21,7 +21,6 @@ func TestTask318SwitchesDefaultOffAndRender(t *testing.T) {
 
 	cfg.Agent.ExperimentalHighSpeedModel = true
 	cfg.Agent.ExperimentalProactiveCompact = true
-	cfg.Agent.ExperimentalComposerDraft = true
 	if err := cfg.SetProactiveCompactCooldownMinutes(25); err != nil {
 		t.Fatalf("SetProactiveCompactCooldownMinutes: %v", err)
 	}
@@ -30,7 +29,6 @@ func TestTask318SwitchesDefaultOffAndRender(t *testing.T) {
 		"experimental_high_speed_model = true",
 		"experimental_proactive_compact = true",
 		"proactive_compact_cooldown_minutes = 25",
-		"experimental_composer_draft = true",
 	} {
 		if !strings.Contains(out, want) {
 			t.Fatalf("rendered config missing %q:\n%s", want, out)
@@ -83,9 +81,6 @@ func TestTask318SettersRoundTripThroughSaveLoad(t *testing.T) {
 	if err := cfg.SetProactiveCompactCooldownMinutes(7); err != nil {
 		t.Fatal(err)
 	}
-	if err := cfg.SetExperimentalComposerDraft(true); err != nil {
-		t.Fatal(err)
-	}
 	if err := cfg.SaveTo(filepath.Join(home, "config.toml")); err != nil {
 		t.Fatalf("SaveTo: %v", err)
 	}
@@ -94,7 +89,7 @@ func TestTask318SettersRoundTripThroughSaveLoad(t *testing.T) {
 		t.Fatalf("reload: %v", err)
 	}
 	if !reloaded.Agent.ExperimentalHighSpeedModel || !reloaded.Agent.ExperimentalProactiveCompact ||
-		reloaded.Agent.ProactiveCompactCooldownMinutes != 7 || !reloaded.Agent.ExperimentalComposerDraft {
+		reloaded.Agent.ProactiveCompactCooldownMinutes != 7 {
 		t.Fatalf("task 318 switches lost across save/load: %+v", reloaded.Agent)
 	}
 }

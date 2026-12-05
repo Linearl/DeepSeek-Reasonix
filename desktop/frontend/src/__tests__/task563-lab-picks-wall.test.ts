@@ -44,7 +44,7 @@ console.log("\ntask 563 lab picks wall");
 
 // ① 16 cards × three elements, live state.
 {
-  ok(LAB_WALL_PICKS.length === 16, `wall keeps exactly 16 picks (got ${LAB_WALL_PICKS.length})`);
+  ok(LAB_WALL_PICKS.length === 14, `wall keeps exactly 14 picks (tl2053 B1+B2 retirement; got ${LAB_WALL_PICKS.length})`);
   ok(wallSource.includes("lab-picks-wall__card-effect"), "card renders the effect line (表B col 6)");
   ok(wallSource.includes("lab-picks-wall__card-state") && wallSource.includes('data-on={on ? "true" : "false"}'),
     "card renders the live state pill");
@@ -56,12 +56,12 @@ console.log("\ntask 563 lab picks wall");
     "ExperimentalSection provides the wall-on map");
   ok(panelSource.includes("features.find((f) => f.id === pick)") && panelSource.includes("map[pick] = direct.on"),
     "wall-on map reads the live features render table");
-  // …and the four 561-merged members read their OWN keys, never the merged OR-light.
+  // …and the 561-merged members read their OWN keys, never the merged OR-light.
+  // tl2053 B1：subagentPanel case 随 pick 出墙退役（重加 case 而无 pick 即红）。
   for (const [pick, expr] of [
     ["budgetControl", "Boolean(s.experimentalContextBudget) || Boolean(s.experimentalResearchBudget)"],
     ["compressOpt", "Boolean(s.experimentalProactiveCompact) || Boolean(s.experimentalColdCacheCompact)"],
     ["restartUpdate", "Boolean(s.experimentalRestartUpdate)"],
-    ["subagentPanel", "Boolean(s.experimentalSubagentPanel)"],
   ] as const) {
     ok(panelSource.includes(`case "${pick}":`) && panelSource.includes(expr),
       `merged member ${pick} reads its own keys`);
@@ -86,15 +86,14 @@ console.log("\ntask 563 lab picks wall");
     sessionCollab: ["多个会话之间能互相传话", "talk_to_session 等 5 个工具 + 通讯录提示块；桌面侧投递 pump"],
     fullAccess: ["不再反复点审批（⚠️ 安全权衡）", "写根集合解除边界 + bash 沙箱关闭；仍保留 session-data guard / ProtectedWriteRoots"],
     splitView: ["一个窗口并排看两个会话", "tab 右键菜单插入 / 移除分屏；⚠️ off 不会关闭已存在的分屏"],
-    subagentPanel: ["谁在跑、跑到哪，右栏一目了然", "dock 的 Subagents 标签；ended 卡片默认折叠、running 自动展开"],
-    selectionActions: ["选中一段文字，直接翻译或解释", "选区浮卡（Translate / Explain）+ 右键菜单项"],
+    // tl2053 B1/B2：subagentPanel/selectionActions 行随 pick 出墙退役（表B 行与 yaml 条目随件）。
     completionSummary: ["干完活自动给一张总结卡", "完成摘要卡；⚠️ 历史回放时不显示"],
   };
   const yaml = parseForkFeaturesYaml(yamlText);
-  ok(yaml.labPicks.length === 16, `yaml labPicks parses 16 entries (got ${yaml.labPicks.length})`);
+  ok(yaml.labPicks.length === 14, `yaml labPicks parses 14 entries (tl2053 B1+B2 retirement; got ${yaml.labPicks.length})`);
   // 563 交付时点为 groups 5 / byId 9；此后 Fork 速览组自然生长（sessions/
   // automation/sandbox/efficiency 四组先后加入，均非 labPicks 段）→ 6/12。
-  // labPicks 仍不向 groups/byId 贡献任何条目（labPicks 16 与 byId 分账）——
+  // labPicks 仍不向 groups/byId 贡献任何条目（labPicks 15 与 byId 分账）——
   // 本 pin 2026-10-19 随 1005 窗口补步进到生长后现值。
   ok(yaml.groups.length === 6 && Object.keys(yaml.byId).length === 12,
     "intro wall untouched by the labPicks section (groups 6 / byId 12, post-growth pin)");
@@ -167,8 +166,8 @@ console.log("\ntask 563 lab picks wall");
     "the wall renders LAB_WALL_PICKS.map and nothing else (yaml cannot grow it)");
   // The yaml side cannot smuggle a card in either: words only.
   const smuggled = parseForkFeaturesYaml(yamlText + "\n  - id: demoFutureSwitch\n    effect: 演示\n    detail: 演示详情\n");
-  ok(smuggled.labPicks.length === 17 && labPickCopyFor(smuggled, "demoFutureSwitch") !== null,
-    "an extra yaml labPick parses as words only — no code list change, no card");
+  ok(smuggled.labPicks.length === 15 && labPickCopyFor(smuggled, "demoFutureSwitch") !== null,
+    "an extra yaml labPick parses as words only — no code list change, no card (tl2053 B1+B2 后基线 14+1)");
 }
 
 // ⑤ locale keys for state + suggest labels, all three dialects.

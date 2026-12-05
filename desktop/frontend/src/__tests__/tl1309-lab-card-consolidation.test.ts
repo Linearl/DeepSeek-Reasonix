@@ -71,10 +71,27 @@ const membersOf = (id: string) => findLabEntry(LAB_LAYOUT_DEFAULT_DATA, id)?.mem
   ok(membersOf("tabManagement").includes("todoSidebar") &&
      membersOf("sessionTaskPanels").join(",") === "sessionWall,workflowPanel,completionSummary",
     "① ui: todoSidebar 并标签页管理卡、workflowPanel 成员行回归（tl1741r2 无开关展示行）");
+  // tl2053 A4（用户图8）：标签页管理 pane 收拢为「标签栏」「侧栏」两卡——
+  // 标签栏=tabCompress+tabModeTint，侧栏=todoSidebar+标签显隐墙；布局成员
+  // 与灯键零变化（本断言只钉 pane 渲染结构，yaml 断言上方原样）。
+  {
+    const tmStart = panel.indexOf('{selected === "tabManagement" && (');
+    const tmEnd = panel.indexOf('{selected === "smartAutomation" && (');
+    ok(tmStart >= 0 && tmEnd > tmStart, "① tl2053 A4: tabManagement pane branch located");
+    const tmPane = panel.slice(tmStart, tmEnd);
+    ok(tmPane.includes('<LabSectionCard title={t("settings.tabBarCard")}>') &&
+       tmPane.includes('<LabSectionCard title={t("settings.sidebarCard")}>') &&
+       (tmPane.match(/<LabSectionCard /g) ?? []).length === 2,
+      "① tl2053 A4: the pane folds into exactly the tab-bar and sidebar cards");
+    ok(tmPane.indexOf('lab-toggle-tabCompress') < tmPane.indexOf('lab-toggle-todoSidebar') &&
+       tmPane.indexOf('settings.tabBarCard') < tmPane.indexOf('settings.sidebarCard'),
+      "① tl2053 A4: tab-bar rows precede sidebar rows (两卡同族归位，条目无丢失)");
+  }
   // 界面组零散条：7 张卡全部是合并卡/容器卡/自带成员卡（tl1855：startupLoading
   // 卡随撤开关整体退役——页内仅启动遮罩一项）。
-  ok(entryIdsOf("ui").join(",") === "tabManagement,viewLayout,sessionTaskPanels,searchHistory,subagentSuite,inputSelection,updateFeedback",
-    "① ui group carries only merged/container cards (零散条; startupLoading card retired by tl1855)");
+  // tl2053 B1/B2：subagentSuite/inputSelection 两页随页退役——ui 组 7→5 卡。
+  ok(entryIdsOf("ui").join(",") === "tabManagement,viewLayout,sessionTaskPanels,searchHistory,updateFeedback",
+    "① ui group carries only merged/container cards (tl2053 B1+B2 retirement; startupLoading card retired by tl1855)");
   // 剩余独立卡逐项点名（任务书范围外的既有语义，不属散条）：
   //   automation: autopilot/fullAccess（稳定主卡，任务书未列 automation 组）；
   //   efficiency: collabHub（协作中心入口，自带依赖联动）；
@@ -109,6 +126,26 @@ const membersOf = (id: string) => findLabEntry(LAB_LAYOUT_DEFAULT_DATA, id)?.mem
   ok(panel.includes('labLabel("runtimeObservability", t("settings.runtimeObservability"))') &&
      panel.includes('t("settings.runtimeObservabilityHint")'),
     "② runtimeObservability pane head carries the association hint");
+  // tl2053 A2（用户图3+拍板 dec-a8f7f7a332e37c1b）：runtimeObservability pane
+  // 内会话监控/性能监控各成一张 LabSectionCard（两张卡保持独立，散条目收拢）；
+  // 卡头 hint 去采样复读（采样细节只在性能监控卡内 perfMonitorHint 一处）。
+  {
+    const paneStart = panel.indexOf('{selected === "runtimeObservability" && (');
+    const paneEnd = panel.indexOf('{selected === "sessionStore" && (');
+    ok(paneStart >= 0 && paneEnd > paneStart, "② runtimeObservability pane branch located (tl2053 A2)");
+    const pane = panel.slice(paneStart, paneEnd);
+    ok(pane.includes('<LabSectionCard title={t("settings.sessionMonitor")}>') &&
+       pane.includes('<LabSectionCard title={t("settings.perfMonitor")}>'),
+      "② tl2053 A2: session + performance monitors render as two separate LabSectionCards");
+    ok((pane.match(/<LabSectionCard /g) ?? []).length === 2,
+      "② tl2053 A2: the pane hosts exactly the two monitor cards (events/trajectory/prepair rows stay outside)");
+    // 采样文案去重：卡头 hint 值不再含「perf 每 5s」复读（采样细节只在
+    // perfMonitorHint——性能监控卡内——一处，其措辞为「每 5 秒」不受影响）。
+    const zhSrc = readFileSync(`${frontendRoot}/src/locales/zh.ts`, "utf8");
+    const hintLine = zhSrc.slice(zhSrc.indexOf('"settings.runtimeObservabilityHint"'), zhSrc.indexOf('"settings.runtimeObservabilityHint"') + 400).split("\n")[0];
+    ok(!hintLine.includes("perf 每 5s"),
+      "② tl2053 A2: the card-head hint no longer re-quotes the perf sampling copy");
+  }
   // tl1741r2：resourceGovernance 卡体回归——pane head 随卡回归（hint 键本就
   // 未删，tl1741 期间保留的重挂位直接复用）。tl1855 件③①：卡头聚合说明行
   // 下架（组头已表达，冗余）——pane head 与 hint 键一并退役（负钉）。

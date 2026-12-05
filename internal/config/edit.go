@@ -1118,15 +1118,8 @@ func (c *Config) SetExperimentalTodoSidebar(enabled bool) error {
 	return nil
 }
 
-// SetExperimentalSubagentPanel toggles the subagent panel package (task 495):
-// the "子代理" right-dock tab plus default-collapsed ended subagent cards in
-// deep mode. Opt-in: with it off the transcript and dock keep the exact legacy
-// behaviour. The desktop snapshots the flag at boot, so a change needs a
-// restart to be seen.
-func (c *Config) SetExperimentalSubagentPanel(enabled bool) error {
-	c.Desktop.ExperimentalSubagentPanel = enabled
-	return nil
-}
+// tl2053 B1：SetExperimentalSubagentPanel 随「子代理」页移除退役（任务面板
+// 恒开——dock 标签+已结束卡折叠语义保留，无键可写）。
 
 // SetExperimentalSidebarHoverLeft toggles the left-sidebar hover-to-expand
 // with the 300ms mis-touch guard and the 15s delayed re-collapse (task 826).
@@ -1219,14 +1212,7 @@ func (c *Config) SetExperimentalPromptHistoryPicker(enabled bool) error {
 	return nil
 }
 
-// SetExperimentalSessionWall toggles the session graph wall (task 505): the
-// command-palette "跳转会话" entry plus the grid wall it opens. Opt-in: with
-// it off the palette keeps the exact legacy item list. The desktop snapshots
-// the flag at boot, so a change needs a restart to be seen.
-func (c *Config) SetExperimentalSessionWall(enabled bool) error {
-	c.Desktop.ExperimentalSessionWall = enabled
-	return nil
-}
+// tl2053 B3：SetExperimentalSessionWall 随撤开关退役（图墙恒开，无键可写）。
 
 // tl1741：SetExperimentalWorkflowPanel / SetExperimentalWorkflowTemplates /
 // WorkflowTemplatesLive 随撤开关退役——工作流面板入口与模板视图常显（键自
@@ -1242,16 +1228,8 @@ func (c *Config) SetExperimentalTabCompress(enabled bool) error {
 	return nil
 }
 
-// SetExperimentalSubagentDetail toggles the subagent detail view (task 507):
-// off keeps the plan-C fallback (row click expands the inline preview plus
-// the widen/narrow dock-width affordance), on switches a row click to the
-// read-only in-dock detail view with a back button. Opt-in: with it off the
-// dock keeps the plan-C interaction. Pure frontend gate: the settings save
-// re-applies the boot snapshot, so a change is visible without a restart.
-func (c *Config) SetExperimentalSubagentDetail(enabled bool) error {
-	c.Desktop.ExperimentalSubagentDetail = enabled
-	return nil
-}
+// tl2053 B1：SetExperimentalSubagentDetail 随页移除退役（详情视图恒走增强
+// 形态——行点击开只读详情视图，保底形态分支已删，无键可写）。
 
 // SetTabPermissionIndicator stores the tab permission indicator setting
 // (task 651): "badge" keeps the plan/goal/auto/yolo text badges, "off" hides
@@ -1373,12 +1351,7 @@ func (c *Config) SetExperimentalQuestionSearch(enabled bool) error {
 	return nil
 }
 
-// SetExperimentalSubagentTps toggles the sub-agent tok/s readouts (task 265).
-// It ships on; off hides the readouts only.
-func (c *Config) SetExperimentalSubagentTps(enabled bool) error {
-	c.Desktop.ExperimentalSubagentTps = &enabled
-	return nil
-}
+// tl2053 B1：SetExperimentalSubagentTps 随页移除退役（吞吐读数恒显，无键可写）。
 
 // SetExperimentalCompletionSummary toggles the desktop per-turn result notice
 // (task 265). It ships on; off silences the notice only.
@@ -2386,13 +2359,7 @@ func (c *Config) ProactiveCompactCooldownMinutesLive() int {
 	return c.Agent.ProactiveCompactCooldownMinutes
 }
 
-// SetExperimentalComposerDraft toggles cross-restart composer draft
-// persistence (task 318.3, iron rule 2: default off — off restores the
-// pre-#9580 runtime-memory-only drafts).
-func (c *Config) SetExperimentalComposerDraft(enabled bool) error {
-	c.Agent.ExperimentalComposerDraft = enabled
-	return nil
-}
+// tl2053 B2：SetExperimentalComposerDraft 随「输入与选区」页移除退役（草稿恒持久化，无键可写）。
 
 // SetFallbackModel stores the provider/model pair used after a quota
 // exhaustion. A bare model id is rejected: without the provider half the

@@ -208,7 +208,10 @@ console.log("\ntask 562 lab three-tier badges");
 
 // ② wall picks (表B W1).
 {
-  ok(LAB_WALL_PICKS.length === 16, `wall carries exactly 16 picks (got ${LAB_WALL_PICKS.length})`);
+  // tl2053 B1：subagentPanel pick 随「子代理」页整页移除出墙（页已退役，
+  // 「发现并开启」收录目的已尽；fork-features.yaml labPicks 条目随件摘除）
+  // ——16→15。
+  ok(LAB_WALL_PICKS.length === 14, `wall carries exactly 14 picks (tl2053 B1+B2 retirement; got ${LAB_WALL_PICKS.length})`);
   const picks = LAB_WALL_PICKS as readonly string[];
   ok(picks.every((id) => isTierFeatureId(id)), "every pick is a registered 表A feature");
   const pickCounts: Record<LabTier, number> = { stable: 0, recommended: 0, optional: 0, unstable: 0, retired: 0 };
@@ -219,9 +222,10 @@ console.log("\ntask 562 lab three-tier badges");
   // （三组）可选→推荐——pick 拆分 3 稳定 + 12 推荐 + 1 可选（splitView）。
   // tl1265 第2轮：splitView 可选→推荐（图墙 pick 随之变推荐）——
   // pick 拆分 3 稳定 + 13 推荐 + 0 可选。
-  ok(pickCounts.stable === 3 && pickCounts.recommended === 13 && pickCounts.optional === 0,
-    `pick tier split is 稳定 3 + 推荐 13 + 可选 0 (got ${JSON.stringify(pickCounts)})`);
-  ok(new Set(picks).size === 16, "no duplicate picks");
+  // tl2053 B1：subagentPanel（推荐）出墙——3 稳定 + 12 推荐 + 0 可选。
+  ok(pickCounts.stable === 3 && pickCounts.recommended === 11 && pickCounts.optional === 0,
+    `pick tier split is 稳定 3 + 推荐 11 + 可选 0 (tl2053 B1+B2; got ${JSON.stringify(pickCounts)})`);
+  ok(new Set(picks).size === 14, "no duplicate picks");
 }
 
 // ③ frontend register ↔ Go registry (render.go) agreement.
@@ -302,8 +306,15 @@ console.log("\ntask 562 lab three-tier badges");
   // ——75→74；退役 commit 漏随件下调（基线 5a769951e4 起预存红，tl1957 收
   // 口时按棘轮自身协议随件下调，条目零增减）。
   // tl2002：compactModel 条目随开关退役出 Go 渲染表——74→73（有意退役批次
-  // 随件下调，棘轮口径不变）。
-  ok(Object.keys(goTiers).length >= 73, `Go registry parses to >= 73 entries (tl1844 ratchet, exact 73 @ tl2002 retirement; got ${Object.keys(goTiers).length})`);
+  // 随件下调，棘轮口径不变）。tl2053 B1：sessionWall/subagentPanel/
+  // subagentDetail/subagentTps… 等六条随撤开关常开批出 Go 表——见各 B commit
+  // 随件下调（本件 B1：subagentPanel/subagentDetail/subagentTps 三条，74→71；
+  // B2 draftPersistence/selectionActions 两条、B3 sessionWall 一条随各 commit
+  // 再下调）。
+  // tl2053 B2：draftPersistence/selectionActions 两 Go 条目随页退役——71→69。
+  // tl2053 B3：sessionWall Go 条目随撤开关退役——69→68（前端注册表标注保留
+  // =图墙 pick 徽章面，转 feOnly 豁免；有意退役批次随件下调，棘轮口径不变）。
+  ok(Object.keys(goTiers).length >= 68, `Go registry parses to >= 68 entries (tl1844 ratchet, 68 after the tl2053 B1+B2+B3 retirement; got ${Object.keys(goTiers).length})`);
 
   const feIds = Object.keys(EXPERIMENT_FEATURE_TIERS).sort();
   const goIds = Object.keys(goTiers).sort();
@@ -340,8 +351,11 @@ console.log("\ntask 562 lab three-tier badges");
   // tl2039：reasoningOnlyContinuation（图5→推荐；键在 labNonFeatureKeys 豁免
   // 表 config-only）+ autonomousIdleTerminate/loopStreakNote/eventWaitRecheck
   // （图6 三条→推荐；517 键级合并后随 safetyCostControl 族，Go 渲染表无条目）
-  // 四 feOnly 豁免随登记入清单——24→28。
-  ok(JSON.stringify(feOnly) === JSON.stringify(["autonomousIdleTerminate", "autopilot", "coldCacheCompact", "collabHub", "eventWaitRecheck", "fallbackModel", "gcPercent", "glmPlanUsage", "goalTokenBudgetM", "heartbeatRotation", "idleReleaseMinutes", "inputSelection", "interactionPresentation", "logManagement", "loopStreakNote", "opencodeGoUsage", "reasoningOnlyContinuation", "resourceGovernance", "runtimeObservability", "searchHistory", "sessionCollab", "sessionStorage", "sessionTaskPanels", "smartAutomation", "tabManagement", "usageMonitoring", "viewLayout", "workflowPanel", "workflowTemplates"]),
+  // 四 feOnly 豁免随登记入清单——24→28。tl2053 B1/B2：subagentSuite/
+  // inputSelection 两页随页退役出豁免清单（两侧注册表同步退役，tl1855
+  // startupSplash 先例）。tl2053 B3：sessionWall 入 feOnly——Go 渲染表条目
+  // 随撤开关退役，前端注册表标注保留（图墙 pick 徽章面）。
+  ok(JSON.stringify(feOnly) === JSON.stringify(["autonomousIdleTerminate", "autopilot", "coldCacheCompact", "collabHub", "eventWaitRecheck", "fallbackModel", "gcPercent", "glmPlanUsage", "goalTokenBudgetM", "heartbeatRotation", "idleReleaseMinutes", "interactionPresentation", "logManagement", "loopStreakNote", "opencodeGoUsage", "reasoningOnlyContinuation", "resourceGovernance", "runtimeObservability", "searchHistory", "sessionCollab", "sessionStorage", "sessionTaskPanels", "sessionWall", "smartAutomation", "tabManagement", "usageMonitoring", "viewLayout", "workflowPanel", "workflowTemplates"]),
     `frontend-only ids are exactly the display/json-bridge/container exemptions (got ${JSON.stringify(feOnly)})`);
   let mismatch = 0;
   for (const id of feIds) {
@@ -409,7 +423,9 @@ console.log("\ntask 562 lab three-tier badges");
   //（有意退役批次随件下调，棘轮口径不变）。
   // tl2039：reasoningOnlyContinuation 入 contextGovernance 卡 + 三条安全行为
   // 入 safetyCostControl 卡——65→69（纯增员登记，棘轮上移零风险）。
-  ok(members.length >= 65, `merged cards carry >= 65 member features (tl1844 ratchet, exact 65 @ tl2002; got ${members.length})`);  ok(members.every((id) => isTierFeatureId(id)), "every merged member is a registered 表A feature");
+  // tl2053 B3：sessionWall 成员行随撤开关退役——69→64（有意退役批次随件下调，
+  // 棘轮口径不变；图墙恒开无成员行）。
+  ok(members.length >= 64, `merged cards carry >= 64 member features (tl1844 ratchet, 64 after the tl2053 B3 retirement; got ${members.length})`);  ok(members.every((id) => isTierFeatureId(id)), "every merged member is a registered 表A feature");
   const covered = new Set([...members, ...Object.keys(EXPERIMENT_FEATURE_TIERS).filter((id) => !members.includes(id as TierFeatureId))]);
   // 任务 782 三容器 → 56；任务 783 用量监测容器+子项 → 58；任务 815
   // 登记窗口收口（sidebarHover×2 + editEvidenceRelaxed + homePointer 计入）
@@ -465,12 +481,8 @@ console.log("\ntask 562 lab three-tier badges");
   ok(JSON.stringify(railTiersForDefault("safetyCostControl")) === JSON.stringify(["recommended", "optional"]) && agg("safetyCostControl") === "recommended",
     `safetyCostControl: input [推荐,可选] aggregates to the single 推荐 badge after the 722 folds (got ${String(agg("safetyCostControl"))})`);
   // tl1741：sessionCollab 卡（含 autoFold 成员）随撤开关移除——聚合断言随件退役。
-  // 任务 774 验收件②：子代理套件（无自有档）按最高档单枚。tl1487 三组①：
-  // 成员 [推荐×2, 可选, 未稳定] → 单枚 推荐。tl1265 第2轮：subagentPolicy
-  // 未稳定→可选。tl1933：subagentPolicy 成员行随三档整体退役——输入变
-  // [推荐, 可选(subagentTps)]，终值仍推荐。
-  ok(JSON.stringify(railTiersForDefault("subagentSuite")) === JSON.stringify(["recommended", "optional"]) && agg("subagentSuite") === "recommended",
-    `subagentSuite aggregates to the single 推荐 badge after tl1933 (got ${JSON.stringify(railTiersForDefault("subagentSuite"))})`);
+  // tl2053 B1：subagentSuite 聚合断言随页整页移除退役（任务 774 验收件②的
+  // [推荐×2, 可选] 输入与推荐终值随 3 成员出表一并消亡——恒开无卡）。
   // 其余合并卡逐卡钉聚合终值（722 布局现值）。
   // 任务 971：restartUpdate 迁至工具优化聚合页——updateFeedback 仅余 feedback
   // （可选档），聚合终值 推荐→可选。任务 992（用户 1018 21:34）：restartUpdate
@@ -528,8 +540,7 @@ console.log("\ntask 562 lab three-tier badges");
     `searchHistory: tl1487 all-recommended input aggregates to the single 推荐 badge (got ${JSON.stringify(railTiersForDefault("searchHistory"))} → ${String(agg("searchHistory"))})`);
   ok(JSON.stringify(railTiersForDefault("viewLayout")) === JSON.stringify(["recommended", "optional"]) && agg("viewLayout") === "recommended",
     `viewLayout: tl 1125 推荐 container + optional members aggregate to the single 推荐 badge (got ${JSON.stringify(railTiersForDefault("viewLayout"))} → ${String(agg("viewLayout"))})`);
-  ok(JSON.stringify(railTiersForDefault("inputSelection")) === JSON.stringify(["recommended"]) && agg("inputSelection") === "recommended",
-    `inputSelection: tl1487 三组 all-recommended members aggregate to 推荐 (got ${JSON.stringify(railTiersForDefault("inputSelection"))})`);
+  // tl2053 B2：inputSelection 聚合钉随页整页移除退役（容器与成员出表，恒开无卡）。
   // 任务 961：automation/efficiency 两张合并卡钉聚合终值——容器徽章 =
   // 成员最高档。tl1265 第2轮：heartbeatBackground 可选→推荐（dec-73872eee136e22de）
   // ——smartAutomation 输入 [推荐,可选] → 终值 可选→推荐。
@@ -597,8 +608,10 @@ console.log("\ntask 562 lab three-tier badges");
     // tl1992 豁免：modelRangesCompact 工具开关控件移出组卡 UI（三改拍板：
     // 配置键与注册代码保留、toml 可开不回 UI——labLayoutDefault/lab-layout.yaml
     // 成员与 labLightKeys 白名单不动，rail 聚合面不再渲染该行）。
+    // tl2053 B3 豁免：sessionWall 撤开关恒开（图墙 pick 徽章面由 LabPicksWall
+    // 承接，实验室页成员行随撤开关退役——tl1992/1855 同款豁免口径）。
     if (["opencodeGoUsage", "modelCapabilityFilter", "logManagement",
-         "tasklistPanel", "tasklistTools", "safetyCostControl", "acpListen", "cdpDebugPort", "resourceGovernance", "modelRangesCompact"].includes(id)) continue;
+         "tasklistPanel", "tasklistTools", "safetyCostControl", "acpListen", "cdpDebugPort", "resourceGovernance", "modelRangesCompact", "sessionWall"].includes(id)) continue;
     if (!wrapped.has(id)) missing.push(id);
 
   }

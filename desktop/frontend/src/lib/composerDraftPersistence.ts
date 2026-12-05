@@ -78,18 +78,12 @@ function writeAll(drafts: PersistedDrafts): boolean {
   }
 }
 
-// Task 318.3: cross-restart persistence is opt-in (iron rule 2, default off —
-// off restores the pre-#9580 runtime-memory-only contract: no reads, no
-// writes; stored drafts merely stay untouched on disk for when it is
-// re-enabled).
-let persistenceEnabled = false;
-
-export function setComposerDraftPersistenceEnabled(enabled: boolean): void {
-  persistenceEnabled = enabled;
-}
+// Task 318.3 → tl2053 B2（用户图6「所有选项常开」）：跨重启持久化撤开关恒开
+// ——`persistenceEnabled` gate 与其 false 分支（load 返回 null / persist 早退）
+// 随「输入与选区」页整页移除退役；「存储异常自动降级为纯内存」保底保留
+// （readAll/writeAll 的 catch 降级即保底，不改后端持久化机制本身）。
 
 export function loadPersistedComposerDraft(draftKey: string): PersistedComposerDraft | null {
-  if (!persistenceEnabled) return null;
   if (!draftKey) return null;
   const draft = readAll()[draftKey];
   if (!draft || typeof draft !== "object") return null;
@@ -119,7 +113,6 @@ function normalize(draft: PersistedComposerDraft): PersistedComposerDraft {
 }
 
 export function persistComposerDraft(draftKey: string, draft: PersistedComposerDraft, immediate = false): void {
-  if (!persistenceEnabled) return;
   if (!draftKey) return;
   if (flushTimer !== null) {
     window.clearTimeout(flushTimer);

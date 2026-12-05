@@ -1,5 +1,4 @@
 import { searchOutputMetadata } from "../lib/searchSources";
-import { labFlagEnabled } from "../lib/labFlags";
 import { memo, useCallback, useContext, useEffect, useRef, useState, type ReactNode } from "react";
 import { Suspense, lazy } from "react";
 import { ChevronRight, Compass } from "lucide-react";
@@ -293,15 +292,16 @@ export const ToolCard = memo(function ToolCard({ item, subcalls, tabId, displayN
           return `${label} · ${t("subagent.phase.elapsed", { n: formatDurationLabel(Math.max(0, Math.round(ms / 1000)), t) })}`;
         }
         const resolvedTps = resolveSubagentTps(sp, matchingJobTps, true);
-        const tpsLabel = formatSubagentTps(resolvedTps, labFlagEnabled("subagentTps"));
+        const tpsLabel = formatSubagentTps(resolvedTps);
         return `${label} · ${t("subagent.phase.elapsed", { n: formatDurationLabel(Math.max(0, Math.round((nowTick - sp.startedAt) / 1000)), t) })} · ${t("subagent.activity.ago", { n: formatRelativeAgeLabel(Math.max(0, Math.round((nowTick - sp.lastActivityAt) / 1000)), t) })}` +
           // TPS heartbeat (#9521): shown only while output is flowing; a zero
           // rate during tool phases is normal and must not read as "stalled".
           // Task 265: the readout itself is behind the lab flag.
           (tpsLabel ? ` · ${tpsLabel}` : "");
       })()
-    : (matchingJobTps !== undefined && labFlagEnabled("subagentTps")
-        ? `${subagentPhaseLabel(t, "running")} · ${formatSubagentTps(matchingJobTps, true)}`
+    // tl2053 B1：读数恒显（subagentTps 开关退役，false 分支删除）。
+    : (matchingJobTps !== undefined
+        ? `${subagentPhaseLabel(t, "running")} · ${formatSubagentTps(matchingJobTps)}`
         : "");
   const presentation = useWorkProcessPresentation();
   const subagentLive = sp

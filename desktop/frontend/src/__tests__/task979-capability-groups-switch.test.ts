@@ -96,7 +96,9 @@ console.log("\ntask 979 capability-groups switch: UI entry → config write → 
   ok(yaml.includes("onKeys: [experimentalToolOptimizations, experimentalMultiEditInjection, experimentalCapabilityGroups]") &&
      labDefault.includes('onKeys: ["experimentalToolOptimizations", "experimentalMultiEditInjection", "experimentalCapabilityGroups"]'),
     "hub card light covers the third key in both layout sources (992 现值)");
-  ok(goRender.includes('{"capabilityGroups", LabTierRecommended, []string{"experimental_capability_groups"}}'),
+  // tl2041 D 段给 labFeatureTiers 条目加了归属组列——needle 随件跟齐
+  // （tl2053 预存红顺手收口，base stash 对照实锤非本件引入）。
+  ok(goRender.includes('{"capabilityGroups", LabTierRecommended, []string{"experimental_capability_groups"}, "tool-opt"}'),
     "Go render table registers the entry in 表A (tool-opt section)");
   ok(!goRender.includes('"experimental_capability_groups":'),
     "the labNonFeatureKeys exemption is dropped (registered features cannot stay exempt)");

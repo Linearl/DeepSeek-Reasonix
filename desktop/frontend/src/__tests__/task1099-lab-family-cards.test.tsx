@@ -129,7 +129,13 @@ function familySlice(titleKey: string): string {
   const ctxSlice = cardSlice('{selected === "contextGovernance" && (', '{selected === "devDebug" && (');
   ok(ctxSlice.length > 0 && !ctxSlice.includes("<LabSectionCard"), "contextGovernance pane has no family card (zero regression)");
   const tabSlice = cardSlice('{selected === "tabManagement" && (', '{selected === "smartAutomation" && (');
-  ok(tabSlice.length > 0 && !tabSlice.includes("<LabSectionCard"), "tabManagement pane has no family card (zero regression)");
+  // tl2053 A4（用户图8）：tabManagement pane 收拢为「标签栏」「侧栏」两张
+  // LabSectionCard——原「无族卡」零回归钉换代为「恰好两卡」结构钉。
+  ok(tabSlice.length > 0, "tabManagement pane branch located");
+  ok((tabSlice.match(/<LabSectionCard /g) ?? []).length === 2 &&
+     tabSlice.includes('title={t("settings.tabBarCard")}') &&
+     tabSlice.includes('title={t("settings.sidebarCard")}'),
+    "tabManagement pane hosts exactly the tab-bar and sidebar family cards (tl2053 A4)");
 }
 
 // ⑧ tl1816：工具优化 multi_edit 族卡——同一工具（multi_edit）的多项优化

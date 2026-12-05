@@ -113,7 +113,9 @@ console.log("\ntask 603 tool-optimizations (edit readBack + gate linkage)");
 // ⑤ Go registry agreement for this entry.
 {
   const goSrc = readFileSync(fileURLToPath(new URL("../../../../internal/config/render.go", import.meta.url)), "utf8");
-  ok(goSrc.includes('{"toolOptimizations", LabTierRecommended, []string{"experimental_tool_optimizations"}}'),
+  // tl2041 D 段给 labFeatureTiers 条目加了归属组列（owner 列 gate 同批）——
+  // needle 随件跟齐（tl2053 预存红顺手收口，base stash 对照实锤非本件引入）。
+  ok(goSrc.includes('{"toolOptimizations", LabTierRecommended, []string{"experimental_tool_optimizations"}, "tool-opt"}'),
     "Go labFeatureTiers tags toolOptimizations recommended (render.go, 783④ 转正)");
   ok(goSrc.includes("experimental_tool_optimizations = %v"), "render table emits the switch (81/123 lost-save rule)");
 }

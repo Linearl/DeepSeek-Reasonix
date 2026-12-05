@@ -96,7 +96,6 @@ const {
   initialState,
   SUBAGENT_PROGRESS_STATUS,
 } = await import("../lib/useController");
-const { applyLabFlags } = await import("../lib/labFlags");
 const { mergeActiveTabJobs } = await import("../lib/subagentLiveStream");
 const { CapsuleIndicator, setCapsuleLivePollMsForTests } = await import("../components/CapsulePanel");
 const { LocaleProvider } = await import("../lib/i18n");
@@ -166,21 +165,15 @@ ok(Boolean(rowTps), "A2 展开态: panel row renders its own TPS readout element
 ok((rowTps?.textContent ?? "").includes("~45 tok/s"), `A2 展开态: row readout streams ~45 tok/s (got=${JSON.stringify(rowTps?.textContent ?? "")})`);
 eq(document.querySelector("[data-capsule-trigger-tps]"), null, "A2 panel-open state does not resurrect the trigger readout");
 
-// A3 — lab flag subagentTps OFF: row readouts hide (flag semantics preserved),
-// trigger stays numberless; back ON: row readouts return.
-applyLabFlags({ subagentTps: false });
-await renderCapsule(liveState);
-eq(host.querySelector("[data-capsule-trigger-tps]"), null, "A3 flag OFF: trigger stays numberless");
-eq(document.querySelector("[data-capsule-tps]"), null, "A3 flag OFF: panel row readout hides (lab flag semantics unchanged)");
-applyLabFlags({ subagentTps: true });
-await renderCapsule(liveState);
-ok((document.querySelector("[data-capsule-tps]")?.textContent ?? "").includes("~45 tok/s"), "A3 flag ON: panel row readout returns");
-eq(host.querySelector("[data-capsule-trigger-tps]"), null, "A3 flag ON: trigger still numberless (unconditional hide)");
+// tl2053 B1（用户图4）：subagentTps 开关随「子代理」页移除退役——读数恒显
+// （原 A3 flag OFF 隐藏用例退役；trigger 恒无数=无条件隐藏语义保留，
+// applyLabFlags({subagentTps:…}) 重加即 TS 编译错）。
+ok((document.querySelector("[data-capsule-tps]")?.textContent ?? "").includes("~45 tok/s"), "A3 readout always on after tl2053 B1");
+eq(host.querySelector("[data-capsule-trigger-tps]"), null, "A3 trigger still numberless (unconditional hide)");
 
 await act(async () => root.unmount());
 host.remove();
 setCapsuleLivePollMsForTests(2000);
-applyLabFlags({ subagentTps: true });
 
 // G — source/CSS guards: the retired surface must leave no render path or
 // stylesheet rule behind (reintroducing either turns G red). The CSS guard

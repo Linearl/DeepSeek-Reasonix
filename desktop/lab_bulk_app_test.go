@@ -65,8 +65,10 @@ func TestLabBulkApplyWritesUserConfig(t *testing.T) {
 	if err != nil {
 		t.Fatalf("reload config: %v", err)
 	}
-	if !cfg.Desktop.ExperimentalSessionWall {
-		t.Fatalf("recommended/on must persist session_wall, got wall=%v", cfg.Desktop.ExperimentalSessionWall)
+	// tl2053 B3：session_wall 落盘断言随撤开关退役（图墙恒开）——落盘证人改
+	// todoSidebar（同为推荐档批量写键）。
+	if !cfg.Desktop.ExperimentalTodoSidebar {
+		t.Fatalf("recommended/on must persist todo_sidebar, got %v", cfg.Desktop.ExperimentalTodoSidebar)
 	}
 	// tl1741：session_collab/collab_hub 落盘断言随撤开关退役（键不存在）。
 
@@ -80,10 +82,8 @@ func TestLabBulkApplyWritesUserConfig(t *testing.T) {
 		t.Fatalf("reload config after off: %v", err)
 	}
 	// tl 1037 → tl1741：可批量稳定集合已空（sessionCollab 撤开关退役），
-	// SkippedStable 恒空；wall 必须关；退役键不出现在任何 plan 面。
-	if cfg.Desktop.ExperimentalSessionWall {
-		t.Fatalf("recommended/off must clear session_wall on disk, got wall=%v", cfg.Desktop.ExperimentalSessionWall)
-	}
+	// SkippedStable 恒空；退役键不出现在任何 plan 面。tl2053 B3：sessionWall
+	// 断言随撤开关退役（图墙恒开无键可写，off 批量对它无意义）。
 	if len(vOff.SkippedStable) != 0 {
 		t.Fatalf("recommended/off must have no skippedStable after tl1741, got %v", vOff.SkippedStable)
 	}

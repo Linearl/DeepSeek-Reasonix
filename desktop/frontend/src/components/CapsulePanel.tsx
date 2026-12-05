@@ -36,7 +36,6 @@ import { BashJobOutputDetail } from "./BashJobOutputDetail";
 import { t as defaultT, useT, type DictKey, type Translator } from "../lib/i18n";
 import { formatDurationLabel } from "../lib/durationFormat";
 import { formatModelRefFull } from "../lib/modelRefLabel";
-import { labFlagEnabled } from "../lib/labFlags";
 import { historyMessagesToItems, isTerminalSubagentPhase } from "../lib/useController";
 import {
   appendSubagentLiveItem,
@@ -511,7 +510,7 @@ export function CapsuleIndicator({
     ? findMatchingJobTps(runningJobs, { callId: selected.parentToolCallId })
     : undefined;
   const selectedTpsValue = resolveSubagentTps(selectedLiveProgress, selectedJobTps, selectedRunning);
-  const selectedTpsLabel = selectedRunning ? formatSubagentTps(selectedTpsValue, labFlagEnabled("subagentTps")) : "";
+  const selectedTpsLabel = selectedRunning ? formatSubagentTps(selectedTpsValue) : "";
 
   const openEnded = (view: SubagentArtifactView, allowLive = false) => {
     if (!view.hasTranscript && !allowLive) return;
@@ -629,7 +628,7 @@ export function CapsuleIndicator({
               })
             : undefined;
           const tpsValue = icon === "agent" ? resolveSubagentTps(liveProg, entry.job.tps, true) : undefined;
-          const tpsLabel = icon === "agent" ? formatSubagentTps(tpsValue, labFlagEnabled("subagentTps")) : "";
+          const tpsLabel = icon === "agent" ? formatSubagentTps(tpsValue) : "";
           const livePreview = icon === "agent" ? subagentLivePreviewTail(liveProg, true, 160) : "";
           return (
             <div className="capsule-panel__row" key={`${entry.tabId}:${entry.job.id}`} data-capsule-job-id={entry.job.id} data-capsule-job-kind={entry.job.kind} data-capsule-job-tab={entry.tabId}>
@@ -788,7 +787,7 @@ export function CapsuleIndicator({
       : t("subagent.phase.running");
     const matchedJobTps = findMatchingJobTps(runningJobs, { callId: view.parentToolCallId });
     const tpsValue = resolveSubagentTps(liveProg, matchedJobTps, liveRunning);
-    const tpsLabel = liveRunning ? formatSubagentTps(tpsValue, labFlagEnabled("subagentTps")) : "";
+    const tpsLabel = liveRunning ? formatSubagentTps(tpsValue) : "";
     const livePreview = subagentLivePreviewTail(liveProg, liveRunning, 160);
     return (
     <div className="capsule-panel__row capsule-panel__row--ended" key={view.ref} data-capsule-running-id={view.ref} data-capsule-wf-child={nested ? view.ref : undefined}>

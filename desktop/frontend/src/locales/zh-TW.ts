@@ -2000,9 +2000,16 @@ export const zhTW: Record<DictKey, string> = {
   // 任務 561：合併卡（合入口不合鍵——成員開關仍各自獨立保存）。
   "settings.modelStrategy": "模型策略",
   "settings.contextGovernance": "上下文治理",
-  "settings.subagentSuite": "子代理",
   "settings.devDebug": "開發除錯",
   "settings.updateFeedback": "更新與回饋",
+  // tl2053 A3（用戶圖5「多個跟更新相關的配置項合併到一個卡片」）：「更新」
+  // 大卡頭 + 卡內三組小標（提示/除錯/自主更新）；五項各讀寫鍵/預設值/保存
+  // 語義零變化；回饋類項不進卡。
+  "settings.updateCard": "更新",
+  "settings.updateCardNote": "版本提示、暫存目錄與自主更新一族收攏一卡；卡內各開關保留各自的讀寫鍵、預設值與保存語義。",
+  "settings.updateCard.groupNotices": "提示",
+  "settings.updateCard.groupDebug": "除錯",
+  "settings.updateCard.groupAutonomous": "自主更新",
   "settings.sessionStore": "會話儲存",
   "settings.modelCapabilityFilter.retired": "已退役（任務 551）：能力攔截已移除，「帶圖派子代理」已轉為無條件預設行為；此處僅展示歷史值，不可修改。",
   "settings.modelCapabilityFilter.value": "目前值：{value}（唯讀展示，鍵已退役）",
@@ -2200,12 +2207,14 @@ export const zhTW: Record<DictKey, string> = {
   "settings.toolOptimizations.risk": "風險提示：gate 聯動屬行為變更（讀取豁免），機制尚未長期驗證。若出現誤放行或誤攔截，請先關閉本開關回退，再回報問題。",
   // 任務 971：工具最佳化聚合頁頂部常駐警告（tl1251 修訂稿：生效點=新會話/重啟，
   // 壓縮不是生效點——後端工具表在會話啟動時固定，/compact 只重建前綴）。
+  // tl2053 A1（用戶圖1「幾個橫幅內容重複需要合併」）：原 warning/effect/
+  // pending/notice/scope 五條橫幅併為一條——生效類資訊去重（原「生效狀態」與
+  // 「生效時機」重複，「重啟後生效（新會話立即生效）」只說一次），換裝通知/
+  // 適用範圍保留短句，資訊不丟失（兩生效點/壓縮不是生效點/雙向語義/中途切換
+  // 風險全保留）。合併文案落在原 warning 鍵（橫幅容器與 tool-opt-hub-warning
+  // 錨點不變），effect/pending/notice/scope 四鍵退役。
   "settings.toolOptHub": "工具最佳化（工具表開關）",
-  "settings.toolOptHub.warning": "⚠️ 本頁開關影響模型可用的工具清單：①當前對話將於重啟後生效（新會話立即生效）；②生效時工具清單會實際增減，正在進行的工作若依賴被關閉的工具可能中斷，請避免在任務中途切換。修改後如需在當前對話生效，請重啟會話；否則當前對話保持原工具清單——新開的工具不可用、已關的工具仍可被調用。",
-  "settings.toolOptHub.effect": "生效時機（兩生效點）：新會話 / 會話恢復重啟。開關改動寫入配置後，當前對話在重啟後按新工具表運行；新開會話立即生效。壓縮（/compact）只重建對話前綴、不重建工具表——工具表在會話啟動時固定，改動需重啟才進入當前對話。",
-  "settings.toolOptHub.pending": "生效狀態：改動將在重啟後於當前對話生效（新會話立即生效）。",
-  "settings.toolOptHub.notice": "換裝通知：工具表按新設定更新後的首個請求會注入一行提示，點名被移除或新增的工具，便於模型與你確認清單已變化。",
-  "settings.toolOptHub.scope": "適用範圍：本頁僅收純 schema 影響的開關（只改工具清單本身）；帶執行時狀態的開關按各自語義生效，不在此列。",
+  "settings.toolOptHub.warning": "⚠️ 本頁開關影響模型可用的工具清單：改動有兩個生效點——新會話立即生效，當前對話在會話恢復重啟後按新工具表運行（壓縮 /compact 只重建對話前綴、不重建工具表，不是生效點）。生效時工具清單會實際增減，正在進行的工作若依賴被關閉的工具可能中斷，請避免在任務中途切換；重啟會話前，當前對話保持原工具清單——新開的工具不可用、已關的工具仍可被調用。換裝通知：工具表按新設定更新後的首個請求會注入一行提示，點名被移除或新增的工具。適用範圍：本頁僅收純 schema 影響的開關（只改工具清單本身），帶執行時狀態的開關按各自語義生效、不在此列。",
   "settings.capabilityGroups": "能力組披露與 session_hub 聚合",
   "settings.capabilityGroupsHint": "能力組披露 + session_hub 聚合（三件能力共用一鍵）：開啟後 use_capability 的 list/search 帶能力組行與組卡（體積閘控總量）、註冊跨會話協作聚合工具 session_hub（發信/通訊錄/判活/讀尾/建會話/投遞追蹤/任務卡/預算的統一入口，九件協作工具仍可單獨調用）、常駐能力目錄按組歸屬渲染。預設關閉 = 以上全部不註冊不披露，行為與開啟前逐位元組一致。重啟（或新會話）生效。",
   "settings.capabilityGroups.on": "開啟",
@@ -2718,10 +2727,6 @@ export const zhTW: Record<DictKey, string> = {
 "settings.todoSidebarHint": "把待辦列表從輸入框上方移到右側邊欄的「待辦」標籤頁，標籤可折行、可勾選顯示，並同時新增「產物」（會話寫過的檔案）與「參考」（會話讀過的檔案）兩個唯讀標籤頁。實驗特性，預設關閉——關閉時待辦保持在輸入框上方，側欄標籤與現況完全一致。變更在重啟後生效。適用於主會話介面的右側邊欄；保留的備用視圖不響應此開關，屬預期設計。",
 "settings.todoSidebar.on": "開",
 "settings.todoSidebar.off": "關",
-"settings.subagentPanel": "任務面板",
-"settings.subagentPanelHint": "在右側邊欄新增「任務」標籤頁：分「執行中」與「已結束」兩組列出本會話的子代理，行預設摺疊、點擊在側欄內展開詳情，已結束列表每頁 20 條、可點「顯示更多」繼續看；同時會話記錄裡已結束的子代理卡片預設摺疊（執行中仍自動展開）。實驗特性，預設關閉——關閉時側欄與會話記錄行為與現在完全一致。變更在重啟後生效。適用於主會話介面的右側邊欄。",
-"settings.subagentPanel.on": "開",
-"settings.subagentPanel.off": "關",
 "settings.tabCompress": "標籤欄自適應壓縮",
 "settings.tabCompressHint": "標籤欄按實際空間自適應壓縮：放不下時逐級降寬（176→148→122→100→84px 下限），放得下就不動——窄視窗少幾個標籤也會降，寬視窗標籤多也不降；100px 檔起隱藏 plan/goal/auto/yolo 徽章，標籤欄保持放得下而不再橫向捲動；滑鼠懸停任意標籤仍顯示「狀態 · 工作區 / 完整標題」。實驗特性，預設關閉——關閉時標籤保持固定寬度（寬視窗 176px、窄視窗 148px），儲存後立即生效、無需重啟。搜尋與最近會話跳轉不受影響，仍是保底入口。",
 "settings.tabCompress.on": "開",
@@ -2734,8 +2739,12 @@ export const zhTW: Record<DictKey, string> = {
 // 任務 742：標籤頁管理合併卡（tabCompress + tabModeTint 的條目級合併，
 // 兩行成員開關沿用上方各自的鍵）。
 "settings.tabManagement": "標籤頁管理",
-"settings.tabManagementHint": "標籤欄兩個實驗特性的合併卡：自適應壓縮（任務 506）與權限指示（任務 651）。僅入口層合併——卡內兩行各自保留獨立開關、已存偏好與檔位徽章，舊設定原樣生效，不做任何遷移或重置。兩項儲存後立即生效、無需重啟。",
-"settings.tabManagement.subHint": "卡內為兩個獨立開關——各留各的語義與預設值，未動過的偏好原樣沿用。",
+// tl2053 A4（用戶圖8「按標籤欄和側欄，建立兩個卡片進行收攏」）：頁內兩卡
+// 頭 + 卡頭 hint 改兩卡口徑；各行讀寫鍵/預設值/保存語義零變化。
+"settings.tabManagementHint": "標籤欄與側欄兩張卡：標籤欄收自適應壓縮（任務 506）與權限指示（任務 651），側欄收側欄強化與標籤顯隱牆。各行保留獨立開關、已存偏好與檔位徽章，舊設定原樣生效，不做任何遷移或重置；標籤欄兩行儲存後立即生效，側欄強化開關需重啟生效。",
+"settings.tabManagement.subHint": "兩卡各行均為獨立開關——各留各的語義與預設值，未動過的偏好原樣沿用。",
+"settings.tabBarCard": "標籤欄",
+"settings.sidebarCard": "側欄",
 // 任務 742：心跳任務背景化（預設關 = 742 前的可見標籤行為）。
 "settings.heartbeatBackground": "心跳任務背景化",
 "settings.heartbeatBackgroundHint": "控制心跳排程執行在標籤列的可見方式（實驗特性，預設關閉）。開啟：執行時仍會短暫打開對應話題標籤——提示詞透過它提交——提交後立即轉入背景駐留（任務 264 detached 語義），回合在背景繼續跑，該標籤在回合結束、介面重新整理時自動移出標籤列；即「執行期間短暫出現、不常駐」，而非全程不出現。你自己開啟過的話題永遠不會被收起；背景駐留期間機器人通道轉發照常運作，下一次執行會自動接回。關閉：每次執行保持原行為——話題標籤打開後照常留在標籤列。儲存後對下一次排程執行生效，無需重啟。",
@@ -2746,15 +2755,7 @@ export const zhTW: Record<DictKey, string> = {
 "settings.standardContinuationHint": "控制一般對話（Standard 流）是否允許有界的同回合續跑（實驗特性，預設關閉）。開啟：當模型「列了待辦卻沒執行」「宣布了下一步卻直接收尾」時，宿主會自動補一輪繼續，每次續跑都有提示，且受次數上限與「無進展即停」約束；計畫模式、唯讀、禁止變更、子代理等邊界一律不續跑。關閉（預設）：一般對話保持現狀——乾淨收尾即結束回合，不會自動續跑（Goal/評審/守護等專用流程不受此開關影響）。儲存後對下一次回合生效，無需重啟。",
 "settings.standardContinuation.on": "開",
 "settings.standardContinuation.off": "關",
-"settings.subagentDetail": "子代理詳情視圖",
-"settings.subagentDetailHint": "控制右欄「任務」面板裡點擊一行的行為（雙態實驗特性，預設關閉）：關閉時為保底形態——點擊行在面板內展開內聯預覽，另加「加寬預覽 / 還原寬度」按鈕可一鍵把右欄調寬（拖曳調寬與雙擊復位不受影響）；開啟時為增強形態——點擊行切換到右欄內子代理詳情（含「返回列表」按鈕），執行中子代理支援直接傳訊息注入，已結束子代理為唯讀記錄，寬度沿用右欄記憶寬度。儲存後立即生效，無需重啟。",
-"settings.subagentDetail.on": "開",
-"settings.subagentDetail.off": "關",
-"settings.subagentPanelTabDisabledHint": "開啟「任務面板」並重啟後才能設定。",
 "settings.sessionWall": "會話圖牆",
-"settings.sessionWallHint": "在命令面板（搜尋）的「重載執行階段」旁新增「跳轉會話」入口：點開是一面按專案/最近活躍組織的會話卡片牆，可同時鋪開數十個會話，支援搜尋過濾，點擊任意卡片直接跳進該會話（含尚未開啟的）。實驗特性，預設關閉——關閉時命令面板與現在完全一致。變更在重啟後生效。",
-"settings.sessionWall.on": "開",
-"settings.sessionWall.off": "關",
 "settings.workflowPanel": "工作流面板",
 "settings.workflowPanelHint": "在命令面板（搜尋）的「重載執行階段」旁新增「工作流面板」入口：點開是工作流的流程圖視圖——執行前即可預覽整張計畫圖（節點卡片、依賴連線、階段分組），執行中節點依事件流即時點亮（排隊灰、執行中脈動、完成綠、確認存疑黃、失敗紅）。點擊節點下鑽詳情：指令全文、型別化結果、獨立確認記錄，或門命令及其結束碼與 stderr。實驗特性，預設關閉——關閉時命令面板與現在完全一致。儲存後立即生效，無需重啟。",
 "settings.workflowPanel.on": "開",
@@ -5516,22 +5517,12 @@ export const zhTW: Record<DictKey, string> = {
 "planUsage.note.unsupported": "目前服務商不支援用量查詢。",
 "planUsage.note.failed": "用量查詢失敗——稍後自動重試。",
 "planUsage.note.empty": "未回傳任何用量視窗。",
-"settings.draftPersistence": "輸入框草稿持久化",
-"settings.draftPersistenceHint": "應用關閉或重啟後，每個會話未發送的草稿（正文/貼上塊/附件引用）原樣恢復；編輯約 150ms 落盤、關窗前強制沖刷，儲存異常自動降級為純記憶體。任務 318：預設關閉（關閉=草稿僅存記憶體，重啟即丟）。",
-  "settings.selectionActions": "選區快捷操作",
-  "settings.selectionActionsHint": "劃選文字後可直接翻譯/解釋（懸浮卡片）",
-  "settings.selectionActions.on": "開",
-  "settings.selectionActions.off": "關",
-"settings.draftPersistence.on": "開啟",
-"settings.draftPersistence.off": "關閉",
 "settings.questionSearch": "搜尋歷史提問",
 "settings.questionSearchHint": "在長會話裡按關鍵字過濾自己發過的提問，點擊直接跳轉定位到那一輪（不是重新提問）；歷史未載入時會先翻頁載入更早內容。關閉後頂欄入口隱藏。",
 "settings.questionSearch.on": "開",
 "settings.questionSearch.off": "關",
 "settings.searchHistory": "檢索與歷史",
 "settings.searchHistoryHint": "檢索與歷史合併卡（任務 782）：歷史提問選擇器 + 搜尋歷史提問 + 自動載入更早訊息三行合一。卡內三行各自獨立開關、各讀各的設定鍵；右側 rail 徽章取卡內最高檔（推薦）。",
-"settings.inputSelection": "輸入與選區",
-"settings.inputSelectionHint": "輸入與選區合併卡（任務 782）：輸入框草稿持久化 + 選區快捷操作兩行合一。卡內兩行各自獨立開關、各讀各的設定鍵；右側 rail 徽章取卡內最高檔（可選）。",
 "settings.viewLayout": "檢視版面",
 "settings.smartAutomation": "智慧自動化",
 "settings.smartAutomationHint": "智慧自動化合併卡（任務 961）：決策模式擷取 + 心跳任務背景化等行合一。卡內各行各自獨立開關、各讀各的設定鍵；右側 rail 徽章取卡內最高檔。",
@@ -5553,10 +5544,6 @@ export const zhTW: Record<DictKey, string> = {
 "settings.usageMonitoringHint": "用量監測合併卡（任務 783）：各 coding plan 訂閱的用量視窗集中監測。GLM Plan 用量已上線（右側邊欄按當前模型自動顯示，無需開關）；OpenCode Go 用量經下方開關開啟後同樣顯示在右側邊欄。後續 preset 家族（GLM CN / Z.AI Global / Qwen / Kimi 等）按需擴入。",
 "settings.glmPlanUsage": "GLM Plan 用量",
 "settings.glmPlanUsageHint": "GLM Plan 訂閱用量（已上線）：右側邊欄按當前會話模型自動顯示五小時/週視窗餘量與重置倒數，僅當模型解析到 plan 訂閱時出現；無獨立開關。",
-"settings.subagentTps": "子代理進度吞吐",
-"settings.subagentTpsHint": "子代理執行時在其工具卡片、右側任務面板、輸入框子代理入口與狀態欄任務表顯示即時估算吞吐（~N tok/s），用於區分「正在生成」與「靜默卡住」；工具階段吞吐為 0 屬正常。關閉只隱藏讀數，後端事件不變。",
-"settings.subagentTps.on": "開",
-"settings.subagentTps.off": "關",
 "settings.completionSummary": "任務完成摘要",
 "settings.completionSummaryHint": "每輪結束自動出「本輪結果」回執：改了幾個檔案、增刪多少行、檢查通過/失敗幾項；品質可疑時變黃色警示。關閉只隱藏桌面通知，右側詳情入口與 CLI 回執不受影響。",
 "settings.completionSummary.on": "開",
@@ -6652,7 +6639,10 @@ export const zhTW: Record<DictKey, string> = {
   "settings.monitoring": "監控（會話 + 性能）",
   // tl1309 卡②：「執行可觀測」合併卡（監控 + events 瘦身 + 軌跡觀測）。
   "settings.runtimeObservability": "執行可觀測",
-  "settings.runtimeObservabilityHint": "聚合會話/效能監控、事件日誌瘦身與軌跡投影三面：監控看執行指標（perf 每 5s 採樣），events 輪轉給事件日誌瘦身，軌跡視圖是會話資料面的唯讀投影——三者同屬 events/perf 資料面。",
+  // tl2053 A2：採樣文案去重（錯位修正）——原卡頭 hint 內嵌「perf 每 5s 採樣」
+  // 重複效能監控正文，懸浮時緊貼會話監控行易被當成其 tooltip；採樣與保留細節
+  // 只保留在效能監控卡內（perfMonitorHint）一處。
+  "settings.runtimeObservabilityHint": "聚合監控、事件日誌瘦身與軌跡觀測三面（同屬 events/perf 資料面）：監控看執行指標（會話/效能兩張卡，採樣與保留細節見「效能監控」卡內說明），events 輪轉給事件日誌瘦身，軌跡視圖是會話資料面的唯讀投影。",
   // tl1309 卡③：「資源治理」合併卡（復用池/孤兒回收/監聽/本地服務/GC/閒置釋放）。
   "settings.resourceGovernance": "資源治理",
   // tl1309 卡④：「會話與任務面板」合併卡（會話圖牆/工作流面板/完成摘要）。

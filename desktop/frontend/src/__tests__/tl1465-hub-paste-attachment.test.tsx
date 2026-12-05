@@ -80,8 +80,6 @@ window.matchMedia = (() => ({
 const { LocaleProvider, preloadLocale } = await import("../lib/i18n");
 await preloadLocale("zh");
 // 草稿持久化默认关闭（App 启动时开启）——harness 手动开（与生产同链）。
-const { setComposerDraftPersistenceEnabled } = await import("../lib/composerDraftPersistence");
-setComposerDraftPersistenceEnabled(true);
 const { ChannelChatPanel, HUMAN_LOCAL } = await import("../components/ChannelChatPanel");
 const { ChannelWorkspacePanel } = await import("../components/ChannelWorkspacePanel");
 type ChannelChatBindings = import("../components/ChannelChatPanel").ChannelChatBindings;

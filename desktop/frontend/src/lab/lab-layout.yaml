@@ -426,19 +426,17 @@ groups:
       # 完成摘要（每轮结果卡）三散条并卡：三者同为「运行状态/产出的可视化
       # 面板面」（任务书④按先例归卡）。容器档 = 成员最高档（图墙推荐 →
       # 推荐）；卡内三行各读各的键、各写各的 setter，配置键零变化。
+      # tl2053 B3（用户图7「会话图墙移除，相当于常开，清理关闭false分支代码」）：
+      # sessionWall 成员行随撤开关退役——图墙恒开（命令面板「跳转会话」入口
+      # 常在），同页工作流面板/工作流模板/任务完成摘要三卡不动；档位注册表
+      # 标注保留（图墙 pick 徽章面），Go 渲染表条目退役走 feOnly 豁免。
       - id: sessionTaskPanels
         labelKey: settings.sessionTaskPanels
         tier: recommended
         # tl1741 返修：workflowPanel 成员行回归为无开关展示行——面板/模板常显
         # （主键+家族子键 workflowTemplates 已退役，deprecated 清单承接残留）。
-        onKeys: [experimentalSessionWall, experimentalCompletionSummary]
+        onKeys: [experimentalCompletionSummary]
         members:
-          - id: sessionWall
-            labelKey: settings.sessionWall
-            tier: recommended
-          # 任务 686：工作流可视化面板（palette 入口开 DAG 流程图）。tl1741
-          # 返修：稳定档无主开关——成员行保留档位展示（tl1487 二组⑤稳定档），
-          # 面板/模板常开；workflowTemplates 为 pane 附属展示行。
           - id: workflowPanel
             labelKey: settings.workflowPanel
             tier: stable
@@ -463,44 +461,9 @@ groups:
           - id: autoLoadOlder
             labelKey: settings.autoLoadOlder
             tier: recommended
-      # tl1309 卡④：sessionWall/workflowPanel/completionSummary 三散条迁出——
-      # 并入上方「会话与任务面板」合并卡（sessionTaskPanels）。
-      - id: subagentSuite
-        labelKey: settings.subagentSuite
-        # tl1933：experimentalSubagentPolicy 随子代理三档整体退役，onKeys/成员摘除。
-        onKeys: [experimentalSubagentPanel, experimentalSubagentDetail, experimentalSubagentTps]
-        members:
-          # tl1487 三组①：任务面板、子代理详情视图可选→推荐（用户 20261107
-          # 八组清单）。
-          - id: subagentPanel
-            labelKey: settings.subagentPanel
-            tier: recommended
-          - id: subagentDetail
-            labelKey: settings.subagentDetail
-            tier: recommended
-          - id: subagentTps
-            labelKey: settings.subagentTps
-            tier: optional
-      # tl1309 卡④：completionSummary 散条迁出——并入「会话与任务面板」卡。
-      # 任务 782：输入与选区（合并卡）——草稿持久化 + 选区快捷操作。容器
-      # 档 = 成员最高档（可选）。
-      - id: inputSelection
-        labelKey: settings.inputSelection
-        # tl1487 三组②：草稿持久化、选区快捷操作可选→推荐（用户 20261107
-        # 八组清单）；容器档=成员最高档，随成员升至推荐。
-        tier: recommended
-        onKeys: [experimentalComposerDraft, experimentalSelectionActions]
-        members:
-          - id: draftPersistence
-            labelKey: settings.draftPersistence
-            tier: recommended
-          - id: selectionActions
-            labelKey: settings.selectionActions
-            tier: recommended
-      # 任务 782④：opencodeGoUsage 迁出界面组（→任务 783 可观测性组
-      # 「用量监测」卡成员；迁出瞬间 pane 分支保留，入口随 783 落卡恢复）。
-      # 任务 992（用户 1018 21:34）：restartUpdate 归位回本卡——本文件随
-      # 1005 一并补同步（992 漏同步 drift 收口：成员+灯键与内置默认对齐）。
+      # tl2053 B2（用户图6「输入与选区移除，所有选项常开，清理 false 分支」）：
+      # 「输入与选区」页整页移除——草稿持久化/选区快捷操作恒开（存储异常自动
+      # 降级纯内存的保底保留），旧配置值忽略（deprecated 清单承接手写残留）。
       - id: updateFeedback
         labelKey: settings.updateFeedback
         onKeys: [experimentalFeedback, forkNotice, experimentalRestartUpdate]

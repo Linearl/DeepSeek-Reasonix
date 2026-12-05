@@ -188,7 +188,6 @@ async function renderMenu(props: Record<string, unknown> = {}) {
         <TranscriptSelectionMenu
           onAddToChat={(text: string) => void text}
           onQuickAction={async () => "RESULT:stub"}
-          quickActionsEnabled
           {...props}
         />
       </LocaleProvider>,

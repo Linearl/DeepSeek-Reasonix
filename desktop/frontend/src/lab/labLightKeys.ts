@@ -96,17 +96,16 @@ export const LAB_LIGHT_KEYS = {
   experimentalTrajectoryView: (s: SettingsView) => Boolean(s.experimentalTrajectoryView),
   experimentalTodoSidebar: (s: SettingsView) => Boolean(s.experimentalTodoSidebar),
   experimentalPromptHistoryPicker: (s: SettingsView) => Boolean(s.experimentalPromptHistoryPicker),
-  experimentalSessionWall: (s: SettingsView) => Boolean(s.experimentalSessionWall),
+  // tl2053 B3：experimentalSessionWall 谓词随撤开关退役摘除（图墙恒开）。
   // tl1741：experimentalWorkflowPanel / experimentalWorkflowTemplates 谓词随撤开关摘除。
-  experimentalSubagentPanel: (s: SettingsView) => Boolean(s.experimentalSubagentPanel),
-  experimentalSubagentDetail: (s: SettingsView) => Boolean(s.experimentalSubagentDetail),
-  // tl1933：experimentalSubagentPolicy 谓词随子代理三档整体退役摘除。
-  experimentalSubagentTps: (s: SettingsView) => Boolean(s.experimentalSubagentTps),
+  // tl2053 B1：experimentalSubagentPanel/Detail/Tps 谓词随子代理页整页移除摘除
+  // （3 能力恒开，旧配置值忽略）；tl1933：experimentalSubagentPolicy 谓词随子
+  // 代理三档整体退役摘除。
+  // tl2053 B2：experimentalComposerDraft/SelectionActions 谓词随输入与选区页
+  // 整页移除摘除（两能力恒开，存储异常降级保底保留）。
   experimentalCompletionSummary: (s: SettingsView) => Boolean(s.experimentalCompletionSummary),
   experimentalAutoLoadOlder: (s: SettingsView) => Boolean(s.experimentalAutoLoadOlder),
   experimentalSplitView: (s: SettingsView) => Boolean(s.experimentalSplitView),
-  experimentalComposerDraft: (s: SettingsView) => Boolean(s.experimentalComposerDraft),
-  experimentalSelectionActions: (s: SettingsView) => Boolean(s.experimentalSelectionActions),
   experimentalQuestionSearch: (s: SettingsView) => Boolean(s.experimentalQuestionSearch),
   // tl1487 四组：experimentalOpenCodeGoUsage 谓词随「不提供开关、始终打开」
   // 退役摘除（usageMonitoring 卡灯键随之清空）。

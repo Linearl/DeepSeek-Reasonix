@@ -85,8 +85,7 @@ export interface SettingsView {
   experimentalFeedbackNudge?: boolean;
   // Task 259: exposes the right-dock todo tab plus tab visibility/wrap settings.
   experimentalTodoSidebar?: boolean;
-  // Task 495: subagent panel package (dock tab + ended-card collapse).
-  experimentalSubagentPanel?: boolean;
+  // tl2053 B1：experimentalSubagentPanel 视图字段随子代理页移除退役（恒开）。
   // Task 505: session graph wall (palette 跳转会话 entry + grid wall).
   experimentalSessionWall?: boolean;
   // Task 261: composer history picker + narrowed ArrowUp trigger; boot snapshot.
@@ -119,8 +118,7 @@ export interface SettingsView {
   // 任务 742: heartbeat background mode (runs park their tab detached after
   // submit; default off). The engine reads the switch at call time.
   experimentalHeartbeatBackground?: boolean;
-  // Task 507: subagent detail view (row click → read-only in-dock detail + back).
-  experimentalSubagentDetail?: boolean;
+  // tl2053 B1：experimentalSubagentDetail 视图字段随页移除退役（恒走增强形态）。
   // Task 651: tab permission indicator (badge | off | background), resolved server-side
   // (legacy 504 tint bool folds in).
   tabPermissionIndicator?: string;
@@ -129,8 +127,7 @@ export interface SettingsView {
   experimentalContextBudget?: boolean;
   experimentalResearchBudget?: boolean;
   experimentalQuestionSearch?: boolean;
-  // tl1933: experimentalSubagentPolicy removed with the retired three-tier delegation policy.
-  experimentalSubagentTps?: boolean;
+  // tl2053 B1：experimentalSubagentTps 视图字段随页移除退役（读数恒显）。
   experimentalCompletionSummary?: boolean;
   // tl1787 件⑤/A: tl1397/tl1419 ranges 主动局部压缩族读数（此前仅 config 键，
   // 无设置面读数）。两开关默认关；窗口两键 0 = 内置默认。
@@ -318,9 +315,9 @@ export interface SettingsView {
   experimentalModelCapabilityFilter?: boolean;
   experimentalProactiveCompact?: boolean;
   proactiveCompactCooldownMinutes?: number;
-  experimentalComposerDraft?: boolean;
+  // tl2053 B2：experimentalComposerDraft 视图字段随页移除退役（草稿恒持久化）。
   /** Task 369: selection quick-actions floating card (translate/explain). */
-  experimentalSelectionActions?: boolean;
+  // tl2053 B2：experimentalSelectionActions 视图字段随页移除退役（悬浮卡恒开）。
   /** tl1817: read-aloud MiMo TTS transport (interactionPresentation lab member; off = system speechSynthesis). */
   experimentalMimoTts?: boolean;
   // Task 297: cold-cache compact pass (lab storage cost card).

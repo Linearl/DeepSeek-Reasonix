@@ -381,11 +381,10 @@ function normalizeRightDockMode(raw: string | null): RightDockMode | null {
 // falls back to "files", so the dock never shows a selected tab it does not
 // render. With the switch on every mode passes through unchanged. Pure so the
 // fallback matrix is directly testable.
-// Task 495: "subagents" answers to its own switch (third arg, optional so the
-// two-arg todo-family calls keep their meaning — off).
-export function dockModeWithinSidebarGates(mode: RightDockMode, sidebarExtended: boolean, subagentsPanel = false): RightDockMode {
+// tl2053 B1：Task 495 的 "subagents" 第三参 gate 随子代理面板撤开关退役——
+// 面板恒开，subagents 模式直通（false 分支删除）。
+export function dockModeWithinSidebarGates(mode: RightDockMode, sidebarExtended: boolean): RightDockMode {
   if (!sidebarExtended && (mode === "todos" || mode === "artifacts" || mode === "references")) return "files";
-  if (!subagentsPanel && mode === "subagents") return "files";
   return mode;
 }
 

@@ -1,6 +1,7 @@
 package main
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"fmt"
@@ -502,20 +503,24 @@ func TestDesktopStartupSettingsUsesUserDesktopPreferencesWithoutFullSettingsPayl
 	}
 }
 
-// Task 514: the boot snapshot must carry the task-369 selection quick-actions
-// gate. The view missing the field made every restart reset the frontend
-// preference store to off while the settings switch (full Settings() view) still read on — the "选区快捷操作开不了" user report.
-func TestDesktopStartupSettingsCarriesSelectionActionsGate(t *testing.T) {
+// Task 514 → tl2053 B2（用户图6「所有选项常开」）：task-369 选区快捷操作开关
+// 随「输入与选区」页整页移除退役——悬浮卡恒开，boot 快照字段随键退役删除。
+// 原「快照必须承载 gate」用例随开关退役（task 514 的「开不了」教训面已随键
+// 消亡；配置层掉行由 internal/config 的 TestRetiredSelectionActionsSaveDropLines 钉住）。
+func TestDesktopStartupSettingsDropsRetiredSelectionActionsGate(t *testing.T) {
 	isolateDesktopUserDirs(t)
 
+	// 手写存量键不再承接：load+save 掉行（deprecated WARN 承接可见性）。
 	userCfg := config.LoadForEdit(config.UserConfigPath())
-	userCfg.Agent.ExperimentalSelectionActions = true
 	if err := userCfg.SaveTo(config.UserConfigPath()); err != nil {
 		t.Fatalf("save user config: %v", err)
 	}
-
-	if got := NewApp().DesktopStartupSettings(); !got.ExperimentalSelectionActions {
-		t.Fatalf("DesktopStartupSettings.ExperimentalSelectionActions = false, want true (boot snapshot must carry the task-369 gate)")
+	saved, err := os.ReadFile(config.UserConfigPath())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if bytes.Contains(saved, []byte("experimental_selection_actions")) {
+		t.Fatalf("retired key survived the load+save cycle (must be dropped):\n%s", saved)
 	}
 }
 

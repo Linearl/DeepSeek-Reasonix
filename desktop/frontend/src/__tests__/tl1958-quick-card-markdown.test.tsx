@@ -217,7 +217,7 @@ async function mountMenu(
             resetKey: tabId,
             tabId,
             onAddToChat: () => {},
-            quickActionsEnabled: true,
+           
             onQuickAction: runner,
           }),
         ),

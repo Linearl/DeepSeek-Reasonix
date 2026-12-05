@@ -109,8 +109,6 @@ window.localStorage.clear();
 // 草稿跨重启持久化是 opt-in（App 从 settings.experimentalComposerDraft 打开；
 // 铁律 2 默认关）。分键验收走持久化路径 = 最强面；内存路径（同挂载换键）
 // 由 Composer 既有 draftKey 切换链承担。
-const { setComposerDraftPersistenceEnabled } = await import("../lib/composerDraftPersistence");
-setComposerDraftPersistenceEnabled(true);
 
 let passed = 0;
 function ok(cond: unknown, label: string): void {
