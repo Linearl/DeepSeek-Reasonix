@@ -521,6 +521,12 @@ type Controller struct {
 	// lifetime: swapped together on session rotation.
 	sessionSettings sessionSettings
 	sessionPath     string
+	// checkpointDrift carries the tl2024 read-side verdict from the session
+	// load that most recently bound this controller (captured in Resume; see
+	// session_checkpoint_drift.go). Advisory only — the desktop meta probe
+	// surfaces it as a banner; no save path consults it. Guarded by mu like
+	// sessionPath, whose swaps set/clear it.
+	checkpointDrift *agent.SessionCheckpointDrift
 	// sessionTemp owns the logical-session private temporary directory shared
 	// by Bash calls. Retained for this Controller's lifetime; rotated on
 	// /new, /clear, resume of another session, and branch switches.
@@ -5125,6 +5131,16 @@ func (c *Controller) Resume(s *agent.Session, path string) {
 	c.mu.Lock()
 	c.sessionPath = path
 	c.guardianPath = guardian.PathFor(path)
+	// tl2024: carry the load-side checkpoint-drift verdict into the controller.
+	// A fresh disk load with a verdict sets it; a bind to a different session
+	// without one clears any previous verdict; a same-path hot rebuild with an
+	// in-memory session (AdoptHistory / prompt rewrap) keeps the verdict — the
+	// disk state it describes has not changed.
+	if s != nil && s.CheckpointDrift() != nil {
+		c.checkpointDrift = s.CheckpointDrift()
+	} else if prevPath != path {
+		c.checkpointDrift = nil
+	}
 	c.mu.Unlock()
 	tr.record("set_session", resumeNow().Sub(setSessStart))
 	projStart := resumeNow()
@@ -6463,6 +6479,16 @@ func (c *Controller) SessionPath() string {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	return c.sessionPath
+}
+
+// CheckpointDriftSnapshot returns the tl2024 read-side verdict from the last
+// session bind (ok=false when none). Probed by the desktop meta assembly via
+// the ImageInputSnapshot interface-probe precedent, so SessionAPI
+// implementations without the method stay unaffected.
+func (c *Controller) CheckpointDriftSnapshot() (*agent.SessionCheckpointDrift, bool) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	return c.checkpointDrift, c.checkpointDrift != nil
 }
 
 func (c *Controller) parentSessionID() string {

@@ -183,20 +183,28 @@ type Meta struct {
 	// surface-move marker — the frontend accepts a path-changing push only when
 	// this generation strictly advances, so stale pushes from the outgoing
 	// session can never clobber a settled tab. Additive omitempty field.
-	SessionGeneration     uint64 `json:"sessionGeneration,omitempty"`
-	Cwd                   string `json:"cwd"`
-	WorkspaceRoot         string `json:"workspaceRoot,omitempty"`
-	WorkspaceName         string `json:"workspaceName,omitempty"`
-	WorkspacePath         string `json:"workspacePath,omitempty"`
-	GitBranch             string `json:"gitBranch,omitempty"`
-	ImageInputEnabled     bool   `json:"imageInputEnabled"`
-	AudioInputEnabled     bool   `json:"audioInputEnabled"` // task 1008: audio attachment entry gate
-	VideoInputEnabled     bool   `json:"videoInputEnabled"` // tl1767: video attachment entry gate
-	VisionFallbackEnabled bool   `json:"visionFallbackEnabled,omitempty"`
-	AutoApproveTools      bool   `json:"autoApproveTools"`
-	Bypass                bool   `json:"bypass"` // legacy JSON key for YOLO/full-access tool auto-approval
-	CollaborationMode     string `json:"collaborationMode"`
-	ToolApprovalMode      string `json:"toolApprovalMode"`
+	SessionGeneration uint64 `json:"sessionGeneration,omitempty"`
+	// SessionCheckpointDrift (tl2024) mirrors the read-side verdict from the
+	// session load behind this tab's controller: the .jsonl checkpoint decodes
+	// differently from the authoritative event-log replay while carrying a
+	// newer checkpoint mtime — the external-checkpoint-edit signature (manual
+	// merge / editor / sync tool; the 2026-12-04 15:03 scene). Advisory only:
+	// the frontend renders a non-blocking banner; nothing is blocked.
+	// Additive omitempty field (SessionGeneration precedent). Nil = none.
+	SessionCheckpointDrift *SessionCheckpointDriftView `json:"sessionCheckpointDrift,omitempty"`
+	Cwd                    string                      `json:"cwd"`
+	WorkspaceRoot          string                      `json:"workspaceRoot,omitempty"`
+	WorkspaceName          string                      `json:"workspaceName,omitempty"`
+	WorkspacePath          string                      `json:"workspacePath,omitempty"`
+	GitBranch              string                      `json:"gitBranch,omitempty"`
+	ImageInputEnabled      bool                        `json:"imageInputEnabled"`
+	AudioInputEnabled      bool                        `json:"audioInputEnabled"` // task 1008: audio attachment entry gate
+	VideoInputEnabled      bool                        `json:"videoInputEnabled"` // tl1767: video attachment entry gate
+	VisionFallbackEnabled  bool                        `json:"visionFallbackEnabled,omitempty"`
+	AutoApproveTools       bool                        `json:"autoApproveTools"`
+	Bypass                 bool                        `json:"bypass"` // legacy JSON key for YOLO/full-access tool auto-approval
+	CollaborationMode      string                      `json:"collaborationMode"`
+	ToolApprovalMode       string                      `json:"toolApprovalMode"`
 	// Autopilot is the RAW first-axis flag (task 465 two-axis matrix). The
 	// synthesized CollaborationMode label orders plan>goal>autopilot, so a
 	// goal × autopilot tab reports "goal" and the composer could no longer see the unattended state it must show; the raw flag keeps both axes visible at once.
@@ -222,6 +230,17 @@ type Meta struct {
 	// Remote marks a remote session tab; its readiness is carried by the
 	// remote-tab state channel rather than a local controller.
 	Remote *RemoteTabRef `json:"remote,omitempty"`
+}
+
+// SessionCheckpointDriftView is the tl2024 wire shape for the checkpoint-drift
+// verdict: message counts on both sides plus the two file times. Digest hexes
+// stay in the desktop log (the full values) — the banner needs only the
+// shape/counts to explain what happened.
+type SessionCheckpointDriftView struct {
+	ReplayMessages      int   `json:"replayMessages"`
+	CheckpointMessages  int   `json:"checkpointMessages"`
+	CheckpointMtimeUnix int64 `json:"checkpointMtimeUnix,omitempty"`
+	EventsMtimeUnix     int64 `json:"eventsMtimeUnix,omitempty"`
 }
 
 type GoalRuntimeView struct {
@@ -366,39 +385,57 @@ func (a *App) MetaForTab(tabID string) Meta {
 		sessionRevision = branchMeta.Revision
 		sessionDigest = branchMeta.ContentDigest
 	}
+	// tl2024: probe the controller for the read-side checkpoint-drift verdict
+	// captured at its last session bind (ImageInputSnapshot interface-probe
+	// precedent). Nil for controllers without the method (test fakes) and for
+	// sessions whose load found no drift — the banner stays absent either way.
+	var checkpointDrift *SessionCheckpointDriftView
+	if capability, ok := snap.ctrl.(interface {
+		CheckpointDriftSnapshot() (*agent.SessionCheckpointDrift, bool)
+	}); ok {
+		if drift, has := capability.CheckpointDriftSnapshot(); has && drift != nil {
+			checkpointDrift = &SessionCheckpointDriftView{
+				ReplayMessages:      drift.ReplayMessages,
+				CheckpointMessages:  drift.CheckpointMessages,
+				CheckpointMtimeUnix: drift.CheckpointMtimeUnix,
+				EventsMtimeUnix:     drift.EventsMtimeUnix,
+			}
+		}
+	}
 	return Meta{
-		Label:                 snap.label,
-		Ready:                 runtimeView.Phase == sessionRuntimeReady && snap.ctrl != nil,
-		Runtime:               runtimeView,
-		StartupErr:            snap.startupErr,
-		EventChannel:          eventChannel,
-		SessionPath:           sessionPath,
-		SessionRevision:       sessionRevision,
-		SessionDigest:         sessionDigest,
-		SessionGeneration:     tab.SessionGeneration,
-		Cwd:                   cwd,
-		WorkspaceRoot:         cwd,
-		WorkspaceName:         tabWorkspaceNameForScope(snap.scope, cwd),
-		WorkspacePath:         cwd,
-		GitBranch:             extras.gitBranch,
-		ImageInputEnabled:     extras.imageInputEnabled,
-		AudioInputEnabled:     extras.audioInputEnabled,
-		VideoInputEnabled:     extras.videoInputEnabled,
-		VisionFallbackEnabled: extras.visionFallbackEnabled,
-		AutoApproveTools:      autoApproveTools,
-		Bypass:                autoApproveTools,
-		CollaborationMode:     collaborationMode,
-		TokenMode:             tokenMode,
-		AgentPreset:           agentPreset,
-		ToolApprovalMode:      toolApprovalMode,
-		Autopilot:             snap.autopilot,
-		Goal:                  goal,
-		GoalStatus:            goalStatus,
-		GoalRuntime:           goalRuntimeViewFromController(snap.ctrl),
-		GoalObject:            goalObjectFromController(snap.ctrl),
-		CanonicalTodos:        ctrlTodos(snap.ctrl),
-		DismissedTodoBatches:  a.dismissedTodoBatchesForSession(sessionPath),
-		PinnedFiles:           buildPinnedContext(snap.workspaceRoot, tab.GetPinnedFiles()).Infos,
+		Label:                  snap.label,
+		Ready:                  runtimeView.Phase == sessionRuntimeReady && snap.ctrl != nil,
+		Runtime:                runtimeView,
+		StartupErr:             snap.startupErr,
+		EventChannel:           eventChannel,
+		SessionPath:            sessionPath,
+		SessionRevision:        sessionRevision,
+		SessionDigest:          sessionDigest,
+		SessionGeneration:      tab.SessionGeneration,
+		SessionCheckpointDrift: checkpointDrift,
+		Cwd:                    cwd,
+		WorkspaceRoot:          cwd,
+		WorkspaceName:          tabWorkspaceNameForScope(snap.scope, cwd),
+		WorkspacePath:          cwd,
+		GitBranch:              extras.gitBranch,
+		ImageInputEnabled:      extras.imageInputEnabled,
+		AudioInputEnabled:      extras.audioInputEnabled,
+		VideoInputEnabled:      extras.videoInputEnabled,
+		VisionFallbackEnabled:  extras.visionFallbackEnabled,
+		AutoApproveTools:       autoApproveTools,
+		Bypass:                 autoApproveTools,
+		CollaborationMode:      collaborationMode,
+		TokenMode:              tokenMode,
+		AgentPreset:            agentPreset,
+		ToolApprovalMode:       toolApprovalMode,
+		Autopilot:              snap.autopilot,
+		Goal:                   goal,
+		GoalStatus:             goalStatus,
+		GoalRuntime:            goalRuntimeViewFromController(snap.ctrl),
+		GoalObject:             goalObjectFromController(snap.ctrl),
+		CanonicalTodos:         ctrlTodos(snap.ctrl),
+		DismissedTodoBatches:   a.dismissedTodoBatchesForSession(sessionPath),
+		PinnedFiles:            buildPinnedContext(snap.workspaceRoot, tab.GetPinnedFiles()).Infos,
 	}
 }
 
