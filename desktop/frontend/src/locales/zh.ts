@@ -2082,9 +2082,6 @@ export const zh: Record<DictKey, string> = {
   // 完成通知里的模型位回退显示本词条。
   "projectTree.coldBatchCompactConversationModel": "对话模型",
   "projectTree.coldBatchCompactFailures": "失败明细：{items}",
-  // tl2038：Global 批量在未配压缩模型时回退对话模型（tl2036 R4 口径），
-  // 完成通知里的模型位回退显示本词条。
-  "projectTree.coldBatchCompactConversationModel": "对话模型",
   "projectTree.reloadSessions": "重载会话列表",
   "projectTree.reloadSessionsDone": "已清理 {n} 条残留并重载列表",
   // tl1543：启动目录扫描预算打满降级（后台继续扫描，界面可用）+ 可重试。
