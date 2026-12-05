@@ -883,62 +883,14 @@ export function CapsuleIndicator({
     [detailItems, detailLiveStreamId, detailLiveReasoningComplete],
   );
   const hasDetailContent = displayDetailItems.length > 0;
-  // tl1928 live4: aggregate active sub-agent TPS onto the composer capsule
-  // trigger button itself using the same wire SubagentProgress + 1s JobView.tps
-  // SSOT, deduplicated across runningEntries, runningArtifacts, and
-  // subagentProgress so one streaming sub-agent is never double-counted.
-  const triggerTpsValue = useMemo(() => {
-    if (!hasRunning) return 0;
-    let total = 0;
-    const seenProgress = new Set<object>();
-    const seenKeys = new Set<string>();
-    const noteKey = (k: string | undefined) => {
-      if (k) seenKeys.add(k);
-    };
-    for (const entry of groups.agents) {
-      const isSub = entry.job.kind === "subagent";
-      const liveProg = lookupSubagentLiveProgress(subagentProgress, {
-        ref: isSub ? entry.job.id : undefined,
-        callId: entry.job.parentToolCallId,
-        itemId: entry.job.id,
-      });
-      if (liveProg) {
-        if (seenProgress.has(liveProg)) continue;
-        seenProgress.add(liveProg);
-        noteKey(liveProg.ref);
-      }
-      noteKey(entry.job.id);
-      noteKey(entry.job.parentToolCallId);
-      const tps = resolveSubagentTps(liveProg, entry.job.tps, true);
-      if (tps) total += tps;
-    }
-    for (const view of runningArtifacts) {
-      if (seenKeys.has(view.ref) || (view.parentToolCallId && seenKeys.has(view.parentToolCallId))) continue;
-      const liveProg = lookupSubagentLiveProgress(subagentProgress, {
-        ref: view.ref,
-        callId: view.parentToolCallId,
-      });
-      if (liveProg) {
-        if (seenProgress.has(liveProg)) continue;
-        seenProgress.add(liveProg);
-      }
-      noteKey(view.ref);
-      noteKey(view.parentToolCallId);
-      const liveRunning = !liveProg || !isTerminalSubagentPhase(liveProg.phase);
-      const tps = resolveSubagentTps(liveProg, undefined, liveRunning);
-      if (tps) total += tps;
-    }
-    if (total === 0 && subagentProgress) {
-      for (const prog of Object.values(subagentProgress)) {
-        if (!prog || seenProgress.has(prog)) continue;
-        seenProgress.add(prog);
-        const tps = resolveSubagentTps(prog, undefined, true);
-        if (tps) total += tps;
-      }
-    }
-    return total;
-  }, [hasRunning, groups.agents, runningArtifacts, subagentProgress]);
-  const triggerTpsLabel = hasRunning ? formatSubagentTps(triggerTpsValue, labFlagEnabled("subagentTps")) : "";
+  // tl2031: the aggregated trigger-button TPS readout (tl1928 live4) is
+  // retired — the collapsed toolbar entry no longer renders any `~N tok/s`
+  // (user feedback 20261205: the number belongs inside the「任务与子代理」
+  // panel, where every running row still streams its own live TPS via
+  // resolveSubagentTps below; the status-bar readout is unaffected). The
+  // running-count badge stays so the entry still signals "something is
+  // running". Reintroducing a trigger readout is guarded red by
+  // tl2031-capsule-trigger-tps-hidden.test.tsx.
 
   return (
     <span className="capsule" data-capsule-count={runningCount} data-capsule-ended-count={ended.length}>
@@ -961,11 +913,8 @@ export function CapsuleIndicator({
             {runningCount}
           </span>
         )}
-        {hasRunning && triggerTpsLabel && (
-          <span className="capsule__tps" data-capsule-trigger-tps={String(Math.round(triggerTpsValue))}>
-            {triggerTpsLabel}
-          </span>
-        )}
+        {/* tl2031: collapsed-trigger TPS readout retired — no `~N tok/s` on
+            the toolbar entry (numbers live inside the panel rows only). */}
       </button>
       <AnchoredPopover open={open} anchorRef={triggerRef} onClose={close} className={`capsule-panel${selected || bashDetail ? " capsule-panel--detail" : ""}`} align="start">
         <section role="dialog" aria-label={t("composer.capsuleTitle")}>

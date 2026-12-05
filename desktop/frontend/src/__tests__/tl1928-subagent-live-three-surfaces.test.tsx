@@ -583,13 +583,16 @@ process.stdout.write("\n4. Static dual-fail wiring guards (all 3 surfaces)\n");
   // 切 tab / 父轮结束后三面不再跳出流式。守卫意图不变（App→Dock / App→Composer
   // →Capsule 的接线存在性）。
   ok(appSrc.includes("liveProgressByKey={mergedSubagentLiveProgress}") && appSrc.includes("mergeSubagentLiveProgressMaps") && appSrc.includes("mergeActiveTabJobs") && dockSrc.includes("enrichRunningSubagentsWithLiveProgress"), "guard ②: App -> SubagentsDockPanel wired with activeTabJobs, liveProgressByKey(merged) & enrichment");
-  ok(appSrc.includes("capsuleJobs={activeTabJobs}") && appSrc.includes("capsuleSubagentProgress={mergedSubagentLiveProgress}") && composerSrc.includes("subagentProgress={capsuleSubagentProgress}") && capsuleSrc.includes("data-capsule-trigger-tps"), "guard ③: App -> Composer -> CapsuleIndicator wired with activeTabJobs, subagentProgress(merged) & trigger TPS");
+  // tl2031: the collapsed-trigger TPS readout is retired — guard flips to
+  // "wired, and no trigger TPS surface" (numbers live in panel rows only).
+  ok(appSrc.includes("capsuleJobs={activeTabJobs}") && appSrc.includes("capsuleSubagentProgress={mergedSubagentLiveProgress}") && composerSrc.includes("subagentProgress={capsuleSubagentProgress}") && !capsuleSrc.includes("data-capsule-trigger-tps"), "guard ③: App -> Composer -> CapsuleIndicator wired with activeTabJobs + subagentProgress(merged), trigger TPS retired (tl2031)");
 }
 
 // ---------------------------------------------------------------------------
 // 5. tl1928 live4: Real user view surfaces — background task survival across
 //    turn_done/runtime_status/history_rebase + monotonic DOM growth counts +
-//    Capsule trigger TPS + Dock identity-upgrade stability + dual-fail proofs
+//    collapsed-trigger TPS retirement (tl2031) + Dock identity-upgrade
+//    stability + dual-fail proofs
 // ---------------------------------------------------------------------------
 process.stdout.write("\n5. tl1928 live4: Background task survival, DOM incremental growth & dual-fail proofs\n");
 {
@@ -828,7 +831,8 @@ process.stdout.write("\n5. tl1928 live4: Background task survival, DOM increment
   document.body.appendChild(hostCap);
   const rootCap = createRoot(hostCap);
 
-  // Trigger shows live ~12 tok/s from fresh BackgroundRuntimes merged activeTabJobs BEFORE even opening the popover!
+  // tl2031: the collapsed trigger NEVER shows a TPS readout — even with live
+  // wire progress flowing, the toolbar entry stays numberless (badge only).
   await act(async () => {
     rootCap.render(createElement(LocaleProvider, null, createElement(CapsuleIndicator, {
       jobs: mergedJobs,
@@ -838,9 +842,10 @@ process.stdout.write("\n5. tl1928 live4: Background task survival, DOM increment
     })));
   });
   eq(hostCap.querySelector(".capsule__badge")?.textContent, "1", "live4 ③ Capsule trigger keeps pure numeric running count badge");
-  ok((hostCap.querySelector("[data-capsule-trigger-tps]")?.textContent ?? "").includes("~12 tok/s"), "live4 ③ Capsule trigger displays live ~12 tok/s directly on composer entry button");
+  eq(hostCap.querySelector("[data-capsule-trigger-tps]"), null, "tl2031 ③ collapsed trigger renders no TPS readout even with fresh live jobs");
 
-  // Updating wire subagentProgress updates trigger TPS in real time (12 -> 29 tok/s).
+  // Updating wire subagentProgress must not resurrect a trigger TPS readout
+  // (tl2031: panel rows are the only TPS surface inside the popover).
   const capLiveState = dispatch(initialState, [
     { kind: "tool_progress", tool: { id: "bg-call-1", name: SUBAGENT_PROGRESS_STATUS, output: "responding", readOnly: false, tokensPerSec: 29, subagentRef: "sa_bg_1" } },
   ]);
@@ -853,9 +858,10 @@ process.stdout.write("\n5. tl1928 live4: Background task survival, DOM increment
       onListSubagents: async () => [],
     })));
   });
-  ok((hostCap.querySelector("[data-capsule-trigger-tps]")?.textContent ?? "").includes("~29 tok/s"), "live4 ③ Capsule trigger updates to live wire ~29 tok/s");
+  eq(hostCap.querySelector("[data-capsule-trigger-tps]"), null, "tl2031 ③ live wire progress (~29 tok/s) does not resurrect the trigger TPS readout");
 
-  // Dual-fail ③b: detaching subagentProgress AND using stale zero-tps jobs removes [data-capsule-trigger-tps] from composer entry!
+  // Dual-fail ③b (tl2031 flip): stale jobs + detached progress — trigger stays
+  // numberless regardless of data freshness.
   await act(async () => {
     rootCap.render(createElement(LocaleProvider, null, createElement(CapsuleIndicator, {
       jobs: staleJobs,
@@ -865,9 +871,10 @@ process.stdout.write("\n5. tl1928 live4: Background task survival, DOM increment
       onListSubagents: async () => [],
     })));
   });
-  eq(hostCap.querySelector("[data-capsule-trigger-tps]"), null, "live4 ③ dual-fail: without wire subagentProgress or fresh JobView.tps, capsule trigger hides TPS");
+  eq(hostCap.querySelector("[data-capsule-trigger-tps]"), null, "tl2031 ③ stale data path also stays numberless on the collapsed trigger");
 
-  // Lab flag OFF hides trigger TPS cleanly while keeping badge intact.
+  // Lab flag OFF/ON is irrelevant to the trigger now (unconditionally hidden);
+  // badge must stay intact either way.
   applyLabFlags({ subagentTps: false });
   await act(async () => {
     rootCap.render(createElement(LocaleProvider, null, createElement(CapsuleIndicator, {
@@ -878,9 +885,19 @@ process.stdout.write("\n5. tl1928 live4: Background task survival, DOM increment
       onListSubagents: async () => [],
     })));
   });
-  eq(hostCap.querySelector("[data-capsule-trigger-tps]"), null, "live4 ③ Capsule trigger hides TPS when subagentTps lab flag is OFF");
+  eq(hostCap.querySelector("[data-capsule-trigger-tps]"), null, "tl2031 ③ trigger stays numberless with subagentTps lab flag OFF");
   eq(hostCap.querySelector(".capsule__badge")?.textContent, "1", "live4 ③ Capsule trigger keeps running badge when subagentTps flag is OFF");
   applyLabFlags({ subagentTps: true });
+  await act(async () => {
+    rootCap.render(createElement(LocaleProvider, null, createElement(CapsuleIndicator, {
+      jobs: mergedJobs,
+      subagents: [],
+      subagentProgress: capLiveState.subagentLiveProgress,
+      sessionPath: "C:/session.jsonl",
+      onListSubagents: async () => [],
+    })));
+  });
+  eq(hostCap.querySelector("[data-capsule-trigger-tps]"), null, "tl2031 ③ trigger stays numberless even with subagentTps lab flag ON (unconditional hide)");
 
   await act(async () => rootCap.unmount());
   hostCap.remove();

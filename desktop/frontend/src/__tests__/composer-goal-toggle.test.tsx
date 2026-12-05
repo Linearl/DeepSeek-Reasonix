@@ -2336,7 +2336,8 @@ console.log("\ncomposer goal toggle");
       revision: 0, paused: false, recovered: false, items: [], itemsCount: 0,
       bytes: 0, maxItems: 64, maxBytes: 64 * 1024 * 1024,
     }),
-    EnqueueInboxFollowupWithInvocations: async (_tabId, _display, input, invocations) => {
+    // tl2031 随件: 主线预存 TS7006×4（隐式 any，基线未登记）顺手清零。
+    EnqueueInboxFollowupWithInvocations: async (_tabId: string, _display: string, input: string, invocations: StructuredInvocationSubmit["invocations"]) => {
       queued = { submit: input, invocations };
       return { itemId: "durable-entity", disposition: "queued_followup", position: 1, paused: false };
     },
