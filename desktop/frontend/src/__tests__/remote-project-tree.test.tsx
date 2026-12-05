@@ -52,7 +52,6 @@ const paletteSource = readFileSync(resolve(here, "../app-runtime/usePaletteComma
 const todoPanelSource = readFileSync(resolve(here, "../app-runtime/useTodoPanelCommands.ts"), "utf8");
 const terminalCommandsSource = readFileSync(resolve(here, "../app-runtime/useTerminalPanelCommands.ts"), "utf8");
 const composerRouterSource = readFileSync(resolve(here, "../app-runtime/useComposerRouter.ts"), "utf8");
-const runtimeViewSource = readFileSync(resolve(here, "../app-shell/AppRuntimeView.tsx"), "utf8");
 const submissionAdapterSource = readFileSync(resolve(here, "../app-runtime/desktopSubmissionAdapter.ts"), "utf8");
 const explicitEnsureSource = remoteSource.match(
   /const ensureRemoteGroupSessions[\s\S]*?\n  const openRemoteWindow/,
@@ -197,13 +196,11 @@ ok(
 ok(
   /const visibleRuntimeState = remoteSurfaceActive \? remoteSession\.transcript : state/.test(appSource) &&
     /tabId=\{remoteSurfaceActive \? undefined : activeTabId\}/.test(appSource) &&
-    /onCancelJob: core\.remoteSurfaceActive \? core\.remoteSession\.cancelJob : runtime\.composer\.cancelJob/.test(runtimeViewSource) &&
     /backgroundRuntimes: remote \? \[\] : backgroundRuntimes/.test(projectionSource),
   "remote status and context chrome never fall back to local session telemetry",
 );
 ok(
   /turnPhase: runtime\.turnPhase, turnStartAt: runtime\.turnStartAt,/.test(projectionSource) &&
-    /liveStore: core\.remoteSession\.liveStore/.test(runtimeViewSource) &&
     /goalRuntime: remote \? remote\.goalRuntime : local\.meta\?\.goalRuntime/.test(projectionSource) &&
     /context=\{visibleRuntimeState\.context\}/.test(appSource),
   "remote composer timing, tokens, live stream, and cost use the visible remote runtime",
@@ -229,7 +226,6 @@ ok(
   /if \(!input\.enabled\) return;/.test(terminalCommandsSource) &&
     /enabled: conversationView\.localToolsEnabled/.test(compositionSource) &&
     /localToolsEnabled: !remoteActive/.test(projectionSource) &&
-    /open: shell\.terminalPanelOpen && !core\.remoteSurfaceActive/.test(runtimeViewSource) &&
     /disabled=\{!terminalEnabled\}/.test(topicbarMenuSource),
   "remote surfaces disable terminal shortcuts, mounting, and menu actions",
 );

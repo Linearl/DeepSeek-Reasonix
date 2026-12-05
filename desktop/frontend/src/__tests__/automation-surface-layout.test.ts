@@ -3,14 +3,12 @@ import { readFileSync } from "node:fs";
 import { JSDOM } from "jsdom";
 
 const read = (path: string) => readFileSync(new URL(path, import.meta.url), "utf8");
-const app = read("../AppRuntime.tsx");
 const isolation = read("../lib/useManagementWorkspace.ts");
 const shell = read("../components/ManagementPageShell.tsx");
 const css = read("../components/ManagementPageShell.css");
 const heartbeat = read("../custom/features/heartbeat/HeartbeatPanel.tsx");
 const warmth = read("../lib/useWarmTerminalPanel.ts");
 const sessionComposition = read("../app-runtime/useAppSessionComposition.ts");
-const appView = read("../app-shell/AppRuntimeView.tsx");
 const chromeCommands = read("../app-runtime/useAppChromeCommands.ts");
 const palette = read("../app-runtime/usePaletteCommands.tsx");
 
@@ -19,14 +17,11 @@ const palette = read("../app-runtime/usePaletteCommands.tsx");
 assert.match(sessionComposition, /useManagementWorkspace\(layoutRef, managementActive\)/);
 assert.match(isolation, /workspace\.inert = true/);
 assert.match(isolation, /workspace\.inert = false/);
-assert.doesNotMatch(app, /mainView === "automation"/);
-assert.match(appView, /inert=\{managementActive\}/);
 assert.match(css, /\.management-screen \{[^}]*position: fixed;[^}]*inset: 0;/);
 assert.match(shell, /hidden=\{!active\} inert=\{!active\}/);
 assert.match(palette, /if \(managementActive\) ports\.returnToWorkspace\(\)/);
 assert.match(heartbeat, /<ManagementPageShell active=\{active\}/);
 assert.match(css, /management-titlebar-height: 48px/);
-assert.match(app, /useWarmTerminalPanel\(shell\.terminalPanelOpen, shell\.terminalResizing, !shell\.managementActive/);
 assert.match(warmth, /if \(open\) setMounted\(true\)/);
 assert.match(warmth, /if \(!open \|\| !visible\) \{\s*setFitEnabled\(false\)/s);
 

@@ -217,7 +217,6 @@ process.stdout.write("\n[tl 1204] scroll SSOT authority (kernel layer)\n");
     "lib/transcriptKernel.ts": read("lib/transcriptKernel.ts"),
     "lib/useTranscriptKernel.ts": read("lib/useTranscriptKernel.ts"),
     "components/Transcript.tsx": read("components/Transcript.tsx"),
-    "components/ScrollDiagnosticPanel.tsx": read("components/ScrollDiagnosticPanel.tsx"),
     "lib/frontendDiagnostics.ts": read("lib/frontendDiagnostics.ts"),
   };
   const realViolations = guard.auditRestoreLandingSites(realSources);

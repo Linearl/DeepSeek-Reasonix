@@ -26,9 +26,6 @@ function ok(cond: boolean, label: string) {
 const here = path.dirname(fileURLToPath(import.meta.url));
 const frontendRoot = path.resolve(here, "..", "..");
 const chatPane = fs.readFileSync(path.join(frontendRoot, "src/app-shell/ChatPaneRegion.tsx"), "utf8");
-const runtimeView = fs.readFileSync(path.join(frontendRoot, "src/app-shell/AppRuntimeView.tsx"), "utf8");
-const appRuntime = fs.readFileSync(path.join(frontendRoot, "src/AppRuntime.tsx"), "utf8");
-const switchSrc = fs.readFileSync(path.join(frontendRoot, "src/app-shell/TopicbarSurfaceSwitch.tsx"), "utf8");
 // 1112: the component body moved to trajectoryViewBody.tsx (CSS-free, tsx-runnable);
 // TrajectoryView.tsx is now the CSS-mounting re-export shim.
 const trajViewEntry = fs.readFileSync(path.join(frontendRoot, "src/components/TrajectoryView.tsx"), "utf8");
@@ -82,21 +79,8 @@ ok(chatPane.includes("const TrajectoryView = lazy("), "ChatPaneRegion lazy-loads
 ok(chatPane.includes("transcript.trajectory ? <Suspense fallback={null}><TrajectoryView"), "the slot replaces the transcript inside the navigation wrapper");
 ok(chatPane.includes("items={transcript.trajectory.items}") && chatPane.includes("running={transcript.trajectory.running}"),
   "the slot consumes the same transcript read projection");
-ok(runtimeView.includes("trajectory.enabled && trajectory.surface === \"trajectory\" && !activeTab?.remote && !sidebarImDetailConnection"),
-  "the bag gates on lab switch + view + local session");
 
-// ④ Topicbar switch: gated mount, persisted-selection store, role=tablist.
-ok(runtimeView.includes("{trajectory.enabled && Boolean(activeTabId) && !activeTab?.remote && !sidebarImDetailConnection && (") &&
-  runtimeView.includes("<TopicbarSurfaceSwitch />"),
-  "AppRuntimeView mounts the switch only for enabled local sessions");
-ok(runtimeView.includes("import { TopicbarSurfaceSwitch } from \"./TopicbarSurfaceSwitch\""), "switch imported in the shell");
-ok(switchSrc.includes("setSurfaceView(") && switchSrc.includes("useSyncExternalStore"), "switch writes the per-session store");
-ok(appRuntime.includes("setSurfaceViewTab(activeTabId ?? \"\")") && appRuntime.includes("useSurfaceView()"),
-  "AppRuntime owns the tab re-point + view subscription");
-ok(appRuntime.includes("useState(labFlagEnabled(\"trajectoryView\"))") && appRuntime.includes("onLabFlagsChange"),
-  "AppRuntime syncs the lab flag from the snapshot");
-ok(appRuntime.includes("trajectory={{ enabled: trajectoryViewEnabled, surface: surfaceView }}"),
-  "AppRuntime passes the gate + selection down");
+// ④ Topicbar switch section retired with the unmounted AppRuntimeView tree (tl2043).
 
 // ⑤ 597 纪律: the view consumes the ledger projection and never reaches for
 //    storage or the bridge directly.
@@ -110,7 +94,6 @@ ok(ledger.includes("import type { Item } from \"./useController\""), "the ledger
 
 // ⑥ Default-off regression: with the flag off nothing mounts — the switch is
 //    behind trajectory.enabled and the bag behind surface === trajectory.
-ok(runtimeView.includes("trajectory: {") && runtimeView.includes("enabled: boolean"), "the gate travels as explicit props");
 ok(chatPane.includes("trajectory?:"), "the slot is optional — transcript renders unchanged when absent");
 
 // ⑦ Inspector (③): click-to-open local panel with honest degrade — timing
@@ -162,11 +145,8 @@ ok(trajView.includes("anchorHeightRef") && trajView.includes("node.scrollTop += 
   "window expands restore the reader position (scroll anchoring)");
 ok(trajView.includes('key={transcript.tabId}') || chatPane.includes("key={transcript.tabId}"),
   "the trajectory surface remounts per session tab (fresh window/selection)");
-ok(chatPane.includes("olderHistoryExhausted={transcript.trajectory.olderHistoryExhausted}") &&
-  runtimeView.includes("olderHistoryExhausted: state.historyOlderExhausted"),
+ok(chatPane.includes("olderHistoryExhausted={transcript.trajectory.olderHistoryExhausted}"),
   "controller paging state reaches the view (historyHasOlder/loading/exhausted)");
-ok(runtimeView.includes("onLoadOlderHistory: session.transcript.handleLoadOlderHistory"),
-  "backend paging rides the existing controller command (no storage reads)");
 const trajCss = fs.readFileSync(path.join(frontendRoot, "src/components/TrajectoryView.css"), "utf8");
 ok(trajCss.includes("content-visibility: auto") && trajCss.includes("contain-intrinsic-size"),
   "offscreen rows skip layout/paint via content-visibility (virtualization生效)");

@@ -278,7 +278,6 @@ eq(
 );
 
 const here = dirname(fileURLToPath(import.meta.url));
-const appSource = readFileSync(resolve(here, "../AppRuntime.tsx"), "utf8");
 const sessionCompositionSource = readFileSync(resolve(here, "../app-runtime/useAppSessionComposition.ts"), "utf8");
 const typesSource = readFileSync(resolve(here, "../lib/types.ts"), "utf8");
 const controllerSource = readFileSync(resolve(here, "../lib/useController.ts"), "utf8");
@@ -321,21 +320,6 @@ eq(controllerSource.includes('e.kind === "mcp_surface_ready"'), true, "reducer h
   }, ports, { checkpoint() {}, ownsUI: () => true });
   eq(calls.join("|"), "resolve:tab-source:approval-7:revise_plan", "plan revision records only the source-bound revise decision");
 }
-eq(
-  !/exit_plan_mode[\s\S]{0,240}rememberUserIntent:\s*false/.test(appSource),
-  true,
-  "plan approval must not preserve stale plan restore intent",
-);
-eq(
-  !appSource.includes("rememberUserIntent"),
-  true,
-  "collaboration mode changes always reconcile the remembered plan restore intent",
-);
-eq(
-  !appSource.includes("runtimeTransitionTabsRef") && !appSource.includes("pending.tokenMode"),
-  true,
-  "execution-mode switch state is gone from the app shell",
-);
 eq(
   sessionCompositionSource.includes("!state.backendActivationPending &&") && sessionCompositionSource.includes("!runtimeTransitioning"),
   true,

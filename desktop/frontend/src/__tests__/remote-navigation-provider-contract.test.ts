@@ -5,9 +5,9 @@
 // the Composer finishing-followup inbox props. Before the fix the only
 // production Provider lived in AppRuntimeView — a tree no root mounts since
 // a141c4aa1 — so remote topic clicks resolved notReady -> cancelled silently.
-// Source-level contract: enumerate every production Provider site, assert the
-// App tree wiring, and keep the a141 composition half in place (fence 8:
-// wire the split, never revert it).
+// Source-level contract: enumerate every production Provider site and assert
+// the App tree wiring. (The a141 AppRuntimeView composition half was retired
+// with the unmounted tree in tl2043; the mounted App tree is the sole Provider.)
 
 import { readFileSync, readdirSync, statSync } from "node:fs";
 import { join } from "node:path";
@@ -42,9 +42,8 @@ function collectTsx(dir: string, out: string[] = []): string[] {
 const providerFiles = collectTsx(srcRoot)
   .filter((file) => readFileSync(file, "utf8").includes("RemoteNavigationContext.Provider"))
   .map((file) => file.replace(/\\/g, "/"));
-ok(providerFiles.length >= 2, `provider scan is non-trivial (found ${providerFiles.length}, lower bound 2)`);
+ok(providerFiles.length >= 1, `provider scan is non-trivial (found ${providerFiles.length}, lower bound 1)`);
 ok(providerFiles.some((file) => file.endsWith("/App.tsx")), "the mounted App tree supplies a RemoteNavigationContext.Provider");
-ok(providerFiles.some((file) => file.endsWith("/app-shell/AppRuntimeView.tsx")), "the a141 AppRuntimeView composition half stays wired (not reverted)");
 
 // App tree Provider opens around the root and resolves the queue-backed command.
 ok(appSource.includes('<RemoteNavigationContext.Provider value={openRemoteProjectCommand}>'),
@@ -59,7 +58,7 @@ ok(appSource.includes('kind: "remote-project"') && appSource.includes("remoteOut
 ok(appSource.includes('remoteOutcome.value ?? { status: "cancelled", reason: "superseded" }'),
   "a request coalesced away or superseded resolves as cancelled (silent-return contract)");
 
-// Queue branch mirrors desktopNavigationOwner's remote-project sequence.
+// Queue branch implements the remote-project navigation sequence.
 const branchAnchor = 'if (request.kind === "remote-project") {';
 const branchAt = appSource.indexOf(branchAnchor);
 ok(branchAt >= 0, "runNavigationRequest implements the remote-project branch");
@@ -84,7 +83,7 @@ if (branchAt >= 0) {
 }
 
 // Finishing-followup: Composer must receive the inbox identity props from the
-// active tab (mirror of decisionFooterBuilders in the unmounted tree).
+// active tab.
 ok(appSource.includes("inboxSessionPath={activeTab?.sessionPath}"), "Composer receives inboxSessionPath from the active tab");
 ok(appSource.includes("inboxHostId={activeTab?.remote?.hostId}"), "Composer receives inboxHostId from the active tab");
 ok(appSource.includes("inboxWorkspace={activeTab?.remote?.workspace}"), "Composer receives inboxWorkspace from the active tab");
@@ -99,8 +98,7 @@ ok(mountAt >= 0, "App mounts RemoteSessionSurface for the active remote tab");
 ok(mountAt > appSource.indexOf("noticePreviewMockEnabled() ?"), "the remote surface branch sits in the main-pane selection chain");
 
 // New Session ownership: while a remote tab is active the quick action must
-// open a new session on that remote workspace (mirror of
-// useSessionNavigationCommands.handleNewTab), not a local blank.
+// open a new session on that remote workspace, not a local blank.
 const newTabAt = appSource.indexOf("const handleNewTab = useCallback");
 ok(newTabAt >= 0, "App defines handleNewTab");
 if (newTabAt >= 0) {
@@ -109,8 +107,7 @@ if (newTabAt >= 0) {
     "New Session while a remote tab is active routes through the remote command");
 }
 
-// Consumers stay on the context — no prop-drilled bypass (fence 8 keeps the
-// command-only dependency in place).
+// Consumers stay on the context — no prop-drilled bypass.
 for (const consumer of ["components/ProjectTreeRemoteGroups.tsx", "components/RemoteConnectWizard.tsx", "components/RemoteSessionSurface.tsx"]) {
   const source = readFileSync(join(srcRoot, consumer), "utf8");
   ok(source.includes("useRemoteNavigationCommand()"), `${consumer} still resolves the command from context`);

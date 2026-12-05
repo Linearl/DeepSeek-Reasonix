@@ -171,9 +171,6 @@ function noticeItems(state: typeof initialState) {
     "Enter follow-up: receipt renders the bubble and retires the row (paused/finishing keep theirs)");
   ok(/steerForTab receipt-time|dispatchTo\(tabId, \{ type: "guidance_bubble", text, inboxItemId: receipt\?\.itemId \}\)/.test(controller),
     "steerForTab dispatches the bubble at receipt time (Enter 补充同显)");
-  ok(/onQueueGuidanceBubble: router\.handleQueueGuidanceBubble/.test(readFileSync(join(root, "app-shell/decisionFooterBuilders.ts"), "utf8"))
-    && /queueGuidanceBubble: controller\.queueGuidanceBubble/.test(readFileSync(join(root, "app-runtime/useAppRuntimeAdapter.ts"), "utf8")),
-    "the main composer surface receives queueGuidanceBubble through the router chain");
 
   // 相3: the fold is wired into the user bubble body.
   ok(/const mergedMessage = useMemo\(\(\) => \(imSource \? null : parseMergedMessage\(displayText\)\)/.test(message)
