@@ -82,6 +82,11 @@ const QUICK_CARD_LONG_PRESS_TOLERANCE_PX_TOUCH = 12;
 const QUICK_CARD_MOUSE_DRAG_THRESHOLD_PX = 4;
 const QUICK_CARD_INTERACTIVE_SELECTOR = "button, a, input, textarea, select, [role='button']";
 const QUICK_CARD_BODY_SELECTOR = ".transcript-selection-result-card__body";
+// tl2022 D: a speaking session with no engine progress for this long is dead
+// (hung WebView2 synth / hung mimo synthesis) — the toggle would forever read
+// "stop" while nothing sounds, and only an app restart used to recover it.
+// The next toggle click hard-resets such a session into a fresh start.
+export const SPEAKING_STALE_MS = 10_000;
 
 function clampCoord(value: number, min: number, max: number): number {
   return Math.min(Math.max(value, min), max);
@@ -327,8 +332,16 @@ export function TranscriptSelectionMenu({
   // handler never acts on a stale closure while an utterance is playing.
   const [speaking, setSpeaking] = useState(false);
   const speakingRef = useRef(false);
+  // tl2022 B/D: settle ownership + engine-progress freshness. The generation
+  // counter pins each speak session so a late settle from a superseded or
+  // cancelled request can never clobber a newer session's toggle state; the
+  // progress stamp (refreshed by engine heartbeats) feeds the stale-toggle
+  // self-heal below.
+  const speakGenerationRef = useRef(0);
+  const speakingProgressRef = useRef(0);
   const setSpeakingState = useCallback((value: boolean) => {
     speakingRef.current = value;
+    if (value) speakingProgressRef.current = Date.now();
     setSpeaking(value);
   }, []);
   // tl1817: the MiMo TTS lab gate mirrors into a ref so the click handler
@@ -394,8 +407,14 @@ export function TranscriptSelectionMenu({
     // card is the read-aloud surface, so Escape / click-away / a new action
     // all double as "stop" without hunting for the toolbar button.
     // tl1817: the MiMo playback element cancels with the same close.
+    // tl2022 B: the close must also land the speaking toggle. The MiMo
+    // "cancelled" outcome never settles on its own (its resolve arrives after
+    // this close), so the card going away IS the settle — leaving
+    // speaking=true here re-created the toggle deadlock (every later click
+    // read as "stop"; sound only returned after an app restart).
     cancelSpeech();
     cancelMimoTts();
+    setSpeakingState(false);
     stopQuickCardDragSession();
     quickCardDraggedRef.current = false;
     setQuickCardAnchor(null);
@@ -404,7 +423,7 @@ export function TranscriptSelectionMenu({
     setQuickResult("");
     setQuickError(false);
     setQuickPinned(false);
-  }, []);
+  }, [setSpeakingState]);
 
   // tl1709: read-aloud runs entirely in the frontend (Web Speech API) — no
   // onQuickAction bridge, no LLM. Toggle first (stopping must work even when
@@ -417,14 +436,28 @@ export function TranscriptSelectionMenu({
   // unsupported environment or zero voices remains a hard stop.
   const runSpeak = useCallback((selection: SelectionAction | null) => {
     if (speakingRef.current) {
-      setSpeakingState(false);
-      closeQuickCard();
-      return;
+      // tl2022 D: stale-toggle self-heal. A session whose engine has gone
+      // silent past SPEAKING_STALE_MS is a dead session (hung WebView2 synth,
+      // hung mimo synthesis) — "stop" would stop nothing. Hard-reset the dead
+      // session (closeQuickCard cancels both engines and lands the toggle)
+      // and fall through to a fresh start instead.
+      if (Date.now() - speakingProgressRef.current > SPEAKING_STALE_MS) {
+        speakGenerationRef.current += 1;
+        closeQuickCard();
+      } else {
+        setSpeakingState(false);
+        closeQuickCard();
+        return;
+      }
     }
     if (!selection) return;
     quickCardDraggedRef.current = false;
     setQuickCardAnchor(selection.point);
     void (async () => {
+      // tl2022 B: pin this session's generation — a late settle from a
+      // superseded or cancelled request must never kill a newer session's
+      // toggle state.
+      const generation = ++speakGenerationRef.current;
       const text = selection.kind === "native"
         ? selection.text
         : await resolveLogical(selection);
@@ -444,10 +477,18 @@ export function TranscriptSelectionMenu({
         .filter((lang) => !findVoiceFor(lang));
       const settleSpeaking = () => {
         // Natural end or error: settle the toggle and drop the speaking card.
-        if (speakingRef.current) {
+        // tl2022 B: only the owning generation settles — a superseded
+        // request's late "cancelled"/"played" resolve arriving after a newer
+        // speak started must not reset the newer session.
+        if (speakingRef.current && speakGenerationRef.current === generation) {
           setSpeakingState(false);
           closeQuickCard();
         }
+      };
+      // tl2022 D: engine-progress heartbeat — live playback keeps the toggle
+      // stoppable; silence past SPEAKING_STALE_MS marks the session stale.
+      const markProgress = () => {
+        speakingProgressRef.current = Date.now();
       };
       // tl1817: MiMo transport rides AHEAD of the system availability ladder
       // — a machine with zero system voices can still read via MiMo. The
@@ -463,12 +504,18 @@ export function TranscriptSelectionMenu({
           truncated ? t("selection.quickAction.truncated") : "",
         ].filter(Boolean).join("\n"));
         setSpeakingState(true);
-        const outcome = await speakViaMimo(body);
+        const outcome = await speakViaMimo(body, markProgress);
         if (outcome === "played") {
           settleSpeaking();
           return;
         }
-        if (outcome === "cancelled") return;
+        if (outcome === "cancelled") {
+          // tl2022 B: the cancelled outcome never settled — a stop that
+          // bypassed closeQuickCard (or raced its setState) left speaking
+          // stuck true, deadlocking the toggle behind the dead session.
+          settleSpeaking();
+          return;
+        }
         // failed (no key / 401 / network / malformed): visible degrade line,
         // then the pre-existing system ladder — never a silent drop.
         const degradedAvailability = speechAvailability();
@@ -493,7 +540,7 @@ export function TranscriptSelectionMenu({
             { lang: speakLangDisplayName(lang) },
           )),
         ].filter(Boolean).join("\n"));
-        speakSegments(segments, settleSpeaking);
+        speakSegments(segments, settleSpeaking, markProgress);
         return;
       }
       const availability = speechAvailability();
@@ -522,7 +569,7 @@ export function TranscriptSelectionMenu({
       ].filter(Boolean);
       setQuickResult(notices.join("\n"));
       setSpeakingState(true);
-      speakSegments(segments, settleSpeaking);
+      speakSegments(segments, settleSpeaking, markProgress);
     })();
   }, [closeQuickCard, resolveLogical, setSpeakingState, t]);
 

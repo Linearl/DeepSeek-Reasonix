@@ -56,7 +56,13 @@ function isMimoTtsBridgeAvailable(): boolean {
 // naturally ("played"), the attempt was superseded/cancelled ("cancelled"),
 // or anything failed ("failed"). Never rejects; never leaves a playing
 // element behind on any path.
-export async function speakViaMimo(text: string): Promise<MimoTtsOutcome> {
+// tl2022: optional `onProgress` fires while the audio element is actually
+// advancing (onplaying / ontimeupdate) so the caller can tell a live session
+// from a dead one for its stale-toggle self-heal — a hung synthesis (no
+// element yet) or a stalled element stays silent and the session ages into
+// "stale". Additive only: the outcome contract and the generation discipline
+// are untouched.
+export async function speakViaMimo(text: string, onProgress?: () => void): Promise<MimoTtsOutcome> {
   if (!text.trim()) return "failed";
   if (!isMimoTtsBridgeAvailable()) return "failed";
   const generation = ++activeGeneration;
@@ -84,6 +90,13 @@ export async function speakViaMimo(text: string): Promise<MimoTtsOutcome> {
     };
     element.onended = () => settle("played");
     element.onerror = () => settle("failed");
+    // tl2022 D: playback heartbeat for the caller's stale-toggle self-heal.
+    // ontimeupdate fires only while time is advancing, so paused/stalled
+    // elements stay silent.
+    if (onProgress) {
+      element.onplaying = () => onProgress();
+      element.ontimeupdate = () => onProgress();
+    }
     try {
       const playing = element.play();
       if (playing) playing.catch(() => settle("failed"));
