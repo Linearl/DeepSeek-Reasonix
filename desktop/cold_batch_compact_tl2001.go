@@ -4,9 +4,13 @@ package main
 // click on a project row compacts every eligible cold session under that
 // project through the existing compaction chain (manual behavior class,
 // trigger label cold_batch), served by the configured compact model (task
-// 707) — never the conversation model: an unconfigured compact model fails
-// the batch at the door with an explicit error instead of silently falling
-// back.
+// 707) when one is armed.
+//
+// tl2036 R4 拍板修订: with NO cold compaction model configured the batch no
+// longer refuses at the door — it runs directly on the conversation model
+// (the agent's cold lane falls back to the conversation destination when
+// nothing is armed, compactionDestination). The tl2001 refusal is retired;
+// the done summary names the serving model so the fallback is never silent.
 //
 // Shape discipline:
 //   - Filtering/eligibility is the pure coldBatchCompactSelection function
@@ -71,9 +75,10 @@ type coldBatchSessionResult struct {
 }
 
 // coldBatchCompactDonePayload is the terminal event: counts, the serving
-// model ref, the per-session result list and the batch's billable usage
-// (headless passes only — a live tab's usage already lands in its own
-// session ledger, same accounting rule as the task-297 loop).
+// model ref ("" = the tl2036 R4 conversation-model fallback — the frontend
+// renders it localized), the per-session result list and the batch's
+// billable usage (headless passes only — a live tab's usage already lands
+// in its own session ledger, same accounting rule as the task-297 loop).
 type coldBatchCompactDonePayload struct {
 	WorkspaceRoot string                   `json:"workspaceRoot"`
 	Compacted     int                      `json:"compacted"`
@@ -150,8 +155,8 @@ var compactColdSessionsRunning atomic.Bool
 
 // CompactColdSessionsForProject is the wails entry behind the project
 // context-menu item. It validates the door conditions synchronously (root,
-// compact model configured) and hands the batch to a background goroutine;
-// progress and the terminal summary travel to the frontend as runtime events.
+// readable settings) and hands the batch to a background goroutine; progress
+// and the terminal summary travel to the frontend as runtime events.
 func (a *App) CompactColdSessionsForProject(workspaceRoot string) error {
 	workspaceRoot = canonicalColdBatchRoot(workspaceRoot)
 	if workspaceRoot == "" {
@@ -160,20 +165,19 @@ func (a *App) CompactColdSessionsForProject(workspaceRoot string) error {
 	if compactColdSessionsRunning.CompareAndSwap(false, true) == false {
 		return fmt.Errorf("compact cold conversations: a batch is already running; wait for its summary")
 	}
-	// Door check (acceptance 4, 破坏即红): without the compact model armed
-	// (lab switch on AND a provider/model target stored) the batch refuses to
-	// start — the task book forbids silently serving the summaries with the
-	// conversation model. The error text names the existing settings path.
+	// Serving model: the armed cold compaction model when one is configured;
+	// otherwise the conversation model (tl2036 R4 fallback — the tl2001
+	// door refusal is retired). The agent side enforces the same rule: the
+	// cold lane's compactionDestination falls back to the conversation
+	// destination when nothing is armed, so the batch never blocks on the
+	// compact model being unset. modelRef == "" is the explicit fallback
+	// marker the done summary renders localized.
 	cfg, err := config.Load()
 	if err != nil || cfg == nil {
 		compactColdSessionsRunning.Store(false)
 		return fmt.Errorf("compact cold conversations: read settings: %w", err)
 	}
 	modelRef := strings.TrimSpace(cfg.CompactModelLive())
-	if modelRef == "" {
-		compactColdSessionsRunning.Store(false)
-		return fmt.Errorf("compact cold conversations: no compact model is configured — set one under 设置 → 模型 → 模型偏好 (压缩模型) first; the conversation model is intentionally NOT used as a fallback")
-	}
 	idleHours := config.ColdBatchCompactEffectiveIdleHours(cfg)
 	minBytes := config.ColdBatchCompactEffectiveMinBytes(cfg)
 	procutil.GoSafe("coldBatchCompact", func() {
@@ -240,6 +244,7 @@ func (a *App) executeColdBatchCompact(workspaceRoot, modelRef string, idleHours 
 	}
 	slog.Info("desktop: cold batch compact finished",
 		"workspaceRoot", workspaceRoot, "model", modelRef,
+		"compactModelFallback", modelRef == "",
 		"compacted", payload.Compacted, "skipped", payload.Skipped, "failed", payload.Failed,
 		"durationMs", payload.DurationMs, "usageRequests", payload.UsageRequests,
 		"usagePromptTokens", batchUsage.promptTokens, "usageCompletionTokens", batchUsage.completionTokens)

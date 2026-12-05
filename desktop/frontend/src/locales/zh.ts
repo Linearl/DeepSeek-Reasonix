@@ -2075,9 +2075,10 @@ export const zh: Record<DictKey, string> = {
   // tl2001：项目右键「一键压缩冷对话」批量入口。
   "projectTree.coldBatchCompact": "一键压缩冷对话",
   "projectTree.coldBatchCompactStarted": "冷对话压缩已在后台开始，完成后通知结果",
-  "projectTree.coldBatchCompactNoModel": "未设置压缩模型：请先在 设置 → 模型 → 模型偏好 中选择压缩模型（不会改用对话模型）",
+  "projectTree.coldBatchCompactNoModel": "未设置冷压缩模型：本次直接使用对话模型压缩",
   "projectTree.coldBatchCompactRunning": "已有冷对话压缩批次在进行，请等结果通知",
   "projectTree.coldBatchCompactDone": "冷对话压缩完成：压缩 {compacted} · 跳过 {skipped} · 失败 {failed}（模型 {model}）",
+  "projectTree.coldBatchCompactFallbackModel": "对话模型（未设置冷压缩模型，已回退）",
   "projectTree.coldBatchCompactFailures": "失败明细：{items}",
   "projectTree.reloadSessions": "重载会话列表",
   "projectTree.reloadSessionsDone": "已清理 {n} 条残留并重载列表",

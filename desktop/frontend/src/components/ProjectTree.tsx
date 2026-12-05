@@ -722,7 +722,10 @@ export function ProjectTree({
   // context-menu click; this terminal event is the only summary channel.
   // Component-scoped listener, same shape as installStartupDegradeListener.
   useEffect(() => onColdBatchCompactDone((payload: ColdBatchCompactDonePayload) => {
-    const summary = t("projectTree.coldBatchCompactDone", { compacted: payload.compacted, skipped: payload.skipped, failed: payload.failed, model: payload.model });
+    // tl2036 R4: payload.model 为空 = 未设置冷压缩模型的回退批次（后端口径
+    // ""即回退标记），展示面渲染本地化「对话模型」标签，不裸显空串。
+    const servingModel = payload.model || t("projectTree.coldBatchCompactFallbackModel");
+    const summary = t("projectTree.coldBatchCompactDone", { compacted: payload.compacted, skipped: payload.skipped, failed: payload.failed, model: servingModel });
     const failures = (payload.results ?? []).filter((r) => r.status === "failed").slice(0, 3)
       .map((r) => `${r.title || r.path}: ${r.reason || ""}`.trim());
     const detail = failures.length > 0 ? "\n" + t("projectTree.coldBatchCompactFailures", { items: failures.join("；") }) : "";
@@ -2658,7 +2661,9 @@ export function ProjectTree({
       }).catch((err) => {
         const msg = String(err ?? "");
         if (msg.includes("no compact model")) {
-          showToast(t("projectTree.coldBatchCompactNoModel"), "error", { durationMs: 8000 });
+          // tl2036 R4 后已不再产生该签名（未配模型=回退对话模型，门口不再
+          // 拒绝）；分支保留作防御，文案同步改为回退口径。
+          showToast(t("projectTree.coldBatchCompactNoModel"), "info", { durationMs: 8000 });
         } else if (msg.includes("already running")) {
           showToast(t("projectTree.coldBatchCompactRunning"), "error", { durationMs: 6000 });
         } else {

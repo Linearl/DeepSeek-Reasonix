@@ -4839,14 +4839,13 @@ export function ModelsSection({ s, busy, apply, backgroundApply, subtab, onboard
 
             {/* tl2001×tl2002 合并随件: the cold-batch thresholds ride under
                 the compaction model row as an advanced fold (same <details>
-                shape as the subagent advanced fold above). Visible only while
-                a cold compaction model is set (the retired 707 switch 常驻化
-                into the always-on preference) — the batch refuses to start
-                without a compact model, so hiding the dials without one
-                matches the gate. Defaults shown are the effective values
-                (144h / 400 KiB). */}
-            {Boolean(s.compactModel) && (
-              <details className="settings-subagent-advanced">
+                shape as the subagent advanced fold above). tl2036 R4: the
+                fold is ALWAYS visible — the batch no longer refuses without
+                a cold compaction model (it falls back to the conversation
+                model), so the dials govern that fallback batch too and
+                hiding them without an armed model orphaned a real knob.
+                Defaults shown are the effective values (144h / 400 KiB). */}
+            <details className="settings-subagent-advanced">
                 <summary>{t("settings.coldBatchAdvanced")}</summary>
                 <SettingsField label={t("settings.coldBatchIdleHours")} hint={t("settings.coldBatchIdleHoursHint")}>
                   <input
@@ -4898,7 +4897,6 @@ export function ModelsSection({ s, busy, apply, backgroundApply, subtab, onboard
                 </SettingsField>
                 {coldBatchThresholdError && <p role="status" className="web-search-assignment-hint">{coldBatchThresholdError}</p>}
               </details>
-            )}
 
             <SettingsField className="model-assignment-row" label={<ModelSettingHelp label={t("settings.subagentModel")} text={t("providerUI.subagentModelHelp")} />}>
               <ModelPicker

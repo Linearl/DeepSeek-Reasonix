@@ -2092,9 +2092,10 @@ export const en = {
   // tl2001: the project context-menu cold-batch compact entry.
   "projectTree.coldBatchCompact": "Compact cold conversations",
   "projectTree.coldBatchCompactStarted": "Cold-conversation compaction started in the background; a summary will follow",
-  "projectTree.coldBatchCompactNoModel": "No compaction model is set: pick one under Settings → Models → Model preferences first (the conversation model is not used as a fallback)",
+  "projectTree.coldBatchCompactNoModel": "No cold compaction model is set: this run compacts directly on the conversation model",
   "projectTree.coldBatchCompactRunning": "A cold-conversation compaction batch is already running; wait for its summary",
   "projectTree.coldBatchCompactDone": "Cold-conversation compaction finished: compacted {compacted} · skipped {skipped} · failed {failed} (model {model})",
+  "projectTree.coldBatchCompactFallbackModel": "conversation model (no cold compaction model set — fallback)",
   "projectTree.coldBatchCompactFailures": "Failures: {items}",
   "projectTree.reloadSessions": "Reload session list",
   "projectTree.reloadSessionsDone": "Removed {n} leftover entries and reloaded",

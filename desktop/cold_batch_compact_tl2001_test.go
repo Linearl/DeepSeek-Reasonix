@@ -145,22 +145,25 @@ func TestRunColdBatchCappedSingleFailureContinues(t *testing.T) {
 	}
 }
 
-// tl2001 验收 4 前半（破坏即红）：压缩模型未设置时批量必须在门口拒绝——
-// 若实现静默回退对话模型，这里不会报错，测试即红。错误文案必须指路既有
-// 设置入口（纪律：文案里的「下一步」必须真实存在）。
-func TestCompactColdSessionsRequiresCompactModel(t *testing.T) {
+// tl2036 R4（翻转 tl2001 验收 4，破坏即红）：未配冷压缩模型时右键批量
+// 不再拒绝——直接启动并用对话模型压（agent 侧冷道缺省回退对话目的地，
+// 与 TestHotCompactWithoutCompactModelUnchanged 同一缺省形态）。若有人把
+// tl2001 的门口拒绝接回来，这里 err != nil 即红。验收 3 的确定性代理面。
+func TestCompactColdSessionsFallsBackToConversationModel(t *testing.T) {
 	t.Setenv("REASONIX_HOME", t.TempDir())
-	// 零值 App 即可：拒绝发生在任何会话/控制器被触碰之前。
+	t.Cleanup(func() { compactColdSessionsRunning.Store(false) })
+	// 零值 App：无会话、无 wails ctx（emit 全部空操作），批量空跑一轮即收尾。
 	a := &App{}
-	err := a.CompactColdSessionsForProject(t.TempDir())
-	if err == nil {
-		t.Fatalf("batch started without a configured compact model — silent fallback to the conversation model is forbidden")
+	if err := a.CompactColdSessionsForProject(t.TempDir()); err != nil {
+		t.Fatalf("batch refused without a configured compact model — the tl2001 door rejection must stay retired (tl2036 R4): %v", err)
 	}
-	if !strings.Contains(err.Error(), "压缩模型") || !strings.Contains(err.Error(), "模型偏好") {
-		t.Fatalf("error must name the compact model and the existing settings path, got: %v", err)
-	}
-	if compactColdSessionsRunning.Load() {
-		t.Fatalf("refused batch must release the running guard")
+	// 批量在后台跑完（守卫释放=整批收尾）：轮询等守卫回落，超时即红。
+	deadline := time.Now().Add(5 * time.Second)
+	for compactColdSessionsRunning.Load() {
+		if time.Now().After(deadline) {
+			t.Fatal("batch never finished — the running guard stayed set past the deadline")
+		}
+		time.Sleep(10 * time.Millisecond)
 	}
 }
 
