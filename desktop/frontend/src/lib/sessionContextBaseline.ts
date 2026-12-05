@@ -3,11 +3,14 @@
 // 938 purpose 同模式：树 payload 刻意不带 baseline（每行读 sidecar 的代价不值得），
 // hover 按需拉取，结果进模块级缓存，订阅者即时重渲染。
 //
-// 与 purpose 的两点差异（都服务侧栏性能红线）：
-//   ① 每次开卡都重拉（purpose 是每路径至多一次）——baseline 随会话生长（新可信
-//     采样落盘新锚），活会话两次 hover 之间读数可能前进；sidecar 单文件小读，
-//     只发生在 350ms 去抖后的开卡瞬间，非 hover 期零查询。
-//   ② 仅值/状态变化才 notify——不变的重拉静默兑现，hover 不会因无谓 notify
+// 与 purpose 的三点差异（都服务侧栏性能红线与「上次实测」口径）：
+//   ① 双入口：行 mouseEnter 走 ensureSessionContextBaseline（30s/路径节流——
+//     拖刷多行不逐行读 sidecar，workbench 原生 title 与 classic 卡两个出口共用）；
+//     classic 卡开卡走 loadSessionContextBaseline 真读（350ms 去抖=真实 hover
+//     意图，保证卡上数字=开卡瞬间的落盘实测）。
+//   ② baseline 随会话生长（新可信采样落盘新锚），故无 purpose 式永久短路——
+//     节流窗过期即重读，活会话两次 hover 之间读数可能前进。
+//   ③ 仅值/状态变化才 notify——不变的重拉静默兑现，hover 不会因无谓 notify
 //     触发整树重渲染。
 //
 // 失败语义（587/938 同款）：拉取失败不缓存失败态（下次 hover 重试），错误交给
@@ -27,7 +30,13 @@ export type SessionContextBaseline = {
 
 const cache = new Map<string, SessionContextBaseline>();
 const loaded = new Set<string>();
+const fetchedAt = new Map<string, number>();
 const listeners = new Set<() => void>();
+
+// 行 mouseEnter 的重拉节流：拖刷多行不产生逐行 sidecar 读（每路径 30s 至多一次）；
+// 活会话的新实测最多迟到 30s——仍是「上次实测」口径。classic 卡开卡另有不节流的
+// 真读（350ms 去抖=真实 hover 意图，单文件小读）。
+const REFETCH_MIN_INTERVAL_MS = 30_000;
 
 function notify(): void {
   for (const listener of listeners) listener();
@@ -54,9 +63,23 @@ export function sessionContextBaselineLoaded(sessionPath: string): boolean {
 }
 
 /**
- * 拉取并缓存一个会话的上次实测记录。与 purpose 不同：loaded 短路不存在——
- * 每次调用都真读 sidecar（活会话的实测会前进；新会话聊过几轮后也会从无到有），
- * 但值/状态未变时不 notify（零重渲染）。
+ * 行 mouseEnter 的节流入口：fresh（30s 内拉过）直接兑现缓存，否则真读一次。
+ * 与 purpose 的 loaded 短路不同——过期后重读（活会话实测会前进；新会话聊过
+ * 几轮后也会从无到有）。maxAgeMs=0 强制真读（测试与卡开缝可显式绕过节流）。
+ */
+export async function ensureSessionContextBaseline(sessionPath: string, maxAgeMs = REFETCH_MIN_INTERVAL_MS): Promise<SessionContextBaseline | null> {
+  const key = sessionPath.trim();
+  if (!key) return null;
+  const last = fetchedAt.get(key);
+  if (maxAgeMs >= 0 && last !== undefined && Date.now() - last < maxAgeMs) {
+    return cachedSessionContextBaseline(key) ?? null;
+  }
+  return loadSessionContextBaseline(key);
+}
+
+/**
+ * 拉取并缓存一个会话的上次实测记录（不节流的真读）。值/状态未变时不 notify
+ * （零重渲染）；失败不落失败态（已缓存旧值继续显示，未加载过的下次重试）。
  */
 export async function loadSessionContextBaseline(sessionPath: string): Promise<SessionContextBaseline | null> {
   const key = sessionPath.trim();
@@ -69,6 +92,7 @@ export async function loadSessionContextBaseline(sessionPath: string): Promise<S
     // 未加载过的下次 hover 重试。
     return cachedSessionContextBaseline(key) ?? null;
   }
+  fetchedAt.set(key, Date.now());
   const wasLoaded = loaded.has(key);
   const previous = cache.get(key);
   loaded.add(key);

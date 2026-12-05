@@ -1,21 +1,25 @@
 // Run: node scripts/tsx-test.mjs src/__tests__/tl2033-context-baseline.test.tsx
 //
-// tl2033 验收逐条钉：侧栏对话行 hover 卡显示该对话「上次实测上下文长度」
-// （持久化上次实测数据，非实时估算）。
+// tl2033 验收逐条钉：侧栏对话行 hover 显示该对话「上次实测上下文长度」
+// （持久化上次实测数据，非实时估算；classic 悬浮卡专用行 + workbench 原生
+// title 双出口，tl1960 纪律）。
 //   ① 缓存语义（lib/sessionContextBaseline）：未加载=undefined+未 loaded；
 //     拉到值/无实测(=null) 都记 loaded；值/状态真变化才 notify（hover 不引发
 //     无谓整树重渲染——侧栏性能红线）；失败不落失败态（旧值继续显示）；
+//     节流入口 ensure（30s/路径至多一次真读，拖刷多行不逐行读 sidecar）；
 //   ② 文案拼装（projectTreeContextBaselineLine）：在途不渲染（空串）；
 //     无实测显「暂无实测数据」不拿 0 冒充（验收②）；值+测量时刻一行
-//     （1012/1547 契约 YYYY-MM-DD HH:mm）；采样戳缺失只显值；
-//   ③ ProjectTree 接线源码钉：开卡拉取 / 订阅补现 / classic 卡专用行；
+//     （1012/1547 契约 YYYY-MM-DD HH:mm）；采样戳缺失只显值；三语逐字节钉；
+//   ③ ProjectTree 接线源码钉：行进节流预拉 + 开卡真读 / 订阅补现 /
+//     classic 卡专用行 + workbench title 拼行；
 //   ④ CSS 行钉（anywhere 断长词不裁剪）；
 //   ⑤ 三语键齐备（zh/zh-TW/en）。
 //
 // 破坏即红对偶：
 //   - ①的「仅真变化才 notify」红掉 = hover 每次开卡都重渲染整树（性能红线破）；
+//   - ①的「节流」红掉 = 拖刷侧栏=逐行 sidecar 读（性能红线破）；
 //   - ②的「无实测=暂无实测数据」红掉 = 0/估算冒充实测（用户口径破）；
-//   - ③的「开卡重拉」红掉 = 活会话读数永久停留首拉值（上次实测口径破）。
+//   - ③的「开卡真读」红掉 = 活会话读数永久停留首拉值（上次实测口径破）。
 
 import { readFileSync } from "node:fs";
 import { dirname, resolve } from "node:path";
@@ -131,6 +135,25 @@ console.log("\ncontext baseline cache (tl2033) — lib semantics");
   off();
   await baselineLib.loadSessionContextBaseline("/s/c");
   eq(notified, 4, "unsubscribe stops notifications");
+
+  // ── 节流入口（行 mouseEnter 用，30s/路径至多一次真读）──
+  let ensureNotified = 0;
+  const on2 = baselineLib.subscribeSessionContextBaselines(() => { ensureNotified += 1; });
+  answer = { promptTokens: 7800, completionTokens: 0, coveredChars: 30000, imageTokens: 0, providerName: "p", modelRef: "m", sampledAtMs: 9 };
+  const before = calls;
+  await baselineLib.ensureSessionContextBaseline("/s/d");
+  eq(calls, before + 1, "ensure: an unseen path does a real read");
+  eq(baselineLib.cachedSessionContextBaseline("/s/d")?.promptTokens, 7800, "ensure: the fresh read is cached");
+  eq(ensureNotified, 1, "ensure: a first read notifies");
+  await baselineLib.ensureSessionContextBaseline("/s/d");
+  eq(calls, before + 1, "ensure: a fresh path (within throttle) skips the backend (拖刷多行不逐行读 sidecar)");
+  eq(ensureNotified, 1, "ensure: a throttled re-entry is silent");
+  await baselineLib.ensureSessionContextBaseline("/s/d", 0);
+  eq(calls, before + 2, "ensure: maxAgeMs=0 forces a real read (卡开缝可显式绕过)");
+  eq(ensureNotified, 1, "ensure: an unchanged forced re-read is silent (零重渲染)");
+  eq(await baselineLib.ensureSessionContextBaseline("   "), null, "ensure: a blank path answers null");
+  on2();
+  eq(ensureNotified, 1, "ensure unsubscribe stops notifications");
 }
 
 // ── ② 文案拼装 ──
@@ -168,12 +191,14 @@ console.log("\ncontext baseline line (tl2033) — display copy");
 console.log("\ncontext baseline hover wiring (tl2033)");
 {
   const treeSource = readFileSync(resolve(here, "../components/ProjectTree.tsx"), "utf8");
-  contains(treeSource, "loadSessionContextBaseline(node.sessionPath)", "hover: the card open fetches the baseline (350ms debounced, non-hover = zero queries)");
+  contains(treeSource, "loadSessionContextBaseline(node.sessionPath)", "hover: the card open does a real read (350ms debounced, non-hover = zero queries)");
+  contains(treeSource, "ensureSessionContextBaseline(node.sessionPath)", "hover: row mouseEnter primes the cache under a 30s/path throttle (拖刷不逐行读)");
   contains(treeSource, "subscribeSessionContextBaselines", "hover: a cache subscription re-renders the card when a late fetch lands");
   contains(treeSource, "projectTreeContextBaselineLine(", "hover: the classic card renders through the shared line builder");
   contains(treeSource, "project-tree__hover-card-context", "hover: the classic card carries a dedicated context line");
   contains(treeSource, "sessionContextBaselineLoaded(hoverCard.sessionPath)", "hover: loaded vs in-flight is distinguished (暂无 ≠ 未拉)");
   contains(treeSource, "cachedSessionContextBaseline(hoverCard.sessionPath)", "hover: the line reads the live cache");
+  contains(treeSource, "rowContextLine", "hover: the workbench native title carries the same line (tl1960 双出口：原生 title 与 classic 卡)");
 }
 
 // ── ④ CSS 行钉 ──

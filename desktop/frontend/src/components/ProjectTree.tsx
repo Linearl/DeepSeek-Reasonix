@@ -9,7 +9,7 @@ import { app, onColdBatchCompactDone, type ColdBatchCompactDonePayload } from ".
 import { writeClipboardText } from "../lib/clipboard";
 import { OpenerIcon } from "./ExternalOpener";
 import { cachedSessionPurpose, loadSessionPurpose, setCachedSessionPurpose, subscribeSessionPurposes } from "../lib/sessionPurpose";
-import { cachedSessionContextBaseline, loadSessionContextBaseline, sessionContextBaselineLoaded, subscribeSessionContextBaselines } from "../lib/sessionContextBaseline";
+import { cachedSessionContextBaseline, ensureSessionContextBaseline, loadSessionContextBaseline, sessionContextBaselineLoaded, subscribeSessionContextBaselines } from "../lib/sessionContextBaseline";
 import { rememberLiveSessionModel, sessionModelHover, titleWithSessionModel } from "../lib/sessionModelHover";
 import { modelRefDisplayLabel } from "../lib/modelRefLabel";
 import { onProjectTreeChangedV2 } from "../lib/sessionCatalogBridge";
@@ -1978,6 +1978,12 @@ export function ProjectTree({
       // 侧栏标题多为自动命名，purpose 才是真实职责——拼进 title 供原生 tooltip
       // 与 aria-label 展示；purposeRevision 订阅保证拉取到达后即时补上。
       const rowPurpose = node.sessionPath ? cachedSessionPurpose(node.sessionPath) ?? "" : "";
+      // tl2033：上次实测上下文行——workbench 行的 hover 出口是原生 title（tl1960
+      // 双出口纪律：原生 title 与 classic 卡同享 hover 信息），实时读缓存拼行；
+      // baselineRevision 订阅保证开卡/拉取晚到即时补现。classic 卡另有专用行。
+      const rowContextLine = node.sessionPath
+        ? projectTreeContextBaselineLine(cachedSessionContextBaseline(node.sessionPath), sessionContextBaselineLoaded(node.sessionPath), t)
+        : "";
       // tl1387: model hover — live (selector-source) > last known live >
       // creation-time (annotated). Remembered live values feed later fallbacks;
       // the row itself never renders the model inline. tl1547 (A1): the hover
@@ -1991,6 +1997,7 @@ export function ProjectTree({
       const titleWithName = [label, titleDetails].filter(Boolean).join("\n");
       const titleWithPurpose = [
         titleWithSessionModel(titleWithName, modelHover, (key, values) => t(key, { ...values, model: modelRefDisplayLabel(values.model) })),
+        rowContextLine,
         rowPurpose,
       ].filter(Boolean).join("\n");
       const topicMenuOpen = menuNodeKey === key;
@@ -2287,6 +2294,9 @@ export function ProjectTree({
           onMouseEnter={(event) => {
             // 938：hover 即拉职责（缓存命中零成本）；classic 另起 hover 卡。
             if (node.sessionPath) void loadSessionPurpose(node.sessionPath);
+            // tl2033：hover 即节流预拉上次实测（30s/路径至多一次真读；workbench
+            // title 与 classic 卡两个出口共用缓存）。
+            if (node.sessionPath) void ensureSessionContextBaseline(node.sessionPath);
             if (classicTopics) scheduleHoverCard(event.currentTarget, key, node);
           }}
           onMouseLeave={classicTopics ? cancelHoverCard : undefined}
