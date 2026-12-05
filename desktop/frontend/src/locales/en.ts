@@ -2092,9 +2092,12 @@ export const en = {
   // tl2001: the project context-menu cold-batch compact entry.
   "projectTree.coldBatchCompact": "Compact cold conversations",
   "projectTree.coldBatchCompactStarted": "Cold-conversation compaction started in the background; a summary will follow",
-  "projectTree.coldBatchCompactNoModel": "No compaction model is set: pick one under Settings → Models → Model preferences first (the conversation model is not used as a fallback)",
+  "projectTree.coldBatchCompactNoModel": "No cold compaction model is set: this run compacts directly on the conversation model",
   "projectTree.coldBatchCompactRunning": "A cold-conversation compaction batch is already running; wait for its summary",
   "projectTree.coldBatchCompactDone": "Cold-conversation compaction finished: compacted {compacted} · skipped {skipped} · failed {failed} (model {model})",
+  // tl2038: the Global batch falls back to the conversation model when no
+  // compaction model is armed (tl2036 R4); the done toast renders this label.
+  "projectTree.coldBatchCompactConversationModel": "conversation model",
   "projectTree.coldBatchCompactFailures": "Failures: {items}",
   // tl2038: the Global batch falls back to the conversation model when no
   // compact model is armed (tl2036 R4); the summary toast uses this label.

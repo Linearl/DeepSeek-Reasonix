@@ -6,6 +6,7 @@ import (
 	"log/slog"
 	"os"
 	"path/filepath"
+	"strings"
 	"sync"
 	"time"
 
@@ -185,6 +186,13 @@ type coldCacheUsageCapture struct {
 	cost             billing.Money
 	costKnown        bool
 	costMixed        bool
+	// tl2036 R1 验收①：本趟 pass 实际服务的 model ref（usage 事件自带），
+	// 随完成日志落盘——实验室循环「摘要请求 model ref=对话模型」的运行时
+	// 证据面（agent 侧 per-request readout 行 model_ref+summary_lane 为
+	// 逐请求证据，两者互证）。多 ref 混跑（如 preFold 把个别请求翻进冷道）
+	// 落 mixed 标记，不冒充单一 ref。
+	servingRef      string
+	servingRefMixed bool
 }
 
 func (c *coldCacheUsageCapture) Emit(e event.Event) {
@@ -197,6 +205,13 @@ func (c *coldCacheUsageCapture) Emit(e event.Event) {
 	c.completionTokens += e.Usage.CompletionTokens
 	c.cacheHitTokens += e.Usage.CacheHitTokens
 	c.requests += e.Usage.RequestCount
+	if ref := strings.TrimSpace(e.ModelRef); ref != "" {
+		if c.servingRef == "" {
+			c.servingRef = ref
+		} else if c.servingRef != ref {
+			c.servingRefMixed = true
+		}
+	}
 	if e.CostQuote == nil {
 		return
 	}
@@ -225,6 +240,15 @@ func (c *coldCacheUsageCapture) logFields() []any {
 		"usageCompletionTokens", c.completionTokens,
 		"usageCacheHitTokens", c.cacheHitTokens,
 		"usageRequests", c.requests,
+	}
+	// tl2036 R1 验收①：完成日志自带本趟服务的 model ref（headless 腿的
+	// usage 事件归因）。live 腿 usage 不经过本 capture，ref 证据走 agent
+	// 侧 per-request readout 行（model_ref + summary_lane）。
+	if c.servingRef != "" {
+		fields = append(fields, "usageModelRef", c.servingRef)
+		if c.servingRefMixed {
+			fields = append(fields, "usageModelRefsMixed", true)
+		}
 	}
 	switch {
 	case c.costMixed:
@@ -313,12 +337,14 @@ func (l *coldCacheCompactLoop) compactOne(path, workspaceRoot string, size int64
 	mode := coldCacheCompactModeLive
 	var err error
 	if ctrl != nil {
-		// tl2002: the loop is the cold-batch compaction scene — its sessions
-		// have been idle for hours, so every summary request in the pass is
-		// dispatched to the cold lane (the armed 冷压缩模型), never the hot
-		// conversation-model lane. Same entry/trigger family the loop always
-		// used (cold_batch is a manual-class label), only the dispatch changes.
-		err = ctrl.CompactForTrigger(l.a.ctx, "", agent.CompactionTriggerColdBatch)
+		// tl2036 R1: the loop compacts sessions BEFORE they go cold — the
+		// whole point is that the conversation prefix cache is still warm,
+		// so the pass carries its own cold_cache label: the aligned replay
+		// form rides the hot conversation-model lane (a switched model would
+		// burn the prefix — promptCacheKey carries modelRef), and only a
+		// miss-shaped request falls to the cold lane. Fold semantics are the
+		// manual class, identical to the pre-tl2036 cold_batch label.
+		err = ctrl.CompactForTrigger(l.a.ctx, "", agent.CompactionTriggerColdCache)
 	} else {
 		// Task 380 main fix: cold sessions with no live controller used to be
 		// skipped forever, so the whole compaction landed on the user's wait
@@ -418,18 +444,20 @@ func coldCacheCompactTerminal(err error) bool {
 // billable usage for the task-380 accounting log; boot.Build wraps it with the
 // cost-quote sink so usage arrives already priced from the billing catalog.
 func (l *coldCacheCompactLoop) headlessCompactOne(path, workspaceRoot string, sink event.Sink) error {
-	// tl2002×tl2001 并集解：本 headless 通道是 task-297 冷缓存循环的伴生腿，
-	// 与 live 路径（:320）同走 cold_batch 车道（tl2002 语义——冷批请求全数派
-	// 冷压缩模型，对齐重放形态打不热任何活会话缓存）；标签只进回执/事件归因
-	// 与分派车道，折叠核心对全部 manual 族标签一致（IsManualClassTrigger）。
-	return l.a.headlessCompactWithTrigger(path, workspaceRoot, sink, agent.CompactionTriggerColdBatch)
+	// tl2036 R1：本 headless 通道是 task-297 冷缓存循环的伴生腿，与 live
+	// 路径（compactOne）同带 cold_cache 标签（tl2036 语义——对齐重放形态
+	// 走对话模型命中还热的前缀缓存，miss 形态才落冷道）；标签只进回执/事件
+	// 归因与分派车道，折叠核心对全部 manual 族标签一致（IsManualClassTrigger）。
+	return l.a.headlessCompactWithTrigger(path, workspaceRoot, sink, agent.CompactionTriggerColdCache)
 }
 
 // headlessCompactWithTrigger is the shared headless pass behind the task-297
-// loop and the tl2001 cold batch: a throwaway boot.Build on the session's
-// saved state, one CompactForTrigger pass carrying the caller's entry label,
-// then close. The label only flows through to the receipt/events — the fold
-// core is identical for every manual-class label (agent.IsManualClassTrigger).
+// loop (tl2036 R1: label cold_cache) and the tl2001 cold batch (label
+// cold_batch): a throwaway boot.Build on the session's saved state, one
+// CompactForTrigger pass carrying the caller's entry label, then close. The
+// label flows through to the receipt/events and the dispatch lane (only
+// cold_batch forces the cold lane) — the fold core is identical for every
+// manual-class label (agent.IsManualClassTrigger).
 func (a *App) headlessCompactWithTrigger(path, workspaceRoot string, sink event.Sink, trigger string) error {
 	sessionDir := filepath.Dir(path)
 	ctrl, err := boot.Build(a.bootContext(), boot.Options{

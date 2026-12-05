@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 
@@ -268,4 +269,24 @@ func TestColdCacheTickOffIsZeroBehaviour(t *testing.T) {
 	// touching it.
 	l := &coldCacheCompactLoop{a: &App{}, done: map[string]int64{}, parked: map[string]int64{}}
 	l.tick(time.Now())
+}
+
+// tl2036 R1 接线钉（破坏即红，源码扫描——folded_lazy_guard 同模式）：桌面
+// 冷缓存循环的两条腿（live compactOne / headless headlessCompactOne）必须
+// 带自己的 cold_cache 标签，不得再骑 cold_batch（tl2002 旧行为：切模型烧
+// 前缀，与省钱初衷矛盾）。接线翻回 cold_batch 或标签漂移即红。映射半边
+// （cold_cache→hot / cold_batch→cold）由 internal/agent
+// compact_model_dispatch_tl2036_test.go 成对钉死，本钉只管 desktop 侧接线。
+func TestColdCacheLoopDispatchesColdCacheTrigger(t *testing.T) {
+	src, err := os.ReadFile("cold_cache_compact.go")
+	if err != nil {
+		t.Fatal(err)
+	}
+	text := string(src)
+	if !strings.Contains(text, "agent.CompactionTriggerColdCache") {
+		t.Fatal("cold_cache_compact.go no longer dispatches with CompactionTriggerColdCache — the loop's trigger wiring was flipped")
+	}
+	if strings.Contains(text, "agent.CompactionTriggerColdBatch") {
+		t.Fatal("cold_cache_compact.go still references CompactionTriggerColdBatch — the task-297 loop must not ride the cold-batch lane (tl2036 R1)")
+	}
 }

@@ -58,27 +58,45 @@ const (
 	CompactionTriggerUI    = "ui"
 	CompactionTriggerSlash = "slash"
 	CompactionTriggerServe = "serve"
-	// tl2002×tl2001 并集解: the batch-cold compaction entry — the desktop
-	// cold-cache compact loop (live + headless legs) and the tl2001 project
-	// context-menu "compact cold conversations" batch all enter through this
-	// one label, so receipts/events attribute the fold to the batch entry.
+	// tl2002×tl2001 并集解: the batch-cold compaction entry — the tl2001
+	// project context-menu "compact cold conversations" batch enters through
+	// this label, so receipts/events attribute the fold to the batch entry.
 	// A cold-batch pass compacts sessions whose prefix cache has long gone
 	// stale (hours idle / headless rebuild), so every summary request in the
 	// pass is dispatched to the COLD lane — the armed 冷压缩模型 (compact
 	// model) — regardless of request shape: the aligned replay form cannot
 	// hit a cache that no live conversation request has kept warm. Fold
 	// behavior is the manual class (IsManualClassTrigger), like ui/slash/serve.
+	// tl2036 R1: the task-297 desktop cold-cache loop no longer rides this
+	// label — see CompactionTriggerColdCache.
 	CompactionTriggerColdBatch = "cold_batch"
+	// tl2036 R1: the task-297 desktop cold-cache loop's own label (live +
+	// headless legs). The loop compacts a session BEFORE it goes cold — its
+	// whole point is that the conversation prefix cache is still warm, so
+	// dispatching the summary to a different model would burn the very
+	// prefix the pass is trying to save (promptCacheKey carries modelRef: a
+	// switched model invalidates the whole cached prefix). The lane
+	// therefore follows the same request-SHAPE dispatch as every other
+	// manual-class pass: the aligned replay form rides the HOT conversation
+	// model lane (prefix-cache hit bills the cheap cached-input rate); a
+	// miss-shaped request (slim, admission-flipped) still rides the cold
+	// lane. With no compact model armed the cold lane falls back to the
+	// conversation model (compactionDestination), so the loop serves on the
+	// conversation model in the default configuration. Fold behavior is the
+	// manual class (IsManualClassTrigger) — identical to the cold_batch
+	// fold core; only the dispatch lane differs.
+	CompactionTriggerColdCache = "cold_cache"
 )
 
 // IsManualClassTrigger reports whether t carries the manual behavior class.
 // tl1719: ui/slash/serve are the entry-labelled forms of the manual family —
 // every manual-class branch in the core reads this helper, never a bare
 // == CompactionTriggerManual comparison, so a new entry label cannot silently
-// fork behavior.
+// fork behavior. tl2036 R1: cold_cache joins the family (the task-297 loop's
+// fold semantics are unchanged; only its dispatch lane differs).
 func IsManualClassTrigger(t string) bool {
 	switch t {
-	case CompactionTriggerManual, CompactionTriggerUI, CompactionTriggerSlash, CompactionTriggerServe, CompactionTriggerColdBatch:
+	case CompactionTriggerManual, CompactionTriggerUI, CompactionTriggerSlash, CompactionTriggerServe, CompactionTriggerColdBatch, CompactionTriggerColdCache:
 		return true
 	}
 	return false

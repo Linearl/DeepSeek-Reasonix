@@ -1652,9 +1652,12 @@ export const zhTW: Record<DictKey, string> = {
   // tl2001：專案右鍵「一鍵壓縮冷對話」批量入口。
   "projectTree.coldBatchCompact": "一鍵壓縮冷對話",
   "projectTree.coldBatchCompactStarted": "冷對話壓縮已在背景開始，完成後通知結果",
-  "projectTree.coldBatchCompactNoModel": "未設定壓縮模型：請先在 設定 → 模型 → 模型偏好 中選擇壓縮模型（不會改用對話模型）",
+  "projectTree.coldBatchCompactNoModel": "未設定冷壓縮模型：本次直接使用對話模型壓縮",
   "projectTree.coldBatchCompactRunning": "已有冷對話壓縮批次在進行，請等結果通知",
   "projectTree.coldBatchCompactDone": "冷對話壓縮完成：壓縮 {compacted} · 跳過 {skipped} · 失敗 {failed}（模型 {model}）",
+  // tl2038：Global 批量在未配壓縮模型時回退對話模型（tl2036 R4 口徑），
+  // 完成通知裡的模型位回退顯示本詞條。
+  "projectTree.coldBatchCompactConversationModel": "對話模型",
   "projectTree.coldBatchCompactFailures": "失敗明細：{items}",
   // tl2038：Global 批次在未設定壓縮模型時回退對話模型（tl2036 R4 口徑），
   // 完成通知裡的模型位回退顯示本詞條。
