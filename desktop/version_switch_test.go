@@ -7,6 +7,7 @@ import (
 	"strings"
 	"testing"
 
+	"reasonix/desktop/internal/desktop/remote"
 	"reasonix/internal/config"
 	"reasonix/internal/installlayout"
 )
@@ -55,7 +56,7 @@ func fakeInstallRoot(t *testing.T, versions []string, active string) string {
 func fakeVersionedConfig(t *testing.T, experimentOn bool) {
 	t.Helper()
 	isolateDesktopUserDirs(t)
-	app := &App{}
+	app := &App{registry: desktopremote.NewRegistry()}
 	if err := app.applyConfigOnly(func(c *config.Config) error { return c.SetExperimentalRestartUpdate(experimentOn) }); err != nil {
 		t.Fatal(err)
 	}
@@ -72,7 +73,7 @@ func TestListInstalledVersionsFiltersSortsAndMarksActive(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(versionsDir, "versions", "not-a-version.txt"), []byte("x"), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	app := &App{}
+	app := &App{registry: desktopremote.NewRegistry()}
 	got, err := app.ListInstalledVersions()
 	if err != nil {
 		t.Fatal(err)
@@ -108,7 +109,7 @@ func versionSwitchRootForTest() string {
 func TestSwitchToVersionGuards(t *testing.T) {
 	fakeInstallRoot(t, []string{"v1.38.3", "v1.37.0"}, "v1.38.3")
 	fakeVersionedConfig(t, false) // experiment OFF
-	app := &App{}
+	app := &App{registry: desktopremote.NewRegistry()}
 	if err := app.SwitchToVersion("v1.37.0"); err == nil || !strings.Contains(err.Error(), "experiment is off") {
 		t.Fatalf("switch with experiment off must refuse, got %v", err)
 	}
@@ -131,7 +132,7 @@ func TestSwitchToVersionRefusesIncompleteTree(t *testing.T) {
 	if err := os.Remove(filepath.Join(root, installlayout.VersionsDirName, "v1.37.0", installlayout.DesktopBinaryName())); err != nil {
 		t.Fatal(err)
 	}
-	app := &App{}
+	app := &App{registry: desktopremote.NewRegistry()}
 	if err := app.SwitchToVersion("v1.37.0"); err == nil || !strings.Contains(err.Error(), "incomplete version tree") {
 		t.Fatalf("incomplete tree must be refused, got %v", err)
 	}
@@ -155,7 +156,7 @@ func TestSwitchToVersionMovesPointerAndRelaunches(t *testing.T) {
 		return nil
 	}
 	versionSwitchQuit = func(a *App) { close(quit) }
-	app := &App{}
+	app := &App{registry: desktopremote.NewRegistry()}
 	if err := app.SwitchToVersion("v1.38.3-20260922-0100"); err != nil {
 		t.Fatal(err)
 	}
@@ -192,7 +193,7 @@ func TestSwitchToVersionMissingLauncherReportsAndKeepsPointer(t *testing.T) {
 	if err := os.Remove(filepath.Join(root, installlayout.LauncherBinaryName())); err != nil {
 		t.Fatal(err)
 	}
-	app := &App{}
+	app := &App{registry: desktopremote.NewRegistry()}
 	if err := app.SwitchToVersion("v1.37.0"); err == nil || !strings.Contains(err.Error(), "launcher") {
 		t.Fatalf("missing launcher must surface, got %v", err)
 	}
@@ -222,7 +223,7 @@ func deleteFixture(t *testing.T, experimentOn bool, running string) string {
 
 func TestDeleteInstalledVersionGuards(t *testing.T) {
 	root := deleteFixture(t, false, "")
-	app := &App{}
+	app := &App{registry: desktopremote.NewRegistry()}
 	if err := app.DeleteInstalledVersion("v1.37.0"); err == nil || !strings.Contains(err.Error(), "experiment is off") {
 		t.Fatalf("delete with experiment off must refuse, got %v", err)
 	}
@@ -245,7 +246,7 @@ func TestDeleteInstalledVersionGuards(t *testing.T) {
 
 func TestDeleteInstalledVersionRefusesRunningTree(t *testing.T) {
 	deleteFixture(t, true, "v1.37.0") // simulate running from the oldest tree
-	app := &App{}
+	app := &App{registry: desktopremote.NewRegistry()}
 	if err := app.DeleteInstalledVersion("v1.37.0"); err == nil || !strings.Contains(err.Error(), "running from") {
 		t.Fatalf("deleting the tree this process runs from must refuse, got %v", err)
 	}
@@ -261,7 +262,7 @@ func TestDeleteInstalledVersionRefusesRunningTree(t *testing.T) {
 
 func TestDeleteInstalledVersionRemovesOnlyTarget(t *testing.T) {
 	root := deleteFixture(t, true, "")
-	app := &App{}
+	app := &App{registry: desktopremote.NewRegistry()}
 	if err := app.DeleteInstalledVersion("v1.37.0"); err != nil {
 		t.Fatal(err)
 	}

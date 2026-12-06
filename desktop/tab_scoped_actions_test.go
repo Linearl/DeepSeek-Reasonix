@@ -7,6 +7,7 @@ import (
 	"testing"
 	"time"
 
+	"reasonix/desktop/internal/desktop/remote"
 	"reasonix/internal/checkpoint"
 	"reasonix/internal/config"
 	"reasonix/internal/control"
@@ -115,6 +116,7 @@ func TestTabScopedSessionActionsIgnoreFocusedTab(t *testing.T) {
 	targetCtrl := newTabScopedActionController()
 	focusedCtrl := newTabScopedActionController()
 	app := &App{
+		registry: desktopremote.NewRegistry(),
 		tabs: map[string]*WorkspaceTab{
 			"target":  {ID: "target", Scope: "global", Ready: true, Ctrl: targetCtrl, DisabledMCP: map[string]ServerView{}},
 			"focused": {ID: "focused", Scope: "global", Ready: true, Ctrl: focusedCtrl, DisabledMCP: map[string]ServerView{}},

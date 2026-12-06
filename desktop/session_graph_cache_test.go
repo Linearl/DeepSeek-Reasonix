@@ -6,6 +6,7 @@ import (
 	"strings"
 	"testing"
 
+	"reasonix/desktop/internal/desktop/remote"
 	"reasonix/internal/agent"
 	"reasonix/internal/config"
 )
@@ -19,7 +20,7 @@ func TestSetSessionGraphCacheCapacityWritesAndPushes(t *testing.T) {
 	t.Setenv("REASONIX_HOME", t.TempDir())
 	t.Cleanup(func() { agent.SetSessionGraphCacheCapacity(config.SessionGraphCacheCapacityDefault) })
 
-	app := &App{ctx: context.Background()}
+	app := &App{registry: desktopremote.NewRegistry(), ctx: context.Background()}
 	if err := app.SetSessionGraphCacheCapacity(5); err != nil {
 		t.Fatalf("SetSessionGraphCacheCapacity(5): %v", err)
 	}
@@ -64,7 +65,7 @@ func TestSetDagGraphCacheByteCapsWritesAndPushes(t *testing.T) {
 		agent.SetSessionGraphCacheEntryMaxBytes(0)
 	})
 
-	app := &App{ctx: context.Background()}
+	app := &App{registry: desktopremote.NewRegistry(), ctx: context.Background()}
 	if err := app.SetSessionGraphCacheMaxMB(4096); err != nil {
 		t.Fatalf("SetSessionGraphCacheMaxMB(4096): %v", err)
 	}

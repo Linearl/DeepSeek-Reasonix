@@ -55,7 +55,7 @@ func waitForRemoteTabError(t *testing.T, a *App, tabID, want string) {
 // removed App{remoteTabs: ...} struct literals (tl2012 W1: state moved to
 // desktopremote.Registry).
 func newAppWithRemoteRegistry(tabs map[string]*remoteTab, layout ...appstate.RemoteTabLayoutState) *App {
-	a := &App{}
+	a := &App{registry: desktopremote.NewRegistry()}
 	a.registry = desktopremote.NewRegistry()
 	wireRemoteRegistryHooks(a)
 	if tabs != nil {
@@ -71,7 +71,7 @@ func newAppWithRemoteRegistry(tabs map[string]*remoteTab, layout ...appstate.Rem
 // the remote registry (tl2012 W1): registry is lazily required by onStatus
 // and the tab publication paths.
 func newBareApp() *App {
-	a := &App{}
+	a := &App{registry: desktopremote.NewRegistry()}
 	a.registry = desktopremote.NewRegistry()
 	wireRemoteRegistryHooks(a)
 	return a

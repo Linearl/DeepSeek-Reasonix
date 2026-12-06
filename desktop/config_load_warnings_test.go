@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"reasonix/desktop/internal/desktop/remote"
 	"testing"
 	"time"
 )
@@ -61,7 +62,7 @@ func TestEmitConfigLoadWarningsRequiresContextAndOwnsPayload(t *testing.T) {
 
 func TestConfigLoadWarningRevisionsFenceEventsStartedBeforeReload(t *testing.T) {
 	t.Setenv("REASONIX_HOME", t.TempDir())
-	app := &App{ctx: context.Background()}
+	app := &App{registry: desktopremote.NewRegistry(), ctx: context.Background()}
 	type warningEvent struct {
 		warnings []string
 		revision uint64

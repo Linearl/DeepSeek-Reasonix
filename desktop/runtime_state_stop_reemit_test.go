@@ -5,6 +5,7 @@ import (
 	"testing"
 	"time"
 
+	"reasonix/desktop/internal/desktop/remote"
 	"reasonix/internal/event"
 )
 
@@ -16,7 +17,7 @@ import (
 func TestTabSinkRuntimeStateChangedReemitsSupersededEvents(t *testing.T) {
 	ctrl := &bindingRuntimeReader{state: event.RuntimeStateSnapshot{SchemaVersion: 1, RuntimeEpoch: "e1", Revision: 5, Phase: "executing", Running: true}}
 	tab := &WorkspaceTab{ID: "tab-510", Scope: "global", Ctrl: ctrl}
-	a := &App{tabs: map[string]*WorkspaceTab{tab.ID: tab}, detachedSessions: map[string]*WorkspaceTab{}, ctx: context.Background()}
+	a := &App{registry: desktopremote.NewRegistry(), tabs: map[string]*WorkspaceTab{tab.ID: tab}, detachedSessions: map[string]*WorkspaceTab{}, ctx: context.Background()}
 	delivered := make(chan capturedWireEvent, 16)
 	a.runtimeEvents.EmitFn = func(_ context.Context, name string, payload ...any) {
 		if len(payload) != 1 {

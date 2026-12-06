@@ -1,6 +1,7 @@
 package main
 
 import (
+	"reasonix/desktop/internal/desktop/remote"
 	"reasonix/internal/config"
 	"testing"
 )
@@ -14,7 +15,7 @@ import (
 
 func TestLabBulkPlanViewProjection(t *testing.T) {
 	isolateDesktopUserDirs(t)
-	app := &App{}
+	app := &App{registry: desktopremote.NewRegistry()}
 
 	v, err := app.LabBulkPlan("optional", true)
 	if err != nil {
@@ -47,7 +48,7 @@ func TestLabBulkPlanViewProjection(t *testing.T) {
 
 func TestLabBulkApplyWritesUserConfig(t *testing.T) {
 	isolateDesktopUserDirs(t)
-	app := &App{}
+	app := &App{registry: desktopremote.NewRegistry()}
 
 	v, err := app.LabBulkApply("recommended", true)
 	if err != nil {

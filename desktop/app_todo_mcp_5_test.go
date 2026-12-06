@@ -12,6 +12,7 @@ import (
 	"testing"
 	"time"
 
+	"reasonix/desktop/internal/desktop/remote"
 	"reasonix/internal/agent"
 	"reasonix/internal/config"
 	"reasonix/internal/control"
@@ -361,6 +362,7 @@ func TestRunShellForTabRoutesToRequestedTab(t *testing.T) {
 	defer inactiveCtrl.Close()
 
 	app := &App{
+		registry: desktopremote.NewRegistry(),
 		tabs: map[string]*WorkspaceTab{
 			"active":   {ID: "active", Scope: "global", Ctrl: activeCtrl, Ready: true},
 			"inactive": {ID: "inactive", Scope: "global", Ctrl: inactiveCtrl, Ready: true},
@@ -429,6 +431,7 @@ func TestRunShellForTabStaysBoundDuringRapidProjectTabSwitching(t *testing.T) {
 	defer globalCtrl.Close()
 
 	app := &App{
+		registry: desktopremote.NewRegistry(),
 		tabs: map[string]*WorkspaceTab{
 			"shell":     {ID: "shell", Scope: "project", WorkspaceRoot: projectA, Ctrl: shellCtrl, Ready: true},
 			"project-b": {ID: "project-b", Scope: "project", WorkspaceRoot: projectB, Ctrl: projectCtrl, Ready: true},
@@ -620,7 +623,7 @@ func hasDirEntry(entries []DirEntry, name string) bool {
 }
 
 func TestSessionActionsWithoutControllerReturnError(t *testing.T) {
-	app := &App{tabs: map[string]*WorkspaceTab{}}
+	app := &App{registry: desktopremote.NewRegistry(), tabs: map[string]*WorkspaceTab{}}
 	if err := app.NewSession(); err == nil {
 		t.Error("NewSession with no controller must surface an error, not silently no-op")
 	}
@@ -629,6 +632,7 @@ func TestSessionActionsWithoutControllerReturnError(t *testing.T) {
 	}
 
 	app = &App{
+		registry:    desktopremote.NewRegistry(),
 		tabs:        map[string]*WorkspaceTab{"t1": {ID: "t1", StartupErr: "boot exploded"}},
 		activeTabID: "t1",
 	}

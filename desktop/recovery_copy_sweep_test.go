@@ -9,6 +9,7 @@ import (
 	"testing"
 	"time"
 
+	"reasonix/desktop/internal/desktop/remote"
 	"reasonix/internal/agent"
 	"reasonix/internal/provider"
 	"reasonix/internal/sessioncatalog"
@@ -95,7 +96,7 @@ func openSweepTestCatalog(t *testing.T, dir string) *sessioncatalog.Catalog {
 }
 
 func sweepTestApp(catalog *sessioncatalog.Catalog) *App {
-	app := &App{tabs: map[string]*WorkspaceTab{}, detachedSessions: map[string]*WorkspaceTab{}}
+	app := &App{registry: desktopremote.NewRegistry(), tabs: map[string]*WorkspaceTab{}, detachedSessions: map[string]*WorkspaceTab{}}
 	app.sessionCatalog.Store(catalog)
 	return app
 }

@@ -13,6 +13,7 @@ import (
 	"testing"
 	"time"
 
+	"reasonix/desktop/internal/desktop/remote"
 	"reasonix/internal/agent"
 	"reasonix/internal/config"
 	"reasonix/internal/control"
@@ -1512,6 +1513,7 @@ func TestDefaultGlobalTabDoesNotWaitForLegacyMigration(t *testing.T) {
 		DisabledMCP:   map[string]ServerView{},
 	}
 	app := &App{
+		registry:    desktopremote.NewRegistry(),
 		tabs:        map[string]*WorkspaceTab{"tab_legacy": tab},
 		tabOrder:    []string{"tab_legacy"},
 		activeTabID: "tab_legacy",
@@ -2803,6 +2805,7 @@ func TestTrashTopicRemovesStaleMissingSession(t *testing.T) {
 	}
 	missingPath := filepath.Join(dir, "already-gone.jsonl")
 	app := &App{
+		registry: desktopremote.NewRegistry(),
 		tabs: map[string]*WorkspaceTab{
 			"stale": {
 				ID:            "stale",
@@ -3027,6 +3030,7 @@ func TestTrashTopicMovesOpenSessionToTrash(t *testing.T) {
 		DisabledMCP:   map[string]ServerView{},
 	}
 	app := &App{
+		registry:    desktopremote.NewRegistry(),
 		tabs:        map[string]*WorkspaceTab{"tab_open": openTab, "tab_other": otherTab},
 		tabOrder:    []string{"tab_open", "tab_other"},
 		activeTabID: "tab_open",
@@ -3087,6 +3091,7 @@ func TestTrashTopicRejectsRunningSessionRuntime(t *testing.T) {
 	ctrl := control.New(control.Options{Runner: runner, SessionDir: dir, SessionPath: sessionPath, Label: "test", WorkspaceRoot: projectRoot})
 	defer ctrl.Close()
 	app := &App{
+		registry: desktopremote.NewRegistry(),
 		tabs: map[string]*WorkspaceTab{
 			"running": {
 				ID:            "running",
@@ -3172,6 +3177,7 @@ func TestTrashTopicRejectsRunningDetachedRuntime(t *testing.T) {
 		DisabledMCP:   map[string]ServerView{},
 	}
 	app := &App{
+		registry:         desktopremote.NewRegistry(),
 		tabs:             map[string]*WorkspaceTab{},
 		detachedSessions: map[string]*WorkspaceTab{detachedKey: detached},
 	}
@@ -3229,6 +3235,7 @@ func TestTrashTopicRejectsConcurrentTurnAdmissionWithoutWaiting(t *testing.T) {
 		DisabledMCP:   map[string]ServerView{},
 	}
 	app := &App{
+		registry:    desktopremote.NewRegistry(),
 		tabs:        map[string]*WorkspaceTab{tab.ID: tab},
 		tabOrder:    []string{tab.ID},
 		activeTabID: tab.ID,
@@ -3299,6 +3306,7 @@ func TestTrashTopicRejectsPendingPrompt(t *testing.T) {
 		t.Fatalf("set topic title: %v", err)
 	}
 	app := &App{
+		registry: desktopremote.NewRegistry(),
 		tabs: map[string]*WorkspaceTab{
 			"pending": {
 				ID:            "pending",
@@ -3345,6 +3353,7 @@ func TestTrashTopicFallbackCreatesUnindexedBlank(t *testing.T) {
 	ctrl := control.New(control.Options{SessionDir: dir, SessionPath: sessionPath, Label: "test", WorkspaceRoot: projectRoot})
 	defer ctrl.Close()
 	app := &App{
+		registry: desktopremote.NewRegistry(),
 		tabs: map[string]*WorkspaceTab{
 			"only": {
 				ID:            "only",
@@ -3404,6 +3413,7 @@ func TestTransientFallbackIndexesOnFirstUserTurn(t *testing.T) {
 	ctrl := control.New(control.Options{SessionDir: dir, SessionPath: sessionPath, Label: "test", WorkspaceRoot: projectRoot})
 	defer ctrl.Close()
 	app := &App{
+		registry: desktopremote.NewRegistry(),
 		tabs: map[string]*WorkspaceTab{
 			"only": {
 				ID:            "only",
@@ -3476,6 +3486,7 @@ func TestTransientFallbackDiscardedWhenSingleSurfaceNavigatesAway(t *testing.T) 
 	}
 	targetPath := writeTopicSession(t, dir, "target.jsonl", targetTopicID, "Target", projectRoot)
 	app := &App{
+		registry: desktopremote.NewRegistry(),
 		tabs: map[string]*WorkspaceTab{
 			"transient": {
 				ID:            "transient",
@@ -3535,6 +3546,7 @@ func TestCloseTabDiscardsUnusedTransientBlankSession(t *testing.T) {
 		t.Fatalf("save transient meta: %v", err)
 	}
 	app := &App{
+		registry: desktopremote.NewRegistry(),
 		tabs: map[string]*WorkspaceTab{
 			"transient": {
 				ID:            "transient",
@@ -3589,6 +3601,7 @@ func TestCloseTabKeepsIndexedBlankSession(t *testing.T) {
 		t.Fatalf("create indexed blank session: %v", err)
 	}
 	app := &App{
+		registry: desktopremote.NewRegistry(),
 		tabs: map[string]*WorkspaceTab{
 			"indexed": {
 				ID:            "indexed",
@@ -3643,6 +3656,7 @@ func TestTrashTopicTrashConflictAllowsIdleRuntime(t *testing.T) {
 	ctrl := control.New(control.Options{SessionDir: dir, SessionPath: sessionPath, Label: "test", WorkspaceRoot: projectRoot})
 	defer ctrl.Close()
 	app := &App{
+		registry: desktopremote.NewRegistry(),
 		tabs: map[string]*WorkspaceTab{
 			"idle": {
 				ID:            "idle",
@@ -3706,6 +3720,7 @@ func TestTrashTopicValidTrashRemovesEmptyLiveStub(t *testing.T) {
 	}
 
 	app := &App{
+		registry: desktopremote.NewRegistry(),
 		tabs: map[string]*WorkspaceTab{
 			"stale": {
 				ID:            "stale",

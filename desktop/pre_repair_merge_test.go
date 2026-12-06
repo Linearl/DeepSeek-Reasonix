@@ -15,6 +15,7 @@ import (
 	"strings"
 	"testing"
 
+	"reasonix/desktop/internal/desktop/remote"
 	"reasonix/internal/agent"
 	"reasonix/internal/provider"
 )
@@ -54,7 +55,7 @@ func TestPreRepairMergeRefusesOrphanBackup(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	app := &App{}
+	app := &App{registry: desktopremote.NewRegistry()}
 	if _, err := app.MergePreRepairBackup(backup); err == nil {
 		t.Fatal("an orphan backup has no main line to merge into — must refuse")
 	}
@@ -81,7 +82,7 @@ func TestPreRepairMergeRefusesArchivedOwner(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	app := &App{}
+	app := &App{registry: desktopremote.NewRegistry()}
 	_, err := app.MergePreRepairBackup(filepath.Join(bucket, filepath.Base(backup)))
 	if err == nil {
 		t.Fatal("an archived owner must refuse the merge until the conversation is restored")
@@ -95,7 +96,7 @@ func TestPreRepairMergeRefusesOutsideSessionDirs(t *testing.T) {
 	stagePreRepairFixture(t)
 	backup := seedMergeFixture(t, t.TempDir(), " rogue")
 
-	app := &App{}
+	app := &App{registry: desktopremote.NewRegistry()}
 	if _, err := app.MergePreRepairBackup(backup); err == nil {
 		t.Fatal("merge must refuse paths outside known session dirs")
 	}
@@ -106,7 +107,7 @@ func TestPreRepairMergeGraftsIntoLiveOwner(t *testing.T) {
 	backup := seedMergeFixture(t, sessions, "fork14")
 	owner := filepath.Join(sessions, "fork14.jsonl")
 
-	app := &App{}
+	app := &App{registry: desktopremote.NewRegistry()}
 	view, err := app.MergePreRepairBackup(backup)
 	if err != nil {
 		t.Fatalf("merge: %v", err)

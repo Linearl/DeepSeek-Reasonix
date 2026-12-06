@@ -5,6 +5,7 @@ import (
 	"strings"
 	"testing"
 
+	"reasonix/desktop/internal/desktop/remote"
 	"reasonix/internal/agent"
 	"reasonix/internal/control"
 	"reasonix/internal/event"
@@ -46,6 +47,7 @@ func appWithIdleTabAt(t *testing.T, path string) (*App, *WorkspaceTab) {
 	}
 	tab.Sink = newTabSink(tab.ID, nil, nil)
 	a := &App{
+		registry:    desktopremote.NewRegistry(),
 		tabs:        map[string]*WorkspaceTab{"test_tab": tab},
 		activeTabID: "test_tab",
 	}

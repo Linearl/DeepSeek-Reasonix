@@ -17,6 +17,7 @@ import (
 
 	"reasonix/internal/agent"
 
+	"reasonix/desktop/internal/desktop/remote"
 	"reasonix/internal/control"
 	"reasonix/internal/provider"
 )
@@ -55,7 +56,7 @@ func TestMaybeKickAutoAITitleZeroActionWhenUnset(t *testing.T) {
 	}
 	t.Cleanup(func() { session.TitleModelConfigured, session.AutoAITitleGenerate = savedConfigured, savedGenerate })
 
-	app := &App{}
+	app := &App{registry: desktopremote.NewRegistry()}
 	tab := &WorkspaceTab{}
 	path := p18SaveDesktopSession(t, 2)
 	app.maybeKickAutoAITopicTitle(tab, "topic-unset", t.TempDir(), path)
@@ -82,7 +83,7 @@ func TestMaybeKickAutoAITitleZeroActionWithoutController(t *testing.T) {
 	}
 	t.Cleanup(func() { session.TitleModelConfigured, session.AutoAITitleGenerate = savedConfigured, savedGenerate })
 
-	app := &App{}
+	app := &App{registry: desktopremote.NewRegistry()}
 	tab := &WorkspaceTab{}
 	path := p18SaveDesktopSession(t, 2)
 	app.maybeKickAutoAITopicTitle(tab, "topic-noctrl", t.TempDir(), path)
@@ -109,7 +110,7 @@ func TestMaybeKickAutoAITitleOncePerSession(t *testing.T) {
 	}
 	t.Cleanup(func() { session.TitleModelConfigured, session.AutoAITitleGenerate = savedConfigured, savedGenerate })
 
-	app := &App{}
+	app := &App{registry: desktopremote.NewRegistry()}
 	workspaceRoot := t.TempDir()
 	tab := &WorkspaceTab{Ctrl: control.New(control.Options{})}
 	path := p18SaveDesktopSession(t, 2)
@@ -130,7 +131,7 @@ func TestMaybeKickAutoAITitleOncePerSession(t *testing.T) {
 // manually renamed session is never overwritten by the parallel AI title.
 func TestCommitAutoAITopicTitleAutoSourceAndManualGuard(t *testing.T) {
 	resetAutoAITitleTestState(t)
-	app := &App{}
+	app := &App{registry: desktopremote.NewRegistry()}
 	workspaceRoot := t.TempDir()
 
 	t.Run("commits as auto source", func(t *testing.T) {

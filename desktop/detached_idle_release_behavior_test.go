@@ -8,6 +8,7 @@ import (
 	"testing"
 	"time"
 
+	"reasonix/desktop/internal/desktop/remote"
 	"reasonix/internal/agent"
 	"reasonix/internal/control"
 )
@@ -52,6 +53,7 @@ func (c *idleReleaseCtrl) Cancel() { c.cancelCalls.Add(1) }
 func newIdleReleaseTestApp(t *testing.T) *App {
 	t.Helper()
 	return &App{
+		registry:         desktopremote.NewRegistry(),
 		ctx:              context.Background(),
 		tabs:             map[string]*WorkspaceTab{},
 		detachedSessions: map[string]*WorkspaceTab{},

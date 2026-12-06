@@ -15,6 +15,7 @@ import (
 	"time"
 
 	"golang.org/x/text/encoding/simplifiedchinese"
+	"reasonix/desktop/internal/desktop/remote"
 	"reasonix/internal/agent"
 	"reasonix/internal/checkpoint"
 	"reasonix/internal/config"
@@ -1657,7 +1658,7 @@ func TestEmptyGitArrayResultsAreNonNil(t *testing.T) {
 	runGit(t, "config", "user.email", "test@example.com")
 	runGit(t, "config", "user.name", "Test User")
 
-	app := &App{}
+	app := &App{registry: desktopremote.NewRegistry()}
 	branches, err := app.GitBranches()
 	if err != nil {
 		t.Fatalf("GitBranches err = %v", err)

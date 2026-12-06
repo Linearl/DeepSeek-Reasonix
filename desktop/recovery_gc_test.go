@@ -7,6 +7,7 @@ import (
 	"testing"
 	"time"
 
+	"reasonix/desktop/internal/desktop/remote"
 	"reasonix/internal/agent"
 	"reasonix/internal/provider"
 )
@@ -66,7 +67,7 @@ func TestRecoveryGCTrashesCoveredForkAndKeepsParent(t *testing.T) {
 	}
 	parentPath, branchPath := forkCoveredRecoveryBranch(t, dir, "session")
 
-	app := &App{tabs: map[string]*WorkspaceTab{}, detachedSessions: map[string]*WorkspaceTab{}}
+	app := &App{registry: desktopremote.NewRegistry(), tabs: map[string]*WorkspaceTab{}, detachedSessions: map[string]*WorkspaceTab{}}
 	if got := app.reclaimRecoveryBranchesIn([]string{dir}, time.Now().Add(48*time.Hour), agent.RecoveryGCGracePeriod); got != 1 {
 		t.Fatalf("reclaimed = %d, want 1", got)
 	}
@@ -99,7 +100,7 @@ func TestRecoveryGCSkipsBranchOpenInTab(t *testing.T) {
 	_, branchPath := forkCoveredRecoveryBranch(t, dir, "open")
 
 	tab := &WorkspaceTab{ID: "tab", Scope: "global", SessionPath: branchPath, Ready: true}
-	app := &App{tabs: map[string]*WorkspaceTab{"tab": tab}}
+	app := &App{registry: desktopremote.NewRegistry(), tabs: map[string]*WorkspaceTab{"tab": tab}}
 	if got := app.reclaimRecoveryBranchesIn([]string{dir}, time.Now().Add(48*time.Hour), agent.RecoveryGCGracePeriod); got != 0 {
 		t.Fatalf("reclaimed = %d, want 0 while the branch is open in a tab", got)
 	}
@@ -125,6 +126,7 @@ func TestRecoveryGCFirstSweepWaitsForTabRestore(t *testing.T) {
 
 	ctx := t.Context()
 	app := &App{
+		registry:     desktopremote.NewRegistry(),
 		ctx:          ctx,
 		tabs:         map[string]*WorkspaceTab{},
 		tabsRestored: make(chan struct{}),
@@ -181,7 +183,7 @@ func TestRecoveryGCRunsDespiteSafeModeEnv(t *testing.T) {
 	}
 	_, branchPath := forkCoveredRecoveryBranch(t, dir, "safe")
 
-	app := &App{tabs: map[string]*WorkspaceTab{}, detachedSessions: map[string]*WorkspaceTab{}}
+	app := &App{registry: desktopremote.NewRegistry(), tabs: map[string]*WorkspaceTab{}, detachedSessions: map[string]*WorkspaceTab{}}
 	_ = app.reclaimRecoveryBranchesIn([]string{dir}, time.Now().Add(48*time.Hour), agent.RecoveryGCGracePeriod)
 	// Branch may or may not be reclaimed depending on age/coverage; the
 	// important contract is that Safe Mode env does not force a no-op panic-free path.

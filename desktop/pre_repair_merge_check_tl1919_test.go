@@ -8,6 +8,7 @@ import (
 	"testing"
 	"time"
 
+	"reasonix/desktop/internal/desktop/remote"
 	"reasonix/internal/agent"
 	"reasonix/internal/provider"
 	"reasonix/internal/store"
@@ -20,7 +21,7 @@ import (
 // MergePreRepairBackup 执行结果严格 1:1 一致。
 func TestTL1919CheckPreRepairMergeabilityParityWithMerge(t *testing.T) {
 	sessions := stagePreRepairFixture(t)
-	app := &App{}
+	app := &App{registry: desktopremote.NewRegistry()}
 
 	// 1. 可合并
 	mergeableDir := seedMergeFixture(t, sessions, "mergeable")
@@ -188,7 +189,7 @@ func TestTL1919CheckPreRepairMergeabilityParityWithMerge(t *testing.T) {
 // tl1919 批量性能读数（47 项混合形态基准；合成小样本供单测测速，真实大会话耗时以装机实测为准）。
 func TestTL1919CheckPreRepairMergeability47ItemsTiming(t *testing.T) {
 	sessions := stagePreRepairFixture(t)
-	app := &App{}
+	app := &App{registry: desktopremote.NewRegistry()}
 
 	const total = 47
 	dirs := make([]string, 0, total)

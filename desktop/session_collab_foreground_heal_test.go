@@ -19,6 +19,7 @@ import (
 	"testing"
 	"time"
 
+	"reasonix/desktop/internal/desktop/remote"
 	"reasonix/internal/control"
 	"reasonix/internal/event"
 )
@@ -75,7 +76,7 @@ func foregroundHealApp(t *testing.T, ctrls map[string]control.SessionAPI) (*App,
 			active = id
 		}
 	}
-	app := &App{tabs: tabs, activeTabID: active}
+	app := &App{registry: desktopremote.NewRegistry(), tabs: tabs, activeTabID: active}
 	return app, newSessionCollabPump(app)
 }
 

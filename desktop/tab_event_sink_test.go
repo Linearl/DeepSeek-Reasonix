@@ -7,6 +7,7 @@ import (
 	"testing"
 	"time"
 
+	"reasonix/desktop/internal/desktop/remote"
 	"reasonix/internal/event"
 )
 
@@ -172,7 +173,7 @@ func TestEmitProjectTreeChangedDoesNotBlockOnRuntimeEventsEmit(t *testing.T) {
 	var runtimeCalls atomic.Int32
 	var legacyCalls atomic.Int32
 
-	app := &App{ctx: context.Background()}
+	app := &App{registry: desktopremote.NewRegistry(), ctx: context.Background()}
 	app.runtimeEvents.EmitFn = func(_ context.Context, name string, payload ...any) {
 		switch name {
 		case "project-tree:runtime-changed":

@@ -14,6 +14,7 @@ import (
 
 	"reasonix/desktop/internal/desktop/topic"
 
+	"reasonix/desktop/internal/desktop/remote"
 	"reasonix/internal/agent"
 	"reasonix/internal/config"
 	"reasonix/internal/control"
@@ -51,7 +52,7 @@ func TestTrashTopicSnapshotFailureKeepsRuntimeAndFiles(t *testing.T) {
 	ctrl := &snapshotErrorSessionController{SessionAPI: base, err: snapshotErr}
 	tab := &WorkspaceTab{ID: "snapshot-failure", Scope: "project", WorkspaceRoot: projectRoot, TopicID: topicID,
 		TopicTitle: "Snapshot failure", SessionPath: sessionPath, Ctrl: ctrl, Ready: true, DisabledMCP: map[string]ServerView{}}
-	app := &App{tabs: map[string]*WorkspaceTab{tab.ID: tab}, tabOrder: []string{tab.ID}, activeTabID: tab.ID}
+	app := &App{registry: desktopremote.NewRegistry(), tabs: map[string]*WorkspaceTab{tab.ID: tab}, tabOrder: []string{tab.ID}, activeTabID: tab.ID}
 	if err := app.TrashTopic(topicID); !errors.Is(err, snapshotErr) {
 		t.Fatalf("TrashTopic snapshot error = %v, want %v", err, snapshotErr)
 	}
@@ -78,7 +79,7 @@ func TestTrashTopicRejectsConcurrentRuntimeMutationWithoutWaiting(t *testing.T) 
 	if err := setTopicTitle("", topicID, "Runtime mutation busy"); err != nil {
 		t.Fatalf("set topic title: %v", err)
 	}
-	app := &App{}
+	app := &App{registry: desktopremote.NewRegistry()}
 	app.runtimeRebuildMu.Lock()
 	started := time.Now()
 	err := app.TrashTopic(topicID)
@@ -238,7 +239,7 @@ func TestTrashTopicConvertsLocalLeaseWithoutUnlockWindow(t *testing.T) {
 		t.Fatalf("ensureSessionLease: %v", err)
 	}
 	keep := &WorkspaceTab{ID: "keep", Scope: "project", WorkspaceRoot: projectRoot, TopicID: "keep", Ready: true}
-	app := &App{tabs: map[string]*WorkspaceTab{tab.ID: tab, keep.ID: keep}, tabOrder: []string{tab.ID, keep.ID}, activeTabID: tab.ID}
+	app := &App{registry: desktopremote.NewRegistry(), tabs: map[string]*WorkspaceTab{tab.ID: tab, keep.ID: keep}, tabOrder: []string{tab.ID, keep.ID}, activeTabID: tab.ID}
 
 	if err := app.TrashTopic("  " + topicID + "  "); err != nil {
 		t.Fatalf("TrashTopic: %v", err)
@@ -538,6 +539,7 @@ func TestTrashTopicFallbackStaysOffCatalogSidebar(t *testing.T) {
 	ctrl := control.New(control.Options{SessionDir: dir, SessionPath: archivePath, Label: "test", WorkspaceRoot: projectRoot})
 	defer ctrl.Close()
 	app := &App{
+		registry: desktopremote.NewRegistry(),
 		tabs: map[string]*WorkspaceTab{
 			"archive": {
 				ID: "archive", Scope: "project", WorkspaceRoot: projectRoot,
@@ -705,7 +707,7 @@ func TestTrashTopicArchivesFailedRuntimeWithStaleWriteAuthority(t *testing.T) {
 	failed := &WorkspaceTab{ID: "failed", Scope: "project", WorkspaceRoot: projectRoot, TopicID: topicID,
 		TopicTitle: "Failed authority", SessionPath: sessionPath, Ctrl: ctrl, DisabledMCP: map[string]ServerView{}}
 	keep := &WorkspaceTab{ID: "keep", Scope: "project", WorkspaceRoot: projectRoot, TopicID: "keep", Ready: true}
-	app := &App{tabs: map[string]*WorkspaceTab{failed.ID: failed, keep.ID: keep}, tabOrder: []string{failed.ID, keep.ID}, activeTabID: failed.ID}
+	app := &App{registry: desktopremote.NewRegistry(), tabs: map[string]*WorkspaceTab{failed.ID: failed, keep.ID: keep}, tabOrder: []string{failed.ID, keep.ID}, activeTabID: failed.ID}
 	app.mu.Lock()
 	app.newSessionRuntimeLocked(failed, sessionRuntimeKey(sessionPath))
 	_, save := app.markTabStartupFailureLocked(failed, agent.ErrSessionWriteAuthorityStale, suppressStartupRestore)
@@ -726,7 +728,7 @@ func TestTrashTopicArchivesFailedRuntimeWithStaleWriteAuthority(t *testing.T) {
 func TestTopicArchiveRejectsFailedRuntimeThatStartedRetrying(t *testing.T) {
 	topicID := "topic_retrying_failure"
 	tab := &WorkspaceTab{ID: "failed", Scope: "global", TopicID: topicID, SessionPath: "retrying.jsonl"}
-	app := &App{tabs: map[string]*WorkspaceTab{tab.ID: tab}, tabOrder: []string{tab.ID}, activeTabID: tab.ID}
+	app := &App{registry: desktopremote.NewRegistry(), tabs: map[string]*WorkspaceTab{tab.ID: tab}, tabOrder: []string{tab.ID}, activeTabID: tab.ID}
 	app.mu.Lock()
 	app.newSessionRuntimeLocked(tab, sessionRuntimeKey(tab.SessionPath))
 	app.markTabStartupFailureLocked(tab, errors.New("restore failed"), suppressStartupRestore)
@@ -770,6 +772,7 @@ func TestTrashTopicForceSkipsActiveWork(t *testing.T) {
 	}()
 
 	app := &App{
+		registry: desktopremote.NewRegistry(),
 		tabs: map[string]*WorkspaceTab{
 			"force": {
 				ID:            "force",

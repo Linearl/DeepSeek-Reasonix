@@ -7,6 +7,7 @@ import (
 	"strings"
 	"testing"
 
+	"reasonix/desktop/internal/desktop/remote"
 	"reasonix/internal/agent"
 	"reasonix/internal/control"
 	"reasonix/internal/event"
@@ -88,7 +89,7 @@ func TestTL1281ColdHistorySliceOversizeServesScanAnchor(t *testing.T) {
 	// against the rewritten checkpoint and must not serve this read.
 	_ = os.Remove(store.SessionDisplayIndex(path))
 
-	a := &App{tabs: map[string]*WorkspaceTab{}, activeTabID: ""}
+	a := &App{registry: desktopremote.NewRegistry(), tabs: map[string]*WorkspaceTab{}, activeTabID: ""}
 	tr := newHistorySliceTrace("tab_tl1281")
 	sessionDir := filepath.Dir(path)
 	slice, err := a.coldHistorySlice(sessionDir, path, HistorySliceRequest{Turns: 60}, tr)
@@ -112,7 +113,7 @@ func TestTL1281ColdHistorySliceOversizeDeferredWhenScanFails(t *testing.T) {
 	}
 	_ = os.Remove(store.SessionDisplayIndex(path))
 
-	a := &App{tabs: map[string]*WorkspaceTab{}, activeTabID: ""}
+	a := &App{registry: desktopremote.NewRegistry(), tabs: map[string]*WorkspaceTab{}, activeTabID: ""}
 	tr := newHistorySliceTrace("tab_tl1281b")
 	_, err := a.coldHistorySlice(filepath.Dir(path), path, HistorySliceRequest{Turns: 60}, tr)
 	if err == nil {
@@ -143,6 +144,7 @@ func tl1281EvictableTab(t *testing.T, path string) (*App, *WorkspaceTab) {
 	}
 	tab.Sink = newTabSink(tab.ID, nil, nil)
 	a := &App{
+		registry:    desktopremote.NewRegistry(),
 		tabs:        map[string]*WorkspaceTab{tab.ID: tab},
 		activeTabID: tab.ID,
 	}

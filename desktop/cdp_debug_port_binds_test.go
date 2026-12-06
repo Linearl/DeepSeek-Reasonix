@@ -4,13 +4,14 @@ import (
 	"testing"
 
 	"reasonix/desktop/internal/desktop/devtools"
+	"reasonix/desktop/internal/desktop/remote"
 )
 
 // App setter + two-view readback round-trip (tl1901: ships off, flips true,
 // flips back false; both Settings and DesktopStartupSettings agree).
 func TestCDPDebugPortAppSetterAndTwoViewReadback(t *testing.T) {
 
-	app := &App{}
+	app := &App{registry: desktopremote.NewRegistry()}
 
 	if got := app.DesktopStartupSettings().ExperimentalCDPDebugPort; got {
 		t.Fatal("default DesktopStartupSettings must read ExperimentalCDPDebugPort = false")
@@ -40,7 +41,7 @@ func TestCDPDebugPortAppSetterAndTwoViewReadback(t *testing.T) {
 // pins the Local-server input at 0), and out-of-range values reject.
 func TestCDPDebugPortPreferenceAppSetterAndTwoViewReadback(t *testing.T) {
 
-	app := &App{}
+	app := &App{registry: desktopremote.NewRegistry()}
 
 	if got := app.Settings().CDPDebugPort; got != 0 {
 		t.Fatalf("default Settings must read CDPDebugPort = 0 (random), got %d", got)

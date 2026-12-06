@@ -5,6 +5,7 @@ package main
 // 纯分组标题测试随包 internal/desktop/session/session_info_collab_test.go。
 
 import (
+	"reasonix/desktop/internal/desktop/remote"
 	"reasonix/desktop/internal/desktop/tabcore"
 	"strings"
 	"testing"
@@ -13,7 +14,7 @@ import (
 // 无宿主运行时（零值 App，无 catalog）：版本谱系探针必须返回 not-ok，切换
 // 探针必须给可操作错误——CLI/测试形态下工具面给诚实的拒绝而不是猜或崩。
 func TestCollabSessionVersionProbesWithoutCatalog(t *testing.T) {
-	a := &App{}
+	a := &App{registry: desktopremote.NewRegistry()}
 	if members, ok := a.collabSessionVersions("global", "", "topic-x", "C:\\sessions\\a.jsonl"); ok || members != nil {
 		t.Fatalf("no-catalog versions = (%v, %v), want not-ok", members, ok)
 	}

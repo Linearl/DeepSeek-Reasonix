@@ -8,6 +8,7 @@ import (
 	"testing"
 	"time"
 
+	"reasonix/desktop/internal/desktop/remote"
 	"reasonix/internal/control"
 	"reasonix/internal/event"
 )
@@ -154,7 +155,7 @@ func TestSubmitToTabWithIDCorrelatesOnlyAdmittedGuardedTurn(t *testing.T) {
 	ctrl := control.New(control.Options{Sink: sink})
 	defer ctrl.Close()
 	tab := &WorkspaceTab{ID: "tab", Scope: "global", Ready: true, Ctrl: ctrl, Sink: sink}
-	app := &App{tabs: map[string]*WorkspaceTab{tab.ID: tab}, activeTabID: tab.ID}
+	app := &App{registry: desktopremote.NewRegistry(), tabs: map[string]*WorkspaceTab{tab.ID: tab}, activeTabID: tab.ID}
 
 	if err := app.SubmitToTabWithID(tab.ID, "/tree", "u-local"); err != nil {
 		t.Fatalf("local command: %v", err)
@@ -192,7 +193,7 @@ func TestBeginTabTurnWaitsForTurnDoneFanoutBeforeRetry(t *testing.T) {
 	ctrl := control.New(control.Options{Sink: sink})
 	t.Cleanup(ctrl.Close)
 	tab := &WorkspaceTab{ID: "tab", Scope: "global", Ready: true, Ctrl: ctrl, Sink: sink}
-	app := &App{tabs: map[string]*WorkspaceTab{tab.ID: tab}, activeTabID: tab.ID}
+	app := &App{registry: desktopremote.NewRegistry(), tabs: map[string]*WorkspaceTab{tab.ID: tab}, activeTabID: tab.ID}
 	setSinkApp(sink, app)
 
 	if err := app.SubmitToTabWithID(tab.ID, "/mcp__definitely_missing", "u-first"); err != nil {
@@ -240,7 +241,7 @@ func TestBeginTabTurnStillRejectsGenuinelyRunningTurn(t *testing.T) {
 	t.Cleanup(base.Close)
 	ctrl := &activeTurnStatusController{SessionAPI: base}
 	tab := &WorkspaceTab{ID: "tab", Scope: "global", Ready: true, Ctrl: ctrl, Sink: sink}
-	app := &App{tabs: map[string]*WorkspaceTab{tab.ID: tab}, activeTabID: tab.ID}
+	app := &App{registry: desktopremote.NewRegistry(), tabs: map[string]*WorkspaceTab{tab.ID: tab}, activeTabID: tab.ID}
 	setSinkApp(sink, app)
 
 	result := make(chan admissionResult, 1)
@@ -267,7 +268,7 @@ func TestBeginTabTurnRetriesWhenFinishingBoundaryExpiresBetweenChecks(t *testing
 	t.Cleanup(base.Close)
 	ctrl := &expiredTurnFinishingController{SessionAPI: base}
 	tab := &WorkspaceTab{ID: "tab", Scope: "global", Ready: true, Ctrl: ctrl, Sink: sink}
-	app := &App{tabs: map[string]*WorkspaceTab{tab.ID: tab}, activeTabID: tab.ID}
+	app := &App{registry: desktopremote.NewRegistry(), tabs: map[string]*WorkspaceTab{tab.ID: tab}, activeTabID: tab.ID}
 	setSinkApp(sink, app)
 
 	admission, _, err := app.beginTabTurn(tab.ID, false, "u-second")

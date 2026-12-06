@@ -7,6 +7,7 @@ import (
 	"testing"
 	"time"
 
+	"reasonix/desktop/internal/desktop/remote"
 	"reasonix/internal/config"
 	"reasonix/internal/control"
 )
@@ -165,6 +166,7 @@ func TestBatchTrashTopicsReportsPartialFailure(t *testing.T) {
 	ctrl := control.New(control.Options{Runner: runner, SessionDir: dir, SessionPath: runningPath, Label: "test", WorkspaceRoot: projectRoot})
 	defer ctrl.Close()
 	app := &App{
+		registry: desktopremote.NewRegistry(),
 		tabs: map[string]*WorkspaceTab{
 			"running": {
 				ID:            "running",

@@ -8,6 +8,7 @@ import (
 	"strings"
 	"testing"
 
+	"reasonix/desktop/internal/desktop/remote"
 	"reasonix/internal/config"
 	"reasonix/internal/control"
 )
@@ -17,6 +18,7 @@ import (
 
 func TestListSessionWriteDirsListsLiveTabsAndMarksActive(t *testing.T) {
 	app := &App{
+		registry: desktopremote.NewRegistry(),
 		tabs: map[string]*WorkspaceTab{
 			"live":    {ID: "live", TopicTitle: "Live session", Ctrl: &control.Controller{}},
 			"booting": {ID: "booting", TopicTitle: "Still booting"},
@@ -77,6 +79,7 @@ func TestSessionWriteDirsControllerRoutesByTab(t *testing.T) {
 
 func TestRemoveAuthorizedWriteDirForTabUnknownSessionFailsClosed(t *testing.T) {
 	app := &App{
+		registry: desktopremote.NewRegistry(),
 		tabs: map[string]*WorkspaceTab{
 			"booting": {ID: "booting"},
 		},
@@ -110,7 +113,7 @@ func TestRemoveAuthorizedWriteDirDropsUserLevelEntryWithoutController(t *testing
 	}
 	ws := t.TempDir() // 无项目 reasonix.toml 的工作区
 
-	app := &App{tabs: map[string]*WorkspaceTab{"t": {ID: "t", WorkspaceRoot: ws}}, activeTabID: "t"}
+	app := &App{registry: desktopremote.NewRegistry(), tabs: map[string]*WorkspaceTab{"t": {ID: "t", WorkspaceRoot: ws}}, activeTabID: "t"}
 	if err := app.RemoveAuthorizedWriteDirForTab("", 0, drop); err != nil {
 		t.Fatalf("RemoveAuthorizedWriteDirForTab: %v", err)
 	}
@@ -151,7 +154,7 @@ func TestRemoveAuthorizedWriteDirKeepsUserLevelWhenProjectDefines(t *testing.T) 
 		t.Fatal(err)
 	}
 
-	app := &App{tabs: map[string]*WorkspaceTab{"t": {ID: "t", WorkspaceRoot: ws}}, activeTabID: "t"}
+	app := &App{registry: desktopremote.NewRegistry(), tabs: map[string]*WorkspaceTab{"t": {ID: "t", WorkspaceRoot: ws}}, activeTabID: "t"}
 	if err := app.RemoveAuthorizedWriteDirForTab("", 0, projectDir); err != nil {
 		t.Fatalf("RemoveAuthorizedWriteDirForTab: %v", err)
 	}

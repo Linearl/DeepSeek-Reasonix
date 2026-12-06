@@ -11,6 +11,7 @@ import (
 	"testing"
 	"time"
 
+	"reasonix/desktop/internal/desktop/remote"
 	"reasonix/internal/config"
 	"reasonix/internal/control"
 	"reasonix/internal/installlayout"
@@ -164,11 +165,12 @@ func TestGraceWindowThreeBusyTabsStillExecute(t *testing.T) {
 	caller := filepath.Join(t.TempDir(), "caller.session.jsonl")
 	heartbeat := filepath.Join(t.TempDir(), "heartbeat.session.jsonl")
 	audit := filepath.Join(t.TempDir(), "audit.session.jsonl")
-	app := &App{tabs: map[string]*WorkspaceTab{
-		"t1": {ID: "t1", SessionPath: caller, Ctrl: &restartProbeController{path: caller, status: control.RuntimeStatus{Running: true}}, Autopilot: true, Ready: true},
-		"t2": {ID: "t2", SessionPath: heartbeat, Ctrl: &restartProbeController{path: heartbeat, status: control.RuntimeStatus{Running: true}}, Ready: true},
-		"t3": {ID: "t3", SessionPath: audit, Ctrl: &restartProbeController{path: audit, status: control.RuntimeStatus{BackgroundJobs: 2}}, Ready: true},
-	}}
+	app := &App{
+		registry: desktopremote.NewRegistry(), tabs: map[string]*WorkspaceTab{
+			"t1": {ID: "t1", SessionPath: caller, Ctrl: &restartProbeController{path: caller, status: control.RuntimeStatus{Running: true}}, Autopilot: true, Ready: true},
+			"t2": {ID: "t2", SessionPath: heartbeat, Ctrl: &restartProbeController{path: heartbeat, status: control.RuntimeStatus{Running: true}}, Ready: true},
+			"t3": {ID: "t3", SessionPath: audit, Ctrl: &restartProbeController{path: audit, status: control.RuntimeStatus{BackgroundJobs: 2}}, Ready: true},
+		}}
 	// tl1585 钉面同步: concrete type — the grace window lives in the swap body
 	// the boundary waiter runs (executeStagedTarget), not behind the ctx gate.
 	controller := autonomousUpdateController{app: app}
@@ -231,11 +233,12 @@ func TestGraceWindowNaturalSettlingCancelsNothing(t *testing.T) {
 	caller := filepath.Join(t.TempDir(), "caller.session.jsonl")
 	heartbeatCtrl := &restartProbeController{path: filepath.Join(t.TempDir(), "heartbeat.session.jsonl"), status: control.RuntimeStatus{Running: true}}
 	auditCtrl := &restartProbeController{path: filepath.Join(t.TempDir(), "audit.session.jsonl"), status: control.RuntimeStatus{BackgroundJobs: 1}}
-	app := &App{tabs: map[string]*WorkspaceTab{
-		"t1": {ID: "t1", SessionPath: caller, Ctrl: &restartProbeController{path: caller, status: control.RuntimeStatus{Running: true}}, Autopilot: true, Ready: true},
-		"t2": {ID: "t2", SessionPath: heartbeatCtrl.path, Ctrl: heartbeatCtrl, Ready: true},
-		"t3": {ID: "t3", SessionPath: auditCtrl.path, Ctrl: auditCtrl, Ready: true},
-	}}
+	app := &App{
+		registry: desktopremote.NewRegistry(), tabs: map[string]*WorkspaceTab{
+			"t1": {ID: "t1", SessionPath: caller, Ctrl: &restartProbeController{path: caller, status: control.RuntimeStatus{Running: true}}, Autopilot: true, Ready: true},
+			"t2": {ID: "t2", SessionPath: heartbeatCtrl.path, Ctrl: heartbeatCtrl, Ready: true},
+			"t3": {ID: "t3", SessionPath: auditCtrl.path, Ctrl: auditCtrl, Ready: true},
+		}}
 	// Both tabs settle on their own, well inside the window.
 	time.AfterFunc(60*time.Millisecond, func() { heartbeatCtrl.setStatus(control.RuntimeStatus{}) })
 	time.AfterFunc(60*time.Millisecond, func() { auditCtrl.setStatus(control.RuntimeStatus{}) })
@@ -282,10 +285,11 @@ func TestGraceWindowExpiryCancelsAndStagesInterruptedSession(t *testing.T) {
 	// Attended tab (autopilot off) — the dial would never stage it for resume;
 	// the cancellation path must stage it anyway.
 	otherCtrl := &restartProbeController{path: filepath.Join(t.TempDir(), "attended-busy.session.jsonl"), status: control.RuntimeStatus{Running: true}}
-	app := &App{tabs: map[string]*WorkspaceTab{
-		"t1": {ID: "t1", SessionPath: caller, Ctrl: &restartProbeController{path: caller, status: control.RuntimeStatus{Running: true}}, Autopilot: true, Ready: true},
-		"t2": {ID: "t2", SessionPath: otherCtrl.path, Ctrl: otherCtrl, Ready: true},
-	}}
+	app := &App{
+		registry: desktopremote.NewRegistry(), tabs: map[string]*WorkspaceTab{
+			"t1": {ID: "t1", SessionPath: caller, Ctrl: &restartProbeController{path: caller, status: control.RuntimeStatus{Running: true}}, Autopilot: true, Ready: true},
+			"t2": {ID: "t2", SessionPath: otherCtrl.path, Ctrl: otherCtrl, Ready: true},
+		}}
 	if err := app.applyConfigOnly(func(c *config.Config) error { return c.SetAutonomousUpdateResume("goal_autopilot") }); err != nil {
 		t.Fatal(err)
 	}
@@ -321,7 +325,7 @@ func TestGraceWindowExpiryCancelsAndStagesInterruptedSession(t *testing.T) {
 func TestStageInterruptedByRestartDial(t *testing.T) {
 	isolateDesktopUserDirs(t)
 	session := filepath.Join(t.TempDir(), "interrupted.session.jsonl")
-	app := &App{}
+	app := &App{registry: desktopremote.NewRegistry()}
 
 	if !app.stageInterruptedByRestart(session) {
 		t.Fatal("staging under the default dial must report staged=true")
@@ -365,10 +369,11 @@ func TestGraceWindowNeverCancelsAPendingPrompt(t *testing.T) {
 
 	caller := filepath.Join(t.TempDir(), "caller.session.jsonl")
 	promptCtrl := &restartProbeController{path: filepath.Join(t.TempDir(), "prompt.session.jsonl"), status: control.RuntimeStatus{Running: true, PendingPrompt: true}}
-	app := &App{tabs: map[string]*WorkspaceTab{
-		"t1": {ID: "t1", SessionPath: caller, Ctrl: &restartProbeController{path: caller, status: control.RuntimeStatus{Running: true}}, Autopilot: true, Ready: true},
-		"t2": {ID: "t2", SessionPath: promptCtrl.path, Ctrl: promptCtrl, Ready: true},
-	}}
+	app := &App{
+		registry: desktopremote.NewRegistry(), tabs: map[string]*WorkspaceTab{
+			"t1": {ID: "t1", SessionPath: caller, Ctrl: &restartProbeController{path: caller, status: control.RuntimeStatus{Running: true}}, Autopilot: true, Ready: true},
+			"t2": {ID: "t2", SessionPath: promptCtrl.path, Ctrl: promptCtrl, Ready: true},
+		}}
 
 	// tl1585 钉面同步: concrete type — the grace window lives in the swap body
 	// the boundary waiter runs (executeStagedTarget), not behind the ctx gate.
@@ -485,9 +490,10 @@ func TestClearRestartPathHoldsUntilValidationPasses(t *testing.T) {
 	shrinkRestartWindows(t, 80*time.Millisecond, 40*time.Millisecond)
 	heartbeatStopped, _, _ := stubRestartSeams(t)
 	busyCtrl := &restartProbeController{path: filepath.Join(t.TempDir(), "busy.session.jsonl"), status: control.RuntimeStatus{Running: true}}
-	app := &App{tabs: map[string]*WorkspaceTab{
-		"t1": {ID: "t1", SessionPath: busyCtrl.path, Ctrl: busyCtrl, Ready: true},
-	}}
+	app := &App{
+		registry: desktopremote.NewRegistry(), tabs: map[string]*WorkspaceTab{
+			"t1": {ID: "t1", SessionPath: busyCtrl.path, Ctrl: busyCtrl, Ready: true},
+		}}
 	expectNoSideEffects := func(stage string) {
 		t.Helper()
 		if heartbeatStopped.Load() {

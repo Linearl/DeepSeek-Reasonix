@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"os"
 	"path/filepath"
+	"reasonix/desktop/internal/desktop/remote"
 	"sync"
 	"testing"
 	"time"
@@ -165,7 +166,7 @@ func TestLazyTabSkeletonPersistsThreeCycles(t *testing.T) {
 		t.Fatalf("seed desktop-tabs.json: %v", err)
 	}
 
-	a := &App{tabs: map[string]*WorkspaceTab{}}
+	a := &App{registry: desktopremote.NewRegistry(), tabs: map[string]*WorkspaceTab{}}
 	for cycle := 1; cycle <= 3; cycle++ {
 		f := loadTabsFile()
 		if len(f.Tabs) != 2 {

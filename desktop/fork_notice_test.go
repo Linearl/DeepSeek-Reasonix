@@ -1,6 +1,9 @@
 package main
 
 import "testing"
+import (
+	"reasonix/desktop/internal/desktop/remote"
+)
 
 // Task 670: the pure gate. The notice fires exactly once per version tree:
 // enabled switch + not muted + a versioned install + never notified before.
@@ -43,7 +46,7 @@ func TestForkNoticeLaunchLoop(t *testing.T) {
 	defer func() { versionSwitchRunningVersion = origRunning }()
 	versionSwitchRunningVersion = func() string { return "v1.38.3-20261009-1031" }
 
-	a := &App{}
+	a := &App{registry: desktopremote.NewRegistry()}
 	first := a.GetForkNoticeState()
 	if !first.ShouldShow {
 		t.Fatalf("first launch of a new version must show the notice, got %+v", first)

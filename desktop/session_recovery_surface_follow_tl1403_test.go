@@ -8,6 +8,7 @@ import (
 	"testing"
 	"time"
 
+	"reasonix/desktop/internal/desktop/remote"
 	"reasonix/internal/agent"
 	"reasonix/internal/control"
 	"reasonix/internal/event"
@@ -80,6 +81,7 @@ func Test1403RecoveredHandlerMovesSurfaceIdentity(t *testing.T) {
 	exec := agent.New(stubProvider{}, tool.NewRegistry(), stale, agent.Options{}, event.Discard)
 	rec := &runtimeEventRecorder{}
 	app := &App{
+		registry:         desktopremote.NewRegistry(),
 		tabs:             map[string]*WorkspaceTab{},
 		detachedSessions: map[string]*WorkspaceTab{},
 		activeTabID:      "tl1403_tab",
@@ -159,6 +161,7 @@ func Test1403PromotedHandlerFollowsMainPath(t *testing.T) {
 
 	rec := &runtimeEventRecorder{}
 	app := &App{
+		registry:         desktopremote.NewRegistry(),
 		tabs:             map[string]*WorkspaceTab{},
 		detachedSessions: map[string]*WorkspaceTab{},
 		activeTabID:      "tl1403_tab",
@@ -227,6 +230,7 @@ func Test1403PromotedHandlerDeclinesWhenControllerMovedOn(t *testing.T) {
 		t.Fatalf("Save main: %v", err)
 	}
 	app := &App{
+		registry:         desktopremote.NewRegistry(),
 		tabs:             map[string]*WorkspaceTab{},
 		detachedSessions: map[string]*WorkspaceTab{},
 		activeTabID:      "tl1403_tab",
@@ -294,6 +298,7 @@ func Test1403ThreeConflictRoundsKeepSurfaceOnWriterPath(t *testing.T) {
 	local.Add(provider.Message{Role: provider.RoleUser, Content: "local second"})
 	exec := agent.New(stubProvider{}, tool.NewRegistry(), local, agent.Options{}, event.Discard)
 	app := &App{
+		registry:         desktopremote.NewRegistry(),
 		tabs:             map[string]*WorkspaceTab{},
 		detachedSessions: map[string]*WorkspaceTab{},
 		activeTabID:      "tl1403_rounds",

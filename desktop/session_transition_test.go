@@ -5,6 +5,7 @@ import (
 	"path/filepath"
 	"testing"
 
+	"reasonix/desktop/internal/desktop/remote"
 	"reasonix/internal/agent"
 	"reasonix/internal/control"
 	"reasonix/internal/event"
@@ -21,6 +22,7 @@ func TestDesktopBranchTransitionMovesLeaseAndTabAtomically(t *testing.T) {
 	}
 	ag := agent.New(nil, nil, sess, agent.Options{}, event.Discard)
 	app := &App{
+		registry:         desktopremote.NewRegistry(),
 		ctx:              context.Background(),
 		tabs:             map[string]*WorkspaceTab{},
 		detachedSessions: map[string]*WorkspaceTab{},

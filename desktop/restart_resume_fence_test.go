@@ -11,6 +11,7 @@ import (
 	"testing"
 	"time"
 
+	"reasonix/desktop/internal/desktop/remote"
 	"reasonix/internal/config"
 	"reasonix/internal/control"
 	"reasonix/internal/provider"
@@ -196,9 +197,10 @@ func TestClearRestartPathReportsUnstagedInterruptedSessions(t *testing.T) {
 	logs := captureSlogWarnings(t)
 	busy := filepath.Join(t.TempDir(), "busy.session.jsonl")
 	busyCtrl := &restartProbeController{path: busy, status: control.RuntimeStatus{Running: true}}
-	app := &App{tabs: map[string]*WorkspaceTab{
-		"t1": {ID: "t1", SessionPath: busy, Ctrl: busyCtrl, Ready: true},
-	}}
+	app := &App{
+		registry: desktopremote.NewRegistry(), tabs: map[string]*WorkspaceTab{
+			"t1": {ID: "t1", SessionPath: busy, Ctrl: busyCtrl, Ready: true},
+		}}
 	shrinkRestartWindows(t, 60*time.Millisecond, 30*time.Millisecond)
 	if err := app.applyConfigOnly(func(c *config.Config) error { return c.SetAutonomousUpdateResume("off") }); err != nil {
 		t.Fatal(err)
@@ -255,9 +257,10 @@ func TestExecuteTargetNamesAnUnstagedCaller(t *testing.T) {
 
 	// Attended caller (autopilot off): the goal_autopilot dial never stages it.
 	caller := filepath.Join(t.TempDir(), "attended-caller.session.jsonl")
-	app := &App{tabs: map[string]*WorkspaceTab{
-		"t1": {ID: "t1", SessionPath: caller, Ctrl: &restartProbeController{path: caller, status: control.RuntimeStatus{Running: true}}, Ready: true},
-	}}
+	app := &App{
+		registry: desktopremote.NewRegistry(), tabs: map[string]*WorkspaceTab{
+			"t1": {ID: "t1", SessionPath: caller, Ctrl: &restartProbeController{path: caller, status: control.RuntimeStatus{Running: true}}, Ready: true},
+		}}
 	if err := app.applyConfigOnly(func(c *config.Config) error { return c.SetAutonomousUpdateResume("goal_autopilot") }); err != nil {
 		t.Fatal(err)
 	}

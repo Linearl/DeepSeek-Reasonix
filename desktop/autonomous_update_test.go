@@ -12,6 +12,7 @@ import (
 	"testing"
 	"time"
 
+	"reasonix/desktop/internal/desktop/remote"
 	"reasonix/internal/config"
 	"reasonix/internal/control"
 	"reasonix/internal/installlayout"
@@ -193,9 +194,10 @@ func TestExecuteTargetRollbackSwitchesAndStagesResume(t *testing.T) {
 
 	callerSession := filepath.Join(t.TempDir(), "caller.session.jsonl")
 	callerCtrl := &retargetRuntimeController{status: control.RuntimeStatus{Running: true}, path: callerSession}
-	app := &App{tabs: map[string]*WorkspaceTab{
-		"t1": {ID: "t1", SessionPath: callerSession, Ctrl: callerCtrl, Autopilot: true, Ready: true},
-	}}
+	app := &App{
+		registry: desktopremote.NewRegistry(), tabs: map[string]*WorkspaceTab{
+			"t1": {ID: "t1", SessionPath: callerSession, Ctrl: callerCtrl, Autopilot: true, Ready: true},
+		}}
 	// The busy guard must exempt the calling session's own turn (task 254):
 	// the caller is RUNNING, and the swap still has to go through.
 	if busy := app.restartBusyReason(callerSession); busy != "" {
@@ -285,10 +287,11 @@ func TestStageAutonomousUpdateResumeDial(t *testing.T) {
 			isolateDesktopUserDirs(t)
 			callerSession := filepath.Join(t.TempDir(), "caller.session.jsonl")
 			otherSession := filepath.Join(t.TempDir(), "other-running.session.jsonl")
-			app := &App{tabs: map[string]*WorkspaceTab{
-				"t1": {ID: "t1", SessionPath: callerSession, Ctrl: &retargetRuntimeController{path: callerSession, status: control.RuntimeStatus{Running: true}}, Autopilot: !tc.attended, Ready: true},
-				"t2": {ID: "t2", SessionPath: otherSession, Ctrl: &retargetRuntimeController{path: otherSession, status: control.RuntimeStatus{Running: true}}, Ready: true},
-			}}
+			app := &App{
+				registry: desktopremote.NewRegistry(), tabs: map[string]*WorkspaceTab{
+					"t1": {ID: "t1", SessionPath: callerSession, Ctrl: &retargetRuntimeController{path: callerSession, status: control.RuntimeStatus{Running: true}}, Autopilot: !tc.attended, Ready: true},
+					"t2": {ID: "t2", SessionPath: otherSession, Ctrl: &retargetRuntimeController{path: otherSession, status: control.RuntimeStatus{Running: true}}, Ready: true},
+				}}
 			if err := app.applyConfigOnly(func(c *config.Config) error { return c.SetAutonomousUpdateResume(tc.mode) }); err != nil {
 				t.Fatal(err)
 			}
@@ -470,7 +473,7 @@ func TestHeartbeatTurnExecuteQueuesForTurnBoundary(t *testing.T) {
 	fakeVersionedConfig(t, true)
 	launcherCalls := stubBoundaryRestartSeams(t, root)
 
-	app := &App{}
+	app := &App{registry: desktopremote.NewRegistry()}
 	controller := newAutonomousUpdateController(app)
 	if _, err := controller.SetTarget(t.Context(), rollback); err != nil {
 		t.Fatal(err)
@@ -612,7 +615,7 @@ func TestForegroundTurnExecuteQueuesForTurnBoundary(t *testing.T) {
 	fakeVersionedConfig(t, true)
 	launcherCalls := stubBoundaryRestartSeams(t, root)
 
-	app := &App{}
+	app := &App{registry: desktopremote.NewRegistry()}
 	controller := newAutonomousUpdateController(app)
 	if _, err := controller.SetTarget(t.Context(), rollback); err != nil {
 		t.Fatal(err)

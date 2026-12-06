@@ -12,6 +12,7 @@ import (
 	"testing"
 	"time"
 
+	"reasonix/desktop/internal/desktop/remote"
 	"reasonix/internal/agent"
 	"reasonix/internal/config"
 	"reasonix/internal/control"
@@ -46,6 +47,7 @@ func TestTrashTopicRejectsBackgroundJob(t *testing.T) {
 	}()
 
 	app := &App{
+		registry: desktopremote.NewRegistry(),
 		tabs: map[string]*WorkspaceTab{
 			"stuck": {
 				ID:            "stuck",
@@ -412,6 +414,7 @@ func TestUserTriggeredCommandsReturnErrorsWhenUnavailable(t *testing.T) {
 		{
 			name: "submit read-only",
 			app: &App{
+				registry:    desktopremote.NewRegistry(),
 				tabs:        map[string]*WorkspaceTab{"test": {ID: "test", Scope: "global", ReadOnly: true}},
 				activeTabID: "test",
 			},
@@ -421,6 +424,7 @@ func TestUserTriggeredCommandsReturnErrorsWhenUnavailable(t *testing.T) {
 		{
 			name: "submit workspace unavailable",
 			app: &App{
+				registry:    desktopremote.NewRegistry(),
 				tabs:        map[string]*WorkspaceTab{"test": {ID: "test", Scope: "global", StartupErr: "boom"}},
 				activeTabID: "test",
 			},
@@ -430,6 +434,7 @@ func TestUserTriggeredCommandsReturnErrorsWhenUnavailable(t *testing.T) {
 		{
 			name: "run shell workspace unavailable",
 			app: &App{
+				registry:    desktopremote.NewRegistry(),
 				tabs:        map[string]*WorkspaceTab{"test": {ID: "test", Scope: "global"}},
 				activeTabID: "test",
 			},
@@ -439,6 +444,7 @@ func TestUserTriggeredCommandsReturnErrorsWhenUnavailable(t *testing.T) {
 		{
 			name: "steer workspace unavailable",
 			app: &App{
+				registry:    desktopremote.NewRegistry(),
 				tabs:        map[string]*WorkspaceTab{"test": {ID: "test", Scope: "global"}},
 				activeTabID: "test",
 			},

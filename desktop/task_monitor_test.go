@@ -8,6 +8,7 @@ import (
 	"testing"
 	"time"
 
+	"reasonix/desktop/internal/desktop/remote"
 	"reasonix/internal/agent"
 	"reasonix/internal/control"
 	"reasonix/internal/taskcatalog"
@@ -114,6 +115,7 @@ func TestDesktopTaskJobKillerRefusesLegacyTaskWithoutSession(t *testing.T) {
 func TestTaskMonitorUsesActiveWorkspaceRoot(t *testing.T) {
 	root := t.TempDir()
 	app := &App{
+		registry: desktopremote.NewRegistry(),
 		tabs: map[string]*WorkspaceTab{
 			"active": {ID: "active", Scope: "project", WorkspaceRoot: root},
 		},
@@ -127,7 +129,8 @@ func TestTaskMonitorUsesActiveWorkspaceRoot(t *testing.T) {
 func TestTaskActionProjectResolvesAllowlistWithoutCatalog(t *testing.T) {
 	root := t.TempDir()
 	app := &App{
-		ctx: context.Background(),
+		registry: desktopremote.NewRegistry(),
+		ctx:      context.Background(),
 		tabs: map[string]*WorkspaceTab{
 			"active": {ID: "active", Scope: "project", WorkspaceRoot: root},
 		},
@@ -155,7 +158,8 @@ func TestStopTaskRoutesMonitorIdentityToRuntimeJob(t *testing.T) {
 	ctrl := &taskKillController{SessionAPI: control.New(control.Options{Label: "session", SessionPath: path})}
 	defer ctrl.Close()
 	app := &App{
-		ctx: context.Background(),
+		registry: desktopremote.NewRegistry(),
+		ctx:      context.Background(),
 		tabs: map[string]*WorkspaceTab{
 			"active": {ID: "active", Scope: "project", WorkspaceRoot: root, Ctrl: ctrl},
 		},
@@ -193,7 +197,8 @@ func TestStopTaskForTabKeepsSourceWorkspaceAfterActiveTabSwitch(t *testing.T) {
 	defer ctrlB.Close()
 
 	app := &App{
-		ctx: context.Background(),
+		registry: desktopremote.NewRegistry(),
+		ctx:      context.Background(),
 		tabs: map[string]*WorkspaceTab{
 			"tab-a": {ID: "tab-a", Scope: "project", WorkspaceRoot: projectA, SessionPath: pathA, Ctrl: ctrlA},
 			"tab-b": {ID: "tab-b", Scope: "project", WorkspaceRoot: projectB, SessionPath: pathB, Ctrl: ctrlB},

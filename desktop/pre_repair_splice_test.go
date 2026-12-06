@@ -19,6 +19,7 @@ import (
 	"strings"
 	"testing"
 
+	"reasonix/desktop/internal/desktop/remote"
 	"reasonix/internal/agent"
 	"reasonix/internal/provider"
 )
@@ -47,7 +48,7 @@ func TestPreRepairSplicePreviewSegmentsDivergedFork(t *testing.T) {
 	sessions := stagePreRepairFixture(t)
 	ownerPath, backupDir := seedAutosplicePair(t, sessions, "topic")
 
-	app := &App{}
+	app := &App{registry: desktopremote.NewRegistry()}
 	preview, err := app.PreviewPreRepairSplice(backupDir)
 	if err != nil {
 		t.Fatalf("preview: %v", err)
@@ -95,7 +96,7 @@ func TestPreRepairSplicePreviewCoveredShowsReason(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	app := &App{}
+	app := &App{registry: desktopremote.NewRegistry()}
 	preview, err := app.PreviewPreRepairSplice(backup)
 	if err != nil {
 		t.Fatalf("preview: %v", err)
@@ -117,7 +118,7 @@ func TestPreRepairSpliceTargetGates(t *testing.T) {
 	if err := os.Remove(filepath.Join(sessions, "orphan.jsonl")); err != nil {
 		t.Fatal(err)
 	}
-	app := &App{}
+	app := &App{registry: desktopremote.NewRegistry()}
 	if _, err := app.PreviewPreRepairSplice(orphanDir); err == nil {
 		t.Fatal("an orphan backup has no main line to splice into — must refuse")
 	}
@@ -162,7 +163,7 @@ func TestPreRepairManualSpliceRegistersManualSourceAndNeverTouchesProjection(t *
 		t.Fatal(err)
 	}
 
-	app := &App{}
+	app := &App{registry: desktopremote.NewRegistry()}
 	receipt, err := app.MergePreRepairSplice(backupDir)
 	if err != nil {
 		t.Fatalf("manual splice: %v", err)
@@ -233,7 +234,7 @@ func TestPreRepairManualSpliceCoveredIsReceiptNotError(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	app := &App{}
+	app := &App{registry: desktopremote.NewRegistry()}
 	receipt, err := app.MergePreRepairSplice(backup)
 	if err != nil {
 		t.Fatalf("covered splice must be a receipt, not an error: %v", err)
@@ -260,7 +261,7 @@ func TestPreRepairSpliceHealthNoticeNotHardBlock(t *testing.T) {
 	}
 	t.Cleanup(func() { preRepairHealthInspect = previous })
 
-	app := &App{}
+	app := &App{registry: desktopremote.NewRegistry()}
 	preview, err := app.PreviewPreRepairSplice(backupDir)
 	if err != nil {
 		t.Fatalf("preview: %v", err)

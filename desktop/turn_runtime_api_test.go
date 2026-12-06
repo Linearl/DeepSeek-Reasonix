@@ -10,6 +10,7 @@ import (
 	"testing"
 	"time"
 
+	"reasonix/desktop/internal/desktop/remote"
 	"reasonix/internal/agent"
 	"reasonix/internal/control"
 	"reasonix/internal/event"
@@ -42,7 +43,7 @@ func TestTurnRuntimeAPIRoutesStopAnswerAndReplayByExactTurn(t *testing.T) {
 	})
 	t.Cleanup(ctrl.Close)
 	tab := &WorkspaceTab{ID: "tab", Scope: "global", Ready: true, Ctrl: ctrl, Sink: sink}
-	app := &App{tabs: map[string]*WorkspaceTab{tab.ID: tab}, activeTabID: tab.ID}
+	app := &App{registry: desktopremote.NewRegistry(), tabs: map[string]*WorkspaceTab{tab.ID: tab}, activeTabID: tab.ID}
 	setSinkApp(sink, app)
 
 	start, err := app.StartTurnForTab(tab.ID, "hold this turn", "submission-1")
@@ -120,7 +121,7 @@ func TestInterruptTurnForTabStopsActiveWorkDespiteStaleTurnID(t *testing.T) {
 	})
 	t.Cleanup(ctrl.Close)
 	tab := &WorkspaceTab{ID: "tab", Scope: "global", Ready: true, Ctrl: ctrl, Sink: sink}
-	app := &App{tabs: map[string]*WorkspaceTab{tab.ID: tab}, activeTabID: tab.ID}
+	app := &App{registry: desktopremote.NewRegistry(), tabs: map[string]*WorkspaceTab{tab.ID: tab}, activeTabID: tab.ID}
 	setSinkApp(sink, app)
 
 	if err := app.InterruptTurnForTab(tab.ID, "turn_none"); !errors.Is(err, errTurnNotRunning) {
@@ -157,7 +158,7 @@ func TestStartTurnForTabReturnsManagementDispositionWithoutTurnID(t *testing.T) 
 	ctrl := control.New(control.Options{SessionDir: dir, SessionPath: filepath.Join(dir, "session.jsonl"), Sink: sink})
 	t.Cleanup(ctrl.Close)
 	tab := &WorkspaceTab{ID: "tab", Scope: "global", Ready: true, Ctrl: ctrl, Sink: sink}
-	app := &App{tabs: map[string]*WorkspaceTab{tab.ID: tab}, activeTabID: tab.ID}
+	app := &App{registry: desktopremote.NewRegistry(), tabs: map[string]*WorkspaceTab{tab.ID: tab}, activeTabID: tab.ID}
 	setSinkApp(sink, app)
 
 	start, err := app.StartTurnForTab(tab.ID, "/context", "submission-management")
@@ -193,7 +194,7 @@ func TestStartTurnForTabAnswersWithAdmittingControllerReceipt(t *testing.T) {
 		}
 	}))
 	tab := &WorkspaceTab{ID: "tab", Scope: "global", Ready: true, Sink: sink}
-	app := &App{tabs: map[string]*WorkspaceTab{tab.ID: tab}, activeTabID: tab.ID}
+	app := &App{registry: desktopremote.NewRegistry(), tabs: map[string]*WorkspaceTab{tab.ID: tab}, activeTabID: tab.ID}
 	setSinkApp(sink, app)
 
 	replacementDir := t.TempDir()
@@ -258,7 +259,7 @@ func TestStartTurnForTabRejectsManagementDuringActiveTurn(t *testing.T) {
 	})
 	t.Cleanup(ctrl.Close)
 	tab := &WorkspaceTab{ID: "tab", Scope: "global", Ready: true, Ctrl: ctrl, Sink: sink}
-	app := &App{tabs: map[string]*WorkspaceTab{tab.ID: tab}, activeTabID: tab.ID}
+	app := &App{registry: desktopremote.NewRegistry(), tabs: map[string]*WorkspaceTab{tab.ID: tab}, activeTabID: tab.ID}
 	setSinkApp(sink, app)
 
 	start, err := app.StartTurnForTab(tab.ID, "hold this turn", "submission-active")
@@ -332,7 +333,7 @@ func TestInterruptTurnForTabDrivesStopEscalationLevels(t *testing.T) {
 	t.Cleanup(ctrl.Close)
 	t.Cleanup(func() { close(runner.release) })
 	tab := &WorkspaceTab{ID: "tab", Scope: "global", Ready: true, Ctrl: ctrl, Sink: sink}
-	app := &App{tabs: map[string]*WorkspaceTab{tab.ID: tab}, activeTabID: tab.ID}
+	app := &App{registry: desktopremote.NewRegistry(), tabs: map[string]*WorkspaceTab{tab.ID: tab}, activeTabID: tab.ID}
 	setSinkApp(sink, app)
 
 	if _, err := app.StartTurnForTab(tab.ID, "wedged turn", "submission-1"); err != nil {

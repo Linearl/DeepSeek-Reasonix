@@ -3,6 +3,7 @@ package main
 import (
 	"testing"
 
+	"reasonix/desktop/internal/desktop/remote"
 	"reasonix/internal/config"
 )
 
@@ -36,7 +37,7 @@ var _ labIntakeSwitches = (*App)(nil)
 // 钉住，这里钉 Wails 暴露面与两个视图映射面。
 func TestSetExperimentalTabCompressPersistsAndReadsBack(t *testing.T) {
 	isolateDesktopUserDirs(t)
-	app := &App{}
+	app := &App{registry: desktopremote.NewRegistry()}
 
 	if err := app.SetExperimentalTabCompress(true); err != nil {
 		t.Fatalf("SetExperimentalTabCompress(true): %v", err)
@@ -72,7 +73,7 @@ func TestSetExperimentalTabCompressPersistsAndReadsBack(t *testing.T) {
 // internal/config 的 render 测试钉住，这里钉 Wails 暴露面与两个视图映射面。
 func TestSetTabPermissionIndicatorPersistsAndReadsBack(t *testing.T) {
 	isolateDesktopUserDirs(t)
-	app := &App{}
+	app := &App{registry: desktopremote.NewRegistry()}
 
 	if err := app.SetTabPermissionIndicator("background"); err != nil {
 		t.Fatalf("SetTabPermissionIndicator(background): %v", err)
@@ -123,7 +124,7 @@ func TestSetTabPermissionIndicatorPersistsAndReadsBack(t *testing.T) {
 // 永远显示「关」（81/123 两视图教训重演，用户可感知缺陷 task 759）。
 func TestSetExperimentalSessionCollabAutoFoldPersistsAndReadsBack(t *testing.T) {
 	isolateDesktopUserDirs(t)
-	app := &App{}
+	app := &App{registry: desktopremote.NewRegistry()}
 
 	if err := app.SetExperimentalSessionCollabAutoFold(true); err != nil {
 		t.Fatalf("SetExperimentalSessionCollabAutoFold(true): %v", err)

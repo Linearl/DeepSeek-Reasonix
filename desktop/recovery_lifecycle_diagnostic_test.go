@@ -10,6 +10,7 @@ import (
 	"testing"
 	"time"
 
+	"reasonix/desktop/internal/desktop/remote"
 	"reasonix/internal/agent"
 	"reasonix/internal/provider"
 	"reasonix/internal/sessioncatalog"
@@ -82,7 +83,7 @@ func TestGetRecoveryLineagePersistsRequestedFinalClassification(t *testing.T) {
 	if err := catalog.ReconcileDirectory(context.Background(), sessioncatalog.DirectoryTarget{Path: dir, Scope: "global"}); err != nil {
 		t.Fatal(err)
 	}
-	app := &App{tabs: map[string]*WorkspaceTab{}, detachedSessions: map[string]*WorkspaceTab{}}
+	app := &App{registry: desktopremote.NewRegistry(), tabs: map[string]*WorkspaceTab{}, detachedSessions: map[string]*WorkspaceTab{}}
 	app.sessionCatalog.Store(catalog)
 
 	plain := app.GetRecoveryLineage(ProjectTopicKey{Scope: "global", TopicID: "private-topic", Path: branch})

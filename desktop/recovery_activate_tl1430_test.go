@@ -9,6 +9,7 @@ import (
 	"testing"
 	"time"
 
+	"reasonix/desktop/internal/desktop/remote"
 	"reasonix/internal/agent"
 	"reasonix/internal/control"
 	"reasonix/internal/event"
@@ -79,7 +80,7 @@ func activateTestSetup(t *testing.T, rootMessages, forkMessages []string) (strin
 }
 
 func activateTestApp(catalog *sessioncatalog.Catalog) *App {
-	app := &App{tabs: map[string]*WorkspaceTab{}, detachedSessions: map[string]*WorkspaceTab{}}
+	app := &App{registry: desktopremote.NewRegistry(), tabs: map[string]*WorkspaceTab{}, detachedSessions: map[string]*WorkspaceTab{}}
 	app.sessionCatalog.Store(catalog)
 	return app
 }

@@ -1,6 +1,7 @@
 package main
 
 import (
+	"reasonix/desktop/internal/desktop/remote"
 	"sync"
 	"testing"
 	"time"
@@ -37,7 +38,7 @@ func TestOrderTabsActiveFirst(t *testing.T) {
 // tabBuildStartHook observation point with real WorkspaceTab entries so the
 // same code path the restore loop exercises is what runs here.
 func TestStartupBootSemaphoreOrderingAndCap(t *testing.T) {
-	a := &App{}
+	a := &App{registry: desktopremote.NewRegistry()}
 	a.mu.Lock()
 	a.activeTabID = "active"
 	a.mu.Unlock()

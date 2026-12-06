@@ -6,6 +6,7 @@ import (
 	"strings"
 	"testing"
 
+	"reasonix/desktop/internal/desktop/remote"
 	"reasonix/internal/agent"
 )
 
@@ -55,7 +56,7 @@ func TestLeaseHeldRejectionLogs(t *testing.T) {
 // on a nil ctx), so this pins the log line itself.
 func TestSecondInstanceLaunchLogsYield(t *testing.T) {
 	buf := captureQuietChannelSlog(t)
-	(&App{}).secondInstanceLaunch()
+	(&App{registry: desktopremote.NewRegistry()}).secondInstanceLaunch()
 	if out := buf.String(); !strings.Contains(out, "second instance launched while a previous desktop is still running") {
 		t.Fatalf("second-instance yield log missing: %q", out)
 	}

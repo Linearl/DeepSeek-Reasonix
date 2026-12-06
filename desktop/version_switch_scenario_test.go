@@ -21,6 +21,7 @@ import (
 	"testing"
 	"time"
 
+	"reasonix/desktop/internal/desktop/remote"
 	"reasonix/internal/installlayout"
 )
 
@@ -128,7 +129,7 @@ func TestVersionSwitchAndPruneScenario(t *testing.T) {
 	versionSwitchStartLauncher = func(launcherPath string, exitingPID int) error { return nil }
 	versionSwitchQuit = func(a *App) { close(quit) }
 
-	app := &App{}
+	app := &App{registry: desktopremote.NewRegistry()}
 	if err := app.SwitchToVersion(target); err != nil {
 		t.Fatal(err)
 	}
@@ -240,7 +241,7 @@ func TestDeleteInstalledVersionRefusesLiveTree(t *testing.T) {
 	root := deleteFixture(t, true, "")
 	// deleteFixture built three trees; give the victim a live instance.
 	pid := spawnDesktopTreeInstance(t, root, victim)
-	app := &App{}
+	app := &App{registry: desktopremote.NewRegistry()}
 	err := app.DeleteInstalledVersion(victim)
 	if err == nil || !strings.Contains(err.Error(), "still running") || !strings.Contains(err.Error(), fmt.Sprintf("%d", pid)) {
 		t.Fatalf("deleting a live tree must refuse with the pid, got %v", err)

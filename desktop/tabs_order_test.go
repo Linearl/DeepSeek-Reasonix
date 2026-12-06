@@ -10,6 +10,7 @@ import (
 	"testing"
 	"time"
 
+	"reasonix/desktop/internal/desktop/remote"
 	"reasonix/internal/agent"
 	"reasonix/internal/config"
 	"reasonix/internal/control"
@@ -30,7 +31,7 @@ func testAppWithOrderedTabs(t *testing.T, active string, ids ...string) *App {
 			DisabledMCP: map[string]ServerView{},
 		}
 	}
-	return &App{tabs: tabs, tabOrder: append([]string(nil), ids...), activeTabID: active}
+	return &App{registry: desktopremote.NewRegistry(), tabs: tabs, tabOrder: append([]string(nil), ids...), activeTabID: active}
 }
 
 func installNoopRuntimeEvents(app *App, sinks ...*tabEventSink) {
@@ -192,6 +193,7 @@ func TestKeepOnlyVisibleTabDetachesRunningHiddenTab(t *testing.T) {
 	}
 	target := &WorkspaceTab{ID: "target", Scope: "global", Ready: true, DisabledMCP: map[string]ServerView{}}
 	app := &App{
+		registry:         desktopremote.NewRegistry(),
 		tabs:             map[string]*WorkspaceTab{"running": running, "target": target},
 		tabOrder:         []string{"running", "target"},
 		activeTabID:      "running",
@@ -222,6 +224,7 @@ func TestKeepOnlyVisibleTabDetachesRunningHiddenTab(t *testing.T) {
 func TestKeepOnlyVisibleTabSnapshotsHiddenTabWithoutAppLock(t *testing.T) {
 	isolateDesktopUserDirs(t)
 	app := &App{
+		registry:    desktopremote.NewRegistry(),
 		tabs:        map[string]*WorkspaceTab{},
 		tabOrder:    []string{"hidden", "target"},
 		activeTabID: "hidden",
@@ -264,6 +267,7 @@ func TestKeepOnlyVisibleTabSnapshotsHiddenTabWithoutAppLock(t *testing.T) {
 func TestCloseTabSnapshotsWithoutAppLock(t *testing.T) {
 	isolateDesktopUserDirs(t)
 	app := &App{
+		registry:    desktopremote.NewRegistry(),
 		tabs:        map[string]*WorkspaceTab{},
 		tabOrder:    []string{"closing", "survivor"},
 		activeTabID: "closing",
@@ -316,6 +320,7 @@ func TestKeepOnlyVisibleTabCancelsBuildingHiddenTab(t *testing.T) {
 	}
 	target := &WorkspaceTab{ID: "target", Scope: "global", Ready: true, DisabledMCP: map[string]ServerView{}}
 	app := &App{
+		registry:    desktopremote.NewRegistry(),
 		tabs:        map[string]*WorkspaceTab{"building": building, "target": target},
 		tabOrder:    []string{"building", "target"},
 		activeTabID: "building",
@@ -497,6 +502,7 @@ func TestAttachExistingSessionRuntimeSkipsRemovedTab(t *testing.T) {
 		DisabledMCP: map[string]ServerView{},
 	}
 	app := &App{
+		registry:         desktopremote.NewRegistry(),
 		tabs:             map[string]*WorkspaceTab{},
 		detachedSessions: map[string]*WorkspaceTab{key: detached},
 	}
@@ -519,6 +525,7 @@ func TestRemoveWorkspaceDropsVisibleTabsAndPersistedEntries(t *testing.T) {
 		t.Fatalf("add project: %v", err)
 	}
 	app := &App{
+		registry: desktopremote.NewRegistry(),
 		tabs: map[string]*WorkspaceTab{
 			"project": {ID: "project", Scope: "project", WorkspaceRoot: projectRoot, TopicID: "topic-project", Ready: true, DisabledMCP: map[string]ServerView{}},
 			"global":  {ID: "global", Scope: "global", WorkspaceRoot: globalTabWorkspaceRoot(), TopicID: "topic-global", Ready: true, DisabledMCP: map[string]ServerView{}},
@@ -550,6 +557,7 @@ func TestRemoveWorkspaceSnapshotsProjectTabBeforeRemovingBinding(t *testing.T) {
 		t.Fatalf("add project: %v", err)
 	}
 	app := &App{
+		registry: desktopremote.NewRegistry(),
 		tabs: map[string]*WorkspaceTab{
 			"project": {ID: "project", Scope: "project", WorkspaceRoot: projectRoot, TopicID: "topic-project", Ready: true, DisabledMCP: map[string]ServerView{}},
 			"global":  {ID: "global", Scope: "global", WorkspaceRoot: globalTabWorkspaceRoot(), TopicID: "topic-global", Ready: true, DisabledMCP: map[string]ServerView{}},
@@ -581,6 +589,7 @@ func TestRemoveWorkspaceSnapshotsProjectTabWithoutAppLock(t *testing.T) {
 		t.Fatalf("add project: %v", err)
 	}
 	app := &App{
+		registry: desktopremote.NewRegistry(),
 		tabs: map[string]*WorkspaceTab{
 			"project": {ID: "project", Scope: "project", WorkspaceRoot: projectRoot, TopicID: "topic-project", Ready: true, DisabledMCP: map[string]ServerView{}},
 			"global":  {ID: "global", Scope: "global", WorkspaceRoot: globalTabWorkspaceRoot(), TopicID: "topic-global", Ready: true, DisabledMCP: map[string]ServerView{}},
@@ -631,6 +640,7 @@ func TestRemoveWorkspaceRejectsRunningProjectRuntime(t *testing.T) {
 		DisabledMCP:   map[string]ServerView{},
 	}
 	app := &App{
+		registry: desktopremote.NewRegistry(),
 		tabs: map[string]*WorkspaceTab{
 			"project": project,
 			"global":  {ID: "global", Scope: "global", WorkspaceRoot: globalTabWorkspaceRoot(), Ready: true, DisabledMCP: map[string]ServerView{}},
@@ -773,6 +783,7 @@ func TestCloseRunningTabDetachesSessionRuntime(t *testing.T) {
 		DisabledMCP:   map[string]ServerView{},
 	}
 	app := &App{
+		registry: desktopremote.NewRegistry(),
 		tabs: map[string]*WorkspaceTab{
 			"running": tab,
 			"other":   {ID: "other", Scope: "global", Ready: true, DisabledMCP: map[string]ServerView{}},

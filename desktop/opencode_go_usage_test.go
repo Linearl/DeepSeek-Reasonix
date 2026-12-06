@@ -10,6 +10,7 @@ import (
 	"strings"
 	"testing"
 
+	"reasonix/desktop/internal/desktop/remote"
 	"reasonix/internal/config"
 )
 
@@ -66,7 +67,7 @@ func TestGetOpenCodeGoUsageRejectsNonOfficialHostWithoutRequest(t *testing.T) {
 	})
 	defer restore()
 
-	app := &App{}
+	app := &App{registry: desktopremote.NewRegistry()}
 	view, err := app.GetOpenCodeGoUsage("https://custom.example.com/zen/go/v1")
 	if err != nil {
 		t.Fatalf("unexpected error: %v", err)
@@ -89,7 +90,7 @@ func TestGetOpenCodeGoUsageWithoutKeyMakesNoRequest(t *testing.T) {
 	})
 	defer restore()
 
-	app := &App{}
+	app := &App{registry: desktopremote.NewRegistry()}
 	view, err := app.GetOpenCodeGoUsage("https://opencode.ai/zen/go/v1")
 	if err != nil {
 		t.Fatalf("unexpected error: %v", err)
@@ -124,7 +125,7 @@ func TestGetOpenCodeGoUsageEndToEnd(t *testing.T) {
 		})
 		defer restore()
 
-		app := &App{}
+		app := &App{registry: desktopremote.NewRegistry()}
 		view, err := app.GetOpenCodeGoUsage("https://opencode.ai/zen/go/v1")
 		if err != nil {
 			t.Fatalf("unexpected error: %v", err)
@@ -158,7 +159,7 @@ func TestGetOpenCodeGoUsageEndToEnd(t *testing.T) {
 			w.WriteHeader(http.StatusForbidden)
 		})
 		defer restore()
-		app := &App{}
+		app := &App{registry: desktopremote.NewRegistry()}
 		view, err := app.GetOpenCodeGoUsage("https://opencode.ai/zen/go/v1")
 		if err != nil {
 			t.Fatalf("403 must not be an error: %v", err)
@@ -176,7 +177,7 @@ func TestGetOpenCodeGoUsageEndToEnd(t *testing.T) {
 			w.WriteHeader(http.StatusUnauthorized)
 		})
 		defer restore()
-		app := &App{}
+		app := &App{registry: desktopremote.NewRegistry()}
 		view, err := app.GetOpenCodeGoUsage("https://opencode.ai/zen/go/v1")
 		if err != nil {
 			t.Fatalf("401 must not be an error: %v", err)
@@ -190,7 +191,7 @@ func TestGetOpenCodeGoUsageEndToEnd(t *testing.T) {
 		_, restore := withUsageEndpoint(t, func(w http.ResponseWriter, _ *http.Request) {
 			w.WriteHeader(http.StatusInternalServerError)
 		})
-		app := &App{}
+		app := &App{registry: desktopremote.NewRegistry()}
 		view, _ := app.GetOpenCodeGoUsage("https://opencode.ai/zen/go/v1")
 		if view.Note != "http-500" {
 			t.Fatalf("note = %q, want http-500", view.Note)
@@ -231,7 +232,7 @@ func TestGetOpenCodeGoUsageWireNeverNullsTiers(t *testing.T) {
 		{"http-500", "https://opencode.ai/zen/go/v1", "k", status(http.StatusInternalServerError), "http-500"},
 		{"parse", "https://opencode.ai/zen/go/v1", "k", func(w http.ResponseWriter, _ *http.Request) { fmt.Fprint(w, `not-json`) }, "parse"},
 	}
-	app := &App{}
+	app := &App{registry: desktopremote.NewRegistry()}
 	checked := 0
 	for _, v := range variants {
 		t.Setenv("OPENCODE_GO_API_KEY", v.key)
@@ -396,7 +397,7 @@ func TestResolveOpenCodeGoUsageKeyPriorityChain(t *testing.T) {
 func TestOpenCodeGoUsageKeyShellDegradesWithoutConfig(t *testing.T) {
 	isolateUsageKeyEnvironment(t)
 	t.Setenv("OPENCODE_GO_API_KEY", "")
-	app := &App{}
+	app := &App{registry: desktopremote.NewRegistry()}
 	if key := app.openCodeGoUsageKey(); key != "" {
 		t.Fatalf("key = %q on an empty home, want empty (no-key degradation)", key)
 	}
@@ -423,7 +424,7 @@ func TestOpenCodeGoUsageKeyAndWireNeverLeakSecrets(t *testing.T) {
 	})
 	defer restore()
 
-	app := &App{}
+	app := &App{registry: desktopremote.NewRegistry()}
 	view, err := app.GetOpenCodeGoUsage("https://opencode.ai/zen/go/v1")
 	if err != nil || view.Note != "" {
 		t.Fatalf("view = %+v err = %v, want a clean success", view, err)

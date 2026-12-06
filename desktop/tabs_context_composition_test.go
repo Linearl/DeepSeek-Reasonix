@@ -4,6 +4,7 @@ import (
 	"strings"
 	"testing"
 
+	"reasonix/desktop/internal/desktop/remote"
 	"reasonix/internal/agent"
 	"reasonix/internal/control"
 	"reasonix/internal/event"
@@ -33,7 +34,7 @@ func TestContextPanelCarriesCompositionAndProviderName(t *testing.T) {
 		Ready: true,
 		Model: "opencode-go/glm-5.3",
 	}
-	app := &App{tabs: map[string]*WorkspaceTab{"tab": tab}}
+	app := &App{registry: desktopremote.NewRegistry(), tabs: map[string]*WorkspaceTab{"tab": tab}}
 
 	panel := app.ContextPanel("tab")
 	if panel.Composition == nil {

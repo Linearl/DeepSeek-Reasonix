@@ -8,6 +8,7 @@ import (
 	"testing"
 
 	"reasonix/desktop/internal/desktop/instances"
+	"reasonix/desktop/internal/desktop/remote"
 	"reasonix/internal/installlayout"
 )
 
@@ -58,7 +59,7 @@ func TestSwitchToVersionInstanceSweepWiring(t *testing.T) {
 		return pid == 62960 // the second instance refuses
 	}
 
-	app := &App{}
+	app := &App{registry: desktopremote.NewRegistry()}
 	if err := app.SwitchToVersion("v1.38.3-20261029-0900"); err != nil {
 		t.Fatal(err)
 	}
@@ -106,7 +107,7 @@ func TestSwitchToVersionDeclineKeepsInstances(t *testing.T) {
 		closesAttempted++
 		return true
 	}
-	app := &App{}
+	app := &App{registry: desktopremote.NewRegistry()}
 	if err := app.SwitchToVersion("v1.38.3-20261029-0900"); err != nil {
 		t.Fatal(err)
 	}
@@ -137,7 +138,7 @@ func TestSwitchToVersionNoInstancesSkipsConfirm(t *testing.T) {
 		confirmAsked = true
 		return true
 	}
-	app := &App{}
+	app := &App{registry: desktopremote.NewRegistry()}
 	if err := app.SwitchToVersion("v1.38.3-20261029-0900"); err != nil {
 		t.Fatal(err)
 	}
