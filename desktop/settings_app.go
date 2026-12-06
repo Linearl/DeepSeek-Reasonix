@@ -11,6 +11,7 @@ import (
 	"path/filepath"
 	"reasonix/desktop/internal/desktop/gctune"
 	"reasonix/desktop/internal/desktop/settingscredentials"
+	"reasonix/desktop/internal/desktop/settingsops"
 	"reasonix/desktop/internal/desktop/settingsview"
 	"slices"
 	"strings"
@@ -914,44 +915,7 @@ func (a *App) loadDesktopUserConfigForEdit() (*config.Config, string, error) {
 }
 
 func (a *App) loadDesktopUserConfigForEditForRoot(root string) (*config.Config, string, error) {
-	userPath := config.UserConfigPath()
-	if userPath == "" {
-		return nil, "", fmt.Errorf("cannot resolve user config directory")
-	}
-	if _, err := os.Stat(userPath); err == nil {
-		cfg, err := config.LoadForEditReadOnlyStrict(userPath)
-		if err != nil {
-			return nil, "", err
-		}
-		if err := settingsview.NormalizeLegacyDesktopProviderAccessForSettings(cfg, userPath); err != nil {
-			return nil, "", err
-		}
-		if err := a.migrateLegacyBotConfigToUserForRoot(root, cfg, userPath); err != nil {
-			return nil, "", err
-		}
-		return cfg, userPath, nil
-	}
-	cfg, err := config.LoadForEditReadOnlyStrict(userPath)
-	if err != nil {
-		return nil, "", err
-	}
-	legacyPath := config.SourcePathForRoot(root)
-	if legacyPath == "" || settingsview.SameConfigPath(legacyPath, userPath) {
-		if err := settingsview.NormalizeLegacyDesktopProviderAccessForSettings(cfg, userPath); err != nil {
-			return nil, "", err
-		}
-		return cfg, userPath, nil
-	}
-	legacyCfg, err := config.LoadForEditReadOnlyStrict(legacyPath)
-	if err != nil {
-		return nil, "", err
-	}
-	settingsview.NormalizeLegacyDesktopProviderAccessInMemory(legacyCfg, legacyPath)
-	legacyCfg.ConfigVersion = config.Default().ConfigVersion
-	if err := settingsview.MigrateLegacyBotConfigToUser(cfg, legacyCfg, userPath); err != nil {
-		return nil, "", err
-	}
-	return legacyCfg, userPath, nil
+	return settingsops.LoadUserConfigForEdit(root)
 }
 
 // loadDesktopUserConfigForView loads the user config for read-only callers.
@@ -985,66 +949,10 @@ func (a *App) loadDesktopUserConfigForViewWithCredentialsForRoot(root string) (*
 }
 
 // loadDesktopUserConfigReadOnlyForRoot is the shared pure-read loader behind
-// the View variants: same shape as loadDesktopUserConfigForEdit, but every
-// legacy migration stays in memory (zero SaveTo) and resolves from root.
+// the View variants; the pure cycle body lives in
+// internal/desktop/settingsops.LoadUserConfigReadOnly (tl2058 S3).
 func (a *App) loadDesktopUserConfigReadOnlyForRoot(root string, load func(string) (*config.Config, error)) (*config.Config, string, error) {
-	userPath := config.UserConfigPath()
-	if userPath == "" {
-		return nil, "", fmt.Errorf("cannot resolve user config directory")
-	}
-	if _, err := os.Stat(userPath); err == nil {
-		cfg, err := load(userPath)
-		if err != nil {
-			return nil, "", err
-		}
-		settingsview.NormalizeLegacyDesktopProviderAccessInMemory(cfg, userPath)
-		legacyPath := config.SourcePathForRoot(root)
-		if legacyPath != "" && !settingsview.SameConfigPath(legacyPath, userPath) {
-			legacyCfg, err := load(legacyPath)
-			if err != nil {
-				return nil, "", err
-			}
-			settingsview.MergeLegacyBotConfigInMemory(cfg, legacyCfg)
-		}
-		return cfg, userPath, nil
-	}
-	cfg, err := load(userPath)
-	if err != nil {
-		return nil, "", err
-	}
-	legacyPath := config.SourcePathForRoot(root)
-	if legacyPath == "" || settingsview.SameConfigPath(legacyPath, userPath) {
-		settingsview.NormalizeLegacyDesktopProviderAccessInMemory(cfg, userPath)
-		return cfg, userPath, nil
-	}
-	// The user config does not exist yet: serve the legacy config as the view.
-	// It already carries any legacy bot config, so no merge is needed; the
-	// write path creates the migrated user file later.
-	legacyCfg, err := load(legacyPath)
-	if err != nil {
-		return nil, "", err
-	}
-	settingsview.NormalizeLegacyDesktopProviderAccessInMemory(legacyCfg, legacyPath)
-	legacyCfg.ConfigVersion = config.Default().ConfigVersion
-	return legacyCfg, userPath, nil
-}
-
-// migrateLegacyBotConfigToUserForRoot is the write-path legacy bot-config
-// migration against an explicit workspace's legacy config file. Callers must
-// hold config.LockUserConfigEdits() (see loadDesktopUserConfigForEdit).
-func (a *App) migrateLegacyBotConfigToUserForRoot(root string, userCfg *config.Config, userPath string) error {
-	if userCfg == nil {
-		return nil
-	}
-	legacyPath := config.SourcePathForRoot(root)
-	if legacyPath == "" || settingsview.SameConfigPath(legacyPath, userPath) {
-		return nil
-	}
-	legacyCfg, err := config.LoadForEditReadOnlyStrict(legacyPath)
-	if err != nil {
-		return err
-	}
-	return settingsview.MigrateLegacyBotConfigToUser(userCfg, legacyCfg, userPath)
+	return settingsops.LoadUserConfigReadOnly(root, load)
 }
 
 // tl1500 刀①: snapshot read. This is the root step of loadDesktopUserConfigForView

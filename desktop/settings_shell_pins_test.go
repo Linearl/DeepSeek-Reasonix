@@ -105,3 +105,16 @@ func TestSettingsViewAliasesKeepTypeIdentity(t *testing.T) {
 	var _ BotSettingsView = settingsview.BotSettingsView{}
 	var _ DesktopStartupSettingsView = settingsview.DesktopStartupSettingsView{}
 }
+
+// tl2058 S3 结构钉（破坏即红）：settings 配置加载/编辑周期纯核已迁
+// internal/desktop/settingsops；根包壳文件重新内联 config 加载器调用即红
+// （锁纪律留根、加载体进域——重新内联=双真相源回归）。
+func TestSettingsShellFilesDeclareNoConfigLoadCycleCore(t *testing.T) {
+	for _, file := range []string{"settings_app.go", "settings_preferences.go"} {
+		for i, ln := range readLines(t, file) {
+			if regexp.MustCompile(`config\.LoadForEditReadOnlyStrict\(|config\.LoadForEditWithoutCredentialsReadOnlyStrict\(`).MatchString(ln) {
+				t.Fatalf("%s:%d re-inlines the config load cycle in the root package: %s — the pure loaders live in internal/desktop/settingsops (tl2058 S3)", file, i+1, ln)
+			}
+		}
+	}
+}
