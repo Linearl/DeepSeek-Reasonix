@@ -15,6 +15,15 @@ import (
 // preview never scans a large file merely to establish a whole-file identity.
 const maxReadSnapshotBytes = 64 << 20
 
+// readFilePrefixAnchorBytes is the head sampled to fingerprint an oversized
+// file when a whole-file identity is not affordable (tl2046). Append-only
+// sources — running logs such as events.jsonl — never rewrite their head and
+// only grow, so the head digest plus the current size pins the version every
+// delivered page belongs to and paged continuation can be bounded. A changed
+// head or a shrunken file moves the anchor, and the read stays under the
+// version-change guards instead of stitching two contents together.
+const readFilePrefixAnchorBytes = 4 << 10
+
 func (r readFile) ResolveReadPath(args json.RawMessage) (string, error) {
 	// Path identity must remain available even when another argument is
 	// invalid, so a failed continuation still belongs to its bounded task.
@@ -71,6 +80,20 @@ func (r readFile) ExecuteRead(ctx context.Context, args json.RawMessage) (string
 				r.rawSnapshot = raw
 				source.Identity = "raw-sha256:" + digestText(string(raw))
 			}
+		} else if statErr == nil && info.Mode().IsRegular() {
+			// tl2046: a file past the snapshot limit used to fall out with an
+			// empty identity, so the coordinator blocked every paged
+			// continuation of a large log as an unversioned source. Anchor the
+			// version on the head bytes plus the size instead: stable for an
+			// append-only source, moved by any rewrite the head or a shrink
+			// can reveal. Cost is one bounded head read against the fallback's
+			// whole-file scan.
+			head, readErr := io.ReadAll(io.LimitReader(readContextReader{ctx, f}, readFilePrefixAnchorBytes))
+			if readErr != nil {
+				_ = f.Close()
+				return "", tool.ReadResultEnvelope{}, readErr
+			}
+			source.Identity = fmt.Sprintf("prefix-sha256:%s:%d", digestText(string(head)), info.Size())
 		}
 		_ = f.Close()
 		output, err = r.Execute(ctx, args)

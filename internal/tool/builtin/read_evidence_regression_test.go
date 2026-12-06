@@ -49,12 +49,25 @@ func TestLocalRangeDoesNotCaptureALargeWholeFile(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if env.Source.Snapshot != "" || len(output) > 300 {
-		t.Fatal("local range captured or delivered a whole large source")
+	// tl2046: an oversized source now carries a cheap prefix-anchor version
+	// (head bytes + size) so paged continuation can be bounded — but a local
+	// range must still capture no whole-file snapshot and deliver no whole
+	// source; the version is anchored, never slurped.
+	if len(output) > 300 {
+		t.Fatal("local range delivered a whole large source")
+	}
+	if r.rawSnapshot != nil {
+		t.Fatal("local range captured the whole large source into a raw snapshot")
+	}
+	if !strings.HasPrefix(env.Source.Identity, "prefix-sha256:") || env.Source.Snapshot == "" {
+		t.Fatalf("oversized source version = %q, want a prefix anchor identity", env.Source.Identity)
 	}
 	_, full, err := r.ExecuteRead(tool.WithFullReadSnapshot(context.Background()), args)
 	if err != nil || full.Source.Snapshot == "" {
 		t.Fatalf("full continuation lost its version: %v", err)
+	}
+	if !strings.HasPrefix(full.Source.Identity, "raw-sha256:") {
+		t.Fatalf("full continuation identity = %q, want the whole-file digest", full.Source.Identity)
 	}
 }
 
