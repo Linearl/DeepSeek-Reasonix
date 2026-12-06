@@ -387,15 +387,15 @@ func (a *App) sessionDeleteFallbackTarget(target fallbackRuntimeTarget) fallback
 
 func removedRuntimeFromTab(tab *WorkspaceTab, dir, sessionPath string) removedSessionRuntime {
 	return removedSessionRuntime{
-		tab:           tab,
-		ctrl:          tab.Ctrl,
-		sink:          tab.Sink,
-		sessionDir:    dir,
-		sessionPath:   sessionPath,
-		scope:         tab.Scope,
-		workspaceRoot: tab.WorkspaceRoot,
-		topicID:       tab.TopicID,
-		readOnly:      tab.ReadOnly,
+		Tab:           tab,
+		Ctrl:          tab.Ctrl,
+		Sink:          tab.Sink,
+		SessionDir:    dir,
+		SessionPath:   sessionPath,
+		Scope:         tab.Scope,
+		WorkspaceRoot: tab.WorkspaceRoot,
+		TopicID:       tab.TopicID,
+		ReadOnly:      tab.ReadOnly,
 	}
 }
 
@@ -416,30 +416,30 @@ func tabMatchesSession(tab *WorkspaceTab, dir, sessionPath string) bool {
 
 func (a *App) prepareRemovedSessionRuntimes(removed []removedSessionRuntime) error {
 	for _, item := range removed {
-		if item.sink != nil {
-			item.sink.ClearContext()
+		if item.Sink != nil {
+			item.Sink.ClearContext()
 		}
-		if item.ctrl == nil {
+		if item.Ctrl == nil {
 			continue
 		}
-		if item.ctrl.Running() {
-			item.ctrl.Cancel()
-			if err := waitControllerStopped(item.ctrl); err != nil {
+		if item.Ctrl.Running() {
+			item.Ctrl.Cancel()
+			if err := waitControllerStopped(item.Ctrl); err != nil {
 				return err
 			}
 		}
-		if item.readOnly {
+		if item.ReadOnly {
 			continue
 		}
-		if err := ctrlDurableSnapshot(item.ctrl); err != nil {
+		if err := ctrlDurableSnapshot(item.Ctrl); err != nil {
 			if !errors.Is(err, agent.ErrSessionSnapshotConflict) {
 				return err
 			}
 			slog.Warn("desktop: skipping stale runtime snapshot before removing session",
-				"session", item.sessionPath, "err", err)
+				"session", item.SessionPath, "err", err)
 		}
-		item.ctrl.SetSessionPath("")
-		a.quiesceTabAutosave(item.tab)
+		item.Ctrl.SetSessionPath("")
+		a.quiesceTabAutosave(item.Tab)
 	}
 	return nil
 }
@@ -458,10 +458,10 @@ func waitControllerStopped(ctrl control.SessionAPI) error {
 func (a *App) destroyHandlesForSession(dir, sessionPath string, removed []removedSessionRuntime) []control.SessionDestroyHandle {
 	destroys := a.beginDestroySessionJobs(dir, sessionPath)
 	for _, item := range removed {
-		if item.ctrl == nil || item.sessionDir != dir || item.sessionPath != sessionPath {
+		if item.Ctrl == nil || item.SessionDir != dir || item.SessionPath != sessionPath {
 			continue
 		}
-		destroys = append(destroys, item.ctrl.BeginDestroySession(sessionPath))
+		destroys = append(destroys, item.Ctrl.BeginDestroySession(sessionPath))
 	}
 	return destroys
 }
@@ -515,7 +515,7 @@ func (a *App) closeRemovedSessionRuntimes(removed []removedSessionRuntime) {
 func (a *App) closeRemovedSessionRuntimesForSessionAfterDestroyAdmissionHeld(removed []removedSessionRuntime, dir, sessionPath string, closed map[control.SessionAPI]bool) {
 	releasedTabs := map[*WorkspaceTab]bool{}
 	for _, item := range removed {
-		if item.sessionDir != dir || item.sessionPath != sessionPath {
+		if item.SessionDir != dir || item.SessionPath != sessionPath {
 			continue
 		}
 		a.closeRemovedSessionRuntime(item, closed, releasedTabs, true)
@@ -540,34 +540,34 @@ func (a *App) closeRemovedSessionRuntime(item removedSessionRuntime, closed map[
 	// Task 715 (714 复核 B4): every removal flow closes through this funnel —
 	// drop the replayed-graph cache entry here so a deleted or archived session
 	// stops pinning its replay state (the entry is a pure accelerator).
-	if freed, ok := agent.InvalidateSessionGraph(item.sessionPath); ok {
+	if freed, ok := agent.InvalidateSessionGraph(item.SessionPath); ok {
 		slog.Info("desktop: invalidated session graph cache on removed session runtime",
-			"path", item.sessionPath, "freed_bytes", freed)
+			"path", item.SessionPath, "freed_bytes", freed)
 	}
-	if item.tab != nil {
-		if releasedTabs == nil || !releasedTabs[item.tab] {
+	if item.Tab != nil {
+		if releasedTabs == nil || !releasedTabs[item.Tab] {
 			if releasedTabs != nil {
-				releasedTabs[item.tab] = true
+				releasedTabs[item.Tab] = true
 			}
-			a.releaseTabSharedHost(item.tab)
-			item.tab.ReleaseSessionLease()
+			a.releaseTabSharedHost(item.Tab)
+			item.Tab.ReleaseSessionLease()
 		}
 	}
-	if item.ctrl == nil {
+	if item.Ctrl == nil {
 		return
 	}
 	if closed == nil {
 		closed = map[control.SessionAPI]bool{}
 	}
-	if closed[item.ctrl] {
+	if closed[item.Ctrl] {
 		return
 	}
-	closed[item.ctrl] = true
+	closed[item.Ctrl] = true
 	if afterDestroy {
-		item.ctrl.CloseAfterDestroy()
+		item.Ctrl.CloseAfterDestroy()
 		return
 	}
-	item.ctrl.Close()
+	item.Ctrl.Close()
 }
 
 func (a *App) openFallbackRuntime(target fallbackRuntimeTarget) error {

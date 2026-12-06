@@ -481,3 +481,23 @@ func isSessionWriteAuthorityError(err error) bool { return session.IsSessionWrit
 func (a *App) repairTabWriteAuthority(tab *WorkspaceTab, concrete *control.Controller) bool {
 	return session.RepairTabWriteAuthority(tab, concrete)
 }
+
+// ── 波5 R4 runtime 纯函数面随件 ──
+
+func newSessionRuntimeID(prefix string) string { return session.NewSessionRuntimeID(prefix) }
+
+func cloneSessionRuntimeIssue(issue *SessionRuntimeIssue) *SessionRuntimeIssue {
+	return session.CloneSessionRuntimeIssue(issue)
+}
+
+func sessionRuntimeIssueForError(err error) *SessionRuntimeIssue {
+	return session.SessionRuntimeIssueForError(err)
+}
+
+func sameCurrentProcessLease(err error) bool { return session.SameCurrentProcessLease(err) }
+
+func closeRuntimeReadyChannelLocked(rt *desktopSessionRuntime) {
+	session.CloseRuntimeReadyChannel(rt)
+}
+
+type removedSessionRuntime = session.RemovedSessionRuntime

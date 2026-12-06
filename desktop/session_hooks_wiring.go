@@ -17,4 +17,5 @@ func init() {
 	session.SetTabCurrentSessionPathFn(tabCurrentSessionPath)
 	session.SetTabStopTakeoverRequestWatcherFn(tabStopTakeoverRequestWatcher)
 	session.SetTabAdoptSessionLeaseFn(tabAdoptSessionLease)
+	session.SetUserFacingSessionLeaseErrorFn(userFacingSessionLeaseError)
 }

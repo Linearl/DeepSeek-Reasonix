@@ -2,57 +2,12 @@ package main
 
 import (
 	"context"
-	"crypto/rand"
-	"encoding/hex"
-	"errors"
 	"fmt"
-	"os"
 	"strings"
 	"time"
 
 	"reasonix/internal/agent"
 )
-
-func newSessionRuntimeID(prefix string) string {
-	var b [12]byte
-	if _, err := rand.Read(b[:]); err == nil {
-		return prefix + "_" + hex.EncodeToString(b[:])
-	}
-	return prefix + "_" + time.Now().UTC().Format("20060102150405.000000000")
-}
-
-func cloneSessionRuntimeIssue(issue *SessionRuntimeIssue) *SessionRuntimeIssue {
-	if issue == nil {
-		return nil
-	}
-	copy := *issue
-	return &copy
-}
-
-func sessionRuntimeIssueForError(err error) *SessionRuntimeIssue {
-	if err == nil {
-		return nil
-	}
-	issue := &SessionRuntimeIssue{
-		Code:      "startup_failed",
-		Message:   userFacingSessionLeaseError("", err).Error(),
-		Retryable: false,
-	}
-	if !errors.Is(err, agent.ErrSessionLeaseHeld) {
-		return issue
-	}
-	issue.Code = "session_lease_held"
-	issue.Retryable = true
-	var leaseErr *agent.SessionLeaseError
-	if errors.As(err, &leaseErr) && leaseErr != nil && leaseErr.Info != nil {
-		issue.HolderPID = leaseErr.Info.PID
-		issue.HolderHost = strings.TrimSpace(leaseErr.Info.Hostname)
-		if !leaseErr.Info.AcquiredAt.IsZero() {
-			issue.AcquiredAt = leaseErr.Info.AcquiredAt.UTC().Format(time.RFC3339)
-		}
-	}
-	return issue
-}
 
 func (a *App) newSessionRuntimeLocked(tab *WorkspaceTab, key string) *desktopSessionRuntime {
 	if existing := a.runtimeBySessionKey[key]; key != "" && existing != nil && existing.Owner != tab {
@@ -141,14 +96,6 @@ func (a *App) removeSessionRuntimeMappingsLocked(rt *desktopSessionRuntime) {
 		}
 	}
 	delete(a.runtimeByID, rt.ID)
-}
-
-func closeRuntimeReadyChannelLocked(rt *desktopSessionRuntime) {
-	if rt == nil || rt.ReadyCh == nil {
-		return
-	}
-	close(rt.ReadyCh)
-	rt.ReadyCh = nil
 }
 
 func (a *App) setSessionRuntimePhaseLocked(tab *WorkspaceTab, phase SessionRuntimePhase, err error) {
@@ -419,18 +366,6 @@ func (a *App) releaseSessionRuntimeLocked(tab *WorkspaceTab) {
 	if tab != nil {
 		tab.RuntimeID = ""
 	}
-}
-
-func sameCurrentProcessLease(err error) bool {
-	var leaseErr *agent.SessionLeaseError
-	if !errors.As(err, &leaseErr) || leaseErr == nil || leaseErr.Info == nil {
-		return false
-	}
-	if leaseErr.Info.PID != os.Getpid() || leaseErr.Info.WriterID != agent.SessionWriterID() {
-		return false
-	}
-	host, _ := os.Hostname()
-	return strings.TrimSpace(leaseErr.Info.Hostname) == strings.TrimSpace(host)
 }
 
 // sessionParentLive reports whether a desktop tab or detached runtime in this

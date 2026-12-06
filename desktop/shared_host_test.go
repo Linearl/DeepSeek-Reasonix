@@ -50,7 +50,7 @@ func TestCloseRemovedSessionRuntimesReleasesSharedHost(t *testing.T) {
 	app.acquireSharedHost(root)
 
 	tab := &WorkspaceTab{ID: "tab", SharedHostKey: root}
-	app.closeRemovedSessionRuntimes([]removedSessionRuntime{{tab: tab}})
+	app.closeRemovedSessionRuntimes([]removedSessionRuntime{{Tab: tab}})
 
 	if tab.SharedHostKey != "" {
 		t.Fatalf("tab SharedHostKey = %q, want cleared", tab.SharedHostKey)

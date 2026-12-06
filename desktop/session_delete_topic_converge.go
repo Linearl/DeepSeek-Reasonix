@@ -90,7 +90,7 @@ func (a *App) convergeTopicAfterLastSessionTrash(topicID string) {
 // binding is what the tree actually rendered for this session).
 func topicWitnessesFromRuntimeBindings(topics map[string]bool, removed []removedSessionRuntime) {
 	for _, item := range removed {
-		if id := strings.TrimSpace(item.topicID); id != "" {
+		if id := strings.TrimSpace(item.TopicID); id != "" {
 			topics[id] = true
 		}
 	}

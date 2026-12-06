@@ -18,7 +18,7 @@ func (a *App) captureTopicRuntimeBindings(topicID string) []removedSessionRuntim
 				continue
 			}
 			item := removedRuntimeFromTab(tab, tabRuntimeSessionDir(tab), canonicalTabSessionPath(tabCurrentSessionPath(tab)))
-			item.failedStartup = a.suppressTabStartupRestoreLocked(tab)
+			item.FailedStartup = a.suppressTabStartupRestoreLocked(tab)
 			captured = append(captured, item)
 		}
 	}
@@ -33,22 +33,22 @@ func (a *App) captureTopicRuntimeBindings(topicID string) []removedSessionRuntim
 // being discarded, and a wedged runtime must not wedge the archive.
 func (a *App) snapshotTopicRuntimeBindings(captured []removedSessionRuntime, terminal bool) error {
 	for _, item := range captured {
-		if item.ctrl == nil || item.readOnly {
+		if item.Ctrl == nil || item.ReadOnly {
 			continue
 		}
 		if terminal {
-			if item.ctrl.Running() {
-				item.ctrl.Cancel()
+			if item.Ctrl.Running() {
+				item.Ctrl.Cancel()
 				slog.Warn("desktop: terminal archive canceled a running turn",
-					"session_base", filepath.Base(item.sessionPath))
+					"session_base", filepath.Base(item.SessionPath))
 			}
 			continue
 		}
-		if item.ctrl.Running() {
+		if item.Ctrl.Running() {
 			return errTopicHasActiveWork
 		}
-		if err := item.ctrl.Snapshot(); err != nil {
-			if item.failedStartup && failedStartupSnapshotError(err) {
+		if err := item.Ctrl.Snapshot(); err != nil {
+			if item.FailedStartup && failedStartupSnapshotError(err) {
 				slog.Warn("desktop: skipping unavailable failed runtime snapshot before removing topic")
 				continue
 			}
@@ -69,9 +69,9 @@ func (a *App) topicRuntimeBindingsMatchLocked(tabs map[string]*WorkspaceTab, top
 			continue
 		}
 		item, ok := expected[tab]
-		if !ok || tab.Ctrl != item.ctrl || tabRuntimeSessionDir(tab) != item.sessionDir ||
-			canonicalTabSessionPath(tabCurrentSessionPath(tab)) != item.sessionPath ||
-			a.suppressTabStartupRestoreLocked(tab) != item.failedStartup {
+		if !ok || tab.Ctrl != item.Ctrl || tabRuntimeSessionDir(tab) != item.SessionDir ||
+			canonicalTabSessionPath(tabCurrentSessionPath(tab)) != item.SessionPath ||
+			a.suppressTabStartupRestoreLocked(tab) != item.FailedStartup {
 			return 0, false
 		}
 		matched++
@@ -84,7 +84,7 @@ func (a *App) topicRuntimeBindingsMatchLocked(tabs map[string]*WorkspaceTab, top
 func (a *App) removeTopicRuntimeBindingsIfUnchanged(topicID string, captured []removedSessionRuntime) (fallbackRuntimeTarget, bool) {
 	expected := make(map[*WorkspaceTab]removedSessionRuntime, len(captured))
 	for _, item := range captured {
-		expected[item.tab] = item
+		expected[item.Tab] = item
 	}
 	a.mu.Lock()
 	visible, visibleOK := a.topicRuntimeBindingsMatchLocked(a.tabs, topicID, expected)
@@ -133,14 +133,14 @@ func (a *App) removeTopicRuntimeBindingsIfUnchanged(topicID string, captured []r
 
 func (a *App) finalizeRemovedTopicRuntimes(removed []removedSessionRuntime) {
 	for _, item := range removed {
-		if item.sink != nil {
-			item.sink.ClearContext()
+		if item.Sink != nil {
+			item.Sink.ClearContext()
 		}
-		if item.ctrl == nil || item.readOnly {
+		if item.Ctrl == nil || item.ReadOnly {
 			continue
 		}
-		item.ctrl.SetSessionPath("")
-		a.quiesceTabAutosave(item.tab)
+		item.Ctrl.SetSessionPath("")
+		a.quiesceTabAutosave(item.Tab)
 	}
 }
 

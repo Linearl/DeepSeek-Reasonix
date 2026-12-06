@@ -38,7 +38,7 @@ func TestAcquireTopicArchiveOwnershipConvertBusyKeepsLeaseError(t *testing.T) {
 	tab.StoreSessionLeaseRuntimeKey(key)
 	t.Cleanup(func() { tab.ReleaseSessionLease() })
 
-	removed := []removedSessionRuntime{{tab: tab, sessionPath: path}}
+	removed := []removedSessionRuntime{{Tab: tab, SessionPath: path}}
 	targets := []topicTrashTarget{{dir: dir, sessionPath: path, key: key}}
 
 	_, err = acquireTopicArchiveOwnership(nil, targets, removed, false)

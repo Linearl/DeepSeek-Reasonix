@@ -41,7 +41,7 @@ func TestCloseRemovedSessionRuntimeInvalidatesGraphCache(t *testing.T) {
 	}
 
 	app := NewApp()
-	app.closeRemovedSessionRuntime(removedSessionRuntime{sessionPath: path}, nil, nil, false)
+	app.closeRemovedSessionRuntime(removedSessionRuntime{SessionPath: path}, nil, nil, false)
 	if _, _, _, entriesAfter, _ := agent.SessionGraphCacheByteStats(); entriesAfter != entriesBefore-1 {
 		t.Fatalf("graph cache entries after funnel close = %d, want %d-1", entriesAfter, entriesBefore)
 	}
@@ -49,7 +49,7 @@ func TestCloseRemovedSessionRuntimeInvalidatesGraphCache(t *testing.T) {
 		t.Fatal("the session's entry must be gone after the funnel close")
 	}
 
-	app.closeRemovedSessionRuntime(removedSessionRuntime{sessionPath: path}, nil, nil, false)
+	app.closeRemovedSessionRuntime(removedSessionRuntime{SessionPath: path}, nil, nil, false)
 	if _, _, _, entriesAfter, _ := agent.SessionGraphCacheByteStats(); entriesAfter != entriesBefore-1 {
 		t.Fatalf("a no-op funnel close must not touch the cache, entries=%d", entriesAfter)
 	}
