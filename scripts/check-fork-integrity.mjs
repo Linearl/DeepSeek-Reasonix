@@ -617,7 +617,8 @@ export const CHECKS = [
   // 上游若重新引入 `?? state.meta?.cwd` 兜底，Global 域面板记忆会重新按会话碎裂。
   { feature: "任务245 面板键域级映射（global 单键 + cwd 兜底禁入）", file: "desktop/frontend/src/store/layout.ts", patterns: ["export function workspacePanelMemoryRoot(scope: string | undefined, workspaceRoot: string | undefined): string {", "if (scope === \"global\") return \"\";"] },
   { feature: "任务245 面板键归一接线（App 侧）", file: "desktop/frontend/src/App.tsx", patterns: ["workspacePanelMemoryRoot(activeTab?.scope, activeTab?.workspaceRoot)"] },
-  { feature: "任务245 面板键归一接线（composition 侧）", file: "desktop/frontend/src/app-runtime/useAppSessionComposition.ts", patterns: ["workspacePanelMemoryRoot(activeTab?.scope, activeTab?.workspaceRoot)"] },
+  // 20261206（包141 随件换代）：composition 侧锚退役——useAppSessionComposition
+  // 已被 tl2043 批2 围栏手术整删（可达性复核不可达），App 侧锚（上条）独守该接线。
   // 任务260 侧边栏「产物」「参考」两个 dock tab（复用任务114 聚合，挂 todoSidebar 实验族开关）：
   // 锚点锁「dock 面板组件存在 + App 两 tab 接线经 dockTabVisible 门控 + 模式可持久化」，
   // 上游若砍掉 tab 行或让模式被 normalize 吞掉，侧边栏扩展就静默缩回四 tab。
@@ -846,12 +847,12 @@ export const CHECKS = [
   { feature: "任务397 mb-contradiction 负向匹配词边界", file: "benchmarks/memorybench/tasks/mb-contradiction/verify.sh", patterns: ["grep -qE \"(^|[^A-Za-z])npm install\""] },
   { feature: "任务397 memory-off 臂空隔离 state home", file: "cmd/e2ebench/memorybench.go", patterns: ["e2ebench-memoff-", "cfg.policy == \"memory-off\""] },
   // 任务 401（上游 #11168 → #11188）：侧栏品牌 logo 随主题强调色着色。svg 资产
-  // 不动，改成 masked span 用 --accent 上色；锚点锁三处——两个渲染点（App.tsx
-  // 与 SidebarRegion 各两形态）不再出 <img>、CSS 用 var(--accent) 走 SVG mask、
-  // 暗色 brightness/invert 规则不再认领 .sidebar__brand-logo（否则强调色被压成
-  // 纯白）。丢任何一处，logo 回退成固定品牌蓝或被反相成白。
+  // 不动，改成 masked span 用 --accent 上色；锚点锁三处——App.tsx 渲染点两形态
+  // 不再出 <img>、CSS 用 var(--accent) 走 SVG mask、暗色 brightness/invert 规则
+  // 不再认领 .sidebar__brand-logo（否则强调色被压成纯白）。丢任何一处，logo
+  // 回退成固定品牌蓝或被反相成白。20261206（包141 随件换代）：SidebarRegion
+  // 渲染点锚退役——该文件已被 tl2043 批2 围栏手术整删，渲染点并入 App.tsx 单锚。
   { feature: "任务401 侧栏 logo 强调色 mask（App.tsx 渲染点）", file: "desktop/frontend/src/App.tsx", patterns: ["<span role=\"img\" aria-label=\"Reasonix\" className=\"sidebar__brand-logo sidebar__brand-logo--workbench\" />", "<span role=\"img\" aria-label=\"Reasonix\" className=\"sidebar__brand-logo\" />"] },
-  { feature: "任务401 侧栏 logo 强调色 mask（SidebarRegion 渲染点）", file: "desktop/frontend/src/app-shell/SidebarRegion.tsx", patterns: ["<span role=\"img\" aria-label=\"Reasonix\" className=\"sidebar__brand-logo sidebar__brand-logo--workbench\" />", "<span role=\"img\" aria-label=\"Reasonix\" className=\"sidebar__brand-logo\" />"] },
   { feature: "任务401 侧栏 logo 强调色 mask（CSS 上色与暗色规则解绑）", file: "desktop/frontend/src/styles.css", patterns: ["background-color: var(--accent);", "-webkit-mask-image: url(\"./assets/logo-wordmark.svg\");", ":root[data-theme=\"dark\"] .welcome__brand-logo {"] },
   // 任务 358（上游 #11168 同源）：新建对话按钮随主题色。实现本就走 --grad /
   // --accent-text 主题变量派生（零 CSS 改动），锚点锁合同测试存续——测试钉住
@@ -1401,7 +1402,7 @@ export const CHECKS = [
   { feature: "任务546 Wails 绑定（本机会话目录枚举，不跨设备）", file: "desktop/latest_session_workspace.go", patterns: ["func (a *App) LatestSessionWorkspace", "lastSessionWorkspaceInfo", "a.knownSessionDirs()"] },
   { feature: "任务546 TabBar 下拉（主按钮不变+无候选不出现）", file: "desktop/frontend/src/components/TabBar.tsx", patterns: ["onFetchLastSessionWorkspace", "tabbar__new-caret", "last-session-workspace"] },
   { feature: "任务546 失效回落可见提示", file: "desktop/frontend/src/App.tsx", patterns: ["tabBar.lastCwdFallback"] },
-  { feature: "任务546 AppRuntime 挂载点接线", file: "desktop/frontend/src/app-shell/AppRuntimeView.tsx", patterns: ["onNewTabInWorkspace"] },
+  { feature: "任务546 AppRuntime 挂载点接线（20261206 包141 随件换代：AppRuntimeView 已被 tl2043 批0 围栏手术整删，锚迁 App.tsx 存活落点）", file: "desktop/frontend/src/App.tsx", patterns: ["onNewTabInWorkspace"] },
   { feature: "任务546 桥接声明", file: "desktop/frontend/src/lib/bridge.ts", patterns: ["LatestSessionWorkspace(): Promise<LastSessionWorkspaceInfo>"] },
   { feature: "任务546 locale zh", file: "desktop/frontend/src/locales/zh.ts", patterns: ["tabBar.lastCwd"] },
   { feature: "任务546 locale zh-TW", file: "desktop/frontend/src/locales/zh-TW.ts", patterns: ["tabBar.lastCwd"] },
