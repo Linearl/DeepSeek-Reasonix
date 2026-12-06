@@ -11,6 +11,7 @@ import (
 	"reasonix/desktop/internal/desktop/tabcore"
 	"reasonix/internal/config"
 	"reasonix/internal/sessioncollab"
+	"reasonix/internal/sessioninbox"
 )
 
 func collabRetryDelay(failures int) time.Duration { return session.CollabRetryDelay(failures) }
@@ -132,3 +133,29 @@ func topicScopeFromProjectsFile(topicID string) (string, string, bool) {
 func topicScopeInProjectsFile(f tabcore.DesktopProjectFile, topicID string) (string, string, bool) {
 	return session.TopicScopeInProjectsFile(f, topicID)
 }
+
+// ── 波C2' idle_turn bridge 随件（类型别名+构造器+常量别名；pump 字段/留根方法同型续用）──
+
+type (
+	idleTurnBridge     = session.IdleTurnBridge
+	idleTurnTargetView = session.IdleTurnTargetView
+)
+
+func newIdleTurnBridge() *idleTurnBridge { return session.NewIdleTurnBridge() }
+
+const (
+	sessionCollabIdleTurnDelay    = session.SessionCollabIdleTurnDelay
+	idleTurnMaxAttempts           = session.IdleTurnMaxAttempts
+	idleTurnFinishingStuckTimeout = session.IdleTurnFinishingStuckTimeout
+	idleTurnRunningStuckTimeout   = session.IdleTurnRunningStuckTimeout
+	idleTurnSweepLogInterval      = session.IdleTurnSweepLogInterval
+	idleTurnHeadStuckWarnTimeout  = session.IdleTurnHeadStuckWarnTimeout
+)
+
+// ── 波C2' idle_turn 本体随件 shim ──
+
+func summarizeInboxItems(items []sessioninbox.InboxItemMeta) string {
+	return session.SummarizeInboxItems(items)
+}
+
+var idleTurnSweepActive = session.IdleTurnSweepActive

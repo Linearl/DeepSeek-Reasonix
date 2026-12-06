@@ -198,21 +198,21 @@ func dormantTurnView(c dormantQueuedTarget, deps dormantWakeDeps) idleTurnTarget
 		return ctrl, wakeErr
 	}
 	view := idleTurnTargetView{
-		contactID: c.id.ContactID,
+		ContactID: c.id.ContactID,
 		// tabID stays empty: no tab exists until the wake stands one up, so
 		// the 731 tab escalation is unavailable for this view (receipt only).
-		running:            false, // by definition: no runtime in this process
-		activeTab:          false, // no tab at all
-		autoPaused:         c.autoPaused,
-		itemsSummary:       summarizeInboxItems(c.items),
-		queuedID:           c.head.ID,
-		queuedCollabMsgID:  c.head.CollabMsgID,
-		queuedCollabMailTo: c.head.CollabMailTo,
-		queuedSource:       c.head.Source,
+		Running:            false, // by definition: no runtime in this process
+		ActiveTab:          false, // no tab at all
+		AutoPaused:         c.autoPaused,
+		ItemsSummary:       summarizeInboxItems(c.items),
+		QueuedID:           c.head.ID,
+		QueuedCollabMsgID:  c.head.CollabMsgID,
+		QueuedCollabMailTo: c.head.CollabMailTo,
+		QueuedSource:       c.head.Source,
 		// resume: sweepTargets calls this before run for autoPaused views
 		// (709 order). It stands the runtime up too — the memoized ensure
 		// shares that cost with run below.
-		resume: func() error {
+		Resume: func() error {
 			ctrl, err := ensure()
 			if err != nil {
 				return err
@@ -220,7 +220,7 @@ func dormantTurnView(c dormantQueuedTarget, deps dormantWakeDeps) idleTurnTarget
 			_, err = ctrl.ResumeInboxAutoPause()
 			return err
 		},
-		run: func(ctx context.Context, itemID string) error {
+		Run: func(ctx context.Context, itemID string) error {
 			ctrl, err := ensure()
 			if err != nil {
 				return err // wake failure → strike → 579 budget → 570 receipt
@@ -245,7 +245,7 @@ func dormantTurnView(c dormantQueuedTarget, deps dormantWakeDeps) idleTurnTarget
 			}
 			return ctrl.RunInboxTurn(ctx, itemID)
 		},
-		exhausted: deps.exhausted,
+		Exhausted: deps.exhausted,
 	}
 	return view
 }

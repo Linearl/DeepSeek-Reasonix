@@ -28,21 +28,13 @@ func TestIdleTurnBridgeRetryingHookFiresBelowBudget(t *testing.T) {
 	var mu sync.Mutex
 	retrying := []int{}
 	exhausted := 0
-	target := idleTurnTargetView{
-		contactID:          "c1",
-		queuedID:           "item-1",
-		queuedCollabMsgID:  "msg_retry",
-		queuedCollabMailTo: "sc_to",
-		queuedSource:       "collab:sc_from",
-		run: func(context.Context, string) error {
+	target := idleTurnTargetView{ ContactID:          "c1", QueuedID:           "item-1", QueuedCollabMsgID:  "msg_retry", QueuedCollabMailTo: "sc_to", QueuedSource:       "collab:sc_from", Run: func(context.Context, string) error {
 			return errors.New("boom")
-		},
-		retrying: func(contactID, itemID, collabMsgID, collabMailTo, source string, attempts int, lastErr error) {
+		}, Retrying: func(contactID, itemID, collabMsgID, collabMailTo, source string, attempts int, lastErr error) {
 			mu.Lock()
 			defer mu.Unlock()
 			retrying = append(retrying, attempts)
-		},
-		exhausted: func(contactID, itemID, collabMsgID, collabMailTo, source string, attempts int, lastErr error) {
+		}, Exhausted: func(contactID, itemID, collabMsgID, collabMailTo, source string, attempts int, lastErr error) {
 			mu.Lock()
 			defer mu.Unlock()
 			exhausted++
@@ -50,17 +42,17 @@ func TestIdleTurnBridgeRetryingHookFiresBelowBudget(t *testing.T) {
 	}
 
 	// 起时钟 + 三趟连续失败（每趟间隔 ≥ 4s tick 的节奏即可，预算按失败次数算）。
-	b.sweepTargets([]idleTurnTargetView{target}, start)
-	b.sweepTargets([]idleTurnTargetView{target}, start.Add(sessionCollabIdleTurnDelay))
+	b.SweepTargets([]idleTurnTargetView{target}, start)
+	b.SweepTargets([]idleTurnTargetView{target}, start.Add(sessionCollabIdleTurnDelay))
 	deadline := time.Now().Add(5 * time.Second)
-	for time.Now().Before(deadline) && b.inFlightNow("c1") {
+	for time.Now().Before(deadline) && b.InFlightNow("c1") {
 		time.Sleep(10 * time.Millisecond)
 	}
 	for i := 1; i <= 2; i++ {
 		at := start.Add(sessionCollabIdleTurnDelay + time.Duration(i)*4*time.Second)
-		b.sweepTargets([]idleTurnTargetView{target}, at)
+		b.SweepTargets([]idleTurnTargetView{target}, at)
 		deadline = time.Now().Add(5 * time.Second)
-		for time.Now().Before(deadline) && b.inFlightNow("c1") {
+		for time.Now().Before(deadline) && b.InFlightNow("c1") {
 			time.Sleep(10 * time.Millisecond)
 		}
 	}

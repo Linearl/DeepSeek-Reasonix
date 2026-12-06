@@ -1,4 +1,6 @@
-package main
+package session
+
+// 迁移自根（tl2011 波C2' 测试先行：纯协议测试随本体入包——消混合访问面后再动字段导出）。
 
 // 任务 579 验收①②的端到端证据（今晨故障复现 + 修复验证）：
 //
@@ -8,7 +10,7 @@ package main
 // 一轮（RunInboxTurn）并处理该消息（runner 收到原文）→ 收件箱清空、无重复
 // turn。followup 直投同理（验收②）。
 //
-// 用真实 Controller + 真实 MailStore + 真实 runCollabDelivery，不 mock 消费
+// 用真实 Controller + 真实 MailStore + 真实 RunCollabDelivery，不 mock 消费
 // 链；只有 App 这个壳不在场（它属于 wails 进程，不属于本验收的语义）。
 
 import (
@@ -94,7 +96,7 @@ func (e *idleTurnE2E) waitForInputs(t *testing.T, want int) []string {
 }
 
 // deliverSteer delivers one steer through the REAL pump contract
-// (runCollabDelivery → enqueue → degrade → queued_followup receipt) and
+// (RunCollabDelivery → enqueue → degrade → queued_followup receipt) and
 // returns (steered, inboxItemID, mailMessageID).
 func (e *idleTurnE2E) deliverSteer(t *testing.T, from, to, body string) (bool, string, string) {
 	t.Helper()
@@ -105,7 +107,7 @@ func (e *idleTurnE2E) deliverSteer(t *testing.T, from, to, body string) (bool, s
 		t.Fatal(err)
 	}
 	itemID := ""
-	d := collabDelivery{
+	d := CollabDelivery{
 		Enqueue: func(msg sessioncollab.MailMessage, body string, forceFollowup bool) (bool, error) {
 			// deliverOne 的 detached steer 分支同款：TryEnqueueAndSteer。
 			req := control.InboxRequest{
@@ -118,11 +120,11 @@ func (e *idleTurnE2E) deliverSteer(t *testing.T, from, to, body string) (bool, s
 				return false, err
 			}
 			itemID = rec.ItemID
-			return sessionCollabReceiptSteered(string(rec.Disposition)), nil
+			return SessionCollabReceiptSteered(string(rec.Disposition)), nil
 		},
 		Notify:    func(sessioncollab.MailMessage, string, string) {},
 		DeriveHop: func(msg sessioncollab.MailMessage) (int, error) { return 0, nil },
-		Render:    sessionCollabDeliveryText,
+		Render:    SessionCollabDeliveryText,
 		RecordReceipt: func(msg sessioncollab.MailMessage, outcome, detail string) {
 			_ = e.mail.RecordDeliveryReceipt(context.Background(), sessioncollab.DeliveryReceipt{
 				MessageID: msg.ID, From: msg.From, To: msg.To,
@@ -130,7 +132,7 @@ func (e *idleTurnE2E) deliverSteer(t *testing.T, from, to, body string) (bool, s
 			})
 		},
 	}
-	delivered, _, err := runCollabDelivery(e.mail, to, d)
+	delivered, _, err := RunCollabDelivery(e.mail, to, d)
 	if err != nil || delivered != 1 {
 		t.Fatalf("delivery = %d, %v", delivered, err)
 	}
@@ -140,53 +142,53 @@ func (e *idleTurnE2E) deliverSteer(t *testing.T, from, to, body string) (bool, s
 // sweepBridge runs the real bridge logic over one target view built from the
 // controller's live snapshot — the same flattening sweepIdleInboxTurns does,
 // 任务709 起含暂停来源（用户暂停/自动暂停）与唤醒 seam。
-func (e *idleTurnE2E) sweepBridge(b *idleTurnBridge, contactID string, at time.Time) {
-	view := idleTurnTargetView{contactID: contactID}
+func (e *idleTurnE2E) sweepBridge(b *IdleTurnBridge, contactID string, at time.Time) {
+	view := IdleTurnTargetView{ContactID: contactID}
 	// 任务796: the sweep adapter mirrors the production wiring in
 	// sweepIdleInboxTurns — the raw finishing window plus the live heal seam —
 	// so an e2e exercise of the wedged-fanout shape goes through the same
 	// code path the desktop pump would.
 	st := e.ctrl.RuntimeStatus()
-	view.running = st.Running
-	view.finishing = st.Finishing
+	view.Running = st.Running
+	view.Finishing = st.Finishing
 	if st.FinishingSinceUnix != 0 {
-		view.finishingFor = at.Sub(time.Unix(st.FinishingSinceUnix, 0))
+		view.FinishingFor = at.Sub(time.Unix(st.FinishingSinceUnix, 0))
 	}
 	ctrl := e.ctrl
-	view.heal = func() (bool, time.Duration) {
-		return ctrl.HealStuckFinishing(idleTurnFinishingStuckTimeout)
+	view.Heal = func() (bool, time.Duration) {
+		return ctrl.HealStuckFinishing(IdleTurnFinishingStuckTimeout)
 	}
 	// tl1288: the running-turn wedged seam rides the same adapter discipline
 	// as the finishing heal above, so an e2e exercise of the wedged-body shape
 	// goes through the same code path the desktop pump would.
-	view.healStalledRunning = func() (bool, time.Duration) {
-		return ctrl.HealStalledRunning(idleTurnRunningStuckTimeout)
+	view.HealStalledRunning = func() (bool, time.Duration) {
+		return ctrl.HealStalledRunning(IdleTurnRunningStuckTimeout)
 	}
 	snap := e.ctrl.InboxSnapshot()
-	view.paused = snap.Paused && snap.UserPaused
-	view.autoPaused = snap.Paused && !snap.UserPaused
-	view.resume = func() error {
+	view.Paused = snap.Paused && snap.UserPaused
+	view.AutoPaused = snap.Paused && !snap.UserPaused
+	view.Resume = func() error {
 		_, err := e.ctrl.ResumeInboxAutoPause()
 		return err
 	}
 	for _, item := range snap.Items {
 		if item.State == sessioninbox.StateQueued {
-			view.queuedID = item.ID
-			view.queuedCollabMsgID = item.CollabMsgID
-			view.queuedCollabMailTo = item.CollabMailTo
-			view.queuedSource = item.Source
+			view.QueuedID = item.ID
+			view.QueuedCollabMsgID = item.CollabMsgID
+			view.QueuedCollabMailTo = item.CollabMailTo
+			view.QueuedSource = item.Source
 			break
 		}
 	}
-	view.run = e.ctrl.RunInboxTurn
-	b.sweepTargets([]idleTurnTargetView{view}, at)
+	view.Run = e.ctrl.RunInboxTurn
+	b.SweepTargets([]IdleTurnTargetView{view}, at)
 }
 
 // 验收①（今晨故障复现 + 修复验证）：完全空闲的 detached 目标收到 steer →
 // 降级排队（570 回执可查）→ 桥两拍内真开一轮并处理该消息，不重复开轮。
 func TestIdleTurnEndToEndSteerDegradeThenBridgeOpensTurn(t *testing.T) {
 	e := newIdleTurnE2E(t)
-	b := newIdleTurnBridge()
+	b := NewIdleTurnBridge()
 	const body = "579 验收①：空闲目标必须被唤醒"
 	steered, itemID, mailID := e.deliverSteer(t, "c-sender", "c-target", body)
 	if steered {
@@ -206,7 +208,7 @@ func TestIdleTurnEndToEndSteerDegradeThenBridgeOpensTurn(t *testing.T) {
 	// 桥第一拍起空闲时钟，第二拍（满 N）开轮消费。
 	base := time.Now()
 	e.sweepBridge(b, "c-target", base)
-	e.sweepBridge(b, "c-target", base.Add(sessionCollabIdleTurnDelay+4*time.Second))
+	e.sweepBridge(b, "c-target", base.Add(SessionCollabIdleTurnDelay+4*time.Second))
 
 	got := e.waitForInputs(t, 1)
 	// runner 收到的是渲染后的完整 prompt（含系统包装），判定以原文承载为准。
@@ -224,7 +226,7 @@ func TestIdleTurnEndToEndSteerDegradeThenBridgeOpensTurn(t *testing.T) {
 	if snap := e.ctrl.InboxSnapshot(); len(snap.Items) != 0 {
 		t.Fatalf("consumed item must leave the inbox, snapshot = %+v", snap)
 	}
-	e.sweepBridge(b, "c-target", base.Add(sessionCollabIdleTurnDelay+8*time.Second))
+	e.sweepBridge(b, "c-target", base.Add(SessionCollabIdleTurnDelay+8*time.Second))
 	time.Sleep(50 * time.Millisecond)
 	if got := e.snapshotInputs(); len(got) != 1 {
 		t.Fatalf("no duplicate turns allowed, inputs = %v", got)
@@ -234,7 +236,7 @@ func TestIdleTurnEndToEndSteerDegradeThenBridgeOpensTurn(t *testing.T) {
 // 验收②：本身就是 followup 的直投，同样由桥稳定开轮。
 func TestIdleTurnEndToEndExplicitFollowupOpensTurn(t *testing.T) {
 	e := newIdleTurnE2E(t)
-	b := newIdleTurnBridge()
+	b := NewIdleTurnBridge()
 	const body = "579 验收②：followup 直投也必须被消费"
 	rec, err := e.ctrl.TryEnqueueFollowup(control.InboxRequest{
 		Intent: sessioninbox.IntentFollowup, Display: body, Raw: body, Submit: body,
@@ -249,7 +251,7 @@ func TestIdleTurnEndToEndExplicitFollowupOpensTurn(t *testing.T) {
 
 	base := time.Now()
 	e.sweepBridge(b, "c-target", base)
-	e.sweepBridge(b, "c-target", base.Add(sessionCollabIdleTurnDelay+4*time.Second))
+	e.sweepBridge(b, "c-target", base.Add(SessionCollabIdleTurnDelay+4*time.Second))
 
 	got := e.waitForInputs(t, 1)
 	if len(got) != 1 || !strings.Contains(got[0], body) {
@@ -290,7 +292,7 @@ func TestIdleTurnEndToEndAutoPausedStaleSessionOpensTurn(t *testing.T) {
 
 	// 第二段生命周期：同一路径重开（= stale 会话被投递时现场站起的 runtime）。
 	e := newIdleTurnE2EAt(t, dir)
-	b := newIdleTurnBridge()
+	b := NewIdleTurnBridge()
 	snap := e.ctrl.InboxSnapshot()
 	if !snap.Paused || snap.UserPaused || !snap.Recovered {
 		t.Fatalf("stale reopen must carry an AUTOMATIC recovery pause (Paused && !UserPaused && Recovered), got %+v", snap)
@@ -312,7 +314,7 @@ func TestIdleTurnEndToEndAutoPausedStaleSessionOpensTurn(t *testing.T) {
 	// 桥两拍内唤醒 + 消费新投递。
 	base := time.Now()
 	e.sweepBridge(b, "c-target", base)
-	e.sweepBridge(b, "c-target", base.Add(sessionCollabIdleTurnDelay+4*time.Second))
+	e.sweepBridge(b, "c-target", base.Add(SessionCollabIdleTurnDelay+4*time.Second))
 
 	got := e.waitForInputs(t, 1)
 	if len(got) != 1 || !strings.Contains(got[0], fresh) {
@@ -326,7 +328,7 @@ func TestIdleTurnEndToEndAutoPausedStaleSessionOpensTurn(t *testing.T) {
 	if len(snap.Items) != 1 || snap.Items[0].ID != orphan.ItemID || snap.Items[0].State != sessioninbox.StateUncertain {
 		t.Fatalf("recovered orphan must stay shelved for review, snapshot = %+v", snap)
 	}
-	e.sweepBridge(b, "c-target", base.Add(3*sessionCollabIdleTurnDelay))
+	e.sweepBridge(b, "c-target", base.Add(3*SessionCollabIdleTurnDelay))
 	time.Sleep(50 * time.Millisecond)
 	if got := e.snapshotInputs(); len(got) != 1 {
 		t.Fatalf("exactly one turn expected (shelved orphan untouched), got %v", got)
@@ -399,9 +401,9 @@ func TestIdleTurnEndToEndWedgedFinishingObservableThenConsumed(t *testing.T) {
 
 	// 桥一拍：视图读到 finishing + heal seam（真控制器方法）。
 	// 真实时间戳刚打点，未满阈值 ⇒ heal 返回 false 不误伤。
-	b := newIdleTurnBridge()
+	b := NewIdleTurnBridge()
 	e.sweepBridge(b, "c-target", time.Now())
-	if healed, stalled := e.ctrl.HealStuckFinishing(idleTurnFinishingStuckTimeout); healed || stalled != 0 {
+	if healed, stalled := e.ctrl.HealStuckFinishing(IdleTurnFinishingStuckTimeout); healed || stalled != 0 {
 		t.Fatalf("fresh window must not heal (healed=%v stalled=%v)", healed, stalled)
 	}
 
@@ -437,7 +439,7 @@ func TestIdleTurnEndToEndWedgedFinishingObservableThenConsumed(t *testing.T) {
 	e.sweepBridge(b, "c-target", base)
 	// 第二拍才是 idle 时钟的真正起算点（上一拍 running 刚翻 false），
 	// 故开轮拍需要再满一个 N 窗口。
-	e.sweepBridge(b, "c-target", base.Add(sessionCollabIdleTurnDelay+4*time.Second))
+	e.sweepBridge(b, "c-target", base.Add(SessionCollabIdleTurnDelay+4*time.Second))
 	got := e.waitForInputs(t, 2)
 	if len(got) < 2 || !strings.Contains(got[1], body) {
 		t.Fatalf("the queued followup must be consumed after the wedge clears, got %v", got)
@@ -446,7 +448,7 @@ func TestIdleTurnEndToEndWedgedFinishingObservableThenConsumed(t *testing.T) {
 
 func TestIdleTurnEndToEndUserPausedInboxStaysUntouched(t *testing.T) {
 	e := newIdleTurnE2E(t)
-	b := newIdleTurnBridge()
+	b := NewIdleTurnBridge()
 	const leftover = "709 用户持有：暂停中的遗留项"
 	if _, err := e.ctrl.EnqueueInbox(control.InboxRequest{
 		Intent: sessioninbox.IntentFollowup, Display: leftover, Raw: leftover, Submit: leftover,
@@ -477,7 +479,7 @@ func TestIdleTurnEndToEndUserPausedInboxStaysUntouched(t *testing.T) {
 
 	base := time.Now()
 	for step := 0; step < 4; step++ {
-		e.sweepBridge(b, "c-target", base.Add(time.Duration(step)*(sessionCollabIdleTurnDelay+4*time.Second)))
+		e.sweepBridge(b, "c-target", base.Add(time.Duration(step)*(SessionCollabIdleTurnDelay+4*time.Second)))
 	}
 	time.Sleep(100 * time.Millisecond)
 	if got := e.snapshotInputs(); len(got) != 0 {

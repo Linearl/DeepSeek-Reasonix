@@ -2,7 +2,7 @@ package main
 
 // tl1304 ④ 最小扩面验收：796/1288 的 heal seam 扩到非 collab 前台 tab。
 // 此前的边界（sweepIdleInboxTurns 只flatten collab live targets + dormant，
-// 且 sweepTargets 的边界 2 在 heal 判定之前 continue）意味着普通 tab 的同形
+// 且 SweepTargets 的边界 2 在 heal 判定之前 continue）意味着普通 tab 的同形
 // wedge 无人值守时零自愈、active 前台 tab 连 collab target 也不做 heal。
 // 前台 pass 遍历 tab 注册表（不分 collab/非 collab、不分 active/非 active），
 // 以相同阈值（idleTurnFinishingStuckTimeout / idleTurnRunningStuckTimeout）
