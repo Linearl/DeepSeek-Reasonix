@@ -1,0 +1,41 @@
+#!/usr/bin/env node
+// check-app-method-ratchet.mjs — tl2026 方法总量棘轮（G 批收官件落地）。
+// 口径：desktop 根级 *.go 文件中 `func (a *App)` 声明总数（god-object 方法面）。
+// 基线 2,141（2026-12-06 G 批锁定，D14 tl1942/tl2026 拍板：只减不增）。
+// 违例形态：新增任何非委托 App 方法（域逻辑短路）即红；迁移/收拢使总量下降=绿。
+// 先例：check-css-color-ratchet 形态（单值棘轮+基线文件）。
+import { readFileSync, readdirSync, statSync } from "node:fs";
+import { fileURLToPath } from "node:url";
+import { join } from "node:path";
+
+const BASELINE = 2141;
+const ROOT = new URL("..", import.meta.url).pathname.replace(/^\/([A-Za-z]:)/, "$1");
+const desk = join(ROOT, "desktop");
+
+let total = 0;
+const filesWith = [];
+for (const fn of readdirSync(desk)) {
+  if (!fn.endsWith(".go")) continue;
+  const st = statSync(join(desk, fn));
+  if (!st.isFile()) continue;
+  const t = readFileSync(join(desk, fn), "utf8");
+  const n = (t.match(/^func \(a \*App\)/gm) || []).length;
+  if (n > 0) {
+    total += n;
+    filesWith.push([fn, n]);
+  }
+}
+filesWith.sort((a, b) => b[1] - a[1]);
+
+if (total > BASELINE) {
+  console.error(`FAIL: root App methods ${total} > ratchet baseline ${BASELINE}`);
+  console.error(`tl2026 D14 棘轮：新增非委托 App 方法即违例（域逻辑进 internal/desktop/<域>/ 子包，壳只委托）。`);
+  const over = total - BASELINE;
+  console.error(`over by ${over}; 最近文件（前 10）：`);
+  for (const [fn, n] of filesWith.slice(0, 10)) console.error(`  ${String(n).padStart(5)} ${fn}`);
+  process.exit(1);
+}
+console.log(`OK tl2026 ratchet: root App methods ${total} <= ${BASELINE} (files ${filesWith.length})`);
+if (total < BASELINE) {
+  console.log(`IMPROVEMENT: -${BASELINE - total}（可下调基线文件锁定新值，先例 check-css-color-ratchet）`);
+}
