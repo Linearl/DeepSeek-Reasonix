@@ -21,7 +21,8 @@ func TestSetActiveTabRepublishesTerminalRemoteState(t *testing.T) {
 		State: "serve_down", Err: "bootstrap failed",
 		Routing: remoteTabSessionRouting{Running: map[string]bool{}},
 	}
-	a := &App{remoteTabs: map[string]*remoteTab{tab.Id: tab}, remoteEventHook: log.add}
+	a := newAppWithRemoteRegistry(map[string]*remoteTab{tab.Id: tab})
+	a.remoteEventHook = log.add
 	if err := a.SetActiveTab(tab.Id); err != nil {
 		t.Fatal(err)
 	}
@@ -45,12 +46,14 @@ func TestRemoteTabServeDownSavedSessionClearsPendingBeforeDelayedMarker(t *testi
 	}
 	seedBridgeTestHost(t, "box")
 	log := &eventLog{}
-	a := &App{remoteRuntime: kernel, remoteEventHook: log.add}
+	a := newBareApp()
+	a.remoteRuntime = kernel
+	a.remoteEventHook = log.add
 	cleanupRemoteTabPumps(t, a)
 	meta := openReadyRemoteTab(t, a, RemoteTabOpenOptions{SessionName: "old", SessionPath: oldPath})
 
-	a.remoteTabMu.Lock()
-	tab := a.remoteTabs[meta.ID]
+	a.registry.Mu.Lock()
+	tab := a.registry.Tabs[meta.ID]
 	if tab.Cancel != nil {
 		tab.Cancel()
 	}
@@ -61,7 +64,7 @@ func TestRemoteTabServeDownSavedSessionClearsPendingBeforeDelayedMarker(t *testi
 		"approval_request:old": json.RawMessage(`{"kind":"approval_request","approval":{"id":"old"}}`),
 	}
 	tab.Runtime = remoteTabRuntimeState{PendingPrompt: true, Cancellable: true}
-	a.remoteTabMu.Unlock()
+	a.registry.Mu.Unlock()
 	fs.mu.Lock()
 	fs.eventFeed = feed
 	fs.mu.Unlock()
@@ -70,9 +73,9 @@ func TestRemoteTabServeDownSavedSessionClearsPendingBeforeDelayedMarker(t *testi
 		t.Fatal(err)
 	}
 	waitForTabState(t, a, meta.ID, "ready")
-	a.remoteTabMu.Lock()
+	a.registry.Mu.Lock()
 	path, pending, prompt := tab.Routing.CurrentPath, len(tab.PendingEvents), tab.Runtime.PendingPrompt
-	a.remoteTabMu.Unlock()
+	a.registry.Mu.Unlock()
 	if path != savedPath || pending != 0 || prompt {
 		t.Fatalf("saved attach route/pending/prompt = %q/%d/%v, want %q/0/false", path, pending, prompt, savedPath)
 	}
@@ -81,9 +84,9 @@ func TestRemoteTabServeDownSavedSessionClearsPendingBeforeDelayedMarker(t *testi
 	before := log.count(eventPrefix)
 	feed <- `{"kind":"session_changed","sessionPath":"/sessions/saved.jsonl","sessionCurrent":true}`
 	waitForRemoteEventCount(t, log, eventPrefix, before+1)
-	a.remoteTabMu.Lock()
+	a.registry.Mu.Lock()
 	pending, prompt = len(tab.PendingEvents), tab.Runtime.PendingPrompt
-	a.remoteTabMu.Unlock()
+	a.registry.Mu.Unlock()
 	if pending != 0 || prompt {
 		t.Fatalf("delayed saved-session marker restored stale prompt: pending=%d prompt=%v", pending, prompt)
 	}
@@ -100,7 +103,9 @@ func TestExternalResumeRefreshesAdoptedSessionTitle(t *testing.T) {
 	}
 	seedBridgeTestHost(t, "box")
 	log := &eventLog{}
-	a := &App{remoteRuntime: kernel, remoteEventHook: log.add}
+	a := newBareApp()
+	a.remoteRuntime = kernel
+	a.remoteEventHook = log.add
 	cleanupRemoteTabPumps(t, a)
 	fs.mu.Lock()
 	fs.eventFeed = feed
@@ -116,9 +121,9 @@ func TestExternalResumeRefreshesAdoptedSessionTitle(t *testing.T) {
 	waitForRemoteEventCount(t, log, eventPrefix, before+1)
 	deadline := time.Now().Add(2 * time.Second)
 	for {
-		a.remoteTabMu.Lock()
-		title, path := a.remoteTabs[meta.ID].TopicTitle, a.remoteTabs[meta.ID].Routing.CurrentPath
-		a.remoteTabMu.Unlock()
+		a.registry.Mu.Lock()
+		title, path := a.registry.Tabs[meta.ID].TopicTitle, a.registry.Tabs[meta.ID].Routing.CurrentPath
+		a.registry.Mu.Unlock()
 		if title == "Next title" && path == nextPath {
 			break
 		}
@@ -143,13 +148,14 @@ func TestRemoteAttachRetiringSessionConflictKeepsCurrentReady(t *testing.T) {
 		ensureView: RemoteServerView{HostID: "box", State: "ready", LocalURL: fs.server.URL}, ensureToken: "s3cret",
 	}
 	seedBridgeTestHost(t, "box")
-	a := &App{remoteRuntime: kernel}
+	a := newBareApp()
+	a.remoteRuntime = kernel
 	cleanupRemoteTabPumps(t, a)
 	meta := openReadyRemoteTab(t, a, RemoteTabOpenOptions{SessionName: "retiring", SessionPath: "/sessions/retiring.jsonl"})
-	a.remoteTabMu.Lock()
-	tab := a.remoteTabs[meta.ID]
+	a.registry.Mu.Lock()
+	tab := a.registry.Tabs[meta.ID]
 	state, path, title := tab.State, tab.Routing.CurrentPath, tab.TopicTitle
-	a.remoteTabMu.Unlock()
+	a.registry.Mu.Unlock()
 	if state != "ready" || path != currentPath || title != "Current title" {
 		t.Fatalf("soft attach state/path/title = %q/%q/%q, want ready/%q/Current title", state, path, title, currentPath)
 	}
@@ -180,12 +186,12 @@ func TestRemoteResumeTransportFailureReconcilesCommittedTarget(t *testing.T) {
 		Session:    remoteTabSessionState{Name: "old", Path: oldPath},
 		Routing:    remoteTabSessionRouting{CurrentPath: oldPath, Running: map[string]bool{}},
 	}
-	a := &App{remoteTabs: map[string]*remoteTab{tab.Id: tab}}
+	a := newAppWithRemoteRegistry(map[string]*remoteTab{tab.Id: tab})
 	a.resumeRemoteTabSessionPath(tab.Id, "target", targetPath, "Target")
-	a.remoteTabMu.Lock()
+	a.registry.Mu.Lock()
 	state, path, sessionPath, title := tab.State, tab.Routing.CurrentPath, tab.Session.Path, tab.TopicTitle
 	rehydrating := tab.Routing.RehydratingPath
-	a.remoteTabMu.Unlock()
+	a.registry.Mu.Unlock()
 	if postCalls != 1 || state != "ready" || path != targetPath || sessionPath != targetPath || title != "Target" || rehydrating != "" {
 		t.Fatalf("reconciled resume calls/state/route/session/title/rehydrating = %d/%q/%q/%q/%q/%q", postCalls, state, path, sessionPath, title, rehydrating)
 	}
@@ -208,7 +214,8 @@ func TestRemoteResumeReplayStopsAfterLaterSessionAdoption(t *testing.T) {
 		},
 	}
 	log := &eventLog{}
-	a := &App{remoteTabs: map[string]*remoteTab{tab.Id: tab}}
+	a := newAppWithRemoteRegistry(map[string]*remoteTab{tab.Id: tab})
+	a.remoteEventHook = log.add
 	firstFrameEntered := make(chan struct{})
 	releaseFirstFrame := make(chan struct{})
 	var firstFrameOnce sync.Once
@@ -260,9 +267,9 @@ func TestRemoteResumeReplayStopsAfterLaterSessionAdoption(t *testing.T) {
 	if !strings.Contains(events, "target-first") || secondFrame < 0 || laterReady < secondFrame {
 		t.Fatalf("later adoption overtook the ordered replay: %s", events)
 	}
-	a.remoteTabMu.Lock()
+	a.registry.Mu.Lock()
 	path, rehydrating := tab.Routing.CurrentPath, tab.Routing.RehydratingPath
-	a.remoteTabMu.Unlock()
+	a.registry.Mu.Unlock()
 	if path != laterPath || rehydrating != "" {
 		t.Fatalf("later route/rehydration = %q/%q, want %q/empty", path, rehydrating, laterPath)
 	}
@@ -283,7 +290,7 @@ func TestRemoteResumeReplaysPromptArrivingDuringDrain(t *testing.T) {
 	firstPublished := make(chan struct{})
 	release := make(chan struct{})
 	log := &eventLog{}
-	a := &App{remoteTabs: map[string]*remoteTab{tab.Id: tab}}
+	a := newAppWithRemoteRegistry(map[string]*remoteTab{tab.Id: tab})
 	a.remoteEventHook = func(name string, payload any) {
 		log.add(name, payload)
 		data, _ := json.Marshal(payload)
@@ -304,9 +311,9 @@ func TestRemoteResumeReplaysPromptArrivingDuringDrain(t *testing.T) {
 	}
 	// The aggregate snapshot has already copied an empty prompt set. A prompt
 	// arriving now must therefore reach the frontend through the fenced drain.
-	a.remoteTabMu.Lock()
+	a.registry.Mu.Lock()
 	snapshotPending := len(tab.PendingEvents)
-	a.remoteTabMu.Unlock()
+	a.registry.Mu.Unlock()
 	if snapshotPending != 0 {
 		t.Fatalf("snapshot pending events = %d, want 0", snapshotPending)
 	}
@@ -324,9 +331,9 @@ func TestRemoteResumeReplaysPromptArrivingDuringDrain(t *testing.T) {
 	if !strings.Contains(events, `"id":"during-drain"`) {
 		t.Fatalf("prompt arriving after snapshot was not replayed: %s", events)
 	}
-	a.remoteTabMu.Lock()
+	a.registry.Mu.Lock()
 	pending, rehydrating := len(tab.PendingEvents), tab.Routing.RehydratingPath
-	a.remoteTabMu.Unlock()
+	a.registry.Mu.Unlock()
 	if pending != 1 || rehydrating != "" {
 		t.Fatalf("post-drain pending/rehydrating = %d/%q, want 1/empty", pending, rehydrating)
 	}
@@ -354,7 +361,7 @@ func TestRemoteRotationResponseCannotOverwriteLaterRouteAdoption(t *testing.T) {
 		Session: remoteTabSessionState{Name: "old", Path: oldPath},
 		Routing: remoteTabSessionRouting{CurrentPath: oldPath, Running: map[string]bool{}},
 	}
-	a := &App{remoteTabs: map[string]*remoteTab{tab.Id: tab}}
+	a := newAppWithRemoteRegistry(map[string]*remoteTab{tab.Id: tab})
 	done := make(chan error, 1)
 	go func() { done <- a.rotateRemoteTabSession(tab.Id, "/new") }()
 	select {
@@ -372,9 +379,9 @@ func TestRemoteRotationResponseCannotOverwriteLaterRouteAdoption(t *testing.T) {
 	case <-time.After(2 * time.Second):
 		t.Fatal("rotation did not finish")
 	}
-	a.remoteTabMu.Lock()
+	a.registry.Mu.Lock()
 	path, sessionPath := tab.Routing.CurrentPath, tab.Session.Path
-	a.remoteTabMu.Unlock()
+	a.registry.Mu.Unlock()
 	if path != laterPath || sessionPath == responsePath {
 		t.Fatalf("stale rotation response replaced later route: routing/session = %q/%q, want later route %q", path, sessionPath, laterPath)
 	}
@@ -393,7 +400,7 @@ func TestRemoteStatusAdoptionWaitsForFramePublication(t *testing.T) {
 	frameEntered := make(chan struct{})
 	releaseFrame := make(chan struct{})
 	log := &eventLog{}
-	a := &App{remoteTabs: map[string]*remoteTab{tab.Id: tab}}
+	a := newAppWithRemoteRegistry(map[string]*remoteTab{tab.Id: tab})
 	a.remoteEventHook = func(name string, payload any) {
 		log.add(name, payload)
 		if name == "remote-tab:"+tab.Id+":event" {
@@ -430,9 +437,9 @@ func TestRemoteStatusAdoptionWaitsForFramePublication(t *testing.T) {
 	if frameIndex < 0 || readyIndex < frameIndex {
 		t.Fatalf("status ready barrier overtook the current frame: %s", events)
 	}
-	a.remoteTabMu.Lock()
+	a.registry.Mu.Lock()
 	adoptedPath := tab.Routing.CurrentPath
-	a.remoteTabMu.Unlock()
+	a.registry.Mu.Unlock()
 	if adoptedPath != laterPath {
 		t.Fatalf("status route = %q, want %q", adoptedPath, laterPath)
 	}
@@ -453,7 +460,7 @@ func TestRemoteRejectedResumeReconciliationWaitsForFramePublication(t *testing.T
 	frameEntered := make(chan struct{})
 	releaseFrame := make(chan struct{})
 	log := &eventLog{}
-	a := &App{remoteTabs: map[string]*remoteTab{tab.Id: tab}}
+	a := newAppWithRemoteRegistry(map[string]*remoteTab{tab.Id: tab})
 	a.remoteEventHook = func(name string, payload any) {
 		log.add(name, payload)
 		if name == "remote-tab:"+tab.Id+":event" {
@@ -497,9 +504,9 @@ func TestRemoteRejectedResumeReconciliationWaitsForFramePublication(t *testing.T
 	if frameIndex < 0 || readyIndex < frameIndex {
 		t.Fatalf("authoritative ready barrier overtook the target frame: %s", events)
 	}
-	a.remoteTabMu.Lock()
+	a.registry.Mu.Lock()
 	currentPath := tab.Routing.CurrentPath
-	a.remoteTabMu.Unlock()
+	a.registry.Mu.Unlock()
 	if currentPath != authoritativePath {
 		t.Fatalf("reconciled route = %q, want %q", currentPath, authoritativePath)
 	}
@@ -519,16 +526,17 @@ func TestRemoteRejectedResumeReconciliationCannotOverwriteNewerAdoption(t *testi
 		},
 	}
 	log := &eventLog{}
-	a := &App{remoteTabs: map[string]*remoteTab{tab.Id: tab}, remoteEventHook: log.add}
+	a := newAppWithRemoteRegistry(map[string]*remoteTab{tab.Id: tab})
+	a.remoteEventHook = log.add
 	// This route marker arrives after the reconciliation query returned C but
 	// before its caller acquired the route/publication mutex.
 	a.adoptRemoteTabFrameCurrent(tab.Id, tab.Gen, newerPath, true)
 	eventsBefore := len(log.recorded())
 	route := remoteTabProvisionalResume{targetPath: targetPath, previousPath: previousPath, active: true}
 	a.reconcileRemoteTabRejectedResume(tab.Id, tab, client, tab.Gen, route, serveSessionEntry{Path: staleAuthoritativePath}, errors.New("resume response lost"))
-	a.remoteTabMu.Lock()
+	a.registry.Mu.Lock()
 	currentPath := tab.Routing.CurrentPath
-	a.remoteTabMu.Unlock()
+	a.registry.Mu.Unlock()
 	if currentPath != newerPath {
 		t.Fatalf("stale reconciliation replaced newer route with %q, want %q", currentPath, newerPath)
 	}
@@ -547,15 +555,16 @@ func TestRemoteRejectedResumeReconcilesReselectedCurrentSession(t *testing.T) {
 		Routing: remoteTabSessionRouting{CurrentPath: currentPath, PathRevision: 9, Running: map[string]bool{}},
 	}
 	log := &eventLog{}
-	a := &App{remoteTabs: map[string]*remoteTab{tab.Id: tab}, remoteEventHook: log.add}
+	a := newAppWithRemoteRegistry(map[string]*remoteTab{tab.Id: tab})
+	a.remoteEventHook = log.add
 	route := a.beginRemoteTabProvisionalResume(tab.Id, tab, client, tab.Gen, currentPath)
 	if route.active || route.pathRevision != 9 {
 		t.Fatalf("reselection route = %+v, want inactive revision 9", route)
 	}
 	a.reconcileRemoteTabRejectedResume(tab.Id, tab, client, tab.Gen, route, serveSessionEntry{Path: authoritativePath}, errors.New("resume response lost"))
-	a.remoteTabMu.Lock()
+	a.registry.Mu.Lock()
 	got := tab.Routing.CurrentPath
-	a.remoteTabMu.Unlock()
+	a.registry.Mu.Unlock()
 	if got != authoritativePath {
 		t.Fatalf("reselected current route = %q, want authoritative %q", got, authoritativePath)
 	}
@@ -575,14 +584,15 @@ func TestRemoteRejectedResumeRollbackCannotMarkNewerRouteErrored(t *testing.T) {
 		Routing: remoteTabSessionRouting{CurrentPath: previousPath, Running: map[string]bool{}},
 	}
 	log := &eventLog{}
-	a := &App{remoteTabs: map[string]*remoteTab{tab.Id: tab}, remoteEventHook: log.add}
+	a := newAppWithRemoteRegistry(map[string]*remoteTab{tab.Id: tab})
+	a.remoteEventHook = log.add
 	route := a.beginRemoteTabProvisionalResume(tab.Id, tab, client, tab.Gen, targetPath)
 	a.adoptRemoteTabFrameCurrent(tab.Id, tab.Gen, newerPath, true)
 	eventsBefore := len(log.recorded())
 	a.reconcileRemoteTabRejectedResume(tab.Id, tab, client, tab.Gen, route, serveSessionEntry{Path: previousPath}, errors.New("resume response lost"))
-	a.remoteTabMu.Lock()
+	a.registry.Mu.Lock()
 	got := tab.Routing.CurrentPath
-	a.remoteTabMu.Unlock()
+	a.registry.Mu.Unlock()
 	if got != newerPath {
 		t.Fatalf("stale rollback replaced newer route with %q, want %q", got, newerPath)
 	}
@@ -600,15 +610,15 @@ func TestRemoteReselectionSuccessCannotOverwriteNewerAdoption(t *testing.T) {
 		Session: remoteTabSessionState{Path: previousPath},
 		Routing: remoteTabSessionRouting{CurrentPath: previousPath, PathRevision: 3, Running: map[string]bool{}},
 	}
-	a := &App{remoteTabs: map[string]*remoteTab{tab.Id: tab}}
+	a := newAppWithRemoteRegistry(map[string]*remoteTab{tab.Id: tab})
 	route := a.beginRemoteTabProvisionalResume(tab.Id, tab, client, tab.Gen, previousPath)
 	a.adoptRemoteTabFrameCurrent(tab.Id, tab.Gen, newerPath, true)
 	if _, committed := a.commitRemoteTabResume(tab.Id, tab, client, tab.Gen, route, serveSessionEntry{Path: previousPath}, "Previous"); committed {
 		t.Fatal("late reselection success overwrote a newer route")
 	}
-	a.remoteTabMu.Lock()
+	a.registry.Mu.Lock()
 	got := tab.Routing.CurrentPath
-	a.remoteTabMu.Unlock()
+	a.registry.Mu.Unlock()
 	if got != newerPath {
 		t.Fatalf("late reselection changed route to %q, want %q", got, newerPath)
 	}
@@ -629,7 +639,7 @@ func TestRemoteResumeCommitPublicationBlocksNewerAdoption(t *testing.T) {
 	metadataEntered := make(chan struct{})
 	releaseMetadata := make(chan struct{})
 	var once sync.Once
-	a := &App{remoteTabs: map[string]*remoteTab{tab.Id: tab}}
+	a := newAppWithRemoteRegistry(map[string]*remoteTab{tab.Id: tab})
 	a.remoteEventHook = func(name string, _ any) {
 		if name == "remote-tab:updated" {
 			once.Do(func() {
@@ -672,9 +682,9 @@ func TestRemoteResumeCommitPublicationBlocksNewerAdoption(t *testing.T) {
 	case <-time.After(time.Second):
 		t.Fatal("newer adoption remained blocked after resume publication")
 	}
-	a.remoteTabMu.Lock()
+	a.registry.Mu.Lock()
 	path := tab.Routing.CurrentPath
-	a.remoteTabMu.Unlock()
+	a.registry.Mu.Unlock()
 	if path != newerPath {
 		t.Fatalf("foreground route = %q, want newer adoption %q", path, newerPath)
 	}
@@ -688,16 +698,16 @@ func TestRemoteAttachResponseCannotOverwriteNewerAdoption(t *testing.T) {
 		Session: remoteTabSessionState{Name: "newer", Path: newerPath},
 		Routing: remoteTabSessionRouting{CurrentPath: newerPath, PathRevision: 5, Running: map[string]bool{}},
 	}
-	a := &App{remoteTabs: map[string]*remoteTab{tab.Id: tab}}
+	a := newAppWithRemoteRegistry(map[string]*remoteTab{tab.Id: tab})
 	committed := a.commitRemoteTabAttachResponse(tab.Id, tab, tab.Gen, 4, serveSessionEntry{
 		Name: "response", Path: responsePath, Title: "Stale response",
 	}, false)
 	if committed {
 		t.Fatal("stale attach response overwrote a newer route adoption")
 	}
-	a.remoteTabMu.Lock()
+	a.registry.Mu.Lock()
 	path, name, title := tab.Routing.CurrentPath, tab.Session.Name, tab.TopicTitle
-	a.remoteTabMu.Unlock()
+	a.registry.Mu.Unlock()
 	if path != newerPath || name != "newer" || title != "Newer" {
 		t.Fatalf("stale attach response changed newer identity: path=%q name=%q title=%q", path, name, title)
 	}
@@ -739,24 +749,19 @@ func TestRevivedSessionSelectionWaitsForVisibilityCommit(t *testing.T) {
 		Session:    remoteTabSessionState{Name: "old", Path: oldPath},
 		Routing:    remoteTabSessionRouting{CurrentPath: oldPath, Running: map[string]bool{}},
 	}
-	a := &App{
-		tabs: map[string]*WorkspaceTab{
-			"local-1": {ID: "local-1", Ctrl: &snapshotErrorSessionController{err: errors.New("snapshot failed")}},
-		},
-		remoteTabs: map[string]*remoteTab{remote.Id: remote},
-	}
-	a.remoteTabLayout.ActiveID = remote.Id
-	a.remoteTabLayout.Order = []string{remote.Id}
+	a := newAppWithRemoteRegistry(map[string]*remoteTab{remote.Id: remote})
+	a.registry.Layout.ActiveID = remote.Id
+	a.registry.Layout.Order = []string{remote.Id}
 	_, err := a.OpenRemoteProjectTab("box", "~/app", RemoteTabOpenOptions{
 		SessionName: "target", SessionPath: targetPath, SessionTitle: "Target title",
 	})
 	if err == nil || !strings.Contains(err.Error(), "snapshot failed") {
 		t.Fatalf("revived open error = %v, want visibility snapshot failure", err)
 	}
-	a.remoteTabMu.Lock()
+	a.registry.Mu.Lock()
 	state, name, sessionPath := remote.State, remote.Session.Name, remote.Session.Path
 	route, title := remote.Routing.CurrentPath, remote.TopicTitle
-	a.remoteTabMu.Unlock()
+	a.registry.Mu.Unlock()
 	if state != "disconnected" || name != "old" || sessionPath != oldPath || route != oldPath || title != "Old title" {
 		t.Fatalf("failed visibility commit changed revived shell: state=%q name=%q session=%q route=%q title=%q", state, name, sessionPath, route, title)
 	}
@@ -778,13 +783,14 @@ func TestSpectatorRouteResistsForegroundCurrentMarker(t *testing.T) {
 		Routing: remoteTabSessionRouting{CurrentPath: watched, Running: map[string]bool{}},
 	}
 	log := &eventLog{}
-	a := &App{remoteTabs: map[string]*remoteTab{tab.Id: tab}, remoteEventHook: log.add}
+	a := newAppWithRemoteRegistry(map[string]*remoteTab{tab.Id: tab})
+	a.remoteEventHook = log.add
 	eventsBefore := len(log.recorded())
 
 	a.adoptRemoteTabFrameCurrent(tab.Id, tab.Gen, foreground, false)
-	a.remoteTabMu.Lock()
+	a.registry.Mu.Lock()
 	path, taken := tab.Routing.CurrentPath, tab.Session.TakenOver
-	a.remoteTabMu.Unlock()
+	a.registry.Mu.Unlock()
 	if path != watched || !taken {
 		t.Fatalf("foreground marker stole the spectator route: path=%q takenOver=%v", path, taken)
 	}
@@ -794,13 +800,13 @@ func TestSpectatorRouteResistsForegroundCurrentMarker(t *testing.T) {
 
 	// Once the spectator pin lifts (reclaim landed or the probe cleared it),
 	// foreground rotation frames adopt again.
-	a.remoteTabMu.Lock()
+	a.registry.Mu.Lock()
 	tab.Session.TakenOver = false
-	a.remoteTabMu.Unlock()
+	a.registry.Mu.Unlock()
 	a.adoptRemoteTabFrameCurrent(tab.Id, tab.Gen, foreground, false)
-	a.remoteTabMu.Lock()
+	a.registry.Mu.Lock()
 	path = tab.Routing.CurrentPath
-	a.remoteTabMu.Unlock()
+	a.registry.Mu.Unlock()
 	if path != foreground {
 		t.Fatalf("foreground adoption after the spectator pin lifted was blocked: %q", path)
 	}

@@ -31,7 +31,9 @@ func TestRemoteTabAllSessionEventsRouteOnlyCurrentFrames(t *testing.T) {
 	}
 	seedBridgeTestHost(t, "box")
 	log := &eventLog{}
-	a := &App{remoteRuntime: kernel, remoteEventHook: log.add}
+	a := newBareApp()
+	a.remoteRuntime = kernel
+	a.remoteEventHook = log.add
 	cleanupRemoteTabPumps(t, a)
 	meta := openReadyRemoteTab(t, a, RemoteTabOpenOptions{SessionName: "current", SessionPath: "/sessions/current.jsonl", SessionTitle: "Current"})
 	events := log.recorded()
@@ -45,9 +47,9 @@ func TestRemoteTabAllSessionEventsRouteOnlyCurrentFrames(t *testing.T) {
 	}) {
 		t.Fatalf("current-session frame was not forwarded: %v", events)
 	}
-	a.remoteTabMu.Lock()
-	backgroundRunning := a.remoteTabs[meta.ID].Routing.Running["/sessions/background.jsonl"]
-	a.remoteTabMu.Unlock()
+	a.registry.Mu.Lock()
+	backgroundRunning := a.registry.Tabs[meta.ID].Routing.Running["/sessions/background.jsonl"]
+	a.registry.Mu.Unlock()
 	if !backgroundRunning {
 		t.Fatal("background running state was not retained for the project tree")
 	}
@@ -78,7 +80,7 @@ func TestBackgroundCompletionNoticeRefreshesRemoteRows(t *testing.T) {
 	const currentPath = "/sessions/current.jsonl"
 	const backgroundPath = "/sessions/background.jsonl"
 	log := &eventLog{}
-	a := &App{remoteEventHook: log.add, remoteTabs: map[string]*remoteTab{
+	a := newAppWithRemoteRegistry(map[string]*remoteTab{
 		"remote-1": {
 			Id: "remote-1", Gen: 7,
 			Routing: remoteTabSessionRouting{
@@ -86,7 +88,7 @@ func TestBackgroundCompletionNoticeRefreshesRemoteRows(t *testing.T) {
 				Running:     map[string]bool{backgroundPath: true},
 			},
 		},
-	}}
+	})
 	if a.routeRemoteTabFrame("remote-1", 7, backgroundPath, "notice") {
 		t.Fatal("background completion notice was routed to the foreground")
 	}
@@ -100,7 +102,7 @@ func TestRecoveredBackgroundTerminalFrameRefreshesRemoteRows(t *testing.T) {
 	const originalPath = "/sessions/background.jsonl"
 	const recoveredPath = "/sessions/background-recovered.jsonl"
 	log := &eventLog{}
-	a := &App{remoteEventHook: log.add, remoteTabs: map[string]*remoteTab{
+	a := newAppWithRemoteRegistry(map[string]*remoteTab{
 		"remote-1": {
 			Id: "remote-1", Gen: 7,
 			Routing: remoteTabSessionRouting{
@@ -108,7 +110,7 @@ func TestRecoveredBackgroundTerminalFrameRefreshesRemoteRows(t *testing.T) {
 				Running:     map[string]bool{originalPath: true},
 			},
 		},
-	}}
+	})
 	if a.routeRemoteTabFrame("remote-1", 7, recoveredPath, "turn_done") {
 		t.Fatal("recovered background terminal frame was routed to the foreground")
 	}
@@ -133,7 +135,9 @@ func TestFocusOnlyAttachRoutesImmediatePendingPrompt(t *testing.T) {
 	}
 	seedBridgeTestHost(t, "box")
 	log := &eventLog{}
-	a := &App{remoteRuntime: kernel, remoteEventHook: log.add}
+	a := newBareApp()
+	a.remoteRuntime = kernel
+	a.remoteEventHook = log.add
 	cleanupRemoteTabPumps(t, a)
 	meta := openReadyRemoteTab(t, a, RemoteTabOpenOptions{})
 	events := log.recorded()
@@ -142,9 +146,9 @@ func TestFocusOnlyAttachRoutesImmediatePendingPrompt(t *testing.T) {
 	}) {
 		t.Fatalf("focus-only attach dropped the immediate pending prompt: %v", events)
 	}
-	a.remoteTabMu.Lock()
-	gotPath := a.remoteTabs[meta.ID].Routing.CurrentPath
-	a.remoteTabMu.Unlock()
+	a.registry.Mu.Lock()
+	gotPath := a.registry.Tabs[meta.ID].Routing.CurrentPath
+	a.registry.Mu.Unlock()
 	if gotPath != currentPath {
 		t.Fatalf("focus-only path = %q, want %q", gotPath, currentPath)
 	}
@@ -173,7 +177,9 @@ func TestNamedAttachPublishesResolvedRouteBeforeResume(t *testing.T) {
 	}
 	seedBridgeTestHost(t, "box")
 	log := &eventLog{}
-	a := &App{remoteRuntime: kernel, remoteEventHook: log.add}
+	a := newBareApp()
+	a.remoteRuntime = kernel
+	a.remoteEventHook = log.add
 	cleanupRemoteTabPumps(t, a)
 	meta, err := a.OpenRemoteProjectTab("box", "~/app", RemoteTabOpenOptions{SessionName: "target"})
 	if err != nil {
@@ -214,7 +220,9 @@ func TestForegroundRecoveryPathIsReconciledBeforeRoutingFrame(t *testing.T) {
 	}
 	seedBridgeTestHost(t, "box")
 	log := &eventLog{}
-	a := &App{remoteRuntime: kernel, remoteEventHook: log.add}
+	a := newBareApp()
+	a.remoteRuntime = kernel
+	a.remoteEventHook = log.add
 	cleanupRemoteTabPumps(t, a)
 	meta := openReadyRemoteTab(t, a, RemoteTabOpenOptions{})
 	fs.mu.Lock()
@@ -234,9 +242,9 @@ func TestForegroundRecoveryPathIsReconciledBeforeRoutingFrame(t *testing.T) {
 		}
 		time.Sleep(time.Millisecond)
 	}
-	a.remoteTabMu.Lock()
-	got := a.remoteTabs[meta.ID].Routing.CurrentPath
-	a.remoteTabMu.Unlock()
+	a.registry.Mu.Lock()
+	got := a.registry.Tabs[meta.ID].Routing.CurrentPath
+	a.registry.Mu.Unlock()
 	if got != recoveryPath {
 		t.Fatalf("foreground route = %q, want recovered path %q", got, recoveryPath)
 	}
@@ -255,12 +263,14 @@ func TestUnknownBackgroundPathReconcilesStatusOnlyOnce(t *testing.T) {
 	}
 	seedBridgeTestHost(t, "box")
 	log := &eventLog{}
-	a := &App{remoteRuntime: kernel, remoteEventHook: log.add}
+	a := newBareApp()
+	a.remoteRuntime = kernel
+	a.remoteEventHook = log.add
 	cleanupRemoteTabPumps(t, a)
 	meta := openReadyRemoteTab(t, a, RemoteTabOpenOptions{})
-	a.remoteTabMu.Lock()
-	gen := a.remoteTabs[meta.ID].Gen
-	a.remoteTabMu.Unlock()
+	a.registry.Mu.Lock()
+	gen := a.registry.Tabs[meta.ID].Gen
+	a.registry.Mu.Unlock()
 	countStatusRequests := func() int {
 		count := 0
 		for _, call := range fs.recorded() {
@@ -291,7 +301,7 @@ func TestKnownBackgroundPathAdoptsFrameForegroundMarker(t *testing.T) {
 	const currentPath = "/sessions/current.jsonl"
 	const resumedPath = "/sessions/background.jsonl"
 	log := &eventLog{}
-	a := &App{remoteEventHook: log.add, remoteTabs: map[string]*remoteTab{
+	a := newAppWithRemoteRegistry(map[string]*remoteTab{
 		"remote-1": {
 			Id: "remote-1", Gen: 7,
 			Session: remoteTabSessionState{Path: currentPath},
@@ -300,15 +310,15 @@ func TestKnownBackgroundPathAdoptsFrameForegroundMarker(t *testing.T) {
 				Running:     map[string]bool{resumedPath: true},
 			},
 		},
-	}}
+	})
 	a.adoptRemoteTabFrameCurrent("remote-1", 7, resumedPath, false)
 	if !a.routeRemoteTabFrameReconciled("remote-1", 7, resumedPath, "text") {
 		t.Fatal("publication-time foreground marker did not reclassify a cached background path")
 	}
-	a.remoteTabMu.Lock()
-	path := a.remoteTabs["remote-1"].Routing.CurrentPath
-	revision := a.remoteTabs["remote-1"].Routing.Revision
-	a.remoteTabMu.Unlock()
+	a.registry.Mu.Lock()
+	path := a.registry.Tabs["remote-1"].Routing.CurrentPath
+	revision := a.registry.Tabs["remote-1"].Routing.Revision
+	a.registry.Mu.Unlock()
 	if path != resumedPath || revision != 1 {
 		t.Fatalf("adopted route = %q revision %d, want %q revision 1", path, revision, resumedPath)
 	}
@@ -321,13 +331,13 @@ func TestForegroundMarkerPublishesRehydrateBeforeForwardedFrame(t *testing.T) {
 	const currentPath = "/sessions/current.jsonl"
 	const resumedPath = "/sessions/resumed.jsonl"
 	log := &eventLog{}
-	a := &App{remoteEventHook: log.add, remoteTabs: map[string]*remoteTab{
+	a := newAppWithRemoteRegistry(map[string]*remoteTab{
 		"remote-1": {
 			Id: "remote-1", Gen: 7, State: "ready",
 			Session: remoteTabSessionState{Path: currentPath},
 			Routing: remoteTabSessionRouting{CurrentPath: currentPath, Running: map[string]bool{}},
 		},
-	}}
+	})
 	if !a.routeRemoteTabWireFrame("remote-1", 7, resumedPath, "text", true, false) {
 		t.Fatal("new foreground frame was not routed")
 	}
@@ -359,20 +369,21 @@ func TestKnownBackgroundPromptReconcilesLegacyServeStatus(t *testing.T) {
 		ensureView: RemoteServerView{HostID: "box", State: "ready", LocalURL: fs.server.URL}, ensureToken: "s3cret",
 	}
 	seedBridgeTestHost(t, "box")
-	a := &App{remoteRuntime: kernel}
+	a := newBareApp()
+	a.remoteRuntime = kernel
 	cleanupRemoteTabPumps(t, a)
 	meta := openReadyRemoteTab(t, a, RemoteTabOpenOptions{SessionPath: currentPath})
-	a.remoteTabMu.Lock()
-	tab := a.remoteTabs[meta.ID]
+	a.registry.Mu.Lock()
+	tab := a.registry.Tabs[meta.ID]
 	tab.Routing.Running[resumedPath] = true
 	gen := tab.Gen
-	a.remoteTabMu.Unlock()
+	a.registry.Mu.Unlock()
 	if !a.routeRemoteTabFrameReconciled(meta.ID, gen, resumedPath, "approval_request") {
 		t.Fatal("legacy foreground prompt from a cached background path was discarded")
 	}
-	a.remoteTabMu.Lock()
+	a.registry.Mu.Lock()
 	got := tab.Routing.CurrentPath
-	a.remoteTabMu.Unlock()
+	a.registry.Mu.Unlock()
 	if got != resumedPath {
 		t.Fatalf("legacy status reconciliation route = %q, want %q", got, resumedPath)
 	}
@@ -390,7 +401,8 @@ func TestProvisionalResumeRouteFencesStaleSessionListing(t *testing.T) {
 		ensureView: RemoteServerView{HostID: "box", State: "ready", LocalURL: fs.server.URL}, ensureToken: "s3cret",
 	}
 	seedBridgeTestHost(t, "box")
-	a := &App{remoteRuntime: kernel}
+	a := newBareApp()
+	a.remoteRuntime = kernel
 	cleanupRemoteTabPumps(t, a)
 	meta := openReadyRemoteTab(t, a, RemoteTabOpenOptions{SessionPath: currentPath})
 
@@ -436,9 +448,9 @@ func TestProvisionalResumeRouteFencesStaleSessionListing(t *testing.T) {
 	if err := <-listingDone; err != nil {
 		t.Fatal(err)
 	}
-	a.remoteTabMu.Lock()
-	got := a.remoteTabs[meta.ID].Routing.CurrentPath
-	a.remoteTabMu.Unlock()
+	a.registry.Mu.Lock()
+	got := a.registry.Tabs[meta.ID].Routing.CurrentPath
+	a.registry.Mu.Unlock()
 	if got != targetPath {
 		t.Fatalf("stale /sessions response replaced provisional route with %q, want %q", got, targetPath)
 	}
@@ -459,7 +471,8 @@ func TestRemoteNewSessionFencesStaleSessionListing(t *testing.T) {
 		ensureView: RemoteServerView{HostID: "box", State: "ready", LocalURL: fs.server.URL}, ensureToken: "s3cret",
 	}
 	seedBridgeTestHost(t, "box")
-	a := &App{remoteRuntime: kernel}
+	a := newBareApp()
+	a.remoteRuntime = kernel
 	cleanupRemoteTabPumps(t, a)
 	meta := openReadyRemoteTab(t, a, RemoteTabOpenOptions{SessionPath: currentPath})
 
@@ -494,9 +507,9 @@ func TestRemoteNewSessionFencesStaleSessionListing(t *testing.T) {
 	if err := <-listingDone; err != nil {
 		t.Fatal(err)
 	}
-	a.remoteTabMu.Lock()
-	path := a.remoteTabs[meta.ID].Routing.CurrentPath
-	a.remoteTabMu.Unlock()
+	a.registry.Mu.Lock()
+	path := a.registry.Tabs[meta.ID].Routing.CurrentPath
+	a.registry.Mu.Unlock()
 	if path != rotatedPath {
 		t.Fatalf("stale /sessions response replaced rotated route with %q, want %q", path, rotatedPath)
 	}
@@ -511,20 +524,21 @@ func TestFailedProvisionalResumeRestoresRouteWithNewRevision(t *testing.T) {
 		ensureView: RemoteServerView{HostID: "box", State: "ready", LocalURL: fs.server.URL}, ensureToken: "s3cret",
 	}
 	seedBridgeTestHost(t, "box")
-	a := &App{remoteRuntime: kernel}
+	a := newBareApp()
+	a.remoteRuntime = kernel
 	cleanupRemoteTabPumps(t, a)
 	meta := openReadyRemoteTab(t, a, RemoteTabOpenOptions{SessionPath: currentPath})
-	a.remoteTabMu.Lock()
-	before := a.remoteTabs[meta.ID].Routing.Revision
-	a.remoteTabMu.Unlock()
+	a.registry.Mu.Lock()
+	before := a.registry.Tabs[meta.ID].Routing.Revision
+	a.registry.Mu.Unlock()
 	fs.mu.Lock()
 	fs.failEnter = "resume rejected"
 	fs.mu.Unlock()
 	a.resumeRemoteTabSessionPath(meta.ID, "target", targetPath, "Target")
-	a.remoteTabMu.Lock()
-	tab := a.remoteTabs[meta.ID]
+	a.registry.Mu.Lock()
+	tab := a.registry.Tabs[meta.ID]
 	path, revision := tab.Routing.CurrentPath, tab.Routing.Revision
-	a.remoteTabMu.Unlock()
+	a.registry.Mu.Unlock()
 	if path != currentPath || revision != before+2 {
 		t.Fatalf("failed resume route = %q revision %d, want %q revision %d", path, revision, currentPath, before+2)
 	}
@@ -543,7 +557,8 @@ func TestRemoteProjectSessionsAdoptsAuthoritativeCurrentRoute(t *testing.T) {
 		PendingEvents: map[string]json.RawMessage{"approval_request:1": json.RawMessage(`{"kind":"approval_request"}`)},
 		Runtime:       remoteTabRuntimeState{PendingPrompt: true},
 	}
-	a := &App{remoteEventHook: log.add, remoteTabs: map[string]*remoteTab{tab.Id: tab}}
+	a := newAppWithRemoteRegistry(map[string]*remoteTab{tab.Id: tab})
+	a.remoteEventHook = log.add
 	readyPrefix := "remote-tab:" + tab.Id + ":state"
 	sessions, err := a.RemoteProjectSessions("box", "~/app")
 	if err != nil {
@@ -553,10 +568,10 @@ func TestRemoteProjectSessionsAdoptsAuthoritativeCurrentRoute(t *testing.T) {
 	if len(current) != 1 || current[0].Path != "/b.jsonl" {
 		t.Fatalf("current rows = %+v, want only authoritative session b", current)
 	}
-	a.remoteTabMu.Lock()
+	a.registry.Mu.Lock()
 	name, path, route := tab.Session.Name, tab.Session.Path, tab.Routing.CurrentPath
 	pendingEvents, pendingPrompt := len(tab.PendingEvents), tab.Runtime.PendingPrompt
-	a.remoteTabMu.Unlock()
+	a.registry.Mu.Unlock()
 	if name != "b" || path != "/b.jsonl" || route != "/b.jsonl" {
 		t.Fatalf("adopted identity = %q/%q/%q, want b//b.jsonl//b.jsonl", name, path, route)
 	}
@@ -586,16 +601,16 @@ func TestExternalSessionResetPreservesBlankIdentity(t *testing.T) {
 		},
 		Runtime: remoteTabRuntimeState{Running: true, PendingPrompt: true, Cancellable: true},
 	}
-	a := &App{remoteEventHook: log.add, remoteTabs: map[string]*remoteTab{tab.Id: tab}}
+	a := newAppWithRemoteRegistry(map[string]*remoteTab{tab.Id: tab})
 	if !a.routeRemoteTabWireFrame(tab.Id, tab.Gen, freshPath, "session_changed", true, true) {
 		t.Fatal("fresh external session barrier was not routed")
 	}
-	a.remoteTabMu.Lock()
+	a.registry.Mu.Lock()
 	name, path, route, title := tab.Session.Name, tab.Session.Path, tab.Routing.CurrentPath, tab.TopicTitle
 	reset, newSession := tab.Session.Reset, tab.Session.NewSession
 	pending := len(tab.PendingEvents)
 	running, pendingPrompt := tab.Runtime.Running, tab.Runtime.PendingPrompt
-	a.remoteTabMu.Unlock()
+	a.registry.Mu.Unlock()
 	if name != "" || path != freshPath || route != freshPath || title != a.localizedDefaultTopicTitle() || !reset || !newSession {
 		t.Fatalf("external reset identity = %q/%q/%q/%q reset=%v new=%v", name, path, route, title, reset, newSession)
 	}
@@ -671,7 +686,7 @@ func TestEnterRemoteSessionPathReturnsSpectatorMountSynchronously(t *testing.T) 
 		Id: "remote-1", Gen: 3,
 		Routing: remoteTabSessionRouting{CurrentPath: path, Running: map[string]bool{}},
 	}
-	app := &App{remoteTabs: map[string]*remoteTab{tab.Id: tab}}
+	app := newAppWithRemoteRegistry(map[string]*remoteTab{tab.Id: tab})
 	if !app.commitRemoteTabAttachResponse(tab.Id, tab, tab.Gen, tab.Routing.PathRevision, target, false) {
 		t.Fatal("spectator attach response was not committed")
 	}
@@ -687,7 +702,7 @@ func TestRemoteTabResumeCommitsSpectatorBeforeReady(t *testing.T) {
 		Id: "remote-1", Gen: 4, State: "ready", Client: client,
 		Routing: remoteTabSessionRouting{CurrentPath: path, Running: map[string]bool{}},
 	}
-	app := &App{remoteTabs: map[string]*remoteTab{tab.Id: tab}}
+	app := newAppWithRemoteRegistry(map[string]*remoteTab{tab.Id: tab})
 	route := remoteTabProvisionalResume{targetPath: path, pathRevision: tab.Routing.PathRevision}
 	meta, committed := app.commitRemoteTabResume(tab.Id, tab, client, tab.Gen, route, serveSessionEntry{Path: path, TakenOver: true}, "Taken over")
 	if !committed || !tab.Session.TakenOver || !meta.TakenOver || !meta.ReadOnly {

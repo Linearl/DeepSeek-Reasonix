@@ -83,17 +83,17 @@ func (a *App) acceptRemoteRuntimeFrame(tabID string, gen uint64, path string, fr
 		return
 	}
 	state, decodeErr := decodeRemoteRuntimeState(payload.State)
-	a.remoteTabMu.Lock()
-	tab := a.remoteTabs[tabID]
-	a.remoteTabMu.Unlock()
+	a.registry.Mu.Lock()
+	tab := a.registry.Tabs[tabID]
+	a.registry.Mu.Unlock()
 	if tab == nil {
 		return
 	}
 	tab.RouteEventMu.Lock()
 	defer tab.RouteEventMu.Unlock()
-	a.remoteTabMu.Lock()
-	if a.remoteTabs[tabID] != tab || tab.Gen != gen {
-		a.remoteTabMu.Unlock()
+	a.registry.Mu.Lock()
+	if a.registry.Tabs[tabID] != tab || tab.Gen != gen {
+		a.registry.Mu.Unlock()
 		return
 	}
 	if path == "" {
@@ -101,9 +101,9 @@ func (a *App) acceptRemoteRuntimeFrame(tabID string, gen uint64, path string, fr
 	}
 	if decodeErr != nil {
 		markRemoteRuntimeUnknownLocked(tab, path)
-		a.remoteTabMu.Unlock()
+		a.registry.Mu.Unlock()
 		a.emitRuntimeStateChanged()
-		procutil.GoRemoteTabSafe(&a.remoteTabTasks, "appstate.RemoteRuntimeSync", func() { _, _ = a.SyncRuntimeState() }, a.panicSink)
+		procutil.GoRemoteTabSafe(&a.registry.Tasks, "appstate.RemoteRuntimeSync", func() { _, _ = a.SyncRuntimeState() }, a.panicSink)
 		return
 	}
 	previous, found := tab.RuntimeStates[path]
@@ -120,12 +120,12 @@ func (a *App) acceptRemoteRuntimeFrame(tabID string, gen uint64, path string, fr
 	}
 	changed := acceptRemoteRuntimeStateLocked(tab, path, state, false)
 	meta := remoteTabMetaLocked(tab)
-	a.remoteTabMu.Unlock()
+	a.registry.Mu.Unlock()
 	if changed {
 		a.emitRemoteEvent("remote-tab:updated", meta)
 		a.emitRuntimeStateChanged()
 	} else if resync {
-		procutil.GoRemoteTabSafe(&a.remoteTabTasks, "appstate.RemoteRuntimeSync", func() { _, _ = a.SyncRuntimeState() }, a.panicSink)
+		procutil.GoRemoteTabSafe(&a.registry.Tasks, "appstate.RemoteRuntimeSync", func() { _, _ = a.SyncRuntimeState() }, a.panicSink)
 	}
 }
 
@@ -158,8 +158,8 @@ func (a *App) SyncRuntimeState() (RuntimeStateProjection, error) {
 	syncer.Mu.Unlock()
 	defer func() { syncer.Mu.Lock(); syncer.Pending = false; syncer.Mu.Unlock() }()
 	connections := map[string]remoteRuntimeConnection{}
-	a.remoteTabMu.Lock()
-	for id, tab := range a.remoteTabs {
+	a.registry.Mu.Lock()
+	for id, tab := range a.registry.Tabs {
 		if tab.Client == nil || tab.State != "ready" {
 			continue
 		}
@@ -171,7 +171,7 @@ func (a *App) SyncRuntimeState() (RuntimeStateProjection, error) {
 		conn.targets = append(conn.targets, remoteRuntimeTarget{id, tab.Gen, tab.SelectionRevision, tab.Client, states, maps.Clone(tab.RuntimeUnknown)})
 		connections[key] = conn
 	}
-	a.remoteTabMu.Unlock()
+	a.registry.Mu.Unlock()
 	var firstErr error
 
 	for _, conn := range connections {
@@ -187,10 +187,10 @@ func (a *App) SyncRuntimeState() (RuntimeStateProjection, error) {
 }
 
 func (a *App) markRemoteRuntimeSyncFailed(targets []remoteRuntimeTarget, failed bool) {
-	a.remoteTabMu.Lock()
-	defer a.remoteTabMu.Unlock()
+	a.registry.Mu.Lock()
+	defer a.registry.Mu.Unlock()
 	for _, target := range targets {
-		if tab := a.remoteTabs[target.id]; tab != nil && tab.Gen == target.gen && tab.Client == target.client && tab.SelectionRevision == target.selection {
+		if tab := a.registry.Tabs[target.id]; tab != nil && tab.Gen == target.gen && tab.Client == target.client && tab.SelectionRevision == target.selection {
 			tab.Runtime.SyncFailed = failed
 			if failed {
 				markRemoteRuntimeUnknownLocked(tab, tab.Routing.CurrentPath)
@@ -267,10 +267,10 @@ func (a *App) syncRemoteRuntimeConnection(conn remoteRuntimeConnection) error {
 }
 
 func (a *App) applyRemoteRuntimeSnapshot(conn remoteRuntimeConnection, states map[string]event.RuntimeStateSnapshot) {
-	a.remoteTabMu.Lock()
-	defer a.remoteTabMu.Unlock()
+	a.registry.Mu.Lock()
+	defer a.registry.Mu.Unlock()
 	for _, target := range conn.targets {
-		tab := a.remoteTabs[target.id]
+		tab := a.registry.Tabs[target.id]
 		if tab == nil || tab.Base != conn.base || tab.Gen != target.gen || tab.Client != target.client || tab.SelectionRevision != target.selection || tab.Routing.RehydratingPath != "" {
 			continue
 		}

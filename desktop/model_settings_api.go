@@ -525,9 +525,9 @@ func (a *App) GetModelSettingsApplication() ModelSettingsResult {
 }
 
 func (a *App) RetryModelSettingsApplication(tabID string) ModelSettingsResult {
-	a.remoteTabMu.Lock()
-	remote := a.remoteTabs[tabID] != nil
-	a.remoteTabMu.Unlock()
+	a.registry.Mu.Lock()
+	remote := a.registry.Tabs[tabID] != nil
+	a.registry.Mu.Unlock()
 	if remote {
 		_, _, err := a.ensureRemoteModelSettings(tabID)
 		result := a.GetModelSettingsApplication()

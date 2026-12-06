@@ -12,10 +12,10 @@ func (a *App) remoteReceiptTarget(original InboxTargetView) (InboxTargetView, er
 	if original.HostID == "" || original.Workspace == "" {
 		return original, nil // old callers cannot safely rebind without identity
 	}
-	a.remoteTabMu.Lock()
-	defer a.remoteTabMu.Unlock()
+	a.registry.Mu.Lock()
+	defer a.registry.Mu.Unlock()
 	var chosen *remoteTab
-	for _, tab := range a.remoteTabs {
+	for _, tab := range a.registry.Tabs {
 		if tab == nil || tab.Ref.HostID != original.HostID || tab.Ref.Workspace != original.Workspace ||
 			tab.Routing.CurrentPath != original.SessionPath || tab.State != "ready" ||
 			tab.Client == nil || tab.Routing.RehydratingPath != "" {

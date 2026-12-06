@@ -2,6 +2,7 @@ package main
 
 import (
 	"net/http"
+	desktopremote "reasonix/desktop/internal/desktop/remote"
 	"testing"
 )
 
@@ -22,7 +23,8 @@ func TestRemoteProjectSessionsEnsureColdStartsServe(t *testing.T) {
 		snapshotMiss: true, // registry says nothing is running; EnsureServer can boot it
 	}
 	seedBridgeTestHost(t, "box")
-	a := &App{remoteRuntime: kernel}
+	a := newBareApp()
+	a.remoteRuntime = kernel
 	cleanupRemoteTabPumps(t, a)
 
 	// The read-only listing must still refuse while the serve is down.
@@ -56,7 +58,8 @@ func TestRemoteProjectSessionsEnsureReusesRunningServe(t *testing.T) {
 		ensureToken: "s3cret",
 	}
 	seedBridgeTestHost(t, "box")
-	a := &App{remoteRuntime: kernel}
+	a := newBareApp()
+	a.remoteRuntime = kernel
 	cleanupRemoteTabPumps(t, a)
 
 	rows, err := a.EnsureRemoteProjectSessions("box", "~/app")
@@ -86,13 +89,13 @@ func TestRemoteProjectSessionsEnsureRejectsSuspendedTabClient(t *testing.T) {
 		snapshotMiss: true,
 	}
 	seedBridgeTestHost(t, "box")
-	a := &App{
-		remoteRuntime: kernel,
-		remoteTabs: map[string]*remoteTab{
-			"suspended": {
-				Id: "suspended", Ref: RemoteTabRef{HostID: "box", Workspace: "~/app"},
-				State: "reconnecting", Client: &http.Client{}, Base: "http://127.0.0.1:1",
-			},
+	a := newBareApp()
+	a.remoteRuntime = kernel
+	a.registry = desktopremote.NewRegistry()
+	a.registry.Tabs = map[string]*remoteTab{
+		"suspended": {
+			Id: "suspended", Ref: RemoteTabRef{HostID: "box", Workspace: "~/app"},
+			State: "reconnecting", Client: &http.Client{}, Base: "http://127.0.0.1:1",
 		},
 	}
 	cleanupRemoteTabPumps(t, a)

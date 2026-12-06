@@ -191,8 +191,8 @@ func (a *App) GetRuntimeStateSnapshot() RuntimeStateProjection {
 	// Global. Sessions above keep the raw tab scope for their own consumers.
 	a.applyCatalogFiledIdentity(catalog)
 	next.Topics = a.projectTreeRuntimeTopics(catalog)
-	a.remoteTabMu.Lock()
-	for _, tab := range a.remoteTabs {
+	a.registry.Mu.Lock()
+	for _, tab := range a.registry.Tabs {
 		freshness := "synced"
 		if tab.State != "ready" || tab.Session.TakenOver || tab.Runtime.SyncFailed || tab.RuntimeUnknown[tab.Routing.CurrentPath] != 0 {
 			freshness = "unknown"
@@ -219,7 +219,7 @@ func (a *App) GetRuntimeStateSnapshot() RuntimeStateProjection {
 				SessionPath: path, Remote: true, Freshness: freshness, State: background})
 		}
 	}
-	a.remoteTabMu.Unlock()
+	a.registry.Mu.Unlock()
 	sort.Slice(next.Sessions, func(i, j int) bool {
 		if next.Sessions[i].TabID == next.Sessions[j].TabID {
 			return next.Sessions[i].SessionPath < next.Sessions[j].SessionPath

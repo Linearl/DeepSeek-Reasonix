@@ -377,9 +377,9 @@ var stopAndCloseGrace = 15 * time.Second
 // the background runtime, so a wedged backend can never leave an unclosable tab
 // behind (task 162).
 func (a *App) CloseTabWithPolicy(tabID, policy string) error {
-	a.remoteTabMu.Lock()
-	_, isRemote := a.remoteTabs[tabID]
-	a.remoteTabMu.Unlock()
+	a.registry.Mu.Lock()
+	_, isRemote := a.registry.Tabs[tabID]
+	a.registry.Mu.Unlock()
 	if isRemote {
 		switch strings.TrimSpace(policy) {
 		case "keep_running":

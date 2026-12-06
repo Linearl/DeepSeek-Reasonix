@@ -148,7 +148,7 @@ func TestRemoteRuntimeInboxRejectsStaleResponseIdentity(t *testing.T) {
 			done := make(chan error, 1)
 			go func() { _, err := a.InboxSnapshot(tab.Id); done <- err }()
 			<-started
-			a.remoteTabMu.Lock()
+			a.registry.Mu.Lock()
 			switch change {
 			case "generation":
 				tab.Gen++
@@ -163,11 +163,11 @@ func TestRemoteRuntimeInboxRejectsStaleResponseIdentity(t *testing.T) {
 			case "rehydrating":
 				tab.Routing.RehydratingPath = runtimeRemoteTestPath
 			case "replaced":
-				a.remoteTabs[tab.Id] = &remoteTab{Id: tab.Id}
+				a.registry.Tabs[tab.Id] = &remoteTab{Id: tab.Id}
 			case "closed":
-				delete(a.remoteTabs, tab.Id)
+				delete(a.registry.Tabs, tab.Id)
 			}
-			a.remoteTabMu.Unlock()
+			a.registry.Mu.Unlock()
 			close(release)
 			if err := <-done; err == nil {
 				t.Fatal("stale remote inbox response was accepted")

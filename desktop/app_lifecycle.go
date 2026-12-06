@@ -1,6 +1,7 @@
 package main
 
 import (
+	"reasonix/desktop/internal/desktop/remote"
 	"context"
 	"log/slog"
 	"net/http"
@@ -80,6 +81,14 @@ func NewApp() *App {
 		},
 		takeover: session.NewTakeoverRegistry(),
 	}
+	a.registry = desktopremote.NewRegistry()
+	a.registry.SetHooks(desktopremote.Hooks{
+		OnRemoteEvent:              a.emitRemoteEvent,
+		SaveTabsFromRemote:         a.saveTabsFromRemote,
+		LocalizedDefaultTopicTitle: a.localizedDefaultTopicTitle,
+		RefreshRemoteTabTitle:      a.refreshRemoteTabTitle,
+		PanicSink:                  a.panicSink,
+	})
 	// Task 36: remote takeover requests prompt the user instead of yielding
 	// silently, and serve's device lease is observed for runtime read-only.
 	// Task 539: yield lifecycle notices reach the frontend as runtime events.

@@ -3,6 +3,7 @@ package main
 import (
 	"encoding/json"
 	"net/http"
+	desktopremote "reasonix/desktop/internal/desktop/remote"
 	"strings"
 )
 
@@ -35,9 +36,9 @@ func (a *App) beginRemoteTabProvisionalResume(tabID string, tab *remoteTab, clie
 	route := remoteTabProvisionalResume{targetPath: strings.TrimSpace(targetPath)}
 	tab.RouteEventMu.Lock()
 	defer tab.RouteEventMu.Unlock()
-	a.remoteTabMu.Lock()
-	defer a.remoteTabMu.Unlock()
-	current := a.remoteTabs[tabID]
+	a.registry.Mu.Lock()
+	defer a.registry.Mu.Unlock()
+	current := a.registry.Tabs[tabID]
 	if current != tab || current.Client != client || current.Gen != gen || current.State != "ready" {
 		return route
 	}
@@ -64,9 +65,9 @@ func (a *App) beginRemoteTabProvisionalResume(tabID string, tab *remoteTab, clie
 func (a *App) rollbackRemoteTabProvisionalResume(tabID string, tab *remoteTab, client *http.Client, gen uint64, route remoteTabProvisionalResume) bool {
 	tab.RouteEventMu.Lock()
 	defer tab.RouteEventMu.Unlock()
-	a.remoteTabMu.Lock()
-	defer a.remoteTabMu.Unlock()
-	current := a.remoteTabs[tabID]
+	a.registry.Mu.Lock()
+	defer a.registry.Mu.Unlock()
+	current := a.registry.Tabs[tabID]
 	if current != tab || current.Client != client || current.Gen != gen || current.State != "ready" ||
 		current.SelectionRevision != route.selectionRevision ||
 		current.Routing.CurrentPath != route.targetPath {
@@ -109,14 +110,14 @@ func (a *App) reconcileRemoteTabRejectedResume(tabID string, tab *remoteTab, cli
 	}
 	tab.RouteEventMu.Lock()
 	defer tab.RouteEventMu.Unlock()
-	a.remoteTabMu.Lock()
-	current := a.remoteTabs[tabID]
+	a.registry.Mu.Lock()
+	current := a.registry.Tabs[tabID]
 	if current != tab || current.Client != client || current.Gen != gen || current.State != "ready" ||
 		current.SelectionRevision != route.selectionRevision ||
 		current.Routing.CurrentPath != route.targetPath ||
 		route.active && current.Routing.RehydratingPath != route.targetPath ||
 		!route.active && current.Routing.PathRevision != route.pathRevision {
-		a.remoteTabMu.Unlock()
+		a.registry.Mu.Unlock()
 		return true
 	}
 	if !adoptRemoteTabSessionPathLocked(current, authoritative.Path) {
@@ -139,19 +140,19 @@ func (a *App) reconcileRemoteTabRejectedResume(tabID string, tab *remoteTab, cli
 	}
 	current.TopicTitle = title
 	meta := remoteTabMetaLocked(current)
-	a.remoteTabMu.Unlock()
+	a.registry.Mu.Unlock()
 	a.emitRemoteEvent("remote-tab:updated", meta)
 	a.saveTabsFromRemote()
-	a.transitionRemoteTabStateLocked(tab, gen, "ready", "ready", resumeErr.Error())
+	a.registry.TransitionRemoteTabStateLocked(tab, gen, "ready", "ready", resumeErr.Error())
 	// The probed third path is Serve-authoritative. The generic open-selection
 	// rollback must not replace it with the preflight route.
 	return true
 }
 
 func (a *App) commitRemoteTabResume(tabID string, tab *remoteTab, client *http.Client, gen uint64, route remoteTabProvisionalResume, target serveSessionEntry, title string) (TabMeta, bool) {
-	a.remoteTabMu.Lock()
-	defer a.remoteTabMu.Unlock()
-	current := a.remoteTabs[tabID]
+	a.registry.Mu.Lock()
+	defer a.registry.Mu.Unlock()
+	current := a.registry.Tabs[tabID]
 	if current != tab || current.Client != client || current.Gen != gen || current.State != "ready" ||
 		current.Routing.CurrentPath != route.targetPath ||
 		route.active && current.Routing.RehydratingPath != route.targetPath ||
@@ -205,14 +206,14 @@ func (a *App) publishRemoteTabResumeReady(tabID string, tab *remoteTab, client *
 
 // publishRemoteTabResumeReadyLocked publishes while tab.RouteEventMu is held.
 func (a *App) publishRemoteTabResumeReadyLocked(tabID string, tab *remoteTab, client *http.Client, gen uint64, route remoteTabProvisionalResume) {
-	if !a.transitionRemoteTabStateLocked(tab, gen, "ready", "ready", "") {
+	if !a.registry.TransitionRemoteTabStateLocked(tab, gen, "ready", "ready", "") {
 		return
 	}
 	for {
-		a.remoteTabMu.Lock()
-		current := a.remoteTabs[tabID]
+		a.registry.Mu.Lock()
+		current := a.registry.Tabs[tabID]
 		if current != tab || current.Client != client || current.Gen != gen || current.Routing.RehydratingPath != route.targetPath {
-			a.remoteTabMu.Unlock()
+			a.registry.Mu.Unlock()
 			return
 		}
 		frames := current.Routing.RehydratingFrames
@@ -222,10 +223,10 @@ func (a *App) publishRemoteTabResumeReadyLocked(tabID string, tab *remoteTab, cl
 			// replay/live race: a later frame either joined this drain or observes
 			// the committed live route after every older frame was published.
 			current.Routing.RehydratingPath = ""
-			a.remoteTabMu.Unlock()
+			a.registry.Mu.Unlock()
 			return
 		}
-		a.remoteTabMu.Unlock()
+		a.registry.Mu.Unlock()
 		for _, frame := range frames {
 			kind, path, _, _ := probeRemoteTabFrame(string(frame))
 			if path != "" && path != route.targetPath {
@@ -278,13 +279,13 @@ func (a *App) bufferRemoteTabResumeFrame(tabID string, gen uint64, sessionPath, 
 	case "approval_request", "ask_request":
 		key = remotePendingEventKey(kind, frame)
 	case "extension_surface":
-		if remotePendingExtensionForm(frame) {
-			key = remotePendingExtensionFormKey
+		if desktopremote.RemotePendingExtensionForm(frame) {
+			key = desktopremote.RemotePendingExtensionFormKey
 		}
 	}
-	a.remoteTabMu.Lock()
-	defer a.remoteTabMu.Unlock()
-	tab := a.remoteTabs[tabID]
+	a.registry.Mu.Lock()
+	defer a.registry.Mu.Unlock()
+	tab := a.registry.Tabs[tabID]
 	if tab == nil || tab.Gen != gen || tab.Routing.RehydratingPath != sessionPath {
 		return false
 	}

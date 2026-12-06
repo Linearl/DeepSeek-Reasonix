@@ -37,24 +37,17 @@ type RemoteTabOpenOptions struct {
 	SessionTitle string `json:"sessionTitle,omitempty"`
 }
 
-// RemoteTabStateView is the payload on the remote-tab:{id}:state channel.
-// State: connecting | ready | reconnecting | serve_down | error.
-type RemoteTabStateView struct {
-	State string `json:"state"`
-	Error string `json:"error,omitempty"`
-}
-
 // ── Remote project tabs ──
 
 // registerRemoteTabOpen serializes reuse, error-shell retirement, and insert.
 func (a *App) registerRemoteTabOpen(tab *remoteTab, hostLabel string, opts RemoteTabOpenOptions) remoteTabOpenRegistration {
-	a.remoteTabMu.Lock()
-	defer a.remoteTabMu.Unlock()
-	if a.remoteTabs == nil {
-		a.remoteTabs = map[string]*remoteTab{}
+	a.registry.Mu.Lock()
+	defer a.registry.Mu.Unlock()
+	if a.registry.Tabs == nil {
+		a.registry.Tabs = map[string]*remoteTab{}
 	}
 	var result remoteTabOpenRegistration
-	for _, existing := range a.remoteTabs {
+	for _, existing := range a.registry.Tabs {
 		if existing.Ref != tab.Ref || existing.State == "error" {
 			continue
 		}
@@ -75,19 +68,19 @@ func (a *App) registerRemoteTabOpen(tab *remoteTab, hostLabel string, opts Remot
 		}
 		return result
 	}
-	for id, existing := range a.remoteTabs {
+	for id, existing := range a.registry.Tabs {
 		if existing.Ref != tab.Ref || existing.State != "error" {
 			continue
 		}
 		if existing.Cancel != nil {
 			result.Retired = append(result.Retired, existing.Cancel)
 		}
-		delete(a.remoteTabs, id)
-		a.remoteTabLayout.Order = removeRemoteTabOrderID(a.remoteTabLayout.Order, id)
+		delete(a.registry.Tabs, id)
+		a.registry.Layout.Order = removeRemoteTabOrderID(a.registry.Layout.Order, id)
 	}
 	tab.ModelSeq = remoteTabModelSeq.Add(1)
-	a.remoteTabs[tab.Id] = tab
-	a.remoteTabLayout.Order = append(a.remoteTabLayout.Order, tab.Id)
+	a.registry.Tabs[tab.Id] = tab
+	a.registry.Layout.Order = append(a.registry.Layout.Order, tab.Id)
 	return result
 }
 
@@ -98,17 +91,17 @@ func (a *App) commitRemoteTabOpenRegistration(registration *remoteTabOpenRegistr
 	if registration.ReuseID == "" {
 		return false
 	}
-	a.remoteTabMu.Lock()
-	existing := a.remoteTabs[registration.ReuseID]
+	a.registry.Mu.Lock()
+	existing := a.registry.Tabs[registration.ReuseID]
 	if existing == nil {
-		a.remoteTabMu.Unlock()
+		a.registry.Mu.Unlock()
 		return false
 	}
-	a.remoteTabMu.Unlock()
+	a.registry.Mu.Unlock()
 	if !existing.SelectionMu.TryLock() {
-		a.remoteTabMu.Lock()
-		defer a.remoteTabMu.Unlock()
-		if a.remoteTabs[registration.ReuseID] != existing {
+		a.registry.Mu.Lock()
+		defer a.registry.Mu.Unlock()
+		if a.registry.Tabs[registration.ReuseID] != existing {
 			return false
 		}
 		existing.HostLabel = hostLabel
@@ -124,9 +117,9 @@ func (a *App) commitRemoteTabOpenRegistration(registration *remoteTabOpenRegistr
 	defer existing.SelectionMu.Unlock()
 	existing.RouteEventMu.Lock()
 	defer existing.RouteEventMu.Unlock()
-	a.remoteTabMu.Lock()
-	defer a.remoteTabMu.Unlock()
-	if a.remoteTabs[registration.ReuseID] != existing {
+	a.registry.Mu.Lock()
+	defer a.registry.Mu.Unlock()
+	if a.registry.Tabs[registration.ReuseID] != existing {
 		return false
 	}
 	existing.HostLabel = hostLabel
@@ -265,8 +258,8 @@ func (a *App) OpenRemoteProjectTab(hostID, workspace string, opts RemoteTabOpenO
 		// transaction succeeds. A snapshot failure must leave the remote Serve's
 		// current conversation untouched so retrying the navigation is safe.
 		if registration.Revive {
-			a.emitRemoteTabState(registration.ReuseID, "connecting", "")
-			procutil.GoRemoteTabSafe(&a.remoteTabTasks, "remoteTabServe", func() { a.bootstrapRemoteTab(registration.ReuseID, hostID, workspace) }, a.panicSink)
+			a.registry.EmitRemoteTabState(registration.ReuseID, "connecting", "")
+			procutil.GoRemoteTabSafe(&a.registry.Tasks, "remoteTabServe", func() { a.bootstrapRemoteTab(registration.ReuseID, hostID, workspace) }, a.panicSink)
 		} else if registration.Selection != nil && registration.Selection.Deferred {
 			// The reconnect/attach path applies the latest selection after ready.
 		} else if name := strings.TrimSpace(opts.SessionName); name != "" || strings.TrimSpace(opts.SessionPath) != "" {
@@ -289,7 +282,7 @@ func (a *App) OpenRemoteProjectTab(hostID, workspace string, opts RemoteTabOpenO
 		return meta, nil
 	}
 
-	a.emitRemoteTabState(tabID, "connecting", "")
+	a.registry.EmitRemoteTabState(tabID, "connecting", "")
 	meta, ok := a.remoteTabMetaSnapshot(tabID)
 	if !ok {
 		return TabMeta{}, fmt.Errorf("remote tab %q closed while opening", tabID)
@@ -302,7 +295,7 @@ func (a *App) OpenRemoteProjectTab(hostID, workspace string, opts RemoteTabOpenO
 		}
 	}
 	a.activateRemoteTab(tabID, meta)
-	procutil.GoRemoteTabSafe(&a.remoteTabTasks, "remoteTabServe", func() { a.bootstrapRemoteTab(tabID, hostID, workspace) }, a.panicSink)
+	procutil.GoRemoteTabSafe(&a.registry.Tasks, "remoteTabServe", func() { a.bootstrapRemoteTab(tabID, hostID, workspace) }, a.panicSink)
 	// Persist after activation so the file records the highlighted remote id.
 	a.saveTabsFromRemote()
 	return meta, nil
@@ -327,17 +320,17 @@ func (a *App) restoreRemoteTabShells(f desktopTabsFile) {
 	a.mu.RUnlock()
 
 	cfg, cfgErr := config.Load()
-	a.remoteTabMu.Lock()
-	if a.remoteTabs == nil {
-		a.remoteTabs = map[string]*remoteTab{}
+	a.registry.Mu.Lock()
+	if a.registry.Tabs == nil {
+		a.registry.Tabs = map[string]*remoteTab{}
 	}
-	a.remoteTabLayout.StripOrder = append([]string(nil), f.TabOrder...)
+	a.registry.Layout.StripOrder = append([]string(nil), f.TabOrder...)
 	restoredIDs := make(map[string]bool, len(f.RemoteTabs))
 	for _, entry := range f.RemoteTabs {
 		id := strings.TrimSpace(entry.ID)
 		hostID := strings.TrimSpace(entry.HostID)
 		ws := strings.TrimSpace(entry.Workspace)
-		if id == "" || hostID == "" || ws == "" || localIDs[id] || a.remoteTabs[id] != nil {
+		if id == "" || hostID == "" || ws == "" || localIDs[id] || a.registry.Tabs[id] != nil {
 			continue
 		}
 		hostLabel, model := hostID, ""
@@ -370,24 +363,24 @@ func (a *App) restoreRemoteTabShells(f desktopTabsFile) {
 			Routing: remoteTabSessionRouting{CurrentPath: sessionPath, Running: map[string]bool{}},
 		}
 		restored.ModelSeq = remoteTabModelSeq.Add(1)
-		a.remoteTabs[id] = restored
+		a.registry.Tabs[id] = restored
 		restoredIDs[id] = true
 	}
 	seen := make(map[string]bool, len(restoredIDs))
 	for _, id := range f.RemoteTabOrder {
 		if restoredIDs[id] && !seen[id] {
-			a.remoteTabLayout.Order = append(a.remoteTabLayout.Order, id)
+			a.registry.Layout.Order = append(a.registry.Layout.Order, id)
 			seen[id] = true
 		}
 	}
 	for _, entry := range f.RemoteTabs {
 		id := strings.TrimSpace(entry.ID)
 		if restoredIDs[id] && !seen[id] {
-			a.remoteTabLayout.Order = append(a.remoteTabLayout.Order, id)
+			a.registry.Layout.Order = append(a.registry.Layout.Order, id)
 			seen[id] = true
 		}
 	}
-	a.remoteTabMu.Unlock()
+	a.registry.Mu.Unlock()
 }
 
 // removeRemoteTabOrderID drops one id from the remote strip order.
@@ -404,9 +397,9 @@ func removeRemoteTabOrderID(order []string, id string) []string {
 // activateRemoteTab highlights the tab in the strip and tells the frontend
 // chrome to adopt it.
 func (a *App) activateRemoteTab(tabID string, meta TabMeta) {
-	a.remoteTabMu.Lock()
-	a.remoteTabLayout.ActiveID = tabID
-	a.remoteTabMu.Unlock()
+	a.registry.Mu.Lock()
+	a.registry.Layout.ActiveID = tabID
+	a.registry.Mu.Unlock()
 	a.emitRemoteEvent("remote-tab:opened", meta)
 }
 
@@ -422,9 +415,9 @@ func (a *App) activateRemoteTab(tabID string, meta TabMeta) {
 // durable pre-mutation barrier, keeping the selection path free of any
 // synchronous snapshot.
 func (a *App) snapshotActiveLocalBeforeRemote() error {
-	a.remoteTabMu.Lock()
-	remoteActive := a.remoteTabLayout.ActiveID != ""
-	a.remoteTabMu.Unlock()
+	a.registry.Mu.Lock()
+	remoteActive := a.registry.Layout.ActiveID != ""
+	a.registry.Mu.Unlock()
 	if remoteActive {
 		return nil
 	}
@@ -434,52 +427,10 @@ func (a *App) snapshotActiveLocalBeforeRemote() error {
 	return a.snapshotTabForSwitch(active)
 }
 
-// remoteTabMeta builds the frontend-facing shape of one remote tab; the
-// create and reuse paths share it so both return identical metas. RemoteState
-// seeds the surface before any state event arrives this run (restored shells).
-func remoteTabMetaLocked(tab *remoteTab) TabMeta {
-	label := tab.HostLabel
-	if strings.TrimSpace(tab.Model) != "" {
-		label = tab.Model
-	}
-	ref := tab.Ref
-	return TabMeta{
-		ID:              tab.Id,
-		Scope:           "project",
-		WorkspaceRoot:   tab.Ref.Workspace,
-		WorkspaceName:   remoteWorkspaceName(tab.Ref.Workspace),
-		TopicID:         remoteTabTopicID(tab),
-		TopicTitle:      tab.TopicTitle,
-		SessionPath:     tab.Session.Path,
-		Label:           label,
-		Mode:            "normal",
-		Active:          true,
-		Cwd:             tab.Ref.Workspace,
-		Remote:          &ref,
-		RemoteState:     tab.State,
-		Ready:           tab.State == "ready",
-		Running:         tab.Runtime.Running || tab.Runtime.PendingPrompt || tab.Runtime.BackgroundJobs > 0,
-		TurnStartedAt:   tab.Runtime.TurnStartedAt,
-		PendingPrompt:   tab.Runtime.PendingPrompt,
-		BackgroundJobs:  tab.Runtime.BackgroundJobs,
-		CancelRequested: tab.Runtime.CancelRequested,
-		Cancellable:     tab.Runtime.Cancellable,
-		ReadOnly:        tab.Session.TakenOver,
-		TakenOver:       tab.Session.TakenOver,
-	}
-}
-
-func remoteTabTopicID(tab *remoteTab) string {
-	if tab == nil {
-		return ""
-	}
-	return tab.Ref.HostID + "\x00" + tab.Ref.Workspace + "\x00" + tab.Session.Name
-}
-
 func (a *App) remoteTabMetaSnapshot(tabID string) (TabMeta, bool) {
-	a.remoteTabMu.Lock()
-	defer a.remoteTabMu.Unlock()
-	tab := a.remoteTabs[tabID]
+	a.registry.Mu.Lock()
+	defer a.registry.Mu.Unlock()
+	tab := a.registry.Tabs[tabID]
 	if tab == nil {
 		return TabMeta{}, false
 	}
@@ -493,28 +444,28 @@ func (a *App) bootstrapRemoteTab(tabID, hostID, workspace string) {
 	// Idempotence guard: a concurrent reattach may have brought this tab to
 	// ready while the open call was still in flight — bootstrapping again
 	// would re-enter the session and stack a second pump.
-	a.remoteTabMu.Lock()
+	a.registry.Mu.Lock()
 	tabState := ""
-	if tab := a.remoteTabs[tabID]; tab != nil {
+	if tab := a.registry.Tabs[tabID]; tab != nil {
 		tabState = tab.State
 	}
-	a.remoteTabMu.Unlock()
+	a.registry.Mu.Unlock()
 	if tabState == "ready" {
 		return
 	}
 	rt, err := a.remoteRT()
 	if err != nil {
-		a.emitRemoteTabState(tabID, "error", err.Error())
+		a.registry.EmitRemoteTabState(tabID, "error", err.Error())
 		return
 	}
 	// Connect is idempotent: an already connecting/connected host returns
 	// nil, a stopped generation is replaced with a fresh dial.
 	if err := rt.Connect(hostID); err != nil {
-		a.emitRemoteTabState(tabID, "error", err.Error())
+		a.registry.EmitRemoteTabState(tabID, "error", err.Error())
 		return
 	}
 	if err := waitForRemoteHost(rt, hostID, 60*time.Second); err != nil {
-		a.emitRemoteTabState(tabID, "error", err.Error())
+		a.registry.EmitRemoteTabState(tabID, "error", err.Error())
 		return
 	}
 	ctx := a.bootContext()
@@ -523,7 +474,7 @@ func (a *App) bootstrapRemoteTab(tabID, hostID, workspace string) {
 	}
 	view, token, err := rt.EnsureServer(ctx, hostID, workspace)
 	if err != nil {
-		a.emitRemoteTabState(tabID, "error", err.Error())
+		a.registry.EmitRemoteTabState(tabID, "error", err.Error())
 		return
 	}
 	if view.State != "ready" || view.LocalURL == "" {
@@ -534,41 +485,41 @@ func (a *App) bootstrapRemoteTab(tabID, hostID, workspace string) {
 		if msg == "" {
 			msg = "remote serve did not report a local URL"
 		}
-		a.emitRemoteTabState(tabID, "serve_down", msg)
+		a.registry.EmitRemoteTabState(tabID, "serve_down", msg)
 		return
 	}
-	a.remoteTabMu.Lock()
-	openTab := a.remoteTabs[tabID]
+	a.registry.Mu.Lock()
+	openTab := a.registry.Tabs[tabID]
 	if openTab == nil {
-		a.remoteTabMu.Unlock()
+		a.registry.Mu.Unlock()
 		return // closed while the bootstrap was in flight
 	}
 	opts := RemoteTabOpenOptions{NewSession: openTab.Session.NewSession, SessionName: openTab.Session.Name, SessionPath: openTab.Session.Path, SessionTitle: openTab.TopicTitle}
-	a.remoteTabMu.Unlock()
+	a.registry.Mu.Unlock()
 	// ctx outlives the call: the pump derives from it, while the handshake
 	// and session entry inside run under a bounded sub-context.
 	entered, err := a.attachRemoteTabServe(ctx, tabID, view.LocalURL, token, view.InstanceID, opts)
 	if err != nil {
 		// Pump failures publish their own reconnecting/error state. Only a
 		// pre-attach failure should transition the original connecting shell.
-		a.remoteTabMu.Lock()
-		current := a.remoteTabs[tabID]
+		a.registry.Mu.Lock()
+		current := a.registry.Tabs[tabID]
 		connecting := current != nil && current.State == "connecting"
-		a.remoteTabMu.Unlock()
+		a.registry.Mu.Unlock()
 		if connecting {
-			a.emitRemoteTabState(tabID, "error", err.Error())
+			a.registry.EmitRemoteTabState(tabID, "error", err.Error())
 		}
 		return
 	}
-	a.remoteTabMu.Lock()
-	openTab = a.remoteTabs[tabID]
+	a.registry.Mu.Lock()
+	openTab = a.registry.Tabs[tabID]
 	if openTab == nil {
-		a.remoteTabMu.Unlock()
+		a.registry.Mu.Unlock()
 		return
 	}
 	gen := openTab.Gen
 	if openTab.AttachedGen != gen || openTab.State != "connecting" {
-		a.remoteTabMu.Unlock()
+		a.registry.Mu.Unlock()
 		return
 	}
 	openTab.Session.Reset = entered && opts.NewSession
@@ -578,7 +529,7 @@ func (a *App) bootstrapRemoteTab(tabID, hostID, workspace string) {
 		// same as the live-tab reset path.
 		openTab.TopicTitle = a.localizedDefaultTopicTitle()
 	}
-	a.remoteTabMu.Unlock()
+	a.registry.Mu.Unlock()
 	if !a.publishRemoteTabAttachedReady(tabID, gen) {
 		return
 	}
@@ -587,15 +538,15 @@ func (a *App) bootstrapRemoteTab(tabID, hostID, workspace string) {
 		// The ready-only event does not refresh that listing, so publish the
 		// current ready meta in route/status order to prevent stale overwrites.
 		openTab.RouteEventMu.Lock()
-		a.remoteTabMu.Lock()
-		current := a.remoteTabs[tabID]
+		a.registry.Mu.Lock()
+		current := a.registry.Tabs[tabID]
 		if current != openTab || current.Gen != gen || current.State != "ready" {
-			a.remoteTabMu.Unlock()
+			a.registry.Mu.Unlock()
 			openTab.RouteEventMu.Unlock()
 			return
 		}
 		meta := remoteTabMetaLocked(current)
-		a.remoteTabMu.Unlock()
+		a.registry.Mu.Unlock()
 		a.emitRemoteEvent("remote-tab:updated", meta)
 		openTab.RouteEventMu.Unlock()
 	}

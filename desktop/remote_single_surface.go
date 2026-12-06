@@ -51,28 +51,28 @@ func (a *App) keepOnlyRemoteVisibleTab(tabID string) (TabMeta, error) {
 			}
 		}
 
-		a.remoteTabMu.Lock()
-		target := a.remoteTabs[tabID]
+		a.registry.Mu.Lock()
+		target := a.registry.Tabs[tabID]
 		if target == nil {
-			a.remoteTabMu.Unlock()
+			a.registry.Mu.Unlock()
 			a.mu.Unlock()
 			return TabMeta{}, nil, fmt.Errorf("remote tab %q closed while opening", tabID)
 		}
-		remoteCancels := make([]context.CancelFunc, 0, len(a.remoteTabs)-1)
-		for id, tab := range a.remoteTabs {
+		remoteCancels := make([]context.CancelFunc, 0, len(a.registry.Tabs)-1)
+		for id, tab := range a.registry.Tabs {
 			if id == tabID {
 				continue
 			}
 			if tab.Cancel != nil {
 				remoteCancels = append(remoteCancels, tab.Cancel)
 			}
-			delete(a.remoteTabs, id)
+			delete(a.registry.Tabs, id)
 		}
-		a.remoteTabLayout.ActiveID = tabID
-		a.remoteTabLayout.Order = []string{tabID}
-		a.remoteTabLayout.StripOrder = []string{tabID}
+		a.registry.Layout.ActiveID = tabID
+		a.registry.Layout.Order = []string{tabID}
+		a.registry.Layout.StripOrder = []string{tabID}
 		meta := remoteTabMetaLocked(target)
-		a.remoteTabMu.Unlock()
+		a.registry.Mu.Unlock()
 
 		removedLocal := make([]*WorkspaceTab, 0, len(candidates))
 		for _, candidate := range candidates {

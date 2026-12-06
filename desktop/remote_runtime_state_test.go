@@ -28,7 +28,7 @@ func remoteRuntimeTestApp(client *http.Client) (*App, *remoteTab) {
 		Session: remoteTabSessionState{Name: "current", Path: runtimeRemoteTestPath},
 		Routing: remoteTabSessionRouting{CurrentPath: runtimeRemoteTestPath, Running: map[string]bool{}},
 	}
-	return &App{remoteTabs: map[string]*remoteTab{tab.Id: tab}}, tab
+	return newAppWithRemoteRegistry(map[string]*remoteTab{tab.Id: tab}), tab
 }
 
 func remoteRuntimeTestResponse(req *http.Request, code int, body string) *http.Response {
@@ -160,7 +160,7 @@ func TestRemoteRuntimeStateGETRejectsChangedSelectionAndGeneration(t *testing.T)
 			case <-time.After(5 * time.Second):
 				t.Fatal("GET did not start")
 			}
-			a.remoteTabMu.Lock()
+			a.registry.Mu.Lock()
 			switch fence {
 			case "generation":
 				tab.Gen++
@@ -171,7 +171,7 @@ func TestRemoteRuntimeStateGETRejectsChangedSelectionAndGeneration(t *testing.T)
 			case "rehydration":
 				tab.Routing.RehydratingPath = "/sessions/next.jsonl"
 			}
-			a.remoteTabMu.Unlock()
+			a.registry.Mu.Unlock()
 			releaseGET()
 			awaitRemoteRuntimeSync(t, result)
 			if tab.Runtime.Snapshot != initial {
@@ -246,9 +246,9 @@ func TestRemoteRuntimeStateReconnectProbesCapabilityAgain(t *testing.T) {
 	if _, err := a.SyncRuntimeState(); err != nil {
 		t.Fatal(err)
 	}
-	a.remoteTabMu.Lock()
+	a.registry.Mu.Lock()
 	tab.Gen++
-	a.remoteTabMu.Unlock()
+	a.registry.Mu.Unlock()
 	if _, err := a.SyncRuntimeState(); err != nil {
 		t.Fatal(err)
 	}
@@ -325,7 +325,7 @@ func TestRemoteRuntimeStateDisconnectPreservesWorkAndReconnectAdoptsEpoch(t *tes
 	old.BackgroundJobs = 1
 	acceptRemoteRuntimeStateLocked(tab, runtimeRemoteTestPath, old, true)
 	oldGen, base := tab.Gen, tab.Base
-	if !a.reconnectRemoteTabGeneration(tab.Id, oldGen) {
+	if !a.registry.ReconnectRemoteTabGeneration(tab.Id, oldGen) {
 		t.Fatal("current pump did not enter reconnecting")
 	}
 	disconnected := a.GetRuntimeStateSnapshot()
@@ -337,9 +337,9 @@ func TestRemoteRuntimeStateDisconnectPreservesWorkAndReconnectAdoptsEpoch(t *tes
 	}
 	// Complete the authenticated connection generation; the state GET may
 	// establish the new server epoch while old pump frames remain fenced out.
-	a.remoteTabMu.Lock()
+	a.registry.Mu.Lock()
 	tab.Client, tab.Base, tab.State = client, base, "ready"
-	a.remoteTabMu.Unlock()
+	a.registry.Mu.Unlock()
 	if _, err := a.SyncRuntimeState(); err != nil {
 		t.Fatal(err)
 	}
@@ -359,11 +359,11 @@ func TestRemoteRuntimeStateOldSelectionFrameOnlyUpdatesBackground(t *testing.T) 
 	acceptRemoteRuntimeStateLocked(tab, runtimeRemoteTestPath, old, true)
 	nextPath := "/sessions/next.jsonl"
 	next := remoteRuntimeTestSnapshot("new-selection", 1, "executing")
-	a.remoteTabMu.Lock()
+	a.registry.Mu.Lock()
 	tab.SelectionRevision++
 	commitRemoteTabAttachRoute(tab, nextPath, false)
 	acceptRemoteRuntimeStateLocked(tab, nextPath, next, true)
-	a.remoteTabMu.Unlock()
+	a.registry.Mu.Unlock()
 	oldCompleted := remoteRuntimeTestSnapshot("old-selection", 3, "idle")
 	frame := json.RawMessage(remoteRuntimeTestJSON(t, map[string]any{"runtimeState": oldCompleted}))
 	a.acceptRemoteRuntimeFrame(tab.Id, tab.Gen, runtimeRemoteTestPath, frame)
@@ -399,7 +399,7 @@ func TestRemoteRuntimeStatePublicationOrdersGenerationRetirement(t *testing.T) {
 		t.Fatal("runtime frame did not reach metadata publication")
 	}
 	attempted, retired := make(chan struct{}), make(chan struct{})
-	go func() { close(attempted); a.reconnectRemoteTabGeneration(tab.Id, 7); close(retired) }()
+	go func() { close(attempted); a.registry.ReconnectRemoteTabGeneration(tab.Id, 7); close(retired) }()
 	<-attempted
 	// Match the existing remote publication regression's interleaving: the
 	// callback is held at a known boundary, while retirement attempts the same
@@ -409,9 +409,9 @@ func TestRemoteRuntimeStatePublicationOrdersGenerationRetirement(t *testing.T) {
 		t.Fatal("generation retirement overtook in-flight runtime metadata; stale frame can follow the reconnect barrier")
 	case <-time.After(30 * time.Millisecond):
 	}
-	a.remoteTabMu.Lock()
+	a.registry.Mu.Lock()
 	intact := tab.Gen == 7 && tab.State == "ready"
-	a.remoteTabMu.Unlock()
+	a.registry.Mu.Unlock()
 	if !intact {
 		t.Fatal("generation changed before prior runtime publication completed")
 	}

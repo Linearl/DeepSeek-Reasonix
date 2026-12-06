@@ -3485,11 +3485,11 @@ func (a *App) indexedBlankTopicIDLocked(scope, workspaceRoot string) string {
 
 func (a *App) ReorderTabs(tabIDs []string) error {
 
-	a.remoteTabMu.Lock()
+	a.registry.Mu.Lock()
 
-	remoteCount := len(a.remoteTabs)
+	remoteCount := len(a.registry.Tabs)
 
-	a.remoteTabMu.Unlock()
+	a.registry.Mu.Unlock()
 
 	a.mu.Lock()
 
@@ -3539,15 +3539,15 @@ func (a *App) ReorderTabs(tabIDs []string) error {
 
 	}
 
-	a.remoteTabMu.Lock()
+	a.registry.Mu.Lock()
 
-	remoteOK := len(nextRemote) == len(a.remoteTabs)
+	remoteOK := len(nextRemote) == len(a.registry.Tabs)
 
 	if remoteOK {
 
 		for _, id := range nextRemote {
 
-			if a.remoteTabs[id] == nil {
+			if a.registry.Tabs[id] == nil {
 
 				remoteOK = false
 
@@ -3561,7 +3561,7 @@ func (a *App) ReorderTabs(tabIDs []string) error {
 
 	if !remoteOK {
 
-		a.remoteTabMu.Unlock()
+		a.registry.Mu.Unlock()
 
 		a.mu.Unlock()
 
@@ -3569,11 +3569,11 @@ func (a *App) ReorderTabs(tabIDs []string) error {
 
 	}
 
-	a.remoteTabLayout.Order = append([]string(nil), nextRemote...)
+	a.registry.Layout.Order = append([]string(nil), nextRemote...)
 
-	a.remoteTabLayout.StripOrder = append([]string(nil), tabIDs...)
+	a.registry.Layout.StripOrder = append([]string(nil), tabIDs...)
 
-	a.remoteTabMu.Unlock()
+	a.registry.Mu.Unlock()
 
 	a.tabOrder = next
 

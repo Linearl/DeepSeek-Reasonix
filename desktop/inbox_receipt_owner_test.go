@@ -70,7 +70,7 @@ func TestInboxReceiptRejectsLocalOwnerChangedDuringRead(t *testing.T) {
 	defer ctrl.Close()
 	for _, change := range []string{"generation", "controller", "path", "removed", "readonly"} {
 		t.Run(change, func(t *testing.T) {
-			a := &App{}
+			a := newBareApp()
 			hook := &receiptOwnerHook{SessionAPI: ctrl}
 			tab := &WorkspaceTab{ID: "new", Ctrl: hook, SessionPath: path, SessionGeneration: 2}
 			a.tabs = map[string]*WorkspaceTab{"new": tab}
@@ -112,10 +112,10 @@ func TestInboxReceiptRebindsRemoteTabWithoutReplaying(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	delete(a.remoteTabs, tab.Id)
+	delete(a.registry.Tabs, tab.Id)
 	tab.Id = "reopened"
 	tab.Gen++
-	a.remoteTabs[tab.Id] = tab
+	a.registry.Tabs[tab.Id] = tab
 	if got, err := a.LookupInboxFollowupForTarget(target, "original"); err != nil || got.ItemID != "original" {
 		t.Fatalf("lookup = %+v %v", got, err)
 	}

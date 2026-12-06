@@ -20,7 +20,7 @@ func (a *App) reconcileRemoteTabReclaimOwnership(
 	base, expectedPath string,
 	stillCurrent func(*remoteTab) bool,
 ) {
-	procutil.GoRemoteTabSafe(&a.remoteTabTasks, "reclaimOwnershipProbe", func() {
+	procutil.GoRemoteTabSafe(&a.registry.Tasks, "reclaimOwnershipProbe", func() {
 		probeCtx, probeCancel := context.WithTimeout(context.Background(), 15*time.Second)
 		defer probeCancel()
 		view, err := takeoverOwnership(probeCtx, client, base, expectedPath)
@@ -28,15 +28,15 @@ func (a *App) reconcileRemoteTabReclaimOwnership(
 			return
 		}
 		locallyOwned := takeoverViewLocallyOwned(view)
-		a.remoteTabMu.Lock()
-		current := a.remoteTabs[tabID]
+		a.registry.Mu.Lock()
+		current := a.registry.Tabs[tabID]
 		if !stillCurrent(current) || current.Session.TakenOver == locallyOwned {
-			a.remoteTabMu.Unlock()
+			a.registry.Mu.Unlock()
 			return
 		}
 		current.Session.TakenOver = locallyOwned
 		meta := remoteTabMetaLocked(current)
-		a.remoteTabMu.Unlock()
+		a.registry.Mu.Unlock()
 		a.emitRemoteEvent("remote-tab:updated", meta)
 	}, a.panicSink)
 }

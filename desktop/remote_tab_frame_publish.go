@@ -16,9 +16,9 @@ func (a *App) publishRemoteTabFrame(tabID string, gen uint64, sessionPath, kind 
 // final route validation through frontend publication. A concurrent adoption
 // therefore publishes its barrier wholly before or after the validated frame.
 func (a *App) publishRemoteTabFrameForRoute(tabID string, expectedTab *remoteTab, expectedClient *http.Client, gen uint64, sessionPath string, requireRehydrating bool, kind string, frame json.RawMessage) bool {
-	a.remoteTabMu.Lock()
-	tab := a.remoteTabs[tabID]
-	a.remoteTabMu.Unlock()
+	a.registry.Mu.Lock()
+	tab := a.registry.Tabs[tabID]
+	a.registry.Mu.Unlock()
 	if tab == nil {
 		return false
 	}
@@ -29,14 +29,14 @@ func (a *App) publishRemoteTabFrameForRoute(tabID string, expectedTab *remoteTab
 
 // publishRemoteTabFrameForRouteLocked publishes while tab.RouteEventMu is held.
 func (a *App) publishRemoteTabFrameForRouteLocked(tabID string, tab, expectedTab *remoteTab, expectedClient *http.Client, gen uint64, sessionPath string, requireRehydrating bool, kind string, frame json.RawMessage) bool {
-	a.remoteTabMu.Lock()
-	current := a.remoteTabs[tabID]
+	a.registry.Mu.Lock()
+	current := a.registry.Tabs[tabID]
 	valid := current == tab && current.Gen == gen &&
 		(expectedTab == nil || current == expectedTab) &&
 		(expectedClient == nil || current.Client == expectedClient) &&
 		(sessionPath == "" || current.Routing.CurrentPath == sessionPath) &&
 		(!requireRehydrating || current.Routing.RehydratingPath == sessionPath)
-	a.remoteTabMu.Unlock()
+	a.registry.Mu.Unlock()
 	if !valid {
 		return false
 	}
@@ -49,7 +49,7 @@ func (a *App) publishRemoteTabFrameForRouteLocked(tabID string, tab, expectedTab
 		a.cacheRemotePendingEvent(tabID, gen, kind, frame)
 		refreshRuntime = true
 	case "extension_surface":
-		refreshRuntime = a.cacheRemotePendingExtensionForm(tabID, gen, frame)
+		refreshRuntime = a.registry.CacheRemotePendingExtensionForm(tabID, gen, frame)
 	case "turn_done":
 		a.completeRemoteTabTurn(tabID, gen)
 	case "prompt_closed":
@@ -61,13 +61,13 @@ func (a *App) publishRemoteTabFrameForRouteLocked(tabID string, tab, expectedTab
 	}
 	a.emitRemoteEvent(fmt.Sprintf("remote-tab:%s:event", tabID), frame)
 	if refreshRuntime {
-		procutil.GoRemoteTabSafe(&a.remoteTabTasks, "remoteTabRuntimeStatus", func() { _, _ = a.RemoteTabStatus(tabID) }, a.panicSink)
+		procutil.GoRemoteTabSafe(&a.registry.Tasks, "remoteTabRuntimeStatus", func() { _, _ = a.RemoteTabStatus(tabID) }, a.panicSink)
 	}
 	if kind == "turn_done" {
 		// Capture the durable session name immediately, closing the window
 		// where a replacement Serve could otherwise lose a just-finished
 		// conversation before the slower generated-title refresh runs.
-		procutil.GoRemoteTabSafe(&a.remoteTabTasks, "remoteTabTitle", func() {
+		procutil.GoRemoteTabSafe(&a.registry.Tasks, "remoteTabTitle", func() {
 			_, _ = a.RemoteTabStatus(tabID)
 			// The serve generates the session title from the finished
 			// conversation; pick it up shortly after the turn settles.

@@ -18,7 +18,8 @@ func TestRemoteTabTitleRefreshRejectsDifferentServeCurrent(t *testing.T) {
 		ensureView: RemoteServerView{HostID: "box", State: "ready", LocalURL: fs.server.URL}, ensureToken: "s3cret",
 	}
 	seedBridgeTestHost(t, "box")
-	a := &App{remoteRuntime: kernel}
+	a := newBareApp()
+	a.remoteRuntime = kernel
 	cleanupRemoteTabPumps(t, a)
 	meta := openReadyRemoteTab(t, a, RemoteTabOpenOptions{SessionName: "a", SessionPath: "/a.jsonl", SessionTitle: "Selected A"})
 	fs.mu.Lock()
@@ -28,10 +29,10 @@ func TestRemoteTabTitleRefreshRejectsDifferentServeCurrent(t *testing.T) {
 
 	a.refreshRemoteTabTitle(meta.ID)
 
-	a.remoteTabMu.Lock()
-	tab := a.remoteTabs[meta.ID]
+	a.registry.Mu.Lock()
+	tab := a.registry.Tabs[meta.ID]
 	name, sessionPath, route, title := tab.Session.Name, tab.Session.Path, tab.Routing.CurrentPath, tab.TopicTitle
-	a.remoteTabMu.Unlock()
+	a.registry.Mu.Unlock()
 	if name != "a" || sessionPath != "/a.jsonl" || route != "/a.jsonl" || title != "Selected A" {
 		t.Fatalf("different Serve current replaced title-refresh target: %q/%q/%q/%q", name, sessionPath, route, title)
 	}
@@ -44,7 +45,8 @@ func TestRemoteTabTitleRefreshKeepsBlankPreferencesAfterReconnect(t *testing.T) 
 		ensureView: RemoteServerView{HostID: "box", State: "ready", LocalURL: fs.server.URL}, ensureToken: "s3cret",
 	}
 	seedBridgeTestHost(t, "box")
-	a := &App{remoteRuntime: kernel}
+	a := newBareApp()
+	a.remoteRuntime = kernel
 	cleanupRemoteTabPumps(t, a)
 	meta := openReadyRemoteTab(t, a, RemoteTabOpenOptions{NewSession: true})
 	if err := setRemoteSessionTitleOverride("box", "~/app", "", "Unsaved title"); err != nil {
@@ -67,9 +69,9 @@ func TestRemoteTabTitleRefreshKeepsBlankPreferencesAfterReconnect(t *testing.T) 
 	case <-time.After(time.Second):
 		t.Fatal("title refresh did not start")
 	}
-	a.remoteTabMu.Lock()
-	a.remoteTabs[meta.ID].Gen++
-	a.remoteTabMu.Unlock()
+	a.registry.Mu.Lock()
+	a.registry.Tabs[meta.ID].Gen++
+	a.registry.Mu.Unlock()
 	close(release)
 	select {
 	case <-done:
@@ -95,7 +97,8 @@ func TestRemoteTabTitleRefreshMigratesPreferencesWithoutHoldingRegistryLock(t *t
 		ensureView: RemoteServerView{HostID: "box", State: "ready", LocalURL: fs.server.URL}, ensureToken: "s3cret",
 	}
 	seedBridgeTestHost(t, "box")
-	a := &App{remoteRuntime: kernel}
+	a := newBareApp()
+	a.remoteRuntime = kernel
 	cleanupRemoteTabPumps(t, a)
 	meta := openReadyRemoteTab(t, a, RemoteTabOpenOptions{NewSession: true})
 	if err := setRemoteSessionTitleOverride("box", "~/app", "", "Unsaved title"); err != nil {
@@ -133,9 +136,9 @@ func TestRemoteTabTitleRefreshMigratesPreferencesWithoutHoldingRegistryLock(t *t
 
 	registryAvailable := make(chan bool, 1)
 	go func() {
-		a.remoteTabMu.Lock()
-		registered := a.remoteTabs[meta.ID] != nil
-		a.remoteTabMu.Unlock()
+		a.registry.Mu.Lock()
+		registered := a.registry.Tabs[meta.ID] != nil
+		a.registry.Mu.Unlock()
 		registryAvailable <- registered
 	}()
 	select {
@@ -156,10 +159,10 @@ func TestRemoteTabTitleRefreshMigratesPreferencesWithoutHoldingRegistryLock(t *t
 		t.Fatal("title refresh did not finish after preference lock release")
 	}
 
-	a.remoteTabMu.Lock()
-	tab := a.remoteTabs[meta.ID]
+	a.registry.Mu.Lock()
+	tab := a.registry.Tabs[meta.ID]
 	name, path, title := tab.Session.Name, tab.Session.Path, tab.TopicTitle
-	a.remoteTabMu.Unlock()
+	a.registry.Mu.Unlock()
 	if name != "fresh" || path != "/fresh.jsonl" || title != "Unsaved title" {
 		t.Fatalf("materialized identity/title = %q/%q/%q", name, path, title)
 	}

@@ -60,9 +60,9 @@ func TestRemoteRuntimeGETCannotConfirmLaterUncertainty(t *testing.T) {
 	result := make(chan error, 1)
 	go func() { _, err := a.SyncRuntimeState(); result <- err }()
 	<-entered
-	a.remoteTabMu.Lock()
+	a.registry.Mu.Lock()
 	markRemoteRuntimeUnknownLocked(tab, runtimeRemoteTestPath)
-	a.remoteTabMu.Unlock()
+	a.registry.Mu.Unlock()
 	releaseOnce()
 	awaitRemoteRuntimeSync(t, result)
 	if tab.RuntimeUnknown[runtimeRemoteTestPath] == 0 {

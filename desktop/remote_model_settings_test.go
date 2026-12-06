@@ -40,7 +40,8 @@ func TestRemoteModelOfferCapacityPreservesOwnedRoutes(t *testing.T) {
 	if err := reserve("0"); err != nil {
 		t.Fatal("idempotent reservation rejected", err)
 	}
-	app := &App{credProxy: p}
+	app := newBareApp()
+	app.credProxy = p
 	app.finishCredentialProxyOffer("host", "workspace", "0")
 	if err := reserve("replacement"); err != nil {
 		t.Fatal(err)
@@ -451,7 +452,7 @@ func TestEnsureRemoteModelSettingsAdmitsLegacyServeTurns(t *testing.T) {
 		State: "ready", Client: &http.Client{}, Model: "legacy/m", Gen: 1,
 		Routing: remoteTabSessionRouting{CurrentPath: "/proj/session"},
 	}
-	app.remoteTabs = map[string]*remoteTab{tab.Id: tab}
+	app.registry.Tabs = map[string]*remoteTab{tab.Id: tab}
 	kernel := &unsupportedModelSettingsKernel{}
 	app.remoteMu.Lock()
 	app.remoteRuntime = kernel
@@ -464,9 +465,9 @@ func TestEnsureRemoteModelSettingsAdmitsLegacyServeTurns(t *testing.T) {
 	if kernel.switches != 1 {
 		t.Fatalf("expected one protocol probe, got %d", kernel.switches)
 	}
-	app.remoteTabMu.Lock()
+	app.registry.Mu.Lock()
 	recorded, failed := tab.Settings.UnsupportedGen == 1, tab.Settings.Failure
-	app.remoteTabMu.Unlock()
+	app.registry.Mu.Unlock()
 	if !recorded || failed != "" {
 		t.Fatalf("unsupported generation not recorded cleanly: gen=%d failure=%q", tab.Settings.UnsupportedGen, failed)
 	}
@@ -477,9 +478,9 @@ func TestEnsureRemoteModelSettingsAdmitsLegacyServeTurns(t *testing.T) {
 	}
 
 	// A new tab generation (reconnect or replaced Serve) probes once more.
-	app.remoteTabMu.Lock()
+	app.registry.Mu.Lock()
 	tab.Gen = 2
-	app.remoteTabMu.Unlock()
+	app.registry.Mu.Unlock()
 	if revision, admittedGen, err = app.ensureRemoteModelSettings(tab.Id); err != nil || revision != "" || admittedGen != 2 || kernel.switches != 2 {
 		t.Fatalf("new generation did not re-probe the protocol: revision=%q gen=%d err=%v switches=%d", revision, admittedGen, err, kernel.switches)
 	}
@@ -527,11 +528,11 @@ func TestEnsureRemoteModelSettingsReprobesReplacedConnection(t *testing.T) {
 		State: "ready", Client: &http.Client{}, Model: "legacy/m", Gen: 1,
 		Routing: remoteTabSessionRouting{CurrentPath: "/proj/session"},
 	}
-	app.remoteTabs = map[string]*remoteTab{tab.Id: tab}
+	app.registry.Tabs = map[string]*remoteTab{tab.Id: tab}
 	kernel := &reconnectingUnsupportedKernel{reconnect: func() {
-		app.remoteTabMu.Lock()
+		app.registry.Mu.Lock()
 		tab.Gen++
-		app.remoteTabMu.Unlock()
+		app.registry.Mu.Unlock()
 	}}
 	app.remoteMu.Lock()
 	app.remoteRuntime = kernel
@@ -544,9 +545,9 @@ func TestEnsureRemoteModelSettingsReprobesReplacedConnection(t *testing.T) {
 	if kernel.switches != 2 {
 		t.Fatalf("expected the replacement generation to be re-probed, switches=%d", kernel.switches)
 	}
-	app.remoteTabMu.Lock()
+	app.registry.Mu.Lock()
 	recorded := tab.Settings.UnsupportedGen == 2
-	app.remoteTabMu.Unlock()
+	app.registry.Mu.Unlock()
 	if !recorded {
 		t.Fatalf("verdict was not recorded on the current generation: unsupportedGen=%d gen=%d", tab.Settings.UnsupportedGen, tab.Gen)
 	}
@@ -577,7 +578,7 @@ func TestAppendRemoteModelSettingsReportsLegacyTargetNotRequired(t *testing.T) {
 		Model: "legacy/m", Gen: 3,
 	}
 	tab.Settings.UnsupportedGen = 3
-	app.remoteTabs = map[string]*remoteTab{tab.Id: tab}
+	app.registry.Tabs = map[string]*remoteTab{tab.Id: tab}
 
 	result := emptyModelSettingsResult()
 	app.appendRemoteModelSettingsStatus(&result)
@@ -613,7 +614,7 @@ func TestAppendRemoteModelSettingsFreshTabStaysPending(t *testing.T) {
 		Id: "fresh-tab", Ref: RemoteTabRef{HostID: "legacy-host", Workspace: "ws"},
 		Model: "legacy/m",
 	}
-	app.remoteTabs = map[string]*remoteTab{tab.Id: tab}
+	app.registry.Tabs = map[string]*remoteTab{tab.Id: tab}
 
 	result := emptyModelSettingsResult()
 	app.appendRemoteModelSettingsStatus(&result)
@@ -657,7 +658,7 @@ func TestSubmitRemoteTabFencesLegacyAdmissionToItsTarget(t *testing.T) {
 		State: "ready", Client: serve.Client(), Base: serve.URL, Model: "legacy/m", Gen: 1,
 		Routing: remoteTabSessionRouting{CurrentPath: "/proj/session"},
 	}
-	app.remoteTabs = map[string]*remoteTab{tab.Id: tab}
+	app.registry.Tabs = map[string]*remoteTab{tab.Id: tab}
 	kernel := &unsupportedModelSettingsKernel{}
 	app.remoteMu.Lock()
 	app.remoteRuntime = kernel
@@ -668,9 +669,9 @@ func TestSubmitRemoteTabFencesLegacyAdmissionToItsTarget(t *testing.T) {
 	}
 	// A reconnect replaced the target generation; the next submit re-admits
 	// against it before delivering the turn.
-	app.remoteTabMu.Lock()
+	app.registry.Mu.Lock()
 	tab.Gen = 2
-	app.remoteTabMu.Unlock()
+	app.registry.Mu.Unlock()
 	if err := app.SubmitRemoteTab(tab.Id, "second turn"); err != nil {
 		t.Fatalf("submit after reconnect failed: %v", err)
 	}

@@ -41,14 +41,14 @@ func (a *App) refreshRemoteModelOwnership(ctx context.Context, tabID string, cli
 	if !ok {
 		return
 	}
-	a.remoteTabMu.Lock()
-	tab := a.remoteTabs[tabID]
+	a.registry.Mu.Lock()
+	tab := a.registry.Tabs[tabID]
 	if tab == nil || tab.Client != client || tab.Gen != generation || tab.Settings.Revision == "" {
-		a.remoteTabMu.Unlock()
+		a.registry.Mu.Unlock()
 		return
 	}
 	host, workspace, path := tab.Ref.HostID, tab.Ref.Workspace, tab.Routing.CurrentPath
-	a.remoteTabMu.Unlock()
+	a.registry.Mu.Unlock()
 	managed := manager.managed(host)
 	if managed == nil {
 		return
@@ -82,13 +82,13 @@ func (a *App) refreshRemoteModelOwnership(ctx context.Context, tabID string, cli
 					if remoteSnapshotProviderName(provider.Name, modelID)+"/"+modelID != status.Model || cfg.ModelRuntimeFingerprint(ref) != status.Revision {
 						continue
 					}
-					a.remoteTabMu.Lock()
-					if current := a.remoteTabs[tabID]; current == tab && current.Client == client && current.Gen == generation && current.Routing.CurrentPath == path && status.SessionPath == path {
+					a.registry.Mu.Lock()
+					if current := a.registry.Tabs[tabID]; current == tab && current.Client == client && current.Gen == generation && current.Routing.CurrentPath == path && status.SessionPath == path {
 						current.Model, current.Settings.Revision = ref, status.Revision
 						current.Settings.Generation, current.Settings.SessionPath = generation, path
 						current.Settings.Failure, current.Settings.FailureRevision = "", ""
 					}
-					a.remoteTabMu.Unlock()
+					a.registry.Mu.Unlock()
 				}
 			}
 		}
@@ -360,10 +360,10 @@ func (a *App) ensureRemoteModelSettings(tabID string) (string, uint64, error) {
 		if err != nil {
 			return "", 0, err
 		}
-		a.remoteTabMu.Lock()
-		tab := a.remoteTabs[tabID]
+		a.registry.Mu.Lock()
+		tab := a.registry.Tabs[tabID]
 		if tab == nil {
-			a.remoteTabMu.Unlock()
+			a.registry.Mu.Unlock()
 			return "", 0, fmt.Errorf("remote session is no longer available")
 		}
 		model, applied, generation, path := tab.Model, tab.Settings.Revision, tab.Gen, tab.Routing.CurrentPath
@@ -371,7 +371,7 @@ func (a *App) ensureRemoteModelSettings(tabID string) (string, uint64, error) {
 		// Generation 0 is an unrecorded verdict, not a legacy one: fresh and
 		// restored tabs run generation 0 before their first attachment.
 		unsupported := tab.Settings.UnsupportedGen != 0 && tab.Settings.UnsupportedGen == generation
-		a.remoteTabMu.Unlock()
+		a.registry.Mu.Unlock()
 		if unsupported {
 			return "", generation, nil
 		}
@@ -390,13 +390,13 @@ func (a *App) ensureRemoteModelSettings(tabID string) (string, uint64, error) {
 			if isRemoteModelSettingsUnsupported(err) {
 				// A legacy Serve cannot apply snapshots; admit without a revision
 				// only when the verdict belongs to the current connection.
-				a.remoteTabMu.Lock()
-				current := a.remoteTabs[tabID]
+				a.registry.Mu.Lock()
+				current := a.registry.Tabs[tabID]
 				recorded := current == tab && current.Gen == generation && current.Routing.CurrentPath == path
 				if recorded {
 					current.Settings.UnsupportedGen = generation
 				}
-				a.remoteTabMu.Unlock()
+				a.registry.Mu.Unlock()
 				if !recorded {
 					// A reconnect replaced the probe's target mid-flight; the
 					// replacement Serve may speak the protocol, so re-probe it
@@ -405,17 +405,17 @@ func (a *App) ensureRemoteModelSettings(tabID string) (string, uint64, error) {
 				}
 				return "", generation, nil
 			}
-			a.remoteTabMu.Lock()
-			if current := a.remoteTabs[tabID]; current == tab && current.Gen == generation && current.Routing.CurrentPath == path {
+			a.registry.Mu.Lock()
+			if current := a.registry.Tabs[tabID]; current == tab && current.Gen == generation && current.Routing.CurrentPath == path {
 				current.Settings.Failure = modelSettingsIssue("apply_failed", err).Message
 				current.Settings.FailureRevision = desired
 			}
-			a.remoteTabMu.Unlock()
+			a.registry.Mu.Unlock()
 			return "", 0, fmt.Errorf("model settings were saved but the remote session could not apply them: %w", err)
 		}
-		a.remoteTabMu.Lock()
+		a.registry.Mu.Lock()
 		acknowledged := tab.Settings.Revision != "" && tab.Settings.Generation == tab.Gen && tab.Settings.SessionPath == tab.Routing.CurrentPath
-		a.remoteTabMu.Unlock()
+		a.registry.Mu.Unlock()
 		if !acknowledged {
 			return "", 0, fmt.Errorf("remote session did not acknowledge the saved model settings")
 		}
@@ -429,9 +429,9 @@ func (a *App) appendRemoteModelSettingsStatus(result *ModelSettingsResult) {
 	if err != nil {
 		return
 	} // the global read failure is already in the result
-	a.remoteTabMu.Lock()
-	defer a.remoteTabMu.Unlock()
-	for _, tab := range a.remoteTabs {
+	a.registry.Mu.Lock()
+	defer a.registry.Mu.Unlock()
+	for _, tab := range a.registry.Tabs {
 		if tab == nil {
 			continue
 		}

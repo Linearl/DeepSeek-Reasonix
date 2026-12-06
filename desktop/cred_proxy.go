@@ -426,11 +426,11 @@ func (a *App) registerCredentialProxyRoute(hostID, workspace string) (credential
 // desktopModelForWorkspace deterministically selects the newest tab-owned
 // model for a workspace; map iteration order must never choose a route.
 func (a *App) desktopModelForWorkspace(hostID, workspace string) string {
-	a.remoteTabMu.Lock()
-	defer a.remoteTabMu.Unlock()
+	a.registry.Mu.Lock()
+	defer a.registry.Mu.Unlock()
 	var selected string
 	var selectedSeq uint64
-	for _, tab := range a.remoteTabs {
+	for _, tab := range a.registry.Tabs {
 		if tab == nil || tab.Ref.HostID != hostID || tab.Ref.Workspace != workspace || strings.TrimSpace(tab.Model) == "" {
 			continue
 		}

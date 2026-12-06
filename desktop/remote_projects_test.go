@@ -25,7 +25,7 @@ func TestSnapshotIncludesRemoteProjectGroups(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	a := &App{}
+	a := newBareApp()
 	found := false
 	for _, node := range a.GetProjectTreeSnapshot().Projects {
 		if node.Remote == nil {
@@ -70,7 +70,7 @@ func TestRemoteProjectNodeKeysDoNotCollide(t *testing.T) {
 	}); err != nil {
 		t.Fatal(err)
 	}
-	a := &App{}
+	a := newBareApp()
 	nodes, err := a.remoteProjectNodes()
 	if err != nil {
 		t.Fatal(err)
@@ -97,7 +97,7 @@ func TestRemoteProjectTreeIdentityIncludesHost(t *testing.T) {
 	}); err != nil {
 		t.Fatal(err)
 	}
-	a := &App{}
+	a := newBareApp()
 	nodes, err := a.remoteProjectNodes()
 	if err != nil {
 		t.Fatal(err)
@@ -168,9 +168,9 @@ func TestBootstrapNewSessionPublishesTabUpdateForSidebarBlankRow(t *testing.T) {
 		t.Fatalf("bootstrap update state = ready:%v remote:%q, want ready/ready", update.Ready, update.RemoteState)
 	}
 
-	a.remoteTabMu.Lock()
-	reset := a.remoteTabs[meta.ID].Session.Reset
-	a.remoteTabMu.Unlock()
+	a.registry.Mu.Lock()
+	reset := a.registry.Tabs[meta.ID].Session.Reset
+	a.registry.Mu.Unlock()
 	if !reset {
 		t.Fatal("bootstrap did not mark the fresh session as reset")
 	}
@@ -188,9 +188,9 @@ func TestBootstrapNewSessionPublishesTabUpdateForSidebarBlankRow(t *testing.T) {
 	if _, err := a.RemoteTabStatus(meta.ID); err != nil {
 		t.Fatal(err)
 	}
-	a.remoteTabMu.Lock()
-	reset = a.remoteTabs[meta.ID].Session.Reset
-	a.remoteTabMu.Unlock()
+	a.registry.Mu.Lock()
+	reset = a.registry.Tabs[meta.ID].Session.Reset
+	a.registry.Mu.Unlock()
 	if reset {
 		t.Fatal("named status did not clear the fresh-session reset marker")
 	}

@@ -18,12 +18,12 @@ func (a *App) RenameRemoteProjectSession(hostID, workspace, name, title string) 
 		return err
 	}
 
-	a.remoteTabMu.Lock()
+	a.registry.Mu.Lock()
 	var live *remoteTab
 	var liveID string
 	var client *http.Client
 	var base string
-	for _, tab := range a.remoteTabs {
+	for _, tab := range a.registry.Tabs {
 		if tab.Ref.HostID == hostID && tab.Ref.Workspace == workspace && tab.Client != nil {
 			live = tab
 			liveID = tab.Id
@@ -32,7 +32,7 @@ func (a *App) RenameRemoteProjectSession(hostID, workspace, name, title string) 
 			break
 		}
 	}
-	a.remoteTabMu.Unlock()
+	a.registry.Mu.Unlock()
 	if live == nil {
 		return nil
 	}
@@ -41,16 +41,16 @@ func (a *App) RenameRemoteProjectSession(hostID, workspace, name, title string) 
 		if next == "" {
 			next = a.localizedDefaultTopicTitle()
 		}
-		a.remoteTabMu.Lock()
-		current := a.remoteTabs[liveID]
+		a.registry.Mu.Lock()
+		current := a.registry.Tabs[liveID]
 		if current != live || current.Client != client || !current.Session.Reset {
-			a.remoteTabMu.Unlock()
+			a.registry.Mu.Unlock()
 			return nil
 		}
 		changed := current.TopicTitle != next
 		current.TopicTitle = next
 		meta := remoteTabMetaLocked(current)
-		a.remoteTabMu.Unlock()
+		a.registry.Mu.Unlock()
 		if changed {
 			a.emitRemoteEvent("remote-tab:updated", meta)
 			a.saveTabsFromRemote()
@@ -74,10 +74,10 @@ func (a *App) RenameRemoteProjectSession(hostID, workspace, name, title string) 
 		if next == "" {
 			next = remoteWorkspaceName(workspace)
 		}
-		a.remoteTabMu.Lock()
-		current := a.remoteTabs[liveID]
+		a.registry.Mu.Lock()
+		current := a.registry.Tabs[liveID]
 		if current != live || current.Client != client {
-			a.remoteTabMu.Unlock()
+			a.registry.Mu.Unlock()
 			return nil
 		}
 		changed := current.TopicTitle != next
@@ -85,7 +85,7 @@ func (a *App) RenameRemoteProjectSession(hostID, workspace, name, title string) 
 			current.TopicTitle = next
 		}
 		meta := remoteTabMetaLocked(current)
-		a.remoteTabMu.Unlock()
+		a.registry.Mu.Unlock()
 		if changed {
 			a.emitRemoteEvent("remote-tab:updated", meta)
 			a.saveTabsFromRemote()
@@ -108,17 +108,17 @@ func (a *App) resumeRemoteTabSessionPathForSelection(tabID, name, sessionPath, s
 }
 
 func (a *App) resumeRemoteTabSessionPathForOpenSelection(tabID, name, sessionPath, sessionTitle string, selectionRevision uint64, previous *remoteTabOpenSelection) bool {
-	a.remoteTabMu.Lock()
-	tab := a.remoteTabs[tabID]
-	a.remoteTabMu.Unlock()
+	a.registry.Mu.Lock()
+	tab := a.registry.Tabs[tabID]
+	a.registry.Mu.Unlock()
 	if tab == nil {
 		return true
 	}
 	tab.SessionMu.Lock()
 	defer tab.SessionMu.Unlock()
-	a.remoteTabMu.Lock()
-	if a.remoteTabs[tabID] != tab || (selectionRevision != 0 && tab.SelectionRevision != selectionRevision) {
-		a.remoteTabMu.Unlock()
+	a.registry.Mu.Lock()
+	if a.registry.Tabs[tabID] != tab || (selectionRevision != 0 && tab.SelectionRevision != selectionRevision) {
+		a.registry.Mu.Unlock()
 		return true
 	}
 	if tab.Client == nil || tab.State != "ready" {
@@ -131,10 +131,10 @@ func (a *App) resumeRemoteTabSessionPathForOpenSelection(tabID, name, sessionPat
 				Name: strings.TrimSpace(name), Path: strings.TrimSpace(sessionPath), Title: strings.TrimSpace(sessionTitle),
 				Revision: selectionRevision, Deferred: true, IdentityCommitted: true, Previous: previous,
 			})
-			a.remoteTabMu.Unlock()
+			a.registry.Mu.Unlock()
 			return true
 		}
-		a.remoteTabMu.Unlock()
+		a.registry.Mu.Unlock()
 		return false
 	}
 	consumeQueuedRemoteTabOpenSelectionLocked(tab, selectionRevision)
@@ -143,7 +143,7 @@ func (a *App) resumeRemoteTabSessionPathForOpenSelection(tabID, name, sessionPat
 		targetPath: tab.Routing.CurrentPath, pathRevision: tab.Routing.PathRevision,
 		selectionRevision: tab.SelectionRevision, previousSelection: previous,
 	}
-	a.remoteTabMu.Unlock()
+	a.registry.Mu.Unlock()
 
 	ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
 	defer cancel()
@@ -188,8 +188,8 @@ func (a *App) resumeRemoteTabSessionPathForOpenSelection(tabID, name, sessionPat
 			if reconcileErr != nil || current.Path == "" {
 				// Do not publish either transcript from an unconfirmed generation.
 				// A fresh attach resolves Serve's current session before ready.
-				if startRetry := a.reconnectRemoteTabGeneration(tabID, gen); startRetry {
-					procutil.GoRemoteTabSafe(&a.remoteTabTasks, "remoteTabResumeReattach", func() { a.reattachRemoteTab(tabID) }, a.panicSink)
+				if startRetry := a.registry.ReconnectRemoteTabGeneration(tabID, gen); startRetry {
+					procutil.GoRemoteTabSafe(&a.registry.Tasks, "remoteTabResumeReattach", func() { a.reattachRemoteTab(tabID) }, a.panicSink)
 				}
 				return true
 			}
@@ -218,7 +218,7 @@ func (a *App) resumeRemoteTabSessionPathForOpenSelection(tabID, name, sessionPat
 			a.clearRemoteTabSpectator(tabID, gen)
 			return true
 		}
-		procutil.GoRemoteTabSafe(&a.remoteTabTasks, "remoteTabResumeStatus", func() { _, _ = a.RemoteTabStatus(tabID) }, a.panicSink)
+		procutil.GoRemoteTabSafe(&a.registry.Tasks, "remoteTabResumeStatus", func() { _, _ = a.RemoteTabStatus(tabID) }, a.panicSink)
 		return true
 	}
 	return a.completeRemoteTabResumeFailure(tabID, tab, client, gen, failureRoute, fmt.Sprintf("remote session %q not found", name))
@@ -297,10 +297,10 @@ func (a *App) SetRemoteTabModel(tabID, ref string) error {
 	}
 	a.remoteTabModelMu.Lock()
 	defer a.remoteTabModelMu.Unlock()
-	a.remoteTabMu.Lock()
-	tab := a.remoteTabs[tabID]
+	a.registry.Mu.Lock()
+	tab := a.registry.Tabs[tabID]
 	if tab == nil {
-		a.remoteTabMu.Unlock()
+		a.registry.Mu.Unlock()
 		return fmt.Errorf("remote tab %q is not connected", tabID)
 	}
 	hostID := tab.Ref.HostID
@@ -310,7 +310,7 @@ func (a *App) SetRemoteTabModel(tabID, ref string) error {
 	expectedGen := tab.Gen
 	client, base := tab.Client, tab.Base
 	usable := client != nil && tab.State == "ready"
-	a.remoteTabMu.Unlock()
+	a.registry.Mu.Unlock()
 	localProxy := a.remoteTabLocalProxy(tabID)
 
 	next := ref
@@ -360,23 +360,23 @@ func (a *App) SetRemoteTabModel(tabID, ref string) error {
 
 	tab.RouteEventMu.Lock()
 	defer tab.RouteEventMu.Unlock()
-	a.remoteTabMu.Lock()
-	current := a.remoteTabs[tabID]
+	a.registry.Mu.Lock()
+	current := a.registry.Tabs[tabID]
 	if current != tab || current.Client != client || current.Gen != expectedGen {
-		a.remoteTabMu.Unlock()
+		a.registry.Mu.Unlock()
 		return fmt.Errorf("remote tab %q closed while switching model", tabID)
 	}
 	if current.Routing.CurrentPath != expectedPath {
 		// The fenced request changed the session that was visible when it began,
 		// but another client has since promoted a newer foreground route. Do not
 		// label that newer session with the older session's model response.
-		a.remoteTabMu.Unlock()
+		a.registry.Mu.Unlock()
 		return nil
 	}
 	current.Model = next
 	current.ModelSeq = remoteTabModelSeq.Add(1)
 	meta := remoteTabMetaLocked(current)
-	a.remoteTabMu.Unlock()
+	a.registry.Mu.Unlock()
 	a.saveTabsFromRemote()
 	a.emitRemoteEvent("remote-tab:updated", meta)
 	return nil
@@ -396,9 +396,9 @@ func (a *App) remoteTabLocalProxy(tabID string) bool {
 }
 
 func (a *App) remoteTabHostID(tabID string) (string, bool) {
-	a.remoteTabMu.Lock()
-	defer a.remoteTabMu.Unlock()
-	if tab := a.remoteTabs[tabID]; tab != nil {
+	a.registry.Mu.Lock()
+	defer a.registry.Mu.Unlock()
+	if tab := a.registry.Tabs[tabID]; tab != nil {
 		return tab.Ref.HostID, true
 	}
 	return "", false
@@ -473,10 +473,10 @@ func (a *App) SummarizeRemoteTab(tabID string, turn int, mode string) error {
 }
 
 func (a *App) refreshRemoteTabTitle(tabID string) {
-	a.remoteTabMu.Lock()
-	tab := a.remoteTabs[tabID]
+	a.registry.Mu.Lock()
+	tab := a.registry.Tabs[tabID]
 	if tab == nil || tab.Client == nil {
-		a.remoteTabMu.Unlock()
+		a.registry.Mu.Unlock()
 		return
 	}
 	client, base, gen, expectedPath := tab.Client, tab.Base, tab.Gen, tab.Routing.CurrentPath
@@ -487,19 +487,19 @@ func (a *App) refreshRemoteTabTitle(tabID string) {
 		refreshPath = "\x00"
 	}
 	if tab.TitleRefresh.Path == refreshPath {
-		a.remoteTabMu.Unlock()
+		a.registry.Mu.Unlock()
 		return
 	}
 	tab.TitleRefresh.Seq++
 	refreshSeq := tab.TitleRefresh.Seq
 	tab.TitleRefresh.Path = refreshPath
-	a.remoteTabMu.Unlock()
+	a.registry.Mu.Unlock()
 	defer func() {
-		a.remoteTabMu.Lock()
-		if current := a.remoteTabs[tabID]; current == tab && current.TitleRefresh.Seq == refreshSeq {
+		a.registry.Mu.Lock()
+		if current := a.registry.Tabs[tabID]; current == tab && current.TitleRefresh.Seq == refreshSeq {
 			current.TitleRefresh.Path = ""
 		}
-		a.remoteTabMu.Unlock()
+		a.registry.Mu.Unlock()
 	}()
 
 	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
@@ -532,10 +532,10 @@ func (a *App) refreshRemoteTabTitle(tabID string) {
 func (a *App) adoptRemoteTabTitleListing(tabID string, tab *remoteTab, client *http.Client, gen uint64, expectedPath string, entry serveSessionEntry) bool {
 	tab.RouteEventMu.Lock()
 	defer tab.RouteEventMu.Unlock()
-	a.remoteTabMu.Lock()
-	current := a.remoteTabs[tabID]
+	a.registry.Mu.Lock()
+	current := a.registry.Tabs[tabID]
 	if current != tab || current.Client != client || current.Gen != gen || current.Routing.CurrentPath != expectedPath {
-		a.remoteTabMu.Unlock()
+		a.registry.Mu.Unlock()
 		return false
 	}
 	// Linearize the durable identity before migrating the synthetic blank's
@@ -556,7 +556,7 @@ func (a *App) adoptRemoteTabTitleListing(tabID string, tab *remoteTab, client *h
 		current.Routing.Revision++
 	}
 	meta := remoteTabMetaLocked(current)
-	a.remoteTabMu.Unlock()
+	a.registry.Mu.Unlock()
 	if changed || identityChanged {
 		a.emitRemoteEvent("remote-tab:updated", meta)
 		a.saveTabsFromRemote()
@@ -567,12 +567,12 @@ func (a *App) adoptRemoteTabTitleListing(tabID string, tab *remoteTab, client *h
 func (a *App) applyRemoteTabTitleOverride(tabID string, tab *remoteTab, client *http.Client, gen uint64, entry serveSessionEntry, override string) {
 	tab.RouteEventMu.Lock()
 	defer tab.RouteEventMu.Unlock()
-	a.remoteTabMu.Lock()
-	current := a.remoteTabs[tabID]
+	a.registry.Mu.Lock()
+	current := a.registry.Tabs[tabID]
 	if current != tab || current.Client != client || current.Gen != gen ||
 		current.Session.Name != entry.Name || current.Session.Path != entry.Path ||
 		current.Routing.CurrentPath != entry.Path {
-		a.remoteTabMu.Unlock()
+		a.registry.Mu.Unlock()
 		return
 	}
 	changed := current.TopicTitle != override
@@ -580,7 +580,7 @@ func (a *App) applyRemoteTabTitleOverride(tabID string, tab *remoteTab, client *
 		current.TopicTitle = override
 	}
 	meta := remoteTabMetaLocked(current)
-	a.remoteTabMu.Unlock()
+	a.registry.Mu.Unlock()
 	if changed {
 		a.emitRemoteEvent("remote-tab:updated", meta)
 		a.saveTabsFromRemote()
@@ -599,23 +599,23 @@ func (a *App) ClearRemoteTabSession(tabID string) error {
 }
 
 func (a *App) rotateRemoteTabSession(tabID, path string) error {
-	a.remoteTabMu.Lock()
-	tab := a.remoteTabs[tabID]
+	a.registry.Mu.Lock()
+	tab := a.registry.Tabs[tabID]
 	if tab == nil {
-		a.remoteTabMu.Unlock()
+		a.registry.Mu.Unlock()
 		return fmt.Errorf("remote tab %q is not connected", tabID)
 	}
-	a.remoteTabMu.Unlock()
+	a.registry.Mu.Unlock()
 	tab.SessionMu.Lock()
 	defer tab.SessionMu.Unlock()
-	a.remoteTabMu.Lock()
-	if a.remoteTabs[tabID] != tab {
-		a.remoteTabMu.Unlock()
+	a.registry.Mu.Lock()
+	if a.registry.Tabs[tabID] != tab {
+		a.registry.Mu.Unlock()
 		return fmt.Errorf("remote tab %q closed while starting a new session", tabID)
 	}
 	if tab.Client == nil {
 		if path != "/new" {
-			a.remoteTabMu.Unlock()
+			a.registry.Mu.Unlock()
 			return fmt.Errorf("remote tab %q is not connected", tabID)
 		}
 		tab.Session.NewSession = true
@@ -626,13 +626,13 @@ func (a *App) rotateRemoteTabSession(tabID, path string) error {
 			tab.Routing.PathRevision++
 		}
 		tab.Routing.Revision++
-		a.remoteTabMu.Unlock()
+		a.registry.Mu.Unlock()
 		return nil
 	}
 	client, base := tab.Client, tab.Base
 	requestPath := tab.Routing.CurrentPath
 	requestPathRevision := tab.Routing.PathRevision
-	a.remoteTabMu.Unlock()
+	a.registry.Mu.Unlock()
 
 	ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
 	defer cancel()
@@ -647,14 +647,14 @@ func (a *App) rotateRemoteTabSession(tabID, path string) error {
 	title := a.localizedDefaultTopicTitle()
 	tab.RouteEventMu.Lock()
 	defer tab.RouteEventMu.Unlock()
-	a.remoteTabMu.Lock()
-	if a.remoteTabs[tabID] != tab || tab.Client != client {
-		a.remoteTabMu.Unlock()
+	a.registry.Mu.Lock()
+	if a.registry.Tabs[tabID] != tab || tab.Client != client {
+		a.registry.Mu.Unlock()
 		return fmt.Errorf("remote tab %q changed while starting a new session", tabID)
 	}
 	if tab.Routing.PathRevision != requestPathRevision || tab.Routing.CurrentPath != requestPath {
 		alreadyAdopted := tab.Routing.CurrentPath == target.Path
-		a.remoteTabMu.Unlock()
+		a.registry.Mu.Unlock()
 		if alreadyAdopted {
 			a.saveTabsFromRemote()
 		}
@@ -679,9 +679,9 @@ func (a *App) rotateRemoteTabSession(tabID, path string) error {
 	tab.Runtime.CancelRequested = false
 	tab.Runtime.Cancellable = false
 	meta := remoteTabMetaLocked(tab)
-	a.remoteTabMu.Unlock()
+	a.registry.Mu.Unlock()
 	a.emitRemoteEvent("remote-tab:updated", meta)
 	a.saveTabsFromRemote()
-	a.emitRemoteTabStateLocked(tab, "ready", "")
+	a.registry.EmitRemoteTabStateLocked(tab, "ready", "")
 	return nil
 }

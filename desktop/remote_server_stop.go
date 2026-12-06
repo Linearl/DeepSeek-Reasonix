@@ -12,8 +12,8 @@ func (a *App) StopRemoteServer(hostID, workspace string) error {
 		parked := a.parkRemoteTabsForServer(hostID, workspace, "serve_down", "Remote server stopped.")
 		if err := rt.StopServer(hostID, workspace); err != nil {
 			for _, tabID := range parked {
-				a.emitRemoteTabState(tabID, "connecting", "")
-				procutil.GoRemoteTabSafe(&a.remoteTabTasks, "remoteTabServe", func() { a.bootstrapRemoteTab(tabID, hostID, workspace) }, a.panicSink)
+				a.registry.EmitRemoteTabState(tabID, "connecting", "")
+				procutil.GoRemoteTabSafe(&a.registry.Tasks, "remoteTabServe", func() { a.bootstrapRemoteTab(tabID, hostID, workspace) }, a.panicSink)
 			}
 			return err
 		}

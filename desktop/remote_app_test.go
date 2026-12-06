@@ -8,6 +8,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	desktopremote "reasonix/desktop/internal/desktop/remote"
 	"strings"
 	"sync"
 	"testing"
@@ -65,7 +66,7 @@ func TestReloadServeProvidersCancelsBusyTurn(t *testing.T) {
 	srv := httptest.NewServer(mux)
 	defer srv.Close()
 
-	mgr := newDesktopRemoteManager(&App{})
+	mgr := newDesktopRemoteManager(newBareApp())
 	mgr.mu.Lock()
 	mgr.hosts["box"] = &managedHost{serves: map[string]*serveEntry{
 		"ws": {view: RemoteServerView{LocalURL: srv.URL + "/"}, token: "tok"},
@@ -107,7 +108,7 @@ func TestReloadServeProvidersRejectsReplacedHostGeneration(t *testing.T) {
 	mux.HandleFunc("POST /providers/reload", func(w http.ResponseWriter, _ *http.Request) { reloadCalls++; w.WriteHeader(http.StatusNoContent) })
 	srv := httptest.NewServer(mux)
 	defer srv.Close()
-	mgr := newDesktopRemoteManager(&App{})
+	mgr := newDesktopRemoteManager(newBareApp())
 	old := &managedHost{serves: map[string]*serveEntry{"ws": {view: RemoteServerView{LocalURL: srv.URL}, token: "old"}}}
 	mgr.hosts["box"] = old
 	mgr.hosts["box"] = &managedHost{serves: map[string]*serveEntry{"ws": {view: RemoteServerView{LocalURL: srv.URL}, token: "new"}}}
@@ -270,7 +271,10 @@ func (f *fakeRemoteKernel) CheckPlatform(_ context.Context, hostID string) error
 func (f *fakeRemoteKernel) Close() error { f.closed = true; return nil }
 
 func appWithFakeKernel(fake *fakeRemoteKernel) *App {
-	a := &App{ctx: context.Background()}
+	a := newBareApp()
+	a.ctx = context.Background()
+	a.registry = desktopremote.NewRegistry()
+	a.registry = desktopremote.NewRegistry()
 	a.remoteRuntime = fake
 	return a
 }
@@ -338,7 +342,9 @@ func TestConfirmRemoteSecretDelegatesWithoutPersisting(t *testing.T) {
 // TestRemoteStatusBridgesToAsyncEmitter verifies a kernel status callback lands
 // on the async emitter as a remote:status event.
 func TestRemoteStatusBridgesToAsyncEmitter(t *testing.T) {
-	a := &App{ctx: context.Background()}
+	a := newBareApp()
+	a.ctx = context.Background()
+	a.registry = desktopremote.NewRegistry()
 	events := make(chan runtimeEventEnvelope, 4)
 	a.runtimeEvents.EmitFn = func(ctx context.Context, name string, payload ...any) {
 		events <- runtimeEventEnvelope{Ctx: ctx, Name: name, Payload: payload}
@@ -379,7 +385,7 @@ func TestUpdateHostPreservesHiddenFields(t *testing.T) {
 	t.Setenv("REASONIX_HOME", home)
 	t.Setenv("HOME", home)
 
-	mgr := newDesktopRemoteManager(&App{})
+	mgr := newDesktopRemoteManager(newBareApp())
 	// Seed a host with credential refs + a forward via the kernel config API.
 	if err := editUserConfig(func(c *config.Config) error {
 		return c.UpsertRemoteHost(config.RemoteHostEntry{
@@ -429,7 +435,7 @@ func TestUpdateHostStopsCredentialWatchdogWhenLocalProxyDisabled(t *testing.T) {
 	}
 
 	watchCtx, cancel := context.WithCancel(context.Background())
-	mgr := newDesktopRemoteManager(&App{})
+	mgr := newDesktopRemoteManager(newBareApp())
 	mh := &managedHost{}
 	mh.credWatch.cancel = cancel
 	mh.credWatch.workspace = "/srv/app"
@@ -466,7 +472,7 @@ func TestSSHConfigReimportPreservesReasonixSettings(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	mgr := newDesktopRemoteManager(&App{})
+	mgr := newDesktopRemoteManager(newBareApp())
 	if _, err := mgr.AddHost(RemoteHostInput{
 		Label: "box", Host: "box", UseSSHConfig: true, PreserveExistingSettings: true,
 	}); err != nil {
@@ -493,7 +499,7 @@ func TestRemoteHostCredentialsStayOutOfConfigAndCanBeCleared(t *testing.T) {
 	t.Setenv("REASONIX_HOME", home)
 	t.Setenv("HOME", home)
 
-	mgr := newDesktopRemoteManager(&App{})
+	mgr := newDesktopRemoteManager(newBareApp())
 	in := RemoteHostInput{
 		Label: "secure-box", Host: "10.0.0.12", Port: 22, User: "dev", ServeInstall: "auto",
 		Password: "server-password", KeyPassphrase: "private-key-passphrase",
@@ -585,7 +591,7 @@ func TestClearRemoteHostCredentialDoesNotDeleteUserManagedEnv(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	mgr := newDesktopRemoteManager(&App{})
+	mgr := newDesktopRemoteManager(newBareApp())
 	if _, err := mgr.UpdateHost("shared-box", RemoteHostInput{
 		Label: "shared-box", Host: "10.0.0.15", Port: 22, User: "dev", ServeInstall: "auto", ClearPassword: true,
 	}); err != nil {
@@ -609,7 +615,7 @@ func TestRemoteHostCredentialWriteRollsBackOnFailure(t *testing.T) {
 	t.Setenv("REASONIX_HOME", home)
 	t.Setenv("HOME", home)
 
-	mgr := newDesktopRemoteManager(&App{})
+	mgr := newDesktopRemoteManager(newBareApp())
 	_, err := mgr.AddHost(RemoteHostInput{
 		Label: "rollback-box", Host: "10.0.0.19", Port: 22, User: "dev", ServeInstall: "auto",
 		Password: "must-not-remain", KeyPassphrase: "invalid\npassphrase",
@@ -642,7 +648,7 @@ func TestScanSSHConfigReturnsNonNil(t *testing.T) {
 	t.Setenv("REASONIX_HOME", home)
 	t.Setenv("HOME", home) // no ~/.ssh/config here => empty result
 	t.Setenv("USERPROFILE", home)
-	mgr := newDesktopRemoteManager(&App{})
+	mgr := newDesktopRemoteManager(newBareApp())
 	out, err := mgr.ScanSSHConfig()
 	if err != nil {
 		t.Fatalf("ScanSSHConfig: %v", err)
@@ -665,7 +671,7 @@ func TestScanSSHConfigPreservesAliasInsteadOfSnapshottingEffectiveFields(t *test
 	if err := os.WriteFile(filepath.Join(sshDir, "config"), []byte(configBody), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	mgr := newDesktopRemoteManager(&App{})
+	mgr := newDesktopRemoteManager(newBareApp())
 	out, err := mgr.ScanSSHConfig()
 	if err != nil {
 		t.Fatal(err)
@@ -689,7 +695,9 @@ func TestOpenRemoteWorkspacePersistsLastWorkspace(t *testing.T) {
 	home := t.TempDir()
 	t.Setenv("REASONIX_HOME", home)
 	t.Setenv("HOME", home)
-	a := &App{ctx: context.Background()}
+	a := newBareApp()
+	a.ctx = context.Background()
+	a.registry = desktopremote.NewRegistry()
 	if err := saveLastRemoteWorkspace("box", "/home/dev/app"); err != nil {
 		t.Fatal(err)
 	}
