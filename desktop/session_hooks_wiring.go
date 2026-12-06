@@ -12,4 +12,5 @@ func init() {
 		invalidateTopicSessionIndexForPath, removeSessionOwnedResidue)
 	session.SetTitleReaderHooks(readFileWithTimeout)
 	session.SetSessionMetaPredicates(sessionInfoIsAutomaticRecovery, sessionInfoIsUnmodifiedRecoveryCopy)
+	session.SetSessionRuntimeKeyFn(sessionRuntimeKey)
 }

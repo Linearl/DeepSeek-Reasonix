@@ -1,9 +1,9 @@
 package main
 
 import (
-	"reasonix/desktop/internal/desktop/session"
 	"bytes"
 	"context"
+	"reasonix/desktop/internal/desktop/session"
 	"reasonix/internal/diff"
 
 	"crypto/sha256"

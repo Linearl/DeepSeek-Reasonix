@@ -1,4 +1,5 @@
 package main
+
 // tl1340：投递泵准入代码门 + 注入决策可观测化。
 //
 // 职责边界（与 internal/sessioncollab/admission.go 的分工）：

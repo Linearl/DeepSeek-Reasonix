@@ -7,7 +7,6 @@ package main
 // 域调用保持 main 直调；方法收口延 G 批。tabcore 类型经 tabcore.* 引用。
 
 import (
-	"reasonix/desktop/internal/desktop/session"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -15,6 +14,7 @@ import (
 	"maps"
 	"os"
 	"path/filepath"
+	"reasonix/desktop/internal/desktop/session"
 	"slices"
 	"strings"
 	"time"

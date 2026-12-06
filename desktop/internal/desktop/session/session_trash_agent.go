@@ -1,4 +1,8 @@
-package main
+package session
+
+// 迁移自根（tl2011 波2 S3b 轻簇：agent 工具 trash 面装配体；分层归属=域服务——
+// App 壳只做 metas 取数与委托）。tl1710 双通道纪律注释（复用 Trash 页链路、
+// 不另起第二真相源）随符号走。
 
 import (
 	"path/filepath"
@@ -17,8 +21,8 @@ import (
 // → listTrashedSessionBuckets), so the agent's view of the trash cannot drift
 // from the user's; hasTurn is probed from the bucket transcript itself with
 // the same probe delete_session's impact uses.
-func (a *App) agentTrashList() ([]agent.TrashEntry, error) {
-	metas := a.ListTrashedSessions()
+// AgentTrashEntriesFromMetas：装配主体（迁移前 (a *App).agentTrashList 循环段）。
+func AgentTrashEntriesFromMetas(metas []SessionMeta) ([]agent.TrashEntry, error) {
 	entries := make([]agent.TrashEntry, 0, len(metas))
 	for _, m := range metas {
 		title := strings.TrimSpace(m.Title)
@@ -38,13 +42,4 @@ func (a *App) agentTrashList() ([]agent.TrashEntry, error) {
 		})
 	}
 	return entries, nil
-}
-
-// agentTrashRestore restores one trashed session through the Trash page's own
-// channel (RestoreSession → restoreSession): the destroy/open/cleanup-pending
-// guards, the artifact conflict preflight, the topic-index/grouping heal and
-// the tree-change broadcast all run — nothing about the restore is re-implemented
-// here (task tl1710 件2; non-goal: no file-level bypass of the host).
-func (a *App) agentTrashRestore(path string) error {
-	return a.RestoreSession(path)
 }
