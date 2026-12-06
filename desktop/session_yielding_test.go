@@ -1,5 +1,8 @@
 package main
 
+// 迁移说明（tl2011 波4 R2）：fixture 直戳 App.tabs 并经 hook 注入 tab 路径——
+// App 缝测试留根；协议域实现已迁 internal/desktop/session/session_yielding.go。
+
 import (
 	"os"
 	"path/filepath"

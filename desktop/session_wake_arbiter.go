@@ -28,167 +28,14 @@ package main
 // 三振预算、恢复点次序、面板交互全部原样；改的只是「谁来做状态判定」。
 
 import (
+	"maps"
 	"reasonix/desktop/internal/desktop/appstate"
 	"strings"
-	"time"
 
+	"reasonix/desktop/internal/desktop/session"
 	"reasonix/internal/agent"
 	"reasonix/internal/control"
 )
-
-// wakeOwner 回答「谁负责」：本进程内该会话的开轮责任方。
-type wakeOwner string
-
-const (
-	// wakeOwnerNone 本进程没有任何机制负责——触发源可以按需拉起。
-	wakeOwnerNone wakeOwner = "none"
-	// wakeOwnerLiveTab 可见 tab 的活 runtime 负责（Ctrl 已发布）。
-	wakeOwnerLiveTab wakeOwner = "live_tab"
-	// wakeOwnerDetached detached runtime 负责（tab 关了工作还在）。
-	wakeOwnerDetached wakeOwner = "detached"
-	// wakeOwnerBuilding 构建在飞（buildCancel != nil）——机制已运行，重复拉起
-	// 会竞争出第二次构建（1185 反向判据：表现为偶发双份回答）。
-	wakeOwnerBuilding wakeOwner = "building"
-)
-
-// wakeVerdict 是 canWakeSession 的裁定：tab/runtime/lease 三态快照 + 责任方。
-// 字段全部是只读快照，调用方不得据以修改任何状态。
-type wakeVerdict struct {
-	// Owner 是本进程当前的开轮责任方（none = 无人负责，可拉起）。
-	Owner wakeOwner
-	// Unaddressable：会话路径为空/无法建立运行时键——fail-closed，永不可拉起。
-	Unaddressable bool
-	// HasSurface：tab 态——本进程存在绑定该会话的表面（含 skeleton，含 detached）。
-	HasSurface bool
-	// RuntimeLive：runtime 态——Ctrl 已发布或构建在飞（任务 1185 判据，本文件
-	// 是该判据的唯一出处；sessionHasLiveRuntimeForPath 是它的薄委托）。
-	RuntimeLive bool
-	// LeaseHeldElsewhere：lease 态——某绑定表面记着 StartupErrLeaseHeld（上次
-	// 构建因会话租约被他处持有而失败）。此时拉起只会撞锁空转，仲裁层否。
-	LeaseHeldElsewhere bool
-	// ReadOnly / Spectator：任一活 runtime 表面的只读/旁观标记（记账与归因用；
-	// 投递面本就排除它们，见 wakeSurfaceLive）。
-	ReadOnly  bool
-	Spectator bool
-}
-
-// OwnedLive 报告本进程已有活机制负责该会话——触发源应当让位（covered），
-// 不得再拉起。这正是 1185 收窄后的判据。
-func (v wakeVerdict) OwnedLive() bool { return v.RuntimeLive }
-
-// CanStandUp 报告仲裁层是否允许按需拉起：无任何活机制负责，租约不在他处，
-// 且会话路径可寻址。
-func (v wakeVerdict) CanStandUp() bool {
-	return !v.Unaddressable && !v.RuntimeLive && !v.LeaseHeldElsewhere
-}
-
-// BlockReason 给出排除原因（记账用）；可拉起时返回空串。
-func (v wakeVerdict) BlockReason() string {
-	switch {
-	case v.Unaddressable:
-		return "no_session_path"
-	case v.RuntimeLive:
-		return "owned:" + string(v.Owner)
-	case v.LeaseHeldElsewhere:
-		return "lease_held_elsewhere"
-	default:
-		return ""
-	}
-}
-
-// skipOutcome 把裁定映射成账本 outcome：责任方已在 = owned（让位而非失败），
-// 其余排除 = skipped。
-func (v wakeVerdict) skipOutcome() appstate.WakeOutcome {
-	if v.RuntimeLive {
-		return wakeOwned
-	}
-	return wakeSkipped
-}
-
-// wakeSurfaceLive 是「这个表面能否承接投递/开轮」的唯一判据：活 runtime
-// （Ctrl 已发布）+ 可写 + 非旁观 + 未移除。1185 的 skeleton 语义（Ctrl=nil
-// 不算活）由此单点定义——四个触发源的投递面扫描全部经它判定。
-func wakeSurfaceLive(tab *WorkspaceTab) bool {
-	return tab != nil && !tab.Removed && tab.Ctrl != nil && !tab.ReadOnly && !tab.Takeover.Spectator
-}
-
-// canWakeSession 回答唯一问题：「此会话是否可开轮、谁负责、排除原因」。
-// tab/runtime/lease 三态判定全部收口在这里；空路径 fail-closed（无人负责也
-// 不可拉起——无路径的会话无法建立运行时键）。
-func (a *App) canWakeSession(sessionPath string) wakeVerdict {
-	want := sessionRuntimeKey(sessionPath)
-	if want == "" || a == nil {
-		return wakeVerdict{Owner: wakeOwnerNone, Unaddressable: true}
-	}
-	a.mu.RLock()
-	defer a.mu.RUnlock()
-	v := wakeVerdict{Owner: wakeOwnerNone}
-	promote := func(owner wakeOwner) {
-		// 责任方优先级：可见 tab > detached > 构建在飞（人在哪个面前，谁负责
-		// 的可读性最高）；构建在飞只在没有已发布 runtime 时显露。
-		switch v.Owner {
-		case wakeOwnerNone, wakeOwnerBuilding:
-			v.Owner = owner
-		}
-	}
-	scan := func(tab *WorkspaceTab, liveOwner wakeOwner) {
-		if tab == nil || !tabMatchesSessionKey(tab, want) {
-			return
-		}
-		if liveOwner != wakeOwnerDetached && tab.Removed {
-			return
-		}
-		v.HasSurface = true
-		switch {
-		case tab.Ctrl != nil:
-			v.RuntimeLive = true
-			promote(liveOwner)
-			if tab.ReadOnly {
-				v.ReadOnly = true
-			}
-			if tab.Takeover.Spectator {
-				v.Spectator = true
-			}
-		case tab.BuildCancel != nil:
-			v.RuntimeLive = true
-			promote(wakeOwnerBuilding)
-		}
-		if tab.StartupErrLeaseHeld {
-			v.LeaseHeldElsewhere = true
-		}
-	}
-	for _, tab := range a.tabs {
-		scan(tab, wakeOwnerLiveTab)
-	}
-	for _, tab := range a.detachedSessions {
-		scan(tab, wakeOwnerDetached)
-	}
-	return v
-}
-
-// sessionHasLiveRuntimeForPath 是任务 1185 的种子判据，现为仲裁层 runtime 态
-// 的薄委托（判定本体在 canWakeSession）。保留原名：dormant 反查的 seam 注入
-// 与 build-time 复查两处接线由 TestDormantWiringUsesLiveRuntimeGuard 钉住。
-func (a *App) sessionHasLiveRuntimeForPath(sessionPath string) bool {
-	return a.canWakeSession(sessionPath).RuntimeLive
-}
-
-// wakeTabRuntimeLive 是仲裁层的 per-tab 臂：这张表面（非 removed）是否持有活
-// runtime（Ctrl 已发布或构建在飞）。恢复链③作用在具体 tab 上（tab 可以还没有
-// SessionPath），问的是「这张表面的 runtime 活不活」，与路径臂同判据（1185
-// 语义），同在本文件单点定义。
-func wakeTabRuntimeLive(tab *WorkspaceTab) bool {
-	return tab != nil && !tab.Removed && (tab.Ctrl != nil || tab.BuildCancel != nil)
-}
-
-// wakeTabLiveCtrl 是 per-tab 臂的取用器：触发源从仲裁层拿已发布控制器，
-// 不直接读 tab.Ctrl（源码守卫钉住）。
-func wakeTabLiveCtrl(tab *WorkspaceTab) control.SessionAPI {
-	if !wakeTabRuntimeLive(tab) {
-		return nil
-	}
-	return tab.Ctrl
-}
 
 // dormantWakeCtrlForSessionPath returns the published controller bound to
 // sessionPath across visible tabs AND detached runtimes (controllerForSessionPath
@@ -238,122 +85,6 @@ const (
 	wakeClaimantRestore appstate.WakeClaimant = "restore_chain"  // ③ tab 恢复补链
 	wakeClaimantPanel   appstate.WakeClaimant = "panel_resume"   // ④ 恢复面板
 )
-
-// claimWake 认领一次会话拉起：同一会话同一时刻至多一个认领在飞。并发触发
-// （桥+drain 同窗）时后到者拿到 ok=false，全路短路——这就是 887「桥+drain
-// 双开、双份回答」的幂等闸。认领方必须在动作结束后调用 release（defer 安全：
-// 重复调用是空操作）。空路径 fail-closed：永远认领失败。
-func (a *App) claimWake(sessionPath string, claimant appstate.WakeClaimant) (release func(), ok bool) {
-	noop := func() {}
-	if a == nil {
-		return noop, false
-	}
-	key := sessionRuntimeKey(sessionPath)
-	if key == "" {
-		return noop, false
-	}
-	a.wake.Mu.Lock()
-	defer a.wake.Mu.Unlock()
-	if a.wake.Claims == nil {
-		a.wake.Claims = map[string]appstate.WakeClaim{}
-	}
-	if _, held := a.wake.Claims[key]; held {
-		return noop, false
-	}
-	a.wake.Claims[key] = appstate.WakeClaim{Claimant: claimant, Since: time.Now()}
-	released := false
-	return func() {
-		a.wake.Mu.Lock()
-		defer a.wake.Mu.Unlock()
-		if released {
-			return
-		}
-		released = true
-		// 只撤自己的认领：release 与后续他人认领竞态时不误删。
-		if claim, held := a.wake.Claims[key]; held && claim.Claimant == claimant {
-			delete(a.wake.Claims, key)
-		}
-	}, true
-}
-
-// appstate.WakeOutcome 是账本里的一次开轮结果分类。
-
-const (
-	wakeOpened  appstate.WakeOutcome = "opened"  // 拉起/开轮动作已发生
-	wakeSkipped appstate.WakeOutcome = "skipped" // 仲裁层排除（原因见 Reason）
-	wakeFailed  appstate.WakeOutcome = "failed"  // 动作尝试了但失败
-	wakeOwned   appstate.WakeOutcome = "owned"   // 责任方已在，触发源让位
-	wakeResumed appstate.WakeOutcome = "resumed" // 恢复动作（面板恢复/恢复链清门）已发生
-)
-
-// wakeStandUpInFlightReason 是认领竞争失败的账本原因：三态状态干净、但另一
-// 触发源的拉起已在飞（887 桥+drain 同窗形态的幂等短路）。
-const wakeStandUpInFlightReason = "wake_in_flight"
-
-// recordWakeOutcome 回写一行开轮结果（同一会话保留最近一行：账本回答的是
-// 「现在谁在负责、为什么」，历史归因由日志与 570 回执承载）。
-func (a *App) recordWakeOutcome(entry appstate.WakeLedgerEntry) {
-	if a == nil {
-		return
-	}
-	key := sessionRuntimeKey(entry.SessionPath)
-	if key == "" {
-		return
-	}
-	if entry.At.IsZero() {
-		entry.At = time.Now()
-	}
-	a.wake.Mu.Lock()
-	defer a.wake.Mu.Unlock()
-	if a.wake.Ledger == nil {
-		a.wake.Ledger = map[string]appstate.WakeLedgerEntry{}
-	}
-	a.wake.Ledger[key] = entry
-}
-
-// WakeLedgerFor 查询某会话最近一次开轮结果（验收④：成功/跳过原因可查）。
-func (a *App) WakeLedgerFor(sessionPath string) (appstate.WakeLedgerEntry, bool) {
-	empty := appstate.WakeLedgerEntry{}
-	if a == nil {
-		return empty, false
-	}
-	key := sessionRuntimeKey(sessionPath)
-	if key == "" {
-		return empty, false
-	}
-	a.wake.Mu.Lock()
-	defer a.wake.Mu.Unlock()
-	entry, ok := a.wake.Ledger[key]
-	return entry, ok
-}
-
-// wakeGateResult 是 wakeStandUpGate 的问询结果。
-type wakeGateResult struct {
-	// Granted：仲裁层放行且认领成功——调用方可以拉起，用完后必须调 release。
-	Granted bool
-	// Verdict 是三态快照（无论放行与否都带全）。
-	Verdict wakeVerdict
-	// Reason 在拒绝时非空：三态排除原因（BlockReason）或 wake_in_flight。
-	Reason string
-	// Outcome 是拒绝时的账本分类（owned = 责任方已在让位，skipped = 排除）。
-	Outcome appstate.WakeOutcome
-}
-
-// wakeStandUpGate 是触发源①②「按需拉起」前的统一问询：先问 canWakeSession
-// （三态判定），可拉起再原子认领（幂等）。拒绝时调用方记账（Reason/Outcome
-// 已备好）后让位即可。
-func (a *App) wakeStandUpGate(sessionPath string, claimant appstate.WakeClaimant) (release func(), res wakeGateResult) {
-	noop := func() {}
-	verdict := a.canWakeSession(sessionPath)
-	if !verdict.CanStandUp() {
-		return noop, wakeGateResult{Verdict: verdict, Reason: verdict.BlockReason(), Outcome: verdict.skipOutcome()}
-	}
-	release, ok := a.claimWake(sessionPath, claimant)
-	if !ok {
-		return noop, wakeGateResult{Verdict: verdict, Reason: wakeStandUpInFlightReason, Outcome: wakeSkipped}
-	}
-	return release, wakeGateResult{Granted: true, Verdict: verdict}
-}
 
 // sessionCollabLiveTargets is every place a message can land without first
 // standing anything up: visible tabs bound to a session, plus detached runtimes
@@ -456,3 +187,74 @@ func (a *App) sessionCollabTargets() []sessionCollabTarget {
 	}
 	return out
 }
+
+// ── 波4 R1b 薄壳与别名（仲裁核迁 internal/desktop/session 后的调用面保全）──
+// 分层归属=绑定壳：App 方法签名保形（30+ 消费点零改动），体经包函数委托；
+// 快照取数（tabs/detached）在本壳 a.mu.RLock 内完成——锁获取点留 main
+// （评估报告 §6-2 铁律）。类型/常量/纯函数别名共享包内定义。
+
+type wakeVerdict = session.WakeVerdict
+
+// wakeHostOf 在 a.mu.RLock 内装配 tab 注册表快照（锁获取点留 main）。
+func (a *App) wakeHostOf() *session.WakeHost {
+	a.mu.RLock()
+	defer a.mu.RUnlock()
+	return &session.WakeHost{
+		Tabs:     maps.Clone(a.tabs),
+		Detached: maps.Clone(a.detachedSessions),
+	}
+}
+
+func (a *App) canWakeSession(sessionPath string) wakeVerdict {
+	return session.CanWakeSession(&a.wake, a.wakeHostOf(), sessionPath)
+}
+
+func (a *App) sessionHasLiveRuntimeForPath(sessionPath string) bool {
+	return session.SessionHasLiveRuntimeForPath(&a.wake, a.wakeHostOf(), sessionPath)
+}
+
+func (a *App) claimWake(sessionPath string, claimant appstate.WakeClaimant) (release func(), ok bool) {
+	return session.ClaimWake(&a.wake, sessionPath, claimant)
+}
+
+func (a *App) recordWakeOutcome(entry appstate.WakeLedgerEntry) {
+	session.RecordWakeOutcome(&a.wake, entry)
+}
+
+func (a *App) WakeLedgerFor(sessionPath string) (appstate.WakeLedgerEntry, bool) {
+	return session.WakeLedgerFor(&a.wake, sessionPath)
+}
+
+func (a *App) wakeStandUpGate(sessionPath string, claimant appstate.WakeClaimant) (release func(), res session.WakeGateResult) {
+	return session.WakeStandUpGate(&a.wake, a.wakeHostOf(), sessionPath, claimant)
+}
+
+func wakeSurfaceLive(tab *WorkspaceTab) bool { return session.WakeSurfaceLive(tab) }
+
+func wakeTabRuntimeLive(tab *WorkspaceTab) bool { return session.WakeTabRuntimeLive(tab) }
+
+func wakeTabLiveCtrl(tab *WorkspaceTab) control.SessionAPI { return session.WakeTabLiveCtrl(tab) }
+
+func tabMatchesSessionKeyDispatch(tab *WorkspaceTab, want string) bool {
+	return session.TabMatchesSessionKey(tab, want)
+}
+
+const (
+	wakeOpened  = session.WakeOpened
+	wakeSkipped = session.WakeSkipped
+	wakeFailed  = session.WakeFailed
+	wakeOwned   = session.WakeOwned
+	wakeResumed = session.WakeResumed
+)
+
+const wakeStandUpInFlightReason = session.WakeStandUpInFlightReason
+
+// wakeOwner* 常量别名（root 测试消费；包内 WakeOwner* 为权威名）。
+const (
+	wakeOwnerNone     = session.WakeOwnerNone
+	wakeOwnerLiveTab  = session.WakeOwnerLiveTab
+	wakeOwnerDetached = session.WakeOwnerDetached
+	wakeOwnerBuilding = session.WakeOwnerBuilding
+)
+
+type wakeGateResult = session.WakeGateResult
