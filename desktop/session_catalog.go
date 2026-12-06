@@ -7,6 +7,7 @@ import (
 	"os"
 	"path/filepath"
 	"reasonix/desktop/internal/desktop/appstate"
+	"reasonix/desktop/internal/desktop/session"
 	"slices"
 	"strings"
 	"time"
@@ -14,21 +15,7 @@ import (
 	"reasonix/internal/agent"
 	"reasonix/internal/history"
 	"reasonix/internal/sessioncatalog"
-	"reasonix/internal/stats"
-	"reasonix/internal/taskcatalog"
 )
-
-const sessionCatalogMetadataSyncTimeout = 30 * time.Second
-
-// tl1413: rename-scoped bound for the synchronous metadata push in
-// finishTopicRename. Deliberately far shorter than sessionCatalogMetadataSyncTimeout:
-// this wait happens inside the RenameTopic IPC call, so a wedged catalog
-// writer must not stall the user's rename — past the timeout the async
-// convergence path (requestSessionCatalogMetadataSync + changed-v2 events)
-// still lands the title.
-const topicRenameCatalogSyncTimeout = 2 * time.Second
-
-const desktopSessionCatalogPersistObserverKey = "desktop-session-catalog"
 
 type desktopSessionCatalogPersistObserver struct{ app *App }
 
@@ -58,138 +45,11 @@ func (observer desktopSessionCatalogPersistObserver) EnqueueSessionPersist(event
 	}, path)
 }
 
-type SessionCatalogStatus struct {
-	State           string `json:"state"`
-	Mode            string `json:"mode"`
-	Revision        uint64 `json:"revision"`
-	Indexed         int64  `json:"indexed"`
-	Total           int64  `json:"total"`
-	RepairPending   int64  `json:"repairPending"`
-	RepairActive    int64  `json:"repairActive"`
-	RepairDeferred  int64  `json:"repairDeferred"`
-	RepairBlocked   int64  `json:"repairBlocked"`
-	NextRepairAt    int64  `json:"nextRepairAt,omitempty"`
-	CanRebuild      bool   `json:"canRebuild"`
-	LastError       string `json:"lastError,omitempty"`
-	QuarantinedPath string `json:"quarantinedPath,omitempty"`
-}
-
-type ProjectTreeSnapshot struct {
-	Revision     uint64               `json:"revision"`
-	Projects     []ProjectNode        `json:"projects"`
-	Catalog      SessionCatalogStatus `json:"catalog"`
-	Indexed      int64                `json:"indexed"`
-	Total        int64                `json:"total"`
-	IndexingDone bool                 `json:"indexingDone"`
-}
-
-type ProjectTopicPageRequest struct {
-	Scope         string `json:"scope"`
-	WorkspaceRoot string `json:"workspaceRoot,omitempty"`
-	Cursor        string `json:"cursor,omitempty"`
-	Limit         int    `json:"limit,omitempty"`
-	Query         string `json:"query,omitempty"`
-	TimeFilter    string `json:"timeFilter,omitempty"`
-	SortMode      string `json:"sortMode,omitempty"`
-}
-
-type ProjectTopicKey struct {
-	Scope         string `json:"scope"`
-	WorkspaceRoot string `json:"workspaceRoot,omitempty"`
-	TopicID       string `json:"topicId"`
-	// Path optionally binds topic-wide recovery actions to one physical lineage.
-	// Older frontends omit it and remain compatible when the topic has one group.
-	Path string `json:"path,omitempty"`
-	// RecordClassification is set only by the recovery-event coordinator after
-	// a catalog revision. Ordinary History reads remain diagnostic-free.
-	RecordClassification bool `json:"recordClassification,omitempty"`
-}
-
-type ProjectTopicPage struct {
-	Items              []ProjectNode `json:"items"`
-	NextCursor         string        `json:"nextCursor,omitempty"`
-	Revision           uint64        `json:"revision"`
-	Complete           bool          `json:"complete"`
-	ReadyDirectories   int           `json:"readyDirectories"`
-	PendingDirectories int           `json:"pendingDirectories"`
-	FailedDirectories  int           `json:"failedDirectories"`
-}
-
-type ProjectTreeChangedV2 struct {
-	Revision uint64   `json:"revision"`
-	Roots    []string `json:"roots"`
-	Reason   string   `json:"reason"`
-}
-
-// ProjectRuntimeTopic is one process-local runtime projected onto its stable
-// logical topic identity. The catalog remains the authority for persisted
-// history; this projection is the authority for what this process is running.
-type ProjectRuntimeTopic struct {
-	Scope         string      `json:"scope"`
-	WorkspaceRoot string      `json:"workspaceRoot,omitempty"`
-	Node          ProjectNode `json:"node"`
-}
-
-// ProjectTreeRuntimeSnapshot is a replace-all, idempotent runtime projection.
-// Its revision is independent from the session catalog revision so clients can
-// order ownership/status changes without reloading any catalog page.
-type ProjectTreeRuntimeSnapshot struct {
-	Revision uint64                `json:"revision"`
-	Topics   []ProjectRuntimeTopic `json:"topics"`
-}
-
-func flushDesktopDerivedCatalogs(ctx context.Context) error {
-	var first error
-	if err := history.FlushSharedCatalog(ctx); err != nil && first == nil {
-		first = err
-	}
-	if err := history.CloseSharedCatalog(ctx); err != nil && first == nil {
-		first = err
-	}
-	if err := stats.CloseUsageCatalogs(ctx); err != nil && first == nil {
-		first = err
-	}
-	if err := taskcatalog.ShutdownShared(ctx); err != nil && first == nil {
-		first = err
-	}
-	return first
-}
-
-func sessionCatalogStatus(status sessioncatalog.Status) SessionCatalogStatus {
-	return SessionCatalogStatus{
-		State:          string(status.State),
-		Mode:           string(status.Mode),
-		Revision:       status.Revision,
-		Indexed:        status.Indexed,
-		Total:          status.Total,
-		RepairPending:  status.RepairPending,
-		RepairActive:   status.RepairActive,
-		RepairDeferred: status.RepairDeferred,
-		RepairBlocked:  status.RepairBlocked,
-		NextRepairAt:   status.NextRepairAt,
-		CanRebuild: status.RepairActive == 0 && (status.State == sessioncatalog.StateDegraded ||
-			(status.State == sessioncatalog.StateReady && strings.TrimSpace(status.LastError) != "")),
-		LastError:       status.LastError,
-		QuarantinedPath: status.QuarantinedPath,
-	}
-}
-
 func (a *App) currentSessionCatalogStatus() SessionCatalogStatus {
 	if a == nil {
 		return SessionCatalogStatus{State: string(sessioncatalog.StateDegraded), Mode: string(sessioncatalog.ModeMemory)}
 	}
-	if catalog := a.sessionCatalog.Load(); catalog != nil {
-		status := sessionCatalogStatus(catalog.Status())
-		if a.catalogRebuilding.Load() {
-			status.State = string(sessioncatalog.StateRebuilding)
-			status.CanRebuild = false
-		}
-		return status
-	}
-	if a.catalogRebuilding.Load() {
-		return SessionCatalogStatus{State: string(sessioncatalog.StateRebuilding)}
-	}
-	return SessionCatalogStatus{State: string(sessioncatalog.StateOpening)}
+	return session.CurrentSessionCatalogStatus(a.sessionCatalog.Load(), a.catalogRebuilding.Load())
 }
 
 func (a *App) startSessionCatalog() {
@@ -260,21 +120,6 @@ func (a *App) stopSessionCatalog(timeout time.Duration) bool {
 	return stopped
 }
 
-func waitChannelBefore(done <-chan struct{}, deadline time.Time) bool {
-	remaining := time.Until(deadline)
-	if remaining <= 0 {
-		return false
-	}
-	timer := time.NewTimer(remaining)
-	defer timer.Stop()
-	select {
-	case <-done:
-		return true
-	case <-timer.C:
-		return false
-	}
-}
-
 func (a *App) cancelAllTabBuilds() {
 	if a == nil {
 		return
@@ -287,30 +132,6 @@ func (a *App) cancelAllTabBuilds() {
 		a.supersedeTabBuildLocked(tab)
 	}
 	a.mu.Unlock()
-}
-
-func listCatalogSessionsForDirectory(ctx context.Context, catalog *sessioncatalog.Catalog,
-	target sessioncatalog.DirectoryTarget, directory string) ([]sessioncatalog.SessionRecord, error) {
-	for range 2 {
-		records := []sessioncatalog.SessionRecord{}
-		cursor := ""
-		for {
-			page, err := catalog.ListSessions(ctx, sessioncatalog.SessionPageRequest{Scope: target.Scope,
-				WorkspaceRoot: target.WorkspaceRoot, Directory: directory, Cursor: cursor, Limit: sessioncatalog.MaxLimit})
-			if err != nil {
-				return nil, err
-			}
-			if page.StaleCursor {
-				break
-			}
-			records = append(records, page.Items...)
-			if page.NextCursor == "" {
-				return records, nil
-			}
-			cursor = page.NextCursor
-		}
-	}
-	return []sessioncatalog.SessionRecord{}, nil
 }
 
 // syncSessionCatalogMetadataBounded is the only form the long-lived catalog
@@ -494,14 +315,6 @@ func (a *App) runSessionCatalogReconcile(key string, done chan struct{}) {
 	}
 }
 
-func sessionDirectoryForPath(path string) string {
-	path = strings.TrimSpace(path)
-	if path == "" {
-		return ""
-	}
-	return filepath.Dir(path)
-}
-
 func (a *App) saveTabSessionMetaSnapshotAndIndex(snap tabSessionMetaSnapshot) error {
 	if err := saveTabSessionMetaSnapshot(snap); err != nil {
 		return err
@@ -510,17 +323,6 @@ func (a *App) saveTabSessionMetaSnapshotAndIndex(snap tabSessionMetaSnapshot) er
 	// sidecar commit so scope and title changes are visible without a full scan.
 	a.requestSessionCatalogIndexPath(snap.Scope, snap.WorkspaceRoot, snap.Path)
 	return nil
-}
-
-func discardTransientBlankSessionArtifacts(path string) bool {
-	if strings.TrimSpace(path) == "" {
-		return false
-	}
-	if err := removeDesktopSessionArtifacts(path); err != nil {
-		slog.Warn("desktop: discard transient blank session artifacts failed", "path", path, "err", err)
-		return false
-	}
-	return true
 }
 
 func (a *App) requestSessionCatalogPath(scope, workspaceRoot, path string) {
