@@ -13,6 +13,7 @@ import (
 	"os"
 	"path/filepath"
 	"reasonix/desktop/internal/desktop/gctune"
+	"reasonix/desktop/internal/desktop/settingscredentials"
 	"runtime"
 	"slices"
 	"sort"
@@ -4418,26 +4419,9 @@ func (a *App) SetProviderKey(apiKeyEnv, value string) (string, error) {
 		return "", fmt.Errorf("this provider has no api_key_env set")
 	}
 	return a.applyModelConfigChangeWithWarning("provider key", func(c *config.Config) error {
-		names := []string{}
-		for _, p := range c.Providers {
-			if p.APIKeyEnv == apiKeyEnv {
-				names = append(names, p.Name)
-			}
-		}
-		if len(names) == 0 {
-			return fmt.Errorf("no connection uses this credential; edit the connection instead")
-		}
-		env, err := c.StageModelCredentialLocked(value)
-		if err != nil {
-			return err
-		}
-		for i := range c.Providers {
-			if c.Providers[i].APIKeyEnv == apiKeyEnv {
-				c.Providers[i].APIKeyEnv = env
-				addProviderAccess(c, c.Providers[i].Name)
-			}
-		}
-		return nil
+		return settingscredentials.SetProviderCredential(c, apiKeyEnv, value, func(name string) {
+			addProviderAccess(c, name)
+		})
 	})
 }
 
@@ -4829,7 +4813,9 @@ func trimList(in []string) []string {
 // SetConnectionKey detaches a legacy shared credential before updating this connection.
 // Empty values disable authentication for this connection without deleting another key.
 func (a *App) SetConnectionKey(name, value string) (string, error) {
-	return a.applyModelConfigChangeWithWarning("provider key", func(c *config.Config) error { return setConnectionCredentialConfig(c, name, value) })
+	return a.applyModelConfigChangeWithWarning("provider key", func(c *config.Config) error {
+		return settingscredentials.SetConnectionsCredential(c, []string{name}, value)
+	})
 }
 
 // AddProviderConnection copies a preset or existing connection without sharing its credential.

@@ -11,6 +11,7 @@ import (
 	"reflect"
 	"strings"
 
+	"reasonix/desktop/internal/desktop/settingscredentials"
 	"reasonix/internal/config"
 	"reasonix/internal/secrets"
 )
@@ -210,7 +211,7 @@ func applyModelSettingsChange(c *config.Config, change ModelSettingsChange, resu
 			return err
 		}
 		if change.Key != nil {
-			return setConnectionCredentialConfig(c, change.Provider.Name, *change.Key)
+			return settingscredentials.SetConnectionsCredential(c, []string{change.Provider.Name}, *change.Key)
 		}
 		return nil
 	case "credential":
@@ -224,7 +225,7 @@ func applyModelSettingsChange(c *config.Config, change ModelSettingsChange, resu
 		if change.Name != "" {
 			names = []string{change.Name}
 		}
-		return setConnectionsCredentialConfig(c, names, *change.Key)
+		return settingscredentials.SetConnectionsCredential(c, names, *change.Key)
 	case "web_search_capability":
 		if change.Enabled == nil {
 			return fmt.Errorf("enabled is required")
@@ -432,35 +433,6 @@ func modelSettingsKey(change ModelSettingsChange) string {
 		return ""
 	}
 	return *change.Key
-}
-
-func setConnectionCredentialConfig(c *config.Config, name, key string) error {
-	return setConnectionsCredentialConfig(c, []string{name}, key)
-}
-
-func setConnectionsCredentialConfig(c *config.Config, names []string, key string) error {
-	if len(names) == 0 {
-		return fmt.Errorf("at least one provider is required")
-	}
-	entries := make([]config.ProviderEntry, 0, len(names))
-	for _, name := range names {
-		p, ok := c.Provider(name)
-		if !ok {
-			return fmt.Errorf("unknown provider %q", name)
-		}
-		entries = append(entries, *p)
-	}
-	env, err := c.StageModelCredentialLocked(key)
-	if err != nil {
-		return err
-	}
-	for _, entry := range entries {
-		entry.APIKeyEnv = env
-		if err := c.UpsertProvider(entry); err != nil {
-			return err
-		}
-	}
-	return nil
 }
 
 // Status is derived from the owning runtime and current disk config; it cannot

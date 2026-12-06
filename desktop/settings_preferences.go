@@ -1174,19 +1174,6 @@ func (a *App) SetCollabGuidanceMerge(enabled bool) error {
 	return a.applyConfigOnly(func(c *config.Config) error { return c.SetCollabGuidanceMerge(enabled) })
 }
 
-// heartbeatApprovalFromGlobalDefault maps the global desktop default tool
-// approval posture to a heartbeat task's approvalMode (tl 1142). ask stays ask;
-// unknown/empty values normalize to ask (same fallback the settings page
-// displays); "auto" — and only "auto" — is demoted to "yolo": an unattended
-// heartbeat run has nobody present to answer auto's planning questions, so
-// following "auto" verbatim would deadlock the run.
-func heartbeatApprovalFromGlobalDefault(mode string) string {
-	if config.NormalizeToolApprovalMode(mode) == "auto" {
-		return "yolo"
-	}
-	return config.NormalizeToolApprovalMode(mode)
-}
-
 // CreateDecisionPatternHeartbeatTask ensures the task-801 consolidation
 // heartbeat exists (修订六：开关联动「自动创建自动化任务」按钮). Returns
 // created=true when a new task was appended; an existing task is re-enabled
