@@ -1,4 +1,6 @@
-package main
+package session
+
+// 迁移自根（tl2011 波C2' 测试先行：纯协议测试随本体入包——消混合访问面后再动字段导出）。
 
 import (
 	"context"
@@ -41,43 +43,28 @@ func (l *runLog) snapshot() []string {
 	return append([]string(nil), l.items...)
 }
 
-func waitRunLog(t *testing.T, l *runLog, want int) []string {
-	t.Helper()
-	deadline := time.Now().Add(5 * time.Second)
-	for time.Now().Before(deadline) {
-		if got := l.snapshot(); len(got) >= want {
-			return got
-		}
-		time.Sleep(10 * time.Millisecond)
-	}
-	return l.snapshot()
-}
-
-func idleTurnIdleTarget(id string, log *runLog) idleTurnTargetView {
-	return idleTurnTargetView{
-		contactID: id,
-		queuedID:  "item-" + id,
-		run: func(ctx context.Context, itemID string) error {
-			log.add(itemID)
-			return nil
-		},
+func idleTurnIdleTarget(id string, log *runLog) IdleTurnTargetView {
+	return IdleTurnTargetView{ContactID: id, QueuedID: "item-" + id, Run: func(ctx context.Context, itemID string) error {
+		log.add(itemID)
+		return nil
+	},
 	}
 }
 
 // 验收①：空闲 N 秒 + 排队 follow-up ⇒ 桥按排队项开一轮；未满 N 不开。
 func TestIdleTurnBridgeOpensTurnAfterIdleWindow(t *testing.T) {
-	b := newIdleTurnBridge()
+	b := NewIdleTurnBridge()
 	now := time.Now()
 	log := &runLog{}
 	target := idleTurnIdleTarget("c1", log)
 
 	// 第一次观测：开始计时，不开轮。
-	b.sweepTargets([]idleTurnTargetView{target}, now)
+	b.SweepTargets([]IdleTurnTargetView{target}, now)
 	// 未满 N：仍不开轮。
-	b.sweepTargets([]idleTurnTargetView{target}, now.Add(sessionCollabIdleTurnDelay-time.Second))
+	b.SweepTargets([]IdleTurnTargetView{target}, now.Add(SessionCollabIdleTurnDelay-time.Second))
 
 	// 满 N：开轮，且消费的就是排队项。
-	b.sweepTargets([]idleTurnTargetView{target}, now.Add(sessionCollabIdleTurnDelay+time.Second))
+	b.SweepTargets([]IdleTurnTargetView{target}, now.Add(SessionCollabIdleTurnDelay+time.Second))
 	got := waitRunLog(t, log, 1)
 	if len(got) != 1 || got[0] != "item-c1" {
 		t.Fatalf("expected exactly one RunInboxTurn call with the queued item, got %v", got)
@@ -87,18 +74,18 @@ func TestIdleTurnBridgeOpensTurnAfterIdleWindow(t *testing.T) {
 // 验收①（补充）：会话先空闲很久才降级落箱 ⇒ 落箱后一个泵周期内即消费，
 // 不再等满 N（与「降级后 N 秒内被消费」的验收口径一致）。
 func TestIdleTurnBridgeConsumesBacklogOnNextPass(t *testing.T) {
-	b := newIdleTurnBridge()
+	b := NewIdleTurnBridge()
 	start := time.Now()
 	log := &runLog{}
-	quiet := idleTurnTargetView{contactID: "c1", run: func(context.Context, string) error { return nil }}
+	quiet := IdleTurnTargetView{ContactID: "c1", Run: func(context.Context, string) error { return nil }}
 
 	// 消息到达前目标已空闲 ≥ N。
-	b.sweepTargets([]idleTurnTargetView{quiet}, start)
-	b.sweepTargets([]idleTurnTargetView{quiet}, start.Add(sessionCollabIdleTurnDelay*2))
+	b.SweepTargets([]IdleTurnTargetView{quiet}, start)
+	b.SweepTargets([]IdleTurnTargetView{quiet}, start.Add(SessionCollabIdleTurnDelay*2))
 
 	// 降级落箱（下一条 pass 才看得见 queued 项）。
 	withItem := idleTurnIdleTarget("c1", log)
-	b.sweepTargets([]idleTurnTargetView{withItem}, start.Add(sessionCollabIdleTurnDelay*2+4*time.Second))
+	b.SweepTargets([]IdleTurnTargetView{withItem}, start.Add(SessionCollabIdleTurnDelay*2+4*time.Second))
 	got := waitRunLog(t, log, 1)
 	if len(got) != 1 || got[0] != "item-c1" {
 		t.Fatalf("backlog must be consumed on the pass after it lands, got %v", got)
@@ -107,13 +94,13 @@ func TestIdleTurnBridgeConsumesBacklogOnNextPass(t *testing.T) {
 
 // 验收②：空闲但无排队项 ⇒ 零开轮（无空轮）。
 func TestIdleTurnBridgeNeverOpensAnEmptyTurn(t *testing.T) {
-	b := newIdleTurnBridge()
+	b := NewIdleTurnBridge()
 	start := time.Now()
 	log := &runLog{}
-	quiet := idleTurnTargetView{contactID: "c1", run: func(context.Context, string) error { return nil }}
+	quiet := IdleTurnTargetView{ContactID: "c1", Run: func(context.Context, string) error { return nil }}
 
 	for step := 0; step < 20; step++ {
-		b.sweepTargets([]idleTurnTargetView{quiet}, start.Add(time.Duration(step)*time.Minute))
+		b.SweepTargets([]IdleTurnTargetView{quiet}, start.Add(time.Duration(step)*time.Minute))
 	}
 	if got := log.snapshot(); len(got) != 0 {
 		t.Fatalf("idle without a queued item must never open a turn, got %d", len(got))
@@ -122,14 +109,14 @@ func TestIdleTurnBridgeNeverOpensAnEmptyTurn(t *testing.T) {
 
 // 验收④：active tab 永不开轮，即使空闲超 N 且有排队项（守卫回归①）。
 func TestIdleTurnBridgeSkipsActiveTab(t *testing.T) {
-	b := newIdleTurnBridge()
+	b := NewIdleTurnBridge()
 	now := time.Now()
 	log := &runLog{}
 	target := idleTurnIdleTarget("c1", log)
-	target.activeTab = true
+	target.ActiveTab = true
 
-	b.sweepTargets([]idleTurnTargetView{target}, now)
-	b.sweepTargets([]idleTurnTargetView{target}, now.Add(sessionCollabIdleTurnDelay*2))
+	b.SweepTargets([]IdleTurnTargetView{target}, now)
+	b.SweepTargets([]IdleTurnTargetView{target}, now.Add(SessionCollabIdleTurnDelay*2))
 	time.Sleep(50 * time.Millisecond)
 	if got := log.snapshot(); len(got) != 0 {
 		t.Fatalf("active tab must never be auto-started, got %v", got)
@@ -138,19 +125,19 @@ func TestIdleTurnBridgeSkipsActiveTab(t *testing.T) {
 
 // 边界补充：running / paused / 无 run 钩子的目标不开轮（守卫回归②）。
 func TestIdleTurnBridgeSkipsRunningPausedAndHookless(t *testing.T) {
-	b := newIdleTurnBridge()
+	b := NewIdleTurnBridge()
 	now := time.Now()
 	log := &runLog{}
 	running := idleTurnIdleTarget("c-running", log)
-	running.running = true
+	running.Running = true
 	paused := idleTurnIdleTarget("c-paused", log)
-	paused.paused = true
+	paused.Paused = true
 	hookless := idleTurnIdleTarget("c-hookless", log)
-	hookless.run = nil
+	hookless.Run = nil
 
-	all := []idleTurnTargetView{running, paused, hookless}
+	all := []IdleTurnTargetView{running, paused, hookless}
 	for step := 0; step < 3; step++ {
-		b.sweepTargets(all, now.Add(time.Duration(step)*time.Minute))
+		b.SweepTargets(all, now.Add(time.Duration(step)*time.Minute))
 	}
 	time.Sleep(50 * time.Millisecond)
 	if got := log.snapshot(); len(got) != 0 {
@@ -161,22 +148,19 @@ func TestIdleTurnBridgeSkipsRunningPausedAndHookless(t *testing.T) {
 // in-flight 去重：run 阻塞期间重复 sweep 不开第二轮（一个目标至多一轮在飞，
 // 守卫回归③）。
 func TestIdleTurnBridgeNeverStartsTwicePerTarget(t *testing.T) {
-	b := newIdleTurnBridge()
+	b := NewIdleTurnBridge()
 	now := time.Now()
 	log := &runLog{}
 	release := make(chan struct{})
-	slow := idleTurnTargetView{
-		contactID: "c-slow",
-		queuedID:  "item-slow",
-		run: func(ctx context.Context, id string) error {
-			log.add(id)
-			<-release
-			return nil
-		},
+	slow := IdleTurnTargetView{ContactID: "c-slow", QueuedID: "item-slow", Run: func(ctx context.Context, id string) error {
+		log.add(id)
+		<-release
+		return nil
+	},
 	}
-	b.sweepTargets([]idleTurnTargetView{slow}, now)                                   // 观测空闲
-	b.sweepTargets([]idleTurnTargetView{slow}, now.Add(sessionCollabIdleTurnDelay))   // 满足 N，开轮
-	b.sweepTargets([]idleTurnTargetView{slow}, now.Add(2*sessionCollabIdleTurnDelay)) // 在飞，必须跳过
+	b.SweepTargets([]IdleTurnTargetView{slow}, now)                                   // 观测空闲
+	b.SweepTargets([]IdleTurnTargetView{slow}, now.Add(SessionCollabIdleTurnDelay))   // 满足 N，开轮
+	b.SweepTargets([]IdleTurnTargetView{slow}, now.Add(2*SessionCollabIdleTurnDelay)) // 在飞，必须跳过
 	close(release)
 	got := waitRunLog(t, log, 1)
 	if len(got) != 1 {
@@ -185,11 +169,24 @@ func TestIdleTurnBridgeNeverStartsTwicePerTarget(t *testing.T) {
 }
 
 // 守卫回归④：drain_inbox 模式（experimental_collab_background_delivery）与桥互斥。
+// waitRunLog 等待 runLog 条目数（包内版；root dormant_wake_test 有双份副本）。
+func waitRunLog(t *testing.T, l *runLog, want int) []string {
+	t.Helper()
+	deadline := time.Now().Add(2 * time.Second)
+	for time.Now().Before(deadline) {
+		if got := l.snapshot(); len(got) >= want {
+			return got
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+	return l.snapshot()
+}
+
 func TestIdleTurnBridgeMutuallyExclusiveWithBackgroundDelivery(t *testing.T) {
-	if !idleTurnSweepActive(false) {
+	if !IdleTurnSweepActive(false) {
 		t.Fatal("pump delivery mode must keep the idle-turn bridge on (579: always-on)")
 	}
-	if idleTurnSweepActive(true) {
+	if IdleTurnSweepActive(true) {
 		t.Fatal("drain_inbox mode must disable the idle-turn bridge (task 224 mutual exclusion)")
 	}
 }
@@ -197,29 +194,26 @@ func TestIdleTurnBridgeMutuallyExclusiveWithBackgroundDelivery(t *testing.T) {
 // 桥错误路径：RunInboxTurn 的竞态失败（ErrTurnRunning / ErrInvalidState）不算
 // 桥故障，不烧预算，不阻断后续 pass 再次尝试。
 func TestIdleTurnBridgeToleratesAdmissionRaceErrors(t *testing.T) {
-	b := newIdleTurnBridge()
+	b := NewIdleTurnBridge()
 	now := time.Now()
 	var mu sync.Mutex
 	attempts := 0
-	target := idleTurnTargetView{
-		contactID: "c1",
-		queuedID:  "item-1",
-		run: func(ctx context.Context, id string) error {
-			mu.Lock()
-			attempts++
-			n := attempts
-			mu.Unlock()
-			if n == 1 {
-				return control.ErrTurnRunning
-			}
-			return sessioninbox.ErrInvalidState
-		},
+	target := IdleTurnTargetView{ContactID: "c1", QueuedID: "item-1", Run: func(ctx context.Context, id string) error {
+		mu.Lock()
+		attempts++
+		n := attempts
+		mu.Unlock()
+		if n == 1 {
+			return control.ErrTurnRunning
+		}
+		return sessioninbox.ErrInvalidState
+	},
 	}
-	b.sweepTargets([]idleTurnTargetView{target}, now)
+	b.SweepTargets([]IdleTurnTargetView{target}, now)
 	// 轮询推进 sweep：每次 goroutine 清掉 in-flight 后，下一次 sweep 触发新尝试。
 	start := time.Now()
 	for {
-		b.sweepTargets([]idleTurnTargetView{target}, now.Add(sessionCollabIdleTurnDelay+time.Since(start)))
+		b.SweepTargets([]IdleTurnTargetView{target}, now.Add(SessionCollabIdleTurnDelay+time.Since(start)))
 		mu.Lock()
 		done := attempts >= 2
 		mu.Unlock()
@@ -237,7 +231,7 @@ func TestIdleTurnBridgeToleratesAdmissionRaceErrors(t *testing.T) {
 		t.Fatalf("expected exactly two attempts, got %d", attempts)
 	}
 	// 竞态失败不烧预算：不得进入用尽封存态。
-	if b.exhausted[idleTurnItemKey("c1", "item-1")] {
+	if b.exhausted[IdleTurnItemKey("c1", "item-1")] {
 		t.Fatal("admission race errors must not exhaust the opening budget")
 	}
 }
@@ -245,46 +239,39 @@ func TestIdleTurnBridgeToleratesAdmissionRaceErrors(t *testing.T) {
 // 任务579 补充件：持续性开轮失败 ⇒ 恰好 3 次尝试，之后封存该队首（不再每
 // 4s 无限重开），并触发用尽上报（回执坐标随行）。
 func TestIdleTurnBridgeBoundedRetriesThenExhausts(t *testing.T) {
-	b := newIdleTurnBridge()
+	b := NewIdleTurnBridge()
 	now := time.Now()
 	log := &runLog{}
 	var mu sync.Mutex
 	hookCalls := 0
 	hookSeen := ""
-	target := idleTurnTargetView{
-		contactID:          "c-stuck",
-		queuedID:           "item-stuck",
-		queuedCollabMsgID:  "msg_stuck",
-		queuedCollabMailTo: "c-stuck",
-		queuedSource:       "collab:sender-9",
-		run: func(ctx context.Context, id string) error {
-			log.add(id)
-			return errors.New("persistent runtime failure")
-		},
-		exhausted: func(contactID, itemID, collabMsgID, collabMailTo, source string, attempts int, lastErr error) {
-			mu.Lock()
-			defer mu.Unlock()
-			hookCalls++
-			hookSeen = collabMsgID
-			if contactID != "c-stuck" || itemID != "item-stuck" || collabMailTo != "c-stuck" || source != "collab:sender-9" {
-				t.Errorf("exhaustion hook lost coordinates: %s %s %s %s", contactID, itemID, collabMailTo, source)
-			}
-			if attempts != idleTurnMaxAttempts {
-				t.Errorf("exhaustion attempts = %d, want %d", attempts, idleTurnMaxAttempts)
-			}
-			if lastErr == nil {
-				t.Error("exhaustion hook must carry the last error")
-			}
-		},
+	target := IdleTurnTargetView{ContactID: "c-stuck", QueuedID: "item-stuck", QueuedCollabMsgID: "msg_stuck", QueuedCollabMailTo: "c-stuck", QueuedSource: "collab:sender-9", Run: func(ctx context.Context, id string) error {
+		log.add(id)
+		return errors.New("persistent runtime failure")
+	}, Exhausted: func(contactID, itemID, collabMsgID, collabMailTo, source string, attempts int, lastErr error) {
+		mu.Lock()
+		defer mu.Unlock()
+		hookCalls++
+		hookSeen = collabMsgID
+		if contactID != "c-stuck" || itemID != "item-stuck" || collabMailTo != "c-stuck" || source != "collab:sender-9" {
+			t.Errorf("exhaustion hook lost coordinates: %s %s %s %s", contactID, itemID, collabMailTo, source)
+		}
+		if attempts != IdleTurnMaxAttempts {
+			t.Errorf("exhaustion attempts = %d, want %d", attempts, IdleTurnMaxAttempts)
+		}
+		if lastErr == nil {
+			t.Error("exhaustion hook must carry the last error")
+		}
+	},
 	}
 
 	// 先在基准时刻起一次空闲时钟，再连续 sweep（模拟 4s 泵连续 tick，每次
 	// 时间戳 = now + N + 真实流逝；直接从 now+N 起钟会让空闲永远到不了 N）。
-	b.sweepTargets([]idleTurnTargetView{target}, now)
+	b.SweepTargets([]IdleTurnTargetView{target}, now)
 	start := time.Now()
 	deadline := start.Add(5 * time.Second)
 	for time.Now().Before(deadline) {
-		b.sweepTargets([]idleTurnTargetView{target}, now.Add(sessionCollabIdleTurnDelay+time.Since(start)))
+		b.SweepTargets([]IdleTurnTargetView{target}, now.Add(SessionCollabIdleTurnDelay+time.Since(start)))
 		mu.Lock()
 		done := hookCalls > 0
 		mu.Unlock()
@@ -306,103 +293,96 @@ func TestIdleTurnBridgeBoundedRetriesThenExhausts(t *testing.T) {
 	// 用尽后：不再开轮（封存），item 保留在调用方视角（桥不删队列）。
 	time.Sleep(50 * time.Millisecond)
 	got := log.snapshot()
-	if len(got) != idleTurnMaxAttempts {
-		t.Fatalf("expected exactly %d opening attempts, got %v", idleTurnMaxAttempts, got)
+	if len(got) != IdleTurnMaxAttempts {
+		t.Fatalf("expected exactly %d opening attempts, got %v", IdleTurnMaxAttempts, got)
 	}
-	if !b.exhausted[idleTurnItemKey("c-stuck", "item-stuck")] {
+	if !b.exhausted[IdleTurnItemKey("c-stuck", "item-stuck")] {
 		t.Fatal("stuck head must be marked exhausted")
 	}
 	// 继续 sweep：封存生效，尝试数不再增长。
-	b.sweepTargets([]idleTurnTargetView{target}, now.Add(sessionCollabIdleTurnDelay*3))
+	b.SweepTargets([]IdleTurnTargetView{target}, now.Add(SessionCollabIdleTurnDelay*3))
 	time.Sleep(50 * time.Millisecond)
-	if got := log.snapshot(); len(got) != idleTurnMaxAttempts {
+	if got := log.snapshot(); len(got) != IdleTurnMaxAttempts {
 		t.Fatalf("exhausted head must stay suppressed, attempts = %v", got)
 	}
 }
 
 // 任务579：用尽后换新队首 ⇒ 新消息拿到全新预算（旧账不继承）。
 func TestIdleTurnBridgeFreshBudgetForNewHead(t *testing.T) {
-	b := newIdleTurnBridge()
+	b := NewIdleTurnBridge()
 	now := time.Now()
 	var mu sync.Mutex
 	attempts := 0
-	target := idleTurnTargetView{
-		contactID: "c1",
-		queuedID:  "item-old",
-		run:       func(ctx context.Context, id string) error { return errors.New("persistent failure") },
-	}
-	b.sweepTargets([]idleTurnTargetView{target}, now)
+	target := IdleTurnTargetView{ContactID: "c1", QueuedID: "item-old", Run: func(ctx context.Context, id string) error { return errors.New("persistent failure") }}
+	b.SweepTargets([]IdleTurnTargetView{target}, now)
 	start := time.Now()
 	deadline := start.Add(5 * time.Second)
 	for time.Now().Before(deadline) {
-		b.sweepTargets([]idleTurnTargetView{target}, now.Add(sessionCollabIdleTurnDelay+time.Since(start)))
-		if b.exhausted[idleTurnItemKey("c1", "item-old")] {
+		b.SweepTargets([]IdleTurnTargetView{target}, now.Add(SessionCollabIdleTurnDelay+time.Since(start)))
+		if b.exhausted[IdleTurnItemKey("c1", "item-old")] {
 			break
 		}
 		time.Sleep(10 * time.Millisecond)
 	}
-	if !b.exhausted[idleTurnItemKey("c1", "item-old")] {
+	if !b.exhausted[IdleTurnItemKey("c1", "item-old")] {
 		t.Fatal("old head must be exhausted before this test is meaningful")
 	}
 
 	// 新消息成为队首：预算必须复位——新队首要重新走满 3 次才会再次用尽
 	//（若旧账泄漏，新队首会被立即封存，一次尝试都不会有）。
-	target.run = func(ctx context.Context, id string) error {
+	target.Run = func(ctx context.Context, id string) error {
 		mu.Lock()
 		attempts++
 		mu.Unlock()
 		return errors.New("persistent failure too")
 	}
-	target.queuedID = "item-new"
-	b.sweepTargets([]idleTurnTargetView{target}, now.Add(sessionCollabIdleTurnDelay*3))
+	target.QueuedID = "item-new"
+	b.SweepTargets([]IdleTurnTargetView{target}, now.Add(SessionCollabIdleTurnDelay*3))
 	start2 := time.Now()
 	deadline2 := start2.Add(5 * time.Second)
 	for time.Now().Before(deadline2) {
-		b.sweepTargets([]idleTurnTargetView{target}, now.Add(sessionCollabIdleTurnDelay*3+time.Since(start2)))
-		if b.exhausted[idleTurnItemKey("c1", "item-new")] {
+		b.SweepTargets([]IdleTurnTargetView{target}, now.Add(SessionCollabIdleTurnDelay*3+time.Since(start2)))
+		if b.exhausted[IdleTurnItemKey("c1", "item-new")] {
 			break
 		}
 		time.Sleep(10 * time.Millisecond)
 	}
-	if !b.exhausted[idleTurnItemKey("c1", "item-new")] {
+	if !b.exhausted[IdleTurnItemKey("c1", "item-new")] {
 		t.Fatal("new head must get its own fresh budget and exhaust it again")
 	}
 	mu.Lock()
 	defer mu.Unlock()
-	if attempts != idleTurnMaxAttempts {
-		t.Fatalf("new head must spend exactly its own budget of %d attempts, got %d", idleTurnMaxAttempts, attempts)
+	if attempts != IdleTurnMaxAttempts {
+		t.Fatalf("new head must spend exactly its own budget of %d attempts, got %d", IdleTurnMaxAttempts, attempts)
 	}
 }
 
 // 任务579：用尽后目标真正跑了一轮（running=true 被观测到）⇒ 预算复位，
 // 同一 item 也可以再次被尝试。
 func TestIdleTurnBridgeRunningObservationResetsBudget(t *testing.T) {
-	b := newIdleTurnBridge()
+	b := NewIdleTurnBridge()
 	now := time.Now()
 	log := &runLog{}
 	fail := true
-	target := idleTurnTargetView{
-		contactID: "c1",
-		queuedID:  "item-1",
-		run: func(ctx context.Context, id string) error {
-			log.add(id)
-			if fail {
-				return errors.New("persistent failure")
-			}
-			return nil
-		},
+	target := IdleTurnTargetView{ContactID: "c1", QueuedID: "item-1", Run: func(ctx context.Context, id string) error {
+		log.add(id)
+		if fail {
+			return errors.New("persistent failure")
+		}
+		return nil
+	},
 	}
-	b.sweepTargets([]idleTurnTargetView{target}, now)
+	b.SweepTargets([]IdleTurnTargetView{target}, now)
 	start := time.Now()
 	deadline := start.Add(5 * time.Second)
 	for time.Now().Before(deadline) {
-		b.sweepTargets([]idleTurnTargetView{target}, now.Add(sessionCollabIdleTurnDelay+time.Since(start)))
-		if b.exhausted[idleTurnItemKey("c1", "item-1")] {
+		b.SweepTargets([]IdleTurnTargetView{target}, now.Add(SessionCollabIdleTurnDelay+time.Since(start)))
+		if b.exhausted[IdleTurnItemKey("c1", "item-1")] {
 			break
 		}
 		time.Sleep(10 * time.Millisecond)
 	}
-	if !b.exhausted[idleTurnItemKey("c1", "item-1")] {
+	if !b.exhausted[IdleTurnItemKey("c1", "item-1")] {
 		t.Fatal("head must be exhausted before this test is meaningful")
 	}
 
@@ -410,13 +390,13 @@ func TestIdleTurnBridgeRunningObservationResetsBudget(t *testing.T) {
 	// idle 时钟同步清零（跑过一轮后空闲窗口重新计时—— observeIdle 语义）。
 	fail = false
 	running := target
-	running.running = true
-	b.sweepTargets([]idleTurnTargetView{running}, now.Add(sessionCollabIdleTurnDelay*3))
+	running.Running = true
+	b.SweepTargets([]IdleTurnTargetView{running}, now.Add(SessionCollabIdleTurnDelay*3))
 	// 回到空闲起钟，再满一个 N：同一 item 可以再次被尝试，且这次成功。
-	b.sweepTargets([]idleTurnTargetView{target}, now.Add(sessionCollabIdleTurnDelay*3+4*time.Second))
-	b.sweepTargets([]idleTurnTargetView{target}, now.Add(sessionCollabIdleTurnDelay*4+8*time.Second))
-	got := waitRunLog(t, log, idleTurnMaxAttempts+1)
-	if len(got) != idleTurnMaxAttempts+1 {
+	b.SweepTargets([]IdleTurnTargetView{target}, now.Add(SessionCollabIdleTurnDelay*3+4*time.Second))
+	b.SweepTargets([]IdleTurnTargetView{target}, now.Add(SessionCollabIdleTurnDelay*4+8*time.Second))
+	got := waitRunLog(t, log, IdleTurnMaxAttempts+1)
+	if len(got) != IdleTurnMaxAttempts+1 {
 		t.Fatalf("running observation must re-arm the budget, attempts = %v", got)
 	}
 }
@@ -426,21 +406,21 @@ func TestIdleTurnBridgeRunningObservationResetsBudget(t *testing.T) {
 // TestIdleTurnBridgeHealsFinishingOnlyGate：finishing 卡住超阈值 + 有排队队首
 // ⇒ 桥调 heal 重开闸门（本拍不开轮），下一拍走正常开轮路径。
 func TestIdleTurnBridgeHealsFinishingOnlyGate(t *testing.T) {
-	b := newIdleTurnBridge()
+	b := NewIdleTurnBridge()
 	log := &runLog{}
 	now := time.Now()
 
 	var healedCalls atomic.Int32
 	target := idleTurnIdleTarget("c1", log)
-	target.running = true // RuntimeStatus().Running 合并了 finishing
-	target.finishing = true
-	target.finishingFor = idleTurnFinishingStuckTimeout + time.Minute
-	target.heal = func() (bool, time.Duration) {
+	target.Running = true // RuntimeStatus().Running 合并了 finishing
+	target.Finishing = true
+	target.FinishingFor = IdleTurnFinishingStuckTimeout + time.Minute
+	target.Heal = func() (bool, time.Duration) {
 		healedCalls.Add(1)
-		return true, idleTurnFinishingStuckTimeout + time.Minute
+		return true, IdleTurnFinishingStuckTimeout + time.Minute
 	}
 
-	b.sweepTargets([]idleTurnTargetView{target}, now)
+	b.SweepTargets([]IdleTurnTargetView{target}, now)
 	if healedCalls.Load() != 1 {
 		t.Fatalf("heal calls = %d, want 1", healedCalls.Load())
 	}
@@ -450,10 +430,10 @@ func TestIdleTurnBridgeHealsFinishingOnlyGate(t *testing.T) {
 
 	// 下一拍：闸门已开（running=false、finishing=false）。idle 时钟自 heal 后
 	// 重新起算（wedged 期间 running=true 一直在删时钟），满 45s 窗口才开轮。
-	target.running = false
-	target.finishing = false
-	b.sweepTargets([]idleTurnTargetView{target}, now.Add(4*time.Second))
-	b.sweepTargets([]idleTurnTargetView{target}, now.Add(4*time.Second+sessionCollabIdleTurnDelay))
+	target.Running = false
+	target.Finishing = false
+	b.SweepTargets([]IdleTurnTargetView{target}, now.Add(4*time.Second))
+	b.SweepTargets([]IdleTurnTargetView{target}, now.Add(4*time.Second+SessionCollabIdleTurnDelay))
 	got := waitRunLog(t, log, 1)
 	if len(got) != 1 || got[0] != "item-c1" {
 		t.Fatalf("next sweep must open the queued item, got %v", got)
@@ -463,21 +443,21 @@ func TestIdleTurnBridgeHealsFinishingOnlyGate(t *testing.T) {
 // TestIdleTurnBridgeFinishingBelowThresholdSkips：finishing 未超阈值（活扇出
 // 或 drain 链正常流转）⇒ 不 heal、不开轮。
 func TestIdleTurnBridgeFinishingBelowThresholdSkips(t *testing.T) {
-	b := newIdleTurnBridge()
+	b := NewIdleTurnBridge()
 	log := &runLog{}
 	now := time.Now()
 
 	var healedCalls atomic.Int32
 	target := idleTurnIdleTarget("c1", log)
-	target.running = true
-	target.finishing = true
-	target.finishingFor = idleTurnFinishingStuckTimeout - 10*time.Second
-	target.heal = func() (bool, time.Duration) {
+	target.Running = true
+	target.Finishing = true
+	target.FinishingFor = IdleTurnFinishingStuckTimeout - 10*time.Second
+	target.Heal = func() (bool, time.Duration) {
 		healedCalls.Add(1)
 		return true, 0
 	}
 
-	b.sweepTargets([]idleTurnTargetView{target}, now)
+	b.SweepTargets([]IdleTurnTargetView{target}, now)
 	if healedCalls.Load() != 0 {
 		t.Fatalf("heal must not fire below the threshold, calls = %d", healedCalls.Load())
 	}
@@ -489,17 +469,17 @@ func TestIdleTurnBridgeFinishingBelowThresholdSkips(t *testing.T) {
 // TestIdleTurnBridgeHealSeamNilStaysSkip：无 heal seam（接线缺失或纯观测模式）
 // ⇒ 维持 skip 行为，绝不开轮。
 func TestIdleTurnBridgeHealSeamNilStaysSkip(t *testing.T) {
-	b := newIdleTurnBridge()
+	b := NewIdleTurnBridge()
 	log := &runLog{}
 	now := time.Now()
 
 	target := idleTurnIdleTarget("c1", log)
-	target.running = true
-	target.finishing = true
-	target.finishingFor = idleTurnFinishingStuckTimeout + time.Minute
+	target.Running = true
+	target.Finishing = true
+	target.FinishingFor = IdleTurnFinishingStuckTimeout + time.Minute
 
-	b.sweepTargets([]idleTurnTargetView{target}, now)
-	b.sweepTargets([]idleTurnTargetView{target}, now.Add(sessionCollabIdleTurnDelay*2))
+	b.SweepTargets([]IdleTurnTargetView{target}, now)
+	b.SweepTargets([]IdleTurnTargetView{target}, now.Add(SessionCollabIdleTurnDelay*2))
 	if got := waitRunLog(t, log, 0); len(got) != 0 {
 		t.Fatalf("nil heal seam must keep the target skipped, got %v", got)
 	}
@@ -508,15 +488,15 @@ func TestIdleTurnBridgeHealSeamNilStaysSkip(t *testing.T) {
 // TestIdleTurnSweepLogRateLimited：同一 (contact, decision) 的打点在限频窗口内
 // 只记一次——4s pump tick 不刷屏。
 func TestIdleTurnSweepLogRateLimited(t *testing.T) {
-	b := newIdleTurnBridge()
+	b := NewIdleTurnBridge()
 	now := time.Now()
 
 	target := idleTurnIdleTarget("c1", &runLog{})
-	target.activeTab = true // skip:active_tab，有队首 ⇒ 打点
+	target.ActiveTab = true // skip:active_tab，有队首 ⇒ 打点
 
-	b.sweepTargets([]idleTurnTargetView{target}, now)
-	b.sweepTargets([]idleTurnTargetView{target}, now.Add(4*time.Second))
-	b.sweepTargets([]idleTurnTargetView{target}, now.Add(8*time.Second))
+	b.SweepTargets([]IdleTurnTargetView{target}, now)
+	b.SweepTargets([]IdleTurnTargetView{target}, now.Add(4*time.Second))
+	b.SweepTargets([]IdleTurnTargetView{target}, now.Add(8*time.Second))
 	b.mu.Lock()
 	logs := len(b.sweepLog)
 	stamp := b.sweepLog["c1\x00"+string(sweepSkipActiveTab)]
@@ -528,12 +508,12 @@ func TestIdleTurnSweepLogRateLimited(t *testing.T) {
 		t.Fatalf("first emit stamp = %v, want %v", stamp, now)
 	}
 	// 窗口过后允许再记。
-	b.sweepTargets([]idleTurnTargetView{target}, now.Add(idleTurnSweepLogInterval+time.Second))
+	b.SweepTargets([]IdleTurnTargetView{target}, now.Add(IdleTurnSweepLogInterval+time.Second))
 	b.mu.Lock()
 	logs = len(b.sweepLog)
 	second := b.sweepLog["c1\x00"+string(sweepSkipActiveTab)]
 	b.mu.Unlock()
-	if logs != 1 || !second.Equal(now.Add(idleTurnSweepLogInterval+time.Second)) {
+	if logs != 1 || !second.Equal(now.Add(IdleTurnSweepLogInterval+time.Second)) {
 		t.Fatalf("after the window a new emit must replace the stamp (entries=%d stamp=%v)", logs, second)
 	}
 }
@@ -541,12 +521,12 @@ func TestIdleTurnSweepLogRateLimited(t *testing.T) {
 // TestIdleTurnSweepLogSkipsQuietTargets：无队首且无滞留 item 的目标零打点
 // （空转会话每分钟一行是纯噪音）。
 func TestIdleTurnSweepLogSkipsQuietTargets(t *testing.T) {
-	b := newIdleTurnBridge()
+	b := NewIdleTurnBridge()
 	now := time.Now()
 
-	quiet := idleTurnTargetView{contactID: "c1", itemsSummary: "none"}
-	running := idleTurnTargetView{contactID: "c2", itemsSummary: "none", running: true}
-	b.sweepTargets([]idleTurnTargetView{quiet, running}, now)
+	quiet := IdleTurnTargetView{ContactID: "c1", ItemsSummary: "none"}
+	running := IdleTurnTargetView{ContactID: "c2", ItemsSummary: "none", Running: true}
+	b.SweepTargets([]IdleTurnTargetView{quiet, running}, now)
 	b.mu.Lock()
 	logs := len(b.sweepLog)
 	b.mu.Unlock()
@@ -554,8 +534,8 @@ func TestIdleTurnSweepLogSkipsQuietTargets(t *testing.T) {
 		t.Fatalf("quiet targets must not log, entries = %d", logs)
 	}
 	// 有滞留 item（卡在 running 态，H4 形态）⇒ 打点可见。
-	stranded := idleTurnTargetView{contactID: "c3", itemsSummary: "running:1"}
-	b.sweepTargets([]idleTurnTargetView{stranded}, now)
+	stranded := IdleTurnTargetView{ContactID: "c3", ItemsSummary: "running:1"}
+	b.SweepTargets([]IdleTurnTargetView{stranded}, now)
 	b.mu.Lock()
 	_, ok := b.sweepLog["c3\x00"+string(sweepSkipNoHead)]
 	b.mu.Unlock()
@@ -566,7 +546,7 @@ func TestIdleTurnSweepLogSkipsQuietTargets(t *testing.T) {
 
 // TestSummarizeInboxItems：概要格式——空箱 none、同态计数、异态保序。
 func TestSummarizeInboxItems(t *testing.T) {
-	if got := summarizeInboxItems(nil); got != "none" {
+	if got := SummarizeInboxItems(nil); got != "none" {
 		t.Fatalf("empty = %q, want none", got)
 	}
 	mixed := []sessioninbox.InboxItemMeta{
@@ -574,11 +554,11 @@ func TestSummarizeInboxItems(t *testing.T) {
 		{ID: "b", State: sessioninbox.StateQueued},
 		{ID: "c", State: sessioninbox.StateRunning},
 	}
-	if got := summarizeInboxItems(mixed); got != "queued:2,running:1" {
-		t.Fatalf("mixed = %q, want queued:2,running:1", got)
+	if got := SummarizeInboxItems(mixed); got != "queued:2,running:1" {
+		t.Fatalf("mixed = %q, want queued:2, running:1", got)
 	}
 	stranded := []sessioninbox.InboxItemMeta{{ID: "x", State: sessioninbox.StateUncertain}}
-	if got := summarizeInboxItems(stranded); got != "uncertain:1" {
+	if got := SummarizeInboxItems(stranded); got != "uncertain:1" {
 		t.Fatalf("stranded = %q, want uncertain:1", got)
 	}
 }
@@ -590,7 +570,7 @@ func TestSummarizeInboxItems(t *testing.T) {
 // 必有一条记录，判据①的消失分支）。
 
 // sweepLogHas reads the bridge's rate-limit map under lock.
-func sweepLogHas(b *idleTurnBridge, key string) bool {
+func sweepLogHas(b *IdleTurnBridge, key string) bool {
 	b.mu.Lock()
 	defer b.mu.Unlock()
 	_, ok := b.sweepLog[key]
@@ -601,22 +581,22 @@ func sweepLogHas(b *idleTurnBridge, key string) bool {
 // warn:head_stuck 决策入册（限频 1/min）；未满阈值不打；队首换人时钟归零；
 // 用户持有队列（paused=user）不算滞留，永不告警。
 func TestIdleTurnBridgeWarnsOnStuckQueueHead(t *testing.T) {
-	b := newIdleTurnBridge()
+	b := NewIdleTurnBridge()
 	start := time.Now()
-	stuck := idleTurnTargetView{contactID: "c1", queuedID: "item-stuck", itemsSummary: "queued:1"}
+	stuck := IdleTurnTargetView{ContactID: "c1", QueuedID: "item-stuck", ItemsSummary: "queued:1"}
 
 	// 第一趟：时钟起点，未满阈值，无告警。
-	b.sweepTargets([]idleTurnTargetView{stuck}, start)
+	b.SweepTargets([]IdleTurnTargetView{stuck}, start)
 	if b.noteHeadSeen("c1", "item-stuck", start) != 0 {
 		t.Fatal("first observation must start the clock at zero")
 	}
-	b.sweepTargets([]idleTurnTargetView{stuck}, start.Add(idleTurnHeadStuckWarnTimeout-time.Second))
+	b.SweepTargets([]IdleTurnTargetView{stuck}, start.Add(IdleTurnHeadStuckWarnTimeout-time.Second))
 	if sweepLogHas(b, "c1\x00"+string(sweepWarnHeadStuck)) {
 		t.Fatal("a head held below the threshold must not warn")
 	}
 
 	// 越过阈值：告警入册。
-	b.sweepTargets([]idleTurnTargetView{stuck}, start.Add(idleTurnHeadStuckWarnTimeout+time.Minute))
+	b.SweepTargets([]IdleTurnTargetView{stuck}, start.Add(IdleTurnHeadStuckWarnTimeout+time.Minute))
 	if !sweepLogHas(b, "c1\x00"+string(sweepWarnHeadStuck)) {
 		t.Fatal("a head held past 10min must raise warn:head_stuck")
 	}
@@ -627,9 +607,9 @@ func TestIdleTurnBridgeWarnsOnStuckQueueHead(t *testing.T) {
 	}
 
 	// 用户持有队列：就算持有一小时也不是滞留。
-	held := idleTurnTargetView{contactID: "c2", queuedID: "item-c2", paused: true, itemsSummary: "queued:1"}
-	b.sweepTargets([]idleTurnTargetView{held}, start)
-	b.sweepTargets([]idleTurnTargetView{held}, start.Add(time.Hour))
+	held := IdleTurnTargetView{ContactID: "c2", QueuedID: "item-c2", Paused: true, ItemsSummary: "queued:1"}
+	b.SweepTargets([]IdleTurnTargetView{held}, start)
+	b.SweepTargets([]IdleTurnTargetView{held}, start.Add(time.Hour))
 	if sweepLogHas(b, "c2\x00"+string(sweepWarnHeadStuck)) {
 		t.Fatal("a user-held pause is will, not a strand — never warn")
 	}
@@ -640,16 +620,16 @@ func TestIdleTurnBridgeWarnsOnStuckQueueHead(t *testing.T) {
 // pump tick，4s）必须产生 warn:target_vanished_after_failure 记录；target
 // 重新出现后标记清除，恢复正常评估。
 func TestIdleTurnBridgeWarnsWhenTargetVanishesAfterFailure(t *testing.T) {
-	b := newIdleTurnBridge()
+	b := NewIdleTurnBridge()
 	start := time.Now()
 	log := &runLog{}
 	failing := idleTurnIdleTarget("c1", log)
-	failing.run = func(context.Context, string) error { return context.Canceled }
+	failing.Run = func(context.Context, string) error { return context.Canceled }
 
 	// 先跑一趟起时钟（idle_warming），第二趟才满 N 开轮。
-	b.sweepTargets([]idleTurnTargetView{failing}, start)
+	b.SweepTargets([]IdleTurnTargetView{failing}, start)
 	// 开轮（异步 goroutine 失败并记入 lastFailed）。
-	b.sweepTargets([]idleTurnTargetView{failing}, start.Add(sessionCollabIdleTurnDelay))
+	b.SweepTargets([]IdleTurnTargetView{failing}, start.Add(SessionCollabIdleTurnDelay))
 	deadline := time.Now().Add(5 * time.Second)
 	for time.Now().Before(deadline) {
 		if _, ok := b.snapshotFailedOpenings()["c1"]; ok {
@@ -662,7 +642,7 @@ func TestIdleTurnBridgeWarnsWhenTargetVanishesAfterFailure(t *testing.T) {
 	}
 
 	// 第二趟：target 消失（live 列表不再含有它）⇒ 必有记录（判据①）。
-	b.sweepTargets(nil, start.Add(sessionCollabIdleTurnDelay+4*time.Second))
+	b.SweepTargets(nil, start.Add(SessionCollabIdleTurnDelay+4*time.Second))
 	if !sweepLogHas(b, "c1\x00"+string(sweepWarnTargetVanished)) {
 		t.Fatal("a vanished target after a failed opening must be named out loud")
 	}
@@ -671,7 +651,7 @@ func TestIdleTurnBridgeWarnsWhenTargetVanishesAfterFailure(t *testing.T) {
 	b.mu.Lock()
 	first := b.sweepLog["c1\x00"+string(sweepWarnTargetVanished)]
 	b.mu.Unlock()
-	b.sweepTargets(nil, start.Add(sessionCollabIdleTurnDelay+8*time.Second))
+	b.SweepTargets(nil, start.Add(SessionCollabIdleTurnDelay+8*time.Second))
 	b.mu.Lock()
 	second := b.sweepLog["c1\x00"+string(sweepWarnTargetVanished)]
 	b.mu.Unlock()
@@ -681,7 +661,7 @@ func TestIdleTurnBridgeWarnsWhenTargetVanishesAfterFailure(t *testing.T) {
 
 	// target 回归：标记清除，不再告警。
 	back := idleTurnIdleTarget("c1", log)
-	b.sweepTargets([]idleTurnTargetView{back}, start.Add(sessionCollabIdleTurnDelay+12*time.Second))
+	b.SweepTargets([]IdleTurnTargetView{back}, start.Add(SessionCollabIdleTurnDelay+12*time.Second))
 	if _, ok := b.snapshotFailedOpenings()["c1"]; ok {
 		t.Fatal("a re-present target must clear the vanish marker")
 	}
@@ -690,10 +670,10 @@ func TestIdleTurnBridgeWarnsWhenTargetVanishesAfterFailure(t *testing.T) {
 // TestIdleTurnBridgeNoVanishWarnWithoutFailure（批B-2 防误杀）：没有失败记录
 // 的 contact 从列表消失（队列已被正常消费后 tab 关闭等）⇒ 零告警。
 func TestIdleTurnBridgeNoVanishWarnWithoutFailure(t *testing.T) {
-	b := newIdleTurnBridge()
+	b := NewIdleTurnBridge()
 	start := time.Now()
 	// 从未失败过：空桥直接跑一趟空列表。
-	b.sweepTargets(nil, start)
+	b.SweepTargets(nil, start)
 	if len(b.snapshotFailedOpenings()) != 0 {
 		t.Fatal("no failures recorded, nothing to warn about")
 	}

@@ -28,9 +28,9 @@ import (
 // 与生产夹具同形）。
 func failedEnqueueDelivery(err error) collabDelivery {
 	return collabDelivery{
-		enqueue:   func(sessioncollab.MailMessage, string, bool) (bool, error) { return false, err },
-		deriveHop: func(sessioncollab.MailMessage) (int, error) { return 0, nil },
-		render:    func(msg sessioncollab.MailMessage, hop int) string { return msg.Body },
+		Enqueue:   func(sessioncollab.MailMessage, string, bool) (bool, error) { return false, err },
+		DeriveHop: func(sessioncollab.MailMessage) (int, error) { return 0, nil },
+		Render:    func(msg sessioncollab.MailMessage, hop int) string { return msg.Body },
 	}
 }
 

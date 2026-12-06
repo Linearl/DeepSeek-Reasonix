@@ -1,4 +1,6 @@
-package main
+package session
+
+// 迁移自根（tl2011 波C2' 测试先行：纯协议测试随本体入包——消混合访问面后再动字段导出）。
 
 import (
 	"context"
@@ -75,19 +77,14 @@ func (p *waProbe) waitForRuns(t *testing.T, want int) {
 // repair lands, the very next pass consumes the item through the normal path
 // (one re-injection, idempotent by the claim state machine).
 func TestSweepHealsNoLongerWritableTargetWithoutStrike(t *testing.T) {
-	b := newIdleTurnBridge()
+	b := NewIdleTurnBridge()
 	p := &waProbe{recoverAt: 3} // passes 1-2 fail (each healed), pass 3 succeeds
-	view := idleTurnTargetView{
-		contactID:          "c-unwritable",
-		queuedID:           "item-stale",
-		run:                p.run,
-		healWriteAuthority: p.heal(true),
-	}
+	view := IdleTurnTargetView{ContactID: "c-unwritable", QueuedID: "item-stale", Run: p.run, HealWriteAuthority: p.heal(true)}
 	now := time.Now()
-	b.sweepTargets([]idleTurnTargetView{view}, now) // starts the idle clock only
+	b.SweepTargets([]IdleTurnTargetView{view}, now) // starts the idle clock only
 	for i := 1; i <= 3; i++ {
 		pass := i
-		b.sweepTargets([]idleTurnTargetView{view}, now.Add(sessionCollabIdleTurnDelay+time.Duration(pass)*time.Second))
+		b.SweepTargets([]IdleTurnTargetView{view}, now.Add(SessionCollabIdleTurnDelay+time.Duration(pass)*time.Second))
 		p.waitForRuns(t, pass)
 	}
 	runs, heals := p.counts()
@@ -97,7 +94,7 @@ func TestSweepHealsNoLongerWritableTargetWithoutStrike(t *testing.T) {
 	if runs != 3 {
 		t.Fatalf("run calls = %d, want one per sweep pass (3), no retry storm", runs)
 	}
-	key := idleTurnItemKey("c-unwritable", "item-stale")
+	key := IdleTurnItemKey("c-unwritable", "item-stale")
 	if len(b.failCounts) != 0 || b.exhausted[key] {
 		t.Fatalf("write-authority failures burned the opening budget: failCounts=%v exhausted=%v", b.failCounts, b.exhausted[key])
 	}
@@ -110,23 +107,18 @@ func TestSweepHealsNoLongerWritableTargetWithoutStrike(t *testing.T) {
 // 任务579 three-strike semantics byte for byte: strikes accumulate, the head
 // is suppressed at the third, and the item stays queued.
 func TestSweepWriteAuthorityHealDeclineBurnsBudget(t *testing.T) {
-	b := newIdleTurnBridge()
+	b := NewIdleTurnBridge()
 	p := &waProbe{}
-	view := idleTurnTargetView{
-		contactID:          "c-unwritable",
-		queuedID:           "item-stale",
-		run:                p.run,
-		healWriteAuthority: p.heal(false),
-	}
+	view := IdleTurnTargetView{ContactID: "c-unwritable", QueuedID: "item-stale", Run: p.run, HealWriteAuthority: p.heal(false)}
 	now := time.Now()
-	b.sweepTargets([]idleTurnTargetView{view}, now)
+	b.SweepTargets([]IdleTurnTargetView{view}, now)
 	for i := 1; i <= 3; i++ {
 		pass := i
-		b.sweepTargets([]idleTurnTargetView{view}, now.Add(sessionCollabIdleTurnDelay+time.Duration(pass)*time.Second))
+		b.SweepTargets([]IdleTurnTargetView{view}, now.Add(SessionCollabIdleTurnDelay+time.Duration(pass)*time.Second))
 		p.waitForRuns(t, pass)
 	}
 	runs, heals := p.counts()
-	key := idleTurnItemKey("c-unwritable", "item-stale")
+	key := IdleTurnItemKey("c-unwritable", "item-stale")
 	if !b.exhausted[key] {
 		t.Fatal("a declined repair must keep the 579 three-strike exhaustion")
 	}
@@ -144,16 +136,16 @@ func TestSweepWriteAuthorityHealDeclineBurnsBudget(t *testing.T) {
 func TestSweepWriteAuthorityClassificationFamily(t *testing.T) {
 	wrappedStale := fmt.Errorf("dispatch inbox item: %w", agent.ErrSessionWriteAuthorityStale)
 	wrappedMissing := fmt.Errorf("run: %w", agent.ErrSessionWriteAuthorityMissing)
-	if !isSessionWriteAuthorityError(wrappedStale) {
+	if !IsSessionWriteAuthorityError(wrappedStale) {
 		t.Fatal("wrapped ErrSessionWriteAuthorityStale must classify as the repair family")
 	}
-	if !isSessionWriteAuthorityError(wrappedMissing) {
+	if !IsSessionWriteAuthorityError(wrappedMissing) {
 		t.Fatal("wrapped ErrSessionWriteAuthorityMissing must classify as the repair family")
 	}
-	if isSessionWriteAuthorityError(errors.New("The request was rejected by the provider")) {
+	if IsSessionWriteAuthorityError(errors.New("The request was rejected by the provider")) {
 		t.Fatal("a provider rejection must NOT classify as the repair family (it stays a 579 strike)")
 	}
-	if isSessionWriteAuthorityError(nil) {
+	if IsSessionWriteAuthorityError(nil) {
 		t.Fatal("nil must not classify as the repair family")
 	}
 }
@@ -161,21 +153,16 @@ func TestSweepWriteAuthorityClassificationFamily(t *testing.T) {
 // The heal and the strike path never both fire for one failure: the failure
 // is either repaired (budget cleared) or struck — never half of each.
 func TestSweepWriteAuthorityHealOrStrikeNotBoth(t *testing.T) {
-	b := newIdleTurnBridge()
+	b := NewIdleTurnBridge()
 	p := &waProbe{recoverAt: 2} // pass 1 fails+heals, pass 2 succeeds
-	view := idleTurnTargetView{
-		contactID:          "c-unwritable",
-		queuedID:           "item-stale",
-		run:                p.run,
-		healWriteAuthority: p.heal(true),
-	}
+	view := IdleTurnTargetView{ContactID: "c-unwritable", QueuedID: "item-stale", Run: p.run, HealWriteAuthority: p.heal(true)}
 	now := time.Now()
-	b.sweepTargets([]idleTurnTargetView{view}, now) // pass 1: idle clock starts, no open
-	b.sweepTargets([]idleTurnTargetView{view}, now.Add(sessionCollabIdleTurnDelay+time.Second))
+	b.SweepTargets([]IdleTurnTargetView{view}, now) // pass 1: idle clock starts, no open
+	b.SweepTargets([]IdleTurnTargetView{view}, now.Add(SessionCollabIdleTurnDelay+time.Second))
 	p.waitForRuns(t, 1)
-	b.sweepTargets([]idleTurnTargetView{view}, now.Add(sessionCollabIdleTurnDelay+2*time.Second))
+	b.SweepTargets([]IdleTurnTargetView{view}, now.Add(SessionCollabIdleTurnDelay+2*time.Second))
 	p.waitForRuns(t, 2)
-	key := idleTurnItemKey("c-unwritable", "item-stale")
+	key := IdleTurnItemKey("c-unwritable", "item-stale")
 	if b.exhausted[key] || len(b.failCounts) != 0 {
 		t.Fatalf("repaired failure leaked strike state: failCounts=%v exhausted=%v", b.failCounts, b.exhausted[key])
 	}

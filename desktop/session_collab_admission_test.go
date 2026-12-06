@@ -49,26 +49,26 @@ func gateDelivery(t *testing.T, mail *sessioncollab.MailStore) (collabDelivery, 
 	forced := &[]bool{}
 	notices := &[]string{}
 	d := collabDelivery{
-		enqueue: func(msg sessioncollab.MailMessage, body string, forceFollowup bool) (bool, error) {
+		Enqueue: func(msg sessioncollab.MailMessage, body string, forceFollowup bool) (bool, error) {
 			*enqueued = append(*enqueued, msg)
 			*forced = append(*forced, forceFollowup)
 			return !forceFollowup && msg.Delivery == string(sessioncollab.DeliverySteer), nil
 		},
-		notify: func(msg sessioncollab.MailMessage, kind, text string) {
+		Notify: func(msg sessioncollab.MailMessage, kind, text string) {
 			*notices = append(*notices, kind)
 		},
-		notifySilent: func(msg sessioncollab.MailMessage, kind, outcome, text string) {
+		NotifySilent: func(msg sessioncollab.MailMessage, kind, outcome, text string) {
 			*notices = append(*notices, kind)
 		},
-		deriveHop: func(sessioncollab.MailMessage) (int, error) { return 0, nil },
-		render:    func(msg sessioncollab.MailMessage, hop int) string { return msg.Body },
-		settledReceipt: func(msg sessioncollab.MailMessage) string {
+		DeriveHop: func(sessioncollab.MailMessage) (int, error) { return 0, nil },
+		Render:    func(msg sessioncollab.MailMessage, hop int) string { return msg.Body },
+		SettledReceipt: func(msg sessioncollab.MailMessage) string {
 			if r, ok := mail.DeliveryReceipt(msg.ID); ok && sessioncollab.DeliveryReceiptSettled(r.Outcome) {
 				return r.Outcome
 			}
 			return ""
 		},
-		recordReceipt: func(msg sessioncollab.MailMessage, outcome, detail string) {
+		RecordReceipt: func(msg sessioncollab.MailMessage, outcome, detail string) {
 			if err := mail.RecordDeliveryReceipt(context.Background(), sessioncollab.DeliveryReceipt{
 				MessageID: msg.ID, From: msg.From, To: msg.To,
 				Delivery: msg.Delivery, Outcome: outcome, Detail: detail,
@@ -109,7 +109,7 @@ func TestCollabAdmissionGateDenyListTerminalIgnore(t *testing.T) {
 	}
 	d, enqueued, _, notices := gateDelivery(t, mail)
 	admit, observ := gateSeams(map[string]sessioncollab.Identity{}, nil, []string{"sc_evil"})
-	d.admit, d.observ, d.topicLabel = admit, observ, "topic_x"
+	d.Admit, d.Observ, d.TopicLabel = admit, observ, "topic_x"
 
 	delivered, refused, err := runCollabDelivery(mail, target, d)
 	if err != nil {
@@ -177,7 +177,7 @@ func TestCollabAdmissionGateInferredForcesFollowup(t *testing.T) {
 		"sc_target": {ContactID: "sc_target", IdentityType: "main", TopicID: "topic_y"},
 	}
 	admit, observ := gateSeams(roster, nil, nil)
-	d.admit, d.observ, d.topicLabel = admit, observ, "topic_y"
+	d.Admit, d.Observ, d.TopicLabel = admit, observ, "topic_y"
 
 	delivered, refused, err := runCollabDelivery(mail, target, d)
 	if err != nil || delivered != 1 || refused != 0 {
@@ -229,7 +229,7 @@ func TestCollabAdmissionGateExplicitKeepsSteer(t *testing.T) {
 		"sc_target": {ContactID: "sc_target", IdentityType: "main", TopicID: "topic_z"},
 	}
 	admit, observ := gateSeams(roster, nil, nil)
-	d.admit, d.observ, d.topicLabel = admit, observ, "topic_z"
+	d.Admit, d.Observ, d.TopicLabel = admit, observ, "topic_z"
 
 	delivered, refused, err := runCollabDelivery(mail, target, d)
 	if err != nil || delivered != 1 || refused != 0 {
@@ -311,7 +311,7 @@ func TestCollabAdmissionObservabilityNoBlindSpots(t *testing.T) {
 		t.Fatal(err)
 	}
 	d, _, _, _ := gateDelivery(t, mail)
-	d.admit, d.observ, d.topicLabel = admit, observ, "tp"
+	d.Admit, d.Observ, d.TopicLabel = admit, observ, "tp"
 	if _, _, err := runCollabDelivery(mail, target, d); err != nil {
 		t.Fatal(err)
 	}
@@ -331,7 +331,7 @@ func TestCollabAdmissionObservabilityNoBlindSpots(t *testing.T) {
 		t.Fatal(err)
 	}
 	d2, _, _, _ := gateDelivery(t, hopMail)
-	d2.admit, d2.observ, d2.topicLabel = admit, observ, "tp"
+	d2.Admit, d2.Observ, d2.TopicLabel = admit, observ, "tp"
 	delivered, refused, err := runCollabDelivery(hopMail, target, d2)
 	if err != nil || delivered != 0 || refused != 1 {
 		t.Fatalf("over-ceiling message must be refused, got %d/%d err=%v", delivered, refused, err)
@@ -346,8 +346,8 @@ func TestCollabAdmissionObservabilityNoBlindSpots(t *testing.T) {
 		t.Fatal(err)
 	}
 	d3, _, _, _ := gateDelivery(t, mail)
-	d3.admit, d3.observ, d3.topicLabel = admit, observ, "tp"
-	d3.enqueue = func(msg sessioncollab.MailMessage, body string, forceFollowup bool) (bool, error) {
+	d3.Admit, d3.Observ, d3.TopicLabel = admit, observ, "tp"
+	d3.Enqueue = func(msg sessioncollab.MailMessage, body string, forceFollowup bool) (bool, error) {
 		return false, sessioninbox.ErrIdempotencyConflict
 	}
 	delivered, refused, err = runCollabDelivery(mail, target, d3)
@@ -364,8 +364,8 @@ func TestCollabAdmissionObservabilityNoBlindSpots(t *testing.T) {
 		t.Fatal(err)
 	}
 	d4, _, _, notices := gateDelivery(t, mail)
-	d4.admit, d4.observ, d4.topicLabel = admit, observ, "tp"
-	d4.enqueue = func(msg sessioncollab.MailMessage, body string, forceFollowup bool) (bool, error) {
+	d4.Admit, d4.Observ, d4.TopicLabel = admit, observ, "tp"
+	d4.Enqueue = func(msg sessioncollab.MailMessage, body string, forceFollowup bool) (bool, error) {
 		return false, errors.New("workspace not ready")
 	}
 	delivered, refused, err = runCollabDelivery(mail, target, d4)

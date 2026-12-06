@@ -6,7 +6,7 @@ package main
 //    无 tab）→ 反查命中 → 桥拉起（wake seam 被调用）→ RunInboxTurn 真执行
 //    （runner 收到排队原文）。真实 Store 写 manifest、真实 ProbeSnapshot 读、
 //    真实 Controller 消费，只有 App 壳不在场（与 579 e2e 同一取舍）。
-// ② 既有 569/579 链路零回归：本文件不改 sweepTargets 合同，回归由既有
+// ② 既有 569/579 链路零回归：本文件不改 SweepTargets 合同，回归由既有
 //    idle_turn/548/585/709 族测试钉住（包级跑）。
 // ③ 拉起失败有界重试+回执：wake 失败走 579 三振预算，3 次后封存队首、
 //    exhausted 钩子带 570 回执坐标只触发一次，之后不再调用 wake。
@@ -15,10 +15,12 @@ package main
 //    无 contact 全部不生成候选；ErrProbeBusy 静默，其余 probe 错误上报。
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
+	"reasonix/desktop/internal/desktop/session"
 	"sort"
 	"strings"
 	"sync"
@@ -126,13 +128,13 @@ func TestDormantWakeOpensQueuedTurnWithoutRuntime(t *testing.T) {
 	b := newIdleTurnBridge()
 	now := time.Now()
 	// 窗口未满：不拉起。
-	b.sweepTargets([]idleTurnTargetView{view}, now)
-	b.sweepTargets([]idleTurnTargetView{view}, now.Add(sessionCollabIdleTurnDelay-time.Second))
+	b.SweepTargets([]idleTurnTargetView{view}, now)
+	b.SweepTargets([]idleTurnTargetView{view}, now.Add(sessionCollabIdleTurnDelay-time.Second))
 	if got := atomic.LoadInt32(&wakeCalls); got != 0 {
 		t.Fatalf("wake must wait out the idle window, called %d times", got)
 	}
 	// 满 N：拉起 + RunInboxTurn 执行。
-	b.sweepTargets([]idleTurnTargetView{view}, now.Add(sessionCollabIdleTurnDelay+time.Second))
+	b.SweepTargets([]idleTurnTargetView{view}, now.Add(sessionCollabIdleTurnDelay+time.Second))
 	got := waitRunLog(t, log, 1)
 	if len(got) != 1 || got[0] != "dormant queued instruction" {
 		t.Fatalf("RunInboxTurn must consume the queued instruction, got %v", got)
@@ -280,13 +282,13 @@ func TestDormantWakeFailureBoundedWithReceipt(t *testing.T) {
 
 	b := newIdleTurnBridge()
 	now := time.Now()
-	b.sweepTargets([]idleTurnTargetView{newView()}, now) // start the idle clock
+	b.SweepTargets([]idleTurnTargetView{newView()}, now) // start the idle clock
 	fire := now.Add(sessionCollabIdleTurnDelay + time.Second)
 
 	deadline := time.Now().Add(5 * time.Second)
 	for time.Now().Before(deadline) && exhaustedCount() == 0 {
 		// run() is async (safego.Go); re-sweep until the budget is spent.
-		b.sweepTargets([]idleTurnTargetView{newView()}, fire)
+		b.SweepTargets([]idleTurnTargetView{newView()}, fire)
 		time.Sleep(20 * time.Millisecond)
 	}
 	gotMu.Lock()
@@ -306,7 +308,7 @@ func TestDormantWakeFailureBoundedWithReceipt(t *testing.T) {
 	}
 	// 预算封存：后续 sweep 不再拉起、回执不重发。
 	for i := 0; i < 3; i++ {
-		b.sweepTargets([]idleTurnTargetView{newView()}, fire)
+		b.SweepTargets([]idleTurnTargetView{newView()}, fire)
 	}
 	time.Sleep(50 * time.Millisecond)
 	if n := atomic.LoadInt32(&wakeCalls); n != idleTurnMaxAttempts {
@@ -375,8 +377,8 @@ func TestDormantWakeResumesAutoPauseBeforeRunning(t *testing.T) {
 
 	b := newIdleTurnBridge()
 	now := time.Now()
-	b.sweepTargets([]idleTurnTargetView{view}, now)
-	b.sweepTargets([]idleTurnTargetView{view}, now.Add(sessionCollabIdleTurnDelay+time.Second))
+	b.SweepTargets([]idleTurnTargetView{view}, now)
+	b.SweepTargets([]idleTurnTargetView{view}, now.Add(sessionCollabIdleTurnDelay+time.Second))
 	got := waitRunLog(t, log, 1)
 	if len(got) != 1 {
 		t.Fatalf("turn must run after the auto-pause is cleared, got %v", got)
@@ -432,8 +434,8 @@ func TestDormantWakeYieldsWhenSessionBecomesActive(t *testing.T) {
 
 	b := newIdleTurnBridge()
 	now := time.Now()
-	b.sweepTargets([]idleTurnTargetView{view}, now)
-	b.sweepTargets([]idleTurnTargetView{view}, now.Add(sessionCollabIdleTurnDelay+time.Second))
+	b.SweepTargets([]idleTurnTargetView{view}, now)
+	b.SweepTargets([]idleTurnTargetView{view}, now.Add(sessionCollabIdleTurnDelay+time.Second))
 	deadline := time.Now().Add(3 * time.Second)
 	for time.Now().Before(deadline) && atomic.LoadInt32(&wakeCalls) == 0 {
 		time.Sleep(10 * time.Millisecond)
@@ -445,12 +447,7 @@ func TestDormantWakeYieldsWhenSessionBecomesActive(t *testing.T) {
 	if exhausted.Load() != 0 {
 		t.Fatal("race-classified yield must not fire the exhaustion receipt")
 	}
-	b.mu.Lock()
-	strikes := 0
-	for _, n := range b.failCounts {
-		strikes += n
-	}
-	b.mu.Unlock()
+	strikes := session.BridgeStrikesForTest(b)
 	if strikes != 0 {
 		t.Fatalf("race yield must not burn budget, strikes=%d", strikes)
 	}
@@ -684,4 +681,45 @@ func TestDormantProbeLeavesTraceForClaimedOwnerlessHead(t *testing.T) {
 	if delta := sessioninbox.Metrics().DormantOrphanClaims - claimsBefore; delta != 2 {
 		t.Fatalf("claimed-ownerless sightings must be counted, delta = %d", delta)
 	}
+}
+
+// runLog 双份副本（包内 internal/desktop/session/session_collab_idle_turn_test.go 同款；
+// 测试 helper 双份同改义务登记 handoff §波C2'——先例 unixMilliOrZero tl2009）。
+type runLog struct {
+	mu    sync.Mutex
+	items []string
+}
+
+func (l *runLog) add(id string) {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	l.items = append(l.items, id)
+}
+
+func (l *runLog) snapshot() []string {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	return append([]string(nil), l.items...)
+}
+
+// idleTurnRunner 双份副本（包内 e2e 同款；测试 helper 双份同改义务登记）。
+// idleTurnRunner adapts a closure to the control.Runner shape.
+type idleTurnRunner func(string)
+
+func (f idleTurnRunner) Run(_ context.Context, input string) error {
+	f(input)
+	return nil
+}
+
+// waitRunLog 双份副本（包内 idle_turn_test 同款；双份同改义务登记 §波C2'）。
+func waitRunLog(t *testing.T, l *runLog, want int) []string {
+	t.Helper()
+	deadline := time.Now().Add(5 * time.Second)
+	for time.Now().Before(deadline) {
+		if got := l.snapshot(); len(got) >= want {
+			return got
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+	return l.snapshot()
 }

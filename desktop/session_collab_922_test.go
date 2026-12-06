@@ -9,7 +9,7 @@ package main
 // （sessionCollabTargets，搬入 session_wake_arbiter.go）扫描时验活并回填
 // ctrl，桥不再二次解析。本文件钉死现行契约：
 //   - 可见 tab target 由扫描器自带 ctrl，桥视图完整（不再有盲区形状）；
-//   - active tab 仍带 activeTab 标记（边界 2 在 sweepTargets 内拦截，不变）；
+//   - active tab 仍带 activeTab 标记（边界 2 在 SweepTargets 内拦截，不变）；
 //   - ctrl 仍解析不到的 target 丢弃但不 panic（快照与 sweep 之间的关闭竞态）。
 
 import (
@@ -81,16 +81,16 @@ func TestIdleTurnSweepResolvesVisibleTabCtrlByID(t *testing.T) {
 		t.Fatalf("bridge views = %d, want 1 (visible tab must be flattened, not skipped)", len(views))
 	}
 	view := views[0]
-	if view.contactID != "sc_bridge" || view.tabID != "tab-bridge" {
-		t.Fatalf("view identity = %s/%s, want sc_bridge/tab-bridge", view.contactID, view.tabID)
+	if view.ContactID != "sc_bridge" || view.TabID != "tab-bridge" {
+		t.Fatalf("view identity = %s/%s, want sc_bridge/tab-bridge", view.ContactID, view.TabID)
 	}
-	if view.activeTab {
+	if view.ActiveTab {
 		t.Fatal("a background tab must not carry the activeTab marker")
 	}
-	if view.queuedID != "item-queued-1" {
-		t.Fatalf("queued head = %q, want item-queued-1", view.queuedID)
+	if view.QueuedID != "item-queued-1" {
+		t.Fatalf("queued head = %q, want item-queued-1", view.QueuedID)
 	}
-	if view.run == nil {
+	if view.Run == nil {
 		t.Fatal("visible-tab view lost the RunInboxTurn seam — the bridge could never open a turn")
 	}
 	if !covered["sc_bridge"] {
@@ -99,9 +99,9 @@ func TestIdleTurnSweepResolvesVisibleTabCtrlByID(t *testing.T) {
 
 	// 完整开轮链：首拍起空闲钟，N 秒后的第二拍真调 RunInboxTurn 消费队首。
 	b := newIdleTurnBridge()
-	b.sweepTargets(views, now)
+	b.SweepTargets(views, now)
 	fire := now.Add(sessionCollabIdleTurnDelay + time.Second)
-	b.sweepTargets(p.idleTurnTargetViews(live, covered, fire), fire)
+	b.SweepTargets(p.idleTurnTargetViews(live, covered, fire), fire)
 	deadline := time.Now().Add(5 * time.Second)
 	for time.Now().Before(deadline) && ctrl.runCount() == 0 {
 		time.Sleep(10 * time.Millisecond)
@@ -112,7 +112,7 @@ func TestIdleTurnSweepResolvesVisibleTabCtrlByID(t *testing.T) {
 }
 
 // TestIdleTurnSweepKeepsActiveTabMarker 是反向用例：兜底解析不得吞掉 activeTab
-// 标记——active tab 是用户面前的会话，边界 2 仍由 sweepTargets 拦截（既有
+// 标记——active tab 是用户面前的会话，边界 2 仍由 SweepTargets 拦截（既有
 // TestIdleTurnBridgeSkipsActiveTab 覆盖拦截本身，这里钉标记在新解析路径不丢）。
 func TestIdleTurnSweepKeepsActiveTabMarker(t *testing.T) {
 	dir := t.TempDir()
@@ -127,7 +127,7 @@ func TestIdleTurnSweepKeepsActiveTabMarker(t *testing.T) {
 	p := newSessionCollabPump(app)
 
 	views := p.idleTurnTargetViews(app.sessionCollabLiveTargets(nil), map[string]bool{}, time.Now())
-	if len(views) != 1 || !views[0].activeTab {
+	if len(views) != 1 || !views[0].ActiveTab {
 		t.Fatalf("active visible tab must resolve WITH activeTab=true, got %+v", views)
 	}
 }

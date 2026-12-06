@@ -65,13 +65,13 @@ func TestSettledReceiptSkipsRedispatchAfterRestart(t *testing.T) {
 	enqueued := 0
 	pump := &sessionCollabPump{}
 	d := collabDelivery{
-		enqueue: func(sessioncollab.MailMessage, string, bool) (bool, error) {
+		Enqueue: func(sessioncollab.MailMessage, string, bool) (bool, error) {
 			enqueued++
 			return false, nil
 		},
-		deriveHop:      pump.verifyHop,
-		render:         sessionCollabDeliveryText,
-		settledReceipt: settledReceiptSeam(mail),
+		DeriveHop:      pump.verifyHop,
+		Render:         sessionCollabDeliveryText,
+		SettledReceipt: settledReceiptSeam(mail),
 	}
 	delivered, refused, err := runCollabDelivery(mail, target, d)
 	if err != nil {
@@ -104,14 +104,14 @@ func TestUnsettledMessageStillDeliversAfterRestart(t *testing.T) {
 	enqueued := 0
 	pump := &sessionCollabPump{}
 	d := collabDelivery{
-		enqueue: func(sessioncollab.MailMessage, string, bool) (bool, error) {
+		Enqueue: func(sessioncollab.MailMessage, string, bool) (bool, error) {
 			enqueued++
 			return false, nil // 落为 queued follow-up（降级语义），消息不丢
 		},
-		deriveHop:      pump.verifyHop,
-		render:         sessionCollabDeliveryText,
-		settledReceipt: settledReceiptSeam(mail),
-		recordReceipt: func(msg sessioncollab.MailMessage, outcome, detail string) {
+		DeriveHop:      pump.verifyHop,
+		Render:         sessionCollabDeliveryText,
+		SettledReceipt: settledReceiptSeam(mail),
+		RecordReceipt: func(msg sessioncollab.MailMessage, outcome, detail string) {
 			if outcome != sessioncollab.ReceiptQueuedFollowup {
 				t.Fatalf("first delivery must settle as queued_followup, got %q", outcome)
 			}
@@ -147,15 +147,15 @@ func TestFailedRetryingReceiptStillRedelivers(t *testing.T) {
 	enqueued := 0
 	pump := &sessionCollabPump{}
 	d := collabDelivery{
-		enqueue: func(sessioncollab.MailMessage, string, bool) (bool, error) {
+		Enqueue: func(sessioncollab.MailMessage, string, bool) (bool, error) {
 			enqueued++
 			return false, nil
 		},
-		deriveHop:      pump.verifyHop,
-		render:         sessionCollabDeliveryText,
-		settledReceipt: settledReceiptSeam(mail),
+		DeriveHop:      pump.verifyHop,
+		Render:         sessionCollabDeliveryText,
+		SettledReceipt: settledReceiptSeam(mail),
 		// 与生产 recordDeliveryReceipt 同构：重试成功后结算回执覆盖失败记录。
-		recordReceipt: func(msg sessioncollab.MailMessage, outcome, detail string) {
+		RecordReceipt: func(msg sessioncollab.MailMessage, outcome, detail string) {
 			if err := mail.RecordDeliveryReceipt(context.Background(), sessioncollab.DeliveryReceipt{
 				MessageID: msg.ID,
 				From:      msg.From,
@@ -200,12 +200,12 @@ func TestNilSettledReceiptKeepsLegacyDelivery(t *testing.T) {
 	enqueued := 0
 	pump := &sessionCollabPump{}
 	d := collabDelivery{
-		enqueue: func(sessioncollab.MailMessage, string, bool) (bool, error) {
+		Enqueue: func(sessioncollab.MailMessage, string, bool) (bool, error) {
 			enqueued++
 			return false, nil
 		},
-		deriveHop: pump.verifyHop,
-		render:    sessionCollabDeliveryText,
+		DeriveHop: pump.verifyHop,
+		Render:    sessionCollabDeliveryText,
 		// settledReceipt 刻意缺省：无 seam 的调用方保持原行为。
 	}
 	if _, _, err := runCollabDelivery(mail, target, d); err != nil {

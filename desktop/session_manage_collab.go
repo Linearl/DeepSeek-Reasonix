@@ -73,25 +73,6 @@ func (a *App) renameCollabSession(topicID, sessionPath, title string) (agent.Ren
 	return result, nil
 }
 
-// collabSessionTitle reads a session's current display title from the
-// branch-meta sidecar with the same precedence the contact directory uses
-// (agent.scanAddressable: CustomTitle, then TopicTitle) — 任务780: reporting
-// the TopicTitle while the directory shows a CustomTitle made rename_session
-// claim a "previousTitle" the user could not see anywhere.
-func collabSessionTitle(sessionPath string) string {
-	if strings.TrimSpace(sessionPath) == "" {
-		return ""
-	}
-	meta, ok, err := agent.LoadBranchMeta(sessionPath)
-	if err != nil || !ok {
-		return ""
-	}
-	if trimmed := strings.TrimSpace(meta.CustomTitle); trimmed != "" {
-		return trimmed
-	}
-	return strings.TrimSpace(meta.TopicTitle)
-}
-
 // moveCollabTopicToGroup is the host half of the agent's move_topic_to_group
 // tool. It delegates to MoveTopicToGroup, which removes the session from its
 // previous group before filing it into the target one, then publishes the
@@ -235,17 +216,6 @@ func (a *App) resolveAuthoritativeTopicGroupingTarget(topicID, sessionPath strin
 	return "", "", false
 }
 
-func collabSessionMetaScopeAndRoot(sessionPath string) (string, string) {
-	if strings.TrimSpace(sessionPath) == "" {
-		return "", ""
-	}
-	meta, ok, err := agent.LoadBranchMeta(sessionPath)
-	if err != nil || !ok {
-		return "", ""
-	}
-	return strings.TrimSpace(meta.Scope), strings.TrimSpace(meta.WorkspaceRoot)
-}
-
 func sessionPathInReasonixStorage(sessionPath string) bool {
 	sessionPath = strings.TrimSpace(sessionPath)
 	if sessionPath == "" {
@@ -254,31 +224,3 @@ func sessionPathInReasonixStorage(sessionPath string) bool {
 	return sessionBindingWorkspaceRootBlocked(filepath.Dir(sessionPath))
 }
 
-// topicScopeFromProjectsFile locates a topic that has neither a transcript nor an
-// open tab: a catalog-only topic lives in the projects file alone, and that is
-// exactly when the caller has no scope of its own to report. findTopicLocation
-// cannot see it (it looks at tabs and the session directory), so without this
-// step a move would file the session under Global instead of its project.
-func topicScopeFromProjectsFile(topicID string) (string, string, bool) {
-	return topicScopeInProjectsFile(loadProjectsFile(), topicID)
-}
-
-func topicScopeInProjectsFile(f desktopProjectFile, topicID string) (string, string, bool) {
-	topicID = strings.TrimSpace(topicID)
-	if topicID == "" {
-		return "", "", false
-	}
-	for _, id := range f.GlobalTopics {
-		if strings.TrimSpace(id) == topicID {
-			return "global", "", true
-		}
-	}
-	for _, project := range f.Projects {
-		for _, id := range project.Topics {
-			if strings.TrimSpace(id) == topicID {
-				return "project", project.Root, true
-			}
-		}
-	}
-	return "", "", false
-}
