@@ -38,18 +38,10 @@ ok(en["workspace.subagentsTab"] === "Tasks", "en tab label = Tasks");
 // 渲染接线仍走同一键（App 计数徽标 + DockRegion 图标 tab + 面板 aria）——
 // 改的是键值不是键名，接线断言防漂移。
 const appSource = readFileSync(resolve(testDir, "../App.tsx"), "utf-8");
-const dockRegionSource = readFileSync(
-  resolve(testDir, "../app-shell/WorkspaceDockRegion.tsx"),
-  "utf-8",
-);
 const panelSource = readFileSync(resolve(testDir, "../components/SubagentsDockPanel.tsx"), "utf-8");
 ok(
   appSource.includes('subagentsTabLabel(t("workspace.subagentsTab")'),
   "App: tab 标签仍经 workspace.subagentsTab 键渲染（含已结束计数徽标）",
-);
-ok(
-  dockRegionSource.includes('label={t("workspace.subagentsTab")}'),
-  "WorkspaceDockRegion: DockTab 标签仍读 workspace.subagentsTab 键",
 );
 ok(
   panelSource.includes('aria-label={t("workspace.subagentsTab")}'),

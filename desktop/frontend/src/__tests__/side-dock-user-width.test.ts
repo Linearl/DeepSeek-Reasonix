@@ -27,7 +27,6 @@ import { RIGHT_DOCK_TREE_NARROW_WIDTH, useLayoutStore } from "../store/layout";
 
 const testDir = dirname(fileURLToPath(import.meta.url));
 const appSource = readFileSync(resolve(testDir, "../App.tsx"), "utf8");
-const shellGeometrySource = readFileSync(resolve(testDir, "../app-runtime/useShellGeometry.ts"), "utf8");
 const layoutSource = readFileSync(resolve(testDir, "../store/layout.ts"), "utf8");
 
 let passed = 0;
@@ -139,16 +138,6 @@ ok(openPanelBody.includes("setSideDockWideActive(false)"), "openWorkspacePanel �
 ok(
   !openPanelBody.includes("setSideDockUserWidthActive(false)"),
   "openWorkspacePanel 切 tab 不清用户宽度指示（不回归成切 tab 回缩）",
-);
-
-// ── 接线层：useShellGeometry.ts 平行实现同语义 ───────────────────────────
-ok(
-  /const setSavedWorkspacePanelWidth = useCommittedCommand[\s\S]*?setSideDockUserWidthActive\(true\)[\s\S]*?saveSideDockUserWidthActive\(true\)[\s\S]*?\}\);/.test(shellGeometrySource),
-  "useShellGeometry 平行实现的同名命令同步置位并持久化（架构切换后不复活 bug）",
-);
-ok(
-  !shellGeometrySource.includes("setSideDockUserWidthActive(false)"),
-  "useShellGeometry 平行实现无清位调用（与 close 不清位语义一致）",
 );
 
 console.log(`\n${passed} passed, ${failed} failed`);

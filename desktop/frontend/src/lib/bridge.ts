@@ -3272,12 +3272,12 @@ export function onTabMeta(cb: (event: TabMetaRefreshEvent) => void): () => void 
       if (payload && typeof payload === "object") cb(payload as TabMetaRefreshEvent);
     });
   }
-  mockTabMetaListeners.add(cb);
-  return () => mockTabMetaListeners.delete(cb);
+  // Mock (browser dev) mode: the only tab:meta emitter was the dev-only mock
+  // bridge removed with the tl1826 first batch; registration is a no-op now.
+  return () => {};
 }
 
 const mockTopicActivationListeners = new Set<(event: TopicActivationEvent) => void>();
-const mockTabMetaListeners = new Set<(event: TabMetaRefreshEvent) => void>();
 
 export function __emitMockTopicActivation(event: TopicActivationEvent): void {
   mockTopicActivationListeners.forEach((listener) => listener(event));

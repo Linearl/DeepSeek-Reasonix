@@ -53,8 +53,6 @@ assert.match(controller, /hydrateFailureDetail\(\s*\n\s*t\("history\.failedLoadH
 assert.match(controller, /retrySessionHistory/, "retry path is still exported");
 assert.match(controller, /loadSessionDataForTab\(id, false, "startup", \{ sessionPath: m\?\.sessionPath, sessionRevision: m\?\.sessionRevision, sessionDigest: m\?\.sessionDigest, preserveCachedHistory: false \}\)/,
   "retrySessionHistory re-runs the hydrate (which now auto-retries on top)");
-assert.match(readFileSync(join(root, "app-shell/AppRuntimeView.tsx"), "utf8"), /retrySessionHistory/,
-  "App still wires the history retry control");
 
 // ── 5. hydrate_start is not re-dispatched by retries (surface stays calm) ───
 const retryBlock = controller.slice(retryIndex - 200, controller.indexOf("hydrate:read", retryIndex));

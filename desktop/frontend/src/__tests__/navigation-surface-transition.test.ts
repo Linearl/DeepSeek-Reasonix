@@ -1,7 +1,6 @@
 // Run: tsx src/__tests__/navigation-surface-transition.test.ts
 
 import { readFileSync } from "node:fs";
-import { navigateWorkspace } from "../app-runtime/navigationOwner";
 import {
   advanceSurfacePaintCommit,
   beginNavigationSurfaceState,
@@ -109,49 +108,18 @@ releaseReassert();
 ok(await staleAcceptedPromise === false, "a stale backend-activating result is rejected after reassertion");
 ok(reasserted === "tab.reveal-background:tab-stale", "stale reassertion receives the mutating target identity");
 
-const appSource = readFileSync(new URL("../AppRuntime.tsx", import.meta.url), "utf8");
 const chatPaneSource = readFileSync(new URL("../app-shell/ChatPaneRegion.tsx", import.meta.url), "utf8");
-const appViewSource = readFileSync(new URL("../app-shell/AppRuntimeView.tsx", import.meta.url), "utf8");
-const sessionCompositionSource = readFileSync(new URL("../app-runtime/useAppSessionComposition.ts", import.meta.url), "utf8");
 const surfaceHookSource = readFileSync(new URL("../lib/useNavigationSurface.ts", import.meta.url), "utf8");
-const tabBarSource = readFileSync(new URL("../app-runtime/useTabBarCommands.ts", import.meta.url), "utf8");
 const stylesSource = readFileSync(new URL("../styles.css", import.meta.url), "utf8");
 ok(surfaceHookSource.includes("flushSync(() => {"), "navigation masking commits synchronously before the Wails await");
 ok(surfaceHookSource.includes("setPreserved(rendered?.items.length ? rendered : null)"), "the last stable transcript is retained during navigation");
-ok(sessionCompositionSource.includes("visibleTranscriptItems,") && appViewSource.includes("items: session.transcript.visibleTranscriptItems"), "the visible transcript is decoupled from the hydrating target");
 ok(chatPaneSource.includes("transcript-navigation-overlay"), "navigation renders a blocking transcript overlay");
 ok(/\.transcript-navigation-overlay\s*\{[\s\S]*?background:\s*var\(--chat-bg, var\(--bg\)\)/.test(stylesSource), "the navigation overlay is opaque while target rows settle");
 ok(chatPaneSource.includes("live={transitioning ? undefined : state.live}"), "App removes source live output during navigation");
-ok(!appSource.includes("hidden={composerSurfaceHidden || undefined}"), "navigation no longer collapses the composer footprint");
-// Masked Composer/Todo/rewind layout is exercised through the mounted production
-// DecisionFooterRegion in decision-footer-lifecycle.test.tsx, not App source text.
+// Masked Composer/Todo/rewind layout lived in the unmounted DecisionFooterRegion
+// (retired with the tree in tl2043); no App source text pins remain.
 ok(/\.footer--navigation-hidden\s*\{[\s\S]*?visibility:\s*hidden;[\s\S]*?pointer-events:\s*none;/.test(stylesSource), "masked target footer cannot paint or receive input");
-ok(appViewSource.includes('style={core.surface.surface?.phase === "source-retained"') && sessionCompositionSource.includes("const visibleDecisionSurface = decisionSurface"), "target-masked paint uses the target footer geometry");
-ok((tabBarSource.match(/guardBackendNavigationResult\(\{/g) ?? []).length === 2, "both Reveal paths guard stale backend activation results");
 ok(surfaceHookSource.includes("navigation.paint-ready"), "surface settlement is diagnosed only from target paint readiness");
-
-let currentWorkspaceIntent = 30;
-let releaseWorkspace!: (picked: string) => void;
-const workspaceResult = new Promise<string>((resolve) => { releaseWorkspace = resolve; });
-const workspaceCalls: string[] = [];
-const staleWorkspace = navigateWorkspace("/workspace-a", {
-  claimIntent: () => currentWorkspaceIntent,
-  beginSurface: (intent) => workspaceCalls.push(`begin:${intent}`),
-  isIntentCurrent: (intent) => intent === currentWorkspaceIntent,
-  pickWorkspace: async () => "",
-  switchWorkspace: async (path, intent) => {
-    workspaceCalls.push(`switch:${intent}:${path}`);
-    return workspaceResult;
-  },
-  markProjectChanged: (updater) => { updater(0); workspaceCalls.push("changed"); },
-  refreshTabsAfterMutation: async (latest) => { workspaceCalls.push(`refresh:${latest() ? "current" : "stale"}`); },
-  maskTarget: (intent) => workspaceCalls.push(`mask:${intent}`),
-});
-currentWorkspaceIntent = 31;
-releaseWorkspace("/workspace-a");
-ok(await staleWorkspace === "/workspace-a", "source workspace data may finish after a newer navigation");
-ok(!workspaceCalls.includes("changed") && !workspaceCalls.some((call) => call.startsWith("refresh:")), "stale workspace completion cannot mutate current UI");
-ok(workspaceCalls[workspaceCalls.length - 1] === "mask:30", "old workspace finally addresses only its own surface intent");
 
 console.log(`\n${passed} passed, ${failed} failed`);
 if (failed > 0) process.exit(1);

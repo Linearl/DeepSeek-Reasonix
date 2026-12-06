@@ -6,8 +6,6 @@ import { JSDOM } from "jsdom";
 import { initialState } from "../lib/useController";
 import { applyHydrateErrorState } from "../lib/hydrateErrorState";
 import { projectSessionAvailability, type SessionAvailability } from "../lib/sessionAvailability";
-import { useTranscriptSurfaceProjection, type TranscriptSurfaceProjectionInput } from "../app-runtime/useTranscriptSurfaceProjection";
-import { projectNavigationSurfaceTarget } from "../app-runtime/conversationProjection";
 import { SessionRecoveryBanner } from "../components/SessionRecoveryBanner";
 import { LocaleProvider, type Translator } from "../lib/i18n";
 
@@ -21,43 +19,7 @@ const root = createRoot(document.getElementById("root")!);
 const readyLocal = { ...initialState, meta: { ready: true, eventChannel: "fixture" } };
 const failedLocal = applyHydrateErrorState(readyLocal, "startup", "history read failed");
 const noop = () => {};
-const common: TranscriptSurfaceProjectionInput = {
-  hydrating: false, hydrateHistoryLoaded: undefined, hydratePlaceholderItems: undefined, hydratePlaceholderActive: false,
-  items: [], remote: false, remoteItems: [], activeTabId: "A", geometrySessionKey: "A", transitioning: false,
-  navigationDataReady: true, preserved: null, singleSurface: true, controllerReady: true, heroLayout: true,
-  availability: projectSessionAvailability({ local: readyLocal }), sessionActivity: false, imDetailActive: false,
-  sessionHasContent: false, commitRendered: noop, commitPaint: () => null, commitSingleSurface: noop,
-  ports: { loadOlderHistory: async () => false, commitThenSend: async () => {} },
-};
-let projection!: ReturnType<typeof useTranscriptSurfaceProjection>;
-function ProjectionProbe({ input }: { input: TranscriptSurfaceProjectionInput }) {
-  projection = useTranscriptSurfaceProjection(input);
-  return null;
-}
-const paintProjection = (input: TranscriptSurfaceProjectionInput) => act(async () => root.render(<ProjectionProbe input={input} />));
 try {
-  await paintProjection(common);
-  assert.equal(projection.emptyHero, true, "successful empty history shows the welcome");
-  await paintProjection({ ...common, availability: projectSessionAvailability({ local: failedLocal }) });
-  assert.equal(projection.emptyHero, false, "failed history is not a successful empty session");
-  for (const state of ["connecting", "reconnecting", "serve_down", "error", "disconnected", "ready"] as const) {
-    for (const hydrated of [false, true]) {
-      const remote = { state, hydrated, error: "", surfaceGeneration: 1 };
-      await paintProjection({ ...common, remote: true, availability: projectSessionAvailability({ local: readyLocal, remote }) });
-      assert.equal(projection.emptyHero, state === "ready" && hydrated, `${state}/${hydrated} uses remote readiness`);
-    }
-  }
-  const remoteHistoryFailure = { state: "ready" as const, hydrated: false, error: "snapshot failed", surfaceGeneration: 1 };
-  const failedTarget = projectNavigationSurfaceTarget({ activeTabId: "remote", sessionKey: "remote", local: readyLocal, remote: remoteHistoryFailure });
-  assert.equal(failedTarget.hydrating, false, "exhausted remote hydration releases the navigation overlay");
-  assert.equal(failedTarget.hydrateError, "snapshot failed");
-  await paintProjection({ ...common, remote: true, availability: projectSessionAvailability({ remote: remoteHistoryFailure }) });
-  assert.equal(projection.emptyHero, false);
-  for (const partial of [{ transitioning: true }, { sessionActivity: true }, { hydratePlaceholderActive: true, hydratePlaceholderItems: [] }, { sessionHasContent: true }]) {
-    await paintProjection({ ...common, ...partial });
-    assert.equal(projection.emptyHero, false, "navigation, decisions, running turns and content keep the main surface visible");
-  }
-
   let retries = 0;
   let rejectRetry!: (error: Error) => void;
   const onRetry = () => { retries++; return new Promise<void>((_resolve, reject) => { rejectRetry = reject; }); };

@@ -31,7 +31,6 @@ const SOURCE_ROOT = fileURLToPath(new URL("../src", import.meta.url));
 const KERNEL = "lib/transcriptKernel.ts";
 const HOOK = "lib/useTranscriptKernel.ts";
 const TRANSCRIPT = "components/Transcript.tsx";
-const DIAG_PANEL = "components/ScrollDiagnosticPanel.tsx";
 const DIAG_LIB = "lib/frontendDiagnostics.ts";
 
 function countMatches(content, re) {
@@ -100,7 +99,7 @@ export function auditRestoreLandingSites(sources) {
   } else violations.push(`${TRANSCRIPT}: missing from sources.`);
 
   // Diagnostics read the shared threshold constant, not a second "4".
-  for (const path of [DIAG_PANEL, DIAG_LIB]) {
+  for (const path of [DIAG_LIB]) {
     if (!has(path)) { violations.push(`${path}: missing from sources.`); continue; }
     const d = get(path);
     if (countMatches(d, /atBottom:\s*bottomDistance\s*<=\s*TRANSCRIPT_BOTTOM_THRESHOLD_PX\b/g) !== 1) {

@@ -16,7 +16,6 @@ import { fileURLToPath } from "node:url";
 const testDir = dirname(fileURLToPath(import.meta.url));
 // Strip comments so declaration parsing never matches prose inside them.
 const styles = readFileSync(resolve(testDir, "../styles.css"), "utf8").replace(/\/\*[\s\S]*?\*\//g, "");
-const appSource = readFileSync(resolve(testDir, "../app-shell/AppRuntimeView.tsx"), "utf8");
 const composerSource = readFileSync(resolve(testDir, "../components/Composer.tsx"), "utf8");
 
 let passed = 0;
@@ -74,14 +73,6 @@ eq(finalDeclaration(".slashmenu", "position"), "absolute", ".slashmenu still anc
 eq(finalDeclaration(".slashmenu", "bottom"), "calc(100% + 6px)", ".slashmenu still pops above the composer");
 eq(finalDeclaration(".slashmenu", "max-height"), "min(360px, var(--composer-menu-available-height, 50vh))", ".slashmenu uses the measured available height");
 
-// AC4 — App.tsx applies footer--decision exactly when a decision surface owns
-// the footer, and the pre-existing footer--compact wiring stays intact.
-eq(/visibleDecisionSurface \? "footer--decision" : ""/.test(appSource), true, "App.tsx toggles footer--decision on the visible decision surface");
-eq(
-  /terminalSurfaceOpen \? "footer--compact" : ""/.test(appSource),
-  true,
-  "footer--compact wiring stays intact (tl1450 folded the creation arm)",
-);
 eq(/ref=\{composerWrapRef\}/.test(composerSource), true, "Composer measures the real menu anchor");
 eq(/observeComposerMenuViewport\(anchor\)/.test(composerSource), true, "Composer observes geometry while a menu is open");
 

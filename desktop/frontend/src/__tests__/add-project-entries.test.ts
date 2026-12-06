@@ -24,7 +24,6 @@ const here = dirname(fileURLToPath(import.meta.url));
 const treeSource = readFileSync(resolve(here, "../components/ProjectTree.tsx"), "utf8");
 const addControlsSource = readFileSync(resolve(here, "../components/ProjectTreeAddControls.tsx"), "utf8");
 const hookSource = readFileSync(resolve(here, "../components/useProjectCreation.tsx"), "utf8");
-const appSource = readFileSync(resolve(here, "../AppRuntime.tsx"), "utf8");
 const locales = ["en", "zh", "zh-TW"].map((name) =>
   readFileSync(resolve(here, `../locales/${name}.ts`), "utf8"),
 );
@@ -69,8 +68,6 @@ ok(
 );
 
 // Removed sidebar quick button: gone from App.tsx and no locale key remains.
-ok(!/sidebar__new--remote/.test(appSource), "removed sidebar quick button leaves no JSX behind");
-ok(!/creation\.sidebar\.remote/.test(appSource), "no creation.sidebar.remote usage in App.tsx");
 for (const [index, source] of locales.entries()) {
   ok(!/creation\.sidebar\.remote/.test(source), `creation.sidebar.remote removed from locale #${index + 1}`);
   ok(/"projectTree\.remoteConnection"/.test(source), `projectTree.remoteConnection present in locale #${index + 1}`);

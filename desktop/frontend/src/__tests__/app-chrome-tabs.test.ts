@@ -7,19 +7,12 @@ import { createBoundedRefreshCoordinator, sameTabMetaLists, shouldRefreshTabMeta
 import type { TabMeta } from "../lib/types";
 
 const testDir = dirname(fileURLToPath(import.meta.url));
-const appSource = readFileSync(resolve(testDir, "../AppRuntime.tsx"), "utf8"), workspaceFocusSource = readFileSync(resolve(testDir, "../lib/workspaceRefreshStore.ts"), "utf8");
+const workspaceFocusSource = readFileSync(resolve(testDir, "../lib/workspaceRefreshStore.ts"), "utf8");
 const appChromeSource = readFileSync(resolve(testDir, "../components/AppChrome.tsx"), "utf8");
 const commandPaletteSource = readFileSync(resolve(testDir, "../components/CommandPalette.tsx"), "utf8");
 const projectTreeSource = readFileSync(resolve(testDir, "../components/ProjectTree.tsx"), "utf8");
 const topicShortcutsSource = readFileSync(resolve(testDir, "../lib/topicShortcuts.ts"), "utf8");
-const topicShortcutOwnerSource = readFileSync(resolve(testDir, "../app-runtime/useTopicNavigationShortcuts.ts"), "utf8");
-const runtimeHandlersSource = readFileSync(resolve(testDir, "../app-runtime/useRuntimeEventHandlers.ts"), "utf8");
-const sessionNavigationSource = readFileSync(resolve(testDir, "../app-runtime/useSessionNavigationCommands.ts"), "utf8");
-const chromeCommandsSource = readFileSync(resolve(testDir, "../app-runtime/useAppChromeCommands.ts"), "utf8");
-const dockToggleSource = readFileSync(resolve(testDir, "../app-shell/DockToggleButton.tsx"), "utf8");
 const chatPaneSource = readFileSync(resolve(testDir, "../app-shell/ChatPaneRegion.tsx"), "utf8");
-const transcriptSurfaceSource = readFileSync(resolve(testDir, "../app-runtime/useTranscriptSurfaceProjection.ts"), "utf8");
-const appViewSource = readFileSync(resolve(testDir, "../app-shell/AppRuntimeView.tsx"), "utf8");
 const transcriptSource = readFileSync(resolve(testDir, "../components/Transcript.tsx"), "utf8");
 const composerSource = readFileSync(resolve(testDir, "../components/Composer.tsx"), "utf8");
 const controllerSource = readFileSync(resolve(testDir, "../lib/useController.ts"), "utf8"), forkWorktreeSource = readFileSync(resolve(testDir, "../lib/forkWorktree.ts"), "utf8");
@@ -240,9 +233,7 @@ ok(!shouldRefreshTabMetaForEvent("text_delta"), "stream deltas do not trigger ta
 }
 
 ok(
-  !appSource.includes("setInterval(() => void refreshTabMetas(), 2000)") && runtimeHandlersSource.includes('import("../lib/workspaceRefreshStore")') &&
-    workspaceFocusSource.includes('document.addEventListener("visibilitychange", onVisibilityChange)') &&
-    runtimeHandlersSource.includes("createBoundedRefreshCoordinator<TabMeta[]>(TAB_META_MAX_IN_FLIGHT)") &&
+  workspaceFocusSource.includes('document.addEventListener("visibilitychange", onVisibilityChange)') &&
     /void refreshTabMetas\(\);\s+schedule\(\);/.test(workspaceFocusSource),
   "tab metadata refresh is event-driven with a visibility-aware fallback",
 );
@@ -374,24 +365,7 @@ ok(
 );
 
 ok(
-  /workbenchChromeHidden\s*=\s*sidebarWorkbench/.test(appViewSource),
-  "workbench chrome is hidden for every desktop platform",
-);
-
-ok(
-  /\{!appChromeHidden && \(/.test(appViewSource),
-  "workbench skips rendering the top AppChrome row",
-);
-
-ok(
-  /topicbar__chrome-btn/.test(dockToggleSource),
-  "workbench keeps chrome controls in the topic bar",
-);
-
-ok(
-  /const \[transcriptRevealSignal, setTranscriptRevealSignal\] = useState\(0\);/.test(appSource) &&
-    /revealActiveSignal={local.tabRevealSignal}/.test(appViewSource) &&
-    /revealSignal=\{transcript\.revealSignal\}/.test(chatPaneSource),
+  /revealSignal=\{transcript\.revealSignal\}/.test(chatPaneSource),
   "transcript bottom reveal is decoupled from tab-strip reveal",
 );
 
@@ -408,12 +382,6 @@ ok(
 );
 
 ok(
-  /topicShortcutIndexFromEvent\(event, input\.platform\)/.test(topicShortcutOwnerSource) &&
-    /useTopicShortcuts\(input\.enabled, input\.platform\)/.test(topicShortcutOwnerSource),
-  "topic shortcuts use the resolved desktop platform",
-);
-
-ok(
   /topicShortcutLabel\(shortcutIndex, shortcutPlatform\)/.test(projectTreeSource),
   "topic shortcut badges render the platform-specific modifier",
 );
@@ -425,18 +393,8 @@ ok(
   "topic shortcut badge state is cleared when disabled, interrupted, or cleaned up",
 );
 
-// session-submission-lifecycle.test.tsx verifies source-only undo invalidation
-// before send, and zero invalidation for stale/read-only/disposed submissions.
-
-// session-undo-lifecycle.test.tsx drives the production useSessionUndo owner:
-// code-only rewind retains the committed transaction id, full rewinds fill the
-// composer only after success, failures leave the banner untouched, and the
-// edit prompt honors the undo banner gate.
-
-
-
-// pending-plan-revision-lifecycle.test.tsx drives running/idle, tab changes,
-// replacement sessions, identical queued text, old finally and disposal.
+// The submission/undo/pending-revision lifecycle owners retired with the
+// unmounted tree (tl2043); their dedicated lifecycle tests went with them.
 
 
 
@@ -465,29 +423,12 @@ ok(
   "rewind previews warn on incomplete coverage and only authorize file overwrite after a conflict confirmation",
 );
 
-ok(/const transcriptHydrating = input\.hydrating && !input\.hydrateHistoryLoaded;/.test(transcriptSurfaceSource) &&
-    /hydrating=\{transcript\.transcriptHydrating \|\| \(transitioning && !transcript\.navigationDataReady\)\}/.test(chatPaneSource) &&
+ok(/hydrating=\{transcript\.transcriptHydrating \|\| \(transitioning && !transcript\.navigationDataReady\)\}/.test(chatPaneSource) &&
     /surfaceCommitToken=\{transcript\.surfaceCommitToken\}/.test(chatPaneSource) && /onSurfacePaintReady=\{commands\.onSurfacePaintReady\}/.test(chatPaneSource),
   "Welcome stays suppressed through target data commit and navigation settles only after paint readiness",
 );
 
 
-const navigationBlock = appSource.match(/const runNavigationRequest = useCallback\([\s\S]*?\n  \}, \[[^\]]*singleSurfaceLayout[^\]]*\]\);/)?.[0] ?? "";
-
-ok(
-  /return navigation\.enqueueNavigation\(\{ kind: "topic", scope, workspaceRoot, topicId, sessionPath \}\);/.test(sessionNavigationSource) &&
-    /const targetRoot = scope === "project" \? workspaceRoot : ""/.test(sessionNavigationSource) &&
-    /enqueueNavigation\(\{ kind: "blank", scope, workspaceRoot: targetRoot \}\)/.test(sessionNavigationSource) &&
-    /return navigation\.enqueueNavigation\(\{ kind: "sidebar-im", connection \}\);/.test(sessionNavigationSource) &&
-    /return navigation\.enqueueNavigation\(\{ kind: "resume-session", session \}\);/.test(sessionNavigationSource),
-  "topic, blank, IM, and history navigation all use the shared coalescing path",
-);
-
-
-ok(
-  !/await resumeSession\(session\.path, targetTab\.id\);/.test(navigationBlock),
-  "history navigation does not re-resume a session that OpenTopicSession already pinned",
-);
 
 
 for (const selector of [
@@ -721,18 +662,6 @@ ok(
   finalDeclaration(".skip-to-composer", "box-shadow") === "none" &&
     finalDeclaration(".skip-to-composer:focus-visible", "box-shadow")?.includes("0 12px 28px"),
   "offscreen skip link does not leak its focus shadow into the workbench title area",
-);
-
-// The Wails drag runtime drops any mousedown with detail !== 1, so a double
-// click on a drag region never reaches the OS: both title-bar-hiding platforms
-// have to zoom from here or not at all.
-ok(
-  /chromeDoubleClickZooms\s*=\s*input\.windowsFrameless\s*\|\|\s*input\.platform === "darwin"/.test(chromeCommandsSource),
-  "title-bar double click zooms on macOS as well as frameless Windows",
-);
-ok(
-  /handleChromeTitlebarDoubleClick[\s\S]{0,700}?closest\("button, input, textarea, select, a, \[role='button'\], \[role='tab'\], \.windows-window-controls"\)/.test(chromeCommandsSource),
-  "title-bar double click still ignores interactive controls",
 );
 
 console.log(`\n${passed} passed, ${failed} failed`);
