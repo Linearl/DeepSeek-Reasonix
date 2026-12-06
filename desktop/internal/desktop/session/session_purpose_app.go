@@ -1,4 +1,7 @@
-package main
+package session
+
+// 迁移自根（tl2011 波2 S3b 轻簇：purpose 桥读写口，纯体零 App 状态；分层归属=域服务）。
+// 任务 938 注释随符号走。main 侧同名同签名绑定壳保 wailsjs 零漂移。
 
 import (
 	"fmt"
@@ -18,7 +21,7 @@ import (
 // cost a branch-meta sidecar read per row on every tree refresh), so hover and
 // edit fetch lazily and the frontend caches. A missing sidecar answers empty,
 // not an error: a session without a registered duty is a normal state.
-func (a *App) GetSessionPurpose(sessionPath string) (string, error) {
+func GetSessionPurpose(sessionPath string) (string, error) {
 	path := strings.TrimSpace(sessionPath)
 	if path == "" {
 		return "", fmt.Errorf("session path is required")
@@ -45,7 +48,7 @@ func (a *App) GetSessionPurpose(sessionPath string) (string, error) {
 // frontend updates its own hover cache from the save callback, and every other
 // directory consumer (list_addressable_sessions, the collab views) reads the
 // sidecar live or polls on its own cadence.
-func (a *App) SetSessionPurpose(sessionPath, purpose string) error {
+func SetSessionPurpose(sessionPath, purpose string) error {
 	path := strings.TrimSpace(sessionPath)
 	if path == "" {
 		return fmt.Errorf("session path is required")

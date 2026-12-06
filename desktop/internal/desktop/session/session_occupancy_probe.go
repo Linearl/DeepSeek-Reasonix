@@ -1,4 +1,9 @@
-package main
+package session
+
+// 迁移自根（tl2011 波2 S3b 轻簇：占用探针读口；分层归属=域服务）。tl1367 注释随符号走。
+// sessionRuntimeKey（tabs.go lease 簇降级函数，F1 批锚定）经 hook 注入；其余依赖
+// （SessionLeaseHolderClass/DesktopLeaseAlive/ErrSessionBusyUnidentifiedHolder/
+// SessionLeaseBusyDetail）波1 已随包。
 
 // tl1367 line 1, interaction-timing half: the occupancy question must surface
 // when the user STARTS a delete/close (the trash confirm), not after the
@@ -37,8 +42,8 @@ type SessionOccupancyInfo struct {
 // ProbeSessionOccupancy reports whether sessionPath's lease would refuse a
 // destructive operation right now, and the holder identity when it would.
 // Unknown/empty paths answer not-busy: there is nothing to warn about.
-func (a *App) ProbeSessionOccupancy(sessionPath string) SessionOccupancyInfo {
-	key := sessionRuntimeKey(strings.TrimSpace(sessionPath))
+func ProbeSessionOccupancy(sessionPath string) SessionOccupancyInfo {
+	key := callSessionRuntimeKey(strings.TrimSpace(sessionPath))
 	if key == "" {
 		return SessionOccupancyInfo{}
 	}
@@ -52,11 +57,11 @@ func (a *App) ProbeSessionOccupancy(sessionPath string) SessionOccupancyInfo {
 		return SessionOccupancyInfo{}
 	}
 	out := SessionOccupancyInfo{Busy: true}
-	out.Class = sessionLeaseHolderClass(info, desktopLeaseAlive)
+	out.Class = SessionLeaseHolderClass(info, DesktopLeaseAlive)
 	if info == nil || info.PID <= 0 {
 		// tl1383: no usable identity — the detail carries the leftover copy
 		// (restart / force archive), never the "another window" fallback.
-		out.Detail = errSessionBusyUnidentifiedHolder.Error()
+		out.Detail = ErrSessionBusyUnidentifiedHolder.Error()
 		return out
 	}
 	out.PID = info.PID
@@ -68,6 +73,23 @@ func (a *App) ProbeSessionOccupancy(sessionPath string) SessionOccupancyInfo {
 		out.AcquiredAt = info.AcquiredAt.UTC().Format(time.RFC3339)
 	}
 	out.WriterID = strings.TrimSpace(info.WriterID)
-	out.Detail = sessionLeaseBusyDetail(&agent.SessionLeaseError{Path: key, Info: info})
+	out.Detail = SessionLeaseBusyDetail(&agent.SessionLeaseError{Path: key, Info: info})
 	return out
+}
+
+// ── 宿主侧 hook（main init 装配；nil=视为空 key→not busy 降级，仅包内裸测试路径）──
+
+// sessionRuntimeKeyFn：tabs.go 会话运行时键（F1 批锚定）。
+var sessionRuntimeKeyFn func(path string) string
+
+func callSessionRuntimeKey(path string) string {
+	if sessionRuntimeKeyFn == nil {
+		return ""
+	}
+	return sessionRuntimeKeyFn(path)
+}
+
+// SetSessionRuntimeKeyFn main init 装配入口。
+func SetSessionRuntimeKeyFn(fn func(path string) string) {
+	sessionRuntimeKeyFn = fn
 }

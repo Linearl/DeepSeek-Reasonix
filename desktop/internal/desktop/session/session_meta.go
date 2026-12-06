@@ -1,4 +1,6 @@
-package main
+package session
+
+// 迁移自根（tl2011 波2 S3a 纯叶簇：SessionMeta 构造/恢复位判读——恢复位谓词经 host hook 注入，topic 域锚定）；分层归属=域服务。
 
 import "reasonix/internal/agent"
 
@@ -48,7 +50,7 @@ type SessionMeta struct {
 	TrashFamilyCopy bool   `json:"trashFamilyCopy,omitempty"`
 }
 
-func sessionMetaFromInfo(s agent.SessionInfo, title string, current, open bool, deletedAt int64, parentDir string) SessionMeta {
+func SessionMetaFromInfo(s agent.SessionInfo, title string, current, open bool, deletedAt int64, parentDir string) SessionMeta {
 	turnsState := "unknown"
 	if s.CountsKnown {
 		turnsState = "valid"
@@ -70,7 +72,39 @@ func sessionMetaFromInfo(s agent.SessionInfo, title string, current, open bool, 
 		WorkspaceRoot:  s.WorkspaceRoot,
 		TopicID:        s.TopicID,
 		TopicTitle:     s.TopicTitle,
-		Recovered:      sessionInfoIsAutomaticRecovery(s),
-		RecoveryCopy:   sessionInfoIsUnmodifiedRecoveryCopy(s, parentDir),
+		Recovered:      callSessionInfoAutomaticRecovery(s),
+		RecoveryCopy:   callSessionInfoUnmodifiedRecoveryCopy(s, parentDir),
 	}
+}
+
+// ── 宿主侧 hook（main init 装配；nil=降级按「非恢复」原值零位语义，仅包内裸测试路径）──
+// 谓词本体在 topic_legacy_migration.go（F1 批锚定）：sessionInfoIsAutomaticRecovery /
+// sessionInfoIsUnmodifiedRecoveryCopy——纯谓词但语义属 topic 恢复域，hook 注入不复制语义
+//（双份同改义务规避，tl2011 波1 判例 a/b 同源纪律）。
+
+var sessionInfoAutomaticRecoveryFn func(info agent.SessionInfo) bool
+
+var sessionInfoUnmodifiedRecoveryCopyFn func(info agent.SessionInfo, parentDir string) bool
+
+func callSessionInfoAutomaticRecovery(info agent.SessionInfo) bool {
+	if sessionInfoAutomaticRecoveryFn == nil {
+		return false
+	}
+	return sessionInfoAutomaticRecoveryFn(info)
+}
+
+func callSessionInfoUnmodifiedRecoveryCopy(info agent.SessionInfo, parentDir string) bool {
+	if sessionInfoUnmodifiedRecoveryCopyFn == nil {
+		return false
+	}
+	return sessionInfoUnmodifiedRecoveryCopyFn(info, parentDir)
+}
+
+// SetSessionMetaPredicates main init 装配入口（见上 hook 注释）。
+func SetSessionMetaPredicates(
+	autoRecovery func(info agent.SessionInfo) bool,
+	unmodifiedCopy func(info agent.SessionInfo, parentDir string) bool,
+) {
+	sessionInfoAutomaticRecoveryFn = autoRecovery
+	sessionInfoUnmodifiedRecoveryCopyFn = unmodifiedCopy
 }

@@ -1,4 +1,6 @@
-package main
+package session
+
+// 迁移自根（tl2011 波2 S3a 纯叶簇：destroy 句柄批等待）；分层归属=域服务。
 
 import (
 	"time"
@@ -12,11 +14,11 @@ import (
 const desktopSessionRemovalGrace = time.Second
 const desktopSessionRemovalWatchdog = desktopSessionRemovalGrace + 250*time.Millisecond
 
-func waitDestroyHandles(destroys []control.SessionDestroyHandle) bool {
-	return waitDestroyHandleBatches([][]control.SessionDestroyHandle{destroys})[0]
+func WaitDestroyHandles(destroys []control.SessionDestroyHandle) bool {
+	return WaitDestroyHandleBatches([][]control.SessionDestroyHandle{destroys})[0]
 }
 
-func waitDestroyHandleBatches(batches [][]control.SessionDestroyHandle) []bool {
+func WaitDestroyHandleBatches(batches [][]control.SessionDestroyHandle) []bool {
 	timedOut := make([]bool, len(batches))
 	if len(batches) == 0 {
 		return timedOut

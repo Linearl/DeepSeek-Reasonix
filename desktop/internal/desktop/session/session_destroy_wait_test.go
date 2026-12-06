@@ -1,4 +1,6 @@
-package main
+package session
+
+// 迁移自根（tl2011 波2 S3a 测试随迁：纯域测试随主体，tl1942 §7-3 选项③）。
 
 import (
 	"testing"
@@ -11,7 +13,7 @@ import (
 func TestWaitDestroyHandlesPrefersBoundedWait(t *testing.T) {
 	requested := make(chan time.Duration, 1)
 	unboundedCalled := make(chan struct{}, 1)
-	timedOut := waitDestroyHandles([]control.SessionDestroyHandle{{
+	timedOut := WaitDestroyHandles([]control.SessionDestroyHandle{{
 		Wait: func() jobs.TeardownResult {
 			unboundedCalled <- struct{}{}
 			return jobs.TeardownResult{}
@@ -34,7 +36,7 @@ func TestWaitDestroyHandlesPrefersBoundedWait(t *testing.T) {
 	}
 	select {
 	case <-unboundedCalled:
-		t.Fatal("waitDestroyHandles used the unbounded wait when WaitFor was available")
+		t.Fatal("WaitDestroyHandles used the unbounded wait when WaitFor was available")
 	default:
 	}
 }
@@ -51,7 +53,7 @@ func TestWaitDestroyHandlesBoundsLegacyWait(t *testing.T) {
 		}
 	}()
 	started := time.Now()
-	timedOut := waitDestroyHandles([]control.SessionDestroyHandle{{
+	timedOut := WaitDestroyHandles([]control.SessionDestroyHandle{{
 		Wait: func() jobs.TeardownResult {
 			<-release
 			close(returned)
@@ -82,7 +84,7 @@ func TestWaitDestroyHandleBatchesWaitsAcrossSessionsConcurrently(t *testing.T) {
 		}}
 	}
 	done := make(chan []bool, 1)
-	go func() { done <- waitDestroyHandleBatches(batches) }()
+	go func() { done <- WaitDestroyHandleBatches(batches) }()
 	seen := map[int]bool{}
 	for range batches {
 		select {

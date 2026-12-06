@@ -1,4 +1,6 @@
-package main
+package session
+
+// 迁移自根（tl2011 波2 S3a 纯叶簇：catalog 恢复可见性判读）；分层归属=域服务。
 
 import (
 	"strings"
@@ -6,7 +8,7 @@ import (
 	"reasonix/internal/sessioncatalog"
 )
 
-func recoveryOnlyHasContent(sessions []sessioncatalog.SessionRecord) bool {
+func RecoveryOnlyHasContent(sessions []sessioncatalog.SessionRecord) bool {
 	for _, session := range sessions {
 		if session.Turns > 0 || strings.TrimSpace(session.Preview) != "" {
 			return true
@@ -15,7 +17,7 @@ func recoveryOnlyHasContent(sessions []sessioncatalog.SessionRecord) bool {
 	return false
 }
 
-func recoveryOnlyRepresentative(sessions []sessioncatalog.SessionRecord) sessioncatalog.SessionRecord {
+func RecoveryOnlyRepresentative(sessions []sessioncatalog.SessionRecord) sessioncatalog.SessionRecord {
 	if len(sessions) == 0 {
 		return sessioncatalog.SessionRecord{}
 	}

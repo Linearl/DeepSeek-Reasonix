@@ -1,4 +1,7 @@
-package main
+package session
+
+// 迁移自根（tl2011 波2 S3b 轻簇：compaction 读口映射域；分层归属=域服务——
+// tab 控制器提取（tabAndCtrlForUsage+probe 断言）留 main 壳，映射体随包）。tl1657 注释随符号走。
 
 import (
 	"reasonix/internal/agent"
@@ -36,15 +39,8 @@ type compactionLiveProbe interface {
 	CompactionLiveState() agent.CompactionLiveState
 }
 
-// CompactionStateForTab reports the tab's in-flight compaction pass, if any.
-// Empty tabID answers for the active tab (same convention as ContextUsage).
-func (a *App) CompactionStateForTab(tabID string) TabCompactionState {
-	_, ctrl := a.tabAndCtrlForUsage(tabID)
-	probe, ok := ctrl.(compactionLiveProbe)
-	if !ok {
-		return TabCompactionState{}
-	}
-	st := probe.CompactionLiveState()
+// TabCompactionStateFrom maps one live compaction state to the wire shape.
+func TabCompactionStateFrom(st agent.CompactionLiveState) TabCompactionState {
 	return TabCompactionState{
 		Running:      st.Running,
 		Trigger:      st.Trigger,

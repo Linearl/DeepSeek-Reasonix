@@ -1,4 +1,7 @@
-package main
+package session
+
+// 迁移自根（tl2011 波2 S3b 轻簇：context_baseline hover 读口，纯体；分层归属=域服务）。
+// tl2033/tl1570 口径注释随符号走。wire 类型主侧别名保 wailsjs 零漂移。
 
 import (
 	"fmt"
@@ -40,7 +43,7 @@ type SessionContextBaselineView struct {
 // and the frontend caches. A missing sidecar, a sidecar without the field,
 // and a cleared anchor all answer (nil, nil): no measurement is a normal
 // state, not an error.
-func (a *App) GetSessionContextBaseline(sessionPath string) (*SessionContextBaselineView, error) {
+func GetSessionContextBaseline(sessionPath string) (*SessionContextBaselineView, error) {
 	path := strings.TrimSpace(sessionPath)
 	if path == "" {
 		return nil, fmt.Errorf("session path is required")
