@@ -225,13 +225,18 @@ const bridge = parseBridgeAppBindings();
 // any count change in any namespace, any settingsview class outside the
 // registry, or a registry class shadowed in main = FAIL. New migrations must
 // extend the table explicitly in the same change.
+//
+// 包143 manage 簇二刷登记（2026-12-07，判例①别名命名空间漂移豁免续）：本簇 12 类
+// wire 类型别名迁 internal/desktop/session（M1 存储迁移视图 4 + M2 manage_sessions
+// 视图 6 + ptree 下沉类型 2），session 9→28 中的其余 7 类增量属先簇滚合欠账
+// （catalog/takeover/collab 合入时未同步本表），如实并账：main 287→268、session 9→28。
 const modelsPath = join(repoRoot, "desktop/frontend/wailsjs/go/models.ts");
 const EXPECTED_NAMESPACE_CLASS_COUNTS = {
   agent: 12, appstate: 1, appstats: 2, billing: 4, botapp: 1, capdiag: 16,
   checkpoint: 2, collab: 7, collabchannel: 6, collabinbox: 11, config: 3,
   control: 3, event: 4, eventwire: 40, evidence: 1, heartbeat: 5, homemigrate: 1,
-  main: 287, open: 2, plugin: 1, pluginpkg: 1, projectiondb: 1, provider: 15,
-  session: 9, settingsview: 31, stats: 3, tabcore: 18, taskcatalog: 2,
+  main: 268, open: 2, plugin: 1, pluginpkg: 1, projectiondb: 1, provider: 15,
+  session: 28, settingsview: 31, stats: 3, tabcore: 18, taskcatalog: 2,
   taskmonitor: 4, theme: 10, turnevent: 1, window: 1, workflow: 12, worktree: 6,
 };
 const SETTINGSVIEW_NAMESPACE_REGISTRY = new Set([
