@@ -5883,6 +5883,9 @@ export default function App() {
         ...remoteItems,
         ...sessionItems,
       ],
+      // tl2053 B3：会话图墙恒开——palette 插条 enabled 钉死 true（撤开关波遗漏实参
+      // 由出包 build2 全量 tsc 拦截收账；增量缓存曾掩盖该失配，见台账判例）。
+      true,
       {
         id: "cmd-session-wall",
         group: t("palette.group.session"),
