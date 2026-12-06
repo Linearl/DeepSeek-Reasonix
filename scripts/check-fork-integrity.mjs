@@ -503,9 +503,9 @@ export const CHECKS = [
   // pump drainOnce 的接线点、579 去开关（桥始终打开，唯一剩余门是守卫④互斥）、
   // 控制器侧失效路径留痕 + 5/15/45s 有界重试 + 用尽可见（570 状态面新结局）。
   // 少任何一个都会退回「降级 follow-up 静默死锁 / 4s 无限重试 / 无痕滞留」。
-  { feature: "任务569 空闲开轮桥本体（RunInboxTurn 接桥+active-tab 判据）", file: "desktop/session_collab_idle_turn.go", patterns: ["sessionCollabIdleTurnDelay", "target.activeTab || target.contactID", "view.run = ctrl.RunInboxTurn", "sweepIdleInboxTurns"] },
+  { feature: "任务569 空闲开轮桥本体（RunInboxTurn 接桥+active-tab 判据）", file: "desktop/internal/desktop/session/session_collab_idle_turn.go", patterns: ["SessionCollabIdleTurnDelay", "target.ActiveTab", "RunInboxTurn", "SweepTargets"], anchorNote: "tl2011 波C2' 状态机核出包（RunInboxTurn 接桥语义经 view.run 回调字段保留）" },
   { feature: "任务569 pump 接线（drainOnce 每拍过桥）", file: "desktop/session_collab.go", patterns: ["p.sweepIdleInboxTurns(time.Now())"] },
-  { feature: "任务579 去开关（桥始终打开；3 次有界预算+守卫④互斥门保留）", file: "desktop/session_collab_idle_turn.go", patterns: ["idleTurnMaxAttempts", "idleTurnSweepActive", "recordOpeningFailure"] },
+  { feature: "任务579 去开关（桥始终打开；3 次有界预算+守卫④互斥门保留）", file: "desktop/internal/desktop/session/session_collab_idle_turn.go", patterns: ["IdleTurnMaxAttempts", "IdleTurnSweepActive", "recordOpeningFailure"], anchorNote: "tl2011 波C2'（常量/函数导出+方法小写共存形态）" },
   { feature: "任务579 控制器侧失效路径留痕+有界重试（5/15/45s，上限 3 次）", file: "internal/control/inbox_dispatch.go", patterns: ["inboxDispatchRuntimePending", "inboxRuntimeRetryBackoff", "scheduleInboxRuntimeRetry", "SetOnInboxDispatchExhausted"] },
   { feature: "任务579 用尽可见（get_message_status 新结局 open_retry_exhausted）", file: "internal/sessioncollab/receipt.go", patterns: ["ReceiptOpenRetryExhausted", "open_retry_exhausted"] },
   // 任务 585：已投递 follow-up 不重入。锚点按链路登记——turn 完成结算消费
