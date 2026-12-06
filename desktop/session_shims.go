@@ -14,6 +14,7 @@ import (
 
 	"reasonix/desktop/internal/desktop/session"
 	"reasonix/internal/agent"
+	"reasonix/internal/config"
 	"reasonix/internal/control"
 	"reasonix/internal/fileutil"
 	"reasonix/internal/provider"
@@ -463,3 +464,69 @@ func waitForSessionYieldIdle(tab *WorkspaceTab, timeout time.Duration) bool {
 
 // errTabYieldingToTakeover 别名共享不可变哨兵值（R2 yielding 协议族随件）。
 var errTabYieldingToTakeover = session.ErrTabYieldingToTakeover
+
+// ── 波5 R3 write_authority 域核随件 ──
+
+func bindTabWriteAuthority(tab *WorkspaceTab, ctrl control.SessionAPI) error {
+	return session.BindTabWriteAuthority(tab, ctrl)
+}
+
+func bindCandidateWriteAuthority(ctrl control.SessionAPI, lease *agent.SessionLease) error {
+	return session.BindCandidateWriteAuthority(ctrl, lease)
+}
+
+func isSessionWriteAuthorityError(err error) bool { return session.IsSessionWriteAuthorityError(err) }
+
+// repairTabWriteAuthority 薄壳（迁移前 App 方法；调用方 owns residency/read-only/
+// controller 前置条件——域体随包，前置检查留 main）。
+func (a *App) repairTabWriteAuthority(tab *WorkspaceTab, concrete *control.Controller) bool {
+	return session.RepairTabWriteAuthority(tab, concrete)
+}
+
+// ── 波5 R4 runtime 纯函数面随件 ──
+
+func newSessionRuntimeID(prefix string) string { return session.NewSessionRuntimeID(prefix) }
+
+func cloneSessionRuntimeIssue(issue *SessionRuntimeIssue) *SessionRuntimeIssue {
+	return session.CloneSessionRuntimeIssue(issue)
+}
+
+func sessionRuntimeIssueForError(err error) *SessionRuntimeIssue {
+	return session.SessionRuntimeIssueForError(err)
+}
+
+func sameCurrentProcessLease(err error) bool { return session.SameCurrentProcessLease(err) }
+
+func closeRuntimeReadyChannelLocked(rt *desktopSessionRuntime) {
+	session.CloseRuntimeReadyChannel(rt)
+}
+
+type removedSessionRuntime = session.RemovedSessionRuntime
+
+// ── 波5 R5a events wire 面随件 ──
+
+func eventsRotationJudgmentFrom(cfg *config.Config) (factor float64, capMB int64) {
+	return session.EventsRotationJudgmentFrom(cfg)
+}
+
+func eventsRotationJudgment() (factor float64, capMB int64) { return session.EventsRotationJudgment() }
+
+func sessionEventsEntryJudgment(entry *session.SessionEventsEntry, mode string, capMB int64) {
+	session.SessionEventsEntryJudgment(entry, mode, capMB)
+}
+
+func sessionEventsDisplayTitle(topic, title, preview, path string) string {
+	return session.SessionEventsDisplayTitle(topic, title, preview, path)
+}
+
+func isSessionNotIdle(err error) bool { return session.IsSessionNotIdle(err) }
+
+func runEventsRepairRounds(maxRounds int, inventory func() session.SessionEventsInventoryView, compact func(path string) (int64, int64, error)) []session.SessionEventsCompactResult {
+	return session.RunEventsRepairRounds(maxRounds, inventory, compact)
+}
+
+type (
+	SessionEventsEntry         = session.SessionEventsEntry
+	SessionEventsInventoryView = session.SessionEventsInventoryView
+	SessionEventsCompactResult = session.SessionEventsCompactResult
+)

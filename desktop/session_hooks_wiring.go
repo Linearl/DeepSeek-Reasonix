@@ -16,4 +16,6 @@ func init() {
 	session.SetControllerApplyHooks(applyTabModeToController, applyTabToolApprovalModeToController, applyTabQualityFloorToController)
 	session.SetTabCurrentSessionPathFn(tabCurrentSessionPath)
 	session.SetTabStopTakeoverRequestWatcherFn(tabStopTakeoverRequestWatcher)
+	session.SetTabAdoptSessionLeaseFn(tabAdoptSessionLease)
+	session.SetUserFacingSessionLeaseErrorFn(userFacingSessionLeaseError)
 }

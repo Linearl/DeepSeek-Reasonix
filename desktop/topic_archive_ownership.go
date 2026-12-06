@@ -41,12 +41,12 @@ func takeTopicArchiveSessionLease(tab *WorkspaceTab, sessionPath string) *agent.
 func topicArchiveLeaseOwners(removed []removedSessionRuntime) map[string]*WorkspaceTab {
 	owners := make(map[string]*WorkspaceTab, len(removed))
 	for _, item := range removed {
-		if item.tab == nil || item.readOnly || item.sessionPath == "" {
+		if item.Tab == nil || item.ReadOnly || item.SessionPath == "" {
 			continue
 		}
-		key := sessionRuntimeKey(item.sessionPath)
-		if key != "" && item.tab.SessionLeaseRuntimeKey() == key {
-			owners[key] = item.tab
+		key := sessionRuntimeKey(item.SessionPath)
+		if key != "" && item.Tab.SessionLeaseRuntimeKey() == key {
+			owners[key] = item.Tab
 		}
 	}
 	return owners

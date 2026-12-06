@@ -461,7 +461,7 @@ export const CHECKS = [
   { feature: "任务347 驻留并入缓存调优第四块+LRU 容量字段（1134 迁 ExperimentalLabSection）", file: "desktop/frontend/src/components/ExperimentalLabSection.tsx", patterns: ["SetSessionGraphCacheCapacity(v)", "SetExperimentalActiveTabResident(on)"] },
   { feature: "任务347 view 报告图缓存生效容量（196fix2 契约读回；tl2053 设置页整合换代，键行+类型行双锚）", file: "desktop/settings_app.go", patterns: ["SessionGraphCacheCapacity int", "SessionGraphCacheCapacity: config.SessionGraphCacheCapacity(cfg)"] },
   { feature: "任务345 修复会话列表 会话名兜底+状态+繁忙禁用", file: "desktop/frontend/src/components/SessionEventsPanel.tsx", patterns: ["entry.busy", "statusBusy", "title={entry.path}"] },
-  { feature: "任务345 Go 侧 display title 链+Busy 字段", file: "desktop/session_events_app.go", patterns: ["sessionEventsDisplayTitle", "Busy bool `json:\"busy\"`"] },
+  { feature: "任务345 Go 侧 display title 链+Busy 字段", file: "desktop/internal/desktop/session/session_events_wire.go", patterns: ["SessionEventsDisplayTitle", "Busy bool `json:\"busy\"`"], anchorNote: "tl2011 波5 R5a wire 面出包（SessionEventsDisplayTitle 导出名换代）" },
   // 任务 800：346 的用量卡内纵向分组随明细退役**有意删除**（明细权威位=
   // 右侧边栏卡，设置卡回归默认双列「说明左/开关右」）——锚点改钉共享
   // settings-field 双列 grid（设置卡开关行与整个设置页骨架的共同依赖）。

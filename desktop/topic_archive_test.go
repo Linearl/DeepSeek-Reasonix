@@ -203,7 +203,7 @@ func TestSnapshotTopicRuntimeConflictLogOmitsSessionPath(t *testing.T) {
 	defer slog.SetDefault(previous)
 
 	app := NewApp()
-	if err := app.snapshotTopicRuntimeBindings([]removedSessionRuntime{{ctrl: ctrl}}, false); err != nil {
+	if err := app.snapshotTopicRuntimeBindings([]removedSessionRuntime{{Ctrl: ctrl}}, false); err != nil {
 		t.Fatalf("snapshotTopicRuntimeBindings: %v", err)
 	}
 	logged := output.String()
@@ -467,7 +467,7 @@ func TestTopicArchiveOwnershipRollbackRestoresLocalLease(t *testing.T) {
 		t.Fatalf("ensureSessionLease: %v", err)
 	}
 	defer tab.ReleaseSessionLease()
-	removed := []removedSessionRuntime{{tab: tab, sessionDir: dir, sessionPath: sessionPath}}
+	removed := []removedSessionRuntime{{Tab: tab, SessionDir: dir, SessionPath: sessionPath}}
 	targets := []topicTrashTarget{{dir: dir, sessionPath: sessionPath, key: filepath.Base(sessionPath)}}
 
 	batch, err := acquireTopicArchiveOwnership(nil, targets, removed, false)
