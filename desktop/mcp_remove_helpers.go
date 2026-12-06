@@ -35,14 +35,4 @@ func reconcileRemovedMCPAuthentication(name string, roots []string) error {
 	return errors.Join(cleanupErrors...)
 }
 
-func (a *App) mcpWorkspaceRoots(activeRoot string) []string {
-	roots := []string{activeRoot}
-	a.mu.RLock()
-	for _, tab := range a.runtimeTabsLocked() {
-		if tab != nil && tab.WorkspaceRoot != "" {
-			roots = append(roots, tab.WorkspaceRoot)
-		}
-	}
-	a.mu.RUnlock()
-	return roots
-}
+

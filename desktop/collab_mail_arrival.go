@@ -1,11 +1,8 @@
 package main
 
 import (
-	"reasonix/desktop/internal/desktop/tabcore"
 	"sync"
 
-	"reasonix/internal/config"
-	"reasonix/internal/sessioncollab"
 )
 
 // tl1226 遗留①（新信到达角标即涨）：把投递侧的 OnMailDelivered 观察者接到
@@ -21,29 +18,6 @@ const collabMailChangedEvent = "CollabMailChanged"
 
 var collabMailArrivalWatch sync.Once
 
-// watchCollabMailArrivals registers the process-wide delivery observer (once).
-// startup calls it after a.Ctx is captured; the observer itself filters to this
-// app's own mail directory before emitting.
-func (a *App) watchCollabMailArrivals() {
-	collabMailArrivalWatch.Do(func() {
-		sessioncollab.OnMailDelivered(a.collabMailArrivalObserver())
-	})
-}
 
-// collabMailArrivalObserver builds the emitting observer (extracted for tests:
-// the event name/payload/dir-filter contract is pinned without the sync.Once).
-func (a *App) collabMailArrivalObserver() func(msg sessioncollab.MailMessage, mailDir string) {
-	return func(msg sessioncollab.MailMessage, mailDir string) {
-		if a == nil || a.ctx == nil {
-			return
-		}
-		if mailDir != config.SessionCollabMailDir() {
-			return // 别处目录的投递与本窗口的信件角标无关
-		}
-		tabcore.RuntimeEventsEmitFallback(a.ctx, collabMailChangedEvent, map[string]string{
-			"id":   msg.ID,
-			"from": msg.From,
-			"to":   msg.To,
-		})
-	}
-}
+
+

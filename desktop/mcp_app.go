@@ -1,7 +1,6 @@
 package main
 
 import (
-	"context"
 	"errors"
 	"fmt"
 	"log/slog"
@@ -9,7 +8,6 @@ import (
 	"path/filepath"
 	"sort"
 	"strings"
-	"time"
 
 	"reasonix/internal/config"
 	"reasonix/internal/control"
@@ -18,11 +16,7 @@ import (
 	"reasonix/internal/plugin"
 )
 
-// MCPServers returns only MCP server status for settings pages that do not need
-// skill discovery.
-func (a *App) MCPServers() []ServerView {
-	return a.mcpServersView()
-}
+
 
 type MCPMarketplaceEntryView struct {
 	Name              string   `json:"name"`
@@ -45,43 +39,9 @@ type MCPMarketplaceView struct {
 	Warning string                    `json:"warning,omitempty"`
 }
 
-// MCPMarketplace explicitly queries the official MCP Registry. It is only
-// called from the settings marketplace; startup and tool discovery never touch
-// the network. A query-specific cache keeps the page useful during a registry
-// outage without treating cached entries as installed servers.
-func (a *App) MCPMarketplace(query string) (MCPMarketplaceView, error) {
-	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
-	defer cancel()
-	result, err := mcpregistry.New(mcpRegistryCachePath()).Search(ctx, query, 50)
-	if err != nil {
-		return MCPMarketplaceView{Servers: []MCPMarketplaceEntryView{}}, err
-	}
-	view := MCPMarketplaceView{
-		Servers: make([]MCPMarketplaceEntryView, 0, len(result.Entries)),
-		Cached:  result.Cached,
-		Warning: result.Warning,
-	}
-	for _, entry := range result.Entries {
-		view.Servers = append(view.Servers, mcpMarketplaceEntryView(entry))
-	}
-	return view, nil
-}
 
-// MCPMarketplaceResolve re-fetches one Registry entry immediately before the
-// settings UI installs it. Offline cache remains useful for browsing, but it is
-// never accepted as installation metadata.
-func (a *App) MCPMarketplaceResolve(registryName string) (MCPMarketplaceEntryView, error) {
-	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
-	defer cancel()
-	entry, _, err := mcpregistry.New(mcpRegistryCachePath()).Resolve(ctx, registryName)
-	if err != nil {
-		return MCPMarketplaceEntryView{}, err
-	}
-	if _, err := entry.PluginEntry(""); err != nil {
-		return MCPMarketplaceEntryView{}, err
-	}
-	return mcpMarketplaceEntryView(entry), nil
-}
+
+
 
 func mcpRegistryCachePath() string {
 	if cacheDir := config.CacheDir(); cacheDir != "" {
@@ -107,44 +67,14 @@ func mcpMarketplaceEntryView(entry mcpregistry.Entry) MCPMarketplaceEntryView {
 	}
 }
 
-// lockRuntimeMutation serializes controller rebuild/teardown operations and
-// freezes runtime admission so a captured controller or Host cannot be replaced
-// or closed in flight. The caller must not hold App.Mu; the lock order is
-// runtimeRebuildMu -> runtimeAdmissionMu -> App/Host/Registry.
-func (a *App) lockRuntimeMutation(operation string) func() {
-	if hook := a.runtimeMutationBeforeLockHook; hook != nil {
-		hook(operation)
-	}
-	a.runtimeRebuildMu.Lock()
-	a.runtimeAdmissionMu.Lock()
-	return func() {
-		a.runtimeAdmissionMu.Unlock()
-		a.runtimeRebuildMu.Unlock()
-	}
-}
+
 
 type mcpControllerTarget struct {
 	ctrl    control.SessionAPI
 	enabled bool
 }
 
-// lockMCPHostTurnGates freezes every runtime sharing ctrl's Host. Callers hold
-// lockMCPMutation, so runtimeAdmissionMu's write side already prevents new turn
-// admissions, builds, and teardown while this helper snapshots and gates the
-// existing runtimes.
-func (a *App) lockMCPHostTurnGates(setting string, ctrl control.SessionAPI) (*plugin.Host, func(), error) {
-	if ctrl == nil {
-		return nil, nil, fmt.Errorf("no active session")
-	}
-	host := ctrl.Host()
-	release, err := a.lockRuntimeTurnGates(setting, func(tab *WorkspaceTab) bool {
-		if host == nil {
-			return tab.Ctrl == ctrl
-		}
-		return tab.Ctrl != nil && tab.Ctrl.Host() == host
-	})
-	return host, release, err
-}
+
 
 func disconnectMCPServerControllers(name string, preferred control.SessionAPI, controllers []mcpControllerTarget) bool {
 	for _, target := range controllers {
@@ -167,21 +97,7 @@ func disconnectMCPServerControllers(name string, preferred control.SessionAPI, c
 	return disconnected
 }
 
-func (a *App) clearMCPServerTabState(name string, controllers []mcpControllerTarget) {
-	selected := make(map[control.SessionAPI]bool, len(controllers))
-	for _, target := range controllers {
-		selected[target.ctrl] = true
-	}
-	a.mu.Lock()
-	for _, tab := range a.runtimeTabsLocked() {
-		if tab == nil || !selected[tab.Ctrl] {
-			continue
-		}
-		delete(tab.DisabledMCP, name)
-		tab.McpOrder = removeServerOrder(tab.McpOrder, name)
-	}
-	a.mu.Unlock()
-}
+
 
 // reconnectMCPServerControllers establishes one shared client, then refreshes
 // every enabled controller's provider-visible Registry. Disabled tabs remain
@@ -218,253 +134,13 @@ func reconnectMCPServerControllers(entry config.PluginEntry, controllers []mcpCo
 	return errors.Join(refreshErrors...)
 }
 
-// mcpControllersSharingHost snapshots visible and detached runtimes before
-// calling controller methods. App.Mu is never held across Host/controller
-// locks or network work. preferred (normally the active tab) is returned first.
-func (a *App) mcpControllersSharingHost(host *plugin.Host, name string, preferred control.SessionAPI) []mcpControllerTarget {
-	if host == nil {
-		enabled := true
-		a.mu.RLock()
-		for _, tab := range a.runtimeTabsLocked() {
-			if tab != nil && tab.Ctrl == preferred {
-				_, disabled := tab.DisabledMCP[name]
-				enabled = !disabled
-				break
-			}
-		}
-		a.mu.RUnlock()
-		return []mcpControllerTarget{{ctrl: preferred, enabled: enabled}}
-	}
-	a.mu.RLock()
-	candidates := make([]mcpControllerTarget, 0, len(a.tabs)+len(a.detachedSessions))
-	for _, tab := range a.runtimeTabsLocked() {
-		if tab == nil || tab.Ctrl == nil {
-			continue
-		}
-		_, disabled := tab.DisabledMCP[name]
-		candidates = append(candidates, mcpControllerTarget{ctrl: tab.Ctrl, enabled: !disabled})
-	}
-	a.mu.RUnlock()
 
-	byController := make(map[control.SessionAPI]int, len(candidates))
-	targets := make([]mcpControllerTarget, 0, len(candidates))
-	for _, candidate := range candidates {
-		if candidate.ctrl.Host() != host {
-			continue
-		}
-		if idx, ok := byController[candidate.ctrl]; ok {
-			targets[idx].enabled = targets[idx].enabled || candidate.enabled
-			continue
-		}
-		byController[candidate.ctrl] = len(targets)
-		targets = append(targets, candidate)
-	}
-	if len(targets) == 0 {
-		return []mcpControllerTarget{{ctrl: preferred, enabled: true}}
-	}
-	if idx, ok := byController[preferred]; ok && idx > 0 {
-		targets[0], targets[idx] = targets[idx], targets[0]
-	}
-	return targets
-}
 
-// lockRuntimeTurnGates locks the turn gate of every runtime tab selected by
-// affected (nil selects all visible and detached runtime tabs) in stable tab-ID
-// order, then verifies under the gates that no gated controller has active
-// runtime work. Callers must hold runtimeRebuildMu and the write side of
-// runtimeAdmissionMu (normally through lockMCPMutation), which freezes new turn
-// admission, controller builds, and runtime teardown before this snapshot.
-// On success the returned release func unlocks the per-tab gates in reverse
-// order; on error every gate acquired here is already unlocked.
-func (a *App) lockRuntimeTurnGates(setting string, affected func(*WorkspaceTab) bool) (func(), error) {
-	a.mu.RLock()
-	all := a.runtimeTabsLocked()
-	tabs := make([]*WorkspaceTab, 0, len(all))
-	for _, tab := range all {
-		if tab == nil || (affected != nil && !affected(tab)) {
-			continue
-		}
-		tabs = append(tabs, tab)
-	}
-	a.mu.RUnlock()
-	sort.Slice(tabs, func(i, j int) bool { return tabs[i].ID < tabs[j].ID })
-	locked := 0
-	release := func() {
-		for i := locked - 1; i >= 0; i-- {
-			tabs[i].TurnStartMu.Unlock()
-		}
-	}
-	for _, tab := range tabs {
-		tab.TurnStartMu.Lock()
-		locked++
-	}
-	// Read tab.Ctrl under a.Mu rather than through controllerForTab: detached
-	// runtimes live in detachedSessions, not a.tabs, and their work counts too.
-	a.mu.RLock()
-	for _, tab := range tabs {
-		if err := rebuildControllerActiveWorkErrorFor(tab.Ctrl, setting); err != nil {
-			a.mu.RUnlock()
-			release()
-			return nil, err
-		}
-	}
-	a.mu.RUnlock()
-	return release, nil
-}
 
-// disconnectMCPServerAllRuntimes removes an uninstalled MCP server from every
-// live runtime: all visible and detached runtime tabs, across every shared
-// Host — a global plugin uninstall must not leave sibling tabs exposing stale
-// provider-visible tools or other workspaces running the removed server.
-// DisconnectMCPServer stops the shared client once per Host and drops the tool
-// prefix from every other controller's registry.
-func (a *App) disconnectMCPServerAllRuntimes(serverName string) bool {
-	a.mu.RLock()
-	ctrls := make([]control.SessionAPI, 0, len(a.tabs)+len(a.detachedSessions))
-	seen := make(map[control.SessionAPI]bool, len(a.tabs)+len(a.detachedSessions))
-	for _, tab := range a.runtimeTabsLocked() {
-		if tab == nil || tab.Ctrl == nil || seen[tab.Ctrl] {
-			continue
-		}
-		seen[tab.Ctrl] = true
-		ctrls = append(ctrls, tab.Ctrl)
-	}
-	a.mu.RUnlock()
-	disconnected := false
-	for _, ctrl := range ctrls {
-		if ctrl.DisconnectMCPServer(serverName) {
-			disconnected = true
-		}
-	}
-	return disconnected
-}
 
-func (a *App) mcpServersView() []ServerView {
-	out := []ServerView{}
-	a.mu.RLock()
-	tab := a.activeTabLocked()
-	if tab == nil {
-		a.mu.RUnlock()
-		return out
-	}
-	ctrl := tab.Ctrl
-	disabled := make(map[string]ServerView, len(tab.DisabledMCP))
-	maps.Copy(disabled, tab.DisabledMCP)
-	order := append([]string(nil), tab.McpOrder...)
-	workspaceRoot := tab.WorkspaceRoot
-	tabID := tab.ID
-	a.mu.RUnlock()
-	if ctrl == nil {
-		return out
-	}
-	seen := map[string]bool{}
-	connected := map[string]bool{}
-	retainedDisabled := map[string]ServerView{}
-	configured := map[string]config.PluginEntry{}
-	managedByPlugin := map[string]string{}
-	var configuredEntries []config.PluginEntry
-	if cfg, err := config.LoadForRoot(workspaceRoot); err == nil {
-		configuredEntries = append(configuredEntries, cfg.Plugins...)
-		for _, p := range configuredEntries {
-			configured[p.Name] = p
-			if owner, ok := cfg.PluginPackageOwner(p.Name); ok {
-				managedByPlugin[p.Name] = owner
-			}
-		}
-	}
-	if h := ctrl.Host(); h != nil {
-		for _, s := range h.Servers() {
-			if disabledView, ok := disabled[s.Name]; ok {
-				disabledView.Status = "disabled"
-				disabledView.RuntimeState = "idle"
-				disabledView.StartIntent = "off"
-				disabledView.Error = ""
-				if p, ok := configured[s.Name]; ok {
-					disabledView = withPluginConfigInWorkspace(disabledView, p, workspaceRoot)
-				}
-				out = append(out, disabledView)
-				retainedDisabled[s.Name] = disabledView
-				seen[s.Name] = true
-				delete(disabled, s.Name)
-				continue
-			}
-			seen[s.Name] = true
-			connected[s.Name] = true
-			view := pluginServerToView(s)
-			if p, ok := configured[s.Name]; ok {
-				view = withPluginConfigInWorkspace(view, p, workspaceRoot)
-			}
-			out = append(out, view)
-		}
-		for _, f := range h.Failures() {
-			seen[f.Name] = true
-			view := ServerView{
-				Name: f.Name, Transport: f.Transport, Status: "failed", RuntimeState: "issue", Error: f.Error,
-				RequiresLaunchApproval: f.RequiresLaunchApproval,
-			}
-			if p, ok := configured[f.Name]; ok {
-				view = withPluginConfigInWorkspace(view, p, workspaceRoot)
-			}
-			out = append(out, view)
-		}
-		for _, name := range h.ConnectingServers() {
-			if seen[name] {
-				continue
-			}
-			seen[name] = true
-			view := ServerView{Name: name, Status: "initializing", RuntimeState: "connecting"}
-			if p, ok := configured[name]; ok {
-				view = withPluginConfigInWorkspace(view, p, workspaceRoot)
-			}
-			out = append(out, view)
-		}
-	}
-	// Configured servers that are neither connected, connecting, nor failed are
-	// idle: disabled/off or automatic background startup waiting for its next kick.
-	if len(configuredEntries) > 0 {
-		for _, p := range configuredEntries {
-			if seen[p.Name] {
-				continue
-			}
-			if s, ok := disabled[p.Name]; ok {
-				s.Status = "disabled"
-				s.RuntimeState = "idle"
-				s.StartIntent = "off"
-				s = withPluginConfigInWorkspace(s, p, workspaceRoot)
-				s.Error = ""
-				out = append(out, s)
-				retainedDisabled[p.Name] = s
-				seen[p.Name] = true
-				delete(disabled, p.Name)
-				continue
-			}
-			status := "disabled"
-			startIntent := "off"
-			if mcpEntryEnabled(p, workspaceRoot) {
-				status = "deferred"
-				startIntent = "automatic"
-			}
-			out = append(out, withPluginConfigInWorkspace(ServerView{Name: p.Name, Status: status, StartIntent: startIntent, RuntimeState: "idle"}, p, workspaceRoot))
-			seen[p.Name] = true
-		}
-	}
-	out = orderServerViews(out, order)
-	for i := range out {
-		out[i].ManagedByPlugin = managedByPlugin[out[i].Name]
-		out[i] = finalizeServerView(out[i])
-	}
 
-	a.mu.Lock()
-	if tab, ok := a.tabs[tabID]; ok {
-		for name := range connected {
-			delete(retainedDisabled, name)
-		}
-		tab.DisabledMCP = retainedDisabled
-		tab.McpOrder = mergeServerOrder(tab.McpOrder, out)
-	}
-	a.mu.Unlock()
-	return out
-}
+
+
 
 func mcpEntryEnabled(p config.PluginEntry, workspace string) bool {
 	enabled, err := config.DefaultMCPActivationStore().IsEnabled(p, workspace)
@@ -680,86 +356,7 @@ func mcpServerInputEntry(in MCPServerInput) config.PluginEntry {
 	return entry
 }
 
-// InstallMCPServer is the desktop's high-level install transaction. A normal
-// handshake failure leaves no config behind; authentication-required servers
-// are retained so the user can complete OAuth and retry. Only a ready result is
-// published to every controller sharing the Host.
-func (a *App) InstallMCPServer(in MCPServerInput) (plugin.MCPInstallResult, error) {
-	defer a.lockMCPMutation("add")()
 
-	_, ctrl, root := a.activeMCPRuntime()
-	if ctrl == nil {
-		return plugin.MCPInstallResult{}, fmt.Errorf("no active session")
-	}
-	host, releaseGates, err := a.lockMCPHostTurnGates("MCP server", ctrl)
-	if err != nil {
-		return plugin.MCPInstallResult{}, err
-	}
-	defer releaseGates()
-
-	entry := mcpServerInputEntry(in)
-	if entry.Name == "" {
-		return plugin.InstallResultForError(entry.Name, fmt.Errorf("MCP server name is required")), nil
-	}
-	if _, found, lookupErr := desktopEffectiveMCPServer(root, entry.Name); lookupErr != nil {
-		return plugin.MCPInstallResult{}, lookupErr
-	} else if found {
-		return plugin.InstallResultForError(entry.Name, fmt.Errorf("MCP server %q is already installed", entry.Name)), nil
-	}
-
-	controllers := a.mcpControllersSharingHost(host, entry.Name, ctrl)
-	toolCount, connectErr := ctrl.ConnectMCPServer(entry)
-	if connectErr != nil {
-		result := plugin.InstallResultForError(entry.Name, connectErr)
-		if result.State != "action_required" {
-			if host != nil {
-				host.ClearFailure(entry.Name)
-			}
-			return result, nil
-		}
-		if err := a.saveDesktopMCPServer(root, entry); err != nil {
-			return plugin.MCPInstallResult{}, err
-		}
-		if err := persistMCPInstallActivation(entry, root); err != nil {
-			_, rollbackErr := a.removeDesktopMCPServer(root, entry.Name)
-			if host != nil {
-				host.ClearFailure(entry.Name)
-			}
-			return plugin.MCPInstallResult{}, errors.Join(err, rollbackErr)
-		}
-		a.bumpExtensionGeneration()
-		recordMCPFailure(ctrl, entry, connectErr)
-		return result, nil
-	}
-	var publishErrs []error
-	for _, target := range controllers {
-		if target.ctrl == ctrl || !target.enabled {
-			continue
-		}
-		if _, err := target.ctrl.ConnectMCPServer(entry); err != nil {
-			publishErrs = append(publishErrs, err)
-		}
-	}
-	if err := errors.Join(publishErrs...); err != nil {
-		disconnectMCPServerControllers(entry.Name, ctrl, controllers)
-		return plugin.MCPInstallResult{}, fmt.Errorf("publish MCP tools: %w", err)
-	}
-	if err := a.saveDesktopMCPServer(root, entry); err != nil {
-		disconnectMCPServerControllers(entry.Name, ctrl, controllers)
-		return plugin.MCPInstallResult{}, err
-	}
-	if err := persistMCPInstallActivation(entry, root); err != nil {
-		disconnectMCPServerControllers(entry.Name, ctrl, controllers)
-		_, rollbackErr := a.removeDesktopMCPServer(root, entry.Name)
-		// The first disconnect happened while the just-saved config still
-		// existed, so controller runtimes retained it as disabled. Reconcile once
-		// more after rollback removes the config to prevent a phantom proxy entry.
-		disconnectMCPServerControllers(entry.Name, ctrl, controllers)
-		return plugin.MCPInstallResult{}, errors.Join(err, rollbackErr)
-	}
-	a.bumpExtensionGeneration()
-	return plugin.ReadyInstallResult(entry.Name, toolCount), nil
-}
 
 func persistMCPInstallActivation(entry config.PluginEntry, root string) error {
 	store := config.DefaultMCPActivationStore()
@@ -769,132 +366,9 @@ func persistMCPInstallActivation(entry config.PluginEntry, root string) error {
 	return store.SetServerEnabled(entry, root, true)
 }
 
-// UpdateMCPServer edits a persisted external MCP server. The name is the stable
-// identity; callers must remove + add if they want to rename a server.
-func (a *App) UpdateMCPServer(name string, in MCPServerInput) error {
-	defer a.lockMCPMutation("update")()
 
-	tab, ctrl, root := a.activeMCPRuntime()
-	if tab == nil || ctrl == nil {
-		return fmt.Errorf("no active session")
-	}
-	host, releaseGates, err := a.lockMCPHostTurnGates("MCP server", ctrl)
-	if err != nil {
-		return err
-	}
-	defer releaseGates()
-	controllers := a.mcpControllersSharingHost(host, name, ctrl)
-	if strings.TrimSpace(in.Name) != "" && strings.TrimSpace(in.Name) != name {
-		return fmt.Errorf("renaming MCP servers is not supported; remove and add a new server")
-	}
-	updated, found, err := a.desktopMCPServerForEdit(root, name)
-	if err != nil {
-		return err
-	}
-	if !found {
-		return fmt.Errorf("no configured MCP server named %q", name)
-	}
-	original := updated
-	updated.Type = normalizeMCPTransport(in.Transport)
-	updated.Command = strings.TrimSpace(in.Command)
-	updated.Args = append([]string(nil), in.Args...)
-	updated.URL = strings.TrimSpace(in.URL)
-	updated.Tier = ""
-	if in.Env != nil {
-		updated.Env = in.Env
-	}
-	if in.Headers != nil {
-		updated.Headers = in.Headers
-	}
-	if in.AutoStart != nil {
-		value := *in.AutoStart
-		updated.AutoStart = &value
-	}
-	if in.CallTimeoutSeconds != nil {
-		updated.CallTimeoutSeconds = *in.CallTimeoutSeconds
-	}
-	if in.ToolTimeoutSeconds != nil {
-		updated.ToolTimeoutSeconds = cloneStringIntMap(in.ToolTimeoutSeconds)
-	}
-	updated, _ = config.NormalizePluginCommandLine(updated)
-	if updated.Type == "stdio" {
-		updated.URL = ""
-	} else {
-		updated.Command = ""
-		updated.Args = nil
-	}
-	enabled := false
-	for _, target := range controllers {
-		enabled = enabled || target.enabled
-	}
-	if !enabled {
-		return a.saveDesktopMCPServerAndBump(root, updated)
-	}
-	spec, specErr := a.mcpLaunchSpecForEntry(root, updated)
-	if specErr != nil {
-		return specErr
-	}
-	if spec.RequireLaunchApproval {
-		ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
-		defer cancel()
-		if err := plugin.AuthorizeProjectSpecLaunch(ctx, spec); err != nil {
-			return err
-		}
-	}
-	disconnectMCPServerControllers(name, ctrl, controllers)
-	if err := reconnectMCPServerControllers(updated, controllers); err != nil {
-		rollbackErr := reconnectMCPServerControllers(original, controllers)
-		recordMCPFailure(ctrl, updated, err)
-		return errors.Join(err, rollbackErr)
-	}
-	if err := a.saveDesktopMCPServer(root, updated); err != nil {
-		disconnectMCPServerControllers(name, ctrl, controllers)
-		rollbackErr := reconnectMCPServerControllers(original, controllers)
-		return errors.Join(err, rollbackErr)
-	}
-	a.bumpExtensionGeneration()
-	return nil
-}
 
-// RemoveMCPServer disconnects a live server and drops it from config (the row's ✕).
-// Uninstall also clears durable activation overrides for that server.
-func (a *App) RemoveMCPServer(name string) error {
-	defer a.lockMCPMutation("remove")()
 
-	tab, ctrl, root := a.activeMCPRuntime()
-	if tab == nil || ctrl == nil {
-		return fmt.Errorf("no active session")
-	}
-	host, releaseGates, err := a.lockMCPHostTurnGates("MCP server", ctrl)
-	if err != nil {
-		return err
-	}
-	defer releaseGates()
-	controllers := a.mcpControllersSharingHost(host, name, ctrl)
-	if err := ensureMCPServerDirectlyWritable(root, name); err != nil {
-		return err
-	}
-	entry, hasEntry, _ := desktopEffectiveMCPServer(root, name)
-	removed, err := a.removeDesktopMCPServer(root, name)
-	if err != nil {
-		return err
-	}
-	if !removed {
-		return fmt.Errorf("no removable MCP server named %q", name)
-	}
-	if hasEntry {
-		_ = config.DefaultMCPActivationStore().ClearServer(entry, root)
-	}
-	authCleanupErr := reconcileRemovedMCPAuthentication(name, a.mcpWorkspaceRoots(root))
-	disconnectMCPServerControllers(name, ctrl, controllers)
-	if host != nil {
-		host.ClearFailure(name)
-	}
-	restoreMCPServerFallbacks(name, controllers)
-	a.clearMCPServerTabState(name, controllers)
-	a.bumpExtensionGeneration()
-	return authCleanupErr
-}
 
 // restoreMCPServerFallbacks makes a lower-priority declaration immediately
 // available after its project override is removed. Registration is cache-first:
@@ -917,160 +391,12 @@ func restoreMCPServerFallbacks(name string, controllers []mcpControllerTarget) {
 	}
 }
 
-// ReconnectMCPServer disconnects the server if it is already connected (to force
-// a fresh handshake and tool re-registration), then reconnects.  Failures are
-// recorded on the Host so the UI can render them.
-func (a *App) ReconnectMCPServer(name string) error {
-	defer a.lockMCPMutation("reconnect")()
 
-	tab, ctrl, root := a.activeMCPRuntime()
-	if tab == nil || ctrl == nil {
-		return fmt.Errorf("no active session")
-	}
-	host, releaseGates, err := a.lockMCPHostTurnGates("MCP server", ctrl)
-	if err != nil {
-		return err
-	}
-	defer releaseGates()
-	entry, found, err := desktopEffectiveMCPServer(root, name)
-	if err != nil {
-		return err
-	}
-	if !found {
-		return fmt.Errorf("no configured MCP server named %q", name)
-	}
-	controllers := a.mcpControllersSharingHost(host, name, ctrl)
-	for i := range controllers {
-		if controllers[i].ctrl == ctrl {
-			controllers[i].enabled = true
-		}
-	}
-	disconnectMCPServerControllers(name, ctrl, controllers)
-	if host != nil {
-		host.ClearFailure(name)
-	}
-	if err := reconnectMCPServerControllers(entry, controllers); err != nil {
-		recordMCPFailure(ctrl, entry, err)
-		return err
-	}
-	a.mu.Lock()
-	delete(tab.DisabledMCP, name)
-	a.mu.Unlock()
-	a.bumpExtensionGeneration()
-	return nil
-}
 
-// SetMCPServerEnabled is the durable enable/disable switch for an installed MCP
-// server. It writes $REASONIX_HOME/mcp-activation.json and updates the live
-// registry: disable removes tools and may stop the process; enable restores
-// cached tools and starts the process only on the next real tool call.
-func (a *App) SetMCPServerEnabled(name string, enabled bool) error {
-	defer a.lockMCPMutation("set-enabled")()
 
-	tab, ctrl, root := a.activeMCPRuntime()
-	if tab == nil || ctrl == nil {
-		return fmt.Errorf("no active session")
-	}
-	a.mu.RLock()
-	hostKey := tab.SharedHostKey
-	a.mu.RUnlock()
-	if err := rebuildControllerActiveWorkErrorFor(ctrl, "MCP server"); err != nil {
-		return err
-	}
-	configuredEntry, hasConfiguredEntry, err := desktopEffectiveMCPServer(root, name)
-	if err != nil {
-		return err
-	}
-	if !hasConfiguredEntry {
-		return fmt.Errorf("no configured MCP server named %q", name)
-	}
-	activationStore := config.DefaultMCPActivationStore()
-	scope, workspaceFP, source, owner := config.ActivationIdentity(configuredEntry, root)
-	previousEnabled, previousFound, err := activationStore.Lookup(scope, workspaceFP, source, owner, configuredEntry.Name)
-	if err != nil {
-		return err
-	}
-	if err := activationStore.SetServerEnabled(configuredEntry, root, enabled); err != nil {
-		return err
-	}
-	a.bumpExtensionGeneration()
-	if enabled {
-		// Restore cached tools (or a cache-miss connect stub) without forcing a
-		// process start. Explicit install/retry remains the readiness-probed path.
-		_, err := a.registerConfiguredMCPServerForTab(tab, name)
-		if err == nil {
-			a.mu.Lock()
-			delete(tab.DisabledMCP, name)
-			a.mu.Unlock()
-			return nil
-		}
-		var rollbackErr error
-		if previousFound {
-			rollbackErr = activationStore.SetServerEnabled(configuredEntry, root, previousEnabled)
-		} else {
-			rollbackErr = activationStore.ClearServer(configuredEntry, root)
-		}
-		return errors.Join(err, rollbackErr)
-	}
-	if s, ok := findMCPServerView(ctrl, name); ok {
-		s.Status = "disabled"
-		s.Enabled = false
-		s.Error = ""
-		s = finalizeServerView(s)
-		a.mu.Lock()
-		if tab.DisabledMCP == nil {
-			tab.DisabledMCP = map[string]ServerView{}
-		}
-		tab.DisabledMCP[name] = s
-		tab.McpOrder = mergeServerOrder(tab.McpOrder, []ServerView{s})
-		a.mu.Unlock()
-	} else {
-		s := finalizeServerView(withPluginConfig(ServerView{Name: name, Status: "disabled", Enabled: false}, configuredEntry))
-		a.mu.Lock()
-		if tab.DisabledMCP == nil {
-			tab.DisabledMCP = map[string]ServerView{}
-		}
-		tab.DisabledMCP[name] = s
-		tab.McpOrder = mergeServerOrder(tab.McpOrder, []ServerView{s})
-		a.mu.Unlock()
-	}
-	if hostKey != "" {
-		ctrl.UnregisterMCPServerTools(name)
-	} else {
-		ctrl.DisconnectMCPServer(name)
-	}
-	return nil
-}
 
-func (a *App) registerConfiguredMCPServerForTab(tab *WorkspaceTab, name string) (int, error) {
-	a.mu.RLock()
-	var ctrl control.SessionAPI
-	root := ""
-	if tab != nil {
-		ctrl = tab.Ctrl
-		root = tab.WorkspaceRoot
-	}
-	a.mu.RUnlock()
-	if ctrl == nil {
-		return 0, fmt.Errorf("no active session")
-	}
-	cfg, err := config.LoadForRoot(root)
-	if err != nil {
-		return 0, err
-	}
-	for _, p := range cfg.Plugins {
-		if p.Name == name {
-			return ctrl.RegisterMCPServerOnDemand(p)
-		}
-	}
-	return 0, fmt.Errorf("no configured MCP server named %q", name)
-}
-func (a *App) desktopMCPServerForEdit(root, name string) (config.PluginEntry, bool, error) {
-	// Edit the same effective declaration the runtime selected. The entry's
-	// provenance is retained so saveDesktopMCPServer writes it back to the
-	// owning project/global file instead of promoting it across scopes.
-	return desktopEffectiveMCPServer(root, name)
-}
+
+
 
 // desktopEffectiveMCPServer returns the same merged entry the runtime starts.
 // Its provenance identifies the exact project or global declaration that edit
@@ -1084,13 +410,7 @@ func desktopEffectiveMCPServer(root, name string) (config.PluginEntry, bool, err
 	return p, ok, nil
 }
 
-func (a *App) saveDesktopMCPServer(root string, entry config.PluginEntry) error {
-	if err := ensureMCPServerDirectlyWritable(root, entry.Name); err != nil {
-		return err
-	}
-	_, err := config.UpsertPluginInSourceForRoot(root, entry)
-	return err
-}
+
 
 func ensureMCPServerDirectlyWritable(root, name string) error {
 	cfg, err := config.LoadForRoot(root)
@@ -1103,10 +423,7 @@ func ensureMCPServerDirectlyWritable(root, name string) error {
 	return nil
 }
 
-func (a *App) removeDesktopMCPServer(root, name string) (bool, error) {
-	_, removed, _, err := config.RemovePluginFromEffectiveSourceForRoot(root, name)
-	return removed, err
-}
+
 
 func findPluginEntry(entries []config.PluginEntry, name string) (config.PluginEntry, bool) {
 	for _, p := range entries {

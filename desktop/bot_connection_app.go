@@ -8,13 +8,11 @@ import (
 	"fmt"
 	"net/http"
 	"net/url"
-	"os"
 	"reasonix/desktop/internal/desktop/settingsview"
 	"strings"
 	"time"
 
 	"reasonix/internal/bot"
-	"reasonix/internal/bot/feishu"
 	"reasonix/internal/bot/weixin"
 	"reasonix/internal/botruntime"
 	"reasonix/internal/config"
@@ -65,238 +63,15 @@ type botInstallSession struct {
 	Weixin     *weixin.LoginSession
 }
 
-func (a *App) StartBotConnectionInstall(provider, domain string) (BotInstallStartResult, error) {
-	provider, domain = normalizeBotInstallTarget(provider, domain)
-	if provider == "weixin" {
-		ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
-		defer cancel()
-		session, err := weixin.StartLogin(ctx)
-		if err != nil {
-			return BotInstallStartResult{OK: false, Provider: provider, Domain: domain, Message: err.Error()}, nil
-		}
-		installID := randomInstallID()
-		a.mu.Lock()
-		if a.botInstalls == nil {
-			a.botInstalls = map[string]*botInstallSession{}
-		}
-		a.botInstalls[installID] = &botInstallSession{
-			Provider:   provider,
-			Domain:     domain,
-			DeviceCode: session.QRCode,
-			StartedAt:  session.StartedAt,
-			ExpireAt:   time.Now().Add(2 * time.Minute),
-			Weixin:     session,
-		}
-		a.mu.Unlock()
-		return BotInstallStartResult{
-			OK: true, Provider: provider, Domain: domain, InstallID: installID, URL: firstNonEmptyBot(session.QRCodeURL, session.QRCode),
-			DeviceCode: session.QRCode, Interval: 3, ExpireIn: 120, Message: "请使用微信扫码完成连接。",
-		}, nil
-	}
-	if provider != "feishu" {
-		return BotInstallStartResult{OK: false, Provider: provider, Domain: domain, Message: "unsupported bot provider"}, nil
-	}
-	return a.startFeishuConnectionInstall(domain)
-}
 
-func (a *App) PollBotConnectionInstall(installID string) (BotInstallPollResult, error) {
-	installID = strings.TrimSpace(installID)
-	// Copy the session under a.Mu: overlapping polls of the same install can
-	// race the locked PollDomain upgrade below with unlocked field reads.
-	a.mu.RLock()
-	sessionPtr := a.botInstalls[installID]
-	var sessionCopy botInstallSession
-	if sessionPtr != nil {
-		sessionCopy = *sessionPtr
-	}
-	a.mu.RUnlock()
-	if sessionPtr == nil {
-		return BotInstallPollResult{Error: "install session not found"}, nil
-	}
-	session := &sessionCopy
-	if time.Now().After(session.ExpireAt) {
-		a.deleteBotInstall(installID)
-		return BotInstallPollResult{Status: "expired", Error: "install session expired"}, nil
-	}
-	if session.Provider == "weixin" {
-		ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
-		defer cancel()
-		result, status, err := weixin.PollLogin(ctx, session.Weixin)
-		if err != nil {
-			return BotInstallPollResult{Status: status, Error: err.Error()}, nil
-		}
-		if result == nil {
-			return BotInstallPollResult{Status: status, Message: weixinInstallStatusMessage(status)}, nil
-		}
-		a.deleteBotInstall(installID)
-		conn, err := a.upsertBotConnection(config.BotConnectionConfig{
-			ID:         connectionID("weixin", "weixin"),
-			Provider:   "weixin",
-			Domain:     "weixin",
-			Label:      "微信",
-			Enabled:    true,
-			Status:     "connected",
-			Access:     botInstallAccess(result.UserID),
-			Credential: config.BotConnectionCredential{AccountID: result.AccountID, TokenEnv: "WEIXIN_BOT_TOKEN"},
-		}, func(c *config.Config) {
-			c.Bot.Enabled = true
-			c.Bot.Weixin.Enabled = true
-			c.Bot.Weixin.AccountID = result.AccountID
-			c.Bot.Weixin.APIBase = result.BaseURL
-			if c.Bot.Weixin.TokenEnv == "" {
-				c.Bot.Weixin.TokenEnv = "WEIXIN_BOT_TOKEN"
-			}
-			c.Bot.Allowlist.WeixinUsers = appendUniqueBotString(c.Bot.Allowlist.WeixinUsers, result.UserID)
-		})
-		if err != nil {
-			return BotInstallPollResult{Status: "error", Error: err.Error()}, nil
-		}
-		a.refreshBotRuntimeAsync()
-		return BotInstallPollResult{Done: true, Status: "connected", Connection: conn, Message: "微信已连接。"}, nil
-	}
-	return a.pollFeishuConnectionInstall(installID, session)
-}
 
-func (a *App) DiagnoseBotConnection(id string) (BotConnectionDiagnostic, error) {
-	cfg, err := a.loadDesktopBotConfig()
-	if err != nil {
-		return botConnectionDiagnostic(nil, id, "error", "config", "config_load_failed", err.Error(), true), nil
-	}
-	for _, conn := range cfg.Bot.Connections {
-		if conn.ID == id {
-			status := "ok"
-			message := "连接配置已保存。"
-			phase := "config"
-			code := "config_ok"
-			reportable := false
-			if !conn.Enabled {
-				status = "disabled"
-				message = "连接已保存但未启用。"
-				code = "connection_disabled"
-			} else if conn.Status != "connected" {
-				status = firstNonEmptyBot(conn.Status, "pending")
-				message = firstNonEmptyBot(conn.LastError, "连接还未完成。")
-				phase = "install"
-				code = "connection_not_connected"
-				reportable = status == "error" || strings.TrimSpace(conn.LastError) != ""
-			} else if conn.Credential.AppSecretEnv != "" && strings.TrimSpace(conn.Credential.AppSecretEnv) != "" && !settingsview.EnvIsSet(conn.Credential.AppSecretEnv) {
-				status = "warning"
-				message = conn.Credential.AppSecretEnv + " 未设置。"
-				phase = "credential"
-				code = "secret_missing"
-				reportable = true
-			} else if conn.Credential.TokenEnv != "" && strings.TrimSpace(conn.Credential.TokenEnv) != "" && !settingsview.BotCredentialSecretSet(conn) {
-				status = "warning"
-				message = conn.Credential.TokenEnv + " 未设置，且未找到已保存的登录凭据。"
-				phase = "credential"
-				code = "secret_missing"
-				reportable = true
-			} else if conn.Provider == "weixin" && !settingsview.BotCredentialSecretSet(conn) {
-				status = "warning"
-				message = "未找到已保存的微信登录凭据。"
-				phase = "credential"
-				code = "secret_missing"
-				reportable = true
-			}
-			return botConnectionDiagnostic(&conn, conn.ID, status, phase, code, message, reportable), nil
-		}
-	}
-	return botConnectionDiagnostic(nil, id, "missing", "config", "connection_missing", "未找到连接。", true), nil
-}
 
-func (a *App) TestBotConnection(id, target string) (BotConnectionDiagnostic, error) {
-	cfg, err := a.loadDesktopBotConfig()
-	if err != nil {
-		return botConnectionDiagnostic(nil, id, "error", "config", "config_load_failed", err.Error(), true), nil
-	}
-	var conn *config.BotConnectionConfig
-	for i := range cfg.Bot.Connections {
-		if cfg.Bot.Connections[i].ID == strings.TrimSpace(id) {
-			conn = &cfg.Bot.Connections[i]
-			break
-		}
-	}
-	if conn == nil {
-		return botConnectionDiagnostic(nil, id, "missing", "config", "connection_missing", "未找到连接。", true), nil
-	}
-	target = firstNonEmptyBot(strings.TrimSpace(target), firstSessionRemoteID(conn.SessionMappings))
-	if conn.Provider != "feishu" && conn.Provider != "weixin" {
-		return botConnectionDiagnostic(conn, conn.ID, "warning", "send", "test_send_unsupported", "当前渠道暂不支持桌面端主动发送测试消息，可使用诊断检查基础配置。", false), nil
-	}
-	if target == "" {
-		return botConnectionDiagnostic(conn, conn.ID, "warning", "send", "test_target_missing", "请输入测试会话 ID 后再发送测试消息。", false), nil
-	}
-	ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
-	defer cancel()
-	var result bot.SendResult
-	switch conn.Provider {
-	case "feishu":
-		feishuCfg := cfg.Bot.Feishu
-		feishuCfg.Enabled = true
-		feishuCfg.Domain = firstNonEmptyBot(conn.Domain, feishuCfg.Domain)
-		feishuCfg.AppID = firstNonEmptyBot(conn.Credential.AppID, feishuCfg.AppID)
-		feishuCfg.AppSecretEnv = firstNonEmptyBot(conn.Credential.AppSecretEnv, feishuCfg.AppSecretEnv)
-		result, err = feishu.SendText(ctx, feishuCfg, target, "Reasonix bot 测试消息：连接和发送链路可用。")
-	case "weixin":
-		weixinCfg := cfg.Bot.Weixin
-		weixinCfg.Enabled = true
-		weixinCfg.AccountID = firstNonEmptyBot(conn.Credential.AccountID, weixinCfg.AccountID)
-		weixinCfg.TokenEnv = firstNonEmptyBot(conn.Credential.TokenEnv, weixinCfg.TokenEnv)
-		result, err = weixin.SendText(ctx, weixinCfg, target, "Reasonix bot 测试消息：连接和发送链路可用。")
-	}
-	if err != nil {
-		return botConnectionDiagnostic(conn, conn.ID, "error", "send", "test_send_failed", err.Error(), true), nil
-	}
-	_ = a.rememberBotConnectionRemote(conn.ID, target)
-	msg := "测试消息已发送。"
-	if result.MessageID != "" {
-		msg += " Message ID: " + result.MessageID
-	}
-	diag := botConnectionDiagnostic(conn, conn.ID, "ok", "send", "test_send_ok", msg, false)
-	diag.MessageID = result.MessageID
-	return diag, nil
-}
 
-// TestDingtalkBot 向最近交互过的钉钉会话发送测试消息，验证凭据与发送链路。
-func (a *App) TestDingtalkBot() (BotConnectionDiagnostic, error) {
-	cfg, err := a.loadDesktopBotConfig()
-	if err != nil {
-		return botConnectionDiagnostic(nil, "dingtalk", "error", "config", "config_load_failed", err.Error(), true), nil
-	}
-	conn, connID, connOK := dingtalkRuntimeConnection(cfg.Bot.Connections)
-	clientID := strings.TrimSpace(cfg.Bot.Dingtalk.ClientID)
-	if clientID == "" {
-		clientID = os.Getenv(strings.TrimSpace(cfg.Bot.Dingtalk.ClientIDEnv))
-	}
-	secret := strings.TrimSpace(cfg.Bot.Dingtalk.ClientSecret)
-	if secret == "" {
-		secret = os.Getenv(strings.TrimSpace(cfg.Bot.Dingtalk.SecretEnv))
-	}
-	if connOK {
-		if v := strings.TrimSpace(conn.Credential.AppID); v != "" {
-			clientID = v
-		}
-		if v := strings.TrimSpace(conn.Credential.AppSecretEnv); v != "" {
-			secret = os.Getenv(v)
-		}
-	}
-	if clientID == "" || secret == "" {
-		return botConnectionDiagnostic(nil, "dingtalk", "warning", "credential", "dingtalk_secret_missing", "钉钉凭据未配置完整（AppKey / AppSecret）。", false), nil
-	}
-	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
-	defer cancel()
-	// domain 传空：匹配任意 domain 的钉钉 adapter（空 domain 视为匹配任意）。
-	result, err := a.botRuntime.TestSendToAdapter(ctx, connID, "", "Reasonix bot 测试消息：钉钉配置与发送链路可用。")
-	if err != nil {
-		if strings.Contains(err.Error(), "requires a known chat") {
-			return botConnectionDiagnostic(nil, "dingtalk", "warning", "send", "dingtalk_test_send_no_chat", "还没有可发送的钉钉会话：请先在钉钉中给机器人发一条消息，之后即可发送测试消息。", false), nil
-		}
-		return botConnectionDiagnostic(nil, "dingtalk", "error", "send", "dingtalk_test_send_failed", err.Error(), true), nil
-	}
-	diag := botConnectionDiagnostic(nil, "dingtalk", "ok", "send", "dingtalk_test_send_ok", "测试消息已发送，请检查钉钉会话。", false)
-	diag.MessageID = result.MessageID
-	return diag, nil
-}
+
+
+
+
+
 
 // dingtalkRuntimeConnection 返回第一个启用的钉钉 connection 与运行时 id。
 func dingtalkRuntimeConnection(connections []config.BotConnectionConfig) (config.BotConnectionConfig, string, bool) {
@@ -461,188 +236,13 @@ func safeBotReportValue(s string) string {
 	return s
 }
 
-func (a *App) startFeishuConnectionInstall(domain string) (BotInstallStartResult, error) {
-	// The official registration SDK always begins on the Feishu accounts domain.
-	// Lark tenants are detected from the first poll response, then polling moves
-	// to the Lark accounts domain for the final credential exchange.
-	beginDomain := "feishu"
-	data, err := postFeishuInstallForm(feishuAccountsBase(beginDomain), map[string]string{
-		"action": "begin", "archetype": "PersonalAgent", "auth_method": "client_secret", "request_user_info": "open_id",
-	})
-	if err != nil {
-		return BotInstallStartResult{OK: false, Provider: "feishu", Domain: domain, Message: err.Error()}, nil
-	}
-	deviceCode := stringValue(data["device_code"])
-	verifyURL := stringValue(data["verification_uri_complete"])
-	userCode := stringValue(data["user_code"])
-	if deviceCode == "" || verifyURL == "" {
-		return BotInstallStartResult{OK: false, Provider: "feishu", Domain: domain, Message: "飞书/Lark 授权响应缺少 device_code 或二维码 URL。"}, nil
-	}
-	qrURL, err := feishuRegistrationQRCodeURL(verifyURL)
-	if err != nil {
-		return BotInstallStartResult{OK: false, Provider: "feishu", Domain: domain, Message: err.Error()}, nil
-	}
-	installID := randomInstallID()
-	interval := intValue(data["interval"], 5)
-	expireIn := intValue(firstAny(data["expire_in"], data["expires_in"]), 300)
-	a.mu.Lock()
-	if a.botInstalls == nil {
-		a.botInstalls = map[string]*botInstallSession{}
-	}
-	a.botInstalls[installID] = &botInstallSession{
-		Provider: "feishu", Domain: domain, PollDomain: beginDomain, DeviceCode: deviceCode, UserCode: userCode,
-		StartedAt: time.Now(), ExpireAt: time.Now().Add(time.Duration(expireIn) * time.Second),
-	}
-	a.mu.Unlock()
-	return BotInstallStartResult{OK: true, Provider: "feishu", Domain: domain, InstallID: installID, URL: qrURL, DeviceCode: deviceCode, UserCode: userCode, Interval: interval, ExpireIn: expireIn}, nil
-}
 
-func (a *App) pollFeishuConnectionInstall(installID string, session *botInstallSession) (BotInstallPollResult, error) {
-	pollDomain := firstNonEmptyBot(session.PollDomain, session.Domain, "feishu")
-	data, statusCode, err := postFeishuInstallFormResult(feishuAccountsBase(pollDomain), map[string]string{"action": "poll", "device_code": session.DeviceCode})
-	if err != nil {
-		return BotInstallPollResult{Status: "error", Error: err.Error()}, nil
-	}
-	if errText := stringValue(data["error"]); errText != "" {
-		if errText == "authorization_pending" || errText == "slow_down" {
-			return BotInstallPollResult{Status: "pending", Message: "等待扫码授权。"}, nil
-		}
-		a.deleteBotInstall(installID)
-		return BotInstallPollResult{Status: "error", Error: firstNonEmptyBot(stringValue(data["error_description"]), errText)}, nil
-	}
-	if statusCode >= 400 {
-		a.deleteBotInstall(installID)
-		return BotInstallPollResult{Status: "error", Error: fmt.Sprintf("HTTP %d", statusCode)}, nil
-	}
-	if feishuInstallDomain(session.Domain, data) == "lark" && pollDomain != "lark" {
-		a.mu.Lock()
-		if current := a.botInstalls[installID]; current != nil {
-			current.PollDomain = "lark"
-		}
-		a.mu.Unlock()
-		return BotInstallPollResult{Status: "pending", Message: "已识别为 Lark 授权，继续等待授权完成。"}, nil
-	}
-	appID := stringValue(data["client_id"])
-	appSecret := stringValue(data["client_secret"])
-	if appID == "" || appSecret == "" {
-		return BotInstallPollResult{Status: "pending", Message: "等待授权完成。"}, nil
-	}
-	a.deleteBotInstall(installID)
-	domain := feishuInstallDomain(firstNonEmptyBot(pollDomain, session.Domain), data)
-	userID := feishuInstallUserID(data)
-	secretEnv := "FEISHU_BOT_APP_SECRET"
-	if domain == "lark" {
-		secretEnv = "LARK_BOT_APP_SECRET"
-	}
-	if err := upsertDotEnv(secretEnv, appSecret); err != nil {
-		return BotInstallPollResult{Status: "error", Error: err.Error()}, nil
-	}
-	label := "飞书"
-	if domain == "lark" {
-		label = "Lark"
-	}
-	conn, err := a.upsertBotConnection(config.BotConnectionConfig{
-		ID:         connectionID("feishu", domain),
-		Provider:   "feishu",
-		Domain:     domain,
-		Label:      label,
-		Enabled:    true,
-		Status:     "connected",
-		Access:     botInstallAccess(userID),
-		Credential: config.BotConnectionCredential{AppID: appID, AppSecretEnv: secretEnv},
-	}, func(c *config.Config) {
-		c.Bot.Enabled = true
-		c.Bot.Feishu.Enabled = true
-		c.Bot.Feishu.Domain = domain
-		c.Bot.Feishu.AppID = appID
-		c.Bot.Feishu.AppSecretEnv = secretEnv
-		c.Bot.Feishu.Mode = "websocket"
-		c.Bot.Feishu.RequireMention = true
-		c.Bot.Allowlist.FeishuUsers = appendUniqueBotString(c.Bot.Allowlist.FeishuUsers, userID)
-	})
-	if err != nil {
-		return BotInstallPollResult{Status: "error", Error: err.Error()}, nil
-	}
-	a.refreshBotRuntimeAsync()
-	return BotInstallPollResult{Done: true, Status: "connected", Connection: conn, Message: label + " 已连接。"}, nil
-}
 
-func (a *App) upsertBotConnection(conn config.BotConnectionConfig, updateLegacy func(*config.Config)) (BotConnectionView, error) {
-	now := time.Now().UTC().Format(time.RFC3339)
-	if conn.CreatedAt == "" {
-		conn.CreatedAt = now
-	}
-	conn.UpdatedAt = now
-	if conn.Status == "" {
-		conn.Status = "connected"
-	}
-	if settingsview.NormalizeBotConnectionToolApprovalMode(conn.ToolApprovalMode) == "" {
-		conn.ToolApprovalMode = "ask"
-	}
-	if conn.ID == "" {
-		conn.ID = connectionID(conn.Provider, conn.Domain)
-	}
-	err := a.applyConfigOnly(func(c *config.Config) error {
-		if updateLegacy != nil {
-			updateLegacy(c)
-		}
-		replaced := false
-		for i, existing := range c.Bot.Connections {
-			if existing.ID == conn.ID {
-				conn.CreatedAt = firstNonEmptyBot(existing.CreatedAt, conn.CreatedAt)
-				if !botruntime.BotAccessActive(conn.Access) && botruntime.BotAccessActive(existing.Access) {
-					conn.Access = existing.Access
-				}
-				c.Bot.Connections[i] = conn
-				replaced = true
-				break
-			}
-		}
-		if !replaced {
-			c.Bot.Connections = append(c.Bot.Connections, conn)
-		}
-		return nil
-	})
-	return settingsview.BotConnectionViewFromConfig(conn), err
-}
 
-func (a *App) rememberBotConnectionRemote(id, remoteID string) error {
-	id = strings.TrimSpace(id)
-	remoteID = strings.TrimSpace(remoteID)
-	if id == "" || remoteID == "" {
-		return nil
-	}
-	now := time.Now().UTC().Format(time.RFC3339)
-	return a.applyConfigOnly(func(c *config.Config) error {
-		for i := range c.Bot.Connections {
-			if c.Bot.Connections[i].ID != id {
-				continue
-			}
-			for j := range c.Bot.Connections[i].SessionMappings {
-				if c.Bot.Connections[i].SessionMappings[j].RemoteID == remoteID {
-					workspaceRoot := firstNonEmptyBot(c.Bot.Connections[i].SessionMappings[j].WorkspaceRoot, c.Bot.Connections[i].WorkspaceRoot)
-					scope := settingsview.BotMappingScope(c.Bot.Connections[i].SessionMappings[j].Scope, workspaceRoot)
-					c.Bot.Connections[i].SessionMappings[j].Scope = scope
-					c.Bot.Connections[i].SessionMappings[j].WorkspaceRoot = settingsview.BotMappingWorkspaceRoot(scope, workspaceRoot)
-					c.Bot.Connections[i].SessionMappings[j].UpdatedAt = now
-					c.Bot.Connections[i].UpdatedAt = now
-					return nil
-				}
-			}
-			scope := settingsview.BotMappingScope("", c.Bot.Connections[i].WorkspaceRoot)
-			c.Bot.Connections[i].SessionMappings = append(c.Bot.Connections[i].SessionMappings, config.BotConnectionSessionMapping{
-				RemoteID:      remoteID,
-				SessionID:     "",
-				Scope:         scope,
-				WorkspaceRoot: settingsview.BotMappingWorkspaceRoot(scope, c.Bot.Connections[i].WorkspaceRoot),
-				UpdatedAt:     now,
-			})
-			c.Bot.Connections[i].UpdatedAt = now
-			return nil
-		}
-		return nil
-	})
-}
+
+
+
+
 
 func firstSessionRemoteID(mappings []config.BotConnectionSessionMapping) string {
 	for _, mapping := range mappings {
@@ -653,11 +253,7 @@ func firstSessionRemoteID(mappings []config.BotConnectionSessionMapping) string 
 	return ""
 }
 
-func (a *App) deleteBotInstall(installID string) {
-	a.mu.Lock()
-	delete(a.botInstalls, installID)
-	a.mu.Unlock()
-}
+
 
 func normalizeBotInstallTarget(provider, domain string) (string, string) {
 	provider = strings.ToLower(strings.TrimSpace(provider))
