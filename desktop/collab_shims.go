@@ -159,3 +159,9 @@ func summarizeInboxItems(items []sessioninbox.InboxItemMeta) string {
 }
 
 var idleTurnSweepActive = session.IdleTurnSweepActive
+
+// ── 波C3' info 纯函数随件 ──
+
+func sessionGroupTitleForTopic(groups []tabcore.DesktopGroup, topicID string) string {
+	return session.SessionGroupTitleForTopic(groups, topicID)
+}
