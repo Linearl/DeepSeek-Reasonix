@@ -36,6 +36,19 @@ var manageShellPins = map[string][]manageShellPin{
 		{method: "SessionV5StoreAvailable", domain: "SessionV5StoreAvailable"},
 		{method: "SessionV5StoreLocation", domain: "SessionV5StoreLocation"},
 	},
+	"manage_sessions_shells.go": {
+		{method: "CreateSessionGroup", domain: "CreateSessionGroup"},
+		{method: "RenameSessionGroup", domain: "RenameSessionGroup"},
+		{method: "DeleteSessionGroup", domain: "DeleteSessionGroup"},
+		{method: "ReorderTopicInGroup", domain: "ReorderTopicInGroup"},
+		{method: "CreateProjectGroup", domain: "CreateProjectGroup"},
+		{method: "RenameProjectGroup", domain: "RenameProjectGroup"},
+		{method: "DeleteProjectGroup", domain: "DeleteProjectGroup"},
+		{method: "ManageSessionsList", domain: "ManageSessionsList"},
+		{method: "RollbackManageOperation", domain: "RollbackManageOperation"},
+		{method: "ManageSessions", domain: "ManageSessions"},
+		{method: "AgentManageSessions", domain: "ManageSessions"},
+	},
 }
 
 // isMutexCall reports whether call is `<mutex-expr>.<name>` for one of names,

@@ -149,8 +149,11 @@ func topicRegistryWriteViolations(filename string, src []byte) []string {
 	return violations
 }
 
-// topicRegistryGuardFiles 枚举守卫扫描面：根包 + internal/desktop/topic 包
-// （tl2013 波1 收点族随迁后双包扫描；文件键经 filepath.Base 与 allowlist 归一）。
+// topicRegistryGuardFiles 枚举守卫扫描面：根包 + internal/desktop/topic 包 +
+// internal/desktop/session 包（tl2013 波1 收点族随迁后双包扫描；包143 manage 簇二刷
+// M2：manage_sessions 的 roster 写口随迁 session 包，豁免赋值点（manageSessionsGroupViews
+// 的 .Topics 视图投影）留在守卫视野内，扫描面随代码扩三包；文件键经 filepath.Base
+// 与 allowlist 归一）。
 func topicRegistryGuardFiles() ([]string, error) {
 	root, err := filepath.Glob("*.go")
 	if err != nil {
@@ -160,7 +163,11 @@ func topicRegistryGuardFiles() ([]string, error) {
 	if err != nil {
 		return nil, err
 	}
-	return append(root, pkg...), nil
+	sessionPkg, err := filepath.Glob(filepath.Join("internal", "desktop", "session", "*.go"))
+	if err != nil {
+		return nil, err
+	}
+	return append(append(root, pkg...), sessionPkg...), nil
 }
 
 // TestTopicRegistryWriteGuardSolo 钉写口唯二：注册列表成员变更只出现在

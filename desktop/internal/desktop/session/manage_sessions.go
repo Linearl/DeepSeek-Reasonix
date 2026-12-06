@@ -1,4 +1,13 @@
-package main
+package session
+
+// 迁移自根 manage_sessions.go（包143 manage 簇二刷 M2：任务 892A manage_sessions 工具族
+// 实现迁包；分层归属=域服务，禁 import 壳与前端类型）。宿主面经 ManageSessionsHost 端口
+// 注入（根侧 manage_hooks_wiring.go 适配器，壳调用时逐次传入）：分组 roster 读写、
+// projects 文件、写变更信号、collab/topic 跨域操作，以及仍留根的
+// project_tree_organization 分组纯函数族（该域迁包后端口对应方法退役改直连）。
+// 本文件无显式取锁（manageSessionsOpMu 只串行化域内操作日志追加）：宿主写口的锁纪律
+// 留在宿主实现内（GetProjectGroups/SaveSessionGroups*/UpdateProjectsFile），锁获取点未
+// 随迁（评估报告 §6-2 铁律）。注释随符号走，原文零改动。
 
 // 任务 892A：manage_sessions 工具族的宿主半。单工具多 action（而非一堆小工具），
 // 覆盖会话与分组的整理操作：
@@ -27,6 +36,8 @@ import (
 	"strings"
 	"sync"
 	"time"
+
+	"reasonix/desktop/internal/desktop/tabcore"
 
 	"reasonix/internal/agent"
 )
@@ -129,32 +140,16 @@ type ManageSessionsGroupResult struct {
 	Title   string            `json:"title,omitempty"`
 	Parent  string            `json:"parentId,omitempty"`
 	Applied bool              `json:"applied"`
-	Plan    *deleteGroupsPlan `json:"plan,omitempty"`
+	Plan    *DeleteGroupsPlan `json:"plan,omitempty"`
 	OpID    string            `json:"opId,omitempty"`
-}
-
-// ── write-change signal ─────────────────────────────────────────────────────
-
-// emitManageSessionsWriteChanged is the task-892 write contract: every write
-// action publishes the reason="metadata" v2 tree event. It is emitted
-// synchronously here (the catalog's own publish rides an async sync and may
-// lag a manual refresh), and the catalog metadata sync is requested on top so
-// the catalog rows converge too.
-func (a *App) emitManageSessionsWriteChanged() {
-	revision := uint64(0)
-	if catalog := a.sessionCatalog.Load(); catalog != nil {
-		revision = catalog.Status().Revision
-	}
-	a.emitProjectTreeChangedV2(revision, nil, "metadata")
-	a.requestSessionCatalogMetadataSync()
 }
 
 // ── operation log ───────────────────────────────────────────────────────────
 
-// manageSessionsOperation is one JSONL log line. Before/After hold the full
+// ManageSessionsOperation is one JSONL log line. Before/After hold the full
 // roster snapshot (session groups or project groups, per Kind) so a rollback
 // can restore the exact prior state through the versioned save.
-type manageSessionsOperation struct {
+type ManageSessionsOperation struct {
 	OpID          string            `json:"opId"`
 	At            string            `json:"at"`
 	Action        string            `json:"action"`
@@ -162,7 +157,7 @@ type manageSessionsOperation struct {
 	Scope         string            `json:"scope,omitempty"`
 	WorkspaceRoot string            `json:"workspaceRoot,omitempty"`
 	Subject       string            `json:"subject,omitempty"`
-	Plan          *deleteGroupsPlan `json:"plan,omitempty"`
+	Plan          *DeleteGroupsPlan `json:"plan,omitempty"`
 	Before        json.RawMessage   `json:"before,omitempty"`
 	After         json.RawMessage   `json:"after,omitempty"`
 	Applied       bool              `json:"applied"`
@@ -170,7 +165,7 @@ type manageSessionsOperation struct {
 }
 
 func manageSessionsOpLogPath() string {
-	return filepath.Join(desktopConfigDir(), manageSessionsOpLogName)
+	return filepath.Join(tabcore.DesktopConfigDir(), manageSessionsOpLogName)
 }
 
 func newManageSessionsOpID() string {
@@ -179,7 +174,7 @@ func newManageSessionsOpID() string {
 
 // appendManageSessionsOp writes one log line and returns its op id. A log
 // failure is returned, never swallowed — 892 安全约束要求写操作必留痕。
-func appendManageSessionsOp(op manageSessionsOperation) (string, error) {
+func appendManageSessionsOp(op ManageSessionsOperation) (string, error) {
 	manageSessionsOpMu.Lock()
 	defer manageSessionsOpMu.Unlock()
 
@@ -214,8 +209,8 @@ func appendManageSessionsOp(op manageSessionsOperation) (string, error) {
 
 // readManageSessionsOps returns the log, oldest first, bounded to the newest
 // manageSessionsOpLogMaxEntries lines.
-func readManageSessionsOps() ([]manageSessionsOperation, error) {
-	b, err := readFileUTF8(manageSessionsOpLogPath())
+func readManageSessionsOps() ([]ManageSessionsOperation, error) {
+	b, err := tabcore.ReadFileUTF8(manageSessionsOpLogPath())
 	if err != nil {
 		if os.IsNotExist(err) {
 			return nil, nil
@@ -223,13 +218,13 @@ func readManageSessionsOps() ([]manageSessionsOperation, error) {
 		return nil, err
 	}
 	lines := strings.Split(strings.ReplaceAll(string(b), "\r\n", "\n"), "\n")
-	out := make([]manageSessionsOperation, 0, 16)
+	out := make([]ManageSessionsOperation, 0, 16)
 	for _, line := range lines {
 		line = strings.TrimSpace(line)
 		if line == "" {
 			continue
 		}
-		var op manageSessionsOperation
+		var op ManageSessionsOperation
 		if json.Unmarshal([]byte(line), &op) != nil {
 			continue
 		}
@@ -247,40 +242,40 @@ func readManageSessionsOps() ([]manageSessionsOperation, error) {
 // roster through the CAS loop AddTopicToGroup uses: read snapshot, mutate,
 // versioned save, retry on conflict. The mutate callback returns the group the
 // change is about (for the result envelope) plus whether anything changed.
-func (a *App) mutateSessionGroups(scope, workspaceRoot, subject string, mutate func(groups []desktopGroup) ([]desktopGroup, desktopGroup, bool, error)) (desktopGroup, []desktopGroup, []desktopGroup, error) {
-	scope, workspaceRoot, err := normalizeOrganizationTarget(scope, workspaceRoot)
+func mutateSessionGroups(host ManageSessionsHost, scope, workspaceRoot, subject string, mutate func(groups []tabcore.DesktopGroup) ([]tabcore.DesktopGroup, tabcore.DesktopGroup, bool, error)) (tabcore.DesktopGroup, []tabcore.DesktopGroup, []tabcore.DesktopGroup, error) {
+	scope, workspaceRoot, err := host.NormalizeOrganizationTarget(scope, workspaceRoot)
 	if err != nil {
-		return desktopGroup{}, nil, nil, err
+		return tabcore.DesktopGroup{}, nil, nil, err
 	}
 	for attempt := 0; attempt < 5; attempt++ {
-		snapshot, err := a.GetProjectGroups(scope, workspaceRoot)
+		snapshot, err := host.GetProjectGroups(scope, workspaceRoot)
 		if err != nil {
-			return desktopGroup{}, nil, nil, err
+			return tabcore.DesktopGroup{}, nil, nil, err
 		}
-		before := append([]desktopGroup(nil), snapshot.Groups...)
-		groups := append([]desktopGroup(nil), snapshot.Groups...)
+		before := append([]tabcore.DesktopGroup(nil), snapshot.Groups...)
+		groups := append([]tabcore.DesktopGroup(nil), snapshot.Groups...)
 		next, target, changed, err := mutate(groups)
 		if err != nil {
-			return desktopGroup{}, nil, nil, err
+			return tabcore.DesktopGroup{}, nil, nil, err
 		}
 		if !changed {
 			return target, before, before, nil
 		}
-		result, err := a.SaveSessionGroupsVersioned(scope, workspaceRoot, snapshot.Revision, next)
+		result, err := host.SaveSessionGroupsVersioned(scope, workspaceRoot, snapshot.Revision, next)
 		if err != nil {
-			return desktopGroup{}, before, nil, err
+			return tabcore.DesktopGroup{}, before, nil, err
 		}
 		if result.Applied {
 			return target, before, result.Groups, nil
 		}
 	}
-	return desktopGroup{}, nil, nil, fmt.Errorf("session group %q: config changed concurrently, retry", subject)
+	return tabcore.DesktopGroup{}, nil, nil, fmt.Errorf("session group %q: config changed concurrently, retry", subject)
 }
 
 // CreateSessionGroup creates an empty group, optionally nested under parentID.
 // An unknown parent is rejected up front — creating an orphan would already
 // fail the save-side validation, but failing here names the culprit.
-func (a *App) CreateSessionGroup(scope, workspaceRoot, groupID, title, parentID string) (ManageSessionsGroupResult, error) {
+func CreateSessionGroup(host ManageSessionsHost, scope, workspaceRoot, groupID, title, parentID string) (ManageSessionsGroupResult, error) {
 	scope = manageSessionsScope(scope)
 	groupID, title, parentID = strings.TrimSpace(groupID), strings.TrimSpace(title), strings.TrimSpace(parentID)
 	if title == "" {
@@ -293,7 +288,7 @@ func (a *App) CreateSessionGroup(scope, workspaceRoot, groupID, title, parentID 
 		return ManageSessionsGroupResult{}, fmt.Errorf("group %q cannot be its own parent", groupID)
 	}
 	result := ManageSessionsGroupResult{Kind: groupKindSession, Scope: scope, Root: workspaceRoot, GroupID: groupID, Title: title, Parent: parentID}
-	_, before, after, err := a.mutateSessionGroups(scope, workspaceRoot, groupID, func(groups []desktopGroup) ([]desktopGroup, desktopGroup, bool, error) {
+	_, before, after, err := mutateSessionGroups(host, scope, workspaceRoot, groupID, func(groups []tabcore.DesktopGroup) ([]tabcore.DesktopGroup, tabcore.DesktopGroup, bool, error) {
 		for _, group := range groups {
 			if strings.EqualFold(group.ID, groupID) {
 				return nil, group, false, fmt.Errorf("group %q already exists (title %q)", groupID, group.Title)
@@ -308,10 +303,10 @@ func (a *App) CreateSessionGroup(scope, workspaceRoot, groupID, title, parentID 
 				}
 			}
 			if !found {
-				return nil, desktopGroup{}, false, fmt.Errorf("parent group %q does not exist", parentID)
+				return nil, tabcore.DesktopGroup{}, false, fmt.Errorf("parent group %q does not exist", parentID)
 			}
 		}
-		created := desktopGroup{ID: groupID, Title: title, Parent: parentID, TopicIDs: []string{}}
+		created := tabcore.DesktopGroup{ID: groupID, Title: title, Parent: parentID, TopicIDs: []string{}}
 		return append(groups, created), created, true, nil
 	})
 	if err != nil {
@@ -320,15 +315,15 @@ func (a *App) CreateSessionGroup(scope, workspaceRoot, groupID, title, parentID 
 	opID, logErr := logManageSessionsWrite("group_create", groupKindSession, scope, workspaceRoot, groupID, nil, before, after, true)
 	result.Applied = true
 	result.OpID = opID
-	a.emitManageSessionsWriteChanged()
+	host.EmitManageSessionsWriteChanged()
 	if logErr != nil {
 		return result, fmt.Errorf("group created but operation log failed: %w", logErr)
 	}
 	return result, nil
 }
 
-func logManageSessionsWrite(action, kind, scope, workspaceRoot, subject string, plan *deleteGroupsPlan, before, after any, applied bool) (string, error) {
-	op := manageSessionsOperation{Action: action, Kind: kind, Scope: scope, WorkspaceRoot: workspaceRoot, Subject: subject, Plan: plan, Applied: applied}
+func logManageSessionsWrite(action, kind, scope, workspaceRoot, subject string, plan *DeleteGroupsPlan, before, after any, applied bool) (string, error) {
+	op := ManageSessionsOperation{Action: action, Kind: kind, Scope: scope, WorkspaceRoot: workspaceRoot, Subject: subject, Plan: plan, Applied: applied}
 	if before != nil {
 		if raw, err := json.Marshal(before); err == nil {
 			op.Before = raw
@@ -343,14 +338,14 @@ func logManageSessionsWrite(action, kind, scope, workspaceRoot, subject string, 
 }
 
 // RenameSessionGroup retitles a group, keeping id, parent and membership.
-func (a *App) RenameSessionGroup(scope, workspaceRoot, groupID, title string) (ManageSessionsGroupResult, error) {
+func RenameSessionGroup(host ManageSessionsHost, scope, workspaceRoot, groupID, title string) (ManageSessionsGroupResult, error) {
 	scope = manageSessionsScope(scope)
 	groupID, title = strings.TrimSpace(groupID), strings.TrimSpace(title)
 	if groupID == "" || title == "" {
 		return ManageSessionsGroupResult{}, fmt.Errorf("groupId and title are required")
 	}
 	result := ManageSessionsGroupResult{Kind: groupKindSession, Scope: scope, Root: workspaceRoot, GroupID: groupID, Title: title}
-	target, before, after, err := a.mutateSessionGroups(scope, workspaceRoot, groupID, func(groups []desktopGroup) ([]desktopGroup, desktopGroup, bool, error) {
+	target, before, after, err := mutateSessionGroups(host, scope, workspaceRoot, groupID, func(groups []tabcore.DesktopGroup) ([]tabcore.DesktopGroup, tabcore.DesktopGroup, bool, error) {
 		for i, group := range groups {
 			if strings.EqualFold(group.ID, groupID) {
 				if group.Title == title {
@@ -362,7 +357,7 @@ func (a *App) RenameSessionGroup(scope, workspaceRoot, groupID, title string) (M
 				return groups, updated, true, nil
 			}
 		}
-		return nil, desktopGroup{}, false, fmt.Errorf("group %q not found", groupID)
+		return nil, tabcore.DesktopGroup{}, false, fmt.Errorf("group %q not found", groupID)
 	})
 	if err != nil {
 		return result, err
@@ -371,7 +366,7 @@ func (a *App) RenameSessionGroup(scope, workspaceRoot, groupID, title string) (M
 	result.Applied = true
 	result.OpID = opID
 	result.Parent = target.Parent
-	a.emitManageSessionsWriteChanged()
+	host.EmitManageSessionsWriteChanged()
 	if logErr != nil {
 		return result, fmt.Errorf("group renamed but operation log failed: %w", logErr)
 	}
@@ -382,18 +377,18 @@ func (a *App) RenameSessionGroup(scope, workspaceRoot, groupID, title string) (M
 // it returns the deletion plan and writes nothing; with confirm=true it
 // executes the planned semantics — 升顶 default, cascade for the whole
 // subtree. Sessions are unfiled, never deleted.
-func (a *App) DeleteSessionGroup(scope, workspaceRoot, groupID string, cascade, confirm bool) (ManageSessionsGroupResult, error) {
+func DeleteSessionGroup(host ManageSessionsHost, scope, workspaceRoot, groupID string, cascade, confirm bool) (ManageSessionsGroupResult, error) {
 	scope = manageSessionsScope(scope)
 	groupID = strings.TrimSpace(groupID)
 	if groupID == "" {
 		return ManageSessionsGroupResult{}, fmt.Errorf("groupId is required")
 	}
 	result := ManageSessionsGroupResult{Kind: groupKindSession, Scope: scope, Root: workspaceRoot, GroupID: groupID}
-	snapshot, err := a.GetProjectGroups(scope, workspaceRoot)
+	snapshot, err := host.GetProjectGroups(scope, workspaceRoot)
 	if err != nil {
 		return result, err
 	}
-	plan, err := planGroupDeletion(snapshot.Groups, groupID, cascade)
+	plan, err := host.PlanGroupDeletion(snapshot.Groups, groupID, cascade)
 	if err != nil {
 		return result, err
 	}
@@ -403,12 +398,12 @@ func (a *App) DeleteSessionGroup(scope, workspaceRoot, groupID string, cascade, 
 		// Proposal only: nothing is written, nothing is logged as a mutation.
 		return result, nil
 	}
-	_, before, after, err := a.mutateSessionGroups(scope, workspaceRoot, groupID, func(groups []desktopGroup) ([]desktopGroup, desktopGroup, bool, error) {
-		next, _, applyErr := applyGroupDeletion(groups, groupID, cascade)
+	_, before, after, err := mutateSessionGroups(host, scope, workspaceRoot, groupID, func(groups []tabcore.DesktopGroup) ([]tabcore.DesktopGroup, tabcore.DesktopGroup, bool, error) {
+		next, _, applyErr := host.ApplyGroupDeletion(groups, groupID, cascade)
 		if applyErr != nil {
-			return nil, desktopGroup{}, false, applyErr
+			return nil, tabcore.DesktopGroup{}, false, applyErr
 		}
-		return next, desktopGroup{}, true, nil
+		return next, tabcore.DesktopGroup{}, true, nil
 	})
 	if err != nil {
 		// The plan was computed against a stale roster; re-report so the
@@ -418,7 +413,7 @@ func (a *App) DeleteSessionGroup(scope, workspaceRoot, groupID string, cascade, 
 	opID, logErr := logManageSessionsWrite("group_delete", groupKindSession, scope, workspaceRoot, groupID, &plan, before, after, true)
 	result.Applied = true
 	result.OpID = opID
-	a.emitManageSessionsWriteChanged()
+	host.EmitManageSessionsWriteChanged()
 	if logErr != nil {
 		return result, fmt.Errorf("group deleted but operation log failed: %w", logErr)
 	}
@@ -429,14 +424,14 @@ func (a *App) DeleteSessionGroup(scope, workspaceRoot, groupID string, cascade, 
 // the manual order the sidebar drag produces. The topic must already be a
 // member; index is clamped into range so a stale drag target cannot fail the
 // write after the frontend already moved the row.
-func (a *App) ReorderTopicInGroup(scope, workspaceRoot, topicID, groupID string, index int) (ManageSessionsGroupResult, error) {
+func ReorderTopicInGroup(host ManageSessionsHost, scope, workspaceRoot, topicID, groupID string, index int) (ManageSessionsGroupResult, error) {
 	scope = manageSessionsScope(scope)
 	topicID, groupID = strings.TrimSpace(topicID), strings.TrimSpace(groupID)
 	if topicID == "" || groupID == "" {
 		return ManageSessionsGroupResult{}, fmt.Errorf("topicId and groupId are required")
 	}
 	result := ManageSessionsGroupResult{Kind: groupKindSession, Scope: scope, Root: workspaceRoot, GroupID: groupID}
-	target, before, after, err := a.mutateSessionGroups(scope, workspaceRoot, groupID, func(groups []desktopGroup) ([]desktopGroup, desktopGroup, bool, error) {
+	target, before, after, err := mutateSessionGroups(host, scope, workspaceRoot, groupID, func(groups []tabcore.DesktopGroup) ([]tabcore.DesktopGroup, tabcore.DesktopGroup, bool, error) {
 		for i, group := range groups {
 			if !strings.EqualFold(group.ID, groupID) {
 				continue
@@ -467,7 +462,7 @@ func (a *App) ReorderTopicInGroup(scope, workspaceRoot, topicID, groupID string,
 			groups[i] = updated
 			return groups, updated, true, nil
 		}
-		return nil, desktopGroup{}, false, fmt.Errorf("group %q not found", groupID)
+		return nil, tabcore.DesktopGroup{}, false, fmt.Errorf("group %q not found", groupID)
 	})
 	if err != nil {
 		return result, err
@@ -476,7 +471,7 @@ func (a *App) ReorderTopicInGroup(scope, workspaceRoot, topicID, groupID string,
 	result.Applied = true
 	result.OpID = opID
 	result.Title = target.Title
-	a.emitManageSessionsWriteChanged()
+	host.EmitManageSessionsWriteChanged()
 	if logErr != nil {
 		return result, fmt.Errorf("session reordered but operation log failed: %w", logErr)
 	}
@@ -486,11 +481,11 @@ func (a *App) ReorderTopicInGroup(scope, workspaceRoot, topicID, groupID string,
 // ── project-group catalog operations ────────────────────────────────────────
 
 // projectGroupsRoster converts the project-group catalog into the shared
-// desktopGroup shape so the subtree/deletion helpers serve both systems.
-func projectGroupsRoster(groups []desktopProjectGroup) []desktopGroup {
-	out := make([]desktopGroup, 0, len(groups))
+// tabcore.DesktopGroup shape so the subtree/deletion helpers serve both systems.
+func projectGroupsRoster(groups []tabcore.DesktopProjectGroup) []tabcore.DesktopGroup {
+	out := make([]tabcore.DesktopGroup, 0, len(groups))
 	for _, group := range groups {
-		out = append(out, desktopGroup{ID: group.ID, Title: group.Title, Parent: group.Parent})
+		out = append(out, tabcore.DesktopGroup{ID: group.ID, Title: group.Title, Parent: group.Parent})
 	}
 	return out
 }
@@ -498,9 +493,9 @@ func projectGroupsRoster(groups []desktopProjectGroup) []desktopGroup {
 // applyProjectGroupDeletion plans and applies a catalog deletion through the
 // shared helpers, then clears project pointers at the deleted ids (a project
 // whose group vanished is unfiled, not deleted).
-func applyProjectGroupDeletion(f *desktopProjectFile, groupID string, cascade bool) (deleteGroupsPlan, bool, error) {
+func applyProjectGroupDeletion(host ManageSessionsHost, f *tabcore.DesktopProjectFile, groupID string, cascade bool) (DeleteGroupsPlan, bool, error) {
 	roster := projectGroupsRoster(f.ProjectGroups)
-	plan, err := planGroupDeletion(roster, groupID, cascade)
+	plan, err := host.PlanGroupDeletion(roster, groupID, cascade)
 	if err != nil {
 		return plan, false, err
 	}
@@ -508,12 +503,12 @@ func applyProjectGroupDeletion(f *desktopProjectFile, groupID string, cascade bo
 	for _, id := range plan.Deleted {
 		deleted[id] = true
 	}
-	next, _, applyErr := applyGroupDeletion(roster, groupID, cascade)
+	next, _, applyErr := host.ApplyGroupDeletion(roster, groupID, cascade)
 	if applyErr != nil {
 		return plan, false, applyErr
 	}
-	restored := make([]desktopProjectGroup, 0, len(next))
-	originals := make(map[string]desktopProjectGroup, len(f.ProjectGroups))
+	restored := make([]tabcore.DesktopProjectGroup, 0, len(next))
+	originals := make(map[string]tabcore.DesktopProjectGroup, len(f.ProjectGroups))
 	for _, group := range f.ProjectGroups {
 		originals[group.ID] = group
 	}
@@ -534,7 +529,7 @@ func applyProjectGroupDeletion(f *desktopProjectFile, groupID string, cascade bo
 	return plan, changed, nil
 }
 
-func (a *App) CreateProjectGroup(groupID, title, parentID string) (ManageSessionsGroupResult, error) {
+func CreateProjectGroup(host ManageSessionsHost, groupID, title, parentID string) (ManageSessionsGroupResult, error) {
 	groupID, title, parentID = strings.TrimSpace(groupID), strings.TrimSpace(title), strings.TrimSpace(parentID)
 	if title == "" {
 		return ManageSessionsGroupResult{}, fmt.Errorf("title is required")
@@ -543,9 +538,9 @@ func (a *App) CreateProjectGroup(groupID, title, parentID string) (ManageSession
 		groupID = "pgroup-" + strings.ToLower(title)
 	}
 	result := ManageSessionsGroupResult{Kind: groupKindProject, GroupID: groupID, Title: title, Parent: parentID}
-	var before, after []desktopProjectGroup
-	err := updateProjectsFile(func(f *desktopProjectFile) (bool, error) {
-		before = append([]desktopProjectGroup(nil), f.ProjectGroups...)
+	var before, after []tabcore.DesktopProjectGroup
+	err := host.UpdateProjectsFile(func(f *tabcore.DesktopProjectFile) (bool, error) {
+		before = append([]tabcore.DesktopProjectGroup(nil), f.ProjectGroups...)
 		for _, group := range f.ProjectGroups {
 			if strings.EqualFold(group.ID, groupID) {
 				return false, fmt.Errorf("project group %q already exists (title %q)", groupID, group.Title)
@@ -563,12 +558,12 @@ func (a *App) CreateProjectGroup(groupID, title, parentID string) (ManageSession
 				return false, fmt.Errorf("parent project group %q does not exist", parentID)
 			}
 		}
-		candidate := append(append([]desktopProjectGroup(nil), f.ProjectGroups...), desktopProjectGroup{ID: groupID, Title: title, Parent: parentID})
-		if err := validateProjectGroups(candidate); err != nil {
+		candidate := append(append([]tabcore.DesktopProjectGroup(nil), f.ProjectGroups...), tabcore.DesktopProjectGroup{ID: groupID, Title: title, Parent: parentID})
+		if err := host.ValidateProjectGroups(candidate); err != nil {
 			return false, err
 		}
 		f.ProjectGroups = candidate
-		after = append([]desktopProjectGroup(nil), candidate...)
+		after = append([]tabcore.DesktopProjectGroup(nil), candidate...)
 		return true, nil
 	})
 	if err != nil {
@@ -577,22 +572,22 @@ func (a *App) CreateProjectGroup(groupID, title, parentID string) (ManageSession
 	opID, logErr := logManageSessionsWrite("group_create", groupKindProject, "", "", groupID, nil, before, after, true)
 	result.Applied = true
 	result.OpID = opID
-	a.emitManageSessionsWriteChanged()
+	host.EmitManageSessionsWriteChanged()
 	if logErr != nil {
 		return result, fmt.Errorf("project group created but operation log failed: %w", logErr)
 	}
 	return result, nil
 }
 
-func (a *App) RenameProjectGroup(groupID, title string) (ManageSessionsGroupResult, error) {
+func RenameProjectGroup(host ManageSessionsHost, groupID, title string) (ManageSessionsGroupResult, error) {
 	groupID, title = strings.TrimSpace(groupID), strings.TrimSpace(title)
 	if groupID == "" || title == "" {
 		return ManageSessionsGroupResult{}, fmt.Errorf("groupId and title are required")
 	}
 	result := ManageSessionsGroupResult{Kind: groupKindProject, GroupID: groupID, Title: title}
-	var before, after []desktopProjectGroup
-	err := updateProjectsFile(func(f *desktopProjectFile) (bool, error) {
-		before = append([]desktopProjectGroup(nil), f.ProjectGroups...)
+	var before, after []tabcore.DesktopProjectGroup
+	err := host.UpdateProjectsFile(func(f *tabcore.DesktopProjectFile) (bool, error) {
+		before = append([]tabcore.DesktopProjectGroup(nil), f.ProjectGroups...)
 		changed := false
 		for i, group := range f.ProjectGroups {
 			if !strings.EqualFold(group.ID, groupID) {
@@ -608,7 +603,7 @@ func (a *App) RenameProjectGroup(groupID, title string) (ManageSessionsGroupResu
 		if !changed {
 			return false, fmt.Errorf("project group %q not found", groupID)
 		}
-		after = append([]desktopProjectGroup(nil), f.ProjectGroups...)
+		after = append([]tabcore.DesktopProjectGroup(nil), f.ProjectGroups...)
 		return true, nil
 	})
 	if err != nil {
@@ -617,7 +612,7 @@ func (a *App) RenameProjectGroup(groupID, title string) (ManageSessionsGroupResu
 	opID, logErr := logManageSessionsWrite("group_rename", groupKindProject, "", "", groupID, nil, before, after, true)
 	result.Applied = true
 	result.OpID = opID
-	a.emitManageSessionsWriteChanged()
+	host.EmitManageSessionsWriteChanged()
 	if logErr != nil {
 		return result, fmt.Errorf("project group renamed but operation log failed: %w", logErr)
 	}
@@ -627,14 +622,14 @@ func (a *App) RenameProjectGroup(groupID, title string) (ManageSessionsGroupResu
 // DeleteProjectGroup mirrors DeleteSessionGroup's proposal flow on the
 // catalog: plan without confirm, execute with it, default 升顶 / opt-in
 // cascade, projects of deleted groups unfiled.
-func (a *App) DeleteProjectGroup(groupID string, cascade, confirm bool) (ManageSessionsGroupResult, error) {
+func DeleteProjectGroup(host ManageSessionsHost, groupID string, cascade, confirm bool) (ManageSessionsGroupResult, error) {
 	groupID = strings.TrimSpace(groupID)
 	if groupID == "" {
 		return ManageSessionsGroupResult{}, fmt.Errorf("groupId is required")
 	}
 	result := ManageSessionsGroupResult{Kind: groupKindProject, GroupID: groupID}
-	f := loadProjectsFile()
-	plan, err := planGroupDeletion(projectGroupsRoster(f.ProjectGroups), groupID, cascade)
+	f := host.LoadProjectsFile()
+	plan, err := host.PlanGroupDeletion(projectGroupsRoster(f.ProjectGroups), groupID, cascade)
 	if err != nil {
 		return result, err
 	}
@@ -643,10 +638,10 @@ func (a *App) DeleteProjectGroup(groupID string, cascade, confirm bool) (ManageS
 	if !confirm {
 		return result, nil
 	}
-	var before, after []desktopProjectGroup
-	err = updateProjectsFile(func(f *desktopProjectFile) (bool, error) {
-		before = append([]desktopProjectGroup(nil), f.ProjectGroups...)
-		appliedPlan, changed, applyErr := applyProjectGroupDeletion(f, groupID, cascade)
+	var before, after []tabcore.DesktopProjectGroup
+	err = host.UpdateProjectsFile(func(f *tabcore.DesktopProjectFile) (bool, error) {
+		before = append([]tabcore.DesktopProjectGroup(nil), f.ProjectGroups...)
+		appliedPlan, changed, applyErr := applyProjectGroupDeletion(host, f, groupID, cascade)
 		if applyErr != nil {
 			return false, applyErr
 		}
@@ -654,7 +649,7 @@ func (a *App) DeleteProjectGroup(groupID string, cascade, confirm bool) (ManageS
 			return false, nil
 		}
 		plan = appliedPlan
-		after = append([]desktopProjectGroup(nil), f.ProjectGroups...)
+		after = append([]tabcore.DesktopProjectGroup(nil), f.ProjectGroups...)
 		return true, nil
 	})
 	if err != nil {
@@ -663,7 +658,7 @@ func (a *App) DeleteProjectGroup(groupID string, cascade, confirm bool) (ManageS
 	opID, logErr := logManageSessionsWrite("group_delete", groupKindProject, "", "", groupID, &plan, before, after, true)
 	result.Applied = true
 	result.OpID = opID
-	a.emitManageSessionsWriteChanged()
+	host.EmitManageSessionsWriteChanged()
 	if logErr != nil {
 		return result, fmt.Errorf("project group deleted but operation log failed: %w", logErr)
 	}
@@ -686,7 +681,7 @@ func manageSessionsGroupDepth(parents map[string]string, id string) int {
 	}
 }
 
-func manageSessionsGroupViews(groups []desktopGroup, titles map[string]string) []ManageSessionsGroupView {
+func manageSessionsGroupViews(groups []tabcore.DesktopGroup, titles map[string]string) []ManageSessionsGroupView {
 	parents := make(map[string]string, len(groups))
 	for _, group := range groups {
 		parents[group.ID] = strings.TrimSpace(group.Parent)
@@ -710,16 +705,16 @@ func manageSessionsGroupViews(groups []desktopGroup, titles map[string]string) [
 
 // ManageSessionsList builds the `list` payload: every roster's groups with
 // nesting/order, the project-group catalog, and each session's membership.
-func (a *App) ManageSessionsList() (ManageSessionsListResult, error) {
-	f := loadProjectsFile()
+func ManageSessionsList(host ManageSessionsHost) (ManageSessionsListResult, error) {
+	f := host.LoadProjectsFile()
 	result := ManageSessionsListResult{
 		Groups:        map[string][]ManageSessionsGroupView{},
 		ProjectGroups: []ManageSessionsProjectGroupView{},
 		Sessions:      []ManageSessionsSessionView{},
 	}
-	appendRoster := func(key, workspaceRoot string, roster []desktopGroup) {
-		titles := loadTopicTitles(workspaceRoot)
-		groups := a.filterKnownGroupMembers(nonNilGroups(roster))
+	appendRoster := func(key, workspaceRoot string, roster []tabcore.DesktopGroup) {
+		titles := host.LoadTopicTitles(workspaceRoot)
+		groups := host.FilterKnownGroupMembers(host.NonNilGroups(roster))
 		result.Groups[key] = manageSessionsGroupViews(groups, titles)
 		parents := make(map[string]string, len(groups))
 		titlesByID := make(map[string]string, len(groups))
@@ -735,7 +730,7 @@ func (a *App) ManageSessionsList() (ManageSessionsListResult, error) {
 			for order, topicID := range group.TopicIDs {
 				view := ManageSessionsSessionView{TopicID: topicID, Title: titles[topicID], Scope: scope, WorkspaceRoot: wsRoot, GroupID: group.ID, Order: order}
 				// GroupPath: root→leaf title chain.
-				for id, guard := group.ID, 0; id != "" && guard < maxSessionGroupDepth; guard++ {
+				for id, guard := group.ID, 0; id != "" && guard < MaxSessionGroupDepth; guard++ {
 					view.GroupPath = append([]string{titlesByID[id]}, view.GroupPath...)
 					id = parents[id]
 				}
@@ -768,7 +763,7 @@ func (a *App) ManageSessionsList() (ManageSessionsListResult, error) {
 // There is no interlock against newer writes beyond the versioned save's own
 // validation — rolling back an old op after later edits replays history, so
 // callers should roll back the newest matching op promptly.
-func (a *App) RollbackManageOperation(opID string) (ManageSessionsGroupResult, error) {
+func RollbackManageOperation(host ManageSessionsHost, opID string) (ManageSessionsGroupResult, error) {
 	opID = strings.TrimSpace(opID)
 	if opID == "" {
 		return ManageSessionsGroupResult{}, fmt.Errorf("opId is required")
@@ -785,26 +780,26 @@ func (a *App) RollbackManageOperation(opID string) (ManageSessionsGroupResult, e
 		result := ManageSessionsGroupResult{Kind: op.Kind, Scope: op.Scope, Root: op.WorkspaceRoot, GroupID: op.Subject}
 		switch op.Kind {
 		case groupKindSession:
-			var before []desktopGroup
+			var before []tabcore.DesktopGroup
 			if err := json.Unmarshal(op.Before, &before); err != nil {
 				return result, fmt.Errorf("rollback %q: corrupt before snapshot: %w", opID, err)
 			}
-			if err := a.SaveSessionGroups(op.Scope, op.WorkspaceRoot, before); err != nil {
+			if err := host.SaveSessionGroups(op.Scope, op.WorkspaceRoot, before); err != nil {
 				return result, fmt.Errorf("rollback %q: %w", opID, err)
 			}
 		case groupKindProject:
-			var before []desktopProjectGroup
+			var before []tabcore.DesktopProjectGroup
 			if err := json.Unmarshal(op.Before, &before); err != nil {
 				return result, fmt.Errorf("rollback %q: corrupt before snapshot: %w", opID, err)
 			}
-			if err := validateProjectGroups(before); err != nil {
+			if err := host.ValidateProjectGroups(before); err != nil {
 				return result, fmt.Errorf("rollback %q: %w", opID, err)
 			}
-			if err := updateProjectsFile(func(f *desktopProjectFile) (bool, error) {
+			if err := host.UpdateProjectsFile(func(f *tabcore.DesktopProjectFile) (bool, error) {
 				if equalProjectGroups(before, f.ProjectGroups) {
 					return false, nil
 				}
-				f.ProjectGroups = append([]desktopProjectGroup(nil), before...)
+				f.ProjectGroups = append([]tabcore.DesktopProjectGroup(nil), before...)
 				return true, nil
 			}); err != nil {
 				return result, fmt.Errorf("rollback %q: %w", opID, err)
@@ -812,7 +807,7 @@ func (a *App) RollbackManageOperation(opID string) (ManageSessionsGroupResult, e
 		default:
 			return result, fmt.Errorf("rollback %q: unsupported kind %q", opID, op.Kind)
 		}
-		a.emitManageSessionsWriteChanged()
+		host.EmitManageSessionsWriteChanged()
 		result.Applied = true
 		if _, logErr := logManageSessionsWrite("rollback", op.Kind, op.Scope, op.WorkspaceRoot, opID, nil, nil, nil, true); logErr != nil {
 			return result, fmt.Errorf("rollback applied but operation log failed: %w", logErr)
@@ -822,7 +817,7 @@ func (a *App) RollbackManageOperation(opID string) (ManageSessionsGroupResult, e
 	return ManageSessionsGroupResult{}, fmt.Errorf("operation %q not found in the manage-sessions log", opID)
 }
 
-func equalProjectGroups(left, right []desktopProjectGroup) bool {
+func equalProjectGroups(left, right []tabcore.DesktopProjectGroup) bool {
 	if len(left) != len(right) {
 		return false
 	}
@@ -840,7 +835,7 @@ func equalProjectGroups(left, right []desktopProjectGroup) bool {
 // manage_sessions tool and the frontend's grouping actions. Action names match
 // the tool schema; the args are the same JSON object, so the tool forwards
 // them verbatim after target resolution.
-func (a *App) ManageSessions(action string, args json.RawMessage) (json.RawMessage, error) {
+func ManageSessions(host ManageSessionsHost, action string, args json.RawMessage) (json.RawMessage, error) {
 	if len(args) == 0 {
 		args = json.RawMessage(`{}`)
 	}
@@ -853,7 +848,7 @@ func (a *App) ManageSessions(action string, args json.RawMessage) (json.RawMessa
 	}
 	switch strings.TrimSpace(action) {
 	case "list":
-		result, err := a.ManageSessionsList()
+		result, err := ManageSessionsList(host)
 		if err != nil {
 			return nil, err
 		}
@@ -867,11 +862,11 @@ func (a *App) ManageSessions(action string, args json.RawMessage) (json.RawMessa
 		if err := json.Unmarshal(args, &p); err != nil {
 			return nil, fmt.Errorf("invalid args: %w", err)
 		}
-		result, err := a.renameCollabSession(p.TopicID, p.SessionPath, p.Title)
+		result, err := host.RenameCollabSession(p.TopicID, p.SessionPath, p.Title)
 		if err != nil {
 			return nil, err
 		}
-		a.emitManageSessionsWriteChanged()
+		host.EmitManageSessionsWriteChanged()
 		return encode(map[string]any{"status": "renamed", "result": result})
 	case "move_session":
 		var p struct {
@@ -888,11 +883,11 @@ func (a *App) ManageSessions(action string, args json.RawMessage) (json.RawMessa
 		// The "先摘后 append" is MoveTopicToGroup's single versioned save: the
 		// removal from the old group and the append to the new one land in one
 		// CAS write, so a failure leaves the session exactly where it was.
-		result, err := a.moveCollabTopicToGroup(p.TopicID, p.SessionPath, p.Scope, p.WorkspaceRoot, p.GroupID, p.Group)
+		result, err := host.MoveCollabTopicToGroup(p.TopicID, p.SessionPath, p.Scope, p.WorkspaceRoot, p.GroupID, p.Group)
 		if err != nil {
 			return nil, err
 		}
-		a.emitManageSessionsWriteChanged()
+		host.EmitManageSessionsWriteChanged()
 		return encode(map[string]any{"status": "moved", "result": result})
 	case "reorder_session":
 		var p struct {
@@ -905,7 +900,7 @@ func (a *App) ManageSessions(action string, args json.RawMessage) (json.RawMessa
 		if err := json.Unmarshal(args, &p); err != nil {
 			return nil, fmt.Errorf("invalid args: %w", err)
 		}
-		result, err := a.ReorderTopicInGroup(p.Scope, p.WorkspaceRoot, p.TopicID, p.GroupID, p.Index)
+		result, err := ReorderTopicInGroup(host, p.Scope, p.WorkspaceRoot, p.TopicID, p.GroupID, p.Index)
 		if err != nil {
 			return nil, err
 		}
@@ -934,19 +929,19 @@ func (a *App) ManageSessions(action string, args json.RawMessage) (json.RawMessa
 		if kind == groupKindProject {
 			switch strings.TrimSpace(action) {
 			case "group_create":
-				result, err := a.CreateProjectGroup(p.GroupID, p.Title, p.ParentID)
+				result, err := CreateProjectGroup(host, p.GroupID, p.Title, p.ParentID)
 				if err != nil {
 					return nil, err
 				}
 				return encode(result)
 			case "group_rename":
-				result, err := a.RenameProjectGroup(p.GroupID, p.Title)
+				result, err := RenameProjectGroup(host, p.GroupID, p.Title)
 				if err != nil {
 					return nil, err
 				}
 				return encode(result)
 			default:
-				result, err := a.DeleteProjectGroup(p.GroupID, p.Cascade, p.Confirm)
+				result, err := DeleteProjectGroup(host, p.GroupID, p.Cascade, p.Confirm)
 				if err != nil {
 					return nil, err
 				}
@@ -955,19 +950,19 @@ func (a *App) ManageSessions(action string, args json.RawMessage) (json.RawMessa
 		}
 		switch strings.TrimSpace(action) {
 		case "group_create":
-			result, err := a.CreateSessionGroup(p.Scope, p.WorkspaceRoot, p.GroupID, p.Title, p.ParentID)
+			result, err := CreateSessionGroup(host, p.Scope, p.WorkspaceRoot, p.GroupID, p.Title, p.ParentID)
 			if err != nil {
 				return nil, err
 			}
 			return encode(result)
 		case "group_rename":
-			result, err := a.RenameSessionGroup(p.Scope, p.WorkspaceRoot, p.GroupID, p.Title)
+			result, err := RenameSessionGroup(host, p.Scope, p.WorkspaceRoot, p.GroupID, p.Title)
 			if err != nil {
 				return nil, err
 			}
 			return encode(result)
 		default:
-			result, err := a.DeleteSessionGroup(p.Scope, p.WorkspaceRoot, p.GroupID, p.Cascade, p.Confirm)
+			result, err := DeleteSessionGroup(host, p.Scope, p.WorkspaceRoot, p.GroupID, p.Cascade, p.Confirm)
 			if err != nil {
 				return nil, err
 			}
@@ -994,15 +989,15 @@ func (a *App) ManageSessions(action string, args json.RawMessage) (json.RawMessa
 			return nil, fmt.Errorf("archive needs topic_id — the tool layer resolves it from the session; %q carries none", p.SessionPath)
 		}
 		if !p.Confirm {
-			targets, err := a.topicTrashTargetsFromDirIndexes(topicID, topicSessionIndexForDir)
+			paths, err := host.TopicTrashSessionPaths(topicID)
 			if err != nil {
 				return nil, err
 			}
-			sessions := make([]map[string]string, 0, len(targets))
-			for _, target := range targets {
+			sessions := make([]map[string]string, 0, len(paths))
+			for _, path := range paths {
 				sessions = append(sessions, map[string]string{
-					"sessionPath": target.sessionPath,
-					"title":       agent.SessionDirectoryTitle(target.sessionPath),
+					"sessionPath": path,
+					"title":       agent.SessionDirectoryTitle(path),
 				})
 			}
 			out := map[string]any{
@@ -1012,7 +1007,7 @@ func (a *App) ManageSessions(action string, args json.RawMessage) (json.RawMessa
 				// Active work refuses the confirm exactly like the desktop
 				// button (errTopicHasActiveWork); reporting it here means the
 				// caller can wait instead of failing the confirm.
-				"activeWork": a.topicHasActiveRuntimeWork(topicID),
+				"activeWork": host.TopicHasActiveRuntimeWork(topicID),
 				"note":       "sessions above move to the manual-restore trash (Trash page); re-run with confirm=true to archive",
 			}
 			if len(sessions) == 0 {
@@ -1020,10 +1015,10 @@ func (a *App) ManageSessions(action string, args json.RawMessage) (json.RawMessa
 			}
 			return encode(out)
 		}
-		if err := a.TrashTopic(topicID); err != nil {
+		if err := host.TrashTopic(topicID); err != nil {
 			return nil, err
 		}
-		a.emitManageSessionsWriteChanged()
+		host.EmitManageSessionsWriteChanged()
 		return encode(map[string]any{
 			"status":     "archived",
 			"topicId":    topicID,
@@ -1036,7 +1031,7 @@ func (a *App) ManageSessions(action string, args json.RawMessage) (json.RawMessa
 		if err := json.Unmarshal(args, &p); err != nil {
 			return nil, fmt.Errorf("invalid args: %w", err)
 		}
-		result, err := a.RollbackManageOperation(p.OpID)
+		result, err := RollbackManageOperation(host, p.OpID)
 		if err != nil {
 			return nil, err
 		}
@@ -1047,17 +1042,10 @@ func (a *App) ManageSessions(action string, args json.RawMessage) (json.RawMessa
 			return nil, err
 		}
 		if ops == nil {
-			ops = []manageSessionsOperation{}
+			ops = []ManageSessionsOperation{}
 		}
 		return encode(map[string]any{"operations": ops})
 	default:
 		return nil, fmt.Errorf("unknown action %q (list, rename_session, move_session, reorder_session, group_create, group_rename, group_delete, rollback, op_log)", action)
 	}
-}
-
-// AgentManageSessions adapts ManageSessions to the agent capability
-// signature (agent.ManageSessionsFunc). Kept tiny so boot wiring stays a
-// one-liner.
-func (a *App) AgentManageSessions(action string, args json.RawMessage) (json.RawMessage, error) {
-	return a.ManageSessions(action, args)
 }
