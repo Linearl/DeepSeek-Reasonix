@@ -1,5 +1,11 @@
 package main
 
+// binds_settings.go — tl2065 binds 收拢卷1（settings 域示范段）。
+// settings_preferences.go 144 方法物理收拢：字节级 cut&paste，零行为变更。
+// 原文件搬空删除；shell pins（settings_shell_pins_test.go）与 integrity 锚随卷改指针，语义不变。
+// 登记见 docs/reasonix/handoff/包143-交付-tl2065-20261207.md
+// 来源 1 文件 / 144 方法，字节级搬运（cut&paste）。
+
 import (
 	"errors"
 	"fmt"
@@ -258,9 +264,6 @@ func (a *App) SetExperimentalCapabilityGroups(enabled bool) error {
 	return a.applyConfigOnly(func(c *config.Config) error { return c.SetExperimentalCapabilityGroups(enabled) })
 }
 
-// tl1796 r2：SetExperimentalAutopilotComposer 随撤开关退役——composer 模式条
-// autopilot 档恒显，无写点可暴露（tl1741 撤 SetDesktopAutopilot 同款收场）。
-
 // SetAutonomousUpdateResume sets the auto-resume scope dial (task 254): off
 // resumes nothing, goal_autopilot resumes goal runs and autopilot sessions
 // that asked for the update, all additionally resumes every mid-turn session.
@@ -360,10 +363,6 @@ func (a *App) SetSessionCollabReplyNudge(enabled bool) error {
 func (a *App) SetExperimentalSplitView(enabled bool) error {
 	return a.applyConfigOnly(func(c *config.Config) error { return c.SetExperimentalSplitView(enabled) })
 }
-
-// tl2041：SetExperimentalCollabGroupView 随 legacy 键退役——面板无调用方、
-// Go view 无此字段（tl1741 起），config 侧 setter 链一并拆除
-// （SetExperimentalCollabHub 同款先例）。
 
 // SetExperimentalSessionCollabAutoFold toggles the transcript fold for
 // over-long cross-session messages (task 705): off (default) renders every
@@ -483,8 +482,6 @@ func (a *App) SetExperimentalComposerToolsFold(enabled bool) error {
 	return a.applyConfigOnly(func(c *config.Config) error { return c.SetExperimentalComposerToolsFold(enabled) })
 }
 
-// tl1855：SetExperimentalStartupSplash 随撤开关退役（遮罩恒显，件①）。
-
 // SetStandardContinuation (任务 1070) toggles the Standard-flow same-Run
 // continuation total gate (lab switch standard_continuation). The config save
 // is the durable half; the live half mirrors the flag into every running
@@ -515,10 +512,6 @@ func (a *App) mirrorStandardContinuationToControllers(enabled bool) {
 	}
 }
 
-// tl2053 B1：SetExperimentalSubagentPanel 随「子代理」页移除退役（面板恒开）。
-
-// tl2053 B3：SetExperimentalSessionWall 随撤开关退役（图墙恒开，无键可写）。
-
 // SetExperimentalPromptHistoryPicker toggles the composer history-navigation
 // safety rework (task 261, upstream #10425): clock-icon history picker plus
 // the narrowed plain-ArrowUp trigger. Boot snapshot, restart to apply.
@@ -543,8 +536,6 @@ func (a *App) SetExperimentalHeartbeatBackground(enabled bool) error {
 	return a.applyConfigOnly(func(c *config.Config) error { return c.SetExperimentalHeartbeatBackground(enabled) })
 }
 
-// tl2053 B1：SetExperimentalSubagentDetail 随页移除退役（恒走增强形态）。
-
 // SetTabPermissionIndicator stores the tab permission indicator setting
 // (task 651): "badge" keeps the plan/goal/auto/yolo text badges, "off" hides
 // the per-tab permission indicator, "background" paints a low-opacity (10%)
@@ -555,13 +546,6 @@ func (a *App) SetExperimentalHeartbeatBackground(enabled bool) error {
 func (a *App) SetTabPermissionIndicator(mode string) error {
 	return a.applyConfigOnly(func(c *config.Config) error { return c.SetTabPermissionIndicator(mode) })
 }
-
-// Task 262 install-fix: the Wails exposure layer for the intake batch was
-// missed while the config layer landed — the frontend's calls hit a missing
-// App method at runtime, so the switch clicked but never saved (the installed
-// user's "cannot turn it on" report). Eight wrappers, same shape as above.
-// The seven lab-intake switches are nil-means-on on the config side; the
-// wrapper only needs to forward the explicit value the user clicked.
 
 // SetExperimentalQuickCommands toggles the whole quick-commands surface (262).
 func (a *App) SetExperimentalQuickCommands(enabled bool) error {
@@ -723,9 +707,6 @@ func (a *App) SetExperimentalReviewHint(enabled bool) error {
 	return a.applyConfigOnly(func(c *config.Config) error { return c.SetExperimentalReviewHint(enabled) })
 }
 
-// tl2053 B2：SetExperimentalSelectionActions 随「输入与选区」页移除退役
-// （划选悬浮卡恒开，无键可写）。
-
 // SetExperimentalMimoTts toggles the tl1817 read-aloud MiMo TTS transport.
 // The speak path re-reads the gate and re-resolves the MiMo credential at
 // every click, so this is a live config flip — the next read-aloud follows
@@ -733,8 +714,6 @@ func (a *App) SetExperimentalReviewHint(enabled bool) error {
 func (a *App) SetExperimentalMimoTts(enabled bool) error {
 	return a.applyConfigOnly(func(c *config.Config) error { return c.SetExperimentalMimoTts(enabled) })
 }
-
-// tl2053 B2：SetExperimentalComposerDraft 随页移除退役（草稿恒持久化，无键可写）。
 
 // SetExperimentalContextBudget toggles the per-turn context-state line (265).
 func (a *App) SetExperimentalContextBudget(enabled bool) error {
@@ -821,8 +800,6 @@ func (a *App) SetExperimentalMultiEditSkipFailed(enabled bool) error {
 func (a *App) SetExperimentalQuestionSearch(enabled bool) error {
 	return a.applyConfigOnly(func(c *config.Config) error { return c.SetExperimentalQuestionSearch(enabled) })
 }
-
-// tl2053 B1：SetExperimentalSubagentTps 随页移除退役（读数恒显）。
 
 // SetExperimentalCompletionSummary toggles the per-turn result notice (265).
 func (a *App) SetExperimentalCompletionSummary(enabled bool) error {
@@ -938,10 +915,6 @@ func (a *App) SetDecisionPatternThreshold(n int) error {
 func (a *App) SetDecisionPatternAutoApprove(enabled bool) error {
 	return a.applyConfigOnly(func(c *config.Config) error { return c.SetDecisionPatternAutoApprove(enabled) })
 }
-
-// tl1816：SetExperimentalSafetyCostControl 随总开关退役——「安全 / 成本控制」
-// 的唯一控制面=三个细粒度子开关（SetSafetyIdleTerminate/SetSafetyLoopStreakNote/
-// SetSafetyEventWaitRecheck，722 细粒度口径；总开关一次性迁移见 load.go）。
 
 // SetSafetyIdleTerminate writes the B1 sub-switch override (task 722).
 // Effective at the next heartbeat run — the B1 gate reads the saved config at
@@ -1334,3 +1307,4 @@ func (a *App) SetSessionGraphCacheEntryMaxMB(maxMB int64) error {
 	}
 	return nil
 }
+

@@ -1264,7 +1264,7 @@ export const CHECKS = [
   // 编译错误——锚定双写、mirror 渲染行、视图回读与前端输入。
   { feature: "528 heap 阈值 setter 双写（[agent] + [desktop] mirror）", file: "internal/config/edit.go", patterns: ["c.Desktop.PerfMonitorHeapHighThresholdMB = mb", "c.Agent.PerfMonitorHeapHighThresholdMB = mb"] },
   { feature: "528 heap 阈值渲染表 mirror 行", file: "internal/config/render.go", patterns: ["perf_monitor_heap_high_threshold_mb = %d   # desktop: settings-view mirror of [agent] perf_monitor_heap_high_threshold_mb (task 528; 0 = built-in default 6144)"] },
-  { feature: "528 heap 阈值视图回读+App setter（tl2058 S2 视图回读随 settingsview 迁包换代拆分；导出名 PerfMonitorHeapHighThresholdForView）", file: "desktop/settings_preferences.go", patterns: ["func (a *App) SetPerfMonitorHeapHighThresholdMB"] },
+  { feature: "528 heap 阈值视图回读+App setter（tl2058 S2 视图回读随 settingsview 迁包换代拆分；导出名 PerfMonitorHeapHighThresholdForView；tl2065 收拢随迁 binds_settings.go）", file: "desktop/binds_settings.go", patterns: ["func (a *App) SetPerfMonitorHeapHighThresholdMB"] },
   { feature: "528 heap 阈值视图回读（tl2058 S2 随迁 settingsview）", file: "desktop/internal/desktop/settingsview/projection.go", patterns: ["func PerfMonitorHeapHighThresholdForView"] },
   { feature: "528 heap 阈值前端输入（关闭态禁用+重启提示；1134 迁 ExperimentalLabSection）", file: "desktop/frontend/src/components/ExperimentalLabSection.tsx", patterns: ["await app.SetPerfMonitorHeapHighThresholdMB(perfHeapHighThreshold)", "disabled={busy || !Boolean(s.experimentalHeapHighProfile)}"] },
   // ── 378B1（wt-378b1-recall-lazy）────────────────────────────────
@@ -1527,7 +1527,7 @@ export const CHECKS = [
   // （缺了 = 手写配置被保存抹掉）、provider 级 setter、弹框勾选草稿链。
   { feature: "468 render 渲染行（full + project delta 双路径）", file: "internal/config/render.go", patterns: ["high_speed_models = %s", "len(p.HighSpeedModels) > 0"] },
   { feature: "468 provider 级 setter（config + desktop 桥接）", file: "internal/config/edit.go", patterns: ["func (c *Config) SetProviderModelHighSpeed"] },
-  { feature: "468 desktop 桥接 setter", file: "desktop/settings_preferences.go", patterns: ["func (a *App) SetProviderModelHighSpeed", "applyModelConfigChange"] },
+  { feature: "468 desktop 桥接 setter（tl2065 收拢随迁 binds_settings.go）", file: "desktop/binds_settings.go", patterns: ["func (a *App) SetProviderModelHighSpeed", "applyModelConfigChange"] },
   { feature: "468 弹框勾选（总闸联动隐藏）", file: "desktop/frontend/src/components/ProviderModelDialog.tsx", patterns: ["highSpeedSwitchOn", "high-speed-model-toggle"] },
   { feature: "468 编辑器草稿透传（保存不抹掉）+ 行内实时徽标", file: "desktop/frontend/src/components/SettingsPanel.tsx", patterns: ["highSpeedModelNames", "highSpeedModels: hsms", "high-speed-row-badge"] },
   { feature: "468 前后端测试存续", file: "desktop/frontend/src/__tests__/task468-high-speed-model.test.tsx", patterns: ["high-speed-model-toggle", "connection save"] },
