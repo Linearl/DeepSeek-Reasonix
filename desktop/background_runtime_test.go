@@ -6,6 +6,7 @@ import (
 	"testing"
 	"time"
 
+	"reasonix/desktop/internal/desktop/remote"
 	"reasonix/internal/control"
 	"reasonix/internal/jobs"
 	"reasonix/internal/workspacelease"
@@ -69,6 +70,7 @@ func TestBackgroundRuntimeAPIsKeepDetachedJobsActionable(t *testing.T) {
 	target := &WorkspaceTab{ID: "target", TopicTitle: "Detached task", Ctrl: targetCtrl}
 	focused := &WorkspaceTab{ID: "focused", TopicTitle: "Focused task", Ctrl: focusedCtrl}
 	app := &App{
+		registry:         desktopremote.NewRegistry(),
 		tabs:             map[string]*WorkspaceTab{"focused": focused},
 		tabOrder:         []string{"focused"},
 		activeTabID:      "focused",
@@ -133,6 +135,7 @@ func TestCancelJobForLocalRuntimeByExplicitTab(t *testing.T) {
 		jobs:   []jobs.View{{ID: "job-local", Kind: "bash", Status: "running"}},
 	}
 	app := &App{
+		registry:    desktopremote.NewRegistry(),
 		tabs:        map[string]*WorkspaceTab{"local": {ID: "local", Ctrl: localCtrl}},
 		tabOrder:    []string{"local"},
 		activeTabID: "local",
@@ -276,6 +279,7 @@ func TestStopAndCloseTimeoutStillClosesTheTab(t *testing.T) {
 	}
 	other := &backgroundRuntimeController{}
 	app := &App{
+		registry: desktopremote.NewRegistry(),
 		tabs: map[string]*WorkspaceTab{
 			"keep": {ID: "keep", TopicTitle: "Keep", Ctrl: other},
 			// ReadOnly keeps the close path off the persistence calls; the

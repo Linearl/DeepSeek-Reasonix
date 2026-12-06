@@ -9,6 +9,7 @@ import (
 	"strings"
 	"testing"
 
+	"reasonix/desktop/internal/desktop/remote"
 	"reasonix/internal/agent"
 	"reasonix/internal/config"
 	"reasonix/internal/sessioncatalog"
@@ -28,7 +29,7 @@ import (
 
 func newBranchDeleteApp(t *testing.T) *App {
 	t.Helper()
-	return &App{tabs: map[string]*WorkspaceTab{}, detachedSessions: map[string]*WorkspaceTab{}}
+	return &App{registry: desktopremote.NewRegistry(), tabs: map[string]*WorkspaceTab{}, detachedSessions: map[string]*WorkspaceTab{}}
 }
 
 // writeRecoveryCopyFixture drops a recovery-named transcript beside main so the

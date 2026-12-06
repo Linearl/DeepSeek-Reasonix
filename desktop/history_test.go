@@ -11,6 +11,7 @@ import (
 	"time"
 	"unicode/utf8"
 
+	"reasonix/desktop/internal/desktop/remote"
 	"reasonix/internal/agent"
 	"reasonix/internal/boot"
 	"reasonix/internal/control"
@@ -435,6 +436,7 @@ func TestHistoryForTabRestoresPlannerDisplayAfterReload(t *testing.T) {
 	}
 
 	app := &App{
+		registry:    desktopremote.NewRegistry(),
 		tabs:        map[string]*WorkspaceTab{},
 		activeTabID: "planner_tab",
 	}
@@ -511,7 +513,7 @@ func TestHistoryForTabRestoresCancelledExecutorDisplayAfterReload(t *testing.T) 
 	dir := t.TempDir()
 	path := agent.NewSessionPath(dir, "test-model")
 	sess := agent.NewSession("system")
-	app := &App{tabs: map[string]*WorkspaceTab{}, activeTabID: "cancelled_tab"}
+	app := &App{registry: desktopremote.NewRegistry(), tabs: map[string]*WorkspaceTab{}, activeTabID: "cancelled_tab"}
 	tab := &WorkspaceTab{ID: "cancelled_tab", Scope: "global", Ready: true, DisabledMCP: map[string]ServerView{}}
 	tab.Sink = newTabSink(tab.ID, app, nil)
 	runner := &cancelledDisplayRunner{session: sess, sink: tab.Sink, started: make(chan struct{})}
@@ -554,7 +556,7 @@ func TestHistoryForTabRestoresCancelledExecutorDisplayAfterReload(t *testing.T) 
 func TestHistoryForTabRestoresPlannerDisplayWhenCancelledBeforeExecutorStarts(t *testing.T) {
 	dir := t.TempDir()
 	path := agent.NewSessionPath(dir, "test-model")
-	app := &App{tabs: map[string]*WorkspaceTab{}, activeTabID: "planner_cancelled_tab"}
+	app := &App{registry: desktopremote.NewRegistry(), tabs: map[string]*WorkspaceTab{}, activeTabID: "planner_cancelled_tab"}
 	tab := &WorkspaceTab{ID: "planner_cancelled_tab", Scope: "global", Ready: true, DisabledMCP: map[string]ServerView{}}
 	tab.Sink = newTabSink(tab.ID, app, nil)
 	executorSession := agent.NewSession("system")
@@ -599,7 +601,7 @@ func TestHistoryForTabRestoresPlannerDisplayWhenCancelledBeforeExecutorStarts(t 
 func TestCancelledExecutorDisplayFollowsDetachedAndReattachedRuntime(t *testing.T) {
 	dir := t.TempDir()
 	path := agent.NewSessionPath(dir, "test-model")
-	app := &App{tabs: map[string]*WorkspaceTab{}, detachedSessions: map[string]*WorkspaceTab{}, activeTabID: "source_tab"}
+	app := &App{registry: desktopremote.NewRegistry(), tabs: map[string]*WorkspaceTab{}, detachedSessions: map[string]*WorkspaceTab{}, activeTabID: "source_tab"}
 	source := &WorkspaceTab{ID: "source_tab", Scope: "global", Ready: true, SessionPath: path, DisabledMCP: map[string]ServerView{}}
 	source.Sink = newTabSink(source.ID, app, nil)
 	sess := agent.NewSession("system")
@@ -1100,6 +1102,7 @@ func TestResumeSessionForTabTargetsSpecifiedTab(t *testing.T) {
 	defer inactiveCtrl.Close()
 
 	app := &App{
+		registry: desktopremote.NewRegistry(),
 		tabs: map[string]*WorkspaceTab{
 			"active": {
 				ID:            "active",

@@ -7,6 +7,7 @@ import (
 	"strings"
 	"testing"
 
+	"reasonix/desktop/internal/desktop/remote"
 	"reasonix/internal/taskcatalog"
 )
 
@@ -88,7 +89,8 @@ func TestControllerPublicationRejectsMutationThatCompletesAfterBoot(t *testing.T
 func TestTaskActionProjectKeepsAllowlistedRoot(t *testing.T) {
 	root := t.TempDir()
 	app := &App{
-		ctx: context.Background(),
+		registry: desktopremote.NewRegistry(),
+		ctx:      context.Background(),
 		tabs: map[string]*WorkspaceTab{
 			"active": {ID: "active", Scope: "project", WorkspaceRoot: root},
 		},

@@ -8,6 +8,7 @@ import (
 	"sync/atomic"
 	"testing"
 
+	"reasonix/desktop/internal/desktop/remote"
 	"reasonix/internal/config"
 )
 
@@ -23,7 +24,7 @@ func TestClearProviderKeyPreservesOldRouteAndRejectsNewRoute(t *testing.T) {
 	defer upstream.Close()
 
 	firstRef, _ := configureCredentialProxyTestModels(t, upstream.URL, keyEnv)
-	a := &App{}
+	a := &App{registry: desktopremote.NewRegistry()}
 	t.Cleanup(a.closeCredentialProxy)
 	route, err := a.applyCredentialProxyModel("box", "~/app", firstRef)
 	if err != nil {
@@ -63,7 +64,7 @@ func TestDeleteProviderPreservesOldRoutesAndRejectsNewRoute(t *testing.T) {
 	if err := cfg.SaveTo(config.UserConfigPath()); err != nil {
 		t.Fatal(err)
 	}
-	a := &App{}
+	a := &App{registry: desktopremote.NewRegistry()}
 	t.Cleanup(a.closeCredentialProxy)
 	first, err := a.applyCredentialProxyModel("box", "~/app", firstRef)
 	if err != nil {

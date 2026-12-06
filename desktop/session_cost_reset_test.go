@@ -206,7 +206,9 @@ func TestClearSessionCostPreservesActiveCurrency(t *testing.T) {
 	if err := app2.ClearSessionCostForTab(tab2.ID); err != nil {
 		t.Fatalf("reset fresh session: %v", err)
 	}
-	fresh := tabTelemetrySnapshotFor(tab).Usage
+	// tl2066 预存红随件：断言快照误用旧 USD 会话（tab），与「fresh 会话回退
+	// CNY」意图相悖（复制粘贴笔误）；改快照 fresh 会话 tab2。
+	fresh := tabTelemetrySnapshotFor(tab2).Usage
 	if fresh.SessionCostQuote == nil || fresh.SessionCostQuote.Selected == nil || fresh.SessionCostQuote.Selected.Currency != "CNY" {
 		t.Fatalf("fresh reset currency = %+v, want CNY default", fresh.SessionCostQuote)
 	}

@@ -7,6 +7,7 @@ import (
 	"testing"
 	"time"
 
+	"reasonix/desktop/internal/desktop/remote"
 	"reasonix/internal/config"
 )
 
@@ -153,7 +154,7 @@ func TestCompactColdSessionsFallsBackToConversationModel(t *testing.T) {
 	t.Setenv("REASONIX_HOME", t.TempDir())
 	t.Cleanup(func() { compactColdSessionsRunning.Store(false) })
 	// 零值 App：无会话、无 wails ctx（emit 全部空操作），批量空跑一轮即收尾。
-	a := &App{}
+	a := &App{registry: desktopremote.NewRegistry()}
 	if err := a.CompactColdSessionsForProject(t.TempDir()); err != nil {
 		t.Fatalf("batch refused without a configured compact model — the tl2001 door rejection must stay retired (tl2036 R4): %v", err)
 	}
@@ -172,7 +173,7 @@ func TestCompactColdSessionsRefusesOverlap(t *testing.T) {
 	t.Setenv("REASONIX_HOME", t.TempDir())
 	t.Cleanup(func() { compactColdSessionsRunning.Store(false) })
 	compactColdSessionsRunning.Store(true)
-	a := &App{}
+	a := &App{registry: desktopremote.NewRegistry()}
 	err := a.CompactColdSessionsForProject(t.TempDir())
 	if err == nil || !strings.Contains(err.Error(), "already running") {
 		t.Fatalf("overlapping batch must be refused with an explicit error, got: %v", err)
@@ -222,7 +223,7 @@ func TestColdBatchThresholdsLiveRead(t *testing.T) {
 // 并发守卫本身不能被同步入口泄漏：成功拒绝路径（root 为空）同样放行标记。
 func TestCompactColdSessionsEmptyRootReleases(t *testing.T) {
 	t.Setenv("REASONIX_HOME", t.TempDir())
-	a := &App{}
+	a := &App{registry: desktopremote.NewRegistry()}
 	if err := a.CompactColdSessionsForProject("   "); err == nil {
 		t.Fatalf("empty workspace root must be refused")
 	}

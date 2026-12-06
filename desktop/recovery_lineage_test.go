@@ -8,6 +8,7 @@ import (
 	"testing"
 	"time"
 
+	"reasonix/desktop/internal/desktop/remote"
 	"reasonix/internal/agent"
 	"reasonix/internal/provider"
 	"reasonix/internal/sessioncatalog"
@@ -57,7 +58,7 @@ func TestGetRecoveryLineageIncludesOriginalAndUserFacingMetadata(t *testing.T) {
 	if err := catalog.ReconcileDirectory(context.Background(), sessioncatalog.DirectoryTarget{Path: dir, Scope: "global"}); err != nil {
 		t.Fatal(err)
 	}
-	app := &App{tabs: map[string]*WorkspaceTab{}, detachedSessions: map[string]*WorkspaceTab{}}
+	app := &App{registry: desktopremote.NewRegistry(), tabs: map[string]*WorkspaceTab{}, detachedSessions: map[string]*WorkspaceTab{}}
 	app.sessionCatalog.Store(catalog)
 	view := app.GetRecoveryLineage(ProjectTopicKey{Scope: "global", TopicID: "topic"})
 	if len(view.Members) != 2 {
@@ -138,7 +139,7 @@ func TestGetRecoveryLineageBindsRequestedPhysicalGroup(t *testing.T) {
 	if err := catalog.ReconcileDirectory(ctx, sessioncatalog.DirectoryTarget{Path: dir, Scope: "global"}); err != nil {
 		t.Fatal(err)
 	}
-	app := &App{tabs: map[string]*WorkspaceTab{}, detachedSessions: map[string]*WorkspaceTab{}}
+	app := &App{registry: desktopremote.NewRegistry(), tabs: map[string]*WorkspaceTab{}, detachedSessions: map[string]*WorkspaceTab{}}
 	app.sessionCatalog.Store(catalog)
 
 	diverged := app.GetRecoveryLineage(ProjectTopicKey{Scope: "global", TopicID: "topic", Path: forkB})
@@ -201,7 +202,7 @@ func TestChooseRecoveryBranchPersistsPreferenceAndRefreshesOffBarrier(t *testing
 	if err := catalog.ReconcileDirectory(ctx, sessioncatalog.DirectoryTarget{Path: dir, Scope: "global"}); err != nil {
 		t.Fatal(err)
 	}
-	app := &App{tabs: map[string]*WorkspaceTab{}, detachedSessions: map[string]*WorkspaceTab{}}
+	app := &App{registry: desktopremote.NewRegistry(), tabs: map[string]*WorkspaceTab{}, detachedSessions: map[string]*WorkspaceTab{}}
 	app.sessionCatalog.Store(catalog)
 	var barrierReleased atomic.Bool
 	app.projectTreeChangedHook = func() {

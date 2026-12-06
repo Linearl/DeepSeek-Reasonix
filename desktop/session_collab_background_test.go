@@ -7,6 +7,7 @@ import (
 	"testing"
 	"time"
 
+	"reasonix/desktop/internal/desktop/remote"
 	"reasonix/internal/config"
 	"reasonix/internal/control"
 )
@@ -77,7 +78,7 @@ func TestParkTabAsDetachedRefusesGracefully(t *testing.T) {
 // a home.
 func TestOpenTopicSessionDetachedFallsBackToVisible(t *testing.T) {
 	isolateDesktopUserDirs(t)
-	app := &App{tabs: map[string]*WorkspaceTab{}}
+	app := &App{registry: desktopremote.NewRegistry(), tabs: map[string]*WorkspaceTab{}}
 	// An invalid scope/root fails validation before any tab exists — the error
 	// must surface so drain() logs and retries next pass (message not acked).
 	_, err := app.OpenTopicSessionDetached("project", "", "topic-x", "/nope/nowhere.jsonl")

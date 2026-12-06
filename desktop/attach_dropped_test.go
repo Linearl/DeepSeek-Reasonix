@@ -9,6 +9,7 @@ import (
 	"testing"
 	"time"
 
+	"reasonix/desktop/internal/desktop/remote"
 	"reasonix/internal/config"
 	"reasonix/internal/control"
 	"reasonix/internal/event"
@@ -54,6 +55,7 @@ func TestSavePastedImageUsesActiveWorkspaceRoot(t *testing.T) {
 		t.Fatal(err)
 	}
 	app := &App{
+		registry: desktopremote.NewRegistry(),
 		tabs: map[string]*WorkspaceTab{
 			"project": {ID: "project", WorkspaceRoot: projectRoot},
 		},
@@ -103,6 +105,7 @@ func TestSavePastedImageUsesPinnedSessionOwnerBeforeStaleWorkspaceRoot(t *testin
 	}
 
 	app := &App{
+		registry: desktopremote.NewRegistry(),
 		tabs: map[string]*WorkspaceTab{
 			"project": {ID: "project", Scope: "project", WorkspaceRoot: projectB, SessionPath: sessionPathA},
 		},
@@ -138,6 +141,7 @@ func TestAttachDroppedUsesActiveWorkspaceRoot(t *testing.T) {
 		t.Fatal(err)
 	}
 	app := &App{
+		registry: desktopremote.NewRegistry(),
 		tabs: map[string]*WorkspaceTab{
 			"project": {ID: "project", WorkspaceRoot: projectRoot},
 		},
@@ -170,6 +174,7 @@ func TestAttachDroppedImageUsesActiveWorkspaceRoot(t *testing.T) {
 		t.Fatal(err)
 	}
 	app := &App{
+		registry: desktopremote.NewRegistry(),
 		tabs: map[string]*WorkspaceTab{
 			"project": {ID: "project", WorkspaceRoot: projectRoot},
 		},
@@ -219,7 +224,7 @@ func TestAttachDroppedInWorkspaceReferencesInPlace(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	got, err := (&App{}).AttachDropped(target)
+	got, err := (&App{registry: desktopremote.NewRegistry()}).AttachDropped(target)
 	if err != nil {
 		t.Fatalf("AttachDropped: %v", err)
 	}
@@ -242,7 +247,7 @@ func TestAttachDroppedOutsideWorkspaceCopiesToAttachments(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	got, err := (&App{}).AttachDropped(outside)
+	got, err := (&App{registry: desktopremote.NewRegistry()}).AttachDropped(outside)
 	if err != nil {
 		t.Fatalf("AttachDropped: %v", err)
 	}
@@ -265,7 +270,7 @@ func TestAttachDroppedImageStoresThumbnail(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	got, err := (&App{}).AttachDropped(filepath.Join(cwd, "shot.png"))
+	got, err := (&App{registry: desktopremote.NewRegistry()}).AttachDropped(filepath.Join(cwd, "shot.png"))
 	if err != nil {
 		t.Fatalf("AttachDropped: %v", err)
 	}
@@ -300,6 +305,7 @@ func TestAttachDroppedOutsideWorkspaceDirRegistersWorkspaceRef(t *testing.T) {
 
 	ctrl := control.New(control.Options{WorkspaceRoot: workspace})
 	app := &App{
+		registry: desktopremote.NewRegistry(),
 		tabs: map[string]*WorkspaceTab{
 			"project": {ID: "project", WorkspaceRoot: workspace, Ctrl: ctrl},
 		},

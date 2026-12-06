@@ -7,6 +7,7 @@ import (
 	"strings"
 	"testing"
 
+	"reasonix/desktop/internal/desktop/remote"
 	"reasonix/internal/agent"
 	"reasonix/internal/config"
 	"reasonix/internal/provider"
@@ -20,7 +21,7 @@ import (
 func TestEventsRotationSettersWriteConfigAndPushAgent(t *testing.T) {
 	t.Setenv("REASONIX_HOME", t.TempDir())
 	t.Cleanup(func() { agent.SetEventsAutoRotation("manual", 4, 0) })
-	app := &App{ctx: context.Background()}
+	app := &App{registry: desktopremote.NewRegistry(), ctx: context.Background()}
 
 	if err := app.SetEventsAutoRotation("auto"); err != nil {
 		t.Fatalf("SetEventsAutoRotation(auto): %v", err)
@@ -88,7 +89,7 @@ func TestCompactSessionEventsReportsExactFileSizes(t *testing.T) {
 	if beforeExpected <= 0 {
 		t.Fatalf("seed session must have an events log, stat err baseline=%d", beforeExpected)
 	}
-	app := &App{ctx: context.Background()}
+	app := &App{registry: desktopremote.NewRegistry(), ctx: context.Background()}
 	res, err := app.CompactSessionEvents(path)
 	if err != nil {
 		t.Fatalf("CompactSessionEvents: %v", err)
@@ -120,7 +121,7 @@ func TestCompactSessionEventsBusyReportsSkipped(t *testing.T) {
 	}
 	defer lease.Release()
 
-	app := &App{ctx: context.Background()}
+	app := &App{registry: desktopremote.NewRegistry(), ctx: context.Background()}
 	res, compactErr := app.CompactSessionEvents(path)
 	if compactErr != nil {
 		// The per-row result must reach Wails: a non-nil error would discard
@@ -212,7 +213,7 @@ func TestEventsRotationJudgmentDisplayMode(t *testing.T) {
 	if factor != config.EventsRotationFactorDefault || capMB != 0 {
 		t.Fatalf("default judgment = (%v, %d), want (4, 0)", factor, capMB)
 	}
-	app := &App{ctx: context.Background()}
+	app := &App{registry: desktopremote.NewRegistry(), ctx: context.Background()}
 	if err := app.SetEventsAutoRotation("auto"); err != nil {
 		t.Fatalf("set auto: %v", err)
 	}

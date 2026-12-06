@@ -54,6 +54,7 @@ func TestSilentSteerNoticeSurfacesOnSenderTabNotModel(t *testing.T) {
 	app := &App{tabs: map[string]*WorkspaceTab{
 		"tab_sender": {ID: "tab_sender", Ctrl: &collab894Ctrl{sessionPath: path}, Sink: newTabSink("tab_sender", nil, nil)},
 	}}
+	app.tabs["tab_sender"].Sink.SetBotSink(rec) // tl2066 预存红随件：录制器漏挂 botSink 面（注释自证意图），补上后 Notice 链可达
 	p := &sessionCollabPump{app: app}
 	msg := sessioncollab.MailMessage{ID: "msg_s1", From: contact, To: "sc_target", Delivery: "steer"}
 	p.silenceSenderNotice(msg, "steer_degraded", sessioncollab.ReceiptQueuedFollowup,

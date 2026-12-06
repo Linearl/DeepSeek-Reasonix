@@ -25,6 +25,7 @@ import (
 	"testing"
 	"time"
 
+	"reasonix/desktop/internal/desktop/remote"
 	"reasonix/internal/control"
 	"reasonix/internal/sessioncollab"
 )
@@ -422,7 +423,7 @@ func TestRestoreChainAsksArbiterForGateClear(t *testing.T) {
 		session := filepath.Join(t.TempDir(), "skeleton.session.jsonl")
 		st := restartGateFixture(t, session, 3)
 
-		app := &App{}
+		app := &App{registry: desktopremote.NewRegistry()}
 		// 无 Ctrl 的 published skeleton（619② 形态）+ 无人值守姿态：旧形按
 		// tab.Ready 拦、新形按仲裁层拦——两种都不得清门。
 		tab := &WorkspaceTab{ID: "t-skel", SessionPath: session, Autopilot: true}
@@ -441,7 +442,7 @@ func TestRestoreChainAsksArbiterForGateClear(t *testing.T) {
 		session := filepath.Join(t.TempDir(), "booting.session.jsonl")
 		st := restartGateFixture(t, session, 3)
 
-		app := &App{}
+		app := &App{registry: desktopremote.NewRegistry()}
 		// 构建在飞（buildCancel != nil，Ctrl 未发布）：1185 反向判据——机制
 		// 已运行，清门抢跑只会踢空。
 		tab := &WorkspaceTab{ID: "t-boot", SessionPath: session, Autopilot: true, BuildCancel: func() {}}
@@ -457,7 +458,7 @@ func TestRestoreChainAsksArbiterForGateClear(t *testing.T) {
 		st := restartGateFixture(t, session, 3)
 
 		ctrl := &gateStoreController{store: st}
-		app := &App{}
+		app := &App{registry: desktopremote.NewRegistry()}
 		tab := &WorkspaceTab{ID: "t-live", SessionPath: session, Ready: true, Ctrl: ctrl, Autopilot: true}
 		app.autoContinueInboxGateForTab(tab)
 

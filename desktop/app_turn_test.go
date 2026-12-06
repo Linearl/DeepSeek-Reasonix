@@ -7,6 +7,7 @@ import (
 	"testing"
 	"time"
 
+	"reasonix/desktop/internal/desktop/remote"
 	"reasonix/internal/agent"
 	"reasonix/internal/config"
 	"reasonix/internal/control"
@@ -232,6 +233,7 @@ func TestDeleteSessionCancelsPreReadyBlankBuild(t *testing.T) {
 		DisabledMCP:   map[string]ServerView{},
 	}
 	app := &App{
+		registry:    desktopremote.NewRegistry(),
 		tabs:        map[string]*WorkspaceTab{"blank": blank, "keep": keep},
 		tabOrder:    []string{"blank", "keep"},
 		activeTabID: "blank",
@@ -272,6 +274,7 @@ func TestDeleteLastTopicSessionFallbackDoesNotReuseDeletedTopic(t *testing.T) {
 	path := writeTopicSession(t, dir, "delete-last.jsonl", topicID, "Delete last", projectRoot)
 	ctrl := controllerWithContent(t, path)
 	app := &App{
+		registry: desktopremote.NewRegistry(),
 		tabs: map[string]*WorkspaceTab{
 			"only": {
 				ID:            "only",
@@ -328,6 +331,7 @@ func TestDeleteSessionFallbackKeepsTopicWithRemainingHistory(t *testing.T) {
 	remainingPath := writeTopicSessionWithPrompt(t, dir, "remaining.jsonl", topicID, "Keep history", projectRoot, "remaining turn", time.Now().Add(-time.Minute))
 	ctrl := controllerWithContent(t, path)
 	app := &App{
+		registry: desktopremote.NewRegistry(),
 		tabs: map[string]*WorkspaceTab{
 			"only": {
 				ID:            "only",
@@ -479,6 +483,7 @@ func TestDeleteSessionValidTrashRemovesEmptyLiveStub(t *testing.T) {
 	activeCtrl := control.New(control.Options{SessionDir: dir, SessionPath: activePath, Label: "active"})
 	defer activeCtrl.Close()
 	app := &App{
+		registry:    desktopremote.NewRegistry(),
 		tabs:        map[string]*WorkspaceTab{"active": {ID: "active", Scope: "global", Ctrl: activeCtrl, Ready: true}},
 		activeTabID: "active",
 		tabOrder:    []string{"active"},
@@ -522,6 +527,7 @@ func TestDeleteSessionValidTrashRemovesDuplicateLiveSession(t *testing.T) {
 	activeCtrl := control.New(control.Options{SessionDir: dir, SessionPath: activePath, Label: "active"})
 	defer activeCtrl.Close()
 	app := &App{
+		registry:    desktopremote.NewRegistry(),
 		tabs:        map[string]*WorkspaceTab{"active": {ID: "active", Scope: "global", Ctrl: activeCtrl, Ready: true}},
 		activeTabID: "active",
 		tabOrder:    []string{"active"},
@@ -559,6 +565,7 @@ func TestRestoreSessionRejectsOpenEmptyLiveStub(t *testing.T) {
 	ctrl := control.New(control.Options{SessionDir: dir, SessionPath: path, Label: "open"})
 	defer ctrl.Close()
 	app := &App{
+		registry:    desktopremote.NewRegistry(),
 		tabs:        map[string]*WorkspaceTab{"open": {ID: "open", Scope: "global", Ctrl: ctrl, Ready: true}},
 		tabOrder:    []string{"open"},
 		activeTabID: "open",
@@ -653,6 +660,7 @@ func TestDeleteSessionCancelsInactiveOpenRuntime(t *testing.T) {
 	defer inactiveCtrl.Close()
 
 	app := &App{
+		registry: desktopremote.NewRegistry(),
 		tabs: map[string]*WorkspaceTab{
 			"active":   {ID: "active", Scope: "global", Ctrl: activeCtrl, Ready: true},
 			"inactive": {ID: "inactive", Scope: "global", Ctrl: inactiveCtrl, Ready: true},

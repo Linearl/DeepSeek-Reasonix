@@ -9,6 +9,7 @@ import (
 	"sync"
 	"testing"
 
+	"reasonix/desktop/internal/desktop/remote"
 	"reasonix/internal/agent"
 )
 
@@ -108,10 +109,11 @@ func TestRuntimeProjectionDoesNotReadPreviewFiles(t *testing.T) {
 	isolateDesktopUserDirs(t)
 	dir := t.TempDir()
 	first, second := filepath.Join(dir, "first.jsonl"), filepath.Join(dir, "second.jsonl")
-	a := &App{tabs: map[string]*WorkspaceTab{
-		"one": {ID: "one", Scope: "project", WorkspaceRoot: dir, TopicID: "topic", SessionPath: first},
-		"two": {ID: "two", Scope: "project", WorkspaceRoot: dir, TopicID: "topic", SessionPath: second},
-	}}
+	a := &App{
+		registry: desktopremote.NewRegistry(), tabs: map[string]*WorkspaceTab{
+			"one": {ID: "one", Scope: "project", WorkspaceRoot: dir, TopicID: "topic", SessionPath: first},
+			"two": {ID: "two", Scope: "project", WorkspaceRoot: dir, TopicID: "topic", SessionPath: second},
+		}}
 	if err := os.WriteFile(agent.BranchMetaPath(first), []byte(`{"preview":"before"}`), 0o600); err != nil {
 		t.Fatal(err)
 	}

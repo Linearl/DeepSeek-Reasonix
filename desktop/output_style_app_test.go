@@ -6,6 +6,7 @@ import (
 	"strings"
 	"testing"
 
+	"reasonix/desktop/internal/desktop/remote"
 	"reasonix/internal/config"
 	"reasonix/internal/outputstyle"
 )
@@ -49,7 +50,7 @@ var _ outputStyleBindings = (*App)(nil)
 func TestOutputStyleLabRoundTrip(t *testing.T) {
 	home := isolateDesktopUserDirs(t)
 	t.Setenv("REASONIX_HOME", "")
-	app := &App{}
+	app := &App{registry: desktopremote.NewRegistry()}
 
 	// 1. Default off: no gate, no style — zero regression before any click.
 	if got := app.Settings(); got.ExperimentalOutputStyleUI || got.OutputStyle != "" {

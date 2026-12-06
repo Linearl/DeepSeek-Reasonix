@@ -6,6 +6,7 @@ import (
 	"strings"
 	"testing"
 
+	"reasonix/desktop/internal/desktop/remote"
 	"reasonix/internal/config"
 )
 
@@ -70,7 +71,7 @@ func TestAgentImportScanBridgeDetectsSources(t *testing.T) {
 
 func TestAgentImportImportBridgeLandsAllThreeKinds(t *testing.T) {
 	agentImportFixtureHome(t)
-	app := &App{}
+	app := &App{registry: desktopremote.NewRegistry()}
 	scan := app.AgentImportScan()
 	requests := make([]AgentImportRequestView, 0, len(scan.Items))
 	for _, item := range scan.Items {
@@ -126,7 +127,7 @@ func TestAgentImportImportBridgeLandsAllThreeKinds(t *testing.T) {
 
 func TestAgentImportImportBridgeRejectsEmptySelection(t *testing.T) {
 	agentImportFixtureHome(t)
-	app := &App{}
+	app := &App{registry: desktopremote.NewRegistry()}
 	if _, err := app.AgentImportImport(nil); err == nil {
 		t.Fatal("empty selection must be rejected")
 	}
@@ -134,7 +135,7 @@ func TestAgentImportImportBridgeRejectsEmptySelection(t *testing.T) {
 
 func TestAgentImportImportBridgePerItemFailureCarriesDetail(t *testing.T) {
 	agentImportFixtureHome(t)
-	app := &App{}
+	app := &App{registry: desktopremote.NewRegistry()}
 	scan := app.AgentImportScan()
 	// Import only MCP items but break the user config path so the sink fails
 	// (REASONIX_HOME points at a file, not a directory).

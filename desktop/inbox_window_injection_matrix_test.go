@@ -38,6 +38,7 @@ import (
 	"testing"
 	"time"
 
+	"reasonix/desktop/internal/desktop/remote"
 	"reasonix/internal/agent"
 	"reasonix/internal/control"
 	"reasonix/internal/event"
@@ -130,7 +131,7 @@ func windowMatrixTestApp(t *testing.T) (*App, *WorkspaceTab, *windowMatrixProvid
 		_ = os.RemoveAll(dir)
 	})
 	tab := &WorkspaceTab{ID: inner.TabID, Scope: "global", Ready: true, Ctrl: ctrl, Sink: inner}
-	app := &App{tabs: map[string]*WorkspaceTab{tab.ID: tab}, activeTabID: tab.ID}
+	app := &App{registry: desktopremote.NewRegistry(), tabs: map[string]*WorkspaceTab{tab.ID: tab}, activeTabID: tab.ID}
 	setSinkApp(inner, app)
 	inner.SetContext(context.Background())
 	inner.RuntimeEvents.EmitFn = func(_ context.Context, _ string, _ ...any) {}

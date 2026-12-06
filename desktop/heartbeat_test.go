@@ -10,6 +10,7 @@ import (
 	"testing"
 	"time"
 
+	"reasonix/desktop/internal/desktop/remote"
 	"reasonix/internal/config"
 	"reasonix/internal/control"
 	fileencoding "reasonix/internal/fileutil/encoding"
@@ -664,6 +665,7 @@ func TestHeartbeatInactiveOpenDoesNotChangeActiveTab(t *testing.T) {
 	isolateDesktopUserDirs(t)
 	projectRoot := t.TempDir()
 	app := &App{
+		registry: desktopremote.NewRegistry(),
 		tabs: map[string]*WorkspaceTab{
 			"heartbeat": {
 				ID:            "heartbeat",

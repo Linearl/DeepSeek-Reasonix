@@ -3,6 +3,7 @@ package main
 import (
 	"os"
 	"path/filepath"
+	"reasonix/desktop/internal/desktop/remote"
 	"strings"
 	"testing"
 )
@@ -86,7 +87,7 @@ func TestDeleteCollabSessionDryRunReportsTitleAndContent(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	app := &App{}
+	app := &App{registry: desktopremote.NewRegistry()}
 	impact, result, err := app.deleteCollabSession("sc_target", withWork, true)
 	if err != nil {
 		t.Fatal(err)

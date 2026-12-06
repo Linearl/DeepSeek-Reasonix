@@ -6,6 +6,7 @@ import (
 	"strings"
 	"testing"
 
+	"reasonix/desktop/internal/desktop/remote"
 	"reasonix/internal/config"
 )
 
@@ -24,7 +25,7 @@ func newIsolatedConfigApp(t *testing.T) *App {
 	if err := cfg.SaveTo(filepath.Join(home, "config.toml")); err != nil {
 		t.Fatalf("save isolated config: %v", err)
 	}
-	return &App{}
+	return &App{registry: desktopremote.NewRegistry()}
 }
 
 func TestStagingDirOverrideRoundTrip(t *testing.T) {

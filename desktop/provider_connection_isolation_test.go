@@ -1,13 +1,14 @@
 package main
 
 import (
+	"reasonix/desktop/internal/desktop/remote"
 	"reasonix/internal/config"
 	"testing"
 )
 
 func TestIndependentConnectionCredentials(t *testing.T) {
 	isolateDesktopUserDirs(t)
-	app := &App{}
+	app := &App{registry: desktopremote.NewRegistry()}
 	if _, err := app.AddProviderConnection("", "deepseek-flash", "personal-test-key"); err != nil {
 		t.Fatal(err)
 	}
@@ -82,7 +83,7 @@ func TestLegacyConnectionKeyDetachesSharedSecret(t *testing.T) {
 	if err := upsertDotEnv("DEEPSEEK_API_KEY", "legacy-test-key"); err != nil {
 		t.Fatal(err)
 	}
-	app := &App{}
+	app := &App{registry: desktopremote.NewRegistry()}
 	if _, err := app.SetConnectionKey("deepseek-flash", "private-test-key"); err != nil {
 		t.Fatal(err)
 	}
@@ -108,7 +109,7 @@ func TestLegacyConnectionKeyDetachesSharedSecret(t *testing.T) {
 
 func TestNewConnectionURLDoesNotChangeTemplate(t *testing.T) {
 	isolateDesktopUserDirs(t)
-	a := &App{}
+	a := &App{registry: desktopremote.NewRegistry()}
 	if _, err := a.AddProviderConnectionWithURL("", "deepseek-flash", "", "https://gateway.example/v1"); err != nil {
 		t.Fatal(err)
 	}
@@ -140,7 +141,7 @@ func TestNewConnectionURLDoesNotChangeTemplate(t *testing.T) {
 
 func TestNewConnectionProtocolOverride(t *testing.T) {
 	isolateDesktopUserDirs(t)
-	a := &App{}
+	a := &App{registry: desktopremote.NewRegistry()}
 	for _, kind := range []string{"openai", "responses", "anthropic"} {
 		if _, err := a.AddProviderConnectionWithOptions("glm-cn", "", "", "https://gateway.example/v1", kind); err != nil {
 			t.Fatal(err)
@@ -176,7 +177,7 @@ func TestNewConnectionProtocolOverride(t *testing.T) {
 
 func TestDocumentedProtocolConnectionOptions(t *testing.T) {
 	isolateDesktopUserDirs(t)
-	a := &App{}
+	a := &App{registry: desktopremote.NewRegistry()}
 	for _, tc := range []struct{ id, kind, url string }{
 		{"qiniu", "anthropic", "https://api.qnaigc.com"},
 		{"mimo-api", "responses", "https://api.xiaomimimo.com/v1"},

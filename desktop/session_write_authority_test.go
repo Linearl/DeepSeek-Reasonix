@@ -7,6 +7,7 @@ import (
 	"reasonix/desktop/internal/desktop/session"
 	"testing"
 
+	"reasonix/desktop/internal/desktop/remote"
 	"reasonix/internal/agent"
 	"reasonix/internal/config"
 	"reasonix/internal/control"
@@ -44,6 +45,7 @@ func newWriteAuthorityRestoreFixture(t *testing.T, name string) (*App, *Workspac
 	t.Cleanup(ctrl.Close)
 	tab := &WorkspaceTab{ID: "restore_" + name, Scope: "global", Ctrl: ctrl}
 	app := &App{
+		registry:    desktopremote.NewRegistry(),
 		tabs:        map[string]*WorkspaceTab{tab.ID: tab},
 		activeTabID: tab.ID,
 		tabOrder:    []string{tab.ID},

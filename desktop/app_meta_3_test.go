@@ -9,6 +9,7 @@ import (
 	"testing"
 	"time"
 
+	"reasonix/desktop/internal/desktop/remote"
 	"reasonix/internal/agent"
 	"reasonix/internal/control"
 )
@@ -582,7 +583,7 @@ func TestScanPromptHistoryFromDirEmpty(t *testing.T) {
 // TestScanPromptHistoryCacheHit verifies that ScanPromptHistory returns nil
 // on cache hit (nonce matches).
 func TestScanPromptHistoryCacheHit(t *testing.T) {
-	app := &App{tabs: map[string]*WorkspaceTab{}}
+	app := &App{registry: desktopremote.NewRegistry(), tabs: map[string]*WorkspaceTab{}}
 	result, err := app.ScanPromptHistory("")
 	if err != nil {
 		t.Fatal(err)

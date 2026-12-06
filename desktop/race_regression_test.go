@@ -11,6 +11,7 @@ import (
 	"testing"
 	"time"
 
+	"reasonix/desktop/internal/desktop/remote"
 	"reasonix/internal/agent"
 	"reasonix/internal/boot"
 	"reasonix/internal/config"
@@ -564,6 +565,7 @@ func TestMetaForTabConcurrentWithBuildSwap(t *testing.T) {
 	isolateDesktopUserDirs(t)
 	tab := &WorkspaceTab{ID: "tab", Scope: "project", WorkspaceRoot: t.TempDir()}
 	app := &App{
+		registry:    desktopremote.NewRegistry(),
 		tabs:        map[string]*WorkspaceTab{"tab": tab},
 		tabOrder:    []string{"tab"},
 		activeTabID: "tab",

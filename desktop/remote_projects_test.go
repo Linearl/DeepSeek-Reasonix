@@ -5,6 +5,7 @@ import (
 	"testing"
 	"time"
 
+	"reasonix/desktop/internal/desktop/remote"
 	"reasonix/internal/config"
 )
 
@@ -135,20 +136,21 @@ func TestBootstrapNewSessionPublishesTabUpdateForSidebarBlankRow(t *testing.T) {
 	seedBridgeTestHost(t, "box")
 	log := &eventLog{}
 	updates := make(chan TabMeta, 4)
-	a := &App{remoteRuntime: kernel, remoteEventHook: func(name string, payload any) {
-		log.add(name, payload)
-		if name != "remote-tab:updated" {
-			return
-		}
-		meta, ok := payload.(TabMeta)
-		if !ok {
-			return
-		}
-		select {
-		case updates <- meta:
-		default:
-		}
-	}}
+	a := &App{
+		registry: desktopremote.NewRegistry(), remoteRuntime: kernel, remoteEventHook: func(name string, payload any) {
+			log.add(name, payload)
+			if name != "remote-tab:updated" {
+				return
+			}
+			meta, ok := payload.(TabMeta)
+			if !ok {
+				return
+			}
+			select {
+			case updates <- meta:
+			default:
+			}
+		}}
 	cleanupRemoteTabPumps(t, a)
 	meta, err := a.OpenRemoteProjectTab("box", "~/app", RemoteTabOpenOptions{NewSession: true})
 	if err != nil {

@@ -7,6 +7,7 @@ import (
 	"testing"
 	"time"
 
+	"reasonix/desktop/internal/desktop/remote"
 	"reasonix/internal/agent"
 	"reasonix/internal/config"
 	"reasonix/internal/control"
@@ -50,7 +51,7 @@ func TestManualDefaultTopicTitleIsNotLocalized(t *testing.T) {
 
 func TestCreateTopicPreservesManualDefaultTitle(t *testing.T) {
 	isolateDesktopUserDirs(t)
-	app := &App{}
+	app := &App{registry: desktopremote.NewRegistry()}
 	app.projectTreeChangedHook = func() {}
 	app.setDesktopLocale("zh-CN")
 

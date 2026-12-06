@@ -10,6 +10,7 @@ import (
 	"testing"
 	"time"
 
+	"reasonix/desktop/internal/desktop/remote"
 	"reasonix/internal/agent"
 	"reasonix/internal/config"
 	"reasonix/internal/control"
@@ -135,6 +136,7 @@ func newStaleRetryFixture(t *testing.T, name string) (*App, *WorkspaceTab, *cont
 	t.Cleanup(ctrl.Close)
 	tab := &WorkspaceTab{ID: "stale_" + name, Scope: "global", Ready: true, Ctrl: ctrl, Sink: sink}
 	app := &App{
+		registry:    desktopremote.NewRegistry(),
 		tabs:        map[string]*WorkspaceTab{tab.ID: tab},
 		activeTabID: tab.ID,
 		tabOrder:    []string{tab.ID},

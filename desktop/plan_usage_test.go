@@ -11,6 +11,7 @@ import (
 	"testing"
 	"time"
 
+	"reasonix/desktop/internal/desktop/remote"
 	"reasonix/internal/config"
 )
 
@@ -244,7 +245,7 @@ api_key_env = "MY_DEEPSEEK_KEY"
 	})
 	defer restore()
 
-	app := &App{}
+	app := &App{registry: desktopremote.NewRegistry()}
 	id := seedPlanUsageTab(t, app, "deepseek/deepseek-chat")
 	view, err := app.GetProviderPlanUsage(id)
 	if err != nil {
@@ -287,7 +288,7 @@ model = "deepseek-chat"
 	})
 	defer restore()
 
-	app := &App{}
+	app := &App{registry: desktopremote.NewRegistry()}
 	id := seedPlanUsageTab(t, app, "deepseek/deepseek-chat")
 	view, err := app.GetProviderPlanUsage(id)
 	if err != nil {
@@ -334,7 +335,7 @@ model = "glm-4.6"
 	})
 	defer restore()
 
-	app := &App{}
+	app := &App{registry: desktopremote.NewRegistry()}
 	if view, err := app.GetProviderPlanUsage("tab-that-does-not-exist"); err != nil || view.Supported {
 		t.Fatalf("view = %+v err = %v, want unsupported without a tab", view, err)
 	}
@@ -386,7 +387,7 @@ model = "glm-4.7"
 	defer restoreCN()
 	defer restoreGL()
 
-	app := &App{}
+	app := &App{registry: desktopremote.NewRegistry()}
 	id := seedPlanUsageTab(t, app, "glm-plan-b/glm-4.7")
 	view, err := app.GetProviderPlanUsage(id)
 	if err != nil || view.Note != "" {
@@ -424,7 +425,7 @@ model = "glm-4.6"
 	})
 	defer restore()
 
-	app := &App{}
+	app := &App{registry: desktopremote.NewRegistry()}
 	id := seedPlanUsageTab(t, app, "glm-coding-plan-cn/glm-4.6")
 	view, err := app.GetProviderPlanUsage(id)
 	if err != nil {
@@ -476,7 +477,7 @@ model = "glm-4.6"
 		})
 		defer restore()
 
-		app := &App{}
+		app := &App{registry: desktopremote.NewRegistry()}
 		id := seedPlanUsageTab(t, app, glmRef)
 		view, err := app.GetProviderPlanUsage(id)
 		if err != nil {
@@ -521,7 +522,7 @@ model = "glm-4.6"
 			]}}`)
 		})
 		defer restore()
-		app := &App{}
+		app := &App{registry: desktopremote.NewRegistry()}
 		id := seedPlanUsageTab(t, app, glmRef)
 		view, _ := app.GetProviderPlanUsage(id)
 		byWindow := map[string]PlanUsageWindow{}
@@ -541,7 +542,7 @@ model = "glm-4.6"
 			fmt.Fprint(w, `{"success":false,"msg":"invalid scope"}`)
 		})
 		defer restore()
-		app := &App{}
+		app := &App{registry: desktopremote.NewRegistry()}
 		id := seedPlanUsageTab(t, app, glmRef)
 		view, err := app.GetProviderPlanUsage(id)
 		if err != nil {
@@ -557,7 +558,7 @@ model = "glm-4.6"
 			w.WriteHeader(http.StatusUnauthorized)
 		})
 		defer restore()
-		app := &App{}
+		app := &App{registry: desktopremote.NewRegistry()}
 		id := seedPlanUsageTab(t, app, glmRef)
 		view, _ := app.GetProviderPlanUsage(id)
 		if view.Note != "auth-failed" {
@@ -590,7 +591,7 @@ model = "kimi-for-coding"
 	})
 	defer restore()
 
-	app := &App{}
+	app := &App{registry: desktopremote.NewRegistry()}
 	id := seedPlanUsageTab(t, app, "kimi-coding-plan/kimi-for-coding")
 	view, err := app.GetProviderPlanUsage(id)
 	if err != nil || view.Note != "" {
@@ -645,7 +646,7 @@ model = "MiniMax-M2"
 	})
 	defer restore()
 
-	app := &App{}
+	app := &App{registry: desktopremote.NewRegistry()}
 	id := seedPlanUsageTab(t, app, "minimax-cn-api/MiniMax-M2")
 	view, err := app.GetProviderPlanUsage(id)
 	if err != nil || view.Note != "" {
@@ -676,7 +677,7 @@ model = "MiniMax-M2"
 			]}`)
 		})
 		defer restore()
-		app := &App{}
+		app := &App{registry: desktopremote.NewRegistry()}
 		id := seedPlanUsageTab(t, app, "minimax-cn-api/MiniMax-M2")
 		view, _ := app.GetProviderPlanUsage(id)
 		if len(view.Windows) != 1 || view.Windows[0].Window != "five_hour" {
@@ -689,7 +690,7 @@ model = "MiniMax-M2"
 			fmt.Fprint(w, `{"base_resp":{"status_code":1004,"status_msg":"invalid"}}`)
 		})
 		defer restore()
-		app := &App{}
+		app := &App{registry: desktopremote.NewRegistry()}
 		id := seedPlanUsageTab(t, app, "minimax-cn-api/MiniMax-M2")
 		view, err := app.GetProviderPlanUsage(id)
 		if err != nil {
@@ -730,7 +731,7 @@ model = "glm-4.6"
 		{"parse", "k", func(w http.ResponseWriter, _ *http.Request) { fmt.Fprint(w, `not-json`) }, "parse"},
 		{"api-error", "k", func(w http.ResponseWriter, _ *http.Request) { fmt.Fprint(w, `{"success":false,"msg":"no"}`) }, "api-error"},
 	}
-	app := &App{}
+	app := &App{registry: desktopremote.NewRegistry()}
 	planTab := seedPlanUsageTab(t, app, "glm-coding-plan-cn/glm-4.6")
 	checked := 0
 	for _, v := range variants {
@@ -804,7 +805,7 @@ model = "glm-4.6"
 	})
 	defer restore()
 
-	app := &App{}
+	app := &App{registry: desktopremote.NewRegistry()}
 	id := seedPlanUsageTab(t, app, "glm-coding-plan-cn/glm-4.6")
 	view, err := app.GetProviderPlanUsage(id)
 	if err != nil || view.Note != "" {
@@ -943,7 +944,7 @@ model = "deepseek-chat"
 	})
 	defer restore()
 
-	app := &App{}
+	app := &App{registry: desktopremote.NewRegistry()}
 	cases := []struct {
 		ref  string
 		want string

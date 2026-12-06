@@ -4,6 +4,7 @@ import (
 	"context"
 	"testing"
 
+	"reasonix/desktop/internal/desktop/remote"
 	"reasonix/internal/agent"
 	"reasonix/internal/control"
 )
@@ -45,6 +46,7 @@ func (c *tl1723FocusCapture) CompactForTrigger(_ context.Context, instructions, 
 
 func newTl1723FocusApp(ctrl *tl1723FocusCapture) *App {
 	return &App{
+		registry: desktopremote.NewRegistry(),
 		tabs: map[string]*WorkspaceTab{
 			"t": {ID: "t", Scope: "global", Ready: true, Ctrl: ctrl, DisabledMCP: map[string]ServerView{}},
 		},

@@ -7,6 +7,7 @@ import (
 	"sync"
 	"testing"
 
+	"reasonix/desktop/internal/desktop/remote"
 	"reasonix/internal/sessioninbox"
 	"reasonix/internal/store"
 )
@@ -155,7 +156,7 @@ func TestUnattendedRestartGateAutoContinues(t *testing.T) {
 	st := restartGateFixture(t, session, 15)
 
 	ctrl := &gateStoreController{store: st}
-	app := &App{}
+	app := &App{registry: desktopremote.NewRegistry()}
 	tab := &WorkspaceTab{ID: "t1", Ready: true, Ctrl: ctrl, Autopilot: true}
 
 	app.autoContinueInboxGateForTab(tab)
@@ -194,7 +195,7 @@ func TestAttendedRestartGateAutoContinues(t *testing.T) {
 	st := restartGateFixture(t, session, 3)
 
 	ctrl := &gateStoreController{store: st}
-	app := &App{}
+	app := &App{registry: desktopremote.NewRegistry()}
 	tab := &WorkspaceTab{ID: "t1", Ready: true, Ctrl: ctrl, Autopilot: false}
 
 	app.autoContinueInboxGateForTab(tab)
@@ -234,7 +235,7 @@ func TestUnattendedUserHeldPauseKept(t *testing.T) {
 	}
 
 	ctrl := &gateStoreController{store: st}
-	app := &App{}
+	app := &App{registry: desktopremote.NewRegistry()}
 	tab := &WorkspaceTab{ID: "t1", Ready: true, Ctrl: ctrl, Autopilot: true}
 
 	app.autoContinueInboxGateForTab(tab)
@@ -280,7 +281,7 @@ func TestUnattendedPureReviewShelfKept(t *testing.T) {
 	}
 
 	ctrl := &gateStoreController{store: reopened}
-	app := &App{}
+	app := &App{registry: desktopremote.NewRegistry()}
 	tab := &WorkspaceTab{ID: "t1", Ready: true, Ctrl: ctrl, Autopilot: true}
 
 	app.autoContinueInboxGateForTab(tab)
@@ -306,7 +307,7 @@ func TestUnattendedInterruptedToolKeepsGate(t *testing.T) {
 	st := restartGateFixture(t, session, 2)
 
 	ctrl := &gateStoreController{store: st, interrupted: true}
-	app := &App{}
+	app := &App{registry: desktopremote.NewRegistry()}
 	tab := &WorkspaceTab{ID: "t1", Ready: true, Ctrl: ctrl, Autopilot: true}
 
 	app.autoContinueInboxGateForTab(tab)
@@ -331,7 +332,7 @@ func TestUnattendedGateDialOffKept(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(home, "config.toml"), []byte("[desktop]\nautonomous_update_resume = \"off\"\n"), 0o644); err != nil {
 		t.Fatalf("write dial-off config: %v", err)
 	}
-	if mode := (&App{}).autonomousUpdateResumeMode(); mode != "off" {
+	if mode := (&App{registry: desktopremote.NewRegistry()}).autonomousUpdateResumeMode(); mode != "off" {
 		t.Fatalf("precondition: dial must read off, got %q", mode)
 	}
 
@@ -339,7 +340,7 @@ func TestUnattendedGateDialOffKept(t *testing.T) {
 	st := restartGateFixture(t, session, 2)
 
 	ctrl := &gateStoreController{store: st}
-	app := &App{}
+	app := &App{registry: desktopremote.NewRegistry()}
 	tab := &WorkspaceTab{ID: "t1", Ready: true, Ctrl: ctrl, Autopilot: true}
 
 	app.autoContinueInboxGateForTab(tab)
@@ -363,7 +364,7 @@ func TestUnattendedNoGateIsNoop(t *testing.T) {
 	enqueueGateItem(t, st, "普通排队条目（无重启门）")
 
 	ctrl := &gateStoreController{store: st}
-	app := &App{}
+	app := &App{registry: desktopremote.NewRegistry()}
 	tab := &WorkspaceTab{ID: "t1", Ready: true, Ctrl: ctrl, Autopilot: true}
 
 	app.autoContinueInboxGateForTab(tab)

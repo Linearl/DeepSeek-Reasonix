@@ -4,6 +4,7 @@ import (
 	"reasonix/desktop/internal/desktop/settingsview"
 	"testing"
 
+	"reasonix/desktop/internal/desktop/remote"
 	"reasonix/internal/config"
 )
 
@@ -25,7 +26,7 @@ var _ heapHighThresholdSetter = (*App)(nil)
 // internal/config; here we pin the desktop mapping).
 func TestSetPerfMonitorHeapHighThresholdMBPersistsAndReadsBack(t *testing.T) {
 	isolateDesktopUserDirs(t)
-	app := &App{}
+	app := &App{registry: desktopremote.NewRegistry()}
 
 	if err := app.SetPerfMonitorHeapHighThresholdMB(8192); err != nil {
 		t.Fatalf("SetPerfMonitorHeapHighThresholdMB(8192): %v", err)

@@ -214,6 +214,7 @@ func TestDesktopSnapshotConflictRecoveryUpdatesTabAndProjectTree(t *testing.T) {
 	staleSess.Add(provider.Message{Role: provider.RoleUser, Content: "local second"})
 	staleExec := agent.New(stubProvider{}, tool.NewRegistry(), staleSess, agent.Options{}, event.Discard)
 	app := &App{
+		registry:         desktopremote.NewRegistry(),
 		tabs:             map[string]*WorkspaceTab{},
 		detachedSessions: map[string]*WorkspaceTab{},
 		activeTabID:      "recovery_tab",
@@ -335,6 +336,7 @@ func TestDesktopSnapshotConflictRecoveryRequiresRecoveryLease(t *testing.T) {
 	staleExec := agent.New(stubProvider{}, tool.NewRegistry(), staleSess, agent.Options{}, event.Discard)
 	runtimeEvents := make(chan runtimeEventEnvelope, 4)
 	app := &App{
+		registry:         desktopremote.NewRegistry(),
 		ctx:              context.Background(),
 		tabs:             map[string]*WorkspaceTab{},
 		detachedSessions: map[string]*WorkspaceTab{},
@@ -599,6 +601,7 @@ func TestDeleteSessionClearsRemovedRuntimeSessionPath(t *testing.T) {
 		DisabledMCP: map[string]ServerView{},
 	}
 	app := &App{
+		registry:    desktopremote.NewRegistry(),
 		tabs:        map[string]*WorkspaceTab{"delete_open": tab},
 		activeTabID: "delete_open",
 	}
@@ -663,6 +666,7 @@ func TestTrashTopicClearsRemovedRuntimeSessionPath(t *testing.T) {
 		DisabledMCP: map[string]ServerView{},
 	}
 	app := &App{
+		registry:    desktopremote.NewRegistry(),
 		tabs:        map[string]*WorkspaceTab{"trash_open": tab, "survivor": survivor},
 		tabOrder:    []string{"trash_open", "survivor"},
 		activeTabID: "trash_open",

@@ -13,6 +13,7 @@ import (
 	"testing"
 	"time"
 
+	"reasonix/desktop/internal/desktop/remote"
 	"reasonix/internal/agent"
 	"reasonix/internal/config"
 	"reasonix/internal/control"
@@ -299,6 +300,7 @@ func TestSetProviderKeyDoesNotWarnWhenProjectEnvAlsoDefinesSavedKey(t *testing.T
 	os.Unsetenv("TEST_PROVIDER_SHADOW")
 
 	app := &App{
+		registry:    desktopremote.NewRegistry(),
 		tabs:        map[string]*WorkspaceTab{"project": {ID: "project", WorkspaceRoot: project}},
 		activeTabID: "project",
 	}
@@ -324,7 +326,7 @@ func TestSetProviderKeyDoesNotWarnWhenEnvironmentAlsoDefinesSavedKey(t *testing.
 	isolateDesktopUserDirs(t)
 	t.Setenv("TEST_PROVIDER_EMPTY_ENV", "")
 
-	app := &App{}
+	app := &App{registry: desktopremote.NewRegistry()}
 	seedProviderCredentialReference(t, app, "TEST_PROVIDER_EMPTY_ENV")
 	warning, err := app.SetProviderKey("TEST_PROVIDER_EMPTY_ENV", "new-key")
 	if err != nil {
@@ -353,6 +355,7 @@ func TestSetProviderKeyDoesNotWarnWhenEmptyProjectEnvAlsoDefinesSavedKey(t *test
 	os.Unsetenv("TEST_PROVIDER_EMPTY_PROJECT")
 
 	app := &App{
+		registry:    desktopremote.NewRegistry(),
 		tabs:        map[string]*WorkspaceTab{"project": {ID: "project", WorkspaceRoot: project}},
 		activeTabID: "project",
 	}

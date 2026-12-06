@@ -8,6 +8,7 @@ import (
 	"testing"
 	"time"
 
+	"reasonix/desktop/internal/desktop/remote"
 	"reasonix/internal/agent"
 	"reasonix/internal/billing"
 	"reasonix/internal/config"
@@ -535,7 +536,7 @@ func TestContextGaugeMeasuresLiveViewAfterRebind(t *testing.T) {
 		Usage:       &provider.Usage{PromptTokens: 900, CompletionTokens: 90, TotalTokens: 990},
 		UsageSource: event.UsageSourceSubagent,
 	})
-	app := &App{tabs: map[string]*WorkspaceTab{"tab": tab}}
+	app := &App{registry: desktopremote.NewRegistry(), tabs: map[string]*WorkspaceTab{"tab": tab}}
 
 	context := app.ContextUsageForTab("tab")
 	if want := tab.Ctrl.ContextMaintenanceSnapshot().ProjectedTokens; context.Used != want || context.Window != 200 {
@@ -597,7 +598,7 @@ func TestContextFallbackUsesLatestAttemptAfterMultiAttemptUsage(t *testing.T) {
 		t.Fatalf("session billable totals = prompt %d completion %d, want 60000/5", got.PromptTokens, got.CompletionTokens)
 	}
 
-	app := &App{tabs: map[string]*WorkspaceTab{"tab": tab}}
+	app := &App{registry: desktopremote.NewRegistry(), tabs: map[string]*WorkspaceTab{"tab": tab}}
 	context := app.ContextUsageForTab("tab")
 	if want := tab.Ctrl.ContextMaintenanceSnapshot().ProjectedTokens; context.Used != want {
 		t.Fatalf("context gauge = %d, want the live view %d (never the billable 60005)", context.Used, want)
@@ -678,7 +679,7 @@ func TestContextPanelUsesLastUsageBreakdownWithTelemetryTotal(t *testing.T) {
 			ReasoningTokens:  10,
 		},
 	})
-	app := &App{tabs: map[string]*WorkspaceTab{"tab": tab}}
+	app := &App{registry: desktopremote.NewRegistry(), tabs: map[string]*WorkspaceTab{"tab": tab}}
 
 	panel := app.ContextPanel("tab")
 	if panel.TotalTokens != 140 {
@@ -752,7 +753,7 @@ func TestContextUsageForTabReKeysAfterControllerRotation(t *testing.T) {
 	tabSyncTelemetryToSession(tab, stale)
 	tab.RecordUsage(costedUsageEvent())
 
-	app := &App{tabs: map[string]*WorkspaceTab{"tab": tab}}
+	app := &App{registry: desktopremote.NewRegistry(), tabs: map[string]*WorkspaceTab{"tab": tab}}
 	info := app.ContextUsageForTab("tab")
 	if info.SessionCost != 0 || info.SessionTokens != 0 {
 		t.Fatalf("context after rotation = cost %f tokens %d, want zeros", info.SessionCost, info.SessionTokens)
@@ -776,6 +777,7 @@ func TestNewSessionResetsTabUsageTelemetry(t *testing.T) {
 	sess.Add(provider.Message{Role: provider.RoleAssistant, Content: "world"})
 	exec := agent.New(stubProvider{}, tool.NewRegistry(), sess, agent.Options{}, event.Discard)
 	app := &App{
+		registry:         desktopremote.NewRegistry(),
 		tabs:             map[string]*WorkspaceTab{},
 		detachedSessions: map[string]*WorkspaceTab{},
 		activeTabID:      "tab",
@@ -840,6 +842,7 @@ func TestSnapshotConflictRecoveryCarriesTelemetryToFork(t *testing.T) {
 	staleSess.Add(provider.Message{Role: provider.RoleUser, Content: "local second"})
 	staleExec := agent.New(stubProvider{}, tool.NewRegistry(), staleSess, agent.Options{}, event.Discard)
 	app := &App{
+		registry:         desktopremote.NewRegistry(),
 		tabs:             map[string]*WorkspaceTab{},
 		detachedSessions: map[string]*WorkspaceTab{},
 		activeTabID:      "recovery_tab",
@@ -930,7 +933,7 @@ func TestContextPanelExposesSessionCumulativeReasoning(t *testing.T) {
 			ReasoningTokens:  559879,
 		},
 	})
-	app := &App{tabs: map[string]*WorkspaceTab{"tab": tab}}
+	app := &App{registry: desktopremote.NewRegistry(), tabs: map[string]*WorkspaceTab{"tab": tab}}
 
 	panel := app.ContextPanel("tab")
 	if panel.SessionReasoningTokens != 559879 {

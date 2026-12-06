@@ -15,6 +15,7 @@ import (
 	"testing"
 	"time"
 
+	"reasonix/desktop/internal/desktop/remote"
 	"reasonix/internal/agent"
 	"reasonix/internal/control"
 	"reasonix/internal/event"
@@ -91,7 +92,7 @@ func steerNoticeTestAppWithTurn(t *testing.T) (*App, *WorkspaceTab, *[]string, *
 		_ = os.RemoveAll(dir)
 	})
 	tab := &WorkspaceTab{ID: sink.TabID, Scope: "global", Ready: true, Ctrl: ctrl, Sink: sink}
-	app := &App{tabs: map[string]*WorkspaceTab{tab.ID: tab}, activeTabID: tab.ID}
+	app := &App{registry: desktopremote.NewRegistry(), tabs: map[string]*WorkspaceTab{tab.ID: tab}, activeTabID: tab.ID}
 	setSinkApp(sink, app)
 
 	codes := &[]string{}

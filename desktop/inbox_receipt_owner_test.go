@@ -5,6 +5,7 @@ import (
 	"path/filepath"
 	"testing"
 
+	"reasonix/desktop/internal/desktop/remote"
 	"reasonix/internal/control"
 	"reasonix/internal/event"
 	"reasonix/internal/sessioninbox"
@@ -18,7 +19,7 @@ func TestInboxReceiptSurvivesLocalTabReopen(t *testing.T) {
 	if err := ctrl.SetInboxPaused(true); err != nil {
 		t.Fatal(err)
 	}
-	a := &App{tabs: map[string]*WorkspaceTab{"old": {ID: "old", Ctrl: ctrl, SessionPath: path, SessionGeneration: 1, Ready: true}}}
+	a := &App{registry: desktopremote.NewRegistry(), tabs: map[string]*WorkspaceTab{"old": {ID: "old", Ctrl: ctrl, SessionPath: path, SessionGeneration: 1, Ready: true}}}
 	target, err := a.CaptureInboxTarget("old", path)
 	if err != nil {
 		t.Fatal(err)

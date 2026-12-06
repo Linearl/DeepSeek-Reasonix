@@ -7,6 +7,7 @@ import (
 	"testing"
 	"time"
 
+	"reasonix/desktop/internal/desktop/remote"
 	"reasonix/internal/billing"
 	"reasonix/internal/control"
 )
@@ -59,7 +60,7 @@ func TestSetDesktopCurrencyRebindsLedgerWithoutControllerRebuild(t *testing.T) {
 		ID: "billing", Ctrl: ctrl,
 		UsageTelemetry: tabcore.SessionUsageStats{CostLedger: ledger, SessionCost: 1, SessionCurrency: "USD", SessionCostComplete: true},
 	}
-	app := &App{tabs: map[string]*WorkspaceTab{tab.ID: tab}, tabOrder: []string{tab.ID}, activeTabID: tab.ID}
+	app := &App{registry: desktopremote.NewRegistry(), tabs: map[string]*WorkspaceTab{tab.ID: tab}, tabOrder: []string{tab.ID}, activeTabID: tab.ID}
 
 	if err := app.SetDesktopCurrency("CNY"); err != nil {
 		t.Fatalf("SetDesktopCurrency during active work: %v", err)
@@ -83,7 +84,8 @@ func TestBalanceForTabRejectsPreviousSessionResponse(t *testing.T) {
 	tab := &WorkspaceTab{ID: "billing", Ctrl: ctrl}
 	tabResetTelemetry(tab, "old-session.jsonl")
 	app := &App{
-		ctx: context.Background(), tabs: map[string]*WorkspaceTab{tab.ID: tab},
+		registry: desktopremote.NewRegistry(),
+		ctx:      context.Background(), tabs: map[string]*WorkspaceTab{tab.ID: tab},
 		tabOrder: []string{tab.ID}, activeTabID: tab.ID,
 	}
 
@@ -109,7 +111,7 @@ func TestBalanceForTabRejectsPreviousControllerResponse(t *testing.T) {
 		balance: &billing.Balance{Available: true, Infos: []billing.Info{{Currency: "CNY", TotalBalance: "70.16"}}},
 	}
 	tab := &WorkspaceTab{ID: "billing", Ctrl: ctrl}
-	app := &App{ctx: context.Background(), tabs: map[string]*WorkspaceTab{tab.ID: tab}, tabOrder: []string{tab.ID}, activeTabID: tab.ID}
+	app := &App{registry: desktopremote.NewRegistry(), ctx: context.Background(), tabs: map[string]*WorkspaceTab{tab.ID: tab}, tabOrder: []string{tab.ID}, activeTabID: tab.ID}
 
 	done := make(chan BalanceInfo, 1)
 	go func() { done <- app.BalanceForTab(tab.ID) }()
@@ -135,7 +137,7 @@ func TestBalanceForTabRejectsResponseAfterExplicitCurrencyChange(t *testing.T) {
 		balance: &billing.Balance{Available: true, Infos: []billing.Info{{Currency: "CNY", TotalBalance: "70.16"}}},
 	}
 	tab := &WorkspaceTab{ID: "billing", Ctrl: ctrl}
-	app := &App{ctx: context.Background(), tabs: map[string]*WorkspaceTab{tab.ID: tab}, tabOrder: []string{tab.ID}, activeTabID: tab.ID}
+	app := &App{registry: desktopremote.NewRegistry(), ctx: context.Background(), tabs: map[string]*WorkspaceTab{tab.ID: tab}, tabOrder: []string{tab.ID}, activeTabID: tab.ID}
 
 	done := make(chan BalanceInfo, 1)
 	go func() { done <- app.BalanceForTab(tab.ID) }()
@@ -158,7 +160,7 @@ func TestBalanceForTabFailureDoesNotChangeDisplayBinding(t *testing.T) {
 	isolateDesktopUserDirs(t)
 	ctrl := &billingRuntimeController{err: errors.New("balance unavailable")}
 	tab := &WorkspaceTab{ID: "billing", Ctrl: ctrl}
-	app := &App{ctx: context.Background(), tabs: map[string]*WorkspaceTab{tab.ID: tab}, tabOrder: []string{tab.ID}, activeTabID: tab.ID}
+	app := &App{registry: desktopremote.NewRegistry(), ctx: context.Background(), tabs: map[string]*WorkspaceTab{tab.ID: tab}, tabOrder: []string{tab.ID}, activeTabID: tab.ID}
 
 	got := app.BalanceForTab(tab.ID)
 	if got.Err == "" {

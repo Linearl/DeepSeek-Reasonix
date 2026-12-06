@@ -58,7 +58,7 @@ func TestModelSettingsFinalAuthorityFailurePreservesRuntimeAndRecovers(t *testin
 	files, err := filepath.Glob(filepath.Join(old.SessionDir(), "*.jsonl"))
 	var transcripts []string
 	for _, path := range files {
-		if !strings.HasSuffix(path, ".events.jsonl") && !strings.HasSuffix(path, ".Turns.jsonl") {
+		if !strings.HasSuffix(path, ".events.jsonl") && !strings.HasSuffix(path, ".turns.jsonl") { // tl2066 预存红随件：sidecar 后缀大小写对齐 store.SessionTurnEventLogSuffix（.turns.jsonl 小写），旧大写过滤器排不掉 turns 文件致计数虚高
 			transcripts = append(transcripts, path)
 		}
 	}

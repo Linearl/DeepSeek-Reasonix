@@ -9,6 +9,7 @@ import (
 	"testing"
 	"time"
 
+	"reasonix/desktop/internal/desktop/remote"
 	"reasonix/internal/agent"
 	"reasonix/internal/checkpoint"
 	"reasonix/internal/control"
@@ -212,7 +213,7 @@ func TestCheckpointsCanCodePropagatesToEarlierTurns(t *testing.T) {
 	ctrl := control.New(control.Options{Executor: ag, SessionDir: dir, Label: "test"})
 	ctrl.SetSessionPath(sessionPath)
 
-	app := &App{}
+	app := &App{registry: desktopremote.NewRegistry()}
 	app.setTestCtrl(ctrl, "test")
 
 	metas := app.CheckpointsForTab("test")
@@ -266,7 +267,7 @@ func TestCheckpointsCanCodeDoesNotReenableLegacySuffix(t *testing.T) {
 	ag := agent.New(nil, nil, agent.NewSession("sys"), agent.Options{}, event.Discard)
 	ctrl := control.New(control.Options{Executor: ag, SessionDir: dir, Label: "test"})
 	ctrl.SetSessionPath(sessionPath)
-	app := &App{}
+	app := &App{registry: desktopremote.NewRegistry()}
 	app.setTestCtrl(ctrl, "test")
 
 	metas := app.CheckpointsForTab("test")
@@ -300,7 +301,7 @@ func TestCheckpointsForTabLimitsCumulativeFilePreview(t *testing.T) {
 	ctrl := control.New(control.Options{Executor: ag, SessionDir: dir, Label: "test"})
 	ctrl.SetSessionPath(sessionPath)
 
-	app := &App{}
+	app := &App{registry: desktopremote.NewRegistry()}
 	app.setTestCtrl(ctrl, "test")
 
 	metas := app.CheckpointsForTab("test")

@@ -10,6 +10,7 @@ import (
 	"sync"
 	"testing"
 
+	"reasonix/desktop/internal/desktop/remote"
 	"reasonix/internal/agent"
 	"reasonix/internal/control"
 	"reasonix/internal/event"
@@ -133,6 +134,7 @@ func TestMigratedSessionWithoutSystemPromptPersistsThroughDesktopSwitch(t *testi
 		DisabledMCP: map[string]ServerView{},
 	}
 	app := &App{
+		registry:    desktopremote.NewRegistry(),
 		tabs:        map[string]*WorkspaceTab{"legacy": active, "target": target},
 		tabOrder:    []string{"legacy", "target"},
 		activeTabID: "legacy",
@@ -201,6 +203,7 @@ func TestParallelDesktopTabsPersistCompleteTranscriptsAcrossReload(t *testing.T)
 		}
 	}
 	app := &App{
+		registry:    desktopremote.NewRegistry(),
 		tabs:        tabs,
 		tabOrder:    tabOrder,
 		activeTabID: tabOrder[0],

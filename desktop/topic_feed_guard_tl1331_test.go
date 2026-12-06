@@ -36,25 +36,34 @@ import (
 // TestSyncMetadataFeedSetEqualsRegisteredSetTL1331（行为级，钉复发形态）。
 
 // orderedTopicIDsFeedAllowlist 是允许出现 orderedTopicIDs 调用的
-// (文件, 函数前缀) 白名单。定义本体 + 5 个既有读路（2026-11-01 tip
-// a0529bc1f 实测全集，行号无关，按函数名锚定——重命名即响，回归响亮）。
+// (文件, 函数前缀) 白名单。定义本体 + 既有读路（行号无关，按函数名锚定——
+// 重命名即响，回归响亮）。
+// tl2066 预存红随件：定义本体与 SyncMetadata 喂入随 tabcore/catalog 簇迁移
+// 改形（定义=tabcore_shims.go var 别名；SyncMetadata=catalog_shims.go 包级
+// 函数），锚与文件随迁，守卫语义不变。
 var orderedTopicIDsFeedAllowlist = map[string][]string{
+	"tabcore_shims.go": {
+		"var orderedTopicIDs = tabcore.OrderedTopicIDs", // 定义本体（tl2010e 起为 tabcore 域别名 shim）
+	},
 	"tabs.go": {
-		"func orderedTopicIDs(",                    // 定义本体（喂入收口唯一函数体）
 		"func (a *App) indexedBlankTopicIDLocked(", // 空白页复用候选（global/project 两分支）
 	},
+	"catalog_shims.go": {
+		"func syncSessionCatalogMetadata(a *App, ", // SyncMetadata 喂入（manage 簇降级为包级 shim，真身迁 session 域）
+	},
 	"session_catalog.go": {
-		"func (a *App) syncSessionCatalogMetadata(", // SyncMetadata 喂入（appendTopics 闭包，global+project 共用）
-		"func (a *App) pinnedTopicShells(",          // 元数据快照的置顶壳可用集
+		"func (a *App) pinnedTopicShells(", // 元数据快照的置顶壳可用集
 	},
 	"session_catalog_runtime.go": {
 		"func (a *App) metadataProjectTopics(", // runtime 投影喂入（pinnedTopicIDs 包装变体）
 	},
 }
 
-// orderedTopicIDsGuardRawFloor 是原始命中地板：守卫落地时生产面恰有
-// 定义 1 + 调用 5 = 6 处命中；扫描归零说明检测模式断裂，不是代码变干净。
-const orderedTopicIDsGuardRawFloor = 6
+// orderedTopicIDsGuardRawFloor 是原始命中地板：生产面恰有调用 4 处
+// （session_catalog.go×1 + session_catalog_runtime.go×1 + tabs.go×2；
+// tl2066 随件实测，原 6 处中 2 处读路随簇迁移离开根包扫描面）；
+// 扫描归零说明检测模式断裂，不是代码变干净。
+const orderedTopicIDsGuardRawFloor = 4
 
 // orderedTopicIDsCallViolations 提取一个源文件里落在白名单之外的
 // orderedTopicIDs 调用点。纯函数：守卫主流程与合成反例共用。

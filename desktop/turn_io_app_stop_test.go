@@ -7,6 +7,7 @@ import (
 	"strings"
 	"testing"
 
+	"reasonix/desktop/internal/desktop/remote"
 	"reasonix/internal/control"
 )
 
@@ -15,6 +16,7 @@ import (
 // 无返回值地吞掉点击。
 func TestCancelStopForTabReturnsErrorWhenControllerMissing(t *testing.T) {
 	app := &App{
+		registry: desktopremote.NewRegistry(),
 		tabs: map[string]*WorkspaceTab{
 			"tab-starting": {ID: "tab-starting", Scope: "global", Ready: false, Ctrl: nil},
 		},
@@ -81,6 +83,7 @@ func TestCancelStopForTabDegradationLogUsesConstantFamily(t *testing.T) {
 	defer slog.SetDefault(prev)
 
 	app := &App{
+		registry: desktopremote.NewRegistry(),
 		tabs: map[string]*WorkspaceTab{
 			"tab-degrade": {ID: "tab-degrade", Scope: "global", Ready: true, Ctrl: fake},
 		},

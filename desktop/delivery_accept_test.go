@@ -1,9 +1,12 @@
 package main
 
 import "testing"
+import (
+	"reasonix/desktop/internal/desktop/remote"
+)
 
 func TestAcceptDeliveryToTabClearsOnlyAwaitingDelivery(t *testing.T) {
-	app := &App{tabs: map[string]*WorkspaceTab{}}
+	app := &App{registry: desktopremote.NewRegistry(), tabs: map[string]*WorkspaceTab{}}
 	tab := &WorkspaceTab{ID: "tab-a", ActivityStatus: topicStatusAwaitingDelivery}
 	app.tabs[tab.ID] = tab
 	app.tabOrder = []string{tab.ID}
@@ -22,7 +25,7 @@ func TestAcceptDeliveryToTabClearsOnlyAwaitingDelivery(t *testing.T) {
 }
 
 func TestAcceptDeliveryToTabLeavesOtherStatesUntouched(t *testing.T) {
-	app := &App{tabs: map[string]*WorkspaceTab{}}
+	app := &App{registry: desktopremote.NewRegistry(), tabs: map[string]*WorkspaceTab{}}
 	tab := &WorkspaceTab{ID: "tab-a", ActivityStatus: topicStatusPaused}
 	app.tabs[tab.ID] = tab
 	app.tabOrder = []string{tab.ID}
