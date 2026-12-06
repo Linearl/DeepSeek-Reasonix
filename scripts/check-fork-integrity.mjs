@@ -1065,7 +1065,7 @@ export const CHECKS = [
   { feature: "任务451 history 切片分相打点（historySliceTrace）", file: "desktop/history_slice_timing.go", patterns: ["historySliceSlowLogMs", "desktop: history slice timing", "func (t *historySliceTrace) run("] },
   { feature: "任务451 A：planner 侧车缓存（mtime+size 校验+单飞+上限）", file: "desktop/internal/desktop/session/sessions_planner_display_cache.go", patterns: ["LoadCachedSessionPlannerDisplays", "PlannerDisplayCacheMaxEntries", "PlannerDisplayCacheInflight"] },
   { feature: "任务451 A：写侧失效（save/remove 双出口清条目）", file: "desktop/internal/desktop/session/sessions.go", patterns: ["InvalidateSessionPlannerDisplayCache(dir)"] },
-  { feature: "任务451 C：尾读缓存单飞（inflight 共享冷读）", file: "desktop/history_time_overlay.go", patterns: ["historyTimeOverlayInflight", "delete(historyTimeOverlayCache.inflight, cacheKey)"] },
+  { feature: "任务451 C：尾读缓存单飞（inflight 共享冷读）", file: "desktop/internal/desktop/history/history_time_overlay.go", patterns: ["historyTimeOverlayInflight", "delete(historyTimeOverlayCache.inflight, cacheKey)"] }, // tl2013 波2 随件换代：file 路径随 history 包迁位（patterns 不变）
   // 任务451 B（2026-10-09）：history 最新页暖缓存 + idle 预取——冷读常态
   // 0.8-2.2s 的 page-cut 大头按会话身份整页存住（stat 校验+LRU 8+只缓存
   // 最新页形状）；预取循环只在 startup 武装、前台轮/构建中一律让路。
