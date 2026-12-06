@@ -14,6 +14,7 @@ import (
 
 	"reasonix/desktop/internal/desktop/session"
 	"reasonix/internal/agent"
+	"reasonix/internal/config"
 	"reasonix/internal/control"
 	"reasonix/internal/fileutil"
 	"reasonix/internal/provider"
@@ -501,3 +502,31 @@ func closeRuntimeReadyChannelLocked(rt *desktopSessionRuntime) {
 }
 
 type removedSessionRuntime = session.RemovedSessionRuntime
+
+// ── 波5 R5a events wire 面随件 ──
+
+func eventsRotationJudgmentFrom(cfg *config.Config) (factor float64, capMB int64) {
+	return session.EventsRotationJudgmentFrom(cfg)
+}
+
+func eventsRotationJudgment() (factor float64, capMB int64) { return session.EventsRotationJudgment() }
+
+func sessionEventsEntryJudgment(entry *session.SessionEventsEntry, mode string, capMB int64) {
+	session.SessionEventsEntryJudgment(entry, mode, capMB)
+}
+
+func sessionEventsDisplayTitle(topic, title, preview, path string) string {
+	return session.SessionEventsDisplayTitle(topic, title, preview, path)
+}
+
+func isSessionNotIdle(err error) bool { return session.IsSessionNotIdle(err) }
+
+func runEventsRepairRounds(maxRounds int, inventory func() session.SessionEventsInventoryView, compact func(path string) (int64, int64, error)) []session.SessionEventsCompactResult {
+	return session.RunEventsRepairRounds(maxRounds, inventory, compact)
+}
+
+type (
+	SessionEventsEntry         = session.SessionEventsEntry
+	SessionEventsInventoryView = session.SessionEventsInventoryView
+	SessionEventsCompactResult = session.SessionEventsCompactResult
+)
