@@ -15,6 +15,8 @@ import (
 	"reasonix/internal/event"
 	"reasonix/internal/provider"
 	"reasonix/internal/tool"
+
+	"reasonix/desktop/internal/desktop/remote"
 )
 
 type stubProvider struct{}
@@ -85,6 +87,7 @@ func appWithTab(t *testing.T, path string) (*App, *WorkspaceTab) {
 	a := &App{
 		tabs:        map[string]*WorkspaceTab{"test_tab": tab},
 		activeTabID: "test_tab",
+		registry:    &desktopremote.Registry{}, // E2-W1 测试兼容：零值 Registry（Mu 零值可用，Hooks nil 安全）
 	}
 	setSinkApp(tab.Sink, a)
 	return a, tab
