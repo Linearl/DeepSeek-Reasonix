@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"github.com/fsnotify/fsnotify"
+	"reasonix/desktop/internal/desktop/session"
 	"reasonix/internal/sessioncatalog"
 )
 
@@ -43,7 +44,7 @@ func (a *App) watchSessionCatalog(ctx context.Context, catalog *sessioncatalog.C
 		}
 	}
 	refreshTargets := func() {
-		targets = refreshCatalogWatchTargets(watcher, targets, a.sessionCatalogTargets(), watched, dirty)
+		targets = session.RefreshCatalogWatchTargets(watcher, targets, a.sessionCatalogTargets(), watched, dirty)
 	}
 	refreshTargets()
 	armBatch()
@@ -113,31 +114,4 @@ func (a *App) watchSessionCatalog(ctx context.Context, catalog *sessioncatalog.C
 			}
 		}
 	}
-}
-
-func refreshCatalogWatchTargets(watcher *fsnotify.Watcher, current map[string]sessioncatalog.DirectoryTarget, targets []sessioncatalog.DirectoryTarget, watched, dirty map[string]bool) map[string]sessioncatalog.DirectoryTarget {
-	next := map[string]sessioncatalog.DirectoryTarget{}
-	for _, target := range targets {
-		key := filepath.Clean(target.Path)
-		next[key] = target
-		if _, known := current[key]; !known {
-			dirty[key] = true
-		}
-		if watcher != nil && !watched[key] {
-			watched[key] = watcher.Add(key) == nil
-		}
-		if !watched[key] {
-			dirty[key] = true
-		}
-	}
-	for key := range current {
-		if _, exists := next[key]; !exists {
-			if watcher != nil && watched[key] {
-				_ = watcher.Remove(key)
-			}
-			delete(watched, key)
-			delete(dirty, key)
-		}
-	}
-	return next
 }

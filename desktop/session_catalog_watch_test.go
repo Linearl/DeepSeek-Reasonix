@@ -2,47 +2,9 @@ package main
 
 import (
 	"os"
-	"path/filepath"
 	"strings"
 	"testing"
-
-	"github.com/fsnotify/fsnotify"
-	"reasonix/internal/sessioncatalog"
 )
-
-// Task 389: the ported watch must (a) register new targets as dirty so the
-// first batch reconciles them, (b) drop removed targets from the watch set,
-// and (c) keep the periodic fallbacks (metadata ticker / audit sweep) as the
-// authoritative path when notifications are dropped or unsupported.
-
-func TestRefreshCatalogWatchTargetsTracksAddsAndRemovals(t *testing.T) {
-	watcher, err := fsnotify.NewWatcher()
-	if err != nil {
-		t.Skipf("fsnotify watcher unavailable: %v", err)
-	}
-	defer watcher.Close()
-	dir := t.TempDir()
-	targets := []sessioncatalog.DirectoryTarget{{Path: dir}}
-	watched := map[string]bool{}
-	dirty := map[string]bool{}
-	current := map[string]sessioncatalog.DirectoryTarget{}
-
-	next := refreshCatalogWatchTargets(watcher, current, targets, watched, dirty)
-	key := filepath.Clean(dir)
-	if len(next) != 1 {
-		t.Fatalf("one target must be tracked, got %d", len(next))
-	}
-	if !dirty[key] {
-		t.Fatal("a newly tracked target must be marked dirty for the first reconcile")
-	}
-	next = refreshCatalogWatchTargets(watcher, next, nil, watched, dirty)
-	if len(next) != 0 {
-		t.Fatalf("removed target must be untracked, got %d", len(next))
-	}
-	if dirty[key] {
-		t.Fatal("removed target must leave the dirty set")
-	}
-}
 
 // The 30s unconditional loop is gone: the only remaining tickers are the
 // metadata sync (30s, light) and the audit sweep (5min, bounded one-target).

@@ -6,11 +6,9 @@ import (
 	"log/slog"
 	"os"
 	"strings"
-	"sync"
 	"time"
 
-	"golang.org/x/sync/errgroup"
-
+	"reasonix/desktop/internal/desktop/session"
 	"reasonix/internal/history"
 	"reasonix/internal/sessioncatalog"
 	"reasonix/internal/taskcatalog"
@@ -77,7 +75,7 @@ func (a *App) runSessionCatalog(ctx context.Context) {
 	// tl1543: the deferred count also feeds the frontend degrade UX — the
 	// loading surface stops being a bare spinner once the wave hands
 	// directories to the async queue.
-	deferredDirs := runStartupReconcileWave(ctx, sessionCatalogStartupReconcileBudget, targets,
+	deferredDirs := session.RunStartupReconcileWave(ctx, sessionCatalogStartupReconcileBudget, targets,
 		func(waveCtx context.Context, target sessioncatalog.DirectoryTarget) error {
 			if migrated := migrateLegacySessionsIntoGlobalTopics(target.Path); len(migrated) > 0 {
 				_ = a.syncSessionCatalogMetadataBounded(waveCtx, catalog)
@@ -143,58 +141,4 @@ func (a *App) emitStartupCatalogDegraded(deferred int) {
 // rebuild button, and desktop.log; no new diagnostics surface.
 func (a *App) RetryStartupCatalogScan() {
 	a.emitProjectTreeChanged()
-}
-
-// runStartupReconcileWave reconciles each target under one shared budget with
-// a 4-way scan concurrency. Targets the budget never reached, and targets
-// whose scan ended on the budget, go through onDeferred exactly once so the
-// caller can hand them to the async reconcile queue; the return value is the
-// deferred count. Budget-out degrades instead of blocking: a scan interrupted
-// by the deadline resumes from its stored scan_cursor on the queued pass.
-func runStartupReconcileWave(ctx context.Context, budget time.Duration, targets []sessioncatalog.DirectoryTarget,
-	reconcile func(context.Context, sessioncatalog.DirectoryTarget) error,
-	onDeferred func(sessioncatalog.DirectoryTarget)) int {
-	waveCtx, cancel := context.WithTimeout(ctx, budget)
-	defer cancel()
-	var wave errgroup.Group
-	wave.SetLimit(4)
-	deferred := 0
-	var deferredMu sync.Mutex
-	countDeferred := func(target sessioncatalog.DirectoryTarget) {
-		deferredMu.Lock()
-		deferred++
-		deferredMu.Unlock()
-		onDeferred(target)
-	}
-	for _, target := range targets {
-		if ctx.Err() != nil || waveCtx.Err() != nil {
-			countDeferred(target)
-			continue
-		}
-		target := target
-		wave.Go(func() error {
-			err := reconcile(waveCtx, target)
-			if err == nil {
-				return nil
-			}
-			// Only budget-caused termination defers: a scan that reports its own
-			// deadline while the wave budget is still alive keeps the pre-budget
-			// semantics (debug-only, no re-queue).
-			if waveCtx.Err() != nil && (errors.Is(err, context.DeadlineExceeded) || errors.Is(err, context.Canceled)) {
-				countDeferred(target)
-				return nil
-			}
-			if !errors.Is(err, context.Canceled) {
-				slog.Debug("desktop: reconcile session catalog directory", "dir", target.Path, "err", err)
-			}
-			return nil
-		})
-	}
-	_ = wave.Wait()
-	if deferred > 0 {
-		slog.Warn("desktop: startup session catalog reconcile budget exhausted; remaining directories deferred to the async reconcile queue",
-			"budget", budget.String(), "deferred", deferred,
-			"mode", "deferred_to_async_queue")
-	}
-	return deferred
 }
