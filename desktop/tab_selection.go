@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"log/slog"
 	"reasonix/desktop/internal/desktop/procutil"
+	"reasonix/desktop/internal/desktop/remote"
 	"time"
 )
 
@@ -21,6 +22,9 @@ func (a *App) SetActiveTab(tabID string) error {
 	a.tabSelectionMu.Lock()
 	defer a.tabSelectionMu.Unlock()
 
+	if a.registry == nil { // 写路径惰性兜底装配（E2-W1 测试兼容）：零值 Registry 即 bare Registry 可驱动（Registry 设计自证）
+		a.registry = &desktopremote.Registry{}
+	}
 	a.registry.Mu.Lock()
 	if _, isRemote := a.registry.Tabs[tabID]; isRemote {
 		path = "remote"
