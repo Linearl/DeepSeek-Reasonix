@@ -8,7 +8,6 @@ import (
 	"reasonix/desktop/internal/desktop/procliveness"
 	"reasonix/desktop/internal/desktop/session"
 	"strings"
-	"time"
 
 	"reasonix/internal/agent"
 	"reasonix/internal/config"
@@ -172,7 +171,7 @@ var (
 	// sessionLeaseContentionRetryInterval and sessionLeaseContentionRetryAttempts
 	// bound the retry window for lease or removal-guard acquisition that hits a
 	// transient in-process holder. CleanupStaleRunning and catalog persistence can hold the session lease or save lock briefly while a concurrent tab bind or archive begins; those callers must not surface a spurious "already open in another Reasonix window" error for ownership that is genuinely free once the short operation finishes. A lease held by another window or process stays held for its whole lifetime, so the bounded retry still fails fast there.
-	sessionLeaseContentionRetryInterval = session.SessionLeaseContentionRetryInterval * time.Millisecond
+	sessionLeaseContentionRetryInterval = session.SessionLeaseContentionRetryInterval
 	sessionLeaseContentionRetryAttempts = session.SessionLeaseContentionRetryAttempts
 )
 

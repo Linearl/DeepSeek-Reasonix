@@ -14,7 +14,7 @@ import (
 const SessionLeaseContentionRetryAttempts = 2
 
 // SessionLeaseContentionRetryInterval 迁移自根 app_lease.go const 块（tl2011 S2c，与 Attempts 同族）。
-const SessionLeaseContentionRetryInterval = 250 * time.Millisecond
+const SessionLeaseContentionRetryInterval = 50 * time.Millisecond
 
 func WithSessionLeaseContentionRetry[T any](acquire func() (T, error)) (T, error) {
 	var zero T
