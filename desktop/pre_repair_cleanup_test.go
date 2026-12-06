@@ -6,7 +6,7 @@ package main
 // 被推翻——孤儿副本（宿主不在且回收站无家族）允许删除，唯一副本的警示在前端
 // 确认弹窗承担；后端唯一保留的闸=活宿主健康（重放级）。验收=四态+回收语义：
 //  ① 可删——活宿主健康/宿主已走删除链（回收站桶里有家族成员）的备份，删除
-//     成功且**必须经平台回收站 API**（替换 workspaceTrashPlatform 钉死路径，
+//     成功且**必须经平台回收站 API**（替换 ws.WorkspaceTrashPlatform 钉死路径，
 //     任务 855 铁律的既有测试先例）；
 //  ② 孤儿副本放行（tl1646）——宿主不在、回收站无家族的备份删除成功、走平台
 //     回收站、目录消失（删除决定权在用户）；
@@ -23,6 +23,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	ws "reasonix/desktop/internal/desktop/workspace"
 	"strings"
 	"testing"
 
@@ -35,15 +36,15 @@ type preRepairTrashSpy struct {
 	bin   string
 }
 
-// withPreRepairTrashSpy 替换平台回收站缝（workspaceTrashPlatform 的既有测试
+// withPreRepairTrashSpy 替换平台回收站缝（ws.WorkspaceTrashPlatform 的既有测试
 // 先例）：钉死「删除必须经平台回收站 API」这条路径（任务 855 铁律），并**真
 // 的把条目搬进测试自己的桶**（os.Rename 模拟 SHFileOperation 的搬移语义），
 // 让「删后重扫归零」走的是与生产同构的端到端形态。
 func withPreRepairTrashSpy(t *testing.T, fail error) *preRepairTrashSpy {
 	t.Helper()
 	spy := &preRepairTrashSpy{fail: fail, bin: t.TempDir()}
-	previous := workspaceTrashPlatform
-	workspaceTrashPlatform = func(paths []string) error {
+	previous := ws.WorkspaceTrashPlatform
+	ws.WorkspaceTrashPlatform = func(paths []string) error {
 		if spy.fail != nil {
 			return spy.fail
 		}
@@ -55,7 +56,7 @@ func withPreRepairTrashSpy(t *testing.T, fail error) *preRepairTrashSpy {
 		spy.calls = append(spy.calls, paths...)
 		return nil
 	}
-	t.Cleanup(func() { workspaceTrashPlatform = previous })
+	t.Cleanup(func() { ws.WorkspaceTrashPlatform = previous })
 	return spy
 }
 

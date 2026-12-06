@@ -11,7 +11,7 @@ package main
 // 实测预检真的拒绝（SHFileOperation 调用之前的 guard 分支），再实测两段出
 // 路的真实接线。验收矩阵钉：
 //
-//  ① L0 中转可行：真实 >260 夹具直删被拒（errTrashLongPath、目录原样）→
+//  ① L0 中转可行：真实 >260 夹具直删被拒（ws.ErrTrashLongPath、目录原样）→
 //     DeletePreRepairBackup 自动短路径中转 → 平台缝收到 ≤260 短路径、树内容
 //     存活（桶内字节级断言）、原位消失、重扫归零、裁决 Trashed+ViaStaging；
 //  ② L1 中转不可行：staging 缝强制失败 → permanentOnly 裁决（error=nil、
@@ -26,6 +26,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	ws "reasonix/desktop/internal/desktop/workspace"
 	"strings"
 	"testing"
 
@@ -35,16 +36,16 @@ import (
 // withRecycleGuardSpy 安装「guard 行为镜像」的平台缝：>MAX_PATH 的树按真实
 // trashRecycleGuard 同款哨兵拒绝（不触真实 Shell——预检在 Shell 之前，拒绝
 // 即零副作用），短路径照 withPreRepairTrashSpy 同款语义真搬进测试桶。单换
-// withPreRepairTrashSpy 不够——它整个绕过预检，长路径分支（errTrashLongPath
+// withPreRepairTrashSpy 不够——它整个绕过预检，长路径分支（ws.ErrTrashLongPath
 // →中转→裁决）根本不会被点亮。
 func withRecycleGuardSpy(t *testing.T) *preRepairTrashSpy {
 	t.Helper()
 	spy := &preRepairTrashSpy{bin: t.TempDir()}
-	previous := workspaceTrashPlatform
-	workspaceTrashPlatform = func(paths []string) error {
+	previous := ws.WorkspaceTrashPlatform
+	ws.WorkspaceTrashPlatform = func(paths []string) error {
 		for _, path := range paths {
-			if _, maxLen, measureErr := trashTreeMeasure(path); measureErr == nil && maxLen > maxRecyclePathLen {
-				return fmt.Errorf("%w: %s contains items whose full paths exceed %d characters (%d) — Windows cannot put them in the recycle bin and would permanently delete them, refusing", errTrashLongPath, path, maxRecyclePathLen, maxLen)
+			if _, maxLen, measureErr := ws.TrashTreeMeasureForTest(path); measureErr == nil && maxLen > ws.MaxRecyclePathLenForTest() {
+				return fmt.Errorf("%w: %s contains items whose full paths exceed %d characters (%d) — Windows cannot put them in the recycle bin and would permanently delete them, refusing", ws.ErrTrashLongPath, path, ws.MaxRecyclePathLenForTest(), maxLen)
 			}
 		}
 		for i, path := range paths {
@@ -55,7 +56,7 @@ func withRecycleGuardSpy(t *testing.T) *preRepairTrashSpy {
 		spy.calls = append(spy.calls, paths...)
 		return nil
 	}
-	t.Cleanup(func() { workspaceTrashPlatform = previous })
+	t.Cleanup(func() { ws.WorkspaceTrashPlatform = previous })
 	return spy
 }
 
@@ -81,8 +82,8 @@ func buildLongPreRepairFixture(t *testing.T, sessions, stem string) string {
 		t.Fatal(err)
 	}
 	inner := filepath.Join(backup, stem+".jsonl")
-	if len(inner) <= maxRecyclePathLen {
-		t.Fatalf("fixture inner path is %d chars, must exceed MAX_PATH(%d) for the pin to matter (test bug)", len(inner), maxRecyclePathLen)
+	if len(inner) <= ws.MaxRecyclePathLenForTest() {
+		t.Fatalf("fixture inner path is %d chars, must exceed MAX_PATH(%d) for the pin to matter (test bug)", len(inner), ws.MaxRecyclePathLenForTest())
 	}
 	return backup
 }
@@ -101,7 +102,7 @@ func TestPreRepairDeleteLongPathStagesThenRecycles(t *testing.T) {
 	// Shell 调用之前=零真实副作用）：直删长路径被哨兵拒绝、目录原样——这是
 	// 现场②那条「items whose full paths exceed 260 characters (285)」toast
 	// 的来源分支，修复后它仍是第一道闸（回收语义的守门人）。
-	if err := trashPlatformPaths([]string{backup}); !errors.Is(err, errTrashLongPath) {
+	if err := ws.TrashPlatformPathsForTest([]string{backup}); !errors.Is(err, ws.ErrTrashLongPath) {
 		t.Fatalf("direct trash of a >MAX_PATH tree must be refused with the long-path sentinel, got %v", err)
 	}
 	if _, statErr := os.Lstat(backup); statErr != nil {
@@ -120,8 +121,8 @@ func TestPreRepairDeleteLongPathStagesThenRecycles(t *testing.T) {
 		t.Fatalf("platform calls = %v, want exactly one (the staged short path)", spy.calls)
 	}
 	staged := spy.calls[0]
-	if len(staged) > maxRecyclePathLen {
-		t.Fatalf("staged path is %d chars, must fit the bin (≤%d)", len(staged), maxRecyclePathLen)
+	if len(staged) > ws.MaxRecyclePathLenForTest() {
+		t.Fatalf("staged path is %d chars, must fit the bin (≤%d)", len(staged), ws.MaxRecyclePathLenForTest())
 	}
 	if _, statErr := os.Lstat(backup); !os.IsNotExist(statErr) {
 		t.Fatalf("the original long path must be gone after staging (stat err=%v)", statErr)

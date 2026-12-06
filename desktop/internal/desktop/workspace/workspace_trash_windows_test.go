@@ -1,8 +1,13 @@
 //go:build windows
 
-package main
+package workspace
+
+// 迁移自根（tl2013 补做·包142 F1-W1 workspace 平台族整族原子迁，权威=包143手术前置调研交付二；
+// 分层归属=域服务——族内零 App 方法/宿主回调，唯一接缝为 var 测试缝）。任务 855 铁律
+// （删除必须经平台回收站 API，禁 rm 回退）与 #8770（单递归句柄）注释随符号走。
 
 import (
+	"reasonix/internal/testenv"
 	"os"
 	"path/filepath"
 	"strings"
@@ -11,7 +16,7 @@ import (
 
 // fofWantNukeWarningPinned 是 Windows 文档的标志位值（0x4000），只在测试里
 // 出现：源码的标志集必须**不含**它（tl1603-r2 缺陷①的弹窗源，见
-// trashDeleteFlags 注释）。
+// TrashDeleteFlags 注释）。
 const fofWantNukeWarningPinned uint16 = 0x4000
 
 // TestTrashPlatformPathsWindowsRecycleBin exercises the real Shell API: the
@@ -57,20 +62,20 @@ func TestTrashPlatformPathsWindowsRecycleBin(t *testing.T) {
 // 收站语义本体，任务 855 铁律）；③保留 NOCONFIRMATION/SILENT/NOERRORUI（全
 // 程应用内反馈，Shell 零 UI）。
 func TestTrashDeleteFlagsSilentRecycleSemantics(t *testing.T) {
-	if trashDeleteFlags&fofWantNukeWarningPinned != 0 {
-		t.Fatal("trashDeleteFlags must not carry FOF_WANTNUKEWARNING — it pops the OS nuke-confirm dialog for bin-ineligible entries (tl1603-r2 defect ①)")
+	if TrashDeleteFlags&fofWantNukeWarningPinned != 0 {
+		t.Fatal("TrashDeleteFlags must not carry FOF_WANTNUKEWARNING — it pops the OS nuke-confirm dialog for bin-ineligible entries (tl1603-r2 defect ①)")
 	}
-	if trashDeleteFlags&fofAllowUndo == 0 {
-		t.Fatal("trashDeleteFlags must carry FOF_ALLOWUNDO — the recycle-bin semantic itself (task 855)")
+	if TrashDeleteFlags&fofAllowUndo == 0 {
+		t.Fatal("TrashDeleteFlags must carry FOF_ALLOWUNDO — the recycle-bin semantic itself (task 855)")
 	}
-	if trashDeleteFlags&fofNoConfirmation == 0 {
-		t.Fatal("trashDeleteFlags must carry FOF_NOCONFIRMATION — no OS prompt")
+	if TrashDeleteFlags&fofNoConfirmation == 0 {
+		t.Fatal("TrashDeleteFlags must carry FOF_NOCONFIRMATION — no OS prompt")
 	}
-	if trashDeleteFlags&fofSilent == 0 {
-		t.Fatal("trashDeleteFlags must carry FOF_SILENT — no progress UI")
+	if TrashDeleteFlags&fofSilent == 0 {
+		t.Fatal("TrashDeleteFlags must carry FOF_SILENT — no progress UI")
 	}
-	if trashDeleteFlags&fofNoErrorUI == 0 {
-		t.Fatal("trashDeleteFlags must carry FOF_NOERRORUI — failures surface in-app, not in OS dialogs")
+	if TrashDeleteFlags&fofNoErrorUI == 0 {
+		t.Fatal("TrashDeleteFlags must carry FOF_NOERRORUI — failures surface in-app, not in OS dialogs")
 	}
 }
 
@@ -241,7 +246,19 @@ func TestTrashPlatformPathsAllowsWithinCapacity(t *testing.T) {
 // 必须缺席）。
 func TestTrashDeleteFlagsCarryRecycleSemantics(t *testing.T) {
 	want := fofSilent | fofNoConfirmation | fofAllowUndo | fofNoErrorUI | fofNoConnectedElements
-	if trashDeleteFlags != want {
-		t.Fatalf("trashDeleteFlags = %#x, want exactly %#x", trashDeleteFlags, want)
+	if TrashDeleteFlags != want {
+		t.Fatalf("TrashDeleteFlags = %#x, want exactly %#x", TrashDeleteFlags, want)
 	}
+}
+
+// robustTempDir 双份副本（root temphelper_test 同款；测试 helper 双份同改义务）。
+// robustTempDir keeps the package-wide helper name (dozens of call sites) but
+// delegates to the unified implementation (tl1986): same retry shape as the
+// original local copy — the Capabilities/history tests wire a Controller and
+// isolate the user-config tree under a temp dir; at teardown a background
+// resource can still hold a file under it for a few milliseconds after Close
+// returns (this file was the original 判例 for the recurring main-v2 CI flake).
+// Mechanism rationale lives with testenv.RobustTempDir.
+func robustTempDir(t *testing.T) string {
+	return testenv.RobustTempDir(t)
 }

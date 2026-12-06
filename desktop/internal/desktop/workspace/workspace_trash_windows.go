@@ -1,6 +1,10 @@
 //go:build windows
 
-package main
+package workspace
+
+// 迁移自根（tl2013 补做·包142 F1-W1 workspace 平台族整族原子迁，权威=包143手术前置调研交付二；
+// 分层归属=域服务——族内零 App 方法/宿主回调，唯一接缝为 var 测试缝）。任务 855 铁律
+// （删除必须经平台回收站 API，禁 rm 回退）与 #8770（单递归句柄）注释随符号走。
 
 import (
 	"errors"
@@ -27,7 +31,7 @@ const (
 	fofNoConnectedElements uint16 = 0x2000
 )
 
-// trashDeleteFlags 是删除调用实际使用的标志集（var 仅为测试缝：钉「静默回收
+// TrashDeleteFlags 是删除调用实际使用的标志集（var 仅为测试缝：钉「静默回收
 // 语义」的标志组合）。tl1603-r2 缺陷①勘误：原组合里挂了 FOF_WANTNUKEWARNING
 // ——该标志在微软文档里**部分覆盖 FOF_NOCONFIRMATION**：当条目放不进回收站时，
 // Shell 会弹系统确认框「是否要永久删除此文件夹？」。用户实测（20261116 本机
@@ -40,7 +44,7 @@ const (
 // 移除后 Shell 对放不进回收站的条目会**静默永久删除**——那是任务 855 铁律禁
 // 止的裸删，所以同时加了 trashRecycleGuard 预检：一切放不进回收站的路径在调
 // Shell 之前就被诚实拒绝（应用内逐条报错，零弹窗、零裸删）。
-var trashDeleteFlags = fofAllowUndo | fofNoConfirmation | fofSilent | fofNoErrorUI | fofNoConnectedElements
+var TrashDeleteFlags = fofAllowUndo | fofNoConfirmation | fofSilent | fofNoErrorUI | fofNoConnectedElements
 
 // maxRecyclePathLen 是 Shell 回收站能接受的完整路径长度上限（MAX_PATH=260；
 // 实弹对照：645 字符深树触发「无法放入回收站」弹窗、285 字符真实现场同样
@@ -226,11 +230,11 @@ func trashRecycleGuard(path string) (string, error) {
 		return "", fmt.Errorf("cannot measure %s for the recycle-bin pre-flight: %w", abs, measureErr)
 	}
 	if maxPathLen > maxRecyclePathLen {
-		// tl1658：错误必须 %w 包装 errTrashLongPath 哨兵——拒绝本身是对的
+		// tl1658：错误必须 %w 包装 ErrTrashLongPath 哨兵——拒绝本身是对的
 		// （Shell 收不下就只会永久删），但调用方需要靠 errors.Is 识别这一类
 		// 失败并给出出路（短路径中转 / 明示永久删除），不能让保守拒绝变成
 		// 死锁（现场②：单删/清理全组两条路全堵）。
-		return "", fmt.Errorf("%w: %s contains items whose full paths exceed %d characters (%d) — Windows cannot put them in the recycle bin and would permanently delete them, refusing", errTrashLongPath, abs, maxRecyclePathLen, maxPathLen)
+		return "", fmt.Errorf("%w: %s contains items whose full paths exceed %d characters (%d) — Windows cannot put them in the recycle bin and would permanently delete them, refusing", ErrTrashLongPath, abs, maxRecyclePathLen, maxPathLen)
 	}
 	if hasLimit {
 		used, usedErr := recycleBinUsedBytes(vol + `\`)
@@ -280,10 +284,10 @@ func trashPlatformPaths(paths []string) error {
 		pFrom: &encoded[0],
 		// FOF_ALLOWUNDO is the recycle-bin semantic; NOCONFIRMATION/SILENT/
 		// NOERRORUI keep the panel in control of feedback. The nuke-warning
-		// flag stays out (see trashDeleteFlags): the guard has already
+		// flag stays out (see TrashDeleteFlags): the guard has already
 		// refused everything the bin cannot hold, so the shell always takes
 		// the silent recycle path.
-		fFlags: trashDeleteFlags,
+		fFlags: TrashDeleteFlags,
 	}
 	ret, _, _ := shell32SHFileOperationW.Call(uintptr(unsafe.Pointer(&op)))
 	if ret != 0 {
@@ -294,3 +298,16 @@ func trashPlatformPaths(paths []string) error {
 	}
 	return nil
 }
+
+// TrashTreeMeasureForTest 白盒测试缝（tl2013 补做 F1-W1 随件：root
+// pre_repair_cleanup_longpath_windows_test 跨包读面；tl2010e ForTest 先例）。
+func TrashTreeMeasureForTest(path string) (bytes int64, maxPathLen int, err error) {
+	return trashTreeMeasure(path)
+}
+
+// MaxRecyclePathLenForTest 同上（tl1603 判例钉死 260 的读面）。
+func MaxRecyclePathLenForTest() int { return maxRecyclePathLen }
+
+// TrashPlatformPathsForTest 白盒测试缝（root longpath 测试直测 guard 分支用；
+// 平台实现本体为各平台 trashPlatformPaths 私有件）。
+func TrashPlatformPathsForTest(paths []string) error { return trashPlatformPaths(paths) }
