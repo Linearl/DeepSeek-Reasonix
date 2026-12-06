@@ -1,4 +1,7 @@
-package main
+package session
+
+// 迁移自根（tl2011 波3a C2：新会话「复用最近会话目录」载荷族；分层归属=域服务——
+// App 壳只留 knownSessionDirs 取数+locale 后缀装配线）。task 546/tl1330/tl1547 注释随符号走。
 
 import (
 	"path/filepath"
@@ -25,9 +28,10 @@ type LastSessionWorkspaceInfo struct {
 // desktop knows about (legacy config store, global workspace, registered
 // projects, open/detached tabs). Remote-device sessions are not part of these
 // local stores, so a workspace root is never carried across machines.
-func (a *App) LatestSessionWorkspace() LastSessionWorkspaceInfo {
-	latest, ok := agent.LatestSessionWorkspaceRoot(a.knownSessionDirs())
-	return lastSessionWorkspaceInfo(latest, ok, a.recoveredSessionLabelSuffix())
+// LatestSessionWorkspaceFrom 装配载荷（迁移前 (a *App).LatestSessionWorkspace 体；
+// App 壳提供 knownSessionDirs 取数与 locale 后缀）。
+func LatestSessionWorkspaceFrom(latest agent.LatestSessionWorkspace, ok bool, recoveredSuffix string) LastSessionWorkspaceInfo {
+	return lastSessionWorkspaceInfo(latest, ok, recoveredSuffix)
 }
 
 func lastSessionWorkspaceInfo(latest agent.LatestSessionWorkspace, ok bool, recoveredSuffix string) LastSessionWorkspaceInfo {
@@ -37,12 +41,12 @@ func lastSessionWorkspaceInfo(latest agent.LatestSessionWorkspace, ok bool, reco
 	return LastSessionWorkspaceInfo{
 		Path:           latest.WorkspaceRoot,
 		Usable:         latest.Usable,
-		SessionTitle:   latestSessionDisplayTitle(latest.CustomTitle, latest.TopicTitle, latest.Preview, latest.SessionPath, recoveredSuffix, latest.Recovered),
+		SessionTitle:   LatestSessionDisplayTitle(latest.CustomTitle, latest.TopicTitle, latest.Preview, latest.SessionPath, recoveredSuffix, latest.Recovered),
 		LastActivityAt: latest.LastActivityAt.UnixMilli(),
 	}
 }
 
-// latestSessionDisplayTitle picks a best-effort label so the user can confirm
+// LatestSessionDisplayTitle picks a best-effort label so the user can confirm
 // whose directory they are about to reuse: the user-chosen title, then the
 // topic title, then the first-message preview, then a time label carved from
 // the transcript name; an empty result means "nothing worth showing" and the
@@ -54,7 +58,7 @@ func lastSessionWorkspaceInfo(latest agent.LatestSessionWorkspace, ok bool, reco
 // rows used to collide into the same unreadable name, exactly the sibling
 // collision tl1330 added the sidebar suffix for. Every tier carries the
 // suffix, mirroring sessionDisplayLabelForPath.
-func latestSessionDisplayTitle(customTitle, topicTitle, preview, sessionPath, recoveredSuffix string, recovered bool) string {
+func LatestSessionDisplayTitle(customTitle, topicTitle, preview, sessionPath, recoveredSuffix string, recovered bool) string {
 	label := ""
 	if title := strings.TrimSpace(customTitle); title != "" {
 		label = title
@@ -63,7 +67,7 @@ func latestSessionDisplayTitle(customTitle, topicTitle, preview, sessionPath, re
 	} else if text := agent.UserPreviewText(strings.TrimSpace(preview)); text != "" {
 		label = text
 	} else {
-		label = sessionStampLabelFromBase(strings.TrimSuffix(filepath.Base(sessionPath), filepath.Ext(sessionPath)))
+		label = SessionStampLabelFromBase(strings.TrimSuffix(filepath.Base(sessionPath), filepath.Ext(sessionPath)))
 	}
 	if label != "" && recovered {
 		label += recoveredSuffix

@@ -1,4 +1,9 @@
-package main
+package session
+
+// 迁移自根（tl2011 波3a C1：会话提示词/运行时恢复装配纯函数族，零 App 状态——
+// 全部经 ctrl/tabcore 类型参数化；分层归属=域服务）。main 消费面（app_effort/
+// app_model/app_session_rebind/tabs/settings_app/session_takeover_promote）经根垫片
+// 零改动；专属测试 bytes_test 随包，prompt_test（App 缝）留根走测试垫片。
 
 import (
 	"fmt"
@@ -7,13 +12,15 @@ import (
 	"reasonix/desktop/internal/desktop/silenttrace"
 	"strings"
 
+	"reasonix/desktop/internal/desktop/tabcore"
+
 	"reasonix/internal/agent"
 	"reasonix/internal/control"
 	"reasonix/internal/provider"
 	"reasonix/internal/store"
 )
 
-func systemPromptFrom(messages []provider.Message) string {
+func SystemPromptFrom(messages []provider.Message) string {
 	for _, m := range messages {
 		if m.Role == provider.RoleSystem {
 			return m.Content
@@ -37,7 +44,7 @@ func logSystemPromptSwap(persisted, fresh, path string) {
 		"path", path, "persisted_len", len(persisted), "fresh_len", len(fresh))
 }
 
-func withFreshSystemPrompt(messages []provider.Message, system string) []provider.Message {
+func WithFreshSystemPrompt(messages []provider.Message, system string) []provider.Message {
 	if strings.TrimSpace(system) == "" {
 		return messages
 	}
@@ -66,22 +73,22 @@ func noteLegacyPinnedSystemMigration(session *agent.Session, persisted, fresh st
 	session.NoteContentRewrite("legacy_pinned_system_migration")
 }
 
-func sessionWithFreshSystemPrompt(session *agent.Session, system string) *agent.Session {
+func SessionWithFreshSystemPrompt(session *agent.Session, system string) *agent.Session {
 	if session == nil {
 		return nil
 	}
 	messages := session.Snapshot()
-	persisted := systemPromptFrom(messages)
+	persisted := SystemPromptFrom(messages)
 	if persisted == "" && strings.TrimSpace(system) == "" {
 		return session
 	}
 	logSystemPromptSwap(persisted, system, "")
-	resumed := session.CloneWithMessages(withFreshSystemPrompt(messages, system))
+	resumed := session.CloneWithMessages(WithFreshSystemPrompt(messages, system))
 	noteLegacyPinnedSystemMigration(resumed, persisted, system)
 	return resumed
 }
 
-func resumeWithFreshSystemPrompt(ctrl interface {
+func ResumeWithFreshSystemPrompt(ctrl interface {
 	History() []provider.Message
 	Resume(*agent.Session, string)
 	SetSessionPath(string)
@@ -90,10 +97,10 @@ func resumeWithFreshSystemPrompt(ctrl interface {
 		return
 	}
 	if len(messages) > 0 {
-		fresh := systemPromptFrom(ctrl.History())
-		persisted := systemPromptFrom(messages)
+		fresh := SystemPromptFrom(ctrl.History())
+		persisted := SystemPromptFrom(messages)
 		logSystemPromptSwap(persisted, fresh, path)
-		next := withFreshSystemPrompt(messages, fresh)
+		next := WithFreshSystemPrompt(messages, fresh)
 		if path != "" {
 			tr := silenttrace.BeginSilentLoader("session_prompt_resume", path)
 			loaded, err := agent.LoadSession(path)
@@ -126,35 +133,35 @@ func resumeWithFreshSystemPromptAndGoal(ctrl control.SessionAPI, messages []prov
 		return
 	}
 	_, sidecarErr := os.Stat(store.SessionGoalState(path))
-	resumeWithFreshSystemPrompt(ctrl, messages, path)
+	ResumeWithFreshSystemPrompt(ctrl, messages, path)
 	if os.IsNotExist(sidecarErr) && strings.TrimSpace(legacyGoal) != "" {
 		ctrl.SetGoal(strings.TrimSpace(legacyGoal))
 	}
 }
 
-func resumeLoadedSessionAndGoal(ctrl control.SessionAPI, session *agent.Session, path, legacyGoal string) {
+func ResumeLoadedSessionAndGoal(ctrl control.SessionAPI, session *agent.Session, path, legacyGoal string) {
 	if ctrl == nil || session == nil {
 		return
 	}
 	_, sidecarErr := os.Stat(store.SessionGoalState(path))
-	ctrl.Resume(sessionWithFreshSystemPrompt(session, systemPromptFrom(ctrl.History())), path)
+	ctrl.Resume(SessionWithFreshSystemPrompt(session, SystemPromptFrom(ctrl.History())), path)
 	if os.IsNotExist(sidecarErr) && strings.TrimSpace(legacyGoal) != "" {
 		ctrl.SetGoal(strings.TrimSpace(legacyGoal))
 	}
 }
 
-// configureControllerRuntime applies the non-persisted runtime posture before
+// ConfigureControllerRuntime applies the non-persisted runtime posture before
 // Resume. Session grants are copied before a lease is acquired so a replacement
 // is fully configured but cannot run against the session until ownership is
 // established.
-func configureControllerRuntime(ctrl, oldCtrl control.SessionAPI, runtime normalizedTabRuntime) {
+func ConfigureControllerRuntime(ctrl, oldCtrl control.SessionAPI, runtime tabcore.NormalizedTabRuntime) {
 	if ctrl == nil {
 		return
 	}
 	ctrl.EnableInteractiveApproval()
-	applyTabModeToController(ctrl, runtime.TabMode())
-	applyTabToolApprovalModeToController(ctrl, runtime.ToolApprovalMode)
-	applyTabQualityFloorToController(ctrl, runtime.QualityFloor)
+	callApplyTabModeToController(ctrl, runtime.TabMode())
+	callApplyTabToolApprovalModeToController(ctrl, runtime.ToolApprovalMode)
+	callApplyTabQualityFloorToController(ctrl, runtime.QualityFloor)
 	if next, ok := ctrl.(*control.Controller); ok {
 		if prev, ok := oldCtrl.(*control.Controller); ok {
 			next.RestoreSessionAuthorizations(prev.SessionAuthorizations())
@@ -162,13 +169,13 @@ func configureControllerRuntime(ctrl, oldCtrl control.SessionAPI, runtime normal
 	}
 }
 
-func normalizeRestoredControllerRuntime(ctrl control.SessionAPI, requested normalizedTabRuntime) (normalizedTabRuntime, error) {
+func NormalizeRestoredControllerRuntime(ctrl control.SessionAPI, requested tabcore.NormalizedTabRuntime) (tabcore.NormalizedTabRuntime, error) {
 	if ctrl == nil {
-		return normalizedTabRuntime{}, fmt.Errorf("replacement controller is nil")
+		return tabcore.NormalizedTabRuntime{}, fmt.Errorf("replacement controller is nil")
 	}
 	plan := requested.CollaborationMode == "plan"
 	ctrl.SetPlanMode(plan)
-	applyTabToolApprovalModeToController(ctrl, requested.ToolApprovalMode)
+	callApplyTabToolApprovalModeToController(ctrl, requested.ToolApprovalMode)
 	if plan && ctrl.GoalStatus() == control.GoalStatusRunning {
 		// Explicit Plan wins over inconsistent legacy data. Clearing the running
 		// Goal also prevents a stale scope from being executed after approval.
@@ -185,26 +192,68 @@ func normalizeRestoredControllerRuntime(ctrl control.SessionAPI, requested norma
 		actual.CollaborationMode = "goal"
 		actual.LegacyGoal = strings.TrimSpace(ctrl.Goal())
 	}
-	actual.ToolApprovalMode = normalizeToolApprovalMode(ctrl.ToolApprovalMode())
+	actual.ToolApprovalMode = tabcore.NormalizeToolApprovalMode(ctrl.ToolApprovalMode())
 	if ctrl.PlanMode() != (actual.CollaborationMode == "plan") {
-		return normalizedTabRuntime{}, fmt.Errorf("replacement collaboration mode validation failed")
+		return tabcore.NormalizedTabRuntime{}, fmt.Errorf("replacement collaboration mode validation failed")
 	}
-	if actual.ToolApprovalMode != normalizeToolApprovalMode(requested.ToolApprovalMode) {
-		return normalizedTabRuntime{}, fmt.Errorf("replacement tool approval mode = %q, want %q", actual.ToolApprovalMode, requested.ToolApprovalMode)
+	if actual.ToolApprovalMode != tabcore.NormalizeToolApprovalMode(requested.ToolApprovalMode) {
+		return tabcore.NormalizedTabRuntime{}, fmt.Errorf("replacement tool approval mode = %q, want %q", actual.ToolApprovalMode, requested.ToolApprovalMode)
 	}
 	return actual, nil
 }
 
-func resumeControllerRuntimeWithMessages(ctrl control.SessionAPI, messages []provider.Message, path string, requested normalizedTabRuntime) (normalizedTabRuntime, error) {
+func ResumeControllerRuntimeWithMessages(ctrl control.SessionAPI, messages []provider.Message, path string, requested tabcore.NormalizedTabRuntime) (tabcore.NormalizedTabRuntime, error) {
 	resumeWithFreshSystemPromptAndGoal(ctrl, messages, path, requested.LegacyGoal)
-	return normalizeRestoredControllerRuntime(ctrl, requested)
+	return NormalizeRestoredControllerRuntime(ctrl, requested)
 }
 
-func resumeControllerRuntimeWithSession(ctrl control.SessionAPI, session *agent.Session, path string, requested normalizedTabRuntime) (normalizedTabRuntime, error) {
+func ResumeControllerRuntimeWithSession(ctrl control.SessionAPI, session *agent.Session, path string, requested tabcore.NormalizedTabRuntime) (tabcore.NormalizedTabRuntime, error) {
 	if session != nil {
-		resumeLoadedSessionAndGoal(ctrl, session, path, requested.LegacyGoal)
+		ResumeLoadedSessionAndGoal(ctrl, session, path, requested.LegacyGoal)
 	} else {
 		resumeWithFreshSystemPromptAndGoal(ctrl, nil, path, requested.LegacyGoal)
 	}
-	return normalizeRestoredControllerRuntime(ctrl, requested)
+	return NormalizeRestoredControllerRuntime(ctrl, requested)
+}
+
+// ── 宿主侧 hook（main init 装配；nil=跳过，仅包内裸测试路径）──
+// 三个 apply*ToController 纯函数留 main（app_modes/quality_floor.go，C 批锚定文件，
+// 多消费面），经 hook 注入本包装配链。
+
+var applyTabModeToControllerFn func(ctrl control.SessionAPI, mode string) []string
+
+var applyTabToolApprovalModeToControllerFn func(ctrl control.SessionAPI, mode string) []string
+
+var applyTabQualityFloorToControllerFn func(ctrl control.SessionAPI, floor string)
+
+func callApplyTabModeToController(ctrl control.SessionAPI, mode string) []string {
+	if applyTabModeToControllerFn == nil {
+		return nil
+	}
+	return applyTabModeToControllerFn(ctrl, mode)
+}
+
+func callApplyTabToolApprovalModeToController(ctrl control.SessionAPI, mode string) []string {
+	if applyTabToolApprovalModeToControllerFn == nil {
+		return nil
+	}
+	return applyTabToolApprovalModeToControllerFn(ctrl, mode)
+}
+
+func callApplyTabQualityFloorToController(ctrl control.SessionAPI, floor string) {
+	if applyTabQualityFloorToControllerFn == nil {
+		return
+	}
+	applyTabQualityFloorToControllerFn(ctrl, floor)
+}
+
+// SetControllerApplyHooks main init 装配入口。
+func SetControllerApplyHooks(
+	applyMode func(ctrl control.SessionAPI, mode string) []string,
+	applyToolApproval func(ctrl control.SessionAPI, mode string) []string,
+	applyQualityFloor func(ctrl control.SessionAPI, floor string),
+) {
+	applyTabModeToControllerFn = applyMode
+	applyTabToolApprovalModeToControllerFn = applyToolApproval
+	applyTabQualityFloorToControllerFn = applyQualityFloor
 }

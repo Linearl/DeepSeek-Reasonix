@@ -1399,7 +1399,7 @@ export const CHECKS = [
   // 若另起炉灶（自写 stat/绝对性判断）即为两套机制。菜单无候选不出现、
   // 失效回落必须带可见提示（不静默）、主 + 按钮行为不变。
   { feature: "任务546 最近活动会话 cwd 选取（复用545共用解析）", file: "internal/agent/session_workspace.go", patterns: ["func LatestSessionWorkspaceRoot", "SessionWorkspaceRoot(info.Path)"] },
-  { feature: "任务546 Wails 绑定（本机会话目录枚举，不跨设备）", file: "desktop/latest_session_workspace.go", patterns: ["func (a *App) LatestSessionWorkspace", "lastSessionWorkspaceInfo", "a.knownSessionDirs()"] },
+  { feature: "任务546 Wails 绑定（本机会话目录枚举，不跨设备）", file: "desktop/latest_session_workspace_shells.go", patterns: ["func (a *App) LatestSessionWorkspace", "a.knownSessionDirs()"], anchorNote: "装配体 LatestSessionWorkspaceFrom 迁 desktop/internal/desktop/session/latest_session_workspace.go（tl2011 波3a C2；壳留 App 取数+委托）" },
   { feature: "任务546 TabBar 下拉（主按钮不变+无候选不出现）", file: "desktop/frontend/src/components/TabBar.tsx", patterns: ["onFetchLastSessionWorkspace", "tabbar__new-caret", "last-session-workspace"] },
   { feature: "任务546 失效回落可见提示", file: "desktop/frontend/src/App.tsx", patterns: ["tabBar.lastCwdFallback"] },
   { feature: "任务546 AppRuntime 挂载点接线（20261206 包141 随件换代：AppRuntimeView 已被 tl2043 批0 围栏手术整删，锚迁 App.tsx 存活落点）", file: "desktop/frontend/src/App.tsx", patterns: ["onNewTabInWorkspace"] },

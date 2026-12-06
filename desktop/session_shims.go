@@ -15,6 +15,7 @@ import (
 	"reasonix/internal/agent"
 	"reasonix/internal/control"
 	"reasonix/internal/fileutil"
+	"reasonix/internal/provider"
 	"reasonix/internal/sessioncatalog"
 
 	"reasonix/desktop/internal/desktop/tabcore"
@@ -370,3 +371,66 @@ func waitDestroyHandles(destroys []control.SessionDestroyHandle) bool {
 func sessionMetaFromInfo(s agent.SessionInfo, title string, current, open bool, deletedAt int64, parentDir string) session.SessionMeta {
 	return session.SessionMetaFromInfo(s, title, current, open, deletedAt, parentDir)
 }
+
+// ── 波3a C1 prompt 纯函数族随件（生产 4 + 测试缝 5）──
+
+func configureControllerRuntime(ctrl, oldCtrl control.SessionAPI, runtime tabcore.NormalizedTabRuntime) {
+	session.ConfigureControllerRuntime(ctrl, oldCtrl, runtime)
+}
+
+func normalizeRestoredControllerRuntime(ctrl control.SessionAPI, requested tabcore.NormalizedTabRuntime) (tabcore.NormalizedTabRuntime, error) {
+	return session.NormalizeRestoredControllerRuntime(ctrl, requested)
+}
+
+func resumeControllerRuntimeWithMessages(ctrl control.SessionAPI, messages []provider.Message, path string, requested tabcore.NormalizedTabRuntime) (tabcore.NormalizedTabRuntime, error) {
+	return session.ResumeControllerRuntimeWithMessages(ctrl, messages, path, requested)
+}
+
+func resumeControllerRuntimeWithSession(ctrl control.SessionAPI, sess *agent.Session, path string, requested tabcore.NormalizedTabRuntime) (tabcore.NormalizedTabRuntime, error) {
+	return session.ResumeControllerRuntimeWithSession(ctrl, sess, path, requested)
+}
+
+// 测试缝（prompt_test/folded_lazy_guard/settings_app_test 留根消费；F1 测试迁入回收）
+func systemPromptFrom(messages []provider.Message) string { return session.SystemPromptFrom(messages) }
+
+func withFreshSystemPrompt(messages []provider.Message, system string) []provider.Message {
+	return session.WithFreshSystemPrompt(messages, system)
+}
+
+func sessionWithFreshSystemPrompt(sess *agent.Session, system string) *agent.Session {
+	return session.SessionWithFreshSystemPrompt(sess, system)
+}
+
+func resumeWithFreshSystemPrompt(ctrl interface {
+	History() []provider.Message
+	Resume(*agent.Session, string)
+	SetSessionPath(string)
+}, messages []provider.Message, path string) {
+	session.ResumeWithFreshSystemPrompt(ctrl, messages, path)
+}
+
+func resumeLoadedSessionAndGoal(ctrl control.SessionAPI, sess *agent.Session, path, legacyGoal string) {
+	session.ResumeLoadedSessionAndGoal(ctrl, sess, path, legacyGoal)
+}
+
+// ── 波3a C2 display_label 纯段抽取随件 ──
+
+const sessionDisplayLabelMaxRunes = session.SessionDisplayLabelMaxRunes
+
+func truncateSessionDisplayLabel(text string) string { return session.TruncateSessionDisplayLabel(text) }
+
+func sessionStampLabelFromBase(base string) string { return session.SessionStampLabelFromBase(base) }
+
+// ── 波3a C3 entity_liveness 随件 ──
+
+func tabSessionDisconnected(tab *WorkspaceTab) bool { return session.TabSessionDisconnected(tab) }
+
+func tabSessionDisconnectedForPath(sessionPath string, restored bool) bool {
+	return session.TabSessionDisconnectedForPath(sessionPath, restored)
+}
+
+func sessionMissingRuntimeIssue() *SessionRuntimeIssue { return session.SessionMissingRuntimeIssue() }
+
+func sessionEntityExists(sessionPath string) bool { return session.SessionEntityExists(sessionPath) }
+
+const sessionMissingRuntimeIssueCode = session.SessionMissingRuntimeIssueCode

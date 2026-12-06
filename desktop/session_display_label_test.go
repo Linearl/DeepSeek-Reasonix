@@ -1,6 +1,7 @@
 package main
 
 import (
+	"reasonix/desktop/internal/desktop/session"
 	"os"
 	"path/filepath"
 	"strings"
@@ -181,17 +182,17 @@ func TestProjectTreeSessionChildRowsUseFriendlyLabels(t *testing.T) {
 // preview 档 + 恢复后缀。
 func TestLatestSessionDisplayTitleNeverCarriesTranscriptID(t *testing.T) {
 	const stampName = "20261031-220415.123-mimo-token-plan-mimo-v2.6-flash-recovery-7503ae1e8c61e196.jsonl"
-	if got := latestSessionDisplayTitle("用户标题", "", "", "/x/"+stampName, "", false); got != "用户标题" {
+	if got := sessionLatestSessionDisplayTitleShim("用户标题", "", "", "/x/"+stampName, "", false); got != "用户标题" {
 		t.Fatalf("custom title = %q", got)
 	}
-	if got := latestSessionDisplayTitle("", "话题标题", "", "/x/"+stampName, "", false); got != "话题标题" {
+	if got := sessionLatestSessionDisplayTitleShim("", "话题标题", "", "/x/"+stampName, "", false); got != "话题标题" {
 		t.Fatalf("topic title = %q", got)
 	}
-	if got := latestSessionDisplayTitle("", "", "", "/x/"+stampName, "", false); got != "20261031 22:04" {
+	if got := sessionLatestSessionDisplayTitleShim("", "", "", "/x/"+stampName, "", false); got != "20261031 22:04" {
 		t.Fatalf("stamp fallback = %q, want 20261031 22:04", got)
 	}
 	// Unstampable name: empty — the FE omits the line, no id, no guess.
-	if got := latestSessionDisplayTitle("", "", "", "/x/session-a.jsonl", "", false); got != "" {
+	if got := sessionLatestSessionDisplayTitleShim("", "", "", "/x/session-a.jsonl", "", false); got != "" {
 		t.Fatalf("no-info fallback = %q, want empty", got)
 	}
 }
@@ -214,4 +215,10 @@ func TestSessionMetaFromCatalogIndexedPlaceholderIsFriendly(t *testing.T) {
 	if meta.Preview != "" {
 		t.Fatalf("indexed placeholder = %q, want empty (FE renders the localized status alone)", meta.Preview)
 	}
+}
+
+// sessionLatestSessionDisplayTitleShim：display_label 纯段随包后本测试（main 侧）
+// 经包导出直调（tl2011 波3a C2 随件）。
+func sessionLatestSessionDisplayTitleShim(customTitle, topicTitle, preview, sessionPath, recoveredSuffix string, recovered bool) string {
+	return session.LatestSessionDisplayTitle(customTitle, topicTitle, preview, sessionPath, recoveredSuffix, recovered)
 }

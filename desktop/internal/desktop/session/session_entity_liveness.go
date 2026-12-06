@@ -1,8 +1,13 @@
-package main
+package session
+
+// 迁移自根（tl2011 波3a C3：会话实体存活判定族；分层归属=域服务）。
+// App 锁纪律面（sessionEntityAdmissionErrForTab 的 mu.RLock 包装）留根壳；
+// tab 路径提取两 helper（sessionRuntimeKey/tabCurrentSessionPath，tabs 系 F1 锚定）经 hook 注入。
 
 import (
 	"errors"
 	"os"
+	"reasonix/desktop/internal/desktop/tabcore"
 	"strings"
 
 	"reasonix/internal/agent"
@@ -45,21 +50,22 @@ import (
 // errSessionDisconnected 是查无会话实体的哨兵错误：受理链原样透传给前端。
 // 前端降级器只认「turn already running」，本错误走普通发送失败面
 // （Send failed + 原文案），不会把消息降级进已死执行体的队列。
-var errSessionDisconnected = errors.New(sessionDisconnectedUserMessage)
+// 根侧 errSessionDisconnected 别名共享本值（波3a C3 消费面保全）。
+var ErrSessionDisconnected = errors.New(SessionMissingRuntimeIssueUserMessage)
 
-// sessionDisconnectedUserMessage 是面向用户的断开文案（任务书口径：
+// SessionMissingRuntimeIssueUserMessage 是面向用户的断开文案（任务书口径：
 // 「会话已断开请重新打开」），tab 徽章/提交报错共用同一段。
-const sessionDisconnectedUserMessage = "会话已断开，请重新打开：该会话的对话实体已不存在（可能已被删除，或来自已结束的运行实例）"
+const SessionMissingRuntimeIssueUserMessage = "会话已断开，请重新打开：该会话的对话实体已不存在（可能已被删除，或来自已结束的运行实例）"
 
-// sessionMissingRuntimeIssueCode 是 tab 条 runtime issue 的 grep 锚：前端
+// SessionMissingRuntimeIssueCode 是 tab 条 runtime issue 的 grep 锚：前端
 // TabBar 徽章按它渲染「已断开」，与通用启动失败（startup_failed）和租户
 // 占用（session_lease_held）区分。
-const sessionMissingRuntimeIssueCode = "session_missing"
+const SessionMissingRuntimeIssueCode = "session_missing"
 
-// sessionEntityExists 报告会话实体（.jsonl）是否仍在盘上——与 contact
+// SessionEntityExists 报告会话实体（.jsonl）是否仍在盘上——与 contact
 // directory 的枚举对象同一文件集。空路径 = 尚未绑定会话路径，视为存在
 // （没有实体可断）。
-func sessionEntityExists(sessionPath string) bool {
+func SessionEntityExists(sessionPath string) bool {
 	path := strings.TrimSpace(sessionPath)
 	if path == "" {
 		return true
@@ -71,18 +77,18 @@ func sessionEntityExists(sessionPath string) bool {
 	return !info.IsDir()
 }
 
-// tabSessionDisconnected 判定一个 tab 是否处于「会话实体查无」断开态。调用方
+// TabSessionDisconnected 判定一个 tab 是否处于「会话实体查无」断开态。调用方
 // 需持有 App.Mu（读 tab.RestoredMissingPath 与 currentSessionPath）或已确认
 // tab 不再变更。判定口径见文件头注释：
 //   - 清理待执行即时生效（删除进行中的会话没有「继续」可言）；
 //   - 恢复时标记只对同一条路径生效（sessionRuntimeKey 归一比对）——tab 轮换
 //     到新会话后自动失活，不给轮换后尚未落盘的新路径误报；
 //   - 标记命中的路径再联合实时 Stat——文件回来了就自愈。
-func tabSessionDisconnected(tab *WorkspaceTab) bool {
+func TabSessionDisconnected(tab *tabcore.WorkspaceTab) bool {
 	if tab == nil {
 		return false
 	}
-	path := strings.TrimSpace(tabCurrentSessionPath(tab))
+	path := strings.TrimSpace(callTabCurrentSessionPath(tab))
 	if path == "" {
 		return false
 	}
@@ -90,16 +96,16 @@ func tabSessionDisconnected(tab *WorkspaceTab) bool {
 		return true
 	}
 	if tab.RestoredMissingPath == "" ||
-		sessionRuntimeKey(tab.RestoredMissingPath) != sessionRuntimeKey(path) {
+		callSessionRuntimeKey(tab.RestoredMissingPath) != callSessionRuntimeKey(path) {
 		return false
 	}
-	return !sessionEntityExists(path)
+	return !SessionEntityExists(path)
 }
 
-// tabSessionDisconnectedForPath 是无 tab 上下文的纯路径变体，供恢复时点
+// TabSessionDisconnectedForPath 是无 tab 上下文的纯路径变体，供恢复时点
 // （restorePersistedTabs）在 SessionPath 刚写入、tab 尚未发布前做同口径判定。
 // restored 表达「这条路径来自上一进程的持久化布局」——只有它才允许判查无。
-func tabSessionDisconnectedForPath(sessionPath string, restored bool) bool {
+func TabSessionDisconnectedForPath(sessionPath string, restored bool) bool {
 	path := strings.TrimSpace(sessionPath)
 	if path == "" {
 		return false
@@ -110,15 +116,15 @@ func tabSessionDisconnectedForPath(sessionPath string, restored bool) bool {
 	if !restored {
 		return false
 	}
-	return !sessionEntityExists(path)
+	return !SessionEntityExists(path)
 }
 
-// sessionMissingRuntimeIssue 构造「已断开」issue 视图。retryable=false：
+// SessionMissingRuntimeIssue 构造「已断开」issue 视图。retryable=false：
 // 实体查无不是重试能解决的，出路是用户从历史重新打开会话。
-func sessionMissingRuntimeIssue() *SessionRuntimeIssue {
-	return &SessionRuntimeIssue{
-		Code:      sessionMissingRuntimeIssueCode,
-		Message:   sessionDisconnectedUserMessage,
+func SessionMissingRuntimeIssue() *tabcore.SessionRuntimeIssue {
+	return &tabcore.SessionRuntimeIssue{
+		Code:      SessionMissingRuntimeIssueCode,
+		Message:   SessionMissingRuntimeIssueUserMessage,
 		Retryable: false,
 	}
 }
@@ -129,15 +135,30 @@ func sessionMissingRuntimeIssue() *SessionRuntimeIssue {
 // 提交先拿到断开文案而不是工作区未就绪/已在运行中的静默降级。控制器不存在
 // 或只读 tab 不在此拦——它们各自已有更精确的既有报错（workspaceNotReady /
 // readOnly），本守卫只负责「实体查无」这一种断开。
-func (a *App) sessionEntityAdmissionErrForTab(tab *WorkspaceTab) error {
+func SessionEntityAdmissionErrForTab(tab *tabcore.WorkspaceTab) error {
 	if tab == nil {
 		return nil
 	}
-	a.mu.RLock()
-	disconnected := tabSessionDisconnected(tab)
-	a.mu.RUnlock()
-	if disconnected {
-		return errSessionDisconnected
+	if TabSessionDisconnected(tab) {
+		return ErrSessionDisconnected
 	}
 	return nil
+}
+
+// ── 宿主侧 hook（main init 装配；nil=空值降级，仅包内裸测试路径）──
+
+// tabCurrentSessionPathFn：tabs_downgraded 降级访问器（F1 批锚定）。
+var tabCurrentSessionPathFn func(tab *tabcore.WorkspaceTab) string
+
+func callTabCurrentSessionPath(tab *tabcore.WorkspaceTab) string {
+	if tabCurrentSessionPathFn == nil {
+		return ""
+	}
+	return tabCurrentSessionPathFn(tab)
+}
+
+// SetTabCurrentSessionPathFn main init 装配入口（sessionRuntimeKey 复用波2 的
+// SetSessionRuntimeKeyFn，不重复注入）。
+func SetTabCurrentSessionPathFn(fn func(tab *tabcore.WorkspaceTab) string) {
+	tabCurrentSessionPathFn = fn
 }
