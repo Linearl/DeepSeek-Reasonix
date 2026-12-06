@@ -7,6 +7,7 @@ package main
 // 域调用保持 main 直调；方法收口延 G 批。tabcore 类型经 tabcore.* 引用。
 
 import (
+	"reasonix/desktop/internal/desktop/session"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -477,49 +478,11 @@ func tabGetPinnedFilesInfo(t *tabcore.WorkspaceTab) []PinnedFileInfo {
 
 }
 
+// tabRecordSessionPlannerDisplayForTurn：实现迁 internal/desktop/session（tl2011 S2，
+// 函数体纯 session 域 upsert 无 tab 状态）；本壳为 main 侧委托（tabs.go/tabs_downgraded
+// 消费点零改动）。
 func tabRecordSessionPlannerDisplayForTurn(dir, sessionPath, turnID, userContent string, messages []HistoryMessage) error {
-
-	if strings.TrimSpace(sessionPath) == "" || strings.TrimSpace(userContent) == "" || len(messages) == 0 {
-
-		return nil
-
-	}
-
-	key := filepath.Base(sessionPath)
-
-	turn := plannerDisplayTurn{
-
-		TurnID: strings.TrimSpace(turnID),
-
-		UserHash: messageDisplayKey(userContent),
-
-		Messages: cloneHistoryMessages(messages),
-	}
-
-	return updateSessionPlannerDisplays(dir, false, func(m sessionPlannerDisplayMap) bool {
-
-		if turn.TurnID != "" {
-
-			for i := range m[key] {
-
-				if m[key][i].TurnID == turn.TurnID {
-
-					m[key][i] = turn
-
-					return true
-
-				}
-
-			}
-
-		}
-
-		m[key] = append(m[key], turn)
-
-		return true
-
-	})
-
+	return session.RecordSessionPlannerDisplayForTurn(dir, sessionPath, turnID, userContent, messages)
 }
 
 // turnTraceSession 是一个会话的累计面：按 turnId 归并、按到达序成环

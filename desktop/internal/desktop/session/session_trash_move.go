@@ -1,4 +1,6 @@
-package main
+package session
+
+// 迁移自根（tl2011 S2c，trash 搬移族）；分层归属=域服务。
 
 import (
 	"log/slog"
@@ -16,27 +18,27 @@ import (
 // 计数格式与 recovery trash 链（tl1442）共用 agent 导出的同一套机制——同
 // 一文件无论从哪条链删掉，日志按键名字汇可以对账。
 
-// moveSessionTrashArtifactsToBucket moves the session's full sidecar set
+// MoveSessionTrashArtifactsToBucket moves the session's full sidecar set
 // (store inventory, bucket-named after the session key) plus its subagent
 // artifacts into the trash bucket, then runs the stem-prefix catch-all sweep
 // for shapes the inventory does not list (external repair ".bak-<stamp>"
 // copies and any future shape). Returns the shared counting report; a sweep
 // that catches anything is an inventory gap and Warns with the store list
 // named as the single place to extend.
-func moveSessionTrashArtifactsToBucket(dir, sessionPath, key, itemDir string) (agent.TrashMoveReport, error) {
+func MoveSessionTrashArtifactsToBucket(dir, sessionPath, key, itemDir string) (agent.TrashMoveReport, error) {
 	var report agent.TrashMoveReport
 	keyStem := strings.TrimSuffix(key, store.SessionTranscriptSuffix)
 	seen := map[string]bool{key: true}
-	for _, artifact := range sessionTrashArtifacts(sessionPath, key) {
-		moved, err := agent.MoveTrashArtifactTo(artifact.src, filepath.Join(itemDir, artifact.name), keyStem, &report)
+	for _, artifact := range SessionTrashArtifacts(sessionPath, key) {
+		moved, err := agent.MoveTrashArtifactTo(artifact.Src, filepath.Join(itemDir, artifact.Name), keyStem, &report)
 		if err != nil {
 			return report, err
 		}
 		if moved {
-			seen[filepath.Base(artifact.src)] = true
+			seen[filepath.Base(artifact.Src)] = true
 		}
 	}
-	if err := trashSubagentArtifacts(dir, sessionPath, itemDir, &report); err != nil {
+	if err := TrashSubagentArtifacts(dir, sessionPath, itemDir, &report); err != nil {
 		return report, err
 	}
 	stem := strings.TrimSuffix(filepath.Base(sessionPath), store.SessionTranscriptSuffix)
@@ -53,10 +55,10 @@ func moveSessionTrashArtifactsToBucket(dir, sessionPath, key, itemDir string) (a
 	return report, nil
 }
 
-// logSessionTrashMove is the desktop main chain's counting line — the same
+// LogSessionTrashMove is the desktop main chain's counting line — the same
 // key vocabulary as the recovery trash chain's (tl1442 format), so a deletion
 // reconciles identically no matter which chain performed it.
-func logSessionTrashMove(dir, key string, report *agent.TrashMoveReport) {
+func LogSessionTrashMove(dir, key string, report *agent.TrashMoveReport) {
 	agent.LogTrashMoveCounts("desktop: session artifacts trashed", dir, key, report)
 }
 

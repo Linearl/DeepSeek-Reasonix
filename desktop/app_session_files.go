@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"log/slog"
 	"path/filepath"
+	"reasonix/desktop/internal/desktop/session"
 	"runtime"
 	"sort"
 	"strings"
@@ -512,7 +513,7 @@ func (a *App) restoreSession(path string) error {
 	// Windows handle kept a sidecar at the live path; the durable cleanup
 	// marker makes that recoverable — finish it before restore preflights.
 	if agent.IsCleanupPending(target) {
-		_ = reconcileDesktopCleanupPendingLocked(dir)
+		_ = session.ReconcileDesktopCleanupPendingLocked(dir)
 		if agent.IsCleanupPending(target) {
 			return fmt.Errorf("session cleanup is still in progress: %s", key)
 		}

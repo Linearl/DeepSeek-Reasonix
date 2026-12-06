@@ -1,4 +1,6 @@
-package main
+package session
+
+// 迁移自根（tl2011 S2c，trash 对账族；topic 索引/标记失效与 topic 残留清除经 host hook 注入）；分层归属=域服务。
 
 import (
 	"encoding/json"
@@ -10,20 +12,20 @@ import (
 	"reasonix/internal/agent"
 )
 
-func reconcileDesktopTrashSessionArtifacts(dir, sessionPath, key string) error {
+func ReconcileDesktopTrashSessionArtifacts(dir, sessionPath, key string) error {
 	// Hold the removal guard across the whole move so no runtime can acquire
 	// the session (or save into it) while its artifacts are relocated; the
 	// lock sidecars are deleted atomically with the guard release.
-	guard, err := acquireSessionRemovalGuardForOp("cleanup_pending_reconcile", sessionPath)
+	guard, err := AcquireSessionRemovalGuardForOp("cleanup_pending_reconcile", sessionPath)
 	if err != nil {
 		return err
 	}
-	return trashSessionArtifactsWithGuard(dir, sessionPath, key, guard)
+	return TrashSessionArtifactsWithGuard(dir, sessionPath, key, guard)
 }
 
-func trashSessionArtifactsWithGuard(dir, sessionPath, key string, guard *agent.SessionRemovalGuard) error {
+func TrashSessionArtifactsWithGuard(dir, sessionPath, key string, guard *agent.SessionRemovalGuard) error {
 	if guard == nil {
-		return errSessionBusyElsewhere
+		return ErrSessionBusyElsewhere
 	}
 	// tl1429b: the transcript is already gone — a previous archive moved it
 	// and the caller (the cleanup-pending reconcile) is re-trashing residue.
@@ -35,17 +37,17 @@ func trashSessionArtifactsWithGuard(dir, sessionPath, key string, guard *agent.S
 	// move into it so a later restore brings them back (the committed
 	// partial-move form).
 	if _, statErr := os.Stat(sessionPath); os.IsNotExist(statErr) {
-		bucketPath := filepath.Join(sessionTrashPath(dir), key, key)
+		bucketPath := filepath.Join(SessionTrashPath(dir), key, key)
 		if _, bucketErr := os.Stat(bucketPath); os.IsNotExist(bucketErr) {
-			removeSessionOwnedResidue(sessionPath, key)
+			callTopicOwnedResidueRemover(sessionPath, key)
 			_ = agent.ClearCleanupPending(sessionPath)
-			invalidateTopicSessionIndexForPath(sessionPath)
+			callTopicSessionIndexInvalidator(sessionPath)
 			_ = guard.RemoveSidecarsAndRelease()
 			return nil
 		}
 	}
 	defer guard.Release()
-	itemDir := filepath.Join(sessionTrashPath(dir), key)
+	itemDir := filepath.Join(SessionTrashPath(dir), key)
 	if info, err := os.Stat(itemDir); err == nil {
 		if !info.IsDir() {
 			return fmt.Errorf("session trash target is not a directory: %s", key)
@@ -57,21 +59,21 @@ func trashSessionArtifactsWithGuard(dir, sessionPath, key string, guard *agent.S
 				return liveErr
 			}
 			if liveErr == nil {
-				discardable, err := liveSessionContentDiscardable(sessionPath)
+				discardable, err := LiveSessionContentDiscardable(sessionPath)
 				if err != nil {
 					return err
 				}
 				if discardable {
-					return removeDesktopSessionArtifactsWithGuard(sessionPath, guard)
+					return RemoveDesktopSessionArtifactsWithGuard(sessionPath, guard)
 				}
-				matches, err := trashSessionMatchesLive(sessionPath, trashPath)
+				matches, err := TrashSessionMatchesLive(sessionPath, trashPath)
 				if err != nil {
 					return err
 				}
 				if matches {
-					return removeDesktopSessionArtifactsWithGuard(sessionPath, guard)
+					return RemoveDesktopSessionArtifactsWithGuard(sessionPath, guard)
 				}
-				itemDir, err = reserveUniqueSessionTrashItemDir(dir, key)
+				itemDir, err = ReserveUniqueSessionTrashItemDir(dir, key)
 				if err != nil {
 					return err
 				}
@@ -86,31 +88,31 @@ func trashSessionArtifactsWithGuard(dir, sessionPath, key string, guard *agent.S
 	} else {
 		return err
 	}
-	defer invalidateTopicSessionIndexForPath(sessionPath)
-	if err := invalidateTopicDirMarkers(dir); err != nil {
+	defer callTopicSessionIndexInvalidator(sessionPath)
+	if err := callTopicDirMarkerInvalidator(dir); err != nil {
 		return err
 	}
 	// tl1442-ext: same full-inventory counted move + catch-all sweep as the
 	// interactive delete, so a cleanup-pending completion reconciles against
 	// the same counting log and leaves the same zero residue.
-	report, err := moveSessionTrashArtifactsToBucket(dir, sessionPath, key, itemDir)
+	report, err := MoveSessionTrashArtifactsToBucket(dir, sessionPath, key, itemDir)
 	if err != nil {
 		return err
 	}
 	if err := guard.RemoveSidecarsAndRelease(); err != nil {
 		return err
 	}
-	meta := trashedSessionMeta{Key: key, DeletedAt: time.Now().UnixMilli()}
+	meta := TrashedSessionMeta{Key: key, DeletedAt: time.Now().UnixMilli()}
 	b, err := json.MarshalIndent(meta, "", "  ")
 	if err != nil {
 		return err
 	}
-	if err := os.WriteFile(filepath.Join(itemDir, sessionTrashMetaFile), b, 0o644); err != nil {
+	if err := os.WriteFile(filepath.Join(itemDir, SessionTrashMetaFile), b, 0o644); err != nil {
 		return err
 	}
 	if err := agent.ClearCleanupPending(sessionPath); err != nil {
 		return err
 	}
-	logSessionTrashMove(dir, key, &report)
+	LogSessionTrashMove(dir, key, &report)
 	return nil
 }

@@ -3,6 +3,7 @@ package main
 import (
 	"os"
 	"path/filepath"
+	"reasonix/desktop/internal/desktop/session"
 	"testing"
 
 	"reasonix/internal/config"
@@ -43,8 +44,8 @@ func TestDisplayBufferSkipsTransientSentinelNotice(t *testing.T) {
 }
 
 func TestSessionPlannerDisplayTurnsFiltersLegacySentinelNotices(t *testing.T) {
-	resetPlannerDisplayCacheForTest()
-	t.Cleanup(resetPlannerDisplayCacheForTest)
+	session.ResetPlannerDisplayCacheForTest()
+	t.Cleanup(session.ResetPlannerDisplayCacheForTest)
 
 	dir := t.TempDir()
 	sessionPath := filepath.Join(dir, "legacy.jsonl")
@@ -93,8 +94,8 @@ func TestSessionPlannerDisplayTurnsFiltersLegacySentinelNotices(t *testing.T) {
 }
 
 func TestSessionPlannerDisplayTurnsDropsTurnWhenOnlySentinelRowsRemain(t *testing.T) {
-	resetPlannerDisplayCacheForTest()
-	t.Cleanup(resetPlannerDisplayCacheForTest)
+	session.ResetPlannerDisplayCacheForTest()
+	t.Cleanup(session.ResetPlannerDisplayCacheForTest)
 
 	dir := t.TempDir()
 	sessionPath := filepath.Join(dir, "only-sentinel.jsonl")
@@ -113,7 +114,7 @@ func TestSessionPlannerDisplayTurnsDropsTurnWhenOnlySentinelRowsRemain(t *testin
 		t.Fatalf("turn whose only rows are sentinel notices must disappear entirely, got %+v", turns)
 	}
 	// sidecar 本体不写回（存量处置=读侧隐藏，不碰 filelock 并发面）：文件仍在。
-	if _, err := os.Stat(filepath.Join(dir, sessionPlannerDisplayFile)); err != nil {
+	if _, err := os.Stat(filepath.Join(dir, session.SessionPlannerDisplayFile)); err != nil {
 		t.Fatalf("sidecar must be left untouched by the read-side filter: %v", err)
 	}
 }

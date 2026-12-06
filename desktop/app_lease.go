@@ -6,6 +6,7 @@ import (
 	"log/slog"
 	"os"
 	"reasonix/desktop/internal/desktop/procliveness"
+	"reasonix/desktop/internal/desktop/session"
 	"strings"
 	"time"
 
@@ -171,42 +172,13 @@ var (
 	// sessionLeaseContentionRetryInterval and sessionLeaseContentionRetryAttempts
 	// bound the retry window for lease or removal-guard acquisition that hits a
 	// transient in-process holder. CleanupStaleRunning and catalog persistence can hold the session lease or save lock briefly while a concurrent tab bind or archive begins; those callers must not surface a spurious "already open in another Reasonix window" error for ownership that is genuinely free once the short operation finishes. A lease held by another window or process stays held for its whole lifetime, so the bounded retry still fails fast there.
-	sessionLeaseContentionRetryInterval = 50 * time.Millisecond
-	sessionLeaseContentionRetryAttempts = 2
+	sessionLeaseContentionRetryInterval = session.SessionLeaseContentionRetryInterval * time.Millisecond
+	sessionLeaseContentionRetryAttempts = session.SessionLeaseContentionRetryAttempts
 )
 
 // withSessionLeaseContentionRetry retries acquire while it fails with
 // agent.ErrSessionLeaseHeld, absorbing sub-second contention windows created
 // by transient in-process lease or save-lock holders. Any other error is returned immediately, and a lease that remains held after the bounded retries is reported as-is.
-func withSessionLeaseContentionRetry[T any](acquire func() (T, error)) (T, error) {
-	var zero T
-	for attempt := 0; ; attempt++ {
-		got, err := acquire()
-		if err == nil {
-			return got, nil
-		}
-		if !errors.Is(err, agent.ErrSessionLeaseHeld) || attempt >= sessionLeaseContentionRetryAttempts {
-			if errors.Is(err, agent.ErrSessionLeaseHeld) {
-				// Task 272 G4: the retry loop used to give up silently — a
-				// lease that outlived the contention window (i.e. a real
-				// foreign holder) left no trace in desktop.log. Log it with
-				// the same content the user sees.
-				// tl 1201: also surface the canonical path as its own field —
-				// the holder text carries it only when the identity sidecar
-				// survived, and the 2026-10-27 17:03 burst was six sessions
-				// deep with no per-session field to tell them apart.
-				args := []any{"attempts", attempt + 1, "holder", err.Error()}
-				var leaseErr *agent.SessionLeaseError
-				if errors.As(err, &leaseErr) && leaseErr != nil && leaseErr.Path != "" {
-					args = append(args, "path", leaseErr.Path)
-				}
-				slog.Warn("desktop: session lease still held after contention retries", args...)
-			}
-			return zero, err
-		}
-		time.Sleep(sessionLeaseContentionRetryInterval)
-	}
-}
 
 func (a *App) ensureTabSessionLeaseForRebuild(tab *WorkspaceTab, path, setting string) error {
 	transition, reserveErr := a.reserveSessionRuntimePath(tab, path)
@@ -306,4 +278,8 @@ func (a *App) canReclaimCurrentProcessSessionLease(tab *WorkspaceTab, path strin
 		return false
 	}
 	return true
+} // withSessionLeaseContentionRetry：实现迁 internal/desktop/session/lease_retry.go（tl2011 S2c）；
+// 本壳为 main 侧委托（app_lease/app_session_rebind 消费点零改动）。
+func withSessionLeaseContentionRetry[T any](acquire func() (T, error)) (T, error) {
+	return session.WithSessionLeaseContentionRetry(acquire)
 }

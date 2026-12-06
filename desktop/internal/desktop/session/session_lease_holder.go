@@ -1,4 +1,6 @@
-package main
+package session
+
+// 迁移自根（tl2011 S2c，lease 活性/持有者判读族）；分层归属=域服务。
 
 // tl1367 line 1: lease-holder identity for desktop refusals. Every lease-busy
 // surface (removal-guard refusal, trash-target probe, occupancy preflight,
@@ -21,12 +23,12 @@ import (
 	"reasonix/internal/agent"
 )
 
-// desktopLeaseAlive is the holder-liveness seam for the desktop lease
+// DesktopLeaseAlive is the holder-liveness seam for the desktop lease
 // surfaces (mirrors leaseReconcileProcessAlive): production uses
 // procliveness.DesktopProcessAlive; tests inject deterministic verdicts.
-var desktopLeaseAlive = procliveness.DesktopProcessAlive
+var DesktopLeaseAlive = procliveness.DesktopProcessAlive
 
-// sessionLeaseHolderClass classifies the recorded holder of a lease refusal.
+// SessionLeaseHolderClass classifies the recorded holder of a lease refusal.
 // tl1429 枚举化:分类全集收敛为常量,新增分类必须落在这里,拒绝日志/文案/
 // 前端解析共用同一枚举——
 //
@@ -56,7 +58,7 @@ const (
 
 // procliveness.DesktopProcessAlive (not agent.ProcessAlive) is passed by callers that want
 // the desktop test seams; both implement the same husk-aware verdict.
-func sessionLeaseHolderClass(info *agent.SessionLeaseInfo, alive func(int) bool) string {
+func SessionLeaseHolderClass(info *agent.SessionLeaseInfo, alive func(int) bool) string {
 	if info == nil || info.PID <= 0 {
 		return holderClassUnknown
 	}
@@ -72,7 +74,7 @@ func sessionLeaseHolderClass(info *agent.SessionLeaseInfo, alive func(int) bool)
 	return holderClassLive
 }
 
-// sessionLeaseHolderBlock renders the machine-readable holder block that
+// SessionLeaseHolderBlock renders the machine-readable holder block that
 // prefixes lease-busy detail text (tl1367 line 2 channel). Shape:
 //
 //	[reasonix-holder class="live" pid="27260" name="Reasonix.exe"
@@ -84,7 +86,7 @@ func sessionLeaseHolderClass(info *agent.SessionLeaseInfo, alive func(int) bool)
 // text then degrades to the plain sentinel family. The image path identifies
 // the holder program and is explicitly requested by tl1367 line 1; it is not
 // a session path and reveals nothing about the session.
-func sessionLeaseHolderBlock(class string, info *agent.SessionLeaseInfo) string {
+func SessionLeaseHolderBlock(class string, info *agent.SessionLeaseInfo) string {
 	if info == nil || info.PID <= 0 {
 		return ""
 	}
@@ -125,11 +127,11 @@ func sessionLeaseHolderBlock(class string, info *agent.SessionLeaseInfo) string 
 // hold time are dumped. A pid=0 refusal with a registry hit is never
 // zero-information again.
 func sessionLeaseHolderLogAttrs(info *agent.SessionLeaseInfo) []any {
-	return sessionLeaseHolderLogAttrsWithEvidence(info, nil)
+	return SessionLeaseHolderLogAttrsWithEvidence(info, nil)
 }
 
-func sessionLeaseHolderLogAttrsWithEvidence(info *agent.SessionLeaseInfo, evidence []agent.SessionLockHolderEvidence) []any {
-	class := sessionLeaseHolderClass(info, desktopLeaseAlive)
+func SessionLeaseHolderLogAttrsWithEvidence(info *agent.SessionLeaseInfo, evidence []agent.SessionLockHolderEvidence) []any {
+	class := SessionLeaseHolderClass(info, DesktopLeaseAlive)
 	identityMissing := info == nil || info.PID <= 0
 	if identityMissing && len(evidence) > 0 {
 		class = holderClassSelfLock
@@ -182,7 +184,7 @@ func logSessionLeaseHolderRefusal(msg string, err error, op string) {
 		info = leaseErr.Info
 		evidence = leaseErr.HeldInProcess
 	}
-	attrs := append([]any{"op", op}, sessionLeaseHolderLogAttrsWithEvidence(info, evidence)...)
+	attrs := append([]any{"op", op}, SessionLeaseHolderLogAttrsWithEvidence(info, evidence)...)
 	slog.Warn(msg, attrs...)
 }
 
@@ -196,7 +198,7 @@ func sessionLeaseHeldBusyErrorFromProbe(sessionPath string) error {
 		return nil
 	}
 	info, _ := agent.LoadSessionLeaseInfo(sessionPath)
-	return &sessionLeaseHeldBusyError{cause: &agent.SessionLeaseError{Path: sessionPath, Info: info}}
+	return &SessionLeaseHeldBusyError{Cause: &agent.SessionLeaseError{Path: sessionPath, Info: info}}
 }
 
 // errorsAsSessionLeaseError is a tiny indirection over errors.As so the refusal

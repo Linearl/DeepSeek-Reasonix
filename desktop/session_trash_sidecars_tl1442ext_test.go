@@ -1,5 +1,10 @@
 package main
 
+// tl1442-ext trash sidecars 测试（tl2011 S2 留根：驱动 topic terminal 归档流程，F1 批锚定）；
+// sessions 域符号经 session_shims.go 薄壳访问。
+
+// 迁移自根（tl2011 S2 测试随迁：域逻辑测试随主体入包，tl1942 §7-3 选项③）。
+
 import (
 	"os"
 	"path/filepath"
@@ -312,8 +317,8 @@ func TestSessionTrashArtifactsDeriveFromStoreInventory(t *testing.T) {
 	}
 	key := filepath.Base(sessionPath)
 	artifacts := sessionTrashArtifacts(sessionPath, key)
-	if artifacts[0].src != sessionPath || artifacts[0].name != key {
-		t.Fatalf("transcript entry = %+v, want {src: sessionPath, name: key}", artifacts[0])
+	if artifacts[0].Src != sessionPath || artifacts[0].Name != key {
+		t.Fatalf("transcript entry = %+v, want {Src: sessionPath, Name: key}", artifacts[0])
 	}
 	derived := artifacts[1:]
 	storeList := store.SessionTrashSidecars(sessionPath)
@@ -323,15 +328,15 @@ func TestSessionTrashArtifactsDeriveFromStoreInventory(t *testing.T) {
 	sessionStem := strings.TrimSuffix(filepath.Base(sessionPath), store.SessionTranscriptSuffix)
 	keyStem := strings.TrimSuffix(key, store.SessionTranscriptSuffix)
 	for i, src := range storeList {
-		if derived[i].src != src {
-			t.Fatalf("entry %d src = %q, want %q", i, derived[i].src, src)
+		if derived[i].Src != src {
+			t.Fatalf("entry %d src = %q, want %q", i, derived[i].Src, src)
 		}
 		wantName := filepath.Base(src)
 		if sessionStem != keyStem && strings.HasPrefix(wantName, sessionStem) {
 			wantName = keyStem + strings.TrimPrefix(wantName, sessionStem)
 		}
-		if derived[i].name != wantName {
-			t.Fatalf("entry %d bucket name = %q, want %q", i, derived[i].name, wantName)
+		if derived[i].Name != wantName {
+			t.Fatalf("entry %d bucket name = %q, want %q", i, derived[i].Name, wantName)
 		}
 	}
 }
@@ -347,17 +352,17 @@ func TestSessionTrashArtifactsBucketsUnderOriginalKey(t *testing.T) {
 	telemetry := store.SessionTelemetry(sessionPath)
 	found := false
 	for _, artifact := range artifacts {
-		if artifact.src == telemetry {
+		if artifact.Src == telemetry {
 			found = true
-			if artifact.name != "20260923-045044.233465200-collab.jsonl.telemetry.json" {
-				t.Fatalf("renamed-target bucket name = %q, want the key-stem form", artifact.name)
+			if artifact.Name != "20260923-045044.233465200-collab.jsonl.telemetry.json" {
+				t.Fatalf("renamed-target bucket name = %q, want the key-stem form", artifact.Name)
 			}
 		}
 	}
 	if !found {
 		t.Fatalf("telemetry sidecar missing from the derived list")
 	}
-	if !slices.ContainsFunc(artifacts, func(a sessionTrashArtifact) bool { return a.src == store.SessionToolStats(sessionPath) }) {
+	if !slices.ContainsFunc(artifacts, func(a sessionTrashArtifact) bool { return a.Src == store.SessionToolStats(sessionPath) }) {
 		t.Fatalf("toolstats sidecar missing from the derived list")
 	}
 }

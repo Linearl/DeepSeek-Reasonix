@@ -1,4 +1,6 @@
-package main
+package session
+
+// 迁移自根（tl2011 S2 追加段：trash 恢复族，零批外依赖随包）；分层归属=域服务。
 
 import (
 	"fmt"
@@ -9,15 +11,15 @@ import (
 	"reasonix/internal/store"
 )
 
-func restoreTrashedSessionFile(dir, path string) error {
-	_, key, itemDir, err := validateTrashedSessionPath(dir, path)
+func RestoreTrashedSessionFile(dir, path string) error {
+	_, key, itemDir, err := ValidateTrashedSessionPath(dir, path)
 	if err != nil {
 		return err
 	}
 	target := filepath.Join(dir, key)
 	replaceDiscardableTranscript := false
 	if _, err := os.Stat(target); err == nil {
-		discardable, err := liveSessionDiscardable(target)
+		discardable, err := LiveSessionDiscardable(target)
 		if err != nil {
 			return err
 		}
@@ -35,19 +37,19 @@ func restoreTrashedSessionFile(dir, path string) error {
 	if err := checkRestoreSessionArtifactConflicts(dir, itemDir, target, key, replaceDiscardableTranscript); err != nil {
 		return err
 	}
-	if err := checkRestoreSubagentConflicts(dir, itemDir); err != nil {
+	if err := CheckRestoreSubagentConflicts(dir, itemDir); err != nil {
 		return err
 	}
 	if replaceDiscardableTranscript {
-		if err := removeDesktopSessionArtifacts(target); err != nil {
+		if err := RemoveDesktopSessionArtifacts(target); err != nil {
 			return err
 		}
 	}
 	if err := os.MkdirAll(dir, 0o755); err != nil {
 		return err
 	}
-	for _, artifact := range sessionTrashArtifacts(target, key) {
-		if err := movePathIfExists(filepath.Join(itemDir, artifact.name), artifact.src); err != nil {
+	for _, artifact := range SessionTrashArtifacts(target, key) {
+		if err := MovePathIfExists(filepath.Join(itemDir, artifact.Name), artifact.Src); err != nil {
 			return err
 		}
 	}
@@ -58,7 +60,7 @@ func restoreTrashedSessionFile(dir, path string) error {
 	if err := restoreSweptStragglers(dir, itemDir, target, key); err != nil {
 		return err
 	}
-	if err := restoreSubagentArtifacts(dir, itemDir); err != nil {
+	if err := RestoreSubagentArtifacts(dir, itemDir); err != nil {
 		return err
 	}
 	return os.RemoveAll(itemDir)
@@ -86,7 +88,7 @@ func restoreSweptStragglers(dir, itemDir, target, key string) error {
 		if keyStem != targetStem {
 			dstName = targetStem + strings.TrimPrefix(name, keyStem)
 		}
-		if err := movePathIfExists(filepath.Join(itemDir, name), filepath.Join(dir, dstName)); err != nil {
+		if err := MovePathIfExists(filepath.Join(itemDir, name), filepath.Join(dir, dstName)); err != nil {
 			return err
 		}
 	}
@@ -103,12 +105,12 @@ func restoreSweptStragglers(dir, itemDir, target, key string) error {
 // straggler form: stem-prefixed bucket entries outside the inventory must
 // find their mapped destinations free too.
 func checkRestoreSessionArtifactConflicts(dir, itemDir, target, key string, allowDiscardableTranscript bool) error {
-	for _, artifact := range sessionTrashArtifacts(target, key) {
-		if allowDiscardableTranscript && artifact.src == target {
+	for _, artifact := range SessionTrashArtifacts(target, key) {
+		if allowDiscardableTranscript && artifact.Src == target {
 			continue
 		}
-		if _, err := os.Lstat(artifact.src); err == nil {
-			return fmt.Errorf("session artifact already exists: %s", artifact.name)
+		if _, err := os.Lstat(artifact.Src); err == nil {
+			return fmt.Errorf("session artifact already exists: %s", artifact.Name)
 		} else if !os.IsNotExist(err) {
 			return err
 		}

@@ -1,9 +1,10 @@
-package main
+package session
+
+// 迁移自根（tl2011 S2 测试随迁：域逻辑测试随主体入包，tl1942 §7-3 选项③）。
 
 import (
 	"errors"
 	"os"
-	"path/filepath"
 	"regexp"
 	"strings"
 	"testing"
@@ -17,12 +18,12 @@ import (
 
 func holderIdentityAliveForTest(t *testing.T, alive func(int) bool, image func(int) (string, string)) {
 	t.Helper()
-	origAlive := desktopLeaseAlive
-	desktopLeaseAlive = alive
+	origAlive := DesktopLeaseAlive
+	DesktopLeaseAlive = alive
 	origImage := agent.ProcessImageName
 	agent.ProcessImageName = image
 	t.Cleanup(func() {
-		desktopLeaseAlive = origAlive
+		DesktopLeaseAlive = origAlive
 		agent.ProcessImageName = origImage
 	})
 }
@@ -55,14 +56,14 @@ func TestSessionLeaseHolderClassBranches(t *testing.T) {
 	}
 	for name, tc := range cases {
 		info := &agent.SessionLeaseInfo{PID: tc.pid}
-		if got := sessionLeaseHolderClass(info, desktopLeaseAlive); got != tc.want {
+		if got := SessionLeaseHolderClass(info, DesktopLeaseAlive); got != tc.want {
 			t.Fatalf("%s: class = %q, want %q", name, got, tc.want)
 		}
 	}
-	if got := sessionLeaseHolderClass(nil, desktopLeaseAlive); got != "unknown" {
+	if got := SessionLeaseHolderClass(nil, DesktopLeaseAlive); got != "unknown" {
 		t.Fatalf("nil info class = %q, want unknown", got)
 	}
-	if got := sessionLeaseHolderClass(&agent.SessionLeaseInfo{PID: 0}, desktopLeaseAlive); got != "unknown" {
+	if got := SessionLeaseHolderClass(&agent.SessionLeaseInfo{PID: 0}, DesktopLeaseAlive); got != "unknown" {
 		t.Fatalf("pid-0 class = %q, want unknown", got)
 	}
 }
@@ -95,7 +96,7 @@ func TestSessionLeaseHolderBlockCarriesFullIdentity(t *testing.T) {
 		AcquiredAt: time.Date(2026, 11, 3, 4, 34, 56, 0, time.UTC),
 		WriterID:   "writer-abc",
 	}
-	block := sessionLeaseHolderBlock("live", info)
+	block := SessionLeaseHolderBlock("live", info)
 	fields := parseHolderBlock(t, block)
 	for k, want := range map[string]string{
 		"class":    "live",
@@ -110,7 +111,7 @@ func TestSessionLeaseHolderBlockCarriesFullIdentity(t *testing.T) {
 			t.Fatalf("block field %s = %q, want %q (block: %s)", k, fields[k], want, block)
 		}
 	}
-	if sessionLeaseHolderBlock("live", nil) != "" {
+	if SessionLeaseHolderBlock("live", nil) != "" {
 		t.Fatal("nil info must produce no block so the text degrades to the plain sentinel")
 	}
 }
@@ -120,7 +121,7 @@ func TestSessionLeaseBusyDetailPrefixesHolderBlock(t *testing.T) {
 		return "reasonix-desktop.exe", `C:\Program Files\Reasonix\reasonix-desktop.exe`
 	})
 	leaseErr := &agent.SessionLeaseError{Path: "C:\\hidden\\session.jsonl", Info: &agent.SessionLeaseInfo{PID: 4321, Hostname: "H"}}
-	detail := sessionLeaseBusyDetail(&sessionLeaseHeldBusyError{cause: leaseErr})
+	detail := SessionLeaseBusyDetail(&SessionLeaseHeldBusyError{Cause: leaseErr})
 	if !strings.HasPrefix(detail, "[reasonix-holder ") {
 		t.Fatalf("detail must start with the machine holder block, got %q", detail)
 	}
@@ -140,49 +141,13 @@ func TestSessionLeaseBusyDetailReusedPidNamesOwnerProgram(t *testing.T) {
 	holderIdentityAliveForTest(t, func(int) bool { return true }, func(int) (string, string) {
 		return "indexer-pro.exe", `C:\tools\indexer-pro.exe`
 	})
-	detail := sessionLeaseBusyDetail(&sessionLeaseHeldBusyError{cause: &agent.SessionLeaseError{Path: "p", Info: &agent.SessionLeaseInfo{PID: 5555}}})
+	detail := SessionLeaseBusyDetail(&SessionLeaseHeldBusyError{Cause: &agent.SessionLeaseError{Path: "p", Info: &agent.SessionLeaseInfo{PID: 5555}}})
 	if !strings.Contains(detail, "stale lease record") || !strings.Contains(detail, "indexer-pro.exe") {
 		t.Fatalf("reused-pid detail = %q, must name the stale record and the owning program", detail)
 	}
-	classification := sessionLeaseBusyClassification(&sessionLeaseHeldBusyError{cause: &agent.SessionLeaseError{Path: "p", Info: &agent.SessionLeaseInfo{PID: 5555}}})
-	if !errors.Is(classification, errSessionBusyZombie) {
+	classification := SessionLeaseBusyClassification(&SessionLeaseHeldBusyError{Cause: &agent.SessionLeaseError{Path: "p", Info: &agent.SessionLeaseInfo{PID: 5555}}})
+	if !errors.Is(classification, ErrSessionBusyZombie) {
 		t.Fatalf("a reused pid is a stale record and must classify into the zombie sentinel family, got %v", classification)
-	}
-}
-
-// ProbeSessionOccupancy: a real in-process lease makes the probe answer busy
-// with the self class; after release it answers not busy.
-func TestProbeSessionOccupancySelfHeldLease(t *testing.T) {
-	app := &App{}
-	dir := t.TempDir()
-	sessionPath := filepath.Join(dir, "probe-target.jsonl")
-	if err := os.WriteFile(sessionPath, nil, 0o644); err != nil {
-		t.Fatal(err)
-	}
-	if app.ProbeSessionOccupancy(sessionPath).Busy {
-		t.Fatal("a fresh session must probe not busy")
-	}
-	lease, err := agent.TryAcquireSessionLease(sessionPath)
-	if err != nil {
-		t.Fatalf("lease acquire failed: %v", err)
-	}
-	defer lease.Release()
-	probe := app.ProbeSessionOccupancy(sessionPath)
-	if !probe.Busy || probe.Class != "self" || probe.PID == 0 {
-		t.Fatalf("self-held probe = %+v, want busy self with pid", probe)
-	}
-	// tl1367-fix defect B: the self guidance names THIS window and the real
-	// next step (close the session tab / stop the run) — never "another
-	// runtime/window".
-	if probe.Detail == "" || !strings.Contains(probe.Detail, "running in this Reasonix window") {
-		t.Fatalf("probe detail = %q, want the self-holder sentence", probe.Detail)
-	}
-	if strings.Contains(probe.Detail, "another runtime") || strings.Contains(probe.Detail, "another Reasonix window") {
-		t.Fatalf("probe detail = %q, must not misdirect to another runtime/window", probe.Detail)
-	}
-	lease.Release()
-	if app.ProbeSessionOccupancy(sessionPath).Busy {
-		t.Fatal("after release the probe must answer not busy")
 	}
 }
 
@@ -193,15 +158,15 @@ func TestProbeSessionOccupancySelfHeldLease(t *testing.T) {
 // message must carry the machine-readable holder block (same text the batch
 // failure list renders), while both compat faces stay reachable.
 func TestSessionLeaseHeldBusyErrorMessageCarriesHolderBlock(t *testing.T) {
-	restoreAlive := desktopLeaseAlive
-	desktopLeaseAlive = func(int) bool { return true }
-	defer func() { desktopLeaseAlive = restoreAlive }()
+	restoreAlive := DesktopLeaseAlive
+	DesktopLeaseAlive = func(int) bool { return true }
+	defer func() { DesktopLeaseAlive = restoreAlive }()
 
 	selfErr := &agent.SessionLeaseError{
 		Path: "session.jsonl",
 		Info: &agent.SessionLeaseInfo{PID: os.Getpid(), WriterID: "writer-x", Hostname: "host-x"},
 	}
-	msg := (&sessionLeaseHeldBusyError{cause: selfErr}).Error()
+	msg := (&SessionLeaseHeldBusyError{Cause: selfErr}).Error()
 	if !strings.Contains(msg, `[reasonix-holder class="self"`) {
 		t.Fatalf("message missing self holder block: %q", msg)
 	}
@@ -211,9 +176,9 @@ func TestSessionLeaseHeldBusyErrorMessageCarriesHolderBlock(t *testing.T) {
 
 	// Compat faces: the sentinel classification and the original lease error
 	// both stay reachable through Unwrap/errors.
-	wrapped := &sessionLeaseHeldBusyError{cause: selfErr}
-	if !errors.Is(wrapped, errSessionBusyElsewhere) {
-		t.Fatal("errors.Is(errSessionBusyElsewhere) failed on the wrapped refusal")
+	wrapped := &SessionLeaseHeldBusyError{Cause: selfErr}
+	if !errors.Is(wrapped, ErrSessionBusyElsewhere) {
+		t.Fatal("errors.Is(ErrSessionBusyElsewhere) failed on the wrapped refusal")
 	}
 	var leaseErr *agent.SessionLeaseError
 	if !errors.As(wrapped, &leaseErr) || leaseErr.Info == nil || leaseErr.Info.PID != os.Getpid() {
@@ -223,8 +188,8 @@ func TestSessionLeaseHeldBusyErrorMessageCarriesHolderBlock(t *testing.T) {
 	// No usable identity (tl1383): the message renders the leftover copy —
 	// never the "another window" fallback, whose guidance (close the other
 	// window) is unexecutable when nobody can name the holder.
-	bare := (&sessionLeaseHeldBusyError{cause: &agent.SessionLeaseError{Path: "session.jsonl"}}).Error()
-	if bare != errSessionBusyUnidentifiedHolder.Error() {
-		t.Fatalf("identity-less message = %q, want the leftover copy %q", bare, errSessionBusyUnidentifiedHolder.Error())
+	bare := (&SessionLeaseHeldBusyError{Cause: &agent.SessionLeaseError{Path: "session.jsonl"}}).Error()
+	if bare != ErrSessionBusyUnidentifiedHolder.Error() {
+		t.Fatalf("identity-less message = %q, want the leftover copy %q", bare, ErrSessionBusyUnidentifiedHolder.Error())
 	}
 }

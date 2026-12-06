@@ -1,4 +1,6 @@
-package main
+package session
+
+// 迁移自根（tl2011 S2c，会话工件清除族；topic 索引/标记失效经 host hook 注入）；分层归属=域服务。
 
 import (
 	"fmt"
@@ -11,7 +13,7 @@ import (
 	"reasonix/internal/store"
 )
 
-func removeDesktopSessionArtifactsWithGuard(path string, guard *agent.SessionRemovalGuard) error {
+func RemoveDesktopSessionArtifactsWithGuard(path string, guard *agent.SessionRemovalGuard) error {
 	if strings.TrimSpace(path) == "" {
 		return nil
 	}
@@ -20,17 +22,17 @@ func removeDesktopSessionArtifactsWithGuard(path string, guard *agent.SessionRem
 	}
 	defer guard.Release()
 	dir := filepath.Dir(path)
-	if err := invalidateTopicDirMarkers(dir); err != nil {
+	if err := callTopicDirMarkerInvalidator(dir); err != nil {
 		return err
 	}
-	defer invalidateTopicSessionIndexForPath(path)
+	defer callTopicSessionIndexInvalidator(path)
 	// tl1442-ext: the full store inventory, counted in the same key format as
 	// every other deletion chain, plus the hard form of the stem-prefix
 	// catch-all sweep (the /clear chain has no bucket — unlisted shapes are
 	// removed outright instead of moved).
 	var report agent.TrashMoveReport
 	stem := strings.TrimSuffix(filepath.Base(path), store.SessionTranscriptSuffix)
-	for _, artifact := range sessionOwnedArtifactPaths(path) {
+	for _, artifact := range SessionOwnedArtifactPaths(path) {
 		if strings.TrimSpace(artifact) == "" {
 			continue
 		}
@@ -60,14 +62,27 @@ func removeDesktopSessionArtifactsWithGuard(path string, guard *agent.SessionRem
 	if err := guard.RemoveSidecarsAndRelease(); err != nil {
 		return err
 	}
-	if err := removeSessionDisplay(dir, path); err != nil {
+	if err := RemoveSessionDisplay(dir, path); err != nil {
 		return err
 	}
-	if err := removeSessionPlannerDisplay(dir, path); err != nil {
+	if err := RemoveSessionPlannerDisplay(dir, path); err != nil {
 		return err
 	}
 	if err := agent.DeleteSubagentsByParent(dir, agent.BranchID(path)); err != nil {
 		return err
 	}
 	return agent.ClearCleanupPending(path)
+}
+
+// RemoveDesktopSessionArtifacts 抽取自根 app_session_delete.go（tl2011 S2c；
+// app_session_delete.go 重流程留根，本件为薄入口委托 WithGuard 变体）。
+func RemoveDesktopSessionArtifacts(path string) error {
+	if strings.TrimSpace(path) == "" {
+		return nil
+	}
+	guard, err := AcquireSessionRemovalGuardForOp("session_delete", path)
+	if err != nil {
+		return err
+	}
+	return RemoveDesktopSessionArtifactsWithGuard(path, guard)
 }

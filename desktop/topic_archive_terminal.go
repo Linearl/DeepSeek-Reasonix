@@ -282,7 +282,7 @@ func removeSessionOwnedResidue(sessionPath, key string) {
 		}
 	}
 	for _, artifact := range sessionTrashArtifacts(sessionPath, key) {
-		tear(artifact.src, filepath.Base(artifact.src))
+		tear(artifact.Src, filepath.Base(artifact.Src))
 	}
 	tear(store.SessionLeaseInfo(sessionPath), "lease_identity")
 	tear(store.SessionLeaseLock(sessionPath), "lease_lock")

@@ -216,7 +216,7 @@ func acquireTopicArchiveOwnership(a *App, targets []topicTrashTarget, removed []
 				// used to sever the errors.As chain — the refusal log degraded
 				// to holder_class=unknown pid=0 and the frontend lost the
 				// holder block.
-				return nil, &sessionLeaseHeldBusyError{cause: err}
+				return nil, &sessionLeaseHeldBusyError{Cause: err}
 			}
 			slog.Warn("desktop: topic archive lease conversion failed, falling back to non-runtime guard",
 				"session", target.sessionPath, "err", err)

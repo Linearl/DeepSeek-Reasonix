@@ -102,7 +102,7 @@ func (a *App) TrashTopicForce(topicID string) error {
 		// that exist (report the log / restart and archive before opening).
 		// Deliberately NOT wrapped in topicArchiveForceableError: the frontend
 		// must not re-offer the button the user just clicked.
-		return &sessionLeaseHeldBusyAfterForceError{cause: err}
+		return &sessionLeaseHeldBusyAfterForceError{Cause: err}
 	}
 	return err
 }

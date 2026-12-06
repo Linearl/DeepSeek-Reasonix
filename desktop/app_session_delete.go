@@ -6,6 +6,7 @@ import (
 	"log/slog"
 	"os"
 	"path/filepath"
+	"reasonix/desktop/internal/desktop/session"
 	"strings"
 	"time"
 
@@ -147,15 +148,10 @@ func (a *App) installClearedSessionReplacement(tab *WorkspaceTab, newCtrl *contr
 	return a.bumpAndSnapshotSessionClear(tab), nil
 }
 
+// removeDesktopSessionArtifacts：实现迁 internal/desktop/session（tl2011 S2c）；
+// 本壳为 main 侧委托（本文件两处消费点零改动）。
 func removeDesktopSessionArtifacts(path string) error {
-	if strings.TrimSpace(path) == "" {
-		return nil
-	}
-	guard, err := acquireSessionRemovalGuardForOp("session_delete", path)
-	if err != nil {
-		return err
-	}
-	return removeDesktopSessionArtifactsWithGuard(path, guard)
+	return session.RemoveDesktopSessionArtifacts(path)
 }
 
 // clearSessionBuildOptions assembles the boot options for the replacement

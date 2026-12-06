@@ -4289,3 +4289,23 @@ func NewTabEventSink(tabID string, host Host, ctx context.Context) *TabEventSink
 	s := &TabEventSink{TabID: tabID, Host: host, Ctx: ctx}
 	return s
 }
+
+// CloneHistoryMessages 深拷贝消息切片（MemoryCitations/ToolCalls 逐项复制）。
+// tl2011 S2：sessions.go 基座簇迁 internal/desktop/session 后双方共用本件
+// （main 侧 cloneHistoryMessages 为委托壳，session 包直调）；迁移前语义逐字保留。
+func CloneHistoryMessages(in []HistoryMessage) []HistoryMessage {
+	if len(in) == 0 {
+		return nil
+	}
+	out := make([]HistoryMessage, len(in))
+	copy(out, in)
+	for i := range out {
+		if len(in[i].MemoryCitations) > 0 {
+			out[i].MemoryCitations = append([]provider.MemoryCitation(nil), in[i].MemoryCitations...)
+		}
+		if len(in[i].ToolCalls) > 0 {
+			out[i].ToolCalls = append([]HistoryToolCall(nil), in[i].ToolCalls...)
+		}
+	}
+	return out
+}

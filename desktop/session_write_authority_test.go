@@ -1,6 +1,7 @@
 package main
 
 import (
+	"reasonix/desktop/internal/desktop/session"
 	"errors"
 	"os"
 	"path/filepath"
@@ -167,14 +168,14 @@ func TestRestoreTabWriteAuthorityAfterStaleRefusesLiveHolder(t *testing.T) {
 // 活 pid / 本进程 → errSessionBusyElsewhere 原样。
 // tl1383：无身份（Info nil / pid 0）→ errSessionBusyUnidentifiedHolder——
 // 持有者不可识别时绝不给「another window」文案。
-// tl1367：分类链读 desktopLeaseAlive（desktop 接缝）与 ProcessLooksLikeSelf，
+// tl1367：分类链读 session.DesktopLeaseAlive（desktop 接缝）与 ProcessLooksLikeSelf，
 // 两处一并换掉；活 pid 身份不可解析时保守按活处理（live 分支不变）。
 func TestSessionLeaseBusyClassification(t *testing.T) {
 	orig := agent.ProcessAlive
-	origDesktop := desktopLeaseAlive
+	origDesktop := session.DesktopLeaseAlive
 	defer func() {
 		agent.ProcessAlive = orig
-		desktopLeaseAlive = origDesktop
+		session.DesktopLeaseAlive = origDesktop
 	}()
 
 	cases := []struct {
@@ -192,7 +193,7 @@ func TestSessionLeaseBusyClassification(t *testing.T) {
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
 			agent.ProcessAlive = tc.alive
-			desktopLeaseAlive = tc.alive
+			session.DesktopLeaseAlive = tc.alive
 			got := sessionLeaseBusyClassification(&agent.SessionLeaseError{Path: "p", Info: tc.info})
 			if !errors.Is(got, tc.want) {
 				t.Fatalf("classification = %v, want %v", got, tc.want)
