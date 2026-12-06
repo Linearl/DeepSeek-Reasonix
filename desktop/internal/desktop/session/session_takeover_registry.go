@@ -164,7 +164,9 @@ func NewTakeoverRegistry() *TakeoverRegistry {
 
 // MirrorForKey 查注册表（原 takeoverMirrorForKey）。
 func (r *TakeoverRegistry) MirrorForKey(key string) *TakeoverMirror {
-	if key == "" {
+	// nil 注册表容忍（R1 wake==nil 同款）：&App{} 字面量测试实例无注册表，
+	// 旧 nil map 读=零值，此处保形返回 nil。
+	if r == nil || key == "" {
 		return nil
 	}
 	r.Mu.Lock()
@@ -174,6 +176,9 @@ func (r *TakeoverRegistry) MirrorForKey(key string) *TakeoverMirror {
 
 // SnapshotMirrors 快照全部镜像（原 snapshotTakeoverMirrors）。
 func (r *TakeoverRegistry) SnapshotMirrors() []*TakeoverMirror {
+	if r == nil {
+		return nil
+	}
 	r.Mu.Lock()
 	mirrors := make([]*TakeoverMirror, 0, len(r.Mirrors))
 	for _, m := range r.Mirrors {
@@ -207,6 +212,11 @@ func (r *TakeoverRegistry) EndAllMirrors() {
 // BeginAdoptReservation 是 beginTakeoverAdopt 的注册表半段：占用检查+递增修订号
 // 领取（原 takeoverMu 半段，逐字换锁）。main 壳已完成 tab/sink/epoch 快照装配。
 func (r *TakeoverRegistry) BeginAdoptReservation(key string, fence TakeoverAdoptFence) (TakeoverAdoptFence, bool) {
+	// nil 注册表=无宿主降级拒绝（&App{} 测试实例；旧代码懒初始化后可走通，
+	// 但零值 App 上收养本就无生命周期管理，拒绝=安全降级）。
+	if r == nil {
+		return TakeoverAdoptFence{}, false
+	}
 	r.Mu.Lock()
 	defer r.Mu.Unlock()
 	if r.Mirrors[key] != nil {
@@ -223,6 +233,9 @@ func (r *TakeoverRegistry) BeginAdoptReservation(key string, fence TakeoverAdopt
 // DropAdoptReservation 是 adopt 协议体的 defer 清理（原 adoptSessionFromLocalServeOnce
 // 的 defer 块）：协议未走到 commit 时回收本次修订号。
 func (r *TakeoverRegistry) DropAdoptReservation(key string, revision uint64) {
+	if r == nil {
+		return
+	}
 	r.Mu.Lock()
 	if r.AdoptRevisions[key] == revision && r.Mirrors[key] == nil {
 		delete(r.AdoptRevisions, key)
@@ -235,6 +248,9 @@ func (r *TakeoverRegistry) DropAdoptReservation(key string, revision uint64) {
 // goroutine。调用方（main 壳）已持 runtimeRebuildMu 并完成 tab/epoch 校验——
 // runtimeRebuildMu 关闭「校验到挂载」的最后一隙（原注释随走）。
 func CommitAdoptPublish(reg *TakeoverRegistry, host *TakeoverHost, fence TakeoverAdoptFence, key, tabID, sessionPath string, record TakeoverServeRecord, client *http.Client, grant TakeoverGrant) bool {
+	if reg == nil {
+		return false
+	}
 	m := newTakeoverMirror(host, reg, key, tabID, sessionPath, fence.Sink, record, client, grant)
 	reg.Mu.Lock()
 	currentRevision := reg.AdoptRevisions[key]
@@ -256,7 +272,9 @@ func CommitAdoptPublish(reg *TakeoverRegistry, host *TakeoverHost, fence Takeove
 // RegisterTakeoverMirror 注册（或换绑）会话镜像（原 registerTakeoverMirror 逐字
 // 换锁+host 回调）。末尾经 host.AttachTakeoverMirror 回 main 壳完成 sink 对接。
 func RegisterTakeoverMirror(reg *TakeoverRegistry, host *TakeoverHost, key, tabID, sessionPath string, record TakeoverServeRecord, client *http.Client, grant TakeoverGrant) {
-	if key == "" {
+	// nil 注册表=降级跳过（&App{} 测试实例；旧代码懒初始化 map，零值 App 上
+	// 注册的镜像无 shutdown 链，保留=孤儿 goroutine，跳过=安全降级）。
+	if reg == nil || key == "" {
 		return
 	}
 	var m *TakeoverMirror
@@ -306,7 +324,10 @@ func callAttachTakeoverMirror(host *TakeoverHost, tabID, sessionPath string) {
 // RLock 内装配后传入——「 Called after every successful (re)bind so a deferred
 // rebuild or a later session switch keeps the wiring true.」（原注释随走）
 func AttachTakeoverMirror(reg *TakeoverRegistry, key, tabID string, sink *tabcore.TabEventSink) {
-	if key == "" {
+	// nil 注册表=降级跳过（&App{} 测试实例的启动发布路径——
+	// TestDeleteSessionClearsRemovedRuntimeSessionPath 实测判例：旧 nil map
+	// 读=no-op，此处保形）。
+	if reg == nil || key == "" {
 		return
 	}
 	reg.Mu.Lock()
@@ -335,6 +356,9 @@ const ServeProbeBackoffWindow = 60 * time.Second
 
 // Fresh 过滤仍处退避窗内的 serve（原 serveProbesFresh 逐字换锁）。
 func (p *ServeProbeBackoff) Fresh(records []TakeoverServeRecord) []TakeoverServeRecord {
+	if p == nil {
+		return records
+	}
 	p.Mu.Lock()
 	defer p.Mu.Unlock()
 	if p.Until == nil {
@@ -353,6 +377,9 @@ func (p *ServeProbeBackoff) Fresh(records []TakeoverServeRecord) []TakeoverServe
 
 // NoteFailure 登记一次握手失败、开启退避窗（原 noteServeProbeFailure 逐字换锁）。
 func (p *ServeProbeBackoff) NoteFailure(base string) {
+	if p == nil {
+		return
+	}
 	p.Mu.Lock()
 	if p.Until == nil {
 		p.Until = map[string]time.Time{}

@@ -22,9 +22,7 @@ package main
 
 import (
 	"context"
-	"encoding/json"
 	"fmt"
-	"io"
 	"log/slog"
 	"net/http"
 	"strings"
@@ -34,41 +32,16 @@ import (
 	"reasonix/internal/agent"
 )
 
-// findTakeoverTarget scans resident serves for one holding (or mirroring) the
-// session, and returns a ready-to-use client for it.
-//（原注释随走；发现/客户端/所有权协议经包，probe 退避经壳）
+// findTakeoverTarget 壳（体=session.FindTakeoverTarget；serve 扫描/probe 退避
+// 协议本体 T2 出包）。
 func (a *App) findTakeoverTarget(ctx context.Context, sessionPath string) (takeoverServeRecord, *http.Client, SessionTakeoverView, error) {
-	records := discoverLocalTakeoverServesForMirror()
-	// Handshake failures back off: a serve whose token file was rotated by a
-	// later bootstrap would otherwise burn a failed login every probe.
-	records = a.serveProbesFresh(records)
-	var lastErr error
-	for _, record := range records {
-		client, err := session.TakeoverClient(ctx, a.takeoverHost(), record)
-		if err != nil {
-			a.noteServeProbeFailure(record.Base)
-			lastErr = err
-			continue
-		}
-		view, err := takeoverOwnership(ctx, client, record.Base, sessionPath)
-		if err != nil {
-			lastErr = err
-			continue
-		}
-		if view.Holder == "serve" && !view.Mirrored {
-			return record, client, view, nil
-		}
-	}
-	if lastErr != nil {
-		return takeoverServeRecord{}, nil, SessionTakeoverView{}, fmt.Errorf("no reachable local serve holds this session: %w", lastErr)
-	}
-	return takeoverServeRecord{}, nil, SessionTakeoverView{}, fmt.Errorf("no resident serve on this machine holds this session")
+	return session.FindTakeoverTarget(ctx, a.takeover, a.takeoverHost(), sessionPath)
 }
 
 // QuerySessionTakeover reports whether the lease-blocked tab's session can be
 // taken over from a local serve, plus the occupancy details the confirmation
 // dialog shows (remote attached, turn running, holder identity).
-//（原注释随走；wails 导出面签名保形）
+// （原注释随走；wails 导出面签名保形）
 func (a *App) QuerySessionTakeover(tabID string) (*SessionTakeoverView, error) {
 	tab := a.tabByID(tabID)
 	if tab == nil {
@@ -115,7 +88,7 @@ func (a *App) QuerySessionTakeover(tabID string) (*SessionTakeoverView, error) {
 // TakeoverSession performs the confirmed takeover: Serve releases the session
 // (draining or cancelling its active turn per mode) and the tab's deferred
 // rebuild picks the now-free lease up. mode is "wait" or "interrupt".
-//（原注释随走；wails 导出面签名保形；rebuild 事务留 main）
+// （原注释随走；wails 导出面签名保形；rebuild 事务留 main）
 func (a *App) TakeoverSession(tabID, mode string) error {
 	tab := a.tabByID(tabID)
 	if tab == nil {
@@ -165,29 +138,9 @@ func (a *App) TakeoverSession(tabID, mode string) error {
 	if view.Mirrored || view.Holder != "serve" {
 		return fmt.Errorf("serve no longer holds this session (%s)", view.Holder)
 	}
-	body, err := json.Marshal(map[string]any{
-		"sessionPath":    path,
-		"targetWriterId": agent.SessionWriterID(),
-		"force":          true,
-		"mode":           mode,
-		"timeoutMs":      takeoverHandoffTimeout.Milliseconds(),
-	})
+	grant, err := session.RequestTakeoverHandoff(ctx, a.takeoverHost(), record, client, path, mode)
 	if err != nil {
 		return err
-	}
-	rawURL := serveURL(record.Base, "/handoff")
-	resp, err := serveDo(ctx, client, http.MethodPost, rawURL, body)
-	if err != nil {
-		return fmt.Errorf("takeover handoff: %w", err)
-	}
-	defer resp.Body.Close()
-	respBody, _ := io.ReadAll(io.LimitReader(resp.Body, 1<<16))
-	if resp.StatusCode != http.StatusOK {
-		return fmt.Errorf("takeover handoff: %s", strings.TrimSpace(string(respBody)))
-	}
-	var grant takeoverGrant
-	if err := json.Unmarshal(respBody, &grant); err != nil || grant.MirrorID == "" || grant.HandoffID == "" || grant.SourceWriterID == "" {
-		return fmt.Errorf("takeover handoff: invalid grant")
 	}
 	if grant.TargetWriterID != agent.SessionWriterID() {
 		a.endFailedTakeover(record, client, grant)
@@ -273,7 +226,7 @@ func (a *App) TakeoverSession(tabID, mode string) error {
 // tab still owns its lease. The controller snapshot has already completed in
 // shutdownBody; a failed reservation leaves the lease installed so the normal
 // release fallback can still make progress.
-//（原注释随走；体原样留 main——shutdown 编排，注册表查询经壳）
+// （原注释随走；体原样留 main——shutdown 编排，注册表查询经壳）
 func (a *App) returnTakeoverLeaseForShutdown(tab *WorkspaceTab) bool {
 	if tab == nil {
 		return false
@@ -303,7 +256,7 @@ func (a *App) returnTakeoverLeaseForShutdown(tab *WorkspaceTab) bool {
 // using the same liveness notion as sessionParentLive. Mirrors outlive tab
 // rebuilds, so lease-affecting actions must resolve the tab through the
 // session rather than a snapshotted tab ID.
-//（原注释随走；体原样留 main=App.mu 扫描纪律面，镜像 demote 经 host.TabHoldingSession 回调）
+// （原注释随走；体原样留 main=App.mu 扫描纪律面，镜像 demote 经 host.TabHoldingSession 回调）
 func (a *App) tabHoldingSession(sessionPath string) *WorkspaceTab {
 	key := sessionRuntimeKey(sessionPath)
 	if a == nil || key == "" {

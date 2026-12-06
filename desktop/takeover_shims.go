@@ -69,16 +69,6 @@ func (a *App) endFailedTakeover(record takeoverServeRecord, client *http.Client,
 	session.EndFailedTakeover(a.takeoverHost(), record, client, grant)
 }
 
-// serveProbesFresh 原 App 方法（probe 退避状态随注册表换代）。
-func (a *App) serveProbesFresh(records []takeoverServeRecord) []takeoverServeRecord {
-	return a.takeover.ServeProbes.Fresh(records)
-}
-
-// noteServeProbeFailure 原 App 方法。
-func (a *App) noteServeProbeFailure(base string) {
-	a.takeover.ServeProbes.NoteFailure(base)
-}
-
 // registerTakeoverMirror 原 App 方法（体迁 session.RegisterTakeoverMirror）。
 func (a *App) registerTakeoverMirror(key, tabID, sessionPath string, record takeoverServeRecord, client *http.Client, grant takeoverGrant) {
 	session.RegisterTakeoverMirror(a.takeover, a.takeoverHost(), key, tabID, sessionPath, record, client, grant)
@@ -87,7 +77,7 @@ func (a *App) registerTakeoverMirror(key, tabID, sessionPath string, record take
 // attachTakeoverMirror points the tab's current sink at its mirror, if one is
 // registered for the session. Called after every successful (re)bind so a
 // deferred rebuild or a later session switch keeps the wiring true.
-//（原注释随走；sink 快照在本壳 a.mu.RLock 内装配——锁获取点留 main）
+// （原注释随走；sink 快照在本壳 a.mu.RLock 内装配——锁获取点留 main）
 func (a *App) attachTakeoverMirror(tabID, sessionPath string) {
 	key := sessionRuntimeKey(sessionPath)
 	if key == "" {
