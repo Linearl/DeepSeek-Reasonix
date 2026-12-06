@@ -151,6 +151,9 @@ export interface SettingsView {
   // Task 790: resident ACP listener (ships off; the listener arms at desktop
   // boot — restart to apply).
   experimentalCDPDebugPort?: boolean;
+  // tl2061：CDP 端口偏好读数——0 = 随机回环端口（默认=现行为），1-65535 =
+  // 固定回环端口（占用回退随机+WARN）；重启生效。
+  cdpDebugPort?: number;
   experimentalACPListen?: boolean;
   // Task 385a: lab 回答风格 gate (ships off) + the persisted [agent]
   // output_style the selector reads back ("" = default, no style).

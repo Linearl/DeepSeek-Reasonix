@@ -2218,6 +2218,10 @@ export interface AppBindings extends ToolRecoveryBindings, ModelSettingsBindings
   // Local-server settings page, below the resident ACP listener.
   // Task 790: resident ACP listener (lab switch; listener arms at boot).
   SetExperimentalCDPDebugPort(enabled: boolean): Promise<void>;
+  // tl2061: the CDP endpoint port preference — 0 = random ephemeral loopback
+  // port (shipped default), 1-65535 = fixed loopback port (occupied falls
+  // back to random with a WARN log). Read once at desktop boot.
+  SetCDPDebugPort(port: number): Promise<void>;
   SetExperimentalACPListen(enabled: boolean): Promise<void>;
   SetACPListenPort(port: number): Promise<void>;
   ACPListenStatus(): Promise<ACPListenStatusView>;
@@ -7569,6 +7573,7 @@ function makeMockApp(): AppBindings {
     async GetActivePlanFamily(_tabID?: string) { return ""; },
     async SetExperimentalCompletionSummary() {},
     async SetExperimentalCDPDebugPort() {},
+    async SetCDPDebugPort() {},
     async SetExperimentalACPListen() {},
     async SetACPListenPort() {},
     async ACPListenStatus() {

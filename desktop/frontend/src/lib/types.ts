@@ -2877,6 +2877,8 @@ export interface DesktopStartupSettingsView {
   experimentalQuickCommands?: boolean;
   /** Task 342 / tl1901: WebView2 CDP debug endpoint (loopback-only random port); ships off; restart to apply. */
   experimentalCDPDebugPort?: boolean;
+  /** tl2061: CDP endpoint port preference — 0 = random ephemeral loopback port (shipped default), 1-65535 = fixed loopback port; restart to apply. */
+  cdpDebugPort?: number;
   /** Task 385a: lab 回答风格 gate; ships off; UI surface only. */
   experimentalOutputStyleUI?: boolean;
   /** Task 385a: persisted [agent] output_style ("" = default, no style). */
