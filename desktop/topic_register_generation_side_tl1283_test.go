@@ -50,10 +50,10 @@ func TestRegisterGlobalRefusedForProjectOwnedTopicTL1283(t *testing.T) {
 		t.Fatalf("add project: %v", err)
 	}
 	topicID := "topic_tl1283_chitu_ch02"
-	if err := registerTopic("project", projectRoot, topicRegisterOpts{ensureProject: true}, topicID); err != nil {
+	if err := registerTopic("project", projectRoot, topicRegisterOpts{EnsureProject: true}, topicID); err != nil {
 		t.Fatalf("seed project registration: %v", err)
 	}
-	if err := registerTopic("project", projectRoot, topicRegisterOpts{pinUpdate: true, pinned: true}, topicID); err != nil {
+	if err := registerTopic("project", projectRoot, topicRegisterOpts{PinUpdate: true, Pinned: true}, topicID); err != nil {
 		t.Fatalf("seed project pin: %v", err)
 	}
 	f := loadProjectsFile()
@@ -96,7 +96,7 @@ func TestRegisterGlobalBatchFiltersProjectOwnedTL1283(t *testing.T) {
 	}
 	projectOwned := "topic_tl1283_plot_check"
 	fresh := "topic_tl1283_fresh_global"
-	if err := registerTopic("project", projectRoot, topicRegisterOpts{ensureProject: true}, projectOwned); err != nil {
+	if err := registerTopic("project", projectRoot, topicRegisterOpts{EnsureProject: true}, projectOwned); err != nil {
 		t.Fatalf("seed project registration: %v", err)
 	}
 
@@ -123,10 +123,10 @@ func TestRegisterGlobalFilterChecksProjectPinListTL1283(t *testing.T) {
 		t.Fatalf("add project: %v", err)
 	}
 	topicID := "topic_tl1283_pinned_only"
-	if err := registerTopic("project", projectRoot, topicRegisterOpts{ensureProject: true}, topicID); err != nil {
+	if err := registerTopic("project", projectRoot, topicRegisterOpts{EnsureProject: true}, topicID); err != nil {
 		t.Fatalf("seed project registration: %v", err)
 	}
-	if err := registerTopic("project", projectRoot, topicRegisterOpts{pinUpdate: true, pinned: true}, topicID); err != nil {
+	if err := registerTopic("project", projectRoot, topicRegisterOpts{PinUpdate: true, Pinned: true}, topicID); err != nil {
 		t.Fatalf("seed project pin: %v", err)
 	}
 	// 造「只在 PinnedTopics」的存量态：列表字段测试直写摘除（守卫只扫生产文件）。
@@ -165,7 +165,7 @@ func TestEnsureTopicIndexedRetargetsGlobalRepairToProjectOwnerTL1283(t *testing.
 	}
 	topicID := "topic_tl1283_tab_repair"
 	title := "赤途·ch02狩猎者重构"
-	if err := registerTopic("project", projectRoot, topicRegisterOpts{ensureProject: true}, topicID); err != nil {
+	if err := registerTopic("project", projectRoot, topicRegisterOpts{EnsureProject: true}, topicID); err != nil {
 		t.Fatalf("seed project registration: %v", err)
 	}
 
@@ -203,7 +203,7 @@ func TestRestoreSessionTopicIndexHealsGlobalShellTL1283(t *testing.T) {
 	}
 	topicID := "topic_tl1283_shell_plot_check"
 	title := "剧情核对"
-	if err := registerTopic("project", projectRoot, topicRegisterOpts{ensureProject: true}, topicID); err != nil {
+	if err := registerTopic("project", projectRoot, topicRegisterOpts{EnsureProject: true}, topicID); err != nil {
 		t.Fatalf("seed project registration: %v", err)
 	}
 
@@ -277,7 +277,7 @@ func TestRestoreSessionTopicIndexKeepsContentSessionInPlaceTL1331(t *testing.T) 
 		t.Fatalf("add project: %v", err)
 	}
 	topicID := "topic_tl1331_content_session"
-	if err := registerTopic("project", projectRoot, topicRegisterOpts{ensureProject: true}, topicID); err != nil {
+	if err := registerTopic("project", projectRoot, topicRegisterOpts{EnsureProject: true}, topicID); err != nil {
 		t.Fatalf("seed project registration: %v", err)
 	}
 

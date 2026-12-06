@@ -12,6 +12,8 @@ import (
 	"testing"
 	"time"
 
+	"reasonix/desktop/internal/desktop/topic"
+
 	"reasonix/internal/agent"
 	"reasonix/internal/config"
 	"reasonix/internal/control"
@@ -314,13 +316,13 @@ func TestTrashTopicLegacyMirrorFailureStaysCommittedAndRepairs(t *testing.T) {
 		t.Fatalf("mkdir sessions: %v", err)
 	}
 	writeTopicSessionWithPrompt(t, dir, "metadata-retry.jsonl", topicID, "Metadata retry", projectRoot, "preserve me", time.Now())
-	topicLegacyWriteHookForTest = func(path string) error {
+	topic.TopicLegacyWriteHookForTest = func(path string) error {
 		if path == topicTitleSourcesPath(projectRoot) {
 			return errors.New("injected legacy mirror failure")
 		}
 		return nil
 	}
-	t.Cleanup(func() { topicLegacyWriteHookForTest = nil })
+	t.Cleanup(func() { topic.TopicLegacyWriteHookForTest = nil })
 
 	app := NewApp()
 	if err := app.TrashTopic(topicID); err != nil {
@@ -333,7 +335,7 @@ func TestTrashTopicLegacyMirrorFailureStaysCommittedAndRepairs(t *testing.T) {
 		t.Fatalf("SQLite-committed delete should not create archive retry intent: %v", err)
 	}
 
-	topicLegacyWriteHookForTest = nil
+	topic.TopicLegacyWriteHookForTest = nil
 	if err := setTopicCreatedAt(projectRoot, "topic-live", 1234); err != nil {
 		t.Fatalf("trigger pending mirror repair: %v", err)
 	}

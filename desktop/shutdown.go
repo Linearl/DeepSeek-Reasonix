@@ -115,7 +115,7 @@ func (a *App) shutdownBody() {
 		a.perfMonitor = nil
 	}
 	if a.topicState != nil {
-		defer a.topicState.close()
+		defer a.topicState.Close()
 	}
 	if a.desktopShell.linuxRecovery != nil {
 		a.desktopShell.linuxRecovery.stop()

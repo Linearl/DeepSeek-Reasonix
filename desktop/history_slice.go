@@ -1591,7 +1591,7 @@ func (e HistoryEntry) inlineBytes() int {
 // in that span keeps CreatedAt == 0 and the display omits its timestamp — that
 // is deliberate, because the alternative (replaying the whole session log for
 // the full user list) cost the measured 4.0 s of a 5.0 s startup on a 146 MiB
-// log. historyTimeOverlayFullLookup restores that behaviour for comparison.
+// log. historyTimeOverlayFullLookupEnabled() restores that behaviour for comparison.
 func historyWindowWithPersistedTimes(msgs []provider.Message, sessionPath string, userOffset int) []provider.Message {
 	if len(msgs) == 0 || strings.TrimSpace(sessionPath) == "" {
 		return msgs
@@ -1606,7 +1606,7 @@ func historyWindowWithPersistedTimes(msgs []provider.Message, sessionPath string
 	if !needsPersistedTime {
 		return msgs
 	}
-	if historyTimeOverlayFullLookup {
+	if historyTimeOverlayFullLookupEnabled() {
 		return historyWindowWithPersistedTimesFullLookup(msgs, sessionPath, userOffset)
 	}
 	times := persistedUserTimesForWindow(sessionPath)
@@ -1637,7 +1637,7 @@ func historyWindowWithPersistedTimes(msgs []provider.Message, sessionPath string
 
 // historyWindowWithPersistedTimesFullLookup is the pre-task-123 form: it reads
 // the session's whole user-message list (full log replay) and aligns it with the
-// window by ordinal. Kept behind historyTimeOverlayFullLookup as a retreat; the
+// window by ordinal. Kept behind historyTimeOverlayFullLookupEnabled() as a retreat; the
 // ordinal alignment is also what makes it fragile for windows that are not the
 // newest page, which the id-keyed tail read avoids entirely.
 func historyWindowWithPersistedTimesFullLookup(msgs []provider.Message, sessionPath string, userOffset int) []provider.Message {

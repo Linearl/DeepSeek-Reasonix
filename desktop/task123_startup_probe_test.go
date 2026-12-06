@@ -27,6 +27,8 @@ import (
 	"testing"
 	"time"
 
+	dhist "reasonix/desktop/internal/desktop/history"
+
 	"reasonix/internal/agent"
 	"reasonix/internal/provider"
 	"reasonix/internal/store"
@@ -142,12 +144,12 @@ func task123ProbeStartupHistory(t *testing.T, sessionDir, sessionPath string) {
 		// The retreat path: with historyTimeOverlayFullLookup the same page pays
 		// the full log replay again — the "before" number for the task-123
 		// comparison (4.0 s of the measured 5.0 s startup on a 146 MiB log).
-		historyTimeOverlayFullLookup = true
+		dhist.OverlayFullLookup = true
 		var full HistorySlice
 		fullElapsed := task123ProbeStep(t, "pageHistorySliceSource(index) [full overlay retreat]", func() {
 			full, _ = app.pageHistorySliceSource(src, req, resolver, plannerTurns, nil, sessionPath)
 		})
-		historyTimeOverlayFullLookup = false
+		dhist.OverlayFullLookup = false
 		fullStamped, fullUsers := task123CountStamped(full)
 		t.Logf("    => full-overlay page entries=%d stamped=%d/%d ms=%d", len(full.Entries), fullStamped, fullUsers, fullElapsed.Milliseconds())
 	}

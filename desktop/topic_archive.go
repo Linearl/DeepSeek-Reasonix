@@ -962,8 +962,8 @@ func cleanupTransientBlankTopicRegistration(meta agent.BranchMeta) {
 	// tl1208: 瞬时空壳的注册清理走写口收点——只摘自己 scope（onlyScope
 	// 保留原语义）、不写墓碑（原语义：瞬时空壳可被后续合法登记复活）。
 	_ = unregisterTopic(topicID, topicUnregisterOpts{
-		tombstone: false,
-		onlyScope: &topicScopeRef{scope: scope, root: root},
+		Tombstone: false,
+		OnlyScope: &topicScopeRef{Scope: scope, Root: root},
 	})
 	titleRoot := topicTitleRoot(scope, root)
 	_ = deleteTopicState(titleRoot, topicID)

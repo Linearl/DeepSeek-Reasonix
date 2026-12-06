@@ -9,6 +9,8 @@ import (
 	"testing"
 
 	"reasonix/internal/store"
+
+	"reasonix/desktop/internal/desktop/session"
 )
 
 // tl1793 验收2：对话归档后按 topic 打开不再静默铸空壳。
@@ -27,7 +29,7 @@ import (
 // SessionMeta sidecar).
 func writeArchivedTrashBucket(t *testing.T, dir, key, topicID string) {
 	t.Helper()
-	bucket := filepath.Join(dir, sessionTrashDir, key)
+	bucket := filepath.Join(dir, session.SessionTrashDir, key)
 	if err := os.MkdirAll(bucket, 0o755); err != nil {
 		t.Fatalf("mkdir bucket: %v", err)
 	}

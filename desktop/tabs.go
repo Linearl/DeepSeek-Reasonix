@@ -7073,7 +7073,7 @@ func (a *App) maybeAutoTitleTopic(tab *WorkspaceTab) bool {
 
 // persistence: desktop-projects.json
 
-const desktopProjectsFile = "desktop-projects.json"
+const desktopProjectsFile = tabcore.DesktopProjectsFile
 
 const tabsFileName = "desktop-tabs.json"
 
@@ -8413,7 +8413,7 @@ func (a *App) deleteTopic(topicID string) error {
 
 	// tl1208: 注销走写口收点（全 scope 清扫 + 墓碑）。
 
-	if err := unregisterTopic(topicID, topicUnregisterOpts{tombstone: true}); err != nil {
+	if err := unregisterTopic(topicID, topicUnregisterOpts{Tombstone: true}); err != nil {
 
 		return err
 
@@ -8477,7 +8477,7 @@ func (a *App) SetTopicPinned(topicID string, pinned bool) error {
 
 	}
 
-	if err := registerTopic("global", "", topicRegisterOpts{pinUpdate: true, pinned: pinned}, topicID); err != nil {
+	if err := registerTopic("global", "", topicRegisterOpts{PinUpdate: true, Pinned: pinned}, topicID); err != nil {
 
 		return err
 
@@ -10889,7 +10889,7 @@ func ensureTopicIndexedState(scope, workspaceRoot, topicID, title, source string
 
 		// tl1208: 登记一律走写口收点 registerTopic（默认路径清墓碑复活）。
 
-		if err := registerTopic(scope, workspaceRoot, topicRegisterOpts{ensureProject: true}, topicID); err != nil {
+		if err := registerTopic(scope, workspaceRoot, topicRegisterOpts{EnsureProject: true}, topicID); err != nil {
 
 			return err
 
@@ -10913,7 +10913,7 @@ func ensureTopicIndexedState(scope, workspaceRoot, topicID, title, source string
 
 		if wasDeleted {
 
-			if rollbackErr := unregisterTopic(topicID, topicUnregisterOpts{tombstone: true}); rollbackErr != nil {
+			if rollbackErr := unregisterTopic(topicID, topicUnregisterOpts{Tombstone: true}); rollbackErr != nil {
 
 				return errors.Join(err, fmt.Errorf("restore topic tombstone: %w", rollbackErr))
 
@@ -10933,7 +10933,7 @@ func ensureTopicIndexedState(scope, workspaceRoot, topicID, title, source string
 
 	// tl1208: 常规补登同样走收点（前置插入语义不变，索引随写同步）。
 
-	return registerTopic(scope, workspaceRoot, topicRegisterOpts{ensureProject: true}, topicID)
+	return registerTopic(scope, workspaceRoot, topicRegisterOpts{EnsureProject: true}, topicID)
 
 }
 
@@ -12480,7 +12480,7 @@ func isDefaultTopicTitle(title string) bool {
 
 func loadTopicTitleSourcesForUpdate(workspaceRoot string) (map[string]string, error) {
 
-	snapshot, err := desktopTopicState.snapshot(workspaceRoot)
+	snapshot, err := desktopTopicState.Snapshot(workspaceRoot)
 
 	if err != nil {
 
@@ -12520,7 +12520,7 @@ func loadTopicTitleSourcesForUpdate(workspaceRoot string) (map[string]string, er
 
 func saveTopicTitleSources(workspaceRoot string, m map[string]string) error {
 
-	return desktopTopicState.replaceSources(workspaceRoot, m)
+	return desktopTopicState.ReplaceSources(workspaceRoot, m)
 
 }
 
@@ -12659,7 +12659,7 @@ func recordTopicAutoTitleMeta(workspaceRoot, topicID string, proposal autoTopicT
 		UpdatedAt: time.Now().UnixMilli(),
 	}
 
-	return desktopTopicState.setAutoMeta(workspaceRoot, topicID, &value)
+	return desktopTopicState.SetAutoMeta(workspaceRoot, topicID, &value)
 
 }
 
@@ -12673,7 +12673,7 @@ func applyAutoTopicTitle(workspaceRoot, topicID, title string, proposal autoTopi
 
 	}
 
-	return desktopTopicState.applyAutoTitle(workspaceRoot, topicID, title, topicAutoTitleMeta{
+	return desktopTopicState.ApplyAutoTitle(workspaceRoot, topicID, title, topicAutoTitleMeta{
 
 		Stage: proposal.Stage, UserTurns: proposal.UserTurns,
 
@@ -12692,7 +12692,7 @@ func deleteTopicAutoTitleMeta(workspaceRoot, topicID string) error {
 
 	}
 
-	return desktopTopicState.setAutoMeta(workspaceRoot, topicID, nil)
+	return desktopTopicState.SetAutoMeta(workspaceRoot, topicID, nil)
 
 }
 
@@ -12882,7 +12882,7 @@ func indexNewTopicForSidebar(workspaceRoot, topicID string) error {
 
 	// tl1208: 写口收点（前置插入语义不变；索引随写同步）。
 
-	err := registerTopic(scopeForTopicRoot(workspaceRoot), workspaceRoot, topicRegisterOpts{ensureProject: ensureProject}, topicID)
+	err := registerTopic(scopeForTopicRoot(workspaceRoot), workspaceRoot, topicRegisterOpts{EnsureProject: ensureProject}, topicID)
 
 	if err == nil && topicIndexedInProjectsFile(workspaceRoot, topicID) {
 
@@ -12890,7 +12890,7 @@ func indexNewTopicForSidebar(workspaceRoot, topicID string) error {
 
 	}
 
-	retryErr := registerTopic(scopeForTopicRoot(workspaceRoot), workspaceRoot, topicRegisterOpts{ensureProject: ensureProject}, topicID)
+	retryErr := registerTopic(scopeForTopicRoot(workspaceRoot), workspaceRoot, topicRegisterOpts{EnsureProject: ensureProject}, topicID)
 
 	if retryErr == nil && topicIndexedInProjectsFile(workspaceRoot, topicID) {
 
@@ -13207,7 +13207,7 @@ func autoTopicTitleProposalFromSession(path string) autoTopicTitleProposal {
 
 func saveTopicTitles(workspaceRoot string, m map[string]string) error {
 
-	return desktopTopicState.replaceTitles(workspaceRoot, m)
+	return desktopTopicState.ReplaceTitles(workspaceRoot, m)
 
 }
 
@@ -13215,7 +13215,7 @@ func saveTopicTitles(workspaceRoot string, m map[string]string) error {
 
 func loadTopicTitlesForUpdate(workspaceRoot string) (map[string]string, error) {
 
-	snapshot, err := desktopTopicState.snapshot(workspaceRoot)
+	snapshot, err := desktopTopicState.Snapshot(workspaceRoot)
 
 	if err != nil {
 
@@ -13325,7 +13325,7 @@ func topicDeletedTombstoned(topicID string) bool {
 
 func deleteTopicState(workspaceRoot, topicID string) error {
 
-	return desktopTopicState.delete(workspaceRoot, topicID)
+	return desktopTopicState.Delete(workspaceRoot, topicID)
 
 }
 
@@ -13333,7 +13333,7 @@ func deleteTopicState(workspaceRoot, topicID string) error {
 
 func setTopicCreatedAt(workspaceRoot, topicID string, createdAt int64) error {
 
-	return desktopTopicState.setCreatedAt(workspaceRoot, topicID, createdAt)
+	return desktopTopicState.SetCreatedAt(workspaceRoot, topicID, createdAt)
 
 }
 
@@ -13341,7 +13341,7 @@ func setTopicCreatedAt(workspaceRoot, topicID string, createdAt int64) error {
 
 func createTopicState(workspaceRoot, topicID, title, source string, createdAt int64) error {
 
-	return desktopTopicState.createTopic(workspaceRoot, topicID, title, source, createdAt)
+	return desktopTopicState.CreateTopic(workspaceRoot, topicID, title, source, createdAt)
 
 }
 
@@ -13349,7 +13349,7 @@ func createTopicState(workspaceRoot, topicID, title, source string, createdAt in
 
 func setTopicTitleWithSource(workspaceRoot, topicID, title, source string) error {
 
-	return desktopTopicState.setTitle(workspaceRoot, topicID, title, source)
+	return desktopTopicState.SetTitle(workspaceRoot, topicID, title, source)
 
 }
 
@@ -13357,7 +13357,7 @@ func setTopicTitleWithSource(workspaceRoot, topicID, title, source string) error
 
 func saveTopicCreatedAts(workspaceRoot string, m map[string]int64) error {
 
-	return desktopTopicState.replaceCreatedAts(workspaceRoot, m)
+	return desktopTopicState.ReplaceCreatedAts(workspaceRoot, m)
 
 }
 

@@ -159,7 +159,7 @@ func (a *App) reconcileTopicInventory(ctx context.Context) *TopicInventoryReconc
 			continue
 		}
 		records := map[string]topicstate.Record{}
-		if snapshot, err := desktopTopicState.snapshot(ref.root); err == nil {
+		if snapshot, err := desktopTopicState.Snapshot(ref.root); err == nil {
 			records = snapshot.Records
 		}
 		indexByScope[key] = records

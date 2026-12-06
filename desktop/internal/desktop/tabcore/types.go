@@ -3546,6 +3546,8 @@ func TopicStatusFromTurnDone(outcome string) (string, bool) {
 
 const TopicStatusAwaitingDelivery = "awaiting_delivery"
 
+const DesktopProjectsFile = "desktop-projects.json"
+
 const (
 	TopicTitlesFile        = "desktop-topic-titles.json"
 	TopicTitleSourcesFile  = "desktop-topic-title-sources.json"

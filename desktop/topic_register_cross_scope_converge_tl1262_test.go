@@ -49,7 +49,7 @@ func TestRegisterProjectConvergesGlobalRegistrationTL1262(t *testing.T) {
 	}); err != nil {
 		t.Fatalf("seed global group: %v", err)
 	}
-	if err := registerTopic("global", "", topicRegisterOpts{pinUpdate: true, pinned: true}, topicID); err != nil {
+	if err := registerTopic("global", "", topicRegisterOpts{PinUpdate: true, Pinned: true}, topicID); err != nil {
 		t.Fatalf("pin global: %v", err)
 	}
 	f := loadProjectsFile()
@@ -59,7 +59,7 @@ func TestRegisterProjectConvergesGlobalRegistrationTL1262(t *testing.T) {
 	groupRevisionBefore := f.GlobalGroupsRevision
 
 	// 触发：登记进项目（754 打开链路 / 自动化补登的同一收点调用）。
-	if err := registerTopic("project", projectRoot, topicRegisterOpts{ensureProject: true}, topicID); err != nil {
+	if err := registerTopic("project", projectRoot, topicRegisterOpts{EnsureProject: true}, topicID); err != nil {
 		t.Fatalf("register project: %v", err)
 	}
 
@@ -123,7 +123,7 @@ func TestRegisterProjectConvergesPreexistingDoubleRegistrationTL1262(t *testing.
 	}
 
 	// 触发：对项目的再次登记（项目侧已持有，前置插入无变化）。
-	if err := registerTopic("project", projectRoot, topicRegisterOpts{ensureProject: true}, topicID); err != nil {
+	if err := registerTopic("project", projectRoot, topicRegisterOpts{EnsureProject: true}, topicID); err != nil {
 		t.Fatalf("re-register project: %v", err)
 	}
 
@@ -148,7 +148,7 @@ func TestRegisterGlobalKeepsProjectOwnerTL1262(t *testing.T) {
 	}
 	topicID := "topic_tl1262_reverse"
 
-	if err := registerTopic("project", projectRoot, topicRegisterOpts{ensureProject: true}, topicID); err != nil {
+	if err := registerTopic("project", projectRoot, topicRegisterOpts{EnsureProject: true}, topicID); err != nil {
 		t.Fatalf("register project: %v", err)
 	}
 	if err := registerTopic("global", "", topicRegisterOpts{}, topicID); err != nil {
@@ -204,7 +204,7 @@ func TestTL1262CatalogProjectionConvergesToEndToEnd(t *testing.T) {
 	// 第二幕（修复）：登记进项目 → 列表收敛 → SyncMetadata 重建投影：
 	// global 行被删（无 session 支撑的空壳行走既有 metadata_present 清扫），
 	// 项目行出现。
-	if err := registerTopic("project", projectRoot, topicRegisterOpts{ensureProject: true}, topicID); err != nil {
+	if err := registerTopic("project", projectRoot, topicRegisterOpts{EnsureProject: true}, topicID); err != nil {
 		t.Fatalf("register project: %v", err)
 	}
 	if err := app.syncSessionCatalogMetadata(context.Background(), catalog); err != nil {

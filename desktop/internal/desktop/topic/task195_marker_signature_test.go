@@ -1,4 +1,6 @@
-package main
+package topic
+
+// 随迁自根（tl2013 波1，纯域测试）；分层归属=域服务包内测试。
 
 import (
 	"path/filepath"

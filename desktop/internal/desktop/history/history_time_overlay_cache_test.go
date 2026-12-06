@@ -1,4 +1,4 @@
-package main
+package history
 
 import (
 	"encoding/json"
@@ -42,8 +42,8 @@ func overlayCacheUserLine(t *testing.T, id string, at int64, content string) str
 
 func overlayCacheStatsReset(t *testing.T) {
 	t.Helper()
-	resetHistoryTimeOverlayCache()
-	t.Cleanup(resetHistoryTimeOverlayCache)
+	ResetTimeOverlayCache()
+	t.Cleanup(ResetTimeOverlayCache)
 }
 
 func TestPersistedUserTimesCacheServesExactRepeat(t *testing.T) {
@@ -52,15 +52,15 @@ func TestPersistedUserTimesCacheServesExactRepeat(t *testing.T) {
 	sessionPath := filepath.Join(dir, "s.jsonl")
 	overlayCacheWriteLog(t, sessionPath, []string{overlayCacheUserLine(t, "m1", 1000, strings.Repeat("x", 200))})
 
-	first := persistedUserTimesForWindow(sessionPath)
+	first := PersistedUserTimesForWindow(sessionPath)
 	if first["m1"] != 1000 {
 		t.Fatalf("first read should scan the log, got %v", first)
 	}
-	second := persistedUserTimesForWindow(sessionPath)
+	second := PersistedUserTimesForWindow(sessionPath)
 	if second["m1"] != 1000 {
 		t.Fatalf("repeat read lost the time, got %v", second)
 	}
-	hits, misses, extends := historyTimeOverlayStats()
+	hits, misses, extends := TimeOverlayStats()
 	if hits != 1 || misses != 1 || extends != 0 {
 		t.Fatalf("stats hits=%d misses=%d extends=%d, want 1/1/0", hits, misses, extends)
 	}
@@ -79,20 +79,20 @@ func TestPersistedUserTimesCacheRotationInvalidatesOnHeadChange(t *testing.T) {
 		t.Fatalf("rotation fixtures must be equal length: %d vs %d", len(lineA), len(lineB))
 	}
 	overlayCacheWriteLog(t, sessionPath, []string{lineA})
-	first := persistedUserTimesForWindow(sessionPath)
+	first := PersistedUserTimesForWindow(sessionPath)
 	if first["m1"] != 1000 {
 		t.Fatalf("generation A should map m1, got %v", first)
 	}
 
 	overlayCacheWriteLog(t, sessionPath, []string{lineB})
-	second := persistedUserTimesForWindow(sessionPath)
+	second := PersistedUserTimesForWindow(sessionPath)
 	if second["m9"] != 9000 {
 		t.Fatalf("generation B must be reread after head change, got %v", second)
 	}
 	if _, found := second["m1"]; found {
 		t.Fatalf("stale generation A id must not survive rotation, got %v", second)
 	}
-	_, misses, _ := historyTimeOverlayStats()
+	_, misses, _ := TimeOverlayStats()
 	if misses != 2 {
 		t.Fatalf("rotation must cause a second full read, misses = %d", misses)
 	}
@@ -106,18 +106,18 @@ func TestPersistedUserTimesCacheAbsorbsAppendIncrementally(t *testing.T) {
 	// 首记录拉长（>128 字节），保证追加不影响 head 身份。
 	line1 := overlayCacheUserLine(t, "m1", 1000, strings.Repeat("x", 200))
 	overlayCacheWriteLog(t, sessionPath, []string{line1})
-	first := persistedUserTimesForWindow(sessionPath)
+	first := PersistedUserTimesForWindow(sessionPath)
 	if first["m1"] != 1000 {
 		t.Fatalf("baseline read wrong: %v", first)
 	}
 
 	line2 := overlayCacheUserLine(t, "m2", 2000, strings.Repeat("y", 200))
 	overlayCacheWriteLog(t, sessionPath, []string{line1, line2})
-	second := persistedUserTimesForWindow(sessionPath)
+	second := PersistedUserTimesForWindow(sessionPath)
 	if second["m1"] != 1000 || second["m2"] != 2000 {
 		t.Fatalf("append must extend the map with the new id, got %v", second)
 	}
-	hits, misses, extends := historyTimeOverlayStats()
+	hits, misses, extends := TimeOverlayStats()
 	if extends != 1 || misses != 1 {
 		t.Fatalf("append must be absorbed as an extension: hits=%d misses=%d extends=%d", hits, misses, extends)
 	}
@@ -129,7 +129,7 @@ func TestPersistedUserTimesCacheLRUBound(t *testing.T) {
 	for i := range historyTimeOverlayCacheEntries + 2 {
 		sessionPath := filepath.Join(dir, fmt.Sprintf("s%02d.jsonl", i))
 		overlayCacheWriteLog(t, sessionPath, []string{overlayCacheUserLine(t, fmt.Sprintf("m%02d", i), int64(1000+i), "x")})
-		persistedUserTimesForWindow(sessionPath)
+		PersistedUserTimesForWindow(sessionPath)
 	}
 	historyTimeOverlayCache.mu.Lock()
 	defer historyTimeOverlayCache.mu.Unlock()
@@ -160,7 +160,7 @@ func TestPersistedUserTimesConcurrentSingleFlight(t *testing.T) {
 		go func() {
 			defer wg.Done()
 			<-start
-			results <- persistedUserTimesForWindow(sessionPath)
+			results <- PersistedUserTimesForWindow(sessionPath)
 		}()
 	}
 	close(start)
@@ -175,7 +175,7 @@ func TestPersistedUserTimesConcurrentSingleFlight(t *testing.T) {
 			t.Fatalf("concurrent load got wrong data: first=%v last=%v", got["m00000"], got["m05999"])
 		}
 	}
-	_, misses, _ := historyTimeOverlayStats()
+	_, misses, _ := TimeOverlayStats()
 	if misses != 1 {
 		t.Fatalf("concurrent cold loads performed %d full tail reads, want 1 (single-flight)", misses)
 	}

@@ -1,4 +1,4 @@
-package main
+package history
 
 // Task 123 overlay-cache memory probe (2026-09-19 memory investigation).
 //
@@ -72,9 +72,9 @@ func task123OverlayFootprint() (entries, ids, bytes int) {
 }
 
 func task123ProbeOverlayMemory(t *testing.T, sessionPath string) {
-	resetHistoryTimeOverlayCache()
+	ResetTimeOverlayCache()
 	heapBefore := task123HeapInUse()
-	times, complete := agent.LoadSessionUserTimesTail(sessionPath, historyTimeOverlayTailBudget)
+	times, complete := agent.LoadSessionUserTimesTail(sessionPath, OverlayTailBudget)
 	heapAfter := task123HeapInUse()
 	entries, ids, retained := task123OverlayFootprint()
 	t.Logf("single tail read: ids=%d complete=%v heapBefore=%.2f MiB heapAfter=%.2f MiB",
@@ -85,27 +85,27 @@ func task123ProbeOverlayMemory(t *testing.T, sessionPath string) {
 	// Burst with the cache reset in between: this is what an invalidated key did
 	// on every read while a turn was appending. If the per-read temporaries were
 	// accumulating, HeapInuse would climb by roughly rounds x tail budget.
-	resetHistoryTimeOverlayCache()
+	ResetTimeOverlayCache()
 	start := task123HeapInUse()
 	const rounds = 12
 	totalIDs := 0
 	for i := 0; i < rounds; i++ {
-		got, _ := agent.LoadSessionUserTimesTail(sessionPath, historyTimeOverlayTailBudget)
+		got, _ := agent.LoadSessionUserTimesTail(sessionPath, OverlayTailBudget)
 		totalIDs += len(got)
-		resetHistoryTimeOverlayCache()
+		ResetTimeOverlayCache()
 	}
 	end := task123HeapInUse()
 	t.Logf("burst %d full reads (cache reset each time): idsTotal=%d heapStart=%.2f MiB heapEnd=%.2f MiB growth=%.2f MiB (tail budget=%.1f MiB each)",
 		rounds, totalIDs, task123MiB(start), task123MiB(end), task123MiB(end)-task123MiB(start),
-		float64(historyTimeOverlayTailBudget)/(1<<20))
+		float64(OverlayTailBudget)/(1<<20))
 
 	// The append-aware path: one tail read plus repeated window lookups, which is
 	// what a running turn now costs (extensions only when the log actually grew).
-	resetHistoryTimeOverlayCache()
+	ResetTimeOverlayCache()
 	for i := 0; i < 6; i++ {
-		_ = persistedUserTimesForWindow(sessionPath)
+		_ = PersistedUserTimesForWindow(sessionPath)
 	}
-	hits, misses, extends := historyTimeOverlayStats()
+	hits, misses, extends := TimeOverlayStats()
 	entries, ids, retained = task123OverlayFootprint()
 	t.Logf("append-aware path: hits=%d misses=%d extends=%d entries=%d ids=%d retained=%.1f KiB",
 		hits, misses, extends, entries, ids, float64(retained)/1024)

@@ -11,22 +11,26 @@ import (
 	"testing"
 	"time"
 
+	"reasonix/desktop/internal/desktop/topic"
+
 	"reasonix/internal/agent"
 	"reasonix/internal/config"
 	"reasonix/internal/topicstate"
+
+	"reasonix/desktop/internal/desktop/tabcore"
 )
 
 func TestTopicIndexRepairDoesNotOverwriteConcurrentManualRename(t *testing.T) {
 	isolateDesktopUserDirs(t)
 	workspaceRoot := t.TempDir()
 	seedLegacyTopicBridge(t, workspaceRoot)
-	if err := setTopicTitleWithSource(workspaceRoot, "topic-1", "Before repair", topicTitleSourceAuto); err != nil {
+	if err := setTopicTitleWithSource(workspaceRoot, "topic-1", "Before repair", tabcore.TopicTitleSourceAuto); err != nil {
 		t.Fatal(err)
 	}
 	staleTitles := loadTopicTitles(workspaceRoot)
 	staleSources := loadTopicTitleSources(workspaceRoot)
 	staleTitles["topic-2"] = "Recovered topic"
-	staleSources["topic-2"] = topicTitleSourceManual
+	staleSources["topic-2"] = tabcore.TopicTitleSourceManual
 
 	startSave := make(chan struct{})
 	done := make(chan error, 1)
@@ -128,7 +132,7 @@ func TestLegacyAutoMetaMergePreservesDatabaseOnlyUnknownFields(t *testing.T) {
 	if err := setTopicCreatedAt(workspaceRoot, "topic-1", 1234); err != nil {
 		t.Fatal(err)
 	}
-	snapshot, err := desktopTopicState.snapshot(workspaceRoot)
+	snapshot, err := desktopTopicState.Snapshot(workspaceRoot)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -136,7 +140,7 @@ func TestLegacyAutoMetaMergePreservesDatabaseOnlyUnknownFields(t *testing.T) {
 	if !containsJSONKey(raw, "future") {
 		t.Fatalf("database-only unknown field was lost: %s", raw)
 	}
-	var meta topicAutoTitleMeta
+	var meta tabcore.TopicAutoTitleMeta
 	if err := json.Unmarshal(raw, &meta); err != nil {
 		t.Fatal(err)
 	}
@@ -149,7 +153,7 @@ func TestRestartRepairsPendingMirrorBeforeLegacyReconciliation(t *testing.T) {
 	isolateDesktopUserDirs(t)
 	workspaceRoot := t.TempDir()
 	seedLegacyTopicBridge(t, workspaceRoot)
-	if err := createTopicState(workspaceRoot, "topic-1", defaultTopicTitle, topicTitleSourceAuto, 123); err != nil {
+	if err := createTopicState(workspaceRoot, "topic-1", defaultTopicTitle, tabcore.TopicTitleSourceAuto, 123); err != nil {
 		t.Fatal(err)
 	}
 	initial := autoTopicTitleProposal{Title: "Initial title", Stage: 1, UserTurns: 1, BasisHash: "initial"}
@@ -157,13 +161,13 @@ func TestRestartRepairsPendingMirrorBeforeLegacyReconciliation(t *testing.T) {
 		t.Fatalf("apply initial title: applied=%v err=%v", applied, err)
 	}
 
-	topicLegacyWriteHookForTest = func(path string) error {
+	topic.TopicLegacyWriteHookForTest = func(path string) error {
 		if path == topicAutoTitleMetaPath(workspaceRoot) {
 			return errors.New("injected partial legacy mirror")
 		}
 		return nil
 	}
-	t.Cleanup(func() { topicLegacyWriteHookForTest = nil })
+	t.Cleanup(func() { topic.TopicLegacyWriteHookForTest = nil })
 	updated := autoTopicTitleProposal{Title: "Updated title", Stage: 3, UserTurns: 4, BasisHash: "updated"}
 	if applied, err := applyAutoTopicTitle(workspaceRoot, "topic-1", updated.Title, updated); err != nil || !applied {
 		t.Fatalf("apply updated title: applied=%v err=%v", applied, err)
@@ -173,15 +177,15 @@ func TestRestartRepairsPendingMirrorBeforeLegacyReconciliation(t *testing.T) {
 	if err := setTopicCreatedAt(workspaceRoot, "topic-1", 999); err != nil {
 		t.Fatal(err)
 	}
-	desktopTopicState.close()
-	topicLegacyWriteHookForTest = nil
+	desktopTopicState.Close()
+	topic.TopicLegacyWriteHookForTest = nil
 
-	snapshot, err := desktopTopicState.snapshot(workspaceRoot)
+	snapshot, err := desktopTopicState.Snapshot(workspaceRoot)
 	if err != nil {
 		t.Fatal(err)
 	}
 	record := snapshot.Records["topic-1"]
-	var meta topicAutoTitleMeta
+	var meta tabcore.TopicAutoTitleMeta
 	if err := json.Unmarshal(record.AutoMeta, &meta); err != nil {
 		t.Fatal(err)
 	}
@@ -200,10 +204,10 @@ func TestRestartRepairsPendingMirrorBeforeLegacyReconciliation(t *testing.T) {
 func TestCompoundTopicMutationsCommitOneRevision(t *testing.T) {
 	isolateDesktopUserDirs(t)
 	workspaceRoot := t.TempDir()
-	if err := createTopicState(workspaceRoot, "topic-1", defaultTopicTitle, topicTitleSourceAuto, 123); err != nil {
+	if err := createTopicState(workspaceRoot, "topic-1", defaultTopicTitle, tabcore.TopicTitleSourceAuto, 123); err != nil {
 		t.Fatal(err)
 	}
-	created, err := desktopTopicState.snapshot(workspaceRoot)
+	created, err := desktopTopicState.Snapshot(workspaceRoot)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -211,7 +215,7 @@ func TestCompoundTopicMutationsCommitOneRevision(t *testing.T) {
 		t.Fatalf("create revision = %d, want 1", created.State.Revision)
 	}
 	record := created.Records["topic-1"]
-	if record.Title != defaultTopicTitle || record.TitleSource != topicTitleSourceAuto || record.CreatedAtMS != 123 {
+	if record.Title != defaultTopicTitle || record.TitleSource != tabcore.TopicTitleSourceAuto || record.CreatedAtMS != 123 {
 		t.Fatalf("created record is partial: %+v", record)
 	}
 	proposal := autoTopicTitleProposal{Title: "Generated title", Stage: 2, UserTurns: 3, BasisHash: "basis"}
@@ -220,7 +224,7 @@ func TestCompoundTopicMutationsCommitOneRevision(t *testing.T) {
 	} else if !applied {
 		t.Fatal("automatic title was not applied")
 	}
-	updated, err := desktopTopicState.snapshot(workspaceRoot)
+	updated, err := desktopTopicState.Snapshot(workspaceRoot)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -228,11 +232,11 @@ func TestCompoundTopicMutationsCommitOneRevision(t *testing.T) {
 		t.Fatalf("auto-title revision = %d, want 2", updated.State.Revision)
 	}
 	record = updated.Records["topic-1"]
-	var meta topicAutoTitleMeta
+	var meta tabcore.TopicAutoTitleMeta
 	if err := json.Unmarshal(record.AutoMeta, &meta); err != nil {
 		t.Fatal(err)
 	}
-	if record.Title != proposal.Title || record.TitleSource != topicTitleSourceAuto || meta.Stage != proposal.Stage || meta.BasisHash != proposal.BasisHash {
+	if record.Title != proposal.Title || record.TitleSource != tabcore.TopicTitleSourceAuto || meta.Stage != proposal.Stage || meta.BasisHash != proposal.BasisHash {
 		t.Fatalf("auto-title record is partial: record=%+v meta=%+v", record, meta)
 	}
 }
@@ -240,7 +244,7 @@ func TestCompoundTopicMutationsCommitOneRevision(t *testing.T) {
 func TestAutomaticTitleDoesNotOverwriteConcurrentManualRename(t *testing.T) {
 	isolateDesktopUserDirs(t)
 	workspaceRoot := t.TempDir()
-	if err := createTopicState(workspaceRoot, "topic-1", defaultTopicTitle, topicTitleSourceAuto, 123); err != nil {
+	if err := createTopicState(workspaceRoot, "topic-1", defaultTopicTitle, tabcore.TopicTitleSourceAuto, 123); err != nil {
 		t.Fatal(err)
 	}
 	proposal := autoTopicTitleProposal{Title: "Stale automatic title", Stage: 2, UserTurns: 3, BasisHash: "basis"}
@@ -252,12 +256,12 @@ func TestAutomaticTitleDoesNotOverwriteConcurrentManualRename(t *testing.T) {
 	} else if applied {
 		t.Fatal("stale automatic title overwrote a manual rename")
 	}
-	snapshot, err := desktopTopicState.snapshot(workspaceRoot)
+	snapshot, err := desktopTopicState.Snapshot(workspaceRoot)
 	if err != nil {
 		t.Fatal(err)
 	}
 	record := snapshot.Records["topic-1"]
-	if record.Title != "Manual rename wins" || record.TitleSource != topicTitleSourceManual || len(record.AutoMeta) != 0 {
+	if record.Title != "Manual rename wins" || record.TitleSource != tabcore.TopicTitleSourceManual || len(record.AutoMeta) != 0 {
 		t.Fatalf("manual record changed: %+v", record)
 	}
 }
@@ -279,7 +283,7 @@ func TestManualRenamePublishesAfterInFlightAutomaticTitle(t *testing.T) {
 	defer ctrl.Close()
 	tab := &WorkspaceTab{
 		ID: "rename-race", Scope: "project", WorkspaceRoot: workspaceRoot,
-		TopicID: topic.ID, TopicTitle: defaultTopicTitle, TopicTitleSource: topicTitleSourceAuto,
+		TopicID: topic.ID, TopicTitle: defaultTopicTitle, TopicTitleSource: tabcore.TopicTitleSourceAuto,
 		SessionPath: path, Ctrl: ctrl,
 	}
 	app.tabs[tab.ID] = tab
@@ -314,7 +318,7 @@ func TestManualRenamePublishesAfterInFlightAutomaticTitle(t *testing.T) {
 	if got := loadTopicTitle(workspaceRoot, topic.ID); got != "Manual title wins" {
 		t.Fatalf("authoritative title = %q", got)
 	}
-	if tab.TopicTitle != "Manual title wins" || tab.TopicTitleSource != topicTitleSourceManual {
+	if tab.TopicTitle != "Manual title wins" || tab.TopicTitleSource != tabcore.TopicTitleSourceManual {
 		t.Fatalf("tab title publication = %q source=%q", tab.TopicTitle, tab.TopicTitleSource)
 	}
 	meta, ok, err := agent.LoadBranchMeta(path)
@@ -404,7 +408,7 @@ func TestCorruptTopicDatabaseRecoversFromSessionMetadataWithoutLegacy(t *testing
 	if err := setTopicCreatedAt(workspaceRoot, liveID, 5678); err != nil {
 		t.Fatal(err)
 	}
-	snapshot, err := desktopTopicState.snapshot(workspaceRoot)
+	snapshot, err := desktopTopicState.Snapshot(workspaceRoot)
 	if err != nil {
 		t.Fatal(err)
 	}

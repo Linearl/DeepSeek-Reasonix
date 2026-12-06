@@ -79,7 +79,7 @@ func newReuseSessionTestEngine(t *testing.T) (*heartbeat.HeartbeatEngine, *App) 
 
 func topicOrigin(t *testing.T, app *App, topicID string) (string, bool) {
 	t.Helper()
-	snap, err := app.topicState.snapshot("")
+	snap, err := app.topicState.Snapshot("")
 	if err != nil {
 		t.Fatal(err)
 	}
