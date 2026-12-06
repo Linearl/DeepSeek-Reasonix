@@ -509,6 +509,17 @@ type DesktopConfig struct {
 	// Read once at desktop boot (restart to apply); the switch lives in
 	// Settings → Local server (below ACP resident listener), not in Lab.
 	ExperimentalCDPDebugPort bool `toml:"experimental_cdp_debug_port"`
+	// CDPDebugPort is the tl2061 port preference for the WebView2 CDP debug
+	// endpoint (family sub-key of experimental_cdp_debug_port, task-790
+	// acp_listen_port precedent). 0 (the default) keeps the shipped posture:
+	// Chromium picks a free ephemeral loopback port every boot. 1-65535 arms a
+	// fixed loopback port: desktop boot pre-checks the port is bindable on
+	// 127.0.0.1 and passes `--remote-debugging-port=<port>`; an occupied port
+	// falls back to the random posture with a WARN log (startup never blocks).
+	// Out-of-range hand-written values read as 0 (random). Read once at
+	// desktop boot (restart to apply); the input lives in Settings → Local
+	// server, CDP debug endpoint card.
+	CDPDebugPort int `toml:"cdp_debug_port"`
 	// ExperimentalOutputStyleUI gates the lab's 「回答风格」 section (task 385a).
 	// It ships OFF (铁律 2): with the zero value the desktop exposes no
 	// output-style UI at all. It gates the UI surface only — prompt injection

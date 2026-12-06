@@ -89,6 +89,7 @@ func TestRenderTOMLRoundTripsLabSwitches(t *testing.T) {
 	// 为家族子键（条件渲染：非空才落盘，fixture 给非空值验证往返面）。
 	orig.Desktop.TasklistDBPath = "D:/tmp/tasklist.db" // tasklistPanel family key
 	orig.Desktop.ExperimentalCDPDebugPort = true       // M5 (tl1901 restored)
+	orig.Desktop.CDPDebugPort = 18234                  // tl2061 family sub-key (fixed loopback port)
 
 	// storage（存储）
 	orig.SessionStorage = "dual_write_read_v4" // M7 (sessionStorage)
@@ -158,6 +159,7 @@ func TestRenderTOMLRoundTripsLabSwitches(t *testing.T) {
 		"experimental_completion_summary = true",
 		"experimental_quick_commands = true",
 		"experimental_cdp_debug_port = true",
+		"cdp_debug_port = 18234", // tl2061 family sub-key renders unconditionally (fixed-key-set)
 		"experimental_output_style_ui = true",
 		// tl1817：朗读 MiMo TTS 传输层键无条件渲染（fixed-key-set rule）。
 		"experimental_mimo_tts = true",
@@ -276,8 +278,8 @@ func TestRenderTOMLRoundTripsLabSwitches(t *testing.T) {
 		"desktop.experimental_session_monitor": got.Desktop.ExperimentalSessionMonitor,
 		"agent.experimental_perf_monitor":      got.Agent.ExperimentalPerfMonitor,
 		// (retired from render — task 473 single-key fold.)
-		"desktop.experimental_restart_update":       got.Desktop.ExperimentalRestartUpdate,
-		"desktop.experimental_feedback":             got.Desktop.ExperimentalFeedback,
+		"desktop.experimental_restart_update": got.Desktop.ExperimentalRestartUpdate,
+		"desktop.experimental_feedback":       got.Desktop.ExperimentalFeedback,
 		"desktop.experimental_cdp_debug_port": got.Desktop.ExperimentalCDPDebugPort,
 		// (the task-377 noise-gate key retired from render — tl2054 removed the
 		// gate; 847 fixes ①/③ stand on their own.)
@@ -312,5 +314,10 @@ func TestRenderTOMLRoundTripsLabSwitches(t *testing.T) {
 	// tl1746：路径家族子键往返（条件渲染的字符串键）。
 	if got.Desktop.TasklistDBPath != "D:/tmp/tasklist.db" {
 		t.Errorf("desktop.tasklist_db_path did not round-trip: %q", got.Desktop.TasklistDBPath)
+	}
+	// tl2061：CDP 端口偏好家族子键往返（cdpDebugPort 卡 dev-debug 域，
+	// acp_listen_port 同形态；0=随机 1-65535=固定）。
+	if got.Desktop.CDPDebugPort != 18234 {
+		t.Errorf("desktop.cdp_debug_port did not round-trip: %d", got.Desktop.CDPDebugPort)
 	}
 }

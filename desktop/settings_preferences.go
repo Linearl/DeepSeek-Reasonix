@@ -579,6 +579,14 @@ func (a *App) SetExperimentalCDPDebugPort(enabled bool) error {
 	return a.applyConfigOnly(func(c *config.Config) error { return c.SetExperimentalCDPDebugPort(enabled) })
 }
 
+// SetCDPDebugPort records the tl2061 CDP debug endpoint port preference.
+// 0 = random ephemeral loopback port (shipped default), 1-65535 = fixed
+// loopback port. Read once at desktop boot; the Local-server section carries
+// the restart banner.
+func (a *App) SetCDPDebugPort(port int) error {
+	return a.applyConfigOnly(func(c *config.Config) error { return c.SetCDPDebugPort(port) })
+}
+
 // SetACPListenPort records the resident ACP listener's loopback port (task
 // 790). Read once at desktop boot; 0 keeps the 8790 default.
 func (a *App) SetACPListenPort(port int) error {
