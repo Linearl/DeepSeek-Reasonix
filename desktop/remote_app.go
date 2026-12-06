@@ -22,6 +22,16 @@ import (
 	"reasonix/internal/remote/forward"
 )
 
+// remoteEventSink receives kernel status transitions for bridging to the
+// frontend. All methods may be called from kernel goroutines.
+type remoteEventSink interface {
+	onStatus(RemoteConnectionStatusView)
+	onForwards(hostID string, forwards []RemoteForwardView)
+	onServer(RemoteServerView)
+}
+
+// ── App wiring ──
+
 // ── View structs mirrored in frontend/src/lib/types.ts ──
 
 type RemoteHostView struct {
@@ -187,14 +197,6 @@ type remoteKernel interface {
 	ServerLogs(ctx context.Context, hostID, workspace string, tailLines int) (string, error)
 	CheckPlatform(ctx context.Context, hostID string) error
 	Close() error
-}
-
-// remoteEventSink receives kernel status transitions for bridging to the
-// frontend. All methods may be called from kernel goroutines.
-type remoteEventSink interface {
-	onStatus(RemoteConnectionStatusView)
-	onForwards(hostID string, forwards []RemoteForwardView)
-	onServer(RemoteServerView)
 }
 
 // ── App wiring ──
@@ -539,7 +541,7 @@ func (a *App) OpenRemoteWorkspace(hostID, workspace string) error {
 			return fmt.Errorf("remote serve did not report a local URL")
 		}
 		url := serveURLWithToken(view.LocalURL, token)
-		if err := a.saveLastRemoteWorkspace(hostID, workspace); err != nil {
+		if err := saveLastRemoteWorkspace(hostID, workspace); err != nil {
 			return err
 		}
 		return a.openRemoteWindowForHost(hostID, workspace, url)

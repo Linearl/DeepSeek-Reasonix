@@ -72,3 +72,11 @@ func TestServeGetAcceptsHistoryLargerThanLegacyOneMiBLimit(t *testing.T) {
 		t.Fatalf("history length = %d, want %d", len(got), len(payload))
 	}
 }
+
+// roundTripFunc lets tests inject canned HTTP responses (also defined in
+// internal/desktop/remote's test copy; test helpers may duplicate per package).
+type roundTripFunc func(*http.Request) (*http.Response, error)
+
+func (fn roundTripFunc) RoundTrip(req *http.Request) (*http.Response, error) {
+	return fn(req)
+}

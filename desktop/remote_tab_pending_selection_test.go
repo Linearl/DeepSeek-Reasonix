@@ -39,10 +39,10 @@ func TestRemoteTabReconnectDefersCachedSessionSelectionUntilReady(t *testing.T) 
 
 	a.remoteTabMu.Lock()
 	tab := a.remoteTabs[meta.ID]
-	state, sessionPath, route := tab.state, tab.session.path, tab.routing.currentPath
-	pending := tab.pendingSelection
+	state, sessionPath, route := tab.State, tab.Session.Path, tab.Routing.CurrentPath
+	pending := tab.PendingSelection
 	a.remoteTabMu.Unlock()
-	if state != "reconnecting" || sessionPath != oldPath || route != oldPath || pending == nil || pending.path != targetPath {
+	if state != "reconnecting" || sessionPath != oldPath || route != oldPath || pending == nil || pending.Path != targetPath {
 		t.Fatalf("deferred state/session/route/pending = %q/%q/%q/%+v", state, sessionPath, route, pending)
 	}
 	select {
@@ -63,8 +63,8 @@ func TestRemoteTabReconnectDefersCachedSessionSelectionUntilReady(t *testing.T) 
 	deadline := time.Now().Add(3 * time.Second)
 	for {
 		a.remoteTabMu.Lock()
-		state, sessionPath, route = tab.state, tab.session.path, tab.routing.currentPath
-		pending = tab.pendingSelection
+		state, sessionPath, route = tab.State, tab.Session.Path, tab.Routing.CurrentPath
+		pending = tab.PendingSelection
 		a.remoteTabMu.Unlock()
 		if state == "ready" && sessionPath == targetPath && route == targetPath && pending == nil {
 			break
@@ -91,12 +91,12 @@ func TestRemoteTabDeferredResumeRejectsSupersededSelectionRevision(t *testing.T)
 		}, nil
 	})}
 	tab := &remoteTab{
-		id: "remote-1", state: "ready", client: client, base: "http://127.0.0.1:43210", gen: 7,
-		selectionRevision: 2,
-		routing:           remoteTabSessionRouting{currentPath: "/sessions/newer.jsonl", running: map[string]bool{}},
+		Id: "remote-1", State: "ready", Client: client, Base: "http://127.0.0.1:43210", Gen: 7,
+		SelectionRevision: 2,
+		Routing:           remoteTabSessionRouting{CurrentPath: "/sessions/newer.jsonl", Running: map[string]bool{}},
 	}
-	a := &App{remoteTabs: map[string]*remoteTab{tab.id: tab}}
-	a.resumeRemoteTabSessionPathForSelection(tab.id, "stale", "/sessions/stale.jsonl", "Stale", 1)
+	a := &App{remoteTabs: map[string]*remoteTab{tab.Id: tab}}
+	a.resumeRemoteTabSessionPathForSelection(tab.Id, "stale", "/sessions/stale.jsonl", "Stale", 1)
 	if requests != 0 {
 		t.Fatalf("superseded deferred selection sent %d Serve requests", requests)
 	}
@@ -116,37 +116,37 @@ func TestReadyTabRapidSelectionsRollbackToServeAuthoritativeSnapshot(t *testing.
 	})}
 	ref := RemoteTabRef{HostID: "box", Workspace: "~/app"}
 	tab := &remoteTab{
-		id: "remote-1", ref: ref, state: "ready", client: client, base: "http://127.0.0.1:43210", gen: 7,
-		session: remoteTabSessionState{name: "old", path: oldPath}, topicTitle: "Old",
-		routing: remoteTabSessionRouting{currentPath: oldPath, running: map[string]bool{}},
+		Id: "remote-1", Ref: ref, State: "ready", Client: client, Base: "http://127.0.0.1:43210", Gen: 7,
+		Session: remoteTabSessionState{Name: "old", Path: oldPath}, TopicTitle: "Old",
+		Routing: remoteTabSessionRouting{CurrentPath: oldPath, Running: map[string]bool{}},
 	}
-	a := &App{remoteTabs: map[string]*remoteTab{tab.id: tab}}
+	a := &App{remoteTabs: map[string]*remoteTab{tab.Id: tab}}
 
 	firstOpts := RemoteTabOpenOptions{SessionName: "first", SessionPath: firstPath, SessionTitle: "First"}
-	first := a.registerRemoteTabOpen(&remoteTab{id: "unused-first", ref: ref}, "Box", firstOpts)
-	if !a.commitRemoteTabOpenRegistration(&first, "Box", firstOpts) || tab.pendingSelection == nil {
+	first := a.registerRemoteTabOpen(&remoteTab{Id: "unused-first", Ref: ref}, "Box", firstOpts)
+	if !a.commitRemoteTabOpenRegistration(&first, "Box", firstOpts) || tab.PendingSelection == nil {
 		t.Fatal("first ready selection was not retained until its resume started")
 	}
 	secondOpts := RemoteTabOpenOptions{SessionName: "second", SessionPath: secondPath, SessionTitle: "Second"}
-	second := a.registerRemoteTabOpen(&remoteTab{id: "unused-second", ref: ref}, "Box", secondOpts)
+	second := a.registerRemoteTabOpen(&remoteTab{Id: "unused-second", Ref: ref}, "Box", secondOpts)
 	if !a.commitRemoteTabOpenRegistration(&second, "Box", secondOpts) {
 		t.Fatal("second ready selection was not committed")
 	}
-	if second.previousSelection == nil || second.previousSelection.currentPath != oldPath {
-		t.Fatalf("second rollback snapshot = %+v, want Serve-authoritative %q", second.previousSelection, oldPath)
+	if second.PreviousSelection == nil || second.PreviousSelection.CurrentPath != oldPath {
+		t.Fatalf("second rollback snapshot = %+v, want Serve-authoritative %q", second.PreviousSelection, oldPath)
 	}
 
-	if handled := a.resumeRemoteTabSessionPathForOpenSelection(tab.id, "first", firstPath, "First", first.selection.revision, first.previousSelection); !handled {
+	if handled := a.resumeRemoteTabSessionPathForOpenSelection(tab.Id, "first", firstPath, "First", first.Selection.Revision, first.PreviousSelection); !handled {
 		t.Fatal("superseded first selection requested rollback")
 	}
 	if requests != 0 {
 		t.Fatalf("superseded first selection sent %d Serve requests", requests)
 	}
-	if handled := a.resumeRemoteTabSessionPathForOpenSelection(tab.id, "second", secondPath, "Second", second.selection.revision, second.previousSelection); handled {
+	if handled := a.resumeRemoteTabSessionPathForOpenSelection(tab.Id, "second", secondPath, "Second", second.Selection.Revision, second.PreviousSelection); handled {
 		t.Fatal("rejected second selection was treated as committed")
 	}
-	if requests != 1 || tab.routing.currentPath != oldPath || tab.session.path != oldPath || tab.topicTitle != "Old" {
-		t.Fatalf("rejected rapid selection left requests/route/session/title = %d/%q/%q/%q", requests, tab.routing.currentPath, tab.session.path, tab.topicTitle)
+	if requests != 1 || tab.Routing.CurrentPath != oldPath || tab.Session.Path != oldPath || tab.TopicTitle != "Old" {
+		t.Fatalf("rejected rapid selection left requests/route/session/title = %d/%q/%q/%q", requests, tab.Routing.CurrentPath, tab.Session.Path, tab.TopicTitle)
 	}
 }
 
@@ -179,18 +179,18 @@ func TestReadyTabInFlightSelectionsSerializeThroughDefinitiveRollback(t *testing
 	})}
 	ref := RemoteTabRef{HostID: "box", Workspace: "~/app"}
 	tab := &remoteTab{
-		id: "remote-1", ref: ref, state: "ready", client: client, base: "http://127.0.0.1:43210", gen: 7,
-		session: remoteTabSessionState{name: "old", path: oldPath}, topicTitle: "Old",
-		routing: remoteTabSessionRouting{currentPath: oldPath, running: map[string]bool{}},
+		Id: "remote-1", Ref: ref, State: "ready", Client: client, Base: "http://127.0.0.1:43210", Gen: 7,
+		Session: remoteTabSessionState{Name: "old", Path: oldPath}, TopicTitle: "Old",
+		Routing: remoteTabSessionRouting{CurrentPath: oldPath, Running: map[string]bool{}},
 	}
-	a := &App{remoteTabs: map[string]*remoteTab{tab.id: tab}}
+	a := &App{remoteTabs: map[string]*remoteTab{tab.Id: tab}}
 
 	firstOpts := RemoteTabOpenOptions{SessionName: "first", SessionPath: firstPath, SessionTitle: "First"}
-	first := a.registerRemoteTabOpen(&remoteTab{id: "unused-first", ref: ref}, "Box", firstOpts)
+	first := a.registerRemoteTabOpen(&remoteTab{Id: "unused-first", Ref: ref}, "Box", firstOpts)
 	if !a.commitRemoteTabOpenRegistration(&first, "Box", firstOpts) {
 		t.Fatal("first ready selection was not committed")
 	}
-	a.resumeRemoteTabOpenAsync(tab.id, "first", firstPath, "First", first.previousSelection)
+	a.resumeRemoteTabOpenAsync(tab.Id, "first", firstPath, "First", first.PreviousSelection)
 	select {
 	case <-firstStarted:
 	case <-time.After(2 * time.Second):
@@ -198,14 +198,14 @@ func TestReadyTabInFlightSelectionsSerializeThroughDefinitiveRollback(t *testing
 	}
 
 	secondOpts := RemoteTabOpenOptions{SessionName: "second", SessionPath: secondPath, SessionTitle: "Second"}
-	second := a.registerRemoteTabOpen(&remoteTab{id: "unused-second", ref: ref}, "Box", secondOpts)
+	second := a.registerRemoteTabOpen(&remoteTab{Id: "unused-second", Ref: ref}, "Box", secondOpts)
 	if !a.commitRemoteTabOpenRegistration(&second, "Box", secondOpts) {
 		t.Fatal("second selection was not queued")
 	}
 	a.remoteTabMu.Lock()
-	queued, sessionPath := tab.pendingSelection, tab.session.path
+	queued, sessionPath := tab.PendingSelection, tab.Session.Path
 	a.remoteTabMu.Unlock()
-	if queued != second.selection || !queued.deferred || sessionPath != firstPath {
+	if queued != second.Selection || !queued.Deferred || sessionPath != firstPath {
 		t.Fatalf("in-flight selection queue/session = %+v/%q, want deferred second/%q", queued, sessionPath, firstPath)
 	}
 	select {
@@ -219,14 +219,14 @@ func TestReadyTabInFlightSelectionsSerializeThroughDefinitiveRollback(t *testing
 	case <-time.After(2 * time.Second):
 		t.Fatal("queued second resume did not start after first rollback")
 	}
-	if second.selection.previous == nil || second.selection.previous.currentPath != oldPath {
-		t.Fatalf("second rollback snapshot = %+v, want authoritative %q", second.selection.previous, oldPath)
+	if second.Selection.Previous == nil || second.Selection.Previous.CurrentPath != oldPath {
+		t.Fatalf("second rollback snapshot = %+v, want authoritative %q", second.Selection.Previous, oldPath)
 	}
 
 	deadline := time.Now().Add(2 * time.Second)
 	for {
 		a.remoteTabMu.Lock()
-		path, sessionPath, title, pending := tab.routing.currentPath, tab.session.path, tab.topicTitle, tab.pendingSelection
+		path, sessionPath, title, pending := tab.Routing.CurrentPath, tab.Session.Path, tab.TopicTitle, tab.PendingSelection
 		a.remoteTabMu.Unlock()
 		if path == oldPath && sessionPath == oldPath && title == "Old" && pending == nil {
 			break
@@ -251,20 +251,20 @@ func TestRemoteTabResumeRequeuesSelectionWhenReadinessDrops(t *testing.T) {
 		return &http.Response{StatusCode: http.StatusOK, Header: make(http.Header), Body: io.NopCloser(strings.NewReader(`{"running":false}`)), Request: req}, nil
 	})}
 	previous := &remoteTabOpenSelection{
-		session: remoteTabSessionState{name: "old", path: oldPath}, topicTitle: "Old",
-		currentPath: oldPath, revision: 1,
+		Session: remoteTabSessionState{Name: "old", Path: oldPath}, TopicTitle: "Old",
+		CurrentPath: oldPath, Revision: 1,
 	}
 	tab := &remoteTab{
-		id: "remote-1", state: "reconnecting", gen: 7, selectionRevision: 1,
-		topicTitle: "Target", session: remoteTabSessionState{name: "target", path: targetPath},
-		routing: remoteTabSessionRouting{currentPath: targetPath, running: map[string]bool{}},
+		Id: "remote-1", State: "reconnecting", Gen: 7, SelectionRevision: 1,
+		TopicTitle: "Target", Session: remoteTabSessionState{Name: "target", Path: targetPath},
+		Routing: remoteTabSessionRouting{CurrentPath: targetPath, Running: map[string]bool{}},
 	}
-	a := &App{remoteTabs: map[string]*remoteTab{tab.id: tab}}
-	if deferred := a.resumeRemoteTabSessionPathForOpenSelection(tab.id, "target", targetPath, "Target", 1, previous); !deferred {
+	a := &App{remoteTabs: map[string]*remoteTab{tab.Id: tab}}
+	if deferred := a.resumeRemoteTabSessionPathForOpenSelection(tab.Id, "target", targetPath, "Target", 1, previous); !deferred {
 		t.Fatal("readiness loss did not preserve the committed selection")
 	}
-	if tab.pendingSelection == nil || !tab.pendingSelection.identityCommitted || tab.pendingSelection.previous != previous {
-		t.Fatalf("queued selection = %+v, want committed selection with original rollback", tab.pendingSelection)
+	if tab.PendingSelection == nil || !tab.PendingSelection.IdentityCommitted || tab.PendingSelection.Previous != previous {
+		t.Fatalf("queued selection = %+v, want committed selection with original rollback", tab.PendingSelection)
 	}
 	select {
 	case <-started:
@@ -273,9 +273,9 @@ func TestRemoteTabResumeRequeuesSelectionWhenReadinessDrops(t *testing.T) {
 	}
 
 	a.remoteTabMu.Lock()
-	tab.state, tab.client, tab.base = "ready", client, "http://127.0.0.1:43210"
+	tab.State, tab.Client, tab.Base = "ready", client, "http://127.0.0.1:43210"
 	a.remoteTabMu.Unlock()
-	a.applyPendingRemoteTabOpenSelection(tab.id)
+	a.applyPendingRemoteTabOpenSelection(tab.Id)
 	select {
 	case path := <-started:
 		if path != targetPath {
@@ -292,46 +292,46 @@ func TestRemoteTabReadinessLossPreservesNewerQueuedSelection(t *testing.T) {
 	const secondPath = "/sessions/second.jsonl"
 	ref := RemoteTabRef{HostID: "box", Workspace: "~/app"}
 	previous := &remoteTabOpenSelection{
-		session: remoteTabSessionState{name: "old", path: oldPath}, topicTitle: "Old",
-		currentPath: oldPath, revision: 1,
+		Session: remoteTabSessionState{Name: "old", Path: oldPath}, TopicTitle: "Old",
+		CurrentPath: oldPath, Revision: 1,
 	}
 	firstPending := &remoteTabPendingOpenSelection{
-		name: "first", path: firstPath, title: "First", revision: 1,
-		identityCommitted: true, previous: previous,
+		Name: "first", Path: firstPath, Title: "First", Revision: 1,
+		IdentityCommitted: true, Previous: previous,
 	}
 	tab := &remoteTab{
-		id: "remote-1", ref: ref, state: "ready", selectionRevision: 1,
-		session: remoteTabSessionState{name: "first", path: firstPath}, topicTitle: "First",
-		routing:          remoteTabSessionRouting{currentPath: firstPath, running: map[string]bool{}},
-		pendingSelection: firstPending,
+		Id: "remote-1", Ref: ref, State: "ready", SelectionRevision: 1,
+		Session: remoteTabSessionState{Name: "first", Path: firstPath}, TopicTitle: "First",
+		Routing:          remoteTabSessionRouting{CurrentPath: firstPath, Running: map[string]bool{}},
+		PendingSelection: firstPending,
 	}
-	a := &App{remoteTabs: map[string]*remoteTab{tab.id: tab}}
+	a := &App{remoteTabs: map[string]*remoteTab{tab.Id: tab}}
 
-	tab.sessionMu.Lock()
-	a.resumeRemoteTabOpenAsync(tab.id, "first", firstPath, "First", previous)
+	tab.SessionMu.Lock()
+	a.resumeRemoteTabOpenAsync(tab.Id, "first", firstPath, "First", previous)
 	deadline := time.Now().Add(2 * time.Second)
-	for tab.selectionMu.TryLock() {
-		tab.selectionMu.Unlock()
+	for tab.SelectionMu.TryLock() {
+		tab.SelectionMu.Unlock()
 		if time.Now().After(deadline) {
 			t.Fatal("first selection did not acquire the lifecycle lock")
 		}
 		time.Sleep(time.Millisecond)
 	}
 	secondOpts := RemoteTabOpenOptions{SessionName: "second", SessionPath: secondPath, SessionTitle: "Second"}
-	second := a.registerRemoteTabOpen(&remoteTab{id: "unused-second", ref: ref}, "Box", secondOpts)
+	second := a.registerRemoteTabOpen(&remoteTab{Id: "unused-second", Ref: ref}, "Box", secondOpts)
 	if !a.commitRemoteTabOpenRegistration(&second, "Box", secondOpts) {
 		t.Fatal("newer selection was not queued")
 	}
 	a.remoteTabMu.Lock()
-	tab.state = "reconnecting"
+	tab.State = "reconnecting"
 	a.remoteTabMu.Unlock()
-	tab.sessionMu.Unlock()
+	tab.SessionMu.Unlock()
 	a.remoteTabTasks.Wait()
 
 	a.remoteTabMu.Lock()
-	pending := tab.pendingSelection
+	pending := tab.PendingSelection
 	a.remoteTabMu.Unlock()
-	if pending != second.selection || !pending.deferred || pending.path != secondPath || pending.revision != 0 {
+	if pending != second.Selection || !pending.Deferred || pending.Path != secondPath || pending.Revision != 0 {
 		t.Fatalf("readiness loss replaced newer selection: %+v", pending)
 	}
 }
@@ -368,9 +368,9 @@ func TestRemoteTabNewSessionSupersedesDeferredCachedSelection(t *testing.T) {
 	}
 	a.remoteTabMu.Lock()
 	tab := a.remoteTabs[meta.ID]
-	pending := tab.pendingSelection
+	pending := tab.PendingSelection
 	a.remoteTabMu.Unlock()
-	if pending == nil || !pending.newSession || pending.path != "" {
+	if pending == nil || !pending.NewSession || pending.Path != "" {
 		t.Fatalf("pending selection = %+v, want newest New Session intent", pending)
 	}
 
@@ -388,7 +388,7 @@ func TestRemoteTabNewSessionSupersedesDeferredCachedSelection(t *testing.T) {
 	deadline := time.Now().Add(3 * time.Second)
 	for {
 		a.remoteTabMu.Lock()
-		state, path, reset, currentPending := tab.state, tab.routing.currentPath, tab.session.reset, tab.pendingSelection
+		state, path, reset, currentPending := tab.State, tab.Routing.CurrentPath, tab.Session.Reset, tab.PendingSelection
 		a.remoteTabMu.Unlock()
 		if state == "ready" && path == freshPath && reset && currentPending == nil {
 			break
@@ -406,26 +406,26 @@ func TestRemoteTabNewSessionRestoresRouteFromCommittedDeferredSelection(t *testi
 	const freshPath = "/sessions/fresh.jsonl"
 	ref := RemoteTabRef{HostID: "box", Workspace: "~/app"}
 	previous := &remoteTabOpenSelection{
-		session: remoteTabSessionState{name: "old", path: oldPath}, topicTitle: "Old",
-		currentPath: oldPath, revision: 1,
+		Session: remoteTabSessionState{Name: "old", Path: oldPath}, TopicTitle: "Old",
+		CurrentPath: oldPath, Revision: 1,
 	}
 	tab := &remoteTab{
-		id: "remote-1", ref: ref, state: "reconnecting", selectionRevision: 1,
-		session: remoteTabSessionState{name: "target", path: targetPath}, topicTitle: "Target",
-		routing: remoteTabSessionRouting{currentPath: targetPath, running: map[string]bool{}},
-		pendingSelection: &remoteTabPendingOpenSelection{
-			name: "target", path: targetPath, title: "Target", revision: 1,
-			deferred: true, identityCommitted: true, previous: previous,
+		Id: "remote-1", Ref: ref, State: "reconnecting", SelectionRevision: 1,
+		Session: remoteTabSessionState{Name: "target", Path: targetPath}, TopicTitle: "Target",
+		Routing: remoteTabSessionRouting{CurrentPath: targetPath, Running: map[string]bool{}},
+		PendingSelection: &remoteTabPendingOpenSelection{
+			Name: "target", Path: targetPath, Title: "Target", Revision: 1,
+			Deferred: true, IdentityCommitted: true, Previous: previous,
 		},
 	}
-	a := &App{remoteTabs: map[string]*remoteTab{tab.id: tab}}
+	a := &App{remoteTabs: map[string]*remoteTab{tab.Id: tab}}
 	opts := RemoteTabOpenOptions{NewSession: true}
-	registration := a.registerRemoteTabOpen(&remoteTab{id: "unused", ref: ref}, "Box", opts)
+	registration := a.registerRemoteTabOpen(&remoteTab{Id: "unused", Ref: ref}, "Box", opts)
 	if !a.commitRemoteTabOpenRegistration(&registration, "Box", opts) {
 		t.Fatal("New Session did not reuse the reconnecting tab")
 	}
-	if tab.session.path != oldPath || tab.routing.currentPath != oldPath || tab.pendingSelection == nil || !tab.pendingSelection.newSession {
-		t.Fatalf("supersession left session/route/pending = %q/%q/%+v", tab.session.path, tab.routing.currentPath, tab.pendingSelection)
+	if tab.Session.Path != oldPath || tab.Routing.CurrentPath != oldPath || tab.PendingSelection == nil || !tab.PendingSelection.NewSession {
+		t.Fatalf("supersession left session/route/pending = %q/%q/%+v", tab.Session.Path, tab.Routing.CurrentPath, tab.PendingSelection)
 	}
 
 	expectedPath := make(chan string, 1)
@@ -436,9 +436,9 @@ func TestRemoteTabNewSessionRestoresRouteFromCommittedDeferredSelection(t *testi
 		return &http.Response{StatusCode: http.StatusNoContent, Header: header, Body: io.NopCloser(strings.NewReader("")), Request: req}, nil
 	})}
 	a.remoteTabMu.Lock()
-	tab.state, tab.client, tab.base = "ready", client, "http://127.0.0.1:43210"
+	tab.State, tab.Client, tab.Base = "ready", client, "http://127.0.0.1:43210"
 	a.remoteTabMu.Unlock()
-	a.applyPendingRemoteTabOpenSelection(tab.id)
+	a.applyPendingRemoteTabOpenSelection(tab.Id)
 	select {
 	case got := <-expectedPath:
 		if got != oldPath {
@@ -463,16 +463,16 @@ func TestRemoteTabDeferredNewSessionRechecksCurrentBlankState(t *testing.T) {
 		return &http.Response{StatusCode: http.StatusNoContent, Header: header, Body: io.NopCloser(strings.NewReader("")), Request: req}, nil
 	})}
 	tab := &remoteTab{
-		id: "remote-1", state: "ready", client: client, base: "http://127.0.0.1:43210",
-		session:           remoteTabSessionState{name: "old", path: oldPath, reset: false},
-		routing:           remoteTabSessionRouting{currentPath: oldPath, running: map[string]bool{}},
-		selectionRevision: 1,
-		pendingSelection: &remoteTabPendingOpenSelection{
-			newSession: true, reuseBlank: true, revision: 1, deferred: true,
+		Id: "remote-1", State: "ready", Client: client, Base: "http://127.0.0.1:43210",
+		Session:           remoteTabSessionState{Name: "old", Path: oldPath, Reset: false},
+		Routing:           remoteTabSessionRouting{CurrentPath: oldPath, Running: map[string]bool{}},
+		SelectionRevision: 1,
+		PendingSelection: &remoteTabPendingOpenSelection{
+			NewSession: true, ReuseBlank: true, Revision: 1, Deferred: true,
 		},
 	}
-	a := &App{remoteTabs: map[string]*remoteTab{tab.id: tab}}
-	a.applyPendingRemoteTabOpenSelection(tab.id)
+	a := &App{remoteTabs: map[string]*remoteTab{tab.Id: tab}}
+	a.applyPendingRemoteTabOpenSelection(tab.Id)
 
 	select {
 	case <-requested:
@@ -480,7 +480,7 @@ func TestRemoteTabDeferredNewSessionRechecksCurrentBlankState(t *testing.T) {
 		t.Fatal("deferred New Session was discarded using the stale blank snapshot")
 	}
 	a.remoteTabMu.Lock()
-	path, reset := tab.routing.currentPath, tab.session.reset
+	path, reset := tab.Routing.CurrentPath, tab.Session.Reset
 	a.remoteTabMu.Unlock()
 	if path != freshPath || !reset {
 		t.Fatalf("rotated state path/reset = %q/%v, want %q/true", path, reset, freshPath)

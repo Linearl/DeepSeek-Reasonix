@@ -6,6 +6,7 @@ import (
 	"net/url"
 	"os"
 	"path/filepath"
+	"reasonix/desktop/internal/desktop/remote"
 	"runtime"
 	"strings"
 )
@@ -22,7 +23,7 @@ type MarkdownImageView struct {
 	ErrorCode string `json:"errorCode,omitempty"`
 }
 
-const markdownDataImageMaxEncodedBytes = remoteMarkdownImageMaxBytes*4/3 + 1024
+const markdownDataImageMaxEncodedBytes = desktopremote.RemoteMarkdownImageMaxBytes*4/3 + 1024
 
 // ResolveMarkdownImageForTab applies a tag-specific policy that is deliberately
 // stricter than ordinary Markdown links.
@@ -44,7 +45,7 @@ func (a *App) ResolveMarkdownImageForTab(tabID, source string) MarkdownImageView
 			name = "image"
 		}
 		return MarkdownImageView{
-			URL:      remoteMarkdownImagePath + "?url=" + url.QueryEscape(remote),
+			URL:      desktopremote.RemoteMarkdownImagePath + "?url=" + url.QueryEscape(remote),
 			Filename: name,
 			OpenHref: remote,
 		}
@@ -87,9 +88,9 @@ func (a *App) ResolveMarkdownImageForTab(tabID, source string) MarkdownImageView
 	if err != nil || !opened.Mode().IsRegular() || !os.SameFile(info, opened) {
 		return MarkdownImageView{Filename: info.Name(), OpenHref: openHref, ErrorCode: "invalid-path"}
 	}
-	if err := validateOpenMarkdownImageFile(f, mimeType, opened.Size()); err != nil {
+	if err := desktopremote.ValidateOpenMarkdownImageFile(f, mimeType, opened.Size()); err != nil {
 		code := "invalid-image"
-		if errors.Is(err, errMarkdownImageTooLarge) {
+		if errors.Is(err, desktopremote.ErrMarkdownImageTooLarge) {
 			code = "too-large"
 		}
 		return MarkdownImageView{Filename: info.Name(), Size: opened.Size(), OpenHref: openHref, ErrorCode: code}
@@ -153,15 +154,15 @@ func resolveMarkdownDataImage(source string) MarkdownImageView {
 	if err != nil || len(data) == 0 {
 		return MarkdownImageView{ErrorCode: "invalid-data"}
 	}
-	if len(data) > remoteMarkdownImageMaxBytes {
+	if len(data) > desktopremote.RemoteMarkdownImageMaxBytes {
 		return MarkdownImageView{ErrorCode: "too-large"}
 	}
 	validated, detected := safeRemoteMarkdownImage(data)
 	if detected != declared || detected == "image/svg+xml" {
 		return MarkdownImageView{ErrorCode: "invalid-data"}
 	}
-	if err := validateMarkdownImageBytes(validated, detected); err != nil {
-		if errors.Is(err, errMarkdownImageTooLarge) {
+	if err := desktopremote.ValidateMarkdownImageBytes(validated, detected); err != nil {
+		if errors.Is(err, desktopremote.ErrMarkdownImageTooLarge) {
 			return MarkdownImageView{ErrorCode: "too-large"}
 		}
 		return MarkdownImageView{ErrorCode: "invalid-data"}

@@ -96,6 +96,6 @@ func TestAlignReusableBlankTabModelSeedsResolvedLabel(t *testing.T) {
 		t.Fatalf("pre-build tab.Label = %q, want model-a1 (resolved display name, not the provider ref)", label)
 	}
 	if model != "prov-a/model-a1" {
-		t.Fatalf("tab.model = %q, want prov-a/model-a1 (the canonical ref is untouched by the label seed)", model)
+		t.Fatalf("tab.Model = %q, want prov-a/model-a1 (the canonical ref is untouched by the label seed)", model)
 	}
 }

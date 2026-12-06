@@ -33,15 +33,15 @@ func TestRemoteResumeFailurePathsPublishOneRestoredSnapshot(t *testing.T) {
 				}
 				return &http.Response{StatusCode: code, Header: make(http.Header), Body: io.NopCloser(strings.NewReader(body)), Request: req}, nil
 			})}
-			tab := &remoteTab{id: "remote-1", state: "ready", client: client, base: "http://fixture.invalid", gen: 7, selectionRevision: 9,
-				session: remoteTabSessionState{name: "target", path: targetPath}, topicTitle: "Target",
-				routing: remoteTabSessionRouting{currentPath: targetPath, pathRevision: 11, running: map[string]bool{}},
+			tab := &remoteTab{Id: "remote-1", State: "ready", Client: client, Base: "http://fixture.invalid", Gen: 7, SelectionRevision: 9,
+				Session: remoteTabSessionState{Name: "target", Path: targetPath}, TopicTitle: "Target",
+				Routing: remoteTabSessionRouting{CurrentPath: targetPath, PathRevision: 11, Running: map[string]bool{}},
 			}
 			oldPending := json.RawMessage(`{"kind":"approval_request","callId":"old"}`)
-			previous := &remoteTabOpenSelection{session: remoteTabSessionState{name: "old", path: oldPath}, topicTitle: "Old", currentPath: oldPath, revision: 9,
-				pending: map[string]json.RawMessage{"old": oldPending}, runtime: remoteTabRuntimeState{running: true, cancellable: true, revision: 3},
+			previous := &remoteTabOpenSelection{Session: remoteTabSessionState{Name: "old", Path: oldPath}, TopicTitle: "Old", CurrentPath: oldPath, Revision: 9,
+				Pending: map[string]json.RawMessage{"old": oldPending}, Runtime: remoteTabRuntimeState{Running: true, Cancellable: true, Revision: 3},
 			}
-			a := &App{remoteTabs: map[string]*remoteTab{tab.id: tab}}
+			a := &App{remoteTabs: map[string]*remoteTab{tab.Id: tab}}
 			failures := 0
 			a.remoteEventHook = func(_ string, payload any) {
 				state, ok := payload.(RemoteTabStateView)
@@ -51,16 +51,16 @@ func TestRemoteResumeFailurePathsPublishOneRestoredSnapshot(t *testing.T) {
 				failures++
 				a.remoteTabMu.Lock()
 				defer a.remoteTabMu.Unlock()
-				if tab.session.name != "old" || tab.session.path != oldPath || tab.routing.currentPath != oldPath || tab.topicTitle != "Old" ||
-					!tab.runtime.running || !tab.runtime.cancellable || string(tab.pendingEvents["old"]) != string(oldPending) || tab.err != state.Error {
-					t.Errorf("failure exposed a partial identity/runtime/prompt restore: session=%+v route=%q title=%q runtime=%+v error=%q", tab.session, tab.routing.currentPath, tab.topicTitle, tab.runtime, tab.err)
+				if tab.Session.Name != "old" || tab.Session.Path != oldPath || tab.Routing.CurrentPath != oldPath || tab.TopicTitle != "Old" ||
+					!tab.Runtime.Running || !tab.Runtime.Cancellable || string(tab.PendingEvents["old"]) != string(oldPending) || tab.Err != state.Error {
+					t.Errorf("failure exposed a partial identity/runtime/prompt restore: session=%+v route=%q title=%q runtime=%+v error=%q", tab.Session, tab.Routing.CurrentPath, tab.TopicTitle, tab.Runtime, tab.Err)
 				}
 			}
 			path := targetPath
 			if kind == "listing" || kind == "notfound" {
 				path = ""
 			}
-			a.resumeRemoteTabSessionPathForOpenSelection(tab.id, "target", path, "Target", 9, previous)
+			a.resumeRemoteTabSessionPathForOpenSelection(tab.Id, "target", path, "Target", 9, previous)
 			if failures != 1 {
 				t.Fatalf("failure publications = %d, want 1", failures)
 			}
@@ -75,18 +75,18 @@ func TestRemoteRejectedResumePreservesProbedAuthoritativeSelection(t *testing.T)
 	const authoritativePath = "/sessions/authoritative.jsonl"
 	client := &http.Client{}
 	tab := &remoteTab{
-		id: "remote-1", state: "ready", client: client, gen: 7, selectionRevision: 11,
-		session: remoteTabSessionState{name: "previous", path: previousPath}, topicTitle: "Previous",
-		routing: remoteTabSessionRouting{currentPath: previousPath, running: map[string]bool{}},
+		Id: "remote-1", State: "ready", Client: client, Gen: 7, SelectionRevision: 11,
+		Session: remoteTabSessionState{Name: "previous", Path: previousPath}, TopicTitle: "Previous",
+		Routing: remoteTabSessionRouting{CurrentPath: previousPath, Running: map[string]bool{}},
 	}
-	a := &App{remoteTabs: map[string]*remoteTab{tab.id: tab}}
+	a := &App{remoteTabs: map[string]*remoteTab{tab.Id: tab}}
 	previous := &remoteTabOpenSelection{
-		session: tab.session, topicTitle: tab.topicTitle, currentPath: previousPath, revision: tab.selectionRevision,
+		Session: tab.Session, TopicTitle: tab.TopicTitle, CurrentPath: previousPath, Revision: tab.SelectionRevision,
 	}
-	route := a.beginRemoteTabProvisionalResume(tab.id, tab, client, tab.gen, targetPath)
+	route := a.beginRemoteTabProvisionalResume(tab.Id, tab, client, tab.Gen, targetPath)
 	route.previousSelection = previous
 	handled := a.reconcileRemoteTabRejectedResume(
-		tab.id, tab, client, tab.gen, route,
+		tab.Id, tab, client, tab.Gen, route,
 		serveSessionEntry{Name: "authoritative", Path: authoritativePath, Title: "Authoritative"},
 		errors.New("resume response lost"),
 	)
@@ -94,7 +94,7 @@ func TestRemoteRejectedResumePreservesProbedAuthoritativeSelection(t *testing.T)
 		t.Fatal("authoritative reconciliation requested stale rollback")
 	}
 	a.remoteTabMu.Lock()
-	gotPath, gotSession, gotTitle := tab.routing.currentPath, tab.session.path, tab.topicTitle
+	gotPath, gotSession, gotTitle := tab.Routing.CurrentPath, tab.Session.Path, tab.TopicTitle
 	a.remoteTabMu.Unlock()
 	if gotPath != authoritativePath || gotSession != authoritativePath || gotTitle != "Authoritative" {
 		t.Fatalf("ambiguous resume restored stale selection: route/session/title = %q/%q/%q", gotPath, gotSession, gotTitle)

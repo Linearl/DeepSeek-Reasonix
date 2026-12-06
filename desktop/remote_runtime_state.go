@@ -31,12 +31,12 @@ func acceptRemoteRuntimeStateLocked(tab *remoteTab, path string, next event.Runt
 		return false
 	}
 	if path == "" {
-		path = tab.routing.currentPath
+		path = tab.Routing.CurrentPath
 	}
-	if tab.runtimeStates == nil {
-		tab.runtimeStates = map[string]event.RuntimeStateSnapshot{}
+	if tab.RuntimeStates == nil {
+		tab.RuntimeStates = map[string]event.RuntimeStateSnapshot{}
 	}
-	previous, found := tab.runtimeStates[path]
+	previous, found := tab.RuntimeStates[path]
 	if found && previous.RuntimeEpoch != next.RuntimeEpoch && !authoritative {
 		return false
 	}
@@ -53,25 +53,25 @@ func acceptRemoteRuntimeStateLocked(tab *remoteTab, path string, next event.Runt
 				slog.Warn("remote runtime snapshot version conflict", "source", "serve", "revision", next.Revision, "conflicts", remoteRuntimeDiagnostics.conflicts.Add(1))
 				return false
 			}
-			if !authoritative || tab.runtimeUnknown[path] == 0 {
+			if !authoritative || tab.RuntimeUnknown[path] == 0 {
 				return false
 			}
 		}
 	}
-	tab.runtimeStates[path] = next
-	tab.runtime.syncFailed = false
-	delete(tab.runtimeUnknown, path)
-	delete(tab.runtimeConflicts, path)
-	if path == tab.routing.currentPath {
-		tab.runtime.snapshot = next
-		tab.runtime.running, tab.runtime.pendingPrompt = next.Running, next.PendingPrompt
-		tab.runtime.backgroundJobs, tab.runtime.cancellable, tab.runtime.cancelRequested = next.BackgroundJobs, next.Cancellable, next.CancelRequested
+	tab.RuntimeStates[path] = next
+	tab.Runtime.SyncFailed = false
+	delete(tab.RuntimeUnknown, path)
+	delete(tab.RuntimeConflicts, path)
+	if path == tab.Routing.CurrentPath {
+		tab.Runtime.Snapshot = next
+		tab.Runtime.Running, tab.Runtime.PendingPrompt = next.Running, next.PendingPrompt
+		tab.Runtime.BackgroundJobs, tab.Runtime.Cancellable, tab.Runtime.CancelRequested = next.BackgroundJobs, next.Cancellable, next.CancelRequested
 	}
-	if tab.routing.running == nil {
-		tab.routing.running = map[string]bool{}
+	if tab.Routing.Running == nil {
+		tab.Routing.Running = map[string]bool{}
 	}
-	tab.routing.running[path] = next.ActiveWork()
-	tab.runtime.revision++
+	tab.Routing.Running[path] = next.ActiveWork()
+	tab.Runtime.Revision++
 	return true
 }
 
@@ -89,15 +89,15 @@ func (a *App) acceptRemoteRuntimeFrame(tabID string, gen uint64, path string, fr
 	if tab == nil {
 		return
 	}
-	tab.routeEventMu.Lock()
-	defer tab.routeEventMu.Unlock()
+	tab.RouteEventMu.Lock()
+	defer tab.RouteEventMu.Unlock()
 	a.remoteTabMu.Lock()
-	if a.remoteTabs[tabID] != tab || tab.gen != gen {
+	if a.remoteTabs[tabID] != tab || tab.Gen != gen {
 		a.remoteTabMu.Unlock()
 		return
 	}
 	if path == "" {
-		path = tab.routing.currentPath
+		path = tab.Routing.CurrentPath
 	}
 	if decodeErr != nil {
 		markRemoteRuntimeUnknownLocked(tab, path)
@@ -106,16 +106,16 @@ func (a *App) acceptRemoteRuntimeFrame(tabID string, gen uint64, path string, fr
 		procutil.GoRemoteTabSafe(&a.remoteTabTasks, "appstate.RemoteRuntimeSync", func() { _, _ = a.SyncRuntimeState() }, a.panicSink)
 		return
 	}
-	previous, found := tab.runtimeStates[path]
+	previous, found := tab.RuntimeStates[path]
 	resync := !found || previous.RuntimeEpoch != state.RuntimeEpoch || (previous.Revision == state.Revision && previous != state)
 	if resync {
-		if tab.runtimeConflicts[path] == state {
+		if tab.RuntimeConflicts[path] == state {
 			resync = false
 		} else {
-			if tab.runtimeConflicts == nil {
-				tab.runtimeConflicts = map[string]event.RuntimeStateSnapshot{}
+			if tab.RuntimeConflicts == nil {
+				tab.RuntimeConflicts = map[string]event.RuntimeStateSnapshot{}
 			}
-			tab.runtimeConflicts[path] = state
+			tab.RuntimeConflicts[path] = state
 		}
 	}
 	changed := acceptRemoteRuntimeStateLocked(tab, path, state, false)
@@ -160,15 +160,15 @@ func (a *App) SyncRuntimeState() (RuntimeStateProjection, error) {
 	connections := map[string]remoteRuntimeConnection{}
 	a.remoteTabMu.Lock()
 	for id, tab := range a.remoteTabs {
-		if tab.client == nil || tab.state != "ready" {
+		if tab.Client == nil || tab.State != "ready" {
 			continue
 		}
-		key := fmt.Sprintf("%s\x00%s\x00%s", tab.ref.HostID, tab.ref.Workspace, tab.base)
+		key := fmt.Sprintf("%s\x00%s\x00%s", tab.Ref.HostID, tab.Ref.Workspace, tab.Base)
 		conn := connections[key]
-		conn.id, conn.key, conn.base, conn.client = id, key, tab.base, tab.client
+		conn.id, conn.key, conn.base, conn.client = id, key, tab.Base, tab.Client
 		states := map[string]event.RuntimeStateSnapshot{}
-		maps.Copy(states, tab.runtimeStates)
-		conn.targets = append(conn.targets, remoteRuntimeTarget{id, tab.gen, tab.selectionRevision, tab.client, states, maps.Clone(tab.runtimeUnknown)})
+		maps.Copy(states, tab.RuntimeStates)
+		conn.targets = append(conn.targets, remoteRuntimeTarget{id, tab.Gen, tab.SelectionRevision, tab.Client, states, maps.Clone(tab.RuntimeUnknown)})
 		connections[key] = conn
 	}
 	a.remoteTabMu.Unlock()
@@ -190,11 +190,11 @@ func (a *App) markRemoteRuntimeSyncFailed(targets []remoteRuntimeTarget, failed 
 	a.remoteTabMu.Lock()
 	defer a.remoteTabMu.Unlock()
 	for _, target := range targets {
-		if tab := a.remoteTabs[target.id]; tab != nil && tab.gen == target.gen && tab.client == target.client && tab.selectionRevision == target.selection {
-			tab.runtime.syncFailed = failed
+		if tab := a.remoteTabs[target.id]; tab != nil && tab.Gen == target.gen && tab.Client == target.client && tab.SelectionRevision == target.selection {
+			tab.Runtime.SyncFailed = failed
 			if failed {
-				markRemoteRuntimeUnknownLocked(tab, tab.routing.currentPath)
-				for path := range tab.runtimeStates {
+				markRemoteRuntimeUnknownLocked(tab, tab.Routing.CurrentPath)
+				for path := range tab.RuntimeStates {
 					markRemoteRuntimeUnknownLocked(tab, path)
 				}
 			}
@@ -271,19 +271,19 @@ func (a *App) applyRemoteRuntimeSnapshot(conn remoteRuntimeConnection, states ma
 	defer a.remoteTabMu.Unlock()
 	for _, target := range conn.targets {
 		tab := a.remoteTabs[target.id]
-		if tab == nil || tab.base != conn.base || tab.gen != target.gen || tab.client != target.client || tab.selectionRevision != target.selection || tab.routing.rehydratingPath != "" {
+		if tab == nil || tab.Base != conn.base || tab.Gen != target.gen || tab.Client != target.client || tab.SelectionRevision != target.selection || tab.Routing.RehydratingPath != "" {
 			continue
 		}
-		tab.runtime.syncFailed = false
+		tab.Runtime.SyncFailed = false
 		seen := map[string]bool{}
 		for path, state := range states {
 			seen[path] = true
 			// A failure or malformed frame observed after this GET started
 			// requires a fresh request, even when the cached facts are unchanged.
-			if tab.runtimeUnknown[path] != target.unknown[path] {
+			if tab.RuntimeUnknown[path] != target.unknown[path] {
 				continue
 			}
-			previous := tab.runtimeStates[path]
+			previous := tab.RuntimeStates[path]
 			// A GET can establish an epoch only if no newer source update
 			// has changed this binding while it was in flight.
 			if previous.RuntimeEpoch != state.RuntimeEpoch && previous != target.states[path] {
@@ -291,23 +291,23 @@ func (a *App) applyRemoteRuntimeSnapshot(conn remoteRuntimeConnection, states ma
 			}
 			acceptRemoteRuntimeStateLocked(tab, path, state, true)
 		}
-		if !seen[tab.routing.currentPath] && tab.runtimeStates[tab.routing.currentPath] == target.states[tab.routing.currentPath] {
-			markRemoteRuntimeUnknownLocked(tab, tab.routing.currentPath)
+		if !seen[tab.Routing.CurrentPath] && tab.RuntimeStates[tab.Routing.CurrentPath] == target.states[tab.Routing.CurrentPath] {
+			markRemoteRuntimeUnknownLocked(tab, tab.Routing.CurrentPath)
 		}
-		for path, state := range tab.runtimeStates {
-			if !seen[path] && path != tab.routing.currentPath && state == target.states[path] && tab.runtimeUnknown[path] == target.unknown[path] {
-				delete(tab.runtimeStates, path)
-				delete(tab.runtimeUnknown, path)
-				delete(tab.routing.running, path)
+		for path, state := range tab.RuntimeStates {
+			if !seen[path] && path != tab.Routing.CurrentPath && state == target.states[path] && tab.RuntimeUnknown[path] == target.unknown[path] {
+				delete(tab.RuntimeStates, path)
+				delete(tab.RuntimeUnknown, path)
+				delete(tab.Routing.Running, path)
 			}
 		}
 	}
 }
 
 func markRemoteRuntimeUnknownLocked(tab *remoteTab, path string) {
-	if tab.runtimeUnknown == nil {
-		tab.runtimeUnknown = map[string]uint64{}
+	if tab.RuntimeUnknown == nil {
+		tab.RuntimeUnknown = map[string]uint64{}
 	}
-	tab.runtime.revision++
-	tab.runtimeUnknown[path] = tab.runtime.revision
+	tab.Runtime.Revision++
+	tab.RuntimeUnknown[path] = tab.Runtime.Revision
 }

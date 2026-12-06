@@ -30,7 +30,7 @@ func TestRemoteRuntimeMissingSelectedSessionRequiresOwnConfirmation(t *testing.T
 	}
 	other := remoteRuntimeTestSnapshot("other", 1, "idle")
 	acceptRemoteRuntimeStateLocked(tab, "/sessions/other.jsonl", other, true)
-	if tab.runtimeUnknown[runtimeRemoteTestPath] == 0 {
+	if tab.RuntimeUnknown[runtimeRemoteTestPath] == 0 {
 		t.Fatal("another session cleared uncertainty")
 	}
 	body = remoteRuntimeTestPayload(t, old)
@@ -65,13 +65,13 @@ func TestRemoteRuntimeGETCannotConfirmLaterUncertainty(t *testing.T) {
 	a.remoteTabMu.Unlock()
 	releaseOnce()
 	awaitRemoteRuntimeSync(t, result)
-	if tab.runtimeUnknown[runtimeRemoteTestPath] == 0 {
+	if tab.RuntimeUnknown[runtimeRemoteTestPath] == 0 {
 		t.Fatal("old GET erased a later failure without changed facts")
 	}
 	if _, err := a.SyncRuntimeState(); err != nil {
 		t.Fatal(err)
 	}
-	if tab.runtimeUnknown[runtimeRemoteTestPath] != 0 {
+	if tab.RuntimeUnknown[runtimeRemoteTestPath] != 0 {
 		t.Fatal("fresh GET did not restore confidence")
 	}
 }
@@ -171,7 +171,7 @@ func TestRemoteRuntimeInvalidFullSnapshotCannotPrune(t *testing.T) {
 	if _, err := a.SyncRuntimeState(); err == nil {
 		t.Fatal("invalid payload accepted")
 	}
-	if len(tab.runtimeStates) != 2 || tab.runtimeStates[runtimeRemoteTestPath] != old {
+	if len(tab.RuntimeStates) != 2 || tab.RuntimeStates[runtimeRemoteTestPath] != old {
 		t.Fatal("invalid full GET replaced or pruned facts")
 	}
 	for _, view := range a.GetRuntimeStateSnapshot().Sessions {
@@ -179,8 +179,8 @@ func TestRemoteRuntimeInvalidFullSnapshotCannotPrune(t *testing.T) {
 			t.Fatal("invalid full GET cleared uncertainty")
 		}
 	}
-	a.acceptRemoteRuntimeFrame(tab.id, tab.gen, runtimeRemoteTestPath, json.RawMessage(`{"runtimeState":{"schemaVersion":1,"runtimeEpoch":"controller","revision":2,"phase":"idle"}}`))
-	if tab.runtimeStates[runtimeRemoteTestPath] != old {
+	a.acceptRemoteRuntimeFrame(tab.Id, tab.Gen, runtimeRemoteTestPath, json.RawMessage(`{"runtimeState":{"schemaVersion":1,"runtimeEpoch":"controller","revision":2,"phase":"idle"}}`))
+	if tab.RuntimeStates[runtimeRemoteTestPath] != old {
 		t.Fatal("invalid SSE replaced facts")
 	}
 }

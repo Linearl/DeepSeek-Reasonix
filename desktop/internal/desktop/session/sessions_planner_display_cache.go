@@ -8,6 +8,7 @@ import (
 	"log/slog"
 	"os"
 	"path/filepath"
+	"reasonix/internal/fileutil"
 	"strings"
 	"sync"
 
@@ -154,7 +155,7 @@ func readSessionPlannerDisplaysUnchecked(path string) SessionPlannerDisplayMap {
 		return m
 	}
 	if err := json.Unmarshal(b, &m); err != nil {
-		if bakErr := BackupCorruptJSONFile(path, b, 0o600); bakErr != nil {
+		if bakErr := fileutil.BackupCorruptJSONFile(path, b, 0o600); bakErr != nil {
 			slog.Error("desktop: planner display sidecar corrupt AND backup failed; next save wipes remaining names", "path", path, "err", err, "backupErr", bakErr)
 		} else {
 			slog.Warn("desktop: planner display sidecar corrupt; corrupt copy backed up", "path", path, "backup", path+".corrupt", "err", err)

@@ -194,28 +194,28 @@ func (a *App) GetRuntimeStateSnapshot() RuntimeStateProjection {
 	a.remoteTabMu.Lock()
 	for _, tab := range a.remoteTabs {
 		freshness := "synced"
-		if tab.state != "ready" || tab.session.takenOver || tab.runtime.syncFailed || tab.runtimeUnknown[tab.routing.currentPath] != 0 {
+		if tab.State != "ready" || tab.Session.TakenOver || tab.Runtime.SyncFailed || tab.RuntimeUnknown[tab.Routing.CurrentPath] != 0 {
 			freshness = "unknown"
 		}
-		state := tab.runtimeStates[tab.routing.currentPath]
+		state := tab.RuntimeStates[tab.Routing.CurrentPath]
 		if state.SchemaVersion == 0 {
-			state = event.RuntimeStateSnapshot{Phase: "idle", Running: tab.runtime.running, PendingPrompt: tab.runtime.pendingPrompt,
-				BackgroundJobs: tab.runtime.backgroundJobs, Cancellable: tab.runtime.cancellable, CancelRequested: tab.runtime.cancelRequested}
+			state = event.RuntimeStateSnapshot{Phase: "idle", Running: tab.Runtime.Running, PendingPrompt: tab.Runtime.PendingPrompt,
+				BackgroundJobs: tab.Runtime.BackgroundJobs, Cancellable: tab.Runtime.Cancellable, CancelRequested: tab.Runtime.CancelRequested}
 			if state.Running {
 				state.Phase = "executing"
 			}
 		}
-		next.Sessions = append(next.Sessions, RuntimeSessionState{TabID: tab.id, Scope: "remote", HostID: tab.ref.HostID, WorkspaceRoot: tab.ref.Workspace,
-			SessionPath: tab.routing.currentPath, Open: true, Remote: true, Freshness: freshness, State: state})
-		for path, background := range tab.runtimeStates {
-			if path == tab.routing.currentPath {
+		next.Sessions = append(next.Sessions, RuntimeSessionState{TabID: tab.Id, Scope: "remote", HostID: tab.Ref.HostID, WorkspaceRoot: tab.Ref.Workspace,
+			SessionPath: tab.Routing.CurrentPath, Open: true, Remote: true, Freshness: freshness, State: state})
+		for path, background := range tab.RuntimeStates {
+			if path == tab.Routing.CurrentPath {
 				continue
 			}
 			freshness := "synced"
-			if tab.state != "ready" || tab.session.takenOver || tab.runtime.syncFailed || tab.runtimeUnknown[path] != 0 {
+			if tab.State != "ready" || tab.Session.TakenOver || tab.Runtime.SyncFailed || tab.RuntimeUnknown[path] != 0 {
 				freshness = "unknown"
 			}
-			next.Sessions = append(next.Sessions, RuntimeSessionState{TabID: tab.id, Scope: "remote", HostID: tab.ref.HostID, WorkspaceRoot: tab.ref.Workspace,
+			next.Sessions = append(next.Sessions, RuntimeSessionState{TabID: tab.Id, Scope: "remote", HostID: tab.Ref.HostID, WorkspaceRoot: tab.Ref.Workspace,
 				SessionPath: path, Remote: true, Freshness: freshness, State: background})
 		}
 	}

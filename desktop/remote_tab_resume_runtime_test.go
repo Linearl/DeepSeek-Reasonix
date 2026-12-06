@@ -11,28 +11,28 @@ func TestProvisionalResumeClearsPreviousSessionJobsAndRollbackRestoresThem(t *te
 	const targetPath = "/sessions/target.jsonl"
 	client := &http.Client{}
 	tab := &remoteTab{
-		id: "remote-1", state: "ready", client: client, gen: 7,
-		routing: remoteTabSessionRouting{currentPath: oldPath, running: map[string]bool{}},
-		pendingEvents: map[string]json.RawMessage{
+		Id: "remote-1", State: "ready", Client: client, Gen: 7,
+		Routing: remoteTabSessionRouting{CurrentPath: oldPath, Running: map[string]bool{}},
+		PendingEvents: map[string]json.RawMessage{
 			"approval_request:old": json.RawMessage(`{"kind":"approval_request"}`),
 		},
-		runtime: remoteTabRuntimeState{
-			running: true, turnStartedAt: 99, backgroundJobs: 3,
-			pendingPrompt: true, cancelRequested: true, cancellable: true,
+		Runtime: remoteTabRuntimeState{
+			Running: true, TurnStartedAt: 99, BackgroundJobs: 3,
+			PendingPrompt: true, CancelRequested: true, Cancellable: true,
 		},
 	}
-	a := &App{remoteTabs: map[string]*remoteTab{tab.id: tab}}
-	route := a.beginRemoteTabProvisionalResume(tab.id, tab, client, tab.gen, targetPath)
-	if !route.active || route.previousRuntime.backgroundJobs != 3 {
+	a := &App{remoteTabs: map[string]*remoteTab{tab.Id: tab}}
+	route := a.beginRemoteTabProvisionalResume(tab.Id, tab, client, tab.Gen, targetPath)
+	if !route.active || route.previousRuntime.BackgroundJobs != 3 {
 		t.Fatalf("provisional snapshot = %+v", route)
 	}
-	if tab.runtime.backgroundJobs != 0 || tab.runtime.running || tab.runtime.cancellable || tab.runtime.pendingPrompt || tab.runtime.cancelRequested || len(tab.pendingEvents) != 0 {
-		t.Fatalf("provisional target retained previous foreground state: runtime=%+v pending=%d", tab.runtime, len(tab.pendingEvents))
+	if tab.Runtime.BackgroundJobs != 0 || tab.Runtime.Running || tab.Runtime.Cancellable || tab.Runtime.PendingPrompt || tab.Runtime.CancelRequested || len(tab.PendingEvents) != 0 {
+		t.Fatalf("provisional target retained previous foreground state: runtime=%+v pending=%d", tab.Runtime, len(tab.PendingEvents))
 	}
-	if !a.rollbackRemoteTabProvisionalResume(tab.id, tab, client, tab.gen, route) {
+	if !a.rollbackRemoteTabProvisionalResume(tab.Id, tab, client, tab.Gen, route) {
 		t.Fatal("provisional route did not roll back")
 	}
-	if tab.runtime.backgroundJobs != 3 || !tab.runtime.running || !tab.runtime.cancellable || len(tab.pendingEvents) != 1 {
-		t.Fatalf("rollback did not restore previous foreground state: runtime=%+v pending=%d", tab.runtime, len(tab.pendingEvents))
+	if tab.Runtime.BackgroundJobs != 3 || !tab.Runtime.Running || !tab.Runtime.Cancellable || len(tab.PendingEvents) != 1 {
+		t.Fatalf("rollback did not restore previous foreground state: runtime=%+v pending=%d", tab.Runtime, len(tab.PendingEvents))
 	}
 }

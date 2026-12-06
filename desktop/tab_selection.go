@@ -39,14 +39,14 @@ func (a *App) SetActiveTab(tabID string) error {
 			return fmt.Errorf("tab %q not found", tabID)
 		}
 		a.remoteTabLayout.ActiveID = tabID
-		revive := tab.state == "disconnected"
+		revive := tab.State == "disconnected"
 		terminalState, terminalErr := "", ""
 		if revive {
-			tab.state = "connecting"
-		} else if tab.state == "error" || tab.state == "serve_down" {
-			terminalState, terminalErr = tab.state, tab.err
+			tab.State = "connecting"
+		} else if tab.State == "error" || tab.State == "serve_down" {
+			terminalState, terminalErr = tab.State, tab.Err
 		}
-		hostID, workspace := tab.ref.HostID, tab.ref.Workspace
+		hostID, workspace := tab.Ref.HostID, tab.Ref.Workspace
 		a.remoteTabMu.Unlock()
 		if revive {
 			a.emitRemoteTabState(tabID, "connecting", "")

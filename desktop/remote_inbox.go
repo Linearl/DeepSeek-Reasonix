@@ -17,12 +17,12 @@ import (
 func (a *App) remoteInboxSnapshot(tabID string) (InboxSnapshotView, error) {
 	a.remoteTabMu.Lock()
 	tab := a.remoteTabs[tabID]
-	if tab == nil || tab.client == nil || tab.state != "ready" || tab.routing.currentPath == "" || tab.routing.rehydratingPath != "" {
+	if tab == nil || tab.Client == nil || tab.State != "ready" || tab.Routing.CurrentPath == "" || tab.Routing.RehydratingPath != "" {
 		a.remoteTabMu.Unlock()
 		return InboxSnapshotView{}, fmt.Errorf("remote tab %q is not ready for inbox reads", tabID)
 	}
-	client, base, path := tab.client, tab.base, tab.routing.currentPath
-	gen, selection := tab.gen, tab.selectionRevision
+	client, base, path := tab.Client, tab.Base, tab.Routing.CurrentPath
+	gen, selection := tab.Gen, tab.SelectionRevision
 	a.remoteTabMu.Unlock()
 
 	ctx, cancel := commandContext(a)
@@ -41,7 +41,7 @@ func (a *App) remoteInboxSnapshot(tabID string) (InboxSnapshotView, error) {
 	a.remoteTabMu.Lock()
 	defer a.remoteTabMu.Unlock()
 	current := a.remoteTabs[tabID]
-	if current != tab || current.gen != gen || current.selectionRevision != selection || current.client != client || current.base != base || current.state != "ready" || current.routing.currentPath != path || current.routing.rehydratingPath != "" {
+	if current != tab || current.Gen != gen || current.SelectionRevision != selection || current.Client != client || current.Base != base || current.State != "ready" || current.Routing.CurrentPath != path || current.Routing.RehydratingPath != "" {
 		return InboxSnapshotView{}, fmt.Errorf("remote inbox route changed during read")
 	}
 	return inboxSnapshotView(snap), nil

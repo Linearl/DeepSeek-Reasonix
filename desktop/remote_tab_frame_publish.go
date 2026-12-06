@@ -22,20 +22,20 @@ func (a *App) publishRemoteTabFrameForRoute(tabID string, expectedTab *remoteTab
 	if tab == nil {
 		return false
 	}
-	tab.routeEventMu.Lock()
-	defer tab.routeEventMu.Unlock()
+	tab.RouteEventMu.Lock()
+	defer tab.RouteEventMu.Unlock()
 	return a.publishRemoteTabFrameForRouteLocked(tabID, tab, expectedTab, expectedClient, gen, sessionPath, requireRehydrating, kind, frame)
 }
 
-// publishRemoteTabFrameForRouteLocked publishes while tab.routeEventMu is held.
+// publishRemoteTabFrameForRouteLocked publishes while tab.RouteEventMu is held.
 func (a *App) publishRemoteTabFrameForRouteLocked(tabID string, tab, expectedTab *remoteTab, expectedClient *http.Client, gen uint64, sessionPath string, requireRehydrating bool, kind string, frame json.RawMessage) bool {
 	a.remoteTabMu.Lock()
 	current := a.remoteTabs[tabID]
-	valid := current == tab && current.gen == gen &&
+	valid := current == tab && current.Gen == gen &&
 		(expectedTab == nil || current == expectedTab) &&
-		(expectedClient == nil || current.client == expectedClient) &&
-		(sessionPath == "" || current.routing.currentPath == sessionPath) &&
-		(!requireRehydrating || current.routing.rehydratingPath == sessionPath)
+		(expectedClient == nil || current.Client == expectedClient) &&
+		(sessionPath == "" || current.Routing.CurrentPath == sessionPath) &&
+		(!requireRehydrating || current.Routing.RehydratingPath == sessionPath)
 	a.remoteTabMu.Unlock()
 	if !valid {
 		return false

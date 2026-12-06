@@ -21,9 +21,9 @@ func TestRemoteTabReconnectDoesNotLogEnsureServerSecrets(t *testing.T) {
 		remoteRuntime: kernel,
 		remoteTabs: map[string]*remoteTab{
 			"remote-1": {
-				id:    "remote-1",
-				ref:   RemoteTabRef{HostID: "box", Workspace: "~/app"},
-				state: "reconnecting",
+				Id:    "remote-1",
+				Ref:   RemoteTabRef{HostID: "box", Workspace: "~/app"},
+				State: "reconnecting",
 			},
 		},
 	}
@@ -41,7 +41,7 @@ func TestRemoteTabReconnectDoesNotLogEnsureServerSecrets(t *testing.T) {
 		t.Fatalf("reconnect failure was not logged structurally: %q", logs.String())
 	}
 	a.remoteTabMu.Lock()
-	state := a.remoteTabs["remote-1"].state
+	state := a.remoteTabs["remote-1"].State
 	a.remoteTabMu.Unlock()
 	if kernel.ensureCalls != remoteTabReattachAttempts || state != "serve_down" {
 		t.Fatalf("reattach exhaustion calls/state = %d/%q", kernel.ensureCalls, state)
@@ -51,21 +51,21 @@ func TestRemoteTabReconnectDoesNotLogEnsureServerSecrets(t *testing.T) {
 func TestCompleteRemoteTabTurnMakesFreshSessionNonReusable(t *testing.T) {
 	a := &App{remoteTabs: map[string]*remoteTab{
 		"remote": {
-			id:            "remote",
-			gen:           7,
-			session:       remoteTabSessionState{reset: true},
-			pendingEvents: map[string]json.RawMessage{"approval_request:1": json.RawMessage(`{"kind":"approval_request"}`)},
+			Id:            "remote",
+			Gen:           7,
+			Session:       remoteTabSessionState{Reset: true},
+			PendingEvents: map[string]json.RawMessage{"approval_request:1": json.RawMessage(`{"kind":"approval_request"}`)},
 		},
 	}}
 	a.completeRemoteTabTurn("remote", 6)
-	if !a.remoteTabs["remote"].session.reset {
+	if !a.remoteTabs["remote"].Session.Reset {
 		t.Fatal("a stale stream generation cleared the reusable blank marker")
 	}
 	a.completeRemoteTabTurn("remote", 7)
-	if a.remoteTabs["remote"].session.reset {
+	if a.remoteTabs["remote"].Session.Reset {
 		t.Fatal("a completed turn remained eligible for blank-session reuse")
 	}
-	if len(a.remoteTabs["remote"].pendingEvents) != 0 {
+	if len(a.remoteTabs["remote"].PendingEvents) != 0 {
 		t.Fatal("turn completion did not clear pending prompt replay")
 	}
 }
@@ -110,7 +110,7 @@ func TestRemoteProxyModelCatalogOffersProtocolsForSnapshotSwitch(t *testing.T) {
 		t.Fatal(err)
 	}
 	a := &App{remoteTabs: map[string]*remoteTab{
-		"remote": {id: "remote", ref: RemoteTabRef{HostID: "box", Workspace: "~/app"}, state: "ready", model: "chat/gpt-test"},
+		"remote": {Id: "remote", Ref: RemoteTabRef{HostID: "box", Workspace: "~/app"}, State: "ready", Model: "chat/gpt-test"},
 	}}
 	models := a.ModelsForTab("remote")
 	if len(models) != 3 || !slices.ContainsFunc(models, func(model ModelInfo) bool { return model.Provider == "claude" }) {
@@ -347,7 +347,7 @@ func TestRemoteTabFollowsHostReconnect(t *testing.T) {
 	a.remoteTabsHostStatus("box", "stopped", "ssh: auth failed")
 	waitForTabState(t, a, meta.ID, "error")
 	a.remoteTabMu.Lock()
-	tabErr := a.remoteTabs[meta.ID].err
+	tabErr := a.remoteTabs[meta.ID].Err
 	a.remoteTabMu.Unlock()
 	if !strings.Contains(tabErr, "ssh: auth failed") {
 		t.Fatalf("tab error = %q, want the host failure text", tabErr)
@@ -362,7 +362,7 @@ func TestCloseActiveRemoteTabSelectsAdjacentLocalTab(t *testing.T) {
 	a.activeTabID = "local-a"
 	a.mu.Unlock()
 	a.remoteTabMu.Lock()
-	a.remoteTabs = map[string]*remoteTab{"remote": {id: "remote", state: "ready"}}
+	a.remoteTabs = map[string]*remoteTab{"remote": {Id: "remote", State: "ready"}}
 	a.remoteTabLayout = appstate.RemoteTabLayoutState{ActiveID: "remote", Order: []string{"remote"}, StripOrder: []string{"local-a", "remote", "local-b"}}
 	a.remoteTabMu.Unlock()
 	if err := a.CloseRemoteTab("remote"); err != nil {
@@ -392,7 +392,7 @@ func TestStopRemoteServerParksTabsWithoutRestart(t *testing.T) {
 	}
 	time.Sleep(100 * time.Millisecond)
 	a.remoteTabMu.Lock()
-	state, client := a.remoteTabs[meta.ID].state, a.remoteTabs[meta.ID].client
+	state, client := a.remoteTabs[meta.ID].State, a.remoteTabs[meta.ID].Client
 	a.remoteTabMu.Unlock()
 	if state != "serve_down" || client != nil {
 		t.Fatalf("stopped tab state/client = %q/%v", state, client)
@@ -477,13 +477,13 @@ func TestRemoteTabTitleAdoptsServeSession(t *testing.T) {
 	log.events = nil
 	log.mu.Unlock()
 	a.remoteTabMu.Lock()
-	a.remoteTabs[meta.ID].topicTitle = remoteWorkspaceName("~/app")
+	a.remoteTabs[meta.ID].TopicTitle = remoteWorkspaceName("~/app")
 	a.remoteTabMu.Unlock()
 
 	a.refreshRemoteTabTitle(meta.ID)
 
 	a.remoteTabMu.Lock()
-	title := a.remoteTabs[meta.ID].topicTitle
+	title := a.remoteTabs[meta.ID].TopicTitle
 	a.remoteTabMu.Unlock()
 	if title != "Fix the login bug" {
 		t.Fatalf("topicTitle = %q, want the serve title", title)
@@ -528,8 +528,8 @@ func TestRemoteTabTitleRefreshRejectsRotatedSession(t *testing.T) {
 	}
 	a.remoteTabMu.Lock()
 	tab := a.remoteTabs[meta.ID]
-	tab.session.name, tab.session.path = "b", "/b.jsonl"
-	tab.routing.currentPath, tab.topicTitle = "/b.jsonl", "Selected B"
+	tab.Session.Name, tab.Session.Path = "b", "/b.jsonl"
+	tab.Routing.CurrentPath, tab.TopicTitle = "/b.jsonl", "Selected B"
 	a.remoteTabMu.Unlock()
 	close(release)
 	select {
@@ -538,7 +538,7 @@ func TestRemoteTabTitleRefreshRejectsRotatedSession(t *testing.T) {
 		t.Fatal("title refresh did not return")
 	}
 	a.remoteTabMu.Lock()
-	name, path, route, title := tab.session.name, tab.session.path, tab.routing.currentPath, tab.topicTitle
+	name, path, route, title := tab.Session.Name, tab.Session.Path, tab.Routing.CurrentPath, tab.TopicTitle
 	a.remoteTabMu.Unlock()
 	if name != "b" || path != "/b.jsonl" || route != "/b.jsonl" || title != "Selected B" {
 		t.Fatalf("stale title refresh replaced rotated session: name=%q path=%q route=%q title=%q", name, path, route, title)
@@ -609,14 +609,14 @@ func TestRemoteTabNewSessionResetsServeSession(t *testing.T) {
 		time.Sleep(10 * time.Millisecond)
 	}
 	a.remoteTabMu.Lock()
-	reset := a.remoteTabs[meta.ID].session.reset
-	title := a.remoteTabs[meta.ID].topicTitle
+	reset := a.remoteTabs[meta.ID].Session.Reset
+	title := a.remoteTabs[meta.ID].TopicTitle
 	a.remoteTabMu.Unlock()
 	if reset {
 		waitForRemoteSessionIdentity(t, a, meta.ID, "s1", sessions[0].Path)
 		a.remoteTabMu.Lock()
-		reset = a.remoteTabs[meta.ID].session.reset
-		title = a.remoteTabs[meta.ID].topicTitle
+		reset = a.remoteTabs[meta.ID].Session.Reset
+		title = a.remoteTabs[meta.ID].TopicTitle
 		a.remoteTabMu.Unlock()
 	}
 	if reset {
@@ -671,14 +671,14 @@ func TestRenameRemoteProjectSession(t *testing.T) {
 		t.Fatalf("override title = %q", sessions[0].Title)
 	}
 	a.remoteTabMu.Lock()
-	title := a.remoteTabs[meta.ID].topicTitle
+	title := a.remoteTabs[meta.ID].TopicTitle
 	a.remoteTabMu.Unlock()
 	if title != "我的新标题" {
 		t.Fatalf("live tab title = %q, want the override", title)
 	}
 	a.refreshRemoteTabTitle(meta.ID)
 	a.remoteTabMu.Lock()
-	title = a.remoteTabs[meta.ID].topicTitle
+	title = a.remoteTabs[meta.ID].TopicTitle
 	a.remoteTabMu.Unlock()
 	if title != "我的新标题" {
 		t.Fatalf("automatic refresh replaced the manual title with %q", title)

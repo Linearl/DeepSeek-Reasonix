@@ -31,7 +31,7 @@ func TestRemoteResumeFailurePublishesRestoredIdentity(t *testing.T) {
 		tabID := strings.TrimSuffix(strings.TrimPrefix(name, "remote-tab:"), ":state")
 		a.remoteTabMu.Lock()
 		tab := a.remoteTabs[tabID]
-		got := identity{tab.session.name, tab.session.path, tab.routing.currentPath, tab.topicTitle}
+		got := identity{tab.Session.Name, tab.Session.Path, tab.Routing.CurrentPath, tab.TopicTitle}
 		a.remoteTabMu.Unlock()
 		observed <- got
 	}

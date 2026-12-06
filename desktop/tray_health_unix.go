@@ -166,7 +166,7 @@ func (a *App) startTrayHealthMonitor(t *desktopTray) {
 		cancel()
 		return
 	}
-	t.cancel = cancel
+	t.Cancel = cancel
 	t.healthMu.Unlock()
 	procutil.GoSafe("trayStatusNotifierMonitor", func() {
 		itemName := fmt.Sprintf("org.kde.StatusNotifierItem-%d-1", os.Getpid())

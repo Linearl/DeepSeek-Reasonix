@@ -14,7 +14,7 @@ func waitForTabState(t *testing.T, a *App, tabID, want string) {
 		tab := a.remoteTabs[tabID]
 		state := ""
 		if tab != nil {
-			state = tab.state
+			state = tab.State
 		}
 		a.remoteTabMu.Unlock()
 		if state == want {
@@ -35,7 +35,7 @@ func waitForRemoteTabError(t *testing.T, a *App, tabID, want string) {
 		tab := a.remoteTabs[tabID]
 		message := ""
 		if tab != nil {
-			message = tab.err
+			message = tab.Err
 		}
 		a.remoteTabMu.Unlock()
 		if strings.Contains(message, want) {

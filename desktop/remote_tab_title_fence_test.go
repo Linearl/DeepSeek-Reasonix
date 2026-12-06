@@ -1,6 +1,7 @@
 package main
 
 import (
+	"reasonix/desktop/internal/desktop/remote"
 	"testing"
 	"time"
 
@@ -29,7 +30,7 @@ func TestRemoteTabTitleRefreshRejectsDifferentServeCurrent(t *testing.T) {
 
 	a.remoteTabMu.Lock()
 	tab := a.remoteTabs[meta.ID]
-	name, sessionPath, route, title := tab.session.name, tab.session.path, tab.routing.currentPath, tab.topicTitle
+	name, sessionPath, route, title := tab.Session.Name, tab.Session.Path, tab.Routing.CurrentPath, tab.TopicTitle
 	a.remoteTabMu.Unlock()
 	if name != "a" || sessionPath != "/a.jsonl" || route != "/a.jsonl" || title != "Selected A" {
 		t.Fatalf("different Serve current replaced title-refresh target: %q/%q/%q/%q", name, sessionPath, route, title)
@@ -67,7 +68,7 @@ func TestRemoteTabTitleRefreshKeepsBlankPreferencesAfterReconnect(t *testing.T) 
 		t.Fatal("title refresh did not start")
 	}
 	a.remoteTabMu.Lock()
-	a.remoteTabs[meta.ID].gen++
+	a.remoteTabs[meta.ID].Gen++
 	a.remoteTabMu.Unlock()
 	close(release)
 	select {
@@ -121,8 +122,8 @@ func TestRemoteTabTitleRefreshMigratesPreferencesWithoutHoldingRegistryLock(t *t
 	}
 	close(release)
 	deadline := time.Now().Add(time.Second)
-	for remotePrefsMu.TryLock() {
-		remotePrefsMu.Unlock()
+	for desktopremote.RemotePrefsMu.TryLock() {
+		desktopremote.RemotePrefsMu.Unlock()
 		if time.Now().After(deadline) {
 			unlockPrefs()
 			t.Fatal("title refresh did not enter preference migration")
@@ -157,7 +158,7 @@ func TestRemoteTabTitleRefreshMigratesPreferencesWithoutHoldingRegistryLock(t *t
 
 	a.remoteTabMu.Lock()
 	tab := a.remoteTabs[meta.ID]
-	name, path, title := tab.session.name, tab.session.path, tab.topicTitle
+	name, path, title := tab.Session.Name, tab.Session.Path, tab.TopicTitle
 	a.remoteTabMu.Unlock()
 	if name != "fresh" || path != "/fresh.jsonl" || title != "Unsaved title" {
 		t.Fatalf("materialized identity/title = %q/%q/%q", name, path, title)

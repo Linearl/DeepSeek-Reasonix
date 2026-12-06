@@ -55,27 +55,27 @@ type fakeServe struct {
 func TestRegisterRemoteTabOpenReviveCarriesSelectedTitle(t *testing.T) {
 	ref := RemoteTabRef{HostID: "box", Workspace: "~/app"}
 	existing := &remoteTab{
-		id: "remote-1", ref: ref, state: "disconnected", topicTitle: "Old title",
-		session: remoteTabSessionState{name: "old", path: "/sessions/old.jsonl"},
-		routing: remoteTabSessionRouting{currentPath: "/sessions/old.jsonl", running: map[string]bool{}},
+		Id: "remote-1", Ref: ref, State: "disconnected", TopicTitle: "Old title",
+		Session: remoteTabSessionState{Name: "old", Path: "/sessions/old.jsonl"},
+		Routing: remoteTabSessionRouting{CurrentPath: "/sessions/old.jsonl", Running: map[string]bool{}},
 	}
-	a := &App{remoteTabs: map[string]*remoteTab{existing.id: existing}}
-	registration := a.registerRemoteTabOpen(&remoteTab{id: "unused", ref: ref}, "Box", RemoteTabOpenOptions{
+	a := &App{remoteTabs: map[string]*remoteTab{existing.Id: existing}}
+	registration := a.registerRemoteTabOpen(&remoteTab{Id: "unused", Ref: ref}, "Box", RemoteTabOpenOptions{
 		SessionName: "selected", SessionPath: "/sessions/selected.jsonl", SessionTitle: "Selected title",
 	})
-	if registration.reuseID != existing.id || !registration.revive {
-		t.Fatalf("registration = %+v, want revived %q", registration, existing.id)
+	if registration.ReuseID != existing.Id || !registration.Revive {
+		t.Fatalf("registration = %+v, want revived %q", registration, existing.Id)
 	}
-	if existing.topicTitle != "Old title" || existing.routing.currentPath != "/sessions/old.jsonl" {
-		t.Fatalf("registration changed identity before visibility commit: title=%q path=%q", existing.topicTitle, existing.routing.currentPath)
+	if existing.TopicTitle != "Old title" || existing.Routing.CurrentPath != "/sessions/old.jsonl" {
+		t.Fatalf("registration changed identity before visibility commit: title=%q path=%q", existing.TopicTitle, existing.Routing.CurrentPath)
 	}
 	if !a.commitRemoteTabOpenRegistration(&registration, "Box", RemoteTabOpenOptions{
 		SessionName: "selected", SessionPath: "/sessions/selected.jsonl", SessionTitle: "Selected title",
 	}) {
 		t.Fatal("commitRemoteTabOpenRegistration rejected the reused shell")
 	}
-	if existing.topicTitle != "Selected title" {
-		t.Fatalf("revived title = %q, want selected title", existing.topicTitle)
+	if existing.TopicTitle != "Selected title" {
+		t.Fatalf("revived title = %q, want selected title", existing.TopicTitle)
 	}
 }
 
@@ -416,8 +416,8 @@ func cleanupRemoteTabPumps(t *testing.T, a *App) {
 	t.Cleanup(func() {
 		a.remoteTabMu.Lock()
 		for _, tab := range a.remoteTabs {
-			if tab.cancel != nil {
-				tab.cancel()
+			if tab.Cancel != nil {
+				tab.Cancel()
 			}
 		}
 		a.remoteTabMu.Unlock()
@@ -468,7 +468,7 @@ func TestRemoteTabBridgeEntersNewSessionAndStreams(t *testing.T) {
 		t.Fatalf("event stream query = %q, want all=1", eventsQuery)
 	}
 	a.remoteTabMu.Lock()
-	currentPath := a.remoteTabs[meta.ID].routing.currentPath
+	currentPath := a.remoteTabs[meta.ID].Routing.CurrentPath
 	a.remoteTabMu.Unlock()
 	if currentPath != "/sessions/fresh.jsonl" {
 		t.Fatalf("current session path = %q, want response header path", currentPath)
@@ -480,14 +480,14 @@ func TestRemoteTabBridgeEntersNewSessionAndStreams(t *testing.T) {
 	// Cancelling the pump (close/reconnect) must exit silently: no error
 	// state is emitted for a deliberate stop.
 	a.remoteTabMu.Lock()
-	cancel := a.remoteTabs[meta.ID].cancel
+	cancel := a.remoteTabs[meta.ID].Cancel
 	a.remoteTabMu.Unlock()
 	if cancel != nil {
 		cancel()
 	}
 	time.Sleep(100 * time.Millisecond)
 	a.remoteTabMu.Lock()
-	state := a.remoteTabs[meta.ID].state
+	state := a.remoteTabs[meta.ID].State
 	a.remoteTabMu.Unlock()
 	if state != "ready" {
 		t.Fatalf("state after pump cancel = %q, want ready (silent exit)", state)
@@ -578,7 +578,7 @@ func TestRemoteTabBusyAttachKeepsCurrentSessionMetadata(t *testing.T) {
 	meta := openReadyRemoteTab(t, a, RemoteTabOpenOptions{NewSession: true})
 	a.remoteTabMu.Lock()
 	tab := a.remoteTabs[meta.ID]
-	reset, title := tab.session.reset, tab.topicTitle
+	reset, title := tab.Session.Reset, tab.TopicTitle
 	a.remoteTabMu.Unlock()
 	if reset {
 		t.Fatal("a refused /new must not mark the current session as a blank reset")
@@ -610,7 +610,7 @@ func TestRemoteTabBridgeHandshakeFailureSurfacesError(t *testing.T) {
 	}
 	waitForTabState(t, a, meta.ID, "error")
 	a.remoteTabMu.Lock()
-	tabErr := a.remoteTabs[meta.ID].err
+	tabErr := a.remoteTabs[meta.ID].Err
 	a.remoteTabMu.Unlock()
 	if !strings.Contains(tabErr, "401") {
 		t.Fatalf("tab error = %q, want handshake 401", tabErr)
@@ -669,7 +669,7 @@ func TestRemoteTabCommandRejectsUnknownOrUnreadyTab(t *testing.T) {
 		t.Fatalf("unknown tab err = %v, want not connected", err)
 	}
 	a.remoteTabMu.Lock()
-	a.remoteTabs = map[string]*remoteTab{"booting": {id: "booting", state: "connecting"}}
+	a.remoteTabs = map[string]*remoteTab{"booting": {Id: "booting", State: "connecting"}}
 	a.remoteTabMu.Unlock()
 	if err := a.SubmitRemoteTab("booting", "hi"); err == nil || !strings.Contains(err.Error(), "not connected") {
 		t.Fatalf("unready tab err = %v, want not connected", err)

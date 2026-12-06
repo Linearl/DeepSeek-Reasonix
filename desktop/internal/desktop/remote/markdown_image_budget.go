@@ -1,4 +1,4 @@
-package main
+package desktopremote
 
 import (
 	"bytes"
@@ -17,24 +17,24 @@ import (
 
 const markdownImageMaxPixels int64 = 40_000_000
 
-var errMarkdownImageTooLarge = errors.New("markdown image exceeds the decode budget")
+var ErrMarkdownImageTooLarge = errors.New("markdown image exceeds the decode budget")
 
-func validateOpenMarkdownImageFile(f *os.File, mimeType string, size int64) error {
+func ValidateOpenMarkdownImageFile(f *os.File, mimeType string, size int64) error {
 	if size <= 0 {
 		return fmt.Errorf("empty image")
 	}
-	if size > remoteMarkdownImageMaxBytes {
-		return errMarkdownImageTooLarge
+	if size > RemoteMarkdownImageMaxBytes {
+		return ErrMarkdownImageTooLarge
 	}
 	return validateMarkdownImageConfig(f, mimeType)
 }
 
-func validateMarkdownImageBytes(body []byte, mimeType string) error {
+func ValidateMarkdownImageBytes(body []byte, mimeType string) error {
 	if len(body) == 0 {
 		return fmt.Errorf("empty image")
 	}
-	if len(body) > remoteMarkdownImageMaxBytes {
-		return errMarkdownImageTooLarge
+	if len(body) > RemoteMarkdownImageMaxBytes {
+		return ErrMarkdownImageTooLarge
 	}
 	return validateMarkdownImageConfig(bytes.NewReader(body), mimeType)
 }
@@ -75,7 +75,7 @@ func validateMarkdownImageConfig(r io.Reader, mimeType string) error {
 		return fmt.Errorf("invalid image dimensions")
 	}
 	if int64(cfg.Width) > markdownImageMaxPixels/int64(cfg.Height) {
-		return errMarkdownImageTooLarge
+		return ErrMarkdownImageTooLarge
 	}
 	return nil
 }

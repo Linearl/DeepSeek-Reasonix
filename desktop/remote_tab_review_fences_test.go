@@ -48,7 +48,7 @@ func testTerminalListingRace(t *testing.T, serveStillRunning, recovered bool) {
 	}()
 	waitTestSignal(t, started, "session listing did not start")
 	a.remoteTabMu.Lock()
-	gen := a.remoteTabs[meta.ID].gen
+	gen := a.remoteTabs[meta.ID].Gen
 	a.remoteTabMu.Unlock()
 	terminalPath := path
 	if recovered {
@@ -88,8 +88,8 @@ func TestAttachRemoteTabServeRejectsResponseAfterNewerAdoption(t *testing.T) {
 	started, release := fs.newStarted, fs.newRelease
 	fs.mu.Unlock()
 	t.Cleanup(func() { closeTestSignal(release) })
-	tab := &remoteTab{id: "remote-1", state: "connecting", routing: remoteTabSessionRouting{running: map[string]bool{}}}
-	a := &App{remoteTabs: map[string]*remoteTab{tab.id: tab}}
+	tab := &remoteTab{Id: "remote-1", State: "connecting", Routing: remoteTabSessionRouting{Running: map[string]bool{}}}
+	a := &App{remoteTabs: map[string]*remoteTab{tab.Id: tab}}
 	ctx, cancel := context.WithCancel(t.Context())
 	defer cancel()
 	type result struct {
@@ -98,7 +98,7 @@ func TestAttachRemoteTabServeRejectsResponseAfterNewerAdoption(t *testing.T) {
 	}
 	done := make(chan result, 1)
 	go func() {
-		entered, err := a.attachRemoteTabServe(ctx, tab.id, fs.server.URL, "s3cret", "serve-1", RemoteTabOpenOptions{NewSession: true})
+		entered, err := a.attachRemoteTabServe(ctx, tab.Id, fs.server.URL, "s3cret", "serve-1", RemoteTabOpenOptions{NewSession: true})
 		done <- result{entered, err}
 	}()
 	waitTestSignal(t, started, "new-session attach did not start")
@@ -138,23 +138,23 @@ func testRemoteModelRouteFence(t *testing.T, returnToExpected bool) {
 	}))
 	defer server.Close()
 	tab := &remoteTab{
-		id: "remote-1", state: "ready", client: server.Client(), base: server.URL, gen: 7, model: "old-model",
-		routing: remoteTabSessionRouting{currentPath: oldPath, pathRevision: 2, running: map[string]bool{}},
+		Id: "remote-1", State: "ready", Client: server.Client(), Base: server.URL, Gen: 7, Model: "old-model",
+		Routing: remoteTabSessionRouting{CurrentPath: oldPath, PathRevision: 2, Running: map[string]bool{}},
 	}
-	a := &App{remoteTabs: map[string]*remoteTab{tab.id: tab}}
+	a := &App{remoteTabs: map[string]*remoteTab{tab.Id: tab}}
 	done := make(chan error, 1)
-	go func() { done <- a.SetRemoteTabModel(tab.id, "next-model") }()
+	go func() { done <- a.SetRemoteTabModel(tab.Id, "next-model") }()
 	waitTestSignal(t, started, "model request did not start")
-	a.adoptRemoteTabFrameCurrent(tab.id, tab.gen, newerPath, true)
+	a.adoptRemoteTabFrameCurrent(tab.Id, tab.Gen, newerPath, true)
 	if returnToExpected {
-		a.adoptRemoteTabFrameCurrent(tab.id, tab.gen, oldPath, true)
+		a.adoptRemoteTabFrameCurrent(tab.Id, tab.Gen, oldPath, true)
 	}
 	close(release)
 	if err := <-done; err != nil {
 		t.Fatal(err)
 	}
 	a.remoteTabMu.Lock()
-	model, path := tab.model, tab.routing.currentPath
+	model, path := tab.Model, tab.Routing.CurrentPath
 	a.remoteTabMu.Unlock()
 	wantPath, wantModel := newerPath, "old-model"
 	if returnToExpected {
@@ -187,7 +187,7 @@ func waitRemoteTestPath(t *testing.T, a *App, tab *remoteTab, want string) {
 	deadline := time.Now().Add(time.Second)
 	for {
 		a.remoteTabMu.Lock()
-		path := tab.routing.currentPath
+		path := tab.Routing.CurrentPath
 		a.remoteTabMu.Unlock()
 		if path == want {
 			return

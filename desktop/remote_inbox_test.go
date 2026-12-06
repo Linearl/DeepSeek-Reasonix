@@ -76,18 +76,18 @@ func TestRemoteRuntimeInboxReceiptSnapshotAndConsumptionOverHTTP(t *testing.T) {
 	server := httptest.NewServer(serve.New(ctrl, nil, config.ServeConfig{}).Handler())
 	defer server.Close()
 	a, tab := remoteRuntimeTestApp(server.Client())
-	tab.base, tab.routing.currentPath, tab.session.path = server.URL, path, path
+	tab.Base, tab.Routing.CurrentPath, tab.Session.Path = server.URL, path, path
 	ctrl.Send("hold first turn")
 	select {
 	case <-runner.started:
 	case <-time.After(5 * time.Second):
 		t.Fatal("first turn did not start")
 	}
-	receipt, err := a.EnqueueInboxFollowupWithInvocations(tab.id, "rich follow-up", "next input", nil, "remote-inbox-key")
+	receipt, err := a.EnqueueInboxFollowupWithInvocations(tab.Id, "rich follow-up", "next input", nil, "remote-inbox-key")
 	if err != nil || receipt.ItemID == "" {
 		t.Fatalf("enqueue = %+v, %v", receipt, err)
 	}
-	snapshot, err := a.InboxSnapshot(tab.id)
+	snapshot, err := a.InboxSnapshot(tab.Id)
 	if err != nil || snapshot.SessionPath != path || len(snapshot.Items) != 1 || snapshot.Items[0].ID != receipt.ItemID || snapshot.Items[0].Preview != "rich follow-up" || snapshot.MaxItems == 0 || snapshot.Bytes == 0 {
 		t.Fatalf("receipt did not resolve to durable composer snapshot: %+v, %v", snapshot, err)
 	}
@@ -97,7 +97,7 @@ func TestRemoteRuntimeInboxReceiptSnapshotAndConsumptionOverHTTP(t *testing.T) {
 	case <-time.After(5 * time.Second):
 		t.Fatal("durable follow-up was not dispatched")
 	}
-	active, err := a.InboxSnapshot(tab.id)
+	active, err := a.InboxSnapshot(tab.Id)
 	if err != nil || len(active.Items) != 1 || active.Items[0].ID != receipt.ItemID || active.Items[0].State != "running" || active.Revision <= snapshot.Revision || !ctrl.RuntimeStateSnapshot().Running {
 		t.Fatalf("dispatched follow-up did not publish its composer-hidden state while still running: %+v, %v", active, err)
 	}
@@ -121,12 +121,12 @@ func TestRemoteRuntimeInboxReceiptSnapshotAndConsumptionOverHTTP(t *testing.T) {
 			if !settled {
 				continue
 			}
-			consumed, err := a.InboxSnapshot(tab.id)
+			consumed, err := a.InboxSnapshot(tab.Id)
 			if err == nil && consumed.Items != nil && len(consumed.Items) == 0 && consumed.Revision > snapshot.Revision {
 				return
 			}
 		case <-deadline.C:
-			consumed, snapErr := a.InboxSnapshot(tab.id)
+			consumed, snapErr := a.InboxSnapshot(tab.Id)
 			t.Fatalf("consumption did not remove durable item within budget: %+v, %v", consumed, snapErr)
 		}
 	}
@@ -146,26 +146,26 @@ func TestRemoteRuntimeInboxRejectsStaleResponseIdentity(t *testing.T) {
 			})}
 			a, tab := remoteRuntimeTestApp(client)
 			done := make(chan error, 1)
-			go func() { _, err := a.InboxSnapshot(tab.id); done <- err }()
+			go func() { _, err := a.InboxSnapshot(tab.Id); done <- err }()
 			<-started
 			a.remoteTabMu.Lock()
 			switch change {
 			case "generation":
-				tab.gen++
+				tab.Gen++
 			case "selection":
-				tab.selectionRevision++
+				tab.SelectionRevision++
 			case "client":
-				tab.client = &http.Client{}
+				tab.Client = &http.Client{}
 			case "base":
-				tab.base = "http://other.invalid"
+				tab.Base = "http://other.invalid"
 			case "path":
-				tab.routing.currentPath = "/other.jsonl"
+				tab.Routing.CurrentPath = "/other.jsonl"
 			case "rehydrating":
-				tab.routing.rehydratingPath = runtimeRemoteTestPath
+				tab.Routing.RehydratingPath = runtimeRemoteTestPath
 			case "replaced":
-				a.remoteTabs[tab.id] = &remoteTab{id: tab.id}
+				a.remoteTabs[tab.Id] = &remoteTab{Id: tab.Id}
 			case "closed":
-				delete(a.remoteTabs, tab.id)
+				delete(a.remoteTabs, tab.Id)
 			}
 			a.remoteTabMu.Unlock()
 			close(release)
@@ -183,7 +183,7 @@ func TestRemoteRuntimeInboxRejectsMissingOrWrongResponseSession(t *testing.T) {
 			a, tab := remoteRuntimeTestApp(&http.Client{Transport: roundTripFunc(func(req *http.Request) (*http.Response, error) {
 				return remoteRuntimeTestResponse(req, http.StatusOK, string(data)), nil
 			})})
-			if _, err := a.InboxSnapshot(tab.id); err == nil {
+			if _, err := a.InboxSnapshot(tab.Id); err == nil {
 				t.Fatal("unscoped remote inbox response was accepted")
 			}
 		})

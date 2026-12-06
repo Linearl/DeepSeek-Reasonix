@@ -13,14 +13,14 @@ func TestRemoteResumeFailurePublicationOrdersRetirement(t *testing.T) {
 		t.Run(kind, func(t *testing.T) {
 			isolateDesktopUserDirs(t)
 			client := &http.Client{}
-			tab := &remoteTab{id: "remote-1", state: "ready", client: client, gen: 7, selectionRevision: 9,
-				ref:     RemoteTabRef{HostID: "box", Workspace: "app"},
-				session: remoteTabSessionState{name: "target", path: "/target"}, topicTitle: "Target",
-				routing: remoteTabSessionRouting{currentPath: "/target", pathRevision: 11, running: map[string]bool{}},
+			tab := &remoteTab{Id: "remote-1", State: "ready", Client: client, Gen: 7, SelectionRevision: 9,
+				Ref:     RemoteTabRef{HostID: "box", Workspace: "app"},
+				Session: remoteTabSessionState{Name: "target", Path: "/target"}, TopicTitle: "Target",
+				Routing: remoteTabSessionRouting{CurrentPath: "/target", PathRevision: 11, Running: map[string]bool{}},
 			}
-			a := &App{remoteTabs: map[string]*remoteTab{tab.id: tab}}
-			previous := &remoteTabOpenSelection{session: remoteTabSessionState{name: "old", path: "/old"}, topicTitle: "Old", currentPath: "/old", revision: 9}
-			route := a.beginRemoteTabProvisionalResume(tab.id, tab, client, 7, "/target")
+			a := &App{remoteTabs: map[string]*remoteTab{tab.Id: tab}}
+			previous := &remoteTabOpenSelection{Session: remoteTabSessionState{Name: "old", Path: "/old"}, TopicTitle: "Old", CurrentPath: "/old", Revision: 9}
+			route := a.beginRemoteTabProvisionalResume(tab.Id, tab, client, 7, "/target")
 			route.previousSelection = previous
 			entered, release := make(chan struct{}), make(chan struct{})
 			var releaseOnce sync.Once
@@ -35,7 +35,7 @@ func TestRemoteResumeFailurePublicationOrdersRetirement(t *testing.T) {
 				events.add(name, payload)
 			}
 			finished := make(chan struct{})
-			go func() { a.completeRemoteTabResumeFailure(tab.id, tab, client, 7, route, "rejected"); close(finished) }()
+			go func() { a.completeRemoteTabResumeFailure(tab.Id, tab, client, 7, route, "rejected"); close(finished) }()
 			select {
 			case <-entered:
 			case <-time.After(3 * time.Second):
@@ -46,17 +46,17 @@ func TestRemoteResumeFailurePublicationOrdersRetirement(t *testing.T) {
 				close(attempted)
 				switch kind {
 				case "reconnect":
-					a.reconnectRemoteTabGeneration(tab.id, 7)
+					a.reconnectRemoteTabGeneration(tab.Id, 7)
 				case "retire":
-					a.retireRemoteTabGeneration(tab.id, 7)
+					a.retireRemoteTabGeneration(tab.Id, 7)
 				case "suspend":
 					a.suspendRemoteTabPumps("box", "reconnecting", "")
 				case "park":
 					a.parkRemoteTabsForServer("box", "app", "serve_down", "")
 				case "close":
-					_ = a.closeRemoteTabRegistration(tab.id, true)
+					_ = a.closeRemoteTabRegistration(tab.Id, true)
 				case "state":
-					a.emitRemoteTabStateForGeneration(tab.id, 7, "error", "stream ended")
+					a.emitRemoteTabStateForGeneration(tab.Id, 7, "error", "stream ended")
 				}
 				close(retired)
 			}()
@@ -67,7 +67,7 @@ func TestRemoteResumeFailurePublicationOrdersRetirement(t *testing.T) {
 			case <-time.After(30 * time.Millisecond):
 			}
 			a.remoteTabMu.Lock()
-			intact := a.remoteTabs[tab.id] == tab && tab.gen == 7 && tab.state == "ready" && tab.err == "rejected" && tab.session.path == "/old"
+			intact := a.remoteTabs[tab.Id] == tab && tab.Gen == 7 && tab.State == "ready" && tab.Err == "rejected" && tab.Session.Path == "/old"
 			a.remoteTabMu.Unlock()
 			if !intact {
 				t.Fatal("retirement mutated identity before prior publication completed")
@@ -99,32 +99,32 @@ func TestRemoteResumeFailureRejectsLostOwnership(t *testing.T) {
 	for _, kind := range []string{"generation", "selection", "route-revision", "path", "client", "replacement"} {
 		t.Run(kind, func(t *testing.T) {
 			client := &http.Client{}
-			tab := &remoteTab{id: "remote-1", state: "ready", client: client, gen: 7, selectionRevision: 9,
-				session: remoteTabSessionState{path: "/old"}, routing: remoteTabSessionRouting{currentPath: "/old", pathRevision: 11, running: map[string]bool{}},
+			tab := &remoteTab{Id: "remote-1", State: "ready", Client: client, Gen: 7, SelectionRevision: 9,
+				Session: remoteTabSessionState{Path: "/old"}, Routing: remoteTabSessionRouting{CurrentPath: "/old", PathRevision: 11, Running: map[string]bool{}},
 			}
 			log := &eventLog{}
-			a := &App{remoteTabs: map[string]*remoteTab{tab.id: tab}, remoteEventHook: log.add}
-			route := a.beginRemoteTabProvisionalResume(tab.id, tab, client, 7, "/target")
+			a := &App{remoteTabs: map[string]*remoteTab{tab.Id: tab}, remoteEventHook: log.add}
+			route := a.beginRemoteTabProvisionalResume(tab.Id, tab, client, 7, "/target")
 			switch kind {
 			case "generation":
-				tab.gen++
+				tab.Gen++
 			case "selection":
-				tab.selectionRevision++
+				tab.SelectionRevision++
 			case "route-revision":
-				tab.routing.pathRevision++
+				tab.Routing.PathRevision++
 			case "path":
-				tab.routing.currentPath = "/newer"
+				tab.Routing.CurrentPath = "/newer"
 			case "client":
-				tab.client = &http.Client{}
+				tab.Client = &http.Client{}
 			case "replacement":
-				a.remoteTabs[tab.id] = &remoteTab{id: tab.id, state: "ready", gen: 7, client: client}
+				a.remoteTabs[tab.Id] = &remoteTab{Id: tab.Id, State: "ready", Gen: 7, Client: client}
 			}
-			beforeRoute := tab.routing.currentPath
-			if !a.completeRemoteTabResumeFailure(tab.id, tab, client, 7, route, "obsolete") {
+			beforeRoute := tab.Routing.CurrentPath
+			if !a.completeRemoteTabResumeFailure(tab.Id, tab, client, 7, route, "obsolete") {
 				t.Fatal("stale failure claimed completion")
 			}
-			if tab.err != "" || tab.routing.currentPath != beforeRoute || len(log.recorded()) != 0 {
-				t.Fatalf("stale failure mutated or published: error=%q route=%q events=%v", tab.err, tab.routing.currentPath, log.recorded())
+			if tab.Err != "" || tab.Routing.CurrentPath != beforeRoute || len(log.recorded()) != 0 {
+				t.Fatalf("stale failure mutated or published: error=%q route=%q events=%v", tab.Err, tab.Routing.CurrentPath, log.recorded())
 			}
 		})
 	}

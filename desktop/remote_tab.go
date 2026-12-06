@@ -56,8 +56,8 @@ func (a *App) attachRemoteTabServe(ctx context.Context, tabID, base, token, inst
 	if tab == nil {
 		return false, fmt.Errorf("remote tab %q closed during bootstrap", tabID)
 	}
-	tab.sessionMu.Lock()
-	defer tab.sessionMu.Unlock()
+	tab.SessionMu.Lock()
+	defer tab.SessionMu.Unlock()
 
 	// Resolve every non-new target before opening the all-session pump. A
 	// detached controller may replay pending prompts as soon as /resume starts;
@@ -130,8 +130,8 @@ func (a *App) attachRemoteTabServe(ctx context.Context, tabID, base, token, inst
 		return false, fmt.Errorf("remote tab %q event stream closed during session attach", tabID)
 	}
 	a.remoteTabMu.Lock()
-	if current := a.remoteTabs[tabID]; current == tab && current.gen == gen {
-		current.session.instanceID = instanceID
+	if current := a.remoteTabs[tabID]; current == tab && current.Gen == gen {
+		current.Session.InstanceID = instanceID
 	}
 	a.remoteTabMu.Unlock()
 	// A 200 response is only the stream-open barrier. The stream can still die
@@ -151,9 +151,9 @@ func (a *App) markRemoteTabSpectatorIfLocalOwned(ctx context.Context, tabID stri
 	tab := a.remoteTabs[tabID]
 	path := ""
 	selectionRevision := uint64(0)
-	if tab != nil && tab.gen == gen {
-		path = strings.TrimSpace(tab.routing.currentPath)
-		selectionRevision = tab.selectionRevision
+	if tab != nil && tab.Gen == gen {
+		path = strings.TrimSpace(tab.Routing.CurrentPath)
+		selectionRevision = tab.SelectionRevision
 	}
 	a.remoteTabMu.Unlock()
 	if path == "" {
@@ -176,9 +176,9 @@ func (a *App) markRemoteTabSpectatorIfLocalOwned(ctx context.Context, tabID stri
 	locallyOwned := takeoverViewLocallyOwned(view)
 	a.remoteTabMu.Lock()
 	current := a.remoteTabs[tabID]
-	if current != tab || current == nil || current.gen != gen || current.client != client ||
-		current.selectionRevision != selectionRevision ||
-		agent.CanonicalSessionPath(current.routing.currentPath) != agent.CanonicalSessionPath(path) {
+	if current != tab || current == nil || current.Gen != gen || current.Client != client ||
+		current.SelectionRevision != selectionRevision ||
+		agent.CanonicalSessionPath(current.Routing.CurrentPath) != agent.CanonicalSessionPath(path) {
 		a.remoteTabMu.Unlock()
 		return
 	}
@@ -186,11 +186,11 @@ func (a *App) markRemoteTabSpectatorIfLocalOwned(ctx context.Context, tabID stri
 		// The probed session is not locally owned (e.g. a fresh /new or a
 		// free session). Clear any stale spectator pin left over from the
 		// previous session so the banner and read-only composer go away.
-		current.session.takenOver = false
+		current.Session.TakenOver = false
 		a.remoteTabMu.Unlock()
 		return
 	}
-	current.session.takenOver = true
+	current.Session.TakenOver = true
 	a.remoteTabMu.Unlock()
 	// No remote-tab:updated emit: the async probe racing with hydration
 	// causes the frontend to re-render mid-fetch, appearing as a retry
@@ -207,8 +207,8 @@ func (a *App) markRemoteTabSpectatorIfLocalOwned(ctx context.Context, tabID stri
 func (a *App) probeSpectatorAfterNotice(tabID string, gen uint64, client *http.Client, base, framePath string) {
 	a.remoteTabMu.Lock()
 	tab := a.remoteTabs[tabID]
-	viewing := tab != nil && tab.gen == gen && tab.routing.currentPath != "" &&
-		agent.CanonicalSessionPath(tab.routing.currentPath) == agent.CanonicalSessionPath(framePath)
+	viewing := tab != nil && tab.Gen == gen && tab.Routing.CurrentPath != "" &&
+		agent.CanonicalSessionPath(tab.Routing.CurrentPath) == agent.CanonicalSessionPath(framePath)
 	a.remoteTabMu.Unlock()
 	if !viewing {
 		return
@@ -226,15 +226,15 @@ func (a *App) clearRemoteTabSpectator(tabID string, gen uint64) {
 	current := a.remoteTabs[tabID]
 	// gen 0 means "any generation" — used by failure cleanups where the
 	// caller doesn't track the exact generation.
-	if current == nil || (gen != 0 && current.gen != gen) {
+	if current == nil || (gen != 0 && current.Gen != gen) {
 		a.remoteTabMu.Unlock()
 		return
 	}
-	if !current.session.takenOver {
+	if !current.Session.TakenOver {
 		a.remoteTabMu.Unlock()
 		return
 	}
-	current.session.takenOver = false
+	current.Session.TakenOver = false
 	a.remoteTabMu.Unlock()
 	// No emit: let the /status poll propagate the change.
 }
@@ -243,31 +243,31 @@ func (a *App) clearRemoteTabSpectator(tabID string, gen uint64) {
 // owns the foreground route. A session_changed frame for a newer adoption is
 // authoritative even when the older /new or /resume response arrives later.
 func (a *App) commitRemoteTabAttachResponse(tabID string, tab *remoteTab, gen, requestPathRevision uint64, target serveSessionEntry, reset bool) bool {
-	tab.routeEventMu.Lock()
-	defer tab.routeEventMu.Unlock()
+	tab.RouteEventMu.Lock()
+	defer tab.RouteEventMu.Unlock()
 	a.remoteTabMu.Lock()
 	defer a.remoteTabMu.Unlock()
 	current := a.remoteTabs[tabID]
-	if current != tab || current.gen != gen {
+	if current != tab || current.Gen != gen {
 		return false
 	}
 	target.Path = strings.TrimSpace(target.Path)
-	if current.routing.pathRevision != requestPathRevision && current.routing.currentPath != target.Path {
+	if current.Routing.PathRevision != requestPathRevision && current.Routing.CurrentPath != target.Path {
 		return false
 	}
-	alreadyAdopted := current.routing.pathRevision != requestPathRevision
+	alreadyAdopted := current.Routing.PathRevision != requestPathRevision
 	if !alreadyAdopted {
 		commitRemoteTabAttachRoute(current, target.Path, reset)
 	}
-	current.session.takenOver = target.TakenOver
+	current.Session.TakenOver = target.TakenOver
 	if name := strings.TrimSpace(target.Name); name != "" {
-		current.session.name = name
+		current.Session.Name = name
 	}
 	if title := strings.TrimSpace(target.Title); title != "" {
-		current.topicTitle = title
+		current.TopicTitle = title
 	}
-	if current.routing.running == nil {
-		current.routing.running = map[string]bool{}
+	if current.Routing.Running == nil {
+		current.Routing.Running = map[string]bool{}
 	}
 	return true
 }
@@ -287,10 +287,10 @@ func (a *App) markRemoteTabAttached(tabID string, gen uint64) bool {
 	a.remoteTabMu.Lock()
 	defer a.remoteTabMu.Unlock()
 	tab := a.remoteTabs[tabID]
-	if tab == nil || tab.gen != gen || tab.state != "connecting" {
+	if tab == nil || tab.Gen != gen || tab.State != "connecting" {
 		return false
 	}
-	tab.attachedGen = gen
+	tab.AttachedGen = gen
 	return true
 }
 
@@ -300,17 +300,17 @@ func (a *App) publishRemoteTabAttachedReady(tabID string, gen uint64) bool {
 		return false
 	}
 	a.remoteTabMu.Lock()
-	if a.remoteTabs[tabID] != tab || tab.gen != gen || tab.attachedGen != gen || tab.state != "connecting" {
+	if a.remoteTabs[tabID] != tab || tab.Gen != gen || tab.AttachedGen != gen || tab.State != "connecting" {
 		a.remoteTabMu.Unlock()
-		tab.routeEventMu.Unlock()
+		tab.RouteEventMu.Unlock()
 		return false
 	}
-	tab.attachedGen = 0
-	tab.state = "ready"
-	tab.err = ""
+	tab.AttachedGen = 0
+	tab.State = "ready"
+	tab.Err = ""
 	a.remoteTabMu.Unlock()
 	a.emitRemoteEvent(fmt.Sprintf("remote-tab:%s:state", tabID), RemoteTabStateView{State: "ready"})
-	tab.routeEventMu.Unlock()
+	tab.RouteEventMu.Unlock()
 	a.applyPendingRemoteTabOpenSelection(tabID)
 	return true
 }
@@ -319,7 +319,7 @@ func (a *App) remoteTabGenerationCurrent(tabID string, gen uint64) bool {
 	a.remoteTabMu.Lock()
 	defer a.remoteTabMu.Unlock()
 	tab := a.remoteTabs[tabID]
-	return tab != nil && tab.gen == gen
+	return tab != nil && tab.Gen == gen
 }
 
 // remoteTabPump forwards Serve events for one tab generation. Cancellation,
@@ -339,8 +339,8 @@ func (a *App) remoteTabPump(ctx context.Context, tabID string, gen uint64, opene
 	tab := a.remoteTabs[tabID]
 	var client *http.Client
 	var base string
-	if tab != nil && tab.gen == gen {
-		client, base = tab.client, tab.base
+	if tab != nil && tab.Gen == gen {
+		client, base = tab.Client, tab.Base
 	}
 	a.remoteTabMu.Unlock()
 	if client == nil || base == "" {
@@ -430,21 +430,21 @@ func (a *App) remoteTabPump(ctx context.Context, tabID string, gen uint64, opene
 func (a *App) completeRemoteTabTurn(tabID string, gen uint64) {
 	a.remoteTabMu.Lock()
 	tab := a.remoteTabs[tabID]
-	if tab == nil || tab.gen != gen {
+	if tab == nil || tab.Gen != gen {
 		a.remoteTabMu.Unlock()
 		return
 	}
-	tab.runtime.revision++
-	tab.pendingEvents = nil
-	tab.runtime.running = false
-	tab.runtime.turnStartedAt = 0
-	tab.runtime.pendingPrompt = false
-	tab.runtime.cancelRequested = false
-	tab.runtime.cancellable = tab.runtime.backgroundJobs > 0
+	tab.Runtime.Revision++
+	tab.PendingEvents = nil
+	tab.Runtime.Running = false
+	tab.Runtime.TurnStartedAt = 0
+	tab.Runtime.PendingPrompt = false
+	tab.Runtime.CancelRequested = false
+	tab.Runtime.Cancellable = tab.Runtime.BackgroundJobs > 0
 	// A completed turn makes the fresh session non-blank even when the
 	// best-effort /sessions title lookup fails. New Topic must never reuse
 	// a conversation that already has a completed turn.
-	tab.session.reset = false
+	tab.Session.Reset = false
 	meta := remoteTabMetaLocked(tab)
 	a.remoteTabMu.Unlock()
 	a.emitRemoteEvent("remote-tab:updated", meta)
@@ -460,16 +460,16 @@ func (a *App) recordRemoteTabTurnStarted(tabID string, gen uint64, frame json.Ra
 	}
 	a.remoteTabMu.Lock()
 	tab := a.remoteTabs[tabID]
-	if tab == nil || tab.gen != gen {
+	if tab == nil || tab.Gen != gen {
 		a.remoteTabMu.Unlock()
 		return
 	}
-	tab.runtime.revision++
-	tab.runtime.running = true
-	tab.runtime.turnStartedAt = payload.TurnStartedAt
-	tab.runtime.pendingPrompt = false
-	tab.runtime.cancelRequested = false
-	tab.runtime.cancellable = true
+	tab.Runtime.Revision++
+	tab.Runtime.Running = true
+	tab.Runtime.TurnStartedAt = payload.TurnStartedAt
+	tab.Runtime.PendingPrompt = false
+	tab.Runtime.CancelRequested = false
+	tab.Runtime.Cancellable = true
 	meta := remoteTabMetaLocked(tab)
 	a.remoteTabMu.Unlock()
 	a.emitRemoteEvent("remote-tab:updated", meta)
@@ -479,17 +479,17 @@ func (a *App) cacheRemotePendingEvent(tabID string, gen uint64, kind string, fra
 	key := remotePendingEventKey(kind, frame)
 	a.remoteTabMu.Lock()
 	tab := a.remoteTabs[tabID]
-	if tab == nil || tab.gen != gen {
+	if tab == nil || tab.Gen != gen {
 		a.remoteTabMu.Unlock()
 		return
 	}
-	tab.runtime.revision++
-	if tab.pendingEvents == nil {
-		tab.pendingEvents = make(map[string]json.RawMessage)
+	tab.Runtime.Revision++
+	if tab.PendingEvents == nil {
+		tab.PendingEvents = make(map[string]json.RawMessage)
 	}
-	tab.pendingEvents[key] = append(json.RawMessage(nil), frame...)
-	tab.runtime.pendingPrompt = true
-	tab.runtime.cancellable = true
+	tab.PendingEvents[key] = append(json.RawMessage(nil), frame...)
+	tab.Runtime.PendingPrompt = true
+	tab.Runtime.Cancellable = true
 	meta := remoteTabMetaLocked(tab)
 	a.remoteTabMu.Unlock()
 	a.emitRemoteEvent("remote-tab:updated", meta)
@@ -500,11 +500,11 @@ func (a *App) clearRemotePendingEvent(tabID, kind, callID string) {
 	var meta TabMeta
 	changed := false
 	if tab := a.remoteTabs[tabID]; tab != nil {
-		tab.runtime.revision++
-		delete(tab.pendingEvents, kind+":"+strings.TrimSpace(callID))
-		pending := len(tab.pendingEvents) > 0
-		changed = tab.runtime.pendingPrompt != pending
-		tab.runtime.pendingPrompt = pending
+		tab.Runtime.Revision++
+		delete(tab.PendingEvents, kind+":"+strings.TrimSpace(callID))
+		pending := len(tab.PendingEvents) > 0
+		changed = tab.Runtime.PendingPrompt != pending
+		tab.Runtime.PendingPrompt = pending
 		meta = remoteTabMetaLocked(tab)
 	}
 	a.remoteTabMu.Unlock()
@@ -589,10 +589,10 @@ func (a *App) remoteTabCommandTarget(tabID string) (*http.Client, string, string
 	tab := a.remoteTabs[tabID]
 	var client *http.Client
 	var base, expectedPath string
-	usable := tab != nil && tab.client != nil && tab.state == "ready"
+	usable := tab != nil && tab.Client != nil && tab.State == "ready"
 	if usable {
-		client, base = tab.client, tab.base
-		expectedPath = tab.routing.currentPath
+		client, base = tab.Client, tab.Base
+		expectedPath = tab.Routing.CurrentPath
 	}
 	a.remoteTabMu.Unlock()
 	if !usable {
@@ -613,7 +613,7 @@ func (a *App) remoteTabAdmissionCurrent(tabID string, generation uint64) bool {
 	a.remoteTabMu.Lock()
 	defer a.remoteTabMu.Unlock()
 	tab := a.remoteTabs[tabID]
-	return tab != nil && tab.gen == generation
+	return tab != nil && tab.Gen == generation
 }
 
 func (a *App) isRemoteTab(tabID string) bool {
@@ -632,7 +632,7 @@ func (a *App) remoteTabRefFor(tabID string) (RemoteTabRef, bool) {
 	a.remoteTabMu.Lock()
 	defer a.remoteTabMu.Unlock()
 	if tab := a.remoteTabs[tabID]; tab != nil {
-		return tab.ref, true
+		return tab.Ref, true
 	}
 	return RemoteTabRef{}, false
 }
@@ -645,7 +645,7 @@ func (a *App) remoteTabCurrentModel(tabID string) (string, bool) {
 	tab := a.remoteTabs[tabID]
 	cur := ""
 	if tab != nil {
-		cur = tab.model
+		cur = tab.Model
 	}
 	a.remoteTabMu.Unlock()
 	return cur, true
@@ -666,15 +666,15 @@ func (a *App) ReclaimRemoteTabSession(tabID string) error {
 	observedTab := a.remoteTabs[tabID]
 	observedGen, observedRuntimeRevision, observedSelectionRevision := uint64(0), uint64(0), uint64(0)
 	if observedTab != nil {
-		observedGen = observedTab.gen
-		observedRuntimeRevision = observedTab.runtime.revision
-		observedSelectionRevision = observedTab.selectionRevision
+		observedGen = observedTab.Gen
+		observedRuntimeRevision = observedTab.Runtime.Revision
+		observedSelectionRevision = observedTab.SelectionRevision
 	}
 	a.remoteTabMu.Unlock()
 	stillCurrent := func(tab *remoteTab) bool {
-		return tab != nil && tab == observedTab && tab.client == client && tab.gen == observedGen &&
-			tab.runtime.revision == observedRuntimeRevision && tab.selectionRevision == observedSelectionRevision &&
-			agent.CanonicalSessionPath(tab.routing.currentPath) == agent.CanonicalSessionPath(expectedPath)
+		return tab != nil && tab == observedTab && tab.Client == client && tab.Gen == observedGen &&
+			tab.Runtime.Revision == observedRuntimeRevision && tab.SelectionRevision == observedSelectionRevision &&
+			agent.CanonicalSessionPath(tab.Routing.CurrentPath) == agent.CanonicalSessionPath(expectedPath)
 	}
 	reconcileOwnership := func() { a.reconcileRemoteTabReclaimOwnership(tabID, client, base, expectedPath, stillCurrent) }
 	// Short timeout: the serve caps un-mirrored reclaims at 10s and mirrored
@@ -709,7 +709,7 @@ func (a *App) ReclaimRemoteTabSession(tabID string) error {
 	// status poll to observe takenOver=false.
 	a.remoteTabMu.Lock()
 	if tab := a.remoteTabs[tabID]; stillCurrent(tab) {
-		tab.session.takenOver = false
+		tab.Session.TakenOver = false
 		meta := remoteTabMetaLocked(tab)
 		a.remoteTabMu.Unlock()
 		a.emitRemoteEvent("remote-tab:updated", meta)

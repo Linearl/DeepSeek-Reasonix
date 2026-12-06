@@ -46,8 +46,8 @@ func TestRemoteInboxTargetLostReceiptOnlyQueriesOriginalRequest(t *testing.T) {
 		return http.DefaultTransport.RoundTrip(req)
 	})}
 	a, tab := remoteRuntimeTestApp(client)
-	tab.base, tab.routing.currentPath, tab.session.path = server.URL, path, path
-	target, err := a.CaptureInboxTarget(tab.id, path)
+	tab.Base, tab.Routing.CurrentPath, tab.Session.Path = server.URL, path, path
+	target, err := a.CaptureInboxTarget(tab.Id, path)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -68,19 +68,19 @@ func TestRemoteInboxTargetLostReceiptOnlyQueriesOriginalRequest(t *testing.T) {
 	}
 	for _, change := range []string{"selection", "generation", "path", "host"} {
 		t.Run(change, func(t *testing.T) {
-			oldGen, oldSelection, oldPath, oldHost := tab.gen, tab.selectionRevision, tab.routing.currentPath, tab.ref.HostID
+			oldGen, oldSelection, oldPath, oldHost := tab.Gen, tab.SelectionRevision, tab.Routing.CurrentPath, tab.Ref.HostID
 			defer func() {
-				tab.gen, tab.selectionRevision, tab.routing.currentPath, tab.ref.HostID = oldGen, oldSelection, oldPath, oldHost
+				tab.Gen, tab.SelectionRevision, tab.Routing.CurrentPath, tab.Ref.HostID = oldGen, oldSelection, oldPath, oldHost
 			}()
 			switch change {
 			case "selection":
-				tab.selectionRevision++
+				tab.SelectionRevision++
 			case "generation":
-				tab.gen++
+				tab.Gen++
 			case "path":
-				tab.routing.currentPath = "other"
+				tab.Routing.CurrentPath = "other"
 			case "host":
-				tab.ref.HostID = "different-host"
+				tab.Ref.HostID = "different-host"
 			}
 			before := lookups
 			_, lookupErr := a.LookupInboxFollowupForTarget(target, "original-request")
@@ -144,12 +144,12 @@ func TestRemoteInboxReceiptRejectsSelectionChangedDuringRead(t *testing.T) {
 	var tab *remoteTab
 	client := &http.Client{Transport: roundTripFunc(func(req *http.Request) (*http.Response, error) {
 		a.remoteTabMu.Lock()
-		tab.selectionRevision++
+		tab.SelectionRevision++
 		a.remoteTabMu.Unlock()
 		return remoteRuntimeTestResponse(req, 200, `{"itemId":"old-item","position":0,"disposition":"idempotent_hit","paused":false}`), nil
 	})}
 	a, tab = remoteRuntimeTestApp(client)
-	target, err := a.CaptureInboxTarget(tab.id, runtimeRemoteTestPath)
+	target, err := a.CaptureInboxTarget(tab.Id, runtimeRemoteTestPath)
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -1,4 +1,4 @@
-package main
+package desktopremote
 
 import (
 	"fmt"
@@ -7,10 +7,10 @@ import (
 	"reasonix/internal/config"
 )
 
-// editUserConfig runs mutate against the user-global config under the edit lock
+// EditUserConfig runs mutate against the user-global config under the edit lock
 // and saves it there. Remote hosts are user-global (pinned in LoadForRoot).
-func editUserConfig(mutate func(*config.Config) error) error {
-	return editUserConfigIfChanged(func(cfg *config.Config) (bool, error) {
+func EditUserConfig(mutate func(*config.Config) error) error {
+	return EditUserConfigIfChanged(func(cfg *config.Config) (bool, error) {
 		if err := mutate(cfg); err != nil {
 			return false, err
 		}
@@ -18,10 +18,10 @@ func editUserConfig(mutate func(*config.Config) error) error {
 	})
 }
 
-// editUserConfigIfChanged keeps both the read and the no-op decision inside
+// EditUserConfigIfChanged keeps both the read and the no-op decision inside
 // the edit lock. Callers can avoid rewriting an unchanged file without a
 // stale read racing another process-local config mutation.
-func editUserConfigIfChanged(mutate func(*config.Config) (bool, error)) error {
+func EditUserConfigIfChanged(mutate func(*config.Config) (bool, error)) error {
 	path := config.UserConfigPath()
 	if strings.TrimSpace(path) == "" {
 		return fmt.Errorf("cannot resolve user config path")

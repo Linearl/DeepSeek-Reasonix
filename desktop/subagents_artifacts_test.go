@@ -133,7 +133,7 @@ func TestListSubagentsByParentFlagsMissingTranscript(t *testing.T) {
 }
 
 // tl1664: the projection carries the dispatch call id so the dock can dedupe
-// the running sidecar row against its transcript card (the card's item.id IS
+// the running sidecar row against its transcript card (the card's item.Id IS
 // this call id) — the ghost-row fix's Go half. A record without the field
 // stays empty (omitted), keeping the old wire shape for legacy metas.
 func TestListSubagentsByParentCarriesParentToolCallID(t *testing.T) {

@@ -15,6 +15,7 @@ import (
 
 	"reasonix/desktop/internal/desktop/session"
 	"reasonix/internal/agent"
+	"reasonix/internal/fileutil"
 )
 
 // ── sanitized session 文件错误族（session_errors.go 三平台件随包）──────────
@@ -57,7 +58,9 @@ func acquireSessionRemovalGuardForOp(op, sessionPath string) (*agent.SessionRemo
 }
 
 func backupCorruptJSONFile(path string, data []byte, mode os.FileMode) error {
-	return session.BackupCorruptJSONFile(path, data, mode)
+	// tl2012 滚合随件：SSOT 归一 fileutil（B3/B7/B8+remote 共读共写单源），
+	// session 包本地份已随并集解删除。
+	return fileutil.BackupCorruptJSONFile(path, data, mode)
 }
 
 func checkRestoreSubagentConflicts(dir, itemDir string) error {

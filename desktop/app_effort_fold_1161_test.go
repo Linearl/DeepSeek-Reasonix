@@ -165,7 +165,7 @@ func TestModelSwitchFoldsEffortOntoDestination(t *testing.T) {
 		t.Fatalf("cross-vocabulary model switch failed: %v", err)
 	}
 	if got := tabModelOf(app, tab); got != "prov-mimo/mimo-v2.5-pro" {
-		t.Fatalf("tab.model = %q, want the mimo ref", got)
+		t.Fatalf("tab.Model = %q, want the mimo ref", got)
 	}
 	if got := tabEffortOf1161(app, tab); got == nil || *got != "high" {
 		t.Fatalf("tab.effort after the fold = %v, want high (deepseek max folds onto MiMo's ceiling)", got)

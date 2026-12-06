@@ -33,11 +33,11 @@ func (a *App) captureInboxTarget(tabID, expectedPath string) (InboxTargetView, e
 	remote := a.remoteTabs[tabID]
 	if remote != nil {
 		defer a.remoteTabMu.Unlock()
-		if remote.state != "ready" || remote.client == nil || remote.routing.rehydratingPath != "" || remote.routing.currentPath == "" || remote.routing.currentPath != expectedPath {
+		if remote.State != "ready" || remote.Client == nil || remote.Routing.RehydratingPath != "" || remote.Routing.CurrentPath == "" || remote.Routing.CurrentPath != expectedPath {
 			return InboxTargetView{}, fmt.Errorf("inbox target changed")
 		}
-		return InboxTargetView{TabID: tabID, SessionPath: expectedPath, Generation: remote.gen, Selection: remote.selectionRevision,
-			Remote: true, HostID: remote.ref.HostID, Workspace: remote.ref.Workspace}, nil
+		return InboxTargetView{TabID: tabID, SessionPath: expectedPath, Generation: remote.Gen, Selection: remote.SelectionRevision,
+			Remote: true, HostID: remote.Ref.HostID, Workspace: remote.Ref.Workspace}, nil
 	}
 	a.remoteTabMu.Unlock()
 	a.mu.RLock()
@@ -54,10 +54,10 @@ func (a *App) remoteInboxTarget(target InboxTargetView) (*http.Client, string, e
 	a.remoteTabMu.Lock()
 	defer a.remoteTabMu.Unlock()
 	tab := a.remoteTabs[target.TabID]
-	if tab == nil || tab.client == nil || tab.state != "ready" || tab.gen != target.Generation || tab.selectionRevision != target.Selection || tab.routing.currentPath != target.SessionPath || tab.routing.rehydratingPath != "" || (target.HostID != "" && (tab.ref.HostID != target.HostID || tab.ref.Workspace != target.Workspace)) {
+	if tab == nil || tab.Client == nil || tab.State != "ready" || tab.Gen != target.Generation || tab.SelectionRevision != target.Selection || tab.Routing.CurrentPath != target.SessionPath || tab.Routing.RehydratingPath != "" || (target.HostID != "" && (tab.Ref.HostID != target.HostID || tab.Ref.Workspace != target.Workspace)) {
 		return nil, "", fmt.Errorf("inbox target changed")
 	}
-	return tab.client, tab.base, nil
+	return tab.Client, tab.Base, nil
 }
 
 // EnqueueInboxFollowupForTarget is additive; older bindings retain their APIs.

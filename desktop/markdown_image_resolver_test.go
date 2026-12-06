@@ -7,6 +7,7 @@ import (
 	"hash/crc32"
 	"os"
 	"path/filepath"
+	"reasonix/desktop/internal/desktop/remote"
 	"runtime"
 	"strings"
 	"testing"
@@ -53,7 +54,7 @@ func TestResolveMarkdownImageForTabWorkspaceAndRemotePolicy(t *testing.T) {
 	}
 
 	remote := app.ResolveMarkdownImageForTab("", "https://cdn.example.com/a.png#fragment")
-	if remote.ErrorCode != "" || !strings.HasPrefix(remote.URL, remoteMarkdownImagePath+"?url=") || strings.Contains(remote.OpenHref, "#") {
+	if remote.ErrorCode != "" || !strings.HasPrefix(remote.URL, desktopremote.RemoteMarkdownImagePath+"?url=") || strings.Contains(remote.OpenHref, "#") {
 		t.Fatalf("remote image = %+v", remote)
 	}
 	if blocked := app.ResolveMarkdownImageForTab("", "http://localhost/private.png"); blocked.ErrorCode != "blocked-remote" || blocked.URL != "" {
@@ -134,7 +135,7 @@ func TestResolveMarkdownImageForTabRejectsLargeLocalImages(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := f.Truncate(remoteMarkdownImageMaxBytes + 1); err != nil {
+	if err := f.Truncate(desktopremote.RemoteMarkdownImageMaxBytes + 1); err != nil {
 		_ = f.Close()
 		t.Fatal(err)
 	}

@@ -9,15 +9,15 @@ import (
 // already see the restored identity. The route fence also prevents a newer
 // selection or authoritative frame from being overwritten by the old failure.
 func (a *App) completeRemoteTabResumeFailure(tabID string, tab *remoteTab, client *http.Client, gen uint64, route remoteTabProvisionalResume, message string) bool {
-	tab.routeEventMu.Lock()
-	defer tab.routeEventMu.Unlock()
+	tab.RouteEventMu.Lock()
+	defer tab.RouteEventMu.Unlock()
 	a.remoteTabMu.Lock()
 	current := a.remoteTabs[tabID]
-	if current != tab || current.client != client || current.gen != gen || current.state != "ready" ||
-		current.selectionRevision != route.selectionRevision || current.routing.currentPath != route.targetPath ||
-		route.active && (current.routing.rehydratingPath != route.targetPath || current.routing.pathRevision != route.pathRevision+1) ||
-		!route.active && current.routing.pathRevision != route.pathRevision ||
-		route.previousSelection != nil && current.selectionRevision != route.previousSelection.revision {
+	if current != tab || current.Client != client || current.Gen != gen || current.State != "ready" ||
+		current.SelectionRevision != route.selectionRevision || current.Routing.CurrentPath != route.targetPath ||
+		route.active && (current.Routing.RehydratingPath != route.targetPath || current.Routing.PathRevision != route.pathRevision+1) ||
+		!route.active && current.Routing.PathRevision != route.pathRevision ||
+		route.previousSelection != nil && current.SelectionRevision != route.previousSelection.Revision {
 		a.remoteTabMu.Unlock()
 		return true
 	}
@@ -26,7 +26,7 @@ func (a *App) completeRemoteTabResumeFailure(tabID string, tab *remoteTab, clien
 	} else if route.active {
 		restoreRemoteTabProvisionalRouteLocked(current, route)
 	}
-	current.err = message
+	current.Err = message
 	meta := remoteTabMetaLocked(current)
 	a.remoteTabMu.Unlock()
 	if route.previousSelection != nil {

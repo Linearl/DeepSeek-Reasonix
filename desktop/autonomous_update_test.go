@@ -206,7 +206,7 @@ func TestExecuteTargetRollbackSwitchesAndStagesResume(t *testing.T) {
 	}
 
 	// A second running tab blocks the swap even with the exemption.
-	other := filepath.Join(t.TempDir(), "other.session.jsonl")
+	other := filepath.Join(t.TempDir(), "other.Session.jsonl")
 	app.tabs["t2"] = &WorkspaceTab{ID: "t2", SessionPath: other, Ctrl: &retargetRuntimeController{status: control.RuntimeStatus{Running: true}, path: other}, Ready: true}
 	if busy := app.restartBusyReason(callerSession); busy == "" {
 		t.Fatal("another tab's running turn must still refuse the swap")
@@ -330,7 +330,7 @@ func TestMaybeResumeAutonomousUpdateTabConsumesMarkerOnce(t *testing.T) {
 	}
 
 	// An unrelated session's restore must neither touch nor consume the entry.
-	keep := filepath.Join(t.TempDir(), "other.session.jsonl")
+	keep := filepath.Join(t.TempDir(), "other.Session.jsonl")
 	if err := writeAutonomousUpdateResumeFile(autonomousUpdateResumeFile{Sessions: []autonomousUpdateResumeEntry{
 		{Path: keep, StagedAt: 2},
 	}}); err != nil {

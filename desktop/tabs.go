@@ -1,9 +1,9 @@
 package main
 
 import (
-	"reasonix/desktop/internal/desktop/session"
 	"bytes"
 	"context"
+	"reasonix/desktop/internal/desktop/session"
 	"reasonix/internal/diff"
 
 	"crypto/sha256"
@@ -12948,7 +12948,7 @@ func loadTabsFile() desktopTabsFile {
 
 	if err := json.Unmarshal(b, &f); err != nil {
 
-		if bakErr := backupCorruptJSONFile(path, b, 0o644); bakErr != nil {
+		if bakErr := fileutil.BackupCorruptJSONFile(path, b, 0o644); bakErr != nil {
 
 			slog.Error("desktop: tabs file corrupt AND backup failed; next save destroys the only copy", "path", path, "err", err, "backupErr", bakErr)
 

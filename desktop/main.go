@@ -16,6 +16,7 @@ import (
 	"reasonix/desktop/internal/desktop/boot"
 	"reasonix/desktop/internal/desktop/devtools"
 	"reasonix/desktop/internal/desktop/instances"
+	"reasonix/desktop/internal/desktop/remote"
 	"reasonix/desktop/internal/desktop/updater"
 	"reasonix/desktop/internal/desktop/webview"
 	"reasonix/desktop/internal/desktop/window"
@@ -266,7 +267,7 @@ func main() {
 			Middleware: assetserver.ChainMiddleware(
 				app.remoteWindowAssetMiddleware(),
 				app.jsProfilingMiddleware(),
-				app.remoteMarkdownImageMiddleware(),
+				desktopremote.RemoteMarkdownImageMiddleware(),
 				app.workspaceMediaMiddleware(),
 				themeAssetMiddleware(),
 			),

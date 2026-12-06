@@ -14,7 +14,7 @@ func (a *App) lockRemoteTabPublication(tabID string) *remoteTab {
 	tab := a.remoteTabs[tabID]
 	a.remoteTabMu.Unlock()
 	if tab != nil {
-		tab.routeEventMu.Lock()
+		tab.RouteEventMu.Lock()
 	}
 	return tab
 }
@@ -24,19 +24,19 @@ func (a *App) retireRemoteTabGeneration(tabID string, gen uint64) {
 	if tab == nil {
 		return
 	}
-	defer tab.routeEventMu.Unlock()
+	defer tab.RouteEventMu.Unlock()
 	a.remoteTabMu.Lock()
-	if a.remoteTabs[tabID] != tab || tab.gen != gen {
+	if a.remoteTabs[tabID] != tab || tab.Gen != gen {
 		a.remoteTabMu.Unlock()
 		return
 	}
-	cancel := tab.cancel
-	tab.gen++
-	tab.attachedGen = 0
-	tab.cancel = nil
-	tab.client = nil
-	tab.base = ""
-	tab.token = ""
+	cancel := tab.Cancel
+	tab.Gen++
+	tab.AttachedGen = 0
+	tab.Cancel = nil
+	tab.Client = nil
+	tab.Base = ""
+	tab.Token = ""
 	a.remoteTabMu.Unlock()
 	if cancel != nil {
 		cancel()
@@ -52,22 +52,22 @@ func (a *App) reconnectRemoteTabGeneration(tabID string, gen uint64) bool {
 	if tab == nil {
 		return false
 	}
-	defer tab.routeEventMu.Unlock()
+	defer tab.RouteEventMu.Unlock()
 	a.remoteTabMu.Lock()
-	if a.remoteTabs[tabID] != tab || tab.gen != gen {
+	if a.remoteTabs[tabID] != tab || tab.Gen != gen {
 		a.remoteTabMu.Unlock()
 		return false
 	}
-	startRetry := tab.state != "reconnecting"
-	cancel := tab.cancel
-	tab.gen++
-	tab.attachedGen = 0
-	tab.cancel = nil
-	tab.client = nil
-	tab.base = ""
-	tab.token = ""
-	tab.state = "reconnecting"
-	tab.err = ""
+	startRetry := tab.State != "reconnecting"
+	cancel := tab.Cancel
+	tab.Gen++
+	tab.AttachedGen = 0
+	tab.Cancel = nil
+	tab.Client = nil
+	tab.Base = ""
+	tab.Token = ""
+	tab.State = "reconnecting"
+	tab.Err = ""
 	a.remoteTabMu.Unlock()
 	if cancel != nil {
 		cancel()
@@ -81,14 +81,14 @@ func (a *App) emitRemoteTabStateForGeneration(tabID string, gen uint64, state, e
 	if tab == nil {
 		return false
 	}
-	defer tab.routeEventMu.Unlock()
+	defer tab.RouteEventMu.Unlock()
 	a.remoteTabMu.Lock()
-	if a.remoteTabs[tabID] != tab || tab.gen != gen {
+	if a.remoteTabs[tabID] != tab || tab.Gen != gen {
 		a.remoteTabMu.Unlock()
 		return false
 	}
-	tab.state = state
-	tab.err = errMsg
+	tab.State = state
+	tab.Err = errMsg
 	a.remoteTabMu.Unlock()
 	a.emitRemoteEvent(fmt.Sprintf("remote-tab:%s:state", tabID), RemoteTabStateView{State: state, Error: errMsg})
 	return true
@@ -99,19 +99,19 @@ func (a *App) transitionRemoteTabState(tabID string, gen uint64, from, state, er
 	if tab == nil {
 		return false
 	}
-	defer tab.routeEventMu.Unlock()
+	defer tab.RouteEventMu.Unlock()
 	return a.transitionRemoteTabStateLocked(tab, gen, from, state, errMsg)
 }
 
 func (a *App) transitionRemoteTabStateLocked(tab *remoteTab, gen uint64, from, state, errMsg string) bool {
-	tabID := tab.id
+	tabID := tab.Id
 	a.remoteTabMu.Lock()
-	if a.remoteTabs[tabID] != tab || tab.gen != gen || tab.state != from {
+	if a.remoteTabs[tabID] != tab || tab.Gen != gen || tab.State != from {
 		a.remoteTabMu.Unlock()
 		return false
 	}
-	tab.state = state
-	tab.err = errMsg
+	tab.State = state
+	tab.Err = errMsg
 	a.remoteTabMu.Unlock()
 	a.emitRemoteEvent(fmt.Sprintf("remote-tab:%s:state", tabID), RemoteTabStateView{State: state, Error: errMsg})
 	return true
@@ -122,49 +122,49 @@ func (a *App) emitRemoteTabState(tabID, state, errMsg string) {
 	if tab == nil {
 		return
 	}
-	defer tab.routeEventMu.Unlock()
+	defer tab.RouteEventMu.Unlock()
 	a.emitRemoteTabStateLocked(tab, state, errMsg)
 }
 
 func (a *App) emitRemoteTabStateLocked(tab *remoteTab, state, errMsg string) {
-	tabID := tab.id
+	tabID := tab.Id
 	a.remoteTabMu.Lock()
 	if a.remoteTabs[tabID] != tab {
 		a.remoteTabMu.Unlock()
 		return
 	}
-	tab.state = state
-	tab.err = errMsg
+	tab.State = state
+	tab.Err = errMsg
 	a.remoteTabMu.Unlock()
 	a.emitRemoteEvent(fmt.Sprintf("remote-tab:%s:state", tabID), RemoteTabStateView{State: state, Error: errMsg})
 }
 
 func (a *App) installRemoteTabAttachPump(ctx context.Context, tabID string, tab *remoteTab, client *http.Client, base, token, targetPath string, installRoute bool) (context.Context, uint64, uint64, error) {
-	tab.routeEventMu.Lock()
+	tab.RouteEventMu.Lock()
 	a.remoteTabMu.Lock()
 	if a.remoteTabs[tabID] != tab {
 		a.remoteTabMu.Unlock()
-		tab.routeEventMu.Unlock()
+		tab.RouteEventMu.Unlock()
 		return nil, 0, 0, fmt.Errorf("remote tab %q closed during bootstrap", tabID)
 	}
 	// Retire any pump installed by a concurrent reconnect so exactly one
 	// generation owns the event stream.
-	tab.gen++
-	if tab.cancel != nil {
-		tab.cancel()
+	tab.Gen++
+	if tab.Cancel != nil {
+		tab.Cancel()
 	}
-	tab.client = client
-	tab.base = base
-	tab.token = token
+	tab.Client = client
+	tab.Base = base
+	tab.Token = token
 	if installRoute {
 		commitRemoteTabAttachRoute(tab, targetPath, false)
 	}
-	attachPathRevision := tab.routing.pathRevision
-	gen := tab.gen
+	attachPathRevision := tab.Routing.PathRevision
+	gen := tab.Gen
 	pumpCtx, cancelPump := context.WithCancel(ctx)
-	tab.cancel = cancelPump
+	tab.Cancel = cancelPump
 	a.remoteTabMu.Unlock()
-	tab.routeEventMu.Unlock()
+	tab.RouteEventMu.Unlock()
 
 	return pumpCtx, gen, attachPathRevision, nil
 }

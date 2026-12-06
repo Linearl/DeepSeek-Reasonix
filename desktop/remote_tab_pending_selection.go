@@ -5,25 +5,10 @@ import (
 	"strings"
 )
 
-// remoteTabPendingOpenSelection retains the newest session-selection intent
-// while an existing shell is still attaching. The local identity must not
-// advance until Serve can accept the matching /resume or /new request.
-type remoteTabPendingOpenSelection struct {
-	name              string
-	path              string
-	title             string
-	newSession        bool
-	reuseBlank        bool
-	revision          uint64
-	deferred          bool
-	identityCommitted bool
-	previous          *remoteTabOpenSelection
-}
-
 func newRemoteTabPendingOpenSelection(opts RemoteTabOpenOptions) *remoteTabPendingOpenSelection {
 	return &remoteTabPendingOpenSelection{
-		name: strings.TrimSpace(opts.SessionName), path: strings.TrimSpace(opts.SessionPath),
-		title: strings.TrimSpace(opts.SessionTitle), newSession: opts.NewSession,
+		Name: strings.TrimSpace(opts.SessionName), Path: strings.TrimSpace(opts.SessionPath),
+		Title: strings.TrimSpace(opts.SessionTitle), NewSession: opts.NewSession,
 	}
 }
 
@@ -32,18 +17,18 @@ func newRemoteTabPendingOpenSelection(opts RemoteTabOpenOptions) *remoteTabPendi
 // registrations out until this request and any rollback finish. Caller holds
 // remoteTabMu.
 func consumeQueuedRemoteTabOpenSelectionLocked(tab *remoteTab, revision uint64) {
-	if revision == 0 || tab.pendingSelection == nil || tab.pendingSelection.deferred || tab.pendingSelection.revision != revision {
+	if revision == 0 || tab.PendingSelection == nil || tab.PendingSelection.Deferred || tab.PendingSelection.Revision != revision {
 		return
 	}
-	tab.pendingSelection = nil
+	tab.PendingSelection = nil
 }
 
 func requeueRemoteTabOpenSelectionLocked(tab *remoteTab, selection *remoteTabPendingOpenSelection) {
-	pending := tab.pendingSelection
-	if pending != nil && (pending.revision == 0 || pending.revision > selection.revision) {
+	pending := tab.PendingSelection
+	if pending != nil && (pending.Revision == 0 || pending.Revision > selection.Revision) {
 		return
 	}
-	tab.pendingSelection = selection
+	tab.PendingSelection = selection
 }
 
 // applyPendingRemoteTabOpenSelection commits only the newest deferred intent
@@ -57,31 +42,31 @@ func (a *App) applyPendingRemoteTabOpenSelection(tabID string) {
 	if tab == nil {
 		return
 	}
-	tab.routeEventMu.Lock()
+	tab.RouteEventMu.Lock()
 	a.remoteTabMu.Lock()
 	current := a.remoteTabs[tabID]
-	if current != tab || current.state != "ready" || current.pendingSelection == nil || !current.pendingSelection.deferred {
+	if current != tab || current.State != "ready" || current.PendingSelection == nil || !current.PendingSelection.Deferred {
 		a.remoteTabMu.Unlock()
-		tab.routeEventMu.Unlock()
+		tab.RouteEventMu.Unlock()
 		return
 	}
-	selection := current.pendingSelection
-	current.pendingSelection = nil
-	if selection.revision == 0 {
-		current.selectionRevision++
-		selection.revision = current.selectionRevision
-	} else if current.selectionRevision != selection.revision {
+	selection := current.PendingSelection
+	current.PendingSelection = nil
+	if selection.Revision == 0 {
+		current.SelectionRevision++
+		selection.Revision = current.SelectionRevision
+	} else if current.SelectionRevision != selection.Revision {
 		a.remoteTabMu.Unlock()
-		tab.routeEventMu.Unlock()
+		tab.RouteEventMu.Unlock()
 		return
 	}
-	if selection.newSession {
+	if selection.NewSession {
 		// Recheck the authoritative state at application time. The tab may have
 		// earned content while the shell was reconnecting, so reuseBlank from
 		// registration is only a snapshot and cannot discard this newer intent.
-		reuseCurrentBlank := current.session.reset
+		reuseCurrentBlank := current.Session.Reset
 		a.remoteTabMu.Unlock()
-		tab.routeEventMu.Unlock()
+		tab.RouteEventMu.Unlock()
 		if reuseCurrentBlank {
 			return
 		}
@@ -90,54 +75,54 @@ func (a *App) applyPendingRemoteTabOpenSelection(tabID string) {
 		}
 		return
 	}
-	previous := selection.previous
-	identityChanged := !selection.identityCommitted
+	previous := selection.Previous
+	identityChanged := !selection.IdentityCommitted
 	if previous == nil {
 		previous = &remoteTabOpenSelection{
-			session: current.session, topicTitle: current.topicTitle,
-			currentPath: current.routing.currentPath,
-			pending:     cloneRemotePendingEvents(current.pendingEvents), runtime: current.runtime,
-			revision: selection.revision,
+			Session: current.Session, TopicTitle: current.TopicTitle,
+			CurrentPath: current.Routing.CurrentPath,
+			Pending:     cloneRemotePendingEvents(current.PendingEvents), Runtime: current.Runtime,
+			Revision: selection.Revision,
 		}
 	}
 	if identityChanged {
-		current.session.newSession = false
-		current.session.name = selection.name
-		current.session.path = selection.path
-		if selection.title != "" {
-			current.topicTitle = selection.title
+		current.Session.NewSession = false
+		current.Session.Name = selection.Name
+		current.Session.Path = selection.Path
+		if selection.Title != "" {
+			current.TopicTitle = selection.Title
 		}
-		if selection.path != "" {
-			commitRemoteTabAttachRoute(current, selection.path, false)
+		if selection.Path != "" {
+			commitRemoteTabAttachRoute(current, selection.Path, false)
 		}
 	}
-	selection.deferred = false
-	selection.identityCommitted = true
-	selection.previous = previous
-	current.pendingSelection = selection
-	current.err = ""
+	selection.Deferred = false
+	selection.IdentityCommitted = true
+	selection.Previous = previous
+	current.PendingSelection = selection
+	current.Err = ""
 	meta := remoteTabMetaLocked(current)
 	a.remoteTabMu.Unlock()
-	tab.routeEventMu.Unlock()
+	tab.RouteEventMu.Unlock()
 
 	if identityChanged {
 		a.emitRemoteEvent("remote-tab:updated", meta)
 		a.saveTabsFromRemote()
 	}
-	a.resumeRemoteTabOpenAsync(tabID, selection.name, selection.path, selection.title, previous)
+	a.resumeRemoteTabOpenAsync(tabID, selection.Name, selection.Path, selection.Title, previous)
 }
 
 func (a *App) resumeRemoteTabOpenAsync(tabID, name, sessionPath, sessionTitle string, selection *remoteTabOpenSelection) {
 	revision := uint64(0)
 	if selection != nil {
-		if selection.revision == 0 {
+		if selection.Revision == 0 {
 			a.remoteTabMu.Lock()
 			if current := a.remoteTabs[tabID]; current != nil {
-				selection.revision = current.selectionRevision
+				selection.Revision = current.SelectionRevision
 			}
 			a.remoteTabMu.Unlock()
 		}
-		revision = selection.revision
+		revision = selection.Revision
 	}
 	procutil.GoRemoteTabSafe(&a.remoteTabTasks, "remoteTabResume", func() {
 		a.remoteTabMu.Lock()
@@ -147,8 +132,8 @@ func (a *App) resumeRemoteTabOpenAsync(tabID, name, sessionPath, sessionTitle st
 			return
 		}
 		func() {
-			tab.selectionMu.Lock()
-			defer tab.selectionMu.Unlock()
+			tab.SelectionMu.Lock()
+			defer tab.SelectionMu.Unlock()
 			a.resumeRemoteTabSessionPathForOpenSelection(tabID, name, sessionPath, sessionTitle, revision, selection)
 		}()
 		a.applyPendingRemoteTabOpenSelection(tabID)
@@ -156,15 +141,15 @@ func (a *App) resumeRemoteTabOpenAsync(tabID, name, sessionPath, sessionTitle st
 }
 
 func restoreRemoteTabOpenSelectionLocked(current *remoteTab, previous *remoteTabOpenSelection) {
-	current.session = previous.session
-	current.topicTitle = previous.topicTitle
-	current.routing.currentPath = previous.currentPath
-	current.routing.pathRevision++
-	current.routing.revision++
-	current.routing.rehydratingPath = ""
-	current.routing.rehydratingFrames = nil
-	current.pendingEvents = cloneRemotePendingEvents(previous.pending)
-	restoredRuntime := previous.runtime
-	restoredRuntime.revision = max(current.runtime.revision, previous.runtime.revision) + 1
-	current.runtime = restoredRuntime
+	current.Session = previous.Session
+	current.TopicTitle = previous.TopicTitle
+	current.Routing.CurrentPath = previous.CurrentPath
+	current.Routing.PathRevision++
+	current.Routing.Revision++
+	current.Routing.RehydratingPath = ""
+	current.Routing.RehydratingFrames = nil
+	current.PendingEvents = cloneRemotePendingEvents(previous.Pending)
+	restoredRuntime := previous.Runtime
+	restoredRuntime.Revision = max(current.Runtime.Revision, previous.Runtime.Revision) + 1
+	current.Runtime = restoredRuntime
 }

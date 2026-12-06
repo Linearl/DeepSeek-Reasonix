@@ -30,11 +30,11 @@ func (a *App) reconcileRemoteTabReclaimOwnership(
 		locallyOwned := takeoverViewLocallyOwned(view)
 		a.remoteTabMu.Lock()
 		current := a.remoteTabs[tabID]
-		if !stillCurrent(current) || current.session.takenOver == locallyOwned {
+		if !stillCurrent(current) || current.Session.TakenOver == locallyOwned {
 			a.remoteTabMu.Unlock()
 			return
 		}
-		current.session.takenOver = locallyOwned
+		current.Session.TakenOver = locallyOwned
 		meta := remoteTabMetaLocked(current)
 		a.remoteTabMu.Unlock()
 		a.emitRemoteEvent("remote-tab:updated", meta)

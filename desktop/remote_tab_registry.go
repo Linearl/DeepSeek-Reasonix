@@ -100,14 +100,14 @@ func (a *App) remoteTabsFileEntries(localIDs []string) ([]desktopRemoteTabEntry,
 			continue
 		}
 		entries = append(entries, desktopRemoteTabEntry{
-			ID:           tab.id,
-			HostID:       tab.ref.HostID,
-			Workspace:    tab.ref.Workspace,
-			TopicTitle:   tab.topicTitle,
-			Model:        tab.model,
-			SessionName:  tab.session.name,
-			SessionPath:  tab.session.path,
-			SessionReset: tab.session.reset,
+			ID:           tab.Id,
+			HostID:       tab.Ref.HostID,
+			Workspace:    tab.Ref.Workspace,
+			TopicTitle:   tab.TopicTitle,
+			Model:        tab.Model,
+			SessionName:  tab.Session.Name,
+			SessionPath:  tab.Session.Path,
+			SessionReset: tab.Session.Reset,
 		})
 	}
 	order := append([]string(nil), ids...)
@@ -148,7 +148,7 @@ func (a *App) removeRemoteTabsForHost(hostID string) error {
 	a.remoteTabMu.Lock()
 	ids := make([]string, 0, len(a.remoteTabs))
 	for id, tab := range a.remoteTabs {
-		if tab != nil && tab.ref.HostID == hostID {
+		if tab != nil && tab.Ref.HostID == hostID {
 			ids = append(ids, id)
 		}
 	}
@@ -181,7 +181,7 @@ func (a *App) removeRemoteTabsForHost(hostID string) error {
 func (a *App) closeRemoteTabRegistration(tabID string, allowEmpty bool) error {
 	publicationTab := a.lockRemoteTabPublication(tabID)
 	if publicationTab != nil {
-		defer publicationTab.routeEventMu.Unlock()
+		defer publicationTab.RouteEventMu.Unlock()
 	}
 	if !allowEmpty {
 		a.mu.RLock()
@@ -229,7 +229,7 @@ func (a *App) closeRemoteTabRegistration(tabID string, allowEmpty bool) error {
 	}
 	var cancel context.CancelFunc
 	if tab != nil {
-		cancel = tab.cancel
+		cancel = tab.Cancel
 	}
 	a.remoteTabMu.Unlock()
 	if cancel != nil {
@@ -266,7 +266,7 @@ func (a *App) remoteTabsForHost(hostID string) []*remoteTab {
 	defer a.remoteTabMu.Unlock()
 	tabs := make([]*remoteTab, 0, 2)
 	for _, tab := range a.remoteTabs {
-		if tab.ref.HostID == hostID {
+		if tab.Ref.HostID == hostID {
 			tabs = append(tabs, tab)
 		}
 	}
@@ -275,23 +275,23 @@ func (a *App) remoteTabsForHost(hostID string) []*remoteTab {
 
 func (a *App) suspendRemoteTabPumps(hostID, state, errText string) {
 	for _, tab := range a.remoteTabsForHost(hostID) {
-		tab.routeEventMu.Lock()
+		tab.RouteEventMu.Lock()
 		a.remoteTabMu.Lock()
-		if a.remoteTabs[tab.id] != tab || tab.ref.HostID != hostID || tab.state == "disconnected" || tab.state == "connecting" && tab.client == nil {
+		if a.remoteTabs[tab.Id] != tab || tab.Ref.HostID != hostID || tab.State == "disconnected" || tab.State == "connecting" && tab.Client == nil {
 			a.remoteTabMu.Unlock()
-			tab.routeEventMu.Unlock()
+			tab.RouteEventMu.Unlock()
 			continue
 		}
-		tab.gen++
-		cancel := tab.cancel
-		tab.cancel = nil
-		tab.state, tab.err = state, errText
+		tab.Gen++
+		cancel := tab.Cancel
+		tab.Cancel = nil
+		tab.State, tab.Err = state, errText
 		a.remoteTabMu.Unlock()
 		if cancel != nil {
 			cancel()
 		}
-		a.emitRemoteEvent(fmt.Sprintf("remote-tab:%s:state", tab.id), RemoteTabStateView{State: state, Error: errText})
-		tab.routeEventMu.Unlock()
+		a.emitRemoteEvent(fmt.Sprintf("remote-tab:%s:state", tab.Id), RemoteTabStateView{State: state, Error: errText})
+		tab.RouteEventMu.Unlock()
 	}
 }
 
@@ -301,25 +301,25 @@ func (a *App) suspendRemoteTabPumps(hostID, state, errText string) {
 func (a *App) parkRemoteTabsForServer(hostID, workspace, state, errText string) []string {
 	affected := make([]string, 0, 2)
 	for _, tab := range a.remoteTabsForHost(hostID) {
-		tab.routeEventMu.Lock()
+		tab.RouteEventMu.Lock()
 		a.remoteTabMu.Lock()
-		if a.remoteTabs[tab.id] != tab || tab.ref.HostID != hostID || tab.ref.Workspace != workspace {
+		if a.remoteTabs[tab.Id] != tab || tab.Ref.HostID != hostID || tab.Ref.Workspace != workspace {
 			a.remoteTabMu.Unlock()
-			tab.routeEventMu.Unlock()
+			tab.RouteEventMu.Unlock()
 			continue
 		}
-		tab.gen++
-		cancel := tab.cancel
-		tab.cancel, tab.client = nil, nil
-		tab.base, tab.token = "", ""
-		tab.state, tab.err = state, errText
-		affected = append(affected, tab.id)
+		tab.Gen++
+		cancel := tab.Cancel
+		tab.Cancel, tab.Client = nil, nil
+		tab.Base, tab.Token = "", ""
+		tab.State, tab.Err = state, errText
+		affected = append(affected, tab.Id)
 		a.remoteTabMu.Unlock()
 		if cancel != nil {
 			cancel()
 		}
-		a.emitRemoteEvent(fmt.Sprintf("remote-tab:%s:state", tab.id), RemoteTabStateView{State: state, Error: errText})
-		tab.routeEventMu.Unlock()
+		a.emitRemoteEvent(fmt.Sprintf("remote-tab:%s:state", tab.Id), RemoteTabStateView{State: state, Error: errText})
+		tab.RouteEventMu.Unlock()
 	}
 	return affected
 }
@@ -332,7 +332,7 @@ func (a *App) resumeRemoteTabs(hostID string) {
 	a.remoteTabMu.Lock()
 	tabIDs := make([]string, 0, 2)
 	for id, tab := range a.remoteTabs {
-		if tab.ref.HostID == hostID && tab.state == "reconnecting" {
+		if tab.Ref.HostID == hostID && tab.State == "reconnecting" {
 			tabIDs = append(tabIDs, id)
 		}
 	}
@@ -358,7 +358,7 @@ func (a *App) reattachRemoteTab(tabID string) {
 	}
 	a.remoteTabMu.Lock()
 	tab := a.remoteTabs[tabID]
-	stillReconnecting := tab != nil && tab.state == "reconnecting"
+	stillReconnecting := tab != nil && tab.State == "reconnecting"
 	a.remoteTabMu.Unlock()
 	if stillReconnecting {
 		a.emitRemoteTabState(tabID, "serve_down", "Remote session reconnect failed. Retry to restart the server.")
@@ -368,23 +368,23 @@ func (a *App) reattachRemoteTab(tabID string) {
 func (a *App) reattachRemoteTabOnce(tabID string) bool {
 	a.remoteTabMu.Lock()
 	tab := a.remoteTabs[tabID]
-	if tab == nil || tab.state != "reconnecting" {
+	if tab == nil || tab.State != "reconnecting" {
 		a.remoteTabMu.Unlock()
 		return true
 	}
 	a.remoteTabMu.Unlock()
-	tab.sessionMu.Lock()
-	defer tab.sessionMu.Unlock()
+	tab.SessionMu.Lock()
+	defer tab.SessionMu.Unlock()
 
 	a.remoteTabMu.Lock()
-	if a.remoteTabs[tabID] != tab || tab.state != "reconnecting" {
+	if a.remoteTabs[tabID] != tab || tab.State != "reconnecting" {
 		a.remoteTabMu.Unlock()
 		return true
 	}
-	hostID, workspace := tab.ref.HostID, tab.ref.Workspace
-	previousInstanceID := tab.session.instanceID
-	sessionName := strings.TrimSpace(tab.session.name)
-	resetSession := tab.session.reset
+	hostID, workspace := tab.Ref.HostID, tab.Ref.Workspace
+	previousInstanceID := tab.Session.InstanceID
+	sessionName := strings.TrimSpace(tab.Session.Name)
+	resetSession := tab.Session.Reset
 	a.remoteTabMu.Unlock()
 
 	rt, err := a.remoteRT()
@@ -422,25 +422,25 @@ func (a *App) reattachRemoteTabOnce(tabID string) bool {
 		return false
 	}
 
-	tab.routeEventMu.Lock()
+	tab.RouteEventMu.Lock()
 	a.remoteTabMu.Lock()
-	if cur := a.remoteTabs[tabID]; cur != tab || tab.state != "reconnecting" {
+	if cur := a.remoteTabs[tabID]; cur != tab || tab.State != "reconnecting" {
 		a.remoteTabMu.Unlock()
-		tab.routeEventMu.Unlock()
+		tab.RouteEventMu.Unlock()
 		return true
 	}
-	tab.gen++
-	if tab.cancel != nil {
-		tab.cancel()
+	tab.Gen++
+	if tab.Cancel != nil {
+		tab.Cancel()
 	}
-	tab.client = client
-	tab.base = view.LocalURL
-	tab.token = token
-	gen := tab.gen
+	tab.Client = client
+	tab.Base = view.LocalURL
+	tab.Token = token
+	gen := tab.Gen
 	pumpCtx, cancelPump := context.WithCancel(ctx)
-	tab.cancel = cancelPump
+	tab.Cancel = cancelPump
 	a.remoteTabMu.Unlock()
-	tab.routeEventMu.Unlock()
+	tab.RouteEventMu.Unlock()
 
 	opened := make(chan error, 1)
 	procutil.GoRemoteTabSafe(&a.remoteTabTasks, "remoteTabPump", func() { a.remoteTabPump(pumpCtx, tabID, gen, opened) }, a.panicSink)
@@ -469,8 +469,8 @@ func (a *App) reattachRemoteTabOnce(tabID string) bool {
 		return false
 	}
 	a.remoteTabMu.Lock()
-	if current := a.remoteTabs[tabID]; current == tab && current.gen == gen {
-		current.session.instanceID = view.InstanceID
+	if current := a.remoteTabs[tabID]; current == tab && current.Gen == gen {
+		current.Session.InstanceID = view.InstanceID
 	}
 	a.remoteTabMu.Unlock()
 	if !a.transitionRemoteTabState(tabID, gen, "reconnecting", "ready", "") {

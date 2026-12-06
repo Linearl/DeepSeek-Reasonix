@@ -1,10 +1,10 @@
 package main
 
 import (
-	"reasonix/desktop/internal/desktop/session"
 	"errors"
 	"os"
 	"path/filepath"
+	"reasonix/desktop/internal/desktop/session"
 	"testing"
 
 	"reasonix/internal/agent"

@@ -135,7 +135,7 @@ func TestSetModelForTabFastPathAheadOfActiveWorkGuard(t *testing.T) {
 		t.Fatalf("RuntimeStatus read %d times on the model fast path; the switch must run ahead of the active-work guard", wrapped.reads)
 	}
 	if got := tabModelOf(app, tab); got != "prov-a/model-a2" {
-		t.Fatalf("tab.model = %q, want prov-a/model-a2", got)
+		t.Fatalf("tab.Model = %q, want prov-a/model-a2", got)
 	}
 	if app.controllerForTab(tab) != control.SessionAPI(wrapped) {
 		t.Fatal("fast path replaced the controller; it must arm an override without a rebuild")
@@ -215,7 +215,7 @@ func TestSetModelForTabCrossProviderFastPathDuringActiveWork(t *testing.T) {
 		t.Fatalf("RuntimeStatus read %d times on the cross-provider fast path; the switch must run ahead of the active-work guard", wrapped.reads)
 	}
 	if got := tabModelOf(app, tab); got != "prov-a/model-a2" {
-		t.Fatalf("tab.model = %q, want prov-a/model-a2 (second hop back into prov-a)", got)
+		t.Fatalf("tab.Model = %q, want prov-a/model-a2 (second hop back into prov-a)", got)
 	}
 	if app.controllerForTab(tab) != control.SessionAPI(wrapped) {
 		t.Fatal("cross-provider fast path replaced the controller; it must arm an override without a rebuild")
@@ -294,7 +294,7 @@ func TestSetModelForTabDeepSeekV4ProTakesFastPath(t *testing.T) {
 		t.Fatalf("RuntimeStatus reads = %d, want 0 (the fast path must not consult the active-work guard)", wrapped.reads)
 	}
 	if got := tabModelOf(app, tab); got != "prov-b/model-b1" {
-		t.Fatalf("tab.model = %q, want prov-b/model-b1 after the hot switch", got)
+		t.Fatalf("tab.Model = %q, want prov-b/model-b1 after the hot switch", got)
 	}
 }
 

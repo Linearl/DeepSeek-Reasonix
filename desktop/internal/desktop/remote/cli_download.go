@@ -1,4 +1,4 @@
-package main
+package desktopremote
 
 import (
 	"context"
@@ -11,7 +11,7 @@ import (
 
 const remoteCLIDownloadTimeout = 2 * time.Minute
 
-func downloadRemoteCLIBinary(ctx context.Context, version, goos, goarch string) ([]byte, error) {
+func DownloadRemoteCLIBinary(ctx context.Context, version, goos, goarch string) ([]byte, error) {
 	cfg, err := config.Load()
 	if err != nil {
 		return nil, err

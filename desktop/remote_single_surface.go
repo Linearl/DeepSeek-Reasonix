@@ -63,8 +63,8 @@ func (a *App) keepOnlyRemoteVisibleTab(tabID string) (TabMeta, error) {
 			if id == tabID {
 				continue
 			}
-			if tab.cancel != nil {
-				remoteCancels = append(remoteCancels, tab.cancel)
+			if tab.Cancel != nil {
+				remoteCancels = append(remoteCancels, tab.Cancel)
 			}
 			delete(a.remoteTabs, id)
 		}

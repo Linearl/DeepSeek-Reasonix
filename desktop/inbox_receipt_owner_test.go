@@ -108,14 +108,14 @@ func TestInboxReceiptRebindsRemoteTabWithoutReplaying(t *testing.T) {
 		return remoteRuntimeTestResponse(req, 200, `{"itemId":"original","position":0,"disposition":"idempotent_hit","paused":false}`), nil
 	})}
 	a, tab := remoteRuntimeTestApp(client)
-	target, err := a.CaptureInboxTarget(tab.id, runtimeRemoteTestPath)
+	target, err := a.CaptureInboxTarget(tab.Id, runtimeRemoteTestPath)
 	if err != nil {
 		t.Fatal(err)
 	}
-	delete(a.remoteTabs, tab.id)
-	tab.id = "reopened"
-	tab.gen++
-	a.remoteTabs[tab.id] = tab
+	delete(a.remoteTabs, tab.Id)
+	tab.Id = "reopened"
+	tab.Gen++
+	a.remoteTabs[tab.Id] = tab
 	if got, err := a.LookupInboxFollowupForTarget(target, "original"); err != nil || got.ItemID != "original" {
 		t.Fatalf("lookup = %+v %v", got, err)
 	}
@@ -125,7 +125,7 @@ func TestInboxReceiptRebindsRemoteTabWithoutReplaying(t *testing.T) {
 	if _, err := a.EnqueueInboxFollowupForTarget(target, "repeat", "repeat", nil, "repeat"); err == nil {
 		t.Fatal("old write target was rebound")
 	}
-	tab.ref.Workspace = "different-workspace"
+	tab.Ref.Workspace = "different-workspace"
 	if _, err := a.LookupInboxFollowupForTarget(target, "original"); err == nil || reads != 1 {
 		t.Fatal("receipt crossed workspace identity")
 	}

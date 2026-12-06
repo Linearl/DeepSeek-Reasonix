@@ -97,10 +97,10 @@ func TestRemoteTabAdoptsMaterializedSessionIdentity(t *testing.T) {
 	if got := remoteTabTopicID(tab); got != wantTopic {
 		t.Fatalf("adopted topic id = %q, want %q", got, wantTopic)
 	}
-	if tab.session.path != "/remote/sessions/fresh.jsonl" {
-		t.Fatalf("adopted session path = %q, want /remote/sessions/fresh.jsonl", tab.session.path)
+	if tab.Session.Path != "/remote/sessions/fresh.jsonl" {
+		t.Fatalf("adopted session path = %q, want /remote/sessions/fresh.jsonl", tab.Session.Path)
 	}
-	if tab.session.reset {
+	if tab.Session.Reset {
 		t.Fatal("sessionReset must clear once the materialized session is adopted")
 	}
 	if got := log.count("remote-tab:updated"); got != updatesBefore+1 {
@@ -112,11 +112,11 @@ func TestRemoteTabAdoptsMaterializedSessionIdentity(t *testing.T) {
 // TestRemoteTabTopicIDSeparatorShape guards the identity shape itself: the
 // blank id ends with the separator, so it can never equal a named row id.
 func TestRemoteTabTopicIDSeparatorShape(t *testing.T) {
-	blank := remoteTabTopicID(&remoteTab{ref: RemoteTabRef{HostID: "box", Workspace: "~/app"}})
+	blank := remoteTabTopicID(&remoteTab{Ref: RemoteTabRef{HostID: "box", Workspace: "~/app"}})
 	if !strings.HasSuffix(blank, "\x00") || blank != "box\x00~/app\x00" {
 		t.Fatalf("blank topic id = %q, want box\\0~/app\\0", blank)
 	}
-	named := remoteTabTopicID(&remoteTab{ref: RemoteTabRef{HostID: "box", Workspace: "~/app"}, session: remoteTabSessionState{name: "s1"}})
+	named := remoteTabTopicID(&remoteTab{Ref: RemoteTabRef{HostID: "box", Workspace: "~/app"}, Session: remoteTabSessionState{Name: "s1"}})
 	if named != "box\x00~/app\x00s1" {
 		t.Fatalf("named topic id = %q, want box\\0~/app\\0s1", named)
 	}

@@ -16,6 +16,7 @@ import (
 	"net/http"
 	"net/http/httputil"
 	"net/url"
+	"reasonix/desktop/internal/desktop/remote"
 	"strconv"
 	"strings"
 	"sync"
@@ -303,8 +304,8 @@ func (a *App) closeCredentialProxy() {
 // credentialProxySecret loads (creating on first use) the persisted random
 // secret every virtual token derives from. Rotating it revokes all tokens.
 func (a *App) credentialProxySecret() (string, error) {
-	remotePrefsMu.Lock()
-	defer remotePrefsMu.Unlock()
+	desktopremote.RemotePrefsMu.Lock()
+	defer desktopremote.RemotePrefsMu.Unlock()
 	p, err := updateRemotePrefsLocked(func(p *remotePrefs) (bool, error) {
 		if p.CredentialProxySecret != "" {
 			return false, nil
@@ -430,11 +431,11 @@ func (a *App) desktopModelForWorkspace(hostID, workspace string) string {
 	var selected string
 	var selectedSeq uint64
 	for _, tab := range a.remoteTabs {
-		if tab == nil || tab.ref.HostID != hostID || tab.ref.Workspace != workspace || strings.TrimSpace(tab.model) == "" {
+		if tab == nil || tab.Ref.HostID != hostID || tab.Ref.Workspace != workspace || strings.TrimSpace(tab.Model) == "" {
 			continue
 		}
-		if tab.modelSeq >= selectedSeq {
-			selected, selectedSeq = tab.model, tab.modelSeq
+		if tab.ModelSeq >= selectedSeq {
+			selected, selectedSeq = tab.Model, tab.ModelSeq
 		}
 	}
 	return selected

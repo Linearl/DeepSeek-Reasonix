@@ -339,11 +339,11 @@ func TestStageInterruptedByRestartDial(t *testing.T) {
 	if err := app.applyConfigOnly(func(c *config.Config) error { return c.SetAutonomousUpdateResume("off") }); err != nil {
 		t.Fatal(err)
 	}
-	if app.stageInterruptedByRestart(filepath.Join(t.TempDir(), "second.session.jsonl")) {
+	if app.stageInterruptedByRestart(filepath.Join(t.TempDir(), "second.Session.jsonl")) {
 		t.Fatal("dial off must report staged=false")
 	}
 	for _, p := range rosterPaths(t) {
-		if strings.HasSuffix(p, "second.session.jsonl") {
+		if strings.HasSuffix(p, "second.Session.jsonl") {
 			t.Fatalf("dial off must stage nothing new: %v", rosterPaths(t))
 		}
 	}
@@ -590,7 +590,7 @@ func TestRestartBusyReasonQuerySemanticsUnchanged(t *testing.T) {
 	if busy := app.restartBusyReason(""); busy == "" {
 		t.Fatal("an empty caller session must stay busy-blocked at the query level")
 	}
-	other := filepath.Join(t.TempDir(), "other.session.jsonl")
+	other := filepath.Join(t.TempDir(), "other.Session.jsonl")
 	app.tabs["t2"] = &WorkspaceTab{ID: "t2", SessionPath: other, Ctrl: &restartProbeController{path: other, status: control.RuntimeStatus{Running: true}}, Ready: true}
 	if busy := app.restartBusyReason(caller); busy == "" {
 		t.Fatal("another tab's running turn must still be reported")
