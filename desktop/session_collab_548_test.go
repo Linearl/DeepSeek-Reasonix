@@ -44,13 +44,13 @@ func TestRefusalNoticeReachesTheSender(t *testing.T) {
 	}
 
 	d := collabDelivery{
-		enqueue: func(sessioncollab.MailMessage, string, bool) (bool, error) {
+		Enqueue: func(sessioncollab.MailMessage, string, bool) (bool, error) {
 			t.Fatal("a provenance-refused message must not reach the target")
 			return false, nil
 		},
-		notify:    pump.notifySenderOnce, // 真实通知路径，不 mock
-		deriveHop: pump.verifyHop,        // 真实溯源门，不 mock
-		render:    sessionCollabDeliveryText,
+		Notify:    pump.notifySenderOnce, // 真实通知路径，不 mock
+		DeriveHop: pump.verifyHop,        // 真实溯源门，不 mock
+		Render:    sessionCollabDeliveryText,
 	}
 	delivered, refused, err := runCollabDelivery(mail, target, d)
 	if err != nil {

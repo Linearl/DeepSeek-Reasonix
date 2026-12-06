@@ -17,7 +17,7 @@ import (
 // store — the same wiring deliverToTarget gives the pump, minus the
 // config-sourced mail dir (tests must never touch the real one).
 func receiptTestDelivery(d collabDelivery, mail *sessioncollab.MailStore) collabDelivery {
-	d.recordReceipt = func(msg sessioncollab.MailMessage, outcome, detail string) {
+	d.RecordReceipt = func(msg sessioncollab.MailMessage, outcome, detail string) {
 		_ = mail.RecordDeliveryReceipt(context.Background(), sessioncollab.DeliveryReceipt{
 			MessageID: msg.ID,
 			From:      msg.From,
@@ -79,7 +79,7 @@ func TestReceiptRecordsInjectedSteer(t *testing.T) {
 	id := deliverOnePlain(t, mail, sessioncollab.MailMessage{From: "sc_from", To: target, Body: "wake", Delivery: "steer"})
 	d, _, _, _ := collabTestDelivery(t, mail, nil)
 	// 把 enqueue 换成「注入成功」：steered=true。
-	d.enqueue = func(sessioncollab.MailMessage, string, bool) (bool, error) { return true, nil }
+	d.Enqueue = func(sessioncollab.MailMessage, string, bool) (bool, error) { return true, nil }
 	d = receiptTestDelivery(d, mail)
 	if _, _, err := runCollabDelivery(mail, target, d); err != nil {
 		t.Fatal(err)
@@ -130,7 +130,7 @@ func TestReceiptRecordsRefusals(t *testing.T) {
 	d, _, _, _ := collabTestDelivery(t, mail, nil)
 	d = receiptTestDelivery(d, mail)
 	// 注入一个必然失败的 deriveHop（等价于真实链路上无法核实 thread 来源）。
-	d.deriveHop = func(sessioncollab.MailMessage) (int, error) { return 0, errors.New("thread not in sender mailbox") }
+	d.DeriveHop = func(sessioncollab.MailMessage) (int, error) { return 0, errors.New("thread not in sender mailbox") }
 	if _, refused, err := runCollabDelivery(mail, target, d); err != nil || refused != 1 {
 		t.Fatalf("refusal: %d %v", refused, err)
 	}

@@ -44,8 +44,8 @@ func TestCollabRetryBackoffStateMachine(t *testing.T) {
 	}
 
 	p.deferContactRetry(contact, now)
-	if st := p.retry[contact]; st.failures != 1 || !st.notBefore.Equal(now.Add(5*time.Second)) {
-		t.Fatalf("first failure: failures=%d notBefore=%v, want 1 / +5s", st.failures, st.notBefore)
+	if st := p.retry[contact]; st.Failures != 1 || !st.NotBefore.Equal(now.Add(5*time.Second)) {
+		t.Fatalf("first failure: failures=%d notBefore=%v, want 1 / +5s", st.Failures, st.NotBefore)
 	}
 	if p.contactRetryDue(contact, now) {
 		t.Fatal("contact must be gated right after a failure")
@@ -56,8 +56,8 @@ func TestCollabRetryBackoffStateMachine(t *testing.T) {
 	}
 
 	p.deferContactRetry(contact, later)
-	if st := p.retry[contact]; st.failures != 2 || !st.notBefore.Equal(later.Add(10*time.Second)) {
-		t.Fatalf("second failure: failures=%d notBefore=%v, want 2 / +10s", st.failures, st.notBefore)
+	if st := p.retry[contact]; st.Failures != 2 || !st.NotBefore.Equal(later.Add(10*time.Second)) {
+		t.Fatalf("second failure: failures=%d notBefore=%v, want 2 / +10s", st.Failures, st.NotBefore)
 	}
 
 	p.resetContactRetry(contact)

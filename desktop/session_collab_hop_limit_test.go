@@ -66,10 +66,10 @@ func TestPumpDerivedHopExhaustionIsAHopRefusal(t *testing.T) {
 	deliver := func(contactID string) (string, string, int, int) {
 		var kind, text string
 		d := collabDelivery{
-			enqueue:   func(msg sessioncollab.MailMessage, body string, forceFollowup bool) (bool, error) { return false, nil },
-			notify:    func(msg sessioncollab.MailMessage, k, note string) { kind, text = k, note },
-			deriveHop: pump.verifyHop,
-			render:    sessionCollabDeliveryText,
+			Enqueue:   func(msg sessioncollab.MailMessage, body string, forceFollowup bool) (bool, error) { return false, nil },
+			Notify:    func(msg sessioncollab.MailMessage, k, note string) { kind, text = k, note },
+			DeriveHop: pump.verifyHop,
+			Render:    sessionCollabDeliveryText,
 		}
 		delivered, refused, err := runCollabDelivery(mail, contactID, d)
 		if err != nil {

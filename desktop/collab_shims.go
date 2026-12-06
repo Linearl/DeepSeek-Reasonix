@@ -1,0 +1,117 @@
+// collab_shims.go — collab 簇垫片（tl2011 波C1·包143；独立文件遵守与 takeover
+// 线的冲突隔离公约）。生产消费点（pump 生命周期/创建删除编排/events_idle_sweep/
+// servepool_takeover_gate 等）零改动续用；G 批随消费面走。
+package main
+
+import (
+	"log/slog"
+	"time"
+
+	"reasonix/desktop/internal/desktop/session"
+	"reasonix/internal/config"
+	"reasonix/internal/sessioncollab"
+)
+
+func collabRetryDelay(failures int) time.Duration { return session.CollabRetryDelay(failures) }
+
+func syncCollabInboxMergeMode() { session.SyncCollabInboxMergeMode() }
+
+func sessionCollabHopLimit() int { return session.SessionCollabHopLimit() }
+
+func collabBackgroundDelivery() bool { return session.CollabBackgroundDelivery() }
+
+func collabOpenDetached() bool { return session.CollabOpenDetached() }
+
+func sessionCollabRefusedHopText(msg sessioncollab.MailMessage) string {
+	return session.SessionCollabRefusedHopText(msg)
+}
+
+func sessionCollabRefusalText(msg sessioncollab.MailMessage, cause error) (string, string) {
+	return session.SessionCollabRefusalText(msg, cause)
+}
+
+func sessionCollabCrossWiredText(msg sessioncollab.MailMessage, cause error) string {
+	return session.SessionCollabCrossWiredText(msg, cause)
+}
+
+func sessionCollabBadProvenanceText(msg sessioncollab.MailMessage, cause error) string {
+	return session.SessionCollabBadProvenanceText(msg, cause)
+}
+
+func sessionCollabDeliveryFailedText(msg sessioncollab.MailMessage, cause error) string {
+	return session.SessionCollabDeliveryFailedText(msg, cause)
+}
+
+func collabAdmissionErr(err error) error { return session.CollabAdmissionErr(err) }
+
+func sessionCollabSteerDegradedText(msg sessioncollab.MailMessage) string {
+	return session.SessionCollabSteerDegradedText(msg)
+}
+
+func sessionCollabReceiptSteered(disposition string) bool {
+	return session.SessionCollabReceiptSteered(disposition)
+}
+
+func sessionCollabDeliveryText(msg sessioncollab.MailMessage, effectiveHop int) string {
+	return session.SessionCollabDeliveryText(msg, effectiveHop)
+}
+
+func reclaimStaleCollabLockSidecarsAtBoot() { session.ReclaimStaleCollabLockSidecarsAtBoot() }
+
+func runCollabDelivery(mail *sessioncollab.MailStore, contactID string, d collabDelivery) (delivered, refused int, err error) {
+	return session.RunCollabDelivery(mail, contactID, d)
+}
+
+func CollabOpenDetachedFromConfig(cfg *config.Config) bool {
+	return session.CollabOpenDetachedFromConfig(cfg)
+}
+
+func collabAdmissionGateEnabled() bool { return session.CollabAdmissionGateEnabled() }
+
+func collabAdmissionGateFromConfig(cfg *config.Config) bool {
+	return session.CollabAdmissionGateFromConfig(cfg)
+}
+
+func collabAdmissionLists() (allow, deny []string) { return session.CollabAdmissionLists() }
+
+func collabAdmissionListsFromConfig(cfg *config.Config) (allow, deny []string) {
+	return session.CollabAdmissionListsFromConfig(cfg)
+}
+
+func resolveCollabAdmissionSource(msg sessioncollab.MailMessage, roster map[string]sessioncollab.Identity) sessioncollab.AdmissionSource {
+	return session.ResolveCollabAdmissionSource(msg, roster)
+}
+
+func resolveCollabAdmissionDecision(msg sessioncollab.MailMessage, roster map[string]sessioncollab.Identity, allow, deny []string) sessioncollab.AdmissionDecision {
+	return session.ResolveCollabAdmissionDecision(msg, roster, allow, deny)
+}
+
+func rosterTitle(roster map[string]sessioncollab.Identity, contactID string) string {
+	return session.RosterTitle(roster, contactID)
+}
+
+func logDeliveryDecision(level slog.Level, decision, reason, sess, topic string, kv ...any) {
+	session.LogDeliveryDecision(level, decision, reason, sess, topic, kv...)
+}
+
+func logAdmissionDecision(level slog.Level, decision, reason, sess, topic, msgID string, dec sessioncollab.AdmissionDecision, kv ...any) {
+	session.LogAdmissionDecision(level, decision, reason, sess, topic, msgID, dec, kv...)
+}
+
+func admissionPolicyReference(dec sessioncollab.AdmissionDecision) string {
+	return session.AdmissionPolicyReference(dec)
+}
+
+type collabDelivery = session.CollabDelivery
+
+type collabRetryState = session.CollabRetryState
+
+var errCollabDuplicateDelivery = session.ErrCollabDuplicateDelivery
+
+var errSessionCollabHopExhausted = session.ErrSessionCollabHopExhausted
+
+// retry 退避常量别名（backoff 测试消费；包内权威名）。
+const (
+	collabRetryBackoffBase = session.CollabRetryBackoffBase
+	collabRetryBackoffMax  = session.CollabRetryBackoffMax
+)

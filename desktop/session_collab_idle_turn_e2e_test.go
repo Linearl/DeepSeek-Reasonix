@@ -106,7 +106,7 @@ func (e *idleTurnE2E) deliverSteer(t *testing.T, from, to, body string) (bool, s
 	}
 	itemID := ""
 	d := collabDelivery{
-		enqueue: func(msg sessioncollab.MailMessage, body string, forceFollowup bool) (bool, error) {
+		Enqueue: func(msg sessioncollab.MailMessage, body string, forceFollowup bool) (bool, error) {
 			// deliverOne 的 detached steer 分支同款：TryEnqueueAndSteer。
 			req := control.InboxRequest{
 				Intent: sessioninbox.IntentSteer, Display: body, Raw: body, Submit: body,
@@ -120,10 +120,10 @@ func (e *idleTurnE2E) deliverSteer(t *testing.T, from, to, body string) (bool, s
 			itemID = rec.ItemID
 			return sessionCollabReceiptSteered(string(rec.Disposition)), nil
 		},
-		notify:    func(sessioncollab.MailMessage, string, string) {},
-		deriveHop: func(msg sessioncollab.MailMessage) (int, error) { return 0, nil },
-		render:    sessionCollabDeliveryText,
-		recordReceipt: func(msg sessioncollab.MailMessage, outcome, detail string) {
+		Notify:    func(sessioncollab.MailMessage, string, string) {},
+		DeriveHop: func(msg sessioncollab.MailMessage) (int, error) { return 0, nil },
+		Render:    sessionCollabDeliveryText,
+		RecordReceipt: func(msg sessioncollab.MailMessage, outcome, detail string) {
 			_ = e.mail.RecordDeliveryReceipt(context.Background(), sessioncollab.DeliveryReceipt{
 				MessageID: msg.ID, From: msg.From, To: msg.To,
 				Delivery: msg.Delivery, Outcome: outcome, Detail: detail,

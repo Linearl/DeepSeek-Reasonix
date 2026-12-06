@@ -41,7 +41,7 @@ func collabTestDelivery(t *testing.T, mail *sessioncollab.MailStore, fail func(s
 	notices := &[]string{}
 	silentNotices := &[]string{}
 	d := collabDelivery{
-		enqueue: func(msg sessioncollab.MailMessage, body string, forceFollowup bool) (bool, error) {
+		Enqueue: func(msg sessioncollab.MailMessage, body string, forceFollowup bool) (bool, error) {
 			if fail != nil {
 				if err := fail(msg); err != nil {
 					return false, err
@@ -50,7 +50,7 @@ func collabTestDelivery(t *testing.T, mail *sessioncollab.MailStore, fail func(s
 			*deliveredBodies = append(*deliveredBodies, body)
 			return false, nil
 		},
-		notify: func(msg sessioncollab.MailMessage, kind, text string) {
+		Notify: func(msg sessioncollab.MailMessage, kind, text string) {
 			_ = kind
 			// Route notices through the real store so the "sender is told" claim
 			// is verified against the sender's actual inbox.
@@ -63,13 +63,13 @@ func collabTestDelivery(t *testing.T, mail *sessioncollab.MailStore, fail func(s
 		},
 		// 任务894：无需行动侧通道只记账，不落发送方信箱——夹具必须能区分
 		// 「注入了」与「只进了 UI 层」，两个切片的断言才有意义。
-		notifySilent: func(msg sessioncollab.MailMessage, kind, outcome, text string) {
+		NotifySilent: func(msg sessioncollab.MailMessage, kind, outcome, text string) {
 			_ = kind
 			_ = outcome
 			*silentNotices = append(*silentNotices, text)
 		},
-		deriveHop: func(sessioncollab.MailMessage) (int, error) { return 0, nil },
-		render:    func(msg sessioncollab.MailMessage, hop int) string { return msg.Body },
+		DeriveHop: func(sessioncollab.MailMessage) (int, error) { return 0, nil },
+		Render:    func(msg sessioncollab.MailMessage, hop int) string { return msg.Body },
 	}
 	return d, deliveredBodies, notices, silentNotices
 }
@@ -227,7 +227,7 @@ func TestUnverifiableProvenanceIsRefusedAndReported(t *testing.T) {
 		t.Fatal(err)
 	}
 	d, bodies, notices, _ := collabTestDelivery(t, mail, nil)
-	d.deriveHop = func(sessioncollab.MailMessage) (int, error) {
+	d.DeriveHop = func(sessioncollab.MailMessage) (int, error) {
 		return 0, errors.New("thread not in sender's mailbox")
 	}
 	delivered, refused, err := runCollabDelivery(mail, target, d)
@@ -331,13 +331,13 @@ func TestDeriveHopRefusalsAreClassifiedByCause(t *testing.T) {
 			}
 			var kind, text string
 			d := collabDelivery{
-				enqueue: func(sessioncollab.MailMessage, string, bool) (bool, error) {
+				Enqueue: func(sessioncollab.MailMessage, string, bool) (bool, error) {
 					t.Fatal("a refused message must not reach the target")
 					return false, nil
 				},
-				notify:    func(msg sessioncollab.MailMessage, k, note string) { kind, text = k, note },
-				deriveHop: func(sessioncollab.MailMessage) (int, error) { return 0, tc.cause },
-				render:    func(msg sessioncollab.MailMessage, hop int) string { return msg.Body },
+				Notify:    func(msg sessioncollab.MailMessage, k, note string) { kind, text = k, note },
+				DeriveHop: func(sessioncollab.MailMessage) (int, error) { return 0, tc.cause },
+				Render:    func(msg sessioncollab.MailMessage, hop int) string { return msg.Body },
 			}
 			delivered, refused, err := runCollabDelivery(mail, target, d)
 			if err != nil {
