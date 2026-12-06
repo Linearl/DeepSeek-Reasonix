@@ -635,7 +635,7 @@ func (m *TakeoverMirror) ReturnLeaseForDemotion(tab *tabcore.WorkspaceTab) error
 		return fmt.Errorf("takeover session lease unavailable")
 	}
 	if err := lease.ReleaseForHandoff(grant.SourceWriterID, grant.ReturnHandoffID); err != nil {
-		callTabAdoptSessionLease(m.host, tab, lease)
+		callTabAdoptSessionLeaseViaHost(m.host, tab, lease)
 		return err
 	}
 	m.Returned.Store(true)
@@ -836,7 +836,7 @@ func callSetTabReadOnly(host *TakeoverHost, tabID string, readOnly bool) {
 	host.SetTabReadOnly(tabID, readOnly)
 }
 
-func callTabAdoptSessionLease(host *TakeoverHost, tab *tabcore.WorkspaceTab, lease *agent.SessionLease) {
+func callTabAdoptSessionLeaseViaHost(host *TakeoverHost, tab *tabcore.WorkspaceTab, lease *agent.SessionLease) {
 	if host == nil || host.TabAdoptSessionLease == nil {
 		return
 	}
