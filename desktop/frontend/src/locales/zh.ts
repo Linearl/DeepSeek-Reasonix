@@ -6100,6 +6100,9 @@ export const zh: Record<DictKey, string> = {
   "tool.destructive": "破坏性工具——执行涉及宿主进程或任意命令面",
   "tool.receivingArgs": "接收参数中 ↓ {chars}…",
   "tool.errorReceiptMismatch": "证据命令没有匹配的成功执行记录",
+  // tl2056: 工具结果已产出但 settle 确认链断裂的真实态——与进行中转圈、成功 ✓ 可区分
+  "tool.resultUnverified": "结果待核验",
+  "tool.resultUnverifiedDetail": "调用已结束并产出结果，但结果未能确认落盘（如回合被停止）。请以工作区实际状态为准。",
   "tool.command": "命令",
   "tool.expandCommand": "展开命令",
   "tool.collapseCommand": "收起命令",

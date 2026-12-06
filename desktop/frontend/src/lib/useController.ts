@@ -158,7 +158,10 @@ export {
   quietTranscriptNoticeKey,
   readinessMissingIds,
 } from "./controllerNotices";
-export type ToolStatus = "running" | "done" | "error" | "stopped";
+// tl2056: "unverified" = the host produced a result but its settle confirmation
+// never arrived (wire runState="unknown"). It must render as a distinct
+// 「结果待核验」face — never as a plain success and never as a running spinner.
+export type ToolStatus = "running" | "done" | "error" | "stopped" | "unverified";
 // Reserved ToolProgress channel names for sub-agent progress previews (the Go
 // tracker emits these; ordinary tool progress must never use them).
 export const SUBAGENT_PROGRESS_STATUS = "reasonix.subagent.status";
@@ -2528,7 +2531,12 @@ function applyEvent(s: State, e: WireEvent, preserveToolPayloads = false): State
           // demand via app.ToolResultForTab when the card is expanded.
           const existing = it;
           const summary = t.err ? undefined : existing.summary || summarize(existing.name, existing.args, t.output);
-          let status: ToolStatus = t.err ? "error" : "done";
+          // tl2056: a result the host could not confirm (runState="unknown" —
+          // the call finished but the settle confirmation never arrived) must
+          // not read as a plain success. Sub-agent group cards keep their
+          // precise progress semantics below.
+          const resultUnverified = !t.err && t.runState === "unknown" && !existing.subagentProgress;
+          let status: ToolStatus = t.err ? "error" : resultUnverified ? "unverified" : "done";
           if (existing.subagentProgress) {
             // A terminal progress phase keeps its precise semantics (a
             // cancelled child stays stopped even when the aggregate result

@@ -4488,6 +4488,9 @@ export const zhTW: Record<DictKey, string> = {
   "tool.destructive": "破壞性工具——執行涉及宿主程式或任意命令面",
   "tool.receivingArgs": "接收參數中 ↓ {chars}…",
   "tool.errorReceiptMismatch": "證據命令沒有匹配的成功執行記錄",
+  // tl2056: 工具結果已產出但 settle 確認鏈斷裂的真實態
+  "tool.resultUnverified": "結果待核驗",
+  "tool.resultUnverifiedDetail": "呼叫已結束並產出結果，但結果未能確認落盤（如回合被停止）。請以工作區實際狀態為準。",
   "tool.command": "命令",
   "tool.expandCommand": "展開命令",
   "tool.collapseCommand": "收起命令",
