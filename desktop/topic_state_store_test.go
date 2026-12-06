@@ -10,6 +10,8 @@ import (
 
 	"reasonix/internal/config"
 	"reasonix/internal/topicstate"
+
+	"reasonix/desktop/internal/desktop/tabcore"
 )
 
 func seedLegacyTopicBridge(t *testing.T, workspaceRoot string) {
@@ -92,7 +94,7 @@ func TestLegacyTopicStateMigratesAndContinuesMirroring(t *testing.T) {
 	if !json.Valid(raw["topic-old"]) || !containsJSONKey(raw["topic-old"], "future") {
 		t.Fatalf("unknown auto-title metadata was lost: %s", raw["topic-old"])
 	}
-	var meta topicAutoTitleMeta
+	var meta tabcore.TopicAutoTitleMeta
 	if err := json.Unmarshal(raw["topic-old"], &meta); err != nil || meta.Stage != 2 || meta.BasisHash != "new" {
 		t.Fatalf("known auto-title metadata was not updated: %+v, %v", meta, err)
 	}
@@ -105,7 +107,7 @@ func TestLegacyWriterChangeMergesOnNextNewWrite(t *testing.T) {
 	if err := setTopicTitle(workspaceRoot, "topic-old", "Before downgrade"); err != nil {
 		t.Fatal(err)
 	}
-	if err := setLegacyTopicTitle(workspaceRoot, "topic-old", "Changed by old version", topicTitleSourceManual); err != nil {
+	if err := setLegacyTopicTitle(workspaceRoot, "topic-old", "Changed by old version", tabcore.TopicTitleSourceManual); err != nil {
 		t.Fatal(err)
 	}
 	if err := setTopicCreatedAt(workspaceRoot, "topic-old", 999); err != nil {
@@ -152,7 +154,7 @@ func TestFutureTopicSchemaUsesLegacyReadOnlyFallback(t *testing.T) {
 	isolateDesktopUserDirs(t)
 	workspaceRoot := t.TempDir()
 	seedLegacyTopicBridge(t, workspaceRoot)
-	if err := setLegacyTopicTitle(workspaceRoot, "topic-old", "Readable by old version", topicTitleSourceManual); err != nil {
+	if err := setLegacyTopicTitle(workspaceRoot, "topic-old", "Readable by old version", tabcore.TopicTitleSourceManual); err != nil {
 		t.Fatal(err)
 	}
 	path := config.DesktopTopicStatePath(workspaceRoot)
@@ -194,7 +196,7 @@ func TestCorruptTopicDatabaseRebuildsOnlyWithLegacySource(t *testing.T) {
 		isolateDesktopUserDirs(t)
 		workspaceRoot := t.TempDir()
 		seedLegacyTopicBridge(t, workspaceRoot)
-		if err := setLegacyTopicTitle(workspaceRoot, "topic-old", "Recovered", topicTitleSourceManual); err != nil {
+		if err := setLegacyTopicTitle(workspaceRoot, "topic-old", "Recovered", tabcore.TopicTitleSourceManual); err != nil {
 			t.Fatal(err)
 		}
 		path := config.DesktopTopicStatePath(workspaceRoot)

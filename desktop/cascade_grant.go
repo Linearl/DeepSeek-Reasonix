@@ -115,7 +115,7 @@ func (a *App) isHeartbeatTopicSession(topicID string) bool {
 	if topicID == "" || a == nil || a.topicState == nil {
 		return false
 	}
-	raw, err := a.topicState.autoMetaRaw("", topicID)
+	raw, err := a.topicState.AutoMetaRaw("", topicID)
 	if err != nil || len(raw) == 0 {
 		return false
 	}

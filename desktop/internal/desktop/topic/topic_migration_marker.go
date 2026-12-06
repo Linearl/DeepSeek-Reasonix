@@ -1,4 +1,5 @@
-package main
+package topic
+// 迁移自根（tl2013 波1，legacy→topic 迁移签名标记族）；分层归属=域服务。
 
 import (
 	"bytes"
@@ -16,26 +17,26 @@ import (
 	"reasonix/internal/store"
 )
 
-// topicMigrationMarker records a completed legacy→topic migration for the
+// MigrationMarker records a completed legacy→topic migration for the
 // directory's current session signature. New CLI sessions and same-size
 // rewrites change the signature and force re-migration without relying only on
 // coarse directory mtimes.
 // v2 also re-evaluates recovery-named sessions that v1 skipped by filename.
-const topicMigrationMarker = ".topics-migrated-v2"
-const topicIndexRepairMarker = ".topic-indexes-repaired-v2"
+const MigrationMarker = ".topics-migrated-v2"
+const IndexRepairMarker = ".topic-indexes-repaired-v2"
 
 const (
 	migrationFingerprintWindow    = int64(2 << 10)
 	migrationFullFingerprintLimit = int64(256 << 10)
 )
 
-func invalidateTopicDirMarkers(dir string) error {
+func InvalidateTopicDirMarkers(dir string) error {
 	dir = strings.TrimSpace(dir)
 	if dir == "" {
 		return nil
 	}
 	var errs []error
-	for _, marker := range []string{topicMigrationMarker, topicIndexRepairMarker} {
+	for _, marker := range []string{MigrationMarker, IndexRepairMarker} {
 		if err := os.Remove(filepath.Join(dir, marker)); err != nil && !os.IsNotExist(err) {
 			errs = append(errs, err)
 		}
@@ -187,12 +188,12 @@ func migrationMetaProjection(metaPath string) (string, error) {
 		meta.TopicID, meta.CustomTitle, meta.Recovered, preview), nil
 }
 
-func topicMigrationDone(dir string) bool {
-	return topicDirMarkerDone(dir, topicMigrationMarker)
+func TopicMigrationDone(dir string) bool {
+	return topicDirMarkerDone(dir, MigrationMarker)
 }
 
-func topicIndexRepairDone(dir string) bool {
-	return topicDirMarkerDone(dir, topicIndexRepairMarker)
+func TopicIndexRepairDone(dir string) bool {
+	return topicDirMarkerDone(dir, IndexRepairMarker)
 }
 
 func markTopicDirMarkerDone(dir, marker string) {
@@ -211,10 +212,10 @@ func markTopicDirMarkerDone(dir, marker string) {
 	_ = os.WriteFile(filepath.Join(dir, marker), []byte(sig+"\n"), 0o644)
 }
 
-func markTopicMigrationDone(dir string) {
-	markTopicDirMarkerDone(dir, topicMigrationMarker)
+func MarkTopicMigrationDone(dir string) {
+	markTopicDirMarkerDone(dir, MigrationMarker)
 }
 
-func markTopicIndexRepairDone(dir string) {
-	markTopicDirMarkerDone(dir, topicIndexRepairMarker)
+func MarkTopicIndexRepairDone(dir string) {
+	markTopicDirMarkerDone(dir, IndexRepairMarker)
 }

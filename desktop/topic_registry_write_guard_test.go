@@ -29,7 +29,14 @@ import (
 
 // topicRegistryWriteAllowlist 是允许出现注册列表赋值的 (文件, 函数前缀)
 // 白名单。topic_registry.go 的收点族整体豁免；其余按函数名逐个豁免。
+// tl2013 波1 随件换代：topic_registry.go 收点族迁 internal/desktop/topic/（收点体在包内），
+// 根侧 topic_shims.go 承接垫片/转发体；扫描面两包（见两处 glob）。豁免按 basename 归一。
 var topicRegistryWriteAllowlist = map[string][]string{
+	"topic_shims.go": {
+		"func prependTopicInProjectsFile(", // deprecated shim 转发体（定义体随收点在包内）
+		"func prependTopicsInProjectsFile(",
+		"func removeTopicFromProjectsFile(",
+	},
 	"topic_registry.go": {
 		"func registerTopic(",              // 收点一（前置插入 + pinUpdate 分派）
 		"func registerTopicPrependMutator", // 收点一变更体（原 prependTopicsInProjectsFileOpts）
@@ -142,12 +149,26 @@ func topicRegistryWriteViolations(filename string, src []byte) []string {
 	return violations
 }
 
+// topicRegistryGuardFiles 枚举守卫扫描面：根包 + internal/desktop/topic 包
+// （tl2013 波1 收点族随迁后双包扫描；文件键经 filepath.Base 与 allowlist 归一）。
+func topicRegistryGuardFiles() ([]string, error) {
+	root, err := filepath.Glob("*.go")
+	if err != nil {
+		return nil, err
+	}
+	pkg, err := filepath.Glob(filepath.Join("internal", "desktop", "topic", "*.go"))
+	if err != nil {
+		return nil, err
+	}
+	return append(root, pkg...), nil
+}
+
 // TestTopicRegistryWriteGuardSolo 钉写口唯二：注册列表成员变更只出现在
 // topic_registry.go 收点族与 load 视图豁免函数里。
 func TestTopicRegistryWriteGuardSolo(t *testing.T) {
-	files, err := filepath.Glob("*.go")
+	files, err := topicRegistryGuardFiles()
 	if err != nil {
-		t.Fatalf("glob desktop package: %v", err)
+		t.Fatalf("guard glob: %v", err)
 	}
 	anchorHits := map[string]int{}
 	rawSites := 0
@@ -177,7 +198,7 @@ func TestTopicRegistryWriteGuardSolo(t *testing.T) {
 				}
 			}
 		}
-		for _, violation := range topicRegistryWriteViolations(name, src) {
+		for _, violation := range topicRegistryWriteViolations(filepath.Base(name), src) {
 			t.Errorf("%s: topic registration list mutated outside the write funnels: %s (tl1208 写口唯二)", name, violation)
 		}
 	}
@@ -196,9 +217,9 @@ func TestTopicRegistryWriteGuardSolo(t *testing.T) {
 // TestTopicRegistryDeprecatedShimCallers 钉：写口旧名垫片在生产代码里零
 // 调用（topic_registry.go 垫片定义体自身除外）。
 func TestTopicRegistryDeprecatedShimCallers(t *testing.T) {
-	files, err := filepath.Glob("*.go")
+	files, err := topicRegistryGuardFiles()
 	if err != nil {
-		t.Fatalf("glob desktop package: %v", err)
+		t.Fatalf("guard glob: %v", err)
 	}
 	for _, name := range files {
 		if strings.HasSuffix(name, "_test.go") {
@@ -218,8 +239,9 @@ func TestTopicRegistryDeprecatedShimCallers(t *testing.T) {
 				if !strings.Contains(line, shim) {
 					continue
 				}
-				if name == "topic_registry.go" {
-					// 垫片定义与其转发体合法。
+				base := filepath.Base(name)
+				if base == "topic_registry.go" || base == "topic_shims.go" {
+					// 垫片定义与其转发体合法（收点体在包内，根侧转发体 tl2013 波1 换代）。
 					continue
 				}
 				t.Errorf("%s:%d: deprecated write shim %q called outside topic_registry.go — use registerTopic/unregisterTopic (tl1208 写口唯二)", name, i+1, shim)

@@ -64,7 +64,7 @@ func newTopicMoveTestApp(t *testing.T) (*App, string, string, string) {
 // tree reads — the .meta TopicTitle is only a sidecar copy.
 func seedTopicState(t *testing.T, root, topicID, title string, createdAt int64) {
 	t.Helper()
-	if err := desktopTopicState.setTitle(root, topicID, title, topicTitleSourceManual); err != nil {
+	if err := desktopTopicState.SetTitle(root, topicID, title, topicTitleSourceManual); err != nil {
 		t.Fatalf("seed title %s: %v", topicID, err)
 	}
 	if createdAt > 0 {

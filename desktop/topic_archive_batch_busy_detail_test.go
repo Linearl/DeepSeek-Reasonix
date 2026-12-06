@@ -1,9 +1,9 @@
 package main
 
 import (
-	"reasonix/desktop/internal/desktop/session"
 	"errors"
 	"os"
+	"reasonix/desktop/internal/desktop/session"
 	"strings"
 	"testing"
 	"time"

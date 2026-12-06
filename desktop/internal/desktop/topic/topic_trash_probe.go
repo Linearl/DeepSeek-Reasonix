@@ -1,4 +1,5 @@
-package main
+package topic
+// 迁移自根（tl2013 波1，tl1793 归档空壳探针）；分层归属=域服务。
 
 import (
 	"encoding/json"
@@ -6,6 +7,8 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+
+	"reasonix/desktop/internal/desktop/session"
 
 	"reasonix/internal/store"
 )
@@ -25,18 +28,18 @@ import (
 // 即将新建空会话之前问它，命中即拒绝新建并明说去向；真新话题（回收站无
 // 同 topic 证据）不受影响，新建语义零变化。
 
-// errTopicOpenArchived names the refusal when an open by topic id finds no
+// ErrTopicOpenArchived names the refusal when an open by topic id finds no
 // live session anywhere but its conversation buckets sit in the trash.
-var errTopicOpenArchived = errors.New("this conversation is in the trash; restore it from the trash before opening")
+var ErrTopicOpenArchived = errors.New("this conversation is in the trash; restore it from the trash before opening")
 
-// topicArchivedInTrashDirs reports whether any known session directory's
+// TopicArchivedInTrashDirs reports whether any known session directory's
 // trash holds a bucket whose session meta carries this topic id. Reading the
 // bucket's primary meta is the same evidence the trash listing itself renders
 // (titles come from that sidecar), so the probe and the restore flow agree on
 // what a bucket belongs to. Buckets whose meta is missing or unreadable
 // simply carry no evidence — the probe stays a new-shell guard, not a
 // truth source.
-func topicArchivedInTrashDirs(dirs []string, topicID string) bool {
+func TopicArchivedInTrashDirs(dirs []string, topicID string) bool {
 	topicID = strings.TrimSpace(topicID)
 	if topicID == "" {
 		return false
@@ -50,7 +53,7 @@ func topicArchivedInTrashDirs(dirs []string, topicID string) bool {
 }
 
 func topicArchivedInTrashDir(dir, topicID string) bool {
-	buckets, err := os.ReadDir(filepath.Join(dir, sessionTrashDir))
+	buckets, err := os.ReadDir(filepath.Join(dir, session.SessionTrashDir))
 	if err != nil {
 		return false
 	}
@@ -59,7 +62,7 @@ func topicArchivedInTrashDir(dir, topicID string) bool {
 			continue
 		}
 		key := entry.Name()
-		primary := filepath.Join(dir, sessionTrashDir, key, key)
+		primary := filepath.Join(dir, session.SessionTrashDir, key, key)
 		b, err := os.ReadFile(store.SessionMeta(primary))
 		if err != nil {
 			continue

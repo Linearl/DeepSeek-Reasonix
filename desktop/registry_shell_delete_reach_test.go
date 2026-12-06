@@ -76,7 +76,7 @@ func assertTopicGoneFromAllThreeSources(t *testing.T, topicID string) {
 			t.Fatalf("truth source 2/3: group %q still references the topic", group.ID)
 		}
 	}
-	snap, err := desktopTopicState.snapshot("")
+	snap, err := desktopTopicState.Snapshot("")
 	if err != nil {
 		t.Fatalf("snapshot global topic-state: %v", err)
 	}

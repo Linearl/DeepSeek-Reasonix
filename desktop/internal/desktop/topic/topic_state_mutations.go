@@ -1,4 +1,5 @@
-package main
+package topic
+// 迁移自根（tl2013 波1，topic 状态写族：建题/自动标题/来源标记）；分层归属=域服务。
 
 import (
 	"context"
@@ -9,10 +10,12 @@ import (
 	"maps"
 	"strings"
 
+	"reasonix/desktop/internal/desktop/tabcore"
+
 	"reasonix/internal/topicstate"
 )
 
-func (m *topicStateManager) createTopic(workspaceRoot, topicID, title, source string, createdAt int64) error {
+func (m *TopicStateManager) CreateTopic(workspaceRoot, topicID, title, source string, createdAt int64) error {
 	topicID, title, source = strings.TrimSpace(topicID), strings.TrimSpace(title), strings.TrimSpace(source)
 	return m.mutate(workspaceRoot, func(ctx context.Context, store *topicstate.Store) (topicstate.State, error) {
 		return store.Update(ctx, topicID, func(record *topicstate.Record) {
@@ -20,37 +23,37 @@ func (m *topicStateManager) createTopic(workspaceRoot, topicID, title, source st
 			record.CreatedAtMS = createdAt
 		})
 	}, func() error {
-		if err := setLegacyTopicTitle(workspaceRoot, topicID, title, source); err != nil {
+		if err := SetLegacyTopicTitle(workspaceRoot, topicID, title, source); err != nil {
 			return err
 		}
-		return setLegacyTopicCreatedAt(workspaceRoot, topicID, createdAt)
+		return SetLegacyTopicCreatedAt(workspaceRoot, topicID, createdAt)
 	})
 }
 
-func (m *topicStateManager) applyAutoTitle(workspaceRoot, topicID, title string, value topicAutoTitleMeta) (bool, error) {
+func (m *TopicStateManager) ApplyAutoTitle(workspaceRoot, topicID, title string, value tabcore.TopicAutoTitleMeta) (bool, error) {
 	topicID, title = strings.TrimSpace(topicID), strings.TrimSpace(title)
 	applied := false
 	err := m.mutate(workspaceRoot, func(ctx context.Context, store *topicstate.Store) (topicstate.State, error) {
 		return store.Update(ctx, topicID, func(record *topicstate.Record) {
-			if record.TitleSource != topicTitleSourceAuto {
+			if record.TitleSource != tabcore.TopicTitleSourceAuto {
 				return
 			}
-			applyTopicTitle(record, title, topicTitleSourceAuto)
+			applyTopicTitle(record, title, tabcore.TopicTitleSourceAuto)
 			record.AutoMeta = mergeKnownAutoMeta(record.AutoMeta, value)
 			applied = true
 		})
 	}, func() error {
-		sources, err := loadLegacyStringMap(topicTitleSourcesPath(workspaceRoot))
+		sources, err := LoadLegacyStringMap(TitleSourcesPath(workspaceRoot))
 		if err != nil {
 			return err
 		}
-		if sources[topicID] != topicTitleSourceAuto {
+		if sources[topicID] != tabcore.TopicTitleSourceAuto {
 			return nil
 		}
-		if err := setLegacyTopicTitle(workspaceRoot, topicID, title, topicTitleSourceAuto); err != nil {
+		if err := SetLegacyTopicTitle(workspaceRoot, topicID, title, tabcore.TopicTitleSourceAuto); err != nil {
 			return err
 		}
-		if err := setLegacyTopicAutoMeta(workspaceRoot, topicID, &value); err != nil {
+		if err := SetLegacyTopicAutoMeta(workspaceRoot, topicID, &value); err != nil {
 			return err
 		}
 		applied = true
@@ -62,7 +65,7 @@ func (m *topicStateManager) applyAutoTitle(workspaceRoot, topicID, title string,
 // markTopicOrigin stamps where a topic came from. Automatic grouping (task 17)
 // reads this rather than inferring from the title, which the user may rename at
 // any time. Unknown keys in an existing blob are preserved.
-func (m *topicStateManager) markTopicOrigin(workspaceRoot, topicID, origin, taskID string) error {
+func (m *TopicStateManager) MarkTopicOrigin(workspaceRoot, topicID, origin, taskID string) error {
 	topicID, origin, taskID = strings.TrimSpace(topicID), strings.TrimSpace(origin), strings.TrimSpace(taskID)
 	if topicID == "" || origin == "" {
 		return nil
@@ -103,22 +106,22 @@ func applyTopicTitle(record *topicstate.Record, title, source string) {
 	} else {
 		record.TitleSource = source
 	}
-	if source == topicTitleSourceManual || (source == topicTitleSourceAuto && isDefaultTopicTitle(title)) {
+	if source == tabcore.TopicTitleSourceManual || (source == tabcore.TopicTitleSourceAuto && callIsDefaultTopicTitle(title)) {
 		record.AutoMeta = nil
 	}
 }
 
 func logTopicStateReadFallback(workspaceRoot string, stateErr, legacyErr error, legacyExists bool) {
-	attrs := []any{"scope", topicScopeKind(workspaceRoot), "error_type", topicStateErrorType(stateErr), "legacy_available", legacyExists}
+	attrs := []any{"scope", TopicScopeKind(workspaceRoot), "error_type", TopicStateErrorType(stateErr), "legacy_available", legacyExists}
 	if legacyErr != nil {
-		attrs = append(attrs, "legacy_error_type", topicStateErrorType(legacyErr))
+		attrs = append(attrs, "legacy_error_type", TopicStateErrorType(legacyErr))
 	}
 	slog.Warn("desktop: topic state read fallback", attrs...)
 }
 
-func topicStateReadable(workspaceRoot string) error {
-	if _, err := desktopTopicState.snapshot(workspaceRoot); err != nil {
-		legacy, legacyErr := readLegacyTopicSnapshot(workspaceRoot)
+func TopicStateReadable(workspaceRoot string) error {
+	if _, err := DesktopTopicState.Snapshot(workspaceRoot); err != nil {
+		legacy, legacyErr := ReadLegacyTopicSnapshot(workspaceRoot)
 		if legacyErr == nil && legacy.exists {
 			return nil
 		}
@@ -127,7 +130,7 @@ func topicStateReadable(workspaceRoot string) error {
 		if errors.As(err, &future) {
 			return errors.New("topic metadata was written by a newer Reasonix version; upgrade Reasonix to open it safely")
 		}
-		return fmt.Errorf("topic metadata is unavailable (%s); retry or check the Reasonix state directory permissions", topicStateErrorType(err))
+		return fmt.Errorf("topic metadata is unavailable (%s); retry or check the Reasonix state directory permissions", TopicStateErrorType(err))
 	}
 	return nil
 }
@@ -148,11 +151,11 @@ func mergeLegacyAutoMeta(existing, legacy json.RawMessage) json.RawMessage {
 }
 
 func mergeLegacyMissingTitleIndex(workspaceRoot string, titles, sources map[string]string) error {
-	currentTitles, err := loadLegacyStringMap(topicTitlesPath(workspaceRoot))
+	currentTitles, err := LoadLegacyStringMap(TitlesPath(workspaceRoot))
 	if err != nil {
 		return err
 	}
-	currentSources, err := loadLegacyStringMap(topicTitleSourcesPath(workspaceRoot))
+	currentSources, err := LoadLegacyStringMap(TitleSourcesPath(workspaceRoot))
 	if err != nil {
 		return err
 	}
@@ -173,8 +176,8 @@ func mergeLegacyMissingTitleIndex(workspaceRoot string, titles, sources map[stri
 		}
 		currentSources[id] = source
 	}
-	if err := writeLegacyStringMap(workspaceRoot, topicTitlesPath(workspaceRoot), currentTitles); err != nil {
+	if err := WriteLegacyStringMap(workspaceRoot, TitlesPath(workspaceRoot), currentTitles); err != nil {
 		return err
 	}
-	return writeLegacyStringMap(workspaceRoot, topicTitleSourcesPath(workspaceRoot), currentSources)
+	return WriteLegacyStringMap(workspaceRoot, TitleSourcesPath(workspaceRoot), currentSources)
 }

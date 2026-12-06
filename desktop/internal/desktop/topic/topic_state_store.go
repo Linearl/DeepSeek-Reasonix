@@ -1,4 +1,5 @@
-package main
+package topic
+// 迁移自根（tl2013 波1，topic 状态库基座：SQLite 权威 + legacy 镜像桥）；分层归属=域服务。
 
 import (
 	"context"
@@ -19,6 +20,8 @@ import (
 	"reasonix/internal/config"
 	"reasonix/internal/filelock"
 	"reasonix/internal/fileutil"
+	"reasonix/desktop/internal/desktop/tabcore"
+
 	"reasonix/internal/topicstate"
 )
 
@@ -27,7 +30,7 @@ const (
 	topicStateOperationTimeout = 5 * time.Second
 )
 
-type topicStateManager struct {
+type TopicStateManager struct {
 	mu               sync.Mutex
 	scopes           map[string]*topicStateScope
 	now              func() time.Time
@@ -41,7 +44,7 @@ type topicStateScope struct {
 	store *topicstate.Store
 }
 
-type legacyTopicSnapshot struct {
+type LegacyTopicSnapshot struct {
 	titles     map[string]string
 	sources    map[string]string
 	createdAts map[string]int64
@@ -50,21 +53,21 @@ type legacyTopicSnapshot struct {
 	exists     bool
 }
 
-var desktopTopicState = newTopicStateManager()
+var DesktopTopicState = NewTopicStateManager()
 
-// topicLegacyWriteHookForTest injects deterministic mirror failures after the
+// TopicLegacyWriteHookForTest injects deterministic mirror failures after the
 // authoritative SQLite transaction has committed. Production leaves it nil.
-var topicLegacyWriteHookForTest func(string) error
+var TopicLegacyWriteHookForTest func(string) error
 
-func newTopicStateManager() *topicStateManager {
-	return &topicStateManager{
+func NewTopicStateManager() *TopicStateManager {
+	return &TopicStateManager{
 		scopes: map[string]*topicStateScope{}, now: time.Now,
 		operationContext: newTopicOperationContext,
 	}
 }
 
-func (m *topicStateManager) scope(workspaceRoot string) *topicStateScope {
-	workspaceRoot = normalizeProjectRoot(workspaceRoot)
+func (m *TopicStateManager) scope(workspaceRoot string) *topicStateScope {
+	workspaceRoot = callNormalizeProjectRoot(workspaceRoot)
 	path := config.DesktopTopicStatePath(workspaceRoot)
 	key := path
 	if key == "" {
@@ -80,7 +83,7 @@ func (m *topicStateManager) scope(workspaceRoot string) *topicStateScope {
 	return scope
 }
 
-func (m *topicStateManager) close() {
+func (m *TopicStateManager) Close() {
 	m.mu.Lock()
 	scopes := make([]*topicStateScope, 0, len(m.scopes))
 	for _, scope := range m.scopes {
@@ -98,7 +101,7 @@ func (m *topicStateManager) close() {
 	}
 }
 
-func (m *topicStateManager) snapshot(workspaceRoot string) (topicstate.Snapshot, error) {
+func (m *TopicStateManager) Snapshot(workspaceRoot string) (topicstate.Snapshot, error) {
 	scope := m.scope(workspaceRoot)
 	scope.mu.Lock()
 	defer scope.mu.Unlock()
@@ -111,23 +114,23 @@ func (m *topicStateManager) snapshot(workspaceRoot string) (topicstate.Snapshot,
 // autoMetaRaw returns one topic's raw AutoMeta blob (origin / auto-title
 // bookkeeping) for stamp checks. Task 755: the heartbeat origin restore reads
 // it to leave an intact stamp alone instead of rewriting it on every build.
-func (m *topicStateManager) autoMetaRaw(workspaceRoot, topicID string) (json.RawMessage, error) {
+func (m *TopicStateManager) AutoMetaRaw(workspaceRoot, topicID string) (json.RawMessage, error) {
 	topicID = strings.TrimSpace(topicID)
 	if topicID == "" {
 		return nil, nil
 	}
-	snap, err := m.snapshot(workspaceRoot)
+	snap, err := m.Snapshot(workspaceRoot)
 	if err != nil {
 		return nil, err
 	}
 	return snap.Records[topicID].AutoMeta, nil
 }
 
-func (m *topicStateManager) mutate(workspaceRoot string, mutation func(context.Context, *topicstate.Store) (topicstate.State, error), legacyFallback func() error) error {
+func (m *TopicStateManager) mutate(workspaceRoot string, mutation func(context.Context, *topicstate.Store) (topicstate.State, error), legacyFallback func() error) error {
 	scope := m.scope(workspaceRoot)
 	scope.mu.Lock()
 	defer scope.mu.Unlock()
-	if scope.root != "" && !existingDirectory(scope.root) {
+	if scope.root != "" && !tabcore.ExistingDirectory(scope.root) {
 		return fmt.Errorf("workspace root %q no longer exists", scope.root)
 	}
 	if scope.path == "" {
@@ -144,8 +147,8 @@ func (m *topicStateManager) mutate(workspaceRoot string, mutation func(context.C
 	}
 	defer release()
 	if err := m.ensureOpenAndReconcileLocked(scope); err != nil {
-		if legacyFallback != nil && legacyTopicFilesExist(scope.root) && legacyFallbackAllowed(err) {
-			slog.Warn("desktop: topic state using legacy write fallback", "scope", topicScopeKind(scope.root), "error_type", topicStateErrorType(err))
+		if legacyFallback != nil && LegacyTopicFilesExist(scope.root) && legacyFallbackAllowed(err) {
+			slog.Warn("desktop: topic state using legacy write fallback", "scope", TopicScopeKind(scope.root), "error_type", TopicStateErrorType(err))
 			return legacyFallback()
 		}
 		return err
@@ -160,12 +163,12 @@ func (m *topicStateManager) mutate(workspaceRoot string, mutation func(context.C
 	if err := m.mirrorIfPendingLocked(ctx, scope); err != nil {
 		// The SQLite mutation is already authoritative. Keep the pending outbox
 		// for startup/next-write repair instead of reporting a false rollback.
-		slog.Warn("desktop: topic legacy mirror pending", "scope", topicScopeKind(scope.root), "error_type", topicStateErrorType(err))
+		slog.Warn("desktop: topic legacy mirror pending", "scope", TopicScopeKind(scope.root), "error_type", TopicStateErrorType(err))
 	}
 	return nil
 }
 
-func (m *topicStateManager) ensureOpenLocked(scope *topicStateScope) error {
+func (m *TopicStateManager) ensureOpenLocked(scope *topicStateScope) error {
 	if scope.store != nil {
 		return nil
 	}
@@ -185,7 +188,7 @@ func (m *topicStateManager) ensureOpenLocked(scope *topicStateScope) error {
 	return m.ensureOpenAndReconcileLocked(scope)
 }
 
-func (m *topicStateManager) ensureOpenAndReconcileLocked(scope *topicStateScope) error {
+func (m *TopicStateManager) ensureOpenAndReconcileLocked(scope *topicStateScope) error {
 	ctx := context.Background()
 	if scope.store == nil {
 		store, err := m.openTopicStoreWithRecovery(ctx, scope)
@@ -206,7 +209,7 @@ func (m *topicStateManager) ensureOpenAndReconcileLocked(scope *topicStateScope)
 			// SQLite remains readable and authoritative. Do not reconcile the
 			// known-partial JSON snapshot, and do not divert a following mutation
 			// into the legacy-only fallback path.
-			slog.Warn("desktop: topic legacy mirror still pending", "scope", topicScopeKind(scope.root), "error_type", topicStateErrorType(err))
+			slog.Warn("desktop: topic legacy mirror still pending", "scope", TopicScopeKind(scope.root), "error_type", TopicStateErrorType(err))
 			return nil
 		}
 		dbSnapshot, err = scope.store.Snapshot(ctx)
@@ -214,7 +217,7 @@ func (m *topicStateManager) ensureOpenAndReconcileLocked(scope *topicStateScope)
 			return err
 		}
 	}
-	legacy, err := readLegacyTopicSnapshot(scope.root)
+	legacy, err := ReadLegacyTopicSnapshot(scope.root)
 	if err != nil {
 		return err
 	}
@@ -228,7 +231,7 @@ func (m *topicStateManager) ensureOpenAndReconcileLocked(scope *topicStateScope)
 		}
 	}
 	if legacy.exists && !legacyDigestsMatch(dbSnapshot.State, legacy.digests) {
-		merged := mergeLegacyTopicSnapshot(dbSnapshot.Records, legacy, deletedTopicSet())
+		merged := MergeLegacyTopicSnapshot(dbSnapshot.Records, legacy, deletedTopicSet())
 		if _, err := scope.store.ReplaceAll(ctx, merged); err != nil {
 			return err
 		}
@@ -236,12 +239,12 @@ func (m *topicStateManager) ensureOpenAndReconcileLocked(scope *topicStateScope)
 	if err := m.mirrorIfPendingLocked(ctx, scope); err != nil {
 		// Migration/reconciliation already committed to SQLite. Keep the outbox
 		// pending and let this access use the authoritative store.
-		slog.Warn("desktop: topic legacy mirror pending after reconcile", "scope", topicScopeKind(scope.root), "error_type", topicStateErrorType(err))
+		slog.Warn("desktop: topic legacy mirror pending after reconcile", "scope", TopicScopeKind(scope.root), "error_type", TopicStateErrorType(err))
 	}
 	return nil
 }
 
-func (m *topicStateManager) mirrorIfPendingLocked(ctx context.Context, scope *topicStateScope) error {
+func (m *TopicStateManager) mirrorIfPendingLocked(ctx context.Context, scope *topicStateScope) error {
 	snapshot, err := scope.store.Snapshot(ctx)
 	if err != nil {
 		return err
@@ -267,7 +270,7 @@ func (m *topicStateManager) mirrorIfPendingLocked(ctx context.Context, scope *to
 		}
 	}
 	if snapshot.State.LegacyPendingRevision == 0 {
-		legacy, err := readLegacyTopicSnapshot(scope.root)
+		legacy, err := ReadLegacyTopicSnapshot(scope.root)
 		if err != nil {
 			return err
 		}
@@ -275,7 +278,7 @@ func (m *topicStateManager) mirrorIfPendingLocked(ctx context.Context, scope *to
 			return nil
 		}
 	}
-	digests, err := writeLegacyTopicSnapshot(scope.root, snapshot.Records)
+	digests, err := WriteLegacyTopicSnapshot(scope.root, snapshot.Records)
 	if err != nil {
 		return err
 	}
@@ -283,23 +286,23 @@ func (m *topicStateManager) mirrorIfPendingLocked(ctx context.Context, scope *to
 	return err
 }
 
-func (m *topicStateManager) setTitle(workspaceRoot, topicID, title, source string) error {
+func (m *TopicStateManager) SetTitle(workspaceRoot, topicID, title, source string) error {
 	topicID, title, source = strings.TrimSpace(topicID), strings.TrimSpace(title), strings.TrimSpace(source)
 	return m.mutate(workspaceRoot, func(ctx context.Context, store *topicstate.Store) (topicstate.State, error) {
 		return store.Update(ctx, topicID, func(record *topicstate.Record) {
 			applyTopicTitle(record, title, source)
 		})
-	}, func() error { return setLegacyTopicTitle(workspaceRoot, topicID, title, source) })
+	}, func() error { return SetLegacyTopicTitle(workspaceRoot, topicID, title, source) })
 }
 
-func (m *topicStateManager) setCreatedAt(workspaceRoot, topicID string, createdAt int64) error {
+func (m *TopicStateManager) SetCreatedAt(workspaceRoot, topicID string, createdAt int64) error {
 	topicID = strings.TrimSpace(topicID)
 	return m.mutate(workspaceRoot, func(ctx context.Context, store *topicstate.Store) (topicstate.State, error) {
 		return store.Update(ctx, topicID, func(record *topicstate.Record) { record.CreatedAtMS = createdAt })
-	}, func() error { return setLegacyTopicCreatedAt(workspaceRoot, topicID, createdAt) })
+	}, func() error { return SetLegacyTopicCreatedAt(workspaceRoot, topicID, createdAt) })
 }
 
-func (m *topicStateManager) setAutoMeta(workspaceRoot, topicID string, value *topicAutoTitleMeta) error {
+func (m *TopicStateManager) SetAutoMeta(workspaceRoot, topicID string, value *tabcore.TopicAutoTitleMeta) error {
 	topicID = strings.TrimSpace(topicID)
 	return m.mutate(workspaceRoot, func(ctx context.Context, store *topicstate.Store) (topicstate.State, error) {
 		return store.Update(ctx, topicID, func(record *topicstate.Record) {
@@ -309,29 +312,29 @@ func (m *topicStateManager) setAutoMeta(workspaceRoot, topicID string, value *to
 			}
 			record.AutoMeta = mergeKnownAutoMeta(record.AutoMeta, *value)
 		})
-	}, func() error { return setLegacyTopicAutoMeta(workspaceRoot, topicID, value) })
+	}, func() error { return SetLegacyTopicAutoMeta(workspaceRoot, topicID, value) })
 }
 
-func (m *topicStateManager) delete(workspaceRoot, topicID string) error {
+func (m *TopicStateManager) Delete(workspaceRoot, topicID string) error {
 	topicID = strings.TrimSpace(topicID)
 	return m.mutate(workspaceRoot, func(ctx context.Context, store *topicstate.Store) (topicstate.State, error) {
 		return store.Delete(ctx, topicID)
-	}, func() error { return deleteLegacyTopicState(workspaceRoot, topicID) })
+	}, func() error { return DeleteLegacyTopicState(workspaceRoot, topicID) })
 }
 
-func (m *topicStateManager) replaceTitles(workspaceRoot string, values map[string]string) error {
+func (m *TopicStateManager) ReplaceTitles(workspaceRoot string, values map[string]string) error {
 	return m.mutate(workspaceRoot, func(ctx context.Context, store *topicstate.Store) (topicstate.State, error) {
 		return store.ReplaceTitles(ctx, values)
-	}, func() error { return writeLegacyStringMap(workspaceRoot, topicTitlesPath(workspaceRoot), values) })
+	}, func() error { return WriteLegacyStringMap(workspaceRoot, TitlesPath(workspaceRoot), values) })
 }
 
-func (m *topicStateManager) replaceSources(workspaceRoot string, values map[string]string) error {
+func (m *TopicStateManager) ReplaceSources(workspaceRoot string, values map[string]string) error {
 	return m.mutate(workspaceRoot, func(ctx context.Context, store *topicstate.Store) (topicstate.State, error) {
 		return store.ReplaceSources(ctx, values)
-	}, func() error { return writeLegacyStringMap(workspaceRoot, topicTitleSourcesPath(workspaceRoot), values) })
+	}, func() error { return WriteLegacyStringMap(workspaceRoot, TitleSourcesPath(workspaceRoot), values) })
 }
 
-func (m *topicStateManager) mergeMissingTitleIndex(workspaceRoot string, titles, sources map[string]string) error {
+func (m *TopicStateManager) mergeMissingTitleIndex(workspaceRoot string, titles, sources map[string]string) error {
 	return m.mutate(workspaceRoot, func(ctx context.Context, store *topicstate.Store) (topicstate.State, error) {
 		return store.MergeMissingTitleIndex(ctx, titles, sources, deletedTopicSet())
 	}, func() error {
@@ -339,18 +342,18 @@ func (m *topicStateManager) mergeMissingTitleIndex(workspaceRoot string, titles,
 	})
 }
 
-func (m *topicStateManager) replaceCreatedAts(workspaceRoot string, values map[string]int64) error {
+func (m *TopicStateManager) ReplaceCreatedAts(workspaceRoot string, values map[string]int64) error {
 	return m.mutate(workspaceRoot, func(ctx context.Context, store *topicstate.Store) (topicstate.State, error) {
 		return store.ReplaceCreatedAts(ctx, values)
-	}, func() error { return writeLegacyInt64Map(workspaceRoot, topicCreatedAtsPath(workspaceRoot), values) })
+	}, func() error { return WriteLegacyInt64Map(workspaceRoot, CreatedAtsPath(workspaceRoot), values) })
 }
 
-func loadTopicTitles(workspaceRoot string) map[string]string {
+func LoadTopicTitles(workspaceRoot string) map[string]string {
 	values := map[string]string{}
-	snapshot, err := desktopTopicState.snapshot(workspaceRoot)
+	snapshot, err := DesktopTopicState.Snapshot(workspaceRoot)
 	if err != nil {
-		legacy, legacyErr := loadLegacyStringMap(topicTitlesPath(workspaceRoot))
-		logTopicStateReadFallback(workspaceRoot, err, legacyErr, legacyTopicFilesExist(workspaceRoot))
+		legacy, legacyErr := LoadLegacyStringMap(TitlesPath(workspaceRoot))
+		logTopicStateReadFallback(workspaceRoot, err, legacyErr, LegacyTopicFilesExist(workspaceRoot))
 		for id, title := range legacy {
 			values[id] = agent.UserPreviewText(title)
 		}
@@ -364,12 +367,12 @@ func loadTopicTitles(workspaceRoot string) map[string]string {
 	return values
 }
 
-func loadTopicTitleSources(workspaceRoot string) map[string]string {
+func LoadTopicTitleSources(workspaceRoot string) map[string]string {
 	values := map[string]string{}
-	snapshot, err := desktopTopicState.snapshot(workspaceRoot)
+	snapshot, err := DesktopTopicState.Snapshot(workspaceRoot)
 	if err != nil {
-		legacy, legacyErr := loadLegacyStringMap(topicTitleSourcesPath(workspaceRoot))
-		logTopicStateReadFallback(workspaceRoot, err, legacyErr, legacyTopicFilesExist(workspaceRoot))
+		legacy, legacyErr := LoadLegacyStringMap(TitleSourcesPath(workspaceRoot))
+		logTopicStateReadFallback(workspaceRoot, err, legacyErr, LegacyTopicFilesExist(workspaceRoot))
 		return legacy
 	}
 	for id, record := range snapshot.Records {
@@ -380,12 +383,12 @@ func loadTopicTitleSources(workspaceRoot string) map[string]string {
 	return values
 }
 
-func loadTopicCreatedAts(workspaceRoot string) map[string]int64 {
+func LoadTopicCreatedAts(workspaceRoot string) map[string]int64 {
 	values := map[string]int64{}
-	snapshot, err := desktopTopicState.snapshot(workspaceRoot)
+	snapshot, err := DesktopTopicState.Snapshot(workspaceRoot)
 	if err != nil {
-		legacy, legacyErr := loadLegacyInt64Map(topicCreatedAtsPath(workspaceRoot))
-		logTopicStateReadFallback(workspaceRoot, err, legacyErr, legacyTopicFilesExist(workspaceRoot))
+		legacy, legacyErr := loadLegacyInt64Map(CreatedAtsPath(workspaceRoot))
+		logTopicStateReadFallback(workspaceRoot, err, legacyErr, LegacyTopicFilesExist(workspaceRoot))
 		return legacy
 	}
 	for id, record := range snapshot.Records {
@@ -396,16 +399,16 @@ func loadTopicCreatedAts(workspaceRoot string) map[string]int64 {
 	return values
 }
 
-func loadTopicAutoTitleMeta(workspaceRoot string) map[string]topicAutoTitleMeta {
-	values := map[string]topicAutoTitleMeta{}
-	snapshot, err := desktopTopicState.snapshot(workspaceRoot)
+func LoadTopicAutoTitleMeta(workspaceRoot string) map[string]tabcore.TopicAutoTitleMeta {
+	values := map[string]tabcore.TopicAutoTitleMeta{}
+	snapshot, err := DesktopTopicState.Snapshot(workspaceRoot)
 	if err != nil {
-		legacy, legacyErr := loadLegacyAutoMetaMap(topicAutoTitleMetaPath(workspaceRoot))
-		logTopicStateReadFallback(workspaceRoot, err, legacyErr, legacyTopicFilesExist(workspaceRoot))
+		legacy, legacyErr := LoadLegacyAutoMetaMap(AutoTitleMetaPath(workspaceRoot))
+		logTopicStateReadFallback(workspaceRoot, err, legacyErr, LegacyTopicFilesExist(workspaceRoot))
 		return legacy
 	}
 	for id, record := range snapshot.Records {
-		var value topicAutoTitleMeta
+		var value tabcore.TopicAutoTitleMeta
 		if len(record.AutoMeta) > 0 && json.Unmarshal(record.AutoMeta, &value) == nil {
 			values[id] = value
 		}
@@ -413,24 +416,24 @@ func loadTopicAutoTitleMeta(workspaceRoot string) map[string]topicAutoTitleMeta 
 	return values
 }
 
-func saveTopicTitleIndex(workspaceRoot string, titles, sources map[string]string) error {
+func SaveTopicTitleIndex(workspaceRoot string, titles, sources map[string]string) error {
 	if titles == nil {
-		titles = loadTopicTitles(workspaceRoot)
+		titles = LoadTopicTitles(workspaceRoot)
 	}
 	if sources == nil {
-		sources = loadTopicTitleSources(workspaceRoot)
+		sources = LoadTopicTitleSources(workspaceRoot)
 	}
-	return desktopTopicState.mergeMissingTitleIndex(workspaceRoot, titles, sources)
+	return DesktopTopicState.mergeMissingTitleIndex(workspaceRoot, titles, sources)
 }
 
-func readLegacyTopicSnapshot(workspaceRoot string) (legacyTopicSnapshot, error) {
-	snapshot := legacyTopicSnapshot{
+func ReadLegacyTopicSnapshot(workspaceRoot string) (LegacyTopicSnapshot, error) {
+	snapshot := LegacyTopicSnapshot{
 		titles: map[string]string{}, sources: map[string]string{},
 		createdAts: map[string]int64{}, autoMeta: map[string]json.RawMessage{},
 	}
-	paths := legacyTopicPaths(workspaceRoot)
+	paths := LegacyTopicPaths(workspaceRoot)
 	for index, path := range paths {
-		data, err := readFileUTF8(path)
+		data, err := tabcore.ReadFileUTF8(path)
 		if errors.Is(err, os.ErrNotExist) {
 			continue
 		}
@@ -478,7 +481,7 @@ func readLegacyTopicSnapshot(workspaceRoot string) (legacyTopicSnapshot, error) 
 	return snapshot, nil
 }
 
-func mergeLegacyTopicSnapshot(current map[string]topicstate.Record, legacy legacyTopicSnapshot, deleted map[string]bool) map[string]topicstate.Record {
+func MergeLegacyTopicSnapshot(current map[string]topicstate.Record, legacy LegacyTopicSnapshot, deleted map[string]bool) map[string]topicstate.Record {
 	merged := make(map[string]topicstate.Record, len(current)+len(legacy.titles))
 	for id, record := range current {
 		if !deleted[id] {
@@ -507,10 +510,10 @@ func mergeLegacyTopicSnapshot(current map[string]topicstate.Record, legacy legac
 		record.TopicID = id
 		legacySource := strings.TrimSpace(legacy.sources[id])
 		legacyTitle := strings.TrimSpace(legacy.titles[id])
-		if legacyTitle != "" && (legacySource != topicTitleSourceAuto || record.TitleSource != topicTitleSourceManual) {
+		if legacyTitle != "" && (legacySource != tabcore.TopicTitleSourceAuto || record.TitleSource != tabcore.TopicTitleSourceManual) {
 			record.Title = legacyTitle
 		}
-		if legacySource != "" && !(legacySource == topicTitleSourceAuto && record.TitleSource == topicTitleSourceManual) {
+		if legacySource != "" && !(legacySource == tabcore.TopicTitleSourceAuto && record.TitleSource == tabcore.TopicTitleSourceManual) {
 			record.TitleSource = legacySource
 		}
 		if createdAt := legacy.createdAts[id]; createdAt > 0 {
@@ -524,7 +527,7 @@ func mergeLegacyTopicSnapshot(current map[string]topicstate.Record, legacy legac
 	return merged
 }
 
-func writeLegacyTopicSnapshot(workspaceRoot string, records map[string]topicstate.Record) ([4]string, error) {
+func WriteLegacyTopicSnapshot(workspaceRoot string, records map[string]topicstate.Record) ([4]string, error) {
 	var digests [4]string
 	titles := map[string]string{}
 	sources := map[string]string{}
@@ -545,7 +548,7 @@ func writeLegacyTopicSnapshot(workspaceRoot string, records map[string]topicstat
 		}
 	}
 	values := []any{titles, sources, created, auto}
-	for index, path := range legacyTopicPaths(workspaceRoot) {
+	for index, path := range LegacyTopicPaths(workspaceRoot) {
 		data, err := json.MarshalIndent(values[index], "", "  ")
 		if err != nil {
 			return digests, err
@@ -553,8 +556,8 @@ func writeLegacyTopicSnapshot(workspaceRoot string, records map[string]topicstat
 		if err := ensureLegacyTopicStateDir(workspaceRoot, path); err != nil {
 			return digests, err
 		}
-		if topicLegacyWriteHookForTest != nil {
-			if err := topicLegacyWriteHookForTest(path); err != nil {
+		if TopicLegacyWriteHookForTest != nil {
+			if err := TopicLegacyWriteHookForTest(path); err != nil {
 				return digests, err
 			}
 		}
@@ -579,7 +582,7 @@ func legacyDigestsMatch(state topicstate.State, digests [4]string) bool {
 }
 
 func deletedTopicSet() map[string]bool {
-	deleted := loadProjectsFile().DeletedTopics
+	deleted := callLoadProjectsFile().DeletedTopics
 	set := make(map[string]bool, len(deleted))
 	for _, topicID := range deleted {
 		set[strings.TrimSpace(topicID)] = true
@@ -587,7 +590,7 @@ func deletedTopicSet() map[string]bool {
 	return set
 }
 
-func mergeKnownAutoMeta(existing json.RawMessage, value topicAutoTitleMeta) json.RawMessage {
+func mergeKnownAutoMeta(existing json.RawMessage, value tabcore.TopicAutoTitleMeta) json.RawMessage {
 	fields := map[string]json.RawMessage{}
 	_ = json.Unmarshal(existing, &fields)
 	known, _ := json.Marshal(value)
@@ -602,13 +605,13 @@ func mergeKnownAutoMeta(existing json.RawMessage, value topicAutoTitleMeta) json
 }
 
 func ensureLegacyTopicStateDir(workspaceRoot, path string) error {
-	if root := strings.TrimSpace(workspaceRoot); root != "" && !existingDirectory(root) {
+	if root := strings.TrimSpace(workspaceRoot); root != "" && !tabcore.ExistingDirectory(root) {
 		return fmt.Errorf("workspace root %q no longer exists", root)
 	}
 	return os.MkdirAll(filepath.Dir(path), 0o700)
 }
 
-func writeLegacyStringMap(workspaceRoot, path string, values map[string]string) error {
+func WriteLegacyStringMap(workspaceRoot, path string, values map[string]string) error {
 	data, err := json.MarshalIndent(values, "", "  ")
 	if err != nil {
 		return err
@@ -619,7 +622,7 @@ func writeLegacyStringMap(workspaceRoot, path string, values map[string]string) 
 	return fileutil.AtomicWriteFile(path, data, 0o600)
 }
 
-func writeLegacyInt64Map(workspaceRoot, path string, values map[string]int64) error {
+func WriteLegacyInt64Map(workspaceRoot, path string, values map[string]int64) error {
 	data, err := json.MarshalIndent(values, "", "  ")
 	if err != nil {
 		return err
@@ -630,8 +633,8 @@ func writeLegacyInt64Map(workspaceRoot, path string, values map[string]int64) er
 	return fileutil.AtomicWriteFile(path, data, 0o600)
 }
 
-func writeLegacyAutoMetaMap(workspaceRoot string, values map[string]topicAutoTitleMeta) error {
-	existing, err := loadLegacyRawAutoMetaMap(topicAutoTitleMetaPath(workspaceRoot))
+func WriteLegacyAutoMetaMap(workspaceRoot string, values map[string]tabcore.TopicAutoTitleMeta) error {
+	existing, err := loadLegacyRawAutoMetaMap(AutoTitleMetaPath(workspaceRoot))
 	if err != nil {
 		return err
 	}
@@ -643,19 +646,19 @@ func writeLegacyAutoMetaMap(workspaceRoot string, values map[string]topicAutoTit
 	if err != nil {
 		return err
 	}
-	path := topicAutoTitleMetaPath(workspaceRoot)
+	path := AutoTitleMetaPath(workspaceRoot)
 	if err := ensureLegacyTopicStateDir(workspaceRoot, path); err != nil {
 		return err
 	}
 	return fileutil.AtomicWriteFile(path, data, 0o600)
 }
 
-func setLegacyTopicTitle(workspaceRoot, topicID, title, source string) error {
-	titles, err := loadLegacyStringMap(topicTitlesPath(workspaceRoot))
+func SetLegacyTopicTitle(workspaceRoot, topicID, title, source string) error {
+	titles, err := LoadLegacyStringMap(TitlesPath(workspaceRoot))
 	if err != nil {
 		return err
 	}
-	sources, err := loadLegacyStringMap(topicTitleSourcesPath(workspaceRoot))
+	sources, err := LoadLegacyStringMap(TitleSourcesPath(workspaceRoot))
 	if err != nil {
 		return err
 	}
@@ -670,20 +673,20 @@ func setLegacyTopicTitle(workspaceRoot, topicID, title, source string) error {
 			sources[topicID] = source
 		}
 	}
-	if err := writeLegacyStringMap(workspaceRoot, topicTitlesPath(workspaceRoot), titles); err != nil {
+	if err := WriteLegacyStringMap(workspaceRoot, TitlesPath(workspaceRoot), titles); err != nil {
 		return err
 	}
-	if err := writeLegacyStringMap(workspaceRoot, topicTitleSourcesPath(workspaceRoot), sources); err != nil {
+	if err := WriteLegacyStringMap(workspaceRoot, TitleSourcesPath(workspaceRoot), sources); err != nil {
 		return err
 	}
-	if source == topicTitleSourceManual || (source == topicTitleSourceAuto && isDefaultTopicTitle(title)) {
-		return setLegacyTopicAutoMeta(workspaceRoot, topicID, nil)
+	if source == tabcore.TopicTitleSourceManual || (source == tabcore.TopicTitleSourceAuto && callIsDefaultTopicTitle(title)) {
+		return SetLegacyTopicAutoMeta(workspaceRoot, topicID, nil)
 	}
 	return nil
 }
 
-func setLegacyTopicCreatedAt(workspaceRoot, topicID string, createdAt int64) error {
-	values, err := loadLegacyInt64Map(topicCreatedAtsPath(workspaceRoot))
+func SetLegacyTopicCreatedAt(workspaceRoot, topicID string, createdAt int64) error {
+	values, err := loadLegacyInt64Map(CreatedAtsPath(workspaceRoot))
 	if err != nil {
 		return err
 	}
@@ -692,11 +695,11 @@ func setLegacyTopicCreatedAt(workspaceRoot, topicID string, createdAt int64) err
 	} else {
 		values[topicID] = createdAt
 	}
-	return writeLegacyInt64Map(workspaceRoot, topicCreatedAtsPath(workspaceRoot), values)
+	return WriteLegacyInt64Map(workspaceRoot, CreatedAtsPath(workspaceRoot), values)
 }
 
-func setLegacyTopicAutoMeta(workspaceRoot, topicID string, value *topicAutoTitleMeta) error {
-	values, err := loadLegacyRawAutoMetaMap(topicAutoTitleMetaPath(workspaceRoot))
+func SetLegacyTopicAutoMeta(workspaceRoot, topicID string, value *tabcore.TopicAutoTitleMeta) error {
+	values, err := loadLegacyRawAutoMetaMap(AutoTitleMetaPath(workspaceRoot))
 	if err != nil {
 		return err
 	}
@@ -709,27 +712,27 @@ func setLegacyTopicAutoMeta(workspaceRoot, topicID string, value *topicAutoTitle
 	if err != nil {
 		return err
 	}
-	path := topicAutoTitleMetaPath(workspaceRoot)
+	path := AutoTitleMetaPath(workspaceRoot)
 	if err := ensureLegacyTopicStateDir(workspaceRoot, path); err != nil {
 		return err
 	}
 	return fileutil.AtomicWriteFile(path, data, 0o600)
 }
 
-func deleteLegacyTopicState(workspaceRoot, topicID string) error {
-	titles, err := loadLegacyStringMap(topicTitlesPath(workspaceRoot))
+func DeleteLegacyTopicState(workspaceRoot, topicID string) error {
+	titles, err := LoadLegacyStringMap(TitlesPath(workspaceRoot))
 	if err != nil {
 		return err
 	}
-	sources, err := loadLegacyStringMap(topicTitleSourcesPath(workspaceRoot))
+	sources, err := LoadLegacyStringMap(TitleSourcesPath(workspaceRoot))
 	if err != nil {
 		return err
 	}
-	created, err := loadLegacyInt64Map(topicCreatedAtsPath(workspaceRoot))
+	created, err := loadLegacyInt64Map(CreatedAtsPath(workspaceRoot))
 	if err != nil {
 		return err
 	}
-	auto, err := loadLegacyAutoMetaMap(topicAutoTitleMetaPath(workspaceRoot))
+	auto, err := LoadLegacyAutoMetaMap(AutoTitleMetaPath(workspaceRoot))
 	if err != nil {
 		return err
 	}
@@ -737,21 +740,21 @@ func deleteLegacyTopicState(workspaceRoot, topicID string) error {
 	delete(sources, topicID)
 	delete(created, topicID)
 	delete(auto, topicID)
-	if err := writeLegacyStringMap(workspaceRoot, topicTitlesPath(workspaceRoot), titles); err != nil {
+	if err := WriteLegacyStringMap(workspaceRoot, TitlesPath(workspaceRoot), titles); err != nil {
 		return err
 	}
-	if err := writeLegacyStringMap(workspaceRoot, topicTitleSourcesPath(workspaceRoot), sources); err != nil {
+	if err := WriteLegacyStringMap(workspaceRoot, TitleSourcesPath(workspaceRoot), sources); err != nil {
 		return err
 	}
-	if err := writeLegacyInt64Map(workspaceRoot, topicCreatedAtsPath(workspaceRoot), created); err != nil {
+	if err := WriteLegacyInt64Map(workspaceRoot, CreatedAtsPath(workspaceRoot), created); err != nil {
 		return err
 	}
-	return writeLegacyAutoMetaMap(workspaceRoot, auto)
+	return WriteLegacyAutoMetaMap(workspaceRoot, auto)
 }
 
-func loadLegacyStringMap(path string) (map[string]string, error) {
+func LoadLegacyStringMap(path string) (map[string]string, error) {
 	values := map[string]string{}
-	data, err := readFileUTF8(path)
+	data, err := tabcore.ReadFileUTF8(path)
 	if errors.Is(err, os.ErrNotExist) {
 		return values, nil
 	}
@@ -766,7 +769,7 @@ func loadLegacyStringMap(path string) (map[string]string, error) {
 
 func loadLegacyInt64Map(path string) (map[string]int64, error) {
 	values := map[string]int64{}
-	data, err := readFileUTF8(path)
+	data, err := tabcore.ReadFileUTF8(path)
 	if errors.Is(err, os.ErrNotExist) {
 		return values, nil
 	}
@@ -779,9 +782,9 @@ func loadLegacyInt64Map(path string) (map[string]int64, error) {
 	return values, nil
 }
 
-func loadLegacyAutoMetaMap(path string) (map[string]topicAutoTitleMeta, error) {
-	values := map[string]topicAutoTitleMeta{}
-	data, err := readFileUTF8(path)
+func LoadLegacyAutoMetaMap(path string) (map[string]tabcore.TopicAutoTitleMeta, error) {
+	values := map[string]tabcore.TopicAutoTitleMeta{}
+	data, err := tabcore.ReadFileUTF8(path)
 	if errors.Is(err, os.ErrNotExist) {
 		return values, nil
 	}
@@ -789,14 +792,14 @@ func loadLegacyAutoMetaMap(path string) (map[string]topicAutoTitleMeta, error) {
 		return nil, err
 	}
 	if err := json.Unmarshal(data, &values); err != nil || values == nil {
-		return map[string]topicAutoTitleMeta{}, nil
+		return map[string]tabcore.TopicAutoTitleMeta{}, nil
 	}
 	return values, nil
 }
 
 func loadLegacyRawAutoMetaMap(path string) (map[string]json.RawMessage, error) {
 	values := map[string]json.RawMessage{}
-	data, err := readFileUTF8(path)
+	data, err := tabcore.ReadFileUTF8(path)
 	if errors.Is(err, os.ErrNotExist) {
 		return values, nil
 	}
@@ -812,4 +815,18 @@ func loadLegacyRawAutoMetaMap(path string) (map[string]json.RawMessage, error) {
 func legacyFallbackAllowed(err error) bool {
 	var future *topicstate.FutureSchemaError
 	return !errors.As(err, &future)
+}
+
+// ScopeOpenedForTest 报告该 root 的 scope 是否已被打开过（tl1093 兼容树守卫的
+// 白盒探针：根包测试不可达 mu/scopes 私有面，经此只读面断言「远端虚拟根不得
+// 打开本地 topic state」）。测试专用 seam，G 批壳收拢时随垫片面回收（tl2013 登记）。
+func (m *TopicStateManager) ScopeOpenedForTest(workspaceRoot string) bool {
+	path := config.DesktopTopicStatePath(workspaceRoot)
+	key := path
+	if key == "" {
+		key = "missing:" + workspaceRoot
+	}
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	return m.scopes[key] != nil
 }

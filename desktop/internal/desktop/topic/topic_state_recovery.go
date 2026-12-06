@@ -1,4 +1,5 @@
-package main
+package topic
+// 迁移自根（tl2013 波1，topic 状态库损坏恢复族：sidecar 重建 + 隔离 quarantine）；分层归属=域服务。
 
 import (
 	"context"
@@ -9,19 +10,23 @@ import (
 	"strings"
 
 	"reasonix/internal/agent"
+	"reasonix/desktop/internal/desktop/session"
+
+	"reasonix/desktop/internal/desktop/tabcore"
+
 	"reasonix/internal/config"
 	"reasonix/internal/topicstate"
 )
 
-func (m *topicStateManager) openTopicStoreWithRecovery(ctx context.Context, scope *topicStateScope) (*topicstate.Store, error) {
+func (m *TopicStateManager) openTopicStoreWithRecovery(ctx context.Context, scope *topicStateScope) (*topicstate.Store, error) {
 	store, err := topicstate.Open(ctx, scope.path)
 	if err == nil || !topicstate.IsCorruptionError(err) {
 		return store, err
 	}
 	recovered, recoveryErr := recoverTopicRecordsFromSessions(scope.root)
-	hasLegacy := legacyTopicFilesExist(scope.root)
+	hasLegacy := LegacyTopicFilesExist(scope.root)
 	if recoveryErr != nil {
-		slog.Warn("desktop: topic session recovery source incomplete", "scope", topicScopeKind(scope.root), "error_type", topicStateErrorType(recoveryErr))
+		slog.Warn("desktop: topic session recovery source incomplete", "scope", TopicScopeKind(scope.root), "error_type", TopicStateErrorType(recoveryErr))
 	}
 	if !hasLegacy && len(recovered) == 0 {
 		return nil, err
@@ -30,7 +35,7 @@ func (m *topicStateManager) openTopicStoreWithRecovery(ctx context.Context, scop
 	if quarantineErr != nil {
 		return nil, fmt.Errorf("preserve corrupt topic database: %w", quarantineErr)
 	}
-	slog.Warn("desktop: rebuilt corrupt topic state", "scope", topicScopeKind(scope.root), "records", len(recovered), "legacy", hasLegacy, "quarantined", filepath.Base(quarantined))
+	slog.Warn("desktop: rebuilt corrupt topic state", "scope", TopicScopeKind(scope.root), "records", len(recovered), "legacy", hasLegacy, "quarantined", filepath.Base(quarantined))
 	store, err = topicstate.Open(ctx, scope.path)
 	if err != nil || len(recovered) == 0 {
 		return store, err
@@ -47,7 +52,7 @@ func (m *topicStateManager) openTopicStoreWithRecovery(ctx context.Context, scop
 // corrupt database is quarantined, and never turns transcript text into a new
 // authority source.
 func recoverTopicRecordsFromSessions(workspaceRoot string) (map[string]topicstate.Record, error) {
-	workspaceRoot = normalizeProjectRoot(workspaceRoot)
+	workspaceRoot = callNormalizeProjectRoot(workspaceRoot)
 	dirs := topicRecoverySessionDirs(workspaceRoot)
 	deleted := deletedTopicSet()
 	records := map[string]topicstate.Record{}
@@ -58,24 +63,24 @@ func recoverTopicRecordsFromSessions(workspaceRoot string) (map[string]topicstat
 			recoveryErr = errors.Join(recoveryErr, err)
 			continue
 		}
-		sessionTitles := loadSessionTitles(dir)
+		sessionTitles := session.LoadSessionTitles(dir)
 		for _, info := range infos {
 			topicID := strings.TrimSpace(info.TopicID)
 			if topicID == "" || deleted[topicID] || !topicRecoveryInfoMatchesScope(info, workspaceRoot) {
 				continue
 			}
-			title := topicTitleFromText(info.TopicTitle)
+			title := callTopicTitleFromText(info.TopicTitle)
 			if title == "" {
-				title = topicTitleFromText(sessionTitles[filepath.Base(info.Path)])
+				title = callTopicTitleFromText(sessionTitles[filepath.Base(info.Path)])
 			}
 			if title == "" {
 				continue
 			}
 			record := records[topicID]
 			record.TopicID = topicID
-			if record.Title == "" || isDefaultTopicTitle(record.Title) {
+			if record.Title == "" || callIsDefaultTopicTitle(record.Title) {
 				record.Title = agent.UserPreviewText(title)
-				record.TitleSource = topicTitleSourceManual
+				record.TitleSource = tabcore.TopicTitleSourceManual
 			}
 			createdAt := info.CreatedAt.UnixMilli()
 			if createdAt > 0 && (record.CreatedAtMS == 0 || createdAt < record.CreatedAtMS) {
@@ -89,10 +94,10 @@ func recoverTopicRecordsFromSessions(workspaceRoot string) (map[string]topicstat
 
 func topicRecoverySessionDirs(workspaceRoot string) []string {
 	if workspaceRoot != "" {
-		return []string{desktopSessionDir(workspaceRoot)}
+		return []string{callDesktopSessionDir(workspaceRoot)}
 	}
-	dirs := []string{config.SessionDir(), desktopSessionDir(globalWorkspaceRoot())}
-	if sameDesktopPath(dirs[0], dirs[1]) {
+	dirs := []string{config.SessionDir(), callDesktopSessionDir(callGlobalWorkspaceRoot())}
+	if tabcore.SameDesktopPath(dirs[0], dirs[1]) {
 		return dirs[:1]
 	}
 	return dirs
@@ -102,5 +107,5 @@ func topicRecoveryInfoMatchesScope(info agent.SessionOrderInfo, workspaceRoot st
 	if workspaceRoot == "" {
 		return strings.TrimSpace(info.Scope) != "project" && strings.TrimSpace(info.WorkspaceRoot) == ""
 	}
-	return strings.TrimSpace(info.Scope) == "project" && sameProjectRoot(info.WorkspaceRoot, workspaceRoot)
+	return strings.TrimSpace(info.Scope) == "project" && callSameProjectRoot(info.WorkspaceRoot, workspaceRoot)
 }

@@ -53,9 +53,7 @@ func TestListProjectTreeSkipsRemoteTopicState(t *testing.T) {
 		t.Fatal("compatibility tree omitted the remote project group")
 	}
 
-	desktopTopicState.mu.Lock()
-	opened := desktopTopicState.scopes[config.DesktopTopicStatePath(remoteRoot)] != nil
-	desktopTopicState.mu.Unlock()
+	opened := desktopTopicState.ScopeOpenedForTest(remoteRoot)
 	if opened {
 		t.Fatalf("compatibility tree opened local topic state for virtual root %q", remoteRoot)
 	}

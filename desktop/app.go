@@ -17,12 +17,13 @@ import (
 	"reasonix/desktop/internal/desktop/appstate"
 	"reasonix/desktop/internal/desktop/botapp"
 	"reasonix/desktop/internal/desktop/procutil"
+	"reasonix/desktop/internal/desktop/topic"
 )
 
 type App struct {
 	ctx          context.Context
 	workspaceHub *workspaceChangeHub
-	topicState   *topicStateManager
+	topicState   *topic.TopicStateManager
 	// topicTitleMutationMu keeps the authoritative title commit and its Tab /
 	// session-sidecar publication in the same order for manual and automatic
 	// renames. It is never held by generic topic-state reads or other metadata.

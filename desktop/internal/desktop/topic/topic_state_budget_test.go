@@ -1,15 +1,18 @@
-package main
+package topic
+
+// 随迁自根（tl2013 波1，纯域测试）；分层归属=域服务包内测试。
 
 import (
+	"reasonix/desktop/internal/desktop/tabcore"
 	"context"
 	"errors"
 	"testing"
 )
 
 func TestTopicMutationBudgetStartsAfterStorePreparation(t *testing.T) {
-	isolateDesktopUserDirs(t)
-	manager := newTopicStateManager()
-	t.Cleanup(manager.close)
+	isolateTopicTestDirs(t)
+	manager := NewTopicStateManager()
+	t.Cleanup(manager.Close)
 	root := t.TempDir()
 	var operation context.Context
 	manager.operationContext = func() (context.Context, context.CancelFunc) {
@@ -22,33 +25,33 @@ func TestTopicMutationBudgetStartsAfterStorePreparation(t *testing.T) {
 		}
 		return ctx, cancel
 	}
-	if err := manager.setTitle(root, "topic-budget", "Prepared first", topicTitleSourceManual); err != nil {
+	if err := manager.SetTitle(root, "topic-budget", "Prepared first", tabcore.TopicTitleSourceManual); err != nil {
 		t.Fatalf("title mutation received a pre-preparation deadline: %v", err)
 	}
 	if operation == nil || !errors.Is(operation.Err(), context.Canceled) {
 		t.Fatal("completed mutation did not release its context")
 	}
-	snapshot, err := manager.snapshot(root)
+	snapshot, err := manager.Snapshot(root)
 	if err != nil || snapshot.Records["topic-budget"].Title != "Prepared first" {
 		t.Fatalf("title was not committed: %+v, %v", snapshot, err)
 	}
 }
 
 func TestTopicMutationStillHonorsExpiredOperationBudget(t *testing.T) {
-	isolateDesktopUserDirs(t)
-	manager := newTopicStateManager()
-	t.Cleanup(manager.close)
+	isolateTopicTestDirs(t)
+	manager := NewTopicStateManager()
+	t.Cleanup(manager.Close)
 	manager.operationContext = func() (context.Context, context.CancelFunc) {
 		ctx, cancel := context.WithCancel(context.Background())
 		cancel()
 		return ctx, cancel
 	}
 	root := t.TempDir()
-	err := manager.setTitle(root, "cancelled", "must not commit", topicTitleSourceManual)
+	err := manager.SetTitle(root, "cancelled", "must not commit", tabcore.TopicTitleSourceManual)
 	if !errors.Is(err, context.Canceled) {
 		t.Fatalf("expired mutation budget was ignored: %v", err)
 	}
-	snapshot, err := manager.snapshot(root)
+	snapshot, err := manager.Snapshot(root)
 	if err != nil {
 		t.Fatal(err)
 	}

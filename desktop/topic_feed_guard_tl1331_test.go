@@ -205,7 +205,7 @@ func TestSyncMetadataFeedSetEqualsRegisteredSetTL1331(t *testing.T) {
 		t.Fatalf("register global topic: %v", err)
 	}
 	projectID := "topic_feed_registered_project"
-	if err := registerTopic("project", projectRoot, topicRegisterOpts{ensureProject: true}, projectID); err != nil {
+	if err := registerTopic("project", projectRoot, topicRegisterOpts{EnsureProject: true}, projectID); err != nil {
 		t.Fatalf("register project topic: %v", err)
 	}
 	if err := setTopicTitle(projectRoot, projectID, "项目正主"); err != nil {

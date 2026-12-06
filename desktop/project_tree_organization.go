@@ -523,7 +523,7 @@ func (a *App) fileHeartbeatTopics(groups []desktopGroup) []desktopGroup {
 	if a == nil || a.topicState == nil {
 		return groups
 	}
-	snapshot, err := a.topicState.snapshot("")
+	snapshot, err := a.topicState.Snapshot("")
 	if err != nil || len(snapshot.Records) == 0 {
 		return groups
 	}

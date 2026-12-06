@@ -149,10 +149,10 @@ func migrateFixture(t *testing.T, app *App, globalDir string) {
 	if err := registerTopic("global", "", topicRegisterOpts{}, "topic-a", "topic-b"); err != nil {
 		t.Fatalf("register topics: %v", err)
 	}
-	if err := desktopTopicState.setTitle("", "topic-a", "T-topic-a", topicTitleSourceManual); err != nil {
+	if err := desktopTopicState.SetTitle("", "topic-a", "T-topic-a", topicTitleSourceManual); err != nil {
 		t.Fatalf("seed title topic-a: %v", err)
 	}
-	if err := desktopTopicState.setTitle("", "topic-b", "T-topic-b", topicTitleSourceManual); err != nil {
+	if err := desktopTopicState.SetTitle("", "topic-b", "T-topic-b", topicTitleSourceManual); err != nil {
 		t.Fatalf("seed title topic-b: %v", err)
 	}
 	writeMigrateSession(t, globalDir, "20261111-090000-a.jsonl", "topic-a")
@@ -368,7 +368,7 @@ func TestMigratedHeartbeatTopicNotRefiledIntoGlobalHeartbeatGroup(t *testing.T) 
 	if err := registerTopic("global", "", topicRegisterOpts{}, "topic-hb"); err != nil {
 		t.Fatalf("register heartbeat topic: %v", err)
 	}
-	if err := desktopTopicState.markTopicOrigin("", "topic-hb", heartbeat.HeartbeatTopicOrigin, ""); err != nil {
+	if err := desktopTopicState.MarkTopicOrigin("", "topic-hb", heartbeat.HeartbeatTopicOrigin, ""); err != nil {
 		t.Fatalf("mark heartbeat origin: %v", err)
 	}
 
@@ -432,7 +432,7 @@ func TestMigrateSessionGroupBetweenProjectsRewritesIdentities(t *testing.T) {
 	if err := registerTopic("project", srcRoot, topicRegisterOpts{}, "topic-p", "topic-q"); err != nil {
 		t.Fatalf("register project topics: %v", err)
 	}
-	if err := desktopTopicState.setTitle(srcRoot, "topic-p", "T-topic-p", topicTitleSourceManual); err != nil {
+	if err := desktopTopicState.SetTitle(srcRoot, "topic-p", "T-topic-p", topicTitleSourceManual); err != nil {
 		t.Fatalf("seed title topic-p: %v", err)
 	}
 	writeMigrateSessionIdentity(t, srcDir, "20261112-100000-p.jsonl", "topic-p", "project", srcRoot)

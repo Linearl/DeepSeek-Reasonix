@@ -55,7 +55,7 @@ func newHeartbeatHost(app *App) *heartbeat.Host {
 			return meta.ID, nil
 		},
 		MarkTopicOrigin: func(workspaceRoot, topicID, origin, taskID string) error {
-			return app.topicState.markTopicOrigin(workspaceRoot, topicID, origin, taskID)
+			return app.topicState.MarkTopicOrigin(workspaceRoot, topicID, origin, taskID)
 		},
 		TopicDeleted: topicDeletedTombstoned,
 		TopicTabVisible: func(scope, workspaceRoot, topicID string) bool {
@@ -268,10 +268,10 @@ func restoreHeartbeatTopicOrigin(scope, topicID, title string) {
 	// The topic-state store keys global scope by the empty root (the same
 	// normalization ensureTopicIndexedState applies), and the filing collector
 	// snapshots that key.
-	if raw, err := desktopTopicState.autoMetaRaw("", topicID); err == nil && topicOriginIsHeartbeat(raw) {
+	if raw, err := desktopTopicState.AutoMetaRaw("", topicID); err == nil && topicOriginIsHeartbeat(raw) {
 		return // stamp intact, nothing to restore
 	}
-	if err := desktopTopicState.markTopicOrigin("", topicID, heartbeat.HeartbeatTopicOrigin, ""); err != nil {
+	if err := desktopTopicState.MarkTopicOrigin("", topicID, heartbeat.HeartbeatTopicOrigin, ""); err != nil {
 		log.Printf("[heartbeat] restore origin(%q): %v", topicID, err)
 	}
 }
@@ -395,7 +395,7 @@ func heartbeatTopicIsShellOnApp(app *App, topicID, workspaceRoot string) bool {
 		return false
 	}
 	if app.topicState != nil {
-		snap, err := app.topicState.snapshot(workspaceRoot)
+		snap, err := app.topicState.Snapshot(workspaceRoot)
 		if err == nil {
 			if rec, ok := snap.Records[topicID]; ok {
 				return rec.CreatedAtMS == 0

@@ -13,7 +13,7 @@ import (
 // 且收点在改盘后同步 internal/topicregistry 唯一归属索引（读侧直查可见）。
 
 // TestRegisterTopicFunnelRegistersAndSyncsIndex 钉：registerTopic 落盘的
-// 同时索引可见（OwnerOf 直查命中，scope/root/pinned 与登记一致）。
+// 同时索引可见（topicRegistryOwnerOf 直查命中，scope/root/pinned 与登记一致）。
 func TestRegisterTopicFunnelRegistersAndSyncsIndex(t *testing.T) {
 	isolateDesktopUserDirs(t)
 	projectRoot := t.TempDir()
@@ -31,7 +31,7 @@ func TestRegisterTopicFunnelRegistersAndSyncsIndex(t *testing.T) {
 		t.Fatalf("index owner = %+v ok=%v, want global", owner, ok)
 	}
 
-	if err := registerTopic("project", projectRoot, topicRegisterOpts{ensureProject: true}, topicID); err != nil {
+	if err := registerTopic("project", projectRoot, topicRegisterOpts{EnsureProject: true}, topicID); err != nil {
 		t.Fatalf("register project: %v", err)
 	}
 	owner, ok = topicRegistryOwnerOf(topicID)
@@ -54,7 +54,7 @@ func TestRegisterTopicRespectsTombstones(t *testing.T) {
 	if err := registerTopic("global", "", topicRegisterOpts{}, topicID); err != nil {
 		t.Fatalf("seed register: %v", err)
 	}
-	if err := unregisterTopic(topicID, topicUnregisterOpts{tombstone: true}); err != nil {
+	if err := unregisterTopic(topicID, topicUnregisterOpts{Tombstone: true}); err != nil {
 		t.Fatalf("unregister: %v", err)
 	}
 	f := loadProjectsFile()
@@ -63,7 +63,7 @@ func TestRegisterTopicRespectsTombstones(t *testing.T) {
 	}
 
 	// 扫描补登（respectTombstones）：不复活。
-	if err := registerTopic("global", "", topicRegisterOpts{respectTombstones: true}, topicID); err != nil {
+	if err := registerTopic("global", "", topicRegisterOpts{RespectTombstones: true}, topicID); err != nil {
 		t.Fatalf("batch register: %v", err)
 	}
 	f = loadProjectsFile()
@@ -101,7 +101,7 @@ func TestUnregisterTopicScopedNoTombstone(t *testing.T) {
 	}
 
 	if err := unregisterTopic(topicID, topicUnregisterOpts{
-		onlyScope: &topicScopeRef{scope: "project", root: projectRoot},
+		OnlyScope: &topicScopeRef{Scope: "project", Root: projectRoot},
 	}); err != nil {
 		t.Fatalf("scoped unregister: %v", err)
 	}
@@ -136,7 +136,7 @@ func TestRegisterTopicPinUpdateInPlace(t *testing.T) {
 	f := loadProjectsFile()
 	orderBefore := append([]string(nil), f.GlobalTopics...)
 
-	if err := registerTopic("global", "", topicRegisterOpts{pinUpdate: true, pinned: true}, topicID); err != nil {
+	if err := registerTopic("global", "", topicRegisterOpts{PinUpdate: true, Pinned: true}, topicID); err != nil {
 		t.Fatalf("pin: %v", err)
 	}
 	f = loadProjectsFile()
@@ -151,7 +151,7 @@ func TestRegisterTopicPinUpdateInPlace(t *testing.T) {
 		t.Fatalf("index pinned state = %+v ok=%v, want pinned", owner, ok)
 	}
 
-	if err := registerTopic("global", "", topicRegisterOpts{pinUpdate: true, pinned: false}, topicID); err != nil {
+	if err := registerTopic("global", "", topicRegisterOpts{PinUpdate: true, Pinned: false}, topicID); err != nil {
 		t.Fatalf("unpin: %v", err)
 	}
 	if f := loadProjectsFile(); containsDesktopString(f.GlobalPinnedTopics, topicID) {
