@@ -10,7 +10,6 @@ import (
 	"sync/atomic"
 	"time"
 
-	"reasonix/desktop/internal/desktop/procutil"
 	"reasonix/internal/config"
 )
 
@@ -65,66 +64,9 @@ func readWindowRestoreState() (windowRestoreState, error) {
 	return state, nil
 }
 
-func (a *App) observeIncompleteWindowRestore() {
-	if !windowRestoreDiagnosticsSupported() {
-		return
-	}
-	windowRestoreMu.Lock()
-	state, err := readWindowRestoreState()
-	if err != nil {
-		windowRestoreMu.Unlock()
-		return
-	}
-	if state.PID > 0 && windowRestoreOwnerAlive(state.PID) {
-		windowRestoreMu.Unlock()
-		return
-	}
-	_ = os.Remove(windowRestoreStatePath())
-	windowRestoreMu.Unlock()
-	if state.TimeoutReported {
-		return
-	}
-	_ = writePendingReport(windowRestoreFailureReport("incomplete", state.Source, state.StartedAt), true)
-	a.recordDiagnosticMetric("desktop_restore", "incomplete")
-}
 
-func (a *App) showMainWindowFrom(source string) {
-	if a.ctx == nil {
-		return
-	}
-	if !windowRestoreDiagnosticsSupported() {
-		if a.desktopShell.coordinator != nil {
-			a.desktopShell.coordinator.Present(source)
-		} else {
-			applyDesktopPresentPlan(a.ctx, desktopPresentPlanFor("", a.BackgroundMaximised.Swap(false)))
-		}
-		a.kickDeferredRebuildRetry()
-		return
-	}
 
-	windowRestoreMu.Lock()
-	attemptID := windowRestoreSequence.Add(1)
-	state := windowRestoreState{
-		SchemaVersion: windowRestoreStateVersion,
-		PID:           os.Getpid(),
-		AttemptID:     attemptID,
-		Source:        metricBucket(source),
-		StartedAt:     time.Now().UTC().Format(time.RFC3339Nano),
-	}
-	_ = writeWindowRestoreState(state)
-	windowRestoreMu.Unlock()
 
-	if a.desktopShell.coordinator != nil {
-		a.desktopShell.coordinator.Present(source)
-	} else {
-		applyDesktopPresentPlan(a.ctx, desktopPresentPlanFor("", a.BackgroundMaximised.Swap(false)))
-	}
-	procutil.GoSafe("windowRestoreMonitor", func() {
-		restored := waitForWindowRestoreConfirmation()
-		a.completeWindowRestoreAttempt(attemptID, state, restored)
-	}, a.panicSink)
-	a.kickDeferredRebuildRetry()
-}
 
 func waitForWindowRestoreConfirmation() bool {
 	ticker := time.NewTicker(windowRestorePollInterval)
@@ -150,28 +92,7 @@ func awaitWindowRestoreConfirmation(confirmed func() bool, ticks, deadline <-cha
 	}
 }
 
-func (a *App) completeWindowRestoreAttempt(attemptID uint64, state windowRestoreState, restored bool) {
-	metric := "success"
-	windowRestoreMu.Lock()
-	if windowRestoreSequence.Load() != attemptID {
-		windowRestoreMu.Unlock()
-		return
-	}
-	if restored {
-		_ = os.Remove(windowRestoreStatePath())
-	} else {
-		metric = "timeout"
-		if writePendingReport(windowRestoreFailureReport("timeout", state.Source, state.StartedAt), true) {
-			state.TimeoutReported = true
-			_ = writeWindowRestoreState(state)
-		}
-	}
-	windowRestoreMu.Unlock()
-	a.recordDiagnosticMetric("desktop_restore", metric)
-	if !restored {
-		showWindowRestoreFailure(a)
-	}
-}
+
 
 func windowRestoreFailureReport(kind, source, startedAt string) crashReport {
 	kind = metricBucket(kind)

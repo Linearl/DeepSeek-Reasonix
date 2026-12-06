@@ -9,7 +9,4 @@ import (
 // 保持 main 侧引用与 wails 绑定模型名零漂移。
 type DesktopWindowState = window.DesktopWindowState
 
-// SaveWindowState 是前端调用的绑定方法；几何只在落盘校验后持久化。
-func (a *App) SaveWindowState(state DesktopWindowState) error {
-	return window.SaveWindowState(state)
-}
+

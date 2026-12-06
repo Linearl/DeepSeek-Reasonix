@@ -21,85 +21,33 @@ type (
 	ThemeImportResult   = theme.ThemeImportResult
 )
 
-func (a *App) ListThemePacks() ([]ThemePackView, error) {
-	return theme.ListThemePacks(a.SetDesktopAppearance)
-}
 
-// GetActiveThemePack returns the currently enabled pack (nil pack when none).
-func (a *App) GetActiveThemePack() (ThemeActiveView, error) {
-	return theme.GetActiveThemePack(a.SetDesktopAppearance)
-}
 
-// GetThemeExperience returns the unified appearance state for overview + gallery.
-func (a *App) GetThemeExperience() (ThemeExperienceView, error) {
-	return theme.GetThemeExperience(a.SetDesktopAppearance)
-}
 
-// ActivateThemePack enables an official, user or plugin theme. Empty id clears
-// the pack (same as DisableThemePack). Base style ids are rejected — use
-// ActivateBaseStyle. Plugin theme ids (plugin:<plugin>:<theme>) persist in
-// full so a later plugin reinstall can restore the theme.
-func (a *App) ActivateThemePack(id string) error {
-	return theme.ActivateThemePack(a.SetDesktopAppearance, id)
-}
 
-// ActivateBaseStyle writes the base color direction and clears any active pack.
-// Theme mode (auto/light/dark), fonts and zoom are preserved.
-func (a *App) ActivateBaseStyle(style string) error {
-	return theme.ActivateBaseStyle(a.SetDesktopAppearance, style)
-}
 
-// DisableThemePack clears the active pack and restores the configured base style.
-// Theme mode, fonts and zoom are preserved.
-func (a *App) DisableThemePack() error {
-	return theme.DisableThemePack(a.SetDesktopAppearance)
-}
 
-// RestoreGraphiteAppearance disables any pack and sets base style to Graphite.
-// Theme mode, fonts and zoom are preserved.
-func (a *App) RestoreGraphiteAppearance() error {
-	return theme.RestoreGraphiteAppearance(a.SetDesktopAppearance)
-}
 
-// ResetThemePack is a compatibility wrapper for older frontends.
-// Prefer DisableThemePack or RestoreGraphiteAppearance.
-func (a *App) ResetThemePack() error {
-	return a.DisableThemePack()
-}
 
-// SaveThemePack creates or updates a user theme from the editor payload.
-func (a *App) SaveThemePack(input ThemeSaveInput) (ThemePackView, error) {
-	return theme.SaveThemePack(a.SetDesktopAppearance, input)
-}
 
-// DeleteThemePack removes a user theme. Active theme falls back to none (Graphite path).
-func (a *App) DeleteThemePack(id string) error {
-	return theme.DeleteThemePack(id)
-}
 
-// CopyThemePack duplicates a base, official or user theme into a new user theme id.
-func (a *App) CopyThemePack(sourceID, newID, newName string) (ThemePackView, error) {
-	return theme.CopyThemePack(sourceID, newID, newName)
-}
 
-// ImportThemePack opens a file dialog (or uses sourcePath in tests) and imports a ZIP.
-// When replace is false and the id exists, the extract is kept as a pending import
-// (NeedsReplace=true) so a subsequent ImportThemePack("", true) publishes without
-// re-opening the file dialog. Host paths never leave the Go side.
-func (a *App) ImportThemePack(sourcePath string, replace bool) (ThemeImportResult, error) {
-	return theme.ImportThemePack(a.ctx, a.SetDesktopAppearance, sourcePath, replace)
-}
 
-// ExportThemePack writes the theme to a user-selected destination.
-func (a *App) ExportThemePack(id, destPath string) (string, error) {
-	return theme.ExportThemePack(a.ctx, id, destPath)
-}
 
-// PickThemeBackground opens a native file dialog for a local background image.
-// Returns a data URL for the editor preview — never exposes the absolute path.
-func (a *App) PickThemeBackground() (string, error) {
-	return theme.PickThemeBackground(a.ctx)
-}
+
+
+
+
+
+
+
+
+
+
+
+
+
+
 
 // themeAssetMiddleware 喂 wails Middleware 选项——**刻意不做成 App 导出方法**
 // （tl2009 合并随件）：Wails 会为每个导出 App 方法生成前端绑定，而

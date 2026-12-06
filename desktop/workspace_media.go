@@ -1,16 +1,12 @@
 package main
 
 import (
-	"bytes"
 	"crypto/rand"
 	"encoding/hex"
 	"errors"
 	"io"
-	"mime"
-	"net/http"
 	"os"
 	"reasonix/desktop/internal/desktop/remote"
-	"strings"
 	"sync"
 	"time"
 )
@@ -143,89 +139,6 @@ func (s *mediaTokenStore) get(token string) *mediaTokenEntry {
 	return e
 }
 
-func (a *App) ensureMediaTokenStore() *mediaTokenStore {
-	a.mu.Lock()
-	defer a.mu.Unlock()
-	if a.mediaTokens == nil {
-		a.mediaTokens = newMediaTokenStore()
-	}
-	return a.mediaTokens
-}
 
-// workspaceMediaMiddleware serves only files whose identity still matches the
-// regular file authorized when the short-lived token was minted.
-func (a *App) workspaceMediaMiddleware() func(http.Handler) http.Handler {
-	return func(next http.Handler) http.Handler {
-		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-			const prefix = "/__reasonix_workspace_media/"
-			if !strings.HasPrefix(r.URL.Path, prefix) {
-				next.ServeHTTP(w, r)
-				return
-			}
-			if r.Method != http.MethodGet && r.Method != http.MethodHead {
-				w.WriteHeader(http.StatusMethodNotAllowed)
-				return
-			}
 
-			parts := strings.SplitN(strings.TrimPrefix(r.URL.Path, prefix), "/", 2)
-			if len(parts) == 0 || parts[0] == "" {
-				http.NotFound(w, r)
-				return
-			}
-			entry := a.ensureMediaTokenStore().get(parts[0])
-			if entry == nil {
-				http.NotFound(w, r)
-				return
-			}
 
-			f, err := os.Open(entry.absPath)
-			if err != nil {
-				http.NotFound(w, r)
-				return
-			}
-			defer f.Close()
-			opened, err := f.Stat()
-			if err != nil || entry.identity == nil || !opened.Mode().IsRegular() || !os.SameFile(entry.identity, opened) {
-				http.NotFound(w, r)
-				return
-			}
-			content := io.ReadSeeker(f)
-			if entry.markdownImage {
-				snapshot, snapshotErr := readValidatedMarkdownImageSnapshot(f, entry.mime, opened.Size())
-				if snapshotErr != nil {
-					if errors.Is(snapshotErr, desktopremote.ErrMarkdownImageTooLarge) {
-						http.Error(w, "markdown image exceeds the decode budget", http.StatusRequestEntityTooLarge)
-					} else {
-						http.Error(w, "markdown image is invalid", http.StatusUnsupportedMediaType)
-					}
-					return
-				}
-				content = bytes.NewReader(snapshot)
-			}
-
-			w.Header().Set("Content-Type", entry.mime)
-			w.Header().Set("Content-Disposition", mime.FormatMediaType("inline", map[string]string{"filename": entry.filename}))
-			w.Header().Set("X-Content-Type-Options", "nosniff")
-			w.Header().Set("Cache-Control", "private, max-age=600")
-			if entry.kind == "image" {
-				w.Header().Set("Content-Security-Policy", "default-src 'none'; sandbox")
-				w.Header().Set("Cross-Origin-Resource-Policy", "same-origin")
-				w.Header().Set("Referrer-Policy", "no-referrer")
-			}
-			// HTML previews (tl 1110) ride the same token route but must never
-			// carry a script-executing response: the route is same-origin with
-			// the app shell, so a served <script> could reach the parent window.
-			// Defense in depth behind the iframe sandbox attribute: the sandbox
-			// directive forces the document into an opaque origin regardless of
-			// what the embedding iframe declares, so a bug widening the iframe
-			// sandbox still cannot hand the page a same-origin handle on the
-			// app. Inline style/image allowances keep static HTML rendering.
-			if entry.kind == "html" {
-				w.Header().Set("Content-Security-Policy", "default-src 'none'; style-src 'unsafe-inline'; img-src data:; sandbox")
-				w.Header().Set("Cross-Origin-Resource-Policy", "same-origin")
-				w.Header().Set("Referrer-Policy", "no-referrer")
-			}
-			http.ServeContent(w, r, entry.filename, entry.modTime, content)
-		})
-	}
-}
