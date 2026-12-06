@@ -1,4 +1,5 @@
 package topic
+
 // 迁移自根（tl2013 波1，legacy→topic 迁移签名标记族）；分层归属=域服务。
 
 import (
