@@ -22,6 +22,7 @@ import (
 	"github.com/wailsapp/wails/v2/pkg/runtime"
 
 	"reasonix/desktop/internal/desktop/procutil"
+	"reasonix/desktop/internal/desktop/session"
 	"reasonix/internal/agent"
 	"reasonix/internal/config"
 	"reasonix/internal/control"
@@ -77,6 +78,7 @@ func NewApp() *App {
 			Cleanup: map[string]struct{}{},
 			Merge:   map[string]struct{}{},
 		},
+		takeover: session.NewTakeoverRegistry(),
 	}
 	// Task 36: remote takeover requests prompt the user instead of yielding
 	// silently, and serve's device lease is observed for runtime read-only.

@@ -5,6 +5,7 @@ import (
 	"runtime"
 	"testing"
 
+	"reasonix/desktop/internal/desktop/session"
 	"reasonix/internal/control"
 )
 
@@ -33,7 +34,7 @@ func TestForkTriggerRowsMatchDesktopFunctions(t *testing.T) {
 		{(*App).prepareRemovedSessionRuntimes, "session_remove"},
 		{(*App).removeWorkspaceSessions, "session_remove"},
 		{(*App).releaseDetachedSession, "idle_release"},
-		{(*takeoverMirror).demote, "takeover"},
+		{(*session.TakeoverMirror).Demote, "takeover"},
 		{(*App).shutdownBody, "shutdown"},
 	}
 	for _, row := range rows {
