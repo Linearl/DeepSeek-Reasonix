@@ -1,6 +1,6 @@
 ---
 name: ll-tasklist-management
-description: tasklist（tl）操作速查——agent 无内置 tasklist 工具时用本技能操作任务库：子命令（add/set/show/list/search/doctor/commit）、状态语义 v2（pending→in_progress→done→verified，关闭=verified 取消=cancelled）、回写纪律与禁裸 sqlite、禁预写件号、判 done 真伪的查重三查、常见踩坑。当用户说"更新 tl / 回写任务状态 / 立项 / tl add / 查任务 / 关闭任务"或需要管理任务清单时使用。
+description: tasklist（tl）操作速查——agent 无内置 tasklist 工具时用本技能操作任务库：子命令（add/set/show/list/search/doctor/commit）、状态语义 v2（pending→in_progress→done→verified，done=zcode 交付待验收、watching=被动观察项两周观察期、关闭=verified 取消=cancelled）、回写纪律与禁裸 sqlite、禁预写件号、判 done 真伪的查重三查、常见踩坑。当用户说"更新 tl / 回写任务状态 / 立项 / tl add / 查任务 / 关闭任务"或需要管理任务清单时使用。
 ---
 
 # ll-tasklist-management（tasklist/tl 操作速查）
@@ -36,8 +36,9 @@ description: tasklist（tl）操作速查——agent 无内置 tasklist 工具�
 
 ## 3. 状态语义 v2（全会话遵守）
 
-`pending → in_progress → done → **verified**（最终态）`
+`pending → in_progress → done → **verified**（最终态）`；旁路态 `watching`（观察中）/`partial`/`blocked`/`cancelled`
 
+- **分层变更者（20261206 用户拍板）**：`done`=**开发交付态/待验收**（zcode 滚合回板时标，只动到 done）；`watching`=**被动观察项专用**（rx 从 done 分类转入，tl.py 原生 8 态）；`verified`=**仅 rx** 升级——普通件 done→verified（装机+初步验证），**观察项 done→watching→满两周观察期无复发→verified**；没做完不标 done（tl2014 G 批未开工被误标判例）。
 - **done=做完非终态**；verified=验收通过（由用户验收升级）。
 - **「关闭/关闭吧」= verified**（不是 cancelled！用户 20261006 纠偏）；**只有「取消/不做了」才 = cancelled**。
 - **r2/r3 返修件（同域 ≥2 轮打回）升 verified 前必须复现用户原始报障路径一次**（复盘 S3：测试绿≠用户场景覆盖，1255「41/0 全绿用户实锤仍跳」判例）。
@@ -59,6 +60,7 @@ tl 状态可能失真（回板 DONE≠主线已含）。三查：
 ## 6. 常见踩坑
 
 - `--prio` 别名才是 `--priority` 不认（反向：参数名就是 `--prio`）。
+- **`tl list` 恒显 `显示/总数 条`**（20261206 工具改进：截断时带「已截断——加 --limit N 看全量」提示）——默认 limit=40 仍会截断，但总数可见不再误判；普查要全量行仍加 `--limit 200`。
 - status 参数必须英文（`done/verified/…`），中文显示名只在输出层。
 - 长正文/含反引号：**必须 `--body-file`**（shell 会吞反引号）。
 - 改完提示 `tl export 刷新视图` 属正常（xlsx 视图需手动刷新）。

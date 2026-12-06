@@ -442,9 +442,13 @@ def cmd_list(a) -> int:
             q += " AND domain LIKE ?"; vals.append("%" + a.domain + "%")
         if a.prio:
             q += " AND prio_mark LIKE ?"; vals.append("%" + a.prio + "%")
+        total = c.execute("SELECT COUNT(*) FROM (" + q + ")", vals).fetchone()[0]
         q += " ORDER BY num DESC" + (" LIMIT %d" % a.limit if a.limit else "")
         rows = c.execute(q, vals).fetchall()
-        print("%d 条" % len(rows))
+        if a.limit and len(rows) < total:
+            print("%d/%d 条（已截断——加 --limit %d 看全量）" % (len(rows), total, total))
+        else:
+            print("%d/%d 条" % (len(rows), total))
         for r in rows:
             n, st, pr, dm, ti = _fmt(r)
             print("  %4s  %-10s %-4s %-16s %s" % (n, st, pr, dm, ti[:70]))
