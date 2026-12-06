@@ -14,7 +14,6 @@ import (
 	"sync/atomic"
 	"time"
 
-	"reasonix/desktop/internal/desktop/procutil"
 	"reasonix/internal/config"
 	"reasonix/internal/netclient"
 	"reasonix/internal/remote"
@@ -201,163 +200,30 @@ type remoteKernel interface {
 
 // ── App wiring ──
 
-func (a *App) remoteRT() (remoteKernel, error) {
-	a.remoteMu.Lock()
-	defer a.remoteMu.Unlock()
-	if a.remoteRuntime != nil {
-		return a.remoteRuntime, nil
-	}
-	mgr := newDesktopRemoteManager(a)
-	a.remoteRuntime = mgr
-	return mgr, nil
-}
 
-func (a *App) stopRemoteRuntime() {
-	a.remoteMu.Lock()
-	rt := a.remoteRuntime
-	a.remoteRuntime = nil
-	a.remoteMu.Unlock()
-	if rt != nil {
-		_ = rt.Close()
-	}
-	a.closeCredentialProxy()
-}
 
-// remoteEventSink implementation on *App.
-func (a *App) onStatus(s RemoteConnectionStatusView) {
-	a.emitRemoteEvent("remote:status", s)
-	a.remoteTabsHostStatus(s.HostID, s.State, s.Error)
-	// Close web windows after terminal SSH failures; transient reconnects keep
-	// them open while the status event explains the failure.
-	if s.State == "stopped" && s.Error != "" {
-		// Status callbacks may run while desktopRemoteManager.Mu is held, so never
-		// wait on the host lifecycle mutex here. Capturing the generation before
-		// queueing makes a later explicit reconnect/open supersede this close.
-		op := a.beginRemoteWindowHostOperation(s.HostID)
-		procutil.GoSafe("remoteWindowTerminalClose", func() {
-			_ = op.run(func(func() bool) error {
-				a.closeRemoteWindowForHost(s.HostID)
-				return nil
-			})
-		}, a.panicSink)
-		return
-	}
-	// After a reconnect the loopback tunnel rebinds to a new port. Re-point an
-	// open web window at the fresh Serve URL so it stays usable.
-	if s.State == "connected" && a.hasRemoteWindow(s.HostID) {
-		a.refreshRemoteWindowAfterReconnect(s.HostID)
-	}
-}
 
-// refreshRemoteWindowAfterReconnect re-establishes the Serve forward after an
-// SSH reconnect and navigates the host's web window to the new loopback URL.
-// The remote Serve process is reused, so this is a cheap state probe when the
-// tunnel already rebinding — the window is kept regardless of failure, and the
-// user can reopen it if the Serve itself went away.
-func (a *App) refreshRemoteWindowAfterReconnect(hostID string) {
-	op := a.beginRemoteWindowHostOperation(hostID)
-	procutil.GoSafe("remoteWindowReconnect", func() {
-		_ = op.run(func(current func() bool) error {
-			rt, err := a.remoteRT()
-			if err != nil {
-				return nil
-			}
-			ws := a.remoteWindowWorkspace(hostID)
-			if strings.TrimSpace(ws) == "" {
-				// Window opened before workspace tracking: fall back to the
-				// host's last workspace.
-				ws = a.RemoteLastWorkspace(hostID)
-			}
-			if strings.TrimSpace(ws) == "" {
-				return nil
-			}
-			status := rt.ServerStatus(hostID, ws)
-			if status.State != "ready" {
-				return nil
-			}
-			view, token, err := rt.EnsureServer(a.bootContext(), hostID, ws)
-			if err != nil || view.State != "ready" || view.LocalURL == "" || !current() {
-				return nil
-			}
-			if !a.hasRemoteWindow(hostID) {
-				return nil
-			}
-			_ = a.openRemoteWindowForHost(hostID, ws, serveURLWithToken(view.LocalURL, token))
-			return nil
-		})
-	}, a.panicSink)
-}
 
-func (a *App) onServer(s RemoteServerView) { a.emitRemoteEvent("remote:server", s) }
-func (a *App) onForwards(hostID string, f []RemoteForwardView) {
-	a.emitRemoteEvent("remote:forwards", map[string]any{"hostId": hostID, "forwards": f})
-}
+
+
+
+
+
+
 
 // ── Bound methods ──
 
-func (a *App) RemoteHosts() ([]RemoteHostView, error) {
-	rt, err := a.remoteRT()
-	if err != nil {
-		return nil, err
-	}
-	return rt.Hosts()
-}
 
-func (a *App) AddRemoteHost(in RemoteHostInput) (RemoteHostView, error) {
-	rt, err := a.remoteRT()
-	if err != nil {
-		return RemoteHostView{}, err
-	}
-	return rt.AddHost(in)
-}
 
-func (a *App) UpdateRemoteHost(id string, in RemoteHostInput) (RemoteHostView, error) {
-	rt, err := a.remoteRT()
-	if err != nil {
-		return RemoteHostView{}, err
-	}
-	return rt.UpdateHost(id, in)
-}
 
-func (a *App) RemoveRemoteHost(id string) error {
-	op := a.beginRemoteWindowHostOperation(id)
-	return op.run(func(func() bool) error {
-		rt, err := a.remoteRT()
-		if err != nil {
-			return err
-		}
-		if err := rt.RemoveHost(id); err != nil {
-			return err
-		}
-		if err := a.removeRemoteTabsForHost(id); err != nil {
-			return fmt.Errorf("replace tabs for removed remote host: %w", err)
-		}
-		a.closeRemoteWindowForHost(id)
-		return nil
-	})
-}
 
-func (a *App) ScanSSHConfig() ([]RemoteHostInput, error) {
-	rt, err := a.remoteRT()
-	if err != nil {
-		return nil, err
-	}
-	return rt.ScanSSHConfig()
-}
 
-func (a *App) ConnectRemoteHost(id string) error {
-	rt, err := a.remoteRT()
-	if err != nil {
-		return err
-	}
-	if err := rt.Connect(id); err != nil {
-		view := RemoteConnectionStatusView{HostID: id, State: "stopped"}
-		applyRemoteConnectionError(&view, err)
-		a.onStatus(view)
-		return err
-	}
-	return nil
-}
+
+
+
+
+
+
 
 func applyRemoteConnectionError(view *RemoteConnectionStatusView, err error) {
 	if err == nil {
@@ -390,163 +256,33 @@ func applyRemoteConnectionError(view *RemoteConnectionStatusView, err error) {
 	view.ErrorDetails = details
 }
 
-func (a *App) DisconnectRemoteHost(id string) error {
-	op := a.beginRemoteWindowHostOperation(id)
-	return op.run(func(func() bool) error {
-		rt, err := a.remoteRT()
-		if err != nil {
-			return err
-		}
-		if err := rt.Disconnect(id); err != nil {
-			return err
-		}
-		// An explicit disconnect kills the loopback tunnel; close the host's web
-		// window so the user is not left staring at a dead Serve page. The remote
-		// Serve itself stays resident.
-		a.closeRemoteWindowForHost(id)
-		return nil
-	})
-}
 
-func (a *App) RemoteConnectionStatuses() []RemoteConnectionStatusView {
-	rt, err := a.remoteRT()
-	if err != nil {
-		return nil
-	}
-	return rt.Statuses()
-}
 
-func (a *App) ConfirmRemoteHostKey(hostID string, accept bool) error {
-	rt, err := a.remoteRT()
-	if err != nil {
-		return err
-	}
-	return rt.ResolveHostKey(hostID, accept)
-}
 
-// ConfirmRemoteSecret resolves a one-shot interactive SSH credential prompt.
-// The secret is retained only in the connection's in-memory reconnect cache;
-// callers must use the host settings form when they explicitly want storage.
-func (a *App) ConfirmRemoteSecret(hostID, promptID, secret string, accept bool) error {
-	rt, err := a.remoteRT()
-	if err != nil {
-		return err
-	}
-	return rt.ResolveSecret(hostID, promptID, secret, accept)
-}
 
-func (a *App) ListRemoteDir(hostID, path string) ([]RemoteDirEntry, error) {
-	rt, err := a.remoteRT()
-	if err != nil {
-		return nil, err
-	}
-	return rt.ListDir(a.bootContext(), hostID, path)
-}
 
-func (a *App) ReadRemoteFile(hostID, path string) (RemoteFilePreview, error) {
-	rt, err := a.remoteRT()
-	if err != nil {
-		return RemoteFilePreview{}, err
-	}
-	return rt.ReadFile(a.bootContext(), hostID, path)
-}
 
-func (a *App) WriteRemoteFile(hostID, path, body string, expectMtimeUnix int64) (RemoteWriteResult, error) {
-	rt, err := a.remoteRT()
-	if err != nil {
-		return RemoteWriteResult{}, err
-	}
-	return rt.WriteFile(a.bootContext(), hostID, path, body, expectMtimeUnix)
-}
 
-func (a *App) MkdirRemote(hostID, path string) error {
-	rt, err := a.remoteRT()
-	if err != nil {
-		return err
-	}
-	return rt.Mkdir(a.bootContext(), hostID, path)
-}
 
-func (a *App) RenameRemotePath(hostID, oldPath, newPath string) error {
-	rt, err := a.remoteRT()
-	if err != nil {
-		return err
-	}
-	return rt.Rename(a.bootContext(), hostID, oldPath, newPath)
-}
 
-func (a *App) DeleteRemotePath(hostID, path string, recursive bool) error {
-	rt, err := a.remoteRT()
-	if err != nil {
-		return err
-	}
-	return rt.Delete(a.bootContext(), hostID, path, recursive)
-}
 
-func (a *App) RemoteForwards(hostID string) ([]RemoteForwardView, error) {
-	rt, err := a.remoteRT()
-	if err != nil {
-		return nil, err
-	}
-	return rt.Forwards(hostID), nil
-}
 
-func (a *App) AddRemoteForward(hostID string, in RemoteForwardInput) (RemoteForwardView, error) {
-	rt, err := a.remoteRT()
-	if err != nil {
-		return RemoteForwardView{}, err
-	}
-	return rt.AddForward(hostID, in)
-}
 
-func (a *App) RemoveRemoteForward(hostID, forwardID string) error {
-	rt, err := a.remoteRT()
-	if err != nil {
-		return err
-	}
-	return rt.RemoveForward(hostID, forwardID)
-}
 
-// OpenRemoteWorkspace is the idempotent "open remote web" entry: it starts or
-// reuses the target workspace's remote Serve, atomically replaces the loopback
-// tunnel, then opens (or re-points) the host's web window.
-//
-// Two-phase switch contract:
-//   - If Serve/tunnel establishment fails, nothing is touched: the previous
-//     window and tunnel stay exactly as they were, and no workspace is saved.
-//   - Once the new Serve and tunnel are committed, the switch is final. A
-//     window-open failure (spawn error) surfaces to the caller while the Serve
-//     stays ready for the new workspace, and the recorded last workspace
-//     matches the running Serve so the next open reuses it. The previous
-//     window, if any, is left in place; it is re-pointed by the next
-//     successful open (or closed by an explicit disconnect/stop).
-func (a *App) OpenRemoteWorkspace(hostID, workspace string) error {
-	op := a.beginRemoteWindowHostOperation(hostID)
-	return op.run(func(current func() bool) error {
-		rt, err := a.remoteRT()
-		if err != nil {
-			return err
-		}
-		view, token, err := rt.EnsureServer(a.bootContext(), hostID, workspace)
-		if err != nil {
-			return err
-		}
-		// A disconnect, stop, removal, or terminal SSH failure that began while
-		// EnsureServer was in flight owns the final state and must prevent a late
-		// child window from being spawned against its dead tunnel.
-		if !current() {
-			return nil
-		}
-		if view.LocalURL == "" {
-			return fmt.Errorf("remote serve did not report a local URL")
-		}
-		url := serveURLWithToken(view.LocalURL, token)
-		if err := saveLastRemoteWorkspace(hostID, workspace); err != nil {
-			return err
-		}
-		return a.openRemoteWindowForHost(hostID, workspace, url)
-	})
-}
+
+
+
+
+
+
+
+
+
+
+
+
+
+
 
 // serveURLWithToken appends the one-shot Serve token to the first-visit URL.
 // The remote serve converts it to an HttpOnly cookie on the first request and
@@ -558,21 +294,9 @@ func serveURLWithToken(localURL, token string) string {
 	return localURL
 }
 
-func (a *App) RemoteServerStatus(hostID, workspace string) (RemoteServerView, error) {
-	rt, err := a.remoteRT()
-	if err != nil {
-		return RemoteServerView{}, err
-	}
-	return rt.ServerStatus(hostID, workspace), nil
-}
 
-func (a *App) RemoteServerLogs(hostID, workspace string, tailLines int) (string, error) {
-	rt, err := a.remoteRT()
-	if err != nil {
-		return "", err
-	}
-	return rt.ServerLogs(a.bootContext(), hostID, workspace, tailLines)
-}
+
+
 
 // ── desktopRemoteManager: concrete remoteKernel ──
 

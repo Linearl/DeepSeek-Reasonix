@@ -8,16 +8,7 @@ import (
 	"reasonix/internal/remote/bootstrap"
 )
 
-// CheckRemotePlatform verifies the connected host runs a supported OS
-// (Linux/macOS). The connect wizard calls it before directory browsing, so
-// unsupported hosts fail early with one message.
-func (a *App) CheckRemotePlatform(hostID string) error {
-	rt, err := a.remoteRT()
-	if err != nil {
-		return err
-	}
-	return rt.CheckPlatform(a.bootContext(), hostID)
-}
+
 
 // CheckPlatform applies the same ParseUname gate EnsureServe uses immediately
 // after connection instead of failing later during serve bootstrap.

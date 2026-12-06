@@ -6,15 +6,12 @@ import (
 	"encoding/json"
 	"fmt"
 	"io"
-	"maps"
 	"net"
 	"net/http"
 	"net/http/cookiejar"
 	"net/url"
 	"strings"
-	"time"
 
-	"reasonix/internal/agent"
 )
 
 const (
@@ -229,181 +226,15 @@ func singleCurrentServeSession(entries []serveSessionEntry) *serveSessionEntry {
 	return current
 }
 
-// serveClientForRef resolves an HTTP client for a host+workspace WITHOUT
-// waking anything: a one-shot handshake against an already-ready serve
-// registration. A serve that is not running reports an error — query paths
-// must never cold-start one.
-func (a *App) serveClientForRef(hostID, workspace string) (*http.Client, string, func(), error) {
-	a.registry.Mu.Lock()
-	for _, tab := range a.registry.Tabs {
-		if tab.Ref.HostID == hostID && tab.Ref.Workspace == workspace && tab.State == "ready" && tab.Client != nil {
-			client, base := tab.Client, tab.Base
-			a.registry.Mu.Unlock()
-			return client, base, func() {}, nil
-		}
-	}
-	a.registry.Mu.Unlock()
 
-	rt, err := a.remoteRT()
-	if err != nil {
-		return nil, "", nil, err
-	}
-	view, token, ok := rt.ServeSnapshot(hostID, workspace)
-	if !ok {
-		return nil, "", nil, fmt.Errorf("remote serve for %s:%s is not running", hostID, workspace)
-	}
-	ctx := a.bootContext()
-	if ctx == nil {
-		ctx = context.Background()
-	}
-	callCtx, cancel := context.WithTimeout(ctx, 30*time.Second)
-	client, clientErr := newServeHTTPClient(view.LocalURL)
-	if clientErr != nil {
-		cancel()
-		return nil, "", nil, clientErr
-	}
-	if err := serveHandshake(callCtx, client, view.LocalURL, token); err != nil {
-		cancel()
-		return nil, "", nil, err
-	}
-	return client, view.LocalURL, cancel, nil
-}
 
-// serveClientEnsured may connect the host and start Serve, so only explicit
-// user-intent paths should use it. Passive listings remain read-only.
-func (a *App) serveClientEnsured(hostID, workspace string) (*http.Client, string, func(), error) {
-	if client, base, done, err := a.serveClientForRef(hostID, workspace); err == nil {
-		return client, base, done, nil
-	}
-	rt, err := a.remoteRT()
-	if err != nil {
-		return nil, "", nil, err
-	}
-	if err := rt.Connect(hostID); err != nil {
-		return nil, "", nil, err
-	}
-	if err := waitForRemoteHost(rt, hostID, 60*time.Second); err != nil {
-		return nil, "", nil, err
-	}
-	bootCtx := a.bootContext()
-	if bootCtx == nil {
-		bootCtx = context.Background()
-	}
-	view, token, err := rt.EnsureServer(bootCtx, hostID, workspace)
-	if err != nil {
-		return nil, "", nil, err
-	}
-	callCtx, cancel := context.WithTimeout(bootCtx, 30*time.Second)
-	client, err := newServeHTTPClient(view.LocalURL)
-	if err != nil {
-		cancel()
-		return nil, "", nil, err
-	}
-	if err := serveHandshake(callCtx, client, view.LocalURL, token); err != nil {
-		cancel()
-		return nil, "", nil, err
-	}
-	return client, view.LocalURL, cancel, nil
-}
 
-// RemoteProjectSessions lists a remote project's serve sessions for the
-// project tree. Live-tab fast paths, desktop title overrides and pinned
-// synthesis arrive with the remote sessions PR.
-func (a *App) RemoteProjectSessions(hostID, workspace string) ([]RemoteSessionView, error) {
-	client, base, done, err := a.serveClientForRef(hostID, workspace)
-	if err != nil {
-		return nil, err
-	}
-	defer done()
-	ctx, cancel := commandContext(a)
-	defer cancel()
-	return a.remoteProjectSessions(ctx, client, base, hostID, workspace)
-}
 
-// EnsureRemoteProjectSessions is the explicit group-open listing path. It can
-// wake the SSH host and Serve before returning sessions.
-func (a *App) EnsureRemoteProjectSessions(hostID, workspace string) ([]RemoteSessionView, error) {
-	client, base, done, err := a.serveClientEnsured(hostID, workspace)
-	if err != nil {
-		return nil, err
-	}
-	defer done()
-	ctx, cancel := commandContext(a)
-	defer cancel()
-	return a.remoteProjectSessions(ctx, client, base, hostID, workspace)
-}
 
-func (a *App) remoteProjectSessions(ctx context.Context, client *http.Client, base, hostID, workspace string) ([]RemoteSessionView, error) {
-	listing, err := a.fetchRemoteSessionListing(ctx, client, base, hostID, workspace)
-	if err != nil {
-		return nil, err
-	}
-	entries := listing.entries
-	liveRunning := listing.liveRunning
-	liveCurrentPath := listing.liveCurrentPath
-	preferLiveCurrent := listing.preferLive
-	out := make([]RemoteSessionView, 0, len(entries))
-	pinned := make([]RemoteSessionView, 0, len(entries))
-	prefs := remotePrefsSnapshot()
-	hasCurrent := false
-	for _, e := range entries {
-		title := strings.TrimSpace(e.Title)
-		prefKey := remoteSessionPrefKey(hostID, workspace, e.Name)
-		if override := prefs.SessionTitles[prefKey]; override != "" {
-			title = override
-		}
-		current := e.Current
-		if preferLiveCurrent {
-			current = liveCurrentPath != "" && e.Path == liveCurrentPath
-		}
-		view := RemoteSessionView{
-			Name: e.Name, Path: e.Path, Title: title, Turns: e.Turns, Current: current,
-			Running:        remoteSessionRunning(e.Running, liveRunning, e.Path, preferLiveCurrent),
-			LastActivityAt: e.MtimeMilli,
-			Pinned:         remoteSessionPinnedLocked(prefs, prefKey),
-		}
-		hasCurrent = hasCurrent || view.Current
-		if view.Pinned {
-			pinned = append(pinned, view)
-		} else {
-			out = append(out, view)
-		}
-	}
-	if !hasCurrent {
-		// A fresh foreground session stays absent from /sessions until its first
-		// transcript save. Synthesize it from the live route rather than reset,
-		// which status clears as soon as Serve names the not-yet-listed session.
-		a.registry.Mu.Lock()
-		listedPaths := make(map[string]bool, len(entries))
-		for _, e := range entries {
-			listedPaths[e.Path] = true
-		}
-		var blank *RemoteSessionView
-		for _, tab := range a.registry.Tabs {
-			if tab.Ref.HostID != hostID || tab.Ref.Workspace != workspace {
-				continue
-			}
-			if tab.State != "ready" || blank != nil {
-				continue
-			}
-			// Known current path: blank while the serve listing cannot see it
-			// yet. Unknown path (a legacy /new without a path header): blank
-			// while the fresh-session marker is still set.
-			if path := tab.Routing.CurrentPath; path != "" {
-				if !listedPaths[path] {
-					blank = &RemoteSessionView{Name: "", Path: path, Title: tab.TopicTitle, Current: true, Running: tab.Runtime.Running, LastActivityAt: time.Now().UnixMilli()}
-				}
-			} else if tab.Session.Reset {
-				blank = &RemoteSessionView{Name: "", Title: tab.TopicTitle, Current: true, Running: tab.Runtime.Running, LastActivityAt: time.Now().UnixMilli()}
-			}
-		}
-		a.registry.Mu.Unlock()
-		if blank != nil {
-			return append([]RemoteSessionView{*blank}, append(pinned, out...)...), nil
-		}
-	}
-	return append(pinned, out...), nil
-}
+
+
+
+
 
 type remoteSessionListing struct {
 	entries         []serveSessionEntry
@@ -412,92 +243,7 @@ type remoteSessionListing struct {
 	preferLive      bool
 }
 
-func (a *App) fetchRemoteSessionListing(ctx context.Context, client *http.Client, base, hostID, workspace string) (remoteSessionListing, error) {
-	const maxRaceRetries = 2
 
-listingAttempt:
-	for attempt := 0; ; attempt++ {
-		a.registry.Mu.Lock()
-		var observedTab *remoteTab
-		var observedRevision uint64
-		for _, tab := range a.registry.Tabs {
-			if tab.Ref.HostID == hostID && tab.Ref.Workspace == workspace {
-				observedTab, observedRevision = tab, tab.Routing.Revision
-				break
-			}
-		}
-		a.registry.Mu.Unlock()
-		entries, err := serveSessions(ctx, client, base)
-		if err != nil {
-			return remoteSessionListing{}, err
-		}
-		authoritativeCurrent := singleCurrentServeSession(entries)
-		authoritativeTitle := remoteAuthoritativeSessionTitle(hostID, workspace, authoritativeCurrent)
-		unlockRoute := lockRemoteTabRoute(observedTab)
-		a.registry.Mu.Lock()
-		liveRunning := map[string]bool{}
-		liveCurrentPath := ""
-		preferLiveCurrent := false
-		var routeUpdate *TabMeta
-		routeReadyBarrier := false
-		for _, tab := range a.registry.Tabs {
-			if tab.Ref.HostID != hostID || tab.Ref.Workspace != workspace {
-				continue
-			}
-			// Without a newer SSE/status revision, /sessions replaces the running
-			// cache and current route. A raced revision preserves the newer live route
-			// instead of marking both its row and the stale server row current.
-			authoritativeListing := tab == observedTab && tab.Routing.Revision == observedRevision
-			if !authoritativeListing && attempt < maxRaceRetries && remoteSessionRunningConflict(entries, tab.Routing.Running) {
-				a.registry.Mu.Unlock()
-				unlockRoute()
-				continue listingAttempt
-			}
-			if authoritativeListing {
-				authoritative := make(map[string]bool, len(entries))
-				for _, entry := range entries {
-					authoritative[entry.Path] = entry.Running
-					if agent.CanonicalSessionPath(entry.Path) == agent.CanonicalSessionPath(tab.Routing.CurrentPath) {
-						tab.Session.TakenOver = entry.TakenOver
-					}
-				}
-				tab.Routing.Running = authoritative
-				if authoritativeCurrent != nil {
-					path := strings.TrimSpace(authoritativeCurrent.Path)
-					// The listing's "current" is Serve's foreground; it must not
-					// re-route a spectator's explicitly selected session.
-					if path == tab.Routing.CurrentPath || !tab.Session.TakenOver {
-						pathChanged := adoptRemoteTabSessionPathLocked(tab, path)
-						tab.Session.Name = strings.TrimSpace(authoritativeCurrent.Name)
-						if pathChanged {
-							tab.TopicTitle = authoritativeTitle
-							meta := remoteTabMetaLocked(tab)
-							routeUpdate = &meta
-							routeReadyBarrier = remoteTabReadyBarrier(tab, true)
-						}
-					}
-				}
-			} else {
-				preferLiveCurrent = true
-			}
-			liveCurrentPath = tab.Routing.CurrentPath
-			maps.Copy(liveRunning, tab.Routing.Running)
-			break
-		}
-		a.registry.Mu.Unlock()
-		if routeUpdate != nil {
-			a.emitRemoteEvent("remote-tab:updated", *routeUpdate)
-			if routeReadyBarrier {
-				a.emitRemoteEvent(fmt.Sprintf("remote-tab:%s:state", routeUpdate.ID), RemoteTabStateView{State: "ready"})
-			}
-		}
-		unlockRoute()
-		return remoteSessionListing{
-			entries: entries, liveRunning: liveRunning,
-			liveCurrentPath: liveCurrentPath, preferLive: preferLiveCurrent,
-		}, nil
-	}
-}
 
 func remoteSessionRunningConflict(entries []serveSessionEntry, live map[string]bool) bool {
 	listedPaths := make(map[string]struct{}, len(entries))
