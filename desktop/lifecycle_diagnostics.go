@@ -191,16 +191,7 @@ func prepareDesktopDiagnostics(app *App) {
 	}
 }
 
-func (a *App) releaseDesktopDiagnosticsOwnership() {
-	if a == nil || a.DiagnosticsOwnerRelease == nil {
-		return
-	}
-	a.DiagnosticsOwnerRelease()
-	a.DiagnosticsOwnerRelease = nil
-	a.DiagnosticsOwner = false
-	a.DiagnosticsConfigLoaded = false
-	a.DiagnosticsTelemetry = false
-}
+
 
 func initializeLifecycleDiagnostics(app *App) {
 	if app == nil || app.RemoteWindowTicket != "" {
@@ -239,10 +230,7 @@ func initializeLifecycleDiagnostics(app *App) {
 	}
 }
 
-func (a *App) markDesktopHealthy() {
-	a.startupReady.Store(true)
-	a.lifecycle.tracker.markAsync("healthy")
-}
+
 
 func newDesktopLifecycleRunID() string {
 	var raw [8]byte

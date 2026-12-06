@@ -1,12 +1,9 @@
 package main
 
 import (
-	"context"
-	"log/slog"
 	"reasonix/desktop/internal/desktop/collab"
 	"time"
 
-	"reasonix/desktop/internal/desktop/procutil"
 	"reasonix/internal/agent"
 	"reasonix/internal/config"
 )
@@ -46,26 +43,4 @@ func newFeedbackMailNotifier(a *App) agent.FeedbackMailConfig {
 	}
 }
 
-// startFeedbackBackfillLoop arms the periodic 兜底扫描 (task 1016 可靠性兜底②):
-// notes whose md lacks the notified marker get their notification delivered and
-// the marker stamped. Runs in the background, never blocks startup.
-func (a *App) startFeedbackBackfillLoop(ctx context.Context) {
-	procutil.GoSafe("feedbackBackfill", func() {
-		ticker := time.NewTicker(feedbackBackfillInterval)
-		defer ticker.Stop()
-		mail := newFeedbackMailNotifier(a)
-		for {
-			select {
-			case <-ctx.Done():
-				return
-			case <-ticker.C:
-				res, err := mail.BackfillFeedbackNotifications(ctx)
-				if err != nil {
-					slog.Warn("feedback: backfill pass failed", "err", err)
-				} else if res.Delivered > 0 || res.Errors > 0 {
-					slog.Info("feedback: backfill pass", "delivered", res.Delivered, "errors", res.Errors)
-				}
-			}
-		}
-	}, a.panicSink)
-}
+

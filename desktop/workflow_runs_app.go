@@ -12,7 +12,6 @@ package main
 // 生命周期：startup 的后台循环区启动（与 heartbeat 同区），ctx 取消即退出。
 
 import (
-	"context"
 	"fmt"
 	"os"
 	"time"
@@ -203,53 +202,15 @@ func workflowRunsWire() []workflowRunWire {
 // 逐事件推送会把面板打爆；窗口内的信号合并为一次快照推送。
 const workflowRunsCoalesce = 250 * time.Millisecond
 
-// startWorkflowRunsPump 订阅服务的变更信号，合并后推送全量快照。
-func (a *App) startWorkflowRunsPump(ctx context.Context) {
-	notify := workflow.Global().Notify()
-	go func() {
-		for {
-			select {
-			case <-ctx.Done():
-				return
-			case <-notify:
-			}
-			timer := time.NewTimer(workflowRunsCoalesce)
-			drained := false
-			for !drained {
-				select {
-				case <-ctx.Done():
-					timer.Stop()
-					return
-				case <-notify:
-				case <-timer.C:
-					drained = true
-				}
-			}
-			a.emitWorkflowRuns(ctx)
-		}
-	}()
-}
 
-func (a *App) emitWorkflowRuns(ctx context.Context) {
-	a.runtimeEvents.Emit(ctx, "workflow:runs", workflowRunsWire())
-}
 
-// WorkflowRunsSnapshot 是面板打开时的全量拉取（Wails 绑定）。
-func (a *App) WorkflowRunsSnapshot() []workflowRunWire {
-	return workflowRunsWire()
-}
 
-// WorkflowCancelRun 中止一次运行（面板停止钮）。未知名或已终态返回 false。
-func (a *App) WorkflowCancelRun(runID string) bool {
-	return workflow.Global().CancelRun(runID)
-}
 
-// WorkflowPauseRun 主动暂停一次运行（tl1335，面板暂停钮）。与停止钮的分界：
-// 暂停等当前节点跑完再挂起（在飞执行的工作不丢），run 落 paused 可续态；
-// 停止立即砍运行中执行落 interrupted。非 running 或未知名返回 false。
-func (a *App) WorkflowPauseRun(runID string) bool {
-	return workflow.Global().PauseRun(runID)
-}
+
+
+
+
+
 
 // workflowResumeWire 是续跑请求的回执（面板凭 runId 继续选中该运行）。
 type workflowResumeWire struct {
@@ -257,30 +218,9 @@ type workflowResumeWire struct {
 	State string `json:"state"`
 }
 
-// WorkflowResumeRun（任务 1316）从断点续跑一次 interrupted run（面板续跑钮）。
-// 面板没有调用方会话身份——service 侧以空 sessionID 走 boot 回退源（最新装配
-// 的子代理基底）；节点事件不进任何会话 feed，面板由 workflow:runs 推送点亮。
-// 不可续（定义漂移/已取消/无 checkpoint）返回错误，文案给已存在的下一步。
-func (a *App) WorkflowResumeRun(runID string) (workflowResumeWire, error) {
-	res, err := workflow.Global().ResumeRunFromPanel(context.Background(), runID)
-	if err != nil {
-		return workflowResumeWire{}, err
-	}
-	return workflowResumeWire{RunID: res.RunID, State: res.State}, nil
-}
 
-// ReadWorkflowNodeSubagent（tl1434）回放工作流节点第 occurrence 次（1-based）
-// 子代理执行的过程 transcript。只读铁律：整条路径只读——归属证明（ref 必须
-// 在 run 的登记表内 + 命中该父会话的 artifact 清单）→ previewSessionMessages
-// 纯读投影；不触碰子代理会话的任何写面（不唤醒、不续写、不派生）。
-//
-// 降级语义：未知 run/节点、无登记关联（legacy run / ephemeral 派发 /
-// resume-from-panel 的非持久化子代理）、越界 occurrence 都返回明确错误，
-// 面板按错误降级显示，绝不猜路径。transcript 已被清理（会话归档/删除）时
-// 返回「尚未保存或已被清理」级错误。
-func (a *App) ReadWorkflowNodeSubagent(runID, nodeID string, occurrence int) ([]HistoryMessage, error) {
-	return readWorkflowNodeSubagentMessages(workflow.Global(), runID, nodeID, occurrence, a.knownSessionDirs())
-}
+
+
 
 // readWorkflowNodeSubagentMessages 是查看桥的可测内核（svc 与目录表注入）。
 // 归属证明两道闸：① service 登记表（ref 只能来自引擎派发登记）；② 父会话

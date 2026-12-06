@@ -1,8 +1,6 @@
 package main
 
 import (
-	"fmt"
-	"strings"
 )
 
 // tl1479 — the capsule's bash output detail reads its data here. The agent's
@@ -21,28 +19,4 @@ type JobOutputView struct {
 	Found  bool   `json:"found"`
 }
 
-// JobOutputForTab reads one background job's recent output without relying on
-// whatever tab happens to be active when the asynchronous frontend call
-// completes (same tab-routing contract as CancelJobForTab). Read-only and
-// non-consuming: bash_output's incremental cursor is untouched.
-func (a *App) JobOutputForTab(tabID, jobID string) (JobOutputView, error) {
-	jobID = strings.TrimSpace(jobID)
-	if jobID == "" {
-		return JobOutputView{}, fmt.Errorf("job id is required")
-	}
-	if tabID != "" && a.isRemoteTab(tabID) {
-		return JobOutputView{}, fmt.Errorf("background job output is unavailable for remote tabs")
-	}
-	ctrl := a.ctrlForRuntimeTabID(tabID)
-	if ctrl == nil {
-		return JobOutputView{Found: false}, nil
-	}
-	reader, ok := ctrl.(interface {
-		JobOutput(string) (string, string, bool)
-	})
-	if !ok {
-		return JobOutputView{}, fmt.Errorf("background job output is unavailable")
-	}
-	text, status, found := reader.JobOutput(jobID)
-	return JobOutputView{Text: text, Status: status, Found: found}, nil
-}
+

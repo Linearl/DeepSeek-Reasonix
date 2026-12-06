@@ -2,12 +2,8 @@ package main
 
 import (
 	"reasonix/desktop/internal/desktop/settingsview"
-	"runtime"
 
-	"reasonix/internal/agent"
 	"reasonix/internal/config"
-	"reasonix/internal/provider"
-	"reasonix/internal/sandbox"
 )
 
 func desktopStartupSettingsFromConfig(cfg *config.Config) DesktopStartupSettingsView {
@@ -47,66 +43,12 @@ func desktopStartupSettingsFromConfig(cfg *config.Config) DesktopStartupSettings
 	}
 }
 
-func (a *App) defaultSettingsView() SettingsView {
-	defaults := config.Default()
-	return SettingsView{
-		WebSearchModels: []string{},
-		// Task 1151: keep the effort-domain shape stable even when the config
-		// itself failed to load — the subagent effort row renders "inherit only".
-		SubagentEffortLevels: []string{},
-		Providers:            []ProviderView{}, OfficialProviders: settingsview.OfficialProviderViews(map[string]bool{}, ""),
-		ProviderPresets: settingsview.ProviderPresetViewsForRootWithResolver(nil, a.activeWorkspaceRoot(), nil),
-		ProviderKinds:   settingsview.NonNil(provider.Kinds()),
-		Permissions:     PermissionsView{Mode: "ask", Allow: []string{}, Ask: []string{}, Deny: []string{}},
-		Sandbox: SandboxView{Bash: defaults.BashMode(), AllowWrite: []string{}, EffectiveWriteRoots: []string{}, Shell: "auto",
-			// tl1257: 兜底视图同属设置展示面，shell 读数走 ForView（stale-ok），
-			// 避免 config 加载失败分支再叠加一次同步 shell 发现阻塞。
-			EffectiveShell:      sandboxEffectiveShellView(sandbox.ResolveShellForView("", "", nil)),
-			ResolvedShell:       sandboxEffectiveShellView(sandbox.ResolveShellForView("", "", nil)),
-			ShellCapabilities:   sandboxCapabilityViews("", ""),
-			GitCapability:       gitCapabilityView("", ""),
-			ShellInstallAction:  shellInstallActionViewForGOOS(runtime.GOOS),
-			ShellRepairGuidance: shellRepairGuidanceForGOOS(runtime.GOOS),
-			GitRepairGuidance:   gitRepairGuidanceForGOOS(runtime.GOOS)},
-		Agent: AgentView{
-			PlannerMaxSteps: 0, MaxSubagentDepth: agent.DefaultMaxSubagentDepth,
-			MaxSubagentConcurrency: agent.DefaultMaxSubagentConcurrency, MaxParallelWriters: agent.DefaultMaxParallelWriters,
-			ReasoningLanguage: "auto",
-			CompactRatio:      defaults.Agent.CompactRatio, EffectiveCompactRatio: defaults.Agent.CompactRatio,
-		},
-		Bot: settingsview.BotSettingsViewFromConfig(config.BotConfig{}), AutoPlan: "off", DesktopLayoutStyle: "workbench",
-		DesktopTheme: "auto", DesktopThemeStyle: "graphite", DesktopTerminalTheme: "auto",
-		CloseBehavior: "background", DisplayMode: "standard", ReasoningDisplayMode: "auto",
-		StatusBarStyle: "icon", StatusBarItems: config.DefaultDesktopStatusBarItems(), SessionExperience: "standard",
-		DefaultToolApprovalMode: "auto", CheckUpdates: true, UpdateChannel: "stable",
-		// tl1998: the beacon switch mirrors the config default (decision A: on).
-		BeaconTelemetry:    true,
-		EventsAutoRotation: config.EventsAutoRotationManual, EventsRotationFactor: config.EventsRotationFactorDefault,
-		ExpandThinking: false, ConversationWidth: "standard",
-	}
-}
 
-// SetReasoningDisplayMode persists presentation only; no controller rebuild is needed.
-func (a *App) SetReasoningDisplayMode(mode string) error {
-	return a.applyConfigOnly(func(c *config.Config) error {
-		if mode == "expanded" {
-			return c.SetDesktopSessionExperience(string(config.SessionExperienceDeep))
-		}
-		return c.SetDesktopSessionExperience(string(config.SessionExperienceStandard))
-	})
-}
 
-// SetSessionExperience persists the canonical desktop presentation (standard|deep|concise).
-func (a *App) SetSessionExperience(mode string) error {
-	return a.applyConfigOnly(func(c *config.Config) error { return c.SetDesktopSessionExperience(mode) })
-}
 
-// SetDisplayMode preserves the legacy density setter for one release.
-func (a *App) SetDisplayMode(string) error {
-	return a.SetSessionExperience(string(config.SessionExperienceStandard))
-}
 
-// SetExpandThinking preserves the legacy reasoning boolean for one release.
-func (a *App) SetExpandThinking(bool) error {
-	return a.SetSessionExperience(string(config.SessionExperienceStandard))
-}
+
+
+
+
+

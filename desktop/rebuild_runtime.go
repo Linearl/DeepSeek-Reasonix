@@ -21,33 +21,9 @@ func rebuildTabRuntime(a *App, tab *WorkspaceTab, old *control.Controller, opts 
 	return res, nil
 }
 
-func (a *App) tabBuildResultForController(tab *WorkspaceTab, ctrl *control.Controller) *boot.BuildResult {
-	if a == nil || tab == nil || ctrl == nil {
-		return nil
-	}
-	a.mu.RLock()
-	defer a.mu.RUnlock()
-	if tab.ID != "" && !a.ownsRuntimeTabLocked(tab) {
-		return nil
-	}
-	res := tab.LastBuildResult
-	if res == nil || res.Controller != ctrl || tab.Ctrl != ctrl {
-		return nil
-	}
-	return res
-}
 
-func (a *App) setTabLastBuildResult(tab *WorkspaceTab, res *boot.BuildResult) {
-	if a == nil || tab == nil {
-		return
-	}
-	a.mu.Lock()
-	defer a.mu.Unlock()
-	if tab.ID != "" && !a.ownsRuntimeTabLocked(tab) {
-		return
-	}
-	tab.LastBuildResult = res
-}
+
+
 
 // RuntimeDoctorReport is the desktop/Wails view of extension runtime diagnostics.
 type RuntimeDoctorReport struct {
@@ -64,34 +40,4 @@ type RuntimeDoctorReport struct {
 	RuntimeOwnerFallbacks uint64 `json:"runtimeOwnerFallbacks"`
 }
 
-// RuntimeDoctor returns process-wide + active-tab extension runtime diagnostics
-// for the settings/status panel (mirrors `reasonix doctor runtime`).
-func (a *App) RuntimeDoctor() RuntimeDoctorReport {
-	var res *boot.BuildResult
-	if a != nil {
-		// Snapshot the active tab and build result under the same lock: Wails can
-		// query diagnostics while another goroutine finishes a runtime rebuild.
-		a.mu.RLock()
-		if tab := a.activeTabLocked(); tab != nil {
-			candidate := tab.LastBuildResult
-			if candidate != nil && candidate.Controller == tab.Ctrl {
-				res = candidate
-			}
-		}
-		a.mu.RUnlock()
-	}
-	report := boot.CollectRuntimeDoctor(res)
-	return RuntimeDoctorReport{
-		Text:                  boot.RenderRuntimeDoctorText(report),
-		PublishedGen:          report.PublishedGen,
-		AllowResume:           report.Resume.AllowResume,
-		CleanRollback:         report.Resume.CleanRollback,
-		HasIrreversible:       report.Resume.HasIrreversible,
-		NoOpRebuilds:          report.Metrics.NoOpRebuilds,
-		FullRebuilds:          report.Metrics.FullRebuilds,
-		SubgraphRebuilds:      report.Metrics.SubgraphRebuilds,
-		StaleDrops:            report.Metrics.StaleDrops,
-		AdmissionRejected:     report.Metrics.AdmissionRejected,
-		RuntimeOwnerFallbacks: report.RuntimeOwnerFallbacks,
-	}
-}
+

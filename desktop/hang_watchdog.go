@@ -1,10 +1,8 @@
 package main
 
 import (
-	"context"
 	"fmt"
 	"log/slog"
-	"reasonix/desktop/internal/desktop/procutil"
 	goruntime "runtime"
 	"strings"
 	"sync"
@@ -192,107 +190,15 @@ func recordMainThreadPaused(at time.Time, age time.Duration, probe mainThreadPro
 	)
 }
 
-func (a *App) startMainThreadWatchdog() {
-	if !mainThreadWatchdogSupported() {
-		return
-	}
-	a.hangWatchdogMu.Lock()
-	if a.hangWatchdogCancel != nil {
-		a.hangWatchdogMu.Unlock()
-		return
-	}
-	ctx, cancel := context.WithCancel(context.Background())
-	a.hangWatchdogCancel = cancel
-	mainThreadHangReported.Store(false)
-	recordMainThreadHeartbeat(time.Now())
-	startNativeMainThreadHeartbeat(uint64(mainThreadHeartbeatInterval / time.Millisecond))
-	a.hangWatchdogMu.Unlock()
 
-	procutil.GoSafe("mainThreadHangWatchdog", func() {
-		a.watchMainThreadHeartbeat(ctx)
-	}, a.panicSink)
-}
 
-func (a *App) stopMainThreadWatchdog() {
-	if !mainThreadWatchdogSupported() {
-		return
-	}
-	a.hangWatchdogMu.Lock()
-	cancel := a.hangWatchdogCancel
-	a.hangWatchdogCancel = nil
-	a.hangWatchdogMu.Unlock()
-	if cancel != nil {
-		cancel()
-	}
-	stopNativeMainThreadHeartbeat()
-}
 
-func (a *App) watchMainThreadHeartbeat(ctx context.Context) {
-	ticker := time.NewTicker(mainThreadHangCheckInterval)
-	defer ticker.Stop()
-	lastCheck := time.Now()
-	for {
-		select {
-		case <-ctx.Done():
-			return
-		case now := <-ticker.C:
-			gap := now.Sub(lastCheck)
-			lastCheck = now
-			a.mainThreadWatchdogTick(now, gap)
-		}
-	}
-}
 
-// mainThreadWatchdogTick judges one watchdog observation. gap is the wall time
-// since the previous tick — it exceeds the hang threshold whenever the process
-// or the machine was suspended between ticks (issue #38), because the native
-// heartbeat and this ticker freeze together and cannot catch up on resume.
-// A stale heartbeat alone is no longer evidence of a hang: platforms with a
-// live probe re-check the message loop synchronously and close the observation
-// as a pause unless the probe still finds the window unresponsive.
-func (a *App) mainThreadWatchdogTick(now time.Time, gap time.Duration) {
-	if probeMainThread == nil && resetMainThreadHeartbeatAfterGap(gap, now) {
-		return
-	}
-	age, last, ok := mainThreadHeartbeatAge(now)
-	if !ok || age < mainThreadHangThreshold {
-		return
-	}
-	probe := mainThreadProbeResult{}
-	if probeMainThread != nil {
-		probe = probeMainThread()
-		recordMainThreadProbeOutcome(probe)
-		if probe.Status != mainThreadProbeHung {
-			recordMainThreadPaused(now, age, probe)
-			return
-		}
-	}
-	if mainThreadHangReported.CompareAndSwap(false, true) {
-		a.recordMainThreadHang(age, last, now, probe)
-	}
-}
 
-func (a *App) recordMainThreadHang(age time.Duration, lastHeartbeat, observedAt time.Time, probe mainThreadProbeResult) {
-	report := mainThreadHangReport(age, lastHeartbeat, observedAt, probe)
-	wrote := writePendingReport(report, true)
-	if m := a.metrics.Load(); m != nil {
-		m.inc("desktop_hang", mainThreadMetricBucket())
-		m.inc("desktop_hang_age", hangAgeBucket(age))
-		m.persist()
-	}
-	attrs := []any{
-		"age", age.Round(time.Millisecond).String(),
-		"lastHeartbeat", lastHeartbeat.Format(time.RFC3339),
-		"probed", probeMainThread != nil,
-	}
-	if probeMainThread != nil {
-		// Only quote the probe verdict when a live probe actually ran; the
-		// zero result would read as "responsive" and mislead a postmortem.
-		attrs = append(attrs, "probe", probe.describe(), "probeElapsed", probe.Duration.Round(time.Millisecond).String())
-	}
-	attrs = append(attrs, "stackBytes", len(report.Stack), "pendingReport", wrote)
-	slog.Warn("desktop: native UI thread heartbeat stalled", attrs...)
-}
+
+
+
+
 
 // captureMainThreadHangStack snapshots all goroutines at report time so a real
 // hang carries Go-side context (which goroutine held what) instead of the old

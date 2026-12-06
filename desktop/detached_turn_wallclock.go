@@ -22,14 +22,8 @@ package main
 // 调试）优先。Goal 模式链式多回合时每回合各自受本上限约束。
 
 import (
-	"log/slog"
-	"os"
-	"strconv"
-	"strings"
 	"time"
 
-	"reasonix/desktop/internal/desktop/procutil"
-	"reasonix/internal/control"
 )
 
 // detachedTurnWallClockDefault is the default per-turn wall-clock cap for
@@ -41,58 +35,6 @@ const detachedTurnWallClockDefault = 30 * time.Minute
 // 提交是同步准入，TurnID 正常立即可读；这个窗口只是防御。
 const detachedTurnWallClockBindWindow = 3 * time.Second
 
-// detachedTurnWallClockLimit resolves the effective cap: env (seconds, test/
-// debug granularity) wins, then the config key, then the default. 0 disables.
-func (a *App) detachedTurnWallClockLimit() time.Duration {
-	if raw := strings.TrimSpace(os.Getenv("REASONIX_DETACHED_TURN_WALL_CLOCK_SECONDS")); raw != "" {
-		if n, err := strconv.Atoi(raw); err == nil {
-			if n <= 0 {
-				return 0 // env<=0 = 显式关闭（逃生口）
-			}
-			return time.Duration(n) * time.Second
-		}
-	}
-	if cfg, _, err := a.loadDesktopUserConfigForView(); err == nil && cfg != nil {
-		switch {
-		case cfg.Agent.DetachedTurnWallClockMinutes < 0:
-			return 0 // 配置显式关闭
-		case cfg.Agent.DetachedTurnWallClockMinutes > 0:
-			return time.Duration(cfg.Agent.DetachedTurnWallClockMinutes) * time.Minute
-		}
-	}
-	return detachedTurnWallClockDefault
-}
 
-// armDetachedTurnWallClock watches one submitted detached/background turn and
-// cancels it through the existing cancel path when it exceeds the cap. Never
-// touches a.Mu — the captured controller answers for itself.
-func (a *App) armDetachedTurnWallClock(taskID, tabID string, ctrl control.SessionAPI) {
-	limit := a.detachedTurnWallClockLimit()
-	if limit <= 0 || ctrl == nil {
-		return
-	}
-	turnID := ctrl.RuntimeStatus().TurnID
-	bindDeadline := time.Now().Add(detachedTurnWallClockBindWindow)
-	for turnID == "" && time.Now().Before(bindDeadline) {
-		time.Sleep(50 * time.Millisecond)
-		turnID = ctrl.RuntimeStatus().TurnID
-	}
-	procutil.GoSafe("detachedTurnWallClock:"+tabID, func() {
-		timer := time.NewTimer(limit)
-		defer timer.Stop()
-		<-timer.C
-		st := ctrl.RuntimeStatus()
-		if turnID != "" && st.TurnID != turnID {
-			// 绑定的回合已经结束、运行时换到了别的回合（下一轮心跳或用户
-			// 回合）——不代别人按停止。
-			return
-		}
-		if !st.Cancellable {
-			return // 已结束/收尾中，无需干预
-		}
-		slog.Warn("desktop: detached heartbeat turn hit the wall clock; cancelling via the existing cancel path",
-			"cause", "detached_turn_wall_clock_exceeded",
-			"task", taskID, "tab", tabID, "turn", turnID, "limit", limit.String())
-		ctrl.Cancel()
-	}, a.panicSink)
-}
+
+

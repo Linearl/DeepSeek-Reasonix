@@ -6,32 +6,11 @@ import (
 	"path/filepath"
 	"strings"
 
-	"github.com/wailsapp/wails/v2/pkg/runtime"
 )
 
-// PickBlankProjectParent opens a folder chooser defaulting to the active
-// project's parent, where sibling projects are normally created.
-func (a *App) PickBlankProjectParent() (string, error) {
-	if a.ctx == nil {
-		return "", nil
-	}
-	cur, _ := os.Getwd()
-	a.mu.RLock()
-	if tab := a.activeTabLocked(); tab != nil && tab.WorkspaceRoot != "" {
-		cur = filepath.Dir(tab.WorkspaceRoot)
-	}
-	a.mu.RUnlock()
-	return runtime.OpenDirectoryDialog(a.ctx, runtime.OpenDialogOptions{
-		Title:            "Choose where to create the project",
-		DefaultDirectory: dialogDefaultDirectory(cur),
-	})
-}
 
-// CreateBlankProject creates one new directory below parentDir and returns its
-// absolute path; opening it remains on the existing workspace navigation path.
-func (a *App) CreateBlankProject(parentDir, projectName string) (string, error) {
-	return createBlankProject(parentDir, projectName)
-}
+
+
 
 func createBlankProject(parentDir, projectName string) (string, error) {
 	parentDir = strings.TrimSpace(parentDir)

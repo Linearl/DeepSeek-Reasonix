@@ -26,11 +26,4 @@ func filterUIPerfSignals(in map[string]string) map[string]string {
 	return out
 }
 
-// RecordUIPerf records one turn's frontend latency summary as anonymous
-// (signal, bucket) counters — same privacy posture as the event-stream
-// metrics: bounded enums only, never content.
-func (a *App) RecordUIPerf(signals map[string]string) {
-	for signal, bucket := range filterUIPerfSignals(signals) {
-		a.recordDiagnosticMetric(signal, bucket)
-	}
-}
+

@@ -21,10 +21,7 @@ package main
 
 import (
 	"errors"
-	"path/filepath"
-	"strings"
 
-	"reasonix/internal/control"
 )
 
 var (
@@ -32,71 +29,8 @@ var (
 	errChannelAttachmentOutside = errors.New("channel attachment path is outside the global workspace attachments")
 )
 
-// SaveChannelAttachment stores one pasted/screenshot image data URL under the
-// global workspace .reasonix/attachments and returns the ABSOLUTE path — the
-// channel message body references files by absolute path so receivers in any
-// workspace can resolve them (the relative form only resolves against its
-// owning workspace root, which channel members do not share).
-func (a *App) SaveChannelAttachment(dataURL string) (string, error) {
-	rel, err := control.SaveImageDataURLIn(globalWorkspaceRoot(), dataURL)
-	if err != nil {
-		return "", err
-	}
-	return filepath.Join(globalWorkspaceRoot(), filepath.FromSlash(rel)), nil
-}
 
-// SaveChannelClipboardImage reads the native OS clipboard image and stores it
-// under the global workspace .reasonix/attachments (tl1465 D: the group-chat
-// paste fallback chain — clipboard hints without file payload — previously
-// anchored at the ACTIVE session workspace, so the chip previewed but the
-// group message referenced a file outside the channel home). Same contract as
-// SaveChannelAttachment: the ABSOLUTE path, ready to embed as @<path>.
-func (a *App) SaveChannelClipboardImage() (string, error) {
-	rel, err := control.SaveClipboardImageIn(globalWorkspaceRoot())
-	if err != nil {
-		return "", err
-	}
-	return filepath.Join(globalWorkspaceRoot(), filepath.FromSlash(rel)), nil
-}
 
-// ChannelAttachmentDataURL reads a channel attachment image back as a preview
-// data URL. tl1421 probe discipline: the path must resolve INSIDE the channel
-// attachment root (global workspace .reasonix/attachments); absolute paths are
-// canonical (what the send chain embeds), the relative form is accepted as the
-// storage primitive's native shape. Escapes are rejected, not widened.
-// tl1465: message bodies reference attachments with the @-token grammar, and
-// the renderer passes the token verbatim — normalize the leading @ away HERE,
-// before any validation, so the containment check sees the bare path. The @
-// strip is a prefix trim only; everything after it still has to clear the
-// relative/containment/symlink gauntlet, so an "@.." escape gains nothing.
-func (a *App) ChannelAttachmentDataURL(path string) (string, error) {
-	root := globalWorkspaceRoot()
-	trimmed := strings.TrimSpace(path)
-	if trimmed == "" {
-		return "", errChannelAttachmentEmpty
-	}
-	trimmed = strings.TrimPrefix(trimmed, "@")
-	trimmed = strings.TrimSpace(trimmed)
-	if trimmed == "" {
-		return "", errChannelAttachmentEmpty
-	}
-	rel := trimmed
-	if filepath.IsAbs(trimmed) {
-		absRoot, err := filepath.Abs(root)
-		if err != nil {
-			return "", err
-		}
-		absPath, err := filepath.Abs(trimmed)
-		if err != nil {
-			return "", err
-		}
-		if absPath != absRoot && !strings.HasPrefix(absPath, absRoot+string(filepath.Separator)) {
-			return "", errChannelAttachmentOutside
-		}
-		rel, err = filepath.Rel(absRoot, absPath)
-		if err != nil {
-			return "", err
-		}
-	}
-	return control.ImageDataURLIn(root, filepath.ToSlash(rel))
-}
+
+
+

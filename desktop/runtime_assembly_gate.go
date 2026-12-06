@@ -18,7 +18,6 @@ package main
 // 池的读写语义零改动——gate 只协调「谁去冷建」，不碰 acquire/store。
 
 import (
-	"log/slog"
 	"sync"
 	"time"
 )
@@ -42,52 +41,7 @@ type runtimeAssemblyGate struct {
 
 var runtimeAssemblyGateSingleton = &runtimeAssemblyGate{inflight: map[string]chan struct{}{}}
 
-// enterRuntimeAssemblyGate serializes same-root cold assembly at the assembly
-// entry. The first caller for a key becomes the leader (led=true) and must
-// call the returned release when its build attempt ends (store, failure, or
-// abandon — wire it with defer so every return path releases). Later same-key
-// callers block until the leader releases and return led=false with a no-op
-// release: the pool has the leader's store by then and the caller's acquire
-// turns into a hit. If the leader has not finished within
-// runtimeAssemblyGateWaitTimeout, the caller stops waiting and builds cold
-// itself (last-writer-wins keeps the pool consistent).
-func (a *App) enterRuntimeAssemblyGate(key string) (release func(), led bool) {
-	noop := func() {}
-	g := runtimeAssemblyGateSingleton
-	g.mu.Lock()
-	if done, busy := g.inflight[key]; busy {
-		g.mu.Unlock()
-		waitedAt := time.Now()
-		select {
-		case <-done:
-		case <-time.After(runtimeAssemblyGateWaitTimeout):
-			obsEmit("gate_wait_timeout", key)
-			slog.Warn("desktop: runtime assembly gate wait timed out; building cold",
-				"key", key, "waited_ms", time.Since(waitedAt).Milliseconds())
-			return noop, false
-		}
-		obsEmit("gate_wait_hit", key)
-		slog.Info("desktop: runtime assembly gate waited for first store",
-			"key", key, "waited_ms", time.Since(waitedAt).Milliseconds())
-		return noop, false
-	}
-	done := make(chan struct{})
-	g.inflight[key] = done
-	g.mu.Unlock()
-	var once sync.Once
-	return func() {
-		once.Do(func() {
-			g.mu.Lock()
-			// 只删自己的注册：池被 Drop 复位（测试卫生）后可能有新 leader 挂在
-			// 同键上，迟到释放不得误删它（生产路径 leader 串行衔接，不会走到）。
-			if g.inflight[key] == done {
-				delete(g.inflight, key)
-			}
-			g.mu.Unlock()
-			close(done)
-		})
-	}, true
-}
+
 
 // resetRuntimeAssemblyGateForTest empties the gate. Test hygiene only: a test
 // that drops the pool between scenarios must not inherit a stale leader

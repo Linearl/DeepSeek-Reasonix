@@ -10,10 +10,7 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
-	"reasonix/desktop/internal/desktop/updater"
 	"runtime"
-	"strings"
-	"time"
 
 	"reasonix/internal/forkupdate"
 	"reasonix/internal/installlayout"
@@ -144,147 +141,9 @@ const forkReleaseNotesLimit = 4000
 // mirroring forkCheckSeam.
 var forkListSeam = forkupdate.FetchReleases
 
-// ForkListReleases lists the fork channel's complete desktop releases, newest
-// first, for the version page's release list (tl1693). Never returns a UI-facing
-// error: a failed lookup is an expected environment condition and comes back as
-// {failed: true} — the caller degrades silently (availability first).
-func (a *App) ForkListReleases() *ForkReleaseList {
-	c, err := forkCheckClient()
-	if err != nil {
-		slog.Info("update: fork release list client unavailable; list skipped", "err", err)
-		return &ForkReleaseList{Releases: []ForkReleaseItem{}, Failed: true}
-	}
-	rels, err := forkListSeam(a.reqCtx(), c)
-	if err != nil {
-		if forkupdate.RateLimited(err) {
-			slog.Info("update: fork release list rate limited; list skipped")
-		} else {
-			slog.Info("update: fork release list unreachable; list skipped", "err", err)
-		}
-		return &ForkReleaseList{Releases: []ForkReleaseItem{}, Failed: true}
-	}
-	running, _ := forkupdate.ParseForkVersion(version)
-	items := make([]ForkReleaseItem, 0, len(rels))
-	for i := range rels {
-		rel := &rels[i]
-		notes := rel.Notes
-		if len(notes) > forkReleaseNotesLimit {
-			notes = notes[:forkReleaseNotesLimit]
-		}
-		assets := make([]ForkReleaseAsset, 0, len(rel.Assets))
-		for _, asset := range rel.Assets {
-			assets = append(assets, ForkReleaseAsset{Name: asset.Name, URL: asset.URL, Size: asset.Size})
-		}
-		item := ForkReleaseItem{
-			Tag:     rel.Tag,
-			Version: rel.Version,
-			Notes:   notes,
-			Current: running.String() != "" && rel.Version == running.String(),
-			Assets:  assets,
-		}
-		if !rel.Published.IsZero() {
-			item.Published = rel.Published.UTC().Format(time.RFC3339)
-		}
-		items = append(items, item)
-	}
-	return &ForkReleaseList{Releases: items, Failed: false}
-}
 
-// ForkApplyUpdate is the fork's one-action seamless update (tl1680). expectedVersion
-// pins the checked release so a channel pointer change cannot silently swap the
-// payload; requestID streams the "updater:progress" events.
-func (a *App) ForkApplyUpdate(expectedVersion, requestID string) error {
-	requestID = strings.TrimSpace(requestID)
-	if !updaterRequestIDRE.MatchString(requestID) {
-		return fmt.Errorf("update: invalid request id")
-	}
-	expectedVersion = strings.TrimSpace(expectedVersion)
-	target, ok := forkupdate.ParseForkVersion(expectedVersion)
-	if !ok {
-		return fmt.Errorf("update: invalid fork version %q", expectedVersion)
-	}
 
-	finish, err := a.beginUpdaterOperation(requestID)
-	if err != nil {
-		return err
-	}
-	// One owner covers download -> stage -> publish -> relaunch, mirroring the
-	// official path's single-owner guarantee.
-	defer finish()
 
-	channel := runningUpdateChannel()
-	// The same pending-transaction healing pass the official path runs before
-	// paying download costs: a stuck previous update must not strand the user
-	// mid-download.
-	if err := a.reconcilePendingUpdateForRequest(requestID, &updater.CachedUpdate{
-		Channel: channel,
-		Version: target.String(),
-	}); err != nil {
-		return err
-	}
-
-	// Platform scope (tl1680 v1): the publish path needs the complete release
-	// unit in a versioned layout. Outside that, route to the manual download
-	// page — an explicit refusal with a working alternative, never noise.
-	if !forkApplyGate() {
-		profile := updater.InstallProfile{
-			Mode:          updater.InstallModeManual,
-			CanSelfUpdate: false,
-			ManualReason: fmt.Sprintf(
-				"one-click fork updates currently support Windows versioned installs; download from %s",
-				forkupdate.ReleasesPage,
-			),
-		}
-		return a.requireManualUpdate(requestID, channel, target.String(), profile)
-	}
-
-	c, err := forkCheckClient()
-	if err != nil {
-		return a.failUpdate(requestID, channel, target.String(), err)
-	}
-	rel, err := checkForkRelease(a.reqCtx(), c)
-	if err != nil {
-		return a.failUpdate(requestID, channel, target.String(), fmt.Errorf(
-			"fork release channel unreachable; the pinned version %s cannot be downloaded right now", target.String(),
-		))
-	}
-	if err := ensureExpectedUpdateVersion(channel, target.String(), rel.Version); err != nil {
-		return a.failUpdate(requestID, channel, target.String(), err)
-	}
-	asset, ok := rel.SelectPlatformAsset(runtime.GOOS, runtime.GOARCH)
-	if !ok {
-		return a.failUpdate(requestID, channel, target.String(), fmt.Errorf(
-			"fork release %s has no artifact for %s/%s", rel.Version, runtime.GOOS, runtime.GOARCH,
-		))
-	}
-
-	v4, _ := httpClientIPv4() // best-effort IPv4 fallback; nil just means retries reuse c
-	data, err := downloadForChannel(a.reqCtx(), c, v4, channel, asset.URL, asset.Size, func(rcv, total int64) {
-		a.emitProgress(requestID, channel, target.String(), "downloading", rcv, total, "")
-	})
-	if err != nil {
-		return a.failUpdate(requestID, channel, target.String(), err)
-	}
-
-	a.emitProgress(requestID, channel, target.String(), "verifying", asset.Size, asset.Size, "")
-	stagingDir, err := forkStagingDir()
-	if err != nil {
-		return a.failUpdate(requestID, channel, target.String(), err)
-	}
-	if err := stageForkReleaseUnit(data, stagingDir, target.String()); err != nil {
-		return a.failUpdate(requestID, channel, target.String(), err)
-	}
-
-	a.emitProgress(requestID, channel, target.String(), "installing", asset.Size, asset.Size, "")
-	if _, err := forkPublishSeam(a, stagingDir, target.String()); err != nil {
-		return a.failUpdate(requestID, channel, target.String(), err)
-	}
-	// publishStagedVersion has committed the swap and scheduled the relaunch;
-	// surface the final phase for the frontend the same way the official path
-	// does before its own exit.
-	a.emitProgress(requestID, channel, target.String(), "relaunching", 0, 0, "")
-	return nil
-}
 
 // forkReleaseUnitMembers lists the members a fork release artifact must carry
 // for the staging publish path: the version-dir whitelist (desktop, CLI,

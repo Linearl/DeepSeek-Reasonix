@@ -8,61 +8,13 @@ import (
 	"reasonix/internal/agent"
 )
 
-// DismissTodoBatchForTab records a closed completed todo list on the session
-// sidecar (and its parent/covering leaf) so the shelf stays hidden after an
-// upgrade remounts the same conversation on a different path.
-func (a *App) DismissTodoBatchForTab(tabID, batchKey string) error {
-	tab := a.tabByID(tabID)
-	if tab == nil {
-		return a.workspaceNotReadyErr(nil)
-	}
-	sessionPath := strings.TrimSpace(tabCurrentSessionPath(tab))
-	batchKey = strings.TrimSpace(batchKey)
-	if sessionPath == "" || batchKey == "" {
-		return nil
-	}
-	var firstErr error
-	for _, path := range a.todoDismissalPersistPaths(sessionPath) {
-		if err := agent.RecordDismissedTodoBatch(path, batchKey); err != nil && firstErr == nil {
-			firstErr = err
-		}
-	}
-	return firstErr
-}
 
-func (a *App) todoDismissalReadPaths(sessionPath string) []string {
-	sessionPath = strings.TrimSpace(sessionPath)
-	if sessionPath == "" {
-		return nil
-	}
-	paths := []string{sessionPath}
-	if parent := parentSessionPathForTodoDismissal(sessionPath); parent != "" {
-		paths = append(paths, parent)
-	}
-	return uniqueExistingSessionPaths(paths)
-}
 
-func (a *App) todoDismissalPersistPaths(sessionPath string) []string {
-	paths := a.todoDismissalReadPaths(sessionPath)
-	if a != nil {
-		if leaf := strings.TrimSpace(a.continuePathForOpen(sessionPath)); leaf != "" {
-			paths = append(paths, leaf)
-		}
-	}
-	return uniqueExistingSessionPaths(paths)
-}
 
-func (a *App) dismissedTodoBatchesForSession(sessionPath string) []string {
-	var sets [][]string
-	for _, path := range a.todoDismissalReadPaths(sessionPath) {
-		sets = append(sets, agent.DismissedTodoBatches(path))
-	}
-	out := agent.MergeDismissedTodoBatches(sets...)
-	if out == nil {
-		return []string{}
-	}
-	return out
-}
+
+
+
+
 
 func parentSessionPathForTodoDismissal(sessionPath string) string {
 	meta, ok, err := agent.LoadBranchMeta(sessionPath)

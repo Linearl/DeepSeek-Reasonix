@@ -29,8 +29,6 @@ package main
 // 读沿用 settings_app.go activeWorkspaceRoot 既有模式，本文件不新增锁外读）。
 
 import (
-	"log/slog"
-	"strings"
 	"time"
 
 	"reasonix/internal/control"
@@ -47,43 +45,6 @@ type appBindingSnapshot struct {
 	present     bool   // an active tab existed at publish time
 }
 
-// publishBindingSnapshotLocked copies the current binding into a fresh
-// snapshot and publishes it. Caller must hold a.Mu (read or write).
-func (a *App) publishBindingSnapshotLocked() *appBindingSnapshot {
-	snap := &appBindingSnapshot{at: time.Now()}
-	if tab := a.activeTabLocked(); tab != nil {
-		snap.activeTabID = tab.ID
-		snap.tab = tab
-		snap.ctrl = tab.Ctrl
-		snap.root = strings.TrimSpace(tab.WorkspaceRoot)
-		snap.present = true
-	}
-	a.bindingSnap.Store(snap)
-	return snap
-}
 
-// bindingSnapshotNow returns the newest binding state without waiting on a.Mu.
-// fresh=true: the TryRLock succeeded and the snapshot was refreshed from live
-// state — byte-identical to the old RLock read. fresh=false: a writer holds or
-// is queued on a.Mu (Go RWMutex writer priority); the last published snapshot
-// answers instead and every stale answer is logged (tl1307 precondition ②).
-func (a *App) bindingSnapshotNow() (*appBindingSnapshot, bool) {
-	if a.mu.TryRLock() {
-		snap := a.publishBindingSnapshotLocked()
-		a.mu.RUnlock()
-		return snap, true
-	}
-	snap := a.bindingSnap.Load()
-	if snap == nil {
-		// Bootstrap: a writer holds the lock and no reader ever published.
-		// Publish the empty binding (no active tab) so callers get a stable
-		// stale answer; the next uncontended read refreshes it.
-		snap = &appBindingSnapshot{at: time.Now()}
-		a.bindingSnap.CompareAndSwap(nil, snap)
-	}
-	slog.Warn("desktop: binding snapshot stale fallback (writer holds a.Mu; tl1500 刀①)",
-		"age_ms", time.Since(snap.at).Milliseconds(),
-		"active_tab", snap.activeTabID,
-		"has_tab", snap.present)
-	return snap, false
-}
+
+

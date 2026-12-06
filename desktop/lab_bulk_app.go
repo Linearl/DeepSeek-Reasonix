@@ -61,36 +61,6 @@ func labBulkPlanView(plan config.LabBulkPlan, applied []string, executed bool) L
 	return v
 }
 
-// LabBulkPlan 返回范围×行为的批量计划（纯读，不写配置）——前端弹窗在
-// 用户切换范围/行为时调用，用目标数与护栏输出驱动确认前的警示。
-func (a *App) LabBulkPlan(scope string, on bool) (LabBulkPlanView, error) {
-	parsed, err := config.ParseLabBulkScope(scope)
-	if err != nil {
-		return LabBulkPlanView{}, err
-	}
-	cfg, err := config.Load()
-	if err != nil || cfg == nil {
-		cfg = config.Default()
-	}
-	plan := config.PlanLabBulk(parsed, on, config.LabStableFeatureIDs(), cfg.LabDeveloperModeOn())
-	return labBulkPlanView(plan, nil, false), nil
-}
 
-// LabBulkApply 执行批量写：单次 applyConfigOnly 事务（一次读改写，非逐项
-// 落盘）；成功后返回计划 + 已写清单，前端随即展示重启两选项。
-func (a *App) LabBulkApply(scope string, on bool) (LabBulkPlanView, error) {
-	parsed, err := config.ParseLabBulkScope(scope)
-	if err != nil {
-		return LabBulkPlanView{}, err
-	}
-	var plan config.LabBulkPlan
-	var applied []string
-	if err := a.applyConfigOnly(func(c *config.Config) error {
-		var err error
-		plan, applied, err = c.ApplyLabBulk(parsed, on)
-		return err
-	}); err != nil {
-		return LabBulkPlanView{}, err
-	}
-	return labBulkPlanView(plan, applied, true), nil
-}
+
+

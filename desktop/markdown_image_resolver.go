@@ -25,85 +25,7 @@ type MarkdownImageView struct {
 
 const markdownDataImageMaxEncodedBytes = desktopremote.RemoteMarkdownImageMaxBytes*4/3 + 1024
 
-// ResolveMarkdownImageForTab applies a tag-specific policy that is deliberately
-// stricter than ordinary Markdown links.
-func (a *App) ResolveMarkdownImageForTab(tabID, source string) MarkdownImageView {
-	source = strings.TrimSpace(source)
-	if source == "" {
-		return MarkdownImageView{ErrorCode: "invalid-source"}
-	}
-	if strings.HasPrefix(source, "//") {
-		source = "https:" + source
-	}
-	if strings.HasPrefix(strings.ToLower(source), "http://") || strings.HasPrefix(strings.ToLower(source), "https://") {
-		remote, err := validateRemoteMarkdownImageURL(source)
-		if err != nil {
-			return MarkdownImageView{OpenHref: source, ErrorCode: "blocked-remote"}
-		}
-		name := filepath.Base(strings.TrimSpace(mustURLPath(remote)))
-		if name == "." || name == string(filepath.Separator) {
-			name = "image"
-		}
-		return MarkdownImageView{
-			URL:      desktopremote.RemoteMarkdownImagePath + "?url=" + url.QueryEscape(remote),
-			Filename: name,
-			OpenHref: remote,
-		}
-	}
-	if strings.HasPrefix(strings.ToLower(source), "data:") {
-		return resolveMarkdownDataImage(source)
-	}
 
-	path, err := a.authorizedMarkdownImagePath(tabID, source)
-	if err != nil {
-		code := "invalid-path"
-		if errors.Is(err, os.ErrPermission) {
-			code = "forbidden"
-		} else if errors.Is(err, os.ErrNotExist) {
-			code = "not-found"
-		}
-		return MarkdownImageView{ErrorCode: code}
-	}
-	info, err := os.Lstat(path)
-	if err != nil {
-		return MarkdownImageView{ErrorCode: "not-found"}
-	}
-	openHref := localFileHref(path)
-	if info.Mode()&os.ModeSymlink != 0 {
-		return MarkdownImageView{OpenHref: openHref, ErrorCode: "forbidden"}
-	}
-	if info.IsDir() || !info.Mode().IsRegular() {
-		return MarkdownImageView{OpenHref: openHref, ErrorCode: "not-a-file"}
-	}
-	kind, mimeType := previewMediaKind(path)
-	if kind != "image" {
-		return MarkdownImageView{Filename: info.Name(), Size: info.Size(), OpenHref: openHref, ErrorCode: "unsupported-type"}
-	}
-	f, err := os.Open(path)
-	if err != nil {
-		return MarkdownImageView{Filename: info.Name(), OpenHref: openHref, ErrorCode: "not-found"}
-	}
-	defer f.Close()
-	opened, err := f.Stat()
-	if err != nil || !opened.Mode().IsRegular() || !os.SameFile(info, opened) {
-		return MarkdownImageView{Filename: info.Name(), OpenHref: openHref, ErrorCode: "invalid-path"}
-	}
-	if err := desktopremote.ValidateOpenMarkdownImageFile(f, mimeType, opened.Size()); err != nil {
-		code := "invalid-image"
-		if errors.Is(err, desktopremote.ErrMarkdownImageTooLarge) {
-			code = "too-large"
-		}
-		return MarkdownImageView{Filename: info.Name(), Size: opened.Size(), OpenHref: openHref, ErrorCode: code}
-	}
-	token := a.ensureMediaTokenStore().createMarkdownImage(path, info.Name(), mimeType, opened)
-	return MarkdownImageView{
-		URL:      "/__reasonix_workspace_media/" + token + "/" + url.PathEscape(info.Name()),
-		Filename: info.Name(),
-		Mime:     mimeType,
-		Size:     opened.Size(),
-		OpenHref: openHref,
-	}
-}
 
 func mustURLPath(raw string) string {
 	u, err := url.Parse(raw)
@@ -170,40 +92,7 @@ func resolveMarkdownDataImage(source string) MarkdownImageView {
 	return MarkdownImageView{URL: source, Mime: detected, Size: int64(len(data))}
 }
 
-func (a *App) authorizedMarkdownImagePath(tabID, source string) (string, error) {
-	root, ctrl, ok := a.workspaceTargetForTab(tabID)
-	if !ok {
-		return "", os.ErrNotExist
-	}
-	if browser := externalFolderRefBrowserFromController(ctrl); browser != nil {
-		if external, _, found := browser.ExternalFolderRefLocalPath(source); found {
-			return filepath.Clean(external), nil
-		}
-	}
 
-	pathSource, err := markdownFileSourcePath(source)
-	if err != nil {
-		return "", err
-	}
-	if filepath.IsAbs(pathSource) {
-		if authorizer, ok := ctrl.(interface {
-			AuthorizedExternalFolderLocalPath(string) (string, bool)
-		}); ok {
-			if external, allowed := authorizer.AuthorizedExternalFolderLocalPath(pathSource); allowed {
-				return external, nil
-			}
-		}
-	}
-	base, err := workspaceBaseFromRoot(root)
-	if err != nil {
-		return "", err
-	}
-	candidate, inside, err := workspacePathForBase(base, pathSource)
-	if err != nil || !inside {
-		return "", os.ErrPermission
-	}
-	return canonicalPathWithin(base, candidate)
-}
 
 func markdownFileSourcePath(source string) (string, error) {
 	// Raw Windows drive/UNC paths are valid Markdown image sources even though

@@ -13,46 +13,9 @@ import (
 // path; derivedQualityFloor is the read model where facts may outrank the
 // recorded choice, mirroring the fact-driven contract.
 
-// SetQualityFloor applies the floor to the active tab.
-func (a *App) SetQualityFloor(floor string) error {
-	return a.SetQualityFloorForTab("", floor)
-}
 
-// SetQualityFloorForTab updates the tab's floor and pushes it to the
-// controller between turns. Failures return error so the Wails Promise
-// rejects; an unknown value never reaches the controller.
-func (a *App) SetQualityFloorForTab(tabID, floor string) error {
-	normalized, err := control.NormalizeQualityFloor(floor)
-	if err != nil {
-		return err
-	}
-	tab := a.tabByID(tabID)
-	if tab == nil {
-		return a.workspaceNotReadyErr(nil)
-	}
-	tab.TurnStartMu.Lock()
-	defer tab.TurnStartMu.Unlock()
-	a.mu.Lock()
-	if a.tabs[tab.ID] != tab {
-		a.mu.Unlock()
-		return a.workspaceNotReadyErr(nil)
-	}
-	tab.QualityFloor = normalized
-	ctrl := tab.Ctrl
-	tabIDForSave := tab.ID
-	a.mu.Unlock()
-	if ctrl != nil {
-		if err := ctrl.SetQualityFloor(normalized); err != nil {
-			return err
-		}
-	}
-	a.mu.Lock()
-	if a.tabs[tabIDForSave] == tab {
-		a.saveTabsLocked()
-	}
-	a.mu.Unlock()
-	return nil
-}
+
+
 
 // derivedFloor is the effective floor plus whether facts — not the user's
 // choice — put the session at the delivery level. isolated carries the

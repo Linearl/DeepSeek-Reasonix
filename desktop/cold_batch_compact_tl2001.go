@@ -30,20 +30,12 @@ package main
 //     serving model name).
 
 import (
-	"errors"
-	"fmt"
-	"log/slog"
 	"path/filepath"
-	"reasonix/desktop/internal/desktop/tabcore"
 	"strings"
 	"sync"
 	"sync/atomic"
 	"time"
 
-	"reasonix/desktop/internal/desktop/procutil"
-	"reasonix/internal/agent"
-	"reasonix/internal/config"
-	"reasonix/internal/secrets"
 )
 
 const (
@@ -154,155 +146,15 @@ func runColdBatchCapped(jobs []coldBatchJob, limit int, fn func(coldBatchJob) co
 // the user can re-click after the summary lands).
 var compactColdSessionsRunning atomic.Bool
 
-// CompactColdSessionsForProject is the wails entry behind the project
-// context-menu item. It validates the door conditions synchronously (root,
-// readable settings) and hands the batch to a background goroutine; progress
-// and the terminal summary travel to the frontend as runtime events.
-func (a *App) CompactColdSessionsForProject(workspaceRoot string) error {
-	workspaceRoot = canonicalColdBatchRoot(workspaceRoot)
-	if workspaceRoot == "" {
-		return fmt.Errorf("compact cold conversations: no project workspace root was given")
-	}
-	if compactColdSessionsRunning.CompareAndSwap(false, true) == false {
-		return fmt.Errorf("compact cold conversations: a batch is already running; wait for its summary")
-	}
-	// Serving model: the armed cold compaction model when one is configured;
-	// otherwise the conversation model (tl2036 R4 fallback — the tl2001
-	// door refusal is retired). The agent side enforces the same rule: the
-	// cold lane's compactionDestination falls back to the conversation
-	// destination when nothing is armed, so the batch never blocks on the
-	// compact model being unset. modelRef == "" is the explicit fallback
-	// marker the done summary renders localized.
-	cfg, err := config.Load()
-	if err != nil || cfg == nil {
-		compactColdSessionsRunning.Store(false)
-		return fmt.Errorf("compact cold conversations: read settings: %w", err)
-	}
-	modelRef := strings.TrimSpace(cfg.CompactModelLive())
-	idleHours := config.ColdBatchCompactEffectiveIdleHours(cfg)
-	minBytes := config.ColdBatchCompactEffectiveMinBytes(cfg)
-	procutil.GoSafe("coldBatchCompact", func() {
-		defer compactColdSessionsRunning.Store(false)
-		a.executeColdBatchCompact(workspaceRoot, modelRef, idleHours, minBytes)
-	}, a.panicSink)
-	return nil
-}
 
-// executeColdBatchCompact enumerates the project's sessions, filters, and
-// compacts the eligible ones under the concurrency cap. Every session lands
-// in the result list; progress is emitted per completion, the summary at the
-// end. Errors are per-session only — the batch itself cannot fail past this
-// point.
-func (a *App) executeColdBatchCompact(workspaceRoot, modelRef string, idleHours int, minBytes int64) {
-	started := time.Now()
-	now := time.Now()
-	var jobs []coldBatchJob
-	var preResults []coldBatchSessionResult
-	for _, meta := range a.ListSessions() {
-		if meta.DeletedAt != 0 {
-			continue
-		}
-		if canonicalColdBatchRoot(meta.WorkspaceRoot) != workspaceRoot {
-			continue
-		}
-		size := sessionContextBytes(meta.Path)
-		ok, reason := coldBatchCompactSelection(now, meta.LastActivityAt, size, idleHours, minBytes)
-		result := coldBatchSessionResult{Path: meta.Path, Title: sessionDisplayTitle(meta), BytesBefore: size}
-		if !ok {
-			result.Status = coldBatchStatusSkipped
-			result.Reason = reason
-			preResults = append(preResults, result)
-			a.emitColdBatchProgress(result)
-			continue
-		}
-		jobs = append(jobs, coldBatchJob{Path: meta.Path, WorkspaceRoot: meta.WorkspaceRoot, Title: result.Title, SizeBytes: size})
-	}
 
-	batchUsage := &coldCacheUsageCapture{}
-	compactResults := runColdBatchCapped(jobs, coldBatchCompactMaxConcurrency, func(job coldBatchJob) coldBatchSessionResult {
-		result := a.coldBatchCompactOne(job, batchUsage)
-		a.emitColdBatchProgress(result)
-		return result
-	})
 
-	all := append(preResults, compactResults...)
-	payload := coldBatchCompactDonePayload{
-		WorkspaceRoot: workspaceRoot,
-		Model:         modelRef,
-		DurationMs:    time.Since(started).Milliseconds(),
-		Results:       all,
-		UsageRequests: batchUsage.requests,
-	}
-	for _, r := range all {
-		switch r.Status {
-		case coldBatchStatusCompacted:
-			payload.Compacted++
-		case coldBatchStatusSkipped:
-			payload.Skipped++
-		case coldBatchStatusFailed:
-			payload.Failed++
-		}
-	}
-	slog.Info("desktop: cold batch compact finished",
-		"workspaceRoot", workspaceRoot, "model", modelRef,
-		"compactModelFallback", modelRef == "",
-		"compacted", payload.Compacted, "skipped", payload.Skipped, "failed", payload.Failed,
-		"durationMs", payload.DurationMs, "usageRequests", payload.UsageRequests,
-		"usagePromptTokens", batchUsage.promptTokens, "usageCompletionTokens", batchUsage.completionTokens)
-	a.emitColdBatchDone(payload)
-}
 
-// coldBatchCompactOne compacts a single eligible session on the same chain as
-// the task-297 pass: through the live controller when the session has a tab,
-// through a throwaway headless build otherwise. Terminal "nothing foldable"
-// outcomes count as skips (already-digested short sessions self-skip here —
-// the same class the task book's "已压缩为摘要态的短会话自动跳过" names).
-func (a *App) coldBatchCompactOne(job coldBatchJob, usage *coldCacheUsageCapture) coldBatchSessionResult {
-	result := coldBatchSessionResult{Path: job.Path, Title: job.Title, BytesBefore: job.SizeBytes}
-	started := time.Now()
-	_, ctrl := a.controllerForSessionPath(job.Path)
-	var err error
-	if ctrl != nil {
-		err = ctrl.CompactForTrigger(a.ctx, "", agent.CompactionTriggerColdBatch)
-	} else {
-		err = a.headlessCompactWithTrigger(job.Path, job.WorkspaceRoot, usage, agent.CompactionTriggerColdBatch)
-	}
-	result.DurationMs = time.Since(started).Milliseconds()
-	if err != nil {
-		if errors.Is(err, agent.ErrNoFoldableRegion) {
-			result.Status = coldBatchStatusSkipped
-			result.Reason = "nothing foldable remains (already digested)"
-			return result
-		}
-		result.Status = coldBatchStatusFailed
-		// Log boundary redaction mirrors the task-297 loop (418 纪律):
-		// provider/config echo text must not leak into logs or events.
-		result.Reason = secrets.RedactError(err)
-		slog.Warn("desktop: cold batch compact failed for one session",
-			"path", job.Path, "durationMs", result.DurationMs, "err", result.Reason)
-		return result
-	}
-	result.Status = coldBatchStatusCompacted
-	result.BytesAfter = sessionContextBytes(job.Path)
-	return result
-}
 
-// emitColdBatchProgress pushes one session row to the frontend; silent when
-// no wails context exists (tests, offscreen runs) — the emit seam is the
-// replaceable tabcore.RuntimeEventsEmitFallback.
-func (a *App) emitColdBatchProgress(result coldBatchSessionResult) {
-	if a == nil || a.ctx == nil {
-		return
-	}
-	tabcore.RuntimeEventsEmitFallback(a.ctx, coldBatchCompactProgressEvent, result)
-}
 
-func (a *App) emitColdBatchDone(payload coldBatchCompactDonePayload) {
-	if a == nil || a.ctx == nil {
-		return
-	}
-	tabcore.RuntimeEventsEmitFallback(a.ctx, coldBatchCompactDoneEvent, payload)
-}
+
+
+
 
 // canonicalColdBatchRoot normalizes a workspace root for identity comparison:
 // trim → clean → abs → lowercase. Windows path casing and separator spelling

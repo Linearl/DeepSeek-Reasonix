@@ -177,19 +177,9 @@ func recordLinuxRendererRecoveryOutcome(outcome string) {
 	_ = writeLinuxRendererRecoveryJournal(state)
 }
 
-func (a *App) handleDesktopFrontendTimeout(source string) {
-	if a == nil || goruntime.GOOS != "linux" || a.desktopShell.linuxRecovery == nil {
-		return
-	}
-	a.desktopShell.linuxRecovery.requestCompatibilityRestart(source)
-}
 
-func (a *App) reportLinuxWebKitFrontendReady() {
-	if a == nil || a.desktopShell.linuxRecovery == nil {
-		return
-	}
-	a.desktopShell.linuxRecovery.frontendReady()
-}
+
+
 
 func (c *linuxWebKitRecoveryCoordinator) requestCompatibilityRestart(source string) {
 	if c == nil || c.app == nil || goruntime.GOOS != "linux" {
@@ -380,12 +370,4 @@ func (c *linuxWebKitRecoveryCoordinator) canRun() bool {
 	return !c.stopped
 }
 
-func (a *App) recordWebKitNativeDiagnostic(event webKitNativeEvent) {
-	if a == nil {
-		return
-	}
-	report, outcome, failureBucket := webKitNativeFailureReport(event)
-	_ = writePendingReport(report, true)
-	a.recordDiagnosticMetric("desktop_web_runtime_failure", failureBucket)
-	a.recordDiagnosticMetric("desktop_web_runtime_outcome", outcome)
-}
+

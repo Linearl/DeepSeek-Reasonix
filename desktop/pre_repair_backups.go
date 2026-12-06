@@ -225,8 +225,4 @@ func preRepairScanRoots() []string {
 	}
 }
 
-// ListPreRepairBackups 列出全库的改写前备份目录，供版本与副本面板的
-// 「改写前备份」分区展示。只读，绝不改动任何备份字节。
-func (a *App) ListPreRepairBackups() ([]PreRepairBackupView, error) {
-	return preRepairBackupViewsIn(preRepairScanRoots()), nil
-}
+

@@ -36,14 +36,11 @@ package main
 // queued: two whole-library-sized hammerings must never stack.
 
 import (
-	"fmt"
 	"log/slog"
 	"os"
 	"strings"
 	"time"
 
-	"reasonix/desktop/internal/desktop/procutil"
-	"reasonix/internal/config"
 )
 
 const (
@@ -120,112 +117,8 @@ func runColdBatchCompactWaves(jobs []coldBatchJob, waveSize int, interval time.D
 	return results
 }
 
-// globalColdBatchCandidates enumerates the whole library (every catalog
-// target directory — the same surface the Global view lists) and applies the
-// tl2001 eligibility policy. Skipped sessions emit their progress row here
-// (so the frontend sees them while waves still run); eligible ones return as
-// jobs. Paths dedupe across targets — a session indexed under both its
-// project dir and an open-tab dir is one candidate, not two.
-func (a *App) globalColdBatchCandidates(now time.Time, idleHours int, minBytes int64) ([]coldBatchJob, []coldBatchSessionResult) {
-	seen := make(map[string]bool)
-	var jobs []coldBatchJob
-	var preResults []coldBatchSessionResult
-	for _, target := range a.sessionCatalogTargets() {
-		for _, meta := range a.listSessionsFromDir(target.Path, "") {
-			if meta.DeletedAt != 0 {
-				continue
-			}
-			if seen[meta.Path] {
-				continue
-			}
-			seen[meta.Path] = true
-			size := sessionContextBytes(meta.Path)
-			ok, reason := coldBatchCompactSelection(now, meta.LastActivityAt, size, idleHours, minBytes)
-			result := coldBatchSessionResult{Path: meta.Path, Title: sessionDisplayTitle(meta), BytesBefore: size}
-			if !ok {
-				result.Status = coldBatchStatusSkipped
-				result.Reason = reason
-				preResults = append(preResults, result)
-				a.emitColdBatchProgress(result)
-				continue
-			}
-			jobs = append(jobs, coldBatchJob{Path: meta.Path, WorkspaceRoot: meta.WorkspaceRoot, Title: result.Title, SizeBytes: size})
-		}
-	}
-	return jobs, preResults
-}
 
-// CompactColdSessionsGlobal is the wails entry behind the Global context-menu
-// item. Same door as the project batch except the model arm (tl2036 R4
-// 口径): an unarmed compact model falls back to the conversation model
-// instead of refusing — the log line makes the fallback explicit. The batch
-// then runs on a background goroutine in waves; progress and the terminal
-// summary travel to the frontend as the usual runtime events.
-func (a *App) CompactColdSessionsGlobal() error {
-	if compactColdSessionsRunning.CompareAndSwap(false, true) == false {
-		return fmt.Errorf("compact cold conversations: a batch is already running; wait for its summary")
-	}
-	cfg, err := config.Load()
-	if err != nil || cfg == nil {
-		compactColdSessionsRunning.Store(false)
-		return fmt.Errorf("compact cold conversations: read settings: %w", err)
-	}
-	// tl2036 R4 口径: no armed compact model → serve every summary from the
-	// conversation model (agent.compactionDestination's empty-arm lane is
-	// byte-for-byte that destination). Declared, not silent.
-	modelRef := strings.TrimSpace(cfg.CompactModelLive())
-	if modelRef == "" {
-		slog.Info("desktop: cold batch compact (global) will serve summaries from the conversation model — no compact model configured")
-	}
-	idleHours := config.ColdBatchCompactEffectiveIdleHours(cfg)
-	minBytes := config.ColdBatchCompactEffectiveMinBytes(cfg)
-	procutil.GoSafe("coldBatchCompactGlobal", func() {
-		defer compactColdSessionsRunning.Store(false)
-		a.executeColdBatchCompactGlobal(modelRef, idleHours, minBytes)
-	}, a.panicSink)
-	return nil
-}
 
-// executeColdBatchCompactGlobal runs the whole-library batch: enumerate +
-// filter, dispatch in waves under the hard cap, emit the terminal summary
-// through the same done event (WorkspaceRoot stays empty on this scope —
-// "global" is the absence of a project root, not a missing field).
-func (a *App) executeColdBatchCompactGlobal(modelRef string, idleHours int, minBytes int64) {
-	started := time.Now()
-	now := time.Now()
-	jobs, preResults := a.globalColdBatchCandidates(now, idleHours, minBytes)
-	slog.Info("desktop: cold batch compact (global) planned",
-		"candidates", len(jobs), "skipped", len(preResults),
-		"waveSize", coldBatchCompactWaveSize, "waveInterval", coldBatchCompactWaveInterval().String())
 
-	batchUsage := &coldCacheUsageCapture{}
-	compactResults := runColdBatchCompactWaves(jobs, coldBatchCompactWaveSize, coldBatchCompactWaveInterval(), func(job coldBatchJob) coldBatchSessionResult {
-		result := a.coldBatchCompactOne(job, batchUsage)
-		a.emitColdBatchProgress(result)
-		return result
-	})
 
-	all := append(preResults, compactResults...)
-	payload := coldBatchCompactDonePayload{
-		Model:         modelRef,
-		DurationMs:    time.Since(started).Milliseconds(),
-		Results:       all,
-		UsageRequests: batchUsage.requests,
-	}
-	for _, r := range all {
-		switch r.Status {
-		case coldBatchStatusCompacted:
-			payload.Compacted++
-		case coldBatchStatusSkipped:
-			payload.Skipped++
-		case coldBatchStatusFailed:
-			payload.Failed++
-		}
-	}
-	slog.Info("desktop: cold batch compact (global) finished",
-		"model", modelRef,
-		"compacted", payload.Compacted, "skipped", payload.Skipped, "failed", payload.Failed,
-		"durationMs", payload.DurationMs, "usageRequests", payload.UsageRequests,
-		"usagePromptTokens", batchUsage.promptTokens, "usageCompletionTokens", batchUsage.completionTokens)
-	a.emitColdBatchDone(payload)
-}
+

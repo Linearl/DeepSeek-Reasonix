@@ -25,7 +25,6 @@ import (
 
 	"reasonix/internal/agent"
 	"reasonix/internal/config"
-	"reasonix/internal/control"
 	"reasonix/internal/secrets"
 )
 
@@ -116,24 +115,7 @@ func runPreRepairAutoSplicePass(enabled bool, views []PreRepairBackupView, busy 
 	return registered, skipped
 }
 
-// preRepairSpliceBusyFor 与 events sweep tick 的 busy 判定同一语义：真在
-// 工作（运行中 turn/待答 prompt）或刚活跃（同一让路窗口）的本进程 tab 会
-// 话让路；外部 lease 持有即 busy。判定失败保守让路。
-func (a *App) preRepairSpliceBusyFor(ownerPath string, now time.Time) bool {
-	if _, ctrl := a.controllerForSessionPath(ownerPath); ctrl != nil {
-		activeWork, readable := false, false
-		if rs, ok := ctrl.(control.RuntimeStateReader); ok {
-			readable = true
-			activeWork = rs.RuntimeStateSnapshot().ActiveWork()
-		}
-		lastActivity := ownerActivityAt(ownerPath, now)
-		return eventsIdleSweepBusyFor(true, activeWork, lastActivity, now, readable)
-	}
-	if leaseInfo, leaseErr := agent.LoadSessionLeaseInfo(ownerPath); leaseErr == nil && leaseInfo != nil {
-		return true
-	}
-	return false
-}
+
 
 // ownerActivityAt 是 busy 判定的「最近活跃」读数：转录 mtime（活动写面）。
 func ownerActivityAt(ownerPath string, now time.Time) time.Time {

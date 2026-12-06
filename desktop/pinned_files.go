@@ -7,7 +7,6 @@ import (
 	"io"
 	"os"
 	"path/filepath"
-	"slices"
 	"strings"
 	"sync/atomic"
 	"unicode/utf8"
@@ -196,129 +195,10 @@ func estimateTokensFromBytes(bytes int64) int {
 	return tok
 }
 
-func (a *App) mutatePinnedFiles(tabID, relPath string, pin bool) (PinnedFileInfo, string, error) {
-	unlockRuntime := a.lockRuntimeMutation("pinned context")
-	defer unlockRuntime()
-	tab := a.tabByID(tabID)
-	if tab == nil {
-		return PinnedFileInfo{}, "", errors.New("tab not found")
-	}
-	tab.TurnStartMu.Lock()
-	defer tab.TurnStartMu.Unlock()
 
-	a.mu.RLock()
-	if a.tabs[tab.ID] != tab || tab.Removed {
-		a.mu.RUnlock()
-		return PinnedFileInfo{}, "", errors.New("tab changed while updating pinned context")
-	}
-	root := tab.WorkspaceRoot
-	ctrl := tab.Ctrl
-	a.mu.RUnlock()
-	if ctrl == nil {
-		return PinnedFileInfo{}, "", a.workspaceNotReadyErr(tab)
-	}
-	if ctrl.RuntimeStatus().Running {
-		return PinnedFileInfo{}, "", control.ErrTurnRunning
-	}
-	sessionPath := ctrl.SessionPath()
-	state, err := loadPinnedContextState(sessionPath)
-	if err != nil {
-		return PinnedFileInfo{}, "", err
-	}
-	clean, err := normalizePinnedRelPath(relPath)
-	if err != nil {
-		return PinnedFileInfo{}, "", err
-	}
-	oldFiles := append([]string(nil), state.Files...)
-	candidate := append([]string(nil), oldFiles...)
-	alreadyPinned := false
-	if pin {
-		alreadyPinned = slices.Contains(candidate, clean)
-		if !alreadyPinned && len(candidate) >= maxPinnedFileCount {
-			return PinnedFileInfo{}, "", fmt.Errorf("at most %d files can be pinned", maxPinnedFileCount)
-		}
-		if !alreadyPinned {
-			candidate = append(candidate, clean)
-		}
-	} else {
-		next := make([]string, 0, len(candidate))
-		for _, path := range candidate {
-			if path != clean {
-				next = append(next, path)
-			}
-		}
-		candidate = next
-	}
-	candidate, err = normalizePinnedContextFiles(candidate)
-	if err != nil {
-		return PinnedFileInfo{}, "", err
-	}
-	build := buildPinnedContext(root, candidate)
-	info := PinnedFileInfo{Path: clean}
-	if pin {
-		var ok bool
-		info, ok = pinnedInfoForPath(build.Infos, clean)
-		if !ok {
-			return PinnedFileInfo{}, "", errors.New("pinned file could not be inspected")
-		}
-		if info.Error != "" && !alreadyPinned {
-			return PinnedFileInfo{}, "", errors.New(info.Error)
-		}
-	}
-	if candidateChanged := strings.Join(oldFiles, "\x00") != strings.Join(candidate, "\x00"); candidateChanged {
-		if err := savePinnedContextState(sessionPath, candidate); err != nil {
-			return PinnedFileInfo{}, "", err
-		}
-	}
-	tab.SetPinnedFiles(candidate)
-	return info, tab.ID, nil
-}
 
-func (a *App) PinFileForTab(tabID, relPath string) (PinnedFileInfo, error) {
-	info, changedTabID, err := a.mutatePinnedFiles(tabID, relPath, true)
-	if err != nil {
-		return PinnedFileInfo{}, err
-	}
-	if changedTabID != "" {
-		a.emitRuntimeEvent(tabMetaRefreshEventChannel, TabMetaRefreshEvent{TabID: changedTabID, Meta: a.MetaForTab(changedTabID)})
-	}
-	return info, nil
-}
 
-func (a *App) UnpinFileForTab(tabID, relPath string) error {
-	_, changedTabID, err := a.mutatePinnedFiles(tabID, relPath, false)
-	if err != nil {
-		return err
-	}
-	if changedTabID != "" {
-		a.emitRuntimeEvent(tabMetaRefreshEventChannel, TabMetaRefreshEvent{TabID: changedTabID, Meta: a.MetaForTab(changedTabID)})
-	}
-	return nil
-}
 
-func (a *App) GetPinnedFilesForTab(tabID string) ([]PinnedFileInfo, error) {
-	tab := a.tabByID(tabID)
-	if tab == nil {
-		return []PinnedFileInfo{}, errors.New("tab not found")
-	}
-	a.mu.RLock()
-	if a.tabs[tab.ID] != tab || tab.Removed {
-		a.mu.RUnlock()
-		return []PinnedFileInfo{}, errors.New("tab not found")
-	}
-	root := tab.WorkspaceRoot
-	ctrl := tab.Ctrl
-	a.mu.RUnlock()
-	if ctrl == nil {
-		return []PinnedFileInfo{}, a.workspaceNotReadyErr(tab)
-	}
-	state, err := loadPinnedContextState(ctrl.SessionPath())
-	if err != nil {
-		return []PinnedFileInfo{}, err
-	}
-	infos := buildPinnedContext(root, state.Files).Infos
-	if infos == nil {
-		infos = []PinnedFileInfo{}
-	}
-	return infos, nil
-}
+
+
+

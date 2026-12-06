@@ -31,83 +31,17 @@ type HooksSettingsView struct {
 	Events      []string         `json:"events"`
 }
 
-func (a *App) HooksSettings(scope string) HooksSettingsView {
-	s, path, root := normalizeHooksScope(scope, a.activeHookProjectRoot())
-	view := HooksSettingsView{
-		Scope:       s,
-		Path:        path,
-		ProjectRoot: root,
-		// Retained for older Wails clients. Both scopes are enabled by default.
-		Trusted: true,
-		Hooks:   []HookConfigView{},
-		Events:  hookEventNames(),
-	}
-	settings, err := readHooksSettingsFile(path)
-	if err != nil || settings.Hooks == nil {
-		return view
-	}
-	for _, event := range hook.Events {
-		for _, cfg := range settings.Hooks[event] {
-			if strings.TrimSpace(cfg.Command) == "" {
-				continue
-			}
-			view.Hooks = append(view.Hooks, hookConfigView(event, cfg))
-		}
-	}
-	return view
-}
 
-func (a *App) SaveHooksSettings(scope string, hooks []HookConfigView) error {
-	return a.SaveHooksSettingsForRoot(scope, a.activeHookProjectRoot(), hooks)
-}
 
-func (a *App) SaveHooksSettingsForRoot(scope, projectRoot string, hooks []HookConfigView) error {
-	s, path, _ := normalizeHooksScope(scope, projectRoot)
-	settings := hook.Settings{Hooks: map[hook.Event][]hook.HookConfig{}}
-	for _, h := range hooks {
-		event := hook.Event(strings.TrimSpace(h.Event))
-		if !validHookEvent(event) {
-			return fmt.Errorf("unknown hook event %q", h.Event)
-		}
-		cmd := strings.TrimSpace(h.Command)
-		if cmd == "" {
-			continue
-		}
-		cmd = hook.NormalizeCommand(cmd)
-		settings.Hooks[event] = append(settings.Hooks[event], hook.HookConfig{
-			Match:       strings.TrimSpace(h.Match),
-			Command:     cmd,
-			Description: strings.TrimSpace(h.Description),
-			Timeout:     h.Timeout,
-			Cwd:         strings.TrimSpace(h.Cwd),
-		})
-	}
-	if s == string(hook.ScopeProject) && strings.TrimSpace(path) == "" {
-		return fmt.Errorf("no active project workspace")
-	}
-	return writeHooksSettingsFile(path, settings)
-}
 
-func (a *App) TrustProjectHooks() error {
-	// Retained for older generated Wails clients. Project hooks are enabled by
-	// default, so there is no trust state to mutate.
-	return nil
-}
 
-func (a *App) TrustProjectHooksForRoot(root string) error {
-	// Retained for older generated Wails clients. Project hooks are enabled by
-	// default, so there is no trust state to mutate.
-	return nil
-}
 
-func (a *App) activeHookProjectRoot() string {
-	a.mu.RLock()
-	defer a.mu.RUnlock()
-	if tab := a.activeTabLocked(); tab != nil && tab.Scope == "project" {
-		return strings.TrimSpace(tab.WorkspaceRoot)
-	}
-	return ""
-}
+
+
+
+
+
+
 
 func normalizeHooksScope(scope, projectRoot string) (string, string, string) {
 	if strings.EqualFold(strings.TrimSpace(scope), string(hook.ScopeProject)) {
