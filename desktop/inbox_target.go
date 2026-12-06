@@ -29,17 +29,17 @@ func (a *App) CaptureInboxTarget(tabID, expectedPath string) (InboxTargetView, e
 }
 
 func (a *App) captureInboxTarget(tabID, expectedPath string) (InboxTargetView, error) {
-	a.remoteTabMu.Lock()
-	remote := a.remoteTabs[tabID]
+	a.registry.Mu.Lock()
+	remote := a.registry.Tabs[tabID]
 	if remote != nil {
-		defer a.remoteTabMu.Unlock()
+		defer a.registry.Mu.Unlock()
 		if remote.State != "ready" || remote.Client == nil || remote.Routing.RehydratingPath != "" || remote.Routing.CurrentPath == "" || remote.Routing.CurrentPath != expectedPath {
 			return InboxTargetView{}, fmt.Errorf("inbox target changed")
 		}
 		return InboxTargetView{TabID: tabID, SessionPath: expectedPath, Generation: remote.Gen, Selection: remote.SelectionRevision,
 			Remote: true, HostID: remote.Ref.HostID, Workspace: remote.Ref.Workspace}, nil
 	}
-	a.remoteTabMu.Unlock()
+	a.registry.Mu.Unlock()
 	a.mu.RLock()
 	defer a.mu.RUnlock()
 	for _, tab := range a.tabs {
@@ -51,9 +51,9 @@ func (a *App) captureInboxTarget(tabID, expectedPath string) (InboxTargetView, e
 }
 
 func (a *App) remoteInboxTarget(target InboxTargetView) (*http.Client, string, error) {
-	a.remoteTabMu.Lock()
-	defer a.remoteTabMu.Unlock()
-	tab := a.remoteTabs[target.TabID]
+	a.registry.Mu.Lock()
+	defer a.registry.Mu.Unlock()
+	tab := a.registry.Tabs[target.TabID]
 	if tab == nil || tab.Client == nil || tab.State != "ready" || tab.Gen != target.Generation || tab.SelectionRevision != target.Selection || tab.Routing.CurrentPath != target.SessionPath || tab.Routing.RehydratingPath != "" || (target.HostID != "" && (tab.Ref.HostID != target.HostID || tab.Ref.Workspace != target.Workspace)) {
 		return nil, "", fmt.Errorf("inbox target changed")
 	}

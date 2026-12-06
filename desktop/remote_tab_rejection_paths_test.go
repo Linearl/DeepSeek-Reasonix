@@ -41,7 +41,7 @@ func TestRemoteResumeFailurePathsPublishOneRestoredSnapshot(t *testing.T) {
 			previous := &remoteTabOpenSelection{Session: remoteTabSessionState{Name: "old", Path: oldPath}, TopicTitle: "Old", CurrentPath: oldPath, Revision: 9,
 				Pending: map[string]json.RawMessage{"old": oldPending}, Runtime: remoteTabRuntimeState{Running: true, Cancellable: true, Revision: 3},
 			}
-			a := &App{remoteTabs: map[string]*remoteTab{tab.Id: tab}}
+			a := newAppWithRemoteRegistry(map[string]*remoteTab{tab.Id: tab})
 			failures := 0
 			a.remoteEventHook = func(_ string, payload any) {
 				state, ok := payload.(RemoteTabStateView)
@@ -49,8 +49,8 @@ func TestRemoteResumeFailurePathsPublishOneRestoredSnapshot(t *testing.T) {
 					return
 				}
 				failures++
-				a.remoteTabMu.Lock()
-				defer a.remoteTabMu.Unlock()
+				a.registry.Mu.Lock()
+				defer a.registry.Mu.Unlock()
 				if tab.Session.Name != "old" || tab.Session.Path != oldPath || tab.Routing.CurrentPath != oldPath || tab.TopicTitle != "Old" ||
 					!tab.Runtime.Running || !tab.Runtime.Cancellable || string(tab.PendingEvents["old"]) != string(oldPending) || tab.Err != state.Error {
 					t.Errorf("failure exposed a partial identity/runtime/prompt restore: session=%+v route=%q title=%q runtime=%+v error=%q", tab.Session, tab.Routing.CurrentPath, tab.TopicTitle, tab.Runtime, tab.Err)
@@ -79,7 +79,7 @@ func TestRemoteRejectedResumePreservesProbedAuthoritativeSelection(t *testing.T)
 		Session: remoteTabSessionState{Name: "previous", Path: previousPath}, TopicTitle: "Previous",
 		Routing: remoteTabSessionRouting{CurrentPath: previousPath, Running: map[string]bool{}},
 	}
-	a := &App{remoteTabs: map[string]*remoteTab{tab.Id: tab}}
+	a := newAppWithRemoteRegistry(map[string]*remoteTab{tab.Id: tab})
 	previous := &remoteTabOpenSelection{
 		Session: tab.Session, TopicTitle: tab.TopicTitle, CurrentPath: previousPath, Revision: tab.SelectionRevision,
 	}
@@ -93,9 +93,9 @@ func TestRemoteRejectedResumePreservesProbedAuthoritativeSelection(t *testing.T)
 	if !handled {
 		t.Fatal("authoritative reconciliation requested stale rollback")
 	}
-	a.remoteTabMu.Lock()
+	a.registry.Mu.Lock()
 	gotPath, gotSession, gotTitle := tab.Routing.CurrentPath, tab.Session.Path, tab.TopicTitle
-	a.remoteTabMu.Unlock()
+	a.registry.Mu.Unlock()
 	if gotPath != authoritativePath || gotSession != authoritativePath || gotTitle != "Authoritative" {
 		t.Fatalf("ambiguous resume restored stale selection: route/session/title = %q/%q/%q", gotPath, gotSession, gotTitle)
 	}

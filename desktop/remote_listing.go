@@ -234,15 +234,15 @@ func singleCurrentServeSession(entries []serveSessionEntry) *serveSessionEntry {
 // registration. A serve that is not running reports an error — query paths
 // must never cold-start one.
 func (a *App) serveClientForRef(hostID, workspace string) (*http.Client, string, func(), error) {
-	a.remoteTabMu.Lock()
-	for _, tab := range a.remoteTabs {
+	a.registry.Mu.Lock()
+	for _, tab := range a.registry.Tabs {
 		if tab.Ref.HostID == hostID && tab.Ref.Workspace == workspace && tab.State == "ready" && tab.Client != nil {
 			client, base := tab.Client, tab.Base
-			a.remoteTabMu.Unlock()
+			a.registry.Mu.Unlock()
 			return client, base, func() {}, nil
 		}
 	}
-	a.remoteTabMu.Unlock()
+	a.registry.Mu.Unlock()
 
 	rt, err := a.remoteRT()
 	if err != nil {
@@ -373,13 +373,13 @@ func (a *App) remoteProjectSessions(ctx context.Context, client *http.Client, ba
 		// A fresh foreground session stays absent from /sessions until its first
 		// transcript save. Synthesize it from the live route rather than reset,
 		// which status clears as soon as Serve names the not-yet-listed session.
-		a.remoteTabMu.Lock()
+		a.registry.Mu.Lock()
 		listedPaths := make(map[string]bool, len(entries))
 		for _, e := range entries {
 			listedPaths[e.Path] = true
 		}
 		var blank *RemoteSessionView
-		for _, tab := range a.remoteTabs {
+		for _, tab := range a.registry.Tabs {
 			if tab.Ref.HostID != hostID || tab.Ref.Workspace != workspace {
 				continue
 			}
@@ -397,7 +397,7 @@ func (a *App) remoteProjectSessions(ctx context.Context, client *http.Client, ba
 				blank = &RemoteSessionView{Name: "", Title: tab.TopicTitle, Current: true, Running: tab.Runtime.Running, LastActivityAt: time.Now().UnixMilli()}
 			}
 		}
-		a.remoteTabMu.Unlock()
+		a.registry.Mu.Unlock()
 		if blank != nil {
 			return append([]RemoteSessionView{*blank}, append(pinned, out...)...), nil
 		}
@@ -417,16 +417,16 @@ func (a *App) fetchRemoteSessionListing(ctx context.Context, client *http.Client
 
 listingAttempt:
 	for attempt := 0; ; attempt++ {
-		a.remoteTabMu.Lock()
+		a.registry.Mu.Lock()
 		var observedTab *remoteTab
 		var observedRevision uint64
-		for _, tab := range a.remoteTabs {
+		for _, tab := range a.registry.Tabs {
 			if tab.Ref.HostID == hostID && tab.Ref.Workspace == workspace {
 				observedTab, observedRevision = tab, tab.Routing.Revision
 				break
 			}
 		}
-		a.remoteTabMu.Unlock()
+		a.registry.Mu.Unlock()
 		entries, err := serveSessions(ctx, client, base)
 		if err != nil {
 			return remoteSessionListing{}, err
@@ -434,13 +434,13 @@ listingAttempt:
 		authoritativeCurrent := singleCurrentServeSession(entries)
 		authoritativeTitle := remoteAuthoritativeSessionTitle(hostID, workspace, authoritativeCurrent)
 		unlockRoute := lockRemoteTabRoute(observedTab)
-		a.remoteTabMu.Lock()
+		a.registry.Mu.Lock()
 		liveRunning := map[string]bool{}
 		liveCurrentPath := ""
 		preferLiveCurrent := false
 		var routeUpdate *TabMeta
 		routeReadyBarrier := false
-		for _, tab := range a.remoteTabs {
+		for _, tab := range a.registry.Tabs {
 			if tab.Ref.HostID != hostID || tab.Ref.Workspace != workspace {
 				continue
 			}
@@ -449,7 +449,7 @@ listingAttempt:
 			// instead of marking both its row and the stale server row current.
 			authoritativeListing := tab == observedTab && tab.Routing.Revision == observedRevision
 			if !authoritativeListing && attempt < maxRaceRetries && remoteSessionRunningConflict(entries, tab.Routing.Running) {
-				a.remoteTabMu.Unlock()
+				a.registry.Mu.Unlock()
 				unlockRoute()
 				continue listingAttempt
 			}
@@ -484,7 +484,7 @@ listingAttempt:
 			maps.Copy(liveRunning, tab.Routing.Running)
 			break
 		}
-		a.remoteTabMu.Unlock()
+		a.registry.Mu.Unlock()
 		if routeUpdate != nil {
 			a.emitRemoteEvent("remote-tab:updated", *routeUpdate)
 			if routeReadyBarrier {

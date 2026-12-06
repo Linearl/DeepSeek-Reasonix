@@ -19,7 +19,8 @@ func TestRemoteResumeFailurePublishesRestoredIdentity(t *testing.T) {
 		ensureToken: "s3cret",
 	}
 	seedBridgeTestHost(t, "box")
-	a := &App{remoteRuntime: kernel}
+	a := newBareApp()
+	a.remoteRuntime = kernel
 	cleanupRemoteTabPumps(t, a)
 	type identity struct{ name, path, route, title string }
 	observed := make(chan identity, 1)
@@ -29,10 +30,10 @@ func TestRemoteResumeFailurePublishesRestoredIdentity(t *testing.T) {
 			return
 		}
 		tabID := strings.TrimSuffix(strings.TrimPrefix(name, "remote-tab:"), ":state")
-		a.remoteTabMu.Lock()
-		tab := a.remoteTabs[tabID]
+		a.registry.Mu.Lock()
+		tab := a.registry.Tabs[tabID]
 		got := identity{tab.Session.Name, tab.Session.Path, tab.Routing.CurrentPath, tab.TopicTitle}
-		a.remoteTabMu.Unlock()
+		a.registry.Mu.Unlock()
 		observed <- got
 	}
 	openReadyRemoteTab(t, a, RemoteTabOpenOptions{SessionName: "s1", SessionPath: oldPath, SessionTitle: "First"})

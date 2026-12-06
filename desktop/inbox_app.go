@@ -329,9 +329,9 @@ func (a *App) CancelTabWithInboxItemsResult(tabID string, itemIDs []string) (Inb
 }
 
 func (a *App) enqueueInbox(tabID string, intent sessioninbox.InboxIntent, display, submit string, invocations []InvocationRequest, idempotency string, trySteer bool) (InboxReceiptView, error) {
-	a.remoteTabMu.Lock()
-	remote := a.remoteTabs[tabID] != nil
-	a.remoteTabMu.Unlock()
+	a.registry.Mu.Lock()
+	remote := a.registry.Tabs[tabID] != nil
+	a.registry.Mu.Unlock()
 	if remote && !trySteer {
 		return a.enqueueRemoteFollowup(tabID, display, submit, invocations, idempotency)
 	}

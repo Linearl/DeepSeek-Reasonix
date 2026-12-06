@@ -23,7 +23,8 @@ func TestOpenRemoteProjectTabResumeReturnsBeforeServeRoundTrip(t *testing.T) {
 		ensureToken: "s3cret",
 	}
 	seedBridgeTestHost(t, "box")
-	a := &App{remoteRuntime: kernel}
+	a := newBareApp()
+	a.remoteRuntime = kernel
 	cleanupRemoteTabPumps(t, a)
 	meta := openReadyRemoteTab(t, a, RemoteTabOpenOptions{SessionName: "s1", SessionPath: "/remote/sessions/s1.jsonl"})
 
@@ -71,11 +72,11 @@ func TestOpenRemoteProjectTabResumeReturnsBeforeServeRoundTrip(t *testing.T) {
 	case <-time.After(5 * time.Second):
 		t.Fatal("background resume did not reach Serve")
 	}
-	a.remoteTabMu.Lock()
-	tab := a.remoteTabs[switched.ID]
+	a.registry.Mu.Lock()
+	tab := a.registry.Tabs[switched.ID]
 	gen := tab.Gen
 	route := tab.Routing.CurrentPath
-	a.remoteTabMu.Unlock()
+	a.registry.Mu.Unlock()
 	if route != "/remote/sessions/s2.jsonl" {
 		t.Fatalf("route while resume is held = %q, want target", route)
 	}
@@ -85,9 +86,9 @@ func TestOpenRemoteProjectTabResumeReturnsBeforeServeRoundTrip(t *testing.T) {
 	a.cacheRemotePendingEvent(switched.ID, gen, "approval_request", json.RawMessage(`{"kind":"approval_request","callId":"during-resume"}`))
 	close(release)
 	waitForRemoteSessionIdentity(t, a, meta.ID, "s2", "/remote/sessions/s2.jsonl")
-	a.remoteTabMu.Lock()
-	pending := len(a.remoteTabs[switched.ID].PendingEvents)
-	a.remoteTabMu.Unlock()
+	a.registry.Mu.Lock()
+	pending := len(a.registry.Tabs[switched.ID].PendingEvents)
+	a.registry.Mu.Unlock()
 	if pending != 1 {
 		t.Fatalf("pending target event count after resume = %d, want 1", pending)
 	}
@@ -108,7 +109,8 @@ func TestOpenRemoteProjectTabLateResumeCannotStompNewerSwitch(t *testing.T) {
 		ensureToken: "s3cret",
 	}
 	seedBridgeTestHost(t, "box")
-	a := &App{remoteRuntime: kernel}
+	a := newBareApp()
+	a.remoteRuntime = kernel
 	cleanupRemoteTabPumps(t, a)
 	meta := openReadyRemoteTab(t, a, RemoteTabOpenOptions{SessionName: "s1", SessionPath: "/remote/sessions/s1.jsonl"})
 
@@ -165,7 +167,8 @@ func TestOpenRemoteProjectTabRejectedResumeRestoresPreviousIdentity(t *testing.T
 		ensureToken: "s3cret",
 	}
 	seedBridgeTestHost(t, "box")
-	a := &App{remoteRuntime: kernel}
+	a := newBareApp()
+	a.remoteRuntime = kernel
 	cleanupRemoteTabPumps(t, a)
 	meta := openReadyRemoteTab(t, a, RemoteTabOpenOptions{SessionName: "s1", SessionPath: oldPath, SessionTitle: "First"})
 
@@ -179,10 +182,10 @@ func TestOpenRemoteProjectTabRejectedResumeRestoresPreviousIdentity(t *testing.T
 	}
 	waitForRemoteTabError(t, a, meta.ID, "already leased")
 
-	a.remoteTabMu.Lock()
-	tab := a.remoteTabs[meta.ID]
+	a.registry.Mu.Lock()
+	tab := a.registry.Tabs[meta.ID]
 	name, path, route, title := tab.Session.Name, tab.Session.Path, tab.Routing.CurrentPath, tab.TopicTitle
-	a.remoteTabMu.Unlock()
+	a.registry.Mu.Unlock()
 	if name != "s1" || path != oldPath || route != oldPath || title != "First" {
 		t.Fatalf("rejected async resume kept target identity: name/path/route/title = %q/%q/%q/%q", name, path, route, title)
 	}
@@ -192,10 +195,10 @@ func waitForRemoteSessionIdentity(t *testing.T, a *App, tabID, name, path string
 	t.Helper()
 	deadline := time.Now().Add(5 * time.Second)
 	for time.Now().Before(deadline) {
-		a.remoteTabMu.Lock()
-		tab := a.remoteTabs[tabID]
+		a.registry.Mu.Lock()
+		tab := a.registry.Tabs[tabID]
 		matches := tab != nil && tab.Session.Name == name && tab.Session.Path == path && tab.State == "ready"
-		a.remoteTabMu.Unlock()
+		a.registry.Mu.Unlock()
 		if matches {
 			return
 		}
@@ -290,6 +293,6 @@ func TestAddRemoteProjectSerializesNoOpDecisionWithRemoval(t *testing.T) {
 
 func addRemoteProjectForTest(t *testing.T, hostID, workspace string) (RemoteProjectView, error) {
 	t.Helper()
-	a := &App{}
+	a := newBareApp()
 	return a.AddRemoteProject(hostID, workspace)
 }

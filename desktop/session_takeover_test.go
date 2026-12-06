@@ -565,13 +565,13 @@ func TestOwnershipProbeFailurePreservesSpectatorPin(t *testing.T) {
 	}))
 	defer srv.Close()
 	app := NewApp()
-	app.remoteTabs = map[string]*remoteTab{}
+	app.registry.Tabs = map[string]*remoteTab{}
 	tab := &remoteTab{
 		Id: "remote-1", Gen: 4, Client: srv.Client(), SelectionRevision: 9,
 		Routing: remoteTabSessionRouting{CurrentPath: "/sessions/a.jsonl"},
 		Session: remoteTabSessionState{TakenOver: true},
 	}
-	app.remoteTabs[tab.Id] = tab
+	app.registry.Tabs[tab.Id] = tab
 	app.markRemoteTabSpectatorIfLocalOwned(context.Background(), tab.Id, tab.Client, srv.URL, tab.Gen)
 	if !tab.Session.TakenOver {
 		t.Fatal("failed ownership probe cleared the spectator pin")
@@ -588,22 +588,22 @@ func TestLateOwnershipProbeCannotChangeNewSelection(t *testing.T) {
 	}))
 	defer srv.Close()
 	app := NewApp()
-	app.remoteTabs = map[string]*remoteTab{}
+	app.registry.Tabs = map[string]*remoteTab{}
 	tab := &remoteTab{
 		Id: "remote-1", Gen: 4, Client: srv.Client(), SelectionRevision: 9,
 		Routing: remoteTabSessionRouting{CurrentPath: "/sessions/old.jsonl"},
 	}
-	app.remoteTabs[tab.Id] = tab
+	app.registry.Tabs[tab.Id] = tab
 	done := make(chan struct{})
 	go func() {
 		app.markRemoteTabSpectatorIfLocalOwned(context.Background(), tab.Id, tab.Client, srv.URL, tab.Gen)
 		close(done)
 	}()
 	<-started
-	app.remoteTabMu.Lock()
+	app.registry.Mu.Lock()
 	tab.SelectionRevision++
 	tab.Routing.CurrentPath = "/sessions/new.jsonl"
-	app.remoteTabMu.Unlock()
+	app.registry.Mu.Unlock()
 	close(release)
 	<-done
 	if tab.Session.TakenOver {
@@ -625,21 +625,21 @@ func TestLateReclaimSuccessCannotUnlockNewSelection(t *testing.T) {
 	}))
 	defer srv.Close()
 	app := NewApp()
-	app.remoteTabs = map[string]*remoteTab{}
+	app.registry.Tabs = map[string]*remoteTab{}
 	tab := &remoteTab{
 		Id: "remote-1", State: "ready", Gen: 4, Client: srv.Client(), Base: srv.URL, SelectionRevision: 9,
 		Routing: remoteTabSessionRouting{CurrentPath: "/sessions/old.jsonl"},
 		Session: remoteTabSessionState{TakenOver: true},
 	}
-	app.remoteTabs[tab.Id] = tab
+	app.registry.Tabs[tab.Id] = tab
 	done := make(chan error, 1)
 	go func() { done <- app.ReclaimRemoteTabSession(tab.Id) }()
 	<-started
-	app.remoteTabMu.Lock()
+	app.registry.Mu.Lock()
 	tab.SelectionRevision++
 	tab.Routing.CurrentPath = "/sessions/new.jsonl"
 	tab.Session.TakenOver = true
-	app.remoteTabMu.Unlock()
+	app.registry.Mu.Unlock()
 	close(release)
 	if err := <-done; err != nil {
 		t.Fatal(err)
@@ -666,13 +666,13 @@ func TestFailedReclaimKeepsSpectatorUntilOwnershipProbeCompletes(t *testing.T) {
 	}))
 	defer srv.Close()
 	app := NewApp()
-	app.remoteTabs = map[string]*remoteTab{}
+	app.registry.Tabs = map[string]*remoteTab{}
 	tab := &remoteTab{
 		Id: "remote-1", State: "ready", Gen: 4, Client: srv.Client(), Base: srv.URL, SelectionRevision: 9,
 		Routing: remoteTabSessionRouting{CurrentPath: "/sessions/a.jsonl"},
 		Session: remoteTabSessionState{TakenOver: true},
 	}
-	app.remoteTabs[tab.Id] = tab
+	app.registry.Tabs[tab.Id] = tab
 	if err := app.ReclaimRemoteTabSession(tab.Id); err == nil {
 		t.Fatal("failed reclaim unexpectedly succeeded")
 	}
@@ -681,7 +681,7 @@ func TestFailedReclaimKeepsSpectatorUntilOwnershipProbeCompletes(t *testing.T) {
 		t.Fatal("ambiguous reclaim failure unlocked input before ownership proof")
 	}
 	close(probeRelease)
-	app.remoteTabTasks.Wait()
+	app.registry.Tasks.Wait()
 	if !tab.Session.TakenOver {
 		t.Fatal("external owner probe cleared spectator state")
 	}

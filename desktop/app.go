@@ -4,6 +4,7 @@ import (
 	"context"
 	"net/http"
 	"reasonix/desktop/internal/desktop/heartbeat"
+	"reasonix/desktop/internal/desktop/remote"
 	"sync"
 	"sync/atomic"
 	"time"
@@ -435,10 +436,9 @@ type App struct {
 	// Remote project tabs are in-app surfaces bound to a remote workspace.
 	// Project pins persist in user config; open tab shells persist separately
 	// and restore disconnected until the user activates them.
-	remoteTabMu     sync.Mutex
-	remoteTabs      map[string]*remoteTab
-	remoteTabLayout appstate.RemoteTabLayoutState
-	remoteTabTasks  sync.WaitGroup
+	// registry owns the remote tab table/layout/task group (tl2012 E-batch
+	// W1: state moved into internal/desktop/remote; hooks wired in NewApp).
+	registry *desktopremote.Registry
 	// panicSink (tl1942 batch C) is the goroutine panic recorder handed to
 	// procutil.GoSafe/GoRemoteTabSafe at every launch site; wired once in
 	// NewApp to writePendingCrash. The sink runs inside the panicking

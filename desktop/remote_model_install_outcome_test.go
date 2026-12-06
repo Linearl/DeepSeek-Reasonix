@@ -47,7 +47,8 @@ func TestRemoteInstallDistinguishesRejectionFromLostAcknowledgement(t *testing.T
 			}))
 			defer server.Close()
 			p := &credentialProxy{routes: map[string]*credProxyRoute{"token": {scope: credentialProxyScope("h", "w"), revision: "candidate", holds: map[string]bool{"offer": true}}}}
-			app := &App{credProxy: p}
+			app := newBareApp()
+			app.credProxy = p
 			app.pinCredentialProxyOwnership("h", "w", status)
 			bundle := &config.ModelRuntimeSettings{Revision: "candidate", OfferID: "offer"}
 			if _, err := app.installRemoteModelSettingsSnapshot(context.Background(), server.Client(), server.URL, "h", "w", "", "p/new", bundle, status); err == nil {

@@ -21,24 +21,24 @@ func (a *App) SetActiveTab(tabID string) error {
 	a.tabSelectionMu.Lock()
 	defer a.tabSelectionMu.Unlock()
 
-	a.remoteTabMu.Lock()
-	if _, isRemote := a.remoteTabs[tabID]; isRemote {
+	a.registry.Mu.Lock()
+	if _, isRemote := a.registry.Tabs[tabID]; isRemote {
 		path = "remote"
-		switchingFromLocal := a.remoteTabLayout.ActiveID == ""
-		a.remoteTabMu.Unlock()
+		switchingFromLocal := a.registry.Layout.ActiveID == ""
+		a.registry.Mu.Unlock()
 		if switchingFromLocal {
 			if err := a.snapshotActiveLocalBeforeRemote(); err != nil {
 				return err
 			}
 		}
 
-		a.remoteTabMu.Lock()
-		tab, isRemote := a.remoteTabs[tabID]
+		a.registry.Mu.Lock()
+		tab, isRemote := a.registry.Tabs[tabID]
 		if !isRemote {
-			a.remoteTabMu.Unlock()
+			a.registry.Mu.Unlock()
 			return fmt.Errorf("tab %q not found", tabID)
 		}
-		a.remoteTabLayout.ActiveID = tabID
+		a.registry.Layout.ActiveID = tabID
 		revive := tab.State == "disconnected"
 		terminalState, terminalErr := "", ""
 		if revive {
@@ -47,22 +47,22 @@ func (a *App) SetActiveTab(tabID string) error {
 			terminalState, terminalErr = tab.State, tab.Err
 		}
 		hostID, workspace := tab.Ref.HostID, tab.Ref.Workspace
-		a.remoteTabMu.Unlock()
+		a.registry.Mu.Unlock()
 		if revive {
-			a.emitRemoteTabState(tabID, "connecting", "")
-			procutil.GoRemoteTabSafe(&a.remoteTabTasks, "remoteTabServe", func() { a.bootstrapRemoteTab(tabID, hostID, workspace) }, a.panicSink)
+			a.registry.EmitRemoteTabState(tabID, "connecting", "")
+			procutil.GoRemoteTabSafe(&a.registry.Tasks, "remoteTabServe", func() { a.bootstrapRemoteTab(tabID, hostID, workspace) }, a.panicSink)
 		} else if terminalState != "" {
 			// A restored shell can fail before its React surface subscribes. Re-publish
 			// the authoritative terminal state on activation so the recovery UI does
 			// not remain on an inferred connecting placeholder.
-			a.emitRemoteTabState(tabID, terminalState, terminalErr)
+			a.registry.EmitRemoteTabState(tabID, terminalState, terminalErr)
 		}
 		segStart := time.Now()
 		a.saveTabsFromRemote()
 		saveMs = time.Since(segStart).Milliseconds()
 		return nil
 	}
-	a.remoteTabMu.Unlock()
+	a.registry.Mu.Unlock()
 	a.mu.RLock()
 	_, ok := a.tabs[tabID]
 	alreadyActive := a.activeTabID == tabID
@@ -72,9 +72,9 @@ func (a *App) SetActiveTab(tabID string) error {
 	}
 	if alreadyActive {
 		path = "same-active"
-		a.remoteTabMu.Lock()
-		a.remoteTabLayout.ActiveID = ""
-		a.remoteTabMu.Unlock()
+		a.registry.Mu.Lock()
+		a.registry.Layout.ActiveID = ""
+		a.registry.Mu.Unlock()
 		segStart := time.Now()
 		a.saveTabsFromRemote()
 		saveMs = time.Since(segStart).Milliseconds()
@@ -97,9 +97,9 @@ func (a *App) SetActiveTab(tabID string) error {
 	}
 	if a.activeTabID == tabID {
 		a.mu.Unlock()
-		a.remoteTabMu.Lock()
-		a.remoteTabLayout.ActiveID = ""
-		a.remoteTabMu.Unlock()
+		a.registry.Mu.Lock()
+		a.registry.Layout.ActiveID = ""
+		a.registry.Mu.Unlock()
 		a.saveTabsFromRemote()
 		return nil
 	}
@@ -114,9 +114,9 @@ func (a *App) SetActiveTab(tabID string) error {
 	supersededReq, supersededTab := a.supersedePendingTopicActivationLocked(tabID, false)
 	dir, entries, activeID, version := a.saveTabsCollectLocked()
 	a.mu.Unlock()
-	a.remoteTabMu.Lock()
-	a.remoteTabLayout.ActiveID = ""
-	a.remoteTabMu.Unlock()
+	a.registry.Mu.Lock()
+	a.registry.Layout.ActiveID = ""
+	a.registry.Mu.Unlock()
 
 	// I/O outside the lock — disk writes can block for hundreds of ms on
 	// Windows when antivirus or the search indexer briefly locks the file.

@@ -17,6 +17,7 @@ type remoteTabOpenSelection = desktopremote.TabOpenSelection
 type remoteTabSessionRouting = desktopremote.TabSessionRouting
 type remoteTabPendingOpenSelection = desktopremote.TabPendingOpenSelection
 type remoteModelApplicationState = desktopremote.TabModelApplicationState
+type RemoteTabStateView = desktopremote.RemoteTabStateView
 type remotePrefs = desktopremote.RemotePrefs
 
 var downloadRemoteCLIBinary = desktopremote.DownloadRemoteCLIBinary
@@ -35,4 +36,6 @@ var setRemoteSessionTitleOverride = desktopremote.SetRemoteSessionTitleOverride
 var safeRemoteMarkdownImage = desktopremote.SafeRemoteMarkdownImage
 var validateRemoteMarkdownImageURL = desktopremote.ValidateRemoteMarkdownImageURL
 var saveLastRemoteWorkspace = desktopremote.SaveLastRemoteWorkspace
+var remoteTabMetaLocked = desktopremote.RemoteTabMetaLocked
+var remoteTabTopicID = desktopremote.RemoteTabTopicID
 var remoteWorkspaceName = desktopremote.RemoteWorkspaceName

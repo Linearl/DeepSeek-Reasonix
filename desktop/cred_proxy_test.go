@@ -46,7 +46,7 @@ func TestCredentialProxyAuthSwap(t *testing.T) {
 	defer upstream.Close()
 
 	seedBridgeTestHost(t, "box")
-	a := &App{}
+	a := newBareApp()
 	t.Cleanup(a.closeCredentialProxy)
 	port, err := a.credentialProxyPort()
 	if err != nil {
@@ -111,7 +111,7 @@ func TestCredentialProxyRewritesRequestModel(t *testing.T) {
 	defer upstream.Close()
 
 	seedBridgeTestHost(t, "box")
-	a := &App{}
+	a := newBareApp()
 	t.Cleanup(a.closeCredentialProxy)
 	port, err := a.credentialProxyPort()
 	if err != nil {
@@ -181,13 +181,13 @@ func TestCredentialProxyTokenStableAcrossRestarts(t *testing.T) {
 	const keyEnv = "TEST_PROXY_TOKEN_STABILITY_KEY"
 	setDesktopTestCredential(t, keyEnv, "sk-test")
 	configureCredentialProxyTestModels(t, "https://example.invalid/v1", keyEnv)
-	a1 := &App{}
+	a1 := newBareApp()
 	t.Cleanup(a1.closeCredentialProxy)
 	i1, err := a1.registerCredentialProxyRoute("box", "~/app")
 	if err != nil {
 		t.Fatal(err)
 	}
-	a2 := &App{}
+	a2 := newBareApp()
 	t.Cleanup(a2.closeCredentialProxy)
 	i2, err := a2.registerCredentialProxyRoute("box", "~/app")
 	if err != nil {
@@ -233,7 +233,7 @@ func TestCredentialProxyReconnectRegistersTrackedWorkspaces(t *testing.T) {
 	const keyEnv = "TEST_PROXY_RECONNECT_KEY"
 	setDesktopTestCredential(t, keyEnv, "sk-test")
 	configureCredentialProxyTestModels(t, "https://example.invalid/v1", keyEnv)
-	app := &App{}
+	app := newBareApp()
 	t.Cleanup(app.closeCredentialProxy)
 	mgr := newDesktopRemoteManager(app)
 	mgr.hosts["box"] = &managedHost{serves: map[string]*serveEntry{
@@ -353,7 +353,7 @@ func TestCredentialProxyAnthropicAuthShape(t *testing.T) {
 	defer upstream.Close()
 
 	seedBridgeTestHost(t, "box")
-	a := &App{}
+	a := newBareApp()
 	t.Cleanup(a.closeCredentialProxy)
 	port, err := a.credentialProxyPort()
 	if err != nil {
@@ -443,7 +443,7 @@ func TestSaveProviderCredentialPreservesEveryOldModelRoute(t *testing.T) {
 	defer upstream.Close()
 
 	firstRef, secondRef := configureCredentialProxyTestModels(t, upstream.URL, keyEnv)
-	a := &App{}
+	a := newBareApp()
 	t.Cleanup(a.closeCredentialProxy)
 	first, err := a.applyCredentialProxyModel("box", "~/app", firstRef)
 	if err != nil {

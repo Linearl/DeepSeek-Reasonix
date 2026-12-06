@@ -120,7 +120,7 @@ func TestConsumeInitialRemoteWindowLaunchIsIdempotentAcrossDomReady(t *testing.T
 	if err != nil {
 		t.Fatal(err)
 	}
-	a := &App{}
+	a := newBareApp()
 	a.RemoteWindowTicket = ticket
 	got, first, err := a.consumeInitialRemoteWindowLaunch()
 	if err != nil {
@@ -437,7 +437,7 @@ func TestRemoteWindowLifecycleSkipsPrimaryRuntime(t *testing.T) {
 }
 
 func TestRemoteWindowAssetMiddlewareDoesNotLoadPrimaryFrontend(t *testing.T) {
-	a := &App{}
+	a := newBareApp()
 	a.RemoteWindowTicket = remoteWindowTicketPrefix + "shell"
 	nextCalled := false
 	h := a.remoteWindowAssetMiddleware()(http.HandlerFunc(func(http.ResponseWriter, *http.Request) {
@@ -457,7 +457,7 @@ func TestRemoteWindowAssetMiddlewareDoesNotLoadPrimaryFrontend(t *testing.T) {
 }
 
 func TestRemoteWindowAssetMiddlewarePassesThroughMainApp(t *testing.T) {
-	a := &App{}
+	a := newBareApp()
 	nextCalled := false
 	h := a.remoteWindowAssetMiddleware()(http.HandlerFunc(func(http.ResponseWriter, *http.Request) {
 		nextCalled = true

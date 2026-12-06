@@ -29,7 +29,8 @@ func testTerminalListingRace(t *testing.T, serveStillRunning, recovered bool) {
 		ensureView: RemoteServerView{HostID: "box", State: "ready", LocalURL: fs.server.URL}, ensureToken: "s3cret",
 	}
 	seedBridgeTestHost(t, "box")
-	a := &App{remoteRuntime: kernel}
+	a := newBareApp()
+	a.remoteRuntime = kernel
 	cleanupRemoteTabPumps(t, a)
 	meta := openReadyRemoteTab(t, a, RemoteTabOpenOptions{SessionPath: path})
 	fs.mu.Lock()
@@ -47,9 +48,9 @@ func testTerminalListingRace(t *testing.T, serveStillRunning, recovered bool) {
 		done <- result{sessions, err}
 	}()
 	waitTestSignal(t, started, "session listing did not start")
-	a.remoteTabMu.Lock()
-	gen := a.remoteTabs[meta.ID].Gen
-	a.remoteTabMu.Unlock()
+	a.registry.Mu.Lock()
+	gen := a.registry.Tabs[meta.ID].Gen
+	a.registry.Mu.Unlock()
 	terminalPath := path
 	if recovered {
 		terminalPath = "/sessions/current-recovery.jsonl"
@@ -89,7 +90,7 @@ func TestAttachRemoteTabServeRejectsResponseAfterNewerAdoption(t *testing.T) {
 	fs.mu.Unlock()
 	t.Cleanup(func() { closeTestSignal(release) })
 	tab := &remoteTab{Id: "remote-1", State: "connecting", Routing: remoteTabSessionRouting{Running: map[string]bool{}}}
-	a := &App{remoteTabs: map[string]*remoteTab{tab.Id: tab}}
+	a := newAppWithRemoteRegistry(map[string]*remoteTab{tab.Id: tab})
 	ctx, cancel := context.WithCancel(t.Context())
 	defer cancel()
 	type result struct {
@@ -141,7 +142,7 @@ func testRemoteModelRouteFence(t *testing.T, returnToExpected bool) {
 		Id: "remote-1", State: "ready", Client: server.Client(), Base: server.URL, Gen: 7, Model: "old-model",
 		Routing: remoteTabSessionRouting{CurrentPath: oldPath, PathRevision: 2, Running: map[string]bool{}},
 	}
-	a := &App{remoteTabs: map[string]*remoteTab{tab.Id: tab}}
+	a := newAppWithRemoteRegistry(map[string]*remoteTab{tab.Id: tab})
 	done := make(chan error, 1)
 	go func() { done <- a.SetRemoteTabModel(tab.Id, "next-model") }()
 	waitTestSignal(t, started, "model request did not start")
@@ -153,9 +154,9 @@ func testRemoteModelRouteFence(t *testing.T, returnToExpected bool) {
 	if err := <-done; err != nil {
 		t.Fatal(err)
 	}
-	a.remoteTabMu.Lock()
+	a.registry.Mu.Lock()
 	model, path := tab.Model, tab.Routing.CurrentPath
-	a.remoteTabMu.Unlock()
+	a.registry.Mu.Unlock()
 	wantPath, wantModel := newerPath, "old-model"
 	if returnToExpected {
 		wantPath, wantModel = oldPath, "next-model"
@@ -186,9 +187,9 @@ func waitRemoteTestPath(t *testing.T, a *App, tab *remoteTab, want string) {
 	t.Helper()
 	deadline := time.Now().Add(time.Second)
 	for {
-		a.remoteTabMu.Lock()
+		a.registry.Mu.Lock()
 		path := tab.Routing.CurrentPath
-		a.remoteTabMu.Unlock()
+		a.registry.Mu.Unlock()
 		if path == want {
 			return
 		}

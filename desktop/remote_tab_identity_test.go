@@ -21,7 +21,8 @@ func TestRemoteTabBlankSessionIdentity(t *testing.T) {
 		ensureToken: "s3cret",
 	}
 	seedBridgeTestHost(t, "box")
-	a := &App{remoteRuntime: kernel}
+	a := newBareApp()
+	a.remoteRuntime = kernel
 	cleanupRemoteTabPumps(t, a)
 
 	named := openReadyRemoteTab(t, a, RemoteTabOpenOptions{
@@ -67,7 +68,9 @@ func TestRemoteTabAdoptsMaterializedSessionIdentity(t *testing.T) {
 	}
 	seedBridgeTestHost(t, "box")
 	log := &eventLog{}
-	a := &App{remoteRuntime: kernel, remoteEventHook: log.add}
+	a := newBareApp()
+	a.remoteRuntime = kernel
+	a.remoteEventHook = log.add
 	cleanupRemoteTabPumps(t, a)
 
 	meta := openReadyRemoteTab(t, a, RemoteTabOpenOptions{NewSession: true})
@@ -90,7 +93,7 @@ func TestRemoteTabAdoptsMaterializedSessionIdentity(t *testing.T) {
 	a.refreshRemoteTabTitle(meta.ID)
 
 	wantTopic := "box\x00~/app\x00fresh-123"
-	tab := a.remoteTabs[meta.ID]
+	tab := a.registry.Tabs[meta.ID]
 	if tab == nil {
 		t.Fatal("remote tab vanished")
 	}

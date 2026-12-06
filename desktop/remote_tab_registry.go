@@ -13,9 +13,9 @@ import (
 // hasRemoteTabSurface is called while App.Mu protects the local registry.
 // The repository lock order is local App.Mu before remoteTabMu.
 func (a *App) hasRemoteTabSurface() bool {
-	a.remoteTabMu.Lock()
-	defer a.remoteTabMu.Unlock()
-	return len(a.remoteTabs) > 0
+	a.registry.Mu.Lock()
+	defer a.registry.Mu.Unlock()
+	return len(a.registry.Tabs) > 0
 }
 
 // reconcileTabStripOrder merges the preferred persisted order with every
@@ -49,35 +49,35 @@ func reconcileTabStripOrder(preferred, localIDs, remoteIDs []string) []string {
 }
 
 func (a *App) remoteTabMetas(localIDs []string) ([]TabMeta, string, []string) {
-	a.remoteTabMu.Lock()
-	defer a.remoteTabMu.Unlock()
+	a.registry.Mu.Lock()
+	defer a.registry.Mu.Unlock()
 	ids := a.orderedRemoteTabIDsLocked()
 	metas := make([]TabMeta, 0, len(ids))
 	for _, id := range ids {
-		if tab := a.remoteTabs[id]; tab != nil {
+		if tab := a.registry.Tabs[id]; tab != nil {
 			meta := remoteTabMetaLocked(tab)
-			meta.Active = id == a.remoteTabLayout.ActiveID
+			meta.Active = id == a.registry.Layout.ActiveID
 			metas = append(metas, meta)
 		}
 	}
-	a.remoteTabLayout.StripOrder = reconcileTabStripOrder(a.remoteTabLayout.StripOrder, localIDs, ids)
-	return metas, a.remoteTabLayout.ActiveID, append([]string(nil), a.remoteTabLayout.StripOrder...)
+	a.registry.Layout.StripOrder = reconcileTabStripOrder(a.registry.Layout.StripOrder, localIDs, ids)
+	return metas, a.registry.Layout.ActiveID, append([]string(nil), a.registry.Layout.StripOrder...)
 }
 
 // orderedRemoteTabIDsLocked returns the remote strip order with self-repair:
 // registry keys missing from the order append in sorted order (mirrors
 // orderedTabIDsLocked for the local side). Caller holds remoteTabMu.
 func (a *App) orderedRemoteTabIDsLocked() []string {
-	seen := make(map[string]bool, len(a.remoteTabLayout.Order))
-	out := make([]string, 0, len(a.remoteTabs))
-	for _, id := range a.remoteTabLayout.Order {
-		if a.remoteTabs[id] != nil && !seen[id] {
+	seen := make(map[string]bool, len(a.registry.Layout.Order))
+	out := make([]string, 0, len(a.registry.Tabs))
+	for _, id := range a.registry.Layout.Order {
+		if a.registry.Tabs[id] != nil && !seen[id] {
 			seen[id] = true
 			out = append(out, id)
 		}
 	}
 	var missing []string
-	for id := range a.remoteTabs {
+	for id := range a.registry.Tabs {
 		if !seen[id] {
 			missing = append(missing, id)
 		}
@@ -90,12 +90,12 @@ func (a *App) orderedRemoteTabIDsLocked() []string {
 // plus strip order plus the active remote id). Called from the tab-file write
 // path — lock order tabsSaveMu → remoteTabMu.
 func (a *App) remoteTabsFileEntries(localIDs []string) ([]desktopRemoteTabEntry, []string, []string, string) {
-	a.remoteTabMu.Lock()
-	defer a.remoteTabMu.Unlock()
+	a.registry.Mu.Lock()
+	defer a.registry.Mu.Unlock()
 	ids := a.orderedRemoteTabIDsLocked()
 	entries := make([]desktopRemoteTabEntry, 0, len(ids))
 	for _, id := range ids {
-		tab := a.remoteTabs[id]
+		tab := a.registry.Tabs[id]
 		if tab == nil {
 			continue
 		}
@@ -114,12 +114,12 @@ func (a *App) remoteTabsFileEntries(localIDs []string) ([]desktopRemoteTabEntry,
 	if len(order) == 0 {
 		order = nil
 	}
-	stripOrder := reconcileTabStripOrder(a.remoteTabLayout.StripOrder, localIDs, ids)
+	stripOrder := reconcileTabStripOrder(a.registry.Layout.StripOrder, localIDs, ids)
 	if len(entries) == 0 {
 		stripOrder = nil
 	}
-	a.remoteTabLayout.StripOrder = append([]string(nil), stripOrder...)
-	return entries, order, stripOrder, a.remoteTabLayout.ActiveID
+	a.registry.Layout.StripOrder = append([]string(nil), stripOrder...)
+	return entries, order, stripOrder, a.registry.Layout.ActiveID
 }
 
 // CloseRemoteTab tears down one remote tab: the SSE pump stops and the
@@ -145,14 +145,14 @@ func (a *App) removeRemoteTabsForHost(hostID string) error {
 		defer a.singleSurfaceMu.Unlock()
 	}
 
-	a.remoteTabMu.Lock()
-	ids := make([]string, 0, len(a.remoteTabs))
-	for id, tab := range a.remoteTabs {
+	a.registry.Mu.Lock()
+	ids := make([]string, 0, len(a.registry.Tabs))
+	for id, tab := range a.registry.Tabs {
 		if tab != nil && tab.Ref.HostID == hostID {
 			ids = append(ids, id)
 		}
 	}
-	a.remoteTabMu.Unlock()
+	a.registry.Mu.Unlock()
 	if len(ids) == 0 {
 		return nil
 	}
@@ -165,9 +165,9 @@ func (a *App) removeRemoteTabsForHost(hostID string) error {
 	a.mu.RLock()
 	localCount := len(a.tabs)
 	a.mu.RUnlock()
-	a.remoteTabMu.Lock()
-	remoteCount := len(a.remoteTabs)
-	a.remoteTabMu.Unlock()
+	a.registry.Mu.Lock()
+	remoteCount := len(a.registry.Tabs)
+	a.registry.Mu.Unlock()
 	if localCount+remoteCount > 0 {
 		return nil
 	}
@@ -179,49 +179,49 @@ func (a *App) removeRemoteTabsForHost(hostID string) error {
 // already hold singleSurfaceMu use allowEmpty only to roll back a tab whose
 // open transaction failed before it became a usable surface.
 func (a *App) closeRemoteTabRegistration(tabID string, allowEmpty bool) error {
-	publicationTab := a.lockRemoteTabPublication(tabID)
+	publicationTab := a.registry.LockRemoteTabPublication(tabID)
 	if publicationTab != nil {
 		defer publicationTab.RouteEventMu.Unlock()
 	}
 	if !allowEmpty {
 		a.mu.RLock()
 		localCount := len(a.tabs)
-		a.remoteTabMu.Lock()
-		if localCount == 0 && len(a.remoteTabs) == 1 && a.remoteTabs[tabID] != nil {
-			a.remoteTabMu.Unlock()
+		a.registry.Mu.Lock()
+		if localCount == 0 && len(a.registry.Tabs) == 1 && a.registry.Tabs[tabID] != nil {
+			a.registry.Mu.Unlock()
 			a.mu.RUnlock()
 			return fmt.Errorf("cannot close the last tab")
 		}
 		a.mu.RUnlock()
 	} else {
-		a.remoteTabMu.Lock()
+		a.registry.Mu.Lock()
 	}
-	tab := a.remoteTabs[tabID]
+	tab := a.registry.Tabs[tabID]
 	if tab != publicationTab {
-		a.remoteTabMu.Unlock()
+		a.registry.Mu.Unlock()
 		return nil
 	}
-	closingActive := a.remoteTabLayout.ActiveID == tabID
+	closingActive := a.registry.Layout.ActiveID == tabID
 	nextLocalID := ""
 	closingIndex := -1
-	for i, id := range a.remoteTabLayout.StripOrder {
+	for i, id := range a.registry.Layout.StripOrder {
 		if id == tabID {
 			closingIndex = i
 			break
 		}
 	}
-	delete(a.remoteTabs, tabID)
-	a.remoteTabLayout.Order = removeRemoteTabOrderID(a.remoteTabLayout.Order, tabID)
+	delete(a.registry.Tabs, tabID)
+	a.registry.Layout.Order = removeRemoteTabOrderID(a.registry.Layout.Order, tabID)
 	if closingActive {
-		a.remoteTabLayout.ActiveID = ""
-		remaining := removeRemoteTabOrderID(append([]string(nil), a.remoteTabLayout.StripOrder...), tabID)
+		a.registry.Layout.ActiveID = ""
+		remaining := removeRemoteTabOrderID(append([]string(nil), a.registry.Layout.StripOrder...), tabID)
 		if len(remaining) > 0 && closingIndex >= 0 {
 			nextIndex := closingIndex
 			if nextIndex >= len(remaining) {
 				nextIndex = len(remaining) - 1
 			}
-			if nextID := remaining[nextIndex]; a.remoteTabs[nextID] != nil {
-				a.remoteTabLayout.ActiveID = nextID
+			if nextID := remaining[nextIndex]; a.registry.Tabs[nextID] != nil {
+				a.registry.Layout.ActiveID = nextID
 			} else {
 				nextLocalID = nextID
 			}
@@ -231,7 +231,7 @@ func (a *App) closeRemoteTabRegistration(tabID string, allowEmpty bool) error {
 	if tab != nil {
 		cancel = tab.Cancel
 	}
-	a.remoteTabMu.Unlock()
+	a.registry.Mu.Unlock()
 	if cancel != nil {
 		cancel()
 	}
@@ -262,10 +262,10 @@ func (a *App) remoteTabsHostStatus(hostID, state, errText string) {
 }
 
 func (a *App) remoteTabsForHost(hostID string) []*remoteTab {
-	a.remoteTabMu.Lock()
-	defer a.remoteTabMu.Unlock()
+	a.registry.Mu.Lock()
+	defer a.registry.Mu.Unlock()
 	tabs := make([]*remoteTab, 0, 2)
-	for _, tab := range a.remoteTabs {
+	for _, tab := range a.registry.Tabs {
 		if tab.Ref.HostID == hostID {
 			tabs = append(tabs, tab)
 		}
@@ -276,9 +276,9 @@ func (a *App) remoteTabsForHost(hostID string) []*remoteTab {
 func (a *App) suspendRemoteTabPumps(hostID, state, errText string) {
 	for _, tab := range a.remoteTabsForHost(hostID) {
 		tab.RouteEventMu.Lock()
-		a.remoteTabMu.Lock()
-		if a.remoteTabs[tab.Id] != tab || tab.Ref.HostID != hostID || tab.State == "disconnected" || tab.State == "connecting" && tab.Client == nil {
-			a.remoteTabMu.Unlock()
+		a.registry.Mu.Lock()
+		if a.registry.Tabs[tab.Id] != tab || tab.Ref.HostID != hostID || tab.State == "disconnected" || tab.State == "connecting" && tab.Client == nil {
+			a.registry.Mu.Unlock()
 			tab.RouteEventMu.Unlock()
 			continue
 		}
@@ -286,7 +286,7 @@ func (a *App) suspendRemoteTabPumps(hostID, state, errText string) {
 		cancel := tab.Cancel
 		tab.Cancel = nil
 		tab.State, tab.Err = state, errText
-		a.remoteTabMu.Unlock()
+		a.registry.Mu.Unlock()
 		if cancel != nil {
 			cancel()
 		}
@@ -302,9 +302,9 @@ func (a *App) parkRemoteTabsForServer(hostID, workspace, state, errText string) 
 	affected := make([]string, 0, 2)
 	for _, tab := range a.remoteTabsForHost(hostID) {
 		tab.RouteEventMu.Lock()
-		a.remoteTabMu.Lock()
-		if a.remoteTabs[tab.Id] != tab || tab.Ref.HostID != hostID || tab.Ref.Workspace != workspace {
-			a.remoteTabMu.Unlock()
+		a.registry.Mu.Lock()
+		if a.registry.Tabs[tab.Id] != tab || tab.Ref.HostID != hostID || tab.Ref.Workspace != workspace {
+			a.registry.Mu.Unlock()
 			tab.RouteEventMu.Unlock()
 			continue
 		}
@@ -314,7 +314,7 @@ func (a *App) parkRemoteTabsForServer(hostID, workspace, state, errText string) 
 		tab.Base, tab.Token = "", ""
 		tab.State, tab.Err = state, errText
 		affected = append(affected, tab.Id)
-		a.remoteTabMu.Unlock()
+		a.registry.Mu.Unlock()
 		if cancel != nil {
 			cancel()
 		}
@@ -329,16 +329,16 @@ func (a *App) parkRemoteTabsForServer(hostID, workspace, state, errText string) 
 // rebuilds the tunnel client and the event pump; the serve still holds the
 // active session, so no session re-entry is needed.
 func (a *App) resumeRemoteTabs(hostID string) {
-	a.remoteTabMu.Lock()
+	a.registry.Mu.Lock()
 	tabIDs := make([]string, 0, 2)
-	for id, tab := range a.remoteTabs {
+	for id, tab := range a.registry.Tabs {
 		if tab.Ref.HostID == hostID && tab.State == "reconnecting" {
 			tabIDs = append(tabIDs, id)
 		}
 	}
-	a.remoteTabMu.Unlock()
+	a.registry.Mu.Unlock()
 	for _, tabID := range tabIDs {
-		procutil.GoRemoteTabSafe(&a.remoteTabTasks, "remoteTabReattach", func() { a.reattachRemoteTab(tabID) }, a.panicSink)
+		procutil.GoRemoteTabSafe(&a.registry.Tasks, "remoteTabReattach", func() { a.reattachRemoteTab(tabID) }, a.panicSink)
 	}
 }
 
@@ -356,36 +356,36 @@ func (a *App) reattachRemoteTab(tabID string) {
 			time.Sleep(time.Duration(attempt+1) * 150 * time.Millisecond)
 		}
 	}
-	a.remoteTabMu.Lock()
-	tab := a.remoteTabs[tabID]
+	a.registry.Mu.Lock()
+	tab := a.registry.Tabs[tabID]
 	stillReconnecting := tab != nil && tab.State == "reconnecting"
-	a.remoteTabMu.Unlock()
+	a.registry.Mu.Unlock()
 	if stillReconnecting {
-		a.emitRemoteTabState(tabID, "serve_down", "Remote session reconnect failed. Retry to restart the server.")
+		a.registry.EmitRemoteTabState(tabID, "serve_down", "Remote session reconnect failed. Retry to restart the server.")
 	}
 }
 
 func (a *App) reattachRemoteTabOnce(tabID string) bool {
-	a.remoteTabMu.Lock()
-	tab := a.remoteTabs[tabID]
+	a.registry.Mu.Lock()
+	tab := a.registry.Tabs[tabID]
 	if tab == nil || tab.State != "reconnecting" {
-		a.remoteTabMu.Unlock()
+		a.registry.Mu.Unlock()
 		return true
 	}
-	a.remoteTabMu.Unlock()
+	a.registry.Mu.Unlock()
 	tab.SessionMu.Lock()
 	defer tab.SessionMu.Unlock()
 
-	a.remoteTabMu.Lock()
-	if a.remoteTabs[tabID] != tab || tab.State != "reconnecting" {
-		a.remoteTabMu.Unlock()
+	a.registry.Mu.Lock()
+	if a.registry.Tabs[tabID] != tab || tab.State != "reconnecting" {
+		a.registry.Mu.Unlock()
 		return true
 	}
 	hostID, workspace := tab.Ref.HostID, tab.Ref.Workspace
 	previousInstanceID := tab.Session.InstanceID
 	sessionName := strings.TrimSpace(tab.Session.Name)
 	resetSession := tab.Session.Reset
-	a.remoteTabMu.Unlock()
+	a.registry.Mu.Unlock()
 
 	rt, err := a.remoteRT()
 	if err != nil {
@@ -423,9 +423,9 @@ func (a *App) reattachRemoteTabOnce(tabID string) bool {
 	}
 
 	tab.RouteEventMu.Lock()
-	a.remoteTabMu.Lock()
-	if cur := a.remoteTabs[tabID]; cur != tab || tab.State != "reconnecting" {
-		a.remoteTabMu.Unlock()
+	a.registry.Mu.Lock()
+	if cur := a.registry.Tabs[tabID]; cur != tab || tab.State != "reconnecting" {
+		a.registry.Mu.Unlock()
 		tab.RouteEventMu.Unlock()
 		return true
 	}
@@ -439,44 +439,44 @@ func (a *App) reattachRemoteTabOnce(tabID string) bool {
 	gen := tab.Gen
 	pumpCtx, cancelPump := context.WithCancel(ctx)
 	tab.Cancel = cancelPump
-	a.remoteTabMu.Unlock()
+	a.registry.Mu.Unlock()
 	tab.RouteEventMu.Unlock()
 
 	opened := make(chan error, 1)
-	procutil.GoRemoteTabSafe(&a.remoteTabTasks, "remoteTabPump", func() { a.remoteTabPump(pumpCtx, tabID, gen, opened) }, a.panicSink)
+	procutil.GoRemoteTabSafe(&a.registry.Tasks, "remoteTabPump", func() { a.remoteTabPump(pumpCtx, tabID, gen, opened) }, a.panicSink)
 	select {
 	case err := <-opened:
 		if err != nil {
-			a.retireRemoteTabGeneration(tabID, gen)
-			a.emitRemoteTabState(tabID, "reconnecting", "")
+			a.registry.RetireRemoteTabGeneration(tabID, gen)
+			a.registry.EmitRemoteTabState(tabID, "reconnecting", "")
 			return false
 		}
 	case <-callCtx.Done():
-		a.retireRemoteTabGeneration(tabID, gen)
-		a.emitRemoteTabState(tabID, "reconnecting", "")
+		a.registry.RetireRemoteTabGeneration(tabID, gen)
+		a.registry.EmitRemoteTabState(tabID, "reconnecting", "")
 		return false
 	}
 	if relaunched {
 		opts := RemoteTabOpenOptions{NewSession: resetSession, SessionName: sessionName}
 		if err := enterRemoteSession(callCtx, client, view.LocalURL, opts); err != nil {
 			log.Printf("[remote] reattachRemoteTab: session re-entry FAILED tab=%s err=%v", tabID, err)
-			a.retireRemoteTabGeneration(tabID, gen)
-			a.emitRemoteTabState(tabID, "reconnecting", "")
+			a.registry.RetireRemoteTabGeneration(tabID, gen)
+			a.registry.EmitRemoteTabState(tabID, "reconnecting", "")
 			return false
 		}
 	}
 	if !a.waitRemoteTabStreamStable(callCtx, tabID, gen) {
 		return false
 	}
-	a.remoteTabMu.Lock()
-	if current := a.remoteTabs[tabID]; current == tab && current.Gen == gen {
+	a.registry.Mu.Lock()
+	if current := a.registry.Tabs[tabID]; current == tab && current.Gen == gen {
 		current.Session.InstanceID = view.InstanceID
 	}
-	a.remoteTabMu.Unlock()
-	if !a.transitionRemoteTabState(tabID, gen, "reconnecting", "ready", "") {
-		a.retireRemoteTabGeneration(tabID, gen)
+	a.registry.Mu.Unlock()
+	if !a.registry.TransitionRemoteTabState(tabID, gen, "reconnecting", "ready", "") {
+		a.registry.RetireRemoteTabGeneration(tabID, gen)
 		return false
 	}
-	procutil.GoRemoteTabSafe(&a.remoteTabTasks, "remoteTabDeferredSelection", func() { a.applyPendingRemoteTabOpenSelection(tabID) }, a.panicSink)
+	procutil.GoRemoteTabSafe(&a.registry.Tasks, "remoteTabDeferredSelection", func() { a.applyPendingRemoteTabOpenSelection(tabID) }, a.panicSink)
 	return true
 }

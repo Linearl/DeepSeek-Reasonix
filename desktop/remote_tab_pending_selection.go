@@ -36,17 +36,17 @@ func requeueRemoteTabOpenSelectionLocked(tab *remoteTab, selection *remoteTabPen
 func (a *App) applyPendingRemoteTabOpenSelection(tabID string) {
 	a.tabSelectionMu.Lock()
 	defer a.tabSelectionMu.Unlock()
-	a.remoteTabMu.Lock()
-	tab := a.remoteTabs[tabID]
-	a.remoteTabMu.Unlock()
+	a.registry.Mu.Lock()
+	tab := a.registry.Tabs[tabID]
+	a.registry.Mu.Unlock()
 	if tab == nil {
 		return
 	}
 	tab.RouteEventMu.Lock()
-	a.remoteTabMu.Lock()
-	current := a.remoteTabs[tabID]
+	a.registry.Mu.Lock()
+	current := a.registry.Tabs[tabID]
 	if current != tab || current.State != "ready" || current.PendingSelection == nil || !current.PendingSelection.Deferred {
-		a.remoteTabMu.Unlock()
+		a.registry.Mu.Unlock()
 		tab.RouteEventMu.Unlock()
 		return
 	}
@@ -56,7 +56,7 @@ func (a *App) applyPendingRemoteTabOpenSelection(tabID string) {
 		current.SelectionRevision++
 		selection.Revision = current.SelectionRevision
 	} else if current.SelectionRevision != selection.Revision {
-		a.remoteTabMu.Unlock()
+		a.registry.Mu.Unlock()
 		tab.RouteEventMu.Unlock()
 		return
 	}
@@ -65,13 +65,13 @@ func (a *App) applyPendingRemoteTabOpenSelection(tabID string) {
 		// earned content while the shell was reconnecting, so reuseBlank from
 		// registration is only a snapshot and cannot discard this newer intent.
 		reuseCurrentBlank := current.Session.Reset
-		a.remoteTabMu.Unlock()
+		a.registry.Mu.Unlock()
 		tab.RouteEventMu.Unlock()
 		if reuseCurrentBlank {
 			return
 		}
 		if err := a.resetRemoteTabSession(tabID); err != nil {
-			a.emitRemoteTabState(tabID, "ready", err.Error())
+			a.registry.EmitRemoteTabState(tabID, "ready", err.Error())
 		}
 		return
 	}
@@ -102,7 +102,7 @@ func (a *App) applyPendingRemoteTabOpenSelection(tabID string) {
 	current.PendingSelection = selection
 	current.Err = ""
 	meta := remoteTabMetaLocked(current)
-	a.remoteTabMu.Unlock()
+	a.registry.Mu.Unlock()
 	tab.RouteEventMu.Unlock()
 
 	if identityChanged {
@@ -116,18 +116,18 @@ func (a *App) resumeRemoteTabOpenAsync(tabID, name, sessionPath, sessionTitle st
 	revision := uint64(0)
 	if selection != nil {
 		if selection.Revision == 0 {
-			a.remoteTabMu.Lock()
-			if current := a.remoteTabs[tabID]; current != nil {
+			a.registry.Mu.Lock()
+			if current := a.registry.Tabs[tabID]; current != nil {
 				selection.Revision = current.SelectionRevision
 			}
-			a.remoteTabMu.Unlock()
+			a.registry.Mu.Unlock()
 		}
 		revision = selection.Revision
 	}
-	procutil.GoRemoteTabSafe(&a.remoteTabTasks, "remoteTabResume", func() {
-		a.remoteTabMu.Lock()
-		tab := a.remoteTabs[tabID]
-		a.remoteTabMu.Unlock()
+	procutil.GoRemoteTabSafe(&a.registry.Tasks, "remoteTabResume", func() {
+		a.registry.Mu.Lock()
+		tab := a.registry.Tabs[tabID]
+		a.registry.Mu.Unlock()
 		if tab == nil {
 			return
 		}

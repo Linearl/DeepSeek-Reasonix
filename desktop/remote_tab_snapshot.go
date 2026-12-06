@@ -87,11 +87,11 @@ func (a *App) RemoteTabSnapshot(tabID string) (RemoteTabSnapshot, error) {
 	// A spectator pinned to a taken-over session reads the mirrored file view
 	// for history and status; the other members stay on the foreground.
 	sessionQuery := ""
-	a.remoteTabMu.Lock()
-	if tab := a.remoteTabs[tabID]; tab != nil && tab.Session.TakenOver && strings.TrimSpace(tab.Routing.CurrentPath) != "" {
+	a.registry.Mu.Lock()
+	if tab := a.registry.Tabs[tabID]; tab != nil && tab.Session.TakenOver && strings.TrimSpace(tab.Routing.CurrentPath) != "" {
 		sessionQuery = "?session=" + url.QueryEscape(tab.Routing.CurrentPath)
 	}
-	a.remoteTabMu.Unlock()
+	a.registry.Mu.Unlock()
 	for path, dst := range map[string]*json.RawMessage{
 		"/history":     &snap.History,
 		"/context":     &snap.Context,
@@ -133,10 +133,10 @@ func (a *App) RemoteTabSnapshot(tabID string) (RemoteTabSnapshot, error) {
 		// the frontend aggregate snapshot; it will fetch /status explicitly.
 		snap.Status = nil
 	}
-	a.remoteTabMu.Lock()
-	tab := a.remoteTabs[tabID]
+	a.registry.Mu.Lock()
+	tab := a.registry.Tabs[tabID]
 	if tab == nil || tab.Client != client || tab.Gen != gen || tab.State != "ready" {
-		a.remoteTabMu.Unlock()
+		a.registry.Mu.Unlock()
 		return RemoteTabSnapshot{}, fmt.Errorf("remote tab %q changed while loading snapshot", tabID)
 	}
 	keys := make([]string, 0, len(tab.PendingEvents))
@@ -147,7 +147,7 @@ func (a *App) RemoteTabSnapshot(tabID string) (RemoteTabSnapshot, error) {
 	for _, key := range keys {
 		snap.PendingEvents = append(snap.PendingEvents, append(json.RawMessage(nil), tab.PendingEvents[key]...))
 	}
-	a.remoteTabMu.Unlock()
+	a.registry.Mu.Unlock()
 	a.recordRemoteTabModelCatalog(tabID, client, gen, snap.Models)
 	return snap, nil
 }
@@ -178,19 +178,19 @@ func (a *App) RemoteTabStatus(tabID string) (json.RawMessage, error) {
 // serve's foreground belongs to whatever else it runs.
 func (a *App) remoteTabStatusURL(tabID string) string {
 	path := "/status?runtime=1"
-	a.remoteTabMu.Lock()
-	tab := a.remoteTabs[tabID]
+	a.registry.Mu.Lock()
+	tab := a.registry.Tabs[tabID]
 	if tab != nil && tab.Session.TakenOver && strings.TrimSpace(tab.Routing.CurrentPath) != "" {
 		path += "&session=" + url.QueryEscape(tab.Routing.CurrentPath)
 	}
-	a.remoteTabMu.Unlock()
+	a.registry.Mu.Unlock()
 	return path
 }
 
 func (a *App) remoteTabClientGeneration(tabID string, client *http.Client) uint64 {
-	a.remoteTabMu.Lock()
-	defer a.remoteTabMu.Unlock()
-	if tab := a.remoteTabs[tabID]; tab != nil && tab.Client == client {
+	a.registry.Mu.Lock()
+	defer a.registry.Mu.Unlock()
+	if tab := a.registry.Tabs[tabID]; tab != nil && tab.Client == client {
 		return tab.Gen
 	}
 	return 0
@@ -200,9 +200,9 @@ func (a *App) reserveRemoteTabStatusSequence(tabID string, client *http.Client, 
 	if gen == 0 {
 		return 0
 	}
-	a.remoteTabMu.Lock()
-	defer a.remoteTabMu.Unlock()
-	tab := a.remoteTabs[tabID]
+	a.registry.Mu.Lock()
+	defer a.registry.Mu.Unlock()
+	tab := a.registry.Tabs[tabID]
 	if tab == nil || tab.Client != client || tab.Gen != gen {
 		return 0
 	}
@@ -230,37 +230,37 @@ func (a *App) recordRemoteTabSessionStatus(tabID string, client *http.Client, ge
 		return false
 	}
 	decodeErr := json.Unmarshal(status, &payload)
-	a.remoteTabMu.Lock()
-	tab := a.remoteTabs[tabID]
-	a.remoteTabMu.Unlock()
+	a.registry.Mu.Lock()
+	tab := a.registry.Tabs[tabID]
+	a.registry.Mu.Unlock()
 	if tab == nil {
 		return false
 	}
 	tab.RouteEventMu.Lock()
 	defer tab.RouteEventMu.Unlock()
-	a.remoteTabMu.Lock()
-	if a.remoteTabs[tabID] != tab || tab.Client != client || tab.Gen != gen || tab.Runtime.Revision != statusSeq {
-		a.remoteTabMu.Unlock()
+	a.registry.Mu.Lock()
+	if a.registry.Tabs[tabID] != tab || tab.Client != client || tab.Gen != gen || tab.Runtime.Revision != statusSeq {
+		a.registry.Mu.Unlock()
 		return false
 	}
 	if decodeErr != nil {
 		markRemoteRuntimeUnknownLocked(tab, tab.Routing.CurrentPath)
-		a.remoteTabMu.Unlock()
+		a.registry.Mu.Unlock()
 		a.emitRuntimeStateChanged()
-		procutil.GoRemoteTabSafe(&a.remoteTabTasks, "appstate.RemoteRuntimeSync", func() { _, _ = a.SyncRuntimeState() }, a.panicSink)
+		procutil.GoRemoteTabSafe(&a.registry.Tasks, "appstate.RemoteRuntimeSync", func() { _, _ = a.SyncRuntimeState() }, a.panicSink)
 		return false
 	}
 	// Serve still reports the outgoing foreground until an in-flight /resume
 	// commits. That status is older than the provisional route and must not roll
 	// it back; target SSE frames are already buffering behind its ready barrier.
 	if pendingPath := tab.Routing.RehydratingPath; pendingPath != "" && payload.SessionPath != "" && payload.SessionPath != pendingPath {
-		a.remoteTabMu.Unlock()
+		a.registry.Mu.Unlock()
 		return false
 	}
 	// A spectator watches the session it explicitly selected; the foreground
 	// status of a different session must not re-route its tab.
 	if payload.SessionPath != "" && payload.SessionPath != tab.Routing.CurrentPath && tab.Session.TakenOver {
-		a.remoteTabMu.Unlock()
+		a.registry.Mu.Unlock()
 		return false
 	}
 	before := remoteTabMetaLocked(tab)
@@ -271,7 +271,7 @@ func (a *App) recordRemoteTabSessionStatus(tabID string, client *http.Client, ge
 	applyRemoteTabStatusPayload(tab, payload)
 	after := remoteTabMetaLocked(tab)
 	readyBarrier := remoteTabReadyBarrier(tab, pathChanged)
-	a.remoteTabMu.Unlock()
+	a.registry.Mu.Unlock()
 	if before.SessionPath != after.SessionPath || before.TopicID != after.TopicID ||
 		before.Running != after.Running || before.TurnStartedAt != after.TurnStartedAt ||
 		before.PendingPrompt != after.PendingPrompt || before.BackgroundJobs != after.BackgroundJobs ||
@@ -283,7 +283,7 @@ func (a *App) recordRemoteTabSessionStatus(tabID string, client *http.Client, ge
 		a.emitRemoteEvent(fmt.Sprintf("remote-tab:%s:state", tabID), RemoteTabStateView{State: "ready"})
 	}
 	if pathChanged {
-		procutil.GoRemoteTabSafe(&a.remoteTabTasks, "remoteTabStatusTitle", func() { a.refreshRemoteTabTitle(tabID) }, a.panicSink)
+		procutil.GoRemoteTabSafe(&a.registry.Tasks, "remoteTabStatusTitle", func() { a.refreshRemoteTabTitle(tabID) }, a.panicSink)
 	}
 	a.emitRuntimeStateChanged()
 	return true
@@ -368,16 +368,16 @@ func (a *App) recordRemoteTabModelCatalog(tabID string, client *http.Client, gen
 	if current == "" {
 		return
 	}
-	a.remoteTabMu.Lock()
-	tab := a.remoteTabs[tabID]
+	a.registry.Mu.Lock()
+	tab := a.registry.Tabs[tabID]
 	if tab == nil || tab.Client != client || tab.Gen != gen || tab.Model == current {
-		a.remoteTabMu.Unlock()
+		a.registry.Mu.Unlock()
 		return
 	}
 	tab.Model = current
 	tab.ModelSeq = remoteTabModelSeq.Add(1)
 	meta := remoteTabMetaLocked(tab)
-	a.remoteTabMu.Unlock()
+	a.registry.Mu.Unlock()
 	a.emitRemoteEvent("remote-tab:updated", meta)
 	a.saveTabsFromRemote()
 }

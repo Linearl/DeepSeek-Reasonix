@@ -138,10 +138,10 @@ func commitRemoteTabAttachRoute(tab *remoteTab, path string, reset bool) {
 // routeRemoteTabFrame tracks background runtime without leaking its frames
 // into the foreground reducer. Untagged frames remain legacy-compatible.
 func (a *App) routeRemoteTabFrame(tabID string, gen uint64, sessionPath, kind string) bool {
-	a.remoteTabMu.Lock()
-	tab := a.remoteTabs[tabID]
+	a.registry.Mu.Lock()
+	tab := a.registry.Tabs[tabID]
 	if tab == nil || tab.Gen != gen {
-		a.remoteTabMu.Unlock()
+		a.registry.Mu.Unlock()
 		return false
 	}
 	if tab.Routing.Running == nil {
@@ -167,7 +167,7 @@ func (a *App) routeRemoteTabFrame(tabID string, gen uint64, sessionPath, kind st
 	// forwarding that background notice to the foreground reducer.
 	backgroundChanged := !foreground && (changed || kind == "turn_done" || kind == "notice" && knownBackground)
 	meta := remoteTabMetaLocked(tab)
-	a.remoteTabMu.Unlock()
+	a.registry.Mu.Unlock()
 	if backgroundChanged {
 		a.emitRemoteEvent("remote-tab:updated", meta)
 	}
@@ -181,9 +181,9 @@ func (a *App) adoptRemoteTabFrameCurrent(tabID string, gen uint64, sessionPath s
 	if sessionPath == "" {
 		return
 	}
-	a.remoteTabMu.Lock()
-	tab := a.remoteTabs[tabID]
-	a.remoteTabMu.Unlock()
+	a.registry.Mu.Lock()
+	tab := a.registry.Tabs[tabID]
+	a.registry.Mu.Unlock()
 	if tab == nil {
 		return
 	}
@@ -193,10 +193,10 @@ func (a *App) adoptRemoteTabFrameCurrent(tabID string, gen uint64, sessionPath s
 	if reset {
 		resetTitle = a.localizedDefaultTopicTitle()
 	}
-	a.remoteTabMu.Lock()
-	current := a.remoteTabs[tabID]
+	a.registry.Mu.Lock()
+	current := a.registry.Tabs[tabID]
 	if current != tab || current.Gen != gen {
-		a.remoteTabMu.Unlock()
+		a.registry.Mu.Unlock()
 		return
 	}
 	// A spectator watches the session it explicitly selected; the serve's
@@ -205,11 +205,11 @@ func (a *App) adoptRemoteTabFrameCurrent(tabID string, gen uint64, sessionPath s
 	// (takenOver) stays pinned to the old session — reclaim and submit then
 	// target a session the tab is not displaying.
 	if sessionPath != current.Routing.CurrentPath && current.Session.TakenOver {
-		a.remoteTabMu.Unlock()
+		a.registry.Mu.Unlock()
 		return
 	}
 	if !adoptRemoteTabSessionPathLocked(current, sessionPath) {
-		a.remoteTabMu.Unlock()
+		a.registry.Mu.Unlock()
 		return
 	}
 	if reset {
@@ -224,10 +224,10 @@ func (a *App) adoptRemoteTabFrameCurrent(tabID string, gen uint64, sessionPath s
 	}
 	meta := remoteTabMetaLocked(current)
 	ready := current.State == "ready"
-	a.remoteTabMu.Unlock()
+	a.registry.Mu.Unlock()
 	a.emitRemoteEvent("remote-tab:updated", meta)
 	if !reset {
-		procutil.GoRemoteTabSafe(&a.remoteTabTasks, "remoteTabAdoptedTitle", func() { a.refreshRemoteTabTitle(tabID) }, a.panicSink)
+		procutil.GoRemoteTabSafe(&a.registry.Tasks, "remoteTabAdoptedTitle", func() { a.refreshRemoteTabTitle(tabID) }, a.panicSink)
 	}
 	if ready {
 		// The frontend treats ready -> ready as a new surface generation. Emit it
@@ -280,9 +280,9 @@ func (a *App) remoteTabFramePathUnknown(tabID string, gen uint64, sessionPath, k
 	if sessionPath == "" {
 		return false
 	}
-	a.remoteTabMu.Lock()
-	defer a.remoteTabMu.Unlock()
-	tab := a.remoteTabs[tabID]
+	a.registry.Mu.Lock()
+	defer a.registry.Mu.Unlock()
+	tab := a.registry.Tabs[tabID]
 	if tab == nil || tab.Gen != gen || sessionPath == tab.Routing.CurrentPath {
 		return false
 	}
@@ -305,14 +305,14 @@ func (a *App) reconcileRemoteTabFramePath(tabID string, gen uint64, sessionPath 
 	if _, err := a.RemoteTabStatus(tabID); err != nil {
 		return false
 	}
-	a.remoteTabMu.Lock()
-	tab := a.remoteTabs[tabID]
+	a.registry.Mu.Lock()
+	tab := a.registry.Tabs[tabID]
 	if tab == nil || tab.Gen != gen {
-		a.remoteTabMu.Unlock()
+		a.registry.Mu.Unlock()
 		return false
 	}
 	if tab.Routing.CurrentPath == sessionPath {
-		a.remoteTabMu.Unlock()
+		a.registry.Mu.Unlock()
 		return true
 	}
 	// The authoritative status confirmed another foreground path. Remember
@@ -328,7 +328,7 @@ func (a *App) reconcileRemoteTabFramePath(tabID string, gen uint64, sessionPath 
 		meta := remoteTabMetaLocked(tab)
 		refresh = &meta
 	}
-	a.remoteTabMu.Unlock()
+	a.registry.Mu.Unlock()
 	if refresh != nil {
 		a.emitRemoteEvent("remote-tab:updated", *refresh)
 	}

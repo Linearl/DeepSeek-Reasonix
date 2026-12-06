@@ -6,6 +6,7 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
+	desktopremote "reasonix/desktop/internal/desktop/remote"
 	"strings"
 	"sync"
 	"testing"
@@ -59,7 +60,7 @@ func TestRegisterRemoteTabOpenReviveCarriesSelectedTitle(t *testing.T) {
 		Session: remoteTabSessionState{Name: "old", Path: "/sessions/old.jsonl"},
 		Routing: remoteTabSessionRouting{CurrentPath: "/sessions/old.jsonl", Running: map[string]bool{}},
 	}
-	a := &App{remoteTabs: map[string]*remoteTab{existing.Id: existing}}
+	a := newAppWithRemoteRegistry(map[string]*remoteTab{existing.Id: existing})
 	registration := a.registerRemoteTabOpen(&remoteTab{Id: "unused", Ref: ref}, "Box", RemoteTabOpenOptions{
 		SessionName: "selected", SessionPath: "/sessions/selected.jsonl", SessionTitle: "Selected title",
 	})
@@ -413,16 +414,19 @@ func waitForRemoteEventCount(t *testing.T, log *eventLog, prefix string, want in
 // temporary user directory's cleanup.
 func cleanupRemoteTabPumps(t *testing.T, a *App) {
 	t.Helper()
+	if a.registry == nil {
+		a.registry = desktopremote.NewRegistry()
+	}
 	t.Cleanup(func() {
-		a.remoteTabMu.Lock()
-		for _, tab := range a.remoteTabs {
+		a.registry.Mu.Lock()
+		for _, tab := range a.registry.Tabs {
 			if tab.Cancel != nil {
 				tab.Cancel()
 			}
 		}
-		a.remoteTabMu.Unlock()
+		a.registry.Mu.Unlock()
 		done := make(chan struct{})
-		go func() { a.remoteTabTasks.Wait(); close(done) }()
+		go func() { a.registry.Tasks.Wait(); close(done) }()
 		select {
 		case <-done:
 		case <-time.After(5 * time.Second):
@@ -444,7 +448,9 @@ func TestRemoteTabBridgeEntersNewSessionAndStreams(t *testing.T) {
 	}
 	seedBridgeTestHost(t, "box")
 	log := &eventLog{}
-	a := &App{remoteRuntime: kernel, remoteEventHook: log.add}
+	a := newBareApp()
+	a.remoteRuntime = kernel
+	a.remoteEventHook = log.add
 	cleanupRemoteTabPumps(t, a)
 	meta, err := a.OpenRemoteProjectTab("box", "~/app", RemoteTabOpenOptions{NewSession: true})
 	if err != nil {
@@ -467,9 +473,9 @@ func TestRemoteTabBridgeEntersNewSessionAndStreams(t *testing.T) {
 	if eventsQuery != "all=1" {
 		t.Fatalf("event stream query = %q, want all=1", eventsQuery)
 	}
-	a.remoteTabMu.Lock()
-	currentPath := a.remoteTabs[meta.ID].Routing.CurrentPath
-	a.remoteTabMu.Unlock()
+	a.registry.Mu.Lock()
+	currentPath := a.registry.Tabs[meta.ID].Routing.CurrentPath
+	a.registry.Mu.Unlock()
 	if currentPath != "/sessions/fresh.jsonl" {
 		t.Fatalf("current session path = %q, want response header path", currentPath)
 	}
@@ -479,16 +485,16 @@ func TestRemoteTabBridgeEntersNewSessionAndStreams(t *testing.T) {
 
 	// Cancelling the pump (close/reconnect) must exit silently: no error
 	// state is emitted for a deliberate stop.
-	a.remoteTabMu.Lock()
-	cancel := a.remoteTabs[meta.ID].Cancel
-	a.remoteTabMu.Unlock()
+	a.registry.Mu.Lock()
+	cancel := a.registry.Tabs[meta.ID].Cancel
+	a.registry.Mu.Unlock()
 	if cancel != nil {
 		cancel()
 	}
 	time.Sleep(100 * time.Millisecond)
-	a.remoteTabMu.Lock()
-	state := a.remoteTabs[meta.ID].State
-	a.remoteTabMu.Unlock()
+	a.registry.Mu.Lock()
+	state := a.registry.Tabs[meta.ID].State
+	a.registry.Mu.Unlock()
 	if state != "ready" {
 		t.Fatalf("state after pump cancel = %q, want ready (silent exit)", state)
 	}
@@ -502,7 +508,8 @@ func TestConcurrentRemoteProjectOpenReusesOneTab(t *testing.T) {
 		ensureToken: "s3cret",
 	}
 	seedBridgeTestHost(t, "box")
-	a := &App{remoteRuntime: kernel}
+	a := newBareApp()
+	a.remoteRuntime = kernel
 	cleanupRemoteTabPumps(t, a)
 	start := make(chan struct{})
 	results := make(chan TabMeta, 2)
@@ -526,9 +533,9 @@ func TestConcurrentRemoteProjectOpenReusesOneTab(t *testing.T) {
 	if first.ID == "" || first.ID != second.ID {
 		t.Fatalf("concurrent opens returned %q and %q", first.ID, second.ID)
 	}
-	a.remoteTabMu.Lock()
-	count := len(a.remoteTabs)
-	a.remoteTabMu.Unlock()
+	a.registry.Mu.Lock()
+	count := len(a.registry.Tabs)
+	a.registry.Mu.Unlock()
 	if count != 1 {
 		t.Fatalf("remote tab count = %d, want one", count)
 	}
@@ -547,7 +554,8 @@ func TestRemoteTabBridgeToleratesTrailingSlashBase(t *testing.T) {
 		ensureToken: "s3cret",
 	}
 	seedBridgeTestHost(t, "box")
-	a := &App{remoteRuntime: kernel}
+	a := newBareApp()
+	a.remoteRuntime = kernel
 	cleanupRemoteTabPumps(t, a)
 	meta, err := a.OpenRemoteProjectTab("box", "~/app", RemoteTabOpenOptions{NewSession: true})
 	if err != nil {
@@ -573,13 +581,14 @@ func TestRemoteTabBusyAttachKeepsCurrentSessionMetadata(t *testing.T) {
 		ensureToken: "s3cret",
 	}
 	seedBridgeTestHost(t, "box")
-	a := &App{remoteRuntime: kernel}
+	a := newBareApp()
+	a.remoteRuntime = kernel
 	cleanupRemoteTabPumps(t, a)
 	meta := openReadyRemoteTab(t, a, RemoteTabOpenOptions{NewSession: true})
-	a.remoteTabMu.Lock()
-	tab := a.remoteTabs[meta.ID]
+	a.registry.Mu.Lock()
+	tab := a.registry.Tabs[meta.ID]
 	reset, title := tab.Session.Reset, tab.TopicTitle
-	a.remoteTabMu.Unlock()
+	a.registry.Mu.Unlock()
 	if reset {
 		t.Fatal("a refused /new must not mark the current session as a blank reset")
 	}
@@ -601,7 +610,8 @@ func TestRemoteTabBridgeHandshakeFailureSurfacesError(t *testing.T) {
 		ensureToken: "wrong-token",
 	}
 	seedBridgeTestHost(t, "box")
-	a := &App{remoteRuntime: kernel}
+	a := newBareApp()
+	a.remoteRuntime = kernel
 	cleanupRemoteTabPumps(t, a)
 
 	meta, err := a.OpenRemoteProjectTab("box", "~/app", RemoteTabOpenOptions{NewSession: true})
@@ -609,9 +619,9 @@ func TestRemoteTabBridgeHandshakeFailureSurfacesError(t *testing.T) {
 		t.Fatal(err)
 	}
 	waitForTabState(t, a, meta.ID, "error")
-	a.remoteTabMu.Lock()
-	tabErr := a.remoteTabs[meta.ID].Err
-	a.remoteTabMu.Unlock()
+	a.registry.Mu.Lock()
+	tabErr := a.registry.Tabs[meta.ID].Err
+	a.registry.Mu.Unlock()
 	if !strings.Contains(tabErr, "401") {
 		t.Fatalf("tab error = %q, want handshake 401", tabErr)
 	}
@@ -633,7 +643,8 @@ func TestRemoteTabBridgeResumeResolvesSessionPath(t *testing.T) {
 		ensureToken: "s3cret",
 	}
 	seedBridgeTestHost(t, "box")
-	a := &App{remoteRuntime: kernel}
+	a := newBareApp()
+	a.remoteRuntime = kernel
 	cleanupRemoteTabPumps(t, a)
 	meta, err := a.OpenRemoteProjectTab("box", "~/app", RemoteTabOpenOptions{SessionName: "s1"})
 	if err != nil {
@@ -664,13 +675,13 @@ func openReadyRemoteTab(t *testing.T, a *App, opts RemoteTabOpenOptions) TabMeta
 // TestRemoteTabCommandRejectsUnknownOrUnreadyTab: an unknown tabID and a
 // tab that has not finished bootstrap are errors, never silent no-ops.
 func TestRemoteTabCommandRejectsUnknownOrUnreadyTab(t *testing.T) {
-	a := &App{}
+	a := newBareApp()
 	if err := a.SubmitRemoteTab("missing", "hi"); err == nil || !strings.Contains(err.Error(), "not connected") {
 		t.Fatalf("unknown tab err = %v, want not connected", err)
 	}
-	a.remoteTabMu.Lock()
-	a.remoteTabs = map[string]*remoteTab{"booting": {Id: "booting", State: "connecting"}}
-	a.remoteTabMu.Unlock()
+	a.registry.Mu.Lock()
+	a.registry.Tabs = map[string]*remoteTab{"booting": {Id: "booting", State: "connecting"}}
+	a.registry.Mu.Unlock()
 	if err := a.SubmitRemoteTab("booting", "hi"); err == nil || !strings.Contains(err.Error(), "not connected") {
 		t.Fatalf("unready tab err = %v, want not connected", err)
 	}
@@ -702,7 +713,8 @@ func TestModelsForTabRemoteUsesDesktopCatalog(t *testing.T) {
 		ensureView:  RemoteServerView{HostID: "box", State: "ready", LocalURL: fs.server.URL},
 		ensureToken: "s3cret",
 	}
-	a := &App{remoteRuntime: kernel}
+	a := newBareApp()
+	a.remoteRuntime = kernel
 	cleanupRemoteTabPumps(t, a)
 	meta := openReadyRemoteTab(t, a, RemoteTabOpenOptions{NewSession: true})
 
@@ -753,7 +765,8 @@ func TestSetModelForTabRemoteOwnsModelOnDesktop(t *testing.T) {
 		ensureView:  RemoteServerView{HostID: "box", State: "ready", LocalURL: fs.server.URL},
 		ensureToken: "s3cret",
 	}
-	a := &App{remoteRuntime: kernel}
+	a := newBareApp()
+	a.remoteRuntime = kernel
 	cleanupRemoteTabPumps(t, a)
 	meta := openReadyRemoteTab(t, a, RemoteTabOpenOptions{NewSession: true})
 

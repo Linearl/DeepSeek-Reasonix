@@ -15,7 +15,8 @@ func TestRemoteOwnershipRejectsOvertakenReceipts(t *testing.T) {
 			up := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { w.WriteHeader(http.StatusNoContent) }))
 			defer up.Close()
 			p := &credentialProxy{routes: map[string]*credProxyRoute{}}
-			app := &App{credProxy: p}
+			app := newBareApp()
+			app.credProxy = p
 			_, err := p.resolveAndSetRoute("new-token", "p/m", func() (proxyUpstream, error) {
 				return proxyUpstream{url: mustParseURL(t, up.URL), scope: scope, revision: "new", offerID: "candidate"}, nil
 			})
@@ -64,7 +65,8 @@ func TestRemoteOwnershipRejectsOvertakenReceipts(t *testing.T) {
 func TestRemoteIncarnationReclaimsOldReservationsAndRejectsLateBuilders(t *testing.T) {
 	scope := credentialProxyScope("h", "w")
 	p := &credentialProxy{routes: map[string]*credProxyRoute{"token": {scope: scope, revision: "old", holds: map[string]bool{"old-offer": true}}}}
-	app := &App{credProxy: p}
+	app := newBareApp()
+	app.credProxy = p
 	status := remoteModelSettingsStatus{Version: 1, ModelSettingsOwnership: config.ModelSettingsOwnership{OwnershipIncarnation: "old", OwnershipSeq: 1}}
 	app.pinCredentialProxyOwnership("h", "w", status)
 	app.reserveCredentialProxyInstall("h", "w", "old-offer", "old", "old")
@@ -84,7 +86,8 @@ func TestRemoteIncarnationReclaimsOldReservationsAndRejectsLateBuilders(t *testi
 
 func TestRemoteReplacedConnectionCannotPinOwnership(t *testing.T) {
 	p := &credentialProxy{routes: map[string]*credProxyRoute{}}
-	app := &App{credProxy: p}
+	app := newBareApp()
+	app.credProxy = p
 	old, current := &managedHost{}, &managedHost{}
 	m := &desktopRemoteManager{hosts: map[string]*managedHost{"h": old}}
 	status := remoteModelSettingsStatus{Version: 1, ModelSettingsOwnership: config.ModelSettingsOwnership{OwnershipIncarnation: "new", OwnershipSeq: 1}}
@@ -108,7 +111,8 @@ func TestRemoteReplacedConnectionCannotPinOwnership(t *testing.T) {
 func TestRemoteUnknownInstallRetainsOfferUntilOwned(t *testing.T) {
 	scope := credentialProxyScope("h", "w")
 	p := &credentialProxy{routes: map[string]*credProxyRoute{"token": {scope: scope, revision: "candidate", holds: map[string]bool{"offer": true}}}}
-	app := &App{credProxy: p}
+	app := newBareApp()
+	app.credProxy = p
 	status := remoteModelSettingsStatus{Version: 1, ModelSettingsOwnership: config.ModelSettingsOwnership{OwnershipIncarnation: "serve", OwnershipSeq: 1}, OwnedRevisions: []string{"old"}}
 	app.pinCredentialProxyOwnership("h", "w", status)
 	app.reserveCredentialProxyInstall("h", "w", "offer", "candidate", "serve")

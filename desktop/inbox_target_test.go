@@ -143,9 +143,9 @@ func TestRemoteInboxReceiptRejectsSelectionChangedDuringRead(t *testing.T) {
 	var a *App
 	var tab *remoteTab
 	client := &http.Client{Transport: roundTripFunc(func(req *http.Request) (*http.Response, error) {
-		a.remoteTabMu.Lock()
+		a.registry.Mu.Lock()
 		tab.SelectionRevision++
-		a.remoteTabMu.Unlock()
+		a.registry.Mu.Unlock()
 		return remoteRuntimeTestResponse(req, 200, `{"itemId":"old-item","position":0,"disposition":"idempotent_hit","paused":false}`), nil
 	})}
 	a, tab = remoteRuntimeTestApp(client)

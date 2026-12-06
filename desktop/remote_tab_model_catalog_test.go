@@ -26,12 +26,14 @@ func TestSetModelForTabRemoteCredentialPostsServeModel(t *testing.T) {
 		ensureToken: "s3cret",
 	}
 	log := &eventLog{}
-	a := &App{remoteRuntime: kernel, remoteEventHook: log.add}
+	a := newBareApp()
+	a.remoteRuntime = kernel
+	a.remoteEventHook = log.add
 	cleanupRemoteTabPumps(t, a)
 	meta := openReadyRemoteTab(t, a, RemoteTabOpenOptions{NewSession: true})
-	a.remoteTabMu.Lock()
-	a.remoteTabLayout.ActiveID = "other-tab"
-	a.remoteTabMu.Unlock()
+	a.registry.Mu.Lock()
+	a.registry.Layout.ActiveID = "other-tab"
+	a.registry.Mu.Unlock()
 
 	if err := a.SetModelForTab(meta.ID, "remote/chat"); err != nil {
 		t.Fatalf("SetModelForTab: %v", err)
@@ -45,12 +47,12 @@ func TestSetModelForTabRemoteCredentialPostsServeModel(t *testing.T) {
 	if !posted {
 		t.Fatalf("serve never saw POST /model with the ref: %v", fs.recorded())
 	}
-	a.remoteTabMu.Lock()
-	model, activeID := "", a.remoteTabLayout.ActiveID
-	if tab := a.remoteTabs[meta.ID]; tab != nil {
+	a.registry.Mu.Lock()
+	model, activeID := "", a.registry.Layout.ActiveID
+	if tab := a.registry.Tabs[meta.ID]; tab != nil {
 		model = tab.Model
 	}
-	a.remoteTabMu.Unlock()
+	a.registry.Mu.Unlock()
 	if model != "remote/chat" {
 		t.Fatalf("tab.Model = %q, want remote/chat", model)
 	}
@@ -86,21 +88,22 @@ func TestModelsForTabRemoteCredentialHostOffersServeCatalog(t *testing.T) {
 		ensureView:  RemoteServerView{HostID: "box", State: "ready", LocalURL: fs.server.URL},
 		ensureToken: "s3cret",
 	}
-	a := &App{remoteRuntime: kernel}
+	a := newBareApp()
+	a.remoteRuntime = kernel
 	cleanupRemoteTabPumps(t, a)
 	meta := openReadyRemoteTab(t, a, RemoteTabOpenOptions{NewSession: true})
-	a.remoteTabMu.Lock()
-	seeded := a.remoteTabs[meta.ID].Model
-	a.remoteTabMu.Unlock()
+	a.registry.Mu.Lock()
+	seeded := a.registry.Tabs[meta.ID].Model
+	a.registry.Mu.Unlock()
 	if seeded != "" {
 		t.Fatalf("remote-credential tab seeded desktop model %q", seeded)
 	}
 	if _, err := a.RemoteTabSnapshot(meta.ID); err != nil {
 		t.Fatalf("RemoteTabSnapshot: %v", err)
 	}
-	a.remoteTabMu.Lock()
-	adopted := a.remoteTabs[meta.ID].Model
-	a.remoteTabMu.Unlock()
+	a.registry.Mu.Lock()
+	adopted := a.registry.Tabs[meta.ID].Model
+	a.registry.Mu.Unlock()
 	if adopted != "remote/chat" {
 		t.Fatalf("remote-credential tab model = %q, want Serve active ref", adopted)
 	}
@@ -132,7 +135,8 @@ func TestSetRemoteTabModelFailureKeepsPreviousModel(t *testing.T) {
 		ensureView:  RemoteServerView{HostID: "box", State: "ready", LocalURL: fs.server.URL},
 		ensureToken: "s3cret",
 	}
-	a := &App{remoteRuntime: kernel}
+	a := newBareApp()
+	a.remoteRuntime = kernel
 	cleanupRemoteTabPumps(t, a)
 	meta := openReadyRemoteTab(t, a, RemoteTabOpenOptions{NewSession: true})
 
@@ -145,12 +149,12 @@ func TestSetRemoteTabModelFailureKeepsPreviousModel(t *testing.T) {
 	if err := a.SetModelForTab(meta.ID, "deepseek/deepseek-v4-pro"); err == nil {
 		t.Fatal("SetModelForTab must fail without the local key")
 	}
-	a.remoteTabMu.Lock()
+	a.registry.Mu.Lock()
 	model := ""
-	if tab := a.remoteTabs[meta.ID]; tab != nil {
+	if tab := a.registry.Tabs[meta.ID]; tab != nil {
 		model = tab.Model
 	}
-	a.remoteTabMu.Unlock()
+	a.registry.Mu.Unlock()
 	if model != "deepseek/deepseek-v4-flash" {
 		t.Fatalf("tab.Model = %q, want the untouched previous model", model)
 	}

@@ -21,7 +21,7 @@ func TestProvisionalResumeClearsPreviousSessionJobsAndRollbackRestoresThem(t *te
 			PendingPrompt: true, CancelRequested: true, Cancellable: true,
 		},
 	}
-	a := &App{remoteTabs: map[string]*remoteTab{tab.Id: tab}}
+	a := newAppWithRemoteRegistry(map[string]*remoteTab{tab.Id: tab})
 	route := a.beginRemoteTabProvisionalResume(tab.Id, tab, client, tab.Gen, targetPath)
 	if !route.active || route.previousRuntime.BackgroundJobs != 3 {
 		t.Fatalf("provisional snapshot = %+v", route)

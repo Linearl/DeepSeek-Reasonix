@@ -15,15 +15,15 @@ import (
 // identity as remote runtime synchronization. A reply from a replaced tunnel
 // or selection must not clear or populate the current composer's queue.
 func (a *App) remoteInboxSnapshot(tabID string) (InboxSnapshotView, error) {
-	a.remoteTabMu.Lock()
-	tab := a.remoteTabs[tabID]
+	a.registry.Mu.Lock()
+	tab := a.registry.Tabs[tabID]
 	if tab == nil || tab.Client == nil || tab.State != "ready" || tab.Routing.CurrentPath == "" || tab.Routing.RehydratingPath != "" {
-		a.remoteTabMu.Unlock()
+		a.registry.Mu.Unlock()
 		return InboxSnapshotView{}, fmt.Errorf("remote tab %q is not ready for inbox reads", tabID)
 	}
 	client, base, path := tab.Client, tab.Base, tab.Routing.CurrentPath
 	gen, selection := tab.Gen, tab.SelectionRevision
-	a.remoteTabMu.Unlock()
+	a.registry.Mu.Unlock()
 
 	ctx, cancel := commandContext(a)
 	defer cancel()
@@ -38,9 +38,9 @@ func (a *App) remoteInboxSnapshot(tabID string) (InboxSnapshotView, error) {
 	if snap.SessionPath == "" || agent.CanonicalSessionPath(snap.SessionPath) != agent.CanonicalSessionPath(path) {
 		return InboxSnapshotView{}, fmt.Errorf("remote inbox session changed")
 	}
-	a.remoteTabMu.Lock()
-	defer a.remoteTabMu.Unlock()
-	current := a.remoteTabs[tabID]
+	a.registry.Mu.Lock()
+	defer a.registry.Mu.Unlock()
+	current := a.registry.Tabs[tabID]
 	if current != tab || current.Gen != gen || current.SelectionRevision != selection || current.Client != client || current.Base != base || current.State != "ready" || current.Routing.CurrentPath != path || current.Routing.RehydratingPath != "" {
 		return InboxSnapshotView{}, fmt.Errorf("remote inbox route changed during read")
 	}

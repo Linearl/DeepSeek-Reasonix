@@ -97,8 +97,8 @@ func (m *desktopRemoteManager) SwitchCredentialProxyModel(ctx context.Context, h
 	if !m.isCurrent(hostID, mh) {
 		return fmt.Errorf("remote connection changed while applying model settings")
 	}
-	app.remoteTabMu.Lock()
-	for _, tab := range app.remoteTabs {
+	app.registry.Mu.Lock()
+	for _, tab := range app.registry.Tabs {
 		if tab != nil && tab.Ref.HostID == hostID && tab.Ref.Workspace == workspace && tab.Routing.CurrentPath == expectedPath {
 			tab.Settings.Revision = bundle.Revision
 			tab.Settings.Failure = ""
@@ -106,7 +106,7 @@ func (m *desktopRemoteManager) SwitchCredentialProxyModel(ctx context.Context, h
 			tab.Settings.SessionPath = expectedPath
 		}
 	}
-	app.remoteTabMu.Unlock()
+	app.registry.Mu.Unlock()
 	return nil
 }
 
