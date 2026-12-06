@@ -21,6 +21,7 @@ type RemoteForwardView = desktopremote.RemoteForwardView
 type RemoteServerView = desktopremote.RemoteServerView
 type RemoteProjectView = desktopremote.RemoteProjectView
 type LegacyWorkbenchDataView = desktopremote.LegacyWorkbenchDataView
+type remoteKernel = desktopremote.Kernel
 type remotePrefs = desktopremote.RemotePrefs
 
 var downloadRemoteCLIBinary = desktopremote.DownloadRemoteCLIBinary
