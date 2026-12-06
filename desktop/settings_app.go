@@ -501,8 +501,8 @@ type SettingsView struct {
 	ExperimentalResearchBudget     bool `json:"experimentalResearchBudget"`
 	ExperimentalQuestionSearch     bool `json:"experimentalQuestionSearch"`
 	// tl2053 B1：experimentalSubagentTps 视图字段随页移除退役（读数恒显）。
-	ExperimentalCompletionSummary  bool `json:"experimentalCompletionSummary"`
-	ExperimentalQuickCommands      bool `json:"experimentalQuickCommands"`
+	ExperimentalCompletionSummary bool `json:"experimentalCompletionSummary"`
+	ExperimentalQuickCommands     bool `json:"experimentalQuickCommands"`
 	// tl1787 件⑤/A: tl1397/tl1419 ranges 主动局部压缩族的设置面读数（此前只有
 	// config 键与 Go 渲染表登记，无 desktop 快照字段=设置页无处读值）。
 	ExperimentalRangesCompact bool `json:"experimentalRangesCompact"`
@@ -925,8 +925,8 @@ type DesktopStartupSettingsView struct {
 	ExperimentalResearchBudget     bool `json:"experimentalResearchBudget"`
 	ExperimentalQuestionSearch     bool `json:"experimentalQuestionSearch"`
 	// tl2053 B1：experimentalSubagentTps 视图字段随页移除退役（读数恒显）。
-	ExperimentalCompletionSummary  bool `json:"experimentalCompletionSummary"`
-	ExperimentalQuickCommands      bool `json:"experimentalQuickCommands"`
+	ExperimentalCompletionSummary bool `json:"experimentalCompletionSummary"`
+	ExperimentalQuickCommands     bool `json:"experimentalQuickCommands"`
 	// tl1787 件⑤/A: ranges 主动局部压缩族读数（与上一个 struct 同字段集）。
 	ExperimentalRangesCompact bool `json:"experimentalRangesCompact"`
 	// tl1787 续作: pre-repair 分叉后台元信息拼接开关读数（实验档默认关）。
@@ -2118,8 +2118,8 @@ func (a *App) Settings() SettingsView {
 		ExperimentalResearchBudget:     cfg.ResearchBudgetEnabled(),
 		ExperimentalQuestionSearch:     cfg.DesktopQuestionSearchEnabled(),
 		// tl2053 B1：视图装配随字段退役删除（读数恒显）。
-		ExperimentalCompletionSummary:  cfg.DesktopCompletionSummaryEnabled(),
-		ExperimentalQuickCommands:      cfg.Desktop.ExperimentalQuickCommands,
+		ExperimentalCompletionSummary: cfg.DesktopCompletionSummaryEnabled(),
+		ExperimentalQuickCommands:     cfg.Desktop.ExperimentalQuickCommands,
 		// tl1787 件⑤/A: ranges 主动局部压缩族读数（与 view 装配点同字段集）。
 		ExperimentalRangesCompact:      cfg.Agent.ExperimentalRangesCompact,
 		ExperimentalPrepairAutosplice:  cfg.Agent.ExperimentalPrepairAutosplice,
@@ -2249,27 +2249,27 @@ func (a *App) Settings() SettingsView {
 		ProactiveCompactCooldownMinutes: cfg.Agent.ProactiveCompactCooldownMinutes,
 		// tl2053 B2：视图装配随字段退役删除（两能力恒开）。
 		// tl1817: MiMo TTS transport gate readback (click-time live read).
-		ExperimentalMimoTts:            cfg.Desktop.ExperimentalMimoTts,
-		ExperimentalLocalServer:        cfg.Desktop.ExperimentalLocalServer,
-		ExperimentalHomePointer:        cfg.Desktop.ExperimentalHomePointer,
-		ExperimentalJsonlZstd:          cfg.Desktop.ExperimentalJsonlZstd,
-		MaxCachedTabs:                  cfg.Desktop.MaxCachedTabs,
-		SessionGraphCacheCapacity:      config.SessionGraphCacheCapacity(cfg),
-		HistoryBodyBudgetMb:            cfg.Desktop.HistoryBodyBudgetMb,
-		MarkdownBudgetMb:               cfg.Desktop.MarkdownBudgetMb,
-		ExperimentalCacheTuning:        cfg.Desktop.ExperimentalCacheTuning,
-		VisionModel:                    cfg.Agent.VisionModel,
-		WebSearchModel:                 cfg.Agent.WebSearchModel,
-		WebSearchModels:                []string{},
-		SubagentModel:                  cfg.Agent.SubagentModel,
-		SubagentEffort:                 cfg.Agent.SubagentEffort,
-		SubagentEffortLevels:           subEffortLevels,
-		SubagentEffortAliasFold:        subEffortFold,
-		SubagentEffortApplies:          subEffortApplies,
-		AutoPlan:                       "off", // deprecated JSON compatibility for older frontends
-		Providers:                      []ProviderView{},
-		OfficialProviders:              []ProviderView{},
-		ProviderPresets:                []ProviderPresetView{},
+		ExperimentalMimoTts:       cfg.Desktop.ExperimentalMimoTts,
+		ExperimentalLocalServer:   cfg.Desktop.ExperimentalLocalServer,
+		ExperimentalHomePointer:   cfg.Desktop.ExperimentalHomePointer,
+		ExperimentalJsonlZstd:     cfg.Desktop.ExperimentalJsonlZstd,
+		MaxCachedTabs:             cfg.Desktop.MaxCachedTabs,
+		SessionGraphCacheCapacity: config.SessionGraphCacheCapacity(cfg),
+		HistoryBodyBudgetMb:       cfg.Desktop.HistoryBodyBudgetMb,
+		MarkdownBudgetMb:          cfg.Desktop.MarkdownBudgetMb,
+		ExperimentalCacheTuning:   cfg.Desktop.ExperimentalCacheTuning,
+		VisionModel:               cfg.Agent.VisionModel,
+		WebSearchModel:            cfg.Agent.WebSearchModel,
+		WebSearchModels:           []string{},
+		SubagentModel:             cfg.Agent.SubagentModel,
+		SubagentEffort:            cfg.Agent.SubagentEffort,
+		SubagentEffortLevels:      subEffortLevels,
+		SubagentEffortAliasFold:   subEffortFold,
+		SubagentEffortApplies:     subEffortApplies,
+		AutoPlan:                  "off", // deprecated JSON compatibility for older frontends
+		Providers:                 []ProviderView{},
+		OfficialProviders:         []ProviderView{},
+		ProviderPresets:           []ProviderPresetView{},
 		Permissions: PermissionsView{
 			Mode:  orDefault(cfg.Permissions.Mode, "ask"),
 			Allow: nonNil(cfg.Permissions.Allow),

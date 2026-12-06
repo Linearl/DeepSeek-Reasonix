@@ -283,10 +283,10 @@ var pendingStateManifest = []pendingStateEntry{
 	{"desktop\\settings_app.go:334", "BotSettingsView.QueueCap", dispPersistedElsewhere, "配置投影"},
 	{"desktop\\settings_app.go:335", "BotSettingsView.QueueDrop", dispPersistedElsewhere, "配置投影"},
 	{"desktop\\settings_app.go:440", "SettingsView.SessionStorageRestartPending", dispPersistedElsewhere, "投影"},
-	{"desktop\\settings_app.go:857", "DesktopStartupSettingsView.SessionStorageRestartPending", dispPersistedElsewhere, "投影"},
+	{"desktop\\settings_app.go:847", "DesktopStartupSettingsView.SessionStorageRestartPending", dispPersistedElsewhere, "投影"},
 	{"desktop\\subagents_app.go:63", "SubagentArtifactView.PendingMail", dispPersistedElsewhere, "投影"},
 	{"desktop\\tasklist_panel.go:59", "TasklistOverview.Pending", dispPersistedElsewhere, "投影"},
-	{"desktop\\pre_repair_cleanup.go:482", "PreRepairBatchCleanupView.Staged", dispPersistedElsewhere, "前端视图投影（批清理暂存状态）"},
+	{"desktop\\pre_repair_cleanup.go:483", "PreRepairBatchCleanupView.Staged", dispPersistedElsewhere, "前端视图投影（批清理暂存状态）"},
 	{"desktop\\internal\\desktop\\tabcore\\types.go:2410", "TabMeta.PendingPrompt", dispPersistedElsewhere, "投影"},
 	// tl2004 合并随件：tabs.go 行号以合并树 manifest 测试实测为准（tl2004 插行
 	// 与 tl2016 改行叠加后重定位 7643→7644）。
@@ -327,7 +327,7 @@ var pendingStateManifest = []pendingStateEntry{
 	// tl2024 随件重钉：Session/Controller/Config/SettingsView 七锚随本件字段
 	// 插入行号漂移（105/114/857/2702/595/608/655；纯行号漂移，字段与处置零
 	// 变化，行号以 manifest 测试实测为准）。
-	{"internal\\config\\config.go:2676", "AgentConfig.RetryQueueMax", dispPersistedElsewhere, "配置"},
+	{"internal\\config\\config.go:2679", "AgentConfig.RetryQueueMax", dispPersistedElsewhere, "配置"},
 	{"internal\\servepool\\servelog.go:97", "serveLogFile.queueDepth", dispPersistedElsewhere, "轮转队列深度=构造参数镜像，重启由配置重建"},
 	{"internal\\sidecarsweep\\classify.go:199", "classification.deferredReason", dispExplicitDrop, "扫描分类统计，重启重扫重算"},
 	{"internal\\sidecarsweep\\scan.go:101", "Totals.Deferred", dispExplicitDrop, "扫描汇总统计，重启重扫重算"},
