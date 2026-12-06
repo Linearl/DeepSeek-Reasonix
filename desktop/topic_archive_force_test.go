@@ -10,12 +10,12 @@ package main
 // grabbed silently (refusal keeps the holder identity, tl1367 line 1).
 
 import (
-	"reasonix/desktop/internal/desktop/session"
 	"bufio"
 	"bytes"
 	"errors"
 	"os"
 	"os/exec"
+	"reasonix/desktop/internal/desktop/session"
 	"testing"
 	"time"
 
