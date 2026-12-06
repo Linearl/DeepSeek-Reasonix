@@ -10,6 +10,7 @@ package main
 
 import (
 	"os"
+	"time"
 
 	"reasonix/desktop/internal/desktop/session"
 	"reasonix/internal/agent"
@@ -417,7 +418,9 @@ func resumeLoadedSessionAndGoal(ctrl control.SessionAPI, sess *agent.Session, pa
 
 const sessionDisplayLabelMaxRunes = session.SessionDisplayLabelMaxRunes
 
-func truncateSessionDisplayLabel(text string) string { return session.TruncateSessionDisplayLabel(text) }
+func truncateSessionDisplayLabel(text string) string {
+	return session.TruncateSessionDisplayLabel(text)
+}
 
 func sessionStampLabelFromBase(base string) string { return session.SessionStampLabelFromBase(base) }
 
@@ -434,3 +437,29 @@ func sessionMissingRuntimeIssue() *SessionRuntimeIssue { return session.SessionM
 func sessionEntityExists(sessionPath string) bool { return session.SessionEntityExists(sessionPath) }
 
 const sessionMissingRuntimeIssueCode = session.SessionMissingRuntimeIssueCode
+
+// ── 波4 R2 yielding 协议族随件 ──
+
+func RegisterTakeoverYieldNotifier(fn func(kind, path, detail string)) {
+	session.RegisterTakeoverYieldNotifier(fn)
+}
+
+func notifyTakeoverYield(kind, path, detail string) {
+	session.NotifyTakeoverYield(kind, path, detail)
+}
+
+func beginSessionYieldToTakeover(tab *WorkspaceTab, path, marker string, force bool) {
+	session.BeginSessionYieldToTakeover(tab, path, marker, force)
+}
+
+func sessionYieldActiveForTab(tab *WorkspaceTab) bool { return session.SessionYieldActiveForTab(tab) }
+
+// 测试缝（yielding_test 留根消费；F1 回收）
+func sessionYieldActiveForKey(key string) bool { return session.SessionYieldActiveForKey(key) }
+
+func waitForSessionYieldIdle(tab *WorkspaceTab, timeout time.Duration) bool {
+	return session.WaitForSessionYieldIdle(tab, timeout)
+}
+
+// errTabYieldingToTakeover 别名共享不可变哨兵值（R2 yielding 协议族随件）。
+var errTabYieldingToTakeover = session.ErrTabYieldingToTakeover

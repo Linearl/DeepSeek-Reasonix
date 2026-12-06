@@ -1,4 +1,9 @@
-package main
+package session
+
+// 迁移自根（tl2011 波4 R2：会话→takeover 让位协议族，0 App 方法——纯 goroutine
+// 协议域；分层归属=域服务）。三 helper 经 hook：sessionRuntimeKey/tabCurrentSessionPath
+// 复用波2/波3a 已注入 hook；tabStopTakeoverRequestWatcher（tabs_downgraded 降级函数，
+// F1 批锚定）新增 hook。
 
 // Task 539 route A ("take over without interrupting"): when the desktop user
 // accepts a remote takeover the tab enters the YIELDING state — it keeps its
@@ -18,6 +23,7 @@ import (
 	"fmt"
 	"log/slog"
 	"os"
+	"reasonix/desktop/internal/desktop/tabcore"
 	"sync"
 	"time"
 
@@ -39,14 +45,14 @@ const sessionYieldMarkerDiscoveryGrace = 10 * time.Second
 // sessionYieldPollTick is the machine's work/marker poll cadence.
 const sessionYieldPollTick = 100 * time.Millisecond
 
-// errTabYieldingToTakeover is the typed admission refusal while a tab is
+// ErrTabYieldingToTakeover is the typed admission refusal while a tab is
 // yielding its session to a remote takeover.
-var errTabYieldingToTakeover = errors.New("会话正在让渡给远程接管：本轮结束后自动完成移交，请稍后再试")
+var ErrTabYieldingToTakeover = errors.New("会话正在让渡给远程接管：本轮结束后自动完成移交，请稍后再试")
 
 type sessionYield struct {
-	tab    *WorkspaceTab
+	tab    *tabcore.WorkspaceTab
 	path   string // transcript path this yield is for
-	key    string // sessionRuntimeKey(path)
+	key    string // callSessionRuntimeKey(path)
 	marker string // marker file path ("" while undiscovered on the gateway path)
 	force  bool   // remote forced takeover (turn cancelled by the caller)
 	// startedAt anchors the marker-discovery grace on the gateway path.
@@ -78,7 +84,7 @@ func RegisterTakeoverYieldNotifier(fn func(kind, path, detail string)) {
 	takeoverYieldNotifyMu.Unlock()
 }
 
-func notifyTakeoverYield(kind, path, detail string) {
+func NotifyTakeoverYield(kind, path, detail string) {
 	takeoverYieldNotifyMu.Lock()
 	fn := takeoverYieldNotifier
 	takeoverYieldNotifyMu.Unlock()
@@ -87,15 +93,15 @@ func notifyTakeoverYield(kind, path, detail string) {
 	}
 }
 
-// beginSessionYieldToTakeover registers the tab's session as yielding and
+// BeginSessionYieldToTakeover registers the tab's session as yielding and
 // starts the wait machine. Non-blocking and idempotent per session key: a
 // second call for an already-yielding session is a no-op. force=true marks a
 // remote forced takeover whose turn the caller has already cancelled.
-func beginSessionYieldToTakeover(tab *WorkspaceTab, path, marker string, force bool) {
+func BeginSessionYieldToTakeover(tab *tabcore.WorkspaceTab, path, marker string, force bool) {
 	if tab == nil {
 		return
 	}
-	key := sessionRuntimeKey(path)
+	key := callSessionRuntimeKey(path)
 	if key == "" {
 		slog.Warn("desktop: yield requested for unmappable session path", "path", path)
 		return
@@ -124,15 +130,15 @@ func beginSessionYieldToTakeover(tab *WorkspaceTab, path, marker string, force b
 	if force {
 		kind = "forced"
 	}
-	notifyTakeoverYield(kind, path, "")
+	NotifyTakeoverYield(kind, path, "")
 	slog.Info("desktop: session yield started (turn keeps running)", "path", path, "marker", y.marker, "force", force)
 	go y.run()
 }
 
-// sessionYieldActiveForTab reports whether the tab currently has a session
+// SessionYieldActiveForTab reports whether the tab currently has a session
 // yielding to a remote takeover. The turn admission barrier refuses new turns
 // while true, so a yield can always reach its end.
-func sessionYieldActiveForTab(tab *WorkspaceTab) bool {
+func SessionYieldActiveForTab(tab *tabcore.WorkspaceTab) bool {
 	if tab == nil {
 		return false
 	}
@@ -146,8 +152,8 @@ func sessionYieldActiveForTab(tab *WorkspaceTab) bool {
 	return false
 }
 
-// sessionYieldActiveForKey reports whether a session key is yielding.
-func sessionYieldActiveForKey(key string) bool {
+// SessionYieldActiveForKey reports whether a session key is yielding.
+func SessionYieldActiveForKey(key string) bool {
 	sessionYieldMu.Lock()
 	defer sessionYieldMu.Unlock()
 	_, busy := activeSessionYields[key]
@@ -180,7 +186,7 @@ func (y *sessionYield) run() {
 	target := ""
 	for {
 		time.Sleep(sessionYieldPollTick)
-		if y.tab == nil || sessionRuntimeKey(tabCurrentSessionPath(y.tab)) != y.key {
+		if y.tab == nil || callSessionRuntimeKey(callTabCurrentSessionPath(y.tab)) != y.key {
 			// The tab moved to another session mid-yield: the yield lost its
 			// subject (and its lease went with the swap). Roll back quietly.
 			slog.Info("desktop: yield tab switched sessions, rolling back", "path", y.path)
@@ -242,7 +248,7 @@ func (y *sessionYield) refreshMarker(currentTarget string) string {
 				slog.Info("desktop: forced takeover via marker, cancelling active turn", "path", y.path)
 				y.tab.Ctrl.Cancel()
 			}
-			notifyTakeoverYield("forced", y.path, "")
+			NotifyTakeoverYield("forced", y.path, "")
 		}
 		return state.TargetWriterID
 	case agent.TakeoverMarkerKindPending:
@@ -297,7 +303,7 @@ func (y *sessionYield) complete(target string) {
 	// (task 611): clear the runtime key mirror and stop the marker watcher —
 	// the yielded marker would only confuse it.
 	tab.StoreSessionLeaseRuntimeKey("")
-	tabStopTakeoverRequestWatcher(tab)
+	callTabStopTakeoverRequestWatcher(tab)
 	// Yield-ack for the serve poll (it consumes the reservation from here).
 	if y.marker != "" {
 		_ = os.WriteFile(y.marker, []byte(agent.FormatTakeoverMarkerYielded(agent.SessionWriterID(), handoffID)), 0o600)
@@ -311,7 +317,7 @@ func (y *sessionYield) complete(target string) {
 			}
 		}(y.marker)
 	}
-	notifyTakeoverYield("yielded", y.path, "")
+	NotifyTakeoverYield("yielded", y.path, "")
 	slog.Info("desktop: session yielded to remote takeover", "path", y.path, "target", target, "handoff", handoffID)
 }
 
@@ -322,15 +328,15 @@ func (y *sessionYield) rollback(reason string) {
 	if !unregisterSessionYield(y) {
 		return
 	}
-	notifyTakeoverYield("rollback", y.path, reason)
+	NotifyTakeoverYield("rollback", y.path, reason)
 	slog.Info("desktop: session yield rolled back (lease kept)", "path", y.path, "reason", reason)
 }
 
-// waitForSessionYieldIdle blocks until the tab's yield machine (if any) has
+// WaitForSessionYieldIdle blocks until the tab's yield machine (if any) has
 // fully terminated — not merely unregistered: complete() keeps writing the
 // ack and releasing the lease after the registry entry is gone. Test seam
 // for the async machine.
-func waitForSessionYieldIdle(tab *WorkspaceTab, timeout time.Duration) bool {
+func WaitForSessionYieldIdle(tab *tabcore.WorkspaceTab, timeout time.Duration) bool {
 	deadline := time.Now().Add(timeout)
 	var done chan struct{}
 	for done == nil {
@@ -347,7 +353,7 @@ func waitForSessionYieldIdle(tab *WorkspaceTab, timeout time.Duration) bool {
 		time.Sleep(5 * time.Millisecond)
 	}
 	if done == nil {
-		return !sessionYieldActiveForTab(tab)
+		return !SessionYieldActiveForTab(tab)
 	}
 	select {
 	case <-done:
@@ -355,4 +361,15 @@ func waitForSessionYieldIdle(tab *WorkspaceTab, timeout time.Duration) bool {
 	case <-time.After(time.Until(deadline)):
 		return false
 	}
+}
+
+// ── 宿主侧 hook（session hooks_wiring 统一装配；nil=降级跳过，仅包内裸测试路径）──
+
+var tabStopTakeoverRequestWatcherFn func(tab *tabcore.WorkspaceTab)
+
+func callTabStopTakeoverRequestWatcher(tab *tabcore.WorkspaceTab) {
+	if tabStopTakeoverRequestWatcherFn == nil {
+		return
+	}
+	tabStopTakeoverRequestWatcherFn(tab)
 }

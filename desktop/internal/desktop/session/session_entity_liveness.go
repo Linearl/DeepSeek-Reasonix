@@ -162,3 +162,8 @@ func callTabCurrentSessionPath(tab *tabcore.WorkspaceTab) string {
 func SetTabCurrentSessionPathFn(fn func(tab *tabcore.WorkspaceTab) string) {
 	tabCurrentSessionPathFn = fn
 }
+
+// SetTabStopTakeoverRequestWatcherFn main init 装配入口（波4 R2 yielding 协议族随件）。
+func SetTabStopTakeoverRequestWatcherFn(fn func(tab *tabcore.WorkspaceTab)) {
+	tabStopTakeoverRequestWatcherFn = fn
+}
