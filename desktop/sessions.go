@@ -1407,21 +1407,13 @@ func loadSessionDisplays(dir string) sessionDisplayMap {
 		return m
 	}
 	if err := json.Unmarshal(b, &m); err != nil {
-		if bakErr := backupCorruptJSONFile(path, b, 0o600); bakErr != nil {
+		if bakErr := fileutil.BackupCorruptJSONFile(path, b, 0o600); bakErr != nil {
 			slog.Error("desktop: session display sidecar corrupt AND backup failed; next save wipes remaining names", "path", path, "err", err, "backupErr", bakErr)
 		} else {
 			slog.Warn("desktop: session display sidecar corrupt; corrupt copy backed up", "path", path, "backup", path+".corrupt", "err", err)
 		}
 	}
 	return m
-}
-
-// backupCorruptJSONFile preserves unreadable JSON beside itself (best effort)
-// before a later write replaces it. Shared by the B3/B7/B8 read paths; callers
-// pass the same mode the live file is written with.
-func backupCorruptJSONFile(path string, data []byte, mode os.FileMode) error {
-	_ = os.Remove(path + ".corrupt")
-	return os.WriteFile(path+".corrupt", data, mode)
 }
 
 func sessionPlannerDisplayPath(dir string) string {

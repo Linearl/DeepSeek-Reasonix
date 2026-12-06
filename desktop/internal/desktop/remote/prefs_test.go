@@ -1,4 +1,4 @@
-package main
+package desktopremote
 
 import (
 	"encoding/json"
@@ -18,10 +18,10 @@ func TestRemotePrefsFailedSaveDoesNotPublishCache(t *testing.T) {
 	}
 	t.Setenv("REASONIX_STATE_HOME", blocked)
 
-	if err := setRemoteSessionTitleOverride("box", "~/app", "session", "unsaved"); err == nil {
-		t.Fatal("setRemoteSessionTitleOverride unexpectedly succeeded")
+	if err := SetRemoteSessionTitleOverride("box", "~/app", "session", "unsaved"); err == nil {
+		t.Fatal("SetRemoteSessionTitleOverride unexpectedly succeeded")
 	}
-	if got := remoteSessionTitleOverride("box", "~/app", "session"); got != "" {
+	if got := RemoteSessionTitleOverride("box", "~/app", "session"); got != "" {
 		t.Fatalf("failed save published cached title %q", got)
 	}
 }
@@ -29,26 +29,26 @@ func TestRemotePrefsFailedSaveDoesNotPublishCache(t *testing.T) {
 func TestRemotePrefsMutationPreservesExternalWrites(t *testing.T) {
 	root := t.TempDir()
 	t.Setenv("REASONIX_STATE_HOME", root)
-	if err := setRemoteSessionTitleOverride("box", "~/app", "session-a", "Local title"); err != nil {
+	if err := SetRemoteSessionTitleOverride("box", "~/app", "session-a", "Local title"); err != nil {
 		t.Fatal(err)
 	}
 	// Exercise the ordinary read path before another desktop instance replaces
 	// the file with a newer snapshot.
-	if got := remoteSessionTitleOverride("box", "~/app", "session-a"); got != "Local title" {
+	if got := RemoteSessionTitleOverride("box", "~/app", "session-a"); got != "Local title" {
 		t.Fatalf("warm title = %q", got)
 	}
 
-	path := remotePrefsPath()
+	path := RemotePrefsPath()
 	data, err := os.ReadFile(path)
 	if err != nil {
 		t.Fatal(err)
 	}
-	var external remotePrefs
+	var external RemotePrefs
 	if err := json.Unmarshal(data, &external); err != nil {
 		t.Fatal(err)
 	}
 	external.LastHostID = "external-host"
-	external.SessionTitles[remoteSessionPrefKey("box", "~/app", "session-b")] = "External title"
+	external.SessionTitles[RemoteSessionPrefKey("box", "~/app", "session-b")] = "External title"
 	data, err = json.Marshal(external)
 	if err != nil {
 		t.Fatal(err)
@@ -63,7 +63,7 @@ func TestRemotePrefsMutationPreservesExternalWrites(t *testing.T) {
 	}
 	result := make(chan error, 1)
 	go func() {
-		result <- setRemoteSessionPinned("box", "~/app", "session-a", true)
+		result <- SetRemoteSessionPinned("box", "~/app", "session-a", true)
 	}()
 	select {
 	case err := <-result:
@@ -76,7 +76,7 @@ func TestRemotePrefsMutationPreservesExternalWrites(t *testing.T) {
 		t.Fatal(err)
 	}
 	got := loadRemotePrefs()
-	if got.LastHostID != "external-host" || got.SessionTitles[remoteSessionPrefKey("box", "~/app", "session-b")] != "External title" {
+	if got.LastHostID != "external-host" || got.SessionTitles[RemoteSessionPrefKey("box", "~/app", "session-b")] != "External title" {
 		t.Fatalf("mutation overwrote external fields: %+v", got)
 	}
 }

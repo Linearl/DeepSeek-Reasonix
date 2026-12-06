@@ -1,4 +1,4 @@
-package main
+package desktopremote
 
 import (
 	"fmt"
@@ -35,7 +35,7 @@ func remoteLegacyWorkbenchTrustPath() string {
 // exist. Read-only: it never deletes anything, and it surfaces no filesystem
 // paths. Historical source=remote usage statistics are deliberately not part
 // of this scan.
-func (a *App) ScanRemoteLegacyWorkbenchData() LegacyWorkbenchDataView {
+func ScanRemoteLegacyWorkbenchData() LegacyWorkbenchDataView {
 	view := LegacyWorkbenchDataView{}
 	root := remoteLegacyWorkbenchMirrorDir()
 	_ = filepath.WalkDir(root, func(path string, entry fs.DirEntry, err error) error {
@@ -68,7 +68,7 @@ func (a *App) ScanRemoteLegacyWorkbenchData() LegacyWorkbenchDataView {
 // Only these two whitelisted targets inside the Reasonix private directory are
 // accepted; symlinks and path escapes are rejected so cleanup can never reach
 // outside the fixed data root.
-func (a *App) CleanRemoteLegacyWorkbenchData(target string) error {
+func CleanRemoteLegacyWorkbenchData(target string) error {
 	target = strings.TrimSpace(strings.ToLower(target))
 	switch target {
 	case "mirrors":

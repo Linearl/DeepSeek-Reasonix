@@ -1,11 +1,13 @@
-package main
+package desktopremote
 
 import (
 	"bufio"
 	"bytes"
 	"context"
+	"encoding/base64"
 	"encoding/binary"
 	"fmt"
+	"hash/crc32"
 	"io"
 	"net"
 	"net/http"
@@ -19,6 +21,25 @@ import (
 
 	"reasonix/internal/netclient"
 )
+
+var pngMagic = []byte{0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A}
+
+func markdownImageTestPNGConfig(width, height uint32) []byte {
+	var out bytes.Buffer
+	out.Write(pngMagic)
+	_ = binary.Write(&out, binary.BigEndian, uint32(13))
+	chunk := make([]byte, 17)
+	copy(chunk, "IHDR")
+	binary.BigEndian.PutUint32(chunk[4:8], width)
+	binary.BigEndian.PutUint32(chunk[8:12], height)
+	chunk[12] = 8 // bit depth
+	chunk[13] = 6 // RGBA
+	out.Write(chunk)
+	_ = binary.Write(&out, binary.BigEndian, crc32.ChecksumIEEE(chunk))
+	return out.Bytes()
+}
+
+var markdownImageTestPNG, _ = base64.StdEncoding.DecodeString("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=")
 
 type roundTripFunc func(*http.Request) (*http.Response, error)
 
@@ -44,7 +65,7 @@ func TestRemoteMarkdownImageUsesReasonixProxySpec(t *testing.T) {
 		})}, nil
 	}
 
-	req := httptest.NewRequest(http.MethodGet, remoteMarkdownImagePath+"?url="+url.QueryEscape("https://images.example.com/pixel.png"), nil)
+	req := httptest.NewRequest(http.MethodGet, RemoteMarkdownImagePath+"?url="+url.QueryEscape("https://images.example.com/pixel.png"), nil)
 	rec := httptest.NewRecorder()
 	serveRemoteMarkdownImage(rec, req, wantSpec, factory)
 
@@ -112,7 +133,7 @@ func TestRemoteMarkdownImageTraversesConfiguredHTTPProxy(t *testing.T) {
 	defer proxy.Close()
 
 	spec := netclient.ProxySpec{Mode: netclient.ModeCustom, URL: proxy.URL}
-	req := httptest.NewRequest(http.MethodGet, remoteMarkdownImagePath+"?url="+url.QueryEscape("http://images.example.invalid/pixel.png"), nil)
+	req := httptest.NewRequest(http.MethodGet, RemoteMarkdownImagePath+"?url="+url.QueryEscape("http://images.example.invalid/pixel.png"), nil)
 	rec := httptest.NewRecorder()
 	serveRemoteMarkdownImage(rec, req, spec, func(spec netclient.ProxySpec) (*http.Client, error) {
 		return newRemoteMarkdownImageClientWithLookup(spec, func(context.Context, string) ([]net.IPAddr, error) {
@@ -137,7 +158,7 @@ func TestRemoteMarkdownImageHTTPSConnectPinsVettedIP(t *testing.T) {
 	defer proxy.Close()
 
 	spec := netclient.ProxySpec{Mode: netclient.ModeCustom, URL: proxy.URL}
-	req := httptest.NewRequest(http.MethodGet, remoteMarkdownImagePath+"?url="+url.QueryEscape("https://images.example.invalid/pixel.png"), nil)
+	req := httptest.NewRequest(http.MethodGet, RemoteMarkdownImagePath+"?url="+url.QueryEscape("https://images.example.invalid/pixel.png"), nil)
 	rec := httptest.NewRecorder()
 	serveRemoteMarkdownImage(rec, req, spec, func(spec netclient.ProxySpec) (*http.Client, error) {
 		return newRemoteMarkdownImageClientWithLookup(spec, func(context.Context, string) ([]net.IPAddr, error) {
@@ -225,7 +246,7 @@ func TestRemoteMarkdownImageTraversesConfiguredSOCKSProxyWithVettedIP(t *testing
 	}()
 
 	spec := netclient.ProxySpec{Mode: netclient.ModeCustom, URL: "socks5h://" + listener.Addr().String()}
-	req := httptest.NewRequest(http.MethodGet, remoteMarkdownImagePath+"?url="+url.QueryEscape("http://images.example.invalid/pixel.png"), nil)
+	req := httptest.NewRequest(http.MethodGet, RemoteMarkdownImagePath+"?url="+url.QueryEscape("http://images.example.invalid/pixel.png"), nil)
 	rec := httptest.NewRecorder()
 	serveRemoteMarkdownImage(rec, req, spec, func(spec netclient.ProxySpec) (*http.Client, error) {
 		return newRemoteMarkdownImageClientWithLookup(spec, func(context.Context, string) ([]net.IPAddr, error) {
@@ -253,7 +274,7 @@ func TestRemoteMarkdownImageProxyRejectsPrivateResolution(t *testing.T) {
 	defer proxy.Close()
 
 	spec := netclient.ProxySpec{Mode: netclient.ModeCustom, URL: proxy.URL}
-	req := httptest.NewRequest(http.MethodGet, remoteMarkdownImagePath+"?url="+url.QueryEscape("http://rebind.example.test/pixel.png"), nil)
+	req := httptest.NewRequest(http.MethodGet, RemoteMarkdownImagePath+"?url="+url.QueryEscape("http://rebind.example.test/pixel.png"), nil)
 	rec := httptest.NewRecorder()
 	serveRemoteMarkdownImage(rec, req, spec, func(spec netclient.ProxySpec) (*http.Client, error) {
 		return newRemoteMarkdownImageClientWithLookup(spec, func(context.Context, string) ([]net.IPAddr, error) {
@@ -365,15 +386,15 @@ func TestRemoteMarkdownImageRejectsUnsafeTargets(t *testing.T) {
 		"https://user:pass@images.example.com/image.png",
 	} {
 		t.Run(raw, func(t *testing.T) {
-			if _, err := validateRemoteMarkdownImageURL(raw); err == nil {
+			if _, err := ValidateRemoteMarkdownImageURL(raw); err == nil {
 				t.Fatalf("unsafe URL accepted: %q", raw)
 			}
 		})
 	}
-	if got, err := validateRemoteMarkdownImageURL("https://images.example.com/a.png#section"); err != nil || got != "https://images.example.com/a.png" {
+	if got, err := ValidateRemoteMarkdownImageURL("https://images.example.com/a.png#section"); err != nil || got != "https://images.example.com/a.png" {
 		t.Fatalf("public URL = %q, %v", got, err)
 	}
-	if _, err := validateRemoteMarkdownImageURL("https://[2001:4860:4860::8888]/a.png"); err != nil {
+	if _, err := ValidateRemoteMarkdownImageURL("https://[2001:4860:4860::8888]/a.png"); err != nil {
 		t.Fatalf("public IPv6 URL rejected: %v", err)
 	}
 }
@@ -385,7 +406,7 @@ func TestRemoteMarkdownImageRejectsNonImagesAndOversizedBodies(t *testing.T) {
 		want int
 	}{
 		{name: "html", body: []byte("<!doctype html><script>alert(1)</script>"), want: http.StatusUnsupportedMediaType},
-		{name: "oversized", body: bytes.Repeat([]byte{'x'}, remoteMarkdownImageMaxBytes+1), want: http.StatusBadGateway},
+		{name: "oversized", body: bytes.Repeat([]byte{'x'}, RemoteMarkdownImageMaxBytes+1), want: http.StatusBadGateway},
 		{name: "pixel budget", body: markdownImageTestPNGConfig(10_000, 4_001), want: http.StatusRequestEntityTooLarge},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
@@ -399,7 +420,7 @@ func TestRemoteMarkdownImageRejectsNonImagesAndOversizedBodies(t *testing.T) {
 					}, nil
 				})}, nil
 			}
-			req := httptest.NewRequest(http.MethodGet, remoteMarkdownImagePath+"?url="+url.QueryEscape("https://images.example.com/image"), nil)
+			req := httptest.NewRequest(http.MethodGet, RemoteMarkdownImagePath+"?url="+url.QueryEscape("https://images.example.com/image"), nil)
 			rec := httptest.NewRecorder()
 			serveRemoteMarkdownImage(rec, req, netclient.ProxySpec{Mode: netclient.ModeCustom, URL: "http://127.0.0.1:10808"}, factory)
 			if rec.Code != tc.want {
@@ -428,7 +449,7 @@ func TestRemoteMarkdownImageSanitizesSVG(t *testing.T) {
 			}, nil
 		})}, nil
 	}
-	req := httptest.NewRequest(http.MethodGet, remoteMarkdownImagePath+"?url="+url.QueryEscape("https://images.example.com/badge.svg"), nil)
+	req := httptest.NewRequest(http.MethodGet, RemoteMarkdownImagePath+"?url="+url.QueryEscape("https://images.example.com/badge.svg"), nil)
 	rec := httptest.NewRecorder()
 	serveRemoteMarkdownImage(rec, req, netclient.ProxySpec{Mode: netclient.ModeCustom, URL: "http://127.0.0.1:10808"}, factory)
 
@@ -477,9 +498,8 @@ func TestRemoteMarkdownImageRejectsNonSVGXML(t *testing.T) {
 }
 
 func TestRemoteMarkdownImageMiddlewarePassesOtherPaths(t *testing.T) {
-	app := NewApp()
 	called := false
-	handler := app.remoteMarkdownImageMiddleware()(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+	handler := RemoteMarkdownImageMiddleware()(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
 		called = true
 		w.WriteHeader(http.StatusNoContent)
 	}))
@@ -496,7 +516,7 @@ func TestRemoteMarkdownImageOnlyAllowsGet(t *testing.T) {
 		called = true
 		return &http.Client{}, nil
 	}
-	req := httptest.NewRequest(http.MethodPost, remoteMarkdownImagePath+"?url="+url.QueryEscape("https://images.example.com/image.png"), nil)
+	req := httptest.NewRequest(http.MethodPost, RemoteMarkdownImagePath+"?url="+url.QueryEscape("https://images.example.com/image.png"), nil)
 	rec := httptest.NewRecorder()
 	serveRemoteMarkdownImage(rec, req, netclient.ProxySpec{}, factory)
 	if rec.Code != http.StatusMethodNotAllowed || called {
@@ -534,7 +554,7 @@ func TestRemoteMarkdownImageRejectsRedirectEscapes(t *testing.T) {
 					}, nil
 				})}, nil
 			}
-			req := httptest.NewRequest(http.MethodGet, remoteMarkdownImagePath+"?url="+url.QueryEscape("http://ads.example.invalid/track.png"), nil)
+			req := httptest.NewRequest(http.MethodGet, RemoteMarkdownImagePath+"?url="+url.QueryEscape("http://ads.example.invalid/track.png"), nil)
 			rec := httptest.NewRecorder()
 			serveRemoteMarkdownImage(rec, req, netclient.ProxySpec{}, factory)
 

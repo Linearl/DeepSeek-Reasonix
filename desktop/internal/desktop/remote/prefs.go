@@ -1,4 +1,4 @@
-package main
+package desktopremote
 
 import (
 	"encoding/json"
@@ -17,12 +17,12 @@ import (
 	"reasonix/internal/fileutil"
 )
 
-var remotePrefsMu sync.Mutex
+var RemotePrefsMu sync.Mutex
 
-// remotePrefs is desktop-only remote UI state, stored beside the other desktop
+// RemotePrefs is desktop-only remote UI state, stored beside the other desktop
 // JSON prefs (desktop-workspaces.json, desktop-tabs.json). All fields are
 // optional so an older file decodes cleanly.
-type remotePrefs struct {
+type RemotePrefs struct {
 	LastHostID          string            `json:"lastHostId,omitempty"`
 	LastWorkspaceByHost map[string]string `json:"lastWorkspaceByHost,omitempty"`
 	ExplorerTab         string            `json:"explorerTab,omitempty"`
@@ -33,7 +33,7 @@ type remotePrefs struct {
 	CredentialProxySecret string `json:"credentialProxySecret,omitempty"`
 }
 
-func remotePrefsPath() string {
+func RemotePrefsPath() string {
 	dir := config.MemoryUserDir()
 	if dir == "" {
 		return ""
@@ -41,12 +41,12 @@ func remotePrefsPath() string {
 	return filepath.Join(dir, "desktop-remote.json")
 }
 
-func loadRemotePrefs() remotePrefs {
-	p := remotePrefs{
+func loadRemotePrefs() RemotePrefs {
+	p := RemotePrefs{
 		LastWorkspaceByHost: map[string]string{},
 		SessionTitles:       map[string]string{},
 	}
-	path := remotePrefsPath()
+	path := RemotePrefsPath()
 	if path == "" {
 		// Keep the "maps are always initialized" contract on this early
 		// return too: writers assign into them without a nil guard.
@@ -66,12 +66,12 @@ func loadRemotePrefs() remotePrefs {
 		// the next save rewrote it — pins/titles gone AND CredentialProxySecret
 		// regenerated, which silently revokes every distributed per-host token.
 		// Back the corrupt bytes up and say what was lost.
-		if bakErr := backupCorruptJSONFile(path, data, 0o600); bakErr != nil {
+		if bakErr := fileutil.BackupCorruptJSONFile(path, data, 0o600); bakErr != nil {
 			slog.Error("remote prefs: corrupt AND backup failed; next save destroys the only copy", "path", path, "err", err, "backupErr", bakErr)
 		} else {
 			slog.Warn("remote prefs: corrupt; corrupt copy backed up — pins/titles lost and the credential-proxy secret will be regenerated (distributed per-host tokens are revoked)", "path", path, "backup", path+".corrupt", "err", err)
 		}
-		p = remotePrefs{
+		p = RemotePrefs{
 			LastWorkspaceByHost: map[string]string{},
 			SessionTitles:       map[string]string{},
 		}
@@ -85,7 +85,7 @@ func loadRemotePrefs() remotePrefs {
 	return p
 }
 
-func remotePrefsForUpdateLocked() remotePrefs {
+func remotePrefsForUpdateLocked() RemotePrefs {
 	p := loadRemotePrefs()
 	p.LastWorkspaceByHost = cloneStringMap(p.LastWorkspaceByHost)
 	p.SessionTitles = cloneStringMap(p.SessionTitles)
@@ -93,11 +93,11 @@ func remotePrefsForUpdateLocked() remotePrefs {
 	return p
 }
 
-// remotePrefsSnapshot amortizes reads for one listing operation without
+// RemotePrefsSnapshot amortizes reads for one listing operation without
 // retaining state across calls or desktop instances.
-func remotePrefsSnapshot() remotePrefs {
-	remotePrefsMu.Lock()
-	defer remotePrefsMu.Unlock()
+func RemotePrefsSnapshot() RemotePrefs {
+	RemotePrefsMu.Lock()
+	defer RemotePrefsMu.Unlock()
 	p := loadRemotePrefs()
 	p.LastWorkspaceByHost = cloneStringMap(p.LastWorkspaceByHost)
 	p.SessionTitles = cloneStringMap(p.SessionTitles)
@@ -111,7 +111,7 @@ func cloneStringMap(src map[string]string) map[string]string {
 	return dst
 }
 
-func remotePrefsSaveLocked(p remotePrefs) error {
+func remotePrefsSaveLocked(p RemotePrefs) error {
 	if err := saveRemotePrefs(p); err != nil {
 		log.Printf("[remote] prefs: save FAILED err=%v", err)
 		return err
@@ -119,58 +119,58 @@ func remotePrefsSaveLocked(p remotePrefs) error {
 	return nil
 }
 
-// updateRemotePrefsLocked serializes the full read-modify-write transaction
-// with other Reasonix processes. Callers already hold remotePrefsMu, which
+// UpdateRemotePrefsLocked serializes the full read-modify-write transaction
+// with other Reasonix processes. Callers already hold RemotePrefsMu, which
 // provides the equivalent process-local ordering.
-func updateRemotePrefsLocked(mutate func(*remotePrefs) (bool, error)) (remotePrefs, error) {
-	path := remotePrefsPath()
+func UpdateRemotePrefsLocked(mutate func(*RemotePrefs) (bool, error)) (RemotePrefs, error) {
+	path := RemotePrefsPath()
 	if strings.TrimSpace(path) == "" {
-		return remotePrefs{}, fmt.Errorf("remote prefs: no user dir")
+		return RemotePrefs{}, fmt.Errorf("remote prefs: no user dir")
 	}
 	unlock, err := config.LockConfigFileEdits(path)
 	if err != nil {
-		return remotePrefs{}, fmt.Errorf("remote prefs: lock: %w", err)
+		return RemotePrefs{}, fmt.Errorf("remote prefs: lock: %w", err)
 	}
 	defer unlock()
 	p := remotePrefsForUpdateLocked()
 	changed, err := mutate(&p)
 	if err != nil {
-		return remotePrefs{}, err
+		return RemotePrefs{}, err
 	}
 	if changed {
 		if err := remotePrefsSaveLocked(p); err != nil {
-			return remotePrefs{}, err
+			return RemotePrefs{}, err
 		}
 	}
 	return p, nil
 }
 
-func remoteSessionPrefKey(hostID, workspace, name string) string {
+func RemoteSessionPrefKey(hostID, workspace, name string) string {
 	return hostID + "\x00" + workspace + "\x00" + name
 }
 
-func remoteSessionTitleOverride(hostID, workspace, name string) string {
-	remotePrefsMu.Lock()
-	defer remotePrefsMu.Unlock()
-	return loadRemotePrefs().SessionTitles[remoteSessionPrefKey(hostID, workspace, name)]
+func RemoteSessionTitleOverride(hostID, workspace, name string) string {
+	RemotePrefsMu.Lock()
+	defer RemotePrefsMu.Unlock()
+	return loadRemotePrefs().SessionTitles[RemoteSessionPrefKey(hostID, workspace, name)]
 }
 
-func remoteSessionPinned(hostID, workspace, name string) bool {
-	remotePrefsMu.Lock()
-	defer remotePrefsMu.Unlock()
-	return remoteSessionPinnedLocked(loadRemotePrefs(), remoteSessionPrefKey(hostID, workspace, name))
+func RemoteSessionPinned(hostID, workspace, name string) bool {
+	RemotePrefsMu.Lock()
+	defer RemotePrefsMu.Unlock()
+	return RemoteSessionPinnedLocked(loadRemotePrefs(), RemoteSessionPrefKey(hostID, workspace, name))
 }
 
-func remoteSessionPinnedLocked(p remotePrefs, key string) bool {
+func RemoteSessionPinnedLocked(p RemotePrefs, key string) bool {
 	return slices.Contains(p.PinnedSessions, key)
 }
 
-func setRemoteSessionPinned(hostID, workspace, name string, pinned bool) error {
-	remotePrefsMu.Lock()
-	defer remotePrefsMu.Unlock()
-	_, err := updateRemotePrefsLocked(func(p *remotePrefs) (bool, error) {
-		key := remoteSessionPrefKey(hostID, workspace, name)
-		if remoteSessionPinnedLocked(*p, key) == pinned {
+func SetRemoteSessionPinned(hostID, workspace, name string, pinned bool) error {
+	RemotePrefsMu.Lock()
+	defer RemotePrefsMu.Unlock()
+	_, err := UpdateRemotePrefsLocked(func(p *RemotePrefs) (bool, error) {
+		key := RemoteSessionPrefKey(hostID, workspace, name)
+		if RemoteSessionPinnedLocked(*p, key) == pinned {
 			return false, nil
 		}
 		next := make([]string, 0, len(p.PinnedSessions)+1)
@@ -188,11 +188,11 @@ func setRemoteSessionPinned(hostID, workspace, name string, pinned bool) error {
 	return err
 }
 
-func setRemoteSessionTitleOverride(hostID, workspace, name, title string) error {
-	remotePrefsMu.Lock()
-	defer remotePrefsMu.Unlock()
-	_, err := updateRemotePrefsLocked(func(p *remotePrefs) (bool, error) {
-		key := remoteSessionPrefKey(hostID, workspace, name)
+func SetRemoteSessionTitleOverride(hostID, workspace, name, title string) error {
+	RemotePrefsMu.Lock()
+	defer RemotePrefsMu.Unlock()
+	_, err := UpdateRemotePrefsLocked(func(p *RemotePrefs) (bool, error) {
+		key := RemoteSessionPrefKey(hostID, workspace, name)
 		title = strings.TrimSpace(title)
 		if p.SessionTitles[key] == title {
 			return false, nil
@@ -207,21 +207,21 @@ func setRemoteSessionTitleOverride(hostID, workspace, name, title string) error 
 	return err
 }
 
-// migrateRemoteSessionTitleOverride moves preferences assigned to the
+// MigrateRemoteSessionTitleOverride moves preferences assigned to the
 // synthetic blank row onto the durable Serve session name created by its first
 // turn. Keeping title and pin migration in one locked update prevents a
 // listing refresh from observing either preference under neither identity.
-func migrateRemoteSessionTitleOverride(hostID, workspace, name string) (string, error) {
+func MigrateRemoteSessionTitleOverride(hostID, workspace, name string) (string, error) {
 	name = strings.TrimSpace(name)
 	if name == "" {
 		return "", nil
 	}
-	remotePrefsMu.Lock()
-	defer remotePrefsMu.Unlock()
+	RemotePrefsMu.Lock()
+	defer RemotePrefsMu.Unlock()
 	named := ""
-	_, err := updateRemotePrefsLocked(func(p *remotePrefs) (bool, error) {
-		blankKey := remoteSessionPrefKey(hostID, workspace, "")
-		namedKey := remoteSessionPrefKey(hostID, workspace, name)
+	_, err := UpdateRemotePrefsLocked(func(p *RemotePrefs) (bool, error) {
+		blankKey := RemoteSessionPrefKey(hostID, workspace, "")
+		namedKey := RemoteSessionPrefKey(hostID, workspace, name)
 		named = strings.TrimSpace(p.SessionTitles[namedKey])
 		blank := strings.TrimSpace(p.SessionTitles[blankKey])
 		changed := false
@@ -234,7 +234,7 @@ func migrateRemoteSessionTitleOverride(hostID, workspace, name string) (string, 
 			delete(p.SessionTitles, blankKey)
 			changed = true
 		}
-		if remoteSessionPinnedLocked(*p, blankKey) {
+		if RemoteSessionPinnedLocked(*p, blankKey) {
 			next := make([]string, 0, len(p.PinnedSessions))
 			for _, key := range p.PinnedSessions {
 				if key != blankKey && key != namedKey {
@@ -250,8 +250,8 @@ func migrateRemoteSessionTitleOverride(hostID, workspace, name string) (string, 
 	return named, err
 }
 
-func saveRemotePrefs(p remotePrefs) error {
-	path := remotePrefsPath()
+func saveRemotePrefs(p RemotePrefs) error {
+	path := RemotePrefsPath()
 	if path == "" {
 		return fmt.Errorf("remote prefs: no user dir")
 	}
@@ -262,10 +262,10 @@ func saveRemotePrefs(p remotePrefs) error {
 	return fileutil.AtomicWriteFile(path, data, 0o600)
 }
 
-func (a *App) saveLastRemoteWorkspace(hostID, workspace string) error {
-	remotePrefsMu.Lock()
-	defer remotePrefsMu.Unlock()
-	_, err := updateRemotePrefsLocked(func(p *remotePrefs) (bool, error) {
+func SaveLastRemoteWorkspace(hostID, workspace string) error {
+	RemotePrefsMu.Lock()
+	defer RemotePrefsMu.Unlock()
+	_, err := UpdateRemotePrefsLocked(func(p *RemotePrefs) (bool, error) {
 		if p.LastHostID == hostID && p.LastWorkspaceByHost[hostID] == workspace {
 			return false, nil
 		}
@@ -278,8 +278,8 @@ func (a *App) saveLastRemoteWorkspace(hostID, workspace string) error {
 
 // RemoteLastWorkspace returns the last opened workspace for hostID (bound so
 // the frontend can prefill the server card).
-func (a *App) RemoteLastWorkspace(hostID string) string {
-	remotePrefsMu.Lock()
-	defer remotePrefsMu.Unlock()
+func RemoteLastWorkspace(hostID string) string {
+	RemotePrefsMu.Lock()
+	defer RemotePrefsMu.Unlock()
 	return loadRemotePrefs().LastWorkspaceByHost[hostID]
 }

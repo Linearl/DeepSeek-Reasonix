@@ -690,7 +690,7 @@ func TestOpenRemoteWorkspacePersistsLastWorkspace(t *testing.T) {
 	t.Setenv("REASONIX_HOME", home)
 	t.Setenv("HOME", home)
 	a := &App{ctx: context.Background()}
-	if err := a.saveLastRemoteWorkspace("box", "/home/dev/app"); err != nil {
+	if err := saveLastRemoteWorkspace("box", "/home/dev/app"); err != nil {
 		t.Fatal(err)
 	}
 	got := a.RemoteLastWorkspace("box")

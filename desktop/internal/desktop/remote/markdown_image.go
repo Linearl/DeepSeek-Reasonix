@@ -1,4 +1,4 @@
-package main
+package desktopremote
 
 import (
 	"bytes"
@@ -18,8 +18,8 @@ import (
 )
 
 const (
-	remoteMarkdownImagePath     = "/__reasonix_remote_markdown_image"
-	remoteMarkdownImageMaxBytes = 10 * 1024 * 1024
+	RemoteMarkdownImagePath     = "/__reasonix_remote_markdown_image"
+	RemoteMarkdownImageMaxBytes = 10 * 1024 * 1024
 	remoteMarkdownImageTimeout  = 20 * time.Second
 )
 
@@ -177,14 +177,14 @@ func resolveRemoteMarkdownImageAddresses(ctx context.Context, host string, looku
 	return addresses, nil
 }
 
-// remoteMarkdownImageMiddleware keeps external images out of the WebView2
+// RemoteMarkdownImageMiddleware keeps external images out of the WebView2
 // network stack. The backend fetches them with Reasonix's proxy configuration,
 // validates the response, sanitizes SVG, and serves only bounded image bytes
 // from the local Wails origin.
-func (a *App) remoteMarkdownImageMiddleware() func(http.Handler) http.Handler {
+func RemoteMarkdownImageMiddleware() func(http.Handler) http.Handler {
 	return func(next http.Handler) http.Handler {
 		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-			if r.URL.Path != remoteMarkdownImagePath {
+			if r.URL.Path != RemoteMarkdownImagePath {
 				next.ServeHTTP(w, r)
 				return
 			}
@@ -210,7 +210,7 @@ func serveRemoteMarkdownImage(
 		return
 	}
 
-	rawURL, err := validateRemoteMarkdownImageURL(r.URL.Query().Get("url"))
+	rawURL, err := ValidateRemoteMarkdownImageURL(r.URL.Query().Get("url"))
 	if err != nil {
 		http.Error(w, "invalid remote image URL", http.StatusBadRequest)
 		return
@@ -238,7 +238,7 @@ func serveRemoteMarkdownImage(
 		if len(via) >= 5 {
 			return fmt.Errorf("too many redirects")
 		}
-		if _, err := validateRemoteMarkdownImageURL(req.URL.String()); err != nil {
+		if _, err := ValidateRemoteMarkdownImageURL(req.URL.String()); err != nil {
 			return err
 		}
 		return nil
@@ -257,18 +257,18 @@ func serveRemoteMarkdownImage(
 		return
 	}
 
-	body, err := io.ReadAll(io.LimitReader(resp.Body, remoteMarkdownImageMaxBytes+1))
-	if err != nil || len(body) == 0 || len(body) > remoteMarkdownImageMaxBytes {
+	body, err := io.ReadAll(io.LimitReader(resp.Body, RemoteMarkdownImageMaxBytes+1))
+	if err != nil || len(body) == 0 || len(body) > RemoteMarkdownImageMaxBytes {
 		http.Error(w, "remote image response is invalid", http.StatusBadGateway)
 		return
 	}
-	body, mimeType := safeRemoteMarkdownImage(body)
+	body, mimeType := SafeRemoteMarkdownImage(body)
 	if mimeType == "" {
 		http.Error(w, "remote response is not a supported image", http.StatusUnsupportedMediaType)
 		return
 	}
-	if err := validateMarkdownImageBytes(body, mimeType); err != nil {
-		if errors.Is(err, errMarkdownImageTooLarge) {
+	if err := ValidateMarkdownImageBytes(body, mimeType); err != nil {
+		if errors.Is(err, ErrMarkdownImageTooLarge) {
 			http.Error(w, "remote image exceeds the decode budget", http.StatusRequestEntityTooLarge)
 			return
 		}
@@ -286,7 +286,7 @@ func serveRemoteMarkdownImage(
 	_, _ = w.Write(body)
 }
 
-func validateRemoteMarkdownImageURL(raw string) (string, error) {
+func ValidateRemoteMarkdownImageURL(raw string) (string, error) {
 	raw = strings.TrimSpace(raw)
 	if raw == "" || len(raw) > 16*1024 {
 		return "", fmt.Errorf("empty or oversized URL")
@@ -334,7 +334,7 @@ func mustRemoteMarkdownImageCIDR(raw string) *net.IPNet {
 	return network
 }
 
-func safeRemoteMarkdownImage(body []byte) ([]byte, string) {
+func SafeRemoteMarkdownImage(body []byte) ([]byte, string) {
 	head := body
 	if len(head) > 512 {
 		head = head[:512]

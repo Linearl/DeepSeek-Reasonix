@@ -1,4 +1,4 @@
-package main
+package desktopremote
 
 import (
 	"os"
@@ -33,8 +33,7 @@ func TestScanRemoteLegacyWorkbenchDataReadsCountsOnly(t *testing.T) {
 
 	t.Setenv("REASONIX_STATE_HOME", t.TempDir())
 	seedLegacyWorkbenchData(t, true)
-	a := &App{}
-	view := a.ScanRemoteLegacyWorkbenchData()
+	view := ScanRemoteLegacyWorkbenchData()
 	if view.MirrorCount != 2 {
 		t.Fatalf("mirror count = %d, want 2", view.MirrorCount)
 	}
@@ -45,8 +44,7 @@ func TestScanRemoteLegacyWorkbenchDataReadsCountsOnly(t *testing.T) {
 		t.Fatal("trust file not detected")
 	}
 
-	a2 := &App{}
-	view2 := a2.ScanRemoteLegacyWorkbenchData()
+	view2 := ScanRemoteLegacyWorkbenchData()
 	if view2.MirrorCount != 2 || !view2.TrustFile {
 		t.Fatalf("scan mutated the data it reads: rescan = %+v", view2)
 	}
@@ -55,8 +53,7 @@ func TestScanRemoteLegacyWorkbenchDataReadsCountsOnly(t *testing.T) {
 func TestScanRemoteLegacyWorkbenchDataEmptyWhenAbsent(t *testing.T) {
 
 	t.Setenv("REASONIX_STATE_HOME", t.TempDir())
-	a := &App{}
-	view := a.ScanRemoteLegacyWorkbenchData()
+	view := ScanRemoteLegacyWorkbenchData()
 	if view.MirrorCount != 0 || view.MirrorBytes != 0 || view.TrustFile {
 		t.Fatalf("empty scan = %+v", view)
 	}
@@ -66,21 +63,20 @@ func TestCleanRemoteLegacyWorkbenchDataRemovesMirrorsOnly(t *testing.T) {
 
 	t.Setenv("REASONIX_STATE_HOME", t.TempDir())
 	seedLegacyWorkbenchData(t, true)
-	a := &App{}
-	if err := a.CleanRemoteLegacyWorkbenchData("mirrors"); err != nil {
+	if err := CleanRemoteLegacyWorkbenchData("mirrors"); err != nil {
 		t.Fatal(err)
 	}
-	view := a.ScanRemoteLegacyWorkbenchData()
+	view := ScanRemoteLegacyWorkbenchData()
 	if view.MirrorCount != 0 {
 		t.Fatalf("mirrors survived cleanup: %+v", view)
 	}
 	if !view.TrustFile {
 		t.Fatal("trust file removed by the mirrors cleanup")
 	}
-	if err := a.CleanRemoteLegacyWorkbenchData("trust"); err != nil {
+	if err := CleanRemoteLegacyWorkbenchData("trust"); err != nil {
 		t.Fatal(err)
 	}
-	if a.ScanRemoteLegacyWorkbenchData().TrustFile {
+	if ScanRemoteLegacyWorkbenchData().TrustFile {
 		t.Fatal("trust file survived cleanup")
 	}
 }
@@ -88,14 +84,13 @@ func TestCleanRemoteLegacyWorkbenchDataRemovesMirrorsOnly(t *testing.T) {
 func TestCleanRemoteLegacyWorkbenchDataRejectsUnknownAndEscapeTargets(t *testing.T) {
 
 	t.Setenv("REASONIX_STATE_HOME", t.TempDir())
-	a := &App{}
-	if err := a.CleanRemoteLegacyWorkbenchData("everything"); err == nil {
+	if err := CleanRemoteLegacyWorkbenchData("everything"); err == nil {
 		t.Fatal("unknown target accepted")
 	}
-	if err := a.CleanRemoteLegacyWorkbenchData("../remote-mirrors"); err == nil {
+	if err := CleanRemoteLegacyWorkbenchData("../remote-mirrors"); err == nil {
 		t.Fatal("path traversal target accepted")
 	}
-	if err := a.CleanRemoteLegacyWorkbenchData(""); err == nil {
+	if err := CleanRemoteLegacyWorkbenchData(""); err == nil {
 		t.Fatal("empty target accepted")
 	}
 }
@@ -117,8 +112,7 @@ func TestCleanRemoteLegacyWorkbenchDataRejectsSymlinkedMirrorDir(t *testing.T) {
 		t.Skipf("cannot create symlink: %v", err)
 	}
 	t.Cleanup(func() { _ = os.Remove(link) })
-	a := &App{}
-	if err := a.CleanRemoteLegacyWorkbenchData("mirrors"); err == nil {
+	if err := CleanRemoteLegacyWorkbenchData("mirrors"); err == nil {
 		t.Fatal("symlinked mirror dir was accepted for cleanup")
 	}
 	if _, err := os.Stat(outside); err != nil {
@@ -129,11 +123,10 @@ func TestCleanRemoteLegacyWorkbenchDataRejectsSymlinkedMirrorDir(t *testing.T) {
 func TestCleanRemoteLegacyWorkbenchDataIdempotentWhenAbsent(t *testing.T) {
 
 	t.Setenv("REASONIX_STATE_HOME", t.TempDir())
-	a := &App{}
-	if err := a.CleanRemoteLegacyWorkbenchData("mirrors"); err != nil {
+	if err := CleanRemoteLegacyWorkbenchData("mirrors"); err != nil {
 		t.Fatalf("cleanup of absent mirrors = %v", err)
 	}
-	if err := a.CleanRemoteLegacyWorkbenchData("trust"); err != nil {
+	if err := CleanRemoteLegacyWorkbenchData("trust"); err != nil {
 		t.Fatalf("cleanup of absent trust = %v", err)
 	}
 }

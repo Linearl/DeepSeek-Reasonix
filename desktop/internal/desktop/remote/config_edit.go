@@ -1,4 +1,4 @@
-package main
+package desktopremote
 
 import (
 	"fmt"
@@ -7,9 +7,9 @@ import (
 	"reasonix/internal/config"
 )
 
-// editUserConfig runs mutate against the user-global config under the edit lock
+// EditUserConfig runs mutate against the user-global config under the edit lock
 // and saves it there. Remote hosts are user-global (pinned in LoadForRoot).
-func editUserConfig(mutate func(*config.Config) error) error {
+func EditUserConfig(mutate func(*config.Config) error) error {
 	return editUserConfigIfChanged(func(cfg *config.Config) (bool, error) {
 		if err := mutate(cfg); err != nil {
 			return false, err

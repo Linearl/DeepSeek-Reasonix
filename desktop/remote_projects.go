@@ -22,16 +22,6 @@ var remoteTabModelSeq atomic.Uint64
 
 // ── View structs mirrored in frontend/src/lib/types.ts ──
 
-type RemoteProjectView struct {
-	HostID    string `json:"hostId"`
-	Workspace string `json:"workspace"`
-	Title     string `json:"title,omitempty"`
-	Color     string `json:"color,omitempty"`
-	// Merged marks that an overlapping pin already existed and the returned
-	// Workspace is that existing group's canonical path — no new pin was added.
-	Merged bool `json:"merged,omitempty"`
-}
-
 // RemoteTabOpenOptions mirrors the frontend opts bag: NewSession lands the
 // tab in a fresh serve session; SessionName resumes a listed one.
 type RemoteTabOpenOptions struct {
@@ -707,7 +697,7 @@ func (a *App) bootstrapRemoteTab(tabID, hostID, workspace string) {
 	}
 	// The confirmed /events pump makes the session usable without losing prompts.
 	// Saving the explorer default is auxiliary and cannot downgrade a healthy tab.
-	_ = a.saveLastRemoteWorkspace(hostID, workspace)
+	_ = saveLastRemoteWorkspace(hostID, workspace)
 }
 
 // waitForRemoteHost polls the kernel until the host is usable. The frontend
@@ -735,17 +725,4 @@ func waitForRemoteHost(rt remoteKernel, hostID string, timeout time.Duration) er
 		}
 		time.Sleep(250 * time.Millisecond)
 	}
-}
-
-// remoteWorkspaceName is posix-safe (remote paths on a Windows host must not
-// go through filepath).
-func remoteWorkspaceName(ws string) string {
-	trimmed := strings.TrimRight(strings.TrimSpace(ws), "/")
-	if trimmed == "" || trimmed == "~" {
-		return "~"
-	}
-	if i := strings.LastIndex(trimmed, "/"); i >= 0 {
-		return trimmed[i+1:]
-	}
-	return trimmed
 }

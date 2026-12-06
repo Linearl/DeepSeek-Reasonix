@@ -1,6 +1,7 @@
 package main
 
 import (
+	"reasonix/desktop/internal/desktop/remote"
 	"testing"
 	"time"
 
@@ -121,8 +122,8 @@ func TestRemoteTabTitleRefreshMigratesPreferencesWithoutHoldingRegistryLock(t *t
 	}
 	close(release)
 	deadline := time.Now().Add(time.Second)
-	for remotePrefsMu.TryLock() {
-		remotePrefsMu.Unlock()
+	for desktopremote.RemotePrefsMu.TryLock() {
+		desktopremote.RemotePrefsMu.Unlock()
 		if time.Now().After(deadline) {
 			unlockPrefs()
 			t.Fatal("title refresh did not enter preference migration")

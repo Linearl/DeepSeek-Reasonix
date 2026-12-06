@@ -9,6 +9,7 @@ import (
 	"mime"
 	"net/http"
 	"os"
+	"reasonix/desktop/internal/desktop/remote"
 	"strings"
 	"sync"
 	"time"
@@ -108,21 +109,21 @@ func readValidatedMarkdownImageSnapshot(f *os.File, mimeType string, size int64)
 	if size <= 0 {
 		return nil, errors.New("empty markdown image")
 	}
-	if size > remoteMarkdownImageMaxBytes {
-		return nil, errMarkdownImageTooLarge
+	if size > desktopremote.RemoteMarkdownImageMaxBytes {
+		return nil, desktopremote.ErrMarkdownImageTooLarge
 	}
-	body, err := io.ReadAll(io.LimitReader(f, remoteMarkdownImageMaxBytes+1))
+	body, err := io.ReadAll(io.LimitReader(f, desktopremote.RemoteMarkdownImageMaxBytes+1))
 	if err != nil {
 		return nil, err
 	}
-	if len(body) > remoteMarkdownImageMaxBytes {
-		return nil, errMarkdownImageTooLarge
+	if len(body) > desktopremote.RemoteMarkdownImageMaxBytes {
+		return nil, desktopremote.ErrMarkdownImageTooLarge
 	}
 	snapshot, detected := safeRemoteMarkdownImage(body)
 	if detected == "" || detected != mimeType {
 		return nil, errors.New("markdown image MIME does not match the authorized file")
 	}
-	if err := validateMarkdownImageBytes(snapshot, detected); err != nil {
+	if err := desktopremote.ValidateMarkdownImageBytes(snapshot, detected); err != nil {
 		return nil, err
 	}
 	return snapshot, nil
@@ -192,7 +193,7 @@ func (a *App) workspaceMediaMiddleware() func(http.Handler) http.Handler {
 			if entry.markdownImage {
 				snapshot, snapshotErr := readValidatedMarkdownImageSnapshot(f, entry.mime, opened.Size())
 				if snapshotErr != nil {
-					if errors.Is(snapshotErr, errMarkdownImageTooLarge) {
+					if errors.Is(snapshotErr, desktopremote.ErrMarkdownImageTooLarge) {
 						http.Error(w, "markdown image exceeds the decode budget", http.StatusRequestEntityTooLarge)
 					} else {
 						http.Error(w, "markdown image is invalid", http.StatusUnsupportedMediaType)

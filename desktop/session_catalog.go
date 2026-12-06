@@ -595,7 +595,7 @@ func (a *App) GetProjectTreeSnapshot() ProjectTreeSnapshot {
 	}
 	// Remote projects (pinned via the connection wizard) render as project
 	// groups too; the Remote ref swaps the folder icon for a cloud icon.
-	if remoteNodes, err := a.remoteProjectNodes(); err == nil {
+	if remoteNodes, err := remoteProjectNodes(); err == nil {
 		projects = append(projects, remoteNodes...)
 	}
 	projects = applyPinnedProjectOrder(applyProjectTreeOrder(projects, f.SidebarOrder), f.PinnedProjects)
