@@ -191,35 +191,37 @@ func (a *App) GetRuntimeStateSnapshot() RuntimeStateProjection {
 	// Global. Sessions above keep the raw tab scope for their own consumers.
 	a.applyCatalogFiledIdentity(catalog)
 	next.Topics = a.projectTreeRuntimeTopics(catalog)
-	a.registry.Mu.Lock()
-	for _, tab := range a.registry.Tabs {
-		freshness := "synced"
-		if tab.State != "ready" || tab.Session.TakenOver || tab.Runtime.SyncFailed || tab.RuntimeUnknown[tab.Routing.CurrentPath] != 0 {
-			freshness = "unknown"
-		}
-		state := tab.RuntimeStates[tab.Routing.CurrentPath]
-		if state.SchemaVersion == 0 {
-			state = event.RuntimeStateSnapshot{Phase: "idle", Running: tab.Runtime.Running, PendingPrompt: tab.Runtime.PendingPrompt,
-				BackgroundJobs: tab.Runtime.BackgroundJobs, Cancellable: tab.Runtime.Cancellable, CancelRequested: tab.Runtime.CancelRequested}
-			if state.Running {
-				state.Phase = "executing"
-			}
-		}
-		next.Sessions = append(next.Sessions, RuntimeSessionState{TabID: tab.Id, Scope: "remote", HostID: tab.Ref.HostID, WorkspaceRoot: tab.Ref.Workspace,
-			SessionPath: tab.Routing.CurrentPath, Open: true, Remote: true, Freshness: freshness, State: state})
-		for path, background := range tab.RuntimeStates {
-			if path == tab.Routing.CurrentPath {
-				continue
-			}
+	if a.registry != nil { // nil 守卫（tl2065 前身包143 滚合收口）：测试字面量实例（&App{}）未装配 Registry，E2-W1 起为指针——takeover/波4 nil 状态指针守卫同款第三例
+		a.registry.Mu.Lock()
+		for _, tab := range a.registry.Tabs {
 			freshness := "synced"
-			if tab.State != "ready" || tab.Session.TakenOver || tab.Runtime.SyncFailed || tab.RuntimeUnknown[path] != 0 {
+			if tab.State != "ready" || tab.Session.TakenOver || tab.Runtime.SyncFailed || tab.RuntimeUnknown[tab.Routing.CurrentPath] != 0 {
 				freshness = "unknown"
 			}
+			state := tab.RuntimeStates[tab.Routing.CurrentPath]
+			if state.SchemaVersion == 0 {
+				state = event.RuntimeStateSnapshot{Phase: "idle", Running: tab.Runtime.Running, PendingPrompt: tab.Runtime.PendingPrompt,
+					BackgroundJobs: tab.Runtime.BackgroundJobs, Cancellable: tab.Runtime.Cancellable, CancelRequested: tab.Runtime.CancelRequested}
+				if state.Running {
+					state.Phase = "executing"
+				}
+			}
 			next.Sessions = append(next.Sessions, RuntimeSessionState{TabID: tab.Id, Scope: "remote", HostID: tab.Ref.HostID, WorkspaceRoot: tab.Ref.Workspace,
-				SessionPath: path, Remote: true, Freshness: freshness, State: background})
+				SessionPath: tab.Routing.CurrentPath, Open: true, Remote: true, Freshness: freshness, State: state})
+			for path, background := range tab.RuntimeStates {
+				if path == tab.Routing.CurrentPath {
+					continue
+				}
+				freshness := "synced"
+				if tab.State != "ready" || tab.Session.TakenOver || tab.Runtime.SyncFailed || tab.RuntimeUnknown[path] != 0 {
+					freshness = "unknown"
+				}
+				next.Sessions = append(next.Sessions, RuntimeSessionState{TabID: tab.Id, Scope: "remote", HostID: tab.Ref.HostID, WorkspaceRoot: tab.Ref.Workspace,
+					SessionPath: path, Remote: true, Freshness: freshness, State: background})
+			}
 		}
+		a.registry.Mu.Unlock()
 	}
-	a.registry.Mu.Unlock()
 	sort.Slice(next.Sessions, func(i, j int) bool {
 		if next.Sessions[i].TabID == next.Sessions[j].TabID {
 			return next.Sessions[i].SessionPath < next.Sessions[j].SessionPath
