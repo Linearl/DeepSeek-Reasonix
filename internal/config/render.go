@@ -127,12 +127,14 @@ var labFeatureTiers = []labFeatureTier{
 	// tl2002：compactModel 卡随开关退役（experimental_compact_model 出表，
 	// decode-only tombstone 保存掉行；compact_model 家族子键迁 compressOpt，
 	// 冷压缩模型=模型偏好恒显项）。
-	// tl1397（迭代一）：ranges 小段增量压缩，未稳定档——开启后压力事务改走
+	// tl1397（迭代一）：ranges 小段增量压缩——开启后压力事务改走
 	// 「追加式小摘要」路径，近因细节从逐字退为摘要级，且高频小折的前缀缓存
 	// 收益依赖 provider 缓存行为（tl1396 态③红线运行时兜底，破线回退全量）。
 	// 默认关=压缩路径逐字节一致（铁律 2）。tl1957 收编阈值与 veto 两家族
 	// 子键（477 先例：同族键入条目键表，条目数不变）。
-	{"rangesCompact", LabTierUnstable, []string{"experimental_ranges_compact", "ranges_fold_threshold_tokens", "ranges_veto_cooldown_turns"}, "efficiency"},
+	// 20261206（包141 随件）：徽章未稳定→推荐（用户 20261205 拍板「主动局部
+	// 压缩的徽章等级提高到推荐」；仅展示档位，开关默认关与运行时门禁不变）。
+	{"rangesCompact", LabTierRecommended, []string{"experimental_ranges_compact", "ranges_fold_threshold_tokens", "ranges_veto_cooldown_turns"}, "efficiency"},
 	// tl1733：记忆注入瘦身总闸（提效组，可选档）。默认关=默认瘦身注入管线
 	// （短行+零召回裁条带数据成熟期门槛+20K 字符预算，裁剪不落 IndexFrom 本
 	// 体）；开启=应急旁路——背景索引段整体停注仅留 pinned，按需层（memory

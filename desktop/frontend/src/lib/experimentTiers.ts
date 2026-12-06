@@ -332,9 +332,11 @@ export const EXPERIMENT_FEATURE_TIERS: Readonly<Record<TierFeatureId, LabTier>> 
   cacheTuning: "optional",
   // tl1733：记忆注入瘦身（默认关=默认瘦身注入管线；开=应急旁路仅 pinned）。
   memoryIndexSlim: "optional",
-  // tl1787 件⑤/A：tl1397 ranges 小段增量压缩（未稳定档，镜像 Go 渲染表——
+  // tl1787 件⑤/A：tl1397 ranges 小段增量压缩（镜像 Go 渲染表——
   // Go-only config-only 豁免随设置页入口落地收回）。
-  rangesCompact: "unstable",
+  // 20261206（包141 随件）：未稳定→推荐（用户 20261205 拍板，Go 渲染表同步翻
+  // LabTierRecommended；开关默认关不变，562③ 两侧一致门照守）。
+  rangesCompact: "recommended",
   // tl1419：模型驱动 ranges 折叠（未稳定档，同上）。
   modelRangesCompact: "unstable",
   // tl1787 续作：pre-repair 分叉后台元信息拼接（未稳定档，镜像 Go 渲染表）。
