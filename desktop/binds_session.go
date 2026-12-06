@@ -3469,7 +3469,7 @@ func (a *App) beginTakeoverAdopt(tabID, sessionPath, key string) (takeoverAdoptF
 // runtime epoch, session path, sink, and adoption revision are all current.
 // runtimeRebuildMu closes the final validation-to-attach gap against session
 // switches; an older overlapping /adopt response loses to the latest revision.
-//（原注释随走；注册表半段=session.CommitAdoptPublish）
+// （原注释随走；注册表半段=session.CommitAdoptPublish）
 func (a *App) commitTakeoverAdopt(fence takeoverAdoptFence, key, tabID, sessionPath string, record takeoverServeRecord, client *http.Client, grant takeoverGrant) bool {
 	a.runtimeRebuildMu.Lock()
 	defer a.runtimeRebuildMu.Unlock()
@@ -3558,7 +3558,7 @@ func (a *App) failLocalSpectatorTakeover(
 // than a half-promoted writer.
 //
 // The caller holds runtimeRebuildMu and has already received grant from Serve.
-//（原注释随走；体留 main=runtime 重建事务编排，takeover 域触点经壳）
+// （原注释随走；体留 main=runtime 重建事务编排，takeover 域触点经壳）
 func (a *App) promoteLocalTakeoverSpectator(
 	tab *WorkspaceTab,
 	path, sourceEpoch string,
@@ -3812,4 +3812,3 @@ func (a *App) commitStartupWriteAuthorityLocked(tab *WorkspaceTab, ctrl control.
 	}
 	return true
 }
-

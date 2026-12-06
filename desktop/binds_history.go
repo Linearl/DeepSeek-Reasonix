@@ -2987,4 +2987,3 @@ func (a *App) UndoRewindForTab(tabID, transactionID string) RewindResultView {
 	}
 	return view
 }
-

@@ -1936,4 +1936,3 @@ func (a *App) WriteTerminalForTab(tabID, sessionID, data string) error {
 func (a *App) startupRecoverFailedInstall() {
 	procutil.GoSafe("recoverFailedInstall", runUpdateApplyFailureRecovery, a.panicSink)
 }
-

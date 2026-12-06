@@ -2387,4 +2387,3 @@ func (a *App) ListProjectTopics(req ProjectTopicPageRequest) (ProjectTopicPage, 
 	}
 	return a.listProjectTopics(req)
 }
-

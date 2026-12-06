@@ -16,6 +16,7 @@ import (
 	"fmt"
 	"github.com/wailsapp/wails/v2/pkg/options"
 	"github.com/wailsapp/wails/v2/pkg/runtime"
+	wailsruntime "github.com/wailsapp/wails/v2/pkg/runtime"
 	"io"
 	"io/fs"
 	"log"
@@ -26,6 +27,7 @@ import (
 	"os"
 	"path/filepath"
 	"reasonix/desktop/internal/desktop/procutil"
+	desktopremote "reasonix/desktop/internal/desktop/remote"
 	"reasonix/internal/agent"
 	"reasonix/internal/config"
 	"reasonix/internal/event"
@@ -37,8 +39,6 @@ import (
 	"strings"
 	"sync"
 	"time"
-	desktopremote "reasonix/desktop/internal/desktop/remote"
-	wailsruntime "github.com/wailsapp/wails/v2/pkg/runtime"
 )
 
 func (a *App) remoteRT() (remoteKernel, error) {
@@ -5419,4 +5419,3 @@ func (a *App) applyRemoteWindowLaunchLocked(launch *remoteWindowLaunch, initial 
 	runtime.WindowShow(a.ctx)
 	a.remoteWindow = launch
 }
-

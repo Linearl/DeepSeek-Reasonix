@@ -1790,4 +1790,3 @@ func (a *App) SetSkillEnabled(name string, enabled bool) error {
 	}
 	return err
 }
-

@@ -9,6 +9,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	wailsruntime "github.com/wailsapp/wails/v2/pkg/runtime"
 	"io"
 	"log/slog"
 	"maps"
@@ -39,12 +40,11 @@ import (
 	"reasonix/internal/store"
 	"reasonix/internal/workspacelease"
 	"runtime"
+	goruntime "runtime"
 	"sort"
 	"strings"
 	"sync"
 	"time"
-	goruntime "runtime"
-	wailsruntime "github.com/wailsapp/wails/v2/pkg/runtime"
 )
 
 // ListSessionWriteDirs enumerates the in-process sessions that have a live
@@ -3593,4 +3593,3 @@ func (a *App) startWindowsWebView2StartupFallback(ctx context.Context) {
 		})
 	}()
 }
-

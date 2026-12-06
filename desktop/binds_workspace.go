@@ -35,14 +35,14 @@ import (
 	"reasonix/internal/control"
 	"reasonix/internal/event"
 	"reasonix/internal/fileref"
+	fileenc "reasonix/internal/fileutil/encoding"
 	"reasonix/internal/provider"
+	"runtime"
+	goruntime "runtime"
 	"sort"
 	"strings"
 	"time"
 	"unicode/utf8"
-	fileenc "reasonix/internal/fileutil/encoding"
-	goruntime "runtime"
-	"runtime"
 )
 
 func (a *App) mcpAppsSandboxAvailable() bool { return a.mcpAppsSandbox.available() }
@@ -2699,4 +2699,3 @@ func (a *App) SetDesktopZoomFactor(factor float64) error {
 func (a *App) RestartApplication() error {
 	return window.RestartApplication()
 }
-

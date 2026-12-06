@@ -2228,4 +2228,3 @@ func (a *App) retryTabTurnAfterStaleWriteAuthority(
 		}
 	}
 }
-
