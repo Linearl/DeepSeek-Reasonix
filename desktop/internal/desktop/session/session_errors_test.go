@@ -1,4 +1,4 @@
-package main
+package session
 
 import (
 	"errors"
@@ -50,9 +50,9 @@ func TestFriendlySessionFileErrorMapsBlockedFileErrors(t *testing.T) {
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
-			got := friendlySessionFileError(tc.err)
+			got := FriendlySessionFileError(tc.err)
 			if !errors.Is(got, tc.want) {
-				t.Fatalf("friendlySessionFileError() = %v, want %v", got, tc.want)
+				t.Fatalf("FriendlySessionFileError() = %v, want %v", got, tc.want)
 			}
 			if strings.Contains(got.Error(), secret) {
 				t.Fatalf("sanitized error leaks the path: %v", got)
@@ -62,21 +62,21 @@ func TestFriendlySessionFileErrorMapsBlockedFileErrors(t *testing.T) {
 }
 
 func TestFriendlySessionFileErrorPassesThroughOtherErrors(t *testing.T) {
-	if err := friendlySessionFileError(nil); err != nil {
+	if err := FriendlySessionFileError(nil); err != nil {
 		t.Fatalf("nil should stay nil, got %v", err)
 	}
 	plain := errors.New("plain failure")
-	if got := friendlySessionFileError(plain); !errors.Is(got, plain) {
+	if got := FriendlySessionFileError(plain); !errors.Is(got, plain) {
 		t.Fatalf("plain error rewritten to %v", got)
 	}
-	if got := friendlySessionFileError(errSessionBusyElsewhere); !errors.Is(got, errSessionBusyElsewhere) {
+	if got := FriendlySessionFileError(ErrSessionBusyElsewhere); !errors.Is(got, ErrSessionBusyElsewhere) {
 		t.Fatalf("sanitized busy error rewritten to %v", got)
 	}
-	if got := friendlySessionFileError(agent.ErrSessionFileLockHeld); !errors.Is(got, errSessionBusyElsewhere) {
-		t.Fatalf("bounded session file lock error = %v, want %v", got, errSessionBusyElsewhere)
+	if got := FriendlySessionFileError(agent.ErrSessionFileLockHeld); !errors.Is(got, ErrSessionBusyElsewhere) {
+		t.Fatalf("bounded session file lock error = %v, want %v", got, ErrSessionBusyElsewhere)
 	}
 	notExist := &os.PathError{Op: "lstat", Path: "gone.jsonl", Err: syscall.ENOENT}
-	if got := friendlySessionFileError(notExist); !errors.Is(got, error(notExist)) {
+	if got := FriendlySessionFileError(notExist); !errors.Is(got, error(notExist)) {
 		t.Fatalf("not-exist error rewritten to %v", got)
 	}
 }
@@ -86,7 +86,7 @@ func TestFriendlySessionLoadErrorPreservesBudgetAndSanitizesDecoderDetails(t *te
 	limitErr := &agent.SessionReplayLimitError{
 		Path: path, Resource: "encoded_bytes", Value: 200, Limit: 100,
 	}
-	if got := friendlySessionLoadError(limitErr); !errors.Is(got, limitErr) {
+	if got := FriendlySessionLoadError(limitErr); !errors.Is(got, limitErr) {
 		t.Fatalf("budget error = %v, want original path-free error", got)
 	}
 	if strings.Contains(limitErr.Error(), path) {
@@ -94,7 +94,7 @@ func TestFriendlySessionLoadErrorPreservesBudgetAndSanitizesDecoderDetails(t *te
 	}
 
 	decodeErr := fmt.Errorf("decode %s: malformed event", path)
-	got := friendlySessionLoadError(decodeErr)
+	got := FriendlySessionLoadError(decodeErr)
 	if !errors.Is(got, errSessionHistoryUnreadable) {
 		t.Fatalf("decoder error = %v, want errSessionHistoryUnreadable", got)
 	}

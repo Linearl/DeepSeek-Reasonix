@@ -14,6 +14,7 @@ import (
 	"syscall"
 	"time"
 
+	"reasonix/desktop/internal/desktop/session"
 	"reasonix/internal/agent"
 	"reasonix/internal/config"
 	"reasonix/internal/event"
@@ -155,45 +156,16 @@ type trashedSessionMeta struct {
 	DeletedAt int64  `json:"deletedAt"`
 }
 
-// errSessionBusyElsewhere is the sanitized error surfaced when a destructive
-// session operation is blocked by a live owner. It intentionally carries no
-// writer id, hostname, or path. tl1258: the bare "in use" sentence failed the
-// UX bar — the closing clause names the next step (close the other window /
-// quit the other instance, then retry) so surfaces that show only the
-// sentinel text still land an actionable message.
-var errSessionBusyElsewhere = errors.New("this session is in use by another Reasonix window or process — close that window (or quit the other Reasonix instance), then retry")
-
-// errSessionBusyZombie is the tl 1201 classification for a refusal whose
-// recorded holder pid is DEAD: no window exists to close, so the old
-// "in use by another window" text sent the user into the close-the-other-
-// window loop. The actionable repair is the restart that reaps the crashed
-// holder. Still sanitized (no path).
-var errSessionBusyZombie = errors.New("this session was left locked by a crashed Reasonix process — restart Reasonix to clear it, then retry")
-
-// errSessionBusyUnidentifiedHolder is the tl1383 classification for a refusal
-// whose lease error carries NO usable holder identity (holder_class=unknown
-// pid=0 — the 2026-11-04 08:23/09:08 archive refusals). "In use by another
-// Reasonix window" sent the user hunting for a window nobody can name; the
-// holder here is by definition unidentifiable (the record was lost while the
-// refusal state survived). tl1392 copy discipline: the named next step must
-// exist and work. Force archive is the repair the sweep actually implements
-// (disk leftover retirement PLUS the tl1392 in-process orphan sweep), so it
-// leads; the restart recommendation moved out of THIS form — restart only
-// provably clears the DISK-residue shapes (errSessionBusyZombie keeps it),
-// while the in-process orphan form came back after restarts because the boot
-// restore re-acquired the session. Still sanitized (no path, no pid).
-var errSessionBusyUnidentifiedHolder = errors.New("this session's lease is locked by a leftover record whose holder cannot be identified — use force archive to clear the leftover, then retry")
-
-// errSessionBusyUnidentifiedHolderAfterForce is the tl1392 copy for a refusal
-// that SURVIVES a force archive in the identity-missing form: force already
-// ran its sweeps (disk leftovers + in-process orphans), so recommending force
-// again is the self-referential loop the package-73 user was stuck in, and a
-// bare "restart clears it" over-promises (the boot restore can re-acquire the
-// session). What remains is a holder this code cannot name: the honest next
-// steps are the report (desktop.log carries the sweep's audit lines) and the
-// restart-then-archive-before-opening fallback. Never marked forceable — the
-// frontend must not offer the force button the user just clicked.
-var errSessionBusyUnidentifiedHolderAfterForce = errors.New("force archive cleared the leftover lease records, but this session is still held inside this Reasonix window by an unidentified holder — attach desktop.log and report this, or restart Reasonix and archive before the session opens")
+// errSessionBusyElsewhere / errSessionBusyZombie / errSessionBusyUnidentifiedHolder /
+// errSessionBusyUnidentifiedHolderAfterForce：迁移至 internal/desktop/session
+// （tl2011 基础簇，含 tl1258/tl1201/tl1383/tl1392 文案纪律注释，随符号走）。
+// error 值不可变，var 别名共享同一值；根侧消费面（含 F1 批文件与测试）零改动。
+var (
+	errSessionBusyElsewhere                    = session.ErrSessionBusyElsewhere
+	errSessionBusyZombie                       = session.ErrSessionBusyZombie
+	errSessionBusyUnidentifiedHolder           = session.ErrSessionBusyUnidentifiedHolder
+	errSessionBusyUnidentifiedHolderAfterForce = session.ErrSessionBusyUnidentifiedHolderAfterForce
+)
 
 // sessionLeaseHeldBusyAfterForceError wraps a force-archive refusal whose
 // cause is still the identity-missing form. Error() renders the after-force
