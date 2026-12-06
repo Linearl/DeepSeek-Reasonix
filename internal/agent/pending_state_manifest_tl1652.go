@@ -279,7 +279,7 @@ var pendingStateManifest = []pendingStateEntry{
 	{"desktop\\background_runtime.go", "ActiveWorkView.PendingPrompt", dispPersistedElsewhere, "前端投影"},
 	{"desktop\\background_runtime.go", "BackgroundRuntimeView.PendingPrompt", dispPersistedElsewhere, "前端投影"},
 	// tl2049 盲区补登记（匿名 wire 解码结构，扫描器扩面前不在扫描面）。
-	{"desktop\\background_runtime.go", "anon.PendingPrompt", dispPersistedElsewhere, "RemoteTabStatus JSON 状态解码投影（pendingPrompt 镜像），非内存待落盘态"},
+	{"desktop\\binds_runtime.go", "anon.PendingPrompt", dispPersistedElsewhere, "RemoteTabStatus JSON 状态解码投影（pendingPrompt 镜像），非内存待落盘态（tl2065 收拢随卷改键：background_runtime.go→binds_runtime.go）"},
 	{"desktop\\internal\\desktop\\botapp\\bot_event_sink.go", "BotEventForwarder.queueMu", dispPersistedElsewhere, "锁对象"},
 	{"desktop\\delivery_worktree.go", "MergeWorktreeBackRequest.AutoCommitDirty", dispPersistedElsewhere, "请求字段"},
 	{"internal\\tool\\builtin\\worktree_tools.go", "anon.AutoCommitDirty", dispPersistedElsewhere, "mergeWorktreeBack 工具入参 JSON 解码投影（auto_commit_dirty 请求字段镜像），非内存待落盘态"},
@@ -289,7 +289,7 @@ var pendingStateManifest = []pendingStateEntry{
 	{"desktop\\internal\\desktop\\remote\\tab.go", "TabRuntimeState.PendingPrompt", dispPersistedElsewhere, "投影（tl2012 自 remote_projects.go 迁入重钉）"},
 	{"desktop\\remote_tab_snapshot.go", "remoteTabStatusPayload.PendingPrompt", dispPersistedElsewhere, "投影"},
 	{"desktop\\remote_tab_snapshot.go", "RemoteTabSnapshot.PendingEvents", dispPersistedElsewhere, "快照投影"},
-	{"desktop\\remote_tab.go", "anon.DrainedApprovalIDs", dispPersistedElsewhere, "composer-profile JSON 响应解码投影（已消费审批 ID 列表），非内存待落盘态"},
+	{"desktop\\binds_remote.go", "anon.DrainedApprovalIDs", dispPersistedElsewhere, "composer-profile JSON 响应解码投影（已消费审批 ID 列表），非内存待落盘态（tl2065 收拢随卷改键：remote_tab.go→binds_remote.go）"},
 	{"desktop\\restart_update.go", "restartWindowReport.unstaged", dispPersistedElsewhere, "报告字段"},
 	{"desktop\\internal\\desktop\\session\\session_catalog_types.go", "ProjectTopicPage.PendingDirectories", dispPersistedElsewhere, "投影（包143 ①catalog C1a 随迁）"},
 	{"desktop\\internal\\desktop\\session\\session_catalog_types.go", "SessionCatalogStatus.RepairPending", dispPersistedElsewhere, "投影（包143 ①catalog C1a 随迁）"},
