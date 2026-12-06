@@ -3,6 +3,7 @@ package main
 import (
 	"os"
 	"path/filepath"
+	"reasonix/desktop/internal/desktop/settingsview"
 	"testing"
 )
 
@@ -19,8 +20,8 @@ func TestShadowingConfigPathReportsProjectFile(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	got := shadowingConfigPath(userPath, root)
-	if !samePath(got, project) {
+	got := settingsview.ShadowingConfigPath(userPath, root)
+	if !settingsview.SamePath(got, project) {
 		t.Fatalf("shadowingConfigPath = %q, want the project file %q", got, project)
 	}
 }
@@ -33,7 +34,7 @@ func TestShadowingConfigPathEmptyWhenUserConfigWins(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	if got := shadowingConfigPath(userPath, t.TempDir()); got != "" {
+	if got := settingsview.ShadowingConfigPath(userPath, t.TempDir()); got != "" {
 		t.Fatalf("shadowingConfigPath = %q, want empty when the panel writes the effective file", got)
 	}
 }

@@ -1,6 +1,7 @@
 package main
 
 import (
+	"reasonix/desktop/internal/desktop/settingsview"
 	"strings"
 	"testing"
 
@@ -23,13 +24,13 @@ func TestTask468SaveProviderCarriesHighSpeedModels(t *testing.T) {
 	}}}
 	c.DefaultModel = "stable/fast-1"
 
-	view := providerViewFromEntry(c.Providers[0], false, true)
+	view := settingsview.ProviderViewFromEntry(c.Providers[0], false, true)
 	if len(view.HighSpeedModels) != 1 || view.HighSpeedModels[0] != "fast-1" {
 		t.Fatalf("view lost highSpeedModels: %v", view.HighSpeedModels)
 	}
 	// The panel's model-dialog flow saves through this chain: a view that
 	// carries the marks must round-trip into the entry.
-	if err := saveProviderConfig(c, view); err != nil {
+	if err := settingsview.SaveProviderConfig(c, view); err != nil {
 		t.Fatal(err)
 	}
 	if got := c.Providers[0].HighSpeedModels; len(got) != 1 || got[0] != "fast-1" {
@@ -39,7 +40,7 @@ func TestTask468SaveProviderCarriesHighSpeedModels(t *testing.T) {
 	// Marks for models no longer on the list are dropped (stale-mark guard),
 	// mirroring the vision_models filter.
 	view.HighSpeedModels = []string{"fast-1", "ghost"}
-	if err := saveProviderConfig(c, view); err != nil {
+	if err := settingsview.SaveProviderConfig(c, view); err != nil {
 		t.Fatal(err)
 	}
 	if got := c.Providers[0].HighSpeedModels; len(got) != 1 || got[0] != "fast-1" {
@@ -48,7 +49,7 @@ func TestTask468SaveProviderCarriesHighSpeedModels(t *testing.T) {
 
 	// The rendered config must keep the row — this is the render row this
 	// task adds; without it the next save would silently drop the mark.
-	if err := saveProviderConfig(c, view); err != nil {
+	if err := settingsview.SaveProviderConfig(c, view); err != nil {
 		t.Fatal(err)
 	}
 	rendered := config.RenderTOML(c)

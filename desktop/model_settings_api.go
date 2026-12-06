@@ -8,9 +8,11 @@ import (
 	"errors"
 	"fmt"
 	"os"
+	"reasonix/desktop/internal/desktop/settingsview"
 	"reflect"
 	"strings"
 
+	"reasonix/desktop/internal/desktop/settingscredentials"
 	"reasonix/internal/config"
 	"reasonix/internal/secrets"
 )
@@ -69,7 +71,7 @@ func emptyModelSettingsResult() ModelSettingsResult {
 
 func modelSettingsEditFingerprint(c *config.Config) string {
 	// Default participates in editing concurrency, but not runtime freshness.
-	return hex.EncodeToString([]byte(providerRemovalStateFingerprint(c, c.ModelRuntimeFingerprint(c.DefaultModel)+providerCredentialsRevision())))
+	return hex.EncodeToString([]byte(providerRemovalStateFingerprint(c, c.ModelRuntimeFingerprint(c.DefaultModel)+settingsview.ProviderCredentialsRevision())))
 }
 
 func modelSettingsIssue(code string, err error) ModelSettingsIssue {
@@ -92,7 +94,7 @@ func (a *App) ApplyModelSettings(change ModelSettingsChange) (result ModelSettin
 		result.Issues = append(result.Issues, modelSettingsIssue("validation", marshalErr))
 		return result
 	}
-	mac := hmac.New(sha256.New, providerStateFingerprintKey)
+	mac := hmac.New(sha256.New, settingsview.ProviderStateFingerprintKey)
 	_, _ = mac.Write(raw)
 	digest := hex.EncodeToString(mac.Sum(nil))
 	if receipt, ok := a.modelSettingsReceipts[change.RequestID]; ok {
@@ -206,11 +208,11 @@ func applyModelSettingsChange(c *config.Config, change ModelSettingsChange, resu
 		if change.Provider == nil {
 			return fmt.Errorf("provider is required")
 		}
-		if err := saveProviderConfig(c, *change.Provider); err != nil {
+		if err := settingsview.SaveProviderConfig(c, *change.Provider); err != nil {
 			return err
 		}
 		if change.Key != nil {
-			return setConnectionCredentialConfig(c, change.Provider.Name, *change.Key)
+			return settingscredentials.SetConnectionsCredential(c, []string{change.Provider.Name}, *change.Key)
 		}
 		return nil
 	case "credential":
@@ -224,29 +226,29 @@ func applyModelSettingsChange(c *config.Config, change ModelSettingsChange, resu
 		if change.Name != "" {
 			names = []string{change.Name}
 		}
-		return setConnectionsCredentialConfig(c, names, *change.Key)
+		return settingscredentials.SetConnectionsCredential(c, names, *change.Key)
 	case "web_search_capability":
 		if change.Enabled == nil {
 			return fmt.Errorf("enabled is required")
 		}
-		return setProviderWebSearchConfig(c, change.Names, *change.Enabled)
+		return settingsview.SetProviderWebSearchConfig(c, change.Names, *change.Enabled)
 	case "connection_add":
-		return addProviderConnectionConfig(c, change.PresetID, change.Name, modelSettingsKey(change), change.BaseURL, change.Protocol)
+		return settingsview.AddProviderConnectionConfig(c, change.PresetID, change.Name, modelSettingsKey(change), change.BaseURL, change.Protocol)
 	case "official_add":
 		return addOfficialProviderAccessConfig(c, change.Name, modelSettingsKey(change))
 	case "preset_add":
-		return addProviderPresetConfig(c, change.PresetID, modelSettingsKey(change))
+		return settingsview.AddProviderPresetConfig(c, change.PresetID, modelSettingsKey(change))
 	case "preset_reset":
-		return resetProviderPresetConfig(c, change.PresetID)
+		return settingsview.ResetProviderPresetConfig(c, change.PresetID)
 	case "protocol_upgrade":
 		if change.Name == "" {
 			return fmt.Errorf("provider name is required")
 		}
 		return nil
 	case "catalogs":
-		revision := providerCredentialsRevision()
+		revision := settingsview.ProviderCredentialsRevision()
 		for _, update := range change.Catalogs {
-			changed, err := applyProviderModelCatalogUpdate(c, update, revision)
+			changed, err := settingsview.ApplyProviderModelCatalogUpdate(c, update, revision)
 			if err != nil {
 				return err
 			}
@@ -338,7 +340,7 @@ func applyModelPreference(c *config.Config, change ModelSettingsChange) error {
 }
 
 func applyModelProviderRemoval(c *config.Config, change ModelSettingsChange) error {
-	names := uniqueNonEmptyStrings(change.Names)
+	names := settingsview.UniqueNonEmptyStrings(change.Names)
 	if len(names) == 0 {
 		return fmt.Errorf("provider names are required")
 	}
@@ -350,7 +352,7 @@ func applyModelProviderRemoval(c *config.Config, change ModelSettingsChange) err
 	removeEntries := change.Kind == "provider_remove"
 	if change.Kind == "access_remove" {
 		p, _ := c.Provider(names[0])
-		removeEntries = !isOfficialBuiltInProvider(*p)
+		removeEntries = !settingsview.IsOfficialBuiltInProvider(*p)
 		if removeEntries && len(names) > 1 && !isAtomicCustomProviderGroup(c, names) {
 			return fmt.Errorf("custom providers do not belong to one removable group")
 		}
@@ -366,7 +368,7 @@ func applyModelProviderRemoval(c *config.Config, change ModelSettingsChange) err
 	if removeEntries {
 		for _, name := range names {
 			p, _ := c.Provider(name)
-			if isOfficialBuiltInProvider(*p) {
+			if settingsview.IsOfficialBuiltInProvider(*p) {
 				return fmt.Errorf("remove access for an official provider instead")
 			}
 			if err := c.RemoveProvider(name); err != nil {
@@ -374,7 +376,7 @@ func applyModelProviderRemoval(c *config.Config, change ModelSettingsChange) err
 			}
 		}
 	}
-	removeProviderAccess(c, names...)
+	settingsview.RemoveProviderAccess(c, names...)
 	return nil
 }
 
@@ -432,35 +434,6 @@ func modelSettingsKey(change ModelSettingsChange) string {
 		return ""
 	}
 	return *change.Key
-}
-
-func setConnectionCredentialConfig(c *config.Config, name, key string) error {
-	return setConnectionsCredentialConfig(c, []string{name}, key)
-}
-
-func setConnectionsCredentialConfig(c *config.Config, names []string, key string) error {
-	if len(names) == 0 {
-		return fmt.Errorf("at least one provider is required")
-	}
-	entries := make([]config.ProviderEntry, 0, len(names))
-	for _, name := range names {
-		p, ok := c.Provider(name)
-		if !ok {
-			return fmt.Errorf("unknown provider %q", name)
-		}
-		entries = append(entries, *p)
-	}
-	env, err := c.StageModelCredentialLocked(key)
-	if err != nil {
-		return err
-	}
-	for _, entry := range entries {
-		entry.APIKeyEnv = env
-		if err := c.UpsertProvider(entry); err != nil {
-			return err
-		}
-	}
-	return nil
 }
 
 // Status is derived from the owning runtime and current disk config; it cannot

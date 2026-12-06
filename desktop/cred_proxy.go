@@ -17,6 +17,7 @@ import (
 	"net/http/httputil"
 	"net/url"
 	"reasonix/desktop/internal/desktop/remote"
+	"reasonix/desktop/internal/desktop/settingsview"
 	"strconv"
 	"strings"
 	"sync"
@@ -494,7 +495,7 @@ func (a *App) saveProviderCredential(apiKeyEnv, value string) (string, error) {
 	if err := upsertDotEnv(apiKeyEnv, value); err != nil {
 		return "", err
 	}
-	return providerCredentialSourceNotice(apiKeyEnv, value), nil
+	return settingsview.ProviderCredentialSourceNotice(apiKeyEnv, value), nil
 }
 
 // credentialModeView returns the host entry's normalized credential mode for

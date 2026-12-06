@@ -3,6 +3,7 @@ package main
 import (
 	"os"
 	"path/filepath"
+	"reasonix/desktop/internal/desktop/settingsview"
 	"reflect"
 	"slices"
 	"strings"
@@ -123,8 +124,8 @@ func TestSettingsSurfacesOfficialProviderTemplatesSeparately(t *testing.T) {
 	isolateDesktopUserDirs(t)
 
 	got := NewApp().Settings()
-	providers := providerAccessSet(providerNamesFromView(got.Providers))
-	official := providerAccessSet(providerNamesFromView(got.OfficialProviders))
+	providers := settingsview.ProviderAccessSet(providerNamesFromView(got.Providers))
+	official := settingsview.ProviderAccessSet(providerNamesFromView(got.OfficialProviders))
 	if providers["mimo-api"] {
 		t.Fatalf("mimo-api should not be mixed into configured providers: %+v", got.Providers)
 	}
@@ -353,7 +354,7 @@ api_key_env = "DEEPSEEK_API_KEY"
 	if len(p.Models) != 3 || p.Models[0] != "deepseek-v4-flash" || p.Models[1] != "deepseek-v4-pro" || p.Models[2] != "deepseek-v4-flash-vision-exp" || !slices.Equal(p.VisionModels, []string{"deepseek-v4-flash-vision-exp"}) || p.Default != "deepseek-v4-flash" {
 		t.Fatalf("deepseek provider after add = %+v, want official model list", p)
 	}
-	if !providerAccessSet(cfg.Desktop.ProviderAccess)["deepseek"] {
+	if !settingsview.ProviderAccessSet(cfg.Desktop.ProviderAccess)["deepseek"] {
 		t.Fatalf("provider_access missing deepseek: %+v", cfg.Desktop.ProviderAccess)
 	}
 	if cfg.DefaultModel != "deepseek/deepseek-v4-flash" {
@@ -590,7 +591,7 @@ func TestAddProviderPresetAccessSavesEditableProviderAndKey(t *testing.T) {
 	if price := p.PriceForModel("mimo-v2.5-pro"); price == nil || price.Currency != "¥" {
 		t.Fatalf("mimo-v2.5-pro price = %+v, want RMB pricing", price)
 	}
-	if !providerAccessSet(cfg.Desktop.ProviderAccess)["mimo-api"] {
+	if !settingsview.ProviderAccessSet(cfg.Desktop.ProviderAccess)["mimo-api"] {
 		t.Fatalf("provider_access missing mimo-api: %+v", cfg.Desktop.ProviderAccess)
 	}
 	data, err := os.ReadFile(config.UserCredentialsPath())
@@ -709,7 +710,7 @@ func TestResetProviderPresetAccessOverwritesSameNameProvider(t *testing.T) {
 	if len(got.Headers) != 0 {
 		t.Fatalf("mimo-api headers after reset = %+v, want preset headers", got.Headers)
 	}
-	if !providerAccessSet(cfg.Desktop.ProviderAccess)["mimo-api"] {
+	if !settingsview.ProviderAccessSet(cfg.Desktop.ProviderAccess)["mimo-api"] {
 		t.Fatalf("provider_access missing mimo-api after reset: %+v", cfg.Desktop.ProviderAccess)
 	}
 	data, err := os.ReadFile(config.UserCredentialsPath())

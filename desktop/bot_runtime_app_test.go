@@ -6,6 +6,7 @@ import (
 	"log/slog"
 	"os"
 	"path/filepath"
+	"reasonix/desktop/internal/desktop/settingsview"
 	"strings"
 	"testing"
 
@@ -127,7 +128,7 @@ func TestDesktopBotRuntimeConfigLoadsAllSavedCredentialsAfterRestart(t *testing.
 	if err != nil {
 		t.Fatalf("load desktop bot config: %v", err)
 	}
-	views := botConnectionViews(got.Bot.Connections)
+	views := settingsview.BotConnectionViews(got.Bot.Connections)
 	if len(views) != 3 {
 		t.Fatalf("connection views = %+v, want Feishu, Lark, and Weixin", views)
 	}

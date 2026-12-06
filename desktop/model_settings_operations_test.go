@@ -3,6 +3,7 @@ package main
 import (
 	"context"
 	"os"
+	"reasonix/desktop/internal/desktop/settingsview"
 	"testing"
 
 	"reasonix/internal/config"
@@ -99,7 +100,7 @@ func sessionlessModelSettingsOperation(t *testing.T, app *App, kind, ref string)
 	case "catalogs":
 		cfg := config.LoadForEdit(config.UserConfigPath())
 		entry, _ := cfg.Provider("old")
-		change.Catalogs = []ProviderModelCatalogUpdate{{Name: "old", ExpectedFingerprint: providerModelCatalogFingerprint(*entry), Models: []string{"old-model", "added-model"}}}
+		change.Catalogs = []ProviderModelCatalogUpdate{{Name: "old", ExpectedFingerprint: settingsview.ProviderModelCatalogFingerprint(*entry), Models: []string{"old-model", "added-model"}}}
 	case "provider_remove", "access_remove", "rename":
 		change.Names = []string{"old"}
 		if kind == "rename" {

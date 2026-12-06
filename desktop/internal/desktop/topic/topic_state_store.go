@@ -1,4 +1,5 @@
 package topic
+
 // 迁移自根（tl2013 波1，topic 状态库基座：SQLite 权威 + legacy 镜像桥）；分层归属=域服务。
 
 import (
@@ -16,11 +17,11 @@ import (
 	"sync"
 	"time"
 
+	"reasonix/desktop/internal/desktop/tabcore"
 	"reasonix/internal/agent"
 	"reasonix/internal/config"
 	"reasonix/internal/filelock"
 	"reasonix/internal/fileutil"
-	"reasonix/desktop/internal/desktop/tabcore"
 
 	"reasonix/internal/topicstate"
 )

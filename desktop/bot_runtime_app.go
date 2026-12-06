@@ -4,6 +4,7 @@
 package main
 
 import (
+	"reasonix/desktop/internal/desktop/settingsview"
 	"strings"
 	"time"
 
@@ -89,7 +90,7 @@ func (a *App) BotRuntimeStatus() BotRuntimeStatusView {
 }
 
 func (a *App) persistRemoteBotToolApprovalMode(msg bot.InboundMessage, mode string) error {
-	mode = normalizeBotConnectionToolApprovalMode(mode)
+	mode = settingsview.NormalizeBotConnectionToolApprovalMode(mode)
 	if mode == "" {
 		return nil
 	}

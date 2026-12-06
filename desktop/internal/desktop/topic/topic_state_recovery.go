@@ -1,4 +1,5 @@
 package topic
+
 // 迁移自根（tl2013 波1，topic 状态库损坏恢复族：sidecar 重建 + 隔离 quarantine）；分层归属=域服务。
 
 import (
@@ -9,8 +10,8 @@ import (
 	"path/filepath"
 	"strings"
 
-	"reasonix/internal/agent"
 	"reasonix/desktop/internal/desktop/session"
+	"reasonix/internal/agent"
 
 	"reasonix/desktop/internal/desktop/tabcore"
 

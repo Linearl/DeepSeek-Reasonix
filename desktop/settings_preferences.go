@@ -1013,35 +1013,6 @@ func (a *App) SetExperimentalHeapHighProfile(enabled bool) error {
 	return a.applyConfigOnly(func(c *config.Config) error { return c.SetExperimentalHeapHighProfile(enabled) })
 }
 
-// perfMonitorHeapHighThresholdForView resolves the heap-high threshold for the
-// settings views (task 528): the [desktop] settings-view mirror wins, a 0 there
-// falls back to the hand-edited [agent] value, and two zeros mean "built-in
-// default 6GB" (the frontend renders that default).
-func perfMonitorHeapHighThresholdForView(cfg *config.Config) int {
-	if cfg == nil {
-		return 0
-	}
-	if cfg.Desktop.PerfMonitorHeapHighThresholdMB != 0 {
-		return cfg.Desktop.PerfMonitorHeapHighThresholdMB
-	}
-	return cfg.Agent.PerfMonitorHeapHighThresholdMB
-}
-
-// decisionPatternPathForView resolves the solidified decision-patterns file
-// path for the settings views (task 801): an empty config value renders as the
-// effective default global-workspace/docs path, so the panel never shows a
-// blank location. An unresolvable user dir renders empty (solidification then
-// reports itself unavailable).
-func decisionPatternPathForView(cfg *config.Config) string {
-	if cfg == nil {
-		return ""
-	}
-	if p := strings.TrimSpace(cfg.Agent.DecisionPatternFilePath); p != "" {
-		return p
-	}
-	return config.DefaultDecisionPatternFilePath()
-}
-
 // SetPerfMonitorHeapHighThresholdMB sets the heap-high trigger threshold in MiB
 // (task 528 UI); the config layer clamps explicit values into 1024..131072 and
 // 0 restores the built-in 6GB default. Restart-scoped: the trigger is built
@@ -1111,13 +1082,6 @@ func (a *App) AlertLogUsage() AlertLogUsageView {
 	return AlertLogUsageView{Bytes: bytes, Files: count, Dir: applog.AlertLogDirPath()}
 }
 
-// AlertLogUsageView is the JSON payload for AlertLogUsage.
-type AlertLogUsageView struct {
-	Bytes int64  `json:"bytes"`
-	Files int    `json:"files"`
-	Dir   string `json:"dir"`
-}
-
 // OpenLogDir opens the logs directory (logs/desktop) in the system file
 // manager, non-blocking: revealPath launches explorer via a detached command
 // (see workspace_files_app.go defaultRevealPath — it never Waits on the child),
@@ -1185,19 +1149,6 @@ func (a *App) SetCollabInboxMerge(mode string) error {
 // (task 153). Off keeps the shelf exactly as before the feature existed.
 func (a *App) SetCollabGuidanceMerge(enabled bool) error {
 	return a.applyConfigOnly(func(c *config.Config) error { return c.SetCollabGuidanceMerge(enabled) })
-}
-
-// heartbeatApprovalFromGlobalDefault maps the global desktop default tool
-// approval posture to a heartbeat task's approvalMode (tl 1142). ask stays ask;
-// unknown/empty values normalize to ask (same fallback the settings page
-// displays); "auto" — and only "auto" — is demoted to "yolo": an unattended
-// heartbeat run has nobody present to answer auto's planning questions, so
-// following "auto" verbatim would deadlock the run.
-func heartbeatApprovalFromGlobalDefault(mode string) string {
-	if config.NormalizeToolApprovalMode(mode) == "auto" {
-		return "yolo"
-	}
-	return config.NormalizeToolApprovalMode(mode)
 }
 
 // CreateDecisionPatternHeartbeatTask ensures the task-801 consolidation

@@ -3,6 +3,7 @@ package main
 import (
 	"context"
 	"fmt"
+	"reasonix/desktop/internal/desktop/settingsview"
 	"strings"
 	"time"
 
@@ -19,7 +20,7 @@ func (a *App) TestProviderModel(p ProviderView, model, key string) error {
 	if err != nil {
 		return err
 	}
-	if err := saveProviderConfig(cfg, p); err != nil {
+	if err := settingsview.SaveProviderConfig(cfg, p); err != nil {
 		return err
 	}
 	entry, ok := cfg.ResolveModel(p.Name + "/" + strings.TrimSpace(model))
@@ -31,7 +32,7 @@ func (a *App) TestProviderModel(p ProviderView, model, key string) error {
 		copied := entry.WithAPIKeyForProbe(key)
 		entry = &copied
 	}
-	client, err := boot.NewProviderWithProxy(entry, withProbeDirectHost(a.networkProxySpecForRoot(root), entry.BaseURL, p.NoProxy))
+	client, err := boot.NewProviderWithProxy(entry, settingsview.WithProbeDirectHost(a.networkProxySpecForRoot(root), entry.BaseURL, p.NoProxy))
 	if err != nil {
 		return err
 	}
@@ -84,7 +85,7 @@ func (a *App) TestProviderModelTimed(p ProviderView, model, key string) Provider
 	if err != nil {
 		return ProviderModelProbeResult{Error: err.Error()}
 	}
-	if err := saveProviderConfig(cfg, p); err != nil {
+	if err := settingsview.SaveProviderConfig(cfg, p); err != nil {
 		return ProviderModelProbeResult{Error: err.Error()}
 	}
 	entry, ok := cfg.ResolveModel(p.Name + "/" + strings.TrimSpace(model))
@@ -96,7 +97,7 @@ func (a *App) TestProviderModelTimed(p ProviderView, model, key string) Provider
 		copied := entry.WithAPIKeyForProbe(key)
 		entry = &copied
 	}
-	client, err := boot.NewProviderWithProxy(entry, withProbeDirectHost(a.networkProxySpecForRoot(root), entry.BaseURL, p.NoProxy))
+	client, err := boot.NewProviderWithProxy(entry, settingsview.WithProbeDirectHost(a.networkProxySpecForRoot(root), entry.BaseURL, p.NoProxy))
 	if err != nil {
 		return ProviderModelProbeResult{Error: err.Error()}
 	}
@@ -186,7 +187,7 @@ func (a *App) FetchProviderModelCatalogDraft(p ProviderView, key string) ([]Prov
 		}
 		for _, entry := range cfg.Providers {
 			if entry.Name == p.Name {
-				return providerModelCatalogFingerprint(entry)
+				return settingsview.ProviderModelCatalogFingerprint(entry)
 			}
 		}
 		return ""
@@ -212,7 +213,7 @@ func (a *App) FetchProviderModelCatalogDraft(p ProviderView, key string) ([]Prov
 	}
 	ctx, cancel := context.WithTimeout(a.reqCtx(), 15*time.Second)
 	defer cancel()
-	models, err := e.FetchModelCatalogWithProxy(ctx, withProbeDirectHost(a.networkProxySpecForRoot(root), e.BaseURL, p.NoProxy))
+	models, err := e.FetchModelCatalogWithProxy(ctx, settingsview.WithProbeDirectHost(a.networkProxySpecForRoot(root), e.BaseURL, p.NoProxy))
 	if err != nil {
 		return []ProviderModelCapabilityView{}, err
 	}
@@ -242,13 +243,13 @@ func (a *App) FetchProviderModelCatalogDraft(p ProviderView, key string) ([]Prov
 		}
 	}
 	e.VisionModels = p.VisionModels
-	e.ModelOverrides = providerModelOverridesForSave(p.ModelOverrides, nil)
+	e.ModelOverrides = settingsview.ProviderModelOverridesForSave(p.ModelOverrides, nil)
 	result := make([]ProviderModelCapabilityView, 0, len(models))
 	for _, model := range models {
 		entry := e
 		entry.Model = model.ID
 		resolved := capabilities.Resolve(&entry)
-		result = append(result, modelCapabilityView(resolved))
+		result = append(result, settingsview.ModelCapabilityView(resolved))
 	}
 	return result, nil
 }

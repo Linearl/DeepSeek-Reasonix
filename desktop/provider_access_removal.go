@@ -4,6 +4,7 @@ import (
 	"crypto/hmac"
 	"crypto/sha256"
 	"fmt"
+	"reasonix/desktop/internal/desktop/settingsview"
 	"sort"
 	"strings"
 
@@ -30,7 +31,7 @@ func (a *App) RemoveProviderAccess(name string) error {
 }
 
 func (a *App) RemoveProviderAccesses(rawNames []string) error {
-	names := uniqueNonEmptyStrings(rawNames)
+	names := settingsview.UniqueNonEmptyStrings(rawNames)
 	if len(names) == 0 {
 		return fmt.Errorf("remove provider access: provider list is empty")
 	}
@@ -47,7 +48,7 @@ func (a *App) RemoveProviderAccesses(rawNames []string) error {
 		if !ok {
 			return fmt.Errorf("remove provider access: provider %q not found", name)
 		}
-		kind := officialProviderKindFromEntry(*p)
+		kind := settingsview.OfficialProviderKindFromEntry(*p)
 		if kind == "" {
 			if len(names) == 1 {
 				return a.deleteProviderAndRetargetTabs(name)
@@ -78,7 +79,7 @@ func isAtomicCustomProviderGroup(c *config.Config, names []string) bool {
 			return false
 		}
 		p, ok := c.Provider(name)
-		if !ok || isOfficialBuiltInProvider(*p) {
+		if !ok || settingsview.IsOfficialBuiltInProvider(*p) {
 			return false
 		}
 		group = current
@@ -103,7 +104,7 @@ func validateOfficialProviderRemoval(c *config.Config, names []string) error {
 		if !ok {
 			return fmt.Errorf("remove provider access: provider %q not found", name)
 		}
-		kind := officialProviderKindFromEntry(*p)
+		kind := settingsview.OfficialProviderKindFromEntry(*p)
 		if kind == "" {
 			return fmt.Errorf("remove provider access: provider %q is no longer an official provider", name)
 		}
@@ -143,7 +144,7 @@ func (a *App) loadProviderRemovalConfigForEdit(root string) (*config.Config, str
 // value used to classify a removal, choose its fallback, and resolve model
 // references. The keyed digest remains process-local and contains no raw secret.
 func providerRemovalStateFingerprint(c *config.Config, credentialsRevision string) string {
-	h := hmac.New(sha256.New, providerStateFingerprintKey)
+	h := hmac.New(sha256.New, settingsview.ProviderStateFingerprintKey)
 	write := func(value string) {
 		_, _ = fmt.Fprintf(h, "%d:", len(value))
 		_, _ = h.Write([]byte(value))
@@ -203,11 +204,11 @@ func officialProviderRemovalTargets(names []string) []string {
 			targets = append(targets, canonical)
 		}
 	}
-	return uniqueNonEmptyStrings(targets)
+	return settingsview.UniqueNonEmptyStrings(targets)
 }
 
 func providerAccessFallbackRef(c *config.Config, names []string) string {
-	removed := providerAccessSet(names)
+	removed := settingsview.ProviderAccessSet(names)
 	for _, candidate := range c.Desktop.ProviderAccess {
 		candidate = strings.TrimSpace(candidate)
 		if candidate == "" || removed[candidate] {
@@ -223,7 +224,7 @@ func providerAccessFallbackRef(c *config.Config, names []string) string {
 
 func providerRefMatchesAny(c *config.Config, ref string, names []string) bool {
 	for _, name := range names {
-		if desktopModelRefsProvider(c, ref, name) {
+		if settingsview.DesktopModelRefsProvider(c, ref, name) {
 			return true
 		}
 	}
@@ -304,7 +305,7 @@ func (a *App) planProviderRemoval(names []string, official bool) (providerRemova
 			if !ok {
 				return providerRemovalPlan{}, fmt.Errorf("remove provider: %q not found", name)
 			}
-			if isOfficialBuiltInProvider(*p) {
+			if settingsview.IsOfficialBuiltInProvider(*p) {
 				return providerRemovalPlan{}, fmt.Errorf("remove provider: %q is now an official provider; retry", name)
 			}
 		}
@@ -317,12 +318,12 @@ func (a *App) planProviderRemoval(names []string, official bool) (providerRemova
 	}
 	return providerRemovalPlan{
 		config: cfg, root: root, targets: targets, fallbackRef: fallbackRef,
-		fingerprint: providerRemovalStateFingerprint(cfg, providerCredentialsRevision()),
+		fingerprint: providerRemovalStateFingerprint(cfg, settingsview.ProviderCredentialsRevision()),
 	}, nil
 }
 
 func validateProviderRemovalFingerprint(fresh *config.Config, planned string) error {
-	if providerRemovalStateFingerprint(fresh, providerCredentialsRevision()) != planned {
+	if providerRemovalStateFingerprint(fresh, settingsview.ProviderCredentialsRevision()) != planned {
 		return fmt.Errorf("provider configuration or credentials changed while removing access; retry")
 	}
 	return nil
@@ -347,7 +348,7 @@ func (a *App) commitOfficialProviderRemoval(plan providerRemovalPlan, names []st
 	baseline := fresh.ModelSettingsBaseline()
 	fallbackRef := providerAccessFallbackRef(fresh, plan.targets)
 	retargetProviderReferences(fresh, plan.targets, fallbackRef)
-	removeProviderAccess(fresh, plan.targets...)
+	settingsview.RemoveProviderAccess(fresh, plan.targets...)
 	return fallbackRef, fresh.SaveModelSettingsTo(path, baseline)
 }
 
@@ -366,7 +367,7 @@ func (a *App) commitCustomProviderRemovals(plan providerRemovalPlan) (string, er
 		if !ok {
 			return "", fmt.Errorf("provider configuration changed while removing %q; retry", name)
 		}
-		if isOfficialBuiltInProvider(*p) {
+		if settingsview.IsOfficialBuiltInProvider(*p) {
 			return "", fmt.Errorf("provider configuration changed while removing %q; it is now an official provider; retry", name)
 		}
 	}
@@ -391,7 +392,7 @@ func (a *App) commitCustomProviderRemovals(plan providerRemovalPlan) (string, er
 			return "", err
 		}
 	}
-	removeProviderAccess(fresh, plan.targets...)
+	settingsview.RemoveProviderAccess(fresh, plan.targets...)
 	return fallbackRef, fresh.SaveModelSettingsTo(path, baseline)
 }
 
@@ -412,7 +413,7 @@ func (a *App) deleteProviderAndRetargetTabs(name string) error {
 }
 
 func (a *App) deleteProvidersAndRetargetTabs(rawNames []string) error {
-	names := uniqueNonEmptyStrings(rawNames)
+	names := settingsview.UniqueNonEmptyStrings(rawNames)
 	if len(names) == 0 {
 		return fmt.Errorf("remove provider: empty provider name")
 	}

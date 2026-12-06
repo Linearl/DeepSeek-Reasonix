@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"reasonix/desktop/internal/desktop/settingsview"
 	"strings"
 	"testing"
 	"time"
@@ -71,7 +72,7 @@ func Test1011DesktopVersionGroupsListMultiHeadSessions(t *testing.T) {
 	}
 	found := false
 	for _, g := range groups {
-		if samePath(g.MainPath, path) {
+		if settingsview.SamePath(g.MainPath, path) {
 			found = true
 			if g.HeadCount < 2 {
 				t.Fatalf("group head count = %d, want >= 2", g.HeadCount)
@@ -261,7 +262,7 @@ func Test1011DesktopVersionGroupsSamplePanel(t *testing.T) {
 	}
 	var group *SessionVersionGroupView
 	for i := range groups {
-		if samePath(groups[i].MainPath, path) {
+		if settingsview.SamePath(groups[i].MainPath, path) {
 			group = &groups[i]
 		}
 	}

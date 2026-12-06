@@ -1,6 +1,7 @@
 package main
 
 import (
+	"reasonix/desktop/internal/desktop/settingsview"
 	"testing"
 
 	"reasonix/internal/config"
@@ -52,10 +53,10 @@ func TestRemoveProviderAccessRejectsCustomProviderThatBecameOfficialBeforeCommit
 	}
 	got := config.LoadForEdit(config.UserConfigPath())
 	provider, ok = got.Provider("deepseek-flash")
-	if !ok || officialProviderKindFromEntry(*provider) != "deepseek" {
+	if !ok || settingsview.OfficialProviderKindFromEntry(*provider) != "deepseek" {
 		t.Fatalf("updated official provider was not preserved: %+v/%v", provider, ok)
 	}
-	access := providerAccessSet(got.Desktop.ProviderAccess)
+	access := settingsview.ProviderAccessSet(got.Desktop.ProviderAccess)
 	if !access["deepseek"] && !access["deepseek-flash"] {
 		t.Fatalf("provider access changed after rejected overlap: %+v", got.Desktop.ProviderAccess)
 	}

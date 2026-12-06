@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"log/slog"
 	"reasonix/desktop/internal/desktop/appstate"
+	"reasonix/desktop/internal/desktop/settingsview"
 	"strings"
 	"time"
 
@@ -612,7 +613,7 @@ func providerEffortTargetNames(cfg *config.Config, entry *config.ProviderEntry) 
 	}
 	out := []string{entry.Name}
 	seen := map[string]bool{entry.Name: true}
-	kind := officialProviderKindFromEntry(*entry)
+	kind := settingsview.OfficialProviderKindFromEntry(*entry)
 	if kind == "" {
 		return out
 	}
@@ -626,7 +627,7 @@ func providerEffortTargetNames(cfg *config.Config, entry *config.ProviderEntry) 
 			continue
 		}
 		p, ok := cfg.Provider(name)
-		if !ok || officialProviderKindFromEntry(*p) != kind {
+		if !ok || settingsview.OfficialProviderKindFromEntry(*p) != kind {
 			continue
 		}
 		seen[name] = true

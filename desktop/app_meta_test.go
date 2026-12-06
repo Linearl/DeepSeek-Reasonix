@@ -4,6 +4,7 @@ import (
 	"context"
 	"os"
 	"path/filepath"
+	"reasonix/desktop/internal/desktop/settingsview"
 	"slices"
 	"strings"
 	"sync"
@@ -598,7 +599,7 @@ api_key_env = "MIMO_API_KEY"
 		t.Fatalf("RemoveProviderAccess: %v", err)
 	}
 	cfg := config.LoadForEdit(config.UserConfigPath())
-	access := providerAccessSet(cfg.Desktop.ProviderAccess)
+	access := settingsview.ProviderAccessSet(cfg.Desktop.ProviderAccess)
 	if access["deepseek"] || !access["mimo-pro"] {
 		t.Fatalf("provider_access = %+v, want only mimo-pro", cfg.Desktop.ProviderAccess)
 	}

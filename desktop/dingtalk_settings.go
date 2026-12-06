@@ -1,6 +1,7 @@
 package main
 
 import (
+	"reasonix/desktop/internal/desktop/settingsview"
 	"strings"
 
 	"reasonix/internal/config"
@@ -16,9 +17,9 @@ func dingtalkConfigFromView(view DingtalkBotView, current config.DingtalkBotConf
 		BotName:          strings.TrimSpace(view.BotName),
 		RequireMention:   view.RequireMention,
 		Model:            strings.TrimSpace(view.Model),
-		ToolApprovalMode: normalizeBotConnectionToolApprovalMode(view.ToolApprovalMode),
+		ToolApprovalMode: settingsview.NormalizeBotConnectionToolApprovalMode(view.ToolApprovalMode),
 		WorkspaceRoot:    strings.TrimSpace(view.WorkspaceRoot),
-		Access:           botAccessConfigFromView(view.Access),
+		Access:           settingsview.BotAccessConfigFromView(view.Access),
 		SessionMappings:  append([]config.BotConnectionSessionMapping(nil), current.SessionMappings...),
 	}
 }

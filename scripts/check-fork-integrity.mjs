@@ -459,7 +459,8 @@ export const CHECKS = [
   { feature: "任务356 手动挡修复按钮不置灰（分档 disabled+confirm+分档 hint）", file: "desktop/frontend/src/components/SessionEventsPanel.tsx", patterns: ["mode === \"manual\" ? busy : busy || entry.busy", "busyConfirm", "busyHintManual"] },
   { feature: "任务297 实验室存储成本卡（开关+两数值；1134 迁 ExperimentalLabSection）", file: "desktop/frontend/src/components/ExperimentalLabSection.tsx", patterns: ["SetColdCacheCompactMinBytes(kb * 1024)", "SetColdCacheCompactIdleMinutes(h * 60)"] },
   { feature: "任务347 驻留并入缓存调优第四块+LRU 容量字段（1134 迁 ExperimentalLabSection）", file: "desktop/frontend/src/components/ExperimentalLabSection.tsx", patterns: ["SetSessionGraphCacheCapacity(v)", "SetExperimentalActiveTabResident(on)"] },
-  { feature: "任务347 view 报告图缓存生效容量（196fix2 契约读回；tl2053 设置页整合换代，键行+类型行双锚）", file: "desktop/settings_app.go", patterns: ["SessionGraphCacheCapacity int", "SessionGraphCacheCapacity: config.SessionGraphCacheCapacity(cfg)"] },
+  { feature: "任务347 view 报告图缓存生效容量（196fix2 契约读回；tl2053 设置页整合换代，键行+类型行双锚；tl2058 S2 类型行随 settingsview 迁包换代拆分）", file: "desktop/settings_app.go", patterns: ["SessionGraphCacheCapacity: config.SessionGraphCacheCapacity(cfg)"] },
+  { feature: "任务347 view 报告图缓存生效容量·类型行（tl2058 S2 随迁 settingsview）", file: "desktop/internal/desktop/settingsview/views.go", patterns: ["SessionGraphCacheCapacity int"] },
   { feature: "任务345 修复会话列表 会话名兜底+状态+繁忙禁用", file: "desktop/frontend/src/components/SessionEventsPanel.tsx", patterns: ["entry.busy", "statusBusy", "title={entry.path}"] },
   { feature: "任务345 Go 侧 display title 链+Busy 字段", file: "desktop/internal/desktop/session/session_events_wire.go", patterns: ["SessionEventsDisplayTitle", "Busy bool `json:\"busy\"`"], anchorNote: "tl2011 波5 R5a wire 面出包（SessionEventsDisplayTitle 导出名换代）" },
   // 任务 800：346 的用量卡内纵向分组随明细退役**有意删除**（明细权威位=
@@ -978,7 +979,8 @@ export const CHECKS = [
   { feature: "任务544 三处答复置位点（人工/477 拒绝/低风险自答）", file: "internal/control/controller.go", patterns: ["c.markTurnAskAnswered(askDecisionSummary(questions, answers))", "c.markTurnAskAnswered(askDecisionSummary(pending.questions, answers))", "AutopilotAskAutoContinue bool"] },
   { feature: "任务544 回合起点清标记（标记恰好覆盖一个回合）", file: "internal/control/turn_orchestrator.go", patterns: ["c.clearTurnAskAnswered()", "maybeAskAutoContinueTurn(ctx, err)"] },
   { feature: "任务544 desktop 六元组接线（默认快照+闸门+反向联动；tl2010e 字段导出换代）", file: "desktop/autopilot_gate.go", patterns: ["askAutoContinue bool, approvalMode string", "tab.AutopilotAskAutoContinue = false"] },
-  { feature: "任务544 设置面+三语（开关读写）", file: "desktop/settings_app.go", patterns: ["ExperimentalAutopilotAskAutoContinue bool `json:\"experimentalAutopilotAskAutoContinue\"`", "func (a *App) SetDesktopAutopilotAskAutoContinue(enabled bool) error"] },
+  { feature: "任务544 设置面+三语（开关读写；tl2058 S2 类型行随 settingsview 迁包换代拆分）", file: "desktop/settings_app.go", patterns: ["func (a *App) SetDesktopAutopilotAskAutoContinue(enabled bool) error"] },
+  { feature: "任务544 设置面+三语·类型行（tl2058 S2 随迁 settingsview）", file: "desktop/internal/desktop/settingsview/views.go", patterns: ["ExperimentalAutopilotAskAutoContinue bool `json:\"experimentalAutopilotAskAutoContinue\"`"] },
   // 任务325 设置默认值前置校验（拒绝非 yolo）随 tl1741（3ae58d0e54）撤开关退役：SetDesktopAutopilot
   // 整函数退役（新会话恒默认 unattended，max_runtime 护栏键保留），替代语义=恢复路径仍过 325 闸门
   // （gateRestoredAutopilotDefaults 锚继续把守）；tl1756 台账（65b4368de2）预判退役候选，
@@ -1261,7 +1263,8 @@ export const CHECKS = [
   // 编译错误——锚定双写、mirror 渲染行、视图回读与前端输入。
   { feature: "528 heap 阈值 setter 双写（[agent] + [desktop] mirror）", file: "internal/config/edit.go", patterns: ["c.Desktop.PerfMonitorHeapHighThresholdMB = mb", "c.Agent.PerfMonitorHeapHighThresholdMB = mb"] },
   { feature: "528 heap 阈值渲染表 mirror 行", file: "internal/config/render.go", patterns: ["perf_monitor_heap_high_threshold_mb = %d   # desktop: settings-view mirror of [agent] perf_monitor_heap_high_threshold_mb (task 528; 0 = built-in default 6144)"] },
-  { feature: "528 heap 阈值视图回读+App setter", file: "desktop/settings_preferences.go", patterns: ["func perfMonitorHeapHighThresholdForView", "func (a *App) SetPerfMonitorHeapHighThresholdMB"] },
+  { feature: "528 heap 阈值视图回读+App setter（tl2058 S2 视图回读随 settingsview 迁包换代拆分；导出名 PerfMonitorHeapHighThresholdForView）", file: "desktop/settings_preferences.go", patterns: ["func (a *App) SetPerfMonitorHeapHighThresholdMB"] },
+  { feature: "528 heap 阈值视图回读（tl2058 S2 随迁 settingsview）", file: "desktop/internal/desktop/settingsview/projection.go", patterns: ["func PerfMonitorHeapHighThresholdForView"] },
   { feature: "528 heap 阈值前端输入（关闭态禁用+重启提示；1134 迁 ExperimentalLabSection）", file: "desktop/frontend/src/components/ExperimentalLabSection.tsx", patterns: ["await app.SetPerfMonitorHeapHighThresholdMB(perfHeapHighThreshold)", "disabled={busy || !Boolean(s.experimentalHeapHighProfile)}"] },
   // ── 378B1（wt-378b1-recall-lazy）────────────────────────────────
   // 召回索引懒构建+缓存是 378 基线内存治理的第一件：Load 去预构建、首召构建

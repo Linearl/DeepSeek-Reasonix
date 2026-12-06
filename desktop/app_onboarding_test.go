@@ -7,6 +7,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"reasonix/desktop/internal/desktop/settingsview"
 	"strings"
 	"testing"
 	"time"
@@ -413,7 +414,7 @@ api_key_env = "MIMO_API_KEY"
 		t.Fatalf("RemoveProviderAccess interrupted background work: %v", err)
 	}
 	cfg := config.LoadForEdit(config.UserConfigPath())
-	access := providerAccessSet(cfg.Desktop.ProviderAccess)
+	access := settingsview.ProviderAccessSet(cfg.Desktop.ProviderAccess)
 	if access["deepseek"] || access["deepseek-flash"] {
 		t.Fatalf("provider access removal was not persisted: %+v", cfg.Desktop.ProviderAccess)
 	}
@@ -477,7 +478,7 @@ func TestConnectKeyRestoresDeepSeekProviderAccess(t *testing.T) {
 	}
 
 	got := config.LoadForEditWithoutCredentials(config.UserConfigPath())
-	if !providerAccessSet(got.Desktop.ProviderAccess)["deepseek"] {
+	if !settingsview.ProviderAccessSet(got.Desktop.ProviderAccess)["deepseek"] {
 		t.Fatalf("provider_access = %v, want DeepSeek restored", got.Desktop.ProviderAccess)
 	}
 	if _, ok := got.Provider("deepseek"); !ok {

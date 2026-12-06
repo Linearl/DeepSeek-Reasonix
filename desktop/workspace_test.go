@@ -8,6 +8,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"reasonix/desktop/internal/desktop/settingsview"
 	"runtime"
 	"strings"
 	"testing"
@@ -1816,34 +1817,34 @@ func gitOutput(t *testing.T, args ...string) string {
 // These are unexported but in the same package, so we can test them.
 
 func TestOrDefault(t *testing.T) {
-	if orDefault("", "fallback") != "fallback" {
+	if settingsview.OrDefault("", "fallback") != "fallback" {
 		t.Error("empty should return default")
 	}
-	if orDefault("value", "fallback") != "value" {
+	if settingsview.OrDefault("value", "fallback") != "value" {
 		t.Error("non-empty should return value")
 	}
 }
 
 func TestTrimList(t *testing.T) {
-	got := trimList([]string{"  a  ", "", " b ", "  "})
+	got := settingsview.TrimList([]string{"  a  ", "", " b ", "  "})
 	if len(got) != 2 || got[0] != "a" || got[1] != "b" {
 		t.Errorf("trimList = %v", got)
 	}
 }
 
 func TestTrimListEmpty(t *testing.T) {
-	got := trimList(nil)
+	got := settingsview.TrimList(nil)
 	if len(got) != 0 {
 		t.Errorf("nil = %v, want empty", got)
 	}
 }
 
 func TestNonNil(t *testing.T) {
-	if got := nonNil(nil); got == nil || len(got) != 0 {
-		t.Errorf("nonNil(nil) = %v, want empty non-nil", got)
+	if got := settingsview.NonNil(nil); got == nil || len(got) != 0 {
+		t.Errorf("settingsview.NonNil(nil) = %v, want empty non-nil", got)
 	}
 	s := []string{"a"}
-	if got := nonNil(s); got[0] != "a" {
+	if got := settingsview.NonNil(s); got[0] != "a" {
 		t.Errorf("nonNil should pass through")
 	}
 }

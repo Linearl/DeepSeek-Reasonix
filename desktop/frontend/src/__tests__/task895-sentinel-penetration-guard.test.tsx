@@ -42,6 +42,8 @@ const en = read("src/locales/en.ts");
 const zhTW = read("src/locales/zh-TW.ts");
 const yamlText = read("src/lab/lab-layout.yaml");
 const goSettingsApp = readRepo("desktop/settings_app.go");
+const goSettingsViewProjection = readRepo("desktop/internal/desktop/settingsview/projection.go");
+const goSettingsViewViews = readRepo("desktop/internal/desktop/settingsview/views.go");
 const goPreferences = readRepo("desktop/settings_preferences.go");
 const goConfig = readRepo("internal/config/config.go");
 const goEdit = readRepo("internal/config/edit.go");
@@ -98,8 +100,8 @@ console.log("\n任务 895 sentinel 穿透封堵开关（UI 面）");
     ok(!memberIds.includes("sentinelPenetrationGuard"), "switch is NOT a layout member (no rail badge added)");
     ok(!(card.onKeys ?? []).some((k) => k.toLowerCase().includes("penetration")),
       "switch does NOT join the card light keys");
-    ok(JSON.stringify(memberIds) === JSON.stringify(["messageMerge", "heartbeatRotation", "memoryIndexSlim", "decisionPatternsLayered", "pinnedIndex", "goalBudgetConfirm", "goalTokenBudgetM"]),
-      "card member list = 722 base + tl1772/1772r2/1816/1835 members (structure preserved)");
+    ok(JSON.stringify(memberIds) === JSON.stringify(["autonomousIdleTerminate", "loopStreakNote", "eventWaitRecheck", "messageMerge", "heartbeatRotation", "memoryIndexSlim", "decisionPatternsLayered", "pinnedIndex", "goalBudgetConfirm", "goalTokenBudgetM"]),
+      "card member list follows the tl2053 regroup (10 members; 722 base + tl1772/1772r2/1816/1835 + autonomous trio)");
   }
 }
 
@@ -108,13 +110,12 @@ for (const [name, src] of [["settingsViewTypes", viewTypes], ["types/DesktopStar
   ok(src.includes("sentinelPenetrationGuard?: boolean;"), `${name} declares the snapshot field`);
 }
 {
-  ok(/SentinelPenetrationGuard bool\s+`json:"sentinelPenetrationGuard"`/.test(goSettingsApp),
-    "Go SettingsView carries the JSON field");
-  ok((goSettingsApp.match(/SentinelPenetrationGuard bool\s+`json:"sentinelPenetrationGuard"`/g) ?? []).length === 2,
-    "both Go snapshot structs (SettingsView + startup) carry the field");
-  ok((goSettingsApp.match(/sentinelPenetrationGuardForView\(cfg\)/g) ?? []).length === 2,
-    "both builders populate the effective value");
-  ok(goSettingsApp.includes("func sentinelPenetrationGuardForView"), "effective-value helper exists");
+  ok((goSettingsViewViews.match(/SentinelPenetrationGuard bool\s+`json:"sentinelPenetrationGuard"`/g) ?? []).length === 2,
+    "both Go snapshot structs (SettingsView + startup) carry the field (settingsview after the settings split)");
+  ok((goSettingsApp.match(/settingsview\.SentinelPenetrationGuardForView\(cfg\)/g) ?? []).length === 2,
+    "both builders populate the effective value via the settingsview helper");
+  ok(goSettingsViewProjection.includes("func SentinelPenetrationGuardForView"), "effective-value helper exists (settingsview/projection.go)");
+  ok(!goSettingsApp.includes("sentinelPenetrationGuardForView"), "pre-split lowercase helper is gone from settings_app.go (regression guard)");
   ok(goPreferences.includes("func (a *App) SetSentinelPenetrationGuard(enabled bool) error"),
     "App setter exists");
   ok(goPreferences.includes("sentinel.SetPenetrationGuard(enabled)"), "App setter applies live");

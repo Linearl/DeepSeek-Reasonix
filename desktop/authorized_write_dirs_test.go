@@ -3,6 +3,7 @@ package main
 import (
 	"os"
 	"path/filepath"
+	"reasonix/desktop/internal/desktop/settingsview"
 	"strconv"
 	"strings"
 	"testing"
@@ -119,11 +120,11 @@ func TestRemoveAuthorizedWriteDirDropsUserLevelEntryWithoutController(t *testing
 		t.Fatal(err)
 	}
 	got := cfg.AllowWriteRoots()
-	if len(got) != 1 || !sameConfigPath(got[0], keep) {
+	if len(got) != 1 || !settingsview.SameConfigPath(got[0], keep) {
 		t.Fatalf("user allow_write after removal = %v, want only %s", got, keep)
 	}
 	for _, p := range got {
-		if sameConfigPath(p, drop) {
+		if settingsview.SameConfigPath(p, drop) {
 			t.Fatalf("dropped entry %s still present in user config", drop)
 		}
 	}
@@ -160,7 +161,7 @@ func TestRemoveAuthorizedWriteDirKeepsUserLevelWhenProjectDefines(t *testing.T) 
 		t.Fatal(err)
 	}
 	for _, p := range cfg.AllowWriteRoots() {
-		if sameConfigPath(p, projectDir) {
+		if settingsview.SameConfigPath(p, projectDir) {
 			t.Fatalf("project entry %s still present after removal", projectDir)
 		}
 	}
@@ -169,7 +170,7 @@ func TestRemoveAuthorizedWriteDirKeepsUserLevelWhenProjectDefines(t *testing.T) 
 		t.Fatal(err)
 	}
 	userGot := userAfter.AllowWriteRoots()
-	if len(userGot) != 1 || !sameConfigPath(userGot[0], userDir) {
+	if len(userGot) != 1 || !settingsview.SameConfigPath(userGot[0], userDir) {
 		t.Fatalf("user allow_write must stay untouched, got %v", userGot)
 	}
 }

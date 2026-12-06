@@ -214,6 +214,110 @@ const goMethods = parseGoAppMethods();
 const generated = parseGeneratedBindings();
 const bridge = parseBridgeAppBindings();
 
+// ── wailsjs models.ts namespace drift registry (tl2058 S2, 拍板 1b) ──────────
+// The settings view-projection domain moved to internal/desktop/settingsview;
+// wails therefore emits those wire classes under the `settingsview` namespace
+// instead of `main` (31 classes: the 24 settings view types + 7 same-mechanism
+// leaf types the compiler surfaced). The exemption is ONE-TIME and fail-closed:
+// the table below pins EVERY namespace's expected class count (33 namespaces,
+// measured post-drift on 2026-12-06; pre-existing domains like session/worktree
+// keep their counts, main dropped 318→287, settingsview=31). Any new namespace,
+// any count change in any namespace, any settingsview class outside the
+// registry, or a registry class shadowed in main = FAIL. New migrations must
+// extend the table explicitly in the same change.
+const modelsPath = join(repoRoot, "desktop/frontend/wailsjs/go/models.ts");
+const EXPECTED_NAMESPACE_CLASS_COUNTS = {
+  agent: 12, appstate: 1, appstats: 2, billing: 4, botapp: 1, capdiag: 16,
+  checkpoint: 2, collab: 7, collabchannel: 6, collabinbox: 11, config: 3,
+  control: 3, event: 4, eventwire: 40, evidence: 1, heartbeat: 5, homemigrate: 1,
+  main: 287, open: 2, plugin: 1, pluginpkg: 1, projectiondb: 1, provider: 15,
+  session: 9, settingsview: 31, stats: 3, tabcore: 18, taskcatalog: 2,
+  taskmonitor: 4, theme: 10, turnevent: 1, window: 1, workflow: 12, worktree: 6,
+};
+const SETTINGSVIEW_NAMESPACE_REGISTRY = new Set([
+  "AgentView", "AlertLogUsageView", "BotAccessView", "BotAllowlistView",
+  "BotConnectionCredentialView", "BotConnectionSessionMappingView", "BotConnectionView",
+  "BotControlView", "BotPairingView", "BotRouteView", "BotSelfUserIDsView",
+  "BotSettingsView", "DesktopStartupSettingsView", "DingtalkBotView", "FeishuBotView",
+  "NetworkProxyView", "NetworkView", "PermissionsView", "ProviderModelCapabilityUpdate",
+  "ProviderModelCapabilityView", "ProviderModelCatalogUpdate", "ProviderModelOverrideView",
+  "ProviderPresetView", "ProviderView", "QQBotView", "RepairGuidanceView", "SandboxView",
+  "SettingsView", "ShellCapabilityView", "ShellInstallActionView", "WeixinBotView",
+]);
+
+function checkModelsNamespaceRegistry(problems) {
+  let text;
+  try {
+    text = readFileSync(modelsPath, "utf8");
+  } catch {
+    problems.push(
+      "models.ts namespace registry: desktop/frontend/wailsjs/go/models.ts is missing - run `wails generate module` in desktop/ before gating",
+    );
+    return;
+  }
+  const namespaces = {};
+  const nsRe = /export namespace ([A-Za-z0-9_]+) \{/g;
+  let m;
+  while ((m = nsRe.exec(text)) !== null) {
+    const start = m.index + m[0].length;
+    let depth = 1;
+    let i = start;
+    while (i < text.length && depth > 0) {
+      if (text[i] === "{") depth++;
+      else if (text[i] === "}") depth--;
+      i++;
+    }
+    const body = text.slice(start, i - 1);
+    namespaces[m[1]] = new Set();
+    const classRe = /export class ([A-Za-z0-9_]+)/g;
+    let c;
+    while ((c = classRe.exec(body)) !== null) namespaces[m[1]].add(c[1]);
+  }
+  for (const ns of Object.keys(namespaces)) {
+    if (!(ns in EXPECTED_NAMESPACE_CLASS_COUNTS)) {
+      problems.push(
+        `models.ts namespace registry: unexpected namespace \`${ns}\` (${namespaces[ns].size} classes) - new namespace drift is not covered by the tl2058 S2 exemption; extend EXPECTED_NAMESPACE_CLASS_COUNTS explicitly in the same change`,
+      );
+    }
+  }
+  for (const [ns, want] of Object.entries(EXPECTED_NAMESPACE_CLASS_COUNTS)) {
+    const got = namespaces[ns];
+    if (!got) {
+      problems.push(
+        `models.ts namespace registry: namespace \`${ns}\` (${want} classes) is missing from models.ts - the registered shape regressed; run \`wails generate module\``,
+      );
+      continue;
+    }
+    if (got.size !== want) {
+      problems.push(
+        `models.ts namespace registry: namespace \`${ns}\` has ${got.size} classes, expected ${want} - new unregistered drift or a regression; if intentional, update EXPECTED_NAMESPACE_CLASS_COUNTS explicitly in the same change`,
+      );
+    }
+  }
+  const sv = namespaces.settingsview;
+  if (sv) {
+    for (const cls of sv) {
+      if (!SETTINGSVIEW_NAMESPACE_REGISTRY.has(cls)) {
+        problems.push(
+          `models.ts namespace registry: class settingsview.${cls} is not in SETTINGSVIEW_NAMESPACE_REGISTRY - extend the registry explicitly in the same change or fix the type's home package`,
+        );
+      }
+    }
+    for (const cls of SETTINGSVIEW_NAMESPACE_REGISTRY) {
+      if (!sv.has(cls)) {
+        problems.push(
+          `models.ts namespace registry: registered class settingsview.${cls} is missing from models.ts - the registered drift regressed; run \`wails generate module\``,
+        );
+      }
+      if (namespaces.main && namespaces.main.has(cls)) {
+        problems.push(
+          `models.ts namespace registry: class ${cls} is declared in BOTH main and settingsview namespaces - a shadowing type exists in package main; remove it (aliases in settingsview_shims.go are the sanctioned root-side form)`,
+        );
+      }
+    }
+  }
+}
+
 const problems = [];
 
 if (generated.size === 0) {
@@ -287,6 +391,8 @@ for (const name of Object.keys(KNOWN_MANUAL_ONLY)) {
     );
   }
 }
+
+checkModelsNamespaceRegistry(problems);
 
 if (problems.length > 0) {
   console.error("check-bridge-signatures: FAIL");

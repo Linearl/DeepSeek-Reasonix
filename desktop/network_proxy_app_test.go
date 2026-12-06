@@ -3,6 +3,7 @@ package main
 import (
 	"os"
 	"path/filepath"
+	"reasonix/desktop/internal/desktop/settingsview"
 	"slices"
 	"testing"
 
@@ -58,7 +59,7 @@ func TestSaveProviderPersistsNoProxy(t *testing.T) {
 	if !got.NoProxy {
 		t.Fatal("saved provider no_proxy = false, want true")
 	}
-	view := providerViewFromEntry(*got, false, true)
+	view := settingsview.ProviderViewFromEntry(*got, false, true)
 	if !view.NoProxy {
 		t.Fatal("provider view noProxy = false, want true")
 	}
@@ -72,7 +73,7 @@ func TestSaveProviderPersistsNoProxy(t *testing.T) {
 // before the entry is persisted, and a custom proxy mode must still win.
 func TestWithProbeDirectHostMirrorsProviderNoProxy(t *testing.T) {
 	auto := netclient.ProxySpec{Mode: netclient.ModeAuto, DirectHosts: []string{"preset.example.cn"}}
-	got := withProbeDirectHost(auto, "https://gw.example.internal/v1", true)
+	got := settingsview.WithProbeDirectHost(auto, "https://gw.example.internal/v1", true)
 	if !slices.Contains(got.DirectHosts, "gw.example.internal") {
 		t.Fatalf("probe DirectHosts = %v, want the edited provider host", got.DirectHosts)
 	}
@@ -81,16 +82,16 @@ func TestWithProbeDirectHostMirrorsProviderNoProxy(t *testing.T) {
 	}
 
 	custom := netclient.ProxySpec{Mode: netclient.ModeCustom, URL: "http://corp-proxy.internal:3128"}
-	if got := withProbeDirectHost(custom, "https://gw.example.internal/v1", true); len(got.DirectHosts) != 0 {
+	if got := settingsview.WithProbeDirectHost(custom, "https://gw.example.internal/v1", true); len(got.DirectHosts) != 0 {
 		t.Fatalf("custom proxy must override provider no_proxy, got DirectHosts %v", got.DirectHosts)
 	}
 
-	direct := withProbeDirectHost(auto, "https://gw.example.internal/v1", false)
+	direct := settingsview.WithProbeDirectHost(auto, "https://gw.example.internal/v1", false)
 	if slices.Contains(direct.DirectHosts, "gw.example.internal") {
 		t.Fatalf("provider without no_proxy must stay proxied, got DirectHosts %v", direct.DirectHosts)
 	}
 
-	ipv6 := withProbeDirectHost(auto, "https://[2001:db8::1]:8443/v1", true)
+	ipv6 := settingsview.WithProbeDirectHost(auto, "https://[2001:db8::1]:8443/v1", true)
 	if !slices.Contains(ipv6.DirectHosts, "2001:db8::1") {
 		t.Fatalf("IPv6 provider host = %v, want brackets and port removed", ipv6.DirectHosts)
 	}

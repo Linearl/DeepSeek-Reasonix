@@ -2,6 +2,7 @@ package main
 
 import (
 	"fmt"
+	"reasonix/desktop/internal/desktop/settingsview"
 	"reasonix/internal/agent"
 	"reasonix/internal/config"
 	"strings"
@@ -9,7 +10,7 @@ import (
 
 func setDefaultModelConfig(c *config.Config, ref string) error {
 
-	resolved, err := selectableDesktopModelRef(c, ref)
+	resolved, err := settingsview.SelectableDesktopModelRef(c, ref)
 	if err != nil {
 		return err
 	}
@@ -20,7 +21,7 @@ func setDefaultModelConfig(c *config.Config, ref string) error {
 func setPlannerModelConfig(c *config.Config, ref string) error {
 
 	if ref != "" {
-		resolved, err := selectableDesktopModelRef(c, ref)
+		resolved, err := settingsview.SelectableDesktopModelRef(c, ref)
 		if err != nil {
 			return err
 		}
@@ -39,7 +40,7 @@ func setGuardianModelConfig(c *config.Config, ref string) error {
 		c.Agent.GuardianModel = ""
 		return nil
 	}
-	resolved, err := selectableDesktopModelRef(c, ref)
+	resolved, err := settingsview.SelectableDesktopModelRef(c, ref)
 	if err != nil {
 		return err
 	}
@@ -54,7 +55,7 @@ func setVisionModelConfig(c *config.Config, ref string) error {
 		c.Agent.VisionModel = strings.ToLower(ref)
 		return nil
 	}
-	resolved, err := selectableDesktopVisionModelRef(c, ref)
+	resolved, err := settingsview.SelectableDesktopVisionModelRef(c, ref)
 	if err != nil {
 		return err
 	}
@@ -66,7 +67,7 @@ func setSubagentModelConfig(c *config.Config, ref string) error {
 
 	ref = strings.TrimSpace(ref)
 	if ref != "" {
-		resolved, err := selectableDesktopModelRef(c, ref)
+		resolved, err := settingsview.SelectableDesktopModelRef(c, ref)
 		if err != nil {
 			return err
 		}
@@ -186,17 +187,17 @@ func setSubagentProfileModelConfig(c *config.Config, name, ref string) error {
 
 	ref = strings.TrimSpace(ref)
 	if ref == "" {
-		deleteSubagentOverrideAliases(c.Agent.SubagentModels, name)
+		settingsview.DeleteSubagentOverrideAliases(c.Agent.SubagentModels, name)
 		return nil
 	}
-	resolved, err := selectableDesktopModelRef(c, ref)
+	resolved, err := settingsview.SelectableDesktopModelRef(c, ref)
 	if err != nil {
 		return err
 	}
 	if c.Agent.SubagentModels == nil {
 		c.Agent.SubagentModels = map[string]string{}
 	}
-	deleteSubagentOverrideAliases(c.Agent.SubagentModels, name)
+	settingsview.DeleteSubagentOverrideAliases(c.Agent.SubagentModels, name)
 	c.Agent.SubagentModels[name] = resolved
 	return nil
 }
@@ -209,7 +210,7 @@ func setSubagentProfileEffortConfig(c *config.Config, name, level string) error 
 
 	level = strings.TrimSpace(level)
 	if level == "" || level == "auto" {
-		deleteSubagentOverrideAliases(c.Agent.SubagentEfforts, name)
+		settingsview.DeleteSubagentOverrideAliases(c.Agent.SubagentEfforts, name)
 		return nil
 	}
 	// Validate against the model the override will actually apply to:
@@ -233,14 +234,14 @@ func setSubagentProfileEffortConfig(c *config.Config, name, level string) error 
 	if c.Agent.SubagentEfforts == nil {
 		c.Agent.SubagentEfforts = map[string]string{}
 	}
-	deleteSubagentOverrideAliases(c.Agent.SubagentEfforts, name)
+	settingsview.DeleteSubagentOverrideAliases(c.Agent.SubagentEfforts, name)
 	c.Agent.SubagentEfforts[name] = effort
 	return nil
 }
 
 func setMaxSubagentDepthConfig(c *config.Config, depth int) error {
 
-	c.Agent.MaxSubagentDepth = desktopMaxSubagentDepth(depth)
+	c.Agent.MaxSubagentDepth = settingsview.DesktopMaxSubagentDepth(depth)
 	return nil
 }
 

@@ -7,6 +7,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"reasonix/desktop/internal/desktop/settingsview"
 	"reflect"
 	"strings"
 	"testing"
@@ -66,7 +67,7 @@ func TestProviderViewFromEntry_FiltersNonChatModels(t *testing.T) {
 		},
 		VisionModels: []string{"mimo-v2", "mimo-v2-asr", "mimo-v2-omni"},
 	}
-	view := providerViewFromEntry(p, true, false)
+	view := settingsview.ProviderViewFromEntry(p, true, false)
 	want := []string{"mimo-v2", "mimo-v2-pro"}
 	if !reflect.DeepEqual(view.Models, want) {
 		t.Errorf("ProviderView.Models = %v, want %v", view.Models, want)
@@ -87,13 +88,13 @@ func TestProviderModelOverridesPreservePerModelContextWindow(t *testing.T) {
 	}
 	models := []string{"short-model", "long-model"}
 
-	view := providerModelOverridesForView(overrides, models)
+	view := settingsview.ProviderModelOverridesForView(overrides, models)
 	if len(view) != 2 || view[0].Model != "long-model" || view[0].ContextWindow != 1_000_000 || view[1].Model != "short-model" || view[1].ContextWindow != 32_768 {
 		t.Fatalf("provider model override view = %+v", view)
 	}
 
 	view[0].ContextWindow = -1
-	saved := providerModelOverridesForSave(view, models)
+	saved := settingsview.ProviderModelOverridesForSave(view, models)
 	if _, ok := saved["long-model"]; ok {
 		t.Fatalf("non-positive context-only override should be removed: %+v", saved)
 	}
@@ -108,7 +109,7 @@ func TestProviderViewFromEntry_MigratesProviderWideVision(t *testing.T) {
 		Models: []string{"text-only", "qwen-vl-plus"},
 		Vision: true,
 	}
-	view := providerViewFromEntry(p, false, true)
+	view := settingsview.ProviderViewFromEntry(p, false, true)
 	if got, want := view.VisionModels, []string{"text-only", "qwen-vl-plus"}; !reflect.DeepEqual(got, want) {
 		t.Errorf("ProviderView.VisionModels = %v, want %v", got, want)
 	}
@@ -122,26 +123,26 @@ func TestProviderViewFromEntryOffersOnlySafeDeepSeekProtocolUpgrade(t *testing.T
 		Name: "deepseek-flash", Kind: "openai", BaseURL: "https://api.deepseek.com",
 		Model: "deepseek-v4-flash", APIKeyEnv: "DEEPSEEK_API_KEY",
 	}
-	if view := providerViewFromEntry(legacy, true, true); view.RecommendedUpgradeAvailable {
+	if view := settingsview.ProviderViewFromEntry(legacy, true, true); view.RecommendedUpgradeAvailable {
 		t.Fatal("standard official OpenAI entry still offers the retired protocol upgrade")
 	}
 
 	proxy := legacy
 	proxy.BaseURL = "https://deepseek-proxy.example/v1"
-	if view := providerViewFromEntry(proxy, false, true); view.RecommendedUpgradeAvailable {
+	if view := settingsview.ProviderViewFromEntry(proxy, false, true); view.RecommendedUpgradeAvailable {
 		t.Fatal("proxy entry unexpectedly offered the official protocol upgrade")
 	}
 
 	anthropic := legacy
 	anthropic.Kind = "anthropic"
 	anthropic.BaseURL = "https://api.deepseek.com/anthropic"
-	if view := providerViewFromEntry(anthropic, true, true); view.RecommendedUpgradeAvailable {
+	if view := settingsview.ProviderViewFromEntry(anthropic, true, true); view.RecommendedUpgradeAvailable {
 		t.Fatal("already-upgraded entry still offered the protocol upgrade")
 	}
 }
 
 func TestProviderViewFromEntryIncludesThinking(t *testing.T) {
-	view := providerViewFromEntry(config.ProviderEntry{
+	view := settingsview.ProviderViewFromEntry(config.ProviderEntry{
 		Name:     "anthropic",
 		Thinking: "ADAPTIVE",
 	}, false, true)
@@ -158,7 +159,7 @@ func TestProviderViewFromEntryShowsKeySource(t *testing.T) {
 		t.Fatalf("SetCredential: %v", err)
 	}
 
-	view := providerViewFromEntry(config.ProviderEntry{
+	view := settingsview.ProviderViewFromEntry(config.ProviderEntry{
 		Name:      "custom",
 		APIKeyEnv: "TEST_PROVIDER_KEY_SOURCE",
 	}, false, true)
@@ -244,7 +245,7 @@ func TestProviderViewFromEntryExposesNoAuthAvailability(t *testing.T) {
 	t.Setenv("LOCAL_API_KEY", "")
 	os.Unsetenv("LOCAL_API_KEY")
 
-	noAuth := providerViewFromEntry(config.ProviderEntry{
+	noAuth := settingsview.ProviderViewFromEntry(config.ProviderEntry{
 		Name:    "local",
 		Kind:    "openai",
 		BaseURL: "http://127.0.0.1:23333/v1",
@@ -260,7 +261,7 @@ func TestProviderViewFromEntryExposesNoAuthAvailability(t *testing.T) {
 		t.Fatal("no-auth provider KeySet = true, want false")
 	}
 
-	legacyLoopback := providerViewFromEntry(config.ProviderEntry{
+	legacyLoopback := settingsview.ProviderViewFromEntry(config.ProviderEntry{
 		Name:      "local",
 		Kind:      "openai",
 		BaseURL:   "http://127.0.0.1:23333/v1",
@@ -274,7 +275,7 @@ func TestProviderViewFromEntryExposesNoAuthAvailability(t *testing.T) {
 		t.Fatal("loopback provider with missing legacy key env Configured = false, want true")
 	}
 
-	official := providerViewFromEntry(config.ProviderEntry{
+	official := settingsview.ProviderViewFromEntry(config.ProviderEntry{
 		Name:    "deepseek",
 		Kind:    "openai",
 		BaseURL: "https://api.deepseek.com",
@@ -563,8 +564,8 @@ func TestSaveProviderModelCatalogsPersistsFreshBatchAtomically(t *testing.T) {
 	a, _ := cfg.Provider("batch-a")
 	b, _ := cfg.Provider("batch-b")
 	updates := []ProviderModelCatalogUpdate{
-		{Name: "batch-a", ExpectedFingerprint: providerModelCatalogFingerprint(*a), Models: []string{"model-a", "model-a-new"}, Default: "model-a-new"},
-		{Name: "batch-b", ExpectedFingerprint: providerModelCatalogFingerprint(*b), Models: []string{"model-b", "model-b-new"}, Default: "model-b-new"},
+		{Name: "batch-a", ExpectedFingerprint: settingsview.ProviderModelCatalogFingerprint(*a), Models: []string{"model-a", "model-a-new"}, Default: "model-a-new"},
+		{Name: "batch-b", ExpectedFingerprint: settingsview.ProviderModelCatalogFingerprint(*b), Models: []string{"model-b", "model-b-new"}, Default: "model-b-new"},
 	}
 	applied, err := app.SaveProviderModelCatalogs(updates)
 	if err != nil {
@@ -584,8 +585,8 @@ func TestSaveProviderModelCatalogsPersistsFreshBatchAtomically(t *testing.T) {
 		t.Fatalf("narrow catalog update changed provider identity: %+v", *a)
 	}
 
-	aFingerprint := providerModelCatalogFingerprint(*a)
-	bFingerprint := providerModelCatalogFingerprint(*b)
+	aFingerprint := settingsview.ProviderModelCatalogFingerprint(*a)
+	bFingerprint := settingsview.ProviderModelCatalogFingerprint(*b)
 	if _, err := app.SaveProviderModelCatalogs([]ProviderModelCatalogUpdate{
 		{Name: "batch-a", ExpectedFingerprint: aFingerprint, Models: []string{"must-not-persist"}},
 		{Name: "batch-b", ExpectedFingerprint: bFingerprint, Models: []string{"text-embedding-3-small"}},
@@ -612,7 +613,7 @@ func TestSaveProviderModelCatalogsRejectsStaleCompletion(t *testing.T) {
 	}
 	cfg := config.LoadForEdit(config.UserConfigPath())
 	old, _ := cfg.Provider("race-provider")
-	oldFingerprint := providerModelCatalogFingerprint(*old)
+	oldFingerprint := settingsview.ProviderModelCatalogFingerprint(*old)
 
 	started := make(chan struct{})
 	release := make(chan struct{})
@@ -673,7 +674,7 @@ func TestSaveProviderModelCatalogsRejectsStaleCredentialSnapshot(t *testing.T) {
 	}
 	cfg := config.LoadForEdit(config.UserConfigPath())
 	provider, _ := cfg.Provider("credential-race")
-	oldFingerprint := providerModelCatalogFingerprint(*provider)
+	oldFingerprint := settingsview.ProviderModelCatalogFingerprint(*provider)
 
 	if _, err := app.SetConnectionKey("credential-race", "new-key-with-different-length"); err != nil {
 		t.Fatalf("SaveProviderKey(new): %v", err)
@@ -711,7 +712,7 @@ func TestSaveProviderModelCatalogsRejectsOverlappingCredentialRotation(t *testin
 	}
 	cfg := config.LoadForEdit(config.UserConfigPath())
 	provider, _ := cfg.Provider("credential-overlap")
-	oldFingerprint := providerModelCatalogFingerprint(*provider)
+	oldFingerprint := settingsview.ProviderModelCatalogFingerprint(*provider)
 
 	snapshotRead := make(chan struct{})
 	releaseApply := make(chan struct{})
@@ -803,7 +804,7 @@ func TestSaveProviderPersistsAuthHeader(t *testing.T) {
 	if !got.AuthHeader {
 		t.Fatal("saved provider auth_header = false, want true")
 	}
-	view := providerViewFromEntry(*got, false, true)
+	view := settingsview.ProviderViewFromEntry(*got, false, true)
 	if !view.AuthHeader {
 		t.Fatal("provider view authHeader = false, want true")
 	}
@@ -1781,11 +1782,11 @@ func TestProviderModelOverrideViewPreservesMaxOutputTokens(t *testing.T) {
 		"limited": {ContextWindow: 64_000, MaxOutputTokens: 8_192},
 		"omitted": {MaxOutputTokens: -1},
 	}
-	views := providerModelOverridesForView(input, []string{"limited", "omitted"})
+	views := settingsview.ProviderModelOverridesForView(input, []string{"limited", "omitted"})
 	if len(views) != 2 || views[0].MaxOutputTokens != 8_192 || views[1].MaxOutputTokens != -1 {
 		t.Fatalf("model override views = %+v, want positive and negative output-token semantics preserved", views)
 	}
-	roundTrip := providerModelOverridesForSave(views, []string{"limited", "omitted"})
+	roundTrip := settingsview.ProviderModelOverridesForSave(views, []string{"limited", "omitted"})
 	if got := roundTrip["limited"]; got.ContextWindow != 64_000 || got.MaxOutputTokens != 8_192 {
 		t.Fatalf("limited override = %+v, want context and output limits preserved", got)
 	}
@@ -1804,7 +1805,7 @@ func TestProviderModelOverrideSaveClampsMaxOutputTokensToContextWindow(t *testin
 		{Model: "no-window", MaxOutputTokens: 500_000},
 		{Model: "healthy", ContextWindow: 128_000, MaxOutputTokens: 32_768},
 	}
-	saved := providerModelOverridesForSave(input, []string{"over-window", "omit-marker", "no-window", "healthy"})
+	saved := settingsview.ProviderModelOverridesForSave(input, []string{"over-window", "omit-marker", "no-window", "healthy"})
 	if got := saved["over-window"]; got.MaxOutputTokens != 1_048_576 {
 		t.Fatalf("over-window output = %d, want clamped to context window 1048576", got.MaxOutputTokens)
 	}
@@ -1847,8 +1848,8 @@ api_key_env = "DEEPSEEK_API_KEY"
 }
 
 func TestOfficialMimoAPITemplateRemoved(t *testing.T) {
-	if entries, keyEnv, err := officialProviderTemplate("mimo-api", "en"); err == nil {
-		t.Fatalf("officialProviderTemplate(mimo-api) = entries=%v key=%q nil error, want unknown template", entries, keyEnv)
+	if entries, keyEnv, err := settingsview.OfficialProviderTemplate("mimo-api", "en"); err == nil {
+		t.Fatalf("settingsview.OfficialProviderTemplate(mimo-api) = entries=%v key=%q nil error, want unknown template", entries, keyEnv)
 	}
 }
 
@@ -1856,9 +1857,9 @@ func TestOfficialDeepSeekTemplateUsesRegionalPricing(t *testing.T) {
 	// Language no longer selects list-price tables; templates freeze the default
 	// USD official rates. Display currency is independent (billing.display_currency).
 	for _, language := range []string{"en", "zh"} {
-		entries, keyEnv, err := officialProviderTemplate("deepseek", language)
+		entries, keyEnv, err := settingsview.OfficialProviderTemplate("deepseek", language)
 		if err != nil {
-			t.Fatalf("officialProviderTemplate(%s): %v", language, err)
+			t.Fatalf("settingsview.OfficialProviderTemplate(%s): %v", language, err)
 		}
 		if keyEnv != "DEEPSEEK_API_KEY" || len(entries) != 1 {
 			t.Fatalf("template = %v/%q, want one DEEPSEEK_API_KEY entry", entries, keyEnv)
@@ -2510,7 +2511,7 @@ func TestLoadDesktopUserConfigForViewDoesNotPersistLegacyProviderAccess(t *testi
 	if err := app.applyConfigOnly(func(*config.Config) error { return nil }); err != nil {
 		t.Fatalf("applyConfigOnly: %v", err)
 	}
-	if !configDeclaresProviderAccess(userPath) {
+	if !settingsview.ConfigDeclaresProviderAccess(userPath) {
 		t.Fatal("locked write path should persist the provider access migration to disk")
 	}
 	migrated := config.LoadForEditWithoutCredentials(userPath)
@@ -2654,7 +2655,7 @@ func TestSetBotSettingsPreservesFeishuOutboundMediaRoots(t *testing.T) {
 	}
 
 	app := NewApp()
-	view := botSettingsView(cfg.Bot)
+	view := settingsview.BotSettingsViewFromConfig(cfg.Bot)
 	view.QueueCap++
 	if err := app.SetBotSettings(view); err != nil {
 		t.Fatalf("SetBotSettings: %v", err)
