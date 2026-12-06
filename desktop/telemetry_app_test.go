@@ -271,7 +271,8 @@ func TestInstallIDConcurrentFirstUseGeneratesOneIdentity(t *testing.T) {
 
 // TestBeaconBootPayloadFields pins acceptance 1/6: the boot round POSTs a JSON
 // body carrying exactly the plan §四 fields (event/install_id/version/
-// platform/surface/ts), nothing more, nothing less.
+// platform/surface/ts), nothing more, nothing less. tl2064 extended the exact
+// set by the theme bucket — the one deliberate envelope change since tl1998.
 func TestBeaconBootPayloadFields(t *testing.T) {
 	ts := armBeaconTest(t)
 	clearBeaconStateFiles(t)
@@ -304,7 +305,7 @@ func TestBeaconBootPayloadFields(t *testing.T) {
 	if _, err := time.Parse(time.RFC3339, stamp); err != nil {
 		t.Fatalf("ts = %q is not RFC3339: %v", stamp, err)
 	}
-	allowed := map[string]bool{"event": true, "install_id": true, "version": true, "platform": true, "surface": true, "ts": true}
+	allowed := map[string]bool{"event": true, "install_id": true, "version": true, "platform": true, "surface": true, "theme": true, "ts": true}
 	for key := range boot {
 		if !allowed[key] {
 			t.Fatalf("boot payload carries unexpected field %q (§四 exactness)", key)
