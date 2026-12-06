@@ -271,7 +271,11 @@ var labFeatureTiers = []labFeatureTier{
 	// （L1 折叠保留 10% 门槛；L2 整文件 zstd 归档无损可逆；L3 超大 tool 结果
 	// 确定性裁剪头尾+标记），档位可选，默认关=超限且 fold 不回本的会话维持
 	// 现状（left in place + WARN），铁律 2。
-	{"eventsRotation", LabTierOptional, []string{"events_auto_rotation", "experimental_events_slim_oversize"}, "storage"},
+	// tl2059：experimental_events_aging_scan / _archive 两键随本卡家族子键
+	// 登记（477/575/tl1172 同款先例）——aging lane 两级开关（scan=观察档打点
+	// 标记、archive=动作档 L2 zstd 归档），均默认关且 archive 须与 scan 同开
+	// （观察档先行），config-only 手写键无实验室 tab 独立入口。
+	{"eventsRotation", LabTierOptional, []string{"events_auto_rotation", "experimental_events_slim_oversize", "experimental_events_aging_scan", "experimental_events_aging_archive"}, "storage"},
 	// tl1787 续作：pre-repair 分叉的后台元信息拼接（未稳定档，铁律 2 默认
 	// 关=登记面与引入前逐字节一致）。挂在 events idle sweep tick 上的独立
 	// pass（Task 945 后台机制族），故与 eventsRotation 同域相邻登记。
