@@ -8074,7 +8074,7 @@ func (a *App) pushRenameTitleToCatalog() {
 
 	defer cancel()
 
-	_ = a.syncSessionCatalogMetadata(ctx, catalog)
+	_ = syncSessionCatalogMetadata(a, ctx, catalog)
 
 }
 

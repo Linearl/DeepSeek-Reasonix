@@ -192,7 +192,7 @@ func TestTL1262CatalogProjectionConvergesToEndToEnd(t *testing.T) {
 	if err := registerTopic("global", "", topicRegisterOpts{}, topicID); err != nil {
 		t.Fatalf("register global: %v", err)
 	}
-	if err := app.syncSessionCatalogMetadata(context.Background(), catalog); err != nil {
+	if err := syncSessionCatalogMetadata(app, context.Background(), catalog); err != nil {
 		t.Fatalf("sync metadata (global-only): %v", err)
 	}
 	// GetTopic 对零 session 行有墓碑遮罩；存在性断言用 WithSessionCount
@@ -207,7 +207,7 @@ func TestTL1262CatalogProjectionConvergesToEndToEnd(t *testing.T) {
 	if err := registerTopic("project", projectRoot, topicRegisterOpts{EnsureProject: true}, topicID); err != nil {
 		t.Fatalf("register project: %v", err)
 	}
-	if err := app.syncSessionCatalogMetadata(context.Background(), catalog); err != nil {
+	if err := syncSessionCatalogMetadata(app, context.Background(), catalog); err != nil {
 		t.Fatalf("sync metadata (after convergence): %v", err)
 	}
 	if _, _, found, err := catalog.GetTopicWithSessionCount(context.Background(), sessioncatalog.TopicKey{Scope: "global", TopicID: topicID}); err != nil || found {

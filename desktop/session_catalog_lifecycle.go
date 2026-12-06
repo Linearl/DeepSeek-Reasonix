@@ -56,7 +56,7 @@ func (a *App) runSessionCatalog(ctx context.Context) {
 		return
 	}
 	a.sessionCatalog.Store(catalog)
-	if err := a.syncSessionCatalogMetadataBounded(ctx, catalog); err != nil && !errors.Is(err, context.Canceled) {
+	if err := syncSessionCatalogMetadataBounded(a, ctx, catalog); err != nil && !errors.Is(err, context.Canceled) {
 		slog.Warn("desktop: sync session catalog metadata", "err", err)
 	}
 	select {
@@ -78,7 +78,7 @@ func (a *App) runSessionCatalog(ctx context.Context) {
 	deferredDirs := session.RunStartupReconcileWave(ctx, sessionCatalogStartupReconcileBudget, targets,
 		func(waveCtx context.Context, target sessioncatalog.DirectoryTarget) error {
 			if migrated := migrateLegacySessionsIntoGlobalTopics(target.Path); len(migrated) > 0 {
-				_ = a.syncSessionCatalogMetadataBounded(waveCtx, catalog)
+				_ = syncSessionCatalogMetadataBounded(a, waveCtx, catalog)
 			}
 			return catalog.ReconcileDirectory(waveCtx, target)
 		},

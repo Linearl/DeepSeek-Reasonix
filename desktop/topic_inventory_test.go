@@ -82,7 +82,7 @@ func TestReconcileTopicInventoryReportsMismatches(t *testing.T) {
 	}
 	syncMetadata := func() {
 		t.Helper()
-		if err := app.syncSessionCatalogMetadata(context.Background(), catalog); err != nil {
+		if err := syncSessionCatalogMetadata(app, context.Background(), catalog); err != nil {
 			t.Fatalf("sync session catalog metadata: %v", err)
 		}
 	}

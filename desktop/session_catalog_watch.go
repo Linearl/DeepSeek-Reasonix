@@ -39,7 +39,7 @@ func (a *App) watchSessionCatalog(ctx context.Context, catalog *sessioncatalog.C
 		}
 	}()
 	syncMetadata := func() {
-		if err := a.syncSessionCatalogMetadataBounded(ctx, catalog); err != nil && !errors.Is(err, context.Canceled) {
+		if err := syncSessionCatalogMetadataBounded(a, ctx, catalog); err != nil && !errors.Is(err, context.Canceled) {
 			slog.Debug("desktop: refresh session catalog metadata", "err", err)
 		}
 	}

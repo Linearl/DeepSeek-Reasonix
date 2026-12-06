@@ -134,72 +134,6 @@ func (a *App) cancelAllTabBuilds() {
 	a.mu.Unlock()
 }
 
-// syncSessionCatalogMetadataBounded is the only form the long-lived catalog
-// goroutine may use. SyncMetadata runs under the catalog's single-writer mutex,
-// so one transaction that never returns silently wedges every later index,
-// reconcile, and revision bump — and the sidebar then stops updating for the
-// rest of the process lifetime instead of failing loudly.
-func (a *App) syncSessionCatalogMetadataBounded(ctx context.Context, catalog *sessioncatalog.Catalog) error {
-	ctx, cancel := context.WithTimeout(ctx, sessionCatalogMetadataSyncTimeout)
-	defer cancel()
-	return a.syncSessionCatalogMetadata(ctx, catalog)
-}
-
-func (a *App) syncSessionCatalogMetadata(ctx context.Context, catalog *sessioncatalog.Catalog) error {
-	f := loadProjectsFile()
-	deleted := map[string]bool{}
-	for _, topicID := range f.DeletedTopics {
-		deleted[topicID] = true
-	}
-	projects := []sessioncatalog.ProjectRecord{{
-		Scope: "global", Title: strings.TrimSpace(f.GlobalTitle), Color: normalizeProjectColor(f.GlobalColor),
-	}}
-	if projects[0].Title == "" {
-		projects[0].Title = "Global"
-	}
-	topics := []sessioncatalog.TopicMetadata{}
-	appendTopics := func(scope, root string, ids, pinnedIDs []string, manualOrder bool) {
-		titles := loadTopicTitles(root)
-		sources := loadTopicTitleSources(root)
-		created := loadTopicCreatedAts(root)
-		// 注册面 = Topics ∪ PinnedTopics（tl1283 归属面同款：PinnedTopics 是
-		// 注册清单之一）。仅置顶（不在 Topics）的 topic 照常喂入；标题表只查
-		// title 不扩集合（tl1331 G10）。
-		ordered := pinnedTopicIDs(orderedTopicIDs(slices.Concat(ids, pinnedIDs)), pinnedIDs)
-		for index, topicID := range ordered {
-			if deleted[topicID] {
-				continue
-			}
-			title := strings.TrimSpace(titles[topicID])
-			if title == "" {
-				title = defaultTopicTitle
-			}
-			sortOrder := -1
-			if manualOrder {
-				sortOrder = index
-			}
-			topics = append(topics, sessioncatalog.TopicMetadata{
-				Scope: scope, WorkspaceRoot: root, TopicID: topicID, Title: title,
-				TitleSource: sources[topicID], Pinned: containsDesktopString(pinnedIDs, topicID),
-				SortOrder: sortOrder, CreatedAt: topicCreatedAtForTree(created, topicID),
-			})
-		}
-	}
-	appendTopics("global", "", f.GlobalTopics, f.GlobalPinnedTopics, f.GlobalManualTopicOrder)
-	for index, project := range f.Projects {
-		title := strings.TrimSpace(project.Title)
-		if title == "" {
-			title = workspaceName(project.Root)
-		}
-		projects = append(projects, sessioncatalog.ProjectRecord{
-			Scope: "project", WorkspaceRoot: project.Root, Title: title, Color: project.Color,
-			Pinned: containsDesktopString(f.PinnedProjects, project.Root), SortOrder: index,
-		})
-		appendTopics("project", project.Root, project.Topics, project.PinnedTopics, project.ManualTopicOrder)
-	}
-	return catalog.SyncMetadata(ctx, projects, topics)
-}
-
 func (a *App) emitProjectTreeChangedV2(revision uint64, roots []string, reason string) {
 	if roots == nil {
 		roots = []string{}
@@ -283,7 +217,7 @@ func (a *App) runSessionCatalogReconcile(key string, done chan struct{}) {
 					slog.Debug("desktop: index migrated session", "path", path, "err", err)
 				}
 			}
-			_ = a.syncSessionCatalogMetadata(ctx, catalog)
+			_ = syncSessionCatalogMetadata(a, ctx, catalog)
 			cancel()
 		}
 		// Keep the per-directory single-flight slot until the catalog scan ends.
@@ -372,7 +306,7 @@ func (a *App) requestSessionCatalogMetadataSync() {
 	go func() {
 		ctx, cancel := context.WithTimeout(a.bootContext(), 5*time.Second)
 		defer cancel()
-		_ = a.syncSessionCatalogMetadata(ctx, catalog)
+		_ = syncSessionCatalogMetadata(a, ctx, catalog)
 	}()
 }
 

@@ -195,7 +195,7 @@ func TestSessionVersionNoteDoesNotReplaceTopicTitle(t *testing.T) {
 	app := NewApp()
 	installSessionCatalogForTest(t, app, dir, "global", "")
 	catalog := app.sessionCatalog.Load()
-	if err := app.syncSessionCatalogMetadata(context.Background(), catalog); err != nil {
+	if err := syncSessionCatalogMetadata(app, context.Background(), catalog); err != nil {
 		t.Fatal(err)
 	}
 	if err := agent.RenameSession(path, "AI session title"); err != nil {
@@ -204,7 +204,7 @@ func TestSessionVersionNoteDoesNotReplaceTopicTitle(t *testing.T) {
 	if err := catalog.IndexSessionPath(context.Background(), sessioncatalog.DirectoryTarget{Path: dir, Scope: "global"}, path); err != nil {
 		t.Fatal(err)
 	}
-	if err := app.syncSessionCatalogMetadata(context.Background(), catalog); err != nil {
+	if err := syncSessionCatalogMetadata(app, context.Background(), catalog); err != nil {
 		t.Fatal(err)
 	}
 	page, err := app.ListProjectTopics(ProjectTopicPageRequest{Scope: "global", Limit: 50})
