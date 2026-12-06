@@ -2111,10 +2111,6 @@ export interface AppBindings extends ToolRecoveryBindings, ModelSettingsBindings
   SetExperimentalTodoSidebar(enabled: boolean): Promise<void>;
   // Task 495: right-dock subagent tab + default-collapsed ended subagent cards
   // in deep mode (experimental; boot snapshot).
-  SetExperimentalSubagentPanel(enabled: boolean): Promise<void>;
-  // Task 505: command-palette 跳转会话 entry + session grid wall
-  // (experimental; boot snapshot).
-  SetExperimentalSessionWall(enabled: boolean): Promise<void>;
   // Task 261: composer history picker + narrowed ArrowUp trigger (experimental; boot snapshot).
   SetExperimentalPromptHistoryPicker(enabled: boolean): Promise<void>;
   // Task 506: tab-strip adaptive compression (tiered width once >8 tabs; re-applied on settings save).
@@ -2185,8 +2181,6 @@ export interface AppBindings extends ToolRecoveryBindings, ModelSettingsBindings
   // Task 651: tab permission indicator three-mode setting (badge | off |
   // background; re-applied on settings save).
   SetTabPermissionIndicator(mode: string): Promise<void>;
-  // Task 507: subagent detail view (row click → read-only in-dock detail + back; re-applied on settings save).
-  SetExperimentalSubagentDetail(enabled: boolean): Promise<void>;
   // Task 265 lab intake: nil-means-on switches (experimental; boot snapshot).
   SetExperimentalCompactionParallel(enabled: boolean): Promise<void>;
   SetExperimentalContextBudget(enabled: boolean): Promise<void>;
@@ -2214,7 +2208,6 @@ export interface AppBindings extends ToolRecoveryBindings, ModelSettingsBindings
   // Plan usage cards gate their DOM and polling on this per-family answer.
   GetActivePlanFamily(tabID?: string): Promise<string>;
   SetExperimentalQuestionSearch(enabled: boolean): Promise<void>;
-  SetExperimentalSubagentTps(enabled: boolean): Promise<void>;
   SetExperimentalCompletionSummary(enabled: boolean): Promise<void>;
   // 任务 1006 — 实验室批量开关：Plan=确认前预览（纯读），Apply=单事务写入
   // （回执带 applied + needsRestart，前端据此给重启两选项）。
@@ -2433,9 +2426,6 @@ export interface AppBindings extends ToolRecoveryBindings, ModelSettingsBindings
   SetExperimentalPrepairAutosplice(enabled: boolean): Promise<void>;
   /** tl2024: checkpoint 外部改动漂移检测开关（读侧提示，默认关）。 */
   SetExperimentalCheckpointDrift(enabled: boolean): Promise<void>;
-  SetExperimentalComposerDraft(enabled: boolean): Promise<void>;
-  /** Task 369: selection quick-actions floating card switch. */
-  SetExperimentalSelectionActions(enabled: boolean): Promise<void>;
   /** tl1817: read-aloud MiMo TTS transport switch (live flip, no restart). */
   SetExperimentalMimoTts(enabled: boolean): Promise<void>;
   /** tl1817: MiMo TTS availability probe (settings lab card hint; key never
@@ -7486,8 +7476,6 @@ function makeMockApp(): AppBindings {
     async SetExperimentalSessionCollabAutoFold() {},
     async SetExperimentalTrajectoryView() {},
     async SetExperimentalTodoSidebar() {},
-    async SetExperimentalSubagentPanel() {},
-    async SetExperimentalSessionWall() {},
     async SetExperimentalPromptHistoryPicker() {},
     async SetExperimentalTabCompress() {},
     async SetExperimentalSidebarHoverLeft() {},
@@ -7559,7 +7547,6 @@ function makeMockApp(): AppBindings {
       throw new Error("workflow templates are not available in this preview");
     },
     async SetTabPermissionIndicator() {},
-    async SetExperimentalSubagentDetail() {},
     async SetExperimentalCompactionParallel() {},
     async SetExperimentalContextBudget() {},
     async SetExperimentalResearchBudget() {},
@@ -7580,7 +7567,6 @@ function makeMockApp(): AppBindings {
     async GetProviderPlanUsage(_tabID?: string) { return { supported: false, provider: "", region: "", windows: [], note: "unsupported", queriedAt: 0 }; },
     // Task 799: no plan family in the browser mock — the OpenCode Go card stays hidden too.
     async GetActivePlanFamily(_tabID?: string) { return ""; },
-    async SetExperimentalSubagentTps() {},
     async SetExperimentalCompletionSummary() {},
     async SetExperimentalCDPDebugPort() {},
     async SetExperimentalACPListen() {},
@@ -7738,14 +7724,12 @@ function makeMockApp(): AppBindings {
     async SetExperimentalPrepairAutosplice() {},
     async SetExperimentalCheckpointDrift() {},
     async RunSelectionSideQuery() { return ""; },
-    async SetExperimentalSelectionActions() {},
     // tl1817 mocks: browser/dev shell has no MiMo credential store — status
     // reports unavailable and synthesis rejects, so the speak path degrades
     // to the system chain (the safe default everywhere).
     async SetExperimentalMimoTts() {},
     async MimoTtsStatus() { return { available: false, endpoint: "", keyEnv: "" }; },
     async MimoTtsSynthesize() { throw new Error("mimo tts: not available in browser shell"); },
-    async SetExperimentalComposerDraft() {},
     async SetExperimentalAutoLoadOlder() {},
     // Task 670 mocks: dev shell has no versioned install, so the gate stays silent.
     async GetForkNoticeState() { return { shouldShow: false, version: "", enabled: true, muted: false }; },
