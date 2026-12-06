@@ -671,16 +671,17 @@ export function TasklistPanel({
               {listError ? (
                 <p className="settings-field__hint-line tlpanel__error-reason" role="alert" data-testid="tl-list-error">{listError}</p>
               ) : null}
-              {!listError && sortedList && sortedList.rows.length === 0 ? (
-                <p className="settings-field__hint-line" data-testid="tl-empty">{t("tasklist.list.empty")}</p>
-              ) : null}
               {!listError && sortedList && sortedList.limited ? (
                 <p className="settings-field__hint-line" data-testid="tl-limited">
                   {t("tasklist.list.limited", { total: String(sortedList.total), n: String(sortedList.rows.length) })}
                 </p>
               ) : null}
 
-              {sortedList && sortedList.rows.length > 0 && (
+              {/* tl2047：0 命中同样渲染完整表头 + 空表体（与有数据同构，去
+                  「没有命中的任务」文字说明行——表头列序与列宽在筛选切换时
+                  不跳变）。查询在飞（list=null）与查询失败（listError）仍
+                  不渲染表格，行为同前。 */}
+              {!listError && sortedList && (
                 <div className="tlpanel__table-wrap" data-testid="tl-table">
                   <table className="tlpanel__table">
                     <thead>
