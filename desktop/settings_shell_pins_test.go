@@ -107,13 +107,16 @@ func TestSettingsViewAliasesKeepTypeIdentity(t *testing.T) {
 }
 
 // tl2058 S3 结构钉（破坏即红）：settings 配置加载/编辑周期纯核已迁
-// internal/desktop/settingsops；根包壳文件重新内联 config 加载器调用即红
-// （锁纪律留根、加载体进域——重新内联=双真相源回归）。
+// internal/desktop/settingsops；根包壳文件重新内联「加载+legacy 迁移」周期
+// 即红。判据=周期特征调用（legacy 迁移 helper 落回壳文件），不含与周期无关
+// 的一次性 config 直读（如 DesktopStartupSettings 的布局覆盖读，tl2058 全量
+// 首验误报后收窄）。
 func TestSettingsShellFilesDeclareNoConfigLoadCycleCore(t *testing.T) {
+	cycleRe := regexp.MustCompile(`settingsview\.NormalizeLegacyDesktopProviderAccessForSettings\(|settingsview\.NormalizeLegacyDesktopProviderAccessInMemory\(|settingsview\.MigrateLegacyBotConfigToUser\(|settingsview\.MergeLegacyBotConfigInMemory\(`)
 	for _, file := range []string{"settings_app.go", "settings_preferences.go"} {
 		for i, ln := range readLines(t, file) {
-			if regexp.MustCompile(`config\.LoadForEditReadOnlyStrict\(|config\.LoadForEditWithoutCredentialsReadOnlyStrict\(`).MatchString(ln) {
-				t.Fatalf("%s:%d re-inlines the config load cycle in the root package: %s — the pure loaders live in internal/desktop/settingsops (tl2058 S3)", file, i+1, ln)
+			if cycleRe.MatchString(ln) {
+				t.Fatalf("%s:%d re-inlines the config load/migration cycle in the root package: %s — the pure cycle lives in internal/desktop/settingsops (tl2058 S3)", file, i+1, ln)
 			}
 		}
 	}
