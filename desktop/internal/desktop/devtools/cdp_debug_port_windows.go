@@ -63,12 +63,10 @@ func PublishCDPDebugEndpoint() {
 // (non-headless) remote debugging binds to loopback only, which together
 // with the ephemeral port is the security posture of this switch. Returns 0
 // when the file is not there (yet). tl2061: every known user-data root is
-// probed (the sandboxed and the derived one). A file left by a boot that
-// died before the browser rewrote it can still satisfy this reader — that
-// staleness is inherent to a file the browser owns; the endpoint file
-// contract (Prepare pre-writes "pending" per armed boot, publish writes
-// within this boot's poll window) is what keeps the tooling-facing file
-// honest.
+// probed (the sandboxed and the derived one); Prepare cleared the previous
+// boot's copies at arm time, so any file this reader finds was written by
+// THIS boot's browser — the endpoint file contract (pending pre-write per
+// armed boot, publish resolve within the poll window) stays honest.
 func findWebView2DebugPort() int {
 	for _, dir := range webView2UserDataDirs() {
 		for _, candidate := range []string{
@@ -98,6 +96,28 @@ func findWebView2DebugPort() int {
 		}
 	}
 	return 0
+}
+
+// clearStaleWebView2DebugPortFiles removes DevToolsActivePort files left by a
+// previous boot in every known user-data root (tl2061: the stale-值 poison fix —
+// the browser overwrites the file when its debug server starts, but until then
+// the previous boot's value is a lie about a process that is usually dead;
+// 装机实证: a sandboxed boot read %APPDATA%'s stale 50263 from a dead
+// production instance and publish wrote it before the real browser reported).
+// Called from PrepareCDPDebugEndpoint on both the armed and the off path, so
+// publish can only ever read a file the current boot's browser wrote.
+// Cross-instance note: deleting the file can only ever disturb another
+// instance's publish within its 20s poll window — the browser recreates the
+// file on debug-server start, so the next poll converges again.
+func clearStaleWebView2DebugPortFiles() {
+	for _, dir := range webView2UserDataDirs() {
+		for _, candidate := range []string{
+			filepath.Join(dir, "EBWebView", "DevToolsActivePort"),
+			filepath.Join(dir, "DevToolsActivePort"),
+		} {
+			_ = os.Remove(candidate)
+		}
+	}
 }
 
 // webView2UserDataDirs mirrors every user-data folder shape desktop/main.go

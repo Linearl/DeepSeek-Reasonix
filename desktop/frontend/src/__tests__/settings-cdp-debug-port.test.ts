@@ -170,7 +170,8 @@ ok(
   cdpGo.includes("func NormalizeCDPDebugPortPreference") &&
     cdpGo.includes("func CDPDebugPortPreferenceForBoot") &&
     cdpGo.includes("func cdpFixedPortBindable") &&
-    cdpGo.includes("func CDPFixedPortServing"),
+    cdpGo.includes("func CDPFixedPortServing") &&
+    cdpGo.includes("clearStaleWebView2DebugPortFiles()"),
   "devtools carries the normalize/preference/pre-bind/probe surface (tl2061)",
 );
 ok(

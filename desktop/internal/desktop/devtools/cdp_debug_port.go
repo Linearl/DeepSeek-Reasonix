@@ -156,8 +156,16 @@ func PrepareCDPDebugEndpoint() {
 	enabled := CDPDebugEnabledForBoot()
 	if !enabled {
 		RemoveCDPDebugEndpointFile()
+		clearStaleWebView2DebugPortFiles()
 		return
 	}
+	// tl2061 验收⑤前置：清掉上一次 boot 留下的 DevToolsActivePort——浏览器
+	// 调试服务器启动时会重建该文件，上一次 boot 的残留值（那个进程多半已经
+	// 死了）一旦被本轮 publish 读到，endpoint 文件就会写进一个没人监听的
+	// 假端口（装机实证：沙箱 boot 读到 %APPDATA% 里下午生产实例的陈旧值
+	// 50263 并抢先落盘）。必须在武装时清，publish 才只可能读到本 boot 的
+	// 浏览器亲口写下的端口。
+	clearStaleWebView2DebugPortFiles()
 	port := 0
 	if pref := CDPDebugPortPreferenceForBoot(); pref > 0 {
 		if cdpFixedPortBindable(pref) {

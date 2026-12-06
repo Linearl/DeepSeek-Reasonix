@@ -189,6 +189,48 @@ func TestCDPFixedPortServing(t *testing.T) {
 	}
 }
 
+// tl2061 钉⑤（陈旧值中毒修复，装机实证形态）：上一次 boot 的
+// DevToolsActivePort 残留值在武装时必须被清——publish 只可能读到本轮
+// 浏览器亲口写下的端口。破坏即红：去掉 Prepare 里的 clear 调用，残留
+// 文件存活本钉即红。
+func TestPrepareCDPDebugEndpointClearsStaleDevToolsActivePort(t *testing.T) {
+	home := isolateDesktopUserDirs(t)
+	// 沙箱根与实现同源：main.go sandboxWebviewUserDataPath = <REASONIX_HOME>/webview2。
+	reasonixHome := os.Getenv("REASONIX_HOME")
+	stale := []string{
+		filepath.Join(reasonixHome, "webview2", "EBWebView", "DevToolsActivePort"),
+		filepath.Join(reasonixHome, "webview2", "DevToolsActivePort"),
+	}
+	if appdata := os.Getenv("AppData"); appdata != "" {
+		exe, err := os.Executable()
+		if err != nil {
+			t.Fatalf("test setup: %v", err)
+		}
+		stale = append(stale,
+			filepath.Join(appdata, filepath.Base(exe), "EBWebView", "DevToolsActivePort"),
+			filepath.Join(appdata, filepath.Base(exe), "DevToolsActivePort"),
+		)
+	}
+	for _, path := range stale {
+		if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(path, []byte("59999\n"), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	t.Setenv(cdpEndpointFileEnv, filepath.Join(home, "cdp-endpoint.txt"))
+	t.Setenv("REASONIX_WEBVIEW2_EXTRA_ARGS", "")
+	writeUserConfig(t, "[desktop]\nexperimental_cdp_debug_port = true\n")
+
+	PrepareCDPDebugEndpoint()
+	for _, path := range stale {
+		if _, err := os.Stat(path); !os.IsNotExist(err) {
+			t.Fatalf("stale DevToolsActivePort must be cleared at arm time: %s (stat err = %v)", path, err)
+		}
+	}
+}
+
 // freeLoopbackPort reserves an ephemeral port and releases it for the test
 // subject to bind (the classic :0 trick; the release→rebind race is a test-only
 // flake risk Windows tolerates in practice).
