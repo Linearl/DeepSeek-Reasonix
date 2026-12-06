@@ -8801,6 +8801,18 @@ body > .mermaid-diagram--fullscreen {
 .tool__status-icon--stopped {
   color: var(--fg-faint);
 }
+/* tl2056: 结果待核验（settle 确认链断裂的真实态）——与进行中转圈、普通 ✓/✗
+   三者可区分；badge 常驻卡头，DOM 断言锚 data-testid="tool-card-unverified"。 */
+.tool__unverified-badge {
+  font-size: var(--font-caption);
+  line-height: 1;
+  color: var(--warn);
+  border: 1px solid color-mix(in srgb, var(--warn) 55%, transparent);
+  border-radius: 999px;
+  padding: 2px 8px;
+  flex-shrink: 0;
+  white-space: nowrap;
+}
 /* 圆点状态指示（Creation 用）；classic/workbench 默认隐藏，无影响。 */
 .tool__dot {
   display: none;

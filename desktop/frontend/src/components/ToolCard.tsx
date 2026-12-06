@@ -462,9 +462,10 @@ export const ToolCard = memo(function ToolCard({ item, subcalls, tabId, displayN
 
   // Read-only "research" calls (read/grep/ls/glob/web_fetch) are hidden after
   // completion so they don't clutter the transcript. During execution they still
-  // render so the user sees progress.
+  // render so the user sees progress. tl2056: an unverified result is never
+  // quiet — the「结果待核验」face must stay visible on read-only calls too.
   const quiet =
-    item.readOnly && item.name !== "web_search" && !hasNested && item.status !== "error" && item.status !== "stopped";
+    item.readOnly && item.name !== "web_search" && !hasNested && item.status !== "error" && item.status !== "stopped" && item.status !== "unverified";
 
   const duration = askPending ? "" : (item.status === "running" ? liveElapsed : (shellSummary || formatToolDuration(item.durationMs, t)));
   // While the model is still streaming this call's arguments (partial
@@ -499,6 +500,7 @@ export const ToolCard = memo(function ToolCard({ item, subcalls, tabId, displayN
       data-entrance={item.id}
       data-shell={isShellCard ? execution?.shell || "bash" : undefined}
       data-transcript-layout-variant={open && hasBody ? "tool-expanded" : "tool-collapsed"}
+      data-unverified={item.status === "unverified" ? "" : undefined}
     >
       <button
         type="button"
@@ -518,6 +520,15 @@ export const ToolCard = memo(function ToolCard({ item, subcalls, tabId, displayN
           {item.status === "error" && <span className="tool__status-icon tool__status-icon--err">✗</span>}
           {item.status === "done" && <span className="tool__status-icon tool__status-icon--ok">✓</span>}
           {item.status === "stopped" && <span className="tool__status-icon tool__status-icon--stopped">—</span>}
+          {/* tl2056: a finished-but-unverifiable result gets its own visible
+              face (task-book 修复三件套②) — never confused with a running
+              spinner or a plain ✓. The testid is the DOM-level anchor the
+              acceptance test asserts on. */}
+          {item.status === "unverified" && (
+            <span className="tool__unverified-badge" data-testid="tool-card-unverified" title={t("tool.resultUnverifiedDetail")}>
+              {t("tool.resultUnverified")}
+            </span>
+          )}
           <span className="tool__name">{isShellCard ? shellName : (displayName ?? item.name)}</span>
           {item.destructive && (
             <span className="tool__risk-badge" title={t("tool.destructive")} aria-label={t("tool.destructive")}>
@@ -542,7 +553,7 @@ export const ToolCard = memo(function ToolCard({ item, subcalls, tabId, displayN
         )}
         {item.status !== "running" && (
           <span
-            className={`tool__dot${item.status === "done" ? " tool__dot--ok" : ""}${item.status === "error" ? " tool__dot--err" : ""}${item.status === "stopped" ? " tool__dot--stopped" : ""}`}
+            className={`tool__dot${item.status === "done" ? " tool__dot--ok" : ""}${item.status === "error" ? " tool__dot--err" : ""}${item.status === "stopped" ? " tool__dot--stopped" : ""}${item.status === "unverified" ? " tool__dot--unverified" : ""}`}
             aria-hidden="true"
           />
         )}

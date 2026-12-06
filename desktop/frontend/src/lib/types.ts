@@ -156,6 +156,11 @@ export interface WireShellExecution {
 export interface WireTool {
   diagnostic?: import("./readStatus").OperationDiagnostic;
 	verifying?: boolean;
+  // tl2056: host-side execution evidence (provider.ToolRunState via eventwire
+  // "runState"). "unknown" on a tool_result = the call finished and produced a
+  // result, but the settle confirmation never arrived — the card must show a
+  // distinct「结果待核验」face, never a plain success or a spinner.
+  runState?: string;
   id?: string;
   name: string;
   args?: string;

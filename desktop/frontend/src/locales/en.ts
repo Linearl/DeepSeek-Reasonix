@@ -6161,6 +6161,9 @@ export const en = {
   "tool.destructive": "destructive tool — runs with host process or command-surface impact",
   "tool.receivingArgs": "receiving arguments ↓ {chars}…",
   "tool.errorReceiptMismatch": "verification command has no matching successful receipt",
+  // tl2056: finished-but-unverifiable tool result — distinct from running and plain success
+  "tool.resultUnverified": "unverified",
+  "tool.resultUnverifiedDetail": "The call finished and produced a result, but the result could not be confirmed as persisted (e.g. the turn was stopped). Trust the actual workspace state.",
   "tool.command": "Command",
   "tool.expandCommand": "expand command",
   "tool.collapseCommand": "collapse command",
