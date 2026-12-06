@@ -294,11 +294,6 @@ var pendingStateManifest = []pendingStateEntry{
 	{"desktop\\internal\\desktop\\session\\session_catalog_types.go", "ProjectTopicPage.PendingDirectories", dispPersistedElsewhere, "投影（包143 ①catalog C1a 随迁）"},
 	{"desktop\\internal\\desktop\\session\\session_catalog_types.go", "SessionCatalogStatus.RepairPending", dispPersistedElsewhere, "投影（包143 ①catalog C1a 随迁）"},
 	{"desktop\\internal\\desktop\\session\\session_catalog_types.go", "SessionCatalogStatus.RepairDeferred", dispPersistedElsewhere, "投影（包143 ①catalog C1a 随迁）"},
-	{"desktop\\session_collab.go", "collabDelivery.enqueue", dispPersistedElsewhere, "注入 seam 字段（方法值）"},
-	{"desktop\\session_collab_idle_turn.go", "idleTurnTargetView.queuedID", dispPersistedElsewhere, "视图投影"},
-	{"desktop\\session_collab_idle_turn.go", "idleTurnTargetView.queuedCollabMsgID", dispPersistedElsewhere, "视图投影"},
-	{"desktop\\session_collab_idle_turn.go", "idleTurnTargetView.queuedCollabMailTo", dispPersistedElsewhere, "视图投影"},
-	{"desktop\\session_collab_idle_turn.go", "idleTurnTargetView.queuedSource", dispPersistedElsewhere, "视图投影"},
 	// tl2058 S2：settings 视图投影域迁 internal/desktop/settingsview，六字段随迁换代。
 	{"desktop\\internal\\desktop\\settingsview\\views.go", "BotPairingView.MaxPendingPerPlatform", dispPersistedElsewhere, "配置投影"},
 	{"desktop\\internal\\desktop\\settingsview\\views.go", "BotSettingsView.QueueMode", dispPersistedElsewhere, "配置投影"},
@@ -400,4 +395,9 @@ var pendingStateManifest = []pendingStateEntry{
 	{"internal\\worktree\\merge.go", "MergeRequest.AutoCommitDirty", dispPersistedElsewhere, "请求字段"},
 	{"internal\\worktree\\worktree.go", "Result.SourceDirty", dispPersistedElsewhere, "结果投影"},
 	{"internal\\worktree\\worktree.go", "Availability.SourceDirty", dispPersistedElsewhere, "git 状态描述字段"},
+	{"desktop\\internal\\desktop\\session\\collab_delivery_core.go", "CollabDelivery.Enqueue", dispPersistedElsewhere, "collab 投递注入体函数值成员（②collab C1 迁入；方法值非待落盘态）"},
+	{"desktop\\internal\\desktop\\session\\session_collab_idle_turn.go", "IdleTurnTargetView.QueuedID", dispPersistedElsewhere, "idle_turn 队列头投影（真源在 inbox 存储层，②collab C2' 迁入）"},
+	{"desktop\\internal\\desktop\\session\\session_collab_idle_turn.go", "IdleTurnTargetView.QueuedCollabMsgID", dispPersistedElsewhere, "任务309 回执坐标投影"},
+	{"desktop\\internal\\desktop\\session\\session_collab_idle_turn.go", "IdleTurnTargetView.QueuedCollabMailTo", dispPersistedElsewhere, "任务309 collab 来源投影"},
+	{"desktop\\internal\\desktop\\session\\session_collab_idle_turn.go", "IdleTurnTargetView.QueuedSource", dispPersistedElsewhere, "队列头来源投影"},
 }
