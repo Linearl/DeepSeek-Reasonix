@@ -468,7 +468,7 @@ func (a *App) SetModelForTab(tabID, name string) (retErr error) {
 // tl1389 P0: switchCfg is the caller's per-switch config load.
 func (a *App) tryModelSessionOverride(tab *WorkspaceTab, tabID, switchRef string, switchCfg *config.Config, switchSnap tabRuntimeSnapshot, switchEntry *config.ProviderEntry, switchStarted time.Time) (bool, error) {
 	// Alias-folded same-model short circuit: the raw check above runs before
-	// resolution; tab.model holds the canonical ref the tab currently runs.
+	// resolution; tab.Model holds the canonical ref the tab currently runs.
 	a.mu.RLock()
 	sameModel := switchRef == tab.Model
 	a.mu.RUnlock()

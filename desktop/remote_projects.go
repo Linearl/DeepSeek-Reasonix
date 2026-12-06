@@ -2,17 +2,13 @@ package main
 
 import (
 	"context"
-	"encoding/json"
 	"fmt"
-	"net/http"
 	"strings"
-	"sync"
 	"sync/atomic"
 	"time"
 
 	"reasonix/desktop/internal/desktop/procutil"
 	"reasonix/internal/config"
-	"reasonix/internal/event"
 )
 
 // remoteTabModelSeq stamps every remote-tab model assignment; the credential
@@ -38,109 +34,7 @@ type RemoteTabStateView struct {
 	Error string `json:"error,omitempty"`
 }
 
-// remoteTab is one open remote project tab.
-type remoteTab struct {
-	selectionMu sync.Mutex // orders resume outcomes and queued registrations
-	sessionMu   sync.Mutex
-	// routeEventMu orders foreground-route adoption with route-scoped frames.
-	// It stays separate from remoteTabMu so frontend callbacks run unlocked;
-	// lock order is routeEventMu, then App.remoteTabMu.
-	routeEventMu sync.Mutex
-	id           string
-	ref          RemoteTabRef
-	state        string
-	err          string
-	session      remoteTabSessionState
-	hostLabel    string
-	// topicTitle starts as the workspace name and adopts the generated title.
-	topicTitle   string
-	titleRefresh remoteTabTitleRefreshState
-	// model is the desktop-owned current model ref for this remote tab.
-	// modelSeq orders concurrent writes for deterministic proxy registration.
-	model    string
-	modelSeq uint64
-	settings remoteModelApplicationState // guarded by remoteTabMu
-
-	// Bridge fields are protected by App.remoteTabMu. gen fences old pumps;
-	// client preserves cookies and token permits a new handshake.
-	client *http.Client
-	base   string
-	token  string
-	gen    uint64
-	cancel context.CancelFunc
-	// attachedGen marks a pump that survived the open/session-entry barrier.
-	// It stays internal so ListTabs never exposes a transient non-wire state.
-	attachedGen uint64
-	// Pending approval/ask frames are retained while the frontend surface is
-	// inactive. RemoteTabSnapshot replays them when that surface mounts again.
-	pendingEvents map[string]json.RawMessage
-
-	// Transient runtime state is projected into TabMeta even while this tab is
-	// inactive, matching the local tab strip's running/prompt/job indicators.
-	runtime          remoteTabRuntimeState
-	runtimeStates    map[string]event.RuntimeStateSnapshot
-	runtimeUnknown   map[string]uint64
-	runtimeConflicts map[string]event.RuntimeStateSnapshot
-	// routing fences all-session SSE and retains background project-tree state.
-	routing remoteTabSessionRouting
-	// selectionRevision fences async OpenRemoteProjectTab resumes so an older
-	// rejected request cannot restore metadata over a newer user selection.
-	selectionRevision uint64
-	pendingSelection  *remoteTabPendingOpenSelection
-}
-
-type remoteTabRuntimeState struct {
-	syncFailed bool
-	snapshot   event.RuntimeStateSnapshot
-	// revision orders asynchronous /status snapshots against newer requests
-	// and SSE-derived runtime mutations within the same connection generation.
-	revision        uint64
-	running         bool
-	turnStartedAt   int64
-	pendingPrompt   bool
-	backgroundJobs  int
-	cancelRequested bool
-	cancellable     bool
-}
-
-type remoteTabTitleRefreshState struct {
-	path string
-	seq  uint64
-}
-
-type remoteTabSessionState struct {
-	newSession bool
-	name       string
-	path       string
-	reset      bool
-	// takenOver marks a session a local runtime on the serve host took over:
-	// this tab is a read-only spectator until it reclaims the session.
-	takenOver bool
-	// instanceID identifies the Serve process that owns this session. A
-	// changed id requires explicit /new or /resume re-entry before ready.
-	instanceID string
-}
-
 // ── Remote project tabs ──
-
-type remoteTabOpenRegistration struct {
-	reuseID           string
-	reuseBlank        bool
-	revive            bool
-	commitSelection   bool
-	selection         *remoteTabPendingOpenSelection
-	previousSelection *remoteTabOpenSelection
-	retired           []context.CancelFunc
-}
-
-type remoteTabOpenSelection struct {
-	session     remoteTabSessionState
-	topicTitle  string
-	currentPath string
-	pending     map[string]json.RawMessage
-	runtime     remoteTabRuntimeState
-	revision    uint64
-}
 
 // registerRemoteTabOpen serializes reuse, error-shell retirement, and insert.
 func (a *App) registerRemoteTabOpen(tab *remoteTab, hostLabel string, opts RemoteTabOpenOptions) remoteTabOpenRegistration {
@@ -151,39 +45,39 @@ func (a *App) registerRemoteTabOpen(tab *remoteTab, hostLabel string, opts Remot
 	}
 	var result remoteTabOpenRegistration
 	for _, existing := range a.remoteTabs {
-		if existing.ref != tab.ref || existing.state == "error" {
+		if existing.Ref != tab.Ref || existing.State == "error" {
 			continue
 		}
-		result.reuseID = existing.id
-		result.reuseBlank = existing.session.reset
-		result.revive = existing.state == "disconnected" || existing.state == "serve_down"
+		result.ReuseID = existing.Id
+		result.ReuseBlank = existing.Session.Reset
+		result.Revive = existing.State == "disconnected" || existing.State == "serve_down"
 		// A ready tab keeps its current route until /new succeeds. Revived shells
 		// still need the requested blank identity committed before bootstrap so
 		// their first attach enters the requested session.
-		result.commitSelection = strings.TrimSpace(opts.SessionName) != "" || strings.TrimSpace(opts.SessionPath) != "" || opts.NewSession && result.revive
+		result.CommitSelection = strings.TrimSpace(opts.SessionName) != "" || strings.TrimSpace(opts.SessionPath) != "" || opts.NewSession && result.Revive
 		if strings.TrimSpace(opts.SessionName) != "" || strings.TrimSpace(opts.SessionPath) != "" || opts.NewSession {
-			result.selection = newRemoteTabPendingOpenSelection(opts)
-			result.previousSelection = &remoteTabOpenSelection{
-				session: existing.session, topicTitle: existing.topicTitle,
-				currentPath: existing.routing.currentPath,
-				pending:     cloneRemotePendingEvents(existing.pendingEvents), runtime: existing.runtime,
+			result.Selection = newRemoteTabPendingOpenSelection(opts)
+			result.PreviousSelection = &remoteTabOpenSelection{
+				Session: existing.Session, TopicTitle: existing.TopicTitle,
+				CurrentPath: existing.Routing.CurrentPath,
+				Pending:     cloneRemotePendingEvents(existing.PendingEvents), Runtime: existing.Runtime,
 			}
 		}
 		return result
 	}
 	for id, existing := range a.remoteTabs {
-		if existing.ref != tab.ref || existing.state != "error" {
+		if existing.Ref != tab.Ref || existing.State != "error" {
 			continue
 		}
-		if existing.cancel != nil {
-			result.retired = append(result.retired, existing.cancel)
+		if existing.Cancel != nil {
+			result.Retired = append(result.Retired, existing.Cancel)
 		}
 		delete(a.remoteTabs, id)
 		a.remoteTabLayout.Order = removeRemoteTabOrderID(a.remoteTabLayout.Order, id)
 	}
-	tab.modelSeq = remoteTabModelSeq.Add(1)
-	a.remoteTabs[tab.id] = tab
-	a.remoteTabLayout.Order = append(a.remoteTabLayout.Order, tab.id)
+	tab.ModelSeq = remoteTabModelSeq.Add(1)
+	a.remoteTabs[tab.Id] = tab
+	a.remoteTabLayout.Order = append(a.remoteTabLayout.Order, tab.Id)
 	return result
 }
 
@@ -191,92 +85,92 @@ func (a *App) registerRemoteTabOpen(tab *remoteTab, hostLabel string, opts Remot
 // only after the single-surface visibility transaction has succeeded. Until
 // then the persisted shell and Serve remain aligned on the previous session.
 func (a *App) commitRemoteTabOpenRegistration(registration *remoteTabOpenRegistration, hostLabel string, opts RemoteTabOpenOptions) bool {
-	if registration.reuseID == "" {
+	if registration.ReuseID == "" {
 		return false
 	}
 	a.remoteTabMu.Lock()
-	existing := a.remoteTabs[registration.reuseID]
+	existing := a.remoteTabs[registration.ReuseID]
 	if existing == nil {
 		a.remoteTabMu.Unlock()
 		return false
 	}
 	a.remoteTabMu.Unlock()
-	if !existing.selectionMu.TryLock() {
+	if !existing.SelectionMu.TryLock() {
 		a.remoteTabMu.Lock()
 		defer a.remoteTabMu.Unlock()
-		if a.remoteTabs[registration.reuseID] != existing {
+		if a.remoteTabs[registration.ReuseID] != existing {
 			return false
 		}
-		existing.hostLabel = hostLabel
-		if registration.selection != nil {
-			registration.selection.deferred = true
-			registration.selection.revision = 0
-			registration.selection.identityCommitted = false
-			registration.selection.previous = nil
-			existing.pendingSelection = registration.selection
+		existing.HostLabel = hostLabel
+		if registration.Selection != nil {
+			registration.Selection.Deferred = true
+			registration.Selection.Revision = 0
+			registration.Selection.IdentityCommitted = false
+			registration.Selection.Previous = nil
+			existing.PendingSelection = registration.Selection
 		}
 		return true
 	}
-	defer existing.selectionMu.Unlock()
-	existing.routeEventMu.Lock()
-	defer existing.routeEventMu.Unlock()
+	defer existing.SelectionMu.Unlock()
+	existing.RouteEventMu.Lock()
+	defer existing.RouteEventMu.Unlock()
 	a.remoteTabMu.Lock()
 	defer a.remoteTabMu.Unlock()
-	if a.remoteTabs[registration.reuseID] != existing {
+	if a.remoteTabs[registration.ReuseID] != existing {
 		return false
 	}
-	existing.hostLabel = hostLabel
-	if registration.selection != nil {
-		registration.reuseBlank = existing.session.reset
-		registration.previousSelection = &remoteTabOpenSelection{
-			session: existing.session, topicTitle: existing.topicTitle,
-			currentPath: existing.routing.currentPath,
-			pending:     cloneRemotePendingEvents(existing.pendingEvents), runtime: existing.runtime,
+	existing.HostLabel = hostLabel
+	if registration.Selection != nil {
+		registration.ReuseBlank = existing.Session.Reset
+		registration.PreviousSelection = &remoteTabOpenSelection{
+			Session: existing.Session, TopicTitle: existing.TopicTitle,
+			CurrentPath: existing.Routing.CurrentPath,
+			Pending:     cloneRemotePendingEvents(existing.PendingEvents), Runtime: existing.Runtime,
 		}
 		// A ready selection commits its provisional identity before its async
 		// /resume starts. If another click wins first, restore the snapshot Serve
 		// still owns before committing the newer provisional identity.
-		pending := existing.pendingSelection
-		if pending != nil && pending.identityCommitted && pending.previous != nil {
-			restoreRemoteTabOpenSelectionLocked(existing, pending.previous)
-			registration.previousSelection = pending.previous
-			registration.reuseBlank = pending.previous.session.reset
+		pending := existing.PendingSelection
+		if pending != nil && pending.IdentityCommitted && pending.Previous != nil {
+			restoreRemoteTabOpenSelectionLocked(existing, pending.Previous)
+			registration.PreviousSelection = pending.Previous
+			registration.ReuseBlank = pending.Previous.Session.Reset
 		}
-		existing.selectionRevision++
-		registration.selection.revision = existing.selectionRevision
-		registration.selection.reuseBlank = registration.reuseBlank
-		registration.selection.previous = registration.previousSelection
-		if registration.previousSelection != nil {
-			registration.previousSelection.revision = existing.selectionRevision
+		existing.SelectionRevision++
+		registration.Selection.Revision = existing.SelectionRevision
+		registration.Selection.ReuseBlank = registration.ReuseBlank
+		registration.Selection.Previous = registration.PreviousSelection
+		if registration.PreviousSelection != nil {
+			registration.PreviousSelection.Revision = existing.SelectionRevision
 		}
-		if existing.state == "connecting" || existing.state == "reconnecting" {
-			registration.selection.deferred = true
-			existing.pendingSelection = registration.selection
+		if existing.State == "connecting" || existing.State == "reconnecting" {
+			registration.Selection.Deferred = true
+			existing.PendingSelection = registration.Selection
 			return true
 		}
-		existing.pendingSelection = nil
+		existing.PendingSelection = nil
 	}
-	if registration.commitSelection {
-		existing.session.newSession = opts.NewSession
-		existing.session.name = strings.TrimSpace(opts.SessionName)
-		existing.session.path = strings.TrimSpace(opts.SessionPath)
+	if registration.CommitSelection {
+		existing.Session.NewSession = opts.NewSession
+		existing.Session.Name = strings.TrimSpace(opts.SessionName)
+		existing.Session.Path = strings.TrimSpace(opts.SessionPath)
 		if title := strings.TrimSpace(opts.SessionTitle); title != "" {
-			existing.topicTitle = title
+			existing.TopicTitle = title
 		}
-		if existing.session.newSession {
+		if existing.Session.NewSession {
 			commitRemoteTabAttachRoute(existing, "", true)
-		} else if existing.session.path != "" {
-			commitRemoteTabAttachRoute(existing, existing.session.path, false)
+		} else if existing.Session.Path != "" {
+			commitRemoteTabAttachRoute(existing, existing.Session.Path, false)
 		}
-		if existing.state == "ready" {
-			registration.selection.identityCommitted = true
-			existing.pendingSelection = registration.selection
+		if existing.State == "ready" {
+			registration.Selection.IdentityCommitted = true
+			existing.PendingSelection = registration.Selection
 		}
-		existing.err = ""
+		existing.Err = ""
 	}
-	if registration.revive {
-		existing.state = "connecting"
-		existing.err = ""
+	if registration.Revive {
+		existing.State = "connecting"
+		existing.Err = ""
 	}
 	return true
 }
@@ -331,56 +225,56 @@ func (a *App) OpenRemoteProjectTab(hostID, workspace string, opts RemoteTabOpenO
 		title = remoteWorkspaceName(workspace)
 	}
 	tab := &remoteTab{
-		id: tabID, ref: ref, state: "connecting",
-		session:   remoteTabSessionState{newSession: opts.NewSession, name: strings.TrimSpace(opts.SessionName), path: strings.TrimSpace(opts.SessionPath)},
-		hostLabel: host.Name, topicTitle: title, model: model,
-		routing: remoteTabSessionRouting{currentPath: strings.TrimSpace(opts.SessionPath), running: map[string]bool{}},
+		Id: tabID, Ref: ref, State: "connecting",
+		Session:   remoteTabSessionState{NewSession: opts.NewSession, Name: strings.TrimSpace(opts.SessionName), Path: strings.TrimSpace(opts.SessionPath)},
+		HostLabel: host.Name, TopicTitle: title, Model: model,
+		Routing: remoteTabSessionRouting{CurrentPath: strings.TrimSpace(opts.SessionPath), Running: map[string]bool{}},
 	}
 
 	// Reuse-or-insert is atomic so concurrent opens cannot create two sessions.
 	registration := a.registerRemoteTabOpen(tab, host.Name, opts)
-	for _, cancel := range registration.retired {
+	for _, cancel := range registration.Retired {
 		cancel()
 	}
-	if registration.reuseID != "" {
-		_, ok := a.remoteTabMetaSnapshot(registration.reuseID)
+	if registration.ReuseID != "" {
+		_, ok := a.remoteTabMetaSnapshot(registration.ReuseID)
 		if !ok {
-			return TabMeta{}, fmt.Errorf("remote tab %q closed while opening", registration.reuseID)
+			return TabMeta{}, fmt.Errorf("remote tab %q closed while opening", registration.ReuseID)
 		}
 		if singleSurface {
-			_, err = a.keepOnlyRemoteVisibleTab(registration.reuseID)
+			_, err = a.keepOnlyRemoteVisibleTab(registration.ReuseID)
 			if err != nil {
 				return TabMeta{}, err
 			}
 		}
 		if !a.commitRemoteTabOpenRegistration(&registration, host.Name, opts) {
-			return TabMeta{}, fmt.Errorf("remote tab %q closed while opening", registration.reuseID)
+			return TabMeta{}, fmt.Errorf("remote tab %q closed while opening", registration.ReuseID)
 		}
 
 		// Apply the requested session transition only after the visible-surface
 		// transaction succeeds. A snapshot failure must leave the remote Serve's
 		// current conversation untouched so retrying the navigation is safe.
-		if registration.revive {
-			a.emitRemoteTabState(registration.reuseID, "connecting", "")
-			procutil.GoRemoteTabSafe(&a.remoteTabTasks, "remoteTabServe", func() { a.bootstrapRemoteTab(registration.reuseID, hostID, workspace) }, a.panicSink)
-		} else if registration.selection != nil && registration.selection.deferred {
+		if registration.Revive {
+			a.emitRemoteTabState(registration.ReuseID, "connecting", "")
+			procutil.GoRemoteTabSafe(&a.remoteTabTasks, "remoteTabServe", func() { a.bootstrapRemoteTab(registration.ReuseID, hostID, workspace) }, a.panicSink)
+		} else if registration.Selection != nil && registration.Selection.Deferred {
 			// The reconnect/attach path applies the latest selection after ready.
 		} else if name := strings.TrimSpace(opts.SessionName); name != "" || strings.TrimSpace(opts.SessionPath) != "" {
-			a.resumeRemoteTabOpenAsync(registration.reuseID, name, opts.SessionPath, opts.SessionTitle, registration.previousSelection)
+			a.resumeRemoteTabOpenAsync(registration.ReuseID, name, opts.SessionPath, opts.SessionTitle, registration.PreviousSelection)
 		} else {
 			// Reuse the pending blank like EnsureBlankTab does locally; only
 			// reset again once the current session earned content.
-			if opts.NewSession && !registration.reuseBlank {
-				if err := a.resetRemoteTabSession(registration.reuseID); err != nil {
+			if opts.NewSession && !registration.ReuseBlank {
+				if err := a.resetRemoteTabSession(registration.ReuseID); err != nil {
 					return TabMeta{}, err
 				}
 			}
 		}
-		meta, ok := a.remoteTabMetaSnapshot(registration.reuseID)
+		meta, ok := a.remoteTabMetaSnapshot(registration.ReuseID)
 		if !ok {
-			return TabMeta{}, fmt.Errorf("remote tab %q closed while opening", registration.reuseID)
+			return TabMeta{}, fmt.Errorf("remote tab %q closed while opening", registration.ReuseID)
 		}
-		a.activateRemoteTab(registration.reuseID, meta)
+		a.activateRemoteTab(registration.ReuseID, meta)
 		a.saveTabsFromRemote()
 		return meta, nil
 	}
@@ -454,18 +348,18 @@ func (a *App) restoreRemoteTabShells(f desktopTabsFile) {
 		sessionName := strings.TrimSpace(entry.SessionName)
 		sessionPath := strings.TrimSpace(entry.SessionPath)
 		restored := &remoteTab{
-			id: id, ref: RemoteTabRef{HostID: hostID, Workspace: ws},
-			state: "disconnected",
-			session: remoteTabSessionState{
-				newSession: entry.SessionReset || sessionName == "" && sessionPath == "",
-				name:       sessionName,
-				path:       sessionPath,
-				reset:      entry.SessionReset,
+			Id: id, Ref: RemoteTabRef{HostID: hostID, Workspace: ws},
+			State: "disconnected",
+			Session: remoteTabSessionState{
+				NewSession: entry.SessionReset || sessionName == "" && sessionPath == "",
+				Name:       sessionName,
+				Path:       sessionPath,
+				Reset:      entry.SessionReset,
 			},
-			hostLabel: hostLabel, topicTitle: title, model: model,
-			routing: remoteTabSessionRouting{currentPath: sessionPath, running: map[string]bool{}},
+			HostLabel: hostLabel, TopicTitle: title, Model: model,
+			Routing: remoteTabSessionRouting{CurrentPath: sessionPath, Running: map[string]bool{}},
 		}
-		restored.modelSeq = remoteTabModelSeq.Add(1)
+		restored.ModelSeq = remoteTabModelSeq.Add(1)
 		a.remoteTabs[id] = restored
 		restoredIDs[id] = true
 	}
@@ -534,34 +428,34 @@ func (a *App) snapshotActiveLocalBeforeRemote() error {
 // create and reuse paths share it so both return identical metas. RemoteState
 // seeds the surface before any state event arrives this run (restored shells).
 func remoteTabMetaLocked(tab *remoteTab) TabMeta {
-	label := tab.hostLabel
-	if strings.TrimSpace(tab.model) != "" {
-		label = tab.model
+	label := tab.HostLabel
+	if strings.TrimSpace(tab.Model) != "" {
+		label = tab.Model
 	}
-	ref := tab.ref
+	ref := tab.Ref
 	return TabMeta{
-		ID:              tab.id,
+		ID:              tab.Id,
 		Scope:           "project",
-		WorkspaceRoot:   tab.ref.Workspace,
-		WorkspaceName:   remoteWorkspaceName(tab.ref.Workspace),
+		WorkspaceRoot:   tab.Ref.Workspace,
+		WorkspaceName:   remoteWorkspaceName(tab.Ref.Workspace),
 		TopicID:         remoteTabTopicID(tab),
-		TopicTitle:      tab.topicTitle,
-		SessionPath:     tab.session.path,
+		TopicTitle:      tab.TopicTitle,
+		SessionPath:     tab.Session.Path,
 		Label:           label,
 		Mode:            "normal",
 		Active:          true,
-		Cwd:             tab.ref.Workspace,
+		Cwd:             tab.Ref.Workspace,
 		Remote:          &ref,
-		RemoteState:     tab.state,
-		Ready:           tab.state == "ready",
-		Running:         tab.runtime.running || tab.runtime.pendingPrompt || tab.runtime.backgroundJobs > 0,
-		TurnStartedAt:   tab.runtime.turnStartedAt,
-		PendingPrompt:   tab.runtime.pendingPrompt,
-		BackgroundJobs:  tab.runtime.backgroundJobs,
-		CancelRequested: tab.runtime.cancelRequested,
-		Cancellable:     tab.runtime.cancellable,
-		ReadOnly:        tab.session.takenOver,
-		TakenOver:       tab.session.takenOver,
+		RemoteState:     tab.State,
+		Ready:           tab.State == "ready",
+		Running:         tab.Runtime.Running || tab.Runtime.PendingPrompt || tab.Runtime.BackgroundJobs > 0,
+		TurnStartedAt:   tab.Runtime.TurnStartedAt,
+		PendingPrompt:   tab.Runtime.PendingPrompt,
+		BackgroundJobs:  tab.Runtime.BackgroundJobs,
+		CancelRequested: tab.Runtime.CancelRequested,
+		Cancellable:     tab.Runtime.Cancellable,
+		ReadOnly:        tab.Session.TakenOver,
+		TakenOver:       tab.Session.TakenOver,
 	}
 }
 
@@ -569,7 +463,7 @@ func remoteTabTopicID(tab *remoteTab) string {
 	if tab == nil {
 		return ""
 	}
-	return tab.ref.HostID + "\x00" + tab.ref.Workspace + "\x00" + tab.session.name
+	return tab.Ref.HostID + "\x00" + tab.Ref.Workspace + "\x00" + tab.Session.Name
 }
 
 func (a *App) remoteTabMetaSnapshot(tabID string) (TabMeta, bool) {
@@ -592,7 +486,7 @@ func (a *App) bootstrapRemoteTab(tabID, hostID, workspace string) {
 	a.remoteTabMu.Lock()
 	tabState := ""
 	if tab := a.remoteTabs[tabID]; tab != nil {
-		tabState = tab.state
+		tabState = tab.State
 	}
 	a.remoteTabMu.Unlock()
 	if tabState == "ready" {
@@ -639,7 +533,7 @@ func (a *App) bootstrapRemoteTab(tabID, hostID, workspace string) {
 		a.remoteTabMu.Unlock()
 		return // closed while the bootstrap was in flight
 	}
-	opts := RemoteTabOpenOptions{NewSession: openTab.session.newSession, SessionName: openTab.session.name, SessionPath: openTab.session.path, SessionTitle: openTab.topicTitle}
+	opts := RemoteTabOpenOptions{NewSession: openTab.Session.NewSession, SessionName: openTab.Session.Name, SessionPath: openTab.Session.Path, SessionTitle: openTab.TopicTitle}
 	a.remoteTabMu.Unlock()
 	// ctx outlives the call: the pump derives from it, while the handshake
 	// and session entry inside run under a bounded sub-context.
@@ -649,7 +543,7 @@ func (a *App) bootstrapRemoteTab(tabID, hostID, workspace string) {
 		// pre-attach failure should transition the original connecting shell.
 		a.remoteTabMu.Lock()
 		current := a.remoteTabs[tabID]
-		connecting := current != nil && current.state == "connecting"
+		connecting := current != nil && current.State == "connecting"
 		a.remoteTabMu.Unlock()
 		if connecting {
 			a.emitRemoteTabState(tabID, "error", err.Error())
@@ -662,17 +556,17 @@ func (a *App) bootstrapRemoteTab(tabID, hostID, workspace string) {
 		a.remoteTabMu.Unlock()
 		return
 	}
-	gen := openTab.gen
-	if openTab.attachedGen != gen || openTab.state != "connecting" {
+	gen := openTab.Gen
+	if openTab.AttachedGen != gen || openTab.State != "connecting" {
 		a.remoteTabMu.Unlock()
 		return
 	}
-	openTab.session.reset = entered && opts.NewSession
-	freshSession := openTab.session.reset
+	openTab.Session.Reset = entered && opts.NewSession
+	freshSession := openTab.Session.Reset
 	if freshSession {
 		// A bootstrapped fresh session carries the localized default title,
 		// same as the live-tab reset path.
-		openTab.topicTitle = a.localizedDefaultTopicTitle()
+		openTab.TopicTitle = a.localizedDefaultTopicTitle()
 	}
 	a.remoteTabMu.Unlock()
 	if !a.publishRemoteTabAttachedReady(tabID, gen) {
@@ -682,18 +576,18 @@ func (a *App) bootstrapRemoteTab(tabID, hostID, workspace string) {
 		// A fresh session has no transcript in /sessions until its first save.
 		// The ready-only event does not refresh that listing, so publish the
 		// current ready meta in route/status order to prevent stale overwrites.
-		openTab.routeEventMu.Lock()
+		openTab.RouteEventMu.Lock()
 		a.remoteTabMu.Lock()
 		current := a.remoteTabs[tabID]
-		if current != openTab || current.gen != gen || current.state != "ready" {
+		if current != openTab || current.Gen != gen || current.State != "ready" {
 			a.remoteTabMu.Unlock()
-			openTab.routeEventMu.Unlock()
+			openTab.RouteEventMu.Unlock()
 			return
 		}
 		meta := remoteTabMetaLocked(current)
 		a.remoteTabMu.Unlock()
 		a.emitRemoteEvent("remote-tab:updated", meta)
-		openTab.routeEventMu.Unlock()
+		openTab.RouteEventMu.Unlock()
 	}
 	// The confirmed /events pump makes the session usable without losing prompts.
 	// Saving the explorer default is auxiliary and cannot downgrade a healthy tab.

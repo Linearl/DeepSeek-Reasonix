@@ -166,7 +166,7 @@ func TestDarwinWorkspaceWatcherMapsFlagsAndDegradesHub(t *testing.T) {
 	deadline := time.Now().Add(time.Second)
 	for time.Now().Before(deadline) {
 		app.workspaceHub.Mu.Lock()
-		degraded := r.state == "degraded" && r.allPaths
+		degraded := r.State == "degraded" && r.allPaths
 		app.workspaceHub.Mu.Unlock()
 		if degraded {
 			return

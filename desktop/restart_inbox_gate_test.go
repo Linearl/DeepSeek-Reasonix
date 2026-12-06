@@ -357,7 +357,7 @@ func TestUnattendedGateDialOffKept(t *testing.T) {
 // 不踢派发不结算不留痕（防止恢复点变成常驻扰动源）。
 func TestUnattendedNoGateIsNoop(t *testing.T) {
 	isolateDesktopUserDirs(t)
-	session := filepath.Join(t.TempDir(), "fresh.session.jsonl")
+	session := filepath.Join(t.TempDir(), "fresh.Session.jsonl")
 	st := openGateStore(t, session)
 	t.Cleanup(st.Close)
 	enqueueGateItem(t, st, "普通排队条目（无重启门）")

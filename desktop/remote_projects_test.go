@@ -167,7 +167,7 @@ func TestBootstrapNewSessionPublishesTabUpdateForSidebarBlankRow(t *testing.T) {
 	}
 
 	a.remoteTabMu.Lock()
-	reset := a.remoteTabs[meta.ID].session.reset
+	reset := a.remoteTabs[meta.ID].Session.Reset
 	a.remoteTabMu.Unlock()
 	if !reset {
 		t.Fatal("bootstrap did not mark the fresh session as reset")
@@ -187,7 +187,7 @@ func TestBootstrapNewSessionPublishesTabUpdateForSidebarBlankRow(t *testing.T) {
 		t.Fatal(err)
 	}
 	a.remoteTabMu.Lock()
-	reset = a.remoteTabs[meta.ID].session.reset
+	reset = a.remoteTabs[meta.ID].Session.Reset
 	a.remoteTabMu.Unlock()
 	if reset {
 		t.Fatal("named status did not clear the fresh-session reset marker")

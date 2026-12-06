@@ -30,11 +30,11 @@ func TestRemoteToolRecoveryKeepsIdentityAndNeverReplaysUnknownPost(t *testing.T)
 		return nil, errors.New("response lost after commit")
 	})}
 	a, tab := remoteRuntimeTestApp(client)
-	v, err := a.GetToolRecoveryForTab(tab.id)
+	v, err := a.GetToolRecoveryForTab(tab.Id)
 	if err != nil {
 		t.Fatal(err)
 	}
-	_, err = a.ResolveToolRecoveryForTab(tab.id, control.ToolRecoveryRequest{SessionPath: v.SessionPath, RuntimeEpoch: v.RuntimeEpoch, Revision: v.Revision, AttemptID: "attempt", InspectionID: "inspection", Action: "confirm"})
+	_, err = a.ResolveToolRecoveryForTab(tab.Id, control.ToolRecoveryRequest{SessionPath: v.SessionPath, RuntimeEpoch: v.RuntimeEpoch, Revision: v.Revision, AttemptID: "attempt", InspectionID: "inspection", Action: "confirm"})
 	if err == nil || posts != 1 {
 		t.Fatalf("unknown post replayed: posts=%d err=%v", posts, err)
 	}
@@ -45,7 +45,7 @@ func TestRemoteToolRecoveryRejectsOtherSessionSnapshot(t *testing.T) {
 		return remoteRuntimeTestResponse(req, 200, `{"sessionPath":"/different","runtimeEpoch":"epoch","revision":"revision","calls":[]}`), nil
 	})}
 	a, tab := remoteRuntimeTestApp(client)
-	if _, err := a.GetToolRecoveryForTab(tab.id); err == nil {
+	if _, err := a.GetToolRecoveryForTab(tab.Id); err == nil {
 		t.Fatal("another session's snapshot was accepted")
 	}
 }

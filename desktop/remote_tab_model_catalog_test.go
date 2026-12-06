@@ -48,11 +48,11 @@ func TestSetModelForTabRemoteCredentialPostsServeModel(t *testing.T) {
 	a.remoteTabMu.Lock()
 	model, activeID := "", a.remoteTabLayout.ActiveID
 	if tab := a.remoteTabs[meta.ID]; tab != nil {
-		model = tab.model
+		model = tab.Model
 	}
 	a.remoteTabMu.Unlock()
 	if model != "remote/chat" {
-		t.Fatalf("tab.model = %q, want remote/chat", model)
+		t.Fatalf("tab.Model = %q, want remote/chat", model)
 	}
 	if activeID != "other-tab" {
 		t.Fatalf("completed model switch reactivated %q, want other-tab to stay active", activeID)
@@ -90,7 +90,7 @@ func TestModelsForTabRemoteCredentialHostOffersServeCatalog(t *testing.T) {
 	cleanupRemoteTabPumps(t, a)
 	meta := openReadyRemoteTab(t, a, RemoteTabOpenOptions{NewSession: true})
 	a.remoteTabMu.Lock()
-	seeded := a.remoteTabs[meta.ID].model
+	seeded := a.remoteTabs[meta.ID].Model
 	a.remoteTabMu.Unlock()
 	if seeded != "" {
 		t.Fatalf("remote-credential tab seeded desktop model %q", seeded)
@@ -99,7 +99,7 @@ func TestModelsForTabRemoteCredentialHostOffersServeCatalog(t *testing.T) {
 		t.Fatalf("RemoteTabSnapshot: %v", err)
 	}
 	a.remoteTabMu.Lock()
-	adopted := a.remoteTabs[meta.ID].model
+	adopted := a.remoteTabs[meta.ID].Model
 	a.remoteTabMu.Unlock()
 	if adopted != "remote/chat" {
 		t.Fatalf("remote-credential tab model = %q, want Serve active ref", adopted)
@@ -148,10 +148,10 @@ func TestSetRemoteTabModelFailureKeepsPreviousModel(t *testing.T) {
 	a.remoteTabMu.Lock()
 	model := ""
 	if tab := a.remoteTabs[meta.ID]; tab != nil {
-		model = tab.model
+		model = tab.Model
 	}
 	a.remoteTabMu.Unlock()
 	if model != "deepseek/deepseek-v4-flash" {
-		t.Fatalf("tab.model = %q, want the untouched previous model", model)
+		t.Fatalf("tab.Model = %q, want the untouched previous model", model)
 	}
 }

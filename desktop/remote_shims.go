@@ -22,6 +22,15 @@ type RemoteServerView = desktopremote.RemoteServerView
 type RemoteProjectView = desktopremote.RemoteProjectView
 type LegacyWorkbenchDataView = desktopremote.LegacyWorkbenchDataView
 type remoteKernel = desktopremote.Kernel
+type remoteTab = desktopremote.Tab
+type remoteTabRuntimeState = desktopremote.TabRuntimeState
+type remoteTabSessionState = desktopremote.TabSessionState
+type remoteTabTitleRefreshState = desktopremote.TabTitleRefreshState
+type remoteTabOpenRegistration = desktopremote.TabOpenRegistration
+type remoteTabOpenSelection = desktopremote.TabOpenSelection
+type remoteTabSessionRouting = desktopremote.TabSessionRouting
+type remoteTabPendingOpenSelection = desktopremote.TabPendingOpenSelection
+type remoteModelApplicationState = desktopremote.TabModelApplicationState
 type remotePrefs = desktopremote.RemotePrefs
 
 var downloadRemoteCLIBinary = desktopremote.DownloadRemoteCLIBinary

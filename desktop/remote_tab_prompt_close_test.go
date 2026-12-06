@@ -13,8 +13,8 @@ func TestExpireRemotePendingPromptEventClearsCachedPanel(t *testing.T) {
 	meta := TabMeta{ID: "tab-536"}
 	a.remoteTabMu.Lock()
 	a.remoteTabs[meta.ID] = &remoteTab{
-		runtime: remoteTabRuntimeState{pendingPrompt: true, cancellable: true},
-		pendingEvents: map[string]json.RawMessage{
+		Runtime: remoteTabRuntimeState{PendingPrompt: true, Cancellable: true},
+		PendingEvents: map[string]json.RawMessage{
 			"ask_request:3":      json.RawMessage(`{"kind":"ask_request","ask":{"id":"3"}}`),
 			"approval_request:5": json.RawMessage(`{"kind":"approval_request","approval":{"id":"5"}}`),
 		},
@@ -25,9 +25,9 @@ func TestExpireRemotePendingPromptEventClearsCachedPanel(t *testing.T) {
 	a.expireRemotePendingPromptEvent(meta.ID, 1, json.RawMessage(`{"kind":"prompt_closed","promptKind":"ask","promptId":"3"}`))
 	a.remoteTabMu.Lock()
 	tab := a.remoteTabs[meta.ID]
-	_, askLeft := tab.pendingEvents["ask_request:3"]
-	_, approvalLeft := tab.pendingEvents["approval_request:5"]
-	prompt := tab.runtime.pendingPrompt
+	_, askLeft := tab.PendingEvents["ask_request:3"]
+	_, approvalLeft := tab.PendingEvents["approval_request:5"]
+	prompt := tab.Runtime.PendingPrompt
 	a.remoteTabMu.Unlock()
 	if askLeft {
 		t.Fatal("prompt_closed(ask) 后 ask_request 缓存仍在，重连会复活死面板")
@@ -43,8 +43,8 @@ func TestExpireRemotePendingPromptEventClearsCachedPanel(t *testing.T) {
 	// pendingPrompt 随之归零。
 	a.expireRemotePendingPromptEvent(meta.ID, 1, json.RawMessage(`{"kind":"prompt_closed","promptKind":"approval","itemId":"5"}`))
 	a.remoteTabMu.Lock()
-	pending := len(a.remoteTabs[meta.ID].pendingEvents)
-	prompt = a.remoteTabs[meta.ID].runtime.pendingPrompt
+	pending := len(a.remoteTabs[meta.ID].PendingEvents)
+	prompt = a.remoteTabs[meta.ID].Runtime.PendingPrompt
 	a.remoteTabMu.Unlock()
 	if pending != 0 {
 		t.Fatalf("缓存剩 %d 条，want 0", pending)
@@ -56,7 +56,7 @@ func TestExpireRemotePendingPromptEventClearsCachedPanel(t *testing.T) {
 	// 缺 id/缺 kind 的坏帧是 fail-safe 无操作（保持 536 前行为）。
 	a.expireRemotePendingPromptEvent(meta.ID, 1, json.RawMessage(`{"kind":"prompt_closed"}`))
 	a.remoteTabMu.Lock()
-	pending = len(a.remoteTabs[meta.ID].pendingEvents)
+	pending = len(a.remoteTabs[meta.ID].PendingEvents)
 	a.remoteTabMu.Unlock()
 	if pending != 0 {
 		t.Fatalf("坏帧不得改缓存状态：剩 %d 条", pending)

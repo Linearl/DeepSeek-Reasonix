@@ -99,11 +99,11 @@ func (m *desktopRemoteManager) SwitchCredentialProxyModel(ctx context.Context, h
 	}
 	app.remoteTabMu.Lock()
 	for _, tab := range app.remoteTabs {
-		if tab != nil && tab.ref.HostID == hostID && tab.ref.Workspace == workspace && tab.routing.currentPath == expectedPath {
-			tab.settings.revision = bundle.Revision
-			tab.settings.failure = ""
-			tab.settings.generation = tab.gen
-			tab.settings.sessionPath = expectedPath
+		if tab != nil && tab.Ref.HostID == hostID && tab.Ref.Workspace == workspace && tab.Routing.CurrentPath == expectedPath {
+			tab.Settings.Revision = bundle.Revision
+			tab.Settings.Failure = ""
+			tab.Settings.Generation = tab.Gen
+			tab.Settings.SessionPath = expectedPath
 		}
 	}
 	app.remoteTabMu.Unlock()

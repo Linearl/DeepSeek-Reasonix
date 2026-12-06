@@ -33,52 +33,52 @@ func probeRemoteTabFrame(frame string) (kind, path string, current, reset bool) 
 
 func (a *App) beginRemoteTabProvisionalResume(tabID string, tab *remoteTab, client *http.Client, gen uint64, targetPath string) remoteTabProvisionalResume {
 	route := remoteTabProvisionalResume{targetPath: strings.TrimSpace(targetPath)}
-	tab.routeEventMu.Lock()
-	defer tab.routeEventMu.Unlock()
+	tab.RouteEventMu.Lock()
+	defer tab.RouteEventMu.Unlock()
 	a.remoteTabMu.Lock()
 	defer a.remoteTabMu.Unlock()
 	current := a.remoteTabs[tabID]
-	if current != tab || current.client != client || current.gen != gen || current.state != "ready" {
+	if current != tab || current.Client != client || current.Gen != gen || current.State != "ready" {
 		return route
 	}
-	route.selectionRevision = current.selectionRevision
-	route.previousPath = current.routing.currentPath
-	route.pathRevision = current.routing.pathRevision
+	route.selectionRevision = current.SelectionRevision
+	route.previousPath = current.Routing.CurrentPath
+	route.pathRevision = current.Routing.PathRevision
 	if route.targetPath == route.previousPath {
 		return route
 	}
-	route.previousPending = cloneRemotePendingEvents(current.pendingEvents)
-	route.previousRuntime = current.runtime
+	route.previousPending = cloneRemotePendingEvents(current.PendingEvents)
+	route.previousRuntime = current.Runtime
 	route.active = true
-	current.routing.currentPath = route.targetPath
-	current.routing.pathRevision++
-	current.routing.rehydratingPath = route.targetPath
-	current.routing.rehydratingFrames = nil
-	current.routing.revision++
+	current.Routing.CurrentPath = route.targetPath
+	current.Routing.PathRevision++
+	current.Routing.RehydratingPath = route.targetPath
+	current.Routing.RehydratingFrames = nil
+	current.Routing.Revision++
 	resetRemoteTabForegroundRuntimeLocked(current)
-	current.runtime.running = current.routing.running[route.targetPath]
-	current.runtime.cancellable = current.runtime.running
+	current.Runtime.Running = current.Routing.Running[route.targetPath]
+	current.Runtime.Cancellable = current.Runtime.Running
 	return route
 }
 
 func (a *App) rollbackRemoteTabProvisionalResume(tabID string, tab *remoteTab, client *http.Client, gen uint64, route remoteTabProvisionalResume) bool {
-	tab.routeEventMu.Lock()
-	defer tab.routeEventMu.Unlock()
+	tab.RouteEventMu.Lock()
+	defer tab.RouteEventMu.Unlock()
 	a.remoteTabMu.Lock()
 	defer a.remoteTabMu.Unlock()
 	current := a.remoteTabs[tabID]
-	if current != tab || current.client != client || current.gen != gen || current.state != "ready" ||
-		current.selectionRevision != route.selectionRevision ||
-		current.routing.currentPath != route.targetPath {
+	if current != tab || current.Client != client || current.Gen != gen || current.State != "ready" ||
+		current.SelectionRevision != route.selectionRevision ||
+		current.Routing.CurrentPath != route.targetPath {
 		return false
 	}
 	if !route.active {
 		// Re-selecting the already current session creates no rehydration epoch.
 		// The path revision still proves whether this failed request owns the
 		// visible route or a newer adoption has already superseded it.
-		return current.routing.pathRevision == route.pathRevision
+		return current.Routing.PathRevision == route.pathRevision
 	}
-	if current.routing.rehydratingPath != route.targetPath {
+	if current.Routing.RehydratingPath != route.targetPath {
 		return false
 	}
 	restoreRemoteTabProvisionalRouteLocked(current, route)
@@ -86,15 +86,15 @@ func (a *App) rollbackRemoteTabProvisionalResume(tabID string, tab *remoteTab, c
 }
 
 func restoreRemoteTabProvisionalRouteLocked(current *remoteTab, route remoteTabProvisionalResume) {
-	current.routing.currentPath = route.previousPath
-	current.routing.pathRevision++
-	current.routing.rehydratingPath = ""
-	current.routing.rehydratingFrames = nil
-	current.routing.revision++
-	current.pendingEvents = route.previousPending
+	current.Routing.CurrentPath = route.previousPath
+	current.Routing.PathRevision++
+	current.Routing.RehydratingPath = ""
+	current.Routing.RehydratingFrames = nil
+	current.Routing.Revision++
+	current.PendingEvents = route.previousPending
 	restoredRuntime := route.previousRuntime
-	restoredRuntime.revision = max(current.runtime.revision, route.previousRuntime.revision) + 1
-	current.runtime = restoredRuntime
+	restoredRuntime.Revision = max(current.Runtime.Revision, route.previousRuntime.Revision) + 1
+	current.Runtime = restoredRuntime
 }
 
 // reconcileRemoteTabRejectedResume installs the route Serve reports after an
@@ -104,40 +104,40 @@ func restoreRemoteTabProvisionalRouteLocked(current *remoteTab, route remoteTabP
 // commits rejection and any pre-open restoration before publishing its error.
 func (a *App) reconcileRemoteTabRejectedResume(tabID string, tab *remoteTab, client *http.Client, gen uint64, route remoteTabProvisionalResume, authoritative serveSessionEntry, resumeErr error) bool {
 	authoritative.Path = strings.TrimSpace(authoritative.Path)
-	if authoritative.Path == route.previousPath || route.previousSelection != nil && authoritative.Path == route.previousSelection.currentPath {
+	if authoritative.Path == route.previousPath || route.previousSelection != nil && authoritative.Path == route.previousSelection.CurrentPath {
 		return a.completeRemoteTabResumeFailure(tabID, tab, client, gen, route, resumeErr.Error())
 	}
-	tab.routeEventMu.Lock()
-	defer tab.routeEventMu.Unlock()
+	tab.RouteEventMu.Lock()
+	defer tab.RouteEventMu.Unlock()
 	a.remoteTabMu.Lock()
 	current := a.remoteTabs[tabID]
-	if current != tab || current.client != client || current.gen != gen || current.state != "ready" ||
-		current.selectionRevision != route.selectionRevision ||
-		current.routing.currentPath != route.targetPath ||
-		route.active && current.routing.rehydratingPath != route.targetPath ||
-		!route.active && current.routing.pathRevision != route.pathRevision {
+	if current != tab || current.Client != client || current.Gen != gen || current.State != "ready" ||
+		current.SelectionRevision != route.selectionRevision ||
+		current.Routing.CurrentPath != route.targetPath ||
+		route.active && current.Routing.RehydratingPath != route.targetPath ||
+		!route.active && current.Routing.PathRevision != route.pathRevision {
 		a.remoteTabMu.Unlock()
 		return true
 	}
 	if !adoptRemoteTabSessionPathLocked(current, authoritative.Path) {
-		current.routing.rehydratingPath = ""
-		current.routing.rehydratingFrames = nil
+		current.Routing.RehydratingPath = ""
+		current.Routing.RehydratingFrames = nil
 	}
-	current.session.name = strings.TrimSpace(authoritative.Name)
-	current.session.path = authoritative.Path
-	current.session.takenOver = authoritative.TakenOver
-	current.session.newSession = false
-	current.session.reset = false
-	current.runtime.running = authoritative.Running || current.routing.running[authoritative.Path]
-	current.runtime.cancellable = current.runtime.running
+	current.Session.Name = strings.TrimSpace(authoritative.Name)
+	current.Session.Path = authoritative.Path
+	current.Session.TakenOver = authoritative.TakenOver
+	current.Session.NewSession = false
+	current.Session.Reset = false
+	current.Runtime.Running = authoritative.Running || current.Routing.Running[authoritative.Path]
+	current.Runtime.Cancellable = current.Runtime.Running
 	title := strings.TrimSpace(authoritative.Title)
 	if title == "" {
 		title = strings.TrimSpace(authoritative.Name)
 	}
 	if title == "" {
-		title = remoteWorkspaceName(current.ref.Workspace)
+		title = remoteWorkspaceName(current.Ref.Workspace)
 	}
-	current.topicTitle = title
+	current.TopicTitle = title
 	meta := remoteTabMetaLocked(current)
 	a.remoteTabMu.Unlock()
 	a.emitRemoteEvent("remote-tab:updated", meta)
@@ -152,25 +152,25 @@ func (a *App) commitRemoteTabResume(tabID string, tab *remoteTab, client *http.C
 	a.remoteTabMu.Lock()
 	defer a.remoteTabMu.Unlock()
 	current := a.remoteTabs[tabID]
-	if current != tab || current.client != client || current.gen != gen || current.state != "ready" ||
-		current.routing.currentPath != route.targetPath ||
-		route.active && current.routing.rehydratingPath != route.targetPath ||
-		!route.active && current.routing.pathRevision != route.pathRevision {
+	if current != tab || current.Client != client || current.Gen != gen || current.State != "ready" ||
+		current.Routing.CurrentPath != route.targetPath ||
+		route.active && current.Routing.RehydratingPath != route.targetPath ||
+		!route.active && current.Routing.PathRevision != route.pathRevision {
 		return TabMeta{}, false
 	}
-	current.topicTitle = title
-	current.session.reset = false
-	current.session.newSession = false
-	current.session.name = strings.TrimSpace(target.Name)
-	current.session.path = target.Path
-	current.session.takenOver = target.TakenOver
-	current.routing.currentPath = target.Path
+	current.TopicTitle = title
+	current.Session.Reset = false
+	current.Session.NewSession = false
+	current.Session.Name = strings.TrimSpace(target.Name)
+	current.Session.Path = target.Path
+	current.Session.TakenOver = target.TakenOver
+	current.Routing.CurrentPath = target.Path
 	// Close the provisional routing epoch so a listing that began while
 	// /resume was in flight cannot publish its pre-switch snapshot afterward.
-	current.routing.revision++
-	current.runtime.revision++
-	current.runtime.running = current.runtime.running || target.Running || current.routing.running[target.Path]
-	current.runtime.cancellable = current.runtime.cancellable || current.runtime.running
+	current.Routing.Revision++
+	current.Runtime.Revision++
+	current.Runtime.Running = current.Runtime.Running || target.Running || current.Routing.Running[target.Path]
+	current.Runtime.Cancellable = current.Runtime.Cancellable || current.Runtime.Running
 	return remoteTabMetaLocked(current), true
 }
 
@@ -179,8 +179,8 @@ func (a *App) commitRemoteTabResume(tabID string, tab *remoteTab, client *http.C
 // fence a newer session_changed adoption could publish between those steps and
 // then be overwritten by the older resume metadata.
 func (a *App) commitAndPublishRemoteTabResume(tabID string, tab *remoteTab, client *http.Client, gen uint64, route remoteTabProvisionalResume, target serveSessionEntry, title string) bool {
-	tab.routeEventMu.Lock()
-	defer tab.routeEventMu.Unlock()
+	tab.RouteEventMu.Lock()
+	defer tab.RouteEventMu.Unlock()
 	meta, committed := a.commitRemoteTabResume(tabID, tab, client, gen, route, target, title)
 	if !committed {
 		return false
@@ -198,12 +198,12 @@ func (a *App) publishRemoteTabResumeReady(tabID string, tab *remoteTab, client *
 	// Keep the ready barrier and the complete buffered drain in one ordered
 	// route-publication epoch. A later session adoption waits until every frame
 	// from this snapshot is visible, then publishes its own ready barrier.
-	tab.routeEventMu.Lock()
-	defer tab.routeEventMu.Unlock()
+	tab.RouteEventMu.Lock()
+	defer tab.RouteEventMu.Unlock()
 	a.publishRemoteTabResumeReadyLocked(tabID, tab, client, gen, route)
 }
 
-// publishRemoteTabResumeReadyLocked publishes while tab.routeEventMu is held.
+// publishRemoteTabResumeReadyLocked publishes while tab.RouteEventMu is held.
 func (a *App) publishRemoteTabResumeReadyLocked(tabID string, tab *remoteTab, client *http.Client, gen uint64, route remoteTabProvisionalResume) {
 	if !a.transitionRemoteTabStateLocked(tab, gen, "ready", "ready", "") {
 		return
@@ -211,17 +211,17 @@ func (a *App) publishRemoteTabResumeReadyLocked(tabID string, tab *remoteTab, cl
 	for {
 		a.remoteTabMu.Lock()
 		current := a.remoteTabs[tabID]
-		if current != tab || current.client != client || current.gen != gen || current.routing.rehydratingPath != route.targetPath {
+		if current != tab || current.Client != client || current.Gen != gen || current.Routing.RehydratingPath != route.targetPath {
 			a.remoteTabMu.Unlock()
 			return
 		}
-		frames := current.routing.rehydratingFrames
-		current.routing.rehydratingFrames = nil
+		frames := current.Routing.RehydratingFrames
+		current.Routing.RehydratingFrames = nil
 		if len(frames) == 0 {
 			// Clearing the path under the same lock that producers use closes the
 			// replay/live race: a later frame either joined this drain or observes
 			// the committed live route after every older frame was published.
-			current.routing.rehydratingPath = ""
+			current.Routing.RehydratingPath = ""
 			a.remoteTabMu.Unlock()
 			return
 		}
@@ -285,21 +285,21 @@ func (a *App) bufferRemoteTabResumeFrame(tabID string, gen uint64, sessionPath, 
 	a.remoteTabMu.Lock()
 	defer a.remoteTabMu.Unlock()
 	tab := a.remoteTabs[tabID]
-	if tab == nil || tab.gen != gen || tab.routing.rehydratingPath != sessionPath {
+	if tab == nil || tab.Gen != gen || tab.Routing.RehydratingPath != sessionPath {
 		return false
 	}
 	if key != "" {
-		tab.runtime.revision++
-		if tab.pendingEvents == nil {
-			tab.pendingEvents = make(map[string]json.RawMessage)
+		tab.Runtime.Revision++
+		if tab.PendingEvents == nil {
+			tab.PendingEvents = make(map[string]json.RawMessage)
 		}
-		tab.pendingEvents[key] = append(json.RawMessage(nil), frame...)
-		tab.runtime.pendingPrompt = true
-		tab.runtime.cancellable = true
+		tab.PendingEvents[key] = append(json.RawMessage(nil), frame...)
+		tab.Runtime.PendingPrompt = true
+		tab.Runtime.Cancellable = true
 	}
 	// Actionable frames must also cross the same fenced handoff as ordinary
 	// output. Snapshot hydration deduplicates prompt IDs against live-buffered
 	// events, while this replay closes the window after snapshot capture.
-	tab.routing.rehydratingFrames = append(tab.routing.rehydratingFrames, append(json.RawMessage(nil), frame...))
+	tab.Routing.RehydratingFrames = append(tab.Routing.RehydratingFrames, append(json.RawMessage(nil), frame...))
 	return true
 }

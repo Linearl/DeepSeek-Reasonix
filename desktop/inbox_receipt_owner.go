@@ -16,23 +16,23 @@ func (a *App) remoteReceiptTarget(original InboxTargetView) (InboxTargetView, er
 	defer a.remoteTabMu.Unlock()
 	var chosen *remoteTab
 	for _, tab := range a.remoteTabs {
-		if tab == nil || tab.ref.HostID != original.HostID || tab.ref.Workspace != original.Workspace ||
-			tab.routing.currentPath != original.SessionPath || tab.state != "ready" ||
-			tab.client == nil || tab.routing.rehydratingPath != "" {
+		if tab == nil || tab.Ref.HostID != original.HostID || tab.Ref.Workspace != original.Workspace ||
+			tab.Routing.CurrentPath != original.SessionPath || tab.State != "ready" ||
+			tab.Client == nil || tab.Routing.RehydratingPath != "" {
 			continue
 		}
-		if chosen == nil || tab.id < chosen.id || tab.id == original.TabID {
+		if chosen == nil || tab.Id < chosen.Id || tab.Id == original.TabID {
 			chosen = tab
 		}
-		if tab.id == original.TabID {
+		if tab.Id == original.TabID {
 			break
 		}
 	}
 	if chosen == nil {
 		return InboxTargetView{}, fmt.Errorf("inbox receipt session unavailable")
 	}
-	return InboxTargetView{TabID: chosen.id, SessionPath: original.SessionPath, Generation: chosen.gen,
-		Selection: chosen.selectionRevision, Remote: true, HostID: chosen.ref.HostID, Workspace: chosen.ref.Workspace}, nil
+	return InboxTargetView{TabID: chosen.Id, SessionPath: original.SessionPath, Generation: chosen.Gen,
+		Selection: chosen.SelectionRevision, Remote: true, HostID: chosen.Ref.HostID, Workspace: chosen.Ref.Workspace}, nil
 }
 
 type localReceiptOwner struct {

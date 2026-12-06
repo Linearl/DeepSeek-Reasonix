@@ -236,8 +236,8 @@ func singleCurrentServeSession(entries []serveSessionEntry) *serveSessionEntry {
 func (a *App) serveClientForRef(hostID, workspace string) (*http.Client, string, func(), error) {
 	a.remoteTabMu.Lock()
 	for _, tab := range a.remoteTabs {
-		if tab.ref.HostID == hostID && tab.ref.Workspace == workspace && tab.state == "ready" && tab.client != nil {
-			client, base := tab.client, tab.base
+		if tab.Ref.HostID == hostID && tab.Ref.Workspace == workspace && tab.State == "ready" && tab.Client != nil {
+			client, base := tab.Client, tab.Base
 			a.remoteTabMu.Unlock()
 			return client, base, func() {}, nil
 		}
@@ -380,21 +380,21 @@ func (a *App) remoteProjectSessions(ctx context.Context, client *http.Client, ba
 		}
 		var blank *RemoteSessionView
 		for _, tab := range a.remoteTabs {
-			if tab.ref.HostID != hostID || tab.ref.Workspace != workspace {
+			if tab.Ref.HostID != hostID || tab.Ref.Workspace != workspace {
 				continue
 			}
-			if tab.state != "ready" || blank != nil {
+			if tab.State != "ready" || blank != nil {
 				continue
 			}
 			// Known current path: blank while the serve listing cannot see it
 			// yet. Unknown path (a legacy /new without a path header): blank
 			// while the fresh-session marker is still set.
-			if path := tab.routing.currentPath; path != "" {
+			if path := tab.Routing.CurrentPath; path != "" {
 				if !listedPaths[path] {
-					blank = &RemoteSessionView{Name: "", Path: path, Title: tab.topicTitle, Current: true, Running: tab.runtime.running, LastActivityAt: time.Now().UnixMilli()}
+					blank = &RemoteSessionView{Name: "", Path: path, Title: tab.TopicTitle, Current: true, Running: tab.Runtime.Running, LastActivityAt: time.Now().UnixMilli()}
 				}
-			} else if tab.session.reset {
-				blank = &RemoteSessionView{Name: "", Title: tab.topicTitle, Current: true, Running: tab.runtime.running, LastActivityAt: time.Now().UnixMilli()}
+			} else if tab.Session.Reset {
+				blank = &RemoteSessionView{Name: "", Title: tab.TopicTitle, Current: true, Running: tab.Runtime.Running, LastActivityAt: time.Now().UnixMilli()}
 			}
 		}
 		a.remoteTabMu.Unlock()
@@ -421,8 +421,8 @@ listingAttempt:
 		var observedTab *remoteTab
 		var observedRevision uint64
 		for _, tab := range a.remoteTabs {
-			if tab.ref.HostID == hostID && tab.ref.Workspace == workspace {
-				observedTab, observedRevision = tab, tab.routing.revision
+			if tab.Ref.HostID == hostID && tab.Ref.Workspace == workspace {
+				observedTab, observedRevision = tab, tab.Routing.Revision
 				break
 			}
 		}
@@ -441,14 +441,14 @@ listingAttempt:
 		var routeUpdate *TabMeta
 		routeReadyBarrier := false
 		for _, tab := range a.remoteTabs {
-			if tab.ref.HostID != hostID || tab.ref.Workspace != workspace {
+			if tab.Ref.HostID != hostID || tab.Ref.Workspace != workspace {
 				continue
 			}
 			// Without a newer SSE/status revision, /sessions replaces the running
 			// cache and current route. A raced revision preserves the newer live route
 			// instead of marking both its row and the stale server row current.
-			authoritativeListing := tab == observedTab && tab.routing.revision == observedRevision
-			if !authoritativeListing && attempt < maxRaceRetries && remoteSessionRunningConflict(entries, tab.routing.running) {
+			authoritativeListing := tab == observedTab && tab.Routing.Revision == observedRevision
+			if !authoritativeListing && attempt < maxRaceRetries && remoteSessionRunningConflict(entries, tab.Routing.Running) {
 				a.remoteTabMu.Unlock()
 				unlockRoute()
 				continue listingAttempt
@@ -457,20 +457,20 @@ listingAttempt:
 				authoritative := make(map[string]bool, len(entries))
 				for _, entry := range entries {
 					authoritative[entry.Path] = entry.Running
-					if agent.CanonicalSessionPath(entry.Path) == agent.CanonicalSessionPath(tab.routing.currentPath) {
-						tab.session.takenOver = entry.TakenOver
+					if agent.CanonicalSessionPath(entry.Path) == agent.CanonicalSessionPath(tab.Routing.CurrentPath) {
+						tab.Session.TakenOver = entry.TakenOver
 					}
 				}
-				tab.routing.running = authoritative
+				tab.Routing.Running = authoritative
 				if authoritativeCurrent != nil {
 					path := strings.TrimSpace(authoritativeCurrent.Path)
 					// The listing's "current" is Serve's foreground; it must not
 					// re-route a spectator's explicitly selected session.
-					if path == tab.routing.currentPath || !tab.session.takenOver {
+					if path == tab.Routing.CurrentPath || !tab.Session.TakenOver {
 						pathChanged := adoptRemoteTabSessionPathLocked(tab, path)
-						tab.session.name = strings.TrimSpace(authoritativeCurrent.Name)
+						tab.Session.Name = strings.TrimSpace(authoritativeCurrent.Name)
 						if pathChanged {
-							tab.topicTitle = authoritativeTitle
+							tab.TopicTitle = authoritativeTitle
 							meta := remoteTabMetaLocked(tab)
 							routeUpdate = &meta
 							routeReadyBarrier = remoteTabReadyBarrier(tab, true)
@@ -480,8 +480,8 @@ listingAttempt:
 			} else {
 				preferLiveCurrent = true
 			}
-			liveCurrentPath = tab.routing.currentPath
-			maps.Copy(liveRunning, tab.routing.running)
+			liveCurrentPath = tab.Routing.CurrentPath
+			maps.Copy(liveRunning, tab.Routing.Running)
 			break
 		}
 		a.remoteTabMu.Unlock()

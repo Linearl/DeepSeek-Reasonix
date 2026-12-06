@@ -3179,7 +3179,7 @@ func (a *App) rebuildSettingTurnLocked(setting string, tab *WorkspaceTab, admiss
 }
 
 // rebuildSettingTurnLockedWithModel optionally builds the replacement for a
-// target model without changing tab.model before the swap. Provider removal
+// target model without changing tab.Model before the swap. Provider removal
 // uses this to remain failure-atomic: a failed fallback build leaves both the
 // old controller and its visible model identity untouched.
 func (a *App) rebuildSettingTurnLockedWithModel(setting string, tab *WorkspaceTab, modelOverride string, admissionHeld bool, reload bool) error {

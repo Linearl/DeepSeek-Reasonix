@@ -90,8 +90,8 @@ func TestRemoteProjectSessionsEnsureRejectsSuspendedTabClient(t *testing.T) {
 		remoteRuntime: kernel,
 		remoteTabs: map[string]*remoteTab{
 			"suspended": {
-				id: "suspended", ref: RemoteTabRef{HostID: "box", Workspace: "~/app"},
-				state: "reconnecting", client: &http.Client{}, base: "http://127.0.0.1:1",
+				Id: "suspended", Ref: RemoteTabRef{HostID: "box", Workspace: "~/app"},
+				State: "reconnecting", Client: &http.Client{}, Base: "http://127.0.0.1:1",
 			},
 		},
 	}

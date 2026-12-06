@@ -23,12 +23,12 @@ func remoteRuntimeTestSnapshot(epoch string, revision uint64, phase string) even
 }
 
 func remoteRuntimeTestApp(client *http.Client) (*App, *remoteTab) {
-	tab := &remoteTab{id: "remote-runtime", state: "ready", gen: 7, selectionRevision: 3,
-		client: client, base: "http://runtime-fixture.invalid", ref: RemoteTabRef{HostID: "fixture-host", Workspace: "/workspace"},
-		session: remoteTabSessionState{name: "current", path: runtimeRemoteTestPath},
-		routing: remoteTabSessionRouting{currentPath: runtimeRemoteTestPath, running: map[string]bool{}},
+	tab := &remoteTab{Id: "remote-runtime", State: "ready", Gen: 7, SelectionRevision: 3,
+		Client: client, Base: "http://runtime-fixture.invalid", Ref: RemoteTabRef{HostID: "fixture-host", Workspace: "/workspace"},
+		Session: remoteTabSessionState{Name: "current", Path: runtimeRemoteTestPath},
+		Routing: remoteTabSessionRouting{CurrentPath: runtimeRemoteTestPath, Running: map[string]bool{}},
 	}
-	return &App{remoteTabs: map[string]*remoteTab{tab.id: tab}}, tab
+	return &App{remoteTabs: map[string]*remoteTab{tab.Id: tab}}, tab
 }
 
 func remoteRuntimeTestResponse(req *http.Request, code int, body string) *http.Response {
@@ -66,7 +66,7 @@ func TestRemoteRuntimeStateReducerOrdersAndFencesInstances(t *testing.T) {
 	if !acceptRemoteRuntimeStateLocked(tab, runtimeRemoteTestPath, initial, true) {
 		t.Fatal("authoritative binding rejected")
 	}
-	hostRevision := tab.runtime.revision
+	hostRevision := tab.Runtime.Revision
 	for _, state := range []event.RuntimeStateSnapshot{
 		initial, remoteRuntimeTestSnapshot("epoch-a", 2, "idle"),
 		remoteRuntimeTestSnapshot("epoch-a", 3, "idle"), remoteRuntimeTestSnapshot("epoch-b", 9, "idle"),
@@ -74,23 +74,23 @@ func TestRemoteRuntimeStateReducerOrdersAndFencesInstances(t *testing.T) {
 		if acceptRemoteRuntimeStateLocked(tab, runtimeRemoteTestPath, state, false) {
 			t.Fatalf("accepted duplicate/stale/conflicting/unbound state: %+v", state)
 		}
-		if tab.runtime.snapshot != initial || tab.runtime.revision != hostRevision {
-			t.Fatalf("rejected state mutated projection: %+v", tab.runtime)
+		if tab.Runtime.Snapshot != initial || tab.Runtime.Revision != hostRevision {
+			t.Fatalf("rejected state mutated projection: %+v", tab.Runtime)
 		}
 	}
 	newer := remoteRuntimeTestSnapshot("epoch-a", 4, "idle")
-	if !acceptRemoteRuntimeStateLocked(tab, runtimeRemoteTestPath, newer, false) || tab.runtime.running {
+	if !acceptRemoteRuntimeStateLocked(tab, runtimeRemoteTestPath, newer, false) || tab.Runtime.Running {
 		t.Fatal("newer idle did not clear running")
 	}
 	background := remoteRuntimeTestSnapshot("background", 1, "executing")
 	if !acceptRemoteRuntimeStateLocked(tab, "/sessions/background.jsonl", background, true) {
 		t.Fatal("background instance registration failed")
 	}
-	if tab.runtime.snapshot != newer || !tab.routing.running["/sessions/background.jsonl"] {
+	if tab.Runtime.Snapshot != newer || !tab.Routing.Running["/sessions/background.jsonl"] {
 		t.Fatal("background runtime replaced selected session or failed to aggregate")
 	}
 	replacement := remoteRuntimeTestSnapshot("epoch-b", 1, "idle")
-	if !acceptRemoteRuntimeStateLocked(tab, runtimeRemoteTestPath, replacement, true) || tab.runtime.snapshot != replacement {
+	if !acceptRemoteRuntimeStateLocked(tab, runtimeRemoteTestPath, replacement, true) || tab.Runtime.Snapshot != replacement {
 		t.Fatal("authoritative new epoch was rejected")
 	}
 }
@@ -127,10 +127,10 @@ func TestRemoteRuntimeStateGETCannotOverwriteNewerSSE(t *testing.T) {
 			}
 			newer := remoteRuntimeTestSnapshot("epoch-a", 5, "idle")
 			frame := json.RawMessage(remoteRuntimeTestJSON(t, map[string]any{"runtimeState": newer}))
-			a.acceptRemoteRuntimeFrame(tab.id, tab.gen, runtimeRemoteTestPath, frame)
+			a.acceptRemoteRuntimeFrame(tab.Id, tab.Gen, runtimeRemoteTestPath, frame)
 			releaseGET()
 			awaitRemoteRuntimeSync(t, result)
-			if got := tab.runtime.snapshot; got != newer {
+			if got := tab.Runtime.Snapshot; got != newer {
 				t.Fatalf("late GET overwrote newer SSE: got=%+v want=%+v", got, newer)
 			}
 		})
@@ -163,19 +163,19 @@ func TestRemoteRuntimeStateGETRejectsChangedSelectionAndGeneration(t *testing.T)
 			a.remoteTabMu.Lock()
 			switch fence {
 			case "generation":
-				tab.gen++
+				tab.Gen++
 			case "selection":
-				tab.selectionRevision++
+				tab.SelectionRevision++
 			case "client":
-				tab.client = &http.Client{}
+				tab.Client = &http.Client{}
 			case "rehydration":
-				tab.routing.rehydratingPath = "/sessions/next.jsonl"
+				tab.Routing.RehydratingPath = "/sessions/next.jsonl"
 			}
 			a.remoteTabMu.Unlock()
 			releaseGET()
 			awaitRemoteRuntimeSync(t, result)
-			if tab.runtime.snapshot != initial {
-				t.Fatalf("stale %s request changed runtime: %+v", fence, tab.runtime.snapshot)
+			if tab.Runtime.Snapshot != initial {
+				t.Fatalf("stale %s request changed runtime: %+v", fence, tab.Runtime.Snapshot)
 			}
 		})
 	}
@@ -191,13 +191,13 @@ func TestRemoteRuntimeStateSSERejectsOldPumpAndDuplicate(t *testing.T) {
 		gen   uint64
 		state event.RuntimeStateSnapshot
 	}{
-		{tab.gen - 1, remoteRuntimeTestSnapshot("epoch", 3, "idle")}, {tab.gen, initial},
+		{tab.Gen - 1, remoteRuntimeTestSnapshot("epoch", 3, "idle")}, {tab.Gen, initial},
 	} {
 		frame := json.RawMessage(remoteRuntimeTestJSON(t, map[string]any{"runtimeState": fixture.state}))
-		a.acceptRemoteRuntimeFrame(tab.id, fixture.gen, runtimeRemoteTestPath, frame)
+		a.acceptRemoteRuntimeFrame(tab.Id, fixture.gen, runtimeRemoteTestPath, frame)
 	}
-	if tab.runtime.snapshot != initial || events.Load() != 0 {
-		t.Fatalf("old/duplicate frame mutated state or notified: state=%+v events=%d", tab.runtime.snapshot, events.Load())
+	if tab.Runtime.Snapshot != initial || events.Load() != 0 {
+		t.Fatalf("old/duplicate frame mutated state or notified: state=%+v events=%d", tab.Runtime.Snapshot, events.Load())
 	}
 }
 
@@ -247,13 +247,13 @@ func TestRemoteRuntimeStateReconnectProbesCapabilityAgain(t *testing.T) {
 		t.Fatal(err)
 	}
 	a.remoteTabMu.Lock()
-	tab.gen++
+	tab.Gen++
 	a.remoteTabMu.Unlock()
 	if _, err := a.SyncRuntimeState(); err != nil {
 		t.Fatal(err)
 	}
-	if probes.Load() != 2 || tab.runtime.snapshot != updated {
-		t.Fatalf("new connection inherited old capability rejection: probes=%d state=%+v", probes.Load(), tab.runtime.snapshot)
+	if probes.Load() != 2 || tab.Runtime.Snapshot != updated {
+		t.Fatalf("new connection inherited old capability rejection: probes=%d state=%+v", probes.Load(), tab.Runtime.Snapshot)
 	}
 }
 
@@ -281,7 +281,7 @@ func TestRemoteRuntimeFollowupUnknownPOSTLooksUpReceiptWithoutReplay(t *testing.
 	})}
 	a, tab := remoteRuntimeTestApp(client)
 	invocations := []InvocationRequest{{Name: "fixture-skill", Kind: "skill", Offset: 0}}
-	receipt, err := a.enqueueRemoteFollowup(tab.id, "rich display", "model input", invocations, "stable-key")
+	receipt, err := a.enqueueRemoteFollowup(tab.Id, "rich display", "model input", invocations, "stable-key")
 	if err != nil || receipt.ItemID != "accepted-item" || posts.Load() != 1 || lookups.Load() != 1 {
 		t.Fatalf("unknown write was lost or replayed: receipt=%+v err=%v posts=%d lookups=%d", receipt, err, posts.Load(), lookups.Load())
 	}
@@ -307,7 +307,7 @@ func TestRemoteRuntimeFollowupRejectedPOSTCannotReuseOlderReceipt(t *testing.T) 
 		return remoteRuntimeTestResponse(req, http.StatusOK, `{"itemId":"older-request"}`), nil
 	})}
 	a, tab := remoteRuntimeTestApp(client)
-	receipt, err := a.enqueueRemoteFollowup(tab.id, "changed draft", "changed input", nil, "reused-key")
+	receipt, err := a.enqueueRemoteFollowup(tab.Id, "changed draft", "changed input", nil, "reused-key")
 	if err == nil || receipt.ItemID != "" || lookups.Load() != 0 {
 		t.Fatalf("definite rejection adopted unrelated receipt: receipt=%+v err=%v lookups=%d", receipt, err, lookups.Load())
 	}
@@ -324,28 +324,28 @@ func TestRemoteRuntimeStateDisconnectPreservesWorkAndReconnectAdoptsEpoch(t *tes
 	old := remoteRuntimeTestSnapshot("old-server", 8, "executing")
 	old.BackgroundJobs = 1
 	acceptRemoteRuntimeStateLocked(tab, runtimeRemoteTestPath, old, true)
-	oldGen, base := tab.gen, tab.base
-	if !a.reconnectRemoteTabGeneration(tab.id, oldGen) {
+	oldGen, base := tab.Gen, tab.Base
+	if !a.reconnectRemoteTabGeneration(tab.Id, oldGen) {
 		t.Fatal("current pump did not enter reconnecting")
 	}
 	disconnected := a.GetRuntimeStateSnapshot()
 	if len(disconnected.Sessions) != 1 || disconnected.Sessions[0].Freshness != "unknown" || disconnected.Sessions[0].State != old {
 		t.Fatalf("disconnect fabricated completion or trusted stale work: %+v", disconnected)
 	}
-	if _, _, _, err := a.remoteTabCommandTarget(tab.id); err == nil {
+	if _, _, _, err := a.remoteTabCommandTarget(tab.Id); err == nil {
 		t.Fatal("disconnected session still accepts commands")
 	}
 	// Complete the authenticated connection generation; the state GET may
 	// establish the new server epoch while old pump frames remain fenced out.
 	a.remoteTabMu.Lock()
-	tab.client, tab.base, tab.state = client, base, "ready"
+	tab.Client, tab.Base, tab.State = client, base, "ready"
 	a.remoteTabMu.Unlock()
 	if _, err := a.SyncRuntimeState(); err != nil {
 		t.Fatal(err)
 	}
 	stale := remoteRuntimeTestSnapshot("old-server", 99, "executing")
 	frame := json.RawMessage(remoteRuntimeTestJSON(t, map[string]any{"runtimeState": stale}))
-	a.acceptRemoteRuntimeFrame(tab.id, oldGen, runtimeRemoteTestPath, frame)
+	a.acceptRemoteRuntimeFrame(tab.Id, oldGen, runtimeRemoteTestPath, frame)
 	current := a.GetRuntimeStateSnapshot()
 	if current.Sessions[0].State != reconnected || current.Sessions[0].Freshness != "synced" {
 		t.Fatalf("reconnect did not converge to new authority: %+v", current)
@@ -360,17 +360,17 @@ func TestRemoteRuntimeStateOldSelectionFrameOnlyUpdatesBackground(t *testing.T) 
 	nextPath := "/sessions/next.jsonl"
 	next := remoteRuntimeTestSnapshot("new-selection", 1, "executing")
 	a.remoteTabMu.Lock()
-	tab.selectionRevision++
+	tab.SelectionRevision++
 	commitRemoteTabAttachRoute(tab, nextPath, false)
 	acceptRemoteRuntimeStateLocked(tab, nextPath, next, true)
 	a.remoteTabMu.Unlock()
 	oldCompleted := remoteRuntimeTestSnapshot("old-selection", 3, "idle")
 	frame := json.RawMessage(remoteRuntimeTestJSON(t, map[string]any{"runtimeState": oldCompleted}))
-	a.acceptRemoteRuntimeFrame(tab.id, tab.gen, runtimeRemoteTestPath, frame)
-	if tab.routing.currentPath != nextPath || tab.runtime.snapshot != next {
-		t.Fatalf("old selection frame changed foreground: path=%q state=%+v", tab.routing.currentPath, tab.runtime.snapshot)
+	a.acceptRemoteRuntimeFrame(tab.Id, tab.Gen, runtimeRemoteTestPath, frame)
+	if tab.Routing.CurrentPath != nextPath || tab.Runtime.Snapshot != next {
+		t.Fatalf("old selection frame changed foreground: path=%q state=%+v", tab.Routing.CurrentPath, tab.Runtime.Snapshot)
 	}
-	if tab.runtimeStates[runtimeRemoteTestPath] != oldCompleted || tab.routing.running[runtimeRemoteTestPath] {
+	if tab.RuntimeStates[runtimeRemoteTestPath] != oldCompleted || tab.Routing.Running[runtimeRemoteTestPath] {
 		t.Fatal("old selection completion was lost from background aggregation")
 	}
 }
@@ -392,14 +392,14 @@ func TestRemoteRuntimeStatePublicationOrdersGenerationRetirement(t *testing.T) {
 	finished := make(chan struct{})
 	next := remoteRuntimeTestSnapshot("current", 2, "idle")
 	frame := json.RawMessage(remoteRuntimeTestJSON(t, map[string]any{"runtimeState": next}))
-	go func() { a.acceptRemoteRuntimeFrame(tab.id, 7, runtimeRemoteTestPath, frame); close(finished) }()
+	go func() { a.acceptRemoteRuntimeFrame(tab.Id, 7, runtimeRemoteTestPath, frame); close(finished) }()
 	select {
 	case <-entered:
 	case <-time.After(5 * time.Second):
 		t.Fatal("runtime frame did not reach metadata publication")
 	}
 	attempted, retired := make(chan struct{}), make(chan struct{})
-	go func() { close(attempted); a.reconnectRemoteTabGeneration(tab.id, 7); close(retired) }()
+	go func() { close(attempted); a.reconnectRemoteTabGeneration(tab.Id, 7); close(retired) }()
 	<-attempted
 	// Match the existing remote publication regression's interleaving: the
 	// callback is held at a known boundary, while retirement attempts the same
@@ -410,7 +410,7 @@ func TestRemoteRuntimeStatePublicationOrdersGenerationRetirement(t *testing.T) {
 	case <-time.After(30 * time.Millisecond):
 	}
 	a.remoteTabMu.Lock()
-	intact := tab.gen == 7 && tab.state == "ready"
+	intact := tab.Gen == 7 && tab.State == "ready"
 	a.remoteTabMu.Unlock()
 	if !intact {
 		t.Fatal("generation changed before prior runtime publication completed")

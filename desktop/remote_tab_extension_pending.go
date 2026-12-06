@@ -18,17 +18,17 @@ func (a *App) cacheRemotePendingExtensionForm(tabID string, gen uint64, frame js
 	}
 	a.remoteTabMu.Lock()
 	tab := a.remoteTabs[tabID]
-	if tab == nil || tab.gen != gen {
+	if tab == nil || tab.Gen != gen {
 		a.remoteTabMu.Unlock()
 		return false
 	}
-	tab.runtime.revision++
-	if tab.pendingEvents == nil {
-		tab.pendingEvents = make(map[string]json.RawMessage)
+	tab.Runtime.Revision++
+	if tab.PendingEvents == nil {
+		tab.PendingEvents = make(map[string]json.RawMessage)
 	}
-	tab.pendingEvents[remotePendingExtensionFormKey] = append(json.RawMessage(nil), frame...)
-	tab.runtime.pendingPrompt = true
-	tab.runtime.cancellable = true
+	tab.PendingEvents[remotePendingExtensionFormKey] = append(json.RawMessage(nil), frame...)
+	tab.Runtime.PendingPrompt = true
+	tab.Runtime.Cancellable = true
 	meta := remoteTabMetaLocked(tab)
 	a.remoteTabMu.Unlock()
 	a.emitRemoteEvent("remote-tab:updated", meta)
@@ -57,7 +57,7 @@ func (a *App) clearRemotePendingExtensionForm(tabID, pluginID, surfaceID string)
 	var meta TabMeta
 	changed := false
 	if tab := a.remoteTabs[tabID]; tab != nil {
-		frame := tab.pendingEvents[remotePendingExtensionFormKey]
+		frame := tab.PendingEvents[remotePendingExtensionFormKey]
 		var probe struct {
 			Extension *struct {
 				PluginID  string `json:"pluginId"`
@@ -66,11 +66,11 @@ func (a *App) clearRemotePendingExtensionForm(tabID, pluginID, surfaceID string)
 		}
 		if json.Unmarshal(frame, &probe) == nil && probe.Extension != nil &&
 			probe.Extension.PluginID == pluginID && probe.Extension.SurfaceID == surfaceID {
-			tab.runtime.revision++
-			delete(tab.pendingEvents, remotePendingExtensionFormKey)
-			pending := len(tab.pendingEvents) > 0
-			changed = tab.runtime.pendingPrompt != pending
-			tab.runtime.pendingPrompt = pending
+			tab.Runtime.Revision++
+			delete(tab.PendingEvents, remotePendingExtensionFormKey)
+			pending := len(tab.PendingEvents) > 0
+			changed = tab.Runtime.PendingPrompt != pending
+			tab.Runtime.PendingPrompt = pending
 			meta = remoteTabMetaLocked(tab)
 		}
 	}

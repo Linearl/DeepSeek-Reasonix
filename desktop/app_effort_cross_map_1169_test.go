@@ -114,7 +114,7 @@ func TestModelSwitchRankMapsDepthOntoDestination(t *testing.T) {
 		t.Fatalf("cross-vocabulary switch failed: %v", err)
 	}
 	if got := tabModelOf(app, tab); got != "prov-x/test-model" {
-		t.Fatalf("tab.model = %q, want the prov-x ref", got)
+		t.Fatalf("tab.Model = %q, want the prov-x ref", got)
 	}
 	if got := tabEffortOf1161(app, tab); got == nil || *got != "high" {
 		t.Fatalf("tab.effort after the rank map = %q, want high (max keeps its ceiling rank)", *got)

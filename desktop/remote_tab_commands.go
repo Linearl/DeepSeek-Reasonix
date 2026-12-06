@@ -24,11 +24,11 @@ func (a *App) RenameRemoteProjectSession(hostID, workspace, name, title string) 
 	var client *http.Client
 	var base string
 	for _, tab := range a.remoteTabs {
-		if tab.ref.HostID == hostID && tab.ref.Workspace == workspace && tab.client != nil {
+		if tab.Ref.HostID == hostID && tab.Ref.Workspace == workspace && tab.Client != nil {
 			live = tab
-			liveID = tab.id
-			client = tab.client
-			base = tab.base
+			liveID = tab.Id
+			client = tab.Client
+			base = tab.Base
 			break
 		}
 	}
@@ -43,12 +43,12 @@ func (a *App) RenameRemoteProjectSession(hostID, workspace, name, title string) 
 		}
 		a.remoteTabMu.Lock()
 		current := a.remoteTabs[liveID]
-		if current != live || current.client != client || !current.session.reset {
+		if current != live || current.Client != client || !current.Session.Reset {
 			a.remoteTabMu.Unlock()
 			return nil
 		}
-		changed := current.topicTitle != next
-		current.topicTitle = next
+		changed := current.TopicTitle != next
+		current.TopicTitle = next
 		meta := remoteTabMetaLocked(current)
 		a.remoteTabMu.Unlock()
 		if changed {
@@ -76,13 +76,13 @@ func (a *App) RenameRemoteProjectSession(hostID, workspace, name, title string) 
 		}
 		a.remoteTabMu.Lock()
 		current := a.remoteTabs[liveID]
-		if current != live || current.client != client {
+		if current != live || current.Client != client {
 			a.remoteTabMu.Unlock()
 			return nil
 		}
-		changed := current.topicTitle != next
+		changed := current.TopicTitle != next
 		if changed {
-			current.topicTitle = next
+			current.TopicTitle = next
 		}
 		meta := remoteTabMetaLocked(current)
 		a.remoteTabMu.Unlock()
@@ -114,22 +114,22 @@ func (a *App) resumeRemoteTabSessionPathForOpenSelection(tabID, name, sessionPat
 	if tab == nil {
 		return true
 	}
-	tab.sessionMu.Lock()
-	defer tab.sessionMu.Unlock()
+	tab.SessionMu.Lock()
+	defer tab.SessionMu.Unlock()
 	a.remoteTabMu.Lock()
-	if a.remoteTabs[tabID] != tab || (selectionRevision != 0 && tab.selectionRevision != selectionRevision) {
+	if a.remoteTabs[tabID] != tab || (selectionRevision != 0 && tab.SelectionRevision != selectionRevision) {
 		a.remoteTabMu.Unlock()
 		return true
 	}
-	if tab.client == nil || tab.state != "ready" {
-		if tab.state == "connecting" || tab.state == "reconnecting" {
+	if tab.Client == nil || tab.State != "ready" {
+		if tab.State == "connecting" || tab.State == "reconnecting" {
 			// Always defer the selection while connecting: the first click
 			// after a fresh desktop start has selectionRevision 0, which
 			// previously fell through to "return false" — the user's click
 			// was silently dropped because the SSH tunnel wasn't ready yet.
 			requeueRemoteTabOpenSelectionLocked(tab, &remoteTabPendingOpenSelection{
-				name: strings.TrimSpace(name), path: strings.TrimSpace(sessionPath), title: strings.TrimSpace(sessionTitle),
-				revision: selectionRevision, deferred: true, identityCommitted: true, previous: previous,
+				Name: strings.TrimSpace(name), Path: strings.TrimSpace(sessionPath), Title: strings.TrimSpace(sessionTitle),
+				Revision: selectionRevision, Deferred: true, IdentityCommitted: true, Previous: previous,
 			})
 			a.remoteTabMu.Unlock()
 			return true
@@ -138,10 +138,10 @@ func (a *App) resumeRemoteTabSessionPathForOpenSelection(tabID, name, sessionPat
 		return false
 	}
 	consumeQueuedRemoteTabOpenSelectionLocked(tab, selectionRevision)
-	client, base, gen := tab.client, tab.base, tab.gen
+	client, base, gen := tab.Client, tab.Base, tab.Gen
 	failureRoute := remoteTabProvisionalResume{
-		targetPath: tab.routing.currentPath, pathRevision: tab.routing.pathRevision,
-		selectionRevision: tab.selectionRevision, previousSelection: previous,
+		targetPath: tab.Routing.CurrentPath, pathRevision: tab.Routing.PathRevision,
+		selectionRevision: tab.SelectionRevision, previousSelection: previous,
 	}
 	a.remoteTabMu.Unlock()
 
@@ -303,13 +303,13 @@ func (a *App) SetRemoteTabModel(tabID, ref string) error {
 		a.remoteTabMu.Unlock()
 		return fmt.Errorf("remote tab %q is not connected", tabID)
 	}
-	hostID := tab.ref.HostID
-	workspace := tab.ref.Workspace
-	currentModel := tab.model
-	expectedPath := tab.routing.currentPath
-	expectedGen := tab.gen
-	client, base := tab.client, tab.base
-	usable := client != nil && tab.state == "ready"
+	hostID := tab.Ref.HostID
+	workspace := tab.Ref.Workspace
+	currentModel := tab.Model
+	expectedPath := tab.Routing.CurrentPath
+	expectedGen := tab.Gen
+	client, base := tab.Client, tab.Base
+	usable := client != nil && tab.State == "ready"
 	a.remoteTabMu.Unlock()
 	localProxy := a.remoteTabLocalProxy(tabID)
 
@@ -358,23 +358,23 @@ func (a *App) SetRemoteTabModel(tabID, ref string) error {
 		}
 	}
 
-	tab.routeEventMu.Lock()
-	defer tab.routeEventMu.Unlock()
+	tab.RouteEventMu.Lock()
+	defer tab.RouteEventMu.Unlock()
 	a.remoteTabMu.Lock()
 	current := a.remoteTabs[tabID]
-	if current != tab || current.client != client || current.gen != expectedGen {
+	if current != tab || current.Client != client || current.Gen != expectedGen {
 		a.remoteTabMu.Unlock()
 		return fmt.Errorf("remote tab %q closed while switching model", tabID)
 	}
-	if current.routing.currentPath != expectedPath {
+	if current.Routing.CurrentPath != expectedPath {
 		// The fenced request changed the session that was visible when it began,
 		// but another client has since promoted a newer foreground route. Do not
 		// label that newer session with the older session's model response.
 		a.remoteTabMu.Unlock()
 		return nil
 	}
-	current.model = next
-	current.modelSeq = remoteTabModelSeq.Add(1)
+	current.Model = next
+	current.ModelSeq = remoteTabModelSeq.Add(1)
 	meta := remoteTabMetaLocked(current)
 	a.remoteTabMu.Unlock()
 	a.saveTabsFromRemote()
@@ -399,7 +399,7 @@ func (a *App) remoteTabHostID(tabID string) (string, bool) {
 	a.remoteTabMu.Lock()
 	defer a.remoteTabMu.Unlock()
 	if tab := a.remoteTabs[tabID]; tab != nil {
-		return tab.ref.HostID, true
+		return tab.Ref.HostID, true
 	}
 	return "", false
 }
@@ -475,29 +475,29 @@ func (a *App) SummarizeRemoteTab(tabID string, turn int, mode string) error {
 func (a *App) refreshRemoteTabTitle(tabID string) {
 	a.remoteTabMu.Lock()
 	tab := a.remoteTabs[tabID]
-	if tab == nil || tab.client == nil {
+	if tab == nil || tab.Client == nil {
 		a.remoteTabMu.Unlock()
 		return
 	}
-	client, base, gen, expectedPath := tab.client, tab.base, tab.gen, tab.routing.currentPath
+	client, base, gen, expectedPath := tab.Client, tab.Base, tab.Gen, tab.Routing.CurrentPath
 	refreshPath := expectedPath
 	if refreshPath == "" {
 		// An unsaved blank session has no path until its first turn materializes.
 		// NUL cannot occur in a real path, so it safely keys that in-flight lookup.
 		refreshPath = "\x00"
 	}
-	if tab.titleRefresh.path == refreshPath {
+	if tab.TitleRefresh.Path == refreshPath {
 		a.remoteTabMu.Unlock()
 		return
 	}
-	tab.titleRefresh.seq++
-	refreshSeq := tab.titleRefresh.seq
-	tab.titleRefresh.path = refreshPath
+	tab.TitleRefresh.Seq++
+	refreshSeq := tab.TitleRefresh.Seq
+	tab.TitleRefresh.Path = refreshPath
 	a.remoteTabMu.Unlock()
 	defer func() {
 		a.remoteTabMu.Lock()
-		if current := a.remoteTabs[tabID]; current == tab && current.titleRefresh.seq == refreshSeq {
-			current.titleRefresh.path = ""
+		if current := a.remoteTabs[tabID]; current == tab && current.TitleRefresh.Seq == refreshSeq {
+			current.TitleRefresh.Path = ""
 		}
 		a.remoteTabMu.Unlock()
 	}()
@@ -518,9 +518,9 @@ func (a *App) refreshRemoteTabTitle(tabID string) {
 			return
 		}
 
-		override, migrateErr := migrateRemoteSessionTitleOverride(tab.ref.HostID, tab.ref.Workspace, entry.Name)
+		override, migrateErr := migrateRemoteSessionTitleOverride(tab.Ref.HostID, tab.Ref.Workspace, entry.Name)
 		if migrateErr != nil || override == "" {
-			override = remoteSessionTitleOverride(tab.ref.HostID, tab.ref.Workspace, entry.Name)
+			override = remoteSessionTitleOverride(tab.Ref.HostID, tab.Ref.Workspace, entry.Name)
 		}
 		if override != "" {
 			a.applyRemoteTabTitleOverride(tabID, tab, client, gen, entry, override)
@@ -530,30 +530,30 @@ func (a *App) refreshRemoteTabTitle(tabID string) {
 }
 
 func (a *App) adoptRemoteTabTitleListing(tabID string, tab *remoteTab, client *http.Client, gen uint64, expectedPath string, entry serveSessionEntry) bool {
-	tab.routeEventMu.Lock()
-	defer tab.routeEventMu.Unlock()
+	tab.RouteEventMu.Lock()
+	defer tab.RouteEventMu.Unlock()
 	a.remoteTabMu.Lock()
 	current := a.remoteTabs[tabID]
-	if current != tab || current.client != client || current.gen != gen || current.routing.currentPath != expectedPath {
+	if current != tab || current.Client != client || current.Gen != gen || current.Routing.CurrentPath != expectedPath {
 		a.remoteTabMu.Unlock()
 		return false
 	}
 	// Linearize the durable identity before migrating the synthetic blank's
 	// preferences. Preference I/O runs later without either application lock.
 	title := strings.TrimSpace(entry.Title)
-	changed := title != "" && current.topicTitle != title
-	identityChanged := current.session.name != entry.Name || current.session.path != entry.Path || current.session.reset || current.session.newSession
+	changed := title != "" && current.TopicTitle != title
+	identityChanged := current.Session.Name != entry.Name || current.Session.Path != entry.Path || current.Session.Reset || current.Session.NewSession
 	if changed {
-		current.topicTitle = title
+		current.TopicTitle = title
 	}
-	current.session.reset = false
-	current.session.newSession = false
-	current.session.name = entry.Name
-	current.session.path = entry.Path
-	if current.routing.currentPath != entry.Path {
-		current.routing.currentPath = entry.Path
-		current.routing.pathRevision++
-		current.routing.revision++
+	current.Session.Reset = false
+	current.Session.NewSession = false
+	current.Session.Name = entry.Name
+	current.Session.Path = entry.Path
+	if current.Routing.CurrentPath != entry.Path {
+		current.Routing.CurrentPath = entry.Path
+		current.Routing.PathRevision++
+		current.Routing.Revision++
 	}
 	meta := remoteTabMetaLocked(current)
 	a.remoteTabMu.Unlock()
@@ -565,19 +565,19 @@ func (a *App) adoptRemoteTabTitleListing(tabID string, tab *remoteTab, client *h
 }
 
 func (a *App) applyRemoteTabTitleOverride(tabID string, tab *remoteTab, client *http.Client, gen uint64, entry serveSessionEntry, override string) {
-	tab.routeEventMu.Lock()
-	defer tab.routeEventMu.Unlock()
+	tab.RouteEventMu.Lock()
+	defer tab.RouteEventMu.Unlock()
 	a.remoteTabMu.Lock()
 	current := a.remoteTabs[tabID]
-	if current != tab || current.client != client || current.gen != gen ||
-		current.session.name != entry.Name || current.session.path != entry.Path ||
-		current.routing.currentPath != entry.Path {
+	if current != tab || current.Client != client || current.Gen != gen ||
+		current.Session.Name != entry.Name || current.Session.Path != entry.Path ||
+		current.Routing.CurrentPath != entry.Path {
 		a.remoteTabMu.Unlock()
 		return
 	}
-	changed := current.topicTitle != override
+	changed := current.TopicTitle != override
 	if changed {
-		current.topicTitle = override
+		current.TopicTitle = override
 	}
 	meta := remoteTabMetaLocked(current)
 	a.remoteTabMu.Unlock()
@@ -606,32 +606,32 @@ func (a *App) rotateRemoteTabSession(tabID, path string) error {
 		return fmt.Errorf("remote tab %q is not connected", tabID)
 	}
 	a.remoteTabMu.Unlock()
-	tab.sessionMu.Lock()
-	defer tab.sessionMu.Unlock()
+	tab.SessionMu.Lock()
+	defer tab.SessionMu.Unlock()
 	a.remoteTabMu.Lock()
 	if a.remoteTabs[tabID] != tab {
 		a.remoteTabMu.Unlock()
 		return fmt.Errorf("remote tab %q closed while starting a new session", tabID)
 	}
-	if tab.client == nil {
+	if tab.Client == nil {
 		if path != "/new" {
 			a.remoteTabMu.Unlock()
 			return fmt.Errorf("remote tab %q is not connected", tabID)
 		}
-		tab.session.newSession = true
-		tab.session.name = ""
-		tab.session.path = ""
-		if tab.routing.currentPath != "" {
-			tab.routing.currentPath = ""
-			tab.routing.pathRevision++
+		tab.Session.NewSession = true
+		tab.Session.Name = ""
+		tab.Session.Path = ""
+		if tab.Routing.CurrentPath != "" {
+			tab.Routing.CurrentPath = ""
+			tab.Routing.PathRevision++
 		}
-		tab.routing.revision++
+		tab.Routing.Revision++
 		a.remoteTabMu.Unlock()
 		return nil
 	}
-	client, base := tab.client, tab.base
-	requestPath := tab.routing.currentPath
-	requestPathRevision := tab.routing.pathRevision
+	client, base := tab.Client, tab.Base
+	requestPath := tab.Routing.CurrentPath
+	requestPathRevision := tab.Routing.PathRevision
 	a.remoteTabMu.Unlock()
 
 	ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
@@ -645,15 +645,15 @@ func (a *App) rotateRemoteTabSession(tabID, path string) error {
 	}
 	target := serveSessionEntry{Path: rotatedPath, Current: true}
 	title := a.localizedDefaultTopicTitle()
-	tab.routeEventMu.Lock()
-	defer tab.routeEventMu.Unlock()
+	tab.RouteEventMu.Lock()
+	defer tab.RouteEventMu.Unlock()
 	a.remoteTabMu.Lock()
-	if a.remoteTabs[tabID] != tab || tab.client != client {
+	if a.remoteTabs[tabID] != tab || tab.Client != client {
 		a.remoteTabMu.Unlock()
 		return fmt.Errorf("remote tab %q changed while starting a new session", tabID)
 	}
-	if tab.routing.pathRevision != requestPathRevision || tab.routing.currentPath != requestPath {
-		alreadyAdopted := tab.routing.currentPath == target.Path
+	if tab.Routing.PathRevision != requestPathRevision || tab.Routing.CurrentPath != requestPath {
+		alreadyAdopted := tab.Routing.CurrentPath == target.Path
 		a.remoteTabMu.Unlock()
 		if alreadyAdopted {
 			a.saveTabsFromRemote()
@@ -662,22 +662,22 @@ func (a *App) rotateRemoteTabSession(tabID, path string) error {
 		// than this HTTP response, even when a second rotation already moved on.
 		return nil
 	}
-	tab.topicTitle = title
-	tab.session.reset = true
-	tab.session.newSession = true
-	tab.session.name = target.Name
-	tab.session.path = target.Path
-	tab.routing.currentPath = target.Path
-	tab.routing.pathRevision++
-	tab.routing.revision++
-	tab.pendingEvents = nil
-	tab.runtime.revision++
-	tab.runtime.running = false
-	tab.runtime.turnStartedAt = 0
-	tab.runtime.pendingPrompt = false
-	tab.runtime.backgroundJobs = 0
-	tab.runtime.cancelRequested = false
-	tab.runtime.cancellable = false
+	tab.TopicTitle = title
+	tab.Session.Reset = true
+	tab.Session.NewSession = true
+	tab.Session.Name = target.Name
+	tab.Session.Path = target.Path
+	tab.Routing.CurrentPath = target.Path
+	tab.Routing.PathRevision++
+	tab.Routing.Revision++
+	tab.PendingEvents = nil
+	tab.Runtime.Revision++
+	tab.Runtime.Running = false
+	tab.Runtime.TurnStartedAt = 0
+	tab.Runtime.PendingPrompt = false
+	tab.Runtime.BackgroundJobs = 0
+	tab.Runtime.CancelRequested = false
+	tab.Runtime.Cancellable = false
 	meta := remoteTabMetaLocked(tab)
 	a.remoteTabMu.Unlock()
 	a.emitRemoteEvent("remote-tab:updated", meta)

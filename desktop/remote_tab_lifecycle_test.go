@@ -20,7 +20,7 @@ func TestRemoteTabSnapshotReplaysAndClearsPendingPrompt(t *testing.T) {
 	cleanupRemoteTabPumps(t, a)
 	meta := openReadyRemoteTab(t, a, RemoteTabOpenOptions{NewSession: true})
 	a.remoteTabMu.Lock()
-	gen := a.remoteTabs[meta.ID].gen
+	gen := a.remoteTabs[meta.ID].Gen
 	a.remoteTabMu.Unlock()
 	a.cacheRemotePendingEvent(meta.ID, gen, "approval_request", json.RawMessage(`{"kind":"approval_request","approval":{"id":"approval-1","tool":"bash"}}`))
 	snap, err := a.RemoteTabSnapshot(meta.ID)
@@ -91,7 +91,7 @@ func TestRemoteTabSnapshotRehydratesAndDropsPriorSessionPromptOnStatusAdoption(t
 	cleanupRemoteTabPumps(t, a)
 	meta := openReadyRemoteTab(t, a, RemoteTabOpenOptions{SessionName: "first", SessionPath: firstPath})
 	a.remoteTabMu.Lock()
-	gen := a.remoteTabs[meta.ID].gen
+	gen := a.remoteTabs[meta.ID].Gen
 	a.remoteTabMu.Unlock()
 	a.cacheRemotePendingEvent(meta.ID, gen, "approval_request", json.RawMessage(`{"kind":"approval_request","approval":{"id":"old-approval"}}`))
 	readyBefore := log.count("remote-tab:" + meta.ID + ":state ")
@@ -106,7 +106,7 @@ func TestRemoteTabSnapshotRehydratesAndDropsPriorSessionPromptOnStatusAdoption(t
 		t.Fatalf("new session snapshot replayed prior prompt: %s", snap.PendingEvents)
 	}
 	a.remoteTabMu.Lock()
-	path := a.remoteTabs[meta.ID].routing.currentPath
+	path := a.remoteTabs[meta.ID].Routing.CurrentPath
 	a.remoteTabMu.Unlock()
 	if path != nextPath || log.count("remote-tab:"+meta.ID+":state ") != readyBefore+1 {
 		t.Fatalf("status adoption path/ready barrier = %q/%v", path, log.recorded())
@@ -132,7 +132,7 @@ func TestRemoteTabDoesNotPublishReadyWithoutEventStream(t *testing.T) {
 	waitForTabState(t, a, meta.ID, "error")
 	time.Sleep(50 * time.Millisecond)
 	a.remoteTabMu.Lock()
-	state := a.remoteTabs[meta.ID].state
+	state := a.remoteTabs[meta.ID].State
 	a.remoteTabMu.Unlock()
 	if state == "ready" {
 		t.Fatal("tab published ready after /events failed")
@@ -179,13 +179,13 @@ func TestRemoteTabReviveAppliesRequestedNamedSession(t *testing.T) {
 	meta := openReadyRemoteTab(t, a, RemoteTabOpenOptions{NewSession: true})
 	a.remoteTabMu.Lock()
 	tab := a.remoteTabs[meta.ID]
-	if tab.cancel != nil {
-		tab.cancel()
+	if tab.Cancel != nil {
+		tab.Cancel()
 	}
-	tab.gen++
-	tab.cancel, tab.client, tab.base, tab.token = nil, nil, "", ""
-	tab.state = "disconnected"
-	tab.session = remoteTabSessionState{newSession: true}
+	tab.Gen++
+	tab.Cancel, tab.Client, tab.Base, tab.Token = nil, nil, "", ""
+	tab.State = "disconnected"
+	tab.Session = remoteTabSessionState{NewSession: true}
 	a.remoteTabMu.Unlock()
 	fs.mu.Lock()
 	fs.eventFeed = feed
@@ -262,18 +262,18 @@ func TestRemoteTabServeDownNewSessionClearsPendingBeforeDelayedMarker(t *testing
 
 	a.remoteTabMu.Lock()
 	tab := a.remoteTabs[meta.ID]
-	if tab.cancel != nil {
-		tab.cancel()
+	if tab.Cancel != nil {
+		tab.Cancel()
 	}
-	tab.gen++
-	tab.cancel, tab.client, tab.base, tab.token = nil, nil, "", ""
-	tab.state = "serve_down"
-	tab.session = remoteTabSessionState{name: "old", path: oldPath}
-	tab.routing.currentPath = oldPath
-	tab.pendingEvents = map[string]json.RawMessage{
+	tab.Gen++
+	tab.Cancel, tab.Client, tab.Base, tab.Token = nil, nil, "", ""
+	tab.State = "serve_down"
+	tab.Session = remoteTabSessionState{Name: "old", Path: oldPath}
+	tab.Routing.CurrentPath = oldPath
+	tab.PendingEvents = map[string]json.RawMessage{
 		"approval_request:old": json.RawMessage(`{"kind":"approval_request","approval":{"id":"old"}}`),
 	}
-	tab.runtime = remoteTabRuntimeState{pendingPrompt: true, cancellable: true}
+	tab.Runtime = remoteTabRuntimeState{PendingPrompt: true, Cancellable: true}
 	a.remoteTabMu.Unlock()
 	fs.mu.Lock()
 	fs.newSessionPath = freshPath
@@ -285,7 +285,7 @@ func TestRemoteTabServeDownNewSessionClearsPendingBeforeDelayedMarker(t *testing
 	}
 	waitForTabState(t, a, meta.ID, "ready")
 	a.remoteTabMu.Lock()
-	path, pending, prompt := tab.routing.currentPath, len(tab.pendingEvents), tab.runtime.pendingPrompt
+	path, pending, prompt := tab.Routing.CurrentPath, len(tab.PendingEvents), tab.Runtime.PendingPrompt
 	a.remoteTabMu.Unlock()
 	if path != freshPath || pending != 0 || prompt {
 		t.Fatalf("fresh attach route/pending/prompt = %q/%d/%v, want %q/0/false", path, pending, prompt, freshPath)
@@ -296,7 +296,7 @@ func TestRemoteTabServeDownNewSessionClearsPendingBeforeDelayedMarker(t *testing
 	feed <- `{"kind":"session_changed","sessionPath":"/sessions/fresh.jsonl","sessionCurrent":true,"sessionReset":true}`
 	waitForRemoteEventCount(t, log, eventPrefix, before+1)
 	a.remoteTabMu.Lock()
-	pending, prompt = len(tab.pendingEvents), tab.runtime.pendingPrompt
+	pending, prompt = len(tab.PendingEvents), tab.Runtime.PendingPrompt
 	a.remoteTabMu.Unlock()
 	if pending != 0 || prompt {
 		t.Fatalf("delayed reset marker restored stale prompt: pending=%d prompt=%v", pending, prompt)
@@ -345,7 +345,7 @@ func TestRemoteSavedSessionLookupCannotReviveDisconnectedGeneration(t *testing.T
 		t.Fatal("saved-session lookup did not finish")
 	}
 	a.remoteTabMu.Lock()
-	state := a.remoteTabs[meta.ID].state
+	state := a.remoteTabs[meta.ID].State
 	a.remoteTabMu.Unlock()
 	if state != "reconnecting" {
 		t.Fatalf("stale session lookup changed state to %q", state)
@@ -372,12 +372,12 @@ func TestRemoteTabReplacementServeReentersLearnedSessionBeforeReady(t *testing.T
 
 	a.remoteTabMu.Lock()
 	tab := a.remoteTabs[meta.ID]
-	if tab.cancel != nil {
-		tab.cancel()
+	if tab.Cancel != nil {
+		tab.Cancel()
 	}
-	tab.gen++
-	tab.cancel, tab.client, tab.base, tab.token = nil, nil, "", ""
-	tab.state = "reconnecting"
+	tab.Gen++
+	tab.Cancel, tab.Client, tab.Base, tab.Token = nil, nil, "", ""
+	tab.State = "reconnecting"
 	a.remoteTabMu.Unlock()
 	kernel.ensureView = RemoteServerView{HostID: "box", State: "ready", LocalURL: newServe.server.URL, InstanceID: "serve-new"}
 
@@ -389,7 +389,7 @@ func TestRemoteTabReplacementServeReentersLearnedSessionBeforeReady(t *testing.T
 		t.Fatalf("replacement serve resumed %q, want /generated.jsonl", resumed)
 	}
 	a.remoteTabMu.Lock()
-	state, instanceID := a.remoteTabs[meta.ID].state, a.remoteTabs[meta.ID].session.instanceID
+	state, instanceID := a.remoteTabs[meta.ID].State, a.remoteTabs[meta.ID].Session.InstanceID
 	a.remoteTabMu.Unlock()
 	if state != "ready" || instanceID != "serve-new" {
 		t.Fatalf("reattached state/instance = %q/%q", state, instanceID)
@@ -435,7 +435,7 @@ func TestRemoteResumeBusyKeepsCurrentSessionReady(t *testing.T) {
 	}
 	waitForRemoteTabError(t, a, meta.ID, "Finish the current turn")
 	a.remoteTabMu.Lock()
-	state, message := a.remoteTabs[meta.ID].state, a.remoteTabs[meta.ID].err
+	state, message := a.remoteTabs[meta.ID].State, a.remoteTabs[meta.ID].Err
 	a.remoteTabMu.Unlock()
 	if state != "ready" || !strings.Contains(message, "Finish the current turn") {
 		t.Fatalf("busy resume state/error = %q/%q, want ready non-terminal notice", state, message)
@@ -457,7 +457,7 @@ func TestRemoteResumeRejectedKeepsCurrentSessionReady(t *testing.T) {
 	fs.mu.Unlock()
 	a.resumeRemoteTabSession(meta.ID, "saved")
 	a.remoteTabMu.Lock()
-	state, message := a.remoteTabs[meta.ID].state, a.remoteTabs[meta.ID].err
+	state, message := a.remoteTabs[meta.ID].State, a.remoteTabs[meta.ID].Err
 	a.remoteTabMu.Unlock()
 	if state != "ready" || !strings.Contains(message, "already leased") {
 		t.Fatalf("rejected resume state/error = %q/%q, want ready action error", state, message)
@@ -484,7 +484,7 @@ func TestRemoteResumeRejectedRestoresForegroundRoute(t *testing.T) {
 	fs.mu.Unlock()
 	a.resumeRemoteTabSessionPath(meta.ID, "target", targetPath, "Target")
 	a.remoteTabMu.Lock()
-	got := a.remoteTabs[meta.ID].routing.currentPath
+	got := a.remoteTabs[meta.ID].Routing.CurrentPath
 	a.remoteTabMu.Unlock()
 	if got != oldPath {
 		t.Fatalf("foreground route after rejected resume = %q, want %q", got, oldPath)
@@ -541,8 +541,8 @@ func TestRemoteResumeBuffersTargetFramesUntilPostCommit(t *testing.T) {
 	// target route back and create a second target ready barrier.
 	_, _ = a.RemoteTabStatus(meta.ID)
 	a.remoteTabMu.Lock()
-	provisionalPath := a.remoteTabs[meta.ID].routing.currentPath
-	rehydratingPath := a.remoteTabs[meta.ID].routing.rehydratingPath
+	provisionalPath := a.remoteTabs[meta.ID].Routing.CurrentPath
+	rehydratingPath := a.remoteTabs[meta.ID].Routing.RehydratingPath
 	a.remoteTabMu.Unlock()
 	if provisionalPath != targetPath || rehydratingPath != targetPath {
 		t.Fatalf("old status rolled back provisional route: current/rehydrating = %q/%q", provisionalPath, rehydratingPath)
@@ -553,8 +553,8 @@ func TestRemoteResumeBuffersTargetFramesUntilPostCommit(t *testing.T) {
 	deadline := time.Now().Add(time.Second)
 	for {
 		a.remoteTabMu.Lock()
-		pending := len(a.remoteTabs[meta.ID].pendingEvents)
-		buffered := len(a.remoteTabs[meta.ID].routing.rehydratingFrames)
+		pending := len(a.remoteTabs[meta.ID].PendingEvents)
+		buffered := len(a.remoteTabs[meta.ID].Routing.RehydratingFrames)
 		a.remoteTabMu.Unlock()
 		if pending == 1 && buffered == 3 {
 			break
@@ -601,8 +601,8 @@ func TestRemoteResumeBuffersTargetFramesUntilPostCommit(t *testing.T) {
 		t.Fatalf("buffered target frames were not replayed in order after ready: %v", events)
 	}
 	a.remoteTabMu.Lock()
-	pending := len(a.remoteTabs[meta.ID].pendingEvents)
-	rehydrating := a.remoteTabs[meta.ID].routing.rehydratingPath
+	pending := len(a.remoteTabs[meta.ID].PendingEvents)
+	rehydrating := a.remoteTabs[meta.ID].Routing.RehydratingPath
 	a.remoteTabMu.Unlock()
 	if pending != 1 || rehydrating != "" {
 		t.Fatalf("committed target pending/rehydrating = %d/%q, want 1/empty", pending, rehydrating)
@@ -620,10 +620,10 @@ func TestRemoteNewBusyKeepsCurrentSessionReady(t *testing.T) {
 	cleanupRemoteTabPumps(t, a)
 	meta := openReadyRemoteTab(t, a, RemoteTabOpenOptions{SessionName: "saved"})
 	a.remoteTabMu.Lock()
-	previousTitle := a.remoteTabs[meta.ID].topicTitle
-	previousSession := a.remoteTabs[meta.ID].session
-	previousRoute := a.remoteTabs[meta.ID].routing.currentPath
-	previousRuntime := a.remoteTabs[meta.ID].runtime
+	previousTitle := a.remoteTabs[meta.ID].TopicTitle
+	previousSession := a.remoteTabs[meta.ID].Session
+	previousRoute := a.remoteTabs[meta.ID].Routing.CurrentPath
+	previousRuntime := a.remoteTabs[meta.ID].Runtime
 	a.remoteTabMu.Unlock()
 	fs.mu.Lock()
 	fs.failEnter = "cannot start a new session while a turn is running"
@@ -633,8 +633,8 @@ func TestRemoteNewBusyKeepsCurrentSessionReady(t *testing.T) {
 	}
 	a.remoteTabMu.Lock()
 	tab := a.remoteTabs[meta.ID]
-	state, message, title, client := tab.state, tab.err, tab.topicTitle, tab.client
-	session, route, runtime := tab.session, tab.routing.currentPath, tab.runtime
+	state, message, title, client := tab.State, tab.Err, tab.TopicTitle, tab.Client
+	session, route, runtime := tab.Session, tab.Routing.CurrentPath, tab.Runtime
 	a.remoteTabMu.Unlock()
 	if state != "ready" || message != "" || title != previousTitle || client == nil {
 		t.Fatalf("busy new-session state/error/title/client = %q/%q/%q/%v, want ready current attachment", state, message, title, client)
@@ -662,7 +662,7 @@ func TestRemoteResumeLeaseConflictFailsAttach(t *testing.T) {
 	}
 	waitForTabState(t, a, meta.ID, "error")
 	a.remoteTabMu.Lock()
-	state, message, client := a.remoteTabs[meta.ID].state, a.remoteTabs[meta.ID].err, a.remoteTabs[meta.ID].client
+	state, message, client := a.remoteTabs[meta.ID].State, a.remoteTabs[meta.ID].Err, a.remoteTabs[meta.ID].Client
 	a.remoteTabMu.Unlock()
 	if state != "error" || !strings.Contains(message, "session is in use") || client != nil {
 		t.Fatalf("lease-conflict attach state/error/client = %q/%q/%v", state, message, client)
@@ -747,7 +747,7 @@ func TestRemoteResumeListFailureKeepsCurrentAttachmentReady(t *testing.T) {
 	fs.mu.Unlock()
 	a.resumeRemoteTabSession(meta.ID, "saved")
 	a.remoteTabMu.Lock()
-	state, message := a.remoteTabs[meta.ID].state, a.remoteTabs[meta.ID].err
+	state, message := a.remoteTabs[meta.ID].State, a.remoteTabs[meta.ID].Err
 	a.remoteTabMu.Unlock()
 	if state != "ready" || !strings.Contains(message, "Could not open remote session") {
 		t.Fatalf("list failure state/error = %q/%q, want ready non-terminal notice", state, message)

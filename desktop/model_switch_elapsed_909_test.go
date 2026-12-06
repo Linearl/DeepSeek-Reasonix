@@ -47,7 +47,7 @@ func TestModelSwitchFastPathLogsElapsedMs(t *testing.T) {
 	}
 }
 
-// TestModelSwitchRepeatedFastPathKeepsElapsedMs: 第二次热切换（tab.model
+// TestModelSwitchRepeatedFastPathKeepsElapsedMs: 第二次热切换（tab.Model
 // 已变、override 重挂）同样落带读数的行——读数不是首切专属。
 func TestModelSwitchRepeatedFastPathKeepsElapsedMs(t *testing.T) {
 	modelFastPathTestConfig(t)
