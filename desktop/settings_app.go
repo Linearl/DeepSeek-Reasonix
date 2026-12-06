@@ -139,6 +139,9 @@ func (a *App) DesktopStartupSettings() (view DesktopStartupSettingsView) {
 		// this line pins the Local-server row at 关 even when the endpoint is
 		// armed).
 		view.ExperimentalCDPDebugPort = cfg.Desktop.ExperimentalCDPDebugPort
+		// tl2061: CDP port-preference readback rides the same two-view block
+		// （包143 manage 簇二刷 M1 随件：settings 拆包滚合丢失补回）.
+		view.CDPDebugPort = cfg.Desktop.CDPDebugPort
 		view.ExperimentalOutputStyleUI = cfg.Desktop.ExperimentalOutputStyleUI
 		view.OutputStyle = cfg.Agent.OutputStyle
 		// Task 231: managed-path pre-approval readback (five default-false flags).
@@ -438,7 +441,10 @@ func (a *App) Settings() SettingsView {
 		// Task 385a: lab 回答风格 gate + persisted output_style readback.
 		// tl1901: CDP debug-port switch readback rides the same block (ships
 		// off; the Local-server section renders the stored value verbatim).
-		ExperimentalCDPDebugPort:  cfg.Desktop.ExperimentalCDPDebugPort,
+		ExperimentalCDPDebugPort: cfg.Desktop.ExperimentalCDPDebugPort,
+		// tl2061: the port preference rides with it
+		// （包143 manage 簇二刷 M1 随件：settings 拆包滚合丢失补回）.
+		CDPDebugPort:              cfg.Desktop.CDPDebugPort,
 		ExperimentalOutputStyleUI: cfg.Desktop.ExperimentalOutputStyleUI,
 		OutputStyle:               cfg.Agent.OutputStyle,
 		// Task 231: managed-path pre-approval readback (five default-false flags).

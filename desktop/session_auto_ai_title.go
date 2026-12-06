@@ -19,76 +19,20 @@ package main
 // into the conversation — the request rides the bounded no-tool title face
 // (control.GenerateSessionTitle) the manual AI-rename action already uses.
 
+// 包143 manage 簇二刷 M3b：包级状态半（AutoAITitleStage / AutoAITitleGenerate seam / 一次性
+// 去重集 / TitleModelConfigured 开关 / TitleBasisDigest）迁 internal/desktop/session/
+// session_auto_ai_title.go；本文件留编排半——tab 控制器断言 + 话题标题注册表写入 + 树事件
+// （锁获取点与 tab 状态访问不进域服务）。两个可变 seam 由留根测试直指 session.X 赋值。
+
 import (
-	"context"
-	"crypto/sha256"
 	"fmt"
 	"log/slog"
 	"strings"
-	"sync"
+
+	"reasonix/desktop/internal/desktop/session"
 
 	"reasonix/internal/agent"
-	"reasonix/internal/config"
 	"reasonix/internal/control"
-)
-
-// autoAITitleStage is the proposal stage automatic AI titles commit with. The
-// registry's anti-regression gate (shouldApplyAutoTopicTitle) only accepts
-// proposals at a stage >= the recorded one, and the heuristic chain uses
-// stages 1/3 — so a committed AI name (stage 9) is never silently overwritten
-// by a later heuristic proposal of the same session.
-const autoAITitleStage = 9
-
-// autoAITitleSeam indirection so tests pin the title generation without a
-// provider (the manual AI-rename face runs through the same method).
-var autoAITitleGenerate = func(ctx context.Context, ctrl *control.Controller, transcript string) (string, error) {
-	return ctrl.GenerateSessionTitle(ctx, transcript)
-}
-
-// autoAITitleDone records the sessions the automatic AI naming already ran
-// for — one title request per session per process, success or failure (a
-// failed request must not retry-storm the title model on every autosave).
-// In-process only: after a restart the first pass re-arms once, matching the
-// heuristic identity memo's restart semantics.
-var (
-	autoAITitleMu   sync.Mutex
-	autoAITitleSeen = map[string]struct{}{}
-)
-
-func autoAITitleAlreadyDone(sessionPath string) bool {
-	autoAITitleMu.Lock()
-	defer autoAITitleMu.Unlock()
-	_, ok := autoAITitleSeen[sessionPath]
-	return ok
-}
-
-func rememberAutoAITitleDone(sessionPath string) {
-	autoAITitleMu.Lock()
-	autoAITitleSeen[sessionPath] = struct{}{}
-	autoAITitleMu.Unlock()
-}
-
-// titleModelConfigured reports whether agent.title_model is set — the single
-// on/off switch for the whole automatic naming chain. The value is resolved
-// once per process: the switch gates a controller-snapshot-based face (the
-// title model itself binds at boot), so a config edit takes effect on restart
-// — the same restart semantics as agent.title_model's model resolution — and
-// the autosave title path (which runs on every snapshot pass) must not pay a
-// config.Load (disk migration included) per pass. A broken config reads as
-// OFF (availability first). A var so tests pin the gate without touching the
-// user's real config.
-var (
-	titleModelResolvedOnce sync.Once
-	titleModelResolved     bool
-	titleModelConfigured   = func() bool {
-		titleModelResolvedOnce.Do(func() {
-			cfg, err := config.Load()
-			if err == nil && cfg != nil {
-				titleModelResolved = strings.TrimSpace(cfg.Agent.TitleModel) != ""
-			}
-		})
-		return titleModelResolved
-	}
 )
 
 // maybeKickAutoAITopicTitle is the fire-and-forget entry the autosave title
@@ -99,7 +43,7 @@ func (a *App) maybeKickAutoAITopicTitle(tab *WorkspaceTab, topicID, workspaceRoo
 	if tab == nil || strings.TrimSpace(topicID) == "" || strings.TrimSpace(sessionPath) == "" {
 		return
 	}
-	if !titleModelConfigured() {
+	if !session.TitleModelConfigured() {
 		return
 	}
 	if source := loadTopicTitleSource(workspaceRoot, topicID); source != topicTitleSourceAuto {
@@ -125,7 +69,7 @@ func (a *App) maybeKickAutoAITopicTitle(tab *WorkspaceTab, topicID, workspaceRoo
 	go func() {
 		// The bounded title face carries its own 30s deadline; the boot
 		// context just scopes the app lifetime.
-		title, err := autoAITitleGenerate(a.bootContext(), ctrl, transcript)
+		title, err := session.AutoAITitleGenerate(a.bootContext(), ctrl, transcript)
 		if err != nil {
 			// Silent: a failed or empty title is an expected environment
 			// condition, never a UI error (the check-face lesson, same shape).
@@ -171,12 +115,4 @@ func (a *App) commitAutoAITopicTitle(topicID, workspaceRoot, sessionPath, title,
 	} else {
 		a.emitProjectTreeMetadataChanged()
 	}
-}
-
-// titleBasisDigest is the basis hash input for automatic AI titles: a stable
-// digest of the transcript the title was generated from (same transcript =>
-// same proposal => the registry's BasisHash gate deduplicates).
-func titleBasisDigest(transcript string) []byte {
-	sum := sha256.Sum256([]byte("ai-title v1: " + transcript))
-	return sum[:8]
 }

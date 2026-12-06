@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"path/filepath"
 	"reasonix/desktop/internal/desktop/heartbeat"
+	"reasonix/desktop/internal/desktop/session"
 	"slices"
 	"sort"
 	"strings"
@@ -27,17 +28,15 @@ const (
 	// check, tree render, cascade planning — quadratic, so a sanity cap stays.
 	// Cycles are prevented by the explicit ancestor walk in
 	// validateGroupHierarchy, not by the depth cap.
-	maxSessionGroupDepth = 64
+	maxSessionGroupDepth = session.MaxSessionGroupDepth // 包143 manage 簇二刷 M2：定义下沉域包，根别名保全既有引用
 	// maxProjectGroups bounds the project-group catalog (task 892): the same
 	// scale as session groups, one global list per workspace file.
 	maxProjectGroups = 100
 )
 
-type ProjectGroupsSnapshot struct {
-	Groups   []desktopGroup `json:"groups"`
-	Revision uint64         `json:"revision"`
-	Applied  bool           `json:"applied"`
-}
+// ProjectGroupsSnapshot 定义下沉 internal/desktop/session
+// （project_tree_organization_types.go，包143 manage 簇二刷 M2）；根别名保全既有引用。
+type ProjectGroupsSnapshot = session.ProjectGroupsSnapshot
 
 func normalizeGroups(groups []desktopGroup) []desktopGroup {
 	out := make([]desktopGroup, 0, len(groups))
@@ -203,22 +202,9 @@ func groupSubtreeIDs(groups []desktopGroup, groupID string) []string {
 	return out
 }
 
-// deleteGroupsPlan describes what a group deletion will do before it does it —
-// the proposal half of the task-892 safety contract (批量删组提案制).
-type deleteGroupsPlan struct {
-	// Deleted lists the group ids the deletion removes.
-	Deleted []string `json:"deleted"`
-	// Promoted lists child groups re-parented onto the deleted group's parent
-	// (or the top level) — the default, non-destructive semantics.
-	Promoted []string `json:"promoted,omitempty"`
-	// UnfiledTopics lists the topics that lose their group because the group
-	// holding them is deleted. Topics are never deleted, only unfiled.
-	UnfiledTopics []string `json:"unfiledTopics,omitempty"`
-	// Batch marks a plan at or above the tool layer's blast-radius threshold;
-	// the proposal response carries it so the caller shows the full list
-	// before confirming (task 892 安全分级).
-	Batch bool `json:"batch,omitempty"`
-}
+// deleteGroupsPlan 定义下沉 internal/desktop/session（域内导出名 DeleteGroupsPlan，
+// 包143 manage 簇二刷 M2）；根别名保全既有引用。原文注释随定义走域包。
+type deleteGroupsPlan = session.DeleteGroupsPlan
 
 // planGroupDeletion computes the effect of deleting groupID: with cascade the
 // whole subtree goes; without it the direct children are promoted to the

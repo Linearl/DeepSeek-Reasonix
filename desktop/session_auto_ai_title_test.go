@@ -13,6 +13,8 @@ import (
 	"sync/atomic"
 	"testing"
 
+	"reasonix/desktop/internal/desktop/session"
+
 	"reasonix/internal/agent"
 
 	"reasonix/internal/control"
@@ -21,14 +23,8 @@ import (
 
 func resetAutoAITitleTestState(t *testing.T) {
 	t.Helper()
-	autoAITitleMu.Lock()
-	autoAITitleSeen = map[string]struct{}{}
-	autoAITitleMu.Unlock()
-	t.Cleanup(func() {
-		autoAITitleMu.Lock()
-		autoAITitleSeen = map[string]struct{}{}
-		autoAITitleMu.Unlock()
-	})
+	session.ResetAutoAITitleDoneForTest()
+	t.Cleanup(session.ResetAutoAITitleDoneForTest)
 }
 
 func p18SaveDesktopSession(t *testing.T, userTurns int) string {
@@ -51,13 +47,13 @@ func p18SaveDesktopSession(t *testing.T, userTurns int) string {
 func TestMaybeKickAutoAITitleZeroActionWhenUnset(t *testing.T) {
 	resetAutoAITitleTestState(t)
 	var calls atomic.Int64
-	savedConfigured, savedGenerate := titleModelConfigured, autoAITitleGenerate
-	titleModelConfigured = func() bool { return false }
-	autoAITitleGenerate = func(context.Context, *control.Controller, string) (string, error) {
+	savedConfigured, savedGenerate := session.TitleModelConfigured, session.AutoAITitleGenerate
+	session.TitleModelConfigured = func() bool { return false }
+	session.AutoAITitleGenerate = func(context.Context, *control.Controller, string) (string, error) {
 		calls.Add(1)
 		return "should never be called", nil
 	}
-	t.Cleanup(func() { titleModelConfigured, autoAITitleGenerate = savedConfigured, savedGenerate })
+	t.Cleanup(func() { session.TitleModelConfigured, session.AutoAITitleGenerate = savedConfigured, savedGenerate })
 
 	app := &App{}
 	tab := &WorkspaceTab{}
@@ -67,7 +63,7 @@ func TestMaybeKickAutoAITitleZeroActionWhenUnset(t *testing.T) {
 	if calls.Load() != 0 {
 		t.Fatalf("generate ran %d times with title_model unset; want 0", calls.Load())
 	}
-	if autoAITitleAlreadyDone(path) {
+	if session.AutoAITitleAlreadyDone(path) {
 		t.Fatal("the done-marker must not be recorded when the chain is off")
 	}
 }
@@ -78,13 +74,13 @@ func TestMaybeKickAutoAITitleZeroActionWhenUnset(t *testing.T) {
 func TestMaybeKickAutoAITitleZeroActionWithoutController(t *testing.T) {
 	resetAutoAITitleTestState(t)
 	var calls atomic.Int64
-	savedConfigured, savedGenerate := titleModelConfigured, autoAITitleGenerate
-	titleModelConfigured = func() bool { return true }
-	autoAITitleGenerate = func(context.Context, *control.Controller, string) (string, error) {
+	savedConfigured, savedGenerate := session.TitleModelConfigured, session.AutoAITitleGenerate
+	session.TitleModelConfigured = func() bool { return true }
+	session.AutoAITitleGenerate = func(context.Context, *control.Controller, string) (string, error) {
 		calls.Add(1)
 		return "", nil
 	}
-	t.Cleanup(func() { titleModelConfigured, autoAITitleGenerate = savedConfigured, savedGenerate })
+	t.Cleanup(func() { session.TitleModelConfigured, session.AutoAITitleGenerate = savedConfigured, savedGenerate })
 
 	app := &App{}
 	tab := &WorkspaceTab{}
@@ -94,7 +90,7 @@ func TestMaybeKickAutoAITitleZeroActionWithoutController(t *testing.T) {
 	if calls.Load() != 0 {
 		t.Fatalf("generate ran %d times without a controller; want 0", calls.Load())
 	}
-	if autoAITitleAlreadyDone(path) {
+	if session.AutoAITitleAlreadyDone(path) {
 		t.Fatal("a no-controller session must not burn the one-shot marker")
 	}
 }
@@ -105,13 +101,13 @@ func TestMaybeKickAutoAITitleZeroActionWithoutController(t *testing.T) {
 func TestMaybeKickAutoAITitleOncePerSession(t *testing.T) {
 	resetAutoAITitleTestState(t)
 	var calls atomic.Int64
-	savedConfigured, savedGenerate := titleModelConfigured, autoAITitleGenerate
-	titleModelConfigured = func() bool { return true }
-	autoAITitleGenerate = func(context.Context, *control.Controller, string) (string, error) {
+	savedConfigured, savedGenerate := session.TitleModelConfigured, session.AutoAITitleGenerate
+	session.TitleModelConfigured = func() bool { return true }
+	session.AutoAITitleGenerate = func(context.Context, *control.Controller, string) (string, error) {
 		calls.Add(1)
 		return "", fmt.Errorf("provider down")
 	}
-	t.Cleanup(func() { titleModelConfigured, autoAITitleGenerate = savedConfigured, savedGenerate })
+	t.Cleanup(func() { session.TitleModelConfigured, session.AutoAITitleGenerate = savedConfigured, savedGenerate })
 
 	app := &App{}
 	workspaceRoot := t.TempDir()

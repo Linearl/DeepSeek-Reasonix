@@ -18,5 +18,5 @@ type LastSessionWorkspaceInfo = session.LastSessionWorkspaceInfo
 // stores, so a workspace root is never carried across machines.
 func (a *App) LatestSessionWorkspace() LastSessionWorkspaceInfo {
 	latest, ok := agent.LatestSessionWorkspaceRoot(a.knownSessionDirs())
-	return session.LatestSessionWorkspaceFrom(latest, ok, a.recoveredSessionLabelSuffix())
+	return session.LatestSessionWorkspaceFrom(latest, ok, recoveredSessionLabelSuffix(a))
 }

@@ -31,7 +31,7 @@ func TestSessionDisplayLabelForPathPrefersUserTitle(t *testing.T) {
 		t.Fatalf("set session title: %v", err)
 	}
 	app := NewApp()
-	got := app.sessionDisplayLabelForPath(path, "会话主题")
+	got := sessionDisplayLabelForPath(app, path, "会话主题")
 	if got != "用户起的名字" {
 		t.Fatalf("label = %q, want the user-chosen title", got)
 	}
@@ -48,7 +48,7 @@ func TestSessionDisplayLabelForPathChain(t *testing.T) {
 	// Sidecar topic title beats the listing preview.
 	metaTitle := writeTopicSessionWithPrompt(t, dir, "20261031-220415.123-provider-model.jsonl",
 		"topic_chain", "侧栏主题", "", "这是首条用户消息的预览文本", time.Now())
-	if got := app.sessionDisplayLabelForPath(metaTitle, "话题标签"); got != "侧栏主题" {
+	if got := sessionDisplayLabelForPath(app, metaTitle, "话题标签"); got != "侧栏主题" {
 		t.Fatalf("meta topic title chain = %q, want 侧栏主题", got)
 	}
 
@@ -61,7 +61,7 @@ func TestSessionDisplayLabelForPathChain(t *testing.T) {
 	}); err != nil {
 		t.Fatalf("save branch meta: %v", err)
 	}
-	got := app.sessionDisplayLabelForPath(path, "")
+	got := sessionDisplayLabelForPath(app, path, "")
 	if runes := len([]rune(got)); runes != 41 || !strings.HasSuffix(got, "…") {
 		t.Fatalf("preview label = %q (%d runes), want 40 runes + ellipsis", got, runes)
 	}
@@ -69,23 +69,23 @@ func TestSessionDisplayLabelForPathChain(t *testing.T) {
 	// No meta at all: the stamp carved from the file name, no raw id anywhere.
 	// Carve shape matches the tl1076 contract: "20260927 03:00".
 	bare := filepath.Join(dir, "20261031-220600.000-provider-model.jsonl")
-	if got := app.sessionDisplayLabelForPath(bare, "话题标签"); got != "20261031 22:06" {
+	if got := sessionDisplayLabelForPath(app, bare, "话题标签"); got != "20261031 22:06" {
 		t.Fatalf("stamp label = %q, want 20261031 22:06", got)
 	}
 
 	// Unstampable name: fall to the conversation (topic) label.
 	plain := filepath.Join(dir, "session-a.jsonl")
-	if got := app.sessionDisplayLabelForPath(plain, "话题标签"); got != "话题标签" {
+	if got := sessionDisplayLabelForPath(app, plain, "话题标签"); got != "话题标签" {
 		t.Fatalf("topic label fallback = %q, want 话题标签", got)
 	}
 
 	// Nothing at all: the localized default — never a file id.
-	if got := app.sessionDisplayLabelForPath(filepath.Join(dir, "no-meta.jsonl"), ""); got != defaultTopicTitle {
+	if got := sessionDisplayLabelForPath(app, filepath.Join(dir, "no-meta.jsonl"), ""); got != defaultTopicTitle {
 		t.Fatalf("default label = %q, want %q", got, defaultTopicTitle)
 	}
 
 	// Empty path short-circuits to the topic label.
-	if got := app.sessionDisplayLabelForPath("", "话题标签"); got != "话题标签" {
+	if got := sessionDisplayLabelForPath(app, "", "话题标签"); got != "话题标签" {
 		t.Fatalf("empty path label = %q, want 话题标签", got)
 	}
 }
@@ -99,7 +99,7 @@ func TestSessionDisplayLabelForPathMarksRecoveryFiles(t *testing.T) {
 	app := NewApp()
 
 	recovery := filepath.Join(dir, "20261031-220415.123-mimo-token-plan-mimo-v2.6-flash-recovery-7503ae1e8c61e196.jsonl")
-	got := app.sessionDisplayLabelForPath(recovery, "")
+	got := sessionDisplayLabelForPath(app, recovery, "")
 	if !agent.LooksLikeRecoveryFilename(recovery) {
 		t.Fatalf("fixture path stopped looking like a recovery file: %q", recovery)
 	}
@@ -112,7 +112,7 @@ func TestSessionDisplayLabelForPathMarksRecoveryFiles(t *testing.T) {
 	}
 
 	normal := filepath.Join(dir, "20261031-220700.000-provider-model.jsonl")
-	if got := app.sessionDisplayLabelForPath(normal, ""); strings.Contains(got, "recovered") {
+	if got := sessionDisplayLabelForPath(app, normal, ""); strings.Contains(got, "recovered") {
 		t.Fatalf("normal label = %q, want no recovered marker", got)
 	}
 }

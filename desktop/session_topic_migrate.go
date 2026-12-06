@@ -6,6 +6,8 @@ import (
 	"log/slog"
 	"strings"
 
+	"reasonix/desktop/internal/desktop/session"
+
 	"reasonix/internal/agent"
 )
 
@@ -196,8 +198,8 @@ func (a *App) MoveSessionTopic(scope, sourceRoot, topicID, targetWorkspaceRoot s
 	}
 	journal := &groupMigrationJournal{}
 	for _, target := range plans {
-		if _, err := a.migrateSessionArtifacts(target.dir, dstDir, target.sessionPath, targetScope, targetRoot, journal); err != nil {
-			journal.rollback()
+		if _, err := session.MigrateSessionArtifacts(target.dir, dstDir, target.sessionPath, targetScope, targetRoot, journal); err != nil {
+			journal.Rollback()
 			a.emitMigrationDirs(srcDirs, dstDir)
 			return result, fmt.Errorf("topic %q: %w", result.TopicID, err)
 		}
@@ -295,7 +297,7 @@ func (a *App) MoveSessionTopic(scope, sourceRoot, topicID, targetWorkspaceRoot s
 		return true, nil
 	})
 	if err != nil || !moved {
-		journal.rollback()
+		journal.Rollback()
 		a.undoMigratedTopicState([]string{result.TopicID}, targetRoot)
 		a.emitMigrationDirs(srcDirs, dstDir)
 		if err == nil {

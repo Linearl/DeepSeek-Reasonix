@@ -450,6 +450,11 @@ type SettingsView struct {
 	ExperimentalCDPDebugPort  bool   `json:"experimentalCDPDebugPort"`
 	ExperimentalOutputStyleUI bool   `json:"experimentalOutputStyleUI"`
 	OutputStyle               string `json:"outputStyle"`
+	// tl2061：CDP 端口偏好读数（0=随机回环端口（默认=现行为），1-65535=固定
+	// 回环端口；重启生效）。与开关同卡同语义，双视图同载（81/123 教训）。
+	// （包143 manage 簇二刷 M1 随件：settings 拆包滚合时本字段自根视图丢失，
+	// cdp_debug_port_binds_test.go 编译红挡死根包全部测试——按 tl2061 原文补回。）
+	CDPDebugPort int `json:"cdpDebugPort"`
 	// Task 231: managed-path pre-approval — master switch + four independent
 	// checkboxes (all default false; autopilot-only effect, 铁律 2).
 	ExperimentalPreapproveManagedPaths bool `json:"experimentalPreapproveManagedPaths"`
@@ -841,6 +846,11 @@ type DesktopStartupSettingsView struct {
 	ExperimentalCDPDebugPort  bool   `json:"experimentalCDPDebugPort"`
 	ExperimentalOutputStyleUI bool   `json:"experimentalOutputStyleUI"`
 	OutputStyle               string `json:"outputStyle"`
+	// tl2061：CDP 端口偏好读数（0=随机回环端口（默认=现行为），1-65535=固定
+	// 回环端口；重启生效）。与开关同卡同语义，双视图同载（81/123 教训）。
+	// （包143 manage 簇二刷 M1 随件：settings 拆包滚合时本字段自根视图丢失，
+	// cdp_debug_port_binds_test.go 编译红挡死根包全部测试——按 tl2061 原文补回。）
+	CDPDebugPort int `json:"cdpDebugPort"`
 	// Task 265 lab intake: nil-means-on switches, resolved server-side.
 	ExperimentalCompactionParallel bool `json:"experimentalCompactionParallel"`
 	ExperimentalContextBudget      bool `json:"experimentalContextBudget"`

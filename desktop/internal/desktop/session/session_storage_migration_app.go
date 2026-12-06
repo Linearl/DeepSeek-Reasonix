@@ -1,4 +1,10 @@
-package main
+package session
+
+// 迁移自根 session_storage_migration_app.go（包143 manage 簇二刷 M1：实现迁包；分层归属=域服务，
+// 禁 import 壳与前端类型）。四个 wails 导出入口与串行化锁（sessionStorageMigrationMu）留根壳
+// （session_storage_migration_shells.go）——锁获取点不进域服务（评估报告 §6-2 铁律）；宿主取数面
+// 经入参注入：v3Dirs 提供者（根侧从 catalog targets 组装）+ ctx（进度事件）。注释随符号走，
+// 原文零改动。
 
 // Task 805: the storage panel's migration entry points. The kernels live in
 // internal/session (PlanV4Import/RunV4Import for the v4→v3 backfill,
@@ -13,43 +19,15 @@ import (
 	"path/filepath"
 	"reasonix/desktop/internal/desktop/tabcore"
 	"strings"
-	"sync"
 	"time"
 
 	"reasonix/internal/config"
-	"reasonix/internal/session"
+	sessionmigration "reasonix/internal/session"
+	"reasonix/internal/sessioncatalog"
 )
 
 // The Wails-exposed entry points. Every one serializes on a package mutex so
 // two panels (or a panel and a stray call) cannot race the same stores.
-
-// PlanSessionV4Backfill is the dry run for the v4→v3 backfill.
-func (a *App) PlanSessionV4Backfill() (*SessionStorageMigrationPlanView, error) {
-	sessionStorageMigrationMu.Lock()
-	defer sessionStorageMigrationMu.Unlock()
-	return a.planSessionV4Backfill()
-}
-
-// RunSessionV4Backfill executes the v4→v3 backfill.
-func (a *App) RunSessionV4Backfill() (*SessionStorageMigrationReportView, error) {
-	sessionStorageMigrationMu.Lock()
-	defer sessionStorageMigrationMu.Unlock()
-	return a.runSessionV4Backfill()
-}
-
-// PlanSessionV5Import is the dry run for the upstream v5 import (task 773).
-func (a *App) PlanSessionV5Import() (*SessionStorageMigrationPlanView, error) {
-	sessionStorageMigrationMu.Lock()
-	defer sessionStorageMigrationMu.Unlock()
-	return a.planSessionV5Import()
-}
-
-// RunSessionV5Import executes the upstream v5 import.
-func (a *App) RunSessionV5Import() (*SessionStorageMigrationReportView, error) {
-	sessionStorageMigrationMu.Lock()
-	defer sessionStorageMigrationMu.Unlock()
-	return a.runSessionV5Import()
-}
 
 // sessionStorageMigrationProgressEvent is the webview event the panel listens
 // on while a migration runs.
@@ -120,21 +98,20 @@ type SessionStorageMigrationReportView struct {
 	Entries       []SessionStorageMigrationEntryView `json:"entries,omitempty"`
 }
 
-// sessionStorageMigrationMu serializes migration runs (and plans, cheaply) so
-// two panels cannot race the same stores.
-var sessionStorageMigrationMu sync.Mutex
-
-// planSessionV4Backfill turns the kernel plan into the shared view, wiring the
+// PlanSessionV4Backfill turns the kernel plan into the shared view, wiring the
 // desktop's own store paths: the v4 mirror next to the global session dir and
 // every session directory the catalog indexes (global + per-project + tabs).
-func (a *App) planSessionV4Backfill() (*SessionStorageMigrationPlanView, error) {
+// v3Dirs yields those candidate legacy stores (see V4BackfillV3Dirs); it is a
+// provider so the stores are read exactly where the pre-migration code read
+// them, in the same order.
+func PlanSessionV4Backfill(v3Dirs func() []string) (*SessionStorageMigrationPlanView, error) {
 	v3Dir := config.SessionDir()
 	if v3Dir == "" {
 		return nil, fmt.Errorf("session storage: the user state directory is unavailable")
 	}
-	plan, err := session.PlanV4Import(context.Background(), session.V4ImportOptions{
+	plan, err := sessionmigration.PlanV4Import(context.Background(), sessionmigration.V4ImportOptions{
 		V4Root:     config.SessionStoreDir(),
-		V3Dirs:     v4BackfillV3Dirs(a),
+		V3Dirs:     v3Dirs(),
 		RebuildDir: v3Dir,
 	})
 	if err != nil {
@@ -172,21 +149,21 @@ func (a *App) planSessionV4Backfill() (*SessionStorageMigrationPlanView, error) 
 
 // runSessionV4Backfill executes the backfill with progress forwarded to the
 // webview.
-func (a *App) runSessionV4Backfill() (*SessionStorageMigrationReportView, error) {
-	plan, err := a.planSessionV4Backfill()
+func RunSessionV4Backfill(ctx context.Context, v3Dirs func() []string) (*SessionStorageMigrationReportView, error) {
+	plan, err := PlanSessionV4Backfill(v3Dirs)
 	if err != nil {
 		return nil, err
 	}
 	progress := func(format string, args ...any) {
-		tabcore.RuntimeEventsEmitFallback(a.ctx, sessionStorageMigrationProgressEvent, map[string]string{
+		tabcore.RuntimeEventsEmitFallback(ctx, sessionStorageMigrationProgressEvent, map[string]string{
 			"kind": "v4-backfill",
 			"line": fmt.Sprintf(format, args...),
 		})
 	}
-	report, err := session.RunV4Import(context.Background(), session.V4ImportRunOptions{
-		V4ImportOptions: session.V4ImportOptions{
+	report, err := sessionmigration.RunV4Import(context.Background(), sessionmigration.V4ImportRunOptions{
+		V4ImportOptions: sessionmigration.V4ImportOptions{
 			V4Root:     config.SessionStoreDir(),
-			V3Dirs:     v4BackfillV3Dirs(a),
+			V3Dirs:     v3Dirs(),
 			RebuildDir: config.SessionDir(),
 		},
 		BackupRoot: filepath.Dir(config.SessionDir()),
@@ -198,16 +175,17 @@ func (a *App) runSessionV4Backfill() (*SessionStorageMigrationReportView, error)
 	return v4BackfillReportView("v4-backfill", plan, report), nil
 }
 
-// v4BackfillV3Dirs collects the candidate legacy stores for the mapping
+// V4BackfillV3Dirs collects the candidate legacy stores for the mapping
 // anchors: the global session dir plus every directory the catalog indexes
 // (per-project roots, tab-owned dirs). Both the plan and the run use it, so
-// the anchors stay identical.
-func v4BackfillV3Dirs(a *App) []string {
+// the anchors stay identical. catalogTargets is the caller's catalog snapshot
+// (the App state read stays on the shell side).
+func V4BackfillV3Dirs(catalogTargets []sessioncatalog.DirectoryTarget) []string {
 	dirs := []string{}
 	if dir := config.SessionDir(); dir != "" {
 		dirs = append(dirs, dir)
 	}
-	for _, target := range a.sessionCatalogTargets() {
+	for _, target := range catalogTargets {
 		if strings.TrimSpace(target.Path) == "" {
 			continue
 		}
@@ -225,7 +203,7 @@ func v4BackfillV3Dirs(a *App) []string {
 	return dirs
 }
 
-func v4BackfillReportView(kind string, plan *SessionStorageMigrationPlanView, report *session.V4ImportReport) *SessionStorageMigrationReportView {
+func v4BackfillReportView(kind string, plan *SessionStorageMigrationPlanView, report *sessionmigration.V4ImportReport) *SessionStorageMigrationReportView {
 	view := &SessionStorageMigrationReportView{
 		Kind:          kind,
 		Verified:      report.Verified,
@@ -253,7 +231,7 @@ func v4BackfillReportView(kind string, plan *SessionStorageMigrationPlanView, re
 // the fork's user state directory (the panel's hint switches on it; since
 // tl1287 the import entry itself is always rendered — a missing store surfaces
 // as a clear plan error instead of a silently hidden button).
-func (a *App) SessionV5StoreAvailable() bool {
+func SessionV5StoreAvailable() bool {
 	dir := defaultV5SourceRoot()
 	if dir == "" {
 		return false
@@ -265,7 +243,7 @@ func (a *App) SessionV5StoreAvailable() bool {
 // SessionV5StoreLocation exposes the probed default v5 source root so the
 // panel's not-found hint can say WHERE it looked (tl1287④ user-tested gap:
 // the button existed but was invisible whenever this directory was absent).
-func (a *App) SessionV5StoreLocation() string {
+func SessionV5StoreLocation() string {
 	return defaultV5SourceRoot()
 }
 
@@ -279,14 +257,14 @@ func defaultV5SourceRoot() string {
 	return filepath.Join(filepath.Dir(dir), "desktop-sessions-v5", "by-id")
 }
 
-// planSessionV5Import wraps the 773 kernel with the desktop's own routing
+// PlanSessionV5Import wraps the 773 kernel with the desktop's own routing
 // (registry workspace roots → project session dirs).
-func (a *App) planSessionV5Import() (*SessionStorageMigrationPlanView, error) {
+func PlanSessionV5Import() (*SessionStorageMigrationPlanView, error) {
 	source := defaultV5SourceRoot()
 	if source == "" {
 		return nil, fmt.Errorf("session storage: the user state directory is unavailable")
 	}
-	plan, err := session.PlanV5Import(context.Background(), session.V5ImportOptions{
+	plan, err := sessionmigration.PlanV5Import(context.Background(), sessionmigration.V5ImportOptions{
 		SourceRoot:    source,
 		ResolveTarget: desktopV5TargetResolver(),
 	})
@@ -350,19 +328,19 @@ func v5StatusView(status string) string {
 
 // runSessionV5Import executes the v5 import with progress forwarded to the
 // webview.
-func (a *App) runSessionV5Import() (*SessionStorageMigrationReportView, error) {
-	plan, err := a.planSessionV5Import()
+func RunSessionV5Import(ctx context.Context) (*SessionStorageMigrationReportView, error) {
+	plan, err := PlanSessionV5Import()
 	if err != nil {
 		return nil, err
 	}
 	progress := func(format string, args ...any) {
-		tabcore.RuntimeEventsEmitFallback(a.ctx, sessionStorageMigrationProgressEvent, map[string]string{
+		tabcore.RuntimeEventsEmitFallback(ctx, sessionStorageMigrationProgressEvent, map[string]string{
 			"kind": "v5-import",
 			"line": fmt.Sprintf(format, args...),
 		})
 	}
-	report, err := session.RunV5Import(context.Background(), session.V5ImportRunOptions{
-		V5ImportOptions: session.V5ImportOptions{
+	report, err := sessionmigration.RunV5Import(context.Background(), sessionmigration.V5ImportRunOptions{
+		V5ImportOptions: sessionmigration.V5ImportOptions{
 			SourceRoot:    defaultV5SourceRoot(),
 			ResolveTarget: desktopV5TargetResolver(),
 		},
