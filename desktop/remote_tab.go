@@ -620,6 +620,9 @@ func (a *App) isRemoteTab(tabID string) bool {
 	if strings.TrimSpace(tabID) == "" {
 		return false
 	}
+	if a.registry == nil { // 读守卫（E2-W1 测试兼容）：无 Registry=无 remote tab
+		return false
+	}
 	a.registry.Mu.Lock()
 	_, ok := a.registry.Tabs[tabID]
 	a.registry.Mu.Unlock()
