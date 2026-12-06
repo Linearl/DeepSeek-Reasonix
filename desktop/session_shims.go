@@ -463,3 +463,21 @@ func waitForSessionYieldIdle(tab *WorkspaceTab, timeout time.Duration) bool {
 
 // errTabYieldingToTakeover 别名共享不可变哨兵值（R2 yielding 协议族随件）。
 var errTabYieldingToTakeover = session.ErrTabYieldingToTakeover
+
+// ── 波5 R3 write_authority 域核随件 ──
+
+func bindTabWriteAuthority(tab *WorkspaceTab, ctrl control.SessionAPI) error {
+	return session.BindTabWriteAuthority(tab, ctrl)
+}
+
+func bindCandidateWriteAuthority(ctrl control.SessionAPI, lease *agent.SessionLease) error {
+	return session.BindCandidateWriteAuthority(ctrl, lease)
+}
+
+func isSessionWriteAuthorityError(err error) bool { return session.IsSessionWriteAuthorityError(err) }
+
+// repairTabWriteAuthority 薄壳（迁移前 App 方法；调用方 owns residency/read-only/
+// controller 前置条件——域体随包，前置检查留 main）。
+func (a *App) repairTabWriteAuthority(tab *WorkspaceTab, concrete *control.Controller) bool {
+	return session.RepairTabWriteAuthority(tab, concrete)
+}
