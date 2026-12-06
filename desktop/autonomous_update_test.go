@@ -719,3 +719,66 @@ func TestBoundaryRestartLogsRedactCallerSession(t *testing.T) {
 		t.Fatalf("expected the queued line and the committed line, got %d from: %q", faces, buf.String())
 	}
 }
+
+// tl2051 随件批 (A 层 restart 链): the resume-staging, interrupted-staging and
+// dropped-roster log faces must redact the session path exactly like the
+// queued/committed boundary lines — same sessionLogPrefix helper, same sha256
+// 8-hex prefix, so the chain stays correlatable across files while the
+// transcript path never reaches the log. 破坏即红: reverting any reachable
+// A-layer site to the raw path re-flags this test; the grace-expired trio in
+// restart_update.go (busy-tab fixtures only) stays pinned by the grep
+// assertion recorded in the handoff report.
+func TestRestartChainSessionLogsRedactCallerSession(t *testing.T) {
+	isolateDesktopUserDirs(t)
+
+	var buf bytes.Buffer
+	prevLogger := slog.Default()
+	slog.SetDefault(slog.New(slog.NewTextHandler(&buf, nil)))
+	t.Cleanup(func() { slog.SetDefault(prevLogger) })
+
+	session := filepath.Join(t.TempDir(), "chain.session.jsonl")
+	prefix := sessionLogPrefix(session)
+	app := &App{}
+
+	app.stageAutonomousUpdateResume(session)
+	if staged := app.stageInterruptedByRestart(session); staged {
+		// The staged entry feeds the drop face on a non-update launch —
+		// update_restart_marker.go names every dropped session on the log.
+		dropUnfiredAutonomousUpdateRoster("tl2051-redact-test")
+	}
+
+	// Any A-layer restart-chain face that fired must be redacted. The exact
+	// faces depend on the isolated-env resume dial; both dial outcomes must
+	// produce at least the caller-staging and interrupted-staging lines.
+	markers := []string{
+		"not staging auto-resume",  // resume.go: caller staging declined (not autopilot)
+		"auto-resume off",          // resume.go: off faces (caller + interrupted)
+		"interrupted",              // resume.go: interrupted staged/failed/skip faces
+		restartResumeDroppedMarker, // update_restart_marker.go: dropped roster entries
+		restartUnstagedMarker,      // restart_update.go: interrupted but NOT staged
+		restartForcedMarker,        // restart_update.go: grace-expired forced faces
+	}
+	faces := 0
+	for _, line := range strings.Split(buf.String(), "\n") {
+		kind := ""
+		for _, m := range markers {
+			if strings.Contains(line, m) {
+				kind = m
+				break
+			}
+		}
+		if kind == "" {
+			continue
+		}
+		faces++
+		if strings.Contains(line, session) || strings.Contains(line, "chain.session.jsonl") {
+			t.Fatalf("%q face must not carry the session path verbatim: %q", kind, line)
+		}
+		if !strings.Contains(line, prefix) {
+			t.Fatalf("%q face must carry the stable sha256 prefix: %q (want %q)", kind, line, prefix)
+		}
+	}
+	if faces < 2 {
+		t.Fatalf("expected the caller-staging and interrupted-staging faces at minimum, got %d from: %q", faces, buf.String())
+	}
+}

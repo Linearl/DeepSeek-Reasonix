@@ -132,11 +132,11 @@ func (a *App) stageAutonomousUpdateResume(callerSession string) bool {
 	}
 	mode := a.autonomousUpdateResumeMode()
 	if mode == "off" {
-		slog.Info("restart: auto-resume off; not staging", "session", callerSession)
+		slog.Info("restart: auto-resume off; not staging", "session", sessionLogPrefix(callerSession))
 		return false
 	}
 	if mode != "all" && !a.sessionRunsAutopilot(callerSession) {
-		slog.Info("restart: not staging auto-resume; session is not on autopilot", "session", callerSession)
+		slog.Info("restart: not staging auto-resume; session is not on autopilot", "session", sessionLogPrefix(callerSession))
 		return false
 	}
 	entries := []autonomousUpdateResumeEntry{{Path: callerSession, StagedAt: time.Now().Unix()}}
@@ -173,7 +173,7 @@ func (a *App) stageAutonomousUpdateResume(callerSession string) bool {
 		}
 	}
 	if err := writeAutonomousUpdateResumeFile(state); err != nil {
-		slog.Error("restart: staging auto-resume failed", "session", callerSession, "err", err)
+		slog.Error("restart: staging auto-resume failed", "session", sessionLogPrefix(callerSession), "err", err)
 		return false
 	}
 	slog.Info("restart: auto-resume staged", "mode", mode, "sessions", len(entries))
@@ -232,7 +232,7 @@ func (a *App) stageInterruptedByRestart(sessionPath string) bool {
 		return false
 	}
 	if a.autonomousUpdateResumeMode() == "off" {
-		slog.Info("restart: auto-resume off; interrupted session not staged", "session", sessionPath)
+		slog.Info("restart: auto-resume off; interrupted session not staged", "session", sessionLogPrefix(sessionPath))
 		return false
 	}
 	state := readAutonomousUpdateResumeFile()
@@ -248,10 +248,10 @@ func (a *App) stageInterruptedByRestart(sessionPath string) bool {
 		state.Sessions = append(state.Sessions, autonomousUpdateResumeEntry{Path: sessionPath, StagedAt: time.Now().Unix()})
 	}
 	if err := writeAutonomousUpdateResumeFile(state); err != nil {
-		slog.Error("restart: staging interrupted-session resume failed", "session", sessionPath, "err", err)
+		slog.Error("restart: staging interrupted-session resume failed", "session", sessionLogPrefix(sessionPath), "err", err)
 		return false
 	}
-	slog.Info("restart: interrupted session staged for auto-resume", "session", sessionPath)
+	slog.Info("restart: interrupted session staged for auto-resume", "session", sessionLogPrefix(sessionPath))
 	return true
 }
 
@@ -445,7 +445,7 @@ func (a *App) maybeResumeAutonomousUpdateTab(tab *WorkspaceTab) {
 	// and the recovery pause stays up so the banner does not fight the review.
 	// Check runs BEFORE the pause-clear/settle/submit chain below.
 	if tabHasInterruptedToolCall(tab) {
-		slog.Warn("desktop: autonomous-update resume skipped — the session's last step was an interrupted tool call ("+restartInterruptedToolMarker+"; review the pending tools manually)", "tab", tab.ID, "session", sessionPath)
+		slog.Warn("desktop: autonomous-update resume skipped — the session's last step was an interrupted tool call ("+restartInterruptedToolMarker+"; review the pending tools manually)", "tab", tab.ID, "session", sessionLogPrefix(sessionPath))
 		return
 	}
 	// Task 263 fix 2: the auto-resume decides "continue" for this session, so
