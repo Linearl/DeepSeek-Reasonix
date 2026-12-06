@@ -31,69 +31,7 @@ func credentialProxyScope(host, workspace string) string {
 	return hex.EncodeToString(sum[:])
 }
 
-// Status refreshes already run when foreground/background work settles. Read
-// ownership under the manager gate, then reject receipts overtaken by source
-// refreshes using the Serve-wide ownership sequence.
-func (a *App) refreshRemoteModelOwnership(ctx context.Context, tabID string, client *http.Client, generation uint64) {
-	a.remoteMu.Lock()
-	manager, ok := a.remoteRuntime.(*desktopRemoteManager)
-	a.remoteMu.Unlock()
-	if !ok {
-		return
-	}
-	a.registry.Mu.Lock()
-	tab := a.registry.Tabs[tabID]
-	if tab == nil || tab.Client != client || tab.Gen != generation || tab.Settings.Revision == "" {
-		a.registry.Mu.Unlock()
-		return
-	}
-	host, workspace, path := tab.Ref.HostID, tab.Ref.Workspace, tab.Routing.CurrentPath
-	a.registry.Mu.Unlock()
-	managed := manager.managed(host)
-	if managed == nil {
-		return
-	}
-	managed.serveMu.Lock()
-	defer managed.serveMu.Unlock()
-	if !manager.isCurrent(host, managed) {
-		return
-	}
-	manager.mu.Lock()
-	server := managed.serves[workspace]
-	base := ""
-	if server != nil {
-		base = server.view.LocalURL
-	}
-	manager.mu.Unlock()
-	if base == "" {
-		return
-	}
-	status, err := remoteModelSettingsRequest(ctx, client, base, path, nil)
-	if err == nil && manager.isCurrent(host, managed) {
-		if !a.reconcileCredentialProxyGenerations(host, workspace, status) {
-			return
-		}
-		// Serve may have applied a new snapshot itself for a browser or queued
-		// turn. Reflect that acknowledgement on the same bound Desktop target.
-		if cfg, loadErr := config.LoadModelRuntimeSnapshot("."); loadErr == nil {
-			for _, provider := range cfg.Providers {
-				for _, modelID := range provider.ModelList() {
-					ref := provider.Name + "/" + modelID
-					if remoteSnapshotProviderName(provider.Name, modelID)+"/"+modelID != status.Model || cfg.ModelRuntimeFingerprint(ref) != status.Revision {
-						continue
-					}
-					a.registry.Mu.Lock()
-					if current := a.registry.Tabs[tabID]; current == tab && current.Client == client && current.Gen == generation && current.Routing.CurrentPath == path && status.SessionPath == path {
-						current.Model, current.Settings.Revision = ref, status.Revision
-						current.Settings.Generation, current.Settings.SessionPath = generation, path
-						current.Settings.Failure, current.Settings.FailureRevision = "", ""
-					}
-					a.registry.Mu.Unlock()
-				}
-			}
-		}
-	}
-}
+
 
 // Each model has its own immutable tunnel token. Provider names are stable
 // across revisions; only the virtual credentials and resolver content change.
@@ -102,93 +40,11 @@ func remoteSnapshotProviderName(provider, model string) string {
 	return provider + "-" + hex.EncodeToString(sum[:6])
 }
 
-func (a *App) buildRemoteModelSettings(host, workspace, model string, remotePort int, cfg *config.Config) (*config.ModelRuntimeSettings, string, error) {
-	offerID, err := config.NewModelSettingsOfferID()
-	if err != nil {
-		return nil, "", err
-	}
-	return a.buildRemoteModelSettingsOffer(host, workspace, model, remotePort, cfg, offerID)
-}
 
-func (a *App) buildRemoteModelSettingsOffer(host, workspace, model string, remotePort int, cfg *config.Config, offerID string) (_ *config.ModelRuntimeSettings, _ string, buildErr error) {
-	defer func() {
-		if buildErr != nil {
-			a.finishCredentialProxyOffer(host, workspace, offerID)
-		}
-	}()
-	revision := cfg.ModelRuntimeFingerprint(model)
-	bundle := &config.ModelRuntimeSettings{OfferID: offerID, Revision: revision, ProxyURL: fmt.Sprintf("http://127.0.0.1:%d", remotePort), Credentials: map[string]string{}, Preferences: cfg.RuntimeModelPreferences()}
-	refs := map[string]string{}
-	for _, base := range cfg.Providers {
-		if !base.Configured() || !modelProviderAccessAllowed(cfg.Desktop.ProviderAccess, base.Name) {
-			continue
-		}
-		for _, modelID := range base.ModelList() {
-			ref := base.Name + "/" + modelID
-			entry, ok := cfg.ResolveModel(ref)
-			if !ok {
-				continue
-			}
-			route, err := a.applyCredentialProxySnapshot(host, workspace, ref, cfg, revision, offerID)
-			if err != nil {
-				return nil, "", err
-			}
-			p := *entry
-			p.Name = remoteSnapshotProviderName(base.Name, modelID)
-			p.ModelsURL, p.BalanceURL, p.APIKeyEnv = "", "", ""
-			p.Headers, p.ExtraBody = nil, nil
-			p.NoProxy = true
-			p.Model, p.Default, p.Models = modelID, "", nil
-			bundle.Providers = append(bundle.Providers, p)
-			bundle.Credentials[p.Name] = route.token
-			if ref == model {
-				bundle.SourceToken = route.token
-			}
-			refs[ref] = p.Name + "/" + modelID
-			if modelID == base.DefaultModel() {
-				refs[base.Name] = refs[ref]
-			}
-		}
-	}
-	mapRef := func(ref string) string {
-		if mapped := refs[ref]; mapped != "" {
-			return mapped
-		}
-		return ref
-	}
-	p := &bundle.Preferences
-	p.PlannerModel, p.VisionModel, p.WebSearchModel = mapRef(p.PlannerModel), mapRef(p.VisionModel), mapRef(p.WebSearchModel)
-	p.GuardianModel, p.RecoveryModel, p.SubagentModel = mapRef(p.GuardianModel), mapRef(p.RecoveryModel), mapRef(p.SubagentModel)
-	p.SubagentModels = map[string]string{}
-	for name, ref := range cfg.Agent.SubagentModels {
-		p.SubagentModels[name] = mapRef(ref)
-	}
-	if refs[model] == "" {
-		return nil, "", fmt.Errorf("no available remote model in saved settings")
-	}
-	bundle.References = refs
-	return bundle, refs[model], nil
-}
 
-func (a *App) finishCredentialProxyOffer(host, workspace, offerID string) {
-	if offerID == "" {
-		return
-	}
-	a.credProxyMu.Lock()
-	p := a.credProxy
-	a.credProxyMu.Unlock()
-	if p == nil {
-		return
-	}
-	p.mu.Lock()
-	defer p.mu.Unlock()
-	scope := credentialProxyScope(host, workspace)
-	for _, route := range p.routes {
-		if route.scope == scope {
-			delete(route.holds, offerID)
-		}
-	}
-}
+
+
+
 
 // updateMu serializes reservations; releasing one only needs the route lock.
 // Refuse excess candidates without evicting a runtime or an accepted request.
@@ -216,67 +72,7 @@ func (p *credentialProxy) validateModelSettingsOfferCapacity(up proxyUpstream) e
 	return nil
 }
 
-// A managed Serve can refresh at its own run boundary, including durable
-// inbox dispatch. Authentication is the currently owned immutable route token;
-// the request cannot choose a local workspace or disclose a real credential.
-func (a *App) serveModelSettingsSource(w http.ResponseWriter, r *http.Request, route *credProxyRoute) {
-	if r.Method != http.MethodPost {
-		http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
-		return
-	}
-	var request config.ModelSettingsSourceRequest
-	decoder := json.NewDecoder(http.MaxBytesReader(w, r.Body, 64<<10))
-	decoder.DisallowUnknownFields()
-	if err := decoder.Decode(&request); err != nil || len(request.OfferID) != 32 || (request.Mode != "prepare" && request.Mode != "finish") {
-		http.Error(w, "invalid model settings request", http.StatusBadRequest)
-		return
-	}
-	if _, err := hex.DecodeString(request.OfferID); err != nil {
-		http.Error(w, "invalid model settings offer", http.StatusBadRequest)
-		return
-	}
-	offers := []string{request.PreviousOfferID}
-	if request.Mode == "finish" {
-		offers = append(offers, request.OfferID)
-	}
-	if !a.reconcileCredentialProxyGenerations(route.host, route.workspace, remoteModelSettingsStatus{ModelSettingsOwnership: request.ModelSettingsOwnership, Version: 1, OwnedRevisions: request.OwnedRevisions, UnversionedOwners: request.UnversionedOwners}, offers...) {
-		http.Error(w, "stale model settings ownership", http.StatusConflict)
-		return
-	}
-	cfg, err := config.LoadModelRuntimeSnapshot(".")
-	if err != nil {
-		http.Error(w, "cannot read saved model settings", http.StatusServiceUnavailable)
-		return
-	}
-	model := request.Model
-	if model == "" {
-		model = route.ref
-	}
-	model, err = resolveModelSettingsRuntime(cfg, model)
-	if err != nil {
-		http.Error(w, "choose an available model in Desktop Settings before starting another run", http.StatusConflict)
-		return
-	}
-	response := config.ModelSettingsSourceResponse{Version: 1, Revision: cfg.ModelRuntimeFingerprint(model)}
-	if request.Mode == "prepare" && request.AppliedRevision != response.Revision {
-		if request.RemotePort < 1 || request.RemotePort > 65535 {
-			http.Error(w, "invalid credential tunnel port", http.StatusBadRequest)
-			return
-		}
-		response.Settings, response.Ref, err = a.buildRemoteModelSettingsOffer(route.host, route.workspace, model, request.RemotePort, cfg, request.OfferID)
-		if err != nil {
-			http.Error(w, "cannot prepare saved model settings", http.StatusConflict)
-			return
-		}
-		if !a.reserveCredentialProxyInstall(route.host, route.workspace, request.OfferID, response.Revision, request.OwnershipIncarnation) {
-			a.finishCredentialProxyOffer(route.host, route.workspace, request.OfferID)
-			http.Error(w, "model settings owner was replaced", http.StatusConflict)
-			return
-		}
-	}
-	w.Header().Set("Content-Type", "application/json")
-	_ = json.NewEncoder(w).Encode(response)
-}
+
 
 const remoteModelSettingsUpgradeHint = "saved model settings require a newer remote Serve; upgrade or safely reconnect after its current work finishes"
 
@@ -347,125 +143,9 @@ func remoteModelSettingsRequest(ctx context.Context, client *http.Client, base, 
 	return result, nil
 }
 
-// ensureRemoteModelSettings is the Desktop remote run-admission boundary.
-// Approval/ask/steer replies bypass it because they belong to the accepted run.
-// The returned generation scopes the admission (revision or legacy skip) to one
-// tab generation; callers must re-admit before a target that no longer runs it.
-func (a *App) ensureRemoteModelSettings(tabID string) (string, uint64, error) {
-	if !a.remoteTabLocalProxy(tabID) {
-		return "", 0, nil
-	}
-	for {
-		cfg, err := config.LoadModelRuntimeSnapshot(".")
-		if err != nil {
-			return "", 0, err
-		}
-		a.registry.Mu.Lock()
-		tab := a.registry.Tabs[tabID]
-		if tab == nil {
-			a.registry.Mu.Unlock()
-			return "", 0, fmt.Errorf("remote session is no longer available")
-		}
-		model, applied, generation, path := tab.Model, tab.Settings.Revision, tab.Gen, tab.Routing.CurrentPath
-		valid := tab.Settings.Generation == generation && tab.Settings.SessionPath == path
-		// Generation 0 is an unrecorded verdict, not a legacy one: fresh and
-		// restored tabs run generation 0 before their first attachment.
-		unsupported := tab.Settings.UnsupportedGen != 0 && tab.Settings.UnsupportedGen == generation
-		a.registry.Mu.Unlock()
-		if unsupported {
-			return "", generation, nil
-		}
-		if model == "" {
-			model = resolveNewSessionModel(cfg)
-		}
-		desired := cfg.ModelRuntimeFingerprint(model)
-		if valid && applied == desired {
-			return applied, generation, nil
-		}
-		next, err := resolveModelSettingsRuntime(cfg, model)
-		if err == nil {
-			err = a.SetRemoteTabModel(tabID, next)
-		}
-		if err != nil {
-			if isRemoteModelSettingsUnsupported(err) {
-				// A legacy Serve cannot apply snapshots; admit without a revision
-				// only when the verdict belongs to the current connection.
-				a.registry.Mu.Lock()
-				current := a.registry.Tabs[tabID]
-				recorded := current == tab && current.Gen == generation && current.Routing.CurrentPath == path
-				if recorded {
-					current.Settings.UnsupportedGen = generation
-				}
-				a.registry.Mu.Unlock()
-				if !recorded {
-					// A reconnect replaced the probe's target mid-flight; the
-					// replacement Serve may speak the protocol, so re-probe it
-					// instead of admitting against the retired fence.
-					continue
-				}
-				return "", generation, nil
-			}
-			a.registry.Mu.Lock()
-			if current := a.registry.Tabs[tabID]; current == tab && current.Gen == generation && current.Routing.CurrentPath == path {
-				current.Settings.Failure = modelSettingsIssue("apply_failed", err).Message
-				current.Settings.FailureRevision = desired
-			}
-			a.registry.Mu.Unlock()
-			return "", 0, fmt.Errorf("model settings were saved but the remote session could not apply them: %w", err)
-		}
-		a.registry.Mu.Lock()
-		acknowledged := tab.Settings.Revision != "" && tab.Settings.Generation == tab.Gen && tab.Settings.SessionPath == tab.Routing.CurrentPath
-		a.registry.Mu.Unlock()
-		if !acknowledged {
-			return "", 0, fmt.Errorf("remote session did not acknowledge the saved model settings")
-		}
-		// Read the current file again: another save may have won during the
-		// remote build. Never admit a new request with that stale completion.
-	}
-}
 
-func (a *App) appendRemoteModelSettingsStatus(result *ModelSettingsResult) {
-	cfg, err := config.LoadModelRuntimeSnapshot(".")
-	if err != nil {
-		return
-	} // the global read failure is already in the result
-	a.registry.Mu.Lock()
-	defer a.registry.Mu.Unlock()
-	for _, tab := range a.registry.Tabs {
-		if tab == nil {
-			continue
-		}
-		host, ok := cfg.RemoteHost(tab.Ref.HostID)
-		if !ok || !host.CredentialProxyEnabled() {
-			continue
-		}
-		model := tab.Model
-		if model == "" {
-			model = resolveNewSessionModel(cfg)
-		}
-		desired := cfg.ModelRuntimeFingerprint(model)
-		// Generation 0 is an unrecorded verdict: a not-yet-attached tab has not
-		// probed any Serve and must stay pending, not claim not_required.
-		if tab.Settings.UnsupportedGen != 0 && tab.Settings.UnsupportedGen == tab.Gen {
-			// Legacy targets never apply snapshots, so report them as not required
-			// instead of leaving the settings receipt pending indefinitely.
-			result.Targets = append(result.Targets, ModelSettingsTarget{TabID: tab.Id, Title: tab.TopicTitle, Application: "not_required", AppliedRevision: tab.Settings.Revision, DesiredRevision: desired})
-			continue
-		}
-		state := "applied"
-		if tab.Settings.Revision != desired || tab.Settings.Generation != tab.Gen || tab.Settings.SessionPath != tab.Routing.CurrentPath {
-			state = "pending"
-			if tab.Settings.Failure != "" && tab.Settings.FailureRevision == desired {
-				state = "failed"
-				result.Application = "failed"
-				result.Issues = append(result.Issues, ModelSettingsIssue{Code: "remote_apply_failed", Message: tab.Settings.Failure})
-			} else if result.Application != "failed" {
-				result.Application = "pending"
-			}
-		}
-		result.Targets = append(result.Targets, ModelSettingsTarget{TabID: tab.Id, Title: tab.TopicTitle, Application: state, AppliedRevision: tab.Settings.Revision, DesiredRevision: desired})
-	}
-}
+
+
 
 func applyRemoteModelSettingsSnapshot(ctx context.Context, client *http.Client, base, expectedPath, remoteRef string, bundle *config.ModelRuntimeSettings, status remoteModelSettingsStatus) (remoteModelSettingsStatus, error) {
 	var err error

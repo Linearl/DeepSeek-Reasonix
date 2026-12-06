@@ -1,7 +1,6 @@
 package main
 
 import (
-	"reasonix/internal/control"
 )
 
 // UnfiledInputView is one checkpoint-recovered prompt that never entered the
@@ -28,40 +27,6 @@ type UnfiledInputView struct {
 	Class string `json:"class,omitempty"`
 }
 
-// UnfiledInputs reconciles the active tab's checkpoints against its transcript.
-func (a *App) UnfiledInputs() []UnfiledInputView {
-	return a.UnfiledInputsForTab("")
-}
 
-// UnfiledInputsForTab reconciles the requested tab. Session load, tab switch
-// and startup call this through the frontend so recovered inputs surface
-// without user action.
-func (a *App) UnfiledInputsForTab(tabID string) []UnfiledInputView {
-	a.mu.RLock()
-	var ctrl control.SessionAPI
-	if tab := a.tabByIDLocked(tabID); tab != nil {
-		ctrl = tab.Ctrl
-	}
-	a.mu.RUnlock()
-	if ctrl == nil {
-		return []UnfiledInputView{}
-	}
-	inputs := ctrl.UnfiledInputs()
-	out := make([]UnfiledInputView, 0, len(inputs))
-	for _, in := range inputs {
-		view := UnfiledInputView{
-			Turn:            in.Turn,
-			MsgIndex:        in.MsgIndex,
-			Time:            in.Time.UnixMilli(),
-			Prompt:          in.Prompt,
-			AnchorIndex:     in.AnchorIndex,
-			AnchorMessageId: in.AnchorID,
-		}
-		// 只透传非默认桶：默认单桶时 wire 上没有 class 字段，前端零改动。
-		if in.Class == "pending_recovery" {
-			view.Class = string(in.Class)
-		}
-		out = append(out, view)
-	}
-	return out
-}
+
+

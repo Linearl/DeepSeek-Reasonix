@@ -3,7 +3,9 @@ package main
 // settings_shell_pins_test.go — tl2058 S2 壳-域分离结构钉（破坏即红）。
 //
 // 三道钉：
-//  1. settings_app.go / settings_preferences.go 不得再声明视图 wire 类型——
+//  1. settings_app.go / binds_settings.go 不得再声明视图 wire 类型——
+//     （tl2065 收拢：settings_preferences.go 144 方法物理收拢为 binds_settings.go，
+//     钉面随卷改指针，语义不变）
 //     24+ 视图类型已随 S2 迁 internal/desktop/settingsview；在根包重新长出
 //     `type X struct`（新视图类型）即红。
 //  2. 两文件不得再声明视图投影包级函数（迁出清单见交付报告）；域逻辑回填
@@ -37,7 +39,7 @@ func readLines(t *testing.T, path string) []string {
 
 func TestSettingsShellFilesDeclareNoWireViewTypes(t *testing.T) {
 	typeRe := regexp.MustCompile(`^type\s+[A-Z][A-Za-z0-9_]*\s+(struct|interface)\b`)
-	for _, file := range []string{"settings_app.go", "settings_preferences.go"} {
+	for _, file := range []string{"settings_app.go", "binds_settings.go"} {
 		for i, ln := range readLines(t, file) {
 			if typeRe.MatchString(ln) {
 				t.Fatalf("%s:%d re-declares a wire view type in the root package: %s — view types live in internal/desktop/settingsview (tl2058 S2)", file, i+1, ln)
@@ -64,7 +66,7 @@ func TestSettingsShellFilesDeclareNoProjectionPackageFuncs(t *testing.T) {
 		"heartbeatApprovalFromGlobalDefault", // tl2058 S1 退役；复话即红
 	}
 	funcRe := regexp.MustCompile(`^func\s+([a-z][A-Za-z0-9_]*)\(`)
-	for _, file := range []string{"settings_app.go", "settings_preferences.go"} {
+	for _, file := range []string{"settings_app.go", "binds_settings.go"} {
 		for i, ln := range readLines(t, file) {
 			m := funcRe.FindStringSubmatch(ln)
 			if m == nil {
@@ -113,7 +115,7 @@ func TestSettingsViewAliasesKeepTypeIdentity(t *testing.T) {
 // 首验误报后收窄）。
 func TestSettingsShellFilesDeclareNoConfigLoadCycleCore(t *testing.T) {
 	cycleRe := regexp.MustCompile(`settingsview\.NormalizeLegacyDesktopProviderAccessForSettings\(|settingsview\.NormalizeLegacyDesktopProviderAccessInMemory\(|settingsview\.MigrateLegacyBotConfigToUser\(|settingsview\.MergeLegacyBotConfigInMemory\(`)
-	for _, file := range []string{"settings_app.go", "settings_preferences.go"} {
+	for _, file := range []string{"settings_app.go", "binds_settings.go"} {
 		for i, ln := range readLines(t, file) {
 			if cycleRe.MatchString(ln) {
 				t.Fatalf("%s:%d re-inlines the config load/migration cycle in the root package: %s — the pure cycle lives in internal/desktop/settingsops (tl2058 S3)", file, i+1, ln)

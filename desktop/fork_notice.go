@@ -3,7 +3,6 @@ package main
 import (
 	"strings"
 
-	"reasonix/internal/config"
 )
 
 // Fork first-launch notice (task 670, user instruction 20261009).
@@ -57,32 +56,8 @@ func forkNoticeShouldShow(enabled, muted bool, lastVersion, runningVersion strin
 	return lastVersion != version
 }
 
-// GetForkNoticeState resolves the notice gate for this launch. Read errors
-// resolve to "don't show" — a broken config must never nag.
-func (a *App) GetForkNoticeState() ForkNoticeState {
-	state := ForkNoticeState{}
-	if running := strings.TrimSpace(versionSwitchRunningVersion()); running != "" {
-		state.Version = running
-	}
-	cfg, err := config.LoadUserConfigReadOnly()
-	if err != nil || cfg == nil {
-		return state
-	}
-	state.Enabled = cfg.DesktopForkNoticeEnabled()
-	state.Muted = cfg.Desktop.ForkNoticeMuted
-	state.ShouldShow = forkNoticeShouldShow(state.Enabled, state.Muted, cfg.Desktop.ForkNoticeLastVersion, state.Version)
-	return state
-}
 
-// AcknowledgeForkNotice records that the notice fired for this version. The
-// frontend calls it when the dialog is actually raised (write-before-show),
-// so the same version never prompts twice across restarts.
-func (a *App) AcknowledgeForkNotice(version string) error {
-	return a.applyConfigOnly(func(c *config.Config) error { return c.AcknowledgeForkNoticeVersion(version) })
-}
 
-// DismissForkNoticeForever stores the 「下次不提醒」 answer: no future version
-// swap raises the notice again until the lab switch is turned off and back on.
-func (a *App) DismissForkNoticeForever() error {
-	return a.applyConfigOnly(func(c *config.Config) error { return c.SetDesktopForkNoticeMuted(true) })
-}
+
+
+

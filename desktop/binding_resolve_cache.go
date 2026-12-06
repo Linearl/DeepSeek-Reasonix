@@ -116,150 +116,19 @@ func bindingResolveKeyPath(sessionPath string) string {
 	return path
 }
 
-// bindingTabDirsFingerprint captures the tab-derived part of
-// knownSessionDirs: open and detached tabs contribute directories the
-// registry does not list. Purely in-memory (tab fields + controller state
-// read under a.Mu.RLock, the same lock knownSessionDirs holds).
-func (a *App) bindingTabDirsFingerprint() string {
-	a.mu.RLock()
-	defer a.mu.RUnlock()
-	var b strings.Builder
-	for _, tab := range a.tabs {
-		b.WriteString(tabSessionDir(tab))
-		b.WriteByte(0)
-	}
-	for _, tab := range a.detachedSessions {
-		b.WriteString(tabSessionDir(tab))
-		b.WriteByte(0)
-	}
-	return b.String()
-}
 
-// bindingResolveKeyOf snapshots the key inputs for one session path. Callers
-// must not hold a.Mu or the cache mutex.
-func (a *App) bindingResolveKeyOf(sessionPath string) bindingResolveKey {
-	return bindingResolveKey{
-		projects: configFileStampOf(filepath.Join(desktopConfigDir(), desktopProjectsFile)),
-		org:      configFileStampOf(filepath.Join(desktopConfigDir(), desktopProjectOrganizationFile)),
-		tabDirs:  a.bindingTabDirsFingerprint(),
-	}
-}
 
-// bindingResolveLookup serves the cached walk while the entry's key matches
-// and every probed file still fingerprints unchanged. fresh=false means the
-// caller must run the walk.
-func (a *App) bindingResolveLookup(key bindingResolveKey, cachePath string) (sessionBinding, bool, bool) {
-	a.bindingResolve.mu.Lock()
-	entry := a.bindingResolve.entries[cachePath]
-	var probed []bindingFileStamp
-	var binding sessionBinding
-	var ok, known bool
-	if entry != nil && entry.key == key {
-		probed = entry.probed
-		binding, ok, known = entry.binding, entry.ok, true
-	}
-	a.bindingResolve.mu.Unlock()
-	if !known {
-		return sessionBinding{}, false, false
-	}
-	for _, f := range probed {
-		// Task 1161: transcript probes re-validate existence-only (matching
-		// how they were captured); everything else keeps the full fingerprint.
-		if f.existsOnly {
-			if sessionTranscriptStampOf(f.path) != f.stamp {
-				return sessionBinding{}, false, false
-			}
-			continue
-		}
-		if configFileStampOf(f.path) != f.stamp {
-			return sessionBinding{}, false, false
-		}
-	}
-	return binding, ok, true
-}
 
-// bindingResolveJoinFlight returns the in-flight walk for cachePath to wait
-// on, or creates one and reports created=true (the caller then runs the walk
-// and completes the flight).
-func (a *App) bindingResolveJoinFlight(cachePath string) (flight *bindingResolveFlight, created bool) {
-	a.bindingResolve.mu.Lock()
-	defer a.bindingResolve.mu.Unlock()
-	if a.bindingResolve.flights == nil {
-		a.bindingResolve.flights = map[string]*bindingResolveFlight{}
-	}
-	if f, ok := a.bindingResolve.flights[cachePath]; ok {
-		return f, false
-	}
-	f := &bindingResolveFlight{done: make(chan struct{})}
-	a.bindingResolve.flights[cachePath] = f
-	return f, true
-}
 
-// bindingResolveCompleteFlight publishes the walk result to joiners and
-// removes the flight slot.
-func (a *App) bindingResolveCompleteFlight(cachePath string, binding sessionBinding, ok bool) {
-	a.bindingResolve.mu.Lock()
-	f := a.bindingResolve.flights[cachePath]
-	delete(a.bindingResolve.flights, cachePath)
-	a.bindingResolve.mu.Unlock()
-	if f != nil {
-		f.binding, f.ok = binding, ok
-		close(f.done)
-	}
-}
 
-// bindingResolveStore records one completed walk under its key. The walk's
-// probe list is the entry's freshness contract, so it must be non-nil even
-// for walks that consulted nothing unusual.
-func (a *App) bindingResolveStore(key bindingResolveKey, cachePath string, binding sessionBinding, ok bool, probed []bindingFileStamp) {
-	a.bindingResolve.mu.Lock()
-	defer a.bindingResolve.mu.Unlock()
-	if a.bindingResolve.entries == nil {
-		a.bindingResolve.entries = map[string]*bindingResolveEntry{}
-	}
-	if len(a.bindingResolve.entries) >= bindingResolveCacheCapacity {
-		a.bindingResolve.entries = map[string]*bindingResolveEntry{}
-	}
-	a.bindingResolve.entries[cachePath] = &bindingResolveEntry{key: key, ok: ok, binding: binding, probed: probed}
-}
 
-// resolveSessionBinding resolves a session path to its saved binding,
-// serving repeat and concurrent calls from the task-691 cache (see the file
-// comment). The walk itself lives in resolveSessionBindingWalk unchanged.
-func (a *App) resolveSessionBinding(sessionPath string) (sessionBinding, bool) {
-	sessionPath = strings.TrimSpace(sessionPath)
-	if sessionPath == "" {
-		return sessionBinding{}, false
-	}
-	cachePath := bindingResolveKeyPath(sessionPath)
-	key := a.bindingResolveKeyOf(sessionPath)
-	if binding, ok, fresh := a.bindingResolveLookup(key, cachePath); fresh {
-		return binding, ok
-	}
-	flight, created := a.bindingResolveJoinFlight(cachePath)
-	if !created {
-		<-flight.done
-		return flight.binding, flight.ok
-	}
-	// The walk is the cache miss cost; a concurrent registry change between
-	// our key snapshot and the walk only costs key freshness, not
-	// correctness — the stored entry revalidates its own key on lookup. The
-	// flight is completed even if the walk panics, so joiners never hang.
-	defer func() {
-		a.bindingResolveCompleteFlight(cachePath, flight.binding, flight.ok)
-	}()
-	a.bindingResolve.mu.Lock()
-	a.bindingResolve.walks++
-	hook := a.bindingResolve.walkHook
-	a.bindingResolve.mu.Unlock()
-	if hook != nil {
-		hook()
-	}
-	binding, ok, probed := a.resolveSessionBindingWalk(sessionPath)
-	a.bindingResolveStore(key, cachePath, binding, ok, probed)
-	flight.binding, flight.ok = binding, ok
-	return binding, ok
-}
+
+
+
+
+
+
+
 
 // bindingWalkProbe appends a probed path once.
 func bindingWalkProbe(probed []bindingFileStamp, path string) []bindingFileStamp {

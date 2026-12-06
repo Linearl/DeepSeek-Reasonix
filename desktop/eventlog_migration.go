@@ -17,12 +17,10 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
-	"reasonix/desktop/internal/desktop/tabcore"
 	"runtime"
 	"sort"
 	"strings"
 	"sync/atomic"
-	"time"
 
 	"reasonix/internal/agent"
 	"reasonix/internal/config"
@@ -73,157 +71,11 @@ type eventLogMigrationRunView struct {
 // eventLogMigrationRunning 阻止并发点击：两个并行的写批次没有意义且会互相竞争。
 var eventLogMigrationRunning atomic.Bool
 
-// ScanEventLogMigration 扫描全库并返回待迁移清单（check 模式，绝不写盘）。
-// tl1573-r2（缺陷①）：Sessions 必须初始化为空切片——Go 的 nil slice 经 Wails
-// 序列化成 JSON `null`，前端 `scan.Sessions.filter` 直接崩（全库已迁移=零命中
-// 时必现，用户实测「扫描后页面加载失败」的根因）。
-func (a *App) ScanEventLogMigration() eventLogMigrationScanView {
-	started := time.Now()
-	root := eventLogMigrationProjectsRoot()
-	targets, backups, warnings, err := eventLogMigrationCollect(root)
-	view := eventLogMigrationScanView{Backups: len(backups), Sessions: []eventLogMigrationSessionView{}}
-	for _, w := range warnings {
-		if view.Error == "" {
-			view.Error = w
-		}
-	}
-	if err != nil {
-		view.Error = err.Error()
-		view.ElapsedMs = time.Since(started).Milliseconds()
-		return view
-	}
-	active := a.eventLogMigrationActiveSessions()
-	ctx := context.Background()
-	for _, sessionPath := range targets {
-		view.Scanned++
-		report, migErr := eventLogMigrationRunOne(ctx, sessionPath, agent.SessionEventLogMigrationCheck)
-		if migErr != nil {
-			view.Sessions = append(view.Sessions, eventLogMigrationSessionView{
-				SessionPath: sessionPath,
-				Label:       eventLogMigrationLabel(sessionPath),
-				Status:      "failed",
-				Detail:      eventLogMigrationFirstLine(migErr.Error()),
-			})
-			continue
-		}
-		if report == nil || report.Status != agent.SessionEventLogChecked {
-			// 非 schema-2（已平坦 / 损坏 / 他方租约持有）：不是本卡的工作面。
-			continue
-		}
-		_, isActive := active[sessionPath]
-		status := "pending"
-		if isActive {
-			status = "active"
-		}
-		view.Sessions = append(view.Sessions, eventLogMigrationSessionView{
-			SessionPath: sessionPath,
-			Label:       eventLogMigrationLabel(sessionPath),
-			LogBytes:    report.LogBytesBefore,
-			Messages:    report.MessageCount,
-			Status:      status,
-			Active:      isActive,
-		})
-	}
-	view.ElapsedMs = time.Since(started).Milliseconds()
-	return view
-}
 
-// RunEventLogMigration 迁移所有可迁移的 schema-2 会话，逐条推送进度。
-func (a *App) RunEventLogMigration() (eventLogMigrationRunView, error) {
-	if !eventLogMigrationRunning.CompareAndSwap(false, true) {
-		return eventLogMigrationRunView{}, fmt.Errorf("event log migration already running")
-	}
-	defer eventLogMigrationRunning.Store(false)
 
-	started := time.Now()
-	// tl1573-r2（缺陷①）：同 ScanEventLogMigration——Sessions 空切片初始化，nil 会
-	// 序列化成 JSON `null` 崩掉前端 done 态的 failed 清单渲染。
-	view := eventLogMigrationRunView{Sessions: []eventLogMigrationSessionView{}}
-	root := eventLogMigrationProjectsRoot()
-	targets, _, _, err := eventLogMigrationCollect(root)
-	if err != nil {
-		return view, err
-	}
-	ctx := context.Background()
 
-	for i, sessionPath := range targets {
-		label := eventLogMigrationLabel(sessionPath)
-		// 本进程持有的会话不能迁（内存态与磁盘会不一致）。这里**每轮现取**
-		// 而不在循环外用一份快照：整批可能跑几十秒（4 个会话 380MB），期间
-		// 用户开关会话都会改变活跃面，陈旧快照会漏判→误迁正在写的会话。
-		if _, isActive := a.eventLogMigrationActiveSessions()[sessionPath]; isActive {
-			view.Active++
-			view.Sessions = append(view.Sessions, eventLogMigrationSessionView{
-				SessionPath: sessionPath, Label: label, Status: "active", Active: true,
-				Detail: "open in this app; close the session and run again",
-			})
-			a.emitEventLogMigrationProgress(i, len(targets), label, "active", 0)
-			continue
-		}
-		report, migErr := eventLogMigrationRunOne(ctx, sessionPath, agent.SessionEventLogMigrationApply)
-		if migErr != nil {
-			view.Failed++
-			// Post-apply 校验失败时备份仍然存在，所以"失败"不等于"数据丢了"。
-			view.Sessions = append(view.Sessions, eventLogMigrationSessionView{
-				SessionPath: sessionPath, Label: label, Status: "failed",
-				Detail: eventLogMigrationFirstLine(migErr.Error()),
-			})
-			a.emitEventLogMigrationProgress(i, len(targets), label, "failed", 0)
-			continue
-		}
-		if report == nil {
-			view.Failed++
-			view.Sessions = append(view.Sessions, eventLogMigrationSessionView{
-				SessionPath: sessionPath, Label: label, Status: "failed",
-				Detail: "no report returned",
-			})
-			a.emitEventLogMigrationProgress(i, len(targets), label, "failed", 0)
-			continue
-		}
-		switch report.Status {
-		case agent.SessionEventLogMigrated:
-			view.Migrated++
-			view.Sessions = append(view.Sessions, eventLogMigrationSessionView{
-				SessionPath: sessionPath, Label: label, Status: "migrated",
-				LogBytes: report.LogBytesBefore, Messages: report.MessageCount,
-			})
-			a.emitEventLogMigrationProgress(i, len(targets), label, "migrated", report.LogBytesBefore)
-		case agent.SessionEventLogSkipNotSchema2:
-			// 已平坦：不计入任何计数（这是迁移完成后重跑的常态）。
-		case agent.SessionEventLogSkipLease:
-			view.Skipped++
-			view.Sessions = append(view.Sessions, eventLogMigrationSessionView{
-				SessionPath: sessionPath, Label: label, Status: "skipped",
-				Detail: "another runtime holds the lease",
-			})
-			a.emitEventLogMigrationProgress(i, len(targets), label, "skipped", 0)
-		default:
-			view.Skipped++
-			view.Sessions = append(view.Sessions, eventLogMigrationSessionView{
-				SessionPath: sessionPath, Label: label, Status: "skipped",
-				Detail: string(report.Status),
-			})
-			a.emitEventLogMigrationProgress(i, len(targets), label, "skipped", 0)
-		}
-	}
-	view.ElapsedMs = time.Since(started).Milliseconds()
-	return view, nil
-}
 
-// emitEventLogMigrationProgress 把一条进度推给前端；ctx 缺失（离屏/测试）时静默跳过。
-func (a *App) emitEventLogMigrationProgress(index, total int, label, status string, bytes int64) {
-	if a == nil || a.ctx == nil {
-		return
-	}
-	tabcore.RuntimeEventsEmitFallback(a.ctx, eventLogMigrationProgressEvent, map[string]any{
-		"index":   index + 1,
-		"total":   total,
-		"label":   label,
-		"status":  status,
-		"bytes":   bytes,
-		"elapsed": time.Now().UnixMilli(),
-	})
-}
+
 
 // eventLogMigrationRunOne 隔离单会话：共享 API 很小心，但畸形日志仍可能在某层
 // panic，一个坏会话不该带走整批。
@@ -238,30 +90,7 @@ func eventLogMigrationRunOne(ctx context.Context, sessionPath string, mode agent
 	return agent.MigrateSessionEventLog(ctx, sessionPath, mode)
 }
 
-// eventLogMigrationActiveSessions 返回本进程当前占用的会话路径集合（含 detached
-// runtime）。openSessionPaths 按目录过滤，这里需要跨 project 的全集，所以直接
-// 读 tab 的 currentSessionPath。
-func (a *App) eventLogMigrationActiveSessions() map[string]struct{} {
-	out := map[string]struct{}{}
-	if a == nil {
-		return out
-	}
-	a.mu.RLock()
-	paths := make([]string, 0, len(a.tabs)+len(a.detachedSessions))
-	for _, tab := range a.runtimeTabsLocked() {
-		if tab != nil {
-			paths = append(paths, tabCurrentSessionPath(tab))
-		}
-	}
-	a.mu.RUnlock()
-	for _, path := range paths {
-		if strings.TrimSpace(path) == "" {
-			continue
-		}
-		out[path] = struct{}{}
-	}
-	return out
-}
+
 
 func eventLogMigrationProjectsRoot() string {
 	return filepath.Join(config.MemoryUserDir(), "projects")
@@ -418,82 +247,8 @@ func eventLogBackupCleanupScan(root string) ([]eventLogMigrationBackupView, erro
 	return out, nil
 }
 
-// eventLogBackupRemainingMigrations 复用迁移扫描统计「还剩几个会话没迁完」：
-// 待迁移（pending）+ 本进程使用中（active）都算——它们迁完之前 check 不算
-// 归零，备份都还有用武之地。
-func (a *App) eventLogBackupRemainingMigrations() int {
-	scan := a.ScanEventLogMigration()
-	remaining := 0
-	for _, session := range scan.Sessions {
-		if session.Status == "pending" || session.Status == "active" {
-			remaining++
-		}
-	}
-	return remaining
-}
 
-// PlanEventLogBackupCleanup 是清理前的只读扫描：备份清单、将删清单与体量、
-// 保留哪一份，以及迁移是否已归零。
-func (a *App) PlanEventLogBackupCleanup() eventLogBackupCleanupPlanView {
-	view := eventLogBackupCleanupPlanView{Backups: []eventLogMigrationBackupView{}, Deletable: []eventLogMigrationBackupView{}}
-	root := eventLogMigrationProjectsRoot()
-	backups, err := eventLogBackupCleanupScan(root)
-	if err != nil {
-		view.Error = err.Error()
-		return view
-	}
-	view.Backups = backups
-	if len(backups) > 0 {
-		view.KeepPath = backups[0].Path
-		view.KeepBytes = backups[0].Bytes
-	}
-	for _, backup := range backups[1:] {
-		view.Deletable = append(view.Deletable, backup)
-		view.DeleteBytes += backup.Bytes
-	}
-	view.RemainingMigrations = a.eventLogBackupRemainingMigrations()
-	return view
-}
 
-// RunEventLogBackupCleanup 执行清理：现算清单（不信任 plan 时刻的列表）、复检
-// 迁移归零、与迁移互斥，然后从新到旧删除除最近一份外的全部备份。
-func (a *App) RunEventLogBackupCleanup() (eventLogBackupCleanupRunView, error) {
-	if !eventLogMigrationRunning.CompareAndSwap(false, true) {
-		return eventLogBackupCleanupRunView{}, fmt.Errorf("event log migration already running")
-	}
-	defer eventLogMigrationRunning.Store(false)
 
-	view := eventLogBackupCleanupRunView{Rows: []eventLogBackupCleanupRunRow{}}
-	if remaining := a.eventLogBackupRemainingMigrations(); remaining > 0 {
-		return view, fmt.Errorf("event log backup cleanup: %d session(s) not yet migrated; migrate them first", remaining)
-	}
-	backups, err := eventLogBackupCleanupScan(eventLogMigrationProjectsRoot())
-	if err != nil {
-		return view, err
-	}
-	if len(backups) > 0 {
-		view.KeptPath = backups[0].Path
-		// tl1573-r2 缺陷③：保留份作为表格首行（时间从新到旧的其余行在其后）。
-		view.Rows = append(view.Rows, eventLogBackupCleanupRunRow{
-			Path: backups[0].Path, Bytes: backups[0].Bytes, ModifiedAt: backups[0].ModifiedAt, Outcome: "kept",
-		})
-	}
-	// 从新到旧删（backups 已按时间倒序；[0] 是保留的最近一份）。
-	for _, backup := range backups[1:] {
-		if err := os.Remove(backup.Path); err != nil {
-			view.Failed++
-			view.Details = append(view.Details, fmt.Sprintf("%s: %v", backup.Path, err))
-			view.Rows = append(view.Rows, eventLogBackupCleanupRunRow{
-				Path: backup.Path, Bytes: backup.Bytes, ModifiedAt: backup.ModifiedAt,
-				Outcome: "failed", Detail: eventLogMigrationFirstLine(err.Error()),
-			})
-			continue
-		}
-		view.Deleted++
-		view.DeletedBytes += backup.Bytes
-		view.Rows = append(view.Rows, eventLogBackupCleanupRunRow{
-			Path: backup.Path, Bytes: backup.Bytes, ModifiedAt: backup.ModifiedAt, Outcome: "deleted",
-		})
-	}
-	return view, nil
-}
+
+

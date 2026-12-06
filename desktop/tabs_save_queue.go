@@ -69,22 +69,7 @@ type tabsSaveQueue struct {
 	flushProbe func(version uint64, coalesced uint64)
 }
 
-// startTabsSaveFlusher switches the queue to deferred writes and starts the
-// single flusher goroutine. Idempotent; called once from App.startup on the
-// process that owns local tabs (the remote web-window child returns earlier
-// and never starts one).
-func (a *App) startTabsSaveFlusher() {
-	q := &a.tabsSaveQueue
-	q.mu.Lock()
-	if q.running {
-		q.mu.Unlock()
-		return
-	}
-	q.kick = make(chan struct{}, 1)
-	q.running = true
-	q.mu.Unlock()
-	go q.flusherLoop(a)
-}
+
 
 // enqueue stores the newest snapshot and wakes the flusher. Called under
 // App.Mu from saveTabsLocked. With no flusher running it writes synchronously
@@ -151,31 +136,7 @@ func (q *tabsSaveQueue) flusherLoop(a *App) {
 	}
 }
 
-// flushQueuedTabsSave waits up to timeout for everything enqueued so far to
-// reach disk. Best-effort and bounded (the shutdownBody stats.Flush
-// precedent) — the shutdown watchdog bounds the whole teardown either way.
-// Returns false if the queue did not drain in time.
-func (a *App) flushQueuedTabsSave(timeout time.Duration) bool {
-	q := &a.tabsSaveQueue
-	q.mu.Lock()
-	if !q.running || (!q.hasSnap && !q.inFlight) {
-		q.mu.Unlock()
-		return true
-	}
-	if q.drained == nil {
-		q.drained = make(chan struct{})
-	}
-	wait := q.drained
-	q.mu.Unlock()
-	timer := time.NewTimer(timeout)
-	defer timer.Stop()
-	select {
-	case <-wait:
-		return true
-	case <-timer.C:
-		return false
-	}
-}
+
 
 func (q *tabsSaveQueue) closeDrainedLocked() {
 	if q.drained != nil {

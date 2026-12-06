@@ -1,11 +1,9 @@
 package main
 
 import (
-	"log/slog"
 	"time"
 
 	"reasonix/internal/control"
-	"reasonix/internal/event"
 )
 
 // tl1342: the desktop UI send surface (submitToTabResult and the WithID
@@ -57,71 +55,4 @@ func submissionRefusedByStaleWriteAuthority(ctrl control.SessionAPI) bool {
 	return isSessionWriteAuthorityError(probe.WriteAuthorityReady())
 }
 
-// retryTabTurnAfterStaleWriteAuthority is the tl1342 single cooldown retry on
-// the desktop submission surfaces. Call it where admission.finish runs, with:
-//
-//   - admission/ctrl: the first attempt's admission token and admitting
-//     controller;
-//   - started: admission.finish's return — a started turn owns the gate and is
-//     never retried (a stale probe next to a running turn is mid-turn
-//     staleness, not a dropped input; healing under a live turn could disturb
-//     it);
-//   - reclaim/submissionID: the exact beginTabTurn arguments the surface used,
-//     so the retry re-runs the full admission (turnStartMu, runtime admission,
-//     sink tryBeginTurn — the first finish's started=false already released the
-//     sink reservation via cancelTurnStart, which is what makes the retry's
-//     tryBeginTurn land);
-//   - resubmit: the surface's own submit body against a fresh admission.
-//
-// Retry contract: exactly one attempt, only after a successful heal. A refused
-// heal (live holder elsewhere, tab gone) keeps the pre-tl1342 behavior — the
-// dropped submission stays a warn notice the banner recovery already covers.
-func (a *App) retryTabTurnAfterStaleWriteAuthority(
-	admission *tabTurnAdmission,
-	ctrl control.SessionAPI,
-	started bool,
-	reclaim bool,
-	submissionID []string,
-	resubmit func(*tabTurnAdmission, control.SessionAPI),
-) {
-	// admission.released==true here is the REQUIRED state (the caller finished
-	// the first attempt, releasing turnStartMu and the sink reservation), not a
-	// guard condition — this retry must run strictly after finish.
-	if admission == nil || started || !submissionRefusedByStaleWriteAuthority(ctrl) {
-		return
-	}
-	tab := admission.tab
-	if tab == nil {
-		return
-	}
-	tabID := tab.ID
-	if !a.healCollabTargetWriteAuthority(tabID) {
-		slog.Warn("desktop: submit refused at the write-authority gate and the heal declined",
-			"tab", tabID, "reason", "write_authority_heal_declined")
-		return
-	}
-	if staleWriteAuthoritySubmitRetryCooldown > 0 {
-		time.Sleep(staleWriteAuthoritySubmitRetryCooldown)
-	}
-	retryAdmission, retryCtrl, err := a.beginTabTurn(tabID, reclaim, submissionID...)
-	if err != nil {
-		// Healed but the gate is genuinely busy again (a heartbeat or takeover
-		// turn slipped in during the cooldown). The heal itself succeeded; the
-		// next real submit flows normally, and this input stays on the banner
-		// recovery path like any other refused submit.
-		slog.Warn("desktop: write authority healed but the retry admission failed",
-			"tab", tabID, "err", err)
-		return
-	}
-	defer retryAdmission.abort()
-	resubmit(retryAdmission, retryCtrl)
-	retryStarted := retryAdmission.finish(retryCtrl)
-	if retryStarted {
-		slog.Info("desktop: stale write authority healed, submission retried on a fresh admission",
-			"tab", tabID)
-		if retryTab := retryAdmission.tab; retryTab != nil && retryTab.Sink != nil {
-			retryTab.Sink.Emit(event.Event{Kind: event.Notice, Level: event.LevelInfo,
-				Code: noticeCodeWriteAuthorityRecovered, Text: noticeWriteAuthorityAutoRetried})
-		}
-	}
-}
+

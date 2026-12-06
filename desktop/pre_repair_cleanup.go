@@ -39,14 +39,12 @@ package main
 // 形态）不持锁，与它撞上的表现是 rename ENOENT=诚实失败行，零数据损失。
 
 import (
-	"errors"
 	"fmt"
 	"hash/fnv"
 	"io/fs"
 	"log/slog"
 	"os"
 	"path/filepath"
-	"reasonix/desktop/internal/desktop/tabcore"
 	"strings"
 
 	"reasonix/internal/agent"
@@ -110,108 +108,9 @@ func preRepairBackupLabel(backupDir, stem string) string {
 	return label
 }
 
-// preRepairCleanupGate 是删除闸：校验 backupDir 可删，通过时返回 stem
-// 与体量。所有拒绝都各留一行 slog（tl1414 纪律：拒绝必须可归因）。
-//
-// tl1646（2026-11-16 用户裁决）：tl1603 的「唯一退路」闸退役——宿主已不在
-// 的孤儿副本一律放行（前端确认弹窗承担「唯一副本、不可恢复」警示），此处
-// 只保留健康闸；宿主在不在只决定要不要体检。
-//
-// tl1834（2026-11-27 用户令）第四件：force=true 旁路**健康闸**（活宿主体检），
-// 其余一切照旧——路径闸（knownSessionDirs 包含校验+stem 形态）与回收站语义
-// 全保留。语义边界：force 服务「用户明示要清理」的健康保护豁免，不改变物理
-// 失败（gone/trash-failed/permanent-only 照实拒绝——force 不命令文件系统）。
-// 前端契约：force 只在用户对失败清单明示确认后传入（强制删除弹窗）。
-//
-// healthCache 是批量面的宿主健康读数缓存（owner→healthy；nil=单删不缓存）——
-// 同一会话的多份备份在批内只重放一次宿主日志。force=true 时健康体检整段
-// 跳过，缓存不读不写。
-//
-// 路径闸与 validateSessionPath 同一纪律：会话目录包含关系（Rel 不越界）+
-// symlink 解析后的二次包含校验；目录名必须能拆出 <stem>.pre-repair-<stamp>
-// 形态。任意文件系统路径在这里全部拒绝。
-func (a *App) preRepairCleanupGate(backupDir string, healthCache map[string]bool, force bool) (stem string, bytes int64, err error) {
-	backupDir = filepath.Clean(strings.TrimSpace(backupDir))
-	if backupDir == "." || filepath.VolumeName(backupDir) == backupDir {
-		slog.Warn("desktop: pre-repair delete refused", "reason", "empty path")
-		return "", 0, fmt.Errorf("no backup path given")
-	}
-	base := filepath.Base(backupDir)
-	stem, _, ok := preRepairStemOf(base)
-	if !ok {
-		slog.Warn("desktop: pre-repair delete refused", "reason", "not a pre-repair backup name", "path", backupDir)
-		return "", 0, fmt.Errorf("not a pre-repair backup directory: %s", base)
-	}
-	parent := filepath.Dir(backupDir)
-	info, statErr := os.Lstat(backupDir)
-	if statErr != nil {
-		slog.Warn("desktop: pre-repair delete refused", "reason", "backup vanished", "path", backupDir, "err", statErr)
-		return "", 0, fmt.Errorf("backup no longer exists: %s", base)
-	}
-	if !info.IsDir() {
-		slog.Warn("desktop: pre-repair delete refused", "reason", "backup is not a directory", "path", backupDir)
-		return "", 0, fmt.Errorf("not a pre-repair backup directory: %s", base)
-	}
-	// 已知会话目录包含闸（宿主文件在哪，备份就在哪；列表只见于这些根）。
-	if !a.pathInsideKnownSessionDirs(parent, backupDir) {
-		slog.Warn("desktop: pre-repair delete refused", "reason", "outside known session dirs", "path", backupDir)
-		return "", 0, fmt.Errorf("backup path outside known session directories")
-	}
-	// ── 健康闸：活宿主才体检（宿主不在=孤儿副本，tl1646 放行；宿主的内容
-	// 已随删除链搬走的形态同样无从体检也不必体检）。tl1787 新 14 案例的同族
-	// 扩展：宿主转录躺在 .trash 桶里 = 已归档态而非活宿主——归档链把宿主与
-	// 备份一起搬进桶（store.SessionTrashSidecars glob），桶内 owner「存在」
-	// 但它是随对话归档的工件；按活宿主体检会对已归档会话报 owner-unhealthy
-	// 拒删（fork开发-新14 现场：projection_overflow）。已归档放行，活跃宿主
-	// 保护不变。──
-	owner := filepath.Join(parent, stem+store.SessionTranscriptSuffix)
-	ownerLive := false
-	if oinfo, oerr := os.Lstat(owner); oerr == nil && !oinfo.IsDir() {
-		ownerLive = !preRepairOwnerArchived(owner)
-	}
-	// tl1834: force=true 旁路健康体检——用户对失败清单明示确认后的豁免通道
-	// （「不应该限制我删除」的强制版：保护闸可以越过，决定权仍在用户）。
-	if ownerLive && !force {
-		var report agent.SessionHealthReport
-		if cached, hit := healthCache[owner]; hit {
-			// 批内缓存只存 verdict；缓存命中即视为健康通过（未通过的宿主在第
-			// 一份备份上就已经拒绝，带 codes 的日志已经落过，这里不重放）。
-			if !cached {
-				return "", 0, fmt.Errorf("the owner session is not healthy (cached verdict) — this backup is its way back, repair the session first: %s", base)
-			}
-		} else {
-			report = preRepairHealthInspect(owner, agent.HealthInspectOptions{})
-			if healthCache != nil {
-				healthCache[owner] = report.Healthy
-			}
-			if !report.Healthy {
-				codes := make([]string, 0, len(report.Issues))
-				for _, issue := range report.Issues {
-					codes = append(codes, issue.Code)
-				}
-				slog.Warn("desktop: pre-repair delete refused", "reason", "owner session unhealthy",
-					"path", backupDir, "owner", owner, "codes", strings.Join(codes, ","))
-				return "", 0, fmt.Errorf("the owner session is not healthy (%s) — this backup is its way back, repair the session first: %s",
-					strings.Join(codes, ","), base)
-			}
-		}
-	}
-	return stem, preRepairBackupBytes(backupDir), nil
-}
 
-// pathInsideKnownSessionDirs 判 target 是否落在某个已知会话目录内（含 symlink
-// 解析后的二次校验，validateSessionPath 同一纪律）。
-func (a *App) pathInsideKnownSessionDirs(parent, target string) bool {
-	if !pathContainedBy(target, parent) {
-		return false
-	}
-	for _, dir := range a.knownSessionDirs() {
-		if pathContainedBy(parent, dir) {
-			return true
-		}
-	}
-	return false
-}
+
+
 
 // pathContainedBy 报告 path 是否位于 root 之内（含相等——备份目录的直接宿主
 // 就是会话目录本身，parent==dir 是合法形态；validateSessionPath 的 rel=="."
@@ -358,31 +257,7 @@ func rollbackMoves(moves []movedStagedFile) {
 	}
 }
 
-// trashPreRepairBackupDir 是删除执行的单点：E5 闸通过后把整个备份目录送进
-// OS 回收站；预检判「树内超长路径收不进桶」时（tl1658 现场②，285>260 实测
-// 现场）自动走短路径中转二段入桶——回收站语义保住，死锁解除。返回是否经
-// 中转（回执/裁决文案需要区分：中转项的还原位置不同）。锁
-// （a.sessionRemovalMu）由调用方持有。
-func (a *App) trashPreRepairBackupDir(backupDir string) (staged bool, err error) {
-	trashErr := trashWorkspacePaths([]string{backupDir})
-	if trashErr == nil {
-		slog.Info("desktop: pre-repair backup deleted to recycle bin", "path", backupDir)
-		return false, nil
-	}
-	if errors.Is(trashErr, errTrashLongPath) {
-		if stageErr := preRepairTrashViaShortStaging(backupDir); stageErr == nil {
-			slog.Info("desktop: pre-repair backup deleted to recycle bin via short-path staging", "path", backupDir)
-			return true, nil
-		} else {
-			// 中转也不可行：把原始长路径拒绝原样上抛（errors.Is 链保留）——
-			// 上层据此给 permanentOnly 裁决，用户明示后才允许永久删除。
-			slog.Warn("desktop: pre-repair delete could not be staged for the recycle bin", "path", backupDir, "trash_err", trashErr, "staging_err", stageErr)
-			return false, trashErr
-		}
-	}
-	slog.Warn("desktop: pre-repair delete failed at the recycle bin", "path", backupDir, "err", trashErr)
-	return false, trashErr
-}
+
 
 // PreRepairDeleteView 是单删的裁决回执（tl1658）：删除走没走成、有没有经
 // 短路径中转，以及「回收语义走不通、只剩明示永久删除一条路」的裁决。
@@ -404,64 +279,9 @@ type PreRepairDeleteView struct {
 	Detail string `json:"detail,omitempty"`
 }
 
-// DeletePreRepairBackup 删单个改写前备份目录（面板行内「删除」按钮）。先过
-// 健康闸（活宿主体检，tl1646 后唯一保留的闸），通过后整目录送 OS 回收站
-// （可从系统回收站原位还原）；树内超长路径收不进桶时自动走短路径中转二段
-// 入桶（tl1658①）。孤儿副本（宿主已不在）不再拒绝——删除决定权在用户，
-// 前端确认弹窗明示「唯一副本、不可恢复」（tl1646）。中转也不可行时返回
-// permanentOnly 裁决（tl1658②），由前端出明示弹窗。
-// tl1834 件4：force=true 旁路健康闸（前端强制删除弹窗明示确认后传入；
-// 见 preRepairCleanupGate 的语义边界注释）。
-func (a *App) DeletePreRepairBackup(dir string, force bool) (PreRepairDeleteView, error) {
-	backupDir := filepath.Clean(strings.TrimSpace(dir))
-	if backupDir == "." {
-		return PreRepairDeleteView{}, fmt.Errorf("no backup path given")
-	}
-	a.sessionRemovalMu.Lock()
-	defer a.sessionRemovalMu.Unlock()
-	gatedStem, _, err := a.preRepairCleanupGate(backupDir, nil, force)
-	if err != nil {
-		return PreRepairDeleteView{}, friendlySessionFileError(err)
-	}
-	staged, trashErr := a.trashPreRepairBackupDir(backupDir)
-	if trashErr != nil {
-		if errors.Is(trashErr, errTrashLongPath) {
-			// 死锁出口（tl1658②）：中转不可行，回收语义走不通。目录原样
-			// 未动，裁决交前端——只有用户在明示弹窗确认后才会走永久删除桥。
-			slog.Warn("desktop: pre-repair delete verdict is permanent-only (recycle bin and staging both refused)", "path", backupDir, "err", trashErr)
-			return PreRepairDeleteView{PermanentOnly: true, Detail: trashErr.Error()}, nil
-		}
-		return PreRepairDeleteView{}, friendlySessionFileError(trashErr)
-	}
-	slog.Info("desktop: pre-repair backup deleted", "label", preRepairBackupLabel(backupDir, gatedStem), "path", backupDir)
-	return PreRepairDeleteView{Trashed: true, ViaStaging: staged}, nil
-}
 
-// DeletePreRepairBackupPermanent 永久删除单个改写前备份目录（tl1658②兜底，
-// DeleteWorkspaceEntriesPermanent 同一先例：前端必须先弹「永久删除不可恢复」
-// 的明示确认再调用）。健康闸照常体检——活宿主不健康时其改写前快照是唯一的
-// 回头路，兜底默认不允许旁路它（tl1116 纪律在永久路径上同等生效）。
-// tl1834 件4：force=true 与回收站通道同一豁免口径——前端强制删除弹窗明示
-// 确认后传入（用户拍板优先于保护闸，契约与 DeletePreRepairBackup 一致；
-// 越过保护闸的仍是「明示确认后的删除」，不是任何流的默认通道）。
-func (a *App) DeletePreRepairBackupPermanent(dir string, force bool) error {
-	backupDir := filepath.Clean(strings.TrimSpace(dir))
-	if backupDir == "." {
-		return fmt.Errorf("no backup path given")
-	}
-	a.sessionRemovalMu.Lock()
-	defer a.sessionRemovalMu.Unlock()
-	gatedStem, _, err := a.preRepairCleanupGate(backupDir, nil, force)
-	if err != nil {
-		return friendlySessionFileError(err)
-	}
-	if err := os.RemoveAll(backupDir); err != nil {
-		slog.Warn("desktop: pre-repair permanent delete failed", "path", backupDir, "err", err)
-		return friendlySessionFileError(err)
-	}
-	slog.Info("desktop: pre-repair backup permanently deleted (explicit user verdict)", "label", preRepairBackupLabel(backupDir, gatedStem), "path", backupDir)
-	return nil
-}
+
+
 
 // PreRepairCleanupFailure 是批量清理回执的一行拒绝（reason=稳定令牌，前端
 // 三语；detail=原始细节，诊断用）。
@@ -489,94 +309,9 @@ type PreRepairBatchCleanupView struct {
 // 3.4GB/181 项的批量删除必须有可见进度；eventlog-migration:progress 同一先例）。
 const preRepairCleanupProgressEvent = "pre-repair-cleanup:progress"
 
-// emitPreRepairCleanupProgress 把一条批量进度推给前端；ctx 缺失（离屏/测试）
-// 时静默跳过（emitEventLogMigrationProgress 同一形态）。
-func (a *App) emitPreRepairCleanupProgress(index, total int, label, status string) {
-	if a == nil || a.ctx == nil {
-		return
-	}
-	tabcore.RuntimeEventsEmitFallback(a.ctx, preRepairCleanupProgressEvent, map[string]any{
-		"index":  index,
-		"total":  total,
-		"label":  label,
-		"status": status,
-	})
-}
 
-// DeletePreRepairBackups 批量清理改写前备份（面板「清理所选/清理全组」）。
-// 逐条过同一健康闸（活宿主健康读数在批内按宿主缓存——同一会话的多份备份只
-// 重放一次），逐条送回收站（超长路径自动短路径中转，tl1658①）：一条被拒/
-// 失败不拖累其余，回执逐条可归因。逐项 emit 进度事件（tl1658 现场①）——
-// 每项开始（processing）与落定（trashed/staged/refused）各一条，前端据此
-// 渲染「已处理 n/N」。
-// tl1834 件4：force=true 旁路健康闸（前端对失败清单明示确认后的强制轮；
-// gone/trash-failed/permanent-only 等物理失败照实拒绝，见闸注释的语义边界）。
-func (a *App) DeletePreRepairBackups(dirs []string, force bool) (PreRepairBatchCleanupView, error) {
-	view := PreRepairBatchCleanupView{Failures: []PreRepairCleanupFailure{}}
-	// 去重保序：前端勾选集不会有重复，防御面仍按集合语义收口。
-	seen := map[string]bool{}
-	ordered := make([]string, 0, len(dirs))
-	for _, dir := range dirs {
-		dir = filepath.Clean(strings.TrimSpace(dir))
-		if dir == "." || seen[dir] {
-			continue
-		}
-		seen[dir] = true
-		ordered = append(ordered, dir)
-	}
-	if len(ordered) == 0 {
-		return view, nil
-	}
-	slog.Info("desktop: pre-repair batch cleanup begin", "requested", len(ordered))
-	a.sessionRemovalMu.Lock()
-	defer a.sessionRemovalMu.Unlock()
-	// 健康读数批内缓存：同一宿主的多份备份只体检一次（一次重放一份日志）。
-	health := map[string]bool{}
-	refuse := func(index int, dir, label, reason, detail string) {
-		view.Failed++
-		view.Failures = append(view.Failures, PreRepairCleanupFailure{
-			Dir: dir, Label: label, Reason: reason, Detail: detail,
-		})
-		a.emitPreRepairCleanupProgress(index, len(ordered), label, "refused")
-	}
-	for i, backupDir := range ordered {
-		base := filepath.Base(backupDir)
-		stem, _, ok := preRepairStemOf(base)
-		if !ok {
-			refuse(i+1, backupDir, base, preRepairReasonInvalid, "not a pre-repair backup directory: "+base)
-			continue
-		}
-		label := preRepairBackupLabel(backupDir, stem)
-		a.emitPreRepairCleanupProgress(i+1, len(ordered), label, "processing")
-		_, bytes, err := a.preRepairCleanupGate(backupDir, health, force)
-		if err != nil {
-			refuse(i+1, backupDir, label, preRepairFailureReason(err), err.Error())
-			continue
-		}
-		staged, trashErr := a.trashPreRepairBackupDir(backupDir)
-		if trashErr != nil {
-			if errors.Is(trashErr, errTrashLongPath) {
-				// tl1658②：中转也不可行——令牌归因，用户可在面板对单项走明示永久删除。
-				refuse(i+1, backupDir, label, preRepairReasonPermanentOnly, trashErr.Error())
-				continue
-			}
-			refuse(i+1, backupDir, label, preRepairReasonTrashFailed, trashErr.Error())
-			continue
-		}
-		view.Trashed++
-		view.TrashedBytes += bytes
-		if staged {
-			view.Staged++
-			a.emitPreRepairCleanupProgress(i+1, len(ordered), label, "staged")
-		} else {
-			a.emitPreRepairCleanupProgress(i+1, len(ordered), label, "trashed")
-		}
-	}
-	slog.Info("desktop: pre-repair batch cleanup done",
-		"requested", len(ordered), "trashed", view.Trashed, "staged", view.Staged, "failed", view.Failed,
-		"bytes", view.TrashedBytes)
-	return view, nil
-}
+
+
 
 // preRepairFailureReason 把删除闸的错误映射成回执令牌。
 func preRepairFailureReason(err error) string {

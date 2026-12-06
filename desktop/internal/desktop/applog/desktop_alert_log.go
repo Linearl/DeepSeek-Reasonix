@@ -321,7 +321,7 @@ func installDesktopAlertLogging() {
 
 // PruneAlertLogNow 立即执行一次双维度清理（供安装时、设置变更后调用）：
 // 读一次 config 并把保留档位写透进缓存——这是每分钟路径档位的唯一来源，
-// 档位变化只能经设置 setter（settings_preferences.go 两个 Dial）走到这里。
+// 档位变化只能经设置 setter（binds_settings.go 两个 Dial（tl2065 收拢自 settings_preferences.go））走到这里。
 func PruneAlertLogNow() {
 	cfg, err := alertLogLoadConfig()
 	if err != nil {

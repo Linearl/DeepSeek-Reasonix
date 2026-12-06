@@ -28,15 +28,9 @@ package main
 // 可刷）；不做自动触发（那是 1787 的 pass）；不动健康闸既有保护。
 
 import (
-	"fmt"
-	"log/slog"
-	"os"
-	"path/filepath"
-	"strings"
 	"time"
 
 	"reasonix/internal/agent"
-	"reasonix/internal/store"
 )
 
 // PreRepairSplicePreviewView 是手动拼接的链预览：判据读数 + 分段结构（链预
@@ -89,45 +83,7 @@ type PreRepairSpliceReceiptView struct {
 	BackupDir string `json:"backupDir"`
 }
 
-// preRepairSpliceTarget 是手动拼接两桥共用的目标闸：备份形态校验 + 已知会
-// 话目录包含校验（与删除/合并闸同一纪律）+ 备份内转录存在 + 目标闸（孤儿
-// 无可回主线、宿主已归档先还原）。返回活宿主路径与备份内转录路径。
-func (a *App) preRepairSpliceTarget(dir string) (ownerPath, transcript, stem, stamp string, err error) {
-	backupDir := filepath.Clean(strings.TrimSpace(dir))
-	if backupDir == "." || filepath.VolumeName(backupDir) == backupDir {
-		return "", "", "", "", fmt.Errorf("no backup path given")
-	}
-	base := filepath.Base(backupDir)
-	stem, stamp, ok := preRepairStemOf(base)
-	if !ok {
-		return "", "", "", "", fmt.Errorf("not a pre-repair backup directory: %s", base)
-	}
-	parent := filepath.Dir(backupDir)
-	if !a.pathInsideKnownSessionDirs(parent, backupDir) {
-		slog.Warn("desktop: pre-repair splice refused", "reason", "outside known session dirs", "path", backupDir)
-		return "", "", "", "", fmt.Errorf("backup path outside known session directories")
-	}
-	// 备份内主线转录副本（枚举面同一来源：<stem>.jsonl）。
-	candidate := filepath.Join(backupDir, stem+store.SessionTranscriptSuffix)
-	if info, serr := os.Stat(candidate); serr != nil || info.IsDir() {
-		return "", "", "", "", fmt.Errorf("this backup has no main transcript inside to splice: %s", base)
-	}
-	// 目标闸：只拼活宿主（与自动 pass 的候选闸同一语义：宿主不在=孤儿备份
-	// 无可回主线；宿主躺进 .trash 桶=已归档，先还原对话再拼）。
-	owner := filepath.Join(parent, stem+store.SessionTranscriptSuffix)
-	if oinfo, oerr := os.Lstat(owner); oerr != nil || oinfo.IsDir() {
-		return "", "", "", "", fmt.Errorf("the original conversation no longer exists — an orphan backup has no main line to splice into")
-	}
-	if preRepairOwnerArchived(owner) {
-		return "", "", "", "", fmt.Errorf("the original conversation is archived (in the recoverable trash) — restore it from the trash first, then splice")
-	}
-	// 活宿主路径归一（会话目录映射优先，合并桥同一处理）。
-	ownerPath = owner
-	if _, sessionPath, serr := a.sessionDirForPath(owner); serr == nil {
-		ownerPath = sessionPath
-	}
-	return ownerPath, candidate, stem, stamp, nil
-}
+
 
 // preRepairSpliceAnchor 是改写记录锚点读数（与自动 pass 同一来源）：
 // repairlog 的 BackupDir 命中=这条备份就是那次改写前的状态（lineage 强锚
@@ -153,125 +109,6 @@ func preRepairSpliceAnchorTimeline(stamp string, repairAt int64) bool {
 	return stampTime.After(time.Unix(repairAt, 0))
 }
 
-// PreviewPreRepairSplice 给出手动拼接的链预览（纯读数，零写入零模型）：
-// 判据分段结构 + 健康提示读数 + 幂等读数，供面板确认弹窗渲染。
-func (a *App) PreviewPreRepairSplice(dir string) (PreRepairSplicePreviewView, error) {
-	ownerPath, transcript, _, stamp, err := a.preRepairSpliceTarget(dir)
-	if err != nil {
-		return PreRepairSplicePreviewView{}, err
-	}
-	backupDir := filepath.Clean(strings.TrimSpace(dir))
-	view := PreRepairSplicePreviewView{
-		OwnerHealthy: true,
-		OwnerPath:    ownerPath,
-		BackupDir:    backupDir,
-	}
-	view.AlreadyRegistered = agent.HasPreRepairSplice(ownerPath, backupDir)
-	// 健康提示读数（提示替代硬拦）：体检不过只带 codes 给弹窗披露。
-	if report := preRepairHealthInspect(ownerPath, agent.HealthInspectOptions{}); !report.Healthy {
-		view.OwnerHealthy = false
-		for _, issue := range report.Issues {
-			view.HealthCodes = append(view.HealthCodes, issue.Code)
-		}
-	}
-	// 改写锚点 + 时间线：备份晚于它自己的改写记录=时间线不一致，拒绝登记
-	// （自动 pass 同一判死；预览层如实给 splicable=false + 原因）。
-	repairAt := preRepairSpliceAnchor(ownerPath, backupDir)
-	view.RepairAt = repairAt
-	if preRepairSpliceAnchorTimeline(stamp, repairAt) {
-		view.Reason = "this backup is newer than its own repair record — the timeline does not support a splice"
-		return view, nil
-	}
-	plan, err := agent.CheckPreRepairSplice(ownerPath, transcript, repairAt)
-	if err != nil {
-		// 判据 fail-closed（快照读不了）：预览如实报不可拼（人话原样透传）。
-		view.Reason = plan.Reason
-		if view.Reason == "" {
-			view.Reason = "content snapshot unavailable; the splice verdict needs both sides readable"
-		}
-		return view, nil
-	}
-	view.Splicable = agent.PreRepairSplicePlanSplicable(plan)
-	view.Reason = plan.Reason
-	view.Kind = string(plan.Kind)
-	view.SharedPrefix = plan.SharedPrefix
-	view.SplicePoint = plan.SplicePoint
-	view.SegmentStart = plan.SegmentStart
-	view.SegmentEnd = plan.SegmentEnd
-	view.SegmentMessages = plan.SegmentMessages
-	view.OwnerMessages = plan.OwnerMessages
-	view.BackupMessages = plan.BackupMessages
-	view.Degraded = plan.Degraded
-	return view, nil
-}
 
-// MergePreRepairSplice 执行手动拼接登记（纯元信息）：目标闸→判据重跑（登
-// 记时权威）→ 档案袋登记（source=manual）。主线转录与事件日志逐字节不动。
-func (a *App) MergePreRepairSplice(dir string) (PreRepairSpliceReceiptView, error) {
-	receipt := PreRepairSpliceReceiptView{}
-	ownerPath, transcript, _, stamp, err := a.preRepairSpliceTarget(dir)
-	if err != nil {
-		return receipt, err
-	}
-	backupDir := filepath.Clean(strings.TrimSpace(dir))
-	receipt.OwnerPath = ownerPath
-	receipt.BackupDir = backupDir
-	slog.Info("desktop: pre-repair manual splice begin", "backup", backupDir, "owner", ownerPath)
-	// 锁面与合并桥同款（与删除/归档链不穿插）；判据与登记都在锁内——登记
-	// 读数（边界指纹/规模）反映同一时刻的主线状态。
-	registerErr := func() error {
-		defer a.lockRuntimeMutation("pre-repair-splice")()
-		a.sessionRemovalMu.Lock()
-		defer a.sessionRemovalMu.Unlock()
 
-		// 幂等闸（登记时权威；面板对已登记行隐藏入口，这里是竞态防线）。
-		if agent.HasPreRepairSplice(ownerPath, backupDir) {
-			return fmt.Errorf("this backup is already registered in the splice ledger (idempotent)")
-		}
-		repairAt := preRepairSpliceAnchor(ownerPath, backupDir)
-		if preRepairSpliceAnchorTimeline(stamp, repairAt) {
-			return fmt.Errorf("this backup is newer than its own repair record — the timeline does not support a splice")
-		}
-		plan, err := agent.CheckPreRepairSplice(ownerPath, transcript, repairAt)
-		if err != nil {
-			return fmt.Errorf("%s", plan.Reason)
-		}
-		if !agent.PreRepairSplicePlanSplicable(plan) {
-			// covered / 无锚点等合法无事形态：回执如实带原因（非错误）。
-			receipt.Reason = plan.Reason
-			return nil
-		}
-		entry, err := agent.RegisterPreRepairSplice(ownerPath, agent.PreRepairSpliceRequest{
-			BackupDir:        backupDir,
-			BackupTranscript: transcript,
-			Stamp:            stamp,
-			Plan:             plan,
-			RepairAt:         repairAt,
-			Source:           agent.PreRepairSpliceSourceManual,
-		})
-		if err != nil {
-			return err
-		}
-		receipt.Registered = true
-		receipt.Reason = ""
-		receipt.Kind = entry.Kind
-		receipt.Source = entry.Source
-		receipt.SplicePoint = entry.SplicePoint
-		receipt.SegmentMessages = entry.SegmentEnd - entry.SegmentStart
-		receipt.OwnerMessages = entry.OwnerMessages
-		receipt.Degraded = entry.Degraded
-		return nil
-	}()
-	if registerErr != nil {
-		return receipt, friendlySessionFileError(registerErr)
-	}
-	if receipt.Registered {
-		slog.Info("desktop: pre-repair fork manually spliced into the ledger (metadata-only, manual)",
-			"backup", receipt.BackupDir, "owner", ownerPath, "kind", receipt.Kind,
-			"source", receipt.Source, "segment", receipt.SegmentMessages,
-			"splicePoint", receipt.SplicePoint)
-	} else {
-		slog.Info("desktop: pre-repair manual splice nothing to register", "backup", receipt.BackupDir, "reason", receipt.Reason)
-	}
-	return receipt, nil
-}
+

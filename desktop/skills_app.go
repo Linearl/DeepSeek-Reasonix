@@ -10,10 +10,8 @@ import (
 	"strings"
 	"time"
 
-	"github.com/wailsapp/wails/v2/pkg/runtime"
 
 	"reasonix/internal/config"
-	"reasonix/internal/control"
 	"reasonix/internal/skill"
 )
 
@@ -110,142 +108,17 @@ type SkillRootView struct {
 	Warning    string               `json:"warning,omitempty"`
 }
 
-// Capabilities projects the session's MCP servers (connected + failed) and skills
-// for the MCP & Skills drawer. Non-nil slices so the frontend can map over them.
-func (a *App) Capabilities() CapabilitiesView {
-	skills := a.SkillsSettings()
-	return CapabilitiesView{
-		Servers:    a.MCPServers(),
-		Skills:     skills.Skills,
-		SkillRoots: skills.SkillRoots,
-		Plugins:    a.Plugins(),
-	}
-}
 
-// SkillsSettings returns the skills management snapshot without MCP status.
-func (a *App) SkillsSettings() SkillsSettingsView {
-	out := SkillsSettingsView{Skills: []SkillView{}, SkillRoots: []SkillRootView{}, AllowImplicitInvocation: true}
-	a.mu.RLock()
-	tab := a.activeTabLocked()
-	var ctrl control.SessionAPI
-	workspaceRoot := "."
-	if tab != nil {
-		ctrl = tab.Ctrl
-		if strings.TrimSpace(tab.WorkspaceRoot) != "" {
-			workspaceRoot = tab.WorkspaceRoot
-		}
-	}
-	a.mu.RUnlock()
-	if ctrl == nil {
-		return out
-	}
 
-	disabled := map[string]bool{}
-	var configuredModels, configuredEfforts map[string]string
-	var effortCfg *config.Config
-	if cfg, err := config.LoadForRootReadOnly(workspaceRoot); err == nil {
-		out.AllowImplicitInvocation = cfg.ImplicitSkillInvocationEnabled()
-		for _, name := range cfg.Skills.DisabledSkills {
-			if key := config.SkillNameKey(name); key != "" {
-				disabled[key] = true
-			}
-		}
-		configuredModels = cfg.Agent.SubagentModels
-		configuredEfforts = cfg.Agent.SubagentEfforts
-		effortCfg = cfg
-	}
-	out.SkillRoots = a.cachedSkillRootsView(workspaceRoot)
-	for _, s := range ctrl.AllSkills() {
-		view := SkillView{
-			Name: s.Name, Description: s.Description,
-			Scope: string(s.Scope), SourceDir: skillSourceDir(s, out.SkillRoots), RunAs: string(s.RunAs),
-			Enabled:          !disabled[config.SkillNameKey(s.Name)],
-			Plugin:           s.Plugin,
-			Model:            s.Model,
-			Effort:           s.Effort,
-			AllowedTools:     append([]string{}, s.AllowedTools...),
-			ReadOnly:         s.ReadOnly,
-			Color:            s.Color,
-			Invocation:       "/" + s.SlashName(),
-			InvocationMode:   s.Invocation,
-			ConfiguredModel:  subagentOverrideFor(configuredModels, s.Name),
-			ConfiguredEffort: subagentOverrideFor(configuredEfforts, s.Name),
-		}
-		// Body feeds only the Subagents editor's prompt prefill. Inline skills
-		// fold references/ into Body at load time (hundreds of KB for a rich
-		// skill library), and every Capabilities/Settings fetch would ship all
-		// of it across the JSON bridge for nothing.
-		if s.RunAs == skill.RunSubagent {
-			view.Body = s.Body
-			// Task 1151: the row's effort picker renders the wire-legal domain
-			// of this profile's effective model — the alias-aware per-name
-			// override first, then the frontmatter model, then the inherit
-			// chain (desktopSubagentEffortDomain resolves it).
-			if effortCfg != nil {
-				effortRef := view.ConfiguredModel
-				if effortRef == "" {
-					effortRef = strings.TrimSpace(s.Model)
-				}
-				view.EffortLevels, view.EffortAliasFold, view.EffortApplies = desktopSubagentEffortDomain(effortCfg, effortRef, view.ConfiguredEffort)
-			}
-		}
-		out.Skills = append(out.Skills, view)
-	}
-	return out
-}
 
-// SetSkillImplicitInvocation persists whether the model may discover and
-// invoke skills automatically, then rebuilds the active runtime. Explicit
-// /skill invocation and skill management remain available in either mode.
-func (a *App) SetSkillImplicitInvocation(enabled bool) error {
-	err := a.applySkillConfigChange("disable_implicit_invocation", "skills policy", func(c *config.Config) error {
-		c.SetSkillImplicitInvocation(enabled)
-		return nil
-	})
-	if err == nil {
-		a.invalidateSkillRootsCache()
-	}
-	return err
-}
+
+
 
 const skillRootsCacheTTL = 10 * time.Second
 
-func (a *App) cachedSkillRootsView(workspaceRoots ...string) []SkillRootView {
-	workspaceRoot := "."
-	if len(workspaceRoots) > 0 {
-		workspaceRoot = workspaceRoots[0]
-	}
-	workspaceRoot = normalizeWorkspaceRoot(workspaceRoot)
-	cfg, _ := config.LoadForRootReadOnly(workspaceRoot)
-	userCfg := config.LoadForEdit(config.UserConfigPath())
-	key := skillRootsCacheKey(workspaceRoot, cfg, userCfg)
 
-	now := time.Now()
-	a.skillRootsMu.Lock()
-	if a.skillRootsCache.key == key && now.Sub(a.skillRootsCache.at) < skillRootsCacheTTL {
-		roots := cloneSkillRootViews(a.skillRootsCache.roots)
-		a.skillRootsMu.Unlock()
-		return roots
-	}
-	a.skillRootsMu.Unlock()
 
-	roots := skillRootsViewFrom(workspaceRoot, cfg, userCfg)
 
-	a.skillRootsMu.Lock()
-	a.skillRootsCache = skillRootsCache{
-		key:   key,
-		at:    now,
-		roots: cloneSkillRootViews(roots),
-	}
-	a.skillRootsMu.Unlock()
-	return roots
-}
-
-func (a *App) invalidateSkillRootsCache() {
-	a.skillRootsMu.Lock()
-	a.skillRootsCache = skillRootsCache{}
-	a.skillRootsMu.Unlock()
-}
 
 func skillRootsView() []SkillRootView {
 	cwd, _ := os.Getwd()
@@ -531,147 +404,21 @@ func rootActive(roots []SkillRootView, path string, workspaceRoots ...string) bo
 	return false
 }
 
-// PickSkillFolder opens a directory picker for adding custom skill roots. It only
-// returns a path; AddSkillPath performs normalization and writes config.
-func (a *App) PickSkillFolder() (string, error) {
-	if a.ctx == nil {
-		return "", nil
-	}
-	cur, _ := os.Getwd()
-	dir, err := runtime.OpenDirectoryDialog(a.ctx, runtime.OpenDialogOptions{
-		Title:            "Choose skills folder",
-		DefaultDirectory: dialogDefaultDirectory(cur),
-	})
-	if err != nil || dir == "" {
-		return "", err
-	}
-	return normalizeSkillPath(dir), nil
-}
 
-// PickPluginFolder opens a directory picker for choosing a local plugin package
-// source. It returns the selected directory path; plugin install/plan performs
-// manifest validation and decides whether to copy or link the package.
-func (a *App) PickPluginFolder() (string, error) {
-	if a.ctx == nil {
-		return "", nil
-	}
-	cur := a.activeWorkspaceRoot()
-	if strings.TrimSpace(cur) == "" {
-		cur, _ = os.Getwd()
-	}
-	dir, err := runtime.OpenDirectoryDialog(a.ctx, runtime.OpenDialogOptions{
-		Title:            "Choose plugin folder",
-		DefaultDirectory: dialogDefaultDirectory(cur),
-	})
-	if err != nil || dir == "" {
-		return "", err
-	}
-	return filepath.Clean(dir), nil
-}
 
-// AddSkillPath adds a custom skill root to the user config and rebuilds the
-// controller so the skills index and slash menu reflect it immediately.
-func (a *App) AddSkillPath(path string) error {
-	path = normalizeSkillPath(path)
-	workspaceRoot := a.activeWorkspaceRoot()
-	field := "paths"
-	if isConventionSkillRoot(path, workspaceRoot) {
-		field = "excluded_paths"
-	}
-	err := a.applySkillConfigChange(field, "skills source", func(c *config.Config) error {
-		if isConventionSkillRoot(path, workspaceRoot) {
-			return c.RestoreSkillPath(path)
-		}
-		return c.AddSkillPath(path)
-	})
-	if err == nil {
-		a.invalidateSkillRootsCache()
-	}
-	return err
-}
 
-// RemoveSkillPath removes a skill source from the user config and rebuilds. For
-// convention roots, it records a pseudo-delete in excluded_paths.
-func (a *App) RemoveSkillPath(path string) error {
-	path = normalizeSkillPath(path)
-	workspaceRoot := a.activeWorkspaceRoot()
-	field := "paths"
-	if isConventionSkillRoot(path, workspaceRoot) {
-		field = "excluded_paths"
-	}
-	err := a.applySkillConfigChange(field, "skills source", func(c *config.Config) error {
-		removed, err := c.RemoveSkillPath(path)
-		if err != nil || removed {
-			return err
-		}
-		return c.ExcludeSkillPath(path)
-	})
-	if err == nil {
-		a.invalidateSkillRootsCache()
-	}
-	return err
-}
 
-// SetSkillPathEnabled persists a reversible source toggle and rebuilds the
-// controller so the source is immediately included or excluded from discovery.
-func (a *App) SetSkillPathEnabled(path string, enabled bool) error {
-	path = normalizeSkillPath(path)
-	workspaceRoot := a.activeWorkspaceRoot()
-	field := "paths"
-	if isConventionSkillRoot(path, workspaceRoot) {
-		field = "excluded_paths"
-	}
-	err := a.applySkillConfigChange(field, "skills source", func(c *config.Config) error {
-		return c.SetSkillPathEnabled(path, enabled)
-	})
-	if err == nil {
-		a.invalidateSkillRootsCache()
-	}
-	return err
-}
 
-// RefreshSkills rebuilds the controller without changing config, reloading skill
-// discovery, the system prompt index, and slash completions.
-func (a *App) RefreshSkills() error {
-	a.invalidateSkillRootsCache()
-	if err := a.rebuild(); err != nil {
-		// The skill cache is already invalidated; refresh the runtime once the
-		// other window releases the session lease.
-		if _, ok := a.deferredRebuildWarning("skills", err); ok {
-			return nil
-		}
-		return err
-	}
-	return nil
-}
 
-// ReloadCommands rescans command directories and hot-swaps without restarting
-// the controller — no MCP disconnect, no hook rerun.
-func (a *App) ReloadCommands() error {
-	if a.ctx == nil {
-		return nil
-	}
-	_, ctrl := a.activeTabAndCtrl()
-	if ctrl == nil {
-		return fmt.Errorf("no active session")
-	}
-	if ctrl.Running() {
-		return fmt.Errorf("wait for the current turn to finish, then retry")
-	}
-	return ctrl.ReloadCommands(a.ctx)
-}
 
-// SetSkillEnabled persists a skill toggle and rebuilds the controller so the
-// prompt index, slash menu, and skill tools reflect it immediately.
-func (a *App) SetSkillEnabled(name string, enabled bool) error {
-	err := a.applySkillConfigChange("disabled_skills", "skill", func(c *config.Config) error {
-		return c.SetSkillEnabled(name, enabled)
-	})
-	if err == nil {
-		a.invalidateSkillRootsCache()
-	}
-	return err
-}
+
+
+
+
+
+
+
+
 
 func normalizeSkillPath(path string) string {
 	path = strings.TrimSpace(path)

@@ -5,7 +5,6 @@ import (
 	"os"
 	"time"
 
-	"reasonix/desktop/internal/desktop/procutil"
 	"reasonix/internal/agent"
 	"reasonix/internal/config"
 	"reasonix/internal/secrets"
@@ -60,13 +59,7 @@ type transcriptZstdSweepLoop struct {
 	a *App
 }
 
-// startTranscriptZstdSweepLoop boots the unconditioned ticker: the lab switch
-// is read live on every tick, so OFF costs one config read and never touches a
-// session, while switching on applies without a restart.
-func (a *App) startTranscriptZstdSweepLoop() {
-	l := &transcriptZstdSweepLoop{a: a}
-	procutil.GoSafe("transcriptZstdSweepLoop", l.run, a.panicSink)
-}
+
 
 func (l *transcriptZstdSweepLoop) run() {
 	timer := time.NewTimer(transcriptZstdSweepFirstDelay)

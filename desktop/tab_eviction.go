@@ -1,9 +1,6 @@
 package main
 
 import (
-	"log/slog"
-	"reasonix/desktop/internal/desktop/procutil"
-	"strings"
 	"time"
 )
 
@@ -34,160 +31,10 @@ import (
 // 再切回」留悔手期，避免构建抖动。
 const historyTabEvictionDebounce = 10 * time.Second
 
-// kickTabEviction schedules an async eviction check for the tab that just lost
-// the foreground. Safe to call for tabs that cannot be evicted — the gate
-// re-verifies everything after the debounce. Armed only on the Wails runtime
-// (a.Ctx non-nil), the same convention as startHistoryIdlePrefetch /
-// startHistoryIndexMigration: a test-constructed App never spawns background
-// goroutines that would reach back into a stale App after the test returns.
-func (a *App) kickTabEviction(tabID string) {
-	if tabID == "" || a.ctx == nil {
-		return
-	}
-	a.mu.RLock()
-	_, live := a.tabs[tabID]
-	a.mu.RUnlock()
-	if !live {
-		return
-	}
-	procutil.GoSafe("tabEviction", func() {
-		time.Sleep(historyTabEvictionDebounce)
-		a.evictIdleTabRuntime(tabID)
-	}, a.panicSink)
-}
 
-// evictIdleTabRuntime releases one backgrounded tab's session runtime when
-// every guard holds. One-shot: a failed gate just drops this round.
-func (a *App) evictIdleTabRuntime(tabID string) {
-	a.evictIdleTabRuntimeUnderBarrier(tabID)
-	// 竞态收口：用户在驱逐执行窗内点回该 tab 时，Ctrl 仍非 nil——SetActiveTab
-	// 的 kickLazyBuild 判 false，不会起构建；驱逐落地后它就是个没人构建的
-	// 骨架。屏障已释放，此处按最新状态补探测重建（ lazyTabNeedsBuildLocked
-	// 复查幂等：已被别的路径构建过即不重复）。
-	a.mu.RLock()
-	tab := a.tabs[tabID]
-	needsBuild := tab != nil && a.activeTabID == tabID && lazyTabNeedsBuildLocked(tab)
-	a.mu.RUnlock()
-	if needsBuild {
-		slog.Info("desktop: rebuilding tab evicted mid-switch", "tab", tabID)
-		a.startTabControllerBuild(tab)
-	}
-}
 
-func (a *App) evictIdleTabRuntimeUnderBarrier(tabID string) {
-	defer a.lockRuntimeMutation("evict-tab")()
-	a.sessionRemovalMu.Lock()
-	defer a.sessionRemovalMu.Unlock()
 
-	a.mu.RLock()
-	tab := a.tabs[tabID]
-	if tab == nil || tab.Removed || tab.Closing || tab.Autopilot || tab.ReadOnly {
-		a.mu.RUnlock()
-		return
-	}
-	if a.activeTabID == tabID {
-		// 用户在防抖窗内切回来了：不驱逐。
-		a.mu.RUnlock()
-		return
-	}
-	ctrl := tab.Ctrl
-	if ctrl == nil || tab.BuildCancel != nil || strings.TrimSpace(tab.StartupErr) != "" {
-		a.mu.RUnlock()
-		return
-	}
-	if tab.HasActiveRuntimeWork() {
-		a.mu.RUnlock()
-		return
-	}
-	sessionPath := tabCurrentSessionPath(tab)
-	if strings.TrimSpace(sessionPath) == "" {
-		a.mu.RUnlock()
-		return
-	}
-	if !historyColdDecodeOversize(sessionPath) {
-		// 小会话不值得驱逐（解码态本身可忽略）。
-		a.mu.RUnlock()
-		return
-	}
-	busy := false
-	for _, detached := range a.detachedSessions {
-		if detached == tab {
-			busy = true
-		}
-	}
-	if busy {
-		a.mu.RUnlock()
-		return
-	}
-	a.mu.RUnlock()
 
-	// 屏障已挡住新轮/新构建。此刻再核活路径状态：轮可能刚结束、自动保存可能
-	// 未落——有未保存变更就放弃（下轮重试），已落盘才继续。
-	if ctrl.SessionHasUnsavedChanges() {
-		slog.Debug("desktop: idle tab eviction skipped (unsaved changes)", "tab", tabID)
-		return
-	}
-	if status := ctrl.RuntimeStatus(); status.Running || status.PendingPrompt || status.BackgroundJobs > 0 {
-		slog.Debug("desktop: idle tab eviction skipped (runtime work)", "tab", tabID)
-		return
-	}
 
-	a.mu.RLock()
-	// 驱逐执行期间 tab 可能被关掉/换绑：指针与绑定以锁内最新为准。
-	tab = a.tabs[tabID]
-	if tab == nil || tab.Removed || tab.Ctrl != ctrl {
-		a.mu.RUnlock()
-		return
-	}
-	closeSink := tab.Sink
-	a.mu.RUnlock()
 
-	slog.Info("desktop: evicting idle background tab runtime (tl1281)",
-		"tab", tabID, "path", sessionPath)
-	ctrl.SetSessionPath("") // future snapshots become no-ops
-	if !a.awaitIdleTabAutosave(tab) {
-		// 快照迟迟不落：放弃本轮，别让 Close 跟一次在飞的保存竞写。
-		slog.Debug("desktop: idle tab eviction skipped (snapshot still saving)", "tab", tabID)
-		return
-	}
-	ctrl.Cancel()
-	ctrl.Close()
-	a.releaseTabSharedHost(tab)
-	if closeSink != nil {
-		closeSink.ClearContext()
-	}
-	tab.ReleaseSessionLease()
-	a.mu.Lock()
-	if cur := a.tabs[tabID]; cur == tab {
-		// 回到任务 619② 骨架态：无控制器、冷读可读、点击懒构建。
-		tab.Ctrl = nil
-		tab.Ready = false
-	}
-	a.releaseSessionRuntimeLocked(tab)
-	a.mu.Unlock()
-}
 
-// awaitIdleTabAutosave waits for an in-flight tab snapshot to finish WITHOUT
-// marking the tab closing — eviction keeps the tab alive, and closing is a
-// one-way flag (nothing resets it), so setting it here would silently disable
-// every future snapshot of the rebuilt session. Bounded poll instead of a
-// cond wait: false = still saving past the deadline, and the caller aborts
-// this round (conservative; the next switch-away retries).
-func (a *App) awaitIdleTabAutosave(tab *WorkspaceTab) bool {
-	if tab == nil {
-		return true
-	}
-	deadline := time.Now().Add(5 * time.Second)
-	for {
-		tab.SaveMu.Lock()
-		saving := tab.Saving
-		tab.SaveMu.Unlock()
-		if !saving {
-			return true
-		}
-		if time.Now().After(deadline) {
-			return false
-		}
-		time.Sleep(50 * time.Millisecond)
-	}
-}

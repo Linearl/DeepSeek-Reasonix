@@ -7,15 +7,12 @@ import (
 
 	"fmt"
 
-	"os"
 
 	"strings"
 
 	"time"
 
-	"reasonix/desktop/internal/desktop/procutil"
 
-	"reasonix/internal/config"
 )
 
 // topic_activation.go implements the two-phase topic activation used by the
@@ -164,25 +161,7 @@ func newTopicActivationRequestID() string {
 
 // production goes through the async runtime emitter and never blocks a build.
 
-func (a *App) emitTopicActivation(ev TopicActivationEvent) {
 
-	a.mu.RLock()
-
-	hook := a.activationEventHook
-
-	a.mu.RUnlock()
-
-	if hook != nil {
-
-		hook(ev)
-
-		return
-
-	}
-
-	a.emitRuntimeEvent(topicActivationEventChannel, ev)
-
-}
 
 // supersedePendingTopicActivationLocked invalidates the pending ticketed
 
@@ -206,43 +185,9 @@ func (a *App) emitTopicActivation(ev TopicActivationEvent) {
 
 // the pending tab, so its build may legitimately finish.
 
-func (a *App) supersedePendingTopicActivationLocked(exceptTabID string, cancelBuild bool) (string, string) {
 
-	reqID := a.LatestActivationRequestID
 
-	tabID := a.PendingActivationTabID
 
-	a.ActivationGen++
-
-	a.LatestActivationRequestID = ""
-
-	a.PendingActivationTabID = ""
-
-	if cancelBuild && tabID != "" && tabID != exceptTabID {
-
-		if prev := a.tabs[tabID]; prev != nil {
-
-			a.supersedeTabBuildLocked(prev)
-
-		}
-
-	}
-
-	return reqID, tabID
-
-}
-
-func (a *App) supersedePendingTopicActivation(exceptTabID string) (string, string) {
-
-	a.mu.Lock()
-
-	reqID, tabID := a.supersedePendingTopicActivationLocked(exceptTabID, true)
-
-	a.mu.Unlock()
-
-	return reqID, tabID
-
-}
 
 // finishTopicActivation clears the pending marker after a completion ran, but
 
@@ -250,21 +195,7 @@ func (a *App) supersedePendingTopicActivation(exceptTabID string) (string, strin
 
 // must survive an older completion's cleanup.
 
-func (a *App) finishTopicActivation(gen uint64, requestID string) {
 
-	a.mu.Lock()
-
-	if a.ActivationGen == gen && a.LatestActivationRequestID == requestID {
-
-		a.LatestActivationRequestID = ""
-
-		a.PendingActivationTabID = ""
-
-	}
-
-	a.mu.Unlock()
-
-}
 
 // StartTopicActivation activates a topic on the single visible conversation
 
@@ -288,89 +219,7 @@ func (a *App) finishTopicActivation(gen uint64, requestID string) {
 
 // deterministically to the last call.
 
-func (a *App) StartTopicActivation(req TopicActivationRequest) (TopicActivationTicket, error) {
 
-	a.singleSurfaceMu.Lock()
-
-	defer a.singleSurfaceMu.Unlock()
-
-	var meta TabMeta
-
-	var err error
-
-	if strings.TrimSpace(req.SessionPath) != "" {
-
-		meta, err = a.openTopicSession(req.Scope, req.WorkspaceRoot, req.TopicID, req.SessionPath)
-
-	} else if strings.TrimSpace(req.Scope) == "project" {
-
-		meta, err = a.openProjectTab(req.WorkspaceRoot, req.TopicID)
-
-	} else {
-
-		meta, err = a.openGlobalTab(req.TopicID)
-
-	}
-
-	if err != nil {
-
-		// The open failed before anything changed hands: leave a previously
-
-		// pending activation untouched, same as ActivateTopic leaves state
-
-		// untouched on error.
-
-		return TopicActivationTicket{}, err
-
-	}
-
-	requestID := strings.TrimSpace(req.RequestID)
-
-	if requestID == "" {
-
-		requestID = newTopicActivationRequestID()
-
-	}
-
-	// The open succeeded and may already have started this tab's build (new
-
-	// tab) inside the call above. Register this activation as the latest and
-
-	// cancel the previous pending activation's build when it targets a
-
-	// different tab — its completion is guarded off by the generation bump
-
-	// either way.
-
-	a.mu.Lock()
-
-	prevReqID, prevTabID := a.supersedePendingTopicActivationLocked(meta.ID, true)
-
-	gen := a.ActivationGen
-
-	a.LatestActivationRequestID = requestID
-
-	a.PendingActivationTabID = meta.ID
-
-	a.mu.Unlock()
-
-	if prevReqID != "" {
-
-		a.emitTopicActivation(TopicActivationEvent{RequestID: prevReqID, TabID: prevTabID, Phase: topicActivationPhaseCancelled})
-
-	}
-
-	a.emitTopicActivation(TopicActivationEvent{RequestID: requestID, TabID: meta.ID, Phase: topicActivationPhaseStarting})
-
-	procutil.GoSafe("topic-activation-completion", func() {
-
-		a.runTopicActivationCompletion(gen, requestID, meta.ID)
-
-	}, a.panicSink)
-
-	return TopicActivationTicket{RequestID: requestID, TabID: meta.ID, Meta: meta}, nil
-
-}
 
 // runTopicActivationCompletion is phase 2 of a ticketed activation. It waits
 
@@ -382,197 +231,9 @@ func (a *App) StartTopicActivation(req TopicActivationRequest) (TopicActivationT
 
 // "cancelled" event was already emitted at supersede time.
 
-func (a *App) runTopicActivationCompletion(gen uint64, requestID, tabID string) {
 
-	// Wait for the in-flight build first, WITHOUT holding singleSurfaceMu:
 
-	// the synchronous phase of a newer activation needs that mutex and never
 
-	// waits on a build, so this ordering cannot deadlock. A nil channel means
-
-	// no build is in flight (reuse/fast path, or the synchronous test build
-
-	// already finished) and the completion proceeds immediately.
-
-	a.mu.RLock()
-
-	tab := a.tabs[tabID]
-
-	var buildDone chan struct{}
-
-	if tab != nil {
-
-		buildDone = tab.BuildDone
-
-	}
-
-	a.mu.RUnlock()
-
-	if buildDone != nil {
-
-		<-buildDone
-
-	}
-
-	// A reused/reattached runtime is already usable. Publish ready before
-
-	// prune: keepOnlyVisibleTab takes runtimeRebuildMu, which an in-flight
-
-	// MCP rebuild on the previous tab can hold for a long time.
-
-	emittedReady := a.emitTopicActivationReadyIfCurrent(gen, requestID, tabID)
-
-	// The generation check and the prune serialize against new activations
-
-	// through singleSurfaceMu: either this completion runs entirely before the
-
-	// next activation's synchronous phase (its tabs are not there to prune),
-
-	// or after it (the generation no longer matches and nothing is pruned).
-
-	a.singleSurfaceMu.Lock()
-
-	defer a.singleSurfaceMu.Unlock()
-
-	a.mu.RLock()
-
-	latest := a.ActivationGen == gen &&
-
-		a.LatestActivationRequestID == requestID &&
-
-		a.PendingActivationTabID == tabID &&
-
-		a.tabs[tabID] != nil
-
-	a.mu.RUnlock()
-
-	if !latest {
-
-		return
-
-	}
-
-	if _, err := a.keepOnlyVisibleTab(tabID); err != nil {
-
-		a.finishTopicActivation(gen, requestID)
-
-		if !emittedReady {
-
-			a.emitTopicActivation(TopicActivationEvent{
-
-				RequestID: requestID,
-
-				TabID: tabID,
-
-				Phase: topicActivationPhaseFailed,
-
-				// keepOnlyVisibleTab errors can wrap snapshot/path details; the
-
-				// event stays generic, the slog entry keeps the specifics.
-
-				Error: "failed to switch the visible session",
-			})
-
-		}
-
-		return
-
-	}
-
-	if emittedReady {
-
-		a.finishTopicActivation(gen, requestID)
-
-		a.scheduleTabMetaExtrasRefresh(tabID)
-
-		return
-
-	}
-
-	// Preserve today's failure semantics: a failed build leaves the tab
-
-	// visible with StartupErr and a failed/lease_blocked runtime phase; the
-
-	// prune still happened (the surface switched), only the terminal event
-
-	// differs.
-
-	a.mu.RLock()
-
-	tab = a.tabs[tabID]
-
-	ready := tab != nil && tab.Ready && tab.Ctrl != nil
-
-	startupErr, leaseHeld := "", false
-
-	if tab != nil {
-
-		startupErr = tab.StartupErr
-
-		leaseHeld = tab.StartupErrLeaseHeld
-
-	}
-
-	a.mu.RUnlock()
-
-	a.finishTopicActivation(gen, requestID)
-
-	switch {
-
-	case ready:
-
-		a.emitTopicActivation(TopicActivationEvent{RequestID: requestID, TabID: tabID, Phase: topicActivationPhaseReady})
-
-		// The activation just made this tab visible: refresh the expensive
-
-		// meta fields off-lock and push them to the frontend.
-
-		a.scheduleTabMetaExtrasRefresh(tabID)
-
-	default:
-
-		a.emitTopicActivation(TopicActivationEvent{
-
-			RequestID: requestID,
-
-			TabID: tabID,
-
-			Phase: topicActivationPhaseFailed,
-
-			Error: sanitizedTopicActivationError(startupErr, leaseHeld),
-		})
-
-	}
-
-}
-
-func (a *App) emitTopicActivationReadyIfCurrent(gen uint64, requestID, tabID string) bool {
-
-	a.mu.RLock()
-
-	tab := a.tabs[tabID]
-
-	ok := a.ActivationGen == gen &&
-
-		a.LatestActivationRequestID == requestID &&
-
-		a.PendingActivationTabID == tabID &&
-
-		tab != nil && tab.Ready && tab.Ctrl != nil
-
-	a.mu.RUnlock()
-
-	if !ok {
-
-		return false
-
-	}
-
-	a.emitTopicActivation(TopicActivationEvent{RequestID: requestID, TabID: tabID, Phase: topicActivationPhaseReady})
-
-	return true
-
-}
 
 // sanitizedTopicActivationError keeps local paths and lease-holder writer IDs
 
@@ -678,27 +339,7 @@ func tabMetaExtrasFor(tab *WorkspaceTab, root, model string) (tabMetaExtras, boo
 
 // already in flight for this tab. Safe to call from request paths.
 
-func (a *App) scheduleTabMetaExtrasRefresh(tabID string) {
 
-	a.mu.RLock()
-
-	tab := a.tabs[tabID]
-
-	a.mu.RUnlock()
-
-	if tab == nil || !tab.MetaExtrasRefreshing.CompareAndSwap(false, true) {
-
-		return
-
-	}
-
-	procutil.GoSafe("tab-meta-extras-refresh", func() {
-
-		a.refreshTabMetaExtras(tab)
-
-	}, a.panicSink)
-
-}
 
 // refreshTabMetaExtras recomputes the expensive Meta fields off-lock (a cheap
 
@@ -710,135 +351,4 @@ func (a *App) scheduleTabMetaExtrasRefresh(tabID string) {
 
 // keeps a pruned/replaced tab from receiving another tab's values.
 
-func (a *App) refreshTabMetaExtras(tab *WorkspaceTab) {
 
-	if tab == nil {
-
-		return
-
-	}
-
-	defer tab.MetaExtrasRefreshing.Store(false)
-
-	a.mu.RLock()
-
-	if a.tabs[tab.ID] != tab {
-
-		a.mu.RUnlock()
-
-		return
-
-	}
-
-	root := tab.WorkspaceRoot
-
-	model := tab.Model
-
-	ctrl := tab.Ctrl
-
-	snapshotModel, snapshotRoot := model, root
-
-	a.mu.RUnlock()
-
-	if root == "" {
-
-		root, _ = os.Getwd()
-
-	}
-
-	gitBranch := ""
-
-	if root != "" {
-
-		gitBranch = workspaceGitBranch(root)
-
-	}
-
-	imageInputEnabled := false
-
-	audioInputEnabled := false
-
-	videoInputEnabled := false
-
-	visionFallbackEnabled := false
-
-	if cfg, err := a.loadConfigForVision(root); err == nil && cfg != nil {
-
-		if model == "" {
-
-			model = cfg.DefaultModel
-
-		}
-
-		if entry, ok := cfg.ResolveModel(model); ok {
-
-			imageInputEnabled = config.EffectiveVision(entry)
-
-			audioInputEnabled = config.EffectiveAudioInput(entry)
-
-			videoInputEnabled = config.EffectiveVideoInput(entry)
-
-		}
-
-		visionFallbackEnabled = strings.TrimSpace(cfg.Agent.VisionModel) != ""
-
-	}
-
-	if snapshot, ok := ctrl.(interface{ ImageInputSnapshot() (bool, bool, bool) }); ok {
-
-		if enabled, fallback, available := snapshot.ImageInputSnapshot(); available {
-
-			imageInputEnabled, visionFallbackEnabled = enabled, fallback
-
-		}
-
-	}
-
-	if snapshot, ok := ctrl.(interface{ AudioInputEnabled() bool }); ok {
-
-		audioInputEnabled = snapshot.AudioInputEnabled()
-
-	}
-
-	if snapshot, ok := ctrl.(interface{ VideoInputEnabled() bool }); ok {
-
-		videoInputEnabled = snapshot.VideoInputEnabled()
-
-	}
-
-	a.mu.Lock()
-
-	if a.tabs[tab.ID] != tab || tab.Ctrl != ctrl || tab.Model != snapshotModel || tab.WorkspaceRoot != snapshotRoot {
-
-		a.mu.Unlock()
-
-		return
-
-	}
-
-	tab.MetaExtras.Store(&tabMetaExtras{
-
-		WorkspaceRoot: root,
-
-		Model: model,
-
-		GitBranch: gitBranch,
-
-		ImageInputEnabled: imageInputEnabled,
-
-		AudioInputEnabled: audioInputEnabled,
-
-		VideoInputEnabled: videoInputEnabled,
-
-		VisionFallbackEnabled: visionFallbackEnabled,
-
-		FetchedAt: time.Now(),
-	})
-
-	a.mu.Unlock()
-
-	meta := a.MetaForTab(tab.ID)
-
-	a.emitRuntimeEvent(tabMetaRefreshEventChannel, TabMetaRefreshEvent{TabID: tab.ID, Meta: meta})
-
-}

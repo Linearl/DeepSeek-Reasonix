@@ -1,10 +1,7 @@
 package main
 
 import (
-	"crypto/hmac"
-	"crypto/sha256"
 	"encoding/hex"
-	"encoding/json"
 	"errors"
 	"fmt"
 	"os"
@@ -82,123 +79,9 @@ func modelSettingsIssue(code string, err error) ModelSettingsIssue {
 	return ModelSettingsIssue{Code: code, Message: secrets.RedactCredentials(err.Error())}
 }
 
-// ApplyModelSettings checks the edit precondition under the SAME file lock as
-// the mutation. Replaying an old request cannot silently overwrite newer state.
-func (a *App) ApplyModelSettings(change ModelSettingsChange) (result ModelSettingsResult) {
-	a.modelSettingsSubmitMu.Lock()
-	defer a.modelSettingsSubmitMu.Unlock()
-	result = emptyModelSettingsResult()
-	result.RequestID = change.RequestID
-	raw, marshalErr := json.Marshal(change)
-	if marshalErr != nil {
-		result.Issues = append(result.Issues, modelSettingsIssue("validation", marshalErr))
-		return result
-	}
-	mac := hmac.New(sha256.New, settingsview.ProviderStateFingerprintKey)
-	_, _ = mac.Write(raw)
-	digest := hex.EncodeToString(mac.Sum(nil))
-	if receipt, ok := a.modelSettingsReceipts[change.RequestID]; ok {
-		if receipt.digest != digest {
-			result.Issues = append(result.Issues, ModelSettingsIssue{Code: "request_conflict", Message: "requestId was already used for a different edit"})
-			return result
-		}
-		return receipt.result
-	}
-	defer func() {
-		if change.RequestID == "" {
-			return
-		}
-		if a.modelSettingsReceipts == nil {
-			a.modelSettingsReceipts = map[string]modelSettingsReceipt{}
-		}
-		a.modelSettingsReceipts[change.RequestID] = modelSettingsReceipt{digest, result}
-		a.modelSettingsReceiptOrder = append(a.modelSettingsReceiptOrder, change.RequestID)
-		if len(a.modelSettingsReceiptOrder) > 128 {
-			delete(a.modelSettingsReceipts, a.modelSettingsReceiptOrder[0])
-			a.modelSettingsReceiptOrder = a.modelSettingsReceiptOrder[1:]
-		}
-	}()
-	if err := validateModelSettingsFields(change); err != nil {
-		result.Issues = append(result.Issues, modelSettingsIssue("validation", err))
-		return result
-	}
-	if strings.TrimSpace(change.RequestID) == "" || strings.TrimSpace(change.ExpectedFingerprint) == "" {
-		result.Issues = append(result.Issues, modelSettingsIssue("validation", fmt.Errorf("requestId and expectedFingerprint are required; reload settings before saving")))
-		return result
-	}
-	err := func() error {
-		unlock := config.LockUserConfigEdits()
-		defer unlock()
-		// Every edit precondition includes credential state. Keep external
-		// credential-only writers outside compare, stage and config commit.
-		unlockCredentials, err := config.LockUserCredentialEdits()
-		if err != nil {
-			return err
-		}
-		defer unlockCredentials()
-		c, path, err := a.loadDesktopUserConfigForEdit()
-		if err != nil {
-			return err
-		}
-		result.Revision = modelSettingsEditFingerprint(c)
-		if result.Revision != change.ExpectedFingerprint {
-			return fmt.Errorf("model settings changed; reload and review the current values before saving")
-		}
-		baseline := c.ModelSettingsBaseline()
-		defer c.CleanupStagedModelCredentialsLocked(path)
-		if err := applyModelSettingsChange(c, change, &result); err != nil {
-			return err
-		}
-		if change.Kind == "protocol_upgrade" {
-			var changed bool
-			changed, err = config.UpgradeDeepSeekProviderProtocolLocked(path, change.Name)
-			if err == nil && !changed {
-				err = fmt.Errorf("provider is not eligible for protocol upgrade")
-			}
-		} else if change.Kind == "preference" && change.Field == "search" {
-			err = c.SaveWebSearchModelTo(path)
-		} else {
-			err = c.SaveModelSettingsTo(path, baseline)
-		}
-		if err != nil {
-			return err
-		}
-		result.Persisted = true
-		if saved, _, readErr := a.loadDesktopUserConfigForView(); readErr == nil {
-			result.Revision = modelSettingsEditFingerprint(saved)
-		}
-		return nil
-	}()
-	if err != nil {
-		result.Issues = append(result.Issues, modelSettingsIssue("save_failed", err))
-		return result
-	}
-	a.modelSettingsSaved(change.Kind)
-	status := a.GetModelSettingsApplication()
-	result.Application, result.Targets, result.Issues = status.Application, status.Targets, status.Issues
-	return result
-}
 
-// GetModelSettingsRequest recovers a known result after a bridge interruption.
-// No receipt after restart/eviction means unknown; callers must not infer that
-// a write failed or automatically repeat it.
-func (a *App) GetModelSettingsRequest(requestID string) ModelSettingsResult {
-	a.modelSettingsSubmitMu.Lock()
-	receipt, ok := a.modelSettingsReceipts[requestID]
-	a.modelSettingsSubmitMu.Unlock()
-	if !ok {
-		result := emptyModelSettingsResult()
-		result.RequestID = requestID
-		result.Issues = append(result.Issues, ModelSettingsIssue{Code: "unknown_result", Message: "The save result could not be confirmed. Review the current settings before saving again."})
-		return result
-	}
-	result := receipt.result
-	if result.Persisted {
-		status := a.GetModelSettingsApplication()
-		result.Application, result.Targets, result.Issues = status.Application, status.Targets, status.Issues
-	}
-	return result
-}
+
+
 
 func applyModelSettingsChange(c *config.Config, change ModelSettingsChange, result *ModelSettingsResult) error {
 	switch change.Kind {
@@ -436,93 +319,6 @@ func modelSettingsKey(change ModelSettingsChange) string {
 	return *change.Key
 }
 
-// Status is derived from the owning runtime and current disk config; it cannot
-// be lost by an event race, app restart or changing the active tab.
-func (a *App) GetModelSettingsApplication() ModelSettingsResult {
-	result := emptyModelSettingsResult()
-	result.Persisted = true
-	if cfg, _, err := a.loadDesktopUserConfigForView(); err == nil {
-		result.Revision = modelSettingsEditFingerprint(cfg)
-	} else {
-		result.Application = "failed"
-		result.Issues = append(result.Issues, modelSettingsIssue("read_failed", err))
-	}
-	a.mu.RLock()
-	tabs := append([]*WorkspaceTab(nil), a.runtimeTabsLocked()...)
-	controllers := make([]modelSettingsSnapshot, len(tabs))
-	failures := make([]*modelSettingsApplyFailure, len(tabs))
-	titles := make([]string, len(tabs))
-	for i, tab := range tabs {
-		if tab != nil {
-			controllers[i], _ = tab.Ctrl.(modelSettingsSnapshot)
-			failures[i] = tab.ModelApplication.Failure
-			titles[i] = tab.TopicTitle
-			if titles[i] == "" {
-				titles[i] = tab.Label
-			}
-		}
-	}
-	a.mu.RUnlock()
-	for i, tab := range tabs {
-		if tab == nil {
-			continue
-		}
-		snapshot := controllers[i]
-		if snapshot == nil {
-			continue
-		}
-		applied, desired, err := snapshot.ModelSettingsState()
-		state := "applied"
-		if err != nil {
-			state = "failed"
-			result.Application = "failed"
-			result.Issues = append(result.Issues, modelSettingsIssue("read_failed", err))
-		} else if applied != desired {
-			state = "pending"
-			if failure := failures[i]; failure != nil && failure.Revision == desired {
-				state = "failed"
-				result.Application = "failed"
-				result.Issues = append(result.Issues, ModelSettingsIssue{Code: "apply_failed", Message: failure.Message})
-			}
-			if result.Application != "failed" {
-				result.Application = "pending"
-			}
-		}
-		result.Targets = append(result.Targets, ModelSettingsTarget{TabID: tab.ID, Title: titles[i], Application: state, AppliedRevision: applied, DesiredRevision: desired})
-	}
-	a.appendRemoteModelSettingsStatus(&result)
-	if result.Application == "not_required" && len(result.Targets) > 0 {
-		result.Application = "applied"
-	}
-	return result
-}
 
-func (a *App) RetryModelSettingsApplication(tabID string) ModelSettingsResult {
-	a.registry.Mu.Lock()
-	remote := a.registry.Tabs[tabID] != nil
-	a.registry.Mu.Unlock()
-	if remote {
-		_, _, err := a.ensureRemoteModelSettings(tabID)
-		result := a.GetModelSettingsApplication()
-		if err != nil {
-			result.Application = "failed"
-			result.Issues = append(result.Issues, modelSettingsIssue("apply_failed", err))
-		}
-		return result
-	}
-	a.mu.RLock()
-	tab := a.tabByEventSinkIDLocked(tabID)
-	a.mu.RUnlock()
-	var err error
-	if tab == nil || tab.ID != tabID {
-		err = fmt.Errorf("session is no longer available")
-	} else {
-		err = a.refreshTabModelSettings(tab)
-	}
-	result := a.GetModelSettingsApplication()
-	if err != nil {
-		result.Application = "failed"
-		result.Issues = append(result.Issues, modelSettingsIssue("apply_failed", err))
-	}
-	return result
-}
+
+

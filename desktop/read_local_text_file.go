@@ -13,58 +13,8 @@ package main
 // 编码转码不做（剪贴板语义是「原样文本」，与工作区面板预览同口径）。
 
 import (
-	"bytes"
-	"fmt"
-	"io"
-	"os"
-	"reasonix/desktop/internal/desktop/open"
 )
 
 const readLocalTextFileLimit = 2 * 1024 * 1024 // 2 MiB — same bound as workspace file previews
 
-// ReadLocalTextFile returns the text content of one local file for the
-// attachment card's copy-content action. The gate mirrors OpenLocalPath
-// (normalize + executable-target refusal); directories and binary payloads
-// are refused with explicit errors — the frontend surfaces them as toasts,
-// never silently.
-func (a *App) ReadLocalTextFile(path string) (string, error) {
-	path, err := open.NormalizeLocalOpenPath(path)
-	if err != nil {
-		return "", err
-	}
-	info, err := os.Stat(path)
-	if err != nil {
-		return "", err
-	}
-	if info.IsDir() {
-		return "", fmt.Errorf("refusing to read directory %q as text", path)
-	}
-	if !open.OpenTargetPathAllowed(path, info) {
-		return "", fmt.Errorf("refusing to read executable target %q", path)
-	}
-	if info.Size() > readLocalTextFileLimit {
-		return "", fmt.Errorf("file exceeds the %d MiB text-copy limit", readLocalTextFileLimit/(1024*1024))
-	}
-	f, err := os.Open(path)
-	if err != nil {
-		return "", err
-	}
-	defer f.Close()
-	data, err := io.ReadAll(io.LimitReader(f, readLocalTextFileLimit+1))
-	if err != nil {
-		return "", err
-	}
-	if len(data) > readLocalTextFileLimit {
-		return "", fmt.Errorf("file exceeds the %d MiB text-copy limit", readLocalTextFileLimit/(1024*1024))
-	}
-	// Binary sniff: NUL in the first 8 KiB. Keep the bound small so a large
-	// text file whose NUL (if any) sits deeper is not misjudged on the prefix.
-	sniff := data
-	if len(sniff) > 8*1024 {
-		sniff = sniff[:8*1024]
-	}
-	if bytes.IndexByte(sniff, 0) >= 0 {
-		return "", fmt.Errorf("file %q is not text content", path)
-	}
-	return string(data), nil
-}
+

@@ -1,7 +1,6 @@
 package main
 
 import (
-	"log/slog"
 	"os"
 
 	"reasonix/internal/installlayout"
@@ -38,28 +37,4 @@ var retentionInstallRoot = func() string {
 	return root
 }
 
-// enforceInstallRetention applies the 任务835 rule once. A portable build
-// (no versioned layout) is a no-op — there is no versions/ to retain.
-func (a *App) enforceInstallRetention() {
-	root := ""
-	if a != nil {
-		root = retentionInstallRoot()
-	}
-	if root == "" {
-		slog.Debug("desktop: install retention skipped (no versioned install root)")
-		return
-	}
-	report := installlayout.EnforceVersionRetention(root)
-	if !report.Empty() {
-		slog.Info("desktop: install retention applied at startup",
-			"root", root,
-			"prunedTrees", report.PrunedTrees,
-			"replacedShells", report.RemovedReplaced,
-			"stagingScratch", report.RemovedStaging,
-			"quarantinedNodes", report.RemovedQuarantined,
-			// Task 1259: trees kept because a live instance runs from them —
-			// surfaced here so a persistent occupied tree stays visible in the
-			// startup log (the escalated ones already warned inside the pass).
-			"retainedOccupied", installlayout.DescribeRetained(report.RetainedOccupied))
-	}
-}
+

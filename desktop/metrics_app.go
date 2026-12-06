@@ -1,21 +1,17 @@
 package main
 
 import (
-	"bytes"
 	"encoding/json"
-	"net/http"
 	"net/url"
 	"os"
 	"path/filepath"
 	"regexp"
-	"runtime"
 	"slices"
 	"strconv"
 	"strings"
 	"sync"
 	"time"
 
-	"reasonix/desktop/internal/desktop/devinfo"
 	"reasonix/internal/config"
 	"reasonix/internal/event"
 	"reasonix/internal/recovery"
@@ -277,42 +273,11 @@ func (m *metricsAggregator) observeBotSettingsSnapshot(c *config.Config) {
 	}
 }
 
-func (a *App) recordSettingsMetricsSnapshot(c *config.Config) {
-	if version == "dev" || c == nil {
-		return
-	}
-	m := a.metrics.Load()
-	if m == nil {
-		return
-	}
-	m.observeSettingsSnapshot(c)
-	m.persist()
-}
 
-// recordDiagnosticMetric persists one bounded operational signal even when the
-// native event arrives before Wails OnStartup installs the session aggregator.
-func (a *App) recordDiagnosticMetric(signal, bucket string) {
-	a.recordDiagnosticMetricCount(signal, bucket, 1)
-}
 
-func (a *App) recordDiagnosticMetricCount(signal, bucket string, count int) {
-	if count <= 0 {
-		return
-	}
-	if version == "dev" {
-		return
-	}
-	m := a.metrics.Load()
-	if m == nil {
-		cfg, err := config.Load()
-		if err != nil || !cfg.DesktopMetrics() {
-			return
-		}
-		m = newMetricsAggregator(config.MemoryUserDir())
-	}
-	m.add(signal, metricBucket(bucket), count)
-	m.persist()
-}
+
+
+
 
 // observe maps one event to counter increments, reading only enumerated facts
 // (finish reason, error class, cache-hit bucket) — never message text.
@@ -637,70 +602,6 @@ func flatten(c counters) []metricCounter {
 	return out
 }
 
-// flushMetrics drains the pending file from prior sessions and POSTs it, then
-// clears it on success or folds it back to retry next launch. Runs at launch
-// (mirroring the ping) so the current session's counts ship next time.
-func (a *App) flushMetrics() {
-	if version == "dev" {
-		return
-	}
-	cfg, err := config.Load()
-	if err != nil || !cfg.DesktopMetrics() {
-		return
-	}
-	path := filepath.Join(config.MemoryUserDir(), metricsPendingFile)
-	temp := path + ".sending"
-	metricsPendingMu.Lock()
-	if os.Rename(path, temp) != nil {
-		metricsPendingMu.Unlock()
-		return // nothing pending
-	}
-	metricsPendingMu.Unlock()
-	flat := flatten(readCounters(temp))
-	device := devinfo.CollectDeviceInfo()
-	runtimeContext := webRuntimeContextForTelemetry(500 * time.Millisecond)
-	payload := metricsPayload{
-		Version: version, OS: runtime.GOOS, Arch: runtime.GOARCH, Channel: channel,
-		OSBuild: device.OSBuild, OSRevision: device.OSRevision,
-		DistroID: device.DistroID, DistroVersion: device.DistroVersion,
-		KernelVersion: device.KernelVersion, SessionType: device.SessionType,
-		RuntimeEngine: runtimeContext.Engine, RuntimeVersion: runtimeContext.RuntimeVersion,
-		GPUMode: runtimeContext.GPUMode, Counters: flat,
-	}
-	if id, err := installID(); err == nil {
-		payload.InstallID = id
-	}
-	if len(flat) == 0 || a.postMetrics(payload) {
-		_ = os.Remove(temp)
-		return
-	}
-	metricsPendingMu.Lock()
-	pending := readCounters(path)
-	pending.merge(readCounters(temp))
-	writeCounters(path, pending)
-	metricsPendingMu.Unlock()
-	_ = os.Remove(temp)
-}
 
-func (a *App) postMetrics(p metricsPayload) bool {
-	body, err := json.Marshal(p)
-	if err != nil {
-		return false
-	}
-	c, err := httpClient()
-	if err != nil {
-		return false
-	}
-	c.Timeout = metricsPostTimeout
-	req, err := http.NewRequestWithContext(a.bootContext(), http.MethodPost, metricsEndpoint, bytes.NewReader(body))
-	if err != nil {
-		return false
-	}
-	req.Header.Set("Content-Type", "application/json")
-	resp, err := c.Do(req)
-	if err != nil {
-		return false
-	}
-	resp.Body.Close()
-	return resp.StatusCode < 300
-}
+
+

@@ -43,15 +43,7 @@ type PromptHistoryResult struct {
 	HasOlder    bool                 `json:"hasOlder"`
 }
 
-// invalidatePromptHistoryCache resets the lazy prompt-history tape so the next
-// ScanPromptHistory call rebuilds session order and reloads sessions on demand.
-// Called from every session-mutating path: NewSession, ClearSession,
-// DeleteSession, RestoreSession, PurgeTrashedSession, RenameSession.
-func (a *App) invalidatePromptHistoryCache() {
-	a.promptHistoryMu.Lock()
-	a.promptHistoryTape = nil
-	a.promptHistoryMu.Unlock()
-}
+
 
 const (
 	promptHistoryPageLimit    = 50
@@ -127,29 +119,7 @@ func promptHistoryStamp(path string) promptHistoryFileStamp {
 	return stamp
 }
 
-// ScanPromptHistory returns the next prompt-history tape segment. The request is
-// a JSON string so the Wails binding stays one-argument while the protocol can
-// carry a cursor and page limit. Older clients may still pass a bare nonce; that
-// path keeps the old cache-hit behavior.
-func (a *App) ScanPromptHistory(rawRequest string) (PromptHistoryResult, error) {
-	req := parsePromptHistoryRequest(rawRequest)
-	dir := a.activeSessionDir()
-	sessionPath := a.activeSessionPath(dir)
 
-	a.promptHistoryMu.Lock()
-	tape, err := a.promptHistoryTapeForLocked(dir, sessionPath)
-	if err != nil {
-		a.promptHistoryMu.Unlock()
-		return PromptHistoryResult{}, err
-	}
-	if req.legacy && req.Nonce != "" && req.Nonce == tape.nonce {
-		a.promptHistoryMu.Unlock()
-		return PromptHistoryResult{Entries: nil, Nonce: req.Nonce}, nil
-	}
-	result := tape.readOlder(req.Cursor, promptHistoryLimit(req.Limit))
-	a.promptHistoryMu.Unlock()
-	return result, nil
-}
 
 func parsePromptHistoryRequest(raw string) promptHistoryRequest {
 	raw = strings.TrimSpace(raw)
@@ -175,29 +145,9 @@ func promptHistoryLimit(limit int) int {
 	return limit
 }
 
-func (a *App) promptHistoryTapeForLocked(dir, sessionPath string) (*promptHistoryTape, error) {
-	currentPath := ""
-	if path, _, err := validateSessionPath(dir, sessionPath); err == nil {
-		currentPath = path
-	}
-	if a.promptHistoryTape != nil && a.promptHistoryTape.dir == dir && a.promptHistoryTape.currentPath == currentPath {
-		return a.promptHistoryTape, nil
-	}
-	tape, err := newPromptHistoryTape(dir, currentPath)
-	if err != nil {
-		return nil, err
-	}
-	a.promptHistoryTape = tape
-	return tape, nil
-}
 
-func (a *App) scanPromptHistoryFromDir(dir string) ([]PromptHistoryEntry, error) {
-	tape, err := newPromptHistoryTape(dir, "")
-	if err != nil {
-		return nil, err
-	}
-	return tape.readAll(), nil
-}
+
+
 
 func newPromptHistoryTape(dir, currentPath string) (*promptHistoryTape, error) {
 	tape := &promptHistoryTape{

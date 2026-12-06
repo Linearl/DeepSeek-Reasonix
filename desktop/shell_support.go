@@ -2,12 +2,8 @@ package main
 
 import (
 	"fmt"
-	"reasonix/desktop/internal/desktop/settingsview"
-	"runtime"
 	"strings"
 
-	"reasonix/internal/config"
-	"reasonix/internal/control"
 	"reasonix/internal/sandbox"
 )
 
@@ -38,11 +34,7 @@ type ShellInstallResult struct {
 	ManualURL string `json:"manualUrl,omitempty"`
 }
 
-// InstallShellSupport retains the existing Wails method while enforcing the
-// manual-only policy. It never probes for or launches a package manager.
-func (a *App) InstallShellSupport(id string) (ShellInstallResult, error) {
-	return installShellSupportForGOOS(runtime.GOOS, id)
-}
+
 
 func installShellSupportForGOOS(goos, id string) (ShellInstallResult, error) {
 	if strings.TrimSpace(id) != shellInstallActionGitForWindows {
@@ -61,25 +53,9 @@ func installShellSupportForGOOS(goos, id string) (ShellInstallResult, error) {
 	}, nil
 }
 
-// CancelShellInstall is retained as an idempotent compatibility no-op. No
-// installer can be running under the manual-only policy.
-func (a *App) CancelShellInstall() {}
 
-// SetShellPreference updates only [tools.shell] prefer, preserving the
-// configured shell path and every other sandbox field, so switching the
-// interpreter never rewrites unrelated settings.
-func (a *App) SetShellPreference(prefer string) error {
-	prefer = strings.TrimSpace(prefer)
-	switch strings.ToLower(prefer) {
-	case "", "auto", "bash", "powershell", "pwsh":
-	default:
-		return fmt.Errorf("invalid shell preference %q (use auto, bash, powershell, or pwsh)", prefer)
-	}
-	return a.applyConfigChange(func(c *config.Config) error {
-		c.Tools.Shell.Prefer = prefer
-		return nil
-	})
-}
+
+
 
 // shellInstallActionViewForGOOS exposes the official manual link on Windows.
 // Other platforms use their native detect-and-guide policy.
@@ -95,47 +71,7 @@ func shellInstallActionViewForGOOS(goos string) *ShellInstallActionView {
 	}
 }
 
-// sandboxViewFor builds the Settings panel's SandboxView shell surface.
-// effectiveShell is what the live controller actually bound at build time;
-// resolvedShell is what a reload would pick from the current config and
-// machine state. They can diverge after a manual repair or an unreloaded config
-// edit, so the surface shows both plus an explicit reload button.
-//
-// allowWrite 是任务 634 的运行时同源列表（merged allow_write：项目遮蔽 +
-// 用户级条目），由调用方算好传入——面板项目写目录列编辑的就是这份列表，
-// 显示用户级列表会让「x 删除」看起来无效。
-func (a *App) sandboxViewFor(cfg *config.Config, ctrl control.SessionAPI, writeRoots []string, effectiveWorkspaceRoot string, allowWrite []string) SandboxView {
-	shell := cfg.Tools.Shell.Prefer
-	if shell == "" {
-		shell = "auto"
-	}
-	// tl1257: 设置面板三个 shell 读数全部走 ForView（stale-while-revalidate）
-	// ——此前 TTL 过期后这里的同步整轮发现（bash/git 探测子进程）真机实测
-	// 7.9s，直接堵死设置/实验室页打开（desktop.log view_build 9-14.1s）。
-	// 展示语义不变：数据仍是最近一轮发现的结果；显式「重新检测」仍走
-	// InvalidateShellInventory 同步重建。
-	resolved := sandbox.ResolveShellForView(cfg.Tools.Shell.Prefer, cfg.Tools.Shell.Path, nil)
-	bound := resolved
-	if ctrl != nil {
-		if sh := ctrl.BoundShell(); sh.Path != "" {
-			bound = sh
-		}
-	}
-	return SandboxView{
-		Bash: cfg.BashMode(), Network: cfg.Sandbox.Network,
-		WorkspaceRoot: cfg.Sandbox.WorkspaceRoot, AllowWrite: settingsview.NonNil(allowWrite),
-		OptimisticWrite:        cfg.Sandbox.OptimisticWrite,
-		EffectiveWorkspaceRoot: effectiveWorkspaceRoot, EffectiveWriteRoots: settingsview.NonNil(writeRoots),
-		Shell: shell, EffectiveShell: sandboxEffectiveShellView(bound),
-		ResolvedShell:       sandboxEffectiveShellView(resolved),
-		ShellReloadRequired: bound != resolved,
-		ShellCapabilities:   sandboxCapabilityViews(cfg.Tools.Shell.Prefer, cfg.Tools.Shell.Path),
-		GitCapability:       gitCapabilityView(cfg.Tools.Shell.Prefer, cfg.Tools.Shell.Path),
-		ShellInstallAction:  shellInstallActionViewForGOOS(runtime.GOOS),
-		ShellRepairGuidance: shellRepairGuidanceForGOOS(runtime.GOOS),
-		GitRepairGuidance:   gitRepairGuidanceForGOOS(runtime.GOOS),
-	}
-}
+
 
 func sandboxEffectiveShellView(sh sandbox.Shell) string {
 	if sh.Kind == sandbox.ShellZsh {

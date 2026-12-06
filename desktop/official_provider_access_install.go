@@ -9,12 +9,7 @@ import (
 	"reasonix/internal/config"
 )
 
-// AddOfficialProviderAccess adds one curated desktop provider template to the
-// Settings > Model > Access list. The runtime default providers still exist
-// independently; this only records the user's explicit access setup.
-func (a *App) AddOfficialProviderAccess(kind, key string) (string, error) {
-	return a.applyModelConfigChangeWithWarning("provider access", func(c *config.Config) error { return addOfficialProviderAccessConfig(c, kind, key) })
-}
+
 
 func addOfficialProviderAccessConfig(c *config.Config, kind, key string) error {
 	entries, keyEnv, err := settingsview.OfficialProviderTemplate(kind, c.DeepSeekOfficialPricingLanguage())

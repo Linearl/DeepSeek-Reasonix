@@ -40,11 +40,4 @@ func singleSurfaceTabsFile(f desktopTabsFile) desktopTabsFile {
 	return desktopTabsFile{ActiveTab: chosen.ID, RemoteTabs: []desktopRemoteTabEntry{chosen}, RemoteTabOrder: []string{chosen.ID}, TabOrder: []string{chosen.ID}}
 }
 
-// saveTabsFromRemote snapshots local state before joining it with the remote
-// registry. Callers must not hold remoteTabMu.
-func (a *App) saveTabsFromRemote() {
-	a.mu.Lock()
-	dir, entries, activeID, version := a.saveTabsCollectLocked()
-	a.mu.Unlock()
-	a.saveTabsWrite(dir, entries, activeID, version)
-}
+

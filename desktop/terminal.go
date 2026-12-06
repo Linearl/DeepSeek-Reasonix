@@ -135,176 +135,21 @@ func emptyTerminalWorkspaceView() TerminalWorkspaceView {
 	}
 }
 
-// TerminalWorkspaceForTab returns the terminal state for the currently active
-// tab. The backend owns workspace resolution; renderer-supplied filesystem roots
-// are never accepted.
-func (a *App) TerminalWorkspaceForTab(tabID string) (TerminalWorkspaceView, error) {
-	view := emptyTerminalWorkspaceView()
-	target, err := a.terminalTargetForTab(tabID, false)
-	if err != nil {
-		if errors.Is(err, errTerminalRemote) {
-			view.Reason = err.Error()
-			return view, nil
-		}
-		return view, err
-	}
-	view.ReadOnly = target.readOnly
-	available, reason := terminalPlatformAvailable()
-	view.Available = available
-	view.Reason = reason
-	view.Shells = terminalShellOptions()
-	if a.terminals != nil {
-		view.Sessions = a.terminals.list(target.workspaceKey)
-	}
-	return view, nil
-}
 
-// TerminalOutputForTab returns a bounded snapshot of the selected session's
-// output. It is an explicit user action for adding terminal context to chat;
-// terminal output is never injected into provider prompts automatically.
-func (a *App) TerminalOutputForTab(tabID, sessionID string) (string, error) {
-	target, err := a.terminalTargetForTab(tabID, false)
-	if err != nil {
-		return "", err
-	}
-	if a.terminals == nil {
-		return "", errTerminalManagerOff
-	}
-	return a.terminals.snapshot(target.workspaceKey, sessionID), nil
-}
 
-// CreateTerminalForTab starts an interactive shell at a workspace-relative
-// file or directory. Files resolve to their parent directory after an os.Stat;
-// symlinked directories are checked against the canonical workspace root.
-func (a *App) CreateTerminalForTab(tabID, rel, shellID string) (TerminalSessionView, error) {
-	target, err := a.terminalTargetForTab(tabID, true)
-	if err != nil {
-		return TerminalSessionView{}, err
-	}
-	releaseAdmission, err := a.beginWorkspaceRuntimeAdmission(target.workspaceRoot)
-	if err != nil {
-		return TerminalSessionView{}, err
-	}
-	defer releaseAdmission()
-	available, reason := terminalPlatformAvailable()
-	if !available {
-		return TerminalSessionView{}, errors.New(reason)
-	}
-	dir, err := resolveTerminalStartDir(target.workspaceRoot, rel)
-	if err != nil {
-		return TerminalSessionView{}, err
-	}
-	command, err := resolveTerminalCommand(target.workspaceRoot, shellID)
-	if err != nil {
-		return TerminalSessionView{}, err
-	}
-	if err := a.revalidateTerminalTarget(target, true); err != nil {
-		return TerminalSessionView{}, err
-	}
-	if a.terminals == nil {
-		return TerminalSessionView{}, errTerminalManagerOff
-	}
-	return a.terminals.create(target.tabID, target.workspaceKey, dir, command)
-}
 
-func (a *App) ResizeTerminalForTab(tabID, sessionID string, cols, rows int) error {
-	target, err := a.terminalTargetForTab(tabID, true)
-	if err != nil {
-		return err
-	}
-	if a.terminals == nil {
-		return errTerminalManagerOff
-	}
-	return a.terminals.resize(target.workspaceKey, sessionID, cols, rows)
-}
 
-func (a *App) CloseTerminalForTab(tabID, sessionID string) error {
-	target, err := a.terminalTargetForTab(tabID, true)
-	if err != nil {
-		return err
-	}
-	if a.terminals == nil {
-		return errTerminalManagerOff
-	}
-	return a.terminals.closeTerminal(target.workspaceKey, sessionID)
-}
 
-func (a *App) RenameTerminalForTab(tabID, sessionID, title string) error {
-	target, err := a.terminalTargetForTab(tabID, true)
-	if err != nil {
-		return err
-	}
-	if a.terminals == nil {
-		return errTerminalManagerOff
-	}
-	return a.terminals.rename(target.workspaceKey, sessionID, title)
-}
 
-func (a *App) terminalTargetForTab(tabID string, requireWritable bool) (terminalTarget, error) {
-	tabID = strings.TrimSpace(tabID)
-	a.mu.RLock()
-	activeID := a.activeTabID
-	if tabID == "" {
-		tabID = activeID
-	}
-	if tabID == "" || tabID != activeID {
-		a.mu.RUnlock()
-		return terminalTarget{}, errTerminalStaleTab
-	}
-	tab := a.tabByIDLocked(tabID)
-	if tab == nil {
-		a.mu.RUnlock()
-		return terminalTarget{}, errTerminalStaleTab
-	}
-	root := tab.WorkspaceRoot
-	readOnly := tab.ReadOnly
-	a.mu.RUnlock()
 
-	if requireWritable && readOnly {
-		return terminalTarget{}, readOnlyChannelErr()
-	}
-	base, err := workspaceBaseFromRoot(root)
-	if err != nil {
-		return terminalTarget{}, err
-	}
-	base, err = canonicalDirectory(base)
-	if err != nil {
-		return terminalTarget{}, fmt.Errorf("resolve terminal workspace: %w", err)
-	}
-	return terminalTarget{
-		tabID:         tabID,
-		workspaceRoot: base,
-		workspaceKey:  tabID + "\x00" + filepath.Clean(base),
-		readOnly:      readOnly,
-	}, nil
-}
 
-func (a *App) revalidateTerminalTarget(target terminalTarget, requireWritable bool) error {
-	a.mu.RLock()
-	tab := a.tabByIDLocked(target.tabID)
-	valid := tab != nil && a.activeTabID == target.tabID
-	readOnly := valid && tab.ReadOnly
-	root := ""
-	if valid {
-		root = tab.WorkspaceRoot
-	}
-	a.mu.RUnlock()
-	if !valid {
-		return errTerminalStaleTab
-	}
-	if requireWritable && readOnly {
-		return readOnlyChannelErr()
-	}
-	base, err := workspaceBaseFromRoot(root)
-	if err != nil {
-		return err
-	}
-	base, err = canonicalDirectory(base)
-	if err != nil || filepath.Clean(base) != target.workspaceRoot {
-		return errTerminalStaleTab
-	}
-	return nil
-}
+
+
+
+
+
+
+
 
 func canonicalDirectory(path string) (string, error) {
 	abs, err := filepath.Abs(path)

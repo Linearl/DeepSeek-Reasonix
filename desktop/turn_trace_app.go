@@ -25,9 +25,7 @@ import (
 	"reasonix/desktop/internal/desktop/tabcore"
 	"strconv"
 	"strings"
-	"time"
 
-	"reasonix/desktop/internal/desktop/procutil"
 	"reasonix/internal/event"
 	"reasonix/internal/turntrace"
 )
@@ -55,35 +53,7 @@ func noteGoTurnTrace(app *App, tabID string, e event.Event) {
 	}
 }
 
-// noteTurnTraceFrontendMetrics 是 ReportFrontendLog 的 turn-metrics 分支：
-// 解析前端回传行、并入 hub、安排一次延迟保存兜底（前端行晚于 TurnDone
-// 的既有保存到达）。
-func (a *App) noteTurnTraceFrontendMetrics(message, detail string) {
-	rec, tabID := parseTurnMetricsDetail(detail)
-	if rec == nil {
-		return
-	}
-	tab := a.tabByID(tabID)
-	if tab == nil {
-		return
-	}
-	sp := tabCurrentSessionPath(tab)
-	if sp == "" {
-		return
-	}
-	tabcore.AppTurnTraceHub.NoteFrontendMetrics(sp, *rec)
-	procutil.GoSafe("turnTraceDelayedSave", func() {
-		time.AfterFunc(1500*time.Millisecond, func() {
-			// 会话可能已切换/关闭：重新解析当前路径，找不到就放弃（记录仍在
-			// hub，随下一次生命周期保存带出）。
-			if cur := a.tabByID(tabID); cur != nil {
-				if curSp := tabCurrentSessionPath(cur); curSp != "" {
-					_ = saveTelemetry(curSp+".telemetry.json", tabTelemetrySnapshotFor(cur))
-				}
-			}
-		})
-	}, a.panicSink)
-}
+
 
 // parseTurnMetricsDetail 解析 detail 的 k=v 空格分隔串（值不含空格——格式
 // 由前端 lib/turnTrace.ts 产出、schema 文档钉死）。trace_id 缺失时返回 nil：

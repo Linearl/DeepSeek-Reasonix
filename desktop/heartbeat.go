@@ -8,7 +8,6 @@ package main
 import (
 	"encoding/json"
 	"log"
-	"math/rand"
 	"os"
 	"path/filepath"
 	"reasonix/desktop/internal/desktop/botapp"
@@ -16,11 +15,8 @@ import (
 	"time"
 
 	"reasonix/desktop/internal/desktop/heartbeat"
-	"reasonix/internal/agent"
 	"reasonix/internal/control"
 	"reasonix/internal/event"
-	"reasonix/internal/secrets"
-	"reasonix/internal/sessioncollab"
 	"reasonix/internal/store"
 )
 
@@ -192,51 +188,11 @@ func heartbeatSessionStatsFromApp(app *App) func(topicID string) (heartbeat.Hear
 	}
 }
 
-// HeartbeatRotationStatus is the settings-card read binding.
-func (a *App) HeartbeatRotationStatus() HeartbeatRotationStatusView {
-	return heartbeat.RotationStatus()
-}
 
-// SetHeartbeatRotationEnabled flips the enabled field in
-// heartbeat-rotation.json（方法体下沉 rotation_binding.go，tl2009）。
-func (a *App) SetHeartbeatRotationEnabled(enabled bool) error {
-	return heartbeat.SetRotationEnabled(enabled)
-}
 
-// countHeartbeatHistorySessions answers tl1305 ④'s "how many of this task's
-// past conversations still sit in the session directories": main transcripts
-// whose branch-meta title is "Heartbeat: <task title>", rotation successors
-// included (their title appends the （轮换 …接任） mark, so the match accepts
-// that boundary — but never a DIFFERENT task whose title merely starts with
-// this one). Trash is excluded (it lives under .trash, not scanned here), and
-// a read error counts nothing rather than guessing. This is a magnitude hint
-// for a disable confirmation, not a billing figure.
-func (a *App) countHeartbeatHistorySessions(taskTitle string) int {
-	prefix := heartbeat.HeartbeatTitlePrefix + strings.TrimSpace(taskTitle)
-	count := 0
-	for _, dir := range a.knownSessionDirs() {
-		entries, err := os.ReadDir(dir)
-		if err != nil {
-			continue
-		}
-		for _, entry := range entries {
-			if entry.IsDir() || !sessioncollab.IsMainTranscript(entry.Name()) {
-				continue
-			}
-			title := agent.SessionDirectoryTitle(filepath.Join(dir, entry.Name()))
-			if len(title) < len(prefix) || !strings.EqualFold(title[:len(prefix)], prefix) {
-				continue
-			}
-			rest := title[len(prefix):]
-			// Boundary: exact title, the rotation-successor mark, or the
-			// retired mark. "Task A" must not count "Task A v2" sessions.
-			if rest == "" || strings.HasPrefix(rest, "（轮换") || strings.HasPrefix(rest, "［已退役") {
-				count++
-			}
-		}
-	}
-	return count
-}
+
+
+
 
 // sessionRepairTopicTitle sanitizes the title the tab-build index repair feeds
 // into the topic registry (task 755). The workspace label is not a
@@ -276,113 +232,23 @@ func restoreHeartbeatTopicOrigin(scope, topicID, title string) {
 	}
 }
 
-// ClearGoalForHeartbeatTopic clears the goal of any open tab bound to
-// topicID. Missing tabs are fine: a goal only exists while its tab is open.
-func (a *App) ClearGoalForHeartbeatTopic(topicID string) {
-	if strings.TrimSpace(topicID) == "" {
-		return
-	}
-	a.mu.Lock()
-	var tabIDs []string
-	for _, tab := range a.runtimeTabsLocked() {
-		if tab != nil && tab.TopicID == topicID {
-			tabIDs = append(tabIDs, tab.ID)
-		}
-	}
-	a.mu.Unlock()
-	for _, id := range tabIDs {
-		if err := a.ClearGoalForTab(id); err != nil {
-			log.Printf("[heartbeat] clear goal for topic %q: %s", topicID, secrets.RedactError(err))
-		}
-	}
-}
 
-// pinHeartbeatToolApprovalModeForTab persists the approval tier a heartbeat
-// run just asserted on the tab into the session's branch meta (tl1298). The
-// in-memory tab switch alone dies with the runtime: a reopen, a detached
-// re-promote, or an app restart re-derives the tab mode from the session
-// meta and falls back to ask, re-arming the first-turn approval panel this
-// run just avoided. Missing tabs and ask-tier requests are no-ops (ask is
-// the absent key — persistedToolApprovalMode maps it to ""), so this never
-// stores more than the tab already ran with.
-func (a *App) pinHeartbeatToolApprovalModeForTab(tabID, mode string) {
-	mode = persistedToolApprovalMode(mode)
-	if mode == "" {
-		return
-	}
-	a.mu.RLock()
-	var sessionPath string
-	if tab := a.tabs[tabID]; tab != nil {
-		sessionPath = tabCurrentSessionPath(tab)
-	}
-	a.mu.RUnlock()
-	if strings.TrimSpace(sessionPath) == "" {
-		return
-	}
-	if err := pinSessionToolApprovalMode(sessionPath, mode); err != nil {
-		log.Printf("[heartbeat] persist approval mode %q for tab %s: %s", mode, tabID, secrets.RedactError(err))
-	}
-}
 
-// ── Wails bindings on App ───────────────────────────────────────────────────
-// HeartbeatListTasks returns all heartbeat tasks.
-func (a *App) HeartbeatListTasks() []HeartbeatTask {
-	if a.heartbeat == nil {
-		return []HeartbeatTask{}
-	}
-	return a.heartbeat.ListTasks()
-}
 
-// HeartbeatReloadTasks reloads tasks from disk and returns them.
-func (a *App) HeartbeatReloadTasks() []HeartbeatTask {
-	if a.heartbeat == nil {
-		return []HeartbeatTask{}
-	}
-	return a.heartbeat.ReloadTasks()
-}
 
-// HeartbeatReloadConfig returns tasks with the CAS token used by current UIs.
-func (a *App) HeartbeatReloadConfig() HeartbeatConfigView {
-	if a.heartbeat == nil {
-		return HeartbeatConfigView{Tasks: []HeartbeatTask{}}
-	}
-	return a.heartbeat.ReloadConfig()
-}
 
-// HeartbeatSaveTasks replaces the full task list and persists it.
-func (a *App) HeartbeatSaveTasks(tasks []HeartbeatTask) error {
-	if a.heartbeat == nil {
-		return nil
-	}
-	return a.heartbeat.ReplaceTasks(tasks)
-}
 
-// HeartbeatSaveConfig replaces tasks only when the frontend's revision and
-// ETag still match the exact file it loaded.
-func (a *App) HeartbeatSaveConfig(update HeartbeatConfigUpdate) (HeartbeatConfigView, error) {
-	if a.heartbeat == nil {
-		return HeartbeatConfigView{Tasks: []HeartbeatTask{}}, nil
-	}
-	return a.heartbeat.ReplaceConfig(update)
-}
 
-// HeartbeatTriggerNow immediately executes the task with the given ID.
-func (a *App) HeartbeatTriggerNow(id string) {
-	if a.heartbeat == nil {
-		return
-	}
-	a.heartbeat.TriggerNow(id)
-}
 
-// HeartbeatGenerateID returns a random id for new tasks.
-func (a *App) HeartbeatGenerateID() string {
-	const chars = "abcdefghijklmnopqrstuvwxyz0123456789"
-	b := make([]byte, 12)
-	for i := range b {
-		b[i] = chars[rand.Intn(len(chars))]
-	}
-	return string(b)
-}
+
+
+
+
+
+
+
+
+
 
 // heartbeatTopicIsShellOnApp is the engine-free face of heartbeatTopicIsShell
 // (task tl-1144): the delete_session registry-shell probe and trash call this

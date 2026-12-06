@@ -8,12 +8,8 @@ package main
 // backend perf samples so both timelines can be correlated by day.
 
 import (
-	"encoding/json"
-	"fmt"
-	"log/slog"
 	"os"
 	"path/filepath"
-	"strings"
 	"time"
 )
 
@@ -59,54 +55,7 @@ func scrubJankStrings(value any) any {
 	}
 }
 
-// ReportJankRecord appends one frontend jank event to logs/perf/jank-YYYYMMDD.jsonl.
-// The record arrives as a JSON object string built by crash.ts (reason + label +
-// performance snapshot + sampled long-task frames + recent breadcrumbs); this
-// side validates the envelope, scrubs paths/secrets with the upload path's
-// scrubbers, stamps server-side arrival time (same clock as the perf samples),
-// caps the size, and appends. Fire-and-forget from the frontend: a failing
-// diagnostic must never surface as user-visible errors, so failures only log.
-func (a *App) ReportJankRecord(record string) {
-	record = strings.TrimSpace(record)
-	if record == "" {
-		return
-	}
-	now := time.Now()
-	var payload map[string]any
-	if err := json.Unmarshal([]byte(record), &payload); err != nil {
-		// Not a valid object: keep the rejection itself observable (304 纪律 —
-		// a silent drop here would read as "no jank happened").
-		slog.Warn("desktop: jank record rejected", "reason", "invalid json", "bytes", len(record))
-		return
-	}
-	scrubJankStrings(payload)
-	payload["ts"] = now.UTC().Format(time.RFC3339Nano)
-	compact, err := json.Marshal(payload)
-	if err != nil {
-		slog.Warn("desktop: jank record rejected", "reason", "unserializable", "err", err)
-		return
-	}
-	if len(compact) > jankMaxRecordBytes {
-		shrunken := map[string]any{
-			"ts":        payload["ts"],
-			"truncated": true,
-			"bytes":     len(compact),
-		}
-		if reason, ok := payload["reason"].(string); ok {
-			shrunken["reason"] = reason
-		}
-		if label, ok := payload["label"].(string); ok {
-			shrunken["label"] = label
-		}
-		compact, _ = json.Marshal(shrunken)
-	}
-	path := jankDayPath(now)
-	if err := appendJankLine(path, compact); err != nil {
-		slog.Warn("desktop: jank record write failed", "path", path, "err", err)
-		return
-	}
-	slog.Info("desktop: jank record", "path", path, "reason", fmt.Sprint(payload["reason"]))
-}
+
 
 func appendJankLine(path string, line []byte) error {
 	if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {

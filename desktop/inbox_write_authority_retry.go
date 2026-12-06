@@ -1,10 +1,8 @@
 package main
 
 import (
-	"log/slog"
 
 	"reasonix/internal/control"
-	"reasonix/internal/event"
 	"reasonix/internal/sessioninbox"
 )
 
@@ -41,40 +39,7 @@ type inboxDispatchRedrive interface {
 	NotifyInboxRuntimeReady()
 }
 
-// healInboxDispatchAfterStaleAuthority applies the tl1296 inbox heal contract
-// to a surface whose dispatch leg just ran:
-//
-//  1. probe the write-authority verdict the dispatch leg hit — the refusal
-//     surfaces only as a transcript notice, never as the surface method's
-//     error, so the probe is the only reliable classifier (the same
-//     void-contract shape tl1342 probes after Submit*);
-//  2. a healthy verdict returns false with zero side effects — the probe is
-//     the only code path touched on the happy path;
-//  3. stale/missing → heal through the shared repair core (lease 可重取判据
-//     在 repairTabWriteAuthority 内：活 lease 重发一代，空闲锁才接管) and
-//     re-drive the queue head once on the fresh authority;
-//  4. a declined heal (live holder elsewhere, tab gone) returns false and
-//     keeps the pre-tl1296 behavior: the item stays queued behind the refusal
-//     notice and manual reopen remains the remedy.
-//
-// The report lets the caller decide whether to emit the stream correction:
-// only surfaces that can verify delivery (an explicit item id) should speak.
-func (a *App) healInboxDispatchAfterStaleAuthority(tabID string, ctrl control.SessionAPI) bool {
-	if !submissionRefusedByStaleWriteAuthority(ctrl) {
-		return false
-	}
-	if !a.healCollabTargetWriteAuthority(tabID) {
-		slog.Warn("desktop: inbox dispatch refused at the write-authority gate and the heal declined",
-			"tab", tabID, "reason", "inbox_write_authority_heal_declined")
-		return false
-	}
-	if redrive, ok := ctrl.(inboxDispatchRedrive); ok {
-		redrive.NotifyInboxRuntimeReady()
-	}
-	slog.Info("desktop: stale write authority healed, inbox queue re-driven on a fresh authority",
-		"tab", tabID)
-	return true
-}
+
 
 // inboxItemState reads one item's durable state from the tab's inbox snapshot;
 // ok=false when the id is unknown (already consumed and pruned counts as
@@ -88,16 +53,4 @@ func inboxItemState(ctrl control.SessionAPI, id string) (sessioninbox.InboxState
 	return "", false
 }
 
-// emitInboxAuthorityHealedNotice posts the post-heal correction on the tab's
-// stream, mirroring the tl1342 "restored automatically" notice. Delivery is
-// verified first: the retried item must have left the retryable states.
-func (a *App) emitInboxAuthorityHealedNotice(tabID, id string, ctrl control.SessionAPI) {
-	state, ok := inboxItemState(ctrl, id)
-	if ok && (state == sessioninbox.StateQueued || state == sessioninbox.StateUncertain || state == sessioninbox.StateBlocked) {
-		return // still stranded — the refusal notice stays the last word
-	}
-	if tab := a.tabByID(tabID); tab != nil && tab.Sink != nil {
-		tab.Sink.Emit(event.Event{Kind: event.Notice, Level: event.LevelInfo,
-			Code: noticeCodeWriteAuthorityRecovered, Text: noticeInboxAuthorityAutoRetried})
-	}
-}
+

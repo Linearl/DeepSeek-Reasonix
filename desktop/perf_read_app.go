@@ -3,7 +3,6 @@ package main
 import (
 	"bytes"
 	"encoding/json"
-	"fmt"
 	"math"
 	"os"
 	"path/filepath"
@@ -12,7 +11,6 @@ import (
 	"time"
 
 	"github.com/google/pprof/profile"
-	"reasonix/internal/config"
 )
 
 // Task 338: read-only pages for the monitoring panel — a WS time series from
@@ -89,37 +87,7 @@ func readPerfSamples(dir string, window time.Duration, now time.Time) ([]perfSam
 	return out, nil
 }
 
-// PerfTimeSeries serves the monitoring panel's WS chart (task 338). windowMinutes
-// is clamped to (0, 48h]; 0 or a bogus value falls back to the last hour.
-func (a *App) PerfTimeSeries(windowMinutes int) PerfTimeSeriesView {
-	if windowMinutes <= 0 || windowMinutes > 48*60 {
-		windowMinutes = 60
-	}
-	view := PerfTimeSeriesView{Points: []PerfPoint{}, IntervalSeconds: 5}
-	if cfg, err := config.Load(); err == nil && cfg != nil {
-		view.Enabled = cfg.Agent.ExperimentalPerfMonitor
-		if cfg.Agent.PerfMonitorIntervalSeconds > 0 {
-			view.IntervalSeconds = cfg.Agent.PerfMonitorIntervalSeconds
-		}
-	}
-	samples, err := readPerfSamples(perfMonitorDir(), time.Duration(windowMinutes)*time.Minute, time.Now())
-	if err != nil {
-		return view
-	}
-	for _, sample := range samples {
-		view.Points = append(view.Points, PerfPoint{
-			TS:           sample.TS,
-			WorkingSetMB: sample.WorkingSetMB,
-			HeapInuseMB:  sample.HeapInuseMB,
-			Goroutines:   sample.Goroutines,
-			Handles:      sample.Handles,
-			CPUPercent:   sample.CPUPercent,
-			EventsMB:     sample.EventsMB,
-		})
-	}
-	view.Available = len(view.Points) > 0
-	return view
-}
+
 
 // HeapCategory is one pie slice: bytes are raw, percent is of the profile's
 // inuse_space total (1 decimal; the five slices sum to 100 within rounding).
@@ -152,33 +120,7 @@ var heapCategoryKeys = []struct {
 	{"other", "Other", ""},
 }
 
-// SampleHeapBreakdown samples the live heap (same write as the old heap
-// button — the pprof file remains on disk for export) and returns the
-// category split for the pie chart (task 338).
-func (a *App) SampleHeapBreakdown() (HeapBreakdownView, error) {
-	view := HeapBreakdownView{Categories: []HeapCategory{}}
-	helper := &perfMonitor{dir: perfMonitorDir()}
-	path := helper.writeHeapProfile(time.Now())
-	if path == "" {
-		return view, fmt.Errorf("heap profile could not be written under %s", perfMonitorDir())
-	}
-	view.Path = path
-	if info, err := os.Stat(path); err == nil {
-		view.SampledAt = info.ModTime().UTC().Format(time.RFC3339)
-	}
-	data, err := os.ReadFile(path)
-	if err != nil {
-		return view, fmt.Errorf("read heap profile: %w", err)
-	}
-	parsed, err := profile.ParseData(data)
-	if err != nil {
-		return view, fmt.Errorf("parse heap profile: %w", err)
-	}
-	categories, total := aggregateHeapProfile(parsed)
-	view.Categories = categories
-	view.TotalBytes = total
-	return view, nil
-}
+
 
 // aggregateHeapProfile folds every positive inuse_space sample into the
 // task-338 buckets, matching leaf→root on the sample's frames so a hot

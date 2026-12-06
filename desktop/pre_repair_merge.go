@@ -20,15 +20,7 @@ package main
 // 职责是删除保护，合并不是删除）。
 
 import (
-	"fmt"
-	"log/slog"
-	"os"
-	"path/filepath"
-	"strings"
 
-	"reasonix/internal/agent"
-	"reasonix/internal/sessioncatalog"
-	"reasonix/internal/store"
 )
 
 // PreRepairMergeView 是合并回执：接回多少条、合并后主线条数（「合并后历史
@@ -70,143 +62,8 @@ type preRepairMergeTargetRefusal struct {
 	err        error
 }
 
-// resolvePreRepairMergeTarget 是 MergePreRepairBackup 与 CheckPreRepairMergeability
-// 共享的路径与目标闸：备份形态校验 + knownSessionDirs 包含校验 + 备份转录存在 +
-// 活宿主校验（孤儿 / 已归档拒绝）。单一真相源，杜绝干跑与真合并分叉。
-func (a *App) resolvePreRepairMergeTarget(dir string) (backupDir, parent, ownerPath, transcript string, refusal *preRepairMergeTargetRefusal) {
-	backupDir = filepath.Clean(strings.TrimSpace(dir))
-	if backupDir == "." || filepath.VolumeName(backupDir) == backupDir {
-		return backupDir, "", "", "", &preRepairMergeTargetRefusal{
-			side:       "backup",
-			reasonCode: "invalid-path",
-			err:        fmt.Errorf("no backup path given"),
-		}
-	}
-	base := filepath.Base(backupDir)
-	stem, _, ok := preRepairStemOf(base)
-	if !ok {
-		return backupDir, "", "", "", &preRepairMergeTargetRefusal{
-			side:       "backup",
-			reasonCode: "not-pre-repair",
-			err:        fmt.Errorf("not a pre-repair backup directory: %s", base),
-		}
-	}
-	parent = filepath.Dir(backupDir)
-	if !a.pathInsideKnownSessionDirs(parent, backupDir) {
-		slog.Warn("desktop: pre-repair merge refused", "reason", "outside known session dirs", "path", backupDir)
-		return backupDir, parent, "", "", &preRepairMergeTargetRefusal{
-			side:       "backup",
-			reasonCode: "outside-session-dirs",
-			err:        fmt.Errorf("backup path outside known session directories"),
-		}
-	}
-	// 备份内主线转录副本（枚举面同一来源：<stem>.jsonl）。
-	transcript = filepath.Join(backupDir, stem+store.SessionTranscriptSuffix)
-	if info, err := os.Stat(transcript); err != nil || info.IsDir() {
-		return backupDir, parent, "", transcript, &preRepairMergeTargetRefusal{
-			side:       "backup",
-			reasonCode: "transcript-missing",
-			err:        fmt.Errorf("this backup has no main transcript inside to merge: %s", base),
-		}
-	}
-	// 目标闸：只合并进活宿主。owner 在桶里=已归档（先还原对话再合并）；
-	// owner 不在=孤儿备份（没有可回的主线）。
-	owner := filepath.Join(parent, stem+store.SessionTranscriptSuffix)
-	if oinfo, oerr := os.Lstat(owner); oerr != nil || oinfo.IsDir() {
-		return backupDir, parent, "", transcript, &preRepairMergeTargetRefusal{
-			side:       "owner",
-			reasonCode: "orphan",
-			err:        fmt.Errorf("the original conversation no longer exists — an orphan backup has no main line to merge into"),
-		}
-	}
-	if preRepairOwnerArchived(owner) {
-		return backupDir, parent, "", transcript, &preRepairMergeTargetRefusal{
-			side:       "owner",
-			reasonCode: "owner-archived",
-			err:        fmt.Errorf("the original conversation is archived (in the recoverable trash) — restore it from the trash first, then merge"),
-		}
-	}
-	ownerPath = owner
-	if _, sessionPath, err := a.sessionDirForPath(ownerPath); err == nil {
-		ownerPath = sessionPath
-	}
-	return backupDir, parent, ownerPath, transcript, nil
-}
 
-// CheckPreRepairMergeability 对单个 pre-repair 备份目录做只读 dry-run 可合并性
-// 预判（零写入、零模型、零锁变更）：复用 MergePreRepairBackup 同一目标闸与
-// agent.PlanGraftSessionExternalPrefix 同一判定原语，输出三态
-// （mergeable / covered / blocked）及结构化侧别与归因码。
-func (a *App) CheckPreRepairMergeability(dir string) (PreRepairMergeCheckView, error) {
-	backupDir, _, ownerPath, transcript, refusal := a.resolvePreRepairMergeTarget(dir)
-	if refusal != nil {
-		return PreRepairMergeCheckView{
-			Dir:          backupDir,
-			Status:       string(agent.ExternalPrefixGraftBlocked),
-			Side:         refusal.side,
-			ReasonCode:   refusal.reasonCode,
-			ReasonDetail: refusal.err.Error(),
-		}, nil
-	}
-	plan := agent.PlanGraftSessionExternalPrefix(ownerPath, transcript)
-	return PreRepairMergeCheckView{
-		Dir:           backupDir,
-		Status:        string(plan.Status),
-		Grafted:       plan.Grafted,
-		OwnerMessages: plan.OwnerMessages,
-		OwnerPath:     ownerPath,
-		Degraded:      plan.Degraded,
-		Side:          plan.Side,
-		ReasonCode:    plan.ReasonCode,
-		ReasonDetail:  plan.ReasonDetail,
-		ForkIndex:     plan.ForkIndex,
-		Kinship:       plan.Kinship,
-	}, nil
-}
 
-// MergePreRepairBackup 把 dir（备份目录 <dir>/<stem>.pre-repair-<stamp>）里
-// 的主线转录副本合并回旁侧活宿主主线。
-func (a *App) MergePreRepairBackup(dir string) (PreRepairMergeView, error) {
-	view := PreRepairMergeView{}
-	backupDir, parent, ownerPath, transcript, refusal := a.resolvePreRepairMergeTarget(dir)
-	if refusal != nil {
-		return view, refusal.err
-	}
-	slog.Info("desktop: pre-repair merge begin", "backup", backupDir, "owner", ownerPath)
-	report, runErr := func() (agent.GraftExternalPrefixReport, error) {
-		defer a.lockRuntimeMutation("merge-pre-repair-backup")()
-		a.sessionRemovalMu.Lock()
-		defer a.sessionRemovalMu.Unlock()
-		return agent.GraftSessionExternalPrefix(ownerPath, transcript)
-	}()
-	if runErr != nil {
-		return view, friendlySessionFileError(runErr)
-	}
-	view = PreRepairMergeView{
-		Merged:        report.Grafted > 0,
-		Grafted:       report.Grafted,
-		OwnerPath:     ownerPath,
-		AfterMessages: report.AfterMessages,
-	}
-	// 收尾与 synthesize-session-heads 同款：catalog 对账（失败只延迟下次
-	// 读，不回滚合并）、树事件（侧栏预览刷新）、开着的标签页经
-	// session:consolidated 重载转录投影（tl1402 机制，前端零新订阅）。
-	if catalog := a.sessionCatalog.Load(); catalog != nil {
-		target := sessioncatalog.DirectoryTarget{Path: parent, Scope: "global", WorkspaceRoot: ""}
-		if err := catalog.ReconcileDirectory(a.bootContext(), target); err != nil {
-			slog.Warn("desktop: pre-repair merge catalog refresh failed", "err", err)
-		}
-	}
-	a.emitProjectTreeChangedForSessionDirs(parent)
-	a.invalidatePromptHistoryCache()
-	a.emitRuntimeEvent("session:consolidated", map[string]any{
-		"mainPath":      ownerPath,
-		"promoted":      false,
-		"trashed":       []string{},
-		"afterMessages": view.AfterMessages,
-		"afterTurns":    0,
-		"reason":        "pre-repair-merge",
-	})
-	slog.Info("desktop: pre-repair backup merged into the main line", "grafted", view.Grafted, "owner", ownerPath)
-	return view, nil
-}
+
+
+

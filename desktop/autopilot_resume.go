@@ -483,40 +483,8 @@ func (w *autopilotResumeWatchdog) fire(tabID, reason string) {
 	w.mu.Unlock()
 }
 
-// escalateStuckInboxForTab is the App-facing S2 adapter called from the 579
-// bridge's exhaustion hook. It gates on the master switch before touching the
-// watchdog so an off-autopilot tab never schedules anything.
-func (a *App) escalateStuckInboxForTab(tabID string, attempts int, lastErr error) {
-	if a == nil || a.autopilotResume == nil || strings.TrimSpace(tabID) == "" {
-		return
-	}
-	tab := a.tabByID(tabID)
-	if tab == nil {
-		return
-	}
-	a.mu.RLock()
-	on := tab.Autopilot
-	a.mu.RUnlock()
-	if !on {
-		return
-	}
-	a.autopilotResume.escalateInboxStuck(tabID, attempts, lastErr)
-}
 
-// observeAutopilotResumeTurnDone is the App-facing S1 tap wired into
-// tabEventSink.Emit. Nil-safe for every test-constructed App.
-func (a *App) observeAutopilotResumeTurnDone(tabID string, e event.Event) {
-	if a == nil || a.autopilotResume == nil {
-		return
-	}
-	a.autopilotResume.observeTurnDone(tabID, e)
-}
 
-// observeAutopilotResumeTurnStarted cancels a pending resume when any turn
-// starts on the tab (user follow-up during the grace window included).
-func (a *App) observeAutopilotResumeTurnStarted(tabID string) {
-	if a == nil || a.autopilotResume == nil {
-		return
-	}
-	a.autopilotResume.observeTurnStarted(tabID)
-}
+
+
+

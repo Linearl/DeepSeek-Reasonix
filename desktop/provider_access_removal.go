@@ -19,49 +19,11 @@ type providerRemovalPlan struct {
 	fallbackRef string
 }
 
-// DeleteProvider commits removal; each runtime resolves its fallback next run.
-func (a *App) DeleteProvider(name string) error {
-	return a.deleteProviderAndRetargetTabs(name)
-}
 
-// RemoveProviderAccess hides one provider access card. The plural form keeps
-// official provider profiles represented by a single card failure-atomic.
-func (a *App) RemoveProviderAccess(name string) error {
-	return a.RemoveProviderAccesses([]string{name})
-}
 
-func (a *App) RemoveProviderAccesses(rawNames []string) error {
-	names := settingsview.UniqueNonEmptyStrings(rawNames)
-	if len(names) == 0 {
-		return fmt.Errorf("remove provider access: provider list is empty")
-	}
-	cfg, _, err := a.loadDesktopUserConfigForView()
-	if err != nil {
-		return err
-	}
-	if len(names) > 1 && isAtomicCustomProviderGroup(cfg, names) {
-		return a.deleteProvidersAndRetargetTabs(names)
-	}
-	officialKind := ""
-	for _, name := range names {
-		p, ok := cfg.Provider(name)
-		if !ok {
-			return fmt.Errorf("remove provider access: provider %q not found", name)
-		}
-		kind := settingsview.OfficialProviderKindFromEntry(*p)
-		if kind == "" {
-			if len(names) == 1 {
-				return a.deleteProviderAndRetargetTabs(name)
-			}
-			return fmt.Errorf("remove provider access: custom provider %q cannot be removed as part of a group", name)
-		}
-		if officialKind != "" && kind != officialKind {
-			return fmt.Errorf("remove provider access: providers do not belong to one official group")
-		}
-		officialKind = kind
-	}
-	return a.removeBuiltInProviderAccessAndRetargetTabs(names)
-}
+
+
+
 
 // isAtomicCustomProviderGroup identifies custom provider families that are
 // represented by one settings card but persisted as multiple routes.
@@ -129,16 +91,7 @@ func lockProviderRemovalState() (func(), error) {
 	}, nil
 }
 
-func (a *App) loadProviderRemovalConfigForEdit(root string) (*config.Config, string, error) {
-	cfg, path, err := a.loadDesktopUserConfigForEditForRoot(root)
-	if err != nil {
-		return nil, "", err
-	}
-	for i := range cfg.Providers {
-		cfg.Providers[i].ResolveAPIKeyForRoot(root)
-	}
-	return cfg, path, nil
-}
+
 
 // providerRemovalStateFingerprint covers every config or credential-store
 // value used to classify a removal, choose its fallback, and resolve model
@@ -281,46 +234,7 @@ func retargetProviderReferences(c *config.Config, names []string, fallbackRef st
 	}
 }
 
-func (a *App) planProviderRemoval(names []string, official bool) (providerRemovalPlan, error) {
-	root := a.activeWorkspaceRoot()
-	unlock, err := lockProviderRemovalState()
-	if err != nil {
-		return providerRemovalPlan{}, err
-	}
-	defer unlock()
-	cfg, _, err := a.loadProviderRemovalConfigForEdit(root)
-	if err != nil {
-		return providerRemovalPlan{}, err
-	}
-	if official {
-		if err := validateOfficialProviderRemoval(cfg, names); err != nil {
-			return providerRemovalPlan{}, err
-		}
-	} else {
-		if len(names) > 1 && !isAtomicCustomProviderGroup(cfg, names) {
-			return providerRemovalPlan{}, fmt.Errorf("remove provider: custom provider group is not supported")
-		}
-		for _, name := range names {
-			p, ok := cfg.Provider(name)
-			if !ok {
-				return providerRemovalPlan{}, fmt.Errorf("remove provider: %q not found", name)
-			}
-			if settingsview.IsOfficialBuiltInProvider(*p) {
-				return providerRemovalPlan{}, fmt.Errorf("remove provider: %q is now an official provider; retry", name)
-			}
-		}
-	}
-	targets := names
-	fallbackRef := providerAccessFallbackRef(cfg, targets)
-	if official {
-		targets = officialProviderRemovalTargets(names)
-		fallbackRef = providerAccessFallbackRef(cfg, targets)
-	}
-	return providerRemovalPlan{
-		config: cfg, root: root, targets: targets, fallbackRef: fallbackRef,
-		fingerprint: providerRemovalStateFingerprint(cfg, settingsview.ProviderCredentialsRevision()),
-	}, nil
-}
+
 
 func validateProviderRemovalFingerprint(fresh *config.Config, planned string) error {
 	if providerRemovalStateFingerprint(fresh, settingsview.ProviderCredentialsRevision()) != planned {
@@ -329,101 +243,12 @@ func validateProviderRemovalFingerprint(fresh *config.Config, planned string) er
 	return nil
 }
 
-func (a *App) commitOfficialProviderRemoval(plan providerRemovalPlan, names []string) (string, error) {
-	unlock, err := lockProviderRemovalState()
-	if err != nil {
-		return "", err
-	}
-	defer unlock()
-	fresh, path, err := a.loadProviderRemovalConfigForEdit(plan.root)
-	if err != nil {
-		return "", err
-	}
-	if err := validateOfficialProviderRemoval(fresh, names); err != nil {
-		return "", fmt.Errorf("provider configuration changed while removing access; retry: %w", err)
-	}
-	if err := validateProviderRemovalFingerprint(fresh, plan.fingerprint); err != nil {
-		return "", err
-	}
-	baseline := fresh.ModelSettingsBaseline()
-	fallbackRef := providerAccessFallbackRef(fresh, plan.targets)
-	retargetProviderReferences(fresh, plan.targets, fallbackRef)
-	settingsview.RemoveProviderAccess(fresh, plan.targets...)
-	return fallbackRef, fresh.SaveModelSettingsTo(path, baseline)
-}
 
-func (a *App) commitCustomProviderRemovals(plan providerRemovalPlan) (string, error) {
-	unlock, err := lockProviderRemovalState()
-	if err != nil {
-		return "", err
-	}
-	defer unlock()
-	fresh, path, err := a.loadProviderRemovalConfigForEdit(plan.root)
-	if err != nil {
-		return "", err
-	}
-	for _, name := range plan.targets {
-		p, ok := fresh.Provider(name)
-		if !ok {
-			return "", fmt.Errorf("provider configuration changed while removing %q; retry", name)
-		}
-		if settingsview.IsOfficialBuiltInProvider(*p) {
-			return "", fmt.Errorf("provider configuration changed while removing %q; it is now an official provider; retry", name)
-		}
-	}
-	if err := validateProviderRemovalFingerprint(fresh, plan.fingerprint); err != nil {
-		return "", err
-	}
-	baseline := fresh.ModelSettingsBaseline()
-	fallbackRef := providerAccessFallbackRef(fresh, plan.targets)
-	// Config.RemoveProvider has a compatibility fallback across every configured
-	// provider. Settings access removal is narrower: hidden providers must not
-	// silently become the new default after restart. Retarget first so the
-	// persisted config and every rebuilt tab use the same visible provider. Keep
-	// the historical provider-only persisted form while the runtime uses the
-	// exact provider/model reference returned below.
-	persistedFallback := fallbackRef
-	if providerName, _, ok := strings.Cut(fallbackRef, "/"); ok {
-		persistedFallback = providerName
-	}
-	retargetProviderReferences(fresh, plan.targets, persistedFallback)
-	for _, name := range plan.targets {
-		if err := fresh.RemoveProvider(name); err != nil {
-			return "", err
-		}
-	}
-	settingsview.RemoveProviderAccess(fresh, plan.targets...)
-	return fallbackRef, fresh.SaveModelSettingsTo(path, baseline)
-}
 
-func (a *App) removeBuiltInProviderAccessAndRetargetTabs(names []string) error {
-	plan, err := a.planProviderRemoval(names, true)
-	if err != nil {
-		return err
-	}
-	if _, err := a.commitOfficialProviderRemoval(plan, names); err != nil {
-		return err
-	}
-	a.modelSettingsSaved("provider access")
-	return nil
-}
 
-func (a *App) deleteProviderAndRetargetTabs(name string) error {
-	return a.deleteProvidersAndRetargetTabs([]string{name})
-}
 
-func (a *App) deleteProvidersAndRetargetTabs(rawNames []string) error {
-	names := settingsview.UniqueNonEmptyStrings(rawNames)
-	if len(names) == 0 {
-		return fmt.Errorf("remove provider: empty provider name")
-	}
-	plan, err := a.planProviderRemoval(names, false)
-	if err != nil {
-		return err
-	}
-	if _, err := a.commitCustomProviderRemovals(plan); err != nil {
-		return err
-	}
-	a.modelSettingsSaved("provider")
-	return nil
-}
+
+
+
+
+

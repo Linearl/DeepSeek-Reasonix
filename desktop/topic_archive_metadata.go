@@ -4,14 +4,12 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
-	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
 	"time"
 
-	"reasonix/internal/agent"
 	"reasonix/internal/fileutil"
 )
 
@@ -93,48 +91,4 @@ func listTopicArchiveMetadataPending() ([]topicArchiveMetadataPending, error) {
 	return pending, nil
 }
 
-// reconcileTopicArchiveMetadataPending converges the topic-archive metadata
-// markers at startup (app_tabs.go). tl1429b-2: the per-target trash now runs
-// under a.sessionRemovalMu (bounded wait, skip-on-busy) — same discipline as
-// reconcileDesktopCleanupPending: an unserialized trash here raced in-flight
-// removal guards and double-trashed sessions. A target that stays busy is
-// left marked; the next startup retries.
-func (a *App) reconcileTopicArchiveMetadataPending() error {
-	pending, err := listTopicArchiveMetadataPending()
-	if err != nil {
-		return err
-	}
-	var errs []error
-	for _, item := range pending {
-		itemFailed := false
-		for _, target := range item.Sessions {
-			sessionPath, key, err := validateSessionPath(target.Dir, target.SessionPath)
-			if err == nil {
-				err = agent.MarkCleanupPending(sessionPath, "delete")
-			}
-			if err == nil {
-				if !a.lockSessionRemovalMuBounded() {
-					err = fmt.Errorf("session removal flows hold the mutex; retry at the next startup")
-				} else {
-					err = reconcileDesktopTrashSessionArtifacts(target.Dir, sessionPath, key)
-					a.sessionRemovalMu.Unlock()
-				}
-			}
-			if err != nil {
-				errs = append(errs, err)
-				itemFailed = true
-			}
-		}
-		if err := a.deleteTopic(item.TopicID); err != nil {
-			errs = append(errs, err)
-			itemFailed = true
-		}
-		if itemFailed {
-			continue
-		}
-		if err := clearTopicArchiveMetadataPending(item.TopicID); err != nil {
-			errs = append(errs, err)
-		}
-	}
-	return errors.Join(errs...)
-}
+

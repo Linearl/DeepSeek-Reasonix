@@ -3,7 +3,6 @@ package main
 import (
 	"bytes"
 	"crypto/hmac"
-	"crypto/rand"
 	"crypto/sha256"
 	"encoding/binary"
 	"encoding/hex"
@@ -16,14 +15,10 @@ import (
 	"net/http"
 	"net/http/httputil"
 	"net/url"
-	"reasonix/desktop/internal/desktop/remote"
-	"reasonix/desktop/internal/desktop/settingsview"
 	"strconv"
 	"strings"
 	"sync"
-	"time"
 
-	"reasonix/desktop/internal/desktop/procutil"
 	"reasonix/internal/config"
 	"reasonix/internal/netclient"
 )
@@ -267,62 +262,11 @@ func bearerToken(header string) string {
 	return strings.TrimSpace(value)
 }
 
-// credentialProxyPort returns the proxy's loopback port, starting the proxy
-// on first use.
-func (a *App) credentialProxyPort() (int, error) {
-	a.credProxyMu.Lock()
-	defer a.credProxyMu.Unlock()
-	if a.credProxy != nil {
-		return a.credProxy.port, nil
-	}
-	ln, err := net.Listen("tcp", "127.0.0.1:0")
-	if err != nil {
-		return 0, fmt.Errorf("credential proxy: listen: %w", err)
-	}
-	p := &credentialProxy{ln: ln, port: ln.Addr().(*net.TCPAddr).Port, routes: map[string]*credProxyRoute{}}
-	p.modelSettingsSource = a.serveModelSettingsSource
-	server := &http.Server{
-		Handler:           p,
-		ReadHeaderTimeout: 10 * time.Second,
-		IdleTimeout:       2 * time.Minute,
-		MaxHeaderBytes:    1 << 20,
-	}
-	p.server = server
-	a.credProxy = p
-	procutil.GoSafe("credentialProxy", func() { _ = server.Serve(ln) }, a.panicSink)
-	return p.port, nil
-}
 
-func (a *App) closeCredentialProxy() {
-	a.credProxyMu.Lock()
-	defer a.credProxyMu.Unlock()
-	if a.credProxy != nil {
-		a.credProxy.close()
-		a.credProxy = nil
-	}
-}
 
-// credentialProxySecret loads (creating on first use) the persisted random
-// secret every virtual token derives from. Rotating it revokes all tokens.
-func (a *App) credentialProxySecret() (string, error) {
-	desktopremote.RemotePrefsMu.Lock()
-	defer desktopremote.RemotePrefsMu.Unlock()
-	p, err := updateRemotePrefsLocked(func(p *remotePrefs) (bool, error) {
-		if p.CredentialProxySecret != "" {
-			return false, nil
-		}
-		buf := make([]byte, 32)
-		if _, err := rand.Read(buf); err != nil {
-			return false, fmt.Errorf("credential proxy: generate secret: %w", err)
-		}
-		p.CredentialProxySecret = hex.EncodeToString(buf)
-		return true, nil
-	})
-	if err != nil {
-		return "", fmt.Errorf("credential proxy: persist secret: %w", err)
-	}
-	return p.CredentialProxySecret, nil
-}
+
+
+
 
 // credentialProxyModelTokenFor gives each staged model an immutable route.
 // A controller already running with the previous virtual token therefore keeps
@@ -410,93 +354,15 @@ func resolveProxyProvider(cfg *config.Config, ref string) (proxyUpstream, error)
 	}, nil
 }
 
-// registerCredentialProxyRoute binds one workspace token to the current
-// desktop default provider without exposing its real key to the remote.
-func (a *App) registerCredentialProxyRoute(hostID, workspace string) (credentialProxyRouteInfo, error) {
-	cfg, err := config.Load()
-	if err != nil {
-		return credentialProxyRouteInfo{}, err
-	}
-	ref := strings.TrimSpace(cfg.DefaultModel)
-	if workspaceModel := a.desktopModelForWorkspace(hostID, workspace); workspaceModel != "" {
-		ref = workspaceModel
-	}
-	return a.applyCredentialProxyModel(hostID, workspace, ref)
-}
 
-// desktopModelForWorkspace deterministically selects the newest tab-owned
-// model for a workspace; map iteration order must never choose a route.
-func (a *App) desktopModelForWorkspace(hostID, workspace string) string {
-	a.registry.Mu.Lock()
-	defer a.registry.Mu.Unlock()
-	var selected string
-	var selectedSeq uint64
-	for _, tab := range a.registry.Tabs {
-		if tab == nil || tab.Ref.HostID != hostID || tab.Ref.Workspace != workspace || strings.TrimSpace(tab.Model) == "" {
-			continue
-		}
-		if tab.ModelSeq >= selectedSeq {
-			selected, selectedSeq = tab.Model, tab.ModelSeq
-		}
-	}
-	return selected
-}
 
-func (a *App) applyCredentialProxyModel(hostID, workspace, ref string) (credentialProxyRouteInfo, error) {
-	cfg, err := config.LoadModelRuntimeSnapshot(".")
-	if err != nil {
-		return credentialProxyRouteInfo{}, err
-	}
-	return a.applyCredentialProxySnapshot(hostID, workspace, ref, cfg)
-}
 
-func (a *App) applyCredentialProxySnapshot(hostID, workspace, ref string, cfg *config.Config, generation ...string) (credentialProxyRouteInfo, error) {
-	port, err := a.credentialProxyPort()
-	if err != nil {
-		return credentialProxyRouteInfo{}, err
-	}
-	a.credProxyMu.Lock()
-	proxy := a.credProxy
-	a.credProxyMu.Unlock()
-	if proxy == nil {
-		return credentialProxyRouteInfo{}, fmt.Errorf("credential proxy: not running")
-	}
-	// Route tokens include the canonical desktop model ref. Never mutate the
-	// route held by an in-flight controller during a model switch.
-	secret, err := a.credentialProxySecret()
-	if err != nil {
-		return credentialProxyRouteInfo{}, err
-	}
-	revision := cfg.ModelRuntimeFingerprint(ref)
-	if len(generation) > 0 {
-		revision = generation[0]
-	}
-	token := credentialProxyModelTokenFor(secret, hostID, workspace, ref, revision)
-	up, err := proxy.resolveAndSetRoute(token, ref, func() (proxyUpstream, error) {
-		up, err := resolveProxyProvider(cfg, ref)
-		up.scope, up.revision = credentialProxyScope(hostID, workspace), revision
-		up.host, up.workspace = hostID, workspace
-		if len(generation) > 1 {
-			up.offerID = generation[1]
-		}
-		return up, err
-	})
-	if err != nil {
-		return credentialProxyRouteInfo{}, err
-	}
-	return credentialProxyRouteInfo{token: token, model: up.model, kind: up.kind, port: port, revision: revision}, nil
-}
 
-// saveProviderCredential writes only the credential store. Existing routes own
-// their frozen upstream until the corresponding remote runtime is retired.
-func (a *App) saveProviderCredential(apiKeyEnv, value string) (string, error) {
-	apiKeyEnv = strings.TrimSpace(apiKeyEnv)
-	value = strings.TrimSpace(value)
-	if err := upsertDotEnv(apiKeyEnv, value); err != nil {
-		return "", err
-	}
-	return settingsview.ProviderCredentialSourceNotice(apiKeyEnv, value), nil
-}
+
+
+
+
+
 
 // credentialModeView returns the host entry's normalized credential mode for
 // views ("" reads as "remote" — the default).

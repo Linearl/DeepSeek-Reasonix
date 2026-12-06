@@ -13,7 +13,6 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
-	"runtime"
 	"strings"
 	"sync"
 	"time"
@@ -253,120 +252,9 @@ func beaconThemeValue(cfg *config.Config) string {
 	}
 }
 
-// sendBeacons is the startup entry: schedule one beacon round after the
-// jitter window. It never blocks startup and never writes on the way out —
-// if the process exits during the wait the round is silently dropped and the
-// next launch reschedules it (the daily claim only records successes, so the
-// day's daily ping still goes out on that later launch). Every gate decision
-// and the schedule itself land in desktop.log (tl1998 r2).
-func (a *App) sendBeacons() {
-	cfg, err := config.Load()
-	if err != nil {
-		slog.Warn("desktop: beacon round skipped", "reason", "config load failed", "err", err)
-		return
-	}
-	if allowed, reason := beaconReportingAllowed(cfg); !allowed {
-		slog.Warn("desktop: beacon round skipped", "reason", reason, "phase", "scheduled")
-		return
-	}
-	delay := beaconJitter(beaconJitterMax)
-	slog.Info("desktop: beacon round scheduled", "delay_s", delay.Seconds(), "endpoint", beaconTarget())
-	if delay > 0 {
-		timer := time.NewTimer(delay)
-		select {
-		case <-timer.C:
-		case <-a.bootContext().Done():
-			timer.Stop()
-			return
-		}
-		// Fail-closed re-check: the switch or the environment may have changed
-		// during the wait.
-		cfg, err = config.Load()
-		if err != nil {
-			slog.Warn("desktop: beacon round skipped", "reason", "config load failed", "err", err, "phase", "rechecked")
-			return
-		}
-		if allowed, reason := beaconReportingAllowed(cfg); !allowed {
-			slog.Warn("desktop: beacon round skipped", "reason", reason, "phase", "rechecked")
-			return
-		}
-	}
-	a.deliverBeacons()
-}
 
-// deliverBeacons performs the actual boot/daily/counters round. Split from
-// sendBeacons so tests can exercise the payload path without the wait.
-//
-// The counters drain claims whatever earlier rounds accumulated and ships it;
-// this round's own increments (boot_channel, beacon_daily) are recorded after
-// the drain, so they ride the NEXT round's counters payload — a launch never
-// mixes its own fresh counts into the flush it triggers.
-func (a *App) deliverBeacons() {
-	id, err := installID()
-	if err != nil {
-		slog.Warn("desktop: beacon round skipped", "reason", "install id unavailable", "stage", "install_id", "err", err)
-		return
-	}
-	// tl2064: the theme-mode bucket reads the persisted preference (config is
-	// the only truth; no UI state). A load failure degrades to the unknown
-	// bucket — the beacon never blocks or errors on its own bookkeeping.
-	cfg, err := config.Load()
-	if err != nil {
-		cfg = nil
-	}
-	// Counters first: claim the accumulated counts so a crashed send cannot
-	// double-report, then ship them at the end (after the fold-back decision).
-	drained := drainBeaconCounters()
 
-	envelope := beaconEnvelope{
-		Event:     "boot",
-		InstallID: id,
-		Version:   version,
-		// tl2018 second contract fix: the receiver's SAFE validation accepts the
-		// dash form only ("windows-amd64" — the shape in the tl1997 deployment
-		// report's T4 example; the slash form POSTs fine otherwise and comes
-		// back 422, verified live 2026-12-04). Platform stays content-free.
-		Platform: runtime.GOOS + "-" + runtime.GOARCH,
-		Surface:  "desktop",
-		Theme:    beaconThemeValue(cfg),
-		TS:       time.Now().UTC().Format(time.RFC3339),
-	}
-	_ = postBeacon(a.bootContext(), "boot", envelope)
 
-	// Daily ping: at most one successful send per calendar day. The claim is
-	// written only after the POST succeeded, so a failed or missed attempt
-	// (shutdown during the jitter wait) retries on the next launch.
-	day := time.Now().Format("2006-01-02")
-	if beaconDailyClaimDate() == day {
-		recordBeaconCounter("beacon_daily", "claim_hit", 1)
-	} else {
-		daily := envelope
-		daily.Event = "daily"
-		if err := postBeacon(a.bootContext(), "daily", daily); err == nil {
-			writeBeaconDailyClaim(day)
-			recordBeaconCounter("beacon_daily", "sent", 1)
-		}
-	}
-	// Example signal (tl1998 phase 1 ships the framework plus two
-	// self-observation signals; the list grows on demand). Recorded after the
-	// drain, riding the next round.
-	recordBeaconCounter("boot_channel", beaconChannelBucket(), 1)
-
-	if len(drained) == 0 {
-		return
-	}
-	counters := make([]beaconCounter, 0, len(drained)*2)
-	for signal, buckets := range drained {
-		for bucket, count := range buckets {
-			counters = append(counters, beaconCounter{Signal: signal, Bucket: bucket, Count: count})
-		}
-	}
-	payload := beaconCountersPayload{beaconEnvelope: envelope, Counters: counters}
-	payload.Event = "counters"
-	if err := postBeacon(a.bootContext(), "counters", payload); err != nil {
-		foldBackBeaconCounters(drained)
-	}
-}
 
 // postBeacon sends one JSON payload: a single attempt, 2s timeout. The result
 // lands in desktop.log at INFO (accepted) or WARN (failed, with the transport

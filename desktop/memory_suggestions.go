@@ -14,7 +14,6 @@ import (
 
 	"reasonix/internal/agent"
 	"reasonix/internal/config"
-	"reasonix/internal/control"
 	"reasonix/internal/memory"
 	"reasonix/internal/provider"
 	"reasonix/internal/skill"
@@ -76,48 +75,9 @@ type workflowCategory struct {
 	Steps       []string
 }
 
-// MemorySuggestions scans recent local history and returns draft memory/skill
-// candidates. It does not modify memory, skills, sessions, or model context.
-func (a *App) MemorySuggestions() MemorySuggestionsView {
-	return a.MemorySuggestionsForTab("")
-}
 
-// MemorySuggestionsForTab scans recent local history for the selected tab's
-// session directory and workspace, instead of whichever tab is currently active.
-func (a *App) MemorySuggestionsForTab(tabID string) MemorySuggestionsView {
-	view := emptyMemorySuggestionsView()
 
-	a.mu.RLock()
-	tab := a.tabByIDLocked(tabID)
-	var ctrl control.SessionAPI
-	workspaceRoot := ""
-	if tab != nil {
-		ctrl = tab.Ctrl
-		workspaceRoot = tab.WorkspaceRoot
-	}
-	a.mu.RUnlock()
-	if ctrl == nil {
-		return view
-	}
-	sessionDir := ""
-	if path, ok := a.reconcileTabWithPinnedSessionMeta(tab); ok && strings.TrimSpace(path) != "" {
-		sessionDir = filepath.Dir(path)
-		workspaceRoot = tab.WorkspaceRoot
-	} else {
-		sessionDir = tabRuntimeSessionDir(tab)
-	}
-	set := ctrl.Memory()
-	if set == nil {
-		return view
-	}
-	view.Available = true
-	view.Source = "local-history"
 
-	sessions := loadSuggestionSessions(sessionDir, suggestionSessionLimit)
-	view.Memories = suggestMemories(set, sessions)
-	view.Skills = suggestSkills(workspaceRoot, ctrl.AllSkills(), sessions)
-	return view
-}
 
 func emptyMemorySuggestionsView() MemorySuggestionsView {
 	return MemorySuggestionsView{
@@ -127,70 +87,13 @@ func emptyMemorySuggestionsView() MemorySuggestionsView {
 	}
 }
 
-// AcceptMemorySuggestion persists a previously previewed memory candidate.
-func (a *App) AcceptMemorySuggestion(in MemorySuggestion) (string, error) {
-	return a.AcceptMemorySuggestionForTab("", in)
-}
 
-// AcceptMemorySuggestionForTab persists a memory candidate into the selected
-// tab's memory store, matching the tab used to generate suggestions.
-func (a *App) AcceptMemorySuggestionForTab(tabID string, in MemorySuggestion) (string, error) {
-	ctrl := a.ctrlByTabID(tabID)
-	if ctrl == nil {
-		return "", nil
-	}
-	desc := oneLine(in.Description)
-	body := strings.TrimSpace(in.Body)
-	if desc == "" || body == "" {
-		return "", fmt.Errorf("memory suggestion requires description and body")
-	}
-	name := acceptedSuggestionName(in.Name, desc)
-	return ctrl.SaveMemory(memory.Memory{
-		Name:        name,
-		Title:       oneLine(in.Title),
-		Description: desc,
-		Type:        memory.NormalizeType(in.Type),
-		Scope:       memory.NormalizeFactScope(in.Scope),
-		Body:        body,
-	})
-}
 
-// AcceptSkillSuggestion writes a previewed skill candidate. It uses the regular
-// skill store so name validation, scope handling, and no-overwrite behavior stay
-// centralized.
-func (a *App) AcceptSkillSuggestion(in SkillSuggestion) (string, error) {
-	return a.AcceptSkillSuggestionForTab("", in)
-}
 
-// AcceptSkillSuggestionForTab writes a skill candidate into the selected tab's
-// workspace/global skill store, matching the tab used to generate suggestions.
-func (a *App) AcceptSkillSuggestionForTab(tabID string, in SkillSuggestion) (string, error) {
-	a.mu.RLock()
-	tab := a.tabByIDLocked(tabID)
-	workspaceRoot := ""
-	if tab != nil {
-		workspaceRoot = tab.WorkspaceRoot
-	}
-	a.mu.RUnlock()
 
-	name := strings.TrimSpace(in.Name)
-	desc := oneLine(in.Description)
-	body := strings.TrimSpace(in.Body)
-	if name == "" || desc == "" || body == "" {
-		return "", fmt.Errorf("skill suggestion requires name, description, and body")
-	}
-	st := skillStoreForWorkspace(workspaceRoot)
-	scope := skill.ScopeProject
-	if strings.TrimSpace(in.Scope) == "global" || !st.HasProjectScope() {
-		scope = skill.ScopeGlobal
-	}
-	// skill.RenderSkillFile yaml-escapes the free-text description; the old
-	// local string-concatenation helper produced unparseable frontmatter for a
-	// description containing ": ", which loads back as an EMPTY field map (the
-	// skill then surfaces with no description and default run semantics).
-	content := skill.RenderSkillFile(skill.SkillFileOptions{Name: name, Description: desc, Body: body})
-	return st.CreateWithContent(name, scope, content)
-}
+
+
+
 
 func loadSuggestionSessions(dir string, limit int) []suggestionSession {
 	if strings.TrimSpace(dir) == "" || limit <= 0 {

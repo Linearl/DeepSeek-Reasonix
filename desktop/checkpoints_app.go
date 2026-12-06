@@ -1,11 +1,9 @@
 package main
 
 import (
-	"errors"
 	"sort"
 
 	"reasonix/internal/checkpoint"
-	"reasonix/internal/control"
 )
 
 type CheckpointMeta struct {
@@ -81,82 +79,9 @@ type RewindResultView struct {
 
 const checkpointFilePreviewLimit = 60
 
-// Checkpoints lists the session's rewind points, oldest first, for the rewind UI.
-func (a *App) Checkpoints() []CheckpointMeta {
-	return a.CheckpointsForTab("")
-}
 
-func (a *App) CheckpointsForTab(tabID string) []CheckpointMeta {
-	a.mu.RLock()
-	var ctrl control.SessionAPI
-	if tab := a.tabByIDLocked(tabID); tab != nil {
-		ctrl = tab.Ctrl
-	}
-	a.mu.RUnlock()
-	if ctrl == nil {
-		return []CheckpointMeta{}
-	}
-	metas := ctrl.Checkpoints()
-	out := make([]CheckpointMeta, 0, len(metas))
-	for _, m := range metas {
-		gaps := make([]string, 0, len(m.CoverageGaps))
-		for _, g := range m.CoverageGaps {
-			if g.Detail != "" {
-				gaps = append(gaps, g.Reason+": "+g.Detail)
-			} else {
-				gaps = append(gaps, g.Reason)
-			}
-		}
-		cov := string(m.Coverage)
-		meta := CheckpointMeta{
-			Turn:               m.Turn,
-			Prompt:             m.Prompt,
-			Files:              m.Paths,
-			TurnFileCount:      len(m.Paths),
-			Time:               m.Time.UnixMilli(),
-			CanCode:            len(m.Paths) > 0 && m.CanUndoFiles,
-			CanConversation:    ctrl.CheckpointHasBoundary(m.Turn),
-			Coverage:           cov,
-			CoverageGaps:       gaps,
-			ExpiredFilePayload: m.ExpiredFilePayload,
-			ActiveWriters:      len(m.ActiveWriters),
-			Legacy:             m.Legacy,
-			CanUndoFiles:       m.CanUndoFiles,
-			DisabledReason:     m.DisabledReason,
-		}
-		out = append(out, meta)
-	}
-	// RestoreCode(turn) reverts every file touched in this turn or any later one, so
-	// a turn can rewind code even when it changed no files itself — as long as a
-	// later turn did. Propagate CanCode backwards over the oldest-first list.
-	// Also propagate the cumulative unique file count so the UI shows how many
-	// files RestoreCode would actually affect from this turn.
-	hasCodeAfter := false
-	canCodeAfter := true
-	codeFileSet := make(map[string]bool, len(metas)*2)
-	codeFilePreview := []string{}
-	//nolint:modernize // slices.Backward yields element copies; this body writes through the index.
-	for i := len(out) - 1; i >= 0; i-- {
-		if len(out[i].Files) > 0 {
-			hasCodeAfter = true
-			if !out[i].CanUndoFiles {
-				canCodeAfter = false
-			}
-		}
-		for _, f := range out[i].Files {
-			if codeFileSet[f] {
-				continue
-			}
-			codeFileSet[f] = true
-			codeFilePreview = insertCheckpointFilePreview(codeFilePreview, f, checkpointFilePreviewLimit)
-		}
-		out[i].CanCode = hasCodeAfter && canCodeAfter
-		out[i].FileCount = len(codeFileSet)
-		out[i].Files = append([]string{}, codeFilePreview...)
-		out[i].FilesTruncated = out[i].FileCount > len(out[i].Files)
-	}
-	return out
-}
+
+
 
 func insertCheckpointFilePreview(preview []string, path string, limit int) []string {
 	if limit <= 0 || path == "" {
@@ -180,116 +105,17 @@ func insertCheckpointFilePreview(preview []string, path string, limit int) []str
 	return preview
 }
 
-// ToolResultForTab returns the full arguments and output for one tool call that
-// were elided from the frontend's in-memory items[] for memory efficiency. The
-// caller (frontend ToolCard) loads this on demand when the user expands a
-// collapsed tool card. Returns nil when the tool ID is not found.
-func (a *App) ToolResultForTab(tabID, toolID string) *control.ToolResultData {
-	a.mu.RLock()
-	var ctrl control.SessionAPI
-	if tab := a.tabByIDLocked(tabID); tab != nil {
-		ctrl = tab.Ctrl
-	}
-	a.mu.RUnlock()
-	if ctrl == nil {
-		return nil
-	}
-	return ctrl.ToolResult(toolID)
-}
 
-// Rewind restores the session to the start of turn. scope is "code",
-// "conversation", or "both" (anything else is treated as "both"). The frontend
-// re-reads History after this resolves.
-func (a *App) Rewind(turn int, scope string) error {
-	return a.RewindForTab("", turn, scope)
-}
 
-// RewindForTab rewinds the requested tab instead of resolving the active tab at
-// execution time, which may have changed after frontend confirmation.
-// Compatibility wrapper over the structured fork-first path. Conversation
-// rewind opens the fork as a new tab; it never retargets the source controller.
-func (a *App) RewindForTab(tabID string, turn int, scope string) error {
-	result := a.CommitRewindForTab(tabID, "", turn, scope)
-	if result.OK {
-		return nil
-	}
-	return errors.New(nonEmptyStr(result.Error, "rewind failed"))
-}
 
-// PreviewRewindForTab returns a structured precheck without mutating state.
-func (a *App) PreviewRewindForTab(tabID string, turn int, scope string) RewindPlanView {
-	tab, ctrl := a.tabAndCtrlByID(tabID)
-	if a.tabIsReadOnly(tab) {
-		return RewindPlanView{OK: false, Error: readOnlyChannelErr().Error()}
-	}
-	if ctrl == nil {
-		return RewindPlanView{OK: false, Error: "no controller"}
-	}
-	s, err := control.ParseRewindScope(scope)
-	if err != nil {
-		// tl1724: reject the same invalid scope the serve entry point rejects,
-		// instead of silently widening it to RewindBoth.
-		return RewindPlanView{OK: false, Error: err.Error()}
-	}
-	plan, err := ctrl.PrepareRewind(turn, s)
-	view := rewindPlanToView(plan, scope)
-	if err != nil {
-		view.OK = false
-		view.Error = err.Error()
-		return view
-	}
-	view.OK = true
-	return view
-}
 
-// PreviewWorkspaceFileRevertForTab prepares a single-file session-owned revert.
-func (a *App) PreviewWorkspaceFileRevertForTab(tabID, path string) RewindPlanView {
-	tab, ctrl := a.tabAndCtrlByID(tabID)
-	if a.tabIsReadOnly(tab) {
-		return RewindPlanView{OK: false, Error: readOnlyChannelErr().Error(), Path: path}
-	}
-	if ctrl == nil {
-		return RewindPlanView{OK: false, Error: "no controller", Path: path}
-	}
-	plan, err := ctrl.PrepareFileRevert(path)
-	view := rewindPlanToView(plan, "code")
-	view.Path = path
-	if err != nil {
-		view.OK = false
-		view.Error = err.Error()
-		return view
-	}
-	view.OK = plan.CanFiles || len(plan.Conflicts) > 0
-	return view
-}
 
-// CommitWorkspaceFileRevertForTab commits a single-file revert.
-// resolution is "keep_current" or "overwrite_checkpoint".
-func (a *App) CommitWorkspaceFileRevertForTab(tabID, planID, resolution string) RewindResultView {
-	tab, ctrl := a.tabAndCtrlByID(tabID)
-	if a.tabIsReadOnly(tab) {
-		return RewindResultView{OK: false, Error: readOnlyChannelErr().Error()}
-	}
-	if ctrl == nil {
-		return RewindResultView{OK: false, Error: "no controller"}
-	}
-	res := checkpoint.ConflictResolution("")
-	switch resolution {
-	case "keep_current":
-		res = checkpoint.ResolveKeepCurrent
-	case "overwrite_checkpoint":
-		res = checkpoint.ResolveOverwriteCheckpoint
-	}
-	result, err := ctrl.CommitFileRevert(planID, res)
-	view := rewindResultToView(result)
-	if err != nil {
-		view.OK = false
-		if view.Error == "" {
-			view.Error = err.Error()
-		}
-	}
-	return view
-}
+
+
+
+
+
+
 
 func rewindPlanToView(plan checkpoint.RewindPlan, scope string) RewindPlanView {
 	gaps := make([]string, 0, len(plan.CoverageGaps))

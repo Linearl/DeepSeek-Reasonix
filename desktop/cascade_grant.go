@@ -102,22 +102,4 @@ func cascadeSourceCapabilityFor(source string) *control.CascadeSource {
 	return nil
 }
 
-// isHeartbeatTopicSession reports whether a tab/detached-runtime's bound topic
-// was stamped by the automation scheduler (task 17 origin stamp). A heartbeat
-// topic's controller is a live runtime but nobody watches its panel, so
-// cascadeSourceCapabilityFor flags it as Heartbeat and the control layer's
-// routeAsk screen keeps the child's prompt local instead of forwarding.
-// Unknown/absent topicID is NOT a heartbeat — it is the "human by default"
-// posture the pre-1022 code had, and the liveness/capability gates still
-// guard it.
-func (a *App) isHeartbeatTopicSession(topicID string) bool {
-	topicID = strings.TrimSpace(topicID)
-	if topicID == "" || a == nil || a.topicState == nil {
-		return false
-	}
-	raw, err := a.topicState.AutoMetaRaw("", topicID)
-	if err != nil || len(raw) == 0 {
-		return false
-	}
-	return topicOriginIsHeartbeat(raw)
-}
+

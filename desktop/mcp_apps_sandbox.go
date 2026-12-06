@@ -1,7 +1,6 @@
 package main
 
 import (
-	"crypto/rand"
 	"crypto/sha256"
 	"encoding/hex"
 	"fmt"
@@ -15,7 +14,6 @@ import (
 	"sync/atomic"
 	"time"
 
-	"reasonix/desktop/internal/desktop/procutil"
 	"reasonix/internal/control"
 	"reasonix/internal/plugin"
 )
@@ -82,48 +80,7 @@ func (s *mcpAppsSandbox) release(token string) (mcpAppBinding, bool) {
 	return binding, ok
 }
 
-// appOriginURL returns the outer sandbox page URL for a server, binding the
-// per-server listener on first use.
-func (a *App) appOriginURL(server string) (string, error) {
-	s := &a.mcpAppsSandbox
-	if !s.available() {
-		return "", fmt.Errorf("MCP Apps sandbox unavailable")
-	}
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	if s.origins == nil {
-		s.origins = map[string]*mcpAppOrigin{}
-	}
-	if o, ok := s.origins[server]; ok {
-		return o.relayURL(), nil
-	}
-	ln, err := net.Listen("tcp", "127.0.0.1:0")
-	if err != nil {
-		s.down.Store(true)
-		return "", fmt.Errorf("bind MCP Apps origin: %w", err)
-	}
-	nonceBytes := make([]byte, 16)
-	if _, err := rand.Read(nonceBytes); err != nil {
-		_ = ln.Close()
-		return "", fmt.Errorf("app origin nonce: %w", err)
-	}
-	o := &mcpAppOrigin{server: server, listener: ln, nonce: hex.EncodeToString(nonceBytes)}
-	o.http = &http.Server{
-		Handler:           o.mux(a),
-		ReadHeaderTimeout: 10 * time.Second,
-		IdleTimeout:       2 * time.Minute,
-		MaxHeaderBytes:    1 << 20,
-	}
-	s.origins[server] = o
-	go func() { _ = o.http.Serve(ln) }()
-	if a.ctx != nil {
-		procutil.GoSafe("mcpAppOrigin:"+server, func() {
-			<-a.ctx.Done()
-			_ = o.http.Close()
-		}, a.panicSink)
-	}
-	return o.relayURL(), nil
-}
+
 
 func (o *mcpAppOrigin) relayURL() string {
 	return fmt.Sprintf("http://127.0.0.1:%d/sandbox?nonce=%s", o.listener.Addr().(*net.TCPAddr).Port, o.nonce)

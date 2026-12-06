@@ -19,13 +19,4 @@ type compactionLiveProbe interface {
 	CompactionLiveState() agent.CompactionLiveState
 }
 
-// CompactionStateForTab reports the tab's in-flight compaction pass, if any.
-// Empty tabID answers for the active tab (same convention as ContextUsage).
-func (a *App) CompactionStateForTab(tabID string) TabCompactionState {
-	_, ctrl := a.tabAndCtrlForUsage(tabID)
-	probe, ok := ctrl.(compactionLiveProbe)
-	if !ok {
-		return TabCompactionState{}
-	}
-	return session.TabCompactionStateFrom(probe.CompactionLiveState())
-}
+

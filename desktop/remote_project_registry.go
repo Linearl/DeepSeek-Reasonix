@@ -1,51 +1,13 @@
 package main
 
 import (
-	"fmt"
 	"path"
 	"strings"
 
 	"reasonix/internal/config"
-	"reasonix/internal/store"
 )
 
-func (a *App) AddRemoteProject(hostID, workspace string) (RemoteProjectView, error) {
-	hostID = strings.TrimSpace(hostID)
-	workspace = strings.TrimSpace(workspace)
-	var view RemoteProjectView
-	err := editUserConfigIfChanged(func(c *config.Config) (bool, error) {
-		// Overlapping pins on one host collapse into the existing group.
-		// This avoids duplicate serves over the same files and returns the
-		// canonical workspace with Merged set.
-		if merged, ok := resolveOverlappingWorkspace(c.Remote.Projects, hostID, workspace); ok {
-			workspace = merged
-			stored, retained := c.RemoteProject(hostID, merged)
-			if !retained {
-				return false, fmt.Errorf("remote project was not retained")
-			}
-			view = remoteProjectEntryToView(stored)
-			view.Merged = true
-			return false, nil
-		}
-		entry := config.RemoteProjectEntry{
-			HostID:    hostID,
-			Workspace: workspace,
-		}
-		if err := c.UpsertRemoteProject(entry); err != nil {
-			return false, err
-		}
-		stored, ok := c.RemoteProject(entry.HostID, entry.Workspace)
-		if !ok {
-			return false, fmt.Errorf("remote project was not retained")
-		}
-		view = remoteProjectEntryToView(stored)
-		return true, nil
-	})
-	if err != nil {
-		return RemoteProjectView{}, err
-	}
-	return view, nil
-}
+
 
 // resolveOverlappingWorkspace finds the existing pin on the same host that the
 // requested workspace should merge into: an exact match wins, then the
@@ -109,40 +71,10 @@ func pathDepth(cleaned string) int {
 	return strings.Count(cleaned, "/")
 }
 
-func (a *App) RemoveRemoteProject(hostID, workspace string) error {
-	return editUserConfig(func(c *config.Config) error {
-		c.RemoveRemoteProject(strings.TrimSpace(hostID), strings.TrimSpace(workspace))
-		return nil
-	})
-}
+
 
 func remoteProjectEntryToView(p config.RemoteProjectEntry) RemoteProjectView {
 	return RemoteProjectView{HostID: p.HostID, Workspace: p.Workspace, Title: p.Title}
 }
 
-// remoteProjectNodes lists pinned remote workspaces as project group shells
-// for the tree snapshot. Read failures degrade to "no remote projects" at the
-// caller — a broken config must not take the whole tree down.
-func (a *App) remoteProjectNodes() ([]ProjectNode, error) {
-	cfg, err := config.Load()
-	if err != nil {
-		return nil, err
-	}
-	out := make([]ProjectNode, 0, len(cfg.Remote.Projects))
-	for _, p := range cfg.Remote.Projects {
-		label := strings.TrimSpace(p.Title)
-		if label == "" {
-			label = remoteWorkspaceName(p.Workspace)
-		}
-		out = append(out, ProjectNode{
-			Key:   "project_remote_" + store.RemoteWorkspaceSlug(p.HostID+":"+p.Workspace),
-			Kind:  "project",
-			Label: label,
-			// Root participates in tree selection and drag identity. Qualify it
-			// with the host so identical paths on two hosts never alias.
-			Root:   "remote-project:" + p.HostID + ":" + p.Workspace,
-			Remote: &RemoteTabRef{HostID: p.HostID, Workspace: p.Workspace},
-		})
-	}
-	return out, nil
-}
+

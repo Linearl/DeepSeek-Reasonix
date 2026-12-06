@@ -7,8 +7,6 @@ import (
 	"regexp"
 	"strings"
 
-	"reasonix/internal/config"
-	"reasonix/internal/event"
 )
 
 // 任务 801 Phase 3（注入链）：把固化决策模式文件注入 autopilot 会话。
@@ -37,57 +35,9 @@ import (
 // 五③。分层开关每次注入现读 config（无 boot 快照依赖），拨动对下一条
 // autopilot 消息即生效。
 
-// decisionPatternsInjectBlock returns the prefix to prepend to the model input
-// for this submission, or ok=false when nothing should be injected. The pending
-// flag is consumed atomically so exactly one submission per arm carries the
-// block; a failed read still consumes the arm (no retry churn, no spam).
-func (a *App) decisionPatternsInjectBlock(tab *WorkspaceTab) (string, bool) {
-	if tab == nil || !tab.Autopilot {
-		// 非 autopilot 零注入：切档分支之外该标记永不置位，此处双保险短路。
-		return "", false
-	}
-	if !tab.DecisionPatternsPending.CompareAndSwap(true, false) {
-		return "", false
-	}
-	cfg := config.LoadForEdit(config.UserConfigPath())
-	if cfg == nil || !cfg.Agent.ExperimentalDecisionPatterns {
-		return "", false
-	}
-	path := strings.TrimSpace(cfg.Agent.DecisionPatternFilePath)
-	if path == "" {
-		path = config.DefaultDecisionPatternFilePath()
-	}
-	if path == "" {
-		return "", false
-	}
-	content := readDecisionPatternsContentFrom(path)
-	if content == "" {
-		return "", false
-	}
-	// tl1772 分层形态：开关开且文件能解析出至少一条索引行才走索引注入；解析
-	// 不出（格式漂移/全部条目缺场景与决策段）静默回退全文形态——永不注入空块。
-	if cfg.Agent.ExperimentalDecisionPatternsLayered {
-		if indexLines := decisionPatternsIndexLines(content); len(indexLines) > 0 {
-			return decisionPatternsLayeredBlockBody(path, indexLines), true
-		}
-	}
-	return decisionPatternsBlockBody(content), true
-}
 
-// rearmDecisionPatternsForTab re-arms the injection after a successful
-// compaction pass (修订五③：压缩后重注入，复用切换注入的同一条提交路径).
-// Aborted passes (empty Summary) leave the flag alone — the old context was
-// never folded, so the previously injected block is still in history.
-func (a *App) rearmDecisionPatternsForTab(tabID string, e event.Event) {
-	if a == nil || e.Kind != event.CompactionDone || strings.TrimSpace(e.Compaction.Summary) == "" {
-		return
-	}
-	tab, _ := a.tabAndCtrlByID(tabID)
-	if tab == nil || !tab.Autopilot {
-		return
-	}
-	tab.DecisionPatternsPending.Store(true)
-}
+
+
 
 // decisionPatternIDRe extracts the DP id from a固化条目标题（如
 // "## DP-0001（2026-11-17 固化）" → "DP-0001"）。编号是索引行与全文之间的

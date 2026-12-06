@@ -1,7 +1,6 @@
 package main
 
 import (
-	"fmt"
 	"time"
 
 	"reasonix/internal/pendingcards"
@@ -34,31 +33,6 @@ func pendingCardView(c pendingcards.Card) PendingCardView {
 	}
 }
 
-// PendingDecisionCardsForTab returns the tab session's pending decision cards.
-// An empty list is the normal off-switch / nothing-pending answer.
-func (a *App) PendingDecisionCardsForTab(tabID string) ([]PendingCardView, error) {
-	tab, ctrl := a.tabAndCtrlByID(tabID)
-	if ctrl == nil {
-		return []PendingCardView{}, a.workspaceNotReadyErr(tab)
-	}
-	cards := ctrl.PendingDecisionCards()
-	views := make([]PendingCardView, 0, len(cards))
-	for _, c := range cards {
-		views = append(views, pendingCardView(c))
-	}
-	return views, nil
-}
 
-// WithdrawPendingCardForTab resolves one pending card as withdrawn: the
-// underlying prompt answers deny (approval) or dismiss (ask) through the
-// ordinary resolution paths, and the durable card records the withdrawal.
-func (a *App) WithdrawPendingCardForTab(tabID, promptID string) error {
-	tab, ctrl := a.tabAndCtrlByID(tabID)
-	if ctrl == nil {
-		return a.workspaceNotReadyErr(tab)
-	}
-	if err := ctrl.WithdrawPendingCard(promptID); err != nil {
-		return fmt.Errorf("withdraw pending card %s: %w", promptID, err)
-	}
-	return nil
-}
+
+

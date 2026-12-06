@@ -16,7 +16,6 @@ package main
 
 import (
 	"path/filepath"
-	"time"
 
 	"reasonix/internal/config"
 	"reasonix/internal/runjournal"
@@ -109,117 +108,6 @@ func openRunJournal() (*runjournal.Store, error) {
 	return runjournal.Open(filepath.Join(config.SessionDir(), "runjournal.db"))
 }
 
-// ListRunJournalRuns enumerates the session's recorded runs, newest first.
-// parentSession empty = across sessions (the desktop overview face).
-func (a *App) ListRunJournalRuns(parentSession string, limit int) RunJournalRunListResult {
-	out := RunJournalRunListResult{
-		Runs:        []RunJournalRunSummary{},
-		GeneratedAt: time.Now().UnixMilli(),
-	}
-	store, err := openRunJournal()
-	if err != nil {
-		// Visible degradation: empty list + reason. Never a silent fallback.
-		out.Error = err.Error()
-		return out
-	}
-	defer store.Close()
-	runs, err := store.ListRuns(parentSession, limit)
-	if err != nil {
-		out.Error = err.Error()
-		return out
-	}
-	for _, r := range runs {
-		out.Runs = append(out.Runs, RunJournalRunSummary{
-			ID:            r.ID,
-			ParentSession: r.ParentSession,
-			Tool:          r.Tool,
-			Label:         r.Label,
-			Status:        r.Status,
-			Total:         r.Total,
-			CreatedAt:     r.CreatedAt,
-			EndedAt:       r.EndedAt,
-		})
-	}
-	return out
-}
 
-// GetRunJournalRunDetail loads one run's roster + health + timeline +
-// artifacts (projections are pure functions over the same rows — design §5).
-func (a *App) GetRunJournalRunDetail(runID string) RunJournalRunDetailResult {
-	out := RunJournalRunDetailResult{
-		Members:   []RunJournalMemberView{},
-		Timeline:  []RunJournalTimelineEntry{},
-		Artifacts: []RunJournalArtifactView{},
-	}
-	store, err := openRunJournal()
-	if err != nil {
-		out.Error = err.Error()
-		return out
-	}
-	defer store.Close()
 
-	run, err := store.GetRun(runID)
-	if err != nil {
-		out.Error = err.Error()
-		return out
-	}
-	out.Run = RunJournalRunSummary{
-		ID:            run.ID,
-		ParentSession: run.ParentSession,
-		Tool:          run.Tool,
-		Label:         run.Label,
-		Status:        run.Status,
-		Total:         run.Total,
-		CreatedAt:     run.CreatedAt,
-		EndedAt:       run.EndedAt,
-	}
-	members, err := store.ListMembers(runID)
-	if err != nil {
-		out.Error = err.Error()
-		return out
-	}
-	events, err := store.ListEvents(runID)
-	if err != nil {
-		out.Error = err.Error()
-		return out
-	}
-	artifacts, err := store.ListArtifacts(runID)
-	if err != nil {
-		out.Error = err.Error()
-		return out
-	}
 
-	// now bounds trail timestamps (clock skew reads as "now", never as a
-	// future event) — the projection's only clock, injected at the edge.
-	now := time.Now().UnixMilli()
-	roster := runjournal.BuildRoster(run, members, events, now)
-	out.Health = RunJournalHealthView{
-		Terminal:            roster.Health.Terminal,
-		LastProgressAt:      roster.Health.LastProgressAt,
-		ConsecutiveFailures: roster.Health.ConsecutiveFailures,
-		LeftoverRunning:     roster.Health.LeftoverRunning,
-		MembersTerminal:     roster.Health.MembersTerminal,
-		MembersTotal:        roster.Health.MembersTotal,
-	}
-	for _, v := range roster.Members {
-		out.Members = append(out.Members, RunJournalMemberView{
-			Idx: v.Idx, MemberID: v.MemberID, Label: v.Label, Profile: v.Profile,
-			Status: v.Status, Ref: v.Ref, Error: v.Error, Preview: v.Preview,
-			StartedAt: v.StartedAt, EndedAt: v.EndedAt,
-		})
-	}
-	for _, e := range runjournal.BuildTimeline(members, events) {
-		out.Timeline = append(out.Timeline, RunJournalTimelineEntry{
-			Seq: e.Seq, At: e.At, Kind: e.Kind, MemberIdx: e.MemberIdx,
-			MemberLabel: e.MemberLabel, Status: e.Status, Detail: e.Detail,
-		})
-	}
-	for _, v := range runjournal.ArtifactsOf(artifacts) {
-		out.Artifacts = append(out.Artifacts, RunJournalArtifactView{
-			ID: v.ID, Kind: v.Kind, Title: v.Title, Ref: v.Ref,
-			MemberIdx: v.MemberIdx, Version: v.Version, Primary: v.Primary,
-			PublishedAt: v.PublishedAt,
-		})
-	}
-	return out
-}

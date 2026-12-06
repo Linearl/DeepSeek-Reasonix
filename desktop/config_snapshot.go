@@ -43,36 +43,9 @@ import (
 // zero full loads on warm reads).
 var configLoadForRoot = config.LoadForRoot
 
-// cachedConfigForRoot returns the config snapshot for root, reloading it when
-// any tracked source changed since the cached load. Same-root callers
-// serialize on the snapshot's own lock, so a slow load delays only that
-// root's readers — and EffortForTab still bounds the wait with its timeout
-// cap (task 421). Task 889 keeps it as the untimed wrapper for callers that
-// only want the config.
-func (a *App) cachedConfigForRoot(root string) (*config.Config, error) {
-	cfg, _, err := a.cachedConfigForRootTimed(root, nil)
-	return cfg, err
-}
 
-// cachedConfigForRootTimed is the task-889 instrumented form: same snapshot
-// semantics plus the wait/stat/load timing for the effort-read breakdown and
-// an optional mark callback announcing each sub-step to the tab's
-// effort-read phase trail (nil for callers without a trail, e.g. tests and
-// non-effort reads — a nil mark costs nothing).
-func (a *App) cachedConfigForRootTimed(root string, mark func(segment string)) (*config.Config, appstate.SnapshotTiming, error) {
-	key := filepath.Clean(root)
-	a.cfgSnapshotsMu.Lock()
-	if a.cfgSnapshots == nil {
-		a.cfgSnapshots = make(map[string]*appstate.ConfigSnapshot)
-	}
-	snap := a.cfgSnapshots[key]
-	if snap == nil {
-		snap = &appstate.ConfigSnapshot{}
-		a.cfgSnapshots[key] = snap
-	}
-	a.cfgSnapshotsMu.Unlock()
-	return configSnapshotGetTimed(snap, root, mark)
-}
+
+
 
 // get serves the cached config while every tracked source fingerprint still
 // matches, and reloads exactly once otherwise.
@@ -118,20 +91,7 @@ func configSnapshotGetTimed(s *appstate.ConfigSnapshot, root string, mark func(s
 	return cfg, timing, nil
 }
 
-// cfgSnapshotReloadCount reports how many full loads the root's snapshot has
-// performed (0 before the snapshot exists). Task 639: lets the effort read
-// breakdown distinguish a warm snapshot hit from a load paid on this read.
-func (a *App) cfgSnapshotReloadCount(root string) uint64 {
-	a.cfgSnapshotsMu.Lock()
-	snap := a.cfgSnapshots[filepath.Clean(root)]
-	a.cfgSnapshotsMu.Unlock()
-	if snap == nil {
-		return 0
-	}
-	snap.Mu.Lock()
-	defer snap.Mu.Unlock()
-	return snap.Reloads
-}
+
 
 // configSnapshotSources mirrors loadForRoot's file selection for the sources
 // that can move effort-relevant config, fingerprinting each one. Mirrors, not

@@ -1,9 +1,6 @@
 package main
 
 import (
-	"fmt"
-	"log/slog"
-	"reasonix/desktop/internal/desktop/appstate"
 	"time"
 
 	"reasonix/internal/control"
@@ -51,111 +48,15 @@ type contextUsageCacheEntry struct {
 	at      time.Time
 }
 
-// boundedContextUsageCompute runs the controller-derived gauge read bounded
-// by contextUsageReadTimeout (task 882). The direct read runs on its own
-// goroutine; if it exceeds the cap, the switch does not wait: the last cached
-// value is served (or a defined default on the first read, before any cache
-// exists - used/window zero means no data yet, which the gauge hides) and a
-// warn log plus a tab notice record the fallback, so a degraded sample is
-// diagnosable instead of silently slow. The stage tag matches the frontend's
-// switch-tab ancillary batch name so the warn line pairs with the
-// "switch-tab:ancillary context" timing breadcrumb.
-func (a *App) boundedContextUsageCompute(tabID string, ctrl control.SessionAPI) contextUsageCompute {
-	limit := a.contextUsageReadLimit()
-	// Buffered channel: once the timeout branch has returned, the late send
-	// lands in the buffer and the goroutine exits - an abandoned read never
-	// leaks on the send, and its storeContextUsageCache still lands.
-	done := make(chan contextUsageCompute, 1)
-	go func() {
-		compute := a.contextUsageComputeRun(ctrl)
-		a.storeContextUsageCache(tabID, compute)
-		done <- compute
-	}()
-	select {
-	case compute := <-done:
-		a.contextUsageNoticeCleared(tabID)
-		return compute
-	case <-time.After(limit):
-		if cached, at, ok := a.cachedContextUsageForTab(tabID); ok {
-			// A fallback hit is not an error for the caller - the switch must
-			// go through - but it must leave a trace, or the multi-second
-			// stalls that motivated task 882 would stay invisible forever.
-			// 任务 1021: the notice trace is DEDUPED per tab — a session whose
-			// gauge read blocks for minutes (a live compaction recomputes the
-			// full transcript on every read) used to fire this notice once per
-			// ancillary batch, flooding the transcript with identical lines.
-			// The warn log keeps every occurrence; the notice reports the
-			// FIRST timeout and a folded count once a read finally succeeds
-			// (contextUsageNoticeCleared).
-			slog.Warn("desktop: context usage read timed out; serving cached value",
-				"tab", tabID, "stage", "switch-tab:ancillary context",
-				"limit", limit, "cache_age", time.Since(at).Round(time.Millisecond))
-			if first, _ := a.contextUsageNoticeMarkTimeout(tabID); first {
-				a.noticeForTab(tabID, fmt.Sprintf("context read timed out (>%s); showing last known value", limit))
-			}
-			return cached
-		}
-		slog.Warn("desktop: context usage read timed out; no cached value, serving default",
-			"tab", tabID, "stage", "switch-tab:ancillary context", "limit", limit)
-		if first, _ := a.contextUsageNoticeMarkTimeout(tabID); first {
-			a.noticeForTab(tabID, fmt.Sprintf("context read timed out (>%s); showing default", limit))
-		}
-		return contextUsageCompute{}
-	}
-}
 
-// contextUsageNoticeMarkTimeout records one timeout for tabID and reports
-// whether the caller should EMIT the user-facing notice: true only for the
-// first timeout of an armed window (subsequent timeouts are folded into the
-// same notice — their count surfaces via the clear message below).
-func (a *App) contextUsageNoticeMarkTimeout(tabID string) (emit bool, suppressed int) {
-	a.contextUsageCacheMu.Lock()
-	defer a.contextUsageCacheMu.Unlock()
-	if a.contextUsageNotices == nil {
-		a.contextUsageNotices = make(map[string]appstate.ContextUsageNoticeState)
-	}
-	st := a.contextUsageNotices[tabID]
-	if st.Armed {
-		st.Suppress++
-		a.contextUsageNotices[tabID] = st
-		return false, st.Suppress
-	}
-	a.contextUsageNotices[tabID] = appstate.ContextUsageNoticeState{Armed: true}
-	return true, 0
-}
 
-// contextUsageNoticeCleared runs on a successful (non-timeout) read: when
-// timeouts were folded into an already-showing notice, ONE follow-up notice
-// tells the user how many repeats it absorbed; then the marker disarms so the
-// next degraded window announces itself again. The first-success call
-// (suppressed == 0) is silent — the normal path must stay quiet (task 882).
-func (a *App) contextUsageNoticeCleared(tabID string) {
-	a.contextUsageCacheMu.Lock()
-	st := a.contextUsageNotices[tabID]
-	delete(a.contextUsageNotices, tabID)
-	a.contextUsageCacheMu.Unlock()
-	if st.Suppress > 0 {
-		a.noticeForTab(tabID, fmt.Sprintf("context read recovered; %d repeat timeout(s) folded into the previous notice", st.Suppress))
-	}
-}
 
-// contextUsageReadLimit resolves the timeout for one read: the production
-// constant, unless a test shortened it via contextUsageReadLimitOverride.
-func (a *App) contextUsageReadLimit() time.Duration {
-	if a.contextUsageReadLimitOverride > 0 {
-		return a.contextUsageReadLimitOverride
-	}
-	return contextUsageReadTimeout
-}
 
-// contextUsageComputeRun is the unbounded direct read; the stub exists so
-// tests can simulate a slow source without a real transcript.
-func (a *App) contextUsageComputeRun(ctrl control.SessionAPI) contextUsageCompute {
-	if a.contextUsageReadStub != nil {
-		return a.contextUsageReadStub(ctrl)
-	}
-	return contextUsageComputeFromController(ctrl)
-}
+
+
+
+
+
 
 // contextUsageComputeFromController is the extraction of the previously
 // inline controller reads in ContextUsageForTab - behaviorally unchanged.
@@ -170,21 +71,6 @@ func contextUsageComputeFromController(ctrl control.SessionAPI) contextUsageComp
 	return compute
 }
 
-func (a *App) cachedContextUsageForTab(tabID string) (contextUsageCompute, time.Time, bool) {
-	a.contextUsageCacheMu.Lock()
-	defer a.contextUsageCacheMu.Unlock()
-	entry, ok := a.contextUsageCache[tabID]
-	if !ok {
-		return contextUsageCompute{}, time.Time{}, false
-	}
-	return entry.compute, entry.at, true
-}
 
-func (a *App) storeContextUsageCache(tabID string, compute contextUsageCompute) {
-	a.contextUsageCacheMu.Lock()
-	defer a.contextUsageCacheMu.Unlock()
-	if a.contextUsageCache == nil {
-		a.contextUsageCache = make(map[string]contextUsageCacheEntry)
-	}
-	a.contextUsageCache[tabID] = contextUsageCacheEntry{compute: compute, at: time.Now()}
-}
+
+
