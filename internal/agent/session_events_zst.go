@@ -356,6 +356,15 @@ func preserveBrokenZst(zst string, cause error, label string) {
 // 是调用方的职责；文件锁保证的是「压缩期间没有追加落在读明文→删明文的
 // 窗口里」，这是数据安全边界；lease 语义边界由调用方守。
 func CompressSessionEventLogZst(sessionPath string) (before, after int64, err error) {
+	return CompressSessionEventLogZstWithReason(sessionPath, "tl1172-slim-oversize")
+}
+
+// CompressSessionEventLogZstWithReason is CompressSessionEventLogZst with the
+// archive header's self-describing reason supplied by the caller (tl2059:
+// the aging lane stamps its own provenance instead of borrowing the slim
+// lane's — the header is the "what/when/why" record, so each caller names
+// itself). Same lock/validation/staged-write contract, byte for byte.
+func CompressSessionEventLogZstWithReason(sessionPath, reason string) (before, after int64, err error) {
 	// tl1373: sanitize before the file lock and archive paths derive from the
 	// input; the lock key is the canonical identity, which is unchanged by the
 	// meaning-preserving normalization.
@@ -369,7 +378,7 @@ func CompressSessionEventLogZst(sessionPath string) (before, after int64, err er
 		return 0, 0, fmt.Errorf("lock session file: %w", lockErr)
 	}
 	defer unlock()
-	return compressSessionEventLogZstLocked(plain, sessionEventLogZstPathFor(sessionPath), "tl1172-slim-oversize")
+	return compressSessionEventLogZstLocked(plain, sessionEventLogZstPathFor(sessionPath), reason)
 }
 
 // compressSessionEventLogZstLocked is the body with the session file lock

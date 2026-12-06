@@ -1,6 +1,7 @@
 package main
 
 import (
+	"errors"
 	"log/slog"
 	"os"
 	"path/filepath"
@@ -47,7 +48,29 @@ const (
 	// prompt/后台任务，RuntimeState.ActiveWork）或刚活跃（窗口内）才让路；
 	// 空闲超窗的 tab 会话照常纳入 sweep。
 	eventsIdleSweepTabIdleWindow = 10 * time.Minute
+	// tl2059 aging lane：老化判据的「未活跃」线。调研基线（包143 前置调研
+	// 20261206）：>30d 存量 163 件/212.2 MiB，是装机 canonical walk 扫描面
+	// 无界增长的主体。lane 判据 = 未活跃超此线 ∧ events 超 auto cap；与会话
+	// 保存完全解耦（根因①：save.go:698 的轮转门只盖活跃保存会话）。
+	eventsAgingIdleDays = 30 * 24 * time.Hour
+	// 每 tick 归档动作上限（标记不占预算）：与主 sweep 的 3 同量级再收紧
+	// 一档——压缩虽是 ~0.2s 级（100MiB SpeedFastest），lane 是观察档先行，
+	// 动作面从窄。
+	eventsAgingMaxPerPass = 2
+	// 子目录盲区修复的走深上限：sessions/ 直下一层是 pre-repair 分叉副本
+	// 等真实形态（调研实测 165 件/133.1 MiB），两层已是防御性余量；再深不
+	// 存在已知形态，不做无界递归。
+	eventsAgingMaxWalkDepth = 2
 )
+
+// eventsAgingSkipReasons is the aging lane's own skip taxonomy, kept separate
+// from the main sweep's so the pass summaries answer "why did the aging lane
+// not touch this session" without mixing buckets across lanes.
+var eventsAgingSkipReasons = []string{
+	"aging scan off", "aging: under cap", "aging: below compress floor",
+	"aging: session busy", "parked: awaiting regrowth or new activity",
+	"aging: main sweep acted this tick", "aging: archive budget (next tick)",
+}
 
 // eventsIdleSweepSlim carries the tl-1172 degradation ladder wiring for one
 // pass. 零值 = 关（experimental_events_slim_oversize 默认关）：关闭时 pass 的
@@ -80,6 +103,13 @@ type eventsIdleSweepConfig struct {
 	// slim 是 tl-1172 三级降级的开关面（experimental_events_slim_oversize），
 	// 只在 auto+cap 主开关之下生效（本 sweep 的存在前提不变）。
 	slim bool
+	// agingScan/agingArchive 是 tl2059 老化 lane 的两级开关面
+	// （experimental_events_aging_scan / _archive，均默认关）。scan 开=观察
+	// 档：命中只打点+标记；archive 开=动作档：命中走 L2 zstd 归档。两键都
+	// 挂在 auto+cap 主门之下（与主 sweep 同门，off/manual 永不越权——task
+	// 333 纪律）。零值=全关，关态 pass 行为与引入前逐字节一致（铁律 2）。
+	agingScan    bool
+	agingArchive bool
 }
 
 func loadEventsIdleSweepConfig() eventsIdleSweepConfig {
@@ -100,7 +130,14 @@ func eventsIdleSweepFromConfig(cfg *config.Config) eventsIdleSweepConfig {
 		return eventsIdleSweepConfig{}
 	}
 	factor, capMB := eventsRotationJudgmentFrom(cfg)
-	return eventsIdleSweepConfig{enabled: capMB > 0, factor: factor, capMB: capMB, slim: cfg.ExperimentalEventsSlimOversize}
+	return eventsIdleSweepConfig{
+		enabled:      capMB > 0,
+		factor:       factor,
+		capMB:        capMB,
+		slim:         cfg.ExperimentalEventsSlimOversize,
+		agingScan:    cfg.ExperimentalEventsAgingScan,
+		agingArchive: cfg.ExperimentalEventsAgingScan && cfg.ExperimentalEventsAgingArchive,
+	}
 }
 
 // eventsIdleSweepPark records the last completed sweep of one session: the
@@ -452,6 +489,186 @@ func slimAttempt(c eventsIdleSweepCandidate, slim eventsIdleSweepSlim, park map[
 	return res, true
 }
 
+// ─── tl2059: aging lane（老化扫描通道——独立于会话保存的防增量判据）──────────
+//
+// 根因（包143 前置调研 20261206，四层）：轮转门只在保存时触发
+// （save.go:698）——老化会话不再保存，永不被检查；fold 不回本+slim 关=
+// 永久豁免；ListSessions 子目录盲区（save_list.go:125）；地板归档需再保存
+// 才闩。lane 的判据与会话保存完全解耦：未活跃超 eventsAgingIdleDays ∧
+// events 超 auto cap，免 fold 收益门（根因②的直接对策——收益门拒收的
+// 「live≈日志本体」形态正是 L2 压缩的目标客）。
+//
+// 两级开关（均默认关，config 键 experimental_events_aging_scan/_archive）：
+//   - scan（观察档）：命中只打点+标记（结构化 slog + park 闩防刷屏），
+//     零盘面变更——存量治理走「名单→用户确认→另派执行」，lane 不越权；
+//   - archive（动作档，须与 scan 同开）：命中走既有 L2 原语
+//     （CompressSessionEventLogZstWithReason，无损可逆、读路径透明物化）。
+//
+// 回退：两键关掉即回原行为；已归档文件由读路径原语物化即逐字节还原
+// （tl1172 契约自带，零迁移）。子目录盲区修复随 lane 走（有界递归，
+// eventsAgingMaxWalkDepth），主 sweep 候选收集零改动——默认用户行为漂移
+// 为零是本机制的验收铁律。
+
+// eventsAgingDecision is the aging lane's per-session policy in one testable
+// function, mirroring eventsIdleSweepDecision's shape. It assumes the age
+// precondition already filtered the candidate in (collection only feeds
+// sessions idle past eventsAgingIdleDays). Returns the action ("", "mark",
+// "archive") and the reason shared by the skip summary and the tests.
+func eventsAgingDecision(scan, archive, overCap, busy, compressFloorOK, mainActed bool, currentSize int64, park *eventsIdleSweepPark, lastActivityAt int64) (string, string) {
+	if !scan {
+		return "", "aging scan off"
+	}
+	if !overCap {
+		return "", "aging: under cap"
+	}
+	if mainActed {
+		// 主 sweep 本 tick 刚动过（L1 重写或 slim 压缩）：让位一个 tick，别
+		// 在同一份刚落盘的形态上叠动作（读数是收集期快照，已过期）。
+		return "", "aging: main sweep acted this tick"
+	}
+	if busy {
+		return "", "aging: session busy"
+	}
+	if !compressFloorOK {
+		// 归档原语的地板（sessionEventZstCompressFloor=4MiB）：小 cap 配置下
+		// 「超 cap 但压不动」的文件，动作必败、标记必刷屏，直接跳过。
+		return "", "aging: below compress floor"
+	}
+	if park != nil && park.activityAt == lastActivityAt &&
+		currentSize < int64(float64(park.attemptSize)*eventsIdleSweepParkRegrow) {
+		return "", "parked: awaiting regrowth or new activity"
+	}
+	if archive {
+		return "archive", "aging archive due"
+	}
+	return "mark", "aging candidate (mark only)"
+}
+
+// eventsAgingCollectDir walks one session directory (and, bounded, its
+// subdirectories — the tl2059 blind-spot fix) collecting candidates idle past
+// eventsAgingIdleDays. Pure filesystem + injected busy mark: no App state, so
+// tests drive it against fixture trees. depth counts remaining recursion.
+func eventsAgingCollectDir(dir string, depth int, now time.Time, busyFor func(path string, lastActivity time.Time) bool, out *[]eventsIdleSweepCandidate) {
+	if dir == "" || out == nil {
+		return
+	}
+	rows, err := agent.ListSessionOrder(dir)
+	if err != nil {
+		return
+	}
+	for _, row := range rows {
+		// 归档态（明文缺失）按 .zst 字节数计——与主 sweep 同一口径
+		// （SessionEventLogZstSize）。
+		eventsBytes := agent.SessionEventLogZstSize(row.Path)
+		if eventsBytes <= 0 {
+			continue
+		}
+		if now.Sub(row.LastActivityAt) <= eventsAgingIdleDays {
+			continue
+		}
+		busy := busyFor != nil && busyFor(row.Path, row.LastActivityAt)
+		*out = append(*out, eventsIdleSweepCandidate{
+			Path:           row.Path,
+			EventsBytes:    eventsBytes,
+			LiveBytes:      statFileSize(row.Path),
+			LastActivityAt: row.LastActivityAt.UnixMilli(),
+			Busy:           busy,
+		})
+	}
+	if depth <= 0 {
+		return
+	}
+	entries, err := os.ReadDir(dir)
+	if err != nil {
+		return
+	}
+	for _, e := range entries {
+		if !e.IsDir() {
+			continue
+		}
+		eventsAgingCollectDir(filepath.Join(dir, e.Name()), depth-1, now, busyFor, out)
+	}
+}
+
+// runEventsAgingLanePass runs one aging pass over pre-collected (age-qualified)
+// candidates: decision, then the mark log line or the injected compress action,
+// ranked by events bytes (the stale byte mass is the scan-face damage), capped
+// at eventsAgingMaxPerPass actions. mainActed carries the paths the main sweep
+// touched this tick so the lane defers one tick instead of stacking actions on
+// a just-landed shape. Marks park too — the observation log must not repeat
+// every 30 minutes for the same unchanged candidate.
+func runEventsAgingLanePass(cands []eventsIdleSweepCandidate, knobs eventsIdleSweepConfig, park map[string]eventsIdleSweepPark, compress func(path string) (int64, int64, error), mainActed map[string]bool) []eventsIdleSweepResult {
+	sorted := append([]eventsIdleSweepCandidate(nil), cands...)
+	sort.SliceStable(sorted, func(i, j int) bool {
+		if sorted[i].EventsBytes != sorted[j].EventsBytes {
+			return sorted[i].EventsBytes > sorted[j].EventsBytes
+		}
+		return sorted[i].Path < sorted[j].Path
+	})
+	results := []eventsIdleSweepResult{}
+	skips := make(map[string]int, len(eventsAgingSkipReasons))
+	actions := 0
+	marks := 0
+	for _, c := range sorted {
+		p, hasPark := park[c.Path]
+		var parkPtr *eventsIdleSweepPark
+		if hasPark {
+			parkPtr = &p
+		}
+		overCap := knobs.capMB > 0 && c.EventsBytes > knobs.capMB<<20
+		floorOK := c.EventsBytes >= 4<<20 // sessionEventZstCompressFloor 同值；desktop 侧不触 agent 私有常量
+		action, reason := eventsAgingDecision(knobs.agingScan, knobs.agingArchive, overCap, c.Busy, floorOK, mainActed[c.Path], c.EventsBytes, parkPtr, c.LastActivityAt)
+		if action == "" {
+			skips[reason]++
+			if reason != "aging scan off" && reason != "aging: under cap" {
+				results = append(results, eventsIdleSweepResult{Path: c.Path, Skipped: true, Error: reason})
+			}
+			continue
+		}
+		if action == "mark" {
+			park[c.Path] = eventsIdleSweepPark{attemptSize: c.EventsBytes, activityAt: c.LastActivityAt}
+			marks++
+			slog.Info("desktop: events aging lane candidate (mark only)",
+				"path", c.Path, "eventsBytes", c.EventsBytes,
+				"lastActivity", time.UnixMilli(c.LastActivityAt).Format(time.RFC3339),
+				"action", "none (observation pass; archive switch off)")
+			results = append(results, eventsIdleSweepResult{Path: c.Path, Skipped: true, Error: reason})
+			continue
+		}
+		// action == "archive"
+		if actions >= eventsAgingMaxPerPass {
+			skips["aging: archive budget (next tick)"]++
+			results = append(results, eventsIdleSweepResult{Path: c.Path, Skipped: true, Error: "aging archive budget (next tick)"})
+			continue
+		}
+		res := eventsIdleSweepResult{Path: c.Path}
+		before, after, err := compress(c.Path)
+		res.Before, res.After, res.Freed = before, after, before-after
+		if err != nil {
+			res.Error = err.Error()
+			res.Skipped = true
+			slog.Warn("desktop: events aging lane archive failed (will retry next tick)",
+				"path", c.Path, "bytes", c.EventsBytes, "err", secrets.RedactError(err))
+		} else {
+			park[c.Path] = eventsIdleSweepPark{attemptSize: after, activityAt: c.LastActivityAt}
+			actions++
+			slog.Info("desktop: events aging lane archived (zstd, lossless; materializes on next read/append)",
+				"path", c.Path, "bytesBefore", before, "bytesAfter", after,
+				"freedBytes", before-after)
+		}
+		results = append(results, res)
+	}
+	if len(skips) > 0 || actions > 0 || marks > 0 {
+		fields := make([]any, 0, len(eventsAgingSkipReasons)*2+4)
+		for _, reason := range eventsAgingSkipReasons {
+			fields = append(fields, "skipped_"+reason, skips[reason])
+		}
+		fields = append(fields, "marked", marks, "archived", actions)
+		slog.Info("desktop: events aging lane pass summary", fields...)
+	}
+	return results
+}
+
 // eventsIdleSweepBusyFor is the per-candidate busy judgment in one pure
 // function (tl1285, 用户 20261031 01:02 口径): tab 打开 ≠ busy。真在工作
 // （运行中 turn/待答 prompt/后台任务）或刚活跃（eventsIdleSweepTabIdleWindow
@@ -475,13 +692,18 @@ type eventsIdleSweepLoop struct {
 	// ledgerPark 记录每个会话 turn ledger checkpoint 截断的落地尺寸
 	// （tl 1172 剩余部分）。持锁纪律与 park 相同。
 	ledgerPark map[string]int64
+	// agingPark 记录老化 lane 的标记/归档落地状态（tl2059）：键=会话路径，
+	// 值=落地尺寸+活动戳，再入需 +10% 增长或新活动（与主 park 同语义）。
+	// 独立成表——主 sweep 与 lane 的动作面不同，混账会让任一侧的再入判定
+	// 被另一侧的动作污染。
+	agingPark map[string]eventsIdleSweepPark
 }
 
 // startEventsIdleSweepLoop boots the unconditioned ticker: the lab switch is
 // read live on every tick, so OFF costs one config read and never touches a
 // session, while switching auto on applies without a restart.
 func (a *App) startEventsIdleSweepLoop() {
-	l := &eventsIdleSweepLoop{a: a, park: make(map[string]eventsIdleSweepPark), ledgerPark: make(map[string]int64)}
+	l := &eventsIdleSweepLoop{a: a, park: make(map[string]eventsIdleSweepPark), ledgerPark: make(map[string]int64), agingPark: make(map[string]eventsIdleSweepPark)}
 	procutil.GoSafe("eventsIdleSweepLoop", l.run, a.panicSink)
 }
 
@@ -495,6 +717,64 @@ func (l *eventsIdleSweepLoop) run() {
 	for now := range ticker.C {
 		l.tick(now)
 	}
+}
+
+// runAgingLaneTick is the tl2059 aging lane's per-tick entry: collect
+// age-qualified candidates (including the subdirectory blind spot the main
+// sweep's ListSessions collection cannot see), then hand them to the lane
+// pass. Runs AFTER the main pass in the same tick — 错峰 = 主 sweep 先行、
+// lane 收尾，同一低频 tick（30 分钟）内不再另起定时器；低频性由判据本身
+// （>30d 未活跃 ∧ 超 cap）与 park 闩保证，不靠更高频的轮询。
+func (l *eventsIdleSweepLoop) runAgingLaneTick(now time.Time, knobs eventsIdleSweepConfig, mainActed map[string]bool) {
+	busyFor := func(path string, lastActivity time.Time) bool {
+		if _, ctrl := l.a.controllerForSessionPath(path); ctrl != nil {
+			activeWork, readable := false, false
+			if rs, ok := ctrl.(control.RuntimeStateReader); ok {
+				readable = true
+				activeWork = rs.RuntimeStateSnapshot().ActiveWork()
+			}
+			return eventsIdleSweepBusyFor(true, activeWork, lastActivity, now, readable)
+		}
+		if leaseInfo, leaseErr := agent.LoadSessionLeaseInfo(path); leaseErr == nil && leaseInfo != nil {
+			return true
+		}
+		return false
+	}
+	var cands []eventsIdleSweepCandidate
+	for _, dir := range l.a.knownSessionDirs() {
+		eventsAgingCollectDir(dir, eventsAgingMaxWalkDepth, now, busyFor, &cands)
+	}
+	if len(cands) == 0 {
+		return
+	}
+	l.mu.Lock()
+	if len(l.agingPark) > eventsIdleSweepParkMax {
+		l.agingPark = make(map[string]eventsIdleSweepPark)
+	}
+	compress := func(path string) (int64, int64, error) {
+		if !knobs.agingArchive {
+			// 决策层已挡（archive 关 ⇒ action 恒非 "archive"）；这里是纵深
+			// 防御：动作路径绝不因接线失误而意外启用。
+			return 0, 0, errors.New("aging archive switch is off")
+		}
+		return agent.CompressSessionEventLogZstWithReason(path, "tl2059-aging-lane")
+	}
+	results := runEventsAgingLanePass(cands, knobs, l.agingPark, compress, mainActed)
+	l.mu.Unlock()
+	marked, archived, skipped := 0, 0, 0
+	for _, res := range results {
+		switch {
+		case res.Error == "aging candidate (mark only)":
+			marked++
+		case res.Skipped || res.Error != "":
+			skipped++
+		default:
+			archived++
+		}
+	}
+	slog.Info("desktop: events aging lane pass done",
+		"at", now.Format(time.RFC3339), "candidates", len(cands),
+		"marked", marked, "archived", archived, "skipped", skipped)
 }
 
 // tick collects candidates across every known session directory (oversized
@@ -553,6 +833,9 @@ func (l *eventsIdleSweepLoop) tick(now time.Time) {
 		}
 	}
 	if len(cands) == 0 {
+		// 主 sweep 无候选不早退：aging lane（tl2059）在同一 tick 独立收集，
+		// 全年轻会话不影响 lane 的观察/动作。
+		l.runAgingLaneTick(now, knobs, nil)
 		return
 	}
 	l.mu.Lock()
@@ -595,16 +878,23 @@ func (l *eventsIdleSweepLoop) tick(now time.Time) {
 		agent.CompactSessionFile, slim, l.ledgerPark)
 	l.mu.Unlock()
 	compacted, skipped := 0, 0
+	mainActed := make(map[string]bool, len(results))
 	for _, res := range results {
 		if res.Error != "" || res.Skipped {
 			skipped++
 		} else {
 			compacted++
+			mainActed[res.Path] = true
 		}
 	}
 	slog.Info("desktop: events idle sweep pass done",
 		"at", now.Format(time.RFC3339), "candidates", len(cands),
 		"compacted", compacted, "skipped", skipped)
+	// tl2059: aging lane——主 pass 之后收尾（错峰：主 sweep 先行动作面，
+	// lane 只接它不要的老化形态），mainActed 让位本 tick 刚动过的会话。
+	if knobs.agingScan {
+		l.runAgingLaneTick(now, knobs, mainActed)
+	}
 }
 
 // statFileSize is the never-erroring stat the sweep candidates need: a missing

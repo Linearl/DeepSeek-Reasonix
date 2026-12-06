@@ -1673,6 +1673,13 @@ export const CHECKS = [
   { feature: "tl1937 资源面板 Go 运行时堆在用（HeapInuse）与占比呈现", file: "desktop/frontend/src/components/ResourcePanel.tsx", patterns: ["resourcePanel.runtime.heapInuse", "res-runtime-heap-inuse", "formatRatioPercent"] },
   { feature: "tl1937 Go ResourceRuntimeMemory 补齐 HeapInuseBytes 透出", file: "desktop/resource_snapshot.go", patterns: ["HeapInuseBytes uint64", "HeapInuseBytes: mem.HeapInuse"] },
 
+  // ── tl2059 events 老化治理（aging lane 防增量 + 存量名单工具）──
+  { feature: "tl2059 aging lane 两级开关（默认关：scan 观察档/archive 动作档）", file: "internal/config/config.go", patterns: ["experimental_events_aging_scan", "experimental_events_aging_archive"] },
+  { feature: "tl2059 aging lane 判据与 pass（免 fold 收益门直取 L2；主 sweep 让位）", file: "desktop/events_idle_sweep.go", patterns: ["func eventsAgingDecision(", "func runEventsAgingLanePass(", "eventsAgingIdleDays"] },
+  { feature: "tl2059 子目录盲区修复收集器（有界递归）", file: "desktop/events_idle_sweep.go", patterns: ["func eventsAgingCollectDir(", "eventsAgingMaxWalkDepth"] },
+  { feature: "tl2059 归档原语 WithReason（归档头自描述溯源）", file: "internal/agent/session_events_zst.go", patterns: ["func CompressSessionEventLogZstWithReason("] },
+  { feature: "tl2059 存量名单工具（只读，零执行旗）", file: "cmd/eventsagingscan/main.go", patterns: ["func classifySlug(", "func candidacyReason("] },
+
 ];
 
 // Run the checklist against `root` (defaults to the full CHECKS manifest).
