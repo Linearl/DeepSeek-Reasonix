@@ -1,13 +1,9 @@
 package main
 
 import (
-	"errors"
-	"path/filepath"
-	"strings"
 	"time"
 
 	"reasonix/internal/agent"
-	"reasonix/internal/control"
 	"reasonix/internal/sessioncatalog"
 )
 
@@ -19,41 +15,9 @@ const sessionHeadLineageState = "heads"
 // cleanup retires it; the writer that forked it seconds ago may still be on it.
 var sessionHeadQuietPeriod = time.Minute
 
-// tabMetaAfterHeadSwitch publishes a tab whose controller replaced the
-// transcript under the same session path. The generation bump makes the
-// frontend rehydrate instead of patching the surface it showed before.
-func (a *App) tabMetaAfterHeadSwitch(tab *WorkspaceTab) TabMeta {
-	if tab == nil {
-		return TabMeta{}
-	}
-	a.mu.Lock()
-	tab.SessionGeneration++
-	if tab.Sink != nil {
-		tab.Sink.SetSessionGeneration(tab.SessionGeneration)
-	}
-	meta := a.tabMeta(tab, a.activeTabID == tab.ID)
-	a.mu.Unlock()
-	a.invalidatePromptHistoryCache()
-	if meta.SessionPath != "" {
-		a.emitProjectTreeChangedForSessionDirs(sessionDirectoryForPath(meta.SessionPath))
-	}
-	return meta
-}
 
-func (a *App) tabForSessionPath(path string) (*WorkspaceTab, control.SessionAPI) {
-	key := sessionRuntimeKey(path)
-	if key == "" {
-		return nil, nil
-	}
-	a.mu.RLock()
-	defer a.mu.RUnlock()
-	for _, tab := range a.runtimeTabsLocked() {
-		if sessionRuntimeKey(tabCurrentSessionPath(tab)) == key {
-			return tab, tab.Ctrl
-		}
-	}
-	return nil, nil
-}
+
+
 
 func topicRecordForLineage(topic sessioncatalog.TopicRecord, selectedPath string) (sessioncatalog.SessionRecord, bool) {
 	want := selectedPath
@@ -68,53 +32,9 @@ func topicRecordForLineage(topic sessioncatalog.TopicRecord, selectedPath string
 	return sessioncatalog.SessionRecord{}, false
 }
 
-// sessionHeadLineage answers the versions view from the log itself when the
-// selected session is schema 2; a schema-1 session reports no heads.
-func (a *App) sessionHeadLineage(topic sessioncatalog.TopicRecord, selectedPath string) (RecoveryLineageView, bool) {
-	record, ok := topicRecordForLineage(topic, selectedPath)
-	if !ok {
-		return RecoveryLineageView{}, false
-	}
-	// 任务 1019：版本面板是只读视图，走面板级限流缓存入口——文件身份没变
-	// 就不再整链重放（写路径 cleanup 不走这里，保持全量直连保新鲜）。
-	heads, _, err := panelSessionHeads(record.Path)
-	if err != nil || len(heads) == 0 {
-		return RecoveryLineageView{}, false
-	}
-	return a.headLineageView(record, heads), true
-}
 
-func (a *App) headLineageView(record sessioncatalog.SessionRecord, heads []agent.SessionHead) RecoveryLineageView {
-	out := RecoveryLineageView{GroupID: agent.BranchID(record.Path), State: sessionHeadLineageState, Members: []RecoveryLineageMember{}}
-	_, overlays := a.catalogRuntimeOverlays()
-	overlay := overlays[sessionRuntimeKey(record.Path)]
-	title := record.CustomTitle
-	if meta, ok, err := agent.LoadBranchMeta(record.Path); err == nil && ok {
-		title = meta.CustomTitle
-	}
-	for _, head := range heads {
-		if head.Retired {
-			continue
-		}
-		note := head.Name
-		if head.ID == agent.SessionMainHead && note == "" {
-			note = title
-		}
-		out.Members = append(out.Members, RecoveryLineageMember{
-			Path: record.Path, HeadID: head.ID, HeadKind: head.Kind, HeadName: head.Name, Selected: head.Selected,
-			VersionKind: "head", VersionState: string(agent.VersionActive), ParentVersionID: head.ParentHead,
-			Role: sessioncatalog.RecoveryRoleNormal, Canonical: head.Selected, Turns: head.Turns,
-			Open: head.Selected && overlay.open, Running: head.Selected && overlay.running,
-			VersionNote: note, Preview: head.Preview,
-			CreatedAt: unixMilliOrZero(head.CreatedAt), LastActivityAt: unixMilliOrZero(head.LastActivity),
-		})
-		out.BranchCount++
-		if head.Covered {
-			out.CleanupEligible++
-		}
-	}
-	return out
-}
+
+
 
 // mergeHeadLineage folds the heads of a log into the file lineage of the same
 // conversation. The log's own file row gives way to its heads; the selected
@@ -154,52 +74,11 @@ func unixMilliOrZero(at time.Time) int64 {
 	return at.UnixMilli()
 }
 
-// chooseSessionHead refuses in-log head switching. tl1280 retired the
-// write-path slow lane that owned it; the leftover implementation dropped the
-// head id, reconciled a catalog that held nothing to switch, and reported
-// success - the silent no-op tl1430 forbids. Every caller must either switch
-// by transcript file (the adoption path) or surface this error.
-func (a *App) chooseSessionHead(req RecoveryPreferenceRequest) error {
-	_ = req
-	return errors.New("in-log head switching was retired; switch versions by transcript file")
-}
 
-// cleanTopicHeads routes cleanup to the heads of a schema-2 log when the
-// topic's representative session is one; ok is false for file lineages.
-func (a *App) cleanTopicHeads(req RecoveryCleanupRequest, topic sessioncatalog.TopicRecord) (RecoveryCleanupResult, bool) {
-	// tl1280: ListSessionHeads is a shim that always returns nil now (the
-	// schema-2 head family left with the write-path slow lane), so a topic
-	// never routes into the head cleanup path.
-	_ = req
-	_ = topic
-	return RecoveryCleanupResult{}, false
-}
 
-// cleanSessionHeads retires covered heads: versions whose whole chain is
-// already part of the current one. Diverged heads are never touched, and a
-// head active within the quiet period is reported busy rather than retired.
-func (a *App) cleanSessionHeads(req RecoveryCleanupRequest, path string, heads []agent.SessionHead) RecoveryCleanupResult {
-	result := RecoveryCleanupResult{DryRun: !req.Apply, Items: []RecoveryCleanupItem{}}
-	if req.Apply {
-		a.sessionRemovalMu.Lock()
-		defer a.sessionRemovalMu.Unlock()
-	}
-	for _, head := range heads {
-		if head.Retired || head.Selected || !head.Covered {
-			continue
-		}
-		result.Eligible++
-		item := RecoveryCleanupItem{Path: path, HeadID: head.ID, Status: "eligible"}
-		if req.Apply {
-			item.Status, item.Error = retireCoveredHead(path, head, &result)
-		}
-		result.Items = append(result.Items, item)
-	}
-	if result.Moved > 0 {
-		a.emitProjectTreeChangedForSessionDirs(filepath.Dir(path))
-	}
-	return result
-}
+
+
+
 
 func retireCoveredHead(path string, head agent.SessionHead, result *RecoveryCleanupResult) (string, string) {
 	// tl1280: the schema-2 retire marker left with the write-path slow lane;
@@ -210,19 +89,4 @@ func retireCoveredHead(path string, head agent.SessionHead, result *RecoveryClea
 	return "retired", ""
 }
 
-// RenameSessionHead names one head of a schema-2 session. The main head has
-// no name of its own: its note is the session title, so it renames the session.
-func (a *App) RenameSessionHead(path, headID, name string) error {
-	headID = strings.TrimSpace(headID)
-	if headID == "" || headID == agent.SessionMainHead {
-		return a.RenameSession(path, name)
-	}
-	if _, _, err := a.sessionDirForPath(path); err != nil {
-		return errors.New("session version is unavailable")
-	}
-	// tl1280: the schema-2 head rename (agent.RenameSessionHead) left with the
-	// write-path slow lane; the main head already renames the session above,
-	// and a non-main head row is a leftover.
-	a.emitProjectTreeChangedForSessionDirs(filepath.Dir(path))
-	return nil
-}
+

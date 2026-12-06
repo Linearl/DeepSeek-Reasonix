@@ -1,7 +1,6 @@
 package main
 
 import (
-	"log/slog"
 	"time"
 
 	"reasonix/internal/billing"
@@ -15,43 +14,9 @@ import (
 // zeroed state. Token statistics (prompt/completion/cache counters, request
 // counts, elapsed time) are deliberately untouched.
 
-// ResetSessionCost resets the active tab's accrued session cost.
-func (a *App) ClearSessionCost() error {
-	return a.ClearSessionCostForTab("")
-}
 
-// ClearSessionCostForTab resets the requested tab's accrued session cost
-// regardless of later focus changes. Idempotent: resetting an already-zero
-// session rewrites the same zero state and reports no error.
-//
-// tl1557: a reset is destructive, so the pre-reset value lands in the desktop
-// log (slog) for traceability — a deliberate reset of a non-zero cost writes
-// one line with the tab, the session path, and the previous amount; resetting
-// an already-zero session stays silent (idempotent rewrites do not spam the
-// log).
-func (a *App) ClearSessionCostForTab(tabID string) error {
-	tab := a.tabByID(tabID)
-	if tab == nil {
-		return a.workspaceNotReadyErr(nil)
-	}
-	if a.tabIsReadOnly(tab) {
-		return readOnlyChannelErr()
-	}
-	prev := tabClearSessionCost(tab)
-	if prev != nil {
-		slog.Info("desktop: session cost reset",
-			"tab", tab.ID,
-			"session", tabCurrentSessionPath(tab),
-			"prev_cost", prev.cost,
-			"prev_currency", prev.currency,
-			"prev_usd", prev.usd,
-		)
-	}
-	if path := tabCurrentSessionPath(tab); path != "" {
-		_ = saveTelemetry(path+".telemetry.json", tabTelemetrySnapshotFor(tab))
-	}
-	return nil
-}
+
+
 
 // resetCostSnapshot is the pre-reset cost trace (tl1557): nil when the session
 // was already zero so the idempotent rewrite stays unlogged, non-nil with the

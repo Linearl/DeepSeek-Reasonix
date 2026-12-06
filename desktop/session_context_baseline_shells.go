@@ -8,8 +8,4 @@ import "reasonix/desktop/internal/desktop/session"
 // stamped write, which the persist chain never produces today).
 type SessionContextBaselineView = session.SessionContextBaselineView
 
-// GetSessionContextBaseline answers the sidebar hover card for ONE session
-// path — a per-path read like GetSessionPurpose.
-func (a *App) GetSessionContextBaseline(sessionPath string) (*SessionContextBaselineView, error) {
-	return session.GetSessionContextBaseline(sessionPath)
-}
+

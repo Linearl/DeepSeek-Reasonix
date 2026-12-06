@@ -41,49 +41,14 @@ package main
 // sidecar（未打开的会话只有这一个证人）。
 
 import (
-	"log/slog"
 	"strings"
 
 	"reasonix/internal/agent"
 )
 
-// convergeTopicsAfterSessionTrash converges every registry topic in the set
-// whose last session file just left (see the file header). The set shape
-// mirrors the deleted-session topic witnesses so callers can pass the map
-// straight through, including into the delayed-trash goroutine (after the map
-// has stopped changing — reads only from there on).
-func (a *App) convergeTopicsAfterSessionTrash(topics map[string]bool) {
-	for topicID := range topics {
-		a.convergeTopicAfterLastSessionTrash(topicID)
-	}
-}
 
-// convergeTopicAfterLastSessionTrash removes topicID from the desktop registry
-// when its last session file is gone and nothing still holds it. Every guard
-// is a no-op return — convergence must never be observable for a topic that is
-// still alive, still referenced, or was never registered.
-func (a *App) convergeTopicAfterLastSessionTrash(topicID string) {
-	topicID = strings.TrimSpace(topicID)
-	if topicID == "" {
-		return
-	}
-	if a.tabReferencedTopicIDs()[topicID] {
-		slog.Debug("desktop: skip topic registry convergence", "topic", topicID,
-			"reason", "a tab references the topic (possibly being used right now)")
-		return
-	}
-	if topicHasAnySessionFileOnApp(a, topicID) {
-		return // the topic still holds a real session — a normal partial delete
-	}
-	if !topicRegisteredInRegistry(topicID) {
-		return // nothing registered to converge
-	}
-	slog.Info("desktop: converging topic registry after its last session was trashed", "topic", topicID,
-		"path", "deleteTopic (tombstone + registry/pins/groups + title tables + tree refresh)")
-	if err := a.deleteTopic(topicID); err != nil {
-		slog.Warn("desktop: topic registry cleanup after session delete remains pending", "topic", topicID, "err", err)
-	}
-}
+
+
 
 // topicWitnessesFromRuntimeBindings merges the topic ids of the runtime
 // bindings being torn down into the witness set (the primary witness: a tab
