@@ -184,7 +184,7 @@ func TestRuntimeTopicProjectionCollapsesOnlyControllerlessCopies(t *testing.T) {
 		// 757 narrowing: the grouping by controller ownership must be present,
 		// the multi-active split threshold intact, and child rows emitted from
 		// the active-only loop.
-		for _, anchor := range []string{"session.Ctrl != nil", "len(active) >= 2", "for _, session := range active"} {
+		for _, anchor := range []string{"session.ctrl != nil", "len(active) >= 2", "for _, session := range active"} { // tl2066 预存红随件：锚串随 catalogRuntimeSnapshot 字段包化 Ctrl→ctrl 更新（manage 簇迁包漏随），757 收窄语义不变（现行 builder 即 session.ctrl 判据）
 			if !strings.Contains(rest, anchor) {
 				t.Fatalf("task 757 narrowing failed: %s missing %q — the controller-less collapse regrew into never-split or the split loosened; fix the builder", file, anchor)
 			}

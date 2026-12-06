@@ -781,7 +781,6 @@ func BridgeStrikesForTest(b *IdleTurnBridge) int {
 	for _, n := range b.failCounts {
 		strikes += n
 	}
-	b.mu.Unlock()
 	return strikes
 }
 

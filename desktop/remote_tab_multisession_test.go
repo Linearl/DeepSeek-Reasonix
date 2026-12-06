@@ -89,6 +89,7 @@ func TestBackgroundCompletionNoticeRefreshesRemoteRows(t *testing.T) {
 			},
 		},
 	})
+	a.remoteEventHook = log.add // tl2066 预存红随件：断言面漏接线（同文件健康测试同款缝），补上后计数链可达
 	if a.routeRemoteTabFrame("remote-1", 7, backgroundPath, "notice") {
 		t.Fatal("background completion notice was routed to the foreground")
 	}
@@ -111,6 +112,7 @@ func TestRecoveredBackgroundTerminalFrameRefreshesRemoteRows(t *testing.T) {
 			},
 		},
 	})
+	a.remoteEventHook = log.add // tl2066 预存红随件：断言面漏接线（同文件健康测试同款缝）
 	if a.routeRemoteTabFrame("remote-1", 7, recoveredPath, "turn_done") {
 		t.Fatal("recovered background terminal frame was routed to the foreground")
 	}
@@ -311,6 +313,7 @@ func TestKnownBackgroundPathAdoptsFrameForegroundMarker(t *testing.T) {
 			},
 		},
 	})
+	a.remoteEventHook = log.add // tl2066 预存红随件：断言面漏接线（同文件健康测试同款缝）
 	a.adoptRemoteTabFrameCurrent("remote-1", 7, resumedPath, false)
 	if !a.routeRemoteTabFrameReconciled("remote-1", 7, resumedPath, "text") {
 		t.Fatal("publication-time foreground marker did not reclassify a cached background path")
@@ -338,6 +341,7 @@ func TestForegroundMarkerPublishesRehydrateBeforeForwardedFrame(t *testing.T) {
 			Routing: remoteTabSessionRouting{CurrentPath: currentPath, Running: map[string]bool{}},
 		},
 	})
+	a.remoteEventHook = log.add // tl2066 预存红随件：断言面漏接线（同文件健康测试同款缝）
 	if !a.routeRemoteTabWireFrame("remote-1", 7, resumedPath, "text", true, false) {
 		t.Fatal("new foreground frame was not routed")
 	}
@@ -602,6 +606,7 @@ func TestExternalSessionResetPreservesBlankIdentity(t *testing.T) {
 		Runtime: remoteTabRuntimeState{Running: true, PendingPrompt: true, Cancellable: true},
 	}
 	a := newAppWithRemoteRegistry(map[string]*remoteTab{tab.Id: tab})
+	a.remoteEventHook = log.add // tl2066 预存红随件：断言面漏接线（同文件健康测试同款缝）
 	if !a.routeRemoteTabWireFrame(tab.Id, tab.Gen, freshPath, "session_changed", true, true) {
 		t.Fatal("fresh external session barrier was not routed")
 	}
