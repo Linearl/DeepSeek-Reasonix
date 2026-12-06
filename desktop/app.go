@@ -17,6 +17,7 @@ import (
 	"reasonix/desktop/internal/desktop/appstate"
 	"reasonix/desktop/internal/desktop/botapp"
 	"reasonix/desktop/internal/desktop/procutil"
+	"reasonix/desktop/internal/desktop/session"
 	"reasonix/desktop/internal/desktop/topic"
 )
 
@@ -351,15 +352,13 @@ type App struct {
 	// It is process-local by design: shutdown closes every detached controller.
 	detachedSessions map[string]*WorkspaceTab
 
-	// takeoverMirrors tracks sessions this desktop took over from a local
-	// serve: the tab writes locally while its events mirror to the remote tab.
-	takeoverMirrors        map[string]*takeoverMirror
-	takeoverAdoptRevisions map[string]uint64
-	takeoverMu             sync.Mutex
-	// serveProbeUntil suppresses serve probing after a failed handshake
-	// (rotated token file); guarded by serveProbeMu.
-	serveProbeUntil map[string]time.Time
-	serveProbeMu    sync.Mutex
+	// takeover tracks sessions this desktop took over from a local serve: the
+	// tab writes locally while its events mirror to the remote tab. tl2011 D批
+	// takeover 簇迁移（包142 T1）：注册表状态对象换代为
+	// session.TakeoverRegistry（R1 WakeArbiter 形态——自有锁随状态走，镜像/
+	// adopt 修订号/probe 退避三组状态收敛一指针）；装配于 NewApp，宿主回调面
+	// 经 takeoverHost()（takeover_hooks_wiring.go）。
+	takeover *session.TakeoverRegistry
 
 	// sharedHosts holds one *plugin.Host per workspace root, shared by all
 	// controllers/tabs in that root so MCP subprocesses (CodeGraph, etc.) are

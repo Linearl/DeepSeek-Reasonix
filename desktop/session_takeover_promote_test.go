@@ -75,7 +75,7 @@ func TestTakeoverSessionPromotesLocalSpectatorFromFreshDiskState(t *testing.T) {
 	app.mu.Unlock()
 	t.Cleanup(func() {
 		if mirror := app.takeoverMirrorForKey(sessionRuntimeKey(path)); mirror != nil {
-			mirror.stopAndFinalize(false)
+			mirror.StopAndFinalize(false)
 		}
 		app.mu.RLock()
 		ctrl := tab.Ctrl
@@ -111,7 +111,7 @@ func TestTakeoverSessionPromotesLocalSpectatorFromFreshDiskState(t *testing.T) {
 
 	originalFind := takeoverFindTargetForTest
 	takeoverFindTargetForTest = func(context.Context, *App, string) (takeoverServeRecord, *http.Client, SessionTakeoverView, error) {
-		return takeoverServeRecord{base: srv.URL}, srv.Client(), SessionTakeoverView{Holder: "serve"}, nil
+		return takeoverServeRecord{Base: srv.URL}, srv.Client(), SessionTakeoverView{Holder: "serve"}, nil
 	}
 	originalBuild := takeoverBuildLocalSpectatorCandidateForTest
 	loadedFreshState := false
@@ -208,7 +208,7 @@ func TestTakeoverSessionBuildFailureKeepsLocalSpectatorAndReturnsLease(t *testin
 
 	originalFind := takeoverFindTargetForTest
 	takeoverFindTargetForTest = func(context.Context, *App, string) (takeoverServeRecord, *http.Client, SessionTakeoverView, error) {
-		return takeoverServeRecord{base: srv.URL}, srv.Client(), SessionTakeoverView{Holder: "serve"}, nil
+		return takeoverServeRecord{Base: srv.URL}, srv.Client(), SessionTakeoverView{Holder: "serve"}, nil
 	}
 	originalBuild := takeoverBuildLocalSpectatorCandidateForTest
 	buildErr := errors.New("injected rebuild failure")
@@ -219,7 +219,7 @@ func TestTakeoverSessionBuildFailureKeepsLocalSpectatorAndReturnsLease(t *testin
 		takeoverFindTargetForTest = originalFind
 		takeoverBuildLocalSpectatorCandidateForTest = originalBuild
 		if mirror := app.takeoverMirrorForKey(sessionRuntimeKey(path)); mirror != nil {
-			mirror.stopAndFinalize(false)
+			mirror.StopAndFinalize(false)
 		}
 		oldCtrl.Close()
 		sourceLease.Release()

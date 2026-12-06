@@ -163,8 +163,8 @@ var pendingStateManifest = []pendingStateEntry{
 	{"desktop\\session_catalog_availability.go", "catalogWorkspaceAvailability.pending", dispExplicitDrop, "可用性检查在途"},
 	// tl2009 合并随件：heartbeat 域出根新登记（B 支原行随本合并树实测行号）。
 	{"desktop\\internal\\desktop\\heartbeat\\engine.go", "HeartbeatEngine.PendingTopics", dispExplicitDrop, "调度循环瞬态；重启重新调度"},
-	{"desktop\\session_takeover.go", "takeoverMirror.queue", dispExplicitDrop, "takeover 转发瞬态"},
-	{"desktop\\session_takeover.go", "takeoverMirror.pendingReturn", dispExplicitDrop, "takeover 归还在途"},
+	{"desktop\\internal\\desktop\\session\\session_takeover_mirror.go", "TakeoverMirror.queue", dispExplicitDrop, "takeover 转发瞬态(包142 自 desktop/session_takeover.go 迁入重钉)"},
+	{"desktop\\internal\\desktop\\session\\session_takeover_mirror.go", "TakeoverMirror.pendingReturn", dispExplicitDrop, "takeover 归还在途(包142 自 desktop/session_takeover.go 迁入重钉)"},
 	{"desktop\\internal\\desktop\\tabcore\\types.go", "TabEventSink.PendingRuntimeEvents", dispExplicitDrop, "事件转发瞬态"},
 	{"desktop\\internal\\desktop\\tabcore\\types.go", "TabEventSink.HookFlushDisplay", dispExplicitDrop, "tl2010e：Emit 域兄弟步骤钩子回调（函数值非数据），无待落盘态"},
 	{"desktop\\internal\\desktop\\tabcore\\types.go", "AsyncRuntimeEmitter.queue", dispExplicitDrop, "事件转发瞬态"},

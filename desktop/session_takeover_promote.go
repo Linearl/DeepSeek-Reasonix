@@ -1,21 +1,21 @@
 package main
 
+// session_takeover_promote.go — 本地旁观者（spectator）晋升回写者：A -> B -> A
+// 交接的完成半段。tl2011 D批 takeover 簇迁移（包142 T1）：三态谓词本体迁
+// session.TakeoverTabStateOf（成员查询 registered 在本壳锁契约内装配）；镜像/
+// 注册表/收养面经 takeover_shims.go 壳。promoteLocalTakeoverSpectator 留 main：
+// 体=runtime 重建事务（rebind/runtime cluster 机械面，App.mu/
+// runtimeAdmissionMu/TurnStartMu 锁纪律），takeover 域触点全部经壳。
+
 import (
 	"fmt"
 	"net/http"
 
+	"reasonix/desktop/internal/desktop/session"
 	"reasonix/internal/agent"
 )
 
 var takeoverBuildLocalSpectatorCandidateForTest func(*App, *WorkspaceTab, tabRuntimeSnapshot, string, *agent.Session) (*sessionRebindCandidate, error)
-
-type takeoverTabState uint8
-
-const (
-	takeoverTabUnavailable takeoverTabState = iota
-	takeoverTabStartupBlocked
-	takeoverTabLocalSpectator
-)
 
 func (a *App) takeoverTabState(tab *WorkspaceTab) takeoverTabState {
 	if a == nil || tab == nil {
@@ -38,17 +38,10 @@ func (a *App) takeoverTabStateAt(tab *WorkspaceTab, epoch, path string) takeover
 	return a.takeoverTabStateLocked(tab)
 }
 
+// takeoverTabStateLocked 三态谓词：registered=「tab 仍在注册表」在本壳锁契约内
+// 装配（调用方须已持 a.mu——原 Locked 契约随符号走），判定本体迁包。
 func (a *App) takeoverTabStateLocked(tab *WorkspaceTab) takeoverTabState {
-	if a.tabs[tab.ID] != tab || tab.Removed {
-		return takeoverTabUnavailable
-	}
-	if tab.Ctrl == nil && tab.StartupErrLeaseHeld {
-		return takeoverTabStartupBlocked
-	}
-	if tab.Ctrl != nil && tab.ReadOnly && tab.Takeover.Spectator {
-		return takeoverTabLocalSpectator
-	}
-	return takeoverTabUnavailable
+	return session.TakeoverTabStateOf(tab, a.tabs[tab.ID] == tab)
 }
 
 func (a *App) markLocalTakeoverSpectator(tab *WorkspaceTab) {
@@ -81,7 +74,7 @@ func (a *App) failLocalSpectatorTakeover(
 		return cause
 	}
 	if mirror := a.takeoverMirrorForKey(key); mirror != nil {
-		mirror.returnLeaseAfterFailedTakeover(lease)
+		mirror.ReturnLeaseAfterFailedTakeover(lease)
 		return cause
 	}
 	if err := lease.ReleaseForHandoff(grant.SourceWriterID, grant.ReturnHandoffID); err != nil {
@@ -98,6 +91,7 @@ func (a *App) failLocalSpectatorTakeover(
 // than a half-promoted writer.
 //
 // The caller holds runtimeRebuildMu and has already received grant from Serve.
+//（原注释随走；体留 main=runtime 重建事务编排，takeover 域触点经壳）
 func (a *App) promoteLocalTakeoverSpectator(
 	tab *WorkspaceTab,
 	path, sourceEpoch string,

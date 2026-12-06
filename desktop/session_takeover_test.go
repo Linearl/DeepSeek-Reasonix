@@ -14,6 +14,7 @@ import (
 	"testing"
 	"time"
 
+	"reasonix/desktop/internal/desktop/session"
 	"reasonix/internal/agent"
 	"reasonix/internal/config"
 	"reasonix/internal/control"
@@ -92,7 +93,7 @@ func TestTakeoverGrantCannotCommitAfterTabRuntimeChanges(t *testing.T) {
 
 	originalFind := takeoverFindTargetForTest
 	takeoverFindTargetForTest = func(context.Context, *App, string) (takeoverServeRecord, *http.Client, SessionTakeoverView, error) {
-		return takeoverServeRecord{base: srv.URL}, srv.Client(), SessionTakeoverView{Holder: "serve"}, nil
+		return takeoverServeRecord{Base: srv.URL}, srv.Client(), SessionTakeoverView{Holder: "serve"}, nil
 	}
 	grantSeen := make(chan struct{})
 	runtimeChanged := make(chan struct{})
@@ -183,7 +184,7 @@ func TestDirectAdoptGrantCannotAttachAfterTabRuntimeChanges(t *testing.T) {
 
 	originalDiscover := discoverLocalTakeoverServesForAdopt
 	discoverLocalTakeoverServesForAdopt = func() []takeoverServeRecord {
-		return []takeoverServeRecord{{base: srv.URL, token: "fresh", state: bootstrap.ServeState{Workspace: workspace}}}
+		return []takeoverServeRecord{{Base: srv.URL, Token: "fresh", State: bootstrap.ServeState{Workspace: workspace}}}
 	}
 	grantSeen := make(chan struct{})
 	runtimeChanged := make(chan struct{})
@@ -242,23 +243,20 @@ func TestTakeoverMirrorRetainsFailedReturnUntilReservationSucceeds(t *testing.T)
 		w.WriteHeader(http.StatusNotFound)
 	}))
 	defer srv.Close()
-	m := &takeoverMirror{
-		sessionPath: path,
-		client:      srv.Client(),
-		record:      takeoverServeRecord{base: srv.URL},
-		grant:       takeoverGrant{MirrorID: "mirror", SourceWriterID: "serve", ReturnHandoffID: "return"},
-		wake:        make(chan struct{}, 1),
-	}
+	m := session.NewTakeoverMirror(&session.TakeoverHost{ServeURL: serveURL, ServeDo: serveDo}, nil, "", "", path, nil,
+		takeoverServeRecord{Base: srv.URL}, srv.Client(),
+		takeoverGrant{MirrorID: "mirror", SourceWriterID: "serve", ReturnHandoffID: "return"},
+	)
 	wantErr := errors.New("injected reservation write failure")
 	var calls atomic.Int32
-	m.releaseHandoff = func(candidate *agent.SessionLease, writerID, handoffID string) error {
+	m.ReleaseHandoff = func(candidate *agent.SessionLease, writerID, handoffID string) error {
 		if calls.Add(1) == 1 {
 			return wantErr
 		}
 		return candidate.ReleaseForHandoff(writerID, handoffID)
 	}
-	m.holdPendingReturn(lease)
-	if m.retryPendingReturn(true) {
+	m.HoldPendingReturn(lease)
+	if m.RetryPendingReturn(true) {
 		t.Fatal("first retry unexpectedly succeeded")
 	}
 	if mirrorEnded.Load() {
@@ -270,10 +268,10 @@ func TestTakeoverMirrorRetainsFailedReturnUntilReservationSucceeds(t *testing.T)
 		}
 		t.Fatalf("third writer acquired pending lease: %v", err)
 	}
-	if !m.retryPendingReturn(true) {
+	if !m.RetryPendingReturn(true) {
 		t.Fatal("second retry did not publish the reservation")
 	}
-	m.mirrorEnd()
+	m.MirrorEnd()
 	if !mirrorEnded.Load() {
 		t.Fatal("mirror-end was not sent after reservation success")
 	}
@@ -310,17 +308,16 @@ func TestTakeoverMirrorRetriesSameDrainedFramesInOrder(t *testing.T) {
 	}))
 	defer srv.Close()
 
-	m := &takeoverMirror{
-		sessionPath: "session.jsonl", client: srv.Client(),
-		record: takeoverServeRecord{base: srv.URL}, grant: takeoverGrant{MirrorID: "mirror-1"},
-		wake: make(chan struct{}, 1),
-	}
+	m := session.NewTakeoverMirror(&session.TakeoverHost{ServeURL: serveURL, ServeDo: serveDo}, nil, "", "", "session.jsonl", nil,
+		takeoverServeRecord{Base: srv.URL}, srv.Client(),
+		takeoverGrant{MirrorID: "mirror-1"},
+	)
 	m.ForwardEvent(event.Event{Kind: event.Text, Text: "first"})
 	m.ForwardEvent(event.Event{Kind: event.Text, Text: "second"})
-	if !m.pushOnce(false) {
+	if !m.PushOnce(false) {
 		t.Fatal("forwarder stopped unexpectedly")
 	}
-	if !m.pushOnce(false) {
+	if !m.PushOnce(false) {
 		t.Fatal("forwarder stopped unexpectedly")
 	}
 
@@ -367,30 +364,30 @@ func TestTakeoverMirrorReadoptsAfterServeMoves(t *testing.T) {
 	defer newServe.Close()
 	originalDiscover := discoverLocalTakeoverServesForMirror
 	discoverLocalTakeoverServesForMirror = func() []takeoverServeRecord {
-		return []takeoverServeRecord{{base: newServe.URL, token: "fresh", state: bootstrap.ServeState{Workspace: workspace}}}
+		return []takeoverServeRecord{{Base: newServe.URL, Token: "fresh", State: bootstrap.ServeState{Workspace: workspace}}}
 	}
 	t.Cleanup(func() { discoverLocalTakeoverServesForMirror = originalDiscover })
-	m := &takeoverMirror{
-		sessionPath: path,
-		client:      deadClient,
-		record:      takeoverServeRecord{base: deadURL},
-		grant:       takeoverGrant{MirrorID: "old"},
-		wake:        make(chan struct{}, 1),
-	}
-	m.bindingRevision = 1
+	m := session.NewTakeoverMirror(&session.TakeoverHost{
+		ServeURL: serveURL, ServeDo: serveDo, NewServeClient: newServeHTTPClient, ServeHandshake: serveHandshake,
+		DiscoverServesForMirror: func() []session.TakeoverServeRecord { return discoverLocalTakeoverServesForMirror() },
+	}, nil, "", "", path, nil,
+		takeoverServeRecord{Base: deadURL}, deadClient,
+		takeoverGrant{MirrorID: "old"},
+	)
+	m.BindingRevision = 1
 	m.ForwardEvent(event.Event{Kind: event.Text, Text: "recover"})
-	if !m.pushOnce(false) {
+	if !m.PushOnce(false) {
 		t.Fatal("desktop mirror stopped during re-adoption")
 	}
-	if !m.pushOnce(false) {
+	if !m.PushOnce(false) {
 		t.Fatal("desktop mirror stopped after re-adoption")
 	}
 	if !delivered.Load() {
 		t.Fatal("desktop mirror did not re-adopt and deliver through the new serve")
 	}
-	_, record, _, grant, revision := m.snapshotBinding()
-	if record.base != newServe.URL || grant.MirrorID != "new" || revision <= 1 {
-		t.Fatalf("re-adopted binding = base %q grant %+v revision %d", record.base, grant, revision)
+	_, record, _, grant, revision := m.SnapshotBinding()
+	if record.Base != newServe.URL || grant.MirrorID != "new" || revision <= 1 {
+		t.Fatalf("re-adopted binding = base %q grant %+v revision %d", record.Base, grant, revision)
 	}
 }
 
@@ -443,7 +440,7 @@ func TestTakeoverMirrorDemotionReturnsRefreshedGeneration(t *testing.T) {
 	defer newServe.Close()
 	originalDiscover := discoverLocalTakeoverServesForMirror
 	discoverLocalTakeoverServesForMirror = func() []takeoverServeRecord {
-		return []takeoverServeRecord{{base: newServe.URL, token: "fresh", state: bootstrap.ServeState{Workspace: workspace}}}
+		return []takeoverServeRecord{{Base: newServe.URL, Token: "fresh", State: bootstrap.ServeState{Workspace: workspace}}}
 	}
 	t.Cleanup(func() { discoverLocalTakeoverServesForMirror = originalDiscover })
 
@@ -454,16 +451,16 @@ func TestTakeoverMirrorDemotionReturnsRefreshedGeneration(t *testing.T) {
 	tab := &WorkspaceTab{ID: "demote-tab"}
 	tabAdoptSessionLease(tab, lease)
 	app := NewApp()
-	m := newTakeoverMirror(app, sessionRuntimeKey(path), tab.ID, path, nil,
-		takeoverServeRecord{base: oldServe.URL}, oldServe.Client(),
+	m := session.NewTakeoverMirror(app.takeoverHost(), app.takeover, sessionRuntimeKey(path), tab.ID, path, nil,
+		takeoverServeRecord{Base: oldServe.URL}, oldServe.Client(),
 		takeoverGrant{SessionPath: path, MirrorID: "mirror-old", ReturnHandoffID: "return-old", SourceWriterID: "serve-old", TargetWriterID: agent.SessionWriterID()},
 	)
 	m.ForwardEvent(event.Event{Kind: event.Text, Text: "generation fence"})
 	pushDone := make(chan bool, 1)
-	go func() { pushDone <- m.pushOnce(false) }()
+	go func() { pushDone <- m.PushOnce(false) }()
 	<-oldStarted
 	returnDone := make(chan error, 1)
-	go func() { returnDone <- m.returnLeaseForDemotion(tab) }()
+	go func() { returnDone <- m.ReturnLeaseForDemotion(tab) }()
 	close(oldRelease)
 	if !<-pushDone {
 		t.Fatal("forwarder stopped while re-adopting")
@@ -486,8 +483,8 @@ func TestTakeoverMirrorDemotionReturnsRefreshedGeneration(t *testing.T) {
 	case <-time.After(3 * time.Second):
 		t.Fatal("refreshed mirror generation was not ended")
 	}
-	if oldEnds.Load() != 0 || tab.SessionLeaseRuntimeKey() != "" || !m.returned.Load() {
-		t.Fatalf("old ends=%d tab lease=%q returned=%v", oldEnds.Load(), tab.SessionLeaseRuntimeKey(), m.returned.Load())
+	if oldEnds.Load() != 0 || tab.SessionLeaseRuntimeKey() != "" || !m.Returned.Load() {
+		t.Fatalf("old ends=%d tab lease=%q returned=%v", oldEnds.Load(), tab.SessionLeaseRuntimeKey(), m.Returned.Load())
 	}
 }
 
@@ -509,17 +506,17 @@ func TestTakeoverMirrorChunksWithoutDroppingFrames(t *testing.T) {
 		_ = json.NewEncoder(w).Encode(map[string]bool{"reclaimRequested": false})
 	}))
 	defer srv.Close()
-	m := &takeoverMirror{
-		sessionPath: "session.jsonl", client: srv.Client(), record: takeoverServeRecord{base: srv.URL},
-		grant: takeoverGrant{MirrorID: "mirror-1"}, wake: make(chan struct{}, 1),
-	}
+	m := session.NewTakeoverMirror(&session.TakeoverHost{ServeURL: serveURL, ServeDo: serveDo}, nil, "", "", "session.jsonl", nil,
+		takeoverServeRecord{Base: srv.URL}, srv.Client(),
+		takeoverGrant{MirrorID: "mirror-1"},
+	)
 	for i := range takeoverMirrorMaxQueue + 37 {
 		m.ForwardEvent(event.Event{Kind: event.Text, Text: strconv.Itoa(i)})
 	}
-	if !m.pushOnce(false) {
+	if !m.PushOnce(false) {
 		t.Fatal("chunked frame push stopped unexpectedly")
 	}
-	if !m.pushOnce(false) {
+	if !m.PushOnce(false) {
 		t.Fatal("chunked frame push stopped unexpectedly")
 	}
 	if len(got) != takeoverMirrorMaxQueue+37 {
@@ -535,12 +532,11 @@ func TestTakeoverMirrorChunksWithoutDroppingFrames(t *testing.T) {
 func TestRebindWithTakeoverMirrorDoesNotReenterAppLock(t *testing.T) {
 	app, tab, _, _, targetPath, loaded := newAtomicRebindTestApp(t)
 	key := sessionRuntimeKey(targetPath)
-	app.takeoverMu.Lock()
-	if app.takeoverMirrors == nil {
-		app.takeoverMirrors = map[string]*takeoverMirror{}
-	}
-	app.takeoverMirrors[key] = &takeoverMirror{app: app, key: key, sessionPath: targetPath}
-	app.takeoverMu.Unlock()
+	m := session.NewTakeoverMirror(app.takeoverHost(), app.takeover, key, tab.ID, targetPath, nil,
+		session.TakeoverServeRecord{}, nil, session.TakeoverGrant{})
+	app.takeover.Mu.Lock()
+	app.takeover.Mirrors[key] = m
+	app.takeover.Mu.Unlock()
 
 	done := make(chan error, 1)
 	go func() { done <- app.rebindTabToLoadedSessionPath(tab, targetPath, loaded) }()

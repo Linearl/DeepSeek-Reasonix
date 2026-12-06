@@ -97,7 +97,7 @@ var forkTriggerRows = []forkFrameRow{
 	{"(*App).prepareRemovedSessionRuntimes", forkTriggerSessionRemove},
 	{"(*App).removeWorkspaceSessions", forkTriggerSessionRemove},
 	{"(*App).releaseDetachedSession", forkTriggerIdleRelease},
-	{"(*takeoverMirror).demote", forkTriggerTakeover},
+	{"(*TakeoverMirror).Demote", forkTriggerTakeover},
 	{"(*App).shutdownBody", forkTriggerShutdown},
 	{"(*chatTUI).runModelSubcommand", forkTriggerModelRebind},
 	{"(*chatTUI).runEffortCommand", forkTriggerModelRebind},
