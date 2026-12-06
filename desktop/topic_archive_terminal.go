@@ -15,7 +15,6 @@ package main
 import (
 	"encoding/json"
 	"errors"
-	"fmt"
 	"log/slog"
 	"os"
 	"path/filepath"
@@ -96,120 +95,13 @@ func terminalFallbackReason(err error) string {
 	}
 }
 
-// terminalTopicArchive is the final rung of the archive ladder: a bounded
-// chain of terminal-mode archive attempts until the budget runs out. Each
-// destructive step inside logs who/why/what (see the call sites); this entry
-// logs the WHO (pid+topic), the WHY (the refusing class), and the outcome.
-func (a *App) terminalTopicArchive(topicID string, cause error) error {
-	terminalArchiveFallbackRuns.Add(1)
-	started := time.Now()
-	deadline := started.Add(terminalArchiveBudget)
-	slog.Warn("desktop: topic archive entering terminal fallback",
-		"topic", topicID, "pid", os.Getpid(),
-		"reason", terminalFallbackReason(cause),
-		"budget_ms", terminalArchiveBudget.Milliseconds())
-	var lastErr error
-	for attempt := 0; attempt == 0 || time.Now().Before(deadline); attempt++ {
-		if attempt > 0 {
-			time.Sleep(terminalArchiveGatePollInterval)
-		}
-		err := a.trashTopicBounded(topicID, true, true, deadline)
-		if err == nil {
-			slog.Warn("desktop: topic archive terminal fallback completed",
-				"topic", topicID, "pid", os.Getpid(),
-				"attempts", attempt+1, "elapsed_ms", time.Since(started).Milliseconds())
-			return nil
-		}
-		lastErr = err
-		if errors.Is(err, errTopicArchiveTerminalTimeout) || errors.Is(err, errTopicArchiveExternalHolder) {
-			// The budget is gone, or the holder is provably outside this
-			// process — neither frees up inside the budget; retrying burns the
-			// user's time for nothing.
-			break
-		}
-	}
-	slog.Error("desktop: topic archive terminal fallback exhausted its budget",
-		"topic", topicID, "pid", os.Getpid(),
-		"reason", terminalFallbackReason(lastErr), "last_error", lastErr.Error())
-	return lastErr
-}
 
-// forceReleaseTopicTabLeases releases the session lease of every in-process
-// tab (visible or detached) holding key, regardless of runtime activity.
-// Terminal-archive-only: the ordinary sweep protects active work; the
-// terminal has already canceled it (snapshot stage) and the user accepted the
-// lost-turn cost in the force confirm copy. Caller holds the archive gates
-// (same locking shape as reclaimTopicSelfLeasesLocked).
-func (a *App) forceReleaseTopicTabLeases(key string) {
-	a.mu.Lock()
-	released := 0
-	for _, tabs := range []map[string]*WorkspaceTab{a.tabs, a.detachedSessions} {
-		for _, tab := range tabs {
-			if tab == nil || tab.SessionLeaseRuntimeKey() != key {
-				continue
-			}
-			tabReleaseSessionLeaseForKey(tab, key)
-			released++
-		}
-	}
-	a.mu.Unlock()
-	if released > 0 {
-		slog.Warn("desktop: terminal archive released in-process tab lease holders",
-			"key_holders_released", released)
-	}
-}
 
-// terminalArchiveOwnershipReclaim tears down THIS process's lease state for
-// one target before a guard retry: tab-bound leases first (unbinding the
-// tab), then whatever remains registered at the agent layer (unbound objects,
-// owner entries, identity records, lock files). Both halves leave slog trails.
-func (a *App) terminalArchiveOwnershipReclaim(key string) {
-	a.forceReleaseTopicTabLeases(key)
-	if agent.ForceReleaseInProcessSessionLease(key) {
-		slog.Warn("desktop: terminal archive force-released the session's in-process lease state",
-			"session_base", filepath.Base(key))
-	}
-}
 
-// terminalArchiveGuardAfterReclaim is the single arbitration point of the
-// terminal ownership path: clear this process's lease state for the key, take
-// one guard retry, and decide what a still-failing guard means.
-//
-//   - guard taken            → (guard, nil)
-//   - bypassable refusal     → (nil, nil): the OS lease lock is FREE (only
-//     the save lock is contested — a wedged saver or a foreign save handle);
-//     the trash step proceeds unguarded, tearing whatever residue remains.
-//   - non-bypassable refusal → (nil, err): the OS lease lock is still held
-//     with no in-process state left to release — a live EXTERNAL holder the
-//     terminal must never grab (tl1367 line 1; the identity record may be
-//     torn, so the lock itself is the arbiter). The original refusal is
-//     wrapped in errTopicArchiveExternalHolder so the retry loop stops
-//     immediately while the whole error chain stays reachable.
-func (a *App) terminalArchiveGuardAfterReclaim(sessionPath, key string, cause error) (*agent.SessionRemovalGuard, error) {
-	a.terminalArchiveOwnershipReclaim(key)
-	guard, err := acquireSessionRemovalGuardForOp("terminal_archive", sessionPath)
-	if err == nil {
-		return guard, nil
-	}
-	// tl1429: the old input here was SessionLeaseHeldByOtherRuntime, whose
-	// lock probe reports true for BOTH a foreign process and an in-process
-	// handle whose registry entry is the only trace (the self-lock form:
-	// holder record pid-less, no lease object, no tab). The user-side
-	// 2026-11-04 17:55 incident burned the whole terminal budget on exactly
-	// that misclassification ("held outside this process" for a lock this
-	// process itself held). The registry arbitrates now: a booked handle is
-	// this process's own state — ForceReleaseInProcessSessionLease above
-	// already tears it down, and a still-failing guard then degrades to the
-	// guard-less trash below; only an unbooked lock stays "outside".
-	if agent.SessionLeaseHeldOutsideProcess(key) {
-		slog.Warn("desktop: terminal fallback keeps the refusal: the lease lock is held outside this process",
-			"session_base", filepath.Base(sessionPath))
-		return nil, fmt.Errorf("%w: %w", errTopicArchiveExternalHolder, cause)
-	}
-	slog.Warn("desktop: terminal archive could not take the removal guard; trashing without it",
-		"session_base", filepath.Base(sessionPath), "reason", terminalFallbackReason(err))
-	return nil, nil
-}
+
+
+
+
 
 // trashSessionArtifactsTerminal is the guard-less terminal trash: mutual
 // exclusion yields to "the archive must succeed" — a guard that still cannot

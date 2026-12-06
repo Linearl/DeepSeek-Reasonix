@@ -26,9 +26,6 @@ package main
 // 注册——逐文件夹手动对账，不做全库扫除（blast radius 与菜单语义一致）。
 
 import (
-	"context"
-	"errors"
-	"log/slog"
 	"strings"
 
 	"reasonix/internal/sessioncatalog"
@@ -46,80 +43,7 @@ type ProjectTreeReloadResult struct {
 	ReconciledDirs    int      `json:"reconciledDirs"`
 }
 
-// ReloadProjectTreeSessions is the manual refresh exit behind the sidebar's
-// 「重载会话列表」 menu item. Errors from individual removals never abort the
-// reload: one wedged topic must not keep the other residues from converging —
-// each failure logs and stays for the next reload.
-func (a *App) ReloadProjectTreeSessions(scope, workspaceRoot string) (ProjectTreeReloadResult, error) {
-	scope, workspaceRoot, err := normalizeOrganizationTarget(scope, workspaceRoot)
-	if err != nil {
-		return ProjectTreeReloadResult{}, err
-	}
-	result := ProjectTreeReloadResult{Scope: scope, WorkspaceRoot: workspaceRoot, RemovedTopicIDs: []string{}}
 
-	// Phase 1 — shadow sweep (zero-binding registration residue).
-	referenced := a.tabReferencedTopicIDs()
-	for topicID, ref := range registryShellRefs() {
-		if !reloadScopeMatchesRef(scope, workspaceRoot, ref) {
-			continue
-		}
-		if referenced[topicID] {
-			// A live or detached tab holds this topic — the session may be
-			// mid-creation with no transcript yet. Never swept.
-			result.SkippedReferenced++
-			continue
-		}
-		if ref.pinned {
-			// Same protection as the 1145 auto reconcile: a pinned entry is
-			// user-curated state; the existing archive menu is its removal path.
-			result.SkippedPinned++
-			continue
-		}
-		if !heartbeatTopicIsShellOnApp(a, topicID, registryShellScopeRoot(ref)) {
-			continue // real history or a session file exists — keep
-		}
-		if err := a.deleteTopic(topicID); err != nil {
-			slog.Warn("desktop: session-list reload could not remove a shadow registration",
-				"topic", topicID, "scope", ref.scope, "err", err)
-			continue
-		}
-		result.RemovedTopicIDs = append(result.RemovedTopicIDs, topicID)
-	}
-
-	// Phase 2 — push the now-clean sidecar into the catalog metadata projection
-	// synchronously (bounded), so the first page pull after this call already
-	// reflects the truth instead of waiting for the 30s metadata tick.
-	catalog := a.sessionCatalog.Load()
-	if catalog != nil && !a.shuttingDown.Load() {
-		ctx, cancel := context.WithTimeout(a.bootContext(), sessionCatalogMetadataSyncTimeout)
-		if syncErr := syncSessionCatalogMetadata(a, ctx, catalog); syncErr != nil && !errors.Is(syncErr, context.Canceled) {
-			slog.Debug("desktop: session-list reload metadata sync", "err", syncErr)
-		}
-		cancel()
-	}
-
-	// Phase 3 — remount live sessions: the existing single-flight reconcile per
-	// catalog directory of this scope (legacy migration + directory scan +
-	// copy sweep; the same primitives the archive path rides).
-	for _, target := range a.sessionCatalogTargets() {
-		if !reloadScopeMatchesTarget(scope, workspaceRoot, target) {
-			continue
-		}
-		if a.requestSessionCatalogReconcile(target.Path) {
-			result.ReconciledDirs++
-		}
-	}
-
-	// Phase 4 — the one signal the sidebar honors: a reason="metadata" v2 tree
-	// event (same contract as every manage_sessions write).
-	revision := uint64(0)
-	if catalog != nil {
-		revision = catalog.Status().Revision
-	}
-	a.emitProjectTreeChangedV2(revision, nil, "metadata")
-	a.requestSessionCatalogMetadataSync()
-	return result, nil
-}
 
 // reloadScopeMatchesRef reports whether a registration entry belongs to the
 // reloaded scope. Global reloads sweep only global entries; a project reload
