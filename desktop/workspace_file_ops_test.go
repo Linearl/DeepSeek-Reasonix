@@ -4,6 +4,7 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	ws "reasonix/desktop/internal/desktop/workspace"
 	"strings"
 	"testing"
 
@@ -104,13 +105,13 @@ func TestTrashWorkspaceEntriesForTabGoesThroughPlatformTrash(t *testing.T) {
 	writeFileOpsFixture(t, root, "sub/b.txt")
 
 	var platformCalls [][]string
-	previous := workspaceTrashPlatform
-	workspaceTrashPlatform = func(paths []string) error {
+	previous := ws.WorkspaceTrashPlatform
+	ws.WorkspaceTrashPlatform = func(paths []string) error {
 		clone := append([]string(nil), paths...)
 		platformCalls = append(platformCalls, clone)
 		return nil
 	}
-	t.Cleanup(func() { workspaceTrashPlatform = previous })
+	t.Cleanup(func() { ws.WorkspaceTrashPlatform = previous })
 
 	res := app.TrashWorkspaceEntriesForTab("tab", []string{"a.txt", "sub/", "missing.txt"})
 	if len(platformCalls) != 1 {
@@ -141,9 +142,9 @@ func TestTrashWorkspaceEntriesForTabGoesThroughPlatformTrash(t *testing.T) {
 func TestTrashWorkspaceEntriesReportsPlatformFailurePerEntry(t *testing.T) {
 	app, root := newFileOpsTestApp(t)
 	writeFileOpsFixture(t, root, "a.txt")
-	previous := workspaceTrashPlatform
-	workspaceTrashPlatform = func([]string) error { return errors.New("platform refused") }
-	t.Cleanup(func() { workspaceTrashPlatform = previous })
+	previous := ws.WorkspaceTrashPlatform
+	ws.WorkspaceTrashPlatform = func([]string) error { return errors.New("platform refused") }
+	t.Cleanup(func() { ws.WorkspaceTrashPlatform = previous })
 
 	res := app.TrashWorkspaceEntriesForTab("tab", []string{"a.txt"})
 	if len(res.Succeeded) != 0 || len(res.Failed) != 1 || res.Failed[0].Path != "a.txt" {

@@ -1,6 +1,10 @@
 //go:build darwin && cgo
 
-package main
+package workspace
+
+// 迁移自根（tl2013 补做·包142 F1-W1 workspace 平台族整族原子迁，权威=包143手术前置调研交付二；
+// 分层归属=域服务——族内零 App 方法/宿主回调，唯一接缝为 var 测试缝）。任务 855 铁律
+// （删除必须经平台回收站 API，禁 rm 回退）与 #8770（单递归句柄）注释随符号走。
 
 import (
 	"errors"
@@ -270,7 +274,7 @@ func TestDarwinWorkspaceWatcherConcurrentLifecycle(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	w, err := newWorkspaceWatcher()
+	w, err := NewWorkspaceWatcher()
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -318,7 +322,7 @@ func TestDarwinWorkspaceWatcherConcurrentLifecycle(t *testing.T) {
 }
 
 func TestDarwinWorkspaceWatcherCloseWaitsForConcurrentRemove(t *testing.T) {
-	watcher, err := newWorkspaceWatcher()
+	watcher, err := NewWorkspaceWatcher()
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -474,9 +478,9 @@ func runDarwinLowNoFileChild(t *testing.T) {
 	}
 }
 
-func newDarwinWatcherForTest(t *testing.T) workspaceWatcher {
+func newDarwinWatcherForTest(t *testing.T) WorkspaceWatcher {
 	t.Helper()
-	w, err := newWorkspaceWatcher()
+	w, err := NewWorkspaceWatcher()
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -484,7 +488,7 @@ func newDarwinWatcherForTest(t *testing.T) workspaceWatcher {
 	return w
 }
 
-func waitForDarwinWorkspaceEvent(t *testing.T, watcher workspaceWatcher, match func(fsnotify.Event) bool) fsnotify.Event {
+func waitForDarwinWorkspaceEvent(t *testing.T, watcher WorkspaceWatcher, match func(fsnotify.Event) bool) fsnotify.Event {
 	t.Helper()
 	timer := time.NewTimer(5 * time.Second)
 	defer timer.Stop()
@@ -508,7 +512,7 @@ func waitForDarwinWorkspaceEvent(t *testing.T, watcher workspaceWatcher, match f
 	}
 }
 
-func assertNoDarwinWorkspaceEvent(t *testing.T, watcher workspaceWatcher, path string, duration time.Duration) {
+func assertNoDarwinWorkspaceEvent(t *testing.T, watcher WorkspaceWatcher, path string, duration time.Duration) {
 	t.Helper()
 	timer := time.NewTimer(duration)
 	defer timer.Stop()
