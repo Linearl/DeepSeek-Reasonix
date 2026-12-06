@@ -132,16 +132,21 @@ func TestParseTurnMetricsDetailRejectsCorruptLines(t *testing.T) {
 // 两处既有文件里的独立打点行（sink.Emit 的 noteGoTurnTrace 与
 // emitRuntimeEvent 的 observeBridgeEnqueueSpan）被删即红。
 func TestTurnTraceCallSitesPinnedInExistingFiles(t *testing.T) {
-	tabsSrc, err := os.ReadFile("tabs.go")
+	// tl2066 预存红随件：sink.Emit/emitRuntimeEvent 随 tabcore 簇迁移离根
+	// （emit 打点现落 tab_host_app.go 与 tabcore/types.go），钉面随迁，语义不变。
+	hostSrc, err := os.ReadFile("tab_host_app.go")
 	if err != nil {
-		t.Fatalf("read tabs.go: %v", err)
+		t.Fatalf("read tab_host_app.go: %v", err)
 	}
-	src := string(tabsSrc)
-	if !strings.Contains(src, "noteGoTurnTrace(app, tabID, e)") {
-		t.Fatal("tabs.go sink.Emit no longer calls noteGoTurnTrace — tl1979 wire-arrive summary collection deleted")
+	if !strings.Contains(string(hostSrc), "noteGoTurnTrace(h.a, tabID, e)") {
+		t.Fatal("tab_host_app.go sink.Emit no longer calls noteGoTurnTrace — tl1979 wire-arrive summary collection deleted")
 	}
-	if !strings.Contains(src, "observeBridgeEnqueueSpan(payload)") {
-		t.Fatal("tabs.go emitRuntimeEvent no longer calls observeBridgeEnqueueSpan — tl1979 bridge-enqueue span deleted")
+	tabcoreSrc, err := os.ReadFile("internal/desktop/tabcore/types.go")
+	if err != nil {
+		t.Fatalf("read internal/desktop/tabcore/types.go: %v", err)
+	}
+	if !strings.Contains(string(tabcoreSrc), "ObserveBridgeEnqueueSpan(payload)") {
+		t.Fatal("tabcore types.go Emit no longer calls ObserveBridgeEnqueueSpan — tl1979 bridge-enqueue span deleted")
 	}
 	timingSrc, err := os.ReadFile("tab_timing.go")
 	if err != nil {

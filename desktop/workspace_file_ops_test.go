@@ -208,9 +208,11 @@ func TestWorkspaceEntryOpsRejectExternalFolderRef(t *testing.T) {
 // back to direct removal.
 func TestTrashPlatformFilesUseNativeTrashAPI(t *testing.T) {
 	markers := map[string][]string{
-		"workspace_trash_windows.go": {"SHFileOperationW", "fofAllowUndo"},
-		"workspace_trash_darwin.m":   {"trashItemAtURL"},
-		"workspace_trash_linux.go":   {"gio", "trash"},
+		// tl2066 预存红随件：trash 平台族已整迁 internal/desktop/workspace（tl2013 W1），
+		// 守卫路径随迁（855 铁律钉面不变）。
+		"internal/desktop/workspace/workspace_trash_windows.go": {"SHFileOperationW", "fofAllowUndo"},
+		"internal/desktop/workspace/workspace_trash_darwin.m":   {"trashItemAtURL"},
+		"internal/desktop/workspace/workspace_trash_linux.go":   {"gio", "trash"},
 	}
 	for name, wants := range markers {
 		body, err := os.ReadFile(name)
