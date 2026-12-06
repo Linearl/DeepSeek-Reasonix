@@ -168,7 +168,7 @@ func dropUnfiredAutonomousUpdateRoster(cause string) {
 		return
 	}
 	for _, entry := range state.Sessions {
-		slog.Warn("restart: 非更新启动，弃置未触发的自动恢复登记（"+restartResumeDroppedMarker+"；如需继续请手动打开该会话）", "session", entry.Path, "stagedAt", entry.StagedAt, "cause", cause)
+		slog.Warn("restart: 非更新启动，弃置未触发的自动恢复登记（"+restartResumeDroppedMarker+"；如需继续请手动打开该会话）", "session", sessionLogPrefix(entry.Path), "stagedAt", entry.StagedAt, "cause", cause)
 	}
 	if err := writeAutonomousUpdateResumeFile(autonomousUpdateResumeFile{Sessions: []autonomousUpdateResumeEntry{}}); err != nil {
 		slog.Error("restart: 弃置自动恢复登记失败", "cause", cause, "err", err)

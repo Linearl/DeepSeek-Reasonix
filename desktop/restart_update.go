@@ -351,7 +351,7 @@ func (a *App) clearRestartPath(callerSession string) restartWindowReport {
 		sp := restartTabSessionPath(tab)
 		if tab.Ctrl != nil && tab.Ctrl.RuntimeStatus().PendingPrompt {
 			report.forcedPrompt = append(report.forcedPrompt, sp)
-			slog.Warn("restart: grace expired; going through past a pending prompt ("+restartForcedMarker+")", "session", sp)
+			slog.Warn("restart: grace expired; going through past a pending prompt ("+restartForcedMarker+")", "session", sessionLogPrefix(sp))
 			continue
 		}
 		toCancel = append(toCancel, tab)
@@ -359,7 +359,7 @@ func (a *App) clearRestartPath(callerSession string) restartWindowReport {
 	for _, tab := range toCancel {
 		sp := restartTabSessionPath(tab)
 		report.cancelled = append(report.cancelled, sp)
-		slog.Warn("restart: grace expired; cancelling the turn ("+restartForcedMarker+")", "session", sp)
+		slog.Warn("restart: grace expired; cancelling the turn ("+restartForcedMarker+")", "session", sessionLogPrefix(sp))
 		if tab.Ctrl != nil {
 			tab.Ctrl.Cancel()
 		}
@@ -388,7 +388,7 @@ func (a *App) clearRestartPath(callerSession string) restartWindowReport {
 		// on the note, so the post-relaunch fence is never unexplained.
 		if !a.stageInterruptedByRestart(sp) {
 			report.unstaged = append(report.unstaged, sp)
-			slog.Warn("restart: session interrupted but NOT staged for auto-resume ("+restartUnstagedMarker+"; review manually after the relaunch)", "session", sp)
+			slog.Warn("restart: session interrupted but NOT staged for auto-resume ("+restartUnstagedMarker+"; review manually after the relaunch)", "session", sessionLogPrefix(sp))
 		}
 	}
 	return report
