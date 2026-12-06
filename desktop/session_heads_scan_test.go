@@ -1,6 +1,7 @@
 package main
 
 import (
+	"reasonix/desktop/internal/desktop/session"
 	"os"
 	"path/filepath"
 	"strings"
@@ -15,35 +16,24 @@ import (
 // 超预算大会话的降级（不阻塞设置页）、列表层零重放，以及真实样本
 // （TL1019_SAMPLE_DIR，ai-passport 20261019 备份六件）的端到端读数。
 
-// resetPanelHeadsScanForTest 清空包级缓存并还原预算，测试互不串味。
+// resetPanelHeadsScanForTest 清空包级缓存并还原预算（tl2011 波2：缓存 var 随 heads_scan
+// 迁包，本 helper 经包导出 ResetPanelHeadsScanForTest 委托，语义逐字对应）。
 func resetPanelHeadsScanForTest(t *testing.T) {
 	t.Helper()
-	panelHeadsCache.Lock()
-	panelHeadsCache.entries = map[string]panelHeadsEntry{}
-	panelHeadsCache.order = nil
-	panelHeadsCache.hits = 0
-	panelHeadsCache.Unlock()
-	t.Cleanup(func() {
-		panelHeadsCache.Lock()
-		panelHeadsCache.entries = map[string]panelHeadsEntry{}
-		panelHeadsCache.order = nil
-		panelHeadsCache.hits = 0
-		panelHeadsCache.Unlock()
-	})
+	session.ResetPanelHeadsScanCache()
+	t.Cleanup(session.ResetPanelHeadsScanCache)
 }
 
 // shrinkPanelHeadsBudgetForTest 收窄重放预算并在测试结束后还原。
 func shrinkPanelHeadsBudgetForTest(t *testing.T, bytes int64) {
 	t.Helper()
-	saved := panelHeadsReplayMaxBytes
-	panelHeadsReplayMaxBytes = bytes
-	t.Cleanup(func() { panelHeadsReplayMaxBytes = saved })
+	saved := session.PanelHeadsReplayMaxBytesForTest()
+	session.SetPanelHeadsReplayMaxBytesForTest(bytes)
+	t.Cleanup(func() { session.SetPanelHeadsReplayMaxBytesForTest(saved) })
 }
 
 func panelHeadsHits() int64 {
-	panelHeadsCache.Lock()
-	defer panelHeadsCache.Unlock()
-	return panelHeadsCache.hits
+	return session.PanelHeadsHitsForTest()
 }
 
 // Test1019PanelHeadsCacheAvoidsReplay：同一文件身份的第二次读数必须走缓存
@@ -173,9 +163,7 @@ func Test1019VersionGroupsListStaysZeroReplay(t *testing.T) {
 			t.Fatalf("retired heads mean no version objects: plain session must not list as a version group, got %+v", g)
 		}
 	}
-	panelHeadsCache.Lock()
-	grew := len(panelHeadsCache.entries)
-	panelHeadsCache.Unlock()
+	grew := session.PanelHeadsCacheEntriesForTest()
 	if grew != 0 {
 		t.Fatalf("the list path must stay zero-replay: %d cache entries appeared", grew)
 	}

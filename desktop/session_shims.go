@@ -11,10 +11,12 @@ package main
 import (
 	"os"
 
-	"reasonix/desktop/internal/desktop/tabcore"
-
 	"reasonix/desktop/internal/desktop/session"
 	"reasonix/internal/agent"
+	"reasonix/internal/control"
+	"reasonix/internal/sessioncatalog"
+
+	"reasonix/desktop/internal/desktop/tabcore"
 )
 
 // ── sanitized session 文件错误族（session_errors.go 三平台件随包）──────────
@@ -331,4 +333,37 @@ func SessionPlannerDisplayTurns(dir, sessionPath string) []session.PlannerDispla
 
 func reconcileDesktopCleanupPendingLocked(dir string) error {
 	return session.ReconcileDesktopCleanupPendingLocked(dir)
+}
+
+// ── 波2 S3a 纯叶簇随件（catalog 恢复可见性/标题投影/destroy 等待/heads 扫描/collab 准入/meta）──
+
+func recoveryOnlyHasContent(sessions []sessioncatalog.SessionRecord) bool {
+	return session.RecoveryOnlyHasContent(sessions)
+}
+
+func recoveryOnlyRepresentative(sessions []sessioncatalog.SessionRecord) sessioncatalog.SessionRecord {
+	return session.RecoveryOnlyRepresentative(sessions)
+}
+
+func syncSessionTitleFromBranchMeta(dir, sessionPath string) error {
+	return session.SyncSessionTitleFromBranchMeta(dir, sessionPath)
+}
+
+func waitDestroyHandleBatches(batches [][]control.SessionDestroyHandle) []bool {
+	return session.WaitDestroyHandleBatches(batches)
+}
+
+func panelSessionHeads(path string) ([]agent.SessionHead, bool, error) {
+	return session.PanelSessionHeads(path)
+}
+
+// SessionMeta 类型别名（main 消费面 history_catalog/cold_batch_compact 等零改动；字段全导出沿用）。
+type SessionMeta = session.SessionMeta
+
+func waitDestroyHandles(destroys []control.SessionDestroyHandle) bool {
+	return session.WaitDestroyHandles(destroys)
+}
+
+func sessionMetaFromInfo(s agent.SessionInfo, title string, current, open bool, deletedAt int64, parentDir string) session.SessionMeta {
+	return session.SessionMetaFromInfo(s, title, current, open, deletedAt, parentDir)
 }

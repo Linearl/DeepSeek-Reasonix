@@ -11,4 +11,5 @@ func init() {
 	session.SetHostHooks(invalidateTopicDirMarkers,
 		invalidateTopicSessionIndexForPath, removeSessionOwnedResidue)
 	session.SetTitleReaderHooks(readFileWithTimeout)
+	session.SetSessionMetaPredicates(sessionInfoIsAutomaticRecovery, sessionInfoIsUnmodifiedRecoveryCopy)
 }

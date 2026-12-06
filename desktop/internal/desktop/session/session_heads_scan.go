@@ -1,4 +1,6 @@
-package main
+package session
+
+// 迁移自根（tl2011 波2 S3a 纯叶簇：session heads 面板扫描）；分层归属=域服务。
 
 import (
 	"errors"
@@ -99,10 +101,10 @@ func panelHeadsCacheStore(key string, e panelHeadsEntry) {
 	panelHeadsCache.entries[key] = e
 }
 
-// panelSessionHeads 是面板路径的 heads 读数入口：缓存命中零重放；events 日
+// PanelSessionHeads 是面板路径的 heads 读数入口：缓存命中零重放；events 日
 // 志在预算内走全量重放并缓存；超预算降级（degraded=true，heads=nil）——调
 // 用方保留该会话的行，但不为它付出无界重放。返回的切片归缓存所有，只读。
-func panelSessionHeads(path string) (heads []agent.SessionHead, degraded bool, err error) {
+func PanelSessionHeads(path string) (heads []agent.SessionHead, degraded bool, err error) {
 	key, size, ok := panelHeadsReplaySize(path)
 	if ok {
 		if e, hit := panelHeadsCacheGet(key); hit {
@@ -137,4 +139,41 @@ func panelSessionHeads(path string) (heads []agent.SessionHead, degraded bool, e
 	}
 	panelHeadsCacheStore(key, panelHeadsEntry{heads: heads})
 	return heads, false, nil
+}
+
+// ── 白盒测试缝（tl2011 波2 随件：heads_scan 测试留根后的过渡导出面，F1 批测试迁入回收；
+// tl2010e 白盒导出先例）─────────────────────────────────────────────
+
+// ResetPanelHeadsScanCache 清空面板 heads 重放缓存（对应根测试 resetPanelHeadsScanForTest
+// 的清缓存段，语义逐字对应）。
+func ResetPanelHeadsScanCache() {
+	panelHeadsCache.Lock()
+	panelHeadsCache.entries = map[string]panelHeadsEntry{}
+	panelHeadsCache.order = nil
+	panelHeadsCache.hits = 0
+	panelHeadsCache.Unlock()
+}
+
+// PanelHeadsReplayMaxBytesForTest 读当前重放预算（根测试 shrink/save 语义的读半边）。
+func PanelHeadsReplayMaxBytesForTest() int64 {
+	return panelHeadsReplayMaxBytes
+}
+
+// SetPanelHeadsReplayMaxBytesForTest 收窄重放预算（对应根测试 shrinkPanelHeadsBudgetForTest）。
+func SetPanelHeadsReplayMaxBytesForTest(bytes int64) {
+	panelHeadsReplayMaxBytes = bytes
+}
+
+// PanelHeadsHitsForTest 读缓存命中计数（对应根测试 panelHeadsHits）。
+func PanelHeadsHitsForTest() int64 {
+	panelHeadsCache.Lock()
+	defer panelHeadsCache.Unlock()
+	return panelHeadsCache.hits
+}
+
+// PanelHeadsCacheEntriesForTest 读缓存条目数（零重放断言的读半边，白盒过渡缝）。
+func PanelHeadsCacheEntriesForTest() int {
+	panelHeadsCache.Lock()
+	defer panelHeadsCache.Unlock()
+	return len(panelHeadsCache.entries)
 }

@@ -1,4 +1,6 @@
-package main
+package session
+
+// 迁移自根（tl2011 波2 S3a 纯叶簇：分支 meta→标题投影）；分层归属=域服务。
 
 import (
 	"fmt"
@@ -8,17 +10,17 @@ import (
 	"reasonix/internal/agent"
 )
 
-// syncSessionTitleFromBranchMeta projects the current canonical custom title
+// SyncSessionTitleFromBranchMeta projects the current canonical custom title
 // while holding the legacy map lock, so a delayed callback observes a newer
 // rename instead of publishing the stale title value it originally received.
-func syncSessionTitleFromBranchMeta(dir, sessionPath string) error {
-	sessionPath, _, err := validateSessionPath(dir, sessionPath)
+func SyncSessionTitleFromBranchMeta(dir, sessionPath string) error {
+	sessionPath, _, err := ValidateSessionPath(dir, sessionPath)
 	if err != nil {
 		return err
 	}
 	key := filepath.Base(sessionPath)
 	var loadErr error
-	err = updateSessionTitles(dir, func(m map[string]string) bool {
+	err = UpdateSessionTitles(dir, func(m map[string]string) bool {
 		meta, ok, err := agent.LoadBranchMeta(sessionPath)
 		if err != nil {
 			loadErr = err
