@@ -528,6 +528,9 @@ type SettingsView struct {
 	ExperimentalCDPDebugPort  bool   `json:"experimentalCDPDebugPort"`
 	ExperimentalOutputStyleUI bool   `json:"experimentalOutputStyleUI"`
 	OutputStyle               string `json:"outputStyle"`
+	// tl2061：CDP 端口偏好读数（0=随机回环端口（默认=现行为），1-65535=固定
+	// 回环端口；重启生效）。与开关同卡同语义，双视图同载（81/123 教训）。
+	CDPDebugPort int `json:"cdpDebugPort"`
 	// Task 231: managed-path pre-approval — master switch + four independent
 	// checkboxes (all default false; autopilot-only effect, 铁律 2).
 	ExperimentalPreapproveManagedPaths bool `json:"experimentalPreapproveManagedPaths"`
@@ -919,6 +922,9 @@ type DesktopStartupSettingsView struct {
 	ExperimentalCDPDebugPort  bool   `json:"experimentalCDPDebugPort"`
 	ExperimentalOutputStyleUI bool   `json:"experimentalOutputStyleUI"`
 	OutputStyle               string `json:"outputStyle"`
+	// tl2061：CDP 端口偏好读数（0=随机回环端口（默认=现行为），1-65535=固定
+	// 回环端口；重启生效）。与开关同卡同语义，双视图同载（81/123 教训）。
+	CDPDebugPort int `json:"cdpDebugPort"`
 	// Task 265 lab intake: nil-means-on switches, resolved server-side.
 	ExperimentalCompactionParallel bool `json:"experimentalCompactionParallel"`
 	ExperimentalContextBudget      bool `json:"experimentalContextBudget"`
@@ -1823,6 +1829,8 @@ func (a *App) DesktopStartupSettings() (view DesktopStartupSettingsView) {
 		// this line pins the Local-server row at 关 even when the endpoint is
 		// armed).
 		view.ExperimentalCDPDebugPort = cfg.Desktop.ExperimentalCDPDebugPort
+		// tl2061: CDP port-preference readback rides the same two-view block.
+		view.CDPDebugPort = cfg.Desktop.CDPDebugPort
 		view.ExperimentalOutputStyleUI = cfg.Desktop.ExperimentalOutputStyleUI
 		view.OutputStyle = cfg.Agent.OutputStyle
 		// Task 231: managed-path pre-approval readback (five default-false flags).
@@ -2133,7 +2141,9 @@ func (a *App) Settings() SettingsView {
 		// Task 385a: lab 回答风格 gate + persisted output_style readback.
 		// tl1901: CDP debug-port switch readback rides the same block (ships
 		// off; the Local-server section renders the stored value verbatim).
+		// tl2061: the port preference rides with it.
 		ExperimentalCDPDebugPort:  cfg.Desktop.ExperimentalCDPDebugPort,
+		CDPDebugPort:              cfg.Desktop.CDPDebugPort,
 		ExperimentalOutputStyleUI: cfg.Desktop.ExperimentalOutputStyleUI,
 		OutputStyle:               cfg.Agent.OutputStyle,
 		// Task 231: managed-path pre-approval readback (five default-false flags).

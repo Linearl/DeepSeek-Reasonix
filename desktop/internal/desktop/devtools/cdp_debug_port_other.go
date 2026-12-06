@@ -8,3 +8,7 @@ package devtools
 // platforms so the settings stay consistent across sync; it simply has no
 // effect there.
 func PublishCDPDebugEndpoint() {}
+
+// clearStaleWebView2DebugPortFiles is a no-op outside Windows: there is no
+// WebView2 user-data folder and no DevToolsActivePort file to clear.
+func clearStaleWebView2DebugPortFiles() {}

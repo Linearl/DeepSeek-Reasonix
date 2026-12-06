@@ -34,3 +34,41 @@ func TestCDPDebugPortAppSetterAndTwoViewReadback(t *testing.T) {
 		t.Fatal("CDPDebugEnabledForBoot must see false after SetExperimentalCDPDebugPort(false)")
 	}
 }
+
+// tl2061: the port preference round-trips through the App setter and BOTH
+// settings views (81/123 two-view lesson — omitting either view's readback
+// pins the Local-server input at 0), and out-of-range values reject.
+func TestCDPDebugPortPreferenceAppSetterAndTwoViewReadback(t *testing.T) {
+
+	app := &App{}
+
+	if got := app.Settings().CDPDebugPort; got != 0 {
+		t.Fatalf("default Settings must read CDPDebugPort = 0 (random), got %d", got)
+	}
+	if got := app.DesktopStartupSettings().CDPDebugPort; got != 0 {
+		t.Fatalf("default DesktopStartupSettings must read CDPDebugPort = 0 (random), got %d", got)
+	}
+	if err := app.SetCDPDebugPort(18234); err != nil {
+		t.Fatalf("SetCDPDebugPort(18234): %v", err)
+	}
+	if got := app.Settings().CDPDebugPort; got != 18234 {
+		t.Fatalf("Settings must read CDPDebugPort = 18234 after set, got %d", got)
+	}
+	if got := app.DesktopStartupSettings().CDPDebugPort; got != 18234 {
+		t.Fatalf("DesktopStartupSettings must read CDPDebugPort = 18234 after set, got %d", got)
+	}
+	if got := devtools.CDPDebugPortPreferenceForBoot(); got != 18234 {
+		t.Fatalf("CDPDebugPortPreferenceForBoot = %d, want 18234", got)
+	}
+	if err := app.SetCDPDebugPort(0); err != nil {
+		t.Fatalf("SetCDPDebugPort(0): %v", err)
+	}
+	if got := app.Settings().CDPDebugPort; got != 0 {
+		t.Fatalf("Settings must read CDPDebugPort = 0 after reset, got %d", got)
+	}
+	for _, bad := range []int{-1, 65536, 99999} {
+		if err := app.SetCDPDebugPort(bad); err == nil {
+			t.Fatalf("SetCDPDebugPort(%d) must reject out-of-range values", bad)
+		}
+	}
+}

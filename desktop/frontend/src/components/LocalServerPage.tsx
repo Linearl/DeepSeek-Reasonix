@@ -117,6 +117,10 @@ export function LocalServerPage({ s }: { s?: SettingsView | null } = {}) {
   // 是唯一落盘信号），显示态 = 快照 ⊕ 乐观翻转。
   const [cdpRestartNeeded, setCdpRestartNeeded] = useState(false);
   const [cdpOnLocal, setCdpOnLocal] = useState<boolean | null>(null);
+  // tl2061：CDP 端口输入草稿 + 乐观落值。草稿 null = 未编辑（跟随快照——
+  // s 是异步注入的 prop，晚到时输入框显示快照值而非卡空）。
+  const [cdpPortDraft, setCdpPortDraft] = useState<string | null>(null);
+  const [cdpPortLocal, setCdpPortLocal] = useState<number | null>(null);
 
   // failWith renders the classified cause and keeps the raw text beside it: the
   // category is what the user acts on, the detail is what they paste in a report.
@@ -197,6 +201,27 @@ export function LocalServerPage({ s }: { s?: SettingsView | null } = {}) {
     try {
       await app.SetExperimentalCDPDebugPort(next);
       setCdpOnLocal(next);
+      setCdpRestartNeeded(true);
+    } catch (e) {
+      failWith(e);
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  // tl2061：CDP 端口偏好落值（SetCDPDebugPort；0 = 随机端口=现行为默认，
+  // 1-65535 = 固定端口）。与开关同卡同重启语义——落值后亮重启横幅。
+  const saveCdpPort = async () => {
+    if (busy) return;
+    const next = Number.parseInt(String(cdpPortDraft ?? "").trim(), 10);
+    if (!Number.isFinite(next) || next < 0 || next > 65535) {
+      setKo(t("settings.cdpDebugPort.portInvalid"));
+      return;
+    }
+    setBusy(true);
+    try {
+      await app.SetCDPDebugPort(next);
+      setCdpPortLocal(next);
       setCdpRestartNeeded(true);
     } catch (e) {
       failWith(e);
@@ -293,6 +318,10 @@ export function LocalServerPage({ s }: { s?: SettingsView | null } = {}) {
   // tl1901：CDP 行派生态（快照 ⊕ 乐观翻转；无运行时状态查询面）。
   const cdpSnapshotOn = Boolean(s?.experimentalCDPDebugPort);
   const cdpOn = cdpOnLocal ?? cdpSnapshotOn;
+  // tl2061：CDP 端口派生态（快照 ⊕ 乐观落值；草稿未编辑时输入框显示落值）。
+  const cdpPortSnapshot = typeof s?.cdpDebugPort === "number" ? s.cdpDebugPort : 0;
+  const cdpPortShown = cdpPortLocal ?? cdpPortSnapshot;
+  const cdpPortValue = cdpPortDraft ?? String(cdpPortShown);
   // tl1536: candidate hosts come from ServePoolStatus.lan_hosts (best-first,
   // see lanHostsForQR). hostIdx may go stale after a refresh narrows the list,
   // so clamp before reading.
@@ -561,6 +590,37 @@ export function LocalServerPage({ s }: { s?: SettingsView | null } = {}) {
               </button>
             ))}
           </SettingsOptions>
+        </SettingsField>
+
+        {/* tl2061：端口偏好单输入框（无额外开关——0=随机=现行为默认，
+            1-65535=固定端口重启不变；占用回退随机+WARN）。仅绑定地址不变，
+            仍 127.0.0.1。 */}
+        <SettingsField testId="cdp-debug-port-input" label={t("settings.cdpDebugPort.portLabel")} hint={t("settings.cdpDebugPort.portHint")}>
+          <div style={{ display: "flex", gap: 8, alignItems: "center" }}>
+            <input
+              className="mem-input"
+              type="text"
+              inputMode="numeric"
+              min={0}
+              max={65535}
+              value={cdpPortValue}
+              disabled={busy}
+              onChange={(e) => setCdpPortDraft(e.target.value)}
+              onKeyDown={(e) => { if (e.key === "Enter") void saveCdpPort(); }}
+              style={{ width: 120 }}
+              aria-label={t("settings.cdpDebugPort.portLabel")}
+              data-testid="cdp-debug-port-number"
+            />
+            <button
+              className="btn btn--primary btn--small"
+              type="button"
+              disabled={busy || cdpPortDraft === null || cdpPortDraft === String(cdpPortShown)}
+              onClick={() => void saveCdpPort()}
+              data-testid="cdp-debug-port-save"
+            >
+              {t("settings.cdpDebugPort.portSave")}
+            </button>
+          </div>
         </SettingsField>
       </div>
     </div>

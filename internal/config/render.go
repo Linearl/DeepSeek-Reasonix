@@ -263,7 +263,9 @@ var labFeatureTiers = []labFeatureTier{
 	// 室），标识等级稳定（loopback-only 随机端口姿态不变）。
 	// tl2054（用户 20261205 拍板删除档）：task-377 噪音门开关随功能整体退役出
 	// 注册表（847 修法①③独立保留，报告行为与门无关）。
-	{"cdpDebugPort", LabTierStable, []string{"experimental_cdp_debug_port"}, "dev-debug"},
+	// tl2061：cdp_debug_port 为家族子键（任务 790 acp_listen_port 先例）——
+	// 0 = 随机回环端口（默认=现行为），1-65535 = 固定回环端口。
+	{"cdpDebugPort", LabTierStable, []string{"experimental_cdp_debug_port", "cdp_debug_port"}, "dev-debug"},
 	// ── storage（存储，5 项；846 增 homePointer，tl-1174 增 jsonlZstd，
 	// tl1875 增 attachmentDetach 已随特性退役（tl1904 方案B彻底删，20261201）。
 	// tl 1172：experimental_events_slim_oversize 以家族子键并入本卡（477
@@ -416,6 +418,9 @@ var labSpecialKeys = map[string]string{
 	// 任务 790：ACP 常驻监听端口键（无 experimental_ 前缀的实验室特性键，
 	// 随 acpListen 档位族登记；0 = 默认 8790）。
 	"acp_listen_port": "acpListen 卡（infra 域家族子键）",
+	// tl2061：CDP 调试端口偏好键（无 experimental_ 前缀的实验室特性键，随
+	// cdpDebugPort 档位族登记；0 = 随机回环端口，1-65535 = 固定回环端口）。
+	"cdp_debug_port": "cdpDebugPort 卡（dev-debug 域家族子键）",
 	// 任务 801：决策模式固化链三键（无 experimental_ 前缀的实验室特性键，
 	// 随 decisionPatterns 档位族登记：文件位置/整合阈值/跳过人工批准）。
 	"decision_pattern_file_path":    "decisionPatterns 卡（自动化域家族子键）",
@@ -741,6 +746,9 @@ func RenderTOMLForScope(c *Config, scope RenderScope) string {
 		// Task 342 / tl1901: fixed-key-set rule — an unlisted key would be dropped
 		// on every save and the switch would flip itself back off.
 		fmt.Fprintf(&b, "experimental_cdp_debug_port = %v   # desktop: WebView2 CDP debug endpoint (task 342 / tl1901; ships off; loopback-only random port; restart to apply)\n", c.Desktop.ExperimentalCDPDebugPort)
+		// tl2061: fixed-key-set rule — the port preference rides the same
+		// family set as the switch above (task-790 acp_listen_port precedent).
+		fmt.Fprintf(&b, "cdp_debug_port = %d   # desktop: CDP debug endpoint port on 127.0.0.1 (tl2061; 0 = random ephemeral port, 1-65535 = fixed port, occupied falls back to random; restart to apply)\n", c.Desktop.CDPDebugPort)
 		// Task 385a: fixed-key-set rule — an unlisted key would be dropped on
 		// every save and the lab switch would flip itself back off.
 		fmt.Fprintf(&b, "experimental_output_style_ui = %v   # desktop: gate the lab 回答风格 (output style) section (task 385a; UI surface only)\n", c.Desktop.ExperimentalOutputStyleUI)

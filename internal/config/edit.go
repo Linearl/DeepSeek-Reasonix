@@ -1377,6 +1377,19 @@ func (c *Config) SetExperimentalCDPDebugPort(enabled bool) error {
 	return nil
 }
 
+// SetCDPDebugPort records the tl2061 CDP debug endpoint port preference
+// (task-790 SetACPListenPort shape). 0 keeps the random ephemeral loopback
+// port (the shipped default — zero migration); 1-65535 arms a fixed loopback
+// port. The value is read once at desktop boot, so a change applies on the
+// next restart.
+func (c *Config) SetCDPDebugPort(port int) error {
+	if port < 0 || port > 65535 {
+		return fmt.Errorf("cdp_debug_port: %d out of range 0-65535", port)
+	}
+	c.Desktop.CDPDebugPort = port
+	return nil
+}
+
 // SetExperimentalOutputStyleUI toggles the lab's 「回答风格」 section (task
 // 385a). It ships off (new-capability rule); off hides the selector and every
 // entry point, and changes nothing about how [agent] output_style is read.
