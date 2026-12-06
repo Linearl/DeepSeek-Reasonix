@@ -1,6 +1,7 @@
 package main
 
 import (
+	"reasonix/desktop/internal/desktop/session"
 	"os"
 	"path/filepath"
 	"testing"
@@ -73,7 +74,7 @@ func TestRuntimeSessionTranscriptBlankBounded(t *testing.T) {
 		t.Setenv(agent.SessionLogSchemaEnv, "v2")
 		path := filepath.Join(t.TempDir(), "s.jsonl")
 		probeSwitchWriteSession(t, path, provider.RoleSystem, provider.RoleUser)
-		if runtimeSessionTranscriptBlank(path) {
+		if session.RuntimeSessionTranscriptBlank(path) {
 			t.Fatal("a content-bearing transcript is not blank")
 		}
 	})
@@ -81,7 +82,7 @@ func TestRuntimeSessionTranscriptBlankBounded(t *testing.T) {
 		t.Setenv(agent.SessionLogSchemaEnv, "v2")
 		path := filepath.Join(t.TempDir(), "s.jsonl")
 		probeSwitchWriteSession(t, path, provider.RoleSystem)
-		if !runtimeSessionTranscriptBlank(path) {
+		if !session.RuntimeSessionTranscriptBlank(path) {
 			t.Fatal("a system-only transcript is blank")
 		}
 	})
@@ -90,7 +91,7 @@ func TestRuntimeSessionTranscriptBlankBounded(t *testing.T) {
 		if err := os.WriteFile(path, []byte("{{{ nope"), 0o644); err != nil {
 			t.Fatal(err)
 		}
-		if runtimeSessionTranscriptBlank(path) {
+		if session.RuntimeSessionTranscriptBlank(path) {
 			t.Fatal("undecodable must keep the row (the replaced LoadSession error branch returned false)")
 		}
 	})
@@ -100,10 +101,10 @@ func TestRuntimeSessionTranscriptBlankBounded(t *testing.T) {
 		if err := os.WriteFile(zero, nil, 0o644); err != nil {
 			t.Fatal(err)
 		}
-		if !runtimeSessionTranscriptBlank(zero) {
+		if !session.RuntimeSessionTranscriptBlank(zero) {
 			t.Fatal("zero-byte stub must read blank")
 		}
-		if !runtimeSessionTranscriptBlank(filepath.Join(dir, "gone.jsonl")) {
+		if !session.RuntimeSessionTranscriptBlank(filepath.Join(dir, "gone.jsonl")) {
 			t.Fatal("missing file must read blank")
 		}
 	})

@@ -3,6 +3,7 @@ package main
 import (
 	"os"
 	"path/filepath"
+	"reasonix/desktop/internal/desktop/session"
 	"strings"
 	"testing"
 
@@ -22,7 +23,7 @@ func TestFillNodeModelMetaModelFallbackTL1387(t *testing.T) {
 	if err := agent.SaveBranchMeta(sessionPath, meta); err != nil {
 		t.Fatalf("save branch meta: %v", err)
 	}
-	t.Cleanup(func() { metaModelCache = map[string]string{} })
+	t.Cleanup(session.ResetMetaModelCacheForTest)
 
 	app := &App{}
 	node := &ProjectNode{Kind: "topic", SessionPath: sessionPath}
@@ -35,7 +36,7 @@ func TestFillNodeModelMetaModelFallbackTL1387(t *testing.T) {
 	}
 
 	// The cache answers repeat reads without re-reading the sidecar.
-	if got := cachedSessionMetaModel(sessionPath); got != meta.Model {
+	if got := session.CachedSessionMetaModel(sessionPath); got != meta.Model {
 		t.Fatalf("cachedSessionMetaModel = %q, want %q", got, meta.Model)
 	}
 
@@ -56,7 +57,7 @@ func TestFillNodeModelMetaModelFallbackTL1387(t *testing.T) {
 func TestFillNodeModelLiveProbeOutranksSidecarTL1387(t *testing.T) {
 	src := readSourceForTL1387(t, "session_catalog_runtime.go")
 	live := strings.Index(src, "node.ModelRef = ref")
-	fallback := strings.Index(src, "node.MetaModel = cachedSessionMetaModel(node.SessionPath)")
+	fallback := strings.Index(src, "node.MetaModel = session.CachedSessionMetaModel(node.SessionPath)")
 	if live < 0 || fallback < 0 {
 		t.Fatalf("fillNodeModel missing the live stamp or the tl1387 fallback line")
 	}

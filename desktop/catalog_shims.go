@@ -59,3 +59,16 @@ func flushDesktopDerivedCatalogs(ctx context.Context) error {
 func discardTransientBlankSessionArtifacts(path string) bool {
 	return session.DiscardTransientBlankSessionArtifacts(path)
 }
+
+// -- C1b：runtime 纯函数族随件——消费面宽的两名经垫片续用（其余迁入件按 D14
+// 「未导出不留壳」直接改写调用点；实现体在 internal/desktop/session/
+// session_catalog_topic_rows.go，四个路径/标题纯叶子在 project_tree_paths.go，
+// tabs.go 原位改单行委托）--
+
+func normalizeDesktopTopicScope(scope, workspaceRoot string) (string, string) {
+	return session.NormalizeDesktopTopicScope(scope, workspaceRoot)
+}
+
+func projectTopicSortValue(createdAt, lastActivityAt int64, sortMode string) int64 {
+	return session.ProjectTopicSortValue(createdAt, lastActivityAt, sortMode)
+}

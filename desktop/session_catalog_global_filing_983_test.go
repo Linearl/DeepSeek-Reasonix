@@ -1,6 +1,7 @@
 package main
 
 import (
+	"reasonix/desktop/internal/desktop/session"
 	"context"
 	"os"
 	"path/filepath"
@@ -143,13 +144,13 @@ func Test983LiveTopicFiledElsewhereContract(t *testing.T) {
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
-			if got := liveTopicFiledElsewhere(ctx, catalog, tc.paths, tc.reqScope, tc.reqRoot); got != tc.want {
-				t.Fatalf("liveTopicFiledElsewhere(%v, %q, %q) = %v, want %v", tc.paths, tc.reqScope, tc.reqRoot, got, tc.want)
+			if got := session.LiveTopicFiledElsewhere(ctx, catalog, tc.paths, tc.reqScope, tc.reqRoot); got != tc.want {
+				t.Fatalf("session.LiveTopicFiledElsewhere(%v, %q, %q) = %v, want %v", tc.paths, tc.reqScope, tc.reqRoot, got, tc.want)
 			}
 		})
 	}
 	t.Run("nil catalog keeps the row", func(t *testing.T) {
-		if liveTopicFiledElsewhere(ctx, nil, []string{filedProject}, "global", "") {
+		if session.LiveTopicFiledElsewhere(ctx, nil, []string{filedProject}, "global", "") {
 			t.Fatal("nil catalog dropped the row, want keep")
 		}
 	})
