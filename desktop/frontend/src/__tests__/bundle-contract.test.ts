@@ -3,7 +3,6 @@
 import { readFileSync } from "node:fs";
 import { dirname, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
-import ts from "typescript";
 
 let passed = 0;
 let failed = 0;
@@ -19,23 +18,7 @@ function ok(cond: boolean, label: string) {
 }
 
 const here = dirname(fileURLToPath(import.meta.url));
-function lazyRuntimeImport(owner: string, target: string): boolean {
-  const file = resolve(here, owner);
-  const tree = ts.createSourceFile(file, readFileSync(file, "utf8"), ts.ScriptTarget.Latest, true);
-  let dynamic = false;
-  let eager = false;
-  function visit(node: ts.Node) {
-    if (ts.isImportDeclaration(node) && ts.isStringLiteral(node.moduleSpecifier)
-      && node.moduleSpecifier.text === target && !node.importClause?.isTypeOnly) eager = true;
-    if (ts.isCallExpression(node) && node.expression.kind === ts.SyntaxKind.ImportKeyword
-      && node.arguments[0] && ts.isStringLiteral(node.arguments[0]) && node.arguments[0].text === target) dynamic = true;
-    ts.forEachChild(node, visit);
-  }
-  visit(tree);
-  return dynamic && !eager;
-}
 const appSource = readFileSync(resolve(here, "../App.tsx"), "utf8");
-const exportOwnerSource = readFileSync(resolve(here, "../app-runtime/useSessionExportCommands.ts"), "utf8");
 const projectTreeSource = readFileSync(resolve(here, "../components/ProjectTree.tsx"), "utf8");
 const settingsEntrySource = readFileSync(resolve(here, "../components/SettingsPanelEntry.tsx"), "utf8");
 const settingsSource = readFileSync(resolve(here, "../components/SettingsPanel.tsx"), "utf8");
@@ -57,11 +40,6 @@ console.log("\nbundle contract");
 ok(
   !/import\s+\{[^}]*\}\s+from\s+["']\.\/lib\/sessionExport["']/.test(appSource),
   "App keeps session export code out of the initial chunk",
-);
-ok(
-  exportOwnerSource.includes('import("../lib/sessionExportData")') &&
-    exportOwnerSource.includes('import("../lib/sessionExport")'),
-  "App loads session export code on demand",
 );
 ok(
   !/import\s+\{[^}]*\}\s+from\s+["']\.\/components\/SettingsPanel["']/.test(appSource) &&

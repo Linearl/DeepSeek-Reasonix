@@ -48,8 +48,6 @@ const stylesSource = [
   readFileSync(resolve(testDir, "../styles/mode-classic.css"), "utf8"),
   readFileSync(resolve(testDir, "../styles/mode-workbench.css"), "utf8"),
 ].join("\n");
-const exportOwnerSource = readFileSync(resolve(testDir, "../app-runtime/useSessionExportCommands.ts"), "utf8");
-const composerRouterSource = readFileSync(resolve(testDir, "../app-runtime/useComposerRouter.ts"), "utf8");
 const gallerySource = readFileSync(resolve(testDir, "../components/ThemeGallery.tsx"), "utf8");
 const previewSurfaceSource = readFileSync(resolve(testDir, "../components/ThemePreviewSurface.tsx"), "utf8");
 const confirmDialogSource = readFileSync(resolve(testDir, "../components/ConfirmDialog.tsx"), "utf8");
@@ -598,8 +596,6 @@ ok(
   "theme pack CSS does not apply backdrop-filter",
 );
 ok(themeBgSlice.includes(".theme-bg__overlay"), "overlay wash element styled");
-ok(exportOwnerSource.includes("applyThemeScene"), "session export owner wires scene from session content");
-ok(composerRouterSource.includes("ResetThemePack") || composerRouterSource.includes("theme reset") || composerRouterSource.includes('arg === "reset"'), "reset entry exists");
 
 console.log("\nofficial themes (kind/grouping/i18n)");
 

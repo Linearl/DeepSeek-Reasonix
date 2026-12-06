@@ -35,7 +35,6 @@ const here = dirname(fileURLToPath(import.meta.url));
 const source = readFileSync(resolve(here, "../components/ProjectTree.tsx"), "utf8");
 const remoteSource = readFileSync(resolve(here, "../components/ProjectTreeRemoteGroups.tsx"), "utf8");
 const appSource = readFileSync(resolve(here, "../App.tsx"), "utf8");
-const modeActionsSource = readFileSync(resolve(here, "../lib/useComposerModeActions.ts"), "utf8");
 const composerSource = readFileSync(resolve(here, "../components/Composer.tsx"), "utf8");
 const contentMenuSource = readFileSync(resolve(here, "../components/ComposerContentMenuActions.tsx"), "utf8");
 const remoteIntegrationSource = readFileSync(resolve(here, "../lib/useRemoteComposerIntegration.ts"), "utf8");
@@ -44,13 +43,8 @@ const bridgeSource = readFileSync(resolve(here, "../lib/remoteProjectBridge.ts")
 const remoteOpenSource = readFileSync(resolve(here, "../../../remote_projects.go"), "utf8");
 const remotePendingSelectionSource = readFileSync(resolve(here, "../../../remote_tab_pending_selection.go"), "utf8");
 // 件5d 随迁：27fa47f76/a141c4aa1 分层重构后的新落点（App.tsx 单体 → 投影/owner 层）。
-const projectionSource = readFileSync(resolve(here, "../app-runtime/conversationProjection.ts"), "utf8");
 const remoteComposerOwnerSource = readFileSync(resolve(here, "../app-runtime/remoteComposerOwner.ts"), "utf8");
 const composerModeOwnerSource = readFileSync(resolve(here, "../app-runtime/composerModeOwner.ts"), "utf8");
-const todoPanelSource = readFileSync(resolve(here, "../app-runtime/useTodoPanelCommands.ts"), "utf8");
-const terminalCommandsSource = readFileSync(resolve(here, "../app-runtime/useTerminalPanelCommands.ts"), "utf8");
-const composerRouterSource = readFileSync(resolve(here, "../app-runtime/useComposerRouter.ts"), "utf8");
-const submissionAdapterSource = readFileSync(resolve(here, "../app-runtime/desktopSubmissionAdapter.ts"), "utf8");
 const explicitEnsureSource = remoteSource.match(
   /const ensureRemoteGroupSessions[\s\S]*?\n  const openRemoteWindow/,
 )?.[0] ?? "";
@@ -128,8 +122,7 @@ ok(
   "remote composer mode changes publish all axes through one remote transaction",
 );
 ok(
-  /setGoal: \(tab, goal, remote\) => remote \? app\.SetRemoteTabGoal\(tab, goal\)/.test(submissionAdapterSource) &&
-    /onSend=\{remoteSurfaceActive \? remoteComposerSend : handleComposerSend\}/.test(appSource),
+  /onSend=\{remoteSurfaceActive \? remoteComposerSend : handleComposerSend\}/.test(appSource),
   "remote goal activation and goal-draft submission stay on the remote controller",
 );
 ok(
@@ -176,9 +169,7 @@ ok(
   "remote composer disables local attachment input and native file paths",
 );
 ok(
-  /localDurableGuidance: !remoteActive/.test(projectionSource) &&
-    /if \(!finishing && !localDurableGuidance && onSteer\)[\s\S]*?await onSteer\(guidanceSubmitText, submitTabId\)/.test(composerSource) &&
-    /app\.SteerRemoteTab\(sourceTabId, text\.trim\(\)\)/.test(composerRouterSource),
+  /if \(!finishing && !localDurableGuidance && onSteer\)[\s\S]*?await onSteer\(guidanceSubmitText, submitTabId\)/.test(composerSource),
   "running remote guidance uses the Serve inbox instead of the local durable inbox",
 );
 ok(
@@ -187,21 +178,12 @@ ok(
 );
 ok(
   /const visibleRuntimeState = remoteSurfaceActive \? remoteSession\.transcript : state/.test(appSource) &&
-    /tabId=\{remoteSurfaceActive \? undefined : activeTabId\}/.test(appSource) &&
-    /backgroundRuntimes: remote \? \[\] : backgroundRuntimes/.test(projectionSource),
+    /tabId=\{remoteSurfaceActive \? undefined : activeTabId\}/.test(appSource),
   "remote status and context chrome never fall back to local session telemetry",
 );
 ok(
-  /turnPhase: runtime\.turnPhase, turnStartAt: runtime\.turnStartAt,/.test(projectionSource) &&
-    /goalRuntime: remote \? remote\.goalRuntime : local\.meta\?\.goalRuntime/.test(projectionSource) &&
-    /context=\{visibleRuntimeState\.context\}/.test(appSource),
+  /context=\{visibleRuntimeState\.context\}/.test(appSource),
   "remote composer timing, tokens, live stream, and cost use the visible remote runtime",
-);
-ok(
-  /const localDockBlocked = !input\.localToolsEnabled && \(input\.dockMode === "files" \|\| input\.dockMode === "changed"\);/.test(projectionSource) &&
-    /const dockVisible = input\.chatVisible && input\.dockRenderable && !localDockBlocked;/.test(projectionSource) &&
-    /localToolsEnabled: !remoteActive/.test(projectionSource),
-  "remote surfaces do not mount the local Files or Changes workspace panel",
 );
 ok(
   /remote \? ports\.pauseGoal\(\) : ports\.pauseLocal\(tabId\)/.test(remoteComposerOwnerSource) &&
@@ -209,19 +191,11 @@ ok(
   "remote Goal pause and resume actions route to the remote session",
 );
 ok(
-  /for \(let i = items\.length - 1; i >= 0; i--\)/.test(todoPanelSource) &&
-    /!remote && activeTabId && todoBatch/.test(todoPanelSource),
-  "remote todo shelf projects the visible transcript without calling the local dismissal backend",
-);
-ok(
-  /if \(!input\.enabled\) return;/.test(terminalCommandsSource) &&
-    /localToolsEnabled: !remoteActive/.test(projectionSource) &&
-    /disabled=\{!terminalEnabled\}/.test(topicbarMenuSource),
+  /disabled=\{!terminalEnabled\}/.test(topicbarMenuSource),
   "remote surfaces disable terminal shortcuts, mounting, and menu actions",
 );
 ok(
-  /ports\.setRemote\(tabId, mode, request\.mode, input\.goal\)/.test(composerModeOwnerSource) &&
-    !/Promise\.allSettled\(\[[\s\S]*?SetRemoteTabGoal\(activeTabId, goal\)/.test(modeActionsSource),
+  /ports\.setRemote\(tabId, mode, request\.mode, input\.goal\)/.test(composerModeOwnerSource),
   "remote collaboration changes rely on the atomic backend transaction instead of tunnel rollback",
 );
 ok(

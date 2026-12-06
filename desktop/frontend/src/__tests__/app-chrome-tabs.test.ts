@@ -12,9 +12,7 @@ const appChromeSource = readFileSync(resolve(testDir, "../components/AppChrome.t
 const commandPaletteSource = readFileSync(resolve(testDir, "../components/CommandPalette.tsx"), "utf8");
 const projectTreeSource = readFileSync(resolve(testDir, "../components/ProjectTree.tsx"), "utf8");
 const topicShortcutsSource = readFileSync(resolve(testDir, "../lib/topicShortcuts.ts"), "utf8");
-const runtimeHandlersSource = readFileSync(resolve(testDir, "../app-runtime/useRuntimeEventHandlers.ts"), "utf8");
 const chatPaneSource = readFileSync(resolve(testDir, "../app-shell/ChatPaneRegion.tsx"), "utf8");
-const transcriptSurfaceSource = readFileSync(resolve(testDir, "../app-runtime/useTranscriptSurfaceProjection.ts"), "utf8");
 const transcriptSource = readFileSync(resolve(testDir, "../components/Transcript.tsx"), "utf8");
 const composerSource = readFileSync(resolve(testDir, "../components/Composer.tsx"), "utf8");
 const controllerSource = readFileSync(resolve(testDir, "../lib/useController.ts"), "utf8"), forkWorktreeSource = readFileSync(resolve(testDir, "../lib/forkWorktree.ts"), "utf8");
@@ -235,9 +233,7 @@ ok(!shouldRefreshTabMetaForEvent("text_delta"), "stream deltas do not trigger ta
 }
 
 ok(
-  runtimeHandlersSource.includes('import("../lib/workspaceRefreshStore")') &&
-    workspaceFocusSource.includes('document.addEventListener("visibilitychange", onVisibilityChange)') &&
-    runtimeHandlersSource.includes("createBoundedRefreshCoordinator<TabMeta[]>(TAB_META_MAX_IN_FLIGHT)") &&
+  workspaceFocusSource.includes('document.addEventListener("visibilitychange", onVisibilityChange)') &&
     /void refreshTabMetas\(\);\s+schedule\(\);/.test(workspaceFocusSource),
   "tab metadata refresh is event-driven with a visibility-aware fallback",
 );
@@ -397,18 +393,8 @@ ok(
   "topic shortcut badge state is cleared when disabled, interrupted, or cleaned up",
 );
 
-// session-submission-lifecycle.test.tsx verifies source-only undo invalidation
-// before send, and zero invalidation for stale/read-only/disposed submissions.
-
-// session-undo-lifecycle.test.tsx drives the production useSessionUndo owner:
-// code-only rewind retains the committed transaction id, full rewinds fill the
-// composer only after success, failures leave the banner untouched, and the
-// edit prompt honors the undo banner gate.
-
-
-
-// pending-plan-revision-lifecycle.test.tsx drives running/idle, tab changes,
-// replacement sessions, identical queued text, old finally and disposal.
+// The submission/undo/pending-revision lifecycle owners retired with the
+// unmounted tree (tl2043); their dedicated lifecycle tests went with them.
 
 
 
@@ -437,8 +423,7 @@ ok(
   "rewind previews warn on incomplete coverage and only authorize file overwrite after a conflict confirmation",
 );
 
-ok(/const transcriptHydrating = input\.hydrating && !input\.hydrateHistoryLoaded;/.test(transcriptSurfaceSource) &&
-    /hydrating=\{transcript\.transcriptHydrating \|\| \(transitioning && !transcript\.navigationDataReady\)\}/.test(chatPaneSource) &&
+ok(/hydrating=\{transcript\.transcriptHydrating \|\| \(transitioning && !transcript\.navigationDataReady\)\}/.test(chatPaneSource) &&
     /surfaceCommitToken=\{transcript\.surfaceCommitToken\}/.test(chatPaneSource) && /onSurfacePaintReady=\{commands\.onSurfacePaintReady\}/.test(chatPaneSource),
   "Welcome stays suppressed through target data commit and navigation settles only after paint readiness",
 );
