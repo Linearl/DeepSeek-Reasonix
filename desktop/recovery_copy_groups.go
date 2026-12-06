@@ -4,7 +4,6 @@ import (
 	"encoding/json"
 	"os"
 	"path/filepath"
-	"sort"
 	"strings"
 	"time"
 
@@ -72,54 +71,9 @@ type RecoveryCopyGroupView struct {
 	Copies       []RecoveryCopyView `json:"copies"`
 }
 
-// ListRecoveryCopyGroups lists conversations that have recovery copies beside them.
-//
-// It scans the disk rather than asking the catalog on purpose. The point of the
-// panel is reclaiming space, so it has to see what is actually on disk - including
-// copies the catalog never indexed and copies whose canonical transcript is gone,
-// which is precisely the state a cleanup has to be able to describe.
-//
-// This stays cheap: it reads names, sizes and the small meta sidecars only, never
-// transcripts.
-func (a *App) ListRecoveryCopyGroups() ([]RecoveryCopyGroupView, error) {
-	groups := []RecoveryCopyGroupView{}
-	for _, dir := range recoveryScanDirectories() {
-		found, err := recoveryCopyGroupsIn(dir)
-		if err != nil {
-			// A directory that cannot be read must not fail the whole panel: the
-			// other projects still have something to show.
-			continue
-		}
-		groups = append(groups, found...)
-	}
-	sort.Slice(groups, func(i, j int) bool {
-		if len(groups[i].Copies) != len(groups[j].Copies) {
-			return len(groups[i].Copies) > len(groups[j].Copies)
-		}
-		return groups[i].MainLabel < groups[j].MainLabel
-	})
-	return groups, nil
-}
 
-// ScanRecoveryCopyGroup measures one conversation's copies: how many messages each
-// holds and how much of that the canonical transcript already covers.
-//
-// Kept out of the listing because it opens every transcript, which is slow enough
-// to be worth asking for.
-func (a *App) ScanRecoveryCopyGroup(mainPath string) (RecoveryCopyGroupView, error) {
-	dir := filepath.Dir(mainPath)
-	if group, ok := recoveryCopyGroupFor(dir, mainPath); ok {
-		return group, nil
-	}
-	// The copy may live beside a transcript under a different name than first
-	// assumed; fall back to reporting the group as it currently reads.
-	return RecoveryCopyGroupView{
-		MainPath:  mainPath,
-		MainLabel: recoveryDisplayName(mainPath),
-		Directory: dir,
-		Copies:    []RecoveryCopyView{},
-	}, nil
-}
+
+
 
 // recoveryScanDirectories lists the session directories that can hold copies: the
 // shared one plus one per project. A missing parent is not an error.

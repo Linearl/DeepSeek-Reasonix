@@ -1,14 +1,7 @@
 package main
 
 import (
-	"errors"
-	"fmt"
-	"log/slog"
-	"os"
-	"path/filepath"
 
-	"reasonix/internal/agent"
-	"reasonix/internal/botruntime"
 )
 
 // 任务 1368 线2：版本副本面板的「删除选中对话」——整对话级清除。
@@ -43,84 +36,4 @@ type DeleteConversationReport struct {
 	CopiesArchived int `json:"copiesArchived"`
 }
 
-// DeleteConversationWithCopies archives one conversation and every recovery
-// copy beside it.
-//
-// The path resolves through the same known-session-dirs gate as
-// DeleteRecoveryBranch, so a path from the versions panel (any scanned session
-// directory, not just the active tab's) is accepted while an arbitrary
-// filesystem path is refused. The copies themselves are enumerated against the
-// session path's own parent (tl1414) so the lookup and the trash gate see the
-// scan face's spelling, not the gate's folded one.
-func (a *App) DeleteConversationWithCopies(mainPath string) (DeleteConversationReport, error) {
-	report := DeleteConversationReport{}
-	_, sessionPath, err := a.sessionDirForPath(mainPath)
-	if err != nil {
-		return report, friendlySessionFileError(err)
-	}
 
-	// ① Archive the copies first (see ordering note above). Each copy walks
-	// the same locked path as DeleteRecoveryBranch: dual-open refusal, forced
-	// archive into the recoverable .trash, then the same cache hygiene. One
-	// unreadable copy aborts the whole conversation delete — a partial
-	// "conversation deleted but copies left behind" is exactly the state this
-	// button exists to end.
-	//
-	// tl1414: enumerate and trash against the session path's own parent
-	// spelling — the same string the panel scanned — not the gate-resolved
-	// `dir`. On Windows the two spellings differ by case (scan face = on-disk
-	// name, gate = WorkspaceSlug's folded form); a byMain lookup keyed by one
-	// and probed with the other misses silently, so the copies survived a
-	// "successful" delete with CopiesArchived=0.
-	copyDir := filepath.Dir(sessionPath)
-	byMain, _, err := recoveryCopiesByMain(copyDir)
-	if err != nil {
-		return report, friendlySessionFileError(fmt.Errorf("could not list recovery copies: %w", err))
-	}
-	for _, copy := range byMain[sessionPath] {
-		copyPath := copy.Path
-		if err := func() error {
-			defer a.lockRuntimeMutation("delete-conversation-copy")()
-			a.sessionRemovalMu.Lock()
-			defer a.sessionRemovalMu.Unlock()
-			if a.sessionOpenInAnyTab(copyPath) {
-				return errSessionBusyElsewhere
-			}
-			if err := agent.TrashRecoveryBranchForced(copyPath, copyDir); err != nil {
-				if errors.Is(err, agent.ErrSessionLeaseHeld) {
-					return errSessionBusyElsewhere
-				}
-				return err
-			}
-			return nil
-		}(); err != nil {
-			return report, friendlySessionFileError(err)
-		}
-		if err := botruntime.ForgetAutoSessionMappingsForPath(copyPath); err != nil {
-			slog.Warn("desktop: failed to clear auto bot session mapping", "err", err)
-		}
-		if freed, ok := agent.InvalidateSessionGraph(copyPath); ok {
-			slog.Info("desktop: invalidated session graph cache on conversation delete",
-				"path", copyPath, "freed_bytes", freed)
-		}
-		a.removeSessionCatalogPath(copyPath, "conversation_deleted_with_copies")
-		report.CopiesArchived++
-	}
-
-	// ② The main transcript: the existing whole-session delete carries the
-	// runtime teardown, the trash move of the transcript plus every sidecar
-	// (the v3 versions live inside the event log, so they leave together),
-	// the topic convergence and the tree refresh. An orphan group (main
-	// already gone) has nothing left to remove here.
-	if _, err := os.Stat(sessionPath); err != nil {
-		if !os.IsNotExist(err) {
-			return report, friendlySessionFileError(err)
-		}
-	} else {
-		if err := a.deleteSession(sessionPath); err != nil {
-			return report, err
-		}
-		report.MainTrashed = true
-	}
-	return report, nil
-}

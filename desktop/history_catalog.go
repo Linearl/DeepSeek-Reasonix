@@ -9,7 +9,6 @@ import (
 	"time"
 
 	"reasonix/internal/config"
-	"reasonix/internal/history"
 	"reasonix/internal/historycatalog"
 	"reasonix/internal/provider"
 	"reasonix/internal/sessioncatalog"
@@ -75,15 +74,7 @@ type HistoryIndexChangedV1 struct {
 	Reason   string   `json:"reason"`
 }
 
-func (a *App) registerHistoryIndexEvents() {
-	history.RegisterCatalogObserver(func(status historycatalog.Status, roots []string, reason string) {
-		if roots == nil {
-			roots = []string{}
-		}
-		a.emitRuntimeEvent("history-index:changed-v1", HistoryIndexChangedV1{Revision: status.Revision,
-			Indexed: status.Indexed, Total: status.Total, Pending: status.Pending, Roots: roots, Reason: reason})
-	})
-}
+
 
 type HistorySearchPage struct {
 	Items       []HistorySearchHit `json:"items"`
@@ -159,80 +150,9 @@ func sessionMetaFromCatalog(record sessioncatalog.SessionRecord, current, open b
 		RecoveryCanonical: record.RecoveryCanonical}
 }
 
-func (a *App) ListHistorySessions(req HistorySessionPageRequest) HistorySessionPage {
-	out := HistorySessionPage{Items: []SessionMeta{}}
-	catalog := a.sessionCatalog.Load()
-	if catalog == nil {
-		out.Partial = true
-		return out
-	}
-	limit := req.Limit
-	if limit <= 0 {
-		limit = 50
-	}
-	if limit > 200 {
-		limit = 200
-	}
-	statusFilter := strings.TrimSpace(req.Status)
-	needRuntimeFilter := statusFilter == "open" || statusFilter == "current"
-	_, overlays := a.catalogRuntimeOverlays()
-	active := a.activeSessionPath(a.activeSessionDir())
-	cursor := req.Cursor
-	for {
-		page, err := catalog.ListSessions(a.bootContext(), sessioncatalog.SessionPageRequest{
-			Scope: req.Scope, WorkspaceRoot: req.WorkspaceRoot, Cursor: cursor, Limit: limit,
-			Query: req.Query, TimeFilter: req.TimeFilter,
-		})
-		if err != nil {
-			out.Partial = true
-			return out
-		}
-		out.Revision = page.Revision
-		if page.StaleCursor {
-			out.StaleCursor = true
-			return out
-		}
-		for i, record := range page.Items {
-			overlay := overlays[sessionRuntimeKey(record.Path)]
-			// Match frontend HistoryPanel: "open" means open-but-not-current.
-			if statusFilter == "open" && (!overlay.open || record.Path == active) {
-				continue
-			}
-			if statusFilter == "current" && record.Path != active {
-				continue
-			}
-			out.Items = append(out.Items, sessionMetaFromCatalog(record, record.Path == active, overlay.open))
-			if len(out.Items) == limit {
-				if i+1 < len(page.Items) || page.NextCursor != "" {
-					out.NextCursor = sessioncatalog.CursorAfter(page.Revision, record.LastActivityAt, record.Path)
-				}
-				status := catalog.Status()
-				out.Partial = status.State != sessioncatalog.StateReady || status.Indexed < status.Total
-				return out
-			}
-		}
-		if !needRuntimeFilter {
-			// No post-filter: a single catalog page is the whole result page.
-			out.NextCursor = page.NextCursor
-			break
-		}
-		if page.NextCursor == "" {
-			out.NextCursor = ""
-			break
-		}
-		cursor = page.NextCursor
-	}
-	status := catalog.Status()
-	out.Partial = status.State != sessioncatalog.StateReady || status.Indexed < status.Total
-	return out
-}
 
-func (a *App) GetHistoryIndexStatus() HistoryIndexStatus {
-	if catalog := history.SharedCatalog(); catalog != nil {
-		return catalog.Status()
-	}
-	return HistoryIndexStatus{State: "opening", Pending: 1, Mode: "memory"}
-}
+
+
 
 func decodeHistoryCursor(encoded string) (*historySearchCursor, error) {
 	if strings.TrimSpace(encoded) == "" {
@@ -275,47 +195,7 @@ func desktopHistoryText(messages []provider.Message, candidate historycatalog.Ca
 	}
 }
 
-func (a *App) SearchHistoryContent(req HistorySearchRequest) HistorySearchPage {
-	status := a.GetHistoryIndexStatus()
-	out := HistorySearchPage{Items: []HistorySearchHit{}, Status: status, Revision: status.Revision,
-		Partial: status.State != "ready" || status.Pending > 0 || (status.Total > 0 && status.Indexed < status.Total)}
-	catalog := history.SharedCatalog()
-	if catalog == nil || strings.TrimSpace(req.Query) == "" {
-		return out
-	}
-	cursor, err := decodeHistoryCursor(req.Cursor)
-	if err != nil {
-		return out
-	}
-	if cursor != nil && cursor.Revision != status.Revision {
-		out.StaleCursor = true
-		return out
-	}
-	limit := req.Limit
-	if limit <= 0 {
-		limit = 50
-	}
-	if limit > 200 {
-		limit = 200
-	}
-	kinds := req.Kinds
-	if len(kinds) == 0 {
-		kinds = []string{"user_text", "assistant_text", "tool_input", "tool_error"}
-	}
-	var after *historycatalog.SearchCursor
-	if cursor != nil {
-		after = &historycatalog.SearchCursor{Rank: cursor.Rank, SessionPath: cursor.Path, MessageIndex: cursor.Message,
-			PartIndex: cursor.Part, RowID: cursor.RowID}
-	}
-	// Keep pulling FTS candidates until the filtered page is full.
-	items, nextCursor, lastErr := a.collectHistorySearchItems(req, catalog, kinds, historySearchRootFilter(a, req), after, limit, status.Revision)
-	if lastErr != "" {
-		out.Status.LastError = lastErr
-		return out
-	}
-	out.Items, out.NextCursor = items, nextCursor
-	return out
-}
+
 
 func historyTimeMatches(timestamp int64, filter string) bool {
 	if strings.TrimSpace(filter) == "" || filter == "all" {
@@ -336,42 +216,7 @@ func historyTimeMatches(timestamp int64, filter string) bool {
 	}
 }
 
-func (a *App) GetHistorySearchContext(req HistorySearchContextRequest) []HistorySearchContextLine {
-	var options history.Options
-	bestLength := -1
-	for _, root := range historyCatalogRoots(a.sessionCatalogTargets()) {
-		if !desktopHistoryPathWithin(req.SessionPath, root.Path) || len(root.Path) <= bestLength {
-			continue
-		}
-		bestLength = len(root.Path)
-		options = history.Options{}
-		switch {
-		case root.Archive:
-			options.ArchiveDir = root.Path
-		case root.Subagents:
-			options.SessionDir = filepath.Dir(root.Path)
-		default:
-			options.SessionDir = root.Path
-		}
-	}
-	if bestLength < 0 {
-		return []HistorySearchContextLine{}
-	}
-	searcher := history.NewSearcher(options)
-	lines, err := searcher.Around(a.bootContext(), history.AroundRequest{SessionPath: req.SessionPath, MessageIndex: req.MessageIndex, Before: req.Before, After: req.After})
-	if err != nil {
-		return []HistorySearchContextLine{}
-	}
-	out := make([]HistorySearchContextLine, 0, len(lines))
-	for _, line := range lines {
-		role := ""
-		if fields := strings.Fields(line.Text); len(fields) > 1 {
-			role = strings.TrimSuffix(fields[1], "]")
-		}
-		out = append(out, HistorySearchContextLine{Index: line.Index, Role: role, Text: line.Text})
-	}
-	return out
-}
+
 
 func desktopHistoryPathWithin(path, root string) bool {
 	absPath, err := filepath.Abs(filepath.Clean(strings.TrimSpace(path)))
@@ -386,9 +231,4 @@ func desktopHistoryPathWithin(path, root string) bool {
 	return err == nil && (rel == "." || (rel != ".." && !strings.HasPrefix(rel, ".."+string(filepath.Separator))))
 }
 
-func (a *App) RebuildHistoryIndex() error {
-	if a == nil || a.shuttingDown.Load() {
-		return errors.New("application is shutting down")
-	}
-	return history.RebuildSharedCatalog(a.bootContext(), historyCatalogRoots(a.sessionCatalogTargets()))
-}
+
