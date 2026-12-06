@@ -278,6 +278,14 @@ func (a *Agent) beginToolRecovery(ctx context.Context, p *toolCallPlan) error {
 			a.sess.conversation.setToolRecoveryRecord(p.call.ID, r)
 			return err
 		}
+	} else {
+		// tl2056: the start record failing to persist used to be silent; the
+		// finished record would then have no durable begin evidence at all.
+		slog.Error("agent: tool recovery record persist failed",
+			"session", a.recoveryLogSessionName(),
+			"call", p.call.ID,
+			"tool", p.call.Name,
+			"state", string(r.State))
 	}
 	if err := a.emitToolStarted(p.call); err != nil {
 		r.State = provider.ToolRunNotStarted
@@ -327,7 +335,16 @@ func (a *Agent) finishToolRecovery(ctx context.Context, call provider.ToolCall, 
 	// An explicit tool error proves failure, not absence of partial effects.
 	r.FinishedAt = time.Now().UnixMilli()
 	r.ResultDigest = recoveryDigest([]byte(out.output))
-	a.sess.conversation.setToolRecoveryRecord(call.ID, *r)
+	// tl2056: a failed record persist is exactly the silent 48-minute shape the
+	// incident report demanded a greppable ERROR for — never swallow it.
+	if !a.sess.conversation.setToolRecoveryRecord(call.ID, *r) {
+		slog.Error("agent: tool recovery record persist failed",
+			"session", a.recoveryLogSessionName(),
+			"call", call.ID,
+			"tool", call.Name,
+			"state", string(r.State))
+		return
+	}
 	if !r.ReadOnly && unresolvedToolRecord(*r) {
 		var turnMs int64
 		if started := a.turn.budget.started; !started.IsZero() {
@@ -341,6 +358,13 @@ func (a *Agent) finishToolRecovery(ctx context.Context, call provider.ToolCall, 
 			"duration_ms", r.FinishedAt-r.StartedAt,
 			"turn_duration_ms", turnMs,
 			"state", string(r.State))
+	}
+	// tl2056: an unresolved record has exactly one future settler — the next
+	// turn's begin (settlePairedTranscriptResults). If no next turn ever comes
+	// (stop force-grace killed the turn: the 20261206 incident), the watchdog
+	// is the backstop that keeps the window bounded and loud.
+	if unresolvedToolRecord(*r) {
+		a.armToolSettleWatchdog(call.ID)
 	}
 }
 
@@ -432,6 +456,13 @@ func (a *Agent) autoResolveSideEffectFreeRecord(r provider.ToolCallRecord) {
 	resolved.ResolutionSource = "host"
 	resolved.ResolvedAt = time.Now().UnixMilli()
 	if !a.sess.conversation.setToolRecoveryRecord(r.Identity.CallID, resolved) {
+		// tl2056: a lost auto-resolution would resurrect the record as
+		// unresolved on the next read — loud, not silent.
+		slog.Error("agent: tool recovery record persist failed",
+			"session", a.recoveryLogSessionName(),
+			"call", r.Identity.CallID,
+			"state", string(resolved.State),
+			"resolution", sideEffectFreeResolution)
 		return
 	}
 	name := strings.TrimSpace(r.Identity.CanonicalTool)
