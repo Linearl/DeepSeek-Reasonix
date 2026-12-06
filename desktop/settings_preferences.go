@@ -145,6 +145,11 @@ func (a *App) SetDesktopLayoutStyle(style string) error {
 	}); err != nil {
 		return err
 	}
+	// tl2064: the theme-mode usage signal rides the existing beacon counters
+	// channel (no second channel): one bounded count per committed switch, the
+	// bucket naming the mode switched TO. It persists in the counters state
+	// file and ships with the next launch's counters payload.
+	recordBeaconCounter("layout_switch", normalized, 1)
 	if singleSurfaceLayoutStyle(normalized) {
 		return a.applySingleSurfaceTabPolicy()
 	}

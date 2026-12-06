@@ -32,13 +32,16 @@ import (
 //	daily    once per calendar day (claim file written only on success),
 //	counters bounded (signal, bucket) counts accumulated since the last drain.
 //
-// Every payload carries exactly the §四 fields: a random install id, the
-// version, platform (os/arch), surface, and a timestamp — never conversation,
-// keys, paths, or host identity. The send side is fail-closed: release-build
-// format, CI, DO_NOT_TRACK, REASONIX_TELEMETRY, or the settings switch
-// ([desktop].beacon_telemetry, default on — user decision A) each silence
-// every payload on its own. This channel is unrelated to the retired upstream
-// telemetry/metrics surfaces (tl1665): those getters stay hard-wired false.
+// Every payload carries exactly the §四 fields (tl2064 extended the set by
+// one): a random install id, the version, platform (os/arch), surface, the
+// theme-mode bucket (workbench|classic|unknown — the desktop layout
+// preference, the fork's own naming for the mode the receiver groups usage
+// on), and a timestamp — never conversation, keys, paths, or host identity.
+// The send side is fail-closed: release-build format, CI, DO_NOT_TRACK,
+// REASONIX_TELEMETRY, or the settings switch ([desktop].beacon_telemetry,
+// default on — user decision A) each silence every payload on its own. This
+// channel is unrelated to the retired upstream telemetry/metrics surfaces
+// (tl1665): those getters stay hard-wired false.
 //
 // Sends ride the jitter window (0..beaconJitterMax, uniform) so a single
 // endpoint sees launches spread out instead of a boot-time spike; the gate is
@@ -97,13 +100,15 @@ var installIDRandRead = rand.Read
 
 // beaconEnvelope is the §四 field set shared by all three payloads. The JSON
 // names are the plan's snake_case names verbatim (the receiver validates
-// against them).
+// against them). Theme is the tl2064 addition: the theme-mode bucket the
+// receiver groups workbench/classic usage share on.
 type beaconEnvelope struct {
 	Event     string `json:"event"`
 	InstallID string `json:"install_id"`
 	Version   string `json:"version"`
 	Platform  string `json:"platform"`
 	Surface   string `json:"surface"`
+	Theme     string `json:"theme"`
 	TS        string `json:"ts"`
 }
 
@@ -229,6 +234,25 @@ func beaconChannelBucket() string {
 	}
 }
 
+// beaconThemeValue collapses the desktop layout preference into the bounded
+// theme-mode set the receiver groups on (tl2064: workbench vs classic usage
+// share, the fork's "主题模式"). The config getter already normalizes every
+// hand-edited or unknown raw value, so workbench and classic are the only
+// live outputs; unknown covers the no-config path so the field can never go
+// out empty, and a defensive default arm keeps a future getter change from
+// inventing a value the server has never heard of.
+func beaconThemeValue(cfg *config.Config) string {
+	if cfg == nil {
+		return "unknown"
+	}
+	switch style := cfg.DesktopLayoutStyle(); style {
+	case "classic", "workbench":
+		return style
+	default:
+		return "unknown"
+	}
+}
+
 // sendBeacons is the startup entry: schedule one beacon round after the
 // jitter window. It never blocks startup and never writes on the way out —
 // if the process exits during the wait the round is silently dropped and the
@@ -283,6 +307,13 @@ func (a *App) deliverBeacons() {
 		slog.Warn("desktop: beacon round skipped", "reason", "install id unavailable", "stage", "install_id", "err", err)
 		return
 	}
+	// tl2064: the theme-mode bucket reads the persisted preference (config is
+	// the only truth; no UI state). A load failure degrades to the unknown
+	// bucket — the beacon never blocks or errors on its own bookkeeping.
+	cfg, err := config.Load()
+	if err != nil {
+		cfg = nil
+	}
 	// Counters first: claim the accumulated counts so a crashed send cannot
 	// double-report, then ship them at the end (after the fold-back decision).
 	drained := drainBeaconCounters()
@@ -297,6 +328,7 @@ func (a *App) deliverBeacons() {
 		// back 422, verified live 2026-12-04). Platform stays content-free.
 		Platform: runtime.GOOS + "-" + runtime.GOARCH,
 		Surface:  "desktop",
+		Theme:    beaconThemeValue(cfg),
 		TS:       time.Now().UTC().Format(time.RFC3339),
 	}
 	_ = postBeacon(a.bootContext(), "boot", envelope)
