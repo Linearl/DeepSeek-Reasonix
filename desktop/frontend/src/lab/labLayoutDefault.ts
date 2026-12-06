@@ -178,8 +178,10 @@ export const LAB_LAYOUT_DEFAULT: StrictLabLayout = {
             { id: "budgetControl", labelKey: "settings.contextBudget", tier: "recommended" },
             { id: "compressOpt", labelKey: "settings.proactiveCompact", tier: "recommended" },
             // tl1787 件⑤/A：tl1397/tl1419 ranges 主动局部压缩两行（此前 Go
-            // 渲染表已登记、前端无处挂——设置页入口落地，未稳定档）。
-            { id: "rangesCompact", labelKey: "settings.rangesCompact", tier: "unstable" },
+            // 渲染表已登记、前端无处挂——设置页入口落地）。
+            // 20261206（包141 随件）：rangesCompact 升推荐（用户拍板，yaml≡default
+            // 双登记同步翻，562 卡灯一致性门照守；modelRangesCompact 不动）。
+            { id: "rangesCompact", labelKey: "settings.rangesCompact", tier: "recommended" },
             { id: "modelRangesCompact", labelKey: "settings.modelRangesCompact", tier: "unstable" },
             { id: "cacheTuning", labelKey: "settings.cacheTuning", tier: "optional" },
             // tl1309：乐观并行（原独立卡，推荐档，并入本卡尾部；pane 内
