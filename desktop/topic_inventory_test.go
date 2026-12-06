@@ -17,6 +17,7 @@ import (
 	"encoding/json"
 	"os"
 	"path/filepath"
+	"reasonix/desktop/internal/desktop/session"
 	"strings"
 	"testing"
 	"time"
@@ -81,7 +82,7 @@ func TestReconcileTopicInventoryReportsMismatches(t *testing.T) {
 	}
 	syncMetadata := func() {
 		t.Helper()
-		if err := app.syncSessionCatalogMetadata(context.Background(), catalog); err != nil {
+		if err := syncSessionCatalogMetadata(app, context.Background(), catalog); err != nil {
 			t.Fatalf("sync session catalog metadata: %v", err)
 		}
 	}
@@ -204,7 +205,6 @@ func TestBlankTopicRuntimeVisibilityIsDeterministic(t *testing.T) {
 // opposing inputs (renamed, pinned, running, has turns or preview) must all
 // keep the row.
 func TestOrdinaryTreeHidesBlankShellIsPure(t *testing.T) {
-	app := NewApp()
 	renamed := blankShellTopic()
 	renamed.Title = "恢复你好"
 	pinned := blankShellTopic()
@@ -238,7 +238,7 @@ func TestOrdinaryTreeHidesBlankShellIsPure(t *testing.T) {
 	}
 	for _, tc := range cases {
 		for range 5 {
-			if got := app.ordinaryTreeHidesBlankShell(tc.topic, tc.running); got != tc.wantHide {
+			if got := session.OrdinaryTreeHidesBlankShell(tc.topic, tc.running); got != tc.wantHide {
 				t.Fatalf("%s: ordinaryTreeHidesBlankShell = %v, want %v (verdict must be identical on every call)", tc.name, got, tc.wantHide)
 			}
 		}

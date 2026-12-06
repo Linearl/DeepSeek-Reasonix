@@ -92,7 +92,7 @@ func (a *App) ReloadProjectTreeSessions(scope, workspaceRoot string) (ProjectTre
 	catalog := a.sessionCatalog.Load()
 	if catalog != nil && !a.shuttingDown.Load() {
 		ctx, cancel := context.WithTimeout(a.bootContext(), sessionCatalogMetadataSyncTimeout)
-		if syncErr := a.syncSessionCatalogMetadata(ctx, catalog); syncErr != nil && !errors.Is(syncErr, context.Canceled) {
+		if syncErr := syncSessionCatalogMetadata(a, ctx, catalog); syncErr != nil && !errors.Is(syncErr, context.Canceled) {
 			slog.Debug("desktop: session-list reload metadata sync", "err", syncErr)
 		}
 		cancel()

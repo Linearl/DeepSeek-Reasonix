@@ -36,7 +36,7 @@ func setup698OrderedProject(t *testing.T) (*App, string) {
 	}
 	app := NewApp()
 	installSessionCatalogForTest(t, app, dir, "project", root)
-	if err := app.syncSessionCatalogMetadata(context.Background(), app.sessionCatalog.Load()); err != nil {
+	if err := syncSessionCatalogMetadata(app, context.Background(), app.sessionCatalog.Load()); err != nil {
 		t.Fatal(err)
 	}
 	// The drag itself: json gets c,b,a + ManualTopicOrder; the catalog is NOT

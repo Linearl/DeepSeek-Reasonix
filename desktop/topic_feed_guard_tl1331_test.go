@@ -229,7 +229,7 @@ func TestSyncMetadataFeedSetEqualsRegisteredSetTL1331(t *testing.T) {
 
 	app := NewApp()
 	installSessionCatalogForTest(t, app, globalDir, "global", "")
-	if err := app.syncSessionCatalogMetadata(context.Background(), app.sessionCatalog.Load()); err != nil {
+	if err := syncSessionCatalogMetadata(app, context.Background(), app.sessionCatalog.Load()); err != nil {
 		t.Fatalf("sync session catalog metadata: %v", err)
 	}
 	catalog := app.sessionCatalog.Load()

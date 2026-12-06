@@ -38,7 +38,7 @@ func setup718TitledProject(t *testing.T, topicID, title string) (*App, string, s
 	}
 	app := NewApp()
 	installSessionCatalogForTest(t, app, dir, "project", root)
-	if err := app.syncSessionCatalogMetadata(context.Background(), app.sessionCatalog.Load()); err != nil {
+	if err := syncSessionCatalogMetadata(app, context.Background(), app.sessionCatalog.Load()); err != nil {
 		t.Fatal(err)
 	}
 	return app, root, path
@@ -67,7 +67,7 @@ func Test718RegistryTitleSurvivesStaleSessionMeta(t *testing.T) {
 	if err := setTopicTitle(root, "t1", "手动新名"); err != nil {
 		t.Fatal(err)
 	}
-	if err := app.syncSessionCatalogMetadata(context.Background(), app.sessionCatalog.Load()); err != nil {
+	if err := syncSessionCatalogMetadata(app, context.Background(), app.sessionCatalog.Load()); err != nil {
 		t.Fatal(err)
 	}
 
@@ -157,7 +157,7 @@ func Test1413RenameReturnsFreshCatalogUnderMetadataStorm(t *testing.T) {
 				continue
 			}
 			ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
-			_ = app.syncSessionCatalogMetadata(ctx, catalog)
+			_ = syncSessionCatalogMetadata(app, ctx, catalog)
 			cancel()
 		}
 	}()
@@ -207,7 +207,7 @@ func Test718RegistryTitleWinsOverSessionDerivedRow(t *testing.T) {
 	}
 	// Reconcile first (derives the diverged title), then sync the registry.
 	reconcileSessionCatalogForTest(t, app, dir, "project", root)
-	if err := app.syncSessionCatalogMetadata(context.Background(), app.sessionCatalog.Load()); err != nil {
+	if err := syncSessionCatalogMetadata(app, context.Background(), app.sessionCatalog.Load()); err != nil {
 		t.Fatal(err)
 	}
 	// And another reconcile — the pre-718 flip window.

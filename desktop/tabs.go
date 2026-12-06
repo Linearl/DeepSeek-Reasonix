@@ -8074,7 +8074,7 @@ func (a *App) pushRenameTitleToCatalog() {
 
 	defer cancel()
 
-	_ = a.syncSessionCatalogMetadata(ctx, catalog)
+	_ = syncSessionCatalogMetadata(a, ctx, catalog)
 
 }
 
@@ -10226,37 +10226,9 @@ func recoverLegacyProjectSidebarRoots(tabs desktopTabsFile) (bool, error) {
 
 }
 
-func normalizeProjectRoot(root string) string {
+func normalizeProjectRoot(root string) string { return session.NormalizeProjectRoot(root) }
 
-	root = strings.TrimSpace(root)
-
-	if root == "" {
-
-		return ""
-
-	}
-
-	if abs, err := filepath.Abs(root); err == nil {
-
-		return abs
-
-	}
-
-	return root
-
-}
-
-func sameProjectRoot(a, b string) bool {
-
-	// Strict identity: two project roots must resolve to the same normalized
-
-	// path. Case-folded on Windows (sameDesktopPath), trailing slashes cleaned.
-
-	// Two projects with the same path are one project — never two.
-
-	return sameDesktopPath(normalizeProjectRoot(a), normalizeProjectRoot(b))
-
-}
+func sameProjectRoot(a, b string) bool { return session.SameProjectRoot(a, b) }
 
 func projectIndexByRoot(projects []desktopProject, root string) int {
 
@@ -11999,45 +11971,7 @@ func loadPinnedTabSessionWithPreloadAndMigrationFallback(dir, sessionPath string
 }
 
 func pinnedTabSessionPath(dir, sessionPath string) (string, bool) {
-
-	sessionPath = strings.TrimSpace(sessionPath)
-
-	if sessionPath == "" || dir == "" {
-
-		return "", false
-
-	}
-
-	path, _, err := validateSessionPath(dir, sessionPath)
-
-	if err != nil {
-
-		if filepath.IsAbs(sessionPath) {
-
-			return "", false
-
-		}
-
-		base := filepath.Base(sessionPath)
-
-		if base == "." || base == string(filepath.Separator) || !strings.HasSuffix(base, ".jsonl") {
-
-			return "", false
-
-		}
-
-		path, _, err = validateSessionPath(dir, filepath.Join(dir, base))
-
-		if err != nil {
-
-			return "", false
-
-		}
-
-	}
-
-	return path, true
-
+	return session.PinnedTabSessionPath(dir, sessionPath)
 }
 
 func pinnedTabSessionPathForBuild(scope, workspaceRoot, targetDir, sessionPath string) (string, bool) {
@@ -12462,21 +12396,7 @@ func topicTitleFromText(text string) string {
 
 }
 
-func isDefaultTopicTitle(title string) bool {
-
-	switch strings.TrimSpace(title) {
-
-	case defaultTopicTitle, defaultTopicTitleEn, defaultTopicTitleZhTW:
-
-		return true
-
-	default:
-
-		return false
-
-	}
-
-}
+func isDefaultTopicTitle(title string) bool { return session.IsDefaultTopicTitle(title) }
 
 func loadTopicTitleSourcesForUpdate(workspaceRoot string) (map[string]string, error) {
 

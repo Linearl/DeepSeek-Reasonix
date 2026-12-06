@@ -47,7 +47,7 @@ var foldedLazySessionLoadAllowlist = []string{
 	"historyTime",                                          // 时间叠层/回填（打开历史视图触发）
 	"liveSessionContentDiscardable(",                       // 删除确认对话框（用户删除动作触发）
 	"sessionFileHasConversationContent(",                   // 删除确认对话框（用户删除动作触发）
-	"runtimeSessionTranscriptBlank(",                       // 运行时转录空白判定（打开/重启路径触发）
+	"session.RuntimeSessionTranscriptBlank(",               // 运行时转录空白判定（打开/重启路径触发）
 	"sessionPathHasNoContent(",                             // 打开会话前的内容校验（打开动作触发）
 	"restoredSessionTopicTitle(",                           // 恢复 pinned tab 标题（窗口恢复触发，单会话）
 	"loadPinnedTabSessionWithPreloadAndMigrationFallback(", // pinned tab 加载（打开/恢复触发）

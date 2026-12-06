@@ -552,7 +552,8 @@ export const CHECKS = [
   // 每路径同步等 250ms、要么扫描无界、要么主界面等完整扫描。
   { feature: "tl1526 sandbox canonical 降级先行（fast-fail 窗口）", file: "internal/sandbox/canonical.go", patterns: ["canonicalFastFailWindow", "canonical path resolution degraded-first armed", "degraded_first"] },
   { feature: "tl1526 目录身份键有界+缓存（lexical 降级档）", file: "internal/sessioncatalog/path_identity.go", patterns: ["pathIdentityResolveBudget", "lexical_fallback", "pathIdentityWalkBounded"] },
-  { feature: "tl1526 启动 reconcile 波预算 defer 异步队列", file: "desktop/session_catalog_lifecycle.go", patterns: ["sessionCatalogStartupReconcileBudget", "deferred_to_async_queue", "runStartupReconcileWave"] },
+  { feature: "tl1526 启动 reconcile 波预算 defer 异步队列（预算测试缝留根）", file: "desktop/session_catalog_lifecycle.go", patterns: ["sessionCatalogStartupReconcileBudget"] },
+  { feature: "tl1526 启动 reconcile 波预算 defer 异步队列（波调度，包143 ①catalog C1c 迁包）", file: "desktop/internal/desktop/session/session_catalog_startup.go", patterns: ["RunStartupReconcileWave", "deferred_to_async_queue"] },
   // 任务148/334 切换不重建运行时链路（effort+model 并集）。锚点锁「同族目标切换零重建、
   // 活跃 turn 不拒绝、轮内不换线」：agent 侧两道覆盖门（effort 词表门 / model 同族门+目的地
   // 覆盖）、请求冻结捕获目的地（切换轮间生效）、boot resolver 接缝（快路径构造与全量重建
@@ -1420,7 +1421,8 @@ export const CHECKS = [
   { feature: "550② 三源对账（tabs↔topic-state↔会话文件，失配可查询不自动删）", file: "desktop/topic_inventory.go", patterns: ["func (a *App) ReconcileTopicInventory", "func (a *App) GetTopicInventoryMismatches", "topicInventoryIndexTopicWithoutSessions"] },
   { feature: "550② 启动加载时对账接线", file: "desktop/session_catalog_lifecycle.go", patterns: ["logTopicInventorySummary(a.reconcileTopicInventory(ctx))"] },
   { feature: "550② catalog 零会话 tombstone 可分离读（对账依赖）", file: "internal/sessioncatalog/catalog.go", patterns: ["func (c *Catalog) GetTopicWithSessionCount"] },
-  { feature: "550③ 项目树可见性单一稳定判据（运行时行+目录行）", file: "desktop/session_catalog_runtime.go", patterns: ["func runtimeTopicRowIsBlank", "func (a *App) ordinaryTreeHidesBlankShell"] },
+  { feature: "550③ 项目树可见性单一稳定判据（运行时行，包143 ①catalog C1b 后留根）", file: "desktop/session_catalog_runtime.go", patterns: ["func runtimeTopicRowIsBlank"] },
+  { feature: "550③ 项目树可见性单一稳定判据（目录行，包143 ①catalog C1b 迁包）", file: "desktop/internal/desktop/session/session_catalog_topic_rows.go", patterns: ["func OrdinaryTreeHidesBlankShell"] },
   { feature: "550① 修复横幅只信精确字段（去掉 repairPending 回退）", file: "desktop/frontend/src/lib/sessionCatalogPresentation.ts", patterns: ["(repairActive ?? 0) > 0"] },
   { feature: "550 横幅回退链对立输入测试存续", file: "desktop/frontend/src/__tests__/session-catalog-notice.test.ts", patterns: ["must never resurrect the legacy repairPending"] },
   // ── 任务498（wt-498-projectiondb-v2）：projectiondb v2 路线收口——

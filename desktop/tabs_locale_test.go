@@ -214,7 +214,7 @@ func installLocaleTestCatalog(t *testing.T, app *App) *sessioncatalog.Catalog {
 	if err := catalog.ReconcileDirectory(context.Background(), sessioncatalog.DirectoryTarget{Path: desktopSessionDir(globalWorkspaceRoot()), Scope: "global", WorkspaceRoot: ""}); err != nil {
 		t.Fatalf("reconcile catalog: %v", err)
 	}
-	if err := app.syncSessionCatalogMetadataBounded(context.Background(), catalog); err != nil {
+	if err := syncSessionCatalogMetadataBounded(app, context.Background(), catalog); err != nil {
 		t.Fatalf("sync catalog metadata: %v", err)
 	}
 	return catalog

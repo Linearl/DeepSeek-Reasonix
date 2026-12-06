@@ -34,7 +34,7 @@ func TestManualTopicOrderIsAuthoritativeAcrossCatalogPages(t *testing.T) {
 		t.Fatal(err)
 	}
 	installSessionCatalogForTest(t, app, dir, "project", root)
-	if err := app.syncSessionCatalogMetadata(context.Background(), app.sessionCatalog.Load()); err != nil {
+	if err := syncSessionCatalogMetadata(app, context.Background(), app.sessionCatalog.Load()); err != nil {
 		t.Fatal(err)
 	}
 
@@ -90,7 +90,7 @@ func TestManualOrderFallbackReordersStaleCatalogPage(t *testing.T) {
 	}
 	app := NewApp()
 	installSessionCatalogForTest(t, app, dir, "project", root)
-	if err := app.syncSessionCatalogMetadata(context.Background(), app.sessionCatalog.Load()); err != nil {
+	if err := syncSessionCatalogMetadata(app, context.Background(), app.sessionCatalog.Load()); err != nil {
 		t.Fatal(err)
 	}
 
