@@ -30,6 +30,16 @@ func topicSessionPreview(sessions []sessioncatalog.SessionRecord, path string) s
 	return session.TopicSessionPreview(sessions, path)
 }
 
+// ── M4 迁移文件搬移/回滚日志随件（迁自根 session_group_migrate.go；消费：
+// session_group_migrate.go 主事务 MigrateSessionGroup/MoveSessionTopic。正文在域包
+// session_group_migrate_artifacts.go；回滚方法随类型导出为 Rollback）──
+
+func appendUniqueDir(dirs []string, dir string) []string {
+	return session.AppendUniqueDir(dirs, dir)
+}
+
+type groupMigrationJournal = session.GroupMigrationJournal
+
 // ── M3b 自动命名包级状态半随件（消费：session_auto_ai_title.go 编排半 / 留根测试）──
 // 两个可变 seam（session.AutoAITitleGenerate / session.TitleModelConfigured）不走垫片：
 // 根测试直指赋值（可变 seam 禁值拷贝别名——tl2010e §4-6）。
