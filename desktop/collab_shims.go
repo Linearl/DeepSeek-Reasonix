@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"reasonix/desktop/internal/desktop/session"
+	"reasonix/desktop/internal/desktop/tabcore"
 	"reasonix/internal/config"
 	"reasonix/internal/sessioncollab"
 )
@@ -115,3 +116,19 @@ const (
 	collabRetryBackoffBase = session.CollabRetryBackoffBase
 	collabRetryBackoffMax  = session.CollabRetryBackoffMax
 )
+
+// ── 波C3 manage 纯函数面随件 ──
+
+func collabSessionTitle(sessionPath string) string { return session.CollabSessionTitle(sessionPath) }
+
+func collabSessionMetaScopeAndRoot(sessionPath string) (string, string) {
+	return session.CollabSessionMetaScopeAndRoot(sessionPath)
+}
+
+func topicScopeFromProjectsFile(topicID string) (string, string, bool) {
+	return session.TopicScopeInProjectsFile(loadProjectsFile(), topicID)
+}
+
+func topicScopeInProjectsFile(f tabcore.DesktopProjectFile, topicID string) (string, string, bool) {
+	return session.TopicScopeInProjectsFile(f, topicID)
+}
