@@ -2,6 +2,7 @@ package main
 
 import (
 	"fmt"
+	"reasonix/desktop/internal/desktop/settingsview"
 	"runtime"
 	"strings"
 
@@ -35,51 +36,6 @@ type ShellInstallResult struct {
 	Path      string `json:"path,omitempty"`
 	Reason    string `json:"reason,omitempty"`
 	ManualURL string `json:"manualUrl,omitempty"`
-}
-
-// ShellCapabilityView is one discovered interpreter for the settings surface:
-// whether it is usable, where it lives, how it was found, and why not when
-// unavailable. Purely informational — resolution goes through ResolveShell.
-type ShellCapabilityView struct {
-	ID        string `json:"id"`
-	Variant   string `json:"variant,omitempty"`
-	Available bool   `json:"available"`
-	Path      string `json:"path,omitempty"`
-	Source    string `json:"source,omitempty"`
-	Reason    string `json:"reason,omitempty"`
-}
-
-// ShellInstallActionView describes Windows manual repair guidance. It remains
-// shaped as an action for Wails compatibility, but Available is false and Mode
-// is always "manual". Nil on macOS and Linux, which use repair guidance.
-type ShellInstallActionView struct {
-	ID        string `json:"id"`
-	Mode      string `json:"mode"`
-	Available bool   `json:"available"`
-	ManualURL string `json:"manualUrl,omitempty"`
-}
-
-// SandboxView is the Settings panel's sandbox surface. The shell fields
-// separate three states: the configured preference (Shell), what the live
-// controller bound (EffectiveShell), and what a reload would pick now
-// (ResolvedShell) — ShellReloadRequired marks the divergence.
-type SandboxView struct {
-	Bash                   string                  `json:"bash"`
-	Network                bool                    `json:"network"`
-	WorkspaceRoot          string                  `json:"workspaceRoot"`
-	AllowWrite             []string                `json:"allowWrite"`
-	OptimisticWrite        bool                    `json:"optimisticWrite"`
-	EffectiveWorkspaceRoot string                  `json:"effectiveWorkspaceRoot"`
-	EffectiveWriteRoots    []string                `json:"effectiveWriteRoots"`
-	Shell                  string                  `json:"shell"` // [tools.shell] prefer: auto|bash|powershell|pwsh
-	EffectiveShell         string                  `json:"effectiveShell,omitempty"`
-	ResolvedShell          string                  `json:"resolvedShell,omitempty"`
-	ShellReloadRequired    bool                    `json:"shellReloadRequired"`
-	ShellCapabilities      []ShellCapabilityView   `json:"shellCapabilities"`
-	GitCapability          *ShellCapabilityView    `json:"gitCapability,omitempty"`
-	ShellInstallAction     *ShellInstallActionView `json:"shellInstallAction,omitempty"`
-	ShellRepairGuidance    *RepairGuidanceView     `json:"shellRepairGuidance,omitempty"`
-	GitRepairGuidance      *RepairGuidanceView     `json:"gitRepairGuidance,omitempty"`
 }
 
 // InstallShellSupport retains the existing Wails method while enforcing the
@@ -167,9 +123,9 @@ func (a *App) sandboxViewFor(cfg *config.Config, ctrl control.SessionAPI, writeR
 	}
 	return SandboxView{
 		Bash: cfg.BashMode(), Network: cfg.Sandbox.Network,
-		WorkspaceRoot: cfg.Sandbox.WorkspaceRoot, AllowWrite: nonNil(allowWrite),
+		WorkspaceRoot: cfg.Sandbox.WorkspaceRoot, AllowWrite: settingsview.NonNil(allowWrite),
 		OptimisticWrite:        cfg.Sandbox.OptimisticWrite,
-		EffectiveWorkspaceRoot: effectiveWorkspaceRoot, EffectiveWriteRoots: nonNil(writeRoots),
+		EffectiveWorkspaceRoot: effectiveWorkspaceRoot, EffectiveWriteRoots: settingsview.NonNil(writeRoots),
 		Shell: shell, EffectiveShell: sandboxEffectiveShellView(bound),
 		ResolvedShell:       sandboxEffectiveShellView(resolved),
 		ShellReloadRequired: bound != resolved,

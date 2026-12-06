@@ -1,4 +1,5 @@
 package topic
+
 // 迁移自根（tl2013 波1，topic 注册写口唯二收点 tl1208）；分层归属=域服务。宿主回调（projects 文件读写/路径规整）经 topic_hooks.go 注入，main init 恒装。
 
 // topic 注册的写口唯二收点（tl1208，1197 方案获批件第二要素）。

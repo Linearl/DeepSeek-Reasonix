@@ -1,6 +1,7 @@
 package main
 
 import (
+	"reasonix/desktop/internal/desktop/settingsview"
 	"testing"
 
 	"reasonix/internal/config"
@@ -67,25 +68,25 @@ func TestSetPerfMonitorHeapHighThresholdMBPersistsAndReadsBack(t *testing.T) {
 // config.toml edit must still show what the monitor will arm with); two zeros
 // mean "built-in default" (the frontend renders 6144).
 func TestPerfMonitorHeapHighThresholdForView(t *testing.T) {
-	if got := perfMonitorHeapHighThresholdForView(nil); got != 0 {
+	if got := settingsview.PerfMonitorHeapHighThresholdForView(nil); got != 0 {
 		t.Fatalf("nil config = %d, want 0", got)
 	}
 
 	cfg := &config.Config{}
-	if got := perfMonitorHeapHighThresholdForView(cfg); got != 0 {
+	if got := settingsview.PerfMonitorHeapHighThresholdForView(cfg); got != 0 {
 		t.Fatalf("two zeros = %d, want 0 (built-in default)", got)
 	}
 
 	cfg = &config.Config{}
 	cfg.Desktop.PerfMonitorHeapHighThresholdMB = 8192
 	cfg.Agent.PerfMonitorHeapHighThresholdMB = 4096
-	if got := perfMonitorHeapHighThresholdForView(cfg); got != 8192 {
+	if got := settingsview.PerfMonitorHeapHighThresholdForView(cfg); got != 8192 {
 		t.Fatalf("mirror present = %d, want 8192 (mirror wins)", got)
 	}
 
 	cfg = &config.Config{}
 	cfg.Agent.PerfMonitorHeapHighThresholdMB = 4096
-	if got := perfMonitorHeapHighThresholdForView(cfg); got != 4096 {
+	if got := settingsview.PerfMonitorHeapHighThresholdForView(cfg); got != 4096 {
 		t.Fatalf("hand-edited [agent] only = %d, want 4096 (fallback)", got)
 	}
 }

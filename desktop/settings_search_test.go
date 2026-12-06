@@ -1,12 +1,13 @@
 package main
 
 import (
+	"reasonix/desktop/internal/desktop/settingsview"
 	"reasonix/internal/config"
 	"testing"
 )
 
 func TestProviderViewFromEntryUsesEffectiveWebSearch(t *testing.T) {
-	view := providerViewFromEntry(config.ProviderEntry{
+	view := settingsview.ProviderViewFromEntry(config.ProviderEntry{
 		Name:    "deepseek-responses",
 		Kind:    "responses",
 		BaseURL: "https://api.deepseek.com",
@@ -15,13 +16,13 @@ func TestProviderViewFromEntryUsesEffectiveWebSearch(t *testing.T) {
 		t.Fatal("official DeepSeek Responses omission did not default web search on")
 	}
 
-	chat := providerViewFromEntry(config.ProviderEntry{Name: "deepseek-chat", Kind: "openai", BaseURL: "https://api.deepseek.com/v1"}, false, true)
+	chat := settingsview.ProviderViewFromEntry(config.ProviderEntry{Name: "deepseek-chat", Kind: "openai", BaseURL: "https://api.deepseek.com/v1"}, false, true)
 	if !chat.WebSearch || !chat.ServerWebSearchCapability {
 		t.Fatal("official Chat Completions account did not expose independent search")
 	}
 
 	disabled := false
-	explicitOff := providerViewFromEntry(config.ProviderEntry{
+	explicitOff := settingsview.ProviderViewFromEntry(config.ProviderEntry{
 		Name:      "deepseek-responses",
 		Kind:      "responses",
 		BaseURL:   "https://api.deepseek.com",
@@ -31,7 +32,7 @@ func TestProviderViewFromEntryUsesEffectiveWebSearch(t *testing.T) {
 		t.Fatal("explicit web_search=false was not preserved")
 	}
 
-	custom := providerViewFromEntry(config.ProviderEntry{
+	custom := settingsview.ProviderViewFromEntry(config.ProviderEntry{
 		Name:    "custom-responses",
 		Kind:    "responses",
 		BaseURL: "https://gateway.example/v1",
@@ -43,7 +44,7 @@ func TestProviderViewFromEntryUsesEffectiveWebSearch(t *testing.T) {
 		t.Fatal("unverified custom Responses provider unexpectedly exposed server web search in Settings")
 	}
 
-	openAI := providerViewFromEntry(config.ProviderEntry{
+	openAI := settingsview.ProviderViewFromEntry(config.ProviderEntry{
 		Name:      "custom-openai",
 		Kind:      "openai",
 		BaseURL:   "https://gateway.example/v1",

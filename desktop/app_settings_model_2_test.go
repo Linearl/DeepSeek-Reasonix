@@ -4,6 +4,7 @@ import (
 	"context"
 	"os"
 	"path/filepath"
+	"reasonix/desktop/internal/desktop/settingsview"
 	"reflect"
 	"strings"
 	"testing"
@@ -27,7 +28,7 @@ func TestAddEveryProviderPresetAccessInstallsTemplate(t *testing.T) {
 			}
 
 			cfg := config.LoadForEdit(config.UserConfigPath())
-			access := providerAccessSet(cfg.Desktop.ProviderAccess)
+			access := settingsview.ProviderAccessSet(cfg.Desktop.ProviderAccess)
 			for _, entry := range preset.Entries {
 				got, ok := cfg.Provider(entry.Name)
 				if !ok {
@@ -292,7 +293,7 @@ api_key_env = "DEEPSEEK_API_KEY"
 		t.Fatalf("SetProviderKey: %v", err)
 	}
 	cfg := config.LoadForEdit(config.UserConfigPath())
-	if !providerAccessSet(cfg.Desktop.ProviderAccess)["deepseek"] {
+	if !settingsview.ProviderAccessSet(cfg.Desktop.ProviderAccess)["deepseek"] {
 		t.Fatalf("provider_access = %+v, want deepseek restored", cfg.Desktop.ProviderAccess)
 	}
 	got := NewApp().Settings()
@@ -332,7 +333,7 @@ api_key_env = "PROXY_DEEPSEEK_KEY"
 		t.Fatalf("SetProviderKey: %v", err)
 	}
 	cfg := config.LoadForEditWithoutCredentials(config.UserConfigPath())
-	access := providerAccessSet(cfg.Desktop.ProviderAccess)
+	access := settingsview.ProviderAccessSet(cfg.Desktop.ProviderAccess)
 	if !access["deepseek-flash"] {
 		t.Fatalf("provider_access = %+v, want custom alias deepseek-flash", cfg.Desktop.ProviderAccess)
 	}
@@ -411,7 +412,7 @@ func TestSetProviderKeyLeaseHeldKeepsCurrentController(t *testing.T) {
 	if got := tab.Ctrl.History(); len(got) < 2 || got[1].Content != "hello" {
 		t.Fatalf("history after failed provider-key rebuild = %+v", got)
 	}
-	if access := providerAccessSet(config.LoadForEditWithoutCredentials(config.UserConfigPath()).Desktop.ProviderAccess); !access["longcat"] {
+	if access := settingsview.ProviderAccessSet(config.LoadForEditWithoutCredentials(config.UserConfigPath()).Desktop.ProviderAccess); !access["longcat"] {
 		t.Fatalf("provider_access should still persist longcat after key save")
 	}
 }
@@ -555,7 +556,7 @@ func TestSaveProviderWithKeyLeaseHeldPersistsCustomProvider(t *testing.T) {
 	if want := []string{"model-a", "model-b"}; !reflect.DeepEqual(got.ModelList(), want) {
 		t.Fatalf("custom provider models = %v, want %v", got.ModelList(), want)
 	}
-	if !providerAccessSet(gotCfg.Desktop.ProviderAccess)["proxy"] {
+	if !settingsview.ProviderAccessSet(gotCfg.Desktop.ProviderAccess)["proxy"] {
 		t.Fatalf("provider_access = %+v, want proxy", gotCfg.Desktop.ProviderAccess)
 	}
 	data, err := os.ReadFile(config.UserCredentialsPath())

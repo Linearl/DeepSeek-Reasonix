@@ -4,6 +4,7 @@ import (
 	"os"
 	"path/filepath"
 	"reasonix/desktop/internal/desktop/session"
+	"reasonix/desktop/internal/desktop/settingsview"
 	"strings"
 	"testing"
 	"time"
@@ -159,7 +160,7 @@ func Test1019VersionGroupsListStaysZeroReplay(t *testing.T) {
 		t.Fatal(err)
 	}
 	for _, g := range groups {
-		if samePath(g.MainPath, path) {
+		if settingsview.SamePath(g.MainPath, path) {
 			t.Fatalf("retired heads mean no version objects: plain session must not list as a version group, got %+v", g)
 		}
 	}
@@ -213,7 +214,7 @@ func Test1019DesktopRecoveryChainsSamplePanel(t *testing.T) {
 	}
 	var group *SessionVersionGroupView
 	for i := range groups {
-		if samePath(groups[i].MainPath, path) {
+		if settingsview.SamePath(groups[i].MainPath, path) {
 			group = &groups[i]
 		}
 	}

@@ -1,4 +1,5 @@
 package topic
+
 // 迁移自根（tl2013 波1，topic legacy 侧车路径族）；分层归属=域服务。
 
 import (

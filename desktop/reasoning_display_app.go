@@ -1,6 +1,7 @@
 package main
 
 import (
+	"reasonix/desktop/internal/desktop/settingsview"
 	"runtime"
 
 	"reasonix/internal/agent"
@@ -12,7 +13,7 @@ import (
 func desktopStartupSettingsFromConfig(cfg *config.Config) DesktopStartupSettingsView {
 	if cfg == nil {
 		return DesktopStartupSettingsView{
-			Bot: botSettingsView(config.BotConfig{}), DesktopLayoutStyle: "workbench",
+			Bot: settingsview.BotSettingsViewFromConfig(config.BotConfig{}), DesktopLayoutStyle: "workbench",
 			DesktopTheme: "auto", DesktopThemeStyle: "graphite", DesktopTerminalTheme: "auto",
 			DisplayMode: "standard", SessionExperience: "standard", ReasoningDisplayMode: "auto", StatusBarStyle: "icon",
 			StatusBarItems: config.DefaultDesktopStatusBarItems(), CheckUpdates: true,
@@ -20,7 +21,7 @@ func desktopStartupSettingsFromConfig(cfg *config.Config) DesktopStartupSettings
 		}
 	}
 	return DesktopStartupSettingsView{
-		Bot: botSettingsView(cfg.Bot), DesktopLanguage: cfg.DesktopLanguage(),
+		Bot: settingsview.BotSettingsViewFromConfig(cfg.Bot), DesktopLanguage: cfg.DesktopLanguage(),
 		DesktopLayoutStyle: cfg.DesktopLayoutStyle(), DesktopTheme: cfg.DesktopTheme(),
 		DesktopThemeStyle: cfg.DesktopThemeStyle(), DesktopTerminalTheme: cfg.DesktopTerminalTheme(),
 		DisplayMode: cfg.DesktopDisplayMode(), SessionExperience: cfg.DesktopSessionExperience(), ReasoningDisplayMode: cfg.DesktopReasoningDisplayMode(),
@@ -53,9 +54,9 @@ func (a *App) defaultSettingsView() SettingsView {
 		// Task 1151: keep the effort-domain shape stable even when the config
 		// itself failed to load — the subagent effort row renders "inherit only".
 		SubagentEffortLevels: []string{},
-		Providers:            []ProviderView{}, OfficialProviders: officialProviderViews(map[string]bool{}, ""),
-		ProviderPresets: providerPresetViewsForRootWithResolver(nil, a.activeWorkspaceRoot(), nil),
-		ProviderKinds:   nonNil(provider.Kinds()),
+		Providers:            []ProviderView{}, OfficialProviders: settingsview.OfficialProviderViews(map[string]bool{}, ""),
+		ProviderPresets: settingsview.ProviderPresetViewsForRootWithResolver(nil, a.activeWorkspaceRoot(), nil),
+		ProviderKinds:   settingsview.NonNil(provider.Kinds()),
 		Permissions:     PermissionsView{Mode: "ask", Allow: []string{}, Ask: []string{}, Deny: []string{}},
 		Sandbox: SandboxView{Bash: defaults.BashMode(), AllowWrite: []string{}, EffectiveWriteRoots: []string{}, Shell: "auto",
 			// tl1257: 兜底视图同属设置展示面，shell 读数走 ForView（stale-ok），
@@ -73,7 +74,7 @@ func (a *App) defaultSettingsView() SettingsView {
 			ReasoningLanguage: "auto",
 			CompactRatio:      defaults.Agent.CompactRatio, EffectiveCompactRatio: defaults.Agent.CompactRatio,
 		},
-		Bot: botSettingsView(config.BotConfig{}), AutoPlan: "off", DesktopLayoutStyle: "workbench",
+		Bot: settingsview.BotSettingsViewFromConfig(config.BotConfig{}), AutoPlan: "off", DesktopLayoutStyle: "workbench",
 		DesktopTheme: "auto", DesktopThemeStyle: "graphite", DesktopTerminalTheme: "auto",
 		CloseBehavior: "background", DisplayMode: "standard", ReasoningDisplayMode: "auto",
 		StatusBarStyle: "icon", StatusBarItems: config.DefaultDesktopStatusBarItems(), SessionExperience: "standard",

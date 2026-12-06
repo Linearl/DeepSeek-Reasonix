@@ -9,6 +9,7 @@ import (
 	"net/http"
 	"net/url"
 	"os"
+	"reasonix/desktop/internal/desktop/settingsview"
 	"strings"
 	"time"
 
@@ -18,44 +19,6 @@ import (
 	"reasonix/internal/botruntime"
 	"reasonix/internal/config"
 )
-
-type BotConnectionCredentialView struct {
-	AppID        string `json:"appId"`
-	AppSecretEnv string `json:"appSecretEnv"`
-	AccountID    string `json:"accountId"`
-	TokenEnv     string `json:"tokenEnv"`
-	SecretSet    bool   `json:"secretSet"`
-}
-
-type BotConnectionSessionMappingView struct {
-	RemoteID      string `json:"remoteId"`
-	SessionID     string `json:"sessionId"`
-	SessionSource string `json:"sessionSource"`
-	ChatType      string `json:"chatType"`
-	UserID        string `json:"userId"`
-	ThreadID      string `json:"threadId"`
-	Scope         string `json:"scope"`
-	WorkspaceRoot string `json:"workspaceRoot"`
-	UpdatedAt     string `json:"updatedAt"`
-}
-
-type BotConnectionView struct {
-	ID               string                            `json:"id"`
-	Provider         string                            `json:"provider"`
-	Domain           string                            `json:"domain"`
-	Label            string                            `json:"label"`
-	Enabled          bool                              `json:"enabled"`
-	Status           string                            `json:"status"`
-	Model            string                            `json:"model"`
-	ToolApprovalMode string                            `json:"toolApprovalMode"`
-	WorkspaceRoot    string                            `json:"workspaceRoot"`
-	Access           BotAccessView                     `json:"access"`
-	Credential       BotConnectionCredentialView       `json:"credential"`
-	SessionMappings  []BotConnectionSessionMappingView `json:"sessionMappings"`
-	LastError        string                            `json:"lastError"`
-	CreatedAt        string                            `json:"createdAt"`
-	UpdatedAt        string                            `json:"updatedAt"`
-}
 
 type BotInstallStartResult struct {
 	OK         bool   `json:"ok"`
@@ -216,19 +179,19 @@ func (a *App) DiagnoseBotConnection(id string) (BotConnectionDiagnostic, error) 
 				phase = "install"
 				code = "connection_not_connected"
 				reportable = status == "error" || strings.TrimSpace(conn.LastError) != ""
-			} else if conn.Credential.AppSecretEnv != "" && strings.TrimSpace(conn.Credential.AppSecretEnv) != "" && !envIsSet(conn.Credential.AppSecretEnv) {
+			} else if conn.Credential.AppSecretEnv != "" && strings.TrimSpace(conn.Credential.AppSecretEnv) != "" && !settingsview.EnvIsSet(conn.Credential.AppSecretEnv) {
 				status = "warning"
 				message = conn.Credential.AppSecretEnv + " 未设置。"
 				phase = "credential"
 				code = "secret_missing"
 				reportable = true
-			} else if conn.Credential.TokenEnv != "" && strings.TrimSpace(conn.Credential.TokenEnv) != "" && !botCredentialSecretSet(conn) {
+			} else if conn.Credential.TokenEnv != "" && strings.TrimSpace(conn.Credential.TokenEnv) != "" && !settingsview.BotCredentialSecretSet(conn) {
 				status = "warning"
 				message = conn.Credential.TokenEnv + " 未设置，且未找到已保存的登录凭据。"
 				phase = "credential"
 				code = "secret_missing"
 				reportable = true
-			} else if conn.Provider == "weixin" && !botCredentialSecretSet(conn) {
+			} else if conn.Provider == "weixin" && !settingsview.BotCredentialSecretSet(conn) {
 				status = "warning"
 				message = "未找到已保存的微信登录凭据。"
 				phase = "credential"
@@ -401,7 +364,7 @@ func botConnectionReportDetail(conn *config.BotConnectionConfig, fallbackID, sta
 		appIDSet = strings.TrimSpace(conn.Credential.AppID) != ""
 		appSecretEnvConfigured = strings.TrimSpace(conn.Credential.AppSecretEnv) != ""
 		tokenEnvConfigured = strings.TrimSpace(conn.Credential.TokenEnv) != ""
-		secretAvailable = botCredentialSecretSet(*conn)
+		secretAvailable = settingsview.BotCredentialSecretSet(*conn)
 	}
 	summary := botConnectionReportSummary(code, message)
 	lines := []string{
@@ -613,7 +576,7 @@ func (a *App) upsertBotConnection(conn config.BotConnectionConfig, updateLegacy 
 	if conn.Status == "" {
 		conn.Status = "connected"
 	}
-	if normalizeBotConnectionToolApprovalMode(conn.ToolApprovalMode) == "" {
+	if settingsview.NormalizeBotConnectionToolApprovalMode(conn.ToolApprovalMode) == "" {
 		conn.ToolApprovalMode = "ask"
 	}
 	if conn.ID == "" {
@@ -640,7 +603,7 @@ func (a *App) upsertBotConnection(conn config.BotConnectionConfig, updateLegacy 
 		}
 		return nil
 	})
-	return botConnectionView(conn), err
+	return settingsview.BotConnectionViewFromConfig(conn), err
 }
 
 func (a *App) rememberBotConnectionRemote(id, remoteID string) error {
@@ -658,20 +621,20 @@ func (a *App) rememberBotConnectionRemote(id, remoteID string) error {
 			for j := range c.Bot.Connections[i].SessionMappings {
 				if c.Bot.Connections[i].SessionMappings[j].RemoteID == remoteID {
 					workspaceRoot := firstNonEmptyBot(c.Bot.Connections[i].SessionMappings[j].WorkspaceRoot, c.Bot.Connections[i].WorkspaceRoot)
-					scope := botMappingScope(c.Bot.Connections[i].SessionMappings[j].Scope, workspaceRoot)
+					scope := settingsview.BotMappingScope(c.Bot.Connections[i].SessionMappings[j].Scope, workspaceRoot)
 					c.Bot.Connections[i].SessionMappings[j].Scope = scope
-					c.Bot.Connections[i].SessionMappings[j].WorkspaceRoot = botMappingWorkspaceRoot(scope, workspaceRoot)
+					c.Bot.Connections[i].SessionMappings[j].WorkspaceRoot = settingsview.BotMappingWorkspaceRoot(scope, workspaceRoot)
 					c.Bot.Connections[i].SessionMappings[j].UpdatedAt = now
 					c.Bot.Connections[i].UpdatedAt = now
 					return nil
 				}
 			}
-			scope := botMappingScope("", c.Bot.Connections[i].WorkspaceRoot)
+			scope := settingsview.BotMappingScope("", c.Bot.Connections[i].WorkspaceRoot)
 			c.Bot.Connections[i].SessionMappings = append(c.Bot.Connections[i].SessionMappings, config.BotConnectionSessionMapping{
 				RemoteID:      remoteID,
 				SessionID:     "",
 				Scope:         scope,
-				WorkspaceRoot: botMappingWorkspaceRoot(scope, c.Bot.Connections[i].WorkspaceRoot),
+				WorkspaceRoot: settingsview.BotMappingWorkspaceRoot(scope, c.Bot.Connections[i].WorkspaceRoot),
 				UpdatedAt:     now,
 			})
 			c.Bot.Connections[i].UpdatedAt = now
@@ -767,33 +730,6 @@ func postFeishuInstallFormResult(base string, body map[string]string) (map[strin
 	return out, resp.StatusCode, nil
 }
 
-func botConnectionView(conn config.BotConnectionConfig) BotConnectionView {
-	return BotConnectionView{
-		ID: conn.ID, Provider: conn.Provider, Domain: conn.Domain, Label: conn.Label, Enabled: conn.Enabled, Status: conn.Status,
-		Model: conn.Model, ToolApprovalMode: normalizeBotConnectionToolApprovalMode(conn.ToolApprovalMode), WorkspaceRoot: conn.WorkspaceRoot,
-		Access: botAccessViewFromConfig(conn.Access),
-		Credential: BotConnectionCredentialView{
-			AppID: conn.Credential.AppID, AppSecretEnv: conn.Credential.AppSecretEnv, AccountID: conn.Credential.AccountID, TokenEnv: conn.Credential.TokenEnv,
-			SecretSet: botCredentialSecretSet(conn),
-		},
-		SessionMappings: botSessionMappingViews(conn.SessionMappings, conn.WorkspaceRoot),
-		LastError:       conn.LastError, CreatedAt: conn.CreatedAt, UpdatedAt: conn.UpdatedAt,
-	}
-}
-
-func botCredentialSecretSet(conn config.BotConnectionConfig) bool {
-	if conn.Credential.AppSecretEnv != "" {
-		return envIsSet(conn.Credential.AppSecretEnv)
-	}
-	if conn.Credential.TokenEnv != "" && envIsSet(conn.Credential.TokenEnv) {
-		return true
-	}
-	if conn.Provider == "weixin" {
-		return weixin.HasSavedAccount(conn.Credential.AccountID)
-	}
-	return false
-}
-
 func feishuInstallDomain(fallback string, data map[string]any) string {
 	if userInfo, ok := data["user_info"].(map[string]any); ok {
 		if strings.EqualFold(stringValue(userInfo["tenant_brand"]), "lark") {
@@ -818,17 +754,6 @@ func feishuInstallUserID(data map[string]any) string {
 	return ""
 }
 
-func botConnectionViews(connections []config.BotConnectionConfig) []BotConnectionView {
-	if connections == nil {
-		return []BotConnectionView{}
-	}
-	out := make([]BotConnectionView, 0, len(connections))
-	for _, conn := range connections {
-		out = append(out, botConnectionView(conn))
-	}
-	return out
-}
-
 func botConnectionConfig(view BotConnectionView) config.BotConnectionConfig {
 	return config.BotConnectionConfig{
 		ID:               strings.TrimSpace(view.ID),
@@ -838,9 +763,9 @@ func botConnectionConfig(view BotConnectionView) config.BotConnectionConfig {
 		Enabled:          view.Enabled,
 		Status:           strings.TrimSpace(view.Status),
 		Model:            strings.TrimSpace(view.Model),
-		ToolApprovalMode: firstNonEmptyBot(normalizeBotConnectionToolApprovalMode(view.ToolApprovalMode), "ask"),
+		ToolApprovalMode: firstNonEmptyBot(settingsview.NormalizeBotConnectionToolApprovalMode(view.ToolApprovalMode), "ask"),
 		WorkspaceRoot:    strings.TrimSpace(view.WorkspaceRoot),
-		Access:           botAccessConfigFromView(view.Access),
+		Access:           settingsview.BotAccessConfigFromView(view.Access),
 		Credential: config.BotConnectionCredential{
 			AppID:        strings.TrimSpace(view.Credential.AppID),
 			AppSecretEnv: strings.TrimSpace(view.Credential.AppSecretEnv),
@@ -851,19 +776,6 @@ func botConnectionConfig(view BotConnectionView) config.BotConnectionConfig {
 		LastError:       strings.TrimSpace(view.LastError),
 		CreatedAt:       strings.TrimSpace(view.CreatedAt),
 		UpdatedAt:       strings.TrimSpace(view.UpdatedAt),
-	}
-}
-
-func normalizeBotConnectionToolApprovalMode(mode string) string {
-	switch strings.ToLower(strings.TrimSpace(mode)) {
-	case "ask":
-		return "ask"
-	case "auto":
-		return "auto"
-	case "yolo", "full", "full-access", "bypass":
-		return "yolo"
-	default:
-		return ""
 	}
 }
 
@@ -882,46 +794,6 @@ func botConnectionConfigs(views []BotConnectionView) []config.BotConnectionConfi
 	return out
 }
 
-func botMappingScope(scope, workspaceRoot string) string {
-	if strings.TrimSpace(scope) == "project" {
-		return "project"
-	}
-	if strings.TrimSpace(workspaceRoot) != "" {
-		return "project"
-	}
-	return "global"
-}
-
-func botMappingWorkspaceRoot(scope, workspaceRoot string) string {
-	if botMappingScope(scope, workspaceRoot) != "project" {
-		return ""
-	}
-	return strings.TrimSpace(workspaceRoot)
-}
-
-func botSessionMappingViews(mappings []config.BotConnectionSessionMapping, connectionWorkspaceRoot string) []BotConnectionSessionMappingView {
-	if mappings == nil {
-		return []BotConnectionSessionMappingView{}
-	}
-	out := make([]BotConnectionSessionMappingView, 0, len(mappings))
-	for _, m := range mappings {
-		workspaceRoot := firstNonEmptyBot(m.WorkspaceRoot, connectionWorkspaceRoot)
-		scope := botMappingScope(m.Scope, workspaceRoot)
-		out = append(out, BotConnectionSessionMappingView{
-			RemoteID:      m.RemoteID,
-			SessionID:     m.SessionID,
-			SessionSource: m.SessionSource,
-			ChatType:      m.ChatType,
-			UserID:        m.UserID,
-			ThreadID:      m.ThreadID,
-			Scope:         scope,
-			WorkspaceRoot: botMappingWorkspaceRoot(scope, workspaceRoot),
-			UpdatedAt:     m.UpdatedAt,
-		})
-	}
-	return out
-}
-
 func botSessionMappingConfigs(mappings []BotConnectionSessionMappingView, connectionWorkspaceRoot string) []config.BotConnectionSessionMapping {
 	if mappings == nil {
 		return nil
@@ -929,7 +801,7 @@ func botSessionMappingConfigs(mappings []BotConnectionSessionMappingView, connec
 	out := make([]config.BotConnectionSessionMapping, 0, len(mappings))
 	for _, m := range mappings {
 		workspaceRoot := firstNonEmptyBot(m.WorkspaceRoot, connectionWorkspaceRoot)
-		scope := botMappingScope(m.Scope, workspaceRoot)
+		scope := settingsview.BotMappingScope(m.Scope, workspaceRoot)
 		out = append(out, config.BotConnectionSessionMapping{
 			RemoteID:      strings.TrimSpace(m.RemoteID),
 			SessionID:     strings.TrimSpace(m.SessionID),
@@ -938,7 +810,7 @@ func botSessionMappingConfigs(mappings []BotConnectionSessionMappingView, connec
 			UserID:        strings.TrimSpace(m.UserID),
 			ThreadID:      strings.TrimSpace(m.ThreadID),
 			Scope:         scope,
-			WorkspaceRoot: botMappingWorkspaceRoot(scope, workspaceRoot),
+			WorkspaceRoot: settingsview.BotMappingWorkspaceRoot(scope, workspaceRoot),
 			UpdatedAt:     strings.TrimSpace(m.UpdatedAt),
 		})
 	}
@@ -966,10 +838,6 @@ func randomInstallID() string {
 	return hex.EncodeToString(b[:])
 }
 
-func envIsSet(name string) bool {
-	return strings.TrimSpace(name) != "" && strings.TrimSpace(os.Getenv(name)) != ""
-}
-
 func firstAny(values ...any) any {
 	for _, value := range values {
 		if value != nil {
@@ -977,15 +845,6 @@ func firstAny(values ...any) any {
 		}
 	}
 	return nil
-}
-
-func firstNonEmptyBot(values ...string) string {
-	for _, value := range values {
-		if strings.TrimSpace(value) != "" {
-			return value
-		}
-	}
-	return ""
 }
 
 func appendUniqueBotString(values []string, next string) []string {

@@ -1,6 +1,7 @@
 package main
 
 import (
+	"reasonix/desktop/internal/desktop/settingsview"
 	"reflect"
 	"testing"
 
@@ -16,7 +17,7 @@ func TestProviderViewKeepsOfficialDeepSeekVisionSelection(t *testing.T) {
 		Models:       []string{"deepseek-v4-flash", "deepseek-v4-pro"},
 		VisionModels: []string{"deepseek-v4-flash", "deepseek-v4-pro"},
 	}
-	view := providerViewFromEntry(p, true, true)
+	view := settingsview.ProviderViewFromEntry(p, true, true)
 	if view.VisionCapability != "configurable" {
 		t.Fatalf("VisionCapability = %q, want configurable", view.VisionCapability)
 	}
@@ -31,7 +32,7 @@ func TestProviderViewKeepsOfficialDeepSeekVisionSelection(t *testing.T) {
 
 	p.Models = append(p.Models, openai.OfficialDeepSeekVisionModel)
 	p.VisionModels = []string{openai.OfficialDeepSeekVisionModel}
-	view = providerViewFromEntry(p, true, true)
+	view = settingsview.ProviderViewFromEntry(p, true, true)
 	if !reflect.DeepEqual(view.VisionModels, []string{openai.OfficialDeepSeekVisionModel}) {
 		t.Fatalf("ProviderView.VisionModels = %v, want selected vision SKU", view.VisionModels)
 	}

@@ -1,6 +1,7 @@
 package main
 
 import (
+	"reasonix/desktop/internal/desktop/settingsview"
 	"testing"
 
 	"reasonix/internal/config"
@@ -29,7 +30,7 @@ func TestSetBotSettingsDingtalkRoundTrip(t *testing.T) {
 	}
 
 	app := NewApp()
-	view := botSettingsView(cfg.Bot)
+	view := settingsview.BotSettingsViewFromConfig(cfg.Bot)
 	view.Dingtalk.ClientID = "appkey-edited"
 	view.Dingtalk.BotName = "EditedBot"
 	view.Dingtalk.RequireMention = false
@@ -63,13 +64,13 @@ func TestSetBotSettingsDingtalkRoundTrip(t *testing.T) {
 func TestDesktopBotConfigConfiguredDetectsDingtalk(t *testing.T) {
 	cfg := config.Default()
 	cfg.Bot.Dingtalk.ClientID = "dingappkey123"
-	if !desktopBotConfigConfigured(cfg.Bot) {
+	if !settingsview.DesktopBotConfigConfigured(cfg.Bot) {
 		t.Fatalf("dingtalk-only bot config must count as configured")
 	}
 	// 仅 SecretEnv 配了也应算已配置（环境变量形式的密钥）。
 	cfg = config.Default()
 	cfg.Bot.Dingtalk.SecretEnv = "DINGTALK_CLIENT_SECRET"
-	if !desktopBotConfigConfigured(cfg.Bot) {
+	if !settingsview.DesktopBotConfigConfigured(cfg.Bot) {
 		t.Fatalf("dingtalk secret-env-only config must count as configured")
 	}
 }
@@ -157,7 +158,7 @@ func TestSetBotSettingsDingtalkRuntimeOptionsRoundTrip(t *testing.T) {
 	}
 
 	app := NewApp()
-	view := botSettingsView(cfg.Bot)
+	view := settingsview.BotSettingsViewFromConfig(cfg.Bot)
 	if view.Dingtalk.Model != "deepseek-flash/deepseek-v4-flash" {
 		t.Fatalf("view model = %q, want deepseek-flash", view.Dingtalk.Model)
 	}

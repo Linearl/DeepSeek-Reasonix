@@ -1,6 +1,7 @@
 package main
 
 import (
+	"reasonix/desktop/internal/desktop/settingsview"
 	"testing"
 
 	"reasonix/internal/config"
@@ -8,7 +9,7 @@ import (
 
 func TestProviderViewFromEntryUsesOpenCodeGoDeepSeekWebSearch(t *testing.T) {
 	enabled := true
-	view := providerViewFromEntry(config.ProviderEntry{
+	view := settingsview.ProviderViewFromEntry(config.ProviderEntry{
 		Name:      "opencode-go-deepseek-responses",
 		Kind:      "responses",
 		BaseURL:   "https://opencode.ai/zen/go/v1",

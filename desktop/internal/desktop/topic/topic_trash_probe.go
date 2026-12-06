@@ -1,4 +1,5 @@
 package topic
+
 // 迁移自根（tl2013 波1，tl1793 归档空壳探针）；分层归属=域服务。
 
 import (

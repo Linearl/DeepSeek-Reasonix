@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"reasonix/desktop/internal/desktop/settingsview"
 	"sort"
 	"strings"
 	"sync"
@@ -147,7 +148,7 @@ func (a *App) ListRecoveryChains(mainPath string) (RecoveryChainSet, error) {
 	}
 	for _, path := range candidates {
 		info, statErr := os.Stat(path)
-		if statErr != nil && samePath(path, mainPath) {
+		if statErr != nil && settingsview.SamePath(path, mainPath) {
 			// tl1647（2026-11-16 用户实测现场）：扫描起点文件本身已不存在（本
 			// 面板的删除/归档链刚把它送进回收站，列表尚未刷新）时不再为它产出
 			// 「文件消失」降级行——旧行为里这行以「降级副本」形态复活在版本区，
@@ -163,10 +164,10 @@ func (a *App) ListRecoveryChains(mainPath string) (RecoveryChainSet, error) {
 		if statErr == nil {
 			bytes = info.Size()
 		}
-		isMain := samePath(path, mainPath)
+		isMain := settingsview.SamePath(path, mainPath)
 		// tl1415c A：selected 与切换闸同源——权威路径命中即选中；权威缺席时
 		// 才落到 tl1430b 的旧判定（meta preferred → 扫描起点回退）。
-		selected := samePath(path, authorityPath) ||
+		selected := settingsview.SamePath(path, authorityPath) ||
 			(authorityPath == "" && (preferredRows[path] || (!anyPreferred && isMain)))
 		scan := scanByPath[path]
 		if !scan.Readable {

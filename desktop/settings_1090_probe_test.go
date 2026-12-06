@@ -1,6 +1,7 @@
 package main
 
 import (
+	"reasonix/desktop/internal/desktop/settingsview"
 	"testing"
 	"time"
 
@@ -13,15 +14,15 @@ func TestSettingsProviderBuildTimingProbe1090(t *testing.T) {
 	root := ""
 	start := time.Now()
 	resolver := config.NewCredentialResolverForRoot(root)
-	rev := providerCredentialsRevision()
+	rev := settingsview.ProviderCredentialsRevision()
 	n := 0
 	for range 50 {
-		entries, _, err := officialProviderTemplate("deepseek", "USD")
+		entries, _, err := settingsview.OfficialProviderTemplate("deepseek", "USD")
 		if err != nil {
 			t.Fatal(err)
 		}
 		for _, entry := range entries {
-			_ = providerViewFromEntryForRootWithResolverAndCredentials(entry, true, false, root, resolver, rev)
+			_ = settingsview.ProviderViewFromEntryForRootWithResolverAndCredentials(entry, true, false, root, resolver, rev)
 			n++
 		}
 	}

@@ -19,7 +19,6 @@ import (
 // 纯函数（ID 生成/issue 克隆与错误映射/同进程租约判读/ready 通道关闭）。
 // main 侧经根垫片零改动续用。
 
-
 func NewSessionRuntimeID(prefix string) string {
 	var b [12]byte
 	if _, err := rand.Read(b[:]); err == nil {
@@ -80,6 +79,7 @@ func CloseRuntimeReadyChannel(rt *tabcore.DesktopSessionRuntime) {
 	close(rt.ReadyCh)
 	rt.ReadyCh = nil
 }
+
 // ── 宿主侧 hook（main init 装配；nil=降级返回原始错误文本）──
 
 // userFacingSessionLeaseErrorFn：app_lease.go 租约错误用户文案面（F1 批锚定）。

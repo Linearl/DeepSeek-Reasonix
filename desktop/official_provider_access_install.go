@@ -2,6 +2,7 @@ package main
 
 import (
 	"fmt"
+	"reasonix/desktop/internal/desktop/settingsview"
 	"slices"
 	"strings"
 
@@ -16,7 +17,7 @@ func (a *App) AddOfficialProviderAccess(kind, key string) (string, error) {
 }
 
 func addOfficialProviderAccessConfig(c *config.Config, kind, key string) error {
-	entries, keyEnv, err := officialProviderTemplate(kind, c.DeepSeekOfficialPricingLanguage())
+	entries, keyEnv, err := settingsview.OfficialProviderTemplate(kind, c.DeepSeekOfficialPricingLanguage())
 	if err != nil {
 		return err
 	}
@@ -38,7 +39,7 @@ func addOfficialProviderAccessConfig(c *config.Config, kind, key string) error {
 			}
 		}
 	}
-	addProviderAccess(c, names...)
+	settingsview.AddProviderAccess(c, names...)
 	return nil
 }
 
@@ -50,7 +51,7 @@ func validateOfficialProviderAccessInstall(c *config.Config, kind string, entrie
 		if !ok {
 			continue
 		}
-		if officialProviderKindFromEntry(*existing) != wantKind {
+		if settingsview.OfficialProviderKindFromEntry(*existing) != wantKind {
 			return "", fmt.Errorf("official provider %q cannot be added because provider name %q already belongs to a custom endpoint; edit, rename, or remove the existing provider first", kind, entry.Name)
 		}
 		if env := strings.TrimSpace(existing.APIKeyEnv); env != "" {
@@ -70,7 +71,7 @@ func installOfficialProviderAccess(c *config.Config, kind string, entries []conf
 		name := strings.TrimSpace(entry.Name)
 		existing, ok := c.Provider(name)
 		if ok {
-			if officialProviderKindFromEntry(*existing) != wantKind {
+			if settingsview.OfficialProviderKindFromEntry(*existing) != wantKind {
 				return nil, fmt.Errorf("official provider %q cannot be added because provider name %q already belongs to a custom endpoint; edit, rename, or remove the existing provider first", kind, name)
 			}
 			// Re-adding access must not reset customized official transport fields.

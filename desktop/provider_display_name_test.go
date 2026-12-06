@@ -4,6 +4,7 @@ import (
 	"github.com/BurntSushi/toml"
 	"os"
 	"path/filepath"
+	"reasonix/desktop/internal/desktop/settingsview"
 	"reasonix/internal/config"
 	"testing"
 )
@@ -11,10 +12,10 @@ import (
 func TestProviderDisplayNamePreservesIdentity(t *testing.T) {
 	c := &config.Config{Providers: []config.ProviderEntry{{Name: "stable", Kind: "openai", BaseURL: "https://example.com/v1", Models: []string{"model"}, APIKeyEnv: "TEST_KEY"}}}
 	c.DefaultModel = "stable/model"
-	view := providerViewFromEntry(c.Providers[0], false, true)
+	view := settingsview.ProviderViewFromEntry(c.Providers[0], false, true)
 	label := "工作账号"
 	view.DisplayName = &label
-	if err := saveProviderConfig(c, view); err != nil {
+	if err := settingsview.SaveProviderConfig(c, view); err != nil {
 		t.Fatal(err)
 	}
 	if len(c.Providers) != 1 || c.Providers[0].Name != "stable" || c.DefaultModel != "stable/model" || c.Providers[0].DisplayName != label {
@@ -28,7 +29,7 @@ func TestProviderDisplayNamePreservesIdentity(t *testing.T) {
 		t.Fatal("display name lost in TOML")
 	}
 	view.DisplayName = nil // An older frontend sends no displayName.
-	if err := saveProviderConfig(c, view); err != nil {
+	if err := settingsview.SaveProviderConfig(c, view); err != nil {
 		t.Fatal(err)
 	}
 	if c.Providers[0].DisplayName != label {
@@ -36,7 +37,7 @@ func TestProviderDisplayNamePreservesIdentity(t *testing.T) {
 	}
 	empty := ""
 	view.DisplayName = &empty
-	if err := saveProviderConfig(c, view); err != nil {
+	if err := settingsview.SaveProviderConfig(c, view); err != nil {
 		t.Fatal(err)
 	}
 	if c.Providers[0].DisplayName != "" {
@@ -47,13 +48,13 @@ func TestProviderDisplayNamePreservesIdentity(t *testing.T) {
 func TestRenameConnectionOnlyChangesLabel(t *testing.T) {
 	c := &config.Config{Providers: []config.ProviderEntry{{Name: "stable", DisplayName: "old", Kind: "openai", BaseURL: "https://example.com/v1", Models: []string{"m"}, APIKeyEnv: "TEST_KEY"}}}
 	original := c.Providers[0]
-	if err := renameProviderConnections(c, []string{"stable", "missing"}, "new"); err == nil {
+	if err := settingsview.RenameProviderConnections(c, []string{"stable", "missing"}, "new"); err == nil {
 		t.Fatal("missing connection accepted")
 	}
 	if c.Providers[0].DisplayName != "old" {
 		t.Fatal("partial mutation")
 	}
-	if err := renameProviderConnections(c, []string{"stable"}, " new "); err != nil {
+	if err := settingsview.RenameProviderConnections(c, []string{"stable"}, " new "); err != nil {
 		t.Fatal(err)
 	}
 	renamed := c.Providers[0]
@@ -64,9 +65,9 @@ func TestRenameConnectionOnlyChangesLabel(t *testing.T) {
 	if c.Providers[0].DisplayName != "new" {
 		t.Fatal("label not saved")
 	}
-	oldDraft := providerViewFromEntry(original, false, true)
+	oldDraft := settingsview.ProviderViewFromEntry(original, false, true)
 	oldDraft.DisplayName = nil
-	if err := saveProviderConfig(c, oldDraft); err != nil {
+	if err := settingsview.SaveProviderConfig(c, oldDraft); err != nil {
 		t.Fatal(err)
 	}
 	if c.Providers[0].DisplayName != "new" {
@@ -76,13 +77,13 @@ func TestRenameConnectionOnlyChangesLabel(t *testing.T) {
 
 func TestBuiltinProviderRemainsEditableAfterReload(t *testing.T) {
 	c := &config.Config{Providers: []config.ProviderEntry{{Name: "deepseek", Kind: "anthropic", BaseURL: "https://api.deepseek.com/anthropic", Models: []string{"deepseek-v4-flash"}, APIKeyEnv: "DEEPSEEK_API_KEY"}}}
-	view := providerViewFromEntry(c.Providers[0], true, true)
+	view := settingsview.ProviderViewFromEntry(c.Providers[0], true, true)
 	view.Kind = "responses"
 	view.BaseURL = "https://gateway.example/v1"
 	view.RequestURL = "https://gateway.example/v1/responses"
 	view.Models = []string{"custom-model"}
 	view.Default = "custom-model"
-	if err := saveProviderConfig(c, view); err != nil {
+	if err := settingsview.SaveProviderConfig(c, view); err != nil {
 		t.Fatal(err)
 	}
 	path := filepath.Join(t.TempDir(), "config.toml")

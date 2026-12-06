@@ -8,6 +8,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"reasonix/desktop/internal/desktop/settingsview"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -635,7 +636,7 @@ func TestDeleteProviderMigratesConfigAndPreservesOpenTabs(t *testing.T) {
 	if got.DefaultModel != "prov-b" || got.Agent.PlannerModel != "prov-b" {
 		t.Fatalf("model refs after delete = default:%q planner:%q, want prov-b", got.DefaultModel, got.Agent.PlannerModel)
 	}
-	if providerAccessSet(got.Desktop.ProviderAccess)["prov-a"] {
+	if settingsview.ProviderAccessSet(got.Desktop.ProviderAccess)["prov-a"] {
 		t.Fatalf("provider access still contains prov-a: %+v", got.Desktop.ProviderAccess)
 	}
 	if tab.Model != "prov-a/model-a1" || tab.Label != "prov-a/model-a1" {

@@ -1,6 +1,7 @@
 package main
 
 import (
+	"reasonix/desktop/internal/desktop/settingsview"
 	"strings"
 	"testing"
 
@@ -75,7 +76,7 @@ func TestRemoveProviderAccessesRemovesGroupedOpenCodeGoRoutesAtomically(t *testi
 	}
 
 	got := config.LoadForEdit(config.UserConfigPath())
-	access := providerAccessSet(got.Desktop.ProviderAccess)
+	access := settingsview.ProviderAccessSet(got.Desktop.ProviderAccess)
 	if access["opencode-go"] || access["opencode-go-anthropic"] || access["opencode-go-responses"] || access["opencode-go-deepseek-responses"] || !access["mimo-pro"] {
 		t.Fatalf("provider_access = %+v, want only mimo-pro", got.Desktop.ProviderAccess)
 	}

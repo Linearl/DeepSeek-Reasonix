@@ -1,4 +1,5 @@
 package topic
+
 // 迁移自根（tl2013 波1，topic 状态写族：建题/自动标题/来源标记）；分层归属=域服务。
 
 import (

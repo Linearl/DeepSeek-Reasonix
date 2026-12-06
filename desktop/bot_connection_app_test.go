@@ -6,6 +6,7 @@ import (
 	"net/http/httptest"
 	"net/url"
 	"os"
+	"reasonix/desktop/internal/desktop/settingsview"
 	"strings"
 	"testing"
 
@@ -155,7 +156,7 @@ func TestLarkInstallFollowsSDKDomainSwitchAndStoresSecret(t *testing.T) {
 	if got := os.Getenv("LARK_BOT_APP_SECRET"); got != "secret-1" {
 		t.Fatalf("reloaded LARK_BOT_APP_SECRET = %q, want persisted secret", got)
 	}
-	if len(reloaded.Bot.Connections) != 1 || !botConnectionView(reloaded.Bot.Connections[0]).Credential.SecretSet {
+	if len(reloaded.Bot.Connections) != 1 || !settingsview.BotConnectionViewFromConfig(reloaded.Bot.Connections[0]).Credential.SecretSet {
 		t.Fatalf("reloaded connections = %+v, want secret to survive restart", reloaded.Bot.Connections)
 	}
 }
@@ -311,7 +312,7 @@ func TestFeishuInstallStoresFeishuSecretAndSurvivesReload(t *testing.T) {
 	if got := os.Getenv("FEISHU_BOT_APP_SECRET"); got != "secret-feishu" {
 		t.Fatalf("reloaded FEISHU_BOT_APP_SECRET = %q, want persisted secret", got)
 	}
-	if len(reloaded.Bot.Connections) != 1 || !botConnectionView(reloaded.Bot.Connections[0]).Credential.SecretSet {
+	if len(reloaded.Bot.Connections) != 1 || !settingsview.BotConnectionViewFromConfig(reloaded.Bot.Connections[0]).Credential.SecretSet {
 		t.Fatalf("reloaded connections = %+v, want secret to survive restart", reloaded.Bot.Connections)
 	}
 }
@@ -385,7 +386,7 @@ func TestWeixinInstallStoresSavedAccountAndConnection(t *testing.T) {
 	if len(reloaded.Bot.Connections) != 1 {
 		t.Fatalf("reloaded connections = %+v, want saved weixin connection", reloaded.Bot.Connections)
 	}
-	reloadedConnection := botConnectionView(reloaded.Bot.Connections[0])
+	reloadedConnection := settingsview.BotConnectionViewFromConfig(reloaded.Bot.Connections[0])
 	if reloadedConnection.Credential.AccountID != "weixin-account" || !reloadedConnection.Credential.SecretSet {
 		t.Fatalf("reloaded credential = %+v, want saved weixin account to survive restart", reloadedConnection.Credential)
 	}

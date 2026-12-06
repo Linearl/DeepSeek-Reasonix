@@ -2,9 +2,6 @@ package main
 
 import (
 	"context"
-	"crypto/hmac"
-	"crypto/rand"
-	"crypto/sha256"
 	"errors"
 	"fmt"
 	"log/slog"
@@ -14,9 +11,8 @@ import (
 	"path/filepath"
 	"reasonix/desktop/internal/desktop/gctune"
 	"reasonix/desktop/internal/desktop/settingscredentials"
-	"runtime"
+	"reasonix/desktop/internal/desktop/settingsview"
 	"slices"
-	"sort"
 	"strings"
 	"sync"
 	"time"
@@ -33,7 +29,6 @@ import (
 	"reasonix/internal/provider"
 	"reasonix/internal/sandbox"
 	"reasonix/internal/secrets"
-	"reasonix/internal/sentinel"
 )
 
 // settings_app.go is the desktop Settings panel's command surface: it reads the
@@ -44,1687 +39,6 @@ import (
 // stores only the env-var name, not the key.
 
 // read
-
-// sentinelPenetrationGuardForView 解析任务 895 穿透封堵开关的生效值供设置
-// 快照回读：显式 [sentinel] penetration_guard 优先，缺省跟随
-// sentinel.PenetrationGuardDefault（与 boot 装配同一事实源）。
-func sentinelPenetrationGuardForView(cfg *config.Config) bool {
-	if cfg.Sentinel.PenetrationGuard != nil {
-		return *cfg.Sentinel.PenetrationGuard
-	}
-	return sentinel.PenetrationGuardDefault
-}
-
-type ProviderView struct {
-	DisplayName                 *string                       `json:"displayName,omitempty"`
-	Hidden                      *bool                         `json:"hidden,omitempty"`
-	Name                        string                        `json:"name"`
-	PresetID                    string                        `json:"presetId,omitempty"`
-	Catalog                     *config.ProviderCatalog       `json:"catalog,omitempty"`
-	BuiltIn                     bool                          `json:"builtIn"`
-	Added                       bool                          `json:"added"`
-	Kind                        string                        `json:"kind"`
-	BaseURL                     string                        `json:"baseUrl"`
-	ChatURL                     string                        `json:"chatUrl"`
-	RequestURL                  string                        `json:"requestUrl"`
-	Models                      []string                      `json:"models"`
-	VisionModels                []string                      `json:"visionModels"`           // legacy capability projection for old frontends
-	VisionModelsSet             bool                          `json:"visionModelsConfigured"` // legacy explicit-list marker
-	VisionCapability            string                        `json:"visionCapability,omitempty"`
-	ModelsURL                   string                        `json:"modelsUrl"`
-	Default                     string                        `json:"default"`
-	APIKeyEnv                   string                        `json:"apiKeyEnv"`
-	Headers                     map[string]string             `json:"headers"`
-	ExtraBody                   map[string]any                `json:"extraBody"`
-	AuthHeader                  bool                          `json:"authHeader"`
-	NoProxy                     bool                          `json:"noProxy"`
-	KeySet                      bool                          `json:"keySet"` // the env var currently resolves to a non-empty value
-	RequiresKey                 bool                          `json:"requiresKey"`
-	Configured                  bool                          `json:"configured"` // selectable: either key is present or no key is required
-	KeySource                   string                        `json:"keySource,omitempty"`
-	KeySourcePath               string                        `json:"keySourcePath,omitempty"`
-	BalanceURL                  string                        `json:"balanceUrl"`
-	ContextWindow               int                           `json:"contextWindow"`
-	ReasoningProtocol           string                        `json:"reasoningProtocol"`
-	Thinking                    string                        `json:"thinking"`
-	WebSearch                   bool                          `json:"webSearch"`
-	ServerWebSearchCapability   bool                          `json:"serverWebSearchCapability"`
-	SupportedEfforts            []string                      `json:"supportedEfforts"`
-	DefaultEffort               string                        `json:"defaultEffort"`
-	ModelOverrides              []ProviderModelOverrideView   `json:"modelOverrides"`
-	ModelCapabilities           []ProviderModelCapabilityView `json:"modelCapabilities"`
-	RecommendedUpgradeAvailable bool                          `json:"recommendedUpgradeAvailable,omitempty"`
-	HighSpeedModels             []string                      `json:"highSpeedModels"`
-	// ModelCatalogFingerprint is an opaque digest of the provider identity and
-	// current model selection. Background discovery must compare it while holding
-	// the config edit lock before applying a narrow catalog-only update.
-	ModelCatalogFingerprint string `json:"modelCatalogFingerprint"`
-}
-
-type ProviderModelCapabilityView struct {
-	Model                   string   `json:"model"`
-	InputModalities         []string `json:"inputModalities"`
-	State                   string   `json:"state"`
-	Source                  string   `json:"source"`
-	AutomaticState          string   `json:"automaticState"`
-	AutomaticSource         string   `json:"automaticSource"`
-	ImageInputEnableAllowed bool     `json:"imageInputEnableAllowed"`
-	ImageInputBlockReason   string   `json:"imageInputBlockReason,omitempty"`
-	// Task 1008: protocol-level audio gate (false hard-blocks the checkbox,
-	// e.g. the Anthropic protocol) plus the reason for the block.
-	AudioInputEnableAllowed bool   `json:"audioInputEnableAllowed"`
-	AudioInputBlockReason   string `json:"audioInputBlockReason,omitempty"`
-	// tl1767: protocol-level video gate (false hard-blocks the checkbox, e.g.
-	// the Anthropic protocol) plus the reason for the block.
-	VideoInputEnableAllowed bool   `json:"videoInputEnableAllowed"`
-	VideoInputBlockReason   string `json:"videoInputBlockReason,omitempty"`
-}
-
-type ProviderModelCatalogUpdate struct {
-	Name                string                          `json:"name"`
-	ExpectedFingerprint string                          `json:"expectedFingerprint"`
-	Models              []string                        `json:"models"`
-	Default             string                          `json:"default"`
-	VisionModels        []string                        `json:"visionModels"`
-	ModelCapabilities   []ProviderModelCapabilityUpdate `json:"modelCapabilities,omitempty"`
-}
-
-type ProviderModelCapabilityUpdate struct {
-	Model           string   `json:"model"`
-	InputModalities []string `json:"inputModalities"`
-}
-type ProviderPresetView struct {
-	Catalog              config.ProviderCatalog `json:"catalog"`
-	ID                   string                 `json:"id"`
-	Label                string                 `json:"label"`
-	Description          string                 `json:"description"`
-	KeyEnv               string                 `json:"keyEnv"`
-	Recommended          bool                   `json:"recommended,omitempty"`
-	BillingMode          string                 `json:"billingMode,omitempty"`
-	DisplayGroup         string                 `json:"displayGroup,omitempty"`
-	DisplaySection       string                 `json:"displaySection,omitempty"`
-	DisplayTier          string                 `json:"displayTier,omitempty"`
-	RouteKind            string                 `json:"routeKind,omitempty"`
-	Optional             bool                   `json:"optional,omitempty"`
-	DisplayOrder         int                    `json:"displayOrder,omitempty"`
-	ProviderNames        []string               `json:"providerNames"`
-	Models               []string               `json:"models"`
-	Added                bool                   `json:"added"`
-	Status               string                 `json:"status"`
-	StatusProviderNames  []string               `json:"statusProviderNames"`
-	MissingProviderNames []string               `json:"missingProviderNames,omitempty"`
-	KeySet               bool                   `json:"keySet"`
-	RequiresKey          bool                   `json:"requiresKey"`
-	Configured           bool                   `json:"configured"`
-	KeySource            string                 `json:"keySource,omitempty"`
-	KeySourcePath        string                 `json:"keySourcePath,omitempty"`
-}
-
-const (
-	providerPresetStatusAvailable         = "available"
-	providerPresetStatusInstalled         = "installed"
-	providerPresetStatusPartial           = "partial"
-	providerPresetStatusInstalledModified = "installed_modified"
-	providerPresetStatusNameConflict      = "name_conflict"
-	providerPresetStatusSimilarExisting   = "similar_existing"
-)
-
-type ProviderModelOverrideView struct {
-	Model             string   `json:"model"`
-	ReasoningProtocol string   `json:"reasoningProtocol"`
-	Thinking          string   `json:"thinking"`
-	SupportedEfforts  []string `json:"supportedEfforts"`
-	DefaultEffort     string   `json:"defaultEffort"`
-	Vision            *bool    `json:"vision"`
-	Audio             *bool    `json:"audio"`
-	Video             *bool    `json:"video"`
-	ContextWindow     int      `json:"contextWindow,omitempty"`
-	MaxOutputTokens   int      `json:"maxOutputTokens,omitempty"`
-}
-
-type PermissionsView struct {
-	Mode  string   `json:"mode"`
-	Allow []string `json:"allow"`
-	Ask   []string `json:"ask"`
-	Deny  []string `json:"deny"`
-}
-
-type NetworkProxyView struct {
-	Type     string `json:"type"`
-	Server   string `json:"server"`
-	Port     int    `json:"port"`
-	Username string `json:"username"`
-	Password string `json:"password"`
-}
-
-type NetworkView struct {
-	ProxyMode string           `json:"proxyMode"`
-	ProxyURL  string           `json:"proxyUrl"`
-	NoProxy   string           `json:"noProxy"`
-	Proxy     NetworkProxyView `json:"proxy"`
-}
-
-type AgentView struct {
-	Temperature            float64 `json:"temperature"`
-	MaxSteps               int     `json:"maxSteps"`
-	PlannerMaxSteps        int     `json:"plannerMaxSteps"`
-	MaxSubagentDepth       int     `json:"maxSubagentDepth"`
-	MaxSubagentConcurrency int     `json:"maxSubagentConcurrency"`
-	MaxParallelWriters     int     `json:"maxParallelWriters"`
-	SystemPrompt           string  `json:"systemPrompt"`
-	ReasoningLanguage      string  `json:"reasoningLanguage"`
-	CompactRatio           float64 `json:"compactRatio,omitempty"`
-	EffectiveCompactRatio  float64 `json:"effectiveCompactRatio,omitempty"`
-	CompactRatioOverridden bool    `json:"compactRatioOverridden,omitempty"`
-}
-
-type BotAllowlistView struct {
-	Enabled           bool     `json:"enabled"`
-	AllowAll          bool     `json:"allowAll"`
-	QQUsers           []string `json:"qqUsers"`
-	FeishuUsers       []string `json:"feishuUsers"`
-	WeixinUsers       []string `json:"weixinUsers"`
-	QQApprovers       []string `json:"qqApprovers"`
-	FeishuApprovers   []string `json:"feishuApprovers"`
-	WeixinApprovers   []string `json:"weixinApprovers"`
-	QQAdmins          []string `json:"qqAdmins"`
-	FeishuAdmins      []string `json:"feishuAdmins"`
-	WeixinAdmins      []string `json:"weixinAdmins"`
-	QQGroups          []string `json:"qqGroups"`
-	FeishuGroups      []string `json:"feishuGroups"`
-	WeixinGroups      []string `json:"weixinGroups"`
-	DingtalkUsers     []string `json:"dingtalkUsers"`
-	DingtalkApprovers []string `json:"dingtalkApprovers"`
-	DingtalkAdmins    []string `json:"dingtalkAdmins"`
-	DingtalkGroups    []string `json:"dingtalkGroups"`
-}
-
-type BotAccessView struct {
-	Enabled        bool     `json:"enabled"`
-	AllowAll       bool     `json:"allowAll"`
-	PairingEnabled bool     `json:"pairingEnabled"`
-	Users          []string `json:"users"`
-	Groups         []string `json:"groups"`
-	Approvers      []string `json:"approvers"`
-	Admins         []string `json:"admins"`
-}
-
-type BotSelfUserIDsView struct {
-	QQ       []string `json:"qq"`
-	Feishu   []string `json:"feishu"`
-	Weixin   []string `json:"weixin"`
-	Dingtalk []string `json:"dingtalk"`
-}
-
-type BotPairingView struct {
-	Enabled               bool `json:"enabled"`
-	RequestTTLMinutes     int  `json:"requestTtlMinutes"`
-	MaxPendingPerPlatform int  `json:"maxPendingPerPlatform"`
-}
-
-type BotControlView struct {
-	Enabled  bool   `json:"enabled"`
-	Addr     string `json:"addr"`
-	TokenEnv string `json:"tokenEnv"`
-}
-
-type BotRouteView struct {
-	ConnectionID     string `json:"connectionId"`
-	Platform         string `json:"platform"`
-	ChatType         string `json:"chatType"`
-	ChatID           string `json:"chatId"`
-	UserID           string `json:"userId"`
-	ThreadID         string `json:"threadId"`
-	Model            string `json:"model"`
-	ToolApprovalMode string `json:"toolApprovalMode"`
-	WorkspaceRoot    string `json:"workspaceRoot"`
-}
-
-type QQBotView struct {
-	Enabled          bool          `json:"enabled"`
-	AppID            string        `json:"appId"`
-	AppSecretEnv     string        `json:"appSecretEnv"`
-	SecretSet        bool          `json:"secretSet"`
-	Sandbox          bool          `json:"sandbox"`
-	Model            string        `json:"model"`
-	ToolApprovalMode string        `json:"toolApprovalMode"`
-	WorkspaceRoot    string        `json:"workspaceRoot"`
-	Access           BotAccessView `json:"access"`
-}
-
-type FeishuBotView struct {
-	Enabled           bool   `json:"enabled"`
-	Domain            string `json:"domain"`
-	AppID             string `json:"appId"`
-	AppSecretEnv      string `json:"appSecretEnv"`
-	SecretSet         bool   `json:"secretSet"`
-	VerificationToken string `json:"verificationToken"`
-	Mode              string `json:"mode"`
-	WebhookPort       int    `json:"webhookPort"`
-	RequireMention    bool   `json:"requireMention"`
-}
-
-type WeixinBotView struct {
-	Enabled   bool   `json:"enabled"`
-	AccountID string `json:"accountId"`
-	TokenEnv  string `json:"tokenEnv"`
-	TokenSet  bool   `json:"tokenSet"`
-	APIBase   string `json:"apiBase"`
-}
-
-type DingtalkBotView struct {
-	Enabled          bool          `json:"enabled"`
-	ClientID         string        `json:"clientId"`
-	ClientSecretEnv  string        `json:"clientSecretEnv"`
-	SecretSet        bool          `json:"secretSet"`
-	BotName          string        `json:"botName"`
-	RequireMention   bool          `json:"requireMention"`
-	Model            string        `json:"model"`
-	ToolApprovalMode string        `json:"toolApprovalMode"`
-	WorkspaceRoot    string        `json:"workspaceRoot"`
-	Access           BotAccessView `json:"access"`
-}
-
-type BotSettingsView struct {
-	Enabled            bool                `json:"enabled"`
-	Model              string              `json:"model"`
-	ToolApprovalMode   string              `json:"toolApprovalMode"`
-	MaxSteps           int                 `json:"maxSteps"`
-	DebounceMs         int                 `json:"debounceMs"`
-	QueueMode          string              `json:"queueMode"`
-	QueueCap           int                 `json:"queueCap"`
-	QueueDrop          string              `json:"queueDrop"`
-	IgnoreSelfMessages bool                `json:"ignoreSelfMessages"`
-	SelfUserIDs        BotSelfUserIDsView  `json:"selfUserIds"`
-	Control            BotControlView      `json:"control"`
-	Pairing            BotPairingView      `json:"pairing"`
-	Routes             []BotRouteView      `json:"routes"`
-	Allowlist          BotAllowlistView    `json:"allowlist"`
-	QQ                 QQBotView           `json:"qq"`
-	Feishu             FeishuBotView       `json:"feishu"`
-	Weixin             WeixinBotView       `json:"weixin"`
-	Dingtalk           DingtalkBotView     `json:"dingtalk"`
-	Connections        []BotConnectionView `json:"connections"`
-}
-
-// SettingsView is the whole Settings panel payload.
-type SettingsView struct {
-	ModelSettingsFingerprint string `json:"modelSettingsFingerprint"`
-	DefaultModel             string `json:"defaultModel"`
-	// DefaultEffort is the reasoning-effort level assigned to the default
-	// model (task 1042) — empty means "auto"/model default. Levels offered by
-	// the panel come from the connection's declared supported_efforts, the
-	// same ProviderView round-trip the subagent effort row already uses.
-	DefaultEffort string `json:"defaultEffort"`
-	// tl1925 I4-1: wire-legal effort menu domain of the default model from
-	// config.EffortMenuDomain (same authority as Composer and subagent effort),
-	// so built-in protocol-default providers are selectable in Settings.
-	DefaultEffortLevels    []string `json:"defaultEffortLevels"`
-	DefaultEffortAliasFold bool     `json:"defaultEffortAliasFold"`
-	// ModelEfforts maps every configured "provider/model" ref (the same refs
-	// the panel's model pickers offer) to its per-model default effort level
-	// (task 1053 — the model-level sibling of DefaultEffort). "" / a missing
-	// entry means "auto"; the vocabulary each row offers still rides the
-	// ProviderView.modelOverrides round-trip.
-	ModelEfforts  map[string]string `json:"modelEfforts"`
-	PlannerModel  string            `json:"plannerModel"`
-	GuardianModel string            `json:"guardianModel"`
-	// tl1741：Autopilot 偏好键随撤开关退役（新会话恒默认 unattended）；
-	// MaxRuntime/ApprovalGrace 是运行护栏键，保留展示（config 手写可调）。
-	AutopilotMaxRuntime    string `json:"autopilotMaxRuntime"`
-	AutopilotApprovalGrace string `json:"autopilotApprovalGrace"`
-	// Task 477: the experimental ask-timeout sub-option — the switch (default
-	// off) and its wait in seconds (effective value, so the panel never shows
-	// a bare 0; unset reads as the built-in 15).
-	ExperimentalAutopilotAskTimeout bool `json:"experimentalAutopilotAskTimeout"`
-	AutopilotAskWaitSeconds         int  `json:"autopilotAskWaitSeconds"`
-	// Task 544: the experimental ask auto-continue sub-option (default off) —
-	// after an ask was answered, a turn that stops anyway is resumed once with
-	// the recorded decision instead of waiting for the user's "continue".
-	ExperimentalAutopilotAskAutoContinue bool `json:"experimentalAutopilotAskAutoContinue"`
-
-	// 任务 1084：高风险操作授权清单（5 checkbox，默认全不勾）+ 决策模式二级
-	// 授权 + ask 轮次上限。授权两级由硬到软：①实验室勾选（最硬）②决策模式
-	// 条目（次硬）；记忆不算授权源。默认不勾 = 出厂五类全要问（保守）。
-	AuthorizeOutboundSend      bool `json:"authorizeOutboundSend"`
-	AuthorizeDataMigrationDel  bool `json:"authorizeDataMigrationDelete"`
-	AuthorizeDestructiveChange bool `json:"authorizeDestructiveChange"`
-	AuthorizeNewTechRoute      bool `json:"authorizeNewTechRoute"`
-	AuthorizePaidQuotaAlloc    bool `json:"authorizePaidQuotaAlloc"`
-
-	// ExperimentalAskRoundLimit 是 ask 轮次上限实验开关；AskRoundLimit 是数值
-	// （0=无限制，有效值 0 或 2..100，1 非法）。
-	ExperimentalAskRoundLimit bool `json:"experimentalAskRoundLimit"`
-	AskRoundLimit             int  `json:"askRoundLimit"`
-	// Task 81 / 123: the Settings panel renders these two experiment switches from
-	// this view; carrying them only on DesktopStartupSettingsView left both switches
-	// permanently reading "off" and impossible to turn on (fixed 2026-09-15).
-	ExperimentalRestartUpdate bool `json:"experimentalRestartUpdate"`
-	// Task 670: the fork first-launch notice switch, resolved (nil-means-on
-	// collapsed). The lab 「更新与反馈」 card reads it; default on per user ruling.
-	ForkNotice bool `json:"forkNotice"`
-	// Task 381: fast-switch staging directory override; empty = the default
-	// staging directory under the install root. A missing directory surfaces
-	// as a named error on the restart-and-update path (never silent).
-	StagingDir                   string `json:"stagingDir"`
-	ExperimentalAutonomousUpdate bool   `json:"experimentalAutonomousUpdate"`
-	AutonomousUpdateResume       string `json:"autonomousUpdateResume"`
-	// UpdateChime exposes the update-complete chime switch (task 277) — same
-	// render-table rule as the switches above (a missing entry silently reads off).
-	UpdateChime                bool   `json:"updateChime"`
-	UpdateChimeTune            string `json:"updateChimeTune"`
-	ExperimentalSessionMonitor bool   `json:"experimentalSessionMonitor"`
-	ExperimentalSplitView      bool   `json:"experimentalSplitView"`
-	// tl1741：ExperimentalCollabGroupView（task-677 legacy 迁移源）与
-	// ExperimentalCollabHub（856③）两 view 字段随撤开关退役——协作中心
-	// 入口常显，无状态可展示。
-	// ExperimentalSessionCollabAutoFold folds over-long cross-session messages
-	// into a summary bar (task 705); rendered in both views for the same
-	// permanently-off lesson.
-	ExperimentalSessionCollabAutoFold bool `json:"experimentalSessionCollabAutoFold"`
-	// ExperimentalTrajectoryView gates the topicbar "transcript | trajectory"
-	// view switch (task 704); rendered in both views for the same
-	// permanently-off lesson.
-	ExperimentalTrajectoryView bool `json:"experimentalTrajectoryView"`
-	// tl1746: tasklist-panel lab switch + db-path family key readback (the
-	// lab card's 数据库路径 sub-item; rendered in both views for the same
-	// permanently-off lesson).
-	TasklistDBPath string `json:"tasklistDbPath"`
-	// tl1796 r2：ExperimentalAutopilotComposer 读回字段随撤开关退役——
-	// autopilot 档恒显，无键可读（tl1741 撤 Autopilot 镜像同款收场）。
-	SessionStorage string `json:"sessionStorage"`
-	// Task 155: the four-mode conversation store switch. sessionStorage is the
-	// configured mode, sessionStorageEffective the mode this process started
-	// with, and sessionStorageRestartPending flags a change that still needs a
-	// restart (only the read side moves under a live runtime).
-	SessionStorageEffective      string `json:"sessionStorageEffective"`
-	SessionStorageRestartPending bool   `json:"sessionStorageRestartPending"`
-	// Task 333: the event-log rotation gate (off | manual | auto) and its
-	// auto-mode thresholds; the settings panel reads all three from this view.
-	EventsAutoRotation   string  `json:"eventsAutoRotation"`
-	EventsRotationFactor float64 `json:"eventsRotationFactor"`
-	EventsRotationCapMB  int64   `json:"eventsRotationCapMB"`
-	ExperimentalFeedback bool    `json:"experimentalFeedback"`
-	// Task 172: feedback touchpoint dial (T1 completion + T2 steer invite).
-	// Rendered in both views for the same reason the switches above are: a
-	// view that omits it would read the sub-switch as permanently off.
-	ExperimentalFeedbackNudge bool `json:"experimentalFeedbackNudge"`
-	ExperimentalTodoSidebar   bool `json:"experimentalTodoSidebar"`
-	// Task 826: left-sidebar / right-dock hover-to-expand (300ms mis-touch
-	// guard, 15s delayed re-collapse of hover-made expansions only). Rendered
-	// in both views for the 81/123 two-view lesson — a view that omits a
-	// switch reads it as permanently off.
-	ExperimentalSidebarHoverLeft  bool `json:"experimentalSidebarHoverLeft"`
-	ExperimentalSidebarHoverRight bool `json:"experimentalSidebarHoverRight"`
-	// 任务 940: composer permission-tier picker form (button group vs compact
-	// dropdown). Rendered in both views for the 81/123 two-view lesson; pure
-	// frontend gate, settings save re-applies.
-	ExperimentalApprovalSelect bool `json:"experimentalApprovalSelect"`
-	// 任务 959 ①: transcript markdown-table re-flow gate (off = wide-table
-	// horizontal scroll unchanged, on = cells wrap to the pane width).
-	// Rendered in both views for the 81/123 two-view lesson; pure frontend
-	// gate, settings save re-applies.
-	ExperimentalTableWrap bool `json:"experimentalTableWrap"`
-	// 任务 959 ②: composer split-pane send-target picker form gate (button
-	// group vs compact dropdown). Rendered in both views for the 81/123
-	// two-view lesson; pure frontend gate, settings save re-applies.
-	ExperimentalSendTargetSelect bool `json:"experimentalSendTargetSelect"`
-	// tl 1165: smooth streaming scroll follow gate (off = instant per-write
-	// tail positioning unchanged, on = native smooth scrollTo behind the DSH
-	// ScrollFollow guards). Rendered in both views for the 81/123 two-view
-	// lesson; pure frontend gate, settings save re-applies.
-	ExperimentalSmoothScrollFollow bool `json:"experimentalSmoothScrollFollow"`
-	// tl1855：ExperimentalStartupSplash 视图字段随撤开关退役（遮罩恒显，件①）。
-	// 任务 686: the workflow visualization panel (command-palette entry opening
-	// the DAG flow view). Rendered in both views for the 81/123 two-view
-	// lesson; pure frontend gate, settings save re-applies.
-	// tl1454: user workflow templates (workflowPanel family sub-key; live-read).
-	// tl2053 B1：experimentalSubagentPanel 视图字段随页移除退役（面板恒开）。
-	// tl2053 B3：experimentalSessionWall 视图字段随撤开关退役（图墙恒开）。
-	// Task 261: composer history-navigation safety (clock picker + narrowed
-	// ArrowUp); boot snapshot, restart to apply.
-	ExperimentalPromptHistoryPicker bool `json:"experimentalPromptHistoryPicker"`
-	// Task 506: tab-strip adaptive compression (tiered width once >8 tabs);
-	// the settings save re-applies the snapshot, no restart needed.
-	ExperimentalTabCompress bool `json:"experimentalTabCompress"`
-	// Task 742: heartbeat background mode (default false); the engine reads
-	// the switch at call time, so the next scheduled run applies it.
-	ExperimentalHeartbeatBackground bool `json:"experimentalHeartbeatBackground"`
-	// tl2053 B1：experimentalSubagentDetail 视图字段随页移除退役（恒走增强形态）。
-	// Task 651: tab permission indicator three-mode setting (badge | off |
-	// background); the settings save re-applies the snapshot, no restart
-	// needed. Resolved server-side: a legacy experimental_tab_mode_tint = true
-	// reads back as "background" until the new key is written.
-	TabPermissionIndicator string `json:"tabPermissionIndicator"`
-	// Task 265 lab intake: nil-means-on switches resolved server-side.
-	ExperimentalCompactionParallel bool `json:"experimentalCompactionParallel"`
-	ExperimentalContextBudget      bool `json:"experimentalContextBudget"`
-	ExperimentalResearchBudget     bool `json:"experimentalResearchBudget"`
-	ExperimentalQuestionSearch     bool `json:"experimentalQuestionSearch"`
-	// tl2053 B1：experimentalSubagentTps 视图字段随页移除退役（读数恒显）。
-	ExperimentalCompletionSummary bool `json:"experimentalCompletionSummary"`
-	ExperimentalQuickCommands     bool `json:"experimentalQuickCommands"`
-	// tl1787 件⑤/A: tl1397/tl1419 ranges 主动局部压缩族的设置面读数（此前只有
-	// config 键与 Go 渲染表登记，无 desktop 快照字段=设置页无处读值）。
-	ExperimentalRangesCompact bool `json:"experimentalRangesCompact"`
-	// tl1787 续作: pre-repair 分叉后台元信息拼接开关读数（实验档默认关）。
-	ExperimentalPrepairAutosplice bool `json:"experimentalPrepairAutosplice"`
-	// tl2024: checkpoint 外部改动漂移检测开关读数（实验档默认关，读侧提示）。
-	ExperimentalCheckpointDrift    bool `json:"experimentalCheckpointDrift"`
-	ExperimentalModelRangesCompact bool `json:"experimentalModelRangesCompact"`
-	ModelRangesFoldWindowMinutes   int  `json:"modelRangesFoldWindowMinutes"`
-	ModelRangesFoldWindowMax       int  `json:"modelRangesFoldWindowMax"`
-	// tl1957/tl1992: ranges 组卡两控件读数——折叠阈值（0=内置默认 50K，存储值
-	// 钳 [20K,100K]）与拒绝冷却轮数（0=内置默认 3，钳 [1,20]）。
-	// tl1992: rangesFoldReminderVeto 退役（模型始终有选择权），读数键由
-	// rangesVetoCooldownTurns 接替。
-	RangesFoldThresholdTokens int `json:"rangesFoldThresholdTokens"`
-	RangesVetoCooldownTurns   int `json:"rangesVetoCooldownTurns"`
-	// tl1901：Task 342 CDP endpoint 开关读数随开关恢复回归（ships off；boot
-	// 条件武装——desktop/cdp_debug_port.go 承载安全姿态，「设置 → 本地服务」
-	// 页承载设置行，experimentalCDPDebugPort）。双视图同载（81/123 教训：
-	// 缺任一视图的 readback 都会把该行钉死在关）。
-	// Task 385a: lab 「回答风格」 gate (default false; 铁律 2) plus the persisted
-	// [agent] output_style value the selector reads back.
-	ExperimentalCDPDebugPort  bool   `json:"experimentalCDPDebugPort"`
-	ExperimentalOutputStyleUI bool   `json:"experimentalOutputStyleUI"`
-	OutputStyle               string `json:"outputStyle"`
-	// Task 231: managed-path pre-approval — master switch + four independent
-	// checkboxes (all default false; autopilot-only effect, 铁律 2).
-	ExperimentalPreapproveManagedPaths bool `json:"experimentalPreapproveManagedPaths"`
-	PreapproveSkills                   bool `json:"preapproveSkills"`
-	PreapproveHooks                    bool `json:"preapproveHooks"`
-	PreapproveSessionStores            bool `json:"preapproveSessionStores"`
-	PreapproveBashEscape               bool `json:"preapproveBashEscape"`
-	// Task 192: active-tab residency policy (default false; 铁律 2).
-	ExperimentalActiveTabResident bool `json:"experimentalActiveTabResident"`
-	// Task 575: heavy-bash write guard under optimistic_write (default false;
-	// 铁律 2). Task 815: settings-view mirror for the lab optimistic-parallel
-	// card entry.
-	ExperimentalBashHeavyGuard bool `json:"experimentalBashHeavyGuard"`
-	// tl-1166: reasoning-only final repair (B continuation reminder + C
-	// fallback body). Readback is the RESOLVED gate (config nil = on), so the
-	// toggle always writes an explicit value.
-	ReasoningOnlyContinuation bool `json:"reasoningOnlyContinuation"`
-	// ExperimentalFullAccess is the full-access (yolo) lab switch (task 257).
-	ExperimentalFullAccess bool `json:"experimentalFullAccess"`
-	// ExperimentalToolOptimizations is the task-603 工具优化 family switch
-	// (edit readBack + evidence gate linkage + task-915 multi_edit injection);
-	// boot snapshot, restart to apply. Task 915: *bool — nil (key absent)
-	// reaches the panel as null so the frontend shows the default-on state
-	// (?? true) and materializes it by writing true; explicit false stays false.
-	// 任务 943：族拆两键后本键只管 readBack 面。
-	ExperimentalToolOptimizations *bool `json:"experimentalToolOptimizations"`
-	// ExperimentalMultiEditInjection is the task-943 split of the 工具优化
-	// family: alone decides whether multi_edit joins the model-visible tools.
-	// *bool — nil (key absent) falls back to the family key on the Go side
-	// (migration: legacy family-on configs keep the injection face) and the
-	// panel renders the same fallback chain.
-	ExperimentalMultiEditInjection *bool `json:"experimentalMultiEditInjection"`
-	// Task 789: relaxed edit evidence gate, 工具优化 family companion (default
-	// false; 铁律 2). Task 815: settings-view mirror for the unified
-	// registration window.
-	ExperimentalEditEvidenceRelaxed bool `json:"experimentalEditEvidenceRelaxed"`
-	// tl-1218: the three multi_edit enhancement switches, 工具优化 family
-	// members (all default false; restart to apply).
-	ExperimentalMultiEditErrorDetail    bool `json:"experimentalMultiEditErrorDetail"`
-	ExperimentalMultiEditEvidenceNarrow bool `json:"experimentalMultiEditEvidenceNarrow"`
-	ExperimentalMultiEditSkipFailed     bool `json:"experimentalMultiEditSkipFailed"`
-	ExperimentalLocalServer             bool `json:"experimentalLocalServer"`
-	ExperimentalTraceAsState            bool `json:"experimentalTraceAsState"`
-	// Task 846: change-data-home lab switch; gates the wizard's write path.
-	ExperimentalHomePointer bool `json:"experimentalHomePointer"`
-	// tl-1174: cold-session transcript zstd archive lab switch (storage group,
-	// optional tier, default off).
-	ExperimentalJsonlZstd bool `json:"experimentalJsonlZstd"`
-	// Task 161: cache tuning mirrors (Settings panel reads these from this view).
-	MaxCachedTabs int `json:"maxCachedTabs"`
-	// Task 347: effective replayed-graph cache LRU capacity (task 196fix2
-	// tunable). The view reports the EFFECTIVE value: a 0 in the file is
-	// the built-in default, never shown as 0.
-	SessionGraphCacheCapacity int  `json:"sessionGraphCacheCapacity"`
-	HistoryBodyBudgetMb       int  `json:"historyBodyBudgetMb"`
-	MarkdownBudgetMb          int  `json:"markdownBudgetMb"`
-	ExperimentalCacheTuning   bool `json:"experimentalCacheTuning"`
-	// 任务 1069：模型提前结束判定器续轮提醒（stalled_intent_nudge，117 首落地，
-	// 本件补实验室设置页入口）。
-	StalledIntentNudge      bool `json:"stalledIntentNudge"`
-	ExperimentalPerfMonitor bool `json:"experimentalPerfMonitor"`
-	// tl1835：goalMode 激活确认弹窗开关 + 默认 goal token 预算（裸 token；
-	// UI 层按 M 换算显示）。弹窗与安全/成本控制卡两行都读这两个 readback。
-	GoalBudgetConfirm bool `json:"goalBudgetConfirm"`
-	GoalTokenBudget   int  `json:"goalTokenBudget"`
-	// Task 801: decision-pattern extraction + solidification readback. The
-	// file path resolves to the default global-workspace/docs location when
-	// the config leaves it empty, so the panel shows the effective path.
-	ExperimentalDecisionPatterns bool   `json:"experimentalDecisionPatterns"`
-	DecisionPatternFilePath      string `json:"decisionPatternFilePath"`
-	// tl1688: 实验室 UI 读面——后台任务完成时唤醒空闲会话续轮（默认关）。
-	BackgroundJobWakeIdleSession bool `json:"backgroundJobWakeIdleSession"`
-	DecisionPatternThreshold     int  `json:"decisionPatternThreshold"`
-	DecisionPatternAutoApprove   bool `json:"decisionPatternAutoApprove"`
-	// tl1772: injection-layering lab switch readback. The injection face reads
-	// config live per submission (no boot snapshot), so a flip applies on the
-	// next autopilot message; off = legacy full-content injection byte-for-byte.
-	ExperimentalDecisionPatternsLayered bool `json:"experimentalDecisionPatternsLayered"`
-	// tl1193b: plan-E pinned standing-tier index mode readback. Boot snapshot —
-	// boot resolves the saved switch into the memory gate before the first
-	// Load, so the desktop flip writes config and applies on restart.
-	ExperimentalPinnedIndex bool `json:"experimentalPinnedIndex"`
-	// tl1733: 记忆注入瘦身 lab switch readback. Boot snapshot — boot resolves
-	// the saved switch into the memory gate before the first Load, so the
-	// desktop flip writes config and applies on restart.
-	ExperimentalMemoryIndexSlim bool `json:"experimentalMemoryIndexSlim"`
-	// 任务 1024: composer 草稿优化（改写按钮）lab switch readback. Boot snapshot;
-	// the settings save re-applies it, so a flip shows without a restart.
-	ExperimentalDraftRewrite bool `json:"experimentalDraftRewrite"`
-	// tl1544: 运行中编辑历史消息回溯重发 lab switch readback. Config-only flip
-	// (the frontend reads the live readback; no boot-snapshot gate), so it
-	// applies immediately.
-	ExperimentalEditResend bool `json:"experimentalEditResend"`
-	// tl1718: composer tools fold as the default state readback. Config-only
-	// flip riding the boot snapshot; the settings save re-applies it, so it
-	// applies immediately. Must be rendered in this view too (81/123 two-view
-	// lesson).
-	ExperimentalComposerToolsFold bool `json:"experimentalComposerToolsFold"`
-	// 任务 1070: Standard 流续跑总闸 readback. Boot snapshot; the settings save
-	// re-applies it (config + live controller mirror), so a flip shows without
-	// a restart.
-	StandardContinuation bool `json:"standardContinuation"`
-	// tl 1105: 中断自动续轮 readback. Same snapshot shape: the settings save
-	// re-applies it (config + live controller mirror), so a flip shows without
-	// a restart.
-	InterruptedAutoResume bool `json:"interruptedAutoResume"`
-	// Task 979: capability-group disclosure layer readback (tasks 953/954/955
-	// shared switch: use_capability group rows + group cards, session_hub L0
-	// aggregation entry, standing-directory group attribution). Boot snapshot.
-	ExperimentalCapabilityGroups bool `json:"experimentalCapabilityGroups"`
-	// Task 501: threshold-triggered heap snapshot switch readback.
-	ExperimentalHeapHighProfile bool `json:"experimentalHeapHighProfile"`
-	PerfMonitorIntervalSeconds  int  `json:"perfMonitorIntervalSeconds"`
-	// Task 528: heap-high trigger threshold readback (MiB; 0 = built-in
-	// default 6GB) for the settings-panel numeric input. Boot snapshot.
-	PerfMonitorHeapHighThresholdMB int `json:"perfMonitorHeapHighThresholdMB"`
-	SessionCollabHopLimit          int `json:"sessionCollabHopLimit"`
-	DetachedIdleReleaseMinutes     int `json:"detachedIdleReleaseMinutes"`
-	// tl1286: GC-strategy dial readback (0 config renders as the effective 100).
-	GCPercent int `json:"gcPercent"`
-	// tl 1097: 告警日志（WARN/ERROR）时间/大小档位读数（0 = 内置默认 7 天 /
-	// 100MB；-1 = 永久 / 无限制）。全量日志不受此两项影响。
-	DesktopAlertLogRetentionDays int  `json:"desktopAlertLogRetentionDays"`
-	DesktopAlertLogMaxTotalMB    int  `json:"desktopAlertLogMaxTotalMB"`
-	ExperimentalAutoLoadOlder    bool `json:"experimentalAutoLoadOlder"`
-	// Task 449: merged orphan switch (settings-view mirror of [agent]; folds
-	// the task 244 B5 lease reclaim + B4 recovery sweep into one key).
-	ExperimentalOrphanHandling bool `json:"experimentalOrphanHandling"`
-	// tl1816: the task-517 master switch retired — the settings view no longer
-	// carries it; the three task-722 sub-switches below are the only surface
-	// (load materializes every nil with the retired master's value, so a
-	// non-null JSON value here is always the explicit effective state).
-	// Task 722: fine-grained sub-switch overrides. nil (= JSON null) means
-	// "absent from config" (reads off after the tl1816 master retirement).
-	SafetyIdleTerminate    *bool `json:"safetyIdleTerminate"`
-	SafetyLoopStreakNote   *bool `json:"safetyLoopStreakNote"`
-	SafetyEventWaitRecheck *bool `json:"safetyEventWaitRecheck"`
-	// 任务 895: sentinel 穿透封堵实验开关（[sentinel] penetration_guard），
-	// 快照给的是解析后的生效值（缺省 = sentinel.PenetrationGuardDefault）。
-	SentinelPenetrationGuard bool `json:"sentinelPenetrationGuard"`
-	// tl1923: [sentinel].disabled_rules 集合只读回读——设置页「已禁用 N 条
-	// 硬规则」常驻指示的数据源（知情面移设置页；只读，不提供 setter，配置
-	// 增删仍走 user-global config.toml）。
-	SentinelDisabledRules []string `json:"sentinelDisabledRules,omitempty"`
-	CollabInboxMerge      string   `json:"collabInboxMerge"`
-	CollabGuidanceMerge   bool     `json:"collabGuidanceMerge"`
-	// Task 173: the collaboration panel gates (settings → 实验特性 → 跨会话通信).
-	SessionCollabAllowDelete       bool `json:"sessionCollabAllowDelete"`
-	SessionCollabAllowRequireReply bool `json:"sessionCollabAllowRequireReply"`
-	SessionCollabAllowReadTail     bool `json:"sessionCollabAllowReadTail"`
-	SessionCollabAllowCreate       bool `json:"sessionCollabAllowCreate"`
-	SessionCollabAllowSteer        bool `json:"sessionCollabAllowSteer"`
-	SessionCollabBackground        bool `json:"sessionCollabBackground"`
-	SessionCollabDailySendLimit    int  `json:"sessionCollabDailySendLimit"`
-	// Task 530: the turn-closure reply reminder dial (single source = [agent];
-	// boot snapshot, restart to apply).
-	SessionCollabReplyNudge bool `json:"sessionCollabReplyNudge"`
-	// Task 309: mailbox defaults for talk_to_session.
-	SessionCollabMailIdempotentDefault bool   `json:"sessionCollabMailIdempotentDefault"`
-	SessionCollabMailReceiptDefault    bool   `json:"sessionCollabMailReceiptDefault"`
-	SessionCollabDefaultDelivery       string `json:"sessionCollabDefaultDelivery"`
-	// Task 225: cascade approval to the autopilot parent (config lands in the
-	// same panel; the checkbox ships with it).
-	ExperimentalCascadeApproval bool `json:"experimentalCascadeApproval"`
-	// Task 242: fallback model switch + target (model-preference companion).
-	ExperimentalFallbackModel bool   `json:"experimentalFallbackModel"`
-	FallbackModel             string `json:"fallbackModel"`
-	// 任务 707/tl2002: the cold-compaction target (model-preference companion).
-	// The retired experimentalCompactModel switch no longer ships (常驻化).
-	CompactModel string `json:"compactModel"`
-	// tl2001: cold-batch thresholds (advanced run settings under the compact
-	// model row). Reported as the effective values (defaults 144h / 400 KiB).
-	ColdBatchCompactIdleHours int   `json:"coldBatchCompactIdleHours"`
-	ColdBatchCompactMinBytes  int64 `json:"coldBatchCompactMinBytes"`
-	// Task 318: lab internal optimizations (three switches default off).
-	ExperimentalHighSpeedModel      bool `json:"experimentalHighSpeedModel"`
-	ExperimentalProactiveCompact    bool `json:"experimentalProactiveCompact"`
-	ProactiveCompactCooldownMinutes int  `json:"proactiveCompactCooldownMinutes"`
-	// tl2053 B2：experimentalComposerDraft/SelectionActions 视图字段随页移除退役
-	// （草稿恒持久化、悬浮卡恒开）。
-	// tl1817: read-aloud MiMo TTS transport gate (interactionPresentation lab
-	// member; default off = system speechSynthesis unchanged).
-	ExperimentalMimoTts bool `json:"experimentalMimoTts"`
-	// Task 297: cold-cache compact pass knobs (lab storage cost card).
-	ExperimentalColdCacheCompact bool  `json:"experimentalColdCacheCompact"`
-	ColdCacheCompactMinBytes     int64 `json:"coldCacheCompactMinBytes"`
-	ColdCacheCompactIdleMinutes  int   `json:"coldCacheCompactIdleMinutes"`
-	// tl1378: curate_context fine-grained tier (boot snapshot).
-	ExperimentalCurateContext bool `json:"experimentalCurateContext"`
-	// tl1378: review-hint prompt layer (boot snapshot).
-	ExperimentalReviewHint bool `json:"experimentalReviewHint"`
-
-	VisionModel              string   `json:"visionModel"`
-	WebSearchModel           string   `json:"webSearchModel"`
-	WebSearchModels          []string `json:"webSearchModels"`
-	WebSearchModelStatus     string   `json:"webSearchModelStatus"`
-	WebSearchModelReason     string   `json:"webSearchModelReason"`
-	EffectiveWebSearchModel  string   `json:"effectiveWebSearchModel"`
-	WebSearchModelOverridden bool     `json:"webSearchModelOverridden"`
-	SubagentModel            string   `json:"subagentModel"`
-	SubagentEffort           string   `json:"subagentEffort"`
-	// Task 1151: the effort menu domain of the model agent.subagent_effort
-	// applies to (an explicit subagent model, else the main model) — the same
-	// capability mapping the dispatch path validates against, pre-filtered to
-	// levels that reach the wire. An empty list means the model offers no
-	// effort knob; the row then offers only the inherit option.
-	SubagentEffortLevels    []string `json:"subagentEffortLevels"`
-	SubagentEffortAliasFold bool     `json:"subagentEffortAliasFold"`
-	// SubagentEffortApplies reports whether the persisted SubagentEffort level
-	// survives dispatch for the effective model (auto/empty is always true).
-	// False = the runtime drops it with a boot warning; the row keeps the raw
-	// value visible as a disabled option plus an explanatory hint.
-	SubagentEffortApplies        bool                       `json:"subagentEffortApplies"`
-	AutoPlan                     string                     `json:"autoPlan"`
-	Providers                    []ProviderView             `json:"providers"`
-	OfficialProviders            []ProviderView             `json:"officialProviders"`
-	ProviderPresets              []ProviderPresetView       `json:"providerPresets"`
-	Permissions                  PermissionsView            `json:"permissions"`
-	Sandbox                      SandboxView                `json:"sandbox"`
-	Network                      NetworkView                `json:"network"`
-	Agent                        AgentView                  `json:"agent"`
-	Bot                          BotSettingsView            `json:"bot"`
-	DesktopLanguage              string                     `json:"desktopLanguage"`
-	DesktopCurrency              string                     `json:"desktopCurrency"`
-	DesktopLayoutStyle           string                     `json:"desktopLayoutStyle"`
-	DesktopTheme                 string                     `json:"desktopTheme"`
-	DesktopThemeStyle            string                     `json:"desktopThemeStyle"`
-	DesktopTerminalTheme         string                     `json:"desktopTerminalTheme,omitempty"`
-	CloseBehavior                string                     `json:"closeBehavior"`
-	SessionExperience            string                     `json:"sessionExperience"`
-	DisplayMode                  string                     `json:"displayMode"`
-	ReasoningDisplayMode         string                     `json:"reasoningDisplayMode"`
-	ReasoningDisplayModeExplicit bool                       `json:"reasoningDisplayModeExplicit"`
-	StatusBarStyle               string                     `json:"statusBarStyle"`
-	StatusBarItems               []string                   `json:"statusBarItems"`
-	QuickCommands                []config.QuickCommandEntry `json:"quickCommands"`
-	DefaultToolApprovalMode      string                     `json:"defaultToolApprovalMode"`
-
-	CheckUpdates  bool   `json:"checkUpdates"`
-	UpdateChannel string `json:"updateChannel"`
-	// BeaconTelemetry mirrors [desktop].beacon_telemetry (tl1998, default on):
-	// the settings switch for the fork's anonymous install beacon.
-	BeaconTelemetry   bool   `json:"beaconTelemetry"`
-	ExpandThinking    bool   `json:"expandThinking"`
-	ConversationWidth string `json:"conversationWidth,omitempty"`
-	ConfigPath        string `json:"configPath"`
-	// ShadowedByPath is the workspace reasonix.toml that outranks the file this
-	// panel writes, so an edit here can be overridden with nothing on screen to
-	// explain it (#4333). Empty when the panel's file is the one in effect.
-	ShadowedByPath string `json:"shadowedByPath,omitempty"`
-	// ProviderKinds lists the provider implementations the kernel actually
-	// registered (provider.Kinds()), so the editor's "kind" picker offers only
-	// kinds that resolve — selecting an unregistered one would fail the rebuild.
-	ProviderKinds []string `json:"providerKinds"`
-	// AutoApproveTools is the live YOLO/full-access state (runtime-only, not from
-	// config), so the panel's toggle reflects whether tool approvals are currently
-	// being skipped this session.
-	AutoApproveTools bool `json:"autoApproveTools"`
-	// Bypass is the legacy JSON key for the same live state.
-	Bypass bool `json:"bypass"`
-}
-
-// DesktopStartupSettingsView is the lightweight Settings subset needed during
-// frontend startup. It deliberately excludes providers and credential state so
-// slow keychain/env resolution stays off the first-render path.
-type DesktopStartupSettingsView struct {
-	Bot                          BotSettingsView `json:"bot"`
-	DesktopLanguage              string          `json:"desktopLanguage"`
-	DesktopLayoutStyle           string          `json:"desktopLayoutStyle"`
-	DesktopTheme                 string          `json:"desktopTheme"`
-	DesktopThemeStyle            string          `json:"desktopThemeStyle"`
-	DesktopTerminalTheme         string          `json:"desktopTerminalTheme,omitempty"`
-	DisplayMode                  string          `json:"displayMode"`
-	SessionExperience            string          `json:"sessionExperience"`
-	ReasoningDisplayMode         string          `json:"reasoningDisplayMode"`
-	ReasoningDisplayModeExplicit bool            `json:"reasoningDisplayModeExplicit"`
-	StatusBarStyle               string          `json:"statusBarStyle"`
-	StatusBarItems               []string        `json:"statusBarItems"`
-	// ExperimentalRestartUpdate exposes the "restart and update" button (task 81).
-	ExperimentalRestartUpdate bool `json:"experimentalRestartUpdate"`
-	// Task 670: the fork first-launch notice switch, resolved (nil-means-on
-	// collapsed). Startup reads it from this view; default on per user ruling.
-	ForkNotice bool `json:"forkNotice"`
-	// ExperimentalAutonomousUpdate exposes the agent-facing restart_update tool toggle (task 254).
-	ExperimentalAutonomousUpdate bool `json:"experimentalAutonomousUpdate"`
-	// AutonomousUpdateResume is the auto-resume scope dial (task 254): off | goal_autopilot | all.
-	AutonomousUpdateResume string `json:"autonomousUpdateResume"`
-	// UpdateChime exposes the update-complete chime switch (task 277).
-	UpdateChime bool `json:"updateChime"`
-	// UpdateChimeTune is the chime melody dial (task 512): nokia | mario (normalized).
-	UpdateChimeTune            string `json:"updateChimeTune"`
-	ExperimentalSessionMonitor bool   `json:"experimentalSessionMonitor"`
-	ExperimentalSplitView      bool   `json:"experimentalSplitView"`
-	// tl1741：ExperimentalCollabGroupView（task-677 legacy 迁移源）与
-	// ExperimentalCollabHub（856③）两 view 字段随撤开关退役——协作中心
-	// 入口常显，无状态可展示。
-	// ExperimentalSessionCollabAutoFold folds over-long cross-session messages
-	// into a summary bar (task 705); rendered in both views for the same
-	// permanently-off lesson.
-	ExperimentalSessionCollabAutoFold bool `json:"experimentalSessionCollabAutoFold"`
-	// ExperimentalTrajectoryView gates the topicbar "transcript | trajectory"
-	// view switch (task 704); rendered in both views for the same
-	// permanently-off lesson.
-	ExperimentalTrajectoryView bool `json:"experimentalTrajectoryView"`
-	// tl1746: tasklist-panel lab switch + db-path family key readback (the
-	// lab card's 数据库路径 sub-item; rendered in both views for the same
-	// permanently-off lesson).
-	TasklistDBPath string `json:"tasklistDbPath"`
-	// tl1796 r2：ExperimentalAutopilotComposer 读回字段随撤开关退役——
-	// autopilot 档恒显，无键可读（tl1741 撤 Autopilot 镜像同款收场）。
-	SessionStorage string `json:"sessionStorage"`
-	// Task 155: the four-mode conversation store switch. sessionStorage is the
-	// configured mode, sessionStorageEffective the mode this process started
-	// with, and sessionStorageRestartPending flags a change that still needs a
-	// restart (only the read side moves under a live runtime).
-	SessionStorageEffective      string `json:"sessionStorageEffective"`
-	SessionStorageRestartPending bool   `json:"sessionStorageRestartPending"`
-	// ExperimentalFeedback exposes the agent submit_feedback tool and feedback
-	// inbox panel (task 121).
-	ExperimentalFeedback bool `json:"experimentalFeedback"`
-	// ExperimentalFeedbackNudge is the feedback touchpoint dial (task 172);
-	// boot snapshot — the agent reads it at construction, restart to apply.
-	ExperimentalFeedbackNudge bool `json:"experimentalFeedbackNudge"`
-	// ExperimentalTodoSidebar moves the todo list into the right dock (task 259);
-	// the frontend snapshots it at boot, so a change needs a restart.
-	ExperimentalTodoSidebar bool `json:"experimentalTodoSidebar"`
-	// Task 826: the two hover-to-expand switches, rendered in this view too —
-	// a view that omits a switch reads it as permanently off (81/123 lesson).
-	ExperimentalSidebarHoverLeft  bool `json:"experimentalSidebarHoverLeft"`
-	ExperimentalSidebarHoverRight bool `json:"experimentalSidebarHoverRight"`
-	// 任务 940: composer permission-tier picker form gate, rendered in this
-	// view too (81/123 two-view lesson); pure frontend gate, no restart needed.
-	ExperimentalApprovalSelect bool `json:"experimentalApprovalSelect"`
-	// 任务 959 ①: transcript markdown-table re-flow gate (off = wide-table
-	// horizontal scroll unchanged, on = cells wrap to the pane width).
-	// Rendered in both views for the 81/123 two-view lesson; pure frontend
-	// gate, settings save re-applies.
-	ExperimentalTableWrap bool `json:"experimentalTableWrap"`
-	// 任务 959 ②: composer split-pane send-target picker form gate (button
-	// group vs compact dropdown). Rendered in both views for the 81/123
-	// two-view lesson; pure frontend gate, settings save re-applies.
-	ExperimentalSendTargetSelect bool `json:"experimentalSendTargetSelect"`
-	// tl 1165: smooth streaming scroll follow gate; the frontend reads this
-	// snapshot on every streaming tail write, so omitting it here would pin
-	// the smooth follow off forever (two-view lesson). Pure frontend gate,
-	// settings save re-applies.
-	ExperimentalSmoothScrollFollow bool `json:"experimentalSmoothScrollFollow"`
-	// tl1855：启动快照面 ExperimentalStartupSplash 字段随撤开关退役（遮罩恒
-	// 显，件①；splash 不再读任何开关）。
-	// 任务 1024: composer 草稿优化（改写按钮）lab switch, rendered in this view
-	// too (81/123 two-view lesson, tl 1067 root cause). The field was missing
-	// here, so every boot snapshot read serialized experimentalDraftRewrite as
-	// JSON zero (false) and applyDesktopPreferences overwrote the true flag
-	// with `?? false` — the wand button vanished even though the switch (full
-	// Settings() view) read on. Pure frontend gate, settings save re-applies.
-	ExperimentalDraftRewrite bool `json:"experimentalDraftRewrite"`
-	// tl1544: 运行中编辑回溯重发 readback, rendered in this view too (81/123
-	// two-view lesson); config-only flip, no restart needed.
-	ExperimentalEditResend bool `json:"experimentalEditResend"`
-	// tl1718: composer tools fold readback, rendered in this view too (81/123
-	// two-view lesson) — the boot snapshot feeds applyLabFlags, so omitting it
-	// here would pin the fold off forever.
-	ExperimentalComposerToolsFold bool `json:"experimentalComposerToolsFold"`
-	// 任务 686: the workflow visualization panel gate, rendered in this view
-	// too (81/123 two-view lesson); pure frontend gate, no restart needed.
-	// tl1454: user workflow templates, rendered in this view too (81/123).
-	// tl2053 B1：experimentalSubagentPanel 视图字段随页移除退役（面板恒开）。
-	// tl2053 B3：experimentalSessionWall 视图字段随撤开关退役（图墙恒开）。
-	// ExperimentalPromptHistoryPicker gates the composer history picker plus
-	// the narrowed ArrowUp trigger (task 261); boot snapshot - restart to apply.
-	ExperimentalPromptHistoryPicker bool `json:"experimentalPromptHistoryPicker"`
-	// ExperimentalTabCompress gates the tab-strip adaptive compression (task
-	// 506); the frontend re-applies it on settings save, no restart needed.
-	ExperimentalTabCompress bool `json:"experimentalTabCompress"`
-	// ExperimentalHeartbeatBackground is the heartbeat background mode (task
-	// 742, default false); the engine reads the switch at call time.
-	ExperimentalHeartbeatBackground bool `json:"experimentalHeartbeatBackground"`
-	// tl2053 B1：experimentalSubagentDetail 视图字段随页移除退役（恒走增强形态）。
-	// TabPermissionIndicator is the resolved tab permission indicator setting
-	// (task 651): badge (default) | off | background. The frontend re-applies
-	// it on settings save, no restart needed.
-	TabPermissionIndicator string `json:"tabPermissionIndicator"`
-	// tl1901：Task 342 CDP endpoint 开关读数随开关恢复回归（ships off；boot
-	// 条件武装——desktop/cdp_debug_port.go 承载安全姿态，「设置 → 本地服务」
-	// 页承载设置行，experimentalCDPDebugPort）。双视图同载（81/123 教训：
-	// 缺任一视图的 readback 都会把该行钉死在关）。
-	// Task 385a: lab 「回答风格」 gate (default false; 铁律 2) plus the persisted
-	// [agent] output_style value the selector reads back.
-	ExperimentalCDPDebugPort  bool   `json:"experimentalCDPDebugPort"`
-	ExperimentalOutputStyleUI bool   `json:"experimentalOutputStyleUI"`
-	OutputStyle               string `json:"outputStyle"`
-	// Task 265 lab intake: nil-means-on switches, resolved server-side.
-	ExperimentalCompactionParallel bool `json:"experimentalCompactionParallel"`
-	ExperimentalContextBudget      bool `json:"experimentalContextBudget"`
-	ExperimentalResearchBudget     bool `json:"experimentalResearchBudget"`
-	ExperimentalQuestionSearch     bool `json:"experimentalQuestionSearch"`
-	// tl2053 B1：experimentalSubagentTps 视图字段随页移除退役（读数恒显）。
-	ExperimentalCompletionSummary bool `json:"experimentalCompletionSummary"`
-	ExperimentalQuickCommands     bool `json:"experimentalQuickCommands"`
-	// tl1787 件⑤/A: ranges 主动局部压缩族读数（与上一个 struct 同字段集）。
-	ExperimentalRangesCompact bool `json:"experimentalRangesCompact"`
-	// tl1787 续作: pre-repair 分叉后台元信息拼接开关读数（实验档默认关）。
-	ExperimentalPrepairAutosplice bool `json:"experimentalPrepairAutosplice"`
-	// tl2024: checkpoint 外部改动漂移检测开关读数（实验档默认关，读侧提示）。
-	ExperimentalCheckpointDrift    bool `json:"experimentalCheckpointDrift"`
-	ExperimentalModelRangesCompact bool `json:"experimentalModelRangesCompact"`
-	ModelRangesFoldWindowMinutes   int  `json:"modelRangesFoldWindowMinutes"`
-	ModelRangesFoldWindowMax       int  `json:"modelRangesFoldWindowMax"`
-	// tl1957/tl1992: 与上一个 struct 同字段集（双视图同载，81/123 教训）。
-	RangesFoldThresholdTokens int `json:"rangesFoldThresholdTokens"`
-	RangesVetoCooldownTurns   int `json:"rangesVetoCooldownTurns"`
-	// Task 588: the snippets ride the boot snapshot alongside the gate —
-	// without them applyDesktopPreferences re-filled the composer state with
-	// an empty list on every restart (gate on, entry gone) until a settings
-	// save happened to refill it from the full Settings view.
-	QuickCommands []config.QuickCommandEntry `json:"quickCommands,omitempty"`
-	// Task 231: managed-path pre-approval — master switch + four independent
-	// checkboxes (all default false; autopilot-only effect, 铁律 2).
-	ExperimentalPreapproveManagedPaths bool `json:"experimentalPreapproveManagedPaths"`
-	PreapproveSkills                   bool `json:"preapproveSkills"`
-	PreapproveHooks                    bool `json:"preapproveHooks"`
-	PreapproveSessionStores            bool `json:"preapproveSessionStores"`
-	PreapproveBashEscape               bool `json:"preapproveBashEscape"`
-	// Task 192: active-tab residency policy (default false; 铁律 2).
-	ExperimentalActiveTabResident bool `json:"experimentalActiveTabResident"`
-	// Task 575: heavy-bash write guard under optimistic_write (default false;
-	// 铁律 2). Task 815: settings-view mirror for the lab optimistic-parallel
-	// card entry.
-	ExperimentalBashHeavyGuard bool `json:"experimentalBashHeavyGuard"`
-	// tl-1166: reasoning-only final repair (B continuation reminder + C
-	// fallback body). Readback is the RESOLVED gate (config nil = on), so the
-	// toggle always writes an explicit value.
-	ReasoningOnlyContinuation bool `json:"reasoningOnlyContinuation"`
-	// ExperimentalFullAccess is the full-access (yolo) lab switch (task 257).
-	ExperimentalFullAccess bool `json:"experimentalFullAccess"`
-	// ExperimentalToolOptimizations is the task-603 工具优化 family switch
-	// (edit readBack + evidence gate linkage + task-915 multi_edit injection);
-	// boot snapshot, restart to apply. Task 915: *bool — nil (key absent)
-	// reaches the panel as null so the frontend shows the default-on state
-	// (?? true) and materializes it by writing true; explicit false stays false.
-	// 任务 943：族拆两键后本键只管 readBack 面。
-	ExperimentalToolOptimizations *bool `json:"experimentalToolOptimizations"`
-	// ExperimentalMultiEditInjection is the task-943 split of the 工具优化
-	// family: alone decides whether multi_edit joins the model-visible tools.
-	// *bool — nil (key absent) falls back to the family key on the Go side
-	// (migration: legacy family-on configs keep the injection face) and the
-	// panel renders the same fallback chain.
-	ExperimentalMultiEditInjection *bool `json:"experimentalMultiEditInjection"`
-	// Task 789: relaxed edit evidence gate, 工具优化 family companion (default
-	// false; 铁律 2). Task 815: settings-view mirror for the unified
-	// registration window.
-	ExperimentalEditEvidenceRelaxed bool `json:"experimentalEditEvidenceRelaxed"`
-	// tl-1218: the three multi_edit enhancement switches, 工具优化 family
-	// members (all default false; restart to apply).
-	ExperimentalMultiEditErrorDetail    bool `json:"experimentalMultiEditErrorDetail"`
-	ExperimentalMultiEditEvidenceNarrow bool `json:"experimentalMultiEditEvidenceNarrow"`
-	ExperimentalMultiEditSkipFailed     bool `json:"experimentalMultiEditSkipFailed"`
-	// ExperimentalTraceAsState exposes Trace-as-State compaction (task 60).
-	ExperimentalTraceAsState bool `json:"experimentalTraceAsState"`
-	// 任务 1069：模型提前结束判定器续轮提醒（stalled_intent_nudge）readback。
-	// 该键原为纯 TOML（117），本件补实验室设置页入口后纳入 SettingsView。
-	StalledIntentNudge      bool `json:"stalledIntentNudge"`
-	ExperimentalPerfMonitor bool `json:"experimentalPerfMonitor"`
-	// tl1835：goalMode 激活确认弹窗开关 + 默认 goal token 预算 readback
-	// （裸 token；UI 层按 M 换算显示，0=未配置=tl1312 默认 2M 语义）。
-	GoalBudgetConfirm bool `json:"goalBudgetConfirm"`
-	GoalTokenBudget   int  `json:"goalTokenBudget"`
-	// Task 501: threshold-triggered heap snapshot switch readback.
-	ExperimentalHeapHighProfile bool `json:"experimentalHeapHighProfile"`
-	PerfMonitorIntervalSeconds  int  `json:"perfMonitorIntervalSeconds"`
-	// Task 528: heap-high trigger threshold readback (MiB; 0 = built-in
-	// default 6GB). Boot snapshot: the trigger is built once at monitor boot.
-	PerfMonitorHeapHighThresholdMB int `json:"perfMonitorHeapHighThresholdMB"`
-	SessionCollabHopLimit          int `json:"sessionCollabHopLimit"`
-	DetachedIdleReleaseMinutes     int `json:"detachedIdleReleaseMinutes"`
-	// GCPercent is the tl1286 GC-strategy dial readback (0 config renders as
-	// the effective 100; hot-applied by SetGCPercent).
-	GCPercent int `json:"gcPercent"`
-	// tl 1097: 告警日志（WARN/ERROR）时间/大小档位读数（0 = 内置默认 7 天 /
-	// 100MB；-1 = 永久 / 无限制）。全量日志不受此两项影响。
-	DesktopAlertLogRetentionDays int `json:"desktopAlertLogRetentionDays"`
-	DesktopAlertLogMaxTotalMB    int `json:"desktopAlertLogMaxTotalMB"`
-	// ExperimentalAutoLoadOlder exposes the scroll-driven history trigger (fork
-	// task 160). The runtime flag lives on [agent]; this view mirrors it.
-	ExperimentalAutoLoadOlder bool `json:"experimentalAutoLoadOlder"`
-	// Task 449: merged orphan switch (mirror of [agent]; folds the task 244
-	// B5 lease reclaim + B4 recovery sweep into one key).
-	ExperimentalOrphanHandling bool `json:"experimentalOrphanHandling"`
-	// tl1816: the task-517 master switch retired — the settings view no longer
-	// carries it (see the startup view twin above).
-	// Task 722: fine-grained sub-switch overrides (nil = JSON null = absent
-	// from config, reads off after the tl1816 master retirement; both-views
-	// lesson applies to the override face too).
-	SafetyIdleTerminate    *bool `json:"safetyIdleTerminate"`
-	SafetyLoopStreakNote   *bool `json:"safetyLoopStreakNote"`
-	SafetyEventWaitRecheck *bool `json:"safetyEventWaitRecheck"`
-	// 任务 895: sentinel 穿透封堵实验开关的生效值（both-views：启动快照与
-	// 设置快照同字段，缺 UI 读到 undefined=关 是「开不了」根因）。
-	SentinelPenetrationGuard bool `json:"sentinelPenetrationGuard"`
-	// tl1923: [sentinel].disabled_rules 集合只读回读（both-views 同款：启动
-	// 快照与设置快照同字段；空集合 = 未禁用任何硬底线规则）。
-	SentinelDisabledRules []string `json:"sentinelDisabledRules,omitempty"`
-	// CollabInboxMerge exposes the inbox drain merge tri-state (task 221):
-	// off | same_sender | all. The runtime value lives on [agent].
-	CollabInboxMerge string `json:"collabInboxMerge"`
-	// CollabGuidanceMerge exposes the guidance shelf's manual merge-next
-	// button (task 153). The runtime flag lives on [agent].
-	CollabGuidanceMerge bool `json:"collabGuidanceMerge"`
-	// Task 173: the collaboration panel gates (settings → 实验特性 → 跨会话通信).
-	SessionCollabAllowDelete       bool `json:"sessionCollabAllowDelete"`
-	SessionCollabAllowRequireReply bool `json:"sessionCollabAllowRequireReply"`
-	SessionCollabAllowReadTail     bool `json:"sessionCollabAllowReadTail"`
-	SessionCollabAllowCreate       bool `json:"sessionCollabAllowCreate"`
-	SessionCollabAllowSteer        bool `json:"sessionCollabAllowSteer"`
-	SessionCollabBackground        bool `json:"sessionCollabBackground"`
-	SessionCollabDailySendLimit    int  `json:"sessionCollabDailySendLimit"`
-	// Task 530: the turn-closure reply reminder dial (single source = [agent];
-	// boot snapshot, restart to apply).
-	SessionCollabReplyNudge bool `json:"sessionCollabReplyNudge"`
-	// Task 309: mailbox defaults for talk_to_session.
-	SessionCollabMailIdempotentDefault bool   `json:"sessionCollabMailIdempotentDefault"`
-	SessionCollabMailReceiptDefault    bool   `json:"sessionCollabMailReceiptDefault"`
-	SessionCollabDefaultDelivery       string `json:"sessionCollabDefaultDelivery"`
-	// Task 225: cascade approval to the autopilot parent (config lands in the
-	// same panel; the checkbox ships with it).
-	ExperimentalCascadeApproval bool `json:"experimentalCascadeApproval"`
-	// Task 242: fallback model switch + target.
-	ExperimentalFallbackModel bool   `json:"experimentalFallbackModel"`
-	FallbackModel             string `json:"fallbackModel"`
-	// 任务 707/tl2002: the cold-compaction target (switch retired, 常驻化).
-	CompactModel string `json:"compactModel"`
-	// Task 318: lab internal optimizations (three switches default off).
-	ExperimentalHighSpeedModel      bool `json:"experimentalHighSpeedModel"`
-	ExperimentalProactiveCompact    bool `json:"experimentalProactiveCompact"`
-	ProactiveCompactCooldownMinutes int  `json:"proactiveCompactCooldownMinutes"`
-	// tl2053 B2：experimentalComposerDraft/SelectionActions 视图字段随页移除
-	// 退役（草稿恒持久化、悬浮卡恒开——task 514 的「开不了」教训面随键退役）。
-	// tl1817: MiMo TTS gate rides the boot snapshot like task 514 — without
-	// it the frontend speak gate resets to off on every restart while the
-	// settings switch keeps reading on.
-	ExperimentalMimoTts bool `json:"experimentalMimoTts"`
-	// Task 297: cold-cache compact pass knobs (lab storage cost card).
-	ExperimentalColdCacheCompact bool  `json:"experimentalColdCacheCompact"`
-	ColdCacheCompactMinBytes     int64 `json:"coldCacheCompactMinBytes"`
-	ColdCacheCompactIdleMinutes  int   `json:"coldCacheCompactIdleMinutes"`
-	// tl1378: curate_context fine-grained tier (boot snapshot).
-	ExperimentalCurateContext bool `json:"experimentalCurateContext"`
-	// tl1378: review-hint prompt layer (boot snapshot).
-	ExperimentalReviewHint bool `json:"experimentalReviewHint"`
-	// ExperimentalLocalServer exposes the Settings → 本地服务 page (task 130).
-	ExperimentalLocalServer bool `json:"experimentalLocalServer"`
-	// Task 161: transcript cache tuning (max resident tab states + the two
-	// transcript budgets). Applied by the frontend on startup; changes take
-	// effect after a restart.
-	MaxCachedTabs           int    `json:"maxCachedTabs"`
-	HistoryBodyBudgetMb     int    `json:"historyBodyBudgetMb"`
-	MarkdownBudgetMb        int    `json:"markdownBudgetMb"`
-	ExperimentalCacheTuning bool   `json:"experimentalCacheTuning"`
-	CheckUpdates            bool   `json:"checkUpdates"`
-	UpdateChannel           string `json:"updateChannel"`
-	ConversationWidth       string `json:"conversationWidth,omitempty"`
-	// tl1741：Autopilot 偏好镜像随撤开关退役——会话级自动驾驶状态走
-	// tab 会话态，不再读 [desktop] 偏好。
-	// ConfigWarnings report in-memory recovery without rewriting user/project files.
-	ConfigWarnings         []string `json:"configWarnings,omitempty"`
-	ConfigWarningsRevision uint64   `json:"configWarningsRevision"`
-	ConfigPath             string   `json:"configPath,omitempty"`
-}
-
-// shadowingConfigPath returns the config file that outranks writePath for the
-// workspace at root, or "" when writePath is the one in effect. A project
-// reasonix.toml beats the user config, so settings written here would otherwise
-// look ignored (#4333).
-func shadowingConfigPath(writePath, root string) string {
-	effective := config.SourcePathForRoot(root)
-	if effective == "" || samePath(effective, writePath) {
-		return ""
-	}
-	if abs, err := filepath.Abs(effective); err == nil {
-		return abs
-	}
-	return effective
-}
-
-func samePath(a, b string) bool {
-	absA, errA := filepath.Abs(a)
-	absB, errB := filepath.Abs(b)
-	if errA != nil || errB != nil {
-		return a == b
-	}
-	if runtime.GOOS == "windows" {
-		return strings.EqualFold(filepath.Clean(absA), filepath.Clean(absB))
-	}
-	return filepath.Clean(absA) == filepath.Clean(absB)
-}
-
-func nonNil(s []string) []string {
-	if s == nil {
-		return []string{}
-	}
-	return s
-}
-
-func nonNilStringMap(m map[string]string) map[string]string {
-	if m == nil {
-		return map[string]string{}
-	}
-	return m
-}
-
-func nonNilAnyMap(m map[string]any) map[string]any {
-	if m == nil {
-		return map[string]any{}
-	}
-	return m
-}
-
-func providerCredentialsRevision() string {
-	return config.CredentialStoreRevision()
-}
-
-var providerStateFingerprintKey = func() []byte {
-	key := make([]byte, 32)
-	if _, err := rand.Read(key); err != nil {
-		panic(fmt.Sprintf("initialize provider state fingerprint key: %v", err))
-	}
-	return key
-}()
-
-func providerModelCatalogFingerprint(p config.ProviderEntry) string {
-	return providerModelCatalogFingerprintForCredentials(p, providerCredentialsRevision())
-}
-
-func providerModelCatalogFingerprintForCredentials(p config.ProviderEntry, credentialsRevision string) string {
-	// This token crosses the Wails boundary, so key the digest instead of exposing
-	// a reusable hash of header or credential-store metadata to the frontend.
-	h := hmac.New(sha256.New, providerStateFingerprintKey)
-	write := func(value string) {
-		_, _ = fmt.Fprintf(h, "%d:", len(value))
-		_, _ = h.Write([]byte(value))
-	}
-	write("provider-model-catalog-v1")
-	write("name")
-	write(p.Name)
-	write("kind")
-	write(p.Kind)
-	write("base_url")
-	write(p.BaseURL)
-	write("models_url")
-	write(p.ModelsURL)
-	write(p.ChatURL)
-	write(p.RequestURL)
-	write(fmt.Sprintf("%t", p.NoProxy))
-	write("api_key_env")
-	write(p.APIKeyEnv)
-	write("credentials_revision")
-	write(credentialsRevision)
-	write("auth_header")
-	write(fmt.Sprintf("%t", p.AuthHeader))
-	keys := make([]string, 0, len(p.Headers))
-	for key := range p.Headers {
-		keys = append(keys, key)
-	}
-	sort.Strings(keys)
-	write("headers")
-	write(fmt.Sprintf("%d", len(keys)))
-	for _, key := range keys {
-		write(key)
-		write(p.Headers[key])
-	}
-	write("model")
-	write(p.Model)
-	write("models")
-	write(fmt.Sprintf("%d", len(p.Models)))
-	for _, model := range p.Models {
-		write(model)
-	}
-	write("default")
-	write(p.Default)
-	write("vision")
-	write(fmt.Sprintf("%t", p.Vision))
-	write("vision_models")
-	write(fmt.Sprintf("%d", len(p.VisionModels)))
-	for _, model := range p.VisionModels {
-		write(model)
-	}
-	return fmt.Sprintf("%x", h.Sum(nil))
-}
-
-func providerModelOverridesForView(overrides map[string]config.ProviderModelOverride, models []string) []ProviderModelOverrideView {
-	if len(overrides) == 0 {
-		return []ProviderModelOverrideView{}
-	}
-	modelSet := map[string]bool{}
-	for _, model := range models {
-		modelSet[model] = true
-	}
-	keys := make([]string, 0, len(overrides))
-	for model := range overrides {
-		model = strings.TrimSpace(model)
-		if model == "" {
-			continue
-		}
-		if len(modelSet) > 0 && !modelSet[model] {
-			continue
-		}
-		keys = append(keys, model)
-	}
-	sort.Strings(keys)
-	out := make([]ProviderModelOverrideView, 0, len(keys))
-	for _, model := range keys {
-		ov := overrides[model]
-		out = append(out, ProviderModelOverrideView{
-			Model:             model,
-			ReasoningProtocol: ov.ReasoningProtocol,
-			SupportedEfforts:  nonNil(ov.SupportedEfforts),
-			DefaultEffort:     ov.DefaultEffort,
-			Vision:            ov.Vision,
-			Audio:             ov.Audio,
-			Video:             ov.Video,
-			ContextWindow:     ov.ContextWindow,
-			MaxOutputTokens:   ov.MaxOutputTokens,
-		})
-	}
-	return out
-}
-
-func providerModelOverridesForSave(overrides []ProviderModelOverrideView, models []string) map[string]config.ProviderModelOverride {
-	if len(overrides) == 0 {
-		return nil
-	}
-	modelSet := map[string]bool{}
-	for _, model := range models {
-		modelSet[model] = true
-	}
-	out := map[string]config.ProviderModelOverride{}
-	for _, item := range overrides {
-		model := strings.TrimSpace(item.Model)
-		if model == "" || (len(modelSet) > 0 && !modelSet[model]) {
-			continue
-		}
-		contextWindow := max(item.ContextWindow, 0)
-		// tl1313（20261022 实锤）：输出上限 > 模型上下文窗口 ⇒ 每笔请求超窗
-		// 400 ⇒ 回退全量投影。设置写入是最后一道闸：弹窗校验挡得住 UI 路径，
-		// 直改配置/API 路径由这里按窗口钳制（-1 = 不下发可选限制，不钳）。
-		maxOutputTokens := item.MaxOutputTokens
-		if maxOutputTokens > 0 && contextWindow > 0 && maxOutputTokens > contextWindow {
-			maxOutputTokens = contextWindow
-		}
-		ov := config.ProviderModelOverride{
-			ReasoningProtocol: strings.TrimSpace(item.ReasoningProtocol),
-			SupportedEfforts:  nonNil(item.SupportedEfforts),
-			DefaultEffort:     strings.TrimSpace(item.DefaultEffort),
-			Vision:            item.Vision,
-			Audio:             item.Audio,
-			Video:             item.Video,
-			ContextWindow:     contextWindow,
-			MaxOutputTokens:   maxOutputTokens,
-		}
-		if strings.TrimSpace(ov.ReasoningProtocol) == "" && len(ov.SupportedEfforts) == 0 && strings.TrimSpace(ov.DefaultEffort) == "" && ov.Vision == nil && ov.Audio == nil && ov.Video == nil && ov.ContextWindow == 0 && ov.MaxOutputTokens == 0 {
-			continue
-		}
-		out[model] = ov
-	}
-	if len(out) == 0 {
-		return nil
-	}
-	return out
-}
-
-func desktopModelRefsProvider(c *config.Config, ref, name string) bool {
-	if config.ModelRefsProvider(ref, name) {
-		return true
-	}
-	if e, ok := c.ResolveModel(ref); ok {
-		return e.Name == name
-	}
-	return false
-}
-
-func officialProviderHost(baseURL string) string {
-	u, err := url.Parse(strings.TrimSpace(baseURL))
-	if err != nil {
-		return ""
-	}
-	return strings.ToLower(u.Hostname())
-}
-
-func officialProviderKindFromEntry(p config.ProviderEntry) string {
-	host := officialProviderHost(p.BaseURL)
-	switch config.CanonicalDesktopOfficialProviderName(p.Name) {
-	case "deepseek":
-		if host == "api.deepseek.com" {
-			return "deepseek"
-		}
-	}
-	return ""
-}
-
-func isOfficialBuiltInProvider(p config.ProviderEntry) bool {
-	return officialProviderKindFromEntry(p) != ""
-}
-
-func providerAccessSet(names []string) map[string]bool {
-	out := map[string]bool{}
-	for _, name := range names {
-		name = strings.TrimSpace(name)
-		if name != "" {
-			out[name] = true
-		}
-	}
-	return out
-}
-
-func addProviderAccess(c *config.Config, names ...string) {
-	seen := providerAccessSet(c.Desktop.ProviderAccess)
-	for _, name := range names {
-		name = strings.TrimSpace(name)
-		if name == "" || seen[name] {
-			continue
-		}
-		c.Desktop.ProviderAccess = append(c.Desktop.ProviderAccess, name)
-		seen[name] = true
-	}
-}
-
-func removeProviderAccess(c *config.Config, names ...string) {
-	remove := providerAccessSet(names)
-	if len(remove) == 0 {
-		return
-	}
-	out := c.Desktop.ProviderAccess[:0]
-	for _, name := range c.Desktop.ProviderAccess {
-		if !remove[name] {
-			out = append(out, name)
-		}
-	}
-	c.Desktop.ProviderAccess = out
-}
-
-// tl1780: 原 providerViewFromEntry → ForRoot → ForRootWithResolver →
-// AndCredentials 四级直筒链压平——ForRootWithResolver 全仓零调用者（仅链内
-// 上一级引用），ForRoot 唯一调用者即首层 providerViewFromEntry，两级中间层
-// 均为纯转发（每层只补默认值 root="."、nil resolver、providerCredentials-
-// Revision()），首层直调终层，语义逐层等价。终层保留（officialProviderViews
-// 与 settings 主读路径直接使用）。
-func providerViewFromEntry(p config.ProviderEntry, builtIn, added bool) ProviderView {
-	return providerViewFromEntryForRootWithResolverAndCredentials(p, builtIn, added, ".", nil, providerCredentialsRevision())
-}
-
-func providerViewFromEntryForRootWithResolverAndCredentials(p config.ProviderEntry, builtIn, added bool, root string, resolver *config.CredentialResolver, credentialsRevision string) ProviderView {
-	models := p.ChatModelList()
-	visionModels := p.VisionModels
-	visionModelsSet := p.Vision || p.VisionModels != nil
-	if p.Vision {
-		visionModels = models
-	}
-	if resolver == nil {
-		resolver = config.NewCredentialResolverForRoot(root)
-	}
-	key := resolver.ResolveGlobalFirst(p.APIKeyEnv)
-	requiresKey := p.RequiresAPIKey()
-	visionCapability := "configurable"
-	if !config.CanConfigureVision(&p) {
-		visionCapability = "unsupported"
-	}
-	modelCapabilities := providerModelCapabilitiesForView(p, models)
-	presetID, catalog, hasCatalog := config.CatalogForProviderEntry(&p)
-	var catalogView *config.ProviderCatalog
-	if hasCatalog {
-		catalogView = &catalog
-	}
-	return ProviderView{
-		DisplayName: &p.DisplayName, Hidden: &p.Hidden, Name: p.Name, PresetID: presetID, Catalog: catalogView, BuiltIn: builtIn, Added: added, Kind: p.Kind, BaseURL: p.BaseURL, ChatURL: p.ChatURL, RequestURL: p.RequestURL,
-		Models: nonNil(models), VisionModels: nonNil(providerVisionModels(models, visionModels)), VisionModelsSet: visionModelsSet, VisionCapability: visionCapability, ModelsURL: p.ModelsURL, Default: p.DefaultModel(),
-		HighSpeedModels:             nonNil(p.HighSpeedModels),
-		APIKeyEnv:                   p.APIKeyEnv,
-		Headers:                     nonNilStringMap(p.Headers),
-		ExtraBody:                   nonNilAnyMap(p.ExtraBody),
-		AuthHeader:                  p.AuthHeader,
-		NoProxy:                     p.NoProxy,
-		KeySet:                      key.Set,
-		RequiresKey:                 requiresKey,
-		Configured:                  !requiresKey || key.Set,
-		KeySource:                   key.Source.Label,
-		KeySourcePath:               key.Source.Path,
-		BalanceURL:                  p.BalanceURL,
-		ContextWindow:               p.ContextWindow,
-		ReasoningProtocol:           p.ReasoningProtocol,
-		Thinking:                    providerThinkingForSettings(p.Thinking),
-		WebSearch:                   config.EffectiveIndependentWebSearch(&p),
-		ServerWebSearchCapability:   (config.IsOfficialDeepSeekSearchEndpoint(&p) || config.HasServerWebSearchCapability(&p)),
-		SupportedEfforts:            nonNil(p.SupportedEfforts),
-		DefaultEffort:               p.DefaultEffort,
-		ModelOverrides:              providerModelOverridesForView(p.ModelOverrides, models),
-		ModelCapabilities:           modelCapabilities,
-		RecommendedUpgradeAvailable: false, // Chat Completions is the default again; retain the legacy Wails field.
-		ModelCatalogFingerprint:     providerModelCatalogFingerprintForCredentials(p, credentialsRevision),
-	}
-}
-
-func providerModelCapabilitiesForView(p config.ProviderEntry, models []string) []ProviderModelCapabilityView {
-	resolver := config.NewModelCapabilityResolver()
-	out := make([]ProviderModelCapabilityView, 0, len(models))
-	for _, model := range models {
-		entry := p
-		entry.Model = model
-		capability := resolver.Resolve(&entry)
-		out = append(out, modelCapabilityView(capability))
-	}
-	return out
-}
-
-func modelCapabilityView(capability config.ResolvedModelCapability) ProviderModelCapabilityView {
-	modalities := make([]string, len(capability.InputModalities))
-	for i, modality := range capability.InputModalities {
-		modalities[i] = string(modality)
-	}
-	return ProviderModelCapabilityView{
-		Model: capability.Model, InputModalities: modalities,
-		State: string(capability.State), Source: string(capability.Source),
-		AutomaticState: string(capability.AutomaticState), AutomaticSource: string(capability.AutomaticSource),
-		ImageInputEnableAllowed: capability.ImageInputEnableAllowed, ImageInputBlockReason: capability.ImageInputBlockReason,
-		AudioInputEnableAllowed: capability.AudioInputEnableAllowed, AudioInputBlockReason: capability.AudioInputBlockReason,
-		VideoInputEnableAllowed: capability.VideoInputEnableAllowed, VideoInputBlockReason: capability.VideoInputBlockReason,
-	}
-}
-
-func providerThinkingForSettings(thinking string) string {
-	normalized := strings.ToLower(strings.TrimSpace(thinking))
-	switch normalized {
-	case "enabled", "disabled", "adaptive":
-		return normalized
-	default:
-		return ""
-	}
-}
-
-func officialProviderViews(added map[string]bool, pricingLanguage string) []ProviderView {
-	return officialProviderViewsForRoot(added, pricingLanguage, ".")
-}
-
-func officialProviderViewsForRoot(added map[string]bool, pricingLanguage, root string) []ProviderView {
-	return officialProviderViewsForRootWithResolver(added, pricingLanguage, root, nil)
-}
-
-func officialProviderViewsForRootWithResolver(added map[string]bool, pricingLanguage, root string, resolver *config.CredentialResolver) []ProviderView {
-	var out []ProviderView
-	if resolver == nil {
-		resolver = config.NewCredentialResolverForRoot(root)
-	}
-	credentialsRevision := providerCredentialsRevision()
-	for _, kind := range []string{"deepseek"} {
-		entries, _, err := officialProviderTemplate(kind, pricingLanguage)
-		if err != nil {
-			continue
-		}
-		for _, entry := range entries {
-			out = append(out, providerViewFromEntryForRootWithResolverAndCredentials(entry, true, added[entry.Name], root, resolver, credentialsRevision))
-		}
-	}
-	return out
-}
-
-func providerPresetViewsForRootWithResolver(cfg *config.Config, root string, resolver *config.CredentialResolver) []ProviderPresetView {
-	if cfg == nil {
-		cfg = &config.Config{}
-	}
-	if resolver == nil {
-		resolver = config.NewCredentialResolverForRoot(root)
-	}
-	presets := config.CuratedProviderPresets()
-	out := make([]ProviderPresetView, 0, len(presets))
-	for _, preset := range presets {
-		keyEnv := strings.TrimSpace(preset.KeyEnv)
-		names := make([]string, 0, len(preset.Entries))
-		models := make([]string, 0)
-		modelSeen := map[string]bool{}
-		requiresKey := false
-		credentialRefs := map[string]bool{}
-		for _, entry := range preset.Entries {
-			if existing, ok := cfg.Provider(entry.Name); ok && (providerEntryCoreMatches(*existing, entry) || providerEntryBelongsToPreset(*existing, preset, entry)) {
-				entry.APIKeyEnv = existing.APIKeyEnv
-			}
-			credentialRefs[entry.APIKeyEnv] = entry.RequiresAPIKey()
-			if keyEnv == "" {
-				keyEnv = strings.TrimSpace(entry.APIKeyEnv)
-			}
-			if entry.RequiresAPIKey() {
-				requiresKey = true
-			}
-			name := strings.TrimSpace(entry.Name)
-			if name != "" {
-				names = append(names, name)
-			}
-			for _, model := range chatProviderModels(entry.ChatModelList()) {
-				if modelSeen[model] {
-					continue
-				}
-				modelSeen[model] = true
-				models = append(models, model)
-			}
-		}
-		key := config.CredentialResolution{}
-		keysSet, configured := true, true
-		for _, entry := range preset.Entries {
-			if existing, ok := cfg.Provider(entry.Name); ok && (providerEntryCoreMatches(*existing, entry) || providerEntryBelongsToPreset(*existing, preset, entry)) {
-				keyEnv = existing.APIKeyEnv
-				break
-			}
-		}
-		if keyEnv != "" {
-			key = resolver.ResolveGlobalFirst(keyEnv)
-		}
-		for env, required := range credentialRefs {
-			resolution := resolver.ResolveGlobalFirst(env)
-			keysSet = keysSet && resolution.Set
-			configured = configured && (!required || resolution.Set)
-		}
-		status, statusNames, missingNames := classifyProviderPresetStatus(cfg, preset)
-		added := status == providerPresetStatusInstalled || status == providerPresetStatusInstalledModified || status == providerPresetStatusNameConflict
-		out = append(out, ProviderPresetView{
-			ID:                   preset.ID,
-			Catalog:              config.CatalogForProviderPreset(preset),
-			Label:                preset.Label,
-			Description:          preset.Description,
-			KeyEnv:               keyEnv,
-			Recommended:          preset.Recommended,
-			BillingMode:          preset.BillingMode,
-			DisplayGroup:         preset.DisplayGroup,
-			DisplaySection:       preset.DisplaySection,
-			DisplayTier:          preset.DisplayTier,
-			RouteKind:            preset.RouteKind,
-			Optional:             preset.Optional,
-			DisplayOrder:         preset.DisplayOrder,
-			ProviderNames:        nonNil(names),
-			Models:               nonNil(models),
-			Added:                added,
-			Status:               status,
-			StatusProviderNames:  nonNil(statusNames),
-			MissingProviderNames: nonNil(missingNames),
-			KeySet:               keysSet,
-			RequiresKey:          requiresKey,
-			Configured:           configured,
-			KeySource:            key.Source.Label,
-			KeySourcePath:        key.Source.Path,
-		})
-	}
-	return out
-}
-
-func classifyProviderPresetStatus(cfg *config.Config, preset config.ProviderPreset) (string, []string, []string) {
-	if cfg == nil {
-		return providerPresetStatusAvailable, nil, nil
-	}
-	installed := make([]string, 0)
-	missing := make([]string, 0)
-	modified := make([]string, 0)
-	conflicts := make([]string, 0)
-	similar := make([]string, 0)
-	presetID := strings.TrimSpace(preset.ID)
-	for _, entry := range preset.Entries {
-		name := strings.TrimSpace(entry.Name)
-		if name == "" {
-			continue
-		}
-		existing, ok := cfg.Provider(name)
-		if !ok {
-			missing = append(missing, name)
-			continue
-		}
-		if providerEntryCoreMatches(*existing, entry) {
-			installed = append(installed, name)
-		} else if providerEntryBelongsToPreset(*existing, preset, entry) {
-			modified = append(modified, name)
-		} else {
-			conflicts = append(conflicts, name)
-		}
-	}
-	if len(conflicts) > 0 {
-		return providerPresetStatusNameConflict, uniqueNonEmptyStrings(conflicts), uniqueNonEmptyStrings(missing)
-	}
-	if len(modified) > 0 {
-		return providerPresetStatusInstalledModified, uniqueNonEmptyStrings(modified), uniqueNonEmptyStrings(missing)
-	}
-	if len(installed) > 0 && len(missing) > 0 {
-		return providerPresetStatusPartial, uniqueNonEmptyStrings(installed), uniqueNonEmptyStrings(missing)
-	}
-	if len(installed) > 0 {
-		return providerPresetStatusInstalled, uniqueNonEmptyStrings(installed), nil
-	}
-	for i := range cfg.Providers {
-		existing := cfg.Providers[i]
-		existingName := strings.TrimSpace(existing.Name)
-		if existingName == "" {
-			continue
-		}
-		for _, entry := range preset.Entries {
-			if existingName == strings.TrimSpace(entry.Name) {
-				continue
-			}
-			if providerEntrySimilarToPreset(existing, entry, presetID) {
-				similar = append(similar, existingName)
-				break
-			}
-		}
-	}
-	if len(similar) > 0 {
-		return providerPresetStatusSimilarExisting, uniqueNonEmptyStrings(similar), nil
-	}
-	return providerPresetStatusAvailable, nil, nil
-}
-
-func providerEntrySimilarToPreset(existing, preset config.ProviderEntry, presetID string) bool {
-	if providerEntryUsesPresetID(existing, presetID) {
-		return true
-	}
-	return providerEntryCoreMatches(existing, preset)
-}
-
-func providerEntryUsesPresetID(existing config.ProviderEntry, presetID string) bool {
-	presetID = strings.TrimSpace(presetID)
-	return presetID != "" && strings.TrimSpace(existing.PresetID) == presetID
-}
-
-func providerEntryBelongsToPreset(existing config.ProviderEntry, preset config.ProviderPreset, entry config.ProviderEntry) bool {
-	if providerEntryUsesPresetID(existing, preset.ID) {
-		return true
-	}
-	// The recommended OpenCode Go bundle was introduced after the individual
-	// route presets. Treat a modified legacy route as part of the bundle so the
-	// one-step installer can preserve it and add only the missing routes.
-	return strings.TrimSpace(preset.ID) == "opencode-go-recommended" &&
-		strings.TrimSpace(existing.PresetID) == strings.TrimSpace(entry.Name)
-}
-
-func providerEntryCoreMatches(existing, preset config.ProviderEntry) bool {
-	return strings.EqualFold(strings.TrimSpace(existing.Kind), strings.TrimSpace(preset.Kind)) &&
-		normalizeProviderURL(existing.BaseURL) == normalizeProviderURL(preset.BaseURL) &&
-		strings.TrimSpace(existing.ChatURL) == strings.TrimSpace(preset.ChatURL) &&
-		strings.TrimSpace(existing.RequestURL) == strings.TrimSpace(preset.RequestURL) &&
-		existing.AuthHeader == preset.AuthHeader
-}
-
-func normalizeProviderURL(raw string) string {
-	raw = strings.TrimSpace(raw)
-	if raw == "" {
-		return ""
-	}
-	u, err := url.Parse(raw)
-	if err == nil && u.Scheme != "" && u.Host != "" {
-		u.Scheme = strings.ToLower(u.Scheme)
-		u.Host = strings.ToLower(u.Host)
-		u.Path = strings.TrimRight(u.Path, "/")
-		u.RawPath = ""
-		u.RawQuery = ""
-		u.Fragment = ""
-		return strings.TrimRight(u.String(), "/")
-	}
-	return strings.TrimRight(raw, "/")
-}
-
-func uniqueNonEmptyStrings(in []string) []string {
-	if len(in) == 0 {
-		return nil
-	}
-	out := make([]string, 0, len(in))
-	seen := map[string]bool{}
-	for _, s := range in {
-		s = strings.TrimSpace(s)
-		if s == "" || seen[s] {
-			continue
-		}
-		seen[s] = true
-		out = append(out, s)
-	}
-	return out
-}
-
-func officialProviderAddedSet(cfg *config.Config) map[string]bool {
-	out := map[string]bool{}
-	if cfg == nil {
-		return out
-	}
-	access := providerAccessSet(cfg.Desktop.ProviderAccess)
-	for i := range cfg.Providers {
-		p := cfg.Providers[i]
-		if !access[p.Name] {
-			continue
-		}
-		if kind := officialProviderKindFromEntry(p); kind != "" {
-			out[kind] = true
-		}
-	}
-	return out
-}
 
 // DesktopStartupSettings returns startup chrome preferences without provider/key state.
 func (a *App) DesktopStartupSettings() (view DesktopStartupSettingsView) {
@@ -1863,7 +177,7 @@ func (a *App) DesktopStartupSettings() (view DesktopStartupSettingsView) {
 		view.SafetyLoopStreakNote = cfg.Agent.SafetyLoopStreakNote
 		view.SafetyEventWaitRecheck = cfg.Agent.SafetyEventWaitRecheck
 		// 任务 895: 穿透封堵开关生效值（缺省跟随 sentinel.PenetrationGuardDefault）。
-		view.SentinelPenetrationGuard = sentinelPenetrationGuardForView(cfg)
+		view.SentinelPenetrationGuard = settingsview.SentinelPenetrationGuardForView(cfg)
 		// tl1923: sentinel 禁用硬规则集合只读回读——设置页常驻指示的数据源
 		// （tl896「静默关底线最危险」的知情诉求移设置页被动可见；本视图不改
 		// 配置语义，集合增删仍走 user-global config.toml）。
@@ -1876,7 +190,7 @@ func (a *App) DesktopStartupSettings() (view DesktopStartupSettingsView) {
 		// Task 528: read the settings-view mirror, falling back to the
 		// hand-edited [agent] value so a manual config.toml edit still shows
 		// the threshold the monitor will actually arm with.
-		view.PerfMonitorHeapHighThresholdMB = perfMonitorHeapHighThresholdForView(cfg)
+		view.PerfMonitorHeapHighThresholdMB = settingsview.PerfMonitorHeapHighThresholdForView(cfg)
 		view.SessionCollabHopLimit = cfg.Desktop.SessionCollabHopLimit
 		view.DetachedIdleReleaseMinutes = cfg.Desktop.DetachedIdleReleaseMinutes
 		view.GCPercent = gctune.GCPercentForView(cfg)
@@ -1957,17 +271,6 @@ func (a *App) mergedSandboxWriteRoots(userCfg *config.Config, root string) (allo
 	return allowWrite, effectiveRoots
 }
 
-// itoaCount / boolLabel: tiny formatting helpers for the task-1098 settings
-// timing log lines (avoid pulling strconv into call sites just for counts).
-func itoaCount(n int) string { return fmt.Sprintf("%d", n) }
-
-func boolLabel(b bool) string {
-	if b {
-		return "true"
-	}
-	return "false"
-}
-
 // Settings returns the current configuration for the Settings panel.
 //
 // tl 1307 治本向前置记录（本 wt 只做了前端自动退避重试，未动本链路）：
@@ -2012,7 +315,7 @@ func (a *App) Settings() SettingsView {
 		return a.defaultSettingsView()
 	}
 	settingsBlock("config_load", 0, time.Since(cfgStarted), "path="+cfgPath)
-	logSettingsStage("user-config", cfgStarted)
+	settingsview.LogSettingsStage("user-config", cfgStarted)
 	root := a.activeWorkspaceRoot()
 	// 任务 634：写目录面板的项目列与「实际可写根」必须显示运行时真正生效的
 	// 列表。此前两处都从用户级配置计算——项目 reasonix.toml 定义
@@ -2022,9 +325,9 @@ func (a *App) Settings() SettingsView {
 	// merged 配置；读不到时退回用户级（无项目配置时两者本就一致）。
 	mergedStarted := time.Now()
 	allowWrite, writeRoots := a.mergedSandboxWriteRoots(cfg, root)
-	logSettingsStage("merged-write-roots", mergedStarted)
+	settingsview.LogSettingsStage("merged-write-roots", mergedStarted)
 	// ② merged 写目录加载（项目遮蔽配置的第二次磁盘加载 + .env 合并）。
-	settingsBlock("write_roots_load", 0, time.Since(mergedStarted), "roots="+itoaCount(len(writeRoots)))
+	settingsBlock("write_roots_load", 0, time.Since(mergedStarted), "roots="+settingsview.ItoaCount(len(writeRoots)))
 	effectiveWorkspaceRoot := ""
 	if len(writeRoots) > 0 {
 		effectiveWorkspaceRoot = writeRoots[0]
@@ -2032,7 +335,7 @@ func (a *App) Settings() SettingsView {
 	// ③ activeCtrl（a.Mu.RLock；session 保存族长时持锁会在此排队）。
 	activeCtrlStart := time.Now()
 	ctrl := a.activeCtrl()
-	settingsBlock("active_ctrl_lock", time.Since(activeCtrlStart), 0, "ctrl_present="+boolLabel(ctrl != nil))
+	settingsBlock("active_ctrl_lock", time.Since(activeCtrlStart), 0, "ctrl_present="+settingsview.BoolLabel(ctrl != nil))
 	storageMode := config.SessionStorageMode(cfg)
 	storageEffective := a.sessionStorageBootMode(storageMode)
 	// Task 1151: the subagent effort row renders the wire-legal menu of the
@@ -2044,10 +347,10 @@ func (a *App) Settings() SettingsView {
 	v := SettingsView{
 		ModelSettingsFingerprint:             modelSettingsEditFingerprint(cfg),
 		DefaultModel:                         cfg.DefaultModel,
-		DefaultEffort:                        desktopDefaultModelEffort(cfg),
+		DefaultEffort:                        settingsview.DesktopDefaultModelEffort(cfg),
 		DefaultEffortLevels:                  defaultEffortLevels,
 		DefaultEffortAliasFold:               defaultEffortFold,
-		ModelEfforts:                         desktopModelEfforts(cfg),
+		ModelEfforts:                         settingsview.DesktopModelEfforts(cfg),
 		PlannerModel:                         cfg.Agent.PlannerModel,
 		GuardianModel:                        cfg.Agent.GuardianModel,
 		AutopilotMaxRuntime:                  cfg.Desktop.AutopilotMaxRuntime,
@@ -2166,7 +469,7 @@ func (a *App) Settings() SettingsView {
 		GoalTokenBudget:   cfg.Agent.GoalTokenBudget,
 		// Task 801: decision-pattern readback (empty path resolves to default).
 		ExperimentalDecisionPatterns: cfg.Agent.ExperimentalDecisionPatterns,
-		DecisionPatternFilePath:      decisionPatternPathForView(cfg),
+		DecisionPatternFilePath:      settingsview.DecisionPatternPathForView(cfg),
 		BackgroundJobWakeIdleSession: cfg.BackgroundJobWakeIdleSession(),
 		DecisionPatternThreshold:     cfg.Agent.DecisionPatternThreshold,
 		DecisionPatternAutoApprove:   cfg.Agent.DecisionPatternAutoApprove,
@@ -2195,7 +498,7 @@ func (a *App) Settings() SettingsView {
 		SafetyLoopStreakNote:   cfg.Agent.SafetyLoopStreakNote,
 		SafetyEventWaitRecheck: cfg.Agent.SafetyEventWaitRecheck,
 		// 任务 895: 穿透封堵开关生效值（缺省跟随 sentinel.PenetrationGuardDefault）。
-		SentinelPenetrationGuard: sentinelPenetrationGuardForView(cfg),
+		SentinelPenetrationGuard: settingsview.SentinelPenetrationGuardForView(cfg),
 		// tl1923: sentinel 禁用硬规则集合只读回读（both-views 纪律：启动快照
 		// 与设置快照同字段，与 SentinelPenetrationGuard 同款）。
 		SentinelDisabledRules: append([]string(nil), cfg.Sentinel.DisabledRules...),
@@ -2204,7 +507,7 @@ func (a *App) Settings() SettingsView {
 		ExperimentalPerfMonitor:        cfg.Desktop.ExperimentalPerfMonitor || cfg.Agent.ExperimentalPerfMonitor,
 		ExperimentalHeapHighProfile:    cfg.Desktop.ExperimentalHeapHighProfile || cfg.Agent.ExperimentalHeapHighProfile,
 		PerfMonitorIntervalSeconds:     cfg.Desktop.PerfMonitorIntervalSeconds,
-		PerfMonitorHeapHighThresholdMB: perfMonitorHeapHighThresholdForView(cfg),
+		PerfMonitorHeapHighThresholdMB: settingsview.PerfMonitorHeapHighThresholdForView(cfg),
 		SessionCollabHopLimit:          cfg.Desktop.SessionCollabHopLimit,
 		DetachedIdleReleaseMinutes:     cfg.Desktop.DetachedIdleReleaseMinutes,
 		GCPercent:                      gctune.GCPercentForView(cfg),
@@ -2272,10 +575,10 @@ func (a *App) Settings() SettingsView {
 		OfficialProviders:         []ProviderView{},
 		ProviderPresets:           []ProviderPresetView{},
 		Permissions: PermissionsView{
-			Mode:  orDefault(cfg.Permissions.Mode, "ask"),
-			Allow: nonNil(cfg.Permissions.Allow),
-			Ask:   nonNil(cfg.Permissions.Ask),
-			Deny:  nonNil(cfg.Permissions.Deny),
+			Mode:  settingsview.OrDefault(cfg.Permissions.Mode, "ask"),
+			Allow: settingsview.NonNil(cfg.Permissions.Allow),
+			Ask:   settingsview.NonNil(cfg.Permissions.Ask),
+			Deny:  settingsview.NonNil(cfg.Permissions.Deny),
 		},
 		Sandbox: a.sandboxViewFor(cfg, ctrl, writeRoots, effectiveWorkspaceRoot, allowWrite),
 		Network: NetworkView{
@@ -2283,7 +586,7 @@ func (a *App) Settings() SettingsView {
 			ProxyURL:  cfg.Network.ProxyURL,
 			NoProxy:   cfg.Network.NoProxy,
 			Proxy: NetworkProxyView{
-				Type:     orDefault(cfg.Network.Proxy.Type, "socks5"),
+				Type:     settingsview.OrDefault(cfg.Network.Proxy.Type, "socks5"),
 				Server:   cfg.Network.Proxy.Server,
 				Port:     cfg.Network.Proxy.Port,
 				Username: cfg.Network.Proxy.Username,
@@ -2294,15 +597,15 @@ func (a *App) Settings() SettingsView {
 			Temperature:            cfg.Agent.Temperature,
 			MaxSteps:               cfg.Agent.MaxSteps,
 			PlannerMaxSteps:        cfg.Agent.PlannerMaxSteps,
-			MaxSubagentDepth:       desktopMaxSubagentDepth(cfg.Agent.MaxSubagentDepth),
-			MaxSubagentConcurrency: desktopSubagentConcurrency(cfg.Agent.MaxSubagentConcurrency),
-			MaxParallelWriters:     desktopParallelWriters(cfg.Agent.MaxParallelWriters, cfg.Agent.MaxSubagentConcurrency),
+			MaxSubagentDepth:       settingsview.DesktopMaxSubagentDepth(cfg.Agent.MaxSubagentDepth),
+			MaxSubagentConcurrency: settingsview.DesktopSubagentConcurrency(cfg.Agent.MaxSubagentConcurrency),
+			MaxParallelWriters:     settingsview.DesktopParallelWriters(cfg.Agent.MaxParallelWriters, cfg.Agent.MaxSubagentConcurrency),
 			SystemPrompt:           cfg.Agent.SystemPrompt,
 			ReasoningLanguage:      cfg.ReasoningLanguage(),
 			CompactRatio:           cfg.Agent.CompactRatio,
 			EffectiveCompactRatio:  cfg.Agent.CompactRatio,
 		},
-		Bot:                          botSettingsView(cfg.Bot),
+		Bot:                          settingsview.BotSettingsViewFromConfig(cfg.Bot),
 		DesktopLanguage:              cfg.DesktopLanguage(),
 		QuickCommands:                cfg.DesktopQuickCommands(),
 		DesktopCurrency:              cfg.DesktopCurrency(),
@@ -2324,8 +627,8 @@ func (a *App) Settings() SettingsView {
 		ExpandThinking:               cfg.Desktop.ExpandThinking,
 		ConversationWidth:            cfg.DesktopConversationWidth(),
 		ConfigPath:                   cfgPath,
-		ShadowedByPath:               shadowingConfigPath(cfgPath, root),
-		ProviderKinds:                nonNil(provider.Kinds()),
+		ShadowedByPath:               settingsview.ShadowingConfigPath(cfgPath, root),
+		ProviderKinds:                settingsview.NonNil(provider.Kinds()),
 		AutoApproveTools:             ctrl != nil && ctrl.AutoApproveTools(),
 		Bypass:                       ctrl != nil && ctrl.AutoApproveTools(),
 	}
@@ -2346,230 +649,31 @@ func (a *App) Settings() SettingsView {
 
 	// ⑤ 凭据仓库 revision（读取凭据文件并做 sha256；文件大或慢盘时可观）。
 	credentialsStart := time.Now()
-	added := providerAccessSet(cfg.Desktop.ProviderAccess)
+	added := settingsview.ProviderAccessSet(cfg.Desktop.ProviderAccess)
 	resolver := config.NewCredentialResolverForRoot(root)
-	credentialsRevision := providerCredentialsRevision()
-	settingsBlock("credentials_revision", 0, time.Since(credentialsStart), "len="+itoaCount(len(credentialsRevision)))
+	credentialsRevision := settingsview.ProviderCredentialsRevision()
+	settingsBlock("credentials_revision", 0, time.Since(credentialsStart), "len="+settingsview.ItoaCount(len(credentialsRevision)))
 
 	// ⑥ 三段 provider 视图（官方 + 预设 + 已配置；含模型能力解析）。
 	providersStart := time.Now()
-	v.OfficialProviders = officialProviderViewsForRootWithResolver(officialProviderAddedSet(cfg), a.desktopOfficialPricingLanguage(cfg), root, resolver)
-	v.ProviderPresets = providerPresetViewsForRootWithResolver(cfg, root, resolver)
+	v.OfficialProviders = settingsview.OfficialProviderViewsForRootWithResolver(settingsview.OfficialProviderAddedSet(cfg), a.desktopOfficialPricingLanguage(cfg), root, resolver)
+	v.ProviderPresets = settingsview.ProviderPresetViewsForRootWithResolver(cfg, root, resolver)
 	for i := range cfg.Providers {
 		p := &cfg.Providers[i]
-		providerView := providerViewFromEntryForRootWithResolverAndCredentials(*p, isOfficialBuiltInProvider(*p), added[p.Name], root, resolver, credentialsRevision)
+		providerView := settingsview.ProviderViewFromEntryForRootWithResolverAndCredentials(*p, settingsview.IsOfficialBuiltInProvider(*p), added[p.Name], root, resolver, credentialsRevision)
 		providerView.RecommendedUpgradeAvailable = providerView.RecommendedUpgradeAvailable && config.CanUpgradeDeepSeekProviderProtocolUserConfig(p.Name)
 		v.Providers = append(v.Providers, providerView)
 	}
-	logSettingsStage("provider-views", providersStarted)
-	settingsBlock("providers", 0, time.Since(providersStart), "official="+itoaCount(len(v.OfficialProviders))+" presets="+itoaCount(len(v.ProviderPresets))+" configured="+itoaCount(len(v.Providers)))
+	settingsview.LogSettingsStage("provider-views", providersStarted)
+	settingsBlock("providers", 0, time.Since(providersStart), "official="+settingsview.ItoaCount(len(v.OfficialProviders))+" presets="+settingsview.ItoaCount(len(v.ProviderPresets))+" configured="+settingsview.ItoaCount(len(v.Providers)))
 
 	// ⑦ sandbox shell 能力探测（首次走 exec.LookPath/注册表/安装根扫描，之后
 	// 进程内缓存；冷缓存时是本链路已知的少数真·磁盘/进程探测步骤之一）。
 	sandboxStart := time.Now()
 	v.Sandbox = a.sandboxViewFor(cfg, ctrl, writeRoots, effectiveWorkspaceRoot, allowWrite)
-	settingsBlock("sandbox_shell_scan", 0, time.Since(sandboxStart), "shells="+itoaCount(len(v.Sandbox.ShellCapabilities)))
+	settingsBlock("sandbox_shell_scan", 0, time.Since(sandboxStart), "shells="+settingsview.ItoaCount(len(v.Sandbox.ShellCapabilities)))
 	return v
 }
-
-// logSettingsStage is 任务 1090's per-stage timing probe on the Settings()
-// chain: fast paths stay silent so desktop.log only gains lines on slow reads.
-// 任务 1090 diagnosis traced the recurring 3-5s "settings stuck loading" case
-// to the provider-views stage below (credential .env re-read + parse per
-// provider key), so the log must be able to attribute any future slow read to
-// a stage without a rebuild.
-func logSettingsStage(stage string, started time.Time) {
-	if ms := time.Since(started).Milliseconds(); ms >= 50 {
-		slog.Info("desktop: settings stage slow", "stage", stage, "ms", ms)
-	}
-}
-
-func botSettingsView(b config.BotConfig) BotSettingsView {
-	mode := strings.TrimSpace(b.Feishu.Mode)
-	if mode == "" {
-		mode = "webhook"
-	}
-	return BotSettingsView{
-		Enabled:            b.Enabled,
-		Model:              b.Model,
-		ToolApprovalMode:   normalizeBotConnectionToolApprovalMode(b.ToolApprovalMode),
-		MaxSteps:           b.MaxSteps,
-		DebounceMs:         b.DebounceMs,
-		QueueMode:          b.QueueMode,
-		QueueCap:           b.QueueCap,
-		QueueDrop:          b.QueueDrop,
-		IgnoreSelfMessages: b.IgnoreSelfMessages,
-		SelfUserIDs: BotSelfUserIDsView{
-			QQ:       nonNil(b.SelfUserIDs.QQ),
-			Feishu:   nonNil(b.SelfUserIDs.Feishu),
-			Weixin:   nonNil(b.SelfUserIDs.Weixin),
-			Dingtalk: nonNil(b.SelfUserIDs.Dingtalk),
-		},
-		Control: BotControlView{
-			Enabled:  b.Control.Enabled,
-			Addr:     b.Control.Addr,
-			TokenEnv: b.Control.TokenEnv,
-		},
-		Pairing: BotPairingView{
-			Enabled:               b.Pairing.Enabled,
-			RequestTTLMinutes:     b.Pairing.RequestTTLMinutes,
-			MaxPendingPerPlatform: b.Pairing.MaxPendingPerPlatform,
-		},
-		Routes: botRouteViews(b.Routes),
-		Allowlist: BotAllowlistView{
-			Enabled:           b.Allowlist.Enabled,
-			AllowAll:          b.Allowlist.AllowAll,
-			QQUsers:           nonNil(b.Allowlist.QQUsers),
-			FeishuUsers:       nonNil(b.Allowlist.FeishuUsers),
-			WeixinUsers:       nonNil(b.Allowlist.WeixinUsers),
-			QQApprovers:       nonNil(b.Allowlist.QQApprovers),
-			FeishuApprovers:   nonNil(b.Allowlist.FeishuApprovers),
-			WeixinApprovers:   nonNil(b.Allowlist.WeixinApprovers),
-			QQAdmins:          nonNil(b.Allowlist.QQAdmins),
-			FeishuAdmins:      nonNil(b.Allowlist.FeishuAdmins),
-			WeixinAdmins:      nonNil(b.Allowlist.WeixinAdmins),
-			QQGroups:          nonNil(b.Allowlist.QQGroups),
-			FeishuGroups:      nonNil(b.Allowlist.FeishuGroups),
-			WeixinGroups:      nonNil(b.Allowlist.WeixinGroups),
-			DingtalkUsers:     nonNil(b.Allowlist.DingtalkUsers),
-			DingtalkApprovers: nonNil(b.Allowlist.DingtalkApprovers),
-			DingtalkAdmins:    nonNil(b.Allowlist.DingtalkAdmins),
-			DingtalkGroups:    nonNil(b.Allowlist.DingtalkGroups),
-		},
-		QQ: QQBotView{
-			Enabled:          b.QQ.Enabled,
-			AppID:            b.QQ.AppID,
-			AppSecretEnv:     b.QQ.AppSecretEnv,
-			SecretSet:        strings.TrimSpace(b.QQ.AppSecretEnv) != "" && os.Getenv(b.QQ.AppSecretEnv) != "",
-			Sandbox:          b.QQ.Sandbox,
-			Model:            b.QQ.Model,
-			ToolApprovalMode: normalizeBotConnectionToolApprovalMode(b.QQ.ToolApprovalMode),
-			WorkspaceRoot:    b.QQ.WorkspaceRoot,
-			Access:           botAccessViewFromConfig(b.QQ.Access),
-		},
-		Feishu: FeishuBotView{
-			Enabled:           b.Feishu.Enabled,
-			Domain:            orDefault(strings.TrimSpace(b.Feishu.Domain), "feishu"),
-			AppID:             b.Feishu.AppID,
-			AppSecretEnv:      b.Feishu.AppSecretEnv,
-			SecretSet:         strings.TrimSpace(b.Feishu.AppSecretEnv) != "" && os.Getenv(b.Feishu.AppSecretEnv) != "",
-			VerificationToken: b.Feishu.VerificationToken,
-			Mode:              mode,
-			WebhookPort:       b.Feishu.WebhookPort,
-			RequireMention:    b.Feishu.RequireMention,
-		},
-		Weixin: WeixinBotView{
-			Enabled:   b.Weixin.Enabled,
-			AccountID: b.Weixin.AccountID,
-			TokenEnv:  b.Weixin.TokenEnv,
-			TokenSet:  strings.TrimSpace(b.Weixin.TokenEnv) != "" && os.Getenv(b.Weixin.TokenEnv) != "",
-			APIBase:   b.Weixin.APIBase,
-		},
-		Dingtalk: DingtalkBotView{
-			Enabled:          b.Dingtalk.Enabled,
-			ClientID:         b.Dingtalk.ClientID,
-			ClientSecretEnv:  b.Dingtalk.SecretEnv,
-			SecretSet:        (strings.TrimSpace(b.Dingtalk.SecretEnv) != "" && os.Getenv(b.Dingtalk.SecretEnv) != "") || strings.TrimSpace(b.Dingtalk.ClientSecret) != "",
-			BotName:          b.Dingtalk.BotName,
-			RequireMention:   b.Dingtalk.RequireMention,
-			Model:            strings.TrimSpace(b.Dingtalk.Model),
-			ToolApprovalMode: normalizeBotConnectionToolApprovalMode(b.Dingtalk.ToolApprovalMode),
-			WorkspaceRoot:    strings.TrimSpace(b.Dingtalk.WorkspaceRoot),
-			Access:           botAccessViewFromConfig(b.Dingtalk.Access),
-		},
-		Connections: botConnectionViews(b.Connections),
-	}
-}
-
-func orDefault(s, def string) string {
-	if strings.TrimSpace(s) == "" {
-		return def
-	}
-	return s
-}
-
-func botRouteViews(routes []config.BotRouteConfig) []BotRouteView {
-	if len(routes) == 0 {
-		return []BotRouteView{}
-	}
-	out := make([]BotRouteView, 0, len(routes))
-	for _, route := range routes {
-		out = append(out, BotRouteView{
-			ConnectionID:     route.ConnectionID,
-			Platform:         route.Platform,
-			ChatType:         route.ChatType,
-			ChatID:           route.ChatID,
-			UserID:           route.UserID,
-			ThreadID:         route.ThreadID,
-			Model:            route.Model,
-			ToolApprovalMode: normalizeBotConnectionToolApprovalMode(route.ToolApprovalMode),
-			WorkspaceRoot:    route.WorkspaceRoot,
-		})
-	}
-	return out
-}
-
-func botRouteConfigs(routes []BotRouteView) []config.BotRouteConfig {
-	if len(routes) == 0 {
-		return nil
-	}
-	out := make([]config.BotRouteConfig, 0, len(routes))
-	for _, route := range routes {
-		cfg := config.BotRouteConfig{
-			ConnectionID:     strings.TrimSpace(route.ConnectionID),
-			Platform:         strings.TrimSpace(route.Platform),
-			ChatType:         strings.TrimSpace(route.ChatType),
-			ChatID:           strings.TrimSpace(route.ChatID),
-			UserID:           strings.TrimSpace(route.UserID),
-			ThreadID:         strings.TrimSpace(route.ThreadID),
-			Model:            strings.TrimSpace(route.Model),
-			ToolApprovalMode: normalizeBotConnectionToolApprovalMode(route.ToolApprovalMode),
-			WorkspaceRoot:    strings.TrimSpace(route.WorkspaceRoot),
-		}
-		if cfg.ConnectionID == "" && cfg.Platform == "" && cfg.ChatType == "" && cfg.ChatID == "" && cfg.UserID == "" && cfg.ThreadID == "" &&
-			cfg.Model == "" && cfg.ToolApprovalMode == "" && cfg.WorkspaceRoot == "" {
-			continue
-		}
-		out = append(out, cfg)
-	}
-	if len(out) == 0 {
-		return nil
-	}
-	return out
-}
-
-func botAccessViewFromConfig(access config.BotAccessConfig) BotAccessView {
-	return BotAccessView{
-		Enabled:        access.Enabled,
-		AllowAll:       access.AllowAll,
-		PairingEnabled: access.PairingEnabled,
-		Users:          nonNil(access.Users),
-		Groups:         nonNil(access.Groups),
-		Approvers:      nonNil(access.Approvers),
-		Admins:         nonNil(access.Admins),
-	}
-}
-
-func botAccessConfigFromView(access BotAccessView) config.BotAccessConfig {
-	return config.BotAccessConfig{
-		Enabled:        access.Enabled,
-		AllowAll:       access.AllowAll,
-		PairingEnabled: access.PairingEnabled,
-		Users:          trimList(access.Users),
-		Groups:         trimList(access.Groups),
-		Approvers:      trimList(access.Approvers),
-		Admins:         trimList(access.Admins),
-	}
-}
-
-func botDomainOrDefault(domain string) string {
-	if strings.EqualFold(strings.TrimSpace(domain), "lark") {
-		return "lark"
-	}
-	return "feishu"
-}
-
-// apply (write config, then rebuild the controller so it's live)
 
 // applyConfigChange mutates the user-global config and rebuilds the controller so
 // the change takes effect this session. Desktop settings such as providers and
@@ -2819,7 +923,7 @@ func (a *App) loadDesktopUserConfigForEditForRoot(root string) (*config.Config, 
 		if err != nil {
 			return nil, "", err
 		}
-		if err := normalizeLegacyDesktopProviderAccessForSettings(cfg, userPath); err != nil {
+		if err := settingsview.NormalizeLegacyDesktopProviderAccessForSettings(cfg, userPath); err != nil {
 			return nil, "", err
 		}
 		if err := a.migrateLegacyBotConfigToUserForRoot(root, cfg, userPath); err != nil {
@@ -2832,8 +936,8 @@ func (a *App) loadDesktopUserConfigForEditForRoot(root string) (*config.Config, 
 		return nil, "", err
 	}
 	legacyPath := config.SourcePathForRoot(root)
-	if legacyPath == "" || sameConfigPath(legacyPath, userPath) {
-		if err := normalizeLegacyDesktopProviderAccessForSettings(cfg, userPath); err != nil {
+	if legacyPath == "" || settingsview.SameConfigPath(legacyPath, userPath) {
+		if err := settingsview.NormalizeLegacyDesktopProviderAccessForSettings(cfg, userPath); err != nil {
 			return nil, "", err
 		}
 		return cfg, userPath, nil
@@ -2842,9 +946,9 @@ func (a *App) loadDesktopUserConfigForEditForRoot(root string) (*config.Config, 
 	if err != nil {
 		return nil, "", err
 	}
-	normalizeLegacyDesktopProviderAccessInMemory(legacyCfg, legacyPath)
+	settingsview.NormalizeLegacyDesktopProviderAccessInMemory(legacyCfg, legacyPath)
 	legacyCfg.ConfigVersion = config.Default().ConfigVersion
-	if err := migrateLegacyBotConfigToUser(cfg, legacyCfg, userPath); err != nil {
+	if err := settingsview.MigrateLegacyBotConfigToUser(cfg, legacyCfg, userPath); err != nil {
 		return nil, "", err
 	}
 	return legacyCfg, userPath, nil
@@ -2893,14 +997,14 @@ func (a *App) loadDesktopUserConfigReadOnlyForRoot(root string, load func(string
 		if err != nil {
 			return nil, "", err
 		}
-		normalizeLegacyDesktopProviderAccessInMemory(cfg, userPath)
+		settingsview.NormalizeLegacyDesktopProviderAccessInMemory(cfg, userPath)
 		legacyPath := config.SourcePathForRoot(root)
-		if legacyPath != "" && !sameConfigPath(legacyPath, userPath) {
+		if legacyPath != "" && !settingsview.SameConfigPath(legacyPath, userPath) {
 			legacyCfg, err := load(legacyPath)
 			if err != nil {
 				return nil, "", err
 			}
-			mergeLegacyBotConfigInMemory(cfg, legacyCfg)
+			settingsview.MergeLegacyBotConfigInMemory(cfg, legacyCfg)
 		}
 		return cfg, userPath, nil
 	}
@@ -2909,8 +1013,8 @@ func (a *App) loadDesktopUserConfigReadOnlyForRoot(root string, load func(string
 		return nil, "", err
 	}
 	legacyPath := config.SourcePathForRoot(root)
-	if legacyPath == "" || sameConfigPath(legacyPath, userPath) {
-		normalizeLegacyDesktopProviderAccessInMemory(cfg, userPath)
+	if legacyPath == "" || settingsview.SameConfigPath(legacyPath, userPath) {
+		settingsview.NormalizeLegacyDesktopProviderAccessInMemory(cfg, userPath)
 		return cfg, userPath, nil
 	}
 	// The user config does not exist yet: serve the legacy config as the view.
@@ -2920,7 +1024,7 @@ func (a *App) loadDesktopUserConfigReadOnlyForRoot(root string, load func(string
 	if err != nil {
 		return nil, "", err
 	}
-	normalizeLegacyDesktopProviderAccessInMemory(legacyCfg, legacyPath)
+	settingsview.NormalizeLegacyDesktopProviderAccessInMemory(legacyCfg, legacyPath)
 	legacyCfg.ConfigVersion = config.Default().ConfigVersion
 	return legacyCfg, userPath, nil
 }
@@ -2933,159 +1037,14 @@ func (a *App) migrateLegacyBotConfigToUserForRoot(root string, userCfg *config.C
 		return nil
 	}
 	legacyPath := config.SourcePathForRoot(root)
-	if legacyPath == "" || sameConfigPath(legacyPath, userPath) {
+	if legacyPath == "" || settingsview.SameConfigPath(legacyPath, userPath) {
 		return nil
 	}
 	legacyCfg, err := config.LoadForEditReadOnlyStrict(legacyPath)
 	if err != nil {
 		return err
 	}
-	return migrateLegacyBotConfigToUser(userCfg, legacyCfg, userPath)
-}
-
-// migrateLegacyBotConfigToUser is the write-path variant: it merges the legacy
-// bot config in memory and persists the result to userPath. Callers must hold
-// config.LockUserConfigEdits() (see loadDesktopUserConfigForEdit). Read paths
-// use mergeLegacyBotConfigInMemory instead.
-func migrateLegacyBotConfigToUser(userCfg, legacyCfg *config.Config, userPath string) error {
-	if !mergeLegacyBotConfigInMemory(userCfg, legacyCfg) {
-		return nil
-	}
-	if err := userCfg.SaveTo(userPath); err != nil {
-		return fmt.Errorf("migrate legacy bot config: %w", err)
-	}
-	return nil
-}
-
-// mergeLegacyBotConfigInMemory copies the legacy bot config onto userCfg when
-// the user config has none of its own. It never touches disk; it reports
-// whether userCfg changed (i.e. whether a write path should persist it).
-func mergeLegacyBotConfigInMemory(userCfg, legacyCfg *config.Config) bool {
-	if userCfg == nil || legacyCfg == nil || desktopBotConfigConfigured(userCfg.Bot) {
-		return false
-	}
-	if !desktopBotConfigConfigured(legacyCfg.Bot) {
-		return false
-	}
-	userCfg.Bot = legacyCfg.Bot
-	return true
-}
-
-func desktopBotConfigConfigured(bot config.BotConfig) bool {
-	defaults := config.Default().Bot
-	if bot.Enabled || strings.TrimSpace(bot.Model) != "" || len(bot.Connections) > 0 {
-		return true
-	}
-	if (bot.MaxSteps != 0 && bot.MaxSteps != defaults.MaxSteps) ||
-		(bot.DebounceMs != 0 && bot.DebounceMs != defaults.DebounceMs) ||
-		(strings.TrimSpace(bot.QueueMode) != "" && bot.QueueMode != defaults.QueueMode) ||
-		(bot.QueueCap != 0 && bot.QueueCap != defaults.QueueCap) ||
-		(strings.TrimSpace(bot.QueueDrop) != "" && bot.QueueDrop != defaults.QueueDrop) ||
-		bot.IgnoreSelfMessages != defaults.IgnoreSelfMessages ||
-		bot.Pairing.Enabled != defaults.Pairing.Enabled ||
-		(bot.Pairing.RequestTTLMinutes != 0 && bot.Pairing.RequestTTLMinutes != defaults.Pairing.RequestTTLMinutes) ||
-		(bot.Pairing.MaxPendingPerPlatform != 0 && bot.Pairing.MaxPendingPerPlatform != defaults.Pairing.MaxPendingPerPlatform) ||
-		bot.Control.Enabled != defaults.Control.Enabled ||
-		(strings.TrimSpace(bot.Control.Addr) != "" && bot.Control.Addr != defaults.Control.Addr) ||
-		(strings.TrimSpace(bot.Control.TokenEnv) != "" && bot.Control.TokenEnv != defaults.Control.TokenEnv) ||
-		len(bot.Routes) > 0 ||
-		len(bot.SelfUserIDs.QQ)+len(bot.SelfUserIDs.Feishu)+len(bot.SelfUserIDs.Weixin)+len(bot.SelfUserIDs.Dingtalk) > 0 {
-		return true
-	}
-	if bot.Allowlist.AllowAll ||
-		len(bot.Allowlist.QQUsers)+len(bot.Allowlist.FeishuUsers)+len(bot.Allowlist.WeixinUsers)+len(bot.Allowlist.DingtalkUsers) > 0 ||
-		len(bot.Allowlist.QQApprovers)+len(bot.Allowlist.FeishuApprovers)+len(bot.Allowlist.WeixinApprovers)+len(bot.Allowlist.DingtalkApprovers) > 0 ||
-		len(bot.Allowlist.QQAdmins)+len(bot.Allowlist.FeishuAdmins)+len(bot.Allowlist.WeixinAdmins)+len(bot.Allowlist.DingtalkAdmins) > 0 ||
-		len(bot.Allowlist.QQGroups)+len(bot.Allowlist.FeishuGroups)+len(bot.Allowlist.WeixinGroups)+len(bot.Allowlist.DingtalkGroups) > 0 {
-		return true
-	}
-	if bot.QQ.Enabled ||
-		strings.TrimSpace(bot.QQ.AppID) != "" ||
-		bot.QQ.AppSecretEnv != defaults.QQ.AppSecretEnv ||
-		bot.QQ.Sandbox != defaults.QQ.Sandbox ||
-		strings.TrimSpace(bot.QQ.Model) != "" ||
-		strings.TrimSpace(bot.QQ.ToolApprovalMode) != "" ||
-		strings.TrimSpace(bot.QQ.WorkspaceRoot) != "" ||
-		botruntime.BotAccessActive(bot.QQ.Access) {
-		return true
-	}
-	if bot.Feishu.Enabled ||
-		strings.TrimSpace(bot.Feishu.AppID) != "" ||
-		bot.Feishu.Domain != defaults.Feishu.Domain ||
-		bot.Feishu.AppSecretEnv != defaults.Feishu.AppSecretEnv ||
-		strings.TrimSpace(bot.Feishu.VerificationToken) != "" ||
-		bot.Feishu.Mode != defaults.Feishu.Mode ||
-		bot.Feishu.WebhookPort != defaults.Feishu.WebhookPort ||
-		bot.Feishu.RequireMention != defaults.Feishu.RequireMention {
-		return true
-	}
-	if bot.Weixin.Enabled ||
-		bot.Weixin.AccountID != defaults.Weixin.AccountID ||
-		bot.Weixin.TokenEnv != defaults.Weixin.TokenEnv ||
-		bot.Weixin.APIBase != defaults.Weixin.APIBase {
-		return true
-	}
-	if bot.Dingtalk.Enabled ||
-		strings.TrimSpace(bot.Dingtalk.ClientID) != "" ||
-		strings.TrimSpace(bot.Dingtalk.ClientSecret) != "" ||
-		strings.TrimSpace(bot.Dingtalk.ClientIDEnv) != "" ||
-		strings.TrimSpace(bot.Dingtalk.SecretEnv) != "" ||
-		strings.TrimSpace(bot.Dingtalk.BotName) != "" ||
-		bot.Dingtalk.RequireMention != defaults.Dingtalk.RequireMention {
-		return true
-	}
-	return false
-}
-
-// normalizeLegacyDesktopProviderAccessForSettings is the write-path variant:
-// it normalizes in memory and persists the migrated form to path. Callers must
-// hold config.LockUserConfigEdits() (see loadDesktopUserConfigForEdit). Read
-// paths use normalizeLegacyDesktopProviderAccessInMemory instead.
-func normalizeLegacyDesktopProviderAccessForSettings(cfg *config.Config, path string) error {
-	if !normalizeLegacyDesktopProviderAccessInMemory(cfg, path) {
-		return nil
-	}
-	if _, err := os.Stat(path); err != nil {
-		if os.IsNotExist(err) {
-			return nil
-		}
-		return err
-	}
-	return cfg.SaveTo(path)
-}
-
-// normalizeLegacyDesktopProviderAccessInMemory seeds cfg.Desktop.ProviderAccess
-// from configs written before Settings tracked explicit provider access. It
-// never touches disk; it reports whether cfg now carries a normalized list
-// that the file at path does not declare (i.e. whether a write path should
-// persist it).
-func normalizeLegacyDesktopProviderAccessInMemory(cfg *config.Config, path string) bool {
-	if cfg == nil || len(cfg.Desktop.ProviderAccess) > 0 || configDeclaresProviderAccess(path) {
-		return false
-	}
-	config.NormalizeLegacyDesktopProviderAccess(cfg)
-	return len(cfg.Desktop.ProviderAccess) > 0 && strings.TrimSpace(path) != ""
-}
-
-func configDeclaresProviderAccess(path string) bool {
-	if strings.TrimSpace(path) == "" {
-		return false
-	}
-	body, err := readFileUTF8(path)
-	if err != nil {
-		return false
-	}
-	for line := range strings.SplitSeq(string(body), "\n") {
-		if before, _, ok := strings.Cut(line, "#"); ok {
-			line = before
-		}
-		line = strings.TrimSpace(line)
-		if after, ok := strings.CutPrefix(line, "provider_access"); ok {
-			rest := strings.TrimSpace(after)
-			return strings.HasPrefix(rest, "=")
-		}
-	}
-	return false
+	return settingsview.MigrateLegacyBotConfigToUser(userCfg, legacyCfg, userPath)
 }
 
 // tl1500 刀①: snapshot read. This is the root step of loadDesktopUserConfigForView
@@ -3112,24 +1071,6 @@ func (a *App) activeWorkspaceRoot() string {
 		}
 	}
 	return "."
-}
-
-func providerCredentialSourceNotice(apiKeyEnv, value string) string {
-	return ""
-}
-
-func sameConfigPath(a, b string) bool {
-	a = strings.TrimSpace(a)
-	b = strings.TrimSpace(b)
-	if a == "" || b == "" {
-		return false
-	}
-	aAbs, aErr := filepath.Abs(a)
-	bAbs, bErr := filepath.Abs(b)
-	if aErr == nil && bErr == nil {
-		return filepath.Clean(aAbs) == filepath.Clean(bAbs)
-	}
-	return filepath.Clean(a) == filepath.Clean(b)
 }
 
 // rebuild builds a replacement controller from the (just-changed) config and
@@ -3490,110 +1431,9 @@ func (a *App) SetSubagentModel(ref string) error {
 	return a.applyModelConfigChange(func(c *config.Config) error { return setSubagentModelConfig(c, ref) })
 }
 
-func selectableDesktopModelRef(c *config.Config, ref string) (string, error) {
-	entry, ok := c.ResolveModel(ref)
-	if !ok {
-		return "", fmt.Errorf("unknown model %q", ref)
-	}
-	if !modelProviderAccessAllowed(c.Desktop.ProviderAccess, entry.Name) {
-		return "", fmt.Errorf("model %q is not available because provider %q is not added", ref, entry.Name)
-	}
-	if !entry.Configured() {
-		return "", fmt.Errorf("model %q is not available because provider %q has no key", ref, entry.Name)
-	}
-	return entry.Name + "/" + entry.Model, nil
-}
-
-func selectableDesktopVisionModelRef(c *config.Config, ref string) (string, error) {
-	entry, ok := c.ResolveModel(strings.TrimSpace(ref))
-	if !ok {
-		return "", fmt.Errorf("unknown vision model %q", ref)
-	}
-	if !modelProviderAccessAllowed(c.Desktop.ProviderAccess, entry.Name) {
-		return "", fmt.Errorf("vision model %q is not available because provider %q is not added", ref, entry.Name)
-	}
-	if !entry.Configured() {
-		return "", fmt.Errorf("vision model %q is not available because provider %q has no key", ref, entry.Name)
-	}
-	if !config.EffectiveVision(entry) {
-		return "", fmt.Errorf("model %q does not support image input", ref)
-	}
-	return entry.Name + "/" + entry.Model, nil
-}
-
-// desktopDefaultModelEffort reads the reasoning-effort level assigned to the
-// default model (task 1042). It resolves the same way the panel's picker does
-// — default_model, falling back to the first configured chat model when
-// unset. Config.ResolveModel already folds the per-model override onto the
-// returned entry (applyModelOverride), so entry.DefaultEffort is the
-// effective level with the override applied — matching the subagent effort
-// row's level source. A provider with no declared vocabulary contributes ""
-// (auto), which is exactly what the panel renders as the disabled fallback
-// row.
-func desktopDefaultModelEffort(c *config.Config) string {
-	if c == nil {
-		return ""
-	}
-	ref := strings.TrimSpace(c.DefaultModel)
-	if ref == "" {
-		if resolved, _, ok := c.ResolveNewSessionChatModel(); ok {
-			ref = resolved
-		}
-	}
-	if ref == "" {
-		return ""
-	}
-	entry, ok := c.ResolveModel(ref)
-	if !ok {
-		return ""
-	}
-	return strings.TrimSpace(entry.DefaultEffort)
-}
-
-// desktopModelEfforts reads every configured model's per-model default effort
-// level (task 1053). Keys are canonical "provider/model" refs so the panel's
-// effort rows can look a level up without re-deriving the ref; a model whose
-// model_overrides entry carries no default_effort contributes nothing (auto).
-// Config.ResolveModel applies the per-model override to the returned entry
-// (applyModelOverride), so entry.DefaultEffort is the effective level with the
-// model-level declaration winning over the connection-level one — the same
-// precedence the runtime resolver uses.
-func desktopModelEfforts(c *config.Config) map[string]string {
-	if c == nil {
-		return nil
-	}
-	out := map[string]string{}
-	for _, p := range c.Providers {
-		for _, model := range p.ModelList() {
-			ref := p.Name + "/" + model
-			entry, ok := c.ResolveModel(ref)
-			if !ok {
-				continue
-			}
-			if level := strings.TrimSpace(entry.DefaultEffort); level != "" {
-				out[ref] = level
-			}
-		}
-	}
-	if len(out) == 0 {
-		return nil
-	}
-	return out
-}
-
 // SetSubagentEffort sets (or clears) the default effort used by subagent entry points.
 func (a *App) SetSubagentEffort(level string) error {
 	return a.applyModelConfigChange(func(c *config.Config) error { return setSubagentEffortConfig(c, level) })
-}
-
-// deleteSubagentOverrideAliases removes every underscore/hyphen alias entry
-// for name (boot.SubagentModelKeys — the same key set runtime dispatch
-// reads). Deleting only the exact key would leave a legacy alias entry (e.g.
-// `security_review` for the security-review skill) silently active.
-func deleteSubagentOverrideAliases(overrides map[string]string, name string) {
-	for _, key := range boot.SubagentModelKeys(name) {
-		delete(overrides, key)
-	}
 }
 
 // SetSubagentProfileModel sets (or clears) a per-name model override for a
@@ -3613,29 +1453,9 @@ func (a *App) SetSubagentProfileEffort(name, level string) error {
 	return a.applyModelConfigChange(func(c *config.Config) error { return setSubagentProfileEffortConfig(c, name, level) })
 }
 
-func desktopMaxSubagentDepth(depth int) int {
-	if depth <= 0 {
-		return agent.DefaultMaxSubagentDepth
-	}
-	if depth == 1 {
-		return 1
-	}
-	return agent.DefaultMaxSubagentDepth
-}
-
 // SetMaxSubagentDepth controls whether first-layer subagents may delegate once more.
 func (a *App) SetMaxSubagentDepth(depth int) error {
 	return a.applyModelConfigChange(func(c *config.Config) error { return setMaxSubagentDepthConfig(c, depth) })
-}
-
-func desktopSubagentConcurrency(n int) int {
-	total, _ := agent.NormalizeConcurrencyLimits(n, 0)
-	return total
-}
-
-func desktopParallelWriters(writers, total int) int {
-	_, w := agent.NormalizeConcurrencyLimits(total, writers)
-	return w
 }
 
 // SetMaxSubagentConcurrency sets the session-wide sub-agent concurrency cap (1–32).
@@ -3755,177 +1575,10 @@ func (a *App) SetAskRoundLimit(limit int) error {
 // older generated frontends. Auto Guard is always built into Auto.
 func (a *App) SetDefaultAutoRecoveryCheckpoint(_ bool) error { return nil }
 
-func officialProviderTemplate(kind, pricingLanguage string) ([]config.ProviderEntry, string, error) {
-	_ = pricingLanguage // display language no longer selects list-price tables
-	webSearchEnabled := true
-	switch strings.ToLower(strings.TrimSpace(kind)) {
-	case "deepseek", "deepseek-official":
-		// Freeze the official USD regional table; display currency is independent.
-		return []config.ProviderEntry{{
-			Name:            "deepseek",
-			Kind:            "openai",
-			BaseURL:         "https://api.deepseek.com",
-			Models:          []string{"deepseek-v4-flash", "deepseek-v4-pro"},
-			Default:         "deepseek-v4-flash",
-			APIKeyEnv:       "DEEPSEEK_API_KEY",
-			BalanceURL:      "https://api.deepseek.com/user/balance",
-			Thinking:        "enabled",
-			WebSearch:       &webSearchEnabled,
-			ContextWindow:   1_000_000,
-			BillingCurrency: "USD",
-			BillingMode:     "payg",
-			Prices:          config.DeepSeekV4PricesForCurrency("USD"),
-			ModelOverrides: map[string]config.ProviderModelOverride{
-				"deepseek-v4-flash": {SupportedEfforts: []string{"disabled", "low", "high", "max"}, DefaultEffort: "high"},
-				"deepseek-v4-pro":   {SupportedEfforts: []string{"disabled", "low", "high", "max"}, DefaultEffort: "high"},
-			},
-		}}, "DEEPSEEK_API_KEY", nil
-	default:
-		return nil, "", fmt.Errorf("unknown official provider template %q", kind)
-	}
-}
-
-func chatProviderModels(models []string) []string {
-	out := make([]string, 0, len(models))
-	seen := map[string]bool{}
-	for _, model := range models {
-		model = strings.TrimSpace(model)
-		if model == "" || seen[model] || !config.IsLikelyChatModel(model) {
-			continue
-		}
-		seen[model] = true
-		out = append(out, model)
-	}
-	return out
-}
-
-func providerVisionModels(models, visionModels []string) []string {
-	enabled := map[string]bool{}
-	for _, model := range models {
-		enabled[model] = true
-	}
-	out := make([]string, 0, len(visionModels))
-	for _, model := range chatProviderModels(visionModels) {
-		if enabled[model] {
-			out = append(out, model)
-		}
-	}
-	return out
-}
-
-func providerDefaultForModels(currentDefault string, models []string) string {
-	currentDefault = strings.TrimSpace(currentDefault)
-	if currentDefault != "" {
-		if slices.Contains(models, currentDefault) {
-			return currentDefault
-		}
-	}
-	if len(models) > 0 {
-		return models[0]
-	}
-	return ""
-}
-
-func saveProviderConfig(c *config.Config, p ProviderView) error {
-	if c == nil {
-		return fmt.Errorf("config is nil")
-	}
-	e := config.ProviderEntry{Name: p.Name}
-	existing := false
-	for i := range c.Providers {
-		if c.Providers[i].Name == p.Name {
-			e = c.Providers[i]
-			existing = true
-			break
-		}
-	}
-	original := e
-	e.Name = p.Name
-	if p.DisplayName != nil {
-		e.DisplayName = strings.TrimSpace(*p.DisplayName)
-	}
-	// nil keeps the stored flag: an older frontend that sends no `hidden` field must
-	// not silently unhide a connection on save.
-	if p.Hidden != nil {
-		e.Hidden = *p.Hidden
-	}
-	e.Kind = p.Kind
-	e.BaseURL = p.BaseURL
-	e.ChatURL = strings.TrimSpace(p.ChatURL)
-	e.RequestURL = strings.TrimSpace(p.RequestURL)
-	if strings.EqualFold(strings.TrimSpace(e.Kind), "openai") && e.RequestURL != "" {
-		e.ChatURL = e.RequestURL
-	}
-	e.ModelsURL = strings.TrimSpace(p.ModelsURL)
-	e.APIKeyEnv = p.APIKeyEnv
-	e.Headers = p.Headers
-	e.ExtraBody = p.ExtraBody
-	e.AuthHeader = p.AuthHeader
-	e.NoProxy = p.NoProxy
-	e.BalanceURL = strings.TrimSpace(p.BalanceURL)
-	e.ContextWindow = p.ContextWindow
-	e.ReasoningProtocol = p.ReasoningProtocol
-	e.Thinking = providerThinkingForSettings(p.Thinking)
-	// Settings exposes this switch only for verified endpoints. Preserve an
-	// existing advanced override, but never carry an official default to a new URL.
-	if config.IsOfficialDeepSeekSearchEndpoint(&e) {
-		enabled := p.WebSearch
-		e.WebSearch = &enabled
-	} else if !config.SupportsServerWebSearch(&e) || !existing || config.IsOfficialDeepSeekSearchEndpoint(&original) {
-		e.WebSearch = nil
-	}
-	e.SupportedEfforts = p.SupportedEfforts
-	e.DefaultEffort = p.DefaultEffort
-	e.Model = ""
-	e.Models = nil
-	e.Default = ""
-	e.VisionModels = nil
-	models := chatProviderModels(p.Models)
-	if len(models) > 0 {
-		e.Model = models[0] // also satisfies validateProvider's model requirement
-		e.Models = models
-		e.VisionModels = providerVisionModels(models, original.VisionModels)
-		e.ModelOverrides = providerModelOverridesForSave(p.ModelOverrides, models)
-		if p.VisionModelsSet || len(p.VisionModels) > 0 {
-			e.Vision = false
-			e.VisionModels = providerVisionModels(models, p.VisionModels)
-		}
-		e.HighSpeedModels = providerVisionModels(models, p.HighSpeedModels)
-		if len(models) > 1 {
-			e.Default = providerDefaultForModels(p.Default, models)
-		}
-	} else {
-		e.Vision = false
-		e.VisionModels = nil
-		e.ModelOverrides = nil
-	}
-	if err := config.ValidateProviderEndpoint(&e); err != nil {
-		return err
-	}
-	if err := c.UpsertProvider(e); err != nil {
-		return err
-	}
-	addProviderAccess(c, p.Name)
-	return nil
-}
-
 // RenameProviderConnections updates display metadata only; route identities and
 // other settings are read from the latest configuration under the edit lock.
 func (a *App) RenameProviderConnections(names []string, displayName string) error {
-	return a.applyModelConfigChange(func(c *config.Config) error { return renameProviderConnections(c, names, displayName) })
-}
-
-func renameProviderConnections(c *config.Config, names []string, displayName string) error {
-	for _, name := range names {
-		if _, ok := c.Provider(name); !ok {
-			return fmt.Errorf("provider %q not found", name)
-		}
-	}
-	for _, name := range names {
-		p, _ := c.Provider(name)
-		p.DisplayName = strings.TrimSpace(displayName)
-	}
-	return nil
+	return a.applyModelConfigChange(func(c *config.Config) error { return settingsview.RenameProviderConnections(c, names, displayName) })
 }
 
 // SaveProvider adds or updates a provider. Enabled models are persisted through
@@ -3933,7 +1586,7 @@ func renameProviderConnections(c *config.Config, names []string, displayName str
 // in-memory for validation/back-compat. The shared key/endpoint live on the entry.
 func (a *App) SaveProvider(p ProviderView) error {
 	return a.applyModelConfigChange(func(c *config.Config) error {
-		return saveProviderConfig(c, p)
+		return settingsview.SaveProviderConfig(c, p)
 	})
 }
 
@@ -3943,94 +1596,8 @@ func (a *App) SaveProvider(p ProviderView) error {
 // the first profile would leave the grouped control in a contradictory state.
 func (a *App) SetProviderWebSearch(names []string, enabled bool) error {
 	return a.applyModelConfigChange(func(c *config.Config) error {
-		return setProviderWebSearchConfig(c, names, enabled)
+		return settingsview.SetProviderWebSearchConfig(c, names, enabled)
 	})
-}
-
-func setProviderWebSearchConfig(c *config.Config, names []string, enabled bool) error {
-	seen := make(map[string]bool, len(names))
-	providers := make([]*config.ProviderEntry, 0, len(names))
-	for _, rawName := range names {
-		name := strings.TrimSpace(rawName)
-		if name == "" || seen[name] {
-			continue
-		}
-		seen[name] = true
-		entry, ok := c.Provider(name)
-		if !ok {
-			return fmt.Errorf("provider %q not found", name)
-		}
-		if !config.IsOfficialDeepSeekSearchEndpoint(entry) {
-			return fmt.Errorf("provider %q does not support configurable server-side web search", name)
-		}
-		providers = append(providers, entry)
-	}
-	if len(providers) == 0 {
-		return fmt.Errorf("provider list is empty")
-	}
-	for _, entry := range providers {
-		value := enabled
-		entry.WebSearch = &value
-	}
-	return nil
-}
-
-func providerModelOverridesForCatalog(overrides map[string]config.ProviderModelOverride, models []string) map[string]config.ProviderModelOverride {
-	if len(overrides) == 0 {
-		return nil
-	}
-	allowed := make(map[string]bool, len(models))
-	for _, model := range models {
-		allowed[model] = true
-	}
-	filtered := make(map[string]config.ProviderModelOverride, len(overrides))
-	for model, override := range overrides {
-		if allowed[model] {
-			filtered[model] = override
-		}
-	}
-	if len(filtered) == 0 {
-		return nil
-	}
-	return filtered
-}
-
-func applyProviderModelCatalogUpdate(c *config.Config, update ProviderModelCatalogUpdate, credentialsRevision string) (bool, error) {
-	if c == nil {
-		return false, fmt.Errorf("config is nil")
-	}
-	current, ok := c.Provider(strings.TrimSpace(update.Name))
-	if !ok || strings.TrimSpace(update.ExpectedFingerprint) == "" ||
-		providerModelCatalogFingerprintForCredentials(*current, credentialsRevision) != strings.TrimSpace(update.ExpectedFingerprint) {
-		return false, nil
-	}
-	models := chatProviderModels(update.Models)
-	if len(models) == 0 {
-		return false, fmt.Errorf("provider %q model catalog is empty", update.Name)
-	}
-
-	next := *current
-	visionConfigured := next.Vision || next.VisionModels != nil
-	next.Model = models[0] // keep validation/back-compat populated
-	next.Models = models
-	next.Default = ""
-	if len(models) > 1 {
-		next.Default = providerDefaultForModels(update.Default, models)
-	}
-	next.Vision = false
-	if visionConfigured {
-		next.VisionModels = providerVisionModels(models, update.VisionModels)
-	} else {
-		next.VisionModels = nil
-	}
-	next.ModelOverrides = providerModelOverridesForCatalog(next.ModelOverrides, models)
-	if config.ProviderEntriesConfigEqual(*current, next) {
-		return false, nil
-	}
-	if err := c.UpsertProvider(next); err != nil {
-		return false, err
-	}
-	return true, nil
 }
 
 // SaveProviderModelCatalogs applies only model-catalog fields. Each update is
@@ -4049,7 +1616,7 @@ func (a *App) SaveProviderModelCatalogs(updates []ProviderModelCatalogUpdate) ([
 		if err != nil {
 			return err
 		}
-		observedCredentialsRevision := providerCredentialsRevision()
+		observedCredentialsRevision := settingsview.ProviderCredentialsRevision()
 		if a.providerCatalogBeforeCredentialLockHook != nil {
 			a.providerCatalogBeforeCredentialLockHook(observedCredentialsRevision)
 		}
@@ -4061,10 +1628,10 @@ func (a *App) SaveProviderModelCatalogs(updates []ProviderModelCatalogUpdate) ([
 		// Re-read while holding the same lock as every Reasonix credential
 		// writer, then keep that lock through the config commit. A rotation that
 		// won the race therefore invalidates the request fingerprint.
-		credentialsRevision := providerCredentialsRevision()
+		credentialsRevision := settingsview.ProviderCredentialsRevision()
 		baseline := cfg.ModelSettingsBaseline()
 		for _, update := range updates {
-			changed, err := applyProviderModelCatalogUpdate(cfg, update, credentialsRevision)
+			changed, err := settingsview.ApplyProviderModelCatalogUpdate(cfg, update, credentialsRevision)
 			if err != nil {
 				return err
 			}
@@ -4090,7 +1657,7 @@ func (a *App) SaveProviderModelCatalogs(updates []ProviderModelCatalogUpdate) ([
 // transaction, then rebuilds once after both are visible to the runtime.
 func (a *App) SaveProviderWithKey(p ProviderView, key string) (string, error) {
 	return a.applyModelConfigChangeWithWarning("provider", func(c *config.Config) error {
-		if err := saveProviderConfig(c, p); err != nil {
+		if err := settingsview.SaveProviderConfig(c, p); err != nil {
 			return err
 		}
 		env, err := c.StageModelCredentialLocked(key)
@@ -4126,159 +1693,14 @@ func (a *App) UpgradeDeepSeekProviderAccess(name string) (string, error) {
 // tweak endpoints, model lists, and capability overrides after the one-click
 // setup path.
 func (a *App) AddProviderPresetAccess(id, key string) (string, error) {
-	return a.applyModelConfigChangeWithWarning("provider access", func(c *config.Config) error { return addProviderPresetConfig(c, id, key) })
-}
-
-func addProviderPresetConfig(c *config.Config, id, key string) error {
-	preset, ok := config.CuratedProviderPreset(id)
-	if !ok {
-		return fmt.Errorf("unknown provider preset %q", id)
-	}
-	if len(preset.Entries) == 0 {
-		return fmt.Errorf("provider preset %q has no provider entries", id)
-	}
-	keyEnv := strings.TrimSpace(preset.KeyEnv)
-	if keyEnv == "" {
-		for _, e := range preset.Entries {
-			if keyEnv = strings.TrimSpace(e.APIKeyEnv); keyEnv != "" {
-				break
-			}
-		}
-	}
-	missing, _, conflicts := providerPresetInstallPlan(c, preset)
-	if len(conflicts) > 0 {
-		return providerPresetAlreadyAddedError(preset.ID, conflicts)
-	}
-	if len(missing) == 0 {
-		return nil
-	}
-	names := make([]string, 0, len(missing))
-	for _, e := range missing {
-		if strings.TrimSpace(key) != "" {
-			e.APIKeyEnv = keyEnv
-		}
-		if e.DisplayName == "" {
-			e.DisplayName = preset.Label
-		}
-		if err := c.UpsertProvider(e); err != nil {
-			return err
-		}
-		names = append(names, e.Name)
-	}
-	addProviderAccess(c, names...)
-	if preset.ID == "opencode-go-recommended" && providerDefaultNeedsReplacement(c) {
-		if err := c.SetDefaultModel("opencode-go/glm-5.3"); err != nil {
-			return err
-		}
-	}
-	if strings.TrimSpace(key) != "" {
-		env, err := c.StageModelCredentialLocked(key)
-		if err != nil {
-			return err
-		}
-		for _, route := range preset.Entries {
-			if entry, ok := c.Provider(route.Name); ok {
-				entry.APIKeyEnv = env
-			}
-		}
-	}
-	return nil
-}
-
-func providerDefaultNeedsReplacement(c *config.Config) bool {
-	if c == nil || strings.TrimSpace(c.DefaultModel) == "" {
-		return true
-	}
-	entry, ok := c.ResolveModel(c.DefaultModel)
-	return !ok || !entry.Configured()
+	return a.applyModelConfigChangeWithWarning("provider access", func(c *config.Config) error { return settingsview.AddProviderPresetConfig(c, id, key) })
 }
 
 // ResetProviderPresetAccess intentionally overwrites same-name provider entries
 // with the curated preset template. It only mutates config; provider secrets stay
 // in Reasonix home .env under whichever api_key_env the resulting preset uses.
 func (a *App) ResetProviderPresetAccess(id string) error {
-	return a.applyModelConfigChange(func(c *config.Config) error { return resetProviderPresetConfig(c, id) })
-}
-
-func resetProviderPresetConfig(c *config.Config, id string) error {
-	preset, ok := config.CuratedProviderPreset(id)
-	if !ok {
-		return fmt.Errorf("unknown provider preset %q", id)
-	}
-	if len(preset.Entries) == 0 {
-		return fmt.Errorf("provider preset %q has no provider entries", id)
-	}
-	if existing := existingProviderNames(c, preset.Entries); len(existing) == 0 {
-		return providerPresetNoExistingProviderError(preset.ID)
-	}
-	names := make([]string, 0, len(preset.Entries))
-	for _, e := range preset.Entries {
-		if existing, ok := c.Provider(e.Name); ok {
-			e.APIKeyEnv = existing.APIKeyEnv
-		}
-		if err := c.UpsertProvider(e); err != nil {
-			return err
-		}
-		names = append(names, e.Name)
-	}
-	addProviderAccess(c, names...)
-	return nil
-}
-
-func existingProviderNames(c *config.Config, entries []config.ProviderEntry) []string {
-	if c == nil || len(entries) == 0 {
-		return nil
-	}
-	names := make([]string, 0, len(entries))
-	for _, entry := range entries {
-		name := strings.TrimSpace(entry.Name)
-		if name == "" {
-			continue
-		}
-		if _, ok := c.Provider(name); ok {
-			names = append(names, name)
-		}
-	}
-	return names
-}
-
-// providerPresetInstallPlan makes preset installation idempotent while still
-// refusing to overwrite a same-name provider that belongs to another route.
-// Existing entries that match the preset's provider identity are preserved;
-// modified entries are reported separately, and only missing entries are
-// returned for installation.
-func providerPresetInstallPlan(c *config.Config, preset config.ProviderPreset) (missing, modified []config.ProviderEntry, conflicts []string) {
-	if c == nil {
-		return append([]config.ProviderEntry(nil), preset.Entries...), nil, nil
-	}
-	for _, entry := range preset.Entries {
-		name := strings.TrimSpace(entry.Name)
-		if name == "" {
-			continue
-		}
-		existing, ok := c.Provider(name)
-		if !ok {
-			missing = append(missing, entry)
-			continue
-		}
-		if providerEntryCoreMatches(*existing, entry) {
-			continue
-		}
-		if providerEntryBelongsToPreset(*existing, preset, entry) {
-			modified = append(modified, entry)
-			continue
-		}
-		conflicts = append(conflicts, name)
-	}
-	return missing, modified, conflicts
-}
-
-func providerPresetAlreadyAddedError(id string, names []string) error {
-	return fmt.Errorf("provider preset %q cannot be added because provider name(s) already exist: %s; edit, rename, or remove the existing provider before adding it again", id, strings.Join(names, ", "))
-}
-
-func providerPresetNoExistingProviderError(id string) error {
-	return fmt.Errorf("provider preset %q cannot be reset because no same-name provider exists; add the preset instead", id)
+	return a.applyModelConfigChange(func(c *config.Config) error { return settingsview.ResetProviderPresetConfig(c, id) })
 }
 
 // FetchProviderModels probes the provider's OpenAI-compatible model-list
@@ -4301,7 +1723,7 @@ func (a *App) FetchProviderModels(p ProviderView) ([]string, error) {
 	for _, model := range catalog {
 		models = append(models, model.Model)
 	}
-	return nonNil(chatProviderModels(models)), nil
+	return settingsview.NonNil(settingsview.ChatProviderModels(models)), nil
 }
 
 // networkProxySpecForRoot resolves the effective proxy policy chat requests use
@@ -4315,26 +1737,6 @@ func (a *App) networkProxySpecForRoot(root string) netclient.ProxySpec {
 		return netclient.ProxySpec{}
 	}
 	return cfg.NetworkProxySpec()
-}
-
-// withProbeDirectHost mirrors the runtime's per-provider no_proxy bypass for the
-// unsaved editor state: when the edited provider is marked no_proxy, its
-// endpoint must also be probed directly. Custom proxy mode wins over provider
-// no_proxy, matching NetworkProxySpec's behavior.
-func withProbeDirectHost(spec netclient.ProxySpec, baseURL string, noProxy bool) netclient.ProxySpec {
-	if !noProxy || netclient.NormalizeMode(spec.Mode) == netclient.ModeCustom {
-		return spec
-	}
-	u, err := url.Parse(strings.TrimSpace(baseURL))
-	if err != nil {
-		return spec
-	}
-	host := u.Hostname()
-	if host == "" || slices.Contains(spec.DirectHosts, host) {
-		return spec
-	}
-	spec.DirectHosts = append([]string{host}, spec.DirectHosts...)
-	return spec
 }
 
 // FetchAllProviderModels fetches model lists for all providers in a single
@@ -4361,7 +1763,7 @@ func (a *App) FetchAllProviderModels(providers []ProviderView) map[string][]stri
 			e.ResolveAPIKeyForRoot(root)
 			ctx, cancel := context.WithTimeout(ctx, 15*time.Second)
 			defer cancel()
-			models, err := e.FetchModelsWithProxy(ctx, withProbeDirectHost(proxy, e.BaseURL, e.NoProxy))
+			models, err := e.FetchModelsWithProxy(ctx, settingsview.WithProbeDirectHost(proxy, e.BaseURL, e.NoProxy))
 			if err != nil {
 				// Omit failed providers so the frontend can retry them through
 				// the cached single-provider path without emitting JSON null.
@@ -4369,7 +1771,7 @@ func (a *App) FetchAllProviderModels(providers []ProviderView) map[string][]stri
 			}
 			mu.Lock()
 			defer mu.Unlock()
-			results[p.Name] = nonNil(chatProviderModels(models))
+			results[p.Name] = settingsview.NonNil(settingsview.ChatProviderModels(models))
 			return nil
 		})
 	}
@@ -4420,7 +1822,7 @@ func (a *App) SetProviderKey(apiKeyEnv, value string) (string, error) {
 	}
 	return a.applyModelConfigChangeWithWarning("provider key", func(c *config.Config) error {
 		return settingscredentials.SetProviderCredential(c, apiKeyEnv, value, func(name string) {
-			addProviderAccess(c, name)
+			settingsview.AddProviderAccess(c, name)
 		})
 	})
 }
@@ -4551,7 +1953,7 @@ func (a *App) SetBotSettings(b BotSettingsView) error {
 	err := a.applyConfigOnly(func(c *config.Config) error {
 		c.Bot.Enabled = b.Enabled
 		c.Bot.Model = strings.TrimSpace(b.Model)
-		c.Bot.ToolApprovalMode = normalizeBotConnectionToolApprovalMode(b.ToolApprovalMode)
+		c.Bot.ToolApprovalMode = settingsview.NormalizeBotConnectionToolApprovalMode(b.ToolApprovalMode)
 		c.Bot.MaxSteps = b.MaxSteps
 		c.Bot.DebounceMs = b.DebounceMs
 		c.Bot.QueueMode = strings.TrimSpace(b.QueueMode)
@@ -4559,10 +1961,10 @@ func (a *App) SetBotSettings(b BotSettingsView) error {
 		c.Bot.QueueDrop = strings.TrimSpace(b.QueueDrop)
 		c.Bot.IgnoreSelfMessages = b.IgnoreSelfMessages
 		c.Bot.SelfUserIDs = config.BotSelfUserIDs{
-			QQ:       trimList(b.SelfUserIDs.QQ),
-			Feishu:   trimList(b.SelfUserIDs.Feishu),
-			Weixin:   trimList(b.SelfUserIDs.Weixin),
-			Dingtalk: trimList(b.SelfUserIDs.Dingtalk),
+			QQ:       settingsview.TrimList(b.SelfUserIDs.QQ),
+			Feishu:   settingsview.TrimList(b.SelfUserIDs.Feishu),
+			Weixin:   settingsview.TrimList(b.SelfUserIDs.Weixin),
+			Dingtalk: settingsview.TrimList(b.SelfUserIDs.Dingtalk),
 		}
 		c.Bot.Control = config.BotControlConfig{
 			Enabled:  b.Control.Enabled,
@@ -4574,26 +1976,26 @@ func (a *App) SetBotSettings(b BotSettingsView) error {
 			RequestTTLMinutes:     b.Pairing.RequestTTLMinutes,
 			MaxPendingPerPlatform: b.Pairing.MaxPendingPerPlatform,
 		}
-		c.Bot.Routes = botRouteConfigs(b.Routes)
+		c.Bot.Routes = settingsview.BotRouteConfigs(b.Routes)
 		c.Bot.Allowlist = config.BotAllowlist{
 			Enabled:           b.Allowlist.Enabled,
 			AllowAll:          b.Allowlist.AllowAll,
-			QQUsers:           trimList(b.Allowlist.QQUsers),
-			FeishuUsers:       trimList(b.Allowlist.FeishuUsers),
-			WeixinUsers:       trimList(b.Allowlist.WeixinUsers),
-			QQApprovers:       trimList(b.Allowlist.QQApprovers),
-			FeishuApprovers:   trimList(b.Allowlist.FeishuApprovers),
-			WeixinApprovers:   trimList(b.Allowlist.WeixinApprovers),
-			QQAdmins:          trimList(b.Allowlist.QQAdmins),
-			FeishuAdmins:      trimList(b.Allowlist.FeishuAdmins),
-			WeixinAdmins:      trimList(b.Allowlist.WeixinAdmins),
-			QQGroups:          trimList(b.Allowlist.QQGroups),
-			FeishuGroups:      trimList(b.Allowlist.FeishuGroups),
-			WeixinGroups:      trimList(b.Allowlist.WeixinGroups),
-			DingtalkUsers:     trimList(b.Allowlist.DingtalkUsers),
-			DingtalkApprovers: trimList(b.Allowlist.DingtalkApprovers),
-			DingtalkAdmins:    trimList(b.Allowlist.DingtalkAdmins),
-			DingtalkGroups:    trimList(b.Allowlist.DingtalkGroups),
+			QQUsers:           settingsview.TrimList(b.Allowlist.QQUsers),
+			FeishuUsers:       settingsview.TrimList(b.Allowlist.FeishuUsers),
+			WeixinUsers:       settingsview.TrimList(b.Allowlist.WeixinUsers),
+			QQApprovers:       settingsview.TrimList(b.Allowlist.QQApprovers),
+			FeishuApprovers:   settingsview.TrimList(b.Allowlist.FeishuApprovers),
+			WeixinApprovers:   settingsview.TrimList(b.Allowlist.WeixinApprovers),
+			QQAdmins:          settingsview.TrimList(b.Allowlist.QQAdmins),
+			FeishuAdmins:      settingsview.TrimList(b.Allowlist.FeishuAdmins),
+			WeixinAdmins:      settingsview.TrimList(b.Allowlist.WeixinAdmins),
+			QQGroups:          settingsview.TrimList(b.Allowlist.QQGroups),
+			FeishuGroups:      settingsview.TrimList(b.Allowlist.FeishuGroups),
+			WeixinGroups:      settingsview.TrimList(b.Allowlist.WeixinGroups),
+			DingtalkUsers:     settingsview.TrimList(b.Allowlist.DingtalkUsers),
+			DingtalkApprovers: settingsview.TrimList(b.Allowlist.DingtalkApprovers),
+			DingtalkAdmins:    settingsview.TrimList(b.Allowlist.DingtalkAdmins),
+			DingtalkGroups:    settingsview.TrimList(b.Allowlist.DingtalkGroups),
 		}
 		c.Bot.QQ = config.QQBotConfig{
 			Enabled:          b.QQ.Enabled,
@@ -4601,13 +2003,13 @@ func (a *App) SetBotSettings(b BotSettingsView) error {
 			AppSecretEnv:     strings.TrimSpace(b.QQ.AppSecretEnv),
 			Sandbox:          b.QQ.Sandbox,
 			Model:            strings.TrimSpace(b.QQ.Model),
-			ToolApprovalMode: normalizeBotConnectionToolApprovalMode(b.QQ.ToolApprovalMode),
+			ToolApprovalMode: settingsview.NormalizeBotConnectionToolApprovalMode(b.QQ.ToolApprovalMode),
 			WorkspaceRoot:    strings.TrimSpace(b.QQ.WorkspaceRoot),
-			Access:           botAccessConfigFromView(b.QQ.Access),
+			Access:           settingsview.BotAccessConfigFromView(b.QQ.Access),
 		}
 		c.Bot.Feishu = config.FeishuBotConfig{
 			Enabled:            b.Feishu.Enabled,
-			Domain:             botDomainOrDefault(b.Feishu.Domain),
+			Domain:             settingsview.BotDomainOrDefault(b.Feishu.Domain),
 			AppID:              strings.TrimSpace(b.Feishu.AppID),
 			AppSecretEnv:       strings.TrimSpace(b.Feishu.AppSecretEnv),
 			VerificationToken:  strings.TrimSpace(b.Feishu.VerificationToken),
@@ -4637,7 +2039,7 @@ func (a *App) SetBotSettings(b BotSettingsView) error {
 // persisted; existing sessions on the running gateway are updated in-place.
 func (a *App) SetBotConnectionToolApprovalMode(connID, mode string) error {
 	connID = strings.TrimSpace(connID)
-	mode = normalizeBotConnectionToolApprovalMode(mode)
+	mode = settingsview.NormalizeBotConnectionToolApprovalMode(mode)
 	runtimeConnID := connID
 	err := a.applyConfigOnly(func(c *config.Config) error {
 		for i := range c.Bot.Connections {
@@ -4668,7 +2070,7 @@ func (a *App) SetBotConnectionToolApprovalMode(connID, mode string) error {
 // ConnectionChannels["dingtalk"]（由 desktopBotChannelsWithLegacyDingtalk 注入），
 // 已建会话同步生效。用于设置面板的权限选择（避免全量 SetBotSettings 的重启跳变）。
 func (a *App) SetBotDingtalkToolApprovalMode(mode string) error {
-	mode = normalizeBotConnectionToolApprovalMode(mode)
+	mode = settingsview.NormalizeBotConnectionToolApprovalMode(mode)
 	err := a.applyConfigOnly(func(c *config.Config) error {
 		c.Bot.Dingtalk.ToolApprovalMode = mode
 		return nil
@@ -4799,17 +2201,6 @@ func (a *App) applyResponseLanguageToLiveControllers(fallback string) {
 	}
 }
 
-// trimList drops blank entries from a string slice (and returns a non-nil slice).
-func trimList(in []string) []string {
-	out := []string{}
-	for _, s := range in {
-		if t := strings.TrimSpace(s); t != "" {
-			out = append(out, t)
-		}
-	}
-	return out
-}
-
 // SetConnectionKey detaches a legacy shared credential before updating this connection.
 // Empty values disable authentication for this connection without deleting another key.
 func (a *App) SetConnectionKey(name, value string) (string, error) {
@@ -4850,140 +2241,6 @@ func (a *App) AddProviderConnectionWithOptions(presetID, sourceName, key, baseUR
 
 func (a *App) addProviderConnection(presetID, sourceName, key, baseURL, kind string) (string, error) {
 	return a.applyModelConfigChangeWithWarning("provider access", func(c *config.Config) error {
-		return addProviderConnectionConfig(c, presetID, sourceName, key, baseURL, kind)
+		return settingsview.AddProviderConnectionConfig(c, presetID, sourceName, key, baseURL, kind)
 	})
-}
-
-func addProviderConnectionConfig(c *config.Config, presetID, sourceName, key, baseURL, kind string) error {
-	if kind != "" && kind != "openai" && kind != "responses" && kind != "anthropic" {
-		return fmt.Errorf("invalid provider protocol")
-	}
-	if baseURL != "" {
-		u, err := url.Parse(baseURL)
-		if err != nil || u.Host == "" || (u.Scheme != "https" && u.Scheme != "http") || u.User != nil || u.Fragment != "" {
-			return fmt.Errorf("invalid provider base URL")
-		}
-	}
-	var connectionID [16]byte
-	if _, err := rand.Read(connectionID[:]); err != nil {
-		return err
-	}
-	entries, catalog, err := providerConnectionTemplate(c, presetID, sourceName)
-	if err != nil {
-		return err
-	}
-	endpoints := config.ProtocolEndpointsForCatalog(catalog)
-	var prepared []config.ProviderEntry
-	for _, entry := range entries {
-		applyConnectionOverrides(&entry, kind, baseURL, endpoints)
-		originalName := entry.Name
-		entry.Name = fmt.Sprintf("%s-%x", originalName, connectionID)
-		if entry.DisplayName == "" {
-			entry.DisplayName = originalName
-		}
-		count := 1
-		for _, existing := range c.Providers {
-			if existing.DisplayName == entry.DisplayName || strings.HasPrefix(existing.DisplayName, entry.DisplayName+" · ") {
-				count++
-			}
-			if existing.Name == entry.Name {
-				return fmt.Errorf("connection identifier collision")
-			}
-		}
-		if sourceName != "" || count > 1 {
-			entry.DisplayName = fmt.Sprintf("%s · %d", entry.DisplayName, count)
-		}
-		if sourceName != "" {
-			entry.Headers = nil
-		} // Custom headers may contain credentials.
-		entry.APIKeyEnv = fmt.Sprintf("REASONIX_CONNECTION_%X_%X_KEY", connectionID, []byte(originalName))
-		if err := c.UpsertProvider(entry); err != nil {
-			return err
-		}
-		addProviderAccess(c, entry.Name)
-		prepared = append(prepared, entry)
-	}
-	// Validate every entry before the first credential write.
-	for _, entry := range prepared {
-		env, err := c.StageModelCredentialLocked(key)
-		if err != nil {
-			return err
-		}
-		p, _ := c.Provider(entry.Name)
-		p.APIKeyEnv = env
-	}
-	return nil
-}
-
-func applyConnectionOverrides(entry *config.ProviderEntry, kind, baseURL string, endpoints map[string]config.ProviderProtocolEndpoint) {
-	if kind != "" && kind != entry.Kind {
-		entry.Kind = kind
-		entry.RequestURL = ""
-		entry.ChatURL = ""
-		entry.ModelsURL = ""
-		entry.ExtraBody = nil
-		entry.AuthHeader = false
-		entry.Thinking = ""
-		entry.Effort = ""
-		entry.ResponsesMode = ""
-		entry.ResponsesStateful = nil
-	}
-	if baseURL != "" {
-		entry.BaseURL = baseURL
-		entry.RequestURL = ""
-		entry.ChatURL = ""
-		entry.ModelsURL = ""
-	}
-	if endpoint, ok := endpoints[entry.Kind]; ok && strings.TrimRight(entry.BaseURL, "/") == strings.TrimRight(endpoint.BaseURL, "/") {
-		// Only set affirmative catalog options; don't erase preset defaults.
-		if endpoint.AuthHeader {
-			entry.AuthHeader = true
-		}
-		if endpoint.ResponsesMode != "" {
-			entry.ResponsesMode = endpoint.ResponsesMode
-		}
-	}
-}
-
-func providerConnectionTemplate(c *config.Config, presetID, sourceName string) ([]config.ProviderEntry, config.ProviderCatalog, error) {
-	var entries []config.ProviderEntry
-	var catalog config.ProviderCatalog
-	if presetID != "" {
-		preset, ok := config.CuratedProviderPreset(presetID)
-		if !ok {
-			return nil, catalog, fmt.Errorf("unknown preset %q", presetID)
-		}
-		catalog = config.CatalogForProviderPreset(preset)
-		entries = append(entries, preset.Entries...)
-		for i := range entries {
-			if entries[i].DisplayName == "" {
-				entries[i].DisplayName = preset.Label
-			}
-		}
-	} else {
-		for _, p := range c.Providers {
-			if p.Name == sourceName {
-				entries = append(entries, p)
-				break
-			}
-		}
-	}
-	if len(entries) == 0 && presetID == "" {
-		for _, p := range config.Default().Providers {
-			if p.Name == sourceName {
-				entries = append(entries, p)
-				break
-			}
-		}
-	}
-	if len(entries) == 0 {
-		return nil, catalog, fmt.Errorf("connection template not found")
-	}
-	if presetID == "" {
-		// The built-in official connection is the DeepSeek catalog.
-		if sourceName == "deepseek-flash" || sourceName == "deepseek-pro" {
-			catalog = config.ProviderCatalog{BrandID: "deepseek", Region: "global", Product: "api"}
-		}
-	}
-	return entries, catalog, nil
 }

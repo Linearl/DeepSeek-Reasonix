@@ -1,6 +1,7 @@
 package main
 
 import (
+	"reasonix/desktop/internal/desktop/settingsview"
 	"strings"
 	"testing"
 
@@ -8,7 +9,7 @@ import (
 )
 
 func TestProviderViewCarriesHiddenCatalogIdentity(t *testing.T) {
-	view := providerViewFromEntry(config.ProviderEntry{
+	view := settingsview.ProviderViewFromEntry(config.ProviderEntry{
 		Name: "deepseek-anthropic", Kind: "anthropic", BaseURL: "https://api.deepseek.com/anthropic", Model: "deepseek-v4-flash",
 	}, false, true)
 	if view.PresetID != "deepseek-anthropic" || view.Catalog == nil {
@@ -27,11 +28,11 @@ func TestSaveProviderRejectsProtocolEndpointMismatch(t *testing.T) {
 	cfg.Providers = []config.ProviderEntry{{
 		Name: "deepseek-anthropic", PresetID: "deepseek-anthropic", Kind: "anthropic", BaseURL: "https://api.deepseek.com/anthropic", Model: "deepseek-v4-flash",
 	}}
-	view := providerViewFromEntry(cfg.Providers[0], false, true)
+	view := settingsview.ProviderViewFromEntry(cfg.Providers[0], false, true)
 	view.Kind = "openai"
 	view.RequestURL = "https://api.deepseek.com/anthropic/v1/chat/completions"
 	view.ChatURL = view.RequestURL
-	if err := saveProviderConfig(cfg, view); err == nil || !strings.Contains(err.Error(), "https://api.deepseek.com/v1/chat/completions") {
+	if err := settingsview.SaveProviderConfig(cfg, view); err == nil || !strings.Contains(err.Error(), "https://api.deepseek.com/v1/chat/completions") {
 		t.Fatalf("save mismatch error = %v", err)
 	}
 	if got := cfg.Providers[0].Kind; got != "anthropic" {
@@ -47,12 +48,12 @@ func TestProtocolSwitchKeepsStableProviderAndModelReferences(t *testing.T) {
 		BaseURL: "https://api.deepseek.com/anthropic", RequestURL: "https://api.deepseek.com/anthropic/v1/messages",
 		Model: "deepseek-v4-flash", Models: []string{"deepseek-v4-flash"},
 	}}
-	view := providerViewFromEntry(cfg.Providers[0], false, true)
+	view := settingsview.ProviderViewFromEntry(cfg.Providers[0], false, true)
 	view.Kind = "openai"
 	view.BaseURL = "https://api.deepseek.com/v1"
 	view.RequestURL = "https://api.deepseek.com/v1/chat/completions"
 	view.ChatURL = view.RequestURL
-	if err := saveProviderConfig(cfg, view); err != nil {
+	if err := settingsview.SaveProviderConfig(cfg, view); err != nil {
 		t.Fatalf("save protocol switch: %v", err)
 	}
 	got := cfg.Providers[0]

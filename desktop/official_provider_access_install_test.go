@@ -3,6 +3,7 @@ package main
 import (
 	"os"
 	"path/filepath"
+	"reasonix/desktop/internal/desktop/settingsview"
 	"strings"
 	"testing"
 
@@ -75,7 +76,7 @@ headers = { X-Route = "official-custom" }
 	if p.Kind != "openai" || p.BaseURL != "https://api.deepseek.com/v1" || p.APIKeyEnv != "MY_DEEPSEEK_KEY" || p.Headers["X-Route"] != "official-custom" {
 		t.Fatalf("existing official customization was overwritten: %+v", p)
 	}
-	if !providerAccessSet(cfg.Desktop.ProviderAccess)["deepseek"] {
+	if !settingsview.ProviderAccessSet(cfg.Desktop.ProviderAccess)["deepseek"] {
 		t.Fatalf("provider_access missing preserved DeepSeek provider: %+v", cfg.Desktop.ProviderAccess)
 	}
 }

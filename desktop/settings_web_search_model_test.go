@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"os"
 	"path/filepath"
+	"reasonix/desktop/internal/desktop/settingsview"
 	"reasonix/internal/config"
 	"strings"
 	"testing"
@@ -92,7 +93,7 @@ func TestSetWebSearchModelPersistsAndRebuilds(t *testing.T) {
 	if string(raw) != string(after) {
 		t.Fatal("rejected assignment changed config")
 	}
-	if err := renameProviderConnections(cfg, []string{"local"}, "Renamed connection"); err != nil {
+	if err := settingsview.RenameProviderConnections(cfg, []string{"local"}, "Renamed connection"); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := cfg.ResolveWebSearchModel("local/search"); err != nil {

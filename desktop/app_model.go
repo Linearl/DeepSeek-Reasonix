@@ -94,19 +94,6 @@ func extensionModelDescriptor(catalog []provider.Descriptor, ref string) (provid
 	return provider.Descriptor{}, false
 }
 
-func modelProviderAccessAllowed(access []string, name string) bool {
-	if access == nil {
-		return true
-	}
-	name = strings.TrimSpace(name)
-	for _, candidate := range access {
-		if strings.TrimSpace(candidate) == name {
-			return true
-		}
-	}
-	return false
-}
-
 // providerCatalogForTab returns the tab controller's merged provider catalog
 // (extension sidecar providers over the config base), or nil when the tab has
 // no live controller or no sidecar declared providers.

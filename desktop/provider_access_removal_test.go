@@ -4,6 +4,7 @@ import (
 	"context"
 	"os"
 	"path/filepath"
+	"reasonix/desktop/internal/desktop/settingsview"
 	"strings"
 	"testing"
 
@@ -54,7 +55,7 @@ func TestRemoveProviderAccessesRemovesGroupedOfficialAliasesAtomically(t *testin
 	}
 
 	got := config.LoadForEdit(config.UserConfigPath())
-	access := providerAccessSet(got.Desktop.ProviderAccess)
+	access := settingsview.ProviderAccessSet(got.Desktop.ProviderAccess)
 	if access["deepseek"] || access["deepseek-flash"] || access["deepseek-pro"] || !access["mimo-pro"] {
 		t.Fatalf("provider_access = %+v, want only mimo-pro", got.Desktop.ProviderAccess)
 	}
@@ -160,7 +161,7 @@ func TestRemoveOfficialProviderAccessPreservesLiveTabUntilNextRun(t *testing.T) 
 		t.Fatalf("saving removal changed the live tab: model=%q ctrl=%T old closes=%d", tab.Model, tab.Ctrl, old.closeCount.Load())
 	}
 	got := config.LoadForEdit(config.UserConfigPath())
-	if providerAccessSet(got.Desktop.ProviderAccess)["deepseek"] {
+	if settingsview.ProviderAccessSet(got.Desktop.ProviderAccess)["deepseek"] {
 		t.Fatalf("provider_access still contains DeepSeek: %v", got.Desktop.ProviderAccess)
 	}
 }
@@ -426,7 +427,7 @@ func TestRemoveProviderAccessSavesWhilePreservingDetachedRuntime(t *testing.T) {
 		t.Fatalf("RemoveProviderAccess rejected detached runtime: %v", err)
 	}
 	got := config.LoadForEdit(config.UserConfigPath())
-	if providerAccessSet(got.Desktop.ProviderAccess)["deepseek"] {
+	if settingsview.ProviderAccessSet(got.Desktop.ProviderAccess)["deepseek"] {
 		t.Fatalf("provider access removal was not committed: %+v", got.Desktop.ProviderAccess)
 	}
 	if detached.Ctrl != detachedCtrl || detached.Model != "deepseek/deepseek-v4-flash" {
@@ -450,7 +451,7 @@ func TestRemoveProviderAccessesRejectsMixedGroupBeforeMutation(t *testing.T) {
 		t.Fatal("RemoveProviderAccesses accepted mixed official and custom providers")
 	}
 	got := config.LoadForEdit(config.UserConfigPath())
-	access := providerAccessSet(got.Desktop.ProviderAccess)
+	access := settingsview.ProviderAccessSet(got.Desktop.ProviderAccess)
 	if !access["deepseek"] || !access["custom"] {
 		t.Fatalf("provider access was partially mutated after rejection: %+v", got.Desktop.ProviderAccess)
 	}
@@ -598,7 +599,7 @@ func TestRemoveProviderAccessesSavesAndBlocksNewRunWithoutConfiguredFallback(t *
 		t.Fatalf("RemoveProviderAccess should save without a fallback: %v", err)
 	}
 	got := config.LoadForEdit(config.UserConfigPath())
-	access := providerAccessSet(got.Desktop.ProviderAccess)
+	access := settingsview.ProviderAccessSet(got.Desktop.ProviderAccess)
 	if access["deepseek"] || !access["mimo-pro"] {
 		t.Fatalf("provider access was not committed: %+v", got.Desktop.ProviderAccess)
 	}
@@ -649,7 +650,7 @@ func TestRemoveProviderAccessesRejectsOfficialProviderChangedBeforeCommit(t *tes
 		t.Fatal("RemoveProviderAccess accepted an official provider changed before commit")
 	}
 	got := config.LoadForEdit(config.UserConfigPath())
-	access := providerAccessSet(got.Desktop.ProviderAccess)
+	access := settingsview.ProviderAccessSet(got.Desktop.ProviderAccess)
 	if !access["deepseek"] || !access["mimo-pro"] {
 		t.Fatalf("provider access changed after rejected overlap: %+v", got.Desktop.ProviderAccess)
 	}
@@ -684,7 +685,7 @@ func TestRemoveProviderAccessesRejectsCredentialChangeBeforeCommit(t *testing.T)
 		t.Fatal("RemoveProviderAccess accepted credentials changed before commit")
 	}
 	got := config.LoadForEdit(config.UserConfigPath())
-	access := providerAccessSet(got.Desktop.ProviderAccess)
+	access := settingsview.ProviderAccessSet(got.Desktop.ProviderAccess)
 	if !access["deepseek"] || !access["mimo-pro"] {
 		t.Fatalf("provider access changed after rejected credential overlap: %+v", got.Desktop.ProviderAccess)
 	}
