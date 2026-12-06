@@ -90,6 +90,9 @@ func (a *App) orderedRemoteTabIDsLocked() []string {
 // plus strip order plus the active remote id). Called from the tab-file write
 // path — lock order tabsSaveMu → remoteTabMu.
 func (a *App) remoteTabsFileEntries(localIDs []string) ([]desktopRemoteTabEntry, []string, []string, string) {
+	if a.registry == nil { // nil 守卫（E2-W1 测试兼容面）：字面量实例未装配 Registry=无 remote tab 持久化条目（runtime_state.go 同款第四例）
+		return nil, nil, nil, ""
+	}
 	a.registry.Mu.Lock()
 	defer a.registry.Mu.Unlock()
 	ids := a.orderedRemoteTabIDsLocked()
