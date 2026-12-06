@@ -3,7 +3,6 @@ package main
 import (
 	"path/filepath"
 	"strings"
-	"time"
 
 	"reasonix/internal/agent"
 )
@@ -19,40 +18,6 @@ import (
 // title, listing preview (the first user message), a time label carved from
 // the file name, and finally the conversation (topic) label the row would
 // otherwise wear. Raw transcript ids never pass through.
-
-// sessionDisplayLabelMaxRunes caps the prose candidates. Matches the clamp
-// sessionEventsDisplayTitle has used since tl1076, so every fallback label in
-// the app truncates at the same width.
-const sessionDisplayLabelMaxRunes = 40
-
-// truncateSessionDisplayLabel clamps one prose candidate to the shared width.
-func truncateSessionDisplayLabel(text string) string {
-	text = strings.TrimSpace(text)
-	if text == "" {
-		return ""
-	}
-	runes := []rune(text)
-	if len(runes) > sessionDisplayLabelMaxRunes {
-		return string(runes[:sessionDisplayLabelMaxRunes]) + "…"
-	}
-	return text
-}
-
-// sessionStampLabelFromBase carves "0927 03:00" out of a transcript name that
-// follows the "<20060102-1504...>..." stamp convention. Every name
-// NewSessionPath mints (and every recovery fork of one — the stem keeps the
-// stamp prefix) parses; anything else yields "" and the caller moves on to
-// the next candidate. Extracted from sessionEventsDisplayTitle so every
-// fallback label shares one implementation.
-func sessionStampLabelFromBase(base string) string {
-	base = strings.TrimSpace(base)
-	if len(base) >= 13 {
-		if _, err := time.Parse("20060102-1504", base[:13]); err == nil {
-			return base[:8] + " " + base[9:11] + ":" + base[11:13]
-		}
-	}
-	return ""
-}
 
 // recoveredSessionLabelSuffix is the distinguishing marker for recovery-named
 // transcripts. Two active sessions of one conversation inherit the same topic

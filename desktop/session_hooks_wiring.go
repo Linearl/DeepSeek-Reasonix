@@ -13,4 +13,6 @@ func init() {
 	session.SetTitleReaderHooks(readFileWithTimeout)
 	session.SetSessionMetaPredicates(sessionInfoIsAutomaticRecovery, sessionInfoIsUnmodifiedRecoveryCopy)
 	session.SetSessionRuntimeKeyFn(sessionRuntimeKey)
+	session.SetControllerApplyHooks(applyTabModeToController, applyTabToolApprovalModeToController, applyTabQualityFloorToController)
+	session.SetTabCurrentSessionPathFn(tabCurrentSessionPath)
 }

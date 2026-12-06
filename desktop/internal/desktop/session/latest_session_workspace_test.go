@@ -1,4 +1,6 @@
-package main
+package session
+
+// 迁移自根（tl2011 波3a C2 测试随迁：纯域测试随主体）。
 
 import (
 	"path/filepath"
@@ -73,11 +75,11 @@ func TestLastSessionWorkspaceInfoEmptyWhenNoCandidate(t *testing.T) {
 // 分支在任一档胜出时都追加本地化后缀（继承父标题导致两行同名不可分的
 // sibling 撞名，与侧栏 sessionDisplayLabelForPath 同机制）。
 func TestLatestSessionDisplayTitleFallsBackToFileName(t *testing.T) {
-	got := latestSessionDisplayTitle("", "", "", filepath.Join("store", "20261006-100000.123-provider-model.jsonl"), "", false)
+	got := LatestSessionDisplayTitle("", "", "", filepath.Join("store", "20261006-100000.123-provider-model.jsonl"), "", false)
 	if got != "20261006 10:00" {
 		t.Fatalf("title = %q, want the carved stamp label", got)
 	}
-	if latestSessionDisplayTitle("  ", "", "", "x.jsonl", "", false) != "" {
+	if LatestSessionDisplayTitle("  ", "", "", "x.jsonl", "", false) != "" {
 		t.Fatal("blank custom/topic titles and an unstampable name must fall through to empty (FE omits the line)")
 	}
 }
@@ -86,7 +88,7 @@ func TestLatestSessionDisplayTitleFallsBackToFileName(t *testing.T) {
 // sidebar; the reuse-directory source line must read the same instead of
 // dropping to the timestamp tier.
 func TestLatestSessionDisplayTitleUsesPreviewTier(t *testing.T) {
-	got := latestSessionDisplayTitle("", "", "帮我修一下登录页", filepath.Join("store", "20261006-100000.123-provider-model.jsonl"), "", false)
+	got := LatestSessionDisplayTitle("", "", "帮我修一下登录页", filepath.Join("store", "20261006-100000.123-provider-model.jsonl"), "", false)
 	if got != "帮我修一下登录页" {
 		t.Fatalf("title = %q, want the preview tier", got)
 	}
@@ -97,19 +99,19 @@ func TestLatestSessionDisplayTitleUsesPreviewTier(t *testing.T) {
 // tellable apart. A non-recovered label stays suffix-free.
 func TestLatestSessionDisplayTitleMarksRecoveredBranch(t *testing.T) {
 	const suffix = "（已恢复）"
-	if got := latestSessionDisplayTitle("Alpha work", "topic", "", "x.jsonl", suffix, true); got != "Alpha work"+suffix {
+	if got := LatestSessionDisplayTitle("Alpha work", "topic", "", "x.jsonl", suffix, true); got != "Alpha work"+suffix {
 		t.Fatalf("custom title = %q, want the recovered suffix", got)
 	}
-	if got := latestSessionDisplayTitle("", "topic", "", "x.jsonl", suffix, true); got != "topic"+suffix {
+	if got := LatestSessionDisplayTitle("", "topic", "", "x.jsonl", suffix, true); got != "topic"+suffix {
 		t.Fatalf("topic title = %q, want the recovered suffix", got)
 	}
-	if got := latestSessionDisplayTitle("", "", "预览文本", "x.jsonl", suffix, true); got != "预览文本"+suffix {
+	if got := LatestSessionDisplayTitle("", "", "预览文本", "x.jsonl", suffix, true); got != "预览文本"+suffix {
 		t.Fatalf("preview tier = %q, want the recovered suffix", got)
 	}
-	if got := latestSessionDisplayTitle("", "", "", filepath.Join("store", "20261006-100000.123-provider-model.jsonl"), suffix, true); got != "20261006 10:00"+suffix {
+	if got := LatestSessionDisplayTitle("", "", "", filepath.Join("store", "20261006-100000.123-provider-model.jsonl"), suffix, true); got != "20261006 10:00"+suffix {
 		t.Fatalf("stamp tier = %q, want the recovered suffix", got)
 	}
-	if got := latestSessionDisplayTitle("Alpha work", "", "", "x.jsonl", suffix, false); got != "Alpha work" {
+	if got := LatestSessionDisplayTitle("Alpha work", "", "", "x.jsonl", suffix, false); got != "Alpha work" {
 		t.Fatalf("non-recovered label = %q, want no suffix", got)
 	}
 }
