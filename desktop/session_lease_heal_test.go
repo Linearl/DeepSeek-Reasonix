@@ -153,7 +153,7 @@ func TestHealUnidentifiedLeaseHolderAdoptsFreeLockResidue(t *testing.T) {
 // 「another window」；分类落到 errSessionBusyUnidentifiedHolder 且保持
 // forceable 通道（强制归档是残留形态的两个正解之一）。
 func TestUnidentifiedHolderBusyDetailAndForceable(t *testing.T) {
-	err := &sessionLeaseHeldBusyError{cause: &agent.SessionLeaseError{Path: "p"}}
+	err := &sessionLeaseHeldBusyError{Cause: &agent.SessionLeaseError{Path: "p"}}
 	if detail := err.Error(); detail != errSessionBusyUnidentifiedHolder.Error() {
 		t.Fatalf("identity-missing detail = %q, want the leftover copy", detail)
 	}

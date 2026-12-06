@@ -1,4 +1,12 @@
-package main
+// sessions.go — desktop 会话域基座（tl2011 分包批次 D 基础簇）：会话路径校验族、
+// 标题/display/planner-display sidecar 族、trash 机制族。迁移自根 sessions.go，
+// 行为零变更；分层归属=域服务（internal/desktop/session），禁 import 壳与前端类型。
+// App 触点（desktopSessionDir 空 root→globalWorkspaceRoot 递归、sessionRemovalMu
+// 锁纪律面）留根 session_app_retained.go；宿主侧回调经 hook var 注入（见下方
+// topicDirMarkerInvalidator / plannerDisplayRecorder，main init 装配，nil=跳过，
+// tl2010e sink-hook 先例）。
+
+package session
 
 import (
 	"context"
@@ -14,8 +22,9 @@ import (
 	"syscall"
 	"time"
 
+	"reasonix/desktop/internal/desktop/tabcore"
 	"reasonix/internal/agent"
-	"reasonix/internal/config"
+	"reasonix/internal/control"
 	"reasonix/internal/event"
 	"reasonix/internal/filelock"
 	"reasonix/internal/fileutil"
@@ -30,63 +39,45 @@ import (
 // files. The preview (first user message) is the default name; a title overrides
 // it. Deleting a session also drops its title entry.
 
-const sessionTitlesFile = ".titles.json"
-const sessionDisplayFile = ".display.json"
-const sessionPlannerDisplayFile = ".planner-display.json"
-const sessionTrashDir = ".trash"
-const sessionTrashMetaFile = ".trash-meta.json"
+const SessionTitlesFile = ".titles.json"
+const SessionDisplayFile = ".display.json"
+const SessionPlannerDisplayFile = ".planner-display.json"
+const SessionTrashDir = ".trash"
+const SessionTrashMetaFile = ".trash-meta.json"
 
 const (
 	// Durable sidecar publication includes an fsync while holding the update
 	// lock. Keep enough queue budget for a burst of in-process writers on
 	// slower Windows disks, but fail external contention quickly so turn
 	// completion and retry-queue handoff do not stall behind another process.
-	sessionSidecarQueueTimeout        = 5 * time.Second
-	sessionSidecarExternalLockTimeout = 750 * time.Millisecond
+	SessionSidecarQueueTimeout        = 5 * time.Second
+	SessionSidecarExternalLockTimeout = 750 * time.Millisecond
 )
 
 var (
-	sessionTitlesQueueTimeout                = sessionSidecarQueueTimeout
-	sessionPlannerDisplayExternalLockTimeout = sessionSidecarExternalLockTimeout
-	sessionDisplayExternalLockTimeout        = sessionSidecarExternalLockTimeout
+	SessionTitlesQueueTimeout                = SessionSidecarQueueTimeout
+	SessionPlannerDisplayExternalLockTimeout = SessionSidecarExternalLockTimeout
+	SessionDisplayExternalLockTimeout        = SessionSidecarExternalLockTimeout
 )
 
-func sessionTitlesPath(dir string) string  { return filepath.Join(dir, sessionTitlesFile) }
-func sessionDisplayPath(dir string) string { return filepath.Join(dir, sessionDisplayFile) }
-func sessionTrashPath(dir string) string   { return filepath.Join(dir, sessionTrashDir) }
-
-func desktopSessionDir(root string) string {
-	root = strings.TrimSpace(root)
-	if root == "" {
-		// Task 156.B (audit §R6): an empty root means "global scope". Global
-		// sessions live under the global-workspace project dir — the same
-		// directory every other desktop component uses for global scope
-		// (session_catalog_targets.go, topic_archive.go, tabs.go). Resolving
-		// via os.Getwd() made the target depend on the process launch dir,
-		// which silently scattered global sessions (or errored) depending on
-		// how the app was started.
-		return desktopSessionDir(globalWorkspaceRoot())
-	}
-	if dir := config.ProjectSessionDir(root); dir != "" {
-		return dir
-	}
-	return config.SessionDir()
-}
+func SessionTitlesPath(dir string) string  { return filepath.Join(dir, SessionTitlesFile) }
+func SessionDisplayPath(dir string) string { return filepath.Join(dir, SessionDisplayFile) }
+func SessionTrashPath(dir string) string   { return filepath.Join(dir, SessionTrashDir) }
 
 func loadSessionTitlesForUpdate(dir string) (map[string]string, error) {
-	return loadStringMapForUpdate(sessionTitlesPath(dir))
+	return loadStringMapForUpdate(SessionTitlesPath(dir))
 }
 
-func updateSessionTitles(dir string, mutate func(map[string]string) bool) error {
+func UpdateSessionTitles(dir string, mutate func(map[string]string) bool) error {
 	if strings.TrimSpace(dir) == "" {
 		return errors.New("title directory is empty")
 	}
 	if err := os.MkdirAll(dir, 0o755); err != nil {
 		return err
 	}
-	ctx, cancel := context.WithTimeout(context.Background(), sessionTitlesQueueTimeout)
+	ctx, cancel := context.WithTimeout(context.Background(), SessionTitlesQueueTimeout)
 	defer cancel()
-	release, err := filelock.AcquireWithExternalTimeout(ctx, sessionTitlesPath(dir)+".lock", sessionSidecarExternalLockTimeout)
+	release, err := filelock.AcquireWithExternalTimeout(ctx, SessionTitlesPath(dir)+".lock", SessionSidecarExternalLockTimeout)
 	if err != nil {
 		return fmt.Errorf("lock title sidecar: %w", err)
 	}
@@ -99,12 +90,12 @@ func updateSessionTitles(dir string, mutate func(map[string]string) bool) error 
 	if !mutate(m) {
 		return nil
 	}
-	return saveSessionTitles(dir, m)
+	return SaveSessionTitles(dir, m)
 }
 
-// saveSessionTitles writes the map durably and atomically. Keep this on the
+// SaveSessionTitles writes the map durably and atomically. Keep this on the
 // shared helper so the temporary file is fsynced before it is published.
-func saveSessionTitles(dir string, m map[string]string) error {
+func SaveSessionTitles(dir string, m map[string]string) error {
 	b, err := json.MarshalIndent(m, "", "  ")
 	if err != nil {
 		return err
@@ -112,17 +103,17 @@ func saveSessionTitles(dir string, m map[string]string) error {
 	if err := os.MkdirAll(dir, 0o755); err != nil {
 		return err
 	}
-	return fileutil.AtomicWriteFile(sessionTitlesPath(dir), b, 0o600)
+	return fileutil.AtomicWriteFile(SessionTitlesPath(dir), b, 0o600)
 }
 
-// setSessionTitle sets (or, with an empty title, clears) a session's custom name.
-func setSessionTitle(dir, sessionPath, title string) error {
-	sessionPath, _, err := validateSessionPath(dir, sessionPath)
+// SetSessionTitle sets (or, with an empty title, clears) a session's custom name.
+func SetSessionTitle(dir, sessionPath, title string) error {
+	sessionPath, _, err := ValidateSessionPath(dir, sessionPath)
 	if err != nil {
 		return err
 	}
 	key := filepath.Base(sessionPath)
-	return updateSessionTitles(dir, func(m map[string]string) bool {
+	return UpdateSessionTitles(dir, func(m map[string]string) bool {
 		title = strings.TrimSpace(title)
 		if title == "" {
 			if _, ok := m[key]; !ok {
@@ -139,104 +130,64 @@ func setSessionTitle(dir, sessionPath, title string) error {
 	})
 }
 
-// deleteSessionFile moves a session's .jsonl and file sidecars into the local
+// DeleteSessionFile moves a session's .jsonl and file sidecars into the local
 // trash. Title/display sidecars stay in place so trash previews and restores can
 // preserve the user's labels.
-func deleteSessionFile(dir, sessionPath string) error {
-	sessionPath, key, err := validateSessionPath(dir, sessionPath)
+func DeleteSessionFile(dir, sessionPath string) error {
+	sessionPath, key, err := ValidateSessionPath(dir, sessionPath)
 	if err != nil {
 		return err
 	}
-	return trashSessionArtifacts(dir, sessionPath, key)
+	return TrashSessionArtifacts(dir, sessionPath, key)
 }
 
-type trashedSessionMeta struct {
+type TrashedSessionMeta struct {
 	Key       string `json:"key"`
 	DeletedAt int64  `json:"deletedAt"`
 }
 
-// errSessionBusyElsewhere is the sanitized error surfaced when a destructive
-// session operation is blocked by a live owner. It intentionally carries no
-// writer id, hostname, or path. tl1258: the bare "in use" sentence failed the
-// UX bar — the closing clause names the next step (close the other window /
-// quit the other instance, then retry) so surfaces that show only the
-// sentinel text still land an actionable message.
-var errSessionBusyElsewhere = errors.New("this session is in use by another Reasonix window or process — close that window (or quit the other Reasonix instance), then retry")
-
-// errSessionBusyZombie is the tl 1201 classification for a refusal whose
-// recorded holder pid is DEAD: no window exists to close, so the old
-// "in use by another window" text sent the user into the close-the-other-
-// window loop. The actionable repair is the restart that reaps the crashed
-// holder. Still sanitized (no path).
-var errSessionBusyZombie = errors.New("this session was left locked by a crashed Reasonix process — restart Reasonix to clear it, then retry")
-
-// errSessionBusyUnidentifiedHolder is the tl1383 classification for a refusal
-// whose lease error carries NO usable holder identity (holder_class=unknown
-// pid=0 — the 2026-11-04 08:23/09:08 archive refusals). "In use by another
-// Reasonix window" sent the user hunting for a window nobody can name; the
-// holder here is by definition unidentifiable (the record was lost while the
-// refusal state survived). tl1392 copy discipline: the named next step must
-// exist and work. Force archive is the repair the sweep actually implements
-// (disk leftover retirement PLUS the tl1392 in-process orphan sweep), so it
-// leads; the restart recommendation moved out of THIS form — restart only
-// provably clears the DISK-residue shapes (errSessionBusyZombie keeps it),
-// while the in-process orphan form came back after restarts because the boot
-// restore re-acquired the session. Still sanitized (no path, no pid).
-var errSessionBusyUnidentifiedHolder = errors.New("this session's lease is locked by a leftover record whose holder cannot be identified — use force archive to clear the leftover, then retry")
-
-// errSessionBusyUnidentifiedHolderAfterForce is the tl1392 copy for a refusal
-// that SURVIVES a force archive in the identity-missing form: force already
-// ran its sweeps (disk leftovers + in-process orphans), so recommending force
-// again is the self-referential loop the package-73 user was stuck in, and a
-// bare "restart clears it" over-promises (the boot restore can re-acquire the
-// session). What remains is a holder this code cannot name: the honest next
-// steps are the report (desktop.log carries the sweep's audit lines) and the
-// restart-then-archive-before-opening fallback. Never marked forceable — the
-// frontend must not offer the force button the user just clicked.
-var errSessionBusyUnidentifiedHolderAfterForce = errors.New("force archive cleared the leftover lease records, but this session is still held inside this Reasonix window by an unidentified holder — attach desktop.log and report this, or restart Reasonix and archive before the session opens")
-
-// sessionLeaseHeldBusyAfterForceError wraps a force-archive refusal whose
+// SessionLeaseHeldBusyAfterForceError wraps a force-archive refusal whose
 // cause is still the identity-missing form. Error() renders the after-force
 // copy (never a second force recommendation); Unwrap keeps the original chain
 // reachable so errors.As(*agent.SessionLeaseError) and
 // errors.Is(agent.ErrSessionLeaseHeld) keep working for logs and probes.
-type sessionLeaseHeldBusyAfterForceError struct{ cause error }
+type SessionLeaseHeldBusyAfterForceError struct{ Cause error }
 
-func (e *sessionLeaseHeldBusyAfterForceError) Error() string {
-	return errSessionBusyUnidentifiedHolderAfterForce.Error()
+func (e *SessionLeaseHeldBusyAfterForceError) Error() string {
+	return ErrSessionBusyUnidentifiedHolderAfterForce.Error()
 }
 
-func (e *sessionLeaseHeldBusyAfterForceError) Unwrap() []error {
-	return []error{errSessionBusyUnidentifiedHolderAfterForce, e.cause}
+func (e *SessionLeaseHeldBusyAfterForceError) Unwrap() []error {
+	return []error{ErrSessionBusyUnidentifiedHolderAfterForce, e.Cause}
 }
 
-// sessionLeaseHeldBusyError wraps a lease-held refusal so the tl1201 sentinel
+// SessionLeaseHeldBusyError wraps a lease-held refusal so the tl1201 sentinel
 // classification (zombie vs live holder) keeps flowing through errors.Is
 // while the original *agent.SessionLeaseError stays reachable for the detail
 // renderer (tl1258: the batch failure list shows holder pid, acquire time,
 // and the matching next step instead of one bare "in use" line per topic).
-type sessionLeaseHeldBusyError struct{ cause error }
+type SessionLeaseHeldBusyError struct{ Cause error }
 
-func (e *sessionLeaseHeldBusyError) Error() string {
+func (e *SessionLeaseHeldBusyError) Error() string {
 	// tl1367-fix defect A: the single-archive chain (TrashTopic / TrashTopicForce /
 	// DeleteSession) used to render only the classification sentinel, so the
 	// frontend never saw the holder block and every lease-busy toast degraded to
 	// the generic "another Reasonix window" copy even when the holder was this
 	// very window. Render the full detail — the same machine-readable holder
 	// block + sentence the batch failure list and the occupancy probe already
-	// show (sessionLeaseBusyDetail) — while Unwrap keeps the sentinel reachable
+	// show (SessionLeaseBusyDetail) — while Unwrap keeps the sentinel reachable
 	// for errors.Is and the original lease error reachable for errors.As.
-	return sessionLeaseBusyDetail(e.cause)
+	return SessionLeaseBusyDetail(e.Cause)
 }
 
 // Unwrap exposes both faces: the classified sentinel (sentinel comparisons
 // across the desktop codebase keep working) and the original lease error
 // (errors.As(*agent.SessionLeaseError) keeps working for detail rendering).
-func (e *sessionLeaseHeldBusyError) Unwrap() []error {
-	return []error{sessionLeaseBusyClassification(e.cause), e.cause}
+func (e *SessionLeaseHeldBusyError) Unwrap() []error {
+	return []error{SessionLeaseBusyClassification(e.Cause), e.Cause}
 }
 
-// sessionLeaseBusyDetail renders the complete human-facing reason for a
+// SessionLeaseBusyDetail renders the complete human-facing reason for a
 // lease-held refusal: who holds the session (this instance / another live
 // window / a crashed leftover / a reused pid) plus the matching next step.
 // tl1367 line 1: every holder branch now carries the full holder identity —
@@ -244,23 +195,23 @@ func (e *sessionLeaseHeldBusyError) Unwrap() []error {
 // user and the log can tell exactly WHICH program holds the session without
 // capturing the scene by hand. tl1367 line 2: the text is prefixed with the
 // machine-readable holder block ([reasonix-holder k="v" ...], see
-// sessionLeaseHolderBlock) so the frontend can render localized copy from
+// SessionLeaseHolderBlock) so the frontend can render localized copy from
 // structured values while an older frontend that toasts the raw text still
 // reads a complete English sentence. Refusals without usable lease info
-// degrade to the upgraded errSessionBusyElsewhere text.
-func sessionLeaseBusyDetail(err error) string {
+// degrade to the upgraded ErrSessionBusyElsewhere text.
+func SessionLeaseBusyDetail(err error) string {
 	var leaseErr *agent.SessionLeaseError
 	if errors.As(err, &leaseErr) && leaseErr != nil && (leaseErr.Info == nil || leaseErr.Info.PID <= 0) {
 		// tl1383: no usable identity — never the "another window" fallback
 		// (the user would hunt for a window nobody can name). The leftover
 		// copy names the two repairs that work without a holder identity.
-		return errSessionBusyUnidentifiedHolder.Error()
+		return ErrSessionBusyUnidentifiedHolder.Error()
 	}
 	if errors.As(err, &leaseErr) && leaseErr != nil && leaseErr.Info != nil && leaseErr.Info.PID > 0 {
 		info := leaseErr.Info
 		since := desktopLeaseSinceSuffix(info)
 		identity := leaseHolderIdentityText(info)
-		block := sessionLeaseHolderBlock(sessionLeaseHolderClass(info, desktopLeaseAlive), info)
+		block := SessionLeaseHolderBlock(SessionLeaseHolderClass(info, DesktopLeaseAlive), info)
 		var sentence string
 		switch info.PID {
 		case os.Getpid():
@@ -271,7 +222,7 @@ func sessionLeaseBusyDetail(err error) string {
 			// close this session's tab or stop its run.
 			sentence = fmt.Sprintf("this session is running in this Reasonix window (pid %d%s%s) — close that session's tab, or stop its run, then retry", info.PID, identity, since)
 		default:
-			if !desktopLeaseAlive(info.PID) {
+			if !DesktopLeaseAlive(info.PID) {
 				sentence = fmt.Sprintf("this session was left locked by a crashed Reasonix process (pid %d%s%s) — restart Reasonix to clear the leftover lock, then retry", info.PID, identity, since)
 			} else if !agent.ProcessLooksLikeSelf(info.PID) {
 				sentence = fmt.Sprintf("this session's stale lease record names pid %d%s%s — that pid now belongs to another program, so the record is a leftover; force archive clears it, then retry", info.PID, identity, since)
@@ -284,7 +235,7 @@ func sessionLeaseBusyDetail(err error) string {
 		}
 		return block + " " + sentence
 	}
-	return errSessionBusyElsewhere.Error()
+	return ErrSessionBusyElsewhere.Error()
 }
 
 // leaseHolderIdentityText renders ", process name (path), host X, writer Y"
@@ -318,31 +269,31 @@ func desktopLeaseSinceSuffix(info *agent.SessionLeaseInfo) string {
 	return ", since " + info.AcquiredAt.Local().Format("15:04")
 }
 
-// sessionLeaseBusyClassification maps a lease-held refusal onto the sanitized
+// SessionLeaseBusyClassification maps a lease-held refusal onto the sanitized
 // busy error. A refusal with no usable holder identity reports
-// errSessionBusyUnidentifiedHolder (tl1383: never the "another window" copy
+// ErrSessionBusyUnidentifiedHolder (tl1383: never the "another window" copy
 // for a holder nobody can name); a holder pid that is alive (or unknown but
-// named) is real mutual exclusion and reports errSessionBusyElsewhere
+// named) is real mutual exclusion and reports ErrSessionBusyElsewhere
 // unchanged; a DEAD pid is the zombie leftover form and reports
-// errSessionBusyZombie (tl 1201) — and so is an ALIVE pid whose executable is
+// ErrSessionBusyZombie (tl 1201) — and so is an ALIVE pid whose executable is
 // not this application (tl1367: pid reuse, a stale record with no window to
 // close, same restart-to-clear repair).
-func sessionLeaseBusyClassification(err error) error {
+func SessionLeaseBusyClassification(err error) error {
 	var leaseErr *agent.SessionLeaseError
 	if errors.As(err, &leaseErr) && leaseErr != nil {
 		if leaseErr.Info == nil || leaseErr.Info.PID <= 0 {
-			return errSessionBusyUnidentifiedHolder
+			return ErrSessionBusyUnidentifiedHolder
 		}
 		if pid := leaseErr.Info.PID; pid != os.Getpid() {
-			if !desktopLeaseAlive(pid) || !agent.ProcessLooksLikeSelf(pid) {
-				return errSessionBusyZombie
+			if !DesktopLeaseAlive(pid) || !agent.ProcessLooksLikeSelf(pid) {
+				return ErrSessionBusyZombie
 			}
 		}
 	}
-	return errSessionBusyElsewhere
+	return ErrSessionBusyElsewhere
 }
 
-// acquireSessionRemovalGuard wraps agent.TryAcquireSessionRemovalGuard with
+// AcquireSessionRemovalGuard wraps agent.TryAcquireSessionRemovalGuard with
 // the sanitized busy error. The guard holds the session's save and lease
 // locks across the destructive operation and deletes the lock files
 // atomically with the release — a one-shot busy probe followed by RemoveAll
@@ -360,15 +311,15 @@ func sessionLeaseBusyClassification(err error) error {
 // reclaim failing, so nothing is ever grabbed silently; a refusal that
 // survives the heal keeps the original error (identity, sentinel, forceable
 // mark) unchanged.
-// acquireSessionRemovalGuard is the op-tag-free form kept for existing
-// callers and tests; production flows use acquireSessionRemovalGuardForOp so
+// AcquireSessionRemovalGuard is the op-tag-free form kept for existing
+// callers and tests; production flows use AcquireSessionRemovalGuardForOp so
 // the field log can pair acquire/refuse/heal timelines per component
 // (tl1429b-2: the 08:26 loop was unattributable because only refusals logged).
-func acquireSessionRemovalGuard(sessionPath string) (*agent.SessionRemovalGuard, error) {
-	return acquireSessionRemovalGuardForOp("archive", sessionPath)
+func AcquireSessionRemovalGuard(sessionPath string) (*agent.SessionRemovalGuard, error) {
+	return AcquireSessionRemovalGuardForOp("archive", sessionPath)
 }
 
-// acquireSessionRemovalGuardForOp wraps agent.TryAcquireSessionRemovalGuard
+// AcquireSessionRemovalGuardForOp wraps agent.TryAcquireSessionRemovalGuard
 // with the sanitized busy error. The guard holds the session's save and lease
 // locks across the destructive operation and deletes the lock files
 // atomically with the release — a one-shot busy probe followed by RemoveAll
@@ -391,9 +342,9 @@ func acquireSessionRemovalGuard(sessionPath string) (*agent.SessionRemovalGuard,
 // is the acquire-side timestamp the field log pairs against the refusal and
 // heal lines to answer "who took the lock when" without another package
 // round-trip.
-func acquireSessionRemovalGuardForOp(op, sessionPath string) (*agent.SessionRemovalGuard, error) {
+func AcquireSessionRemovalGuardForOp(op, sessionPath string) (*agent.SessionRemovalGuard, error) {
 	started := time.Now()
-	guard, err := withSessionLeaseContentionRetry(func() (*agent.SessionRemovalGuard, error) {
+	guard, err := WithSessionLeaseContentionRetry(func() (*agent.SessionRemovalGuard, error) {
 		return agent.TryAcquireSessionRemovalGuard(sessionPath)
 	})
 	if err != nil {
@@ -408,13 +359,13 @@ func acquireSessionRemovalGuardForOp(op, sessionPath string) (*agent.SessionRemo
 			// a complete traceable holder record even after the toast is gone.
 			// Logged values name the holder process only — never the path.
 			logSessionLeaseHolderRefusal("desktop: session removal guard refused by lease holder", err, op)
-			if healed, healErr := healUnidentifiedLeaseHolder(sessionPath, err); healErr == nil {
+			if healed, healErr := HealUnidentifiedLeaseHolder(sessionPath, err); healErr == nil {
 				slog.Info("desktop: removal guard healed an unidentified lease holder via reclaim",
 					"op", op, "session_base", filepath.Base(sessionPath),
 					"waited_ms", time.Since(started).Milliseconds())
 				return healed, nil
 			}
-			return nil, &sessionLeaseHeldBusyError{cause: err}
+			return nil, &SessionLeaseHeldBusyError{Cause: err}
 		}
 		return nil, err
 	}
@@ -424,15 +375,15 @@ func acquireSessionRemovalGuardForOp(op, sessionPath string) (*agent.SessionRemo
 	return guard, nil
 }
 
-// sessionLeaseHolderIdentityMissing reports whether a lease refusal names no
+// SessionLeaseHolderIdentityMissing reports whether a lease refusal names no
 // usable holder at all (no readable identity record, or a record without a
 // pid). tl1383: this is the residue form — a live holder's identity is always
 // published into the held .lease.lock, so identity-missing means the record
 // was lost (torn write, AV quarantine, external delete) while a stale refusal
 // state survived. The classification maps this form onto
-// errSessionBusyUnidentifiedHolder so the copy never misdirects the user to a
+// ErrSessionBusyUnidentifiedHolder so the copy never misdirects the user to a
 // window that may not exist.
-func sessionLeaseHolderIdentityMissing(err error) bool {
+func SessionLeaseHolderIdentityMissing(err error) bool {
 	var leaseErr *agent.SessionLeaseError
 	if !errors.As(err, &leaseErr) || leaseErr == nil {
 		return false
@@ -440,7 +391,7 @@ func sessionLeaseHolderIdentityMissing(err error) bool {
 	return leaseErr.Info == nil || leaseErr.Info.PID <= 0
 }
 
-// sessionLeaseHealCandidate reports whether a removal-guard refusal is the
+// SessionLeaseHealCandidate reports whether a removal-guard refusal is the
 // tl1383 residue shape the reclaim heal may repair: either the refusal names
 // NO holder (identity record lost), or it names THIS process while the
 // identity record is gone entirely — the 2026-11-04 incident form, where an
@@ -457,8 +408,8 @@ func sessionLeaseHolderIdentityMissing(err error) bool {
 // identity (tl1367-fix defect A) masked the tear and the orphan survived every
 // archive attempt with a "close that session's tab" refusal no unbound orphan
 // can act on.
-func sessionLeaseHealCandidate(sessionPath string, cause error) bool {
-	if sessionLeaseHolderIdentityMissing(cause) {
+func SessionLeaseHealCandidate(sessionPath string, cause error) bool {
+	if SessionLeaseHolderIdentityMissing(cause) {
 		return true
 	}
 	var leaseErr *agent.SessionLeaseError
@@ -472,15 +423,15 @@ func sessionLeaseHealCandidate(sessionPath string, cause error) bool {
 	return os.IsNotExist(infoErr) || agent.SessionLeaseIdentityUnreadable(infoErr)
 }
 
-// healUnidentifiedLeaseHolder is the tl1383 one-shot repair for a removal-guard
+// HealUnidentifiedLeaseHolder is the tl1383 one-shot repair for a removal-guard
 // refusal in the residue shape: reclaim the lease through the
 // OS-lock-arbitrated primitive (a live holder's lock keeps it failing; a
 // leftover with a free lock is adopted and its stale registry entry
 // overwritten), then convert the adopted lease into the removal guard the
 // caller wanted. Any failure returns the original refusal path — the heal only
 // ever ADDS a success form, it never widens what gets refused or grabbed.
-func healUnidentifiedLeaseHolder(sessionPath string, cause error) (*agent.SessionRemovalGuard, error) {
-	if !sessionLeaseHealCandidate(sessionPath, cause) {
+func HealUnidentifiedLeaseHolder(sessionPath string, cause error) (*agent.SessionRemovalGuard, error) {
+	if !SessionLeaseHealCandidate(sessionPath, cause) {
 		return nil, cause
 	}
 	lease, reclaimErr := agent.TryReclaimCurrentProcessSessionLease(sessionPath)
@@ -511,97 +462,29 @@ func healUnidentifiedLeaseHolder(sessionPath string, cause error) (*agent.Sessio
 	return guard, nil
 }
 
-func sessionOwnedArtifactPaths(sessionPath string) []string {
+func SessionOwnedArtifactPaths(sessionPath string) []string {
 	key := filepath.Base(sessionPath)
-	artifacts := sessionTrashArtifacts(sessionPath, key)
+	artifacts := SessionTrashArtifacts(sessionPath, key)
 	paths := make([]string, 0, len(artifacts))
 	for _, artifact := range artifacts {
-		if strings.TrimSpace(artifact.src) != "" {
-			paths = append(paths, artifact.src)
+		if strings.TrimSpace(artifact.Src) != "" {
+			paths = append(paths, artifact.Src)
 		}
 	}
 	return paths
 }
 
-func trashSessionArtifacts(dir, sessionPath, key string) error {
-	return trashSessionArtifactsBeforeMove(dir, sessionPath, key, nil)
+func TrashSessionArtifacts(dir, sessionPath, key string) error {
+	return TrashSessionArtifactsBeforeMove(dir, sessionPath, key, nil)
 }
 
-// sessionRemovalMuWaitBudget bounds how long a background reconcile waits for
-// the session-removal mutex before giving this pass up (tl1429b-2). The mutex
-// holders are bounded operations (an archive's trash phase, a restore
-// preflight), so a short wait almost always succeeds; on timeout the
-// cleanup-pending markers simply persist and the next boot/reconcile retries.
-// Var: tests shorten it (same seam convention as deferredRebuildRetryInterval).
-var sessionRemovalMuWaitBudget = 5 * time.Second
-
-// sessionRemovalMuPollInterval paces the bounded mutex wait the same way the
-// terminal archive paces its gate waits.
-const sessionRemovalMuPollInterval = 25 * time.Millisecond
-
-// lockSessionRemovalMuBounded takes a.sessionRemovalMu, waiting up to
-// sessionRemovalMuWaitBudget. It reports false when the mutex stayed busy for
-// the whole budget — callers skip their pass instead of racing the in-flight
-// removal flow. Lock order note: callers may already hold runtimeRebuildMu
-// (controller boot reconciles run under it), which matches the documented
-// runtimeRebuildMu → sessionRemovalMu order; nothing takes runtimeRebuildMu
-// while holding sessionRemovalMu.
-func (a *App) lockSessionRemovalMuBounded() bool {
-	deadline := time.Now().Add(sessionRemovalMuWaitBudget)
-	for {
-		if a.sessionRemovalMu.TryLock() {
-			return true
-		}
-		if !time.Now().Before(deadline) {
-			return false
-		}
-		time.Sleep(sessionRemovalMuPollInterval)
-	}
-}
-
-// reconcileDesktopCleanupPending is the controller-boot reconciler entry
-// (CleanupPendingReconciler). tl1429b-2: the reconcile takes the session's
-// removal guard per pending session, so it MUST serialize with the archive /
-// restore / delayed-trash flows on a.sessionRemovalMu — an unserialized
-// reconcile raced an in-flight removal guard, got refused, healed past it by
-// evicting the LIVE guard's handles (the sweep treated an in-flight removal
-// guard as an orphan), and trashed the same session concurrently — the
-// 2026-11-06 08:26 refuse→heal(cleared=1)→refuse loop with double trash
-// records. Busy for the whole budget: skip this pass; the markers persist and
-// the next reconcile point retries.
-func (a *App) reconcileDesktopCleanupPending(dir string) error {
-	if !a.lockSessionRemovalMuBounded() {
-		slog.Warn("desktop: cleanup-pending reconcile skipped this pass; a removal flow holds the session mutex",
-			"dir_base", filepath.Base(dir))
-		return nil
-	}
-	defer a.sessionRemovalMu.Unlock()
-	return reconcileDesktopCleanupPendingLocked(dir)
-}
-
-// reconcileDesktopCleanupPendingLocked runs the cleanup-pending reconcile for
-// one session dir. Caller holds a.sessionRemovalMu (the restore preflight
-// calls this variant from inside its own held mutex).
-func reconcileDesktopCleanupPendingLocked(dir string) error {
-	return agent.ReconcileCleanupPending(dir, func(item agent.CleanupPendingInfo) error {
-		if strings.TrimSpace(item.Meta.Operation) == "delete" {
-			sessionPath, key, err := validateSessionPath(dir, item.SessionPath)
-			if err != nil {
-				return err
-			}
-			return reconcileDesktopTrashSessionArtifacts(dir, sessionPath, key)
-		}
-		return removeDesktopSessionArtifacts(item.SessionPath)
-	})
-}
-
-func validateSessionTrashTarget(dir, sessionPath, key string) error {
+func ValidateSessionTrashTarget(dir, sessionPath, key string) error {
 	if _, err := os.Stat(sessionPath); os.IsNotExist(err) {
 		return nil
 	} else if err != nil {
 		return err
 	}
-	itemDir := filepath.Join(sessionTrashPath(dir), key)
+	itemDir := filepath.Join(SessionTrashPath(dir), key)
 	if info, err := os.Stat(itemDir); err == nil {
 		if !info.IsDir() {
 			return fmt.Errorf("session trash target is not a directory: %s", key)
@@ -644,7 +527,7 @@ func prepareSessionTrashTarget(dir, sessionPath, key string) (preparedSessionTra
 	} else if err != nil {
 		return preparedSessionTrashTarget{}, err
 	}
-	itemDir := filepath.Join(sessionTrashPath(dir), key)
+	itemDir := filepath.Join(SessionTrashPath(dir), key)
 	if info, err := os.Stat(itemDir); err == nil {
 		if !info.IsDir() {
 			return preparedSessionTrashTarget{}, fmt.Errorf("session trash target is not a directory: %s", key)
@@ -656,7 +539,7 @@ func prepareSessionTrashTarget(dir, sessionPath, key string) (preparedSessionTra
 				return preparedSessionTrashTarget{}, err
 			}
 			if removable {
-				return preparedSessionTrashTarget{}, removeDesktopSessionArtifacts(sessionPath)
+				return preparedSessionTrashTarget{}, RemoveDesktopSessionArtifacts(sessionPath)
 			}
 			// tl1367 line 1: identity-carrying refusal, same as the validate pass.
 			if busy := sessionLeaseHeldBusyErrorFromProbe(sessionPath); busy != nil {
@@ -675,8 +558,8 @@ func prepareSessionTrashTarget(dir, sessionPath, key string) (preparedSessionTra
 	return preparedSessionTrashTarget{shouldMove: true, itemDir: itemDir}, nil
 }
 
-func reserveUniqueSessionTrashItemDir(dir, key string) (string, error) {
-	root := sessionTrashPath(dir)
+func ReserveUniqueSessionTrashItemDir(dir, key string) (string, error) {
+	root := SessionTrashPath(dir)
 	if err := os.MkdirAll(root, 0o755); err != nil {
 		return "", err
 	}
@@ -699,13 +582,13 @@ func reserveUniqueSessionTrashItemDir(dir, key string) (string, error) {
 // copy, and no other runtime may hold its session lease — another process could
 // be mid-write, and removing the file would silently drop its next save.
 func liveSessionRemovableWithExistingTrash(sessionPath, trashPath string) (bool, error) {
-	discardable, err := liveSessionDiscardable(sessionPath)
+	discardable, err := LiveSessionDiscardable(sessionPath)
 	if err != nil {
 		return false, err
 	}
 	duplicate := false
 	if !discardable {
-		duplicate, err = trashSessionMatchesLive(sessionPath, trashPath)
+		duplicate, err = TrashSessionMatchesLive(sessionPath, trashPath)
 		if err != nil {
 			return false, err
 		}
@@ -716,14 +599,14 @@ func liveSessionRemovableWithExistingTrash(sessionPath, trashPath string) (bool,
 	return !agent.SessionLeaseHeldByOtherRuntime(sessionPath), nil
 }
 
-func liveSessionDiscardable(sessionPath string) (bool, error) {
+func LiveSessionDiscardable(sessionPath string) (bool, error) {
 	if agent.IsCleanupPending(sessionPath) {
 		return true, nil
 	}
-	return liveSessionContentDiscardable(sessionPath)
+	return LiveSessionContentDiscardable(sessionPath)
 }
 
-func liveSessionContentDiscardable(sessionPath string) (bool, error) {
+func LiveSessionContentDiscardable(sessionPath string) (bool, error) {
 	info, err := os.Stat(sessionPath)
 	if os.IsNotExist(err) {
 		return true, nil
@@ -744,7 +627,7 @@ func liveSessionContentDiscardable(sessionPath string) (bool, error) {
 	return !session.HasContent(), nil
 }
 
-func trashSessionMatchesLive(sessionPath, trashPath string) (bool, error) {
+func TrashSessionMatchesLive(sessionPath, trashPath string) (bool, error) {
 	if _, err := os.Stat(sessionPath); err != nil {
 		if os.IsNotExist(err) {
 			return true, nil
@@ -760,13 +643,13 @@ func trashSessionMatchesLive(sessionPath, trashPath string) (bool, error) {
 	return agent.SessionsShareContent(sessionPath, trashPath)
 }
 
-// sessionFileHasConversationContent answers through agent's bounded content
+// SessionFileHasConversationContent answers through agent's bounded content
 // probe (tl1228): same verdict as the LoadSession+HasContent it replaces, but
 // never materializing message bodies. The resolve phase of every session open
 // ran a full replay here just for this boolean (measured 3.87s on a big
 // session, tl1223); the probe turns it into a byte scan. The error contract
 // is unchanged: a failed load reads as no content.
-func sessionFileHasConversationContent(sessionPath string) bool {
+func SessionFileHasConversationContent(sessionPath string) bool {
 	if strings.TrimSpace(sessionPath) == "" || agent.IsCleanupPending(sessionPath) {
 		return false
 	}
@@ -777,8 +660,8 @@ func sessionFileHasConversationContent(sessionPath string) bool {
 	return agent.SessionHasConversationContent(sessionPath)
 }
 
-func trashSessionArtifactsBeforeMove(dir, sessionPath, key string, beforeMove func()) error {
-	if err := validateSessionTrashTarget(dir, sessionPath, key); err != nil {
+func TrashSessionArtifactsBeforeMove(dir, sessionPath, key string, beforeMove func()) error {
+	if err := ValidateSessionTrashTarget(dir, sessionPath, key); err != nil {
 		return err
 	}
 	target, err := prepareSessionTrashTarget(dir, sessionPath, key)
@@ -790,17 +673,17 @@ func trashSessionArtifactsBeforeMove(dir, sessionPath, key string, beforeMove fu
 	}
 	// Acquired after prepareSessionTrashTarget: the duplicate-trash path in
 	// there takes its own removal guard, and the guard is not reentrant.
-	guard, err := acquireSessionRemovalGuardForOp("session_trash_move", sessionPath)
+	guard, err := AcquireSessionRemovalGuardForOp("session_trash_move", sessionPath)
 	if err != nil {
 		return err
 	}
 	defer guard.Release()
-	if err := invalidateTopicDirMarkers(dir); err != nil {
+	if err := callTopicDirMarkerInvalidator(dir); err != nil {
 		return err
 	}
 	itemDir := target.itemDir
 	if target.allocateUnique {
-		itemDir, err = reserveUniqueSessionTrashItemDir(dir, key)
+		itemDir, err = ReserveUniqueSessionTrashItemDir(dir, key)
 		if err != nil {
 			return err
 		}
@@ -814,52 +697,52 @@ func trashSessionArtifactsBeforeMove(dir, sessionPath, key string, beforeMove fu
 	// sweep guarantees zero residue for shapes the inventory does not list,
 	// and the deletion log carries the same counting keys as every other
 	// deletion chain.
-	report, err := moveSessionTrashArtifactsToBucket(dir, sessionPath, key, itemDir)
+	report, err := MoveSessionTrashArtifactsToBucket(dir, sessionPath, key, itemDir)
 	if err != nil {
 		return err
 	}
 	if err := guard.RemoveSidecarsAndRelease(); err != nil {
 		return err
 	}
-	meta := trashedSessionMeta{Key: key, DeletedAt: time.Now().UnixMilli()}
+	meta := TrashedSessionMeta{Key: key, DeletedAt: time.Now().UnixMilli()}
 	b, err := json.MarshalIndent(meta, "", "  ")
 	if err != nil {
 		return err
 	}
-	if err := os.WriteFile(filepath.Join(itemDir, sessionTrashMetaFile), b, 0o644); err != nil {
+	if err := os.WriteFile(filepath.Join(itemDir, SessionTrashMetaFile), b, 0o644); err != nil {
 		return err
 	}
 	if err := agent.ClearCleanupPending(sessionPath); err != nil {
 		return err
 	}
-	logSessionTrashMove(dir, key, &report)
+	LogSessionTrashMove(dir, key, &report)
 	return nil
 }
 
-// trashedBucketRecord is one listing-valid trash bucket with its trash-meta
+// TrashedBucketRecord is one listing-valid trash bucket with its trash-meta
 // fields folded in (tl1474). The old chain read `.trash-meta.json` twice per
 // record — once for the key inside the listing walk, once more via
-// trashedSessionDeletedAt during assembly — and on the reporting machine each
+// TrashedSessionDeletedAt during assembly — and on the reporting machine each
 // of those tiny reads cost ~10ms cold. One read now feeds both.
-type trashedBucketRecord struct {
+type TrashedBucketRecord struct {
 	Path      string // validated transcript path inside the bucket
 	DeletedAt int64  // from the same meta bytes the key came from; 0 when absent/unparseable
 }
 
-// listTrashedSessionBuckets is the folded form of listTrashedSessionFiles:
+// ListTrashedSessionBuckets is the folded form of ListTrashedSessionFiles:
 // identical bucket walk, identical key selection, identical validation — with
 // deletedAt captured from the same meta read instead of a second file read
-// per record. Restore/purge/clear keep consuming listTrashedSessionFiles.
-func listTrashedSessionBuckets(dir string) ([]trashedBucketRecord, error) {
-	root := sessionTrashPath(dir)
+// per record. Restore/purge/clear keep consuming ListTrashedSessionFiles.
+func ListTrashedSessionBuckets(dir string) ([]TrashedBucketRecord, error) {
+	root := SessionTrashPath(dir)
 	entries, err := os.ReadDir(root)
 	if err != nil {
 		if os.IsNotExist(err) {
-			return []trashedBucketRecord{}, nil
+			return []TrashedBucketRecord{}, nil
 		}
 		return nil, err
 	}
-	records := []trashedBucketRecord{}
+	records := []TrashedBucketRecord{}
 	for _, e := range entries {
 		if !e.IsDir() {
 			continue
@@ -867,11 +750,11 @@ func listTrashedSessionBuckets(dir string) ([]trashedBucketRecord, error) {
 		itemDir := filepath.Join(root, e.Name())
 		keys := []string{}
 		deletedAt := int64(0)
-		if b, err := readFileUTF8(filepath.Join(itemDir, sessionTrashMetaFile)); err == nil {
-			var meta trashedSessionMeta
+		if b, err := tabcore.ReadFileUTF8(filepath.Join(itemDir, SessionTrashMetaFile)); err == nil {
+			var meta TrashedSessionMeta
 			if json.Unmarshal(b, &meta) == nil {
 				// Same bytes, same decode: deletedAt rides the key read
-				// (trashedSessionDeletedAt's semantics — unparseable/missing
+				// (TrashedSessionDeletedAt's semantics — unparseable/missing
 				// meta yields 0 — preserved).
 				deletedAt = meta.DeletedAt
 				if store.IsSessionTranscriptName(meta.Key) {
@@ -886,7 +769,7 @@ func listTrashedSessionBuckets(dir string) ([]trashedBucketRecord, error) {
 			// tl1429b: a meta-less unique bucket (crash between the artifact
 			// move and the meta write) used to vanish from this listing while
 			// its bytes sat in the trash forever. Offer its transcript-named
-			// entries and validateTrashedSessionPath's meta-less fallback
+			// entries and ValidateTrashedSessionPath's meta-less fallback
 			// accepts the pair, keeping the record visible AND clearable.
 			// tl1449: 从「恰 1」放宽为「取第一个」——多 transcript 桶此前整桶
 			// 静默漏列。桶是还原/清除的单桶语义,一条记录足以代表整桶。
@@ -907,7 +790,7 @@ func listTrashedSessionBuckets(dir string) ([]trashedBucketRecord, error) {
 		// (validate 放行)即出记录;transcript 的存在与否不再决定列与不列。
 		for _, key := range keys {
 			path := filepath.Join(itemDir, key)
-			validPath, _, _, err := validateTrashedSessionPath(dir, path)
+			validPath, _, _, err := ValidateTrashedSessionPath(dir, path)
 			if err != nil {
 				continue
 			}
@@ -918,15 +801,15 @@ func listTrashedSessionBuckets(dir string) ([]trashedBucketRecord, error) {
 			if statErr == nil && info.IsDir() {
 				continue
 			}
-			records = append(records, trashedBucketRecord{Path: validPath, DeletedAt: deletedAt})
+			records = append(records, TrashedBucketRecord{Path: validPath, DeletedAt: deletedAt})
 			break
 		}
 	}
 	return records, nil
 }
 
-func listTrashedSessionFiles(dir string) ([]string, error) {
-	records, err := listTrashedSessionBuckets(dir)
+func ListTrashedSessionFiles(dir string) ([]string, error) {
+	records, err := ListTrashedSessionBuckets(dir)
 	if err != nil {
 		return nil, err
 	}
@@ -937,27 +820,27 @@ func listTrashedSessionFiles(dir string) ([]string, error) {
 	return paths, nil
 }
 
-func trashedSessionDeletedAt(path string) int64 {
-	b, err := readFileUTF8(filepath.Join(filepath.Dir(path), sessionTrashMetaFile))
+func TrashedSessionDeletedAt(path string) int64 {
+	b, err := tabcore.ReadFileUTF8(filepath.Join(filepath.Dir(path), SessionTrashMetaFile))
 	if err != nil {
 		return 0
 	}
-	var meta trashedSessionMeta
+	var meta TrashedSessionMeta
 	if err := json.Unmarshal(b, &meta); err != nil {
 		return 0
 	}
 	return meta.DeletedAt
 }
 
-func purgeTrashedSessionFile(dir, path string) error {
-	_, key, itemDir, err := validateTrashedSessionPath(dir, path)
+func PurgeTrashedSessionFile(dir, path string) error {
+	_, key, itemDir, err := ValidateTrashedSessionPath(dir, path)
 	if err != nil {
 		return err
 	}
 	if err := os.RemoveAll(itemDir); err != nil {
 		return err
 	}
-	if err := updateSessionTitles(dir, func(m map[string]string) bool {
+	if err := UpdateSessionTitles(dir, func(m map[string]string) bool {
 		if _, ok := m[key]; !ok {
 			return false
 		}
@@ -969,13 +852,13 @@ func purgeTrashedSessionFile(dir, path string) error {
 	if err := removeSessionDisplayKey(dir, key); err != nil {
 		return err
 	}
-	if err := removeSessionPlannerDisplay(dir, key); err != nil {
+	if err := RemoveSessionPlannerDisplay(dir, key); err != nil {
 		return err
 	}
 	return nil
 }
 
-func movePathIfExists(src, dst string) error {
+func MovePathIfExists(src, dst string) error {
 	if _, err := os.Lstat(src); os.IsNotExist(err) {
 		return nil
 	} else if err != nil {
@@ -995,7 +878,7 @@ func movePathIfExists(src, dst string) error {
 	// Fallback: copy then remove. This handles cross-device moves and the
 	// Windows case where a directory rename fails because a handle is briefly
 	// held open (e.g. antivirus scan, indexing, or a just-closed file).
-	return copyAndRemove(src, dst)
+	return CopyAndRemove(src, dst)
 }
 
 // isRenameCrossDeviceOrBusy reports whether err is a cross-device rename or
@@ -1027,13 +910,13 @@ func sourcePathMissing(src string) bool {
 	return os.IsNotExist(err)
 }
 
-// copyPathFn is a seam for tests to simulate a source vanishing mid-copy.
-var copyPathFn = copyPath
+// CopyPathFn is a seam for tests to simulate a source vanishing mid-copy.
+var CopyPathFn = CopyPath
 
-// copyAndRemove recursively copies src to dst, then removes src. Used as a
+// CopyAndRemove recursively copies src to dst, then removes src. Used as a
 // fallback when os.Rename fails (cross-device or Windows file-lock races).
-func copyAndRemove(src, dst string) error {
-	if err := copyPathFn(src, dst); err != nil {
+func CopyAndRemove(src, dst string) error {
+	if err := CopyPathFn(src, dst); err != nil {
 		if sourcePathMissing(src) {
 			// The source vanished mid-copy; drop the partial destination so
 			// the trash never keeps a truncated artifact that a later restore
@@ -1048,7 +931,7 @@ func copyAndRemove(src, dst string) error {
 	return os.RemoveAll(src)
 }
 
-func copyPath(src, dst string) error {
+func CopyPath(src, dst string) error {
 	info, err := os.Lstat(src)
 	if err != nil {
 		if os.IsNotExist(err) {
@@ -1059,17 +942,17 @@ func copyPath(src, dst string) error {
 	mode := info.Mode()
 	switch {
 	case mode&os.ModeSymlink != 0:
-		return copySymlink(src, dst)
+		return CopySymlink(src, dst)
 	case mode.IsDir():
-		return copyDir(src, dst, mode.Perm())
+		return CopyDir(src, dst, mode.Perm())
 	case mode.IsRegular():
-		return copyFile(src, dst, mode.Perm())
+		return CopyFile(src, dst, mode.Perm())
 	default:
 		return fmt.Errorf("unsupported file type in rename fallback: %s", src)
 	}
 }
 
-func copyDir(src, dst string, mode os.FileMode) error {
+func CopyDir(src, dst string, mode os.FileMode) error {
 	if err := os.MkdirAll(dst, mode); err != nil {
 		return err
 	}
@@ -1084,14 +967,14 @@ func copyDir(src, dst string, mode os.FileMode) error {
 	for _, e := range entries {
 		srcPath := filepath.Join(src, e.Name())
 		dstPath := filepath.Join(dst, e.Name())
-		if err := copyPath(srcPath, dstPath); err != nil {
+		if err := CopyPath(srcPath, dstPath); err != nil {
 			return err
 		}
 	}
 	return nil
 }
 
-func copyFile(src, dst string, mode os.FileMode) error {
+func CopyFile(src, dst string, mode os.FileMode) error {
 	// Open source file.
 	in, err := os.Open(src)
 	if err != nil {
@@ -1120,7 +1003,7 @@ func copyFile(src, dst string, mode os.FileMode) error {
 	return nil
 }
 
-func copySymlink(src, dst string) error {
+func CopySymlink(src, dst string) error {
 	target, err := os.Readlink(src)
 	if err != nil {
 		if os.IsNotExist(err) {
@@ -1131,7 +1014,7 @@ func copySymlink(src, dst string) error {
 	return os.Symlink(target, dst)
 }
 
-func trashSubagentArtifacts(dir, sessionPath, itemDir string, report *agent.TrashMoveReport) error {
+func TrashSubagentArtifacts(dir, sessionPath, itemDir string, report *agent.TrashMoveReport) error {
 	artifacts, err := agent.ListSubagentsByParent(dir, agent.BranchID(sessionPath))
 	if err != nil {
 		return err
@@ -1153,7 +1036,7 @@ func trashSubagentArtifacts(dir, sessionPath, itemDir string, report *agent.Tras
 	return nil
 }
 
-func checkRestoreSubagentConflicts(dir, itemDir string) error {
+func CheckRestoreSubagentConflicts(dir, itemDir string) error {
 	trashSubagentDir := filepath.Join(itemDir, "subagents")
 	entries, err := os.ReadDir(trashSubagentDir)
 	if err != nil {
@@ -1176,7 +1059,7 @@ func checkRestoreSubagentConflicts(dir, itemDir string) error {
 	return nil
 }
 
-func restoreSubagentArtifacts(dir, itemDir string) error {
+func RestoreSubagentArtifacts(dir, itemDir string) error {
 	trashSubagentDir := filepath.Join(itemDir, "subagents")
 	entries, err := os.ReadDir(trashSubagentDir)
 	if err != nil {
@@ -1189,14 +1072,14 @@ func restoreSubagentArtifacts(dir, itemDir string) error {
 		if entry.IsDir() {
 			continue
 		}
-		if err := movePathIfExists(filepath.Join(trashSubagentDir, entry.Name()), filepath.Join(dir, "subagents", entry.Name())); err != nil {
+		if err := MovePathIfExists(filepath.Join(trashSubagentDir, entry.Name()), filepath.Join(dir, "subagents", entry.Name())); err != nil {
 			return err
 		}
 	}
 	return nil
 }
 
-// isSessionShapedFileName reports whether a file name names a file the session
+// IsSessionShapedFileName reports whether a file name names a file the session
 // surfaces may touch as a conversation transcript: a primary transcript, or a
 // guardian sidecar. The guardian transcript is a session-shaped conversation in
 // its own right — it is written through the same save path as a main
@@ -1207,11 +1090,11 @@ func restoreSubagentArtifacts(dir, itemDir string) error {
 // listings (incident F154-4) — not a containment verdict; this boundary only
 // asks whether the file is transcript-shaped at all, while directory
 // containment is enforced separately below.
-func isSessionShapedFileName(name string) bool {
+func IsSessionShapedFileName(name string) bool {
 	return store.IsSessionTranscriptName(name) || strings.HasSuffix(name, ".guardian.jsonl")
 }
 
-func validateSessionPath(dir, sessionPath string) (string, string, error) {
+func ValidateSessionPath(dir, sessionPath string) (string, string, error) {
 	if strings.TrimSpace(sessionPath) == "" {
 		return "", "", fmt.Errorf("empty session path")
 	}
@@ -1227,7 +1110,7 @@ func validateSessionPath(dir, sessionPath string) (string, string, error) {
 	if err != nil {
 		return "", "", err
 	}
-	if !isSessionShapedFileName(filepath.Base(absPath)) {
+	if !IsSessionShapedFileName(filepath.Base(absPath)) {
 		return "", "", fmt.Errorf("not a session file: %s", sessionPath)
 	}
 	rel, err := filepath.Rel(absDir, absPath)
@@ -1256,11 +1139,11 @@ func validateSessionPath(dir, sessionPath string) (string, string, error) {
 	return absPath, filepath.Base(absPath), nil
 }
 
-func validateTrashedSessionPath(dir, sessionPath string) (string, string, string, error) {
+func ValidateTrashedSessionPath(dir, sessionPath string) (string, string, string, error) {
 	if strings.TrimSpace(sessionPath) == "" {
 		return "", "", "", fmt.Errorf("empty session path")
 	}
-	root, err := filepath.Abs(sessionTrashPath(dir))
+	root, err := filepath.Abs(SessionTrashPath(dir))
 	if err != nil {
 		return "", "", "", err
 	}
@@ -1289,9 +1172,9 @@ func validateTrashedSessionPath(dir, sessionPath string) (string, string, string
 		return "", "", "", fmt.Errorf("invalid trash session path: %s", sessionPath)
 	}
 	if parts[0] != parts[1] {
-		b, metaErr := readFileUTF8(filepath.Join(root, parts[0], sessionTrashMetaFile))
+		b, metaErr := tabcore.ReadFileUTF8(filepath.Join(root, parts[0], SessionTrashMetaFile))
 		if metaErr == nil {
-			var meta trashedSessionMeta
+			var meta TrashedSessionMeta
 			if json.Unmarshal(b, &meta) != nil || meta.Key != parts[1] {
 				metaErr = fmt.Errorf("trash meta key mismatch")
 			}
@@ -1369,37 +1252,37 @@ func acceptTrashContainedSessionPath(root, absPath string, strictErr error) (boo
 	return true, absPath, filepath.Dir(absPath)
 }
 
-type sessionDisplayMap map[string]map[string]string
+type SessionDisplayMap map[string]map[string]string
 
-type sessionPlannerDisplayMap map[string][]plannerDisplayTurn
+type SessionPlannerDisplayMap map[string][]PlannerDisplayTurn
 
-type plannerDisplayTurn struct {
-	TurnID   string           `json:"turnId,omitempty"`
-	UserHash string           `json:"userHash"`
-	Messages []HistoryMessage `json:"messages"`
+type PlannerDisplayTurn struct {
+	TurnID   string                   `json:"turnId,omitempty"`
+	UserHash string                   `json:"userHash"`
+	Messages []tabcore.HistoryMessage `json:"messages"`
 }
 
 var errCorruptSessionPlannerDisplay = errors.New("corrupt planner display sidecar")
 
-// sessionPlannerDisplayUpdateAfterLoad is a subprocess-test seam. Production
+// SessionPlannerDisplayUpdateAfterLoad is a subprocess-test seam. Production
 // leaves it nil; tests use it to force two independent processes into the old
 // stale read-modify-write window without relying on scheduler timing.
-var sessionPlannerDisplayUpdateAfterLoad func()
+var SessionPlannerDisplayUpdateAfterLoad func()
 
-func messageDisplayKey(content string) string {
+func MessageDisplayKey(content string) string {
 	sum := sha256.Sum256([]byte(content))
 	return fmt.Sprintf("%x", sum[:])
 }
 
-// loadSessionDisplays reads the display sidecar. Task 371 (B7): the write path
+// LoadSessionDisplays reads the display sidecar. Task 371 (B7): the write path
 // reports a corrupt sidecar strictly, but the read path used to swallow the
 // same corruption and hand back an empty map — display names silently reverted
 // to raw prompts and the next read-modify-write persisted the loss. A corrupt
 // file is now backed up before any later save overwrites it, and said so.
-func loadSessionDisplays(dir string) sessionDisplayMap {
-	m := sessionDisplayMap{}
-	path := sessionDisplayPath(dir)
-	b, err := readFileUTF8(path)
+func LoadSessionDisplays(dir string) SessionDisplayMap {
+	m := SessionDisplayMap{}
+	path := SessionDisplayPath(dir)
+	b, err := tabcore.ReadFileUTF8(path)
 	if err != nil {
 		if !errors.Is(err, os.ErrNotExist) {
 			slog.Warn("desktop: failed to read session display sidecar; falling back to raw titles", "path", path, "err", err)
@@ -1407,7 +1290,7 @@ func loadSessionDisplays(dir string) sessionDisplayMap {
 		return m
 	}
 	if err := json.Unmarshal(b, &m); err != nil {
-		if bakErr := backupCorruptJSONFile(path, b, 0o600); bakErr != nil {
+		if bakErr := BackupCorruptJSONFile(path, b, 0o600); bakErr != nil {
 			slog.Error("desktop: session display sidecar corrupt AND backup failed; next save wipes remaining names", "path", path, "err", err, "backupErr", bakErr)
 		} else {
 			slog.Warn("desktop: session display sidecar corrupt; corrupt copy backed up", "path", path, "backup", path+".corrupt", "err", err)
@@ -1416,29 +1299,29 @@ func loadSessionDisplays(dir string) sessionDisplayMap {
 	return m
 }
 
-// backupCorruptJSONFile preserves unreadable JSON beside itself (best effort)
+// BackupCorruptJSONFile preserves unreadable JSON beside itself (best effort)
 // before a later write replaces it. Shared by the B3/B7/B8 read paths; callers
 // pass the same mode the live file is written with.
-func backupCorruptJSONFile(path string, data []byte, mode os.FileMode) error {
+func BackupCorruptJSONFile(path string, data []byte, mode os.FileMode) error {
 	_ = os.Remove(path + ".corrupt")
 	return os.WriteFile(path+".corrupt", data, mode)
 }
 
-func sessionPlannerDisplayPath(dir string) string {
-	return filepath.Join(dir, sessionPlannerDisplayFile)
+func SessionPlannerDisplayPath(dir string) string {
+	return filepath.Join(dir, SessionPlannerDisplayFile)
 }
 
-func loadSessionPlannerDisplays(dir string) sessionPlannerDisplayMap {
+func LoadSessionPlannerDisplays(dir string) SessionPlannerDisplayMap {
 	// 任务 451 方案 A：改为带 mtime+size 校验、写侧失效与并发单飞的侧车
 	// 缓存，消除每次切片对项目级 .planner-display.json 的整读+重解析
 	// （打点 planner-turns 相位，实测 38-41%）。外语义不变：文件缺席、读
 	// 失败、解析失败仍回非 nil 空 map；返回值共享只读。
-	return loadCachedSessionPlannerDisplays(dir)
+	return LoadCachedSessionPlannerDisplays(dir)
 }
 
-func loadSessionPlannerDisplaysForUpdate(dir string) (sessionPlannerDisplayMap, error) {
-	m := sessionPlannerDisplayMap{}
-	b, err := readFileUTF8(sessionPlannerDisplayPath(dir))
+func loadSessionPlannerDisplaysForUpdate(dir string) (SessionPlannerDisplayMap, error) {
+	m := SessionPlannerDisplayMap{}
+	b, err := tabcore.ReadFileUTF8(SessionPlannerDisplayPath(dir))
 	if err != nil {
 		if errors.Is(err, os.ErrNotExist) {
 			return m, nil
@@ -1449,12 +1332,12 @@ func loadSessionPlannerDisplaysForUpdate(dir string) (sessionPlannerDisplayMap, 
 		return nil, fmt.Errorf("%w: %w", errCorruptSessionPlannerDisplay, err)
 	}
 	if m == nil {
-		m = sessionPlannerDisplayMap{}
+		m = SessionPlannerDisplayMap{}
 	}
 	return m, nil
 }
 
-func saveSessionPlannerDisplays(dir string, m sessionPlannerDisplayMap) error {
+func SaveSessionPlannerDisplays(dir string, m SessionPlannerDisplayMap) error {
 	b, err := json.MarshalIndent(m, "", "  ")
 	if err != nil {
 		return err
@@ -1462,18 +1345,18 @@ func saveSessionPlannerDisplays(dir string, m sessionPlannerDisplayMap) error {
 	if err := os.MkdirAll(dir, 0o755); err != nil {
 		return err
 	}
-	if err := fileutil.AtomicWriteFile(sessionPlannerDisplayPath(dir), b, 0o600); err != nil {
+	if err := fileutil.AtomicWriteFile(SessionPlannerDisplayPath(dir), b, 0o600); err != nil {
 		return err
 	}
 	// 任务 451 方案 A 写侧失效：写成功即删缓存条目，下一次装载重读，
 	// 不依赖 mtime 粒度。
-	invalidateSessionPlannerDisplayCache(dir)
+	InvalidateSessionPlannerDisplayCache(dir)
 	return nil
 }
 
-func saveOrRemoveSessionPlannerDisplays(dir string, m sessionPlannerDisplayMap) error {
+func SaveOrRemoveSessionPlannerDisplays(dir string, m SessionPlannerDisplayMap) error {
 	if len(m) == 0 {
-		err := os.Remove(sessionPlannerDisplayPath(dir))
+		err := os.Remove(SessionPlannerDisplayPath(dir))
 		if os.IsNotExist(err) {
 			return nil
 		}
@@ -1482,22 +1365,22 @@ func saveOrRemoveSessionPlannerDisplays(dir string, m sessionPlannerDisplayMap) 
 		}
 		// 删除成功同样失效缓存（条目可能是负缓存"文件缺席"，也可能
 		// 是过期数据）。
-		invalidateSessionPlannerDisplayCache(dir)
+		InvalidateSessionPlannerDisplayCache(dir)
 		return nil
 	}
-	return saveSessionPlannerDisplays(dir, m)
+	return SaveSessionPlannerDisplays(dir, m)
 }
 
-func updateSessionPlannerDisplays(dir string, recoverCorrupt bool, mutate func(sessionPlannerDisplayMap) bool) error {
+func UpdateSessionPlannerDisplays(dir string, recoverCorrupt bool, mutate func(SessionPlannerDisplayMap) bool) error {
 	if strings.TrimSpace(dir) == "" {
 		return errors.New("planner display directory is empty")
 	}
 	if err := os.MkdirAll(dir, 0o755); err != nil {
 		return err
 	}
-	ctx, cancel := context.WithTimeout(context.Background(), sessionSidecarQueueTimeout)
+	ctx, cancel := context.WithTimeout(context.Background(), SessionSidecarQueueTimeout)
 	defer cancel()
-	release, err := filelock.AcquireWithExternalTimeout(ctx, sessionPlannerDisplayPath(dir)+".lock", sessionPlannerDisplayExternalLockTimeout)
+	release, err := filelock.AcquireWithExternalTimeout(ctx, SessionPlannerDisplayPath(dir)+".lock", SessionPlannerDisplayExternalLockTimeout)
 	if err != nil {
 		return fmt.Errorf("lock planner display sidecar: %w", err)
 	}
@@ -1511,30 +1394,30 @@ func updateSessionPlannerDisplays(dir string, recoverCorrupt bool, mutate func(s
 		// A corrupt shared map cannot be edited safely. Destructive cleanup is
 		// allowed to retire the unreadable sidecar so deleted-session display
 		// data does not linger and later records can start from a valid map.
-		if removeErr := os.Remove(sessionPlannerDisplayPath(dir)); removeErr != nil && !os.IsNotExist(removeErr) {
+		if removeErr := os.Remove(SessionPlannerDisplayPath(dir)); removeErr != nil && !os.IsNotExist(removeErr) {
 			return errors.Join(err, removeErr)
 		}
-		m = sessionPlannerDisplayMap{}
+		m = SessionPlannerDisplayMap{}
 	}
-	if sessionPlannerDisplayUpdateAfterLoad != nil {
-		sessionPlannerDisplayUpdateAfterLoad()
+	if SessionPlannerDisplayUpdateAfterLoad != nil {
+		SessionPlannerDisplayUpdateAfterLoad()
 	}
 	if !mutate(m) {
 		return nil
 	}
-	return saveOrRemoveSessionPlannerDisplays(dir, m)
+	return SaveOrRemoveSessionPlannerDisplays(dir, m)
 }
 
-func recordSessionPlannerDisplay(dir, sessionPath, userContent string, messages []HistoryMessage) error {
-	return tabRecordSessionPlannerDisplayForTurn(dir, sessionPath, "", userContent, messages)
+func RecordSessionPlannerDisplay(dir, sessionPath, userContent string, messages []tabcore.HistoryMessage) error {
+	return RecordSessionPlannerDisplayForTurn(dir, sessionPath, "", userContent, messages)
 }
 
-func removeSessionPlannerDisplay(dir, sessionPath string) error {
+func RemoveSessionPlannerDisplay(dir, sessionPath string) error {
 	if strings.TrimSpace(sessionPath) == "" {
 		return nil
 	}
 	key := filepath.Base(sessionPath)
-	return updateSessionPlannerDisplays(dir, true, func(m sessionPlannerDisplayMap) bool {
+	return UpdateSessionPlannerDisplays(dir, true, func(m SessionPlannerDisplayMap) bool {
 		if _, ok := m[key]; !ok {
 			return false
 		}
@@ -1543,8 +1426,8 @@ func removeSessionPlannerDisplay(dir, sessionPath string) error {
 	})
 }
 
-func pruneSessionPlannerDisplays(dir string, protected map[string]struct{}) error {
-	return updateSessionPlannerDisplays(dir, true, func(m sessionPlannerDisplayMap) bool {
+func PruneSessionPlannerDisplays(dir string, protected map[string]struct{}) error {
+	return UpdateSessionPlannerDisplays(dir, true, func(m SessionPlannerDisplayMap) bool {
 		changed := false
 		for key := range m {
 			if sessionDisplayKeyStillOwned(dir, key, protected) {
@@ -1557,26 +1440,26 @@ func pruneSessionPlannerDisplays(dir string, protected map[string]struct{}) erro
 	})
 }
 
-func sessionPlannerDisplayTurns(dir, sessionPath string) []plannerDisplayTurn {
+func SessionPlannerDisplayTurns(dir, sessionPath string) []PlannerDisplayTurn {
 	if strings.TrimSpace(dir) == "" || strings.TrimSpace(sessionPath) == "" {
 		return nil
 	}
-	turns := loadSessionPlannerDisplays(dir)[filepath.Base(sessionPath)]
+	turns := LoadSessionPlannerDisplays(dir)[filepath.Base(sessionPath)]
 	if len(turns) == 0 {
 		return nil
 	}
-	out := make([]plannerDisplayTurn, 0, len(turns))
+	out := make([]PlannerDisplayTurn, 0, len(turns))
 	for _, turn := range turns {
 		if strings.TrimSpace(turn.UserHash) == "" || len(turn.Messages) == 0 {
 			continue
 		}
-		messages := cloneHistoryMessages(turn.Messages)
+		messages := tabcore.CloneHistoryMessages(turn.Messages)
 		// tl1923 存量处置：transient 化之前落盘的 sentinel 禁用/恢复告知行
 		// 仍留在 sidecar 里，读侧在此剔除（显示面自然消失，sidecar 不写回
 		// ——显示数据可再生，写回要过 filelock 并发面，风险大于收益）。
 		// 匹配集合与发射方同源：禁用告知是 boot 发射方硬编码的中文固定文案
 		// （不走 i18n，任何语言同值）；恢复告知引用 i18n 三语 catalog 现值。
-		var filtered []HistoryMessage
+		var filtered []tabcore.HistoryMessage
 		for _, msg := range messages {
 			if isSentinelTransientNoticeRow(msg) {
 				continue
@@ -1586,7 +1469,7 @@ func sessionPlannerDisplayTurns(dir, sessionPath string) []plannerDisplayTurn {
 		if len(filtered) == 0 {
 			continue
 		}
-		out = append(out, plannerDisplayTurn{
+		out = append(out, PlannerDisplayTurn{
 			TurnID:   turn.TurnID,
 			UserHash: turn.UserHash,
 			Messages: filtered,
@@ -1603,7 +1486,7 @@ func sessionPlannerDisplayTurns(dir, sessionPath string) []plannerDisplayTurn {
 // catalogue values (emitted under whichever language the process ran with).
 // Exact equality only — no prefix/substring — so tool outputs or user messages
 // quoting the wording can never be caught by this filter.
-func isSentinelTransientNoticeRow(msg HistoryMessage) bool {
+func isSentinelTransientNoticeRow(msg tabcore.HistoryMessage) bool {
 	if msg.Role != "notice" {
 		return false
 	}
@@ -1621,7 +1504,7 @@ func isSentinelTransientNoticeRow(msg HistoryMessage) bool {
 	return false
 }
 
-func saveSessionDisplays(dir string, m sessionDisplayMap) error {
+func SaveSessionDisplays(dir string, m SessionDisplayMap) error {
 	b, err := json.MarshalIndent(m, "", "  ")
 	if err != nil {
 		return err
@@ -1629,40 +1512,40 @@ func saveSessionDisplays(dir string, m sessionDisplayMap) error {
 	if err := os.MkdirAll(dir, 0o755); err != nil {
 		return err
 	}
-	return fileutil.AtomicWriteFile(sessionDisplayPath(dir), b, 0o600)
+	return fileutil.AtomicWriteFile(SessionDisplayPath(dir), b, 0o600)
 }
 
-func saveOrRemoveSessionDisplays(dir string, m sessionDisplayMap) error {
+func saveOrRemoveSessionDisplays(dir string, m SessionDisplayMap) error {
 	if len(m) == 0 {
-		err := os.Remove(sessionDisplayPath(dir))
+		err := os.Remove(SessionDisplayPath(dir))
 		if os.IsNotExist(err) {
 			return nil
 		}
 		return err
 	}
-	return saveSessionDisplays(dir, m)
+	return SaveSessionDisplays(dir, m)
 }
 
 // updateSessionDisplays serializes the display sidecar's read-modify-write
 // cycle. Parallel tabs can record display text concurrently; atomic rename
 // protects readers from partial JSON but cannot prevent the last writer from
 // replacing another tab's freshly added keys (#6873).
-func updateSessionDisplays(dir string, mutate func(sessionDisplayMap) bool) error {
+func updateSessionDisplays(dir string, mutate func(SessionDisplayMap) bool) error {
 	if strings.TrimSpace(dir) == "" {
 		return errors.New("display directory is empty")
 	}
 	if err := os.MkdirAll(dir, 0o755); err != nil {
 		return err
 	}
-	ctx, cancel := context.WithTimeout(context.Background(), sessionSidecarQueueTimeout)
+	ctx, cancel := context.WithTimeout(context.Background(), SessionSidecarQueueTimeout)
 	defer cancel()
-	release, err := filelock.AcquireWithExternalTimeout(ctx, sessionDisplayPath(dir)+".lock", sessionDisplayExternalLockTimeout)
+	release, err := filelock.AcquireWithExternalTimeout(ctx, SessionDisplayPath(dir)+".lock", SessionDisplayExternalLockTimeout)
 	if err != nil {
 		return fmt.Errorf("lock display sidecar: %w", err)
 	}
 	defer release()
 
-	m := loadSessionDisplays(dir)
+	m := LoadSessionDisplays(dir)
 	if !mutate(m) {
 		return nil
 	}
@@ -1674,7 +1557,7 @@ func removeSessionDisplayKey(dir, key string) error {
 	if key == "" {
 		return nil
 	}
-	return updateSessionDisplays(dir, func(m sessionDisplayMap) bool {
+	return updateSessionDisplays(dir, func(m SessionDisplayMap) bool {
 		if m[key] == nil {
 			return false
 		}
@@ -1683,15 +1566,15 @@ func removeSessionDisplayKey(dir, key string) error {
 	})
 }
 
-func removeSessionDisplay(dir, sessionPath string) error {
+func RemoveSessionDisplay(dir, sessionPath string) error {
 	if strings.TrimSpace(sessionPath) == "" {
 		return nil
 	}
 	return removeSessionDisplayKey(dir, filepath.Base(sessionPath))
 }
 
-func pruneSessionDisplays(dir string, protected map[string]struct{}) error {
-	return updateSessionDisplays(dir, func(m sessionDisplayMap) bool {
+func PruneSessionDisplays(dir string, protected map[string]struct{}) error {
+	return updateSessionDisplays(dir, func(m SessionDisplayMap) bool {
 		if len(m) == 0 {
 			return false
 		}
@@ -1721,11 +1604,11 @@ func sessionDisplayKeyStillOwned(dir, key string, protected map[string]struct{})
 	if info, err := os.Stat(sessionPath); err == nil && !info.IsDir() {
 		return true
 	}
-	trashPath := filepath.Join(sessionTrashPath(dir), key, key)
+	trashPath := filepath.Join(SessionTrashPath(dir), key, key)
 	if info, err := os.Stat(trashPath); err == nil && !info.IsDir() {
 		return true
 	}
-	if paths, err := listTrashedSessionFiles(dir); err == nil {
+	if paths, err := ListTrashedSessionFiles(dir); err == nil {
 		for _, path := range paths {
 			if filepath.Base(path) == key {
 				return true
@@ -1735,31 +1618,31 @@ func sessionDisplayKeyStillOwned(dir, key string, protected map[string]struct{})
 	return false
 }
 
-func recordSessionDisplay(dir, sessionPath, content, display string) error {
+func RecordSessionDisplay(dir, sessionPath, content, display string) error {
 	if strings.TrimSpace(sessionPath) == "" || content == display || strings.TrimSpace(display) == "" {
 		return nil
 	}
-	return updateSessionDisplays(dir, func(m sessionDisplayMap) bool {
+	return updateSessionDisplays(dir, func(m SessionDisplayMap) bool {
 		key := filepath.Base(sessionPath)
 		if m[key] == nil {
 			m[key] = map[string]string{}
 		}
-		m[key][messageDisplayKey(content)] = display
+		m[key][MessageDisplayKey(content)] = display
 		return true
 	})
 }
 
-// sessionDisplayResolver loads the sidecar once and returns a per-message
+// SessionDisplayResolver loads the sidecar once and returns a per-message
 // resolver, so a transcript of N messages doesn't re-read .display.json N times.
-func sessionDisplayResolver(dir, sessionPath string) func(content string) string {
-	return sessionDisplayResolverFromMap(loadSessionDisplays(dir), sessionPath)
+func SessionDisplayResolver(dir, sessionPath string) func(content string) string {
+	return SessionDisplayResolverFromMap(LoadSessionDisplays(dir), sessionPath)
 }
 
-func sessionDisplayResolverFromMap(displays sessionDisplayMap, sessionPath string) func(content string) string {
+func SessionDisplayResolverFromMap(displays SessionDisplayMap, sessionPath string) func(content string) string {
 	byHash := displays[filepath.Base(sessionPath)]
 	return func(content string) string {
 		if byHash != nil {
-			if display := byHash[messageDisplayKey(content)]; strings.TrimSpace(display) != "" {
+			if display := byHash[MessageDisplayKey(content)]; strings.TrimSpace(display) != "" {
 				return display
 			}
 		}
@@ -1767,6 +1650,96 @@ func sessionDisplayResolverFromMap(displays sessionDisplayMap, sessionPath strin
 	}
 }
 
-func resolveSessionDisplay(dir, sessionPath, content string) string {
-	return sessionDisplayResolver(dir, sessionPath)(content)
+func ResolveSessionDisplay(dir, sessionPath, content string) string {
+	return SessionDisplayResolver(dir, sessionPath)(content)
+}
+
+// ── 宿主侧 hook（main init 装配；nil=跳过，tl2010e sink-hook 先例）─────────
+
+// topicDirMarkerInvalidator：topic 目录标记失效（topic_migration_marker.go，F1 批锚定）。
+var topicDirMarkerInvalidator func(dir string) error
+
+// historyReplayUserContent 包内私有副本（迁移前自根 app_history.go 经 main 符号引用；
+// 1 行 control 组合，副本义务：与根 app_history.go historyReplayUserContent 双份同改，
+// 登记 handoff tl2011 §双份同改——先例 unixMilliOrZero tl2009）。
+func historyReplayUserContent(content string) string {
+	return control.StripReferencedContextPrefix(control.StripComposePrefixes(content))
+}
+
+// loadStringMapForUpdate 整迁自根 tabs.go（唯一调用方即本文件，零副本）。
+func loadStringMapForUpdate(path string) (map[string]string, error) {
+	m := map[string]string{}
+	b, err := tabcore.ReadFileUTF8(path)
+	if err != nil {
+		if errors.Is(err, os.ErrNotExist) {
+			return m, nil
+		}
+		return nil, err
+	}
+	if err := json.Unmarshal(b, &m); err != nil || m == nil {
+		return map[string]string{}, nil
+	}
+	return m, nil
+}
+
+// callTopicDirMarkerInvalidator nil 安全委托（迁移前无条件调用 invalidateTopicDirMarkers；
+// main init 必装，nil 仅出现在包内裸测试路径——按无宿主降级跳过）。
+func callTopicDirMarkerInvalidator(dir string) error {
+	if topicDirMarkerInvalidator == nil {
+		return nil
+	}
+	return topicDirMarkerInvalidator(dir)
+}
+
+// topicSessionIndexInvalidator：topic 会话索引失效（tabs.go invalidateTopicSessionIndexForPath，F1 批锚定）。
+var topicSessionIndexInvalidator func(path string)
+
+// topicOwnedResidueRemover：topic 归属残留清除（topic_archive_terminal.go removeSessionOwnedResidue，F1 批锚定）。
+var topicOwnedResidueRemover func(sessionPath, key string)
+
+// callTopicSessionIndexInvalidator nil 安全委托。
+func callTopicSessionIndexInvalidator(path string) {
+	if topicSessionIndexInvalidator == nil {
+		return
+	}
+	topicSessionIndexInvalidator(path)
+}
+
+// callTopicOwnedResidueRemover nil 安全委托。
+func callTopicOwnedResidueRemover(sessionPath, key string) {
+	if topicOwnedResidueRemover == nil {
+		return
+	}
+	topicOwnedResidueRemover(sessionPath, key)
+}
+
+// callPlannerDisplayRecorder nil 安全委托（同上）。
+// SetHostHooks main init 装配入口（见各 hook var 注释；包内裸测试不装=无宿主降级跳过）。
+func SetHostHooks(
+	topicInvalidator func(dir string) error,
+	topicIndexInvalidator func(path string),
+	topicResidueRemover func(sessionPath, key string),
+) {
+	topicDirMarkerInvalidator = topicInvalidator
+	topicSessionIndexInvalidator = topicIndexInvalidator
+	topicOwnedResidueRemover = topicResidueRemover
+}
+
+// ReconcileDesktopCleanupPendingLocked 迁移自根留根件（tl2011 S2 追加段：其 trash 兄弟
+// 已随包，App 状态触点为零，包内直落）。Caller holds a.sessionRemovalMu（锁获取点仍在
+// main 侧 App 方法，评估报告 §6-2 铁律不变）。
+// reconcileDesktopCleanupPendingLocked runs the cleanup-pending reconcile for
+// one session dir. Caller holds a.sessionRemovalMu (the restore preflight
+// calls this variant from inside its own held mutex).
+func ReconcileDesktopCleanupPendingLocked(dir string) error {
+	return agent.ReconcileCleanupPending(dir, func(item agent.CleanupPendingInfo) error {
+		if strings.TrimSpace(item.Meta.Operation) == "delete" {
+			sessionPath, key, err := ValidateSessionPath(dir, item.SessionPath)
+			if err != nil {
+				return err
+			}
+			return ReconcileDesktopTrashSessionArtifacts(dir, sessionPath, key)
+		}
+		return RemoveDesktopSessionArtifacts(item.SessionPath)
+	})
 }

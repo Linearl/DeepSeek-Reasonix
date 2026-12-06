@@ -1,6 +1,7 @@
 package main
 
 import (
+	"reasonix/desktop/internal/desktop/session"
 	"errors"
 	"os"
 	"strings"
@@ -18,16 +19,16 @@ import (
 
 func swapDesktopProcessAliveForBusyDetail(t *testing.T, alive bool) {
 	t.Helper()
-	// tl1367: the holder detail/classification chain reads desktopLeaseAlive
+	// tl1367: the holder detail/classification chain reads session.DesktopLeaseAlive
 	// (the desktop seam) while other lease paths still consult
 	// agent.ProcessAlive — swap both so every consumer sees the same verdict.
 	previousAgent := agent.ProcessAlive
 	agent.ProcessAlive = func(int) bool { return alive }
-	previousDesktop := desktopLeaseAlive
-	desktopLeaseAlive = func(int) bool { return alive }
+	previousDesktop := session.DesktopLeaseAlive
+	session.DesktopLeaseAlive = func(int) bool { return alive }
 	t.Cleanup(func() {
 		agent.ProcessAlive = previousAgent
-		desktopLeaseAlive = previousDesktop
+		session.DesktopLeaseAlive = previousDesktop
 	})
 }
 
@@ -44,7 +45,7 @@ func TestBatchTopicArchiveFailureItemLeaseBusyCompleteReason(t *testing.T) {
 	since := leaseErr.Info.AcquiredAt.Format("15:04")
 
 	for name, err := range map[string]error{
-		"wrapped":   &sessionLeaseHeldBusyError{cause: leaseErr},
+		"wrapped":   &sessionLeaseHeldBusyError{Cause: leaseErr},
 		"unwrapped": leaseErr,
 	} {
 		item := batchTopicArchiveFailureItem("topic_a", err)
@@ -68,7 +69,7 @@ func TestBatchTopicArchiveFailureItemLeaseBusyCompleteReason(t *testing.T) {
 
 func TestBatchTopicArchiveFailureItemZombieCompleteReason(t *testing.T) {
 	swapDesktopProcessAliveForBusyDetail(t, false)
-	item := batchTopicArchiveFailureItem("topic_a", &sessionLeaseHeldBusyError{cause: leaseBusyFixture(4123)})
+	item := batchTopicArchiveFailureItem("topic_a", &sessionLeaseHeldBusyError{Cause: leaseBusyFixture(4123)})
 	if !item.Forceable {
 		t.Fatal("zombie item must stay forceable")
 	}
@@ -87,8 +88,8 @@ func TestBatchTopicArchiveFailureItemZombieCompleteReason(t *testing.T) {
 // reason — distinct holders are distinguishable, not one shared bare line.
 func TestBatchTopicArchiveFailureItemsListEveryHolderDistinctly(t *testing.T) {
 	swapDesktopProcessAliveForBusyDetail(t, true)
-	itemA := batchTopicArchiveFailureItem("topic_a", &sessionLeaseHeldBusyError{cause: leaseBusyFixture(111)})
-	itemB := batchTopicArchiveFailureItem("topic_b", &sessionLeaseHeldBusyError{cause: leaseBusyFixture(222)})
+	itemA := batchTopicArchiveFailureItem("topic_a", &sessionLeaseHeldBusyError{Cause: leaseBusyFixture(111)})
+	itemB := batchTopicArchiveFailureItem("topic_b", &sessionLeaseHeldBusyError{Cause: leaseBusyFixture(222)})
 	if !strings.Contains(itemA.Error, "pid 111") {
 		t.Fatalf("item A must name its own holder, got %q", itemA.Error)
 	}
@@ -102,7 +103,7 @@ func TestBatchTopicArchiveFailureItemsListEveryHolderDistinctly(t *testing.T) {
 
 func TestBatchTopicArchiveFailureItemSelfHeldRuntimeReason(t *testing.T) {
 	swapDesktopProcessAliveForBusyDetail(t, true)
-	item := batchTopicArchiveFailureItem("topic_a", &sessionLeaseHeldBusyError{cause: leaseBusyFixture(os.Getpid())})
+	item := batchTopicArchiveFailureItem("topic_a", &sessionLeaseHeldBusyError{Cause: leaseBusyFixture(os.Getpid())})
 	// tl1367-fix defect B: the self guidance names THIS window ("running in
 	// this Reasonix window" + close-the-tab next step) — never "another
 	// runtime/window", which read as somebody else's process and sent the user
@@ -140,7 +141,7 @@ func TestSessionLeaseBusyDetailFallsBackToUpgradedSentinel(t *testing.T) {
 // detail rendering and the friendly-error rewriter rely on.
 func TestSessionLeaseBusyErrorKeepsSentinelAndHolderChain(t *testing.T) {
 	swapDesktopProcessAliveForBusyDetail(t, true)
-	wrapped := &sessionLeaseHeldBusyError{cause: leaseBusyFixture(4123)}
+	wrapped := &sessionLeaseHeldBusyError{Cause: leaseBusyFixture(4123)}
 	if !errors.Is(wrapped, errSessionBusyElsewhere) {
 		t.Fatal("live holder must classify as errSessionBusyElsewhere")
 	}
@@ -153,7 +154,7 @@ func TestSessionLeaseBusyErrorKeepsSentinelAndHolderChain(t *testing.T) {
 	}
 
 	swapDesktopProcessAliveForBusyDetail(t, false)
-	zombieWrapped := &sessionLeaseHeldBusyError{cause: leaseBusyFixture(4123)}
+	zombieWrapped := &sessionLeaseHeldBusyError{Cause: leaseBusyFixture(4123)}
 	if !errors.Is(zombieWrapped, errSessionBusyZombie) {
 		t.Fatal("dead holder must classify as errSessionBusyZombie")
 	}
@@ -167,7 +168,7 @@ func TestSessionLeaseBusyErrorKeepsSentinelAndHolderChain(t *testing.T) {
 func TestSessionLeaseBusyDetailMatchesSentinelClassification(t *testing.T) {
 	for _, alive := range []bool{true, false} {
 		swapDesktopProcessAliveForBusyDetail(t, alive)
-		wrapped := &sessionLeaseHeldBusyError{cause: leaseBusyFixture(4123)}
+		wrapped := &sessionLeaseHeldBusyError{Cause: leaseBusyFixture(4123)}
 		detail := sessionLeaseBusyDetail(wrapped)
 		classifiedZombie := errors.Is(wrapped, errSessionBusyZombie)
 		if classifiedZombie != strings.Contains(detail, "crashed") {

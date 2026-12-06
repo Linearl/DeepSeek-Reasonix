@@ -1,0 +1,334 @@
+// session_shims.go — 根侧薄壳（tl2011 分包批次 D 基础簇随件）。
+//
+// 域实现落 internal/desktop/session（分层：绑定壳/装配 → 编排 → 域服务单向依赖，
+// 域服务禁 import 壳）。本文件是过渡期调用面保全壳：main 侧既有消费点
+// （recovery/topic/history/settings 等域文件，F1 批迁移对象）经同名未导出
+// 函数/var 别名零改动续用；G 批壳收拢时随消费点迁走后删除。
+// error var 别名共享不可变 error 值，无写入面（tl2010e var 拷贝教训不适用——
+// 该教训针对可变全局/含 Mutex 的值拷贝）。
+package main
+
+import (
+	"os"
+
+	"reasonix/desktop/internal/desktop/tabcore"
+
+	"reasonix/desktop/internal/desktop/session"
+	"reasonix/internal/agent"
+)
+
+// ── sanitized session 文件错误族（session_errors.go 三平台件随包）──────────
+
+func friendlySessionFileError(err error) error { return session.FriendlySessionFileError(err) }
+
+func friendlySessionLoadError(err error) error { return session.FriendlySessionLoadError(err) }
+
+// ── S2 sessions.go 基座簇随件（tl2011）──────────────────────────────────
+
+// busy error var 别名（迁移自根 sessions.go，tl1258/tl1201/tl1383/tl1392 注释随包内符号）
+var (
+	errSessionBusyElsewhere                    = session.ErrSessionBusyElsewhere
+	errSessionBusyZombie                       = session.ErrSessionBusyZombie
+	errSessionBusyUnidentifiedHolder           = session.ErrSessionBusyUnidentifiedHolder
+	errSessionBusyUnidentifiedHolderAfterForce = session.ErrSessionBusyUnidentifiedHolderAfterForce
+)
+
+// ── 类型别名（结构体类型同一性保留，errors.As 兼容）──
+type (
+	plannerDisplayTurn                  = session.PlannerDisplayTurn
+	sessionDisplayMap                   = session.SessionDisplayMap
+	sessionLeaseHeldBusyAfterForceError = session.SessionLeaseHeldBusyAfterForceError
+	sessionLeaseHeldBusyError           = session.SessionLeaseHeldBusyError
+	sessionPlannerDisplayMap            = session.SessionPlannerDisplayMap
+	trashedBucketRecord                 = session.TrashedBucketRecord
+	trashedSessionMeta                  = session.TrashedSessionMeta
+)
+
+// ── 常量别名 ──
+const (
+	sessionTrashDir      = session.SessionTrashDir
+	sessionTrashMetaFile = session.SessionTrashMetaFile
+)
+
+// ── 函数薄壳（实现随包；main/F1 批消费点零改动，G 批壳收拢时随消费点迁走后删）──
+
+func acquireSessionRemovalGuardForOp(op, sessionPath string) (*agent.SessionRemovalGuard, error) {
+	return session.AcquireSessionRemovalGuardForOp(op, sessionPath)
+}
+
+func backupCorruptJSONFile(path string, data []byte, mode os.FileMode) error {
+	return session.BackupCorruptJSONFile(path, data, mode)
+}
+
+func checkRestoreSubagentConflicts(dir, itemDir string) error {
+	return session.CheckRestoreSubagentConflicts(dir, itemDir)
+}
+
+func isSessionShapedFileName(name string) bool { return session.IsSessionShapedFileName(name) }
+
+func listTrashedSessionBuckets(dir string) ([]trashedBucketRecord, error) {
+	return session.ListTrashedSessionBuckets(dir)
+}
+
+func liveSessionContentDiscardable(sessionPath string) (bool, error) {
+	return session.LiveSessionContentDiscardable(sessionPath)
+}
+
+func liveSessionDiscardable(sessionPath string) (bool, error) {
+	return session.LiveSessionDiscardable(sessionPath)
+}
+
+func loadSessionDisplays(dir string) sessionDisplayMap { return session.LoadSessionDisplays(dir) }
+
+func loadSessionPlannerDisplays(dir string) sessionPlannerDisplayMap {
+	return session.LoadSessionPlannerDisplays(dir)
+}
+
+func messageDisplayKey(content string) string { return session.MessageDisplayKey(content) }
+
+func movePathIfExists(src, dst string) error { return session.MovePathIfExists(src, dst) }
+
+func purgeTrashedSessionFile(dir, path string) error {
+	return session.PurgeTrashedSessionFile(dir, path)
+}
+
+func recordSessionDisplay(dir, sessionPath, content, display string) error {
+	return session.RecordSessionDisplay(dir, sessionPath, content, display)
+}
+
+func removeSessionDisplay(dir, sessionPath string) error {
+	return session.RemoveSessionDisplay(dir, sessionPath)
+}
+
+func removeSessionPlannerDisplay(dir, sessionPath string) error {
+	return session.RemoveSessionPlannerDisplay(dir, sessionPath)
+}
+
+func reserveUniqueSessionTrashItemDir(dir, key string) (string, error) {
+	return session.ReserveUniqueSessionTrashItemDir(dir, key)
+}
+
+func restoreSubagentArtifacts(dir, itemDir string) error {
+	return session.RestoreSubagentArtifacts(dir, itemDir)
+}
+
+func sessionDisplayResolver(dir, sessionPath string) func(content string) string {
+	return session.SessionDisplayResolver(dir, sessionPath)
+}
+
+func sessionDisplayResolverFromMap(displays sessionDisplayMap, sessionPath string) func(content string) string {
+	return session.SessionDisplayResolverFromMap(displays, sessionPath)
+}
+
+func sessionFileHasConversationContent(sessionPath string) bool {
+	return session.SessionFileHasConversationContent(sessionPath)
+}
+
+func sessionLeaseBusyDetail(err error) string { return session.SessionLeaseBusyDetail(err) }
+
+func sessionLeaseHolderIdentityMissing(err error) bool {
+	return session.SessionLeaseHolderIdentityMissing(err)
+}
+
+func sessionOwnedArtifactPaths(sessionPath string) []string {
+	return session.SessionOwnedArtifactPaths(sessionPath)
+}
+
+func sessionPlannerDisplayPath(dir string) string { return session.SessionPlannerDisplayPath(dir) }
+
+func sessionPlannerDisplayTurns(dir, sessionPath string) []plannerDisplayTurn {
+	return session.SessionPlannerDisplayTurns(dir, sessionPath)
+}
+
+func trashSessionArtifacts(dir, sessionPath, key string) error {
+	return session.TrashSessionArtifacts(dir, sessionPath, key)
+}
+
+func trashSessionMatchesLive(sessionPath, trashPath string) (bool, error) {
+	return session.TrashSessionMatchesLive(sessionPath, trashPath)
+}
+
+func trashSubagentArtifacts(dir, sessionPath, itemDir string, report *agent.TrashMoveReport) error {
+	return session.TrashSubagentArtifacts(dir, sessionPath, itemDir, report)
+}
+
+func updateSessionPlannerDisplays(dir string, recoverCorrupt bool, mutate func(sessionPlannerDisplayMap) bool) error {
+	return session.UpdateSessionPlannerDisplays(dir, recoverCorrupt, mutate)
+}
+
+func updateSessionTitles(dir string, mutate func(map[string]string) bool) error {
+	return session.UpdateSessionTitles(dir, mutate)
+}
+
+func validateSessionPath(dir, sessionPath string) (string, string, error) {
+	return session.ValidateSessionPath(dir, sessionPath)
+}
+
+func validateSessionTrashTarget(dir, sessionPath, key string) error {
+	return session.ValidateSessionTrashTarget(dir, sessionPath, key)
+}
+
+func validateTrashedSessionPath(dir, sessionPath string) (string, string, string, error) {
+	return session.ValidateTrashedSessionPath(dir, sessionPath)
+}
+
+// ── S2b 补遗：路径 join 族（main 侧消费：titles read / trash reconcile / 测试）──
+
+func sessionTitlesPath(dir string) string { return session.SessionTitlesPath(dir) }
+
+func sessionTrashPath(dir string) string { return session.SessionTrashPath(dir) }
+
+// ── S2c 聚簇随件（trash/lease/planner 轻件迁移；消费点=topic_archive 族与 F1 批文件）──
+
+// session_lease_holder.go 随迁后 main 消费面
+// desktopLeaseAlive 动态委托（包侧 DesktopLeaseAlive 为注入 seam，func(int) bool；
+// 测试注入改赋 session.DesktopLeaseAlive，禁值拷贝别名——tl2010e 教训）。
+func desktopLeaseAlive(pid int) bool { return session.DesktopLeaseAlive(pid) }
+
+// session_trash_move.go 随迁后 main 消费面
+func logSessionTrashMove(dir, key string, report *agent.TrashMoveReport) {
+	session.LogSessionTrashMove(dir, key, report)
+}
+
+func moveSessionTrashArtifactsToBucket(dir, sessionPath, key, itemDir string) (agent.TrashMoveReport, error) {
+	return session.MoveSessionTrashArtifactsToBucket(dir, sessionPath, key, itemDir)
+}
+
+// session_trash_artifacts.go 随迁后 main 消费面
+func sessionTrashArtifacts(sessionPath, key string) []session.SessionTrashArtifact {
+	return session.SessionTrashArtifacts(sessionPath, key)
+}
+
+func sessionLeaseHolderClass(info *agent.SessionLeaseInfo, alive func(int) bool) string {
+	return session.SessionLeaseHolderClass(info, alive)
+}
+
+// session_trash_reconcile.go 随迁后 main 消费面
+func trashSessionArtifactsWithGuard(dir, sessionPath, key string, guard *agent.SessionRemovalGuard) error {
+	return session.TrashSessionArtifactsWithGuard(dir, sessionPath, key, guard)
+}
+
+func reconcileDesktopTrashSessionArtifacts(dir, sessionPath, key string) error {
+	return session.ReconcileDesktopTrashSessionArtifacts(dir, sessionPath, key)
+}
+
+// session_titles_read.go 随迁后 main 消费面（recovery/topic/tabs 四文件零改动）
+func loadSessionTitles(dir string) map[string]string { return session.LoadSessionTitles(dir) }
+
+func loadSessionTitlesWithError(dir string) (map[string]string, error) {
+	return session.LoadSessionTitlesWithError(dir)
+}
+
+// ── S2 白盒过渡导出面随件（tl2010e 先例：测试缝导出，C/F1 批测试迁入时随壳回收）──
+
+func deleteSessionFile(dir, sessionPath string) error {
+	return session.DeleteSessionFile(dir, sessionPath)
+}
+
+func setSessionTitle(dir, sessionPath, title string) error {
+	return session.SetSessionTitle(dir, sessionPath, title)
+}
+
+func recordSessionPlannerDisplay(dir, sessionPath, userContent string, messages []tabcore.HistoryMessage) error {
+	return session.RecordSessionPlannerDisplay(dir, sessionPath, userContent, messages)
+}
+
+func listTrashedSessionFiles(dir string) ([]string, error) {
+	return session.ListTrashedSessionFiles(dir)
+}
+
+func saveSessionPlannerDisplays(dir string, m sessionPlannerDisplayMap) error {
+	return session.SaveSessionPlannerDisplays(dir, m)
+}
+
+func resolveSessionDisplay(dir, sessionPath, content string) string {
+	return session.ResolveSessionDisplay(dir, sessionPath, content)
+}
+
+func copyAndRemove(src, dst string) error { return session.CopyAndRemove(src, dst) }
+
+func sessionLeaseHealCandidate(sessionPath string, cause error) bool {
+	return session.SessionLeaseHealCandidate(sessionPath, cause)
+}
+
+func sessionDisplayPath(dir string) string { return session.SessionDisplayPath(dir) }
+
+func saveSessionTitles(dir string, m map[string]string) error {
+	return session.SaveSessionTitles(dir, m)
+}
+
+func trashSessionArtifactsBeforeMove(dir, sessionPath, key string, beforeMove func()) error {
+	return session.TrashSessionArtifactsBeforeMove(dir, sessionPath, key, beforeMove)
+}
+
+func sessionLeaseHolderLogAttrsWithEvidence(info *agent.SessionLeaseInfo, evidence []agent.SessionLockHolderEvidence) []any {
+	return session.SessionLeaseHolderLogAttrsWithEvidence(info, evidence)
+}
+
+func sessionLeaseHolderBlock(class string, info *agent.SessionLeaseInfo) string {
+	return session.SessionLeaseHolderBlock(class, info)
+}
+
+func sessionLeaseBusyClassification(err error) error {
+	return session.SessionLeaseBusyClassification(err)
+}
+
+func saveSessionDisplays(dir string, m sessionDisplayMap) error {
+	return session.SaveSessionDisplays(dir, m)
+}
+
+func healUnidentifiedLeaseHolder(sessionPath string, cause error) (*agent.SessionRemovalGuard, error) {
+	return session.HealUnidentifiedLeaseHolder(sessionPath, cause)
+}
+
+func acquireSessionRemovalGuard(sessionPath string) (*agent.SessionRemovalGuard, error) {
+	return session.AcquireSessionRemovalGuard(sessionPath)
+}
+
+func trashedSessionDeletedAt(path string) int64 { return session.TrashedSessionDeletedAt(path) }
+
+func saveOrRemoveSessionPlannerDisplays(dir string, m sessionPlannerDisplayMap) error {
+	return session.SaveOrRemoveSessionPlannerDisplays(dir, m)
+}
+
+func pruneSessionDisplays(dir string, protected map[string]struct{}) error {
+	return session.PruneSessionDisplays(dir, protected)
+}
+
+func pruneSessionPlannerDisplays(dir string, protected map[string]struct{}) error {
+	return session.PruneSessionPlannerDisplays(dir, protected)
+}
+
+func copyDir(src, dst string, mode os.FileMode) error { return session.CopyDir(src, dst, mode) }
+
+func copyFile(src, dst string, mode os.FileMode) error { return session.CopyFile(src, dst, mode) }
+
+func copySymlink(src, dst string) error { return session.CopySymlink(src, dst) }
+
+func copyPath(src, dst string) error { return session.CopyPath(src, dst) }
+
+func resetPlannerDisplayCacheForTest() { session.ResetPlannerDisplayCacheForTest() }
+
+func loadCachedSessionPlannerDisplays(dir string) session.SessionPlannerDisplayMap {
+	return session.LoadCachedSessionPlannerDisplays(dir)
+}
+
+func invalidateSessionPlannerDisplayCache(dir string) {
+	session.InvalidateSessionPlannerDisplayCache(dir)
+}
+
+// sessionTrashArtifact 类型别名（tl1442ext 测试字面量构造用）。
+type sessionTrashArtifact = session.SessionTrashArtifact
+
+// session_restore.go 随迁后 main 消费面（app_session_files/留根测试零改动）
+func restoreTrashedSessionFile(dir, path string) error {
+	return session.RestoreTrashedSessionFile(dir, path)
+}
+
+func SessionPlannerDisplayTurns(dir, sessionPath string) []session.PlannerDisplayTurn {
+	return session.SessionPlannerDisplayTurns(dir, sessionPath)
+}
+
+func reconcileDesktopCleanupPendingLocked(dir string) error {
+	return session.ReconcileDesktopCleanupPendingLocked(dir)
+}

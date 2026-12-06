@@ -1,4 +1,6 @@
-package main
+package session
+
+// 迁移自根（tl2011 S2 测试随迁：域逻辑测试随主体入包，tl1942 §7-3 选项③）。
 
 import (
 	"encoding/json"
@@ -7,6 +9,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"reasonix/desktop/internal/desktop/tabcore"
 	"strings"
 	"sync"
 	"testing"
@@ -17,32 +20,11 @@ import (
 	"reasonix/internal/store"
 )
 
-func occupyReadFileWithTimeoutSlots(t *testing.T) func() {
-	t.Helper()
-	filled := 0
-	for filled < cap(readFileWithTimeoutSlots) {
-		readFileWithTimeoutSlots <- struct{}{}
-		filled++
-	}
-	released := false
-	release := func() {
-		if released {
-			return
-		}
-		released = true
-		for range filled {
-			<-readFileWithTimeoutSlots
-		}
-	}
-	t.Cleanup(release)
-	return release
-}
-
-// loadSessionTitles
+// LoadSessionTitles
 
 func TestLoadSessionTitlesMissing(t *testing.T) {
 	dir := t.TempDir()
-	m := loadSessionTitles(dir)
+	m := LoadSessionTitles(dir)
 	if len(m) != 0 {
 		t.Errorf("missing file should return empty map, got %v", m)
 	}
@@ -50,8 +32,8 @@ func TestLoadSessionTitlesMissing(t *testing.T) {
 
 func TestLoadSessionTitlesCorrupt(t *testing.T) {
 	dir := t.TempDir()
-	os.WriteFile(sessionTitlesPath(dir), []byte(`{not json`), 0o644)
-	m := loadSessionTitles(dir)
+	os.WriteFile(SessionTitlesPath(dir), []byte(`{not json`), 0o644)
+	m := LoadSessionTitles(dir)
 	if len(m) != 0 {
 		t.Errorf("corrupt file should return empty map, got %v", m)
 	}
@@ -61,23 +43,23 @@ func TestLoadSessionTitlesValid(t *testing.T) {
 	dir := t.TempDir()
 	data := map[string]string{"session-1.jsonl": "My Session", "session-2.jsonl": "Another"}
 	b, _ := json.Marshal(data)
-	os.WriteFile(sessionTitlesPath(dir), b, 0o644)
-	m := loadSessionTitles(dir)
+	os.WriteFile(SessionTitlesPath(dir), b, 0o644)
+	m := LoadSessionTitles(dir)
 	if m["session-1.jsonl"] != "My Session" || m["session-2.jsonl"] != "Another" {
 		t.Errorf("loaded = %v", m)
 	}
 }
 
-// saveSessionTitles
+// SaveSessionTitles
 
 func TestSaveSessionTitlesCreatesDir(t *testing.T) {
 	dir := filepath.Join(t.TempDir(), "nested", "sessions")
 	m := map[string]string{"a.jsonl": "title A"}
-	if err := saveSessionTitles(dir, m); err != nil {
+	if err := SaveSessionTitles(dir, m); err != nil {
 		t.Fatalf("save: %v", err)
 	}
 	// Verify file exists and is valid JSON.
-	b, err := os.ReadFile(sessionTitlesPath(dir))
+	b, err := os.ReadFile(SessionTitlesPath(dir))
 	if err != nil {
 		t.Fatalf("read: %v", err)
 	}
@@ -93,35 +75,35 @@ func TestSaveSessionTitlesCreatesDir(t *testing.T) {
 func TestSaveSessionTitlesRoundTrip(t *testing.T) {
 	dir := t.TempDir()
 	original := map[string]string{"s1.jsonl": "First", "s2.jsonl": "Second"}
-	if err := saveSessionTitles(dir, original); err != nil {
+	if err := SaveSessionTitles(dir, original); err != nil {
 		t.Fatalf("save: %v", err)
 	}
-	loaded := loadSessionTitles(dir)
+	loaded := LoadSessionTitles(dir)
 	if loaded["s1.jsonl"] != "First" || loaded["s2.jsonl"] != "Second" {
 		t.Errorf("round-trip = %v", loaded)
 	}
 }
 
-// setSessionTitle
+// SetSessionTitle
 
 func TestSetSessionTitle(t *testing.T) {
 	dir := t.TempDir()
 	sessionPath := filepath.Join(dir, "my-session.jsonl")
 
 	// Set a title.
-	if err := setSessionTitle(dir, sessionPath, "Custom Title"); err != nil {
+	if err := SetSessionTitle(dir, sessionPath, "Custom Title"); err != nil {
 		t.Fatalf("set: %v", err)
 	}
-	m := loadSessionTitles(dir)
+	m := LoadSessionTitles(dir)
 	if m["my-session.jsonl"] != "Custom Title" {
 		t.Errorf("title = %q", m["my-session.jsonl"])
 	}
 
 	// Clear the title (empty string).
-	if err := setSessionTitle(dir, sessionPath, ""); err != nil {
+	if err := SetSessionTitle(dir, sessionPath, ""); err != nil {
 		t.Fatalf("clear: %v", err)
 	}
-	m = loadSessionTitles(dir)
+	m = LoadSessionTitles(dir)
 	if _, ok := m["my-session.jsonl"]; ok {
 		t.Error("cleared title should be removed from map")
 	}
@@ -130,37 +112,16 @@ func TestSetSessionTitle(t *testing.T) {
 func TestSetSessionTitleTrimsWhitespace(t *testing.T) {
 	dir := t.TempDir()
 	sessionPath := filepath.Join(dir, "s.jsonl")
-	if err := setSessionTitle(dir, sessionPath, "  trimmed  "); err != nil {
+	if err := SetSessionTitle(dir, sessionPath, "  trimmed  "); err != nil {
 		t.Fatalf("set: %v", err)
 	}
-	m := loadSessionTitles(dir)
+	m := LoadSessionTitles(dir)
 	if m["s.jsonl"] != "trimmed" {
 		t.Errorf("title = %q, want trimmed", m["s.jsonl"])
 	}
 }
 
-func TestSetSessionTitlePreservesExistingTitlesWhenTimedReadSlotsFull(t *testing.T) {
-	dir := t.TempDir()
-	if err := saveSessionTitles(dir, map[string]string{"old.jsonl": "Old"}); err != nil {
-		t.Fatalf("save old title: %v", err)
-	}
-	sessionPath := filepath.Join(dir, "new.jsonl")
-	release := occupyReadFileWithTimeoutSlots(t)
-	if err := setSessionTitle(dir, sessionPath, "New"); err != nil {
-		t.Fatalf("setSessionTitle: %v", err)
-	}
-	release()
-
-	m := loadSessionTitles(dir)
-	if got := m["old.jsonl"]; got != "Old" {
-		t.Fatalf("old title = %q, want Old (all titles: %v)", got, m)
-	}
-	if got := m["new.jsonl"]; got != "New" {
-		t.Fatalf("new title = %q, want New (all titles: %v)", got, m)
-	}
-}
-
-// deleteSessionFile
+// DeleteSessionFile
 
 func TestDeleteSessionFile(t *testing.T) {
 	dir := t.TempDir()
@@ -200,24 +161,24 @@ func TestDeleteSessionFile(t *testing.T) {
 	}
 
 	// Set a title first.
-	setSessionTitle(dir, sessionPath, "My Title")
-	if err := recordSessionDisplay(dir, sessionPath, "expanded prompt", "[Pasted text #1 · 5 lines]"); err != nil {
+	SetSessionTitle(dir, sessionPath, "My Title")
+	if err := RecordSessionDisplay(dir, sessionPath, "expanded prompt", "[Pasted text #1 · 5 lines]"); err != nil {
 		t.Fatalf("record display: %v", err)
 	}
 
-	if err := deleteSessionFile(dir, sessionPath); err != nil {
+	if err := DeleteSessionFile(dir, sessionPath); err != nil {
 		t.Fatalf("delete: %v", err)
 	}
-	trashPath := filepath.Join(dir, sessionTrashDir, "session.jsonl", "session.jsonl")
+	trashPath := filepath.Join(dir, SessionTrashDir, "session.jsonl", "session.jsonl")
 	trashMetaPath := trashPath + ".meta"
-	trashGoalPath := filepath.Join(dir, sessionTrashDir, "session.jsonl", "session.goal-state.json")
-	trashEventLogPath := filepath.Join(dir, sessionTrashDir, "session.jsonl", "session.events.jsonl")
-	trashEventIndexPath := filepath.Join(dir, sessionTrashDir, "session.jsonl", "session.event-index.json")
-	trashConflictLogPath := filepath.Join(dir, sessionTrashDir, "session.jsonl", "session.conflicts.jsonl")
-	trashRecoveryPath := filepath.Join(dir, sessionTrashDir, "session.jsonl", "session.recovery.json")
-	trashTelemetryPath := filepath.Join(dir, sessionTrashDir, "session.jsonl", "session.jsonl.telemetry.json")
-	trashCkptDir := filepath.Join(dir, sessionTrashDir, "session.jsonl", "session.ckpt")
-	trashJobsDir := filepath.Join(dir, sessionTrashDir, "session.jsonl", "session.jobs")
+	trashGoalPath := filepath.Join(dir, SessionTrashDir, "session.jsonl", "session.goal-state.json")
+	trashEventLogPath := filepath.Join(dir, SessionTrashDir, "session.jsonl", "session.events.jsonl")
+	trashEventIndexPath := filepath.Join(dir, SessionTrashDir, "session.jsonl", "session.event-index.json")
+	trashConflictLogPath := filepath.Join(dir, SessionTrashDir, "session.jsonl", "session.conflicts.jsonl")
+	trashRecoveryPath := filepath.Join(dir, SessionTrashDir, "session.jsonl", "session.recovery.json")
+	trashTelemetryPath := filepath.Join(dir, SessionTrashDir, "session.jsonl", "session.jsonl.telemetry.json")
+	trashCkptDir := filepath.Join(dir, SessionTrashDir, "session.jsonl", "session.ckpt")
+	trashJobsDir := filepath.Join(dir, SessionTrashDir, "session.jsonl", "session.jobs")
 
 	// File should be moved out of the active session list.
 	if _, err := os.Stat(sessionPath); !os.IsNotExist(err) {
@@ -284,9 +245,9 @@ func TestDeleteSessionFile(t *testing.T) {
 		t.Fatalf("session telemetry should be in trash: %v", err)
 	}
 	for _, p := range []string{
-		filepath.Join(dir, sessionTrashDir, "session.jsonl", "session.jsonl.lock"),
-		filepath.Join(dir, sessionTrashDir, "session.jsonl", "session.jsonl.lease.lock"),
-		filepath.Join(dir, sessionTrashDir, "session.jsonl", "session.jsonl.lease.json"),
+		filepath.Join(dir, SessionTrashDir, "session.jsonl", "session.jsonl.lock"),
+		filepath.Join(dir, SessionTrashDir, "session.jsonl", "session.jsonl.lease.lock"),
+		filepath.Join(dir, SessionTrashDir, "session.jsonl", "session.jsonl.lease.json"),
 	} {
 		if _, err := os.Stat(p); !os.IsNotExist(err) {
 			t.Fatalf("ephemeral session artifact should not be moved to trash: %s (err=%v)", p, err)
@@ -299,11 +260,11 @@ func TestDeleteSessionFile(t *testing.T) {
 		t.Fatalf("session jobs should be in trash: %v", err)
 	}
 	// Title/display should be retained until permanent deletion.
-	m := loadSessionTitles(dir)
+	m := LoadSessionTitles(dir)
 	if m["session.jsonl"] != "My Title" {
 		t.Errorf("title should be retained in trash, got %q", m["session.jsonl"])
 	}
-	if got := resolveSessionDisplay(dir, sessionPath, "expanded prompt"); got != "[Pasted text #1 · 5 lines]" {
+	if got := ResolveSessionDisplay(dir, sessionPath, "expanded prompt"); got != "[Pasted text #1 · 5 lines]" {
 		t.Errorf("display sidecar should be retained in trash, got %q", got)
 	}
 }
@@ -324,12 +285,12 @@ func TestReconcileDesktopCleanupPendingDeleteMovesArtifactsToTrash(t *testing.T)
 		t.Fatal(err)
 	}
 
-	if err := reconcileDesktopCleanupPendingLocked(dir); err != nil {
-		t.Fatalf("reconcileDesktopCleanupPendingLocked: %v", err)
+	if err := ReconcileDesktopCleanupPendingLocked(dir); err != nil {
+		t.Fatalf("ReconcileDesktopCleanupPendingLocked: %v", err)
 	}
 
-	trashPath := filepath.Join(dir, sessionTrashDir, "pending.jsonl", "pending.jsonl")
-	trashJobsDir := filepath.Join(dir, sessionTrashDir, "pending.jsonl", "pending.jobs")
+	trashPath := filepath.Join(dir, SessionTrashDir, "pending.jsonl", "pending.jsonl")
+	trashJobsDir := filepath.Join(dir, SessionTrashDir, "pending.jsonl", "pending.jobs")
 	for _, p := range []string{
 		trashPath,
 		filepath.Join(trashJobsDir, "job.log"),
@@ -351,7 +312,7 @@ func TestReconcileDesktopCleanupPendingDeleteReusesExistingTrashDir(t *testing.T
 	if err := os.WriteFile(sessionPath, []byte(`{"role":"user","content":"partial"}`+"\n"), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	itemDir := filepath.Join(sessionTrashPath(dir), "partial.jsonl")
+	itemDir := filepath.Join(SessionTrashPath(dir), "partial.jsonl")
 	if err := os.MkdirAll(itemDir, 0o755); err != nil {
 		t.Fatal(err)
 	}
@@ -359,8 +320,8 @@ func TestReconcileDesktopCleanupPendingDeleteReusesExistingTrashDir(t *testing.T
 		t.Fatal(err)
 	}
 
-	if err := reconcileDesktopCleanupPendingLocked(dir); err != nil {
-		t.Fatalf("reconcileDesktopCleanupPendingLocked: %v", err)
+	if err := ReconcileDesktopCleanupPendingLocked(dir); err != nil {
+		t.Fatalf("ReconcileDesktopCleanupPendingLocked: %v", err)
 	}
 
 	if _, err := os.Stat(filepath.Join(itemDir, "partial.jsonl")); err != nil {
@@ -400,7 +361,7 @@ func TestReconcileDesktopCleanupPendingDeleteMovesRemainingSidecars(t *testing.T
 	}
 	ref := "sa_20260102_030405_000000000_aabbccddeeff"
 	writeSubagentArtifact(t, dir, ref, agent.BranchID(sessionPath))
-	itemDir := filepath.Join(sessionTrashPath(dir), "sidecars.jsonl")
+	itemDir := filepath.Join(SessionTrashPath(dir), "sidecars.jsonl")
 	if err := os.MkdirAll(itemDir, 0o755); err != nil {
 		t.Fatal(err)
 	}
@@ -411,8 +372,8 @@ func TestReconcileDesktopCleanupPendingDeleteMovesRemainingSidecars(t *testing.T
 		t.Fatal(err)
 	}
 
-	if err := reconcileDesktopCleanupPendingLocked(dir); err != nil {
-		t.Fatalf("reconcileDesktopCleanupPendingLocked: %v", err)
+	if err := ReconcileDesktopCleanupPendingLocked(dir); err != nil {
+		t.Fatalf("ReconcileDesktopCleanupPendingLocked: %v", err)
 	}
 
 	for _, p := range []string{
@@ -451,7 +412,7 @@ func TestDeleteSessionFileMovesOwnedSubagentsToTrash(t *testing.T) {
 	writeSubagentArtifact(t, dir, "sa_20260102_030405_000000000_aabbccddeeff", agent.BranchID(sessionPath))
 	writeSubagentArtifact(t, dir, "sa_20260102_030405_000000000_112233445566", "other-parent")
 
-	if err := deleteSessionFile(dir, sessionPath); err != nil {
+	if err := DeleteSessionFile(dir, sessionPath); err != nil {
 		t.Fatalf("delete: %v", err)
 	}
 
@@ -463,7 +424,7 @@ func TestDeleteSessionFileMovesOwnedSubagentsToTrash(t *testing.T) {
 	if _, err := os.Stat(ownedMeta); !os.IsNotExist(err) {
 		t.Fatalf("owned subagent meta should be moved out of active dir, stat err = %v", err)
 	}
-	trashSubagentDir := filepath.Join(dir, sessionTrashDir, "session.jsonl", "subagents")
+	trashSubagentDir := filepath.Join(dir, SessionTrashDir, "session.jsonl", "subagents")
 	if _, err := os.Stat(filepath.Join(trashSubagentDir, "sa_20260102_030405_000000000_aabbccddeeff.jsonl")); err != nil {
 		t.Fatalf("owned subagent jsonl should be in trash: %v", err)
 	}
@@ -483,13 +444,13 @@ func TestDeleteSessionFileNoTitle(t *testing.T) {
 	sessionPath := filepath.Join(dir, "no-title.jsonl")
 	os.WriteFile(sessionPath, []byte("data"), 0o644)
 
-	if err := deleteSessionFile(dir, sessionPath); err != nil {
+	if err := DeleteSessionFile(dir, sessionPath); err != nil {
 		t.Fatalf("delete: %v", err)
 	}
 	if _, err := os.Stat(sessionPath); !os.IsNotExist(err) {
 		t.Error("session file should be removed from active sessions")
 	}
-	if _, err := os.Stat(filepath.Join(dir, sessionTrashDir, "no-title.jsonl", "no-title.jsonl")); err != nil {
+	if _, err := os.Stat(filepath.Join(dir, SessionTrashDir, "no-title.jsonl", "no-title.jsonl")); err != nil {
 		t.Fatalf("session file should be in trash: %v", err)
 	}
 }
@@ -541,11 +502,11 @@ func TestRestoreTrashedSessionFile(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(jobsDir, "bash-1.log"), []byte("output"), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	if err := setSessionTitle(dir, sessionPath, "My Title"); err != nil {
+	if err := SetSessionTitle(dir, sessionPath, "My Title"); err != nil {
 		t.Fatal(err)
 	}
 
-	if err := deleteSessionFile(dir, sessionPath); err != nil {
+	if err := DeleteSessionFile(dir, sessionPath); err != nil {
 		t.Fatalf("trash: %v", err)
 	}
 	// The raw salvage sidecar holds session content; deletion must move it out
@@ -554,11 +515,11 @@ func TestRestoreTrashedSessionFile(t *testing.T) {
 	if _, err := os.Stat(damagedPath); !os.IsNotExist(err) {
 		t.Fatalf("damaged salvage sidecar should leave the live dir on delete, stat err = %v", err)
 	}
-	trashPath := filepath.Join(dir, sessionTrashDir, "session.jsonl", "session.jsonl")
-	if _, err := os.Stat(filepath.Join(dir, sessionTrashDir, "session.jsonl", "session.events.jsonl.damaged")); err != nil {
+	trashPath := filepath.Join(dir, SessionTrashDir, "session.jsonl", "session.jsonl")
+	if _, err := os.Stat(filepath.Join(dir, SessionTrashDir, "session.jsonl", "session.events.jsonl.damaged")); err != nil {
 		t.Fatalf("damaged salvage sidecar should be in the trash: %v", err)
 	}
-	if err := restoreTrashedSessionFile(dir, trashPath); err != nil {
+	if err := RestoreTrashedSessionFile(dir, trashPath); err != nil {
 		t.Fatalf("restore: %v", err)
 	}
 
@@ -595,7 +556,7 @@ func TestRestoreTrashedSessionFile(t *testing.T) {
 	if _, err := os.Stat(filepath.Dir(trashPath)); !os.IsNotExist(err) {
 		t.Fatalf("trash item should be removed after restore, stat err = %v", err)
 	}
-	if got := loadSessionTitles(dir)["session.jsonl"]; got != "My Title" {
+	if got := LoadSessionTitles(dir)["session.jsonl"]; got != "My Title" {
 		t.Fatalf("title should survive restore, got %q", got)
 	}
 }
@@ -606,15 +567,15 @@ func TestRestoreTrashedSessionFileWithEmptyLiveStub(t *testing.T) {
 	if err := os.WriteFile(sessionPath, []byte("data"), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	if err := deleteSessionFile(dir, sessionPath); err != nil {
+	if err := DeleteSessionFile(dir, sessionPath); err != nil {
 		t.Fatalf("trash: %v", err)
 	}
-	trashPath := filepath.Join(dir, sessionTrashDir, filepath.Base(sessionPath), filepath.Base(sessionPath))
+	trashPath := filepath.Join(dir, SessionTrashDir, filepath.Base(sessionPath), filepath.Base(sessionPath))
 	if err := os.WriteFile(sessionPath, nil, 0o644); err != nil {
 		t.Fatalf("write live stub: %v", err)
 	}
 
-	if err := restoreTrashedSessionFile(dir, trashPath); err != nil {
+	if err := RestoreTrashedSessionFile(dir, trashPath); err != nil {
 		t.Fatalf("restore should replace empty live stub: %v", err)
 	}
 	if got, err := os.ReadFile(sessionPath); err != nil || string(got) != "data" {
@@ -631,18 +592,18 @@ func TestRestoreTrashedSessionFileFromUniqueTrashItem(t *testing.T) {
 	if err := os.WriteFile(sessionPath, []byte(`{"role":"user","content":"old"}`+"\n"), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	if err := deleteSessionFile(dir, sessionPath); err != nil {
+	if err := DeleteSessionFile(dir, sessionPath); err != nil {
 		t.Fatalf("trash old: %v", err)
 	}
-	fixedTrashPath := filepath.Join(dir, sessionTrashDir, filepath.Base(sessionPath), filepath.Base(sessionPath))
+	fixedTrashPath := filepath.Join(dir, SessionTrashDir, filepath.Base(sessionPath), filepath.Base(sessionPath))
 	if err := os.WriteFile(sessionPath, []byte(`{"role":"user","content":"new"}`+"\n"), 0o644); err != nil {
 		t.Fatalf("write new live session: %v", err)
 	}
-	if err := deleteSessionFile(dir, sessionPath); err != nil {
+	if err := DeleteSessionFile(dir, sessionPath); err != nil {
 		t.Fatalf("trash new with fixed trash conflict: %v", err)
 	}
 
-	trashed, err := listTrashedSessionFiles(dir)
+	trashed, err := ListTrashedSessionFiles(dir)
 	if err != nil {
 		t.Fatalf("list trash: %v", err)
 	}
@@ -656,7 +617,7 @@ func TestRestoreTrashedSessionFileFromUniqueTrashItem(t *testing.T) {
 	if uniqueTrashPath == "" {
 		t.Fatalf("unique trash path not listed, got %#v", trashed)
 	}
-	if err := restoreTrashedSessionFile(dir, uniqueTrashPath); err != nil {
+	if err := RestoreTrashedSessionFile(dir, uniqueTrashPath); err != nil {
 		t.Fatalf("restore unique trash item: %v", err)
 	}
 	if got, err := os.ReadFile(sessionPath); err != nil || !strings.Contains(string(got), "new") {
@@ -676,7 +637,7 @@ func TestValidateSessionTrashTargetKeepsDiscardableLiveStub(t *testing.T) {
 	if err := os.WriteFile(sessionPath, nil, 0o644); err != nil {
 		t.Fatalf("write live stub: %v", err)
 	}
-	trashPath := filepath.Join(dir, sessionTrashDir, filepath.Base(sessionPath), filepath.Base(sessionPath))
+	trashPath := filepath.Join(dir, SessionTrashDir, filepath.Base(sessionPath), filepath.Base(sessionPath))
 	if err := os.MkdirAll(filepath.Dir(trashPath), 0o755); err != nil {
 		t.Fatalf("create trash dir: %v", err)
 	}
@@ -684,8 +645,8 @@ func TestValidateSessionTrashTargetKeepsDiscardableLiveStub(t *testing.T) {
 		t.Fatalf("write trash session: %v", err)
 	}
 
-	if err := validateSessionTrashTarget(dir, sessionPath, filepath.Base(sessionPath)); err != nil {
-		t.Fatalf("validateSessionTrashTarget: %v", err)
+	if err := ValidateSessionTrashTarget(dir, sessionPath, filepath.Base(sessionPath)); err != nil {
+		t.Fatalf("ValidateSessionTrashTarget: %v", err)
 	}
 	if _, err := os.Stat(sessionPath); err != nil {
 		t.Fatalf("validation should not remove live stub: %v", err)
@@ -701,15 +662,15 @@ func TestRestoreTrashedSessionFileRejectsNonEmptyLiveConflict(t *testing.T) {
 	if err := os.WriteFile(sessionPath, []byte("trash data"), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	if err := deleteSessionFile(dir, sessionPath); err != nil {
+	if err := DeleteSessionFile(dir, sessionPath); err != nil {
 		t.Fatalf("trash: %v", err)
 	}
-	trashPath := filepath.Join(dir, sessionTrashDir, filepath.Base(sessionPath), filepath.Base(sessionPath))
+	trashPath := filepath.Join(dir, SessionTrashDir, filepath.Base(sessionPath), filepath.Base(sessionPath))
 	if err := os.WriteFile(sessionPath, []byte(`{"role":"user","content":"live"}`+"\n"), 0o644); err != nil {
 		t.Fatalf("write live session: %v", err)
 	}
 
-	err := restoreTrashedSessionFile(dir, trashPath)
+	err := RestoreTrashedSessionFile(dir, trashPath)
 	if err == nil || !strings.Contains(err.Error(), "session already exists") {
 		t.Fatalf("restore conflict error = %v, want session already exists", err)
 	}
@@ -729,12 +690,12 @@ func TestRestoreTrashedSessionFileRestoresSubagents(t *testing.T) {
 	}
 	ref := "sa_20260102_030405_000000000_aabbccddeeff"
 	writeSubagentArtifact(t, dir, ref, agent.BranchID(sessionPath))
-	if err := deleteSessionFile(dir, sessionPath); err != nil {
+	if err := DeleteSessionFile(dir, sessionPath); err != nil {
 		t.Fatalf("trash: %v", err)
 	}
 
-	trashPath := filepath.Join(dir, sessionTrashDir, "session.jsonl", "session.jsonl")
-	if err := restoreTrashedSessionFile(dir, trashPath); err != nil {
+	trashPath := filepath.Join(dir, SessionTrashDir, "session.jsonl", "session.jsonl")
+	if err := RestoreTrashedSessionFile(dir, trashPath); err != nil {
 		t.Fatalf("restore: %v", err)
 	}
 
@@ -754,7 +715,7 @@ func TestRestoreTrashedSessionFileRejectsSubagentConflict(t *testing.T) {
 	}
 	ref := "sa_20260102_030405_000000000_aabbccddeeff"
 	writeSubagentArtifact(t, dir, ref, agent.BranchID(sessionPath))
-	if err := deleteSessionFile(dir, sessionPath); err != nil {
+	if err := DeleteSessionFile(dir, sessionPath); err != nil {
 		t.Fatalf("trash: %v", err)
 	}
 	if err := os.MkdirAll(filepath.Join(dir, "subagents"), 0o755); err != nil {
@@ -764,8 +725,8 @@ func TestRestoreTrashedSessionFileRejectsSubagentConflict(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	trashPath := filepath.Join(dir, sessionTrashDir, "session.jsonl", "session.jsonl")
-	if err := restoreTrashedSessionFile(dir, trashPath); err == nil {
+	trashPath := filepath.Join(dir, SessionTrashDir, "session.jsonl", "session.jsonl")
+	if err := RestoreTrashedSessionFile(dir, trashPath); err == nil {
 		t.Fatal("restore should fail on subagent conflict")
 	}
 	if _, err := os.Stat(trashPath); err != nil {
@@ -791,25 +752,25 @@ func TestPurgeTrashedSessionFile(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(jobsDir, "bash-1.log"), []byte("output"), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	if err := setSessionTitle(dir, sessionPath, "My Title"); err != nil {
+	if err := SetSessionTitle(dir, sessionPath, "My Title"); err != nil {
 		t.Fatal(err)
 	}
-	if err := recordSessionDisplay(dir, sessionPath, "expanded prompt", "[Pasted text #1 · 5 lines]"); err != nil {
+	if err := RecordSessionDisplay(dir, sessionPath, "expanded prompt", "[Pasted text #1 · 5 lines]"); err != nil {
 		t.Fatal(err)
 	}
-	if err := recordSessionPlannerDisplay(dir, sessionPath, "prompt", []HistoryMessage{{
+	if err := RecordSessionPlannerDisplay(dir, sessionPath, "prompt", []tabcore.HistoryMessage{{
 		Role: "tool", ToolName: "read_file", Content: "sensitive cancelled output",
 	}}); err != nil {
 		t.Fatal(err)
 	}
-	if err := deleteSessionFile(dir, sessionPath); err != nil {
+	if err := DeleteSessionFile(dir, sessionPath); err != nil {
 		t.Fatalf("trash: %v", err)
 	}
-	if got := sessionPlannerDisplayTurns(dir, sessionPath); len(got) != 1 {
+	if got := SessionPlannerDisplayTurns(dir, sessionPath); len(got) != 1 {
 		t.Fatalf("planner display should remain available while session is in trash: %+v", got)
 	}
-	trashPath := filepath.Join(dir, sessionTrashDir, "session.jsonl", "session.jsonl")
-	if err := purgeTrashedSessionFile(dir, trashPath); err != nil {
+	trashPath := filepath.Join(dir, SessionTrashDir, "session.jsonl", "session.jsonl")
+	if err := PurgeTrashedSessionFile(dir, trashPath); err != nil {
 		t.Fatalf("purge: %v", err)
 	}
 	if _, err := os.Stat(filepath.Dir(trashPath)); !os.IsNotExist(err) {
@@ -824,13 +785,13 @@ func TestPurgeTrashedSessionFile(t *testing.T) {
 	if _, err := os.Stat(telemetryPath); !os.IsNotExist(err) {
 		t.Fatalf("session telemetry should be removed after purge, stat err = %v", err)
 	}
-	if _, ok := loadSessionTitles(dir)["session.jsonl"]; ok {
+	if _, ok := LoadSessionTitles(dir)["session.jsonl"]; ok {
 		t.Fatal("title should be removed after purge")
 	}
-	if got := resolveSessionDisplay(dir, sessionPath, "expanded prompt"); got != "expanded prompt" {
+	if got := ResolveSessionDisplay(dir, sessionPath, "expanded prompt"); got != "expanded prompt" {
 		t.Fatalf("display sidecar should be removed after purge, got %q", got)
 	}
-	if got := sessionPlannerDisplayTurns(dir, sessionPath); len(got) != 0 {
+	if got := SessionPlannerDisplayTurns(dir, sessionPath); len(got) != 0 {
 		t.Fatalf("planner display sidecar should be removed after purge: %+v", got)
 	}
 }
@@ -841,14 +802,14 @@ func TestPurgeTrashedSessionFileRemovesSubagents(t *testing.T) {
 	os.WriteFile(sessionPath, []byte("data"), 0o644)
 	ref := "sa_20260102_030405_000000000_aabbccddeeff"
 	writeSubagentArtifact(t, dir, ref, agent.BranchID(sessionPath))
-	if err := deleteSessionFile(dir, sessionPath); err != nil {
+	if err := DeleteSessionFile(dir, sessionPath); err != nil {
 		t.Fatalf("trash: %v", err)
 	}
-	trashPath := filepath.Join(dir, sessionTrashDir, "session.jsonl", "session.jsonl")
-	if err := purgeTrashedSessionFile(dir, trashPath); err != nil {
+	trashPath := filepath.Join(dir, SessionTrashDir, "session.jsonl", "session.jsonl")
+	if err := PurgeTrashedSessionFile(dir, trashPath); err != nil {
 		t.Fatalf("purge: %v", err)
 	}
-	if _, err := os.Stat(filepath.Join(dir, sessionTrashDir, "session.jsonl", "subagents", ref+".jsonl")); !os.IsNotExist(err) {
+	if _, err := os.Stat(filepath.Join(dir, SessionTrashDir, "session.jsonl", "subagents", ref+".jsonl")); !os.IsNotExist(err) {
 		t.Fatalf("trashed subagent should be removed by purge, stat err = %v", err)
 	}
 }
@@ -857,7 +818,7 @@ func TestListTrashedSessionFilesRejectsSymlinkEscape(t *testing.T) {
 	dir := t.TempDir()
 	outside := filepath.Join(t.TempDir(), "outside.jsonl")
 	os.WriteFile(outside, []byte("data"), 0o644)
-	itemDir := filepath.Join(dir, sessionTrashDir, "outside.jsonl")
+	itemDir := filepath.Join(dir, SessionTrashDir, "outside.jsonl")
 	if err := os.MkdirAll(itemDir, 0o755); err != nil {
 		t.Fatal(err)
 	}
@@ -865,7 +826,7 @@ func TestListTrashedSessionFilesRejectsSymlinkEscape(t *testing.T) {
 		t.Skipf("symlink unavailable: %v", err)
 	}
 
-	got, err := listTrashedSessionFiles(dir)
+	got, err := ListTrashedSessionFiles(dir)
 	if err != nil {
 		t.Fatalf("list trash: %v", err)
 	}
@@ -877,7 +838,7 @@ func TestListTrashedSessionFilesRejectsSymlinkEscape(t *testing.T) {
 func TestDeleteSessionFileMissing(t *testing.T) {
 	dir := t.TempDir()
 	// Deleting a non-existent file should not error.
-	if err := deleteSessionFile(dir, filepath.Join(dir, "missing.jsonl")); err != nil {
+	if err := DeleteSessionFile(dir, filepath.Join(dir, "missing.jsonl")); err != nil {
 		t.Fatalf("delete missing: %v", err)
 	}
 }
@@ -902,7 +863,7 @@ func TestRemoveDesktopSessionArtifactsRemovesOwnedSidecars(t *testing.T) {
 			t.Fatalf("write %s: %v", p, err)
 		}
 	}
-	if err := recordSessionDisplay(dir, sessionPath, "expanded prompt", "[Pasted text #1 · 2 lines]"); err != nil {
+	if err := RecordSessionDisplay(dir, sessionPath, "expanded prompt", "[Pasted text #1 · 2 lines]"); err != nil {
 		t.Fatalf("record display: %v", err)
 	}
 	ckptDir := store.SessionCheckpointDir(sessionPath)
@@ -920,8 +881,8 @@ func TestRemoveDesktopSessionArtifactsRemovesOwnedSidecars(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	if err := removeDesktopSessionArtifacts(sessionPath); err != nil {
-		t.Fatalf("removeDesktopSessionArtifacts: %v", err)
+	if err := RemoveDesktopSessionArtifacts(sessionPath); err != nil {
+		t.Fatalf("RemoveDesktopSessionArtifacts: %v", err)
 	}
 
 	for _, p := range []string{
@@ -943,7 +904,7 @@ func TestRemoveDesktopSessionArtifactsRemovesOwnedSidecars(t *testing.T) {
 			t.Fatalf("%s should be removed, stat err = %v", p, err)
 		}
 	}
-	if got := resolveSessionDisplay(dir, sessionPath, "expanded prompt"); got != "expanded prompt" {
+	if got := ResolveSessionDisplay(dir, sessionPath, "expanded prompt"); got != "expanded prompt" {
 		t.Fatalf("session display key should be removed, got %q", got)
 	}
 }
@@ -953,7 +914,7 @@ func TestDeleteSessionFileRejectsOutsideDir(t *testing.T) {
 	outside := filepath.Join(t.TempDir(), "outside.jsonl")
 	os.WriteFile(outside, []byte("data"), 0o644)
 
-	if err := deleteSessionFile(dir, outside); err == nil {
+	if err := DeleteSessionFile(dir, outside); err == nil {
 		t.Fatal("delete outside dir should fail")
 	}
 	if _, err := os.Stat(outside); err != nil {
@@ -966,7 +927,7 @@ func TestDeleteSessionFileRejectsNonJSONL(t *testing.T) {
 	path := filepath.Join(dir, "session.meta")
 	os.WriteFile(path, []byte("data"), 0o644)
 
-	if err := deleteSessionFile(dir, path); err == nil {
+	if err := DeleteSessionFile(dir, path); err == nil {
 		t.Fatal("delete non-jsonl should fail")
 	}
 	if _, err := os.Stat(path); err != nil {
@@ -983,7 +944,7 @@ func TestDeleteSessionFileRejectsSymlinkEscape(t *testing.T) {
 		t.Skipf("symlink unavailable: %v", err)
 	}
 
-	if err := deleteSessionFile(dir, link); err == nil {
+	if err := DeleteSessionFile(dir, link); err == nil {
 		t.Fatal("delete symlink escape should fail")
 	}
 	if _, err := os.Stat(outside); err != nil {
@@ -1000,7 +961,7 @@ func TestMovePathIfExistsCopyFallback(t *testing.T) {
 	dst := filepath.Join(dir, "dst.txt")
 
 	// Test normal move.
-	if err := movePathIfExists(src, dst); err != nil {
+	if err := MovePathIfExists(src, dst); err != nil {
 		t.Fatalf("move: %v", err)
 	}
 	if _, err := os.Stat(src); !os.IsNotExist(err) {
@@ -1011,19 +972,19 @@ func TestMovePathIfExistsCopyFallback(t *testing.T) {
 	}
 
 	// Test non-existent source is no-op.
-	if err := movePathIfExists(filepath.Join(dir, "missing.txt"), filepath.Join(dir, "other.txt")); err != nil {
+	if err := MovePathIfExists(filepath.Join(dir, "missing.txt"), filepath.Join(dir, "other.txt")); err != nil {
 		t.Fatalf("move missing: %v", err)
 	}
 }
 
 func TestCopyFallbackTreatsMissingSourceAsAlreadyMoved(t *testing.T) {
 	dir := t.TempDir()
-	if err := copyAndRemove(filepath.Join(dir, "missing.txt"), filepath.Join(dir, "dst.txt")); err != nil {
+	if err := CopyAndRemove(filepath.Join(dir, "missing.txt"), filepath.Join(dir, "dst.txt")); err != nil {
 		t.Fatalf("copy missing source: %v", err)
 	}
 
 	dstDir := filepath.Join(dir, "dst-dir")
-	if err := copyDir(filepath.Join(dir, "missing-dir"), dstDir, 0o755); err != nil {
+	if err := CopyDir(filepath.Join(dir, "missing-dir"), dstDir, 0o755); err != nil {
 		t.Fatalf("copy missing dir: %v", err)
 	}
 	if _, err := os.Stat(dstDir); !os.IsNotExist(err) {
@@ -1039,8 +1000,8 @@ func TestCopyFallbackRemovesPartialTargetWhenSourceVanishesMidCopy(t *testing.T)
 		t.Fatalf("write source: %v", err)
 	}
 
-	restore := copyPathFn
-	copyPathFn = func(copySrc, copyDst string) error {
+	restore := CopyPathFn
+	CopyPathFn = func(copySrc, copyDst string) error {
 		// Simulate the source vanishing mid-copy: a truncated destination has
 		// already been written when the copy fails.
 		if err := os.WriteFile(copyDst, []byte("session tra"), 0o644); err != nil {
@@ -1051,10 +1012,10 @@ func TestCopyFallbackRemovesPartialTargetWhenSourceVanishesMidCopy(t *testing.T)
 		}
 		return errors.New("simulated read failure")
 	}
-	t.Cleanup(func() { copyPathFn = restore })
+	t.Cleanup(func() { CopyPathFn = restore })
 
-	if err := copyAndRemove(src, dst); err != nil {
-		t.Fatalf("copyAndRemove should treat vanished source as already moved: %v", err)
+	if err := CopyAndRemove(src, dst); err != nil {
+		t.Fatalf("CopyAndRemove should treat vanished source as already moved: %v", err)
 	}
 	if _, err := os.Stat(dst); !os.IsNotExist(err) {
 		t.Fatalf("partial destination should be removed, stat err = %v", err)
@@ -1069,15 +1030,15 @@ func TestCopyFallbackKeepsErrorWhenSourceStillExists(t *testing.T) {
 		t.Fatalf("write source: %v", err)
 	}
 
-	restore := copyPathFn
+	restore := CopyPathFn
 	simulated := errors.New("simulated copy failure")
-	copyPathFn = func(copySrc, copyDst string) error {
+	CopyPathFn = func(copySrc, copyDst string) error {
 		return simulated
 	}
-	t.Cleanup(func() { copyPathFn = restore })
+	t.Cleanup(func() { CopyPathFn = restore })
 
-	if err := copyAndRemove(src, dst); !errors.Is(err, simulated) {
-		t.Fatalf("copyAndRemove error = %v, want simulated copy failure", err)
+	if err := CopyAndRemove(src, dst); !errors.Is(err, simulated) {
+		t.Fatalf("CopyAndRemove error = %v, want simulated copy failure", err)
 	}
 	if _, err := os.Stat(src); err != nil {
 		t.Fatalf("source should be untouched on real copy failure: %v", err)
@@ -1098,8 +1059,8 @@ func TestCopyAndRemoveDirectory(t *testing.T) {
 	}
 	dstDir := filepath.Join(dir, "dst")
 
-	if err := copyAndRemove(srcDir, dstDir); err != nil {
-		t.Fatalf("copyAndRemove: %v", err)
+	if err := CopyAndRemove(srcDir, dstDir); err != nil {
+		t.Fatalf("CopyAndRemove: %v", err)
 	}
 	if _, err := os.Stat(srcDir); !os.IsNotExist(err) {
 		t.Fatal("src dir should be removed")
@@ -1128,8 +1089,8 @@ func TestCopyAndRemoveDirectoryPreservesSymlinks(t *testing.T) {
 	}
 	dstDir := filepath.Join(dir, "dst")
 
-	if err := copyAndRemove(srcDir, dstDir); err != nil {
-		t.Fatalf("copyAndRemove: %v", err)
+	if err := CopyAndRemove(srcDir, dstDir); err != nil {
+		t.Fatalf("CopyAndRemove: %v", err)
 	}
 	if _, err := os.Stat(srcDir); !os.IsNotExist(err) {
 		t.Fatal("src dir should be removed")
@@ -1176,13 +1137,13 @@ func writeSubagentArtifact(t *testing.T, dir, ref, parentSession string) {
 	}
 }
 
-// sessionTitlesPath
+// SessionTitlesPath
 
 func TestSessionTitlesPath(t *testing.T) {
-	got := sessionTitlesPath("/sessions")
+	got := SessionTitlesPath("/sessions")
 	want := filepath.Join("/sessions", ".titles.json")
 	if got != want {
-		t.Errorf("sessionTitlesPath = %q, want %q", got, want)
+		t.Errorf("SessionTitlesPath = %q, want %q", got, want)
 	}
 }
 
@@ -1191,13 +1152,13 @@ func TestSessionDisplayRoundTrip(t *testing.T) {
 	sessionPath := filepath.Join(dir, "s.jsonl")
 	content := "prefix\n--- Begin [Pasted text #1 · 5 lines] ---\nfull text\n--- End [Pasted text #1 · 5 lines] ---"
 	display := "[Pasted text #1 · 5 lines]"
-	if err := recordSessionDisplay(dir, sessionPath, content, display); err != nil {
+	if err := RecordSessionDisplay(dir, sessionPath, content, display); err != nil {
 		t.Fatalf("record display: %v", err)
 	}
-	if got := resolveSessionDisplay(dir, sessionPath, content); got != display {
+	if got := ResolveSessionDisplay(dir, sessionPath, content); got != display {
 		t.Fatalf("display = %q, want %q", got, display)
 	}
-	if got := resolveSessionDisplay(dir, sessionPath, "other"); got != "other" {
+	if got := ResolveSessionDisplay(dir, sessionPath, "other"); got != "other" {
 		t.Fatalf("unknown content should pass through, got %q", got)
 	}
 }
@@ -1214,7 +1175,7 @@ func TestRecordSessionPlannerDisplayConcurrentPreservesEverySession(t *testing.T
 			defer wg.Done()
 			<-start
 			path := filepath.Join(dir, fmt.Sprintf("session-%02d.jsonl", i))
-			errs <- recordSessionPlannerDisplay(dir, path, fmt.Sprintf("prompt-%02d", i), []HistoryMessage{{
+			errs <- RecordSessionPlannerDisplay(dir, path, fmt.Sprintf("prompt-%02d", i), []tabcore.HistoryMessage{{
 				Role: "assistant", Content: fmt.Sprintf("answer-%02d", i),
 			}})
 		}(i)
@@ -1228,7 +1189,7 @@ func TestRecordSessionPlannerDisplayConcurrentPreservesEverySession(t *testing.T
 		}
 	}
 
-	got := loadSessionPlannerDisplays(dir)
+	got := LoadSessionPlannerDisplays(dir)
 	if len(got) != writers {
 		t.Fatalf("planner display sessions = %d, want %d", len(got), writers)
 	}
@@ -1243,7 +1204,7 @@ func TestRecordSessionPlannerDisplayConcurrentPreservesEverySession(t *testing.T
 func TestRecordSessionPlannerDisplayCrossProcessPreservesEverySession(t *testing.T) {
 	if role := os.Getenv("REASONIX_PLANNER_DISPLAY_HELPER"); role != "" {
 		dir := os.Getenv("REASONIX_PLANNER_DISPLAY_DIR")
-		sessionPlannerDisplayExternalLockTimeout = 5 * time.Second
+		SessionPlannerDisplayExternalLockTimeout = 5 * time.Second
 		attempted := filepath.Join(dir, role+".attempted")
 		loaded := filepath.Join(dir, role+".loaded")
 		release := filepath.Join(dir, role+".release")
@@ -1253,7 +1214,7 @@ func TestRecordSessionPlannerDisplayCrossProcessPreservesEverySession(t *testing
 		if role == "second" && !waitForPlannerDisplayTestFile(filepath.Join(dir, "second.begin"), 10*time.Second) {
 			t.Fatal("timed out waiting to begin second update")
 		}
-		sessionPlannerDisplayUpdateAfterLoad = func() {
+		SessionPlannerDisplayUpdateAfterLoad = func() {
 			if err := os.WriteFile(loaded, []byte("loaded"), 0o600); err != nil {
 				t.Fatal(err)
 			}
@@ -1261,7 +1222,7 @@ func TestRecordSessionPlannerDisplayCrossProcessPreservesEverySession(t *testing
 				t.Fatalf("timed out waiting for %s release", role)
 			}
 		}
-		err := recordSessionPlannerDisplay(dir, filepath.Join(dir, role+".jsonl"), role+" prompt", []HistoryMessage{{
+		err := RecordSessionPlannerDisplay(dir, filepath.Join(dir, role+".jsonl"), role+" prompt", []tabcore.HistoryMessage{{
 			Role: "assistant", Content: role + " answer",
 		}})
 		if err != nil {
@@ -1333,7 +1294,7 @@ func TestRecordSessionPlannerDisplayCrossProcessPreservesEverySession(t *testing
 		t.Fatalf("second helper failed: %v\n%s", err, secondOutput.String())
 	}
 
-	got := loadSessionPlannerDisplays(dir)
+	got := LoadSessionPlannerDisplays(dir)
 	for _, role := range []string{"first", "second"} {
 		turns := got[role+".jsonl"]
 		if len(turns) != 1 || len(turns[0].Messages) != 1 || turns[0].Messages[0].Content != role+" answer" {
@@ -1345,14 +1306,14 @@ func TestRecordSessionPlannerDisplayCrossProcessPreservesEverySession(t *testing
 func TestRecordSessionPlannerDisplayDoesNotOverwriteCorruptSidecar(t *testing.T) {
 	dir := t.TempDir()
 	corrupt := []byte(`{"session.jsonl":[`)
-	if err := os.WriteFile(sessionPlannerDisplayPath(dir), corrupt, 0o600); err != nil {
+	if err := os.WriteFile(SessionPlannerDisplayPath(dir), corrupt, 0o600); err != nil {
 		t.Fatal(err)
 	}
-	err := recordSessionPlannerDisplay(dir, filepath.Join(dir, "new.jsonl"), "prompt", []HistoryMessage{{Role: "assistant", Content: "answer"}})
+	err := RecordSessionPlannerDisplay(dir, filepath.Join(dir, "new.jsonl"), "prompt", []tabcore.HistoryMessage{{Role: "assistant", Content: "answer"}})
 	if err == nil {
 		t.Fatal("record should reject a corrupt sidecar instead of replacing it with an empty map")
 	}
-	got, readErr := os.ReadFile(sessionPlannerDisplayPath(dir))
+	got, readErr := os.ReadFile(SessionPlannerDisplayPath(dir))
 	if readErr != nil {
 		t.Fatal(readErr)
 	}
@@ -1363,13 +1324,13 @@ func TestRecordSessionPlannerDisplayDoesNotOverwriteCorruptSidecar(t *testing.T)
 
 func TestRemoveSessionPlannerDisplayRetiresCorruptSidecar(t *testing.T) {
 	dir := t.TempDir()
-	if err := os.WriteFile(sessionPlannerDisplayPath(dir), []byte(`{"session.jsonl":[`), 0o600); err != nil {
+	if err := os.WriteFile(SessionPlannerDisplayPath(dir), []byte(`{"session.jsonl":[`), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	if err := removeSessionPlannerDisplay(dir, filepath.Join(dir, "session.jsonl")); err != nil {
+	if err := RemoveSessionPlannerDisplay(dir, filepath.Join(dir, "session.jsonl")); err != nil {
 		t.Fatalf("remove display from corrupt sidecar: %v", err)
 	}
-	if _, err := os.Stat(sessionPlannerDisplayPath(dir)); !os.IsNotExist(err) {
+	if _, err := os.Stat(SessionPlannerDisplayPath(dir)); !os.IsNotExist(err) {
 		t.Fatalf("corrupt sidecar should be retired during destructive cleanup, stat err = %v", err)
 	}
 }
@@ -1391,44 +1352,26 @@ func TestRemoveDesktopSessionArtifactsPrunesPlannerDisplay(t *testing.T) {
 	if err := os.WriteFile(path, []byte("{}\n"), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	if err := recordSessionPlannerDisplay(dir, path, "prompt", []HistoryMessage{{
+	if err := RecordSessionPlannerDisplay(dir, path, "prompt", []tabcore.HistoryMessage{{
 		Role: "tool", ToolName: "read_file", Content: "sensitive cancelled output",
 	}}); err != nil {
 		t.Fatal(err)
 	}
-	if err := removeDesktopSessionArtifacts(path); err != nil {
+	if err := RemoveDesktopSessionArtifacts(path); err != nil {
 		t.Fatal(err)
 	}
-	if got := sessionPlannerDisplayTurns(dir, path); len(got) != 0 {
+	if got := SessionPlannerDisplayTurns(dir, path); len(got) != 0 {
 		t.Fatalf("planner display retained after permanent session removal: %+v", got)
 	}
-	if _, err := os.Stat(sessionPlannerDisplayPath(dir)); !os.IsNotExist(err) {
+	if _, err := os.Stat(SessionPlannerDisplayPath(dir)); !os.IsNotExist(err) {
 		t.Fatalf("empty planner display sidecar should be removed, stat err = %v", err)
-	}
-}
-
-func TestRecordSessionPlannerDisplayForTurnIsIdempotent(t *testing.T) {
-	dir := t.TempDir()
-	path := filepath.Join(dir, "session.jsonl")
-	first := []HistoryMessage{{Role: "assistant", Content: "partial"}}
-	final := []HistoryMessage{{Role: "assistant", Content: "recovered partial"}, {Role: "notice", Content: "interrupted"}}
-	if err := tabRecordSessionPlannerDisplayForTurn(dir, path, "turn-1", "prompt", first); err != nil {
-		t.Fatalf("record first projection: %v", err)
-	}
-	if err := tabRecordSessionPlannerDisplayForTurn(dir, path, "turn-1", "prompt", final); err != nil {
-		t.Fatalf("upsert recovered projection: %v", err)
-	}
-
-	got := sessionPlannerDisplayTurns(dir, path)
-	if len(got) != 1 || got[0].TurnID != "turn-1" || len(got[0].Messages) != 2 || got[0].Messages[0].Content != "recovered partial" {
-		t.Fatalf("turn-id upsert = %+v, want one updated projection", got)
 	}
 }
 
 func TestPruneSessionPlannerDisplaysRemovesOnlyOrphans(t *testing.T) {
 	dir := t.TempDir()
-	turn := []plannerDisplayTurn{{UserHash: messageDisplayKey("prompt"), Messages: []HistoryMessage{{Role: "assistant", Content: "display"}}}}
-	if err := saveSessionPlannerDisplays(dir, sessionPlannerDisplayMap{
+	turn := []PlannerDisplayTurn{{UserHash: MessageDisplayKey("prompt"), Messages: []tabcore.HistoryMessage{{Role: "assistant", Content: "display"}}}}
+	if err := SaveSessionPlannerDisplays(dir, SessionPlannerDisplayMap{
 		"live.jsonl":           turn,
 		"trashed.jsonl":        turn,
 		"protected.jsonl":      turn,
@@ -1440,7 +1383,7 @@ func TestPruneSessionPlannerDisplaysRemovesOnlyOrphans(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(dir, "live.jsonl"), []byte("data"), 0o644); err != nil {
 		t.Fatalf("write live session: %v", err)
 	}
-	trashDir := filepath.Join(dir, sessionTrashDir, "trashed.jsonl")
+	trashDir := filepath.Join(dir, SessionTrashDir, "trashed.jsonl")
 	if err := os.MkdirAll(trashDir, 0o755); err != nil {
 		t.Fatalf("mkdir trash: %v", err)
 	}
@@ -1448,10 +1391,10 @@ func TestPruneSessionPlannerDisplaysRemovesOnlyOrphans(t *testing.T) {
 		t.Fatalf("write trashed session: %v", err)
 	}
 
-	if err := pruneSessionPlannerDisplays(dir, map[string]struct{}{"protected.jsonl": {}}); err != nil {
+	if err := PruneSessionPlannerDisplays(dir, map[string]struct{}{"protected.jsonl": {}}); err != nil {
 		t.Fatalf("prune planner displays: %v", err)
 	}
-	got := loadSessionPlannerDisplays(dir)
+	got := LoadSessionPlannerDisplays(dir)
 	for _, key := range []string{"live.jsonl", "trashed.jsonl", "protected.jsonl"} {
 		if got[key] == nil {
 			t.Fatalf("%s planner display should be retained; got %#v", key, got)
@@ -1467,13 +1410,13 @@ func TestPruneSessionPlannerDisplaysRemovesOnlyOrphans(t *testing.T) {
 func TestPruneSessionDisplaysRemovesOnlyOrphans(t *testing.T) {
 	dir := t.TempDir()
 	content := "expanded prompt"
-	if err := saveSessionDisplays(dir, sessionDisplayMap{
-		"live.jsonl":      map[string]string{messageDisplayKey(content): "live display"},
-		"trashed.jsonl":   map[string]string{messageDisplayKey(content): "trash display"},
-		"protected.jsonl": map[string]string{messageDisplayKey(content): "protected display"},
-		"missing.jsonl":   map[string]string{messageDisplayKey(content): "missing display"},
+	if err := SaveSessionDisplays(dir, SessionDisplayMap{
+		"live.jsonl":      map[string]string{MessageDisplayKey(content): "live display"},
+		"trashed.jsonl":   map[string]string{MessageDisplayKey(content): "trash display"},
+		"protected.jsonl": map[string]string{MessageDisplayKey(content): "protected display"},
+		"missing.jsonl":   map[string]string{MessageDisplayKey(content): "missing display"},
 		"sidecar.events.jsonl": map[string]string{
-			messageDisplayKey(content): "invalid display",
+			MessageDisplayKey(content): "invalid display",
 		},
 	}); err != nil {
 		t.Fatalf("save displays: %v", err)
@@ -1481,7 +1424,7 @@ func TestPruneSessionDisplaysRemovesOnlyOrphans(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(dir, "live.jsonl"), []byte("data"), 0o644); err != nil {
 		t.Fatalf("write live session: %v", err)
 	}
-	trashDir := filepath.Join(dir, sessionTrashDir, "trashed.jsonl")
+	trashDir := filepath.Join(dir, SessionTrashDir, "trashed.jsonl")
 	if err := os.MkdirAll(trashDir, 0o755); err != nil {
 		t.Fatalf("mkdir trash: %v", err)
 	}
@@ -1489,11 +1432,11 @@ func TestPruneSessionDisplaysRemovesOnlyOrphans(t *testing.T) {
 		t.Fatalf("write trashed session: %v", err)
 	}
 
-	if err := pruneSessionDisplays(dir, map[string]struct{}{"protected.jsonl": {}}); err != nil {
+	if err := PruneSessionDisplays(dir, map[string]struct{}{"protected.jsonl": {}}); err != nil {
 		t.Fatalf("prune displays: %v", err)
 	}
 
-	got := loadSessionDisplays(dir)
+	got := LoadSessionDisplays(dir)
 	for _, key := range []string{"live.jsonl", "trashed.jsonl", "protected.jsonl"} {
 		if got[key] == nil {
 			t.Fatalf("%s display should be retained; got %#v", key, got)
@@ -1509,10 +1452,10 @@ func TestPruneSessionDisplaysRemovesOnlyOrphans(t *testing.T) {
 func TestRecordSessionDisplaySkipsNoop(t *testing.T) {
 	dir := t.TempDir()
 	sessionPath := filepath.Join(dir, "s.jsonl")
-	if err := recordSessionDisplay(dir, sessionPath, "same", "same"); err != nil {
+	if err := RecordSessionDisplay(dir, sessionPath, "same", "same"); err != nil {
 		t.Fatalf("record display: %v", err)
 	}
-	if _, err := os.Stat(sessionDisplayPath(dir)); !os.IsNotExist(err) {
+	if _, err := os.Stat(SessionDisplayPath(dir)); !os.IsNotExist(err) {
 		t.Fatalf("noop display should not create sidecar, stat err = %v", err)
 	}
 }
@@ -1522,11 +1465,11 @@ func TestRecordSessionDisplaySkipsNoop(t *testing.T) {
 // as an empty baseline and wipes every display name.
 func TestLoadSessionDisplaysCorruptBacksUpBytes(t *testing.T) {
 	dir := t.TempDir()
-	path := sessionDisplayPath(dir)
+	path := SessionDisplayPath(dir)
 	if err := os.WriteFile(path, []byte("{not json"), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	got := loadSessionDisplays(dir)
+	got := LoadSessionDisplays(dir)
 	if len(got) != 0 {
 		t.Fatalf("corrupt sidecar should read empty, got %#v", got)
 	}
@@ -1551,22 +1494,22 @@ func TestRecordSessionDisplaySerializesConcurrentTabs(t *testing.T) {
 			path := filepath.Join(dir, fmt.Sprintf("tab-%02d.jsonl", i))
 			content := fmt.Sprintf("expanded-%02d", i)
 			display := fmt.Sprintf("display-%02d", i)
-			errs <- recordSessionDisplay(dir, path, content, display)
+			errs <- RecordSessionDisplay(dir, path, content, display)
 		}(i)
 	}
 	wg.Wait()
 	close(errs)
 	for err := range errs {
 		if err != nil {
-			t.Fatalf("recordSessionDisplay: %v", err)
+			t.Fatalf("RecordSessionDisplay: %v", err)
 		}
 	}
 
-	got := loadSessionDisplays(dir)
+	got := LoadSessionDisplays(dir)
 	for i := range tabs {
 		key := fmt.Sprintf("tab-%02d.jsonl", i)
 		content := fmt.Sprintf("expanded-%02d", i)
-		if display := got[key][messageDisplayKey(content)]; display != fmt.Sprintf("display-%02d", i) {
+		if display := got[key][MessageDisplayKey(content)]; display != fmt.Sprintf("display-%02d", i) {
 			t.Fatalf("%s display = %q, want retained concurrent value", key, display)
 		}
 	}

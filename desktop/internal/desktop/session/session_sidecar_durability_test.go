@@ -1,4 +1,6 @@
-package main
+package session
+
+// 迁移自根（tl2011 S2 测试随迁：域逻辑测试随主体入包，tl1942 §7-3 选项③）。
 
 import (
 	"context"
@@ -7,6 +9,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"reasonix/desktop/internal/desktop/tabcore"
 	"runtime"
 	"strings"
 	"sync"
@@ -25,26 +28,26 @@ func TestSessionSidecarSavesUseDurableAtomicWrite(t *testing.T) {
 	}{
 		{
 			name: "titles",
-			path: sessionTitlesPath,
+			path: SessionTitlesPath,
 			save: func(dir string) error {
-				return saveSessionTitles(dir, map[string]string{"session.jsonl": "Durable title"})
+				return SaveSessionTitles(dir, map[string]string{"session.jsonl": "Durable title"})
 			},
 		},
 		{
 			name: "displays",
-			path: sessionDisplayPath,
+			path: SessionDisplayPath,
 			save: func(dir string) error {
-				return saveSessionDisplays(dir, sessionDisplayMap{
-					"session.jsonl": {messageDisplayKey("expanded prompt"): "visible prompt"},
+				return SaveSessionDisplays(dir, SessionDisplayMap{
+					"session.jsonl": {MessageDisplayKey("expanded prompt"): "visible prompt"},
 				})
 			},
 		},
 		{
 			name: "planner displays",
-			path: sessionPlannerDisplayPath,
+			path: SessionPlannerDisplayPath,
 			save: func(dir string) error {
-				return saveSessionPlannerDisplays(dir, sessionPlannerDisplayMap{
-					"session.jsonl": {{UserHash: "prompt-digest", Messages: []HistoryMessage{}}},
+				return SaveSessionPlannerDisplays(dir, SessionPlannerDisplayMap{
+					"session.jsonl": {{UserHash: "prompt-digest", Messages: []tabcore.HistoryMessage{}}},
 				})
 			},
 		},
@@ -84,29 +87,29 @@ func TestSessionSidecarSavesUseDurableAtomicWrite(t *testing.T) {
 
 func TestSetSessionTitleHonorsSidecarLock(t *testing.T) {
 	dir := t.TempDir()
-	release, err := filelock.Acquire(context.Background(), sessionTitlesPath(dir)+".lock")
+	release, err := filelock.Acquire(context.Background(), SessionTitlesPath(dir)+".lock")
 	if err != nil {
 		t.Fatalf("acquire title sidecar lock: %v", err)
 	}
-	previousTimeout := sessionTitlesQueueTimeout
-	sessionTitlesQueueTimeout = 40 * time.Millisecond
-	t.Cleanup(func() { sessionTitlesQueueTimeout = previousTimeout })
+	previousTimeout := SessionTitlesQueueTimeout
+	SessionTitlesQueueTimeout = 40 * time.Millisecond
+	t.Cleanup(func() { SessionTitlesQueueTimeout = previousTimeout })
 
-	err = setSessionTitle(dir, filepath.Join(dir, "locked.jsonl"), "Locked")
+	err = SetSessionTitle(dir, filepath.Join(dir, "locked.jsonl"), "Locked")
 	if err == nil {
 		release()
-		t.Fatal("setSessionTitle succeeded while the title sidecar lock was held")
+		t.Fatal("SetSessionTitle succeeded while the title sidecar lock was held")
 	}
 	release()
-	if err := setSessionTitle(dir, filepath.Join(dir, "locked.jsonl"), "Saved"); err != nil {
-		t.Fatalf("setSessionTitle after release: %v", err)
+	if err := SetSessionTitle(dir, filepath.Join(dir, "locked.jsonl"), "Saved"); err != nil {
+		t.Fatalf("SetSessionTitle after release: %v", err)
 	}
 }
 
 func TestRecordSessionDisplayExternalLockUsesShortBudget(t *testing.T) {
 	if os.Getenv("REASONIX_DISPLAY_LOCK_HELPER") != "" {
 		dir := os.Getenv("REASONIX_DISPLAY_LOCK_DIR")
-		release, err := filelock.Acquire(context.Background(), sessionDisplayPath(dir)+".lock")
+		release, err := filelock.Acquire(context.Background(), SessionDisplayPath(dir)+".lock")
 		if err != nil {
 			t.Fatalf("acquire external display lock: %v", err)
 		}
@@ -142,11 +145,11 @@ func TestRecordSessionDisplayExternalLockUsesShortBudget(t *testing.T) {
 		t.Fatalf("external display-lock helper did not start: %s", output.String())
 	}
 
-	previousTimeout := sessionDisplayExternalLockTimeout
-	sessionDisplayExternalLockTimeout = 100 * time.Millisecond
-	t.Cleanup(func() { sessionDisplayExternalLockTimeout = previousTimeout })
+	previousTimeout := SessionDisplayExternalLockTimeout
+	SessionDisplayExternalLockTimeout = 100 * time.Millisecond
+	t.Cleanup(func() { SessionDisplayExternalLockTimeout = previousTimeout })
 	started := time.Now()
-	err := recordSessionDisplay(dir, filepath.Join(dir, "session.jsonl"), "expanded prompt", "visible prompt")
+	err := RecordSessionDisplay(dir, filepath.Join(dir, "session.jsonl"), "expanded prompt", "visible prompt")
 	elapsed := time.Since(started)
 	releaseHelper()
 	if waitErr := cmd.Wait(); waitErr != nil {
@@ -170,18 +173,18 @@ func TestSetSessionTitleSerializesConcurrentUpdates(t *testing.T) {
 		go func(i int) {
 			defer wg.Done()
 			path := filepath.Join(dir, fmt.Sprintf("session-%02d.jsonl", i))
-			errs <- setSessionTitle(dir, path, fmt.Sprintf("Title %02d", i))
+			errs <- SetSessionTitle(dir, path, fmt.Sprintf("Title %02d", i))
 		}(i)
 	}
 	wg.Wait()
 	close(errs)
 	for err := range errs {
 		if err != nil {
-			t.Fatalf("setSessionTitle: %v", err)
+			t.Fatalf("SetSessionTitle: %v", err)
 		}
 	}
 
-	titles := loadSessionTitles(dir)
+	titles := LoadSessionTitles(dir)
 	if len(titles) != sessions {
 		t.Fatalf("title count = %d, want %d: %#v", len(titles), sessions, titles)
 	}

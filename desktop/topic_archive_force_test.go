@@ -10,6 +10,7 @@ package main
 // grabbed silently (refusal keeps the holder identity, tl1367 line 1).
 
 import (
+	"reasonix/desktop/internal/desktop/session"
 	"bufio"
 	"bytes"
 	"errors"
@@ -301,10 +302,10 @@ func TestTrashTopicForceRefusesLiveForeignHolderWithoutGrabbing(t *testing.T) {
 func TestTrashTopicForceNeverStealsLiveLockBehindStaleVerdict(t *testing.T) {
 	isolateDesktopUserDirs(t)
 	prevAlive := leaseReconcileProcessAlive
-	prevDetailAlive := desktopLeaseAlive
+	prevDetailAlive := session.DesktopLeaseAlive
 	t.Cleanup(func() {
 		leaseReconcileProcessAlive = prevAlive
-		desktopLeaseAlive = prevDetailAlive
+		session.DesktopLeaseAlive = prevDetailAlive
 	})
 
 	topicID := "topic_force_stale_verdict_live_lock"
@@ -322,7 +323,7 @@ func TestTrashTopicForceNeverStealsLiveLockBehindStaleVerdict(t *testing.T) {
 	// shape: our verdict says "leftover", the lock says "someone alive".
 	deadProbe := func(pid int) bool { return pid != holderPID }
 	leaseReconcileProcessAlive = deadProbe
-	desktopLeaseAlive = deadProbe
+	session.DesktopLeaseAlive = deadProbe
 
 	app := NewApp()
 	forceErr := app.TrashTopicForce(topicID)

@@ -1,6 +1,7 @@
 package main
 
 import (
+	"reasonix/desktop/internal/desktop/session"
 	"bytes"
 	"context"
 	"reasonix/internal/diff"
@@ -7404,7 +7405,7 @@ func (a *App) localizedTopicTitle(title, source string) string {
 
 }
 
-const topicFileReadTimeout = 200 * time.Millisecond
+const topicFileReadTimeout = session.TopicFileReadTimeout // tl2011 S2：常量真值随 titles 读族入包
 
 var readFileWithTimeoutSlots = make(chan struct{}, 16)
 
@@ -13253,34 +13254,6 @@ func loadTopicTitlesForUpdate(workspaceRoot string) (map[string]string, error) {
 }
 
 // ---- reverted (tl2010e converge) ----
-
-func loadStringMapForUpdate(path string) (map[string]string, error) {
-
-	m := map[string]string{}
-
-	b, err := readFileUTF8(path)
-
-	if err != nil {
-
-		if errors.Is(err, os.ErrNotExist) {
-
-			return m, nil
-
-		}
-
-		return nil, err
-
-	}
-
-	if err := json.Unmarshal(b, &m); err != nil || m == nil {
-
-		return map[string]string{}, nil
-
-	}
-
-	return m, nil
-
-}
 
 // ---- reverted (tl2010e converge) ----
 

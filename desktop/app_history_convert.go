@@ -1,6 +1,7 @@
 package main
 
 import (
+	"reasonix/desktop/internal/desktop/tabcore"
 	"strings"
 
 	"reasonix/internal/agent"
@@ -270,21 +271,10 @@ func plannerTurnsByUserHash(turns []plannerDisplayTurn) map[string][]plannerDisp
 	return out
 }
 
+// cloneHistoryMessages：实现迁 tabcore.CloneHistoryMessages（tl2011 S2，session 包共用）；
+// 本壳为 main 侧委托（app_history_convert/tabs_downgraded 消费点零改动）。
 func cloneHistoryMessages(in []HistoryMessage) []HistoryMessage {
-	if len(in) == 0 {
-		return nil
-	}
-	out := make([]HistoryMessage, len(in))
-	copy(out, in)
-	for i := range out {
-		if len(in[i].MemoryCitations) > 0 {
-			out[i].MemoryCitations = append([]provider.MemoryCitation(nil), in[i].MemoryCitations...)
-		}
-		if len(in[i].ToolCalls) > 0 {
-			out[i].ToolCalls = append([]HistoryToolCall(nil), in[i].ToolCalls...)
-		}
-	}
-	return out
+	return tabcore.CloneHistoryMessages(in)
 }
 
 // historyMessageRow builds the canonical transcript row for one provider
