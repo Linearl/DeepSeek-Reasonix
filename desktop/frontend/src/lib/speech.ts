@@ -25,6 +25,18 @@
 // toggle) and the queue entry resets the engine (paused-stuck synth resumed,
 // busy synth given a settle gap after cancel) so chain switches sound on the
 // first click. See speakSegments below.
+//
+// tl2060: the entry reset now covers ALL three engine states, not just the
+// paused the renderer flag admits to — resume runs unconditionally (the
+// flag-vs-stream desync shape: flag false, browser-side TTS audio stream
+// still paused — full event lifecycle, zero sound, restart-only recovery)
+// and a busy engine gets re-checked after its settle gap (a cancel that
+// raced the platform teardown could leave speaking/pending residue that
+// swallowed the fresh queue's audio). A silent read — speak() sent but no
+// onstart within onstartTimeoutMs — now lands an ERROR log with the engine
+// state snapshot so the next occurrence carries its own evidence.
+
+import { reportFrontendLog } from "./frontendLog";
 
 export type SpeakLang = "zh-CN" | "en-US";
 
@@ -125,17 +137,27 @@ export type SpeakSegment = { text: string; lang: SpeakLang };
 //   - afterCancelDelayMs: settle gap between the entry cancel and the first
 //     speak when the engine was busy (the cancel-then-speak race used to
 //     swallow the fresh utterance on chain switches).
+//   - onstartTimeoutMs: tl2060 telemetry-only window — speak() sent but no
+//     onstart within this span means the read is (very likely) silent; an
+//     ERROR log with the engine state snapshot lands so the occurrence
+//     carries its own evidence. Telemetry, not control flow: it never
+//     settles the queue (the watchdog above owns settle) and it re-speaks
+//     nothing (avoid double audio on a late start); the only action taken is
+//     resuming a synth whose paused flag still reads true (a paused engine
+//     is not playing, so resuming it cannot overlap audio).
 type SpeakTimingKnobs = {
   watchdogBaseMs: number;
   watchdogPerCharMsZh: number;
   watchdogPerCharMsEn: number;
   afterCancelDelayMs: number;
+  onstartTimeoutMs: number;
 };
 const SPEAK_TIMING_DEFAULTS: SpeakTimingKnobs = {
   watchdogBaseMs: 15_000,
   watchdogPerCharMsZh: 1_000,
   watchdogPerCharMsEn: 300,
   afterCancelDelayMs: 50,
+  onstartTimeoutMs: 3_000,
 };
 let speakTiming: SpeakTimingKnobs = { ...SPEAK_TIMING_DEFAULTS };
 export function setSpeakTimingForTests(patch: Partial<SpeakTimingKnobs>): void {
@@ -274,24 +296,41 @@ export function speakSegments(segments: SpeakSegment[], onDone?: () => void, onP
     onDone?.();
     return;
   }
-  // tl2022 C: entering the system chain resets the engine first. A synth left
-  // paused by a stuck session is resumed (cancel alone historically does not
-  // clear Chromium's paused state — the next read would stay silent); a busy
+  // tl2022 C: entering the system chain resets the engine first. A busy
   // engine gets a short settle gap between the cancel above and the first
   // speak below (the cancel-then-speak race used to swallow the fresh
   // utterance: flip the gate → click → silence until restart).
-  const engineBusy = Boolean(synth.speaking) || Boolean(synth.pending);
-  if (synth.paused && typeof synth.resume === "function") {
+  // tl2060: the reset now covers all three engine states. Resume runs
+  // UNCONDITIONALLY — the tl2022 C gate (`synth.paused` reads true) misses
+  // the desync shape where the renderer flag reads false while the
+  // browser-side TTS audio stream is still paused (a cancelled-while-paused
+  // session leaves the stream muted): every later utterance then runs its
+  // full event lifecycle (speak called, onstart/onend fire — the spy-visible
+  // "engine looks alive" face) with zero sound until an app restart. Resume
+  // is a no-op on a healthy engine and repairs the desync on a stuck one.
+  if (typeof synth.resume === "function") {
     try {
       synth.resume();
     } catch {
       // Resume is best-effort; the queue below still stands.
     }
   }
+  const engineBusy = Boolean(synth.speaking) || Boolean(synth.pending);
   const startQueue = () => {
     let pending = segments.length;
     let settled = false;
     let watchdog: ReturnType<typeof setTimeout> | null = null;
+    // tl2060: one-shot silence probe for the queue — speak() sent but the
+    // engine never even announced a start. Telemetry only (see the knob doc);
+    // the watchdog below still owns the settle.
+    let onstartProbe: ReturnType<typeof setTimeout> | null = null;
+    let firstUtterance: { text?: string; lang?: string; voice?: { name?: string } | null } | null = null;
+    const clearOnstartProbe = () => {
+      if (onstartProbe !== null) {
+        clearTimeout(onstartProbe);
+        onstartProbe = null;
+      }
+    };
     const clearWatchdog = () => {
       if (watchdog !== null) {
         clearTimeout(watchdog);
@@ -302,7 +341,41 @@ export function speakSegments(segments: SpeakSegment[], onDone?: () => void, onP
       if (settled) return;
       settled = true;
       clearWatchdog();
+      clearOnstartProbe();
       onDone?.();
+    };
+    const armOnstartProbe = () => {
+      clearOnstartProbe();
+      onstartProbe = setTimeout(() => {
+        onstartProbe = null;
+        const speaking = Boolean(synth.speaking);
+        const paused = Boolean(synth.paused);
+        const pendingResidual = Boolean(synth.pending);
+        // A paused flag reading true is the deterministic-silent shape (audio
+        // cannot play while paused) and resuming a paused engine cannot
+        // overlap with playing audio — unstick it now; everything else is
+        // recorded, not acted on.
+        let resumed = false;
+        if (paused && typeof synth.resume === "function") {
+          try {
+            synth.resume();
+            resumed = true;
+          } catch {
+            // Recording proceeds regardless.
+          }
+        }
+        reportFrontendLog(
+          "speech",
+          "tl2060: speak() sent but onstart never fired — silent read suspected",
+          `speaking=${speaking} paused=${paused} pending=${pendingResidual}`
+            + ` voice="${firstUtterance?.voice?.name ?? ""}" lang=${firstUtterance?.lang ?? ""}`
+            + ` chars=${firstUtterance?.text?.length ?? 0}`
+            + (resumed ? " resumed-paused-synth" : ""),
+          "error",
+        );
+      }, speakTiming.onstartTimeoutMs);
+      // Same process-lifetime hygiene as the watchdog above.
+      (onstartProbe as unknown as { unref?: () => void } | null)?.unref?.();
     };
     const armWatchdog = (timeoutMs: number) => {
       clearWatchdog();
@@ -368,7 +441,11 @@ export function speakSegments(segments: SpeakSegment[], onDone?: () => void, onP
           // Voice pinning is an optimization; the lang hint still stands.
         }
       }
+      if (firstUtterance === null) firstUtterance = utterance;
       utterance.onstart = () => {
+        // tl2060: the engine announced a start — the silence probe's question
+        // is answered; take the snapshot timer down for the rest of the queue.
+        clearOnstartProbe();
         onProgress?.();
         armWatchdog(watchdogFor(utterance));
       };
@@ -391,6 +468,10 @@ export function speakSegments(segments: SpeakSegment[], onDone?: () => void, onP
     // Phase-1 window: nothing fired at all (the reported hang shape — the
     // click queues, the engine never starts, neither callback ever arrives).
     armWatchdog(speakTiming.watchdogBaseMs);
+    // tl2060: the silence probe arms once the queue is actually in engine
+    // hands — its window counts from the real speak() calls, not from the
+    // click that queued them.
+    armOnstartProbe();
   };
   if (engineBusy && speakTiming.afterCancelDelayMs > 0) {
     const epoch = cancelEpoch;
@@ -400,6 +481,26 @@ export function speakSegments(segments: SpeakSegment[], onDone?: () => void, onP
         // caller's state without speaking.
         onDone?.();
         return;
+      }
+      // tl2060: the gap was supposed to land the engine idle. Any of the
+      // three states still stuck here (a cancel that raced the platform
+      // teardown, pending re-queued behind a zombie, paused re-latched)
+      // gets one more full reset before the fresh queue — speaking into a
+      // still-dirty engine was the silent-read shape this file exists to
+      // prevent.
+      if (Boolean(synth.speaking) || Boolean(synth.pending) || Boolean(synth.paused)) {
+        try {
+          synth.cancel();
+        } catch {
+          // Best-effort; the queue below still stands.
+        }
+        if (typeof synth.resume === "function") {
+          try {
+            synth.resume();
+          } catch {
+            // Best-effort; the queue below still stands.
+          }
+        }
       }
       startQueue();
     }, speakTiming.afterCancelDelayMs);
