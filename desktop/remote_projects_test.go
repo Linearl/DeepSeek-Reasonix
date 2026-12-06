@@ -70,7 +70,8 @@ func TestRemoteProjectNodeKeysDoNotCollide(t *testing.T) {
 	}); err != nil {
 		t.Fatal(err)
 	}
-	nodes, err := remoteProjectNodes()
+	a := &App{}
+	nodes, err := a.remoteProjectNodes()
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -96,7 +97,8 @@ func TestRemoteProjectTreeIdentityIncludesHost(t *testing.T) {
 	}); err != nil {
 		t.Fatal(err)
 	}
-	nodes, err := remoteProjectNodes()
+	a := &App{}
+	nodes, err := a.remoteProjectNodes()
 	if err != nil {
 		t.Fatal(err)
 	}

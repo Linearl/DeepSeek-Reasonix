@@ -1,16 +1,15 @@
-package desktopremote
+package main
 
 import (
 	"fmt"
 	"path"
-	"reasonix/desktop/internal/desktop/tabcore"
 	"strings"
 
 	"reasonix/internal/config"
 	"reasonix/internal/store"
 )
 
-func AddRemoteProject(hostID, workspace string) (RemoteProjectView, error) {
+func (a *App) AddRemoteProject(hostID, workspace string) (RemoteProjectView, error) {
 	hostID = strings.TrimSpace(hostID)
 	workspace = strings.TrimSpace(workspace)
 	var view RemoteProjectView
@@ -18,7 +17,7 @@ func AddRemoteProject(hostID, workspace string) (RemoteProjectView, error) {
 		// Overlapping pins on one host collapse into the existing group.
 		// This avoids duplicate serves over the same files and returns the
 		// canonical workspace with Merged set.
-		if merged, ok := ResolveOverlappingWorkspace(c.Remote.Projects, hostID, workspace); ok {
+		if merged, ok := resolveOverlappingWorkspace(c.Remote.Projects, hostID, workspace); ok {
 			workspace = merged
 			stored, retained := c.RemoteProject(hostID, merged)
 			if !retained {
@@ -48,11 +47,11 @@ func AddRemoteProject(hostID, workspace string) (RemoteProjectView, error) {
 	return view, nil
 }
 
-// ResolveOverlappingWorkspace finds the existing pin on the same host that the
+// resolveOverlappingWorkspace finds the existing pin on the same host that the
 // requested workspace should merge into: an exact match wins, then the
 // nearest ancestor pin, then the shallowest descendant pin. Remote paths are
 // POSIX; "~" and unresolvable relatives simply never overlap (safe default).
-func ResolveOverlappingWorkspace(existing []config.RemoteProjectEntry, hostID, workspace string) (string, bool) {
+func resolveOverlappingWorkspace(existing []config.RemoteProjectEntry, hostID, workspace string) (string, bool) {
 	target := cleanRemoteWorkspace(workspace)
 	if target == "" {
 		return "", false
@@ -70,11 +69,11 @@ func ResolveOverlappingWorkspace(existing []config.RemoteProjectEntry, hostID, w
 		switch {
 		case cand == target:
 			return p.Workspace, true
-		case IsRemoteSubpath(cand, target): // existing pin is an ancestor of the request
+		case isRemoteSubpath(cand, target): // existing pin is an ancestor of the request
 			if d := pathDepth(cand); ancestor == "" || d > ancestorDepth {
 				ancestor, ancestorDepth = p.Workspace, d
 			}
-		case IsRemoteSubpath(target, cand): // existing pin is a descendant of the request
+		case isRemoteSubpath(target, cand): // existing pin is a descendant of the request
 			if d := pathDepth(cand); descendant == "" || d < descendantDepth {
 				descendant, descendantDepth = p.Workspace, d
 			}
@@ -94,9 +93,9 @@ func cleanRemoteWorkspace(ws string) string {
 	return path.Clean(strings.TrimRight(ws, "/"))
 }
 
-// IsRemoteSubpath reports parent/child nesting between two cleaned POSIX
+// isRemoteSubpath reports parent/child nesting between two cleaned POSIX
 // paths; equal paths are deliberately not subpaths of each other.
-func IsRemoteSubpath(parent, child string) bool {
+func isRemoteSubpath(parent, child string) bool {
 	if parent == "/" {
 		return strings.HasPrefix(child, "/") && child != "/"
 	}
@@ -110,8 +109,8 @@ func pathDepth(cleaned string) int {
 	return strings.Count(cleaned, "/")
 }
 
-func RemoveRemoteProject(hostID, workspace string) error {
-	return EditUserConfig(func(c *config.Config) error {
+func (a *App) RemoveRemoteProject(hostID, workspace string) error {
+	return editUserConfig(func(c *config.Config) error {
 		c.RemoveRemoteProject(strings.TrimSpace(hostID), strings.TrimSpace(workspace))
 		return nil
 	})
@@ -121,28 +120,28 @@ func remoteProjectEntryToView(p config.RemoteProjectEntry) RemoteProjectView {
 	return RemoteProjectView{HostID: p.HostID, Workspace: p.Workspace, Title: p.Title}
 }
 
-// RemoteProjectNodes lists pinned remote workspaces as project group shells
+// remoteProjectNodes lists pinned remote workspaces as project group shells
 // for the tree snapshot. Read failures degrade to "no remote projects" at the
 // caller — a broken config must not take the whole tree down.
-func RemoteProjectNodes() ([]tabcore.ProjectNode, error) {
+func (a *App) remoteProjectNodes() ([]ProjectNode, error) {
 	cfg, err := config.Load()
 	if err != nil {
 		return nil, err
 	}
-	out := make([]tabcore.ProjectNode, 0, len(cfg.Remote.Projects))
+	out := make([]ProjectNode, 0, len(cfg.Remote.Projects))
 	for _, p := range cfg.Remote.Projects {
 		label := strings.TrimSpace(p.Title)
 		if label == "" {
-			label = RemoteWorkspaceName(p.Workspace)
+			label = remoteWorkspaceName(p.Workspace)
 		}
-		out = append(out, tabcore.ProjectNode{
+		out = append(out, ProjectNode{
 			Key:   "project_remote_" + store.RemoteWorkspaceSlug(p.HostID+":"+p.Workspace),
 			Kind:  "project",
 			Label: label,
 			// Root participates in tree selection and drag identity. Qualify it
 			// with the host so identical paths on two hosts never alias.
 			Root:   "remote-project:" + p.HostID + ":" + p.Workspace,
-			Remote: &tabcore.RemoteTabRef{HostID: p.HostID, Workspace: p.Workspace},
+			Remote: &RemoteTabRef{HostID: p.HostID, Workspace: p.Workspace},
 		})
 	}
 	return out, nil

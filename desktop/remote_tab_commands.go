@@ -224,7 +224,7 @@ func (a *App) resumeRemoteTabSessionPathForOpenSelection(tabID, name, sessionPat
 	return a.completeRemoteTabResumeFailure(tabID, tab, client, gen, failureRoute, fmt.Sprintf("remote session %q not found", name))
 }
 
-func (a *App) setRemoteSessionPinned(hostID, workspace, name string, pinned bool) error {
+func (a *App) SetRemoteSessionPinned(hostID, workspace, name string, pinned bool) error {
 	return setRemoteSessionPinned(hostID, workspace, name, pinned)
 }
 

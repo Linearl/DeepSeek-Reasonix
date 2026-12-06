@@ -18,6 +18,16 @@ var remoteTabModelSeq atomic.Uint64
 
 // ── View structs mirrored in frontend/src/lib/types.ts ──
 
+type RemoteProjectView struct {
+	HostID    string `json:"hostId"`
+	Workspace string `json:"workspace"`
+	Title     string `json:"title,omitempty"`
+	Color     string `json:"color,omitempty"`
+	// Merged marks that an overlapping pin already existed and the returned
+	// Workspace is that existing group's canonical path — no new pin was added.
+	Merged bool `json:"merged,omitempty"`
+}
+
 // RemoteTabOpenOptions mirrors the frontend opts bag: NewSession lands the
 // tab in a fresh serve session; SessionName resumes a listed one.
 type RemoteTabOpenOptions struct {

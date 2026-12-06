@@ -716,7 +716,7 @@ func TestRemoteSessionPinnedOrderingAndProjectTitle(t *testing.T) {
 	a := &App{remoteRuntime: kernel}
 	cleanupRemoteTabPumps(t, a)
 
-	if err := a.setRemoteSessionPinned("box", "~/app", "a", true); err != nil {
+	if err := a.SetRemoteSessionPinned("box", "~/app", "a", true); err != nil {
 		t.Fatal(err)
 	}
 	sessions, err := a.RemoteProjectSessions("box", "~/app")
