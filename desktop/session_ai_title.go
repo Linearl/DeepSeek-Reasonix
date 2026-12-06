@@ -7,12 +7,6 @@ import (
 
 	"reasonix/internal/agent"
 	"reasonix/internal/control"
-	"reasonix/internal/sessioncatalog"
-)
-
-const (
-	aiSessionTitleMaxTurns     = 3
-	aiSessionTitleMaxTurnRunes = 500
 )
 
 // AIRenameSession generates a title from an open topic's own conversation and
@@ -96,39 +90,6 @@ func (a *App) topicControllerOwnsSession(topicID string, ctrl *control.Controlle
 		return sessionRuntimeKey(tabCurrentSessionPath(tab)) == sessionRuntimeKey(sessionPath)
 	}
 	return false
-}
-
-func sessionTitleTranscript(users []string) string {
-	parts := make([]string, 0, aiSessionTitleMaxTurns)
-	for _, user := range users {
-		if len(parts) >= aiSessionTitleMaxTurns {
-			break
-		}
-		user = strings.TrimSpace(user)
-		if runes := []rune(user); len(runes) > aiSessionTitleMaxTurnRunes {
-			user = string(runes[:aiSessionTitleMaxTurnRunes])
-		}
-		if user != "" {
-			parts = append(parts, user)
-		}
-	}
-	return strings.Join(parts, "\n\n")
-}
-
-func topicSessionPreview(sessions []sessioncatalog.SessionRecord, path string) string {
-	// 任务 928：path 的 key 是循环不变量——原实现在循环内每次迭代都重新
-	// canonicalize，1440 条记录的主题一次渲染多付 1440 次 canonical 调用
-	// （每次都进 save-lock-key 漏斗）。提到循环外，每主题只算一次。
-	want := sessionRuntimeKey(path)
-	if want == "" {
-		return ""
-	}
-	for _, session := range sessions {
-		if sessionRuntimeKey(session.Path) == want {
-			return strings.TrimSpace(session.Preview)
-		}
-	}
-	return ""
 }
 
 // RunSelectionSideQuery (task 369) answers a selection quick-action

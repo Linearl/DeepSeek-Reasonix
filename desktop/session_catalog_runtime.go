@@ -663,7 +663,7 @@ func (a *App) runtimeProjectTopicNodes(scope, workspaceRoot string, snapshots []
 
 				// friendly display chain instead.
 
-				sessionLabel := a.sessionDisplayLabelForPath(path, label)
+				sessionLabel := sessionDisplayLabelForPath(a, path, label)
 
 				if session.open {
 

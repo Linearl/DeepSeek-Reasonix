@@ -19,9 +19,11 @@ import (
 
 // 编译期断言：适配器满足域端口（端口增删方法时此处先红）。
 var _ session.ManageSessionsHost = manageHost{}
+var _ session.SessionLabelHost = manageHost{}
 
 // manageHost adapts *App plus the root-side helpers to the session package's
-// ManageSessionsHost port (manage_sessions domain).
+// host ports: ManageSessionsHost (manage_sessions) and SessionLabelHost
+// (display label chain).
 type manageHost struct{ a *App }
 
 // ── session-group roster ────────────────────────────────────────────────────
@@ -126,4 +128,27 @@ func (h manageHost) TopicHasActiveRuntimeWork(topicID string) bool {
 
 func (h manageHost) TrashTopic(topicID string) error {
 	return h.a.TrashTopic(topicID)
+}
+
+// ── 显示标签端口（SessionLabelHost，M3c）──────────────────────────────────────
+
+func (h manageHost) TopicTitleFromText(text string) string {
+	return topicTitleFromText(text)
+}
+
+func (h manageHost) LocalizedDefaultTopicTitle() string {
+	return h.a.localizedDefaultTopicTitle()
+}
+
+// RecoveredSessionLabelSuffix is the locale-aware marker for recovery-named
+// transcripts (the marker's contract lives on the domain port). 字面量原值零改动。
+func (h manageHost) RecoveredSessionLabelSuffix() string {
+	switch h.a.DesktopLocale.Load() {
+	case desktopLocaleZh:
+		return "（已恢复）"
+	case desktopLocaleZhTW:
+		return "（已恢復）"
+	default:
+		return " (recovered)"
+	}
 }
