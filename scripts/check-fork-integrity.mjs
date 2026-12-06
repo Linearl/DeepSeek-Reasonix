@@ -145,7 +145,7 @@ export const CHECKS = [
   { feature: "任务461-P8 投递层重发幂等（同 from+to+内容窗内返原 id）", file: "internal/sessioncollab/sessioncollab.go", patterns: ["dedupeResend", "resendDedupWindowDefault", "resendDedupWindowSystem"] },
   { feature: "任务461-P8 同内容折叠+批量已读（DuplicateCount/MarkRead）", file: "internal/collabinbox/collabinbox.go", patterns: ["DuplicateCount", "func (s *Store) MarkRead(", "duplicateFoldWindow"] },
   { feature: "任务461-P8 面板折叠徽标+全部已读接线", file: "desktop/frontend/src/components/CollabInboxPanel.tsx", patterns: ["duplicateCount", "MarkCollabMailRead"] },
-  { feature: "任务461-P10 幂等冲突判为重复已送达（不回错误不断根重投）", file: "desktop/session_collab.go", patterns: ["errCollabDuplicateDelivery", "collabAdmissionErr"] },
+  { feature: "任务461-P10 幂等冲突判为重复已送达（不回错误不断根重投）", file: "desktop/internal/desktop/session/collab_delivery_core.go", patterns: ["ErrCollabDuplicateDelivery", "CollabAdmissionErr"], anchorNote: "tl2011 波C1 投递纯核出包（导出名换代）" },
   // 任务548（跨会话投递链 P0 修复，2026-10-07）：源头拒发与死信可达均为 fork
   // 侧行为修复且与上游共享文件——merge 丢任一半边会复发「SEEN 但没做」事故
   //（hop>0 无父 threadId 的消息被溯源门静默丢弃，拒收还结算 seen，失败信号不可达）。
@@ -514,7 +514,7 @@ export const CHECKS = [
   // settled-receipt 防重投与其结局分类器（邮件游标丢 ack 后的重投闸）。少任何
   // 一个都会退回「重启后已处理消息重复注入」。
   { feature: "任务585 turn 完成结算消费 durability 半（transcript 已落盘即结算不 park；durability 位五参形态）", file: "internal/control/inbox.go", patterns: ["snapshotCompletion", "inbox turn transcript durable before metadata update failed", "c.snapshotWithDurability(true, false, false, false, false)"] },
-  { feature: "任务585 泵 settled-receipt 防重投（已结算消息跳过重投并补结算游标）", file: "desktop/session_collab.go", patterns: ["settledReceipt", "DeliveryReceiptSettled", "already settled by a prior pass"] },
+  { feature: "任务585 泵 settled-receipt 防重投（已结算消息跳过重投并补结算游标）", file: "desktop/internal/desktop/session/collab_delivery_core.go", patterns: ["SettledReceipt", "already settled by a prior pass"], anchorNote: "tl2011 波C1 投递纯核出包（SettledReceipt 注入字段+skip 段落点；root drain 段 sessioncollab.DeliveryReceiptSettled 消费留 main）" },
   { feature: "任务585 结算结局分类器（仅 failed_retrying 非终态）", file: "internal/sessioncollab/receipt.go", patterns: ["func DeliveryReceiptSettled"] },
   // 任务 581：用户提交不可丢。两个锚点按链路登记——用户手发提交在 running/finishing
   // 门上 park 排队（退回 runGuarded 会重新出现「受理即静默蒸发」的 580 断裂形态）、
@@ -682,7 +682,7 @@ export const CHECKS = [
   // 发送方对投递失败曾经完全无感知（queued 恒绿灯、降级回执无人能读）。
   // 泵定局写回执 → 按 id 查询 → 只读 peek 自己信箱，三处少一处链路就断。
   { feature: "任务570 c1 投递回执存储（结局词汇+attempts 续接+原子写）", file: "internal/sessioncollab/receipt.go", patterns: ["RecordDeliveryReceipt", "func (s *MailStore) DeliveryReceipt", "ReceiptFailedRetrying", "ValidDeliveryReceiptOutcome"] },
-  { feature: "任务570 c1 泵定局写回执（降级/注入/拒绝/重试四类落盘）", file: "desktop/session_collab.go", patterns: ["recordReceipt", "p.recordDeliveryReceipt", "ReceiptQueuedFollowup"] },
+  { feature: "任务570 c1 泵定局写回执（降级/注入/拒绝/重试四类落盘）", file: "desktop/session_collab.go", patterns: ["p.recordDeliveryReceipt", "RecordReceipt: p.recordDeliveryReceipt"], anchorNote: "tl2011 波C1：CollabDelivery.RecordReceipt 注入字段迁 desktop/internal/desktop/session/collab_delivery_core.go；写回执 pump 方法留根" },
   { feature: "任务570 c1 get_message_status 查询工具（双方可查+pending 不假绿）", file: "internal/agent/collab_message_status_tool.go", patterns: ["NewGetMessageStatusTool", "get_message_status", "receiptStatusSemantics"] },
   { feature: "任务570 c2 peek_own_inbox 只读自读信箱（不 Claim 不写游标）", file: "internal/agent/collab_inbox_peek_tool.go", patterns: ["NewPeekOwnInboxTool", "peek_own_inbox", "peekInboxPreview"] },
   { feature: "任务570 c2 自读信箱的一次锁定读口（行+游标单次读，只读）", file: "internal/sessioncollab/sessioncollab.go", patterns: ["func (s *MailStore) InboxWithCursor"] },
