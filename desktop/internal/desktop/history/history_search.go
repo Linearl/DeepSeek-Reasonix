@@ -1,10 +1,14 @@
-package main
+package history
 
-import "reasonix/internal/provider"
+import (
+	"reasonix/internal/provider"
+)
 
-// historyServerSearch copies card-visible search fields and drops encrypted
+// 迁移自根（tl2013 波2，服务端搜索过滤族）；分层归属=域服务。
+
+// ServerSearch copies card-visible search fields and drops encrypted
 // replay payloads. Those stay on the session message for the next provider turn.
-func historyServerSearch(in []provider.ServerSearchCall) []provider.ServerSearchCall {
+func ServerSearch(in []provider.ServerSearchCall) []provider.ServerSearchCall {
 	if len(in) == 0 {
 		return nil
 	}

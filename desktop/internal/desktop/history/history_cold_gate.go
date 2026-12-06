@@ -1,4 +1,6 @@
-package main
+package history
+
+// 迁移自根（tl2013 波2，tl1281 冷读解码门）；分层归属=域服务。
 
 import (
 	"os"
@@ -31,9 +33,9 @@ import (
 // 纠正）」。这是 836 报告同一取舍（首绘快读优先于全量 stall）在封存
 // schema-2 上的延伸。
 
-// historyColdArtifactBytes reports the transcript's on-disk size across both
+// ColdArtifactBytes reports the transcript's on-disk size across both
 // sidecars: max(checkpoint, event log). 0 when neither exists.
-func historyColdArtifactBytes(sessionPath string) int64 {
+func ColdArtifactBytes(sessionPath string) int64 {
 	size := int64(0)
 	if info, err := os.Stat(sessionPath); err == nil && !info.IsDir() {
 		size = info.Size()
@@ -44,8 +46,8 @@ func historyColdArtifactBytes(sessionPath string) int64 {
 	return size
 }
 
-// historyColdDecodeOversize reports whether the session's transcript is at or
+// ColdDecodeOversize reports whether the session's transcript is at or
 // above the shared tail threshold, so cold paths must not full-decode it.
-func historyColdDecodeOversize(sessionPath string) bool {
-	return historyColdArtifactBytes(sessionPath) >= agent.SessionTailThresholdBytes()
+func ColdDecodeOversize(sessionPath string) bool {
+	return ColdArtifactBytes(sessionPath) >= agent.SessionTailThresholdBytes()
 }

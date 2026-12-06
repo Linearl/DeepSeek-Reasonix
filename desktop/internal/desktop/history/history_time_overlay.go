@@ -1,4 +1,6 @@
-package main
+package history
+
+// 迁移自根（tl2013 波2，task123 时间覆盖读族）；分层归属=域服务。
 
 import (
 	"errors"
@@ -12,19 +14,19 @@ import (
 	"reasonix/internal/store"
 )
 
-// historyTimeOverlayFullLookup restores the pre-task-123 behaviour: every
+// OverlayFullLookup restores the pre-task-123 behaviour: every
 // window that is missing a user timestamp replays the whole session log
 // (agent.LoadSessionUserMessages) to recover it. That path costs seconds on a
 // large session — the measured 4.0 s of a 5.0 s startup — so it is off by
 // default and kept only as a code-level retreat: flip it to true to compare or
 // to fall back if the bounded tail read ever proves incomplete in a way the
 // display cannot tolerate.
-var historyTimeOverlayFullLookup = false
+var OverlayFullLookup = false
 
-// historyTimeOverlayTailBudget caps how much of the event log the tail read may
+// OverlayTailBudget caps how much of the event log the tail read may
 // touch. It is also the ceiling on how much of an append the cache is willing to
 // absorb incrementally before re-reading the tail.
-var historyTimeOverlayTailBudget int64 = agent.SessionUserTimesTailBudgetBytes
+var OverlayTailBudget int64 = agent.SessionUserTimesTailBudgetBytes
 
 // historyTimeOverlayMaxEntries bounds one cache entry's map. The map grows by
 // appends, and a session that runs for hours would otherwise accumulate every
@@ -68,12 +70,12 @@ type historyTimeOverlayInflight struct {
 	complete bool
 }
 
-// historyTimeOverlayLogIdentity identifies one generation of a session's event
+// overlayLogIdentity identifies one generation of a session's event
 // log: its size plus the bytes it opens with. Size alone is not a generation
 // guard (a rotating log can be replaced by a shorter one and then grow back past
 // the cached size), and mtime alone is not either (every append moves it, which
 // is exactly the case we want to survive).
-func historyTimeOverlayLogIdentity(sessionPath string) (size int64, head string, ok bool) {
+func overlayLogIdentity(sessionPath string) (size int64, head string, ok bool) {
 	logPath := store.SessionEventLog(sessionPath)
 	if logPath == "" {
 		return 0, "", false
@@ -95,8 +97,8 @@ func historyTimeOverlayLogIdentity(sessionPath string) (size int64, head string,
 	return info.Size(), string(buf[:n]), true
 }
 
-// persistedUserTimesForWindow returns the id→createdAt map for the session's
-// newest user messages, reading at most historyTimeOverlayTailBudget bytes from
+// PersistedUserTimesForWindow returns the id→createdAt map for the session's
+// newest user messages, reading at most OverlayTailBudget bytes from
 // the tail of the event log. A nil map means "no timestamps available": the
 // caller keeps its own fallback instead of paying for a full log replay.
 //
@@ -107,8 +109,8 @@ func historyTimeOverlayLogIdentity(sessionPath string) (size int64, head string,
 // append-only, so the cached map stays valid as the file grows: the fix extends
 // it with just the appended range and only falls back to a fresh tail read when
 // the append is too large, the head changed (rotation), or the map hit its cap.
-func persistedUserTimesForWindow(sessionPath string) map[string]int64 {
-	size, head, ok := historyTimeOverlayLogIdentity(sessionPath)
+func PersistedUserTimesForWindow(sessionPath string) map[string]int64 {
+	size, head, ok := overlayLogIdentity(sessionPath)
 	if !ok {
 		return nil
 	}
@@ -123,7 +125,7 @@ func persistedUserTimesForWindow(sessionPath string) map[string]int64 {
 			return cached.times
 		}
 		appended := size - cached.size
-		if appended <= historyTimeOverlayTailBudget && len(cached.times) < historyTimeOverlayMaxEntries {
+		if appended <= OverlayTailBudget && len(cached.times) < historyTimeOverlayMaxEntries {
 			historyTimeOverlayCache.mu.Unlock()
 			startedAt := time.Now()
 			delta, err := agent.LoadSessionUserTimesRange(sessionPath, cached.size)
@@ -168,7 +170,7 @@ func persistedUserTimesForWindow(sessionPath string) map[string]int64 {
 	historyTimeOverlayCache.mu.Unlock()
 
 	startedAt := time.Now()
-	times, complete := agent.LoadSessionUserTimesTail(sessionPath, historyTimeOverlayTailBudget)
+	times, complete := agent.LoadSessionUserTimesTail(sessionPath, OverlayTailBudget)
 	elapsed := time.Since(startedAt)
 
 	historyTimeOverlayCache.mu.Lock()
@@ -216,18 +218,18 @@ func historyTimeOverlayLog(level, msg, sessionPath string, entries int, elapsed 
 	}
 }
 
-// historyTimeOverlayStats reports the cache counters for probes and tests:
+// TimeOverlayStats reports the cache counters for probes and tests:
 // hits are exact re-serves, extends are append-absorbing range scans, misses are
 // full tail reads (并发单飞的跟随者不算，任务 451 方案 C 起只计真实扫描).
-func historyTimeOverlayStats() (hits, misses, extends int) {
+func TimeOverlayStats() (hits, misses, extends int) {
 	historyTimeOverlayCache.mu.Lock()
 	defer historyTimeOverlayCache.mu.Unlock()
 	return historyTimeOverlayCache.hits, historyTimeOverlayCache.misses, historyTimeOverlayCache.extends
 }
 
-// resetHistoryTimeOverlayCache clears the cache; tests use it to observe cold
+// ResetTimeOverlayCache clears the cache; tests use it to observe cold
 // reads, and a probe can use it to compare cold and warm numbers.
-func resetHistoryTimeOverlayCache() {
+func ResetTimeOverlayCache() {
 	historyTimeOverlayCache.mu.Lock()
 	defer historyTimeOverlayCache.mu.Unlock()
 	historyTimeOverlayCache.entries = map[string]historyTimeOverlayCacheEntry{}
