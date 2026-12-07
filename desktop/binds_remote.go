@@ -1840,22 +1840,6 @@ func (a *App) SyncRuntimeState() (RuntimeStateProjection, error) {
 	return a.GetRuntimeStateSnapshot(), firstErr
 }
 
-func (a *App) markRemoteRuntimeSyncFailed(targets []remoteRuntimeTarget, failed bool) {
-	a.registry.Mu.Lock()
-	defer a.registry.Mu.Unlock()
-	for _, target := range targets {
-		if tab := a.registry.Tabs[target.ID]; tab != nil && tab.Gen == target.Gen && tab.Client == target.Client && tab.SelectionRevision == target.Selection {
-			tab.Runtime.SyncFailed = failed
-			if failed {
-				markRemoteRuntimeUnknownLocked(tab, tab.Routing.CurrentPath)
-				for path := range tab.RuntimeStates {
-					markRemoteRuntimeUnknownLocked(tab, path)
-				}
-			}
-		}
-	}
-}
-
 func (a *App) syncRemoteRuntimeConnection(conn remoteRuntimeConnection) error {
 	syncer := &a.remoteRuntimeSync
 	sort.Slice(conn.Targets, func(i, j int) bool { return conn.Targets[i].ID < conn.Targets[j].ID })
@@ -1866,20 +1850,20 @@ func (a *App) syncRemoteRuntimeConnection(conn remoteRuntimeConnection) error {
 	syncer.Mu.Unlock()
 	if unsupported {
 		_, err := a.RemoteTabStatus(conn.ID)
-		a.markRemoteRuntimeSyncFailed(conn.Targets, err != nil)
+		a.registry.MarkRuntimeSyncFailed(conn.Targets, err != nil)
 		return err
 	}
 	ctx, cancel := context.WithTimeout(a.bootContext(), 5*time.Second)
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, serveURL(conn.Base, "/runtime-states"), nil)
 	if err != nil {
 		cancel()
-		a.markRemoteRuntimeSyncFailed(conn.Targets, true)
+		a.registry.MarkRuntimeSyncFailed(conn.Targets, true)
 		return err
 	}
 	resp, err := conn.Client.Do(req)
 	if err != nil {
 		cancel()
-		a.markRemoteRuntimeSyncFailed(conn.Targets, true)
+		a.registry.MarkRuntimeSyncFailed(conn.Targets, true)
 		return err
 	}
 	if resp.StatusCode == http.StatusNotFound || resp.StatusCode == http.StatusNotImplemented {
@@ -1889,7 +1873,7 @@ func (a *App) syncRemoteRuntimeConnection(conn remoteRuntimeConnection) error {
 		syncer.Unsupported[conn.Key] = capabilityKey
 		syncer.Mu.Unlock()
 		_, err := a.RemoteTabStatus(conn.ID)
-		a.markRemoteRuntimeSyncFailed(conn.Targets, err != nil)
+		a.registry.MarkRuntimeSyncFailed(conn.Targets, err != nil)
 		return err
 	}
 	var payload struct {
@@ -1903,60 +1887,23 @@ func (a *App) syncRemoteRuntimeConnection(conn remoteRuntimeConnection) error {
 	resp.Body.Close()
 	cancel()
 	if err != nil || resp.StatusCode != http.StatusOK || payload.SchemaVersion != 1 || payload.Sessions == nil {
-		a.markRemoteRuntimeSyncFailed(conn.Targets, true)
+		a.registry.MarkRuntimeSyncFailed(conn.Targets, true)
 		return fmt.Errorf("runtime state synchronization failed")
 	}
 	states := make(map[string]event.RuntimeStateSnapshot, len(payload.Sessions))
 	for _, session := range payload.Sessions {
-		state, decodeErr := decodeRemoteRuntimeState(session.State)
+		state, decodeErr := desktopremote.DecodeRuntimeState(session.State)
 		_, duplicate := states[session.SessionPath]
 		if decodeErr != nil || session.SessionPath == "" || duplicate {
-			a.markRemoteRuntimeSyncFailed(conn.Targets, true)
+			a.registry.MarkRuntimeSyncFailed(conn.Targets, true)
 			return fmt.Errorf("invalid runtime state synchronization payload")
 		}
 		states[session.SessionPath] = state
 	}
-	a.applyRemoteRuntimeSnapshot(conn, states)
+	a.registry.ApplyRuntimeSnapshot(conn, states)
 	return nil
 }
 
-func (a *App) applyRemoteRuntimeSnapshot(conn remoteRuntimeConnection, states map[string]event.RuntimeStateSnapshot) {
-	a.registry.Mu.Lock()
-	defer a.registry.Mu.Unlock()
-	for _, target := range conn.Targets {
-		tab := a.registry.Tabs[target.ID]
-		if tab == nil || tab.Base != conn.Base || tab.Gen != target.Gen || tab.Client != target.Client || tab.SelectionRevision != target.Selection || tab.Routing.RehydratingPath != "" {
-			continue
-		}
-		tab.Runtime.SyncFailed = false
-		seen := map[string]bool{}
-		for path, state := range states {
-			seen[path] = true
-			// A failure or malformed frame observed after this GET started
-			// requires a fresh request, even when the cached facts are unchanged.
-			if tab.RuntimeUnknown[path] != target.Unknown[path] {
-				continue
-			}
-			previous := tab.RuntimeStates[path]
-			// A GET can establish an epoch only if no newer source update
-			// has changed this binding while it was in flight.
-			if previous.RuntimeEpoch != state.RuntimeEpoch && previous != target.States[path] {
-				continue
-			}
-			acceptRemoteRuntimeStateLocked(tab, path, state, true)
-		}
-		if !seen[tab.Routing.CurrentPath] && tab.RuntimeStates[tab.Routing.CurrentPath] == target.States[tab.Routing.CurrentPath] {
-			markRemoteRuntimeUnknownLocked(tab, tab.Routing.CurrentPath)
-		}
-		for path, state := range tab.RuntimeStates {
-			if !seen[path] && path != tab.Routing.CurrentPath && state == target.States[path] && tab.RuntimeUnknown[path] == target.Unknown[path] {
-				delete(tab.RuntimeStates, path)
-				delete(tab.RuntimeUnknown, path)
-				delete(tab.Routing.Running, path)
-			}
-		}
-	}
-}
 
 func (a *App) StopRemoteServer(hostID, workspace string) error {
 	op := a.beginRemoteWindowHostOperation(hostID)

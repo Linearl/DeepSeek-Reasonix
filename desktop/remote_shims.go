@@ -162,3 +162,6 @@ var credentialProxyScope = desktopremote.CredentialProxyScope
 var remoteSnapshotProviderName = desktopremote.SnapshotProviderName
 var remoteModelSettingsRequest = desktopremote.ModelSettingsRequest
 var applyRemoteModelSettingsSnapshot = desktopremote.ApplyModelSettingsSnapshot
+
+// ── tl2083 波3：项目 pin 路径解析迁包后的 main 引用面 ──
+var resolveOverlappingWorkspace = desktopremote.ResolveOverlappingWorkspace
