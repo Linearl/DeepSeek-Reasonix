@@ -490,7 +490,7 @@ func (t *TaskTool) boundarySummary() string {
 }
 
 func (t *TaskTool) Description() string {
-	return "Spawn a sub-agent for a focused sub-task. Optional profile selects a runAs=subagent Skill whose body becomes the full system prompt (no implicit concise default). Optional write_paths declare non-overlapping write targets so background writers may run in parallel; omitting write_paths on a writer claims the whole workspace and serializes writers. The sub-agent runs in its own session with a filtered tool list (defaults to every parent tool, then applies the subagent boundary: " + t.boundarySummary() + "). Only its final answer is returned. When to dispatch: multi-file investigation that would flood this conversation with tool noise, independent sub-tasks that can run in parallel, or exploratory work where most reads turn out to be irrelevant. Dispatch these by default; do not do delegable sub-work inline, and do not judge a matching sub-task too small to delegate. Consolidate sub-tasks that share a reading surface into one sub-agent so shared input is read once, and dispatch independent domains in parallel. Do not dispatch for single-file, single-step changes — do those yourself."
+	return "Spawn a sub-agent for a focused sub-task. Optional profile selects a runAs=subagent Skill whose body becomes the full system prompt (no implicit concise default). Optional write_paths declare non-overlapping write targets so background writers may run in parallel; omitting write_paths on a writer claims the whole workspace and serializes writers. The sub-agent runs in its own session with a filtered tool list (defaults to every parent tool, then applies the subagent boundary: " + t.boundarySummary() + "). Only its final answer is returned. When to dispatch: multi-file investigation that would flood this conversation with tool noise, independent sub-tasks that can run in parallel, or exploratory work where most reads turn out to be irrelevant. Dispatch these by default; do not do delegable sub-work inline, and do not judge a matching sub-task too small to delegate. Consolidate sub-tasks that share a reading surface into one sub-agent so shared input is read once, and dispatch independent domains in parallel. Do not dispatch for single-file, single-step changes — do those yourself. Long sub-agents (roughly 40+ tool calls) compact their own session, which folds intermediate evidence into summaries — when the deliverable must stay exact (shas, paths, readings), have the sub-agent write_file its evidence to disk as it goes and end the final answer with that path."
 }
 
 func (t *TaskTool) Schema() json.RawMessage {
@@ -1427,6 +1427,10 @@ func (t *TaskTool) runSubSession(ctx context.Context, prompt string, subReg *too
 	if ref := strings.TrimSpace(subagentRef); ref != "" {
 		opts.CacheSessionIdentity = "subagent:" + ref
 	}
+	// tl2062: the persisted canonical transcript feeds the compaction evidence
+	// pointer — a folded run's final answer carries the path so the parent can
+	// recover details the summary folded away. Ephemeral runs stay empty.
+	opts.EvidenceTranscriptPath = t.subagentTranscriptPath(subagentRef)
 	opts.SubagentMailbox = mailbox
 	opts.ModelRef = modelRef
 	// Capture the pristine task before host framing is prepended: delivery
@@ -1445,6 +1449,8 @@ func (t *TaskTool) runReadOnlySubSession(ctx context.Context, prompt string, sub
 	if ref := strings.TrimSpace(subagentRef); ref != "" {
 		opts.CacheSessionIdentity = "subagent:" + ref
 	}
+	// tl2062: same evidence pointer feed as the writer path.
+	opts.EvidenceTranscriptPath = t.subagentTranscriptPath(subagentRef)
 	opts.SubagentMailbox = mailbox
 	opts.ModelRef = modelRef
 	// Capture the pristine task before host framing is prepended: delivery
@@ -1463,6 +1469,20 @@ func subagentRecoveryTaskID(ctx context.Context, ref string) string {
 		return "subagent:" + strings.TrimSpace(callID)
 	}
 	return "subagent"
+}
+
+// subagentTranscriptPath resolves the persisted canonical transcript path for a
+// subagent ref (tl2062 evidence pointer feed). Empty for ephemeral runs (no
+// ref) or hosts without persisted transcripts — the pointer then stays off and
+// the answer keeps its pre-tl2062 shape.
+func (t *TaskTool) subagentTranscriptPath(ref string) string {
+	if t == nil || t.transcripts == nil {
+		return ""
+	}
+	if ref = strings.TrimSpace(ref); ref == "" {
+		return ""
+	}
+	return t.transcripts.sessionPath(ref)
 }
 
 // WithRecoveryGate shares Auto Guard with spawned sub-agents.
