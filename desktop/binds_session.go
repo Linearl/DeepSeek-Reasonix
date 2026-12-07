@@ -15,6 +15,8 @@ import (
 	"os"
 	"path/filepath"
 	"reasonix/desktop/internal/desktop/appstate"
+	"reasonix/desktop/internal/desktop/collab"
+	"reasonix/desktop/internal/desktop/procutil"
 	"reasonix/desktop/internal/desktop/session"
 	"reasonix/desktop/internal/desktop/tabcore"
 	"reasonix/internal/agent"
@@ -3747,4 +3749,208 @@ func (a *App) commitStartupWriteAuthorityLocked(tab *WorkspaceTab, ctrl control.
 		return false
 	}
 	return true
+}
+
+// publishBindingSnapshotLocked copies the current binding into a fresh
+// snapshot and publishes it. Caller must hold a.Mu (read or write).
+func (a *App) publishBindingSnapshotLocked() *appBindingSnapshot {
+	snap := &appBindingSnapshot{at: time.Now()}
+	if tab := a.activeTabLocked(); tab != nil {
+		snap.activeTabID = tab.ID
+		snap.tab = tab
+		snap.ctrl = tab.Ctrl
+		snap.root = strings.TrimSpace(tab.WorkspaceRoot)
+		snap.present = true
+	}
+	a.bindingSnap.Store(snap)
+	return snap
+}
+
+// bindingSnapshotNow returns the newest binding state without waiting on a.Mu.
+// fresh=true: the TryRLock succeeded and the snapshot was refreshed from live
+// state — byte-identical to the old RLock read. fresh=false: a writer holds or
+// is queued on a.Mu (Go RWMutex writer priority); the last published snapshot
+// answers instead and every stale answer is logged (tl1307 precondition ②).
+func (a *App) bindingSnapshotNow() (*appBindingSnapshot, bool) {
+	if a.mu.TryRLock() {
+		snap := a.publishBindingSnapshotLocked()
+		a.mu.RUnlock()
+		return snap, true
+	}
+	snap := a.bindingSnap.Load()
+	if snap == nil {
+		// Bootstrap: a writer holds the lock and no reader ever published.
+		// Publish the empty binding (no active tab) so callers get a stable
+		// stale answer; the next uncontended read refreshes it.
+		snap = &appBindingSnapshot{at: time.Now()}
+		a.bindingSnap.CompareAndSwap(nil, snap)
+	}
+	slog.Warn("desktop: binding snapshot stale fallback (writer holds a.Mu; tl1500 刀①)",
+		"age_ms", time.Since(snap.at).Milliseconds(),
+		"active_tab", snap.activeTabID,
+		"has_tab", snap.present)
+	return snap, false
+}
+
+func (a *App) noticeForTab(tabID, text string) {
+	tab := a.tabByID(tabID)
+	if tab != nil && tab.Sink != nil {
+		tab.Sink.Emit(event.Event{Kind: event.Notice, Level: event.LevelInfo, Text: text})
+	}
+}
+
+func (a *App) warnForTab(tabID, text string) {
+	tab := a.tabByID(tabID)
+	if tab != nil && tab.Sink != nil {
+		tab.Sink.Emit(event.Event{Kind: event.Notice, Level: event.LevelWarn, Text: text})
+	}
+}
+
+// SaveChannelAttachment stores one pasted/screenshot image data URL under the
+// global workspace .reasonix/attachments and returns the ABSOLUTE path — the
+// channel message body references files by absolute path so receivers in any
+// workspace can resolve them (the relative form only resolves against its
+// owning workspace root, which channel members do not share).
+func (a *App) SaveChannelAttachment(dataURL string) (string, error) {
+	rel, err := control.SaveImageDataURLIn(globalWorkspaceRoot(), dataURL)
+	if err != nil {
+		return "", err
+	}
+	return filepath.Join(globalWorkspaceRoot(), filepath.FromSlash(rel)), nil
+}
+
+// SaveChannelClipboardImage reads the native OS clipboard image and stores it
+// under the global workspace .reasonix/attachments (tl1465 D: the group-chat
+// paste fallback chain — clipboard hints without file payload — previously
+// anchored at the ACTIVE session workspace, so the chip previewed but the
+// group message referenced a file outside the channel home). Same contract as
+// SaveChannelAttachment: the ABSOLUTE path, ready to embed as @<path>.
+func (a *App) SaveChannelClipboardImage() (string, error) {
+	rel, err := control.SaveClipboardImageIn(globalWorkspaceRoot())
+	if err != nil {
+		return "", err
+	}
+	return filepath.Join(globalWorkspaceRoot(), filepath.FromSlash(rel)), nil
+}
+
+// ChannelAttachmentDataURL reads a channel attachment image back as a preview
+// data URL. tl1421 probe discipline: the path must resolve INSIDE the channel
+// attachment root (global workspace .reasonix/attachments); absolute paths are
+// canonical (what the send chain embeds), the relative form is accepted as the
+// storage primitive's native shape. Escapes are rejected, not widened.
+// tl1465: message bodies reference attachments with the @-token grammar, and
+// the renderer passes the token verbatim — normalize the leading @ away HERE,
+// before any validation, so the containment check sees the bare path. The @
+// strip is a prefix trim only; everything after it still has to clear the
+// relative/containment/symlink gauntlet, so an "@.." escape gains nothing.
+func (a *App) ChannelAttachmentDataURL(path string) (string, error) {
+	root := globalWorkspaceRoot()
+	trimmed := strings.TrimSpace(path)
+	if trimmed == "" {
+		return "", errChannelAttachmentEmpty
+	}
+	trimmed = strings.TrimPrefix(trimmed, "@")
+	trimmed = strings.TrimSpace(trimmed)
+	if trimmed == "" {
+		return "", errChannelAttachmentEmpty
+	}
+	rel := trimmed
+	if filepath.IsAbs(trimmed) {
+		absRoot, err := filepath.Abs(root)
+		if err != nil {
+			return "", err
+		}
+		absPath, err := filepath.Abs(trimmed)
+		if err != nil {
+			return "", err
+		}
+		if absPath != absRoot && !strings.HasPrefix(absPath, absRoot+string(filepath.Separator)) {
+			return "", errChannelAttachmentOutside
+		}
+		rel, err = filepath.Rel(absRoot, absPath)
+		if err != nil {
+			return "", err
+		}
+	}
+	return control.ImageDataURLIn(root, filepath.ToSlash(rel))
+}
+
+// startFeedbackBackfillLoop arms the periodic 兜底扫描 (task 1016 可靠性兜底②):
+// notes whose md lacks the notified marker get their notification delivered and
+// the marker stamped. Runs in the background, never blocks startup.
+func (a *App) startFeedbackBackfillLoop(ctx context.Context) {
+	procutil.GoSafe("feedbackBackfill", func() {
+		ticker := time.NewTicker(feedbackBackfillInterval)
+		defer ticker.Stop()
+		mail := collab.NewFeedbackMailNotifier(globalWorkspaceRoot(), a.createCollabSession)
+		for {
+			select {
+			case <-ctx.Done():
+				return
+			case <-ticker.C:
+				res, err := mail.BackfillFeedbackNotifications(ctx)
+				if err != nil {
+					slog.Warn("feedback: backfill pass failed", "err", err)
+				} else if res.Delivered > 0 || res.Errors > 0 {
+					slog.Info("feedback: backfill pass", "delivered", res.Delivered, "errors", res.Errors)
+				}
+			}
+		}
+	}, a.panicSink)
+}
+
+// DismissTodoBatchForTab records a closed completed todo list on the session
+// sidecar (and its parent/covering leaf) so the shelf stays hidden after an
+// upgrade remounts the same conversation on a different path.
+func (a *App) DismissTodoBatchForTab(tabID, batchKey string) error {
+	tab := a.tabByID(tabID)
+	if tab == nil {
+		return a.workspaceNotReadyErr(nil)
+	}
+	sessionPath := strings.TrimSpace(tabCurrentSessionPath(tab))
+	batchKey = strings.TrimSpace(batchKey)
+	if sessionPath == "" || batchKey == "" {
+		return nil
+	}
+	var firstErr error
+	for _, path := range a.todoDismissalPersistPaths(sessionPath) {
+		if err := agent.RecordDismissedTodoBatch(path, batchKey); err != nil && firstErr == nil {
+			firstErr = err
+		}
+	}
+	return firstErr
+}
+
+func (a *App) todoDismissalReadPaths(sessionPath string) []string {
+	sessionPath = strings.TrimSpace(sessionPath)
+	if sessionPath == "" {
+		return nil
+	}
+	paths := []string{sessionPath}
+	if parent := parentSessionPathForTodoDismissal(sessionPath); parent != "" {
+		paths = append(paths, parent)
+	}
+	return uniqueExistingSessionPaths(paths)
+}
+
+func (a *App) todoDismissalPersistPaths(sessionPath string) []string {
+	paths := a.todoDismissalReadPaths(sessionPath)
+	if a != nil {
+		if leaf := strings.TrimSpace(a.continuePathForOpen(sessionPath)); leaf != "" {
+			paths = append(paths, leaf)
+		}
+	}
+	return uniqueExistingSessionPaths(paths)
+}
+
+func (a *App) dismissedTodoBatchesForSession(sessionPath string) []string {
+	var sets [][]string
+	for _, path := range a.todoDismissalReadPaths(sessionPath) {
+		sets = append(sets, agent.DismissedTodoBatches(path))
+	}
+	out := agent.MergeDismissedTodoBatches(sets...)
+	if out == nil {
+		return []string{}
+	}
+	return out
 }
