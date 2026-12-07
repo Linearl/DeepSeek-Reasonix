@@ -363,7 +363,7 @@ func TestRemoteRotationResponseCannotOverwriteLaterRouteAdoption(t *testing.T) {
 	}
 	a := newAppWithRemoteRegistry(map[string]*remoteTab{tab.Id: tab})
 	done := make(chan error, 1)
-	go func() { done <- a.rotateRemoteTabSession(tab.Id, "/new") }()
+	go func() { done <- a.registry.RotateTabSession(tab.Id, "/new") }()
 	select {
 	case <-requestEntered:
 	case <-time.After(2 * time.Second):

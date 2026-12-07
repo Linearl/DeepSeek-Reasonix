@@ -2163,111 +2163,29 @@ func (a *App) ReclaimRemoteTabSession(tabID string) error {
 }
 
 func (a *App) SubmitRemoteTab(tabID, text string) error {
-	for {
-		revision, admittedGen, err := a.ensureRemoteModelSettings(tabID)
-		if err != nil {
-			return err
-		}
-		client, base, expectedPath, err := a.registry.TabCommandTarget(tabID)
-		if err != nil {
-			return err
-		}
-		if !a.registry.TabAdmissionCurrent(tabID, admittedGen) {
-			continue
-		}
-		ctx, cancel := desktopremote.CommandContext(a.bootContext())
-		body, _ := json.Marshal(map[string]string{"input": text})
-		err = servePostForSession(ctx, client, serveURL(base, "/submit"), body, expectedPath, revision)
-		cancel()
-		return err
-	}
+	return a.registry.SubmitTab(tabID, text)
 }
 
 func (a *App) CancelRemoteTab(tabID string) error {
-	client, base, expectedPath, err := a.registry.TabCommandTarget(tabID)
-	if err != nil {
-		return err
-	}
-	ctx, cancel := desktopremote.CommandContext(a.bootContext())
-	defer cancel()
-	return servePostForSession(ctx, client, serveURL(base, "/cancel"), nil, expectedPath)
+	return a.registry.CancelTab(tabID)
 }
 
-// ApproveRemoteTab answers a tool-approval request. Serve takes
-// {id, allow, session, persist}; preserve the same once/session/persistent
-// scopes exposed by the local approval surface.
+// ApproveRemoteTab answers a tool-approval request (scopes preserved in
+// desktopremote.ApproveTab).
 func (a *App) ApproveRemoteTab(tabID, callID, decision string) error {
-	client, base, expectedPath, err := a.registry.TabCommandTarget(tabID)
-	if err != nil {
-		return err
-	}
-	ctx, cancel := desktopremote.CommandContext(a.bootContext())
-	defer cancel()
-	decision = strings.ToLower(strings.TrimSpace(decision))
-	allow, session, persist := false, false, false
-	switch decision {
-	case "allow", "once":
-		allow = true
-	case "session":
-		allow, session = true, true
-	case "persist", "persistent", "project":
-		allow, session, persist = true, true, true
-	case "deny":
-	default:
-		return fmt.Errorf("invalid remote approval decision %q", decision)
-	}
-	body, _ := json.Marshal(map[string]any{"id": callID, "allow": allow, "session": session, "persist": persist})
-	if err := servePostForSession(ctx, client, serveURL(base, "/approve"), body, expectedPath); err != nil {
-		return err
-	}
-	a.registry.ClearRemotePendingEvent(tabID, "approval_request", callID)
-	return nil
+	return a.registry.ApproveTab(tabID, callID, decision)
 }
 
 // ResolveRemoteTabPlanDecision preserves the three distinct exit_plan_mode
-// outcomes that the generic approval boolean cannot represent. Revision text
-// travels in the same Serve request so the controller can durably stage it
-// before resolving the approval; a tunnel failure can no longer split the
-// decision from the requested revision.
+// outcomes (semantics in desktopremote.ResolveTabPlanDecision).
 func (a *App) ResolveRemoteTabPlanDecision(tabID, callID, action, feedback string) error {
-	client, base, expectedPath, err := a.registry.TabCommandTarget(tabID)
-	if err != nil {
-		return err
-	}
-	action = strings.ToLower(strings.TrimSpace(action))
-	switch action {
-	case "start_execution", "revise_plan", "exit_plan":
-	default:
-		return fmt.Errorf("invalid remote plan decision %q", action)
-	}
-	ctx, cancel := desktopremote.CommandContext(a.bootContext())
-	defer cancel()
-	body, _ := json.Marshal(map[string]string{"id": callID, "action": action, "feedback": strings.TrimSpace(feedback)})
-	if err := servePostForSession(ctx, client, serveURL(base, "/plan-decision"), body, expectedPath); err != nil {
-		return err
-	}
-	a.registry.ClearRemotePendingEvent(tabID, "approval_request", callID)
-	return nil
+	return a.registry.ResolveTabPlanDecision(tabID, callID, action, feedback)
 }
 
-// AnswerRemoteTab preserves the batch ask id at the top level and sends every
-// question's own id/selections in the Serve AskAnswer wire shape.
+// AnswerRemoteTab preserves the batch ask id at the top level (wire shape in
+// desktopremote.AnswerTab).
 func (a *App) AnswerRemoteTab(tabID, callID string, answers []RemoteAskAnswer) error {
-	client, base, expectedPath, err := a.registry.TabCommandTarget(tabID)
-	if err != nil {
-		return err
-	}
-	ctx, cancel := desktopremote.CommandContext(a.bootContext())
-	defer cancel()
-	body, _ := json.Marshal(map[string]any{
-		"id":      callID,
-		"answers": answers,
-	})
-	if err := servePostForSession(ctx, client, serveURL(base, "/answer"), body, expectedPath); err != nil {
-		return err
-	}
-	a.registry.ClearRemotePendingEvent(tabID, "ask_request", callID)
-	return nil
+	return a.registry.AnswerTab(tabID, callID, answers)
 }
 
 func (a *App) SubmitRemoteTabExtensionForm(tabID, pluginID, surfaceID string, values map[string]any) error {
@@ -2894,104 +2812,20 @@ func (a *App) applyRemoteTabTitleOverride(tabID string, tab *remoteTab, client *
 	}
 }
 
+// ── tl2083 批6：命令体（submit/cancel/approve/plan/answer）与会话轮换
+// （/new、/clear）迁 desktopremote（tab_command.go）；壳只委托。
+
 func (a *App) resetRemoteTabSession(tabID string) error {
-	return a.rotateRemoteTabSession(tabID, "/new")
+	return a.registry.RotateTabSession(tabID, "/new")
 }
 
 // ClearRemoteTabSession clears the active remote transcript through Serve's
 // dedicated session-rotation endpoint. It intentionally bypasses /submit so
 // the frontend does not create an optimistic conversational turn for /clear.
 func (a *App) ClearRemoteTabSession(tabID string) error {
-	return a.rotateRemoteTabSession(tabID, "/clear")
+	return a.registry.RotateTabSession(tabID, "/clear")
 }
 
-func (a *App) rotateRemoteTabSession(tabID, path string) error {
-	a.registry.Mu.Lock()
-	tab := a.registry.Tabs[tabID]
-	if tab == nil {
-		a.registry.Mu.Unlock()
-		return fmt.Errorf("remote tab %q is not connected", tabID)
-	}
-	a.registry.Mu.Unlock()
-	tab.SessionMu.Lock()
-	defer tab.SessionMu.Unlock()
-	a.registry.Mu.Lock()
-	if a.registry.Tabs[tabID] != tab {
-		a.registry.Mu.Unlock()
-		return fmt.Errorf("remote tab %q closed while starting a new session", tabID)
-	}
-	if tab.Client == nil {
-		if path != "/new" {
-			a.registry.Mu.Unlock()
-			return fmt.Errorf("remote tab %q is not connected", tabID)
-		}
-		tab.Session.NewSession = true
-		tab.Session.Name = ""
-		tab.Session.Path = ""
-		if tab.Routing.CurrentPath != "" {
-			tab.Routing.CurrentPath = ""
-			tab.Routing.PathRevision++
-		}
-		tab.Routing.Revision++
-		a.registry.Mu.Unlock()
-		return nil
-	}
-	client, base := tab.Client, tab.Base
-	requestPath := tab.Routing.CurrentPath
-	requestPathRevision := tab.Routing.PathRevision
-	a.registry.Mu.Unlock()
-
-	ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
-	defer cancel()
-	rotatedPath, err := servePostSessionPathForSession(ctx, client, serveURL(base, path), nil, requestPath)
-	if err != nil {
-		// Session rotation can be rejected while the current remote turn is active.
-		// That does not invalidate the attached session or its event pump, so
-		// return an action error while leaving the tab ready and observable.
-		return err
-	}
-	target := serveSessionEntry{Path: rotatedPath, Current: true}
-	title := a.localizedDefaultTopicTitle()
-	tab.RouteEventMu.Lock()
-	defer tab.RouteEventMu.Unlock()
-	a.registry.Mu.Lock()
-	if a.registry.Tabs[tabID] != tab || tab.Client != client {
-		a.registry.Mu.Unlock()
-		return fmt.Errorf("remote tab %q changed while starting a new session", tabID)
-	}
-	if tab.Routing.PathRevision != requestPathRevision || tab.Routing.CurrentPath != requestPath {
-		alreadyAdopted := tab.Routing.CurrentPath == target.Path
-		a.registry.Mu.Unlock()
-		if alreadyAdopted {
-			a.saveTabsFromRemote()
-		}
-		// A session_changed frame won the race. Its foreground identity is newer
-		// than this HTTP response, even when a second rotation already moved on.
-		return nil
-	}
-	tab.TopicTitle = title
-	tab.Session.Reset = true
-	tab.Session.NewSession = true
-	tab.Session.Name = target.Name
-	tab.Session.Path = target.Path
-	tab.Routing.CurrentPath = target.Path
-	tab.Routing.PathRevision++
-	tab.Routing.Revision++
-	tab.PendingEvents = nil
-	tab.Runtime.Revision++
-	tab.Runtime.Running = false
-	tab.Runtime.TurnStartedAt = 0
-	tab.Runtime.PendingPrompt = false
-	tab.Runtime.BackgroundJobs = 0
-	tab.Runtime.CancelRequested = false
-	tab.Runtime.Cancellable = false
-	meta := remoteTabMetaLocked(tab)
-	a.registry.Mu.Unlock()
-	a.emitRemoteEvent("remote-tab:updated", meta)
-	a.saveTabsFromRemote()
-	a.registry.EmitRemoteTabStateLocked(tab, "ready", "")
-	return nil
-}
 
 // ── tl2083 波3 批4：frame 发布/路由链与 turn 记录段、SSE 泵迁入
 // desktopremote（turn_record.go/frame_publish.go/pump.go）。main 侧能力经
