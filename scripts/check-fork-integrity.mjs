@@ -779,10 +779,10 @@ export const CHECKS = [
     "secrets.RedactError(err)",
     "FailureSummary:          failureSummary",
   ] },
-  { feature: "任务340 历史 reload notice 携带失败摘要", file: "desktop/app_history.go", patterns: [
+  { feature: "任务340 历史 reload notice 携带失败摘要", file: "desktop/internal/desktop/history/history_notice_rows.go", patterns: [
     "recovery.FailureSummary != \"\"",
     "detail += recovery.FailureSummary",
-  ] },
+  ], anchorNote: "tl2071 行转换器族出包（interruptedTurnHistoryNotice→InterruptedTurnNotice 迁 dhist；patterns 不变）" },
   { feature: "任务340 live reducer 中断分支透出真错误（cancelled 除外）", file: "desktop/frontend/src/lib/useController.ts", patterns: [
     "e.diagnostic.kind !== \"cancelled\" && !s.streamInterruptNoticeShown",
   ] },
@@ -1072,7 +1072,7 @@ export const CHECKS = [
   // 任务451 B（2026-10-09）：history 最新页暖缓存 + idle 预取——冷读常态
   // 0.8-2.2s 的 page-cut 大头按会话身份整页存住（stat 校验+LRU 8+只缓存
   // 最新页形状）；预取循环只在 startup 武装、前台轮/构建中一律让路。
-  { feature: "任务451 B：history 最新页暖缓存（stat 身份校验+LRU+最新页形状闸）", file: "desktop/history_warm_page.go", patterns: ["lookupHistoryWarmPage", "storeHistoryWarmPage", "historyWarmPageReqShape", "historyWarmPageMaxEntries"] },
+  { feature: "任务451 B：history 最新页暖缓存（stat 身份校验+LRU+最新页形状闸）", file: "desktop/internal/desktop/history/history_warm_page.go", patterns: ["func StoreWarmPage", "func LookupWarmPage", "WarmPageMaxEntries = 8", "mtimeNs == info.ModTime().UnixNano()"], anchorNote: "tl2071 行转换器族出包（LRU+stat 身份迁 dhist 泛型 WarmPageCache；形状闸/类型绑定胶水留根 history_warm_page_shims.go 原名）" },
   { feature: "任务451 B：idle 预取循环（startup 武装+前台让路+冷候选轮）", file: "desktop/history_idle_prefetch.go", patterns: ["startHistoryIdlePrefetch", "historyIdlePrefetchRound", "historyIdlePrefetchTurns", "anyTabRuntimeWork"] },
   // 任务451 B 续做（2026-10-10）：最新页 turns 跨端常量一致锚。预取页只有与
   // 切换流程请求同形才会被暖缓存命中；前端任一侧把 60 改了而不同步后端，
@@ -1555,7 +1555,7 @@ export const CHECKS = [
   { feature: "任务553 render 双面（全量带默认；diff 按键发射防丢键防重复表头）", file: "internal/config/render.go", patterns: ["wake_idle_session = %t", "lines = append(lines, \"wake_idle_session = true\\n\")"] },
   { feature: "任务553 验收测试（端到端见摘要/预算降级/节流/让位重踢/合并一轮/默认关等价/跨会话隔离）", file: "internal/control/job_wake_test.go", patterns: ["TestBackgroundWakeEndToEndModelSeesSummary", "TestBackgroundWakeBudgetExhaustsToNoticeOnly", "TestBackgroundWakeYieldsToRunningTurnThenKicksAfterFinish", "TestBackgroundWakeMergesCompletionsIntoOneTurn", "TestBackgroundWakeDisabledKeepsLegacyBehavior"] },
   { feature: "任务553 让位提示（yield notice 单发/新批次复位）与唤醒轮转录标识（导出 marker+判定）", file: "internal/control/job_wake.go", patterns: ["NoticeCodeBackgroundJobWakeYielded", "noticeWakeYield", "BackgroundWakeTurnMarker", "func IsBackgroundJobWakeTurnContent"] },
-  { feature: "任务553 desktop 转录投影——唤醒轮标注为自动续轮（不引用模型面 prompt），非 wake 指引走原路径", file: "desktop/history_host_guidance.go", patterns: ["IsBackgroundJobWakeTurnContent", "BackgroundWakeTurnMarker"] },
+  { feature: "任务553 desktop 转录投影——唤醒轮标注为自动续轮（不引用模型面 prompt），非 wake 指引走原路径", file: "desktop/internal/desktop/history/history_notice_rows.go", patterns: ["IsBackgroundJobWakeTurnContent", "BackgroundWakeTurnMarker"], anchorNote: "tl2071 行转换器族出包（hostGuidanceRows→HostGuidanceRows 迁 dhist；patterns 不变）" },
   { feature: "任务553 让位提示与投影标注的验收测试", file: "internal/control/job_wake_test.go", patterns: ["TestBackgroundWakeYieldNoticeOncePerCompletionBatch"] },
   { feature: "任务553 desktop 投影验收测试（标注行不泄漏 prompt；非 wake 回归）", file: "desktop/history_host_guidance_wake_test.go", patterns: ["TestHistoryHostGuidanceLabelsBackgroundWakeTurn"] },
   // ── 任务540 GC 派生子会话（serve 域实验开关，默认关）──

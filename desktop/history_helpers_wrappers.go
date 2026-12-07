@@ -4,7 +4,6 @@ package main
 
 import (
 	"reasonix/desktop/internal/desktop/tabcore"
-	"reasonix/internal/provider"
 )
 
 func parseHistoryToolArgs(args string) map[string]any { return tabcore.ParseHistoryToolArgs(args) }
@@ -17,9 +16,8 @@ func clipSingleLine(s string, max int) string { return tabcore.ClipSingleLine(s,
 
 func clipStringBytes(s string, max int) string { return tabcore.ClipStringBytes(s, max) }
 
-func cloneDecisionReceipt(in *provider.DecisionReceipt) *provider.DecisionReceipt {
-	return tabcore.CloneDecisionReceipt(in)
-}
+// tl2071 随件：cloneDecisionReceipt 壳随消费点（convertHistoryMessage）迁 dhist
+// 删除；dhist 直调 tabcore.CloneDecisionReceipt。
 
 func firstNonEmpty(values ...string) string { return tabcore.FirstNonEmpty(values...) }
 

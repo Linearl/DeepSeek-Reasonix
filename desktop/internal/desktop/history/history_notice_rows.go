@@ -1,0 +1,201 @@
+package history
+
+// 迁移自根 history_host_guidance.go / history_steer.go / final_readiness_history.go
+// + app_history.go interruptedTurnHistoryNotice（tl2071，行转换器族整批迁 dhist）。
+// 行序语义 LocalOnly→hostGuidance→steer→row 保持原样（tl1347 判例在测，不许变）。
+
+import (
+	"fmt"
+	"strings"
+
+	"reasonix/desktop/internal/desktop/tabcore"
+
+	"reasonix/internal/agent"
+	"reasonix/internal/control"
+	"reasonix/internal/event"
+	"reasonix/internal/i18n"
+	"reasonix/internal/provider"
+)
+
+// HostGuidanceRows renders a host-generated guidance message as a notice row — the same
+// shape mid-turn steers use (↪ text).
+//
+// The user has to be able to see why the host interjected: readiness catch-up, the plan
+// research gate, finalization nudges, goal redirects, incomplete-read continuations and
+// loop corrections all change what the agent is asked to do next, and a transcript that
+// silently skips them reads as the host interrupting for no reason (task 172).
+//
+// The row is a notice rather than a user bubble on purpose: guidance is not something the
+// user said, and marking it as user-authored would corrupt turn attribution
+// (IsUserAuthoredTurnMessage stays false for every host message).
+//
+// Internal protocol messages stay out of the transcript entirely — a compaction briefing
+// is a machine contract, not conversation (see agent.IsHostProtocolMessage).
+func HostGuidanceRows(m provider.Message) ([]tabcore.HistoryMessage, bool) {
+	if !agent.IsHostGeneratedUserMessage(m) || agent.IsHostProtocolMessage(m) {
+		return nil, false
+	}
+	// 任务553: the background-job wake turn is labeled, not quoted. Its
+	// model-facing body is an English instruction wrapped around a transient
+	// summary block — quoting it would leak both; the marker row keeps the
+	// auto turn visible and attributable (自动轮的视觉区分).
+	if control.IsBackgroundJobWakeTurnContent(m.Content) {
+		return []tabcore.HistoryMessage{{Role: "notice", Content: "↪ " + control.BackgroundWakeTurnMarker}}, true
+	}
+	text := strings.TrimSpace(agent.StripTransientUserBlocks(m.Content))
+	if text == "" {
+		return nil, false
+	}
+	return []tabcore.HistoryMessage{{Role: "notice", Content: "↪ " + text}}, true
+}
+
+// SteerRows converts a mid-turn steer message into its replay notice row
+// (ex root historySteerRows).
+func SteerRows(m provider.Message, unapplied bool) ([]tabcore.HistoryMessage, bool) {
+	text, handled := agent.ReplaySteerText(m.Content)
+	if !handled {
+		return nil, false
+	}
+	// tl1347: mid-turn steer bodies embed the controller's frozen reference
+	// preamble ("Referenced context:" + <image>/<file>/<dir>/<resource> XML
+	// blocks — the model-side representation of the user's @-references).
+	// The user-turn replay path strips it (ReplayUserContent); the
+	// steer path never did, so the raw XML leaked into replayed steer
+	// bubbles. Same strip here; a reference-only steer then has no visible
+	// body and is dropped by the empty guard below.
+	if stripped := control.StripReferencedContextPrefix(text); stripped != text {
+		text = strings.TrimSpace(stripped)
+	}
+	if text == "" {
+		return nil, true
+	}
+	if unapplied {
+		return []tabcore.HistoryMessage{{
+			Role:      "notice",
+			Content:   agent.UnappliedSteerNotice(text),
+			Code:      event.NoticeCodeUnappliedSteer,
+			Level:     "warn",
+			CreatedAt: m.CreatedAt,
+		}}, true
+	}
+	// 任务998：steer 行带 CreatedAt（后端不带则前端退化为重建时刻）。
+	return []tabcore.HistoryMessage{{Role: "notice", Content: "↪ " + text, CreatedAt: m.CreatedAt}}, true
+}
+
+// LocalOnlyRows converts a LocalOnly message into its notice rows
+// (ex root historyLocalOnlyRows).
+func LocalOnlyRows(m provider.Message) ([]tabcore.HistoryMessage, bool) {
+	if !m.LocalOnly {
+		return nil, false
+	}
+	// 任务1047: a LocalOnly recovery-replay message (recordInterruptedDisplay /
+	// reasoning replay) carries the interrupted turn's ToolCalls so the
+	// transcript keeps showing the tool blocks that ran before the
+	// interruption. Every branch below historically returned early, so those
+	// calls were silently swallowed — long sessions rendered "N consecutive
+	// thinking rounds with no tool execution". The canonical assistant row
+	// holding the calls now rides ahead of whatever local-only notice this
+	// message also represents.
+	rows := historyLocalOnlyToolCallRows(m)
+	// ReadPause renders through the frontend's upsertReadPause and only
+	// accepts exactly one history row — a leading tool-calls row would make
+	// the pause read as the wrong row and drop it. A paused read cannot have
+	// executed display calls, so the calls stay swallowed there (status quo).
+	if m.ReadPause != nil {
+		if len(rows) > 0 {
+			return append(rows, tabcore.HistoryMessage{Role: "notice", Code: event.TurnOutcomeIncompleteRead, Level: "info", ReadPause: m.ReadPause}), true
+		}
+		return []tabcore.HistoryMessage{{Role: "notice", Code: event.TurnOutcomeIncompleteRead, Level: "info", ReadPause: m.ReadPause}}, true
+	}
+	if m.ReadCompletion != nil {
+		return append(rows, tabcore.HistoryMessage{Role: "notice", Code: "read_completion", Level: "info", Content: "Partial read coverage was accepted for this turn.", Detail: formatReadCompletionDetail(m.ReadCompletion), ReadCompletion: m.ReadCompletion}), true
+	}
+	if len(m.ProtocolRecovery) > 0 {
+		if r, ok := provider.DecodeProtocolRecovery(m.ProtocolRecovery); ok && r.State == "pending" {
+			return append(rows, tabcore.HistoryMessage{Role: "notice", Code: "protocol_recovery", Level: "info", Pending: true, ProtocolRecovery: &provider.ProtocolRecoveryAction{ID: r.ID}}), true
+		}
+		return rows, len(rows) > 0
+	}
+	if recovery := m.FinalReadinessRecovery; recovery != nil && recovery.Pending {
+		return append(rows, tabcore.HistoryMessage{
+			Role: "notice", Code: event.NoticeCodeFinalReadiness, Level: "info", Pending: true,
+			Content: "Task is not complete; continue the remaining work or checks.",
+			Readiness: &event.FinalReadiness{
+				Attempts: 1,
+				Missing:  append([]string(nil), recovery.Missing...),
+			},
+		}), true
+	}
+	if steerRows, handled := SteerRows(m, true); handled {
+		return append(rows, steerRows...), true
+	}
+	return rows, len(rows) > 0
+}
+
+// historyLocalOnlyToolCallRows converts the display tool calls a LocalOnly
+// recovery message carries into the canonical assistant-plus-calls row the
+// frontend's item conversion already understands (任务1047). A message with
+// no calls contributes nothing; the caller still decides whether its
+// surrounding local-only notice is handled on its own.
+func historyLocalOnlyToolCallRows(m provider.Message) []tabcore.HistoryMessage {
+	if m.Role == provider.RoleAssistant || m.Role == provider.RoleTool {
+		// The assistant/tool branches of the normal conversion already render
+		// these calls; only foreign-role LocalOnly carriers need the bridge.
+		return nil
+	}
+	converted, visible := historyMessageRow(provider.Message{
+		Role:             provider.RoleAssistant,
+		ToolCalls:        m.ToolCalls,
+		ReasoningContent: m.ReasoningContent,
+	}, "", nil, nil, nil)
+	if !visible || len(converted.ToolCalls) == 0 {
+		return nil
+	}
+	return []tabcore.HistoryMessage{converted}
+}
+
+func formatReadCompletionDetail(r *provider.ReadCompletion) string {
+	if r == nil {
+		return ""
+	}
+	parts := make([]string, 0, len(r.Reads))
+	for _, read := range r.Reads {
+		parts = append(parts, fmt.Sprintf("%s · %s · covered=%v", read.Path, read.Verdict, read.Covered))
+	}
+	return strings.Join(parts, "\n")
+}
+
+// InterruptedTurnNotice builds the interrupted-turn notice row
+// (ex root interruptedTurnHistoryNotice).
+func InterruptedTurnNotice(recovery *provider.InterruptedTurnRecovery) tabcore.HistoryMessage {
+	if recovery != nil && recovery.TerminalStatus == "failed" {
+		diagnostic := recovery.FailureDiagnostic
+		message := "The provider request failed. Check the connection settings and try again."
+		detail := provider.FailureDiagnosticDetail(diagnostic)
+		// Task 340 (upstream #10778): the summary carries the real provider
+		// error (status line + scrubbed response-body snippet); without it a
+		// reload names only the status class and drops the actual cause.
+		if recovery.FailureSummary != "" {
+			if detail != "" {
+				detail += "\n"
+			}
+			detail += recovery.FailureSummary
+		}
+		if diagnostic != nil {
+			if statusMessage := i18n.M.ProviderStatusMessage(diagnostic.Status); statusMessage != "" {
+				message = statusMessage
+			} else if diagnostic.Status > 0 {
+				message = fmt.Sprintf("Provider request failed (HTTP %d).", diagnostic.Status)
+			}
+			label := provider.ProviderDisplayLabel(diagnostic.ProviderID, diagnostic.ProviderDisplayName, diagnostic.Protocol)
+			if label != "" {
+				message = label + ": " + message
+			}
+		}
+		return tabcore.HistoryMessage{Role: "notice", Level: "warn", Code: event.NoticeCodeProviderRequestFailed, Content: message, Detail: detail, Diagnostic: diagnostic}
+	}
+	return tabcore.HistoryMessage{
+		Role: "notice", Level: "info", Code: event.NoticeCodeCancelledTurn,
+		Content: "This turn was interrupted. Partial output is kept for reference; only completed tool pairs and a bounded recovery summary enter the next model turn. Inspect the workspace before continuing or reverting changes.",
+	}
+}

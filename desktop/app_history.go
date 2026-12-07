@@ -2,50 +2,13 @@ package main
 
 import (
 	"context"
-	"fmt"
 	"reasonix/desktop/internal/desktop/silenttrace"
-	"regexp"
 	"strings"
 
 	"reasonix/internal/agent"
 	"reasonix/internal/control"
-	"reasonix/internal/event"
-	"reasonix/internal/i18n"
 	"reasonix/internal/provider"
 )
-
-func interruptedTurnHistoryNotice(recovery *provider.InterruptedTurnRecovery) HistoryMessage {
-	if recovery != nil && recovery.TerminalStatus == "failed" {
-		diagnostic := recovery.FailureDiagnostic
-		message := "The provider request failed. Check the connection settings and try again."
-		detail := provider.FailureDiagnosticDetail(diagnostic)
-		// Task 340 (upstream #10778): the summary carries the real provider
-		// error (status line + scrubbed response-body snippet); without it a
-		// reload names only the status class and drops the actual cause.
-		if recovery.FailureSummary != "" {
-			if detail != "" {
-				detail += "\n"
-			}
-			detail += recovery.FailureSummary
-		}
-		if diagnostic != nil {
-			if statusMessage := i18n.M.ProviderStatusMessage(diagnostic.Status); statusMessage != "" {
-				message = statusMessage
-			} else if diagnostic.Status > 0 {
-				message = fmt.Sprintf("Provider request failed (HTTP %d).", diagnostic.Status)
-			}
-			label := provider.ProviderDisplayLabel(diagnostic.ProviderID, diagnostic.ProviderDisplayName, diagnostic.Protocol)
-			if label != "" {
-				message = label + ": " + message
-			}
-		}
-		return HistoryMessage{Role: "notice", Level: "warn", Code: event.NoticeCodeProviderRequestFailed, Content: message, Detail: detail, Diagnostic: diagnostic}
-	}
-	return HistoryMessage{
-		Role: "notice", Level: "info", Code: event.NoticeCodeCancelledTurn,
-		Content: "This turn was interrupted. Partial output is kept for reference; only completed tool pairs and a bounded recovery summary enter the next model turn. Inspect the workspace before continuing or reverting changes.",
-	}
-}
 
 const (
 	defaultHistoryPageTurns = 60
@@ -337,71 +300,9 @@ func (a *App) HistoryCheckpointTurnsForTab(tabID string) []int {
 	)
 }
 
-var pastedTextDisplayLabelPattern = regexp.MustCompile(`^\[(?:已粘贴文本|已貼上文字|Pasted text) #[0-9]+ · [0-9]+ (?:行|lines)\]$`)
-
-// historyReplayUserContent keeps only user-authored replay data. Provider-facing
-// capability, goal, hook, and resolved-reference context must not be resubmitted.
-func historyReplayUserContent(content string) string {
-	return control.StripReferencedContextPrefix(control.StripComposePrefixes(content))
-}
-
-// collapseLegacyExpandedPasteDisplay repairs sessions whose user-authored replay
-// source still contains an expanded pasted-text block. This includes transcripts
-// written before RawContent existed. The expanded block remains in SubmitText so
-// edit replay can still reconstruct the card and recover its full payload.
-func collapseLegacyExpandedPasteDisplay(content string) string {
-	const beginPrefix = "--- Begin "
-	for scan := 0; scan < len(content); {
-		beginOffset := strings.Index(content[scan:], beginPrefix)
-		if beginOffset < 0 {
-			break
-		}
-		begin := scan + beginOffset
-		labelStart := begin + len(beginPrefix)
-		labelEndOffset := strings.Index(content[labelStart:], " ---")
-		if labelEndOffset < 0 {
-			break
-		}
-		labelEnd := labelStart + labelEndOffset
-		label := content[labelStart:labelEnd]
-		beginEnd := labelEnd + len(" ---")
-		if !pastedTextDisplayLabelPattern.MatchString(label) {
-			scan = beginEnd
-			continue
-		}
-		endMarker := "--- End " + label + " ---"
-		endOffset := strings.Index(content[beginEnd:], endMarker)
-		if endOffset < 0 {
-			scan = beginEnd
-			continue
-		}
-		labelCopy := strings.LastIndex(content[:begin], label)
-		if labelCopy < 0 || strings.TrimSpace(content[labelCopy+len(label):begin]) != "" {
-			scan = beginEnd
-			continue
-		}
-		end := beginEnd + endOffset + len(endMarker)
-		content = content[:labelCopy+len(label)] + content[end:]
-		scan = labelCopy + len(label)
-	}
-	return strings.TrimSpace(content)
-}
-
-// historyUserDisplayContent prefers a persisted display sidecar when one exists.
-// Comparing it with the deterministic fallback distinguishes a sidecar hit
-// without changing the resolver API used throughout history pagination.
-func historyUserDisplayContent(msg provider.Message, resolveUserContent func(string) string) string {
-	resolved := strings.TrimSpace(resolveUserContent(msg.Content))
-	fallback := strings.TrimSpace(historyReplayUserContent(msg.Content))
-	if resolved != "" && resolved != fallback {
-		return resolved
-	}
-	replaySource := agent.UserMessageText(msg)
-	if msg.RawContent == "" {
-		replaySource = fallback
-	}
-	return collapseLegacyExpandedPasteDisplay(replaySource)
-}
+// tl2071 随件：pastedTextDisplayLabelPattern / historyReplayUserContent /
+// collapseLegacyExpandedPasteDisplay / historyUserDisplayContent 已迁
+// dhist（history_user_content.go），root 消费走 history_shims.go 垫片。
 
 func historyCheckpointTurns(msgs []provider.Message, resolveUserContent func(string) string, checkpointTurns map[int]int) []int {
 	out := make([]int, 0)

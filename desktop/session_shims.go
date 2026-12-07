@@ -92,7 +92,8 @@ func loadSessionPlannerDisplays(dir string) sessionPlannerDisplayMap {
 	return session.LoadSessionPlannerDisplays(dir)
 }
 
-func messageDisplayKey(content string) string { return session.MessageDisplayKey(content) }
+// tl2071 随件：messageDisplayKey 壳随消费点（convertHistoryMessage/
+// consumeHistoryPlannerState）迁 dhist 删除；dhist 直调 session.MessageDisplayKey。
 
 func movePathIfExists(src, dst string) error { return session.MovePathIfExists(src, dst) }
 

@@ -1065,7 +1065,7 @@ func (a *App) pageHistorySliceSource(src *historySliceSource, req HistorySliceRe
 	tr.run("page-convert", func() {
 		for i := candidateLo; i < hi; i++ {
 			m := window[i-candidateLo]
-			rows := state.convertHistoryMessage(i, m, resolver, checkpointTurns, todoArgs, toolResults)
+			rows := state.ConvertHistoryMessage(i, m, resolver, checkpointTurns, todoArgs, toolResults)
 			if len(rows) == 0 {
 				continue
 			}
@@ -1295,7 +1295,7 @@ func (a *App) historyFieldValueForSource(src *historySliceSource, msgIndex, sub 
 	if err := primeHistoryPlannerState(src, state, msgIndex, resolver); err != nil {
 		return "", false, true
 	}
-	rows := state.convertHistoryMessage(msgIndex, msgs[0], resolver, checkpointTurns, todoArgs, toolResults)
+	rows := state.ConvertHistoryMessage(msgIndex, msgs[0], resolver, checkpointTurns, todoArgs, toolResults)
 	if sub < 0 || sub >= len(rows) {
 		return "", false, true
 	}

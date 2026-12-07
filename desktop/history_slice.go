@@ -910,12 +910,12 @@ func historyTodoArgsForSource(src *historySliceSource) (map[string]string, error
 // displays remain FIFO per duplicated user text and an interrupt's canonical
 // suppression crosses page boundaries exactly as in a full conversion.
 func primeHistoryPlannerState(src *historySliceSource, state *historyMessageConvertState, end int, resolver func(string) string) error {
-	if end <= 0 || len(state.plannerByUserHash) == 0 {
+	if end <= 0 || state.PlannerQueuesEmpty() {
 		return nil
 	}
 	return forEachHistorySourceChunk(src, end, func(msgs []provider.Message) error {
 		for _, msg := range msgs {
-			state.consumeHistoryPlannerState(msg, resolver)
+			state.ConsumeHistoryPlannerState(msg, resolver)
 		}
 		return nil
 	})
