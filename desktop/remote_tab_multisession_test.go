@@ -440,7 +440,7 @@ func TestProvisionalResumeRouteFencesStaleSessionListing(t *testing.T) {
 	}
 	resumeDone := make(chan struct{})
 	go func() {
-		a.resumeRemoteTabSessionPath(meta.ID, "target", targetPath, "Target")
+		a.registry.ResumeTabSessionPathForOpenSelection(meta.ID, "target", targetPath, "Target", 0, nil)
 		close(resumeDone)
 	}()
 	select {
@@ -538,7 +538,7 @@ func TestFailedProvisionalResumeRestoresRouteWithNewRevision(t *testing.T) {
 	fs.mu.Lock()
 	fs.failEnter = "resume rejected"
 	fs.mu.Unlock()
-	a.resumeRemoteTabSessionPath(meta.ID, "target", targetPath, "Target")
+	a.registry.ResumeTabSessionPathForOpenSelection(meta.ID, "target", targetPath, "Target", 0, nil)
 	a.registry.Mu.Lock()
 	tab := a.registry.Tabs[meta.ID]
 	path, revision := tab.Routing.CurrentPath, tab.Routing.Revision

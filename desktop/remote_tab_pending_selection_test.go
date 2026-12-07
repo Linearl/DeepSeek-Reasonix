@@ -97,7 +97,7 @@ func TestRemoteTabDeferredResumeRejectsSupersededSelectionRevision(t *testing.T)
 		Routing:           remoteTabSessionRouting{CurrentPath: "/sessions/newer.jsonl", Running: map[string]bool{}},
 	}
 	a := newAppWithRemoteRegistry(map[string]*remoteTab{tab.Id: tab})
-	a.resumeRemoteTabSessionPathForSelection(tab.Id, "stale", "/sessions/stale.jsonl", "Stale", 1)
+	a.registry.ResumeTabSessionPathForOpenSelection(tab.Id, "stale", "/sessions/stale.jsonl", "Stale", 1, nil)
 	if requests != 0 {
 		t.Fatalf("superseded deferred selection sent %d Serve requests", requests)
 	}
@@ -137,13 +137,13 @@ func TestReadyTabRapidSelectionsRollbackToServeAuthoritativeSnapshot(t *testing.
 		t.Fatalf("second rollback snapshot = %+v, want Serve-authoritative %q", second.PreviousSelection, oldPath)
 	}
 
-	if handled := a.resumeRemoteTabSessionPathForOpenSelection(tab.Id, "first", firstPath, "First", first.Selection.Revision, first.PreviousSelection); !handled {
+	if handled := a.registry.ResumeTabSessionPathForOpenSelection(tab.Id, "first", firstPath, "First", first.Selection.Revision, first.PreviousSelection); !handled {
 		t.Fatal("superseded first selection requested rollback")
 	}
 	if requests != 0 {
 		t.Fatalf("superseded first selection sent %d Serve requests", requests)
 	}
-	if handled := a.resumeRemoteTabSessionPathForOpenSelection(tab.Id, "second", secondPath, "Second", second.Selection.Revision, second.PreviousSelection); handled {
+	if handled := a.registry.ResumeTabSessionPathForOpenSelection(tab.Id, "second", secondPath, "Second", second.Selection.Revision, second.PreviousSelection); handled {
 		t.Fatal("rejected second selection was treated as committed")
 	}
 	if requests != 1 || tab.Routing.CurrentPath != oldPath || tab.Session.Path != oldPath || tab.TopicTitle != "Old" {
@@ -191,7 +191,7 @@ func TestReadyTabInFlightSelectionsSerializeThroughDefinitiveRollback(t *testing
 	if !a.registry.CommitTabOpenRegistration(&first, "Box", firstOpts) {
 		t.Fatal("first ready selection was not committed")
 	}
-	a.resumeRemoteTabOpenAsync(tab.Id, "first", firstPath, "First", first.PreviousSelection)
+	a.registry.ResumeTabOpenAsync(tab.Id, "first", firstPath, "First", first.PreviousSelection)
 	select {
 	case <-firstStarted:
 	case <-time.After(2 * time.Second):
@@ -261,7 +261,7 @@ func TestRemoteTabResumeRequeuesSelectionWhenReadinessDrops(t *testing.T) {
 		Routing: remoteTabSessionRouting{CurrentPath: targetPath, Running: map[string]bool{}},
 	}
 	a := newAppWithRemoteRegistry(map[string]*remoteTab{tab.Id: tab})
-	if deferred := a.resumeRemoteTabSessionPathForOpenSelection(tab.Id, "target", targetPath, "Target", 1, previous); !deferred {
+	if deferred := a.registry.ResumeTabSessionPathForOpenSelection(tab.Id, "target", targetPath, "Target", 1, previous); !deferred {
 		t.Fatal("readiness loss did not preserve the committed selection")
 	}
 	if tab.PendingSelection == nil || !tab.PendingSelection.IdentityCommitted || tab.PendingSelection.Previous != previous {
@@ -276,7 +276,7 @@ func TestRemoteTabResumeRequeuesSelectionWhenReadinessDrops(t *testing.T) {
 	a.registry.Mu.Lock()
 	tab.State, tab.Client, tab.Base = "ready", client, "http://127.0.0.1:43210"
 	a.registry.Mu.Unlock()
-	a.applyPendingRemoteTabOpenSelection(tab.Id)
+	a.registry.ApplyPendingTabOpenSelection(tab.Id)
 	select {
 	case path := <-started:
 		if path != targetPath {
@@ -309,7 +309,7 @@ func TestRemoteTabReadinessLossPreservesNewerQueuedSelection(t *testing.T) {
 	a := newAppWithRemoteRegistry(map[string]*remoteTab{tab.Id: tab})
 
 	tab.SessionMu.Lock()
-	a.resumeRemoteTabOpenAsync(tab.Id, "first", firstPath, "First", previous)
+	a.registry.ResumeTabOpenAsync(tab.Id, "first", firstPath, "First", previous)
 	deadline := time.Now().Add(2 * time.Second)
 	for tab.SelectionMu.TryLock() {
 		tab.SelectionMu.Unlock()
@@ -440,7 +440,7 @@ func TestRemoteTabNewSessionRestoresRouteFromCommittedDeferredSelection(t *testi
 	a.registry.Mu.Lock()
 	tab.State, tab.Client, tab.Base = "ready", client, "http://127.0.0.1:43210"
 	a.registry.Mu.Unlock()
-	a.applyPendingRemoteTabOpenSelection(tab.Id)
+	a.registry.ApplyPendingTabOpenSelection(tab.Id)
 	select {
 	case got := <-expectedPath:
 		if got != oldPath {
@@ -474,7 +474,7 @@ func TestRemoteTabDeferredNewSessionRechecksCurrentBlankState(t *testing.T) {
 		},
 	}
 	a := newAppWithRemoteRegistry(map[string]*remoteTab{tab.Id: tab})
-	a.applyPendingRemoteTabOpenSelection(tab.Id)
+	a.registry.ApplyPendingTabOpenSelection(tab.Id)
 
 	select {
 	case <-requested:

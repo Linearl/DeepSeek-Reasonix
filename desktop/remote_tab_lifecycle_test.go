@@ -344,7 +344,7 @@ func TestRemoteSavedSessionLookupCannotReviveDisconnectedGeneration(t *testing.T
 	meta := openReadyRemoteTab(t, a, RemoteTabOpenOptions{NewSession: true})
 
 	done := make(chan struct{})
-	go func() { a.resumeRemoteTabSession(meta.ID, "saved"); close(done) }()
+	go func() { a.registry.ResumeTabSessionPathForOpenSelection(meta.ID, "saved", "", "", 0, nil); close(done) }()
 	select {
 	case <-fs.sessionsStarted:
 	case <-time.After(time.Second):
@@ -472,7 +472,7 @@ func TestRemoteResumeRejectedKeepsCurrentSessionReady(t *testing.T) {
 	fs.mu.Lock()
 	fs.failEnter = "session is already leased by another process"
 	fs.mu.Unlock()
-	a.resumeRemoteTabSession(meta.ID, "saved")
+	a.registry.ResumeTabSessionPathForOpenSelection(meta.ID, "saved", "", "", 0, nil)
 	a.registry.Mu.Lock()
 	state, message := a.registry.Tabs[meta.ID].State, a.registry.Tabs[meta.ID].Err
 	a.registry.Mu.Unlock()
@@ -500,7 +500,7 @@ func TestRemoteResumeRejectedRestoresForegroundRoute(t *testing.T) {
 	fs.mu.Lock()
 	fs.failEnter = "session is already leased by another process"
 	fs.mu.Unlock()
-	a.resumeRemoteTabSessionPath(meta.ID, "target", targetPath, "Target")
+	a.registry.ResumeTabSessionPathForOpenSelection(meta.ID, "target", targetPath, "Target", 0, nil)
 	a.registry.Mu.Lock()
 	got := a.registry.Tabs[meta.ID].Routing.CurrentPath
 	a.registry.Mu.Unlock()
@@ -548,7 +548,7 @@ func TestRemoteResumeBuffersTargetFramesUntilPostCommit(t *testing.T) {
 	eventsBefore, readyBefore := log.count(eventPrefix), log.count(readyPrefix)
 	done := make(chan struct{})
 	go func() {
-		a.resumeRemoteTabSessionPath(meta.ID, "target", targetPath, "Target")
+		a.registry.ResumeTabSessionPathForOpenSelection(meta.ID, "target", targetPath, "Target", 0, nil)
 		close(done)
 	}()
 	select {
@@ -770,7 +770,7 @@ func TestRemoteResumeListFailureKeepsCurrentAttachmentReady(t *testing.T) {
 	fs.mu.Lock()
 	fs.failSessions = true
 	fs.mu.Unlock()
-	a.resumeRemoteTabSession(meta.ID, "saved")
+	a.registry.ResumeTabSessionPathForOpenSelection(meta.ID, "saved", "", "", 0, nil)
 	a.registry.Mu.Lock()
 	state, message := a.registry.Tabs[meta.ID].State, a.registry.Tabs[meta.ID].Err
 	a.registry.Mu.Unlock()

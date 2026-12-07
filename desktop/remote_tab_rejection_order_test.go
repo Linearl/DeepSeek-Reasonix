@@ -35,7 +35,7 @@ func TestRemoteResumeFailurePublicationOrdersRetirement(t *testing.T) {
 				events.add(name, payload)
 			}
 			finished := make(chan struct{})
-			go func() { a.completeRemoteTabResumeFailure(tab.Id, tab, client, 7, route, "rejected"); close(finished) }()
+			go func() { a.registry.CompleteTabResumeFailure(tab.Id, tab, client, 7, route, "rejected"); close(finished) }()
 			select {
 			case <-entered:
 			case <-time.After(3 * time.Second):
@@ -120,7 +120,7 @@ func TestRemoteResumeFailureRejectsLostOwnership(t *testing.T) {
 				a.registry.Tabs[tab.Id] = &remoteTab{Id: tab.Id, State: "ready", Gen: 7, Client: client}
 			}
 			beforeRoute := tab.Routing.CurrentPath
-			if !a.completeRemoteTabResumeFailure(tab.Id, tab, client, 7, route, "obsolete") {
+			if !a.registry.CompleteTabResumeFailure(tab.Id, tab, client, 7, route, "obsolete") {
 				t.Fatal("stale failure claimed completion")
 			}
 			if tab.Err != "" || tab.Routing.CurrentPath != beforeRoute || len(log.recorded()) != 0 {

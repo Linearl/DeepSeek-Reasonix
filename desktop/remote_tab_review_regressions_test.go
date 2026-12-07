@@ -187,7 +187,7 @@ func TestRemoteResumeTransportFailureReconcilesCommittedTarget(t *testing.T) {
 		Routing:    remoteTabSessionRouting{CurrentPath: oldPath, Running: map[string]bool{}},
 	}
 	a := newAppWithRemoteRegistry(map[string]*remoteTab{tab.Id: tab})
-	a.resumeRemoteTabSessionPath(tab.Id, "target", targetPath, "Target")
+	a.registry.ResumeTabSessionPathForOpenSelection(tab.Id, "target", targetPath, "Target", 0, nil)
 	a.registry.Mu.Lock()
 	state, path, sessionPath, title := tab.State, tab.Routing.CurrentPath, tab.Session.Path, tab.TopicTitle
 	rehydrating := tab.Routing.RehydratingPath
@@ -232,7 +232,7 @@ func TestRemoteResumeReplayStopsAfterLaterSessionAdoption(t *testing.T) {
 	route := remoteTabProvisionalResume{TargetPath: targetPath, PreviousPath: oldPath, Active: true}
 	resumeDone := make(chan struct{})
 	go func() {
-		a.publishRemoteTabResumeReady(tab.Id, tab, client, tab.Gen, route)
+		a.registry.PublishTabResumeReady(tab.Id, tab, client, tab.Gen, route)
 		close(resumeDone)
 	}()
 	select {
@@ -301,7 +301,7 @@ func TestRemoteResumeReplaysPromptArrivingDuringDrain(t *testing.T) {
 	}
 	done := make(chan struct{})
 	go func() {
-		a.publishRemoteTabResumeReady(tab.Id, tab, client, tab.Gen, remoteTabProvisionalResume{TargetPath: targetPath, Active: true})
+		a.registry.PublishTabResumeReady(tab.Id, tab, client, tab.Gen, remoteTabProvisionalResume{TargetPath: targetPath, Active: true})
 		close(done)
 	}()
 	select {
@@ -481,7 +481,7 @@ func TestRemoteRejectedResumeReconciliationWaitsForFramePublication(t *testing.T
 	reconcileDone := make(chan struct{})
 	go func() {
 		route := remoteTabProvisionalResume{TargetPath: targetPath, PreviousPath: previousPath, Active: true}
-		a.reconcileRemoteTabRejectedResume(tab.Id, tab, client, tab.Gen, route, serveSessionEntry{Path: authoritativePath}, errors.New("resume response lost"))
+		a.registry.ReconcileTabRejectedResume(tab.Id, tab, client, tab.Gen, route, serveSessionEntry{Path: authoritativePath}, errors.New("resume response lost"))
 		close(reconcileDone)
 	}()
 	select {
@@ -533,7 +533,7 @@ func TestRemoteRejectedResumeReconciliationCannotOverwriteNewerAdoption(t *testi
 	a.registry.AdoptRemoteTabFrameCurrent(tab.Id, tab.Gen, newerPath, true)
 	eventsBefore := len(log.recorded())
 	route := remoteTabProvisionalResume{TargetPath: targetPath, PreviousPath: previousPath, Active: true}
-	a.reconcileRemoteTabRejectedResume(tab.Id, tab, client, tab.Gen, route, serveSessionEntry{Path: staleAuthoritativePath}, errors.New("resume response lost"))
+	a.registry.ReconcileTabRejectedResume(tab.Id, tab, client, tab.Gen, route, serveSessionEntry{Path: staleAuthoritativePath}, errors.New("resume response lost"))
 	a.registry.Mu.Lock()
 	currentPath := tab.Routing.CurrentPath
 	a.registry.Mu.Unlock()
@@ -561,7 +561,7 @@ func TestRemoteRejectedResumeReconcilesReselectedCurrentSession(t *testing.T) {
 	if route.Active || route.PathRevision != 9 {
 		t.Fatalf("reselection route = %+v, want inactive revision 9", route)
 	}
-	a.reconcileRemoteTabRejectedResume(tab.Id, tab, client, tab.Gen, route, serveSessionEntry{Path: authoritativePath}, errors.New("resume response lost"))
+	a.registry.ReconcileTabRejectedResume(tab.Id, tab, client, tab.Gen, route, serveSessionEntry{Path: authoritativePath}, errors.New("resume response lost"))
 	a.registry.Mu.Lock()
 	got := tab.Routing.CurrentPath
 	a.registry.Mu.Unlock()
@@ -589,7 +589,7 @@ func TestRemoteRejectedResumeRollbackCannotMarkNewerRouteErrored(t *testing.T) {
 	route := a.registry.BeginTabProvisionalResume(tab.Id, tab, client, tab.Gen, targetPath)
 	a.registry.AdoptRemoteTabFrameCurrent(tab.Id, tab.Gen, newerPath, true)
 	eventsBefore := len(log.recorded())
-	a.reconcileRemoteTabRejectedResume(tab.Id, tab, client, tab.Gen, route, serveSessionEntry{Path: previousPath}, errors.New("resume response lost"))
+	a.registry.ReconcileTabRejectedResume(tab.Id, tab, client, tab.Gen, route, serveSessionEntry{Path: previousPath}, errors.New("resume response lost"))
 	a.registry.Mu.Lock()
 	got := tab.Routing.CurrentPath
 	a.registry.Mu.Unlock()
@@ -651,7 +651,7 @@ func TestRemoteResumeCommitPublicationBlocksNewerAdoption(t *testing.T) {
 	route := remoteTabProvisionalResume{TargetPath: targetPath, Active: true}
 	resumeDone := make(chan bool, 1)
 	go func() {
-		resumeDone <- a.commitAndPublishRemoteTabResume(tab.Id, tab, client, tab.Gen, route, serveSessionEntry{Path: targetPath}, "Target")
+		resumeDone <- a.registry.CommitAndPublishTabResume(tab.Id, tab, client, tab.Gen, route, serveSessionEntry{Path: targetPath}, "Target")
 	}()
 	select {
 	case <-metadataEntered:

@@ -93,5 +93,7 @@ func wireRemoteRegistryHooks(a *App) {
 		ReattachTab:               a.reattachRemoteTab,
 		BootContext:               a.bootContext,
 		EnsureRemoteModelSettings: a.ensureRemoteModelSettings,
+		TabSelectionAcquire:       func() { a.tabSelectionMu.Lock() },
+		TabSelectionRelease:       func() { a.tabSelectionMu.Unlock() },
 	})
 }

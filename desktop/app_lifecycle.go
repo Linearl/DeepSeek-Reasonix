@@ -97,6 +97,8 @@ func NewApp() *App {
 		ReattachTab:               a.reattachRemoteTab,
 		BootContext:               a.bootContext,
 		EnsureRemoteModelSettings: a.ensureRemoteModelSettings,
+		TabSelectionAcquire:       func() { a.tabSelectionMu.Lock() },
+		TabSelectionRelease:       func() { a.tabSelectionMu.Unlock() },
 	})
 	// Task 36: remote takeover requests prompt the user instead of yielding
 	// silently, and serve's device lease is observed for runtime read-only.

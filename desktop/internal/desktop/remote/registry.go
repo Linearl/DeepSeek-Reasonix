@@ -73,6 +73,11 @@ type Hooks struct {
 	// revision + admission generation) for a tab command; the gate couples the
 	// credProxy 域（配置快照/凭据代理安装）which stays in main.
 	EnsureRemoteModelSettings func(tabID string) (string, uint64, error)
+	// ── tl2083 波3 批7 hooks 扩面（13/16 名义——5 候选面经实迁判据撤销）──
+	// TabSelectionAcquire/Release serialize cross-registry activation with
+	// the local tab strip (App.tabSelectionMu, 本地 tabs 域留 main)。
+	TabSelectionAcquire func()
+	TabSelectionRelease func()
 }
 
 // SetHooks wires the shell-side capabilities. Called once from NewApp.
@@ -147,4 +152,16 @@ func (r *Registry) ensureRemoteModelSettings(tabID string) (string, uint64, erro
 		return r.hooks.EnsureRemoteModelSettings(tabID)
 	}
 	return "", 0, nil
+}
+
+func (r *Registry) tabSelectionAcquire() {
+	if r.hooks.TabSelectionAcquire != nil {
+		r.hooks.TabSelectionAcquire()
+	}
+}
+
+func (r *Registry) tabSelectionRelease() {
+	if r.hooks.TabSelectionRelease != nil {
+		r.hooks.TabSelectionRelease()
+	}
 }
