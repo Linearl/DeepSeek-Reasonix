@@ -32,7 +32,6 @@ import (
 	"reasonix/internal/config"
 	"reasonix/internal/event"
 	"reasonix/internal/proc"
-	"reasonix/internal/sessioninbox"
 	"reasonix/internal/store"
 	"sort"
 	"strconv"
@@ -414,36 +413,9 @@ func (a *App) emitRemoteEvent(name string, payload any) {
 // identity as remote runtime synchronization. A reply from a replaced tunnel
 // or selection must not clear or populate the current composer's queue.
 func (a *App) remoteInboxSnapshot(tabID string) (InboxSnapshotView, error) {
-	a.registry.Mu.Lock()
-	tab := a.registry.Tabs[tabID]
-	if tab == nil || tab.Client == nil || tab.State != "ready" || tab.Routing.CurrentPath == "" || tab.Routing.RehydratingPath != "" {
-		a.registry.Mu.Unlock()
-		return InboxSnapshotView{}, fmt.Errorf("remote tab %q is not ready for inbox reads", tabID)
-	}
-	client, base, path := tab.Client, tab.Base, tab.Routing.CurrentPath
-	gen, selection := tab.Gen, tab.SelectionRevision
-	a.registry.Mu.Unlock()
-
 	ctx, cancel := desktopremote.CommandContext(a.bootContext())
 	defer cancel()
-	data, err := serveGet(ctx, client, serveURL(base, "/inbox?session="+url.QueryEscape(path)))
-	if err != nil {
-		return InboxSnapshotView{}, err
-	}
-	var snap sessioninbox.InboxSnapshot
-	if err := json.Unmarshal(data, &snap); err != nil {
-		return InboxSnapshotView{}, err
-	}
-	if snap.SessionPath == "" || agent.CanonicalSessionPath(snap.SessionPath) != agent.CanonicalSessionPath(path) {
-		return InboxSnapshotView{}, fmt.Errorf("remote inbox session changed")
-	}
-	a.registry.Mu.Lock()
-	defer a.registry.Mu.Unlock()
-	current := a.registry.Tabs[tabID]
-	if current != tab || current.Gen != gen || current.SelectionRevision != selection || current.Client != client || current.Base != base || current.State != "ready" || current.Routing.CurrentPath != path || current.Routing.RehydratingPath != "" {
-		return InboxSnapshotView{}, fmt.Errorf("remote inbox route changed during read")
-	}
-	return inboxSnapshotView(snap), nil
+	return desktopremote.RemoteInboxSnapshot(ctx, a.registry, tabID)
 }
 
 // enqueueRemoteFollowup preserves the route, rich input and caller's stable
@@ -457,44 +429,20 @@ func (a *App) enqueueRemoteFollowup(tabID, display, submit string, invocations [
 }
 
 func (a *App) enqueueRemoteFollowupAt(client *http.Client, base, path, display, submit string, invocations []InvocationRequest, idempotency string) (InboxReceiptView, error) {
-	ctx, cancel := desktopremote.CommandContext(a.bootContext())
-	defer cancel()
-	body, err := json.Marshal(map[string]any{"intent": "followup", "input": submit, "display": display, "invocations": invocations, "idempotencyKey": idempotency})
+	invocationsJSON, err := json.Marshal(invocations)
 	if err != nil {
 		return InboxReceiptView{}, err
 	}
-	resp, err := serveDoForSession(ctx, client, http.MethodPost, serveURL(base, "/inbox/items"), body, path)
-	if err == nil {
-		defer resp.Body.Close()
-		if resp.StatusCode >= 200 && resp.StatusCode < 300 {
-			var receipt InboxReceiptView
-			err = json.NewDecoder(io.LimitReader(resp.Body, 1<<20)).Decode(&receipt)
-			if err == nil && receipt.ItemID != "" {
-				return receipt, nil
-			}
-		} else {
-			err = fmt.Errorf("follow-up enqueue failed (%d)", resp.StatusCode)
-			if resp.StatusCode >= 400 && resp.StatusCode < 500 {
-				if resp.StatusCode != http.StatusRequestTimeout {
-					return InboxReceiptView{}, inboxNotSubmitted(err)
-				}
-				return InboxReceiptView{}, err
-			}
+	ctx, cancel := desktopremote.CommandContext(a.bootContext())
+	defer cancel()
+	receipt, err := desktopremote.EnqueueFollowupAt(ctx, client, base, path, display, submit, invocationsJSON, idempotency)
+	if err != nil {
+		if errors.Is(err, desktopremote.ErrFollowupNotSubmitted) {
+			return InboxReceiptView{}, inboxNotSubmitted(err)
 		}
+		return InboxReceiptView{}, err
 	}
-	if idempotency != "" {
-		lookupCtx, lookupCancel := desktopremote.CommandContext(a.bootContext())
-		defer lookupCancel()
-		data, lookupErr := serveGet(lookupCtx, client, serveURL(base, "/inbox/receipt?key="+url.QueryEscape(idempotency)+"&session="+url.QueryEscape(path)))
-		var receipt InboxReceiptView
-		if lookupErr == nil && json.Unmarshal(data, &receipt) == nil && receipt.ItemID != "" {
-			return receipt, nil
-		}
-	}
-	if err == nil {
-		err = fmt.Errorf("follow-up receipt unavailable")
-	}
-	return InboxReceiptView{}, err
+	return receipt, nil
 }
 
 // ScanRemoteLegacyWorkbenchData reports whether legacy Remote Workbench files
