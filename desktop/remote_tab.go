@@ -82,37 +82,6 @@ func serveGet(ctx context.Context, client *http.Client, url string) (json.RawMes
 	return json.RawMessage(data), nil
 }
 
-// commandContext bounds one proxied command. Boot context when available;
-// the timeout keeps a wedged tunnel from hanging the binding call.
-func commandContext(a *App) (context.Context, context.CancelFunc) {
-	ctx := a.bootContext()
-	if ctx == nil {
-		ctx = context.Background()
-	}
-	return context.WithTimeout(ctx, 15*time.Second)
-}
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-// remoteSessionTakenOver reports whether a session-entry refusal means the
-// session is owned by a local runtime on the serve host. The tab then
-// attaches as a read-only spectator instead of dying with the 409. Both
-// refusal shapes match: the explicit takeover wording (mirrored session) and
-// the plain lease wording ("in use by another Reasonix process" — the holder
-// is a local window/CLI whose transcript the file-backed /history serves
-// anyway, and whose lease /reclaim can take back).
 func remoteSessionTakenOver(err error) bool {
 	if err == nil {
 		return false
