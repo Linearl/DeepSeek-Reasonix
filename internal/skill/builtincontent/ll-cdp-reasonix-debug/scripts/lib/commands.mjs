@@ -1,27 +1,39 @@
 // lib/commands.mjs — 指令集：click/find（防污染核心）+ 单步分发
 import { withTimeout, log } from "./bound.mjs";
 
-// role 优先（排除转录污染），逐级回退；每个候选跳过 inert/转录内元素
+// role 优先（排除转录污染），逐级回退；每个候选：可见性预过滤(Playwright isVisible) → inert/转录排除 → 点击
+// 失败时报告候选统计（总数/可见/被污染过滤），区分「没这个控件」与「有但都不可点」
 export async function doClick(page, text) {
   const skip = (el) => el.inert || !!el.closest('.msg__text, [class*="transcript"], [role="transcript"]');
+  const stats = [];
   for (const maker of [
     () => page.getByRole("button", { name: text, exact: false }),
     () => page.getByRole("tab", { name: text, exact: false }),
     () => page.getByRole("switch", { name: text, exact: false }),
     () => page.getByText(text, { exact: false }),
   ]) {
+    const tag = maker.toString().match(/getBy\w+\("(\w+)"/)?.[1] || "text";
     const locs = maker();
     const n = await withTimeout(locs.count(), 3000, `count:${text}`);
+    if (!n) continue;
+    let visible = 0;
     for (let i = 0; i < n; i++) {
       const loc = locs.nth(i);
+      const isVis = await loc.isVisible().catch(() => false); // 可见性预过滤：不可见不再等 click 超时
+      if (!isVis) continue;
+      visible++;
       const ok = await loc.evaluate(skip).catch(() => false);
       if (!ok) continue;
+      if (visible > 1) log(`  ⚠ ${tag} 多候选(${n} 总/${visible} 可见) → 取首个可点`);
       await withTimeout(loc.click({ timeout: 4000 }), 5000, `click:${text}`);
       await page.waitForTimeout(500);
       return `CLICKED: ${text}`;
     }
+    stats.push(`${tag}:${n}总/${visible}可见`);
   }
-  return `NOT FOUND: ${text}`;
+  return stats.length
+    ? `NOT FOUND(clickable): ${text} — 候选 ${stats.join(", ")}（有文本但不可点/被转录排除）`
+    : `NOT FOUND: ${text}（role/text 均零匹配）`;
 }
 
 // DOM 级查找：范围（--scope）+ 双重排除（内置侧栏/转录 + --exclude）+ 可见性 + 最深匹配去重
