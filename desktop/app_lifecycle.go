@@ -1,7 +1,8 @@
 package main
 
 import (
-	"reasonix/desktop/internal/desktop/remote"
+		"reasonix/desktop/internal/desktop/collab"
+"reasonix/desktop/internal/desktop/remote"
 	"context"
 	"log/slog"
 	"net/http"
@@ -394,7 +395,7 @@ func (a *App) startupStartBackgroundLoops() {
 	// md 已由工具自身落盘（权威源），这里投递一条引用 md 文件名的通知消息到
 	// 固定名「意见箱」会话（mint-once，地址注册表持久化）；通知失败不影响
 	// 提交结果（工具返回体标注），兜底由意见箱的定期扫描按 md 补齐。
-	feedbackNotifier := newFeedbackMailNotifier(a)
+	feedbackNotifier := collab.NewFeedbackMailNotifier(globalWorkspaceRoot(), a.createCollabSession)
 	builtin.SetFeedbackNotify(func(note builtin.FeedbackNote) error {
 		return feedbackNotifier.NotifyFeedbackNote(a.bootContext(), note)
 	})
