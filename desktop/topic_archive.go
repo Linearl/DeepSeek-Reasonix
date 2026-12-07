@@ -156,46 +156,6 @@ type topicTrashTarget struct {
 
 
 
-// appendMissingFileTrashTargets adds trash targets for sessions whose meta
-// sidecar still names topicID while the transcript itself is gone. addTarget
-// dedups (shared seen map) and validates; the ownership/trash chain downstream
-// already has first-class missing-file semantics (tear residue, nil guard,
-// marker cleanup).
-func appendMissingFileTrashTargets(a *App, topicID, dir string, seen map[string]bool, addTarget func(dir, path string) error) error {
-	entries, err := os.ReadDir(dir)
-	if err != nil {
-		return nil // a directory that cannot be read has nothing to add
-	}
-	for _, entry := range entries {
-		name := entry.Name()
-		if entry.IsDir() || !strings.HasSuffix(name, store.SessionMetaFileSuffix) {
-			continue
-		}
-		// SessionMeta appends ".meta" to the FULL transcript path
-		// (<id>.jsonl.meta), so the transcript name is the entry name minus
-		// only ".meta" — trimming SessionMetaFileSuffix would strip the
-		// ".jsonl" too and fail the shape check below.
-		transcriptName := strings.TrimSuffix(name, ".meta")
-		if !isSessionShapedFileName(transcriptName) {
-			continue
-		}
-		path := filepath.Join(dir, transcriptName)
-		if _, statErr := os.Stat(path); !os.IsNotExist(statErr) {
-			continue // transcript present — the dir index covers it
-		}
-		meta, ok, metaErr := agent.LoadBranchMeta(path)
-		if metaErr != nil || !ok || strings.TrimSpace(meta.TopicID) != topicID {
-			continue
-		}
-		if err := addTarget(dir, path); err != nil {
-			return err
-		}
-	}
-	return nil
-}
-
-
-
 func topicIndexedInRegistry(scope, workspaceRoot, topicID string) bool {
 	topicID = strings.TrimSpace(topicID)
 	if topicID == "" {
