@@ -61,7 +61,7 @@ func TestRegisterRemoteTabOpenReviveCarriesSelectedTitle(t *testing.T) {
 		Routing: remoteTabSessionRouting{CurrentPath: "/sessions/old.jsonl", Running: map[string]bool{}},
 	}
 	a := newAppWithRemoteRegistry(map[string]*remoteTab{existing.Id: existing})
-	registration := a.registerRemoteTabOpen(&remoteTab{Id: "unused", Ref: ref}, "Box", RemoteTabOpenOptions{
+	registration := a.registry.RegisterTabOpen(&remoteTab{Id: "unused", Ref: ref}, "Box", RemoteTabOpenOptions{
 		SessionName: "selected", SessionPath: "/sessions/selected.jsonl", SessionTitle: "Selected title",
 	})
 	if registration.ReuseID != existing.Id || !registration.Revive {
@@ -70,7 +70,7 @@ func TestRegisterRemoteTabOpenReviveCarriesSelectedTitle(t *testing.T) {
 	if existing.TopicTitle != "Old title" || existing.Routing.CurrentPath != "/sessions/old.jsonl" {
 		t.Fatalf("registration changed identity before visibility commit: title=%q path=%q", existing.TopicTitle, existing.Routing.CurrentPath)
 	}
-	if !a.commitRemoteTabOpenRegistration(&registration, "Box", RemoteTabOpenOptions{
+	if !a.registry.CommitTabOpenRegistration(&registration, "Box", RemoteTabOpenOptions{
 		SessionName: "selected", SessionPath: "/sessions/selected.jsonl", SessionTitle: "Selected title",
 	}) {
 		t.Fatal("commitRemoteTabOpenRegistration rejected the reused shell")

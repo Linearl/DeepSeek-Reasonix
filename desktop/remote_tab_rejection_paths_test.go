@@ -83,7 +83,7 @@ func TestRemoteRejectedResumePreservesProbedAuthoritativeSelection(t *testing.T)
 	previous := &remoteTabOpenSelection{
 		Session: tab.Session, TopicTitle: tab.TopicTitle, CurrentPath: previousPath, Revision: tab.SelectionRevision,
 	}
-	route := a.beginRemoteTabProvisionalResume(tab.Id, tab, client, tab.Gen, targetPath)
+	route := a.registry.BeginTabProvisionalResume(tab.Id, tab, client, tab.Gen, targetPath)
 	route.previousSelection = previous
 	handled := a.reconcileRemoteTabRejectedResume(
 		tab.Id, tab, client, tab.Gen, route,

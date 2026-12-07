@@ -1,22 +1,26 @@
-package main
+package desktopremote
+
+// resume_route.go — tl2070 波1：provisional resume 路由状态机自 main
+// （remote_tab_resume_route.go）迁入。字段随 tabcore.WorkspaceTab 先例
+// 全导出（main 侧 binds 的 resume 编排段经别名消费字段）。
 
 import (
 	"encoding/json"
 	"strings"
 )
 
-type remoteTabProvisionalResume struct {
-	targetPath        string
-	previousPath      string
-	pathRevision      uint64
-	previousPending   map[string]json.RawMessage
-	previousRuntime   remoteTabRuntimeState
-	active            bool
-	selectionRevision uint64
-	previousSelection *remoteTabOpenSelection
+type TabProvisionalResume struct {
+	TargetPath        string
+	PreviousPath      string
+	PathRevision      uint64
+	PreviousPending   map[string]json.RawMessage
+	PreviousRuntime   TabRuntimeState
+	Active            bool
+	SelectionRevision uint64
+	PreviousSelection *TabOpenSelection
 }
 
-func probeRemoteTabFrame(frame string) (kind, path string, current, reset bool) {
+func ProbeTabFrame(frame string) (kind, path string, current, reset bool) {
 	var probe struct {
 		Kind           string `json:"kind"`
 		SessionPath    string `json:"sessionPath"`
@@ -30,33 +34,19 @@ func probeRemoteTabFrame(frame string) (kind, path string, current, reset bool) 
 	return kind, strings.TrimSpace(probe.SessionPath), probe.SessionCurrent, probe.SessionReset
 }
 
-
-
-
-
-func restoreRemoteTabProvisionalRouteLocked(current *remoteTab, route remoteTabProvisionalResume) {
-	current.Routing.CurrentPath = route.previousPath
+func RestoreTabProvisionalRouteLocked(current *Tab, route TabProvisionalResume) {
+	current.Routing.CurrentPath = route.PreviousPath
 	current.Routing.PathRevision++
 	current.Routing.RehydratingPath = ""
 	current.Routing.RehydratingFrames = nil
 	current.Routing.Revision++
-	current.PendingEvents = route.previousPending
-	restoredRuntime := route.previousRuntime
-	restoredRuntime.Revision = max(current.Runtime.Revision, route.previousRuntime.Revision) + 1
+	current.PendingEvents = route.PreviousPending
+	restoredRuntime := route.PreviousRuntime
+	restoredRuntime.Revision = max(current.Runtime.Revision, route.PreviousRuntime.Revision) + 1
 	current.Runtime = restoredRuntime
 }
 
-
-
-
-
-
-
-
-
-
-
-func cloneRemotePendingEvents(src map[string]json.RawMessage) map[string]json.RawMessage {
+func CloneRemotePendingEvents(src map[string]json.RawMessage) map[string]json.RawMessage {
 	if src == nil {
 		return nil
 	}
@@ -67,7 +57,7 @@ func cloneRemotePendingEvents(src map[string]json.RawMessage) map[string]json.Ra
 	return dst
 }
 
-func remotePendingEventKey(kind string, frame json.RawMessage) string {
+func RemotePendingEventKey(kind string, frame json.RawMessage) string {
 	var probe struct {
 		Approval *struct {
 			ID string `json:"id"`
@@ -85,5 +75,3 @@ func remotePendingEventKey(kind string, frame json.RawMessage) string {
 	}
 	return kind + ":" + strings.TrimSpace(id)
 }
-
-

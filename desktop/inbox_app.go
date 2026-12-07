@@ -186,7 +186,7 @@ func (a *App) inboxCtrl(tabID string) (control.SessionAPI, error) {
 
 // InboxSnapshot returns durable inbox metadata for a tab (no bodies).
 func (a *App) InboxSnapshot(tabID string) (InboxSnapshotView, error) {
-	if a.isRemoteTab(tabID) {
+	if a.registry.IsTab(tabID) {
 		return a.remoteInboxSnapshot(tabID)
 	}
 	ctrl, err := a.inboxCtrl(tabID)
@@ -494,7 +494,7 @@ func (a *App) MoveInboxItem(tabID, id string, toIndex int) error {
 // seen cursor is never advanced by asking, mirroring sessioncollab.InboxStatus.
 // A tab whose session has no mailbox identity simply reports zero.
 func (a *App) UnreadMailCount(tabID string) (int, error) {
-	if a.isRemoteTab(tabID) {
+	if a.registry.IsTab(tabID) {
 		return 0, nil
 	}
 	ctrl, err := a.inboxCtrl(tabID)

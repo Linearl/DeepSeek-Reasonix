@@ -249,7 +249,7 @@ func (a *App) SetCollaborationMode(mode string) {
 // turn cannot observe collaboration, approval, and goal from different UI
 // generations.
 func (a *App) SetComposerProfileForTab(tabID, collaborationMode, toolApprovalMode, goal string) ([]string, error) {
-	if a.isRemoteTab(tabID) {
+	if a.registry.IsTab(tabID) {
 		return []string{}, nil
 	}
 	collaborationMode = normalizeCollaborationMode(collaborationMode)

@@ -1,4 +1,8 @@
-package main
+package desktopremote
+
+// multisession.go — tl2070 波1：remote tab 会话进入/路由状态机自 main
+// （remote_tab_multisession.go）迁入。纯 Tab 域函数：无 App 触点，锁纪律
+// 与字段语义逐字节保持。
 
 import (
 	"context"
@@ -8,7 +12,7 @@ import (
 	"strings"
 )
 
-func lockRemoteTabRoute(tab *remoteTab) func() {
+func LockTabRoute(tab *Tab) func() {
 	if tab == nil {
 		return func() {}
 	}
@@ -16,26 +20,26 @@ func lockRemoteTabRoute(tab *remoteTab) func() {
 	return tab.RouteEventMu.Unlock
 }
 
-// enterRemoteSession is the compatibility wrapper used by bridge tests.
-func enterRemoteSession(ctx context.Context, client *http.Client, base string, opts RemoteTabOpenOptions) error {
-	_, err := enterRemoteSessionTarget(ctx, client, base, opts)
+// EnterRemoteSession is the compatibility wrapper used by bridge tests.
+func EnterRemoteSession(ctx context.Context, client *http.Client, base string, opts RemoteTabOpenOptions) error {
+	_, err := EnterRemoteSessionTarget(ctx, client, base, opts)
 	return err
 }
 
-// preflightRemoteSessionTarget resolves the foreground identity without
+// PreflightRemoteSessionTarget resolves the foreground identity without
 // mutating Serve. Attach uses it to publish routing before the event pump can
 // observe an immediate replay from a detached controller.
-func preflightRemoteSessionTarget(ctx context.Context, client *http.Client, base string, opts RemoteTabOpenOptions) (serveSessionEntry, error) {
+func PreflightRemoteSessionTarget(ctx context.Context, client *http.Client, base string, opts RemoteTabOpenOptions) (ServeSessionEntry, error) {
 	name := strings.TrimSpace(opts.SessionName)
 	if path := strings.TrimSpace(opts.SessionPath); path != "" {
-		return serveSessionEntry{Name: name, Path: path, Title: strings.TrimSpace(opts.SessionTitle), Current: true}, nil
+		return ServeSessionEntry{Name: name, Path: path, Title: strings.TrimSpace(opts.SessionTitle), Current: true}, nil
 	}
 	if name == "" {
-		return serveCurrentSession(ctx, client, base)
+		return ServeCurrentSession(ctx, client, base)
 	}
-	sessions, err := serveSessions(ctx, client, base)
+	sessions, err := ServeSessions(ctx, client, base)
 	if err != nil {
-		return serveSessionEntry{}, err
+		return ServeSessionEntry{}, err
 	}
 	for _, session := range sessions {
 		if session.Name == name {
@@ -43,28 +47,28 @@ func preflightRemoteSessionTarget(ctx context.Context, client *http.Client, base
 			return session, nil
 		}
 	}
-	return serveSessionEntry{}, fmt.Errorf("remote session %q not found", name)
+	return ServeSessionEntry{}, fmt.Errorf("remote session %q not found", name)
 }
 
-func enterRemoteSessionTarget(ctx context.Context, client *http.Client, base string, opts RemoteTabOpenOptions) (serveSessionEntry, error) {
+func EnterRemoteSessionTarget(ctx context.Context, client *http.Client, base string, opts RemoteTabOpenOptions) (ServeSessionEntry, error) {
 	name := strings.TrimSpace(opts.SessionName)
 	if opts.NewSession {
-		path, err := servePostSessionPath(ctx, client, serveURL(base, "/new"), nil)
+		path, err := ServePostSessionPath(ctx, client, ServeURL(base, "/new"), nil)
 		if err != nil {
-			return serveSessionEntry{}, err
+			return ServeSessionEntry{}, err
 		}
-		return serveSessionEntry{Path: path, Current: true}, nil
+		return ServeSessionEntry{Path: path, Current: true}, nil
 	}
 	if sessionPath := strings.TrimSpace(opts.SessionPath); sessionPath != "" {
 		body, err := json.Marshal(map[string]string{"path": sessionPath})
 		if err != nil {
-			return serveSessionEntry{}, err
+			return ServeSessionEntry{}, err
 		}
-		mountedPath, err := servePostSessionPath(ctx, client, serveURL(base, "/resume"), body)
+		mountedPath, err := ServePostSessionPath(ctx, client, ServeURL(base, "/resume"), body)
 		if err != nil {
-			return serveSessionEntry{}, err
+			return ServeSessionEntry{}, err
 		}
-		return serveSessionEntry{
+		return ServeSessionEntry{
 			Name: name, Path: sessionPath, Title: strings.TrimSpace(opts.SessionTitle), Current: true,
 			TakenOver: strings.TrimSpace(mountedPath) != "",
 		}, nil
@@ -72,12 +76,12 @@ func enterRemoteSessionTarget(ctx context.Context, client *http.Client, base str
 	// Focus-only attaches retain the current session; only explicit NewSession
 	// may abandon it.
 	if name == "" {
-		current, _ := serveCurrentSession(ctx, client, base)
+		current, _ := ServeCurrentSession(ctx, client, base)
 		return current, nil
 	}
-	sessions, err := serveSessions(ctx, client, base)
+	sessions, err := ServeSessions(ctx, client, base)
 	if err != nil {
-		return serveSessionEntry{}, err
+		return ServeSessionEntry{}, err
 	}
 	for _, session := range sessions {
 		if session.Name != name {
@@ -85,36 +89,36 @@ func enterRemoteSessionTarget(ctx context.Context, client *http.Client, base str
 		}
 		body, err := json.Marshal(map[string]string{"path": session.Path})
 		if err != nil {
-			return serveSessionEntry{}, err
+			return ServeSessionEntry{}, err
 		}
-		mountedPath, err := servePostSessionPath(ctx, client, serveURL(base, "/resume"), body)
+		mountedPath, err := ServePostSessionPath(ctx, client, ServeURL(base, "/resume"), body)
 		if err != nil {
-			return serveSessionEntry{}, err
+			return ServeSessionEntry{}, err
 		}
 		session.Current = true
 		session.TakenOver = strings.TrimSpace(mountedPath) != ""
 		return session, nil
 	}
-	return serveSessionEntry{}, fmt.Errorf("remote session %q not found", name)
+	return ServeSessionEntry{}, fmt.Errorf("remote session %q not found", name)
 }
 
-func serveCurrentSession(ctx context.Context, client *http.Client, base string) (serveSessionEntry, error) {
-	sessions, err := serveSessions(ctx, client, base)
+func ServeCurrentSession(ctx context.Context, client *http.Client, base string) (ServeSessionEntry, error) {
+	sessions, err := ServeSessions(ctx, client, base)
 	if err != nil {
-		return serveSessionEntry{}, err
+		return ServeSessionEntry{}, err
 	}
 	for _, session := range sessions {
 		if session.Current {
 			return session, nil
 		}
 	}
-	return serveSessionEntry{}, nil
+	return ServeSessionEntry{}, nil
 }
 
-// installRemoteTabAttachRoute fences listings both before a target is installed
+// InstallTabAttachRoute fences listings both before a target is installed
 // and after Serve commits it, preventing either stale epoch from restoring the
 // former current session.
-func installRemoteTabAttachRoute(tab *remoteTab, path string) {
+func InstallTabAttachRoute(tab *Tab, path string) {
 	path = strings.TrimSpace(path)
 	if tab.Routing.CurrentPath != path {
 		tab.Routing.CurrentPath = path
@@ -126,22 +130,18 @@ func installRemoteTabAttachRoute(tab *remoteTab, path string) {
 	tab.Routing.Revision++
 }
 
-func commitRemoteTabAttachRoute(tab *remoteTab, path string, reset bool) {
+func CommitTabAttachRoute(tab *Tab, path string, reset bool) {
 	path = strings.TrimSpace(path)
 	if reset || tab.Routing.CurrentPath != path {
-		resetRemoteTabForegroundRuntimeLocked(tab)
+		ResetTabForegroundRuntimeLocked(tab)
 	}
-	installRemoteTabAttachRoute(tab, path)
+	InstallTabAttachRoute(tab, path)
 }
 
-
-
-
-
-// resetRemoteTabForegroundRuntimeLocked drops controller-local prompts and
+// ResetTabForegroundRuntimeLocked drops controller-local prompts and
 // runtime state before a fresh session becomes visible. Caller holds
 // remoteTabMu.
-func resetRemoteTabForegroundRuntimeLocked(tab *remoteTab) {
+func ResetTabForegroundRuntimeLocked(tab *Tab) {
 	tab.PendingEvents = nil
 	tab.Runtime.Revision++
 	tab.Runtime.Running = false
@@ -152,16 +152,16 @@ func resetRemoteTabForegroundRuntimeLocked(tab *remoteTab) {
 	tab.Runtime.Cancellable = false
 }
 
-// adoptRemoteTabSessionPathLocked moves foreground-only state to a new session.
+// AdoptTabSessionPathLocked moves foreground-only state to a new session.
 // Actionable events belong to the previous controller and must never be replayed
 // into the newly hydrated surface. Caller holds remoteTabMu.
-func adoptRemoteTabSessionPathLocked(tab *remoteTab, sessionPath string) bool {
+func AdoptTabSessionPathLocked(tab *Tab, sessionPath string) bool {
 	sessionPath = strings.TrimSpace(sessionPath)
 	if tab == nil || sessionPath == "" || tab.Routing.CurrentPath == sessionPath {
 		return false
 	}
 	running := tab.Routing.Running[sessionPath]
-	resetRemoteTabForegroundRuntimeLocked(tab)
+	ResetTabForegroundRuntimeLocked(tab)
 	tab.Routing.CurrentPath = sessionPath
 	tab.Routing.PathRevision++
 	tab.Routing.RehydratingPath = ""
@@ -174,11 +174,3 @@ func adoptRemoteTabSessionPathLocked(tab *remoteTab, sessionPath string) bool {
 	tab.Runtime.Cancellable = running
 	return true
 }
-
-
-
-
-
-
-
-

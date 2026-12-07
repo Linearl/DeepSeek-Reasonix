@@ -380,7 +380,7 @@ func (a *App) observeAutopilotResumeTurnStarted(tabID string) {
 // ActiveWorkForTab returns the precise blocker state for one tab. It is a
 // preflight aid only; rebuild paths still re-check active work atomically.
 func (a *App) ActiveWorkForTab(tabID string) ActiveWorkView {
-	if a.isRemoteTab(tabID) {
+	if a.registry.IsTab(tabID) {
 		view, err := a.remoteActiveWorkForTab(tabID)
 		if err != nil {
 			// A remote tab whose status cannot be observed must fail closed: the
@@ -3491,7 +3491,7 @@ func (a *App) retireSupersededDuringShutdown() {
 
 // Both local and remote surfaces use the same generation-bound request shape.
 func (a *App) GetToolRecoveryForTab(tabID string) (control.ToolRecoverySnapshot, error) {
-	if a.isRemoteTab(tabID) {
+	if a.registry.IsTab(tabID) {
 		return a.remoteToolRecovery(tabID, nil)
 	}
 	_, ctrl := a.tabAndCtrlByID(tabID)
@@ -3511,7 +3511,7 @@ func (a *App) GetToolRecoveryForTab(tabID string) (control.ToolRecoverySnapshot,
 }
 
 func (a *App) ResolveToolRecoveryForTab(tabID string, req control.ToolRecoveryRequest) (control.ToolRecoverySnapshot, error) {
-	if a.isRemoteTab(tabID) {
+	if a.registry.IsTab(tabID) {
 		return a.remoteToolRecovery(tabID, &req)
 	}
 	_, ctrl := a.tabAndCtrlByID(tabID)
@@ -3524,7 +3524,7 @@ func (a *App) ResolveToolRecoveryForTab(tabID string, req control.ToolRecoveryRe
 }
 
 func (a *App) remoteToolRecovery(tabID string, req *control.ToolRecoveryRequest) (control.ToolRecoverySnapshot, error) {
-	client, base, path, err := a.remoteTabCommandTarget(tabID)
+	client, base, path, err := a.registry.TabCommandTarget(tabID)
 	if err != nil {
 		return control.ToolRecoverySnapshot{}, err
 	}

@@ -318,7 +318,7 @@ func TestRemoteResumeReplaysPromptArrivingDuringDrain(t *testing.T) {
 		t.Fatalf("snapshot pending events = %d, want 0", snapshotPending)
 	}
 	approval := json.RawMessage(`{"kind":"approval_request","approval":{"id":"during-drain"},"sessionPath":"/sessions/target.jsonl","sessionCurrent":true}`)
-	if !a.bufferRemoteTabResumeFrame(tab.Id, tab.Gen, targetPath, "approval_request", approval) {
+	if !a.registry.BufferTabResumeFrame(tab.Id, tab.Gen, targetPath, "approval_request", approval) {
 		t.Fatal("prompt arriving during drain was not buffered")
 	}
 	close(release)
@@ -557,7 +557,7 @@ func TestRemoteRejectedResumeReconcilesReselectedCurrentSession(t *testing.T) {
 	log := &eventLog{}
 	a := newAppWithRemoteRegistry(map[string]*remoteTab{tab.Id: tab})
 	a.remoteEventHook = log.add
-	route := a.beginRemoteTabProvisionalResume(tab.Id, tab, client, tab.Gen, currentPath)
+	route := a.registry.BeginTabProvisionalResume(tab.Id, tab, client, tab.Gen, currentPath)
 	if route.active || route.pathRevision != 9 {
 		t.Fatalf("reselection route = %+v, want inactive revision 9", route)
 	}
@@ -586,7 +586,7 @@ func TestRemoteRejectedResumeRollbackCannotMarkNewerRouteErrored(t *testing.T) {
 	log := &eventLog{}
 	a := newAppWithRemoteRegistry(map[string]*remoteTab{tab.Id: tab})
 	a.remoteEventHook = log.add
-	route := a.beginRemoteTabProvisionalResume(tab.Id, tab, client, tab.Gen, targetPath)
+	route := a.registry.BeginTabProvisionalResume(tab.Id, tab, client, tab.Gen, targetPath)
 	a.adoptRemoteTabFrameCurrent(tab.Id, tab.Gen, newerPath, true)
 	eventsBefore := len(log.recorded())
 	a.reconcileRemoteTabRejectedResume(tab.Id, tab, client, tab.Gen, route, serveSessionEntry{Path: previousPath}, errors.New("resume response lost"))
@@ -611,9 +611,9 @@ func TestRemoteReselectionSuccessCannotOverwriteNewerAdoption(t *testing.T) {
 		Routing: remoteTabSessionRouting{CurrentPath: previousPath, PathRevision: 3, Running: map[string]bool{}},
 	}
 	a := newAppWithRemoteRegistry(map[string]*remoteTab{tab.Id: tab})
-	route := a.beginRemoteTabProvisionalResume(tab.Id, tab, client, tab.Gen, previousPath)
+	route := a.registry.BeginTabProvisionalResume(tab.Id, tab, client, tab.Gen, previousPath)
 	a.adoptRemoteTabFrameCurrent(tab.Id, tab.Gen, newerPath, true)
-	if _, committed := a.commitRemoteTabResume(tab.Id, tab, client, tab.Gen, route, serveSessionEntry{Path: previousPath}, "Previous"); committed {
+	if _, committed := a.registry.CommitTabResume(tab.Id, tab, client, tab.Gen, route, serveSessionEntry{Path: previousPath}, "Previous"); committed {
 		t.Fatal("late reselection success overwrote a newer route")
 	}
 	a.registry.Mu.Lock()
@@ -699,7 +699,7 @@ func TestRemoteAttachResponseCannotOverwriteNewerAdoption(t *testing.T) {
 		Routing: remoteTabSessionRouting{CurrentPath: newerPath, PathRevision: 5, Running: map[string]bool{}},
 	}
 	a := newAppWithRemoteRegistry(map[string]*remoteTab{tab.Id: tab})
-	committed := a.commitRemoteTabAttachResponse(tab.Id, tab, tab.Gen, 4, serveSessionEntry{
+	committed := a.registry.CommitTabAttachResponse(tab.Id, tab, tab.Gen, 4, serveSessionEntry{
 		Name: "response", Path: responsePath, Title: "Stale response",
 	}, false)
 	if committed {

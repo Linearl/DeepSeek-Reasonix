@@ -1,28 +1,32 @@
-package main
+package desktopremote
+
+// pending_selection.go — tl2070 波1：开 tab 选区的提交/回滚状态机自 main
+// （remote_tab_pending_selection.go）迁入。操作的是 W1 已入包的
+// TabPendingOpenSelection / TabOpenSelection。
 
 import (
 	"strings"
 )
 
-func newRemoteTabPendingOpenSelection(opts RemoteTabOpenOptions) *remoteTabPendingOpenSelection {
-	return &remoteTabPendingOpenSelection{
+func NewTabPendingOpenSelection(opts RemoteTabOpenOptions) *TabPendingOpenSelection {
+	return &TabPendingOpenSelection{
 		Name: strings.TrimSpace(opts.SessionName), Path: strings.TrimSpace(opts.SessionPath),
 		Title: strings.TrimSpace(opts.SessionTitle), NewSession: opts.NewSession,
 	}
 }
 
-// consumeQueuedRemoteTabOpenSelectionLocked retires the ready-tab handoff once
+// ConsumeQueuedTabOpenSelectionLocked retires the ready-tab handoff once
 // its resume goroutine passes the revision fence. selectionMu keeps newer
 // registrations out until this request and any rollback finish. Caller holds
 // remoteTabMu.
-func consumeQueuedRemoteTabOpenSelectionLocked(tab *remoteTab, revision uint64) {
+func ConsumeQueuedTabOpenSelectionLocked(tab *Tab, revision uint64) {
 	if revision == 0 || tab.PendingSelection == nil || tab.PendingSelection.Deferred || tab.PendingSelection.Revision != revision {
 		return
 	}
 	tab.PendingSelection = nil
 }
 
-func requeueRemoteTabOpenSelectionLocked(tab *remoteTab, selection *remoteTabPendingOpenSelection) {
+func RequeueTabOpenSelectionLocked(tab *Tab, selection *TabPendingOpenSelection) {
 	pending := tab.PendingSelection
 	if pending != nil && (pending.Revision == 0 || pending.Revision > selection.Revision) {
 		return
@@ -30,11 +34,7 @@ func requeueRemoteTabOpenSelectionLocked(tab *remoteTab, selection *remoteTabPen
 	tab.PendingSelection = selection
 }
 
-
-
-
-
-func restoreRemoteTabOpenSelectionLocked(current *remoteTab, previous *remoteTabOpenSelection) {
+func RestoreTabOpenSelectionLocked(current *Tab, previous *TabOpenSelection) {
 	current.Session = previous.Session
 	current.TopicTitle = previous.TopicTitle
 	current.Routing.CurrentPath = previous.CurrentPath
@@ -42,7 +42,7 @@ func restoreRemoteTabOpenSelectionLocked(current *remoteTab, previous *remoteTab
 	current.Routing.Revision++
 	current.Routing.RehydratingPath = ""
 	current.Routing.RehydratingFrames = nil
-	current.PendingEvents = cloneRemotePendingEvents(previous.Pending)
+	current.PendingEvents = CloneRemotePendingEvents(previous.Pending)
 	restoredRuntime := previous.Runtime
 	restoredRuntime.Revision = max(current.Runtime.Revision, previous.Runtime.Revision) + 1
 	current.Runtime = restoredRuntime

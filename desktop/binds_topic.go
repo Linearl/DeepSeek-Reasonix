@@ -357,7 +357,7 @@ func (a *App) replenishLastTabSurface(scope, workspaceRoot string) {
 	a.mu.RLock()
 	remaining := len(a.tabs)
 	a.mu.RUnlock()
-	if remaining > 0 || a.hasRemoteTabSurface() {
+	if remaining > 0 || a.registry.HasTabSurface() {
 		return
 	}
 	// singleSurfaceMu serializes surface appends so two concurrent closes of
@@ -368,7 +368,7 @@ func (a *App) replenishLastTabSurface(scope, workspaceRoot string) {
 	a.mu.RLock()
 	remaining = len(a.tabs)
 	a.mu.RUnlock()
-	if remaining > 0 || a.hasRemoteTabSurface() {
+	if remaining > 0 || a.registry.HasTabSurface() {
 		return
 	}
 	if _, err := a.ensureBlankTab(scope, workspaceRoot); err != nil {

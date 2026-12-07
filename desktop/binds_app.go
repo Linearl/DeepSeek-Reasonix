@@ -2257,7 +2257,7 @@ func (a *App) JobOutputForTab(tabID, jobID string) (JobOutputView, error) {
 	if jobID == "" {
 		return JobOutputView{}, fmt.Errorf("job id is required")
 	}
-	if tabID != "" && a.isRemoteTab(tabID) {
+	if tabID != "" && a.registry.IsTab(tabID) {
 		return JobOutputView{}, fmt.Errorf("background job output is unavailable for remote tabs")
 	}
 	ctrl := a.ctrlForRuntimeTabID(tabID)
