@@ -32110,43 +32110,23 @@ button.statusbar__mcp:focus-visible {
   justify-content: flex-start;
 }
 
-/* Task 452 history: these were gap-aware quarter cells (25% - 2.5px, minus
-   the strip's 3px row gap share) so four fixed cells fit a row exactly.
+/* Task 452: a bare 25% cell ignores the strip's row gap (3px) — 4×25% + 3
+   gaps never fits, so only three tabs landed per row. The cell is a quarter
+   minus the gap share (exact 2.25px, rounded up to 2.5px so sub-pixel
+   rounding can never push the fourth tab to the next line).
 
-   tl2085（用户 20261207 拍板）: quarter cells died here. A fixed 25% cell that
-   ignores the tab's own 34px chrome (icon + padding) leaves a 32px text box at
-   a 280px dock — all eight two-char labels truncate to a single char. Tabs now
-   size to their content (`min-width: fit-content` never shrinks a label below
-   full text; `flex: 1 1 auto` keeps the equal-fill look on roomier rows) and
-   the row wraps only when content no longer fits. max-width falls back to the
-   base 118px cap so a lone tab cannot stretch across the strip and wide docks
-   don't over-stretch. The two-row ceiling is guaranteed by the icon-only tier
-   below (≤340px dock) plus fit-content wrapping above it — see the tier math
-   next to the container query. */
+   tl2090（用户 20261208 实测拍板·形态回归返修）: tl2085 的 fit-content 自适应
+   + ≤340px icon-only 在真机 dock 宽度下把 tab 条推成「纯图标两行」（6+2、零
+   文字）——用户判定反转：截单字可接受、纯图标不行。回滚到 Task 452 四等分格
+   （每行固定 4 个，文字位不足时 label ellipsis 截单字，由 tl2085 保留的 title
+   tooltip 补全名）。tl2085 的其余保留项（tooltip/detailview min()/三语文案/
+   bench 钩子）与本回滚无涉，原样保留——见 src/__tests__/tl2090-*.test.ts
+   与 bench/tl2090-*.mjs 的分层守护。 */
 .workbench-dock__tabs--wrap .workbench-dock__tab {
-  flex: 1 1 auto;
-  min-width: fit-content;
-  max-width: 118px;
+  flex: 0 0 calc(25% - 2.5px);
+  min-width: 0;
+  max-width: calc(25% - 2.5px);
   box-sizing: border-box;
-}
-
-/* tl2085: 窄态 icon-only 层。≤340px dock 时隐藏文字只留图标（现有图标语义足够，
-   tooltip 补全名）：两字标签在 280px dock 下塞不进两行（4×~62px + 间隙 > 行宽），
-   fit-content 只会换出第 3 行，所以该宽度带直接退化为纯图标。行数算术：
-   8 个 icon tab ≈ 8×33px + 7×3px 间隙 + 6px 内衬 = 291px——dock clamp 下限
-   246px 时每行容 6-7 个、280px 起单行，任何合法 dock 宽度都 ≤ 2 行、零截断。
-   340px 上限的依据：zh 两行完整标签需 ≥287px、en 需 ≥~324px（12px 字号实测
-   估算 + bench 验证），340 给 en 留出余量；tl1129 曾在同一断点删过 icon-only
-   段，但那是 246 窄态 rail 的日常形态问题——wrap 模式只在 todo-sidebar 实验
-   开启时存在，dock 处于正常宽度带，两者前提不同不冲突。 */
-@container (max-width: 340px) {
-  .workbench-dock__tabs--wrap .workbench-dock__tab-label,
-  /* 主题层复述：36574 行的 :root[data-theme-style] .workbench-dock__tab-label
-     以同特异性 (0-2-0) 靠后声明 display: inline，主题构建下会压掉仅 base 的
-     隐藏规则——复述成 (0-4-0) 才能在主题层稳定获胜（双层契约同 36590）。 */
-  :root[data-theme-style] .workbench-dock__tabs--wrap .workbench-dock__tab-label {
-    display: none;
-  }
 }
 
 .workbench-dock__todo {
@@ -36630,27 +36610,26 @@ button.statusbar__mcp:focus-visible {
   flex: 1 1 auto;
 }
 
-/* Task 452 history: the theme layer restated the base quarter cell (the theme
-   strip declares gap 4px, so the share per cell was 3px + rounding slack).
+/* Task 452: same gap-aware quarter cell as the base layer; the theme strip
+   declares gap 4px, so the share per cell is 3px (+0.5px rounding slack).
 
-   tl2085: same adaptive contract as the base layer, restated at the theme
-   layer's own specificity (0-3-1) — leaving this rule on quarter cells would
-   let the theme rule win the specificity tie and resurrect the truncation
-   under themed builds. Base 118px cap re-declared for the same reason: the
-   520px container query sets `max-width: none` at (0-1-0) and would otherwise
-   out-rank nothing here, but the theme rule must not inherit a quarter cell. */
+   tl2090: restored in lockstep with the base layer — the theme rule must
+   carry the same quarter cell at its own higher specificity (0-3-1) or the
+   pair diverges (base quarters + theme stretch would mixed-wrap). The
+   truncating-label guard below keeps a capped label from bleeding into the
+   neighbouring cell; tl2085's retained title tooltip names the full label. */
 :root[data-theme-style] .workbench-dock__tabs--wrap .workbench-dock__tab {
-  flex: 1 1 auto;
-  min-width: fit-content;
-  max-width: 118px;
+  flex: 0 0 calc(25% - 3.5px);
+  min-width: 0;
+  max-width: calc(25% - 3.5px);
   box-sizing: border-box;
 }
 
-/* Same truncating-label guard as before: the theme layer turns overflow off
-   for natural-width tabs, which would let a long label run past the 118px cap
-   into the neighbouring tab. (Below 340px the icon-only tier hides labels
-   entirely — display: none is declared once in the base layer and has no
-   competing declaration here.) */
+/* Quarter cells need the base layer's truncating label back: the theme layer
+   turns overflow off for natural-width tabs, which would let a long label run
+   into the neighbouring cell once the width is capped at 25%. (tl2090 用户
+   拍板：截单字是可接受形态，禁止重新引入 tl2085 的 ≤340px icon-only 隐藏——
+   见 src/__tests__/tl2090-*.test.ts 的反向钉。) */
 :root[data-theme-style] .workbench-dock__tabs--wrap .workbench-dock__tab-label {
   min-width: 0;
   overflow: hidden;
