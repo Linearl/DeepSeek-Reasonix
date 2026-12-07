@@ -6,6 +6,7 @@ import (
 	"log/slog"
 	"os"
 	"path/filepath"
+	"reasonix/desktop/internal/desktop/collab"
 	"reasonix/desktop/internal/desktop/session"
 	"strings"
 	"time"
@@ -201,6 +202,7 @@ func (a *App) clearSessionBuildOptions(tab *WorkspaceTab, snap tabRuntimeSnapsho
 		OnSessionRelease:           a.collabSessionRelease,
 		OnSessionTurnStatus:        a.collabSessionTurnStatus,
 		OnCascadeDelegate:          cascadeDelegateFor,
+		AskApprovalRecorder:        collab.AskApprovalMailRecorder(),
 		OnCascadeSourceCapability:  cascadeSourceCapabilityFor,
 		OnFallbackSwitch:           a.fallbackSwitch,
 		OnDeleteSession:            a.deleteCollabSession,

@@ -860,6 +860,42 @@ type SessionIdentity struct {
 	Domain string
 }
 
+// SetSessionIdentityType stamps ONLY the task-348 identity fields
+// (identityType/identityDomain) on a session's meta — purpose, duties and the
+// contact id are untouched. It exists for the tl2081 producers (heartbeat
+// submit path, feedback-inbox self-heal) that must register an identity on a
+// session without owning its purpose: SetSessionDuty overwrites purpose by
+// contract (task 141), which a presence-only caller cannot honor safely.
+//
+// Idempotent: an identical (type, domain) pair is a no-op that still returns
+// the session's contact id, so the every-run heartbeat path costs no disk
+// write after the first stamp. An unknown type fails before anything is
+// written (the same five-value enum gate as SetSessionDuty).
+func SetSessionIdentityType(sessionPath, identityType, identityDomain string) (contactID string, err error) {
+	canonicalType, err := sessioncollab.NormalizeIdentityType(identityType)
+	if err != nil {
+		return "", err
+	}
+	domain := strings.TrimSpace(identityDomain)
+	// Idempotency fast path: an identical stamp costs no disk write (the
+	// heartbeat submit path runs this every scheduled turn).
+	if current, ok, lerr := LoadBranchMeta(sessionPath); lerr == nil && ok {
+		if current.IdentityType == canonicalType && strings.TrimSpace(current.IdentityDomain) == domain {
+			return current.ContactID, nil
+		}
+	}
+	err = UpdateBranchMeta(sessionPath, true, func(current *BranchMeta) error {
+		if current.ContactID == "" {
+			current.ContactID = newContactID()
+		}
+		current.IdentityType = canonicalType
+		current.IdentityDomain = domain
+		contactID = current.ContactID
+		return nil
+	})
+	return contactID, err
+}
+
 // SetSessionDuty registers purpose plus the task-348 structured fields
 // (三层架构角色字段化). Semantics are presence-based so an older caller can
 // never erase what it cannot see:

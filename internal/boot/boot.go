@@ -285,6 +285,11 @@ type Options struct {
 	// channel for THIS session's approval prompts — the host owns the
 	// contact-bound grant registry (24h). Nil keeps every prompt local.
 	OnCascadeDelegate func(selfPath string) (delegate agent.Asker, source string, ok bool)
+	// AskApprovalRecorder (tl2081) turns ask chain events into approval-bucket
+	// mail in the collaboration mail center (发起信 + 裁决留痕). The desktop
+	// wires one over the shared mail dir; nil (CLI/serve) keeps every ask
+	// byte-identical to the baseline — no mail, no calls.
+	AskApprovalRecorder control.AskApprovalRecorder
 	// OnCascadeSourceCapability (task 1022) reports a task source's declared
 	// ask-responder capability so routeAsk can screen the hop before it
 	// happens (tl 994: heartbeat sources and undeclared sources never take a
@@ -3081,6 +3086,9 @@ func build(ctx context.Context, opts Options) (*BuildResult, error) {
 		// a dispatched session's approval prompts (contact-bound grant, 24h).
 		OnCascadeDelegate:         opts.OnCascadeDelegate,
 		OnCascadeSourceCapability: opts.OnCascadeSourceCapability,
+		// tl2081: the host's approval-mail recorder (approval-bucket data
+		// producer). Nil on hosts that do not wire one — ask behavior unchanged.
+		AskApprovalRecorder: opts.AskApprovalRecorder,
 		OnFallbackSwitch:          opts.OnFallbackSwitch,
 		SessionRecoveryMeta:       opts.SessionRecoveryMeta,
 		OnSessionRecovered:        opts.OnSessionRecovered,

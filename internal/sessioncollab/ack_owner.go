@@ -35,6 +35,7 @@ const (
 	AckOwnerDrainInbox       = "drain_inbox"        // drain_inbox tool batch settle (same-lock Drain)
 	AckOwnerAwaitReply       = "await_reply"        // AwaitReplyContext thread consumption
 	AckOwnerCollabInboxIndex = "collab_inbox_index" // aggregate panel decide/clean path
+	AckOwnerAskAudit         = "ask_audit"          // tl2081: ask 审批留痕信落库即结算（审批桶记录，免注入免角标）
 )
 
 // AckJournalEntry is one Ack call's ownership record.
