@@ -97,3 +97,62 @@ func MarkRuntimeUnknownLocked(tab *Tab, path string) {
 	tab.Runtime.Revision++
 	tab.RuntimeUnknown[path] = tab.Runtime.Revision
 }
+
+// MarkRuntimeSyncFailed / ApplyRuntimeSnapshot（原 main binds_remote.go，tl2083 波3 迁入）：
+// GET 通道的失败标记与权威快照接纳编排。目标/连接载荷为 RuntimeTarget/
+// RuntimeConnection（字段导出，main 侧 syncRemoteRuntimeConnection 编排段经别名构造）。
+func (r *Registry) MarkRuntimeSyncFailed(targets []RuntimeTarget, failed bool) {
+	r.Mu.Lock()
+	defer r.Mu.Unlock()
+	for _, target := range targets {
+		if tab := r.Tabs[target.ID]; tab != nil && tab.Gen == target.Gen && tab.Client == target.Client && tab.SelectionRevision == target.Selection {
+			tab.Runtime.SyncFailed = failed
+			if failed {
+				MarkRuntimeUnknownLocked(tab, tab.Routing.CurrentPath)
+				for path := range tab.RuntimeStates {
+					MarkRuntimeUnknownLocked(tab, path)
+				}
+			}
+		}
+	}
+}
+
+func (r *Registry) ApplyRuntimeSnapshot(conn RuntimeConnection, states map[string]event.RuntimeStateSnapshot) {
+	r.Mu.Lock()
+	defer r.Mu.Unlock()
+	for _, target := range conn.Targets {
+		tab := r.Tabs[target.ID]
+		if tab == nil || tab.Base != conn.Base || tab.Gen != target.Gen || tab.Client != target.Client || tab.SelectionRevision != target.Selection || tab.Routing.RehydratingPath != "" {
+			continue
+		}
+		tab.Runtime.SyncFailed = false
+		seen := map[string]bool{}
+		for path, state := range states {
+			seen[path] = true
+			// A failure or malformed frame observed after this GET started
+			// requires a fresh request, even when the cached facts are unchanged.
+			if tab.RuntimeUnknown[path] != target.Unknown[path] {
+				continue
+			}
+			previous := tab.RuntimeStates[path]
+			// A GET can establish an epoch only if no newer source update
+			// has changed this binding while it was in flight.
+			if previous.RuntimeEpoch != state.RuntimeEpoch && previous != target.States[path] {
+				continue
+			}
+			AcceptRuntimeStateLocked(tab, path, state, true)
+		}
+		if !seen[tab.Routing.CurrentPath] && tab.RuntimeStates[tab.Routing.CurrentPath] == target.States[tab.Routing.CurrentPath] {
+			MarkRuntimeUnknownLocked(tab, tab.Routing.CurrentPath)
+		}
+		for path, state := range tab.RuntimeStates {
+			if !seen[path] && path != tab.Routing.CurrentPath && state == target.States[path] && tab.RuntimeUnknown[path] == target.Unknown[path] {
+				delete(tab.RuntimeStates, path)
+				delete(tab.RuntimeUnknown, path)
+				delete(tab.Routing.Running, path)
+			}
+		}
+	}
+}
+
+
