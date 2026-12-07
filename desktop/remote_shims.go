@@ -3,8 +3,10 @@ package main
 // remote_shims.go — tl2012 E 批：desktopremote 域符号的 main 引用面兼容层
 // （真源在 internal/desktop/remote；别名随 G 批与 tabcore_shims.go 一并退役）。
 // 纪律一：互斥锁 var 不可值别名（会拷贝锁），锁引用一律直改包引用点。
-// 纪律二：wails 绑定签名里的视图 DTO 类型必须留在绑定包（main）——wails d.ts
-// 按定义包限定类型名，入包即漂移绑定面（tl2012 实测判据），故无视图别名。
+// 纪律二（tl2070 波1/波2 ①a 登记制改写）：绑定面视图 DTO 随域迁移经「根别名
+// 保形 + check-bridge-signatures EXPECTED_NAMESPACE_CLASS_COUNTS 登记」收口
+// （settingsview 先例，用户已批）——波1 4 类+波2 13 类已漂移；
+// 守护钉=remote_shell_pins_test.go。
 
 import desktopremote "reasonix/desktop/internal/desktop/remote"
 
@@ -108,3 +110,55 @@ var remoteSessionRunning = desktopremote.SessionRunning
 var remoteAuthoritativeSessionTitle = desktopremote.AuthoritativeSessionTitle
 var reconcileTabStripOrder = desktopremote.ReconcileTabStripOrder
 var removeRemoteTabOrderID = desktopremote.RemoveTabOrderID
+
+// ── tl2070 波2：serve 段（manager/watchdog/model 协议核）迁包后的引用面 ──
+
+type RemoteHostView = desktopremote.RemoteHostView
+type RemoteHostInput = desktopremote.RemoteHostInput
+type RemoteFingerprintView = desktopremote.RemoteFingerprintView
+type RemoteConnectionStatusView = desktopremote.RemoteConnectionStatusView
+type RemoteSecretPromptView = desktopremote.RemoteSecretPromptView
+type RemoteKnownHostLocationView = desktopremote.RemoteKnownHostLocationView
+type RemoteConnectionErrorDetailsView = desktopremote.RemoteConnectionErrorDetailsView
+type RemoteDirEntry = desktopremote.RemoteDirEntry
+type RemoteFilePreview = desktopremote.RemoteFilePreview
+type RemoteWriteResult = desktopremote.RemoteWriteResult
+type RemoteForwardInput = desktopremote.RemoteForwardInput
+type RemoteForwardView = desktopremote.RemoteForwardView
+type RemoteServerView = desktopremote.RemoteServerView
+type remoteEventSink = desktopremote.EventSink
+type remoteKernel = desktopremote.Kernel
+type desktopRemoteManager = desktopremote.Manager
+type managedHost = desktopremote.ManagedHost
+type serveEntry = desktopremote.ServeEntry
+type remoteSecretAnswer = desktopremote.SecretAnswer
+type desktopSSHClient = desktopremote.SSHClient
+type remoteModelSettingsStatus = desktopremote.ModelSettingsStatus
+type remoteModelSettingsRejection = desktopremote.ModelSettingsRejection
+
+const remoteModelSettingsUpgradeHint = desktopremote.ModelSettingsUpgradeHint
+
+var newDesktopRemoteManager = desktopremote.NewManager
+var applyRemoteConnectionError = desktopremote.ApplyRemoteConnectionError
+var serveURLWithToken = desktopremote.ServeURLWithToken
+var desktopCLIBinaryPath = desktopremote.DesktopCLIBinaryPath
+var desktopCLIBinaryNames = desktopremote.DesktopCLIBinaryNames
+var desktopNormalizeBind = desktopremote.DesktopNormalizeBind
+var hostEntryToView = desktopremote.HostEntryToView
+var inputToHostEntry = desktopremote.InputToHostEntry
+var forwardEntriesToViews = desktopremote.ForwardEntriesToViews
+var statusString = desktopremote.StatusString
+var preserveRemoteHostHiddenFields = desktopremote.PreserveRemoteHostHiddenFields
+var preserveRemoteHostImportSettings = desktopremote.PreserveRemoteHostImportSettings
+var applyRemoteCredentialInput = desktopremote.ApplyRemoteCredentialInput
+var hasUsableServeForward = desktopremote.HasUsableServeForward
+var managedOperationContext = desktopremote.ManagedOperationContext
+var closeManagedHost = desktopremote.CloseManagedHost
+var desktopAuthForHost = desktopremote.DesktopAuthForHost
+var credentialModeView = desktopremote.CredentialModeView
+var normalizeCredentialMode = desktopremote.NormalizeCredentialMode
+var isRemoteModelSettingsUnsupported = desktopremote.IsModelSettingsUnsupported
+var credentialProxyScope = desktopremote.CredentialProxyScope
+var remoteSnapshotProviderName = desktopremote.SnapshotProviderName
+var remoteModelSettingsRequest = desktopremote.ModelSettingsRequest
+var applyRemoteModelSettingsSnapshot = desktopremote.ApplyModelSettingsSnapshot

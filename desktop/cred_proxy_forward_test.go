@@ -1,6 +1,7 @@
 package main
 
 import (
+	desktopremote "reasonix/desktop/internal/desktop/remote"
 	"fmt"
 	"io"
 	"net"
@@ -38,7 +39,7 @@ func TestCredentialProxyReverseForwardEndToEnd(t *testing.T) {
 	lc := newLifecycleSSHClient(nil)
 	lc.forwards = set
 
-	remotePort, err := ensureCredentialProxyForward(lc, "box", targetPort)
+	remotePort, err := desktopremote.EnsureCredentialProxyForward(lc, "box", targetPort)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -47,7 +48,7 @@ func TestCredentialProxyReverseForwardEndToEnd(t *testing.T) {
 	}
 	// Idempotent: a second ensure neither errors nor adds a second forward,
 	// and reports the SAME bound port.
-	again, err := ensureCredentialProxyForward(lc, "box", targetPort)
+	again, err := desktopremote.EnsureCredentialProxyForward(lc, "box", targetPort)
 	if err != nil {
 		t.Fatalf("second ensure: %v", err)
 	}

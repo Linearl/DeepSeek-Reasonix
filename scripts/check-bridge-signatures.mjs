@@ -234,15 +234,16 @@ const bridge = parseBridgeAppBindings();
 // 包143 tl2070 波1 三刷登记（2026-12-07，判例①别名命名空间漂移豁免续）：remote
 // 泵链状态机段迁 internal/desktop/remote，4 类绑定面 wire 类型随域漂移
 // （RemoteTabOpenOptions/RemoteAskAnswer/RemoteTabSnapshot/RemoteSessionView），
-// main 268→264、desktopremote=4。前端零 wailsjs models import（remoteTypes.ts
+// 波2 manager 核再漂 13 类（RemoteHostView 族），main 264→251、
+// desktopremote 4→17。前端零 wailsjs models import（remoteTypes.ts
 // 手写镜像），零前端跟改。main 反影锁随白名单机制同步覆盖 desktopremote。
 const modelsPath = join(repoRoot, "desktop/frontend/wailsjs/go/models.ts");
 const EXPECTED_NAMESPACE_CLASS_COUNTS = {
   agent: 12, appstate: 1, appstats: 2, billing: 4, botapp: 1, capdiag: 16,
   checkpoint: 2, collab: 7, collabchannel: 6, collabinbox: 11, config: 3,
-  control: 3, desktopremote: 4, event: 4, eventwire: 40, evidence: 1,
+  control: 3, desktopremote: 17, event: 4, eventwire: 40, evidence: 1,
   heartbeat: 5, homemigrate: 1,
-  main: 264, open: 2, plugin: 1, pluginpkg: 1, projectiondb: 1, provider: 15,
+  main: 251, open: 2, plugin: 1, pluginpkg: 1, projectiondb: 1, provider: 15,
   session: 28, settingsview: 31, stats: 3, tabcore: 18, taskcatalog: 2,
   taskmonitor: 4, theme: 10, turnevent: 1, window: 1, workflow: 12, worktree: 6,
 };
@@ -257,7 +258,13 @@ const SETTINGSVIEW_NAMESPACE_REGISTRY = new Set([
   "SettingsView", "ShellCapabilityView", "ShellInstallActionView", "WeixinBotView",
 ]);
 const DESKTOPREMOTE_NAMESPACE_REGISTRY = new Set([
+  // 波1：泵链状态机段（4 类）
   "RemoteAskAnswer", "RemoteSessionView", "RemoteTabOpenOptions", "RemoteTabSnapshot",
+  // 波2：serve 段（13 类，manager/kernel 视图 DTO）
+  "RemoteConnectionErrorDetailsView", "RemoteConnectionStatusView", "RemoteDirEntry",
+  "RemoteFilePreview", "RemoteFingerprintView", "RemoteForwardInput", "RemoteForwardView",
+  "RemoteHostInput", "RemoteHostView", "RemoteKnownHostLocationView", "RemoteSecretPromptView",
+  "RemoteServerView", "RemoteWriteResult",
 ]);
 
 function checkModelsNamespaceRegistry(problems) {

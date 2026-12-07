@@ -1,6 +1,7 @@
 package main
 
 import (
+	desktopremote "reasonix/desktop/internal/desktop/remote"
 	"context"
 	"errors"
 	"fmt"
@@ -235,12 +236,13 @@ func TestCredentialProxyReconnectRegistersTrackedWorkspaces(t *testing.T) {
 	configureCredentialProxyTestModels(t, "https://example.invalid/v1", keyEnv)
 	app := newBareApp()
 	t.Cleanup(app.closeCredentialProxy)
-	mgr := newDesktopRemoteManager(app)
-	mgr.hosts["box"] = &managedHost{serves: map[string]*serveEntry{
+	mgr := newDesktopRemoteManager(appRemoteEventSink{a: app})
+	mgr.SetManagedHostForTest("box", &managedHost{Serves: map[string]*serveEntry{
 		"~/app":   {},
 		"~/other": {},
-	}}
-	info, err := mgr.registerTrackedCredentialRoutes(app, "box", "~/app")
+	}})
+	infoToken, _, _, _, _, err := mgr.RegisterTrackedCredentialRoutes("box", "~/app")
+	info := credentialProxyRouteInfo{token: infoToken}
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -261,19 +263,19 @@ func TestCredentialProxyReconnectRegistersTrackedWorkspaces(t *testing.T) {
 
 func TestCredentialWatchdogHealsEveryTrackedWorkspace(t *testing.T) {
 	mgr := newDesktopRemoteManager(nil)
-	mgr.hosts["box"] = &managedHost{serves: map[string]*serveEntry{
+	mgr.SetManagedHostForTest("box", &managedHost{Serves: map[string]*serveEntry{
 		"~/alpha": {},
 		"~/beta":  {},
 		"~/gamma": {},
-	}}
-	workspaces := mgr.trackedCredentialWorkspaces("box", "~/beta")
+	}})
+	workspaces := mgr.TrackedCredentialWorkspaces("box", "~/beta")
 	want := []string{"~/beta", "~/alpha", "~/gamma"}
 	if !slices.Equal(workspaces, want) {
 		t.Fatalf("tracked credential workspaces = %v, want %v", workspaces, want)
 	}
 
 	var setupCalls, healCalls []string
-	err := healTrackedCredentialProviders(context.Background(), workspaces,
+	err := desktopremote.HealTrackedCredentialProviders(context.Background(), workspaces,
 		func(workspace string) (*bootstrap.CredentialProxyOptions, error) {
 			setupCalls = append(setupCalls, workspace)
 			return &bootstrap.CredentialProxyOptions{Provider: workspace}, nil
@@ -294,7 +296,7 @@ func TestCredentialWatchdogHealsEveryTrackedWorkspace(t *testing.T) {
 func TestCredentialEnsureHealsEveryConfigBeforeReload(t *testing.T) {
 	workspaces := []string{"~/current", "~/peer"}
 	var calls []string
-	err := healCredentialConfigsBeforeReload(t.Context(), workspaces,
+	err := desktopremote.HealCredentialConfigsBeforeReload(t.Context(), workspaces,
 		func(workspace string) (*bootstrap.CredentialProxyOptions, error) {
 			calls = append(calls, "setup:"+workspace)
 			return &bootstrap.CredentialProxyOptions{Provider: workspace}, nil
@@ -325,12 +327,12 @@ func TestEnsureServerRejectsRemovedHost(t *testing.T) {
 	mgr := newDesktopRemoteManager(nil)
 	ctx, cancel := context.WithCancel(context.Background())
 	t.Cleanup(cancel)
-	mgr.hosts["removed"] = &managedHost{ctx: ctx, cancel: cancel, client: client, serves: map[string]*serveEntry{}}
+	mgr.SetManagedHostForTest("removed", &managedHost{Ctx: ctx, Cancel: cancel, Client: client, Serves: map[string]*serveEntry{}})
 	called := false
-	mgr.ensureServe = func(context.Context, bootstrap.Conn, bootstrap.Options) (bootstrap.Result, error) {
+	mgr.SetEnsureServeForTest(func(context.Context, bootstrap.Conn, bootstrap.Options) (bootstrap.Result, error) {
 		called = true
 		return bootstrap.Result{}, nil
-	}
+	})
 	if _, _, err := mgr.EnsureServer(context.Background(), "removed", "~/app"); err == nil || !strings.Contains(err.Error(), "no longer configured") {
 		t.Fatalf("EnsureServer removed host error = %v", err)
 	}

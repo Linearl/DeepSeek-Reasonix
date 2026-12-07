@@ -89,18 +89,17 @@ func TestRemoteReplacedConnectionCannotPinOwnership(t *testing.T) {
 	app := newBareApp()
 	app.credProxy = p
 	old, current := &managedHost{}, &managedHost{}
-	m := &desktopRemoteManager{hosts: map[string]*managedHost{"h": old}}
+	m := func() *desktopRemoteManager { m := newDesktopRemoteManager(nil); m.SetManagedHostForTest("h", old); return m }()
+	m.SetCredentialProxySeam(installRemoteCredentialProxySeam(app, m))
 	status := remoteModelSettingsStatus{Version: 1, ModelSettingsOwnership: config.ModelSettingsOwnership{OwnershipIncarnation: "new", OwnershipSeq: 1}}
 	// The old operation has already captured its managed pointer and GET. A
 	// replacement publishes and pins before that old operation resumes.
-	m.mu.Lock()
-	m.hosts["h"] = current
-	m.mu.Unlock()
-	if !m.pinModelSettingsOwnership(app, "h", "w", current, status) {
+	m.SetManagedHostForTest("h", current)
+	if !m.PinModelSettingsOwnership("h", "w", current, status) {
 		t.Fatal("current pin failed")
 	}
 	status.OwnershipIncarnation = "old"
-	if m.pinModelSettingsOwnership(app, "h", "w", old, status) {
+	if m.PinModelSettingsOwnership("h", "w", old, status) {
 		t.Fatal("replaced connection regained authority")
 	}
 	if p.ownership[credentialProxyScope("h", "w")].OwnershipIncarnation != "new" {

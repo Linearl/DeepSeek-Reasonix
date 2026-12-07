@@ -25,7 +25,7 @@ type reconnectWindowSink struct {
 	statuses chan RemoteConnectionStatusView
 }
 
-func (s *reconnectWindowSink) onStatus(v RemoteConnectionStatusView) {
+func (s *reconnectWindowSink) OnStatus(v RemoteConnectionStatusView) {
 	s.app.onStatus(v)
 	select {
 	case s.statuses <- v:
@@ -33,11 +33,11 @@ func (s *reconnectWindowSink) onStatus(v RemoteConnectionStatusView) {
 	}
 }
 
-func (s *reconnectWindowSink) onForwards(hostID string, forwards []RemoteForwardView) {
+func (s *reconnectWindowSink) OnForwards(hostID string, forwards []RemoteForwardView) {
 	s.app.onForwards(hostID, forwards)
 }
 
-func (s *reconnectWindowSink) onServer(v RemoteServerView) { s.app.onServer(v) }
+func (s *reconnectWindowSink) OnServer(v RemoteServerView) { s.app.onServer(v) }
 
 // TestRemoteWindowHelperProcess is the target of registry tests that need a
 // real live child process: it is spawned via os.Args[0] with a marker env and
@@ -666,7 +666,7 @@ func TestRemoteWindowRecoversAcrossRealSSHDrop(t *testing.T) {
 	sink := &reconnectWindowSink{app: a, statuses: make(chan RemoteConnectionStatusView, 32)}
 	mgr := newDesktopRemoteManager(sink)
 	a.remoteRuntime = mgr
-	mgr.newClient = func(opts remote.Options) (desktopSSHClient, error) {
+	mgr.SetNewClientForTest(func(opts remote.Options) (desktopSSHClient, error) {
 		opts.Host = host
 		opts.HostKeys = policy
 		opts.Auth = remote.AuthOptions{
@@ -676,15 +676,15 @@ func TestRemoteWindowRecoversAcrossRealSSHDrop(t *testing.T) {
 		opts.Keepalive = remote.KeepalivePolicy{Interval: 25 * time.Millisecond, MaxMisses: 1, Timeout: 200 * time.Millisecond}
 		opts.Backoff = remote.BackoffPolicy{Initial: time.Millisecond, Max: 10 * time.Millisecond}
 		return remote.New(opts)
-	}
+	})
 	serveAddr := strings.TrimPrefix(serve.URL, "http://")
-	mgr.ensureServe = func(_ context.Context, _ bootstrap.Conn, opts bootstrap.Options) (bootstrap.Result, error) {
+	mgr.SetEnsureServeForTest(func(_ context.Context, _ bootstrap.Conn, opts bootstrap.Options) (bootstrap.Result, error) {
 		return bootstrap.Result{
 			State:  bootstrap.ServeState{Addr: serveAddr, Workspace: opts.Workspace},
 			Token:  "reconnect-token",
 			Reused: true,
 		}, nil
-	}
+	})
 
 	launches := make(chan remoteWindowLaunch, 4)
 	a.remoteWindowOpener = func(launch remoteWindowLaunch) error {

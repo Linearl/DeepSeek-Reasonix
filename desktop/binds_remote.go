@@ -47,7 +47,9 @@ func (a *App) remoteRT() (remoteKernel, error) {
 	if a.remoteRuntime != nil {
 		return a.remoteRuntime, nil
 	}
-	mgr := newDesktopRemoteManager(a)
+	mgr := newDesktopRemoteManager(appRemoteEventSink{a: a})
+	mgr.SetProductVersion(func() string { return version })
+	mgr.SetCredentialProxySeam(installRemoteCredentialProxySeam(a, mgr))
 	a.remoteRuntime = mgr
 	return mgr, nil
 }
@@ -995,27 +997,13 @@ func (a *App) refreshRemoteModelOwnership(ctx context.Context, tabID string, cli
 	}
 	host, workspace, path := tab.Ref.HostID, tab.Ref.Workspace, tab.Routing.CurrentPath
 	a.registry.Mu.Unlock()
-	managed := manager.managed(host)
-	if managed == nil {
-		return
-	}
-	managed.serveMu.Lock()
-	defer managed.serveMu.Unlock()
-	if !manager.isCurrent(host, managed) {
-		return
-	}
-	manager.mu.Lock()
-	server := managed.serves[workspace]
-	base := ""
-	if server != nil {
-		base = server.view.LocalURL
-	}
-	manager.mu.Unlock()
+	base, managed := manager.ReadyServeBaseFor(host, workspace)
 	if base == "" {
 		return
 	}
+
 	status, err := remoteModelSettingsRequest(ctx, client, base, path, nil)
-	if err == nil && manager.isCurrent(host, managed) {
+	if err == nil && manager.IsCurrent(host, managed) {
 		if !a.reconcileCredentialProxyGenerations(host, workspace, status) {
 			return
 		}

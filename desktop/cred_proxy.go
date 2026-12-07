@@ -364,21 +364,4 @@ func resolveProxyProvider(cfg *config.Config, ref string) (proxyUpstream, error)
 
 
 
-// credentialModeView returns the host entry's normalized credential mode for
-// views ("" reads as "remote" — the default).
-func credentialModeView(h config.RemoteHostEntry) string {
-	if h.CredentialProxyEnabled() {
-		return "local-proxy"
-	}
-	return "remote"
-}
 
-// normalizeCredentialMode validates an input credential mode.
-func normalizeCredentialMode(mode string) string {
-	switch strings.ToLower(strings.TrimSpace(mode)) {
-	case "local-proxy":
-		return "local-proxy"
-	default:
-		return ""
-	}
-}

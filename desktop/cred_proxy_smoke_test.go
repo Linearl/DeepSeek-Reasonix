@@ -41,7 +41,7 @@ func TestCredentialProxyRealHostSmoke(t *testing.T) {
 	}
 
 	a := &App{ctx: context.Background()}
-	mgr := newDesktopRemoteManager(a)
+	mgr := newDesktopRemoteManager(appRemoteEventSink{a: a})
 	a.remoteRuntime = mgr
 	t.Cleanup(func() { _ = mgr.Close(); a.closeCredentialProxy() })
 
@@ -68,7 +68,7 @@ func TestCredentialProxyRealHostSmoke(t *testing.T) {
 	// Verify the reverse tunnel is registered and the remote provider entry
 	// points at it.
 	foundForward := false
-	for _, f := range mgr.client(hostID).Forwards().List() {
+	for _, f := range mgr.SSHClientFor(hostID).Forwards().List() {
 		if f.Spec.Name == "cred-proxy:"+hostID && f.Up {
 			foundForward = true
 		}
