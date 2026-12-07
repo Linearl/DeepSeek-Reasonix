@@ -235,15 +235,17 @@ const bridge = parseBridgeAppBindings();
 // 泵链状态机段迁 internal/desktop/remote，4 类绑定面 wire 类型随域漂移
 // （RemoteTabOpenOptions/RemoteAskAnswer/RemoteTabSnapshot/RemoteSessionView），
 // 波2 manager 核再漂 13 类（RemoteHostView 族），main 264→251、
-// desktopremote 4→17。前端零 wailsjs models import（remoteTypes.ts
+// desktopremote 4→17。tl2083 波3 批3 三刷：inbox 协议核漂 3 类
+// （InboxSnapshotView/InboxItemView/InboxReceiptView——拍板批 Inbox*View 2 类
+// +ItemView 传递依赖如实并账），main 251→248、desktopremote 17→20。前端零 wailsjs models import（remoteTypes.ts
 // 手写镜像），零前端跟改。main 反影锁随白名单机制同步覆盖 desktopremote。
 const modelsPath = join(repoRoot, "desktop/frontend/wailsjs/go/models.ts");
 const EXPECTED_NAMESPACE_CLASS_COUNTS = {
   agent: 12, appstate: 1, appstats: 2, billing: 4, botapp: 1, capdiag: 16,
   checkpoint: 2, collab: 7, collabchannel: 6, collabinbox: 11, config: 3,
-  control: 3, desktopremote: 17, event: 4, eventwire: 40, evidence: 1,
+  control: 3, desktopremote: 20, event: 4, eventwire: 40, evidence: 1,
   heartbeat: 5, homemigrate: 1,
-  main: 251, open: 2, plugin: 1, pluginpkg: 1, projectiondb: 1, provider: 15,
+  main: 248, open: 2, plugin: 1, pluginpkg: 1, projectiondb: 1, provider: 15,
   session: 28, settingsview: 31, stats: 3, tabcore: 18, taskcatalog: 2,
   taskmonitor: 4, theme: 10, turnevent: 1, window: 1, workflow: 12, worktree: 6,
 };
@@ -265,6 +267,8 @@ const DESKTOPREMOTE_NAMESPACE_REGISTRY = new Set([
   "RemoteFilePreview", "RemoteFingerprintView", "RemoteForwardInput", "RemoteForwardView",
   "RemoteHostInput", "RemoteHostView", "RemoteKnownHostLocationView", "RemoteSecretPromptView",
   "RemoteServerView", "RemoteWriteResult",
+  // tl2083 波3 批3：inbox 协议核（3 类——拍板批 Inbox*View 2 类+ItemView 传递依赖，实测并账）
+  "InboxItemView", "InboxReceiptView", "InboxSnapshotView",
 ]);
 
 function checkModelsNamespaceRegistry(problems) {

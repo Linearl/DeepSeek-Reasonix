@@ -1,6 +1,7 @@
 package main
 
 import (
+	desktopremote "reasonix/desktop/internal/desktop/remote"
 	"errors"
 	"fmt"
 	"reasonix/desktop/internal/desktop/appstate"
@@ -86,42 +87,7 @@ func inboxWailsError(err error) error {
 	}
 }
 
-// InboxItemView is the Wails-facing metadata row (never full body).
-type InboxItemView struct {
-	ID          string `json:"id"`
-	Intent      string `json:"intent"`
-	State       string `json:"state"`
-	Preview     string `json:"preview"`
-	ByteSize    int64  `json:"byteSize"`
-	Source      string `json:"source,omitempty"`
-	BlockReason string `json:"blockReason,omitempty"`
-	CreatedAt   string `json:"createdAt,omitempty"`
-	Position    int    `json:"position"`
-}
 
-// InboxSnapshotView is the Wails-facing queue snapshot.
-type InboxSnapshotView struct {
-	Revision    int64           `json:"revision"`
-	Paused      bool            `json:"paused"`
-	Recovered   bool            `json:"recovered"`
-	RecoveredN  int             `json:"recoveredCount,omitempty"`
-	SessionPath string          `json:"sessionPath,omitempty"`
-	Items       []InboxItemView `json:"items"`
-	ItemsCount  int             `json:"itemsCount"`
-	Bytes       int64           `json:"bytes"`
-	MaxItems    int             `json:"maxItems"`
-	MaxBytes    int64           `json:"maxBytes"`
-}
-
-// InboxReceiptView is returned after durable enqueue/steer.
-type InboxReceiptView struct {
-	ItemID      string `json:"itemId"`
-	Disposition string `json:"disposition"`
-	Position    int    `json:"position"`
-	Paused      bool   `json:"paused"`
-	Idempotent  bool   `json:"idempotent,omitempty"`
-	Error       string `json:"error,omitempty"`
-}
 
 // InboxCancelResultView is the backend-confirmed withdrawal receipt. The
 // frontend must restore only these durable item IDs into the draft.
@@ -144,34 +110,6 @@ type InboxEnvelopeView struct {
 	SubmitText  string `json:"submitText"`
 }
 
-func inboxSnapshotView(snap sessioninbox.InboxSnapshot) InboxSnapshotView {
-	items := make([]InboxItemView, 0, len(snap.Items))
-	for i, it := range snap.Items {
-		items = append(items, InboxItemView{
-			ID:          it.ID,
-			Intent:      string(it.Intent),
-			State:       string(it.State),
-			Preview:     it.Preview,
-			ByteSize:    it.ByteSize,
-			Source:      it.Source,
-			BlockReason: it.BlockReason,
-			CreatedAt:   it.CreatedAt.UTC().Format("2006-01-02T15:04:05Z"),
-			Position:    i + 1,
-		})
-	}
-	return InboxSnapshotView{
-		Revision:    snap.Revision,
-		Paused:      snap.Paused,
-		Recovered:   snap.Recovered,
-		RecoveredN:  snap.RecoveredN,
-		SessionPath: snap.SessionPath,
-		Items:       items,
-		ItemsCount:  len(items),
-		Bytes:       snap.Capacity.Bytes,
-		MaxItems:    snap.Capacity.MaxItems,
-		MaxBytes:    snap.Capacity.MaxBytes,
-	}
-}
 
 func (a *App) inboxCtrl(tabID string) (control.SessionAPI, error) {
 	tab, ctrl := a.tabAndCtrlByID(tabID)
@@ -185,6 +123,12 @@ func (a *App) inboxCtrl(tabID string) (control.SessionAPI, error) {
 }
 
 // InboxSnapshot returns durable inbox metadata for a tab (no bodies).
+// inboxSnapshotView builds the wails snapshot; types drifted to
+// internal/desktop/remote (tl2083 批3), the builder delegates.
+func inboxSnapshotView(snap sessioninbox.InboxSnapshot) InboxSnapshotView {
+	return desktopremote.SnapshotInboxView(snap)
+}
+
 func (a *App) InboxSnapshot(tabID string) (InboxSnapshotView, error) {
 	if a.registry.IsTab(tabID) {
 		return a.remoteInboxSnapshot(tabID)

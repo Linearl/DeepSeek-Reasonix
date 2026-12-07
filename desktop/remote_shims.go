@@ -165,3 +165,8 @@ var applyRemoteModelSettingsSnapshot = desktopremote.ApplyModelSettingsSnapshot
 
 // ── tl2083 波3：项目 pin 路径解析迁包后的 main 引用面 ──
 var resolveOverlappingWorkspace = desktopremote.ResolveOverlappingWorkspace
+
+// ── tl2083 波3 批3：inbox wire 类型漂移后的 main 引用面 ──
+type InboxSnapshotView = desktopremote.InboxSnapshotView
+type InboxItemView = desktopremote.InboxItemView
+type InboxReceiptView = desktopremote.InboxReceiptView
