@@ -1,8 +1,9 @@
 package main
 
-// binds_app.go — tl2065 binds 收拢卷11（app 杂项面 misc 族）。
-// 字节级 cut&paste，零行为变更（垫片/wiring/mock 形态特殊件留根）。撞名适应：wails runtime 裸引用 10 处规范化为 wailsruntime 别名（语义恒等）；crypto/rand Read 1 处改 crand 别名。登记见 docs/reasonix/handoff/包143-交付-tl2065-20261207.md
-// 来源 60 文件 / 213 方法，字节级搬运（cut&paste）。
+// binds_app.go — tl2065 收拢卷11（app 杂项面 misc 族）· tl2078 乙档细分后残部。
+// tl2078 细分：4 新卷（binds_subagent 14 / binds_workflow 19 / binds_diagnostics 14 / binds_plugins 12）+ 并入既有卷 9 处 100 方法已迁出，本卷残部 54 方法（openers/本地文件 14、heartbeat 12、screenshot 9、hooks 6、home migration 5、TTS 4、markdown image 2、slash 补全 2），分区 banner 见卷内。
+// 字节级 cut&paste 零行为变更（垫片/wiring/mock 形态特殊件留根）。撞名适应：wails runtime 裸引用 10 处规范化为 wailsruntime 别名（语义恒等）；crypto/rand Read 1 处改 crand 别名。登记见 docs/reasonix/handoff/包143-交付-tl2065-20261207.md
+// 细分方案=docs/reasonix/issues/reports/调研报告【非诊断】/tl2078-misc卷细分方案-20261207.md（乙档已批）；任一残部家族将来可单独升级成卷（增量拆卷路径保留）。
 
 import (
 	"bytes"
@@ -38,6 +39,8 @@ import (
 	"strings"
 	"time"
 )
+
+// ── slash 补全 ──
 
 // Commands lists the slash commands available this session — built-in actions,
 // custom commands (.reasonix/commands), and MCP prompts — for the composer's "/"
@@ -102,6 +105,8 @@ func (a *App) Commands() []CommandInfo {
 	}
 	return resolveDocsCommand(out)
 }
+
+// ── openers/本地文件 ──
 
 func (a *App) preferredExternalOpenerID() string {
 	cfg, _, err := a.loadDesktopUserConfigForView()
@@ -268,6 +273,8 @@ func (a *App) SaveLocalPathAs(path string) (string, error) {
 	return target, nil
 }
 
+// ── heartbeat ──
+
 // HeartbeatRotationStatus is the settings-card read binding.
 func (a *App) HeartbeatRotationStatus() HeartbeatRotationStatusView {
 	return heartbeat.RotationStatus()
@@ -422,6 +429,8 @@ func (a *App) HeartbeatGenerateID() string {
 	return string(b)
 }
 
+// ── home migration ──
+
 // HomePointerStatus assembles the lab card state. Read-only: safe without the
 // experiment switch (the frontend hides the card anyway).
 func (a *App) HomePointerStatus() HomePointerStatusView {
@@ -510,6 +519,8 @@ func (a *App) requireHomePointerExperiment(action string) error {
 	return nil
 }
 
+// ── hooks ──
+
 func (a *App) HooksSettings(scope string) HooksSettingsView {
 	s, path, root := normalizeHooksScope(scope, a.activeHookProjectRoot())
 	view := HooksSettingsView{
@@ -587,6 +598,8 @@ func (a *App) activeHookProjectRoot() string {
 	}
 	return ""
 }
+
+// ── markdown image ──
 
 // ResolveMarkdownImageForTab applies a tag-specific policy that is deliberately
 // stricter than ordinary Markdown links.
@@ -702,6 +715,8 @@ func (a *App) authorizedMarkdownImagePath(tabID, source string) (string, error) 
 	}
 	return canonicalPathWithin(base, candidate)
 }
+
+// ── TTS ──
 
 // mimoTtsEndpoint resolves the live endpoint for the speak path: fresh config
 // read with credentials, fresh credential resolution — a flipped switch, a
@@ -820,6 +835,8 @@ func (a *App) MimoTtsSynthesize(text string) (string, error) {
 	}
 	return body.Choices[0].Message.Audio.Data, nil
 }
+
+// ── openers/本地文件（续） ──
 
 // open_local_path.go 是 OpenLocalPath 绑定面壳（tl1942 批次A）。路径安全门
 // 在 internal/localopen（任务 944），打开编排已下沉 internal/desktop/open。
@@ -951,6 +968,8 @@ func (a *App) resolveExistingLocalPathForTab(tabID, path string) (string, os.Fil
 	}
 	return normalized, info, nil
 }
+
+// ── screenshot ──
 
 // CaptureScreenshotAtCursor captures the full screen of the monitor that
 // currently holds the mouse cursor and returns the temp PNG location plus
@@ -1117,6 +1136,8 @@ func (a *App) CopyScreenshotToClipboard(dataURL string) error {
 	return screenshot.WriteClipboardImageDataURL(dataURL)
 }
 
+// ── slash 补全（续） ──
+
 // SlashArgs completes the arguments of a management slash command (/mcp, /model,
 // /skill, /hooks) for the composer — the same logic the chat TUI uses. Empty
 // Items means the input has no structured arguments to complete.
@@ -1180,4 +1201,3 @@ func (a *App) SlashArgs(input string) SlashArgsResult {
 	}
 	return out
 }
-
