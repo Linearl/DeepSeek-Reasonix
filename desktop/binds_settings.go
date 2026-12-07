@@ -7,15 +7,23 @@ package main
 // 来源 1 文件 / 144 方法，字节级搬运（cut&paste）。
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"log/slog"
 	"os"
+	"path/filepath"
 	"reasonix/desktop/internal/desktop/applog"
 	"reasonix/desktop/internal/desktop/gctune"
+	"reasonix/desktop/internal/desktop/settingsview"
 	"reasonix/internal/agent"
 	"reasonix/internal/config"
+	"reasonix/internal/outputstyle"
+	"reasonix/internal/pluginpkg"
+	"reasonix/internal/provider"
+	"reasonix/internal/sandbox"
 	"reasonix/internal/sentinel"
+	"runtime"
 	"strings"
 	"time"
 )
@@ -1306,4 +1314,349 @@ func (a *App) SetSessionGraphCacheEntryMaxMB(maxMB int64) error {
 		slog.Warn("desktop: session graph cache entry cap push skipped (config load failed)", "err", err)
 	}
 	return nil
+}
+
+func (a *App) NeedsOnboarding() bool {
+	cfg, err := config.LoadForRootReadOnly(a.activeWorkspaceRoot())
+	if err != nil {
+		// Configuration errors already surface through the startup error banner.
+		// Do not cover their recovery path with an onboarding gate.
+		return false
+	}
+	for i := range cfg.Providers {
+		p := &cfg.Providers[i]
+		if !modelProviderAccessAllowed(cfg.Desktop.ProviderAccess, p.Name) || !p.Configured() || len(p.ChatModelList()) == 0 {
+			continue
+		}
+		return false
+	}
+	return true
+}
+
+// ConnectKey validates apiKey against the balance endpoint, persists it to
+// Reasonix's global .env, and rebuilds the controller so the new key takes effect.
+func (a *App) ConnectKey(apiKey string) (string, error) {
+	apiKey = strings.TrimSpace(apiKey)
+	if apiKey == "" {
+		return "", fmt.Errorf("key is required")
+	}
+	ctx, cancel := context.WithTimeout(a.reqCtx(), 8*time.Second)
+	defer cancel()
+	if _, err := connectKeyBalanceFetch(ctx, nil, onboardingBalanceURL, apiKey); err != nil {
+		return "", fmt.Errorf("validate: %w", err)
+	}
+	return a.AddOfficialProviderAccess("deepseek", apiKey)
+}
+
+// saveProviderCredential writes only the credential store. Existing routes own
+// their frozen upstream until the corresponding remote runtime is retired.
+func (a *App) saveProviderCredential(apiKeyEnv, value string) (string, error) {
+	apiKeyEnv = strings.TrimSpace(apiKeyEnv)
+	value = strings.TrimSpace(value)
+	if err := upsertDotEnv(apiKeyEnv, value); err != nil {
+		return "", err
+	}
+	return settingsview.ProviderCredentialSourceNotice(apiKeyEnv, value), nil
+}
+
+// LabBulkPlan 返回范围×行为的批量计划（纯读，不写配置）——前端弹窗在
+// 用户切换范围/行为时调用，用目标数与护栏输出驱动确认前的警示。
+func (a *App) LabBulkPlan(scope string, on bool) (LabBulkPlanView, error) {
+	parsed, err := config.ParseLabBulkScope(scope)
+	if err != nil {
+		return LabBulkPlanView{}, err
+	}
+	cfg, err := config.Load()
+	if err != nil || cfg == nil {
+		cfg = config.Default()
+	}
+	plan := config.PlanLabBulk(parsed, on, config.LabStableFeatureIDs(), cfg.LabDeveloperModeOn())
+	return labBulkPlanView(plan, nil, false), nil
+}
+
+// LabBulkApply 执行批量写：单次 applyConfigOnly 事务（一次读改写，非逐项
+// 落盘）；成功后返回计划 + 已写清单，前端随即展示重启两选项。
+func (a *App) LabBulkApply(scope string, on bool) (LabBulkPlanView, error) {
+	parsed, err := config.ParseLabBulkScope(scope)
+	if err != nil {
+		return LabBulkPlanView{}, err
+	}
+	var plan config.LabBulkPlan
+	var applied []string
+	if err := a.applyConfigOnly(func(c *config.Config) error {
+		var err error
+		plan, applied, err = c.ApplyLabBulk(parsed, on)
+		return err
+	}); err != nil {
+		return LabBulkPlanView{}, err
+	}
+	return labBulkPlanView(plan, applied, true), nil
+}
+
+// AddOfficialProviderAccess adds one curated desktop provider template to the
+// Settings > Model > Access list. The runtime default providers still exist
+// independently; this only records the user's explicit access setup.
+func (a *App) AddOfficialProviderAccess(kind, key string) (string, error) {
+	return a.applyModelConfigChangeWithWarning("provider access", func(c *config.Config) error { return addOfficialProviderAccessConfig(c, kind, key) })
+}
+
+// ListOutputStyles returns every loadable style via outputstyle.ListReport —
+// integration only, no second loader — plus the persisted active value and the
+// files that failed to load.
+func (a *App) ListOutputStyles() (OutputStyleListView, error) {
+	cfg, _, err := a.loadDesktopUserConfigForView()
+	if err != nil {
+		return OutputStyleListView{}, err
+	}
+	dirs := outputstyle.Dirs()
+	styles, loadIssues := outputstyle.ListReport(dirs)
+	active := strings.TrimSpace(cfg.Agent.OutputStyle)
+	view := OutputStyleListView{
+		Active:  active,
+		Options: make([]OutputStyleOption, 0, len(styles)),
+		Issues:  make([]OutputStyleIssue, 0, len(loadIssues)),
+		Dirs:    dirs,
+	}
+	for _, st := range styles {
+		// "default" is the no-style sentinel: Resolve() always refuses it, so
+		// a file with that name could never be applied. Skip it instead of
+		// offering a choice that cannot stick; the selector carries its own
+		// synthetic "no style" entry.
+		if strings.EqualFold(st.Name, "default") {
+			continue
+		}
+		view.Options = append(view.Options, OutputStyleOption{
+			Name:        st.Name,
+			Description: st.Description,
+			Builtin:     st.Builtin,
+			KeepCoding:  st.KeepCoding,
+			Path:        st.Path,
+			Active:      active != "" && strings.EqualFold(st.Name, active),
+		})
+	}
+	for _, is := range loadIssues {
+		view.Issues = append(view.Issues, OutputStyleIssue{Path: is.Path, Name: is.Name, Reason: is.Reason})
+	}
+	return view, nil
+}
+
+// GetOutputStylesDir returns the user-level output-styles directory for the
+// style panel's "open directory" action (task 770): the highest-priority home
+// convention dir that already exists on disk, else the home
+// .reasonix/output-styles created on demand — so the reveal always lands on a
+// real folder the loader actually reads, even before the first custom .md
+// exists (GetFeedbackInboxPath pattern: create when missing). Project-relative
+// convention dirs are deliberately not candidates: they resolve against the
+// process working directory, which is no stable home for user styles.
+func (a *App) GetOutputStylesDir() (string, error) {
+	dirs := outputstyle.Dirs()
+	// Home entries are the absolute prefix of Dirs(); walk that prefix in
+	// reverse so the highest-priority home dir (.reasonix) wins when several
+	// exist, matching the loader's later-wins order. Relative project dirs
+	// are skipped, not a break: reverse iteration reaches them first.
+	for i := len(dirs) - 1; i >= 0; i-- {
+		if !filepath.IsAbs(dirs[i]) {
+			continue // project-relative dir: not a candidate
+		}
+		if info, err := os.Stat(dirs[i]); err == nil && info.IsDir() {
+			return dirs[i], nil
+		}
+	}
+	home, err := os.UserHomeDir()
+	if err != nil {
+		return "", err
+	}
+	fallback := filepath.Join(home, ".reasonix", "output-styles")
+	if err := os.MkdirAll(fallback, 0o755); err != nil {
+		return "", err
+	}
+	return fallback, nil
+}
+
+// SetOutputStyle persists the chosen style into [agent] output_style, then
+// refreshes the ACTIVE tab's runtime so the new style takes effect in the
+// current session (task 385b; 385a shipped the persistence half). The refresh
+// goes through rebuildSetting — the same runtimeRebuildMu build+swap
+// orchestration the model/effort switches use — so it is failure-atomic: a
+// failed build leaves the old controller and its old-style system prompt
+// running untouched, and the error is surfaced to the caller.
+//
+// Order is persist-first, never rebuild-first: a streaming turn must not lose
+// the switch. When the active tab is mid-turn (rebuildBusyError) or another
+// process holds the session lease, the choice is already on disk and the
+// deferred-rebuild loop replays the refresh once the tab goes idle, announcing
+// it with the usual "output style applied: session refreshed ..." notice — a
+// streaming turn is never killed. Other tabs are never touched: only the
+// active tab rebuilds, and every other runtime keeps the style it booted with
+// (its own refresh comes from its next rebuild or next session).
+//
+// The returned string is a non-empty warning when the save landed but the
+// refresh is deferred or unavailable; the settings banner renders it.
+func (a *App) SetOutputStyle(name string) (string, error) {
+	name = strings.TrimSpace(name)
+	if name != "" && !strings.EqualFold(name, "default") {
+		if _, ok := outputstyle.Resolve(name, outputstyle.Dirs()); !ok {
+			return "", fmt.Errorf("output style %q was not found in %s",
+				name, strings.Join(outputstyle.Dirs(), ", "))
+		}
+	}
+	if err := a.applyConfigOnly(func(c *config.Config) error {
+		return c.SetOutputStyle(name)
+	}); err != nil {
+		return "", err
+	}
+	if a.ctx != nil && a.activeTab() == nil {
+		// Frontend attached but no session yet: the save is the whole job —
+		// the next session builds with the new style (same soft-warning shape
+		// SetOptimisticWrite uses for its restart-only case).
+		return "output style saved — it takes effect on the next session", nil
+	}
+	if err := a.rebuildSetting("output style"); err != nil {
+		if warning, ok := a.deferredRebuildWarning("output style", err); ok {
+			return warning, nil // foreign lease: saved + scheduled for replay
+		}
+		var busy *rebuildBusyError
+		if errors.As(err, &busy) {
+			if tab := a.activeTab(); tab != nil {
+				// Streaming turn: never kill it. The retry loop keeps waiting
+				// while controllerHasActiveRuntimeWork is set, then replays
+				// this rebuild with the already-persisted value.
+				a.scheduleDeferredRebuild(tab.ID, "output style")
+				return "output style saved; it will apply when the current turn finishes", nil
+			}
+		}
+		// Real build failure: atomic — the old runtime is still live with the
+		// old style — so report it instead of pretending the switch happened.
+		return "", err
+	}
+	return "", nil
+}
+
+// SetExperimentalOutputStyleUI toggles the lab's 回答风格 section (task 385a).
+// It gates the UI surface only — prompt injection keeps reading [agent]
+// output_style regardless, so a hand-written toml entry still applies with
+// the switch off.
+func (a *App) SetExperimentalOutputStyleUI(enabled bool) error {
+	return a.applyConfigOnly(func(c *config.Config) error {
+		return c.SetExperimentalOutputStyleUI(enabled)
+	})
+}
+
+func (a *App) defaultSettingsView() SettingsView {
+	defaults := config.Default()
+	return SettingsView{
+		WebSearchModels: []string{},
+		// Task 1151: keep the effort-domain shape stable even when the config
+		// itself failed to load — the subagent effort row renders "inherit only".
+		SubagentEffortLevels: []string{},
+		Providers:            []ProviderView{}, OfficialProviders: settingsview.OfficialProviderViews(map[string]bool{}, ""),
+		ProviderPresets: settingsview.ProviderPresetViewsForRootWithResolver(nil, a.activeWorkspaceRoot(), nil),
+		ProviderKinds:   settingsview.NonNil(provider.Kinds()),
+		Permissions:     PermissionsView{Mode: "ask", Allow: []string{}, Ask: []string{}, Deny: []string{}},
+		Sandbox: SandboxView{Bash: defaults.BashMode(), AllowWrite: []string{}, EffectiveWriteRoots: []string{}, Shell: "auto",
+			// tl1257: 兜底视图同属设置展示面，shell 读数走 ForView（stale-ok），
+			// 避免 config 加载失败分支再叠加一次同步 shell 发现阻塞。
+			EffectiveShell:      sandboxEffectiveShellView(sandbox.ResolveShellForView("", "", nil)),
+			ResolvedShell:       sandboxEffectiveShellView(sandbox.ResolveShellForView("", "", nil)),
+			ShellCapabilities:   sandboxCapabilityViews("", ""),
+			GitCapability:       gitCapabilityView("", ""),
+			ShellInstallAction:  shellInstallActionViewForGOOS(runtime.GOOS),
+			ShellRepairGuidance: shellRepairGuidanceForGOOS(runtime.GOOS),
+			GitRepairGuidance:   gitRepairGuidanceForGOOS(runtime.GOOS)},
+		Agent: AgentView{
+			PlannerMaxSteps: 0, MaxSubagentDepth: agent.DefaultMaxSubagentDepth,
+			MaxSubagentConcurrency: agent.DefaultMaxSubagentConcurrency, MaxParallelWriters: agent.DefaultMaxParallelWriters,
+			ReasoningLanguage: "auto",
+			CompactRatio:      defaults.Agent.CompactRatio, EffectiveCompactRatio: defaults.Agent.CompactRatio,
+		},
+		Bot: settingsview.BotSettingsViewFromConfig(config.BotConfig{}), AutoPlan: "off", DesktopLayoutStyle: "workbench",
+		DesktopTheme: "auto", DesktopThemeStyle: "graphite", DesktopTerminalTheme: "auto",
+		CloseBehavior: "background", DisplayMode: "standard", ReasoningDisplayMode: "auto",
+		StatusBarStyle: "icon", StatusBarItems: config.DefaultDesktopStatusBarItems(), SessionExperience: "standard",
+		DefaultToolApprovalMode: "auto", CheckUpdates: true, UpdateChannel: "stable",
+		// tl1998: the beacon switch mirrors the config default (decision A: on).
+		BeaconTelemetry:    true,
+		EventsAutoRotation: config.EventsAutoRotationManual, EventsRotationFactor: config.EventsRotationFactorDefault,
+		ExpandThinking: false, ConversationWidth: "standard",
+	}
+}
+
+// SetReasoningDisplayMode persists presentation only; no controller rebuild is needed.
+func (a *App) SetReasoningDisplayMode(mode string) error {
+	return a.applyConfigOnly(func(c *config.Config) error {
+		if mode == "expanded" {
+			return c.SetDesktopSessionExperience(string(config.SessionExperienceDeep))
+		}
+		return c.SetDesktopSessionExperience(string(config.SessionExperienceStandard))
+	})
+}
+
+// SetSessionExperience persists the canonical desktop presentation (standard|deep|concise).
+func (a *App) SetSessionExperience(mode string) error {
+	return a.applyConfigOnly(func(c *config.Config) error { return c.SetDesktopSessionExperience(mode) })
+}
+
+// SetDisplayMode preserves the legacy density setter for one release.
+func (a *App) SetDisplayMode(string) error {
+	return a.SetSessionExperience(string(config.SessionExperienceStandard))
+}
+
+// SetExpandThinking preserves the legacy reasoning boolean for one release.
+func (a *App) SetExpandThinking(bool) error {
+	return a.SetSessionExperience(string(config.SessionExperienceStandard))
+}
+
+// SetWebSearchModel uses the same admission, locking and rebuild lifecycle as
+// other model assignments. A running controller is never mutated in place.
+func (a *App) SetWebSearchModel(ref string) error {
+	_, err := a.applyModelConfigChangeWithSave("web search model", func(c *config.Config) error {
+		return setWebSearchModelConfig(c, ref)
+	}, func(c *config.Config, path string) error { return c.SaveWebSearchModelTo(path) })
+	return err
+}
+
+func (a *App) populateWebSearchSettings(v *SettingsView, cfg *config.Config, root string) {
+	v.WebSearchModels = []string{}
+	for _, p := range cfg.Providers {
+		if !modelProviderAccessAllowed(cfg.Desktop.ProviderAccess, p.Name) {
+			continue
+		}
+		for _, model := range p.ModelList() {
+			ref := p.Name + "/" + model
+			if _, err := cfg.ResolveWebSearchModel(ref); err == nil {
+				v.WebSearchModels = append(v.WebSearchModels, ref)
+			}
+		}
+	}
+	effective := cfg
+	path := config.SourcePathForRoot(root)
+	if !config.IsUserConfigPath(path) && config.ConfigFileDefinesWebSearchModel(path) {
+		// Task 693: display-only merged read — the credential-free variant keeps
+		// Settings() from force-repinning global credentials into the process
+		// environment (model resolution here never needs provider API keys).
+		if loaded, err := config.LoadForRootWithoutCredentialsReadOnly(root); err == nil {
+			effective = loaded
+			v.WebSearchModelOverridden = true
+		}
+	}
+	v.EffectiveWebSearchModel = effective.Agent.WebSearchModel
+	current, _ := effective.ResolveModel(effective.DefaultModel)
+	result := effective.ResolveWebSearch(current)
+	v.WebSearchModelStatus, v.WebSearchModelReason = result.Status, result.Reason
+	if ref := strings.TrimSpace(effective.Agent.WebSearchModel); ref != "" && !strings.EqualFold(ref, "auto") {
+		name, _, _ := strings.Cut(ref, "/")
+		if !modelProviderAccessAllowed(effective.Desktop.ProviderAccess, name) {
+			v.WebSearchModelStatus = "invalid"
+			v.WebSearchModelReason = "Search connection is not added"
+		}
+	}
+}
+
+func (a *App) StorageSettings() StorageSettingsView {
+	return StorageSettingsView{
+		DefaultWorkspace: storageDefaultWorkspace(),
+		StatePath:        config.MemoryUserDir(),
+		CachePath:        config.CacheDir(),
+		ExtensionsPath:   pluginpkg.PluginsDir(config.ReasonixHomeDir()),
+	}
 }
