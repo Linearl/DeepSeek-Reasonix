@@ -1843,6 +1843,7 @@ export const en = {
   "history.filterOpen": "Open",
   "history.filterActivity": "Activity",
   "history.filterDeletedAt": "Deleted",
+  "history.deletedAtUnknown": "Deletion date unknown",
   "history.noResults": "No matching sessions.",
   "history.today": "Today",
   "history.yesterday": "Yesterday",

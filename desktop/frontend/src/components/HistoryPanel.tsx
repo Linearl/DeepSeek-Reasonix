@@ -3,9 +3,9 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { MouseEvent as ReactMouseEvent } from "react";
 import { Archive, GitBranch, Pencil, Search, Trash2, RotateCcw } from "lucide-react";
 import { app } from "../lib/bridge";
-import { useT } from "../lib/i18n";
+import { getLocale, useT } from "../lib/i18n";
 import { historyIndexedTitle, historySearchHitDisplayTitle, historySessionDisplayTitle, sessionActivityTime } from "../lib/session";
-import { formatDayLabel } from "../lib/messageTimestamp";
+import { formatDayLabel, formatMessageTimestamp } from "../lib/messageTimestamp";
 import type { HistoryMessage, HistorySearchContextLine, HistorySearchHit, RecoveryLineageView, SessionMeta } from "../lib/types";
 import { historyMessagesToItems, type Item } from "../lib/useController";
 import { useHistoryCatalog } from "../lib/useHistoryCatalog";
@@ -499,7 +499,7 @@ export function HistoryPanel({
                   : tr(session.turns === 1 ? "history.turnOne" : "history.turnOther", { n: session.turns })}
               </span>
               <span className="hist-item__dot">·</span>
-              <span className="hist-item__stat">{timeLabel(isTrash ? session.deletedAt || sessionActivityTime(session) : sessionActivityTime(session))}</span>
+              <span className="hist-item__stat">{isTrash ? trashDeletedTimeLabel(session, tr) : timeLabel(sessionActivityTime(session))}</span>
               {!isTrash && running && (
                 <>
                   <span className="hist-item__dot">·</span>
@@ -799,8 +799,21 @@ export function HistoryPanel({
   </div>;
 }
 
+// tl2086：列表时间此前只有 toLocaleTimeString 时分（「14:30」），回收站里
+// 昨天删的与三天前删的显示完全一样，「多久前删的」无从判断。改走
+// formatMessageTimestamp 的 tl1012 三档契约（同日 HH:mm / 跨天 MM-DD HH:mm /
+// 跨年 YYYY-MM-DD HH:mm）——与消息气泡时间戳同一全局格式，同日形态零回归。
 function timeLabel(ms: number): string {
-  return new Date(ms).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
+  if (!Number.isFinite(ms) || ms <= 0) return "";
+  return formatMessageTimestamp(new Date(ms), new Date(), getLocale());
+}
+
+// tl2086：deletedAt 缺失的异常回收站项给明确占位文案，不让 undefined/空串
+// 上屏，也不拿活动时间冒充删除时间误导「多久前删的」判断。
+function trashDeletedTimeLabel(s: SessionMeta, tr: ReturnType<typeof useT>): string {
+  return s.deletedAt && Number.isFinite(s.deletedAt) && s.deletedAt > 0
+    ? timeLabel(s.deletedAt)
+    : tr("history.deletedAtUnknown");
 }
 
 function dateBucket(ms: number): Exclude<HistoryDateFilter, "all"> {
@@ -835,7 +848,7 @@ function sessionLocation(s: SessionMeta, tr: ReturnType<typeof useT>): string {
 }
 
 function sessionMetaLine(s: SessionMeta, tr: ReturnType<typeof useT>, isTrash = false): string {
-  const time = timeLabel(isTrash ? s.deletedAt || sessionActivityTime(s) : sessionActivityTime(s));
+  const time = isTrash ? trashDeletedTimeLabel(s, tr) : timeLabel(sessionActivityTime(s));
   const suffix = isTrash && s.deletedAt ? ` · ${tr("history.deleted")}` : "";
   const prefix = isChannelSession(s) ? `${tr("history.channelReadOnly")} · ` : "";
   const turns = s.turnsState === "unknown"

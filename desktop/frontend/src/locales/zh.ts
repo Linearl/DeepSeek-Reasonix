@@ -1830,6 +1830,7 @@ export const zh: Record<DictKey, string> = {
   "history.filterOpen": "已打开",
   "history.filterActivity": "活动时间",
   "history.filterDeletedAt": "删除时间",
+  "history.deletedAtUnknown": "删除时间未知",
   "history.noResults": "没有匹配的会话。",
   "history.today": "今天",
   "history.yesterday": "昨天",
