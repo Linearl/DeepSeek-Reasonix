@@ -25,9 +25,8 @@ func TestFillNodeModelMetaModelFallbackTL1387(t *testing.T) {
 	}
 	t.Cleanup(session.ResetMetaModelCacheForTest)
 
-	app := &App{}
 	node := &ProjectNode{Kind: "topic", SessionPath: sessionPath}
-	app.fillNodeModel(node)
+	fillNodeModel(&App{}, node)
 	if node.ModelRef != "" {
 		t.Fatalf("ModelRef = %q without a live runtime, want empty (no guess)", node.ModelRef)
 	}
@@ -43,7 +42,7 @@ func TestFillNodeModelMetaModelFallbackTL1387(t *testing.T) {
 	// A session without a sidecar stays unstamped — hover degrades to nothing,
 	// never a guess.
 	noMeta := &ProjectNode{Kind: "topic", SessionPath: filepath.Join(dir, "absent.jsonl")}
-	app.fillNodeModel(noMeta)
+	fillNodeModel(&App{}, noMeta)
 	if noMeta.MetaModel != "" || noMeta.ModelRef != "" {
 		t.Fatalf("absent sidecar stamped MetaModel=%q ModelRef=%q, want both empty", noMeta.MetaModel, noMeta.ModelRef)
 	}
@@ -54,10 +53,11 @@ func TestFillNodeModelMetaModelFallbackTL1387(t *testing.T) {
 // the live value without the 「创建时」 annotation). collabSessionInfo needs
 // live targets a unit-level App cannot have, so the precedence is pinned at
 // the source level: the live branch must return before the fallback stamps.
+// 包144 tl2077 随件：fillNodeModel 实现体迁 session_catalog_view.go，扫描面随迁。
 func TestFillNodeModelLiveProbeOutranksSidecarTL1387(t *testing.T) {
-	src := readSourceForTL1387(t, "session_catalog_runtime.go")
+	src := readSourceForTL1387(t, filepath.Join("internal", "desktop", "session", "session_catalog_view.go"))
 	live := strings.Index(src, "node.ModelRef = ref")
-	fallback := strings.Index(src, "node.MetaModel = session.CachedSessionMetaModel(node.SessionPath)")
+	fallback := strings.Index(src, "node.MetaModel = CachedSessionMetaModel(node.SessionPath)")
 	if live < 0 || fallback < 0 {
 		t.Fatalf("fillNodeModel missing the live stamp or the tl1387 fallback line")
 	}

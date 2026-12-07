@@ -242,9 +242,9 @@ func (a *App) catalogRuntimeSnapshots() []catalogRuntimeSnapshot {
 			return
 		}
 		snapshots = append(snapshots, catalogRuntimeSnapshot{
-			scope: tab.Scope, workspaceRoot: tab.WorkspaceRoot, topicID: tab.TopicID,
-			sessionPath: tab.SessionPath, activity: tab.ActivityStatus, topicTitle: tab.TopicTitle,
-			topicTitleSource: tab.TopicTitleSource, ctrl: tab.Ctrl, open: open,
+			Scope: tab.Scope, WorkspaceRoot: tab.WorkspaceRoot, TopicID: tab.TopicID,
+			SessionPath: tab.SessionPath, Activity: tab.ActivityStatus, TopicTitle: tab.TopicTitle,
+			TopicTitleSource: tab.TopicTitleSource, Ctrl: tab.Ctrl, Open: open,
 		})
 	}
 	for _, tab := range a.tabs {
@@ -258,7 +258,7 @@ func (a *App) catalogRuntimeSnapshots() []catalogRuntimeSnapshot {
 	// released (the catalog read takes its own lock, so it must never join the
 	// App.Mu lock order) so every consumer — runtime overlays, runtime-only
 	// page merges, and the runtime snapshot grouping — sees one identity.
-	a.applyCatalogFiledIdentity(snapshots)
+	applyCatalogFiledIdentity(a, snapshots)
 	return snapshots
 }
 
@@ -281,9 +281,9 @@ func (a *App) projectTreeRuntimeTopics(snapshots []catalogRuntimeSnapshot) []Pro
 	}
 	groups := map[string]*runtimeGroup{}
 	for _, snapshot := range snapshots {
-		scope, root := normalizeDesktopTopicScope(snapshot.scope, snapshot.workspaceRoot)
-		snapshot.scope, snapshot.workspaceRoot = scope, root
-		key := topicSummaryKey(scope, root, snapshot.topicID)
+		scope, root := normalizeDesktopTopicScope(snapshot.Scope, snapshot.WorkspaceRoot)
+		snapshot.Scope, snapshot.WorkspaceRoot = scope, root
+		key := topicSummaryKey(scope, root, snapshot.TopicID)
 		group := groups[key]
 		if group == nil {
 			group = &runtimeGroup{scope: scope, workspaceRoot: root}
@@ -299,7 +299,7 @@ func (a *App) projectTreeRuntimeTopics(snapshots []catalogRuntimeSnapshot) []Pro
 	topics := make([]ProjectRuntimeTopic, 0, len(keys))
 	for _, key := range keys {
 		group := groups[key]
-		nodes, _ := a.runtimeProjectTopicNodes(group.scope, group.workspaceRoot, group.snapshots)
+		nodes, _ := runtimeProjectTopicNodes(a, group.scope, group.workspaceRoot, group.snapshots)
 		if len(nodes) > 0 {
 			topics = append(topics, ProjectRuntimeTopic{Scope: group.scope, WorkspaceRoot: group.workspaceRoot, Node: nodes[0]})
 		}
@@ -2386,5 +2386,5 @@ func (a *App) ListProjectTopics(req ProjectTopicPageRequest) (ProjectTopicPage, 
 	if err := topicStateReadable(topicTitleRoot(req.Scope, req.WorkspaceRoot)); err != nil {
 		return ProjectTopicPage{Items: []ProjectNode{}}, err
 	}
-	return a.listProjectTopics(req)
+	return listProjectTopics(a, req)
 }

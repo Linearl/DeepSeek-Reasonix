@@ -168,6 +168,10 @@ func Test740RuntimeAttributionUsesLogicalTopicForReanchoredTab(t *testing.T) {
 // the overlays and runtime-only page merges; GetRuntimeStateSnapshot builds
 // its own bindings slice for the runtime topic grouping. One wiring lost and
 // the 740 double row returns through that path alone.
+//
+// 包144 tl2077 随件：门本体迁 internal/desktop/session（session.ApplyCatalogFiledIdentity），
+// 根侧收口=包级包装（catalogHost 单委托）。守卫改为双扫——根包装必须存在且指向域实现
+// （防断链），域体保留逐会话 GetSession 归档改写地板（防 stub 换名假绿）。
 func Test740AttributionGateWiredAtBothCollectionPoints(t *testing.T) {
 	files, err := filepath.Glob("*.go")
 	if err != nil {
@@ -176,7 +180,9 @@ func Test740AttributionGateWiredAtBothCollectionPoints(t *testing.T) {
 	if len(files) < 10 {
 		t.Fatalf("scan floor: glob found %d go files, the scan pattern is broken", len(files))
 	}
-	const gateMarker = "func (a *App) applyCatalogFiledIdentity"
+	const gateMarker = "func applyCatalogFiledIdentity(a *App"
+	const gateDelegation = "session.ApplyCatalogFiledIdentity(catalogHost{a}"
+	const domainGateMarker = "func ApplyCatalogFiledIdentity(host CatalogViewHost"
 	type caller struct{ anchor string }
 	wantCallers := []caller{
 		{"func (a *App) catalogRuntimeSnapshots()"},
@@ -184,6 +190,7 @@ func Test740AttributionGateWiredAtBothCollectionPoints(t *testing.T) {
 	}
 	found := map[string]bool{}
 	gateFound := false
+	gateDelegationFound := false
 	for _, file := range files {
 		if strings.HasSuffix(file, "_test.go") {
 			continue // production surface only; this guard self-matches otherwise
@@ -199,12 +206,11 @@ func Test740AttributionGateWiredAtBothCollectionPoints(t *testing.T) {
 			if end := strings.Index(rest, "\nfunc "); end > 0 {
 				rest = rest[:end]
 			}
-			// Floor: the extracted body is the real gate, not a stub renamer —
-			// it queries the catalog per session path and rewrites the filing.
-			for _, anchor := range []string{"catalog.GetSession", "LogicalTopicID", "normalizeDesktopTopicScope"} {
-				if !strings.Contains(rest, anchor) {
-					t.Fatalf("gate body floor failed: %s missing %q — the scan pattern went stale, fix the guard", file, anchor)
-				}
+			// Floor: the root wrapper stays a thin delegate to the domain gate
+			// — a re-inlined gate body or a renamed delegation both break the
+			// single-authority chain.
+			if strings.Contains(rest, gateDelegation) {
+				gateDelegationFound = true
 			}
 			continue
 		}
@@ -222,6 +228,29 @@ func Test740AttributionGateWiredAtBothCollectionPoints(t *testing.T) {
 	}
 	if !gateFound {
 		t.Fatalf("authority gate %q not found in any go file — the scan pattern is broken", gateMarker)
+	}
+	if !gateDelegationFound {
+		t.Fatalf("740 gate wrapper no longer delegates to %s — the single-authority chain broke", gateDelegation)
+	}
+	// Domain floor: the real gate body (moved to the domain package, tl2077)
+	// queries the catalog per session path and rewrites the filing.
+	domainSrc, err := os.ReadFile(filepath.Join("internal", "desktop", "session", "session_catalog_view.go"))
+	if err != nil {
+		t.Fatalf("read domain gate: %v", err)
+	}
+	domainText := string(domainSrc)
+	start := strings.Index(domainText, domainGateMarker)
+	if start < 0 {
+		t.Fatalf("domain gate %q not found — the scan pattern is broken", domainGateMarker)
+	}
+	rest := domainText[start:]
+	if end := strings.Index(rest, "\nfunc "); end > 0 {
+		rest = rest[:end]
+	}
+	for _, anchor := range []string{"catalog.GetSession", "LogicalTopicID", "NormalizeDesktopTopicScope"} {
+		if !strings.Contains(rest, anchor) {
+			t.Fatalf("domain gate body floor failed: missing %q — the scan pattern went stale, fix the guard", anchor)
+		}
 	}
 	for _, want := range wantCallers {
 		if !found[want.anchor] {

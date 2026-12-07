@@ -39,9 +39,9 @@ func TestProjectNodeFromCatalogTopicFiltersIdleRecoveryCopies(t *testing.T) {
 		},
 	}
 	sessionOverlays := map[string]catalogRuntimeOverlay{
-		sessionRuntimeKey("/s/open-copy.jsonl"): {open: true},
+		sessionRuntimeKey("/s/open-copy.jsonl"): {Open: true},
 	}
-	node, ok := app.projectNodeFromCatalogTopic(topic, map[string]catalogRuntimeOverlay{}, sessionOverlays, nil)
+	node, ok := projectNodeFromCatalogTopic(app, topic, map[string]catalogRuntimeOverlay{}, sessionOverlays, nil)
 	if !ok {
 		t.Fatal("mixed topic should stay visible")
 	}
@@ -62,7 +62,7 @@ func TestProjectNodeFromCatalogTopicShowsNonEmptyRecoveryOnlyTopic(t *testing.T)
 			{Path: "/s/only.jsonl", Recovered: true, RecoveryCopy: true, Turns: 2, TurnsState: sessioncatalog.TurnsValid, Health: sessioncatalog.HealthOK},
 		},
 	}
-	node, ok := app.projectNodeFromCatalogTopic(topic, map[string]catalogRuntimeOverlay{}, map[string]catalogRuntimeOverlay{}, nil)
+	node, ok := projectNodeFromCatalogTopic(app, topic, map[string]catalogRuntimeOverlay{}, map[string]catalogRuntimeOverlay{}, nil)
 	if !ok {
 		t.Fatal("non-empty recovery-only topic must remain discoverable")
 	}
@@ -81,7 +81,7 @@ func TestProjectNodeFromCatalogTopicMarksCanonicalRecovery(t *testing.T) {
 				RecoveryCanonical: true, Turns: 4, TurnsState: sessioncatalog.TurnsValid, Health: sessioncatalog.HealthOK},
 		},
 	}
-	node, ok := app.projectNodeFromCatalogTopic(topic, map[string]catalogRuntimeOverlay{}, map[string]catalogRuntimeOverlay{}, nil)
+	node, ok := projectNodeFromCatalogTopic(app, topic, map[string]catalogRuntimeOverlay{}, map[string]catalogRuntimeOverlay{}, nil)
 	if !ok || !node.Recovered || node.RecoveryState != "adopted" {
 		t.Fatalf("canonical recovery node = %+v, visible=%v; want recovered adopted row", node, ok)
 	}
@@ -95,7 +95,7 @@ func TestProjectNodeFromCatalogTopicKeepsPinnedRecoveryOnlyTopic(t *testing.T) {
 			{Path: "/s/pinned.jsonl", Recovered: true, RecoveryCopy: true, Turns: 2, TurnsState: sessioncatalog.TurnsValid, Health: sessioncatalog.HealthOK},
 		},
 	}
-	node, ok := app.projectNodeFromCatalogTopic(topic, map[string]catalogRuntimeOverlay{}, map[string]catalogRuntimeOverlay{}, nil)
+	node, ok := projectNodeFromCatalogTopic(app, topic, map[string]catalogRuntimeOverlay{}, map[string]catalogRuntimeOverlay{}, nil)
 	if !ok {
 		t.Fatal("pinned recovery-only topic must remain visible")
 	}
@@ -114,7 +114,7 @@ func TestProjectNodeFromCatalogTopicCollapsesWhenOnlyOneVisible(t *testing.T) {
 			{Path: "/s/copy.jsonl", Recovered: true, RecoveryCopy: true, Turns: 2, TurnsState: sessioncatalog.TurnsValid, Health: sessioncatalog.HealthOK},
 		},
 	}
-	node, ok := app.projectNodeFromCatalogTopic(topic, map[string]catalogRuntimeOverlay{}, map[string]catalogRuntimeOverlay{}, nil)
+	node, ok := projectNodeFromCatalogTopic(app, topic, map[string]catalogRuntimeOverlay{}, map[string]catalogRuntimeOverlay{}, nil)
 	if !ok {
 		t.Fatal("topic with parent should stay visible")
 	}
@@ -135,7 +135,7 @@ func TestProjectNodeFromCatalogTopicCollapsesDivergedForksToOne(t *testing.T) {
 				Recovered: true, RecoveryRole: sessioncatalog.RecoveryRoleDiverged, ParentID: "root", RecoveryGroupID: "root", LastActivityAt: 40},
 		},
 	}
-	node, ok := app.projectNodeFromCatalogTopic(topic, map[string]catalogRuntimeOverlay{}, map[string]catalogRuntimeOverlay{}, nil)
+	node, ok := projectNodeFromCatalogTopic(app, topic, map[string]catalogRuntimeOverlay{}, map[string]catalogRuntimeOverlay{}, nil)
 	if !ok {
 		t.Fatal("topic with parent should stay visible")
 	}
@@ -161,7 +161,7 @@ func TestProjectNodeFromCatalogTopicHidesFoldedCoveredCopyCount(t *testing.T) {
 				Recovered: true, RecoveryCopy: true, LastActivityAt: 95},
 		},
 	}
-	node, ok := app.projectNodeFromCatalogTopic(topic, map[string]catalogRuntimeOverlay{}, map[string]catalogRuntimeOverlay{}, nil)
+	node, ok := projectNodeFromCatalogTopic(app, topic, map[string]catalogRuntimeOverlay{}, map[string]catalogRuntimeOverlay{}, nil)
 	if !ok {
 		t.Fatal("topic with parent should stay visible")
 	}
@@ -182,7 +182,7 @@ func TestProjectNodeFromCatalogTopicHidesOrphanForkTopicsWhenPreferredElsewhere(
 	}
 	// Workspace preference already chose the parent path for this lineage.
 	preferred := map[string]struct{}{"/s/root.jsonl": {}}
-	if _, ok := app.projectNodeFromCatalogTopic(topic, map[string]catalogRuntimeOverlay{}, map[string]catalogRuntimeOverlay{}, preferred); ok {
+	if _, ok := projectNodeFromCatalogTopic(app, topic, map[string]catalogRuntimeOverlay{}, map[string]catalogRuntimeOverlay{}, preferred); ok {
 		t.Fatal("orphan non-preferred recovery topic must stay out of the ordinary tree")
 	}
 }

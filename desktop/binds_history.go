@@ -244,7 +244,7 @@ func (a *App) ListHistorySessions(req HistorySessionPageRequest) HistorySessionP
 	}
 	statusFilter := strings.TrimSpace(req.Status)
 	needRuntimeFilter := statusFilter == "open" || statusFilter == "current"
-	_, overlays := a.catalogRuntimeOverlays()
+	_, overlays := catalogRuntimeOverlays(a)
 	active := a.activeSessionPath(a.activeSessionDir())
 	cursor := req.Cursor
 	for {
@@ -264,13 +264,13 @@ func (a *App) ListHistorySessions(req HistorySessionPageRequest) HistorySessionP
 		for i, record := range page.Items {
 			overlay := overlays[sessionRuntimeKey(record.Path)]
 			// Match frontend HistoryPanel: "open" means open-but-not-current.
-			if statusFilter == "open" && (!overlay.open || record.Path == active) {
+			if statusFilter == "open" && (!overlay.Open || record.Path == active) {
 				continue
 			}
 			if statusFilter == "current" && record.Path != active {
 				continue
 			}
-			out.Items = append(out.Items, sessionMetaFromCatalog(record, record.Path == active, overlay.open))
+			out.Items = append(out.Items, sessionMetaFromCatalog(record, record.Path == active, overlay.Open))
 			if len(out.Items) == limit {
 				if i+1 < len(page.Items) || page.NextCursor != "" {
 					out.NextCursor = sessioncatalog.CursorAfter(page.Revision, record.LastActivityAt, record.Path)
@@ -413,7 +413,7 @@ func (a *App) historyHitFromCandidate(
 	}
 	overlay := overlays[sessionRuntimeKey(candidate.SessionPath)]
 	current := candidate.SessionPath == active
-	if !historyStatusMatches(req.Status, overlay.open, current) {
+	if !historyStatusMatches(req.Status, overlay.Open, current) {
 		return HistorySearchHit{}, false
 	}
 	if !historyTimeMatches(candidate.LastActivityAt, req.TimeFilter) {
@@ -448,7 +448,7 @@ func (a *App) historyHitFromCandidate(
 		Kind: candidate.Kind, ToolName: candidate.ToolName,
 		Snippet: retrieval.MakeSnippet(text, req.Query, queryTerms, 240), Score: candidate.Score,
 		SessionTitle: candidate.SessionTitle, TopicTitle: candidate.TopicTitle, WorkspaceRoot: candidate.WorkspaceRoot,
-		LastActivityAt: candidate.LastActivityAt, Open: overlay.open, Running: overlay.running, Current: current,
+		LastActivityAt: candidate.LastActivityAt, Open: overlay.Open, Running: overlay.Running, Current: current,
 	}, true
 }
 
@@ -462,7 +462,7 @@ func (a *App) collectHistorySearchItems(
 ) ([]HistorySearchHit, string, string) {
 	const batchLimit = 200
 	need := limit + 1
-	_, overlays := a.catalogRuntimeOverlays()
+	_, overlays := catalogRuntimeOverlays(a)
 	active := a.activeSessionPath(a.activeSessionDir())
 	queryTerms, _ := retrieval.QueryTerms(req.Query)
 	loaded := map[string][]provider.Message{}
@@ -2684,7 +2684,7 @@ func (a *App) fileRecoveryLineage(catalog *sessioncatalog.Catalog, topic session
 		return RecoveryLineageView{Members: []RecoveryLineageMember{}}
 	}
 	out.GroupID = groupID
-	_, overlays := a.catalogRuntimeOverlays()
+	_, overlays := catalogRuntimeOverlays(a)
 	representativeInGroup := false
 	for _, record := range topic.Sessions {
 		if recoveryRecordBelongsToGroup(record, groupID) && sameRecoveryLineagePath(record.Path, topic.RepresentativePath) {
@@ -2714,7 +2714,7 @@ func (a *App) fileRecoveryLineage(catalog *sessioncatalog.Catalog, topic session
 		out.Members = append(out.Members, RecoveryLineageMember{
 			Path: record.Path, VersionKind: versionKind, VersionState: versionState,
 			ParentVersionID: parentVersionID, Role: record.RecoveryRole, Canonical: canonical,
-			Turns: record.Turns, Open: overlay.open, Running: overlay.running,
+			Turns: record.Turns, Open: overlay.Open, Running: overlay.Running,
 			VersionNote: versionNote, Preview: record.Preview,
 			CreatedAt: record.CreatedAt, LastActivityAt: record.LastActivityAt,
 		})

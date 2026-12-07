@@ -82,7 +82,7 @@ func TestMetadataProjectTopicsCarriesCatalogLastActivityTL1485e(t *testing.T) {
 	}
 
 	// Phase 1 — the registry shell painter (metadata fallback path).
-	shells := a.metadataProjectTopics("global", "")
+	shells := metadataProjectTopics(a, "global", "")
 	shell, ok := findTopic(shells)
 	if !ok {
 		t.Fatalf("topic_tl1485e shell row missing from metadataProjectTopics output (%d nodes)", len(shells))

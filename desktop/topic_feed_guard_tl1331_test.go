@@ -22,13 +22,14 @@ import (
 // 钉死两件事（扫描范式沿 tl1208 写口守卫先例）：
 //
 //  1. 调用点全集守卫——动态扫描 desktop 包全部生产文件，orderedTopicIDs
-//     的调用只许落在白名单 (文件, 函数前缀) 里。架构专家实测调用点 5 处
+//     的调用只许落在白名单 (文件, 函数前缀) 里。架构专家实测调用点原 5 处
 //     （session_catalog.go 喂入+置顶壳、session_catalog_runtime.go runtime
-//     投影、tabs.go 空白页复用两分支）——喂入侧函数体一处收口天然覆盖全
-//     5 读路，逐点同改会漏 runtime 变体；本守卫防的是「新增读路漏过收口
+//     投影、tabs.go 空白页复用两分支）；包143/144 迁包后根面余 tabs.go 两
+//     分支，其余读路随视图装配/元数据投影迁 internal/desktop/session（域侧
+//     由域钉守护，见白名单随件注）——喂入侧函数体一处收口天然覆盖全部
+//     读路，逐点同改会漏 runtime 变体；本守卫防的是「新增读路漏过收口
 //     评审」，新增调用必须先过语义评审再扩白名单（扩名单即评审可见）。
-//     锚点地板（白名单每项至少命中一次）+ 原始命中地板（≥6：定义 1 +
-//     调用 5）防「扫描失明假绿」。
+//     锚点地板（白名单每项至少命中一次）+ 原始命中地板防「扫描失明假绿」。
 //  2. 合成反例证伪——检测器是纯函数，直接喂合成违规源码证明它会响、对
 //     白名单不响，防守卫自身退化成永远绿。
 //
@@ -41,6 +42,13 @@ import (
 // tl2066 预存红随件：定义本体与 SyncMetadata 喂入随 tabcore/catalog 簇迁移
 // 改形（定义=tabcore_shims.go var 别名；SyncMetadata=catalog_shims.go 包级
 // 函数），锚与文件随迁，守卫语义不变。
+// 包144 tl2077 随件：pinnedTopicShells（session_catalog.go）与
+// metadataProjectTopics（session_catalog_runtime.go）两条读路随视图装配迁
+// internal/desktop/session——离开根包扫描面，白名单条目退役；域侧喂入面
+// （OrderedTopicIDs 仅在注册面投影内调用）由域钉
+// TestCatalogMetadataProjectionBuildsRegistryFace 与
+// TestPinnedTopicShellsCarryShellFields 守护，行为级钉
+// TestSyncMetadataFeedSetEqualsRegisteredSetTL1331 经根侧 shim 继续全链在岗。
 var orderedTopicIDsFeedAllowlist = map[string][]string{
 	"tabcore_shims.go": {
 		"var orderedTopicIDs = tabcore.OrderedTopicIDs", // 定义本体（tl2010e 起为 tabcore 域别名 shim）
@@ -51,19 +59,13 @@ var orderedTopicIDsFeedAllowlist = map[string][]string{
 	"catalog_shims.go": {
 		"func syncSessionCatalogMetadata(a *App, ", // SyncMetadata 喂入（manage 簇降级为包级 shim，真身迁 session 域）
 	},
-	"session_catalog.go": {
-		"func (a *App) pinnedTopicShells(", // 元数据快照的置顶壳可用集
-	},
-	"session_catalog_runtime.go": {
-		"func (a *App) metadataProjectTopics(", // runtime 投影喂入（pinnedTopicIDs 包装变体）
-	},
 }
 
-// orderedTopicIDsGuardRawFloor 是原始命中地板：生产面恰有调用 4 处
-// （session_catalog.go×1 + session_catalog_runtime.go×1 + tabs.go×2；
-// tl2066 随件实测，原 6 处中 2 处读路随簇迁移离开根包扫描面）；
-// 扫描归零说明检测模式断裂，不是代码变干净。
-const orderedTopicIDsGuardRawFloor = 4
+// orderedTopicIDsGuardRawFloor 是原始命中地板：生产面恰有调用 2 处
+// （tabs.go×2 空白页复用两分支；包144 tl2077 随件实测——原 4 处中
+// session_catalog.go×1 + session_catalog_runtime.go×1 随视图装配迁离根包
+// 扫描面）；扫描归零说明检测模式断裂，不是代码变干净。
+const orderedTopicIDsGuardRawFloor = 2
 
 // orderedTopicIDsCallViolations 提取一个源文件里落在白名单之外的
 // orderedTopicIDs 调用点。纯函数：守卫主流程与合成反例共用。
@@ -172,15 +174,11 @@ func evilShadowFeedReader(ids []string, titles map[string]string) []string {
 
 	legal := `package main
 
-func (a *App) metadataProjectTopics(scope, workspaceRoot string) []ProjectNode {
-	for sortOrder, topicID := range pinnedTopicIDs(orderedTopicIDs(ids), pinnedIDs) {
-		_ = topicID
-		_ = sortOrder
-	}
-	return nil
+func (a *App) indexedBlankTopicIDLocked() {
+	_ = pinnedTopicIDs(orderedTopicIDs(ids), pinnedIDs)
 }
 `
-	if got := orderedTopicIDsCallViolations("session_catalog_runtime.go", []byte(legal)); len(got) != 0 {
+	if got := orderedTopicIDsCallViolations("tabs.go", []byte(legal)); len(got) != 0 {
 		t.Fatalf("detector must stay silent on allowlisted feed readers, got: %v", got)
 	}
 }

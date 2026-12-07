@@ -1421,7 +1421,7 @@ export const CHECKS = [
   { feature: "550② 三源对账（tabs↔topic-state↔会话文件，失配可查询不自动删）", file: "desktop/topic_inventory.go", patterns: ["func (a *App) ReconcileTopicInventory", "func (a *App) GetTopicInventoryMismatches", "topicInventoryIndexTopicWithoutSessions"] },
   { feature: "550② 启动加载时对账接线", file: "desktop/session_catalog_lifecycle.go", patterns: ["logTopicInventorySummary(a.reconcileTopicInventory(ctx))"] },
   { feature: "550② catalog 零会话 tombstone 可分离读（对账依赖）", file: "internal/sessioncatalog/catalog.go", patterns: ["func (c *Catalog) GetTopicWithSessionCount"] },
-  { feature: "550③ 项目树可见性单一稳定判据（运行时行，包143 ①catalog C1b 后留根）", file: "desktop/session_catalog_runtime.go", patterns: ["func runtimeTopicRowIsBlank"] },
+  { feature: "550③ 项目树可见性单一稳定判据（运行时行，包144 tl2077 迁包）", file: "desktop/internal/desktop/session/session_catalog_view.go", patterns: ["func RuntimeTopicRowIsBlank"] },
   { feature: "550③ 项目树可见性单一稳定判据（目录行，包143 ①catalog C1b 迁包）", file: "desktop/internal/desktop/session/session_catalog_topic_rows.go", patterns: ["func OrdinaryTreeHidesBlankShell"] },
   { feature: "550① 修复横幅只信精确字段（去掉 repairPending 回退）", file: "desktop/frontend/src/lib/sessionCatalogPresentation.ts", patterns: ["(repairActive ?? 0) > 0"] },
   { feature: "550 横幅回退链对立输入测试存续", file: "desktop/frontend/src/__tests__/session-catalog-notice.test.ts", patterns: ["must never resurrect the legacy repairPending"] },
@@ -1632,8 +1632,9 @@ export const CHECKS = [
   // projectTreeTopicMetaLine/hoverCard/topicActivityTime + ProjectTree.tsx:1905
   // 行内联），壳行只带 createdAt 时按创建年龄显示（tl1485 现场形态）。merge
   // 顶掉任一壳行的赋值即复发。
-  { feature: "tl1485e 壳行活动值一体取（GetTopic 单查询回 path+activity）", file: "desktop/session_catalog_runtime.go", patterns: ["func (a *App) catalogSessionShellForTopic", "LastActivityAt: shellActivity"] },
-  { feature: "tl1485e 置顶壳行同源修复", file: "desktop/session_catalog.go", patterns: ["shellPath, shellActivity := a.catalogSessionShellForTopic", "LastActivityAt: shellActivity"] },
+  { feature: "tl1485e 壳行活动值一体取（GetTopic 单查询回 path+activity，包144 tl2077 迁包）", file: "desktop/internal/desktop/session/session_catalog_view.go", patterns: ["func CatalogSessionShellForTopic", "LastActivityAt: shellActivity"] },
+  { feature: "tl1485e 置顶壳行同源修复（包144 tl2077 迁包，元数据投影侧）", file: "desktop/internal/desktop/session/session_catalog_view.go", patterns: ["shellPath, shellActivity := CatalogSessionShellForTopic", "LastActivityAt: shellActivity"] },
+  { feature: "tl1485e 置顶壳行同源修复（包144 tl2077 迁包，置顶壳侧一拆二）", file: "desktop/internal/desktop/session/session_catalog_tree_snapshot.go", patterns: ["shellPath, shellActivity := CatalogSessionShellForTopic", "LastActivityAt: shellActivity"] },
 
   // ── tl1819 P8 短期锚：release notes embed 链（防 rename 静默破坏）────
   // 消费链：release-notes/embed.go `//go:embed releases.json` → package

@@ -1427,73 +1427,9 @@ func (a *App) retargetOpenTabsToContinuations() {
 	}
 }
 
-func (a *App) catalogWorkspaceAvailability(catalog *sessioncatalog.Catalog, scope, workspaceRoot string) catalogWorkspaceAvailability {
-	availability := catalogWorkspaceAvailability{}
-	if a == nil || catalog == nil {
-		return availability
-	}
-	ctx, cancel := a.catalogReadContext()
-	defer cancel()
-	scope, workspaceRoot = normalizeDesktopTopicScope(scope, workspaceRoot)
-	for _, target := range a.sessionCatalogTargets() {
-		if target.Scope != scope || scope == "project" && !sameProjectRoot(target.WorkspaceRoot, workspaceRoot) {
-			continue
-		}
-		if _, err := os.Stat(target.Path); os.IsNotExist(err) {
-			continue
-		}
-		switch catalog.DirectoryStatus(ctx, target.Path).State {
-		case "ready":
-			availability.ready++
-		case "degraded":
-			availability.failed++
-		default:
-			availability.pending++
-		}
-	}
-	hasRecords := catalog.HasWorkspaceRecords(ctx, scope, workspaceRoot)
-	availability.usable = hasRecords || availability.ready > 0
-	availability.complete = availability.pending == 0 && availability.failed == 0 && availability.ready > 0
-	if availability.ready+availability.pending+availability.failed == 0 && hasRecords {
-		availability.complete = true
-	}
-	return availability
-}
-
-func (a *App) mergeMetadataTopics(req ProjectTopicPageRequest, page ProjectTopicPage) ProjectTopicPage {
-	metadata := a.metadataTopicPage(req)
-	manualOrder := manualTopicOrderFor(req.Scope, req.WorkspaceRoot)
-	seen := make(map[string]struct{}, len(page.Items)+len(metadata.Items))
-	for _, item := range page.Items {
-		seen[item.TopicID] = struct{}{}
-	}
-	for _, item := range metadata.Items {
-		if _, exists := seen[item.TopicID]; exists {
-			continue
-		}
-		seen[item.TopicID] = struct{}{}
-		page.Items = append(page.Items, item)
-	}
-	sort.SliceStable(page.Items, func(i, j int) bool {
-		return projectTopicLess(page.Items[i], page.Items[j], req.SortMode, manualOrder)
-	})
-	limit := req.Limit
-	if limit <= 0 {
-		limit = sessioncatalog.DefaultLimit
-	}
-	if limit > sessioncatalog.MaxLimit {
-		limit = sessioncatalog.MaxLimit
-	}
-	hasMore := page.NextCursor != "" || metadata.NextCursor != "" || len(page.Items) > limit
-	if len(page.Items) > limit {
-		page.Items = page.Items[:limit]
-	}
-	page.NextCursor = ""
-	if hasMore && len(page.Items) > 0 {
-		page.NextCursor = encodeProjectNodeCursor(page.Items[len(page.Items)-1], req.SortMode, manualOrder)
-	}
-	return page
-}
+// catalogWorkspaceAvailability / mergeMetadataTopics 已迁 internal/desktop/session
+// （session_catalog_availability.go，包144 tl2077 C4）；listProjectTopics 链在域内
+// 直调，根侧零消费点留壳。
 
 // RebuildSessionCatalog owns the bounded, one-shot rebuild transaction. The
 // replacement watcher is always an ordinary watcher and never owns rebuilding.
@@ -2058,7 +1994,7 @@ func (a *App) sessionHeadLineage(topic sessioncatalog.TopicRecord, selectedPath 
 
 func (a *App) headLineageView(record sessioncatalog.SessionRecord, heads []agent.SessionHead) RecoveryLineageView {
 	out := RecoveryLineageView{GroupID: agent.BranchID(record.Path), State: sessionHeadLineageState, Members: []RecoveryLineageMember{}}
-	_, overlays := a.catalogRuntimeOverlays()
+	_, overlays := catalogRuntimeOverlays(a)
 	overlay := overlays[sessionRuntimeKey(record.Path)]
 	title := record.CustomTitle
 	if meta, ok, err := agent.LoadBranchMeta(record.Path); err == nil && ok {
@@ -2076,7 +2012,7 @@ func (a *App) headLineageView(record sessioncatalog.SessionRecord, heads []agent
 			Path: record.Path, HeadID: head.ID, HeadKind: head.Kind, HeadName: head.Name, Selected: head.Selected,
 			VersionKind: "head", VersionState: string(agent.VersionActive), ParentVersionID: head.ParentHead,
 			Role: sessioncatalog.RecoveryRoleNormal, Canonical: head.Selected, Turns: head.Turns,
-			Open: head.Selected && overlay.open, Running: head.Selected && overlay.running,
+			Open: head.Selected && overlay.Open, Running: head.Selected && overlay.Running,
 			VersionNote: note, Preview: head.Preview,
 			CreatedAt: unixMilliOrZero(head.CreatedAt), LastActivityAt: unixMilliOrZero(head.LastActivity),
 		})

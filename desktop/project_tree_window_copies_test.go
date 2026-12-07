@@ -55,7 +55,7 @@ func TestRuntimeTopicProjectionCollapsesWindowCopies(t *testing.T) {
 
 	// The catalog-merge entry (withLiveTopics) reads the same builder and must
 	// stay collapsed too — one contract, every entry.
-	nodes := app.runtimeOnlyProjectTopics("global", "")
+	nodes := runtimeOnlyProjectTopics(app, "global", "")
 	if len(nodes) != 1 {
 		t.Fatalf("runtime-only topics = %d, want 1 logical row", len(nodes))
 	}
@@ -118,7 +118,7 @@ func TestRuntimeTopicProjectionKeepsControllerlessCopiesCollapsedBesideActiveRow
 
 	// One contract, every entry: the catalog-merge path splits the actives and
 	// keeps the copy collapsed identically.
-	nodes := app.runtimeOnlyProjectTopics("global", "")
+	nodes := runtimeOnlyProjectTopics(app, "global", "")
 	if len(nodes) != 1 {
 		t.Fatalf("catalog-merge entry = %d rows, want 1 logical row", len(nodes))
 	}
@@ -132,13 +132,19 @@ func TestRuntimeTopicProjectionKeepsControllerlessCopiesCollapsedBesideActiveRow
 // dynamic-scan paradigm): the runtime projection collapses ONLY the
 // controller-less window copies, while controller-holding active sessions each
 // emit their own child row (the split contract in tabs_runtime_status_test.go).
-// The scan dynamically locates the runtimeProjectTopicNodes builder body and
-// asserts the narrowing structure — the grouping by controller ownership, the
+// The scan dynamically locates the runtimeProjectTopicNodes builder and asserts
+// the narrowing structure — the grouping by controller ownership, the
 // multi-active split threshold, child emission from the active-only loop, and
 // exactly one emission site — so the contract can neither regrow into "never
 // split" (352 over-generalization) nor loosen into "expand everything" (the
 // stem-row noise), with floors so a broken scan fails loud instead of green,
-// plus a call-site floor keeping both production entries wired.
+// plus a call-site floor keeping the production entries wired.
+//
+// 包144 tl2077 随件：builder 实现体迁 internal/desktop/session（
+// session.RuntimeProjectTopicNodes），根侧收口=包级包装单委托。守卫改双段——
+// 根包装在岗+委托不断链、根调用点地板；域体收窄结构地板（锚串随字段包化
+// session.ctrl→session.Ctrl / catalogStateStatus→host.CatalogStateStatus 换代，
+// 757 收窄语义不变）。
 func TestRuntimeTopicProjectionCollapsesOnlyControllerlessCopies(t *testing.T) {
 	pattern := filepath.Join("*.go")
 	files, err := filepath.Glob(pattern)
@@ -149,9 +155,10 @@ func TestRuntimeTopicProjectionCollapsesOnlyControllerlessCopies(t *testing.T) {
 		t.Fatalf("scan floor: glob found %d go files, the scan pattern is broken", len(files))
 	}
 
-	builderMarker := "func (a *App) runtimeProjectTopicNodes"
+	wrapperMarker := "func runtimeProjectTopicNodes(a *App"
+	wrapperDelegation := "session.RuntimeProjectTopicNodes(catalogHost{a}"
 	callSites := 0
-	builderFound := false
+	wrapperFound := false
 	for _, file := range files {
 		// Production surface only: this guard's own source text contains the
 		// markers below and would self-match.
@@ -164,49 +171,67 @@ func TestRuntimeTopicProjectionCollapsesOnlyControllerlessCopies(t *testing.T) {
 		}
 		text := string(src)
 		callSites += strings.Count(text, "runtimeProjectTopicNodes(")
-		start := strings.Index(text, builderMarker)
+		start := strings.Index(text, wrapperMarker)
 		if start < 0 {
 			continue
 		}
-		builderFound = true
+		wrapperFound = true
 		rest := text[start:]
 		if end := strings.Index(rest, "\nfunc "); end > 0 {
 			rest = rest[:end]
 		}
-		// Floor: the extracted body must be the real builder, not a stub
-		// renamer — it still groups snapshots per topic and aggregates the
-		// runtime status.
-		for _, anchor := range []string{"byTopic", "catalogStateStatus", "node.Running = true", "sessionsByTopic"} {
-			if !strings.Contains(rest, anchor) {
-				t.Fatalf("builder body floor failed: %s missing %q — the scan pattern went stale, fix the guard", file, anchor)
-			}
-		}
-		// 757 narrowing: the grouping by controller ownership must be present,
-		// the multi-active split threshold intact, and child rows emitted from
-		// the active-only loop.
-		for _, anchor := range []string{"session.ctrl != nil", "len(active) >= 2", "for _, session := range active"} { // tl2066 预存红随件：锚串随 catalogRuntimeSnapshot 字段包化 Ctrl→ctrl 更新（manage 簇迁包漏随），757 收窄语义不变（现行 builder 即 session.ctrl 判据）
-			if !strings.Contains(rest, anchor) {
-				t.Fatalf("task 757 narrowing failed: %s missing %q — the controller-less collapse regrew into never-split or the split loosened; fix the builder", file, anchor)
-			}
-		}
-		// Exactly one child-emission site, and it sits inside the active-only
-		// loop: any additional site can expand controller-less copies as stem
-		// rows again.
-		if appends := strings.Count(rest, "node.Children = append("); appends != 1 {
-			t.Fatalf("task 757 regression: %d child-emission sites in runtimeProjectTopicNodes, want exactly 1 (the active-only loop)", appends)
-		}
-		appendIdx := strings.Index(rest, "node.Children = append(")
-		if idx := strings.Index(rest, "for _, session := range active"); idx < 0 || idx > appendIdx {
-			t.Fatalf("task 757 regression: child rows are no longer emitted from the active-only loop — controller-less copies would expand as stem rows again")
+		if !strings.Contains(rest, wrapperDelegation) {
+			t.Fatalf("runtimeProjectTopicNodes root wrapper no longer delegates to %s — the one-builder contract broke", wrapperDelegation)
 		}
 	}
-	if !builderFound {
-		t.Fatalf("builder %q not found in any go file — the scan pattern is broken", builderMarker)
+	if !wrapperFound {
+		t.Fatalf("root wrapper %q not found in any go file — the scan pattern is broken", wrapperMarker)
 	}
-	// Definition site + the two production entries (runtimeOnlyProjectTopics
-	// chain and projectTreeRuntimeTopics). A renamed/removed entry must be a
-	// conscious contract change, not a silent one.
-	if callSites < 3 {
-		t.Fatalf("runtimeProjectTopicNodes referenced %d times, want >=3 (definition + 2 production entries)", callSites)
+	// Wrapper definition + the root production entry (projectTreeRuntimeTopics).
+	// The catalog-merge entry (withLiveTopics chain) moved into the domain with
+	// the builder itself (tl2077) and is floored by the domain scan below.
+	if callSites < 2 {
+		t.Fatalf("runtimeProjectTopicNodes referenced %d times, want >=2 (wrapper + projectTreeRuntimeTopics entry)", callSites)
+	}
+
+	// Domain builder body floor (implementation file, tl2077).
+	domainSrc, err := os.ReadFile(filepath.Join("internal", "desktop", "session", "session_catalog_view.go"))
+	if err != nil {
+		t.Fatalf("read domain builder: %v", err)
+	}
+	domainText := string(domainSrc)
+	start := strings.Index(domainText, "func RuntimeProjectTopicNodes(host CatalogViewHost")
+	if start < 0 {
+		t.Fatalf("domain builder \"func RuntimeProjectTopicNodes(host CatalogViewHost\" not found — the scan pattern is broken")
+	}
+	rest := domainText[start:]
+	if end := strings.Index(rest, "\nfunc "); end > 0 {
+		rest = rest[:end]
+	}
+	// Floor: the extracted body must be the real builder, not a stub
+	// renamer — it still groups snapshots per topic and aggregates the
+	// runtime status.
+	for _, anchor := range []string{"byTopic", "host.CatalogStateStatus", "node.Running = true", "sessionsByTopic"} {
+		if !strings.Contains(rest, anchor) {
+			t.Fatalf("builder body floor failed: missing %q — the scan pattern went stale, fix the guard", anchor)
+		}
+	}
+	// 757 narrowing: the grouping by controller ownership must be present,
+	// the multi-active split threshold intact, and child rows emitted from
+	// the active-only loop.
+	for _, anchor := range []string{"session.Ctrl != nil", "len(active) >= 2", "for _, session := range active"} {
+		if !strings.Contains(rest, anchor) {
+			t.Fatalf("task 757 narrowing failed: missing %q — the controller-less collapse regrew into never-split or the split loosened; fix the builder", anchor)
+		}
+	}
+	// Exactly one child-emission site, and it sits inside the active-only
+	// loop: any additional site can expand controller-less copies as stem
+	// rows again.
+	if appends := strings.Count(rest, "node.Children = append("); appends != 1 {
+		t.Fatalf("task 757 regression: %d child-emission sites in RuntimeProjectTopicNodes, want exactly 1 (the active-only loop)", appends)
+	}
+	appendIdx := strings.Index(rest, "node.Children = append(")
+	if idx := strings.Index(rest, "for _, session := range active"); idx < 0 || idx > appendIdx {
+		t.Fatalf("task 757 regression: child rows are no longer emitted from the active-only loop — controller-less copies would expand as stem rows again")
 	}
 }
