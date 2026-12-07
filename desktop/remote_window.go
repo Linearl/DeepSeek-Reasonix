@@ -19,8 +19,6 @@ import (
 	"time"
 	"unicode"
 
-	"github.com/wailsapp/wails/v2/pkg/options"
-
 	"reasonix/internal/config"
 )
 
@@ -32,7 +30,6 @@ const (
 	remoteWindowTicketPrefix    = ".remote-window-"
 	remoteWindowTicketTTL       = 2 * time.Minute
 	remoteWindowTicketMaxBytes  = 16 * 1024
-	remoteWindowInstancePrefix  = "com.reasonix.desktop.remote."
 )
 
 // remoteWindowLaunch is a one-shot handoff from the primary Reasonix process to
@@ -265,28 +262,6 @@ func isRemoteWindowOwnerID(ownerID string) bool {
 	}
 	_, err := hex.DecodeString(ownerID)
 	return err == nil
-}
-
-// remoteWindowInstanceID is the owner-and-host Wails SingleInstanceLock
-// identity. Different hosts proceed independently, while the same Desktop
-// reuses its existing host window. A restarted Desktop has a new owner identity
-// and therefore never adopts a child that its process registry cannot control.
-func remoteWindowInstanceID(hostKey, ownerID string) string {
-	digest := sha256.Sum256([]byte(hostKey + "|" + ownerID))
-	return remoteWindowInstancePrefix + hex.EncodeToString(digest[:16])
-}
-
-// remoteWindowSingleInstanceLock wires the child process's owner-and-host lock.
-// The second instance never reaches the webview: Wails hands its argv to the
-// existing window's OnSecondInstanceLaunch and exits at the gate, so the new
-// ticket is consumed exactly once, by the window that owns the host.
-func remoteWindowSingleInstanceLock(app *App) *options.SingleInstanceLock {
-	return &options.SingleInstanceLock{
-		UniqueId: remoteWindowInstanceID(app.RemoteWindowHostKey, app.RemoteWindowOwnerID),
-		OnSecondInstanceLaunch: func(data options.SecondInstanceData) {
-			app.secondInstanceRemoteWindow(data)
-		},
-	}
 }
 
 // ── Child process registry (main process) ──

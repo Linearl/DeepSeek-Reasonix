@@ -13,6 +13,7 @@ import (
 	"testing"
 	"time"
 
+	"reasonix/desktop/internal/desktop/instances"
 	"reasonix/internal/config"
 	"reasonix/internal/remote"
 	"reasonix/internal/remote/bootstrap"
@@ -250,19 +251,19 @@ func TestRemoteWindowHostKeyDistinguishesHosts(t *testing.T) {
 	if strings.Contains(a, "host-a") || strings.Contains(b, "host-b") {
 		t.Fatal("host key leaks the host label")
 	}
-	if remoteWindowInstanceID(a, ownerA) == remoteWindowInstanceID(b, ownerA) {
+	if instances.RemoteWindowInstanceID(a, ownerA) == instances.RemoteWindowInstanceID(b, ownerA) {
 		t.Fatal("instance IDs collide across hosts")
 	}
-	if remoteWindowInstanceID(a, ownerA) == remoteWindowInstanceID(a, ownerB) {
+	if instances.RemoteWindowInstanceID(a, ownerA) == instances.RemoteWindowInstanceID(a, ownerB) {
 		t.Fatal("a restarted Desktop would adopt the previous owner's child window")
 	}
-	firstInstanceID := remoteWindowInstanceID(a, ownerA)
-	secondInstanceID := remoteWindowInstanceID(a, ownerA)
+	firstInstanceID := instances.RemoteWindowInstanceID(a, ownerA)
+	secondInstanceID := instances.RemoteWindowInstanceID(a, ownerA)
 	if firstInstanceID != secondInstanceID {
 		t.Fatal("instance ID is not stable within one Desktop owner")
 	}
-	if !strings.HasPrefix(firstInstanceID, remoteWindowInstancePrefix) {
-		t.Fatalf("instance ID = %q, want %q prefix", firstInstanceID, remoteWindowInstancePrefix)
+	if !strings.HasPrefix(firstInstanceID, instances.RemoteWindowInstanceIDPrefix) {
+		t.Fatalf("instance ID = %q, want %q prefix", firstInstanceID, instances.RemoteWindowInstanceIDPrefix)
 	}
 }
 
