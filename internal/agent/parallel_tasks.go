@@ -53,7 +53,7 @@ func NewParallelTasksTool(taskTool *TaskTool, reg *tool.Registry) *ParallelTasks
 func (p *ParallelTasksTool) Name() string { return tool.HostParallelTasks }
 
 func (p *ParallelTasksTool) Description() string {
-	return "Dispatch multiple read-only sub-agent tasks concurrently. Blocks until all complete, then returns a bounded preview and a stable Subagent reference for every completed persisted child; use read_subagent_result to page through any full answer without combined-result truncation."
+	return "Dispatch multiple read-only sub-agent tasks concurrently. Blocks until all complete, then returns a bounded preview and a stable Subagent reference for every completed persisted child; use read_subagent_result to page through any full answer without combined-result truncation. Read-only children cannot write evidence to disk, and a long child that compacts folds details into summaries — when an investigation must stay forensically exact (shas, paths, readings), dispatch it as a task instead and have the child write_file its evidence as it goes."
 }
 
 func (p *ParallelTasksTool) Schema() json.RawMessage {

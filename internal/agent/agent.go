@@ -1899,6 +1899,15 @@ type Options struct {
 	// against it, so only locations the parent wrote itself count as hints.
 	ClassifierTaskText string
 
+	// EvidenceTranscriptPath, when non-empty, is the absolute path of this
+	// sub-agent run's persisted canonical transcript (tl2062). RunSubAgent-
+	// WithSession consults it after the run: when the child's model-visible
+	// view is a compaction projection, the final answer is appended with an
+	// evidence pointer naming this file, so the parent can recover exact
+	// details the summary folded away. Empty (ephemeral runs, headless hosts)
+	// keeps the answer byte-identical to the pre-tl2062 shape.
+	EvidenceTranscriptPath string
+
 	// CapabilityLedger is the optional turn-scoped capability route ledger for
 	// Delivery require/prefer gates. Nil disables capability gates.
 	CapabilityLedger *capability.Ledger

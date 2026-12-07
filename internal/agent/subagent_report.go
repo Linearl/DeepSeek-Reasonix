@@ -74,8 +74,11 @@ func decorateExecutionReceipt(rec *evidence.Receipt, result string, ex *tool.She
 
 // composeSubagentAnswer assembles everything the parent is shown for one child
 // run: the host-adjudicated completion claim when the child submitted one, the
-// child's own prose, then the host's receipts.
-func composeSubagentAnswer(ctx context.Context, answer string, sub *Agent, claims WritePathSet, delegationText string) string {
+// child's own prose, then the host's receipts. evidenceTranscriptPath (tl2062)
+// is the run's persisted canonical transcript; when the run's view is a
+// compaction projection, an evidence pointer naming it is appended ahead of the
+// receipts so the parent can recover details the summary folded away.
+func composeSubagentAnswer(ctx context.Context, answer string, sub *Agent, claims WritePathSet, delegationText, evidenceTranscriptPath string) string {
 	// The parameter is still the child's own answer here — the completion
 	// envelope and host receipts below are appended to the COPY the parent
 	// sees. Record the pristine text for parsers before any of that (G1).
@@ -86,6 +89,10 @@ func composeSubagentAnswer(ctx context.Context, answer string, sub *Agent, claim
 		answer = strings.TrimSpace(formatCompletionReport(report, reasons) + "\n\n" + answer)
 	}
 	recordDelegationAudit(ctx, summary, claims, report, reasons, hasReport, delegationText)
+	// tl2062: the pointer rides the prose side (before the receipts) so
+	// splitHostReceipts keeps treating it as the child's own output and fleet
+	// previews preserve it in their head/tail window.
+	answer = appendCompactionEvidencePointer(answer, sub, evidenceTranscriptPath)
 	return appendHostReceipts(answer, summary, claims)
 }
 
