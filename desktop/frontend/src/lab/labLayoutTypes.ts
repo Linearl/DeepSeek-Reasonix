@@ -46,6 +46,10 @@ export interface LabLayoutEntry {
   id: string;
   /** i18n key of the rail label (validated against the dictionary). */
   labelKey: DictKey;
+  /** tl2069 — 搜索别名：pane 硬编码行的 labelKey 清单（翻译后只进设置搜索
+   * 词表与命中器，不渲染任何 UI 行）。逐键验字典（字典外引用 ⇒ 整份回退
+   * 默认，724 同款）；「级联审批」这类 pane 内行借此可搜可跳。 */
+  searchKeys?: DictKey[];
   /** 缺省 = "feature"；"param" = 无开关参数卡（fields 驱动渲染，任务 775）；
    * "action" = 动作卡（无开关无字段，tl1227）。 */
   kind?: LabEntryKind;

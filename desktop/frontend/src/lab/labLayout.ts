@@ -101,6 +101,22 @@ function validateLayout(root: unknown, opts: ResolveLabLayoutOptions, warnings: 
       seenIds.add(id);
       checkLabelKey(rawEntry.labelKey, `entry "${id}".labelKey`, warnings);
 
+      // tl2069 — 搜索别名：可选 labelKey 列表（pane 硬编码行入搜索索引的
+      // 登记面），逐键验字典；非列表/空表/字典外引用都打回默认（宁可回退
+      // 也不用半份数据——724 同款语义）。
+      let searchKeys: DictKey[] | undefined;
+      const rawSearchKeys = rawEntry.searchKeys;
+      if (rawSearchKeys != null) {
+        if (!Array.isArray(rawSearchKeys) || rawSearchKeys.length === 0) {
+          fail(warnings, `entry "${id}".searchKeys must be a non-empty list`);
+        }
+        searchKeys = rawSearchKeys.map((key) => {
+          if (typeof key !== "string") fail(warnings, `entry "${id}".searchKeys must be labelKey strings`);
+          checkLabelKey(key, `entry "${id}".searchKeys`, warnings);
+          return key as DictKey;
+        });
+      }
+
       // 任务 775 — kind：缺省 "feature"（兼容现状）；param = 无开关参数卡。
       let kind: LabLayoutEntry["kind"];
       if (rawEntry.kind != null) {
@@ -186,7 +202,7 @@ function validateLayout(root: unknown, opts: ResolveLabLayoutOptions, warnings: 
         alwaysOn = rawEntry.alwaysOn as boolean;
       }
 
-      return { id, labelKey: rawEntry.labelKey as DictKey, kind, tier, onKeys, members, fields, alwaysOn };
+      return { id, labelKey: rawEntry.labelKey as DictKey, searchKeys, kind, tier, onKeys, members, fields, alwaysOn };
     });
     return { key: key as LabGroupKey, labelKey: rawGroup.labelKey as DictKey, entries };
   });
@@ -221,7 +237,11 @@ export function labEntries(layout: LabLayoutData): Array<{ entry: LabLayoutEntry
  * 匹配面 = 卡片 label（翻译后）+ 卡内成员 label + 卡片 id；命中成员时返回
  * 成员所在的卡片 id（成员没有独立 pane，父卡才是可打开面）。查组名不返回
  * 卡片（组级命中由 rail 目录 toc 跳转承接）。纯函数，布局序优先（同词多中
- * 取 rail 靠前者）。查无命中或空查询返回 null——调用方回退默认行为。 */
+ * 取 rail 靠前者）。查无命中或空查询返回 null——调用方回退默认行为。
+ * tl2069 — 两段匹配（精确优先，子串兜底）：整词查询先找完全相等的标题/
+ * 别名/成员，再退回原子串语义。否则子串首中会被布局序更早的包含词影蔽
+ * （实证：搜「任务面板」被「会话与任务面板」卡头抢中、搜「会话存储」被
+ * autopilot 别名「会话存储写入」抢中——两例均由 tl2069 全量断言暴露）。 */
 export function findLabEntryIdByQuery(
   layout: LabLayoutData,
   query: string,
@@ -230,13 +250,23 @@ export function findLabEntryIdByQuery(
   const normalized = query.trim().toLocaleLowerCase();
   if (!normalized) return null;
   const labelOf = (key: DictKey): string => translate(key).toLocaleLowerCase();
-  for (const { entry } of labEntries(layout)) {
-    if (labelOf(entry.labelKey).includes(normalized) || entry.id.toLocaleLowerCase().includes(normalized)) {
-      return entry.id;
-    }
-    for (const member of entry.members ?? []) {
-      if (labelOf(member.labelKey).includes(normalized) || member.id.toLocaleLowerCase().includes(normalized)) {
+  for (const exact of [true, false]) {
+    const hit = (text: string): boolean => (exact ? text === normalized : text.includes(normalized));
+    for (const { entry } of labEntries(layout)) {
+      if (hit(labelOf(entry.labelKey)) || hit(entry.id.toLocaleLowerCase())) {
         return entry.id;
+      }
+      // tl2069 — 搜索别名命中：pane 硬编码行（如「级联审批」）经 searchKeys
+      // 命中所属卡（别名只在索引/命中器消费，不渲染）。
+      for (const key of entry.searchKeys ?? []) {
+        if (hit(labelOf(key))) {
+          return entry.id;
+        }
+      }
+      for (const member of entry.members ?? []) {
+        if (hit(labelOf(member.labelKey)) || hit(member.id.toLocaleLowerCase())) {
+          return entry.id;
+        }
       }
     }
   }

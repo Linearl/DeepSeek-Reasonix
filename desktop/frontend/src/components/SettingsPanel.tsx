@@ -732,6 +732,9 @@ export function SettingsPanel({
       for (const group of LAB_LAYOUT_FOR_SEARCH.groups) parts.push(t(group.labelKey));
       for (const { entry } of labEntries(LAB_LAYOUT_FOR_SEARCH)) {
         parts.push(t(entry.labelKey), entry.id);
+        // tl2069：pane 硬编码行经 searchKeys 别名入导航词表（命中器半边在
+        // findLabEntryIdByQuery——两半齐备「搜到且跳得到」）。
+        for (const key of entry.searchKeys ?? []) parts.push(t(key));
         for (const member of entry.members ?? []) parts.push(t(member.labelKey), member.id);
       }
       cache = parts.join(" ");
