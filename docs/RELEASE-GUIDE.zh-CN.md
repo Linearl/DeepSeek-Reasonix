@@ -1,6 +1,6 @@
 # Reasonix Fork 发版指南（RELEASING.zh-CN）
 
-> **SSOT（20261208 用户定）**：本文=发版流程唯一权威操作文档；其他处（技能 ll-fork-guide / ll-iteration-dev / workspace AGENTS.md / 快捷指令）**只留指针引用本文**，不各自维护全文。
+> **SSOT（20261208 用户定）**：本文=发版流程唯一权威操作文档。**引用关系**：ll-iteration-dev 模板 §5.7.1 = **内容同步副本**（同步一版即可、允许滞后，分歧以本文为准——真实在用流程权威在本文，技能/模板是参考）；ll-fork-guide §5 / workspace AGENTS.md / 快捷指令 = **只留指针**引用本文。
 > 2026-11-19 发版实战沉淀（desktop-v1.38.3-20261119-2016 全链走通）+ 20261208 按用户快捷指令流程整合（装机硬门/技能双写/embed 差集/GITHUB_TOKEN 等增量）。
 > 配套：`release-notes/WRITING-GUIDE.md`（notes 写作规范）· 技能 `ll-fork-guide` §5（速查层）。
 > 适用：正式 GitHub Release 发版（含本地出包装机）。过程包（内部验证）只做「构建+台账+changelog」，跳过 tag/CI/公告。
