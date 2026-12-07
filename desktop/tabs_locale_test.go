@@ -269,7 +269,7 @@ func TestCatalogTopicTitleLocalizesAtSidebarBoundary(t *testing.T) {
 	}
 	app.mu.Unlock()
 	catalog := installLocaleTestCatalog(t, app)
-	page, err := app.catalogTopicPage(catalog, ProjectTopicPageRequest{Scope: "global", WorkspaceRoot: "", Limit: 100})
+	page, err := catalogTopicPage(app, catalog, ProjectTopicPageRequest{Scope: "global", WorkspaceRoot: "", Limit: 100})
 	if err != nil {
 		t.Fatalf("catalogTopicPage: %v", err)
 	}
@@ -316,7 +316,7 @@ func TestCatalogManualDefaultTitleIsNotLocalized(t *testing.T) {
 		t.Fatalf("save branch meta: %v", err)
 	}
 	catalog := installLocaleTestCatalog(t, app)
-	page, err := app.catalogTopicPage(catalog, ProjectTopicPageRequest{Scope: "global", WorkspaceRoot: "", Limit: 100})
+	page, err := catalogTopicPage(app, catalog, ProjectTopicPageRequest{Scope: "global", WorkspaceRoot: "", Limit: 100})
 	if err != nil {
 		t.Fatalf("catalogTopicPage: %v", err)
 	}

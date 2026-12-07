@@ -83,3 +83,12 @@ func syncSessionCatalogMetadata(a *App, ctx context.Context, catalog *sessioncat
 func syncSessionCatalogMetadataBounded(a *App, ctx context.Context, catalog *sessioncatalog.Catalog) error {
 	return session.SyncSessionCatalogMetadataBounded(ctx, catalog, loadProjectsFile(), catalogHost{a})
 }
+
+// ── 包144 tl2077 C3/C4：视图装配类型别名（运行时内部投影非 wire 类型，字段随包化
+// 导出——根侧 runtime_state.go / binds_topic.go 构造点与读取点字段名随本簇改写）。
+// 排序 token 真源迁 session.DesktopGlobalOrderToken，tabs.go 原声明改单行别名续用
+//（normalizeSidebarOrder / ReorderProjects 等留根消费点零改动）──
+
+type catalogRuntimeSnapshot = session.CatalogRuntimeSnapshot
+
+type catalogRuntimeOverlay = session.CatalogRuntimeOverlay

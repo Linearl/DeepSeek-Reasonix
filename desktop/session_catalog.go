@@ -8,7 +8,6 @@ import (
 	"path/filepath"
 	"reasonix/desktop/internal/desktop/appstate"
 	"reasonix/desktop/internal/desktop/session"
-	"slices"
 	"strings"
 	"time"
 
@@ -310,120 +309,11 @@ func (a *App) requestSessionCatalogMetadataSync() {
 	}()
 }
 
+// GetProjectTreeSnapshot 是导出 wire 绑定：实现体迁 internal/desktop/session
+// （session_catalog_tree_snapshot.go，包144 tl2077），壳=单委托（projects 文件在
+// 委托点现读，C2 参数注入先例）。
 func (a *App) GetProjectTreeSnapshot() ProjectTreeSnapshot {
-	f := loadProjectsFile()
-	deleted := make(map[string]bool, len(f.DeletedTopics))
-	for _, topicID := range f.DeletedTopics {
-		deleted[topicID] = true
-	}
-	projects := []ProjectNode{a.globalFolderNode(f, deleted)}
-	for _, project := range f.Projects {
-		label := strings.TrimSpace(project.Title)
-		if label == "" {
-			label = workspaceName(project.Root)
-		}
-		projects = append(projects, ProjectNode{
-			Key: "project_" + project.Root, Kind: "project", Label: label,
-			Root: project.Root, ProjectColor: project.Color,
-			Pinned:   containsDesktopString(f.PinnedProjects, project.Root),
-			Children: a.pinnedTopicShells("project", project.Root, project.Topics, project.PinnedTopics, project.Color, deleted),
-		})
-	}
-	// Remote projects (pinned via the connection wizard) render as project
-	// groups too; the Remote ref swaps the folder icon for a cloud icon.
-	if remoteNodes, err := a.remoteProjectNodes(); err == nil {
-		projects = append(projects, remoteNodes...)
-	}
-	projects = applyPinnedProjectOrder(applyProjectTreeOrder(projects, f.SidebarOrder), f.PinnedProjects)
-	status := a.currentSessionCatalogStatus()
-	return ProjectTreeSnapshot{
-		Revision: status.Revision, Projects: projects, Catalog: status,
-		Indexed: status.Indexed, Total: status.Total,
-		IndexingDone: a.catalogIndexingDone(status),
-	}
-}
-
-// globalFolderNode builds the Global folder node. Since tl1655 the caller
-// includes it unconditionally: the task-186 design makes Global the only node
-// that legitimately carries the host's own directories (builtin_roots.go
-// normalizeWorkspaceScope, heartbeat heartbeatRunScope, stripBuiltinProjects
-// on every save), and the frontend backstop
-// projectTreeWithoutBuiltinWorkspaceNodes reads the builtin root off this very
-// node. The pre-tl1655 three-way condition (GlobalTitle set, or GlobalTopics
-// populated, or no projects at all) dropped the node exactly when a fresh
-// machine gained its first real project — the sidebar lost the Global entry
-// point and every conversation living there became unreachable, which is the
-// tl1655 first-run breakage.
-func (a *App) globalFolderNode(f desktopProjectFile, deleted map[string]bool) ProjectNode {
-	label := strings.TrimSpace(f.GlobalTitle)
-	if label == "" {
-		label = "Global"
-	}
-	return ProjectNode{
-		Key: "global_folder", Kind: "global_folder", Label: label,
-		Root: globalWorkspaceRoot(), ProjectColor: normalizeProjectColor(f.GlobalColor),
-		Children: a.pinnedTopicShells("global", "", f.GlobalTopics, f.GlobalPinnedTopics, f.GlobalColor, deleted),
-	}
-}
-
-// pinnedTopicShells keeps pinned conversations available in the metadata-only
-// project snapshot. Ordinary topic pages remain lazy, but a collapsed folder
-// must not hide its pinned conversations until the user expands it.
-func (a *App) pinnedTopicShells(scope, workspaceRoot string, topicIDs, pinnedIDs []string, projectColor string, deleted map[string]bool) []ProjectNode {
-	if len(pinnedIDs) == 0 {
-		return []ProjectNode{}
-	}
-	titles := loadTopicTitles(workspaceRoot)
-	sources := loadTopicTitleSources(workspaceRoot)
-	created := loadTopicCreatedAts(workspaceRoot)
-	available := make(map[string]bool, len(topicIDs)+len(titles))
-	sortIndex := map[string]int{}
-	// 注册面 = Topics ∪ PinnedTopics：仅置顶的 topic 也要能出壳（tl1331 G10
-	// 收口后标题表不再兜底扩集，置顶清单本身就是注册面）。
-	for index, topicID := range orderedTopicIDs(slices.Concat(topicIDs, pinnedIDs)) {
-		available[topicID] = true
-		sortIndex[topicID] = index
-	}
-	kind := "topic"
-	if scope != "project" {
-		kind = "global_topic"
-	}
-	out := make([]ProjectNode, 0, len(pinnedIDs))
-	for _, topicID := range uniqueStrings(pinnedIDs) {
-		if !available[topicID] || deleted[topicID] {
-			continue
-		}
-		title := strings.TrimSpace(titles[topicID])
-		if title == "" {
-			title = defaultTopicTitle
-		}
-		// Shells must carry the manual-order index: the frontend merge
-		// spreads the shell over the resident row, and a zero-valued
-		// sortOrder there would flatten manual ordering back to activity
-		// sort (user-visible as "dragged order snaps back").
-		shellSortOrder := -1
-		if index, ok := sortIndex[topicID]; ok {
-			shellSortOrder = index
-		}
-		shellPath, shellActivity := a.catalogSessionShellForTopic(scope, workspaceRoot, topicID)
-		out = append(out, ProjectNode{
-			Key: kind + "_" + topicID, Kind: kind,
-			Label: a.localizedTopicTitle(title, sources[topicID]), Root: workspaceRoot,
-			TopicID: topicID, ProjectColor: normalizeProjectColor(projectColor),
-			// Keep pinned shells actionable for session-scoped context-menu
-			// entries (e.g. "merge recovery copies") even while collapsed.
-			SessionPath: shellPath,
-			CreatedAt:   topicCreatedAtForTree(created, topicID), Pinned: true,
-			// tl1485e: same shell defect as metadataProjectTopics — without an
-			// activity value the FE createdAt fallback ages pinned rows by their
-			// creation time while the catalog row is fresh.
-			LastActivityAt: shellActivity,
-			SortOrder:      shellSortOrder,
-			TurnsState:     string(sessioncatalog.TurnsUnknown), Health: string(sessioncatalog.HealthOK),
-			Children: []ProjectNode{},
-		})
-	}
-	return out
+	return session.GetProjectTreeSnapshot(catalogHost{a}, loadProjectsFile())
 }
 
 func (a *App) catalogIndexingDone(status SessionCatalogStatus) bool {

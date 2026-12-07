@@ -41,7 +41,7 @@ func TestReorderTopicsEnablesManualOrderOnlyAfterExplicitDrag(t *testing.T) {
 		t.Fatal(err)
 	}
 	app := NewApp()
-	for _, topic := range app.metadataProjectTopics("project", root) {
+	for _, topic := range metadataProjectTopics(app, "project", root) {
 		if topic.SortOrder != -1 {
 			t.Fatalf("preference-free sortOrder = %d, want -1", topic.SortOrder)
 		}
@@ -56,7 +56,7 @@ func TestReorderTopicsEnablesManualOrderOnlyAfterExplicitDrag(t *testing.T) {
 	if !project.ManualTopicOrder {
 		t.Fatal("manual topic order flag was not persisted")
 	}
-	for index, topic := range app.metadataProjectTopics("project", root) {
+	for index, topic := range metadataProjectTopics(app, "project", root) {
 		if topic.SortOrder != index {
 			t.Fatalf("topic %q sortOrder = %d, want %d", topic.TopicID, topic.SortOrder, index)
 		}

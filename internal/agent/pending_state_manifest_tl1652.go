@@ -160,7 +160,7 @@ var pendingStateManifest = []pendingStateEntry{
 	{"desktop\\internal\\desktop\\remote\\tab.go", "TabPendingOpenSelection.Deferred", dispExplicitDrop, "选区在途（tl2012 自 remote_tab_pending_selection.go 迁入重钉）"},
 	{"desktop\\internal\\desktop\\remote\\resume_route.go", "TabProvisionalResume.PreviousPending", dispExplicitDrop, "选区在途（tl2070 波1 自 remote_tab_resume_route.go 迁入重钉）"},
 	{"desktop\\internal\\desktop\\appstate\\appstate_types.go", "DesktopCatalogReconcileJob.Dirty", dispExplicitDrop, "reconcile 脏信号；派生可重建"},
-	{"desktop\\session_catalog_availability.go", "catalogWorkspaceAvailability.pending", dispExplicitDrop, "可用性检查在途"},
+	{"desktop\\internal\\desktop\\session\\session_catalog_availability.go", "CatalogWorkspaceAvailability.pending", dispExplicitDrop, "可用性检查在途（包144 tl2077 C4 自 desktop/session_catalog_availability.go 迁入重钉）"},
 	// tl2009 合并随件：heartbeat 域出根新登记（B 支原行随本合并树实测行号）。
 	{"desktop\\internal\\desktop\\heartbeat\\engine.go", "HeartbeatEngine.PendingTopics", dispExplicitDrop, "调度循环瞬态；重启重新调度"},
 	{"desktop\\internal\\desktop\\session\\session_takeover_mirror.go", "TakeoverMirror.queue", dispExplicitDrop, "takeover 转发瞬态(包142 自 desktop/session_takeover.go 迁入重钉)"},

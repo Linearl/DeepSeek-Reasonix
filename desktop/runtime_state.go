@@ -58,15 +58,15 @@ func (a *App) localRuntimeBindingsLocked() map[localRuntimeBindingKey]localRunti
 		bindings[localRuntimeBindingKey{key, open}] = localRuntimeBinding{tab: tab, ctrl: tab.Ctrl,
 			view: RuntimeSessionState{TabID: tab.ID, Scope: tab.Scope, WorkspaceRoot: tab.WorkspaceRoot,
 				TopicID: tab.TopicID, SessionPath: tab.SessionPath, SessionGeneration: tab.SessionGeneration, Open: open, Freshness: "synced"},
-			catalog: catalogRuntimeSnapshot{scope: tab.Scope, workspaceRoot: tab.WorkspaceRoot, topicID: tab.TopicID, sessionPath: tab.SessionPath,
+			catalog: catalogRuntimeSnapshot{Scope: tab.Scope, WorkspaceRoot: tab.WorkspaceRoot, TopicID: tab.TopicID, SessionPath: tab.SessionPath,
 				// 757: the projection builder groups by controller ownership
 				// (controller-less copies stay collapsed), so the binding must
 				// carry the same ctrl pointer the catalogRuntimeSnapshots path
 				// already provides — otherwise every runtime-snapshot record
 				// reads as a stale copy and the active-session split never
 				// reaches the frontend projection.
-				ctrl:     tab.Ctrl,
-				activity: tab.ActivityStatus, topicTitle: tab.TopicTitle, topicTitleSource: tab.TopicTitleSource, open: open}}
+				Ctrl:     tab.Ctrl,
+				Activity: tab.ActivityStatus, TopicTitle: tab.TopicTitle, TopicTitleSource: tab.TopicTitleSource, Open: open}}
 	}
 	for key, tab := range a.tabs {
 		collect(key, tab, true)
@@ -179,9 +179,9 @@ func (a *App) GetRuntimeStateSnapshot() RuntimeStateProjection {
 	for _, binding := range bindings {
 		view := binding.view
 		next.Sessions = append(next.Sessions, view)
-		if binding.catalog.topicID != "" {
+		if binding.catalog.TopicID != "" {
 			entry := binding.catalog
-			entry.state = &view.State
+			entry.State = &view.State
 			catalog = append(catalog, entry)
 		}
 	}
@@ -189,7 +189,7 @@ func (a *App) GetRuntimeStateSnapshot() RuntimeStateProjection {
 	// tab's own scope opinion, so the frontend projection merges the live
 	// status into the canonical row instead of injecting a second one under
 	// Global. Sessions above keep the raw tab scope for their own consumers.
-	a.applyCatalogFiledIdentity(catalog)
+	applyCatalogFiledIdentity(a, catalog)
 	next.Topics = a.projectTreeRuntimeTopics(catalog)
 	if a.registry != nil { // nil 守卫（tl2065 前身包143 滚合收口）：测试字面量实例（&App{}）未装配 Registry，E2-W1 起为指针——takeover/波4 nil 状态指针守卫同款第三例
 		a.registry.Mu.Lock()

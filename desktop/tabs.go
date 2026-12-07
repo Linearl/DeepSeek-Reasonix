@@ -7077,7 +7077,7 @@ const desktopProjectsFile = tabcore.DesktopProjectsFile
 
 const tabsFileName = "desktop-tabs.json"
 
-const desktopGlobalOrderToken = "__global__"
+const desktopGlobalOrderToken = session.DesktopGlobalOrderToken
 
 const legacyProjectSidebarRecoveryMarker = "desktop-projects-legacy-recovered"
 
@@ -10231,27 +10231,7 @@ func normalizeProjectRoot(root string) string { return session.NormalizeProjectR
 func sameProjectRoot(a, b string) bool { return session.SameProjectRoot(a, b) }
 
 func projectIndexByRoot(projects []desktopProject, root string) int {
-
-	root = normalizeProjectRoot(root)
-
-	if root == "" {
-
-		return -1
-
-	}
-
-	for i, project := range projects {
-
-		if sameProjectRoot(project.Root, root) {
-
-			return i
-
-		}
-
-	}
-
-	return -1
-
+	return session.ProjectIndexByRoot(projects, root)
 }
 
 func projectRootInList(roots []string, root string) bool {
@@ -10428,166 +10408,6 @@ func normalizeSidebarOrder(order []string, projects []desktopProject) []string {
 		seenRoots = append(seenRoots, root)
 
 		out = append(out, root)
-
-	}
-
-	return out
-
-}
-
-func projectTreeOrderKey(node ProjectNode) string {
-
-	switch node.Kind {
-
-	case "global_folder":
-
-		return desktopGlobalOrderToken
-
-	case "project":
-
-		return normalizeProjectRoot(node.Root)
-
-	default:
-
-		return ""
-
-	}
-
-}
-
-func applyProjectTreeOrder(nodes []ProjectNode, order []string) []ProjectNode {
-
-	if len(order) == 0 {
-
-		return nodes
-
-	}
-
-	byKey := make(map[string]ProjectNode, len(nodes))
-
-	for _, node := range nodes {
-
-		key := projectTreeOrderKey(node)
-
-		if key != "" {
-
-			byKey[key] = node
-
-		}
-
-	}
-
-	seen := make(map[string]bool, len(nodes))
-
-	out := make([]ProjectNode, 0, len(nodes))
-
-	for _, value := range order {
-
-		key := strings.TrimSpace(value)
-
-		if key != desktopGlobalOrderToken {
-
-			key = normalizeProjectRoot(key)
-
-		}
-
-		if key == "" || seen[key] {
-
-			continue
-
-		}
-
-		node, ok := byKey[key]
-
-		if !ok {
-
-			continue
-
-		}
-
-		seen[key] = true
-
-		out = append(out, node)
-
-	}
-
-	for _, node := range nodes {
-
-		key := projectTreeOrderKey(node)
-
-		if key != "" && seen[key] {
-
-			continue
-
-		}
-
-		if key != "" {
-
-			seen[key] = true
-
-		}
-
-		out = append(out, node)
-
-	}
-
-	return out
-
-}
-
-func applyPinnedProjectOrder(nodes []ProjectNode, pinnedRoots []string) []ProjectNode {
-
-	pinnedRoots = uniqueStrings(pinnedRoots)
-
-	if len(pinnedRoots) == 0 {
-
-		return nodes
-
-	}
-
-	byRoot := make(map[string]ProjectNode, len(nodes))
-
-	for _, node := range nodes {
-
-		if node.Kind == "project" && node.Root != "" {
-
-			byRoot[normalizeProjectRoot(node.Root)] = node
-
-		}
-
-	}
-
-	seen := make(map[string]bool, len(pinnedRoots))
-
-	out := make([]ProjectNode, 0, len(nodes))
-
-	for _, root := range pinnedRoots {
-
-		root = normalizeProjectRoot(root)
-
-		node, ok := byRoot[root]
-
-		if !ok || seen[root] {
-
-			continue
-
-		}
-
-		seen[root] = true
-
-		out = append(out, node)
-
-	}
-
-	for _, node := range nodes {
-
-		if node.Kind == "project" && node.Root != "" && seen[normalizeProjectRoot(node.Root)] {
-
-			continue
-
-		}
-
-		out = append(out, node)
 
 	}
 
@@ -12649,43 +12469,11 @@ func storedSessionTopicTitle(dir, sessionPath string, meta agent.BranchMeta) str
 // remain available from History.
 
 func topicHiddenAsRecoveryOnly(summary topicSummary, pinned bool, runtimeSessions []runtimeSessionStatus) bool {
-
-	if !summary.HasRecoveryOnly || summary.HasNormalSession || summary.HasAdoptedRecovery || pinned {
-
-		return false
-
-	}
-
-	for _, session := range runtimeSessions {
-
-		if session.Open || session.Running {
-
-			return false
-
-		}
-
-	}
-
-	return true
-
+	return session.TopicHiddenAsRecoveryOnly(summary, pinned, runtimeSessions)
 }
 
 func topicSummaryKey(scope, workspaceRoot, topicID string) string {
-
-	if scope == "global" {
-
-		return "global::" + topicID
-
-	}
-
-	// Producers key by the live tab's root spelling while the sidebar keys by
-
-	// the registry's canonical spelling; fold both so runtime status never
-
-	// splits across equivalent roots.
-
-	return "project:" + projectRootKey(workspaceRoot) + ":" + topicID
-
+	return session.TopicSummaryKey(scope, workspaceRoot, topicID)
 }
 
 // mergeSessionInfos merges one directory's session listing into the maps used by
