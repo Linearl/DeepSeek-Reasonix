@@ -13,8 +13,11 @@ import (
 	"reasonix/internal/event"
 )
 
-var runtimeDiagnostics struct {
-	stale, conflicts, failures atomic.Uint64
+// RuntimeDiagnostics accumulates serve runtime-projection acceptance
+// counters for the desktop log. Exported: main 侧 syncRuntimeRuntime 编排段
+// （族③留 main）经包引用写入 failures 计数。
+var RuntimeDiagnostics struct {
+	Stale, Conflicts, Failures atomic.Uint64
 }
 
 func ValidRuntimeState(state event.RuntimeStateSnapshot) bool {
@@ -43,12 +46,12 @@ func AcceptRuntimeStateLocked(tab *Tab, path string, next event.RuntimeStateSnap
 	}
 	if found && previous.RuntimeEpoch == next.RuntimeEpoch {
 		if next.Revision < previous.Revision {
-			slog.Debug("remote runtime stale snapshot discarded", "source", "serve", "revision", next.Revision, "stale", runtimeDiagnostics.stale.Add(1))
+			slog.Debug("remote runtime stale snapshot discarded", "source", "serve", "revision", next.Revision, "stale", RuntimeDiagnostics.Stale.Add(1))
 			return false
 		}
 		if next.Revision == previous.Revision {
 			if previous != next {
-				slog.Warn("remote runtime snapshot version conflict", "source", "serve", "revision", next.Revision, "conflicts", runtimeDiagnostics.conflicts.Add(1))
+				slog.Warn("remote runtime snapshot version conflict", "source", "serve", "revision", next.Revision, "conflicts", RuntimeDiagnostics.Conflicts.Add(1))
 				return false
 			}
 			if !authoritative || tab.RuntimeUnknown[path] == 0 {

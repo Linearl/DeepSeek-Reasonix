@@ -229,7 +229,7 @@ func TestRemoteResumeReplayStopsAfterLaterSessionAdoption(t *testing.T) {
 			}
 		}
 	}
-	route := remoteTabProvisionalResume{targetPath: targetPath, previousPath: oldPath, active: true}
+	route := remoteTabProvisionalResume{TargetPath: targetPath, PreviousPath: oldPath, Active: true}
 	resumeDone := make(chan struct{})
 	go func() {
 		a.publishRemoteTabResumeReady(tab.Id, tab, client, tab.Gen, route)
@@ -301,7 +301,7 @@ func TestRemoteResumeReplaysPromptArrivingDuringDrain(t *testing.T) {
 	}
 	done := make(chan struct{})
 	go func() {
-		a.publishRemoteTabResumeReady(tab.Id, tab, client, tab.Gen, remoteTabProvisionalResume{targetPath: targetPath, active: true})
+		a.publishRemoteTabResumeReady(tab.Id, tab, client, tab.Gen, remoteTabProvisionalResume{TargetPath: targetPath, Active: true})
 		close(done)
 	}()
 	select {
@@ -480,7 +480,7 @@ func TestRemoteRejectedResumeReconciliationWaitsForFramePublication(t *testing.T
 	}
 	reconcileDone := make(chan struct{})
 	go func() {
-		route := remoteTabProvisionalResume{targetPath: targetPath, previousPath: previousPath, active: true}
+		route := remoteTabProvisionalResume{TargetPath: targetPath, PreviousPath: previousPath, Active: true}
 		a.reconcileRemoteTabRejectedResume(tab.Id, tab, client, tab.Gen, route, serveSessionEntry{Path: authoritativePath}, errors.New("resume response lost"))
 		close(reconcileDone)
 	}()
@@ -532,7 +532,7 @@ func TestRemoteRejectedResumeReconciliationCannotOverwriteNewerAdoption(t *testi
 	// before its caller acquired the route/publication mutex.
 	a.adoptRemoteTabFrameCurrent(tab.Id, tab.Gen, newerPath, true)
 	eventsBefore := len(log.recorded())
-	route := remoteTabProvisionalResume{targetPath: targetPath, previousPath: previousPath, active: true}
+	route := remoteTabProvisionalResume{TargetPath: targetPath, PreviousPath: previousPath, Active: true}
 	a.reconcileRemoteTabRejectedResume(tab.Id, tab, client, tab.Gen, route, serveSessionEntry{Path: staleAuthoritativePath}, errors.New("resume response lost"))
 	a.registry.Mu.Lock()
 	currentPath := tab.Routing.CurrentPath
@@ -558,7 +558,7 @@ func TestRemoteRejectedResumeReconcilesReselectedCurrentSession(t *testing.T) {
 	a := newAppWithRemoteRegistry(map[string]*remoteTab{tab.Id: tab})
 	a.remoteEventHook = log.add
 	route := a.registry.BeginTabProvisionalResume(tab.Id, tab, client, tab.Gen, currentPath)
-	if route.active || route.pathRevision != 9 {
+	if route.Active || route.PathRevision != 9 {
 		t.Fatalf("reselection route = %+v, want inactive revision 9", route)
 	}
 	a.reconcileRemoteTabRejectedResume(tab.Id, tab, client, tab.Gen, route, serveSessionEntry{Path: authoritativePath}, errors.New("resume response lost"))
@@ -648,7 +648,7 @@ func TestRemoteResumeCommitPublicationBlocksNewerAdoption(t *testing.T) {
 			})
 		}
 	}
-	route := remoteTabProvisionalResume{targetPath: targetPath, active: true}
+	route := remoteTabProvisionalResume{TargetPath: targetPath, Active: true}
 	resumeDone := make(chan bool, 1)
 	go func() {
 		resumeDone <- a.commitAndPublishRemoteTabResume(tab.Id, tab, client, tab.Gen, route, serveSessionEntry{Path: targetPath}, "Target")

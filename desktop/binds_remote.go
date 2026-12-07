@@ -1834,7 +1834,7 @@ func (a *App) SyncRuntimeState() (RuntimeStateProjection, error) {
 		conn.ID, conn.Key, conn.Base, conn.Client = id, key, tab.Base, tab.Client
 		states := map[string]event.RuntimeStateSnapshot{}
 		maps.Copy(states, tab.RuntimeStates)
-		conn.Targets = append(conn.Targets, remoteRuntimeTarget{id, tab.Gen, tab.SelectionRevision, tab.Client, states, maps.Clone(tab.RuntimeUnknown)})
+		conn.Targets = append(conn.Targets, remoteRuntimeTarget{ID: id, Gen: tab.Gen, Selection: tab.SelectionRevision, Client: tab.Client, States: states, Unknown: maps.Clone(tab.RuntimeUnknown)})
 		connections[key] = conn
 	}
 	a.registry.Mu.Unlock()
@@ -1846,7 +1846,7 @@ func (a *App) SyncRuntimeState() (RuntimeStateProjection, error) {
 		}
 	}
 	if firstErr != nil {
-		slog.Warn("remote runtime synchronization failed", "source", "serve", "reason", "reconcile", "connections", len(connections), "failures", desktopremote.RuntimeDiagnostics.failures.Add(1))
+		slog.Warn("remote runtime synchronization failed", "source", "serve", "reason", "reconcile", "connections", len(connections), "failures", desktopremote.RuntimeDiagnostics.Failures.Add(1))
 	}
 	a.emitRuntimeStateChanged()
 	return a.GetRuntimeStateSnapshot(), firstErr
@@ -1872,7 +1872,7 @@ func (a *App) syncRemoteRuntimeConnection(conn remoteRuntimeConnection) error {
 	syncer := &a.remoteRuntimeSync
 	sort.Slice(conn.Targets, func(i, j int) bool { return conn.Targets[i].ID < conn.Targets[j].ID })
 	first := conn.Targets[0]
-	capabilityKey := fmt.Sprintf("%s\x00%s\x00%d\x00%p", conn.Key, first.ID, first.Gen, first.client)
+	capabilityKey := fmt.Sprintf("%s\x00%s\x00%d\x00%p", conn.Key, first.ID, first.Gen, first.Client)
 	syncer.Mu.Lock()
 	unsupported := syncer.Unsupported[conn.Key] == capabilityKey
 	syncer.Mu.Unlock()
