@@ -14,7 +14,6 @@ import (
 	wailsruntime "github.com/wailsapp/wails/v2/pkg/runtime"
 	"io"
 	"log"
-	"log/slog"
 	"math/rand"
 	"net/http"
 	"net/url"
@@ -22,10 +21,8 @@ import (
 	"path/filepath"
 	"reasonix/desktop/internal/desktop/heartbeat"
 	"reasonix/desktop/internal/desktop/open"
-	"reasonix/desktop/internal/desktop/procutil"
 	"reasonix/desktop/internal/desktop/remote"
 	"reasonix/desktop/internal/desktop/screenshot"
-	"reasonix/internal/acp"
 	"reasonix/internal/agent"
 	"reasonix/internal/config"
 	"reasonix/internal/control"
@@ -41,78 +38,6 @@ import (
 	"strings"
 	"time"
 )
-
-// startACPListener arms the resident ACP listener for this boot. Flag off is
-// the zero-behaviour path: the function returns before touching the network.
-func (a *App) startACPListener(cfg *config.Config) {
-	if a == nil || cfg == nil || !cfg.Desktop.ExperimentalACPListen {
-		return
-	}
-	addr := acpListenAddr()
-	ln, err := acp.Listen(addr, acpListenFactory{}, acp.AgentInfo{Name: "reasonix", Version: version})
-	if err != nil {
-		// Visible degraded, never fatal: whatever holds the port, the lab
-		// card says so and the rest of the desktop is unaffected.
-		slog.Warn("acp listen: failed", "feature", "acp-listen", "addr", addr, "err", err)
-		a.acpListener = &acpListenHost{err: fmt.Sprintf("listen %s: %v", addr, err), closed: true}
-		return
-	}
-	host := &acpListenHost{ln: ln, addr: ln.Addr().String()}
-	a.acpListener = host
-	procutil.GoSafe("acp-listen", func() { _ = ln.Serve(context.Background()) }, a.panicSink)
-	slog.Info("acp listen: ready", "feature", "acp-listen", "addr", host.addr)
-}
-
-// closeACPListener stops the resident ACP listener and waits for its
-// connections to unwind. Safe to call when never started.
-func (a *App) closeACPListener() {
-	if a == nil || a.acpListener == nil {
-		return
-	}
-	host := a.acpListener
-	a.acpListener = nil
-	host.mu.Lock()
-	if host.closed {
-		host.mu.Unlock()
-		return
-	}
-	host.closed = true
-	ln := host.ln
-	host.mu.Unlock()
-	if ln != nil {
-		_ = ln.Close()
-	}
-}
-
-// ACPListenStatus reports the resident listener state for the lab card:
-// enabled is the config intent (a flip needs a restart), running is whether
-// this process actually hosts the listener, addr is the bound loopback
-// address, and err carries a bind failure.
-func (a *App) ACPListenStatus() map[string]any {
-	enabled := false
-	port := 0
-	if cfg, err := config.Load(); err == nil && cfg != nil {
-		enabled = cfg.Desktop.ExperimentalACPListen
-		port = cfg.Desktop.ACPListenPort
-	}
-	status := map[string]any{
-		"enabled": enabled,
-		"port":    port,
-		"running": false,
-		"addr":    "",
-		"err":     "",
-	}
-	if a == nil || a.acpListener == nil {
-		return status
-	}
-	host := a.acpListener
-	host.mu.Lock()
-	defer host.mu.Unlock()
-	status["running"] = host.ln != nil && !host.closed
-	status["addr"] = host.addr
-	status["err"] = host.err
-	return status
-}
 
 // Commands lists the slash commands available this session — built-in actions,
 // custom commands (.reasonix/commands), and MCP prompts — for the composer's "/"
