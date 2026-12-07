@@ -5,6 +5,7 @@ import (
 	"log/slog"
 	"os"
 	"path/filepath"
+	"reasonix/desktop/internal/desktop/appstats"
 	"reasonix/desktop/internal/desktop/procliveness"
 	"reasonix/desktop/internal/desktop/relaunch"
 	"reasonix/desktop/internal/desktop/window"
@@ -160,7 +161,7 @@ func claimLinuxRendererCompatibilityRestart(now time.Time, source string) bool {
 		SchemaVersion: linuxRendererRecoveryStateSchema,
 		Version:       version,
 		AttemptedAt:   now.UTC().Format(time.RFC3339Nano),
-		Source:        metricBucket(source),
+		Source:        appstats.MetricBucket(source),
 		Outcome:       "restarting",
 	}
 	return writeLinuxRendererRecoveryJournal(state) == nil
@@ -173,7 +174,7 @@ func recordLinuxRendererRecoveryOutcome(outcome string) {
 	if err != nil || state.Version != version {
 		return
 	}
-	state.Outcome = metricBucket(outcome)
+	state.Outcome = appstats.MetricBucket(outcome)
 	_ = writeLinuxRendererRecoveryJournal(state)
 }
 
@@ -199,7 +200,7 @@ func (c *linuxWebKitRecoveryCoordinator) requestCompatibilityRestart(source stri
 	// Present before any journal, relaunch or dialog work. A failed relaunch
 	// must still leave a native recovery surface instead of a headless process.
 	if c.app.desktopShell.coordinator != nil {
-		c.app.desktopShell.coordinator.Present("renderer_" + metricBucket(source))
+		c.app.desktopShell.coordinator.Present("renderer_" + appstats.MetricBucket(source))
 	}
 	if claimLinuxRendererCompatibilityRestart(time.Now(), source) {
 		if c.app.desktopShell.coordinator != nil {

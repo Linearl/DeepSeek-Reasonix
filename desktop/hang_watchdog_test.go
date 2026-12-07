@@ -8,6 +8,7 @@ import (
 	"testing"
 	"time"
 
+	"reasonix/desktop/internal/desktop/appstats"
 	"reasonix/internal/config"
 )
 
@@ -185,7 +186,7 @@ func TestWatchdogPauseIn12To30sBandSuppressesReport(t *testing.T) {
 	restoreWatchdogGlobals(t)
 	t.Cleanup(func() {
 		removeAllPendingCrashes()
-		os.Remove(filepath.Join(config.MemoryUserDir(), metricsPendingFile))
+		os.Remove(filepath.Join(config.MemoryUserDir(), appstats.PendingFile))
 	})
 	stubMainThreadProbe(t, func() mainThreadProbeResult {
 		return mainThreadProbeResult{Status: mainThreadProbeResponsive, Detail: "SendMessageTimeoutW(WM_NULL) answered within 2000ms"}
@@ -222,14 +223,14 @@ func TestWatchdogRealHangIn12To30sBandStillReports(t *testing.T) {
 	restoreWatchdogGlobals(t)
 	t.Cleanup(func() {
 		removeAllPendingCrashes()
-		os.Remove(filepath.Join(config.MemoryUserDir(), metricsPendingFile))
+		os.Remove(filepath.Join(config.MemoryUserDir(), appstats.PendingFile))
 	})
 	probeDetail := "SendMessageTimeoutW(WM_NULL) timed out after 2000ms"
 	stubMainThreadProbe(t, func() mainThreadProbeResult {
 		return mainThreadProbeResult{Status: mainThreadProbeHung, Detail: probeDetail, Duration: 2 * time.Second}
 	})
 	app := NewApp()
-	app.metrics.Store(newMetricsAggregator(config.MemoryUserDir()))
+	app.metrics.Store(appstats.NewAggregator(config.MemoryUserDir(), version))
 
 	base := time.Now()
 	mainThreadClockBase = base
@@ -257,7 +258,7 @@ func TestWatchdogRealHangIn12To30sBandStillReports(t *testing.T) {
 			t.Fatalf("report message missing %q:\n%s", want, r.Message)
 		}
 	}
-	c := readCounters(filepath.Join(config.MemoryUserDir(), metricsPendingFile))
+	c := appstats.ReadCounters(filepath.Join(config.MemoryUserDir(), appstats.PendingFile))
 	metricBucket := mainThreadMetricBucket()
 	if got := c["desktop_hang"][metricBucket]; got != 1 {
 		t.Fatalf("desktop_hang/%s = %d, want 1", metricBucket, got)

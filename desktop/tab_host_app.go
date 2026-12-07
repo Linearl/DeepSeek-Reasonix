@@ -83,7 +83,7 @@ func (h *hostApp) ObserveMetrics(tabID string, e event.Event) {
 	}
 	// HEAD 原语义（Emit 内联块）：metrics hub observe + 持久化。
 	if m := h.a.metrics.Load(); m != nil {
-		m.observe(e)
+		m.Observe(e)
 		persistMetricsEvent(h.a, m, tabID, e)
 	}
 }

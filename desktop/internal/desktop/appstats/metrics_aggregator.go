@@ -1,4 +1,4 @@
-package main
+package appstats
 
 import (
 	"encoding/json"
@@ -12,65 +12,71 @@ import (
 	"sync"
 	"time"
 
+	"reasonix/desktop/internal/desktop/tabcore"
 	"reasonix/internal/config"
 	"reasonix/internal/event"
 	"reasonix/internal/recovery"
 	"reasonix/internal/turnevent"
 )
 
-// metrics_app.go is the aggregate desktop-metrics flush: anonymous (signal,
-// bucket) counters observed from the event stream and safe desktop preference
-// snapshots, POSTed once per launch. Never carries content, keys, prompts, paths,
-// or base URLs; custom provider/model identifiers are normalized into bounded
-// buckets. Gated on config desktop.metrics (default on), dev-skipped.
+// metrics_aggregator.go is the aggregate desktop-metrics flush (tl2079: migrated
+// verbatim from root metrics_app.go — zero behavior change, only exported
+// spelling at the package boundary): anonymous (signal, bucket) counters
+// observed from the event stream and safe desktop preference snapshots, POSTed
+// once per launch. Never carries content, keys, prompts, paths, or base URLs;
+// custom provider/model identifiers are normalized into bounded buckets. Gated
+// on config desktop.metrics (default on), dev-skipped.
 
-var metricsEndpoint = "https://crash.reasonix.io/v1/metrics"
+var Endpoint = "https://crash.reasonix.io/v1/metrics"
 
-const metricsPendingFile = "metrics-pending.json"
-const metricsPostTimeout = 8 * time.Second
+const PendingFile = "metrics-pending.json"
+const PostTimeout = 8 * time.Second
 
 var statusCodePattern = regexp.MustCompile(`status (\d{3})`)
-var metricsPendingMu sync.Mutex
+var PendingMu sync.Mutex
 
-type counters map[string]map[string]int // signal -> bucket -> count
+type Counters map[string]map[string]int // signal -> bucket -> count
 
-func (c counters) add(signal, bucket string, n int) {
+func (c Counters) Add(signal, bucket string, n int) {
 	if c[signal] == nil {
 		c[signal] = map[string]int{}
 	}
 	c[signal][bucket] += n
 }
 
-func (c counters) merge(other counters) {
+func (c Counters) Merge(other Counters) {
 	for sig, buckets := range other {
 		for b, n := range buckets {
-			c.add(sig, b, n)
+			c.Add(sig, b, n)
 		}
 	}
 }
 
-// metricsAggregator accumulates one session's (signal, bucket) counts and merges
-// them into a pending file that flushMetrics drains on the next launch.
-type metricsAggregator struct {
-	path string
-	mu   sync.Mutex
-	c    counters
+// Aggregator accumulates one session's (signal, bucket) counts and merges them
+// into a pending file that the launch flush drains on the next launch. The
+// build-injected desktop version is pinned at construction (root main.version
+// stays the ldflags single source).
+type Aggregator struct {
+	Path    string
+	mu      sync.Mutex
+	c       Counters
+	version string
 }
 
-func newMetricsAggregator(configDir string) *metricsAggregator {
-	return &metricsAggregator{path: filepath.Join(configDir, metricsPendingFile), c: counters{}}
+func NewAggregator(configDir string, version string) *Aggregator {
+	return &Aggregator{Path: filepath.Join(configDir, PendingFile), c: Counters{}, version: version}
 }
 
-func (m *metricsAggregator) inc(signal, bucket string) {
-	m.add(signal, bucket, 1)
+func (m *Aggregator) Inc(signal, bucket string) {
+	m.Add(signal, bucket, 1)
 }
 
-func (m *metricsAggregator) add(signal, bucket string, n int) {
+func (m *Aggregator) Add(signal, bucket string, n int) {
 	if n <= 0 {
 		return
 	}
 	m.mu.Lock()
-	m.c.add(signal, bucket, n)
+	m.c.Add(signal, bucket, n)
 	m.mu.Unlock()
 }
 
@@ -121,7 +127,7 @@ func knownBucketDefault(value, def string, allowed ...string) string {
 	return knownBucket(value, allowed...)
 }
 
-func metricBucket(value string) string {
+func MetricBucket(value string) string {
 	value = strings.ToLower(strings.TrimSpace(value))
 	if value == "" {
 		return "default"
@@ -186,7 +192,7 @@ func providerMetricsBucket(e *config.ProviderEntry) string {
 	if e == nil {
 		return "unknown"
 	}
-	return metricBucket("custom_" + e.Name)
+	return MetricBucket("custom_" + e.Name)
 }
 
 func safeModelBucket(c *config.Config, ref string) string {
@@ -199,7 +205,7 @@ func safeModelBucket(c *config.Config, ref string) string {
 		return "unresolved"
 	}
 	provider := providerMetricsBucket(e)
-	return metricBucket(provider + "_" + e.Model)
+	return MetricBucket(provider + "_" + e.Model)
 }
 
 func plannerModelBucket(c *config.Config) string {
@@ -213,10 +219,10 @@ func safeProviderAccessBucket(c *config.Config, name string) string {
 	if p, ok := c.Provider(name); ok {
 		return providerMetricsBucket(p)
 	}
-	return metricBucket("custom_" + name)
+	return MetricBucket("custom_" + name)
 }
 
-func (m *metricsAggregator) observeSettingsSnapshot(c *config.Config) {
+func (m *Aggregator) ObserveSettingsSnapshot(c *config.Config) {
 	if c == nil {
 		return
 	}
@@ -228,113 +234,107 @@ func (m *metricsAggregator) observeSettingsSnapshot(c *config.Config) {
 	if themeStyle == "" {
 		themeStyle = "default"
 	}
-	m.inc("settings_language", lang)
-	m.inc("client_surface", "desktop")
-	m.inc("client_version", metricBucket(version))
-	m.inc("settings_desktop_layout", c.DesktopLayoutStyle())
-	m.inc("settings_theme", c.DesktopTheme())
-	m.inc("settings_theme_style", themeStyle)
-	m.inc("settings_close_behavior", c.DesktopCloseBehavior())
-	m.inc("settings_display_mode", c.DesktopDisplayMode())
-	m.inc("settings_status_bar_style", c.DesktopStatusBarStyle())
-	m.inc("settings_status_bar_items_count", statusBarItemsCountBucket(len(c.DesktopStatusBarItems())))
-	m.inc("settings_check_updates", boolBucket(c.DesktopCheckUpdates()))
-	m.inc("settings_default_model", safeModelBucket(c, c.DefaultModel))
-	m.inc("settings_planner_model", plannerModelBucket(c))
-	m.inc("settings_subagent_model", safeModelBucket(c, c.Agent.SubagentModel))
-	m.inc("settings_subagent_effort", knownBucketDefault(c.Agent.SubagentEffort, "auto", "auto", "low", "medium", "high", "xhigh", "max", "off"))
-	m.inc("settings_reasoning_language", config.NormalizeReasoningLanguage(c.Agent.ReasoningLanguage))
-	m.inc("settings_provider_count", countBucket(len(c.Providers)))
-	m.inc("settings_provider_access_count", countBucket(len(c.Desktop.ProviderAccess)))
+	m.Inc("settings_language", lang)
+	m.Inc("client_surface", "desktop")
+	m.Inc("client_version", MetricBucket(m.version))
+	m.Inc("settings_desktop_layout", c.DesktopLayoutStyle())
+	m.Inc("settings_theme", c.DesktopTheme())
+	m.Inc("settings_theme_style", themeStyle)
+	m.Inc("settings_close_behavior", c.DesktopCloseBehavior())
+	m.Inc("settings_display_mode", c.DesktopDisplayMode())
+	m.Inc("settings_status_bar_style", c.DesktopStatusBarStyle())
+	m.Inc("settings_status_bar_items_count", statusBarItemsCountBucket(len(c.DesktopStatusBarItems())))
+	m.Inc("settings_check_updates", boolBucket(c.DesktopCheckUpdates()))
+	m.Inc("settings_default_model", safeModelBucket(c, c.DefaultModel))
+	m.Inc("settings_planner_model", plannerModelBucket(c))
+	m.Inc("settings_subagent_model", safeModelBucket(c, c.Agent.SubagentModel))
+	m.Inc("settings_subagent_effort", knownBucketDefault(c.Agent.SubagentEffort, "auto", "auto", "low", "medium", "high", "xhigh", "max", "off"))
+	m.Inc("settings_reasoning_language", config.NormalizeReasoningLanguage(c.Agent.ReasoningLanguage))
+	m.Inc("settings_provider_count", countBucket(len(c.Providers)))
+	m.Inc("settings_provider_access_count", countBucket(len(c.Desktop.ProviderAccess)))
 	for _, name := range c.Desktop.ProviderAccess {
-		m.inc("settings_provider_access", safeProviderAccessBucket(c, name))
+		m.Inc("settings_provider_access", safeProviderAccessBucket(c, name))
 	}
 	m.observeBotSettingsSnapshot(c)
 }
 
-func (m *metricsAggregator) observeBotSettingsSnapshot(c *config.Config) {
+func (m *Aggregator) observeBotSettingsSnapshot(c *config.Config) {
 	bot := c.Bot
-	m.inc("settings_bot_enabled", boolBucket(bot.Enabled))
-	m.inc("settings_bot_model", safeModelBucket(c, bot.Model))
-	m.inc("settings_bot_tool_approval", knownBucketDefault(bot.ToolApprovalMode, "ask", "ask", "auto", "yolo"))
-	m.inc("settings_bot_allowlist", boolBucket(bot.Allowlist.Enabled))
-	m.inc("settings_bot_allow_all", boolBucket(bot.Allowlist.AllowAll))
-	m.inc("settings_bot_qq_enabled", boolBucket(bot.QQ.Enabled))
-	m.inc("settings_bot_feishu_enabled", boolBucket(bot.Feishu.Enabled))
-	m.inc("settings_bot_weixin_enabled", boolBucket(bot.Weixin.Enabled))
-	m.inc("settings_bot_connection_count", countBucket(len(bot.Connections)))
+	m.Inc("settings_bot_enabled", boolBucket(bot.Enabled))
+	m.Inc("settings_bot_model", safeModelBucket(c, bot.Model))
+	m.Inc("settings_bot_tool_approval", knownBucketDefault(bot.ToolApprovalMode, "ask", "ask", "auto", "yolo"))
+	m.Inc("settings_bot_allowlist", boolBucket(bot.Allowlist.Enabled))
+	m.Inc("settings_bot_allow_all", boolBucket(bot.Allowlist.AllowAll))
+	m.Inc("settings_bot_qq_enabled", boolBucket(bot.QQ.Enabled))
+	m.Inc("settings_bot_feishu_enabled", boolBucket(bot.Feishu.Enabled))
+	m.Inc("settings_bot_weixin_enabled", boolBucket(bot.Weixin.Enabled))
+	m.Inc("settings_bot_connection_count", countBucket(len(bot.Connections)))
 	for _, conn := range bot.Connections {
 		provider := knownBucket(conn.Provider, "qq", "feishu", "weixin")
-		m.inc("settings_bot_connection_provider", provider)
-		m.inc("settings_bot_connection_enabled", boolBucket(conn.Enabled))
-		m.inc("settings_bot_connection_status", knownBucket(conn.Status, "disconnected", "pending", "connected", "error"))
-		m.inc("settings_bot_connection_model", safeModelBucket(c, conn.Model))
-		m.inc("settings_bot_connection_approval", knownBucketDefault(conn.ToolApprovalMode, "default", "default", "ask", "auto", "yolo"))
+		m.Inc("settings_bot_connection_provider", provider)
+		m.Inc("settings_bot_connection_enabled", boolBucket(conn.Enabled))
+		m.Inc("settings_bot_connection_status", knownBucket(conn.Status, "disconnected", "pending", "connected", "error"))
+		m.Inc("settings_bot_connection_model", safeModelBucket(c, conn.Model))
+		m.Inc("settings_bot_connection_approval", knownBucketDefault(conn.ToolApprovalMode, "default", "default", "ask", "auto", "yolo"))
 	}
 }
 
-
-
-
-
-
-
-// observe maps one event to counter increments, reading only enumerated facts
+// Observe maps one event to counter increments, reading only enumerated facts
 // (finish reason, error class, cache-hit bucket) — never message text.
-func (m *metricsAggregator) observe(e event.Event) {
+func (m *Aggregator) Observe(e event.Event) {
 	switch e.Kind {
 	case event.Usage:
 		if e.Usage == nil {
 			return
 		}
 		if e.Usage.FinishReason != "" {
-			m.inc("finish_reason", e.Usage.FinishReason)
+			m.Inc("finish_reason", e.Usage.FinishReason)
 		}
 		if e.Usage.CacheHitTokens+e.Usage.CacheMissTokens > 0 {
-			m.inc("cache_hit", cacheBucket(e.Usage.CacheHitTokens, e.Usage.CacheMissTokens))
+			m.Inc("cache_hit", cacheBucket(e.Usage.CacheHitTokens, e.Usage.CacheMissTokens))
 		}
 	case event.TurnDone:
-		m.inc("turns", "total")
+		m.Inc("turns", "total")
 		if e.Err != nil && e.Outcome != event.TurnOutcomeRecoveryPaused && e.Outcome != event.TurnOutcomeCompletionUncertain && e.Outcome != event.TurnOutcomeIncompleteRead {
-			m.inc("provider_error", errorClass(e.Err.Error()))
+			m.Inc("provider_error", ErrorClass(e.Err.Error()))
 		}
 	case event.ToolResult:
 		if e.Tool.Err != "" {
-			m.inc("tool_error", toolErrorClass(e.Tool.Err))
+			m.Inc("tool_error", toolErrorClass(e.Tool.Err))
 		}
 	case event.CompactionDone:
-		m.inc("compaction", "total")
+		m.Inc("compaction", "total")
 	case event.Notice:
 		if e.Code == event.NoticeCodeEmptyFinal || strings.HasPrefix(e.Detail, "empty final answer blocked") {
-			m.inc("empty_final", "total")
+			m.Inc("empty_final", "total")
 		}
 		// tl1707: malformed tool-call markup detections — the observability
 		// face for the family issue (#103). Detection and the single re-ask
 		// round are counted separately (the codes are split for searchability).
 		if e.Code == event.NoticeCodeMalformedToolCall {
-			m.inc("malformed_tool_call", "total")
+			m.Inc("malformed_tool_call", "total")
 		}
 		if e.Code == event.NoticeCodeMalformedToolCallRetry {
-			m.inc("malformed_tool_call_retry", "total")
+			m.Inc("malformed_tool_call_retry", "total")
 		}
 	}
 }
 
-func (m *metricsAggregator) observeSubagentLifecycle(info event.SubagentLifecycleInfo) {
+func (m *Aggregator) ObserveSubagentLifecycle(info event.SubagentLifecycleInfo) {
 	phase := knownBucket(info.Phase, "child_created", "child_running", "child_completed", "child_partial", "child_failed", "child_cancelled", "child_resume")
 	status := knownBucket(info.Status, "queued", "running", "completed", "partial", "failed", "cancelled")
-	m.inc("subagent_lifecycle", phase+"_"+status)
+	m.Inc("subagent_lifecycle", phase+"_"+status)
 	if info.ErrorCode != "" {
-		m.inc("subagent_error", knownBucket(info.ErrorCode, "completion_uncertain", "final_readiness", "review_unavailable", "max_steps", "incomplete_read", "provider_connection", "subagent_error"))
+		m.Inc("subagent_error", knownBucket(info.ErrorCode, "completion_uncertain", "final_readiness", "review_unavailable", "max_steps", "incomplete_read", "provider_connection", "subagent_error"))
 	}
 	if info.Retryable {
-		m.inc("subagent_retryable", "yes")
+		m.Inc("subagent_retryable", "yes")
 	} else {
-		m.inc("subagent_retryable", "no")
+		m.Inc("subagent_retryable", "no")
 	}
 }
 
-func metricsEventRequiresPersist(e event.Event) bool {
+func EventRequiresPersist(e event.Event) bool {
 	return e.Kind == event.TurnDone
 }
 
@@ -356,7 +356,7 @@ func cacheBucket(hit, miss int) string {
 
 // badRequestReason separates the 400s that need different fixes. Every arm
 // returns a fixed label matched against a fixed substring, so nothing the
-// provider echoed back can reach the bucket — the same constraint errorClass
+// provider echoed back can reach the bucket — the same constraint ErrorClass
 // works under. Unrecognized shapes stay plain http_400 rather than guessing.
 func badRequestReason(low string) string {
 	switch {
@@ -376,9 +376,9 @@ func badRequestReason(low string) string {
 	return ""
 }
 
-// errorClass extracts only the failure category — never the message itself, which
+// ErrorClass extracts only the failure category — never the message itself, which
 // can echo request content back from a provider.
-func errorClass(msg string) string {
+func ErrorClass(msg string) string {
 	if mm := statusCodePattern.FindStringSubmatch(msg); mm != nil {
 		switch code := mm[1]; {
 		case code == "400":
@@ -435,13 +435,13 @@ func toolErrorClass(msg string) string {
 
 // observeRecoveryMetrics merges content-free recovery counters from a controller
 // (failure events, rule/review continues, human prompts/actions, reviewer errors).
-func (m *metricsAggregator) observeRecoveryMetrics(stats recovery.Metrics) {
+func (m *Aggregator) observeRecoveryMetrics(stats recovery.Metrics) {
 	if m == nil {
 		return
 	}
 	add := func(signal string, n int64) {
 		for range n {
-			m.inc(signal, "total")
+			m.Inc(signal, "total")
 		}
 	}
 	add("recovery_failure", stats.FailureEvents)
@@ -456,18 +456,18 @@ func (m *metricsAggregator) observeRecoveryMetrics(stats recovery.Metrics) {
 		avg := stats.ReviewLatencyMsSum / stats.ReviewLatencyCount
 		switch {
 		case avg < 500:
-			m.inc("recovery_review_latency", "lt_500ms")
+			m.Inc("recovery_review_latency", "lt_500ms")
 		case avg < 2000:
-			m.inc("recovery_review_latency", "lt_2s")
+			m.Inc("recovery_review_latency", "lt_2s")
 		case avg < 10000:
-			m.inc("recovery_review_latency", "lt_10s")
+			m.Inc("recovery_review_latency", "lt_10s")
 		default:
-			m.inc("recovery_review_latency", "gte_10s")
+			m.Inc("recovery_review_latency", "gte_10s")
 		}
 	}
 }
 
-func observeControllerRecoveryMetrics(m *metricsAggregator, ctrl any) {
+func ObserveControllerRecoveryMetrics(m *Aggregator, ctrl any) {
 	if m == nil || ctrl == nil {
 		return
 	}
@@ -478,47 +478,47 @@ func observeControllerRecoveryMetrics(m *metricsAggregator, ctrl any) {
 	}
 }
 
-func (m *metricsAggregator) observeTurnEventMetrics(stats turnevent.MetricsSnapshot) {
+func (m *Aggregator) observeTurnEventMetrics(stats turnevent.MetricsSnapshot) {
 	if m == nil {
 		return
 	}
-	m.add("turn_ledger_stream_raw", "total", int(stats.RawEvents))
-	m.add("turn_ledger_stream_records", "total", int(stats.StreamRecords))
-	m.add("turn_ledger_write_bytes", "total", int(stats.BytesWritten))
-	m.add("turn_ledger_replay_events", "total", int(stats.ReplayEvents))
-	m.add("turn_ledger_replay_bytes", "total", int(stats.ReplayBytes))
-	m.add("turn_ledger_replay_reset", "total", int(stats.ReplayResets))
-	m.add("turn_ledger_compaction", "success", int(stats.Compactions))
-	m.add("turn_ledger_compaction", "failed", int(stats.CompactionFailures))
-	m.add("turn_ledger_compaction_bytes", "before", int(stats.BytesBeforeCompact))
-	m.add("turn_ledger_compaction_bytes", "after", int(stats.BytesAfterCompact))
-	m.add("turn_ledger_failure", "write", int(stats.WriteFailures))
-	m.add("turn_ledger_recovery", "torn_tail", int(stats.TornTails))
-	m.add("turn_ledger_projection_retry", "total", int(stats.ProjectionRetries))
+	m.Add("turn_ledger_stream_raw", "total", int(stats.RawEvents))
+	m.Add("turn_ledger_stream_records", "total", int(stats.StreamRecords))
+	m.Add("turn_ledger_write_bytes", "total", int(stats.BytesWritten))
+	m.Add("turn_ledger_replay_events", "total", int(stats.ReplayEvents))
+	m.Add("turn_ledger_replay_bytes", "total", int(stats.ReplayBytes))
+	m.Add("turn_ledger_replay_reset", "total", int(stats.ReplayResets))
+	m.Add("turn_ledger_compaction", "success", int(stats.Compactions))
+	m.Add("turn_ledger_compaction", "failed", int(stats.CompactionFailures))
+	m.Add("turn_ledger_compaction_bytes", "before", int(stats.BytesBeforeCompact))
+	m.Add("turn_ledger_compaction_bytes", "after", int(stats.BytesAfterCompact))
+	m.Add("turn_ledger_failure", "write", int(stats.WriteFailures))
+	m.Add("turn_ledger_recovery", "torn_tail", int(stats.TornTails))
+	m.Add("turn_ledger_projection_retry", "total", int(stats.ProjectionRetries))
 	latencyBuckets := []string{"lt_1ms", "1_5ms", "5_20ms", "20_100ms", "gte_100ms"}
 	for i, bucket := range latencyBuckets {
-		m.add("turn_ledger_append_latency", bucket, int(stats.AppendLatencyBuckets[i]))
-		m.add("turn_ledger_replay_latency", bucket, int(stats.ReplayLatencyBuckets[i]))
-		m.add("turn_ledger_compact_latency", bucket, int(stats.CompactLatencyBuckets[i]))
+		m.Add("turn_ledger_append_latency", bucket, int(stats.AppendLatencyBuckets[i]))
+		m.Add("turn_ledger_replay_latency", bucket, int(stats.ReplayLatencyBuckets[i]))
+		m.Add("turn_ledger_compact_latency", bucket, int(stats.CompactLatencyBuckets[i]))
 	}
 	switch {
 	case stats.FileSizeBytes < 256<<10:
-		m.inc("turn_ledger_file_size", "lt_256k")
+		m.Inc("turn_ledger_file_size", "lt_256k")
 	case stats.FileSizeBytes < 1<<20:
-		m.inc("turn_ledger_file_size", "256k_1m")
+		m.Inc("turn_ledger_file_size", "256k_1m")
 	case stats.FileSizeBytes < 8<<20:
-		m.inc("turn_ledger_file_size", "1m_8m")
+		m.Inc("turn_ledger_file_size", "1m_8m")
 	case stats.FileSizeBytes < 32<<20:
-		m.inc("turn_ledger_file_size", "8m_32m")
+		m.Inc("turn_ledger_file_size", "8m_32m")
 	default:
-		m.inc("turn_ledger_file_size", "gte_32m")
+		m.Inc("turn_ledger_file_size", "gte_32m")
 	}
 	if stats.UnconfirmedTurns > 0 {
-		m.add("turn_ledger_projection_pending", "total", stats.UnconfirmedTurns)
+		m.Add("turn_ledger_projection_pending", "total", stats.UnconfirmedTurns)
 	}
 }
 
-func observeControllerTurnEventMetrics(m *metricsAggregator, ctrl any) {
+func ObserveControllerTurnEventMetrics(m *Aggregator, ctrl any) {
 	if m == nil || ctrl == nil {
 		return
 	}
@@ -529,79 +529,75 @@ func observeControllerTurnEventMetrics(m *metricsAggregator, ctrl any) {
 	}
 }
 
-// persist merges the session delta into the pending file and resets it, so a
+// Persist merges the session delta into the pending file and resets it, so a
 // force-kill loses at most the counts since the last turn.
-func (m *metricsAggregator) persist() {
+func (m *Aggregator) Persist() {
 	m.mu.Lock()
 	if len(m.c) == 0 {
 		m.mu.Unlock()
 		return
 	}
 	delta := m.c
-	m.c = counters{}
+	m.c = Counters{}
 	m.mu.Unlock()
 
-	metricsPendingMu.Lock()
-	pending := readCounters(m.path)
-	pending.merge(delta)
-	writeCounters(m.path, pending)
-	metricsPendingMu.Unlock()
+	PendingMu.Lock()
+	pending := ReadCounters(m.Path)
+	pending.Merge(delta)
+	WriteCounters(m.Path, pending)
+	PendingMu.Unlock()
 }
 
-func readCounters(path string) counters {
-	b, err := readFileUTF8(path)
+func ReadCounters(path string) Counters {
+	b, err := tabcore.ReadFileUTF8(path)
 	if err != nil {
-		return counters{}
+		return Counters{}
 	}
-	var c counters
+	var c Counters
 	if json.Unmarshal(b, &c) != nil || c == nil {
-		return counters{}
+		return Counters{}
 	}
 	return c
 }
 
-func writeCounters(path string, c counters) {
+func WriteCounters(path string, c Counters) {
 	if b, err := json.Marshal(c); err == nil {
 		_ = os.WriteFile(path, b, 0o644)
 	}
 }
 
-type metricCounter struct {
+type Counter struct {
 	Signal string `json:"signal"`
 	Bucket string `json:"bucket"`
 	Count  int    `json:"count"`
 }
 
-type metricsPayload struct {
-	InstallID      string          `json:"installId,omitempty"`
-	Version        string          `json:"version"`
-	OS             string          `json:"os"`
-	Arch           string          `json:"arch,omitempty"`
-	Channel        string          `json:"channel,omitempty"`
-	OSBuild        int             `json:"osBuild,omitempty"`
-	OSRevision     int             `json:"osRevision,omitempty"`
-	DistroID       string          `json:"distroId,omitempty"`
-	DistroVersion  string          `json:"distroVersion,omitempty"`
-	KernelVersion  string          `json:"kernelVersion,omitempty"`
-	SessionType    string          `json:"sessionType,omitempty"`
-	RuntimeEngine  string          `json:"runtimeEngine,omitempty"`
-	RuntimeVersion string          `json:"runtimeVersion,omitempty"`
-	GPUMode        string          `json:"gpuMode,omitempty"`
-	Counters       []metricCounter `json:"counters"`
+type Payload struct {
+	InstallID      string    `json:"installId,omitempty"`
+	Version        string    `json:"version"`
+	OS             string    `json:"os"`
+	Arch           string    `json:"arch,omitempty"`
+	Channel        string    `json:"channel,omitempty"`
+	OSBuild        int       `json:"osBuild,omitempty"`
+	OSRevision     int       `json:"osRevision,omitempty"`
+	DistroID       string    `json:"distroId,omitempty"`
+	DistroVersion  string    `json:"distroVersion,omitempty"`
+	KernelVersion  string    `json:"kernelVersion,omitempty"`
+	SessionType    string    `json:"sessionType,omitempty"`
+	RuntimeEngine  string    `json:"runtimeEngine,omitempty"`
+	RuntimeVersion string    `json:"runtimeVersion,omitempty"`
+	GPUMode        string    `json:"gpuMode,omitempty"`
+	Counters       []Counter `json:"counters"`
 }
 
-func flatten(c counters) []metricCounter {
-	out := make([]metricCounter, 0, len(c))
+func Flatten(c Counters) []Counter {
+	out := make([]Counter, 0, len(c))
 	for sig, buckets := range c {
 		for b, n := range buckets {
 			if n > 0 {
-				out = append(out, metricCounter{Signal: sig, Bucket: b, Count: n})
+				out = append(out, Counter{Signal: sig, Bucket: b, Count: n})
 			}
 		}
 	}
 	return out
 }
-
-
-
-

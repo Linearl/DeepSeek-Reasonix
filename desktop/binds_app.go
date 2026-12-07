@@ -1063,7 +1063,7 @@ func (a *App) setTrayHealth(t *desktopTray, state, reason string) {
 		if ready {
 			bucket = "ready"
 		}
-		a.recordDiagnosticMetric("desktop_tray", metricBucket(bucket))
+		a.recordDiagnosticMetric("desktop_tray", appstats.MetricBucket(bucket))
 		if a.desktopShell.coordinator != nil && !a.shuttingDown.Load() && !a.ForceQuit.Load() {
 			a.desktopShell.coordinator.trayStateChanged(ready)
 		}
@@ -2431,8 +2431,8 @@ func (a *App) recordSettingsMetricsSnapshot(c *config.Config) {
 	if m == nil {
 		return
 	}
-	m.observeSettingsSnapshot(c)
-	m.persist()
+	m.ObserveSettingsSnapshot(c)
+	m.Persist()
 }
 
 // recordDiagnosticMetric persists one bounded operational signal even when the
@@ -2454,10 +2454,10 @@ func (a *App) recordDiagnosticMetricCount(signal, bucket string, count int) {
 		if err != nil || !cfg.DesktopMetrics() {
 			return
 		}
-		m = newMetricsAggregator(config.MemoryUserDir())
+		m = appstats.NewAggregator(config.MemoryUserDir(), version)
 	}
-	m.add(signal, metricBucket(bucket), count)
-	m.persist()
+	m.Add(signal, appstats.MetricBucket(bucket), count)
+	m.Persist()
 }
 
 // flushMetrics drains the pending file from prior sessions and POSTs it, then
@@ -2471,18 +2471,18 @@ func (a *App) flushMetrics() {
 	if err != nil || !cfg.DesktopMetrics() {
 		return
 	}
-	path := filepath.Join(config.MemoryUserDir(), metricsPendingFile)
+	path := filepath.Join(config.MemoryUserDir(), appstats.PendingFile)
 	temp := path + ".sending"
-	metricsPendingMu.Lock()
+	appstats.PendingMu.Lock()
 	if os.Rename(path, temp) != nil {
-		metricsPendingMu.Unlock()
+		appstats.PendingMu.Unlock()
 		return // nothing pending
 	}
-	metricsPendingMu.Unlock()
-	flat := flatten(readCounters(temp))
+	appstats.PendingMu.Unlock()
+	flat := appstats.Flatten(appstats.ReadCounters(temp))
 	device := devinfo.CollectDeviceInfo()
 	runtimeContext := webRuntimeContextForTelemetry(500 * time.Millisecond)
-	payload := metricsPayload{
+	payload := appstats.Payload{
 		Version: version, OS: runtime.GOOS, Arch: runtime.GOARCH, Channel: channel,
 		OSBuild: device.OSBuild, OSRevision: device.OSRevision,
 		DistroID: device.DistroID, DistroVersion: device.DistroVersion,
@@ -2497,15 +2497,15 @@ func (a *App) flushMetrics() {
 		_ = os.Remove(temp)
 		return
 	}
-	metricsPendingMu.Lock()
-	pending := readCounters(path)
-	pending.merge(readCounters(temp))
-	writeCounters(path, pending)
-	metricsPendingMu.Unlock()
+	appstats.PendingMu.Lock()
+	pending := appstats.ReadCounters(path)
+	pending.Merge(appstats.ReadCounters(temp))
+	appstats.WriteCounters(path, pending)
+	appstats.PendingMu.Unlock()
 	_ = os.Remove(temp)
 }
 
-func (a *App) postMetrics(p metricsPayload) bool {
+func (a *App) postMetrics(p appstats.Payload) bool {
 	body, err := json.Marshal(p)
 	if err != nil {
 		return false
@@ -2514,8 +2514,8 @@ func (a *App) postMetrics(p metricsPayload) bool {
 	if err != nil {
 		return false
 	}
-	c.Timeout = metricsPostTimeout
-	req, err := http.NewRequestWithContext(a.bootContext(), http.MethodPost, metricsEndpoint, bytes.NewReader(body))
+	c.Timeout = appstats.PostTimeout
+	req, err := http.NewRequestWithContext(a.bootContext(), http.MethodPost, appstats.Endpoint, bytes.NewReader(body))
 	if err != nil {
 		return false
 	}

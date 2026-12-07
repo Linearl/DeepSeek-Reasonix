@@ -16,6 +16,7 @@ import (
 	"path/filepath"
 	"testing"
 
+	"reasonix/desktop/internal/desktop/appstats"
 	"reasonix/internal/config"
 	"reasonix/internal/repair"
 )
@@ -75,8 +76,8 @@ func TestLegacyAbnormalObservationStillReports(t *testing.T) {
 func TestWedgedResidueBumpsWedgePointMetric(t *testing.T) {
 	isolateDesktopUserDirs(t)
 	app := NewApp()
-	agg := newMetricsAggregator(config.MemoryUserDir())
-	if err := os.MkdirAll(filepath.Dir(agg.path), 0o700); err != nil {
+	agg := appstats.NewAggregator(config.MemoryUserDir(), version)
+	if err := os.MkdirAll(filepath.Dir(agg.Path), 0o700); err != nil {
 		t.Fatal(err)
 	}
 	app.metrics.Store(agg)
@@ -92,7 +93,7 @@ func TestWedgedResidueBumpsWedgePointMetric(t *testing.T) {
 	}
 	// recordPreviousRunDiagnostics persists on completion — the counters
 	// have drained into the pending file by now.
-	pending := readCounters(m.path)
+	pending := appstats.ReadCounters(m.Path)
 	if got := pending["desktop_exit_wedge_point"]["closing_tab"]; got != 1 {
 		t.Fatalf("desktop_exit_wedge_point/closing_tab = %d, want 1 (enumerated stage bucket)", got)
 	}

@@ -1242,8 +1242,8 @@ func tabSinkRecordSubagentLifecycle(app *App, tabID string, info event.SubagentL
 	}
 	app.noteSubagentLifecycle(tabID, info)
 	if metrics := app.metrics.Load(); metrics != nil {
-		metrics.observeSubagentLifecycle(info)
-		metrics.persist()
+		metrics.ObserveSubagentLifecycle(info)
+		metrics.Persist()
 	}
 }
 

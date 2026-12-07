@@ -8,6 +8,7 @@ import (
 	"net/http"
 	"reasonix/desktop/internal/desktop/appruntime"
 	"reasonix/desktop/internal/desktop/appstate"
+	"reasonix/desktop/internal/desktop/appstats"
 	"reasonix/desktop/internal/desktop/boot"
 	"reasonix/desktop/internal/desktop/botapp"
 	"reasonix/desktop/internal/desktop/devtools"
@@ -312,7 +313,7 @@ func (a *App) startupStartMonitors() {
 	}, a.panicSink)
 
 	if cfg, err := config.Load(); err == nil && cfg.DesktopMetrics() && version != "dev" {
-		a.metrics.Store(newMetricsAggregator(config.MemoryUserDir()))
+		a.metrics.Store(appstats.NewAggregator(config.MemoryUserDir(), version))
 		a.recordSettingsMetricsSnapshot(cfg)
 	}
 	a.recordPreviousRunDiagnostics()
