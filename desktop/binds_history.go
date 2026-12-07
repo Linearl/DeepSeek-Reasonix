@@ -11,6 +11,7 @@ import (
 	"log/slog"
 	"os"
 	"path/filepath"
+	desktophistory "reasonix/desktop/internal/desktop/history"
 	"reasonix/desktop/internal/desktop/procutil"
 	"reasonix/desktop/internal/desktop/silenttrace"
 	"reasonix/internal/agent"
@@ -335,7 +336,7 @@ func (a *App) SearchHistoryContent(req HistorySearchRequest) HistorySearchPage {
 			PartIndex: cursor.Part, RowID: cursor.RowID}
 	}
 	// Keep pulling FTS candidates until the filtered page is full.
-	items, nextCursor, lastErr := a.collectHistorySearchItems(req, catalog, kinds, historySearchRootFilter(a, req), after, limit, status.Revision)
+	items, nextCursor, lastErr := a.collectHistorySearchItems(req, catalog, kinds, desktophistory.FilterSearchRoots(historyCatalogRoots(a.sessionCatalogTargets()), req.Scope, req.WorkspaceRoot), after, limit, status.Revision)
 	if lastErr != "" {
 		out.Status.LastError = lastErr
 		return out
