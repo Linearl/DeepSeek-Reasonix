@@ -24,7 +24,8 @@ import (
 	"net/url"
 	"os"
 	"path/filepath"
-	"reasonix/desktop/internal/desktop/appstate"
+		"reasonix/desktop/internal/desktop/collab"
+"reasonix/desktop/internal/desktop/appstate"
 	"reasonix/desktop/internal/desktop/appstats"
 	"reasonix/desktop/internal/desktop/devinfo"
 	"reasonix/desktop/internal/desktop/heartbeat"
@@ -1463,7 +1464,7 @@ func (a *App) startFeedbackBackfillLoop(ctx context.Context) {
 	procutil.GoSafe("feedbackBackfill", func() {
 		ticker := time.NewTicker(feedbackBackfillInterval)
 		defer ticker.Stop()
-		mail := newFeedbackMailNotifier(a)
+		mail := collab.NewFeedbackMailNotifier(globalWorkspaceRoot(), a.createCollabSession)
 		for {
 			select {
 			case <-ctx.Done():

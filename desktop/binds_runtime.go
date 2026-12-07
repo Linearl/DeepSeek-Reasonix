@@ -16,7 +16,8 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
-	"reasonix/desktop/internal/desktop/appstate"
+		desktopremote "reasonix/desktop/internal/desktop/remote"
+"reasonix/desktop/internal/desktop/appstate"
 	"reasonix/desktop/internal/desktop/devtools"
 	"reasonix/desktop/internal/desktop/procutil"
 	"reasonix/desktop/internal/desktop/session"
@@ -3515,7 +3516,7 @@ func (a *App) ResolveToolRecoveryForTab(tabID string, req control.ToolRecoveryRe
 	}
 	_, ctrl := a.tabAndCtrlByID(tabID)
 	if target, ok := ctrl.(toolRecoveryController); ok {
-		ctx, cancel := commandContext(a)
+		ctx, cancel := desktopremote.CommandContext(a.bootContext())
 		defer cancel()
 		return target.ResolveToolRecovery(ctx, req)
 	}
@@ -3527,7 +3528,7 @@ func (a *App) remoteToolRecovery(tabID string, req *control.ToolRecoveryRequest)
 	if err != nil {
 		return control.ToolRecoverySnapshot{}, err
 	}
-	ctx, cancel := commandContext(a)
+	ctx, cancel := desktopremote.CommandContext(a.bootContext())
 	defer cancel()
 	method := http.MethodGet
 	var body []byte

@@ -15,6 +15,7 @@ import (
 	"os"
 	"path/filepath"
 	"reasonix/desktop/internal/desktop/procutil"
+	"reasonix/desktop/internal/desktop/topic"
 	"reasonix/internal/agent"
 	"reasonix/internal/config"
 	"reasonix/internal/control"
@@ -1587,7 +1588,7 @@ func (a *App) topicTrashTargetsFromDirIndexes(topicID string, dirIndex func(dir 
 		// topic: supplement the scan with a meta pass so missing-file targets
 		// reach the residue-teardown chain. The shared index stays untouched
 		// (heartbeat and tree consumers keep their own semantics).
-		if err := appendMissingFileTrashTargets(a, topicID, dir, seen, addTarget); err != nil {
+		if err := topic.AppendMissingFileTrashTargets(topicID, dir, seen, addTarget); err != nil {
 			return nil, err
 		}
 	}

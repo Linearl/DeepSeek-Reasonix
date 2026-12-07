@@ -68,7 +68,7 @@ func (j *GroupMigrationJournal) Rollback() {
 		}
 		if entry.hasMeta {
 			// entry.from 是 .meta 文件路径；restoreMetaScope 收会话路径
-			// （内部推导 <session>.meta）。".meta" 尾换算与 appendMissingFileTrashTargets
+			// （内部推导 <session>.meta）。".meta" 尾换算与 topic.AppendMissingFileTrashTargets
 			// 同款（SessionMeta 拼在全转录路径之后）。
 			owner := strings.TrimSuffix(entry.from, ".meta")
 			if err := restoreMetaScope(owner, entry.meta); err != nil {
@@ -161,7 +161,7 @@ func MigrateSessionArtifacts(srcDir, dstDir, sessionPath, targetScope, targetRoo
 		if !strings.HasSuffix(name, store.SessionMetaFileSuffix) {
 			continue
 		}
-		// <id>.jsonl.meta → 会话路径 = 去掉 ".meta" 尾（appendMissingFileTrashTargets
+		// <id>.jsonl.meta → 会话路径 = 去掉 ".meta" 尾（topic.AppendMissingFileTrashTargets
 		// 同款换算：SessionMeta 拼在全转录路径之后）。
 		ownerPath := filepath.Join(dstDir, strings.TrimSuffix(name, ".meta"))
 		unlock, lockErr := agent.LockSessionMetaPath(ownerPath)

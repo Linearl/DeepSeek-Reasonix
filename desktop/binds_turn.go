@@ -12,7 +12,8 @@ import (
 	"net/http"
 	"net/url"
 	"path/filepath"
-	"reasonix/desktop/internal/desktop/appstate"
+		desktopremote "reasonix/desktop/internal/desktop/remote"
+"reasonix/desktop/internal/desktop/appstate"
 	"reasonix/desktop/internal/desktop/procutil"
 	"reasonix/desktop/internal/desktop/tabcore"
 	"reasonix/internal/agent"
@@ -738,7 +739,7 @@ func (a *App) LookupInboxFollowupForTarget(target InboxTargetView, key string) (
 		if err != nil {
 			return InboxReceiptView{}, err
 		}
-		ctx, cancel := commandContext(a)
+		ctx, cancel := desktopremote.CommandContext(a.bootContext())
 		defer cancel()
 		data, err := serveGet(ctx, client, serveURL(base, "/inbox/receipt?key="+url.QueryEscape(key)+"&session="+url.QueryEscape(target.SessionPath)))
 		if err != nil {

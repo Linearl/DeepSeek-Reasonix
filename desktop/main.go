@@ -229,7 +229,7 @@ func main() {
 		app.RemoteWindowHostKey = launch.RemoteWindowHostKey
 		app.RemoteWindowOwnerID = launch.RemoteWindowOwnerID
 		app.RemoteWindowParentPID = launch.RemoteWindowParentPID
-		singleInstance = remoteWindowSingleInstanceLock(app)
+		singleInstance = instances.RemoteWindowSingleInstanceLock(app.RemoteWindowHostKey, app.RemoteWindowOwnerID, app.secondInstanceRemoteWindow)
 		appMenu = nil
 		dragAndDrop = &options.DragAndDrop{DisableWebViewDrop: true}
 		bindings = nil

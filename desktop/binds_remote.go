@@ -422,7 +422,7 @@ func (a *App) remoteInboxSnapshot(tabID string) (InboxSnapshotView, error) {
 	gen, selection := tab.Gen, tab.SelectionRevision
 	a.registry.Mu.Unlock()
 
-	ctx, cancel := commandContext(a)
+	ctx, cancel := desktopremote.CommandContext(a.bootContext())
 	defer cancel()
 	data, err := serveGet(ctx, client, serveURL(base, "/inbox?session="+url.QueryEscape(path)))
 	if err != nil {
@@ -455,7 +455,7 @@ func (a *App) enqueueRemoteFollowup(tabID, display, submit string, invocations [
 }
 
 func (a *App) enqueueRemoteFollowupAt(client *http.Client, base, path, display, submit string, invocations []InvocationRequest, idempotency string) (InboxReceiptView, error) {
-	ctx, cancel := commandContext(a)
+	ctx, cancel := desktopremote.CommandContext(a.bootContext())
 	defer cancel()
 	body, err := json.Marshal(map[string]any{"intent": "followup", "input": submit, "display": display, "invocations": invocations, "idempotencyKey": idempotency})
 	if err != nil {
@@ -481,7 +481,7 @@ func (a *App) enqueueRemoteFollowupAt(client *http.Client, base, path, display, 
 		}
 	}
 	if idempotency != "" {
-		lookupCtx, lookupCancel := commandContext(a)
+		lookupCtx, lookupCancel := desktopremote.CommandContext(a.bootContext())
 		defer lookupCancel()
 		data, lookupErr := serveGet(lookupCtx, client, serveURL(base, "/inbox/receipt?key="+url.QueryEscape(idempotency)+"&session="+url.QueryEscape(path)))
 		var receipt InboxReceiptView
@@ -658,7 +658,7 @@ func (a *App) RemoteProjectSessions(hostID, workspace string) ([]RemoteSessionVi
 		return nil, err
 	}
 	defer done()
-	ctx, cancel := commandContext(a)
+	ctx, cancel := desktopremote.CommandContext(a.bootContext())
 	defer cancel()
 	return a.remoteProjectSessions(ctx, client, base, hostID, workspace)
 }
@@ -671,7 +671,7 @@ func (a *App) EnsureRemoteProjectSessions(hostID, workspace string) ([]RemoteSes
 		return nil, err
 	}
 	defer done()
-	ctx, cancel := commandContext(a)
+	ctx, cancel := desktopremote.CommandContext(a.bootContext())
 	defer cancel()
 	return a.remoteProjectSessions(ctx, client, base, hostID, workspace)
 }
@@ -2913,7 +2913,7 @@ func (a *App) SubmitRemoteTab(tabID, text string) error {
 		if !a.remoteTabAdmissionCurrent(tabID, admittedGen) {
 			continue
 		}
-		ctx, cancel := commandContext(a)
+		ctx, cancel := desktopremote.CommandContext(a.bootContext())
 		body, _ := json.Marshal(map[string]string{"input": text})
 		err = servePostForSession(ctx, client, serveURL(base, "/submit"), body, expectedPath, revision)
 		cancel()
@@ -2926,7 +2926,7 @@ func (a *App) CancelRemoteTab(tabID string) error {
 	if err != nil {
 		return err
 	}
-	ctx, cancel := commandContext(a)
+	ctx, cancel := desktopremote.CommandContext(a.bootContext())
 	defer cancel()
 	return servePostForSession(ctx, client, serveURL(base, "/cancel"), nil, expectedPath)
 }
@@ -2939,7 +2939,7 @@ func (a *App) ApproveRemoteTab(tabID, callID, decision string) error {
 	if err != nil {
 		return err
 	}
-	ctx, cancel := commandContext(a)
+	ctx, cancel := desktopremote.CommandContext(a.bootContext())
 	defer cancel()
 	decision = strings.ToLower(strings.TrimSpace(decision))
 	allow, session, persist := false, false, false
@@ -2978,7 +2978,7 @@ func (a *App) ResolveRemoteTabPlanDecision(tabID, callID, action, feedback strin
 	default:
 		return fmt.Errorf("invalid remote plan decision %q", action)
 	}
-	ctx, cancel := commandContext(a)
+	ctx, cancel := desktopremote.CommandContext(a.bootContext())
 	defer cancel()
 	body, _ := json.Marshal(map[string]string{"id": callID, "action": action, "feedback": strings.TrimSpace(feedback)})
 	if err := servePostForSession(ctx, client, serveURL(base, "/plan-decision"), body, expectedPath); err != nil {
@@ -2995,7 +2995,7 @@ func (a *App) AnswerRemoteTab(tabID, callID string, answers []RemoteAskAnswer) e
 	if err != nil {
 		return err
 	}
-	ctx, cancel := commandContext(a)
+	ctx, cancel := desktopremote.CommandContext(a.bootContext())
 	defer cancel()
 	body, _ := json.Marshal(map[string]any{
 		"id":      callID,
@@ -3025,7 +3025,7 @@ func (a *App) RewindRemoteTab(tabID, checkpointID, scope string) error {
 	if err != nil {
 		return err
 	}
-	ctx, cancel := commandContext(a)
+	ctx, cancel := desktopremote.CommandContext(a.bootContext())
 	defer cancel()
 	turn, convErr := strconv.Atoi(strings.TrimSpace(checkpointID))
 	if convErr != nil {
@@ -3046,7 +3046,7 @@ func (a *App) SetRemoteTabToolApprovalMode(tabID, mode string) error {
 	if err != nil {
 		return err
 	}
-	ctx, cancel := commandContext(a)
+	ctx, cancel := desktopremote.CommandContext(a.bootContext())
 	defer cancel()
 	body, _ := json.Marshal(map[string]string{"mode": mode})
 	return servePostForSession(ctx, client, serveURL(base, "/tool-approval-mode"), body, expectedPath)
@@ -3062,7 +3062,7 @@ func (a *App) SetRemoteTabComposerProfile(tabID, collaborationMode, toolApproval
 		"toolApprovalMode":  toolApprovalMode,
 		"goal":              goal,
 	})
-	ctx, cancel := commandContext(a)
+	ctx, cancel := desktopremote.CommandContext(a.bootContext())
 	defer cancel()
 	resp, err := serveDoForSession(ctx, client, http.MethodPost, serveURL(base, "/composer-profile"), body, expectedPath)
 	if err != nil {
@@ -3093,7 +3093,7 @@ func (a *App) SetRemoteTabGoal(tabID, goal string) error {
 	if err != nil {
 		return err
 	}
-	ctx, cancel := commandContext(a)
+	ctx, cancel := desktopremote.CommandContext(a.bootContext())
 	defer cancel()
 	body, _ := json.Marshal(map[string]string{"goal": goal})
 	return servePostForSession(ctx, client, serveURL(base, "/goal"), body, expectedPath)
@@ -3335,7 +3335,7 @@ func (a *App) DeleteRemoteProjectSession(hostID, workspace, name string) error {
 		return err
 	}
 	defer done()
-	ctx, cancel := commandContext(a)
+	ctx, cancel := desktopremote.CommandContext(a.bootContext())
 	defer cancel()
 	body, _ := json.Marshal(map[string]string{"name": name})
 	return servePost(ctx, client, serveURL(base, "/delete-session"), body)
@@ -3359,7 +3359,7 @@ func (a *App) remoteTabPost(tabID, path string, body map[string]any) error {
 		if !a.remoteTabAdmissionCurrent(tabID, admittedGen) {
 			continue
 		}
-		ctx, cancel := commandContext(a)
+		ctx, cancel := desktopremote.CommandContext(a.bootContext())
 		var payload []byte
 		if body != nil {
 			payload, _ = json.Marshal(body)
@@ -3375,7 +3375,7 @@ func (a *App) remoteTabGet(tabID, path string) (json.RawMessage, error) {
 	if err != nil {
 		return nil, err
 	}
-	ctx, cancel := commandContext(a)
+	ctx, cancel := desktopremote.CommandContext(a.bootContext())
 	defer cancel()
 	return serveGet(ctx, client, serveURL(base, path))
 }
@@ -3430,7 +3430,7 @@ func (a *App) SetRemoteTabModel(tabID, ref string) error {
 		if err != nil {
 			return err
 		}
-		ctx, cancel := commandContext(a)
+		ctx, cancel := desktopremote.CommandContext(a.bootContext())
 		defer cancel()
 		if err := rt.SwitchCredentialProxyModel(ctx, hostID, workspace, currentModel, canonical, expectedPath); err != nil {
 			return err
@@ -3441,7 +3441,7 @@ func (a *App) SetRemoteTabModel(tabID, ref string) error {
 			return fmt.Errorf("remote tab %q is not connected", tabID)
 		}
 		payload, _ := json.Marshal(map[string]any{"ref": ref})
-		ctx, cancel := commandContext(a)
+		ctx, cancel := desktopremote.CommandContext(a.bootContext())
 		defer cancel()
 		if err := servePostForSession(ctx, client, serveURL(base, "/model"), payload, expectedPath); err != nil {
 			return err
@@ -4917,7 +4917,7 @@ func (a *App) RemoteTabSnapshot(tabID string) (RemoteTabSnapshot, error) {
 	}
 	gen := a.remoteTabClientGeneration(tabID, client)
 	statusSeq := a.reserveRemoteTabStatusSequence(tabID, client, gen)
-	ctx, cancel := commandContext(a)
+	ctx, cancel := desktopremote.CommandContext(a.bootContext())
 	defer cancel()
 	var snap RemoteTabSnapshot
 	var wg sync.WaitGroup
@@ -5000,7 +5000,7 @@ func (a *App) RemoteTabStatus(tabID string) (json.RawMessage, error) {
 	}
 	gen := a.remoteTabClientGeneration(tabID, client)
 	statusSeq := a.reserveRemoteTabStatusSequence(tabID, client, gen)
-	ctx, cancel := commandContext(a)
+	ctx, cancel := desktopremote.CommandContext(a.bootContext())
 	defer cancel()
 	status, err := serveGet(ctx, client, serveURL(base, a.remoteTabStatusURL(tabID)))
 	if err == nil {
