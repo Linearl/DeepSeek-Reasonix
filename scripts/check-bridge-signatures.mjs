@@ -230,12 +230,20 @@ const bridge = parseBridgeAppBindings();
 // wire 类型别名迁 internal/desktop/session（M1 存储迁移视图 4 + M2 manage_sessions
 // 视图 6 + ptree 下沉类型 2），session 9→28 中的其余 7 类增量属先簇滚合欠账
 // （catalog/takeover/collab 合入时未同步本表），如实并账：main 287→268、session 9→28。
+//
+// 包143 tl2070 波1 三刷登记（2026-12-07，判例①别名命名空间漂移豁免续）：remote
+// 泵链状态机段迁 internal/desktop/remote，4 类绑定面 wire 类型随域漂移
+// （RemoteTabOpenOptions/RemoteAskAnswer/RemoteTabSnapshot/RemoteSessionView），
+// 波2 manager 核再漂 13 类（RemoteHostView 族），main 264→251、
+// desktopremote 4→17。前端零 wailsjs models import（remoteTypes.ts
+// 手写镜像），零前端跟改。main 反影锁随白名单机制同步覆盖 desktopremote。
 const modelsPath = join(repoRoot, "desktop/frontend/wailsjs/go/models.ts");
 const EXPECTED_NAMESPACE_CLASS_COUNTS = {
   agent: 12, appstate: 1, appstats: 2, billing: 4, botapp: 1, capdiag: 16,
   checkpoint: 2, collab: 7, collabchannel: 6, collabinbox: 11, config: 3,
-  control: 3, event: 4, eventwire: 40, evidence: 1, heartbeat: 5, homemigrate: 1,
-  main: 268, open: 2, plugin: 1, pluginpkg: 1, projectiondb: 1, provider: 15,
+  control: 3, desktopremote: 17, event: 4, eventwire: 40, evidence: 1,
+  heartbeat: 5, homemigrate: 1,
+  main: 251, open: 2, plugin: 1, pluginpkg: 1, projectiondb: 1, provider: 15,
   session: 28, settingsview: 31, stats: 3, tabcore: 18, taskcatalog: 2,
   taskmonitor: 4, theme: 10, turnevent: 1, window: 1, workflow: 12, worktree: 6,
 };
@@ -248,6 +256,15 @@ const SETTINGSVIEW_NAMESPACE_REGISTRY = new Set([
   "ProviderModelCapabilityView", "ProviderModelCatalogUpdate", "ProviderModelOverrideView",
   "ProviderPresetView", "ProviderView", "QQBotView", "RepairGuidanceView", "SandboxView",
   "SettingsView", "ShellCapabilityView", "ShellInstallActionView", "WeixinBotView",
+]);
+const DESKTOPREMOTE_NAMESPACE_REGISTRY = new Set([
+  // 波1：泵链状态机段（4 类）
+  "RemoteAskAnswer", "RemoteSessionView", "RemoteTabOpenOptions", "RemoteTabSnapshot",
+  // 波2：serve 段（13 类，manager/kernel 视图 DTO）
+  "RemoteConnectionErrorDetailsView", "RemoteConnectionStatusView", "RemoteDirEntry",
+  "RemoteFilePreview", "RemoteFingerprintView", "RemoteForwardInput", "RemoteForwardView",
+  "RemoteHostInput", "RemoteHostView", "RemoteKnownHostLocationView", "RemoteSecretPromptView",
+  "RemoteServerView", "RemoteWriteResult",
 ]);
 
 function checkModelsNamespaceRegistry(problems) {
@@ -299,24 +316,31 @@ function checkModelsNamespaceRegistry(problems) {
       );
     }
   }
-  const sv = namespaces.settingsview;
-  if (sv) {
-    for (const cls of sv) {
-      if (!SETTINGSVIEW_NAMESPACE_REGISTRY.has(cls)) {
+  // Per-namespace whitelist + main 反影锁（tl2070 泛化：settingsview 先例机制
+  // 覆盖所有登记过漂移的命名空间）。
+  const namespaceRegistries = {
+    settingsview: SETTINGSVIEW_NAMESPACE_REGISTRY,
+    desktopremote: DESKTOPREMOTE_NAMESPACE_REGISTRY,
+  };
+  for (const [ns, registry] of Object.entries(namespaceRegistries)) {
+    const got = namespaces[ns];
+    if (!got) continue; // missing-namespace already reported above
+    for (const cls of got) {
+      if (!registry.has(cls)) {
         problems.push(
-          `models.ts namespace registry: class settingsview.${cls} is not in SETTINGSVIEW_NAMESPACE_REGISTRY - extend the registry explicitly in the same change or fix the type's home package`,
+          `models.ts namespace registry: class ${ns}.${cls} is not in the ${ns} registry - extend the registry explicitly in the same change or fix the type's home package`,
         );
       }
     }
-    for (const cls of SETTINGSVIEW_NAMESPACE_REGISTRY) {
-      if (!sv.has(cls)) {
+    for (const cls of registry) {
+      if (!got.has(cls)) {
         problems.push(
-          `models.ts namespace registry: registered class settingsview.${cls} is missing from models.ts - the registered drift regressed; run \`wails generate module\``,
+          `models.ts namespace registry: registered class ${ns}.${cls} is missing from models.ts - the registered drift regressed; run \`wails generate module\``,
         );
       }
       if (namespaces.main && namespaces.main.has(cls)) {
         problems.push(
-          `models.ts namespace registry: class ${cls} is declared in BOTH main and settingsview namespaces - a shadowing type exists in package main; remove it (aliases in settingsview_shims.go are the sanctioned root-side form)`,
+          `models.ts namespace registry: class ${cls} is declared in BOTH main and ${ns} namespaces - a shadowing type exists in package main; remove it (aliases in the root shims file are the sanctioned root-side form)`,
         );
       }
     }

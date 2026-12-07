@@ -229,7 +229,7 @@ func TestRemoteResumeReplayStopsAfterLaterSessionAdoption(t *testing.T) {
 			}
 		}
 	}
-	route := remoteTabProvisionalResume{targetPath: targetPath, previousPath: oldPath, active: true}
+	route := remoteTabProvisionalResume{TargetPath: targetPath, PreviousPath: oldPath, Active: true}
 	resumeDone := make(chan struct{})
 	go func() {
 		a.publishRemoteTabResumeReady(tab.Id, tab, client, tab.Gen, route)
@@ -301,7 +301,7 @@ func TestRemoteResumeReplaysPromptArrivingDuringDrain(t *testing.T) {
 	}
 	done := make(chan struct{})
 	go func() {
-		a.publishRemoteTabResumeReady(tab.Id, tab, client, tab.Gen, remoteTabProvisionalResume{targetPath: targetPath, active: true})
+		a.publishRemoteTabResumeReady(tab.Id, tab, client, tab.Gen, remoteTabProvisionalResume{TargetPath: targetPath, Active: true})
 		close(done)
 	}()
 	select {
@@ -318,7 +318,7 @@ func TestRemoteResumeReplaysPromptArrivingDuringDrain(t *testing.T) {
 		t.Fatalf("snapshot pending events = %d, want 0", snapshotPending)
 	}
 	approval := json.RawMessage(`{"kind":"approval_request","approval":{"id":"during-drain"},"sessionPath":"/sessions/target.jsonl","sessionCurrent":true}`)
-	if !a.bufferRemoteTabResumeFrame(tab.Id, tab.Gen, targetPath, "approval_request", approval) {
+	if !a.registry.BufferTabResumeFrame(tab.Id, tab.Gen, targetPath, "approval_request", approval) {
 		t.Fatal("prompt arriving during drain was not buffered")
 	}
 	close(release)
@@ -480,7 +480,7 @@ func TestRemoteRejectedResumeReconciliationWaitsForFramePublication(t *testing.T
 	}
 	reconcileDone := make(chan struct{})
 	go func() {
-		route := remoteTabProvisionalResume{targetPath: targetPath, previousPath: previousPath, active: true}
+		route := remoteTabProvisionalResume{TargetPath: targetPath, PreviousPath: previousPath, Active: true}
 		a.reconcileRemoteTabRejectedResume(tab.Id, tab, client, tab.Gen, route, serveSessionEntry{Path: authoritativePath}, errors.New("resume response lost"))
 		close(reconcileDone)
 	}()
@@ -532,7 +532,7 @@ func TestRemoteRejectedResumeReconciliationCannotOverwriteNewerAdoption(t *testi
 	// before its caller acquired the route/publication mutex.
 	a.adoptRemoteTabFrameCurrent(tab.Id, tab.Gen, newerPath, true)
 	eventsBefore := len(log.recorded())
-	route := remoteTabProvisionalResume{targetPath: targetPath, previousPath: previousPath, active: true}
+	route := remoteTabProvisionalResume{TargetPath: targetPath, PreviousPath: previousPath, Active: true}
 	a.reconcileRemoteTabRejectedResume(tab.Id, tab, client, tab.Gen, route, serveSessionEntry{Path: staleAuthoritativePath}, errors.New("resume response lost"))
 	a.registry.Mu.Lock()
 	currentPath := tab.Routing.CurrentPath
@@ -557,8 +557,8 @@ func TestRemoteRejectedResumeReconcilesReselectedCurrentSession(t *testing.T) {
 	log := &eventLog{}
 	a := newAppWithRemoteRegistry(map[string]*remoteTab{tab.Id: tab})
 	a.remoteEventHook = log.add
-	route := a.beginRemoteTabProvisionalResume(tab.Id, tab, client, tab.Gen, currentPath)
-	if route.active || route.pathRevision != 9 {
+	route := a.registry.BeginTabProvisionalResume(tab.Id, tab, client, tab.Gen, currentPath)
+	if route.Active || route.PathRevision != 9 {
 		t.Fatalf("reselection route = %+v, want inactive revision 9", route)
 	}
 	a.reconcileRemoteTabRejectedResume(tab.Id, tab, client, tab.Gen, route, serveSessionEntry{Path: authoritativePath}, errors.New("resume response lost"))
@@ -586,7 +586,7 @@ func TestRemoteRejectedResumeRollbackCannotMarkNewerRouteErrored(t *testing.T) {
 	log := &eventLog{}
 	a := newAppWithRemoteRegistry(map[string]*remoteTab{tab.Id: tab})
 	a.remoteEventHook = log.add
-	route := a.beginRemoteTabProvisionalResume(tab.Id, tab, client, tab.Gen, targetPath)
+	route := a.registry.BeginTabProvisionalResume(tab.Id, tab, client, tab.Gen, targetPath)
 	a.adoptRemoteTabFrameCurrent(tab.Id, tab.Gen, newerPath, true)
 	eventsBefore := len(log.recorded())
 	a.reconcileRemoteTabRejectedResume(tab.Id, tab, client, tab.Gen, route, serveSessionEntry{Path: previousPath}, errors.New("resume response lost"))
@@ -611,9 +611,9 @@ func TestRemoteReselectionSuccessCannotOverwriteNewerAdoption(t *testing.T) {
 		Routing: remoteTabSessionRouting{CurrentPath: previousPath, PathRevision: 3, Running: map[string]bool{}},
 	}
 	a := newAppWithRemoteRegistry(map[string]*remoteTab{tab.Id: tab})
-	route := a.beginRemoteTabProvisionalResume(tab.Id, tab, client, tab.Gen, previousPath)
+	route := a.registry.BeginTabProvisionalResume(tab.Id, tab, client, tab.Gen, previousPath)
 	a.adoptRemoteTabFrameCurrent(tab.Id, tab.Gen, newerPath, true)
-	if _, committed := a.commitRemoteTabResume(tab.Id, tab, client, tab.Gen, route, serveSessionEntry{Path: previousPath}, "Previous"); committed {
+	if _, committed := a.registry.CommitTabResume(tab.Id, tab, client, tab.Gen, route, serveSessionEntry{Path: previousPath}, "Previous"); committed {
 		t.Fatal("late reselection success overwrote a newer route")
 	}
 	a.registry.Mu.Lock()
@@ -648,7 +648,7 @@ func TestRemoteResumeCommitPublicationBlocksNewerAdoption(t *testing.T) {
 			})
 		}
 	}
-	route := remoteTabProvisionalResume{targetPath: targetPath, active: true}
+	route := remoteTabProvisionalResume{TargetPath: targetPath, Active: true}
 	resumeDone := make(chan bool, 1)
 	go func() {
 		resumeDone <- a.commitAndPublishRemoteTabResume(tab.Id, tab, client, tab.Gen, route, serveSessionEntry{Path: targetPath}, "Target")
@@ -699,7 +699,7 @@ func TestRemoteAttachResponseCannotOverwriteNewerAdoption(t *testing.T) {
 		Routing: remoteTabSessionRouting{CurrentPath: newerPath, PathRevision: 5, Running: map[string]bool{}},
 	}
 	a := newAppWithRemoteRegistry(map[string]*remoteTab{tab.Id: tab})
-	committed := a.commitRemoteTabAttachResponse(tab.Id, tab, tab.Gen, 4, serveSessionEntry{
+	committed := a.registry.CommitTabAttachResponse(tab.Id, tab, tab.Gen, 4, serveSessionEntry{
 		Name: "response", Path: responsePath, Title: "Stale response",
 	}, false)
 	if committed {
@@ -736,6 +736,12 @@ func TestExternalSessionAdoptionResetsAndSeedsForegroundRuntime(t *testing.T) {
 	}
 }
 
+// The revived-open contract moved to async bootstrap (tl2073 A1, replacing
+// the retired "snapshot failed" hard-failure contract): OpenRemoteProjectTab
+// succeeds immediately, commits the requested identity only after the
+// single-surface visibility transaction, and a bootstrap failure leaves the
+// serve untouched (no client/pump attached) so retrying the navigation is
+// safe (binds_remote.go OpenRemoteProjectTab comment).
 func TestRevivedSessionSelectionWaitsForVisibilityCommit(t *testing.T) {
 	seedBridgeTestHost(t, "box")
 	if err := editUserConfig(func(c *config.Config) error { return c.SetDesktopLayoutStyle("workbench") }); err != nil {
@@ -750,20 +756,56 @@ func TestRevivedSessionSelectionWaitsForVisibilityCommit(t *testing.T) {
 		Routing:    remoteTabSessionRouting{CurrentPath: oldPath, Running: map[string]bool{}},
 	}
 	a := newAppWithRemoteRegistry(map[string]*remoteTab{remote.Id: remote})
+	cleanupRemoteTabPumps(t, a)
 	a.registry.Layout.ActiveID = remote.Id
 	a.registry.Layout.Order = []string{remote.Id}
-	_, err := a.OpenRemoteProjectTab("box", "~/app", RemoteTabOpenOptions{
+	// Deterministic async bootstrap: reachable host, unreachable serve.
+	kernel := &fakeRemoteKernel{
+		statuses:  []RemoteConnectionStatusView{{HostID: "box", State: "connected"}},
+		ensureErr: errors.New("serve unreachable"),
+	}
+	a.remoteRuntime = kernel
+	meta, err := a.OpenRemoteProjectTab("box", "~/app", RemoteTabOpenOptions{
 		SessionName: "target", SessionPath: targetPath, SessionTitle: "Target title",
 	})
-	if err == nil || !strings.Contains(err.Error(), "snapshot failed") {
-		t.Fatalf("revived open error = %v, want visibility snapshot failure", err)
+	if err != nil {
+		t.Fatalf("revived open = %v, want success under the async bootstrap contract", err)
 	}
+	if meta.ID != remote.Id {
+		t.Fatalf("revived open returned tab %q, want reused %q", meta.ID, remote.Id)
+	}
+	if kernel.ensureCalls != 1 {
+		t.Fatalf("EnsureServer calls = %d, want 1 (bootstrap runs in the background)", kernel.ensureCalls)
+	}
+	// A failed bootstrap lands the tab in error without ever attaching a serve
+	// client. The requested identity stays committed (the visibility
+	// transaction succeeded before bootstrap started), so the navigation is
+	// safely retryable against the untouched serve session.
+	waitForTabState(t, a, remote.Id, "error")
 	a.registry.Mu.Lock()
-	state, name, sessionPath := remote.State, remote.Session.Name, remote.Session.Path
+	name, sessionPath := remote.Session.Name, remote.Session.Path
 	route, title := remote.Routing.CurrentPath, remote.TopicTitle
+	client, errText := remote.Client, remote.Err
 	a.registry.Mu.Unlock()
-	if state != "disconnected" || name != "old" || sessionPath != oldPath || route != oldPath || title != "Old title" {
-		t.Fatalf("failed visibility commit changed revived shell: state=%q name=%q session=%q route=%q title=%q", state, name, sessionPath, route, title)
+	if name != "target" || sessionPath != targetPath || route != targetPath || title != "Target title" {
+		t.Fatalf("failed bootstrap dropped the committed selection: name=%q session=%q route=%q title=%q", name, sessionPath, route, title)
+	}
+	if client != nil {
+		t.Fatal("failed bootstrap attached a serve client; the failed open would not be retry-safe")
+	}
+	if !strings.Contains(errText, "serve unreachable") {
+		t.Fatalf("bootstrap failure surfaced %q, want the serve error", errText)
+	}
+	// Retrying the same open after the failure must succeed with a fresh shell
+	// (the errored one is retired), never resurfacing the old failure.
+	meta2, err := a.OpenRemoteProjectTab("box", "~/app", RemoteTabOpenOptions{
+		SessionName: "target", SessionPath: targetPath, SessionTitle: "Target title",
+	})
+	if err != nil {
+		t.Fatalf("retry open after bootstrap failure = %v, want success", err)
+	}
+	if meta2.ID == remote.Id {
+		t.Fatal("retry reused the errored shell; want a fresh shell")
 	}
 }
 

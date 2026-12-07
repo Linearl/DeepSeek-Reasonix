@@ -20,8 +20,8 @@ import (
 )
 
 func TestReloadServeProvidersCancelsBusyTurn(t *testing.T) {
-	if remoteProviderReloadTimeout <= jobs.DefaultTeardownGrace {
-		t.Fatalf("provider reload timeout = %s, want more than teardown grace", remoteProviderReloadTimeout)
+	if desktopremote.RemoteProviderReloadTimeout <= jobs.DefaultTeardownGrace {
+		t.Fatalf("provider reload timeout = %s, want more than teardown grace", desktopremote.RemoteProviderReloadTimeout)
 	}
 	var mu sync.Mutex
 	canceled := false
@@ -66,14 +66,12 @@ func TestReloadServeProvidersCancelsBusyTurn(t *testing.T) {
 	srv := httptest.NewServer(mux)
 	defer srv.Close()
 
-	mgr := newDesktopRemoteManager(newBareApp())
-	mgr.mu.Lock()
-	mgr.hosts["box"] = &managedHost{serves: map[string]*serveEntry{
-		"ws": {view: RemoteServerView{LocalURL: srv.URL + "/"}, token: "tok"},
-	}}
-	mgr.mu.Unlock()
+	mgr := newDesktopRemoteManager(appRemoteEventSink{a: newBareApp()})
+		mgr.SetManagedHostForTest("box", &managedHost{Serves: map[string]*serveEntry{
+		"ws": {View: RemoteServerView{LocalURL: srv.URL + "/"}, Token: "tok"},
+	}})
 
-	if ok := mgr.reloadServeProviders(context.Background(), mgr.hosts["box"], "box", "ws", srv.URL+"/", "tok"); !ok {
+	if ok := mgr.ReloadServeProviders(context.Background(), mgr.ManagedHostByID("box"), "box", "ws", srv.URL+"/", "tok"); !ok {
 		t.Fatal("reloadServeProviders = false, want true after cancel + retry")
 	}
 	mu.Lock()
@@ -84,19 +82,19 @@ func TestReloadServeProvidersCancelsBusyTurn(t *testing.T) {
 }
 
 func TestCredentialProviderReloadBudgetScalesWithTrackedServes(t *testing.T) {
-	if got, want := credentialProviderReloadBudget(4), 4*remoteProviderReloadTimeout; got != want {
+	if got, want := desktopremote.CredentialProviderReloadBudget(4), 4*desktopremote.RemoteProviderReloadTimeout; got != want {
 		t.Fatalf("four-target reload budget = %s, want %s", got, want)
 	}
-	if got := credentialProviderReloadBudget(0); got != remoteProviderReloadTimeout {
-		t.Fatalf("empty-target reload budget = %s, want one-target floor %s", got, remoteProviderReloadTimeout)
+	if got := desktopremote.CredentialProviderReloadBudget(0); got != desktopremote.RemoteProviderReloadTimeout {
+		t.Fatalf("empty-target reload budget = %s, want one-target floor %s", got, desktopremote.RemoteProviderReloadTimeout)
 	}
 }
 
 func TestCredentialProviderHealBudgetScalesWithTrackedWorkspaces(t *testing.T) {
-	if got, want := credentialProviderHealBudget(4), 4*30*time.Second; got != want {
+	if got, want := desktopremote.CredentialProviderHealBudget(4), 4*30*time.Second; got != want {
 		t.Fatalf("four-workspace heal budget = %s, want %s", got, want)
 	}
-	if got := credentialProviderHealBudget(0); got != 30*time.Second {
+	if got := desktopremote.CredentialProviderHealBudget(0); got != 30*time.Second {
 		t.Fatalf("empty-workspace heal budget = %s, want one-workspace floor", got)
 	}
 }
@@ -108,11 +106,11 @@ func TestReloadServeProvidersRejectsReplacedHostGeneration(t *testing.T) {
 	mux.HandleFunc("POST /providers/reload", func(w http.ResponseWriter, _ *http.Request) { reloadCalls++; w.WriteHeader(http.StatusNoContent) })
 	srv := httptest.NewServer(mux)
 	defer srv.Close()
-	mgr := newDesktopRemoteManager(newBareApp())
-	old := &managedHost{serves: map[string]*serveEntry{"ws": {view: RemoteServerView{LocalURL: srv.URL}, token: "old"}}}
-	mgr.hosts["box"] = old
-	mgr.hosts["box"] = &managedHost{serves: map[string]*serveEntry{"ws": {view: RemoteServerView{LocalURL: srv.URL}, token: "new"}}}
-	if mgr.reloadServeProviders(context.Background(), old, "box", "ws", "", "") {
+	mgr := newDesktopRemoteManager(appRemoteEventSink{a: newBareApp()})
+	old := &managedHost{Serves: map[string]*serveEntry{"ws": {View: RemoteServerView{LocalURL: srv.URL}, Token: "old"}}}
+	mgr.SetManagedHostForTest("box", old)
+	mgr.SetManagedHostForTest("box", &managedHost{Serves: map[string]*serveEntry{"ws": {View: RemoteServerView{LocalURL: srv.URL}, Token: "new"}}})
+	if mgr.ReloadServeProviders(context.Background(), old, "box", "ws", "", "") {
 		t.Fatal("obsolete host generation reloaded replacement serves")
 	}
 	if reloadCalls != 0 {
@@ -123,25 +121,25 @@ func TestReloadServeProvidersRejectsReplacedHostGeneration(t *testing.T) {
 func TestCredentialChannelDecision(t *testing.T) {
 	cases := []struct {
 		name string
-		d    credentialChannelDecision
+		d    desktopremote.CredentialChannelDecision
 		want bool
 	}{
-		{"healthy", credentialChannelDecision{HasForward: true, ForwardPort: 41000, HealedPort: 41000, ProbeOK: true}, false},
-		{"no forward", credentialChannelDecision{}, true},
-		{"probe dead", credentialChannelDecision{HasForward: true, ForwardPort: 41000, HealedPort: 41000}, true},
-		{"never healed", credentialChannelDecision{HasForward: true, ForwardPort: 41000, ProbeOK: true}, true},
-		{"port rebound", credentialChannelDecision{HasForward: true, ForwardPort: 42000, HealedPort: 41000, ProbeOK: true}, true},
+		{"healthy", desktopremote.CredentialChannelDecision{HasForward: true, ForwardPort: 41000, HealedPort: 41000, ProbeOK: true}, false},
+		{"no forward", desktopremote.CredentialChannelDecision{}, true},
+		{"probe dead", desktopremote.CredentialChannelDecision{HasForward: true, ForwardPort: 41000, HealedPort: 41000}, true},
+		{"never healed", desktopremote.CredentialChannelDecision{HasForward: true, ForwardPort: 41000, ProbeOK: true}, true},
+		{"port rebound", desktopremote.CredentialChannelDecision{HasForward: true, ForwardPort: 42000, HealedPort: 41000, ProbeOK: true}, true},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
-			if got := tc.d.needsHeal(); got != tc.want {
+			if got := tc.d.NeedsHeal(); got != tc.want {
 				t.Fatalf("needsHeal=%v, want %v", got, tc.want)
 			}
 		})
 	}
 	for state, want := range map[string]bool{"connected": true, "degraded": true, "connecting": false, "error": false} {
-		if got := credentialWatchdogEligibleState(state); got != want {
-			t.Fatalf("credentialWatchdogEligibleState(%q)=%v, want %v", state, got, want)
+		if got := desktopremote.CredentialWatchdogEligibleState(state); got != want {
+			t.Fatalf("desktopremote.CredentialWatchdogEligibleState(%q)=%v, want %v", state, got, want)
 		}
 	}
 }
@@ -221,7 +219,7 @@ func (f *fakeRemoteKernel) ResolveHostKey(hostID string, accept bool) error {
 }
 func (f *fakeRemoteKernel) ResolveSecret(hostID, promptID, secret string, accept bool) error {
 	f.secretPromptIDs = append(f.secretPromptIDs, promptID)
-	f.secretCalls = append(f.secretCalls, remoteSecretAnswer{secret: secret, accept: accept})
+	f.secretCalls = append(f.secretCalls, remoteSecretAnswer{Secret: secret, Accept: accept})
 	return nil
 }
 func (f *fakeRemoteKernel) ListDir(context.Context, string, string) ([]RemoteDirEntry, error) {
@@ -334,7 +332,7 @@ func TestConfirmRemoteSecretDelegatesWithoutPersisting(t *testing.T) {
 	if err := a.ConfirmRemoteSecret("box", "prompt-7", "one-shot-secret", true); err != nil {
 		t.Fatal(err)
 	}
-	if len(fake.secretCalls) != 1 || fake.secretCalls[0].secret != "one-shot-secret" || !fake.secretCalls[0].accept || fake.secretPromptIDs[0] != "prompt-7" {
+	if len(fake.secretCalls) != 1 || fake.secretCalls[0].Secret != "one-shot-secret" || !fake.secretCalls[0].Accept || fake.secretPromptIDs[0] != "prompt-7" {
 		t.Fatalf("secret calls = %+v", fake.secretCalls)
 	}
 }
@@ -385,7 +383,7 @@ func TestUpdateHostPreservesHiddenFields(t *testing.T) {
 	t.Setenv("REASONIX_HOME", home)
 	t.Setenv("HOME", home)
 
-	mgr := newDesktopRemoteManager(newBareApp())
+	mgr := newDesktopRemoteManager(appRemoteEventSink{a: newBareApp()})
 	// Seed a host with credential refs + a forward via the kernel config API.
 	if err := editUserConfig(func(c *config.Config) error {
 		return c.UpsertRemoteHost(config.RemoteHostEntry{
@@ -435,11 +433,11 @@ func TestUpdateHostStopsCredentialWatchdogWhenLocalProxyDisabled(t *testing.T) {
 	}
 
 	watchCtx, cancel := context.WithCancel(context.Background())
-	mgr := newDesktopRemoteManager(newBareApp())
+	mgr := newDesktopRemoteManager(appRemoteEventSink{a: newBareApp()})
 	mh := &managedHost{}
-	mh.credWatch.cancel = cancel
-	mh.credWatch.workspace = "/srv/app"
-	mgr.hosts["box"] = mh
+	mh.CredWatch.Cancel = cancel
+	mh.CredWatch.Workspace = "/srv/app"
+	mgr.SetManagedHostForTest("box", mh)
 
 	if _, err := mgr.UpdateHost("box", RemoteHostInput{
 		Label: "box", Host: "10.0.0.9", Port: 22, User: "dev", ServeInstall: "auto", CredentialMode: "remote",
@@ -451,10 +449,10 @@ func TestUpdateHostStopsCredentialWatchdogWhenLocalProxyDisabled(t *testing.T) {
 	default:
 		t.Fatal("credential watchdog remained active after local-proxy was disabled")
 	}
-	mh.credWatch.mu.Lock()
-	defer mh.credWatch.mu.Unlock()
-	if mh.credWatch.cancel != nil || mh.credWatch.workspace != "" {
-		t.Fatalf("credential watchdog state = cancel:%v workspace:%q, want stopped", mh.credWatch.cancel != nil, mh.credWatch.workspace)
+	mh.CredWatch.Mu.Lock()
+	defer mh.CredWatch.Mu.Unlock()
+	if mh.CredWatch.Cancel != nil || mh.CredWatch.Workspace != "" {
+		t.Fatalf("credential watchdog state = Cancel:%v workspace:%q, want stopped", mh.CredWatch.Cancel != nil, mh.CredWatch.Workspace)
 	}
 }
 
@@ -472,7 +470,7 @@ func TestSSHConfigReimportPreservesReasonixSettings(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	mgr := newDesktopRemoteManager(newBareApp())
+	mgr := newDesktopRemoteManager(appRemoteEventSink{a: newBareApp()})
 	if _, err := mgr.AddHost(RemoteHostInput{
 		Label: "box", Host: "box", UseSSHConfig: true, PreserveExistingSettings: true,
 	}); err != nil {
@@ -499,7 +497,7 @@ func TestRemoteHostCredentialsStayOutOfConfigAndCanBeCleared(t *testing.T) {
 	t.Setenv("REASONIX_HOME", home)
 	t.Setenv("HOME", home)
 
-	mgr := newDesktopRemoteManager(newBareApp())
+	mgr := newDesktopRemoteManager(appRemoteEventSink{a: newBareApp()})
 	in := RemoteHostInput{
 		Label: "secure-box", Host: "10.0.0.12", Port: 22, User: "dev", ServeInstall: "auto",
 		Password: "server-password", KeyPassphrase: "private-key-passphrase",
@@ -591,7 +589,7 @@ func TestClearRemoteHostCredentialDoesNotDeleteUserManagedEnv(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	mgr := newDesktopRemoteManager(newBareApp())
+	mgr := newDesktopRemoteManager(appRemoteEventSink{a: newBareApp()})
 	if _, err := mgr.UpdateHost("shared-box", RemoteHostInput{
 		Label: "shared-box", Host: "10.0.0.15", Port: 22, User: "dev", ServeInstall: "auto", ClearPassword: true,
 	}); err != nil {
@@ -615,7 +613,7 @@ func TestRemoteHostCredentialWriteRollsBackOnFailure(t *testing.T) {
 	t.Setenv("REASONIX_HOME", home)
 	t.Setenv("HOME", home)
 
-	mgr := newDesktopRemoteManager(newBareApp())
+	mgr := newDesktopRemoteManager(appRemoteEventSink{a: newBareApp()})
 	_, err := mgr.AddHost(RemoteHostInput{
 		Label: "rollback-box", Host: "10.0.0.19", Port: 22, User: "dev", ServeInstall: "auto",
 		Password: "must-not-remain", KeyPassphrase: "invalid\npassphrase",
@@ -648,7 +646,7 @@ func TestScanSSHConfigReturnsNonNil(t *testing.T) {
 	t.Setenv("REASONIX_HOME", home)
 	t.Setenv("HOME", home) // no ~/.ssh/config here => empty result
 	t.Setenv("USERPROFILE", home)
-	mgr := newDesktopRemoteManager(newBareApp())
+	mgr := newDesktopRemoteManager(appRemoteEventSink{a: newBareApp()})
 	out, err := mgr.ScanSSHConfig()
 	if err != nil {
 		t.Fatalf("ScanSSHConfig: %v", err)
@@ -671,7 +669,7 @@ func TestScanSSHConfigPreservesAliasInsteadOfSnapshottingEffectiveFields(t *test
 	if err := os.WriteFile(filepath.Join(sshDir, "config"), []byte(configBody), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	mgr := newDesktopRemoteManager(newBareApp())
+	mgr := newDesktopRemoteManager(appRemoteEventSink{a: newBareApp()})
 	out, err := mgr.ScanSSHConfig()
 	if err != nil {
 		t.Fatal(err)

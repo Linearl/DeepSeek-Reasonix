@@ -72,6 +72,9 @@ func TestIsSessionTranscriptName(t *testing.T) {
 		{"session.jsonl", true},
 		{"session.events.jsonl", false},
 		{"session.turns.jsonl", false},
+		// tl2073 B1：历史大写拼写同判 sidecar（Windows 大小写不敏感 FS 上与真
+		// sidecar 同文件，漏排会以主转录身份遮蔽父会话）。
+		{"session.Turns.jsonl", false},
 		{"session.conflicts.jsonl", false},
 		{"session.repairlog.jsonl", false},
 		{"session.guardian.jsonl", false},

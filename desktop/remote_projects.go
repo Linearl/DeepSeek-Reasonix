@@ -2,17 +2,13 @@ package main
 
 import (
 	"fmt"
-	"sync/atomic"
 	"time"
-
 )
 
-// remoteTabModelSeq stamps every remote-tab model assignment; the credential
-// proxy uses the stamps to resolve "most recently set" without relying on map
-// iteration order.
-var remoteTabModelSeq atomic.Uint64
-
 // ── View structs mirrored in frontend/src/lib/types.ts ──
+// （RemoteTabOpenOptions 已随 tl2070 波1 ①a 迁 internal/desktop/remote，
+// main 经 remote_shims.go 别名引用；remoteTabModelSeq 同批迁包为
+// desktopremote.NextTabModelSeq）
 
 type RemoteProjectView struct {
 	HostID    string `json:"hostId"`
@@ -24,43 +20,7 @@ type RemoteProjectView struct {
 	Merged bool `json:"merged,omitempty"`
 }
 
-// RemoteTabOpenOptions mirrors the frontend opts bag: NewSession lands the
-// tab in a fresh serve session; SessionName resumes a listed one.
-type RemoteTabOpenOptions struct {
-	NewSession   bool   `json:"newSession,omitempty"`
-	SessionName  string `json:"sessionName,omitempty"`
-	SessionPath  string `json:"sessionPath,omitempty"`
-	SessionTitle string `json:"sessionTitle,omitempty"`
-}
-
 // ── Remote project tabs ──
-
-
-
-
-
-
-
-
-
-// removeRemoteTabOrderID drops one id from the remote strip order.
-func removeRemoteTabOrderID(order []string, id string) []string {
-	out := order[:0]
-	for _, existing := range order {
-		if existing != id {
-			out = append(out, existing)
-		}
-	}
-	return out
-}
-
-
-
-
-
-
-
-
 
 // waitForRemoteHost polls the kernel until the host is usable. The frontend
 // has waitForRemoteConnection over status events; this is the same contract

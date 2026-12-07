@@ -1,9 +1,14 @@
-package main
+package desktopremote
+
+// snapshot.go — tl2070 波1：tab 快照/status 投影状态机自 main
+// （remote_tab_snapshot.go + remote_runtime_wire.go 的 UnmarshalJSON）迁入。
+// RemoteTabSnapshot 是绑定面 wire 类型（①a 漂移：main 留别名）。
 
 import (
 	"bytes"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"strings"
 	"time"
 
@@ -11,11 +16,11 @@ import (
 	"reasonix/internal/event"
 )
 
-// errRemoteTabStatusSuperseded marks the benign lost race where a /status
+// ErrTabStatusSuperseded marks the benign lost race where a /status
 // response lands after SSE-derived runtime state already advanced the tab
 // revision. Adoption was correctly skipped; callers (watchdog, close policy)
 // merely skip the snapshot instead of surfacing a crash.
-var errRemoteTabStatusSuperseded = errors.New("status was superseded by newer runtime state")
+var ErrTabStatusSuperseded = errors.New("status was superseded by newer runtime state")
 
 type RemoteTabSnapshot struct {
 	History       json.RawMessage   `json:"history"`
@@ -28,9 +33,9 @@ type RemoteTabSnapshot struct {
 	PendingEvents []json.RawMessage `json:"pendingEvents,omitempty"`
 }
 
-// sanitizeRemoteHistory keeps older Serve builds from leaking provider-only
+// SanitizeRemoteHistory keeps older Serve builds from leaking provider-only
 // transient blocks into the desktop transcript.
-func sanitizeRemoteHistory(body []byte) []byte {
+func SanitizeRemoteHistory(body []byte) []byte {
 	var rows []map[string]json.RawMessage
 	if json.Unmarshal(body, &rows) != nil {
 		return body
@@ -63,17 +68,7 @@ func sanitizeRemoteHistory(body []byte) []byte {
 	return bytes.TrimSpace(out.Bytes())
 }
 
-
-
-
-
-
-
-
-
-
-
-type remoteTabStatusPayload struct {
+type TabStatusPayload struct {
 	RuntimeState    *event.RuntimeStateSnapshot `json:"runtimeState"`
 	SessionName     string                      `json:"sessionName"`
 	SessionPath     string                      `json:"sessionPath"`
@@ -87,11 +82,9 @@ type remoteTabStatusPayload struct {
 	TakenOver *bool `json:"takenOver"`
 }
 
-
-
-func applyRemoteTabStatusPayload(tab *remoteTab, payload remoteTabStatusPayload) {
-	if payload.RuntimeState != nil && validRuntimeState(*payload.RuntimeState) {
-		acceptRemoteRuntimeStateLocked(tab, payload.SessionPath, *payload.RuntimeState, true)
+func ApplyTabStatusPayload(tab *Tab, payload TabStatusPayload) {
+	if payload.RuntimeState != nil && ValidRuntimeState(*payload.RuntimeState) {
+		AcceptRuntimeStateLocked(tab, payload.SessionPath, *payload.RuntimeState, true)
 		payload.Running, payload.PendingPrompt, payload.BackgroundJobs, payload.CancelRequested, payload.Cancellable = nil, nil, nil, nil, nil
 	} else if payload.RuntimeState == nil && payload.Running != nil {
 		// An actual legacy status confirms only its selected session. Never
@@ -138,10 +131,50 @@ func applyRemoteTabStatusPayload(tab *remoteTab, payload remoteTabStatusPayload)
 	}
 }
 
-func remoteTabReadyBarrier(tab *remoteTab, pathChanged bool) bool {
+func TabReadyBarrier(tab *Tab, pathChanged bool) bool {
 	return pathChanged && tab != nil && tab.State == "ready"
 }
 
+// Decode before converting to value fields: missing false/zero facts are not
+// observations of an idle runtime. Unknown extension fields remain compatible.
+func DecodeRuntimeState(data json.RawMessage) (event.RuntimeStateSnapshot, error) {
+	var fields map[string]json.RawMessage
+	var state event.RuntimeStateSnapshot
+	if err := json.Unmarshal(data, &fields); err != nil {
+		return state, err
+	}
+	for _, key := range []string{"schemaVersion", "runtimeEpoch", "revision", "phase", "running", "pendingPrompt", "cancelRequested", "cancellable", "backgroundJobs"} {
+		value, found := fields[key]
+		if !found || bytes.Equal(bytes.TrimSpace(value), []byte("null")) {
+			return state, fmt.Errorf("runtime state missing %s", key)
+		}
+	}
+	if err := json.Unmarshal(data, &state); err != nil {
+		return state, err
+	}
+	if !ValidRuntimeState(state) {
+		return state, fmt.Errorf("invalid runtime state")
+	}
+	return state, nil
+}
 
-
-
+func (p *TabStatusPayload) UnmarshalJSON(data []byte) error {
+	type plain TabStatusPayload
+	var wire struct {
+		*plain
+		State json.RawMessage `json:"runtimeState"`
+	}
+	wire.plain = (*plain)(p)
+	if err := json.Unmarshal(data, &wire); err != nil {
+		return err
+	}
+	if len(wire.State) == 0 {
+		return nil
+	}
+	state, err := DecodeRuntimeState(wire.State)
+	if err != nil {
+		return err
+	}
+	p.RuntimeState = &state
+	return nil
+}

@@ -692,7 +692,7 @@ func TestEnterRemoteSessionPathReturnsSpectatorMountSynchronously(t *testing.T) 
 		Routing: remoteTabSessionRouting{CurrentPath: path, Running: map[string]bool{}},
 	}
 	app := newAppWithRemoteRegistry(map[string]*remoteTab{tab.Id: tab})
-	if !app.commitRemoteTabAttachResponse(tab.Id, tab, tab.Gen, tab.Routing.PathRevision, target, false) {
+	if !app.registry.CommitTabAttachResponse(tab.Id, tab, tab.Gen, tab.Routing.PathRevision, target, false) {
 		t.Fatal("spectator attach response was not committed")
 	}
 	if !tab.Session.TakenOver {
@@ -708,8 +708,8 @@ func TestRemoteTabResumeCommitsSpectatorBeforeReady(t *testing.T) {
 		Routing: remoteTabSessionRouting{CurrentPath: path, Running: map[string]bool{}},
 	}
 	app := newAppWithRemoteRegistry(map[string]*remoteTab{tab.Id: tab})
-	route := remoteTabProvisionalResume{targetPath: path, pathRevision: tab.Routing.PathRevision}
-	meta, committed := app.commitRemoteTabResume(tab.Id, tab, client, tab.Gen, route, serveSessionEntry{Path: path, TakenOver: true}, "Taken over")
+	route := remoteTabProvisionalResume{TargetPath: path, PathRevision: tab.Routing.PathRevision}
+	meta, committed := app.registry.CommitTabResume(tab.Id, tab, client, tab.Gen, route, serveSessionEntry{Path: path, TakenOver: true}, "Taken over")
 	if !committed || !tab.Session.TakenOver || !meta.TakenOver || !meta.ReadOnly {
 		t.Fatalf("resume spectator commit = committed=%v tab=%v meta=%+v", committed, tab.Session.TakenOver, meta)
 	}

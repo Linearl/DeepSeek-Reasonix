@@ -332,7 +332,7 @@ func TestRemoteRuntimeStateDisconnectPreservesWorkAndReconnectAdoptsEpoch(t *tes
 	if len(disconnected.Sessions) != 1 || disconnected.Sessions[0].Freshness != "unknown" || disconnected.Sessions[0].State != old {
 		t.Fatalf("disconnect fabricated completion or trusted stale work: %+v", disconnected)
 	}
-	if _, _, _, err := a.remoteTabCommandTarget(tab.Id); err == nil {
+	if _, _, _, err := a.registry.TabCommandTarget(tab.Id); err == nil {
 		t.Fatal("disconnected session still accepts commands")
 	}
 	// Complete the authenticated connection generation; the state GET may

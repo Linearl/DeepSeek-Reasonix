@@ -124,13 +124,13 @@ func TestReadyTabRapidSelectionsRollbackToServeAuthoritativeSnapshot(t *testing.
 	a := newAppWithRemoteRegistry(map[string]*remoteTab{tab.Id: tab})
 
 	firstOpts := RemoteTabOpenOptions{SessionName: "first", SessionPath: firstPath, SessionTitle: "First"}
-	first := a.registerRemoteTabOpen(&remoteTab{Id: "unused-first", Ref: ref}, "Box", firstOpts)
-	if !a.commitRemoteTabOpenRegistration(&first, "Box", firstOpts) || tab.PendingSelection == nil {
+	first := a.registry.RegisterTabOpen(&remoteTab{Id: "unused-first", Ref: ref}, "Box", firstOpts)
+	if !a.registry.CommitTabOpenRegistration(&first, "Box", firstOpts) || tab.PendingSelection == nil {
 		t.Fatal("first ready selection was not retained until its resume started")
 	}
 	secondOpts := RemoteTabOpenOptions{SessionName: "second", SessionPath: secondPath, SessionTitle: "Second"}
-	second := a.registerRemoteTabOpen(&remoteTab{Id: "unused-second", Ref: ref}, "Box", secondOpts)
-	if !a.commitRemoteTabOpenRegistration(&second, "Box", secondOpts) {
+	second := a.registry.RegisterTabOpen(&remoteTab{Id: "unused-second", Ref: ref}, "Box", secondOpts)
+	if !a.registry.CommitTabOpenRegistration(&second, "Box", secondOpts) {
 		t.Fatal("second ready selection was not committed")
 	}
 	if second.PreviousSelection == nil || second.PreviousSelection.CurrentPath != oldPath {
@@ -187,8 +187,8 @@ func TestReadyTabInFlightSelectionsSerializeThroughDefinitiveRollback(t *testing
 	a := newAppWithRemoteRegistry(map[string]*remoteTab{tab.Id: tab})
 
 	firstOpts := RemoteTabOpenOptions{SessionName: "first", SessionPath: firstPath, SessionTitle: "First"}
-	first := a.registerRemoteTabOpen(&remoteTab{Id: "unused-first", Ref: ref}, "Box", firstOpts)
-	if !a.commitRemoteTabOpenRegistration(&first, "Box", firstOpts) {
+	first := a.registry.RegisterTabOpen(&remoteTab{Id: "unused-first", Ref: ref}, "Box", firstOpts)
+	if !a.registry.CommitTabOpenRegistration(&first, "Box", firstOpts) {
 		t.Fatal("first ready selection was not committed")
 	}
 	a.resumeRemoteTabOpenAsync(tab.Id, "first", firstPath, "First", first.PreviousSelection)
@@ -199,8 +199,8 @@ func TestReadyTabInFlightSelectionsSerializeThroughDefinitiveRollback(t *testing
 	}
 
 	secondOpts := RemoteTabOpenOptions{SessionName: "second", SessionPath: secondPath, SessionTitle: "Second"}
-	second := a.registerRemoteTabOpen(&remoteTab{Id: "unused-second", Ref: ref}, "Box", secondOpts)
-	if !a.commitRemoteTabOpenRegistration(&second, "Box", secondOpts) {
+	second := a.registry.RegisterTabOpen(&remoteTab{Id: "unused-second", Ref: ref}, "Box", secondOpts)
+	if !a.registry.CommitTabOpenRegistration(&second, "Box", secondOpts) {
 		t.Fatal("second selection was not queued")
 	}
 	a.registry.Mu.Lock()
@@ -319,8 +319,8 @@ func TestRemoteTabReadinessLossPreservesNewerQueuedSelection(t *testing.T) {
 		time.Sleep(time.Millisecond)
 	}
 	secondOpts := RemoteTabOpenOptions{SessionName: "second", SessionPath: secondPath, SessionTitle: "Second"}
-	second := a.registerRemoteTabOpen(&remoteTab{Id: "unused-second", Ref: ref}, "Box", secondOpts)
-	if !a.commitRemoteTabOpenRegistration(&second, "Box", secondOpts) {
+	second := a.registry.RegisterTabOpen(&remoteTab{Id: "unused-second", Ref: ref}, "Box", secondOpts)
+	if !a.registry.CommitTabOpenRegistration(&second, "Box", secondOpts) {
 		t.Fatal("newer selection was not queued")
 	}
 	a.registry.Mu.Lock()
@@ -422,8 +422,8 @@ func TestRemoteTabNewSessionRestoresRouteFromCommittedDeferredSelection(t *testi
 	}
 	a := newAppWithRemoteRegistry(map[string]*remoteTab{tab.Id: tab})
 	opts := RemoteTabOpenOptions{NewSession: true}
-	registration := a.registerRemoteTabOpen(&remoteTab{Id: "unused", Ref: ref}, "Box", opts)
-	if !a.commitRemoteTabOpenRegistration(&registration, "Box", opts) {
+	registration := a.registry.RegisterTabOpen(&remoteTab{Id: "unused", Ref: ref}, "Box", opts)
+	if !a.registry.CommitTabOpenRegistration(&registration, "Box", opts) {
 		t.Fatal("New Session did not reuse the reconnecting tab")
 	}
 	if tab.Session.Path != oldPath || tab.Routing.CurrentPath != oldPath || tab.PendingSelection == nil || !tab.PendingSelection.NewSession {

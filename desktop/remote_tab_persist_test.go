@@ -499,7 +499,7 @@ func TestRemoteTabMetasMarksOnlySelectedTabActive(t *testing.T) {
 		ActiveID:   "remote-2",
 		StripOrder: []string{"remote-1", "local-1", "remote-2"},
 	})
-	metas, active, order := a.remoteTabMetas([]string{"local-1"})
+	metas, active, order := a.registry.TabMetas([]string{"local-1"})
 	if active != "remote-2" || strings.Join(order, ",") != "remote-1,local-1,remote-2" {
 		t.Fatalf("active/order = %q / %v", active, order)
 	}
@@ -544,9 +544,9 @@ func TestRemoteStatusRefreshPublishesInactiveRuntimeMeta(t *testing.T) {
 		"remote-2": {Id: "remote-2", Ref: RemoteTabRef{HostID: "box", Workspace: "~/two"}},
 	}, appstate.RemoteTabLayoutState{ActiveID: "remote-2"})
 	a.remoteEventHook = log.add
-	statusSeq := a.reserveRemoteTabStatusSequence("remote-1", client, 4)
+	statusSeq := a.registry.ReserveTabStatusSequence("remote-1", client, 4)
 	a.recordRemoteTabSessionStatus("remote-1", client, 4, statusSeq, json.RawMessage(`{"running":true,"pendingPrompt":true,"backgroundJobs":3,"cancelRequested":true,"cancellable":true}`))
-	metas, _, _ := a.remoteTabMetas(nil)
+	metas, _, _ := a.registry.TabMetas(nil)
 	var got TabMeta
 	for _, meta := range metas {
 		if meta.ID == "remote-1" {
@@ -566,8 +566,8 @@ func TestRemoteStatusRefreshRejectsOutOfOrderSnapshot(t *testing.T) {
 	a := newAppWithRemoteRegistry(map[string]*remoteTab{
 		"remote-1": {Id: "remote-1", Client: client, Gen: 4},
 	})
-	older := a.reserveRemoteTabStatusSequence("remote-1", client, 4)
-	newer := a.reserveRemoteTabStatusSequence("remote-1", client, 4)
+	older := a.registry.ReserveTabStatusSequence("remote-1", client, 4)
+	newer := a.registry.ReserveTabStatusSequence("remote-1", client, 4)
 	a.recordRemoteTabSessionStatus("remote-1", client, 4, newer, json.RawMessage(`{"running":false,"pendingPrompt":false}`))
 	a.recordRemoteTabSessionStatus("remote-1", client, 4, older, json.RawMessage(`{"running":true,"pendingPrompt":true}`))
 	a.registry.Mu.Lock()
@@ -591,7 +591,7 @@ func TestRemoteTabStatusSupersededRaceReturnsSentinel(t *testing.T) {
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
 		// The serve streams a turn_started between reservation and recording:
 		// the frame handler advances the revision mid-poll.
-		a.reserveRemoteTabStatusSequence("remote-1", client, 4)
+		a.registry.ReserveTabStatusSequence("remote-1", client, 4)
 		w.Header().Set("Content-Type", "application/json")
 		_, _ = w.Write([]byte(`{"running":false,"pendingPrompt":false}`))
 	}))
@@ -617,7 +617,7 @@ func TestRemoteStatusRefreshRejectsSnapshotOlderThanTurnDone(t *testing.T) {
 	a := newAppWithRemoteRegistry(map[string]*remoteTab{
 		"remote-1": {Id: "remote-1", Client: client, Gen: 4, Runtime: remoteTabRuntimeState{Running: true}},
 	})
-	stale := a.reserveRemoteTabStatusSequence("remote-1", client, 4)
+	stale := a.registry.ReserveTabStatusSequence("remote-1", client, 4)
 	a.completeRemoteTabTurn("remote-1", 4)
 	a.recordRemoteTabSessionStatus("remote-1", client, 4, stale, json.RawMessage(`{"running":true,"pendingPrompt":true}`))
 	a.registry.Mu.Lock()

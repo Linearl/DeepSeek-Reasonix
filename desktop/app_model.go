@@ -290,7 +290,7 @@ func (a *App) SetModelForTab(tabID, name string) (retErr error) {
 	if name == "" {
 		return nil
 	}
-	if a.isRemoteTab(tabID) {
+	if a.registry.IsTab(tabID) {
 		return a.SetRemoteTabModel(tabID, name)
 	}
 	if a.ctx == nil {

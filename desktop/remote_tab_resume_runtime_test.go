@@ -22,14 +22,14 @@ func TestProvisionalResumeClearsPreviousSessionJobsAndRollbackRestoresThem(t *te
 		},
 	}
 	a := newAppWithRemoteRegistry(map[string]*remoteTab{tab.Id: tab})
-	route := a.beginRemoteTabProvisionalResume(tab.Id, tab, client, tab.Gen, targetPath)
-	if !route.active || route.previousRuntime.BackgroundJobs != 3 {
+	route := a.registry.BeginTabProvisionalResume(tab.Id, tab, client, tab.Gen, targetPath)
+	if !route.Active || route.PreviousRuntime.BackgroundJobs != 3 {
 		t.Fatalf("provisional snapshot = %+v", route)
 	}
 	if tab.Runtime.BackgroundJobs != 0 || tab.Runtime.Running || tab.Runtime.Cancellable || tab.Runtime.PendingPrompt || tab.Runtime.CancelRequested || len(tab.PendingEvents) != 0 {
 		t.Fatalf("provisional target retained previous foreground state: runtime=%+v pending=%d", tab.Runtime, len(tab.PendingEvents))
 	}
-	if !a.rollbackRemoteTabProvisionalResume(tab.Id, tab, client, tab.Gen, route) {
+	if !a.registry.RollbackTabProvisionalResume(tab.Id, tab, client, tab.Gen, route) {
 		t.Fatal("provisional route did not roll back")
 	}
 	if tab.Runtime.BackgroundJobs != 3 || !tab.Runtime.Running || !tab.Runtime.Cancellable || len(tab.PendingEvents) != 1 {

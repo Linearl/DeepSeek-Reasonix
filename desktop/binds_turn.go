@@ -1098,7 +1098,7 @@ func (a *App) CancelJobForTab(tabID, jobID string) (bool, error) {
 		return false, fmt.Errorf("job id is required")
 	}
 	if tabID != "" {
-		if a.isRemoteTab(tabID) {
+		if a.registry.IsTab(tabID) {
 			if err := a.CancelRemoteTabJobs(tabID, []string{jobID}); err != nil {
 				return false, err
 			}

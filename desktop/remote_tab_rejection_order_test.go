@@ -20,8 +20,8 @@ func TestRemoteResumeFailurePublicationOrdersRetirement(t *testing.T) {
 			}
 			a := newAppWithRemoteRegistry(map[string]*remoteTab{tab.Id: tab})
 			previous := &remoteTabOpenSelection{Session: remoteTabSessionState{Name: "old", Path: "/old"}, TopicTitle: "Old", CurrentPath: "/old", Revision: 9}
-			route := a.beginRemoteTabProvisionalResume(tab.Id, tab, client, 7, "/target")
-			route.previousSelection = previous
+			route := a.registry.BeginTabProvisionalResume(tab.Id, tab, client, 7, "/target")
+			route.PreviousSelection = previous
 			entered, release := make(chan struct{}), make(chan struct{})
 			var releaseOnce sync.Once
 			unblock := func() { releaseOnce.Do(func() { close(release) }) }
@@ -104,7 +104,7 @@ func TestRemoteResumeFailureRejectsLostOwnership(t *testing.T) {
 			}
 			log := &eventLog{}
 			a := newAppWithRemoteRegistry(map[string]*remoteTab{tab.Id: tab})
-			route := a.beginRemoteTabProvisionalResume(tab.Id, tab, client, 7, "/target")
+			route := a.registry.BeginTabProvisionalResume(tab.Id, tab, client, 7, "/target")
 			switch kind {
 			case "generation":
 				tab.Gen++

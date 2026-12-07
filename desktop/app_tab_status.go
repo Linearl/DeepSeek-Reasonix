@@ -338,7 +338,7 @@ func (a *App) MetaForTab(tabID string) Meta {
 	a.mu.RUnlock()
 	if tab == nil {
 		meta := Meta{EventChannel: eventChannel}
-		if ref, ok := a.remoteTabRefFor(tabID); ok {
+		if ref, ok := a.registry.TabRefFor(tabID); ok {
 			meta.Remote = &ref
 		}
 		return meta
