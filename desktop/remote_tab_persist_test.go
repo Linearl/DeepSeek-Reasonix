@@ -618,7 +618,7 @@ func TestRemoteStatusRefreshRejectsSnapshotOlderThanTurnDone(t *testing.T) {
 		"remote-1": {Id: "remote-1", Client: client, Gen: 4, Runtime: remoteTabRuntimeState{Running: true}},
 	})
 	stale := a.registry.ReserveTabStatusSequence("remote-1", client, 4)
-	a.completeRemoteTabTurn("remote-1", 4)
+	a.registry.CompleteRemoteTabTurn("remote-1", 4)
 	a.recordRemoteTabSessionStatus("remote-1", client, 4, stale, json.RawMessage(`{"running":true,"pendingPrompt":true}`))
 	a.registry.Mu.Lock()
 	runtime := a.registry.Tabs["remote-1"].Runtime

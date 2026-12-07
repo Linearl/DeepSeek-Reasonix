@@ -55,7 +55,7 @@ func testTerminalListingRace(t *testing.T, serveStillRunning, recovered bool) {
 	if recovered {
 		terminalPath = "/sessions/current-recovery.jsonl"
 	}
-	if routed := a.routeRemoteTabFrame(meta.ID, gen, terminalPath, "turn_done"); routed != !recovered {
+	if routed := a.registry.RouteRemoteTabFrame(meta.ID, gen, terminalPath, "turn_done"); routed != !recovered {
 		t.Fatalf("terminal route result = %v, recovered=%v", routed, recovered)
 	}
 	fs.mu.Lock()
@@ -146,9 +146,9 @@ func testRemoteModelRouteFence(t *testing.T, returnToExpected bool) {
 	done := make(chan error, 1)
 	go func() { done <- a.SetRemoteTabModel(tab.Id, "next-model") }()
 	waitTestSignal(t, started, "model request did not start")
-	a.adoptRemoteTabFrameCurrent(tab.Id, tab.Gen, newerPath, true)
+	a.registry.AdoptRemoteTabFrameCurrent(tab.Id, tab.Gen, newerPath, true)
 	if returnToExpected {
-		a.adoptRemoteTabFrameCurrent(tab.Id, tab.Gen, oldPath, true)
+		a.registry.AdoptRemoteTabFrameCurrent(tab.Id, tab.Gen, oldPath, true)
 	}
 	close(release)
 	if err := <-done; err != nil {

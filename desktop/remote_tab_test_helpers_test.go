@@ -86,5 +86,10 @@ func wireRemoteRegistryHooks(a *App) {
 		LocalizedDefaultTopicTitle: a.localizedDefaultTopicTitle,
 		RefreshRemoteTabTitle:      a.refreshRemoteTabTitle,
 		PanicSink:                  a.panicSink,
+		// tl2083 批4 编排段回壳面——与 NewApp 装配点保持同集（漏装=行为红）。
+		RemoteTabStatusProbe:     a.RemoteTabStatus,
+		AcceptRemoteRuntimeFrame: a.acceptRemoteRuntimeFrame,
+		ProbeSpectatorOwnership:  a.probeSpectatorAfterNotice,
+		ReattachTab:              a.reattachRemoteTab,
 	})
 }

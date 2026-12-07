@@ -242,7 +242,7 @@ func TestRemoteResumeReplayStopsAfterLaterSessionAdoption(t *testing.T) {
 	}
 	adoptDone := make(chan struct{})
 	go func() {
-		a.adoptRemoteTabFrameCurrent(tab.Id, tab.Gen, laterPath, true)
+		a.registry.AdoptRemoteTabFrameCurrent(tab.Id, tab.Gen, laterPath, true)
 		close(adoptDone)
 	}()
 	select {
@@ -369,7 +369,7 @@ func TestRemoteRotationResponseCannotOverwriteLaterRouteAdoption(t *testing.T) {
 	case <-time.After(2 * time.Second):
 		t.Fatal("rotation request did not reach Serve")
 	}
-	a.adoptRemoteTabFrameCurrent(tab.Id, tab.Gen, laterPath, true)
+	a.registry.AdoptRemoteTabFrameCurrent(tab.Id, tab.Gen, laterPath, true)
 	close(releaseResponse)
 	select {
 	case err := <-done:
@@ -411,7 +411,7 @@ func TestRemoteStatusAdoptionWaitsForFramePublication(t *testing.T) {
 	frameDone := make(chan bool, 1)
 	go func() {
 		frame := json.RawMessage(`{"kind":"text","text":"current-frame","sessionPath":"/sessions/current.jsonl"}`)
-		frameDone <- a.publishRemoteTabFrame(tab.Id, tab.Gen, currentPath, "text", frame)
+		frameDone <- a.registry.PublishRemoteTabFrame(tab.Id, tab.Gen, currentPath, "text", frame)
 	}()
 	select {
 	case <-frameEntered:
@@ -471,7 +471,7 @@ func TestRemoteRejectedResumeReconciliationWaitsForFramePublication(t *testing.T
 	frameDone := make(chan bool, 1)
 	go func() {
 		frame := json.RawMessage(`{"kind":"text","text":"target-frame","sessionPath":"/sessions/target.jsonl"}`)
-		frameDone <- a.publishRemoteTabFrameForRoute(tab.Id, tab, client, tab.Gen, targetPath, true, "text", frame)
+		frameDone <- a.registry.PublishRemoteTabFrameForRoute(tab.Id, tab, client, tab.Gen, targetPath, true, "text", frame)
 	}()
 	select {
 	case <-frameEntered:
@@ -530,7 +530,7 @@ func TestRemoteRejectedResumeReconciliationCannotOverwriteNewerAdoption(t *testi
 	a.remoteEventHook = log.add
 	// This route marker arrives after the reconciliation query returned C but
 	// before its caller acquired the route/publication mutex.
-	a.adoptRemoteTabFrameCurrent(tab.Id, tab.Gen, newerPath, true)
+	a.registry.AdoptRemoteTabFrameCurrent(tab.Id, tab.Gen, newerPath, true)
 	eventsBefore := len(log.recorded())
 	route := remoteTabProvisionalResume{TargetPath: targetPath, PreviousPath: previousPath, Active: true}
 	a.reconcileRemoteTabRejectedResume(tab.Id, tab, client, tab.Gen, route, serveSessionEntry{Path: staleAuthoritativePath}, errors.New("resume response lost"))
@@ -587,7 +587,7 @@ func TestRemoteRejectedResumeRollbackCannotMarkNewerRouteErrored(t *testing.T) {
 	a := newAppWithRemoteRegistry(map[string]*remoteTab{tab.Id: tab})
 	a.remoteEventHook = log.add
 	route := a.registry.BeginTabProvisionalResume(tab.Id, tab, client, tab.Gen, targetPath)
-	a.adoptRemoteTabFrameCurrent(tab.Id, tab.Gen, newerPath, true)
+	a.registry.AdoptRemoteTabFrameCurrent(tab.Id, tab.Gen, newerPath, true)
 	eventsBefore := len(log.recorded())
 	a.reconcileRemoteTabRejectedResume(tab.Id, tab, client, tab.Gen, route, serveSessionEntry{Path: previousPath}, errors.New("resume response lost"))
 	a.registry.Mu.Lock()
@@ -612,7 +612,7 @@ func TestRemoteReselectionSuccessCannotOverwriteNewerAdoption(t *testing.T) {
 	}
 	a := newAppWithRemoteRegistry(map[string]*remoteTab{tab.Id: tab})
 	route := a.registry.BeginTabProvisionalResume(tab.Id, tab, client, tab.Gen, previousPath)
-	a.adoptRemoteTabFrameCurrent(tab.Id, tab.Gen, newerPath, true)
+	a.registry.AdoptRemoteTabFrameCurrent(tab.Id, tab.Gen, newerPath, true)
 	if _, committed := a.registry.CommitTabResume(tab.Id, tab, client, tab.Gen, route, serveSessionEntry{Path: previousPath}, "Previous"); committed {
 		t.Fatal("late reselection success overwrote a newer route")
 	}
@@ -660,7 +660,7 @@ func TestRemoteResumeCommitPublicationBlocksNewerAdoption(t *testing.T) {
 	}
 	adoptDone := make(chan struct{})
 	go func() {
-		a.adoptRemoteTabFrameCurrent(tab.Id, tab.Gen, newerPath, true)
+		a.registry.AdoptRemoteTabFrameCurrent(tab.Id, tab.Gen, newerPath, true)
 		close(adoptDone)
 	}()
 	select {
@@ -829,7 +829,7 @@ func TestSpectatorRouteResistsForegroundCurrentMarker(t *testing.T) {
 	a.remoteEventHook = log.add
 	eventsBefore := len(log.recorded())
 
-	a.adoptRemoteTabFrameCurrent(tab.Id, tab.Gen, foreground, false)
+	a.registry.AdoptRemoteTabFrameCurrent(tab.Id, tab.Gen, foreground, false)
 	a.registry.Mu.Lock()
 	path, taken := tab.Routing.CurrentPath, tab.Session.TakenOver
 	a.registry.Mu.Unlock()
@@ -845,7 +845,7 @@ func TestSpectatorRouteResistsForegroundCurrentMarker(t *testing.T) {
 	a.registry.Mu.Lock()
 	tab.Session.TakenOver = false
 	a.registry.Mu.Unlock()
-	a.adoptRemoteTabFrameCurrent(tab.Id, tab.Gen, foreground, false)
+	a.registry.AdoptRemoteTabFrameCurrent(tab.Id, tab.Gen, foreground, false)
 	a.registry.Mu.Lock()
 	path = tab.Routing.CurrentPath
 	a.registry.Mu.Unlock()

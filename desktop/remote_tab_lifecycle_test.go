@@ -23,7 +23,7 @@ func TestRemoteTabSnapshotReplaysAndClearsPendingPrompt(t *testing.T) {
 	a.registry.Mu.Lock()
 	gen := a.registry.Tabs[meta.ID].Gen
 	a.registry.Mu.Unlock()
-	a.cacheRemotePendingEvent(meta.ID, gen, "approval_request", json.RawMessage(`{"kind":"approval_request","approval":{"id":"approval-1","tool":"bash"}}`))
+	a.registry.CacheRemotePendingEvent(meta.ID, gen, "approval_request", json.RawMessage(`{"kind":"approval_request","approval":{"id":"approval-1","tool":"bash"}}`))
 	snap, err := a.RemoteTabSnapshot(meta.ID)
 	if err != nil {
 		t.Fatal(err)
@@ -96,7 +96,7 @@ func TestRemoteTabSnapshotRehydratesAndDropsPriorSessionPromptOnStatusAdoption(t
 	a.registry.Mu.Lock()
 	gen := a.registry.Tabs[meta.ID].Gen
 	a.registry.Mu.Unlock()
-	a.cacheRemotePendingEvent(meta.ID, gen, "approval_request", json.RawMessage(`{"kind":"approval_request","approval":{"id":"old-approval"}}`))
+	a.registry.CacheRemotePendingEvent(meta.ID, gen, "approval_request", json.RawMessage(`{"kind":"approval_request","approval":{"id":"old-approval"}}`))
 	readyBefore := log.count("remote-tab:" + meta.ID + ":state ")
 	fs.mu.Lock()
 	fs.statusPayload = `{"sessionName":"next","sessionPath":"` + nextPath + `","pendingPrompt":false}`

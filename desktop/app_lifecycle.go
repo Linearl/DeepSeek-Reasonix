@@ -90,6 +90,11 @@ func NewApp() *App {
 		LocalizedDefaultTopicTitle: a.localizedDefaultTopicTitle,
 		RefreshRemoteTabTitle:      a.refreshRemoteTabTitle,
 		PanicSink:                  a.panicSink,
+		// tl2083 批4 编排段回壳面（漏装=行为红，双点纪律另一头在测试 helper）。
+		RemoteTabStatusProbe:     a.RemoteTabStatus,
+		AcceptRemoteRuntimeFrame: a.acceptRemoteRuntimeFrame,
+		ProbeSpectatorOwnership:  a.probeSpectatorAfterNotice,
+		ReattachTab:              a.reattachRemoteTab,
 	})
 	// Task 36: remote takeover requests prompt the user instead of yielding
 	// silently, and serve's device lease is observed for runtime read-only.

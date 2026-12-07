@@ -222,7 +222,7 @@ func planUsageTargetForEntry(e *config.ProviderEntry) (planUsageTarget, bool) {
 // be attributed locally — no tab yet, empty model, or a remote-served surface
 // whose keys do not live on this machine — and the display must hide.
 func (a *App) activePlanUsageContext(tabID string) ([]config.ProviderEntry, string, string, bool) {
-	if cur, isRemote := a.remoteTabCurrentModel(tabID); isRemote {
+	if cur, isRemote := a.registry.TabCurrentModel(tabID); isRemote {
 		// A credential-proxied remote tab resolves models from the LOCAL
 		// config (the keys live here), so its quota stays queryable; a
 		// remote-served catalog is not — the remote host holds the keys.
