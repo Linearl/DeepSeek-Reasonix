@@ -13,7 +13,6 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"github.com/google/pprof/profile"
 	wailsruntime "github.com/wailsapp/wails/v2/pkg/runtime"
 	"io"
 	"log"
@@ -27,7 +26,6 @@ import (
 		"reasonix/desktop/internal/desktop/collab"
 "reasonix/desktop/internal/desktop/appstate"
 	"reasonix/desktop/internal/desktop/appstats"
-	"reasonix/desktop/internal/desktop/devinfo"
 	"reasonix/desktop/internal/desktop/heartbeat"
 	"reasonix/desktop/internal/desktop/open"
 	"reasonix/desktop/internal/desktop/procutil"
@@ -36,7 +34,6 @@ import (
 	"reasonix/desktop/internal/desktop/settingsview"
 	"reasonix/internal/acp"
 	"reasonix/internal/agent"
-	"reasonix/internal/capdiag"
 	"reasonix/internal/command"
 	"reasonix/internal/config"
 	"reasonix/internal/control"
@@ -397,41 +394,6 @@ func (a *App) PickBlankProjectParent() (string, error) {
 // absolute path; opening it remains on the existing workspace navigation path.
 func (a *App) CreateBlankProject(parentDir, projectName string) (string, error) {
 	return createBlankProject(parentDir, projectName)
-}
-
-// CapabilityDiagnostics returns a read-only capability report for the active
-// workspace. When includeSessionRuntime is true, connected/failed/deferred
-// status is merged from the active tab Host only — no new MCP processes are
-// started, and no controller rebuild or session snapshot is triggered.
-func (a *App) CapabilityDiagnostics(includeSessionRuntime bool) capdiag.Report {
-	root, host := a.activeDiagSnapshot(includeSessionRuntime)
-	opts := capdiag.Options{Root: root, Live: false}
-
-	if !includeSessionRuntime {
-		return capdiag.Collect(opts)
-	}
-
-	opts.RuntimeHost = host
-	if host == nil {
-		return capdiag.CollectWithRuntimeUnavailable(opts)
-	}
-	return capdiag.Collect(opts)
-}
-
-// activeDiagSnapshot reads workspace root and optional Host under one lock so
-// a tab switch cannot pair project A's config with project B's runtime Host.
-func (a *App) activeDiagSnapshot(includeHost bool) (root string, host *plugin.Host) {
-	a.mu.RLock()
-	defer a.mu.RUnlock()
-	tab := a.activeTabLocked()
-	if tab == nil {
-		return "", nil
-	}
-	root = tab.WorkspaceRoot
-	if includeHost && tab.Ctrl != nil {
-		host = tab.Ctrl.Host()
-	}
-	return root, host
 }
 
 // SaveChannelAttachment stores one pasted/screenshot image data URL under the
@@ -2093,111 +2055,6 @@ func (a *App) authorizedMarkdownImagePath(tabID, source string) (string, error) 
 	return canonicalPathWithin(base, candidate)
 }
 
-func (a *App) recordSettingsMetricsSnapshot(c *config.Config) {
-	if version == "dev" || c == nil {
-		return
-	}
-	m := a.metrics.Load()
-	if m == nil {
-		return
-	}
-	m.ObserveSettingsSnapshot(c)
-	m.Persist()
-}
-
-// recordDiagnosticMetric persists one bounded operational signal even when the
-// native event arrives before Wails OnStartup installs the session aggregator.
-func (a *App) recordDiagnosticMetric(signal, bucket string) {
-	a.recordDiagnosticMetricCount(signal, bucket, 1)
-}
-
-func (a *App) recordDiagnosticMetricCount(signal, bucket string, count int) {
-	if count <= 0 {
-		return
-	}
-	if version == "dev" {
-		return
-	}
-	m := a.metrics.Load()
-	if m == nil {
-		cfg, err := config.Load()
-		if err != nil || !cfg.DesktopMetrics() {
-			return
-		}
-		m = appstats.NewAggregator(config.MemoryUserDir(), version)
-	}
-	m.Add(signal, appstats.MetricBucket(bucket), count)
-	m.Persist()
-}
-
-// flushMetrics drains the pending file from prior sessions and POSTs it, then
-// clears it on success or folds it back to retry next launch. Runs at launch
-// (mirroring the ping) so the current session's counts ship next time.
-func (a *App) flushMetrics() {
-	if version == "dev" {
-		return
-	}
-	cfg, err := config.Load()
-	if err != nil || !cfg.DesktopMetrics() {
-		return
-	}
-	path := filepath.Join(config.MemoryUserDir(), appstats.PendingFile)
-	temp := path + ".sending"
-	appstats.PendingMu.Lock()
-	if os.Rename(path, temp) != nil {
-		appstats.PendingMu.Unlock()
-		return // nothing pending
-	}
-	appstats.PendingMu.Unlock()
-	flat := appstats.Flatten(appstats.ReadCounters(temp))
-	device := devinfo.CollectDeviceInfo()
-	runtimeContext := webRuntimeContextForTelemetry(500 * time.Millisecond)
-	payload := appstats.Payload{
-		Version: version, OS: runtime.GOOS, Arch: runtime.GOARCH, Channel: channel,
-		OSBuild: device.OSBuild, OSRevision: device.OSRevision,
-		DistroID: device.DistroID, DistroVersion: device.DistroVersion,
-		KernelVersion: device.KernelVersion, SessionType: device.SessionType,
-		RuntimeEngine: runtimeContext.Engine, RuntimeVersion: runtimeContext.RuntimeVersion,
-		GPUMode: runtimeContext.GPUMode, Counters: flat,
-	}
-	if id, err := installID(); err == nil {
-		payload.InstallID = id
-	}
-	if len(flat) == 0 || a.postMetrics(payload) {
-		_ = os.Remove(temp)
-		return
-	}
-	appstats.PendingMu.Lock()
-	pending := appstats.ReadCounters(path)
-	pending.Merge(appstats.ReadCounters(temp))
-	appstats.WriteCounters(path, pending)
-	appstats.PendingMu.Unlock()
-	_ = os.Remove(temp)
-}
-
-func (a *App) postMetrics(p appstats.Payload) bool {
-	body, err := json.Marshal(p)
-	if err != nil {
-		return false
-	}
-	c, err := httpClient()
-	if err != nil {
-		return false
-	}
-	c.Timeout = appstats.PostTimeout
-	req, err := http.NewRequestWithContext(a.bootContext(), http.MethodPost, appstats.Endpoint, bytes.NewReader(body))
-	if err != nil {
-		return false
-	}
-	req.Header.Set("Content-Type", "application/json")
-	resp, err := c.Do(req)
-	if err != nil {
-		return false
-	}
-	resp.Body.Close()
-	return resp.StatusCode < 300
-}
-
 // mimoTtsEndpoint resolves the live endpoint for the speak path: fresh config
 // read with credentials, fresh credential resolution — a flipped switch, a
 // rotated key, or an edited connection are all seen on the next click.
@@ -2531,66 +2388,6 @@ func (a *App) WithdrawPendingCardForTab(tabID, promptID string) error {
 		return fmt.Errorf("withdraw pending card %s: %w", promptID, err)
 	}
 	return nil
-}
-
-// PerfTimeSeries serves the monitoring panel's WS chart (task 338). windowMinutes
-// is clamped to (0, 48h]; 0 or a bogus value falls back to the last hour.
-func (a *App) PerfTimeSeries(windowMinutes int) PerfTimeSeriesView {
-	if windowMinutes <= 0 || windowMinutes > 48*60 {
-		windowMinutes = 60
-	}
-	view := PerfTimeSeriesView{Points: []PerfPoint{}, IntervalSeconds: 5}
-	if cfg, err := config.Load(); err == nil && cfg != nil {
-		view.Enabled = cfg.Agent.ExperimentalPerfMonitor
-		if cfg.Agent.PerfMonitorIntervalSeconds > 0 {
-			view.IntervalSeconds = cfg.Agent.PerfMonitorIntervalSeconds
-		}
-	}
-	samples, err := readPerfSamples(perfMonitorDir(), time.Duration(windowMinutes)*time.Minute, time.Now())
-	if err != nil {
-		return view
-	}
-	for _, sample := range samples {
-		view.Points = append(view.Points, PerfPoint{
-			TS:           sample.TS,
-			WorkingSetMB: sample.WorkingSetMB,
-			HeapInuseMB:  sample.HeapInuseMB,
-			Goroutines:   sample.Goroutines,
-			Handles:      sample.Handles,
-			CPUPercent:   sample.CPUPercent,
-			EventsMB:     sample.EventsMB,
-		})
-	}
-	view.Available = len(view.Points) > 0
-	return view
-}
-
-// SampleHeapBreakdown samples the live heap (same write as the old heap
-// button — the pprof file remains on disk for export) and returns the
-// category split for the pie chart (task 338).
-func (a *App) SampleHeapBreakdown() (HeapBreakdownView, error) {
-	view := HeapBreakdownView{Categories: []HeapCategory{}}
-	helper := &perfMonitor{dir: perfMonitorDir()}
-	path := helper.writeHeapProfile(time.Now())
-	if path == "" {
-		return view, fmt.Errorf("heap profile could not be written under %s", perfMonitorDir())
-	}
-	view.Path = path
-	if info, err := os.Stat(path); err == nil {
-		view.SampledAt = info.ModTime().UTC().Format(time.RFC3339)
-	}
-	data, err := os.ReadFile(path)
-	if err != nil {
-		return view, fmt.Errorf("read heap profile: %w", err)
-	}
-	parsed, err := profile.ParseData(data)
-	if err != nil {
-		return view, fmt.Errorf("parse heap profile: %w", err)
-	}
-	categories, total := aggregateHeapProfile(parsed)
-	view.Categories = categories
-	view.TotalBytes = total
-	return view, nil
 }
 
 func (a *App) mutatePinnedFiles(tabID, relPath string, pin bool) (PinnedFileInfo, string, error) {
@@ -3440,36 +3237,6 @@ func (a *App) CopyScreenshotToClipboard(dataURL string) error {
 	return screenshot.WriteClipboardImageDataURL(dataURL)
 }
 
-// ExportScrollDiagnostics validates a local, content-free trace, asks the user
-// where to save it, and writes a ZIP. It performs no network requests.
-func (a *App) ExportScrollDiagnostics(payload string) (string, error) {
-	archive, reportID, err := buildScrollDiagnosticsArchive(payload)
-	if err != nil {
-		return "", err
-	}
-	if a.ctx == nil {
-		return "", nil
-	}
-	defaultFilename := fmt.Sprintf("reasonix-scroll-diagnostics-%s.zip", reportID[:8])
-	path, err := wailsruntime.SaveFileDialog(a.ctx, wailsruntime.SaveDialogOptions{
-		Title:                "Export scroll diagnostics",
-		DefaultDirectory:     dialogDefaultDirectory(a.activeWorkspaceRoot()),
-		DefaultFilename:      safeExportFilename(defaultFilename),
-		CanCreateDirectories: true,
-		Filters:              exportFileFilters("application/zip", ".zip"),
-	})
-	if err != nil || path == "" {
-		return "", err
-	}
-	if filepath.Ext(path) == "" {
-		path += ".zip"
-	}
-	if err := a.SaveExportFile(path, string(archive), false); err != nil {
-		return "", err
-	}
-	return path, nil
-}
-
 // installServePoolInboxGate wires the app-owned inbox gate into the gateway.
 func (a *App) installServePoolInboxGate(gw *servepool.Gateway) {
 	if gw == nil {
@@ -3844,132 +3611,12 @@ func (a *App) SlashArgs(input string) SlashArgsResult {
 	return out
 }
 
-// UsageStats 用量统计面板聚合（前端 UsageStatsPanel；appstats 纯函数包）。
-func (a *App) UsageStats(req appstats.UsageStatsRequest) (appstats.UsageStatsRange, error) {
-	return appstats.UsageStats(req)
-}
-
 func (a *App) StorageSettings() StorageSettingsView {
 	return StorageSettingsView{
 		DefaultWorkspace: storageDefaultWorkspace(),
 		StatePath:        config.MemoryUserDir(),
 		CachePath:        config.CacheDir(),
 		ExtensionsPath:   pluginpkg.PluginsDir(config.ReasonixHomeDir()),
-	}
-}
-
-// sendBeacons is the startup entry: schedule one beacon round after the
-// jitter window. It never blocks startup and never writes on the way out —
-// if the process exits during the wait the round is silently dropped and the
-// next launch reschedules it (the daily claim only records successes, so the
-// day's daily ping still goes out on that later launch). Every gate decision
-// and the schedule itself land in desktop.log (tl1998 r2).
-func (a *App) sendBeacons() {
-	cfg, err := config.Load()
-	if err != nil {
-		slog.Warn("desktop: beacon round skipped", "reason", "config load failed", "err", err)
-		return
-	}
-	if allowed, reason := beaconReportingAllowed(cfg); !allowed {
-		slog.Warn("desktop: beacon round skipped", "reason", reason, "phase", "scheduled")
-		return
-	}
-	delay := beaconJitter(beaconJitterMax)
-	slog.Info("desktop: beacon round scheduled", "delay_s", delay.Seconds(), "endpoint", beaconTarget())
-	if delay > 0 {
-		timer := time.NewTimer(delay)
-		select {
-		case <-timer.C:
-		case <-a.bootContext().Done():
-			timer.Stop()
-			return
-		}
-		// Fail-closed re-check: the switch or the environment may have changed
-		// during the wait.
-		cfg, err = config.Load()
-		if err != nil {
-			slog.Warn("desktop: beacon round skipped", "reason", "config load failed", "err", err, "phase", "rechecked")
-			return
-		}
-		if allowed, reason := beaconReportingAllowed(cfg); !allowed {
-			slog.Warn("desktop: beacon round skipped", "reason", reason, "phase", "rechecked")
-			return
-		}
-	}
-	a.deliverBeacons()
-}
-
-// deliverBeacons performs the actual boot/daily/counters round. Split from
-// sendBeacons so tests can exercise the payload path without the wait.
-//
-// The counters drain claims whatever earlier rounds accumulated and ships it;
-// this round's own increments (boot_channel, beacon_daily) are recorded after
-// the drain, so they ride the NEXT round's counters payload — a launch never
-// mixes its own fresh counts into the flush it triggers.
-func (a *App) deliverBeacons() {
-	id, err := installID()
-	if err != nil {
-		slog.Warn("desktop: beacon round skipped", "reason", "install id unavailable", "stage", "install_id", "err", err)
-		return
-	}
-	// tl2064: the theme-mode bucket reads the persisted preference (config is
-	// the only truth; no UI state). A load failure degrades to the unknown
-	// bucket — the beacon never blocks or errors on its own bookkeeping.
-	cfg, err := config.Load()
-	if err != nil {
-		cfg = nil
-	}
-	// Counters first: claim the accumulated counts so a crashed send cannot
-	// double-report, then ship them at the end (after the fold-back decision).
-	drained := drainBeaconCounters()
-
-	envelope := beaconEnvelope{
-		Event:     "boot",
-		InstallID: id,
-		Version:   version,
-		// tl2018 second contract fix: the receiver's SAFE validation accepts the
-		// dash form only ("windows-amd64" — the shape in the tl1997 deployment
-		// report's T4 example; the slash form POSTs fine otherwise and comes
-		// back 422, verified live 2026-12-04). Platform stays content-free.
-		Platform: runtime.GOOS + "-" + runtime.GOARCH,
-		Surface:  "desktop",
-		Theme:    beaconThemeValue(cfg),
-		TS:       time.Now().UTC().Format(time.RFC3339),
-	}
-	_ = postBeacon(a.bootContext(), "boot", envelope)
-
-	// Daily ping: at most one successful send per calendar day. The claim is
-	// written only after the POST succeeded, so a failed or missed attempt
-	// (shutdown during the jitter wait) retries on the next launch.
-	day := time.Now().Format("2006-01-02")
-	if beaconDailyClaimDate() == day {
-		recordBeaconCounter("beacon_daily", "claim_hit", 1)
-	} else {
-		daily := envelope
-		daily.Event = "daily"
-		if err := postBeacon(a.bootContext(), "daily", daily); err == nil {
-			writeBeaconDailyClaim(day)
-			recordBeaconCounter("beacon_daily", "sent", 1)
-		}
-	}
-	// Example signal (tl1998 phase 1 ships the framework plus two
-	// self-observation signals; the list grows on demand). Recorded after the
-	// drain, riding the next round.
-	recordBeaconCounter("boot_channel", beaconChannelBucket(), 1)
-
-	if len(drained) == 0 {
-		return
-	}
-	counters := make([]beaconCounter, 0, len(drained)*2)
-	for signal, buckets := range drained {
-		for bucket, count := range buckets {
-			counters = append(counters, beaconCounter{Signal: signal, Bucket: bucket, Count: count})
-		}
-	}
-	payload := beaconCountersPayload{beaconEnvelope: envelope, Counters: counters}
-	payload.Event = "counters"
-	if err := postBeacon(a.bootContext(), "counters", payload); err != nil {
-		foldBackBeaconCounters(drained)
 	}
 }
 
@@ -4027,15 +3674,6 @@ func (a *App) dismissedTodoBatchesForSession(sessionPath string) []string {
 		return []string{}
 	}
 	return out
-}
-
-// RecordUIPerf records one turn's frontend latency summary as anonymous
-// (signal, bucket) counters — same privacy posture as the event-stream
-// metrics: bounded enums only, never content.
-func (a *App) RecordUIPerf(signals map[string]string) {
-	for signal, bucket := range filterUIPerfSignals(signals) {
-		a.recordDiagnosticMetric(signal, bucket)
-	}
 }
 
 // UnfiledInputs reconciles the active tab's checkpoints against its transcript.
