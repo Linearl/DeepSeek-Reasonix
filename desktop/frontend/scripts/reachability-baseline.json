@@ -84,7 +84,7 @@
     "app-shell/AppBottomRegions.tsx": 49,
     "app-shell/AppOverlayHost.tsx": 57,
     "app-shell/AppRuntimeView.tsx": 542,
-    "app-shell/ChatPaneRegion.tsx": 192,
+    "app-shell/ChatPaneRegion.tsx": 193,
     "app-shell/DecisionFooterRegion.tsx": 110,
     "app-shell/DockToggleButton.tsx": 25,
     "app-shell/HotkeyRegistrations.tsx": 18,
