@@ -608,7 +608,7 @@ type multiServeEventSink struct {
 	servers []RemoteServerView
 }
 
-func (s *multiServeEventSink) onServer(v RemoteServerView) {
+func (s *multiServeEventSink) OnServer(v RemoteServerView) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	s.servers = append(s.servers, v)
