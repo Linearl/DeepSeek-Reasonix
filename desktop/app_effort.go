@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"log/slog"
 	"reasonix/desktop/internal/desktop/appstate"
+	"reasonix/desktop/internal/desktop/collab"
 	"reasonix/desktop/internal/desktop/settingsview"
 	"strings"
 	"time"
@@ -447,6 +448,7 @@ func (a *App) buildEffortController(tab *WorkspaceTab, tabID, modelRef string, e
 		OnSessionRelease:           a.collabSessionRelease,
 		OnSessionTurnStatus:        a.collabSessionTurnStatus,
 		OnCascadeDelegate:          cascadeDelegateFor,
+		AskApprovalRecorder:        collab.AskApprovalMailRecorder(),
 		OnCascadeSourceCapability:  cascadeSourceCapabilityFor,
 		OnFallbackSwitch:           a.fallbackSwitch,
 		OnDeleteSession:            a.deleteCollabSession,

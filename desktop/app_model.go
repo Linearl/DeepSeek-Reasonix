@@ -3,6 +3,7 @@ package main
 import (
 	"fmt"
 	"log/slog"
+	"reasonix/desktop/internal/desktop/collab"
 	"strings"
 	"time"
 
@@ -659,6 +660,7 @@ func (a *App) buildModelSwitchController(tab *WorkspaceTab, tabID, name string, 
 		OnSessionRelease:           a.collabSessionRelease,
 		OnSessionTurnStatus:        a.collabSessionTurnStatus,
 		OnCascadeDelegate:          cascadeDelegateFor,
+		AskApprovalRecorder:        collab.AskApprovalMailRecorder(),
 		OnCascadeSourceCapability:  cascadeSourceCapabilityFor,
 		OnFallbackSwitch:           a.fallbackSwitch,
 		OnDeleteSession:            a.deleteCollabSession,

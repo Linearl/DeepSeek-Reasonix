@@ -3,6 +3,7 @@ package main
 import (
 	"bytes"
 	"context"
+	"reasonix/desktop/internal/desktop/collab"
 	"reasonix/desktop/internal/desktop/session"
 	"reasonix/internal/diff"
 
@@ -5228,7 +5229,8 @@ func (a *App) buildTabControllerWithContextCore(tab *WorkspaceTab, loadedSession
 
 		OnSessionTurnStatus: a.collabSessionTurnStatus,
 
-		OnCascadeDelegate: cascadeDelegateFor,
+		OnCascadeDelegate:   cascadeDelegateFor,
+		AskApprovalRecorder: collab.AskApprovalMailRecorder(),
 
 		OnCascadeSourceCapability: cascadeSourceCapabilityFor,
 

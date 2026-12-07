@@ -8,6 +8,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"log"
 	"log/slog"
 	"net/http"
 	"net/url"
@@ -20,6 +21,7 @@ import (
 	"reasonix/internal/config"
 	"reasonix/internal/control"
 	"reasonix/internal/event"
+	"reasonix/internal/sessioncollab"
 	"reasonix/internal/sessioninbox"
 	"reasonix/internal/taskcatalog"
 	"reasonix/internal/taskmonitor"
@@ -1667,9 +1669,11 @@ func (a *App) submitToTabResult(tabID, input string, fromBridge, classifyManagem
 // submitUserTurnToTabWithSink 与 submitHeartbeatTurnToTabWithSink 共用
 // submitTurnToTabWithSinkBody 受理体（tl1780 双胞胎合并）：tab 受理锁、bot
 // sink 换装、话题索引、提交、finish、未受理时清 sink，逐行等价。两入口仅差
-// 提交动作一行（普通回合 vs 心跳回合）。注：user 入口当前全仓无调用者（唯一
-// 活入口是心跳引擎调用的 heartbeat 版），入口按任务书保留候拍板。
-func (a *App) submitTurnToTabWithSinkBody(tabID, input string, forwarder event.Sink, submit func(control.SessionAPI)) bool {
+// 提交动作一行（普通回合 vs 心跳回合）。tl2081：submit 闭包加收 tab——心跳
+// 入口要在提交前给心跳自有会话补注册 identityType=heartbeat（自动化桶数据
+// 生产者）。注：user 入口当前全仓无调用者（唯一活入口是心跳引擎调用的
+// heartbeat 版），入口按任务书保留候拍板。
+func (a *App) submitTurnToTabWithSinkBody(tabID, input string, forwarder event.Sink, submit func(tab *tabcore.WorkspaceTab, c control.SessionAPI)) bool {
 	admission, ctrl, err := a.beginTabTurn(tabID, false)
 	if err != nil {
 		return false
@@ -1681,7 +1685,7 @@ func (a *App) submitTurnToTabWithSinkBody(tabID, input string, forwarder event.S
 		generation = tab.Sink.SetBotSink(forwarder)
 	}
 	a.ensureTabTopicIndexedForUserTurn(tab)
-	submit(ctrl)
+	submit(tab, ctrl)
 	started := admission.finish(ctrl)
 	if !started && forwarder != nil {
 		tab.Sink.ClearBotSink(generation)
@@ -1690,7 +1694,7 @@ func (a *App) submitTurnToTabWithSinkBody(tabID, input string, forwarder event.S
 }
 
 func (a *App) submitUserTurnToTabWithSink(tabID, input string, forwarder event.Sink) bool {
-	return a.submitTurnToTabWithSinkBody(tabID, input, forwarder, func(c control.SessionAPI) {
+	return a.submitTurnToTabWithSinkBody(tabID, input, forwarder, func(_ *tabcore.WorkspaceTab, c control.SessionAPI) {
 		c.SubmitUserTurn(input, input)
 	})
 }
@@ -1701,10 +1705,36 @@ func (a *App) submitUserTurnToTabWithSink(tabID, input string, forwarder event.S
 // the run the short unattended backstop instead of the attended unbounded
 // wait. Called by the heartbeat engine for every run — regular tasks and
 // autopilot-guard wakes alike.
+//
+// tl2081（AC2.1 自动化桶数据生产者）：提交前给心跳自有会话补注册
+// identityType=heartbeat。作用域沿用 task-17 origin 戳的判定
+// （isHeartbeatTopicSession）——只有调度器自建的心跳话题才注册；复用模式绑
+// 定的用户会话（task 437）绝不改身份，否则它的来信会被误分拣进自动化桶、
+// 准入来源也被翻成 system。注册幂等（SetSessionIdentityType 同值零写盘），
+// 每次心跳回合自愈一次，历史遗留的未注册会话随下一次运行自动补齐。
 func (a *App) submitHeartbeatTurnToTabWithSink(tabID, input string, forwarder event.Sink) bool {
-	return a.submitTurnToTabWithSinkBody(tabID, input, forwarder, func(c control.SessionAPI) {
+	return a.submitTurnToTabWithSinkBody(tabID, input, forwarder, func(tab *tabcore.WorkspaceTab, c control.SessionAPI) {
+		stampHeartbeatIdentityForSubmit(a, tab)
 		c.SubmitHeartbeatTurn(input, input)
 	})
+}
+
+// stampHeartbeatIdentityForSubmit stamps identityType=heartbeat on the tab's
+// session when the bound topic carries the task-17 heartbeat origin stamp.
+// Package-level on purpose (cascadeDelegateFor 先例): a procedural helper, not
+// App surface — the method ratchet stays at baseline. Best-effort: a failure
+// logs and never blocks the scheduled turn (SetSessionIdentityType is
+// idempotent — same-value stamps cost no write).
+func stampHeartbeatIdentityForSubmit(a *App, tab *tabcore.WorkspaceTab) {
+	if a == nil || tab == nil || strings.TrimSpace(tab.SessionPath) == "" {
+		return
+	}
+	if !a.isHeartbeatTopicSession(tab.TopicID) {
+		return // a user-owned (reuse-bound) session keeps its own identity
+	}
+	if _, err := agent.SetSessionIdentityType(tab.SessionPath, sessioncollab.IdentityHeartbeat, ""); err != nil {
+		log.Printf("[heartbeat] identity registration failed for %s: %v", tab.SessionPath, err)
+	}
 }
 
 // RunShell executes a shell command directly (bypassing the model) and streams

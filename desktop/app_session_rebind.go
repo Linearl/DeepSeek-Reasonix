@@ -5,6 +5,7 @@ import (
 	"log/slog"
 	"os"
 	"path/filepath"
+	"reasonix/desktop/internal/desktop/collab"
 	"strings"
 	"time"
 
@@ -680,6 +681,7 @@ func (a *App) rebindCandidateBuildOptions(tab *WorkspaceTab, source tabRuntimeSn
 		OnSessionRelease:           a.collabSessionRelease,
 		OnSessionTurnStatus:        a.collabSessionTurnStatus,
 		OnCascadeDelegate:          cascadeDelegateFor,
+		AskApprovalRecorder:        collab.AskApprovalMailRecorder(),
 		OnCascadeSourceCapability:  cascadeSourceCapabilityFor,
 		OnFallbackSwitch:           a.fallbackSwitch,
 		OnDeleteSession:            a.deleteCollabSession,

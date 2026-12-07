@@ -9,6 +9,7 @@ import (
 	"net/url"
 	"os"
 	"path/filepath"
+	"reasonix/desktop/internal/desktop/collab"
 	"reasonix/desktop/internal/desktop/gctune"
 	"reasonix/desktop/internal/desktop/settingscredentials"
 	"reasonix/desktop/internal/desktop/settingsops"
@@ -1195,6 +1196,7 @@ func (a *App) buildSettingReplacementController(tab *WorkspaceTab, snap tabRunti
 		OnSessionRelease:          a.collabSessionRelease,
 		OnSessionTurnStatus:       a.collabSessionTurnStatus,
 		OnCascadeDelegate:         cascadeDelegateFor,
+		AskApprovalRecorder:       collab.AskApprovalMailRecorder(),
 		OnCascadeSourceCapability: cascadeSourceCapabilityFor,
 		OnDeleteSession:           a.deleteCollabSession,
 		OnTrashList:               a.agentTrashList,

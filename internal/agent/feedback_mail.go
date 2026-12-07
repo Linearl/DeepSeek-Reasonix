@@ -341,6 +341,14 @@ func (c FeedbackMailConfig) ensureInbox() (contactID, sessionPath, title string,
 	}
 	if pinned := resolveContactByName(mailDir, FeedbackInboxRegistryName); pinned != "" {
 		if path, ok := c.sessionForContact(pinned); ok {
+			// tl2081（AC2.2 自愈）：task-348 字段是可选注册，而本机固定名会话多
+			// 半铸于该字段存在之前——pinned 命中路径原来不做身份注册，旧会话
+			// 的 identityType 永远为空，邮件中心 resolver 恒落兜底桶。这里补
+			// 一次幂等自愈（已注册同值时零写盘，SetSessionIdentityType 快路径），
+			// 失败只记日志：通知本身不受影响（md 已是权威源）。
+			if _, serr := SetSessionIdentityType(path, FeedbackInboxIdentityType, "feedback"); serr != nil {
+				slog.Warn("feedback inbox: identity self-heal failed", "contact", pinned, "err", serr)
+			}
 			return pinned, path, FeedbackInboxTitle, nil
 		}
 	}

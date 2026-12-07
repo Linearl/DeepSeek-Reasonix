@@ -303,6 +303,11 @@ type Controller struct {
 	// onCascadeDelegate (task 225): resolves the task-source parent's Ask
 	// channel for approval forwarding. nil keeps every prompt local.
 	onCascadeDelegate func(selfPath string) (delegate agent.Asker, source string, ok bool)
+	// askApproval (tl2081): the host-injected approval-mail recorder — an ask
+	// surfacing on the panel (or resolved by an auto policy) writes a
+	// kind=approval record into the collaboration mail center. nil keeps the
+	// ask chain byte-identical (no mail, no calls).
+	askApproval AskApprovalRecorder
 	// onCascadeSourceCapability (task 1022): reports what the host knows
 	// about a task source's declared ask-responder capability — the tl 994
 	// routeAsk screen (heartbeat source / undeclared capability → local
@@ -1029,6 +1034,11 @@ type Options struct {
 	// answers; otherwise its user is asked). nil or ok=false keeps every
 	// prompt local.
 	OnCascadeDelegate func(selfPath string) (delegate agent.Asker, source string, ok bool)
+	// AskApprovalRecorder (tl2081) turns ask chain events into approval-bucket
+	// mail in the collaboration mail center (发起信 + 裁决留痕, task 320 d
+	// 「裁决者必须记录」). The desktop wires one over the shared mail dir; nil
+	// (CLI/serve, tests) keeps every ask byte-identical to the baseline.
+	AskApprovalRecorder AskApprovalRecorder
 	// OnCascadeSourceCapability (task 1022) reports a task source's declared
 	// ask-responder capability so routeAsk can screen the hop before it
 	// happens (tl 994: heartbeat sources and undeclared sources never take a
@@ -1201,6 +1211,7 @@ func New(opts Options) *Controller {
 		onRemember:                        opts.OnRemember,
 		onRememberPlanModeReadOnlyCommand: opts.OnRememberPlanModeReadOnlyCommand,
 		onCascadeDelegate:                 opts.OnCascadeDelegate,
+		askApproval:                       opts.AskApprovalRecorder,
 		onCascadeSourceCapability:         opts.OnCascadeSourceCapability,
 		cascadeAskWait:                    opts.CascadeAskWait,
 		onFallbackSwitch:                  opts.OnFallbackSwitch,
@@ -3521,6 +3532,23 @@ func (c *Controller) Ask(ctx context.Context, questions []event.AskQuestion) ([]
 	// grant deliberately does NOT exempt it — the grant never reaches the
 	// high-risk tier (task 806b), those asks keep the 477/109 waits.
 	autopilotHighRiskAsk := c.autopilot.Load() && !reversibleAsk
+
+	// tl2081: ONE initiated approval-mail record per Ask call, written at the
+	// first surfacing point (cascade forward / heartbeat refusal / panel
+	// emit). Every decision exit below correlates by the returned mail id;
+	// "" (recorder off / record failed) silences the decided calls too — an
+	// inbox entry without its decider must never happen, and neither may a
+	// decided call without its mail. Best-effort: failures log inside the
+	// recorder and never break the ask chain.
+	askMailID := ""
+	askMailWritten := false
+	ensureAskMail := func() string {
+		if !askMailWritten {
+			askMailWritten = true
+			askMailID = c.recordAskApprovalInitiated(c.SessionPath(), questions)
+		}
+		return askMailID
+	}
 	if explicitAskGranted && c.autopilot.Load() && reversibleAsk {
 		// 判据锚 (task 806b): the one grep-able line answering "why did this
 		// reversible ask NOT auto-decide".
@@ -3591,6 +3619,10 @@ func (c *Controller) Ask(ctx context.Context, questions []event.AskQuestion) ([]
 				// window with no local ask record, which the doctor read as a
 				// hang. Stamp the wait window into the ledger.
 				c.markCascadeWaitBegin(source, len(questions))
+				// tl2081: the ask surfaced HERE (forwarded, not local) — write the
+				// initiated record now so the local fall-through below cannot
+				// double-write, and stamp the decider when the source answers.
+				cascadeMailID := ensureAskMail()
 				delegateCtx, cancelDelegate := context.WithTimeout(ctx, route.Deadline)
 				answers, err := delegate.Ask(withoutHeartbeatTurn(agent.WithCascadeHop(delegateCtx)), questions)
 				cancelDelegate()
@@ -3599,6 +3631,7 @@ func (c *Controller) Ask(ctx context.Context, questions []event.AskQuestion) ([]
 					log.Printf("[cascade-approval] delegate %s failed (%v); falling back to the local prompt", source, err)
 				} else {
 					log.Printf("[cascade-approval] delegate %s answered %d prompt(s)", source, len(answers))
+					c.recordAskApprovalDecided(cascadeMailID, AskDeciderCascadePrefix+source)
 					return answers, nil
 				}
 			} else {
@@ -3634,6 +3667,9 @@ func (c *Controller) Ask(ctx context.Context, questions []event.AskQuestion) ([]
 				"请改用 talk_to_session 或板面汇报，不要在定时回合里等待面板",
 		})
 		answers := heartbeatAskRefusalAnswers(questions)
+		// tl2081: the ask surfaced (and was decided) without a panel — record
+		// both halves so the entry never hangs in 待我审.
+		c.recordAskApprovalDecided(ensureAskMail(), AskDeciderHeartbeatRefusal)
 		// Task 544 twin: the refusal is a host auto-answer, so a terminal stop
 		// later in the same turn can still be resumed.
 		c.markTurnAskAnswered(askDecisionSummary(questions, answers))
@@ -3718,6 +3754,10 @@ func (c *Controller) Ask(ctx context.Context, questions []event.AskQuestion) ([]
 	// flag the session, and fire the notify hook (Ask previously had no
 	// system-notification hop of its own).
 	c.notePendingCard(pendingcards.KindAsk, id, turnID, pendingCardSummaryForAsk(questions))
+	// tl2081 (AC1.1): the approval panel is out — the approval-bucket record
+	// must exist from this moment. ensureAskMail is idempotent: a cascade hop
+	// that fell back to the local panel already wrote the record.
+	ensureAskMail()
 
 	waitCtx, cancelWait := c.approval.waitContext(ctx)
 	defer cancelWait()
@@ -3797,6 +3837,9 @@ func (c *Controller) Ask(ctx context.Context, questions []event.AskQuestion) ([]
 			c.cancelOwnedPrompt(id)
 			c.expirePendingCard(id)
 			answers := autopilotAnswers(questions)
+			// tl2081 (AC1.2): the run decided on the user's behalf — the record
+			// must name the policy, never stay pending.
+			c.recordAskApprovalDecided(askMailID, AskDeciderAutopilotAutoDecide)
 			summary := askDecisionSummary(questions, answers)
 			// Task 544: this host auto-answer counts as an answered ask of the
 			// running turn, so a terminal stop right after it can be resumed.
@@ -3878,6 +3921,10 @@ func (c *Controller) Ask(ctx context.Context, questions []event.AskQuestion) ([]
 		for !attended {
 			select {
 			case ans := <-reply:
+				// tl2081 (AC1.2): the user answered before the expiry — record
+				// the human verdict (picked or dismissed both count: a dismissal
+				// is the user's "don't decide" answer).
+				c.recordAskApprovalDecided(askMailID, AskDeciderHuman)
 				return ans, nil
 			case <-interactCh:
 				log.Printf("[ask-panel] ask interaction received; auto-decide timer stopped, waiting for the user (task 806) turn=%s item=%s", turnID, id)
@@ -3954,6 +4001,9 @@ func (c *Controller) Ask(ctx context.Context, questions []event.AskQuestion) ([]
 			case <-waitCtx.Done():
 				c.cancelOwnedPrompt(id)
 				c.expirePendingCardErr(id, waitCtx.Err())
+				// tl2081: the ask died undecided — record it so the entry leaves
+				// 待我审 honestly instead of hanging forever.
+				c.recordAskApprovalDecided(askMailID, AskDeciderCancelled)
 				return nil, waitCtx.Err()
 			}
 		}
@@ -3973,6 +4023,10 @@ func (c *Controller) Ask(ctx context.Context, questions []event.AskQuestion) ([]
 	for {
 		select {
 		case ans := <-reply:
+			// tl2081 (AC1.2): the human answered (this loop serves attended
+			// asks and the reversible tier after its timer was stopped by an
+			// interaction — both are human verdicts).
+			c.recordAskApprovalDecided(askMailID, AskDeciderHuman)
 			return ans, nil
 		case taking := <-takeoverCh:
 			if taking == takeoverHeld {
@@ -4016,6 +4070,9 @@ func (c *Controller) Ask(ctx context.Context, questions []event.AskQuestion) ([]
 					Detail: "the unattended run declines destructive/outward-facing/credential actions instead of deciding them; it keeps working on the rest of the goal (task 477)",
 				})
 				answers := autopilotAskTimeoutRefusalAnswers(questions, askWait)
+				// tl2081 (AC1.2): the conservative timeout branch decided —
+				// distinguishable from the 806 auto-decide by this id.
+				c.recordAskApprovalDecided(askMailID, AskDeciderAutopilotTimeoutRefusal)
 				// Task 544: the timeout refusal is a host auto-answer, so a
 				// terminal stop later in the same turn can still be resumed.
 				c.markTurnAskAnswered(askDecisionSummary(questions, answers))
@@ -4028,10 +4085,17 @@ func (c *Controller) Ask(ctx context.Context, questions []event.AskQuestion) ([]
 				Detail: "the unattended run stopped instead of deciding destructive/outward-facing/credential actions for the user",
 			})
 			c.expirePendingCard(id)
+			// tl2081 (AC1.2): the terminal-stop branch is its own decider — the
+			// run stopped instead of answering, distinguishable from the 477
+			// refusal answer.
+			c.recordAskApprovalDecided(askMailID, AskDeciderAutopilotTimeoutStop)
 			return nil, ErrAutopilotAskUnanswered
 		case <-waitCtx.Done():
 			c.cancelOwnedPrompt(id)
 			c.expirePendingCardErr(id, waitCtx.Err())
+			// tl2081: the ask died undecided — record it so the entry leaves
+			// 待我审 honestly instead of hanging forever.
+			c.recordAskApprovalDecided(askMailID, AskDeciderCancelled)
 			return nil, waitCtx.Err()
 		case <-reattachCh:
 			// 任务178（打开后才计时）: the session was reopened with this panel back
