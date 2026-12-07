@@ -24,7 +24,6 @@ import (
 	"os"
 	"path/filepath"
 		"reasonix/desktop/internal/desktop/collab"
-"reasonix/desktop/internal/desktop/appstate"
 	"reasonix/desktop/internal/desktop/appstats"
 	"reasonix/desktop/internal/desktop/heartbeat"
 	"reasonix/desktop/internal/desktop/open"
@@ -49,15 +48,12 @@ import (
 	"reasonix/internal/runjournal"
 	"reasonix/internal/sandbox"
 	"reasonix/internal/secrets"
-	"reasonix/internal/servepool"
 	"reasonix/internal/sessioncollab"
-	"reasonix/internal/sessioninbox"
 	"reasonix/internal/skill"
 	"reasonix/internal/workflow"
 	"reasonix/internal/worktree"
 	"runtime"
 	goruntime "runtime"
-	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -133,54 +129,6 @@ func (a *App) ACPListenStatus() map[string]any {
 	status["addr"] = host.addr
 	status["err"] = host.err
 	return status
-}
-
-// NotifyAskInteractionForTab forwards the ask panel's first selection or typed
-// edit (task 806 要素①) to the tab's controller, which stops the reversible
-// ask's auto-decide timer. Fire-and-forget: an unknown tab, a missing
-// controller, or a prompt class without a timer is a silent no-op — the worst
-// case is the pre-806 plain wait/timeout behavior, never an error surfaced to
-// the user.
-func (a *App) NotifyAskInteractionForTab(tabID, id string) {
-	ctrl := a.ctrlByTabID(tabID)
-	if ctrl == nil || id == "" {
-		return
-	}
-	ctrl.NotifyAskInteraction(id)
-}
-
-// NotifyAskActivityForTab forwards panel hover (mousemove on the ask panel;
-// task 844) to the tab's controller, which resets the reversible ask's
-// auto-decide window — "the user is reading" — bounded by the controller's
-// absolute hover budget, so continuous movement cannot defer the auto-decide
-// forever. Same fire-and-forget posture as the interaction hop above.
-func (a *App) NotifyAskActivityForTab(tabID, id string) {
-	ctrl := a.ctrlByTabID(tabID)
-	if ctrl == nil || id == "" {
-		return
-	}
-	ctrl.NotifyAskActivity(id)
-}
-
-// NotifyAskTakeoverForTab forwards the ask panel's takeover toggle (task 849)
-// to the tab's controller: true parks the reversible ask's auto-decide timer
-// and its absolute hover budget outright — the user explicitly declared
-// themselves present, so the ask waits indefinitely no matter how long they
-// think — and since tl1408 it parks the autopilot high-risk window as well
-// (the incident this closes: the high-risk panel surfaced the button, the
-// backend answered false, the button rolled back and the 15s countdown
-// expired beneath the user's hands). false releases the takeover, re-arming a
-// fresh window. Unlike the two hops above this one reports back: false means
-// no timed ask consumed the toggle (attended ask, high-risk ask without a
-// held window outside autopilot, unknown/expired ID), which is the frontend's
-// cue to roll its button state back so the panel never shows a takeover the
-// backend is not honoring.
-func (a *App) NotifyAskTakeoverForTab(tabID, id string, taking bool) bool {
-	ctrl := a.ctrlByTabID(tabID)
-	if ctrl == nil || id == "" {
-		return false
-	}
-	return ctrl.NotifyAskTakeover(id, taking)
 }
 
 // publishBindingSnapshotLocked copies the current binding into a fresh
@@ -319,55 +267,6 @@ func (a *App) ConnectKey(apiKey string) (string, error) {
 		return "", fmt.Errorf("validate: %w", err)
 	}
 	return a.AddOfficialProviderAccess("deepseek", apiKey)
-}
-
-// noteBackgroundAskToast fires the task-991 reminder when an AskRequest lands
-// on a tab that is provably not the active one. Conservative on every edge:
-// no active tab (startup/replay) or a self-addressed event emits nothing, so
-// the toast can never fire for a panel the user is already looking at.
-func (a *App) noteBackgroundAskToast(tabID string, e event.Event, emit func(string, ...any)) {
-	if a == nil || tabID == "" || e.Ask.ID == "" {
-		return
-	}
-	a.mu.RLock()
-	active := a.activeTabID
-	a.mu.RUnlock()
-	// Only a positively-known background tab toasts: with no active tab the
-	// surface state is unknown (startup replay), and guessing "background"
-	// there would re-toast every pending ask on every reopen.
-	if active == "" || active == tabID {
-		return
-	}
-	summary := ""
-	if len(e.Ask.Questions) > 0 {
-		summary = clipAskSummary(e.Ask.Questions[0].Prompt)
-	}
-	log.Printf("[ask-panel] background ask surfaced as toast tab=%s ask=%s waitMs=%d", tabID, e.Ask.ID, e.Ask.AutoDecideWaitMs)
-	emit(askBackgroundNoticeEvent, AskBackgroundNotice{
-		TabID:   tabID,
-		AskID:   e.Ask.ID,
-		WaitMs:  e.Ask.AutoDecideWaitMs,
-		Summary: summary,
-	})
-}
-
-// NotifyAskReattachForTab (task 991) is the toast-click hop: the user is
-// coming to look at the panel, so the timed wait re-arms a fresh window and a
-// fresh hover budget — the same re-presented semantics a session reopen uses
-// (task 178). Deliberately NOT the task-806 interaction signal: a click that
-// switches tabs must not stop the timer outright, or "clicked, then walked
-// away" would hang the run forever; the fresh window still decides if the
-// user never arrives. Fire-and-forget like the rest of the ask-signal bridge:
-// unknown tab, missing controller, or a prompt class without a timer is a
-// silent no-op.
-func (a *App) NotifyAskReattachForTab(tabID, id string) {
-	ctrl := a.ctrlByTabID(tabID)
-	if ctrl == nil || id == "" {
-		return
-	}
-	if notifier, ok := ctrl.(interface{ NotifyAskReattached(string) }); ok {
-		notifier.NotifyAskReattached(id)
-	}
 }
 
 // PickBlankProjectParent opens a folder chooser defaulting to the active
@@ -527,131 +426,6 @@ func (a *App) Commands() []CommandInfo {
 	return resolveDocsCommand(out)
 }
 
-// boundedContextUsageCompute runs the controller-derived gauge read bounded
-// by contextUsageReadTimeout (task 882). The direct read runs on its own
-// goroutine; if it exceeds the cap, the switch does not wait: the last cached
-// value is served (or a defined default on the first read, before any cache
-// exists - used/window zero means no data yet, which the gauge hides) and a
-// warn log plus a tab notice record the fallback, so a degraded sample is
-// diagnosable instead of silently slow. The stage tag matches the frontend's
-// switch-tab ancillary batch name so the warn line pairs with the
-// "switch-tab:ancillary context" timing breadcrumb.
-func (a *App) boundedContextUsageCompute(tabID string, ctrl control.SessionAPI) contextUsageCompute {
-	limit := a.contextUsageReadLimit()
-	// Buffered channel: once the timeout branch has returned, the late send
-	// lands in the buffer and the goroutine exits - an abandoned read never
-	// leaks on the send, and its storeContextUsageCache still lands.
-	done := make(chan contextUsageCompute, 1)
-	go func() {
-		compute := a.contextUsageComputeRun(ctrl)
-		a.storeContextUsageCache(tabID, compute)
-		done <- compute
-	}()
-	select {
-	case compute := <-done:
-		a.contextUsageNoticeCleared(tabID)
-		return compute
-	case <-time.After(limit):
-		if cached, at, ok := a.cachedContextUsageForTab(tabID); ok {
-			// A fallback hit is not an error for the caller - the switch must
-			// go through - but it must leave a trace, or the multi-second
-			// stalls that motivated task 882 would stay invisible forever.
-			// 任务 1021: the notice trace is DEDUPED per tab — a session whose
-			// gauge read blocks for minutes (a live compaction recomputes the
-			// full transcript on every read) used to fire this notice once per
-			// ancillary batch, flooding the transcript with identical lines.
-			// The warn log keeps every occurrence; the notice reports the
-			// FIRST timeout and a folded count once a read finally succeeds
-			// (contextUsageNoticeCleared).
-			slog.Warn("desktop: context usage read timed out; serving cached value",
-				"tab", tabID, "stage", "switch-tab:ancillary context",
-				"limit", limit, "cache_age", time.Since(at).Round(time.Millisecond))
-			if first, _ := a.contextUsageNoticeMarkTimeout(tabID); first {
-				a.noticeForTab(tabID, fmt.Sprintf("context read timed out (>%s); showing last known value", limit))
-			}
-			return cached
-		}
-		slog.Warn("desktop: context usage read timed out; no cached value, serving default",
-			"tab", tabID, "stage", "switch-tab:ancillary context", "limit", limit)
-		if first, _ := a.contextUsageNoticeMarkTimeout(tabID); first {
-			a.noticeForTab(tabID, fmt.Sprintf("context read timed out (>%s); showing default", limit))
-		}
-		return contextUsageCompute{}
-	}
-}
-
-// contextUsageNoticeMarkTimeout records one timeout for tabID and reports
-// whether the caller should EMIT the user-facing notice: true only for the
-// first timeout of an armed window (subsequent timeouts are folded into the
-// same notice — their count surfaces via the clear message below).
-func (a *App) contextUsageNoticeMarkTimeout(tabID string) (emit bool, suppressed int) {
-	a.contextUsageCacheMu.Lock()
-	defer a.contextUsageCacheMu.Unlock()
-	if a.contextUsageNotices == nil {
-		a.contextUsageNotices = make(map[string]appstate.ContextUsageNoticeState)
-	}
-	st := a.contextUsageNotices[tabID]
-	if st.Armed {
-		st.Suppress++
-		a.contextUsageNotices[tabID] = st
-		return false, st.Suppress
-	}
-	a.contextUsageNotices[tabID] = appstate.ContextUsageNoticeState{Armed: true}
-	return true, 0
-}
-
-// contextUsageNoticeCleared runs on a successful (non-timeout) read: when
-// timeouts were folded into an already-showing notice, ONE follow-up notice
-// tells the user how many repeats it absorbed; then the marker disarms so the
-// next degraded window announces itself again. The first-success call
-// (suppressed == 0) is silent — the normal path must stay quiet (task 882).
-func (a *App) contextUsageNoticeCleared(tabID string) {
-	a.contextUsageCacheMu.Lock()
-	st := a.contextUsageNotices[tabID]
-	delete(a.contextUsageNotices, tabID)
-	a.contextUsageCacheMu.Unlock()
-	if st.Suppress > 0 {
-		a.noticeForTab(tabID, fmt.Sprintf("context read recovered; %d repeat timeout(s) folded into the previous notice", st.Suppress))
-	}
-}
-
-// contextUsageReadLimit resolves the timeout for one read: the production
-// constant, unless a test shortened it via contextUsageReadLimitOverride.
-func (a *App) contextUsageReadLimit() time.Duration {
-	if a.contextUsageReadLimitOverride > 0 {
-		return a.contextUsageReadLimitOverride
-	}
-	return contextUsageReadTimeout
-}
-
-// contextUsageComputeRun is the unbounded direct read; the stub exists so
-// tests can simulate a slow source without a real transcript.
-func (a *App) contextUsageComputeRun(ctrl control.SessionAPI) contextUsageCompute {
-	if a.contextUsageReadStub != nil {
-		return a.contextUsageReadStub(ctrl)
-	}
-	return contextUsageComputeFromController(ctrl)
-}
-
-func (a *App) cachedContextUsageForTab(tabID string) (contextUsageCompute, time.Time, bool) {
-	a.contextUsageCacheMu.Lock()
-	defer a.contextUsageCacheMu.Unlock()
-	entry, ok := a.contextUsageCache[tabID]
-	if !ok {
-		return contextUsageCompute{}, time.Time{}, false
-	}
-	return entry.compute, entry.at, true
-}
-
-func (a *App) storeContextUsageCache(tabID string, compute contextUsageCompute) {
-	a.contextUsageCacheMu.Lock()
-	defer a.contextUsageCacheMu.Unlock()
-	if a.contextUsageCache == nil {
-		a.contextUsageCache = make(map[string]contextUsageCacheEntry)
-	}
-	a.contextUsageCache[tabID] = contextUsageCacheEntry{compute: compute, at: time.Now()}
-}
-
 // credentialProxyPort returns the proxy's loopback port, starting the proxy
 // on first use.
 func (a *App) credentialProxyPort() (int, error) {
@@ -797,58 +571,6 @@ func (a *App) saveProviderCredential(apiKeyEnv, value string) (string, error) {
 	return settingsview.ProviderCredentialSourceNotice(apiKeyEnv, value), nil
 }
 
-// decisionPatternsInjectBlock returns the prefix to prepend to the model input
-// for this submission, or ok=false when nothing should be injected. The pending
-// flag is consumed atomically so exactly one submission per arm carries the
-// block; a failed read still consumes the arm (no retry churn, no spam).
-func (a *App) decisionPatternsInjectBlock(tab *WorkspaceTab) (string, bool) {
-	if tab == nil || !tab.Autopilot {
-		// 非 autopilot 零注入：切档分支之外该标记永不置位，此处双保险短路。
-		return "", false
-	}
-	if !tab.DecisionPatternsPending.CompareAndSwap(true, false) {
-		return "", false
-	}
-	cfg := config.LoadForEdit(config.UserConfigPath())
-	if cfg == nil || !cfg.Agent.ExperimentalDecisionPatterns {
-		return "", false
-	}
-	path := strings.TrimSpace(cfg.Agent.DecisionPatternFilePath)
-	if path == "" {
-		path = config.DefaultDecisionPatternFilePath()
-	}
-	if path == "" {
-		return "", false
-	}
-	content := readDecisionPatternsContentFrom(path)
-	if content == "" {
-		return "", false
-	}
-	// tl1772 分层形态：开关开且文件能解析出至少一条索引行才走索引注入；解析
-	// 不出（格式漂移/全部条目缺场景与决策段）静默回退全文形态——永不注入空块。
-	if cfg.Agent.ExperimentalDecisionPatternsLayered {
-		if indexLines := decisionPatternsIndexLines(content); len(indexLines) > 0 {
-			return decisionPatternsLayeredBlockBody(path, indexLines), true
-		}
-	}
-	return decisionPatternsBlockBody(content), true
-}
-
-// rearmDecisionPatternsForTab re-arms the injection after a successful
-// compaction pass (修订五③：压缩后重注入，复用切换注入的同一条提交路径).
-// Aborted passes (empty Summary) leave the flag alone — the old context was
-// never folded, so the previously injected block is still in history.
-func (a *App) rearmDecisionPatternsForTab(tabID string, e event.Event) {
-	if a == nil || e.Kind != event.CompactionDone || strings.TrimSpace(e.Compaction.Summary) == "" {
-		return
-	}
-	tab, _ := a.tabAndCtrlByID(tabID)
-	if tab == nil || !tab.Autopilot {
-		return
-	}
-	tab.DecisionPatternsPending.Store(true)
-}
-
 func (a *App) GetDesktopShellStatus() DesktopShellStatusView {
 	if a == nil {
 		return DesktopShellStatusView{TrayState: "unavailable", Reason: "shell_unavailable"}
@@ -903,145 +625,6 @@ func (a *App) setTrayHealth(t *desktopTray, state, reason string) {
 		}
 		a.runtimeEvents.Emit(ctx, desktopShellEvent, a.GetDesktopShellStatus())
 	}
-}
-
-// detachedTurnWallClockLimit resolves the effective cap: env (seconds, test/
-// debug granularity) wins, then the config key, then the default. 0 disables.
-func (a *App) detachedTurnWallClockLimit() time.Duration {
-	if raw := strings.TrimSpace(os.Getenv("REASONIX_DETACHED_TURN_WALL_CLOCK_SECONDS")); raw != "" {
-		if n, err := strconv.Atoi(raw); err == nil {
-			if n <= 0 {
-				return 0 // env<=0 = 显式关闭（逃生口）
-			}
-			return time.Duration(n) * time.Second
-		}
-	}
-	if cfg, _, err := a.loadDesktopUserConfigForView(); err == nil && cfg != nil {
-		switch {
-		case cfg.Agent.DetachedTurnWallClockMinutes < 0:
-			return 0 // 配置显式关闭
-		case cfg.Agent.DetachedTurnWallClockMinutes > 0:
-			return time.Duration(cfg.Agent.DetachedTurnWallClockMinutes) * time.Minute
-		}
-	}
-	return detachedTurnWallClockDefault
-}
-
-// armDetachedTurnWallClock watches one submitted detached/background turn and
-// cancels it through the existing cancel path when it exceeds the cap. Never
-// touches a.Mu — the captured controller answers for itself.
-func (a *App) armDetachedTurnWallClock(taskID, tabID string, ctrl control.SessionAPI) {
-	limit := a.detachedTurnWallClockLimit()
-	if limit <= 0 || ctrl == nil {
-		return
-	}
-	turnID := ctrl.RuntimeStatus().TurnID
-	bindDeadline := time.Now().Add(detachedTurnWallClockBindWindow)
-	for turnID == "" && time.Now().Before(bindDeadline) {
-		time.Sleep(50 * time.Millisecond)
-		turnID = ctrl.RuntimeStatus().TurnID
-	}
-	procutil.GoSafe("detachedTurnWallClock:"+tabID, func() {
-		timer := time.NewTimer(limit)
-		defer timer.Stop()
-		<-timer.C
-		st := ctrl.RuntimeStatus()
-		if turnID != "" && st.TurnID != turnID {
-			// 绑定的回合已经结束、运行时换到了别的回合（下一轮心跳或用户
-			// 回合）——不代别人按停止。
-			return
-		}
-		if !st.Cancellable {
-			return // 已结束/收尾中，无需干预
-		}
-		slog.Warn("desktop: detached heartbeat turn hit the wall clock; cancelling via the existing cancel path",
-			"cause", "detached_turn_wall_clock_exceeded",
-			"task", taskID, "tab", tabID, "turn", turnID, "limit", limit.String())
-		ctrl.Cancel()
-	}, a.panicSink)
-}
-
-func (a *App) RewriteDraftForTab(tabID, draft, contextTail string, contextBudgetKB int) string {
-	draft = strings.TrimSpace(draft)
-	if draft == "" {
-		return ""
-	}
-	tab, ctrl := a.tabAndCtrlByID(tabID)
-	if ctrl == nil || a.tabIsReadOnly(tab) {
-		return ""
-	}
-	return rewriteDraftViaCtrl(a.ctx, ctrl, draft, contextTail, contextBudgetKB)
-}
-
-// RewriteDraftForChannel is the tl1441 ③ channel face of 任务 1024 draft
-// rewrite. A channel tab owns no session controller, but the rewrite is a pure
-// auxiliary-model call (contextTail is passed in explicitly; nothing from the
-// owning session leaks into the prompt), so it borrows the first live session
-// controller instead of adding a second aux-model plumbing route. Same contract
-// as the tab face: failure/timeout/empty silently returns "" and the frontend
-// degrades to "no rewrite".
-func (a *App) RewriteDraftForChannel(draft, contextTail string, contextBudgetKB int) string {
-	draft = strings.TrimSpace(draft)
-	if draft == "" {
-		return ""
-	}
-	a.mu.RLock()
-	ctrl := a.borrowReadyRewriteCtrlLocked()
-	a.mu.RUnlock()
-	if ctrl == nil {
-		return ""
-	}
-	return rewriteDraftViaCtrl(a.ctx, ctrl, draft, contextTail, contextBudgetKB)
-}
-
-// borrowReadyRewriteCtrlLocked picks the controller to host a channel rewrite:
-// the active tab first (the one the user is most likely to consider "current"),
-// then any other ready, writable tab. Callers must hold a.Mu (read).
-func (a *App) borrowReadyRewriteCtrlLocked() control.SessionAPI {
-	if tab := a.tabs[a.activeTabID]; tab != nil && tab.Ctrl != nil && tab.Ready && !tab.ReadOnly {
-		return tab.Ctrl
-	}
-	for _, id := range a.orderedTabIDsLocked() {
-		if tab := a.tabs[id]; tab != nil && tab.Ctrl != nil && tab.Ready && !tab.ReadOnly {
-			return tab.Ctrl
-		}
-	}
-	return nil
-}
-
-// EditAndResendForTab runs the tl1544 atomic edit-resend on one tab: cancel
-// the running turn if any (three-level escalation, bounded waits), treat the
-// parked/guidance queues, fork the conversation at the historical turn, and
-// resubmit the edited prompt. The controller API itself is ungated; the
-// RUNNING-state frontend entry is the lab-switch consumer, so this bridge
-// stays a thin pass-through like CommitRewindForTab.
-func (a *App) EditAndResendForTab(tabID string, turn int, display, input, original string) EditAndResendView {
-	tab, ctrl := a.tabAndCtrlByID(tabID)
-	if a.tabIsReadOnly(tab) {
-		return EditAndResendView{OK: false, Error: readOnlyChannelErr().Error()}
-	}
-	// Task 539: the takeover-yield window restarts runtime work on commit; a
-	// fork-then-resend landing inside it would race the handoff. Same refusal
-	// shape as the rewind bridge.
-	if sessionYieldActiveForTab(tab) {
-		return EditAndResendView{OK: false, Error: errTabYieldingToTakeover.Error()}
-	}
-	if ctrl == nil {
-		return EditAndResendView{OK: false, Error: "no controller"}
-	}
-	if err := ctrl.EditAndResend(turn, display, input, original); err != nil {
-		return EditAndResendView{OK: false, Error: err.Error()}
-	}
-	view := EditAndResendView{OK: true}
-	// The fork moved the tab onto a new session file; publish the tab meta so
-	// the frontend's resident-tab reconciliation sees the new path and
-	// revision in the same turn (tl1518's resident-stale consumer).
-	if tab != nil {
-		meta := a.tabMetaAfterHeadSwitch(tab)
-		view.Branch = meta.SessionPath
-		view.TabID, view.Tab = meta.ID, &meta
-	}
-	return view
 }
 
 func (a *App) preferredExternalOpenerID() string {
@@ -1822,32 +1405,6 @@ func (a *App) activeHookProjectRoot() string {
 	return ""
 }
 
-// JobOutputForTab reads one background job's recent output without relying on
-// whatever tab happens to be active when the asynchronous frontend call
-// completes (same tab-routing contract as CancelJobForTab). Read-only and
-// non-consuming: bash_output's incremental cursor is untouched.
-func (a *App) JobOutputForTab(tabID, jobID string) (JobOutputView, error) {
-	jobID = strings.TrimSpace(jobID)
-	if jobID == "" {
-		return JobOutputView{}, fmt.Errorf("job id is required")
-	}
-	if tabID != "" && a.registry.IsTab(tabID) {
-		return JobOutputView{}, fmt.Errorf("background job output is unavailable for remote tabs")
-	}
-	ctrl := a.ctrlForRuntimeTabID(tabID)
-	if ctrl == nil {
-		return JobOutputView{Found: false}, nil
-	}
-	reader, ok := ctrl.(interface {
-		JobOutput(string) (string, string, bool)
-	})
-	if !ok {
-		return JobOutputView{}, fmt.Errorf("background job output is unavailable")
-	}
-	text, status, found := reader.JobOutput(jobID)
-	return JobOutputView{Text: text, Status: status, Found: found}, nil
-}
-
 // LabBulkPlan 返回范围×行为的批量计划（纯读，不写配置）——前端弹窗在
 // 用户切换范围/行为时调用，用目标数与护栏输出驱动确认前的警示。
 func (a *App) LabBulkPlan(scope string, on bool) (LabBulkPlanView, error) {
@@ -2301,162 +1858,6 @@ func (a *App) SetExperimentalOutputStyleUI(enabled bool) error {
 	return a.applyConfigOnly(func(c *config.Config) error {
 		return c.SetExperimentalOutputStyleUI(enabled)
 	})
-}
-
-// PendingDecisionCardsForTab returns the tab session's pending decision cards.
-// An empty list is the normal off-switch / nothing-pending answer.
-func (a *App) PendingDecisionCardsForTab(tabID string) ([]PendingCardView, error) {
-	tab, ctrl := a.tabAndCtrlByID(tabID)
-	if ctrl == nil {
-		return []PendingCardView{}, a.workspaceNotReadyErr(tab)
-	}
-	cards := ctrl.PendingDecisionCards()
-	views := make([]PendingCardView, 0, len(cards))
-	for _, c := range cards {
-		views = append(views, pendingCardView(c))
-	}
-	return views, nil
-}
-
-// WithdrawPendingCardForTab resolves one pending card as withdrawn: the
-// underlying prompt answers deny (approval) or dismiss (ask) through the
-// ordinary resolution paths, and the durable card records the withdrawal.
-func (a *App) WithdrawPendingCardForTab(tabID, promptID string) error {
-	tab, ctrl := a.tabAndCtrlByID(tabID)
-	if ctrl == nil {
-		return a.workspaceNotReadyErr(tab)
-	}
-	if err := ctrl.WithdrawPendingCard(promptID); err != nil {
-		return fmt.Errorf("withdraw pending card %s: %w", promptID, err)
-	}
-	return nil
-}
-
-func (a *App) mutatePinnedFiles(tabID, relPath string, pin bool) (PinnedFileInfo, string, error) {
-	unlockRuntime := a.lockRuntimeMutation("pinned context")
-	defer unlockRuntime()
-	tab := a.tabByID(tabID)
-	if tab == nil {
-		return PinnedFileInfo{}, "", errors.New("tab not found")
-	}
-	tab.TurnStartMu.Lock()
-	defer tab.TurnStartMu.Unlock()
-
-	a.mu.RLock()
-	if a.tabs[tab.ID] != tab || tab.Removed {
-		a.mu.RUnlock()
-		return PinnedFileInfo{}, "", errors.New("tab changed while updating pinned context")
-	}
-	root := tab.WorkspaceRoot
-	ctrl := tab.Ctrl
-	a.mu.RUnlock()
-	if ctrl == nil {
-		return PinnedFileInfo{}, "", a.workspaceNotReadyErr(tab)
-	}
-	if ctrl.RuntimeStatus().Running {
-		return PinnedFileInfo{}, "", control.ErrTurnRunning
-	}
-	sessionPath := ctrl.SessionPath()
-	state, err := loadPinnedContextState(sessionPath)
-	if err != nil {
-		return PinnedFileInfo{}, "", err
-	}
-	clean, err := normalizePinnedRelPath(relPath)
-	if err != nil {
-		return PinnedFileInfo{}, "", err
-	}
-	oldFiles := append([]string(nil), state.Files...)
-	candidate := append([]string(nil), oldFiles...)
-	alreadyPinned := false
-	if pin {
-		alreadyPinned = slices.Contains(candidate, clean)
-		if !alreadyPinned && len(candidate) >= maxPinnedFileCount {
-			return PinnedFileInfo{}, "", fmt.Errorf("at most %d files can be pinned", maxPinnedFileCount)
-		}
-		if !alreadyPinned {
-			candidate = append(candidate, clean)
-		}
-	} else {
-		next := make([]string, 0, len(candidate))
-		for _, path := range candidate {
-			if path != clean {
-				next = append(next, path)
-			}
-		}
-		candidate = next
-	}
-	candidate, err = normalizePinnedContextFiles(candidate)
-	if err != nil {
-		return PinnedFileInfo{}, "", err
-	}
-	build := buildPinnedContext(root, candidate)
-	info := PinnedFileInfo{Path: clean}
-	if pin {
-		var ok bool
-		info, ok = pinnedInfoForPath(build.Infos, clean)
-		if !ok {
-			return PinnedFileInfo{}, "", errors.New("pinned file could not be inspected")
-		}
-		if info.Error != "" && !alreadyPinned {
-			return PinnedFileInfo{}, "", errors.New(info.Error)
-		}
-	}
-	if candidateChanged := strings.Join(oldFiles, "\x00") != strings.Join(candidate, "\x00"); candidateChanged {
-		if err := savePinnedContextState(sessionPath, candidate); err != nil {
-			return PinnedFileInfo{}, "", err
-		}
-	}
-	tab.SetPinnedFiles(candidate)
-	return info, tab.ID, nil
-}
-
-func (a *App) PinFileForTab(tabID, relPath string) (PinnedFileInfo, error) {
-	info, changedTabID, err := a.mutatePinnedFiles(tabID, relPath, true)
-	if err != nil {
-		return PinnedFileInfo{}, err
-	}
-	if changedTabID != "" {
-		a.emitRuntimeEvent(tabMetaRefreshEventChannel, TabMetaRefreshEvent{TabID: changedTabID, Meta: a.MetaForTab(changedTabID)})
-	}
-	return info, nil
-}
-
-func (a *App) UnpinFileForTab(tabID, relPath string) error {
-	_, changedTabID, err := a.mutatePinnedFiles(tabID, relPath, false)
-	if err != nil {
-		return err
-	}
-	if changedTabID != "" {
-		a.emitRuntimeEvent(tabMetaRefreshEventChannel, TabMetaRefreshEvent{TabID: changedTabID, Meta: a.MetaForTab(changedTabID)})
-	}
-	return nil
-}
-
-func (a *App) GetPinnedFilesForTab(tabID string) ([]PinnedFileInfo, error) {
-	tab := a.tabByID(tabID)
-	if tab == nil {
-		return []PinnedFileInfo{}, errors.New("tab not found")
-	}
-	a.mu.RLock()
-	if a.tabs[tab.ID] != tab || tab.Removed {
-		a.mu.RUnlock()
-		return []PinnedFileInfo{}, errors.New("tab not found")
-	}
-	root := tab.WorkspaceRoot
-	ctrl := tab.Ctrl
-	a.mu.RUnlock()
-	if ctrl == nil {
-		return []PinnedFileInfo{}, a.workspaceNotReadyErr(tab)
-	}
-	state, err := loadPinnedContextState(ctrl.SessionPath())
-	if err != nil {
-		return []PinnedFileInfo{}, err
-	}
-	infos := buildPinnedContext(root, state.Files).Infos
-	if infos == nil {
-		infos = []PinnedFileInfo{}
-	}
-	return infos, nil
 }
 
 // invalidatePromptHistoryCache resets the lazy prompt-history tape so the next
@@ -2984,77 +2385,6 @@ func (a *App) PickScreenshotExportFile() (string, error) {
 // platforms keep the frontend's navigator.clipboard fallback.
 func (a *App) CopyScreenshotToClipboard(dataURL string) error {
 	return screenshot.WriteClipboardImageDataURL(dataURL)
-}
-
-// installServePoolInboxGate wires the app-owned inbox gate into the gateway.
-func (a *App) installServePoolInboxGate(gw *servepool.Gateway) {
-	if gw == nil {
-		return
-	}
-	gw.SetInboxGate(a.servePoolInboxGate)
-}
-
-// servePoolInboxGate answers POST /p/<id>/inbox/items when the named session
-// is held by a desktop tab; anything else forwards to the serve unchanged
-// (its fence answers honestly).
-func (a *App) servePoolInboxGate(req servepool.InboxGateRequest) (bool, int, string, []byte) {
-	path := a.resolveGatewayTakeoverSessionPath(req.ProjectRoot, req.SessionName)
-	if path == "" {
-		return false, 0, "", nil
-	}
-	key := sessionRuntimeKey(path)
-	a.mu.Lock()
-	tabs := make([]*WorkspaceTab, 0, 2)
-	for _, tab := range a.tabs {
-		if tab != nil && sessionRuntimeKey(tabCurrentSessionPath(tab)) == key {
-			tabs = append(tabs, tab)
-		}
-	}
-	a.mu.Unlock()
-	if len(tabs) == 0 {
-		// Not desktop-held (or the lease moved on): the serve's fence is the
-		// honest answerer.
-		return false, 0, "", nil
-	}
-	tab := tabs[0]
-	var body struct {
-		Input          string `json:"input"`
-		Display        string `json:"display"`
-		Intent         string `json:"intent"`
-		IdempotencyKey string `json:"idempotencyKey"`
-	}
-	if err := json.Unmarshal(req.Body, &body); err != nil || body.Input == "" {
-		return true, http.StatusBadRequest, "text/plain; charset=utf-8", []byte("missing input\n")
-	}
-	intent := sessioninbox.IntentFollowup
-	trySteer := false
-	if req.Intent == "steer" {
-		intent = sessioninbox.IntentSteer
-		trySteer = true
-	}
-	ctrl, err := a.inboxCtrl(tab.ID)
-	if err != nil {
-		return true, http.StatusConflict, "text/plain; charset=utf-8", []byte(err.Error() + "\n")
-	}
-	idempotency := body.IdempotencyKey
-	if idempotency == "" {
-		idempotency = "gateway-inbox-" + servepool.RandomToken()
-	}
-	rec, err := a.enqueueInboxWithController(tab.ID, ctrl, intent, body.Display, body.Input, nil, idempotency, trySteer, "", "")
-	if err != nil {
-		return true, http.StatusConflict, "text/plain; charset=utf-8", []byte(err.Error() + "\n")
-	}
-	payload, err := json.Marshal(map[string]any{
-		"itemID":      rec.ItemID,
-		"disposition": rec.Disposition,
-		"position":    rec.Position,
-		"paused":      rec.Paused,
-		"idempotent":  rec.Idempotent,
-	})
-	if err != nil {
-		return true, http.StatusInternalServerError, "text/plain; charset=utf-8", []byte(err.Error() + "\n")
-	}
-	return true, http.StatusAccepted, "application/json", payload
 }
 
 // SetWebSearchModel uses the same admission, locking and rebuild lifecycle as
