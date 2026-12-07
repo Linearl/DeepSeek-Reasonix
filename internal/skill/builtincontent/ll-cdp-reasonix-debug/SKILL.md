@@ -16,8 +16,23 @@ description: 用 CDP（Chrome DevTools Protocol）+ playwright 自主操作与�
 
 ## 二、脚本纪律（三坑，实战全踩过）
 
-1. **脚本必须放 `github-repo/reasonix/desktop/frontend/` 下跑**——ESM（.mjs）按脚本位置解析 node_modules，放别处 `import playwright` 必失败；用 `.mjs` + `import` 形态（`require` 在 ESM 作用域报错）
-2. **选择器防转录污染**：transcript 里全是讨论文本，宽匹配（`text=设置`、`/版本/`）必撞到自己的转录/脚本文本。用 `text-is("设置")` 精确匹配 + 限定容器（`.sidebar__navitem`、`[class*=settings]`）；`evaluate` 文本扫描要排除 `closest("[class*=transcript]")`
+1. **运行目录（cwd）必须是 `github-repo/reasonix/desktop/frontend/`**——playwright 从 cwd 的 node_modules 解析。**本技能自带模块化脚本**（位置无关，cwd 对即可）：
+   ```
+   %APPDATA%\reasonix\skills\ll-cdp-reasonix-debug\scripts\
+     ui-snapshot.mjs      CLI 入口（参数解析 + do 链分发）
+     lib/bound.mjs        有界等待基设（log/withTimeout/全局硬顶 124）
+     lib/cdp.mjs          CDP 连接层（createRequire 按 cwd 解析 playwright + 有界连接 + health）
+     lib/commands.mjs     指令集（click 防污染 / find 范围排除 / snap / esc / wait / eval / shot + 引号感知分割）
+   ```
+   用法（`<SK>` = 上述 scripts 目录）：
+   ```bash
+   cd github-repo/reasonix/desktop/frontend
+   node <SK>/ui-snapshot.mjs <port> --snapshot [--scope main|all|<css>]
+   node <SK>/ui-snapshot.mjs <port> --do "esc; click:设置; find:局部压缩" [--exclude 词1,词2] [--timeout 30]
+   node <SK>/ui-snapshot.mjs <port> --eval "document.title"
+   ```
+   设计纪律：**一切 await 必须有界**（单步限时 + 全局硬顶 exit 124），stderr 分步时间戳——挂起时最后一行=卡点（20261207 三连卡死教训）。自写脚本若用静态 `import "playwright"`，仍需放 frontend 下（ESM 按脚本位置解析）。
+2. **选择器防转录污染**：transcript 里全是讨论文本，宽匹配（`text=设置`、`/版本/`）必撞到自己的转录/脚本文本。用 `text-is("设置")` 精确匹配 + 限定容器（`.sidebar__navitem`、`[class*=settings]`）；`evaluate` 文本扫描要排除 `closest("[class*=transcript]")`（脚本内已内置——click 跳过 inert/转录元素，find 排除侧栏/转录+可见性+最深匹配）
 3. **点不动就 evaluate click**：playwright click 被遮挡层拦截（`intercepts pointer events`）时，`page.evaluate(() => el.click())` 直接派发可绕过（实战：「返回工作区」按钮被拦，evaluate click 成功）
 
 ## 三、常用面板导航链（源码指引的真锚）
@@ -61,7 +76,7 @@ const cnt = (re) => [...document.querySelectorAll("div,span,th,button,tr,td")]
 | 症状 | 原因 | 处置 |
 |---|---|---|
 | 端点 pending 不动 | config 改了没重启 | restart 应用（restart_update restart） |
-| import playwright 失败 | 脚本不在 frontend 下 | 挪到 desktop/frontend/ 再跑 |
+| import playwright 失败 | cwd 不在 frontend | `cd` 到 desktop/frontend 再跑（技能脚本位置无关） |
 | 选择器撞转录文本 | 宽匹配污染 | text-is 精确 + 容器限定 |
 | click 被 intercepted | 遮挡层/动画中 | evaluate(() => el.click()) 绕过 |
 | 探测全 0 但界面有 | 面板未展开/未加载 | 点入口后等 3s+ 再 probe |
