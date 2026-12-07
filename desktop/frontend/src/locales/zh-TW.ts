@@ -1424,6 +1424,7 @@ export const zhTW: Record<DictKey, string> = {
   "history.filterOpen": "已開啟",
   "history.filterActivity": "活動時間",
   "history.filterDeletedAt": "刪除時間",
+  "history.deletedAtUnknown": "刪除時間未知",
   "history.noResults": "沒有匹配的會話。",
   "history.today": "今天",
   "history.yesterday": "昨天",

@@ -21157,6 +21157,16 @@ button.statusbar__mcp:focus-visible {
   background: var(--bg);
   border: 1px solid var(--border);
 }
+/* tl2086: visible dimension label (scope/status/date) so the pill groups are
+   tellable apart; nowrap + no shrink keeps narrow windows from reflowing it. */
+.history-filter__label {
+  padding: 0 5px 0 8px;
+  font-size: var(--text-xs);
+  font-weight: 550;
+  color: var(--fg-faint);
+  white-space: nowrap;
+  user-select: none;
+}
 .history-filter__pill {
   --wails-draggable: no-drag;
   display: inline-flex;
