@@ -7321,6 +7321,7 @@ export default function App() {
                     role="tab"
                     aria-selected={effectiveRightDockMode === "context"}
                     className={`workbench-dock__tab${effectiveRightDockMode === "context" ? " workbench-dock__tab--active" : ""}`}
+                    title={todoSidebarEnabled ? t("rightDock.overview") : undefined}
                     onClick={() => openRightDockMode("context")}
                   >
                     <Activity size={13} />
@@ -7333,6 +7334,7 @@ export default function App() {
                   role="tab"
                   aria-selected={effectiveRightDockMode === "files"}
                   className={`workbench-dock__tab${effectiveRightDockMode === "files" ? " workbench-dock__tab--active" : ""}`}
+                  title={todoSidebarEnabled ? t("workspace.filesTab") : undefined}
                   onClick={() => openRightDockMode("files")}
                 >
                   <FileText size={13} />
@@ -7345,6 +7347,7 @@ export default function App() {
                   role="tab"
                   aria-selected={effectiveRightDockMode === "changed"}
                   className={`workbench-dock__tab${effectiveRightDockMode === "changed" ? " workbench-dock__tab--active" : ""}`}
+                  title={todoSidebarEnabled ? t("workspace.changedTab") : undefined}
                   onClick={() => openRightDockMode("changed")}
                 >
                   <GitBranch size={13} />
@@ -7357,6 +7360,7 @@ export default function App() {
                     role="tab"
                     aria-selected={effectiveRightDockMode === "remote"}
                     className={`workbench-dock__tab${effectiveRightDockMode === "remote" ? " workbench-dock__tab--active" : ""}`}
+                    title={todoSidebarEnabled ? t("rightDock.remote") : undefined}
                     onClick={openRemoteDock}
                   >
                     <Server size={13} />
@@ -7369,6 +7373,7 @@ export default function App() {
                     role="tab"
                     aria-selected={effectiveRightDockMode === "todos"}
                     className={`workbench-dock__tab${effectiveRightDockMode === "todos" ? " workbench-dock__tab--active" : ""}`}
+                    title={todoSidebarEnabled ? t("workspace.todosTab") : undefined}
                     onClick={() => openRightDockMode("todos")}
                   >
                     <ListTodo size={13} />
@@ -7382,6 +7387,7 @@ export default function App() {
                     role="tab"
                     aria-selected={effectiveRightDockMode === "artifacts"}
                     className={`workbench-dock__tab${effectiveRightDockMode === "artifacts" ? " workbench-dock__tab--active" : ""}`}
+                    title={todoSidebarEnabled ? t("workspace.artifactsTab") : undefined}
                     onClick={() => openRightDockMode("artifacts")}
                   >
                     <FilePlus2 size={13} />
@@ -7394,6 +7400,7 @@ export default function App() {
                     role="tab"
                     aria-selected={effectiveRightDockMode === "references"}
                     className={`workbench-dock__tab${effectiveRightDockMode === "references" ? " workbench-dock__tab--active" : ""}`}
+                    title={todoSidebarEnabled ? t("workspace.referencesTab") : undefined}
                     onClick={() => openRightDockMode("references")}
                   >
                     <FileText size={13} />
@@ -7407,6 +7414,7 @@ export default function App() {
                     role="tab"
                     aria-selected={effectiveRightDockMode === "subagents"}
                     className={`workbench-dock__tab${effectiveRightDockMode === "subagents" ? " workbench-dock__tab--active" : ""}`}
+                    title={todoSidebarEnabled ? subagentsTabLabel(t("workspace.subagentsTab"), subagentDirectory.ended.length) : undefined}
                     onClick={() => openRightDockMode("subagents")}
                   >
                     <Bot size={13} />
