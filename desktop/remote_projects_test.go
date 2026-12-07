@@ -109,10 +109,10 @@ func TestRemoteProjectTreeIdentityIncludesHost(t *testing.T) {
 }
 
 func TestRemoteRootWorkspaceContainsAbsoluteDescendants(t *testing.T) {
-	if !isRemoteSubpath("/", "/home/dev/app") {
+	if !desktopremote.IsRemoteSubpath("/", "/home/dev/app") {
 		t.Fatal("POSIX root must contain every other absolute workspace")
 	}
-	if isRemoteSubpath("/", "/") || isRemoteSubpath("/", "relative/path") {
+	if desktopremote.IsRemoteSubpath("/", "/") || desktopremote.IsRemoteSubpath("/", "relative/path") {
 		t.Fatal("root containment must stay strict and absolute")
 	}
 }
