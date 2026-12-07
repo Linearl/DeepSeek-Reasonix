@@ -169,6 +169,15 @@ export const LAB_LAYOUT_DEFAULT: StrictLabLayout = {
           // （模型提前结束判定器续轮提醒）作为第四成员行入卡。
           id: "smartAutomation",
           labelKey: "settings.smartAutomation",
+          // tl2069b：后台唤醒空闲会话续轮行 + 决策模式组四子行（决策模式成员
+          // 行本身已可搜，四子行补收录）。
+          searchKeys: [
+            "settings.backgroundJobWakeIdleSession",
+            "settings.decisionPatternsCreateTask",
+            "settings.decisionPatternsThreshold",
+            "settings.decisionPatternsFilePath",
+            "settings.decisionPatternsAutoApprove",
+          ],
           tier: "optional",
           // 任务 1070：补第四行「Standard 流续跑总闸」（默认关）。
           // tl1453：experimentalDream 随 dream/distill 实验退役，onKeys/成员摘除。
@@ -205,12 +214,25 @@ export const LAB_LAYOUT_DEFAULT: StrictLabLayout = {
           labelKey: "settings.contextGovernance",
           // tl2069：卡内顶层附属开关行（只读轮次预算/细粒度注记/提示层/
           // 活跃会话驻留/重 bash 守护）入设置搜索索引（别名不渲染）。
+          // tl2069b：压缩族子行+冷缓存压缩族（冷却分钟/拒绝冷却/折叠阈值/
+          // 冷缓存压缩本体+两子行/缓存调优四子行——各自主行已为成员可搜，
+          // 子行按调研清单 §2 补收录）。
           searchKeys: [
             "settings.researchBudget",
             "settings.curateContext",
             "settings.reviewHint",
             "settings.activeTabResident",
             "settings.bashHeavyGuard",
+            "settings.proactiveCompact.cooldown",
+            "settings.rangesVetoCooldown",
+            "settings.rangesFoldThreshold",
+            "settings.coldCacheCompact",
+            "settings.coldCacheCompact.minBytes",
+            "settings.coldCacheCompact.idleHours",
+            "settings.cacheTuning.tabs",
+            "settings.cacheTuning.body",
+            "settings.cacheTuning.markdown",
+            "settings.cacheTuning.dagCache",
           ],
           // 任务 815：active_tab_resident 补灯（Task 347 附属行，Go 侧
           // cacheTuning renderKeys 家族已含，前端灯漏接）。
@@ -261,6 +283,9 @@ export const LAB_LAYOUT_DEFAULT: StrictLabLayout = {
           // 本质是提效/成本域，且消息合并、压缩模型并入后语义更纯粹）。
           id: "safetyCostControl",
           labelKey: "settings.safetyCostControl",
+          // tl2069b：引导「合并下条」按钮行 + 哨兵穿透封堵行（「哨兵」查询
+          // 此前无命中，登记后落本卡——调研清单 #28/#29）。
+          searchKeys: ["settings.collabGuidanceMerge", "settings.sentinelPenetrationGuard"],
           tier: "optional",
           onKeys: [
             // tl1816：experimentalSafetyCostControl 灯键随总开关退役出族
@@ -340,6 +365,9 @@ export const LAB_LAYOUT_DEFAULT: StrictLabLayout = {
           // 不再出现在模型策略卡（只读展示行仍在卡内，无徽章）。
           id: "modelStrategy",
           labelKey: "settings.modelStrategy",
+          // tl2069b：备用模型行（722 点1 迁入行，行键 labLabel 形态
+          // fallbackModelSwitch 未入布局——调研清单 #30）。
+          searchKeys: ["settings.fallbackModelSwitch"],
           // 任务 815：fallback_model 补灯（722 点1 迁入的行级开关）。
           onKeys: ["experimentalHighSpeedModel", "experimentalFallbackModel"],
           members: [
@@ -396,6 +424,13 @@ export const LAB_LAYOUT_DEFAULT: StrictLabLayout = {
         {
           id: "tabManagement",
           labelKey: "settings.tabManagement",
+          // tl2069b：742 合并卡后行键未入布局的三行（自适应压缩/权限指示/
+          // 侧栏标签显示——各自主开关成员 todoSidebar 已可搜，行键补收录）。
+          searchKeys: [
+            "settings.tabCompress",
+            "settings.tabModeTint",
+            "settings.dockTabVisibility",
+          ],
           tier: "recommended",
           onKeys: ["experimentalTabCompress", "tabModeTintNonDefault", "experimentalTodoSidebar"],
           members: [
@@ -455,6 +490,9 @@ export const LAB_LAYOUT_DEFAULT: StrictLabLayout = {
         {
           id: "sessionTaskPanels",
           labelKey: "settings.sessionTaskPanels",
+          // tl2069b：工作流模板附属展示行（labLabel 行但 id/key 均未登记成
+          // 成员——调研清单 #19）。
+          searchKeys: ["settings.workflowTemplates"],
           tier: "recommended",
           // tl1741 返修：workflowPanel 成员行回归为无开关展示行——面板/模板
           // 常显（主键+家族子键 workflowTemplates 已退役）。
@@ -499,6 +537,18 @@ export const LAB_LAYOUT_DEFAULT: StrictLabLayout = {
         // 快捷操作恒开（存储异常降级保底保留），旧配置值忽略。
           id: "updateFeedback",
           labelKey: "settings.updateFeedback",
+          // tl2069b：卡内 pane 硬编码行入搜索索引（fork 首启提示/暂存目录/
+          // 自主更新族/提示音族/意见箱触达策略；feedbackOpen 不登记——与
+          // sessionMonitorOpen 同文「打开面板」同文竞争，调研清单 §3）。
+          searchKeys: [
+            "settings.forkNotice",
+            "settings.stagingDir",
+            "settings.autonomousUpdate",
+            "settings.autonomousUpdateResume",
+            "settings.updateChime",
+            "settings.updateChimeTune",
+            "settings.feedbackNudge",
+          ],
           // 任务 971 曾迁 restartUpdate 至工具优化聚合页；任务 992（用户 1018 21:34）
           // 归位回本卡——重启更新放回原位置，工具优化处不再保留。
           onKeys: ["experimentalFeedback", "forkNotice", "experimentalRestartUpdate"],
@@ -524,6 +574,15 @@ export const LAB_LAYOUT_DEFAULT: StrictLabLayout = {
         {
           id: "runtimeObservability",
           labelKey: "settings.runtimeObservability",
+          // tl2069b：性能监控区锚键+四子行（组头 perfMonitor 即 #12 锚键，
+          // 其余 7 组头不登记——调研清单 §3，查询已由成员/锚键子串承接）。
+          searchKeys: [
+            "settings.perfMonitor",
+            "settings.perfMonitor.interval",
+            "settings.perfMonitor.heap",
+            "settings.perfMonitor.heapHigh",
+            "settings.perfMonitor.heapHighThreshold",
+          ],
           tier: "recommended",
           onKeys: ["experimentalSessionMonitor", "experimentalPerfMonitor", "eventsRotationNonDefault", "experimentalTrajectoryView",
             // tl1787 续作：pre-repair 分叉后台元信息拼接灯（同族后台维护面）。
@@ -563,6 +622,13 @@ export const LAB_LAYOUT_DEFAULT: StrictLabLayout = {
         {
           id: "logManagement",
           labelKey: "settings.logManagement",
+          // tl2069b：param 字段绑定键（alertLogRetention/MaxTotal 的行级标签
+          // 键≠布局键）+ 打开日志目录动作行。
+          searchKeys: [
+            "settings.alertLogRetention.label",
+            "settings.alertLogMaxTotal.label",
+            "settings.logManagement.openDirLabel",
+          ],
           kind: "param",
           tier: "optional",
           onKeys: [],
@@ -576,6 +642,8 @@ export const LAB_LAYOUT_DEFAULT: StrictLabLayout = {
         {
           id: "tasklistPanel",
           labelKey: "settings.tasklistPanel",
+          // tl2069b：全局任务库路径行（param 字段）。
+          searchKeys: ["settings.tasklistPanel.dbPath"],
           tier: "unstable",
           // tl1746 撤开关常开（1870）：面板恒在，onKeys 清空=无开关行。
           onKeys: [],
@@ -589,6 +657,9 @@ export const LAB_LAYOUT_DEFAULT: StrictLabLayout = {
         {
           id: "devDebug",
           labelKey: "settings.devDebug",
+          // tl2069b：模拟崩溃测试动作行（kind:action 卡唯一 pane 行——调研
+          // 清单 #41）。
+          searchKeys: ["settings.mockCrash"],
           // tl1901：CDP 展示行随开关恢复移出实验室（归位「设置 → 本地服务」
           // 页 ACP 常驻监听下方，默认关 + stable 徽章——默认关的开关不属
           // 实验室 stable 档「默认开+UI锁定」语义）。
@@ -613,6 +684,11 @@ export const LAB_LAYOUT_DEFAULT: StrictLabLayout = {
         {
           id: "sessionStore",
           labelKey: "settings.sessionStore",
+          // tl2069b：迁移/备份两组头行（存储版本成员行已可搜，组头补收录）。
+          searchKeys: [
+            "settings.sessionStorage.migrationGroup",
+            "settings.sessionStorage.backupGroup",
+          ],
           // tl1309 卡②：eventsRotation（events 瘦身）迁出本卡成员表（入可
           // 观测性组「运行可观测」卡）；灯键随迁出。
           // tl1338：fork 已锁 v3（916），卡内余项皆迁移工具非实验能力。
@@ -702,7 +778,9 @@ export const LAB_LAYOUT_DEFAULT: StrictLabLayout = {
         // updateFeedback 卡（971 迁入撤销，onKeys/members 同步回迁）；宽松模式升可选。
         // 卡灯三键（readBack/直注/能力组），restartUpdate 不再入灯。
         // tl1487 七组②：工具优化五项全部可选→推荐（用户 20261107 八组清单）。
-        { id: "toolOptimizations", labelKey: "settings.toolOptHub", tier: "recommended", onKeys: ["experimentalToolOptimizations", "experimentalMultiEditInjection", "experimentalCapabilityGroups"], members: [
+        // tl2069b：multi_edit 优化组头键（查询「multi_edit」id 归一化无下划线
+        // 不中，组头键登记后落本卡——调研清单 #42）。
+        { id: "toolOptimizations", labelKey: "settings.toolOptHub", searchKeys: ["settings.lab.family.multiEdit"], tier: "recommended", onKeys: ["experimentalToolOptimizations", "experimentalMultiEditInjection", "experimentalCapabilityGroups"], members: [
           { id: "editEvidenceRelaxed", labelKey: "settings.editEvidenceRelaxed", tier: "recommended" },
           { id: "multiEditInjection", labelKey: "settings.multiEditInjection", tier: "recommended" },
           { id: "capabilityGroups", labelKey: "settings.capabilityGroups", tier: "recommended" },

@@ -81,7 +81,59 @@ for (const { entry } of labEntries(layout)) {
       `searchKey "${key}" resolves to its card "${entry.id}"`);
   }
 }
-ok(aliasCount >= 30, `searchKeys mechanism is populated (${aliasCount} aliases registered)`);
+ok(aliasCount >= 81, `searchKeys mechanism is populated (${aliasCount} aliases registered: tl2069 39 + tl2069b 42)`);
+
+// ── ③b tl2069b 扩登记 42 键逐键断言（键 → 期望卡；清单=调研报告
+//    tl2069别名扩登记清单-20261208 §2，0 碰撞审计已过）──
+const TL2069B_KEYS: Array<[keyof typeof zh, string]> = [
+  ["settings.forkNotice", "updateFeedback"],
+  ["settings.stagingDir", "updateFeedback"],
+  ["settings.autonomousUpdate", "updateFeedback"],
+  ["settings.autonomousUpdateResume", "updateFeedback"],
+  ["settings.updateChime", "updateFeedback"],
+  ["settings.updateChimeTune", "updateFeedback"],
+  ["settings.feedbackNudge", "updateFeedback"],
+  ["settings.alertLogRetention.label", "logManagement"],
+  ["settings.alertLogMaxTotal.label", "logManagement"],
+  ["settings.logManagement.openDirLabel", "logManagement"],
+  ["settings.tasklistPanel.dbPath", "tasklistPanel"],
+  ["settings.perfMonitor", "runtimeObservability"],
+  ["settings.perfMonitor.interval", "runtimeObservability"],
+  ["settings.perfMonitor.heap", "runtimeObservability"],
+  ["settings.perfMonitor.heapHigh", "runtimeObservability"],
+  ["settings.perfMonitor.heapHighThreshold", "runtimeObservability"],
+  ["settings.sessionStorage.migrationGroup", "sessionStore"],
+  ["settings.sessionStorage.backupGroup", "sessionStore"],
+  ["settings.workflowTemplates", "sessionTaskPanels"],
+  ["settings.tabCompress", "tabManagement"],
+  ["settings.tabModeTint", "tabManagement"],
+  ["settings.dockTabVisibility", "tabManagement"],
+  ["settings.backgroundJobWakeIdleSession", "smartAutomation"],
+  ["settings.decisionPatternsCreateTask", "smartAutomation"],
+  ["settings.decisionPatternsThreshold", "smartAutomation"],
+  ["settings.decisionPatternsFilePath", "smartAutomation"],
+  ["settings.decisionPatternsAutoApprove", "smartAutomation"],
+  ["settings.collabGuidanceMerge", "safetyCostControl"],
+  ["settings.sentinelPenetrationGuard", "safetyCostControl"],
+  ["settings.fallbackModelSwitch", "modelStrategy"],
+  ["settings.proactiveCompact.cooldown", "contextGovernance"],
+  ["settings.rangesVetoCooldown", "contextGovernance"],
+  ["settings.rangesFoldThreshold", "contextGovernance"],
+  ["settings.coldCacheCompact", "contextGovernance"],
+  ["settings.coldCacheCompact.minBytes", "contextGovernance"],
+  ["settings.coldCacheCompact.idleHours", "contextGovernance"],
+  ["settings.cacheTuning.tabs", "contextGovernance"],
+  ["settings.cacheTuning.body", "contextGovernance"],
+  ["settings.cacheTuning.markdown", "contextGovernance"],
+  ["settings.cacheTuning.dagCache", "contextGovernance"],
+  ["settings.mockCrash", "devDebug"],
+  ["settings.lab.family.multiEdit", "toolOptimizations"],
+];
+ok(TL2069B_KEYS.length === 42, `tl2069b manifest carries exactly 42 keys (got ${TL2069B_KEYS.length})`);
+for (const [key, expectedCard] of TL2069B_KEYS) {
+  ok(findLabEntryIdByQuery(layout, zh[key], zhT) === expectedCard,
+    `tl2069b "${key}" resolves to its card "${expectedCard}"`);
+}
 
 // ── ④ 事故锚点：「级联审批」命中 sessionCollab（20261207 用户报障实证）──
 ok(findLabEntryIdByQuery(layout, "级联审批", zhT) === "sessionCollab",
