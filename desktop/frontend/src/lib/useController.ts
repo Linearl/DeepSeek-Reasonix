@@ -178,6 +178,14 @@ const TURN_ACTIVITY_KINDS = new Set(["turn_started", "text", "reasoning", "messa
 // turn-watchdog 面报 desktop.log，让该体感可归因；每次 acceptance 至多一行。
 const STEER_SUPERVISION_QUIET_MS = 30_000;
 const STEER_SUPERVISION_TICK_MS = 5_000;
+// tl2056r1（返修 R1·回合收尾状态不翻）：回合收尾 settle 看门狗的静默阈值与
+// 巡检间隔。N 与工具侧 settle 看门狗同参数族（REASONIX_TOOL_SETTLE_WATCHDOG_MS
+// 默认 45s，包142 装机 4+ 例零误伤）；同族同参=一个心智模型。前端无 env 通道，
+// 常量先例同 steer 30_000。误伤面由双条件压死：会话级卡必须有「本回合统计已到」
+// （completionSummary.turnId === activeTurnId，长静默 bash 的统计未到=不触发），
+// 且纯残留工作面只在回合已收（activeTurnId 已清）后判定。
+export const TURN_FINALIZE_STALL_MS = 45_000;
+const TURN_FINALIZE_STALL_TICK_MS = 5_000;
 const SUBAGENT_PROGRESS_PHASES = new Set(["queued", "running", "reasoning", "responding", "tool", "retrying", "completed", "partial", "failed", "cancelled"]);
 // Tool names that initialize a sub-agent progress card. parallel_tasks/fleet
 // are group cards: they settle when their whole child progress tree is
@@ -252,6 +260,42 @@ function isActiveBackgroundSubagentTool(it: Item): boolean {
     && isBackgroundSubagentDispatch(it.name, it.args)
     && Boolean(it.subagentProgress)
     && !isTerminalSubagentPhase(it.subagentProgress!.phase);
+}
+
+// tl2056r1: the working faces the fold header's 「工作中」 label derives from —
+// the session-level flags AND the transcript-level leftovers (a running tool
+// item, a live assistant). The turn-finalize watchdog judges this UNION: the
+// 20261207 11:39 field scene had State.running already cleared (completion
+// panel mounted) while a leftover working face kept the fold header ticking,
+// which is exactly why every running-keyed watchdog (frontend stale-turn +
+// backend 303/796/tl1288) stayed silent. Exported for the acceptance test.
+export function turnWorkingFacesPresent(s: Pick<State, "running" | "turnActive" | "live" | "items">): boolean {
+  if (s.running || s.turnActive || s.live) return true;
+  return s.items.some((it) => it.kind === "tool" && it.status === "running");
+}
+
+// tl2056r1: the sweep's trigger verdict, extracted as a pure function so the
+// acceptance test pins every gate and the 破坏即红 dual-state (remove the fire
+// branch → red) is testable without a timer harness. Gates in order:
+// working faces → user-prompt gates (legal non-idle) → cancel flow ownership →
+// quiet ≥ N on stamped evidence → content-complete proxy (session-level card
+// needs THIS turn's stats; leftover-face-only needs the turn collected).
+export type TurnFinalizeStallState = Pick<State, "running" | "turnActive" | "live" | "items" | "activeTurnId" | "completionSummary" | "approval" | "ask" | "mcpInteraction" | "pendingPrompt" | "cancelRequested">;
+export function turnFinalizeStallVerdict(
+  s: TurnFinalizeStallState,
+  lastActivityAt: number,
+  now: number,
+  timeoutMs = TURN_FINALIZE_STALL_MS,
+): { fire: boolean; quietForMs: number } {
+  if (!turnWorkingFacesPresent(s)) return { fire: false, quietForMs: 0 };
+  if (s.approval || s.ask || s.mcpInteraction || s.pendingPrompt || s.cancelRequested) return { fire: false, quietForMs: 0 };
+  if (!lastActivityAt || lastActivityAt <= 0) return { fire: false, quietForMs: 0 };
+  const quietForMs = Math.max(0, now - lastActivityAt);
+  if (quietForMs < timeoutMs) return { fire: false, quietForMs };
+  const sessionStuck = (s.running || s.turnActive) && s.activeTurnId !== undefined
+    && s.completionSummary?.turnId === s.activeTurnId;
+  const transcriptStuck = !s.running && !s.turnActive && s.activeTurnId === undefined;
+  return { fire: sessionStuck || transcriptStuck, quietForMs };
 }
 function terminalStatusOf(phase: string): ToolStatus {
   switch (phase) {
@@ -891,6 +935,11 @@ export interface State extends ReadStatusHost {
   // 任务1015：投递层降级回执——消息在 durable 队列等待下一轮（steer 注入失败
   // 降级）。五态 queued_followup 的事实源；turn_started/turn_done 清除。
   queuedFollowup?: boolean;
+  // tl2056r1：回合收尾 stall 翻态标记——看门狗（静默 sweep / 停止 no-op 回执
+  // 消费）已把卡死的收尾面强制翻回 idle。挂在那里给 DOM 级证据锚
+  // （transcript 根 data-finalize-stall）与「已收尾」语义读取；新回合/
+  // 新用户输入清除。
+  finalizeStall?: boolean;
   // 任务1015：最后一个 turn 活动事件（TURN_ACTIVITY_KINDS）的到达时间——
   // 长工具链「正在执行 <工具>」+ 心跳的展示数据；由后端事件驱动，非本地推断。
   // 任务1020：epoch 毫秒（Date.now()），与展示层 useTick 的 now 同基准；
@@ -1374,6 +1423,10 @@ type Action =
   // 失败降级 durable 队列）；steer_accepted（本轮注入成功）不算排队。
   | { type: "submit_degraded"; submissionId: string; text: string; inboxItemId?: string; turnId?: string; queued?: boolean }
   | { type: "turn_interrupted" }
+  // tl2056r1：回合收尾 stall 强制翻态。sweep=看门狗主动发现（静默≥45s）；
+  // stop_receipt=停止按钮命中「后端已无活回合」（tl1304 ③ no-op receipt 的
+  // 前端消费面）时的即时收敛。两条路径共用同一 reducer 面。
+  | { type: "turn_finalize_stall"; reason?: "sweep" | "stop_receipt" }
   | { type: "backend_status"; running: boolean; turnStartedAt?: number; pendingPrompt?: boolean; backgroundJobs?: number; cancelRequested?: boolean; cancellable?: boolean; turnId?: string; turnStatus?: string; snapshotAt?: number; runtimeEpoch?: string; turnEventSeq?: number; stopLevel?: number; stopDeadlineUnix?: number }
   | { type: "cancel_requested" }
   | { type: "meta"; meta: Meta }
@@ -2293,6 +2346,8 @@ function applyEvent(s: State, e: WireEvent, preserveToolPayloads = false): State
         pendingPrompt: false,
         cancelRequested: false,
         cancellable: true,
+        // tl2056r1：新回合 = 上一轮的收尾 stall 已成历史，episode 标记解除。
+        finalizeStall: undefined,
         // 任务1015：新轮开始 = 上一轮的排队消息已被后端消费发出，排队态解除、
         // 五态转 running。
         queuedFollowup: false,
@@ -3348,6 +3403,39 @@ export function reducer(s: State, a: Action): State {
     case "turn_interrupted": {
       return withRemoteTurnInterrupted(s);
     }
+    // tl2056r1：回合收尾 stall 强制翻态（修模式不修形态——同族第 3 形态，
+    // TTS toggle→工具结果→回合收尾）。触发面两路：sweep 看门狗（静默≥45s+
+    // 本回合统计已到或回合已收）、停止按钮 no-op 回执消费（后端权威 idle）。
+    // 翻的是「收尾面」不是内容：running 工具项翻 unverified（复用包142
+    // 「结果待核验」面——结果产出过但确认链断了的语义精确吻合），流式
+    // assistant 置结算态，live 指针解除——segmentHasRunningWork 三层并集
+    // 全部落地，折叠头离开「工作中」。用户门（approval/ask/mcp/pending）
+    // 与 cancelRequested 在触发侧已挡，reducer 侧幂等再守一道。
+    case "turn_finalize_stall": {
+      if (!turnWorkingFacesPresent(s)) return s;
+      if (s.approval || s.ask || s.mcpInteraction || s.pendingPrompt || s.cancelRequested) return s;
+      const items = s.items.map((it) => {
+        if (it.kind === "tool" && it.status === "running") return { ...it, status: "unverified" as const };
+        if (it.kind === "assistant" && (it.streaming || !it.reasoningComplete)) {
+          return { ...it, streaming: false, reasoningComplete: true };
+        }
+        return it;
+      });
+      return {
+        ...s,
+        items,
+        live: undefined,
+        currentAssistant: undefined,
+        running: false,
+        turnActive: false,
+        turnPhase: undefined,
+        pendingPrompt: false,
+        cancelRequested: false,
+        cancellable: false,
+        finalizeStall: true,
+        turnLifecycleObservedAt: promptEventClock(),
+      };
+    }
     case "backend_status": {
       const incomingEpoch = a.runtimeEpoch?.trim();
       const storedEpoch = s.runtimeStatusEpoch?.trim();
@@ -3983,6 +4071,9 @@ export function useController() {
   const modelSwitchSuccessVersionByTab = useRef(new Map<string, number>());
   const modelSwitchQueueByTab = useRef(new Map<string, ModelSwitchQueueState>());
   const lastTurnActivityAtByTab = useRef(new Map<string, number>());
+  // tl2056r1：turn_finalize_stall 每 episode 至多触发一次的闩（tab 集合）。
+  // 工作面消失（tick 时判空）或新用户输入时解除——连续工作期=一个 episode。
+  const finalizeStallFiredByTab = useRef(new Set<string>());
   // tl1403: tabId → move-start timestamp while a session-move follow hydration
   // (recovery fork/promote surface re-bind) is in flight. The stale-turn
   // watchdog consults this and exempts the tab — a quiet turn during the move
@@ -4137,7 +4228,11 @@ export function useController() {
     // Activity timestamps belong to one submitted turn. A new optimistic turn
     // must age from its own turnStartAt if turn_started is lost, not inherit an
     // old turn's already-stale wire timestamp and probe immediately.
-    if (action.type === "user") lastTurnActivityAtByTab.current.delete(tabId);
+    if (action.type === "user") {
+      lastTurnActivityAtByTab.current.delete(tabId);
+      // tl2056r1：新用户输入 = 新 episode，stall 闩与标记一并解除。
+      finalizeStallFiredByTab.current.delete(tabId);
+    }
     const next = reducer(prev, action);
     if (prev !== next) {
       states.set(tabId, next);
@@ -5670,12 +5765,26 @@ export function useController() {
         // can finish after the user's replacement turn and erase that newer
         // prompt/answer. The terminal event patches only the active turn.
         if (!stillReconciling) {
+          // tl2056r1 增强（rx 可选验收已并入）：停止按钮 no-op receipt 的前端
+          // 消费面。tl1304 ③ 的后端回执是「找不到活回合」（log-only + 镜像刷新，
+          // 无 wire 事件）——20261207 12:24 连点 12 次均到后端回 no-op，前端
+          // 未消费仍挂「工作中」。这里在停止对账收敛点（fresh ListTabs 已证
+          // 后端 idle 且无 cancel 请求）检查本地残留工作面：有 → 走与 sweep
+          // 同一条翻态 reducer（running 工具→「结果待核验」）并给「回合已结束」
+          // 反馈，不再装没发生。用户门在 reducer 侧再守一道。
+          const local = statesRef.current.get(tabId);
+          if (local && turnWorkingFacesPresent(local)) {
+            dispatchTo(tabId, { type: "turn_finalize_stall", reason: "stop_receipt" });
+            reportFrontendLog("turn-finalize-watchdog", "stop no-op receipt reconciled stale working faces",
+              `tab=${tabId} running=${local.running} turnActive=${local.turnActive}`, "info");
+            dispatchTo(tabId, { type: "local_notice", level: "info", text: t("notice.turnAlreadyEnded"), preserveRuntime: true });
+          }
           void refreshCheckpoints(tabId);
         }
       }).catch(() => {});
     }, delay);
     cancelReconcileTimers.current.set(tabId, timer);
-  }, [clearCancelReconcileTimer, reconcileTabRuntime, refreshCheckpoints]);
+  }, [clearCancelReconcileTimer, dispatchTo, reconcileTabRuntime, refreshCheckpoints]);
 
   // Topic-activation lifecycle events drive the ticketed activation flow: the
   // visible surface already switched when StartTopicActivation returned; the
@@ -6287,6 +6396,55 @@ export function useController() {
     }, STEER_SUPERVISION_TICK_MS);
     return () => { window.clearInterval(timer); };
   }, [activeTabId, activeState.running]);
+
+  // tl2056r1（返修 R1·回合收尾状态不翻）：turn finalize 看门狗。修模式不修形态
+  // ——同族第 3 形态（TTS toggle→工具结果→回合收尾）：回合内容（最终文本+结果
+  // 统计）产出后，收尾确认链一断，「工作中」面无人推进。20261207 11:39 现场：
+  // turn_done 已被前端处理（fence_drops=0）、后端 Controller 已 idle（sweep
+  // running=false finishing=false 实证），但 segmentHasRunningWork 三层并集里
+  // 的残留工作面让折叠头无限走表 18 分+；既有 useStaleTurnWatchdog（盯
+  // State.running）与后端 303/796/tl1288（盯 c.running/c.finishing）全部哑火
+  // ——收尾这一层既无看门狗、无打点、也无可见化。
+  //
+  // 判定（全部满足才触发，任务书「回合内容完成后 N 秒仍非 idle」）：
+  // ① 仍渲染工作中 = turnWorkingFacesPresent（会话级卡 ∥ running 工具项 ∥
+  //    live assistant——union 判定是现场两段子路径（turn_done 守卫静默丢弃 /
+  //    残留 running 工具项）的公共超集）；
+  // ② 内容完成代理：会话级卡（running/turnActive）必须有「本回合统计已到」
+  //    （completionSummary.turnId === activeTurnId——长静默 bash 的统计未到=
+  //    回合还在干活，不触发；纯残留工作面则要求回合已收 activeTurnId 已清）；
+  // ③ 静默 ≥ TURN_FINALIZE_STALL_MS（45s，与工具侧 settle 看门狗同族同参）；
+  // ④ 用户门豁免：approval/ask/mcp/pendingPrompt 是合法非 idle；cancelRequested
+  //    交给停止流程自持（no-op 回执消费面在 scheduleCancelReconcile 收敛分支）。
+  // 动作：slog ERROR 桌面日志 grep 锚 `turn_finalize_stall` + dispatch 翻态
+  // （running 工具→unverified「结果待核验」+流式 assistant 结算+live 解除）。
+  // 只巡检活跃 tab：后台 webview 的 setInterval 被深度节流（task 341 同因），
+  // steer 监督同款纪律——用户看不见的面不巡检、零打扰。
+  useEffect(() => {
+    if (!activeTabId) return;
+    const timer = window.setInterval(() => {
+      const s = statesRef.current.get(activeTabId);
+      if (!s) return;
+      if (!turnWorkingFacesPresent(s)) {
+        // 工作面消失 = episode 结束，闩解除（下一段连续工作期重新武装）。
+        finalizeStallFiredByTab.current.delete(activeTabId);
+        return;
+      }
+      const last = lastTurnActivityAtByTab.current.get(activeTabId) ?? 0;
+      const verdict = turnFinalizeStallVerdict(s, last, Date.now());
+      if (!verdict.fire) return;
+      if (finalizeStallFiredByTab.current.has(activeTabId)) return;
+      finalizeStallFiredByTab.current.add(activeTabId);
+      const runningTools = s.items.filter((it) => it.kind === "tool" && it.status === "running").length;
+      reportFrontendLog("turn-finalize-watchdog", "turn_finalize_stall",
+        `tab=${activeTabId} quietForMs=${verdict.quietForMs} running=${s.running} turnActive=${s.turnActive}`
+        + ` runningTools=${runningTools} live=${Boolean(s.live)}`
+        + ` summaryTurn=${s.completionSummary?.turnId ?? "-" } activeTurn=${s.activeTurnId ?? "-"}`,
+        "error");
+      dispatchTo(activeTabId, { type: "turn_finalize_stall", reason: "sweep" });
+    }, TURN_FINALIZE_STALL_TICK_MS);
+    return () => { window.clearInterval(timer); };
+  }, [activeTabId, dispatchTo]);
 
   const rejectTurnSubmission = useCallback((tabId: string, submissionId: string, error: unknown) => {
     if (statesRef.current.get(tabId)?.pendingSubmissionId !== submissionId) return;

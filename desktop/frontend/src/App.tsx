@@ -6839,6 +6839,7 @@ export default function App() {
                       rewindDisabled={Boolean(activeTab?.readOnly) || !controllerReady || hydratePlaceholderActive || rewindState != null || rewindCommitting || state.running || state.messageAction != null || state.approval != null || state.ask != null || clearContextPending || runtimeTransitioning}
                       running={state.running || rewindCommitting}
                       turnStartAt={state.turnStartAt}
+                      finalizeStall={state.finalizeStall}
                       contentRevision={state.historyLayoutRevision}
                       welcomeVariant="default"
                       rewindSignal={rewindSignal}

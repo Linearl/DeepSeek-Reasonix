@@ -4341,6 +4341,7 @@ export const zhTW: Record<DictKey, string> = {
   "notice.loopGuard": "助手沒有取得有效進展，已要求它重新評估目前步驟。",
   "notice.workspaceLease": "另一個會話正在寫入此工作區；安全後本會話會自動繼續。",
   "notice.cancelledTurnDisplay": "本輪已中斷。上方的部分輸出會永久保留供查看；只有完整工具呼叫及結果和有界恢復摘要會進入模型下一輪。繼續或回復前請先檢查目前工作區。",
+  "notice.turnAlreadyEnded": "回合已結束（停止時沒有進行中的回合）；介面殘留的工作狀態已復位，工具結果以實際狀態為準。",
   "notice.streamInterruptReason": "最近一次模型連線失敗：{reason}。如果反覆出現，請檢查供應商閘道或網路代理設定。",
   "notice.streamInterruptReason.idleTimeout": "超過閒置逾時仍未收到任何資料",
   "notice.streamInterruptReason.prematureEof": "資料流在完成前被提前斷開",
