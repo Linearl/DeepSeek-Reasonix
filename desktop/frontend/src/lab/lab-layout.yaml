@@ -155,6 +155,13 @@ groups:
       # 入卡。
       - id: smartAutomation
         labelKey: settings.smartAutomation
+        # tl2069b：后台唤醒空闲会话续轮行 + 决策模式组四子行。
+        searchKeys:
+          - settings.backgroundJobWakeIdleSession
+          - settings.decisionPatternsCreateTask
+          - settings.decisionPatternsThreshold
+          - settings.decisionPatternsFilePath
+          - settings.decisionPatternsAutoApprove
         tier: optional
         # tl1453：experimentalDream 随 dream/distill 实验退役，onKeys/成员摘除。
         # tl1772：卡灯曾加分层伴生开关；tl1772r2：分层行移出本卡，灯键随迁
@@ -201,6 +208,18 @@ groups:
           - settings.reviewHint
           - settings.activeTabResident
           - settings.bashHeavyGuard
+          # tl2069b：压缩族子行+冷缓存压缩族（各自主行已为成员可搜，子行
+          # 按调研清单 §2 补收录）。
+          - settings.proactiveCompact.cooldown
+          - settings.rangesVetoCooldown
+          - settings.rangesFoldThreshold
+          - settings.coldCacheCompact
+          - settings.coldCacheCompact.minBytes
+          - settings.coldCacheCompact.idleHours
+          - settings.cacheTuning.tabs
+          - settings.cacheTuning.body
+          - settings.cacheTuning.markdown
+          - settings.cacheTuning.dagCache
         # 任务 722 点5：compactModel 迁出（键引用同步移走）。
         # 任务 815：active_tab_resident 补灯（Task 347 附属行早已在 pane，
         # Go 侧 cacheTuning renderKeys 家族已含——前端灯漏接，开了卡不亮）。
@@ -249,6 +268,10 @@ groups:
             tier: recommended
       - id: safetyCostControl
         labelKey: settings.safetyCostControl
+        # tl2069b：引导「合并下条」按钮行 + 哨兵穿透封堵行。
+        searchKeys:
+          - settings.collabGuidanceMerge
+          - settings.sentinelPenetrationGuard
         tier: optional
         # 灯=家族任一非默认；heartbeatRotation 默认开，不参与（见文件头）。
         # tl1772：memoryIndexSlim 并卡，灯键随迁（灯=家族任一非默认口径不变）。
@@ -332,6 +355,9 @@ groups:
             tier: optional
       - id: modelStrategy
         labelKey: settings.modelStrategy
+        # tl2069b：备用模型行（722 点1 迁入行，行键 fallbackModelSwitch）。
+        searchKeys:
+          - settings.fallbackModelSwitch
         # 任务 722 点2：成员表无 modelCapabilityFilter——「已退役」徽章移除。
         # 任务 815：fallback_model 补灯（722 点1 迁入的行级开关，开了卡不亮）。
         onKeys: [experimentalHighSpeedModel, experimentalFallbackModel]
@@ -397,6 +423,12 @@ groups:
       # 管理」先例归卡）；灯键随迁。容器档 仍推荐。
       - id: tabManagement
         labelKey: settings.tabManagement
+        # tl2069b：742 合并卡后行键未入布局的三行（自适应压缩/权限指示/
+        # 侧栏标签显示）。
+        searchKeys:
+          - settings.tabCompress
+          - settings.tabModeTint
+          - settings.dockTabVisibility
         tier: recommended
         onKeys: [experimentalTabCompress, tabModeTintNonDefault, experimentalTodoSidebar]
         members:
@@ -484,6 +516,9 @@ groups:
       # 标注保留（图墙 pick 徽章面），Go 渲染表条目退役走 feOnly 豁免。
       - id: sessionTaskPanels
         labelKey: settings.sessionTaskPanels
+        # tl2069b：工作流模板附属展示行（labLabel 行但 id/key 均未登记成成员）。
+        searchKeys:
+          - settings.workflowTemplates
         tier: recommended
         # tl1741 返修：workflowPanel 成员行回归为无开关展示行——面板/模板常显
         # （主键+家族子键 workflowTemplates 已退役，deprecated 清单承接残留）。
@@ -518,6 +553,16 @@ groups:
       # 降级纯内存的保底保留），旧配置值忽略（deprecated 清单承接手写残留）。
       - id: updateFeedback
         labelKey: settings.updateFeedback
+        # tl2069b：fork 首启提示/暂存目录/自主更新族/提示音族/意见箱触达策略
+        # （feedbackOpen 不登记——同文竞争，调研清单 §3）。
+        searchKeys:
+          - settings.forkNotice
+          - settings.stagingDir
+          - settings.autonomousUpdate
+          - settings.autonomousUpdateResume
+          - settings.updateChime
+          - settings.updateChimeTune
+          - settings.feedbackNudge
         onKeys: [experimentalFeedback, forkNotice, experimentalRestartUpdate]
         members:
           # tl1265 第2轮（2026-11-13 拍板 dec-73872eee136e22de）：可选→推荐。
@@ -542,6 +587,13 @@ groups:
       # 变化，已存偏好零迁移。
       - id: runtimeObservability
         labelKey: settings.runtimeObservability
+        # tl2069b：性能监控区锚键+四子行。
+        searchKeys:
+          - settings.perfMonitor
+          - settings.perfMonitor.interval
+          - settings.perfMonitor.heap
+          - settings.perfMonitor.heapHigh
+          - settings.perfMonitor.heapHighThreshold
         tier: recommended
         onKeys: [experimentalSessionMonitor, experimentalPerfMonitor, eventsRotationNonDefault, experimentalTrajectoryView, experimentalPrepairAutosplice]
         members:
@@ -589,6 +641,11 @@ groups:
       # 全量日志不受此卡影响（固定 25 份 ≈ 2 天）。775 参数卡基建同款。
       - id: logManagement
         labelKey: settings.logManagement
+        # tl2069b：param 字段绑定键 + 打开日志目录动作行。
+        searchKeys:
+          - settings.alertLogRetention.label
+          - settings.alertLogMaxTotal.label
+          - settings.logManagement.openDirLabel
         kind: param
         tier: optional
         onKeys: []
@@ -606,6 +663,9 @@ groups:
       # tl1746 撤开关常开（1870）：面板恒在，卡仅作数据库路径配置载体。
       - id: tasklistPanel
         labelKey: settings.tasklistPanel
+        # tl2069b：全局任务库路径行（param 字段）。
+        searchKeys:
+          - settings.tasklistPanel.dbPath
         tier: unstable
         onKeys: []
 
@@ -615,6 +675,9 @@ groups:
     entries:
       - id: devDebug
         labelKey: settings.devDebug
+        # tl2069b：模拟崩溃测试动作行（kind:action 卡唯一 pane 行）。
+        searchKeys:
+          - settings.mockCrash
         # tl1901：CDP 展示行随开关恢复移出实验室（归位「设置 → 本地服务」
         # 页 ACP 常驻监听下方，默认关 + stable 徽章——默认关的开关不属
         # 实验室 stable 档「默认开+UI锁定」语义）。
@@ -636,6 +699,10 @@ groups:
     entries:
       - id: sessionStore
         labelKey: settings.sessionStore
+        # tl2069b：迁移/备份两组头行。
+        searchKeys:
+          - settings.sessionStorage.migrationGroup
+          - settings.sessionStorage.backupGroup
         # tl1309 卡②：eventsRotation（events 瘦身）迁出本卡成员表，入可观测
         # 性组「运行可观测」卡——灯键 eventsRotationNonDefault 随迁出。
         # tl1338（用户 2026-11-01 拍板）：本 fork 已锁定 v3（916），卡内其余
@@ -733,6 +800,10 @@ groups:
       # 共用一键）成员行入卡，卡灯第三键。
       - id: toolOptimizations
         labelKey: settings.toolOptHub
+        # tl2069b：multi_edit 优化组头键（查询「multi_edit」id 归一化无下划线
+        # 不中，组头键登记后落本卡）。
+        searchKeys:
+          - settings.lab.family.multiEdit
         tier: recommended
         onKeys: [experimentalToolOptimizations, experimentalMultiEditInjection, experimentalCapabilityGroups]
         # tl1487 七组②：工具优化五项（编辑证据门宽松/multi_edit 直注、能力组
