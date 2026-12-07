@@ -171,14 +171,17 @@ items:
     "SetSafetyEventWaitRecheck(enabled: boolean): Promise<void>;",
     "async SetSafetyIdleTerminate() {}",
   ]) ok(bridge.includes(b), `bridge wire: ${b}`);
-  // Go 双视图（81/123 both-views lesson）。
-  const settingsApp = readFileSync(`${repoRoot}/desktop/settings_app.go`, "utf8");
+  // Go 双视图（81/123 both-views lesson）。tl2069 随件顺手收口（预存红取证
+  // 20261207）：双视图声明已自 settings_app.go 迁 internal/desktop/settingsview/
+  // views.go（D14/tl2065 binds 收拢），settings_app.go 只剩赋值语句——旧读
+  // 路径在基线 04a130add2 上即红（decl pattern 0），读路径跟迁。
+  const settingsViews = readFileSync(`${repoRoot}/desktop/internal/desktop/settingsview/views.go`, "utf8");
   // \s+ 容忍 gofmt 的字段对齐空格（锁死单空格会在 gofmt -w 后假红，742 实测）。
-  ok((settingsApp.match(/SafetyIdleTerminate\s+\*bool\s+`json:"safetyIdleTerminate"`/g) ?? []).length === 2,
+  ok((settingsViews.match(/SafetyIdleTerminate\s+\*bool\s+`json:"safetyIdleTerminate"`/g) ?? []).length === 2,
     "both Go settings views carry safetyIdleTerminate (JSON null = absent)");
-  ok((settingsApp.match(/SafetyEventWaitRecheck\s+\*bool\s+`json:"safetyEventWaitRecheck"`/g) ?? []).length === 2,
+  ok((settingsViews.match(/SafetyEventWaitRecheck\s+\*bool\s+`json:"safetyEventWaitRecheck"`/g) ?? []).length === 2,
     "both Go settings views carry safetyEventWaitRecheck");
-  ok(!settingsApp.includes("experimentalSafetyCostControl"),
+  ok(!settingsViews.includes("experimentalSafetyCostControl"),
     "tl1816: the master field is gone from both Go settings views");
   // 卡内行：显式值读数（nil 兜底=false）+ 独立 setter。
   ok(panel.includes("s.safetyIdleTerminate ?? false") &&

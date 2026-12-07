@@ -66,6 +66,8 @@ import type { LabGroupKey, LabLayoutData } from "./labLayoutTypes";
 interface StrictLabLayoutEntry {
   id: string;
   labelKey: DictKey;
+  /** tl2069 — 搜索别名（DictKey 字面量门禁；写错是编译错）。 */
+  searchKeys?: DictKey[];
   kind?: "param" | "action";
   tier?: LabTier;
   onKeys: LabLightKey[];
@@ -94,12 +96,61 @@ export const LAB_LAYOUT_DEFAULT: StrictLabLayout = {
         // autopilot：无主开关卡——pane 子项（ask_timeout 族/authorize_* 授权族/
         // askRoundLimit/preapprove 子块）在硬编码分支，键/setter 零变化；
         // max_runtime/approval_grace 护栏键保留 config 手写。
-        { id: "autopilot", labelKey: "settings.autopilot", tier: "stable", onKeys: [], alwaysOn: true },
+        {
+          id: "autopilot",
+          labelKey: "settings.autopilot",
+          // tl2069：pane 子项（ask 超时族/ask 续跑/高风险授权/ask 轮次上限/
+          // 管控路径预批）入设置搜索索引（别名不渲染）。
+          searchKeys: [
+            "settings.autopilotAskTimeout",
+            "settings.autopilotAskWaitSeconds",
+            "settings.autopilotAskAutoContinue",
+            "settings.highRiskAuthorize",
+            "settings.authorizeOutboundSend",
+            "settings.authorizeDataMigrationDelete",
+            "settings.authorizeDestructiveChange",
+            "settings.authorizeNewTechRoute",
+            "settings.authorizePaidQuotaAlloc",
+            "settings.experimentalAskRoundLimit",
+            "settings.askRoundLimit",
+            "settings.preapproveManagedPaths",
+            "settings.preapproveManagedPaths.skills",
+            "settings.preapproveManagedPaths.hooks",
+            "settings.preapproveManagedPaths.sessionStores",
+            "settings.preapproveManagedPaths.bashEscape",
+          ],
+          tier: "stable",
+          onKeys: [],
+          alwaysOn: true,
+        },
         // sessionCollab：无主开关卡——卡灯=审批回投开（815 补灯口径延续）；
         // 卡内 autoFold 成员行与 pane 子项恢复（722 点3）。
         {
           id: "sessionCollab",
           labelKey: "settings.sessionCollab",
+          // tl2069：卡内 pane 硬编码行全量入搜索索引——「级联审批」（20261207
+          // 用户报障：设置搜索无结果）在此，卡内行键零豁免（tl2069 测试⑥
+          // 全量闭包守护）。
+          searchKeys: [
+            "settings.sessionCollab.hopLimit",
+            "settings.sessionCollabBackground",
+            "settings.sessionCollabGates",
+            "settings.sessionCollabGates.allowDelete",
+            "settings.sessionCollabGates.allowRequireReply",
+            "settings.sessionCollabGates.allowReadTail",
+            "settings.sessionCollabGates.allowCreate",
+            "settings.sessionCollabGates.allowSteer",
+            "settings.sessionCollabReplyNudge",
+            "settings.sessionCollabDailySendLimit",
+            "settings.sessionCollabMailDefaults",
+            "settings.sessionCollabMailIdempotent",
+            "settings.sessionCollabMailReceipt",
+            "settings.sessionCollabDefaultDelivery",
+            "settings.collabInbox",
+            "settings.cascadeApproval",
+            "settings.sessionCollabRoster",
+            "settings.sessionCollabRosterRows",
+          ],
           tier: "stable",
           onKeys: ["experimentalCascadeApproval"],
           members: [
@@ -108,6 +159,7 @@ export const LAB_LAYOUT_DEFAULT: StrictLabLayout = {
           ],
           alwaysOn: true,
         },
+
         { id: "fullAccess", labelKey: "settings.fullAccess", tier: "stable", onKeys: ["experimentalFullAccess"] },
         {
           // 任务 961：智能自动化（合并卡，742/782 条目级合并先例）——
@@ -151,6 +203,15 @@ export const LAB_LAYOUT_DEFAULT: StrictLabLayout = {
         {
           id: "contextGovernance",
           labelKey: "settings.contextGovernance",
+          // tl2069：卡内顶层附属开关行（只读轮次预算/细粒度注记/提示层/
+          // 活跃会话驻留/重 bash 守护）入设置搜索索引（别名不渲染）。
+          searchKeys: [
+            "settings.researchBudget",
+            "settings.curateContext",
+            "settings.reviewHint",
+            "settings.activeTabResident",
+            "settings.bashHeavyGuard",
+          ],
           // 任务 815：active_tab_resident 补灯（Task 347 附属行，Go 侧
           // cacheTuning renderKeys 家族已含，前端灯漏接）。
           // tl1309：optimisticParallel 散条并入本卡（任务书①）——两键随迁
