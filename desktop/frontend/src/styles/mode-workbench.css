@@ -1034,6 +1034,19 @@
 :root[data-theme-style] .app--windows-frameless.app--workbench .app__dock-toggle {
   right: calc(var(--windows-window-controls-safe) + 8px);
 }
+/* tl2080: 问号帮助菜单在 workbench 档同沿让位链让出 dock-toggle 带。
+   tl1817b 只把链做进 classic（mode-classic.css 同名段，:has() 显式排除
+   workbench），本档 help 一直吃 styles.css 基础兜底 right=156px；而
+   dock-toggle 已被上方规则挪到 safe+8=164px，两钮矩形交叠 22px 且 help
+   z(--z-dock:100) 高于 dock-toggle(--z-app-chrome:70)——dock-toggle 中心
+   真点击被 help 拦截（tl2068 伴生发现、包144 立案，bench elementFromPoint
+   + Playwright 真点击双证）。公式与 classic 同型：⊞(dock-toggle) 右缘
+   safe+8 + ⊞宽(--chrome-panel-control-size,30) + 族内 gap 8。styles.css
+   主题档 .help-menu-button 不声明 right，故此处无需 :root[data-theme-style]
+   双选择器（单条 (0,3,0) 已压过基础块 (0,1,0)）。 */
+.app--windows-frameless.app--workbench > .help-menu-button {
+  right: calc(var(--windows-window-controls-safe, 156px) + 8px + var(--chrome-panel-control-size, 30px) + 8px);
+}
 /* Project grouping (#9222): workbench grouped containers + move/new-group panels. */
 .sidebar--workbench .project-tree__group {
   display: flex;
