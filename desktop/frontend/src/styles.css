@@ -45349,12 +45349,27 @@ button.statusbar__mcp:focus-visible {
 }
 
 /* ─── 任务 856 ①：协作中心容器（双视图壳）────────────────────────── */
+/* tl2084 A（来源：桌面版 UI 截图巡检报告 20261207 问题 1，方案 A 用户批准）：
+   模态遮罩。scrim 配方照抄 .modal-backdrop（--scrim-color 55%），视觉语言与
+   确认弹窗家族一致。层级序不变：遮罩 1300 盖住主内容（底层会话不再响应点击，
+   点击落点=遮罩=外点关闭目标，tl2084 B），面板 1301，toast/tooltip 1302，
+   自家确认/详情弹窗 1303+（tl1768r2/984 序原样）。 */
+.collab-hub-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: var(--z-overlay-backdrop);
+  background: color-mix(in srgb, var(--scrim-color) 55%, transparent);
+}
+/* tl2084 A：面板从左下浮层（left:12px/bottom:56px，宽 980）改为居中收窄——
+   inset:0 + margin:auto + 定宽高 = 水平垂直居中（无 transform，不改变 fixed
+   后代包含块）；宽 980→860（1280 视口占 67%、1920 占 45%，明显小于主区），
+   高不变（≥60px 上下留白，仍不压底部导航）。 */
 .collab-hub-panel {
   position: fixed;
-  left: 12px;
-  bottom: 56px;
+  inset: 0;
+  margin: auto;
   z-index: var(--z-popover);
-  width: min(980px, calc(100vw - 24px));
+  width: min(860px, calc(100vw - 96px));
   height: min(680px, calc(100vh - 120px));
   display: flex;
   flex-direction: column;
@@ -45687,11 +45702,28 @@ button.statusbar__mcp:focus-visible {
 }
 .collab-inbox-panel__row {
   flex-direction: row;
+  /* tl2084 C（巡检报告 20261207 问题 3，并入本批次）：按钮行落到自己的行——
+     正文独占整行后，按钮增减不再改变正文宽度（换行位置不跳）。 */
+  flex-wrap: wrap;
 }
-.collab-inbox-panel__row > .collab-inbox-panel__meta,
-.collab-inbox-panel__row > .collab-inbox-panel__preview,
-.collab-inbox-panel__row > .collab-inbox-panel__rowactions {
+/* tl2084 C：856 ② 的横向 flex 让 meta/正文/按钮挤一行——rowactions 带
+   min-width:0 可被压到按钮自然宽以下（justify-content:flex-end 在负自由空间下
+   从 start 边溢出），按钮视觉压在正文上（巡检截图实锤）；正文宽度还随按钮个数
+   （详情/打开来源/决定/隐藏，2~4 个）跳动。改法：正文 flex-basis 100% 独占整行
+   （宽度恒等行宽，与按钮有无/个数无关）；按钮行 flex:none 保自然宽永不压缩，
+   margin-left:auto 顶到 meta 行右端（DOM 中 rowactions 已移到 preview 之前，
+   行1 = meta+按钮、行2 = 正文独占）。 */
+.collab-inbox-panel__row > .collab-inbox-panel__meta {
+  flex: 1 1 auto;
   min-width: 0;
+}
+.collab-inbox-panel__row > .collab-inbox-panel__preview {
+  flex: 1 1 100%;
+  min-width: 0;
+}
+.collab-inbox-panel__row > .collab-inbox-panel__rowactions {
+  flex: none;
+  margin-left: auto;
 }
 .collab-inbox-panel__chain {
   flex-direction: row;

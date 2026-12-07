@@ -1228,15 +1228,10 @@ export function CollabInboxPanel({ bindings, directory, embedded }: { bindings?:
                   <span className="collab-inbox-panel__pending">{t("collabInbox.state.pendingMe")}</span>
                 )}
               </div>
-              {/* 任务 980 ③：预览行可点 → 详情弹窗展示全文（hint 明示可点）。 */}
-              <button
-                type="button"
-                className="collab-inbox-panel__preview collab-inbox-panel__preview--btn"
-                title={t("collabInbox.detailHint")}
-                onClick={() => void openDetail(entry)}
-              >
-                {entry.preview}
-              </button>
+              {/* tl2084 C：rowactions 在 DOM 中移到 preview 之前——配合
+                  .collab-inbox-panel__row 的 wrap 布局（正文 basis 100% 独占整行），
+                  行1 = meta+按钮（按钮 margin-left:auto 顶右）、行2 = 正文独占。
+                  按钮出现/消失/增减只影响行1，正文宽度恒等行宽。 */}
               <div className="collab-inbox-panel__rowactions">
                 {/* 任务 980 ③：显式「详情」入口（用户报告的可发现性缺口——
                     预览行可点但无提示时不被发现）。 */}
@@ -1289,6 +1284,15 @@ export function CollabInboxPanel({ bindings, directory, embedded }: { bindings?:
                   </button>
                 )}
               </div>
+              {/* 任务 980 ③：预览行可点 → 详情弹窗展示全文（hint 明示可点）。 */}
+              <button
+                type="button"
+                className="collab-inbox-panel__preview collab-inbox-panel__preview--btn"
+                title={t("collabInbox.detailHint")}
+                onClick={() => void openDetail(entry)}
+              >
+                {entry.preview}
+              </button>
             </div>
           ))}
 
