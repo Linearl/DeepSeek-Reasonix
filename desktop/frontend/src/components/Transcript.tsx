@@ -160,6 +160,10 @@ export type TranscriptProps = {
   olderHistoryExhausted?: boolean;
   onLoadOlderHistory?: (targetTurn?: number, trigger?: HistoryLoadTrigger) => boolean | Promise<boolean>;
   turnStartAt?: number;
+  /** tl2056r1: the turn-finalize watchdog flipped a stalled finalize face —
+   * root-level DOM evidence anchor (data-finalize-stall) next to the past-tense
+   * fold labels and the 「结果待核验」 badges. Optional; absent = never stalled. */
+  finalizeStall?: boolean;
   contentRevision?: number;
   invocationMetadata?: InvocationMetadataMap;
   historyMutation?: HistoryMutation;
@@ -179,6 +183,7 @@ export function Transcript(props: TranscriptProps) {
     rewindSignal = 0, revealSignal = 0, hydrating = false, hasOlderHistory = false,
     historyStartTurn = 0, historyTotalTurns = 0, loadingOlderHistory = false,
     olderHistoryError, olderHistoryExhausted, onLoadOlderHistory, turnStartAt, contentRevision = 0,
+    finalizeStall = false,
     invocationMetadata = EMPTY_INVOCATION_METADATA, historyMutation,
     surfaceCommitToken, onSurfacePaintReady,
   } = props;
@@ -854,7 +859,7 @@ export function Transcript(props: TranscriptProps) {
       {/* Task 735: renderRow travels by context so the memoized blocks/rows
           stop re-rendering on every renderer identity change. */}
       <TranscriptRowRendererProvider renderRow={renderRow}>
-      <div className={`transcript-shell${tableWrapOn ? " transcript-shell--table-wrap" : ""}`} aria-busy={loadingOlderHistory || undefined} data-protected-blocks={protectedBlockKeys.size}>
+      <div className={`transcript-shell${tableWrapOn ? " transcript-shell--table-wrap" : ""}`} aria-busy={loadingOlderHistory || undefined} data-protected-blocks={protectedBlockKeys.size} data-finalize-stall={finalizeStall ? "true" : undefined}>
         {tabId && <Suspense fallback={null}><ToolRecoveryPanel key={resolvedSessionKey} tabId={tabId} sessionKey={resolvedSessionKey} running={running} refreshKey={items.length} /></Suspense>}
         {empty ? (
           <div className="transcript transcript--empty" ref={setScroller} aria-busy={hydrating || undefined}>

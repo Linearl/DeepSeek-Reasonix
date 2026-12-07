@@ -159,6 +159,7 @@ export function ChatPaneRegion(props: ChatPaneRegionProps) {
                 rewindDisabled={rewindDisabled}
                 running={state.running || rewind.committing}
                 turnStartAt={state.turnStartAt}
+                finalizeStall={state.finalizeStall}
                 contentRevision={state.historyLayoutRevision}
                 historyMutation={state.historyMutation}
                 welcomeVariant={transcript.emptyHero ? "creation" : "default"}
