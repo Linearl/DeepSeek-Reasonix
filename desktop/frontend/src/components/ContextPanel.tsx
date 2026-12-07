@@ -5,7 +5,7 @@ import { ChevronDown, ChevronUp, RotateCcw } from "lucide-react";
 import { asArray } from "../lib/array";
 import { app } from "../lib/bridge";
 import { capacityPinLayout } from "../lib/contextWindow";
-import { useI18n, type Locale, type Translator } from "../lib/i18n";
+import { useI18n, type DictKey, type Locale, type Translator } from "../lib/i18n";
 import { resolveSessionCostReadout, resolveSourceCostReadout } from "../lib/costReadout";
 import { formatBytes, formatTokens } from "../lib/format";
 import { formatDurationLabel } from "../lib/durationFormat";
@@ -436,6 +436,20 @@ export function contextSourceRows(info: ContextPanelInfo | null, sessionCurrency
     }));
 }
 
+// tl2057：短徽章（充足/待压缩/到阈值/近上限/已超限）的全称 hover title 键映射。
+// contextWindowStatus 的判定分支/短路顺序/tone 禁改——这里只做 key→*Title key 的
+// 纯文案映射；未列出的 key 原样回退（title 直接复用徽章文案本身）。
+function windowStatusTitleKey(key: DictKey): DictKey {
+  switch (key) {
+    case "context.windowStatusHealthy": return "context.windowStatusHealthyTitle";
+    case "context.windowStatusWatch": return "context.windowStatusWatchTitle";
+    case "context.windowStatusPastCompact": return "context.windowStatusPastCompactTitle";
+    case "context.windowStatusNearLimit": return "context.windowStatusNearLimitTitle";
+    case "context.windowStatusOverLimit": return "context.windowStatusOverLimitTitle";
+    default: return key;
+  }
+}
+
 export function ContextPanel({
   tabId,
   items,
@@ -628,19 +642,26 @@ export function ContextPanel({
   const derivedRequestCount = Math.max(readFiles.length + changedFiles.length, 0);
   const requestCount = info?.requestCount && info.requestCount > 0 ? info.requestCount : derivedRequestCount;
   const windowStatus = contextWindowStatus(rawUsagePct, compactPct);
-  // 任务1147：压缩运行态覆盖——压缩中显示中性「正在压缩…N/22」替代超限红条；
-  // 失败显示独立文案。完成卡不覆盖，压缩后读数即时照常显示。
+  // 任务1147：压缩运行态覆盖——压缩中替代超限红条；失败显示独立文案。完成卡
+  // 不覆盖，压缩后读数即时照常显示。tl2057：徽章恒为「压缩中」，进度 N/M 挪进
+  // hover title（总数未知=「压缩中」title=「正在压缩」；失败态文案不动）。
   // （tl1559 r2：容量卡的读数胶囊已按用户裁决摘除——与左侧转录区压缩行完全
   // 重复；实时读数只保留折叠头条（底部条）与压缩卡两处，override 仅作状态
   // 覆盖，不再携带读数源字段。）
   const compactionOverride = compactionWindowOverride(items);
   const compactionOverrideLabel = compactionOverride?.phase === "running"
-    ? (compactionOverride.total ?? 0) > 0
-      ? t("context.windowStatusCompacting", { done: compactionOverride.done ?? 0, total: compactionOverride.total ?? 0 })
-      : t("compaction.working")
+    ? t("context.windowStatusCompacting")
     : t("compaction.failed");
   const capacityTone = compactionOverride ? (compactionOverride.phase === "running" ? "notice" : "warn") : windowStatus.tone;
   const capacityStatusLabel = compactionOverride ? compactionOverrideLabel : t(windowStatus.key);
+  // tl2057：短徽章不丢信息——title 承载全称+触发条件；压缩态 title 承载 N/M 进度。
+  const capacityStatusTitle = compactionOverride
+    ? compactionOverride.phase === "running"
+      ? (compactionOverride.total ?? 0) > 0
+        ? t("context.windowStatusCompactingTitle", { done: compactionOverride.done ?? 0, total: compactionOverride.total ?? 0 })
+        : t("context.windowStatusCompactingTitleUnknown")
+      : undefined
+    : t(windowStatusTitleKey(windowStatus.key));
   const sessionEstimated = context?.estimated === true;
   const markEstimated = (value: string, estimated: boolean) => estimated && value !== "-" ? `≈${value}` : value;
   // tl1922 (Cost-A): unified session cost projection via lib/costReadout.ts so
@@ -745,7 +766,7 @@ export function ContextPanel({
             <div className={`context-panel__capacity-card context-panel__capacity-card--${capacityTone}`}>
               <div className="context-panel__capacity-top">
                 <span className="context-panel__capacity-flags">
-                  <span className="context-panel__capacity-status">{capacityStatusLabel}</span>
+                  <span className="context-panel__capacity-status" title={capacityStatusTitle}>{capacityStatusLabel}</span>
                   {/* 任务1025: 读数来源标记——「实测」=上次响应已校准；「估算」=
                       新会话首轮/切 provider 首轮。窗口环与分段条同一权威值口径。 */}
                   <span className="context-panel__readout-source" title={readoutSourceTitle}>

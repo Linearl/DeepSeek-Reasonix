@@ -6326,16 +6326,27 @@ export const en = {
   "context.scopeGlobal": "Scope: Global",
   "context.scopeProject": "Project scope · {name}",
   "context.windowTitle": "Context window",
-  "context.windowStatusHealthy": "Context healthy",
-  "context.windowStatusWatch": "Compression soon",
-  "context.windowStatusPastCompact": "Compression threshold reached",
-  "context.windowStatusNearLimit": "Near context limit",
-  "context.windowStatusOverLimit": "Over context limit",
-  "context.windowStatusCompacting": "Compacting… {done}/{total}",
+  // tl2057: badges shortened (user-approved plan 1); full names live in the
+  // *Title keys. Detection/mutual-exclusion/tone untouched (contextWindowStatus).
+  "context.windowStatusHealthy": "OK",
+  "context.windowStatusWatch": "Soon",
+  "context.windowStatusPastCompact": "At line",
+  "context.windowStatusNearLimit": "Near cap",
+  "context.windowStatusOverLimit": "Over",
+  // tl2057: compaction progress {done}/{total} moved into windowStatusCompactingTitle.
+  "context.windowStatusCompacting": "Compacting",
+  "context.windowStatusHealthyTitle": "Context healthy: usage below the compact warning line",
+  "context.windowStatusWatchTitle": "Compression soon: usage within 10% before the compact line",
+  "context.windowStatusPastCompactTitle": "Compression threshold reached: window × compact ratio",
+  "context.windowStatusNearLimitTitle": "Near context limit: usage ≥ 90%",
+  "context.windowStatusOverLimitTitle": "Over context limit: usage > 100%",
+  "context.windowStatusCompactingTitle": "Compacting… {done}/{total}",
+  "context.windowStatusCompactingTitleUnknown": "Compacting",
   "context.windowUsageSummary": "{pct}% used",
   "context.windowCompactRemaining": "{used} / {window} · {tokens} until compression",
   "context.windowCompactDistance": "To compact",
-  "context.projectionInvalid": "Projection invalid · full transcript",
+  // tl2057: shortened to "Fallback"; the explanation stays in projectionInvalidTitle.
+  "context.projectionInvalid": "Fallback",
   "context.projectionInvalidTitle": "Projection invalid: the readout is the unprojected full transcript ({canonical}); it rebuilds automatically",
   // tl1656: degraded-view readout understates the real occupancy by >30% - the gauge
   // shows the canonical figure the compaction trigger judges.

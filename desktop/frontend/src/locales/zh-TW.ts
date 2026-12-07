@@ -6367,16 +6367,27 @@ export const zhTW: Record<DictKey, string> = {
   // 與其文案一併刪除（更新頁不再有遙測偏好）。
   "updater.privacyAndUpdatePreferences": "更新偏好",
   "context.windowTitle": "上下文視窗",
-  "context.windowStatusHealthy": "上下文充足",
-  "context.windowStatusWatch": "即將壓縮",
-  "context.windowStatusPastCompact": "已到壓縮閾值",
-  "context.windowStatusNearLimit": "接近視窗上限",
-  "context.windowStatusOverLimit": "已超過視窗上限",
-  "context.windowStatusCompacting": "正在壓縮…{done}/{total}",
+  // tl2057：徽章縮 2~3 字（用戶拍板方案一「直白系」）；全稱解釋進 *Title 鍵，
+  // 判定/互斥/tone 不動（contextWindowStatus 原樣）。
+  "context.windowStatusHealthy": "充足",
+  "context.windowStatusWatch": "待壓縮",
+  "context.windowStatusPastCompact": "到閾值",
+  "context.windowStatusNearLimit": "近上限",
+  "context.windowStatusOverLimit": "已超限",
+  // tl2057：壓縮進度 N/M 挪進 windowStatusCompactingTitle，徽章恆為「壓縮中」。
+  "context.windowStatusCompacting": "壓縮中",
+  "context.windowStatusHealthyTitle": "上下文充足：佔用低於壓縮預警線",
+  "context.windowStatusWatchTitle": "即將壓縮：佔用已進入壓縮線前 10%",
+  "context.windowStatusPastCompactTitle": "已到壓縮閾值：視窗 × 壓縮比",
+  "context.windowStatusNearLimitTitle": "接近視窗上限：佔用 ≥ 90%",
+  "context.windowStatusOverLimitTitle": "已超過視窗上限：佔用 > 100%",
+  "context.windowStatusCompactingTitle": "正在壓縮…{done}/{total}",
+  "context.windowStatusCompactingTitleUnknown": "正在壓縮",
   "context.windowUsageSummary": "{pct}% 已用",
   "context.windowCompactRemaining": "{used} / {window} · 距壓縮還剩 {tokens}",
   "context.windowCompactDistance": "距壓縮",
-  "context.projectionInvalid": "投影失效 · 全量回退中",
+  // tl2057：縮為「回退全量」；解釋保留在 projectionInvalidTitle。
+  "context.projectionInvalid": "回退全量",
   "context.projectionInvalidTitle": "投影失效中：讀數為未投影的全量記錄（{canonical}），下輪自動重建",
   // tl1656：降級視圖讀數低估真實占用 30% 以上——容量卡按壓縮判據的 canonical 實數顯示。
   "context.estimateUnderreadsTitle": "估算偏低：已按 canonical 實數顯示（{canonical}）；降級視圖只量到 {used}",
