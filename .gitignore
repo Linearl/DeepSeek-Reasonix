@@ -113,3 +113,8 @@ site/.generated/
 /desktop/frontend/demo-verify.png
 /.ms38c/
 /_recycle-*/
+
+# 本地工具二进制 / 构建中间产物 / Python 缓存（20261207 整理）
+/probe470.exe
+/desktop/frontend/dist-web/
+__pycache__/
