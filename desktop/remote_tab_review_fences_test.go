@@ -99,7 +99,7 @@ func TestAttachRemoteTabServeRejectsResponseAfterNewerAdoption(t *testing.T) {
 	}
 	done := make(chan result, 1)
 	go func() {
-		entered, err := a.attachRemoteTabServe(ctx, tab.Id, fs.server.URL, "s3cret", "serve-1", RemoteTabOpenOptions{NewSession: true})
+		entered, err := a.registry.AttachRemoteTabServe(ctx, tab.Id, fs.server.URL, "s3cret", "serve-1", RemoteTabOpenOptions{NewSession: true})
 		done <- result{entered, err}
 	}()
 	waitTestSignal(t, started, "new-session attach did not start")

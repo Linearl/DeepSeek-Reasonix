@@ -1,8 +1,6 @@
 package main
 
 import (
-		"reasonix/desktop/internal/desktop/collab"
-"reasonix/desktop/internal/desktop/remote"
 	"context"
 	"log/slog"
 	"net/http"
@@ -11,10 +9,12 @@ import (
 	"reasonix/desktop/internal/desktop/appstats"
 	"reasonix/desktop/internal/desktop/boot"
 	"reasonix/desktop/internal/desktop/botapp"
+	"reasonix/desktop/internal/desktop/collab"
 	"reasonix/desktop/internal/desktop/devtools"
 	"reasonix/desktop/internal/desktop/gctune"
 	"reasonix/desktop/internal/desktop/heartbeat"
 	"reasonix/desktop/internal/desktop/iconrepair"
+	"reasonix/desktop/internal/desktop/remote"
 	"reasonix/desktop/internal/desktop/sysquit"
 	"reasonix/desktop/internal/desktop/tabcore"
 	"reasonix/desktop/internal/desktop/window"
@@ -91,10 +91,12 @@ func NewApp() *App {
 		RefreshRemoteTabTitle:      a.refreshRemoteTabTitle,
 		PanicSink:                  a.panicSink,
 		// tl2083 批4 编排段回壳面（漏装=行为红，双点纪律另一头在测试 helper）。
-		RemoteTabStatusProbe:     a.RemoteTabStatus,
-		AcceptRemoteRuntimeFrame: a.acceptRemoteRuntimeFrame,
-		ProbeSpectatorOwnership:  a.probeSpectatorAfterNotice,
-		ReattachTab:              a.reattachRemoteTab,
+		RemoteTabStatusProbe:      a.RemoteTabStatus,
+		AcceptRemoteRuntimeFrame:  a.acceptRemoteRuntimeFrame,
+		ProbeSpectatorOwnership:   a.probeSpectatorAfterNotice,
+		ReattachTab:               a.reattachRemoteTab,
+		BootContext:               a.bootContext,
+		EnsureRemoteModelSettings: a.ensureRemoteModelSettings,
 	})
 	// Task 36: remote takeover requests prompt the user instead of yielding
 	// silently, and serve's device lease is observed for runtime read-only.

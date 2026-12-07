@@ -1632,7 +1632,7 @@ func (a *App) bootstrapRemoteTab(tabID, hostID, workspace string) {
 	a.registry.Mu.Unlock()
 	// ctx outlives the call: the pump derives from it, while the handshake
 	// and session entry inside run under a bounded sub-context.
-	entered, err := a.attachRemoteTabServe(ctx, tabID, view.LocalURL, token, view.InstanceID, opts)
+	entered, err := a.registry.AttachRemoteTabServe(ctx, tabID, view.LocalURL, token, view.InstanceID, opts)
 	if err != nil {
 		// Pump failures publish their own reconnecting/error state. Only a
 		// pre-attach failure should transition the original connecting shell.
@@ -1987,110 +1987,9 @@ func (a *App) keepOnlyRemoteVisibleTab(tabID string) (TabMeta, error) {
 // attachRemoteTabServe starts the event pump before entering the session so
 // /new or /resume frames are not missed. The caller's context owns the pump;
 // handshake and session entry use a bounded child context.
-func (a *App) attachRemoteTabServe(ctx context.Context, tabID, base, token, instanceID string, opts RemoteTabOpenOptions) (bool, error) {
-	callCtx, cancel := context.WithTimeout(ctx, 30*time.Second)
-	defer cancel()
-
-	client, err := newServeHTTPClient(base)
-	if err != nil {
-		return false, err
-	}
-	if err := serveHandshake(callCtx, client, base, token); err != nil {
-		log.Printf("[remote] attachRemoteTabServe: handshake FAILED tab=%s base=%q err=%v", tabID, base, err)
-		return false, err
-	}
-	a.registry.Mu.Lock()
-	tab := a.registry.Tabs[tabID]
-	a.registry.Mu.Unlock()
-	if tab == nil {
-		return false, fmt.Errorf("remote tab %q closed during bootstrap", tabID)
-	}
-	tab.SessionMu.Lock()
-	defer tab.SessionMu.Unlock()
-
-	// Resolve every non-new target before opening the all-session pump. A
-	// detached controller may replay pending prompts as soon as /resume starts;
-	// publishing its route first keeps those frames on the foreground surface.
-	focusOnly := !opts.NewSession && strings.TrimSpace(opts.SessionName) == "" && strings.TrimSpace(opts.SessionPath) == ""
-	var target serveSessionEntry
-	if !opts.NewSession {
-		target, err = preflightRemoteSessionTarget(callCtx, client, base, opts)
-		if err != nil {
-			return false, err
-		}
-	}
-
-	pumpCtx, gen, attachPathRevision, err := a.registry.InstallTabAttachPump(ctx, tabID, tab, client, base, token, target.Path, !opts.NewSession)
-	if err != nil {
-		return false, err
-	}
-
-	opened := make(chan error, 1)
-	procutil.GoRemoteTabSafe(&a.registry.Tasks, "remoteTabPump", func() { a.registry.RemoteTabPump(pumpCtx, tabID, gen, opened) }, a.panicSink)
-	select {
-	case err = <-opened:
-		if err != nil {
-			a.registry.RetireRemoteTabGeneration(tabID, gen)
-			return false, err
-		}
-	case <-callCtx.Done():
-		a.registry.RetireRemoteTabGeneration(tabID, gen)
-		return false, callCtx.Err()
-	}
-	entered := true
-	if !focusOnly {
-		enterOpts := opts
-		if !opts.NewSession {
-			enterOpts.SessionName, enterOpts.SessionPath, enterOpts.SessionTitle = target.Name, target.Path, target.Title
-		}
-		target, err = enterRemoteSessionTarget(callCtx, client, base, enterOpts)
-		entered = err == nil
-	}
-	if err != nil {
-		// A busy serve refuses session transitions with 409 but retains its
-		// usable current session. Keep the attach so pending work remains visible.
-		if remoteSessionTransitionBusy(err) {
-			log.Printf("[remote] attachRemoteTabServe: enterRemoteSession BUSY (attached to current session) tab=%s err=%v", tabID, err)
-			entered = false
-			target, _ = serveCurrentSession(callCtx, client, base)
-		} else if remoteSessionTakenOver(err) {
-			// A local runtime on the serve host owns the session. Pin the tab to
-			// the requested session as a read-only spectator: the mirror's frames
-			// route here, /history and /status serve the file-backed view, and
-			// the take-back banner drives /reclaim. No serve-frontend transition
-			// ran, but the tab must stay attached to render the mirror.
-			log.Printf("[remote] attachRemoteTabServe: enterRemoteSession TAKEN OVER (read-only spectator) tab=%s session=%q err=%v", tabID, target.Path, err)
-			entered = false
-			if strings.TrimSpace(target.Path) == "" {
-				current, _ := serveCurrentSession(callCtx, client, base)
-				target = current
-			}
-			target.TakenOver = true
-		} else {
-			log.Printf("[remote] attachRemoteTabServe: enterRemoteSession FAILED tab=%s err=%v", tabID, err)
-			a.registry.RetireRemoteTabGeneration(tabID, gen)
-			return false, err
-		}
-	}
-	if !a.registry.CommitTabAttachResponse(tabID, tab, gen, attachPathRevision, target, opts.NewSession) {
-		entered = false
-	}
-	if !a.registry.TabStreamStable(callCtx, tabID, gen) {
-		return false, fmt.Errorf("remote tab %q event stream closed during session attach", tabID)
-	}
-	a.registry.Mu.Lock()
-	if current := a.registry.Tabs[tabID]; current == tab && current.Gen == gen {
-		current.Session.InstanceID = instanceID
-	}
-	a.registry.Mu.Unlock()
-	// A 200 response is only the stream-open barrier. The stream can still die
-	// while /new or /resume is in flight; publish readiness only if its pump has
-	// not already moved this same generation into reconnecting/error.
-	if !a.registry.MarkTabAttached(tabID, gen) {
-		return false, fmt.Errorf("remote tab %q event stream closed during session attach", tabID)
-	}
-	return entered, nil
-}
+// ── tl2083 波3 批5：attach 编排迁 desktopremote/attach.go；tab 命令通道
+// （POST/GET）迁 tab_command.go。内核（Connect/EnsureServer）与 bootstrap/
+// spectator/takeover 域耦合段留 main（Kernel 接缝+跨域登记判据）。
 
 // markRemoteTabSpectatorIfLocalOwned reconciles ownership when a mid-view
 // status/notice needs an authoritative probe, or when an older Serve omitted
@@ -2372,7 +2271,7 @@ func (a *App) AnswerRemoteTab(tabID, callID string, answers []RemoteAskAnswer) e
 }
 
 func (a *App) SubmitRemoteTabExtensionForm(tabID, pluginID, surfaceID string, values map[string]any) error {
-	if err := a.remoteTabPost(tabID, "/extension-form", map[string]any{
+	if err := a.registry.TabPost(tabID, "/extension-form", map[string]any{
 		"pluginId": pluginID, "surfaceId": surfaceID, "values": values,
 	}); err != nil {
 		return err
@@ -2463,7 +2362,7 @@ func (a *App) SetRemoteTabGoal(tabID, goal string) error {
 }
 
 func (a *App) SetRemoteTabQualityFloor(tabID, floor string) error {
-	return a.remoteTabPost(tabID, "/quality-floor", map[string]any{"floor": floor})
+	return a.registry.TabPost(tabID, "/quality-floor", map[string]any{"floor": floor})
 }
 
 func (a *App) RenameRemoteProjectSession(hostID, workspace, name, title string) error {
@@ -2704,44 +2603,8 @@ func (a *App) DeleteRemoteProjectSession(hostID, workspace, name string) error {
 	return servePost(ctx, client, serveURL(base, "/delete-session"), body)
 }
 
-func (a *App) remoteTabPost(tabID, path string, body map[string]any) error {
-	gated := path == "/goal/resume" || path == "/compact" || path == "/summarize"
-	for {
-		revision, admittedGen := "", uint64(0)
-		if gated {
-			var err error
-			revision, admittedGen, err = a.ensureRemoteModelSettings(tabID)
-			if err != nil {
-				return err
-			}
-		}
-		client, base, expectedPath, err := a.registry.TabCommandTarget(tabID)
-		if err != nil {
-			return err
-		}
-		if !a.registry.TabAdmissionCurrent(tabID, admittedGen) {
-			continue
-		}
-		ctx, cancel := desktopremote.CommandContext(a.bootContext())
-		var payload []byte
-		if body != nil {
-			payload, _ = json.Marshal(body)
-		}
-		err = servePostForSession(ctx, client, serveURL(base, path), payload, expectedPath, revision)
-		cancel()
-		return err
-	}
-}
-
-func (a *App) remoteTabGet(tabID, path string) (json.RawMessage, error) {
-	client, base, err := a.registry.TabCommandClient(tabID)
-	if err != nil {
-		return nil, err
-	}
-	ctx, cancel := desktopremote.CommandContext(a.bootContext())
-	defer cancel()
-	return serveGet(ctx, client, serveURL(base, path))
-}
+// ── tl2083 批5：remoteTabPost/remoteTabGet 迁 desktopremote.TabPost/TabGet
+// （BootContext/EnsureRemoteModelSettings hooks 回壳）。
 
 func (a *App) SetRemoteTabModel(tabID, ref string) error {
 	ref = strings.TrimSpace(ref)
@@ -2849,7 +2712,7 @@ func (a *App) remoteTabLocalProxy(tabID string) bool {
 }
 
 func (a *App) remoteServeModelsForTab(tabID, current string) ([]ModelInfo, error) {
-	raw, err := a.remoteTabGet(tabID, "/models")
+	raw, err := a.registry.TabGet(tabID, "/models")
 	if err != nil {
 		return nil, err
 	}
@@ -2877,19 +2740,19 @@ func (a *App) remoteServeModelsForTab(tabID, current string) ([]ModelInfo, error
 }
 
 func (a *App) SetRemoteTabEffort(tabID, level string) error {
-	return a.remoteTabPost(tabID, "/effort", map[string]any{"level": level})
+	return a.registry.TabPost(tabID, "/effort", map[string]any{"level": level})
 }
 
 func (a *App) PauseRemoteTabGoal(tabID string) error {
-	return a.remoteTabPost(tabID, "/goal/pause", nil)
+	return a.registry.TabPost(tabID, "/goal/pause", nil)
 }
 
 func (a *App) ResumeRemoteTabGoal(tabID string) error {
-	return a.remoteTabPost(tabID, "/goal/resume", nil)
+	return a.registry.TabPost(tabID, "/goal/resume", nil)
 }
 
 func (a *App) CancelRemoteTabJobs(tabID string, jobIDs []string) error {
-	return a.remoteTabPost(tabID, "/jobs/cancel", map[string]any{"ids": jobIDs})
+	return a.registry.TabPost(tabID, "/jobs/cancel", map[string]any{"ids": jobIDs})
 }
 
 func (a *App) SteerRemoteTab(tabID, input string) error {
@@ -2897,23 +2760,23 @@ func (a *App) SteerRemoteTab(tabID, input string) error {
 	if input == "" {
 		return fmt.Errorf("guidance is required")
 	}
-	return a.remoteTabPost(tabID, "/inbox/items", map[string]any{"input": input, "intent": "steer"})
+	return a.registry.TabPost(tabID, "/inbox/items", map[string]any{"input": input, "intent": "steer"})
 }
 
 func (a *App) CompactRemoteTab(tabID, instructions string) error {
-	return a.remoteTabPost(tabID, "/compact", map[string]any{"instructions": strings.TrimSpace(instructions)})
+	return a.registry.TabPost(tabID, "/compact", map[string]any{"instructions": strings.TrimSpace(instructions)})
 }
 
 func (a *App) ReplayRemoteTabPrompts(tabID string) (json.RawMessage, error) {
-	return a.remoteTabGet(tabID, "/pending-prompts")
+	return a.registry.TabGet(tabID, "/pending-prompts")
 }
 
 func (a *App) ForkRemoteTab(tabID string, turn int, name string) error {
-	return a.remoteTabPost(tabID, "/fork", map[string]any{"turn": turn, "name": name})
+	return a.registry.TabPost(tabID, "/fork", map[string]any{"turn": turn, "name": name})
 }
 
 func (a *App) SummarizeRemoteTab(tabID string, turn int, mode string) error {
-	return a.remoteTabPost(tabID, "/summarize", map[string]any{"turn": turn, "mode": mode})
+	return a.registry.TabPost(tabID, "/summarize", map[string]any{"turn": turn, "mode": mode})
 }
 
 func (a *App) refreshRemoteTabTitle(tabID string) {

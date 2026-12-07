@@ -1,6 +1,7 @@
 package desktopremote
 
 import (
+	"context"
 	"encoding/json"
 	"net/http"
 	"sync"
@@ -63,6 +64,15 @@ type Hooks struct {
 	// attach/resume orchestration (bootstrap/attach/reattach 段) stays in main
 	// until its own migration batch.
 	ReattachTab func(tabID string)
+	// ── tl2083 波3 批5 hooks 扩面（11/16）──
+	// BootContext supplies the app-lifetime context for command timeouts
+	// (CommandContext tolerates nil); the kernel-facing contexts stay on the
+	// shell lifecycle.
+	BootContext func() context.Context
+	// EnsureRemoteModelSettings runs the run-admission gate (model-settings
+	// revision + admission generation) for a tab command; the gate couples the
+	// credProxy 域（配置快照/凭据代理安装）which stays in main.
+	EnsureRemoteModelSettings func(tabID string) (string, uint64, error)
 }
 
 // SetHooks wires the shell-side capabilities. Called once from NewApp.
@@ -123,4 +133,18 @@ func (r *Registry) reattachTab(tabID string) {
 	if r.hooks.ReattachTab != nil {
 		r.hooks.ReattachTab(tabID)
 	}
+}
+
+func (r *Registry) bootContext() context.Context {
+	if r.hooks.BootContext != nil {
+		return r.hooks.BootContext()
+	}
+	return nil
+}
+
+func (r *Registry) ensureRemoteModelSettings(tabID string) (string, uint64, error) {
+	if r.hooks.EnsureRemoteModelSettings != nil {
+		return r.hooks.EnsureRemoteModelSettings(tabID)
+	}
+	return "", 0, nil
 }
