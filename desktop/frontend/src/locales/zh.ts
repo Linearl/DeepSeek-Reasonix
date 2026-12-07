@@ -3613,7 +3613,8 @@ export const zh: Record<DictKey, string> = {
 "subagentPanel.popoverClose": "关闭悬浮卡",
 "subagentPanel.splitResize": "调整列表宽度",
 "subagentPanel.liveTools": "工作过程（工具调用）",
-"subagentPanel.widen": "加宽预览",
+// tl2085：实际加宽的是整个右侧 dock 面板而非「预览」，文案改为语义准确表述。
+"subagentPanel.widen": "加宽面板",
   // tl1447：子代理心跳（静默警示）与「继续」续轮入口。
   "subagentPanel.silentBadge": "静默 {n}",
   "subagentPanel.continueSent": "发继续唤醒",

@@ -85,8 +85,15 @@ eq(layout.clampSubagentsSplitListWidth(300, 0), 300, "paneWidth 缺省/0 视为�
     .map((line) => line.trim())
     .find((line) => line.startsWith("grid-template-columns:"));
   ok(Boolean(columnsLine), "split 规则仍声明 grid-template-columns");
-  eq(columnsLine, "grid-template-columns: var(--subagents-list-width, 200px) minmax(0, 1fr);", "列表列 = var 固定 px 兜底 + 详情列 1fr");
-  ok(!columnsLine.includes("%"), "列表列无百分比拉伸（34% 旧契约移除）");
+  // tl2085：列表列上限改 min(用户设定, 容器-180px)——详情列（第 2 列 1fr）恒保
+  // 180px 横排下限，窄 dock 下列表列让位（修中文逐字竖排）；≥380px 容器时
+  // min() 不生效，tl1426② 的固定 200px 行为不变。var 兜底与 1fr 结构保持。
+  eq(
+    columnsLine,
+    "grid-template-columns: minmax(0, min(var(--subagents-list-width, 200px), calc(100% - 180px))) minmax(0, 1fr);",
+    "列表列 = min(var 固定 px, 容器-180) 兜底 + 详情列 1fr（tl2085 详情下限）",
+  );
+  ok(!columnsLine.includes("34%") && columnsLine.includes("calc(100% - 180px)"), "无 34% 裸百分比拉伸旧契约；calc(100% - 180px) 是上限收窄不是比例拉伸");
   ok(
     columnsLine.includes(`var(--subagents-list-width, ${layout.SUBAGENTS_SPLIT_LIST_DEFAULT_WIDTH}px)`),
     "CSS 兜底值与 SUBAGENTS_SPLIT_LIST_DEFAULT_WIDTH 同源（200px）",
@@ -166,7 +173,13 @@ ok(
   ok(idx >= 0, "styles.css 持有 .subagents-panel__splitter 规则");
   // 切片带到 resizing 段为止（含 ::after 发丝线规则）。
   const block = cssSource.slice(idx, cssSource.indexOf(".subagents-panel--split-resizing,", idx));
-  ok(block.includes("position: absolute") && block.includes("left: calc(var(--subagents-list-width, 200px) - 4px)"), "分隔条绝对定位钉在列表列边界（随 var 联动）");
+  // tl2085：分隔条 left 与列表列上限同一把 min() 尺子（轨道收窄时钉在真实
+  // 边界，拖拽命中带不错位）。
+  ok(
+    block.includes("position: absolute")
+      && block.includes("left: calc(min(var(--subagents-list-width, 200px), calc(100% - 180px)) - 4px)"),
+    "分隔条绝对定位钉在列表列边界（随 var 联动 + tl2085 min() 同尺对齐）",
+  );
   ok(block.includes("--wails-draggable: no-drag"), "分隔条 no-drag（窗口拖拽区豁免，drawer-resizer 同款）");
   ok(block.includes("cursor: col-resize"), "分隔条 col-resize 光标");
   ok(block.includes("var(--accent)"), "发丝线用主题 token --accent（七主题兼容，无硬编码色）");

@@ -3562,6 +3562,17 @@ function browserPreviewBashSandboxMode(): "enforce" | "off" {
   return browserPlatformOverride() === "windows" ? "off" : "enforce";
 }
 
+// tl2085 bench hook (`?bench-tabs=1`, browser mock only): surfaces the todo
+// sidebar experiment flag through the mock DesktopStartupSettings so DOM
+// benches can render the 8-tab wrap strip (the experiment is off by default
+// and the real flag is a boot snapshot from the kernel config). Guarded on
+// `window.go` absence the same way browserMockDesktopLayoutStyle is — the
+// packaged app never reads this param.
+function browserBenchTodoSidebarTabs(): boolean {
+  if (typeof window === "undefined" || window.go?.main?.App) return false;
+  return new URLSearchParams(window.location.search).get("bench-tabs") === "1";
+}
+
 function browserPreviewEffectiveShell(prefer = "auto"): "bash" | "git-bash" | "powershell" | "pwsh" {
   const normalized = prefer.trim().toLowerCase();
   if (normalized === "powershell" || normalized === "pwsh") return normalized;
@@ -7358,6 +7369,10 @@ function makeMockApp(): AppBindings {
         // tl2053 B2：task-369 gate 快照项随撤开关退役（悬浮卡恒开）。
         // tl1817: the MiMo TTS speak gate rides the same boot snapshot.
         experimentalMimoTts: settings.experimentalMimoTts === true,
+        // tl2085: bench-only hook — ?bench-tabs=1 renders the 8-tab wrap strip
+        // in browser mock benches (real builds take the kernel config value,
+        // which this fixture does not carry).
+        experimentalTodoSidebar: browserBenchTodoSidebarTabs(),
       })) as DesktopStartupSettingsView;
     },
     ...makeMockModelSettingsBindings(settings, loadMockProviderCatalog, mockProviderPresetViews),

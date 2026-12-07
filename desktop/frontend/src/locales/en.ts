@@ -3644,7 +3644,9 @@ export const en = {
 "subagentPanel.popoverClose": "Close popover",
 "subagentPanel.splitResize": "Resize the list column",
 "subagentPanel.liveTools": "Work in progress (tool calls)",
-"subagentPanel.widen": "Widen preview",
+// tl2085: the toggle widens the whole right dock panel, not a "preview" —
+// copy aligned with what the button actually does.
+"subagentPanel.widen": "Widen panel",
   // tl1447: subagent heartbeat (silence alert) + continue (resume-turn) entry.
   "subagentPanel.silentBadge": "silent {n}",
   "subagentPanel.continueSent": "Send continue nudge",
