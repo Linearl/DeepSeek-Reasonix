@@ -12,69 +12,9 @@ import (
 	"reasonix/internal/provider"
 )
 
-func historyToolCall(tc provider.ToolCall, args string, result provider.Message) HistoryToolCall {
-	call := HistoryToolCall{
-		ID:               tc.ID,
-		Name:             tc.Name,
-		ResolvedName:     tc.ResolvedName,
-		CapabilityID:     tc.CapabilityID,
-		ResolvedReadOnly: tc.ResolvedReadOnly,
-		Subject:          historyToolSubject(tc.Name, args),
-		Summary:          historyToolSummary(tc.Name, args, result.Content),
-		Diff:             tc.Diff,
-		Added:            tc.Added,
-		Removed:          tc.Removed,
-	}
-	if tc.Name == "todo_write" {
-		call.Arguments = args
-		return call
-	}
-	if tc.ID == "" {
-		call.Arguments = args
-		return call
-	}
-	if args != "" {
-		call.ArgumentsArchived = true
-	}
-	return call
-}
-
-func historyToolResultsByID(msgs []provider.Message) map[string]provider.Message {
-	out := map[string]provider.Message{}
-	for _, msg := range msgs {
-		if msg.Role != provider.RoleTool || msg.ToolCallID == "" {
-			continue
-		}
-		out[msg.ToolCallID] = msg
-	}
-	return out
-}
-
-func historyToolResultContent(content string, canArchive bool) (display string, archived bool, errPreview string) {
-	if content == "" {
-		return "", false, ""
-	}
-	if !canArchive {
-		if historyToolResultFailed(content) {
-			return content, false, content
-		}
-		return content, false, ""
-	}
-	if historyToolResultFailed(content) {
-		display = clipHistoryToolPreview(strings.TrimSpace(content))
-		return display, display != content, display
-	}
-	return "", true, ""
-}
-
-func historyTodoArgsWithCompleteSteps(msgs []provider.Message) map[string]string {
-	successful := successfulHistoryToolCallIDs(msgs)
-	state := newHistoryTodoArgsState(successful)
-	for _, m := range msgs {
-		state.Consume(m)
-	}
-	return state.Out
-}
+// tl2071 随件：historyToolCall / historyToolResultsByID / historyToolResultContent /
+// historyTodoArgsWithCompleteSteps 四助手已迁 dhist（history_row_tool_helpers.go），
+// root 消费走 history_shims.go 垫片。
 
 func previewSessionMessages(sessionDir, path string) ([]HistoryMessage, error) {
 	sessionPath, _, err := validateSessionPath(sessionDir, path)
