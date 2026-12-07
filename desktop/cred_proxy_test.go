@@ -237,6 +237,7 @@ func TestCredentialProxyReconnectRegistersTrackedWorkspaces(t *testing.T) {
 	app := newBareApp()
 	t.Cleanup(app.closeCredentialProxy)
 	mgr := newDesktopRemoteManager(appRemoteEventSink{a: app})
+	mgr.SetCredentialProxySeam(installRemoteCredentialProxySeam(app, mgr))
 	mgr.SetManagedHostForTest("box", &managedHost{Serves: map[string]*serveEntry{
 		"~/app":   {},
 		"~/other": {},
