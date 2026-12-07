@@ -20,7 +20,6 @@ import (
 	"net/url"
 	"os"
 	"path/filepath"
-	"reasonix/desktop/internal/desktop/appstats"
 	"reasonix/desktop/internal/desktop/heartbeat"
 	"reasonix/desktop/internal/desktop/open"
 	"reasonix/desktop/internal/desktop/procutil"
@@ -39,7 +38,6 @@ import (
 	"reasonix/internal/sessioncollab"
 	"reasonix/internal/skill"
 	"reasonix/internal/workflow"
-	goruntime "runtime"
 	"strings"
 	"time"
 )
@@ -116,81 +114,6 @@ func (a *App) ACPListenStatus() map[string]any {
 	return status
 }
 
-// ConfirmAction shows a native confirmation dialog and returns true when the user
-// clicks the confirm button. For destructive actions the dialog type is Warning so
-// the platform can apply its danger styling (red tint on macOS, etc.).
-func (a *App) ConfirmAction(req NativeConfirmRequest) (bool, error) {
-	if a.ctx == nil {
-		return false, nil
-	}
-	dialogType := wailsruntime.QuestionDialog
-	if req.Destructive {
-		dialogType = wailsruntime.WarningDialog
-	}
-	confirm := req.ConfirmLabel
-	if confirm == "" {
-		confirm = "OK"
-	}
-	cancel := req.CancelLabel
-	if cancel == "" {
-		cancel = "Cancel"
-	}
-	title := req.Title
-	if title == "" {
-		title = req.Message
-	}
-	body := req.Message
-	if req.Detail != "" {
-		if body != "" {
-			body += "\n\n" + req.Detail
-		} else {
-			body = req.Detail
-		}
-	}
-	defaultBtn := confirm
-	if req.Destructive {
-		// On destructive actions, make cancel the default so Enter / Space
-		// does NOT accidentally confirm. ESC always maps to CancelButton.
-		defaultBtn = cancel
-	}
-	result, err := wailsruntime.MessageDialog(a.ctx, wailsruntime.MessageDialogOptions{
-		Type:          dialogType,
-		Title:         title,
-		Message:       body,
-		Buttons:       []string{confirm, cancel},
-		DefaultButton: defaultBtn,
-		CancelButton:  cancel,
-	})
-	if err != nil {
-		return false, err
-	}
-	return result == confirm, nil
-}
-
-// PickBlankProjectParent opens a folder chooser defaulting to the active
-// project's parent, where sibling projects are normally created.
-func (a *App) PickBlankProjectParent() (string, error) {
-	if a.ctx == nil {
-		return "", nil
-	}
-	cur, _ := os.Getwd()
-	a.mu.RLock()
-	if tab := a.activeTabLocked(); tab != nil && tab.WorkspaceRoot != "" {
-		cur = filepath.Dir(tab.WorkspaceRoot)
-	}
-	a.mu.RUnlock()
-	return wailsruntime.OpenDirectoryDialog(a.ctx, wailsruntime.OpenDialogOptions{
-		Title:            "Choose where to create the project",
-		DefaultDirectory: dialogDefaultDirectory(cur),
-	})
-}
-
-// CreateBlankProject creates one new directory below parentDir and returns its
-// absolute path; opening it remains on the existing workspace navigation path.
-func (a *App) CreateBlankProject(parentDir, projectName string) (string, error) {
-	return createBlankProject(parentDir, projectName)
-}
-
 // Commands lists the slash commands available this session — built-in actions,
 // custom commands (.reasonix/commands), and MCP prompts — for the composer's "/"
 // autocomplete menu.
@@ -253,62 +176,6 @@ func (a *App) Commands() []CommandInfo {
 		}
 	}
 	return resolveDocsCommand(out)
-}
-
-func (a *App) GetDesktopShellStatus() DesktopShellStatusView {
-	if a == nil {
-		return DesktopShellStatusView{TrayState: "unavailable", Reason: "shell_unavailable"}
-	}
-	a.mu.RLock()
-	state := a.desktopShell.trayState
-	reason := a.desktopShell.trayReason
-	ready := a.TrayReady
-	a.mu.RUnlock()
-	if state == "" {
-		state = "probing"
-	}
-	return DesktopShellStatusView{
-		TrayState:                state,
-		BackgroundCloseAvailable: backgroundCloseUsesApplicationHide(goruntime.GOOS) || ready,
-		Reason:                   reason,
-	}
-}
-
-func (a *App) setTrayHealth(t *desktopTray, state, reason string) {
-	if a == nil {
-		return
-	}
-	if state != "probing" && state != "ready" && state != "unavailable" {
-		state = "unavailable"
-		reason = "invalid_state"
-	}
-	ready := state == "ready"
-	a.mu.Lock()
-	if t != nil && a.tray != t {
-		a.mu.Unlock()
-		return
-	}
-	changed := a.desktopShell.trayState != state || a.desktopShell.trayReason != reason || a.TrayReady != ready
-	a.desktopShell.trayState = state
-	a.desktopShell.trayReason = reason
-	a.TrayReady = ready
-	ctx := a.ctx
-	a.mu.Unlock()
-
-	if ready && t != nil {
-		t.markReady()
-	}
-	if changed {
-		bucket := reason
-		if ready {
-			bucket = "ready"
-		}
-		a.recordDiagnosticMetric("desktop_tray", appstats.MetricBucket(bucket))
-		if a.desktopShell.coordinator != nil && !a.shuttingDown.Load() && !a.ForceQuit.Load() {
-			a.desktopShell.coordinator.trayStateChanged(ready)
-		}
-		a.runtimeEvents.Emit(ctx, desktopShellEvent, a.GetDesktopShellStatus())
-	}
 }
 
 func (a *App) preferredExternalOpenerID() string {
