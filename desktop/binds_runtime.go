@@ -2326,9 +2326,9 @@ func (a *App) recordMainThreadHang(age time.Duration, lastHeartbeat, observedAt 
 	report := mainThreadHangReport(age, lastHeartbeat, observedAt, probe)
 	wrote := writePendingReport(report, true)
 	if m := a.metrics.Load(); m != nil {
-		m.inc("desktop_hang", mainThreadMetricBucket())
-		m.inc("desktop_hang_age", hangAgeBucket(age))
-		m.persist()
+		m.Inc("desktop_hang", mainThreadMetricBucket())
+		m.Inc("desktop_hang_age", hangAgeBucket(age))
+		m.Persist()
 	}
 	attrs := []any{
 		"age", age.Round(time.Millisecond).String(),

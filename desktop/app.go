@@ -3,6 +3,7 @@ package main
 import (
 	"context"
 	"net/http"
+	"reasonix/desktop/internal/desktop/appstats"
 	"reasonix/desktop/internal/desktop/heartbeat"
 	"reasonix/desktop/internal/desktop/remote"
 	"sync"
@@ -398,7 +399,7 @@ type App struct {
 	// armed (config.DesktopMetrics() is hard-wired to false) and the switch
 	// that used to swap it live is gone. The plumbing stays for a later,
 	// deliberate teardown.
-	metrics atomic.Pointer[metricsAggregator] // never armed under the fork's no-telemetry policy
+	metrics atomic.Pointer[appstats.Aggregator] // never armed under the fork's no-telemetry policy
 
 	notificationSenderOnce sync.Once
 	notificationSender     notify.Sender

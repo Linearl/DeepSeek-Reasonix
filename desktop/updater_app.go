@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"log/slog"
 	"os"
+	"reasonix/desktop/internal/desktop/appstats"
 	"reasonix/desktop/internal/desktop/relaunch"
 	"reasonix/desktop/internal/desktop/updater"
 	"regexp"
@@ -604,7 +605,7 @@ func (a *App) recordUpdateError(err error) {
 		return
 	}
 	if m := a.metrics.Load(); m != nil {
-		m.inc("updater_error", errorClass(err.Error()))
+		m.Inc("updater_error", appstats.ErrorClass(err.Error()))
 	}
 }
 
@@ -614,7 +615,7 @@ func (a *App) recordUpdateEvent(bucket string) {
 		return
 	}
 	if m := a.metrics.Load(); m != nil {
-		m.inc("updater_event", bucket)
+		m.Inc("updater_event", bucket)
 	}
 }
 

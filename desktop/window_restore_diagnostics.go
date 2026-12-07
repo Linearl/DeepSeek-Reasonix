@@ -10,6 +10,7 @@ import (
 	"sync/atomic"
 	"time"
 
+	"reasonix/desktop/internal/desktop/appstats"
 	"reasonix/internal/config"
 )
 
@@ -95,12 +96,12 @@ func awaitWindowRestoreConfirmation(confirmed func() bool, ticks, deadline <-cha
 
 
 func windowRestoreFailureReport(kind, source, startedAt string) crashReport {
-	kind = metricBucket(kind)
-	source = metricBucket(source)
+	kind = appstats.MetricBucket(kind)
+	source = appstats.MetricBucket(source)
 	report := baseCrashReport("performance")
 	report.SchemaVersion = 2
 	report.Source = "native.window"
-	platform := metricBucket(goruntime.GOOS)
+	platform := appstats.MetricBucket(goruntime.GOOS)
 	report.Label = platform + ".window_restore." + kind
 	report.ErrorType = "DesktopWindowRestoreFailure"
 	report.ErrorMessage = sanitizeCrashText("Desktop window restoration did not complete normally.", maxCrashFieldBytes)

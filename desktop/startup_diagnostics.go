@@ -7,6 +7,7 @@ import (
 	"strings"
 	"time"
 
+	"reasonix/desktop/internal/desktop/appstats"
 	"reasonix/internal/repair"
 )
 
@@ -16,9 +17,9 @@ func (a *App) recordPreviousRunDiagnostics() {
 		report := previousRunReport(previous)
 		_ = writePendingReport(report, true)
 		if m := a.metrics.Load(); m != nil {
-			m.inc("desktop_legacy_exit", "abnormal")
-			m.inc("desktop_legacy_exit_phase", metricBucket(previous.Phase))
-			m.persist()
+			m.Inc("desktop_legacy_exit", "abnormal")
+			m.Inc("desktop_legacy_exit_phase", appstats.MetricBucket(previous.Phase))
+			m.Persist()
 		}
 	}
 	// Task 377 introduced the crash-report noise triage for phases that prove a
@@ -110,7 +111,7 @@ func (a *App) recordPreviousRunDiagnostics() {
 			"exit_reason", lifecycle.ExitReason,
 			"task_1027_wedge_point", wedgePointBucket(lifecycle.WedgePoint))
 		if m := a.metrics.Load(); m != nil {
-			m.inc("desktop_exit_phase", metricBucket(lifecycle.Phase))
+			m.Inc("desktop_exit_phase", appstats.MetricBucket(lifecycle.Phase))
 			// Task 1027 (issue #60): the crash-report surface carries the
 			// wedge point as a payload field (task 1018-fix2 restored the
 			// abnormal-phase report); the metrics stream is the aggregatable
@@ -119,21 +120,21 @@ func (a *App) recordPreviousRunDiagnostics() {
 			// slice by wedge point without parsing report text. Planned exits
 			// carry no wedge point and never touch this signal.
 			if strings.EqualFold(strings.TrimSpace(lifecycle.Phase), "wedged") {
-				m.inc("desktop_exit_wedge_point", wedgePointBucket(lifecycle.WedgePoint))
+				m.Inc("desktop_exit_wedge_point", wedgePointBucket(lifecycle.WedgePoint))
 			}
 			switch disposition {
 			case "update_restart":
-				m.inc("desktop_exit_phase", "update_restart_suppressed")
+				m.Inc("desktop_exit_phase", "update_restart_suppressed")
 			case "webview2_restart":
-				m.inc("desktop_exit_phase", "webview2_restart_suppressed")
+				m.Inc("desktop_exit_phase", "webview2_restart_suppressed")
 			case "clean_shutdown":
 				// tl2054: the task-377 gate's metrics bucket went away with the
 				// gate itself; the case stays to keep clean_shutdown out of the
 				// abnormal_phase default (it is already counted in the summary
 				// line below — the disposition's observability surface).
 			default:
-				m.inc("desktop_exit_phase", "abnormal_phase_reported")
-				m.inc("desktop_exit", "residue_reported")
+				m.Inc("desktop_exit_phase", "abnormal_phase_reported")
+				m.Inc("desktop_exit", "residue_reported")
 			}
 		}
 	}
@@ -143,7 +144,7 @@ func (a *App) recordPreviousRunDiagnostics() {
 			"webview2_restart_suppressed", webView2Restart,
 			"clean_shutdown", cleanShutdown, "abnormal_phase_reported", abnormalPhase)
 		if m := a.metrics.Load(); m != nil {
-			m.persist()
+			m.Persist()
 		}
 	}
 	// Task 1002: stale retirements get their own named line — they are not a
@@ -155,8 +156,8 @@ func (a *App) recordPreviousRunDiagnostics() {
 			"priorPassAt", a.lifecycle.priorPassAt.Format(time.RFC3339),
 			"rule", "an earlier boot's consume pass already ran after the record's last phase write")
 		if m := a.metrics.Load(); m != nil {
-			m.inc("desktop_exit_phase", "stale_record_retired")
-			m.persist()
+			m.Inc("desktop_exit_phase", "stale_record_retired")
+			m.Persist()
 		}
 	}
 }
@@ -205,9 +206,9 @@ func webView2RestartingResidueVouched(lifecycle desktopLifecycleObservation) boo
 }
 
 func previousRunReport(previous repair.PreviousRunObservation) crashReport {
-	phase := metricBucket(previous.Phase)
-	uptime := metricBucket(previous.UptimeBucket)
-	profile := metricBucket(previous.InstallProfile)
+	phase := appstats.MetricBucket(previous.Phase)
+	uptime := appstats.MetricBucket(previous.UptimeBucket)
+	profile := appstats.MetricBucket(previous.InstallProfile)
 	update := "none"
 	if previous.UpdateTo != "" {
 		update = sanitizeCrashField(previous.UpdateFrom+" -> "+previous.UpdateTo, 128)
@@ -254,14 +255,14 @@ func wedgePointEnum(point string) string {
 
 // wedgePointBucket is the enumerated wedge point for remote surfaces (metrics
 // bucket, report payload field): the stage name normalized through
-// metricBucket, or the explicit "unknown" when the record carries none — the
+// appstats.MetricBucket, or the explicit "unknown" when the record carries none — the
 // task-1027 acceptance forbids a missing/blank value where the field is
 // emitted.
 func wedgePointBucket(point string) string {
 	if strings.TrimSpace(point) == "" {
 		return "unknown"
 	}
-	return metricBucket(wedgePointEnum(point))
+	return appstats.MetricBucket(wedgePointEnum(point))
 }
 
 // desktopLifecycleReport builds the desktop.abnormal_exit.v2 report shape.
@@ -270,7 +271,7 @@ func wedgePointBucket(point string) string {
 // sink), planned exits staying read-and-clear. It remains the canonical schema
 // for pre-1018 backlog and the task-736 attribution field-mapping doc.
 func desktopLifecycleReport(previous desktopLifecycleObservation) crashReport {
-	phase := metricBucket(previous.Phase)
+	phase := appstats.MetricBucket(previous.Phase)
 	// Task 736 (issue #39): occurredAt used to be the record's last phase
 	// write — "healthy" stamped seconds after startup, hours before the death
 	// it claimed to timestamp. The launcher-observed death moment is the
@@ -287,7 +288,7 @@ func desktopLifecycleReport(previous desktopLifecycleObservation) crashReport {
 	// shutdown watchdog was waiting on. Enumerated for remote aggregation:
 	// the per-tab stage carries a live tab ID (closing_tab:<id>), which
 	// would fan out into unbounded buckets, so the ID suffix is dropped
-	// before metricBucket normalizes the name. A wedged exit WITHOUT a
+	// before appstats.MetricBucket normalizes the name. A wedged exit WITHOUT a
 	// wedge point (a pre-1027 record) reports the explicit "unknown" — the
 	// acceptance forbids a missing field. A non-wedged exit has no wedge
 	// point at all, and the omitempty wire field stays absent rather than

@@ -10,6 +10,7 @@ import (
 	"testing"
 	"time"
 
+	"reasonix/desktop/internal/desktop/appstats"
 	"reasonix/internal/repair"
 )
 
@@ -673,7 +674,7 @@ func resetFatalCrashArtifacts(t *testing.T) {
 
 func TestWindowRestoreFailureReportSeparatesTimeoutAndSource(t *testing.T) {
 	report := windowRestoreFailureReport("timeout", "second_instance", "2026-07-24T08:00:00Z")
-	platform := metricBucket(runtime.GOOS)
+	platform := appstats.MetricBucket(runtime.GOOS)
 	if report.Label != platform+".window_restore.timeout" || report.TopFrame != platform+".window_restore.second_instance" {
 		t.Fatalf("report = %+v", report)
 	}

@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"reasonix/desktop/internal/desktop/appstats"
 	"reasonix/desktop/internal/desktop/tabcore"
 	"strings"
 	"testing"
@@ -133,7 +134,7 @@ func TestMain(m *testing.M) {
 	// replace the relevant endpoint with an httptest.Server explicitly.
 	crashEndpoint = "http://127.0.0.1:0/v1/report"
 	beaconEndpoint = "http://127.0.0.1:0/t/beacon"
-	metricsEndpoint = "http://127.0.0.1:0/v1/metrics"
+	appstats.Endpoint = "http://127.0.0.1:0/v1/metrics"
 	// tl1998: no jitter in tests — an incidental sendBeacons fires immediately
 	// against the dead endpoint above instead of lurking in a goroutine.
 	beaconJitterMax = 0
@@ -204,7 +205,7 @@ func TestDesktopTestTelemetryEndpointsAreFailClosed(t *testing.T) {
 	for name, endpoint := range map[string]string{
 		"crash":   crashEndpoint,
 		"beacon":  beaconEndpoint,
-		"metrics": metricsEndpoint,
+		"metrics": appstats.Endpoint,
 	} {
 		if strings.Contains(endpoint, "crash.reasonix.io") || strings.Contains(endpoint, "iepose.cn") {
 			t.Fatalf("%s test endpoint targets production: %s", name, endpoint)

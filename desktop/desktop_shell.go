@@ -9,6 +9,7 @@ import (
 
 	wailsruntime "github.com/wailsapp/wails/v2/pkg/runtime"
 
+	"reasonix/desktop/internal/desktop/appstats"
 	"reasonix/desktop/internal/desktop/procutil"
 )
 
@@ -193,7 +194,7 @@ func (c *desktopShellCoordinator) Present(source string) {
 	c.presented = true
 	c.phase = desktopShellVisible
 	c.mu.Unlock()
-	slog.Debug("desktop: present main window", "source", metricBucket(source), "platform", goruntime.GOOS)
+	slog.Debug("desktop: present main window", "source", appstats.MetricBucket(source), "platform", goruntime.GOOS)
 }
 
 // hideToBackground linearizes the final tray check with the hide transition.

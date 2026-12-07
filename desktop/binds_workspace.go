@@ -22,6 +22,7 @@ import (
 	"net/url"
 	"os"
 	"path/filepath"
+	"reasonix/desktop/internal/desktop/appstats"
 	"reasonix/desktop/internal/desktop/open"
 	"reasonix/desktop/internal/desktop/procutil"
 	"reasonix/desktop/internal/desktop/remote"
@@ -1538,7 +1539,7 @@ func (a *App) showMainWindowFrom(source string) {
 		SchemaVersion: windowRestoreStateVersion,
 		PID:           os.Getpid(),
 		AttemptID:     attemptID,
-		Source:        metricBucket(source),
+		Source:        appstats.MetricBucket(source),
 		StartedAt:     time.Now().UTC().Format(time.RFC3339Nano),
 	}
 	_ = writeWindowRestoreState(state)
