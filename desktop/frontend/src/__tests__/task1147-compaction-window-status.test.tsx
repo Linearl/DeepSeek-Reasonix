@@ -2,9 +2,9 @@
 //
 // 任务1147（压缩域 UI 可见性）：分块压缩进行中容量卡不得钉着「已超过窗口
 // 上限」红条读作失败——2026-10-24 用户实测 1.3M→250K 压缩全程被误读。
-// 四态断言：
-//   ① 压缩中（有进度）→「正在压缩…N/22」中性态替代超限红条；
-//  ② 压缩中（进度未到）→「正在压缩对话…」；
+// 四态断言（tl2057 起徽章缩为「压缩中」，进度 N/M 挪进 hover title）：
+//   ① 压缩中（有进度）→「压缩中」中性态替代超限红条，title 带 N/22 进度；
+//  ② 压缩中（进度未到）→ 同为「压缩中」，title 为全称「正在压缩」；
 //  ③ 完成后 → 状态行恢复真实窗口读数（超限时明确显示超限，非误导）；
 //  ④ 失败卡 → 独立失败文案（与进行中区分）。
 // 另加 notice 映射：压缩运行态的静默告警（turn_stalled_compacting）渲染
@@ -139,10 +139,11 @@ async function unmountScenario(scenarioRoot: ReturnType<typeof createRoot>) {
   });
 }
 
-function capacityStatus(): { text: string; toneClass: string } {
+function capacityStatus(): { text: string; title: string; toneClass: string } {
   const card = document.querySelector(".context-panel__capacity-card");
   return {
     text: card?.querySelector(".context-panel__capacity-status")?.textContent ?? "",
+    title: (card?.querySelector(".context-panel__capacity-status") as HTMLElement | null)?.getAttribute("title") ?? "",
     toneClass: card?.className ?? "",
   };
 }
@@ -152,23 +153,30 @@ const runningRoot = await renderScenario(overLimitContext, [
   { kind: "compaction", id: "c1", pending: true, trigger: "", messages: 0, summary: "", archive: "", done: 6, total: 22 },
 ]);
 {
-  const { text, toneClass } = capacityStatus();
-  const compactingShapes = ["正在压缩…6/22", "正在壓縮…6/22", "Compacting… 6/22"];
-  ok(compactingShapes.includes(text), `compacting status shows progress 6/22 (got ${JSON.stringify(text)})`);
+  const { text, title, toneClass } = capacityStatus();
+  const compactingShapes = ["压缩中", "壓縮中", "Compacting"];
+  ok(compactingShapes.includes(text), `compacting status shows the short copy (got ${JSON.stringify(text)})`);
+  // tl2057：进度 6/22 挪进 hover title，徽章本体不再带数字。
+  ok(title.includes("6/22"), `compacting hover title carries the 6/22 progress (got ${JSON.stringify(title)})`);
+  ok(!/\d/.test(text), "the badge itself carries no progress digits (progress lives in the title)");
   ok(!text.includes("上限") && !text.includes("limit") && !text.includes("上限"), "over-limit label is replaced while compacting");
   ok(toneClass.includes("capacity-card--notice"), `capacity card takes the neutral tone (got ${toneClass.match(/capacity-card--\w+/)?.[0]})`);
   ok(!toneClass.includes("capacity-card--warn"), "compacting never renders as the warn card");
 }
 await unmountScenario(runningRoot);
 
-// 进度事件未到（done/total 缺省）→「正在压缩对话…」兜底文案。
+// 进度事件未到（done/total 缺省）→ 同为「压缩中」，title=全称「正在压缩」
+// （tl2057：总数未知不再是「正在压缩对话…」，短徽章统一）。
 const runningNoProgressRoot = await renderScenario(overLimitContext, [
   { kind: "compaction", id: "c1", pending: true, trigger: "", messages: 0, summary: "", archive: "" },
 ]);
 {
-  const { text } = capacityStatus();
-  const fallbackShapes = ["正在压缩对话…", "正在壓縮對話…", "Compacting conversation…"];
-  ok(fallbackShapes.includes(text), `no-progress compacting falls back to the working copy (got ${JSON.stringify(text)})`);
+  const { text, title } = capacityStatus();
+  const fallbackShapes = ["压缩中", "壓縮中", "Compacting"];
+  ok(fallbackShapes.includes(text), `no-progress compacting still shows the short copy (got ${JSON.stringify(text)})`);
+  const unknownTitleShapes = ["正在压缩", "正在壓縮", "Compacting"];
+  ok(unknownTitleShapes.includes(title), `no-progress compacting title is the full name without digits (got ${JSON.stringify(title)})`);
+  ok(!/\d/.test(title), "unknown-total title carries no progress digits");
 }
 await unmountScenario(runningNoProgressRoot);
 
@@ -178,9 +186,12 @@ const doneRoot = await renderScenario(overLimitContext, [
   { kind: "compaction", id: "c1", pending: false, trigger: "", messages: 40, summary: "done", archive: "" },
 ]);
 {
-  const { text, toneClass } = capacityStatus();
-  const overLimitShapes = ["已超过窗口上限", "已超過視窗上限", "Over context limit"];
+  const { text, title, toneClass } = capacityStatus();
+  const overLimitShapes = ["已超限", "已超限", "Over"];
   ok(overLimitShapes.includes(text), `post-compaction status returns to the real window readout (got ${JSON.stringify(text)})`);
+  // tl2057：短徽章「已超限」的全称仍在 hover title。
+  ok(["已超过窗口上限", "已超過視窗上限", "Over context limit"].some((full) => title.startsWith(full)),
+    `over-limit hover title keeps the full name (got ${JSON.stringify(title)})`);
   ok(toneClass.includes("capacity-card--warn"), "post-compaction over-limit keeps its own tone");
 }
 await unmountScenario(doneRoot);
@@ -193,7 +204,8 @@ const failedRoot = await renderScenario(overLimitContext, [
   const { text, toneClass } = capacityStatus();
   const failedShapes = ["上下文压缩失败", "上下文壓縮失敗", "Context compaction failed"];
   ok(failedShapes.includes(text), `failed compaction shows its own copy (got ${JSON.stringify(text)})`);
-  ok(!text.includes("正在") && !text.includes("Compacting"), "failed copy is distinct from the running copy");
+  // tl2057：运行态缩为「压缩中」后，失败文案仍与运行态可辨识（不含短文案本体）。
+  ok(!text.includes("压缩中") && !text.includes("壓縮中") && !text.includes("Compacting"), "failed copy is distinct from the running copy");
   ok(toneClass.includes("capacity-card--warn"), "failed compaction renders as the warn card");
 }
 await unmountScenario(failedRoot);
@@ -202,7 +214,7 @@ await unmountScenario(failedRoot);
 const plainRoot = await renderScenario(overLimitContext);
 {
   const { text } = capacityStatus();
-  const overLimitShapes = ["已超过窗口上限", "已超過視窗上限", "Over context limit"];
+  const overLimitShapes = ["已超限", "已超限", "Over"];
   ok(overLimitShapes.includes(text), `no compaction card keeps the plain over-limit status (got ${JSON.stringify(text)})`);
 }
 await unmountScenario(plainRoot);

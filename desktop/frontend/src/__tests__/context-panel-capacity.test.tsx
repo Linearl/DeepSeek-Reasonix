@@ -132,8 +132,12 @@ const compactMarker = meter?.querySelector(".context-panel__compact-marker") as 
 // synchronous preamble work. Accept any shipped translation; the point is that
 // the explicit over-limit label and the aria summary render at all.
 const overLimitStatusText = capacity?.querySelector(".context-panel__capacity-status")?.textContent ?? "";
-ok(["Over context limit", "已超过窗口上限", "已超過視窗上限"].includes(overLimitStatusText),
+// tl2057：徽章缩 2~3 字（已超限），全称「已超过窗口上限」挪进 hover title。
+ok(["Over", "已超限", "已超限"].includes(overLimitStatusText),
   `over-limit status is explicit (got ${JSON.stringify(overLimitStatusText)})`);
+const overLimitStatusTitle = (capacity?.querySelector(".context-panel__capacity-status") as HTMLElement | null)?.getAttribute("title") ?? "";
+ok(["已超过窗口上限", "已超過視窗上限", "Over context limit"].some((full) => overLimitStatusTitle.startsWith(full)),
+  `short over-limit badge keeps the full name in its hover title (got ${JSON.stringify(overLimitStatusTitle)})`);
 eq(usedPin?.textContent, "101%", "just-over-limit percentage pin remains visibly over 100 percent");
 eq(fill?.style.width, "100%", "capacity fill is capped at the physical track width");
 eq(meter?.querySelectorAll(".context-panel__progress-segment").length, 0, "capacity meter does not mix token composition into its fill");
@@ -161,7 +165,8 @@ const staleBadge = staleCapacity?.querySelector(".context-panel__projection-stal
 const staleBadgeText = staleBadge?.textContent ?? "";
 // Locale detection follows the OS and dictionaries load async, so accept any
 // shipped translation — the point is that the badge renders its label.
-ok(["Projection invalid · full transcript", "投影失效 · 全量回退中"].includes(staleBadgeText),
+// tl2057：文案缩为「回退全量」/「Fallback」；解释仍在 title（下一条断言）。
+ok(["Fallback", "回退全量"].includes(staleBadgeText),
   `projection-invalid state is labelled explicitly (got ${JSON.stringify(staleBadgeText)})`);
 ok((staleBadge as HTMLElement | null)?.getAttribute("title")?.includes("3.7M") === true, "badge tooltip carries the canonical figure");
 const staleStrong = staleCapacity?.querySelector(".context-panel__capacity-top strong")?.textContent ?? "";
