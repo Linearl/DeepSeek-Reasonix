@@ -41,7 +41,13 @@ const (
 	// 关态下已存在的归档必须照常可开。
 	SessionTranscriptZstSuffix = SessionTranscriptSuffix + ".zst"
 	SessionTurnEventLogSuffix  = ".turns.jsonl"
-	SessionConflictLogSuffix   = ".conflicts.jsonl"
+	// SessionTurnEventLogSuffixLegacy 是 turns 账本的历史大写拼写残留
+	// （tl2073 B1：个别旧过滤器/文档曾按 <id>.Turns.jsonl 书写）。写入侧恒用
+	// 小写常量（TurnLedgerPath 单一来源），但 Windows 大小写不敏感 FS 上该名
+	// 与真 sidecar 是同一文件——扫描分类必须把它视同 sidecar 排除，否则历史
+	// 拼写残留会以主转录身份遮蔽父会话（F154-4 同机制）。
+	SessionTurnEventLogSuffixLegacy = ".Turns.jsonl"
+	SessionConflictLogSuffix        = ".conflicts.jsonl"
 	// SessionRepairLogSuffix 是会话自愈修复记录（任务 1011：<stem>.repairlog.jsonl）。
 	// 它属于会话侧车：分类侧不得自行拼写该后缀，删除会话时必须一并清掉。
 	SessionRepairLogSuffix = ".repairlog.jsonl"
@@ -99,6 +105,7 @@ func IsSessionTranscriptName(name string) bool {
 	return strings.HasSuffix(name, SessionTranscriptSuffix) &&
 		!strings.HasSuffix(name, SessionEventLogSuffix) &&
 		!strings.HasSuffix(name, SessionTurnEventLogSuffix) &&
+		!strings.HasSuffix(name, SessionTurnEventLogSuffixLegacy) &&
 		!strings.HasSuffix(name, SessionConflictLogSuffix) &&
 		!strings.HasSuffix(name, SessionRepairLogSuffix) &&
 		!strings.HasSuffix(name, SessionRewriteAttributionLogSuffix) &&

@@ -736,6 +736,12 @@ func TestExternalSessionAdoptionResetsAndSeedsForegroundRuntime(t *testing.T) {
 	}
 }
 
+// The revived-open contract moved to async bootstrap (tl2073 A1, replacing
+// the retired "snapshot failed" hard-failure contract): OpenRemoteProjectTab
+// succeeds immediately, commits the requested identity only after the
+// single-surface visibility transaction, and a bootstrap failure leaves the
+// serve untouched (no client/pump attached) so retrying the navigation is
+// safe (binds_remote.go OpenRemoteProjectTab comment).
 func TestRevivedSessionSelectionWaitsForVisibilityCommit(t *testing.T) {
 	seedBridgeTestHost(t, "box")
 	if err := editUserConfig(func(c *config.Config) error { return c.SetDesktopLayoutStyle("workbench") }); err != nil {
@@ -750,20 +756,56 @@ func TestRevivedSessionSelectionWaitsForVisibilityCommit(t *testing.T) {
 		Routing:    remoteTabSessionRouting{CurrentPath: oldPath, Running: map[string]bool{}},
 	}
 	a := newAppWithRemoteRegistry(map[string]*remoteTab{remote.Id: remote})
+	cleanupRemoteTabPumps(t, a)
 	a.registry.Layout.ActiveID = remote.Id
 	a.registry.Layout.Order = []string{remote.Id}
-	_, err := a.OpenRemoteProjectTab("box", "~/app", RemoteTabOpenOptions{
+	// Deterministic async bootstrap: reachable host, unreachable serve.
+	kernel := &fakeRemoteKernel{
+		statuses:  []RemoteConnectionStatusView{{HostID: "box", State: "connected"}},
+		ensureErr: errors.New("serve unreachable"),
+	}
+	a.remoteRuntime = kernel
+	meta, err := a.OpenRemoteProjectTab("box", "~/app", RemoteTabOpenOptions{
 		SessionName: "target", SessionPath: targetPath, SessionTitle: "Target title",
 	})
-	if err == nil || !strings.Contains(err.Error(), "snapshot failed") {
-		t.Fatalf("revived open error = %v, want visibility snapshot failure", err)
+	if err != nil {
+		t.Fatalf("revived open = %v, want success under the async bootstrap contract", err)
 	}
+	if meta.ID != remote.Id {
+		t.Fatalf("revived open returned tab %q, want reused %q", meta.ID, remote.Id)
+	}
+	if kernel.ensureCalls != 1 {
+		t.Fatalf("EnsureServer calls = %d, want 1 (bootstrap runs in the background)", kernel.ensureCalls)
+	}
+	// A failed bootstrap lands the tab in error without ever attaching a serve
+	// client. The requested identity stays committed (the visibility
+	// transaction succeeded before bootstrap started), so the navigation is
+	// safely retryable against the untouched serve session.
+	waitForTabState(t, a, remote.Id, "error")
 	a.registry.Mu.Lock()
-	state, name, sessionPath := remote.State, remote.Session.Name, remote.Session.Path
+	name, sessionPath := remote.Session.Name, remote.Session.Path
 	route, title := remote.Routing.CurrentPath, remote.TopicTitle
+	client, errText := remote.Client, remote.Err
 	a.registry.Mu.Unlock()
-	if state != "disconnected" || name != "old" || sessionPath != oldPath || route != oldPath || title != "Old title" {
-		t.Fatalf("failed visibility commit changed revived shell: state=%q name=%q session=%q route=%q title=%q", state, name, sessionPath, route, title)
+	if name != "target" || sessionPath != targetPath || route != targetPath || title != "Target title" {
+		t.Fatalf("failed bootstrap dropped the committed selection: name=%q session=%q route=%q title=%q", name, sessionPath, route, title)
+	}
+	if client != nil {
+		t.Fatal("failed bootstrap attached a serve client; the failed open would not be retry-safe")
+	}
+	if !strings.Contains(errText, "serve unreachable") {
+		t.Fatalf("bootstrap failure surfaced %q, want the serve error", errText)
+	}
+	// Retrying the same open after the failure must succeed with a fresh shell
+	// (the errored one is retired), never resurfacing the old failure.
+	meta2, err := a.OpenRemoteProjectTab("box", "~/app", RemoteTabOpenOptions{
+		SessionName: "target", SessionPath: targetPath, SessionTitle: "Target title",
+	})
+	if err != nil {
+		t.Fatalf("retry open after bootstrap failure = %v, want success", err)
+	}
+	if meta2.ID == remote.Id {
+		t.Fatal("retry reused the errored shell; want a fresh shell")
 	}
 }
 
