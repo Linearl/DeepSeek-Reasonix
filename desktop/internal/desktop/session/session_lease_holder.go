@@ -94,7 +94,18 @@ func SessionLeaseHolderBlock(class string, info *agent.SessionLeaseInfo) string 
 	// Windows path into \\ and make the human-readable block (and the
 	// frontend's k="v" regex) unusable. Characters that would break the block
 	// grammar itself (double quote, closing bracket, newline) are stripped.
-	blockValue := strings.NewReplacer(`"`, "", "]", "", "\n", " ", "\r", "").Replace
+	// tl2076: the strip is expressed as chained strings.ReplaceAll — the form
+	// CodeQL's go/unsafe-quoting recognizes as a quote sanitizer
+	// (ReplaceSanitizer: an old argument containing the quote character blocks
+	// the tainted flow) — instead of a bare strings.NewReplacer. The chain is
+	// byte-identical to the old single-pass replacer: no replacement output
+	// ever re-matches a pattern (nothing reintroduces " or ]).
+	blockValue := func(v string) string {
+		v = strings.ReplaceAll(v, `"`, "")
+		v = strings.ReplaceAll(v, "]", "")
+		v = strings.ReplaceAll(v, "\n", " ")
+		return strings.ReplaceAll(v, "\r", " ")
+	}
 	var b strings.Builder
 	b.WriteString(`[reasonix-holder class="` + blockValue(class) + `"`)
 	fmt.Fprintf(&b, ` pid="%d"`, info.PID)

@@ -1098,6 +1098,14 @@ func ValidateSessionPath(dir, sessionPath string) (string, string, error) {
 	if strings.TrimSpace(sessionPath) == "" {
 		return "", "", fmt.Errorf("empty session path")
 	}
+	// tl2076: DotDot barrier (tl2052/#353/#354 form, recognized by CodeQL's
+	// TaintedPathCustomizations.DotDotCheck): a path containing a ".." segment
+	// is not a session file path, so every IO face below (Lstat, EvalSymlinks)
+	// is provably traversal-free. No-op for real session paths, which never
+	// contain ".."; fail-closed for names carrying ".." as a bare substring.
+	if strings.Contains(sessionPath, "..") {
+		return "", "", fmt.Errorf("session path outside session dir: %s", sessionPath)
+	}
 	absDir, err := filepath.Abs(dir)
 	if err != nil {
 		return "", "", err

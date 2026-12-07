@@ -47,10 +47,10 @@ func TestTl2076RemoteImageRejectsNonPublicURLs(t *testing.T) {
 	var fetched atomic.Int64
 	factory := tl2076RecordingFactory(&fetched)
 	cases := map[string]string{
-		"loopback-ip":    "http://127.0.0.1:9/x.png",
-		"localhost":      "http://localhost/x.png",
-		"private-range":  "http://10.0.0.5/x.png",
-		"metadata-ip":    "http://169.254.169.254/latest/meta-data",
+		"loopback-ip":     "http://127.0.0.1:9/x.png",
+		"localhost":       "http://localhost/x.png",
+		"private-range":   "http://10.0.0.5/x.png",
+		"metadata-ip":     "http://169.254.169.254/latest/meta-data",
 		"non-http-scheme": "file:///C:/Windows/win.ini",
 	}
 	for name, raw := range cases {
