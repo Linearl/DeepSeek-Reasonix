@@ -2144,3 +2144,14 @@
 .tabbar__hover-card-row--attention .tabbar__hover-card-row-value {
   color: var(--warn);
 }
+
+/* tl2068: classic 的 topicbar 位于 app-chrome 行之下（窗口控件条 fixed 0-48
+   只与首行 chrome 重叠，压不到 topicbar 行），右侧面板收起（layout 无
+   workspace-open/maximized/overlay 类，chat-pane 直达窗口右缘）时不需要
+   shared 表 base 规则的窗口控件 safe 预留——否则继承 138+18=156px 死区，
+   ⋯（topicbar__more）悬在距右缘 156px 处不贴边（装机截图实锤）。对齐
+   workspace-open/maximized 既有覆盖口径同用 18px；overlay（悬浮面板盖住
+   右缘，⋯ 须让位）与 workbench（chrome 隐藏，topicbar 即首行）不在此列。 */
+.app--windows-frameless.app--classic .layout:not(.layout--workspace-open):not(.layout--workspace-maximized):not(.layout--workspace-overlay) .topicbar {
+  padding-right: 18px;
+}
