@@ -1519,7 +1519,7 @@ export interface FilePreview {
   size: number;
   truncated: boolean;
   binary: boolean;
-  kind?: "image" | "pdf" | "html";
+  kind?: "image" | "video" | "pdf" | "html";
   mime?: string;
   url?: string;
   err?: string;

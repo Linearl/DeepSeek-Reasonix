@@ -96,18 +96,22 @@ export function RemotePanel({ onClose }: { onClose: () => void }) {
 
 // ── Files tab: lean lazy tree + preview/edit ──
 
-function RemoteFilesTab({ hostId, connected }: { hostId: string; connected: boolean }) {
+function RemoteFilesTab({ hostId, connected, initialRoot = "." }: { hostId: string; connected: boolean; initialRoot?: string }) {
   const t = useT();
   const [entriesByDir, setEntriesByDir] = useState<Record<string, RemoteDirEntry[]>>({});
   const [openDirs, setOpenDirs] = useState<Set<string>>(new Set());
   const [selected, setSelected] = useState<string | null>(null);
   const [loadErr, setLoadErr] = useState("");
-  const rootPath = "."; // remote home; RealPath resolves it server-side
+  const rootPath = initialRoot.trim() || "."; // remote workspace or home; RealPath resolves it server-side
 
   const loadDir = useCallback(
     async (path: string) => {
       try {
-        const entries = await app.ListRemoteDir(hostId, path);
+        const raw = await app.ListRemoteDir(hostId, path);
+        const entries = [...raw].sort((a, b) => {
+          if (a.isDir !== b.isDir) return a.isDir ? -1 : 1;
+          return a.name.toLowerCase().localeCompare(b.name.toLowerCase());
+        });
         setEntriesByDir((m) => ({ ...m, [path]: entries }));
         setLoadErr("");
       } catch (e) {

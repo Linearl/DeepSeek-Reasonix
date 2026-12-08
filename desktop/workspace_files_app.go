@@ -44,6 +44,9 @@ func previewMediaKind(path string) (kind string, mime string) {
 	if strings.HasPrefix(mime, "image/") {
 		return "image", mime
 	}
+	if strings.HasPrefix(mime, "video/") {
+		return "video", mime
+	}
 	if mime == "application/pdf" {
 		return "pdf", mime
 	}

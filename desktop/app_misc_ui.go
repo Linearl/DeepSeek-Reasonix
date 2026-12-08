@@ -10,6 +10,7 @@ type DirEntry struct {
 	Name        string `json:"name"`
 	Path        string `json:"path,omitempty"`
 	IsDir       bool   `json:"isDir"`
+	Symlink     bool   `json:"symlink,omitempty"`
 	DisplayName string `json:"displayName,omitempty"`
 	DisplayPath string `json:"displayPath,omitempty"`
 }
@@ -64,9 +65,11 @@ var previewMediaMIMEs = map[string]string{
 	".html": "text/html",
 	".jpeg": "image/jpeg",
 	".jpg":  "image/jpeg",
+	".mp4":  "video/mp4",
 	".pdf":  "application/pdf",
 	".png":  "image/png",
 	".svg":  "image/svg+xml",
+	".webm": "video/webm",
 	".webp": "image/webp",
 }
 

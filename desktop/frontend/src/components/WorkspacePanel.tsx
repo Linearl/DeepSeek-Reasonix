@@ -10,6 +10,7 @@ import type {
 import {
   ChevronDown,
   ChevronRight,
+  Download,
   ExternalLink,
   FileText,
   FolderTree,
@@ -137,6 +138,7 @@ export function WorkspacePanel({
   open,
   tabId,
   cwd,
+  remoteMode = false,
   maximized,
   panelWidth,
   onClose,
@@ -172,6 +174,9 @@ export function WorkspacePanel({
   open: boolean;
   tabId?: string;
   cwd?: string;
+  /** tl2119: remote tab mode — the tree lists the SFTP workspace read-only;
+   * local-only destructive/OS actions are hidden. */
+  remoteMode?: boolean;
   maximized: boolean;
   panelWidth?: number;
   onClose: () => void;
@@ -1909,8 +1914,25 @@ export function WorkspacePanel({
 
           <div className="workspace-preview__window-actions">
             {/* tl1510: 选中文件后预览头有直接的「打开」入口——同一右键菜单的
-                OpenWorkspacePathForTab 通道（默认应用），不再只藏在右键菜单里。 */}
-            {selectedPath && (
+                OpenWorkspacePathForTab 通道（默认应用），不再只藏在右键菜单里。
+                tl2119: remoteMode 下该动作属本地 OS 面，替换为「另存到本机」。 */}
+            {selectedPath && remoteMode && (
+              <Tooltip label={t("workspace.saveRemoteFileAs")}>
+                <button
+                  className="workspace-iconbtn"
+                  type="button"
+                  aria-label={t("workspace.saveRemoteFileAs")}
+                  onClick={() =>
+                    void app
+                      .SaveRemoteWorkspaceFileForTab(workspaceTabId, selectedPath)
+                      .catch(() => {})
+                  }
+                >
+                  <Download size={15} />
+                </button>
+              </Tooltip>
+            )}
+            {selectedPath && !remoteMode && (
               <Tooltip label={t("workspace.openWithDefaultApp")}>
                 <button
                   className="workspace-iconbtn"
@@ -2559,6 +2581,7 @@ export function WorkspacePanel({
         <WorkspaceTreeMenu
           target={treeMenu}
           workspaceTabId={workspaceTabId}
+          remoteMode={remoteMode}
           isScopeCurrent={() => currentWorkspaceScopeKeyRef.current === workspaceScopeKey}
           onClose={() => setTreeMenu(null)}
           onOpenInTerminal={onOpenInTerminal}

@@ -1911,6 +1911,7 @@ export interface AppBindings extends ToolRecoveryBindings, ModelSettingsBindings
   WorkspaceGitCommitDetail(tabID: string, hash: string, path: string): Promise<GitCommitDetailView>;
   OpenWorkspacePath(rel: string): Promise<void>;
   OpenWorkspacePathForTab(tabID: string, rel: string): Promise<void>;
+  SaveRemoteWorkspaceFileForTab(tabID: string, rel: string): Promise<string>;
   ResolveWorkspacePathForTab(tabID: string, rel: string): Promise<string>;
   /** 任务 1060：转录选中路径菜单的存在性探针——返回可开的绝对路径，空串=不显示两项；契约对齐 desktop App.ResolveOpenablePathForTab（手写契约；桥变更后 regenerate 同步，见 AppBindings 头注）。 */
   ResolveOpenablePathForTab(tabID: string, path: string): Promise<string>;
@@ -6978,6 +6979,10 @@ function makeMockApp(): AppBindings {
     async ReadLocalTextFile(_path: string) { return ""; },
     async OpenWorkspacePathForTab(_tabID: string, rel: string) {
       await this.OpenWorkspacePath(rel);
+    },
+    async SaveRemoteWorkspaceFileForTab(_tabID: string, rel: string) {
+      console.info("mock SaveRemoteWorkspaceFileForTab", rel);
+      return "";
     },
     async ResolveWorkspacePathForTab(_tabID: string, rel: string) { return `${cwd.replace(/[\\/]+$/, "")}/${rel.replace(/^[/\\]+/, "").replace(/[\\/]+$/, "")}`; },
     // 任务 1060：mock 无本地盘判定，返回空串=选中菜单不显示路径两项（安全默认）。

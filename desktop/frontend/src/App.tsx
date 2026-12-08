@@ -7600,6 +7600,7 @@ export default function App() {
                     open={effectiveWorkspacePanelRenderable}
                     tabId={activeTabId}
                     cwd={state.meta?.cwd}
+                    remoteMode={Boolean(state.meta?.remote)}
                     workspaceScopeKey={workspaceScopeKey}
                     workspaceMemoryKey={workspaceTreeMemoryKey}
                     /* Task 452: the workspace panel's session side-files accordion
