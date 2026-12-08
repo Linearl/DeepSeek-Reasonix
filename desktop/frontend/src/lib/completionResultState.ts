@@ -20,6 +20,31 @@ export function historicalResultNotice(message: HistoryMessage, id: string): Ext
 }
 
 /**
+ * tl2102: the hydration converter above has no State access, so a mid-turn
+ * partial completionSummary persisted into a history notice message mounts as
+ * a transcript card the moment a page (re)builds the surface (switch-tab full
+ * rebuild, live-turn rebase, background replay reconcile) — 「本轮结果」sharing
+ * the screen with 「工作中」. Task 522's never-share contract already holds on
+ * the live path (withLiveTurnResult's turnActive gate) and turn_started keeps
+ * the "card follows its own turn" judgment (strip only past the last user
+ * boundary, so an earlier settled turn's card survives a new user bubble);
+ * this is the SAME judgment applied at the state boundary where a hydrated
+ * page meets live state — the single place that knows turnActive.
+ *
+ * Deliberately NOT baked into the transcript-store projection: the projection
+ * cache is state-independent, and a momentary turnActive baked there would
+ * swallow the settled card on the next switch-back. turn_done keeps mounting
+ * the full card (withTurnResult); a settled turn's page card is untouched.
+ */
+export function stripLiveCompletionNotices<T extends Item>(items: readonly T[], turnActive: boolean): T[] {
+  if (!turnActive) return items as T[];
+  const hasCompletionNotice = items.some((item) => item.kind === "notice" && item.variant === "completion");
+  if (!hasCompletionNotice) return items as T[];
+  const lastUserBoundary = items.reduce((acc, item, index) => (item.kind === "user" ? index : acc), -1);
+  return items.filter((item, index) => !(item.kind === "notice" && item.variant === "completion" && index > lastUserBoundary));
+}
+
+/**
  * 任务522: mid-turn result updates (turn_phase verifying/checking, the
  * completion_summary event of a still-running turn, running tool checks) feed
  * only the state — the dock entry points and the CLI receipt stay alive, but

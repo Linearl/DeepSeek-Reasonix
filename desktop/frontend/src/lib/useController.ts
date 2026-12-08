@@ -25,7 +25,7 @@ import { findTabAfterSubmitFailure, reduceManagementConfirmation, reduceSubmitDe
 import { formatContextMaintenanceNotice, isNewMaintenanceOperation, rememberMaintenanceOperation } from "./contextMaintenanceTypes";
 import { formatGuardianAssessmentNotice } from "./guardianEvents";
 import { normalizeCompletionSummary } from "./completionSummary";
-import { historicalResultNotice, withLiveTurnResult, withRunningChecks, withTurnResult } from "./completionResultState";
+import { historicalResultNotice, stripLiveCompletionNotices, withLiveTurnResult, withRunningChecks, withTurnResult } from "./completionResultState";
 import { mergeTurnResult } from "./turnResult";
 import { invalidateSharedQuery } from "./queryCoalesce";
 import { replayPendingPromptsForActiveTab } from "./promptReplay";
@@ -3710,13 +3710,21 @@ export function reducer(s: State, a: Action): State {
     case "message_action_done": return { ...s, messageAction: undefined };
     case "history": {
       const { items, seq } = historyMessagesToItems(a.messages, "h", s.seq);
-      const hydrated = reattachLiveSubagentProgress(items, s.subagentLiveProgress);
+      // tl2102: hydration rebuild must not mount the running turn's partial
+      // result card — same last-user-boundary judgment as turn_started.
+      const rebuilt = stripLiveCompletionNotices(items, s.turnActive);
+      const hydrated = reattachLiveSubagentProgress(rebuilt, s.subagentLiveProgress);
       // Remote cards have no local ToolResultForTab fallback; retain expansion data.
       return { ...s, items: a.remote ? hydrated : compactArchivedToolItems(hydrated), historyPrefixCount: hydrated.length, pendingSubmissionId: undefined, seq, hydrateHistoryLoaded: true, hydratePlaceholderItems: undefined, historyStartTurn: 0, historyTotalTurns: 0, historyHasOlder: false, historyOlderLoading: false, historyOlderError: undefined, historyRevision: undefined, historyDigest: undefined, historyMutation: { seq: s.historyMutation.seq + 1, kind: "replace" } };
     }
     case "history_page": {
       if (!judgeHistoryRevision(s, a.page.revision).admit) return s;
-      const { items, seq, firstTurn } = historyPageItems(a.page);
+      // tl2102: strip the running turn's hydrated partial result card before
+      // any count math (same judgment as turn_started; see stripLiveCompletionNotices).
+      const built = historyPageItems(a.page);
+      const items = stripLiveCompletionNotices(built.items, s.turnActive);
+      const seq = built.seq;
+      const firstTurn = built.firstTurn;
       // tl1902: 页面到达方向的 user 同文互认（统一判定 userLiveRowPageTwin，
       // 与 rebase/prepend 同一入口收口）——只折 live 尾（historyPrefixCount
       // 之后），前缀行原样（同文历史消息合法，绝不折叠）。
@@ -3749,10 +3757,16 @@ export function reducer(s: State, a: Action): State {
     case "history_replace":
       // tl1802: 准入判定走单一闸口（K4 revisionBand，语义逐字节沿现状）。
       if (!judgeHistoryRevision(s, a.revision).admit) return s;
+      // tl2102: switch-tab 全量重建（replace）是 hydration 旁路主现场——mid-turn
+      // partial summary 已持久化进 history notice，重建直出「本轮结果」卡与
+      // 「工作中」同屏。turn_started 的「卡跟着自己的轮走」判定在此同判
+      // （详见 stripLiveCompletionNotices）；turnActive=false（回合已收尾）
+      // 的历史卡不受影响。
+      const replacePageItems = stripLiveCompletionNotices(a.items, s.turnActive);
       return {
         ...s,
-        items: compactArchivedToolItems(reattachLiveSubagentProgress(a.items, s.subagentLiveProgress)),
-        historyPrefixCount: a.items.length,
+        items: compactArchivedToolItems(reattachLiveSubagentProgress(replacePageItems, s.subagentLiveProgress)),
+        historyPrefixCount: replacePageItems.length,
         pendingSubmissionId: undefined,
         hydrateHistoryLoaded: true,
         hydratePlaceholderItems: undefined,
@@ -3787,12 +3801,16 @@ export function reducer(s: State, a: Action): State {
       // hostAnnounced 行，乐观行/带 itemId announce 行的同文页面孪生一并收口
       // （W2×W5 空白格，20261201 00:02 双份现场）；retainedLiveTail 已 scope
       // live 尾，前缀行不受影响。
-      const rebasePageUserTexts = pageUserTextSet(a.items);
-      const retainedTail = retainedLiveTail(liveTail, a.items).filter((item) => !userLiveRowPageTwin(item, rebasePageUserTexts));
+      // tl2102: live-turn rebase（切回 reb/后台 replay reconcile）把持久化页
+      // 连同 mid-turn partial 卡一并倒回表面——页条目先过 turn_started 同款
+      // 边界判定再参与合并（详见 stripLiveCompletionNotices）。
+      const rebasePageItems = stripLiveCompletionNotices(a.items, s.turnActive);
+      const rebasePageUserTexts = pageUserTextSet(rebasePageItems);
+      const retainedTail = retainedLiveTail(liveTail, rebasePageItems).filter((item) => !userLiveRowPageTwin(item, rebasePageUserTexts));
       return {
         ...s,
-        items: compactArchivedToolItems(reattachLiveSubagentProgress([...a.items, ...retainedTail], s.subagentLiveProgress)),
-        historyPrefixCount: a.items.length,
+        items: compactArchivedToolItems(reattachLiveSubagentProgress([...rebasePageItems, ...retainedTail], s.subagentLiveProgress)),
+        historyPrefixCount: rebasePageItems.length,
         hydrateHistoryLoaded: true,
         hydratePlaceholderItems: undefined,
         historyStartTurn: a.startTurn,
@@ -3819,10 +3837,13 @@ export function reducer(s: State, a: Action): State {
       // tl1902: 同文互认只折 live 尾（userLiveRowPageTwin 统一判定）——前缀
       // 行走 316 id-drop，同文前缀行是历史消息绝不动；live 尾 = drop 筛选后
       // 再折孪生。分段与原整串 filter(keep) 等价（keep 对两段同效）。
+      // tl2102: 页条目先过 turn_started 同款边界判定（prepend 首页落在回合
+      // 进行中时，页尾可能携带当前轮的 partial 卡；详见 stripLiveCompletionNotices）。
+      const prependPageItems = stripLiveCompletionNotices(a.items, s.turnActive);
       const drop = new Set(a.removeIds);
-      for (const item of a.items) if (item.id) drop.add(item.id);
+      for (const item of prependPageItems) if (item.id) drop.add(item.id);
       const keep = (item: { id?: string }) => !item.id || !drop.has(item.id);
-      const prependPageUserTexts = pageUserTextSet(a.items);
+      const prependPageUserTexts = pageUserTextSet(prependPageItems);
       const prefix = s.items.slice(0, Math.min(s.historyPrefixCount, s.items.length));
       const liveTail = s.items.slice(prefix.length);
       const retainedPrefix = drop.size > 0 ? prefix.filter(keep) : prefix;
@@ -3830,8 +3851,8 @@ export function reducer(s: State, a: Action): State {
       const rest = [...retainedPrefix, ...retainedLive];
       return {
         ...s,
-        items: compactArchivedToolItems([...a.items, ...rest]),
-        historyPrefixCount: a.items.length + retainedPrefix.length,
+        items: compactArchivedToolItems([...prependPageItems, ...rest]),
+        historyPrefixCount: prependPageItems.length + retainedPrefix.length,
         hydrateHistoryLoaded: true,
         hydratePlaceholderItems: undefined,
         historyStartTurn: a.startTurn,
