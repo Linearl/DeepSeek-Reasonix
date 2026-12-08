@@ -76,7 +76,7 @@ async function flush(times = 8) {
       byDomain: [], byPriority: [],
       generatedAt: new Date().toISOString(), cached: false,
     } as never),
-    queryTasks: async () => ({ dbPath: "", total: N, limited: false, rows }),
+    queryTasks: async () => ({ dbPath: "", total: N, limited: false, rows } as never),
     settings: async () => ({ tasklistDbPath: "" } as never),
     openBoard: async () => ({ opened: true, stale: false, error: "" } as never),
   };

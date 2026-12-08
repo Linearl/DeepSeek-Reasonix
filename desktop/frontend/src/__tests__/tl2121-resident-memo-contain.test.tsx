@@ -93,6 +93,7 @@ for (const [name, comp] of residentComponents) {
   });
   let bumpUnrelated: (() => void) | null = null;
   let hostRenderCount = 0;
+  const stableDismiss = () => {};
 
   function HostHarness() {
     hostRenderCount += 1;
@@ -100,12 +101,13 @@ for (const [name, comp] of residentComponents) {
     bumpUnrelated = () => setUnrelatedTick((v) => v + 1);
     return (
       <div data-tick={unrelatedTick}>
-        <TodoPanel
-          stateKey="tl2121-memo-probe"
-          todos={stableTodos}
-          running={true}
-          pendingPrompt={false}
-        />
+          <TodoPanel
+            stateKey="tl2121-memo-probe"
+            todos={stableTodos}
+            running={true}
+            pendingPrompt={false}
+            onDismiss={stableDismiss}
+          />
       </div>
     );
   }
