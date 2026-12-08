@@ -13,6 +13,7 @@ import type { WorkflowDag, WorkflowDagNode } from "./workflowDag";
 import type { WorkflowNodeState, WireWorkflowRun, WireRunNode, WireRunDag, WorkflowRunLiveState } from "./workflowTypes";
 import type { WorkflowRunSnapshot, WorkflowRunState, WorkflowNodeDetail, WorkflowPanelNodeState as PanelNodeState } from "./workflowEvents";
 import { app } from "./bridge";
+import { createRafSignal } from "./rafBatch";
 
 export type {
   WorkflowRunLiveState,
@@ -76,6 +77,11 @@ function emit() {
   for (const l of [...listeners]) l();
 }
 
+// tl2118 面 5：Wails 推送通道（workflow:runs 与 agent:event 的 workflow_node）
+// 改走帧级合流派发，避免多节点并发翻态每事件同步扫动 App 与 WorkflowPanel；
+// state 仍即时归约，保证 getRuns() 零延迟且不丢任何节点态。
+const emitCoalesced = createRafSignal(emit);
+
 function wireOnce() {
   if (wired) return;
   wired = true;
@@ -84,8 +90,10 @@ function wireOnce() {
     window.runtime.EventsOn("workflow:runs", (...args: unknown[]) => {
       const payload = args[0];
       if (!Array.isArray(payload)) return;
-      state = { runs: mergeRunsSnapshot(state.runs, payload as WireWorkflowRun[]), loaded: true };
-      emit();
+      const merged = mergeRunsSnapshot(state.runs, payload as WireWorkflowRun[]);
+      if (merged === state.runs && state.loaded) return;
+      state = { runs: merged, loaded: true };
+      emitCoalesced.schedule();
     });
     // ② 节点事件通道：既有 agent:event 总线上按 kind 过滤，秒级点亮。
     //    与 bridge.onEvent 共用一条 Wails 通道，各自注册互不影响。
@@ -100,7 +108,7 @@ function wireOnce() {
         state: wf.state as WorkflowNodeState,
         round: wf.round,
         detail: wf.detail,
-      });
+      }, true);
     });
   }
   // ③ 全量拉取兜底（推送错过后开面板仍能见到全部运行；mock 环境返回空表）。
@@ -111,14 +119,19 @@ async function pullSnapshot() {
   try {
     const runs = await app.WorkflowRunsSnapshot();
     state = { runs: mergeRunsSnapshot(state.runs, runs ?? []), loaded: true };
+    emitCoalesced.cancel();
     emit();
   } catch {
     state = { ...state, loaded: true };
+    emitCoalesced.cancel();
     emit();
   }
 }
 
-function ingestNodeEventInternal(event: { runId: string; nodeId: string; state: WorkflowNodeState; round?: number; detail?: string; at?: number }) {
+function ingestNodeEventInternal(
+  event: { runId: string; nodeId: string; state: WorkflowNodeState; round?: number; detail?: string; at?: number },
+  coalesce = false,
+) {
   const idx = state.runs.findIndex((r) => r.runId === event.runId);
   if (idx < 0) return; // 未知运行：等下一次全量快照补齐（前向兼容）
   const run = state.runs[idx];
@@ -141,7 +154,12 @@ function ingestNodeEventInternal(event: { runId: string; nodeId: string; state: 
   const runs = [...state.runs];
   runs[idx] = next;
   state = { runs, loaded: state.loaded };
-  emit();
+  if (coalesce) {
+    emitCoalesced.schedule();
+  } else {
+    emitCoalesced.cancel();
+    emit();
+  }
 }
 
 export const workflowRunFeed: WorkflowRunFeed = {
@@ -157,10 +175,11 @@ export const workflowRunFeed: WorkflowRunFeed = {
   },
   ingest(runs) {
     state = { runs: mergeRunsSnapshot(state.runs, runs), loaded: true };
+    emitCoalesced.cancel();
     emit();
   },
   ingestNodeEvent(event) {
-    ingestNodeEventInternal(event);
+    ingestNodeEventInternal(event, false);
   },
 };
 
