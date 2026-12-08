@@ -717,10 +717,13 @@ func (a *Agent) installRangesFold(in rangesFoldInstall) (rangesFoldReport, Compa
 	sourceTokens := a.estimatedVisibleRequestTokens(msgs)
 
 	// 投影体:保头前缀逐字节 + 段内保留消息 + 追加笔记(+退化尾缀)。
+	// tl2128 part 3a: a ranges note only represents its own [segStart,end)
+	// segment (older history stays in front of it) — labeled range so an
+	// anchor scan never mistakes it for a full bookmark (误当锚点=丢历史).
 	body := make([]provider.Message, 0, in.segStart+len(kept)+1+len(bodySuffix))
 	body = append(body, msgs[:in.segStart]...)
 	body = append(body, kept...)
-	body = append(body, formatSummaryMessage(in.summary))
+	body = append(body, formatSummaryMessage(SummaryKindRange, in.summary))
 	if len(bodySuffix) > 0 {
 		body = append(body, bodySuffix...)
 	}

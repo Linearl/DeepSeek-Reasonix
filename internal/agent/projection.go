@@ -1638,10 +1638,22 @@ func coalesceProjectionUserRuns(msgs []provider.Message) []provider.Message {
 }
 
 // formatSummaryMessage builds the stable user-turn wrapper around a digest.
-func formatSummaryMessage(summary string) provider.Message {
+// tl2128 part 3a: kind names what the digest covers — SummaryKindFull for a
+// full compaction summary (its coverage reaches the conversation beginning,
+// so it can anchor a recovery/fold view) and SummaryKindRange for a ranges
+// note (it represents only its own segment). The marker rides the first line
+// inside the wrapper (an explicit kind is trusted directly, 结构不符不推翻),
+// so the isCompactionSummary prefix match and every legacy reader stay
+// byte-compatible; kind-less messages keep the structural fallback judge.
+func formatSummaryMessage(kind, summary string) provider.Message {
+	marker := ""
+	if kind == SummaryKindFull || kind == SummaryKindRange {
+		marker = summaryKindLine(kind) + "\n"
+	}
 	return provider.Message{
 		Role: provider.RoleUser, Origin: provider.MessageOriginHost,
 		Content: summaryTagOpen + "\n" +
+			marker +
 			"Summary of earlier conversation (older messages were compacted to save context):\n" +
 			summary + "\n" +
 			summaryTagClose,
