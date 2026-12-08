@@ -404,9 +404,10 @@ func (a *App) deliverBeacons() {
 	}
 
 	// tl2122: lab_nondefault_group is evaluated from authoritative Go config
-	// at most once per calendar day (mirrors daily claim: claim written only on
-	// successful counters POST; never mixed into drained fold-back so retries
-	// never double-count).
+	// at most once per calendar day (mirrors the daily claim: written only
+	// after a successful counters POST; the snapshot never enters the drained
+	// fold-back map, so a failed send retries the drained counts next round
+	// and re-appends the snapshot exactly once).
 	var sentLabGroups bool
 	if usageOn && beaconLabGroupsClaimDate() != day {
 		labGroups := beaconusage.CountLabNonDefaultByGroup(cfg)
@@ -437,6 +438,11 @@ func (a *App) deliverBeacons() {
 	payload := beaconCountersPayload{beaconEnvelope: envelope, Counters: counters}
 	payload.Event = "counters"
 	if err := postBeacon(a.bootContext(), "counters", payload); err != nil {
+		// The lab-group snapshot rode this failed POST; claiming the day now
+		// would make the retry skip it — exactly the double-report hole the
+		// daily claim exists to close. Leave the claim untouched so the next
+		// round re-evaluates the snapshot against the fresh config, and let
+		// fold-back restore the drained non-usage counts.
 		foldBackBeaconCounters(drained)
 	} else if sentLabGroups {
 		writeBeaconLabGroupsClaim(day)
