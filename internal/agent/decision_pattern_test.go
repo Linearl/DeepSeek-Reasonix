@@ -456,3 +456,156 @@ func TestDecisionHostExclusionMatchesUnfiledAuthority(t *testing.T) {
 		})
 	}
 }
+
+// tl2089 验收16（第四轮核证，混淆矩阵替代「候选条数」指标）：固定真值轴
+// ——真裁决 = 剥掉三层宿主传输框架（XML 宿主块 / 宿主行前缀 / steer 包装句）
+// 后的真人内容本身命中 marker + 长度门。同一批样本混排一次跑全链，断言
+// FP = 0（TN 组零产出）且 TP 全中（TP 组每条恰好产出 1 条、含真人原文）。
+// 「候选条数」随口径漂移（第十一、十二轮结论反复的根因），混淆矩阵不漂移。
+// TN 组包含第四轮核证 18 条 FN 的两类实体：app-updated / process-restarted
+// 模板整条（真值轴下它们本就是宿主模板，链路丢弃=正确行为）。
+func TestDecisionExtractConfusionMatrixFixedTruthAxis(t *testing.T) {
+	cases := []struct {
+		name       string
+		raw        string
+		wantCount  int    // 真值轴下应产出的候选数
+		wantSubstr string // wantCount=1 时：真人原文必须在候选里
+	}{
+		// ---- TP 组：真裁决（真人内容命中 marker）----
+		{"TP/纯真人裁决", "不对，先查一下再改，别直接动配置", 1, "先查一下再改"},
+		{"TP/reasoning-language 包裹", "<reasoning-language>\n必须使用简体中文书写。\n</reasoning-language>\n不对，先查一下再改", 1, "先查一下再改"},
+		{"TP/response-language 包裹（出现量最大标签）", "<response-language>\nFinal answer language preference: use Simplified Chinese.\n</response-language>\n你能先分析原因么", 1, "先分析原因么"},
+		{"TP/附件行拼装", "Referenced context: /tmp/shot.png\nLook at the image directly; do not OCR or read the file unless the user asks.\n不对，搜索以后你要点击一下才会跳转", 1, "点击一下才会跳转"},
+		{"TP/steer 包装+真人裁决", MidTurnSteerPrefix + "\n先查一下再改，别直接动配置", 1, "先查一下再改"},
+		{"TP/disposition 裁决", "这个以后都不要这样了，记住这个教训", 1, "以后都不要这样了"},
+		// ---- TN 组：非真裁决（宿主框架 / 模板整条 / 无裁决词），零产出=FP 0 ----
+		{"TN/session-context 快照整条", `<session-context version="1">\n## Environment\nOS: windows\n</session-context>`, 0, ""},
+		{"TN/app-updated 模板整条", decisionHostTemplateAppUpdated, 0, ""},
+		{"TN/process-restarted 模板整条", "The process restarted while this autopilot goal was running. Continue it from where it stopped; do not restate the plan or wait for input.", 0, ""},
+		{"TN/SystemRecoveryPrompt 整条", unfiled.SystemRecoveryPrompt, 0, ""},
+		{"TN/steer 包装+中性正文（do not 不得单独触发）", MidTurnSteerPrefix + "\n今天天气怎么样", 0, ""},
+		{"TN/纯附件行无真人内容", "Referenced context: /tmp/shot.png\nLook at the image directly; do not OCR or read the file unless the user asks.", 0, ""},
+		{"TN/真人普通提问无裁决词", "帮我看看这个文件的内容", 0, ""},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			sessions := t.TempDir()
+			transcript := writeSession(t, sessions, "cm.jsonl", userLine(tc.raw))
+			memDir := t.TempDir()
+			store := memory.Store{Dir: filepath.Join(memDir, "project"), GlobalDir: filepath.Join(memDir, "global")}
+			a := decisionTestAgent(t, transcript, store, true)
+			if err := a.extractDecisionPatterns(); err != nil {
+				t.Fatalf("extractDecisionPatterns: %v", err)
+			}
+			saved := store.List()
+			if len(saved) != tc.wantCount {
+				t.Fatalf("confusion-matrix cell %s: want %d candidate(s), got %d: %+v", tc.name, tc.wantCount, len(saved), saved)
+			}
+			if tc.wantCount == 1 && !strings.Contains(saved[0].Body, tc.wantSubstr) {
+				t.Fatalf("TP cell %s: candidate must contain real ruling %q, got:\n%s", tc.name, tc.wantSubstr, saved[0].Body)
+			}
+		})
+	}
+}
+
+// tl2089 验收17（第四轮核证，steer 包装句双向对偶）：mid-turn steer 包装句含
+// `Do not treat`（命中 decisionRulingMarkers 的 do not ），必须同时——
+// a 头（不误杀）：真人内容含裁决词时被保留并产出候选；
+// b 头（不误放）：包装句本身（整条或剥壳后的中性正文）不得单独触发候选。
+// 只测一头会漏另一头：不测 a 会把剥壳改成整条丢弃（漏真裁决），不测 b 会
+// 回到修正前每条 steer 都假阳性的形态（583 FP 的结构性根因）。
+func TestDecisionSteerWrapperDualPolarity(t *testing.T) {
+	run := func(t *testing.T, raw string) []memory.Memory {
+		t.Helper()
+		sessions := t.TempDir()
+		transcript := writeSession(t, sessions, "steer.jsonl", userLine(raw))
+		memDir := t.TempDir()
+		store := memory.Store{Dir: filepath.Join(memDir, "project"), GlobalDir: filepath.Join(memDir, "global")}
+		a := decisionTestAgent(t, transcript, store, true)
+		if err := a.extractDecisionPatterns(); err != nil {
+			t.Fatalf("extractDecisionPatterns: %v", err)
+		}
+		return store.List()
+	}
+
+	t.Run("a头_真人裁决不被包装句误杀", func(t *testing.T) {
+		saved := run(t, MidTurnSteerPrefix+"\n先查一下再改，别直接动配置")
+		if len(saved) != 1 {
+			t.Fatalf("real ruling behind steer wrapper must be kept, got %d: %+v", len(saved), saved)
+		}
+		if !strings.Contains(saved[0].Body, "先查一下再改") {
+			t.Fatalf("candidate must contain the real ruling, got:\n%s", saved[0].Body)
+		}
+		for _, host := range []string{"Mid-turn steer", "Do not treat", MidTurnSteerPrefix} {
+			if strings.Contains(saved[0].Body, host) {
+				t.Fatalf("candidate must not carry the steer wrapper %q, got:\n%s", host, saved[0].Body)
+			}
+		}
+	})
+
+	t.Run("b1_包装句整条不单独触发", func(t *testing.T) {
+		if saved := run(t, MidTurnSteerPrefix); len(saved) != 0 {
+			t.Fatalf("bare steer wrapper (contains \"Do not\") must not trigger a candidate, got %d: %+v", len(saved), saved)
+		}
+	})
+
+	t.Run("b2_包装句加中性正文不触发", func(t *testing.T) {
+		if saved := run(t, MidTurnSteerPrefix+"\n今天天气怎么样"); len(saved) != 0 {
+			t.Fatalf("steer with neutral body must not trigger a candidate, got %d: %+v", len(saved), saved)
+		}
+	})
+}
+
+// tl2089 验收18（第五轮核证 13.5）：origin 排除的独立守护用例。
+// 第五轮破坏即红矩阵（13.2）实测：去掉 step0 的 if u.Host{continue} 后，
+// 既有 TestDecision* 全部仍绿——守护缺口。成因：既有用例的宿主样本
+// （app-updated / previous-turn-stopped）恰被 unfiled 兜底层同时覆盖，
+// B6 环节被打断也看不出红（假绿）。真实风险量级（13.3 实测）：1151 条
+// origin:host 记录中，剥壳后 593 条 unfiled 兜不住、32 条会被误收成候选。
+//
+// 本用例的样本因此必须选「unfiled 兜不住」的那类宿主模板（13.3 实测的
+// 工具不可用提示原文），并在夹具里自证 unfiled.IsSystemPrompt(sample)==false
+// 与 decisionRulingCandidate(sample)==true——两条自证保证「去掉 origin
+// 排除必红」；样本任一自证失效即提示换样本，防止本用例自身退化成假绿。
+func TestDecisionExtractOriginGuardCatchesUnfiledUncoveredHostTemplates(t *testing.T) {
+	// 13.3 实测宿主模板原文（工具不可用提示）。
+	const toolUnavailablePrompt = "The following tools are unavailable in the current workflow phase: update_goal. Do not call them again. Respond to the user's request with visible answer text now; call a different tool only if it is still needed to complete the request."
+	// 生产组合形态：随轮注入块与工具不可用提示拼在同一条 origin:"host"
+	// 记录里（真实 transcript 实测形态）——剥壳后残余即上面的宿主模板。
+	const combinedHostRecord = "<context-state>window occupancy 120k/1000k (12%); compaction cycles at 80% — compaction is routine maintenance, not a quota; this session has no fixed total limit</context-state>\n\n<reasoning-language>\n必须使用简体中文书写全部可见思考/推理文本。\n</reasoning-language>\n\n" + toolUnavailablePrompt
+
+	// 夹具自证①：样本不被 unfiled 兜住（这正是它与既有用例样本的本质差异；
+	// unfiled 未来扩名单覆盖本样本时，此断言失败=提醒换样本）。
+	if unfiled.IsSystemPrompt(toolUnavailablePrompt) {
+		t.Fatal("fixture drift: sample is now covered by unfiled.IsSystemPrompt — this guard can no longer exercise the origin exclusion (would stay green if it were removed)")
+	}
+	// 夹具自证②：样本剥壳后够格成为候选（命中 marker 且长度合规）——
+	// 否则去掉 origin 排除也会被长度门吃掉，用例同样假绿。
+	if got := decisionUserProse(combinedHostRecord); got != toolUnavailablePrompt {
+		t.Fatalf("fixture drift: strip must reduce the combined record to the bare host template, got %q", got)
+	}
+	if !decisionRulingCandidate(toolUnavailablePrompt) {
+		t.Fatal("fixture drift: sample no longer qualifies as a candidate; removing the origin exclusion would stay green (the exact false-green trap this test exists to close)")
+	}
+
+	sessions := t.TempDir()
+	ts := time.Now().UTC().Format(time.RFC3339)
+	transcript := writeSession(t, sessions, "o.jsonl",
+		fmt.Sprintf(`{"role":"user","origin":"host","content":%q,"ts":%q}`, toolUnavailablePrompt, ts),
+		fmt.Sprintf(`{"role":"user","origin":"host","content":%q,"ts":%q}`, combinedHostRecord, ts),
+		userLine("不对，这个分支不该合并"),
+	)
+	memDir := t.TempDir()
+	store := memory.Store{Dir: filepath.Join(memDir, "project"), GlobalDir: filepath.Join(memDir, "global")}
+	a := decisionTestAgent(t, transcript, store, true)
+	if err := a.extractDecisionPatterns(); err != nil {
+		t.Fatalf("extractDecisionPatterns: %v", err)
+	}
+	saved := store.List()
+	if len(saved) != 1 {
+		t.Fatalf("origin:host records must be excluded at step0 regardless of unfiled coverage, got %d memories: %+v", len(saved), saved)
+	}
+	if !strings.Contains(saved[0].Body, "不对，这个分支不该合并") {
+		t.Fatalf("the only memory must be the genuine user ruling, got:\n%s", saved[0].Body)
+	}
+}
