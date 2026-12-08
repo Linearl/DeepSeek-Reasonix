@@ -555,3 +555,57 @@ func TestDecisionSteerWrapperDualPolarity(t *testing.T) {
 		}
 	})
 }
+
+// tl2089 验收18（第五轮核证 13.5）：origin 排除的独立守护用例。
+// 第五轮破坏即红矩阵（13.2）实测：去掉 step0 的 if u.Host{continue} 后，
+// 既有 TestDecision* 全部仍绿——守护缺口。成因：既有用例的宿主样本
+// （app-updated / previous-turn-stopped）恰被 unfiled 兜底层同时覆盖，
+// B6 环节被打断也看不出红（假绿）。真实风险量级（13.3 实测）：1151 条
+// origin:host 记录中，剥壳后 593 条 unfiled 兜不住、32 条会被误收成候选。
+//
+// 本用例的样本因此必须选「unfiled 兜不住」的那类宿主模板（13.3 实测的
+// 工具不可用提示原文），并在夹具里自证 unfiled.IsSystemPrompt(sample)==false
+// 与 decisionRulingCandidate(sample)==true——两条自证保证「去掉 origin
+// 排除必红」；样本任一自证失效即提示换样本，防止本用例自身退化成假绿。
+func TestDecisionExtractOriginGuardCatchesUnfiledUncoveredHostTemplates(t *testing.T) {
+	// 13.3 实测宿主模板原文（工具不可用提示）。
+	const toolUnavailablePrompt = "The following tools are unavailable in the current workflow phase: update_goal. Do not call them again. Respond to the user's request with visible answer text now; call a different tool only if it is still needed to complete the request."
+	// 生产组合形态：随轮注入块与工具不可用提示拼在同一条 origin:"host"
+	// 记录里（真实 transcript 实测形态）——剥壳后残余即上面的宿主模板。
+	const combinedHostRecord = "<context-state>window occupancy 120k/1000k (12%); compaction cycles at 80% — compaction is routine maintenance, not a quota; this session has no fixed total limit</context-state>\n\n<reasoning-language>\n必须使用简体中文书写全部可见思考/推理文本。\n</reasoning-language>\n\n" + toolUnavailablePrompt
+
+	// 夹具自证①：样本不被 unfiled 兜住（这正是它与既有用例样本的本质差异；
+	// unfiled 未来扩名单覆盖本样本时，此断言失败=提醒换样本）。
+	if unfiled.IsSystemPrompt(toolUnavailablePrompt) {
+		t.Fatal("fixture drift: sample is now covered by unfiled.IsSystemPrompt — this guard can no longer exercise the origin exclusion (would stay green if it were removed)")
+	}
+	// 夹具自证②：样本剥壳后够格成为候选（命中 marker 且长度合规）——
+	// 否则去掉 origin 排除也会被长度门吃掉，用例同样假绿。
+	if got := decisionUserProse(combinedHostRecord); got != toolUnavailablePrompt {
+		t.Fatalf("fixture drift: strip must reduce the combined record to the bare host template, got %q", got)
+	}
+	if !decisionRulingCandidate(toolUnavailablePrompt) {
+		t.Fatal("fixture drift: sample no longer qualifies as a candidate; removing the origin exclusion would stay green (the exact false-green trap this test exists to close)")
+	}
+
+	sessions := t.TempDir()
+	ts := time.Now().UTC().Format(time.RFC3339)
+	transcript := writeSession(t, sessions, "o.jsonl",
+		fmt.Sprintf(`{"role":"user","origin":"host","content":%q,"ts":%q}`, toolUnavailablePrompt, ts),
+		fmt.Sprintf(`{"role":"user","origin":"host","content":%q,"ts":%q}`, combinedHostRecord, ts),
+		userLine("不对，这个分支不该合并"),
+	)
+	memDir := t.TempDir()
+	store := memory.Store{Dir: filepath.Join(memDir, "project"), GlobalDir: filepath.Join(memDir, "global")}
+	a := decisionTestAgent(t, transcript, store, true)
+	if err := a.extractDecisionPatterns(); err != nil {
+		t.Fatalf("extractDecisionPatterns: %v", err)
+	}
+	saved := store.List()
+	if len(saved) != 1 {
+		t.Fatalf("origin:host records must be excluded at step0 regardless of unfiled coverage, got %d memories: %+v", len(saved), saved)
+	}
+	if !strings.Contains(saved[0].Body, "不对，这个分支不该合并") {
+		t.Fatalf("the only memory must be the genuine user ruling, got:\n%s", saved[0].Body)
+	}
+}
