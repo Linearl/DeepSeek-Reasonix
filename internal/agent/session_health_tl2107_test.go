@@ -63,7 +63,7 @@ func saveTL2107Sidecar(t *testing.T, path string, canonical []provider.Message, 
 		Projection: ContextProjection{
 			Messages: []provider.Message{
 				{Role: provider.RoleSystem, Content: canonical[0].Content},
-				formatSummaryMessage("Earlier work folded: tl2107 fixture digest"),
+				formatSummaryMessage(SummaryKindFull, "Earlier work folded: tl2107 fixture digest"),
 			},
 			TranscriptVersion: 2,
 			CoveredCount:      coveredCount,

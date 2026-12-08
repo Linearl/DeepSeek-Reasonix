@@ -282,13 +282,13 @@ func TestRecallNoteRefBeyondCoveredTranslatedRead_TL2007(t *testing.T) {
 	}}
 	a := New(&fakeProvider{reply: "summarized"}, tool.NewRegistry(), sess, Options{ArchiveDir: t.TempDir()}, event.Discard)
 	canonical, _ := a.sess.conversation.snapshotMessagesVersion()
-	note := formatSummaryMessage("- touched widgets.go #4\n- fixed the budget #5")
+	note := formatSummaryMessage(SummaryKindFull, "- touched widgets.go #4\n- fixed the budget #5")
 	a.sess.compactionMu.Lock()
 	a.sess.compactionState = CompactionState{
 		SchemaVersion: compactionStateSchemaCurrent,
 		Generation:    1,
 		Projection: ContextProjection{
-			Messages:          []provider.Message{formatSummaryMessage("digest"), note},
+			Messages:          []provider.Message{formatSummaryMessage(SummaryKindFull, "digest"), note},
 			CoveredCount:      4,
 			CoveredPrefixHash: coveredPrefixHash(canonical, 4),
 			PinnedContextHash: pinnedContextCoverageHash(canonical, 4),
@@ -338,13 +338,13 @@ func TestRecallLegacySidecarWithoutFoldRanges_TL2007(t *testing.T) {
 	}}
 	a := New(&fakeProvider{reply: "summarized"}, tool.NewRegistry(), sess, Options{ArchiveDir: t.TempDir()}, event.Discard)
 	canonical, _ := a.sess.conversation.snapshotMessagesVersion()
-	note := formatSummaryMessage("- touched widgets.go #4\n- fixed the budget #5")
+	note := formatSummaryMessage(SummaryKindFull, "- touched widgets.go #4\n- fixed the budget #5")
 	a.sess.compactionMu.Lock()
 	a.sess.compactionState = CompactionState{
 		SchemaVersion: compactionStateSchemaCurrent,
 		Generation:    1,
 		Projection: ContextProjection{
-			Messages:          []provider.Message{formatSummaryMessage("digest"), note},
+			Messages:          []provider.Message{formatSummaryMessage(SummaryKindFull, "digest"), note},
 			CoveredCount:      4,
 			CoveredPrefixHash: coveredPrefixHash(canonical, 4),
 			PinnedContextHash: pinnedContextCoverageHash(canonical, 4),
@@ -376,7 +376,7 @@ func TestRecallLegacySidecarWithoutFoldRanges_TL2007(t *testing.T) {
 	a.sess.compactionState.FoldRanges = []FoldRangeRecord{{
 		NoteHash: "ghost", RefStart: 1, RefEnd: 2, CanonicalStart: 10, ProjectionVersion: 9,
 	}}
-	a.sess.compactionState.Projection.Messages = []provider.Message{formatSummaryMessage("digest only, no bullets, no notes")} // 笔记消失
+	a.sess.compactionState.Projection.Messages = []provider.Message{formatSummaryMessage(SummaryKindFull, "digest only, no bullets, no notes")} // 笔记消失
 	a.sess.compactionMu.Unlock()
 	read, err = a.RecallContext(context.Background(), tool.RecallRequest{Positions: []int{1}})
 	if err != nil {

@@ -41,7 +41,7 @@ func staleSpliceFixture(t *testing.T, streamErr error) (*Agent, *Session, []prov
 		Projection: ContextProjection{
 			Messages: []provider.Message{
 				{Role: provider.RoleSystem, Content: "system"},
-				formatSummaryMessage("earlier rounds digested"),
+				formatSummaryMessage(SummaryKindFull, "earlier rounds digested"),
 			},
 			TranscriptVersion: uint64(len(msgs)),
 			CoveredCount:      covered,

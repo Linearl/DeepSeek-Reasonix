@@ -49,7 +49,7 @@ func tl1651Fixture() ([]provider.Message, CompactionState) {
 		Projection: ContextProjection{
 			Messages: []provider.Message{
 				{Role: provider.RoleSystem, Content: "sys"},
-				formatSummaryMessage("earlier work"),
+				formatSummaryMessage(SummaryKindFull, "earlier work"),
 			},
 			TranscriptVersion: 4,
 			CoveredCount:      3,
@@ -164,7 +164,7 @@ func TestTL1651MismatchDiagnosisLoadRepair(t *testing.T) {
 	st := CompactionState{
 		SchemaVersion: compactionStateSchemaV4,
 		Projection: ContextProjection{
-			Messages:          []provider.Message{formatSummaryMessage("earlier work")},
+			Messages:          []provider.Message{formatSummaryMessage(SummaryKindFull, "earlier work")},
 			CoveredCount:      3,
 			CoveredPrefixHash: coveredPrefixHash(preRepair, 3),
 			PinnedContextHash: pinnedContextCoverageHash(preRepair, 3),
@@ -213,7 +213,7 @@ func TestTL1651MismatchDiagnosisPersistedHashes(t *testing.T) {
 	st := CompactionState{
 		SchemaVersion: compactionStateSchemaV4,
 		Projection: ContextProjection{
-			Messages:             []provider.Message{formatSummaryMessage("earlier work")},
+			Messages:             []provider.Message{formatSummaryMessage(SummaryKindFull, "earlier work")},
 			CoveredCount:         3,
 			CoveredPrefixHash:    coveredPrefixHash(original, 3),
 			CoveredMessageHashes: coveredMessageFingerprints(original, 3),
@@ -257,7 +257,7 @@ func TestTL1651MismatchDiagnosisStructuralInsert(t *testing.T) {
 		st := CompactionState{
 			SchemaVersion: compactionStateSchemaV4,
 			Projection: ContextProjection{
-				Messages:             []provider.Message{formatSummaryMessage("earlier work")},
+				Messages:             []provider.Message{formatSummaryMessage(SummaryKindFull, "earlier work")},
 				CoveredCount:         3,
 				CoveredPrefixHash:    coveredPrefixHash(original, 3),
 				CoveredMessageHashes: coveredMessageFingerprints(original, 3),
@@ -296,7 +296,7 @@ func TestTL1651MismatchDiagnosisStructuralInsert(t *testing.T) {
 		st := CompactionState{
 			SchemaVersion: compactionStateSchemaV4,
 			Projection: ContextProjection{
-				Messages:             []provider.Message{formatSummaryMessage("earlier work")},
+				Messages:             []provider.Message{formatSummaryMessage(SummaryKindFull, "earlier work")},
 				CoveredCount:         3,
 				CoveredPrefixHash:    coveredPrefixHash(original, 3),
 				CoveredMessageHashes: coveredMessageFingerprints(original, 3),
@@ -331,7 +331,7 @@ func TestTL1651MismatchDiagnosisDegraded(t *testing.T) {
 	st := CompactionState{
 		SchemaVersion: compactionStateSchemaV4,
 		Projection: ContextProjection{
-			Messages:          []provider.Message{formatSummaryMessage("earlier work")},
+			Messages:          []provider.Message{formatSummaryMessage(SummaryKindFull, "earlier work")},
 			CoveredCount:      2,
 			CoveredPrefixHash: coveredPrefixHash(original, 2),
 			PinnedContextHash: pinnedContextCoverageHash(original, 2),
@@ -365,7 +365,7 @@ func TestTL1651ResumeRewrittenPrefixDiagnosed(t *testing.T) {
 		Projection: ContextProjection{
 			Messages: []provider.Message{
 				{Role: provider.RoleSystem, Content: "sys"},
-				formatSummaryMessage("earlier work"),
+				formatSummaryMessage(SummaryKindFull, "earlier work"),
 			},
 			CoveredCount:         3,
 			CoveredPrefixHash:    coveredPrefixHash(original, 3),

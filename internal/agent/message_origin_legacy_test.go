@@ -25,7 +25,7 @@ func TestLegacyMigrationKeepsUnknownOriginForFallback(t *testing.T) {
 }
 
 func TestLegacyCoalescedSummaryKeepsUnknownTailOrigin(t *testing.T) {
-	combined := formatSummaryMessage("prior context")
+	combined := formatSummaryMessage(SummaryKindFull, "prior context")
 	combined.Content += "\n\n" + CompletionValidationContinuationPrefix + " the last message did not deliver a self-contained final result."
 	_, tail, ok := splitLegacyCoalescedSummary(combined)
 	if !ok || tail.Role != provider.RoleUser || tail.Origin != "" || !IsHostGeneratedUserMessage(tail) {

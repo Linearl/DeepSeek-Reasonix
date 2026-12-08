@@ -168,7 +168,7 @@ func TestTL1644HealthyCompactionRoundNeverDietsOrDefers(t *testing.T) {
 		SchemaVersion:     compactionStateSchemaCurrent,
 		TranscriptVersion: a.sess.conversation.TranscriptVersion(),
 		Projection: ContextProjection{
-			Messages:          []provider.Message{formatSummaryMessage("digest of the covered prefix")},
+			Messages:          []provider.Message{formatSummaryMessage(SummaryKindFull, "digest of the covered prefix")},
 			CoveredCount:      covered,
 			CoveredPrefixHash: coveredPrefixHash(msgs, covered),
 			PinnedContextHash: pinnedContextCoverageHash(msgs, covered),
@@ -265,7 +265,7 @@ func TestTL1644SidecarDropLogsMismatchReadings(t *testing.T) {
 		SchemaVersion:     compactionStateSchemaCurrent,
 		TranscriptVersion: a.sess.conversation.TranscriptVersion(),
 		Projection: ContextProjection{
-			Messages:          []provider.Message{formatSummaryMessage("digest of the covered prefix")},
+			Messages:          []provider.Message{formatSummaryMessage(SummaryKindFull, "digest of the covered prefix")},
 			CoveredCount:      covered,
 			CoveredPrefixHash: coveredPrefixHash(msgs, covered),
 			PinnedContextHash: pinnedContextCoverageHash(msgs, covered),
@@ -368,7 +368,7 @@ func TestTL1644ProjectionContentInvalidReason(t *testing.T) {
 		return CompactionState{
 			SchemaVersion: compactionStateSchemaCurrent,
 			Projection: ContextProjection{
-				Messages:          []provider.Message{formatSummaryMessage("digest")},
+				Messages:          []provider.Message{formatSummaryMessage(SummaryKindFull, "digest")},
 				CoveredCount:      2,
 				CoveredPrefixHash: coveredPrefixHash(msgs, 2),
 				PinnedContextHash: pinnedContextCoverageHash(msgs, 2),

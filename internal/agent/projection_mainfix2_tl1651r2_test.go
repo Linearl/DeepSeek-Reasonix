@@ -55,7 +55,7 @@ func TestTL1651R2DietRetiresSidecarOnDisk(t *testing.T) {
 			SchemaVersion:  compactionStateSchemaV4,
 			PromptCacheKey: promptCacheKey("ws", BranchID(path), "m"),
 			Projection: ContextProjection{
-				Messages:          []provider.Message{{Role: provider.RoleSystem, Content: "sys"}, formatSummaryMessage("earlier work")},
+				Messages:          []provider.Message{{Role: provider.RoleSystem, Content: "sys"}, formatSummaryMessage(SummaryKindFull, "earlier work")},
 				CoveredCount:      n,
 				CoveredPrefixHash: coveredPrefixHash(msgs, n),
 				PinnedContextHash: pinnedContextCoverageHash(msgs, n),
@@ -117,7 +117,7 @@ func TestTL1651R2DietRetiresSidecarOnDisk(t *testing.T) {
 			SchemaVersion:  compactionStateSchemaV4,
 			PromptCacheKey: promptCacheKey("ws", BranchID(path), "m"),
 			Projection: ContextProjection{
-				Messages:          []provider.Message{{Role: provider.RoleSystem, Content: "sys"}, formatSummaryMessage("earlier work")},
+				Messages:          []provider.Message{{Role: provider.RoleSystem, Content: "sys"}, formatSummaryMessage(SummaryKindFull, "earlier work")},
 				CoveredCount:      n,
 				CoveredPrefixHash: coveredPrefixHash(msgs, n),
 				PinnedContextHash: pinnedContextCoverageHash(msgs, n),

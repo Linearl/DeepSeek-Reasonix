@@ -36,7 +36,7 @@ func recallHarness(t *testing.T, covered int) (*Agent, []provider.Message) {
 		SchemaVersion: compactionStateSchemaCurrent,
 		Generation:    3,
 		Projection: ContextProjection{
-			Messages:          []provider.Message{formatSummaryMessage("digest of the first four")},
+			Messages:          []provider.Message{formatSummaryMessage(SummaryKindFull, "digest of the first four")},
 			CoveredCount:      covered,
 			CoveredPrefixHash: coveredPrefixHash(canonical, covered),
 			PinnedContextHash: pinnedContextCoverageHash(canonical, covered),
@@ -117,7 +117,7 @@ func TestRecallBudgetRefusalIsWhole(t *testing.T) {
 		SchemaVersion: compactionStateSchemaCurrent,
 		Generation:    1,
 		Projection: ContextProjection{
-			Messages:          []provider.Message{formatSummaryMessage("digest")},
+			Messages:          []provider.Message{formatSummaryMessage(SummaryKindFull, "digest")},
 			CoveredCount:      2,
 			CoveredPrefixHash: coveredPrefixHash(canonical, 2),
 			PinnedContextHash: pinnedContextCoverageHash(canonical, 2),

@@ -132,7 +132,7 @@ func TestTL1651R1BackupSidecarNotReadByMainPath(t *testing.T) {
 			PromptCacheKey: key,
 			UpdatedAt:      time.Now().UTC().Add(-time.Hour),
 			Projection: ContextProjection{
-				Messages:          []provider.Message{{Role: provider.RoleSystem, Content: "sys"}, formatSummaryMessage("earlier work")},
+				Messages:          []provider.Message{{Role: provider.RoleSystem, Content: "sys"}, formatSummaryMessage(SummaryKindFull, "earlier work")},
 				CoveredCount:      3,
 				CoveredPrefixHash: coveredPrefixHash(full, 3),
 				PinnedContextHash: pinnedContextCoverageHash(full, 3),
@@ -174,7 +174,7 @@ func TestTL1651R1SidecarSourcePathLogged(t *testing.T) {
 		PromptCacheKey: key,
 		UpdatedAt:      time.Now().UTC(),
 		Projection: ContextProjection{
-			Messages:          []provider.Message{{Role: provider.RoleSystem, Content: "sys"}, formatSummaryMessage("earlier work")},
+			Messages:          []provider.Message{{Role: provider.RoleSystem, Content: "sys"}, formatSummaryMessage(SummaryKindFull, "earlier work")},
 			CoveredCount:      3,
 			CoveredPrefixHash: coveredPrefixHash(full, 3),
 			PinnedContextHash: pinnedContextCoverageHash(full, 3),
@@ -223,7 +223,7 @@ func TestTL1651R1InheritedSidecarRestampsUpdatedAt(t *testing.T) {
 		PromptCacheKey: promptCacheKey("ws", BranchID(parentPath), "m"),
 		UpdatedAt:      time.Date(2026, 10, 26, 9, 0, 0, 0, time.UTC),
 		Projection: ContextProjection{
-			Messages:          []provider.Message{{Role: provider.RoleSystem, Content: "sys"}, formatSummaryMessage("earlier work")},
+			Messages:          []provider.Message{{Role: provider.RoleSystem, Content: "sys"}, formatSummaryMessage(SummaryKindFull, "earlier work")},
 			CoveredCount:      3,
 			CoveredPrefixHash: coveredPrefixHash(shared, 3),
 			PinnedContextHash: pinnedContextCoverageHash(shared, 3),

@@ -23,7 +23,7 @@ func TestCollapseSessionContextChainCollapsesStaleFullPlusDelta(t *testing.T) {
 	projection := []provider.Message{
 		{Role: provider.RoleSystem, Content: "stable"},
 		HostGeneratedUserMessage(full.Content),
-		formatSummaryMessage("conversation summary"),
+		formatSummaryMessage(SummaryKindFull, "conversation summary"),
 		HostGeneratedUserMessage(delta.Content),
 		{Role: provider.RoleUser, Origin: provider.MessageOriginUser, Content: "recent"},
 	}
@@ -111,7 +111,7 @@ func TestCollapseSessionContextChainUsesViewMergedState(t *testing.T) {
 	projection := []provider.Message{
 		{Role: provider.RoleSystem, Content: "stable"},
 		HostGeneratedUserMessage(full.Content),
-		formatSummaryMessage("summary"),
+		formatSummaryMessage(SummaryKindFull, "summary"),
 	}
 	view := append(append([]provider.Message(nil), projection...), HostGeneratedUserMessage(delta.Content))
 	collapsed := collapseSessionContextChain(projection, view)
@@ -133,7 +133,7 @@ func TestCollapseSessionContextChainLeavesOlderFullsAlone(t *testing.T) {
 		HostGeneratedUserMessage(older.Content),
 		{Role: provider.RoleUser, Origin: provider.MessageOriginUser, Content: "mid"},
 		HostGeneratedUserMessage(newer.Content),
-		formatSummaryMessage("summary"),
+		formatSummaryMessage(SummaryKindFull, "summary"),
 	}
 	collapsed := collapseSessionContextChain(projection, projection)
 	if len(collapsed) != len(projection) {

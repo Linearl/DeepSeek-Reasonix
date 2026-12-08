@@ -365,7 +365,7 @@ func TestTruncateViewDropsOldestUnitsWhenElisionCannotReach(t *testing.T) {
 	sess := longASCIISession(6)
 	a := New(&denseTokenizerProvider{window: 1 << 20}, tool.NewRegistry(), sess, Options{ContextWindow: 10_000, CompactRatio: 0.5}, event.Discard)
 	visible := sess.Snapshot()
-	digest := formatSummaryMessage("- earlier digest")
+	digest := formatSummaryMessage(SummaryKindFull, "- earlier digest")
 	withDigest := append([]provider.Message{visible[0], visible[1], digest}, visible[2:]...)
 	total := a.estimatedVisibleRequestTokens(withDigest)
 

@@ -56,7 +56,7 @@ func withThresholdHook(t *testing.T, v int) {
 func rangesABCDESession() *Session {
 	msgs := []provider.Message{
 		{Role: provider.RoleSystem, Content: strings.Repeat("S", 4000)},
-		formatSummaryMessage(strings.Repeat("D", 700000)),
+		formatSummaryMessage(SummaryKindFull, strings.Repeat("D", 700000)),
 		{Role: provider.RoleUser, Content: "Bmarker " + strings.Repeat("b", 4000)},
 		{Role: provider.RoleUser, Content: "Cmarker " + strings.Repeat("c", 8000)},
 		{Role: provider.RoleAssistant, Content: "Dmarker " + strings.Repeat("d", 8000)},

@@ -68,7 +68,7 @@ func tl1713SeedCarrierProjection(t *testing.T, a *Agent, memoryChars int, withDi
 		HostGeneratedUserMessage(carrier),
 	}
 	if withDigest {
-		body = append(body, formatSummaryMessage(strings.Repeat("- kept fact line\n", 250)))
+		body = append(body, formatSummaryMessage(SummaryKindFull, strings.Repeat("- kept fact line\n", 250)))
 	}
 	a.sess.compactionMu.Lock()
 	msgs, _ := a.sess.conversation.snapshotMessagesVersion()

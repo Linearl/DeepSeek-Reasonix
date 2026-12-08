@@ -38,7 +38,7 @@ import (
 func rangesManualDigestSession_TL2019(digestChars, deltaPairs int) *Session {
 	msgs := []provider.Message{
 		{Role: provider.RoleSystem, Content: strings.Repeat("S", 4000)},
-		formatSummaryMessage(strings.Repeat("D", digestChars)),
+		formatSummaryMessage(SummaryKindFull, strings.Repeat("D", digestChars)),
 	}
 	for range deltaPairs {
 		msgs = append(msgs,

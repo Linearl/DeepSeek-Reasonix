@@ -56,7 +56,7 @@ func newHotSwitchFixture(t *testing.T) *hotSwitchFixture {
 	projection := ContextProjection{
 		Messages: []provider.Message{
 			{Role: provider.RoleSystem, Content: "sys"},
-			formatSummaryMessage("earlier rounds digested"),
+			formatSummaryMessage(SummaryKindFull, "earlier rounds digested"),
 		},
 		TranscriptVersion: uint64(len(canonical)),
 		CoveredCount:      covered,

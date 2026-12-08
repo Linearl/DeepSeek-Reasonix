@@ -47,7 +47,7 @@ func TestLoadProjectionSidecarMigratesPromotedV3ToolHash(t *testing.T) {
 			Status: "applied", Action: "prune", CoveredPrefixHash: legacyHash,
 		},
 		Projection: ContextProjection{
-			Messages:          []provider.Message{{Role: provider.RoleSystem, Content: "system"}, formatSummaryMessage("summary")},
+			Messages:          []provider.Message{{Role: provider.RoleSystem, Content: "system"}, formatSummaryMessage(SummaryKindFull, "summary")},
 			CoveredCount:      len(msgs),
 			CoveredPrefixHash: legacyHash,
 		},
@@ -241,7 +241,7 @@ func TestLoadProjectionSidecarDropsUnverifiableBodyButKeepsReceipt(t *testing.T)
 		SchemaVersion:  compactionStateSchemaV3,
 		PromptCacheKey: promptCacheKey("ws", BranchID(path), "model"),
 		Projection: ContextProjection{
-			Messages:     []provider.Message{{Role: provider.RoleSystem, Content: "system"}, formatSummaryMessage("summary")},
+			Messages:     []provider.Message{{Role: provider.RoleSystem, Content: "system"}, formatSummaryMessage(SummaryKindFull, "summary")},
 			CoveredCount: len(msgs), CoveredPrefixHash: "unrelated-stale-hash",
 		},
 		LastReceipt: &ContextMaintenanceReceipt{Status: "applied", Action: "summary", CoveredPrefixHash: "unrelated-stale-hash"},

@@ -63,7 +63,7 @@ func TestProjectionSurvivesDynamicSystemRefresh(t *testing.T) {
 		Projection: ContextProjection{
 			Messages: []provider.Message{
 				{Role: provider.RoleSystem, Content: "system-v1"},
-				formatSummaryMessage("earlier task completed"),
+				formatSummaryMessage(SummaryKindFull, "earlier task completed"),
 			},
 			TranscriptVersion: 4,
 			CoveredCount:      3,
@@ -110,7 +110,7 @@ func TestLoadProjectionSidecarRestoresAfterDynamicSystemRefresh(t *testing.T) {
 		Projection: ContextProjection{
 			Messages: []provider.Message{
 				{Role: provider.RoleSystem, Content: "system-v1"},
-				formatSummaryMessage("earlier task completed"),
+				formatSummaryMessage(SummaryKindFull, "earlier task completed"),
 			},
 			CoveredCount:      3,
 			CoveredPrefixHash: coveredPrefixHash(original, 3),
