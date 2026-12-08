@@ -42,12 +42,15 @@ import (
 
 	"reasonix/internal/agent"
 	"reasonix/internal/config"
+	"reasonix/internal/store"
 )
 
-const eventsSuffix = ".events.jsonl"
-const eventsZstSuffix = ".events.jsonl.zst"
-const transcriptSuffix = ".jsonl"
-const transcriptZstSuffix = ".jsonl.zst"
+const (
+	eventsSuffix        = store.SessionEventLogSuffix
+	eventsZstSuffix     = store.SessionEventLogZstSuffix
+	transcriptSuffix    = store.SessionTranscriptSuffix
+	transcriptZstSuffix = store.SessionTranscriptZstSuffix
+)
 
 // agingRow is one events file's inventory reading.
 type agingRow struct {
