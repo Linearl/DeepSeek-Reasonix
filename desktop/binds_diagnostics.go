@@ -4,6 +4,7 @@ package main
 
 import (
 	"bytes"
+	"context"
 	"encoding/json"
 	"fmt"
 	"github.com/google/pprof/profile"
@@ -12,6 +13,7 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	"reasonix/desktop/internal/desktop/applog"
 	"reasonix/desktop/internal/desktop/appstats"
 	"reasonix/desktop/internal/desktop/devinfo"
 	"reasonix/internal/capdiag"
@@ -126,7 +128,7 @@ func (a *App) flushMetrics() {
 	if id, err := installID(); err == nil {
 		payload.InstallID = id
 	}
-	if len(flat) == 0 || a.postMetrics(payload) {
+	if len(flat) == 0 || postMetrics(a.bootContext(), payload) {
 		_ = os.Remove(temp)
 		return
 	}
@@ -138,7 +140,7 @@ func (a *App) flushMetrics() {
 	_ = os.Remove(temp)
 }
 
-func (a *App) postMetrics(p appstats.Payload) bool {
+func postMetrics(ctx context.Context, p appstats.Payload) bool {
 	body, err := json.Marshal(p)
 	if err != nil {
 		return false
@@ -148,7 +150,7 @@ func (a *App) postMetrics(p appstats.Payload) bool {
 		return false
 	}
 	c.Timeout = appstats.PostTimeout
-	req, err := http.NewRequestWithContext(a.bootContext(), http.MethodPost, appstats.Endpoint, bytes.NewReader(body))
+	req, err := http.NewRequestWithContext(ctx, http.MethodPost, appstats.Endpoint, bytes.NewReader(body))
 	if err != nil {
 		return false
 	}
@@ -249,6 +251,28 @@ func (a *App) ExportScrollDiagnostics(payload string) (string, error) {
 		return "", err
 	}
 	return path, nil
+}
+
+// ExportLogs packages local application logs and the same read-only diagnostic
+// snapshots shown in DiagnosticsSettingsPage into a timestamped ZIP archive
+// under <MemoryUserDir>/export-log/. Binding-shell delegate (D14): packaging
+// and rollback cleanup live in desktop/internal/desktop/applog.
+func (a *App) ExportLogs() (string, error) {
+	return applog.ExportLogs(applog.ExportLogsOptions{
+		Version:     version,
+		Diagnostics: collectExportDiagnostics(a),
+	})
+}
+
+func collectExportDiagnostics(a *App) map[string]any {
+	if a == nil {
+		return nil
+	}
+	return map[string]any{
+		"capability-diagnostics.json": a.CapabilityDiagnostics(false),
+		"runtime-doctor.json":         a.RuntimeDoctor(),
+		"crash-pending.json":          a.CrashPendingDiagnostics(),
+	}
 }
 
 // UsageStats 用量统计面板聚合（前端 UsageStatsPanel；appstats 纯函数包）。
