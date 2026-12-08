@@ -49,6 +49,51 @@ type foldSummary struct {
 	ServingHot bool
 }
 
+// summaryOutputSaturated reports the tl2105 saturation fingerprint from one
+// summary attempt's own usage: the stream ended finish_reason=length and the
+// provider billed an input that left less than half the digest budget of
+// output room. The provider's own bill is the only trusted signal — the local
+// estimator drifted 16% under the real count on the 20261208 incident folds
+// (est ~902K vs billed 1,048,570), so no pre-send local ruler separates the
+// healthy 850K full-send (tl1889 实测正常完成) from the saturated one.
+func summaryOutputSaturated(window, outputBudget int, usage *provider.Usage) bool {
+	if usage == nil || usage.FinishReason != "length" || usage.PromptTokens <= 0 || window <= 0 || outputBudget <= 0 {
+		return false
+	}
+	return usage.PromptTokens >= window-outputBudget/2
+}
+
+// noteSummaryWindowSaturation records the saturation fingerprint for
+// summarizeFold's latch-skip gate (tl2105 缺陷1): once one attempt proves the
+// request saturates the shared window, later passes with a same-scale fold
+// must not re-run the single rung on the drifted estimate's word. Called at
+// the single truncation verdict inside runSummaryRequestWithBudget, so every
+// summary shape (replay, slim, fragments, merges) feeds it. Observation plus
+// the one behavioral read in summarizeFold — nothing else consumes it.
+func (a *Agent) noteSummaryWindowSaturation(usage *provider.Usage) {
+	if a == nil || !summaryOutputSaturated(a.effectiveContextWindow(), a.summaryOutputBudget(), usage) {
+		return
+	}
+	a.sess.compaction.summarySaturationFoldEst.Store(int64(usage.PromptTokens))
+	slog.Warn("agent: summary request saturated the shared window — digest output room exhausted",
+		"session", a.sessionLogRef(),
+		"prompt_tokens", usage.PromptTokens,
+		"window", a.effectiveContextWindow(),
+		"output_budget", a.summaryOutputBudget())
+}
+
+// summaryWindowSaturatedFor reports whether the saturation fingerprint names
+// this fold's regime: the fingerprinted billed input sits within 25% below the
+// current fold estimate (the drift scale the incident measured). A much
+// smaller fold has left the saturated regime and must keep its single rung.
+func (a *Agent) summaryWindowSaturatedFor(foldTokens int) bool {
+	if a == nil {
+		return false
+	}
+	saturated := a.sess.compaction.summarySaturationFoldEst.Load()
+	return saturated > 0 && int64(foldTokens)*4 >= saturated*3
+}
+
 // guardedSummaryInputTokens sizes the summarizer input on the same calibrated
 // ruler as the request-shape estimate (任务 988 对账切片, 随 1025 落地): telemetry
 // src/fold/proj must be three positions of ONE ruler or CJK sessions cannot

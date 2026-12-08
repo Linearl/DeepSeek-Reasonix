@@ -326,6 +326,9 @@ func (a *Agent) emitCompactionSucceeded(trigger string, messages int, summary, a
 	a.sess.lastCompactionSuccessAt.Store(time.Now().UnixMilli())
 	// tl1587: 分段道闩随成功复位——下一次压缩回到正常单发 rung。
 	a.sess.compaction.segmentSummaryLatched.Store(false)
+	// tl2105 缺陷1: 窗饱和指纹同点复位——成功安装意味着视图已缩水，旧指纹
+	// 对新 fold 不再有判据力，留着只会误杀。
+	a.sess.compaction.summarySaturationFoldEst.Store(0)
 	// 任务 1021: a successful pass CLOSES its compression session — the next
 	// Started (same turn, another pressure round) opens a fresh session and a
 	// fresh pass counter, so the frontend never folds a later round into the
@@ -381,6 +384,8 @@ func compactionFailureReason(err error) string {
 	switch {
 	case err == nil:
 		return ""
+	case errors.Is(err, errCompactionSessionReplaced):
+		return "the session was replaced on disk while compaction was running; the pass was aborted at its next request and retries on the adopted transcript"
 	case errors.Is(err, errCompressStaleContext):
 		return "context changed during compaction; the pass was discarded and retries at the next context check"
 	case errors.Is(err, errSummaryOutputTruncated):

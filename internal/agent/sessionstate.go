@@ -94,7 +94,16 @@ type sessionRuntime struct {
 	// from "compaction has never succeeded here". Runtime-only: 0 after a
 	// lineage reset or restart (unknown, not "never").
 	lastCompactionSuccessAt atomic.Int64
-	cacheState              string // legacy resume telemetry; never provider-visible
+	// tl2105 缺陷3: conversation epoch — bumped by every reset() (the single
+	// SetSession/recovery-adopt/NewSession rebind choke point). An in-flight
+	// compaction pass snapshots it at start and re-reads it at each summary
+	// request boundary: when the control plane swaps the live Session object
+	// mid-pass (the 20261208 face: the snapshot-conflict recovery ladder's
+	// adoptDiskSession), the pass fail-fasts at the next request instead of
+	// burning every remaining fragment before the commit CAS notices. The
+	// commit CAS stays as the backstop — this only moves the verdict earlier.
+	conversationEpoch atomic.Int64
+	cacheState        string // legacy resume telemetry; never provider-visible
 
 	// tailView caches the bounded recent-tail view (task 719): while the
 	// projection is invalid or missing AND the canonical transcript outgrows the
@@ -138,6 +147,11 @@ func (r *sessionRuntime) reset(s *Session) {
 	r.mu.Lock()
 	r.conversation = s
 	r.mu.Unlock()
+	// tl2105 缺陷3: every lineage rebind invalidates any in-flight compaction
+	// pass's identity — bump the epoch so the pass's request-boundary liveness
+	// check (runSummaryRequestWithBudget) fails it fast instead of letting the
+	// remaining fragment/merge requests burn against a doomed object.
+	r.conversationEpoch.Add(1)
 	r.cacheHit.Store(0)
 	r.cacheMiss.Store(0)
 	r.lastProviderErrorAt.Store(0)

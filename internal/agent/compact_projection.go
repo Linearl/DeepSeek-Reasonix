@@ -21,6 +21,17 @@ const (
 
 var errCompressStaleContext = errors.New("compress: conversation changed while compression was running; retry with the current context")
 
+// errCompactionSessionReplaced names the tl2105 缺陷3 face inside the stale
+// family: not an append racing the pass (the commit CAS's classic input) but
+// the CONTROL-PLANE session-object swap — the 20261208 instance was the
+// snapshot-conflict recovery ladder's adoptDiskSession (LoadSession+repair →
+// SetSession) landing while a 13-request chunked pass was in flight. The
+// pass's request-boundary liveness check wraps it with errCompressStaleContext
+// so every downstream lane (summaryFailed block, latch non-arming, receipt
+// text) keeps the stale-context semantics while the reason text stays honest
+// about who moved.
+var errCompactionSessionReplaced = errors.New("compress: live session lineage was replaced while compression was running")
+
 // CompressContext implements the context-bound compress tool. It resolves the
 // anchor against the current model-visible view and installs a projection only;
 // the canonical transcript and checkpoint lineage remain untouched.
@@ -609,6 +620,13 @@ func summarySegmentEscalatable(err error) bool {
 	if err == nil {
 		return false
 	}
+	// tl2105 缺陷3: a swapped session lineage says nothing about the single
+	// rung's viability on the NEXT (new-lineage) pass — escalating into the
+	// fragment path would only re-burn fragments against the same doomed
+	// object. Same exclusion the commit CAS's own error already gets.
+	if errors.Is(err, errCompressStaleContext) {
+		return false
+	}
 	if provider.AsContextLimitError(err) != nil || summarySizeFailure(err) {
 		return false
 	}
@@ -1004,7 +1022,14 @@ func (a *Agent) summarizeFold(ctx context.Context, trigger string, fold []provid
 	// its own route — there the single request has already run and failed.
 	singleBudget := a.summaryInputBudget(instructions)
 	latched := segmentEngaged && a.sess.compaction.segmentSummaryLatched.Load()
-	if latched && foldTokens <= singleBudget {
+	// tl2105 缺陷1: the "fits one request" verdict above prices the fold with
+	// the local ruler — the ruler that drifted 16% under the provider's bill on
+	// the 20261208 incident (est ~90 万 vs billed 1,048,570) and let the armed
+	// latch re-run the single rung four passes in a row (14:15/14:21/14:29/
+	// 14:38). When the window-saturation fingerprint names this fold's regime
+	// (a prior attempt's provider bill proved input ≈ window), the estimate
+	// loses: the latch route stands and the pass goes to fragments directly.
+	if latched && foldTokens <= singleBudget && !a.summaryWindowSaturatedFor(foldTokens) {
 		slog.Info("agent: segmented latch armed but the fold fits one summary request — running the single rung first",
 			"trigger", trigger, "session", a.sessionLogRef(),
 			"fold_tokens", foldTokens, "single_budget", singleBudget,
@@ -1234,6 +1259,12 @@ func (a *Agent) summarizeFold(ctx context.Context, trigger string, fold []provid
 }
 
 func (a *Agent) compactToProjectionLocked(ctx context.Context, trigger, instructions string, req foldRequest) (CompactionOutcome, error) {
+	// tl2105 缺陷3: stamp the conversation epoch this pass commits against.
+	// Every summary request boundary inside the pass re-reads it and fails the
+	// pass fast when the control plane swapped the live session (the commit
+	// CAS at the end stays as the backstop; this moves the verdict from
+	// "after every request burned" to "at the next dispatch").
+	ctx = withCompactionEpoch(ctx, a.conversationEpoch())
 	activeTurn := a.activeTurnCreatedAt.Load()
 	canonical, transcriptVersion := a.sess.conversation.snapshotMessagesVersion()
 	a.sess.compactionMu.Lock()
