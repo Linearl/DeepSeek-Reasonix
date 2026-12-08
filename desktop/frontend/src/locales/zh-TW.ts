@@ -7154,4 +7154,8 @@ export const zhTW: Record<DictKey, string> = {
   "helpMenu.issuePromptBug": "請幫我向 {repo} 提交一個 bug 報告：用儲存庫的 bug 範本，先搜尋已有 issue 排除重複，再起草給我確認。問題描述與重現步驟：",
   "helpMenu.issuePromptFeature": "請幫我向 {repo} 提交一個功能需求：用儲存庫的 feature 範本，先搜尋已有 issue 排除重複，再起草給我確認。需求背景與期望：",
 
+  // tl2113：背景日誌打包匯出 toast 提示（說明選單 + 命令面板共用）。
+  "exportLogs.inProgress": "正在匯出日誌中…",
+  "exportLogs.done": "日誌已匯出：{path}",
+
 };

@@ -2363,6 +2363,8 @@ export interface AppBindings extends ToolRecoveryBindings, ModelSettingsBindings
   AlertLogUsage(): Promise<{ bytes: number; files: number; dir: string }>;
   // tl 1097: open logs/desktop in the system file manager (non-blocking).
   OpenLogDir(): Promise<void>;
+  // tl2113: package local logs + diagnostics snapshots into a zip under export-log/.
+  ExportLogs(): Promise<string>;
   // ── tl1746 phase 1: 任务面板只读直读（tasklist.db mode=ro）──────────
   // 手写契约（wails generate 产物已核）：path 空串 = 内置默认库；refresh=true
   // 绕过 30s 总览缓存（面板手动刷新按钮）。只读红线：Go 侧 DSN 恒 mode=ro、
@@ -7704,6 +7706,7 @@ function makeMockApp(): AppBindings {
     async SetDesktopAlertLogMaxTotalMB() {},
     async AlertLogUsage() { return { bytes: 0, files: 0, dir: "" }; },
     async OpenLogDir() { console.info("mock OpenLogDir"); },
+    async ExportLogs() { return "~/.reasonix/export-log/reasonix-logs-mock/reasonix-logs-mock.zip"; },
     // tl1746: 任务面板 mock——空总览（错误卡面走 GetTasklistOverview reject
     // 路径在真机才有意义；dev mock 给空数据面板即空态，不造假读数）。
     async GetTasklistOverview() {

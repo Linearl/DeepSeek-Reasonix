@@ -81,6 +81,7 @@ import { openProductDocs } from "./lib/docsSite";
 // 预填 prompt 构造器。菜单项动作在下方挂载点闭包 App 状态组装。
 import { HelpMenuButton } from "./components/HelpMenuButton";
 import { ghIssueComposerPrompt } from "./lib/helpMenu";
+import { runExportLogs, type ExportLogsRunState } from "./lib/exportLogs";
 import { WorkflowPanelBoundary } from "./components/WorkflowPanelBoundary";
 // tl1456：资源管理器面板（命令面板 → 工具与诊断）。直接 import——组件轻
 //（无图表库/无独立 store），不值得为一次 palette 入口切 lazy chunk。
@@ -5272,6 +5273,20 @@ export default function App() {
     void handleNewTab();
   }, [handleNewTab]);
 
+  // tl2113：导出日志共用动作（帮助菜单 help-export-logs 与调色板 cmd-export-logs 同源）。
+  // 不切任何设置页，先弹非阻塞「正在导出日志中」toast，后台调用 Go ExportLogs 打包 zip，
+  // 仅在成功后提示路径并经 RevealPath 后台化打开文件管理器定位。
+  const exportLogsStateRef = useRef<ExportLogsRunState>({ inFlight: false });
+  const exportLogsAction = useCallback(() => {
+    void runExportLogs(exportLogsStateRef.current, {
+      exportLogs: () => app.ExportLogs(),
+      revealPath: (path) => app.RevealPath(path),
+      showToast,
+      t,
+      formatError: formatActionError,
+    });
+  }, [showToast, t]);
+
   // tl1744 预填的两段式后半段 + 残留清场。离开已预填的 tab 即刻清请求表——
   // Composer 的去重 ref 是组件内存，重挂载后不认识旧请求 id，不清就是每次
   // 切回该 tab 都把调用词再灌一遍。
@@ -5805,12 +5820,8 @@ export default function App() {
         icon: <FileDown size={15} />,
         compact: true,
         keywords: ["log", "logs", "export", "日志", "导出"],
-        // 导出日志：走既有诊断页的导出入口（复用设置→诊断的同一条链路，
-        // 不新造 Go binding——导出报告是诊断页的既有能力）。
-        run: () => {
-          setSettingsFocus((current) => ({ target: "model-stats", requestId: settingsFocusRequestId(current) + 1 }));
-          setSettingsTarget("diagnostics");
-        },
+        // tl2113：后台打包日志 zip 并经 RevealPath 后台化打开文件管理器（不切设置页）。
+        run: () => exportLogsAction(),
       },
       {
         id: "cmd-open-log-dir",
@@ -5919,7 +5930,7 @@ export default function App() {
       },
     } as (typeof cmdsWithWorkflow)[number]);
     return cmdsWithWorkflow;
-  }, [t, paletteSessions, paletteExtensionActions, remoteHosts, remoteStatuses, activeTab?.id, handleNewTab, openTrash, onResumeSession, openRemoteWorkspaceFromStatus, connectAndOpenRemoteWorkspace, openRightDockMode, showToast, questionSearchEnabled, desktopPlatform]);
+  }, [t, paletteSessions, paletteExtensionActions, remoteHosts, remoteStatuses, activeTab?.id, handleNewTab, openTrash, onResumeSession, openRemoteWorkspaceFromStatus, connectAndOpenRemoteWorkspace, openRightDockMode, showToast, questionSearchEnabled, desktopPlatform, exportLogsAction]);
   // Delete / rename act on disk, then re-fetch so the panel reflects the change.
   const onDeleteSession = useCallback(
     async (path: string) => {
@@ -7952,7 +7963,7 @@ export default function App() {
         </Suspense>
       )}
       {/* tl1744：右上角问号帮助菜单（五项）——常驻窗口控件左侧。三项复用
-          既有能力（cmd-product-docs 同源的 openProductDocs / 诊断页导出入口 /
+          既有能力（cmd-product-docs 同源的 openProductDocs / tl2113 后台日志打包导出 /
           更新页「关于·版本」，与调色板帮助组逐字同源）；两项（问题上报/提需求）
           走 startGhIssueSession 新会话+gh-issue-submit 链路。与窗口控件同门控
           （windowsFramelessChrome，darwin 有原生标题栏/help 菜单不在此挤）。 */}
@@ -7981,11 +7992,8 @@ export default function App() {
               key: "help-export-logs",
               icon: <FileDown size={14} />,
               label: t("palette.cmd.exportLogs"),
-              // 与调色板 cmd-export-logs 同体：拉起设置→诊断页的既有导出链路。
-              onSelect: () => {
-                setSettingsFocus((current) => ({ target: "model-stats", requestId: settingsFocusRequestId(current) + 1 }));
-                setSettingsTarget("diagnostics");
-              },
+              // tl2113：与调色板 cmd-export-logs 同源，后台打包日志 zip 并定位导出目录（不切设置页）。
+              onSelect: () => exportLogsAction(),
             },
             {
               key: "help-about",

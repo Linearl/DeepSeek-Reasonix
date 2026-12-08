@@ -7167,4 +7167,8 @@ export const zh: Record<DictKey, string> = {
   "helpMenu.issuePromptBug": "请帮我向 {repo} 提交一个 bug 报告：用仓库的 bug 模板，先搜索已有 issue 排除重复，再起草给我确认。问题描述与复现步骤：",
   "helpMenu.issuePromptFeature": "请帮我向 {repo} 提交一个功能需求：用仓库的 feature 模板，先搜索已有 issue 排除重复，再起草给我确认。需求背景与期望：",
 
+  // tl2113：后台日志打包导出 toast 提示（帮助菜单 + 命令面板共用）。
+  "exportLogs.inProgress": "正在导出日志中…",
+  "exportLogs.done": "日志已导出：{path}",
+
 };

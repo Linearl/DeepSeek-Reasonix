@@ -239,12 +239,16 @@ const bridge = parseBridgeAppBindings();
 // （InboxSnapshotView/InboxItemView/InboxReceiptView——拍板批 Inbox*View 2 类
 // +ItemView 传递依赖如实并账），main 251→248、desktopremote 17→20。前端零 wailsjs models import（remoteTypes.ts
 // 手写镜像），零前端跟改。main 反影锁随白名单机制同步覆盖 desktopremote。
+// tl2113 随件并账（2026-12-08）：tl2105b（393ef4b1dd）在 internal/eventwire/wire.go
+// 新增 CompactionSegment，主仓当时未重跑 wails generate module 故 models.ts 滞后；
+// 本件新增 ExportLogs() (string, error) 零新增 wire 类，重跑 wails generate module
+// 后实测 eventwire 40→41（差集仅 CompactionSegment），如实并账。
 const modelsPath = join(repoRoot, "desktop/frontend/wailsjs/go/models.ts");
 const EXPECTED_NAMESPACE_CLASS_COUNTS = {
   agent: 12, appstate: 1, appstats: 2, billing: 4, botapp: 1, capdiag: 16,
   effort: 2,
   checkpoint: 2, collab: 7, collabchannel: 6, collabinbox: 11, config: 3,
-  control: 3, desktopremote: 20, event: 4, eventwire: 40, evidence: 1,
+  control: 3, desktopremote: 20, event: 4, eventwire: 41, evidence: 1,
   heartbeat: 5, homemigrate: 1,
   main: 246, open: 2, plugin: 1, pluginpkg: 1, projectiondb: 1, provider: 15,
   session: 28, settingsview: 31, stats: 3, tabcore: 18, taskcatalog: 2,

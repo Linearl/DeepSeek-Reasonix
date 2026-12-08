@@ -7250,6 +7250,10 @@ export const en = {
   "helpMenu.issuePromptBug": "Please file a bug report against {repo}: use the repo's bug template, search existing issues for duplicates first, then draft it for my confirmation. Problem description and reproduction steps: ",
   "helpMenu.issuePromptFeature": "Please file a feature request against {repo}: use the repo's feature template, search existing issues for duplicates first, then draft it for my confirmation. Feature background and expectations: ",
 
+  // tl2113: background log zip export toast flow (help menu + command palette).
+  "exportLogs.inProgress": "Exporting logs…",
+  "exportLogs.done": "Logs exported: {path}",
+
 };
 
 export type DictKey = keyof typeof en;
