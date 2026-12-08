@@ -108,12 +108,17 @@ func TestPressureSummaryCappedByConfiguredWindowWithoutAdmission(t *testing.T) {
 	if err := prepareContext(context.Background(), a, CompactionTriggerPressure); err != nil {
 		t.Fatalf("pressure maintenance: %v", err)
 	}
-	if len(prov.requests) != 1 {
-		t.Fatalf("summary requests = %d, want 1", len(prov.requests))
+	// tl2105b 增量2：fold 超单发预算的 pressure pass 直进分块道（不再先试
+	// 单发），钉子从「恰一次封顶单发」同步为「每个上 wire 的请求都在窗内
+	// cap」——#9572 的原意图（无 admission 也有 cap 兜着）不变。
+	if len(prov.requests) == 0 {
+		t.Fatal("no summary requests reached the provider")
 	}
-	req := prov.requests[0]
-	if got, max := a.estimatedRequestTokens(req), a.effectiveContextWindow()-a.summaryOutputBudget()-protocolReserveTokens; got > max {
-		t.Fatalf("summary request tokens = %d, exceeds configured-window cap %d", got, max)
+	capTokens := a.effectiveContextWindow() - a.summaryOutputBudget() - protocolReserveTokens
+	for i, req := range prov.requests {
+		if got := a.estimatedRequestTokens(req); got > capTokens {
+			t.Fatalf("summary request %d tokens = %d, exceeds configured-window cap %d", i, got, capTokens)
+		}
 	}
 }
 
