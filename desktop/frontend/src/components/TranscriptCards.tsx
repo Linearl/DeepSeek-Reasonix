@@ -30,6 +30,7 @@ const MessageAttachments = lazy(() => import("./MessageAttachments").then((modul
 // （同日 HH:mm / 跨天 MM-DD HH:mm / 跨年 YYYY-MM-DD HH:mm），与消息气泡
 // 同一函数、同一 useTick 渲染时刻源，不另起格式化逻辑。
 import { formatMessageTimestamp, formatTimestampMs } from "../lib/messageTimestamp";
+import { formatTokens } from "../lib/format";
 // 任务811: steer 卡复用 705 的折叠门（同一开关/阈值/首行预览），让 ↪ notice
 // 实体与 user row 实体折叠行为一致。
 import { useCollabDisplayStore } from "../store/collabDisplay";
@@ -538,6 +539,37 @@ function CompactionEpisodeBlock({ notes }: { notes: readonly CompactionEpisodeNo
   );
 }
 
+// tl2105b 增量3: pending card 的分段悬浮卡——分几段/几段在压/每段长度/每段
+// 进度。同一 .tooltip__thoughtcard 行族载体（CompactionMetricsCard 同款），
+// 不新造弹层；无内容片段行，只有计数与状态。
+function CompactionSegmentsCard({ segments }: { segments: NonNullable<CompactionItem["segments"]> }) {
+  const t = useT();
+  const live = segments.filter((seg) => seg.status !== "split");
+  const running = live.filter((seg) => seg.status === "running").length;
+  const done = live.filter((seg) => seg.status === "done").length;
+  const statusLabel = (status: string): string => {
+    switch (status) {
+      case "running": return t("compaction.segRunning");
+      case "done": return t("compaction.segDone");
+      case "split": return t("compaction.segSplit");
+      default: return t("compaction.segPending");
+    }
+  };
+  return (
+    <span className="tooltip__thoughtcard">
+      <span className="tooltip__thoughtcard-row">{t("compaction.segmentsTitle", { total: live.length, running, done })}</span>
+      {segments.map((seg) => (
+        <span className="tooltip__thoughtcard-row" key={seg.index}>
+          #{seg.index} · {statusLabel(seg.status)}
+          {seg.messages ? ` · ${t("compaction.segMessages", { n: seg.messages })}` : ""}
+          {seg.tokens ? ` · ${t("compaction.segTokens", { n: formatTokens(seg.tokens) })}` : ""}
+          {seg.outputTokens ? ` · ${t("compaction.segOutput", { n: formatTokens(seg.outputTokens) })}` : ""}
+        </span>
+      ))}
+    </span>
+  );
+}
+
 export function CompactionCard({ item, onFoldRefClick }: { item: CompactionItem; /** tl2023: #n 源位置点击回调（Transcript 层滚动接线）；缺省 = 纯文本展示（预览面/旧调用点零变化）。 */ onFoldRefClick?: (item: CompactionItem) => void }) {
   const t = useT();
   const [open, setOpen] = useState(false);
@@ -567,7 +599,11 @@ export function CompactionCard({ item, onFoldRefClick }: { item: CompactionItem;
     const readout = compactionLiveReadout(item, now, t);
     // tl1588: 一行进度（头行）+ 一条人话兜底行 + 可展开详情区，全部收在
     // 这一张卡里；头行文案与读数逐字节不变（973 精确串钉零回退）。
-    return <div className="compaction compaction--pending compaction--episode" data-entrance={item.id} data-transcript-layout-variant="static"><ProcessCompactIcon size={12} /><span>{label + readout}</span>{item.episodeNotes?.length ? <CompactionEpisodeBlock notes={item.episodeNotes} /> : null}</div>;
+    const card = <div className="compaction compaction--pending compaction--episode" data-entrance={item.id} data-transcript-layout-variant="static"><ProcessCompactIcon size={12} /><span>{label + readout}</span>{item.segments?.length ? <span className="compaction__meta">{t("compaction.segmentsHoverHint")}</span> : null}{item.episodeNotes?.length ? <CompactionEpisodeBlock notes={item.episodeNotes} /> : null}</div>;
+    // tl2105b 增量3: per-fragment hover popover（悬浮查看分段进度）——复用
+    // 终局卡指标的同一条 Tooltip 载体（ReactNode 直渲，不新造弹层），默认
+    // 视图零改动：无 segments 的载荷（legacy/单发摘要）卡面逐字节不变。
+    return item.segments?.length ? <Tooltip side="top" label={<CompactionSegmentsCard segments={item.segments} />}>{card}</Tooltip> : card;
   }
   // 任务 867: a failed pass renders as its own visible card instead of the
   // historical silent removal — the user sees which attempt failed and why,

@@ -90,6 +90,17 @@ export interface WireStreamAttempt {
   /** Fixed enum only: connection_reset | premature_eof | idle_timeout */
   reason?: string;
 }
+// tl2105b 增量3: one fragment's live state within a chunked compaction pass —
+// the pending card's hover popover renders 分几段/几段在压/每段长度/每段进度
+// from it. Counts and statuses only, never transcript content.
+export interface CompactionSegmentView {
+  index: number; // 1-based, oldest fragment = 1
+  status: "pending" | "running" | "done" | "split";
+  messages?: number; // fragment body message count
+  tokens?: number; // fragment body size (planner-ruler estimate)
+  outputTokens?: number; // digest output so far (chars÷4-style estimate)
+}
+
 export interface WireCompaction {
   trigger?: string; // "auto" | "manual"
   messages?: number; // done: how many messages were folded into the summary
@@ -102,6 +113,9 @@ export interface WireCompaction {
   // and cumulative tokens/second since the pass began. 0/absent = hide.
   tokens?: number;
   tokensPerSec?: number;
+  // tl2105b 增量3: progress-only per-fragment states (pending-card hover
+  // popover). Absent = legacy sender or single-summary pass (no popover).
+  segments?: CompactionSegmentView[];
   // 任务 867: done-only outcome classification. "failed" turns the historical
   // silent card removal into a visible failed card; "ok" stamps success;
   // "aborted"/absent keeps the legacy drop-the-empty-card behavior.
