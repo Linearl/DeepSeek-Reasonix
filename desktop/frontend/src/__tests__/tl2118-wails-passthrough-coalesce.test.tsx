@@ -49,6 +49,16 @@ function nextEventTask(): Promise<void> {
   return new Promise((resolveTask) => setImmediate(resolveTask));
 }
 
+// act 环境外 React 并发调度的充分排空：scheduler 回调（MessageChannel/
+// setImmediate）+ 宏任务兜底 + 二次 microtask，消除读数早于重渲提交的时序毛刺
+// （实证：负载抖动下 setTimeout(0) 与 React scheduler 的相对顺序不定）。
+async function settleReact(): Promise<void> {
+  await new Promise((resolveSettle) => setImmediate(resolveSettle));
+  await new Promise((resolveSettle) => setTimeout(resolveSettle, 25));
+  await new Promise((resolveSettle) => setImmediate(resolveSettle));
+  await Promise.resolve();
+}
+
 const dom = new JSDOM('<!doctype html><html><body><div id="root"></div></body></html>', {
   pretendToBeVisual: true,
   url: "http://localhost/",
@@ -130,7 +140,10 @@ const PRE_REPAIR_BACKUPS: PreRepairBackupView[] = [
 
 const mockApp = {
   ListHistorySessions: async () => ({ items: [], nextCursor: "", partial: false, staleCursor: false }),
-  SearchHistoryContent: async () => ({ items: [], nextCursor: "", partial: false, staleCursor: false, status: { indexed: 0, total: 0, pending: 0 } }),
+  // fetchPage（refreshNonce 既有节流）会用返回 status 覆盖 progress——返回与
+  // 最新 history-index 事件一致的读数，保持「目录页与索引事件同源」语义，
+  // 消除 mock 全 0 覆盖 60/100 的竞速假红（S4b 偶发根因）。
+  SearchHistoryContent: async () => ({ items: [], nextCursor: "", partial: false, staleCursor: false, status: latestHistoryIndexEvent }),
   WorkflowRunsSnapshot: async () => [],
   ListRecoveryCopyGroups: async () => [],
   ListSessionVersionGroups: async () => [],
@@ -265,7 +278,7 @@ console.log("\ntl2118 Wails passthrough surfaces 2-6 frame coalescing");
       window.dispatchEvent(new Event("resize"));
     }
     runOneRafFrame();
-    await nextMacrotask();
+    await settleReact();
     const afterBurst = resizeRenders - before;
 
     // 重复同值 resize 不得触发多余渲染（值相等守卫）
@@ -275,7 +288,7 @@ console.log("\ntl2118 Wails passthrough surfaces 2-6 frame coalescing");
       window.dispatchEvent(new Event("resize"));
     }
     runOneRafFrame();
-    await nextMacrotask();
+    await settleReact();
     const afterSame = resizeRenders - beforeSame;
     (globalThis as typeof globalThis & { IS_REACT_ACT_ENVIRONMENT: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 
@@ -361,7 +374,7 @@ console.log("\ntl2118 Wails passthrough surfaces 2-6 frame coalescing");
     emitRuntime("project-tree:runtime-changed", snap);
   }
   runOneRafFrame();
-  await nextEventTask();
+  await settleReact();
 
   const finalStatus = tree[0]?.children?.[0]?.status;
   process.stdout.write(
@@ -378,11 +391,12 @@ console.log("\ntl2118 Wails passthrough surfaces 2-6 frame coalescing");
   } satisfies ProjectTreeRuntimeSnapshot);
   binding.dispose();
   runOneRafFrame();
-  await nextMacrotask();
+  await settleReact();
   ok(setTreeCalls === callsBeforeDispose, `S3c dispose cancels pending coalesced frame (delta=${setTreeCalls - callsBeforeDispose})`);
 }
 
 // ── 面 4：lib/useHistoryCatalog.ts:117-118 history-index:changed-v1 ───────────
+let latestHistoryIndexEvent: { indexed: number; total: number; pending: number } = { indexed: 0, total: 0, pending: 0 };
 {
   rafQueue.clear();
   let catalogRenders = 0;
@@ -414,6 +428,7 @@ console.log("\ntl2118 Wails passthrough surfaces 2-6 frame coalescing");
   (globalThis as typeof globalThis & { IS_REACT_ACT_ENVIRONMENT: boolean }).IS_REACT_ACT_ENVIRONMENT = false;
   for (let i = 1; i <= BURST; i += 1) {
     await nextEventTask();
+    latestHistoryIndexEvent = { indexed: i, total: 100, pending: 100 - i };
     emitRuntime("history-index:changed-v1", {
       revision: i,
       indexed: i,
@@ -422,7 +437,7 @@ console.log("\ntl2118 Wails passthrough surfaces 2-6 frame coalescing");
     });
   }
   runOneRafFrame();
-  await nextMacrotask();
+  await settleReact();
   (globalThis as typeof globalThis & { IS_REACT_ACT_ENVIRONMENT: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 
   const delta = catalogRenders - before;
@@ -459,7 +474,7 @@ console.log("\ntl2118 Wails passthrough surfaces 2-6 frame coalescing");
     },
   ]);
   runOneRafFrame();
-  await nextMacrotask();
+  await settleReact();
 
   notifications = 0;
   // 同帧连发 BURST 个 agent:event(workflow_node)
@@ -477,7 +492,7 @@ console.log("\ntl2118 Wails passthrough surfaces 2-6 frame coalescing");
     });
   }
   runOneRafFrame();
-  await nextEventTask();
+  await settleReact();
 
   const run = workflowRunFeed.getRuns().find((r) => r.runId === "wf-burst-1");
   const landedNodes = run?.nodes.length ?? 0;
@@ -545,7 +560,7 @@ console.log("\ntl2118 Wails passthrough surfaces 2-6 frame coalescing");
     });
   }
   runOneRafFrame();
-  await nextMacrotask();
+  await settleReact();
   (globalThis as typeof globalThis & { IS_REACT_ACT_ENVIRONMENT: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 
   const delta = profilerCommits - before;
@@ -599,7 +614,7 @@ console.log("\ntl2118 Wails passthrough surfaces 2-6 frame coalescing");
     emitRuntime("sessionStorageMigrationProgress", { line: `migrating ${i}/${BURST}` });
   }
   runOneRafFrame();
-  await nextMacrotask();
+  await settleReact();
   (globalThis as typeof globalThis & { IS_REACT_ACT_ENVIRONMENT: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 
   const delta = profilerCommits - before;
@@ -657,7 +672,7 @@ console.log("\ntl2118 Wails passthrough surfaces 2-6 frame coalescing");
     });
   }
   runOneRafFrame();
-  await nextMacrotask();
+  await settleReact();
   (globalThis as typeof globalThis & { IS_REACT_ACT_ENVIRONMENT: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 
   const delta = profilerCommits - before;
