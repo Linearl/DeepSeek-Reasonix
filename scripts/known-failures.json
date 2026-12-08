@@ -7,17 +7,29 @@
         "date": "2026-12-04",
         "action": "tl2025 REASONIX.md 前缀清单迁入",
         "detail": "预存红清单自 REASONIX.md 迁入（bullets=16/row6=3/row4=12，去重命中=6，新增=25）；原文逐条存 reason，双真相源消灭（tl2025 验收①③）"
+      },
+      {
+        "date": "2026-12-08",
+        "action": "tl2104 满载存量红整治与族上限防线",
+        "detail": "将 tl2025 迁入的 25 条历史已关闭/前端归档条目无损移入 archived_entries（恢复 tl1909 静态包路径校验 100% 绿）；启用 family_caps 族上限硬断言（超上限/未声明族/漏标族均 exit 1）；登记族④ provider connection-reuse 留红 1 条（归 tl2110 修复中，修毕由 RECOVERED 退役）；族①acp/②boot+cli/③proc/⑤store+sessioncatalog+并发资源型已代码/测试面清零不留账"
       }
     ]
   },
+  "family_caps": {
+    "desktop-slow": 7,
+    "control-legacy": 1,
+    "provider-connection-reuse": 1
+  },
   "entries": [
     {
+      "family": "desktop-slow",
       "package": "reasonix/desktop",
       "reason": "desktop 全包 30m 超时=病态变慢非断言红（挂死排查报告 docs/reasonix/report/desktop-全包挂死排查-20261128.md：probeBash 探测缓存被测试环境结构性击穿——fresh REASONIX_HOME 清空持久缓存+inventory 30s TTL 过期即全量重探，3925 测试×1.87s≈122min，超时 victim 无差别每轮不同、单跑全绿）。tl1819 语义边界：本条目只放行 desktop 包级聚合事件（超时 panic/聚合 fail），测试级断言红不受此条目影响仍逐条拦截。M1 治本（tl1862 desktop TestMain PinResolveShellForTest）落地后应退役",
       "registered": "2026-11-28",
       "source": "tl1862 / 用户四项拍板 20261128 M5"
     },
     {
+      "family": "desktop-slow",
       "package": "reasonix/desktop/cmd/windows-resource",
       "test": "TestStampExecutableSupportsWindowsReleaseArchitectures",
       "reason": "已知巨慢（挂死排查三轮取样实测 56.97s，出包族多架构重编译），病态变慢环境下的时敏 victim 候选；非断言红",
@@ -25,6 +37,7 @@
       "source": "tl1862 / 挂死排查报告 20261128 §复现取样表（round1.log）；tl1879 包归属修正（实际在 desktop/cmd/windows-resource，原值精确匹配永不命中=防线空挂）"
     },
     {
+      "family": "desktop-slow",
       "package": "reasonix/desktop",
       "test": "TestLegacyClassicLayoutQuickClicksSerializeWorkspaceRebuild",
       "reason": "已知巨慢（挂死排查三轮取样实测 42.27s，多轮 rebuild 族），病态变慢环境下的时敏 victim 候选；非断言红",
@@ -32,6 +45,7 @@
       "source": "tl1862 / 挂死排查报告 20261128 §复现取样表（round2.log）"
     },
     {
+      "family": "desktop-slow",
       "package": "reasonix/desktop",
       "test": "TestCompactReconcilesStaleWorkspaceBeforeCompaction",
       "reason": "已知巨慢（挂死排查三轮取样实测 41.05s，多轮 rebuild 族），病态变慢环境下的时敏 victim 候选；非断言红",
@@ -39,6 +53,7 @@
       "source": "tl1862 / 挂死排查报告 20261128 §复现取样表（round2.log）"
     },
     {
+      "family": "desktop-slow",
       "package": "reasonix/desktop",
       "test": "TestWorkbenchLayoutQuickClicksSerializeWorkspaceRebuild",
       "reason": "已知巨慢（挂死排查三轮取样实测 38.33s，多轮 rebuild 族——报告 §二「最大 38.3s」即此条），病态变慢环境下的时敏 victim 候选；非断言红",
@@ -46,6 +61,7 @@
       "source": "tl1862 / 挂死排查报告 20261128 §复现取样表（round2.log）"
     },
     {
+      "family": "desktop-slow",
       "package": "reasonix/desktop",
       "test": "TestEffortCommandUsesPinnedSessionOwnerBeforeStaleWorkspaceRoot",
       "reason": "已知巨慢（挂死排查三轮取样实测 33.40s，时敏 victim 候选；该轮 FAIL 属病态变慢挤压断言窗口，串行健康环境下同族 count=3 全绿——tl1846 判例），非断言红",
@@ -53,6 +69,7 @@
       "source": "tl1862 / 挂死排查报告 20261128 §复现取样表（round2.log）"
     },
     {
+      "family": "desktop-slow",
       "package": "reasonix/desktop",
       "test": "TestEnsureBlankTabStartsProjectRuntimeWithCurrentWorkspaceContext",
       "reason": "已知巨慢（挂死排查三轮取样实测 28.73s，boot 链族），病态变慢环境下的时敏 victim 候选；非断言红",
@@ -60,12 +77,23 @@
       "source": "tl1862 / 挂死排查报告 20261128 §复现取样表（round3.log）"
     },
     {
+      "family": "control-legacy",
       "package": "reasonix/internal/control",
       "test": "TestRunShell_HeredocCancelReleasesTurn",
       "reason": "主线同红实证（tl1607 回板 2026-11-15）。tl1879 包归属修正 2026-11-30：实际在 internal/control（包124巡检 grep 实证），原值精确匹配永不命中=防线空挂。",
       "registered": "2026-11-15",
       "source": "to-main tl1607 DONE 块"
     },
+    {
+      "family": "provider-connection-reuse",
+      "package": "reasonix/internal/provider",
+      "test": "TestConnectionReuseBaseline",
+      "reason": "族④ provider connection-reuse 回环复用计数竞速断言（基线单跑 default=14/26 vs tuned=14/26 稳定红，用例质量缺陷已另立 tl2110 修复中；tl2104 依分工不改该用例，显式登记带上限 cap=1，待 tl2110 合入转绿后按 RECOVERED 退役）",
+      "registered": "2026-12-08",
+      "source": "tl2110 / tl2104 / tl2095 分诊台账族④"
+    }
+  ],
+  "archived_entries": [
     {
       "package": "internal/serve",
       "reason": "[清单迁移原文]\n* **`internal/serve` upload/projects trio (registered 2026-09-22, closed\n  2026-10-05 `a6f2ba980`)** — verdict: **missing process-level test cleanup**\n  (code-side). Each test redirects `REASONIX_HOME` into its TempDir and then\n  `serve.New` opens the process-local usage catalog there; nothing called\n  `stats.CloseUsageCatalogs`, so on Windows the open SQLite handle made\n  `t.TempDir`'s RemoveAll fail with \"file in use\". Fixed with a\n  `t.Cleanup(CloseUsageCatalogs)` in each test (the documented test-isolation\n  entry point); `internal/serve` full suite green for the first time since\n  registration.",

@@ -9,7 +9,13 @@ import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 
-import { classify, loadRegistry, parseGoTestJSON, validateRegistryLocations } from "./check-known-failures.mjs";
+import {
+  classify,
+  loadRegistry,
+  parseGoTestJSON,
+  validateFamilyCaps,
+  validateRegistryLocations,
+} from "./check-known-failures.mjs";
 
 const HERE = dirname(fileURLToPath(import.meta.url));
 const REPO_ROOT = resolve(HERE, "..");
@@ -188,4 +194,96 @@ test("CLI 静态可匹配校验 fail-closed：--validate-locations 与 --from-fi
   });
   assert.equal(r2.status, 1);
   assert.match(r2.stderr, /INVALID_LOCATION/);
+});
+
+// tl2104 族上限防线：真仓清单须声明 family_caps 且全量满足上限；超限/未声明族/漏标族破坏即红。
+test("in-repo scripts/known-failures.json 声明 family_caps 且全量活跃条目满足族上限", () => {
+  const reg = loadRegistry();
+  assert.ok(reg.familyCaps && reg.familyCaps.size > 0, "in-repo registry must declare non-empty family_caps");
+  const check = validateFamilyCaps(reg);
+  assert.equal(check.ok, true, check.issues.map((i) => `${i.code}: ${i.reason}`).join("\n"));
+});
+
+test("族上限破坏即红：超 cap / 未声明族 / 漏标 family / 非法 cap 均拦截", () => {
+  const dir = mkdtempSync(join(tmpdir(), "knownfail-caps-"));
+  const writeReg = (name, obj) => {
+    const p = join(dir, name);
+    writeFileSync(p, JSON.stringify(obj), "utf8");
+    return p;
+  };
+
+  // 破坏①：超上限 → FAMILY_CAP_EXCEEDED
+  const overCap = loadRegistry(
+    writeReg("over.json", {
+      family_caps: { "fam-a": 1 },
+      entries: [
+        { family: "fam-a", package: "reasonix/internal/proc", test: "TestA" },
+        { family: "fam-a", package: "reasonix/internal/proc", test: "TestB" },
+      ],
+    }),
+  );
+  const overRes = validateFamilyCaps(overCap);
+  assert.equal(overRes.ok, false);
+  assert.equal(overRes.issues[0].code, "FAMILY_CAP_EXCEEDED");
+
+  // 破坏②：未声明族 → UNDECLARED_FAMILY
+  const undeclared = loadRegistry(
+    writeReg("undeclared.json", {
+      family_caps: { "fam-a": 1 },
+      entries: [{ family: "fam-sneak", package: "reasonix/internal/proc", test: "TestA" }],
+    }),
+  );
+  const undRes = validateFamilyCaps(undeclared);
+  assert.equal(undRes.ok, false);
+  assert.equal(undRes.issues[0].code, "UNDECLARED_FAMILY");
+
+  // 破坏③：漏标 family → MISSING_FAMILY
+  const missingFam = loadRegistry(
+    writeReg("missing.json", {
+      family_caps: { "fam-a": 1 },
+      entries: [{ package: "reasonix/internal/proc", test: "TestA" }],
+    }),
+  );
+  const missRes = validateFamilyCaps(missingFam);
+  assert.equal(missRes.ok, false);
+  assert.equal(missRes.issues[0].code, "MISSING_FAMILY");
+
+  // 破坏④：非法 cap（负数/非整数）→ loadRegistry fail-closed
+  assert.throws(
+    () => loadRegistry(writeReg("badcap.json", { family_caps: { "fam-a": -1 }, entries: [] })),
+    /invalid family_caps/,
+  );
+});
+
+test("CLI 族上限破坏即红：--validate-locations 与 --from-file 遇超上限均 exit 1", () => {
+  const dir = mkdtempSync(join(tmpdir(), "knownfail-caps-cli-"));
+  const overReg = join(dir, "over.json");
+  writeFileSync(
+    overReg,
+    JSON.stringify({
+      family_caps: { "provider-connection-reuse": 0 },
+      entries: [
+        {
+          family: "provider-connection-reuse",
+          package: "reasonix/internal/provider",
+          test: "TestConnectionReuseBaseline",
+        },
+      ],
+    }),
+    "utf8",
+  );
+  const okLog = join(dir, "gotest.json");
+  writeFileSync(okLog, `${ev("pass", "reasonix/internal/provider", "TestSomething")}\n`, "utf8");
+
+  const r1 = spawnSync(process.execPath, [CLI_PATH, "--validate-locations", "--registry", overReg, "--repo-root", REPO_ROOT], {
+    encoding: "utf8",
+  });
+  assert.equal(r1.status, 1);
+  assert.match(r1.stderr, /FAMILY_CAP_EXCEEDED/);
+
+  const r2 = spawnSync(process.execPath, [CLI_PATH, "--from-file", okLog, "--registry", overReg, "--repo-root", REPO_ROOT], {
+    encoding: "utf8",
+  });
+  assert.equal(r2.status, 1);
+  assert.match(r2.stderr, /FAMILY_CAP_EXCEEDED/);
 });

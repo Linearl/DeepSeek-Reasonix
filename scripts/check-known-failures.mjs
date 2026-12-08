@@ -61,7 +61,7 @@ function entryKey(entry) {
   return `${entry.package}\x00${entry.test ?? ""}`;
 }
 
-/** 加载登记清单：缺文件/坏 JSON fail-closed（宁可报错不可静默放行）。 */
+/** 加载登记清单：缺文件/坏 JSON/非法 family_caps fail-closed（宁可报错不可静默放行）。 */
 export function loadRegistry(path = DEFAULT_REGISTRY) {
   let raw;
   try {
@@ -85,7 +85,69 @@ export function loadRegistry(path = DEFAULT_REGISTRY) {
     if (seen.has(key)) throw new Error(`known-failures registry duplicate entry: ${key.replace("\x00", " :: ")}`);
     seen.set(key, entry);
   }
-  return { entries, seen };
+  let familyCaps = null;
+  if (parsed.family_caps !== undefined) {
+    if (!parsed.family_caps || typeof parsed.family_caps !== "object" || Array.isArray(parsed.family_caps)) {
+      throw new Error(`known-failures registry "family_caps" must be an object`);
+    }
+    familyCaps = new Map();
+    for (const [family, cap] of Object.entries(parsed.family_caps)) {
+      if (!family.trim() || !Number.isInteger(cap) || cap < 0) {
+        throw new Error(`known-failures registry invalid family_caps entry "${family}": ${JSON.stringify(cap)}`);
+      }
+      familyCaps.set(family, cap);
+    }
+  }
+  return { entries, seen, familyCaps };
+}
+
+/**
+ * 族上限棘轮校验（tl2104，遵循「已知遗留写成上限+新增即红」纪律）：
+ * 清单声明 family_caps 时，每条活跃登记必须归属已声明族，且各族实有条目数不得超过
+ * family_caps 上限；超限/未声明族/漏标族一律 fail-closed 拦截。
+ */
+export function validateFamilyCaps(registry) {
+  const counts = new Map();
+  const issues = [];
+  if (!registry.familyCaps) {
+    return { ok: true, issues, counts };
+  }
+  for (const entry of registry.entries) {
+    if (typeof entry.family !== "string" || !entry.family.trim()) {
+      issues.push({ code: "MISSING_FAMILY", entry, reason: `entry missing required "family" tag while family_caps is enforced` });
+      continue;
+    }
+    if (!registry.familyCaps.has(entry.family)) {
+      issues.push({
+        code: "UNDECLARED_FAMILY",
+        entry,
+        reason: `family "${entry.family}" is not declared in family_caps`,
+      });
+      continue;
+    }
+    counts.set(entry.family, (counts.get(entry.family) ?? 0) + 1);
+  }
+  for (const [family, cap] of registry.familyCaps.entries()) {
+    const count = counts.get(family) ?? 0;
+    if (count > cap) {
+      issues.push({
+        code: "FAMILY_CAP_EXCEEDED",
+        entry: null,
+        family,
+        reason: `family "${family}" has ${count} entries, exceeding cap ${cap}`,
+      });
+    }
+  }
+  return { ok: issues.length === 0, issues, counts };
+}
+
+function formatFamilyCapsSummary(registry, counts) {
+  if (!registry.familyCaps) return "";
+  const parts = [];
+  for (const [family, cap] of registry.familyCaps.entries()) {
+    parts.push(`${family}:${counts.get(family) ?? 0}/${cap}`);
+  }
+  return parts.join(",");
 }
 
 /**
@@ -288,6 +350,19 @@ function main(argv) {
     process.exitCode = EXIT_USAGE;
     return;
   }
+  const capCheck = validateFamilyCaps(registry);
+  if (!capCheck.ok) {
+    for (const issue of capCheck.issues) {
+      const label = issue.entry ? formatFailure(issue.entry) : `family:${issue.family ?? "?"}`;
+      process.stderr.write(`  ${issue.code}  ${label}: ${issue.reason}\n`);
+    }
+    process.stderr.write(
+      `check-known-failures: ${capCheck.issues.length} family cap check(s) failed — keep entries within declared family_caps\n`,
+    );
+    process.exitCode = EXIT_UNREGISTERED;
+    return;
+  }
+  const capsSummary = formatFamilyCapsSummary(registry, capCheck.counts);
   const shouldValidateLocations =
     validateOnly || (!skipLocationValidation && (explicitRepoRoot || resolve(registryPath) === DEFAULT_REGISTRY));
   if (shouldValidateLocations) {
@@ -304,7 +379,10 @@ function main(argv) {
       return;
     }
     if (validateOnly) {
-      process.stdout.write(`check-known-failures: all ${registry.entries.length} registry entries statically matched under ${resolve(repoRoot)}\n`);
+      const capSuffix = capsSummary ? ` (family_caps=${capsSummary})` : "";
+      process.stdout.write(
+        `check-known-failures: all ${registry.entries.length} registry entries statically matched under ${resolve(repoRoot)}${capSuffix}\n`,
+      );
       return;
     }
   }
@@ -330,8 +408,9 @@ function main(argv) {
     process.stdout.write(`  RECOVERED (candidate for retirement): ${label} registered=${entry.registered ?? "?"} source=${entry.source ?? "?"}\n`);
   }
   if (skippedLines) process.stdout.write(`  (ignored ${skippedLines} non-JSON line(s))\n`);
+  const capField = capsSummary ? ` family_caps=${capsSummary}` : "";
   process.stdout.write(
-    `  summary: registered_fail=${registered.length} unregistered_fail=${unregistered.length} recovered=${recovered.length} registry=${registry.entries.length}\n`,
+    `  summary: registered_fail=${registered.length} unregistered_fail=${unregistered.length} recovered=${recovered.length} registry=${registry.entries.length}${capField}\n`,
   );
   if (unregistered.length) {
     for (const failure of unregistered) process.stderr.write(`  UNREGISTERED_FAIL  ${formatFailure(failure)}\n`);
