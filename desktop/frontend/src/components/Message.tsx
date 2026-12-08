@@ -118,6 +118,9 @@ function imSourceLabel(source: ImSourceMessage, t: ReturnType<typeof useT>): str
 // the task 258 import surface where callers already expect it.
 import { MergedMessageBody, parseMergedMessage } from "./MergedMessageCard";
 export { parseMergedMessage, type MergedMessage } from "./MergedMessageCard";
+// tl2124 面 C: 跨会话卡正文接技能徽章——与用户消息行同一渲染半边（组件由
+// steer/合并面共享，见 InvocationRichText.tsx 头注）。
+import { InvocationRichText } from "./InvocationRichText";
 
 function mergeDisplayAttachments(existing: DisplayAttachment[], incoming: DisplayAttachment[]): DisplayAttachment[] {
   if (incoming.length === 0) return existing;
@@ -271,7 +274,19 @@ export const UserMessage = memo(function UserMessage({
   // Task 258: fold a drain-merged injection into "合并消息 ×N" + expandable
   // per-original segments (null for every ordinary user message).
   const mergedMessage = useMemo(() => (imSource ? null : parseMergedMessage(displayText)), [imSource, displayText]);
-  const invocationSegments = imSource ? [] : invocationSegmentsFromMessage(displayText, submitText, invocationMetadata);
+  // tl2124: cross-session cards join the badge rail. The historical
+  // `imSource ? []` short-circuit (19d580ccda8, 2026-07-12) predates tl1947's
+  // metadata-whitelisted fallback; its motive was the OLD extractor's
+  // display/submit pairing, which never held on forwarded bodies (the forward
+  // carries no structured submit — pairing it would have re-introduced the
+  // misfire the guard prevented). The改造 drops submitText ONLY on the
+  // imSource face: without a pairing the extractor takes the fallback path,
+  // which badges a leading slash token ONLY when its name exists in the
+  // invocation metadata map — a forwarded body starting with a path or an
+  // unknown token stays plain text, so the old guard's misfire concern is
+  // covered by the whitelist instead of a blanket clear. The non-imSource
+  // face keeps its submitText pairing byte-identically (tl1947 surface).
+  const invocationSegments = invocationSegmentsFromMessage(displayText, imSource ? undefined : submitText, invocationMetadata);
   const hasInvocationSegments = invocationSegments.some((segment) => segment.type === "invocation");
   const sourceLabel = imSource ? imSourceLabel(imSource, t) : "";
   const sentAt = createdAt === undefined ? null : messageDate(createdAt);
@@ -598,7 +613,11 @@ export const UserMessage = memo(function UserMessage({
                 </div>
               ) : (
                 <div className="im-source-card__text">
-                  {displayText}
+                  {/* tl2124 面 C: 跨会话卡正文接技能徽章——与用户消息行同一
+                      提取器/徽章（758 one-text-one-presentation 扩展到徽章）。
+                      no-badge 时 InvocationRichText 原样返回文本，DOM 不变；
+                      705 折叠态的摘要条预览行保持纯文本（折叠摘要不徽章）。 */}
+                  <InvocationRichText text={displayText} />
                   {collabFoldCandidate && collabFoldExpanded && (
                     <button
                       type="button"

@@ -198,12 +198,69 @@ console.log("── 面 B：合并消息卡展开分段（MergedMessageBody，tl
   ok(userBadges.length === 1, "B4 UserMessage 合并轨展开分段徽章同款（258 载体）");
 }
 
+console.log("── 面 C：imSource 跨会话面（Message.tsx 卡 + SteerCollabCard）────────");
+{
+  // tl2108 同构的跨会话投递文本（Go sessionCollabDeliveryText stamping），
+  // 正文带技能指令。
+  const FROM_ID = "sc_aaaa1111bbbb2222cccc3333";
+  const TO_ID = "sc_dddd4444eeee5555ffff6666";
+  const COLLAB_WITH_SKILL = [
+    "[跨会话消息] 来自 contact_id=" + FROM_ID + " → 发至 contact_id=" + TO_ID + " (hop=1)",
+    "",
+    "/code-reviewer 帮我审查一下",
+    "",
+    "---",
+    "会话线程：threadId=msg_01",
+    "回复方式：完成后用 talk_to_session 回信到 contact_id=" + FROM_ID + "，hop 传 2。",
+  ].join("\n");
+  const IM_ENVELOPE_WITH_SKILL = [
+    "[[reasonix-im]]",
+    "provider=collab",
+    "sender=" + FROM_ID,
+    "chat=" + TO_ID,
+    "[[/reasonix-im]]",
+    "/code-reviewer 信封正文也接徽章",
+  ].join("\n");
+
+  // C1 验收③：collab 形态跨会话转发含技能 → 徽章渲染在卡内。
+  const { UserMessage } = await import("../components/Message");
+  await render(<UserMessage id="u-tl2124c" text={COLLAB_WITH_SKILL} />);
+  const cardBadge = document.querySelector(".im-source-card .im-source-card__text .invocation-display--message.invocation-display--skill");
+  ok(cardBadge !== null, "C1 collab 转发含 /code-reviewer → 卡内徽章渲染");
+  ok((cardBadge?.querySelector(".invocation-display__name")?.textContent ?? "") === "Code Reviewer", "C1 徽章名 Code Reviewer");
+  ok((document.querySelector(".im-source-card__text")?.textContent ?? "").includes("帮我审查一下"), "C1 徽章不吞正文");
+  ok(document.querySelector(".im-source-card__head") !== null, "C1 卡头（IM 来源标识）形态不变");
+
+  // C2 [[reasonix-im]] 信封形态同面。
+  await render(<UserMessage id="u-tl2124c2" text={IM_ENVELOPE_WITH_SKILL} />);
+  ok(document.querySelector(".im-source-card .im-source-card__text .invocation-display--message.invocation-display--skill") !== null,
+    "C2 [[reasonix-im]] 信封形态徽章同款");
+
+  // C3 破坏即红对偶：白名单守卫——正文路径形态/未知命令不出徽章（原清空
+  // 守卫的误判担忧由白名单承接，而非全面清空）。
+  await render(<UserMessage id="u-tl2124c3" text={"[跨会话消息] 来自 contact_id=" + FROM_ID + " → 发至 contact_id=" + TO_ID + "\n/usr/local/bin/tool --flag"} />);
+  ok(document.querySelector(".im-source-card .invocation-display") === null, "C3 正文路径形态 → 纯文本（白名单承接原守卫职责）");
+
+  // C4 SteerCollabCard 面（↪ 面的跨会话卡）：同一投递文本同一呈现。
+  await render(<SteerCard id="tl2124c4" text={`${STEER_NOTICE_PREFIX}${COLLAB_WITH_SKILL}`} />);
+  const steerCardBadge = document.querySelector(".im-source-card--steer .im-source-card__text .invocation-display--message.invocation-display--skill");
+  ok(steerCardBadge !== null, "C4 ↪ 面跨会话卡徽章同款（758 两实体一致）");
+  ok(document.querySelector(".im-source-card--steer .msg-merged") === null, "C4 collab 卡不吞合并折叠轨");
+
+  // C5 tl1947 用户消息行守护不回归（徽章照旧 + 无提交配对不受面 C 影响）。
+  await render(<UserMessage id="u-tl2124c5" text="/code-reviewer" submitText="/code-reviewer" />);
+  ok(document.querySelector(".msg__rich-text .invocation-display--message.invocation-display--skill") !== null,
+    "C5 tl1947 用户消息行徽章不回归（submit === display 路径）");
+  await render(<UserMessage id="u-tl2124c5b" text="普通用户消息，无技能" submitText="普通用户消息，无技能" />);
+  ok(document.querySelector(".msg__rich-text .invocation-display") === null, "C5 普通用户消息无徽章（零回退）");
+}
+
 try {
   if (liveRoot) {
     await act(async () => { liveRoot!.unmount(); });
   }
 } catch { /* harness teardown */ }
 
-console.log(`\n面 A: ${passed} checks passed, ${failed} failed`);
+console.log(`\ntl2124 三面: ${passed} checks passed, ${failed} failed`);
 if (failed > 0) process.exit(1);
 assert.ok(true);

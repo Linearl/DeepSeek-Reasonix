@@ -128,7 +128,10 @@ function SteerCollabCard({ source, foldable = true }: { source: CollabImSourceMe
         </div>
       ) : (
         <div className="im-source-card__text">
-          {source.text}
+          {/* tl2124 面 C: ↪ 面的跨会话卡正文接同一徽章轨——Message.tsx 卡与
+              本卡共用同一投递文本同一呈现（758 规则），徽章提取器/白名单
+              契约也一致。 */}
+          <InvocationRichText text={source.text} />
           {foldCandidate && (
             <button
               type="button"
