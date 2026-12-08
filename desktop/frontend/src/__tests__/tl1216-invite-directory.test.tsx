@@ -65,7 +65,7 @@ const bindings: ChannelChatBindings = {
   async ChannelInvite(ref, contactIDs) { return { ...chMine }; },
   async ChannelRemoveMember(ref, contactID) { return { ...chMine }; },
   async ChannelSetDeputy(ref, contactID) { return { ...chMine }; },
-  async ChannelUnsetDeputy(ref) { return { ...chMine }; },
+  async ChannelSetHumanMuted(ref, muted) { return { ...chMine }; },
   async ChannelCancelFromHuman(ref, messageID) { return { messageId: messageID, channel: ref, cancelledAt: 1, cancelledQueued: 0, alreadyDelivered: 0, alreadyCancelled: false }; },
   async ListAddressableSessions() {
     calls.push({ name: "ListAddressableSessions", args: [] });

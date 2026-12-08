@@ -6972,6 +6972,10 @@ export const zhTW: Record<DictKey, string> = {
   "collabGroup.chat.deputyBadge": "副管理員",
   "collabGroup.chat.setDeputy": "設為副管理員",
   "collabGroup.chat.unsetDeputy": "撤銷副管理員",
+  // tl2099: 人類免擾開關（Agent 建群預設開；詳情抽屜可關=恢復通知）。
+  "collabGroup.chat.humanMutedOn": "免擾：開",
+  "collabGroup.chat.humanMutedOff": "免擾：關",
+  "collabGroup.chat.humanMutedHint": "開啟後該群訊息不產生通知；點開群聊仍可查看全部記錄。",
   // tl1406：human 群未設副管理員時未 @ 發言零投遞——發送後的如實提示（Q3）。
   "collabGroup.chat.deputylessHint": "本群未設副管理員：這條訊息不會推送給任何會話（成員仍可在歷史中查看）。可在成員列表設為副管理員後重發，或直接 @ 具體成員。",
   // tl1564：任務分配卡（tl1406 確定性定向投遞的訊息，氣泡同位換裝）——

@@ -52,6 +52,11 @@ const (
 var forkCollabToolNames = []string{
 	"adopt_session_version",
 	"channel_cancel",
+	// tl2099（20261208）：副管理员建群+副管理员分配两面——随注册进
+	// forkCollabToolNames（channel_invite tl1721 同款：新工具交付即须可查，
+	// boot 诊断身份门禁全量首跑即报 missing）。
+	"channel_create",
+	"channel_set_deputy",
 	// tl1721 补登记（20261129 预存红修复）：channel_invite 交付时漏进本清单，
 	// boot 诊断身份门禁全量首跑即报 missing。
 	"channel_invite",

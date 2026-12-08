@@ -49,7 +49,7 @@ const bindings: ChannelChatBindings = {
   async ChannelInvite(_ref, _contactIDs) { return { ...chMine }; },
   async ChannelRemoveMember(_ref, _contactID) { return { ...chMine }; },
   async ChannelSetDeputy(_ref, _contactID) { return { ...chMine }; },
-  async ChannelUnsetDeputy(_ref) { return { ...chMine }; },
+  async ChannelSetHumanMuted(_ref, _muted) { return { ...chMine }; },
   async ChannelDissolveForHuman(_ref) {},
   async ChannelCancelFromHuman(_ref, messageID) { return { messageId: messageID, channel: _ref, cancelledAt: 1, cancelledQueued: 0, alreadyDelivered: 0, alreadyCancelled: false }; },
   async ListAddressableSessions() { return []; },

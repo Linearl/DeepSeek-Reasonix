@@ -392,3 +392,145 @@ func (t channelInviteTool) Execute(_ context.Context, args json.RawMessage) (str
 	})
 	return string(out), nil
 }
+
+// ── channel_create (tl2099 方案①: the deputy founds a group) ─────────────
+
+type channelCreateTool struct{ cfg SessionCollabConfig }
+
+// NewChannelCreateTool builds the agent-side founding entry (tl2099): a
+// deputy-manager Agent may create a new group on its own. The human is the
+// fixed owner of every agent-founded group (方案② 零新权限模型) and the group
+// starts human-muted (方案③ 建群默认免扰开 — the human still sees everything
+// on open).
+func NewChannelCreateTool(cfg SessionCollabConfig) tool.Tool { return channelCreateTool{cfg: cfg} }
+
+func (channelCreateTool) Name() string { return "channel_create" }
+
+func (channelCreateTool) Description() string {
+	return "Create a new chat channel as a deputy manager (tl2099): eligibility = you must CURRENTLY be the deputy of at least one human-owned channel (channel_list deputyId) — anyone else is refused. The new group is founded with the human (human:local) as its OWNER (they can open and read the full history), you as the DEPUTY by default (or the member you name in deputy), and human notifications muted by default (the human opens the group to read; un-muting is the human's drawer switch). Members are the session contact ids you list (you are always added); the deputy must be one of them. After creation you can re-assign the deputy with channel_set_deputy and coordinate work there with channel_send/channel_read. Experimental."
+}
+
+func (channelCreateTool) Schema() json.RawMessage {
+	return json.RawMessage(`{"type":"object","properties":{"name":{"type":"string","description":"Channel name (unique)."},"topic":{"type":"string","description":"Optional topic."},"members":{"type":"array","items":{"type":"string"},"description":"Session contact ids to add as members (you are always added yourself)."},"deputy":{"type":"string","description":"Session contact id to appoint as deputy (must be in members; default = yourself)."},"hourlyLimit":{"type":"integer","description":"Hourly message cap (default 30)."}},"required":["name"]}`)
+}
+
+func (channelCreateTool) ReadOnly() bool { return false }
+
+func (t channelCreateTool) Execute(_ context.Context, args json.RawMessage) (string, error) {
+	var p struct {
+		Name        string   `json:"name"`
+		Topic       string   `json:"topic"`
+		Members     []string `json:"members"`
+		Deputy      string   `json:"deputy"`
+		HourlyLimit int      `json:"hourlyLimit"`
+	}
+	if err := json.Unmarshal(args, &p); err != nil {
+		return "", fmt.Errorf("invalid args: %w", err)
+	}
+	if strings.TrimSpace(p.Name) == "" {
+		return "", fmt.Errorf("channel_create: name is required")
+	}
+	caller := t.cfg.currentContactID()
+	if caller == "" {
+		return "", fmt.Errorf("channel_create: no session identity — call from a registered session")
+	}
+	if caller == collabchannel.HumanLocal {
+		return "", fmt.Errorf("channel_create: %s founds groups from the desktop UI, not through this tool", collabchannel.HumanLocal)
+	}
+	store, err := channelStore(t.cfg)
+	if err != nil {
+		return "", err
+	}
+	defer store.Close()
+	// 方案① 建群资格（入口校验，测试钉死）：调用者当前是某 human 群的副
+	// 管理员才可建群；否则给出已存在的下一步（human 群主在详情抽屉任命）。
+	eligible, err := store.ContactIsDeputyOfHumanChannel(caller)
+	if err != nil {
+		return "", err
+	}
+	if !eligible {
+		return "", fmt.Errorf("channel_create: %s is not the deputy of any human-owned channel — group founding needs that credential; ask the human owner to appoint you in a channel's detail drawer (设为副管理员) first", caller)
+	}
+	trimmed := make([]string, 0, len(p.Members))
+	for _, m := range p.Members {
+		if m = strings.TrimSpace(m); m != "" && m != collabchannel.HumanLocal {
+			trimmed = append(trimmed, m)
+		}
+	}
+	// 方案②：deputy=入参（缺省=建群者自任，Store 落默认）；派他必须是群内
+	// 会话成员（Store 校验，错误文案给出已存在的下一步）。
+	created, err := store.CreateChannelAsDeputy(p.Name, p.Topic, p.HourlyLimit, caller, p.Deputy, trimmed...)
+	if err != nil {
+		return "", err
+	}
+	out, _ := json.Marshal(map[string]any{
+		"channel":    created.ID,
+		"name":       created.Name,
+		"ownerId":    created.OwnerID,
+		"deputyId":   created.DeputyID,
+		"members":    created.Members,
+		"humanMuted": created.HumanMuted,
+		"note":       "founded with the human as owner and you as deputy (default self-appointment); human notifications start muted — the human can read everything by opening the group",
+	})
+	return string(out), nil
+}
+
+// ── channel_set_deputy (tl2099 方案②: the deputy assigns the deputy seat) ─
+
+type channelSetDeputyTool struct{ cfg SessionCollabConfig }
+
+// NewChannelSetDeputyTool exposes the deputy-assignment calling surface to
+// sessions (tl2099 方案②: SetDeputy 无 actor 校验，只需暴露调用面 — the user
+// ruling keeps the zero-new-permission model: the store check (human-owned
+// channel, target is a session member) is the whole gate; WHO calls carries no
+// extra credential).
+func NewChannelSetDeputyTool(cfg SessionCollabConfig) tool.Tool {
+	return channelSetDeputyTool{cfg: cfg}
+}
+
+func (channelSetDeputyTool) Name() string { return "channel_set_deputy" }
+
+func (channelSetDeputyTool) Description() string {
+	return "Appoint the deputy manager of a human-owned chat channel (tl2099 方案②): replaces the current deputy (re-appointment = replacement, same as the desktop panel). The target must be a session MEMBER of that channel (never the human, never the owner); the channel must be human-owned (agent-founded groups qualify — the human is their owner). No caller credential is required by design (zero new permission model): coordinate with your human before re-assigning someone else's group. The deputy gains the invite permission. Experimental."
+}
+
+func (channelSetDeputyTool) Schema() json.RawMessage {
+	return json.RawMessage(`{"type":"object","properties":{"channel":{"type":"string","description":"Channel name or id."},"contact":{"type":"string","description":"Session contact id to appoint as deputy (must be a session member of the channel)."}},"required":["channel","contact"]}`)
+}
+
+func (channelSetDeputyTool) ReadOnly() bool { return false }
+
+func (t channelSetDeputyTool) Execute(_ context.Context, args json.RawMessage) (string, error) {
+	var p struct {
+		Channel string `json:"channel"`
+		Contact string `json:"contact"`
+	}
+	if err := json.Unmarshal(args, &p); err != nil {
+		return "", fmt.Errorf("invalid args: %w", err)
+	}
+	if strings.TrimSpace(p.Channel) == "" {
+		return "", fmt.Errorf("channel_set_deputy: channel is required")
+	}
+	if strings.TrimSpace(p.Contact) == "" {
+		return "", fmt.Errorf("channel_set_deputy: contact is required (a session member of the channel)")
+	}
+	if p.Contact == collabchannel.HumanLocal {
+		return "", fmt.Errorf("channel_set_deputy: %s cannot be the deputy (deputies are conversations)", collabchannel.HumanLocal)
+	}
+	store, err := channelStore(t.cfg)
+	if err != nil {
+		return "", err
+	}
+	defer store.Close()
+	updated, err := store.SetDeputy(p.Channel, p.Contact)
+	if err != nil {
+		return "", err
+	}
+	out, _ := json.Marshal(map[string]any{
+		"channel":  updated.ID,
+		"name":     updated.Name,
+		"deputyId": updated.DeputyID,
+		"note":     "deputy appointed (re-appointment replaces the previous one); the deputy carries the invite permission",
+	})
+	return string(out), nil
+}
