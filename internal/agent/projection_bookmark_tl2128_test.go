@@ -431,6 +431,27 @@ func TestTl2128RecoveryRefusesWithoutValidBookmark(t *testing.T) {
 	}
 }
 
+// 验收4 sidecar 口径补面：kind 行在包装层——同一裸摘要的 SummaryHash 不因
+// kind 改变（summaryContentHash(raw) 口径不变），unwrap 往返三形态等值。
+func TestTl2128SummaryHashStableAcrossKind(t *testing.T) {
+	for _, tc := range []struct{ name, kind, digest string }{
+		{"full", SummaryKindFull, "the digest body"},
+		{"range", SummaryKindRange, "- note #5"},
+		{"legacy", "", "old digest"},
+	} {
+		m := formatSummaryMessage(tc.kind, tc.digest)
+		if got := unwrapSummaryText(m); got != tc.digest {
+			t.Fatalf("%s unwrap = %q, want %q", tc.name, got, tc.digest)
+		}
+	}
+	raw := "shared raw digest"
+	a := summaryContentHash(unwrapSummaryText(formatSummaryMessage(SummaryKindFull, raw)))
+	b := summaryContentHash(unwrapSummaryText(formatSummaryMessage(SummaryKindRange, raw)))
+	if a != b || a != summaryContentHash(raw) {
+		t.Fatalf("summary hash drifted across kind: %q vs %q vs raw %q", a, b, summaryContentHash(raw))
+	}
+}
+
 // 验收1 补面（恢复保全链）：body=[sys][full][note(kind=range)] 链形态失配时，
 // 重建体保留整条摘要链（笔记段覆盖不丢），锚点=最新全量摘要。
 func TestTl2128RecoveryKeepsWholeSummaryChain(t *testing.T) {
