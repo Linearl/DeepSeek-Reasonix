@@ -128,7 +128,7 @@ const PRE_REPAIR_BACKUPS: PreRepairBackupView[] = [
   },
 ];
 
-const mockApp: Partial<AppBindings> = {
+const mockApp = {
   ListHistorySessions: async () => ({ items: [], nextCursor: "", partial: false, staleCursor: false }),
   SearchHistoryContent: async () => ({ items: [], nextCursor: "", partial: false, staleCursor: false, status: { indexed: 0, total: 0, pending: 0 } }),
   WorkflowRunsSnapshot: async () => [],
@@ -141,11 +141,10 @@ const mockApp: Partial<AppBindings> = {
         trashed: dirs.length,
         trashedBytes: 4096,
         staged: 0,
-        stagedDir: "",
         skipped: 0,
         failed: 0,
         results: dirs.map((dir) => ({ dir, label: "sample", bytes: 4096, status: "trashed" })),
-      });
+      } as unknown as PreRepairBatchCleanupView);
     }),
   SessionV5StoreAvailable: async () => false,
   SessionV5StoreLocation: async () => "",
@@ -189,11 +188,11 @@ const mockApp: Partial<AppBindings> = {
         errors: [],
       });
     }),
-};
+} as unknown as AppBindings;
 
 window.go = {
   main: {
-    App: new Proxy(mockApp as AppBindings, {
+    App: new Proxy(mockApp, {
       get(target, prop) {
         if (typeof prop !== "string") return undefined;
         return (target as unknown as Record<string, unknown>)[prop] ?? (async () => undefined);
