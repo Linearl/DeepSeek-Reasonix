@@ -45344,6 +45344,11 @@ button.statusbar__mcp:focus-visible {
   background: var(--bg-elevated, var(--bg));
   box-shadow: var(--shadow-2);
 }
+/* tl2097: 左栏右键菜单测试定位钩子——样式全由 .channel-chat__menu 承载（同挂双类），
+   本规则只作类契约的真实定义锚，勿在此加视觉属性。 */
+.channel-chat__listmenu {
+  min-width: 96px;
+}
 .channel-chat__menu button {
   border: none;
   background: transparent;
