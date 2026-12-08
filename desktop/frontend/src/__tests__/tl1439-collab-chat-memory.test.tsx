@@ -120,7 +120,6 @@ const channelTail: CollabChannelMessageView[] = [
       ChannelInvite: () => Promise.reject(new Error("not wired")),
       ChannelRemoveMember: () => Promise.reject(new Error("not wired")),
       ChannelSetDeputy: () => Promise.reject(new Error("not wired")),
-      ChannelUnsetDeputy: () => Promise.reject(new Error("not wired")),
       ChannelCancelFromHuman: () => Promise.reject(new Error("not wired")),
     },
   },
