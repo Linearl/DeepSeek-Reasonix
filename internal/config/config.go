@@ -691,6 +691,16 @@ func (c *Config) DesktopBeaconUsageSignals() bool {
 	return c.Desktop.ExperimentalBeaconUsageSignals
 }
 
+// DesktopDevNotifications reports whether the tl2116 NAS developer
+// notifications and polls randomized polling channel is armed. Ships
+// default-off (铁律 2); nil or absent config always returns false.
+func (c *Config) DesktopDevNotifications() bool {
+	if c == nil {
+		return false
+	}
+	return c.Desktop.ExperimentalDevNotifications
+}
+
 // CompactionParallelEnabled reports whether chunked compaction may run its
 // fragments in parallel (task 265). Nil means on: the feature predates its
 // switch, so an unconfigured config keeps today's behaviour.

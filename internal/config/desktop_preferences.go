@@ -492,6 +492,11 @@ type DesktopConfig struct {
 	// shipped and the beacon channel is byte-identical to tl2064. Also gated by
 	// BeaconTelemetry and all tl1998 fail-closed opt-out channels.
 	ExperimentalBeaconUsageSignals bool     `toml:"experimental_beacon_usage_signals"`
+	// ExperimentalDevNotifications gates the tl2116 NAS developer notifications
+	// and polls randomized polling channel. Ships OFF (铁律 2 新特性默认关;
+	// experimental tier to be assigned by rx). When off, zero polling requests
+	// are scheduled or issued.
+	ExperimentalDevNotifications bool `toml:"experimental_dev_notifications"`
 	ProviderAccess                 []string `toml:"provider_access"`    // desktop-only list of provider entries shown in Settings > Model > Access
 	SessionExperience              string   `toml:"session_experience"` // standard|deep; canonical desktop transcript experience
 	ExpandThinking                 bool     `toml:"expand_thinking"`    // deprecated compatibility alias: true maps to auto

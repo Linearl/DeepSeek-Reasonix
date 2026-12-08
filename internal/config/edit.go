@@ -445,6 +445,13 @@ func (c *Config) SetDesktopBeaconUsageSignals(enabled bool) error {
 	return nil
 }
 
+// SetDesktopDevNotifications sets whether the desktop polls the tl2116 NAS
+// developer notifications and polls endpoints. Default off.
+func (c *Config) SetDesktopDevNotifications(enabled bool) error {
+	c.Desktop.ExperimentalDevNotifications = enabled
+	return nil
+}
+
 // SetDesktopUpdateChannel is retained for pre-single-channel Wails clients.
 // Clearing the legacy field keeps the next canonical write channel-free.
 func (c *Config) SetDesktopUpdateChannel(_ string) error {
