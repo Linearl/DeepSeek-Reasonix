@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"reasonix/internal/memory"
+	"reasonix/internal/unfiled"
 )
 
 // 任务 801（决策模式提取 MVP）测试。验收标准（方案文档 Phase 1）：
@@ -354,5 +355,87 @@ func TestDecisionExtractCorruptStateRecovers(t *testing.T) {
 	var state decisionExtractState
 	if err := json.Unmarshal(raw, &state); err != nil {
 		t.Fatalf("state file must be rewritten as valid JSON: %v", err)
+	}
+}
+
+// tl2089 验收10 破坏即红：「宿主块 + 短真人提问」的组合记录，候选文本只含
+// 真人部分（不含宿主外壳/附件说明），且仍能命中候选。修复前必红——旧实现
+// 整条过长度门/命中的是宿主文本里的 "do not "，产出要么为零、要么整条含
+// 宿主说明（实证物证 decision-the-app-updated-and-a74554.md 同类）。
+func TestDecisionExtractCombinedRecordKeepsRealQuestion(t *testing.T) {
+	cases := []struct {
+		name string
+		raw  string // 整条 user 记录文本
+		want string // 期望产出的真人原文
+	}{
+		{
+			name: "reasoning-language 包裹",
+			raw:  "<reasoning-language>\n必须使用简体中文书写全部可见思考文本。\n</reasoning-language>\n不对，先查一下再改，别直接动配置",
+			want: "不对，先查一下再改，别直接动配置",
+		},
+		{
+			name: "Referenced context 附件拼装",
+			raw:  "Referenced context: /tmp/shot.png\nLook at the image directly; do not OCR or read the file unless the user asks.\n不对，搜索以后你要点击一下才会跳转啊，不能只输入",
+			want: "不对，搜索以后你要点击一下才会跳转啊，不能只输入",
+		},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			sessions := t.TempDir()
+			transcript := writeSession(t, sessions, "comb.jsonl", userLine(tc.raw))
+			memDir := t.TempDir()
+			store := memory.Store{Dir: filepath.Join(memDir, "project"), GlobalDir: filepath.Join(memDir, "global")}
+			a := decisionTestAgent(t, transcript, store, true)
+			if err := a.extractDecisionPatterns(); err != nil {
+				t.Fatalf("extractDecisionPatterns: %v", err)
+			}
+			saved := store.List()
+			if len(saved) != 1 {
+				t.Fatalf("combined record must yield exactly the real question, got %d: %+v", len(saved), saved)
+			}
+			if !strings.Contains(saved[0].Body, tc.want) {
+				t.Fatalf("candidate must contain the real question %q, got:\n%s", tc.want, saved[0].Body)
+			}
+			// 候选文本不得夹带宿主外壳（剥离失败即红）。
+			for _, host := range []string{"reasoning-language", "Referenced context", "do not OCR", "</reasoning-language>"} {
+				if strings.Contains(saved[0].Body, host) {
+					t.Fatalf("candidate must not carry host text %q, got:\n%s", host, saved[0].Body)
+				}
+			}
+		})
+	}
+}
+
+// tl2089 验收11 模板名单单一真相源：提取链的宿主排除判定路径（stripHostBlocks
+// 剥壳 → unfiled.IsSystemPrompt 整条判定）必须覆盖 internal/unfiled 权威全集
+// 的代表样本——「unfiled 认得、提取链认不得」的分叉在此钉死。结构上无分叉：
+// 主流程 extractDecisionPatterns 直接调用 unfiled.IsSystemPrompt 本体（非抄名单），
+// unfiled 新增模板时提取链自动认得；本测试防的是判定路径被改坏（如剥壳后
+// 误放行、或有人把 IsSystemPrompt 调用移除）。
+func TestDecisionHostExclusionMatchesUnfiledAuthority(t *testing.T) {
+	samples := []struct{ name, text string }{
+		{"systemPrompts/SystemRecoveryPrompt", unfiled.SystemRecoveryPrompt},
+		{"systemPrompts/process-restarted", "The process restarted while this autopilot goal was running. Continue it from where it stopped; do not restate the plan or wait for input."},
+		{"systemPrompts/app-updated", decisionHostTemplateAppUpdated},
+		{"prefix/context-state", "<context-state>compaction state wrapper</context-state>"},
+		{"prefix/session-context", `<session-context version="1">host snapshot</session-context>`},
+		{"prefix/cross-session", "[跨会话消息] sc_abc 派单正文"},
+		{"prefix/merged", "[合并消息 ×2] 两条 inbox 折叠"},
+		{"prefix/reply-nudge", "[跨会话回信提醒] 有一封信待回"},
+	}
+	for _, tc := range samples {
+		t.Run(tc.name, func(t *testing.T) {
+			sessions := t.TempDir()
+			transcript := writeSession(t, sessions, "auth.jsonl", userLine(tc.text))
+			memDir := t.TempDir()
+			store := memory.Store{Dir: filepath.Join(memDir, "project"), GlobalDir: filepath.Join(memDir, "global")}
+			a := decisionTestAgent(t, transcript, store, true)
+			if err := a.extractDecisionPatterns(); err != nil {
+				t.Fatalf("extractDecisionPatterns: %v", err)
+			}
+			if got := len(store.List()); got != 0 {
+				t.Fatalf("unfiled-authority host sample %q must be excluded by the extraction path, got %d entries", tc.name, got)
+			}
+		})
 	}
 }
