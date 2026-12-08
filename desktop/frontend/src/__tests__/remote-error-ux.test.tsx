@@ -107,8 +107,17 @@ const detailsButton = Array.from(card?.querySelectorAll("button") ?? []).find((b
 await act(async () => {
   detailsButton?.dispatchEvent(new MouseEvent("click", { bubbles: true }));
 });
-
-const dialog = document.querySelector<HTMLElement>(".remote-connection-error-dialog");
+// tl2115: the dialog chunk is lazy now — the first mount resolves through an
+// async import, so drain the event loop until the dialog paints (the deadline
+// is a failure bound, not the success condition).
+let dialog: HTMLElement | null = null;
+for (let i = 0; i < 30; i += 1) {
+  await act(async () => {
+    await new Promise((resolve) => setTimeout(resolve, 20));
+  });
+  dialog = document.querySelector<HTMLElement>(".remote-connection-error-dialog");
+  if (dialog) break;
+}
 ok(Boolean(dialog), "key-details action opens the security dialog");
 ok(dialog?.textContent?.includes("SHA256:new") === true, "security dialog shows the presented fingerprint");
 ok(dialog?.textContent?.includes("/home/dev/.ssh/known_hosts:7") === true, "security dialog shows the conflicting known_hosts record");

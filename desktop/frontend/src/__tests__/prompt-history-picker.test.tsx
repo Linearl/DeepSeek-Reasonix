@@ -265,7 +265,8 @@ const entries = [
 
   const bridge = readFileSync(new URL("../lib/bridge.ts", import.meta.url), "utf8");
   eq(bridge.includes("SetExperimentalPromptHistoryPicker(enabled: boolean): Promise<void>;"), true, "wiring: bridge interface declares the setter");
-  eq(bridge.includes("async SetExperimentalPromptHistoryPicker() {}"), true, "wiring: dev mock implements the setter");
+  const bridgeAndMock = bridge + readFileSync(new URL("../lib/bridgeBrowserMock.ts", import.meta.url), "utf8");
+  eq(bridgeAndMock.includes("async SetExperimentalPromptHistoryPicker() {}"), true, "wiring: dev mock implements the setter (tl2117 后 mock 本体在 bridgeBrowserMock.ts)");
 
   const keyboard = readFileSync(new URL("../lib/composerKeyboard.ts", import.meta.url), "utf8");
   eq(keyboard.includes("upStartsOnlyFromEmpty?: boolean;"), true, "wiring: the eligibility option is optional (callers untouched)");

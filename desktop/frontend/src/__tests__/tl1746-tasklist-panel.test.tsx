@@ -337,7 +337,7 @@ console.log("\ntl1746 tasklist panel: overview/list behavior + lab gate + wiring
   ok(!block.includes("任務"), "keywords follow the EN+simplified convention (traditional comes from the locale title)");
 
   // 撤开关常开（1870）：deps 不再引用已删的门控 state。
-  const depsLine = appTsx.split("\n").find((l) => l.startsWith("  }, [t, paletteSessions") && l.includes("desktopPlatform]);"));
+  const depsLine = appTsx.split("\n").find((l) => l.startsWith("  }, [t, paletteSessions") && l.includes("desktopPlatform"));
   ok(Boolean(depsLine && !depsLine.includes("tasklistPanelEntryEnabled")), "useMemo deps drop tasklistPanelEntryEnabled");
 
   // 撤开关常开（1870）：boot 快照不再映射已退役的 experimentalTasklistPanel。

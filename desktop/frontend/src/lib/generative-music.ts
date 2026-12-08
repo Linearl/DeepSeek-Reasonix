@@ -1,6 +1,11 @@
 /** Token-driven generative ambient music; opt-in via the "generativeMusicPreset" localStorage key. */
-
-export type GenerativePreset = "off" | "classic" | "ethereal" | "digital" | "retro";
+import {
+  getGenerativePreset,
+  isGenerativeMusicEnabled,
+  setGenerativePreset,
+  type GenerativePreset,
+} from "./generativeMusicPref";
+export { getGenerativePreset, isGenerativeMusicEnabled, setGenerativePreset, type GenerativePreset };
 
 type NonEmptyPreset = "classic" | "ethereal" | "digital" | "retro";
 
@@ -67,32 +72,8 @@ const PRESETS: Record<NonEmptyPreset, PresetConfig> = {
 const SCALE_FREQS = [261.63, 293.66, 349.23, 392.0, 440.0, 523.25, 587.33]; // C4–D5
 const OCTAVE_FREQS = [130.81, 146.83, 174.61, 196.0, 220.0, 261.63, 293.66]; // C3–D3
 
-const PRESET_KEY = "generativeMusicPreset";
-
-function readPresetPref(): GenerativePreset {
-  if (typeof localStorage === "undefined") return "off";
-  const val = localStorage.getItem(PRESET_KEY);
-  if (val === "off" || val === "classic" || val === "ethereal" || val === "digital" || val === "retro") return val;
-  return "off";
-}
-
-function writePresetPref(pref: GenerativePreset): void {
-  if (typeof localStorage !== "undefined") {
-    localStorage.setItem(PRESET_KEY, pref);
-  }
-}
-
-export function getGenerativePreset(): GenerativePreset {
-  return readPresetPref();
-}
-
-export function setGenerativePreset(pref: GenerativePreset): void {
-  writePresetPref(pref);
-}
-
-export function isGenerativeMusicEnabled(): boolean {
-  return readPresetPref() !== "off";
-}
+const readPresetPref = getGenerativePreset;
+const writePresetPref = setGenerativePreset;
 
 class GenerativeMusicEngine {
   private ctx: AudioContext | null = null;

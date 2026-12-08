@@ -125,11 +125,31 @@ const channel = buildChannel();
 const chimeLocalAssets = process.env.REASONIX_CHIME_LOCAL_ASSETS === "1";
 
 const nodeModulePath = String.raw`[\\/]node_modules[\\/](?:\.pnpm[\\/][^\\/]+[\\/]node_modules[\\/])?`;
-const vendorReact = new RegExp(`${nodeModulePath}(?:react|react-dom)(?:[\\/]|$)`);
+const vendorReact = new RegExp(`${nodeModulePath}(?:react|react-dom|scheduler)(?:[\\/]|$)`);
 const vendorMarkdown = new RegExp(
   `${nodeModulePath}(?:react-markdown|remark-gfm|remark-math|remark-parse|remark-rehype|rehype-katex|katex|unified|vfile|hast-util-to-jsx-runtime|html-url-attributes)(?:[\\/]|$)`,
 );
 const vendorHighlight = new RegExp(`${nodeModulePath}highlight\\.js(?:[\\/]|$)`);
+
+// tl2115: KaTeX ships .woff2 + .woff + .ttf for every face; WebView2 (Chromium)
+// and modern WebKit both resolve the .woff2 entry of the src list, so the older
+// formats only add ~860 KiB of embedded dead weight. This plugin rewrites the
+// bundled katex.min.css to keep only the woff2 source of each @font-face.
+function stripRedundantKatexFonts(): Plugin {
+  return {
+    name: "strip-redundant-katex-fonts",
+    apply: "build",
+    enforce: "pre",
+    transform(code, id) {
+      if (!/[\\/]katex[\\/]dist[\\/]katex(?:\.min)?\.css(?:\?|$)/.test(id)) return null;
+      const rewritten = code
+        .replace(/,url\([^)]*\.woff\)\s*format\("woff"\)/g, "")
+        .replace(/,url\([^)]*\.ttf\)\s*format\("truetype"\)/g, "");
+      if (rewritten === code) return null;
+      return { code: rewritten, map: null };
+    },
+  };
+}
 
 // base: "./" so built asset URLs are relative. Wails serves the embedded dist from
 // the app root over the wails:// scheme, where absolute "/assets/..." URLs 404.
@@ -144,8 +164,20 @@ export default defineConfig({
   // SWC renders that graph fast enough to stay inside vite's transport timeout
   // (module-runner: `transport.timeout ?? 6e4`). Production builds keep Babel
   // so the shipped bundle is byte-for-byte what it was.
-  plugins: [useSwcTransform ? reactSwc() : react(), stripCrossorigin(), archiveHiddenSourcemaps(commit), keepDistPlaceholder()],
+  plugins: [
+    useSwcTransform ? reactSwc() : react(),
+    stripCrossorigin(),
+    stripRedundantKatexFonts(),
+    archiveHiddenSourcemaps(commit),
+    keepDistPlaceholder(),
+  ],
   base: "./",
+  // tl2115: the inline markdown worker duplicated the whole remark+katex
+  // pipeline (IIFE wrapper embeds a second copy of every vendor module).
+  // Emitting workers as ES modules lets the worker chunk share module
+  // instances with the main graph instead — it imports vendor-markdown
+  // rather than embedding a second copy of it.
+  worker: { format: "es" },
   define: {
     __BUILD_COMMIT__: JSON.stringify(commit),
     __BUILD_CHANNEL__: JSON.stringify(channel),

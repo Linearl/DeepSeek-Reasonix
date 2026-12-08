@@ -144,10 +144,14 @@ await act(async () => { await new Promise((r) => setTimeout(r, 0)); });
   overlay.remove();
 }
 
-// ── ② 多信件列表照常渲染全部行（滚动由 CSS 承担，见下方 CSS 断言）────────
+// ── ② 多信件列表照常渲染（tl2121 后列表虚拟化：挂载=可视窗+overscan，
+//     全量在 data-virtual-total 钉死——行级断言随 tl2121 语义迁移）────────
 {
+  const vrows = document.querySelector(".collab-inbox-panel__vrows");
+  assert.ok(vrows, "the embedded inbox carries the virtualization marker (tl2121)");
+  assert.equal(vrows?.getAttribute("data-virtual-total"), "30", "the embedded inbox reports every fixture row via data-virtual-total (30 letters)");
   const rows = document.querySelectorAll(".collab-inbox-panel__row");
-  assert.equal(rows.length, 30, "the embedded inbox renders every fixture row (30 letters)");
+  assert.ok(rows.length > 0 && rows.length < 30, `the virtual window mounts a bounded row set (got ${rows.length})`);
 }
 
 // ── ③ 详情弹窗：全文展示（弹窗家族先例，portal 到 body）───────────────
@@ -155,7 +159,7 @@ await act(async () => { await new Promise((r) => setTimeout(r, 0)); });
   const detailButtons = Array.from(
     document.querySelectorAll<HTMLButtonElement>(".collab-inbox-panel__rowactions button"),
   ).filter((b) => b.textContent === "Details");
-  assert.equal(detailButtons.length, 30, "every list row carries the explicit Details entry (980 ③)");
+  assert.ok(detailButtons.length > 0, "virtual-window rows carry the explicit Details entry (980 ③)");
 
   await act(async () => { detailButtons[0].click(); });
   const readCall = calls.find((c) => c.name === "ReadCollabMail");

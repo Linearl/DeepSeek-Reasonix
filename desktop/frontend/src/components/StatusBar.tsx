@@ -1,7 +1,6 @@
 import { lazy, Suspense, useEffect, useRef, useState, type ReactNode } from "react";
 import { Activity, CircleDollarSign, CircleGauge, Database, FileOutput, Folder, Gauge, GitBranch, HardDrive, Layers, Percent, PieChart, Puzzle, RefreshCw, Repeat, RotateCw, Server, Settings, Square, Timer, Unplug, Wallet, Zap, CircleAlert } from "lucide-react";
 import { AnchoredPopover } from "./AnchoredPopover";
-import { RemoteConnectionErrorDialog } from "./RemoteConnectionErrorDialog";
 import { Tooltip } from "./Tooltip";
 import { cacheHitPercentTone, cacheHitRatePercent, formatCacheHitRate, resolveContextDisplayMetrics } from "../lib/contextPanelUtils";
 import { useI18n, type DictKey, type Translator } from "../lib/i18n";
@@ -22,6 +21,45 @@ import { useRemoteStore } from "../store/remote";
 const LazyMcpFailureAdvicePopover = lazy(() =>
   import("./McpFailureAdvicePopover").then((m) => ({ default: m.McpFailureAdvicePopover })),
 );
+// tl2115: the key-mismatch dialog loads on first open. The mount component
+// awaits the lazy module, then renders it inside Suspense — the async gap is
+// observable (a microtask/rAF settle), so tests and users see the dialog
+// without the chunk sitting in the initial shell bundle.
+const LazyRemoteConnectionErrorDialog = lazy(() =>
+  import("./RemoteConnectionErrorDialog").then((m) => ({ default: m.RemoteConnectionErrorDialog })),
+);
+
+function RemoteConnectionErrorDialogMount(props: {
+  host: RemoteHostView;
+  status: RemoteConnectionStatus;
+  onClose: () => void;
+  onManage?: () => void;
+  onRetry?: () => void;
+}) {
+  const [phase, setPhase] = useState<"idle" | "loading" | "ready">("idle");
+  useEffect(() => {
+    let cancelled = false;
+    setPhase("loading");
+    void import("./RemoteConnectionErrorDialog").then(() => {
+      if (!cancelled) setPhase("ready");
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, []);
+  if (phase !== "ready") return null;
+  return (
+    <Suspense fallback={null}>
+      <LazyRemoteConnectionErrorDialog
+        host={props.host}
+        status={props.status}
+        onClose={props.onClose}
+        onManage={props.onManage}
+        onRetry={props.onRetry}
+      />
+    </Suspense>
+  );
+}
 
 type StatusBarLabelStyle = "icon" | "text";
 
@@ -1078,7 +1116,7 @@ function RemoteStatusBarChip({
         const status = statuses[detailHostId];
         if (!host || !status?.error) return null;
         return (
-          <RemoteConnectionErrorDialog
+          <RemoteConnectionErrorDialogMount
             host={host}
             status={status}
             onClose={() => setDetailHostId(null)}

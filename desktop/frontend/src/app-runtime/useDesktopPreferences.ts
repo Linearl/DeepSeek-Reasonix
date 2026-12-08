@@ -11,7 +11,7 @@ import { setSessionMonitorEnabled } from "../lib/sessionMonitor";
 import { setAutoLoadOlderEnabled } from "../lib/autoLoadOlderPreference";
 import { setCollabGuidanceMergeEnabled } from "../lib/collabGuidanceMergePreference";
 import { getTranscriptStore } from "../lib/transcriptStore";
-import { setFeedbackEnabled } from "../components/FeedbackPanel";
+import { setFeedbackEnabled } from "../lib/feedbackState";
 import type { BotRuntimeStatusView } from "../lib/types";
 import { app } from "../lib/bridge";
 import { applyPreferencesAppearance, layoutStyleFromSnapshot, synchronizeDesktopPreferences, type DesktopPreferencesSnapshot } from "./desktopPreferencesAdapter";

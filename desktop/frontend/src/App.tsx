@@ -115,9 +115,49 @@ import type { CommandOutcome } from "./lib/commandOutcome";
 import { useController, mergeSubagentLiveProgressMaps, subscribeSubagentLiveStore, subagentLiveStoreSnapshot, type Item, type SendTurnOutcome } from "./lib/useController";
 import { describeResendOutcome } from "./lib/resendFeedback";
 import { replayPendingPromptsForActiveTab } from "./lib/promptReplay";
-import { noteStageTiming, setSessionMonitorEnabled } from "./lib/sessionMonitor";
+import {
+  isSessionMonitorOpen,
+  noteStageTiming,
+  onSessionMonitorOpenChange,
+  setSessionMonitorEnabled,
+} from "./lib/sessionMonitor";
 import { reportBootFirstPaint, reportBootUiStateApplied } from "./lib/bootTimeline";
-import { FeedbackPanel, setFeedbackEnabled } from "./components/FeedbackPanel";
+import {
+  isFeedbackOpen,
+  onFeedbackOpenChange,
+  setFeedbackEnabled,
+} from "./lib/feedbackState";
+const LazyFeedbackPanel = lazy(() =>
+  import("./components/FeedbackPanel").then((m) => ({ default: m.FeedbackPanel })),
+);
+
+function FeedbackHost() {
+  const open = useSyncExternalStore(
+    (cb) => onFeedbackOpenChange(() => cb()),
+    isFeedbackOpen,
+    () => false,
+  );
+  if (!open) return null;
+  return (
+    <Suspense fallback={null}>
+      <LazyFeedbackPanel />
+    </Suspense>
+  );
+}
+
+function SessionMonitorHost() {
+  const open = useSyncExternalStore(
+    (cb) => onSessionMonitorOpenChange(() => cb()),
+    isSessionMonitorOpen,
+    () => false,
+  );
+  if (!open) return null;
+  return (
+    <Suspense fallback={null}>
+      <SessionMonitorPanel />
+    </Suspense>
+  );
+}
 import { DecisionAckRow } from "./components/DecisionAckRow";
 // 任务 856 ①：信件/群聊两面板的挂载与入口合一进 CollabHubPanel；App 侧仅
 // 保留未读徽标 hook（320 遗留 #1 接线）。设置页副入口仍直接调
@@ -193,7 +233,20 @@ import { FORK_CHANGELOG_URL } from "./lib/forkLinks";
 import { formatActionError } from "./lib/actionErrors";
 import { installNoticeEventArchive } from "./lib/notifyArchive";
 import { useConfigLoadWarnings } from "./lib/useConfigLoadWarnings";
-import { generativeMusic, isGenerativeMusicEnabled } from "./lib/generative-music";
+import { isGenerativeMusicEnabled } from "./lib/generativeMusicPref";
+type GenerativeMusicModule = typeof import("./lib/generative-music");
+let generativeMusicMod: GenerativeMusicModule | null = null;
+let generativeMusicPromise: Promise<GenerativeMusicModule> | null = null;
+function loadGenerativeMusic(): Promise<GenerativeMusicModule> {
+  if (generativeMusicMod) return Promise.resolve(generativeMusicMod);
+  if (!generativeMusicPromise) {
+    generativeMusicPromise = import("./lib/generative-music").then((m) => {
+      generativeMusicMod = m;
+      return m;
+    });
+  }
+  return generativeMusicPromise;
+}
 const loadSound = () => import("./lib/sound");
 import { Transcript } from "./components/Transcript";
 import { Composer } from "./components/Composer";
@@ -238,10 +291,32 @@ const TabOverviewPanel = lazy(() => import("./components/TabOverviewPanel").then
 import { setSurfaceViewTab, useSurfaceView, setSurfaceView } from "./lib/trajectoryViewPreference";
 /** Footer decision surface kinds. Runtime blockers are explicit recovery choices. */
 import { StatusBar } from "./components/StatusBar";
-import { RemoteHostKeyDialog } from "./components/RemoteHostKeyDialog";
-const RemoteSecretDialog = lazy(() =>
+const LazyRemoteHostKeyDialog = lazy(() =>
+  import("./components/RemoteHostKeyDialog").then((m) => ({ default: m.RemoteHostKeyDialog })),
+);
+const LazyRemoteSecretDialog = lazy(() =>
   import("./components/RemoteSecretDialog").then((m) => ({ default: m.RemoteSecretDialog })),
 );
+
+function RemoteHostKeyDialogHost() {
+  const hasPrompt = useRemoteStore((s) => Boolean(s.pendingFingerprint));
+  if (!hasPrompt) return null;
+  return (
+    <Suspense fallback={null}>
+      <LazyRemoteHostKeyDialog />
+    </Suspense>
+  );
+}
+
+function RemoteSecretDialogHost() {
+  const hasPrompt = useRemoteStore((s) => Boolean(s.pendingSecretPrompt));
+  if (!hasPrompt) return null;
+  return (
+    <Suspense fallback={null}>
+      <LazyRemoteSecretDialog />
+    </Suspense>
+  );
+}
 import { RemoteConnectionTimeoutError, useRemoteStore, waitForRemoteConnection } from "./store/remote";
 import { RemoteWorkspaceLaunchGate, resolveRemoteWorkspace } from "./lib/remoteWorkspace";
 import type { PaletteItem } from "./components/CommandPalette";
@@ -308,7 +383,10 @@ import { registerModelRefLabels } from "./lib/modelRefLabel";
 import { useComposerProfileStore } from "./app-runtime/composerProfileStore";
 import { useTabOrderSync } from "./app-runtime/tabOrderSync";
 import { useSidebarHoverBehavior } from "./app-runtime/useSidebarHoverBehavior";
-import { NoticePreviewPanel, noticePreviewMockEnabled } from "./app-shell/NoticePreviewPanel";
+import { noticePreviewMockEnabled } from "./lib/noticePreviewMode";
+const LazyNoticePreviewPanel = lazy(() =>
+  import("./app-shell/NoticePreviewPanel").then((m) => ({ default: m.NoticePreviewPanel })),
+);
 import { browserMockScenarioParam } from "./lib/mockScenarios";
 import { useVisibleTabs } from "./app-runtime/visibleTabs";
 import { useTabNavigationOwner } from "./app-runtime/tabNavigation";
@@ -435,7 +513,9 @@ import { markAppearanceReady, useAppLifecycleStore } from "./store/appLifecycle"
 import { setStatusBarItems, setStatusBarStyle, useShellPrefsStore } from "./store/shellPrefs";
 import { setCollabAutoFold } from "./store/collabDisplay";
 import { useInvocationMetadata } from "./app-runtime/useInvocationMetadata";
-import { UnfiledInputsBanner } from "./components/UnfiledInputsBanner";
+const UnfiledInputsBanner = lazy(() =>
+  import("./components/UnfiledInputsBanner").then((m) => ({ default: m.UnfiledInputsBanner })),
+);
 import { countUnhandled, readHandledTurns, unfiledSessionKeyOf, useUnfiledInputs, withUnfiledNoticeItems, unfiledRecoverySyncKey, shouldSyncSurfaceForUnfiled } from "./lib/unfiledInputs";
 // Hold reasoning UI until the authoritative desktop startup settings arrive;
 // this prevents a hidden preference from flashing content during first paint.
@@ -1305,7 +1385,7 @@ export default function App() {
       if (e.kind === "turn_done" || e.kind === "compaction_done") {
         bumpDockRefresh();
       }
-      if (e.kind === "turn_done" || e.kind === "approval" || e.kind === "ask") {
+      if (e.kind === "turn_done" || e.kind === "approval_request" || e.kind === "ask_request") {
         void loadSound().then((sound) => {
           if (sound.shouldPlayAttentionChimeForEvent(e, attentionChimeEvents.current)) {
             sound.playAttentionChime();
@@ -3372,21 +3452,27 @@ export default function App() {
     };
   }, []);
 
-  // Run the ambient engine only while the agent is generating.
+  // Run the ambient engine only while the agent is generating (lazy-loaded on opt-in).
   useEffect(() => {
+    let cancelled = false;
     if (state.running && isGenerativeMusicEnabled()) {
-      generativeMusic.start();
+      void loadGenerativeMusic().then((m) => {
+        if (!cancelled) m.generativeMusic.start();
+      });
     } else {
-      generativeMusic.stop();
+      generativeMusicMod?.generativeMusic.stop();
     }
-    return () => generativeMusic.stop();
+    return () => {
+      cancelled = true;
+      generativeMusicMod?.generativeMusic.stop();
+    };
   }, [state.running]);
 
-  // playTokenNote no-ops unless the engine is running, so subscribe unconditionally.
+  // playTokenNote no-ops unless the engine is loaded and running, so subscribe unconditionally.
   useEffect(() => {
     const unsub = onEvent((e) => {
       if (e.kind === "text" || e.kind === "reasoning" || e.kind === "tool_dispatch") {
-        generativeMusic.playTokenNote();
+        generativeMusicMod?.generativeMusic.playTokenNote();
       }
     });
     return unsub;
@@ -6791,7 +6877,9 @@ export default function App() {
                 onOpenSession={() => void openSidebarImConnectionSession(sidebarImDetailConnection)}
               />
             ) : noticePreviewMockEnabled() ? (
-              <NoticePreviewPanel />
+              <Suspense fallback={null}>
+                <LazyNoticePreviewPanel />
+              </Suspense>
             ) : activeTab?.remote ? (
               <Suspense fallback={null}>
                 <RemoteSessionSurface tab={activeTab} session={remoteSession} />
@@ -6799,21 +6887,23 @@ export default function App() {
             ) : (
               <>
                 {!runtimeTransitioning && unfiledUnhandledCount > 0 && (
-                  <UnfiledInputsBanner
-                    key={visibleTranscriptTabId}
-                    tabId={visibleTranscriptTabId}
-                    sessionKey={unfiledSessionKey}
-                    disabled={Boolean(activeTab?.readOnly)}
-                    onDraft={insertQuickCommand}
-                    onResend={handleBannerResend}
-                    onHandled={() => setUnfiledHandledSeq((v) => v + 1)}
-                  />
+                  <Suspense fallback={null}>
+                    <UnfiledInputsBanner
+                      key={visibleTranscriptTabId}
+                      tabId={visibleTranscriptTabId}
+                      sessionKey={unfiledSessionKey}
+                      disabled={Boolean(activeTab?.readOnly)}
+                      onDraft={insertQuickCommand}
+                      onResend={handleBannerResend}
+                      onHandled={() => setUnfiledHandledSeq((v) => v + 1)}
+                    />
+                  </Suspense>
                 )}
                 {/* tl2024：checkpoint 外部改动漂移提示（meta 无字段/检测关时
-                    组件自身返回 null——默认视图零改动）。 */}
-                {!runtimeTransitioning && (
+                    不挂载——默认视图零改动且首屏不触发其 chunk 加载）。 */}
+                {!runtimeTransitioning && state.meta?.sessionCheckpointDrift && (
                   <Suspense fallback={null}>
-                    <CheckpointDriftBanner drift={state.meta?.sessionCheckpointDrift} />
+                    <CheckpointDriftBanner drift={state.meta.sessionCheckpointDrift} />
                   </Suspense>
                 )}
                 <div className="transcript-navigation-surface" aria-busy={runtimeTransitioning}>
@@ -7849,10 +7939,8 @@ export default function App() {
         </Suspense>
       )}
 
-      <RemoteHostKeyDialog />
-      <Suspense fallback={null}>
-        <RemoteSecretDialog />
-      </Suspense>
+      <RemoteHostKeyDialogHost />
+      <RemoteSecretDialogHost />
 
       {/* Task 670: fork first-launch notice (10s countdown auto-close). */}
       {forkNotice !== null && (
@@ -8138,10 +8226,8 @@ export default function App() {
           settings pane was open — that is why opening them from there did
           nothing. Both panels portal to document.body, so their position is
           unchanged. */}
-      <Suspense fallback={null}>
-        <SessionMonitorPanel />
-      </Suspense>
-      <FeedbackPanel />
+      <SessionMonitorHost />
+      <FeedbackHost />
       {/* Task 856 ①: 协作中心容器（信件 320 + 群聊 409/802 两入口合一）—
           same portal-at-root rule; 内部子面板各自 portal。老挂载点
           <CollabInboxPanel/>+<CollabGroupPanel/> 由本容器一处承担。 */}
