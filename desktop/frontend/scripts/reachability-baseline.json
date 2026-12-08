@@ -16,6 +16,10 @@
       {
         "date": "2026-12-02",
         "action": "tl1926 退役清理 1 文件/99 行（components/EffortSwitcher.tsx：be45fd7293 迁 ComposerChoice 后零生产调用，复核非漏接，删文件并同步收缩 104→103 / 12293→12194）"
+      },
+      {
+        "date": "2026-12-09",
+        "action": "tl2116 登记待挂载组件（人工 review：DevNotificationsPanel/devNotifications 已交付待挂载入口候 rx 拍板 UI 准则9——结构性冻结，挂载后退役条目）"
       }
     ]
   },
@@ -122,6 +126,8 @@
     "lib/usePendingPlanRevisions.ts": 18,
     "lib/useRemoteComposerIntegration.ts": 136,
     "lib/useRemoteTabOpened.ts": 24,
-    "lib/useSessionSubmission.ts": 44
+    "lib/useSessionSubmission.ts": 44,
+    "components/DevNotificationsPanel.tsx": 102,
+    "lib/devNotifications.ts": 158
   }
 }
