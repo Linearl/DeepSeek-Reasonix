@@ -1,37 +1,38 @@
 // Run: node scripts/tsx-test.mjs src/__tests__/tl2122-beacon-usage-telemetry.test.tsx
 //
 // tl2122 验收测试（beacon 遥测补采三信号·前端埋点面）：
-//  ① lib/beaconUsageTelemetry：panel_open/dock_tab 两信号仅携 (signal, bucket,
-//     timestamp)——闭集 id 词表（含 settings_ 前缀 pane 族），零内容零路径；
-//  ② window.go.main.App.RecordBeaconUsage 缺失时静默（浏览器 dev / 测试替身
-//     零异常零调用），且一次探针失败后本会话闩死不再重试；
-//  ③ binding promise 拒绝绝不冒泡（fire-and-forget）；
-//  ④ Go 侧 telemetry_usage_tl2122_test.go 承担回环/默认关/fail-closed/去重/
-//     实验室组快照断言（本文件仅前端面，Go 面见交付报告）。
+//  ① 闭集 id 词表与隐私守卫：panel_open/dock_tab 仅放行闭集 id+时间戳，拒绝
+//     任何路径/自由文本/未知 id；
+//  ② store 订阅全链路：useLayoutStore（workspace/terminal/8 项 dock_tab）、
+//     useAppNavigationStore（settings 全 pane 含 settings_experimental / trash /
+//     heartbeat）、useHistoryViewStore（history）、useOverlayStore
+//     （command_palette/shortcuts）；
+//  ③ DOM MutationObserver 覆盖层面板（tasklist/collab_inbox/collab_hub/
+//     resource/workflow/session_wall/feedback）：仅闭合→打开态跃迁触发一次，
+//     保持挂载不重复上报；
+//  ④ 防重复上报（破坏即红）：同面板 500ms 窗内去重、同 dock_tab 连续无变化/
+//     200ms 抖动去重、重复调用 installBeaconUsageTelemetry 幂等不双报；
+//  ⑤ 缺失 binding / promise reject 零冒泡 + main.tsx 动态 import 零首屏包体增量。
 
 import { readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { JSDOM } from "jsdom";
 
-// DOM surface for the tap module (window/document globals; tl2113 JSDOM 先例).
-const dom = new JSDOM("<!doctype html><html><body></body></html>", { url: "https://localhost/" });
+const dom = new JSDOM("<!doctype html><html><body><div id=\"root\"></div></body></html>", {
+  url: "https://localhost/",
+});
 const win = dom.window as unknown as Record<string, unknown>;
 if (typeof globalThis.window === "undefined") {
   (globalThis as unknown as Record<string, unknown>).window = win;
   (globalThis as unknown as Record<string, unknown>).document = win.document;
+  (globalThis as unknown as Record<string, unknown>).Element = win.Element;
+  (globalThis as unknown as Record<string, unknown>).Node = win.Node;
+  (globalThis as unknown as Record<string, unknown>).MutationObserver = win.MutationObserver;
 }
 const g = globalThis as unknown as { window: { go?: unknown } };
 
-import {
-  __resetBeaconUsageForTest,
-  noteDockTab,
-  notePanelOpen,
-  type UsagePanelId,
-} from "../lib/beaconUsageTelemetry";
-
 const here = dirname(fileURLToPath(import.meta.url));
-const installTs = readFileSync(join(here, "..", "lib", "beaconUsageTelemetryInstall.ts"), "utf8");
 const mainTsx = readFileSync(join(here, "..", "main.tsx"), "utf8");
 
 let passed = 0;
@@ -49,96 +50,166 @@ function ok(value: boolean, label: string) {
 
 type RecordCalls = Array<{ signal: string; bucket: string; ts: number }>;
 
-function withBindings(): { calls: RecordCalls } {
-  const calls: RecordCalls = [];
-  g.window.go = {
-    main: {
-      App: {
-        RecordBeaconUsage: (signal: string, bucket: string, ts: number) => {
-          calls.push({ signal, bucket, ts });
-          return Promise.resolve();
-        },
-      },
-    },
-  };
-  __resetBeaconUsageForTest();
-  return { calls };
-}
-
 async function main() {
-  process.stdout.write("tl2122 beacon usage telemetry — frontend tap\n");
+  const tap = await import("../lib/beaconUsageTelemetry");
+  const { installBeaconUsageTelemetry } = await import("../lib/beaconUsageTelemetryInstall");
+  const { useLayoutStore } = await import("../store/layout");
+  const { useAppNavigationStore } = await import("../store/appNavigation");
+  const { useHistoryViewStore } = await import("../store/historyView");
+  const { useOverlayStore } = await import("../store/overlays");
 
-  // ① panel_open：仅 id+时间戳，信号名固定
-  {
-    const { calls } = withBindings();
-    notePanelOpen("tasklist");
-    ok(calls.length === 1, "panel_open emits exactly one record call");
-    ok(calls[0].signal === "panel_open", "signal name is panel_open");
-    ok(calls[0].bucket === "tasklist", "bucket is the panel id (closed vocabulary)");
-    ok(typeof calls[0].ts === "number" && calls[0].ts > 0, "carries a positive epoch-ms timestamp");
-  }
+  let fakeNow = 1_796_750_000_000;
+  const nowFn = () => fakeNow;
 
-  // ① dock_tab：tab id 直传
-  {
-    const { calls } = withBindings();
-    noteDockTab("files");
-    ok(calls.length === 1 && calls[0].signal === "dock_tab" && calls[0].bucket === "files",
-      "dock_tab carries (dock_tab, files)");
-  }
-
-  // ① settings pane 词表（settings_ 前缀族）
-  {
-    const { calls } = withBindings();
-    const pane: UsagePanelId = "settings_updates";
-    notePanelOpen(pane);
-    ok(calls[0].bucket === "settings_updates", "settings pane rides the settings_ prefix vocabulary");
-  }
-
-  // ② binding 缺失 → 静默 + 闩死
-  {
-    g.window.go = { main: { App: {} } };
-    __resetBeaconUsageForTest();
-    let threw = false;
-    try {
-      notePanelOpen("history");
-      noteDockTab("subagents");
-    } catch {
-      threw = true;
-    }
-    ok(!threw, "missing binding: calls never throw");
-    // 闩死后即使 binding 出现也不再调用（每会话一次探针）
-    let laterCalls = 0;
+  function withBindings(): { calls: RecordCalls } {
+    const calls: RecordCalls = [];
     g.window.go = {
       main: {
         App: {
-          RecordBeaconUsage: () => {
-            laterCalls += 1;
+          RecordBeaconUsage: (signal: string, bucket: string, ts: number) => {
+            calls.push({ signal, bucket, ts });
             return Promise.resolve();
           },
         },
       },
     };
-    notePanelOpen("trash");
-    ok(laterCalls === 0, "latched off after the first missing-binding probe (one probe per session)");
+    tap.__resetBeaconUsageForTest(nowFn);
+    return { calls };
   }
 
-  // ② window 未定义形态（浏览器外）也不抛
+  process.stdout.write("tl2122 beacon usage telemetry — frontend tap & observers\n");
+
+  // ① 闭集 id + 时间戳 + 隐私拒收
   {
-    const savedGo = g.window.go;
-    g.window.go = undefined;
-    __resetBeaconUsageForTest();
+    const { calls } = withBindings();
+    ok(tap.notePanelOpen("tasklist"), "panel_open(tasklist) accepted");
+    ok(calls.length === 1 && calls[0].signal === "panel_open" && calls[0].bucket === "tasklist" && calls[0].ts === fakeNow,
+      "panel_open carries (panel_open, tasklist, epochMs)");
+
+    // 防重复：窗内再次触发同面板应被去重
+    fakeNow += 100;
+    ok(!tap.notePanelOpen("tasklist"), "duplicate panel_open(tasklist) within 500ms suppressed");
+    ok(calls.length === 1, "suppressed duplicate emits zero bridge calls");
+
+    // 窗外再次打开允许记录
+    fakeNow += 600;
+    ok(tap.notePanelOpen("tasklist"), "panel_open(tasklist) after 500ms window accepted");
+    ok(calls.length === 2, "post-window panel_open emits second call");
+
+    // 隐私守卫：路径/内容/未知 id 全部拒收
+    ok(!tap.notePanelOpen("C:\\Users\\alice\\secret.db"), "Windows path rejected by panel_open allowlist");
+    ok(!tap.notePanelOpen("/etc/passwd"), "POSIX path rejected by panel_open allowlist");
+    ok(!tap.notePanelOpen("unknown_panel"), "unknown panel id rejected");
+    ok(!tap.noteDockTab("files/secret.go"), "path-like dock_tab rejected");
+    ok(!tap.noteDockTab("nonexistent_tab"), "unknown dock_tab rejected");
+    ok(calls.length === 2, "rejected privacy inputs produce zero bridge calls");
+  }
+
+  // ② dock_tab 切换与连续同 tab 防重
+  {
+    const { calls } = withBindings();
+    ok(tap.noteDockTab("files"), "dock_tab(files) accepted");
+    fakeNow += 50;
+    ok(!tap.noteDockTab("files"), "duplicate consecutive dock_tab(files) within 200ms suppressed");
+    ok(tap.noteDockTab("changed"), "dock_tab(changed) switch accepted");
+    fakeNow += 10;
+    ok(tap.noteDockTab("files"), "dock_tab(files) switch back from changed accepted");
+    ok(calls.length === 3 && calls.map((c) => c.bucket).join(",") === "files,changed,files",
+      "dock_tab sequence matches genuine switches only (files,changed,files)");
+  }
+
+  // ③ settingsTabToPanelId 映射校验
+  {
+    ok(tap.settingsTabToPanelId("model-stats") === "settings_model_stats", "hyphenated settings tab normalizes to settings_model_stats");
+    ok(tap.settingsTabToPanelId("experimental") === "settings_experimental", "lab settings tab maps to settings_experimental");
+    ok(tap.settingsTabToPanelId("../../etc/passwd") === null, "malicious settings tab maps to null");
+  }
+
+  // ④ 完整 observer 集成（store + DOM MutationObserver + 幂等安装防双报）
+  {
+    const { calls } = withBindings();
+    useLayoutStore.setState({ workspacePanelOpen: false, terminalPanelOpen: false, rightDockMode: "context" });
+    useAppNavigationStore.setState({ page: { kind: "workspace" } });
+    useHistoryViewStore.setState({ histView: null });
+    useOverlayStore.setState({ paletteOpen: false, shortcutsOpen: false });
+
+    const dispose1 = installBeaconUsageTelemetry();
+    const dispose2 = installBeaconUsageTelemetry();
+    ok(dispose1 === dispose2, "installBeaconUsageTelemetry is idempotent (no duplicate subscriptions)");
+
+    useLayoutStore.getState().setWorkspacePanelOpen(true);
+    useLayoutStore.getState().setWorkspacePanelOpen(true);
+    useLayoutStore.getState().setTerminalPanelOpen(true);
+    useLayoutStore.getState().setRightDockMode("files");
+    useLayoutStore.getState().setRightDockMode("files");
+    useLayoutStore.getState().setRightDockMode("subagents");
+
+    useAppNavigationStore.getState().openPage({ kind: "settings", tab: "experimental" });
+    useAppNavigationStore.getState().openPage({ kind: "settings", tab: "experimental" });
+    useAppNavigationStore.getState().openPage({ kind: "settings", tab: "updates" });
+    useAppNavigationStore.getState().openPage({ kind: "trash" });
+    useAppNavigationStore.getState().openPage({ kind: "automation" });
+
+    useHistoryViewStore.getState().setHistView({ kind: "active", sessions: [] } as never);
+    useOverlayStore.getState().setPaletteOpen(true);
+    useOverlayStore.getState().setShortcutsOpen(true);
+
+    const tl = document.createElement("div");
+    tl.setAttribute("role", "dialog");
+    tl.setAttribute("data-testid", "tl-panel");
+    document.body.appendChild(tl);
+    const inbox = document.createElement("div");
+    inbox.setAttribute("role", "dialog");
+    inbox.className = "collab-inbox-panel";
+    document.body.appendChild(inbox);
+    await new Promise((r) => setTimeout(r, 10));
+
+    // Keeping mounted while unrelated nodes mutate must NOT double-report
+    const unrelated = document.createElement("div");
+    document.body.appendChild(unrelated);
+    await new Promise((r) => setTimeout(r, 10));
+
+    dispose1();
+    tl.remove();
+    inbox.remove();
+    unrelated.remove();
+
+    const pairs = calls.map((c) => `${c.signal}/${c.bucket}`);
+    const expected = [
+      "panel_open/workspace",
+      "panel_open/terminal",
+      "dock_tab/files",
+      "dock_tab/subagents",
+      "panel_open/settings_experimental",
+      "panel_open/settings_updates",
+      "panel_open/trash",
+      "panel_open/heartbeat",
+      "panel_open/history",
+      "panel_open/command_palette",
+      "panel_open/shortcuts",
+      "panel_open/tasklist",
+      "panel_open/collab_inbox",
+    ];
+    for (const want of expected) {
+      const count = pairs.filter((p) => p === want).length;
+      ok(count === 1, `observer emitted ${want} exactly once (got ${count})`);
+    }
+    ok(pairs.length === expected.length, `total observer emissions = ${pairs.length}, want ${expected.length} (zero duplicates)`);
+  }
+
+  // ⑤ 缺失 binding / reject 零冒泡 + main.tsx 动态 import 门禁
+  {
+    g.window.go = { main: { App: {} } };
+    tap.__resetBeaconUsageForTest(nowFn);
     let threw = false;
     try {
-      notePanelOpen("collab_hub");
+      ok(!tap.notePanelOpen("history"), "missing binding returns false silently");
+      ok(!tap.noteDockTab("files"), "missing binding dock_tab returns false silently");
     } catch {
       threw = true;
     }
-    ok(!threw, "undefined binding surface: no throw");
-    g.window.go = savedGo;
-  }
+    ok(!threw, "missing binding never throws");
 
-  // ③ promise 拒绝不冒泡
-  {
     let rejected = false;
     g.window.go = {
       main: {
@@ -150,46 +221,20 @@ async function main() {
         },
       },
     };
-    __resetBeaconUsageForTest();
-    let threw = false;
-    try {
-      notePanelOpen("terminal");
-    } catch {
-      threw = true;
-    }
-    await new Promise((resolve) => setTimeout(resolve, 5));
-    ok(!threw && rejected, "rejected bridge promise never surfaces (fire-and-forget)");
-  }
+    tap.__resetBeaconUsageForTest(nowFn);
+    tap.notePanelOpen("terminal");
+    await new Promise((r) => setTimeout(r, 5));
+    ok(rejected, "rejected promise handled silently without unhandled rejection");
 
-  // ④ install 模块：动态 import 面 + 挂点在首帧后（main.tsx rAF 内）
-  {
     ok(
-      !/from "\.\/beaconUsageTelemetry"/.test(mainTsx) && /import\("\.\/lib\/beaconUsageTelemetryInstall"\)/.test(mainTsx),
-      "main.tsx only dynamic-imports the install module (zero initial-chunk cost)",
+      !/from "\.\/lib\/beaconUsageTelemetry/.test(mainTsx) &&
+        /import\("\.\/lib\/beaconUsageTelemetryInstall"\)/.test(mainTsx),
+      "main.tsx uses dynamic import only (zero initial bundle impact)",
     );
     ok(
       /requestAnimationFrame\(\(\) => \{[\s\S]*beaconUsageTelemetryInstall/.test(mainTsx),
-      "install point is the post-first-frame rAF (never blocks mount)",
+      "install wired inside post-first-frame rAF",
     );
-    ok(
-      /import \{ notePanelOpen \} from "\.\/beaconUsageTelemetry";/.test(installTs),
-      "install module statically binds only the tiny tap module",
-    );
-    ok(
-      /role="dialog"/.test(installTs) && /data-testid="tl-panel"/.test(installTs),
-      "overlay observer keys off role=dialog + stable testids (id vocabulary only)",
-    );
-  }
-
-  // ⑤ BeaconUsagePanelSignals 组件存在且全部走动态 import
-  {
-    const signals = readFileSync(join(here, "..", "components", "BeaconUsagePanelSignals.tsx"), "utf8");
-    ok(
-      (signals.match(/import\("\.\/lib\/beaconUsageTelemetry"\)/g) || []).length === 4,
-      "panel signals component dynamic-imports the tap module at all four panels",
-    );
-    ok(/"tasklist"/.test(signals) && /"resource"/.test(signals) && /"workflow"/.test(signals) && /"session_wall"/.test(signals),
-      "panel ids stay inside the closed vocabulary");
   }
 
   process.stdout.write(`\n${passed} passed, ${failed} failed\n`);

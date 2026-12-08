@@ -1,24 +1,77 @@
-// tl2122 — anonymous usage telemetry bridge (panel_open / dock_tab).
+// tl2122 — anonymous usage telemetry tap (panel_open / dock_tab).
 //
-// Privacy contract (tl1979 / tl2122 delivery):
-//   - identifiers only: the strings below are a FIXED ID vocabulary, never
-//     user content, never file paths, never free-form input;
-//   - counts only: each accepted event is one bounded (signal, bucket) count
-//     on the existing fork beacon counters channel;
-//   - default-off: nothing is recorded unless the Go-side
-//     [desktop].experimental_beacon_usage_signals switch is on; the Go gate
-//     re-validates every event against its closed allowlist and drops
-//     duplicates, so this module is best-effort fire-and-forget.
-//
-// Connection shape: resolves window.go.main.App.RecordBeaconUsage at call
-// time (desktopWebViewHeartbeat precedent — late-injected wails bindings stay
-// resolvable, browser dev / test doubles without the binding are silent
-// no-ops). This module is dynamically imported from main.tsx AFTER first
-// paint, so it never joins the initial JS bundle.
+// Privacy contract (tl1979 / tl2122):
+//   - identifiers only: fixed closed ID allowlist mirrored from Go
+//     (desktop/internal/desktop/beaconusage); zero user content, zero file
+//     paths, zero free-form input;
+//   - counts only: each accepted event carries (signal, bucket, tsUnixMs) onto
+//     the existing fork beacon counters channel via RecordBeaconUsage;
+//   - default-off: Go enforces [desktop].experimental_beacon_usage_signals
+//     (default false) + master [desktop].beacon_telemetry + env opt-out +
+//     server-side closed allowlist and dedup;
+//   - zero overlap: augments AppBindings via TypeScript module declaration
+//     merging instead of editing lib/bridge.ts (keeps zero diff against
+//     in-flight tl2116/tl2118 bridge changes) and resolves
+//     window.go.main.App.RecordBeaconUsage dynamically at call time.
 
-/** Closed panel id vocabulary — mirrors desktop/internal/desktop/beaconusage
- *  AllowedPanelIDs (Go is the authority; this list exists only so call sites
- *  stay typo-free). Settings panes ride the SettingsTab union. */
+declare module "./bridge" {
+  interface AppBindings {
+    RecordBeaconUsage(signal: string, bucket: string, tsUnixMs: number): Promise<void>;
+  }
+}
+
+export const ALLOWED_PANEL_IDS = new Set([
+  "workspace",
+  "tasklist",
+  "history",
+  "collab_hub",
+  "collab_inbox",
+  "collab_chat",
+  "terminal",
+  "heartbeat",
+  "trash",
+  "workflow",
+  "session_wall",
+  "resource",
+  "feedback",
+  "session_monitor",
+  "command_palette",
+  "shortcuts",
+  "settings_general",
+  "settings_models",
+  "settings_model_stats",
+  "settings_providers",
+  "settings_bots",
+  "settings_mcp",
+  "settings_remote",
+  "settings_localserver",
+  "settings_skills",
+  "settings_subagents",
+  "settings_plugins",
+  "settings_experimental",
+  "settings_memory",
+  "settings_hooks",
+  "settings_diagnostics",
+  "settings_shortcuts",
+  "settings_permissions",
+  "settings_sandbox",
+  "settings_network",
+  "settings_appearance",
+  "settings_storage",
+  "settings_updates",
+] as const);
+
+export const ALLOWED_DOCK_TAB_IDS = new Set([
+  "context",
+  "files",
+  "changed",
+  "remote",
+  "todos",
+  "artifacts",
+  "references",
+  "subagents",
+] as const);
+
 export type UsagePanelId =
   | "workspace"
   | "tasklist"
@@ -36,9 +89,29 @@ export type UsagePanelId =
   | "session_monitor"
   | "command_palette"
   | "shortcuts"
-  | `settings_${string}`;
+  | "settings_general"
+  | "settings_models"
+  | "settings_model_stats"
+  | "settings_providers"
+  | "settings_bots"
+  | "settings_mcp"
+  | "settings_remote"
+  | "settings_localserver"
+  | "settings_skills"
+  | "settings_subagents"
+  | "settings_plugins"
+  | "settings_experimental"
+  | "settings_memory"
+  | "settings_hooks"
+  | "settings_diagnostics"
+  | "settings_shortcuts"
+  | "settings_permissions"
+  | "settings_sandbox"
+  | "settings_network"
+  | "settings_appearance"
+  | "settings_storage"
+  | "settings_updates";
 
-/** Closed dock tab id vocabulary — mirrors dockTabs.ts DockTabId. */
 export type UsageDockTabId =
   | "context"
   | "files"
@@ -52,48 +125,74 @@ export type UsageDockTabId =
 const SIGNAL_PANEL_OPEN = "panel_open";
 const SIGNAL_DOCK_TAB = "dock_tab";
 
-/** Module-level kill switch: once a binding proves missing (browser dev,
- *  harness doubles without the method), stop calling entirely — one probe
- *  per session instead of one failed property read per event. */
-let bindingMissing = false;
+const PANEL_OPEN_DEDUP_MS = 500;
+const DOCK_TAB_DEDUP_MS = 200;
 
-function bindings(): { record: (signal: string, bucket: string, ts: number) => Promise<void> } | null {
-  if (bindingMissing || typeof window === "undefined") return null;
+let clockFn: () => number = () => Date.now();
+const lastPanelOpenAt = new Map<string, number>();
+let lastDockTab: { id: string; at: number } | null = null;
+
+/** Maps a SettingsTab id (e.g. "model-stats") to its closed settings_* bucket. */
+export function settingsTabToPanelId(tab: string): UsagePanelId | null {
+  const normalized = `settings_${tab.trim().toLowerCase().replace(/-/g, "_")}`;
+  return ALLOWED_PANEL_IDS.has(normalized as UsagePanelId) ? (normalized as UsagePanelId) : null;
+}
+
+function resolveRecorder(): ((signal: string, bucket: string, ts: number) => Promise<void>) | null {
+  if (typeof window === "undefined") return null;
   const app = window.go?.main?.App as unknown as {
     RecordBeaconUsage?: (signal: string, bucket: string, ts: number) => Promise<void>;
   } | null;
-  if (!app || typeof app.RecordBeaconUsage !== "function") {
-    bindingMissing = true;
-    return null;
-  }
-  const record = app.RecordBeaconUsage.bind(app);
-  return { record: (signal, bucket, ts) => Promise.resolve(record(signal, bucket, ts)) };
+  if (!app || typeof app.RecordBeaconUsage !== "function") return null;
+  return app.RecordBeaconUsage.bind(app);
 }
 
-/** Fire-and-forget one panel_open event. Never throws, never awaits. */
-export function notePanelOpen(panelId: UsagePanelId): void {
-  const channel = bindings();
-  if (!channel) return;
+/** Fire-and-forget one panel_open event (id + timestamp). Rejects any
+ *  non-allowlisted bucket and suppresses duplicate emissions within the dedup
+ *  window. Returns true iff dispatched to the bridge. */
+export function notePanelOpen(panelId: string): boolean {
+  const id = panelId.trim();
+  if (!ALLOWED_PANEL_IDS.has(id as UsagePanelId)) return false;
+  const now = clockFn();
+  const prev = lastPanelOpenAt.get(id);
+  if (prev !== undefined && now - prev >= 0 && now - prev < PANEL_OPEN_DEDUP_MS) {
+    return false;
+  }
+  const record = resolveRecorder();
+  if (!record) return false;
+  lastPanelOpenAt.set(id, now);
   try {
-    void channel.record(SIGNAL_PANEL_OPEN, panelId, Date.now()).catch(() => {});
+    void Promise.resolve(record(SIGNAL_PANEL_OPEN, id, now)).catch(() => {});
   } catch {
-    // A partially initialized binding can still throw synchronously; the
-    // beacon channel must never surface an error into the UI path.
+    // Partially initialized Wails bindings may throw synchronously; never leak to UI.
   }
+  return true;
 }
 
-/** Fire-and-forget one dock_tab switch event. Never throws, never awaits. */
-export function noteDockTab(tabId: UsageDockTabId): void {
-  const channel = bindings();
-  if (!channel) return;
+/** Fire-and-forget one dock_tab switch event. Rejects any non-allowlisted tab
+ *  id and suppresses rapid duplicate consecutive emissions of the same tab.
+ *  Returns true iff dispatched to the bridge. */
+export function noteDockTab(tabId: string): boolean {
+  const id = tabId.trim();
+  if (!ALLOWED_DOCK_TAB_IDS.has(id as UsageDockTabId)) return false;
+  const now = clockFn();
+  if (lastDockTab && lastDockTab.id === id && now - lastDockTab.at >= 0 && now - lastDockTab.at < DOCK_TAB_DEDUP_MS) {
+    return false;
+  }
+  const record = resolveRecorder();
+  if (!record) return false;
+  lastDockTab = { id, at: now };
   try {
-    void channel.record(SIGNAL_DOCK_TAB, tabId, Date.now()).catch(() => {});
+    void Promise.resolve(record(SIGNAL_DOCK_TAB, id, now)).catch(() => {});
   } catch {
     // Same swallow posture as notePanelOpen.
   }
+  return true;
 }
 
-/** Test seam: reset the module-level binding-missing latch. */
-export function __resetBeaconUsageForTest(): void {
-  bindingMissing = false;
+/** Test seam: reset dedup state and optionally inject a deterministic clock. */
+export function __resetBeaconUsageForTest(nowFn?: () => number): void {
+  lastPanelOpenAt.clear();
+  lastDockTab = null;
+  clockFn = nowFn ?? (() => Date.now());
 }
