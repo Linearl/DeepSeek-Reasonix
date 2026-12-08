@@ -118,7 +118,9 @@ func (r *recordingTurnRunner) Run(ctx context.Context, input string) error {
 
 func waitForCLIEvent(t *testing.T, ch <-chan event.Event, kind event.Kind) {
 	t.Helper()
-	deadline := time.After(2 * time.Second)
+	// tl2104: 15s deadlock guard avoids full-suite CPU/disk load false timeouts
+	// (2s tripped all 6 chat_tui_test submit tests under 160-pkg parallel runs).
+	deadline := time.After(15 * time.Second)
 	for {
 		select {
 		case e := <-ch:
