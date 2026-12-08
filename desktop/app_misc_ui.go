@@ -10,6 +10,7 @@ type DirEntry struct {
 	Name        string `json:"name"`
 	Path        string `json:"path,omitempty"`
 	IsDir       bool   `json:"isDir"`
+	Symlink     bool   `json:"symlink,omitempty"`
 	DisplayName string `json:"displayName,omitempty"`
 	DisplayPath string `json:"displayPath,omitempty"`
 }

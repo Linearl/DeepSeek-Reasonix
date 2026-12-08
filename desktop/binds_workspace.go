@@ -1975,6 +1975,20 @@ func (a *App) workspaceTargetForTab(tabID string) (string, control.SessionAPI, b
 	return tab.WorkspaceRoot, tab.Ctrl, true
 }
 
+func (a *App) remoteWorkspaceTargetForTab(tabID string) (string, string, bool) {
+	tabID = strings.TrimSpace(tabID)
+	if tabID == "" || a.registry == nil {
+		return "", "", false
+	}
+	a.registry.Mu.Lock()
+	defer a.registry.Mu.Unlock()
+	tab := a.registry.Tabs[tabID]
+	if tab == nil || strings.TrimSpace(tab.Ref.HostID) == "" || strings.TrimSpace(tab.Ref.Workspace) == "" {
+		return "", "", false
+	}
+	return tab.Ref.HostID, tab.Ref.Workspace, true
+}
+
 // ListDir lists one directory level (directories first, then files, each
 // alphabetical) for the "@" file-reference menu. rel resolves against the active
 // tab workspace. The menu navigates one level at a time, never recursively —
@@ -1987,6 +2001,21 @@ func (a *App) ListDir(rel string) []DirEntry {
 func (a *App) ListDirForTab(tabID, rel string) []DirEntry {
 	root, ctrl, ok := a.workspaceTargetForTab(tabID)
 	if !ok {
+		if hostID, workspace, rok := a.remoteWorkspaceTargetForTab(tabID); rok {
+			rt, err := a.remoteRT()
+			if err != nil {
+				return []DirEntry{}
+			}
+			entries, err := rt.ListWorkspaceDir(a.bootContext(), hostID, workspace, rel)
+			if err != nil {
+				return []DirEntry{}
+			}
+			out := make([]DirEntry, 0, len(entries))
+			for _, e := range entries {
+				out = append(out, DirEntry{Name: e.Name, IsDir: e.IsDir, Symlink: e.Symlink})
+			}
+			return out
+		}
 		return []DirEntry{}
 	}
 	if browser := externalFolderRefBrowserFromController(ctrl); browser != nil {
@@ -2085,6 +2114,9 @@ func (a *App) ReadFileForTab(tabID, rel string) FilePreview {
 	out := FilePreview{Path: rel}
 	path, ok, err := a.workspaceOrExternalPathForTab(tabID, rel)
 	if err != nil || !ok {
+		if hostID, workspace, rok := a.remoteWorkspaceTargetForTab(tabID); rok {
+			return a.readRemoteWorkspaceFileForTab(hostID, workspace, rel)
+		}
 		out.Err = "invalid path"
 		return out
 	}
@@ -2162,6 +2194,37 @@ func (a *App) ReadFileForTab(tabID, rel string) FilePreview {
 		return out
 	}
 	out.Body = string(fileenc.Decode(data, enc))
+	return out
+}
+
+func (a *App) readRemoteWorkspaceFileForTab(hostID, workspace, rel string) FilePreview {
+	out := FilePreview{Path: rel}
+	rt, err := a.remoteRT()
+	if err != nil {
+		out.Err = err.Error()
+		return out
+	}
+	res := rt.ReadWorkspaceFile(
+		a.bootContext(),
+		hostID,
+		workspace,
+		rel,
+		filePreviewLimit,
+		desktopremote.DefaultRemoteMediaMaxBytes,
+		previewMediaKind,
+	)
+	out.Size = res.Size
+	out.Truncated = res.Truncated
+	out.Binary = res.Binary
+	out.Kind = res.Kind
+	out.Mime = res.Mime
+	out.Body = res.Body
+	out.Err = res.Err
+	if res.MediaTooLarge {
+		out.Binary = true
+		out.Err = "media file exceeds 10 MiB preview limit"
+		return out
+	}
 	return out
 }
 
