@@ -1035,21 +1035,26 @@ export class TranscriptStore {
 
     const { turns, entries, bytes } = options;
     const nowMs = () => (typeof performance !== "undefined" ? performance.now() : Date.now());
+    // tl2123: performance.now() yields sub-millisecond floats (DOMHighResTimeStamp);
+    // round durations at the source so phase timings carry integer milliseconds
+    // consistently into both ReportTabSwitchTiming and the session monitor.
+    const roundPhaseMs = (elapsed: number): number =>
+      Number.isFinite(elapsed) && elapsed > 0 ? Math.round(elapsed) : 0;
     let phaseStartedAt = nowMs();
     let slice = await this.fetchSlice(tabId, { cursor: "", turns, entries, bytes });
-    options.onPhase?.("bridge", nowMs() - phaseStartedAt);
+    options.onPhase?.("bridge", roundPhaseMs(nowMs() - phaseStartedAt));
     if (this.sessions.get(key) !== session || session.generation !== generation) return undefined;
     if (slice.stale) {
       // cursor "" cannot bind a stale identity, but a concurrent rewrite may
       // still report one — retry once against the settled revision.
       phaseStartedAt = nowMs();
       slice = await this.fetchSlice(tabId, { cursor: "", turns, entries, bytes });
-      options.onPhase?.("bridge-retry", nowMs() - phaseStartedAt);
+      options.onPhase?.("bridge-retry", roundPhaseMs(nowMs() - phaseStartedAt));
       if (this.sessions.get(key) !== session || session.generation !== generation) return undefined;
     }
     phaseStartedAt = nowMs();
     this.replaceRecords(session, asArray<HistoryEntry>(slice.entries));
-    options.onPhase?.("convert", nowMs() - phaseStartedAt);
+    options.onPhase?.("convert", roundPhaseMs(nowMs() - phaseStartedAt));
     session.nextCursor = slice.nextCursor ?? "";
     session.hasOlder = Boolean(slice.hasOlder);
     session.totalTurns = slice.totalTurns ?? 0;

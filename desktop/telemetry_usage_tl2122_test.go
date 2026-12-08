@@ -339,26 +339,26 @@ func TestBeaconUsageThreeSignalsLoopbackReadout(t *testing.T) {
 
 	app := NewApp()
 	// Signal 1: panel_open (IDs + timestamps, plus duplicate suppression + path rejection)
-	app.RecordBeaconUsage("panel_open", "workspace", curNow.UnixMilli())
-	app.RecordBeaconUsage("panel_open", "workspace", curNow.UnixMilli()) // exact duplicate -> suppressed
-	app.RecordBeaconUsage("panel_open", "tasklist", curNow.UnixMilli())
-	app.RecordBeaconUsage("panel_open", "history", curNow.UnixMilli())
-	app.RecordBeaconUsage("panel_open", "collab_inbox", curNow.UnixMilli())
-	app.RecordBeaconUsage("panel_open", "settings_experimental", curNow.UnixMilli())
-	app.RecordBeaconUsage("panel_open", `C:\Users\alice\secret.txt`, curNow.UnixMilli()) // forbidden path -> rejected
+	app.RecordBeaconUsage("panel_open", "workspace", float64(curNow.UnixMilli()))
+	app.RecordBeaconUsage("panel_open", "workspace", float64(curNow.UnixMilli())) // exact duplicate -> suppressed
+	app.RecordBeaconUsage("panel_open", "tasklist", float64(curNow.UnixMilli()))
+	app.RecordBeaconUsage("panel_open", "history", float64(curNow.UnixMilli()))
+	app.RecordBeaconUsage("panel_open", "collab_inbox", float64(curNow.UnixMilli()))
+	app.RecordBeaconUsage("panel_open", "settings_experimental", float64(curNow.UnixMilli()))
+	app.RecordBeaconUsage("panel_open", `C:\Users\alice\secret.txt`, float64(curNow.UnixMilli())) // forbidden path -> rejected
 	curNow = curNow.Add(2 * time.Second)
-	app.RecordBeaconUsage("panel_open", "tasklist", curNow.UnixMilli()) // post-window reopen -> count=2
+	app.RecordBeaconUsage("panel_open", "tasklist", float64(curNow.UnixMilli())) // post-window reopen -> count=2
 
 	if gotTS, ok := beaconUsageTracker.LastPanelOpenTimestamp("tasklist"); !ok || gotTS.UnixMilli() != curNow.UnixMilli() {
 		t.Fatalf("LastPanelOpenTimestamp(tasklist) = (%v, %v), want %d", gotTS, ok, curNow.UnixMilli())
 	}
 
 	// Signal 2: dock_tab (genuine switches + bounce duplicate suppression)
-	app.RecordBeaconUsage("dock_tab", "files", curNow.UnixMilli())
-	app.RecordBeaconUsage("dock_tab", "files", curNow.UnixMilli()) // duplicate -> suppressed
-	app.RecordBeaconUsage("dock_tab", "changed", curNow.UnixMilli())
-	app.RecordBeaconUsage("dock_tab", "subagents", curNow.UnixMilli())
-	app.RecordBeaconUsage("dock_tab", "files", curNow.Add(10*time.Millisecond).UnixMilli()) // genuine switch back -> files=2
+	app.RecordBeaconUsage("dock_tab", "files", float64(curNow.UnixMilli()))
+	app.RecordBeaconUsage("dock_tab", "files", float64(curNow.UnixMilli())) // duplicate -> suppressed
+	app.RecordBeaconUsage("dock_tab", "changed", float64(curNow.UnixMilli()))
+	app.RecordBeaconUsage("dock_tab", "subagents", float64(curNow.UnixMilli()))
+	app.RecordBeaconUsage("dock_tab", "files", float64(curNow.Add(10*time.Millisecond).UnixMilli())) // genuine switch back -> files=2
 
 	// Deliver full round through the key-enforcing loopback endpoint.
 	app.deliverBeacons()
@@ -431,7 +431,7 @@ func TestBeaconUsageMidWindowShutoffStripsQueuedSignals(t *testing.T) {
 	resetUsageTestState(t)
 	applyUsageConfig(t, true)
 
-	nowMs := time.Now().UnixMilli()
+	nowMs := float64(time.Now().UnixMilli())
 	NewApp().RecordBeaconUsage("panel_open", "workspace", nowMs)
 	NewApp().RecordBeaconUsage("dock_tab", "files", nowMs)
 

@@ -132,6 +132,14 @@ let clockFn: () => number = () => Date.now();
 const lastPanelOpenAt = new Map<string, number>();
 let lastDockTab: { id: string; at: number } | null = null;
 
+// tl2123: round clock readings to non-negative integer Unix milliseconds at
+// the frontend reporting boundary so a fractional clock source (e.g.
+// performance.timeOrigin + performance.now()) can never emit a float into
+// RecordBeaconUsage over Wails IPC.
+function normalizeUnixMs(ts: number): number {
+  return Number.isFinite(ts) && ts > 0 ? Math.round(ts) : 0;
+}
+
 /** Maps a SettingsTab id (e.g. "model-stats") to its closed settings_* bucket. */
 export function settingsTabToPanelId(tab: string): UsagePanelId | null {
   const normalized = `settings_${tab.trim().toLowerCase().replace(/-/g, "_")}`;
@@ -153,7 +161,7 @@ function resolveRecorder(): ((signal: string, bucket: string, ts: number) => Pro
 export function notePanelOpen(panelId: string): boolean {
   const id = panelId.trim();
   if (!ALLOWED_PANEL_IDS.has(id as UsagePanelId)) return false;
-  const now = clockFn();
+  const now = normalizeUnixMs(clockFn());
   const prev = lastPanelOpenAt.get(id);
   if (prev !== undefined && now - prev >= 0 && now - prev < PANEL_OPEN_DEDUP_MS) {
     return false;
@@ -175,7 +183,7 @@ export function notePanelOpen(panelId: string): boolean {
 export function noteDockTab(tabId: string): boolean {
   const id = tabId.trim();
   if (!ALLOWED_DOCK_TAB_IDS.has(id as UsageDockTabId)) return false;
-  const now = clockFn();
+  const now = normalizeUnixMs(clockFn());
   if (lastDockTab && lastDockTab.id === id && now - lastDockTab.at >= 0 && now - lastDockTab.at < DOCK_TAB_DEDUP_MS) {
     return false;
   }

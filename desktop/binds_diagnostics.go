@@ -10,6 +10,7 @@ import (
 	"github.com/google/pprof/profile"
 	wailsruntime "github.com/wailsapp/wails/v2/pkg/runtime"
 	"log/slog"
+	"math"
 	"net/http"
 	"os"
 	"path/filepath"
@@ -455,13 +456,31 @@ func (a *App) deliverBeacons() {
 	}
 }
 
+// normalizeUnixMs converts a JS number timestamp (float64 over Wails JSON IPC)
+// into a non-negative Unix millisecond int64 (tl2123 same-class float fallback
+// for tl2122 beacon usage signals). IEEE-754 float64 represents integers
+// exactly up to 2^53 (~year 287,396 AD). Non-finite or non-positive values map
+// to 0 so beaconusage.DedupTracker falls back to Go's own clock.
+func normalizeUnixMs(tsUnixMs float64) int64 {
+	if math.IsNaN(tsUnixMs) || math.IsInf(tsUnixMs, 0) || tsUnixMs <= 0 {
+		return 0
+	}
+	const maxSafeUnixMs = 1 << 53
+	rounded := math.Round(tsUnixMs)
+	if rounded >= maxSafeUnixMs {
+		return maxSafeUnixMs
+	}
+	return int64(rounded)
+}
+
 // RecordBeaconUsage records one anonymous tl2122 usage signal (panel_open or
 // dock_tab) onto the existing beacon counters channel. Binding-shell delegate
 // (D14): allowlist validation and anti-duplicate tracking live in
 // desktop/internal/desktop/beaconusage. Default-off fail-closed via
-// [desktop].experimental_beacon_usage_signals.
-func (a *App) RecordBeaconUsage(signal, bucket string, tsUnixMs int64) {
-	recordBeaconUsageEvent(signal, bucket, tsUnixMs)
+// [desktop].experimental_beacon_usage_signals. Accepts float64 so Wails JSON
+// argument parsing never rejects a fractional JS timestamp (tl2123).
+func (a *App) RecordBeaconUsage(signal, bucket string, tsUnixMs float64) {
+	recordBeaconUsageEvent(signal, bucket, normalizeUnixMs(tsUnixMs))
 }
 
 // RecordUIPerf records one turn's frontend latency summary as anonymous

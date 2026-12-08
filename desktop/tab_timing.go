@@ -2,6 +2,7 @@ package main
 
 import (
 	"log/slog"
+	"math"
 	"reasonix/desktop/internal/desktop/boot"
 	"strings"
 )
@@ -66,7 +67,30 @@ func (a *App) ReportFrontendLog(feature string, level string, message string, de
 	}
 }
 
-func (a *App) ReportTabSwitchTiming(tabID string, stage string, ms int) {
+// normalizeTimingMs converts a frontend millisecond duration (which may arrive
+// as a sub-millisecond float64 from performance.now() over Wails JSON IPC) into
+// a non-negative integer millisecond value. Non-finite or non-positive values
+// clamp to 0; huge values clamp to math.MaxInt32 to avoid int overflow.
+func normalizeTimingMs(ms float64) int {
+	if math.IsNaN(ms) || math.IsInf(ms, 0) || ms <= 0 {
+		return 0
+	}
+	rounded := math.Round(ms)
+	if rounded >= math.MaxInt32 {
+		return math.MaxInt32
+	}
+	return int(rounded)
+}
+
+// ReportTabSwitchTiming accepts float64 milliseconds (tl2123): JavaScript
+// numbers are IEEE-754 float64 and Wails unmarshals each bound argument with
+// encoding/json. Declaring int caused every sub-millisecond performance.now()
+// reading (e.g. 579.5) to fail argument parsing before entering Go, silently
+// dropping startup/switch-tab history timing telemetry. The frontend now rounds
+// at the source; accepting float64 here provides a tolerant fallback for older
+// bundles or any fractional caller while logging clean integer milliseconds.
+func (a *App) ReportTabSwitchTiming(tabID string, stage string, ms float64) {
+	roundedMs := normalizeTimingMs(ms)
 	// Task 196: the switch-out stages get a lower bar. Switching out of a long session
 	// also resumes and releases the source tab - the user reports that direction as slow
 	// too - but at 150ms a 120ms teardown is dropped silently, and that is exactly the
@@ -75,8 +99,8 @@ func (a *App) ReportTabSwitchTiming(tabID string, stage string, ms int) {
 	if strings.HasPrefix(stage, switchOutStagePrefix) {
 		threshold = switchOutLogMs
 	}
-	if ms < threshold {
+	if roundedMs < threshold {
 		return
 	}
-	slog.Info("desktop: tab switch timing", "tab", tabID, "stage", stage, "ms", ms)
+	slog.Info("desktop: tab switch timing", "tab", tabID, "stage", stage, "ms", roundedMs)
 }
