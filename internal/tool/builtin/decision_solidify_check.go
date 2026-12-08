@@ -228,7 +228,9 @@ func findSuspectDecisionPatternPairs(entries []decisionPatternEntry, threshold f
 	// 每条最多参与一个配对：按相似度降序贪心选取。
 	sort.SliceStable(candidates, func(i, j int) bool { return candidates[i].sim > candidates[j].sim })
 	used := map[string]bool{}
-	var out []decisionPatternSuspect
+	// 用空切片而非 nil：nil 序列化成 JSON 的 null，模型读 null 与 [] 语义不同
+	// （前者像「没这个字段」）。下游按数组遍历，空数组才是「确实没有」。
+	out := make([]decisionPatternSuspect, 0, len(candidates))
 	for _, c := range candidates {
 		if used[c.a] || used[c.b] {
 			continue
