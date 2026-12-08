@@ -68,6 +68,9 @@ func newInboxDispatchController(t *testing.T) (*Controller, *inboxDispatchRunner
 	})
 	t.Cleanup(func() {
 		c.Close()
+		// tl2104: wait for the active turn goroutine (and its inbox ack write)
+		// to return to idle before t.TempDir() removes session.inbox on Windows.
+		waitIdle(t, c)
 		c.autosaveWG.Wait()
 	})
 	return c, runner, done
@@ -659,7 +662,7 @@ func TestInboxDispatchAutoPauseLiftWakesParkedDelivery(t *testing.T) {
 // 可见（刀②）。
 func TestInboxDispatchUserPauseGateNeverAutoLifts(t *testing.T) {
 	logs := captureControllerLogs(t)
-	c, runner, _ := newInboxDispatchController(t)
+	c, runner, done := newInboxDispatchController(t)
 	if _, err := c.EnqueueInbox(InboxRequest{Intent: sessioninbox.IntentFollowup, Submit: "user holds the gate"}); err != nil {
 		t.Fatal(err)
 	}
@@ -707,6 +710,7 @@ func TestInboxDispatchUserPauseGateNeverAutoLifts(t *testing.T) {
 	if got := waitForInboxDispatch(t, c, runner); got != "user holds the gate" {
 		t.Fatalf("explicit resume must dispatch exactly as before, got %q", got)
 	}
+	waitForSignal(t, "explicit resume turn did not finish", done)
 }
 
 // 修前红：通用 admission 失败 3 振（50/200/500ms）后静默停——预算耗尽点无痕
