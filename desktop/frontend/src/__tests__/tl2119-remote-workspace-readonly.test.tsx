@@ -10,7 +10,7 @@ function wrap(node: React.ReactElement): string {
   return renderToStaticMarkup(<LocaleProvider>{node}</LocaleProvider>);
 }
 
-describe("tl2118 remote workspace read-only preview & menu pruning", () => {
+describe("tl2119 remote workspace read-only preview & menu pruning", () => {
   it("renders image, video, and native PDF <object> previews", () => {
     const imgHtml = wrap(
       <WorkspaceMediaPreview

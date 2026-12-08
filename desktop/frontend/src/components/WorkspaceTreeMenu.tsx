@@ -37,7 +37,7 @@ export function WorkspaceTreeMenu({
 }: {
   target: WorkspaceTreeMenuTarget;
   workspaceTabId: string;
-  /** tl2118: remote tab mode — hide local OS/destructive actions, offer Save As. */
+  /** tl2119: remote tab mode — hide local OS/destructive actions, offer Save As. */
   remoteMode?: boolean;
   isScopeCurrent: () => boolean;
   onClose: () => void;

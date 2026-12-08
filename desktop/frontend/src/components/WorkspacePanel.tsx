@@ -174,7 +174,7 @@ export function WorkspacePanel({
   open: boolean;
   tabId?: string;
   cwd?: string;
-  /** tl2118: remote tab mode — the tree lists the SFTP workspace read-only;
+  /** tl2119: remote tab mode — the tree lists the SFTP workspace read-only;
    * local-only destructive/OS actions are hidden. */
   remoteMode?: boolean;
   maximized: boolean;
@@ -1915,7 +1915,7 @@ export function WorkspacePanel({
           <div className="workspace-preview__window-actions">
             {/* tl1510: 选中文件后预览头有直接的「打开」入口——同一右键菜单的
                 OpenWorkspacePathForTab 通道（默认应用），不再只藏在右键菜单里。
-                tl2118: remoteMode 下该动作属本地 OS 面，替换为「另存到本机」。 */}
+                tl2119: remoteMode 下该动作属本地 OS 面，替换为「另存到本机」。 */}
             {selectedPath && remoteMode && (
               <Tooltip label={t("workspace.saveRemoteFileAs")}>
                 <button
