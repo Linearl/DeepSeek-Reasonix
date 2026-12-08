@@ -50,46 +50,18 @@ export type CollabGroupBindings = ChannelChatBindings & {
   GetCollabViewOverview(): Promise<CollabViewOverview>;
 };
 
-let panelOpen = false;
-const openListeners = new Set<(open: boolean) => void>();
-
-// 任务 856 ①：打开信号转发缝（与 CollabInboxPanel 同构）——协作中心挂载后
-// 把本面板 open 信号重定向为「打开 Hub 并切到聊天视图」；未注册时（既有
-// 测试/独立渲染）行为与 409 原样一致。
-let openForward: ((next: boolean) => void) | null = null;
-
-/** 任务 856 ①：CollabHubPanel 模块初始化时注册（传 null 撤销）。 */
-export function forwardCollabGroupOpen(fn: ((next: boolean) => void) | null): void {
-  openForward = fn;
-}
-
-/** 任务 856 ①：Hub 开合同步本面板模块 open（不触发 forward，防递归）。 */
-export function syncCollabGroupOpen(next: boolean): void {
-  if (panelOpen === next) return;
-  panelOpen = next;
-  for (const listener of openListeners) listener(next);
-}
-
-export function isCollabGroupOpen(): boolean {
-  return panelOpen;
-}
-
-/** 开/关群聊视图面板（侧栏工具行图标入口，task 409；856 起为 Hub 外部信号）。 */
-export function setCollabGroupOpen(next: boolean): void {
-  // 任务 856 ①：同值也转发（Hub 已开在信件视图时群聊信号仍要切聊天视图）。
-  if (panelOpen === next) {
-    openForward?.(next);
-    return;
-  }
-  panelOpen = next;
-  for (const listener of openListeners) listener(next);
-  openForward?.(next);
-}
-
-export function onCollabGroupOpenChange(cb: (open: boolean) => void): () => void {
-  openListeners.add(cb);
-  return () => openListeners.delete(cb);
-}
+export {
+  forwardCollabGroupOpen,
+  isCollabGroupOpen,
+  onCollabGroupOpenChange,
+  setCollabGroupOpen,
+  syncCollabGroupOpen,
+} from "../lib/collabHubState";
+import {
+  isCollabGroupOpen,
+  onCollabGroupOpenChange,
+  setCollabGroupOpen,
+} from "../lib/collabHubState";
 
 // 409 验收「派单后 1 分钟内视图状态刷新」: the panel polls only while it is
 // open — 30s halves that bound with margin, and a closed panel costs zero.
@@ -107,7 +79,7 @@ type PanelTab = "sessions" | "channels";
 export function CollabGroupPanel({ bindings, embedded, sessionsOnly }: { bindings?: CollabGroupBindings; embedded?: boolean; sessionsOnly?: boolean } = {}) {
   const t = useT();
   const b: CollabGroupBindings = bindings ?? app;
-  const [open, setOpen] = useState(panelOpen);
+  const [open, setOpen] = useState(isCollabGroupOpen);
   const [tab, setTab] = useState<PanelTab>("sessions");
   // 任务 856 ①：embedded（协作动态浮层）= 渲染由 Hub 决定；sessionsOnly =
   // 409 观察窗降级形态（固定 sessions，不再承载频道 tab）。

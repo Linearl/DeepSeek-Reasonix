@@ -15,7 +15,7 @@ import { reportFrontendLog } from "../lib/frontendLog";
 import { Tooltip } from "./Tooltip";
 // Task 234: restored with the edit-state image viewer JSX (the upstream
 // MessageAttachments move dropped the import while the state stayed).
-import { ImageViewer } from "./ImageViewer";
+const ImageViewer = lazy(() => import("./ImageViewer").then((m) => ({ default: m.ImageViewer })));
 import { useWorkProcessPresentation } from "../lib/sessionExperience";
 import { stripMemoryCompilerExecution } from "../lib/memoryCompilerDisplay";
 import { invocationSegmentsFromMessage, type InvocationMetadataMap } from "../lib/invocationDisplay";
@@ -739,12 +739,16 @@ export const UserMessage = memo(function UserMessage({
         {/* Task 234: restore the fork's edit-state image viewer render (the
             upstream move into MessageAttachments dropped this JSX while the
             state + handlers stayed for the editable attachment chips). */}
-        <ImageViewer
-          open={imageViewer.open}
-          imageUrl={imageViewer.url}
-          imageName={imageViewer.name}
-          onClose={closeImageViewer}
-        />
+        {imageViewer.open && (
+          <Suspense fallback={null}>
+            <ImageViewer
+              open={imageViewer.open}
+              imageUrl={imageViewer.url}
+              imageName={imageViewer.name}
+              onClose={closeImageViewer}
+            />
+          </Suspense>
+        )}
       </div>
       {/* 任务1122: 时间戳统一放消息卡片下方 meta-time 行（与正常消息 msg-meta
           同一位置样式——用户 15:06 裁定：三类消息时间戳统一「卡片下方」，

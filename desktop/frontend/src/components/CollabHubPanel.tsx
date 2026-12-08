@@ -42,51 +42,18 @@ export { CollabChatView };
 /** 通知视图（tl1458：历史通知留档——数据面见 lib/notifyArchive.ts）。 */
 export { CollabNotificationsPanel };
 
-export type CollabHubView = "mail" | "chat" | "notifications";
+import {
+  isCollabHubOpen,
+  onCollabHubOpenChange,
+  readStoredCollabHubView,
+  setCollabHubOpen,
+  writeStoredCollabHubView,
+  type CollabHubView,
+} from "../lib/collabHubState";
+export { isCollabHubOpen, onCollabHubOpenChange, setCollabHubOpen, type CollabHubView };
 
-/** 视图持久化键（856 计划 ①钦定：collabHub.view）。 */
-const VIEW_STORE_KEY = "collabHub.view";
-
-function readStoredView(): CollabHubView {
-  try {
-    const stored = window.localStorage.getItem(VIEW_STORE_KEY);
-    return stored === "chat" || stored === "notifications" ? stored : "mail";
-  } catch {
-    return "mail";
-  }
-}
-
-function writeStoredView(view: CollabHubView): void {
-  try {
-    window.localStorage.setItem(VIEW_STORE_KEY, view);
-  } catch {
-    // 私密模式等存储失败只影响「记住上次视图」，不阻塞面板。
-  }
-}
-
-let panelOpen = false;
-const openListeners = new Set<(open: boolean, view: CollabHubView) => void>();
-
-export function isCollabHubOpen(): boolean {
-  return panelOpen;
-}
-
-/**
- * 开/关协作中心。view 给定时同时落持久化（外部信号「切到对应视图」的实现位；
- * 已开面板重复打开也会应用新视图——设置页在聊天视图打开时点「打开信件中心」
- * 仍能切回信件）。
- */
-export function setCollabHubOpen(next: boolean, view?: CollabHubView): void {
-  if (view) writeStoredView(view);
-  panelOpen = next;
-  const current = readStoredView();
-  for (const listener of openListeners) listener(next, current);
-}
-
-export function onCollabHubOpenChange(cb: (open: boolean, view: CollabHubView) => void): () => void {
-  openListeners.add(cb);
-  return () => openListeners.delete(cb);
-}
+const readStoredView = readStoredCollabHubView;
+const writeStoredView = writeStoredCollabHubView;
 
 // 外部信号重定向（856 计划 ①：老入口信号必须 grep 全量重定向，这里以转发缝
 // 实现——调用方零改动、未挂 Hub 的独立渲染（既有测试）行为不变）。打开信号
@@ -103,7 +70,7 @@ function publishSubPanelOpen(next: boolean): void {
 
 export function CollabHubPanel({ inboxBindings }: { inboxBindings?: CollabInboxBindings } = {}) {
   const t = useT();
-  const [open, setOpen] = useState(panelOpen);
+  const [open, setOpen] = useState(isCollabHubOpen);
   const [view, setViewState] = useState<CollabHubView>(readStoredView());
   const panelRef = useRef<HTMLDivElement | null>(null);
 
