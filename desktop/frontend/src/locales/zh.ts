@@ -1843,6 +1843,7 @@ export const zh: Record<DictKey, string> = {
   "history.failedOpenSessionDetail": "无法打开会话：{reason}",
   "history.failedLoadHistory": "加载会话历史失败。若本地仍有内容会保留显示 — 可重试。",
   "history.failedLoadHistoryDetail": "加载会话历史失败：{reason}。若本地仍有内容会保留显示 — 可重试。",
+  "history.hydrateTimeout": "加载会话历史超时：{seconds} 秒无响应，已停止等待 — 可重试。",
   "history.failedOpenGlobal": "无法打开全局会话",
   "history.missingWorkspaceRoot": "无法打开会话：缺少工作区路径。",
   "history.selectSession": "选择一个会话以预览。",

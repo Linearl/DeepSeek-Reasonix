@@ -1856,6 +1856,7 @@ export const en = {
   "history.failedOpenSessionDetail": "Cannot open session: {reason}",
   "history.failedLoadHistory": "Failed to load conversation history. Previous content was kept when available — retry to try again.",
   "history.failedLoadHistoryDetail": "Failed to load conversation history: {reason}. Previous content was kept when available — retry to try again.",
+  "history.hydrateTimeout": "Conversation history timed out: no result within {seconds}s — the wait was stopped, retry to try again.",
   "history.failedOpenGlobal": "Cannot open global session",
   "history.missingWorkspaceRoot": "Cannot open session because its workspace path is missing.",
   "history.selectSession": "Select a session to preview.",

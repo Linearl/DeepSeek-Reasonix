@@ -1437,6 +1437,7 @@ export const zhTW: Record<DictKey, string> = {
   "history.failedOpenSessionDetail": "無法開啟會話：{reason}",
   "history.failedLoadHistory": "載入會話歷史失敗。若本地仍有內容會保留顯示 — 可重試。",
   "history.failedLoadHistoryDetail": "載入會話歷史失敗：{reason}。若本地仍有內容會保留顯示 — 可重試。",
+  "history.hydrateTimeout": "載入會話歷史逾時：{seconds} 秒無回應，已停止等待 — 可重試。",
   "history.failedOpenGlobal": "無法開啟全域會話",
   "history.missingWorkspaceRoot": "無法開啟會話：缺少工作區路徑。",
   "history.selectSession": "選擇一個會話以預覽。",

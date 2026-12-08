@@ -61,3 +61,31 @@ export function hydratePlaceholderItems<TItem>(
 ): TItem[] | undefined {
   return optionsItems?.length ? optionsItems : undefined;
 }
+
+// tl2103: a hydrate whose backend read never settles kept the「加载中…」
+// spinner alive forever — the user-visible end state of the 2026-12-08 freeze
+// (repair-on-load non-convergence amplifying load/save lock contention until
+// the frontend hydrate starved). The spinner now has a hard upper bound.
+//
+// 60s rationale: the backend read is itself bounded — the session save-path
+// lock budget is 30s (agent.save_locks sessionSavePathLockWait) and a full
+// replay of the largest observed log decodes in single-digit seconds, so a
+// legit history read lands well inside ~40s even under a full lock queue.
+// 60s leaves headroom for one auto-retry round; past it the bridge call is
+// treated as lost and the hydrate surfaces the failure banner instead of
+// spinning on.
+export const HYDRATE_WATCHDOG_MS = 60_000;
+
+/**
+ * Whether a fired hydrate watchdog should actually surface the timeout for
+ * this tab: only while the very hydrate run that armed it is still the
+ * current one AND its spinner is still up. After hydrate_done/hydrate_error
+ * the reducer cleared `hydrating`, and a superseded run fails the seq check
+ * at the call site — both make the stale timer a no-op.
+ */
+export function hydrateWatchdogShouldFire(
+  state: { hydrating?: boolean; hydrateReason?: string } | undefined,
+  reason: string,
+): boolean {
+  return Boolean(state?.hydrating && state.hydrateReason === reason);
+}
