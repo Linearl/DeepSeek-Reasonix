@@ -4164,19 +4164,28 @@ function divertItemsToEpisodeCard(items: Item[], build: (existing: readonly Comp
 
 export { replayPendingPromptsForActiveTab } from "./promptReplay";
 
+// tl2123: single source-of-truth integer millisecond normalizer at the frontend
+// timing reporting boundary. Guards against sub-millisecond floats from
+// performance.now() (as well as NaN/Inf/negative clock glitches) before they
+// cross Wails IPC or enter the monitor table.
+export function normalizeStageTimingMs(ms: number): number {
+  return Number.isFinite(ms) && ms > 0 ? Math.round(ms) : 0;
+}
+
 // Breadcrumbs already measure the hydrate stages, but they only reach the in-memory crash
 // context - so a switch the user experiences as slow left nothing in desktop.log to
 // diagnose from. This publishes the same numbers to the backend log. Fire-and-forget on
 // purpose: a diagnostic that can fail a tab switch is worse than no diagnostic. The
 // backend drops anything under its threshold, so fast switches stay silent.
-function reportStageTiming(tabId: string, stage: string, ms: number): void {
+export function reportStageTiming(tabId: string, stage: string, ms: number): void {
+  const roundedMs = normalizeStageTimingMs(ms);
   // Optional call: test doubles and any backend predating this method simply do not have
   // it, and a missing diagnostic must never be able to break a tab switch.
-  void app.ReportTabSwitchTiming?.(tabId, stage, ms)?.catch(() => {});
+  void app.ReportTabSwitchTiming?.(tabId, stage, roundedMs)?.catch(() => {});
   // Task 123: keep the same numbers in memory too. The backend log drops fast
   // stages, while the monitor board has to show the slowest recent stage per tab
   // (and which branch produced a 3s switch) without a round trip.
-  noteStageTiming(tabId, stage, ms);
+  noteStageTiming(tabId, stage, roundedMs);
 }
 
 export function useController() {
