@@ -43,7 +43,7 @@ func TestAdmitGuardedTurnRejectsDrainingGeneration(t *testing.T) {
 		if got != turnDroppedDraining {
 			t.Fatalf("admission = %v, want turnDroppedDraining", got)
 		}
-	case <-time.After(time.Second):
+	case <-time.After(controlTestReceiveWindow):
 		t.Fatal("drain notice deadlocked while re-entering the controller")
 	}
 	if notices.Load() == 0 {

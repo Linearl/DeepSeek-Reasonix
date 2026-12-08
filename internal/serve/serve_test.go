@@ -280,7 +280,7 @@ func TestServeSubmitValidatesFormat(t *testing.T) {
 		if in != "hi" {
 			t.Fatalf("runner ran %q, want hi", in)
 		}
-	case <-time.After(2 * time.Second):
+	case <-time.After(15 * time.Second):
 		t.Fatal("runner never ran for padded json_object")
 	}
 }

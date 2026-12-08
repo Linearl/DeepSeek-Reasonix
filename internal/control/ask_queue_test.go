@@ -266,7 +266,7 @@ func TestAskWithoutTimeoutBlocksUntilCancelled(t *testing.T) {
 		if err == nil {
 			t.Fatal("cancelled Ask returned a nil error")
 		}
-	case <-time.After(2 * time.Second):
+	case <-time.After(15 * time.Second):
 		t.Fatal("Ask did not unblock after cancellation")
 	}
 }

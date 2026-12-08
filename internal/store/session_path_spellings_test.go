@@ -141,6 +141,7 @@ func TestSessionPathSuffixArgsFromKnownSet(t *testing.T) {
 		"SessionTranscriptSuffix":            "the bare transcript suffix",
 		"SessionEventLogSuffix":              "resolved event-log tail: classification and transcript recovery",
 		"SessionTurnEventLogSuffix":          "turn-ledger classification",
+		"SessionTurnEventLogSuffixLegacy":    "tl2073 B1: legacy uppercase .Turns.jsonl exclusion tail in IsSessionTranscriptName (must not surface as a primary transcript)",
 		"SessionConflictLogSuffix":           "conflict-log classification",
 		"SessionRepairLogSuffix":             "self-heal repair-log classification (task 1071: excluded from transcript-name classification so it never derives its own sidecars)",
 		"SessionRewriteAttributionLogSuffix": "tl1652: rewrite-attribution journal classification tail (IsSessionTranscriptName exclusion — the journal must never classify as a transcript)",

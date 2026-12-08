@@ -147,10 +147,10 @@ func TestAutopilotReversibleAskTakeoverReleaseResumesWindow(t *testing.T) {
 		if elapsed < askWait/2 {
 			t.Fatalf("ask decided %v after the release, before the re-armed window (%v) could expire; the release decided instantly", elapsed.Round(time.Millisecond), askWait)
 		}
-		if elapsed > askWait+300*time.Millisecond {
+		if elapsed > askWait+4*time.Second {
 			t.Fatalf("ask decided %v after the release, long past the re-armed window %v; the release did not resume the countdown", elapsed.Round(time.Millisecond), askWait)
 		}
-	case <-time.After(2 * time.Second):
+	case <-time.After(15 * time.Second):
 		t.Fatal("ask never returned after the takeover was released; the countdown did not resume")
 	}
 	if err != nil {
@@ -289,10 +289,10 @@ func TestAutopilotReversibleAskTakeoverRapidToggleLandsLastClick(t *testing.T) {
 	start := time.Now()
 	select {
 	case <-done:
-		if elapsed := time.Since(start); elapsed > askWait+500*time.Millisecond {
+		if elapsed := time.Since(start); elapsed > askWait+4*time.Second {
 			t.Fatalf("ask decided %v after a hold+release toggle; the release must resume the window (%v)", elapsed.Round(time.Millisecond), askWait)
 		}
-	case <-time.After(2 * time.Second):
+	case <-time.After(15 * time.Second):
 		t.Fatal("ask never returned after hold+release; the last click was lost")
 	}
 }

@@ -23,6 +23,7 @@ import (
 	"time"
 
 	"reasonix/internal/sessioncollab"
+	"reasonix/internal/store"
 	"reasonix/internal/textutil"
 	"reasonix/internal/tool"
 )
@@ -200,17 +201,16 @@ func (t getSessionInfoTool) sessionInfo(id sessioncollab.Identity) map[string]an
 // of probing one by one or sweeping the whole projects tree.
 func sessionFilePaths(sessionPath, workspace string) map[string]any {
 	dir := filepath.Dir(sessionPath)
-	stem := strings.TrimSuffix(sessionPath, filepath.Ext(sessionPath))
 	paths := map[string]any{
 		"main":         sessionPath,
 		"dir":          dir,
-		"events":       stem + ".events.jsonl",
-		"turns":        stem + ".turns.jsonl",
-		"displayIndex": stem + ".display-index.json",
-		"eventIndex":   stem + ".event-index.json",
-		"meta":         stem + ".jsonl.meta",
-		"inboxDir":     stem + ".inbox",
-		"recovery":     stem + ".recovery.json",
+		"events":       store.SessionEventLog(sessionPath),
+		"turns":        store.SessionTurnEventLog(sessionPath),
+		"displayIndex": store.SessionDisplayIndex(sessionPath),
+		"eventIndex":   store.SessionEventIndex(sessionPath),
+		"meta":         store.SessionMeta(sessionPath),
+		"inboxDir":     store.SessionInboxDir(sessionPath),
+		"recovery":     store.SessionRecoveryState(sessionPath),
 	}
 	if ws := strings.TrimSpace(workspace); ws != "" {
 		paths["attachmentsDir"] = filepath.Join(ws, ".reasonix", "attachments")

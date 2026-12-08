@@ -422,7 +422,8 @@ func (blockingRunner) Run(ctx context.Context, _ string) error {
 
 func waitRunning(t *testing.T, ctrl *control.Controller) {
 	t.Helper()
-	deadline := time.After(2 * time.Second)
+	// tl2104: 15s deadlock guard avoids full-suite CPU/disk load false timeouts.
+	deadline := time.After(15 * time.Second)
 	for {
 		if ctrl.Running() {
 			return
@@ -437,7 +438,8 @@ func waitRunning(t *testing.T, ctrl *control.Controller) {
 
 func waitNotRunning(t *testing.T, ctrl *control.Controller) {
 	t.Helper()
-	deadline := time.After(2 * time.Second)
+	// tl2104: 15s deadlock guard avoids full-suite CPU/disk load false timeouts.
+	deadline := time.After(15 * time.Second)
 	for {
 		if !ctrl.Running() {
 			return

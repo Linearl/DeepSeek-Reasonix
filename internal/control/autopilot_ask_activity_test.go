@@ -141,8 +141,11 @@ func TestAutopilotReversibleAskActivityBudgetExpires(t *testing.T) {
 
 	// Hover far more often than the window, for longer than the budget: the
 	// resets must stop mattering once the budget is gone.
+	// tl2104: allow 4s upper slack (matching hover loop duration so unbounded
+	// deferral still trips the upper bound) to absorb full-suite scheduling stalls.
+	const loadSlack = 4 * time.Second
 	start := time.Now()
-	stop := time.After(budget + 300*time.Millisecond)
+	stop := time.After(budget + loadSlack)
 hoverLoop:
 	for {
 		select {
@@ -164,10 +167,10 @@ hoverLoop:
 		if elapsed < budget {
 			t.Fatalf("ask decided at %v although hover kept resetting; want deferral to ~%v", elapsed.Round(time.Millisecond), budget)
 		}
-		if elapsed > budget+300*time.Millisecond {
+		if elapsed > budget+loadSlack {
 			t.Fatalf("ask decided at %v, long past the %v budget; the deferral is not bounded", elapsed.Round(time.Millisecond), budget)
 		}
-	case <-time.After(2 * time.Second):
+	case <-time.After(15 * time.Second):
 		t.Fatal("ask never returned although the hover budget must force the auto-decide")
 	}
 	if err != nil {

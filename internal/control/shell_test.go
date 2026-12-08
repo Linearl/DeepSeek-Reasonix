@@ -37,7 +37,9 @@ func collectSink() (event.Sink, chan event.Event, *[]event.Event) {
 
 func waitForDone(t *testing.T, done chan event.Event) event.Event {
 	t.Helper()
-	return waitForDoneWithin(t, done, 5*time.Second)
+	// tl2104: reuse tl1450's controlTestReceiveWindow (30s) so multi-round saves
+	// under full-repo Windows load do not trip the old 5s watchdog.
+	return waitForDoneWithin(t, done, controlTestReceiveWindow)
 }
 
 func waitForDoneWithin(t *testing.T, done chan event.Event, d time.Duration) event.Event {

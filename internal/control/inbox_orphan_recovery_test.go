@@ -121,7 +121,7 @@ func TestTrySteerOrphanRequiresReviewBeforeExplicitRetry(t *testing.T) {
 	}
 	select {
 	case <-runner.started:
-	case <-time.After(time.Second):
+	case <-time.After(controlTestReceiveWindow):
 		t.Fatal("explicit retry did not dispatch the recovered item")
 	}
 	meta, _, err := c.ReadInboxItem(rec.ItemID)
@@ -165,7 +165,7 @@ func TestRetryThenStaleSteerTreatsAlreadyRunningItemAsIdempotent(t *testing.T) {
 	}
 	select {
 	case <-runner.started:
-	case <-time.After(time.Second):
+	case <-time.After(controlTestReceiveWindow):
 		t.Fatal("retry did not start the recovered item")
 	}
 
@@ -217,7 +217,7 @@ func TestInboxAdmissionOwnsClaimBeforeSnapshotRecovery(t *testing.T) {
 	var duringAdmission sessioninbox.InboxSnapshot
 	select {
 	case duringAdmission = <-snapshotCh:
-	case <-time.After(time.Second):
+	case <-time.After(controlTestReceiveWindow):
 		close(release)
 		<-resultCh
 		t.Fatal("snapshot recovery waited on the admission state machine")

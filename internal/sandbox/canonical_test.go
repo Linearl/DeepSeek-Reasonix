@@ -50,6 +50,10 @@ func drainCanonicalFlightsForTest() {
 // pending background refreshes could schedule mid-sibling-test (tl1583).
 func resetCanonicalEngine(t *testing.T) {
 	t.Helper()
+	// tl2104: clear any degraded-first state on entry too (not only cleanup) so
+	// a prior test's OS timeout cannot leak degraded results into local tests.
+	canonicalFastFailUntil.Store(0)
+	drainCanonicalFlightsForTest()
 	canonicalMu.Lock()
 	canonicalCache = map[string]canonicalEntry{}
 	canonicalFlights = map[string]*canonicalFlight{}
@@ -309,6 +313,9 @@ func TestResolveCanonicalPathDistinctPathsWalkSeparately(t *testing.T) {
 // confine.go realPath and write_path.go ResolveAbsPath).
 func TestResolveCanonicalPathLocalBehaviorRegression(t *testing.T) {
 	resetCanonicalEngine(t)
+	// Local symlink semantics test (not timeout degradation): tolerate full-load
+	// Windows disk spikes past 250ms without spuriously arming degraded-first.
+	canonicalResolveTimeout = 5 * time.Second
 
 	base := t.TempDir()
 	real := filepath.Join(base, "real")
@@ -366,6 +373,9 @@ func TestResolveCanonicalPathLocalBehaviorRegression(t *testing.T) {
 // (EnsureWriteDir relies on this to reject smuggled re-grants).
 func TestResolveAbsPathFreshBypassesCache(t *testing.T) {
 	resetCanonicalEngine(t)
+	// Local symlink retarget test (not timeout degradation): avoid spurious
+	// degraded-first fallback under full-load Windows disk spikes.
+	canonicalResolveTimeout = 5 * time.Second
 
 	base := t.TempDir()
 	real := filepath.Join(base, "real")

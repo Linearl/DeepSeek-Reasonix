@@ -222,7 +222,9 @@ func TestRepairResultPreservesDirectoryProjectionUntilReconcile(t *testing.T) {
 	if err != nil || !ok {
 		t.Fatalf("GetSession after reconcile: ok=%v err=%v", ok, err)
 	}
-	if after.TurnsState != TurnsValid || after.Turns != 2 || after.Preview != "question" {
+	// tl-1177 changed SessionPreviewFromMessages to tail-first (latest user turn),
+	// so leaf ("question" -> "follow up") retains "follow up" after repair.
+	if after.TurnsState != TurnsValid || after.Turns != 2 || after.Preview != "follow up" {
 		t.Fatalf("repaired source state was not retained: %+v", after)
 	}
 	if after.RecoveryDigest == "" || after.RecoveryRole != RecoveryRoleAdopted || !after.RecoveryCanonical {

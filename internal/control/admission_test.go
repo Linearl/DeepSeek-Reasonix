@@ -98,7 +98,7 @@ func TestSubmitDuringRotationEmitsNotice(t *testing.T) {
 		if e.Kind != event.Notice || e.Level != event.LevelWarn || !strings.Contains(e.Text, "resend") {
 			t.Fatalf("event = %+v, want a warn notice asking to resend", e)
 		}
-	case <-time.After(time.Second):
+	case <-time.After(controlTestReceiveWindow):
 		t.Fatal("no notice emitted for a rotation-dropped submit")
 	}
 	select {
@@ -219,7 +219,7 @@ func TestRunTurnRefusedDuringFinishingWindow(t *testing.T) {
 		if !errors.Is(err, ErrTurnRunning) {
 			t.Fatalf("RunTurn during finishing window = %v, want ErrTurnRunning", err)
 		}
-	case <-time.After(time.Second):
+	case <-time.After(controlTestReceiveWindow):
 		t.Fatal("RunTurn did not return promptly during the finishing window")
 	}
 	close(release)

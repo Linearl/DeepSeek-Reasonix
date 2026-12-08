@@ -54,7 +54,7 @@ func TestNotifyAskReattachedRearmsReversibleWindow(t *testing.T) {
 		if elapsed < askWait+askWait/4 {
 			t.Fatalf("ask decided at %v, before the fresh window re-armed at ~%v could expire; the re-arm ran early", elapsed.Round(time.Millisecond), askWait/2)
 		}
-	case <-time.After(3 * time.Second):
+	case <-time.After(15 * time.Second):
 		t.Fatal("ask never returned; the re-armed window never expired")
 	}
 	if err != nil {

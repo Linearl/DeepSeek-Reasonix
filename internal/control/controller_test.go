@@ -4621,7 +4621,7 @@ func TestRunGuardedParksReplacementUntilTurnDoneReturns(t *testing.T) {
 	<-firstBodyDone
 	select {
 	case <-firstTurnDone:
-	case <-time.After(time.Second):
+	case <-time.After(controlTestReceiveWindow):
 		t.Fatal("TurnDone delivery did not start")
 	}
 	if !c.RuntimeStatus().Running {
@@ -4797,7 +4797,8 @@ func TestMidTurnAutosavePersistsDuringLongTurn(t *testing.T) {
 
 	c.Send("hello mid-turn persistence")
 
-	deadline := time.Now().Add(3 * time.Second)
+	// tl2104: reuse controlTestReceiveWindow (30s) for real disk autosave under load.
+	deadline := time.Now().Add(controlTestReceiveWindow)
 	for time.Now().Before(deadline) {
 		if b, err := os.ReadFile(path); err == nil && strings.Contains(string(b), "hello mid-turn persistence") {
 			return

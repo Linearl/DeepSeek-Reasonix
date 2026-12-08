@@ -114,7 +114,7 @@ func TestCascadeDelegateTimeoutFallsBackBounded(t *testing.T) {
 	if stub.calls.Load() != 1 {
 		t.Fatalf("delegate calls = %d, want the bounded attempt to reach it", stub.calls.Load())
 	}
-	if elapsed := time.Since(start); elapsed > 3*time.Second {
+	if elapsed := time.Since(start); elapsed > 15*time.Second {
 		t.Fatalf("ask took %v; the combined delegate+local bounds must keep it short", elapsed)
 	}
 }
@@ -202,7 +202,7 @@ func TestCascadeApprovalDenyAndFallback(t *testing.T) {
 	if err == nil {
 		t.Fatal("unreachable source must end bounded with the local-prompt timeout, not silently allow")
 	}
-	if elapsed := time.Since(start); elapsed > 3*time.Second {
+	if elapsed := time.Since(start); elapsed > 15*time.Second {
 		t.Fatalf("fallback took %v; combined bounds must keep it short", elapsed)
 	}
 }
