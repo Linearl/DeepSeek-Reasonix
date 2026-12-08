@@ -7,6 +7,8 @@ import (
 	"path/filepath"
 	"strings"
 	"time"
+
+	"reasonix/internal/provider"
 )
 
 // This file hosts the session-transcript scanner shared by the in-process
@@ -16,10 +18,16 @@ import (
 // surviving consumer.
 
 // sessionUserLine is one scanned user utterance from a project session file.
+// Host marks a host-generated user-role record (origin:"host" — resume
+// prompts, session-context snapshots, synthetic continuations): it is NOT
+// user-authored and consumers judging "user rulings" (tl2089 缺陷2) must
+// skip it. Legacy transcripts without an origin field leave Host=false;
+// those are handled by consumer-side fixed-template exclusion.
 type sessionUserLine struct {
 	Session string
 	Text    string
 	At      time.Time
+	Host    bool
 }
 
 // sessionToolCall is one tool invocation observed in a project session.
@@ -79,6 +87,7 @@ func scanSessionJSONL(path string, cutoff time.Time) (users []sessionUserLine, t
 		}
 		var rec struct {
 			Role      string                  `json:"role"`
+			Origin    string                  `json:"origin"`
 			Content   json.RawMessage         `json:"content"`
 			Kind      string                  `json:"kind"`
 			Name      string                  `json:"name"`
@@ -96,7 +105,12 @@ func scanSessionJSONL(path string, cutoff time.Time) (users []sessionUserLine, t
 		switch rec.Role {
 		case "user":
 			if text := rawContentText(rec.Content); text != "" {
-				users = append(users, sessionUserLine{Session: base, Text: text, At: at})
+				users = append(users, sessionUserLine{
+					Session: base,
+					Text:    text,
+					At:      at,
+					Host:    strings.TrimSpace(rec.Origin) == string(provider.MessageOriginHost),
+				})
 			}
 		case "tool":
 			// One row per tool result, named at the top level. This is the

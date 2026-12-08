@@ -132,6 +132,10 @@ type decisionPatternMeta struct {
 	SolidifiedCount  int    `json:"solidifiedCount"`
 }
 
+// list 报告固化增量。pendingCount 的口径（tl2089 修法候选5）：**未固化且
+// 内容新增的候选数**——「未固化」由游标 lastSolidifiedAt 筛出，「内容新增」
+// 由提取链的重复跳过保证（internal/agent decision_pattern.go：同内容候选
+// 跳过 Save，不再刷新 updated_at 反复回到本列表）。本工具侧不额外去重。
 func (t decisionSolidifyTool) list() (string, error) {
 	meta, err := t.readMeta()
 	if err != nil {

@@ -198,6 +198,134 @@ func TestDecisionFactNameStableAndDistinct(t *testing.T) {
 	}
 }
 
+// tl2089 缺陷1扩面：处置裁决类指令（「怎么做」的带理由裁决）必须命中，
+// 与既有否定/纠正词表共用同一道长度门。破坏即红——扩面前该组全数漏报。
+func TestDecisionRulingCandidateDispositionWordlist(t *testing.T) {
+	hits := []string{
+		"先查一下再改，这不是一行改动", // 缺陷1 原文实证例
+		"不要直接改，先分析根因",
+		"退一步重新定位问题",
+		"得先把测试跑绿再提交",
+		"先别合并，等回归稳定",
+		"重新分析这条失败路径",
+		"先测一下这个假设",
+	}
+	for _, h := range hits {
+		if !decisionRulingCandidate(h) {
+			t.Fatalf("expected disposition ruling candidate: %q", h)
+		}
+	}
+	// 既有否定/纠正行为回归护栏：扩面不得吞掉原词表。
+	if !decisionRulingCandidate("不对，应该用 worktree 才对") {
+		t.Fatal("existing negative ruling must still hit")
+	}
+	// 非裁决输入维持零产出。
+	for _, m := range []string{"请继续按计划执行", "好的，收到"} {
+		if decisionRulingCandidate(m) {
+			t.Fatalf("expected non-ruling input rejected: %q", m)
+		}
+	}
+}
+
+// tl2089 验收1 端到端半边：处置裁决措辞经真实提取链产出 decision- 记忆
+// （判定函数级命中由 TestDecisionRulingCandidateDispositionWordlist 钉住）。
+func TestDecisionExtractSavesDispositionRuling(t *testing.T) {
+	sessions := t.TempDir()
+	transcript := writeSession(t, sessions, "dp.jsonl", userLine("先查一下再改，这不是一行改动"))
+	memDir := t.TempDir()
+	store := memory.Store{Dir: filepath.Join(memDir, "project"), GlobalDir: filepath.Join(memDir, "global")}
+	a := decisionTestAgent(t, transcript, store, true)
+	if err := a.extractDecisionPatterns(); err != nil {
+		t.Fatalf("extractDecisionPatterns: %v", err)
+	}
+	saved := store.List()
+	if len(saved) != 1 {
+		t.Fatalf("disposition ruling must be extracted, got %d: %+v", len(saved), saved)
+	}
+	if !strings.HasPrefix(saved[0].Name, "decision-") || !strings.Contains(saved[0].Body, "先查一下再改") {
+		t.Fatalf("saved entry must be the disposition ruling, name=%s body:\n%s", saved[0].Name, saved[0].Body)
+	}
+}
+
+// 宿主注入的两条固定续跑模板原文（desktop/autonomous_update_resume.go
+// autonomousUpdateResumePrompt 与 desktop/autopilot_resume.go
+// autopilotAbnormalResumePrompt）。它们在 transcript 里是 role:"user"，
+// 小写化后命中英文 marker "do not " —— tl2089 缺陷2 的实证源头。
+const (
+	decisionHostTemplateAppUpdated = "The app updated and restarted itself while this autopilot session was working. Continue from where it stopped; do not restate the plan or wait for input."
+	decisionHostTemplatePrevTurn   = "Your previous turn stopped abnormally before the work could finish. Continue the interrupted work from where it stopped and carry it to completion; do not restate the plan and do not wait for input."
+)
+
+// tl2089 缺陷2 破坏即红对偶①：「宿主模板被当裁决」。新形态 transcript 带
+// origin:"host"（按来源排除），遗留形态无 origin 字段（固定句式名单兜底）；
+// 修复前两条模板各产出一条 decision- 记忆（实测物证
+// decision-the-app-updated-and-a74554.md / decision-your-previous-turn-stopped-8470a5.md），
+// 本用例在旧代码上必须红。真人裁决轮次同场必须照常产出。
+func TestDecisionExtractIgnoresHostInjectedMessages(t *testing.T) {
+	sessions := t.TempDir()
+	ts := time.Now().UTC().Format(time.RFC3339)
+	transcript := writeSession(t, sessions, "h.jsonl",
+		fmt.Sprintf(`{"role":"user","origin":"host","content":%q,"ts":%q}`, decisionHostTemplateAppUpdated, ts),
+		fmt.Sprintf(`{"role":"user","content":%q,"ts":%q}`, decisionHostTemplatePrevTurn, ts), // 遗留形态：无 origin
+		userLine("不对，这个分支不该合并"),
+	)
+	memDir := t.TempDir()
+	store := memory.Store{Dir: filepath.Join(memDir, "project"), GlobalDir: filepath.Join(memDir, "global")}
+	a := decisionTestAgent(t, transcript, store, true)
+	if err := a.extractDecisionPatterns(); err != nil {
+		t.Fatalf("extractDecisionPatterns: %v", err)
+	}
+	saved := store.List()
+	if len(saved) != 1 {
+		t.Fatalf("host-injected templates must not become decision memories, got %d: %+v", len(saved), saved)
+	}
+	if !strings.Contains(saved[0].Body, "不对，这个分支不该合并") {
+		t.Fatalf("the only memory must be the genuine user ruling, got:\n%s", saved[0].Body)
+	}
+}
+
+// tl2089 缺陷3 破坏即红对偶②：「同内容反复计入 pending」。同名条目
+// （decisionFactName = 内容 hash，同内容必同名）重复提取时旧实现 upsert
+// 刷新 updated_at，导致已固化内容（updated_at < lastSolidifiedAt 的判定被
+// 打破）反复回到 pending 列表（实证：revision 刷到 8/1302）。本用例模拟
+// 游标丢失后的全量重扫：修复前 UpdatedAt 被刷新、条目重新落入 pending
+// （用例必须红）；修复后跳过重复 Save，UpdatedAt 原样。
+func TestDecisionExtractSameContentDoesNotRefreshPending(t *testing.T) {
+	sessions := t.TempDir()
+	transcript := writeSession(t, sessions, "d.jsonl", userLine("不对，这个分支不该合并"))
+	memDir := t.TempDir()
+	store := memory.Store{Dir: filepath.Join(memDir, "project"), GlobalDir: filepath.Join(memDir, "global")}
+	a := decisionTestAgent(t, transcript, store, true)
+	if err := a.extractDecisionPatterns(); err != nil {
+		t.Fatalf("first extract: %v", err)
+	}
+	first := store.List()
+	if len(first) != 1 {
+		t.Fatalf("first extract must save 1, got %d", len(first))
+	}
+	// 模拟固化链落游标：此后 updated_at 晚于该时刻的条目 = pending
+	// （与 internal/boot/decision_solidify_source.go 的筛选同口径）。
+	solidifiedAt := time.Now().UTC()
+	// 游标丢失（状态文件被删）→ 全量重扫同一 transcript。
+	if err := os.Remove(filepath.Join(store.Dir, decisionExtractStateFile)); err != nil {
+		t.Fatal(err)
+	}
+	if err := a.extractDecisionPatterns(); err != nil {
+		t.Fatalf("second extract: %v", err)
+	}
+	second := store.List()
+	if len(second) != 1 {
+		t.Fatalf("same content must not duplicate, got %d", len(second))
+	}
+	if got, want := second[0].UpdatedAt, first[0].UpdatedAt; !got.Equal(want) {
+		t.Fatalf("re-extract must not refresh updated_at: got %s want %s", got, want)
+	}
+	if second[0].UpdatedAt.After(solidifiedAt) {
+		t.Fatalf("solidified entry re-counted as pending (updated_at %s > lastSolidifiedAt %s)",
+			second[0].UpdatedAt, solidifiedAt)
+	}
+}
+
 // 状态文件损坏时从零重扫（最坏多一轮，同名去重兜底），绝不因状态文件失败。
 func TestDecisionExtractCorruptStateRecovers(t *testing.T) {
 	sessions := t.TempDir()
