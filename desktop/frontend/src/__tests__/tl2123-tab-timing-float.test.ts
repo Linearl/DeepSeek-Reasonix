@@ -70,12 +70,14 @@ async function main() {
           entryId: "e-1",
           order: 1,
           turn: 1,
+          refs: [],
           message: { role: "user", content: "hello" },
         },
         {
           entryId: "e-2",
           order: 2,
           turn: 1,
+          refs: [],
           message: { role: "assistant", content: "world" },
         },
       ];
@@ -103,7 +105,7 @@ async function main() {
         return makeSlice(false);
       },
       async HistoryContentForTab(_tabID: string, _ref: HistoryContentRef, _chunk: number): Promise<HistoryContentChunk> {
-        return { text: "", done: true, stale: false };
+        return { entryId: "e-1", field: "content", chunk: 0, chunks: 1, data: "", done: true, stale: false };
       },
     };
 

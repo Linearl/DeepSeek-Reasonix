@@ -282,10 +282,10 @@ func TestBeaconUsageFloatTimestampWailsInterop(t *testing.T) {
 
 	baseMs := baseNow.UnixMilli()
 	// Fractional Unix ms strings such as performance.timeOrigin + performance.now().
-	frac1 := fmt.Sprintf("%d.7", baseMs+123)      // rounds to baseMs+124
-	frac1Dup := fmt.Sprintf("%d.2", baseMs+124)   // rounds to baseMs+124 -> exact dedup!
-	frac2 := fmt.Sprintf("%d.4", baseMs+2123)     // +2s -> rounds to baseMs+2123 -> accepted!
-	fracDock := fmt.Sprintf("%d.6", baseMs+2200)  // rounds to baseMs+2201
+	frac1 := fmt.Sprintf("%d.7", baseMs+123)     // rounds to baseMs+124
+	frac1Dup := fmt.Sprintf("%d.2", baseMs+124)  // rounds to baseMs+124 -> exact dedup!
+	frac2 := fmt.Sprintf("%d.4", baseMs+2123)    // +2s -> rounds to baseMs+2123 -> accepted!
+	fracDock := fmt.Sprintf("%d.6", baseMs+2200) // rounds to baseMs+2201
 
 	// Baseline proof: legacy int64 binding fails on fractional tsUnixMs.
 	legacyInt64 := func(signal, bucket string, tsUnixMs int64) {}
