@@ -14,6 +14,10 @@
 //  D. ↪ steer 面：纯文本长引导=clamp 首帧；collab 长文开关关=摘要条；collab
 //     合并形正文=卡内合并折叠卡；普通合并体=tl2108 轨回归。
 //  E. unapplied_steer notice 体：长文=clamp 首帧+展开钮；短文 DOM 保形。
+//  F. 到达时序（rx 装机 Q4 补充验收）：合并体 append→mount 首帧断言——
+//     MutationObserver 逐 mutation 批观测，body/分段哨兵文本任何一帧都不出现
+//     （无全文帧），collab 回信×2 特定形态（06:37 现场）单列钉死；破坏即红
+//     对偶=R5（MergedMessageBody 默认改展开）红本组。
 //
 // F. 破坏即红映射（哪个轨被移除 → 哪组断言红）：
 //    - imSource 摘要条底门（!imMerged && shouldFoldLongMessage）被拆 → C1/C2/D3 红；
@@ -271,6 +275,48 @@ try {
   await render(<NoticeCard item={noticeItem(BODY13) as never} />);
   ok(document.querySelector(".notice-line__body--unapplied-steer .msg-fold__toggle") === null, "E2 未应用引导 13 行不折叠（零回退）");
   ok(document.querySelector(".notice-line__body--unapplied-steer .msg-fold") === null, "E2 短文零包装（notice DOM 逐字节不变）");
+
+  // ── F. 到达时序（rx 装机 Q4 补充验收：06:37 到达瞬间首帧展开复发）────────
+  // 「消息 append→组件挂载→首帧」全程 MutationObserver 观测：每一个 mutation
+  // 批快照里折叠卡 body 都必须不存在（无任何一帧全文直出），append act 结束
+  // 即折叠标题栏。R5 变异（MergedMessageBody useState(true)）会红本组断言
+  // （破坏即红对偶，tl2108 golden 字节形态同源）。
+  const observer = new dom.window.MutationObserver(() => {
+    // 每个 mutation 批应用后的快照：body 一旦出现即记录违规。
+    if (document.querySelector(".msg-merged__body") !== null) {
+      (observer as unknown as { __bodySeen?: boolean }).__bodySeen = true;
+    }
+    // 全文帧的文本级证据：分段正文哨兵在任何 mutation 批里都不该出现在 DOM。
+    if ((document.getElementById("root")?.textContent ?? "").includes("哨兵回执")) {
+      (observer as unknown as { __fullTextSeen?: boolean }).__fullTextSeen = true;
+    }
+  });
+  observer.observe(rootEl, { childList: true, subtree: true });
+
+  // F1: 用户行 face——合并体「append」（首次 render 即挂载时机）。
+  let o = observer as unknown as { __bodySeen?: boolean; __fullTextSeen?: boolean };
+  o.__bodySeen = false; o.__fullTextSeen = false;
+  await render(<UserMessage id="tl2125f1" text={MERGED_BODY} />);
+  ok(document.querySelector(".msg-merged__head") !== null, "F1 append→mount：首帧即合并折叠标题栏");
+  ok(document.querySelector(".msg-merged__body") === null, "F1 首帧 body 未渲染（无全文帧）");
+  ok(o.__bodySeen !== true, "F1 全部 mutation 批内 body 从未出现（挂载时序实测，非仅终态断言）");
+  ok(o.__fullTextSeen !== true, "F1 全部 mutation 批内分段哨兵文本从未出现");
+
+  // F2: collab 来源回信 ×2 特定形态（06:37 现场：投递文本内嵌 [合并消息 ×2]）。
+  o.__bodySeen = false; o.__fullTextSeen = false;
+  await render(<UserMessage id="tl2125f2" text={deliveryText(MERGED_BODY)} />);
+  ok(document.querySelector(".msg--user[data-im-source='collab'] .msg-merged__head") !== null, "F2 collab 回信×2 形态：卡内首帧即折叠标题栏");
+  ok(document.querySelector(".msg-merged__body") === null, "F2 首帧 body 未渲染");
+  ok(o.__bodySeen !== true && o.__fullTextSeen !== true, "F2 全部 mutation 批内无 body/无全文帧");
+
+  // F3: ↪ steer 面同款到达时序。
+  o.__bodySeen = false; o.__fullTextSeen = false;
+  await render(<SteerCard id="tl2125f3" text={`${STEER_NOTICE_PREFIX}${MERGED_BODY}`} />);
+  ok(document.querySelector(".steer-line__bubble .msg-merged__head") !== null, "F3 ↪ 面合并体 append→mount 首帧即折叠");
+  ok(document.querySelector(".steer-line__bubble .msg-merged__body") === null, "F3 首帧 body 未渲染");
+  ok(o.__bodySeen !== true && o.__fullTextSeen !== true, "F3 全部 mutation 批内无 body/无全文帧");
+
+  observer.disconnect();
 } finally {
   if (liveRoot) {
     await act(async () => { liveRoot!.unmount(); });
