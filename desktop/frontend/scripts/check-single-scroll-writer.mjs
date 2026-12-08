@@ -69,6 +69,12 @@ const ALLOWED_RAW_SCROLLTOP = new Set([
   // (follow-toggle pins viewport to bottom on new content), never the
   // transcript viewport itself.
   "components/BashJobOutputDetail.tsx",
+  // components/ChannelStreamTools.tsx (tl 2109): the channel chat panel's and
+  // the collab chat view's own stream scroller helpers — independent surfaces
+  // beside the transcript (jump-to-bottom button, reset-to-bottom on view
+  // switch, follow-on-new-message only when already at bottom), never the
+  // transcript viewport itself. The transcript keeps its single fenced writer.
+  "components/ChannelStreamTools.tsx",
 ]);
 const IMPERATIVE_SCROLL_RE = /\.scroll(?:To|By)\s*\(|\.scrollTo(?:Offset|Index)\s*\(/;
 const RAW_SCROLLTOP_WRITE_RE = /\.scrollTop\s*=(?!=)/;
