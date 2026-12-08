@@ -89,6 +89,9 @@ func (p *sessionCollabPump) sweepIdleInboxTurns(now time.Time) {
 type foregroundHealer interface {
 	HealStuckFinishing(maxAge time.Duration) (healed bool, stalledFor time.Duration)
 	HealStalledRunning(maxQuiet time.Duration) (healed bool, stalledFor time.Duration)
+	// tl2094 third shape: canceling held with no live turn (the 20261208
+	// 17.8-minute badge-stuck scene).
+	HealStuckCanceling(maxAge time.Duration) (healed bool, stalledFor time.Duration)
 }
 
 // sweepForegroundTurnHeals is the tl1304 ④ 最小扩面: the 796/1288 heal seams
@@ -146,6 +149,21 @@ func (p *sessionCollabPump) sweepForegroundTurnHeals(now time.Time) {
 			if healed, stuck := healer.HealStalledRunning(idleTurnRunningStuckTimeout); healed {
 				log.Printf("[idle-turn-sweep] tab=%s healed stalled-running turn (foreground pass, no turn activity for %s, threshold %s; tl1304 ④)",
 					target.tabID, stuck.Round(time.Second), idleTurnRunningStuckTimeout)
+			}
+		}
+		// tl2094 third shape: canceling held past the threshold with no live
+		// turn (running=false + finishing=false). Mutually exclusive with both
+		// shapes above by construction. A live stop (running=true while
+		// canceling) is the NORMAL canceling face and never reaches here; the
+		// age anchor comes from RuntimeStatus.CancelRequestedSinceUnix (the
+		// Stop press stamped it), so the heal judges held time, not vibes.
+		if st.CancelRequested && !st.Running && !st.Finishing && st.CancelRequestedSinceUnix != 0 {
+			held := now.Sub(time.Unix(st.CancelRequestedSinceUnix, 0))
+			if held >= idleTurnCancelingStuckTimeout {
+				if healed, stuck := healer.HealStuckCanceling(idleTurnCancelingStuckTimeout); healed {
+					log.Printf("[idle-turn-sweep] tab=%s healed wedged canceling flag (foreground pass, held %s >= %s; tl2094)",
+						target.tabID, stuck.Round(time.Second), idleTurnCancelingStuckTimeout)
+				}
 			}
 		}
 	}

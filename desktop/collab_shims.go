@@ -148,6 +148,7 @@ const (
 	idleTurnMaxAttempts           = session.IdleTurnMaxAttempts
 	idleTurnFinishingStuckTimeout = session.IdleTurnFinishingStuckTimeout
 	idleTurnRunningStuckTimeout   = session.IdleTurnRunningStuckTimeout
+	idleTurnCancelingStuckTimeout = session.IdleTurnCancelingStuckTimeout
 	idleTurnSweepLogInterval      = session.IdleTurnSweepLogInterval
 	idleTurnHeadStuckWarnTimeout  = session.IdleTurnHeadStuckWarnTimeout
 )

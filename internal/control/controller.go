@@ -473,6 +473,13 @@ type Controller struct {
 	// RuntimeStatus publishes it for observability.
 	finishingSince time.Time
 	canceling      bool
+	// tl2094: when canceling flipped true (Stop press / turn-event failure /
+	// close-path cancel). The wedged shape the field exists to expose is
+	// "canceling held while running=false and finishing=false" — without an
+	// anchor that shape is undetectable (the 20261208 field scene held the
+	// badge for 17.8 minutes). HealStuckCanceling consumes this stamp;
+	// RuntimeStatus publishes it for observability.
+	cancelingSince time.Time
 	// interrupting is set when the user submits a new message during tool
 	// execution. Unlike canceling (which kills everything), interrupting
 	// lets tools with InterruptBehaviorContinue (bash) keep running in the
@@ -660,11 +667,15 @@ type RuntimeStatus struct {
 	PendingPrompt      bool
 	BackgroundJobs     int
 	CancelRequested    bool
-	Cancellable        bool
-	TurnID             string
-	Status             event.TurnStatus
-	TurnEventSeq       uint64
-	ReplayAfterSeq     uint64
+	// tl2094: when CancelRequested flipped true (unix seconds, 0 = not set).
+	// The desktop foreground heal sweep reads this to age the third wedged
+	// shape (canceling held with no live turn).
+	CancelRequestedSinceUnix int64
+	Cancellable              bool
+	TurnID                   string
+	Status                   event.TurnStatus
+	TurnEventSeq             uint64
+	ReplayAfterSeq           uint64
 	// 任务461-P7 三级终止: the stop escalation mirror for the UI (L1 normal →
 	// L2 force grace with a countdown deadline → L3 force).
 	StopLevel        int
@@ -1775,6 +1786,7 @@ func (c *Controller) finishGuardedTurn(err error, completion *guardedTurnComplet
 	// A closed controller has no live surface and may clear immediately.
 	if c.closed {
 		c.canceling = false
+		c.cancelingSince = time.Time{}
 	}
 	c.mu.Unlock()
 
@@ -1795,7 +1807,17 @@ func (c *Controller) finishGuardedTurn(err error, completion *guardedTurnComplet
 		}
 		c.finishing = false
 		c.finishingSince = time.Time{}
+		// tl2094 诊断锚（fence 生命周期·正常清除）: the completion clear is
+		// the counterpart of "cancel requested" — held_for reconstructs the
+		// stop→clear loop, and a MISSING line here is the wedged shape's
+		// fingerprint (the 20261208 scene held the flag for 17.8 minutes).
+		if !c.cancelingSince.IsZero() {
+			slog.Info("control: turn completion cleared canceling",
+				"held_for", time.Since(c.cancelingSince).Round(time.Millisecond),
+				"generation", c.turnGeneration)
+		}
 		c.canceling = false
+		c.cancelingSince = time.Time{}
 		c.finishingBoundary.end()
 		if c.closed {
 			c.mu.Unlock()
@@ -1834,6 +1856,7 @@ func (c *Controller) finishGuardedTurn(err error, completion *guardedTurnComplet
 		c.forceCancel = forceCancel
 		c.running = true
 		c.canceling = false
+		c.cancelingSince = time.Time{}
 		c.mu.Unlock()
 		// 任务807: same reconciliation as the no-parked close — the drain keeps
 		// the gate busy, so a window-era stray would strand through every
@@ -3047,6 +3070,7 @@ func (c *Controller) RuntimeStatus() RuntimeStatus {
 	finishing := c.finishing
 	finishingSince := c.finishingSince
 	canceling := c.canceling
+	cancelingSince := c.cancelingSince
 	stopLevel := c.stopLevel
 	stopDeadline := c.stopDeadline
 	c.mu.Unlock()
@@ -3068,19 +3092,29 @@ func (c *Controller) RuntimeStatus() RuntimeStatus {
 		// observer. Finishing/FinishingSinceUnix let the desktop bridge sweep
 		// log (and any future watchdog) tell "a turn is really running" from
 		// "the fan-out window never closed" and act on the difference.
-		Finishing:          finishing,
-		FinishingSinceUnix: finishingSinceUnix,
-		PendingPrompt:      pending,
-		BackgroundJobs:     backgroundJobs,
-		CancelRequested:    canceling,
-		Cancellable:        running || pending || canceling,
-		TurnID:             turnID,
-		Status:             status,
-		TurnEventSeq:       turnEventSeq,
-		ReplayAfterSeq:     replayAfterSeq,
-		StopLevel:          stopLevel,
-		StopDeadlineUnix:   stopDeadlineUnix,
+		Finishing:                finishing,
+		FinishingSinceUnix:       finishingSinceUnix,
+		PendingPrompt:            pending,
+		BackgroundJobs:           backgroundJobs,
+		CancelRequested:          canceling,
+		CancelRequestedSinceUnix: cancelRequestedSince(canceling, cancelingSince),
+		Cancellable:              running || pending || canceling,
+		TurnID:                   turnID,
+		Status:                   status,
+		TurnEventSeq:             turnEventSeq,
+		ReplayAfterSeq:           replayAfterSeq,
+		StopLevel:                stopLevel,
+		StopDeadlineUnix:         stopDeadlineUnix,
 	}
+}
+
+// cancelRequestedSince mirrors the canceling anchor for RuntimeStatus: unix
+// seconds while the flag stands, 0 otherwise (tl2094).
+func cancelRequestedSince(canceling bool, since time.Time) int64 {
+	if !canceling || since.IsZero() {
+		return 0
+	}
+	return since.Unix()
 }
 
 // Turn returns the current turn number (0 before the first submit).
@@ -7377,6 +7411,7 @@ func (c *Controller) close(fireSessionEnd bool, jobsMode closeJobsMode) {
 		c.finishingBoundary.end()
 		if cancel != nil {
 			c.canceling = true
+			c.cancelingSince = time.Now()
 		}
 		c.mu.Unlock()
 		if cancel != nil {

@@ -2,6 +2,7 @@ package control
 
 import (
 	"log/slog"
+	"time"
 
 	"reasonix/internal/event"
 )
@@ -82,6 +83,11 @@ func (c *Controller) cancelTurnLocked() (string, bool, cancelTurnOutcome) {
 	ledgerRef := c.turnEventLedger() // c.mu → ledger-holding-registry order (see admission_guard.go)
 	if cancel != nil {
 		c.canceling = true
+		c.cancelingSince = time.Now()
+		// tl2094 诊断锚（fence 生命周期·等待开始）: normal path logs too —
+		// the held-for story joins on this line + the completion clear line.
+		slog.Info("control: cancel requested (canceling armed)",
+			"generation", c.turnGeneration)
 	}
 	// tl1357 形态②（cancel 不丢引导）：在 cancel() 信号发出【之前】快照本回合
 	// 已受理（steer_accepted）的持久 steer 行。取消后的 unwind 会跑 agent 的
