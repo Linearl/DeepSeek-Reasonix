@@ -200,7 +200,14 @@ func InspectSessionHealthContext(ctx context.Context, path string, opts HealthIn
 		return report
 	}
 
-	estimatedTokens := estimateProjectionTokens(msgs)
+	// tl2107: the replay hands back the FULL canonical transcript — folds never
+	// rewrite canonical, so the folded old originals all sit in msgs and pricing
+	// them raw re-bills history the wire never sends again (20261208 field:
+	// an 86K served view estimated at 11.97M = 139×, a false projection_over).
+	// The estimate therefore prices the served plane when a validated context
+	// sidecar proves one exists; see healthProjectionEstimateReadout.
+	readout := healthProjectionEstimateReadout(path, msgs)
+	estimatedTokens := readout.tokens
 	tokens, tokenSource := healthProjectionCriterionTokensWithEstimate(estimatedTokens, opts)
 	report.ActualContextTokens = opts.ActualContextTokens
 	report.EstimatedProjectionTokens = estimatedTokens
@@ -218,11 +225,20 @@ func InspectSessionHealthContext(ctx context.Context, path string, opts HealthIn
 		report.EstimateDisqualifiedForCut = float64(deviation) > estimateDisqualificationDeviation*float64(opts.ActualContextTokens)
 	}
 	if float64(tokens) >= float64(window)*projectionOverflowRatio {
+		// tl2107: images_bytes and estimate_view ride the same plane the token
+		// reading used, so the Detail's key=value tuple never mixes calibers
+		// (view tokens vs canonical image bytes would misread the strip_images
+		// remedy). covered_count names the sidecar coverage when the projected
+		// view decided.
+		detail := fmt.Sprintf("projection_tokens=%d window_tokens=%d ratio>=%.2f images_bytes=%d tokens_source=%s estimate_view=%s",
+			tokens, window, projectionOverflowRatio, readout.imageBytes, tokenSource, readout.view)
+		if readout.view == estimateViewProjection {
+			detail += fmt.Sprintf(" covered_count=%d", readout.coveredCount)
+		}
 		report.Healthy = false
 		report.Issues = append(report.Issues, SessionHealthIssue{
-			Code: HealthProjectionOverflow,
-			Detail: fmt.Sprintf("projection_tokens=%d window_tokens=%d ratio>=%.2f images_bytes=%d tokens_source=%s",
-				tokens, window, projectionOverflowRatio, projectionImageBytes(msgs), tokenSource),
+			Code:            HealthProjectionOverflow,
+			Detail:          detail,
 			SuggestedAction: "diet",
 		})
 	}
@@ -264,6 +280,68 @@ func healthProjectionCriterionTokensWithEstimate(estimatedTokens int, opts Healt
 		return opts.ActualContextTokens, HealthTokenSourceUsageActual
 	}
 	return estimatedTokens, HealthTokenSourceProjectionEstimate
+}
+
+// tl2107 estimate-view provenance labels: which message plane the health
+// estimate priced. canonical = the full transcript replay (the historical
+// behavior); projection = the served view assembled from a validated context
+// sidecar (projection body + canonical[CoveredCount:], the modelVisibleFromProjection
+// splice the wire actually sends).
+const (
+	estimateViewCanonical  = "canonical"
+	estimateViewProjection = "projection"
+)
+
+// healthEstimateReadout is one health-estimate reading: the token price and the
+// embedded-image wire bytes of the SAME message plane, plus which plane decided.
+type healthEstimateReadout struct {
+	tokens       int
+	imageBytes   int
+	view         string
+	coveredCount int
+}
+
+// healthProjectionEstimateReadout prices the plane the overflow criterion must
+// judge: the provider-visible served view, not the canonical storage.
+//
+// tl2107 现场（20261208 feedback-20261208-062851，三缺口之②）：冷启动
+// InspectSessionHealth 对 loadSessionMessages 的文件全量重放按未折形态计价。
+// 折叠从不改写 canonical——已折叠（compacted/folded）的旧原文只存在于
+// canonical 与投影侧车的 covered 前缀指纹里，线上视图是「投影 body +
+// canonical[CoveredCount:]」（modelVisibleMessages 发请求用的同一拼接）。
+// 旧读数把 covered 段按原文再算一遍：86K 实际视图被估 11.97M=139×，
+// 误报 projection_over（误判超窗 → 不必要的压力压缩/降级视图提示）。
+//
+// 修复纪律：复用现有折叠真相源（.context.json sidecar）与既有校验单一逻辑源
+// projectionInvalidReason（tl1651），不新造第二份折叠标记（双真相源失败模式①）。
+// 校验不过（stale/legacy 无哈希/pinned 失配/篡改/缺失）fail-closed 退回
+// canonical 全量计价 = 修前行为，真超窗会话的保护面零削弱。只读：不走
+// LoadProjectionSidecar 的迁移道（legacy/load-repair/UTF-8/graft 迁移会改写
+// sidecar，健康判据必须零写入）——未迁移形态的旧 sidecar 自然落 canonical
+// 计价，与修前一致。sidecar 格式零变化（消费侧兼容）。
+func healthProjectionEstimateReadout(path string, msgs []provider.Message) healthEstimateReadout {
+	canonical := healthEstimateReadout{
+		tokens:     estimateProjectionTokens(msgs),
+		imageBytes: projectionImageBytes(msgs),
+		view:       estimateViewCanonical,
+	}
+	st, ok, err := LoadCompactionState(path)
+	if err != nil || !ok {
+		return canonical
+	}
+	if reason := projectionInvalidReason(st, msgs); reason != projectionFailNone {
+		return canonical
+	}
+	view := modelVisibleFromProjection(st.Projection, msgs)
+	if len(view) == 0 {
+		return canonical
+	}
+	return healthEstimateReadout{
+		tokens:       estimateProjectionTokens(view),
+		imageBytes:   projectionImageBytes(view),
+		view:         estimateViewProjection,
+		coveredCount: st.Projection.CoveredCount,
+	}
 }
 
 // estimateProjectionTokens prices the transcript's provider-visible plane in
