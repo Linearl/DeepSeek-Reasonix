@@ -92,11 +92,39 @@ func (a *Agent) recordToolReceipts(plan *toolCallPlan, result string, execution 
 		rec.PolicyFloor = floorStamp
 		decorateExecutionReceipt(&rec, result, execution)
 		rec.OperationID = operationID
+		// tl2075 (修法甲, write-side baseline unification): an ops-form
+		// todo_write was validated by the tool against todoBaseline(ctx) — the
+		// turn ledger's latest list when this turn has one, else the canonical
+		// session state. Ledger.Record replays ops against
+		// latestTodoBaseline(receipts) ONLY, and a fresh turn's ledger is empty
+		// by design (per-turn reset, no re-seeding), so a post-compaction
+		// recovery write — the turn's FIRST todo_write, in ops form — acked
+		// successfully, then failed to expand at receipt time and landed as an
+		// empty list. That empty receipt cleared the canonical state and its
+		// synthetic event sealed the frontend dock (the tl2075 fold).
+		// Pre-expand against the same baseline Execute used, before recording;
+		// Record keeps its same-turn fast path (ExpandTodoOpsReceipt skips a
+		// receipt that already carries the full list).
+		if call.Name == "todo_write" && len(rec.Todos) == 0 && todoWriteArgsUseOps(args) {
+			rec = evidence.ExpandTodoOpsReceipt(rec, a.todoWriteReceiptBaseline())
+		}
 		rec = a.task.ledger.Record(rec)
 		a.commitToolReceipt(rec)
 		a.recordOperationOutcome(plan, rec, err)
 		if err == nil && call.Name == "todo_write" {
-			a.setTodoState(rec.Todos)
+			// tl2075 guardrail: an ops-form write whose receipt STILL carries no
+			// list after both expansions must not touch the canonical state or
+			// the live panel. setTodoState([]) would clear the cross-turn list,
+			// and the tl1682 synthetic event would carry an explicit
+			// {"todos":[]} — which the frontend reads as an authoritative clear
+			// and seals the dock. The honest face here is "no recorded list",
+			// never an invented one; the miss is already WARNed in
+			// ExpandTodoOpsReceipt (修法丙). An explicit full-list {"todos":[]}
+			// clear keeps its existing face: it does not take the ops branch.
+			opsForm := todoWriteArgsUseOps(args)
+			if !opsForm || len(rec.Todos) > 0 {
+				a.setTodoState(rec.Todos)
+			}
 			if len(rec.Todos) > 0 {
 				a.turn.deliveryCriteriaEstablished = true
 			}
@@ -109,7 +137,9 @@ func (a *Agent) recordToolReceipts(plan *toolCallPlan, result string, execution 
 			// "previous turn" fold. advanceCanonicalTodo already emits the same
 			// synthetic pair for host-advanced completions; an expanded ops write
 			// is the same "the host owns the full state transition" family.
-			if todoWriteArgsUseOps(json.RawMessage(call.Arguments)) {
+			// tl2075: gated on the expansion having actually produced the list —
+			// a degenerate ops receipt must not emit an authoritative empty one.
+			if opsForm && len(rec.Todos) > 0 {
 				a.emitTodoState(rec.Todos, 0)
 			}
 		}

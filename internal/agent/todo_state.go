@@ -48,6 +48,24 @@ func (a *Agent) CurrentTaskTodoState() []evidence.TodoItem {
 	return append([]evidence.TodoItem(nil), todos...)
 }
 
+// todoWriteReceiptBaseline resolves the baseline an ops-form todo_write was
+// validated against, in the same order as the tool's own todoBaseline(ctx):
+// the turn ledger's latest list first, the canonical session state as the
+// cross-turn fallback (attached per call via withContractState). tl2075 (修法
+// 甲): receipt expansion must replay ops against the SAME baseline Execute
+// accepted. The per-turn ledger resets between user messages with no
+// re-seeding, so a turn-fresh ledger alone cannot expand a validated ops
+// write — the canonical fallback is what keeps the receipt face byte-identical
+// to the face the tool just acked.
+func (a *Agent) todoWriteReceiptBaseline() []evidence.TodoItem {
+	if a.task.ledger != nil {
+		if previous, ok := a.task.ledger.LatestTodos(); ok && len(previous) > 0 {
+			return previous
+		}
+	}
+	return a.CanonicalTodoState()
+}
+
 // consumeTodoOnlyReadinessMarkerIfResolved retires a pending final-readiness
 // marker whose only gap was unfinished todos once the canonical list shows
 // every item completed, so a reload no longer replays the stale wrap-up card.

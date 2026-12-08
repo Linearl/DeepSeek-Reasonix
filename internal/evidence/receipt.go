@@ -33,6 +33,12 @@ type Receipt struct {
 	// It is turn-local evidence and is never persisted or provider-visible.
 	DeliveryScope WriteScope `json:"-"`
 	Todos         []TodoItem `json:"todos,omitempty"`
+	// TodosUnexpanded marks a todo_write receipt whose ops payload could not be
+	// replayed into a full list against the available baseline (tl2075, 修法丙).
+	// It is observability only: the degenerate "validated but not recorded"
+	// form must read downstream as "no recorded list", never as an explicit
+	// clear, and never as an excuse to invent a list.
+	TodosUnexpanded bool `json:"todos_unexpanded,omitempty"`
 	// OutputBytes is the host-observed length of the tool's (redacted, trimmed)
 	// output. Content-evidence checks require it to be non-zero so a command
 	// that printed nothing (head -n 0, >/dev/null) can never count as reading.

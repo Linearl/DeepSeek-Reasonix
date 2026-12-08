@@ -1,7 +1,9 @@
 package evidence
 
 import (
+	"bytes"
 	"encoding/json"
+	"log/slog"
 	"strings"
 	"testing"
 )
@@ -94,5 +96,47 @@ func TestExpandTodoOpsReceiptReplaysAgainstRebuiltBase(t *testing.T) {
 	expanded := ExpandTodoOpsReceipt(rec, base)
 	if len(expanded.Todos) != 2 || expanded.Todos[1].Content != "probe-976" {
 		t.Fatalf("rebuilt expansion = %+v, want base plus inserted item", expanded.Todos)
+	}
+}
+
+// tl2075 (修法丙): the degenerate expansion path used to fail silently — a
+// write the tool had acked degraded into an empty receipt with no trace, which
+// cleared canonical state and sealed the frontend dock while leaving replay
+// forensics blind. The failure must now be marked on the receipt AND warned.
+func TestExpandTodoOpsReceiptFailureIsMarkedAndWarned(t *testing.T) {
+	var buf bytes.Buffer
+	prev := slog.Default()
+	slog.SetDefault(slog.New(slog.NewTextHandler(&buf, &slog.HandlerOptions{Level: slog.LevelWarn})))
+	t.Cleanup(func() { slog.SetDefault(prev) })
+
+	base := []TodoItem{{Content: "anchor", Status: "in_progress", StepID: "s1"}}
+	degenerate := ExpandTodoOpsReceipt(todoWriteReceipt(t, `{"ops":[{"op":"replace","step_id":"ghost","item":{"content":"x","status":"completed"}}]}`), base)
+	if len(degenerate.Todos) != 0 {
+		t.Fatalf("unappliable ops must not invent a list: %+v", degenerate.Todos)
+	}
+	if !degenerate.TodosUnexpanded {
+		t.Fatalf("degenerate receipt must carry the TodosUnexpanded marker")
+	}
+	if !strings.Contains(buf.String(), "todo_write ops receipt could not be expanded") {
+		t.Fatalf("degenerate expansion must WARN, log = %q", buf.String())
+	}
+
+	// Success faces stay unmarked: an expanded ops write, and a full-list or
+	// explicit-clear write that never needed expansion.
+	buf.Reset()
+	ok := ExpandTodoOpsReceipt(todoWriteReceipt(t, `{"ops":[{"op":"replace","step_id":"s1","item":{"content":"anchor-done","status":"completed"}}]}`), base)
+	if len(ok.Todos) != 1 || ok.TodosUnexpanded {
+		t.Fatalf("successful expansion must stay unmarked: %+v marked=%v", ok.Todos, ok.TodosUnexpanded)
+	}
+	full := ExpandTodoOpsReceipt(todoWriteReceipt(t, `{"todos":[{"content":"anchor","status":"pending"}]}`), base)
+	if len(full.Todos) != 1 || full.TodosUnexpanded {
+		t.Fatalf("full-list receipt must stay unmarked: %+v marked=%v", full.Todos, full.TodosUnexpanded)
+	}
+	clear := ExpandTodoOpsReceipt(todoWriteReceipt(t, `{"todos":[]}`), base)
+	if len(clear.Todos) != 0 || clear.TodosUnexpanded {
+		t.Fatalf("explicit clear receipt must stay unmarked: marked=%v", clear.TodosUnexpanded)
+	}
+	if strings.Contains(buf.String(), "could not be expanded") {
+		t.Fatalf("success paths must not warn, log = %q", buf.String())
 	}
 }
