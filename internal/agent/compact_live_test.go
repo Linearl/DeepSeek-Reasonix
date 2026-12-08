@@ -355,7 +355,10 @@ func TestSummarizeLiveProgressGrows(t *testing.T) {
 // TestChunkedFoldProgressReachesMeter pins the restored #9082 wiring: the
 // chunked fallback's progress callback feeds the pass meter, so fold N/M
 // transitions surface as CompactionProgress events and the final done/total
-// equals the fragment count (no splits in this fixture).
+// equals the fragment count. tl2105: the digest ceiling may split
+// over-ceiling chunks before any request leaves (this fixture's 256-307K-char
+// messages price above 8x8192 tokens), so the count itself is whatever the
+// splitter emitted — the pinned contract is done==total, not 3.
 func TestChunkedFoldProgressReachesMeter(t *testing.T) {
 	prov := &chunkSpamProvider{chunks: 5, text: "fragment digest "}
 	a := New(prov, tool.NewRegistry(), &Session{}, Options{}, event.Discard)
@@ -407,8 +410,8 @@ func TestChunkedFoldProgressReachesMeter(t *testing.T) {
 		t.Fatalf("no fold-progress events — the #9082 callback wiring is still dead (baseline=%d wired=%d total=%d)", baseline, len(wired), len(progress))
 	}
 	lastF := foldEvents[len(foldEvents)-1]
-	if lastF.Done != 3 || lastF.Total != 3 {
-		t.Fatalf("final fold progress = %d/%d, want 3/3", lastF.Done, lastF.Total)
+	if lastF.Done != lastF.Total || lastF.Total < 3 {
+		t.Fatalf("final fold progress = %d/%d, want done==total with >=3 fragments", lastF.Done, lastF.Total)
 	}
 	if lastF.Tokens <= 0 {
 		t.Fatalf("fold event carries no token estimate: %+v", lastF)
