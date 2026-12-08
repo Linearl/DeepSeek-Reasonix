@@ -16,12 +16,21 @@ import (
 	"encoding/json"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 
 	"reasonix/desktop/internal/desktop/beaconusage"
 	"reasonix/internal/config"
 )
+
+func resetUsageTestState(t *testing.T) {
+	t.Helper()
+	clearBeaconStateFiles(t)
+	_ = os.Remove(filepath.Join(config.MemoryUserDir(), beaconLabGroupsClaimFile))
+	beaconUsageTracker.Reset()
+	t.Cleanup(func() { beaconUsageTracker.Reset() })
+}
 
 func applyUsageConfig(t *testing.T, enabled bool) {
 	t.Helper()
@@ -289,6 +298,162 @@ func TestBeaconUsageBucketCeiling(t *testing.T) {
 	}
 	if len(wide[beaconusage.SignalPanelOpen]) != len(beaconusage.AllowedPanelIDs) {
 		t.Fatalf("allowlisted panel buckets truncated: %d of %d kept", len(wide[beaconusage.SignalPanelOpen]), len(beaconusage.AllowedPanelIDs))
+	}
+}
+
+// TestBeaconUsageThreeSignalsLoopbackReadout pins acceptance 1 + 2 + 3 in one
+// full loopback round: triggers all three signals (panel_open with panel IDs
+// + timestamps, dock_tab switches, lab_nondefault_group from authoritative
+// config including a path-bearing setting), injects duplicate events and
+// forbidden path/content inputs, delivers through the real deliverBeacons() ->
+// HTTP POST /t/beacon path, and asserts both exact aggregated counts and
+// raw-wire zero-content / zero-path privacy.
+func TestBeaconUsageThreeSignalsLoopbackReadout(t *testing.T) {
+	ts := armBeaconTest(t)
+	resetUsageTestState(t)
+
+	// Arm usage signals + non-default switches across 3 lab groups (including
+	// a Windows path value in tasklist_db_path to prove zero path leakage).
+	cfgBody := strings.Join([]string{
+		"[desktop]",
+		"experimental_beacon_usage_signals = true",
+		"experimental_split_view = true",
+		"experimental_table_wrap = true",
+		`tasklist_db_path = "C:\\Users\\alice\\secret-project\\tasklist.db"`,
+		"[agent]",
+		"experimental_decision_patterns = true",
+		"",
+	}, "\n")
+	if err := os.MkdirAll(filepath.Dir(config.UserConfigPath()), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(config.UserConfigPath(), []byte(cfgBody), 0o644); err != nil {
+		t.Fatal(err)
+	}
+
+	baseNow := time.Now().UTC().Truncate(time.Second)
+	oldTracker := beaconUsageTracker
+	curNow := baseNow
+	beaconUsageTracker = beaconusage.NewDedupTracker(func() time.Time { return curNow })
+	t.Cleanup(func() { beaconUsageTracker = oldTracker })
+
+	app := NewApp()
+	// Signal 1: panel_open (IDs + timestamps, plus duplicate suppression + path rejection)
+	app.RecordBeaconUsage("panel_open", "workspace", curNow.UnixMilli())
+	app.RecordBeaconUsage("panel_open", "workspace", curNow.UnixMilli()) // exact duplicate -> suppressed
+	app.RecordBeaconUsage("panel_open", "tasklist", curNow.UnixMilli())
+	app.RecordBeaconUsage("panel_open", "history", curNow.UnixMilli())
+	app.RecordBeaconUsage("panel_open", "collab_inbox", curNow.UnixMilli())
+	app.RecordBeaconUsage("panel_open", "settings_experimental", curNow.UnixMilli())
+	app.RecordBeaconUsage("panel_open", `C:\Users\alice\secret.txt`, curNow.UnixMilli()) // forbidden path -> rejected
+	curNow = curNow.Add(2 * time.Second)
+	app.RecordBeaconUsage("panel_open", "tasklist", curNow.UnixMilli()) // post-window reopen -> count=2
+
+	if gotTS, ok := beaconUsageTracker.LastPanelOpenTimestamp("tasklist"); !ok || gotTS.UnixMilli() != curNow.UnixMilli() {
+		t.Fatalf("LastPanelOpenTimestamp(tasklist) = (%v, %v), want %d", gotTS, ok, curNow.UnixMilli())
+	}
+
+	// Signal 2: dock_tab (genuine switches + bounce duplicate suppression)
+	app.RecordBeaconUsage("dock_tab", "files", curNow.UnixMilli())
+	app.RecordBeaconUsage("dock_tab", "files", curNow.UnixMilli()) // duplicate -> suppressed
+	app.RecordBeaconUsage("dock_tab", "changed", curNow.UnixMilli())
+	app.RecordBeaconUsage("dock_tab", "subagents", curNow.UnixMilli())
+	app.RecordBeaconUsage("dock_tab", "files", curNow.Add(10*time.Millisecond).UnixMilli()) // genuine switch back -> files=2
+
+	// Deliver full round through the key-enforcing loopback endpoint.
+	app.deliverBeacons()
+
+	var countersPayload map[string]any
+	for i := 0; i < ts.count(); i++ {
+		if p := ts.payload(i); p["event"] == "counters" {
+			countersPayload = p
+		}
+	}
+	if countersPayload == nil {
+		t.Fatal("loopback round shipped no counters payload")
+	}
+
+	wireJSON, err := json.Marshal(countersPayload)
+	if err != nil {
+		t.Fatal(err)
+	}
+	wireStr := string(wireJSON)
+	t.Logf("LOOPBACK_COUNTERS_JSON=%s", wireStr)
+
+	// Privacy code-level assertion on raw serialized wire JSON: zero path / zero user content.
+	for _, forbidden := range []string{"Users", "alice", "secret", "tasklist.db", `C:\`, "/etc/", "prompt"} {
+		if strings.Contains(wireStr, forbidden) {
+			t.Fatalf("privacy violation: wire JSON leaked forbidden token %q: %s", forbidden, wireStr)
+		}
+	}
+
+	raw, _ := json.Marshal(countersPayload["counters"])
+	var got []beaconCounter
+	if err := json.Unmarshal(raw, &got); err != nil {
+		t.Fatal(err)
+	}
+	seen := map[string]int{}
+	for _, c := range got {
+		if isBeaconUsageSignal(c.Signal) {
+			if err := beaconusage.ValidateUsageCounter(c.Signal, c.Bucket, c.Count); err != nil {
+				t.Fatalf("emitted usage counter failed privacy/allowlist validation: %v", err)
+			}
+		}
+		seen[c.Signal+"/"+c.Bucket] = c.Count
+	}
+
+	want := map[string]int{
+		"panel_open/workspace":               1,
+		"panel_open/tasklist":                2,
+		"panel_open/history":                 1,
+		"panel_open/collab_inbox":            1,
+		"panel_open/settings_experimental":   1,
+		"dock_tab/files":                     2,
+		"dock_tab/changed":                   1,
+		"dock_tab/subagents":                 1,
+		"lab_nondefault_group/automation":    1,
+		"lab_nondefault_group/ui":            2,
+		"lab_nondefault_group/observability": 1,
+	}
+	for k, wantN := range want {
+		if seen[k] != wantN {
+			t.Fatalf("loopback counter %q = %d, want %d (all=%v)", k, seen[k], wantN, seen)
+		}
+	}
+}
+
+// TestBeaconUsageMidWindowShutoffStripsQueuedSignals pins fail-closed
+// mid-window shutoff: even if usage counters were queued while the switch was
+// on, flipping experimental_beacon_usage_signals back to false before
+// deliverBeacons strips all three usage signals before wire serialization.
+func TestBeaconUsageMidWindowShutoffStripsQueuedSignals(t *testing.T) {
+	ts := armBeaconTest(t)
+	resetUsageTestState(t)
+	applyUsageConfig(t, true)
+
+	nowMs := time.Now().UnixMilli()
+	NewApp().RecordBeaconUsage("panel_open", "workspace", nowMs)
+	NewApp().RecordBeaconUsage("dock_tab", "files", nowMs)
+
+	// Flip switch back OFF before delivery.
+	applyUsageConfig(t, false)
+	NewApp().deliverBeacons()
+
+	for i := 0; i < ts.count(); i++ {
+		p := ts.payload(i)
+		if p["event"] != "counters" {
+			continue
+		}
+		raw, _ := json.Marshal(p["counters"])
+		var got []beaconCounter
+		if err := json.Unmarshal(raw, &got); err != nil {
+			t.Fatal(err)
+		}
+		for _, c := range got {
+			if isBeaconUsageSignal(c.Signal) {
+				t.Fatalf("mid-window shutoff leaked queued usage signal %s/%s=%d", c.Signal, c.Bucket, c.Count)
+			}
+		}
 	}
 }
 
