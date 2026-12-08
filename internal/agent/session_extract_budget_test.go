@@ -20,10 +20,10 @@ func TestSplitExtractChunksCountsReplayResponsesItems(t *testing.T) {
 	}
 
 	replayPolicy := provider.SharedWindowInputPolicy{ReplaysResponsesItems: true}
-	if chunks := splitExtractChunks(msgs, extractChunkOverlapBytes, replayPolicy); len(chunks) < 2 {
+	if chunks := splitExtractChunks(msgs, extractChunkOverlapBytes, replayPolicy, legacyExtractChunkSizes()); len(chunks) < 2 {
 		t.Fatalf("replay-aware chunks = %d, want at least 2", len(chunks))
 	}
-	if chunks := splitExtractChunks(msgs, extractChunkOverlapBytes, provider.SharedWindowInputPolicy{}); len(chunks) != 1 {
+	if chunks := splitExtractChunks(msgs, extractChunkOverlapBytes, provider.SharedWindowInputPolicy{}, legacyExtractChunkSizes()); len(chunks) != 1 {
 		t.Fatalf("non-replay chunks = %d, want 1", len(chunks))
 	}
 }

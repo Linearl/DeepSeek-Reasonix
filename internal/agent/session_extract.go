@@ -19,14 +19,22 @@ import (
 // It powers the #9082 in-place compaction fallback.
 
 const (
-	// Chunk byte budgets from newest to oldest (design doc 2026-08-18:
-	// 会话引用与压缩机制分析). Chunks older than the listed sizes stay at
-	// the last size - coarse folding is fine for ancient history.
+	// Legacy chunk byte budgets (design doc 2026-08-18: 会话引用与压缩机制
+	// 分析) — kept as the unknown-window fallback and the splitter mechanics
+	// fixtures. tl2105b 增量1: live passes size the table from the window
+	// instead (extractChunkSizes).
 	extractChunkNewestBytes = 64 << 10
 	extractChunkNextBytes   = 128 << 10
 	extractChunkThirdBytes  = 256 << 10
 	extractChunkFourthBytes = 512 << 10
 	extractChunkOldestBytes = 768 << 10
+	// tl2105b 增量1（用户 20261208 16:2x 拍板）: the ladder scales with the
+	// window — smallest (newest) tier = max(窗口/8, 64KB)（1M→128K）, doubling
+	// up to cap = min(窗口×3/4, 2^n×最小档)（1M→768K）. Small windows shrink
+	// their finest tier instead of over-fragmenting into request storms; big
+	// windows stop paying a 64KB finest tier on multi-megabyte folds.
+	extractChunkBaseWindowDiv = 8
+	extractChunkMinBaseBytes  = 64 << 10
 	// Adjacent chunks share this many bytes near their boundary so a fact
 	// spanning the cut is not lost between digests.
 	extractChunkOverlapBytes = 16 << 10
@@ -203,8 +211,9 @@ func (r *chunkedSummaryRun) summarize(ctx context.Context, fold []provider.Messa
 	return res, err
 }
 
-// extractChunkSizes returns the per-chunk byte budgets from newest to oldest.
-func extractChunkSizes() []int {
+// legacyExtractChunkSizes is the pre-tl2105b fixed table, unchanged: the
+// unknown-window fallback and the splitter-mechanics fixture table.
+func legacyExtractChunkSizes() []int {
 	return []int{
 		extractChunkNewestBytes,
 		extractChunkNextBytes,
@@ -212,6 +221,28 @@ func extractChunkSizes() []int {
 		extractChunkFourthBytes,
 		extractChunkOldestBytes,
 	}
+}
+
+// extractChunkSizes returns the per-chunk byte budgets from newest to oldest,
+// scaled to the effective window (tl2105b 增量1): smallest tier
+// max(窗口/8, 64KB), doubling, capped at 窗口×3/4. Chunks older than the
+// ladder stay at the cap — coarse folding is fine for ancient history.
+// Unknown windows keep the legacy table.
+func (a *Agent) extractChunkSizes() []int {
+	window := a.effectiveContextWindow()
+	if window <= 0 {
+		return legacyExtractChunkSizes()
+	}
+	base := max(extractChunkMinBaseBytes, window/extractChunkBaseWindowDiv)
+	capBytes := window * 3 / 4
+	if capBytes <= base {
+		return []int{base}
+	}
+	tiers := make([]int, 0, 4)
+	for cur := base; cur < capBytes; cur *= 2 {
+		tiers = append(tiers, cur)
+	}
+	return append(tiers, capBytes)
 }
 
 func minimumChunkedSummaryCalls(chunkCount int) int {
@@ -245,13 +276,16 @@ func messageWireBytes(msg provider.Message, policy provider.SharedWindowInputPol
 // tool calls and their contiguous results stay together even when that
 // overshoots the budget. Returns
 // chunks oldest-first. A transcript smaller than the newest chunk yields a
-// single chunk covering everything.
-func splitExtractChunks(msgs []provider.Message, overlap int, policy provider.SharedWindowInputPolicy) [][]provider.Message {
+// single chunk covering everything. sizes comes from (a.)extractChunkSizes —
+// the window-scaled ladder (tl2105b 增量1) or the legacy fixtures' table.
+func splitExtractChunks(msgs []provider.Message, overlap int, policy provider.SharedWindowInputPolicy, sizes []int) [][]provider.Message {
 	if len(msgs) == 0 {
 		return nil
 	}
+	if len(sizes) == 0 {
+		sizes = legacyExtractChunkSizes()
+	}
 	units := extractMessageUnits(msgs)
-	sizes := extractChunkSizes()
 	var spans []extractMessageSpan // unit indexes, newest -> oldest
 	end := len(units)
 	for i := 0; end > 0; i++ {
@@ -317,7 +351,7 @@ func (a *Agent) chunkedFoldSummary(ctx context.Context, fold []provider.Message,
 		result.Usage = run.usage
 		result.Spans = run.calls
 	}()
-	chunks := splitExtractChunks(fold, extractChunkOverlapBytes, sharedWindowInputPolicyOf(a.providerForRequest()))
+	chunks := splitExtractChunks(fold, extractChunkOverlapBytes, sharedWindowInputPolicyOf(a.providerForRequest()), a.extractChunkSizes())
 	if len(chunks) == 0 {
 		return result, fmt.Errorf("fold is empty")
 	}
@@ -593,44 +627,74 @@ func (a *Agent) mergeGroup(ctx context.Context, group []string, instructions str
 
 // mergeFragments merges fragment briefings into one final briefing. When the
 // whole set would overflow the merge request (many fragments, or a small
-// provider window), it is merged pairwise first — tree-reduce, so the merge
-// never fails with every fragment briefing already in hand.
+// provider window), it is grouped greedily first — the largest oldest prefix
+// that fits one merge request merges, its digest prepends the remainder, and
+// the loop converges — so the merge never fails with every fragment briefing
+// already in hand.
 func (a *Agent) mergeFragments(ctx context.Context, parts []string) (string, error) {
 	run := newChunkedSummaryRun(a)
 	return a.mergeFragmentsWithRun(ctx, parts, extractMergeInstruction, run, 0)
 }
 
+// greedyMergePrefixCount returns the largest prefix length (≥2) whose merge
+// request body prices within budget — merging as much as one request can
+// carry, oldest first (tl2105b 增量4). Prefix cost grows monotonically with
+// the count, so the binary search is exact. A negative result means even the
+// first two digests overflow the budget; the caller falls back to k=2 and
+// mergeGroup's inner bisection owns the recovery.
+func greedyMergePrefixCount(parts []string, budget int) int {
+	lo, hi, best := 2, len(parts), -1
+	for lo <= hi {
+		mid := (lo + hi) / 2
+		if estimateMessagesTokens(mergeDigestMessages(parts[:mid])) <= budget {
+			best = mid
+			lo = mid + 1
+		} else {
+			hi = mid - 1
+		}
+	}
+	return best
+}
+
+// mergeFragmentsWithRun reduces fragment briefings to one final briefing.
+// tl2105b 增量4（用户 20261208 16:2x 拍板）: when the whole set overflows the
+// merge request, the pairwise layering (8→4→2→1 full layers, merging
+// roughly-equal halves regardless of budget headroom) gives way to greedy
+// oldest-prefix grouping — merge the largest prefix that fits one merge
+// request, prepend its digest, recurse. Fewer, fuller merge requests than
+// uniform layers, and the oldest content always merges first so the timeline
+// stays ordered. Preserved unchanged: the fast path (the whole set fits one
+// request), mergeGroup's inner bisection recovery (a group that still
+// overflows after the greedy estimate splits in half), and the fragment
+// chunk-level half-split.
 func (a *Agent) mergeFragmentsWithRun(ctx context.Context, parts []string, instructions string, run *chunkedSummaryRun, reserveAfter int) (string, error) {
 	if len(parts) == 0 {
 		return "", fmt.Errorf("no fragment briefings to merge")
 	}
 	parts = append([]string(nil), parts...)
 	for len(parts) > 1 && estimateMessagesTokens(mergeDigestMessages(parts)) > a.mergeInputBudget() {
-		pairCalls := len(parts) / 2
+		budget := a.mergeInputBudget()
+		k := greedyMergePrefixCount(parts, budget)
+		if k < 2 {
+			// Even the oldest two digests overflow one request: merge them
+			// anyway — mergeGroup's inner bisection recovery (保留语义) owns
+			// the oversized pair instead of stalling the loop.
+			k = 2
+		}
 		futureMerge := 0
-		if (len(parts)+1)/2 > 1 {
+		if len(parts)-k+1 > 1 {
 			futureMerge = 1
 		}
-		if err := run.requireCalls(pairCalls + futureMerge + reserveAfter); err != nil {
+		if err := run.requireCalls(1 + futureMerge + reserveAfter); err != nil {
 			return "", err
 		}
-		var next []string
-		pairIndex := 0
-		for i := 0; i < len(parts); i += 2 {
-			group := parts[i:min(i+2, len(parts))]
-			if len(group) == 1 {
-				// Odd tail: carried into the next round unchanged.
-				next = append(next, group[0])
-				continue
-			}
-			pairIndex++
-			pairReserve := pairCalls - pairIndex + futureMerge + reserveAfter
-			merged, err := a.mergeGroup(ctx, group, instructions, run, 0, pairReserve)
-			if err != nil {
-				return "", err
-			}
-			next = append(next, merged)
+		slog.Info("agent: merge fragments grouping greedily",
+			"parts", len(parts), "grouping_prefix", k, "budget_tokens", budget)
+		merged, err := a.mergeGroup(ctx, parts[:k], instructions, run, 0, 0)
+		if err != nil {
+			return "", err
 		}
+		next := append([]string{merged}, parts[k:]...)
 		if len(next) >= len(parts) {
 			break // defensive: cannot shrink further; try the plain merge
 		}
