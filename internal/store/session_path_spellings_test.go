@@ -148,6 +148,7 @@ func TestSessionPathSuffixArgsFromKnownSet(t *testing.T) {
 		"SessionConflictPreserveLogSuffix":   "tl1748: fork-takeover preservation log classification tail (IsSessionTranscriptName exclusion — the preserved abandoned-line copy must never classify as a transcript)",
 		"SessionCompactMetricsLogSuffix":     "tl1837: compaction metrics journal classification tail (IsSessionTranscriptName exclusion — the metrics journal must never classify as a transcript)",
 		"SessionGuardianTranscriptSuffix":    "guardian companion transcript classification tail (tl1424: IsGuardianTranscriptName and the IsSessionTranscriptName exclusion)",
+		"SessionUnsavedDumpSuffix":           "tl2127: unsaved-dump classification tail (IsUnsavedDumpName and the IsSessionTranscriptName exclusion — the crash-safety dump must never classify as a primary transcript or it gets adopted as a leaked session row)",
 		"SessionEventLogZstSuffix":           "events-archive exclusion tail in IsSessionTranscriptZstName (tl 1172: <id>.events.jsonl.zst must not classify as a transcript archive)",
 		"SessionTranscriptZstSuffix":         "transcript-archive classification tail (tl 1174: <id>.jsonl.zst is the archived primary transcript)",
 		"zstArchiveTail":                     "generic zstd archive tail shared by both archive forms (tl 1172/1174): the plain-name strip must keep the .jsonl identity",
