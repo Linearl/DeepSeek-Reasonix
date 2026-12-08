@@ -6,12 +6,7 @@
 import { NoticeCard } from "../components/Transcript";
 import { t } from "../lib/i18n";
 import { localizedNoticeText, type Item } from "../lib/useController";
-import { browserMockScenarioParam } from "../lib/mockScenarios";
-
-export function noticePreviewMockEnabled(): boolean {
-  const value = browserMockScenarioParam();
-  return value === "notice" || value === "notices" || value === "notice-preview";
-}
+export { noticePreviewMockEnabled } from "../lib/noticePreviewMode";
 
 function noticePreviewItems(): Item[] {
   const notice = (index: number, level: "info" | "warn", text: string, detail: string, code?: string): Item => ({

@@ -155,7 +155,9 @@ console.log("\nunfiled inputs: tl1372 A2 dual bucket (pending recovery, 实验�
   ok((banner.match(/recoveryBanner:/g) || []).length === 3 && (banner.match(/recoveryTag:/g) || []).length === 3, "recovery copy present in all three locales");
   // 默认单桶契约：desktop 桥的 class 字段 omitempty，开关关时 wire 无新字段、
   // 前端呈现与历史逐字节一致。
-  const appGo = await readFile(new URL("../../../unfiled_inputs_app.go", import.meta.url), "utf8");
+  // tl2078 后透传逻辑落在 binds_history.go（unfiled_inputs_app.go 只留 wire 结构）。
+  const appGo = (await readFile(new URL("../../../unfiled_inputs_app.go", import.meta.url), "utf8"))
+    + (await readFile(new URL("../../../binds_history.go", import.meta.url), "utf8"));
   ok(appGo.includes(`json:"class,omitempty"`), "class field is omitempty on the wire — flag-off payloads unchanged");
   ok(appGo.includes('in.Class == "pending_recovery"'), "desktop bridge forwards only the pending_recovery bucket");
 }

@@ -21,7 +21,7 @@ import { formatBytes } from "../lib/format";
 import { setSessionMonitorEnabled, setSessionMonitorOpen } from "../lib/sessionMonitor";
 import { setAutoLoadOlderEnabled } from "../lib/autoLoadOlderPreference";
 import { setCollabGuidanceMergeEnabled } from "../lib/collabGuidanceMergePreference";
-import { setFeedbackEnabled, setFeedbackOpen } from "./FeedbackPanel";
+import { setFeedbackEnabled, setFeedbackOpen } from "../lib/feedbackState";
 import { fireMockCrashDrill } from "../lib/crashMock";
 import { setSplitViewEnabled } from "../lib/splitView";
 import { useRevealLocationWithParentFallback } from "../lib/revealLocation";

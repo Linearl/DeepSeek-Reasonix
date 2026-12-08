@@ -42,7 +42,9 @@ import { useComposerCommandCatalog } from "../lib/useComposerCommandCatalog";
 import { guidanceIsDelivering, guidanceIsInFlight, guidanceNeedsRetry, guidanceTextMatches, kickIdleGuidance, markGuidanceQueued } from "../lib/composerGuidance";
 import { canUsePromptHistory, composerEnterAction, composerEscapeAction, composerMenuKeyAction, insertComposerNewline, isFnKeyEvent, isImeKeyEvent, promptHistoryDirectionFromEvent } from "../lib/composerKeyboard";
 import { cacheGeneration, hasMoreOlder, loadOlder } from "../lib/composerHistory";
-import { PromptHistoryPicker } from "./PromptHistoryPicker";
+const PromptHistoryPicker = lazy(() =>
+  import("./PromptHistoryPicker").then((m) => ({ default: m.PromptHistoryPicker })),
+);
 // 任务 940：权限档位下拉框形态（实验室-界面-视图布局开关开时启用）——
 // 复用仓内 select 家族 SettingsSelect（AnchoredPopover listbox，不新造）。
 import { SettingsSelect } from "./SettingsSelect";
@@ -129,7 +131,9 @@ import {
 import { formatGoalWorkTime } from "../lib/goalRuntime";
 import { ComposerContentMenuActions } from "./ComposerContentMenuActions";
 import { useTick } from "../lib/workStatus";
-import { DraftRewriteBudgetDialog } from "./DraftRewriteBudgetDialog";
+const DraftRewriteBudgetDialog = lazy(() =>
+  import("./DraftRewriteBudgetDialog").then((m) => ({ default: m.DraftRewriteBudgetDialog })),
+);
 import { traceDraftRewrite } from "../lib/draftRewriteTraceBridge";
 
 interface Attachment {
@@ -7108,15 +7112,19 @@ export function Composer({
                     className="composer-history-menu composer-menu-surface"
                     align="end"
                   >
-                    <PromptHistoryPicker
-                      entries={historyPickerEntries}
-                      hasMore={historyPickerHasMore}
-                      loading={historyPickerLoading}
-                      onPick={pickHistoryEntry}
-                      onLoadMore={() => void loadHistoryPickerPage()}
-                      onClose={closeHistoryPicker}
-                      t={t}
-                    />
+                    {historyPickerOpen && (
+                      <Suspense fallback={null}>
+                        <PromptHistoryPicker
+                          entries={historyPickerEntries}
+                          hasMore={historyPickerHasMore}
+                          loading={historyPickerLoading}
+                          onPick={pickHistoryEntry}
+                          onLoadMore={() => void loadHistoryPickerPage()}
+                          onClose={closeHistoryPicker}
+                          t={t}
+                        />
+                      </Suspense>
+                    )}
                   </AnchoredPopover>
                 </div>
               )}
@@ -7205,12 +7213,14 @@ export function Composer({
     {/* 任务 1052：草稿优化档位弹窗——portal 到 body（529 教训：composer 内
         overflow 裁剪），选档/取消由组件自管。 */}
     {draftRewriteOn && draftRewritePickerOpen && (
-      <DraftRewriteBudgetDialog
-        t={t}
-        busy={draftRewriting}
-        onChoose={chooseDraftRewriteBudget}
-        onClose={() => setDraftRewritePickerOpen(false)}
-      />
+      <Suspense fallback={null}>
+        <DraftRewriteBudgetDialog
+          t={t}
+          busy={draftRewriting}
+          onChoose={chooseDraftRewriteBudget}
+          onClose={() => setDraftRewritePickerOpen(false)}
+        />
+      </Suspense>
     )}
     </>
   );
