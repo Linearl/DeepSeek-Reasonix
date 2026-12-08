@@ -473,7 +473,7 @@ func TestSubmitSlashSubagentRequiresTask(t *testing.T) {
 		if e.Kind != event.Notice || !strings.Contains(e.Text, "usage: /helper <task>") {
 			t.Fatalf("event = %+v", e)
 		}
-	case <-time.After(time.Second):
+	case <-time.After(controlTestReceiveWindow):
 		t.Fatal("missing usage notice")
 	}
 	if calls != 0 || c.Running() || len(c.History()) != 0 {

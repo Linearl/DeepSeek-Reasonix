@@ -5,6 +5,7 @@ import (
 	"path/filepath"
 	"runtime"
 	"testing"
+	"time"
 )
 
 func TestNormalizeWriteDirHomeAndRelative(t *testing.T) {
@@ -58,6 +59,10 @@ func TestNormalizeWriteDirRejectsGlob(t *testing.T) {
 }
 
 func TestNormalizeWriteDirResolvesSymlinkParent(t *testing.T) {
+	// tl2104: local symlink resolution test (not timeout degradation) — isolate
+	// from any prior degraded-first state and tolerate full-load Windows disk spikes.
+	resetCanonicalEngine(t)
+	canonicalResolveTimeout = 5 * time.Second
 	root := t.TempDir()
 	realDir := filepath.Join(root, "real")
 	if err := os.Mkdir(realDir, 0o755); err != nil {
@@ -214,6 +219,8 @@ func TestEnsureWriteDirCreatesAndKeepsExisting(t *testing.T) {
 }
 
 func TestEnsureWriteDirRejectsApprovalIdentityChange(t *testing.T) {
+	resetCanonicalEngine(t)
+	canonicalResolveTimeout = 5 * time.Second
 	root := t.TempDir()
 	approvedParent := filepath.Join(root, "approved")
 	if err := os.Mkdir(approvedParent, 0o755); err != nil {

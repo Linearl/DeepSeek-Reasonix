@@ -51,25 +51,25 @@ func TestEverySpawnSiteIsHiddenOrExempt(t *testing.T) {
 		// Console migrator launching the windowsgui launcher at the end of a
 		// user-run migration; the GUI child cannot pop a console.
 		"cmd/reasonix-legacy-migrator/main.go": "console migrator starts windowsgui launcher child",
-			// Non-Windows build tags: CREATE_NO_WINDOW does not exist there and
-			// proc.HideWindow is a no-op.
-			"desktop/cmd/update-helper/main_linux.go":                    "linux-only (dpkg/polkit helper)",
-			"desktop/internal/desktop/devinfo/devinfo_darwin.go":         "darwin-only",
-			"desktop/internal/desktop/open/external_opener_darwin.go":    "darwin-only",
-			"desktop/internal/desktop/open/external_opener_linux.go":     "linux-only (xdg)",
-			"desktop/internal/desktop/open/open_workspace_darwin.go":     "darwin-only",
-			"desktop/internal/desktop/open/open_workspace_unix.go":       "unix-only (xdg-open)",
-			"desktop/terminal_process_unix.go":                           "unix-only",
-			"desktop/internal/desktop/updater/updater_deb_linux.go":      "linux-only",
-			"desktop/internal/desktop/updater/updater_install_linux.go":  "linux-only",
-			"desktop/internal/desktop/updater/updater_mac.go":            "darwin-only",
-			"desktop/internal/desktop/updater/updater_other.go":          "!windows build tag",
-			"desktop/internal/desktop/workspace/workspace_trash_linux.go": "linux-only (freedesktop trash via gio; no window to hide)",
-		"internal/notify/sender_darwin.go":         "darwin-only",
-		"internal/notify/sender_linux.go":          "linux-only",
-		"internal/sandbox/git_preflight_darwin.go": "darwin-only",
-		"internal/sandbox/seatbelt_darwin.go":      "darwin-only",
-		"internal/sandbox/seatbelt_other.go":       "linux-only (bubblewrap)",
+		// Non-Windows build tags: CREATE_NO_WINDOW does not exist there and
+		// proc.HideWindow is a no-op.
+		"desktop/cmd/update-helper/main_linux.go":                     "linux-only (dpkg/polkit helper)",
+		"desktop/internal/desktop/devinfo/devinfo_darwin.go":          "darwin-only",
+		"desktop/internal/desktop/open/external_opener_darwin.go":     "darwin-only",
+		"desktop/internal/desktop/open/external_opener_linux.go":      "linux-only (xdg)",
+		"desktop/internal/desktop/open/open_workspace_darwin.go":      "darwin-only",
+		"desktop/internal/desktop/open/open_workspace_unix.go":        "unix-only (xdg-open)",
+		"desktop/terminal_process_unix.go":                            "unix-only",
+		"desktop/internal/desktop/updater/updater_deb_linux.go":       "linux-only",
+		"desktop/internal/desktop/updater/updater_install_linux.go":   "linux-only",
+		"desktop/internal/desktop/updater/updater_mac.go":             "darwin-only",
+		"desktop/internal/desktop/updater/updater_other.go":           "!windows build tag",
+		"desktop/internal/desktop/workspace/workspace_trash_linux.go": "linux-only (freedesktop trash via gio; no window to hide)",
+		"internal/notify/sender_darwin.go":                            "darwin-only",
+		"internal/notify/sender_linux.go":                             "linux-only",
+		"internal/sandbox/git_preflight_darwin.go":                    "darwin-only",
+		"internal/sandbox/seatbelt_darwin.go":                         "darwin-only",
+		"internal/sandbox/seatbelt_other.go":                          "linux-only (bubblewrap)",
 		// Relaunch already goes through configureDetachedRelaunch, which sets
 		// SysProcAttr{HideWindow: true, CreationFlags: DETACHED_PROCESS|...}.
 		"desktop/restart_update.go": "relaunch uses configureDetachedRelaunch (explicit HideWindow)",

@@ -159,7 +159,7 @@ func TestTrySubmitInboxItemRejectedBusyKeepsChannelReadAtUnadvanced(t *testing.T
 		}
 		select {
 		case <-competingStarted:
-		case <-time.After(time.Second):
+		case <-time.After(controlTestReceiveWindow):
 			t.Error("competing turn did not start")
 		}
 	}

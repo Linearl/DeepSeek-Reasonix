@@ -577,12 +577,12 @@ func drainPrompt(t *testing.T, c *rpcClient, promptCh chan frame) ([]frame, fram
 					return notifs, resp
 				}
 			}
-			// A full prompt crosses the ACP server, controller, agent, and transcript
-			// persistence path. Loaded Windows release runners can leave that
-			// asynchronous pipeline idle for several seconds, so keep a generous but
-			// bounded responsiveness limit for the end-to-end helper (tl2104: 5s->20s).
-			case <-time.After(20 * time.Second * acpLoadSlackFactor()):
-				t.Fatal("session/prompt: timed out")
+		// A full prompt crosses the ACP server, controller, agent, and transcript
+		// persistence path. Loaded Windows release runners can leave that
+		// asynchronous pipeline idle for several seconds, so keep a generous but
+		// bounded responsiveness limit for the end-to-end helper (tl2104: 5s->20s).
+		case <-time.After(20 * time.Second * acpLoadSlackFactor()):
+			t.Fatal("session/prompt: timed out")
 		}
 	}
 }

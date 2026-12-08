@@ -53,7 +53,7 @@ func TestSteerEventFollowsDurableConsumedTransition(t *testing.T) {
 	c.Submit("initial turn")
 	select {
 	case <-prov.started:
-	case <-time.After(time.Second):
+	case <-time.After(controlTestReceiveWindow):
 		t.Fatal("initial provider turn did not start")
 	}
 	rec, err := c.EnqueueInbox(InboxRequest{Intent: sessioninbox.IntentSteer, Submit: "durable steer"})
@@ -178,7 +178,7 @@ func TestInboxStoreChangesReachOptionalSink(t *testing.T) {
 				t.Fatalf("notification = %+v, want state %q", snap.Items, want)
 			}
 			return snap
-		case <-time.After(time.Second):
+		case <-time.After(controlTestReceiveWindow):
 			t.Fatalf("timed out waiting for %q notification", want)
 			return sessioninbox.InboxSnapshot{}
 		}

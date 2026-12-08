@@ -450,7 +450,7 @@ func TestNewSessionWaitsForPendingRecoveryPersistence(t *testing.T) {
 	})
 	select {
 	case <-started:
-	case <-time.After(time.Second):
+	case <-time.After(controlTestReceiveWindow):
 		t.Fatal("recovery persistence did not start")
 	}
 

@@ -121,7 +121,7 @@ func TestCloseCancelsPendingAskRuntimeStatus(t *testing.T) {
 	c.Send("ask user")
 	select {
 	case <-asks:
-	case <-time.After(time.Second):
+	case <-time.After(controlTestReceiveWindow):
 		t.Fatal("timed out waiting for ask request")
 	}
 
@@ -131,7 +131,7 @@ func TestCloseCancelsPendingAskRuntimeStatus(t *testing.T) {
 		if !e.Cancelled {
 			t.Fatal("closed turn_done event was not marked as cancelled")
 		}
-	case <-time.After(time.Second):
+	case <-time.After(controlTestReceiveWindow):
 		c.Cancel()
 		t.Fatal("Close did not cancel the pending ask waiter")
 	}
@@ -157,7 +157,7 @@ func TestCloseDoesNotResurrectFinishingState(t *testing.T) {
 	c.Close()
 	select {
 	case <-turnDoneEntered:
-	case <-time.After(time.Second):
+	case <-time.After(controlTestReceiveWindow):
 		c.Cancel()
 		t.Fatal("Close did not cancel the active turn")
 	}
@@ -177,7 +177,7 @@ func TestTurnFinishingDoneClosesAfterTurnDoneFanout(t *testing.T) {
 	c.runGuarded(func(context.Context) error { return nil })
 	select {
 	case <-turnDoneEntered:
-	case <-time.After(time.Second):
+	case <-time.After(controlTestReceiveWindow):
 		t.Fatal("TurnDone delivery did not enter the finishing window")
 	}
 
@@ -196,7 +196,7 @@ func TestTurnFinishingDoneClosesAfterTurnDoneFanout(t *testing.T) {
 	close(releaseTurnDone)
 	select {
 	case <-done:
-	case <-time.After(time.Second):
+	case <-time.After(controlTestReceiveWindow):
 		t.Fatal("finishing boundary did not close after TurnDone fan-out")
 	}
 	if _, ok := c.TurnFinishingDone(); ok {

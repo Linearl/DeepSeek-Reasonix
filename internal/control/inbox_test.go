@@ -7,6 +7,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -185,7 +186,7 @@ func TestTrySteerRejectedBecomesFollowup(t *testing.T) {
 	}
 	select {
 	case <-runner.started:
-	case <-time.After(time.Second):
+	case <-time.After(controlTestReceiveWindow):
 		t.Fatal("rejected idle steer did not dispatch as a follow-up")
 	}
 	meta, _, err := c.ReadInboxItem(rec.ItemID)
@@ -302,11 +303,17 @@ func TestThirtySteersApplyAndAckExactlyOnce(t *testing.T) {
 		SessionDir:  dir,
 		SessionPath: filepath.Join(dir, "s.jsonl"),
 	})
+	var releaseOnce sync.Once
+	releaseProv := func() { releaseOnce.Do(func() { close(prov.release) }) }
+	// tl2104: ensure prov.release is closed and controller cancelled BEFORE
+	// autosaveWG.Wait() runs on early t.Fatal, preventing a 30m hang deadlock.
 	defer c.autosaveWG.Wait()
+	defer c.Close()
+	defer releaseProv()
 	c.Submit("initial turn")
 	select {
 	case <-prov.started:
-	case <-time.After(time.Second):
+	case <-time.After(controlTestReceiveWindow):
 		t.Fatal("initial provider turn did not start")
 	}
 
@@ -325,7 +332,7 @@ func TestThirtySteersApplyAndAckExactlyOnce(t *testing.T) {
 			t.Fatalf("steer %d disposition = %q", i, got.Disposition)
 		}
 	}
-	close(prov.release)
+	releaseProv()
 	// Thirty durable round trips are real filesystem work; a loaded Windows
 	// runner spends most of the default five seconds before the turn is even
 	// released. This asserts exactly-once acknowledgement, not latency.
@@ -571,7 +578,7 @@ func TestTrySubmitInboxAdmissionRaceRestoresQueuedItem(t *testing.T) {
 		}
 		select {
 		case <-competingStarted:
-		case <-time.After(time.Second):
+		case <-time.After(controlTestReceiveWindow):
 			t.Error("competing turn did not start")
 		}
 	}

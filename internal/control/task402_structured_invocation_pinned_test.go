@@ -107,7 +107,7 @@ func TestSubmitInvocationDisplaySubagentWithoutTaskStillRejected(t *testing.T) {
 		if e.Kind != event.Notice || !strings.Contains(e.Text, "subagent invocation requires a task") {
 			t.Fatalf("event = %+v", e)
 		}
-	case <-time.After(time.Second):
+	case <-time.After(controlTestReceiveWindow):
 		t.Fatal("missing task-required notice")
 	}
 	if c.Running() || len(c.History()) > 1 {
