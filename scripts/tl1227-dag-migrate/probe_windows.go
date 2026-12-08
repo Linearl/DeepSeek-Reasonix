@@ -3,9 +3,9 @@
 package main
 
 import (
-	"os/exec"
 	"strings"
-	"syscall"
+
+	"reasonix/internal/proc"
 )
 
 // reasonixProcesses are the binaries that, if alive, may be writing session
@@ -18,8 +18,7 @@ var reasonixProcesses = []string{"reasonix-desktop.exe", "reasonix.exe"}
 // the caller treats as not running (the per-session lease check still applies).
 func reasonixRunning() (string, bool) {
 	for _, name := range reasonixProcesses {
-		cmd := exec.Command("tasklist", "/FI", "IMAGENAME eq "+name, "/NH", "/FO", "CSV")
-		cmd.SysProcAttr = &syscall.SysProcAttr{HideWindow: true}
+		cmd := proc.Command("tasklist", "/FI", "IMAGENAME eq "+name, "/NH", "/FO", "CSV")
 		out, err := cmd.Output()
 		if err != nil {
 			continue
