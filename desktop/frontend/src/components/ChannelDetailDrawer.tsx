@@ -26,6 +26,13 @@ function shortId(id: string): string {
 export interface ChannelDetailDrawerProps {
   channel: CollabChannelView;
   memberDetails: CollabChannelMemberView[];
+  /**
+   * tl2097 ③：群名编辑字段——displayName=当前展示名（覆盖后），onRename=
+   * 提交回调（宿主接线到展示覆盖写面）。onRename 缺省 = 不渲染字段（既有
+   * 渲染面零感知，直接渲染本抽屉的旧测试/调用方行为不变）。
+   */
+  displayName?: string;
+  onRename?: (title: string) => void;
   /** 邀请候选通讯录（宿主负责加载；null=尚未加载，undefined=不可用）。 */
   directory?: CollabSessionDirectoryRow[] | null;
   directoryFailed?: boolean;
@@ -74,6 +81,8 @@ function inviteWorkspaceLabel(root: string): string {
 export function ChannelDetailDrawer({
   channel,
   memberDetails,
+  displayName,
+  onRename,
   directory = null,
   directoryFailed = false,
   directoryTitle,
@@ -104,6 +113,17 @@ export function ChannelDetailDrawer({
   // tl1721：消息清空两击确认武装态（同解散口径——清空对全体成员可见，
   // 是破坏性动作；恢复非破坏，单击即走）。
   const [clearArmed, setClearArmed] = useState(false);
+  // tl2097 ③：名称编辑草稿——初值/回退值=展示名；展示名外部变更（其他入口
+  // 改名/覆盖同步）即跟随，不保留过期草稿。契约（主界面对话改名同款守卫）：
+  // Enter 直提（常驻字段可连续改）、Esc 取消回显、失焦提交；空/全空白/同值
+  // 不提交。Esc 的回显值=展示名，故随后 blur 的提交天然 no-op，无需防重入旗。
+  const currentDisplayName = displayName ?? channel.name;
+  const [renameDraft, setRenameDraft] = useState(currentDisplayName);
+  useEffect(() => { setRenameDraft(currentDisplayName); }, [currentDisplayName]);
+  const commitRenameField = () => {
+    const next = renameDraft.trim();
+    if (next && next !== currentDisplayName) onRename?.(next);
+  };
 
   // 任务 856 ⑥：邀请框点外部区域自动关闭（tl1441 抽取后随抽屉内聚；原宿主
   // 实现逐行同价）。tl1242 house 形态：mousedown+click 双通道、捕获阶段、
@@ -205,6 +225,33 @@ export function ChannelDetailDrawer({
         />
       </div>
       {channel.topic && <div className="channel-chat__detailtopic">{channel.topic}</div>}
+      {/* tl2097 ③：名称编辑字段——与主界面改名同一提交契约（Enter 提交/
+          Esc 取消/失焦提交，空名不提交）。挂稳定类供点外关闭守卫语义归群
+          （本字段在 .channel-chat__detail 内，宿主守卫已豁免）。 */}
+      {onRename && (
+        <label className="channel-chat__renamefield">
+          <span>{t("collabGroup.chat.nameLabel")}</span>
+          <input
+            className="channel-chat__renameinput"
+            value={renameDraft}
+            aria-label={t("topicBar.renameSession")}
+            onFocus={(event) => event.currentTarget.select()}
+            onChange={(event) => setRenameDraft(event.target.value)}
+            onKeyDown={(event) => {
+              if (event.key === "Enter") {
+                event.preventDefault();
+                commitRenameField();
+              }
+              if (event.key === "Escape") {
+                event.preventDefault();
+                setRenameDraft(currentDisplayName);
+                event.currentTarget.blur();
+              }
+            }}
+            onBlur={() => commitRenameField()}
+          />
+        </label>
+      )}
 
       <div className="channel-chat__members">
         {memberDetails.map((m) => {

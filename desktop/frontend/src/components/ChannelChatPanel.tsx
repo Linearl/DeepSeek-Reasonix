@@ -25,13 +25,27 @@ import { app as appBridge } from "../lib/bridge";
 // channel:<ref>，与群聊 tab 的 Composer 同一份草稿，跨面板切换粘图仍在）。
 import { escapeRefPath } from "../lib/refToken";
 import { loadPersistedComposerDraft, persistComposerDraft } from "../lib/composerDraftPersistence";
+// tl2097：群名展示覆盖 + 置顶偏好（纯前端 localStorage 层）——改名/置顶的
+// 唯一写入面与唯一投影面（channelDisplayName），列表/chathead/抽屉三入口共享。
+import {
+  channelDisplayName,
+  channelPinAt,
+  compareChannelPinOrder,
+  onChannelDisplayNamesChange,
+  onChannelPinsChange,
+  setChannelDisplayName,
+  setChannelPinned,
+} from "../lib/channelChatOverrides";
 import type { CollabSessionDirectoryRow } from "./CollabInboxPanel";
 // tl1441 ①：抽屉本体抽取为 ChannelDetailDrawer（群聊 tab 工作区同用一只，
 // tl1369 缺陷C 显式关闭钮在抽取件内部）；打开标签页经 channelTabStore
 // （App 层接线伪 tab 实体）；消息流渲染抽取为 ChannelMessageStream 共用件。
 import { ChannelDetailDrawer } from "./ChannelDetailDrawer";
 import { ChannelMessageStream } from "./ChannelMessageStream";
-import { openChannelTab } from "../lib/channelTabStore";
+// tl2097：改名同步 tab 条目名（仅更新已打开条目，绝不顺手开 tab）。
+import { openChannelTab, renameChannelTab } from "../lib/channelTabStore";
+// tl2097 ①：右键菜单「复制会话 ID」与 topicbar 复制 ▸ 同一剪贴板出口。
+import { writeClipboardText } from "../lib/clipboard";
 import {
   COLLAB_GROUP_POLL_MS,
   collabGroupRetryDelaysMs,
@@ -159,6 +173,22 @@ export function ChannelChatPanel({ bindings, onOpenSession, onViewDirectChains, 
   // 任务 856 ⑦：右键菜单扩展——own 消息=撤回（既有）；他人消息=打开发信方
   // 会话（onOpenSession 注入）+ 收信方（群）提示项。
   const [menu, setMenu] = useState<{ messageId: string; sender: string; x: number; y: number } | null>(null);
+  // tl2097 ④：左栏按群名实时过滤（交互对齐主界面项目栏搜索：输入即过滤，
+  // 空=全量；大小写不敏感，取值为展示名=覆盖后群名）。
+  const [query, setQuery] = useState("");
+  // tl2097 ①⑤：左栏群列表右键菜单（重命名/置顶/打开标签页/详情/复制会话 ID；
+  // 无解散/移除类破坏项）。portal 到 body，veil 点外/右键收起 + Esc 关闭。
+  const [listMenu, setListMenu] = useState<{ channelId: string; x: number; y: number } | null>(null);
+  // tl2097 ①②：重命名编辑态（origin=list=列表行内联编辑；head=chathead 原地
+  // 编辑，交互与主对话框 topicbar 同款：Enter 提交/Esc 取消/失焦提交/聚焦全选）。
+  const [renaming, setRenaming] = useState<{ id: string; draft: string; origin: "list" | "head" } | null>(null);
+  // tl2097：展示名覆盖/置顶变更订阅——改一处全处刷新（列表+chathead+抽屉）。
+  const [, bumpOverridesVersion] = useState(0);
+  useEffect(() => {
+    const offNames = onChannelDisplayNamesChange(() => bumpOverridesVersion((v) => v + 1));
+    const offPins = onChannelPinsChange(() => bumpOverridesVersion((v) => v + 1));
+    return () => { offNames(); offPins(); };
+  }, []);
   // 任务 856 ⑤：副管理员操作（详情抽屉成员行）。
   const [deputyBusy, setDeputyBusy] = useState(false);
   // 任务 856 ⑥：@ 选人浮层（↑↓ 选择 / Enter 确认 / Esc 关闭）。
@@ -399,6 +429,55 @@ export function ChannelChatPanel({ bindings, onOpenSession, onViewDirectChains, 
       document.removeEventListener("click", onDocClick, true);
     };
   }, [atOpen]);
+
+  // ── tl2097：改名/置顶/右键菜单动作面 ────────────────────────────────
+  // 草稿 ref：onBlur/Enter 读最新草稿，不吃闭包旧值；Enter 提交后紧跟的 blur
+  // 不再重复提交（topicbar commitHandled 同款防重入）。
+  const renamingRef = useRef<{ id: string; draft: string; origin: "list" | "head" } | null>(null);
+  renamingRef.current = renaming;
+  const renameHandledRef = useRef(false);
+
+  // 改名提交（三入口共用）：空/全空白 = 取消不提交（主界面对话改名同款前端
+  // 守卫）；提交走展示覆盖唯一写面 + tab 条目名同步（已打开才动）。
+  const commitChannelRename = useCallback((id: string, raw: string) => {
+    const next = raw.trim();
+    if (!id || !next) return;
+    setChannelDisplayName(id, next);
+    renameChannelTab(id, next);
+  }, []);
+
+  const startListRename = useCallback((channelId: string, currentName: string) => {
+    renameHandledRef.current = false;
+    setRenaming({ id: channelId, draft: currentName, origin: "list" });
+  }, []);
+
+  const startHeadRename = useCallback((channelId: string, currentName: string) => {
+    renameHandledRef.current = false;
+    setRenaming({ id: channelId, draft: currentName, origin: "head" });
+  }, []);
+
+  const cancelRename = useCallback(() => {
+    renameHandledRef.current = true;
+    setRenaming(null);
+  }, []);
+
+  const commitActiveRename = useCallback(() => {
+    if (renameHandledRef.current) return;
+    renameHandledRef.current = true;
+    const current = renamingRef.current;
+    setRenaming(null);
+    if (current) commitChannelRename(current.id, current.draft);
+  }, [commitChannelRename]);
+
+  // tl2097 ①：右键菜单 Esc 关闭（veil 管 click/contextmenu，这里管键盘）。
+  useEffect(() => {
+    if (!listMenu) return;
+    const onKey = (event: KeyboardEvent) => {
+      if (event.key === "Escape") setListMenu(null);
+    };
+    document.addEventListener("keydown", onKey);
+    return () => document.removeEventListener("keydown", onKey);
+  }, [listMenu]);
 
   const openChannel = useCallback((id: string) => {
     setOpenId(id);
@@ -724,6 +803,13 @@ export function ChannelChatPanel({ bindings, onOpenSession, onViewDirectChains, 
   }
 
   const openCh = chat?.channel ?? channels?.find((c) => c.id === openId || c.name === openId) ?? null;
+  // tl2097 ④⑤：左栏可见群 = 按名过滤（展示名，大小写不敏感；空=全量）+
+  // 置顶优先稳定排序（置顶按时间新→旧在前，未置顶保持后端列表原相对顺序）。
+  const searchQuery = query.trim().toLowerCase();
+  const visibleChannels = (channels ?? [])
+    .filter((c) => !searchQuery || channelDisplayName(c).toLowerCase().includes(searchQuery))
+    .sort(compareChannelPinOrder);
+  const openDisplayName = openCh ? channelDisplayName(openCh) : "";
   const messages = chat?.messages ?? [];
   const iAmOwner = Boolean(openCh?.ownerId && openCh.ownerId === HUMAN_LOCAL);
   const hasOwner = Boolean(openCh?.ownerId); // 无主老群：隐藏全部管理入口（803 需知③）
@@ -744,7 +830,8 @@ export function ChannelChatPanel({ bindings, onOpenSession, onViewDirectChains, 
 
   return (
     <div className="channel-chat" aria-label={t("collabGroup.chat.title")}>
-      {/* 左侧：群列表（名称/未读/最后一条预览/群主标） */}
+      {/* 左侧：群列表（名称/未读/最后一条预览/群主标；tl2097 增：搜索框/
+          置顶徽标/右键菜单/行内重命名） */}
       <div className="channel-chat__list">
         <div className="channel-chat__listhead">
           <span className="channel-chat__listtitle">{t("collabGroup.chat.title")}</span>
@@ -752,6 +839,16 @@ export function ChannelChatPanel({ bindings, onOpenSession, onViewDirectChains, 
           <button type="button" className="btn btn--small channel-chat__createtoggle" onClick={() => { setCreateOpen(true); setActionError(null); }}>
             {t("collabGroup.chat.create")}
           </button>
+        </div>
+        {/* tl2097 ④：按群名实时过滤（交互对齐主界面项目栏搜索：输入即过滤）。 */}
+        <div className="channel-chat__search">
+          <input
+            className="channel-chat__searchinput"
+            value={query}
+            onChange={(event) => setQuery(event.target.value)}
+            placeholder={t("collabGroup.chat.searchPlaceholder")}
+            aria-label={t("collabGroup.chat.searchPlaceholder")}
+          />
         </div>
         {loadError && (
           <div className="channel-chat__errorstrip" role="alert">
@@ -762,18 +859,55 @@ export function ChannelChatPanel({ bindings, onOpenSession, onViewDirectChains, 
         {(channels?.length ?? 0) === 0 && !loadError && (
           <div className="channel-chat__empty">{t("collabGroup.chat.empty")}</div>
         )}
-        {(channels ?? []).map((c) => {
+        {(channels?.length ?? 0) > 0 && visibleChannels.length === 0 && (
+          <div className="channel-chat__empty">{t("collabGroup.chat.searchEmpty")}</div>
+        )}
+        {visibleChannels.map((c) => {
           const unread = unreadOf(c);
           const preview = previews[c.id];
+          const displayName = channelDisplayName(c);
+          const pinned = channelPinAt(c.id) > 0;
+          // tl2097 ①：右键菜单重命名 = 列表行内联编辑（button→div 让位输入框，
+          // 与主界面项目树行内重命名同交互）。
+          if (renaming && renaming.origin === "list" && renaming.id === c.id) {
+            return (
+              <div key={c.id} className="channel-chat__item channel-chat__item--editing" data-channel-id={c.id}>
+                <input
+                  className="channel-chat__itemname-input"
+                  value={renaming.draft}
+                  aria-label={t("topicBar.renameSession")}
+                  autoFocus
+                  onFocus={(event) => event.currentTarget.select()}
+                  onChange={(event) => setRenaming((cur) => (cur && cur.id === c.id ? { ...cur, draft: event.target.value } : cur))}
+                  onKeyDown={(event) => {
+                    if (event.key === "Enter") {
+                      event.preventDefault();
+                      commitActiveRename();
+                    }
+                    if (event.key === "Escape") {
+                      event.preventDefault();
+                      cancelRename();
+                    }
+                  }}
+                  onBlur={() => commitActiveRename()}
+                />
+              </div>
+            );
+          }
           return (
             <button
               key={c.id}
               type="button"
-              className={`channel-chat__item${openId === c.id ? " channel-chat__item--on" : ""}`}
+              className={`channel-chat__item${openId === c.id ? " channel-chat__item--on" : ""}${pinned ? " channel-chat__item--pinned" : ""}`}
               onClick={() => openChannel(c.id)}
+              onContextMenu={(event) => {
+                event.preventDefault();
+                setListMenu({ channelId: c.id, x: event.clientX, y: event.clientY });
+              }}
             >
-              <span className="channel-chat__itemname" title={c.name}>
-                {c.name}
+              <span className="channel-chat__itemname" title={displayName}>
+                {pinned && <span className="channel-chat__pinbadge">{t("collabGroup.chat.pinBadge")}</span>}
+                {displayName}
                 {c.ownerId && (
                   <span className={`channel-chat__ownerbadge${c.ownerId === HUMAN_LOCAL ? " channel-chat__ownerbadge--me" : ""}`}>
                     {t("collabGroup.chat.ownerBadge")}
@@ -803,7 +937,39 @@ export function ChannelChatPanel({ bindings, onOpenSession, onViewDirectChains, 
           <>
             <div className="channel-chat__chathead">
               <button type="button" className="channel-chat__back" onClick={closeChannel} aria-label={t("collabGroup.chat.back")}>‹</button>
-              <span className="channel-chat__chatname" title={openCh.name}>{openCh.name}</span>
+              {/* tl2097 ②：群聊主界面标题原地编辑——与主对话框 topicbar 同款
+                  （点标题进编辑态：Enter 提交 / Esc 取消 / 失焦提交 / 聚焦全选）。 */}
+              {renaming?.origin === "head" && renaming.id === (openCh.id || openCh.name) ? (
+                <input
+                  className="channel-chat__chatname-input"
+                  value={renaming.draft}
+                  aria-label={t("topicBar.renameSession")}
+                  autoFocus
+                  onFocus={(event) => event.currentTarget.select()}
+                  onChange={(event) => setRenaming((cur) => (cur ? { ...cur, draft: event.target.value } : cur))}
+                  onKeyDown={(event) => {
+                    if (event.key === "Enter") {
+                      event.preventDefault();
+                      commitActiveRename();
+                    }
+                    if (event.key === "Escape") {
+                      event.preventDefault();
+                      cancelRename();
+                    }
+                  }}
+                  onBlur={() => commitActiveRename()}
+                />
+              ) : (
+                <button
+                  type="button"
+                  className="channel-chat__chatname"
+                  title={openDisplayName}
+                  aria-label={t("topicBar.renameSession")}
+                  onClick={() => startHeadRename(openCh.id || openCh.name, openDisplayName)}
+                >
+                  {openDisplayName}
+                </button>
+              )}
               {openCh.topic && <span className="channel-chat__chattopic">{openCh.topic}</span>}
               <span className="channel-chat__chatmeta">{t("collabGroup.membersCount", { n: openCh.members?.length ?? 0 })}</span>
               {/* tl1441 ①「打开标签页」：把当前群聊升级为 tab 工作区实体
@@ -965,6 +1131,9 @@ export function ChannelChatPanel({ bindings, onOpenSession, onViewDirectChains, 
         <ChannelDetailDrawer
           channel={openCh}
           memberDetails={memberDetails}
+          /* tl2097 ③：名称编辑字段（与列表/chathead 同一提交面=展示覆盖写面）。 */
+          displayName={openDisplayName}
+          onRename={(title) => commitChannelRename(openCh.id || openCh.name, title)}
           directory={directory}
           directoryFailed={directoryFailed}
           directoryTitle={directoryTitle}
@@ -1062,6 +1231,68 @@ export function ChannelChatPanel({ bindings, onOpenSession, onViewDirectChains, 
       {menu && (
         // 点其它任何地方即收起菜单（portal 外的透明遮罩，不挡滚动）。
         <div className="channel-chat__menuveil" onContextMenu={(event) => { event.preventDefault(); setMenu(null); }} onClick={() => setMenu(null)} />
+      )}
+
+      {/* tl2097 ①⑤：左栏群列表右键菜单——重命名/置顶(取消置顶)/打开标签页/
+          详情/复制会话 ID（用户明确不要解散/移除类破坏项）。menuitem 结构与
+          主界面右键菜单同族（role=menu + role=menuitem 按钮，portal 到 body，
+          veil 点外收起）；菜单类复用 .channel-chat__menu（同款样式+详情抽屉
+          点外关闭守卫的既有豁免），另挂 .channel-chat__listmenu 供测试定位。 */}
+      {listMenu && createPortal(
+        <div className="channel-chat__menu channel-chat__listmenu" style={{ left: listMenu.x, top: listMenu.y }} role="menu" aria-label={t("collabGroup.chat.title")}>
+          {(() => {
+            const target = channels?.find((c) => c.id === listMenu.channelId);
+            if (!target) return null;
+            const displayName = channelDisplayName(target);
+            const pinned = channelPinAt(target.id) > 0;
+            return (
+              <>
+                <button
+                  type="button"
+                  role="menuitem"
+                  onClick={() => { setListMenu(null); startListRename(target.id, displayName); }}
+                >
+                  {t("collabGroup.chat.rename")}
+                </button>
+                <button
+                  type="button"
+                  role="menuitem"
+                  onClick={() => { setListMenu(null); setChannelPinned(target.id, !pinned); }}
+                >
+                  {pinned ? t("collabGroup.chat.unpin") : t("collabGroup.chat.pin")}
+                </button>
+                <button
+                  type="button"
+                  role="menuitem"
+                  onClick={() => {
+                    setListMenu(null);
+                    openChannelTab({ ref: target.id || target.name, name: displayName });
+                  }}
+                >
+                  {t("collabGroup.chat.openTab")}
+                </button>
+                <button
+                  type="button"
+                  role="menuitem"
+                  onClick={() => { setListMenu(null); openChannel(target.id); setDetailOpen(true); }}
+                >
+                  {t("collabGroup.chat.detail")}
+                </button>
+                <button
+                  type="button"
+                  role="menuitem"
+                  onClick={() => { setListMenu(null); void writeClipboardText(target.id); }}
+                >
+                  {t("collabGroup.chat.copyId")}
+                </button>
+              </>
+            );
+          })()}
+        </div>,
+        document.body,
+      )}
+      {listMenu && (
+        <div className="channel-chat__menuveil" onContextMenu={(event) => { event.preventDefault(); setListMenu(null); }} onClick={() => setListMenu(null)} />
       )}
     </div>
   );

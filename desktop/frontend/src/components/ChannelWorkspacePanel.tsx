@@ -18,6 +18,9 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { app as appBridge } from "../lib/bridge";
+// tl2097：群名展示覆盖（顶栏/抽屉同投影点）+ tab 条目名同步。
+import { channelDisplayName, setChannelDisplayName } from "../lib/channelChatOverrides";
+import { renameChannelTab } from "../lib/channelTabStore";
 import { ChannelDetailDrawer } from "./ChannelDetailDrawer";
 import { ChannelMessageStream } from "./ChannelMessageStream";
 import { HUMAN_LOCAL, type ChannelChatBindings } from "./ChannelChatPanel";
@@ -348,7 +351,8 @@ export function ChannelWorkspacePanel({
 
   const openCh = chat?.channel ?? null;
   const messages = chat?.messages ?? [];
-  const displayName = openCh?.name || fallbackName || channelRef;
+  // tl2097：群名取展示覆盖唯一投影点（加载前无 id → 原样回退链不变）。
+  const displayName = channelDisplayName(openCh ? { id: openCh.id, name: openCh.name } : { name: fallbackName || channelRef });
   const iAmOwner = Boolean(openCh?.ownerId && openCh.ownerId === HUMAN_LOCAL);
   const hasOwner = Boolean(openCh?.ownerId); // 无主老群：隐藏全部管理入口（803 需知③）
   const memberDetails: CollabChannelMemberView[] = openCh?.memberDetails
@@ -477,6 +481,14 @@ export function ChannelWorkspacePanel({
         <ChannelDetailDrawer
           channel={openCh}
           memberDetails={memberDetails}
+          /* tl2097 ③：名称编辑字段——与协作中心内嵌视图同一提交面（展示覆盖
+              唯一写面 + tab 条目名同步），两处装配零双写。 */
+          displayName={displayName}
+          onRename={(title) => {
+            const id = openCh.id || channelRef;
+            setChannelDisplayName(id, title);
+            renameChannelTab(channelRef, title);
+          }}
           directory={directory}
           directoryFailed={directoryFailed}
           directoryTitle={directoryTitle}

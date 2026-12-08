@@ -125,9 +125,23 @@ export function openChannelTab(entry: ChannelTabEntry, options: { activate?: boo
   notify();
 }
 
+/**
+ * tl2097：改名已打开的群聊 tab 条目（仅更新 name，不动开关/激活态）；目标
+ * 不在注册表 = no-op（绝不借改名顺手开 tab）。空名忽略。
+ */
+export function renameChannelTab(ref: string, name: string): void {
+  const key = ref.trim();
+  const nextName = name.trim();
+  if (!key || !nextName) return;
+  const changed = openEntries.some((e) => e.ref === key && e.name !== nextName);
+  if (!changed) return;
+  openEntries = openEntries.map((e) => (e.ref === key ? { ...e, name: nextName } : e));
+  saveOpenEntries(openEntries);
+  notify();
+}
+
 /** 批量关闭；关闭激活 tab 后激活态清空（回退显示 Go 侧活动会话 tab）。 */
-export function closeChannelTabs(ids: string[]): void {
-  const refs = new Set(ids.map((id) => channelRefFromTabId(id)).filter((ref): ref is string => Boolean(ref)));
+export function closeChannelTabs(ids: string[]): void {  const refs = new Set(ids.map((id) => channelRefFromTabId(id)).filter((ref): ref is string => Boolean(ref)));
   if (refs.size === 0) return;
   const next = openEntries.filter((e) => !refs.has(e.ref));
   if (next.length === openEntries.length) return;
