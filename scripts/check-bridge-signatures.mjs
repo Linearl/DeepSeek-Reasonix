@@ -242,10 +242,11 @@ const bridge = parseBridgeAppBindings();
 const modelsPath = join(repoRoot, "desktop/frontend/wailsjs/go/models.ts");
 const EXPECTED_NAMESPACE_CLASS_COUNTS = {
   agent: 12, appstate: 1, appstats: 2, billing: 4, botapp: 1, capdiag: 16,
+  effort: 2,
   checkpoint: 2, collab: 7, collabchannel: 6, collabinbox: 11, config: 3,
   control: 3, desktopremote: 20, event: 4, eventwire: 40, evidence: 1,
   heartbeat: 5, homemigrate: 1,
-  main: 248, open: 2, plugin: 1, pluginpkg: 1, projectiondb: 1, provider: 15,
+  main: 246, open: 2, plugin: 1, pluginpkg: 1, projectiondb: 1, provider: 15,
   session: 28, settingsview: 31, stats: 3, tabcore: 18, taskcatalog: 2,
   taskmonitor: 4, theme: 10, turnevent: 1, window: 1, workflow: 12, worktree: 6,
 };
@@ -258,6 +259,12 @@ const SETTINGSVIEW_NAMESPACE_REGISTRY = new Set([
   "ProviderModelCapabilityView", "ProviderModelCatalogUpdate", "ProviderModelOverrideView",
   "ProviderPresetView", "ProviderView", "QQBotView", "RepairGuidanceView", "SandboxView",
   "SettingsView", "ShellCapabilityView", "ShellInstallActionView", "WeixinBotView",
+]);
+// tl2087：effort 域迁包（internal/desktop/effort）后 wire 类型 EffortInfo/
+// EffortDomainView 随源包进 effort 命名空间（根 effort_shims.go 以 = 别名保根，
+// settingsview_shims.go tl2058 S2 先例同款；登记清单之外的新漂移仍然红灯）。
+const EFFORT_NAMESPACE_REGISTRY = new Set([
+  "EffortDomainView", "EffortInfo",
 ]);
 const DESKTOPREMOTE_NAMESPACE_REGISTRY = new Set([
   // 波1：泵链状态机段（4 类）
@@ -324,6 +331,7 @@ function checkModelsNamespaceRegistry(problems) {
   // 覆盖所有登记过漂移的命名空间）。
   const namespaceRegistries = {
     settingsview: SETTINGSVIEW_NAMESPACE_REGISTRY,
+    effort: EFFORT_NAMESPACE_REGISTRY,
     desktopremote: DESKTOPREMOTE_NAMESPACE_REGISTRY,
   };
   for (const [ns, registry] of Object.entries(namespaceRegistries)) {

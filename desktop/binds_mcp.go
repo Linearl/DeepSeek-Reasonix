@@ -18,6 +18,7 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	"reasonix/desktop/internal/desktop/effort"
 	"reasonix/desktop/internal/desktop/procutil"
 	"reasonix/internal/boot"
 	"reasonix/internal/config"
@@ -1587,13 +1588,13 @@ func (a *App) SkillsSettings() SkillsSettingsView {
 			// Task 1151: the row's effort picker renders the wire-legal domain
 			// of this profile's effective model — the alias-aware per-name
 			// override first, then the frontmatter model, then the inherit
-			// chain (desktopSubagentEffortDomain resolves it).
+			// chain (effort.SubagentDomain resolves it).
 			if effortCfg != nil {
 				effortRef := view.ConfiguredModel
 				if effortRef == "" {
 					effortRef = strings.TrimSpace(s.Model)
 				}
-				view.EffortLevels, view.EffortAliasFold, view.EffortApplies = desktopSubagentEffortDomain(effortCfg, effortRef, view.ConfiguredEffort)
+				view.EffortLevels, view.EffortAliasFold, view.EffortApplies = effort.SubagentDomain(effortCfg, effortRef, view.ConfiguredEffort) // tl2087: 域迁 internal/desktop/effort
 			}
 		}
 		out.Skills = append(out.Skills, view)

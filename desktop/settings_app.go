@@ -10,6 +10,7 @@ import (
 	"os"
 	"path/filepath"
 	"reasonix/desktop/internal/desktop/collab"
+	"reasonix/desktop/internal/desktop/effort"
 	"reasonix/desktop/internal/desktop/gctune"
 	"reasonix/desktop/internal/desktop/settingscredentials"
 	"reasonix/desktop/internal/desktop/settingsops"
@@ -347,8 +348,8 @@ func (a *App) Settings() SettingsView {
 	// model the setting applies to (explicit subagent model, else the main
 	// model), computed from the same capability mapping dispatch validates
 	// against — never from a static preset list.
-	defaultEffortLevels, defaultEffortFold := desktopDefaultModelEffortDomain(cfg)
-	subEffortLevels, subEffortFold, subEffortApplies := desktopSubagentEffortDomain(cfg, "", cfg.Agent.SubagentEffort)
+	defaultEffortLevels, defaultEffortFold := effort.DefaultModelDomain(cfg) // tl2087: 域迁 internal/desktop/effort
+	subEffortLevels, subEffortFold, subEffortApplies := effort.SubagentDomain(cfg, "", cfg.Agent.SubagentEffort)
 	v := SettingsView{
 		ModelSettingsFingerprint:             modelSettingsEditFingerprint(cfg),
 		DefaultModel:                         cfg.DefaultModel,

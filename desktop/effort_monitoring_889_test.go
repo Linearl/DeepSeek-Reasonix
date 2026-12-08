@@ -164,7 +164,7 @@ func TestEffortTimeoutWarnCarriesPhaseTrail(t *testing.T) {
 	f := newEffortFetchFixture(t)
 	buf := captureSlog(t)
 
-	f.app.effortReadStub = func(tabID string) EffortInfo {
+	f.app.effortFetch.ReadStub = func(tabID string) EffortInfo {
 		f.app.effortPhaseMark(tabID, "reconcile")
 		f.app.effortPhaseMark(tabID, "reconcile.path")
 		time.Sleep(400 * time.Millisecond)

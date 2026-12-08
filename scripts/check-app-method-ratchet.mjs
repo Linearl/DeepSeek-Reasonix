@@ -3,6 +3,8 @@
 // 口径：desktop 根级 *.go 文件中 `func (a *App)` 声明总数（god-object 方法面）。
 // 基线 2,127（2026-12-07 tl2065 binds 收拢冲刺后锁定，IMPROVEMENT -14 由主线实测报备：
 // manage 簇二刷 131→105 等 D14 迁移；棘轮只减不增纪律不变）。
+// 前值 2,050（2026-12-08 tl2087 effort 壳-域分离后下调锁定：20 法随域迁
+// internal/desktop/effort，壳只委托；-15 由主线实测报备）。
 // 前值 2,141（2026-12-06 G 批锁定，D14 tl1942/tl2026 拍板）。
 // 违例形态：新增任何非委托 App 方法（域逻辑短路）即红；迁移/收拢使总量下降=绿。
 // 先例：check-css-color-ratchet 形态（单值棘轮+基线文件）。
@@ -10,7 +12,7 @@ import { readFileSync, readdirSync, statSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { join } from "node:path";
 
-const BASELINE = 2048;
+const BASELINE = 2035;
 const ROOT = new URL("..", import.meta.url).pathname.replace(/^\/([A-Za-z]:)/, "$1");
 const desk = join(ROOT, "desktop");
 

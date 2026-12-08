@@ -44,13 +44,16 @@ func TestTL1859RootOnlyKeyIgnoresModelAndEffort(t *testing.T) {
 // 直调 runtimeAssemblyKey。任何链私自加回 model/effort 维度（换模型/effort
 // 打开重新全额冷建）在此红，而不是在用户的启动耗时里红。
 func TestTL1859FourChainsUseRootOnlyKeyWiring(t *testing.T) {
+	// tl2087 壳-域分离：effort 链的键构造随域迁 internal/desktop/effort/switch.go
+	// （h.AcquireRuntimeAssemblyForRoot(...)/h.StoreRuntimeAssemblyForRoot(...)），
+	// 归一化构造点留根 effort_wiring.go 转发（runtimeAssemblyKeyForTab）。
 	chains := map[string]string{
-		"tabs.go":               "runtimeAssemblyKeyForTab(root)",
-		"app_model.go":          "runtimeAssemblyKeyForTab(snap.WorkspaceRoot)",
-		"app_effort.go":         "runtimeAssemblyKeyForTab(snap.WorkspaceRoot)",
-		"app_session_rebind.go": "runtimeAssemblyKeyForTab(root)",
+		"tabs.go":                       "runtimeAssemblyKeyForTab(root)",
+		"app_model.go":                  "runtimeAssemblyKeyForTab(snap.WorkspaceRoot)",
+		"effort_wiring.go":              "runtimeAssemblyKeyForTab(workspaceRoot)",
+		"app_session_rebind.go":         "runtimeAssemblyKeyForTab(root)",
 	}
-	for _, file := range []string{"tabs.go", "app_model.go", "app_effort.go", "app_session_rebind.go"} {
+	for _, file := range []string{"tabs.go", "app_model.go", "effort_wiring.go", "app_session_rebind.go"} {
 		src, err := os.ReadFile(file)
 		if err != nil {
 			t.Fatalf("read %s: %v", file, err)
@@ -66,6 +69,20 @@ func TestTL1859FourChainsUseRootOnlyKeyWiring(t *testing.T) {
 		// 构造点之外的直调（绕过归一化）不得出现。
 		if strings.Contains(text, "runtimeAssemblyKey(") {
 			t.Fatalf("%s calls runtimeAssemblyKey directly — the tab key must go through runtimeAssemblyKeyForTab", file)
+		}
+	}
+	// effort 链域侧：键须经宿主端口（Acquire/StoreRuntimeAssemblyForRoot），
+	// 不得直调池构造——换 effort/模型命中同一池条目的形态在此钉住。
+	effortSrc, err := os.ReadFile("internal/desktop/effort/switch.go")
+	if err != nil {
+		t.Fatalf("read effort switch.go: %v", err)
+	}
+	for _, needle := range []string{
+		"h.AcquireRuntimeAssemblyForRoot(snap.WorkspaceRoot)",
+		"h.StoreRuntimeAssemblyForRoot(snap.WorkspaceRoot, assembly)",
+	} {
+		if !strings.Contains(string(effortSrc), needle) {
+			t.Fatalf("effort chain lost the root-only key construction (domain side): %q not found in effort/switch.go", needle)
 		}
 	}
 }

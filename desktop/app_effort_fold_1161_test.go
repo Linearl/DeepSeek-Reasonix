@@ -11,6 +11,7 @@ package main
 
 import (
 	"context"
+	"reasonix/desktop/internal/desktop/effort"
 	"slices"
 	"strings"
 	"testing"
@@ -370,7 +371,7 @@ func TestDesktopDefaultModelEffortDomain_tl1925(t *testing.T) {
 		},
 	}
 
-	dsLevels, dsFold := desktopDefaultModelEffortDomain(cfg)
+	dsLevels, dsFold := effort.DefaultModelDomain(cfg)
 	if len(dsLevels) == 0 {
 		t.Fatalf("expected non-empty protocol-default domain for deepseek/deepseek-v4-flash, got empty")
 	}
@@ -379,7 +380,7 @@ func TestDesktopDefaultModelEffortDomain_tl1925(t *testing.T) {
 	}
 
 	cfg.DefaultModel = "mimo/mimo-v2.6-flash"
-	mimoLevels, mimoFold := desktopDefaultModelEffortDomain(cfg)
+	mimoLevels, mimoFold := effort.DefaultModelDomain(cfg)
 	if len(mimoLevels) == 0 {
 		t.Fatalf("expected non-empty protocol-default domain for mimo, got empty")
 	}
@@ -389,13 +390,13 @@ func TestDesktopDefaultModelEffortDomain_tl1925(t *testing.T) {
 
 	// Dual regression guard: reasoning_protocol="none" must stay empty.
 	cfg.DefaultModel = "plain/plain-chat"
-	plainLevels, plainFold := desktopDefaultModelEffortDomain(cfg)
+	plainLevels, plainFold := effort.DefaultModelDomain(cfg)
 	if len(plainLevels) != 0 || plainFold {
 		t.Fatalf("expected empty domain for none protocol, got levels=%v fold=%v", plainLevels, plainFold)
 	}
 
 	// Dual regression guard: nil config never panics.
-	nilLevels, nilFold := desktopDefaultModelEffortDomain(nil)
+	nilLevels, nilFold := effort.DefaultModelDomain(nil)
 	if len(nilLevels) != 0 || nilFold {
 		t.Fatalf("expected empty domain for nil config, got levels=%v fold=%v", nilLevels, nilFold)
 	}

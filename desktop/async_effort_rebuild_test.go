@@ -24,7 +24,7 @@ import (
 func waitForEffortSettled(t *testing.T, a *App, tabID string) {
 	t.Helper()
 	deadline := time.Now().Add(30 * time.Second)
-	for a.effortRebuildInFlight(tabID) {
+	for a.effortSwitcher().RebuildInFlight(tabID) {
 		if time.Now().After(deadline) {
 			t.Fatalf("async effort rebuild for %s did not settle in time", tabID)
 		}
@@ -82,7 +82,7 @@ func asyncEffortTab(t *testing.T, app *App, dir string, record func(name string)
 // a switch both fast paths decline returns from SetEffortForTab without
 // holding the call — and the composer with it — for the runtime rebuild. The
 // spawn is logged synchronously (path=fallback-async), the rebuild settles in
-// the background (effortRebuildInFlight drains, replacement controller
+// the background (Switcher.RebuildInFlight drains, replacement controller
 // installed, depth landed, runtime:rebuilt fence emitted).
 func TestSetEffortForTabAsyncFallbackReturnsBeforeSwap(t *testing.T) {
 	asyncEffortTestConfig(t)

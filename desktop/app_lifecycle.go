@@ -11,6 +11,7 @@ import (
 	"reasonix/desktop/internal/desktop/botapp"
 	"reasonix/desktop/internal/desktop/collab"
 	"reasonix/desktop/internal/desktop/devtools"
+	"reasonix/desktop/internal/desktop/effort"
 	"reasonix/desktop/internal/desktop/gctune"
 	"reasonix/desktop/internal/desktop/heartbeat"
 	"reasonix/desktop/internal/desktop/iconrepair"
@@ -67,6 +68,8 @@ func (a *App) jsProfilingMiddleware() func(http.Handler) http.Handler {
 func NewApp() *App {
 	a := &App{
 		panicSink:            writePendingCrash,
+		effortFetch:          effort.NewFetcher(),
+		effortSwitch:         effort.NewSwitcher(),
 		tabs:                 map[string]*WorkspaceTab{},
 		runtimeByID:          map[string]*desktopSessionRuntime{},
 		runtimeBySessionKey:  map[string]*desktopSessionRuntime{},
