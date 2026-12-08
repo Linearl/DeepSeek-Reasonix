@@ -1031,20 +1031,12 @@ func (a *Agent) summarizeFold(ctx context.Context, trigger string, fold []provid
 	// 顶，本地判定仍然咬合。tl1675 纪律：道口决策必须落日志，不静默。
 	// slim（转写梯级）是「单请求替代形态」——它的输入按转写尺自带边界，与
 	// chunkedFallbackApplies「先转写后分块」的既有次序同源：预判不得抢跑。
-	oversized := !req.slim && (req.oversizedFold || (segmentEngaged && foldTokens > singleBudget))
-	if oversized && !req.oversizedFold {
-		// 本地判定触发的形态（manual 道为主）落道口日志；规划位触发的已带
-		// req.oversizedFold，日志在其调用面上。
-		slog.Warn("agent: summary pass entering the segmented lane — the fold exceeds one summary request budget",
-			"trigger", trigger, "session", a.sessionLogRef(),
-			"model_ref", a.summaryDestinationRef(),
-			"fold_tokens", foldTokens, "single_budget", singleBudget,
-			"segment_budget", segBudget, "source_tokens", sourceTokens,
-			"summary_input_mode", inputMode)
-	}
-	if oversized {
-		a.notifyChunkedDegradation(trigger, "the fold exceeds one summary request budget", sourceTokens, foldTokens)
-	}
+	// overflow 道豁免同上（规划点）；mustFree 的 est≥hard pressure 入口不豁免。
+	// tl2105b 满载拦截修正①②：①道口面（warn+notice）只发一次——python
+	// 重写曾把块重复成两份，latched 同 pass 再叠 latch notice，tl1675 守卫
+	// 数出 3 条（want 1）；②latched 同现时只发 latch 那条（同一道口决策的
+	// 第二理由不重复播报，且 tl1675 断言 notices[0] 必须是 latch 理由）。
+	oversized := !req.slim && trigger != CompactionTriggerOverflow && (req.oversizedFold || (segmentEngaged && singleBudget > 0 && foldTokens > singleBudget && foldTokens > a.effectiveContextWindow()))
 	if oversized {
 		slog.Warn("agent: summary pass entering the segmented lane — the fold exceeds one summary request budget",
 			"trigger", trigger, "session", a.sessionLogRef(),
@@ -1052,7 +1044,9 @@ func (a *Agent) summarizeFold(ctx context.Context, trigger string, fold []provid
 			"fold_tokens", foldTokens, "single_budget", singleBudget,
 			"segment_budget", segBudget, "source_tokens", sourceTokens,
 			"summary_input_mode", inputMode)
-		a.notifyChunkedDegradation(trigger, "the fold exceeds one summary request budget", sourceTokens, foldTokens)
+		if !latched {
+			a.notifyChunkedDegradation(trigger, "the fold exceeds one summary request budget", sourceTokens, foldTokens)
+		}
 	}
 	// tl2105b 增量2：本 pass 的「超单发预算」形态交给 emitCompactionSucceeded
 	// 做闩的条件复位（超预算成功保闩、未超成功清闩）。compactionRunMu 全程
@@ -1342,12 +1336,21 @@ func (a *Agent) compactToProjectionLocked(ctx context.Context, trigger, instruct
 	// summarizeFold 直进分段道（fold>窗口即分块的字面语义）。未知窗口
 	// （singleBudget=0）不判——没有尺就没有「超预算」。
 	// slim（转写梯级）不预判：转写形态自带边界，让它的梯级先跑（同上）。
-	if !req.slim {
-		if foldPlanBudget := a.summaryInputBudget(instructions); foldPlanBudget > 0 && a.guardedSummaryInputTokens(preliminaryFold) > foldPlanBudget {
+	// tl2105b 满载拦截修正③：判据收紧为拍板字面「fold>窗口即分块」——原
+	// >singleBudget（≈99% 窗）在小窗+校准漂移下误伤 cap 后完全能单发的道
+	// （50K 窗现场：校准尺 fold 45K > 本地尺 budget 40.8K，TestRangesFold…Scaling 红）。
+	// 道域：overflow（CompactionTriggerOverflow）豁免——溢出物理恢复道的
+	// fold 在规划时已按 #9572 safe prefix 收纳成「装得下的最大前缀」，单发
+	// 契约由 TestOverflowSummarizesLargestAdmissibleContiguousPrefix/
+	// TestIncidentOutputReservationRecoversByCompaction 守卫钉住；mustFree
+	// 的另一入口（est≥hard 的 pressure 物理超顶）不豁免——拍板本意正是让
+	// 超窗大 fold 直进分块。slim 转写梯级照旧豁免。
+	if !req.slim && trigger != CompactionTriggerOverflow {
+		if window := a.effectiveContextWindow(); window > 0 && a.guardedSummaryInputTokens(preliminaryFold) > window {
 			req.oversizedFold = true
-			slog.Warn("agent: fold plan exceeds one summary request budget — the pass will start on the segmented lane",
+			slog.Warn("agent: fold plan exceeds the model window — the pass will start on the segmented lane",
 				"trigger", trigger, "session", a.sessionLogRef(),
-				"fold_tokens", a.guardedSummaryInputTokens(preliminaryFold), "single_budget", foldPlanBudget)
+				"fold_tokens", a.guardedSummaryInputTokens(preliminaryFold), "window", window)
 		}
 	}
 	// tl1713 打点定案（协调线 20261120）：折叠边界与砍区分支的常驻观测面。
