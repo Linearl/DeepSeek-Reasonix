@@ -4,6 +4,7 @@ import { createPortal } from "react-dom";
 import { app, type ConsolidationReport, type PreRepairBackupView, type PreRepairDeleteView, type PreRepairMergeCheckView, type PreRepairSplicePreviewView, type RecoveryCopyGroupView, type RecoveryChainPreview, type RecoveryChainSet, type RecoveryChainView, type SessionVersionGroupView, type SessionRepairRecordView, type SessionHealthReportView } from "../lib/bridge";
 import { formatBytes } from "../lib/format";
 import { useT, type Translator } from "../lib/i18n";
+import { createRafLatest } from "../lib/rafBatch";
 import {
   formatPreRepairMergePreview,
   formatPreRepairScanBadge,
@@ -719,15 +720,20 @@ export function RecoveryCopiesSection() {
   >([]);
   // tl1658: 进度事件只在批量在途窗口订阅（busy 翻 false 时连带清理最后一帧
   // 进度——完成 toast 与刷新后的列表是完成态的权威呈现，进度行不再残留）。
+  // tl2118 面 6a：经 createRafLatest 帧级合流，避免数百备份逐项直刷 4,805 行大组件。
   useEffect(() => {
     if (!preRepairBusy) return;
+    const progressBatch = createRafLatest<{ done: number; total: number; label: string }>((next) => {
+      setPreRepairProgress(next);
+    });
     const off = window.runtime?.EventsOn("pre-repair-cleanup:progress", (...args: unknown[]) => {
       const payload = args[0] as { index?: number; total?: number; label?: string } | undefined;
       if (!payload || typeof payload.label !== "string") return;
-      setPreRepairProgress({ done: payload.index ?? 0, total: payload.total ?? 0, label: payload.label });
+      progressBatch.push({ done: payload.index ?? 0, total: payload.total ?? 0, label: payload.label });
     });
     return () => {
       off?.();
+      progressBatch.cancel();
       setPreRepairProgress(null);
     };
   }, [preRepairBusy]);

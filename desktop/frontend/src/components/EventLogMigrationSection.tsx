@@ -15,6 +15,7 @@ import { app, type EventLogMigrationRunView, type EventLogMigrationScanView } fr
 // 统一，报告 §C5 同机制第 8 处），备份清理卡同走该单源。
 import { formatBytes } from "../lib/format";
 import type { Translator } from "../lib/i18n";
+import { createRafLatest } from "../lib/rafBatch";
 
 type Phase = "idle" | "scanning" | "confirming" | "running" | "done";
 
@@ -31,12 +32,17 @@ export function EventLogMigrationSection({ t, busy, apply, showHint = true }: { 
 
   useEffect(() => {
     if (phase !== "running") return;
+    // tl2118 面 6c：DAG 日志迁移进度走 rAF 帧级合流，卸载/结束取消挂起帧。
+    const progressBatch = createRafLatest<string>((line) => setProgressLine(line));
     const off = window.runtime?.EventsOn(EVENTLOG_MIGRATION_PROGRESS_EVENT, (...args: unknown[]) => {
       const payload = args[0] as { index?: number; total?: number; label?: string; status?: string } | undefined;
       if (!payload || typeof payload.label !== "string") return;
-      setProgressLine(`${payload.index ?? 0}/${payload.total ?? 0} · ${payload.status ?? ""} · ${payload.label}`);
+      progressBatch.push(`${payload.index ?? 0}/${payload.total ?? 0} · ${payload.status ?? ""} · ${payload.label}`);
     });
-    return () => off?.();
+    return () => {
+      off?.();
+      progressBatch.cancel();
+    };
   }, [phase]);
 
   const scanNow = async () => {
