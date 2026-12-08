@@ -296,30 +296,32 @@ export function SteerCard({ id, text, deferred = false, createdAt }: { id: strin
               segment on click) instead of the full-text wall. */}
           {merged ? (
             <MergedMessageBody merged={merged} />
-          ) : (
+          ) : bodyFoldCandidate ? (
             <>
               {/* 任务1066: 正文剥除 @引用 + 图片缩略图（1091 起与文字上下分离、
                   并排横排）。tl2125: 长引导文接 clamp 折叠容器（data-msg-fold
-                  契约与用户行一致），折叠态内容留在 DOM 仅视觉截断。 */}
+                  契约与用户行一致），折叠态内容留在 DOM 仅视觉截断。短文零
+                  包装（tl1235 的「text 是气泡直接子元素」DOM 钉不动）。 */}
               <div
                 className={bodyFoldActive ? "msg-fold msg-fold--clamped" : "msg-fold"}
                 data-msg-fold={bodyFoldActive ? "clamped" : "open"}
               >
                 <SteerGuidanceBody body={body} renderCopy={false} />
               </div>
-              {bodyFoldCandidate && (
-                <button
-                  className="msg-fold__toggle"
-                  type="button"
-                  data-transcript-selection-ignore
-                  aria-expanded={bodyFoldExpanded}
-                  onClick={() => setBodyFoldExpanded((value) => !value)}
-                >
-                  <ChevronDown size={13} className={bodyFoldExpanded ? "msg-fold__chevron msg-fold__chevron--open" : "msg-fold__chevron"} />
-                  <span>{bodyFoldExpanded ? t("msg.foldCollapse") : t("msg.foldExpand")}</span>
-                </button>
-              )}
+              <button
+                className="msg-fold__toggle"
+                type="button"
+                data-transcript-selection-ignore
+                aria-expanded={bodyFoldExpanded}
+                onClick={() => setBodyFoldExpanded((value) => !value)}
+              >
+                <ChevronDown size={13} className={bodyFoldExpanded ? "msg-fold__chevron msg-fold__chevron--open" : "msg-fold__chevron"} />
+                <span>{bodyFoldExpanded ? t("msg.foldCollapse") : t("msg.foldExpand")}</span>
+              </button>
             </>
+          ) : (
+            /* 任务1066: 正文剥除 @引用 + 图片缩略图（1091 起与文字上下分离、并排横排）。 */
+            <SteerGuidanceBody body={body} renderCopy={false} />
           )}
         </div>
         {/* 任务998：入队时刻走 1012 三档（同日只显时分，宽度冲击最小）。
@@ -492,14 +494,14 @@ export function NoticeCard({ item, onAction, onAccept, onOpenVerification, onUnd
             {/* 任务1066: unapplied_steer 复用 SteerGuidanceBody——与 steer 气泡同款形态（图片缩略图+复制按钮）。
                 任务1091: 文字与附件上下分离（图片并排横排）；复制按钮保留卡片内右下（notice 块无独立 meta 行，1091 气泡/展开态按钮移出卡片不波及此处）。 */}
             {item.code === "unapplied_steer" ? (
-              <div className="notice-line__body notice-line__body--unapplied-steer">
-                <div
-                  className={noticeFoldActive ? "msg-fold msg-fold--clamped" : "msg-fold"}
-                  data-msg-fold={noticeFoldActive ? "clamped" : "open"}
-                >
-                  <SteerGuidanceBody body={item.text} className="notice-line__text-body" asCardBottom />
-                </div>
-                {noticeFoldCandidate && (
+              noticeFoldCandidate ? (
+                <div className="notice-line__body notice-line__body--unapplied-steer">
+                  <div
+                    className={noticeFoldActive ? "msg-fold msg-fold--clamped" : "msg-fold"}
+                    data-msg-fold={noticeFoldActive ? "clamped" : "open"}
+                  >
+                    <SteerGuidanceBody body={item.text} className="notice-line__text-body" asCardBottom />
+                  </div>
                   <button
                     className="msg-fold__toggle"
                     type="button"
@@ -510,8 +512,13 @@ export function NoticeCard({ item, onAction, onAccept, onOpenVerification, onUnd
                     <ChevronDown size={13} className={noticeFoldExpanded ? "msg-fold__chevron msg-fold__chevron--open" : "msg-fold__chevron"} />
                     <span>{noticeFoldExpanded ? t("msg.foldCollapse") : t("msg.foldExpand")}</span>
                   </button>
-                )}
-              </div>
+                </div>
+              ) : (
+                /* tl2125: 短文零包装（与改动前 DOM 逐字节一致，tl1066 形态钉不动）。 */
+                <div className="notice-line__body notice-line__body--unapplied-steer">
+                  <SteerGuidanceBody body={item.text} className="notice-line__text-body" asCardBottom />
+                </div>
+              )
             ) : (
               <div className="notice-line__body">{item.text}</div>
             )}

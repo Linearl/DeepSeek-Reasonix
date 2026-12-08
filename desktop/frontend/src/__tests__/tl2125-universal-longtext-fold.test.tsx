@@ -229,10 +229,10 @@ try {
   await click(document.querySelector<HTMLButtonElement>(".steer-line__bubble .msg-fold__toggle")!);
   ok(d1Fold?.getAttribute("data-msg-fold") === "clamped", "D1 二次点击重新折叠");
 
-  // D2: 纯文本短引导零回退（tl2108 pin C 同款）。
+  // D2: 纯文本短引导零回退（tl2108 pin C + tl1235 DOM 钉同款：零包装）。
   await render(<SteerCard id="tl2125d2" text={`${STEER_NOTICE_PREFIX}${BODY13}`} />);
   ok(document.querySelector(".steer-line__bubble .msg-fold__toggle") === null, "D2 steer 13 行不折叠（零回退）");
-  ok(document.querySelector<HTMLElement>(".steer-line__bubble .msg-fold")?.getAttribute("data-msg-fold") === "open", "D2 短引导走 open 容器（DOM 形态保真）");
+  ok(document.querySelector(".steer-line__bubble .msg-fold") === null, "D2 短引导零包装（text 仍是气泡直接子元素，DOM 逐字节不变）");
 
   // D3: collab 长回执（↪ 面）开关关 → 摘要条底门。
   await render(<SteerCard id="tl2125d3" text={`${STEER_NOTICE_PREFIX}${deliveryText(BODY14)}`} />);
@@ -270,6 +270,7 @@ try {
 
   await render(<NoticeCard item={noticeItem(BODY13) as never} />);
   ok(document.querySelector(".notice-line__body--unapplied-steer .msg-fold__toggle") === null, "E2 未应用引导 13 行不折叠（零回退）");
+  ok(document.querySelector(".notice-line__body--unapplied-steer .msg-fold") === null, "E2 短文零包装（notice DOM 逐字节不变）");
 } finally {
   if (liveRoot) {
     await act(async () => { liveRoot!.unmount(); });
