@@ -59,8 +59,24 @@ export function WorkspaceMediaPreview({ preview }: { preview: FilePreview }) {
       </div>
     );
   }
+  if (preview.kind === "video") {
+    return (
+      <div className="workspace-media workspace-media--video">
+        <video src={preview.url} controls preload="metadata" />
+      </div>
+    );
+  }
   if (preview.kind === "pdf") {
-    return <iframe className="workspace-media workspace-media--pdf" src={preview.url} title={workspaceBasename(preview.path)} />;
+    return (
+      <object
+        className="workspace-media workspace-media--pdf"
+        data={preview.url}
+        type="application/pdf"
+        aria-label={workspaceBasename(preview.path)}
+      >
+        <iframe className="workspace-media workspace-media--pdf" src={preview.url} title={workspaceBasename(preview.path)} />
+      </object>
+    );
   }
   if (preview.kind === "html") {
     return (

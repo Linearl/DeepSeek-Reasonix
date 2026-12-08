@@ -41122,6 +41122,8 @@ button.statusbar__mcp:focus-visible {
 }
 .remote-files__tree {
   flex: 0 0 auto;
+  max-height: 45%;
+  min-height: 0;
   min-width: 0;
   overflow: auto;
 }

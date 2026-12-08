@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { ExternalLink, FileText, FolderOpen, MessageSquarePlus, PenLine, Pin, PinOff, TerminalSquare, Trash2 } from "lucide-react";
+import { Download, ExternalLink, FileText, FolderOpen, MessageSquarePlus, PenLine, Pin, PinOff, TerminalSquare, Trash2 } from "lucide-react";
 import { app } from "../lib/bridge";
 import { formatActionError } from "../lib/actionErrors";
 import { useT } from "../lib/i18n";
@@ -25,6 +25,7 @@ export interface WorkspaceTreeMenuTarget {
 export function WorkspaceTreeMenu({
   target,
   workspaceTabId,
+  remoteMode = false,
   isScopeCurrent,
   onClose,
   onOpenInTerminal,
@@ -36,6 +37,8 @@ export function WorkspaceTreeMenu({
 }: {
   target: WorkspaceTreeMenuTarget;
   workspaceTabId: string;
+  /** tl2118: remote tab mode — hide local OS/destructive actions, offer Save As. */
+  remoteMode?: boolean;
   isScopeCurrent: () => boolean;
   onClose: () => void;
   onOpenInTerminal?: (path: string) => void;
@@ -113,6 +116,7 @@ export function WorkspaceTreeMenu({
   // single-file actions below (open, copy, pin, chat references) have no
   // well-defined meaning across a mixed batch.
   if (multi) {
+    if (remoteMode) return null;
     return (
       <FloatingMenu
         x={target.x}
@@ -134,25 +138,35 @@ export function WorkspaceTreeMenu({
     >
       <FloatingMenuItems
         items={[
-          ...(target.isDir
-            ? []
-            : [{
-                icon: <ExternalLink size={14} />,
-                label: t("workspace.openWithDefaultApp"),
-                onSelect: () => closeThen(() => void app.OpenWorkspacePathForTab(workspaceTabId, target.path).catch(() => {})),
-              }]),
-          {
-            icon: <FolderOpen size={14} />,
-            label: t("workspace.revealInFileManager"),
-            onSelect: () => closeThen(() => void app.RevealWorkspacePathForTab(workspaceTabId, target.path).catch(() => {})),
-          },
-          ...(onOpenInTerminal
-            ? [{
-                icon: <TerminalSquare size={14} />,
-                label: t("workspace.openInTerminal"),
-                onSelect: () => closeThen(() => onOpenInTerminal(target.path)),
-              }]
-            : []),
+          ...(remoteMode
+            ? (target.isDir
+                ? []
+                : [{
+                    icon: <Download size={14} />,
+                    label: t("workspace.saveRemoteFileAs"),
+                    onSelect: () => closeThen(() => void app.SaveRemoteWorkspaceFileForTab(workspaceTabId, target.path).catch(() => {})),
+                  }])
+            : [
+                ...(target.isDir
+                  ? []
+                  : [{
+                      icon: <ExternalLink size={14} />,
+                      label: t("workspace.openWithDefaultApp"),
+                      onSelect: () => closeThen(() => void app.OpenWorkspacePathForTab(workspaceTabId, target.path).catch(() => {})),
+                    }]),
+                {
+                  icon: <FolderOpen size={14} />,
+                  label: t("workspace.revealInFileManager"),
+                  onSelect: () => closeThen(() => void app.RevealWorkspacePathForTab(workspaceTabId, target.path).catch(() => {})),
+                },
+                ...(onOpenInTerminal
+                  ? [{
+                      icon: <TerminalSquare size={14} />,
+                      label: t("workspace.openInTerminal"),
+                      onSelect: () => closeThen(() => onOpenInTerminal(target.path)),
+                    }]
+                  : []),
+              ]),
           ...workspacePathCopyMenuItems({
             path: target.path,
             resolveAbsolutePath: () => app.ResolveWorkspacePathForTab(workspaceTabId, target.path),
@@ -161,7 +175,7 @@ export function WorkspaceTreeMenu({
             relativeLabel: t("workspace.copyRelativePath"),
             absoluteLabel: t("workspace.copyAbsolutePath"),
           }),
-          ...fileOps,
+          ...(remoteMode ? [] : fileOps),
           { separator: true },
           {
             icon: <MessageSquarePlus size={14} />,
