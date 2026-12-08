@@ -151,6 +151,53 @@ console.log("── 面 A：steer 注入面（SteerCard / SteerGuidanceBody）�
     "A6 本地化前导语先行 → slash 不居首 → 无徽章（边界钉，禁启发式剥壳）");
 }
 
+console.log("── 面 B：合并消息卡展开分段（MergedMessageBody，tl2108 折叠载体）──────");
+{
+  // 现场同构合并体（Go mergeInboxEnvelope 字节形态）：段1 正文以已知技能
+  // 命令开头，段2 纯文本——同一卡内徽章只落在 slash 段。
+  const MERGED_WITH_SKILL = [
+    "[合并消息 ×2]",
+    "",
+    "── 合并自 inbox 条目 seg-a（来源 collab:sc_aaa111） ──",
+    "/code-reviewer 审查这条线",
+    "",
+    "── 合并自 inbox 条目 seg-b ──",
+    "普通回执：没有技能指令。",
+  ].join("\n");
+
+  // B1 tl2108 折叠态守护不回归：默认折叠标题行（无分段文本/无徽章泄漏），
+  // 标题行形态与 tl2124 前逐字节一致（机械计数行不加徽章）。
+  await render(<SteerCard id="tl2124b" text={`${STEER_NOTICE_PREFIX}${MERGED_WITH_SKILL}`} />);
+  const mergedHead = document.querySelector<HTMLElement>(".msg-merged__head");
+  ok(mergedHead !== null, "B1 合并体仍折叠为标题行（tl2108 面不回归）");
+  ok((mergedHead?.textContent ?? "").includes("[合并消息 ×2]"), "B1 折叠标题携带 ×N 计数");
+  ok(document.querySelector(".msg-merged__body") === null, "B1 默认折叠——分段与徽章都不在折叠态泄漏");
+  ok(mergedHead?.querySelector(".invocation-display") === null, "B1 折叠标题行不加徽章（机械计数行形态不变）");
+
+  // B2 验收②：展开分段含技能 → 徽章；纯文本段不出徽章（同卡差异化）。
+  await click(mergedHead!);
+  const body = document.querySelector<HTMLElement>(".msg-merged__body");
+  ok(body !== null, "B2 点击展开分段");
+  const segmentBadges = document.querySelectorAll(".msg-merged__segment .msg__text .invocation-display--message.invocation-display--skill");
+  ok(segmentBadges.length === 1, "B2 展开后恰好一段的技能徽章渲染（段1 /code-reviewer）");
+  ok((segmentBadges[0]?.querySelector(".invocation-display__name")?.textContent ?? "") === "Code Reviewer", "B2 徽章名 Code Reviewer");
+  const segmentTexts = Array.from(document.querySelectorAll(".msg-merged__segment .msg__text"));
+  ok((segmentTexts[1]?.textContent ?? "") === "普通回执：没有技能指令。" && segmentTexts[1]?.querySelector(".invocation-display") === null,
+    "B2 纯文本段零回退（无徽章、正文逐字）");
+
+  // B3 tl2108 双态守护：二次点击重新折叠。
+  await click(document.querySelector<HTMLElement>(".msg-merged__head")!);
+  ok(document.querySelector(".msg-merged__body") === null, "B3 二次点击重新折叠（tl2108 toggle 不回归）");
+
+  // B4 UserMessage 合并轨同面：任务258 载体（Message.tsx MergedMessageBody）
+  // 徽章同款渲染——同一投递文本同一呈现（758 规则扩展到徽章）。
+  const { UserMessage } = await import("../components/Message");
+  await render(<UserMessage id="u-tl2124b" text={MERGED_WITH_SKILL} />);
+  await click(document.querySelector<HTMLElement>(".msg-merged__head")!);
+  const userBadges = document.querySelectorAll(".msg-merged__segment .msg__text .invocation-display--message.invocation-display--skill");
+  ok(userBadges.length === 1, "B4 UserMessage 合并轨展开分段徽章同款（258 载体）");
+}
+
 try {
   if (liveRoot) {
     await act(async () => { liveRoot!.unmount(); });

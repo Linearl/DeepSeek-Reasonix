@@ -14,6 +14,12 @@
 import { useState } from "react";
 import { ChevronDown } from "lucide-react";
 import { useT } from "../lib/i18n";
+// tl2124: 展开分段接技能徽章——与 tl1947 用户行、tl2124 steer 面同一提取器
+// 与同一 InvocationBadge（面 B）。折叠标题行保持纯文本（tl2108 语义：默认
+// 折叠态只露「[合并消息 ×N] + 展开提示」机械计数行，徽章挂分段级——分段
+// 才是「一条原始消息」，徽章标识的是该条消息内的技能指令；标题行加徽章
+// 需要在折叠态解析全部分段并动 Go golden 字节契约面，违背最小面）。
+import { InvocationRichText } from "./InvocationRichText";
 
 export type MergedMessage = { title: string; count: number; segments: { header: string; body: string }[] };
 const MERGED_TITLE_RE = /^\[合并消息 ×(\d+)\]$/;
@@ -78,7 +84,12 @@ export function MergedMessageBody({ merged }: { merged: MergedMessage }) {
             : merged.segments.map((segment, index) => (
               <div className="msg-merged__segment" key={`${segment.header}:${index}`}>
                 <div className="msg-merged__segment-head">{segment.header}</div>
-                {segment.body && <div className="msg__text">{segment.body}</div>}
+                {/* tl2124 面 B: 分段正文接技能徽章（no-badge 时原样返回文本，
+                    与改动前 DOM 一致）。成员正文是 Go mergeInboxEnvelope 逐字
+                    拼接的原始投递文本，slash 形态只在文本里（结构化
+                    envelope.Invocations 合并时仅保留 first 且前端 UI 契约不
+                    读），徽章走 metadata 白名单 leading-slash fallback。 */}
+                {segment.body && <div className="msg__text"><InvocationRichText text={segment.body} /></div>}
               </div>
             ))}
         </div>
