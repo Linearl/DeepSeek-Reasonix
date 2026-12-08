@@ -280,7 +280,7 @@ export function CollabInboxPanel({ bindings, directory, embedded }: { bindings?:
     }
     return app as CollabSessionDirectory;
   }, [bindings, directory]);
-  const [open, setOpen] = useState(panelOpen);
+  const [open, setOpen] = useState(isCollabInboxOpen);
   // 任务 856 ①：embedded（协作中心信件视图）= 渲染由 Hub 决定，忽略模块 open。
   const effectiveOpen = Boolean(embedded) || open;
   const [bucket, setBucket] = useState<Bucket>("all");

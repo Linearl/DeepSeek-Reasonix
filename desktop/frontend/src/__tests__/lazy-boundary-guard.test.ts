@@ -1,5 +1,6 @@
 import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
+// @ts-expect-error .mjs guard script without declaration file
 import { checkLazyBoundaries, FRONTEND_ROOT } from "../../scripts/check-lazy-boundaries.mjs";
 
 let passed = 0;
