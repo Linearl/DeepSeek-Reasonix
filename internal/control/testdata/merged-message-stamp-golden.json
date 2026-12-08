@@ -1,0 +1,25 @@
+{
+  "comment": "tl2108 双端契约 golden：Go mergeInboxEnvelope（internal/control/inbox_merge.go）的真实输出字节。Go 侧测试比对产出防 Go 漂移；TS 契约测试（desktop/frontend/src/__tests__/tl2108-merged-stamp-contract.test.ts）读同一文件喂 parseMergedMessage 防 TS 漂移。改任一侧格式必须同步更新本 golden 并让两端测试绿。",
+  "cases": [
+    {
+      "name": "two-members-with-sources",
+      "count": 2,
+      "body": "[合并消息 ×2]\n\n── 合并自 inbox 条目 4fc4930b-1（来源 collab:sc_aaa111） ──\n哨兵回执：转线通知收到，唤醒对象改为新18。\n\n── 合并自 inbox 条目 8822a861-2（来源 collab:sc_bbb222） ──\n确认无误，三点对齐：①崩溃线归本线。"
+    },
+    {
+      "name": "member-without-source",
+      "count": 1,
+      "body": "[合并消息 ×1]\n\n── 合并自 inbox 条目 no-source-3 ──\n本地队列条目，无来源标注。"
+    },
+    {
+      "name": "mixed-three-multiline",
+      "count": 3,
+      "body": "[合并消息 ×3]\n\n── 合并自 inbox 条目 mix-a ──\n第一段：无来源成员。\n\n── 合并自 inbox 条目 mix-b（来源 collab:sc_ccc333） ──\n计划线第一行\n计划线第二行\n计划线第三行\n\n── 合并自 inbox 条目 mix-c（来源 collab:human:local） ──\n群聊投递：检查未发信的相关方。"
+    },
+    {
+      "name": "nested-carrier-flattened",
+      "count": 3,
+      "body": "[合并消息 ×3]\n\n── 合并自 inbox 条目 leaf-x（来源 collab:sc_xxx） ──\n原文X\n\n── 合并自 inbox 条目 leaf-y ──\n原文Y\n\n── 合并自 inbox 条目 fresh-2（来源 collab:sc_new） ──\n后到的新成员。"
+    }
+  ]
+}

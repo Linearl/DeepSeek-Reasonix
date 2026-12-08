@@ -102,82 +102,16 @@ function imSourceLabel(source: ImSourceMessage, t: ReturnType<typeof useT>): str
   return t("settings.botFeishu");
 }
 
-// Task 258 / 221: a drain-merged injection arrives as ONE user body — the
+// Task 258 / 221 / tl2108: a drain-merged injection arrives as ONE body — the
 // "[合并消息 ×N]" header (stamped by internal/control/inbox_merge.go) followed
-// by one "── 合并自 inbox 条目 …──" segment per original. Parse it so the
-// bubble can fold into "合并消息 ×N" and expand back to the per-original view
-// instead of rendering a wall of concatenated text.
-export type MergedMessage = { title: string; count: number; segments: { header: string; body: string }[] };
-const MERGED_TITLE_RE = /^\[合并消息 ×(\d+)\]$/;
-const MERGED_SEGMENT_PREFIX = "── 合并自 inbox 条目 ";
-
-export function parseMergedMessage(text: string): MergedMessage | null {
-  const normalized = text.replace(/^[\uFEFF\u200B]+/, "");
-  const firstBreak = normalized.search(/\r?\n/);
-  const title = (firstBreak < 0 ? normalized : normalized.slice(0, firstBreak)).trim();
-  const match = MERGED_TITLE_RE.exec(title);
-  if (!match) return null;
-  const rest = firstBreak < 0 ? "" : normalized.slice(firstBreak);
-  const segments: { header: string; body: string[] }[] = [];
-  for (const line of rest.split(/\r?\n/)) {
-    if (line.startsWith(MERGED_SEGMENT_PREFIX)) {
-      segments.push({ header: line.trim(), body: [] });
-    } else if (segments.length > 0 && line.trim()) {
-      segments[segments.length - 1].body.push(line);
-    }
-  }
-  // Task 1106: a carrier that re-entered a merge group (failed admission kept
-  // it queued holding a merged body) produced NESTED merged bodies — the old
-  // title and segment headers survived verbatim inside a member's body. Flatten
-  // them for display: a segment whose body parses as a merged message is a
-  // carrier shell, so it is replaced by the originals it carried.
-  const flat: { header: string; body: string }[] = [];
-  for (const segment of segments) {
-    const inner = parseMergedMessage(segment.body.join("\n"));
-    if (inner) {
-      flat.push(...inner.segments);
-      continue;
-    }
-    flat.push({ header: segment.header, body: segment.body.join("\n") });
-  }
-  return {
-    title,
-    count: flat.length,
-    segments: flat,
-  };
-}
-
-function MergedMessageBody({ merged }: { merged: MergedMessage }) {
-  const t = useT();
-  const [expanded, setExpanded] = useState(false);
-  return (
-    <div className="msg-merged">
-      <button
-        className="msg-merged__head"
-        type="button"
-        aria-expanded={expanded}
-        aria-label={expanded ? t("msg.mergedCollapse") : t("msg.mergedExpand", { n: merged.count })}
-        onClick={() => setExpanded((value) => !value)}
-      >
-        <ChevronDown size={14} className={expanded ? "msg-merged__chevron msg-merged__chevron--open" : "msg-merged__chevron"} />
-        <span className="msg-merged__title">{merged.title}</span>
-        <span className="msg-merged__hint">{expanded ? t("msg.mergedCollapse") : t("msg.mergedExpand", { n: merged.count })}</span>
-      </button>
-      {expanded && (
-        <div className="msg-merged__body">
-          {merged.segments.length === 0
-            ? null
-            : merged.segments.map((segment, index) => (
-              <div className="msg-merged__segment" key={`${segment.header}:${index}`}>
-                <div className="msg-merged__segment-head">{segment.header}</div>
-                {segment.body && <div className="msg__text">{segment.body}</div>}
-              </div>
-            ))}
-        </div>
-      )}
-    </div>
-  );
-}
+// by one "── 合并自 inbox 条目 …──" segment per original. The parser and the
+// fold-to-title body moved to components/MergedMessageCard.tsx (tl2108) so the
+// ↪ steer notice face (SteerCard) shares the exact same parse+presentation —
+// one delivery text, one presentation, regardless of which entity carries it
+// (任务758's rule, now extended to merged bodies). Re-exported here to keep
+// the task 258 import surface where callers already expect it.
+import { MergedMessageBody, parseMergedMessage } from "./MergedMessageCard";
+export { parseMergedMessage, type MergedMessage } from "./MergedMessageCard";
 
 function mergeDisplayAttachments(existing: DisplayAttachment[], incoming: DisplayAttachment[]): DisplayAttachment[] {
   if (incoming.length === 0) return existing;

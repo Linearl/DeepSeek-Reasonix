@@ -14,6 +14,15 @@ import { collabAsImSource, type CollabImSourceMessage } from "../lib/collabMessa
 import { collabDisplayLabel, useCollabContactNames } from "../lib/collabContactNames";
 import { parseAttachmentRefsForDisplay } from "../lib/attachmentDisplay";
 import { CopyButton } from "./CopyButton";
+// tl2108: a drain-merged injection ("[合并消息 ×N]" stamped by
+// internal/control/inbox_merge.go) can ride the ↪ steer notice face — a
+// mid-turn steer consumes the merged carrier, and the live Steer event, the
+// queued preview bubble and the reload notice row all render through THIS
+// component. 任务258's fold used to live only on UserMessage, so the notice
+// bubble rendered the full wall of text (the 20261208 15:21 现场). The shared
+// parser + body in MergedMessageCard gives the notice the same fold-to-title
+// presentation as the user row (任务758: one delivery text, one presentation).
+import { MergedMessageBody, parseMergedMessage } from "./MergedMessageCard";
 // 任务1066：MessageAttachments 复用 234 的 React.lazy 模式（Message.tsx 同款），
 // 避免 TranscriptCards 首屏 bundle 静载图片预览模块。
 const MessageAttachments = lazy(() => import("./MessageAttachments").then((module) => ({ default: module.MessageAttachments })));
@@ -224,6 +233,10 @@ export function SteerCard({ id, text, deferred = false, createdAt }: { id: strin
   const [expanded, setExpanded] = useState(false);
   const body = text.startsWith(STEER_NOTICE_PREFIX) ? text.slice(STEER_NOTICE_PREFIX.length) : text;
   const collab = useMemo(() => collabAsImSource(body), [body]);
+  // tl2108: a merged body folds into the 合并消息 ×N title bar on BOTH faces.
+  // Deferred-expanded stays plain on purpose (任务811 precedent: the user
+  // explicitly opened the placeholder — explicit intent is not re-folded).
+  const merged = useMemo(() => (collab ? null : parseMergedMessage(body)), [body, collab]);
   if (!deferred) {
     if (collab) {
       return (
@@ -241,8 +254,14 @@ export function SteerCard({ id, text, deferred = false, createdAt }: { id: strin
             卡片下方 meta-time 行——与用户消息 msg-meta 同位同款。 */}
         <div className="steer-line__bubble" title={t("transcript.steer")}>
           <span className="steer-line__icon" aria-hidden="true">↪</span>
-          {/* 任务1066: 正文剥除 @引用 + 图片缩略图（1091 起与文字上下分离、并排横排）。 */}
-          <SteerGuidanceBody body={body} renderCopy={false} />
+          {/* tl2108: merged bodies fold to the title bar (expanded per
+              segment on click) instead of the full-text wall. */}
+          {merged ? (
+            <MergedMessageBody merged={merged} />
+          ) : (
+            /* 任务1066: 正文剥除 @引用 + 图片缩略图（1091 起与文字上下分离、并排横排）。 */
+            <SteerGuidanceBody body={body} renderCopy={false} />
+          )}
         </div>
         {/* 任务998：入队时刻走 1012 三档（同日只显时分，宽度冲击最小）。
             tl1639: 复制按钮并入同一行（原独立 .steer-meta 行与时间戳行
