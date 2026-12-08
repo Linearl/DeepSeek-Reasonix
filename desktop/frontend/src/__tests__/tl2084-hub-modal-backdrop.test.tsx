@@ -159,8 +159,10 @@ await act(async () => { await new Promise((r) => setTimeout(r, 0)); });
   assert.doesNotMatch(panelRule, /bottom:\s*56px/, "the old bottom:56px floating anchor must NOT come back (破坏即红)");
 
   // 层级序数值断言：遮罩 < 面板 < 确认弹窗（tl1768r2 序不被 tl2084 打穿）。
+  // tl2112 (CodeQL js/incomplete-sanitization #359)：补全标准 RegExp 全元字符
+  // 与反斜杠转义，与仓内 hostProtocolNotice/tl1439 同款，tokenValue 断言行为零变化。
   const tokenValue = (name: string): number => {
-    const m = styles.match(new RegExp(`${name.replace(/[-[\]]/g, "\\$&")}:\\s*(\\d+);`));
+    const m = styles.match(new RegExp(`${name.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}:\\s*(\\d+);`));
     assert.ok(m, `token ${name} must exist in styles.css`);
     return Number(m[1]);
   };
