@@ -23,6 +23,12 @@ import { CopyButton } from "./CopyButton";
 // parser + body in MergedMessageCard gives the notice the same fold-to-title
 // presentation as the user row (任务758: one delivery text, one presentation).
 import { MergedMessageBody, parseMergedMessage } from "./MergedMessageCard";
+// tl2124: steer 注入的技能指令接徽章——与 tl1947 用户消息行同一提取器、同一
+// InvocationBadge（variant="message"）。SteerCard 的正文没有结构化 submit 配对
+// （composer 把 slash 形态序列化进文本后走 durable steer 通道），所以只走
+// metadata 白名单的 leading-slash fallback：正文以已知技能命令开头才出徽章，
+// 路径/未知命令/中段 slash 保持纯文本（tl1947 同款守卫）。
+import { InvocationRichText } from "./InvocationRichText";
 // 任务1066：MessageAttachments 复用 234 的 React.lazy 模式（Message.tsx 同款），
 // 避免 TranscriptCards 首屏 bundle 静载图片预览模块。
 const MessageAttachments = lazy(() => import("./MessageAttachments").then((module) => ({ default: module.MessageAttachments })));
@@ -216,7 +222,11 @@ function SteerGuidanceBody({ body, className, asCardBottom = false, renderCopy =
   );
   const content = (
     <>
-      <span className={className ?? "steer-line__text"}>{displayText}</span>
+      <span className={className ?? "steer-line__text"}>
+        {/* tl2124: guidance 正文接技能徽章——no-badge 时 InvocationRichText
+            原样返回文本，DOM 与改动前逐字节一致。 */}
+        <InvocationRichText text={displayText} />
+      </span>
       {attachments.length > 0 && <Suspense fallback={null}><MessageAttachments attachments={attachments} /></Suspense>}
     </>
   );

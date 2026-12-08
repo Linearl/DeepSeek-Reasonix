@@ -1,0 +1,162 @@
+// Run: node scripts/tsx-test.mjs src/__tests__/tl2124-badge-three-faces.test.tsx
+//
+// tl2124: 技能徽章三面接入（tl1947 新增缺口）——用户 20261209 拍板「三面都应
+// 该有技能徽章」。tl1947 只接了回合内用户消息行（Message.tsx msg__rich-text
+// 分支）；本套件钉三面接入与破坏即红对偶：
+//
+//   面 A（steer 面）: SteerCard 非 collab 非 merged 分支（SteerGuidanceBody）
+//     —— steer 注入的技能指令（composer 把 slash 形态序列化进 durable steer
+//     文本）渲染为普通文本 → 现在接同一提取器+同一 InvocationBadge。
+//   面 B（合并消息卡）: MergedMessageBody 展开分段（tl2108 折叠载体）——
+//     见 commit 2 节。
+//   面 C（imSource 跨会话面）: Message.tsx:268 清空条件改造 + SteerCollabCard
+//     —— 见 commit 3 节。
+//
+// 提取契约（tl1947 语义不变，全部三面共用）：steer/转发正文没有结构化
+// display/submit 配对，只走 metadata 白名单的 leading-slash fallback——正文
+// 以【已知技能命令】开头才出徽章；未知命令、路径形态、中段 slash 一律纯文本
+// （白名单是转发散文不长出徽章的守卫，禁硬造）。
+
+import assert from "node:assert/strict";
+import { JSDOM } from "jsdom";
+import React, { act } from "react";
+import { createRoot, type Root } from "react-dom/client";
+import { STEER_NOTICE_PREFIX } from "../lib/useController";
+
+let passed = 0;
+let failed = 0;
+
+function ok(value: boolean, label: string) {
+  if (value) {
+    process.stdout.write(`  PASS  ${label}\n`);
+    passed += 1;
+  } else {
+    process.stdout.write(`  FAIL  ${label}\n`);
+    failed += 1;
+    process.exitCode = 1;
+  }
+}
+
+const SKILL_META = { "code-reviewer": { kind: "skill" as const } };
+
+const dom = new JSDOM("<!doctype html><html><body><div id=\"root\"></div></body></html>", { pretendToBeVisual: true, url: "http://localhost/" });
+(globalThis as typeof globalThis & { IS_REACT_ACT_ENVIRONMENT: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
+globalThis.window = dom.window as unknown as Window & typeof globalThis;
+globalThis.document = dom.window.document;
+Object.defineProperty(globalThis, "navigator", { configurable: true, value: dom.window.navigator });
+// 断言按 zh 文案写：强制 locale。
+Object.defineProperty(dom.window.navigator, "language", { configurable: true, value: "zh-CN" });
+globalThis.Node = dom.window.Node;
+globalThis.HTMLElement = dom.window.HTMLElement;
+globalThis.Event = dom.window.Event;
+globalThis.MouseEvent = dom.window.MouseEvent;
+globalThis.requestAnimationFrame = dom.window.requestAnimationFrame.bind(dom.window);
+globalThis.cancelAnimationFrame = dom.window.cancelAnimationFrame.bind(dom.window);
+
+const { LocaleProvider, preloadLocale } = await import("../lib/i18n");
+await preloadLocale("zh");
+const { InvocationMetadataContext } = await import("../components/Message");
+const { SteerCard, NoticeCard } = await import("../components/TranscriptCards");
+
+const rootEl = document.getElementById("root")!;
+let liveRoot: Root | null = null;
+// faceA 包 metadata Provider——生产环境由 Transcript.tsx:854 全 transcript 包裹，
+// 这里同构。context 经 Message.tsx 的 re-export 面导入（钉住历史 import 面）。
+const render = async (node: React.ReactElement, metadata: Record<string, { kind: "skill" | "subagent"; color?: string }> = SKILL_META) => {
+  if (liveRoot) {
+    await act(async () => { liveRoot!.unmount(); });
+  }
+  liveRoot = createRoot(rootEl);
+  await act(async () => {
+    liveRoot!.render(
+      React.createElement(InvocationMetadataContext.Provider, { value: metadata },
+        React.createElement(LocaleProvider, null, node)),
+    );
+    await new Promise((r) => setTimeout(r, 0));
+  });
+};
+const click = async (el: Element) => {
+  await act(async () => {
+    el.dispatchEvent(new dom.window.MouseEvent("click", { bubbles: true }));
+    await new Promise((r) => setTimeout(r, 0));
+  });
+};
+
+console.log("\ntl2124 技能徽章三面接入（steer / 合并消息卡 / imSource）");
+
+console.log("── 面 A：steer 注入面（SteerCard / SteerGuidanceBody）─────────────────");
+{
+  // A1 验收①：steer 注入技能指令 → 徽章渲染（正文 + 徽章同面）。
+  await render(<SteerCard id="tl2124a" text={`${STEER_NOTICE_PREFIX}/code-reviewer 检查一下`} />);
+  const badge = document.querySelector(".steer-line .steer-line__text .invocation-display--message.invocation-display--skill");
+  ok(badge !== null, "A1 steer 注入 /code-reviewer → 徽章渲染在引导正文行内");
+  ok((badge?.querySelector(".invocation-display__name")?.textContent ?? "") === "Code Reviewer", "A1 徽章名走 invocationLabel（Code Reviewer）");
+  ok((document.querySelector(".steer-line__text")?.textContent ?? "").includes("检查一下"), "A1 徽章不吞正文（参数文本保留）");
+  ok(badge?.querySelector("svg") !== null, "A1 技能徽章带 wand 图标");
+
+  // A2 破坏即红对偶①：删掉 SteerGuidanceBody 的 InvocationRichText 接线，
+  // 下面这条立即红（无徽章即 FAIL）。
+  await render(<SteerCard id="tl2124a2" text={`${STEER_NOTICE_PREFIX}/code-reviewer 检查一下`} />, {});
+  ok(document.querySelector(".steer-line__text .invocation-display") === null,
+    "A2 空元数据表 → 无徽章（Provider 提供空表时保持纯文本，白名单守卫生效）");
+
+  // A3 破坏即红对偶②：白名单守卫——白名单=Provider 里的 metadata 表（生产
+  // 环境=Composer 从 Commands 构建的技能/子代理全集）。表里没有的名字一律
+  // 纯文本：未知命令 / 路径形态 / 中段 slash 不出徽章。
+  await render(<SteerCard id="tl2124a3u" text={`${STEER_NOTICE_PREFIX}/totally-unknown-cmd 参数`} />);
+  ok(document.querySelector(".steer-line__text .invocation-display") === null,
+    "A3 未知命令（不在 metadata 表）→ 纯文本（fallback 白名单拦截）");
+  await render(<SteerCard id="tl2124a3p" text={`${STEER_NOTICE_PREFIX}/usr/local/bin/tool --flag`} />);
+  ok(document.querySelector(".steer-line__text .invocation-display") === null,
+    "A3 路径形态 /usr/... → 纯文本（未登记名不徽章）");
+  await render(<SteerCard id="tl2124a3m" text={`${STEER_NOTICE_PREFIX}请先跑 /code-reviewer 再说`} />);
+  ok(document.querySelector(".steer-line__text .invocation-display") === null,
+    "A3 中段 slash → 纯文本（leading-slash 契约）");
+
+  // A4 723 deferred 展开面：折叠占位行保持纯文本（首行预览），展开后徽章出现。
+  await render(<SteerCard id="tl2124a4" text={`${STEER_NOTICE_PREFIX}/code-reviewer 检查一下\n第二行展开才可见`} deferred={true} />);
+  ok(document.querySelector("button.steer-line__bubble--deferred") !== null, "A4 deferred 折叠占位按钮在");
+  ok(document.querySelector(".steer-line__text .invocation-display") === null, "A4 折叠态不出徽章（首行预览保持纯文本）");
+  const deferredButton = document.querySelector("button.steer-line__bubble--deferred");
+  if (!deferredButton) throw new Error("deferred button missing");
+  await click(deferredButton);
+  const expandedBadge = document.querySelector(".steer-line__expanded .steer-line__text--expanded .invocation-display--message.invocation-display--skill");
+  ok(expandedBadge !== null, "A4 展开态徽章渲染在 steer-line__expanded 内");
+  ok((document.querySelector(".steer-line__expanded")?.textContent ?? "").includes("第二行展开才可见"), "A4 展开态正文完整");
+
+  // A5 普通文本零回退：无 slash → 无徽章，正文逐字保留。
+  await render(<SteerCard id="tl2124a5" text={`${STEER_NOTICE_PREFIX}记得补一份对照表再汇报`} />);
+  ok(document.querySelector(".steer-line__text .invocation-display") === null, "A5 普通 steer 文本零回退（无徽章）");
+  ok(document.querySelector(".steer-line__text")?.textContent === "记得补一份对照表再汇报", "A5 正文逐字保留（no-badge DOM 不变）");
+
+  // A6 未应用引导 notice 面（NoticeCard unapplied_steer 分支共用
+  // SteerGuidanceBody）：本地化前导语先行，slash 不居首 → 提取链不出徽章。
+  // 边界钉：本断言钉住「前导语吞 leading-slash」的不可得形态——若未来在此面
+  // 出徽章，必须先给前导语剥离的结构化通道（禁硬造启发式剥壳）。
+  await render(
+    <NoticeCard
+      item={{
+        kind: "notice",
+        id: "n-tl2124",
+        level: "warn",
+        code: "unapplied_steer",
+        text: `本条引导未能应用，因为当前回合在处理它之前已结束。如仍需要，请重新发送：\n/code-reviewer 检查一下`,
+        createdAt: Date.now(),
+      } as never}
+    />,
+  );
+  ok(document.querySelector(".notice-line__text-body")?.textContent?.includes("/code-reviewer") === true,
+    "A6 未应用引导块正文保留 slash 文本");
+  ok(document.querySelector(".notice-line__text-body .invocation-display") === null,
+    "A6 本地化前导语先行 → slash 不居首 → 无徽章（边界钉，禁启发式剥壳）");
+}
+
+try {
+  if (liveRoot) {
+    await act(async () => { liveRoot!.unmount(); });
+  }
+} catch { /* harness teardown */ }
+
+console.log(`\n面 A: ${passed} checks passed, ${failed} failed`);
+if (failed > 0) process.exit(1);
+assert.ok(true);

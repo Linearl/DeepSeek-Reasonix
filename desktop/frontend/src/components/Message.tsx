@@ -1,4 +1,4 @@
-import { createContext, lazy, memo, Suspense, useCallback, useContext, useEffect, useMemo, useRef, useState } from "react";
+import { lazy, memo, Suspense, useCallback, useContext, useEffect, useMemo, useRef, useState } from "react";
 import type { FormEvent, KeyboardEvent as ReactKeyboardEvent } from "react";
 import { BrainCircuit, ChevronDown, FileText, GitBranch, Image, MessageSquare, Pencil, RotateCcw, ScrollText } from "lucide-react";
 import { Markdown } from "./Markdown";
@@ -18,7 +18,7 @@ import { Tooltip } from "./Tooltip";
 const ImageViewer = lazy(() => import("./ImageViewer").then((m) => ({ default: m.ImageViewer })));
 import { useWorkProcessPresentation } from "../lib/sessionExperience";
 import { stripMemoryCompilerExecution } from "../lib/memoryCompilerDisplay";
-import { invocationSegmentsFromMessage, type InvocationMetadataMap } from "../lib/invocationDisplay";
+import { invocationSegmentsFromMessage } from "../lib/invocationDisplay";
 import { messageActionLabelKey, type MessageActionScope } from "../lib/messageActions";
 // 任务 1155：回合尾部统计复用输入框状态行的同一计数库与格式化（turnToolTally）。
 // 任务 1137：回合尾部信息带（文件明细 / token 快照 / 完成时刻）同库扩展。
@@ -43,7 +43,13 @@ const SearchSourcesPanel = lazy(() => import("./SearchSourcesPanel").then((modul
 // lazy component — restore the declaration the conflict resolution dropped.
 const MessageAttachments = lazy(() => import("./MessageAttachments").then((module) => ({ default: module.MessageAttachments })));
 export type TurnActionMenu = "summary" | "rewind" | "fork";
-export const InvocationMetadataContext = createContext<InvocationMetadataMap>({});
+// tl2124: the metadata context moved to lib/invocationDisplayContext.ts so the
+// steer / merged / cross-session faces can share it without importing this
+// component module (a cycle: Message.tsx imports MergedMessageCard). The
+// re-export keeps the historical import face (Transcript.tsx provider wiring
+// and the tl1947 / composer tests) unchanged.
+import { InvocationMetadataContext } from "../lib/invocationDisplayContext";
+export { InvocationMetadataContext };
 
 function formatTurnTokens(tokens: number): string {
   return tokens.toLocaleString();
