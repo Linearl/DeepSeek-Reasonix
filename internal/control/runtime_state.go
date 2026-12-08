@@ -135,6 +135,15 @@ func (c *Controller) refreshRuntimeState(e event.Event) {
 		r.jobUnsubscribe = nil
 		defer stop()
 	}
+	// tl2094 诊断锚（投影翻转）: the frontend five-state machine consumes
+	// exactly this field — a stuck badge scene is attributable from this line
+	// (projection flip present = controller memory flipped; missing line with
+	// a stuck badge = the flag itself never cleared, which HealStuckCanceling
+	// now owns).
+	if next.CancelRequested != base.CancelRequested {
+		slog.Info("control: runtime projection cancelRequested flip",
+			"to", next.CancelRequested, "next_revision", next.Revision+1)
+	}
 	activity = runtimeActivity(next, e, activity)
 	next.Activity = activity
 	// Token deltas do not need runtime notifications. Keep the last published

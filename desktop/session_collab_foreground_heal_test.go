@@ -34,8 +34,10 @@ type foregroundHealFake struct {
 	healResult   bool
 	finishingGot atomic.Int32
 	runningGot   atomic.Int32
+	cancelingGot atomic.Int32
 	finishingArg time.Duration
 	runningArg   time.Duration
+	cancelingArg time.Duration
 }
 
 func (f *foregroundHealFake) RuntimeStatus() control.RuntimeStatus { return f.status }
@@ -55,6 +57,12 @@ func (f *foregroundHealFake) HealStalledRunning(maxQuiet time.Duration) (bool, t
 	f.runningGot.Add(1)
 	f.runningArg = maxQuiet
 	return false, 0
+}
+
+func (f *foregroundHealFake) HealStuckCanceling(maxAge time.Duration) (bool, time.Duration) {
+	f.cancelingGot.Add(1)
+	f.cancelingArg = maxAge
+	return f.healResult, idleTurnCancelingStuckTimeout
 }
 
 func foregroundHealApp(t *testing.T, ctrls map[string]control.SessionAPI) (*App, *sessionCollabPump) {
@@ -200,3 +208,60 @@ func TestForegroundHealPassSparesHealthyRunningTurn(t *testing.T) {
 type runnerFunc func(ctx context.Context, input string) error
 
 func (f runnerFunc) Run(ctx context.Context, input string) error { return f(ctx, input) }
+
+// ⑤ tl2094 第三形态路由+阈值：canceling 长挂形（running=false+finishing=false
+// +CancelRequested 超 90s）必须被递到 HealStuckCanceling，阈值 = collab sweep
+// 同族常量。破坏即红对偶：摘 sweepForegroundTurnHeals 的第三形态判定，本钉红
+// （现场 20261208 徽章粘死 17.8 分钟的 sweep 侧兜底）。
+func TestForegroundHealPassOffersCancelingSeamOnPlainTab(t *testing.T) {
+	fake := &foregroundHealFake{status: control.RuntimeStatus{
+		CancelRequested:          true,
+		CancelRequestedSinceUnix: time.Now().Add(-idleTurnCancelingStuckTimeout - time.Minute).Unix(),
+	}}
+	_, p := foregroundHealApp(t, map[string]control.SessionAPI{"plain_tab": fake})
+
+	p.sweepForegroundTurnHeals(time.Now())
+	if got := fake.cancelingGot.Load(); got != 1 {
+		t.Fatalf("canceling heal offered %d times, want 1", got)
+	}
+	if fake.cancelingArg != idleTurnCancelingStuckTimeout {
+		t.Fatalf("canceling heal threshold = %v, want the collab-sweep constant %v", fake.cancelingArg, idleTurnCancelingStuckTimeout)
+	}
+	if got := fake.finishingGot.Load(); got != 0 {
+		t.Fatalf("finishing seam must not be offered for a canceling-shape tab, got %d", got)
+	}
+	if got := fake.runningGot.Load(); got != 0 {
+		t.Fatalf("running seam must not be offered for a canceling-shape tab, got %d", got)
+	}
+}
+
+// ⑥ pass 侧护体：年轻锚（< 90s）不递——正常 stop→完成循环是毫秒级，年轻
+// canceling 是合法进行时形态。
+func TestForegroundHealPassSkipsYoungCancelingAnchor(t *testing.T) {
+	fake := &foregroundHealFake{status: control.RuntimeStatus{
+		CancelRequested:          true,
+		CancelRequestedSinceUnix: time.Now().Add(-time.Second).Unix(),
+	}}
+	_, p := foregroundHealApp(t, map[string]control.SessionAPI{"young_tab": fake})
+
+	p.sweepForegroundTurnHeals(time.Now())
+	if got := fake.cancelingGot.Load(); got != 0 {
+		t.Fatalf("a young canceling anchor must not be offered the heal, got %d calls", got)
+	}
+}
+
+// ⑦ 活回合护体：running=true（cancel 进行时）绝不路由第三形态——那是正常
+// canceling 面，误清会把进行中的停止流程打断。
+func TestForegroundHealPassSkipsLiveTurnCanceling(t *testing.T) {
+	fake := &foregroundHealFake{status: control.RuntimeStatus{
+		Running:                  true,
+		CancelRequested:          true,
+		CancelRequestedSinceUnix: time.Now().Add(-idleTurnCancelingStuckTimeout - time.Minute).Unix(),
+	}}
+	_, p := foregroundHealApp(t, map[string]control.SessionAPI{"live_tab": fake})
+
+	p.sweepForegroundTurnHeals(time.Now())
+	if got := fake.cancelingGot.Load(); got != 0 {
+		t.Fatalf("a live-turn canceling face must not be offered the heal, got %d calls", got)
+	}
+}

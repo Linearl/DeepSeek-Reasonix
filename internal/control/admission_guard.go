@@ -106,6 +106,7 @@ func (c *Controller) selfHealStalledLocked(now time.Time) time.Duration {
 	c.finishing = false
 	c.interrupting = false
 	c.canceling = false
+	c.cancelingSince = time.Time{}
 	c.cancel = nil
 	c.interruptRequestedAt = time.Time{}
 	// 任务920: a deferred park-interrupt dies with the abandoned turn — its
@@ -154,6 +155,7 @@ func (c *Controller) HealStuckFinishing(maxAge time.Duration) (healed bool, stal
 	c.finishing = false
 	c.finishingSince = time.Time{}
 	c.canceling = false
+	c.cancelingSince = time.Time{}
 	// The wedged finisher registered this boundary and will never reach its
 	// end(); close it here so asynchronous frontends waiting for the TurnDone
 	// delivery are released.
@@ -188,6 +190,49 @@ func (c *Controller) HealStuckFinishing(maxAge time.Duration) (healed bool, stal
 // wedged synchronous turn produces no sink events either — both stamps age
 // together and the heal still fires, so tl1288's unattended rescue keeps
 // working. Caller must hold c.mu (c.mu → turnEvents.mu order).
+// HealStuckCanceling is the tl2094 third heal shape: a canceling flag held
+// while nothing runs (running=false + finishing=false + no pending approval
+// + no live stop escalation) for longer than the threshold. The 20261208
+// field scene held the badge "stopping" for 17.8 minutes in exactly this
+// shape. The flag has no turn to abandon and blocks no admission — the heal
+// only drops the flag and refreshes the projection; every guard below exists
+// to keep the live shapes (cancel in progress, escalation countdown, plan
+// approval wait) out of its reach.
+func (c *Controller) HealStuckCanceling(maxAge time.Duration) (healed bool, stuckFor time.Duration) {
+	if c == nil || maxAge <= 0 {
+		return false, 0
+	}
+	c.mu.Lock()
+	if c.closed || c.rotating || c.running || c.finishing || !c.canceling || len(c.parkedTurns) > 0 {
+		c.mu.Unlock()
+		return false, 0
+	}
+	// 任务461-P7: a live stop escalation owns its own deadline — never touch it.
+	if c.stopLevel > 0 {
+		c.mu.Unlock()
+		return false, 0
+	}
+	// A pending approval/ask gate is a legal canceling companion (the stop
+	// wait folds into the prompt flow's own exits).
+	if c.approval.hasPending() {
+		c.mu.Unlock()
+		return false, 0
+	}
+	if c.cancelingSince.IsZero() || time.Since(c.cancelingSince) < maxAge {
+		c.mu.Unlock()
+		return false, 0
+	}
+	stuckFor = time.Since(c.cancelingSince)
+	c.canceling = false
+	c.cancelingSince = time.Time{}
+	c.mu.Unlock()
+	slog.Error("control: canceling flag wedged with no live turn — self-heal released it (tl2094)",
+		"held_for", stuckFor.Round(time.Second), "threshold", maxAge,
+		"action", "clear_canceling_and_refresh_projection")
+	c.refreshRuntimeState(event.Event{})
+	return true, stuckFor
+}
+
 func (c *Controller) runningTurnLastActivity() time.Time {
 	newest := time.Time{}
 	if ledger := c.turnEventLedger(); ledger != nil {
@@ -293,6 +338,7 @@ func (c *Controller) HealStalledRunning(maxQuiet time.Duration) (healed bool, st
 	c.finishing = false
 	c.finishingSince = time.Time{}
 	c.canceling = false
+	c.cancelingSince = time.Time{}
 	c.interrupting = false
 	c.interruptRequestedAt = time.Time{}
 	c.interruptDeferred = false
@@ -359,6 +405,7 @@ func (c *Controller) onCompactionSettled() {
 	c.forceCancel = forceCancel
 	c.running = true
 	c.canceling = false
+	c.cancelingSince = time.Time{}
 	parked := len(c.parkedTurns)
 	c.mu.Unlock()
 	slog.Info("control: parked turn drained after compaction settled", "parked_remaining", parked, "source", "compaction_settle")
@@ -503,6 +550,7 @@ func (c *Controller) admitGuardedTurn(body func(ctx context.Context) error, park
 	c.forceCancel = forceCancel
 	c.running = true
 	c.canceling = false
+	c.cancelingSince = time.Time{}
 	c.mu.Unlock()
 	// tl1357b: our body either joined the parked tail (persist its replay row;
 	// the starting head body settles its own row) or starts right now (nothing

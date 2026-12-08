@@ -478,6 +478,7 @@ func (c *Controller) failTurnEventLedger(err error) {
 	cancel := c.cancel
 	if cancel != nil {
 		c.canceling = true
+		c.cancelingSince = time.Now()
 	}
 	c.mu.Unlock()
 	if cancel != nil {

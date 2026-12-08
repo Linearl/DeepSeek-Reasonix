@@ -680,6 +680,16 @@ const IdleTurnFinishingStuckTimeout = 90 * time.Second
 // produce may clear the bar).
 const IdleTurnRunningStuckTimeout = 10 * time.Minute
 
+// IdleTurnCancelingStuckTimeout is the tl2094 canceling-held threshold the
+// bridge feeds to Controller.HealStuckCanceling: CancelRequested=true while
+// running=false and finishing=false — no live turn owns the flag anymore (the
+// stop's own completion loop clears it in milliseconds; the 20261208 field
+// scene held it for 17.8 minutes and the badge never left "stopping").
+// 90s mirrors IdleTurnFinishingStuckTimeout — the flag-only heal has the same
+// false-positive cost profile (dropping a cancel that a milliseconds-scale
+// loop should have dropped), so the same conservative window applies.
+const IdleTurnCancelingStuckTimeout = 90 * time.Second
+
 // IdleTurnSweepLogInterval rate-limits the 任务796 sweep observability line
 // per (contact, decision): the pump ticks every 4s and a healthy idle target
 // waiting out its 45s window must not produce one log line per tick.
