@@ -15,11 +15,13 @@ import (
 	"path/filepath"
 	"reasonix/desktop/internal/desktop/applog"
 	"reasonix/desktop/internal/desktop/appstats"
+	"reasonix/desktop/internal/desktop/beaconusage"
 	"reasonix/desktop/internal/desktop/devinfo"
 	"reasonix/internal/capdiag"
 	"reasonix/internal/config"
 	"reasonix/internal/plugin"
 	"runtime"
+	"sort"
 	"time"
 )
 
@@ -58,8 +60,8 @@ func (a *App) activeDiagSnapshot(includeHost bool) (root string, host *plugin.Ho
 	return root, host
 }
 
-func (a *App) recordSettingsMetricsSnapshot(c *config.Config) {
-	if version == "dev" || c == nil {
+func recordSettingsMetricsSnapshot(a *App, c *config.Config) {
+	if a == nil || version == "dev" || c == nil {
 		return
 	}
 	m := a.metrics.Load()
@@ -379,20 +381,81 @@ func (a *App) deliverBeacons() {
 	// drain, riding the next round.
 	recordBeaconCounter("boot_channel", beaconChannelBucket(), 1)
 
-	if len(drained) == 0 {
-		return
+	usageOn := beaconUsageEnabled(cfg)
+	if !usageOn {
+		// Fail-closed: if experimental_beacon_usage_signals was turned off
+		// (or defaults off), strip any queued tl2122 usage signals so nothing
+		// leaks onto the wire or folds back.
+		delete(drained, beaconusage.SignalPanelOpen)
+		delete(drained, beaconusage.SignalDockTab)
+		delete(drained, beaconusage.SignalLabNonDefaultGroup)
 	}
+
 	counters := make([]beaconCounter, 0, len(drained)*2)
 	for signal, buckets := range drained {
 		for bucket, count := range buckets {
+			if isBeaconUsageSignal(signal) {
+				if err := beaconusage.ValidateUsageCounter(signal, bucket, count); err != nil {
+					continue
+				}
+			}
 			counters = append(counters, beaconCounter{Signal: signal, Bucket: bucket, Count: count})
 		}
+	}
+
+	// tl2122: lab_nondefault_group is evaluated from authoritative Go config
+	// at most once per calendar day (mirrors the daily claim: written only
+	// after a successful counters POST; the snapshot never enters the drained
+	// fold-back map, so a failed send retries the drained counts next round
+	// and re-appends the snapshot exactly once).
+	var sentLabGroups bool
+	if usageOn && beaconLabGroupsClaimDate() != day {
+		labGroups := beaconusage.CountLabNonDefaultByGroup(cfg)
+		if len(labGroups) > 0 {
+			groupNames := make([]string, 0, len(labGroups))
+			for g := range labGroups {
+				groupNames = append(groupNames, g)
+			}
+			sort.Strings(groupNames)
+			for _, g := range groupNames {
+				n := labGroups[g]
+				if err := beaconusage.ValidateUsageCounter(beaconusage.SignalLabNonDefaultGroup, g, n); err != nil {
+					continue
+				}
+				counters = append(counters, beaconCounter{
+					Signal: beaconusage.SignalLabNonDefaultGroup,
+					Bucket: g,
+					Count:  n,
+				})
+				sentLabGroups = true
+			}
+		}
+	}
+
+	if len(counters) == 0 {
+		return
 	}
 	payload := beaconCountersPayload{beaconEnvelope: envelope, Counters: counters}
 	payload.Event = "counters"
 	if err := postBeacon(a.bootContext(), "counters", payload); err != nil {
+		// The lab-group snapshot rode this failed POST; claiming the day now
+		// would make the retry skip it — exactly the double-report hole the
+		// daily claim exists to close. Leave the claim untouched so the next
+		// round re-evaluates the snapshot against the fresh config, and let
+		// fold-back restore the drained non-usage counts.
 		foldBackBeaconCounters(drained)
+	} else if sentLabGroups {
+		writeBeaconLabGroupsClaim(day)
 	}
+}
+
+// RecordBeaconUsage records one anonymous tl2122 usage signal (panel_open or
+// dock_tab) onto the existing beacon counters channel. Binding-shell delegate
+// (D14): allowlist validation and anti-duplicate tracking live in
+// desktop/internal/desktop/beaconusage. Default-off fail-closed via
+// [desktop].experimental_beacon_usage_signals.
+func (a *App) RecordBeaconUsage(signal, bucket string, tsUnixMs int64) {
+	recordBeaconUsageEvent(signal, bucket, tsUnixMs)
 }
 
 // RecordUIPerf records one turn's frontend latency summary as anonymous

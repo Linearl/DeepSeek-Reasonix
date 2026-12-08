@@ -326,7 +326,7 @@ func (a *App) startupStartMonitors() {
 
 	if cfg, err := config.Load(); err == nil && cfg.DesktopMetrics() && version != "dev" {
 		a.metrics.Store(appstats.NewAggregator(config.MemoryUserDir(), version))
-		a.recordSettingsMetricsSnapshot(cfg)
+		recordSettingsMetricsSnapshot(a, cfg)
 	}
 	a.recordPreviousRunDiagnostics()
 	a.observeIncompleteWindowRestore()

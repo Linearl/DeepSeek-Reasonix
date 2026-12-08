@@ -17,6 +17,7 @@ import (
 	"sync"
 	"time"
 
+	"reasonix/desktop/internal/desktop/beaconusage"
 	"reasonix/internal/config"
 	"reasonix/internal/filelock"
 	"reasonix/internal/fileutil"
@@ -82,13 +83,22 @@ const beaconPostTimeout = 2 * time.Second
 
 const beaconCountersFile = "beacon-counters.json"
 const beaconDailyClaimFile = "beacon-daily-claim"
+const beaconLabGroupsClaimFile = "beacon-lab-groups-claim"
 
 // Bounded by design: the counters state can never grow past these ceilings —
 // extra signals/buckets are dropped and each count is capped, so a runaway
 // caller can only ever waste counts, not memory or bandwidth.
+// tl2122 raised the per-signal bucket ceiling from 16 to 64 so the closed
+// panel_open allowlist (38 panel + settings pane IDs) fits without truncation
+// while staying strictly bounded.
 const beaconMaxSignals = 32
-const beaconMaxBucketsPerSignal = 16
+const beaconMaxBucketsPerSignal = 64
 const beaconMaxCount = 1_000_000
+
+// beaconUsageTracker deduplicates rapid/repeated frontend panel_open and
+// dock_tab signals (tl2122) and remembers each panel's last accepted open
+// timestamp. Package var so tests can inject a deterministic clock or reset.
+var beaconUsageTracker = beaconusage.NewDedupTracker(nil)
 
 // installIDPattern accepts the v4 UUID the beacon generates plus the legacy
 // 32-hex identity the pre-tl1998 ping wrote, so existing installs keep their
@@ -252,10 +262,6 @@ func beaconThemeValue(cfg *config.Config) string {
 	}
 }
 
-
-
-
-
 // postBeacon sends one JSON payload: a single attempt, 2s timeout. The result
 // lands in desktop.log at INFO (accepted) or WARN (failed, with the transport
 // detail and the event name for attribution) — tl1998 r2 made this mandatory:
@@ -413,4 +419,61 @@ func writeBeaconDailyClaim(day string) {
 		return
 	}
 	_ = fileutil.AtomicWriteFile(claimPath, []byte(day+"\n"), 0o644)
+}
+
+// beaconLabGroupsClaimDate returns the day string for which lab_nondefault_group
+// was successfully shipped, or "" when not yet claimed (tl2122 daily dedup).
+func beaconLabGroupsClaimDate() string {
+	claimPath := filepath.Join(config.MemoryUserDir(), beaconLabGroupsClaimFile)
+	b, err := readFileUTF8(claimPath)
+	if err != nil {
+		return ""
+	}
+	return string(bytes.TrimSpace(b))
+}
+
+// writeBeaconLabGroupsClaim records the day of a successful lab_nondefault_group
+// snapshot delivery so repeated launches on the same day never double-report.
+func writeBeaconLabGroupsClaim(day string) {
+	claimPath := filepath.Join(config.MemoryUserDir(), beaconLabGroupsClaimFile)
+	if err := os.MkdirAll(filepath.Dir(claimPath), 0o755); err != nil {
+		return
+	}
+	_ = fileutil.AtomicWriteFile(claimPath, []byte(day+"\n"), 0o644)
+}
+
+// beaconUsageEnabled reports whether the tl2122 three anonymous usage signals
+// (panel_open, dock_tab, lab_nondefault_group) are permitted. Fail-closed:
+// requires the default-off [desktop].experimental_beacon_usage_signals switch,
+// the master [desktop].beacon_telemetry switch, and zero env opt-outs.
+func beaconUsageEnabled(cfg *config.Config) bool {
+	if cfg == nil || !cfg.DesktopBeaconUsageSignals() || !cfg.DesktopBeaconTelemetry() {
+		return false
+	}
+	if telemetry.InCI() || telemetry.EnvOptOut() {
+		return false
+	}
+	return true
+}
+
+func isBeaconUsageSignal(signal string) bool {
+	return signal == beaconusage.SignalPanelOpen ||
+		signal == beaconusage.SignalDockTab ||
+		signal == beaconusage.SignalLabNonDefaultGroup
+}
+
+// recordBeaconUsageEvent validates, deduplicates, and records one tl2122
+// frontend usage event (panel_open or dock_tab) into the existing beacon
+// counters state file. Returns true iff an increment was persisted.
+func recordBeaconUsageEvent(signal, bucket string, tsUnixMs int64) bool {
+	cfg, err := config.Load()
+	if err != nil || !beaconUsageEnabled(cfg) {
+		return false
+	}
+	normSig, normBucket, _, ok := beaconUsageTracker.Accept(signal, bucket, tsUnixMs)
+	if !ok {
+		return false
+	}
+	recordBeaconCounter(normSig, normBucket, 1)
+	return true
 }

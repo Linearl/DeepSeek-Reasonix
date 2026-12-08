@@ -484,12 +484,19 @@ type DesktopConfig struct {
 	// host identity. The switch lives in Settings → Updates inside the
 	// collapsed "update preferences" section (tl1665 governance: never a
 	// prominent flat control).
-	BeaconTelemetry      *bool    `toml:"beacon_telemetry"`   // anonymous install beacon (boot/daily/counters; content-free); nil keeps the default enabled
-	ProviderAccess       []string `toml:"provider_access"`    // desktop-only list of provider entries shown in Settings > Model > Access
-	SessionExperience    string   `toml:"session_experience"` // standard|deep; canonical desktop transcript experience
-	ExpandThinking       bool     `toml:"expand_thinking"`    // deprecated compatibility alias: true maps to auto
-	ReasoningDisplayMode string   `toml:"reasoning_display_mode"`
-	ConversationWidth    string   `toml:"conversation_width"` // standard|full; max transcript width; empty = standard
+	BeaconTelemetry *bool `toml:"beacon_telemetry"` // anonymous install beacon (boot/daily/counters; content-free); nil keeps the default enabled
+	// ExperimentalBeaconUsageSignals gates the tl2122 three anonymous usage
+	// signals riding the existing beacon counters channel (panel_open, dock_tab,
+	// lab_nondefault_group). Ships OFF (铁律 2 新特性默认关; experimental tier
+	// to be assigned by rx). When off, zero usage signals are recorded or
+	// shipped and the beacon channel is byte-identical to tl2064. Also gated by
+	// BeaconTelemetry and all tl1998 fail-closed opt-out channels.
+	ExperimentalBeaconUsageSignals bool     `toml:"experimental_beacon_usage_signals"`
+	ProviderAccess                 []string `toml:"provider_access"`    // desktop-only list of provider entries shown in Settings > Model > Access
+	SessionExperience              string   `toml:"session_experience"` // standard|deep; canonical desktop transcript experience
+	ExpandThinking                 bool     `toml:"expand_thinking"`    // deprecated compatibility alias: true maps to auto
+	ReasoningDisplayMode           string   `toml:"reasoning_display_mode"`
+	ConversationWidth              string   `toml:"conversation_width"` // standard|full; max transcript width; empty = standard
 	// QuickCommands are user-defined snippets offered by the desktop composer's
 	// + menu (task 18). Array order is the display order; entries with an empty
 	// Title or Text are dropped on save.

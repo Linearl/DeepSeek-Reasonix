@@ -436,6 +436,15 @@ func (c *Config) SetDesktopBeaconTelemetry(enabled bool) error {
 	return nil
 }
 
+// SetDesktopBeaconUsageSignals sets whether the desktop collects the tl2122
+// anonymous usage signals (panel_open, dock_tab, lab_nondefault_group) on the
+// existing beacon counters channel. Default off; applies on the next event or
+// beacon round without restart.
+func (c *Config) SetDesktopBeaconUsageSignals(enabled bool) error {
+	c.Desktop.ExperimentalBeaconUsageSignals = enabled
+	return nil
+}
+
 // SetDesktopUpdateChannel is retained for pre-single-channel Wails clients.
 // Clearing the legacy field keeps the next canonical write channel-free.
 func (c *Config) SetDesktopUpdateChannel(_ string) error {

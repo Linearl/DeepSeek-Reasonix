@@ -196,6 +196,12 @@ async function mountApp() {
   requestAnimationFrame(() => {
     performance.mark("tl1181:first-frame");
     reportMountSegments();
+    // tl2122: usage-telemetry tap joins the post-first-frame idle path — the
+    // module is dynamic-imported (never in the initial chunk) and installs the
+    // panel observer only after the window binding proves present.
+    void import("./lib/beaconUsageTelemetryInstall")
+      .then(({ installBeaconUsageTelemetry }) => installBeaconUsageTelemetry())
+      .catch(() => {});
   });
 }
 

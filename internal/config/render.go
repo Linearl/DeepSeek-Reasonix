@@ -384,6 +384,7 @@ var labNonFeatureKeys = map[string]labExemptKey{
 	"experimental_session_selfheal":            {reason: "task 1011：会话自愈修复动作（选中头被更长新链支配时切链+超窗投影本地瘦身，逐步备份可逆）——默认开 nil=ON（1010 检测常在、1011 只补修复），显式 false 回 1010 只读姿态；config-only 逃生阀键", owner: "会话自愈（投影修复）"},
 	"experimental_session_reminders":           {reason: "task 1001：会话延时自提醒工具（session_remind set|cancel|list+到期注入+任务 579 空闲桥）——默认开 nil=ON（拍板 commit 9457057：纯增量实验默认开以便发现），工具注册面开关，无独立实验室卡", owner: "会话自提醒（定时注入用户）"},
 	"experimental_reasoning_only_continuation": {reason: "tl1166：reasoning-only 终局修复（仅含推理的空答案回合一次提醒直答+双思考段合成展示，每回合有界）——默认开 nil=ON（只改已破回正常回合逐字节），经 ReasoningOnlyContinuationEnabled() helper 读；config-only 逃生阀键", owner: "推理空答案回合修复（长思考 provider 用户）"},
+	"experimental_beacon_usage_signals":        {reason: "tl2122：既有 beacon counters 通道补采三匿名计数信号（panel_open / dock_tab / lab_nondefault_group），默认关（铁律 2），实验特性档位由 rx 拍板后入表A；零内容零路径仅 id+计数", owner: "可观测域（beacon 使用率遥测补采）"},
 	// tl2041 墓碑清理批：experimental_safety_cost_control（tl1816）/
 	// experimental_subagent_policy（tl1933）/ experimental_live_compact（tl1954）/
 	// experimental_compact_model（tl2002）四键自 struct 退役（tombstone 窗口
@@ -813,6 +814,9 @@ func RenderTOMLForScope(c *Config, scope RenderScope) string {
 		// replaces the retired upstream ping above. Unconditional render, same
 		// rule as check_updates — omit-on-default would drop the line on save.
 		fmt.Fprintf(&b, "beacon_telemetry = %v   # desktop: anonymous install beacon (random id + version + platform only; off = zero reporting)\n", c.DesktopBeaconTelemetry())
+		// tl2122: fixed-key-set rule — unconditional render in user scope so a
+		// saved experimental_beacon_usage_signals toggle never drops on rewrite.
+		fmt.Fprintf(&b, "experimental_beacon_usage_signals = %v   # desktop: tl2122 anonymous usage counters (panel_open/dock_tab/lab_nondefault_group, default off; ids + counts only)\n", c.DesktopBeaconUsageSignals())
 		// A non-nil empty slice is intentional: provider_access = [] means the
 		// user removed every desktop access entry. Omitting it would make the next
 		// load treat the config as legacy and infer access again.
@@ -1274,7 +1278,7 @@ func RenderTOMLForScope(c *Config, scope RenderScope) string {
 	fmt.Fprintf(&b, "experimental_zero_summary_compact = %v   # tl1691: zero-summary compaction — a fold installs a content-hash pointer + folded-work index instead of a digest, saving the full-prefill summary request; folded content comes back via the recall tool (experimental, off by default; live read at fold time)\n", c.Agent.ExperimentalZeroSummaryCompact)
 	fmt.Fprintf(&b, "experimental_recall_tool = %v   # tl1691: register the recall tool (bring folded conversation back by #n address or keyword search; one budget per compaction; off by default; restart to add/remove the tool)\n", c.Agent.ExperimentalRecallTool)
 	fmt.Fprintf(&b, "experimental_review_hint = %v   # tl1378: append an advisory review line to the latest tool result every 25 batches or +20k tokens (off by default)\n", c.Agent.ExperimentalReviewHint)
-		// tl2053 B2：本键写出行随字段退役删除——恒开/恒显，fixed-key-set 渲染下次保存掉行（deprecated 清单承接存量键）。
+	// tl2053 B2：本键写出行随字段退役删除——恒开/恒显，fixed-key-set 渲染下次保存掉行（deprecated 清单承接存量键）。
 	fmt.Fprintf(&b, "collab_inbox_merge = %q   # task 221: inbox drain merge mode (off | same_sender | all; default off)\n", NormalizeCollabInboxMerge(c.Agent.CollabInboxMerge))
 	fmt.Fprintf(&b, "collab_guidance_merge = %v   # task 153: guidance shelf manual merge-next button\n", c.Agent.CollabGuidanceMerge)
 	fmt.Fprintf(&b, "experimental_collab_background_delivery = %v   # task 224: collab delivery opens tabs inactive (woken conversation runs in background)\n", c.Agent.ExperimentalCollabBackgroundDelivery)
