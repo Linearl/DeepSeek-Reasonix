@@ -378,6 +378,14 @@ func TestDecisionExtractCombinedRecordKeepsRealQuestion(t *testing.T) {
 			raw:  "Referenced context: /tmp/shot.png\nLook at the image directly; do not OCR or read the file unless the user asks.\n不对，搜索以后你要点击一下才会跳转啊，不能只输入",
 			want: "不对，搜索以后你要点击一下才会跳转啊，不能只输入",
 		},
+		{
+			// 第三轮核证：response-language 是出现量最大的宿主标签（全量
+			// 2505 条），恰是私抄 8 标签清单漏掉的 7 个之一——用例覆盖
+			// 「存在的」而非「想覆盖的」。
+			name: "response-language 包裹（出现量最大标签）",
+			raw:  "<response-language>\nFinal answer language preference: use Simplified Chinese for user-facing replies unless the user explicitly asks for another language.\n</response-language>\n你能先分析原因么",
+			want: "你能先分析原因么",
+		},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
@@ -396,8 +404,17 @@ func TestDecisionExtractCombinedRecordKeepsRealQuestion(t *testing.T) {
 			if !strings.Contains(saved[0].Body, tc.want) {
 				t.Fatalf("candidate must contain the real question %q, got:\n%s", tc.want, saved[0].Body)
 			}
-			// 候选文本不得夹带宿主外壳（剥离失败即红）。
-			for _, host := range []string{"reasoning-language", "Referenced context", "do not OCR", "</reasoning-language>"} {
+			// 候选文本不得夹带宿主外壳（剥离失败即红）。断言用权威清单
+			// 遍历（TransientUserBlockTags + MidTurnSteerPrefix），不手写
+			// 标签名——手写清单就是验收 13 禁止的第三份真相源。
+			for _, tag := range TransientUserBlockTags {
+				for _, frag := range []string{"<" + tag, "</" + tag} {
+					if strings.Contains(saved[0].Body, frag) {
+						t.Fatalf("candidate must not carry host tag fragment %q, got:\n%s", frag, saved[0].Body)
+					}
+				}
+			}
+			for _, host := range []string{MidTurnSteerPrefix, "Referenced context", "do not OCR"} {
 				if strings.Contains(saved[0].Body, host) {
 					t.Fatalf("candidate must not carry host text %q, got:\n%s", host, saved[0].Body)
 				}

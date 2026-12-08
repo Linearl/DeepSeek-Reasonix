@@ -61,29 +61,16 @@ var decisionDispositionMarkers = []string{
 	"先查", "先测", "先分析", "不要直接改", "重新分析", "退一步", "重新定位", "得先", "先别",
 }
 
-// hostBlockOpenTags 是宿主随轮注入块的开/闭标签对（tl2089 9.1/9.3-1）：
-// 这些块与真人提问拼在同一条 origin=user 记录里，须按标签边界**剥离**
-// 而非整条跳过——整条跳过会把真裁决一起丢掉（协调线 9.3 边界提醒：
-// unfiled.IsSystemPrompt 对以 <context-state> 等开头的组合记录会整条命中，
-// 直接 continue 正好把要修的「组合记录整条被丢」造回来）。
-var hostBlockOpenTags = []struct{ open, close string }{
-	{"<session-context", "</session-context>"},
-	{"<reasoning-language>", "</reasoning-language>"},
-	{"<context-state>", "</context-state>"},
-	{"<current-time>", "</current-time>"},
-	{"<memory-recall>", "</memory-recall>"},
-	{"<capability-route", "</capability-route>"},
-	{"<background-jobs>", "</background-jobs>"},
-	{"<interrupted-turn-recovery>", "</interrupted-turn-recovery>"},
-}
-
-// hostBlockLinePrefixes 是无闭标签的宿主行前缀（附件说明/跨会话投递包装）：
-// 整行剥。名单只管「块剥离」这一层；**纯模板整条排除不在这里**——那是
-// unfiled.IsSystemPrompt 的职责（主流程直接调用，单一真相源，验收 11）。
+// hostBlockLinePrefixes 是宿主行前缀中**权威机制不管的真缺口**（tl2089
+// 第三轮核证）：`Referenced context:` 拼装 preamble 与图片附件说明不在
+// TransientUserBlockTags（XML 标签注册表）也不在 unfiled.IsSystemPrompt
+// 前缀表里。曾同列的 `[跨会话消息`/`[合并消息 ×`/`[跨会话回信提醒` 三条
+// 已删——unfiled 权威前缀表全覆盖，同列即第二份真相源（验收 11）。
+// XML 标签类宿主块一律不在这张表：那是 TransientUserBlockTags 的职责，
+// 由 StripTransientUserBlocks 统一剥（验收 13 禁自建标签清单）。
 var hostBlockLinePrefixes = []string{
 	"Referenced context:",
 	"Look at the image directly",
-	"[跨会话消息", "[合并消息 ×", "[跨会话回信提醒",
 }
 
 // DecisionExtractOptions 是任务 801 提取链的 agent 侧配置。boot 装配；零值 =
@@ -203,17 +190,18 @@ func (a *Agent) extractDecisionPatterns() error {
 		}
 	}
 	for _, u := range users {
-		// tl2089 缺陷2：宿主独立注入记录（origin:"host"，HostGeneratedUserMessage
-		// 通道）整条不构成用户裁决，直接丢。
+		// tl2089 缺陷2 step0：宿主独立注入记录（origin:"host"，
+		// HostGeneratedUserMessage 通道）整条不构成用户裁决，直接丢。
 		if u.Host {
 			continue
 		}
-		// 9.3-1 组合记录：先剥宿主随轮注入块，收真人残余（剥完为空则丢）。
-		text := stripHostBlocks(strings.TrimSpace(u.Text))
+		// 四步判据链（body 第十节 10.3 + 第三轮核证）：权威剥壳 → 行前缀
+		// 真缺口 → steer 剥前缀保真人 → 纯宿主残余整条判定 → 候选。
+		text := decisionUserProse(u.Text)
 		if text == "" {
 			continue
 		}
-		// 9.3-2 残余仍是纯宿主模板（历史格式无 origin 的整条注入）→ 走
+		// step3：残余仍是纯宿主模板（历史格式无 origin 的整条注入）→ 走
 		// 权威源整条判定，与 internal/unfiled 同一函数，结构上消除双真相源
 		// （unfiled 新增模板时提取链自动认得，验收 11）。
 		if unfiled.IsSystemPrompt(text) {
@@ -234,7 +222,7 @@ func (a *Agent) extractDecisionPatterns() error {
 			Scope:       memory.FactScopeProject,
 			Activation:  memory.ActivationRelevant,
 			Keywords:    "决策模式 decision pattern autopilot",
-			Body: fmt.Sprintf("%s\n\n**Why:** 决策模式提取（任务 801）于 %s 从会话 %s 的裁决轮次识别：该轮次命中裁决启发式（否定/修正或处置裁决），代表一条决策边界。\n\n**How to apply:** 后续遇到同类场景时优先遵循该裁决；条目仅追加，不删除源记忆，固化由心跳整合链（Phase 2）负责。",
+			Body: fmt.Sprintf("%s\n\n**Why:** 用户于 %s 在会话 %s 给出明确裁决（原文见上），代表一条决策边界——同场景优先遵循。\n\n**How to apply:** 后续遇到同类场景时优先遵循该裁决；条目仅追加，不删除源记忆，固化由心跳整合链（Phase 2）负责。",
 				text, now.Format("2006-01-02 15:04"), base),
 		}); err != nil {
 			return fmt.Errorf("decision extract save: %w", err)
@@ -277,41 +265,30 @@ func decisionRulingCandidate(text string) bool {
 	return false
 }
 
-// stripHostBlocks 按宿主块边界从组合记录头部剥离宿主随轮注入块
-// （tl2089 9.3-1），返回真人残余文本。循环剥离直到开头不再是宿主块；
-// 找不到闭标签的开标签按行剥。剥离后残余交调用方做 IsSystemPrompt
-// 整条判定与 marker 判定——本函数只管「去宿主外壳」，不管模板语义。
-func stripHostBlocks(text string) string {
-	// 防御性上限：宿主块层数有限（实测最多 3~4 层），防畸形数据死循环。
-	for i := 0; i < 32; i++ {
+// decisionUserProse 把一条 user 记录剥成纯真人文本（tl2089 四步判据链
+// 的 step1+1b+2，全部复用权威机制，不新建标签清单）：
+//  1. StripTransientUserBlocks —— TransientUserBlockTags 全 15 标签 + 尾部
+//     policy/recall 剥离（权威单一真相源；第三轮核证实测：私抄 8 标签漏
+//     response-language 等 7 个，误丢 55 条真裁决、留下 6 条假候选）；
+//  2. 行前缀真缺口（Referenced context preamble/图片说明，权威不管的两 条）；
+//  3. SteerText —— 剥 MidTurnSteerPrefix 前缀**保留真人 steer 文本**
+//     （整条丢=丢真人插话；按宿主内容过滤=同样丢真人）。
+//
+// 残余若仍是纯宿主模板，由调用方接 unfiled.IsSystemPrompt 整条判定。
+func decisionUserProse(raw string) string {
+	text := stripHostLinePrefixes(StripTransientUserBlocks(strings.TrimSpace(raw)))
+	if steer, ok := SteerText(text); ok {
+		text = stripHostLinePrefixes(strings.TrimSpace(steer))
+	}
+	return text
+}
+
+// stripHostLinePrefixes 循环剥除行首的宿主行前缀（见
+// hostBlockLinePrefixes 注释：只含权威机制不管的真缺口）。
+func stripHostLinePrefixes(text string) string {
+	for i := 0; i < 8; i++ {
 		t := strings.TrimSpace(text)
-		if t == "" {
-			return ""
-		}
 		progress := false
-		for _, tag := range hostBlockOpenTags {
-			if !strings.HasPrefix(t, tag.open) {
-				continue
-			}
-			if tag.close != "" {
-				if idx := strings.Index(t, tag.close); idx >= 0 {
-					text = t[idx+len(tag.close):]
-					progress = true
-					break
-				}
-			}
-			// 无闭标签或未找到：整行剥。
-			if nl := strings.IndexByte(t, '\n'); nl >= 0 {
-				text = t[nl+1:]
-			} else {
-				text = ""
-			}
-			progress = true
-			break
-		}
-		if progress {
-			continue
-		}
 		for _, p := range hostBlockLinePrefixes {
 			if strings.HasPrefix(t, p) {
 				if nl := strings.IndexByte(t, '\n'); nl >= 0 {
@@ -324,7 +301,7 @@ func stripHostBlocks(text string) string {
 			}
 		}
 		if !progress {
-			return t
+			return strings.TrimSpace(t)
 		}
 	}
 	return strings.TrimSpace(text)
