@@ -144,10 +144,9 @@ function mockScrollMetrics(el: HTMLElement, metrics: { scrollHeight: number; cli
       { contact: "human:local", joinedAt: 1000, type: "human" },
       { contact: "sc_a", joinedAt: 1000, type: "session" },
     ],
-    messageCount: 3,
+    messages: 3,
     hourlyLimit: 0,
     createdAt: 1000,
-    updatedAt: 3000,
   };
   let groupMessages: CollabChannelMessageView[] = [
     { id: "m1", sender: "sc_a", body: "First message ALPHA release", at: 1_700_000_000_000 },
@@ -156,9 +155,9 @@ function mockScrollMetrics(el: HTMLElement, metrics: { scrollHeight: number; cli
   ];
 
   const bindings: ChannelChatBindings = {
-    ListCollabChannels: () => Promise.resolve([{ ...channel, messageCount: groupMessages.length }]),
+    ListCollabChannels: () => Promise.resolve([{ ...channel, messages: groupMessages.length }]),
     ReadCollabChannel: () => Promise.resolve({ channel, messages: groupMessages.slice(-1) }),
-    ChannelMessagesForHuman: () => Promise.resolve({ channel: { ...channel, messageCount: groupMessages.length }, messages: [...groupMessages] }),
+    ChannelMessagesForHuman: () => Promise.resolve({ channel: { ...channel, messages: groupMessages.length }, messages: [...groupMessages] }),
     ChannelCreateForHuman: async () => channel,
     ChannelLeaveHuman: async () => undefined,
     ChannelDissolveForHuman: async () => undefined,
