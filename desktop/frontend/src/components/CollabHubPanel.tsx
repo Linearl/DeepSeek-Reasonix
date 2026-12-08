@@ -124,13 +124,16 @@ export function CollabHubPanel({ inboxBindings }: { inboxBindings?: CollabInboxB
   //      与对话链右键菜单 .collab-chat-view__ctx）不算外部——它们 DOM 上不在
   //      面板容器内（portal 脱离），但语义上属于面板：点确认/取消/菜单项若
   //      同时触发外点关闭，浮层会被连带卸载（确认变取消、跳转失效）。
+  //      tl2097：同机制补齐群聊视图的 portal 菜单（消息右键 .channel-chat__menu
+  //      与列表右键 .channel-chat__listmenu，同为 body portal 语义属面板——
+  //      修前点菜单项会先触发外点把 Hub 连带关掉，菜单项永远点不中）。
   useEffect(() => {
     if (!open) return;
     const onPointerDown = (event: MouseEvent) => {
       const target = event.target;
       if (!(target instanceof Node)) return;
       if (panelRef.current?.contains(target)) return;
-      if (target instanceof Element && target.closest(".modal-backdrop, .collab-chat-view__ctx")) return;
+      if (target instanceof Element && target.closest(".modal-backdrop, .collab-chat-view__ctx, .channel-chat__menu")) return;
       setCollabHubOpen(false);
     };
     const onKeyDown = (event: KeyboardEvent) => {

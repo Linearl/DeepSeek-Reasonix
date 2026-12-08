@@ -44716,6 +44716,57 @@ button.statusbar__mcp:focus-visible {
   text-overflow: ellipsis;
   white-space: nowrap;
 }
+/* ── tl2097：左栏搜索 / 置顶标识 / 行内重命名 ─────────────────────────── */
+/* ④ 搜索框（交互对齐主界面项目栏搜索：输入即过滤，空=全量）。 */
+.channel-chat__search {
+  padding: 0 2px 4px;
+}
+.channel-chat__searchinput {
+  width: 100%;
+  padding: 4px 8px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-md);
+  background: var(--bg);
+  color: inherit;
+  font: inherit;
+  font-size: var(--text-xs);
+}
+.channel-chat__searchinput:focus {
+  outline: none;
+  border-color: color-mix(in srgb, var(--accent) 45%, var(--border));
+}
+/* ⑤ 置顶行徽标（验收 2a：排序置顶 + 标识正确）。 */
+.channel-chat__item--pinned {
+  border-color: color-mix(in srgb, var(--accent) 28%, var(--border));
+}
+.channel-chat__pinbadge {
+  flex-shrink: 0;
+  padding: 0 4px;
+  border: 1px solid color-mix(in srgb, var(--accent) 55%, var(--border));
+  border-radius: var(--radius-pill);
+  font-size: 9px;
+  font-weight: 400;
+  color: var(--accent);
+}
+/* ① 行内重命名：编辑行让位输入框（button→div 同占位），同 topicbar 编辑态。 */
+.channel-chat__item--editing {
+  border-color: var(--border);
+  background: var(--bg-soft);
+}
+.channel-chat__itemname-input {
+  width: 100%;
+  padding: 2px 4px;
+  border: 1px solid color-mix(in srgb, var(--accent) 45%, var(--border));
+  border-radius: var(--radius-sm);
+  background: var(--bg);
+  color: inherit;
+  font: inherit;
+  font-size: var(--text-sm);
+  font-weight: 600;
+}
+.channel-chat__itemname-input:focus {
+  outline: none;
+}
 .channel-chat__main {
   display: flex;
   flex-direction: column;
@@ -44765,8 +44816,58 @@ button.statusbar__mcp:focus-visible {
   background: var(--bg-soft);
 }
 .channel-chat__chatname {
+  border: none;
+  background: transparent;
+  padding: 0;
+  font: inherit;
   font-weight: 600;
   font-size: var(--text-md);
+  color: inherit;
+  text-align: left;
+  cursor: pointer;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  max-width: 100%;
+}
+/* tl2097 ②：chathead 标题原地编辑输入框——topicbar__title-input 同款交互。 */
+.channel-chat__chatname-input {
+  min-width: 0;
+  max-width: 100%;
+  padding: 2px 8px;
+  border: 1px solid color-mix(in srgb, var(--accent) 45%, var(--border));
+  border-radius: var(--radius-md);
+  background: var(--bg);
+  color: inherit;
+  font: inherit;
+  font-weight: 600;
+  font-size: var(--text-md);
+}
+.channel-chat__chatname-input:focus {
+  outline: none;
+}
+/* tl2097 ③：详情抽屉名称编辑字段（label 行 = 建群对话框字段同形）。 */
+.channel-chat__renamefield {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  padding: 6px 0;
+  border-bottom: 1px solid var(--border);
+  font-size: var(--text-xs);
+  color: var(--fg-dim);
+}
+.channel-chat__renameinput {
+  padding: 4px 8px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-md);
+  background: var(--bg);
+  color: inherit;
+  font: inherit;
+  font-size: var(--text-sm);
+}
+.channel-chat__renameinput:focus {
+  outline: none;
+  border-color: color-mix(in srgb, var(--accent) 45%, var(--border));
 }
 .channel-chat__chattopic {
   font-size: var(--text-xs);
@@ -45426,15 +45527,17 @@ button.statusbar__mcp:focus-visible {
 }
 /* tl2084 A：面板从左下浮层（left:12px/bottom:56px，宽 980）改为居中收窄——
    inset:0 + margin:auto + 定宽高 = 水平垂直居中（无 transform，不改变 fixed
-   后代包含块）；宽 980→860（1280 视口占 67%、1920 占 45%，明显小于主区），
-   高不变（≥60px 上下留白，仍不压底部导航）。 */
+   后代包含块）。
+   tl2097 ⑥（用户拍板）：尺寸对齐任务面板（.wf-panel 同规格参数，做大）——
+   宽 860→min(1180px, 96vw)、高 680→min(78vh, 860px)，与任务面板并排目视无
+   大小差（验收 2c 同规格）；居中机制不变。 */
 .collab-hub-panel {
   position: fixed;
   inset: 0;
   margin: auto;
   z-index: var(--z-popover);
-  width: min(860px, calc(100vw - 96px));
-  height: min(680px, calc(100vh - 120px));
+  width: min(1180px, 96vw);
+  height: min(78vh, 860px);
   display: flex;
   flex-direction: column;
   border: 1px solid var(--border);
