@@ -9,7 +9,7 @@
 // 键盘可达性走 button 原生语义：Enter/Space 由浏览器合成为 click，onClick
 // 一条路径同时覆盖鼠标与键盘（锚点都取按钮 rect，ContextMenu 自带键盘聚焦）。
 
-import { useCallback, useState } from "react";
+import { useCallback, useMemo, useState } from "react";
 import type { MouseEvent as ReactMouseEvent } from "react";
 import { CircleHelp } from "lucide-react";
 import { ContextMenu, type ContextMenuItem, type ContextMenuPoint } from "./ContextMenu";
@@ -28,6 +28,17 @@ export function HelpMenuButton({ items }: { items: ContextMenuItem[] }) {
     setOpen(true);
   }, []);
 
+  // ContextMenu top-level rows keep caller-owned close; close immediately on
+  // item selection so the dropdown does not linger over the triggered action.
+  const menuItems = useMemo(
+    () => items.map((item) => (
+      item.type === "separator" || item.type === "submenu"
+        ? item
+        : { ...item, onSelect: () => { setOpen(false); item.onSelect(); } }
+    )),
+    [items],
+  );
+
   return (
     <>
       <button
@@ -41,7 +52,7 @@ export function HelpMenuButton({ items }: { items: ContextMenuItem[] }) {
       >
         <CircleHelp size={16} aria-hidden="true" />
       </button>
-      <ContextMenu open={open} point={point} items={items} minWidth={196} ariaLabel={t("helpMenu.open")} onClose={() => setOpen(false)} />
+      <ContextMenu open={open} point={point} items={menuItems} minWidth={196} ariaLabel={t("helpMenu.open")} onClose={() => setOpen(false)} />
     </>
   );
 }
