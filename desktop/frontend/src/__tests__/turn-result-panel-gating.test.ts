@@ -2,11 +2,15 @@
 // 任务522 回归钉：「本轮结果」面板（notice variant "completion"）只允许在
 // 轮次结束后出现——进行中不出（completion_summary / verifying / 运行中检查）、
 // 自动续轮开新轮时上一轮面板必须摘掉、结束后正常出现、关闭态零行为。
+// tl2102 回归钉：hydration 旁路同判——mid-turn partial summary 持久化进
+// history notice 后，切 tab 全量重建（history_replace）/ 切回 rebase /
+// 首页 prepend / remote history 重建都不得直出卡；「卡跟着自己的轮走」
+// （上一轮已收尾卡在边界之前，新轮进行中重建仍保留）。
 
 import { applyLabFlags } from "../lib/labFlags";
-import { initialState, reducer, type Item, type State } from "../lib/useController";
+import { historyMessagesToItems, initialState, reducer, type Item, type State } from "../lib/useController";
 import { withLiveTurnResult, withRunningChecks } from "../lib/completionResultState";
-import type { TurnChanges, WireCompletionReceipt, WireCompletionSummary } from "../lib/types";
+import type { HistoryMessage, TurnChanges, WireCompletionReceipt, WireCompletionSummary } from "../lib/types";
 
 let passed = 0;
 let failed = 0;
@@ -99,6 +103,75 @@ console.log("\n任务522：轮次未结束不出「本轮结果」面板");
   } finally {
     applyLabFlags({});
   }
+}
+
+console.log("\ntl2102：hydration 旁路同判（回合进行中重建不出卡，收尾卡照常）");
+
+// mid-turn partial summary 的持久化形态：notice role + completionSummary/receipt
+// 已写进 session 文件，页（re）build 经 historicalResultNotice 会挂卡——
+// 门必须在状态边界（turnActive）收口。
+const persistedPartialPage: HistoryMessage[] = [
+  { role: "user", content: "round one" },
+  { role: "assistant", content: "working on it" },
+  { role: "notice", content: "", turnId: "t1", completionSummary: liveSummary, completionReceipt: receipt },
+];
+
+function hydrateReplacePage(s: State, messages: HistoryMessage[]): State {
+  const page = historyMessagesToItems(messages, "h0-", 0);
+  return reducer(s, { type: "history_replace", items: page.items, startTurn: 0, totalTurns: 1, hasOlder: false });
+}
+
+{
+  // 场景①：bash 长跑 / reasoning 流式中切 tab 全量重建（tl2102 截图现场）。
+  let s = submit(initialState, "round one", 0);
+  s = reducer(s, { type: "event", e: { kind: "turn_started", turnId: "t1" } });
+  s = hydrateReplacePage(s, persistedPartialPage);
+  eq(completionNotices(s).length, 0, "回合进行中切 tab 全量重建（history_replace）不出卡");
+  eq(s.turnActive, true, "重建不打断进行中轮次状态");
+  // 验收②：回合结束后 turn_done 照常挂完整卡。
+  s = reducer(s, { type: "event", e: { kind: "turn_done", turnId: "t1", checkpointTurn: 0, receipt } });
+  eq(completionNotices(s).length, 1, "回合结束后 turn_done 照常挂卡");
+  eq(s.completionSummary?.receipt?.diff?.files.length, 1, "turn_done 卡携带完整统计");
+}
+
+{
+  // 场景②：切回 rebase（tl1636 漂移主通道）与后台 replay reconcile 同形态。
+  let s = submit(initialState, "round one", 0);
+  s = reducer(s, { type: "event", e: { kind: "turn_started", turnId: "t1" } });
+  const page = historyMessagesToItems(persistedPartialPage, "h0-", 0);
+  s = reducer(s, { type: "history_rebase", items: page.items, startTurn: 0, totalTurns: 1, hasOlder: false });
+  eq(completionNotices(s).length, 0, "回合进行中切回 rebase 不出卡");
+  // 场景③：首页 prepend（首页落在回合进行中）同判。
+  s = reducer(s, { type: "history_prepend", items: page.items, removeIds: [], startTurn: 0, totalTurns: 1, hasOlder: false });
+  eq(completionNotices(s).length, 0, "回合进行中首页 prepend 不直出卡");
+  // 场景④：remote history 重建同判。
+  s = reducer(s, { type: "history", messages: persistedPartialPage, remote: true });
+  eq(completionNotices(s).length, 0, "回合进行中 remote history 重建不出卡");
+}
+
+{
+  // 场景⑤（对偶护栏）：收尾回合的历史卡在非进行中重建照常挂载——门不得过度收窄。
+  let s = hydrateReplacePage(initialState, persistedPartialPage);
+  eq(completionNotices(s).length, 1, "turnActive=false 的重建照常挂历史卡");
+}
+
+{
+  // 场景⑥（tl1636 共用判定）：上一轮已收尾卡在边界之前，新轮进行中重建保留；
+  // 页尾当前轮 partial 卡（边界之后）被摘——「卡跟着自己的轮走」，非一刀切。
+  const settledThenLive: HistoryMessage[] = [
+    { role: "user", content: "round one" },
+    { role: "notice", content: "", turnId: "t1", completionSummary: liveSummary, completionReceipt: receipt },
+    { role: "user", content: "round two" },
+    { role: "notice", content: "", turnId: "t2", completionSummary: liveSummary, completionReceipt: receipt },
+  ];
+  let s = submit(initialState, "round one", 0);
+  s = reducer(s, { type: "event", e: { kind: "turn_started", turnId: "t1" } });
+  s = reducer(s, { type: "event", e: { kind: "turn_done", turnId: "t1", checkpointTurn: 0, receipt } });
+  s = submit(s, "round two", 2);
+  s = reducer(s, { type: "event", e: { kind: "turn_started", turnId: "t2" } });
+  s = hydrateReplacePage(s, settledThenLive);
+  eq(completionNotices(s).length, 1, "新轮进行中重建：上一轮收尾卡保留（边界之前）");
+  eq(s.items.findIndex((item) => item.kind === "notice" && item.variant === "completion") < s.items.findIndex((item) => item.kind === "user" && item.text === "round two"), true, "保留的卡位于上一轮块尾（新轮 user 分界之前）");
 }
 
 console.log(`\nturn-result panel gating: ${passed} passed, ${failed} failed`);
