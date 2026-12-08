@@ -149,6 +149,7 @@ var pendingStateManifest = []pendingStateEntry{
 	{"desktop\\internal\\desktop\\botapp\\bot_event_sink.go", "BotEventForwarder.queue", dispExplicitDrop, "事件转发瞬态"},
 	{"desktop\\cmd\\transcript-native-smoke\\host_windows.go", "transcriptWheelState.probePending", dispExplicitDrop, "冒烟工具瞬态"},
 	{"desktop\\deferred_rebuild.go", "deferredRebuildState.pending", dispExplicitDrop, "UI rebuild 重试态"},
+	{"desktop\\internal\\desktop\\effort\\switch.go", "Switcher.pending", dispExplicitDrop, "effort 异步重建在途合并映射（tl2087 自 App.asyncEffortRebuild 迁入；进程退出时在途切换显式丢弃，重启按盘上 tab 状态恢复）"},
 	{"desktop\\linux_renderer_recovery.go", "linuxWebKitRecoveryCoordinator.pendingTimer", dispExplicitDrop, "渲染恢复瞬态"},
 	{"desktop\\linux_renderer_recovery.go", "linuxWebKitRecoveryCoordinator.pendingEvent", dispExplicitDrop, "渲染恢复瞬态"},
 	{"desktop\\linux_renderer_recovery.go", "linuxWebKitRecoveryCoordinator.pendingTelemetry", dispExplicitDrop, "渲染恢复瞬态"},
