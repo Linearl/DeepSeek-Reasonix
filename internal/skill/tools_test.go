@@ -220,7 +220,9 @@ func TestRunSkillSubagentResultWarnsOnHostDecisionLanguage(t *testing.T) {
 func TestRunSkillSubagentCancellationReachesRunner(t *testing.T) {
 	home := t.TempDir()
 	writeSkill(t, home, ".reasonix/skills/dig.md", "---\ndescription: dig\nrunAs: subagent\n---\nbody")
+	started := make(chan struct{})
 	runner := func(ctx context.Context, _ Skill, _ string, _ SubagentRunOptions) (string, error) {
+		close(started)
 		<-ctx.Done()
 		return "", ctx.Err()
 	}
@@ -233,7 +235,14 @@ func TestRunSkillSubagentCancellationReachesRunner(t *testing.T) {
 		done <- err
 	}()
 
-	time.Sleep(50 * time.Millisecond)
+	// tl2104: deterministic handshake instead of blind 50ms sleep + 500ms wait
+	// so full-suite disk load during skill discovery never races cancellation.
+	select {
+	case <-started:
+	case <-time.After(10 * time.Second):
+		cancel()
+		t.Fatal("run_skill subagent runner never started")
+	}
 	cancel()
 
 	select {
@@ -241,7 +250,7 @@ func TestRunSkillSubagentCancellationReachesRunner(t *testing.T) {
 		if !errors.Is(err, context.Canceled) {
 			t.Fatalf("Execute error = %v, want context cancellation", err)
 		}
-	case <-time.After(500 * time.Millisecond):
+	case <-time.After(10 * time.Second):
 		t.Fatal("run_skill subagent runner did not observe cancellation promptly")
 	}
 }

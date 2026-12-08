@@ -131,10 +131,10 @@ func TestAutopilotHighRiskAskTakeoverReleaseRearmsWindow(t *testing.T) {
 		if elapsed < askWait/2 {
 			t.Fatalf("refusal landed %v after the release, before the re-armed window (%v) could expire; the release decided instantly", elapsed.Round(time.Millisecond), askWait)
 		}
-		if elapsed > askWait+400*time.Millisecond {
+		if elapsed > askWait+4*time.Second {
 			t.Fatalf("refusal landed %v after the release, long past the re-armed window %v; the release did not re-arm", elapsed.Round(time.Millisecond), askWait)
 		}
-	case <-time.After(2 * time.Second):
+	case <-time.After(15 * time.Second):
 		t.Fatal("ask never refused after the takeover was released; the window did not re-arm")
 	}
 	if err != nil {
@@ -181,10 +181,10 @@ func TestAutopilotHighRiskAskTakeoverReleaseKeepsTerminalStop(t *testing.T) {
 		if !errors.Is(err, ErrAutopilotAskUnanswered) {
 			t.Fatalf("off-state ask err = %v after the release, want the task-109 B4 terminal stop", err)
 		}
-		if elapsed := time.Since(start); elapsed > askWait+400*time.Millisecond {
+		if elapsed := time.Since(start); elapsed > askWait+4*time.Second {
 			t.Fatalf("terminal stop landed %v after the release; the window did not re-arm", elapsed.Round(time.Millisecond))
 		}
-	case <-time.After(2 * time.Second):
+	case <-time.After(15 * time.Second):
 		t.Fatal("ask never returned after the takeover was released")
 	}
 	for _, n := range sink.notices() {

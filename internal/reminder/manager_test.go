@@ -156,17 +156,36 @@ func TestSyncCorruptQueueDoesNotPanic(t *testing.T) {
 func TestReSyncReplacesTimers(t *testing.T) {
 	session := testSession(t)
 	now := time.Now()
-	r1, _ := Set(session, "first", now.Add(80*time.Millisecond), now)
+	// tl2104: arm r1 well beyond Cancel+Set+Sync disk I/O so full-suite load
+	// cannot let r1 fire before the second Sync replaces it, and assert directly
+	// on m.timers that Sync disarmed r1 before waiting for r2 to fire.
+	r1, _ := Set(session, "first", now.Add(5*time.Second), now)
 	log := &deliveryLog{}
 	m := NewManager(log.record)
 	defer m.Close()
 	m.Sync(session)
+	m.mu.Lock()
+	_, r1Armed := m.timers[r1.ID]
+	m.mu.Unlock()
+	if !r1Armed {
+		t.Fatalf("first Sync did not arm %s", r1.ID)
+	}
 	// Restart simulation within the same process: remove the old entry, add a
-	// new one, re-sync. Only the surviving entry may fire.
+	// new one, re-sync. Only the surviving entry may remain armed and fire.
 	Cancel(session, r1.ID)
-	r2, _ := Set(session, "second", now.Add(80*time.Millisecond), now)
+	r2, _ := Set(session, "second", time.Now().Add(80*time.Millisecond), time.Now())
 	m.Sync(session)
-	waitFor(t, 3*time.Second, func() bool { return len(log.snapshot()) == 1 })
+	m.mu.Lock()
+	_, r1StillArmed := m.timers[r1.ID]
+	_, r2Armed := m.timers[r2.ID]
+	m.mu.Unlock()
+	if r1StillArmed {
+		t.Fatalf("re-Sync left cancelled timer %s armed", r1.ID)
+	}
+	if !r2Armed {
+		t.Fatalf("re-Sync did not arm surviving timer %s", r2.ID)
+	}
+	waitFor(t, 10*time.Second, func() bool { return len(log.snapshot()) == 1 })
 	if got := log.snapshot()[0]; got.ID != r2.ID {
 		t.Fatalf("fired %s, want surviving %s", got.ID, r2.ID)
 	}
