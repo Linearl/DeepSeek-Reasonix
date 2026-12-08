@@ -12,7 +12,7 @@
 
 import { createContext, useCallback, useContext, useEffect, useState } from "react";
 import type { ReactNode } from "react";
-import { en, type DictKey } from "../locales/en";
+import type { DictKey } from "../locales/en";
 
 export type Locale = "en" | "zh" | "zh-TW";
 export type { DictKey };
@@ -21,7 +21,7 @@ export type LangPref = "" | "en" | "zh" | "zh-TW";
 
 type Dict = Record<DictKey, string>;
 
-const DICTS: Partial<Record<Locale, Dict>> = { en };
+const DICTS: Partial<Record<Locale, Dict>> = {};
 const localeLoads = new Map<Locale, Promise<void>>();
 const STORAGE_KEY = "reasonix-lang";
 
@@ -39,9 +39,12 @@ export function preloadLocale(locale: Locale): Promise<void> {
   if (DICTS[locale]) return Promise.resolve();
   const pending = localeLoads.get(locale);
   if (pending) return pending;
-  const load = locale === "zh"
-    ? import("../locales/zh").then(({ zh }) => { DICTS.zh = zh; })
-    : import("../locales/zh-TW").then(({ zhTW }) => { DICTS["zh-TW"] = zhTW; });
+  const load =
+    locale === "en"
+      ? import("../locales/en").then(({ en }) => { DICTS.en = en; })
+      : locale === "zh"
+        ? import("../locales/zh").then(({ zh }) => { DICTS.zh = zh; })
+        : import("../locales/zh-TW").then(({ zhTW }) => { DICTS["zh-TW"] = zhTW; });
   localeLoads.set(locale, load);
   void load.catch(() => localeLoads.delete(locale));
   return load;
@@ -75,7 +78,7 @@ export function clearLegacyLangPref(): void {
 // translate resolves a key for a locale and fills {placeholders}. Missing keys fall
 // back to English, then to the raw key, so the UI never renders blank.
 function translate(locale: Locale, key: DictKey, vars?: Record<string, string | number>): string {
-  const s = DICTS[locale]?.[key] ?? en[key] ?? key;
+  const s = DICTS[locale]?.[key] ?? DICTS.en?.[key] ?? key;
   if (!vars) return s;
   return s.replace(/\{(\w+)\}/g, (_, k) => (vars[k] !== undefined ? String(vars[k]) : `{${k}}`));
 }

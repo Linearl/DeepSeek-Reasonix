@@ -28,6 +28,7 @@ const tsxCli = createRequire(import.meta.url).resolve("tsx/cli");
 const stubArgs = [
   "--import", pathToFileURL(join(FRONTEND_ROOT, "scripts", "css-stub-register.mjs")).href,
   "--import", pathToFileURL(join(FRONTEND_ROOT, "scripts", "svg-stub-register.mjs")).href,
+  "--import", pathToFileURL(join(FRONTEND_ROOT, "scripts", "i18n-test-preload.mjs")).href,
 ];
 
 // Canonical face for one suite, split by consumer:
