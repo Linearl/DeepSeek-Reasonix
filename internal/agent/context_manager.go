@@ -84,6 +84,17 @@ type compactionProgress struct {
 	// 只在分段机制生效的窗口（summarySegmentInputBudget enforced）被读取，
 	// 小窗口会话零行为变化。
 	segmentSummaryLatched atomic.Bool
+	// tl2105 缺陷1：单请求摘要的「窗饱和」指纹。一次摘要请求以
+	// finish_reason=length 结束、且 provider 计费输入已吃掉窗口
+	// （promptTokens ≥ window−outputBudget/2，输出余量不足半个 digest 预算）
+	// 时，记录该次计费输入。下一次 pass 的「闩武装但 fold 装得进单发预算」
+	// 判断（summarizeFold）必须读它：本地估算尺漂移（20261208 现场 fold est
+	// 90 万 vs billed 1,048,570）让 fits 判定误放行，同一饱和形态连烧 4 波
+	// 单请求（14:15/14:21/14:29/14:38，每波先烧满 TTFT 再认输）。provider
+	// 计费是唯一可靠信号——同窗 850K 视图曾正常完成（tl1889 实测），任何
+	// pre-send 本地尺都无法区分健康与饱和。成功安装复位（与
+	// segmentSummaryLatched 同点）。0=无指纹。
+	summarySaturationFoldEst atomic.Int64
 	// lastTurn stops the post-turn observer and the pre-send preflight from
 	// paying for two summaries during one active tool loop.
 	lastTurn atomic.Int64

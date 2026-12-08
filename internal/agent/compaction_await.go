@@ -45,6 +45,47 @@ import (
 	"reasonix/internal/provider"
 )
 
+// compactionEpochCtxKey carries the conversation epoch a compaction pass
+// started under (tl2105 缺陷3). The pass stamps its ctx in
+// compactToProjectionLocked; every summary request boundary inside the pass
+// (the single rung, each fragment, each merge) re-reads the live epoch through
+// runSummaryRequestWithBudget and fails the pass fast when they disagree —
+// the control plane swapped the live Session object mid-pass.
+type compactionEpochCtxKey struct{}
+
+func withCompactionEpoch(ctx context.Context, epoch int64) context.Context {
+	return context.WithValue(ctx, compactionEpochCtxKey{}, epoch)
+}
+
+func compactionEpochFromContext(ctx context.Context) (int64, bool) {
+	epoch, ok := ctx.Value(compactionEpochCtxKey{}).(int64)
+	return epoch, ok
+}
+
+// conversationEpoch returns the session lineage generation: reset() bumps it
+// on every SetSession / recovery-adopt / NewSession rebind.
+func (a *Agent) conversationEpoch() int64 {
+	if a == nil {
+		return 0
+	}
+	return a.sess.conversationEpoch.Load()
+}
+
+// compactionLineageStale reports whether the live conversation was rebound
+// after the pass carrying this ctx started. Callers without a stamped epoch
+// (every non-pass summary caller) read stale=false — the check is opt-in per
+// compaction pass, exactly like the commit CAS it front-runs.
+func (a *Agent) compactionLineageStale(ctx context.Context) bool {
+	if a == nil || ctx == nil {
+		return false
+	}
+	epoch, ok := compactionEpochFromContext(ctx)
+	if !ok {
+		return false
+	}
+	return a.conversationEpoch() != epoch
+}
+
 var (
 	// compactionAwaitBound bounds ONE wait for an in-flight compaction.
 	// Production compressions run minutes-long (the 20261117 09:40 window was

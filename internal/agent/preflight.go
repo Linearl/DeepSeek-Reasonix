@@ -257,17 +257,28 @@ func (a *Agent) invalidateProjection(reason string) {
 // projectionRebuildTimeout bounds ONE Prepare round of the background rebuild
 // so a wedged summary stream cannot pin a goroutine (and the singleflight
 // slot) indefinitely.
-const projectionRebuildTimeout = 5 * time.Minute
+//
+// tl2105 (20261208 现场， defect3-B 面)：5 分钟轮预算杀得死每一轮大 fold
+// pass——单发摘要的 TTFT 一项就是 230s（86 万 token prefill），其 chunked
+// fallback 实测 11′36″；两轮 rebuild 分别死在 round_ms=301794/301889（正好
+// 5min 轮预算到期）的 "context deadline exceeded" 上，四轮全灭、会话停在
+// 3.2M。轮预算现取 20 分钟，覆盖「单发失败 + 分块兜底」的完整一轮；wedged
+// 流的最坏占用同步放大到 20 分钟，这是把轮次跑完的代价。注意 tl1889 之后
+// rebuild 的 fold 已不是旧注释声称的 1/4 段——fold 规划退役了段预算，压的是
+// #9572 safe cap（≈94% 窗口）前缀，大 fold 轮是它的常态形态而非例外。
+const projectionRebuildTimeout = 20 * time.Minute
 
 // 任务813 rebuild-episode bounds. An oversized session (调研-2 shape: canonical
 // several windows past the hard ceiling) rarely returns under the fold trigger
 // in one Prepare round, so the kick loops bounded rounds until the projection
 // is usable again and the visible view sits back under the fold trigger.
-// Every round folds at most the pressure ladder's segments, and each segment
-// is capped to a safe summary prefix (#9572) — the rebuild is segmented by
-// construction, never one full-transcript summary. The round budget is the
-// hard spending cap; past it the installed segments persist and the normal
-// track (next request's pressure preflight, cold-cache tick) continues.
+// Every round folds the pressure ladder's planned region — since tl1889 the
+// fold is capped to the #9572 safe summary prefix (≈94% of the window), NOT
+// the retired quarter-window segment, so a near-window single summary inside
+// a round is the expected shape (tl2105: see projectionRebuildTimeout for the
+// round-budget consequences). The round budget is the hard spending cap; past
+// it the installed segments persist and the normal track (next request's
+// pressure preflight, cold-cache tick) continues.
 const (
 	projectionRebuildMaxRounds   = 4 // Prepare transactions per kick episode
 	projectionRebuildMaxFailures = 2 // consecutive failed rounds before giving up

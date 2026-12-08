@@ -43,6 +43,21 @@ const (
 	// truncates a digest without making it smaller.
 	maxChunkedSummaryCalls = 64
 	maxChunkedMergeDepth   = 8
+
+	// tl2105 缺陷2: a fragment whose digest cannot fit the summarizer output
+	// budget fails finish_reason=length, half-splits, re-summarizes both halves
+	// and merges them — the 20261208 incident burned four such cycles (14:40/
+	// 14:42/14:44/14:45) on the 256-768KB tail chunks. The byte-budget table
+	// above never talked to the output budget; the digest ceiling does. A chunk
+	// may carry at most bound× the output budget in guarded tokens — 8× is a
+	// compression ratio terse bullets comfortably reach, so the digest lands
+	// inside the budget without a split-retry cycle. The ceiling tightens the
+	// chunk shape; it never blocks one (an unsplittable atomic unit over the
+	// ceiling keeps its chunk and the resilient half-split lane stays as the
+	// backstop), and it stops splitting past maxDigestSafeChunks so a huge fold
+	// cannot multiply past the maxChunkedSummaryCalls budget.
+	chunkDigestCompressionBound = 8
+	maxDigestSafeChunks         = 32
 )
 
 const extractFragmentInstructionTmpl = `This is fragment %d/%d of an over-length session being recovered after its context exceeded the model window. Compact the preceding fragment into a durable briefing under these exact headings, omitting a heading only if it has no content:
@@ -306,12 +321,60 @@ func (a *Agent) chunkedFoldSummary(ctx context.Context, fold []provider.Message,
 	if len(chunks) == 0 {
 		return result, fmt.Errorf("fold is empty")
 	}
+	// tl2105 缺陷2: bound every chunk's digest to the summarizer output budget
+	// before any fragment request leaves, so the run stops paying the
+	// length-failure → half-split → re-summarize → merge cycle at the source.
+	if bounded := a.splitChunksToDigestCeiling(chunks); len(bounded) != len(chunks) {
+		slog.Info("agent: chunked summary chunks split to the digest ceiling",
+			"chunks_before", len(chunks), "chunks_after", len(bounded),
+			"digest_ceiling_tokens", a.chunkDigestTokenCeiling())
+		chunks = bounded
+	}
 	text, err := a.summarizeExtractChunks(ctx, chunks, instructions, progress, run)
 	if err != nil {
 		return result, err
 	}
 	result.Text = text
 	return result, nil
+}
+
+// chunkDigestTokenCeiling is the per-chunk guarded-token ceiling whose digest
+// plausibly fits the summarizer output budget (tl2105 缺陷2): budget ×
+// chunkDigestCompressionBound. Independent of the chunk byte table — it prices
+// the SAME ruler the telemetry and the pre-send checks use.
+func (a *Agent) chunkDigestTokenCeiling() int {
+	return a.summaryOutputBudget() * chunkDigestCompressionBound
+}
+
+// splitChunksToDigestCeiling splits every over-ceiling chunk at replay-safe
+// unit boundaries (oldest half first — time order preserved) until each
+// emitted chunk prices within the digest ceiling, or the run reaches
+// maxDigestSafeChunks (past that the resilient half-split lane owns the
+// remainder, keeping the whole run inside the maxChunkedSummaryCalls budget).
+// An atomic unit over the ceiling cannot split and stays whole — the same
+// backstop the byte table relies on for a giant first message.
+func (a *Agent) splitChunksToDigestCeiling(chunks [][]provider.Message) [][]provider.Message {
+	ceiling := a.chunkDigestTokenCeiling()
+	if ceiling <= 0 {
+		return chunks
+	}
+	out := make([][]provider.Message, 0, len(chunks))
+	for _, chunk := range chunks {
+		out = a.appendChunkWithinDigestCeiling(out, chunk, ceiling)
+	}
+	return out
+}
+
+func (a *Agent) appendChunkWithinDigestCeiling(out [][]provider.Message, chunk []provider.Message, ceiling int) [][]provider.Message {
+	if len(out) >= maxDigestSafeChunks || a.guardedSummaryInputTokens(chunk) <= ceiling {
+		return append(out, chunk)
+	}
+	left, right, ok := splitExtractFragment(chunk)
+	if !ok {
+		return append(out, chunk)
+	}
+	out = a.appendChunkWithinDigestCeiling(out, left, ceiling)
+	return a.appendChunkWithinDigestCeiling(out, right, ceiling)
 }
 
 // compactionConcurrency resolves the fragment pool width (task 265): the

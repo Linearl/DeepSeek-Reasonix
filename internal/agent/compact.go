@@ -711,6 +711,16 @@ func (a *Agent) runSummaryRequestWithBudget(ctx context.Context, req provider.Re
 	ctx, cancel := context.WithCancel(ctx)
 	defer cancel()
 	ctx = provider.WithRequestAttemptCounter(ctx)
+	// tl2105 缺陷3: request-boundary liveness check. A compaction pass stamps
+	// its conversation epoch; a control-plane session swap (recovery-adopt,
+	// SetSession) bumps it. Failing HERE — before admission, before the wire —
+	// is what turns "13 requests / 52,588 output burned before the commit CAS
+	// noticed" into "the pass dies at its next dispatch". Wrapped in
+	// errCompressStaleContext so every downstream lane keeps the stale-context
+	// semantics; errCompactionSessionReplaced keeps the reason honest.
+	if a.compactionLineageStale(ctx) {
+		return "", usage, fmt.Errorf("%w (%w): detected at the summary request boundary", errCompressStaleContext, errCompactionSessionReplaced)
+	}
 	defer func() {
 		usage = provider.UsageWithRequestAttemptCount(ctx, usage)
 		if usage != nil && (usage.TotalTokens > 0 || usage.RequestCount > 0) {
@@ -818,6 +828,10 @@ func (a *Agent) runSummaryRequestWithBudget(ctx context.Context, req provider.Re
 		case chunk, ok := <-ch:
 			if !ok {
 				if usage != nil && usage.FinishReason == "length" {
+					// tl2105 缺陷1: the single truncation verdict records the
+					// window-saturation fingerprint (provider-billed input vs
+					// window) — the one trusted signal for the fail-fast gate.
+					a.noteSummaryWindowSaturation(usage)
 					return "", usage, fmt.Errorf("%w: provider reached the output token limit", errSummaryOutputTruncated)
 				}
 				s := strings.TrimSpace(b.String())
@@ -892,6 +906,19 @@ func (a *Agent) summarizeOnce(ctx context.Context, fold []provider.Message, inst
 	}
 	if err == nil || !errors.Is(err, errSummaryOutputTruncated) {
 		return summary, usage, err
+	}
+	// tl2105 缺陷1: when THIS attempt's own usage proves the input saturated
+	// the shared window (billed prompt ≥ window−budget/2), the doubled-budget
+	// retry is structurally doomed — the provider enforces input+output ≤
+	// window, so the wire output room is ~0 regardless of the budget we send
+	// (the 20261208 14:38:12→14:38:38 pair: 230s prefill + a 26s cached
+	// confirmation, both length). Fail straight into the chunked ladder.
+	if summaryOutputSaturated(a.effectiveContextWindow(), a.summaryOutputBudget(), usage) {
+		slog.Warn("agent: summary attempt saturated the shared window — skipping the doubled-budget retry",
+			"session", a.sessionLogRef(), "model_ref", a.summaryDestinationRefFor(hot),
+			"prompt_tokens", usage.PromptTokens, "output_budget", a.summaryOutputBudget(),
+			"fold_tokens", a.guardedSummaryInputTokens(fold), "err", err)
+		return "", usage, err
 	}
 	req := a.summaryRequest(fold, instructions)
 	req.MaxTokens = a.summaryOutputBudget() * summaryRetryBudgetMultiplier
