@@ -1,0 +1,14 @@
+2026/12/08 10:43:50 WARN reminder: sync queue session=C:\Users\yinji\AppData\Local\Temp\TestSyncCorruptQueueDoesNotPanic3456822089\001\s.jsonl err="reminder: decode queue C:\\Users\\yinji\\AppData\\Local\\Temp\\TestSyncCorruptQueueDoesNotPanic3456822089\\001\\s.reminders: invalid character 'b' looking for beginning of object key string"
+--- FAIL: TestReSyncReplacesTimers (0.09s)
+    manager_test.go:171: fired rem_164cb4ecfdd09cf7, want surviving rem_bb461589df0baa6e
+FAIL
+FAIL	reasonix/internal/reminder	3.236s
+--- FAIL: TestConnectionReuseBaseline (0.21s)
+    dialgate_baseline_test.go:101: 基线[default(MaxIdleConnsPerHost=2,tl1327前)]: 新建连接=12/请求=26 (新建率=46%) | 顺序段新建=1 突发段新建=11
+    dialgate_baseline_test.go:101: 基线[tuned(ChatMaxIdleConnsPerHost=8)]: 新建连接=14/请求=26 (新建率=54%) | 顺序段新建=1 突发段新建=13
+    dialgate_baseline_test.go:101: 基线[gated(tuned+拨号门)]: 新建连接=8/请求=26 (新建率=31%) | 顺序段新建=1 突发段新建=7
+    dialgate_baseline_test.go:106: tuned pool must dial strictly less than default: 14 vs 12
+2026/12/08 10:43:51 http: TLS handshake error from 127.0.0.1:53267: remote error: tls: bad certificate
+FAIL
+FAIL	reasonix/internal/provider	106.324s
+FAIL
