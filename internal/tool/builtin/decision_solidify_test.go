@@ -190,3 +190,126 @@ func TestDecisionSolidifyWriteValidationAndUnavailable(t *testing.T) {
 		t.Fatal("unwired tool must report unavailable")
 	}
 }
+
+// TestDecisionSolidifyMetaCountRecomputesAfterMerge 覆盖 meta.solidifiedCount
+// 从「旧计数 + 新增条数」改为「写后扫正文重算」的核心行为：有人工合并
+// （两条并成一条、被合并方降为无场景/决策 bullet 的占位条目）后，计数必须
+// 反映合并后的有效条目数，而不是继续累加。
+func TestDecisionSolidifyMetaCountRecomputesAfterMerge(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "decision-patterns.md")
+	tl := NewDecisionSolidifyTool(fakeSolidifySource{}, path, 5, false)
+	for i := 0; i < 3; i++ {
+		if _, err := tl.Execute(context.Background(), writeArgs("write", map[string]string{
+			"scene": "s", "decision": "d", "reason": "r", "source": "src",
+		})); err != nil {
+			t.Fatalf("write %d: %v", i, err)
+		}
+	}
+	meta := readSolidifyMeta(t, path)
+	if meta.SolidifiedCount != 3 {
+		t.Fatalf("after 3 writes meta.solidifiedCount must be 3, got %d", meta.SolidifiedCount)
+	}
+
+	// 人工合并：把 DP-0002 的场景/决策并进 DP-0001，DP-0002 降为占位条目
+	// （只剩「- 本条已并入」bullet，没有「- 场景」/「- 决策」）。有效条目从 3 变 2。
+	body := readSolidifyBody(t, path)
+	merged := strings.Replace(body,
+		"## DP-0002（",
+		"## DP-0002（2026-12-08 被合并进 DP-0001）\n- 本条已并入 DP-0001\n- superseded_by：DP-0001\n\n## DP-0002X（",
+		1)
+	if merged == body {
+		t.Fatalf("merge fixture must rewrite the DP-0002 heading, got:\n%s", body)
+	}
+	// 抹掉被合并条目的场景/决策 bullet，使其不进入有效计数。
+	merged = stripSceneDecisionBullets(merged, "DP-0002X")
+	if err := os.WriteFile(path, []byte(merged), 0o644); err != nil {
+		t.Fatal(err)
+	}
+
+	// 再固化一条 ⇒ 有效条目应为 2（合并后）+ 1（新写）= 3。
+	// 若沿用旧的累加实现，meta 会从 3 起累加得 4 —— 偏大 1 = 被合并掉的条数。
+	if _, err := tl.Execute(context.Background(), writeArgs("write", map[string]string{
+		"scene": "s", "decision": "d", "reason": "r", "source": "src",
+	})); err != nil {
+		t.Fatalf("write after merge: %v", err)
+	}
+	meta = readSolidifyMeta(t, path)
+	if meta.SolidifiedCount != 3 {
+		t.Fatalf("after merge(3→2)+1 write meta.solidifiedCount must be 3, got %d\n%s",
+			meta.SolidifiedCount, readSolidifyBody(t, path))
+	}
+	if got := effectiveDecisionPatternCount(readSolidifyBody(t, path)); got != 3 {
+		t.Fatalf("effectiveDecisionPatternCount must agree with meta: count=%d meta=%d",
+			got, meta.SolidifiedCount)
+	}
+}
+
+// TestDecisionSolidifyMetaCountIgnoresPlaceholderEntries 是上一条的对偶用例：
+// 占位条目（有标题但无场景/决策 bullet）不得被计入 solidifiedCount。
+// 破坏即红 —— 若计数逻辑退化为「数标题」，此用例必须失败。
+func TestDecisionSolidifyMetaCountIgnoresPlaceholderEntries(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "decision-patterns.md")
+	tl := NewDecisionSolidifyTool(fakeSolidifySource{}, path, 5, false)
+	if _, err := tl.Execute(context.Background(), writeArgs("write", map[string]string{
+		"scene": "s", "decision": "d", "reason": "r", "source": "src",
+	})); err != nil {
+		t.Fatalf("write: %v", err)
+	}
+	body := readSolidifyBody(t, path)
+	withPlaceholder := body + "\n## DP-0099（2026-12-08 被合并进 DP-0001）\n- 本条已并入 DP-0001\n- superseded_by：DP-0001\n"
+	if err := os.WriteFile(path, []byte(withPlaceholder), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if got := effectiveDecisionPatternCount(withPlaceholder); got != 1 {
+		t.Fatalf("placeholder entry must not be counted, got %d (want 1)", got)
+	}
+	if _, err := tl.Execute(context.Background(), writeArgs("write", map[string]string{
+		"scene": "s", "decision": "d", "reason": "r", "source": "src",
+	})); err != nil {
+		t.Fatalf("write after placeholder: %v", err)
+	}
+	meta := readSolidifyMeta(t, path)
+	if meta.SolidifiedCount != 2 {
+		t.Fatalf("placeholder must not inflate meta count: got %d (want 2)\n%s",
+			meta.SolidifiedCount, readSolidifyBody(t, path))
+	}
+}
+
+// readSolidifyBody 读取固化文件正文。
+func readSolidifyBody(t *testing.T, path string) string {
+	t.Helper()
+	raw, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return string(raw)
+}
+
+// readSolidifyMeta 读取固化文件尾部的 meta 游标行。
+func readSolidifyMeta(t *testing.T, path string) decisionPatternMeta {
+	t.Helper()
+	body := readSolidifyBody(t, path)
+	if !strings.Contains(body, decisionSolidifyMetaMark) {
+		t.Fatalf("meta comment line missing in:\n%s", body)
+	}
+	return parseDecisionMetaLine(body)
+}
+
+// stripSceneDecisionBullets 移除指定条目下的「- 场景」/「- 决策」bullet，
+// 把它降级成注入链不认的占位条目。
+func stripSceneDecisionBullets(body, id string) string {
+	lines := strings.Split(body, "\n")
+	out := make([]string, 0, len(lines))
+	inTarget := false
+	for _, line := range lines {
+		trimmed := strings.TrimSpace(line)
+		if strings.HasPrefix(trimmed, "## ") {
+			inTarget = strings.Contains(trimmed, id+"（") || strings.Contains(trimmed, id+" ")
+		}
+		if inTarget && (strings.HasPrefix(trimmed, "- 场景") || strings.HasPrefix(trimmed, "- 决策")) {
+			continue
+		}
+		out = append(out, line)
+	}
+	return strings.Join(out, "\n")
+}
