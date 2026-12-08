@@ -83,6 +83,7 @@ import { HelpMenuButton } from "./components/HelpMenuButton";
 import { ghIssueComposerPrompt } from "./lib/helpMenu";
 import { runExportLogs, type ExportLogsRunState } from "./lib/exportLogs";
 import { WorkflowPanelBoundary } from "./components/WorkflowPanelBoundary";
+import { BeaconUsagePanelSignals } from "./components/BeaconUsagePanelSignals";
 // tl1456：资源管理器面板（命令面板 → 工具与诊断）。直接 import——组件轻
 //（无图表库/无独立 store），不值得为一次 palette 入口切 lazy chunk。
 import { ResourcePanel } from "./components/ResourcePanel";
@@ -3686,6 +3687,9 @@ export default function App() {
       }
       setRightDockMode(mode);
       saveRightDockMode(mode, activeWorkspaceRoot);
+      // tl2122: anonymous usage signal (id + count only, default-off on the Go
+      // side). Dynamic import keeps this call site out of the initial chunk.
+      void import("./lib/beaconUsageTelemetry").then(({ noteDockTab }) => noteDockTab(mode)).catch(() => {});
       let nextMaximized = workspacePanelMaximized;
       if (mode === "context") {
         nextMaximized = false;
@@ -7880,6 +7884,16 @@ export default function App() {
       {resourcePanelOpen && (
         <ResourcePanel open onClose={() => setResourcePanelOpen(false)} />
       )}
+
+      {/* tl2122: anonymous usage signal for the tasklist / resource overlay
+          panels (id + count only, default-off on the Go side). Mount-gated so
+          the dynamic import rides the same lazy path as the panel itself. */}
+      <BeaconUsagePanelSignals
+        tasklistOpen={tasklistPanelOpen}
+        resourceOpen={resourcePanelOpen}
+        workflowOpen={workflowPanelOpen}
+        sessionWallOpen={sessionWallOpen}
+      />
 
       <ShortcutsCheatsheet
         open={shortcutsOpen}
