@@ -31,7 +31,7 @@ func (c effortCompactionCtrl) CompactionRunning() bool { return c.running }
 
 func TestEffortForTabDuringCompactionServesCacheWithoutNotice(t *testing.T) {
 	f := newEffortFetchFixture(t)
-	f.app.effortReadStub = func(string) EffortInfo { return effortInfoFor("high") }
+	f.app.effortFetch.ReadStub = func(string) EffortInfo { return effortInfoFor("high") }
 	if got := f.app.EffortForTab(f.tab.ID); got.Current != "high" {
 		t.Fatalf("priming read current = %q, want high", got.Current)
 	}
@@ -40,16 +40,16 @@ func TestEffortForTabDuringCompactionServesCacheWithoutNotice(t *testing.T) {
 	// 会走有界读并被挂死源拖到超时 → 缓存回退 + notice；有 tl1702 时同步
 	// 刷新被整个跳过。
 	f.tab.Ctrl = effortCompactionCtrl{stubSessionAPI{}, true}
-	f.app.effortStaleServeAgeOverride = time.Millisecond
+	f.app.effortFetch.StaleServeAgeOverride = time.Millisecond
 	time.Sleep(5 * time.Millisecond)
-	f.app.effortReadStub = func(string) EffortInfo {
+	f.app.effortFetch.ReadStub = func(string) EffortInfo {
 		time.Sleep(2 * time.Second) // 挂死源：有界读必超时；压缩分支根本不调它
 		return effortInfoFor("low")
 	}
 
 	started := time.Now()
 	got := f.app.EffortForTab(f.tab.ID)
-	if elapsed := time.Since(started); elapsed >= f.app.effortReadLimit() {
+	if elapsed := time.Since(started); elapsed >= f.app.effortFetch.ReadLimit() {
 		t.Fatalf("EffortForTab took %s during compaction, want an instant cache serve", elapsed)
 	}
 	if got.Current != "high" {
@@ -61,14 +61,14 @@ func TestEffortForTabDuringCompactionServesCacheWithoutNotice(t *testing.T) {
 func TestEffortForTabDuringCompactionColdCacheServesDefaultWithoutNotice(t *testing.T) {
 	f := newEffortFetchFixture(t)
 	f.tab.Ctrl = effortCompactionCtrl{stubSessionAPI{}, true}
-	f.app.effortReadStub = func(string) EffortInfo {
+	f.app.effortFetch.ReadStub = func(string) EffortInfo {
 		time.Sleep(2 * time.Second)
 		return effortInfoFor("high")
 	}
 
 	started := time.Now()
 	got := f.app.EffortForTab(f.tab.ID)
-	if elapsed := time.Since(started); elapsed >= f.app.effortReadLimit() {
+	if elapsed := time.Since(started); elapsed >= f.app.effortFetch.ReadLimit() {
 		t.Fatalf("EffortForTab took %s on a cold cache during compaction, want an instant default", elapsed)
 	}
 	if got.Supported {
@@ -83,7 +83,7 @@ func TestEffortForTabDuringCompactionColdCacheServesDefaultWithoutNotice(t *test
 func TestEffortForTabAfterCompactionReadsNormally(t *testing.T) {
 	f := newEffortFetchFixture(t)
 	f.tab.Ctrl = effortCompactionCtrl{stubSessionAPI{}, true}
-	f.app.effortReadStub = func(string) EffortInfo { return effortInfoFor("low") }
+	f.app.effortFetch.ReadStub = func(string) EffortInfo { return effortInfoFor("low") }
 	if got := f.app.EffortForTab(f.tab.ID); got.Supported {
 		t.Fatalf("cold-cache compaction read = %+v, want the unsupported default", got)
 	}
@@ -91,9 +91,9 @@ func TestEffortForTabAfterCompactionReadsNormally(t *testing.T) {
 	// 压缩结束：正常路径恢复。fast path 过期绕开后台 refresh 可能已落的
 	// 缓存，直接读源的新值。
 	f.tab.Ctrl = effortCompactionCtrl{stubSessionAPI{}, false}
-	f.app.effortStaleServeAgeOverride = time.Millisecond
+	f.app.effortFetch.StaleServeAgeOverride = time.Millisecond
 	time.Sleep(5 * time.Millisecond)
-	f.app.effortReadStub = func(string) EffortInfo { return effortInfoFor("high") }
+	f.app.effortFetch.ReadStub = func(string) EffortInfo { return effortInfoFor("high") }
 	got := f.app.EffortForTab(f.tab.ID)
 	if got.Current != "high" {
 		t.Fatalf("post-compaction current = %q, want the fresh high from the normal path", got.Current)

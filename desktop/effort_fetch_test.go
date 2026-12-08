@@ -9,6 +9,7 @@ import (
 	"testing"
 	"time"
 
+	"reasonix/desktop/internal/desktop/effort"
 	"reasonix/internal/event"
 )
 
@@ -26,7 +27,7 @@ func newEffortFetchFixture(t *testing.T) *effortFetchFixture {
 	t.Helper()
 	app := NewApp()
 	app.ctx = context.Background()
-	app.effortReadLimitOverride = 100 * time.Millisecond
+	app.effortFetch.ReadLimitOverride = 100 * time.Millisecond
 	tab := &WorkspaceTab{
 		ID:          "tab_effort_fetch",
 		Scope:       "global",
@@ -44,7 +45,7 @@ func newEffortFetchFixture(t *testing.T) *effortFetchFixture {
 			f.notice <- e
 		}
 	}))
-	t.Cleanup(func() { app.effortReadStub = nil })
+	t.Cleanup(func() { app.effortFetch.ReadStub = nil })
 	return f
 }
 
@@ -66,30 +67,30 @@ func TestEffortReadBreakdownLogThreshold(t *testing.T) {
 	slog.SetDefault(slog.New(slog.NewJSONHandler(&buf, nil)))
 	t.Cleanup(func() { slog.SetDefault(prev) })
 
-	logEffortReadBreakdown(effortReadBreakdown{
-		tabID:     "tab_threshold",
-		total:     100 * time.Millisecond,
-		reconcile: 90 * time.Millisecond,
-		snapshot:  10 * time.Millisecond,
+	effort.LogReadBreakdown(effort.Breakdown{
+		TabID:     "tab_threshold",
+		Total:     100 * time.Millisecond,
+		Reconcile: 90 * time.Millisecond,
+		Snapshot:  10 * time.Millisecond,
 	})
 	if buf.Len() != 0 {
 		t.Fatalf("breakdown logged below threshold: %s", buf.String())
 	}
 
-	logEffortReadBreakdown(effortReadBreakdown{
-		tabID:            "tab_threshold",
-		total:            200 * time.Millisecond,
-		reconcile:        190 * time.Millisecond,
-		memo:             40 * time.Millisecond,
-		walk:             150 * time.Millisecond,
-		memoHit:          false,
-		snapshot:         10 * time.Millisecond,
-		snapshotWait:     3 * time.Millisecond,
-		snapshotStat:     4 * time.Millisecond,
-		snapshotLoad:     3 * time.Millisecond,
-		resolve:          0,
-		snapshotReloaded: false,
-		afterTimeout:     true,
+	effort.LogReadBreakdown(effort.Breakdown{
+		TabID:            "tab_threshold",
+		Total:            200 * time.Millisecond,
+		Reconcile:        190 * time.Millisecond,
+		Memo:             40 * time.Millisecond,
+		Walk:             150 * time.Millisecond,
+		MemoHit:          false,
+		Snapshot:         10 * time.Millisecond,
+		SnapshotWait:     3 * time.Millisecond,
+		SnapshotStat:     4 * time.Millisecond,
+		SnapshotLoad:     3 * time.Millisecond,
+		Resolve:          0,
+		SnapshotReloaded: false,
+		AfterTimeout:     true,
 	})
 	line := buf.String()
 	if !strings.Contains(line, "effort read breakdown") {
@@ -161,7 +162,7 @@ func (f *effortFetchFixture) assertNoNotice(t *testing.T) {
 // fallback leaves a notice behind.
 func TestEffortForTabTimeoutServesCachedValue(t *testing.T) {
 	f := newEffortFetchFixture(t)
-	f.app.effortReadStub = func(string) EffortInfo { return effortInfoFor("high") }
+	f.app.effortFetch.ReadStub = func(string) EffortInfo { return effortInfoFor("high") }
 	if got := f.app.EffortForTab(f.tab.ID); got.Current != "high" {
 		t.Fatalf("priming read current = %q, want high", got.Current)
 	}
@@ -169,7 +170,7 @@ func TestEffortForTabTimeoutServesCachedValue(t *testing.T) {
 	// Task 1161: the source hangs far beyond the (shortened) cap, but the
 	// cache entry is fresh and its inputs unchanged — the read must not wait
 	// at all.
-	f.app.effortReadStub = func(string) EffortInfo {
+	f.app.effortFetch.ReadStub = func(string) EffortInfo {
 		time.Sleep(2 * time.Second)
 		return effortInfoFor("low")
 	}
@@ -179,7 +180,7 @@ func TestEffortForTabTimeoutServesCachedValue(t *testing.T) {
 	if got.Current != "high" {
 		t.Fatalf("fast-path current = %q, want cached high", got.Current)
 	}
-	if elapsed >= f.app.effortReadLimit() {
+	if elapsed >= f.app.effortFetch.ReadLimit() {
 		t.Fatalf("EffortForTab took %s with a servable cache entry, want an instant serve", elapsed)
 	}
 	f.assertNoNotice(t)
@@ -187,7 +188,7 @@ func TestEffortForTabTimeoutServesCachedValue(t *testing.T) {
 	// Expire the fast path: the same hung source now hits the task-421
 	// bounded fetch, which serves the cached value within the cap, with
 	// notice.
-	f.app.effortStaleServeAgeOverride = time.Millisecond
+	f.app.effortFetch.StaleServeAgeOverride = time.Millisecond
 	time.Sleep(5 * time.Millisecond)
 	started = time.Now()
 	got = f.app.EffortForTab(f.tab.ID)
@@ -206,7 +207,7 @@ func TestEffortForTabTimeoutServesCachedValue(t *testing.T) {
 // block, and never fabricate a supported level.
 func TestEffortForTabTimeoutWithoutCacheServesDefault(t *testing.T) {
 	f := newEffortFetchFixture(t)
-	f.app.effortReadStub = func(string) EffortInfo {
+	f.app.effortFetch.ReadStub = func(string) EffortInfo {
 		time.Sleep(2 * time.Second)
 		return effortInfoFor("high")
 	}
@@ -235,7 +236,7 @@ func TestEffortForTabTimeoutWithoutCacheServesDefault(t *testing.T) {
 // synchronous read still tracks the source.
 func TestEffortForTabNormalReadRefreshesCache(t *testing.T) {
 	f := newEffortFetchFixture(t)
-	f.app.effortReadStub = func(string) EffortInfo { return effortInfoFor("low") }
+	f.app.effortFetch.ReadStub = func(string) EffortInfo { return effortInfoFor("low") }
 	if got := f.app.EffortForTab(f.tab.ID); got.Current != "low" {
 		t.Fatalf("first read current = %q, want low", got.Current)
 	}
@@ -243,8 +244,8 @@ func TestEffortForTabNormalReadRefreshesCache(t *testing.T) {
 
 	// Source moves; with the fast path expired the synchronous read must
 	// serve the new value (and re-prime the cache with it)...
-	f.app.effortReadStub = func(string) EffortInfo { return effortInfoFor("high") }
-	f.app.effortStaleServeAgeOverride = time.Millisecond
+	f.app.effortFetch.ReadStub = func(string) EffortInfo { return effortInfoFor("high") }
+	f.app.effortFetch.StaleServeAgeOverride = time.Millisecond
 	time.Sleep(5 * time.Millisecond)
 	if got := f.app.EffortForTab(f.tab.ID); got.Current != "high" {
 		t.Fatalf("second read current = %q, want fresh high", got.Current)
@@ -256,8 +257,8 @@ func TestEffortForTabNormalReadRefreshesCache(t *testing.T) {
 	// fresh and unchanged), so it serves the cached high instantly while the
 	// single-flight background refresh recomputes; once it lands, the cache
 	// holds low and the next read serves it.
-	f.app.effortStaleServeAgeOverride = 0 // restore the production window
-	f.app.effortReadStub = func(string) EffortInfo {
+	f.app.effortFetch.StaleServeAgeOverride = 0 // restore the production window
+	f.app.effortFetch.ReadStub = func(string) EffortInfo {
 		time.Sleep(2 * time.Second)
 		return effortInfoFor("low")
 	}
@@ -273,12 +274,12 @@ func TestEffortForTabNormalReadRefreshesCache(t *testing.T) {
 
 	deadline := time.Now().Add(5 * time.Second)
 	for time.Now().Before(deadline) {
-		if cached, _, ok := f.app.cachedEffortForTab(f.tab.ID); ok && cached.Current == "low" {
+		if cached, _, ok := f.app.effortFetch.CachedEffortForTab(f.tab.ID); ok && cached.Current == "low" {
 			break
 		}
 		time.Sleep(20 * time.Millisecond)
 	}
-	f.app.effortReadStub = func(string) EffortInfo { return effortInfoFor("low") }
+	f.app.effortFetch.ReadStub = func(string) EffortInfo { return effortInfoFor("low") }
 	if got := f.app.EffortForTab(f.tab.ID); got.Current != "low" {
 		t.Fatalf("post-refresh current = %q, want the refreshed low", got.Current)
 	}
@@ -291,7 +292,7 @@ func TestEffortForTabNormalReadRefreshesCache(t *testing.T) {
 // pre-switch cached one (that would read as "the switch did not take").
 func TestEffortForTabFreshCacheInvalidatedByEffortSwitch(t *testing.T) {
 	f := newEffortFetchFixture(t)
-	f.app.effortReadStub = func(string) EffortInfo { return effortInfoFor("high") }
+	f.app.effortFetch.ReadStub = func(string) EffortInfo { return effortInfoFor("high") }
 	if got := f.app.EffortForTab(f.tab.ID); got.Current != "high" {
 		t.Fatalf("priming read current = %q, want high", got.Current)
 	}
@@ -300,7 +301,7 @@ func TestEffortForTabFreshCacheInvalidatedByEffortSwitch(t *testing.T) {
 	f.app.mu.Lock()
 	f.tab.Effort = &low
 	f.app.mu.Unlock()
-	f.app.effortReadStub = func(string) EffortInfo { return effortInfoFor("low") }
+	f.app.effortFetch.ReadStub = func(string) EffortInfo { return effortInfoFor("low") }
 
 	served := make(chan EffortInfo, 1)
 	go func() { served <- f.app.EffortForTab(f.tab.ID) }()
@@ -320,14 +321,14 @@ func TestEffortForTabFreshCacheInvalidatedByEffortSwitch(t *testing.T) {
 // flight spawn ONE background recompute, not N.
 func TestEffortForTabStaleServeSingleFlightsRefresh(t *testing.T) {
 	f := newEffortFetchFixture(t)
-	f.app.effortReadStub = func(string) EffortInfo { return effortInfoFor("high") }
+	f.app.effortFetch.ReadStub = func(string) EffortInfo { return effortInfoFor("high") }
 	if got := f.app.EffortForTab(f.tab.ID); got.Current != "high" {
 		t.Fatalf("priming read current = %q, want high", got.Current)
 	}
 
 	var refreshes atomic.Int32
 	release := make(chan struct{})
-	f.app.effortReadStub = func(string) EffortInfo {
+	f.app.effortFetch.ReadStub = func(string) EffortInfo {
 		refreshes.Add(1)
 		<-release
 		return effortInfoFor("low")
@@ -358,13 +359,13 @@ const effortFastServeReadBudgetMs = 1000
 // as a degradation notice instead of a normal serve).
 func TestEffortSwitchTenReadsAllUnderBudget(t *testing.T) {
 	f := newEffortFetchFixture(t)
-	f.app.effortReadLimitOverride = 2 * time.Second
-	f.app.effortReadStub = func(string) EffortInfo { return effortInfoFor("high") }
+	f.app.effortFetch.ReadLimitOverride = 2 * time.Second
+	f.app.effortFetch.ReadStub = func(string) EffortInfo { return effortInfoFor("high") }
 	if got := f.app.EffortForTab(f.tab.ID); got.Current != "high" {
 		t.Fatalf("priming read current = %q, want high", got.Current)
 	}
 
-	f.app.effortReadStub = func(string) EffortInfo {
+	f.app.effortFetch.ReadStub = func(string) EffortInfo {
 		time.Sleep(3 * time.Second) // memo-miss + slow reconcile-walk shape
 		return effortInfoFor("low")
 	}

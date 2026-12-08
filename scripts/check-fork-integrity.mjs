@@ -543,8 +543,9 @@ export const CHECKS = [
   // 任务421 switch-tab ancillary effort 补取止血：EffortForTab 必须经超时上限+缓存兜底包装，
   // 直读函数不得被 binding 面直接调用。锚点锁「包装入口 + 上限常量 + 三态测试」，
   // 上游 merge 若把 EffortForTab 还原成直读（无上限），7-15s 坏样本会无声复发。
-  { feature: "任务421 effort 补取超时上限+缓存兜底（入口包装）", file: "desktop/effort_fetch.go", patterns: ["effortReadTimeout = 2 * time.Second", "func (a *App) EffortForTab(tabID string) EffortInfo", "serving cached value"] },
-  { feature: "任务421 直读函数让位包装（app.go 不再直连 binding）", file: "desktop/app_effort.go", patterns: ["func (a *App) effortForTabDirect(tabID string) EffortInfo"] },
+  { feature: "任务421 effort 补取超时上限+缓存兜底（tl2087 域迁：机器本体 internal/desktop/effort/fetch.go，壳留根）", file: "desktop/internal/desktop/effort/fetch.go", patterns: ["readTimeout = 2 * time.Second", "serving cached value"] },
+  { feature: "任务421 读机器绑定壳留根（tl2087）", file: "desktop/effort_fetch.go", patterns: ["func (a *App) EffortForTab(tabID string) EffortInfo"] },
+  { feature: "任务421 直读函数让位包装（app.go 不再直连 binding；tl2087 映射核迁 effort.InfoForEntry）", file: "desktop/app_effort.go", patterns: ["func (a *App) effortForTabDirect(tabID string) EffortInfo"] },
   { feature: "任务421 三态测试（超时兜底/冷缓存缺省/正常刷新）", file: "desktop/effort_fetch_test.go", patterns: ["TestEffortForTabTimeoutServesCachedValue", "TestEffortForTabTimeoutWithoutCacheServesDefault", "TestEffortForTabNormalReadRefreshesCache"] },
   // tl1526（2026-11-09 17:06 卡死定案三刀）：canonical 解析降级先行（fast-fail
   // 窗口+后台补解析）、目录扫描身份键有界+缓存（逐组件 CreateFile 风暴消音）、
@@ -563,7 +564,7 @@ export const CHECKS = [
   // effort_fast_path_active_turn_test.go）；该文件未进主线，本块按本分支实际文件名
   // 携入并扩展 model 侧，后并线时二选一保留。
   { feature: "任务334 agent 侧 per-request effort 覆盖（词表门+请求侧读取+拒绝留痕）", file: "internal/agent/effort_override.go", patterns: ["func (a *Agent) SetSessionEffortOverride(level string) bool", "func (a *Agent) effortOverrideForRequest() string", "provider-not-effort-varying"] },
-  { feature: "任务334 desktop 侧 effort fast path 分派（fast-per-request 接缝）", file: "desktop/app_effort.go", patterns: ["SetSessionEffortOverride(string) bool"] },
+  { feature: "任务334 desktop 侧 effort fast path 分派（fast-per-request 接缝；tl2087 域迁 switch.go）", file: "desktop/internal/desktop/effort/switch.go", patterns: ["SetSessionEffortOverride(string) bool"] },
   { feature: "任务148 agent 侧 per-request model 覆盖（602 演进：家族门移除，仅目的地读取+拒绝留痕）", file: "internal/agent/model_override.go", patterns: ["func (a *Agent) SetSessionModelOverride(ref string, extras ModelOverrideExtras) bool", "func (a *Agent) providerForRequest() provider.Provider"] },
   { feature: "任务148 请求冻结捕获目的地（切换轮间生效、轮内不换线）", file: "internal/agent/sampling_request.go", patterns: ["func (s samplingRequest) destination(a *Agent) provider.Provider", "dest := a.providerForRequest()"] },
   { feature: "任务148 boot resolver 接缝（快路径构造与全量重建同形）", file: "internal/boot/boot.go", patterns: ["ModelResolver: resolveModelResolver(effectiveResolver, cfg, proxySpec)"] },
@@ -1204,7 +1205,7 @@ export const CHECKS = [
   // 会重新出现「需要人工核实」的交互卡——519 测试与锚会一起拦。
   { feature: "519 面板降级：无按钮/无 resolve 调用（前端测试钉死）", file: "desktop/frontend/src/__tests__/x3x4-autopilot-view-and-recovery-dismiss.test.ts", patterns: ["panel must not call the resolve action API (task 519)", "panel must not wire any per-call action (task 519)", "must no longer carry the review-interaction key"] },
   { feature: "519 记录行三语中性文案（不再出现「需要核实」标题）", file: "desktop/frontend/src/locales/zh.ts", patterns: ['"toolRecovery.title": "中断的工具调用记录"'] },
-  { feature: "X4 断点 A 初始构建补传 autopilot 三元组（tl2010e 字段导出换代）", file: "desktop/app_effort.go", patterns: ["Autopilot:                  tab.Autopilot", "AutopilotApprovalGrace:     tab.AutopilotApprovalGrace", "AutopilotAskTimeoutEnabled: tab.AutopilotAskTimeoutEnabled"] },
+  { feature: "X4 断点 A 初始构建补传 autopilot 三元组（tl2010e 字段导出换代；tl2087 装配面迁 effort_wiring.go）", file: "desktop/effort_wiring.go", patterns: ["Autopilot:                  tab.Autopilot", "AutopilotApprovalGrace:     tab.AutopilotApprovalGrace", "AutopilotAskTimeoutEnabled: tab.AutopilotAskTimeoutEnabled"] },
   { feature: "X4 断点 B 后端视图携带 autopilot（tl2010e 迁 tabcore 换代）", file: "desktop/internal/desktop/tabcore/types.go", patterns: ['if s.Autopilot {\n\t\treturn "autopilot"'] },
   { feature: "X4 断点 B 前端 normalize 放行 autopilot", file: "desktop/frontend/src/lib/types.ts", patterns: ['mode === "autopilot"'] },
   { feature: "X4 toggle 判据锚（preference/approval/applied 一行）", file: "desktop/app_modes.go", patterns: ["desktop: autopilot toggle"] },
@@ -1672,7 +1673,7 @@ export const CHECKS = [
   { feature: "tl1925 进程表 WS/RSS 平台口径与合计行", file: "desktop/frontend/src/components/ResourcePanel.tsx", patterns: ["resourcePanel.col.memoryWs", "resourcePanel.col.memoryRss", "res-row-total"] },
   { feature: "tl1925 上下文/64KB 同量纲刻度/缓存1位80-60 单源", file: "desktop/frontend/src/lib/contextPanelUtils.ts", patterns: ["export function resolveContextDisplayMetrics(", "export function cacheHitPercentTone(", "if (pct >= 60) return \"notice\""] },
   { feature: "tl1925 模型名三档 API（多斜杠保护+触发钮消歧）", file: "desktop/frontend/src/lib/modelRefLabel.ts", patterns: ["export function parseModelRef(", "export function formatModelRefFull(", "export function formatModelNameOnly(", "export function formatModelCompactTrigger("] },
-  { feature: "tl1925 设置页默认模型 effort 走 EffortMenuDomain", file: "desktop/app_effort.go", patterns: ["func desktopDefaultModelEffortDomain(", "config.EffortMenuDomain(entry)"] },
+  { feature: "tl1925 设置页默认模型 effort 走 EffortMenuDomain（tl2087 域迁 effort.DefaultModelDomain）", file: "desktop/internal/desktop/effort/domain.go", patterns: ["func DefaultModelDomain(", "config.EffortMenuDomain(entry)"] },
   { feature: "tl1925 选项 C 显示一致性防回退门禁接线", file: "desktop/frontend/scripts/check-all-parallel.mjs", patterns: ["check:display-consistency", "scripts/check-display-consistency.mjs"] },
 
   // ── tl1937 监控页规划——HeapInuseMB 指标呈现（双曲线 + 资源面板堆在用）──

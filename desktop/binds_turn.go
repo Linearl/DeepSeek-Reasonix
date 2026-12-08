@@ -1564,7 +1564,8 @@ func (a *App) submitToTabResult(tabID, input string, fromBridge, classifyManagem
 		if !fromBridge && a.botBridge != nil {
 			a.botBridge.ReclaimFromDesktop(tab.ID)
 		}
-		a.runEffortCommandForTab(tabID, trimmed)
+		// tl2087: /effort 命令处理随域迁 internal/desktop/effort（RunCommand）。
+		a.effortSwitcher().RunCommand(effortSwitchHost{effortFetchHost{a}}, tabID, trimmed)
 		return management, nil
 	}
 	if classifyManagement {

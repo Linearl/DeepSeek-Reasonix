@@ -35,17 +35,8 @@ type ModelInfo struct {
 	ProviderLabel string `json:"providerLabel,omitempty"`
 }
 
-type EffortInfo struct {
-	Options   []provider.ReasoningOption `json:"options,omitempty"`
-	Supported bool                       `json:"supported"`
-	Current   string                     `json:"current"`
-	Default   string                     `json:"default"`
-	Levels    []string                   `json:"levels"`
-	// AliasFold carries the MiMo identity mark (task effortfix2): display
-	// surfaces fold the four honest tiers only for this family — never by
-	// sniffing the vocabulary's shape.
-	AliasFold bool `json:"aliasFold,omitempty"`
-}
+// EffortInfo 在 tl2087 随 effort 域迁 internal/desktop/effort/views.go；
+// effort_shims.go 以 `=` 别名保根（桥契约与消费面裸名不变）。
 
 // Models flattens the configured providers into their (provider, model) pairs —
 // the switcher's options — marking the active one. A vendor with a `models` list

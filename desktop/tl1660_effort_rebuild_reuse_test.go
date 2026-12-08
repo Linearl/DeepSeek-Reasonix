@@ -57,25 +57,40 @@ func TestTL1660R2EffortReuseGateOffAndRoundTrip(t *testing.T) {
 // a refactor that drops the wiring fails here instead of silently paying the
 // 20261117 rediscovery tax again.
 func TestTL1660R2EffortRebuildReuseWiring(t *testing.T) {
-	src, err := os.ReadFile(filepath.Join("app_effort.go"))
+	// tl2087 壳-域分离：构建编排随域迁 internal/desktop/effort/switch.go；
+	// 复用池的转发链留根 effort_wiring.go（ AcquireRuntimeAssemblyForRoot →
+	// a.acquireRuntimeAssembly(runtimeAssemblyKeyForTab(...))）。
+	src, err := os.ReadFile(filepath.Join("internal", "desktop", "effort", "switch.go"))
 	if err != nil {
 		t.Fatal(err)
 	}
 	for _, needle := range []string{
 		"boot.BuildWithAssembly(",
-		"a.acquireRuntimeAssembly(runtimeAssemblyKeyForTab(snap.WorkspaceRoot))",
-		"a.storeRuntimeAssembly(runtimeAssemblyKeyForTab(snap.WorkspaceRoot), assembly)",
+		"h.AcquireRuntimeAssemblyForRoot(snap.WorkspaceRoot)",
+		"h.StoreRuntimeAssemblyForRoot(snap.WorkspaceRoot, assembly)",
 		"boot.RuntimeReload{",
 		"boot.FullReusePlan()",
 	} {
 		if !strings.Contains(string(src), needle) {
-			t.Fatalf("effort rebuild reuse wiring lost: %q not found in app_effort.go", needle)
+			t.Fatalf("effort rebuild reuse wiring lost: %q not found in effort/switch.go", needle)
 		}
 	}
 	// The gate still flows through the pool helpers — the switch itself is
 	// never read directly in the effort chain.
 	if strings.Contains(string(src), "ExperimentalRuntimeReuse") {
 		t.Fatal("effort chain reads the gate directly instead of via the pool helpers")
+	}
+	wiring, err := os.ReadFile(filepath.Join("effort_wiring.go"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, needle := range []string{
+		"a.acquireRuntimeAssembly(runtimeAssemblyKeyForTab(workspaceRoot))",
+		"a.storeRuntimeAssembly(runtimeAssemblyKeyForTab(workspaceRoot), assembly)",
+	} {
+		if !strings.Contains(string(wiring), needle) {
+			t.Fatalf("effort rebuild reuse pool forwarding lost: %q not found in effort_wiring.go", needle)
+		}
 	}
 }
 
@@ -84,7 +99,8 @@ func TestTL1660R2EffortRebuildReuseWiring(t *testing.T) {
 // stage timings only the build interior, so the resume/swap half of a slow
 // effort switch was attributable only by subtraction across two logs.
 func TestTL1660R3BuildSegmentLineWired(t *testing.T) {
-	src, err := os.ReadFile(filepath.Join("app_effort.go"))
+	// tl2087 壳-域分离：分段线随域迁 effort/switch.go。
+	src, err := os.ReadFile(filepath.Join("internal", "desktop", "effort", "switch.go"))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -93,7 +109,7 @@ func TestTL1660R3BuildSegmentLineWired(t *testing.T) {
 		`"build_ms"`,
 	} {
 		if !strings.Contains(string(src), needle) {
-			t.Fatalf("effort rebuild segment line lost: %q not found in app_effort.go", needle)
+			t.Fatalf("effort rebuild segment line lost: %q not found in effort/switch.go", needle)
 		}
 	}
 }

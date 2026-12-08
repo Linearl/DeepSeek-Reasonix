@@ -18,6 +18,7 @@ import (
 
 	"reasonix/desktop/internal/desktop/appstate"
 	"reasonix/desktop/internal/desktop/botapp"
+	"reasonix/desktop/internal/desktop/effort"
 	"reasonix/desktop/internal/desktop/procutil"
 	"reasonix/desktop/internal/desktop/session"
 	"reasonix/desktop/internal/desktop/topic"
@@ -70,26 +71,17 @@ type App struct {
 	pendingCrashReports       []string
 	pendingCrashSnapshotTaken bool
 
-	// Task 421: bounded effort re-fetch (see effort_fetch.go). effortCache
-	// holds the last completed EffortInfo per tab ID ("" = the active-tab
-	// form) so a read that blows the timeout serves this instead of stalling
-	// the switch-tab ancillary batch. Display data only. Task 1161: entries
-	// whose tab-state fingerprint still matches and that are young enough
-	// also serve the fast path (freshCachedEffortForTab) while a single-
-	// flight background refresh (effortRefreshing) recomputes. The stub, the
-	// limit overrides and reconcileReadProbe are test-only
-	// (catalogReconcileHook convention: set before concurrent calls,
-	// zero/nil in production). Task 639: reconcileReadProbe fires right
-	// before the effort read path runs a real session reconcile, so tests
-	// can count reconcile executions behind the tab memo.
-	effortReadStub              func(tabID string) EffortInfo
-	effortReadLimitOverride     time.Duration
-	effortStaleServeAgeOverride time.Duration
-	effortCacheMu               sync.Mutex
-	effortCache                 map[string]effortCacheEntry
-	effortRefreshMu             sync.Mutex
-	effortRefreshing            map[string]bool
-	reconcileReadProbe          func(tabID string)
+	// tl2087: effort 域机器句柄（internal/desktop/effort）。读缓存/
+	// stale-serve/超时状态在 Fetcher，异步重建合并状态在 Switcher——原
+	// effortCache/effortRefreshing/override/stub 字段随机器整体迁域，根侧只留
+	// 句柄（NewApp 装配；&App{} 测试字面量经壳的懒初始化兜底）。
+	// reconcileReadProbe 是 test-only（catalogReconcileHook convention: set
+	// before concurrent calls, nil in production）。Task 639: 它在 effort 读
+	// 路径跑真 session reconcile 前触发，供测试在 tab memo 后面数 reconcile
+	// 执行次数。
+	effortFetch        *effort.Fetcher
+	effortSwitch       *effort.Switcher
+	reconcileReadProbe func(tabID string)
 
 	// Task 889: in-flight effort-read phase trail (effort_phase_trail.go);
 	// observability only, no verdict or fallback reads it.
@@ -100,8 +92,8 @@ type App struct {
 	// fields per tab ID ("" = the active-tab form) so a read that blows the
 	// timeout serves them instead of stalling the switch-tab ancillary batch.
 	// Display data only. The stub and the limit override are test-only
-	// (effortReadStub convention: set before concurrent calls, zero/nil in
-	// production).
+	// (effort Fetcher.ReadStub convention: set before concurrent calls,
+	// zero/nil in production).
 	contextUsageReadStub          func(ctrl control.SessionAPI) contextUsageCompute
 	contextUsageReadLimitOverride time.Duration
 	contextUsageCacheMu           sync.Mutex
@@ -314,15 +306,9 @@ type App struct {
 	// could not refresh because the session lease was held by another process.
 	deferredRebuild deferredRebuildState
 
-	// asyncEffort tracks tabs whose effort switch took the fallback rebuild
-	// path (tl1388): the rebuild runs on a background goroutine so the
-	// SetEffortForTab call returns at once and the composer never freezes.
-	// Entries are added when a switch spawns the goroutine and removed when it
-	// exits; a switch arriving mid-rebuild coalesces onto the running
-	// goroutine (latest level wins). Same lazy-init contract as
-	// foregroundSubagents: guarded by its own mutex, never held with a.Mu.
-	asyncEffortMu      sync.Mutex
-	asyncEffortRebuild map[string]*appstate.AsyncEffortRebuildState
+	// tl2087: asyncEffort 合并簿记（tl1388 语义：switch 中途到达合流到在跑
+	// goroutine，latest level wins）随切换状态机迁 internal/desktop/effort 的
+	// Switcher.pending，根侧不再持字段（原 asyncEffortMu/asyncEffortRebuild）。
 
 	// collabParkWaiters tracks the per-tab deferred-park goroutines (task 738):
 	// collaboration stand-up tabs whose park attempt raced the async controller
