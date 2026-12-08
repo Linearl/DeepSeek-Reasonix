@@ -915,6 +915,149 @@ func migrateLoadRepairedPrefixHash(st *CompactionState, current, preRepair []pro
 	return true
 }
 
+// migrateGraftedPrependedPrefixHash (tl2106) gives the pre-repair-merge
+// prepend a legitimate consumer-side migration lane, symmetric to the other
+// migrate* lanes. GraftSessionExternalPrefix prepends the displaced backup
+// chain onto the transcript head right after the identity preamble
+// (graftPrefixOntoLines inserts at leadingSystemLineCount) — the sealed
+// covered-prefix hash can then never match again (the prefix now STARTS with
+// the grafted history), so first-load verification failed hash_mismatch and
+// the body dropped to a full-history rebuild: the 新17 20261208 incident's
+// 3.25M-token billed fallback and the compaction failures that ended the
+// session. When the per-message corpus PROVES the old covered history is
+// intact inside the merged transcript (byte-identical through the exact
+// fingerprint pipeline, just shifted past the grafted block), re-anchoring
+// the fold to the merged transcript is safe — the summary still describes
+// exactly the content it was written for.
+//
+// The gates are deliberately strict (fail-closed against real rewrites):
+//  1. Corpus gate — the tl1651 per-message corpus must exist; a legacy
+//     sidecar without it cannot prove anything.
+//  2. System-preamble gate — the merged transcript's leading system slots
+//     must fingerprint identically against the corpus. The graft preserves
+//     system lines byte-for-byte, so any difference means the head was
+//     rewritten by something else and migration refuses.
+//  3. Shift gate — the corpus's non-system covered slots must appear
+//     CONTIGUOUSLY (slot-for-slot equal) somewhere strictly after the system
+//     block, with at least one pipeline slot of grafted history before them.
+//     A matched region that does not grow the covered count is not a prepend
+//     shape; it belongs to the other lanes.
+//  4. Canonical mapping gate — the aligned pipeline boundary must map back
+//     to a real canonical message (pipelineCanonicalIndexes); fabricated
+//     placeholder slots refuse (fail-closed).
+//
+// On success the covered region grows by the grafted block: the hash, the
+// per-message corpus, and the pinned coverage hash all re-anchor to the
+// merged transcript, and the grafted messages are inserted into the
+// projection body after its leading system block — without that insertion
+// the restored history would silently disappear behind a summary that does
+// not describe it. A matching last receipt is repointed the same way. The
+// caller republishes the sidecar through the established needsNormalization
+// lane (same schema, re-anchored values — no format change).
+func migrateGraftedPrependedPrefixHash(st *CompactionState, current []provider.Message) bool {
+	if st == nil {
+		return false
+	}
+	n := st.Projection.CoveredCount
+	stored := st.Projection.CoveredPrefixHash
+	corpus := st.Projection.CoveredMessageHashes
+	if stored == "" || n <= 0 || n > len(current) || len(corpus) == 0 {
+		return false
+	}
+	if len(st.Projection.Messages) == 0 {
+		return false
+	}
+	if coveredPrefixHash(current, n) == stored {
+		return false // not a mismatch: other lanes own this state
+	}
+	merged := sanitizedPipeline(current, len(current))
+	if len(merged) == 0 {
+		return false
+	}
+	slots := perMessageFingerprints(merged)
+	sys := 0
+	for sys < len(merged) && merged[sys].Role == provider.RoleSystem {
+		sys++
+	}
+	if sys == 0 || sys >= len(corpus) {
+		return false
+	}
+	for i := 0; i < sys; i++ {
+		if slots[i] != corpus[i] {
+			// System preamble differs from the sealed corpus: the head was
+			// rewritten by something other than a graft. Fail closed.
+			return false
+		}
+	}
+	tail := len(corpus) - sys
+	first := corpus[sys]
+	for j := sys + 1; j+tail <= len(slots); j++ {
+		if slots[j] != first {
+			continue
+		}
+		matched := true
+		for k := 1; k < tail; k++ {
+			if slots[j+k] != corpus[sys+k] {
+				matched = false
+				break
+			}
+		}
+		if !matched {
+			continue
+		}
+		canonIdx := pipelineCanonicalIndexes(current, len(current))
+		last := canonIdx[j+tail-1]
+		if last < 0 {
+			continue // fabricated boundary slot: try the next alignment
+		}
+		newN := last + 1
+		if newN <= n || newN > len(current) {
+			continue // no growth: not the prepend shape, try the next alignment
+		}
+		sysCanon := 0
+		for sysCanon < len(current) && current[sysCanon].Role == provider.RoleSystem {
+			sysCanon++
+		}
+		graftStart := canonIdx[j]
+		if graftStart < sysCanon || graftStart >= newN {
+			continue
+		}
+		newHash := coveredPrefixHash(current, newN)
+		if newHash == "" {
+			continue
+		}
+		grafted := append([]provider.Message(nil), current[sysCanon:graftStart]...)
+		body := st.Projection.Messages
+		bodySys := 0
+		for bodySys < len(body) && body[bodySys].Role == provider.RoleSystem {
+			bodySys++
+		}
+		migrated := make([]provider.Message, 0, len(body)+len(grafted))
+		migrated = append(migrated, body[:bodySys]...)
+		migrated = append(migrated, grafted...)
+		migrated = append(migrated, body[bodySys:]...)
+		st.Projection.Messages = migrated
+		st.Projection.CoveredCount = newN
+		st.Projection.CoveredPrefixHash = newHash
+		st.Projection.CoveredMessageHashes = coveredMessageFingerprints(current, newN)
+		st.Projection.PinnedContextHash = pinnedContextCoverageHash(current, newN)
+		if st.LastReceipt != nil && st.LastReceipt.CoveredPrefixHash == stored {
+			receipt := *st.LastReceipt
+			receipt.CoveredCount = newN
+			receipt.CoveredPrefixHash = newHash
+			st.LastReceipt = &receipt
+		}
+		slog.Info("agent: grafted covered prefix migrated (tl2106 pre-repair merge)",
+			"writer", SessionWriterID(),
+			"covered_count", n,
+			"migrated_covered_count", newN,
+			"grafted_messages", len(grafted),
+			"canonical_messages", len(current))
+		return true
+	}
+	return false
+}
+
 // projectionDriftKeepVerdict is the tl1831c structured form of the tl1785
 // stale-keep decision: the keep slots when the repair-drift tolerance applies,
 // or — when it refuses — WHICH gate refused and the class of the refusing

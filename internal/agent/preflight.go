@@ -695,6 +695,17 @@ func (a *Agent) LoadProjectionSidecar(sessionPath string) {
 		needsNormalization = true
 		failReason = projectionInvalidReason(st, msgs)
 	}
+	// tl2106: consumer-side migration for the pre-repair-merge prepend shape
+	// (the 新17 20261208 incident). GraftSessionExternalPrefix prepends the
+	// displaced backup chain after the identity preamble, so the sealed
+	// covered-prefix hash could never match again and the body dropped to a
+	// full-history rebuild (billed = full). A content-level corpus proof
+	// (migrateGraftedPrependedPrefixHash) re-anchors the fold to the merged
+	// transcript instead — sidecar form unchanged, zero one-time cost.
+	if failReason == projectionFailHashMismatch && migrateGraftedPrependedPrefixHash(&st, msgs) {
+		needsNormalization = true
+		failReason = projectionInvalidReason(st, msgs)
+	}
 	valid := failReason == projectionFailNone
 	keptStale := false
 	if !valid && len(st.Projection.Messages) > 0 {
