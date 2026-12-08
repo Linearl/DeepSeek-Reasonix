@@ -14412,6 +14412,22 @@ button.statusbar__mcp:focus-visible {
   height: auto;
   object-fit: contain;
 }
+/* tl2119 M2 随件补口：WorkspaceMediaPreview.tsx 引用了 --video 变体但
+   styles.css 漏定义（check:class-contract 预存红）。对齐 --image 的容器行为，
+   video 元素吃满宽度、由浏览器原生 controls 决定高。 */
+.workspace-media--video {
+  display: flex;
+  align-items: flex-start;
+  justify-content: center;
+  min-height: 100%;
+}
+.workspace-media--video video {
+  display: block;
+  max-width: 100%;
+  width: 100%;
+  height: auto;
+  background: var(--bg);
+}
 .workspace-media--pdf {
   display: block;
   height: 100%;
