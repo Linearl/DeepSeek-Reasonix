@@ -103,10 +103,12 @@ func (a *Agent) ResolveToolRecovery(attempt, inspection, action string) error {
 	// Task 406: the release half of the fence lifecycle - how long the fence
 	// stood before the panel lifted it. Log only; the rollback path below is
 	// untouched (an unpersisted confirmation never reaches here).
+	// tl2056r2 R2-3: call_id joins the fence lifecycle anchors on one key.
 	slog.Info("agent: recovery fence released",
 		"session", a.recoveryLogSessionName(),
 		"source", "manual",
 		"resolution", action,
+		"call", call.ID,
 		"tool", call.Name,
 		"wait_ms", r.ResolvedAt-r.StartedAt,
 		"fence_wait_ms", r.ResolvedAt-r.FinishedAt)
@@ -169,6 +171,7 @@ func (a *Agent) ResolveToolRecoveryDismissed(attempt string) error {
 		"session", a.recoveryLogSessionName(),
 		"source", "user",
 		"resolution", dismissResolution,
+		"call", call.ID,
 		"tool", call.Name,
 		"wait_ms", r.ResolvedAt-r.StartedAt,
 		"fence_wait_ms", r.ResolvedAt-r.FinishedAt)
@@ -211,6 +214,7 @@ func (a *Agent) ResolveInterruptedByRestart() int {
 			"session", a.recoveryLogSessionName(),
 			"source", "auto",
 			"resolution", restartResumeResolution,
+			"call", r.Identity.CallID,
 			"tool", r.Identity.CanonicalTool,
 			"wait_ms", resolved.ResolvedAt-r.StartedAt,
 			"fence_wait_ms", resolved.ResolvedAt-r.FinishedAt)
@@ -267,6 +271,7 @@ func (a *Agent) ResolveInterruptedByNewTurn(prior []provider.ToolCallRecord) int
 			"session", a.recoveryLogSessionName(),
 			"source", "user",
 			"resolution", newTurnDismissalResolution,
+			"call", r.Identity.CallID,
 			"tool", r.Identity.CanonicalTool,
 			"wait_ms", resolved.ResolvedAt-r.StartedAt,
 			"fence_wait_ms", resolved.ResolvedAt-r.FinishedAt)

@@ -18,6 +18,17 @@ package agent
 // 不动，下游可区分「刚发生、待下一回合核验」与「确认链已断、已报错」）；
 // ③ notice 事件（host 可见层，RecoveryCheckpoint 面）。
 //
+// tl2056r2（返修 R2·fence 无超时释放，20261208 装机观察期复发回流）：上面的
+// 看门狗只落了「标记」，record 本身仍 unresolved——recovery fence（复核面板
+// 输入 + 下一回合 recovery_required 标记 + autonomous resume 挡板）没有超时
+// 释放，装机现场 fence_wait_ms=342140（5.7 分钟）直到用户新回合才被
+// dismissed_by_new_turn 放掉。本件补「释放半」：看门狗标记落定后再等 N 秒
+// （与 45s 族同参，fence 总龄上界=2×45s=90s）仍 unresolved → 强制释放
+// （State=not_started + host 源 resolution 标签，事实字段全保留，与
+// restart-resume/dismiss 同构）；两翼挂现有机制——①标记时的 timer 兜底
+// （活会话现场），②Run 开始的 sweep（重启丢 timer 的记录按 ResolvedAt 戳
+// 补放）。已被任何路径翻掉的 record 对释放翼全是 no-op。
+//
 // 正常路径零影响：completed/failed/not_started/cancelled 形态
 // unresolvedToolRecord=false，看门狗根本不 arm。
 
@@ -30,6 +41,7 @@ import (
 	"time"
 
 	"reasonix/internal/event"
+	"reasonix/internal/provider"
 )
 
 // noticeCodeToolSettleWatchdog marks the watchdog notice so frontends can
@@ -37,12 +49,29 @@ import (
 // duration and the state — never arguments or output.
 const noticeCodeToolSettleWatchdog = "tool_settle_watchdog"
 
+// noticeCodeToolSettleFenceReleased marks the R2 release notice. The desktop
+// frontend keys this code to run the turn-finalize flip face (the tl2056r1
+// 「已工作」past-state landing), so a fence released while residual working
+// faces are stuck still falls to 已结束 without waiting for the next turn.
+const noticeCodeToolSettleFenceReleased = "tool_settle_fence_released"
+
 // resolutionSettleWatchdogFired is the host-sourced resolution stamped on a
 // record the watchdog had to report. The State stays untouched (the unknown /
 // returned_unverified semantics are design, not a bug), so the review panel
 // and the interruption collector keep their input; the resolution only tells
 // downstream readers that the settle confirmation chain demonstrably broke.
 const resolutionSettleWatchdogFired = "settle_watchdog_fired"
+
+// settleFenceReleaseResolution is the host-sourced resolution of the R2
+// release half: the effect's outcome is still unknown, but the confirmation
+// chain has now demonstrably failed twice (fire mark + release deadline), so
+// the pending record stops standing as a fence. Like every other automatic
+// resolution the record keeps its facts (tool, digest, arguments, timestamps)
+// and only the state moves to not_started — the shape the restart-resume and
+// dismissed_by_new_turn paths already produce. Distinct label so session data
+// can tell "auto-released by the settle-timeout backstop" from the manual and
+// new-turn gestures.
+const settleFenceReleaseResolution = "settle_watchdog_timeout"
 
 // toolSettleWatchdogBound bounds how long a finished-but-unresolved record may
 // sit without a settle. Normal persistence is seconds-scale; 45s (mid of the
@@ -52,14 +81,28 @@ const resolutionSettleWatchdogFired = "settle_watchdog_fired"
 // window is exactly the defect this file exists to close). Var so tests can
 // shrink it.
 var toolSettleWatchdogBound = func() time.Duration {
-	if ms := envWatchdogMillis(); ms > 0 {
+	if ms := envMillis("REASONIX_TOOL_SETTLE_WATCHDOG_MS"); ms > 0 {
 		return max(ms, time.Second)
 	}
 	return 45 * time.Second
 }()
 
-func envWatchdogMillis() time.Duration {
-	raw := strings.TrimSpace(os.Getenv("REASONIX_TOOL_SETTLE_WATCHDOG_MS"))
+// toolSettleFenceReleaseBound is the R2 fence-age deadline: a finished-but-
+// unresolved record older than this stops standing as a fence regardless of
+// whether its fire mark landed (the 45s watchdog always precedes it at
+// defaults, so the mark is present in practice; the age clause covers
+// env-tuned watchdog bounds and restart-lost timers). tl2056 R2 spec:
+// fence_wait_ms=342140 field scene → target ≤60s. REASONIX_TOOL_SETTLE_FENCE_RELEASE_MS
+// overrides it in milliseconds (floored at 1s). Var so tests can shrink it.
+var toolSettleFenceReleaseBound = func() time.Duration {
+	if ms := envMillis("REASONIX_TOOL_SETTLE_FENCE_RELEASE_MS"); ms > 0 {
+		return max(ms, time.Second)
+	}
+	return 60 * time.Second
+}()
+
+func envMillis(name string) time.Duration {
+	raw := strings.TrimSpace(os.Getenv(name))
 	if raw == "" {
 		return 0
 	}
@@ -123,14 +166,124 @@ func (a *Agent) fireToolSettleWatchdog(callID string) {
 	if name == "" {
 		name = "tool"
 	}
+	// R2-2 wire contract: the frontend consumes THIS notice to flip the stuck
+	// unknown tool card out of its running face — the call id in Detail is the
+	// join key onto the transcript tool item (reducer item id == call id).
 	if err := event.EmitChecked(a.svc.sink, event.Event{
 		Kind:               event.Notice,
 		Level:              event.LevelWarn,
 		Code:               noticeCodeToolSettleWatchdog,
 		Text:               fmt.Sprintf("tool %s result still unverified after %s (state=%s); inspect the workspace before relying on this call", name, age.Round(time.Second), string(r.State)),
-		Detail:             resolutionSettleWatchdogFired,
+		Detail:             fmt.Sprintf("%s call=%s", resolutionSettleWatchdogFired, callID),
 		RecoveryCheckpoint: true,
 	}); err != nil {
 		slog.Warn("agent: tool settle watchdog notice not persisted", "call", callID, "err", err)
 	}
+}
+
+// armToolSettleFenceRelease schedules the R2 fence-age deadline for a record
+// that finishToolRecovery just wrote in an unresolved shape: one bound after
+// the finish, the fence comes down regardless of whether the 45s fire mark
+// landed (at defaults the mark always precedes — the timer is the live-session
+// face of the release half; the Run-begin sweep covers restart-lost timers).
+func (a *Agent) armToolSettleFenceRelease(callID string) {
+	if a == nil || a.sess.conversation == nil {
+		return
+	}
+	time.AfterFunc(toolSettleFenceReleaseBound, func() {
+		a.fireToolSettleFenceRelease(callID)
+	})
+}
+
+// fireToolSettleFenceRelease is the R2 release half's timer face: at the
+// fence-age deadline a record that is STILL unresolved loses its fence,
+// regardless of whether the fire mark landed (the spec's "watchdog fired OR
+// fence wait past the threshold"). Anything that settled the record meanwhile
+// — paired-transcript settle, manual panel action, new-turn dismissal,
+// restart resume — makes this a silent no-op, exactly like the late second
+// watchdog check.
+func (a *Agent) fireToolSettleFenceRelease(callID string) {
+	defer func() { recover() }() // a torn-down agent must not turn the timer into a panic
+	if a == nil || a.sess.conversation == nil {
+		return
+	}
+	r := a.sess.conversation.toolRecoveryRecord(callID)
+	if r == nil || !unresolvedToolRecord(*r) {
+		return
+	}
+	a.releaseSettleTimeoutFence(*r, callID)
+}
+
+// releaseSettleTimeoutFences is the R2 release half's sweep face, called at
+// Run begin next to the paired-transcript settle (task 1143 ordering: settle
+// before the prior snapshot, so the task-717 dismissal snapshot and the
+// controller's recovery_required stamp read the corrected state). It catches
+// records whose release timer died with a process restart: the fence AGE
+// (FinishedAt→now, the same anchor the fire mark uses) judges, mark or no
+// mark — the spec's age clause is the deadline, the mark is not required.
+func (a *Agent) releaseSettleTimeoutFences() {
+	if a == nil || a.sess.conversation == nil {
+		return
+	}
+	for _, r := range a.PendingToolRecovery() {
+		finished := r.FinishedAt
+		if finished <= 0 {
+			finished = r.StartedAt
+		}
+		if finished <= 0 || time.Since(time.UnixMilli(finished)) < toolSettleFenceReleaseBound {
+			continue
+		}
+		a.releaseSettleTimeoutFence(r, r.Identity.CallID)
+	}
+}
+
+// releaseSettleTimeoutFence force-releases one watchdog-flagged record and
+// returns whether the fence actually came down. Same conventions as the
+// manual release paths (tool_recovery_actions.go): a persist that cannot land
+// keeps the barrier standing (an unpersisted release must not lift it), and
+// the ReleaseCheckpoint event is the record that it did — a failed notice
+// emit rolls the record back so the fence state and the audit chain agree.
+func (a *Agent) releaseSettleTimeoutFence(r provider.ToolCallRecord, callID string) bool {
+	resolved := r
+	resolved.State = provider.ToolRunNotStarted
+	resolved.Resolution = settleFenceReleaseResolution
+	resolved.ResolutionSource = "host"
+	resolved.ResolvedAt = time.Now().UnixMilli()
+	if !a.sess.conversation.setToolRecoveryRecord(callID, resolved) {
+		slog.Error("agent: settle-timeout fence release could not persist",
+			"session", a.recoveryLogSessionName(), "call", callID)
+		return false
+	}
+	finished := resolved.FinishedAt
+	if finished <= 0 {
+		finished = resolved.StartedAt
+	}
+	// Grep anchor shared with the manual release paths (rx reads
+	// fence_wait_ms off exactly this line family).
+	slog.Info("agent: recovery fence released",
+		"session", a.recoveryLogSessionName(),
+		"source", "auto",
+		"resolution", settleFenceReleaseResolution,
+		"call", callID,
+		"tool", resolved.Identity.CanonicalTool,
+		"wait_ms", resolved.ResolvedAt-resolved.StartedAt,
+		"fence_wait_ms", resolved.ResolvedAt-finished)
+	name := strings.TrimSpace(resolved.Identity.CanonicalTool)
+	if name == "" {
+		name = "tool"
+	}
+	if err := event.EmitChecked(a.svc.sink, event.Event{
+		Kind:               event.Notice,
+		Level:              event.LevelInfo,
+		Code:               noticeCodeToolSettleFenceReleased,
+		Text:               fmt.Sprintf("tool %s result stayed unverified; its pending review record was released automatically after the settle timeout — inspect the workspace before relying on this call", name),
+		Detail:             settleFenceReleaseResolution,
+		RecoveryCheckpoint: true,
+	}); err != nil {
+		a.sess.conversation.setToolRecoveryRecord(callID, r)
+		slog.Warn("agent: settle-timeout fence release notice not persisted; release rolled back",
+			"session", a.recoveryLogSessionName(), "call", callID, "err", err)
+		return false
+	}
+	return true
 }

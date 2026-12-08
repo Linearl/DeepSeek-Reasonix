@@ -350,21 +350,29 @@ func (a *Agent) finishToolRecovery(ctx context.Context, call provider.ToolCall, 
 		if started := a.turn.budget.started; !started.IsZero() {
 			turnMs = time.Since(started).Milliseconds()
 		}
+		// tl2056r2 R2-3（fence 生命周期·等待开始）: the fence-wait anchor now
+		// carries call_id and the expected confirmation source so the whole
+		// fence story joins on one key (fire mark → release → manual paths).
 		slog.Info("agent: recovery record created",
 			"session", a.recoveryLogSessionName(),
+			"call", call.ID,
 			"mode", a.toolRecoveryModeLabel(ctx),
 			"tool", call.Name,
 			"args_digest", r.Identity.ArgumentDigest,
 			"duration_ms", r.FinishedAt-r.StartedAt,
 			"turn_duration_ms", turnMs,
-			"state", string(r.State))
+			"state", string(r.State),
+			"confirm_source", "next_turn_pair_scan")
 	}
 	// tl2056: an unresolved record has exactly one future settler — the next
 	// turn's begin (settlePairedTranscriptResults). If no next turn ever comes
 	// (stop force-grace killed the turn: the 20261206 incident), the watchdog
 	// is the backstop that keeps the window bounded and loud.
+	// tl2056r2: the fence-age deadline is armed here too — the release half
+	// runs on its own bound regardless of the fire mark.
 	if unresolvedToolRecord(*r) {
 		a.armToolSettleWatchdog(call.ID)
+		a.armToolSettleFenceRelease(call.ID)
 	}
 }
 
@@ -421,10 +429,10 @@ func (a *Agent) settlePairedTranscriptResults() {
 	if a == nil || a.sess.conversation == nil {
 		return
 	}
+	// tl2056r2 R2-3: no early return on an empty pair map — an unresolved
+	// record with NO paired result anywhere is exactly the「回应丢失」shape
+	// the breakpoint anchor must name (per-record below).
 	states := pairedTranscriptResultStates(a.sess.conversation.Snapshot())
-	if len(states) == 0 {
-		return
-	}
 	for _, m := range a.sess.conversation.Snapshot() {
 		for _, call := range m.ToolCalls {
 			if call.Recovery == nil || !unresolvedToolRecord(*call.Recovery) {
@@ -432,6 +440,23 @@ func (a *Agent) settlePairedTranscriptResults() {
 			}
 			state, ok := states[call.ID]
 			if !ok || state == provider.ToolRunUnknown {
+				// tl2056r2 R2-3（settle 确认链·回应丢失锚）: the pairing scan
+				// ran and this record's confirmation still is not usable —
+				// either no paired result at all or the paired result is
+				// itself unknown. This is the「确认链为什么断」breakpoint
+				// anchor (WARN: abnormal node); it recurs per turn begin
+				// while the record stays stuck, which is the persistence
+				// signal, not noise.
+				reason := "no_paired_result"
+				if ok {
+					reason = "paired_result_state_unknown"
+				}
+				slog.Warn("agent: settle pair confirmation missing at turn begin",
+					"session", a.recoveryLogSessionName(),
+					"call", call.ID,
+					"tool", call.Recovery.Identity.CanonicalTool,
+					"fence_state", string(call.Recovery.State),
+					"reason", reason)
 				continue
 			}
 			resolved := *call.Recovery
@@ -439,6 +464,16 @@ func (a *Agent) settlePairedTranscriptResults() {
 			resolved.Resolution = pairedTranscriptResultResolution
 			resolved.ResolutionSource = "host"
 			resolved.ResolvedAt = time.Now().UnixMilli()
+			// tl2056r2 R2-3（settle 确认链·回应到达 + state 翻转锚）: normal
+			// path logs too (INFO) so a healthy timeline can be reconstructed
+			// from the log alone.
+			slog.Info("agent: settle pair settled record",
+				"session", a.recoveryLogSessionName(),
+				"call", call.ID,
+				"tool", call.Recovery.Identity.CanonicalTool,
+				"state_from", string(call.Recovery.State),
+				"state_to", string(state),
+				"resolution", pairedTranscriptResultResolution)
 			a.sess.conversation.setToolRecoveryRecord(call.ID, resolved)
 		}
 	}
