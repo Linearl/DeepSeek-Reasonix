@@ -5167,6 +5167,12 @@ a[href] {
 .steer-line__bubble .steer-line__text {
   flex: 1 1 0;
 }
+/* tl2108: 合并折叠卡（.msg-merged）进 ↪ 气泡——同 tl1235 纪律，flex-basis 0
+   让打包尺寸恒为 0，↪ 图标永不因长正文被挤到独立行；折叠标题行/展开分段
+   列表顺气泡宽度换行。 */
+.steer-line__bubble .msg-merged {
+  flex: 1 1 0;
+}
 /* 任务1066: 引导块内附件（图片缩略图）与复制按钮——复用 .msg-attachment 形态
    （与用户消息 MessageAttachments 同一份实现）。
    任务1091: 附件区块对齐用户消息 .msg-attachments——并排横排（flex-wrap，
