@@ -17,8 +17,9 @@
 // tick 全新——这是验收第 3 步「送达已读逐成员正确」的硬前提；未打开频道
 // 零消息拉取，列表未读用 messages 总数差（localStorage 记账）。
 
-import { useCallback, useEffect, useRef, useState, type ClipboardEvent as ReactClipboardEvent } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState, type ClipboardEvent as ReactClipboardEvent } from "react";
 import { createPortal } from "react-dom";
+import { Search } from "lucide-react";
 import { app as appBridge } from "../lib/bridge";
 // tl1465 D：群聊输入框粘图——@ 引用组装复用 refToken 同一语法层（escapeRefPath
 // 处理路径空格），草稿持久化复用 composerDraftPersistence 同一存储（键=
@@ -42,6 +43,13 @@ import type { CollabSessionDirectoryRow } from "./CollabInboxPanel";
 // （App 层接线伪 tab 实体）；消息流渲染抽取为 ChannelMessageStream 共用件。
 import { ChannelDetailDrawer } from "./ChannelDetailDrawer";
 import { ChannelMessageStream } from "./ChannelMessageStream";
+import {
+  ChatJumpBottomButton,
+  ChatMessageSearchBar,
+  scrollStreamToMessage,
+  useChatStreamScroll,
+  type ChatSearchItem,
+} from "./ChannelStreamTools";
 // tl2097：改名同步 tab 条目名（仅更新已打开条目，绝不顺手开 tab）。
 import { openChannelTab, renameChannelTab } from "../lib/channelTabStore";
 // tl2097 ①：右键菜单「复制会话 ID」与 topicbar 复制 ▸ 同一剪贴板出口。
@@ -798,6 +806,62 @@ export function ChannelChatPanel({ bindings, onOpenSession, onViewDirectChains, 
     return row?.title || row?.purpose || contactId;
   }, [directory]);
 
+  // tl2109：群聊消息流跳到底部 + 面板内关键字搜索（共用 ChannelStreamTools）。
+  const streamRef = useRef<HTMLDivElement | null>(null);
+  const [searchOpen, setSearchOpen] = useState(false);
+  const [searchQuery, setSearchQuery] = useState("");
+  const [highlightedMsgId, setHighlightedMsgId] = useState<string | null>(null);
+  const highlightTimerRef = useRef<number | null>(null);
+  const { showJumpBottom, onStreamScroll, jumpToBottom } = useChatStreamScroll(streamRef, {
+    resetKey: openId,
+    messageCount: chat?.messages?.length ?? 0,
+  });
+
+  useEffect(() => {
+    setSearchOpen(false);
+    setSearchQuery("");
+    setHighlightedMsgId(null);
+    if (highlightTimerRef.current !== null) {
+      window.clearTimeout(highlightTimerRef.current);
+      highlightTimerRef.current = null;
+    }
+  }, [openId]);
+
+  useEffect(() => () => {
+    if (highlightTimerRef.current !== null) {
+      window.clearTimeout(highlightTimerRef.current);
+      highlightTimerRef.current = null;
+    }
+  }, []);
+
+  const groupSearchItems = useMemo<ChatSearchItem[]>(() => {
+    const list = chat?.messages ?? [];
+    const out: ChatSearchItem[] = [];
+    for (const m of list) {
+      if (m.cancelled) continue;
+      out.push({
+        id: m.id,
+        senderLabel: m.sender === HUMAN_LOCAL ? t("collabGroup.chat.you") : directoryTitle(m.sender),
+        text: m.body,
+        at: m.at,
+      });
+    }
+    return out;
+  }, [chat?.messages, directoryTitle, t]);
+
+  const handleSelectSearchMessage = useCallback((messageId: string) => {
+    setHighlightedMsgId(messageId);
+    scrollStreamToMessage(streamRef.current, messageId);
+    onStreamScroll();
+    if (highlightTimerRef.current !== null) {
+      window.clearTimeout(highlightTimerRef.current);
+    }
+    highlightTimerRef.current = window.setTimeout(() => {
+      setHighlightedMsgId((cur) => (cur === messageId ? null : cur));
+      highlightTimerRef.current = null;
+    }, 2600);
+  }, [onStreamScroll]);
+
   if (!channels && !loadError) {
     return <div className="channel-chat channel-chat--loading">{t("collabGroup.loading")}</div>;
   }
@@ -972,6 +1036,22 @@ export function ChannelChatPanel({ bindings, onOpenSession, onViewDirectChains, 
               )}
               {openCh.topic && <span className="channel-chat__chattopic">{openCh.topic}</span>}
               <span className="channel-chat__chatmeta">{t("collabGroup.membersCount", { n: openCh.members?.length ?? 0 })}</span>
+              <button
+                type="button"
+                className={`btn btn--small channel-chat__searchtoggle${searchOpen ? " channel-chat__searchtoggle--on" : ""}`}
+                aria-expanded={searchOpen}
+                aria-label={t("collabChat.search.toggle")}
+                title={t("collabChat.search.toggle")}
+                onClick={() => {
+                  setSearchOpen((v) => {
+                    if (v) setSearchQuery("");
+                    return !v;
+                  });
+                }}
+              >
+                <Search size={13} aria-hidden="true" />
+                {t("collabChat.search.toggle")}
+              </button>
               {/* tl1441 ①「打开标签页」：把当前群聊升级为 tab 工作区实体
                   （标签栏出现群聊 tab，数据源换 channel）。打开即激活。 */}
               <button
@@ -1004,19 +1084,36 @@ export function ChannelChatPanel({ bindings, onOpenSession, onViewDirectChains, 
               </div>
             )}
 
-            <div className="channel-chat__stream">
-              {/* tl1441：消息流渲染抽取为 ChannelMessageStream 共用件（tab
-                  工作区同用）；右键菜单本体仍归本面板（portal 挂载点相关）。 */}
-              <ChannelMessageStream
-                messages={messages}
-                memberDetails={memberDetails}
-                directoryTitle={directoryTitle}
-                onBubbleContextMenu={(point) => setMenu(point)}
-                onMentionClick={() => onViewDirectChains?.()}
-                deputyId={openCh.deputyId}
-                channelOwnerType={openCh.ownerType}
-                clearedAt={openCh.clearedAt}
+            {searchOpen && (
+              <ChatMessageSearchBar
+                items={groupSearchItems}
+                query={searchQuery}
+                onQueryChange={setSearchQuery}
+                onSelectMessage={handleSelectSearchMessage}
+                onClose={() => {
+                  setSearchOpen(false);
+                  setSearchQuery("");
+                }}
               />
+            )}
+
+            <div className="collab-stream-wrap">
+              <div className="channel-chat__stream" ref={streamRef} onScroll={onStreamScroll}>
+                {/* tl1441：消息流渲染抽取为 ChannelMessageStream 共用件（tab
+                    工作区同用）；右键菜单本体仍归本面板（portal 挂载点相关）。 */}
+                <ChannelMessageStream
+                  messages={messages}
+                  memberDetails={memberDetails}
+                  directoryTitle={directoryTitle}
+                  onBubbleContextMenu={(point) => setMenu(point)}
+                  onMentionClick={() => onViewDirectChains?.()}
+                  deputyId={openCh.deputyId}
+                  channelOwnerType={openCh.ownerType}
+                  clearedAt={openCh.clearedAt}
+                  highlightedMessageId={highlightedMsgId}
+                />
+              </div>
+              <ChatJumpBottomButton visible={showJumpBottom} onClick={jumpToBottom} />
             </div>
 
             {/* tl1465 D：粘图 chip 条——pending 占位（即时反馈）→ 缩略图；

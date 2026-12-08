@@ -142,6 +142,8 @@ export interface ChannelMessageStreamProps {
    * 条——清空是全体成员共享可见变化，流内诚实标注可见区间从清空点开始。
    */
   clearedAt?: number;
+  /** tl2109：搜索命中跳转后短暂高亮的目标消息 ID（缺省=无高亮）。 */
+  highlightedMessageId?: string | null;
 }
 
 export function ChannelMessageStream({
@@ -153,6 +155,7 @@ export function ChannelMessageStream({
   channelOwnerType,
   deputyId,
   clearedAt,
+  highlightedMessageId,
 }: ChannelMessageStreamProps) {
   const t = useT();
 
@@ -298,8 +301,14 @@ export function ChannelMessageStream({
         const bodyContent = (
           <ChannelLongTextFold body={m.body} renderBody={() => renderBody(m.body)} />
         );
+        const isHighlighted = Boolean(highlightedMessageId && highlightedMessageId === m.id);
         return (
-          <div key={m.id} className={`channel-chat__row${own ? " channel-chat__row--own" : ""}`}>
+          <div
+            key={m.id}
+            data-message-id={m.id}
+            data-search-highlighted={isHighlighted ? "true" : undefined}
+            className={`channel-chat__row${own ? " channel-chat__row--own" : ""}${isHighlighted ? " channel-chat__row--highlighted" : ""}`}
+          >
             <div className="channel-chat__rowmeta">
               <span className={`channel-chat__sender${own ? " channel-chat__sender--own" : ""}`}>
                 {own ? t("collabGroup.chat.you") : directoryTitle(m.sender)}

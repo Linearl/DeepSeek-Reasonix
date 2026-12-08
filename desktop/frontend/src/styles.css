@@ -48128,3 +48128,184 @@ button.statusbar__mcp:focus-visible {
   display: flex;
   gap: 6px;
 }
+
+/* ── tl2109：群聊/单聊消息流跳到底部 + 面板内关键字搜索 ────────────── */
+.collab-stream-wrap {
+  position: relative;
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+}
+.collab-stream__jump-bottom {
+  position: absolute;
+  right: 16px;
+  bottom: 16px;
+  z-index: var(--z-inline-sticky);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 36px;
+  height: 36px;
+  padding: 0;
+  border: 1px solid color-mix(in srgb, var(--accent) 22%, var(--border));
+  border-radius: var(--radius-pill);
+  background: color-mix(in srgb, var(--bg-elev) 92%, var(--accent-soft));
+  color: var(--fg);
+  box-shadow: var(--shadow-2);
+  cursor: pointer;
+  transition:
+    transform 0.12s ease,
+    background 0.12s ease,
+    border-color 0.12s ease,
+    color 0.12s ease,
+    box-shadow 0.12s ease;
+}
+.collab-stream__jump-bottom:hover {
+  transform: translateY(-1px);
+  border-color: color-mix(in srgb, var(--accent) 40%, var(--border));
+  background: color-mix(in srgb, var(--bg-elev-2) 88%, var(--accent-soft));
+  color: var(--accent);
+}
+.collab-stream__jump-bottom:focus-visible {
+  outline: none;
+  box-shadow: var(--focus-ring), var(--shadow-2);
+}
+.channel-chat__searchtoggle,
+.collab-chat-view__searchtoggle {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  flex-shrink: 0;
+}
+.channel-chat__searchtoggle--on,
+.collab-chat-view__searchtoggle--on {
+  border-color: var(--accent);
+  color: var(--accent);
+  background: color-mix(in srgb, var(--accent-soft) 65%, var(--bg-elev));
+}
+.channel-chat__row--highlighted .channel-chat__bubble,
+.channel-chat__row--highlighted .channel-chat__dispatch,
+.collab-chat-view__msg--highlighted .collab-chat-view__bubble {
+  border-color: var(--accent);
+  box-shadow: 0 0 0 2px color-mix(in srgb, var(--accent) 28%, transparent);
+}
+.collab-search {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 8px 12px;
+  border-bottom: 1px solid var(--border);
+  background: var(--bg-elev);
+  flex-shrink: 0;
+}
+.collab-search__bar {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+.collab-search__icon {
+  color: var(--fg-dim);
+  flex-shrink: 0;
+}
+.collab-search__input {
+  flex: 1;
+  min-width: 0;
+  height: 28px;
+  padding: 0 8px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  background: var(--bg);
+  color: var(--fg);
+  font-size: var(--text-sm);
+}
+.collab-search__input:focus {
+  outline: none;
+  border-color: var(--accent);
+}
+.collab-search__clear {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 24px;
+  height: 24px;
+  padding: 0;
+  border: none;
+  border-radius: var(--radius-sm);
+  background: transparent;
+  color: var(--fg-dim);
+  cursor: pointer;
+}
+.collab-search__clear:hover {
+  color: var(--fg);
+  background: var(--bg-elev-2);
+}
+.collab-search__close {
+  flex-shrink: 0;
+}
+.collab-search__empty {
+  padding: 6px 4px;
+  font-size: var(--text-xs);
+  color: var(--fg-dim);
+}
+.collab-search__results {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+.collab-search__count {
+  font-size: var(--text-xs);
+  color: var(--fg-dim);
+}
+.collab-search__list {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  max-height: 180px;
+  overflow-y: auto;
+}
+.collab-search__item {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding: 6px 8px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  background: var(--bg);
+  color: var(--fg);
+  text-align: left;
+  cursor: pointer;
+}
+.collab-search__item:hover {
+  border-color: color-mix(in srgb, var(--accent) 45%, var(--border));
+  background: color-mix(in srgb, var(--accent-soft) 35%, var(--bg));
+}
+.collab-search__itemhead {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 8px;
+  font-size: var(--text-xs);
+}
+.collab-search__itemsender {
+  font-weight: 600;
+  color: var(--fg-dim);
+}
+.collab-search__itemtime {
+  color: var(--fg-faint);
+  flex-shrink: 0;
+}
+.collab-search__itembody {
+  font-size: var(--text-sm);
+  color: var(--fg);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.collab-search__mark {
+  padding: 0 2px;
+  border-radius: 2px;
+  background: color-mix(in srgb, var(--accent) 26%, transparent);
+  color: var(--fg);
+  font-weight: 600;
+}

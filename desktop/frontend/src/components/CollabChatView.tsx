@@ -21,12 +21,20 @@
 // 次级按钮弹出 CollabGroupPanel（embedded + sessionsOnly 形态）。刷新机制
 // 零新增：各半边自管轮询与退避。
 
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
+import { Search } from "lucide-react";
 import { app as appBridge } from "../lib/bridge";
 import type { CollabDirectChainPairView, CollabDirectChainReadView } from "../lib/bridge";
 import { rememberCollabContactNames, collabTitleFor } from "../lib/collabContactNames";
 import { ChannelChatPanel, HUMAN_LOCAL } from "./ChannelChatPanel";
+import {
+  ChatJumpBottomButton,
+  ChatMessageSearchBar,
+  scrollStreamToMessage,
+  useChatStreamScroll,
+  type ChatSearchItem,
+} from "./ChannelStreamTools";
 import { CollabGroupPanel } from "./CollabGroupPanel";
 import { getLocale, useT } from "../lib/i18n";
 // 任务1012：回放视图时间戳补日期——与消息气泡同一三档契约（lib/messageTimestamp.ts）。
@@ -126,6 +134,61 @@ export function CollabChatView() {
   }, [openPairId]);
 
   const displayName = useCallback((contactId: string): string => collabTitleFor(contactId), []);
+
+  // tl2109：单聊（对话链）消息流跳到底部 + 面板内关键字搜索（与群聊同用 ChannelStreamTools）。
+  const directStreamRef = useRef<HTMLDivElement | null>(null);
+  const [directSearchOpen, setDirectSearchOpen] = useState(false);
+  const [directSearchQuery, setDirectSearchQuery] = useState("");
+  const [highlightedDirectMsgId, setHighlightedDirectMsgId] = useState<string | null>(null);
+  const directHighlightTimerRef = useRef<number | null>(null);
+  const {
+    showJumpBottom: showDirectJumpBottom,
+    onStreamScroll: onDirectStreamScroll,
+    jumpToBottom: jumpDirectToBottom,
+  } = useChatStreamScroll(directStreamRef, {
+    resetKey: openPairId,
+    messageCount: replay?.entries?.length ?? 0,
+  });
+
+  useEffect(() => {
+    setDirectSearchOpen(false);
+    setDirectSearchQuery("");
+    setHighlightedDirectMsgId(null);
+    if (directHighlightTimerRef.current !== null) {
+      window.clearTimeout(directHighlightTimerRef.current);
+      directHighlightTimerRef.current = null;
+    }
+  }, [openPairId]);
+
+  useEffect(() => () => {
+    if (directHighlightTimerRef.current !== null) {
+      window.clearTimeout(directHighlightTimerRef.current);
+      directHighlightTimerRef.current = null;
+    }
+  }, []);
+
+  const directSearchItems = useMemo<ChatSearchItem[]>(() => {
+    const entries = replay?.entries ?? [];
+    return entries.map((e) => ({
+      id: e.id,
+      senderLabel: displayName(e.from),
+      text: e.preview,
+      at: e.at,
+    }));
+  }, [replay?.entries, displayName]);
+
+  const handleSelectDirectSearchMessage = useCallback((messageId: string) => {
+    setHighlightedDirectMsgId(messageId);
+    scrollStreamToMessage(directStreamRef.current, messageId);
+    onDirectStreamScroll();
+    if (directHighlightTimerRef.current !== null) {
+      window.clearTimeout(directHighlightTimerRef.current);
+    }
+    directHighlightTimerRef.current = window.setTimeout(() => {
+      setHighlightedDirectMsgId((cur) => (cur === messageId ? null : cur));
+      directHighlightTimerRef.current = null;
+    }, 2600);
+  }, [onDirectStreamScroll]);
 
   const jumpTo = useCallback((contactId: string) => {
     if (contactId === HUMAN_LOCAL) {
@@ -281,44 +344,78 @@ export function CollabChatView() {
                       {t("collabHub.directs.replayTitle", { pair: pairTitle(openPair) })}
                     </span>
                     <span className="collab-chat-view__replaysub">{t("collabHub.directs.replaySub")}</span>
+                    <button
+                      type="button"
+                      className={`btn btn--small collab-chat-view__searchtoggle${directSearchOpen ? " collab-chat-view__searchtoggle--on" : ""}`}
+                      aria-expanded={directSearchOpen}
+                      aria-label={t("collabChat.search.toggle")}
+                      title={t("collabChat.search.toggle")}
+                      onClick={() => {
+                        setDirectSearchOpen((v) => {
+                          if (v) setDirectSearchQuery("");
+                          return !v;
+                        });
+                      }}
+                    >
+                      <Search size={13} aria-hidden="true" />
+                      {t("collabChat.search.toggle")}
+                    </button>
                   </div>
-                  <div className="collab-chat-view__stream">
-                    {replayError && (
-                      <div className="collab-chat-view__direrror" role="alert">
-                        <span>{replayError}</span>
-                        <button type="button" className="btn btn--secondary btn--small" onClick={() => setOpenPairId((id) => id)}>
-                          {t("collabGroup.retry")}
-                        </button>
-                      </div>
-                    )}
-                    {!replayError && (replay?.entries?.length ?? 0) === 0 && (
-                      <div className="collab-chat-view__dirempty">{t("collabHub.directs.emptyStream")}</div>
-                    )}
-                    {(replay?.entries ?? []).map((e) => {
-                      const onRight = e.from === openPair.b;
-                      const other = onRight ? openPair.a : openPair.b;
-                      return (
-                        <div
-                          key={e.id}
-                          className={`collab-chat-view__msg${onRight ? " collab-chat-view__msg--right" : ""}`}
-                          // ⑦ 右键跳转：消息携带收发双方（data-* 供菜单与测试）。
-                          data-from={e.from}
-                          data-to={e.to}
-                          onContextMenu={(event) => {
-                            event.preventDefault();
-                            setMsgMenu({ x: event.clientX, y: event.clientY, from: e.from, to: e.to });
-                          }}
-                        >
-                          <div className="collab-chat-view__msgmeta">
-                            <span className="collab-chat-view__msgfrom" title={e.from}>{displayName(e.from)}</span>
-                            <span className="collab-chat-view__typebadge">{t("collabGroup.chat.typeSession")}</span>
-                            <span className="collab-chat-view__msgtime" title={formatTimestampMs(e.at)}>{formatMessageTimestamp(new Date(e.at), new Date(), getLocale())}</span>
-                          </div>
-                          <div className="collab-chat-view__bubble" title={t("collabHub.directs.jumpHint")}>{e.preview}</div>
-                          <span className="collab-chat-view__msgpeer">→ {displayName(other)}</span>
+                  {directSearchOpen && (
+                    <ChatMessageSearchBar
+                      items={directSearchItems}
+                      query={directSearchQuery}
+                      onQueryChange={setDirectSearchQuery}
+                      onSelectMessage={handleSelectDirectSearchMessage}
+                      onClose={() => {
+                        setDirectSearchOpen(false);
+                        setDirectSearchQuery("");
+                      }}
+                    />
+                  )}
+                  <div className="collab-stream-wrap">
+                    <div className="collab-chat-view__stream" ref={directStreamRef} onScroll={onDirectStreamScroll}>
+                      {replayError && (
+                        <div className="collab-chat-view__direrror" role="alert">
+                          <span>{replayError}</span>
+                          <button type="button" className="btn btn--secondary btn--small" onClick={() => setOpenPairId((id) => id)}>
+                            {t("collabGroup.retry")}
+                          </button>
                         </div>
-                      );
-                    })}
+                      )}
+                      {!replayError && (replay?.entries?.length ?? 0) === 0 && (
+                        <div className="collab-chat-view__dirempty">{t("collabHub.directs.emptyStream")}</div>
+                      )}
+                      {(replay?.entries ?? []).map((e) => {
+                        const onRight = e.from === openPair.b;
+                        const other = onRight ? openPair.a : openPair.b;
+                        const isHighlighted = Boolean(highlightedDirectMsgId && highlightedDirectMsgId === e.id);
+                        return (
+                          <div
+                            key={e.id}
+                            data-message-id={e.id}
+                            data-search-highlighted={isHighlighted ? "true" : undefined}
+                            className={`collab-chat-view__msg${onRight ? " collab-chat-view__msg--right" : ""}${isHighlighted ? " collab-chat-view__msg--highlighted" : ""}`}
+                            // ⑦ 右键跳转：消息携带收发双方（data-* 供菜单与测试）。
+                            data-from={e.from}
+                            data-to={e.to}
+                            onContextMenu={(event) => {
+                              event.preventDefault();
+                              setMsgMenu({ x: event.clientX, y: event.clientY, from: e.from, to: e.to });
+                            }}
+                          >
+                            <div className="collab-chat-view__msgmeta">
+                              <span className="collab-chat-view__msgfrom" title={e.from}>{displayName(e.from)}</span>
+                              <span className="collab-chat-view__typebadge">{t("collabGroup.chat.typeSession")}</span>
+                              <span className="collab-chat-view__msgtime" title={formatTimestampMs(e.at)}>{formatMessageTimestamp(new Date(e.at), new Date(), getLocale())}</span>
+                            </div>
+                            <div className="collab-chat-view__bubble" title={t("collabHub.directs.jumpHint")}>{e.preview}</div>
+                            <span className="collab-chat-view__msgpeer">→ {displayName(other)}</span>
+                          </div>
+                        );
+                      })}
+                    </div>
+                    <ChatJumpBottomButton visible={showDirectJumpBottom} onClick={jumpDirectToBottom} />
                   </div>
                   <div className="collab-chat-view__readonly">
                     {t("collabHub.directs.readonly")} <b>{t("collabHub.directs.readonlyHint")}</b> {t("collabHub.directs.jumpTip")}
