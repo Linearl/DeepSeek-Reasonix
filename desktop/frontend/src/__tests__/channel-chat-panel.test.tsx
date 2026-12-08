@@ -146,16 +146,17 @@ const bindings: ChannelChatBindings = {
     calls.push({ name: "ChannelSetDeputy", args: [ref, contactID] });
     const ch = state.channels.find((c) => c.id === ref || c.name === ref);
     if (ch) {
-      ch.deputyId = contactID;
+      // tl2099 折叠：空串=撤销（与 Go 桥哨兵语义同价）。
+      ch.deputyId = contactID === "" ? undefined : contactID;
       return JSON.parse(JSON.stringify(ch));
     }
     throw new Error("channel not found");
   },
-  async ChannelUnsetDeputy(ref) {
-    calls.push({ name: "ChannelUnsetDeputy", args: [ref] });
+  async ChannelSetHumanMuted(ref, muted) {
+    calls.push({ name: "ChannelSetHumanMuted", args: [ref, muted] });
     const ch = state.channels.find((c) => c.id === ref || c.name === ref);
     if (ch) {
-      ch.deputyId = undefined;
+      ch.humanMuted = muted;
       return JSON.parse(JSON.stringify(ch));
     }
     throw new Error("channel not found");
@@ -333,7 +334,37 @@ const unsetDeputyBtn = Array.from(devRowAfter.querySelectorAll("button")).find((
 assert.ok(unsetDeputyBtn, "the appointed member offers the unset entry");
 await act(async () => { unsetDeputyBtn!.click(); });
 await act(async () => { await new Promise((resolve) => setTimeout(resolve, 0)); });
-assert.ok(calls.some((c) => c.name === "ChannelUnsetDeputy"), "the unset goes through its port");
+// tl2099 折叠：撤销走 SetDeputy 空串哨兵（同一 wire 面）。
+assert.ok(calls.some((c) => c.name === "ChannelSetDeputy" && c.args[1] === ""), "the unset goes through the sentinel port (SetDeputy with empty contact)");
+
+// ── tl2099 免扰开关：抽屉切换经 ChannelSetHumanMuted；免扰群红点静默 ──
+const muteBtn = () => Array.from(detail.querySelectorAll(".channel-chat__detailmute button"))[0] as HTMLButtonElement;
+assert.ok(muteBtn(), "the detail drawer offers the human mute switch");
+assert.match(muteBtn()!.textContent ?? "", /Mute: off/, "an unmuted group reads Mute: off");
+await act(async () => { muteBtn()!.click(); });
+await act(async () => { await new Promise((resolve) => setTimeout(resolve, 0)); });
+const muteCalls = calls.filter((c) => c.name === "ChannelSetHumanMuted");
+assert.ok(muteCalls.length >= 1 && muteCalls[0].args[1] === true, "muting goes through the humanMuted port with muted=true");
+const detailAfterMute = chat().querySelector(".channel-chat__detail")!;
+assert.match(detailAfterMute.querySelector(".channel-chat__detailmute button")!.textContent ?? "", /Mute: on/, "the drawer reflects the muted state");
+// 关回（恢复通知）——既验第二趟走线，也为后续未读记账段还原未免扰状态。
+// 点击时即时重查 DOM（refresh 链多轮异步可能整体换装抽屉子树，陈旧节点
+// 的事件不冒泡到 React 根），并先等 busy 位落定（disabled 钮 click 被抑制）。
+for (let i = 0; i < 20; i++) {
+  const current = Array.from(chat().querySelectorAll(".channel-chat__detailmute button"))[0] as HTMLButtonElement | undefined;
+  if (current && !current.disabled) break;
+  await act(async () => { await new Promise((resolve) => setTimeout(resolve, 0)); });
+}
+await act(async () => {
+  const fresh = Array.from(chat().querySelectorAll(".channel-chat__detailmute button"))[0] as HTMLButtonElement;
+  fresh.click();
+});
+await act(async () => { await new Promise((resolve) => setTimeout(resolve, 0)); });
+// muteCalls 是 click 1 后的快照；关免扰的新调用须重过滤 calls 取。
+assert.ok(calls.some((c) => c.name === "ChannelSetHumanMuted" && c.args[1] === false), "un-muting goes through the same port with muted=false");
+const detailAfterUnmute = chat().querySelector(".channel-chat__detail")!;
+assert.match(detailAfterUnmute.querySelector(".channel-chat__detailmute button")!.textContent ?? "", /Mute: off/, "the drawer reflects the un-muted state");
+
 const members = Array.from(detail.querySelectorAll(".channel-chat__member"));
 assert.equal(members.length, 3, "all members render");
 assert.match(members[0].textContent ?? "", /You/, "the human member row renders");
@@ -447,8 +478,45 @@ const badge = mineItem2.querySelector(".channel-chat__unread");
 assert.ok(badge, "a group with unseen messages shows the unread badge");
 assert.match(badge!.textContent ?? "", /^1$/, "the badge counts exactly the unseen message");
 
+// ── tl2099 免扰消费：免扰群红点静默（唯一人类通知面消费 humanMuted）；
+// 恢复后积压未读重新可见——免扰不挡可见性，只挡通知。
+// 内存纪律：本套件多挂一只满载面板即触堆顶（实测原生 3/3 绿 vs 双 remount
+// 必红 RangeError），恢复半边用「点开另一群」触发重渲染，不再加挂根。
+const chMineRef = state.channels.find((c) => c.id === "ch_mine")!;
+chMineRef.humanMuted = true;
+root2.unmount();
+const root3 = createRoot(document.getElementById("root")!);
+await act(async () => {
+  root3.render(
+    <LocaleProvider>
+      <ChannelChatPanel bindings={bindings} />
+    </LocaleProvider>,
+  );
+});
+await act(async () => { await new Promise((resolve) => setTimeout(resolve, 0)); });
+const mutedItem = Array.from(document.querySelectorAll(".channel-chat__item"))[0];
+assert.equal(mutedItem.querySelector(".channel-chat__unread"), null, "a muted group raises no unread badge (tl2099 notification consumption)");
+// 恢复（抽屉开关的后端半边已由 ChannelSetHumanMuted 钉过，此处直接翻状态）：
+// 积压未读在恢复后重新可见——点开另一群触发列表重渲染（ch_mine 未被打开，
+// lastSeen 不动，积压仍在）。
+chMineRef.humanMuted = false;
+await act(async () => {
+  // 合并线已被前文退群段移除——触发群用 ③ 建的 发布协调2（ch_mine 不被
+  // 打开，lastSeen 不动，积压未读保持）。
+  const otherItem = Array.from(chat().querySelectorAll(".channel-chat__item"))
+    .find((r) => r.textContent!.includes("发布协调2")) as HTMLElement;
+  otherItem!.click();
+});
+await act(async () => { await new Promise((resolve) => setTimeout(resolve, 0)); });
+const revealedBadge = Array.from(chat().querySelectorAll(".channel-chat__item"))
+  .find((r) => r.textContent!.includes("发布协调") && !r.textContent!.includes("发布协调2"))!.querySelector(".channel-chat__unread");
+assert.ok(revealedBadge, "un-muting reveals the accumulated unseen messages again");
+// 状态已还原（未免扰）；当前打开群已切到 发布协调2，后文重新点击发布协调。
+
 // 打开即消红点（UI 可见即已读的列表面）。
-await act(async () => { (mineItem2 as HTMLElement).click(); });
+const mineItem3 = Array.from(document.querySelectorAll(".channel-chat__item"))
+  .find((r) => r.textContent!.includes("发布协调") && !r.textContent!.includes("发布协调2")) as HTMLElement;
+await act(async () => { (mineItem3 as HTMLElement).click(); });
 await act(async () => { await new Promise((resolve) => setTimeout(resolve, 0)); });
 assert.equal(document.querySelector(".channel-chat__item .channel-chat__unread"), null, "opening the group clears its unread badge");
 

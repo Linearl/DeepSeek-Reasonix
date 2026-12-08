@@ -6958,6 +6958,10 @@ export const zh: Record<DictKey, string> = {
   "collabGroup.chat.deputyBadge": "副管理员",
   "collabGroup.chat.setDeputy": "设为副管理员",
   "collabGroup.chat.unsetDeputy": "撤销副管理员",
+  // tl2099: 人类免扰开关（Agent 建群默认开；详情抽屉可关=恢复通知）。
+  "collabGroup.chat.humanMutedOn": "免扰：开",
+  "collabGroup.chat.humanMutedOff": "免扰：关",
+  "collabGroup.chat.humanMutedHint": "开启后该群消息不产生通知；点开群聊仍可查看全部记录。",
   // tl1406：human 群未设副管理员时未 @ 发言零投递——发送后的如实提示（Q3）。
   "collabGroup.chat.deputylessHint": "本群未设副管理员：这条消息不会推送给任何会话（成员仍可在历史中查看）。可在成员列表设为副管理员后重发，或直接 @ 具体成员。",
   // tl1564：任务分配卡（tl1406 确定性定向投递的消息，气泡同位换装）——

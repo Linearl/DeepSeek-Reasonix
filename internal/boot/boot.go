@@ -2661,11 +2661,16 @@ func build(ctx context.Context, opts Options) (*BuildResult, error) {
 	// entity; send expands to task-309 mailbox singles, never a second delivery
 	// path. invite rides the same Store.Invite permission the desktop panel
 	// uses (owner OR deputy — 任务 856 ⑤ 的工具面载体缺口补齐).
+	// tl2099: create（副管理员建群——入口资格=调用者当前是某 human 群的
+	// deputy，owner 固定 human:local+建群默认免扰）+ set_deputy（方案②
+	// 副管理员分配调用面，零新权限模型——Store 校验即全部门）。
 	reg.Add(agent.NewChannelListTool(collab))
 	reg.Add(agent.NewChannelReadTool(collab))
 	reg.Add(agent.NewChannelSendTool(collab))
 	reg.Add(agent.NewChannelCancelTool(collab))
 	reg.Add(agent.NewChannelInviteTool(collab))
+	reg.Add(agent.NewChannelCreateTool(collab))
+	reg.Add(agent.NewChannelSetDeputyTool(collab))
 	reg.Add(agent.NewTalkToSessionTool(collab))
 	// 任务 570 (c1)：按 messageId 查询投递终态（只读）。talk_to_session
 	// 的 queued 只是入队回执；注入/降级/拒绝由投递泵异步定局并写入回执

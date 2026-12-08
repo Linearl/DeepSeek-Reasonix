@@ -36,6 +36,8 @@ export interface ChannelDetailDrawerProps {
   deputyBusy: boolean;
   onClose: () => void;
   onRemoveMember: (contactId: string) => void;
+  /** tl2099: 人类免扰开关（true=静音该群通知；关=恢复）。人类偏好面，不限群主。 */
+  onToggleHumanMuted: (muted: boolean) => void;
   /** 契约：成功 resolve（抽屉自关邀请框+清勾选）、失败 reject（保留原状）。 */
   onInvite: (contactIds: string[]) => void | Promise<void>;
   /**
@@ -82,6 +84,7 @@ export function ChannelDetailDrawer({
   deputyBusy,
   onClose,
   onRemoveMember,
+  onToggleHumanMuted,
   onInvite,
   onSetDeputy,
   onUnsetDeputy,
@@ -242,6 +245,22 @@ export function ChannelDetailDrawer({
             </div>
           );
         })}
+      </div>
+
+      {/* tl2099: 人类免扰开关——人类偏好面（不限群主；Agent 建群默认开）。
+          开=该群消息不产生通知（红点静默），关=恢复；可见性不受影响（打开
+          即读全量记录）。复用既有按钮族样式，零新 CSS 面。 */}
+      <div className="channel-chat__detailmute">
+        <button
+          type="button"
+          className="btn btn--secondary btn--small"
+          aria-pressed={Boolean(channel.humanMuted)}
+          disabled={deputyBusy}
+          onClick={() => onToggleHumanMuted(!channel.humanMuted)}
+        >
+          {channel.humanMuted ? t("collabGroup.chat.humanMutedOn") : t("collabGroup.chat.humanMutedOff")}
+        </button>
+        <span className="channel-chat__mutehint">{t("collabGroup.chat.humanMutedHint")}</span>
       </div>
 
       {iAmOwner && (

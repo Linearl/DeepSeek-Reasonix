@@ -77,8 +77,12 @@ func (a *App) ChannelSetDeputy(ref, contactID string) (collabchannel.Channel, er
 	return collab.SetDeputy(ref, contactID)
 }
 
-func (a *App) ChannelUnsetDeputy(ref string) (collabchannel.Channel, error) {
-	return collab.UnsetDeputy(ref)
+// ChannelSetHumanMuted flips the human do-not-disturb switch (tl2099 方案③):
+// agent-founded groups start muted; this is the human's drawer toggle to
+// un-mute (notifications back) or re-mute. Mute gates notifications only —
+// the human keeps full visibility (open and read unchanged).
+func (a *App) ChannelSetHumanMuted(ref string, muted bool) (collabchannel.Channel, error) {
+	return collab.SetHumanMuted(ref, muted)
 }
 
 func (a *App) ChannelRemoveMember(ref, contactID string) (collabchannel.Channel, error) {

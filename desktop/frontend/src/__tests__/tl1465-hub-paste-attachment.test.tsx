@@ -121,7 +121,7 @@ const panelBindings: ChannelChatBindings = {
   async ChannelInvite() { return workspaceChannel; },
   async ChannelRemoveMember() { return workspaceChannel; },
   async ChannelSetDeputy() { return workspaceChannel; },
-  async ChannelUnsetDeputy() { return workspaceChannel; },
+  async ChannelSetHumanMuted(_ref, _muted) { return workspaceChannel; },
   async ChannelCancelFromHuman() { return {} as import("../lib/bridge").CollabChannelCancelResultView; },
   async ListAddressableSessions() { return [{ contactId: "sc_dev", title: "开发会话", scope: "global", archived: false, sessionPath: "/s/sc_dev.jsonl" }]; },
   async ChannelAttachmentDataURL(path) {
@@ -231,7 +231,7 @@ const wsBindings: ChannelWorkspaceBindings = {
   ChannelInvite: async () => workspaceChannel,
   ChannelRemoveMember: async () => workspaceChannel,
   ChannelSetDeputy: async () => workspaceChannel,
-  ChannelUnsetDeputy: async () => workspaceChannel,
+  ChannelSetHumanMuted: async () => workspaceChannel,
   ChannelLeaveHuman: async () => undefined,
   ChannelDissolveForHuman: async () => undefined,
   ListAddressableSessions: async () => [{ contactId: "sc_dev", title: "开发会话", scope: "global", archived: false, sessionPath: "/s/sc_dev.jsonl" }],

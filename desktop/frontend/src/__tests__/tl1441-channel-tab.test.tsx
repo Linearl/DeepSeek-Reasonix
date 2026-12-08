@@ -180,7 +180,7 @@ const wsBindings: ChannelWorkspaceBindings = {
   ChannelInvite: async (_r, ids) => ({ ...workspaceChannel, members: [...workspaceChannel.members, ...ids] }),
   ChannelRemoveMember: async () => workspaceChannel,
   ChannelSetDeputy: async () => workspaceChannel,
-  ChannelUnsetDeputy: async () => workspaceChannel,
+  ChannelSetHumanMuted: async () => workspaceChannel,
   ChannelLeaveHuman: async () => undefined,
   ChannelDissolveForHuman: async () => undefined,
   ListAddressableSessions: async () => [{ contactId: "sc_dev", title: "开发会话", scope: "global", archived: false, sessionPath: "/s/sc_dev.jsonl" }],
@@ -298,7 +298,7 @@ const panelBindings: Partial<ChannelChatBindings> = {
   ChannelInvite: async () => workspaceChannel,
   ChannelRemoveMember: async () => workspaceChannel,
   ChannelSetDeputy: async () => workspaceChannel,
-  ChannelUnsetDeputy: async () => workspaceChannel,
+  ChannelSetHumanMuted: async () => workspaceChannel,
   ChannelCancelFromHuman: async () => ({} as Awaited<ReturnType<ChannelChatBindings["ChannelCancelFromHuman"]>>),
   ListAddressableSessions: async () => [],
 };
@@ -372,8 +372,10 @@ for (const needle of [
   "if (isChannelTabId(id)) {",
   "closeChannelTabs([id]);",
   "activateChannelTab(nextActiveTabId);",
-  "const sessionIds = ids.filter((id) => !isChannelTabId(id));",
-  "if (isChannelTabId(tabId)) return;",
+  // tl2099 随件（预存红顺手修，非本件引入）：tl1953r2 给 tab 过滤加了
+  // isSubagentReplayTabId 排除（App.tsx 4329/4418）未同步本钉——两针随源换代。
+  "const sessionIds = ids.filter((id) => !isChannelTabId(id) && !isSubagentReplayTabId(id));",
+  "if (isChannelTabId(tabId) || isSubagentReplayTabId(tabId)) return;",
   "<ChannelWorkspacePanel",
   "activateChannelTab(null); setCollabGroupOpen(true);",
   "automationView || channelSurfaceActive ? false : workspacePanelRenderable",

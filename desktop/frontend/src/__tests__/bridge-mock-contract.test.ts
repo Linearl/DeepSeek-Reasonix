@@ -8,10 +8,12 @@ import { fileURLToPath } from "node:url";
 
 const src = readFileSync(fileURLToPath(new URL("../lib/bridge.ts", import.meta.url)), "utf8");
 
-// 对账口径（tl1883）：**Channel 系 14 个必选**逐名点查 makeMockApp 函数体——
+// 对账口径（tl1883）：**Channel 系必选**逐名点查 makeMockApp 函数体——
 // 漏一个 = dev shell 频道按钮 TypeError（ChannelRemoveMember 判例：接口/Go/
 // wailsjs 三层都有、唯独 mock 缺）。其余接口方法（ManageSessions/CreateGroup
 // 等）属 non-goal「不扩 mock 覆盖面」，由 _CheckGenToApp 生成面防线负责。
+// tl2099 随件：ChannelUnsetDeputy 并入 ChannelSetDeputy（空串=撤销，Go 绑定
+// 壳收敛一个方法），ChannelSetHumanMuted（人类免扰开关）补入必选清单。
 // 边界教训：花括号配对被嵌套 } 骗过、行首 export 截断被提前 export 骗过
 // （哨兵曾实测拦下 6 个的假绿）——直接用两个锚的源码子串点名查，不解析全量。
 const mockStart = src.indexOf("function makeMockApp(): AppBindings");
@@ -23,7 +25,7 @@ const requiredChannelMethods = [
   "ChannelAttachmentDataURL", "ChannelCreateForHuman", "ChannelJoinHuman",
   "ChannelLeaveHuman", "ChannelDissolveForHuman", "ChannelClearHistoryForHuman",
   "ChannelRestoreHistoryForHuman", "ChannelSendFromHuman", "ChannelInvite",
-  "ChannelRemoveMember", "ChannelSetDeputy", "ChannelUnsetDeputy",
+  "ChannelRemoveMember", "ChannelSetDeputy", "ChannelSetHumanMuted",
   "ChannelMessagesForHuman", "ChannelCancelFromHuman",
 ];
 const missing = requiredChannelMethods.filter((n) => !mockBody.includes("async " + n + "("));

@@ -44,7 +44,7 @@ export type ChannelWorkspaceBindings = Pick<
   | "ChannelInvite"
   | "ChannelRemoveMember"
   | "ChannelSetDeputy"
-  | "ChannelUnsetDeputy"
+  | "ChannelSetHumanMuted"
   | "ChannelLeaveHuman"
   | "ChannelDissolveForHuman"
   /** tl1721: 消息清空/恢复（软删除墓碑语义，入口在共用详情抽屉）。 */
@@ -336,7 +336,24 @@ export function ChannelWorkspacePanel({
     setDeputyBusy(true);
     setActionError(null);
     try {
-      const updated = await b.ChannelUnsetDeputy(channelRefRef.current);
+      // tl2099 折叠：撤销=SetDeputy 空串哨兵（同一 wire 面，App 绑定壳收敛）。
+      const updated = await b.ChannelSetDeputy(channelRefRef.current, "");
+      setChat((prev) => (prev ? { ...prev, channel: updated } : prev));
+      await refresh();
+    } catch (err) {
+      setActionError(String(err));
+    } finally {
+      setDeputyBusy(false);
+    }
+  }, [b, deputyBusy, refresh]);
+
+  // tl2099：免扰开关（详情抽屉；关=恢复该群人类通知，开=重新免扰；幂等）。
+  const toggleHumanMuted = useCallback(async (muted: boolean) => {
+    if (deputyBusy) return;
+    setDeputyBusy(true);
+    setActionError(null);
+    try {
+      const updated = await b.ChannelSetHumanMuted(channelRefRef.current, muted);
       setChat((prev) => (prev ? { ...prev, channel: updated } : prev));
       await refresh();
     } catch (err) {
@@ -488,6 +505,7 @@ export function ChannelWorkspacePanel({
           onInvite={(picked) => invite(picked)}
           onSetDeputy={(contactId) => void setDeputy(contactId)}
           onUnsetDeputy={() => void unsetDeputy()}
+          onToggleHumanMuted={(muted) => void toggleHumanMuted(muted)}
           onLeave={() => void leave()}
           onDissolve={() => void dissolve()}
           onClearHistory={() => void clearHistory()}

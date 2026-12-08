@@ -9,10 +9,13 @@ import (
 // 78 Name() registrations − the 24 L0 tools), extended by task 934 with the
 // five workflow_* management tools. tl1453 retired the experimental dream /
 // distill curation tools (constitution Q1), so they leave the appendix and
-// the group tagging together. The group tagging must cover it exactly —
+// the group tagging together. tl2099 extends it with the deputy founding pair
+// (channel_create/channel_set_deputy — 纯 Agent 协作群 v2 的建群与副管理员
+// 分配面，随件登记先例=任务 934)。The group tagging must cover it exactly —
 // every tool in exactly one group, no phantom members.
 var appendixA53 = []string{
-	"adopt_session_version", "channel_cancel", "channel_list", "channel_read", "channel_send",
+	"adopt_session_version", "channel_cancel", "channel_create", "channel_list", "channel_read",
+	"channel_send", "channel_set_deputy",
 	"claim_check", "code_index", "create_task_card", "create_worktree", "decision_pattern_solidify",
 	"delete_range", "delete_session", "delete_symbol", "dingtalk", "drain_inbox",
 	"event_wait", "feishu", "get_session_info", "get_task_card", "heartbeat_task_enable",
@@ -26,7 +29,7 @@ var appendixA53 = []string{
 	"workflow_run", "workflow_status",
 }
 
-// TestGroupCoversAppendixA53Exactly pins the 57-tool / 9-group tagging: no
+// TestGroupCoversAppendixA53Exactly pins the 59-tool / 9-group tagging: no
 // missing tool, no duplicate membership, no member outside appendix A.
 func TestGroupCoversAppendixA53Exactly(t *testing.T) {
 	owner := map[string]string{}

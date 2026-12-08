@@ -7037,6 +7037,11 @@ export const en = {
   "collabGroup.chat.deputyBadge": "Deputy",
   "collabGroup.chat.setDeputy": "Set as deputy",
   "collabGroup.chat.unsetDeputy": "Remove deputy",
+  // tl2099: human do-not-disturb switch (agent-founded groups start muted;
+  // the detail drawer un-mutes to bring notifications back).
+  "collabGroup.chat.humanMutedOn": "Mute: on",
+  "collabGroup.chat.humanMutedOff": "Mute: off",
+  "collabGroup.chat.humanMutedHint": "While muted this group raises no notifications; open the chat to read everything.",
   // tl1406: zero-delivery notice when an un-mentioned line lands in a human
   // group with no deputy (ruling Q3) — honest post-send feedback.
   "collabGroup.chat.deputylessHint": "No deputy in this group: this message was not pushed to any conversation (members can still see it in history). Set a deputy in the member list and resend, or @ a member directly.",

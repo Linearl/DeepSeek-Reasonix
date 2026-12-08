@@ -53,11 +53,13 @@ import (
 	_ "modernc.org/sqlite" // registers the "sqlite" driver (house pattern: projectiondb/topicstate)
 )
 
-// schemaVersion v5 (tl1721): channels.cleared_at — the message-clear tombstone
-// (消息清空的软删除点: messages at/below it hide from every read; restore
-// zeroes it and the history is back). Additive migration, same pattern as the
-// v2→v3→v4 columns; empty/0 = nothing cleared.
-const schemaVersion = 5
+// schemaVersion v6 (tl2099): channels.human_muted — the human do-not-disturb
+// switch (人类免扰: a muted channel's messages produce no human-facing
+// notification surface; the human can still open the channel and read
+// everything — mute gates notifications, never visibility). Additive
+// migration, same pattern as the v2→…→v5 columns; 0 = unmuted, so every
+// pre-v6 row keeps today's semantics unchanged.
+const schemaVersion = 6
 
 // ErrHourlyCap is the per-channel 429 guard: publish refused until the
 // rolling hour window frees up.
@@ -220,17 +222,20 @@ func migrate(db *sql.DB) error {
 	// v2→v3 (任务 803 ①): 成员类型 + 群主列，全部 additive——老成员补默认
 	// 'session'，老 channel 的 owner 列为空串（= 无群主，语义不变）；无数据
 	// 迁移，不改任何既有行的值。
-	// v3→v4 (任务 856 ⑤): 单副管理员列，additive——老群 deputy 为空串
-	// （= 无副管理员，语义不变）；无数据迁移，不改任何既有行的值。
-	// v4→v5 (tl1721): 消息清空墓碑列，additive——老群 cleared_at 为 NULL
-	// （= 从未清空，语义不变）；无数据迁移，不改任何既有行的值。
-	for _, col := range []string{
-		`ALTER TABLE members ADD COLUMN type TEXT NOT NULL DEFAULT '` + MemberTypeSession + `'`,
-		`ALTER TABLE channels ADD COLUMN owner_type TEXT NOT NULL DEFAULT ''`,
-		`ALTER TABLE channels ADD COLUMN owner_id TEXT NOT NULL DEFAULT ''`,
-		`ALTER TABLE channels ADD COLUMN deputy_id TEXT NOT NULL DEFAULT ''`,
-		`ALTER TABLE channels ADD COLUMN cleared_at INTEGER`,
-	} {
+		// v3→v4 (任务 856 ⑤): 单副管理员列，additive——老群 deputy 为空串
+		// （= 无副管理员，语义不变）；无数据迁移，不改任何既有行的值。
+		// v4→v5 (tl1721): 消息清空墓碑列，additive——老群 cleared_at 为 NULL
+		// （= 从未清空，语义不变）；无数据迁移，不改任何既有行的值。
+		// v5→v6 (tl2099): 人类免扰列，additive——老群 human_muted 为 0
+		// （= 未免扰，语义不变）；无数据迁移，不改任何既有行的值。
+		for _, col := range []string{
+			`ALTER TABLE members ADD COLUMN type TEXT NOT NULL DEFAULT '` + MemberTypeSession + `'`,
+			`ALTER TABLE channels ADD COLUMN owner_type TEXT NOT NULL DEFAULT ''`,
+			`ALTER TABLE channels ADD COLUMN owner_id TEXT NOT NULL DEFAULT ''`,
+			`ALTER TABLE channels ADD COLUMN deputy_id TEXT NOT NULL DEFAULT ''`,
+			`ALTER TABLE channels ADD COLUMN cleared_at INTEGER`,
+			`ALTER TABLE channels ADD COLUMN human_muted INTEGER NOT NULL DEFAULT 0`,
+		} {
 		if _, err := db.Exec(col); err != nil &&
 			!strings.Contains(strings.ToLower(err.Error()), "duplicate column") {
 			return fmt.Errorf("collabchannel: migrate %q: %w", col, err)
@@ -293,6 +298,12 @@ type Channel struct {
 	// owner-only. Only a human-owned channel gets one (the SetDeputy API is
 	// human-called by construction).
 	DeputyID string `json:"deputyId,omitempty"`
+	// tl2099: the human do-not-disturb switch (人类免扰). A muted channel's
+	// messages surface NO human notification (the desktop red dot consumes
+	// this flag); the human can still open the channel and read everything —
+	// mute gates notifications, never visibility. Agent-created groups start
+	// muted (方案③); human-created groups start unmuted.
+	HumanMuted bool `json:"humanMuted,omitempty"`
 	// tl1721: the message-clear tombstone (ms epoch; 0/omitted = nothing
 	// cleared). History reads hide messages at/below this point for EVERY
 	// member (the channel log is shared state); restore zeroes it.
@@ -441,6 +452,126 @@ func (s *Store) CreateChannelWithOwner(name, topic string, hourlyLimit int, owne
 		}
 	}
 	if err := tx.Commit(); err != nil {
+		return Channel{}, err
+	}
+	return s.Channel(id)
+}
+
+// CreateChannelAsDeputy is tl2099 方案①②③: the deputy-manager's founding
+// surface. The channel is ALWAYS human-owned (owner = human:local — the human
+// is every agent-founded group's owner, so the human can always open and read
+// the full history; 零新权限模型), starts human-muted (方案③ 建群默认免扰开)
+// and carries a deputy appointed by the creating deputy-manager: empty
+// deputyID = the creator self-appoints (自任), otherwise it names the deputy
+// (派他) who must be a session member of the new group.
+//
+// The ENTRY-LEVEL eligibility check (the caller must currently be the deputy
+// of some human-owned channel — 方案① 建群资格) lives with the caller face
+// (the agent tool / ContactIsDeputyOfHumanChannel); this constructor only
+// enforces the structural guards. creatorID is inserted as a session member
+// (the task dispatcher belongs in the group it founds). One transaction:
+// a crash can never leave a founderless or unmuted half-created group.
+func (s *Store) CreateChannelAsDeputy(name, topic string, hourlyLimit int, creatorID, deputyID string, members ...string) (Channel, error) {
+	name = strings.TrimSpace(name)
+	if name == "" {
+		return Channel{}, errors.New("collabchannel: channel name is required")
+	}
+	creatorID = strings.TrimSpace(creatorID)
+	if creatorID == "" {
+		return Channel{}, errors.New("collabchannel: creator identity is required")
+	}
+	if creatorID == HumanLocal {
+		return Channel{}, errors.New("collabchannel: the human does not found groups through the deputy entry")
+	}
+	deputyID = strings.TrimSpace(deputyID)
+	if deputyID == HumanLocal {
+		return Channel{}, errors.New("collabchannel: the human cannot be the deputy (deputies are conversations)")
+	}
+	if deputyID == "" {
+		deputyID = creatorID // 方案② 缺省=建群者自任
+	}
+	if hourlyLimit <= 0 {
+		hourlyLimit = DefaultHourlyCap
+	}
+	id := newID("chan_")
+	now := s.now()
+	tx, err := s.db.Begin()
+	if err != nil {
+		return Channel{}, err
+	}
+	defer func() { _ = tx.Rollback() }()
+	if _, err := tx.Exec(`INSERT INTO channels (id, name, topic, created_at, hourly_limit, owner_type, owner_id, deputy_id, human_muted) VALUES (?, ?, ?, ?, ?, ?, ?, ?, 1)`,
+		id, name, strings.TrimSpace(topic), now, hourlyLimit, MemberTypeHuman, HumanLocal, deputyID); err != nil {
+		return Channel{}, fmt.Errorf("collabchannel: create %q: %w", name, err)
+	}
+	// The human owner is a founding member (type human — same as
+	// CreateChannelWithOwner's owner insert).
+	if _, err := tx.Exec(`INSERT OR IGNORE INTO members (channel_id, contact, joined_at, type) VALUES (?, ?, ?, ?)`,
+		id, HumanLocal, now, MemberTypeHuman); err != nil {
+		return Channel{}, err
+	}
+	// Creator + the named members join as sessions; the deputy must end up a
+	// session member of the group it manages (SetDeputy 同款约束).
+	seen := map[string]bool{HumanLocal: true}
+	joined := map[string]bool{}
+	for _, m := range append([]string{creatorID}, members...) {
+		m = strings.TrimSpace(m)
+		if m == "" || seen[m] {
+			continue
+		}
+		seen[m] = true
+		joined[m] = true
+		if _, err := tx.Exec(`INSERT OR IGNORE INTO members (channel_id, contact, joined_at, type) VALUES (?, ?, ?, ?)`,
+			id, m, now, MemberTypeSession); err != nil {
+			return Channel{}, err
+		}
+	}
+	if !joined[deputyID] {
+		return Channel{}, fmt.Errorf("collabchannel: deputy %q must be a member of the new group (add it to members, or leave deputy empty to self-appoint)", deputyID)
+	}
+	if err := tx.Commit(); err != nil {
+		return Channel{}, err
+	}
+	return s.Channel(id)
+}
+
+// ContactIsDeputyOfHumanChannel is tl2099 方案①'s eligibility predicate: the
+// contact currently holds the deputy seat of at least one human-owned channel.
+// This is the agent-side channel_create entry check (建群资格 = 调用者当前是
+// 某 human 群的副管理员) — evaluated at call time, never cached.
+func (s *Store) ContactIsDeputyOfHumanChannel(contactID string) (bool, error) {
+	contactID = strings.TrimSpace(contactID)
+	if contactID == "" {
+		return false, nil
+	}
+	var one int
+	err := s.db.QueryRow(`SELECT 1 FROM channels WHERE deputy_id = ? AND owner_type = ? AND owner_id = ? LIMIT 1`,
+		contactID, MemberTypeHuman, HumanLocal).Scan(&one)
+	if errors.Is(err, sql.ErrNoRows) {
+		return false, nil
+	}
+	if err != nil {
+		return false, err
+	}
+	return true, nil
+}
+
+// SetHumanMuted flips the human do-not-disturb switch (tl2099 方案③ 的
+// 关闭半边: the human un-mutes from the channel detail drawer to bring the
+// group's notifications back). A human preference over the human's own noise
+// surface — it touches no membership and no permission, so there is no actor
+// gate (the agent tool face never exposes it; the desktop UI is the only
+// caller by construction, same shape as UnsetDeputy). Idempotent.
+func (s *Store) SetHumanMuted(ref string, muted bool) (Channel, error) {
+	id, err := s.resolve(ref)
+	if err != nil {
+		return Channel{}, err
+	}
+	flag := 0
+	if muted {
+		flag = 1
+	}
+	if _, err := s.db.Exec(`UPDATE channels SET human_muted = ? WHERE id = ?`, flag, id); err != nil {
 		return Channel{}, err
 	}
 	return s.Channel(id)
@@ -810,8 +941,8 @@ func (s *Store) Channel(ref string) (Channel, error) {
 		return Channel{}, err
 	}
 	var c Channel
-	err = s.db.QueryRow(`SELECT id, name, topic, created_at, hourly_limit, COALESCE(owner_type, ''), COALESCE(owner_id, ''), COALESCE(deputy_id, ''), COALESCE(cleared_at, 0) FROM channels WHERE id = ?`, id).
-		Scan(&c.ID, &c.Name, &c.Topic, &c.CreatedAt, &c.HourlyLimit, &c.OwnerType, &c.OwnerID, &c.DeputyID, &c.ClearedAt)
+	err = s.db.QueryRow(`SELECT id, name, topic, created_at, hourly_limit, COALESCE(owner_type, ''), COALESCE(owner_id, ''), COALESCE(deputy_id, ''), COALESCE(human_muted, 0), COALESCE(cleared_at, 0) FROM channels WHERE id = ?`, id).
+		Scan(&c.ID, &c.Name, &c.Topic, &c.CreatedAt, &c.HourlyLimit, &c.OwnerType, &c.OwnerID, &c.DeputyID, &c.HumanMuted, &c.ClearedAt)
 	if err != nil {
 		return Channel{}, err
 	}

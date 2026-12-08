@@ -106,6 +106,10 @@
         "run_in_background": {
           "description": "Run detached: returns a job id immediately and keeps running across turns (no foreground timeout). Read new output with bash_output, wait with wait, stop it with kill_shell. Use for long-running commands like servers, watchers, or builds you don't need to block on.",
           "type": "boolean"
+        },
+        "timeout": {
+          "description": "Foreground timeout for this call, in milliseconds. Values above 600000 are clamped to 600000 (10 minutes). Omit to use the host's configured foreground cap. Ignored when run_in_background is set (background jobs have no foreground timeout).",
+          "type": "integer"
         }
       },
       "required": [

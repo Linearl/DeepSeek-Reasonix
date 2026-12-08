@@ -115,6 +115,7 @@ var groupCatalog = []GroupDef{
 		Scenario: "IM 通道：对外发 QQ/微信/钉钉/飞书，会话内频道广播（channel 族）",
 		Members: []string{
 			"channel_list", "channel_read", "channel_send", "channel_cancel",
+			"channel_create", "channel_set_deputy",
 			"dingtalk", "feishu", "qq", "weixin",
 		},
 		Example:  "channel_send",
@@ -130,6 +131,8 @@ var groupCatalog = []GroupDef{
 				{ID: "tool:channel_read", Summary: "读频道历史（按成员各自标已读）", Params: "channel, limit?=50, since?"},
 				{ID: "tool:channel_send", Summary: "向频道广播：落频道历史 + 逐成员信箱投递（2-5s 节流）", Params: "channel, message"},
 				{ID: "tool:channel_cancel", Summary: "撤回自己发的频道消息（已投递进对方信箱的副本无法撤回）", Params: "message_id"},
+				{ID: "tool:channel_create", Summary: "tl2099 副管理员建群（资格=当前是某 human 群 deputy；人类固定为群主+默认免扰）", Params: "name, topic?, members?, deputy?, hourlyLimit?"},
+				{ID: "tool:channel_set_deputy", Summary: "tl2099 任命 human 群副管理员（换任=替换；目标须为群内会话成员）", Params: "channel, contact"},
 				{ID: "tool:dingtalk", Summary: "发钉钉消息（plugin，未必装）", Params: "按已装 plugin 的 schema"},
 				{ID: "tool:feishu", Summary: "发飞书消息（plugin，未必装）", Params: "按已装 plugin 的 schema"},
 				{ID: "tool:qq", Summary: "发 QQ 消息（plugin，未必装）", Params: "按已装 plugin 的 schema"},

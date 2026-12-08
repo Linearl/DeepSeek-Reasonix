@@ -1041,6 +1041,8 @@ export interface CollabChannelView {
   ownerId?: string;
   /** 任务 856 ⑤: 单副管理员（缺省=无）；仅 human 群主可任命，拥有邀请权。 */
   deputyId?: string;
+  /** tl2099: 人类免扰开关（true=该群消息不产生人类通知；打开群仍可读全部记录）。 */
+  humanMuted?: boolean;
   /** tl1721: 消息清空墓碑（缺省 0/undefined=未清空）；恢复后归零。 */
   clearedAt?: number;
   memberDetails?: CollabChannelMemberView[];
@@ -2526,10 +2528,11 @@ export interface AppBindings extends ToolRecoveryBindings, ModelSettingsBindings
   ChannelSendFromHuman(ref: string, body: string): Promise<CollabChannelMessageView>;
   ChannelInvite(ref: string, contactIDs: string[]): Promise<CollabChannelView>;
   ChannelRemoveMember(ref: string, contactID: string): Promise<CollabChannelView>;
-  /** 任务 856 ⑤: 任命单副管理员（仅 human 群主；目标须为群内会话成员）。 */
+  /** 任务 856 ⑤: 任命单副管理员（仅 human 群主；目标须为群内会话成员）。
+   *  tl2099 折叠：contactID 传空串=撤销任命（幂等），绑定壳收敛为一个方法。 */
   ChannelSetDeputy(ref: string, contactID: string): Promise<CollabChannelView>;
-  /** 任务 856 ⑤: 撤销副管理员（幂等）。 */
-  ChannelUnsetDeputy(ref: string): Promise<CollabChannelView>;
+  /** tl2099: 人类免扰开关（Agent 建群默认开；抽屉可关=恢复通知；幂等）。 */
+  ChannelSetHumanMuted(ref: string, muted: boolean): Promise<CollabChannelView>;
   ChannelMessagesForHuman(ref: string, sinceMs: number, limit: number): Promise<CollabChannelReadView>;
   ChannelCancelFromHuman(ref: string, messageID: string): Promise<CollabChannelCancelResultView>;
   SetDefaultAutoRecoveryCheckpoint(enabled: boolean): Promise<void>;
@@ -7894,7 +7897,7 @@ function makeMockApp(): AppBindings {
     async ChannelSetDeputy(_ref: string, _contactID: string) {
       throw new Error("channel storage is unavailable in the dev shell");
     },
-    async ChannelUnsetDeputy(_ref: string) {
+    async ChannelSetHumanMuted(_ref: string, _muted: boolean) {
       throw new Error("channel storage is unavailable in the dev shell");
     },
     async ChannelMessagesForHuman(_ref: string, _sinceMs: number, _limit: number) {

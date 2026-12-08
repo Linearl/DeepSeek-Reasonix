@@ -13,6 +13,7 @@ package collab
 
 import (
 	"context"
+	"strings"
 	"time"
 
 	"reasonix/internal/collabchannel"
@@ -157,24 +158,34 @@ func Invite(ref string, contactIDs []string) (collabchannel.Channel, error) {
 
 // ChannelSetDeputy appoints the single deputy manager (任务 856 ⑤): only the
 // HUMAN owner of a human-owned channel, and only a session member. The deputy
-// gains the invite permission (same as the owner); removal stays owner-only.
+// gains the invite permission (same as the owner). tl2099 折叠：空串 contactID
+// = 撤销任命（idempotent，走 Store.UnsetDeputy 同一语义）——App 绑定面收敛为
+// 一个方法（tl2026 方法棘轮口径：新面进来，冗余壳出去），前端两个调用点共用
+// 同一 wire 面。
 func SetDeputy(ref, contactID string) (collabchannel.Channel, error) {
 	store, err := collabchannel.Open(config.SessionCollabMailDir())
 	if err != nil {
 		return collabchannel.Channel{}, err
 	}
 	defer store.Close()
+	if strings.TrimSpace(contactID) == "" {
+		return store.UnsetDeputy(ref)
+	}
 	return store.SetDeputy(ref, contactID)
 }
 
-// ChannelUnsetDeputy clears the deputy appointment (idempotent).
-func UnsetDeputy(ref string) (collabchannel.Channel, error) {
+// SetHumanMuted flips the human do-not-disturb switch (tl2099 方案③ 的抽屉
+// 开关半边): muted = the channel's messages produce no human notification
+// (the frontend red dot consumes channel.humanMuted); the human can still
+// open the channel and read everything. Agent-founded groups START muted
+// (建群默认免扰开); this is the human's un-mute (or re-mute) control.
+func SetHumanMuted(ref string, muted bool) (collabchannel.Channel, error) {
 	store, err := collabchannel.Open(config.SessionCollabMailDir())
 	if err != nil {
 		return collabchannel.Channel{}, err
 	}
 	defer store.Close()
-	return store.UnsetDeputy(ref)
+	return store.SetHumanMuted(ref, muted)
 }
 
 // ChannelRemoveMember kicks one member — owner-only, never the owner.

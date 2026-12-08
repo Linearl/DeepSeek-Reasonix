@@ -73,9 +73,10 @@ export type ChannelChatBindings = {
   ChannelSendFromHuman(ref: string, body: string): Promise<CollabChannelMessageView>;
   ChannelInvite(ref: string, contactIDs: string[]): Promise<CollabChannelView>;
   ChannelRemoveMember(ref: string, contactID: string): Promise<CollabChannelView>;
-  /** 任务 856 ⑤: 任命/撤销单副管理员（human 群主口）。 */
+  /** 任务 856 ⑤: 任命/撤销单副管理员（human 群主口）。tl2099 折叠：空串=撤销。 */
   ChannelSetDeputy(ref: string, contactID: string): Promise<CollabChannelView>;
-  ChannelUnsetDeputy(ref: string): Promise<CollabChannelView>;
+  /** tl2099: 人类免扰开关（Agent 建群默认开；抽屉可关=恢复通知）。 */
+  ChannelSetHumanMuted(ref: string, muted: boolean): Promise<CollabChannelView>;
   ChannelCancelFromHuman(ref: string, messageID: string): Promise<CollabChannelCancelResultView>;
   ListAddressableSessions(): Promise<CollabSessionDirectoryRow[]>;
   /** tl1441 ③：群聊附件预览读回（内嵌视图同样渲染成员侧图片；缺省=纯文本）。 */
@@ -687,7 +688,25 @@ export function ChannelChatPanel({ bindings, onOpenSession, onViewDirectChains, 
     setDeputyBusy(true);
     setActionError(null);
     try {
-      const updated = await b.ChannelUnsetDeputy(ref);
+      // tl2099 折叠：撤销=SetDeputy 空串哨兵（同一 wire 面，App 绑定壳收敛）。
+      const updated = await b.ChannelSetDeputy(ref, "");
+      setChat((prev) => (prev && (prev.channel.id === updated.id || prev.channel.name === updated.name) ? { ...prev, channel: updated } : prev));
+      await refresh();
+    } catch (err) {
+      setActionError(String(err));
+    } finally {
+      setDeputyBusy(false);
+    }
+  }, [b, deputyBusy, refresh]);
+
+  // tl2099：免扰开关（详情抽屉；关=恢复该群人类通知，开=重新免扰；幂等）。
+  const toggleHumanMuted = useCallback(async (muted: boolean) => {
+    const ref = openIdRef.current;
+    if (!ref || deputyBusy) return;
+    setDeputyBusy(true);
+    setActionError(null);
+    try {
+      const updated = await b.ChannelSetHumanMuted(ref, muted);
       setChat((prev) => (prev && (prev.channel.id === updated.id || prev.channel.name === updated.name) ? { ...prev, channel: updated } : prev));
       await refresh();
     } catch (err) {
@@ -731,8 +750,10 @@ export function ChannelChatPanel({ bindings, onOpenSession, onViewDirectChains, 
     ?? (openCh?.members ?? []).map((contact) => ({ contact, type: "session", joinedAt: 0 }));
 
   const lastSeenNow = lastSeenRef.current ?? {};
+  // tl2099：免扰群不产生人类通知——红点（唯一的人类通知面）在此消费
+  // channel.humanMuted；免扰不挡可见性，人类点开仍读全量记录（已读记账照走）。
   const unreadOf = (c: CollabChannelView): number =>
-    Math.max(0, c.messages - (lastSeenNow[c.id] ?? c.messages));
+    c.humanMuted ? 0 : Math.max(0, c.messages - (lastSeenNow[c.id] ?? c.messages));
 
   // 任务 856 ⑥：@ 候选=当前群成员（human 与会话同列，带类型徽标）。
   const atCandidates: CollabChannelMemberView[] = openCh?.memberDetails ?? [];
@@ -976,6 +997,7 @@ export function ChannelChatPanel({ bindings, onOpenSession, onViewDirectChains, 
           onInvite={(picked) => invite(picked)}
           onSetDeputy={(contactId) => void setDeputy(contactId)}
           onUnsetDeputy={() => void unsetDeputy()}
+          onToggleHumanMuted={(muted) => void toggleHumanMuted(muted)}
           onLeave={() => void leave()}
           onDissolve={() => void dissolve()}
           onClearHistory={() => void clearHistory()}
