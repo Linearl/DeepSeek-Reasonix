@@ -1,8 +1,11 @@
 package main
 
 import (
+	"bytes"
 	"context"
 	"errors"
+	"fmt"
+	"log/slog"
 	"os"
 	"path/filepath"
 	"strings"
@@ -397,4 +400,160 @@ type refusedProbe struct {
 
 func (p refusedProbe) WriteAuthorityReady() error {
 	return p.err
+}
+
+// tl2112 (CodeQL go/clear-text-logging #360): retryAdmissionErrKind must map
+// every beginTabTurn rejection family to a constant label without echoing any
+// bytes from err (including wrapped config validation / APIKeyEnv errors).
+func TestRetryAdmissionErrKindClassification(t *testing.T) {
+	const sensitiveMarker = "TL2112_FAKE_API_KEY_ENV_SECRET"
+	cases := []struct {
+		name string
+		err  error
+		want string
+	}{
+		{"nil", nil, "none"},
+		{"turn running", control.ErrTurnRunning, "turn_running"},
+		{"wrapped turn running", fmt.Errorf("gate: %w", control.ErrTurnRunning), "turn_running"},
+		{"yielding", errTabYieldingToTakeover, "yielding_to_takeover"},
+		{"disconnected", errSessionDisconnected, "session_disconnected"},
+		{"context canceled", context.Canceled, "context_canceled"},
+		{"context deadline", context.DeadlineExceeded, "context_deadline_exceeded"},
+		{"lease held", agent.ErrSessionLeaseHeld, "session_lease_held"},
+		{"read only", readOnlyChannelErr(), "read_only_channel"},
+		{"workspace cleanup", errors.New("workspace cleanup is in progress"), "workspace_cleanup"},
+		{"workspace merge", errors.New("workspace merge-back is in progress"), "workspace_merge"},
+		{"workspace identity", errors.New("workspace identity is unavailable"), "workspace_identity_unavailable"},
+		{"workspace starting", errors.New("workspace is still starting"), "workspace_starting"},
+		{
+			"workspace start failed with sensitive detail",
+			fmt.Errorf("workspace failed to start: provider \"p\": api_key_env %q is invalid", sensitiveMarker),
+			"workspace_start_failed",
+		},
+		{"workspace restart failed", errors.New("workspace failed to restart with corrected root: boom"), "workspace_restart_failed"},
+		{"model settings read", fmt.Errorf("read saved model settings: %s", sensitiveMarker), "model_settings_read_failed"},
+		{
+			"model settings apply with sensitive detail",
+			fmt.Errorf("model settings were saved but this session could not apply them: provider \"p\": missing env %s", sensitiveMarker),
+			"model_settings_apply_failed",
+		},
+		{
+			"image capability refresh with sensitive detail",
+			fmt.Errorf("refresh image input configuration: provider \"p\": missing env %s", sensitiveMarker),
+			"image_capability_refresh_failed",
+		},
+		{"unknown error with sensitive detail", fmt.Errorf("unexpected %s", sensitiveMarker), "admission_other"},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			got := retryAdmissionErrKind(tc.err)
+			if got != tc.want {
+				t.Fatalf("retryAdmissionErrKind(%v) = %q, want %q", tc.err, got, tc.want)
+			}
+			if strings.Contains(got, sensitiveMarker) {
+				t.Fatalf("retryAdmissionErrKind leaked sensitive marker: %q", got)
+			}
+		})
+	}
+}
+
+// tl2112 (CodeQL go/clear-text-logging #360) 破坏即红：stale heal 成功后若
+// retry beginTabTurn 失败，warn 日志只记录固定常量 err_kind，严禁把原始 err
+// 文本（可能携 APIKeyEnv/StartupErr 明文）打进 slog。退回 `"err", err` 时本
+// 用例双红（缺 err_kind= 且明文泄露进日志）。
+func TestRetryTabTurnAfterStaleWriteAuthorityFailureLogUsesConstantKind(t *testing.T) {
+	origCooldown := staleWriteAuthoritySubmitRetryCooldown
+	staleWriteAuthoritySubmitRetryCooldown = 0
+	t.Cleanup(func() { staleWriteAuthoritySubmitRetryCooldown = origCooldown })
+
+	const sensitiveMarker = "TL2112_SENSITIVE_API_KEY_ENV_DO_NOT_LOG"
+
+	t.Run("workspace_start_failed_redacts_startup_error", func(t *testing.T) {
+		app, tab, ctrl, _, path := newStaleRetryFixture(t, "retry_log_startup")
+		lease, err := agent.TryAcquireSessionLease(path)
+		if err != nil {
+			t.Fatalf("acquire lease: %v", err)
+		}
+		t.Cleanup(lease.Release)
+		tabAdoptSessionLease(tab, lease)
+		if err := control.IssueAndBindWriteAuthority(ctrl, lease); err != nil {
+			t.Fatalf("bind first generation: %v", err)
+		}
+		staleSideController(t, config.SessionDir(), path, lease, "retry_log_startup_side")
+
+		// healCollabTargetWriteAuthority 仅校验 tab 存活且非只读且有活 controller，
+		// 因此 heal 会成功；随后的 retry beginTabTurn 在 workspaceRuntimeAdmissionErr
+		// 撞 Ready=false 返回含 StartupErr 的错误。
+		tab.Ready = false
+		tab.StartupErr = fmt.Sprintf(`provider "p": api_key_env %q is invalid`, sensitiveMarker)
+
+		var buf bytes.Buffer
+		prev := slog.Default()
+		slog.SetDefault(slog.New(slog.NewTextHandler(&buf, &slog.HandlerOptions{Level: slog.LevelWarn})))
+		defer slog.SetDefault(prev)
+
+		resubmitted := false
+		app.retryTabTurnAfterStaleWriteAuthority(
+			&tabTurnAdmission{app: app, tab: tab},
+			ctrl,
+			false,
+			true,
+			[]string{"u-retry-startup"},
+			func(_ *tabTurnAdmission, _ control.SessionAPI) { resubmitted = true },
+		)
+		if resubmitted {
+			t.Fatal("resubmit must not run when retry admission failed")
+		}
+		line := buf.String()
+		if !strings.Contains(line, "err_kind=workspace_start_failed") {
+			t.Fatalf("retry failure log %q lacks err_kind=workspace_start_failed", line)
+		}
+		if strings.Contains(line, sensitiveMarker) {
+			t.Fatalf("retry failure log %q leaked sensitive startup error text", line)
+		}
+		if strings.Contains(line, " err=") {
+			t.Fatalf("retry failure log %q still logs raw err attribute", line)
+		}
+	})
+
+	t.Run("turn_running_classified", func(t *testing.T) {
+		app, tab, ctrl, _, path := newStaleRetryFixture(t, "retry_log_busy")
+		lease, err := agent.TryAcquireSessionLease(path)
+		if err != nil {
+			t.Fatalf("acquire lease: %v", err)
+		}
+		t.Cleanup(lease.Release)
+		tabAdoptSessionLease(tab, lease)
+		if err := control.IssueAndBindWriteAuthority(ctrl, lease); err != nil {
+			t.Fatalf("bind first generation: %v", err)
+		}
+		staleSideController(t, config.SessionDir(), path, lease, "retry_log_busy_side")
+
+		// 模拟冷却窗口内另一回合抢占了 sink 门，retry beginTabTurn 返回 ErrTurnRunning。
+		if !tab.Sink.TryBeginTurn("u-other") {
+			t.Fatal("precondition failed: could not reserve sink turn slot")
+		}
+
+		var buf bytes.Buffer
+		prev := slog.Default()
+		slog.SetDefault(slog.New(slog.NewTextHandler(&buf, &slog.HandlerOptions{Level: slog.LevelWarn})))
+		defer slog.SetDefault(prev)
+
+		resubmitted := false
+		app.retryTabTurnAfterStaleWriteAuthority(
+			&tabTurnAdmission{app: app, tab: tab},
+			ctrl,
+			false,
+			true,
+			[]string{"u-retry-busy"},
+			func(_ *tabTurnAdmission, _ control.SessionAPI) { resubmitted = true },
+		)
+		if resubmitted {
+			t.Fatal("resubmit must not run when retry admission hit ErrTurnRunning")
+		}
+		line := buf.String()
+		if !strings.Contains(line, "err_kind=turn_running") {
+			t.Fatalf("retry failure log %q lacks err_kind=turn_running", line)
+		}
+	})
 }

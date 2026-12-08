@@ -5,6 +5,7 @@ package main
 // 来源 12 文件 / 121 方法，字节级搬运（cut&paste）。
 
 import (
+	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -2248,8 +2249,16 @@ func (a *App) retryTabTurnAfterStaleWriteAuthority(
 		// turn slipped in during the cooldown). The heal itself succeeded; the
 		// next real submit flows normally, and this input stays on the banner
 		// recovery path like any other refused submit.
+		//
+		// tl2112 (CodeQL go/clear-text-logging #360): beginTabTurn can return
+		// config-validation errors (carrying provider APIKeyEnv) or startup
+		// errors via refreshTabModelSettings/refreshTabImageCapability/
+		// workspaceRuntimeAdmissionErr; logging err verbatim lets a
+		// sensitive-tainted error reach slog. retryAdmissionErrKind emits
+		// string literals only (tl1999 precedent), cutting the source->sink
+		// data-flow edge while keeping failure classification actionable.
 		slog.Warn("desktop: write authority healed but the retry admission failed",
-			"tab", tabID, "err", err)
+			"tab", tabID, "err_kind", retryAdmissionErrKind(err))
 		return
 	}
 	defer retryAdmission.abort()
@@ -2262,6 +2271,54 @@ func (a *App) retryTabTurnAfterStaleWriteAuthority(
 			retryTab.Sink.Emit(event.Event{Kind: event.Notice, Level: event.LevelInfo,
 				Code: noticeCodeWriteAuthorityRecovered, Text: noticeWriteAuthorityAutoRetried})
 		}
+	}
+}
+
+// retryAdmissionErrKind classifies a beginTabTurn rejection into a constant
+// label for structured logs WITHOUT deriving any output bytes from err
+// (tl2112, CodeQL go/clear-text-logging #360; same literal-only barrier shape
+// as controllerFamilyForLog in tl1999).
+func retryAdmissionErrKind(err error) string {
+	switch {
+	case err == nil:
+		return "none"
+	case errors.Is(err, control.ErrTurnRunning):
+		return "turn_running"
+	case errors.Is(err, errTabYieldingToTakeover):
+		return "yielding_to_takeover"
+	case errors.Is(err, errSessionDisconnected):
+		return "session_disconnected"
+	case errors.Is(err, context.Canceled):
+		return "context_canceled"
+	case errors.Is(err, context.DeadlineExceeded):
+		return "context_deadline_exceeded"
+	case errors.Is(err, agent.ErrSessionLeaseHeld):
+		return "session_lease_held"
+	}
+	msg := err.Error()
+	switch {
+	case msg == readOnlyChannelErr().Error():
+		return "read_only_channel"
+	case strings.HasPrefix(msg, "workspace cleanup is in progress"):
+		return "workspace_cleanup"
+	case strings.HasPrefix(msg, "workspace merge-back is in progress"):
+		return "workspace_merge"
+	case strings.HasPrefix(msg, "workspace identity is unavailable"):
+		return "workspace_identity_unavailable"
+	case strings.HasPrefix(msg, "workspace is still starting"):
+		return "workspace_starting"
+	case strings.HasPrefix(msg, "workspace failed to start"):
+		return "workspace_start_failed"
+	case strings.HasPrefix(msg, "workspace failed to restart"):
+		return "workspace_restart_failed"
+	case strings.HasPrefix(msg, "read saved model settings:"):
+		return "model_settings_read_failed"
+	case strings.HasPrefix(msg, "model settings were saved but this session could not apply them:"):
+		return "model_settings_apply_failed"
+	case strings.HasPrefix(msg, "refresh image input configuration:"):
+		return "image_capability_refresh_failed"
+	default:
+		return "admission_other"
 	}
 }
 
