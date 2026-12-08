@@ -679,6 +679,18 @@ func (c *Config) DesktopBeaconTelemetry() bool {
 	return *c.Desktop.BeaconTelemetry
 }
 
+// DesktopBeaconUsageSignals reports whether the tl2122 anonymous usage
+// counters (panel_open, dock_tab, lab_nondefault_group) are armed. Ships
+// default-off (铁律 2); nil or absent config always returns false. Even when
+// true, recording and sending remain subject to DesktopBeaconTelemetry and all
+// tl1998 fail-closed opt-out channels.
+func (c *Config) DesktopBeaconUsageSignals() bool {
+	if c == nil {
+		return false
+	}
+	return c.Desktop.ExperimentalBeaconUsageSignals
+}
+
 // CompactionParallelEnabled reports whether chunked compaction may run its
 // fragments in parallel (task 265). Nil means on: the feature predates its
 // switch, so an unconfigured config keeps today's behaviour.
