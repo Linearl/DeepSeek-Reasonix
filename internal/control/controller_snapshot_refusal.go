@@ -11,6 +11,7 @@ import (
 
 	"reasonix/internal/agent"
 	"reasonix/internal/fileutil"
+	"reasonix/internal/store"
 )
 
 // tl1407: snapshot-refusal bounded logging + crash-safety dump.
@@ -64,7 +65,7 @@ func (c *Controller) dumpUnsavedTranscript(s *agent.Session, path string) string
 		}
 		stem = fmt.Sprintf("unsaved-%s-%s", stem, time.Now().UTC().Format("20060102T150405"))
 	}
-	dumpPath := filepath.Join(dir, stem+".unsaved-dump.jsonl")
+	dumpPath := filepath.Join(dir, stem+store.SessionUnsavedDumpSuffix)
 	var buf bytes.Buffer
 	enc := json.NewEncoder(&buf)
 	for _, m := range msgs {
