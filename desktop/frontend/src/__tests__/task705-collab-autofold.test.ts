@@ -44,7 +44,11 @@ const zh = fs.readFileSync(path.join(frontendRoot, "src/locales/zh.ts"), "utf8")
 const en = fs.readFileSync(path.join(frontendRoot, "src/locales/en.ts"), "utf8");
 const zhTw = fs.readFileSync(path.join(frontendRoot, "src/locales/zh-TW.ts"), "utf8");
 const settingsApp = fs.readFileSync(path.join(repoRoot, "desktop/settings_app.go"), "utf8");
-const settingsPrefs = fs.readFileSync(path.join(repoRoot, "desktop/settings_preferences.go"), "utf8");
+// tl2125 随件修预存红：settings_preferences.go 已退役——App setter 搬到
+// binds_settings.go，双视图 json 结构搬到 internal/desktop/settingsview/
+// views.go（读路径对齐现状，钉的契约本身不变）。
+const settingsPrefs = fs.readFileSync(path.join(repoRoot, "desktop/binds_settings.go"), "utf8");
+const settingsViews = fs.readFileSync(path.join(repoRoot, "desktop/internal/desktop/settingsview/views.go"), "utf8");
 const goConfig = fs.readFileSync(path.join(repoRoot, "internal/config/desktop_preferences.go"), "utf8");
 const goEdit = fs.readFileSync(path.join(repoRoot, "internal/config/edit.go"), "utf8");
 const goRender = fs.readFileSync(path.join(repoRoot, "internal/config/render.go"), "utf8");
@@ -92,8 +96,8 @@ ok(goConfig.includes('ExperimentalSessionCollabAutoFold bool `toml:"experimental
 ok(goEdit.includes("func (c *Config) SetExperimentalSessionCollabAutoFold(enabled bool) error"), "config setter SetExperimentalSessionCollabAutoFold");
 ok(goRender.includes("experimental_session_collab_auto_fold = %v"), "render.go emits the key (fixed-key-set rule)");
 ok(
-  (settingsApp.match(/ExperimentalSessionCollabAutoFold bool `json:"experimentalSessionCollabAutoFold"`/g) ?? []).length === 2,
-  "both settings views carry experimentalSessionCollabAutoFold (81/123 both-views lesson)",
+  (settingsViews.match(/ExperimentalSessionCollabAutoFold bool `json:"experimentalSessionCollabAutoFold"`/g) ?? []).length === 2,
+  "both settings views carry experimentalSessionCollabAutoFold (81/123 both-views lesson; views now in settingsview/views.go)",
 );
 ok(settingsApp.includes("view.ExperimentalSessionCollabAutoFold = cfg.Desktop.ExperimentalSessionCollabAutoFold"), "settings view maps the config value");
 ok(settingsPrefs.includes("func (a *App) SetExperimentalSessionCollabAutoFold(enabled bool) error"), "App setter persists the switch");

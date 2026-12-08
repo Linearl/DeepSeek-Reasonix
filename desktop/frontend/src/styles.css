@@ -5188,6 +5188,13 @@ a[href] {
 .steer-line__bubble .msg-merged {
   flex: 1 1 0;
 }
+/* tl2125: clamp 折叠容器进 ↪ 气泡——同 tl1235/tl2108 纪律，flex-basis 0
+   打包尺寸恒为 0，↪ 图标永不因长正文被挤到独立行；折叠态渐隐尾与气泡同底色
+   （Task 436 原样式不变，仅此处布局适配）。 */
+.steer-line__bubble .msg-fold {
+  flex: 1 1 0;
+  min-width: 0;
+}
 /* 任务1066: 引导块内附件（图片缩略图）与复制按钮——复用 .msg-attachment 形态
    （与用户消息 MessageAttachments 同一份实现）。
    任务1091: 附件区块对齐用户消息 .msg-attachments——并排横排（flex-wrap，
@@ -6505,6 +6512,17 @@ a[href] {
 }
 .msg-fold__chevron--open {
   transform: rotate(-180deg);
+}
+
+/* tl2125: clamp 折叠进 notice 面（unapplied_steer 体）的两处上下文适配——
+   渐隐尾原按用户气泡底色（--chat-user-bg）取样，notice 底是弱化混合色，直接
+   去掉渐隐（保留 200px 截断与展开钮，语义一致）；展开钮配色对齐 notice 文字
+   弱化档，全部走主题 token（无硬编码色值，color-ratchet 门保持绿）。 */
+.notice-line__body .msg-fold--clamped::after {
+  content: none;
+}
+.notice-line__body .msg-fold__toggle {
+  color: var(--fg-dim);
 }
 
 .msg--assistant {
