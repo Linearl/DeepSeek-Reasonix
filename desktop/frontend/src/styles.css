@@ -32129,6 +32129,25 @@ button.statusbar__mcp:focus-visible {
   box-sizing: border-box;
 }
 
+/* tl2090b: 特别宽一行 8 个等分全文字档（tl2090 body 规格三档表·特别宽，
+   原则②③：第一行放得下全部 8 条图文才单行，单行必须全文字——放不下的
+   宽度带出「一行 8 个截断」即违反原则③的反例形态，阈值必须 ≥ 全图文真
+   放得下处）。阈值 608px 为 bench 实测校准（bench/tl2090b-dock-tab-3tiers
+   .mjs T0 段，zh 13px 字形）：实测单 tab 全图文需求 68px（内衬 22 + svg 14
+   + gap 6 + 两字 26），一行 8 个的 cell = (dock-56)/8（tools 24+strip 边
+   32），≥68 要求 dock ≥ 600（临界）/604（余 0.5）；实测 528-540 [8] 截断、
+   608 [8] 零截断（label client 27 ≥ 26）→ 取 608。12.5% 等分=一行 8 个
+   对称（均衡原则①合法形态）；EN 宽标签在该带先截断（合法档位），容器继续
+   变宽 cell 随之变大自然升完整文字。两行 4+4 主干（≤607px）不动。 */
+@container (min-width: 608px) {
+  .workbench-dock__tabs--wrap .workbench-dock__tab {
+    flex: 0 0 calc(12.5% - 2.625px);
+    min-width: 0;
+    max-width: calc(12.5% - 2.625px);
+    box-sizing: border-box;
+  }
+}
+
 .workbench-dock__todo {
   height: 100%;
   overflow-y: auto;
@@ -36623,6 +36642,18 @@ button.statusbar__mcp:focus-visible {
   min-width: 0;
   max-width: calc(25% - 3.5px);
   box-sizing: border-box;
+}
+
+/* tl2090b: 特别宽档的主题层复述（0-3-1 压过 base 608px 断点的 0-2-0——双层
+   契约同上，缺这层主题构建下会停在 4+4）。12.5% 等分一行 8 个（theme gap
+   4px → gap share 3.5px），阈值同 base 608px 实测口径。 */
+@container (min-width: 608px) {
+  :root[data-theme-style] .workbench-dock__tabs--wrap .workbench-dock__tab {
+    flex: 0 0 calc(12.5% - 3.5px);
+    min-width: 0;
+    max-width: calc(12.5% - 3.5px);
+    box-sizing: border-box;
+  }
 }
 
 /* Quarter cells need the base layer's truncating label back: the theme layer
