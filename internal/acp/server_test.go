@@ -421,8 +421,10 @@ func acpLoadSlackFactor() time.Duration {
 }
 
 // acpGateAfter is the standard load-slackened wait bound for this file.
+// tl2104: raised base from 2s to 15s so whole-repo parallel load (160+ pkgs on
+// Windows) does not spuriously trip in-process RPC/rebuild deadlock guards.
 func acpGateAfter() <-chan time.Time {
-	return time.After(2 * time.Second * acpLoadSlackFactor())
+	return time.After(15 * time.Second * acpLoadSlackFactor())
 }
 
 func (c *rpcClient) call(t *testing.T, method string, params any) frame {
@@ -575,12 +577,12 @@ func drainPrompt(t *testing.T, c *rpcClient, promptCh chan frame) ([]frame, fram
 					return notifs, resp
 				}
 			}
-		// A full prompt crosses the ACP server, controller, agent, and transcript
-		// persistence path. Loaded Windows release runners can leave that
-		// asynchronous pipeline idle for more than two seconds, so keep a
-		// generous but bounded responsiveness limit for the end-to-end helper.
-		case <-time.After(5 * time.Second * acpLoadSlackFactor()):
-			t.Fatal("session/prompt: timed out")
+			// A full prompt crosses the ACP server, controller, agent, and transcript
+			// persistence path. Loaded Windows release runners can leave that
+			// asynchronous pipeline idle for several seconds, so keep a generous but
+			// bounded responsiveness limit for the end-to-end helper (tl2104: 5s->20s).
+			case <-time.After(20 * time.Second * acpLoadSlackFactor()):
+				t.Fatal("session/prompt: timed out")
 		}
 	}
 }

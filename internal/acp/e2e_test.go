@@ -7,7 +7,6 @@ import (
 	"strings"
 	"sync"
 	"testing"
-	"time"
 
 	"reasonix/internal/agent"
 	"reasonix/internal/control"
@@ -103,12 +102,15 @@ func (f *e2eFactory) NewSession(_ context.Context, p SessionParams) (*control.Co
 }
 
 func TestE2EExplicitMaxStepsReturnsSuccessfulPause(t *testing.T) {
+	// Distinct arguments per step exercise explicit MaxSteps=5 without repeating
+	// the exact same (tool, args) shape five times and tripping tl1514's
+	// identical-call loop breaker on round 5 (tl2104).
 	responses := [][]provider.Chunk{
-		{toolCallChunk("c1", "peek", `{}`), {Type: provider.ChunkDone}},
-		{toolCallChunk("c2", "peek", `{}`), {Type: provider.ChunkDone}},
-		{toolCallChunk("c3", "peek", `{}`), {Type: provider.ChunkDone}},
-		{toolCallChunk("c4", "peek", `{}`), {Type: provider.ChunkDone}},
-		{toolCallChunk("c5", "peek", `{}`), {Type: provider.ChunkDone}},
+		{toolCallChunk("c1", "peek", `{"step":1}`), {Type: provider.ChunkDone}},
+		{toolCallChunk("c2", "peek", `{"step":2}`), {Type: provider.ChunkDone}},
+		{toolCallChunk("c3", "peek", `{"step":3}`), {Type: provider.ChunkDone}},
+		{toolCallChunk("c4", "peek", `{"step":4}`), {Type: provider.ChunkDone}},
+		{toolCallChunk("c5", "peek", `{"step":5}`), {Type: provider.ChunkDone}},
 		{{Type: provider.ChunkText, Text: "Saved progress summary."}, {Type: provider.ChunkDone}},
 	}
 	assertE2ERunPause(t, responses, nil, StopMaxTurnRequests, "paused after 5 tool-call rounds")
@@ -522,7 +524,7 @@ func TestE2EDeleteActiveSessionDoesNotRecreateFiles(t *testing.T) {
 
 	select {
 	case <-started:
-	case <-time.After(2 * time.Second):
+	case <-acpGateAfter():
 		t.Fatal("tool never started")
 	}
 	deleteResp := client.call(t, "session/delete", SessionDeleteParams{SessionID: sid})
@@ -542,7 +544,7 @@ func TestE2EDeleteActiveSessionDoesNotRecreateFiles(t *testing.T) {
 		if pr.StopReason != StopCancelled {
 			t.Fatalf("stopReason = %q, want cancelled", pr.StopReason)
 		}
-	case <-time.After(2 * time.Second):
+	case <-acpGateAfter():
 		t.Fatal("prompt did not finish after delete")
 	}
 
@@ -597,7 +599,7 @@ func TestE2EApprovalRoundTrip(t *testing.T) {
 	var req frame
 	select {
 	case req = <-client.reqs:
-	case <-time.After(2 * time.Second):
+	case <-acpGateAfter():
 		t.Fatal("no permission request was raised")
 	}
 	var pr PermissionRequestParams
@@ -689,7 +691,7 @@ func TestE2ECancelMidTurn(t *testing.T) {
 
 	select {
 	case <-started:
-	case <-time.After(2 * time.Second):
+	case <-acpGateAfter():
 		t.Fatal("tool never started")
 	}
 	client.notify("session/cancel", SessionCancelParams{SessionID: sid})
@@ -701,7 +703,7 @@ func TestE2ECancelMidTurn(t *testing.T) {
 		if pr.StopReason != StopCancelled {
 			t.Errorf("stopReason = %q, want cancelled", pr.StopReason)
 		}
-	case <-time.After(2 * time.Second):
+	case <-acpGateAfter():
 		t.Fatal("cancel did not end the turn")
 	}
 	close(releaseTool) // let the tool goroutine unwind
