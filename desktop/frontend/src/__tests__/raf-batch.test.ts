@@ -5,7 +5,7 @@
 // queue still runs. The fake scheduler verifies the requested 200ms ordering;
 // browser throttling or a blocked main thread may deliver either callback later.
 
-import { createRafBatch } from "../lib/rafBatch";
+import { createRafBatch, createRafLatest, createRafSignal } from "../lib/rafBatch";
 
 let passed = 0;
 let failed = 0;
@@ -168,7 +168,49 @@ sched.install();
   await Promise.resolve();
   await Promise.resolve();
   eq(flushed.length, 1, "microtask fallback flushes without rAF");
+
+  // cancel() must drop a queued microtask fallback as well.
+  batch.push("dropped");
+  batch.cancel();
+  await Promise.resolve();
+  await Promise.resolve();
+  eq(flushed.length, 1, "cancel prevents queued microtask fallback from flushing");
+  eq(batch.size(), 0, "cancel clears buffered entries");
   sched.install();
+}
+
+// --- createRafLatest keeps only the latest value per frame ---
+{
+  const seen: number[] = [];
+  const latest = createRafLatest<number>((v) => seen.push(v));
+  latest.push(1);
+  latest.push(2);
+  latest.push(3);
+  eq(seen.length, 0, "createRafLatest waits for frame");
+  sched.frame();
+  eq(JSON.stringify(seen), JSON.stringify([3]), "createRafLatest flushes only latest value");
+  latest.push(4);
+  latest.cancel();
+  sched.frame();
+  sched.advance(1000);
+  eq(JSON.stringify(seen), JSON.stringify([3]), "createRafLatest cancel drops pending frame and stall timer");
+}
+
+// --- createRafSignal coalesces repeated schedules per frame ---
+{
+  let count = 0;
+  const sig = createRafSignal(() => { count += 1; });
+  sig.schedule();
+  sig.schedule();
+  sig.schedule();
+  eq(count, 0, "createRafSignal waits for frame");
+  sched.frame();
+  eq(count, 1, "createRafSignal fires once per frame");
+  sig.schedule();
+  sig.cancel();
+  sched.frame();
+  sched.advance(1000);
+  eq(count, 1, "createRafSignal cancel prevents firing");
 }
 
 process.stdout.write(`

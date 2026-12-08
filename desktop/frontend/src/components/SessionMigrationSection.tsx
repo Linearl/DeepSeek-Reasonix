@@ -14,6 +14,7 @@
 import { useEffect, useState } from "react";
 import { app, type SessionStorageMigrationPlanView, type SessionStorageMigrationReportView } from "../lib/bridge";
 import type { Translator } from "../lib/i18n";
+import { createRafLatest } from "../lib/rafBatch";
 
 type MigrationKind = "v4-backfill" | "v5-import";
 type MigrationPhase = "idle" | "confirming" | "running" | "done" | "failed";
@@ -42,11 +43,16 @@ export function SessionMigrationSection({ t, onRunningChange, showHint = true }:
   }, [phase, onRunningChange]);
   useEffect(() => {
     if (phase !== "running") return;
+    // tl2118 面 6b：迁移进度走 rAF 帧级合流，卸载/结束取消挂起帧。
+    const progressBatch = createRafLatest<string>((line) => setProgressLine(line));
     const off = window.runtime?.EventsOn(MIGRATION_PROGRESS_EVENT, (...args: unknown[]) => {
       const payload = args[0] as { line?: string } | undefined;
-      if (payload && typeof payload.line === "string") setProgressLine(payload.line);
+      if (payload && typeof payload.line === "string") progressBatch.push(payload.line);
     });
-    return () => off?.();
+    return () => {
+      off?.();
+      progressBatch.cancel();
+    };
   }, [phase]);
 
   const open = async (which: MigrationKind) => {

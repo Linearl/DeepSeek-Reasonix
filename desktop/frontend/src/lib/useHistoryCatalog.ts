@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { app } from "./bridge";
+import { createRafLatest } from "./rafBatch";
 import type { HistorySearchHit, SessionMeta } from "./types";
 
 function hitKey(hit: HistorySearchHit): string {
@@ -108,14 +109,24 @@ export function useHistoryCatalog({
 
   useEffect(() => {
     if (isTrash || typeof window === "undefined" || !window.runtime) return;
+    // tl2118 面 4：history-index:changed-v1 索引进度走 rAF 帧级合流（仅保留最高
+    // revision 最新进度与 partial），与既有 200ms refreshNonce 节流同拍，卸载取消。
+    const progressBatch = createRafLatest<{ indexed: number; total: number; partial: boolean }>((next) => {
+      setProgress((prev) => (prev.indexed === next.indexed && prev.total === next.total
+        ? prev
+        : { indexed: next.indexed, total: next.total }));
+      setPartial(next.partial);
+    });
     const unsubscribe = window.runtime.EventsOn("history-index:changed-v1", (payload?: unknown) => {
       if (!payload || typeof payload !== "object") return;
       const event = payload as { revision?: number; indexed?: number; total?: number; pending?: number };
       const nextRevision = typeof event.revision === "number" ? event.revision : 0;
       if (nextRevision <= revision.current) return;
       revision.current = nextRevision;
-      setProgress({ indexed: Number(event.indexed) || 0, total: Number(event.total) || 0 });
-      setPartial((Number(event.pending) || 0) > 0 || (Number(event.indexed) || 0) < (Number(event.total) || 0));
+      const indexed = Number(event.indexed) || 0;
+      const total = Number(event.total) || 0;
+      const partialNext = (Number(event.pending) || 0) > 0 || indexed < total;
+      progressBatch.push({ indexed, total, partial: partialNext });
       if (refreshTimer.current === null) {
         refreshTimer.current = window.setTimeout(() => {
           refreshTimer.current = null;
@@ -125,6 +136,7 @@ export function useHistoryCatalog({
     });
     return () => {
       unsubscribe();
+      progressBatch.cancel();
       if (refreshTimer.current !== null) window.clearTimeout(refreshTimer.current);
       refreshTimer.current = null;
     };
