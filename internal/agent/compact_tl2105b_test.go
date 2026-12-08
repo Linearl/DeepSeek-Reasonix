@@ -10,6 +10,7 @@ package agent
 import (
 	"context"
 	"strings"
+	"sync"
 	"testing"
 
 	"reasonix/internal/event"
@@ -175,5 +176,91 @@ func TestGreedyMergePrefixGrouping(t *testing.T) {
 	}
 	if newMerges != 1 {
 		t.Fatalf("fast-path merge requests = %d, want exactly 1 (the whole set fits one request)", newMerges)
+	}
+}
+
+// 验收 增量3：分块 pass 的每段状态（段索引/状态/长度/已输出 tokens）随
+// CompactionProgress 结构化下发；对偶：单发摘要 pass 不带 segments
+// （前端无 popover 腿，载荷与 legacy 逐字节同形）。
+func TestChunkedSegmentsRideProgressEvents(t *testing.T) {
+	const window = 1_000_000
+	prov := &saturationStubProvider{window: window, script: []saturationReply{
+		{promptTokens: 50_000, text: "- goal: fragment digest one"},
+	}}
+	// 160 turns ≈ 320KB wire 体：1M 窗动态档（128K 起）切出 ≥2 段。
+	a := segmentAgent(t, prov, bigWindowSegmentSession(160), window)
+	a.compactionLive.begin("manual", 0)
+	defer a.compactionLive.stop()
+
+	var mu sync.Mutex
+	var seen []event.Compaction
+	a.svc.sink = event.FuncSink(func(e event.Event) {
+		if e.Kind == event.CompactionProgress {
+			mu.Lock()
+			seen = append(seen, e.Compaction)
+			mu.Unlock()
+		}
+	})
+
+	fold := bigWindowSegmentSession(160).Messages
+	if _, err := a.chunkedFoldSummary(context.Background(), fold, "", func(done, total int) {
+		a.compactionLiveFoldProgress(done, total)
+	}); err != nil {
+		t.Fatalf("chunkedFoldSummary = %v", err)
+	}
+
+	mu.Lock()
+	defer mu.Unlock()
+	var withSegments int
+	var last *event.Compaction
+	for i := range seen {
+		if len(seen[i].Segments) > 0 {
+			withSegments++
+			last = &seen[i]
+		}
+	}
+	if withSegments == 0 {
+		t.Fatal("no CompactionProgress event carried segments — the per-segment wire leg is dead")
+	}
+	live := 0
+	for _, seg := range last.Segments {
+		if seg.Status != "split" {
+			live++
+		}
+		if seg.Index <= 0 {
+			t.Fatalf("segment %d has a non-positive index", seg.Index)
+		}
+	}
+	if live < 2 {
+		t.Fatalf("segments = %d live entries, want the chunk work set (≥2)", live)
+	}
+	doneCount := 0
+	for _, seg := range last.Segments {
+		if seg.Status == "done" {
+			doneCount++
+			if seg.OutputTokens <= 0 {
+				t.Fatalf("done segment #%d carries no output tokens", seg.Index)
+			}
+			if seg.Tokens <= 0 {
+				t.Fatalf("done segment #%d carries no length estimate", seg.Index)
+			}
+		}
+	}
+	if doneCount == 0 {
+		t.Fatal("no segment reached done — the run's segment lifecycle is broken")
+	}
+
+	// 对偶：非分块 pass（单发摘要）不带 segments——legacy 载荷形状不变。
+	a2 := agentOverForce(t, &fakeProvider{reply: "- goal: digest"}, foldableSessionOverForce(6))
+	a2.compactionLive.begin("manual", 0)
+	defer a2.compactionLive.stop()
+	if _, _, err := a2.runSummaryRequestWithBudget(withCompactionEpoch(context.Background(), a2.conversationEpoch()), provider.Request{
+		MaxTokens: 1024,
+		Messages:  []provider.Message{{Role: provider.RoleUser, Content: "compact this"}},
+	}, 1024, false); err != nil {
+		t.Fatalf("single summary = %v", err)
+	}
+	if state := a2.CompactionLiveState(); len(state.Segments) != 0 {
+		t.Fatalf("single-summary pass carries %d segments — the popover leg must stay legacy-empty", len(state.Segments))
 	}
 }

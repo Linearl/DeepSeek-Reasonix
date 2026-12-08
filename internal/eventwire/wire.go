@@ -141,6 +141,7 @@ func ToWire(e event.Event) Event {
 			SummaryHitTokens: e.Compaction.SummaryHitTokens, SummaryMissTokens: e.Compaction.SummaryMissTokens,
 			SummaryOutputTokens: e.Compaction.SummaryOutputTokens,
 			DurationMs: e.Compaction.DurationMs,
+			Segments: toWireCompactionSegments(e.Compaction.Segments),
 		}
 	case event.ContextMaintenanceEvent:
 		if m := e.Maintenance; m != nil {
@@ -332,6 +333,16 @@ func ToWireMemoryCitations(in []provider.MemoryCitation) []MemoryCitation {
 }
 
 // Compaction is the JSON form of an event.Compaction.
+// CompactionSegment is the wire face of one fragment's live state
+// (tl2105b 增量3). omitempty keeps Started/Done payloads byte-identical.
+type CompactionSegment struct {
+	Index        int    `json:"index"`
+	Status       string `json:"status"`
+	Messages     int    `json:"messages,omitempty"`
+	Tokens       int    `json:"tokens,omitempty"`
+	OutputTokens int    `json:"outputTokens,omitempty"`
+}
+
 type Compaction struct {
 	Trigger  string `json:"trigger,omitempty"`
 	Messages int    `json:"messages,omitempty"`
@@ -378,6 +389,26 @@ type Compaction struct {
 	// estimate-vs-actual reconciliation on the compaction metrics card.
 	SummaryOutputTokens int   `json:"summaryOutputTokens,omitempty"`
 	DurationMs          int64 `json:"durationMs,omitempty"`
+	// tl2105b 增量3 (Progress-only): per-fragment state for the pending card's
+	// hover popover. nil = legacy sender / single-summary pass (no popover).
+	Segments []CompactionSegment `json:"segments,omitempty"`
+}
+
+// toWireCompactionSegments maps nil to nil (payload stays byte-identical for
+// legacy senders) and copies otherwise — the wire type never aliases the
+// event's slice.
+func toWireCompactionSegments(segs []event.CompactionSegment) []CompactionSegment {
+	if segs == nil {
+		return nil
+	}
+	out := make([]CompactionSegment, len(segs))
+	for i, seg := range segs {
+		out[i] = CompactionSegment{
+			Index: seg.Index, Status: seg.Status, Messages: seg.Messages,
+			Tokens: seg.Tokens, OutputTokens: seg.OutputTokens,
+		}
+	}
+	return out
 }
 
 // AskOption is one JSON-formatted choice in a structured ask request.

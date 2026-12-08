@@ -10,6 +10,7 @@ import (
 	"sync"
 
 	"log/slog"
+	"reasonix/internal/event"
 	"reasonix/internal/provider"
 	"time"
 )
@@ -137,6 +138,99 @@ type chunkedSummaryRun struct {
 	mu    sync.Mutex
 	calls int
 	usage *provider.Usage
+	// tl2105b 增量3: per-fragment states the pending card's hover popover
+	// renders (分几段/几段在压/每段长度/每段进度). One entry per live work
+	// item; a half-split retires its parent (status "split") and appends the
+	// two halves, so the list stays the run's true work set.
+	segments []event.CompactionSegment
+	segSeq   int
+}
+
+// initSegments seeds one entry per byte-table chunk, oldest first. Tokens use
+// the planner ruler (estimateMessagesTokens) — the same 口径 the merge
+// grouping prices with, and transcript-content-free by construction.
+func (r *chunkedSummaryRun) initSegments(chunks [][]provider.Message) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	r.segments = make([]event.CompactionSegment, 0, len(chunks))
+	for _, chunk := range chunks {
+		r.segSeq++
+		r.segments = append(r.segments, event.CompactionSegment{
+			Index:    r.segSeq,
+			Status:   "pending",
+			Messages: len(chunk),
+			Tokens:   estimateMessagesTokens(modelInputMessages(chunk)),
+		})
+	}
+	r.pushSegmentsLocked()
+}
+
+// pushSegmentsLocked hands the current snapshot to the pass meter (caller
+// holds r.mu; the meter has its own lock and its own emit gate).
+func (r *chunkedSummaryRun) pushSegmentsLocked() {
+	if len(r.segments) > 0 {
+		cp := make([]event.CompactionSegment, len(r.segments))
+		copy(cp, r.segments)
+		r.a.compactionLiveSetSegments(cp)
+	}
+}
+
+// segmentRunning marks fragment id in flight.
+func (r *chunkedSummaryRun) segmentRunning(id int) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	if seg := r.segmentLocked(id); seg != nil {
+		seg.Status = "running"
+		r.pushSegmentsLocked()
+	}
+}
+
+// segmentDone records a finished fragment's digest output (dual-density
+// estimate — the same unit the meter's token readout uses).
+func (r *chunkedSummaryRun) segmentDone(id int, outputTokens int) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	if seg := r.segmentLocked(id); seg != nil {
+		seg.Status = "done"
+		seg.OutputTokens = outputTokens
+		r.pushSegmentsLocked()
+	}
+}
+
+// segmentSplit retires fragment id (its digest now comes from two children)
+// and appends the halves, sizes included.
+func (r *chunkedSummaryRun) segmentSplit(id int, leftMessages, rightMessages int, leftTokens, rightTokens int) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	if seg := r.segmentLocked(id); seg != nil {
+		seg.Status = "split"
+		for _, child := range []event.CompactionSegment{
+			{Messages: leftMessages, Tokens: leftTokens, Status: "pending"},
+			{Messages: rightMessages, Tokens: rightTokens, Status: "pending"},
+		} {
+			r.segSeq++
+			child.Index = r.segSeq
+			r.segments = append(r.segments, child)
+		}
+		r.pushSegmentsLocked()
+	}
+}
+
+// lastSegmentID names the two children segmentSplit just appended (rightmost
+// two indexes); the resilient half-split reads them right after a split.
+func (r *chunkedSummaryRun) lastSegmentID() int {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	return r.segSeq
+}
+
+func (r *chunkedSummaryRun) segmentLocked(id int) *event.CompactionSegment {
+	for i := range r.segments {
+		if r.segments[i].Index == id && r.segments[i].Status != "split" {
+			return &r.segments[i]
+		}
+	}
+	return nil
 }
 
 func newChunkedSummaryRun(a *Agent) *chunkedSummaryRun {
@@ -441,6 +535,7 @@ func (a *Agent) summarizeExtractChunks(ctx context.Context, chunks [][]provider.
 		"concurrency", concurrency,
 		"minCalls", minimumChunkedSummaryCalls(len(chunks)),
 		"budget", maxChunkedSummaryCalls)
+	run.initSegments(chunks)
 	report := orNoopProgress(progress)
 	// Fragments may split in half on summarizer failure (see
 	// extractFragmentResilient), so the progress total grows as splits happen.
@@ -498,7 +593,11 @@ func (a *Agent) summarizeExtractChunks(ctx context.Context, chunks [][]provider.
 				// reserves only itself here; half-split recursion and every
 				// merge step still reserve their own calls, and the
 				// maxChunkedSummaryCalls budget keeps the worst case finite.
-				res, err := a.extractFragmentResilient(ctx, chunk, fragInstructions, mergeInstructions, advance, run, 0)
+				run.segmentRunning(i + 1)
+				res, err := a.extractFragmentResilient(ctx, chunk, fragInstructions, mergeInstructions, advance, run, 0, i+1)
+				if err == nil {
+					run.segmentDone(i+1, estimateLiveTokensFromText(res))
+				}
 				if err != nil {
 					fail(i, err)
 					return
@@ -527,7 +626,7 @@ func (a *Agent) summarizeExtractChunks(ctx context.Context, chunks [][]provider.
 // halves are extracted and their digests merged. Replay-safe units and the
 // shared call budget bound the recovery. report(true) grows the progress total
 // (one fragment became two); report(false) marks one leaf fragment summarized.
-func (a *Agent) extractFragmentResilient(ctx context.Context, chunk []provider.Message, instructions, mergeInstructions string, report func(grown bool), run *chunkedSummaryRun, reserveAfter int) (string, error) {
+func (a *Agent) extractFragmentResilient(ctx context.Context, chunk []provider.Message, instructions, mergeInstructions string, report func(grown bool), run *chunkedSummaryRun, reserveAfter int, segmentID int) (string, error) {
 	res, err := run.summarize(ctx, chunk, instructions, reserveAfter)
 	if err == nil {
 		// 任务 556: a leaf fragment finished — advance done/total. The #9082
@@ -547,15 +646,23 @@ func (a *Agent) extractFragmentResilient(ctx context.Context, chunk []provider.M
 	// read straight from these lines plus the fragment-done lines below.
 	slog.Info("agent: summary fragment split",
 		"parent_messages", len(chunk), "left_messages", len(leftChunk), "right_messages", len(rightChunk))
+	// tl2105b 增量3: the popover's work set grows — the parent retires
+	// (status "split") and the halves join as fresh pending entries.
+	run.segmentSplit(segmentID, len(leftChunk), len(rightChunk),
+		estimateMessagesTokens(modelInputMessages(leftChunk)), estimateMessagesTokens(modelInputMessages(rightChunk)))
 	report(true)
-	left, err := a.extractFragmentResilient(ctx, leftChunk, instructions, mergeInstructions, report, run, reserveAfter+2)
+	leftID := run.lastSegmentID()
+	rightID := run.lastSegmentID() - 1
+	left, err := a.extractFragmentResilient(ctx, leftChunk, instructions, mergeInstructions, report, run, reserveAfter+2, leftID)
 	if err != nil {
 		return "", err
 	}
-	right, err := a.extractFragmentResilient(ctx, rightChunk, instructions, mergeInstructions, report, run, reserveAfter+1)
+	run.segmentDone(leftID, estimateLiveTokensFromText(left))
+	right, err := a.extractFragmentResilient(ctx, rightChunk, instructions, mergeInstructions, report, run, reserveAfter+1, rightID)
 	if err != nil {
 		return "", err
 	}
+	run.segmentDone(rightID, estimateLiveTokensFromText(right))
 	merged, err := a.mergeFragmentsWithRun(ctx, []string{left, right}, mergeInstructions, run, reserveAfter)
 	if err != nil {
 		return "", fmt.Errorf("merge split fragments: %w", err)
