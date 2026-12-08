@@ -368,7 +368,7 @@ const LabRailItem = memo(function LabRailItem({ feature, active, onSelect, trans
   );
 });
 
-export function ExperimentalSection({ s, busy, apply, focusEntry }: SectionProps & { focusEntry?: ExperimentFeatureId | null }) {
+export function ExperimentalSection({ s, busy, apply, focusEntry, focusAnchor }: SectionProps & { focusEntry?: ExperimentFeatureId | null; focusAnchor?: string | null }) {
   // 任务 1098（阶段 1 补打点）：实验室页专属的「首屏可交互」计时——上面那层
   // 的 first paint 只覆盖到「设置面板骨架出现」，这里再量一次从实验室入口被
   // 打开（reload 记下的 dataReady 基准）到实验室卡片（rail/分组树）真正画出
@@ -562,8 +562,19 @@ const [selected, setSelected] = useState<ExperimentFeatureId>("autopilot");
     setExpandedGroups((prev) => (prev.has(group) ? prev : new Set(prev).add(group)));
     requestAnimationFrame(() => {
       document.getElementById(`lab-entry-${focusEntry}`)?.scrollIntoView({ block: "nearest", behavior: "smooth" });
+      // tl2088 — 最后一跳：命中 pane 行滚入视口（组展开/卡预选已在上两行同
+      // 批 commit，rAF 时 DOM 已就位——764 rail 行同款时序）。锚统一走
+      // tl1791 data-testid 面：别名键恒含「.」→ lab-row-<DictKey>（pane 行
+      // 渐进挂锚）；成员 id 标识符 → lab-toggle-<id>（既有稳定锚零新增）。
+      // 锚元素缺失（行未挂锚/豁免行）回退现行为——只滚 rail 行，764 契约
+      // 零变化。
+      if (focusAnchor) {
+        (document.querySelector(`[data-testid="lab-row-${focusAnchor}"]`)
+          ?? document.querySelector(`[data-testid="lab-toggle-${focusAnchor}"]`)
+        )?.scrollIntoView({ block: "center", behavior: "smooth" });
+      }
     });
-  }, [focusEntry, labLayoutResolved]);
+  }, [focusEntry, focusAnchor, labLayoutResolved]);
   const setEnabledFirstPref = (on: boolean) => {
     setEnabledFirst(on);
     try { globalThis.localStorage?.setItem("reasonix.lab.enabledFirst", on ? "1" : "0"); } catch { /* private mode: session-only */ }
@@ -2775,7 +2786,11 @@ const [selected, setSelected] = useState<ExperimentFeatureId>("autopilot");
               </SettingsField>
               {/* Task 225: cascade approval to the autopilot parent（活键活灯
                   ——sessionCollab 卡灯同源，815 补灯口径）。 */}
-              <SettingsField label={t("settings.cascadeApproval")} hint={t("settings.cascadeApprovalHint")} icon={<Sparkles size={18} />}>
+              {/* tl2088 — 行锚 testId=`lab-row-<searchKey>`：搜索「级联审批」
+                  （别名 settings.cascadeApproval 命中本卡）跳转后本行滚入视口
+                  （事故 20261208：行在卡下方，跳转后需手动滚）。其余别名行
+                  渐进接线（挂锚即生效，机制零改动）。 */}
+              <SettingsField testId="lab-row-settings.cascadeApproval" label={t("settings.cascadeApproval")} hint={t("settings.cascadeApprovalHint")} icon={<Sparkles size={18} />}>
                 <SettingsOptions layout="field" className="set-seg">
                   {[false, true].map((on) => (
                     <button

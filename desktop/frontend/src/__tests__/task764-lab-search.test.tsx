@@ -53,9 +53,12 @@ ok(nav.includes("commitQuery();") && nav.includes("onSelect(id, query);"), "nav 
 ok(panel.includes("const [pendingLabEntry, setPendingLabEntry] = useState<ExperimentFeatureId | null>(")
   && panel.includes('() => (initialFocus?.target === "lab" ? (initialFocus.entry as ExperimentFeatureId) : null),'),
   "pending lab entry state exists in SettingsPanel (tl1791: seeded from the lab deep-link focus, null when absent)");
-ok(panel.includes("findLabEntryIdByQuery(LAB_LAYOUT_FOR_SEARCH, query, t) as ExperimentFeatureId | null"), "selectTab resolves the query to a lab entry via the shared layout");
-ok(panel.includes("focusEntry={pendingLabEntry}"), "ExperimentalSection receives the focus entry");
-ok(panel.includes("focusEntry?: ExperimentFeatureId | null }"), "ExperimentalSection accepts focusEntry (optional, zero behavior when absent)");
+// tl2088：selectTab 一次解析出卡 id + pane 行锚（findLabSearchHit），id 面
+// 764 契约不变（成员/别名命中归父卡）；anchor 随件下传。
+ok(panel.includes("findLabSearchHit(LAB_LAYOUT_FOR_SEARCH, query, t)"), "selectTab resolves the query to a lab hit via the shared layout");
+ok(panel.includes("setPendingLabEntry((labHit?.id ?? null) as ExperimentFeatureId | null)"), "selectTab still feeds the resolved card id to the lab focus (764 id contract)");
+ok(panel.includes("focusEntry={pendingLabEntry} focusAnchor={pendingLabAnchor}"), "ExperimentalSection receives the focus entry (and the tl2088 pane-row anchor)");
+ok(panel.includes("focusEntry?: ExperimentFeatureId | null; focusAnchor?: string | null }"), "ExperimentalSection accepts focusEntry/focusAnchor (optional, zero behavior when absent)");
 ok(panel.includes("id={`lab-entry-${feature.id}`}"), "rail rows carry per-entry anchor ids (scroll target for the focus jump)");
 ok(panel.includes("document.getElementById(`lab-entry-${focusEntry}`)?.scrollIntoView({ block: \"nearest\", behavior: \"smooth\" })"),
   "focus jump scrolls the rail row into view");
