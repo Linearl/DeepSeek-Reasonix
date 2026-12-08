@@ -3,6 +3,7 @@ package evidence
 import (
 	"encoding/json"
 	"fmt"
+	"log/slog"
 	"strings"
 )
 
@@ -269,6 +270,20 @@ func ExpandTodoOpsReceipt(r Receipt, baseline []TodoItem) Receipt {
 	}
 	applied, err := ApplyTodoOps(baseline, payload.Ops)
 	if err != nil {
+		// tl2075 (修法丙): this used to fail silently — a write the tool had
+		// already acked degraded into an empty receipt with no trace, which is
+		// exactly the shape that cleared canonical state and sealed the
+		// frontend dock, and left replay forensics blind (failure-mode rule:
+		// silent paths are where recovery bugs hide). Mark the receipt and
+		// warn. The log names the op failure without echoing the args: they
+		// carry the model's list content.
+		r.TodosUnexpanded = true
+		slog.Warn("evidence: todo_write ops receipt could not be expanded against the baseline; recording an empty list",
+			"err", err,
+			"ops", len(payload.Ops),
+			"baseline_items", len(baseline),
+			"success", r.Success,
+			"call_id", r.ToolCallID)
 		return r
 	}
 	out := normalizeTodos(applied)
