@@ -336,6 +336,49 @@ func TestDecisionPatternsLayeredBlockBodyFramesIndex(t *testing.T) {
 	}
 }
 
+// decisionPatternsSameSourceFixture 是「有效条目判定同源」夹具（tl2089 验收
+// 7.4）：与本文件 decisionPatternsIndexLines 的同源副本
+// internal/tool/builtin/decision_solidify.go effectiveDecisionPatternCount
+// 的测试（internal/tool/builtin/decision_solidify_test.go
+// TestDecisionSolidifyCountMatchesInjectIndexSemantics）使用**逐字节相同**
+// 的夹具常量。两侧跨 module 无法直接复用代码，靠这对镜像用例钉住判定同源：
+// 任一侧单独改「条目有效/无效」语义而不同步另一侧（tl2089 增量口径 7.1：
+// 改一侧必须同步另一侧），两侧对同一夹具算出的有效条目数不再相等，镜像
+// 用例即红。夹具含：2 条有效条目（DP-0001 双 bullet、DP-0002 仅决策
+// bullet——「至少带其一」口径各验一半）+ 1 条被合并占位条目（无场景/决策
+// bullet，不得产出索引行）+ 头部引语 + 游标注释噪音。
+const decisionPatternsSameSourceFixture = `# 决策模式（decision patterns）
+
+> 本文件由任务 801 固化链维护，autopilot 会话启动时自动注入。
+
+## DP-0001（2026-12-01 固化）
+- 场景：回合开头出现宿主注入的恢复提示
+- 决策：当作环境状态说明处理，从中断点续做
+- 理由：宿主对已完成动作的通报，不是新指令
+- 来源：decision-the-app-updated-and-a74554
+
+## DP-0002（2026-12-02 固化）
+- 决策：调查类请求交付评估报告，不顺手改代码
+- 理由：用户原话：如果要修，我会显式指出
+- 来源：用户沟通习惯
+
+## DP-0003（2026-12-03 被合并进 DP-0001）
+- 本条已并入 DP-0001
+- superseded_by：DP-0001
+<!-- decision-patterns-meta {"lastSolidifiedAt":"2026-12-03T10:00:00Z","solidifiedCount":2} -->`
+
+// TestDecisionPatternsIndexLinesMatchesSolidifyCount 是镜像用例的注入侧
+// 半边（镜像另一半在 internal/tool/builtin/decision_solidify_test.go
+// TestDecisionSolidifyCountMatchesInjectIndexSemantics，夹具逐字节相同）：
+// 注入侧对同源夹具必须压出 2 条索引行——占位条目与噪音不得产出索引行。
+// meta.solidifiedCount（固化侧重算）与实际注入量恒等的同源前提由此钉住。
+func TestDecisionPatternsIndexLinesMatchesSolidifyCount(t *testing.T) {
+	if got := len(decisionPatternsIndexLines(decisionPatternsSameSourceFixture)); got != 2 {
+		t.Fatalf("inject-side index line count must be 2 (must match the solidify side on the identical fixture), got %d: %q",
+			got, decisionPatternsIndexLines(decisionPatternsSameSourceFixture))
+	}
+}
+
 // armDecisionPatternsForTest isolates user dirs, points the solidified file at
 // the fixture and arms the injection for one fresh autopilot tab.
 func armDecisionPatternsForTest(t *testing.T, path string, layered bool) (*App, *WorkspaceTab) {

@@ -71,6 +71,7 @@ func (decisionSolidifyTool) Description() string {
 	return "Decision-pattern solidification for the heartbeat curation chain (task 801). " +
 		"action=\"list\" reports decision memories saved since the last solidification, with the configured threshold and whether it is met — run this first each heartbeat; when the threshold is not met, summarize in one line and end the run. " +
 		"action=\"write\" appends human-approved pattern entries to the decision-patterns file as structured four-field entries (场景→决策→理由→来源), rotating .bak-1..bak-5 backups first. " +
+		"action=\"check\" scans the decision-patterns file for suspected duplicate entries (same topic solidified twice) and reports merge suggestions — read-only, it never rewrites the file; run it periodically so the document does not accumulate same-topic entries. " +
 		"Default posture: report the patterns in the conversation and wait for explicit user approval before write; write without approval only when the decision_pattern_auto_approve lab option is on. " +
 		"The tool never deletes or rewrites source memories."
 }
@@ -79,7 +80,7 @@ func (decisionSolidifyTool) Schema() json.RawMessage {
 	return json.RawMessage(`{
 	"type": "object",
 	"properties": {
-		"action": {"type": "string", "enum": ["list", "write"], "description": "list = incremental check (run first, cheap, ends the run below threshold); write = solidify approved patterns."},
+		"action": {"type": "string", "enum": ["list", "check", "write"], "description": "list = incremental check (run first, cheap, ends the run below threshold); check = scan the patterns file for suspected same-topic duplicates and report merge suggestions (read-only); write = solidify approved patterns."},
 		"patterns": {"type": "array", "description": "write only: the approved patterns in conversation order.", "items": {
 			"type": "object",
 			"properties": {
@@ -116,10 +117,12 @@ func (t decisionSolidifyTool) Execute(ctx context.Context, args json.RawMessage)
 	switch strings.TrimSpace(in.Action) {
 	case "list":
 		return t.list()
+	case "check":
+		return t.check()
 	case "write":
 		return t.write(in.Patterns)
 	default:
-		return "", fmt.Errorf("action must be \"list\" or \"write\"")
+		return "", fmt.Errorf("action must be \"list\", \"check\" or \"write\"")
 	}
 }
 
@@ -129,6 +132,10 @@ type decisionPatternMeta struct {
 	SolidifiedCount  int    `json:"solidifiedCount"`
 }
 
+// list 报告固化增量。pendingCount 的口径（tl2089 修法候选5）：**未固化且
+// 内容新增的候选数**——「未固化」由游标 lastSolidifiedAt 筛出，「内容新增」
+// 由提取链的重复跳过保证（internal/agent decision_pattern.go：同内容候选
+// 跳过 Save，不再刷新 updated_at 反复回到本列表）。本工具侧不额外去重。
 func (t decisionSolidifyTool) list() (string, error) {
 	meta, err := t.readMeta()
 	if err != nil {
@@ -185,7 +192,6 @@ func (t decisionSolidifyTool) write(patterns []struct {
 	if err != nil && !os.IsNotExist(err) {
 		return "", fmt.Errorf("read decision patterns: %w", err)
 	}
-	meta := parseDecisionMetaLine(string(body))
 	next := maxDecisionPatternNumberIn(string(body)) + 1
 	if err := rotateDecisionBackups(t.filePath); err != nil {
 		return "", fmt.Errorf("backup rotation: %w", err)
@@ -206,7 +212,7 @@ func (t decisionSolidifyTool) write(patterns []struct {
 	}
 	updated := decisionPatternMeta{
 		LastSolidifiedAt: now.Format(time.RFC3339),
-		SolidifiedCount:  meta.SolidifiedCount + len(patterns),
+		SolidifiedCount:  effectiveDecisionPatternCount(stripDecisionMetaLine(string(body)) + b.String()),
 	}
 	metaLine := decisionSolidifyMetaMark + string(marshalMetaJSON(updated)) + " -->"
 	content := stripDecisionMetaLine(string(body)) + b.String() + "\n" + metaLine + "\n"
@@ -283,6 +289,54 @@ func maxDecisionPatternNumberIn(content string) int {
 		}
 	}
 	return max
+}
+
+// effectiveDecisionPatternCount 数出内容里**真正生效**的决策模式条目数：
+// 有「## DP-NNNN」标题、且至少带「- 场景」或「- 决策」两个 bullet 之一。
+//
+// meta.solidifiedCount 记录的是「当前有效条目数」，供 list 动作展示与人工核对
+// 用。原实现用「旧计数 + 本次新增条数」累加，一旦有人工合并（把两条并成一条、
+// 被合并方降为无场景/决策 bullet 的占位条目），计数就会永久偏大——而且偏大量
+// 恰等于被合并掉的条数，易被发现。改为写后扫正文重算后，计数与注入链
+// 实际注入的条目数恒等，合并后自动回落，不需要人工同步 meta。
+//
+// 判定必须与注入链 desktop/decision_patterns_inject.go 的
+// decisionPatternsIndexLines 保持一致（标题取 `DP-\d+` 首个匹配；bullet 前缀
+// 为「- 场景」「- 决策」）。两侧分属不同包无法直接复用，此处是同源副本：
+// 改一侧必须同步改另一侧，否则 meta 计数会与实际注入量脱节。
+func effectiveDecisionPatternCount(content string) int {
+	idRe := regexp.MustCompile(`DP-\d+`)
+	count := 0
+	id := ""
+	scene := ""
+	decision := ""
+	flush := func() {
+		if id != "" && (scene != "" || decision != "") {
+			count++
+		}
+		id, scene, decision = "", "", ""
+	}
+	for _, line := range strings.Split(content, "\n") {
+		trimmed := strings.TrimSpace(line)
+		if strings.HasPrefix(trimmed, "## ") {
+			flush()
+			if m := idRe.FindString(trimmed); m != "" {
+				id = m
+			}
+			continue
+		}
+		if id == "" {
+			continue
+		}
+		switch {
+		case scene == "" && strings.HasPrefix(trimmed, "- 场景"):
+			scene = trimmed
+		case decision == "" && strings.HasPrefix(trimmed, "- 决策"):
+			decision = trimmed
+		}
+	}
+	flush()
+	return count
 }
 
 // stripDecisionMetaLine 移除旧游标注释行（含其换行），写入前由新行替代。
