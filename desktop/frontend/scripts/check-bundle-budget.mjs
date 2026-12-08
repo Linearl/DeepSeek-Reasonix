@@ -32,6 +32,7 @@ const initialJS = initialAssetPaths(".js");
 const initialCSS = initialAssetPaths(".css");
 if (!initialJS.length) throw new Error("no initial JavaScript assets found in dist/index.html");
 // initial CSS 允许为空：styles.css 走 ?url 延迟加载，feature 样式走 lazy chunk。
+const initJsNames = new Set(initialJS.map((path) => basename(path)));
 
 // main.tsx intentionally loads styles.css before mounting React so the inline
 // boot shell can paint without waiting for the full application stylesheet.
@@ -265,6 +266,30 @@ const initialJSBudgetKiB = 732.8; // 包144 棘轮(实测 731.8 超 728.2 线 3.
 // within 470.6 — larger one-shot value stands (audit ruling).
 // [fork note] settings panel (LocalServerPage) that ships with the serve pool gateway.
 assertBudget("initial JavaScript gzip", initialJSGzip, initialJSBudgetKiB * 1024);
+
+// ── tl2115 deferred-chunk gate（棘轮口径联动）────────────────────────────────
+// 病根：bundle 棘轮只抬不降，因为所有新增功能面都静态焊死进 initial 线——
+// 「合法新增功能」与「首屏回归」共用一条线互相惩罚。懒拆后新功能面走
+// deferred chunk（按需加载，不进 index.html），本口径给它们设独立预算线：
+// 新功能增码落 deferred 线，initial 线原则上只允许「懒边界泄漏」类回归触红。
+//
+// 口径 = dist/assets 中所有不进 index.html 的 JS（264+ 个 deferred chunk 的
+// gzip 总和）。第三方域（mermaid 70 chunk/elk/cytoscape、locales 三语词典、
+// vendor-*、workers）属依赖选型面，不在本口径内惩罚应用增码——它们由
+// 「总 dist 嵌入体」观察（本脚本不设线，tl2114 C.4 制度改造第三线候立项）。
+// 本口径只统计应用自身 deferred 面（排除 vendor-/worker/locales/mermaid 全家桶）。
+const DEFERRED_EXCLUDE_RE =
+  /^(?:zh|zh-TW|en)-.+\.js$|^vendor-.+\.js$|^.+\.worker-.+\.js$|^markdown\.worker-.+\.js$|^regexSearch\.worker-.+\.js$/;
+const MERMAID_DOMAIN_RE =
+  /(?:^|[-.])(?:mermaid|elk|cytoscape|cose|chevrotain|dagre|graphlib|swimlanes|usecaseDiagram|architectureDiagram|sequenceDiagram|c4Diagram|classDiagram|stateDiagram|ganttDiagram|erDiagram|gitGraphDiagram|sankeyDiagram|vennDiagram|xychartDiagram|quadrantDiagram|requirementDiagram|mindmap|kanban|timeline|journey|blockDiagram|abnfDiagram|ebnfDiagram|railroadDiagram|wardleyDiagram|cynefinDiagram|ishikawaDiagram|pegDiagram|pieDiagram|infoDiagram|diagram|chunk-|d3-|dist-|khroma|dompurify|layout-base|es-toolkit)/i;
+const deferredJS = readdirSync(resolve(distDir, "assets"))
+  .filter((name) => name.endsWith(".js") && !initJsNames.has(name))
+  .filter((name) => !DEFERRED_EXCLUDE_RE.test(name) && !MERMAID_DOMAIN_RE.test(name))
+  .map((name) => resolve(distDir, "assets", name));
+const deferredJSGzip = deferredJS.reduce((total, path) => total + gzipBytes(path), 0);
+const largestDeferredJS = deferredJS.length ? Math.max(...deferredJS.map(gzipBytes)) : 0;
+assertBudget("deferred app chunks gzip (tl2115 口径)", deferredJSGzip, 900.0 * 1024); // tl2115 首线（实测 840.4 含 0.7 装载抖动余量）：179 个 deferred app chunk 全量求和——新功能面增码进此线不进 initial 线
+assertBudget("largest deferred app chunk gzip", largestDeferredJS, 130.0 * 1024); // tl2115 首线（实测 SettingsPanelEntry 115.4，留 0.5 抖动余量）——单 chunk 上限防某个懒面无人看管地独大
 // [fork note] 2026-09-15: pre-existing overage, not task 122 - the clean baseline
 // (b4afe0bf5) already measures 310.7 KiB and the change adds 0.3 KiB. Re-set from
 // the measured value with headroom; see handoff/fork开发-出包台账-20260914.md.
