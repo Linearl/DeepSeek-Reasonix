@@ -20,25 +20,26 @@ import (
 // It powers the #9082 in-place compaction fallback.
 
 const (
-	// Legacy chunk byte budgets (design doc 2026-08-18: 会话引用与压缩机制
-	// 分析) — kept as the unknown-window fallback and the splitter mechanics
-	// fixtures. tl2105b 增量1: live passes size the table from the window
-	// instead (extractChunkSizes).
-	extractChunkNewestBytes = 64 << 10
-	extractChunkNextBytes   = 128 << 10
-	extractChunkThirdBytes  = 256 << 10
-	extractChunkFourthBytes = 512 << 10
-	extractChunkOldestBytes = 768 << 10
-	// tl2105b 增量1（用户 20261208 16:2x 拍板）: the ladder scales with the
-	// window — smallest (newest) tier = max(窗口/8, 64KB)（1M→128K）, doubling
-	// up to cap = min(窗口×3/4, 2^n×最小档)（1M→768K）. Small windows shrink
-	// their finest tier instead of over-fragmenting into request storms; big
-	// windows stop paying a 64KB finest tier on multi-megabyte folds.
+	// tl2120 单位对齐：全链 tokens 口径（拍板①「max(窗口/8, 64K) tokens」逐
+	// 字一致；bytes 只在换算边界出现，显式 ÷4=ASCII bytes/token 基准）。
+	// Legacy chunk budgets (design doc 2026-08-18) 原 bytes 表 ÷4 换算成
+	// tokens 后作为未知窗口 fallback 与 splitter 机制 fixture 的表。
+	extractChunkNewestTokens = 16 << 10
+	extractChunkNextTokens   = 32 << 10
+	extractChunkThirdTokens  = 64 << 10
+	extractChunkFourthTokens = 128 << 10
+	extractChunkOldestTokens = 192 << 10
+	// tl2105b 增量1（用户 20261208 16:2x 拍板）→ tl2120 单位对齐：阶梯随窗
+	// 口缩放——最小（最新）档 = max(窗口/8, 64K) **tokens**（1M→128K tokens），
+	// ×2 递增，cap = min(窗口×3/4, 2^n×最小档)（1M→768K tokens）。小窗缩最
+	// 细档防请求风暴；多 MB fold 不再被 64KB bytes 语义错位砍成 31 段。
 	extractChunkBaseWindowDiv = 8
-	extractChunkMinBaseBytes  = 64 << 10
-	// Adjacent chunks share this many bytes near their boundary so a fact
-	// spanning the cut is not lost between digests.
-	extractChunkOverlapBytes = 16 << 10
+	extractChunkMinBaseTokens = 64 << 10
+	// Adjacent chunks share this much near their boundary so a fact spanning
+	// the cut is not lost between digests. 语义=16（bytes，拍板非目标不动）；
+	// 消费端显式换算 ÷4 → extractChunkOverlapTokens。
+	extractChunkOverlapBytes  = 16 << 10
+	extractChunkOverlapTokens = extractChunkOverlapBytes / 4
 
 	// extractFragmentConcurrency bounds the parallel fragment summaries.
 	// Fragments are independent LLM calls; running a few concurrently cuts the
@@ -66,7 +67,6 @@ const (
 	// backstop), and it stops splitting past maxDigestSafeChunks so a huge fold
 	// cannot multiply past the maxChunkedSummaryCalls budget.
 	chunkDigestCompressionBound = 8
-	maxDigestSafeChunks         = 32
 )
 
 const extractFragmentInstructionTmpl = `This is fragment %d/%d of an over-length session being recovered after its context exceeded the model window. Compact the preceding fragment into a durable briefing under these exact headings, omitting a heading only if it has no content:
@@ -309,34 +309,37 @@ func (r *chunkedSummaryRun) summarize(ctx context.Context, fold []provider.Messa
 // unknown-window fallback and the splitter-mechanics fixture table.
 func legacyExtractChunkSizes() []int {
 	return []int{
-		extractChunkNewestBytes,
-		extractChunkNextBytes,
-		extractChunkThirdBytes,
-		extractChunkFourthBytes,
-		extractChunkOldestBytes,
+		extractChunkNewestTokens,
+		extractChunkNextTokens,
+		extractChunkThirdTokens,
+		extractChunkFourthTokens,
+		extractChunkOldestTokens,
 	}
 }
 
-// extractChunkSizes returns the per-chunk byte budgets from newest to oldest,
-// scaled to the effective window (tl2105b 增量1): smallest tier
-// max(窗口/8, 64KB), doubling, capped at 窗口×3/4. Chunks older than the
-// ladder stay at the cap — coarse folding is fine for ancient history.
-// Unknown windows keep the legacy table.
+// extractChunkSizes returns the per-chunk **token** budgets from newest to
+// oldest, scaled to the effective window (tl2105b 增量1 → tl2120 单位对齐，
+// 拍板①逐字): smallest tier max(窗口/8, 64K tokens), doubling, capped at
+// min(窗口×3/4, 2^n×最小档). Chunks older than the ladder stay at the cap —
+// coarse folding is fine for ancient history. Unknown windows keep the
+// legacy table (原 bytes 表 ÷4 显式换算). 消费端计量同为 tokens
+// (guardedSummaryInputTokens)——拍板①「bytes 显式换算」的实现形态=换算边界
+// 收敛到计量函数，链上不再出现 bytes。
 func (a *Agent) extractChunkSizes() []int {
 	window := a.effectiveContextWindow()
 	if window <= 0 {
 		return legacyExtractChunkSizes()
 	}
-	base := max(extractChunkMinBaseBytes, window/extractChunkBaseWindowDiv)
-	capBytes := window * 3 / 4
-	if capBytes <= base {
+	base := max(extractChunkMinBaseTokens, window/extractChunkBaseWindowDiv)
+	capTokens := window * 3 / 4
+	if capTokens <= base {
 		return []int{base}
 	}
 	tiers := make([]int, 0, 4)
-	for cur := base; cur < capBytes; cur *= 2 {
+	for cur := base; cur < capTokens; cur *= 2 {
 		tiers = append(tiers, cur)
 	}
-	return append(tiers, capBytes)
+	return append(tiers, capTokens)
 }
 
 func minimumChunkedSummaryCalls(chunkCount int) int {
@@ -365,14 +368,15 @@ func messageWireBytes(msg provider.Message, policy provider.SharedWindowInputPol
 }
 
 // splitExtractChunks splits messages newest-tail-first into chunks following
-// the exponential size table, with adjacent chunks sharing `overlap` bytes
+// the exponential size table, with adjacent chunks sharing `overlapTokens`
 // around their boundary. Boundaries never split a replay-safe message unit:
 // tool calls and their contiguous results stay together even when that
-// overshoots the budget. Returns
-// chunks oldest-first. A transcript smaller than the newest chunk yields a
-// single chunk covering everything. sizes comes from (a.)extractChunkSizes —
-// the window-scaled ladder (tl2105b 增量1) or the legacy fixtures' table.
-func splitExtractChunks(msgs []provider.Message, overlap int, policy provider.SharedWindowInputPolicy, sizes []int) [][]provider.Message {
+// overshoots the budget. Returns chunks oldest-first. A transcript smaller
+// than the newest chunk yields a single chunk covering everything. sizes
+// comes from (a.)extractChunkSizes — the window-scaled **token** ladder
+// (tl2120 单位对齐，拍板①) or the legacy converted table; 计量同为 tokens
+// (guardedSummaryInputTokens，与 digest ceiling 同尺——单一口径，无第二把尺).
+func (a *Agent) splitExtractChunks(msgs []provider.Message, overlapTokens int, sizes []int) [][]provider.Message {
 	if len(msgs) == 0 {
 		return nil
 	}
@@ -380,30 +384,34 @@ func splitExtractChunks(msgs []provider.Message, overlap int, policy provider.Sh
 		sizes = legacyExtractChunkSizes()
 	}
 	units := extractMessageUnits(msgs)
+	unitTokens := make([]int, len(units))
+	for i, u := range units {
+		unitTokens[i] = a.guardedSummaryInputTokens(msgs[u.lo:u.hi])
+	}
 	var spans []extractMessageSpan // unit indexes, newest -> oldest
 	end := len(units)
 	for i := 0; end > 0; i++ {
 		size := sizes[min(i, len(sizes)-1)]
 		if i > 0 {
-			size -= overlap // the shared boundary region is counted by the newer chunk
+			size -= overlapTokens // the shared boundary region is counted by the newer chunk
 		}
 		lo := end
 		acc := 0
 		for lo > 0 && acc < size {
 			lo--
-			acc += extractUnitWireBytes(msgs, units[lo], policy)
+			acc += unitTokens[lo]
 		}
 		spans = append(spans, extractMessageSpan{lo: lo, hi: end})
 		end = lo
 	}
 	// Widen every older chunk's right edge into its newer neighbor's head so
-	// the shared overlap bytes are summarized twice, keeping boundary facts
+	// the shared overlap region is summarized twice, keeping boundary facts
 	// in both digests.
 	for j := 1; j < len(spans); j++ {
 		hi := spans[j].hi // the older chunk ends where the newer one begins
 		acc := 0
-		for hi < spans[j-1].hi && acc < overlap {
-			acc += extractUnitWireBytes(msgs, units[hi], policy)
+		for hi < spans[j-1].hi && acc < overlapTokens {
+			acc += unitTokens[hi]
 			hi++
 		}
 		spans[j].hi = hi
@@ -445,7 +453,7 @@ func (a *Agent) chunkedFoldSummary(ctx context.Context, fold []provider.Message,
 		result.Usage = run.usage
 		result.Spans = run.calls
 	}()
-	chunks := splitExtractChunks(fold, extractChunkOverlapBytes, sharedWindowInputPolicyOf(a.providerForRequest()), a.extractChunkSizes())
+	chunks := a.splitExtractChunks(fold, extractChunkOverlapTokens, a.extractChunkSizes())
 	if len(chunks) == 0 {
 		return result, fmt.Errorf("fold is empty")
 	}
@@ -466,12 +474,26 @@ func (a *Agent) chunkedFoldSummary(ctx context.Context, fold []provider.Message,
 	return result, nil
 }
 
-// chunkDigestTokenCeiling is the per-chunk guarded-token ceiling whose digest
-// plausibly fits the summarizer output budget (tl2105 缺陷2): budget ×
-// chunkDigestCompressionBound. Independent of the chunk byte table — it prices
-// the SAME ruler the telemetry and the pre-send checks use.
+// chunkDigestTokenCeiling is the per-chunk guarded-token ceiling (tl2105 缺陷2
+// → tl2120 拍板②「ceiling 与指数表同口径」)：max(digest 需求 budget×8,
+// min(tiers))。≥ 最小档 → 不再对正常档二次接管（tl2120 现场：65,536 的第二
+// 把尺小于被 bytes 错位放大的段，二次切分+32 固定封顶把 3.4M fold 切成 31 段）；
+// 只防比最小档还大的单原子段。Digest 装得下按档位压缩比（min tier≥8×budget）
+// 由 terse bullets 尽力，恢复道兜底。
 func (a *Agent) chunkDigestTokenCeiling() int {
-	return a.summaryOutputBudget() * chunkDigestCompressionBound
+	return max(a.summaryOutputBudget()*chunkDigestCompressionBound, a.extractChunkSizes()[0])
+}
+
+// maxDigestSafeChunks 与窗口挂钩（tl2120 拍板②「32 封顶与窗口挂钩」）：满窗
+// 最小段数（ceil(窗口/最小档)——几何常数）×2（ceiling 接管分裂余量）；固定
+// 32 退役（31 段过细现场的封顶元凶）。未知窗 16（=1M 同式）。
+func (a *Agent) maxDigestSafeChunks() int {
+	window := a.effectiveContextWindow()
+	if window <= 0 {
+		return 16
+	}
+	tiers := a.extractChunkSizes()
+	return max(8, (window+tiers[0]-1)/tiers[0]*2)
 }
 
 // splitChunksToDigestCeiling splits every over-ceiling chunk at replay-safe
@@ -494,7 +516,7 @@ func (a *Agent) splitChunksToDigestCeiling(chunks [][]provider.Message) [][]prov
 }
 
 func (a *Agent) appendChunkWithinDigestCeiling(out [][]provider.Message, chunk []provider.Message, ceiling int) [][]provider.Message {
-	if len(out) >= maxDigestSafeChunks || a.guardedSummaryInputTokens(chunk) <= ceiling {
+	if len(out) >= a.maxDigestSafeChunks() || a.guardedSummaryInputTokens(chunk) <= ceiling {
 		return append(out, chunk)
 	}
 	left, right, ok := splitExtractFragment(chunk)

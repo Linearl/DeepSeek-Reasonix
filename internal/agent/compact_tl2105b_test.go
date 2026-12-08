@@ -28,10 +28,11 @@ func TestExtractChunkSizesWindowScaled(t *testing.T) {
 			ArchiveDir:    t.TempDir(),
 		}, event.Discard)
 	}
+	// tl2120 单位对齐：阶梯全链 tokens（拍板①逐字），数值与 1M→128K 等不变。
 	cases := []struct {
-		name   string
-		window int
-		wantKB []int
+		name      string
+		window    int
+		wantToksK []int
 	}{
 		{"1m-window", 1 << 20, []int{128, 256, 512, 768}},
 		{"512k-window", 512 << 10, []int{64, 128, 256, 384}},
@@ -41,19 +42,19 @@ func TestExtractChunkSizesWindowScaled(t *testing.T) {
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
 			got := build(t, tc.window).extractChunkSizes()
-			if len(got) != len(tc.wantKB) {
-				t.Fatalf("tiers = %v, want %v KB", got, tc.wantKB)
+			if len(got) != len(tc.wantToksK) {
+				t.Fatalf("tiers = %v, want %v K tokens", got, tc.wantToksK)
 			}
-			for i, kb := range tc.wantKB {
-				if got[i] != kb<<10 {
-					t.Fatalf("tier %d = %d bytes, want %dKB", i, got[i], kb)
+			for i, k := range tc.wantToksK {
+				if got[i] != k<<10 {
+					t.Fatalf("tier %d = %d tokens, want %dK tokens", i, got[i], k)
 				}
 			}
 		})
 	}
 	t.Run("dual-unknown-window-keeps-legacy", func(t *testing.T) {
 		got := build(t, 0).extractChunkSizes()
-		legacy := legacyExtractChunkSizes()
+		legacy := legacyExtractChunkSizes() // tl2120：legacy 表已 tokens 化（原 bytes 表 ÷4 显式换算）
 		if len(got) != len(legacy) {
 			t.Fatalf("unknown-window tiers = %v, want the legacy table %v", got, legacy)
 		}
@@ -187,8 +188,9 @@ func TestChunkedSegmentsRideProgressEvents(t *testing.T) {
 	prov := &saturationStubProvider{window: window, script: []saturationReply{
 		{promptTokens: 50_000, text: "- goal: fragment digest one"},
 	}}
-	// 160 turns ≈ 320KB wire 体：1M 窗动态档（128K 起）切出 ≥2 段。
-	a := segmentAgent(t, prov, bigWindowSegmentSession(160), window)
+	// tl2120 tokens 口径：600 turns ≈ 300K tokens，1M 窗档（128K 起）切出 ≥2 段
+	//（ceiling=131K 对超档段再接管）。
+	a := segmentAgent(t, prov, bigWindowSegmentSession(600), window)
 	a.compactionLive.begin("manual", 0)
 	defer a.compactionLive.stop()
 
@@ -202,7 +204,7 @@ func TestChunkedSegmentsRideProgressEvents(t *testing.T) {
 		}
 	})
 
-	fold := bigWindowSegmentSession(160).Messages
+	fold := bigWindowSegmentSession(600).Messages
 	if _, err := a.chunkedFoldSummary(context.Background(), fold, "", func(done, total int) {
 		a.compactionLiveFoldProgress(done, total)
 	}); err != nil {
@@ -263,4 +265,13 @@ func TestChunkedSegmentsRideProgressEvents(t *testing.T) {
 	if state := a2.CompactionLiveState(); len(state.Segments) != 0 {
 		t.Fatalf("single-summary pass carries %d segments — the popover leg must stay legacy-empty", len(state.Segments))
 	}
+}
+
+// unitAlignmentTestAgent 提供 tl2120 tokens 计量切分钉子用的最小 agent
+// （fakeProvider 独立窗策略=计量走 cold 尺；机制钉子不关心窗口缩放）。
+func unitAlignmentTestAgent(t *testing.T) *Agent {
+	t.Helper()
+	return New(&fakeProvider{reply: "- goal: digest"}, tool.NewRegistry(), NewSession("sys"), Options{
+		ArchiveDir: t.TempDir(),
+	}, event.Discard)
 }

@@ -26,7 +26,7 @@ func TestSplitExtractChunksSingleChunk(t *testing.T) {
 		extractTestMsg(100, "b"),
 		extractTestMsg(100, "c"),
 	}
-	chunks := splitExtractChunks(msgs, extractChunkOverlapBytes, provider.SharedWindowInputPolicy{}, legacyExtractChunkSizes())
+	chunks := unitAlignmentTestAgent(t).splitExtractChunks(msgs, extractChunkOverlapTokens, legacyExtractChunkSizes())
 	if len(chunks) != 1 {
 		t.Fatalf("chunks = %d, want 1", len(chunks))
 	}
@@ -43,7 +43,7 @@ func TestSplitExtractChunksExponential(t *testing.T) {
 	for i := range msgs {
 		msgs[i] = extractTestMsg(48<<10, fmt.Sprintf("<%06d>", i))
 	}
-	chunks := splitExtractChunks(msgs, extractChunkOverlapBytes, provider.SharedWindowInputPolicy{}, legacyExtractChunkSizes())
+	chunks := unitAlignmentTestAgent(t).splitExtractChunks(msgs, extractChunkOverlapTokens, legacyExtractChunkSizes())
 	if len(chunks) < 4 {
 		t.Fatalf("chunks = %d, want >= 4 for a 1.9MiB transcript", len(chunks))
 	}
@@ -92,7 +92,7 @@ func TestSplitExtractChunksContiguousSlices(t *testing.T) {
 	for i := range msgs {
 		msgs[i] = extractTestMsg(100<<10, fmt.Sprintf("<%06d>", i))
 	}
-	chunks := splitExtractChunks(msgs, extractChunkOverlapBytes, provider.SharedWindowInputPolicy{}, legacyExtractChunkSizes())
+	chunks := unitAlignmentTestAgent(t).splitExtractChunks(msgs, extractChunkOverlapTokens, legacyExtractChunkSizes())
 	for i, chunk := range chunks {
 		if len(chunk) == 0 {
 			t.Fatalf("chunk %d empty", i)
@@ -284,7 +284,7 @@ func TestSplitExtractChunksKeepsToolTurnAtomic(t *testing.T) {
 		{Role: provider.RoleTool, ToolCallID: "c1", Name: "read_file", Content: marker + strings.Repeat("r", 80<<10)},
 		{Role: provider.RoleAssistant, Content: "done"},
 	}
-	chunks := splitExtractChunks(msgs, extractChunkOverlapBytes, provider.SharedWindowInputPolicy{}, legacyExtractChunkSizes())
+	chunks := unitAlignmentTestAgent(t).splitExtractChunks(msgs, extractChunkOverlapTokens, legacyExtractChunkSizes())
 	if len(chunks) < 2 {
 		t.Fatalf("chunks = %d, want a boundary around the oversized tool turn", len(chunks))
 	}
@@ -579,11 +579,16 @@ func TestCompactFallsBackToChunkedSummaryOnTruncation(t *testing.T) {
 	// /compact covers over-length sessions, #9082 follow-up).
 	prov := &extractStubProvider{failFirst: 2, reply: "digest"}
 	sess := NewSession("sys")
-	for range 12 {
+	// tl2120 tokens 口径 fixture 形态（探针实测标定）：窗 200K 的阶梯
+	// [64K,128K,150K] tokens——60 turns（fold est ≈180K tokens）切 2 段且
+	// est<窗（不触发 oversized 预判，保住「失败单发+chunks+merge」全链契约）。
+	// 原 12 turns/100K 窗在 tokens 口径下只切 1 段（60K fold<64K 最小档，
+	// 拍板的正确结果），merge 腿不跑、契约 fixture 失形。
+	for range 60 {
 		sess.Add(provider.Message{Role: provider.RoleUser, Content: strings.Repeat("u", 6000)})
 		sess.Add(provider.Message{Role: provider.RoleAssistant, Content: strings.Repeat("a", 6000)})
 	}
-	a := New(prov, tool.NewRegistry(), sess, Options{ContextWindow: 100_000, RecentKeep: 2, ArchiveDir: t.TempDir()}, event.Discard)
+	a := New(prov, tool.NewRegistry(), sess, Options{ContextWindow: 200_000, RecentKeep: 2, ArchiveDir: t.TempDir()}, event.Discard)
 	if err := a.CompactNow(context.Background(), ""); err != nil {
 		t.Fatalf("CompactNow: %v", err)
 	}

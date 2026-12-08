@@ -11,19 +11,25 @@ import (
 	"reasonix/internal/tool"
 )
 
+// tl2120 单位对齐：切分计量改 tokens（guardedSummaryInputTokens，经
+// provider 的 SharedWindowInputPolicy 读 ResponsesItems）——replay 感知契约
+// 由两个 policy 不同的 agent 对照钉住。
 func TestSplitExtractChunksCountsReplayResponsesItems(t *testing.T) {
-	largeItem := json.RawMessage(`"` + strings.Repeat("r", extractChunkNewestBytes) + `"`)
+	largeItem := json.RawMessage(`"` + strings.Repeat("r", extractChunkNewestTokens*4) + `"`)
 	msgs := []provider.Message{
 		{Role: provider.RoleUser, Content: "old"},
 		{Role: provider.RoleAssistant, Content: "middle", ResponsesItems: []json.RawMessage{largeItem}},
 		{Role: provider.RoleUser, Content: "new"},
 	}
 
-	replayPolicy := provider.SharedWindowInputPolicy{ReplaysResponsesItems: true}
-	if chunks := splitExtractChunks(msgs, extractChunkOverlapBytes, replayPolicy, legacyExtractChunkSizes()); len(chunks) < 2 {
+	replayProv := &sharedWindowTestProvider{budget: 128 * 1024, shared: true,
+		policy: provider.SharedWindowInputPolicy{ReplaysResponsesItems: true}}
+	aReplay := &Agent{agentConfig: agentConfig{contextWindow: 200_000}, svc: agentServices{prov: replayProv}, sess: sessionRuntime{output: outputBudgetState{outputBudget: replayProv.budget}}}
+	if chunks := aReplay.splitExtractChunks(msgs, extractChunkOverlapTokens, legacyExtractChunkSizes()); len(chunks) < 2 {
 		t.Fatalf("replay-aware chunks = %d, want at least 2", len(chunks))
 	}
-	if chunks := splitExtractChunks(msgs, extractChunkOverlapBytes, provider.SharedWindowInputPolicy{}, legacyExtractChunkSizes()); len(chunks) != 1 {
+	aPlain := &Agent{agentConfig: agentConfig{contextWindow: 200_000}, svc: agentServices{prov: &sharedWindowTestProvider{budget: 128 * 1024, shared: true}}, sess: sessionRuntime{output: outputBudgetState{outputBudget: replayProv.budget}}}
+	if chunks := aPlain.splitExtractChunks(msgs, extractChunkOverlapTokens, legacyExtractChunkSizes()); len(chunks) != 1 {
 		t.Fatalf("non-replay chunks = %d, want 1", len(chunks))
 	}
 }
