@@ -168,19 +168,27 @@ export function createRafSignal(flush: () => void): SignalHandle {
   };
 }
 
-// tl2117 面 2（App.tsx window.resize）：帧级批刷 + 值相等守卫。
+// tl2118 面 2（App.tsx window.resize）：帧级批刷 + 值相等守卫。
 // 拖窗缩放每像素触发多次 resize 时合流为每帧至多一次 state 写入；宽高未变时
-// 通过 React functional updater 同值返回跳渲染，卸载时自动取消挂起帧。
+// 直接跳过 setter 调用（避免 React 触发试探重渲），卸载时自动取消挂起帧。
 export function bindCoalescedWindowResize(
-  setWidth: (updater: (prev: number) => number) => void,
-  setHeight: (updater: (prev: number) => number) => void,
+  setWidth: (value: number) => void,
+  setHeight: (value: number) => void,
 ): () => void {
   if (typeof window === "undefined") return () => {};
+  let lastWidth = window.innerWidth;
+  let lastHeight = window.innerHeight;
   const signal = createRafSignal(() => {
     const nextWidth = window.innerWidth;
     const nextHeight = window.innerHeight;
-    setWidth((prev) => (prev === nextWidth ? prev : nextWidth));
-    setHeight((prev) => (prev === nextHeight ? prev : nextHeight));
+    if (nextWidth !== lastWidth) {
+      lastWidth = nextWidth;
+      setWidth(nextWidth);
+    }
+    if (nextHeight !== lastHeight) {
+      lastHeight = nextHeight;
+      setHeight(nextHeight);
+    }
   });
   const onResize = () => signal.schedule();
   window.addEventListener("resize", onResize);
