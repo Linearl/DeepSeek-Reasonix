@@ -18,6 +18,7 @@ import (
 	"time"
 
 	"reasonix/desktop/internal/desktop/beaconusage"
+	"reasonix/desktop/internal/desktop/devnotify"
 	"reasonix/internal/config"
 	"reasonix/internal/filelock"
 	"reasonix/internal/fileutil"
@@ -107,10 +108,15 @@ var installIDPattern = regexp.MustCompile(`^([0-9a-f]{32}|[0-9a-f]{8}-[0-9a-f]{4
 
 var installIDRandRead = rand.Read
 
+// beaconPublicIPResolver caches the client's self-reported public IP at low
+// frequency (tl2116). Tests inject a mock resolver or nil to exercise degrade.
+var beaconPublicIPResolver = devnotify.NewPublicIPResolver(nil, nil, 0)
+
 // beaconEnvelope is the §四 field set shared by all three payloads. The JSON
 // names are the plan's snake_case names verbatim (the receiver validates
 // against them). Theme is the tl2064 addition: the theme-mode bucket the
-// receiver groups workbench/classic usage share on.
+// receiver groups workbench/classic usage share on. PublicIP is the tl2116
+// addition: client self-reported public IP (omitted on lookup failure).
 type beaconEnvelope struct {
 	Event     string `json:"event"`
 	InstallID string `json:"install_id"`
@@ -119,6 +125,7 @@ type beaconEnvelope struct {
 	Surface   string `json:"surface"`
 	Theme     string `json:"theme"`
 	TS        string `json:"ts"`
+	PublicIP  string `json:"public_ip,omitempty"`
 }
 
 // beaconCounter is one bounded count: what kind of thing happened, in which
