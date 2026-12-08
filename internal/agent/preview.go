@@ -236,6 +236,23 @@ func migrateLegacyProviderContent(msgs []provider.Message) []provider.Message {
 			upgraded[i].Content = msg.ProviderContent
 			upgraded[i].ProviderContent = ""
 		case msg.RawContent == "" && hasLegacyProviderWrapper(msg.Content):
+			// tl2103: host-generated user-role guidance (FeedbackNudgeMarker
+			// nudges, readiness catch-up, …) is raw-less BY CONSTRUCTION —
+			// HostGeneratedUserMessage sets Content only, and Session.Add
+			// persists exactly that shape into the append-only event log.
+			// Migrating it here produces a repair that ordinary append-shaped
+			// saves can never persist (appends never rewrite history), so the
+			// same damage re-triggered "transcript repaired on load" on every
+			// load, forever, on live sessions (tl2103: 222 repairs / 3 min,
+			// each re-flagging normalizedDirty → repairPending full-rewrite
+			// saves → load/save lock storm → hydrate starvation). Host origin
+			// is durable (persisted since the origin field shipped), so the
+			// display contract needs no migration: UserMessageText falls back
+			// to the transient-stripped preview for raw-less messages. Real
+			// user turns (Origin user/zero) keep the migration.
+			if msg.Origin == provider.MessageOriginHost {
+				continue
+			}
 			// tl1968: when the wrapper IS the whole turn (a bare boot
 			// <session-context> snapshot, a transient block with no user text
 			// after it), unwrapping yields no user text, so assigning

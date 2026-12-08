@@ -71,7 +71,7 @@ import {
 } from "./compactionEpisode";
 import { applyReadStatusEvent, type ReadStatusHost } from "./readStatus";
 import { upsertReadPause } from "./readPause";
-import { applyHydrateErrorState, hydrateFailureDetail, hydratePlaceholderItems as resolveHydratePlaceholders } from "./hydrateErrorState";
+import { applyHydrateErrorState, HYDRATE_WATCHDOG_MS, hydrateFailureDetail, hydratePlaceholderItems as resolveHydratePlaceholders, hydrateWatchdogShouldFire } from "./hydrateErrorState";
 import { HISTORY_AUTO_RETRY_LIMIT, runBoundedAutoRetry } from "./historyAutoRetry";
 import { isHostRecoveryGuidance } from "./hostRecoverySteer";
 import { activeTabHydrationPlan, callerSkipOwesFreshnessGate, canAdoptUnboundLiveSurface, countSameIdDuplicates, duplicateLiveItemIds, explainReusableCache, fillChunkStartTurn, fingerprintMatchesMeta, hasResidentSnapshotForEmptySurface, hasReusableCachedTranscript, HISTORY_FILL_CHUNK_ITEMS, HISTORY_TAIL_FIRST_TURNS, hydratedHistoryApplyMode, isStaleResidentProjection, planHistoryFillChunks, projectionNewerThanResident, residentPageHeavy, residentSurfaceFresh, retainedLiveTail, sameSessionHydrateIdentity, sameSessionPlaceholderItems, sessionChangedReloadNeeded, shouldPreferResidentHistory, type HydrateSurfacePolicy } from "./hydrateHistoryApply";
@@ -4782,6 +4782,27 @@ export function useController() {
       noteBeginSwitch(tabId);
       ensureTranscriptSubscription(tabId);
       dispatchTo(tabId, { type: "hydrate_start", reason, placeholderItems: resolveHydratePlaceholders(options.placeholderItems) });
+      // tl2103: the「加载中…」spinner has a hard upper bound. A hydrate whose
+      // backend read never settles (lost bridge call, lock-queue starvation)
+      // used to spin forever; the watchdog surfaces the failure banner after
+      // HYDRATE_WATCHDOG_MS instead. The fired callback re-checks that this
+      // run is still the current one and its spinner is still up, so a
+      // completed/superseded hydrate turns the stale timer into a no-op.
+      let hydrateWatchdog: ReturnType<typeof setTimeout> | undefined = setTimeout(() => {
+        const state = statesRef.current.get(tabId);
+        if (!sessionLoadCurrent(tabId, seq) || !hydrateWatchdogShouldFire(state, reason)) return;
+        const timeoutText = t("history.hydrateTimeout", { seconds: Math.round(HYDRATE_WATCHDOG_MS / 1000) });
+        addBreadcrumb("tab.hydrate", `watchdog timeout ${tabId} ms=${HYDRATE_WATCHDOG_MS}`);
+        reportFrontendLog("session-monitor", "hydrate watchdog timeout", `tab=${tabId} reason=${reason} ms=${HYDRATE_WATCHDOG_MS}`, "warn");
+        dispatchTo(tabId, { type: "hydrate_error", reason, error: timeoutText });
+        dispatchTo(tabId, { type: "local_notice", level: "warn", text: timeoutText, preserveRuntime: true });
+      }, HYDRATE_WATCHDOG_MS);
+      const disarmHydrateWatchdog = () => {
+        if (hydrateWatchdog !== undefined) {
+          clearTimeout(hydrateWatchdog);
+          hydrateWatchdog = undefined;
+        }
+      };
       if (resetSurface && !deferResetUntilHistory && stillCurrent()) {
         // 任务675: a surface reset invalidates the projector cursor with it —
         // a backend turn that is already live (session rebind, one-click
@@ -4887,6 +4908,7 @@ export function useController() {
         dispatchTo(tabId, { type: "hydrate_error", reason, error: errText });
         // Hydration failure is not turn completion; keep any raced Ask/approval blocked.
         dispatchTo(tabId, { type: "local_notice", level: "warn", text: t("history.failedLoadHistory"), preserveRuntime: true });
+        disarmHydrateWatchdog();
         addBreadcrumb("tab.hydrate", `history failed ${tabId} ms=${Date.now() - historyStartedAt}`); return;
       }
       const applyProj = projection && {
@@ -4983,6 +5005,7 @@ export function useController() {
 
       if (!stillCurrent()) return;
       dispatchTo(tabId, { type: "hydrate_done" });
+      disarmHydrateWatchdog();
       reconcileQueuedGuidanceForTab(tabId);
       // 任务178（重开重弹）: hydrate 是时序上最靠后的权威时刻——历史已落地、
       // 状态已存在。转后台期间挂起的 ask 若在本 tab 状态/meta 建立前就到达并

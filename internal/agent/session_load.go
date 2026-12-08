@@ -456,11 +456,25 @@ func loadSessionWithReaderTraced(path string, tr *sessionLoadTrace, read func(*s
 		// the repair visible on the same timeline the projection validation
 		// reads; diagnoseProjectionMismatch's "load_repair" corpus check closes
 		// the attribution loop.
-		slog.Info("agent: transcript repaired on load",
-			"writer", SessionWriterID(),
-			"path", path,
-			"pre_repair_msgs", len(msgs),
-			"post_repair_msgs", len(normalized))
+		// tl2103: the per-load line goes through the repair breaker — the same
+		// damage re-observed on every load of an append-only session used to
+		// produce a per-load INFO storm (222 identical repairs in 3 minutes)
+		// while the repair result could never persist. First sighting logs as
+		// before; repeats stay silent and the breaker emits ONE non-convergence
+		// WARN at the threshold. The repair itself still runs every load.
+		preDigest, preOK := hasher.sum()
+		if !preOK {
+			// Hashing disabled/failed: fall back to digesting the raw view so
+			// the breaker still distinguishes distinct damages.
+			preDigest, _ = digestSessionMessages(msgs)
+		}
+		if noteSessionRepairOnLoad(path, preDigest, len(msgs), len(normalized)) {
+			slog.Info("agent: transcript repaired on load",
+				"writer", SessionWriterID(),
+				"path", path,
+				"pre_repair_msgs", len(msgs),
+				"post_repair_msgs", len(normalized))
+		}
 	}
 	s.Messages = normalized
 	if s.tailTruncated {
