@@ -241,12 +241,28 @@ export function labEntries(layout: LabLayoutData): Array<{ entry: LabLayoutEntry
  * tl2069 — 两段匹配（精确优先，子串兜底）：整词查询先找完全相等的标题/
  * 别名/成员，再退回原子串语义。否则子串首中会被布局序更早的包含词影蔽
  * （实证：搜「任务面板」被「会话与任务面板」卡头抢中、搜「会话存储」被
- * autopilot 别名「会话存储写入」抢中——两例均由 tl2069 全量断言暴露）。 */
-export function findLabEntryIdByQuery(
+ * autopilot 别名「会话存储写入」抢中——两例均由 tl2069 全量断言暴露）。
+ * tl2088 — 命中面扩 pane 行锚（anchor）：跳转管线的「最后一跳」要知道该滚
+ * 到卡内哪一行。别名命中 → anchor=该 searchKey（pane 行以 `lab-row-<DictKey>`
+ * 锚渲染，逐行挂锚渐进接线）；成员命中 → anchor=成员 id（pane 行以
+ * `lab-toggle-<成员id>` 锚渲染，tl1791 既有稳定锚零新增登记）；卡标题/id
+ * 命中 → anchor=null（pane 顶=卡头，落位即在视口，rail 行滚动已定位）。
+ * 锚模板两命名空间不相交（别名键恒含「.」，成员 id 为标识符），消费方按
+ * 模板查 DOM；锚元素缺失（行未挂锚/豁免行）时回退现行为——只滚 rail 行，
+ * 764 契约零变化。本函数（id-only 契约）与 findLabSearchHit 共用同一匹配
+ * 实现——单真相源，两半测试（764/2069）面各自钉各自形态。 */
+export type LabSearchHit = {
+  /** 父卡 id（成员/别名命中归卡——764 契约，卡才是可打开面）。 */
+  id: string;
+  /** tl2088 — pane 行锚（语义见上）；null = 卡头命中，无最后一跳。 */
+  anchor: string | null;
+};
+
+export function findLabSearchHit(
   layout: LabLayoutData,
   query: string,
   translate: (key: DictKey) => string,
-): string | null {
+): LabSearchHit | null {
   const normalized = query.trim().toLocaleLowerCase();
   if (!normalized) return null;
   const labelOf = (key: DictKey): string => translate(key).toLocaleLowerCase();
@@ -254,23 +270,31 @@ export function findLabEntryIdByQuery(
     const hit = (text: string): boolean => (exact ? text === normalized : text.includes(normalized));
     for (const { entry } of labEntries(layout)) {
       if (hit(labelOf(entry.labelKey)) || hit(entry.id.toLocaleLowerCase())) {
-        return entry.id;
+        return { id: entry.id, anchor: null };
       }
       // tl2069 — 搜索别名命中：pane 硬编码行（如「级联审批」）经 searchKeys
       // 命中所属卡（别名只在索引/命中器消费，不渲染）。
       for (const key of entry.searchKeys ?? []) {
         if (hit(labelOf(key))) {
-          return entry.id;
+          return { id: entry.id, anchor: key };
         }
       }
       for (const member of entry.members ?? []) {
         if (hit(labelOf(member.labelKey)) || hit(member.id.toLocaleLowerCase())) {
-          return entry.id;
+          return { id: entry.id, anchor: member.id };
         }
       }
     }
   }
   return null;
+}
+
+export function findLabEntryIdByQuery(
+  layout: LabLayoutData,
+  query: string,
+  translate: (key: DictKey) => string,
+): string | null {
+  return findLabSearchHit(layout, query, translate)?.id ?? null;
 }
 
 export function findLabEntry(layout: LabLayoutData, id: string): LabLayoutEntry | undefined {

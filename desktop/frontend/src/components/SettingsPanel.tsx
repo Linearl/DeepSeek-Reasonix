@@ -107,7 +107,7 @@ import { readNotifyDisplayPrefs, setNotifyKindEnabled, subscribeNotifyDisplayPre
 // ordering) resolves from lab-layout.yaml through the yaml mechanism; the
 // built-in default is the safety-net fallback (missing/corrupt yaml). Tier
 // badges ride the resolved layout, not a separate members map.
-import { findLabEntry, findLabEntryIdByQuery, labEntries } from "../lab/labLayout";
+import { findLabEntry, findLabSearchHit, labEntries } from "../lab/labLayout";
 // tl1791：设置页深链（#settings/lab/<卡id>）——面板挂载期间的 hashchange
 // 重定位（未挂载时的开面板半边在 App 装配层，见 settingsDeepLink.ts 头注）。
 import { parseLabDeepLink } from "../lib/settingsDeepLink";
@@ -677,12 +677,18 @@ export function SettingsPanel({
   const [pendingLabEntry, setPendingLabEntry] = useState<ExperimentFeatureId | null>(
     () => (initialFocus?.target === "lab" ? (initialFocus.entry as ExperimentFeatureId) : null),
   );
+  // tl2088 — 命中 pane 行锚（findLabSearchHit 的 anchor）：与 pendingLabEntry
+  // 同生同灭（selectTab 每次成对重写；深链/非命中清空）。跳实验室卡的
+  // 「最后一跳」消费方在 ExperimentalLabSection（命中行滚入视口）。
+  const [pendingLabAnchor, setPendingLabAnchor] = useState<string | null>(null);
   const selectTab = (next: SettingsTab, query?: string) => {
-    setPendingLabEntry(
-      next === "experimental" && query?.trim()
-        ? (findLabEntryIdByQuery(LAB_LAYOUT_FOR_SEARCH, query, t) as ExperimentFeatureId | null)
-        : null,
-    );
+    // tl2088 — 命中面一次解析出卡 id + pane 行锚（764 契约：成员/别名命中
+    // 归父卡；anchor 语义见 labLayout.LabSearchHit）。
+    const labHit = next === "experimental" && query?.trim()
+      ? findLabSearchHit(LAB_LAYOUT_FOR_SEARCH, query, t)
+      : null;
+    setPendingLabEntry((labHit?.id ?? null) as ExperimentFeatureId | null);
+    setPendingLabAnchor(labHit?.anchor ?? null);
     setTab(next); onNavigate?.(next);
   };
   // tl1791：面板已挂载期间的深链重定位——设置页开着时 CDP/用户改 hash
@@ -700,6 +706,8 @@ export function SettingsPanel({
         onNavigate?.("experimental");
       }
       setPendingLabEntry(entry as ExperimentFeatureId);
+      // tl2088 — 深链无查询词，无 pane 行锚（落卡顶，764 深链语义零变化）。
+      setPendingLabAnchor(null);
     };
     window.addEventListener("hashchange", onLabHashChange);
     return () => window.removeEventListener("hashchange", onLabHashChange);
@@ -792,7 +800,7 @@ export function SettingsPanel({
                 {/* tl 1134：实验室面板 = 二级 chunk（lazy+Suspense）——点「实验室」
                     tab 才拉取/求值 3.5k 行组件与其 lab 布局解析，其余设置页首挂
                     不再承担实验室代码面。fallback 与其他 lazy 页同款空态。 */}
-                {tab === "experimental" && s && <Suspense fallback={lazySettingsPageFallback}><ExperimentalSection key={tab} s={s} busy={pageBusy} apply={pageApply} focusEntry={pendingLabEntry} /></Suspense>}
+                {tab === "experimental" && s && <Suspense fallback={lazySettingsPageFallback}><ExperimentalSection key={tab} s={s} busy={pageBusy} apply={pageApply} focusEntry={pendingLabEntry} focusAnchor={pendingLabAnchor} /></Suspense>}
                 {(tab === "models" || tab === "providers" || tab === "model-stats") && s && <SettingsPageShell key="model-pages" s={s} tab={tab} busy={pageBusy} apply={pageApply}><ModelsSection onOpenProviders={() => selectTab("providers")} s={s} busy={pageBusy} apply={pageApply} backgroundApply={backgroundApply} onboarding={initialFocus?.target === "model-access" && initialFocus.onboarding} onOnboardingComplete={onClose} subtab={tab === "providers" ? "access" : tab === "model-stats" ? "stats" : "usage"} /></SettingsPageShell>}
                 {tab === "bots" && s && <SettingsPageShell key={tab} s={s} tab={tab} busy={pageBusy} apply={pageApply}><BotsSection s={s} busy={pageBusy} apply={pageApply} initialFocus={initialFocus} /></SettingsPageShell>}
                 {tab === "mcp" && <SettingsPageShell key={tab} s={s} tab={tab} busy={false} apply={pageApply}><Suspense fallback={lazySettingsPageFallback}><MCPServersSettingsPage /></Suspense></SettingsPageShell>}
