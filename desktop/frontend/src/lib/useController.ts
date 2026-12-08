@@ -6005,6 +6005,22 @@ export function useController() {
       if (e.kind === "tool_dispatch" || e.kind === "tool_result" || e.kind === "turn_done" || e.kind === "user_input" || e.kind === "steer") {
         reportFrontendLog("event-heartbeat", "critical wire event arrived", `kind=${e.kind} seq=${e.seq ?? "none"} tab=${targetTabId}`, "info");
       }
+      // tl2056r3：turnId 守卫丢弃不再静默——R1 复盘子路径 a（turn_done 被
+      // turnId 守卫 return s 静默丢，UI 停留「工作中」到下一回合；20261208
+      // 第 3 例现场 commit_deltas=4027 全到达零丢弃仍粘死的唯一活口）。四个
+      // 带守卫的 case 在 activeTurnId 与事件 turnId 失配时被 reducer 静默
+      // 丢弃；这里在 pump 层把丢弃事实与两侧 id 打进 desktop.log（grep 锚
+      // `turnId guard drop`），下一例现场即可定谳 activeTurnId 陈旧来源
+      // （backend_status 快照拉旧 / turn_started 无 turnId 透传 / replay
+      // 重放），届时按数据修守卫判定。
+      if (e.kind === "turn_done" || e.kind === "turn_phase" || e.kind === "turn_status" || e.kind === "prompt_answered") {
+        const guardState = statesRef.current.get(targetTabId);
+        const staleAnchor = guardState?.activeTurnId;
+        if (e.turnId && staleAnchor && staleAnchor !== e.turnId) {
+          reportFrontendLog("turnid-guard", "turn event dropped by turnId guard",
+            `kind=${e.kind} event_turnId=${e.turnId} active_turnId=${staleAnchor} tab=${targetTabId}`, "warn");
+        }
+      }
       // 任务469: the epoch/generation fences sit upstream of the 428 gate and
       // the P16 receipt row, so a prompt event swallowed here left no trace
       // and no recovery — the exact "ask arrived at the webview but the panel
