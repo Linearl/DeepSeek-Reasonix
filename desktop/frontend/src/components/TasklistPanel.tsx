@@ -18,7 +18,9 @@
 // load / CollabHub inboxBindings 同款先例）。
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useVirtualizer } from "@tanstack/react-virtual";
 import { Activity, ExternalLink, RefreshCw, RotateCcw, Settings2, X } from "lucide-react";
+import { createSafeMeasureElement, createSafeObserveElementRect } from "../lib/virtualViewport";
 import { Tooltip } from "./Tooltip";
 import {
   app,
@@ -115,6 +117,14 @@ function PrioLabel({ value, t, fallback }: { value: string; t: ReturnType<typeof
 }
 
 type Tab = TasklistTab;
+
+// tl2121：任务列表虚拟化参数（对齐 MarkdownTable 先例：initialRect + safe observe
+// 保障首帧与 jsdom 环境下立即按视口窗口虚拟化，不整表全量挂载也不折叠成 0 行）。
+const TASKLIST_ESTIMATED_ROW_HEIGHT = 34;
+const TASKLIST_OVERSCAN = 10;
+const TASKLIST_INITIAL_RECT = { width: 800, height: 480 };
+const TASKLIST_OBSERVE_RECT = createSafeObserveElementRect(TASKLIST_INITIAL_RECT);
+const TASKLIST_MEASURE_ELEMENT = createSafeMeasureElement(TASKLIST_ESTIMATED_ROW_HEIGHT);
 
 /** tl1971 — 各排序键首击的惯用方向（同键再点翻转；tl1834 表头先例同款约定）：
  * 编号/优先级升序（小编号在前、P0 最紧急在前），创建日期降序（最新在前）。 */
@@ -682,68 +692,138 @@ export function TasklistPanel({
                   不跳变）。查询在飞（list=null）与查询失败（listError）仍
                   不渲染表格，行为同前。 */}
               {!listError && sortedList && (
-                <div className="tlpanel__table-wrap" data-testid="tl-table">
-                  <table className="tlpanel__table">
-                    <thead>
-                      <tr>
-                        <th aria-sort={sortAriaOf("num")}>
-                          <button type="button" className="tlpanel__sort" data-testid="tl-sort-num"
-                            title={sortHeaderTitle("num", t("tasklist.list.col.num"))}
-                            onClick={() => toggleSort("num")}>
-                            {t("tasklist.list.col.num")}
-                            <span className="tlpanel__sort-arrow" aria-hidden="true">{sortArrowOf("num")}</span>
-                          </button>
-                        </th>
-                        <th>{t("tasklist.list.col.status")}</th>
-                        <th aria-sort={sortAriaOf("priority")}>
-                          <button type="button" className="tlpanel__sort" data-testid="tl-sort-priority"
-                            title={sortHeaderTitle("priority", t("tasklist.list.col.priority"))}
-                            onClick={() => toggleSort("priority")}>
-                            {t("tasklist.list.col.priority")}
-                            <span className="tlpanel__sort-arrow" aria-hidden="true">{sortArrowOf("priority")}</span>
-                          </button>
-                        </th>
-                        <th>{t("tasklist.list.col.domain")}</th>
-                        <th>{t("tasklist.list.col.title")}</th>
-                        <th aria-sort={sortAriaOf("created")}>
-                          <button type="button" className="tlpanel__sort" data-testid="tl-sort-created"
-                            title={sortHeaderTitle("created", t("tasklist.list.col.created"))}
-                            onClick={() => toggleSort("created")}>
-                            {t("tasklist.list.col.created")}
-                            <span className="tlpanel__sort-arrow" aria-hidden="true">{sortArrowOf("created")}</span>
-                          </button>
-                        </th>
-                        <th>{t("tasklist.list.col.done")}</th>
-                      </tr>
-                    </thead>
-                    <tbody>
-                      {sortedList.rows.map((row: TasklistTaskRow) => (
-                        <tr key={row.num} data-testid={`tl-row-${row.num}`}>
-                          <td className="tlpanel__num">{row.num}</td>
-                          <td>
-                            <span className={`tlpanel__status tlpanel__status--${row.status}`}>
-                              {statusLabel(row.status, t)}
-                            </span>
-                          </td>
-                          <td><PrioLabel value={row.priority} t={t} fallback="—" /></td>
-                          <td>{row.domain || "—"}</td>
-                          <td className="tlpanel__title-cell">
-                            {row.title}
-                            {row.leftover ? <span className="tlpanel__note">{t("tasklist.list.note.leftover", { note: row.leftover })}</span> : null}
-                            {row.blockReason ? <span className="tlpanel__note">{t("tasklist.list.note.blocked", { note: row.blockReason })}</span> : null}
-                          </td>
-                          <td className="tlpanel__date">{row.createdAt || "—"}</td>
-                          <td className="tlpanel__date">{row.doneAt || "—"}</td>
-                        </tr>
-                      ))}
-                    </tbody>
-                  </table>
-                </div>
+                <TasklistVirtualTable
+                  rows={sortedList.rows}
+                  t={t}
+                  sortAriaOf={sortAriaOf}
+                  sortArrowOf={sortArrowOf}
+                  sortHeaderTitle={sortHeaderTitle}
+                  toggleSort={toggleSort}
+                />
               )}
             </>
           )}
         </div>
       </div>
+    </div>
+  );
+}
+
+function TasklistVirtualTable({
+  rows,
+  t,
+  sortAriaOf,
+  sortArrowOf,
+  sortHeaderTitle,
+  toggleSort,
+}: {
+  rows: TasklistTaskRow[];
+  t: ReturnType<typeof useT>;
+  sortAriaOf: (key: "num" | "priority" | "created") => "ascending" | "descending" | undefined;
+  sortArrowOf: (key: "num" | "priority" | "created") => string;
+  sortHeaderTitle: (key: "num" | "priority" | "created", label: string) => string;
+  toggleSort: (key: "num" | "priority" | "created") => void;
+}) {
+  const tableWrapRef = useRef<HTMLDivElement>(null);
+  const rowVirtualizer = useVirtualizer({
+    count: rows.length,
+    getScrollElement: () => tableWrapRef.current,
+    estimateSize: () => TASKLIST_ESTIMATED_ROW_HEIGHT,
+    getItemKey: (index) => rows[index]?.num ?? index,
+    overscan: TASKLIST_OVERSCAN,
+    initialRect: TASKLIST_INITIAL_RECT,
+    observeElementRect: TASKLIST_OBSERVE_RECT,
+    measureElement: TASKLIST_MEASURE_ELEMENT,
+  });
+  const virtualRows = rowVirtualizer.getVirtualItems();
+  const virtualTotalSize = rowVirtualizer.getTotalSize();
+  const virtualPaddingTop = virtualRows.length > 0 ? virtualRows[0].start : 0;
+  const virtualPaddingBottom = virtualRows.length > 0
+    ? Math.max(0, virtualTotalSize - virtualRows[virtualRows.length - 1].end)
+    : 0;
+
+  return (
+    <div
+      ref={tableWrapRef}
+      className="tlpanel__table-wrap"
+      data-testid="tl-table"
+      data-virtualized="true"
+      data-virtual-total={rows.length}
+    >
+      <table className="tlpanel__table">
+        <thead>
+          <tr>
+            <th aria-sort={sortAriaOf("num")}>
+              <button type="button" className="tlpanel__sort" data-testid="tl-sort-num"
+                title={sortHeaderTitle("num", t("tasklist.list.col.num"))}
+                onClick={() => toggleSort("num")}>
+                {t("tasklist.list.col.num")}
+                <span className="tlpanel__sort-arrow" aria-hidden="true">{sortArrowOf("num")}</span>
+              </button>
+            </th>
+            <th>{t("tasklist.list.col.status")}</th>
+            <th aria-sort={sortAriaOf("priority")}>
+              <button type="button" className="tlpanel__sort" data-testid="tl-sort-priority"
+                title={sortHeaderTitle("priority", t("tasklist.list.col.priority"))}
+                onClick={() => toggleSort("priority")}>
+                {t("tasklist.list.col.priority")}
+                <span className="tlpanel__sort-arrow" aria-hidden="true">{sortArrowOf("priority")}</span>
+              </button>
+            </th>
+            <th>{t("tasklist.list.col.domain")}</th>
+            <th>{t("tasklist.list.col.title")}</th>
+            <th aria-sort={sortAriaOf("created")}>
+              <button type="button" className="tlpanel__sort" data-testid="tl-sort-created"
+                title={sortHeaderTitle("created", t("tasklist.list.col.created"))}
+                onClick={() => toggleSort("created")}>
+                {t("tasklist.list.col.created")}
+                <span className="tlpanel__sort-arrow" aria-hidden="true">{sortArrowOf("created")}</span>
+              </button>
+            </th>
+            <th>{t("tasklist.list.col.done")}</th>
+          </tr>
+        </thead>
+        <tbody>
+          {virtualPaddingTop > 0 && (
+            <tr aria-hidden="true" className="tlpanel__virtual-spacer">
+              <td colSpan={7} style={{ height: virtualPaddingTop, padding: 0, border: 0 }} />
+            </tr>
+          )}
+          {virtualRows.map((virtualRow) => {
+            const row = rows[virtualRow.index];
+            if (!row) return null;
+            return (
+              <tr
+                key={row.num}
+                data-index={virtualRow.index}
+                ref={rowVirtualizer.measureElement}
+                data-testid={`tl-row-${row.num}`}
+              >
+                <td className="tlpanel__num">{row.num}</td>
+                <td>
+                  <span className={`tlpanel__status tlpanel__status--${row.status}`}>
+                    {statusLabel(row.status, t)}
+                  </span>
+                </td>
+                <td><PrioLabel value={row.priority} t={t} fallback="—" /></td>
+                <td>{row.domain || "—"}</td>
+                <td className="tlpanel__title-cell">
+                  {row.title}
+                  {row.leftover ? <span className="tlpanel__note">{t("tasklist.list.note.leftover", { note: row.leftover })}</span> : null}
+                  {row.blockReason ? <span className="tlpanel__note">{t("tasklist.list.note.blocked", { note: row.blockReason })}</span> : null}
+                </td>
+                <td className="tlpanel__date">{row.createdAt || "—"}</td>
+                <td className="tlpanel__date">{row.doneAt || "—"}</td>
+              </tr>
+            );
+          })}
+          {virtualPaddingBottom > 0 && (
+            <tr aria-hidden="true" className="tlpanel__virtual-spacer">
+              <td colSpan={7} style={{ height: virtualPaddingBottom, padding: 0, border: 0 }} />
+            </tr>
+          )}
+        </tbody>
+      </table>
     </div>
   );
 }
