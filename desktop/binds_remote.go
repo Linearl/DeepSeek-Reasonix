@@ -1046,7 +1046,7 @@ func (a *App) serveModelSettingsSource(w http.ResponseWriter, r *http.Request, r
 // The returned generation scopes the admission (revision or legacy skip) to one
 // tab generation; callers must re-admit before a target that no longer runs it.
 func (a *App) ensureRemoteModelSettings(tabID string) (string, uint64, error) {
-	if !a.remoteTabLocalProxy(tabID) {
+	if !a.registry.RemoteTabLocalProxy(tabID) {
 		return "", 0, nil
 	}
 	for {
@@ -2331,7 +2331,7 @@ func (a *App) SetRemoteTabModel(tabID, ref string) error {
 	client, base := tab.Client, tab.Base
 	usable := client != nil && tab.State == "ready"
 	a.registry.Mu.Unlock()
-	localProxy := a.remoteTabLocalProxy(tabID)
+	localProxy := a.registry.RemoteTabLocalProxy(tabID)
 
 	next := ref
 	if localProxy {
@@ -2402,18 +2402,7 @@ func (a *App) SetRemoteTabModel(tabID, ref string) error {
 	return nil
 }
 
-func (a *App) remoteTabLocalProxy(tabID string) bool {
-	hostID, ok := a.registry.TabHostID(tabID)
-	if !ok {
-		return false
-	}
-	cfg, err := config.Load()
-	if err != nil {
-		return false
-	}
-	host, ok := cfg.RemoteHost(hostID)
-	return ok && host.CredentialProxyEnabled()
-}
+
 
 func (a *App) remoteServeModelsForTab(tabID, current string) ([]ModelInfo, error) {
 	raw, err := a.registry.TabGet(tabID, "/models")
@@ -3235,7 +3224,7 @@ func (a *App) recordRemoteTabSessionStatus(tabID string, client *http.Client, ge
 }
 
 func (a *App) recordRemoteTabModelCatalog(tabID string, client *http.Client, gen uint64, models json.RawMessage) {
-	if gen == 0 || a.remoteTabLocalProxy(tabID) {
+	if gen == 0 || a.registry.RemoteTabLocalProxy(tabID) {
 		return
 	}
 	var payload struct {
@@ -3605,7 +3594,7 @@ func (a *App) registerCredentialProxyRoute(hostID, workspace string) (credential
 		return credentialProxyRouteInfo{}, err
 	}
 	ref := strings.TrimSpace(cfg.DefaultModel)
-	if workspaceModel := a.desktopModelForWorkspace(hostID, workspace); workspaceModel != "" {
+	if workspaceModel := a.registry.DesktopModelForWorkspace(hostID, workspace); workspaceModel != "" {
 		ref = workspaceModel
 	}
 	return a.applyCredentialProxyModel(hostID, workspace, ref)
@@ -3613,21 +3602,7 @@ func (a *App) registerCredentialProxyRoute(hostID, workspace string) (credential
 
 // desktopModelForWorkspace deterministically selects the newest tab-owned
 // model for a workspace; map iteration order must never choose a route.
-func (a *App) desktopModelForWorkspace(hostID, workspace string) string {
-	a.registry.Mu.Lock()
-	defer a.registry.Mu.Unlock()
-	var selected string
-	var selectedSeq uint64
-	for _, tab := range a.registry.Tabs {
-		if tab == nil || tab.Ref.HostID != hostID || tab.Ref.Workspace != workspace || strings.TrimSpace(tab.Model) == "" {
-			continue
-		}
-		if tab.ModelSeq >= selectedSeq {
-			selected, selectedSeq = tab.Model, tab.ModelSeq
-		}
-	}
-	return selected
-}
+
 
 func (a *App) applyCredentialProxyModel(hostID, workspace, ref string) (credentialProxyRouteInfo, error) {
 	cfg, err := config.LoadModelRuntimeSnapshot(".")

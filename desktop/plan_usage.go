@@ -226,7 +226,7 @@ func (a *App) activePlanUsageContext(tabID string) ([]config.ProviderEntry, stri
 		// A credential-proxied remote tab resolves models from the LOCAL
 		// config (the keys live here), so its quota stays queryable; a
 		// remote-served catalog is not — the remote host holds the keys.
-		if !a.remoteTabLocalProxy(tabID) {
+		if !a.registry.RemoteTabLocalProxy(tabID) {
 			return nil, "", "", false
 		}
 		cfg, _, err := a.loadDesktopUserConfigForView()
