@@ -176,7 +176,7 @@ function mockScrollMetrics(el: HTMLElement, metrics: { scrollHeight: number; cli
     ChannelInvite: async () => channel,
     ChannelRemoveMember: async () => channel,
     ChannelSetDeputy: async () => channel,
-    ChannelUnsetDeputy: async () => channel,
+    ChannelSetHumanMuted: async () => channel,
     ChannelCancelFromHuman: async () => ({ messageId: "" } as never),
     ListAddressableSessions: async () => [{ contactId: "sc_a", title: "AlphaSession", purpose: "", workspace: "/w" } as never],
   };

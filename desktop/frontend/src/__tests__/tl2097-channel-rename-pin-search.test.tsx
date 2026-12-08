@@ -105,7 +105,7 @@ const bindings: ChannelChatBindings = {
   async ChannelSetDeputy(_ref) {
     return { ...state.channels[0] };
   },
-  async ChannelUnsetDeputy(_ref) {
+  async ChannelSetHumanMuted(_ref, _muted) {
     return { ...state.channels[0] };
   },
   async ChannelCancelFromHuman(_ref, messageID) {
