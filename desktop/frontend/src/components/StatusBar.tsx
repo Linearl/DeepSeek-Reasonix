@@ -34,7 +34,7 @@ function RemoteConnectionErrorDialogMount(props: {
   status: RemoteConnectionStatus;
   onClose: () => void;
   onManage?: () => void;
-  onRetry?: (host: RemoteHostView) => void;
+  onRetry?: () => void;
 }) {
   const [phase, setPhase] = useState<"idle" | "loading" | "ready">("idle");
   useEffect(() => {
