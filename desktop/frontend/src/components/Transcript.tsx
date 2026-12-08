@@ -1,5 +1,6 @@
 import {
   lazy,
+  memo,
   Suspense,
   useCallback,
   useDeferredValue,
@@ -171,7 +172,7 @@ export type TranscriptProps = {
   onSurfacePaintReady?: (token: string, outcome: "ready" | "degraded") => void;
 };
 
-export function Transcript(props: TranscriptProps) {
+export const Transcript = memo(function Transcript(props: TranscriptProps) {
   const {
     items, live: liveProp, liveStore, subagentLiveProgress, activeJobs, tabId, geometrySessionKey, footerHeight = 0,
     onPrompt, onDeliveryContinue, onAcceptDelivery, onOpenChanges, onOpenVerification, onConsolidateRecovery,
@@ -963,4 +964,4 @@ export function Transcript(props: TranscriptProps) {
     </MarkdownImageTabContext.Provider>
     </InvocationMetadataContext.Provider>
   );
-}
+});

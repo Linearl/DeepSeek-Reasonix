@@ -1582,13 +1582,12 @@ function CollabInboxVirtualList<T>({
   return (
     <div
       className="collab-inbox-panel__vrows"
-      style={{ display: "flex", flexDirection: "column", gap: 8 }}
       data-virtualized="true"
       data-virtual-total={items.length}
       aria-busy={busy || undefined}
     >
       {paddingTop > 0 && (
-        <div className="collab-inbox-panel__vspacer" aria-hidden="true" style={{ height: paddingTop, flex: "0 0 auto" }} />
+        <div className="collab-inbox-panel__vspacer" aria-hidden="true" style={{ height: paddingTop }} />
       )}
       {virtualItems.map((virtualItem) => {
         const item = items[virtualItem.index];
@@ -1605,7 +1604,7 @@ function CollabInboxVirtualList<T>({
         );
       })}
       {paddingBottom > 0 && (
-        <div className="collab-inbox-panel__vspacer" aria-hidden="true" style={{ height: paddingBottom, flex: "0 0 auto" }} />
+        <div className="collab-inbox-panel__vspacer" aria-hidden="true" style={{ height: paddingBottom }} />
       )}
     </div>
   );
