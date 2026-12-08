@@ -6506,6 +6506,16 @@ export const zhTW: Record<DictKey, string> = {
   "performanceReport.privacyNote": "上傳前桌面端會移除路徑與密鑰；診斷資訊只用於記錄耗時、記憶體、網路狀態、取樣到的應用函式名、近期 breadcrumbs、應用版本和作業系統。",
   "mock.topicSysException": "異常處理與恢復演練",
   "compaction.progress": "分塊壓縮中 {done}/{total}",
+  // tl2105b 增量3：pending 卡懸浮 popover——分段進度。
+  "compaction.segmentsHoverHint": "懸停查看分段進度",
+  "compaction.segmentsTitle": "{total} 段 · {running} 段在壓 · {done} 段完成",
+  "compaction.segPending": "待處理",
+  "compaction.segRunning": "壓縮中",
+  "compaction.segDone": "已完成",
+  "compaction.segSplit": "已併入子段",
+  "compaction.segMessages": "{n} 條訊息",
+  "compaction.segTokens": "輸入約 {n} tokens",
+  "compaction.segOutput": "輸出約 {n} tokens",
   // 任務 556 / tl1911: 壓縮進行中的即時估算讀數（chars÷4，統一帶 ~ 前綴）
   "compaction.liveReadout": "~{tokens} tokens · ~{tps} tokens/s",
   // tl1689: 壓縮卡 hover 指標卡（對標 tl1671 思考指標卡；資料取自壓縮卡既有

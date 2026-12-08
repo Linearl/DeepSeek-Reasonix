@@ -325,7 +325,13 @@ func (a *Agent) emitCompactionSucceeded(trigger string, messages int, summary, a
 	// stamped at the same place the streak resets so the two never disagree.
 	a.sess.lastCompactionSuccessAt.Store(time.Now().UnixMilli())
 	// tl1587: 分段道闩随成功复位——下一次压缩回到正常单发 rung。
-	a.sess.compaction.segmentSummaryLatched.Store(false)
+	// tl2105b 增量2（用户 20261208 16:2x 拍板）：成功不清闩改条件复位——
+	// 只有「fold 未超单发预算」的 pass（单发形态成功）清闩；超预算的
+	// 分块/分段成功保闩：视图仍超单发预算，下一 pass 大概率同形态，清闩
+	// 只会让它再白试一发单发。未设置判定面（boundary 摘要等）=清（legacy）。
+	if !a.sess.compaction.segmentLatchKeepOnSuccess {
+		a.sess.compaction.segmentSummaryLatched.Store(false)
+	}
 	// tl2105 缺陷1: 窗饱和指纹同点复位——成功安装意味着视图已缩水，旧指纹
 	// 对新 fold 不再有判据力，留着只会误杀。
 	a.sess.compaction.summarySaturationFoldEst.Store(0)

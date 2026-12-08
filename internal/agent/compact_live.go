@@ -147,6 +147,12 @@ type compactionLiveMeter struct {
 
 	// Chunked-fold progress, written by the chunkedFoldSummary callback.
 	done, total int
+	// tl2105b 增量3: per-fragment states of the chunked pass, pushed by the
+	// run's advance callbacks. Nil = single-summary pass (no popover leg).
+	segments []event.CompactionSegment
+	// lastSegmentsSnapshot suppresses no-change emissions (same contract as
+	// lastEmitDone/Total, deep-compared by the wire-ready rendering).
+	lastSegmentsSnapshot []event.CompactionSegment
 
 	// Throttle bookkeeping: last emitted snapshot + wall clock.
 	hasLastEmit        bool
@@ -238,6 +244,37 @@ func (m *compactionLiveMeter) setFoldProgress(done, total int) bool {
 	return m.tryEmitLocked(false)
 }
 
+// setSegments replaces the per-fragment states (tl2105b 增量3) and emits when
+// the rendered snapshot changed. Segment transitions are bounded (~3× the
+// fragment count), so like fold transitions they bypass the 500ms interval —
+// a 段 started/finished must reach the popover without waiting out a tick.
+func (m *compactionLiveMeter) setSegments(segs []event.CompactionSegment) bool {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	if !m.active {
+		return false
+	}
+	if compactionSegmentsEqual(m.segments, segs) {
+		return false
+	}
+	m.segments = segs
+	return m.tryEmitLocked(false)
+}
+
+// compactionSegmentsEqual reports whether two snapshots render identically
+// (status/output changes count; identical lists do not).
+func compactionSegmentsEqual(a, b []event.CompactionSegment) bool {
+	if len(a) != len(b) {
+		return false
+	}
+	for i := range a {
+		if a[i] != b[i] {
+			return false
+		}
+	}
+	return true
+}
+
 // tryEmitLocked applies the admission gate: only changed snapshots emit, and
 // chunk-driven changes additionally respect compactionLiveEmitInterval (fold
 // transitions pass respectInterval=false — bounded by maxChunkedSummaryCalls,
@@ -254,18 +291,20 @@ func (m *compactionLiveMeter) setFoldProgress(done, total int) bool {
 // so the plain changed-check takes over.
 func (m *compactionLiveMeter) tryEmitLocked(respectInterval bool) bool {
 	now := m.clock()
-	changed := m.asciiRunes != m.lastEmitASCIIRunes || m.cjkRunes != m.lastEmitCJKRunes || m.done != m.lastEmitDone || m.total != m.lastEmitTotal
-	invisible := estimateLiveTokensFromCounts(m.asciiRunes, m.cjkRunes) == 0 && m.done == 0 && m.total == 0
+	segmentsChanged := !compactionSegmentsEqual(m.segments, m.lastSegmentsSnapshot)
+	changed := m.asciiRunes != m.lastEmitASCIIRunes || m.cjkRunes != m.lastEmitCJKRunes || m.done != m.lastEmitDone || m.total != m.lastEmitTotal || segmentsChanged
+	invisible := estimateLiveTokensFromCounts(m.asciiRunes, m.cjkRunes) == 0 && m.done == 0 && m.total == 0 && len(m.segments) == 0
 	if !changed || invisible {
 		return false
 	}
-	if respectInterval && m.hasLastEmit && now.Sub(m.lastEmit) < compactionLiveEmitInterval {
+	if respectInterval && m.hasLastEmit && now.Sub(m.lastEmit) < compactionLiveEmitInterval && !segmentsChanged {
 		return false
 	}
 	m.hasLastEmit = true
 	m.lastEmit = now
 	m.lastEmitASCIIRunes, m.lastEmitCJKRunes = m.asciiRunes, m.cjkRunes
 	m.lastEmitDone, m.lastEmitTotal = m.done, m.total
+	m.lastSegmentsSnapshot = m.segments
 	m.emittedCount++
 	return true
 }
@@ -278,6 +317,8 @@ type compactionLiveReadout struct {
 	TokensPerSec int
 	Done         int
 	Total        int
+	// tl2105b 增量3: per-fragment states; nil = single-summary pass.
+	Segments []event.CompactionSegment
 }
 
 // snapshot renders the current readout. ok is false when no pass is active.
@@ -299,6 +340,7 @@ func (m *compactionLiveMeter) snapshot() (compactionLiveReadout, bool) {
 		TokensPerSec: tps,
 		Done:         m.done,
 		Total:        m.total,
+		Segments:     m.segments,
 	}, true
 }
 
@@ -330,6 +372,7 @@ func (m *compactionLiveMeter) sealReadout() (compactionLiveReadout, bool) {
 		TokensPerSec: tps,
 		Done:         m.done,
 		Total:        m.total,
+		Segments:     m.segments,
 	}, true
 }
 
@@ -403,6 +446,8 @@ type CompactionLiveState struct {
 	TokensPerSec int
 	Done         int
 	Total        int
+	// tl2105b 增量3: per-fragment states (nil = single-summary pass).
+	Segments []event.CompactionSegment
 }
 
 // CompactionLiveState snapshots the in-flight pass; Running=false (no pass)
@@ -424,6 +469,7 @@ func (a *Agent) CompactionLiveState() CompactionLiveState {
 		TokensPerSec: readout.TokensPerSec,
 		Done:         readout.Done,
 		Total:        readout.Total,
+		Segments:     readout.Segments,
 	}
 }
 
@@ -454,6 +500,12 @@ func (a *Agent) compactionLiveAddOutput(text string) {
 
 // compactionLiveFoldProgress feeds chunked-fold N/M progress and emits when
 // admitted (every change — see setFoldProgress).
+// compactionLiveSetSegments pushes the chunked run's per-fragment states into
+// the meter (tl2105b 增量3); the meter owns the emit gate.
+func (a *Agent) compactionLiveSetSegments(segs []event.CompactionSegment) {
+	a.compactionLive.setSegments(segs)
+}
+
 func (a *Agent) compactionLiveFoldProgress(done, total int) {
 	if !a.compactionLive.setFoldProgress(done, total) {
 		return
@@ -489,5 +541,6 @@ func (a *Agent) emitCompactionLiveProgressFrom(readout compactionLiveReadout) {
 	a.svc.sink.Emit(event.Event{Kind: event.CompactionProgress, Compaction: event.Compaction{
 		Trigger: readout.Trigger, Pass: readout.Pass, Done: readout.Done, Total: readout.Total,
 		Tokens: readout.Tokens, TokensPerSec: readout.TokensPerSec,
+		Segments: readout.Segments,
 	}})
 }

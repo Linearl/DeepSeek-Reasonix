@@ -572,6 +572,22 @@ type Compaction struct {
 	// usage or legacy sender — frontend degrades to estimate-only (~N).
 	SummaryOutputTokens int
 	DurationMs          int64
+	// tl2105b 增量3 (Progress-only): per-fragment state of the chunked pass —
+	// the pending card's hover popover renders 分几段/几段在压/每段长度/每段
+	// 进度 from it. Empty = legacy sender or a single-summary pass (no
+	// popover). Transcript content never rides this — counts and statuses only
+	// (the meter's no-content contract).
+	Segments []CompactionSegment
+}
+
+// CompactionSegment is one fragment's live state within a chunked compaction
+// pass (tl2105b 增量3). Wire-safe by construction: counts, statuses, indexes.
+type CompactionSegment struct {
+	Index        int    `json:"index"`                  // 1-based, oldest fragment = 1
+	Status       string `json:"status"`                 // "pending" | "running" | "done" | "split"
+	Messages     int    `json:"messages,omitempty"`     // fragment body message count
+	Tokens       int    `json:"tokens,omitempty"`       // fragment body size, planner-ruler estimate
+	OutputTokens int    `json:"outputTokens,omitempty"` // digest output so far (dual-density estimate)
 }
 
 // ContextMaintenance is the typed wire-safe receipt for snip/prune/noop/

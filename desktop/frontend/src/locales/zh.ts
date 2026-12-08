@@ -6519,6 +6519,16 @@ export const zh: Record<DictKey, string> = {
   "mock.changedFile1Path": "docs/dev-standard.md",
   "mock.changedFile2Path": ".reasonix/project.md",
   "compaction.progress": "分块压缩中 {done}/{total}",
+  // tl2105b 增量3：pending 卡悬浮 popover——分段进度。
+  "compaction.segmentsHoverHint": "悬停查看分段进度",
+  "compaction.segmentsTitle": "{total} 段 · {running} 段在压 · {done} 段完成",
+  "compaction.segPending": "待处理",
+  "compaction.segRunning": "压缩中",
+  "compaction.segDone": "已完成",
+  "compaction.segSplit": "已并入子段",
+  "compaction.segMessages": "{n} 条消息",
+  "compaction.segTokens": "输入约 {n} tokens",
+  "compaction.segOutput": "输出约 {n} tokens",
   // 任务 556 / tl1911: 压缩进行中的实时估算读数（chars÷4，统一带 ~ 前缀）
   "compaction.liveReadout": "~{tokens} tokens · ~{tps} tokens/s",
   // tl1689: 压缩卡 hover 指标卡（对标 tl1671 思考指标卡；数据取自压缩卡既有

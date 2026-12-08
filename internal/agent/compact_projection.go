@@ -1022,6 +1022,42 @@ func (a *Agent) summarizeFold(ctx context.Context, trigger string, fold []provid
 	// its own route — there the single request has already run and failed.
 	singleBudget := a.summaryInputBudget(instructions)
 	latched := segmentEngaged && a.sess.compaction.segmentSummaryLatched.Load()
+	// tl2105b 增量2（用户 20261208 16:2x 拍板）：估算超单发预算的 fold 不再
+	// 试单发 rung——singleBudget≈窗口，fold>预算即 fold>窗口，digest 结构性
+	// 装不下输出预算，直接进分段道（supersedes tl1889 对超大 fold 的全量送
+	// 单发放行；tl1889 的「850K 视图单发正常完成」形态仍在预算内不受影响）。
+	// pressure 道的预判在规划位点（req.oversizedFold，封顶前区域）——此处
+	// post-cap 判定对被钳到 94% 窗的 pressure fold 永不触发；manual 道不封
+	// 顶，本地判定仍然咬合。tl1675 纪律：道口决策必须落日志，不静默。
+	// slim（转写梯级）是「单请求替代形态」——它的输入按转写尺自带边界，与
+	// chunkedFallbackApplies「先转写后分块」的既有次序同源：预判不得抢跑。
+	oversized := !req.slim && (req.oversizedFold || (segmentEngaged && foldTokens > singleBudget))
+	if oversized && !req.oversizedFold {
+		// 本地判定触发的形态（manual 道为主）落道口日志；规划位触发的已带
+		// req.oversizedFold，日志在其调用面上。
+		slog.Warn("agent: summary pass entering the segmented lane — the fold exceeds one summary request budget",
+			"trigger", trigger, "session", a.sessionLogRef(),
+			"model_ref", a.summaryDestinationRef(),
+			"fold_tokens", foldTokens, "single_budget", singleBudget,
+			"segment_budget", segBudget, "source_tokens", sourceTokens,
+			"summary_input_mode", inputMode)
+	}
+	if oversized {
+		a.notifyChunkedDegradation(trigger, "the fold exceeds one summary request budget", sourceTokens, foldTokens)
+	}
+	if oversized {
+		slog.Warn("agent: summary pass entering the segmented lane — the fold exceeds one summary request budget",
+			"trigger", trigger, "session", a.sessionLogRef(),
+			"model_ref", a.summaryDestinationRef(),
+			"fold_tokens", foldTokens, "single_budget", singleBudget,
+			"segment_budget", segBudget, "source_tokens", sourceTokens,
+			"summary_input_mode", inputMode)
+		a.notifyChunkedDegradation(trigger, "the fold exceeds one summary request budget", sourceTokens, foldTokens)
+	}
+	// tl2105b 增量2：本 pass 的「超单发预算」形态交给 emitCompactionSucceeded
+	// 做闩的条件复位（超预算成功保闩、未超成功清闩）。compactionRunMu 全程
+	// 持有，普通字段写读同 pass 闭环。
+	a.sess.compaction.segmentLatchKeepOnSuccess = oversized
 	// tl2105 缺陷1: the "fits one request" verdict above prices the fold with
 	// the local ruler — the ruler that drifted 16% under the provider's bill on
 	// the 20261208 incident (est ~90 万 vs billed 1,048,570) and let the armed
@@ -1036,11 +1072,12 @@ func (a *Agent) summarizeFold(ctx context.Context, trigger string, fold []provid
 			"segment_budget", segBudget, "source_tokens", sourceTokens)
 		latched = false
 	}
-	segmented := latched
+	segmented := latched || oversized
 	// Snapshot of the latch-routed entry: only the FIRST attempt entering the
-	// segmented branch via the latch logs the skip; the in-loop escalation sets
-	// segmented itself and its own "segmenting the fold" line covers that.
-	segmentViaLatch := segmented
+	// segmented branch via the latch logs the skip; the oversized pre-check has
+	// its own warn line above, and the in-loop escalation sets segmented itself
+	// and its own "segmenting the fold" line covers that.
+	segmentViaLatch := latched
 	latchEntryLogged := false
 	for attempt := 0; ; attempt++ {
 		attemptRef := a.summaryDestinationRef()
@@ -1298,6 +1335,21 @@ func (a *Agent) compactToProjectionLocked(ctx context.Context, trigger, instruct
 	}
 	latestContext := sessionContextCarrierSet(msgs)
 	preliminaryKept, preliminaryFold, _ := a.partitionFoldForProjectionAt(msgs[head:start], head, latestContext)
+	// tl2105b 增量2（用户 20261208 16:2x 拍板）：fail-fast 预判在「封顶前」
+	// 的折叠区上做——#9572 safe cap 把每个 pressure fold 钳到 ≈94% 窗（低于
+	// singleBudget ≈99% 窗），post-cap 的 foldTokens>singleBudget 判定对
+	// pressure 道永远不触发。这里用未封顶区域定价，超单发预算即标记，让
+	// summarizeFold 直进分段道（fold>窗口即分块的字面语义）。未知窗口
+	// （singleBudget=0）不判——没有尺就没有「超预算」。
+	// slim（转写梯级）不预判：转写形态自带边界，让它的梯级先跑（同上）。
+	if !req.slim {
+		if foldPlanBudget := a.summaryInputBudget(instructions); foldPlanBudget > 0 && a.guardedSummaryInputTokens(preliminaryFold) > foldPlanBudget {
+			req.oversizedFold = true
+			slog.Warn("agent: fold plan exceeds one summary request budget — the pass will start on the segmented lane",
+				"trigger", trigger, "session", a.sessionLogRef(),
+				"fold_tokens", a.guardedSummaryInputTokens(preliminaryFold), "single_budget", foldPlanBudget)
+		}
+	}
 	// tl1713 打点定案（协调线 20261120）：折叠边界与砍区分支的常驻观测面。
 	// active=-1 时砍区分支（activeTurnFoldBoundary）不可达——压力触发若发生
 	// 在活跃轮内（四条触发面：turn 内 / 发送前 preflight / 回合后观察者 /

@@ -20,6 +20,15 @@ type foldRequest struct {
 	// when it overflowed (拍板③). nil keeps the fold-region request: the focus
 	// 选段道, the slim ladder rung and the chunked fragments are unchanged.
 	fullSend []provider.Message
+	// tl2105b 增量2（用户 20261208 16:2x 拍板）: the planning site judged the
+	// fold region (BEFORE the #9572 safe-prefix cap, which pins every pressure
+	// fold under singleBudget and would make a post-cap check vacuous) larger
+	// than one summary request budget — the pass enters the segmented lane
+	// directly instead of burning a single rung that structurally cannot
+	// produce an in-budget digest. summarizeFold ORs this with its own
+	// post-plan check (manual lanes skip the cap, so the local check still
+	// bites there).
+	oversizedFold bool
 }
 
 // summaryInputModeFor labels the summarizer input for telemetry and the

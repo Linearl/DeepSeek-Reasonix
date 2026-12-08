@@ -95,6 +95,13 @@ type compactionProgress struct {
 	// pre-send 本地尺都无法区分健康与饱和。成功安装复位（与
 	// segmentSummaryLatched 同点）。0=无指纹。
 	summarySaturationFoldEst atomic.Int64
+	// tl2105b 增量2（用户 20261208 16:2x 拍板）：latch 成功不清闩改条件复位
+	// 的判定面。summarizeFold 在 pass 入口写「本 pass 的 fold 是否超单发预
+	// 算」；emitCompactionSucceeded 读它——超预算（分块/分段形态成功）保闩
+	// （视图仍超单发预算，下一 pass 大概率同形态，清闩只会让它再白试一发），
+	// 未超（单发形态成功）清闩。compactionRunMu 全程持有的普通字段；不经
+	// summarizeFold 的调用者（boundary 摘要）不写 = false = 清（legacy 语义）。
+	segmentLatchKeepOnSuccess bool
 	// lastTurn stops the post-turn observer and the pre-send preflight from
 	// paying for two summaries during one active tool loop.
 	lastTurn atomic.Int64

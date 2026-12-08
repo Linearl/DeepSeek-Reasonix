@@ -10,6 +10,7 @@ import (
 	"sync"
 
 	"log/slog"
+	"reasonix/internal/event"
 	"reasonix/internal/provider"
 	"time"
 )
@@ -19,14 +20,22 @@ import (
 // It powers the #9082 in-place compaction fallback.
 
 const (
-	// Chunk byte budgets from newest to oldest (design doc 2026-08-18:
-	// 会话引用与压缩机制分析). Chunks older than the listed sizes stay at
-	// the last size - coarse folding is fine for ancient history.
+	// Legacy chunk byte budgets (design doc 2026-08-18: 会话引用与压缩机制
+	// 分析) — kept as the unknown-window fallback and the splitter mechanics
+	// fixtures. tl2105b 增量1: live passes size the table from the window
+	// instead (extractChunkSizes).
 	extractChunkNewestBytes = 64 << 10
 	extractChunkNextBytes   = 128 << 10
 	extractChunkThirdBytes  = 256 << 10
 	extractChunkFourthBytes = 512 << 10
 	extractChunkOldestBytes = 768 << 10
+	// tl2105b 增量1（用户 20261208 16:2x 拍板）: the ladder scales with the
+	// window — smallest (newest) tier = max(窗口/8, 64KB)（1M→128K）, doubling
+	// up to cap = min(窗口×3/4, 2^n×最小档)（1M→768K）. Small windows shrink
+	// their finest tier instead of over-fragmenting into request storms; big
+	// windows stop paying a 64KB finest tier on multi-megabyte folds.
+	extractChunkBaseWindowDiv = 8
+	extractChunkMinBaseBytes  = 64 << 10
 	// Adjacent chunks share this many bytes near their boundary so a fact
 	// spanning the cut is not lost between digests.
 	extractChunkOverlapBytes = 16 << 10
@@ -129,6 +138,99 @@ type chunkedSummaryRun struct {
 	mu    sync.Mutex
 	calls int
 	usage *provider.Usage
+	// tl2105b 增量3: per-fragment states the pending card's hover popover
+	// renders (分几段/几段在压/每段长度/每段进度). One entry per live work
+	// item; a half-split retires its parent (status "split") and appends the
+	// two halves, so the list stays the run's true work set.
+	segments []event.CompactionSegment
+	segSeq   int
+}
+
+// initSegments seeds one entry per byte-table chunk, oldest first. Tokens use
+// the planner ruler (estimateMessagesTokens) — the same 口径 the merge
+// grouping prices with, and transcript-content-free by construction.
+func (r *chunkedSummaryRun) initSegments(chunks [][]provider.Message) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	r.segments = make([]event.CompactionSegment, 0, len(chunks))
+	for _, chunk := range chunks {
+		r.segSeq++
+		r.segments = append(r.segments, event.CompactionSegment{
+			Index:    r.segSeq,
+			Status:   "pending",
+			Messages: len(chunk),
+			Tokens:   estimateMessagesTokens(modelInputMessages(chunk)),
+		})
+	}
+	r.pushSegmentsLocked()
+}
+
+// pushSegmentsLocked hands the current snapshot to the pass meter (caller
+// holds r.mu; the meter has its own lock and its own emit gate).
+func (r *chunkedSummaryRun) pushSegmentsLocked() {
+	if len(r.segments) > 0 {
+		cp := make([]event.CompactionSegment, len(r.segments))
+		copy(cp, r.segments)
+		r.a.compactionLiveSetSegments(cp)
+	}
+}
+
+// segmentRunning marks fragment id in flight.
+func (r *chunkedSummaryRun) segmentRunning(id int) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	if seg := r.segmentLocked(id); seg != nil {
+		seg.Status = "running"
+		r.pushSegmentsLocked()
+	}
+}
+
+// segmentDone records a finished fragment's digest output (dual-density
+// estimate — the same unit the meter's token readout uses).
+func (r *chunkedSummaryRun) segmentDone(id int, outputTokens int) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	if seg := r.segmentLocked(id); seg != nil {
+		seg.Status = "done"
+		seg.OutputTokens = outputTokens
+		r.pushSegmentsLocked()
+	}
+}
+
+// segmentSplit retires fragment id (its digest now comes from two children)
+// and appends the halves, sizes included.
+func (r *chunkedSummaryRun) segmentSplit(id int, leftMessages, rightMessages int, leftTokens, rightTokens int) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	if seg := r.segmentLocked(id); seg != nil {
+		seg.Status = "split"
+		for _, child := range []event.CompactionSegment{
+			{Messages: leftMessages, Tokens: leftTokens, Status: "pending"},
+			{Messages: rightMessages, Tokens: rightTokens, Status: "pending"},
+		} {
+			r.segSeq++
+			child.Index = r.segSeq
+			r.segments = append(r.segments, child)
+		}
+		r.pushSegmentsLocked()
+	}
+}
+
+// lastSegmentID names the two children segmentSplit just appended (rightmost
+// two indexes); the resilient half-split reads them right after a split.
+func (r *chunkedSummaryRun) lastSegmentID() int {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	return r.segSeq
+}
+
+func (r *chunkedSummaryRun) segmentLocked(id int) *event.CompactionSegment {
+	for i := range r.segments {
+		if r.segments[i].Index == id && r.segments[i].Status != "split" {
+			return &r.segments[i]
+		}
+	}
+	return nil
 }
 
 func newChunkedSummaryRun(a *Agent) *chunkedSummaryRun {
@@ -203,8 +305,9 @@ func (r *chunkedSummaryRun) summarize(ctx context.Context, fold []provider.Messa
 	return res, err
 }
 
-// extractChunkSizes returns the per-chunk byte budgets from newest to oldest.
-func extractChunkSizes() []int {
+// legacyExtractChunkSizes is the pre-tl2105b fixed table, unchanged: the
+// unknown-window fallback and the splitter-mechanics fixture table.
+func legacyExtractChunkSizes() []int {
 	return []int{
 		extractChunkNewestBytes,
 		extractChunkNextBytes,
@@ -212,6 +315,28 @@ func extractChunkSizes() []int {
 		extractChunkFourthBytes,
 		extractChunkOldestBytes,
 	}
+}
+
+// extractChunkSizes returns the per-chunk byte budgets from newest to oldest,
+// scaled to the effective window (tl2105b 增量1): smallest tier
+// max(窗口/8, 64KB), doubling, capped at 窗口×3/4. Chunks older than the
+// ladder stay at the cap — coarse folding is fine for ancient history.
+// Unknown windows keep the legacy table.
+func (a *Agent) extractChunkSizes() []int {
+	window := a.effectiveContextWindow()
+	if window <= 0 {
+		return legacyExtractChunkSizes()
+	}
+	base := max(extractChunkMinBaseBytes, window/extractChunkBaseWindowDiv)
+	capBytes := window * 3 / 4
+	if capBytes <= base {
+		return []int{base}
+	}
+	tiers := make([]int, 0, 4)
+	for cur := base; cur < capBytes; cur *= 2 {
+		tiers = append(tiers, cur)
+	}
+	return append(tiers, capBytes)
 }
 
 func minimumChunkedSummaryCalls(chunkCount int) int {
@@ -245,13 +370,16 @@ func messageWireBytes(msg provider.Message, policy provider.SharedWindowInputPol
 // tool calls and their contiguous results stay together even when that
 // overshoots the budget. Returns
 // chunks oldest-first. A transcript smaller than the newest chunk yields a
-// single chunk covering everything.
-func splitExtractChunks(msgs []provider.Message, overlap int, policy provider.SharedWindowInputPolicy) [][]provider.Message {
+// single chunk covering everything. sizes comes from (a.)extractChunkSizes —
+// the window-scaled ladder (tl2105b 增量1) or the legacy fixtures' table.
+func splitExtractChunks(msgs []provider.Message, overlap int, policy provider.SharedWindowInputPolicy, sizes []int) [][]provider.Message {
 	if len(msgs) == 0 {
 		return nil
 	}
+	if len(sizes) == 0 {
+		sizes = legacyExtractChunkSizes()
+	}
 	units := extractMessageUnits(msgs)
-	sizes := extractChunkSizes()
 	var spans []extractMessageSpan // unit indexes, newest -> oldest
 	end := len(units)
 	for i := 0; end > 0; i++ {
@@ -317,7 +445,7 @@ func (a *Agent) chunkedFoldSummary(ctx context.Context, fold []provider.Message,
 		result.Usage = run.usage
 		result.Spans = run.calls
 	}()
-	chunks := splitExtractChunks(fold, extractChunkOverlapBytes, sharedWindowInputPolicyOf(a.providerForRequest()))
+	chunks := splitExtractChunks(fold, extractChunkOverlapBytes, sharedWindowInputPolicyOf(a.providerForRequest()), a.extractChunkSizes())
 	if len(chunks) == 0 {
 		return result, fmt.Errorf("fold is empty")
 	}
@@ -407,6 +535,7 @@ func (a *Agent) summarizeExtractChunks(ctx context.Context, chunks [][]provider.
 		"concurrency", concurrency,
 		"minCalls", minimumChunkedSummaryCalls(len(chunks)),
 		"budget", maxChunkedSummaryCalls)
+	run.initSegments(chunks)
 	report := orNoopProgress(progress)
 	// Fragments may split in half on summarizer failure (see
 	// extractFragmentResilient), so the progress total grows as splits happen.
@@ -464,7 +593,11 @@ func (a *Agent) summarizeExtractChunks(ctx context.Context, chunks [][]provider.
 				// reserves only itself here; half-split recursion and every
 				// merge step still reserve their own calls, and the
 				// maxChunkedSummaryCalls budget keeps the worst case finite.
-				res, err := a.extractFragmentResilient(ctx, chunk, fragInstructions, mergeInstructions, advance, run, 0)
+				run.segmentRunning(i + 1)
+				res, err := a.extractFragmentResilient(ctx, chunk, fragInstructions, mergeInstructions, advance, run, 0, i+1)
+				if err == nil {
+					run.segmentDone(i+1, estimateLiveTokensFromText(res))
+				}
 				if err != nil {
 					fail(i, err)
 					return
@@ -493,7 +626,7 @@ func (a *Agent) summarizeExtractChunks(ctx context.Context, chunks [][]provider.
 // halves are extracted and their digests merged. Replay-safe units and the
 // shared call budget bound the recovery. report(true) grows the progress total
 // (one fragment became two); report(false) marks one leaf fragment summarized.
-func (a *Agent) extractFragmentResilient(ctx context.Context, chunk []provider.Message, instructions, mergeInstructions string, report func(grown bool), run *chunkedSummaryRun, reserveAfter int) (string, error) {
+func (a *Agent) extractFragmentResilient(ctx context.Context, chunk []provider.Message, instructions, mergeInstructions string, report func(grown bool), run *chunkedSummaryRun, reserveAfter int, segmentID int) (string, error) {
 	res, err := run.summarize(ctx, chunk, instructions, reserveAfter)
 	if err == nil {
 		// 任务 556: a leaf fragment finished — advance done/total. The #9082
@@ -513,15 +646,23 @@ func (a *Agent) extractFragmentResilient(ctx context.Context, chunk []provider.M
 	// read straight from these lines plus the fragment-done lines below.
 	slog.Info("agent: summary fragment split",
 		"parent_messages", len(chunk), "left_messages", len(leftChunk), "right_messages", len(rightChunk))
+	// tl2105b 增量3: the popover's work set grows — the parent retires
+	// (status "split") and the halves join as fresh pending entries.
+	run.segmentSplit(segmentID, len(leftChunk), len(rightChunk),
+		estimateMessagesTokens(modelInputMessages(leftChunk)), estimateMessagesTokens(modelInputMessages(rightChunk)))
 	report(true)
-	left, err := a.extractFragmentResilient(ctx, leftChunk, instructions, mergeInstructions, report, run, reserveAfter+2)
+	leftID := run.lastSegmentID()
+	rightID := run.lastSegmentID() - 1
+	left, err := a.extractFragmentResilient(ctx, leftChunk, instructions, mergeInstructions, report, run, reserveAfter+2, leftID)
 	if err != nil {
 		return "", err
 	}
-	right, err := a.extractFragmentResilient(ctx, rightChunk, instructions, mergeInstructions, report, run, reserveAfter+1)
+	run.segmentDone(leftID, estimateLiveTokensFromText(left))
+	right, err := a.extractFragmentResilient(ctx, rightChunk, instructions, mergeInstructions, report, run, reserveAfter+1, rightID)
 	if err != nil {
 		return "", err
 	}
+	run.segmentDone(rightID, estimateLiveTokensFromText(right))
 	merged, err := a.mergeFragmentsWithRun(ctx, []string{left, right}, mergeInstructions, run, reserveAfter)
 	if err != nil {
 		return "", fmt.Errorf("merge split fragments: %w", err)
@@ -593,44 +734,74 @@ func (a *Agent) mergeGroup(ctx context.Context, group []string, instructions str
 
 // mergeFragments merges fragment briefings into one final briefing. When the
 // whole set would overflow the merge request (many fragments, or a small
-// provider window), it is merged pairwise first — tree-reduce, so the merge
-// never fails with every fragment briefing already in hand.
+// provider window), it is grouped greedily first — the largest oldest prefix
+// that fits one merge request merges, its digest prepends the remainder, and
+// the loop converges — so the merge never fails with every fragment briefing
+// already in hand.
 func (a *Agent) mergeFragments(ctx context.Context, parts []string) (string, error) {
 	run := newChunkedSummaryRun(a)
 	return a.mergeFragmentsWithRun(ctx, parts, extractMergeInstruction, run, 0)
 }
 
+// greedyMergePrefixCount returns the largest prefix length (≥2) whose merge
+// request body prices within budget — merging as much as one request can
+// carry, oldest first (tl2105b 增量4). Prefix cost grows monotonically with
+// the count, so the binary search is exact. A negative result means even the
+// first two digests overflow the budget; the caller falls back to k=2 and
+// mergeGroup's inner bisection owns the recovery.
+func greedyMergePrefixCount(parts []string, budget int) int {
+	lo, hi, best := 2, len(parts), -1
+	for lo <= hi {
+		mid := (lo + hi) / 2
+		if estimateMessagesTokens(mergeDigestMessages(parts[:mid])) <= budget {
+			best = mid
+			lo = mid + 1
+		} else {
+			hi = mid - 1
+		}
+	}
+	return best
+}
+
+// mergeFragmentsWithRun reduces fragment briefings to one final briefing.
+// tl2105b 增量4（用户 20261208 16:2x 拍板）: when the whole set overflows the
+// merge request, the pairwise layering (8→4→2→1 full layers, merging
+// roughly-equal halves regardless of budget headroom) gives way to greedy
+// oldest-prefix grouping — merge the largest prefix that fits one merge
+// request, prepend its digest, recurse. Fewer, fuller merge requests than
+// uniform layers, and the oldest content always merges first so the timeline
+// stays ordered. Preserved unchanged: the fast path (the whole set fits one
+// request), mergeGroup's inner bisection recovery (a group that still
+// overflows after the greedy estimate splits in half), and the fragment
+// chunk-level half-split.
 func (a *Agent) mergeFragmentsWithRun(ctx context.Context, parts []string, instructions string, run *chunkedSummaryRun, reserveAfter int) (string, error) {
 	if len(parts) == 0 {
 		return "", fmt.Errorf("no fragment briefings to merge")
 	}
 	parts = append([]string(nil), parts...)
 	for len(parts) > 1 && estimateMessagesTokens(mergeDigestMessages(parts)) > a.mergeInputBudget() {
-		pairCalls := len(parts) / 2
+		budget := a.mergeInputBudget()
+		k := greedyMergePrefixCount(parts, budget)
+		if k < 2 {
+			// Even the oldest two digests overflow one request: merge them
+			// anyway — mergeGroup's inner bisection recovery (保留语义) owns
+			// the oversized pair instead of stalling the loop.
+			k = 2
+		}
 		futureMerge := 0
-		if (len(parts)+1)/2 > 1 {
+		if len(parts)-k+1 > 1 {
 			futureMerge = 1
 		}
-		if err := run.requireCalls(pairCalls + futureMerge + reserveAfter); err != nil {
+		if err := run.requireCalls(1 + futureMerge + reserveAfter); err != nil {
 			return "", err
 		}
-		var next []string
-		pairIndex := 0
-		for i := 0; i < len(parts); i += 2 {
-			group := parts[i:min(i+2, len(parts))]
-			if len(group) == 1 {
-				// Odd tail: carried into the next round unchanged.
-				next = append(next, group[0])
-				continue
-			}
-			pairIndex++
-			pairReserve := pairCalls - pairIndex + futureMerge + reserveAfter
-			merged, err := a.mergeGroup(ctx, group, instructions, run, 0, pairReserve)
-			if err != nil {
-				return "", err
-			}
-			next = append(next, merged)
+		slog.Info("agent: merge fragments grouping greedily",
+			"parts", len(parts), "grouping_prefix", k, "budget_tokens", budget)
+		merged, err := a.mergeGroup(ctx, parts[:k], instructions, run, 0, 0)
+		if err != nil {
+			return "", err
 		}
+		next := append([]string{merged}, parts[k:]...)
 		if len(next) >= len(parts) {
 			break // defensive: cannot shrink further; try the plain merge
 		}

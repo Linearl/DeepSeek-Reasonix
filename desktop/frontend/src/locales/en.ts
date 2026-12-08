@@ -6587,6 +6587,16 @@ export const en = {
   "mock.changedFile1Path": "docs/dev-standard.md",
   "mock.changedFile2Path": ".reasonix/project.md",
   "compaction.progress": "Compacting chunk {done}/{total}",
+  // tl2105b 增量3: pending card hover popover — per-fragment progress.
+  "compaction.segmentsHoverHint": "Hover for segment progress",
+  "compaction.segmentsTitle": "{total} segments · {running} compacting · {done} done",
+  "compaction.segPending": "pending",
+  "compaction.segRunning": "compacting",
+  "compaction.segDone": "done",
+  "compaction.segSplit": "merged into sub-segments",
+  "compaction.segMessages": "{n} messages",
+  "compaction.segTokens": "~{n} tokens in",
+  "compaction.segOutput": "~{n} tokens out",
   // 任务 556 / tl1911: live compaction readout (chars÷4 estimate, marked with ~)
   "compaction.liveReadout": "~{tokens} tokens · ~{tps} tokens/s",
   // tl1689: compaction-card hover metrics (mirrors the tl1671 thinking

@@ -93,6 +93,7 @@ import type { SearchSource } from "./searchSources";
 import { attachWebSearchOutput, historySearchAndAnswer } from "./searchTranscript";
 import { fileDiffFromWire, parseTodos, summarize, summarizeFileDiff, type ToolFileDiff } from "./tools";
 import { modeHasAutoApproveTools, normalizeMode, normalizeToolApprovalMode, type QualityFloor } from "./types";
+import type { CompactionSegmentView } from "./types";
 import type {
   BalanceInfo,
   CheckpointMeta,
@@ -766,6 +767,9 @@ export type Item =
       // 摘要输出 after resolution. Hydrated history cards carry none.
       tokens?: number;
       tokensPerSec?: number;
+      // tl2105b 增量3: per-fragment states from CompactionProgress (the
+      // pending card's hover popover). Absent = legacy sender / no popover.
+      segments?: CompactionSegmentView[];
       // 任务 973: compaction_started stamp — feeds the「已 XXs」elapsed leg of
       // the live readout (compactionLive.ts) so the pending card ticks within
       // 3s even before the summarizer's first token estimate lands. In-memory
@@ -2949,7 +2953,7 @@ function applyEvent(s: State, e: WireEvent, preserveToolPayloads = false): State
       if (idx < 0) return s;
       const at = s.items.length - 1 - idx;
       const cur = s.items[at] as Extract<Item, { kind: "compaction" }>;
-      const updated: Item = { ...cur, done: c.done ?? cur.done, total: c.total ?? cur.total, tokens: c.tokens ?? cur.tokens, tokensPerSec: c.tokensPerSec ?? cur.tokensPerSec, ...(c.pass && c.pass > 0 ? { pass: c.pass } : {}) };
+      const updated: Item = { ...cur, done: c.done ?? cur.done, total: c.total ?? cur.total, tokens: c.tokens ?? cur.tokens, tokensPerSec: c.tokensPerSec ?? cur.tokensPerSec, segments: c.segments ?? cur.segments, ...(c.pass && c.pass > 0 ? { pass: c.pass } : {}) };
       return { ...s, seq: s.seq + 1, items: s.items.map((it, i) => (i === at ? updated : it)) };
     }
     case "compaction_done": {

@@ -20,10 +20,10 @@ func TestSplitExtractChunksCountsReplayResponsesItems(t *testing.T) {
 	}
 
 	replayPolicy := provider.SharedWindowInputPolicy{ReplaysResponsesItems: true}
-	if chunks := splitExtractChunks(msgs, extractChunkOverlapBytes, replayPolicy); len(chunks) < 2 {
+	if chunks := splitExtractChunks(msgs, extractChunkOverlapBytes, replayPolicy, legacyExtractChunkSizes()); len(chunks) < 2 {
 		t.Fatalf("replay-aware chunks = %d, want at least 2", len(chunks))
 	}
-	if chunks := splitExtractChunks(msgs, extractChunkOverlapBytes, provider.SharedWindowInputPolicy{}); len(chunks) != 1 {
+	if chunks := splitExtractChunks(msgs, extractChunkOverlapBytes, provider.SharedWindowInputPolicy{}, legacyExtractChunkSizes()); len(chunks) != 1 {
 		t.Fatalf("non-replay chunks = %d, want 1", len(chunks))
 	}
 }
@@ -135,7 +135,7 @@ func TestRecursiveRecoveryPreservesOuterCallBudget(t *testing.T) {
 			{Role: provider.RoleUser, Content: "left"},
 			{Role: provider.RoleUser, Content: "right"},
 		}
-		_, err := a.extractFragmentResilient(context.Background(), chunk, extractFragmentInstruction(1, 1, ""), extractMergeInstruction, func(bool) {}, run, 1)
+		_, err := a.extractFragmentResilient(context.Background(), chunk, extractFragmentInstruction(1, 1, ""), extractMergeInstruction, func(bool) {}, run, 1, 1)
 		if err == nil || !strings.Contains(err.Error(), "call budget exhausted") {
 			t.Fatalf("fragment recovery error = %v", err)
 		}
