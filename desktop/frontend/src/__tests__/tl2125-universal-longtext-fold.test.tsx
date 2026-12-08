@@ -295,7 +295,7 @@ try {
 
   // F1: 用户行 face——合并体「append」（首次 render 即挂载时机）。
   let o = observer as unknown as { __bodySeen?: boolean; __fullTextSeen?: boolean };
-  o.__bodySeen = false; o.__fullTextSeen = false;
+  o.__bodySeen = false as boolean; o.__fullTextSeen = false as boolean; // as boolean 防字面量窄化（运行时 observer 回调改值，TS 静态不可见——tl2123 同族 TS2367 判例）
   await render(<UserMessage id="tl2125f1" text={MERGED_BODY} />);
   ok(document.querySelector(".msg-merged__head") !== null, "F1 append→mount：首帧即合并折叠标题栏");
   ok(document.querySelector(".msg-merged__body") === null, "F1 首帧 body 未渲染（无全文帧）");
@@ -303,14 +303,14 @@ try {
   ok(o.__fullTextSeen !== true, "F1 全部 mutation 批内分段哨兵文本从未出现");
 
   // F2: collab 来源回信 ×2 特定形态（06:37 现场：投递文本内嵌 [合并消息 ×2]）。
-  o.__bodySeen = false; o.__fullTextSeen = false;
+  o.__bodySeen = false as boolean; o.__fullTextSeen = false as boolean; // as boolean 防字面量窄化（运行时 observer 回调改值，TS 静态不可见——tl2123 同族 TS2367 判例）
   await render(<UserMessage id="tl2125f2" text={deliveryText(MERGED_BODY)} />);
   ok(document.querySelector(".msg--user[data-im-source='collab'] .msg-merged__head") !== null, "F2 collab 回信×2 形态：卡内首帧即折叠标题栏");
   ok(document.querySelector(".msg-merged__body") === null, "F2 首帧 body 未渲染");
   ok(o.__bodySeen !== true && o.__fullTextSeen !== true, "F2 全部 mutation 批内无 body/无全文帧");
 
   // F3: ↪ steer 面同款到达时序。
-  o.__bodySeen = false; o.__fullTextSeen = false;
+  o.__bodySeen = false as boolean; o.__fullTextSeen = false as boolean; // as boolean 防字面量窄化（运行时 observer 回调改值，TS 静态不可见——tl2123 同族 TS2367 判例）
   await render(<SteerCard id="tl2125f3" text={`${STEER_NOTICE_PREFIX}${MERGED_BODY}`} />);
   ok(document.querySelector(".steer-line__bubble .msg-merged__head") !== null, "F3 ↪ 面合并体 append→mount 首帧即折叠");
   ok(document.querySelector(".steer-line__bubble .msg-merged__body") === null, "F3 首帧 body 未渲染");
