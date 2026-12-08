@@ -1,4 +1,4 @@
-# FORK-v1.38.3-<BUILD_TS>（内部包）
+# FORK-1.38.3-20261209-0000（内部包）
 
 包144：**历史债务清偿收官包+质量大年**——D14 分包收官（catalog C3/C4 接力+misc 乙档+E 批波3 编排段批1-7+泵链+effort 段，**方法棘轮五连降 2127→2033 锁定**）+**React#185 崩溃根治**（wire 泵 settle-paced bump，机制上不可达）+**压缩线四连修**（分段压缩三缺陷+拍板四增量/冷启动投影估算 136.8×→1×/合并投影失效消费侧兼容）+**回合卡死族收口**（repair 循环熔断+hydrate 看门狗/recovery fence 超时释放/守卫去静默/canceling 徽章诊断）+**协作中心体验三件**（信件留痕/群聊名称六需求/跳底+搜索）+**安全双告警清理**（CodeQL #359/#360 state=fixed）+**满载存量红按族整治**（known-failures family_caps fail-closed 防线，14 包满载 `unregistered_fail=0`）。
 
