@@ -63,6 +63,7 @@ export function RemoteSessionSurface({ tab, session, surfaceCommitToken, onSurfa
       {!ready && !hasContent ? <SessionRecoveryPlaceholder availability={availability} /> : <Transcript
         items={session.transcript.items}
         live={session.transcript.live}
+        liveStore={session.liveStore}
         tabId={tab.id}
         revealSignal={session.surfaceGeneration}
         hydrating={!session.hydrated && !hasContent}

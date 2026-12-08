@@ -3,6 +3,8 @@ import { t } from "./i18n";
 import { useRuntimeSession } from "./useRuntimeState";
 import { app, onRemoteTabEvent, onRemoteTabState } from "./bridge";
 import type { CancelOutcome } from "./inboxCancel";
+import { createRafBatch, type BatchHandle } from "./rafBatch";
+import { coalesceStreamDeltas, type StreamDeltaEntry } from "./streamDeltaBatch";
 import { initialState, reducer, type ControllerLiveStore, type State } from "./useController";
 import type { CheckpointMeta, CollaborationMode, CommandInfo, EffortInfo, GoalRuntime, GoalStatus, HistoryMessage, QualityFloor, RemoteTabStateValue, TabMeta, ToolApprovalMode, WireEvent } from "./types";
 import type { RemoteAskAnswer } from "./remoteTypes";
@@ -235,7 +237,7 @@ export function useRemoteSession(tabId: string | undefined, initial?: RemoteTabS
   const runtimeState = useRuntimeSession(tabId, sessionPath);
   const [state, setState] = useState<RemoteTabStateValue>(initial === "disconnected" ? "connecting" : (initial ?? "connecting"));
   const [error, setError] = useState("");
-  const [transcript, setTranscript] = useState<State>(initialState);
+  const [, setTranscriptVersion] = useState(0);
   const [modelLabel, setModelLabel] = useState("");
   const [commands, setCommands] = useState<CommandInfo[]>([]);
   const [composerProfile, setComposerProfile] = useState<RemoteSessionApi["composerProfile"]>();
@@ -244,8 +246,15 @@ export function useRemoteSession(tabId: string | undefined, initial?: RemoteTabS
   const [surfaceGeneration, setSurfaceGeneration] = useState(0);
   const [promptError, setPromptError] = useState("");
   const [hydrated, setHydrated] = useState(false);
-  const transcriptRef = useRef(transcript);
+  // tl2118（同构于本地 useController.ts + tl2100 settle-paced）：
+  // 权威 transcript 驻留 ref，与流式 liveStore 直连；宿主渲染走 settle-paced
+  // version bump（首事件立即渲染，渲染在途期只标脏由 post-commit effect 排干，
+  // 保证每次 commit 尾 root 干净、#185 机制上不可达）。
+  const transcriptRef = useRef<State>(initialState);
+  const transcriptCycleOpenRef = useRef(false);
+  const transcriptDirtyRef = useRef(false);
   const liveListenersRef = useRef(new Set<() => void>());
+  const streamBatchRef = useRef<BatchHandle<StreamDeltaEntry> | null>(null);
   const hydratedRef = useRef(false);
   const hydratingRef = useRef(false);
   const bufferedEventsRef = useRef<WireEvent[]>([]);
@@ -257,10 +266,63 @@ export function useRemoteSession(tabId: string | undefined, initial?: RemoteTabS
   const runtimeAtActivityRef = useRef(runtimeState.state);
   const pendingTurnRef = useRef<{ previousTurnId?: string } | null>(null);
 
+  const bumpTranscript = useCallback(() => {
+    if (!transcriptCycleOpenRef.current) {
+      transcriptCycleOpenRef.current = true;
+      setTranscriptVersion((v) => v + 1);
+      return;
+    }
+    transcriptDirtyRef.current = true;
+  }, []);
+
+  // Post-commit 排干：与 tl2100 useController.ts 同款三态，渲染在途不 enqueue。
   useEffect(() => {
-    transcriptRef.current = transcript;
+    if (!transcriptCycleOpenRef.current) return;
+    if (transcriptDirtyRef.current) {
+      transcriptDirtyRef.current = false;
+      setTranscriptVersion((v) => v + 1);
+      return;
+    }
+    transcriptCycleOpenRef.current = false;
+  });
+
+  const notifyLiveListeners = useCallback(() => {
     for (const listener of liveListenersRef.current) listener();
-  }, [transcript]);
+  }, []);
+
+  const updateTranscript = useCallback((updater: (current: State) => State, streamDeltaOnly = false) => {
+    const prev = transcriptRef.current;
+    const next = updater(prev);
+    if (next === prev) return;
+    transcriptRef.current = next;
+    notifyLiveListeners();
+    // 纯流式 delta 仅更新 liveStore（驱动 Transcript 气泡与 Composer 局部重绘），
+    // 不 bump 宿主整树——对齐 useController.ts:4401-4413。首次出现可见 live 内容时
+    // 仍 bump 一次，确保 RemoteSessionSurface 的 hasContent 及时挂载 Transcript。
+    const hadLiveVisible = Boolean(prev.live?.text || prev.live?.reasoning);
+    const hasLiveVisible = Boolean(next.live?.text || next.live?.reasoning);
+    const bypassHostRender =
+      streamDeltaOnly &&
+      hadLiveVisible === hasLiveVisible &&
+      prev.items === next.items &&
+      prev.currentAssistant === next.currentAssistant &&
+      prev.pendingUser === next.pendingUser &&
+      prev.retry === next.retry &&
+      prev.connecting === next.connecting &&
+      prev.running === next.running;
+    if (!bypassHostRender) bumpTranscript();
+  }, [bumpTranscript, notifyLiveListeners]);
+
+  const setTranscript = useCallback((nextOrUpdater: State | ((current: State) => State)) => {
+    updateTranscript(
+      typeof nextOrUpdater === "function"
+        ? nextOrUpdater
+        : () => nextOrUpdater,
+      false,
+    );
+  }, [updateTranscript]);
+
+  const transcript = transcriptRef.current;
 
   const liveStore = useMemo<ControllerLiveStore>(() => ({
     subscribe(requestedTabId, listener) {
@@ -295,8 +357,8 @@ export function useRemoteSession(tabId: string | undefined, initial?: RemoteTabS
     setState(mountedState);
     setError("");
     setPromptError("");
+    streamBatchRef.current?.cancel();
     setTranscript(initialState);
-    transcriptRef.current = initialState;
     pendingTurnRef.current = null;
     eventTurnIdRef.current = undefined;
     setModelLabel("");
@@ -309,6 +371,13 @@ export function useRemoteSession(tabId: string | undefined, initial?: RemoteTabS
     bufferedEventsRef.current = [];
     setHydrated(false);
     let cancelled = false;
+    const textBatch = createRafBatch<StreamDeltaEntry>((batch) => {
+      if (cancelled) return;
+      for (const b of coalesceStreamDeltas(batch)) {
+        updateTranscript((current) => reducer(current, { type: "stream_batch", segments: b.segments }), true);
+      }
+    });
+    streamBatchRef.current = textBatch;
     let hydratePromise: Promise<void> | null = null;
     let hydrateAfterCurrent = false;
     let historyReconcilePromise: Promise<void> | null = null;
@@ -335,6 +404,7 @@ export function useRemoteSession(tabId: string | undefined, initial?: RemoteTabS
         const messages = Array.isArray(snap.history) ? (snap.history as HistoryMessage[]) : [];
         const checkpoints = remoteCheckpoints(snap.checkpoints);
         setCommands(Array.isArray(snap.commands) ? snap.commands as CommandInfo[] : []);
+        textBatch.drain();
         setTranscript((current) => {
           let next = reducer(current, { type: "history", messages, remote: true });
           next = reducer(next, { type: "checkpoints", checkpoints });
@@ -379,6 +449,7 @@ export function useRemoteSession(tabId: string | undefined, initial?: RemoteTabS
       const { hydrateRemoteTelemetry } = await loadRemoteTelemetry();
       if (cancelled || connectionGeneration !== expectedConnectionGeneration) return;
       applyRemoteStatus(status);
+      textBatch.drain();
       setTranscript((current) => hydrateRemoteTelemetry(
         reducer(current, remoteStatusToAction(status, Date.now(), current.running)),
         status,
@@ -444,6 +515,7 @@ export function useRemoteSession(tabId: string | undefined, initial?: RemoteTabS
           ] as WireEvent[];
           bufferedEventsRef.current = [];
           hydratingRef.current = false;
+          textBatch.cancel();
           setTranscript((s) => {
             let next = reducer(s, { type: "history", messages, remote: true });
             next = reducer(next, { type: "checkpoints", checkpoints });
@@ -535,6 +607,17 @@ export function useRemoteSession(tabId: string | undefined, initial?: RemoteTabS
         bufferedEventsRef.current.push(event);
         return;
       }
+      // tl2118: 与本地 useController.ts:6239-6255 同构——
+      // text/reasoning 流式增量入 rAF 帧合流批 + liveStore 局部更新（宿主零重渲）；
+      // 非流式事件先 drain 保证严格因果序，再经 settle-paced bump 渲染（消除远端 #185）。
+      if (event.kind === "text" || event.kind === "reasoning") {
+        if (event.submissionId) {
+          setTranscript((s) => reducer(s, { type: "send_confirmed", submissionId: event.submissionId! }));
+        }
+        textBatch.push({ tabId, e: event });
+        return;
+      }
+      textBatch.drain();
       setTranscript((s) => reducer(s, { type: "event", e: event, remote: true }));
       if (event.kind === "turn_done") {
         void refreshStatus().catch(() => undefined);
@@ -543,6 +626,8 @@ export function useRemoteSession(tabId: string | undefined, initial?: RemoteTabS
     });
     return () => {
       cancelled = true;
+      textBatch.cancel();
+      if (streamBatchRef.current === textBatch) streamBatchRef.current = null;
       hydratingRef.current = false;
       bufferedEventsRef.current = [];
       if (hydrateRef.current?.run === hydrate) hydrateRef.current = null;
@@ -551,7 +636,7 @@ export function useRemoteSession(tabId: string | undefined, initial?: RemoteTabS
       offState();
       offEvent();
     };
-  }, [applyRemoteStatus, tabId]);
+  }, [applyRemoteStatus, setTranscript, tabId, updateTranscript]);
 
   // The runtime projection owns liveness. Feed a confirmed completion through
   // the shared reducer so the transcript and live store settle together. A
@@ -565,11 +650,13 @@ export function useRemoteSession(tabId: string | undefined, initial?: RemoteTabS
       || observed === runtimeAtActivityRef.current || !current.running
       || (pendingTurnRef.current && (!observed.turnId || observed.turnId === pendingTurnRef.current.previousTurnId))
       || (current.activeTurnId && observed.turnId !== current.activeTurnId)) return;
-    const next = reducer(current, remoteStatusToAction(observed, Date.now(), current.running));
+    streamBatchRef.current?.drain();
+    const currentAfterDrain = transcriptRef.current;
+    const next = reducer(currentAfterDrain, remoteStatusToAction(observed, Date.now(), currentAfterDrain.running));
     if (next.running) return;
     setTranscript(next);
     void reconcileHistoryRef.current?.().catch(() => undefined);
-  }, [hydrated, state, runtimeState.state, runtimeState.unknown, runtimeState.known]);
+  }, [hydrated, state, runtimeState.state, runtimeState.unknown, runtimeState.known, setTranscript]);
 
   // Running-state watchdog: while the pill claims a turn is running, poll the
   // serve's /status and feed it through the shared backend_status reducer.
@@ -612,7 +699,7 @@ export function useRemoteSession(tabId: string | undefined, initial?: RemoteTabS
       setTranscript((s) => reducer(s, { type: "send_failed", submissionId, error, detail: e instanceof Error ? e.message : String(e) }));
       throw e;
     }
-  }, [tabId, runtimeState.state]);
+  }, [tabId, runtimeState.state, setTranscript]);
 
   const runManagementCommand = useCallback(async (text: string, rehydrate = false) => {
     if (!tabId) return;
@@ -646,7 +733,7 @@ export function useRemoteSession(tabId: string | undefined, initial?: RemoteTabS
       setPromptError(error instanceof Error ? error.message : String(error));
       throw error;
     }
-  }, [tabId]);
+  }, [setTranscript, tabId]);
 
   const resolvePlanDecision = useCallback(async (
     callId: string,
@@ -662,7 +749,7 @@ export function useRemoteSession(tabId: string | undefined, initial?: RemoteTabS
       setPromptError(error instanceof Error ? error.message : String(error));
       throw error;
     }
-  }, [tabId]);
+  }, [setTranscript, tabId]);
 
   const answer = useCallback(async (callId: string, answers: RemoteAskAnswer[]) => {
     if (!tabId) return;
@@ -674,12 +761,12 @@ export function useRemoteSession(tabId: string | undefined, initial?: RemoteTabS
       setPromptError(error instanceof Error ? error.message : String(error));
       throw error;
     }
-  }, [tabId]);
+  }, [setTranscript, tabId]);
 
   const clearExtensionForm = useCallback((pluginId: string, surfaceId: string) => {
     setTranscript((s) => s.extensionForm?.pluginId === pluginId && s.extensionForm.surfaceId === surfaceId
       ? reducer(s, { type: "clearExtensionForm" }) : s);
-  }, []);
+  }, [setTranscript]);
 
   const retryHydration = useCallback((): Promise<void> => {
     setError("");
@@ -778,7 +865,7 @@ export function useRemoteSession(tabId: string | undefined, initial?: RemoteTabS
 
   const drainApprovals = useCallback((ids: string[]) => {
     setTranscript((current) => reducer(current, { type: "approval_drained", ids, epoch: current.promptEpoch }));
-  }, []);
+  }, [setTranscript]);
 
   return {
     state, error, transcript, liveStore, hydrated, running: transcript.running, modelLabel, commands,
