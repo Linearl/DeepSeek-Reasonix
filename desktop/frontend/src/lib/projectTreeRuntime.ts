@@ -1,4 +1,5 @@
 import { asArray } from "./array";
+import { createRafSignal } from "./rafBatch";
 import { runtimeStateStore } from "./runtimeStateStore";
 import type { ProjectNode, ProjectRuntimeTopic, ProjectTreeRuntimeSnapshot } from "./types";
 
@@ -182,10 +183,16 @@ export function bindProjectTreeRuntime(
   let snapshot: ProjectTreeRuntimeSnapshot | null = null;
   const projection = createProjectTreeRuntimeProjection();
   const apply = (tree: ProjectNode[]) => snapshot ? projection.apply(tree, snapshot.topics, excludedTopicIds()) : tree;
+  // tl2118 面 3：project-tree:runtime-changed 与 runtimeStateStore 推送走 rAF 帧级合流
+  // （snapshot 仍同步更新供 catalog apply 即时读到最新值，setTree 折叠到每帧至多 1 次）。
+  const flushTree = createRafSignal(() => {
+    if (!active) return;
+    setTree(apply);
+  });
   const accept = (next: ProjectTreeRuntimeSnapshot) => {
     if (!active || (snapshot && next.revision < snapshot.revision)) return;
     snapshot = next;
-    setTree(apply);
+    flushTree.schedule();
   };
   const unified = () => {
     const current = runtimeStateStore.getSnapshot();
@@ -203,6 +210,7 @@ export function bindProjectTreeRuntime(
     apply,
     dispose() {
       active = false;
+      flushTree.cancel();
       stop();
       stopUnified();
     },
