@@ -579,11 +579,16 @@ func TestCompactFallsBackToChunkedSummaryOnTruncation(t *testing.T) {
 	// /compact covers over-length sessions, #9082 follow-up).
 	prov := &extractStubProvider{failFirst: 2, reply: "digest"}
 	sess := NewSession("sys")
-	for range 12 {
+	// tl2120 tokens 口径 fixture 形态（探针实测标定）：窗 200K 的阶梯
+	// [64K,128K,150K] tokens——60 turns（fold est ≈180K tokens）切 2 段且
+	// est<窗（不触发 oversized 预判，保住「失败单发+chunks+merge」全链契约）。
+	// 原 12 turns/100K 窗在 tokens 口径下只切 1 段（60K fold<64K 最小档，
+	// 拍板的正确结果），merge 腿不跑、契约 fixture 失形。
+	for range 60 {
 		sess.Add(provider.Message{Role: provider.RoleUser, Content: strings.Repeat("u", 6000)})
 		sess.Add(provider.Message{Role: provider.RoleAssistant, Content: strings.Repeat("a", 6000)})
 	}
-	a := New(prov, tool.NewRegistry(), sess, Options{ContextWindow: 100_000, RecentKeep: 2, ArchiveDir: t.TempDir()}, event.Discard)
+	a := New(prov, tool.NewRegistry(), sess, Options{ContextWindow: 200_000, RecentKeep: 2, ArchiveDir: t.TempDir()}, event.Discard)
 	if err := a.CompactNow(context.Background(), ""); err != nil {
 		t.Fatalf("CompactNow: %v", err)
 	}
