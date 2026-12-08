@@ -28,6 +28,14 @@ const (
 	DefaultRemoteMediaMaxBytes int64 = 10 * 1024 * 1024
 )
 
+// WorkspaceFS is the narrow read-only workspace filesystem capability
+// implemented by *Manager for remote project tabs.
+type WorkspaceFS interface {
+	ListWorkspaceDir(ctx context.Context, hostID, workspace, rel string) ([]WorkspaceDirEntry, error)
+	ReadWorkspaceFile(ctx context.Context, hostID, workspace, rel string, previewLimit int64, mediaMaxBytes int64, mediaKindFn func(string) (string, string)) WorkspaceFileResult
+	DownloadWorkspaceFile(ctx context.Context, hostID, workspace, rel, localPath string) error
+}
+
 // workspaceSFTP is the narrow SFTP subset required by the remote workspace
 // read-only adapter. *sftpfs.FS satisfies it directly; tests can supply fakes
 // to verify path-guard and symlink-escape invariants without a live SSH server.

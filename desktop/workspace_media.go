@@ -14,6 +14,8 @@ import (
 type mediaTokenEntry struct {
 	absPath       string
 	identity      os.FileInfo
+	memBody       []byte
+	memBytes      int64
 	filename      string
 	mime          string
 	kind          string
@@ -25,20 +27,52 @@ type mediaTokenEntry struct {
 }
 
 type mediaTokenStore struct {
-	mu    sync.Mutex
-	byTok map[string]*mediaTokenEntry
-	order []string
-	maxN  int
-	ttl   time.Duration
+	mu        sync.Mutex
+	byTok     map[string]*mediaTokenEntry
+	order     []string
+	memOrder  []string
+	memUsed   int64
+	memBudget int64
+	maxN      int
+	ttl       time.Duration
+	memTTL    time.Duration
 }
 
-const mediaTokenMax = 256
+const (
+	mediaTokenMax             = 256
+	remoteMediaPoolMaxBytes   = 32 * 1024 * 1024 // 32 MiB hard LRU cap for in-memory remote media
+	remoteMediaTokenTTL       = 5 * time.Minute
+)
 
 func newMediaTokenStore() *mediaTokenStore {
 	return &mediaTokenStore{
-		byTok: map[string]*mediaTokenEntry{},
-		maxN:  mediaTokenMax,
-		ttl:   10 * time.Minute,
+		byTok:     map[string]*mediaTokenEntry{},
+		maxN:      mediaTokenMax,
+		ttl:       10 * time.Minute,
+		memBudget: remoteMediaPoolMaxBytes,
+		memTTL:    remoteMediaTokenTTL,
+	}
+}
+
+func (s *mediaTokenStore) removeMemOrderLocked(tok string) {
+	for i, t := range s.memOrder {
+		if t == tok {
+			s.memOrder = append(s.memOrder[:i], s.memOrder[i+1:]...)
+			return
+		}
+	}
+}
+
+func (s *mediaTokenStore) evictTokenLocked(tok string) {
+	if e, ok := s.byTok[tok]; ok {
+		if e.memBytes > 0 {
+			s.memUsed -= e.memBytes
+			if s.memUsed < 0 {
+				s.memUsed = 0
+			}
+			s.removeMemOrderLocked(tok)
+		}
+		delete(s.byTok, tok)
 	}
 }
 
@@ -52,7 +86,7 @@ func (s *mediaTokenStore) cleanupLocked() {
 			continue
 		}
 		if !now.Before(e.expiresAt) {
-			delete(s.byTok, tok)
+			s.evictTokenLocked(tok)
 			s.order = s.order[1:]
 			continue
 		}
@@ -60,9 +94,60 @@ func (s *mediaTokenStore) cleanupLocked() {
 	}
 	for len(s.order) > s.maxN {
 		oldest := s.order[0]
-		delete(s.byTok, oldest)
+		s.evictTokenLocked(oldest)
 		s.order = s.order[1:]
 	}
+	for s.memBudget > 0 && s.memUsed > s.memBudget && len(s.memOrder) > 0 {
+		oldest := s.memOrder[0]
+		s.evictTokenLocked(oldest)
+	}
+}
+
+// createMemory stores a bounded in-memory snapshot (used by remote SFTP media
+// previews) under the 32 MiB LRU pool budget and 5-minute TTL.
+func (s *mediaTokenStore) createMemory(body []byte, filename, mime, kind string, modTime time.Time) string {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.cleanupLocked()
+
+	tok := make([]byte, 16)
+	if _, err := rand.Read(tok); err != nil {
+		panic("crypto/rand.Read failed: " + err.Error())
+	}
+	token := hex.EncodeToString(tok)
+	now := time.Now()
+	ttl := s.memTTL
+	if ttl <= 0 {
+		ttl = remoteMediaTokenTTL
+	}
+	buf := make([]byte, len(body))
+	copy(buf, body)
+	sz := int64(len(buf))
+	s.byTok[token] = &mediaTokenEntry{
+		memBody:   buf,
+		memBytes:  sz,
+		filename:  filename,
+		mime:      mime,
+		kind:      kind,
+		size:      sz,
+		modTime:   modTime,
+		createdAt: now,
+		expiresAt: now.Add(ttl),
+	}
+	s.order = append(s.order, token)
+	s.memOrder = append(s.memOrder, token)
+	s.memUsed += sz
+
+	for len(s.order) > s.maxN {
+		oldest := s.order[0]
+		s.evictTokenLocked(oldest)
+		s.order = s.order[1:]
+	}
+	for s.memBudget > 0 && s.memUsed > s.memBudget && len(s.memOrder) > 0 {
+		oldest := s.memOrder[0]
+		s.evictTokenLocked(oldest)
+	}
+	return token
 }
 
 func (s *mediaTokenStore) create(absPath, filename, mime, kind string, size int64, modTime time.Time) string {
@@ -133,8 +218,12 @@ func (s *mediaTokenStore) get(token string) *mediaTokenEntry {
 		return nil
 	}
 	if time.Now().After(e.expiresAt) {
-		delete(s.byTok, token)
+		s.evictTokenLocked(token)
 		return nil
+	}
+	if e.memBytes > 0 {
+		s.removeMemOrderLocked(token)
+		s.memOrder = append(s.memOrder, token)
 	}
 	return e
 }

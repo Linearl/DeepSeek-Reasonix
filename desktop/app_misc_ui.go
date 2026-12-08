@@ -65,9 +65,11 @@ var previewMediaMIMEs = map[string]string{
 	".html": "text/html",
 	".jpeg": "image/jpeg",
 	".jpg":  "image/jpeg",
+	".mp4":  "video/mp4",
 	".pdf":  "application/pdf",
 	".png":  "image/png",
 	".svg":  "image/svg+xml",
+	".webm": "video/webm",
 	".webp": "image/webp",
 }
 
