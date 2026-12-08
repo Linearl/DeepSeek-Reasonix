@@ -347,6 +347,11 @@ func (a *App) deliverBeacons() {
 	// double-report, then ship them at the end (after the fold-back decision).
 	drained := drainBeaconCounters()
 
+	var pubIP string
+	if beaconPublicIPResolver != nil {
+		pubIP = beaconPublicIPResolver.Resolve(a.bootContext())
+	}
+
 	envelope := beaconEnvelope{
 		Event:     "boot",
 		InstallID: id,
@@ -359,6 +364,7 @@ func (a *App) deliverBeacons() {
 		Surface:  "desktop",
 		Theme:    beaconThemeValue(cfg),
 		TS:       time.Now().UTC().Format(time.RFC3339),
+		PublicIP: pubIP,
 	}
 	_ = postBeacon(a.bootContext(), "boot", envelope)
 

@@ -442,6 +442,10 @@ func (a *App) startupKickTabRestore() {
 	// retired upstream launch ping. Asynchronous and jittered inside
 	// sendBeacons — the startup path never waits on it.
 	procutil.GoSafe("sendBeacons", a.sendBeacons, a.panicSink)
+	// tl2116: NAS developer notifications + polls randomized poller (default-off
+	// via [desktop].experimental_dev_notifications; 0..1h initial jitter, 3h
+	// randomized interval thereafter; never fetches synchronously at startup).
+	procutil.GoSafe("startDevNotifyPoller", a.startDevNotifyPoller, a.panicSink)
 	procutil.GoSafe("flushMetrics", a.flushMetrics, a.panicSink)
 	// Task 663 gap (4): capture the pending-crash queue BEFORE the flush ships
 	// or drops it, so startup's one-click analysis can offer the previous

@@ -817,6 +817,9 @@ func RenderTOMLForScope(c *Config, scope RenderScope) string {
 		// tl2122: fixed-key-set rule — unconditional render in user scope so a
 		// saved experimental_beacon_usage_signals toggle never drops on rewrite.
 		fmt.Fprintf(&b, "experimental_beacon_usage_signals = %v   # desktop: tl2122 anonymous usage counters (panel_open/dock_tab/lab_nondefault_group, default off; ids + counts only)\n", c.DesktopBeaconUsageSignals())
+		// tl2116: fixed-key-set rule — unconditional render in user scope so a
+		// saved experimental_dev_notifications toggle never drops on rewrite.
+		fmt.Fprintf(&b, "experimental_dev_notifications = %v   # desktop: tl2116 NAS developer notifications + polls randomized polling (default off)\n", c.DesktopDevNotifications())
 		// A non-nil empty slice is intentional: provider_access = [] means the
 		// user removed every desktop access entry. Omitting it would make the next
 		// load treat the config as legacy and infer access again.
