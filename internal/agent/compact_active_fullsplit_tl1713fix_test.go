@@ -49,7 +49,7 @@ func tl1713fixFewRoundsSession(t *testing.T) (*Agent, *Session, *[]event.Event) 
 	// 旧前缀 A：24 对中小 user/assistant 轮，折叠区实质收益来源（过低收益门）。
 	msgs := []provider.Message{
 		{Role: provider.RoleSystem, Content: "sys"},
-		formatSummaryMessage(strings.Repeat("- kept fact line\n", 400)),
+		formatSummaryMessage(SummaryKindFull, strings.Repeat("- kept fact line\n", 400)),
 	}
 	for i := range 24 {
 		msgs = append(msgs,

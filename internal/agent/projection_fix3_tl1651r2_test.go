@@ -56,7 +56,7 @@ func TestTL1651R3LoadRepairMigration(t *testing.T) {
 			PromptCacheKey: key,
 			UpdatedAt:      time.Now().UTC(),
 			Projection: ContextProjection{
-				Messages:             []provider.Message{{Role: provider.RoleSystem, Content: "sys"}, formatSummaryMessage("earlier work")},
+				Messages:             []provider.Message{{Role: provider.RoleSystem, Content: "sys"}, formatSummaryMessage(SummaryKindFull, "earlier work")},
 				TranscriptVersion:    4,
 				ProjectionVersion:    6,
 				CoveredCount:         len(pre),
@@ -143,7 +143,7 @@ func TestTL1651R3LoadRepairMigration(t *testing.T) {
 			PromptCacheKey: key,
 			UpdatedAt:      time.Now().UTC(),
 			Projection: ContextProjection{
-				Messages:          []provider.Message{{Role: provider.RoleSystem, Content: "sys"}, formatSummaryMessage("earlier work")},
+				Messages:          []provider.Message{{Role: provider.RoleSystem, Content: "sys"}, formatSummaryMessage(SummaryKindFull, "earlier work")},
 				CoveredCount:      len(original),
 				CoveredPrefixHash: coveredPrefixHash(original, len(original)),
 				PinnedContextHash: pinnedContextCoverageHash(original, len(original)),

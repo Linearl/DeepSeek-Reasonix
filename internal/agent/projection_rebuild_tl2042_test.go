@@ -151,7 +151,7 @@ func TestTL2042GrowthFoldStartsFreshRecallBudget(t *testing.T) {
 		TranscriptVersion: version,
 		Recall:           &RecallLedger{Generation: 4, SpentTokens: 777, FoldAnchor: "stale-anchor-of-the-old-fold"},
 		Projection: ContextProjection{
-			Messages:          []provider.Message{formatSummaryMessage("old digest")},
+			Messages:          []provider.Message{formatSummaryMessage(SummaryKindFull, "old digest")},
 			CoveredCount:      3,
 			CoveredPrefixHash: "stale-anchor-of-the-old-fold",
 			ProjectionVersion: 2,
@@ -161,7 +161,7 @@ func TestTL2042GrowthFoldStartsFreshRecallBudget(t *testing.T) {
 
 	// 增长折叠：covered 3 → 4，新 covered hash 必然不等于旧账本锚。
 	if _, err := a.commitSummaryProjection(summaryProjectionCommit{
-		canonical: canonical, projected: []provider.Message{formatSummaryMessage("new digest")},
+		canonical: canonical, projected: []provider.Message{formatSummaryMessage(SummaryKindFull, "new digest")},
 		transcriptVersion: version, projectionVersion: 2, generation: 4,
 		trigger: CompactionTriggerManual, summary: "new digest", inputHash: "ih", outputHash: "oh",
 		sourceTokens: 100, projectionTokens: 50, covered: 4,

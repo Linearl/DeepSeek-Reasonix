@@ -70,7 +70,7 @@ func fullFoldProjection(visible []provider.Message, start int, foldRatio float64
 func partialFoldProjection(visible []provider.Message, k, end int, foldRatio float64) []provider.Message {
 	foldChars := charsOfMessages(visible[k:end])
 	summary := strings.Repeat("s", max(50, int(float64(foldChars)*foldRatio)))
-	out := append(append([]provider.Message(nil), visible[:k]...), formatSummaryMessage(summary))
+	out := append(append([]provider.Message(nil), visible[:k]...), formatSummaryMessage(SummaryKindFull, summary))
 	return append(out, visible[end:]...)
 }
 

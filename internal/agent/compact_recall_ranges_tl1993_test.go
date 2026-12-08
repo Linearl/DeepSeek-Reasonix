@@ -178,7 +178,7 @@ func TestRecallSearchExcludesVisibleKept_TL1993(t *testing.T) {
 	}}
 	a := New(&fakeProvider{reply: "summarized"}, tool.NewRegistry(), sess, Options{ArchiveDir: t.TempDir()}, event.Discard)
 	canonical, _ := a.sess.conversation.snapshotMessagesVersion()
-	digest := formatSummaryMessage("digest")
+	digest := formatSummaryMessage(SummaryKindFull, "digest")
 	kept := canonical[1] // kept 逐字副本
 	a.sess.compactionMu.Lock()
 	a.sess.compactionState = CompactionState{
@@ -236,13 +236,13 @@ func TestRecallNoteRefBeyondCoveredHonestRefusal_TL1993(t *testing.T) {
 	}}
 	a := New(&fakeProvider{reply: "summarized"}, tool.NewRegistry(), sess, Options{ArchiveDir: t.TempDir()}, event.Discard)
 	canonical, _ := a.sess.conversation.snapshotMessagesVersion()
-	note := formatSummaryMessage("- touched widgets.go #4\n- fixed the budget #5")
+	note := formatSummaryMessage(SummaryKindFull, "- touched widgets.go #4\n- fixed the budget #5")
 	a.sess.compactionMu.Lock()
 	a.sess.compactionState = CompactionState{
 		SchemaVersion: compactionStateSchemaCurrent,
 		Generation:    1,
 		Projection: ContextProjection{
-			Messages:          []provider.Message{formatSummaryMessage("digest"), note},
+			Messages:          []provider.Message{formatSummaryMessage(SummaryKindFull, "digest"), note},
 			CoveredCount:      4,
 			CoveredPrefixHash: coveredPrefixHash(canonical, 4),
 			PinnedContextHash: pinnedContextCoverageHash(canonical, 4),
@@ -283,9 +283,9 @@ func TestRecallNoteRefBeyondCoveredHonestRefusal_TL1993(t *testing.T) {
 // 不相邻区间不误并。
 func TestParseRecallNoteRefs_TL1993(t *testing.T) {
 	body := []provider.Message{
-		formatSummaryMessage("plain digest without bullets"), // 无 bullet → 零收
+		formatSummaryMessage(SummaryKindFull, "plain digest without bullets"),                                                                          // 无 bullet → 零收
 		{Role: provider.RoleUser, Content: "<folded-pointer>\nFolded work index\n#2 user_text\nrecall(positions=[2])\n- stray #30\n</folded-pointer>"}, // 指针文档整篇跳过
-		formatSummaryMessage("- touched alpha.go #3\n- fixed beta.go #4 #5\n- ranged gamma.go #10-#12\nprose mentions #99 not in a bullet"),
+		formatSummaryMessage(SummaryKindFull, "- touched alpha.go #3\n- fixed beta.go #4 #5\n- ranged gamma.go #10-#12\nprose mentions #99 not in a bullet"),
 	}
 	ivs := parseRecallNoteRefs(body)
 	if len(ivs) != 2 {
@@ -315,7 +315,7 @@ func TestRecallVisibleBelowCoveredMultiset_TL1993(t *testing.T) {
 		{Role: provider.RoleAssistant, Content: "folded assistant line"},
 	}
 	visible := recallVisibleBelowCovered(canonical, 4, []provider.Message{
-		formatSummaryMessage("digest"),
+		formatSummaryMessage(SummaryKindFull, "digest"),
 		canonical[1], // kept 逐字副本：配掉一条 twin
 	})
 	if len(visible) != 1 || !visible[1] {

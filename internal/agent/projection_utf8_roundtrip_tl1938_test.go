@@ -240,7 +240,7 @@ func TestTL1938InvalidUTF8ToolOutputSurvivesRestart(t *testing.T) {
 		Projection: ContextProjection{
 			Messages: []provider.Message{
 				{Role: provider.RoleSystem, Content: "system prompt"},
-				formatSummaryMessage("folded prefix"),
+				formatSummaryMessage(SummaryKindFull, "folded prefix"),
 			},
 			ProjectionVersion:    2,
 			TranscriptVersion:    330,
@@ -319,7 +319,7 @@ func TestTL1938PreFixSidecarMigratesOnConsumerSide(t *testing.T) {
 		Projection: ContextProjection{
 			Messages: []provider.Message{
 				{Role: provider.RoleSystem, Content: "system prompt"},
-				formatSummaryMessage("folded prefix"),
+				formatSummaryMessage(SummaryKindFull, "folded prefix"),
 			},
 			ProjectionVersion:    2,
 			TranscriptVersion:    330,
@@ -390,7 +390,7 @@ func TestTL1938InvalidUTF8MigrationFailsClosedOnRealEdit(t *testing.T) {
 		return CompactionState{
 			SchemaVersion: compactionStateSchemaV4,
 			Projection: ContextProjection{
-				Messages:             []provider.Message{{Role: provider.RoleSystem, Content: "system prompt"}, formatSummaryMessage("s")},
+				Messages:             []provider.Message{{Role: provider.RoleSystem, Content: "system prompt"}, formatSummaryMessage(SummaryKindFull, "s")},
 				CoveredCount:         covered,
 				CoveredPrefixHash:    legacyPrefix,
 				CoveredMessageHashes: append([]string(nil), legacyPerMsg...),

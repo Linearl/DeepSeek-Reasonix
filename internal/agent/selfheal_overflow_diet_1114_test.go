@@ -320,7 +320,7 @@ func TestOverflowDietInvalidatesStaleProjection(t *testing.T) {
 		SchemaVersion:     compactionStateSchemaCurrent,
 		TranscriptVersion: a.sess.conversation.TranscriptVersion(),
 		Projection: ContextProjection{
-			Messages:          []provider.Message{formatSummaryMessage("digest of the covered prefix")},
+			Messages:          []provider.Message{formatSummaryMessage(SummaryKindFull, "digest of the covered prefix")},
 			CoveredCount:      covered,
 			CoveredPrefixHash: coveredPrefixHash(msgs, covered),
 			PinnedContextHash: pinnedContextCoverageHash(msgs, covered),

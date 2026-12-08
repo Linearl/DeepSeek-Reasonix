@@ -481,7 +481,7 @@ func TestProjectionSidecarTimingRestoredPath(t *testing.T) {
 		TranscriptVersion: 10,
 		PromptCacheKey:    key,
 		Projection: ContextProjection{
-			Messages:             []provider.Message{{Role: provider.RoleSystem, Content: "sys"}, formatSummaryMessage("summary")},
+			Messages:             []provider.Message{{Role: provider.RoleSystem, Content: "sys"}, formatSummaryMessage(SummaryKindFull, "summary")},
 			ProjectionVersion:    1,
 			TranscriptVersion:    10,
 			CoveredCount:         len(msgs),

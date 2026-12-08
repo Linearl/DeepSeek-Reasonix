@@ -119,7 +119,7 @@ func TestRefoldIntoBodyKeepsUnfoldedBodyTail(t *testing.T) {
 	canonical, version := a.sess.conversation.snapshotMessagesVersion()
 	covered := len(canonical) - 3
 	body := append([]provider.Message{canonical[0], canonical[1],
-		formatSummaryMessage(strings.Repeat("prior folded context ", 20))},
+		formatSummaryMessage(SummaryKindFull, strings.Repeat("prior folded context ", 20))},
 		canonical[2:covered]...)
 	a.sess.compactionMu.Lock()
 	a.sess.compactionState = CompactionState{

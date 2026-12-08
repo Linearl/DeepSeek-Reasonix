@@ -40,7 +40,7 @@ func TestTL1651R4LineageKeySegmentDiffLogged(t *testing.T) {
 			PromptCacheKey: storedKey,
 			UpdatedAt:      time.Now().UTC(),
 			Projection: ContextProjection{
-				Messages:          []provider.Message{{Role: provider.RoleSystem, Content: "sys"}, formatSummaryMessage("earlier work")},
+				Messages:          []provider.Message{{Role: provider.RoleSystem, Content: "sys"}, formatSummaryMessage(SummaryKindFull, "earlier work")},
 				ProjectionVersion: 6,
 				CoveredCount:      len(full),
 				CoveredPrefixHash: coveredPrefixHash(full, len(full)),

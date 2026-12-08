@@ -275,7 +275,7 @@ func TestPinnedContextProjectionRebasesAtCanonicalCoverage(t *testing.T) {
 		{Role: provider.RoleUser, Origin: provider.MessageOriginUser, Content: "second"},
 	}
 	projected := []provider.Message{
-		canonical[0], checkpointA, formatSummaryMessage("summary"),
+		canonical[0], checkpointA, formatSummaryMessage(SummaryKindFull, "summary"),
 	}
 	rebased, ok, err := rebasePinnedContextProjection(projected, canonical, 4)
 	if err != nil || !ok {

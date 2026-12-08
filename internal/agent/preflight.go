@@ -719,6 +719,11 @@ func (a *Agent) LoadProjectionSidecar(sessionPath string) {
 	}
 	valid := failReason == projectionFailNone
 	keptStale := false
+	// tl2128: set when the bookmark-anchored recovery rebuilt a valid
+	// projection in the drop branch — the state is installed, republished
+	// through the needsNormalization lane, and traced as
+	// "bookmark_recovered" instead of "dropped".
+	recovered := false
 	if !valid && len(st.Projection.Messages) > 0 {
 		// tl1651 打点 a/b: attribute the drop BEFORE the body is discarded —
 		// the diagnosis reads st's stored hashes. hash_mismatch additionally
@@ -788,58 +793,81 @@ func (a *Agent) LoadProjectionSidecar(sessionPath string) {
 				"schema_version", st.SchemaVersion,
 				"session", filepath.Base(a.sess.path))
 		} else {
-			// Keep blocked receipts / telemetry; drop unusable projection body.
-			// tl1203: first-load bodies that fail verification still drop — the
-			// stale-serving branch only trusts folds this process installed. The
-			// kick below re-arms the background rebuild for the gap.
-			//
-			// tl1644: name WHICH criterion failed and the readings behind it. The
-			// 20261116 新14 incident dropped a healthy-applied sidecar here
-			// (restart after a silent on-disk prefix rewrite) and the fallback
-			// episode ended in a 719-message overflow diet; every reading this log
-			// carries had to be reverse-engineered from the pre-repair backup. The
-			// drop itself stays fail-closed — only the visibility is new.
-			//
-			// tl1785: the drop remains the default for every shape the new
-			// attribution gates cannot prove — user/system edits, structural
-			// rewrites, missing evidence corpus.
-			mismatch := projectionInvalidReason(st, msgs)
-			n := st.Projection.CoveredCount
-			// tl1831c: name the stale-keep refusal class on the drop path —
-			// structural (pipeline shape moved against the sealed corpus),
-			// content (a user/system slot diverged: real divergence, the
-			// tl1203 security钉 line), or the evidence gaps. Empty string when
-			// the mismatch never reached the keep gate (pinned/legacy shapes).
-			args := []any{
-				"writer", SessionWriterID(),
-				"mismatch", mismatch,
-				"covered_count", n,
-				"projection_version", st.Projection.ProjectionVersion,
-				"transcript_version", st.TranscriptVersion,
-				"canonical_messages", len(msgs),
-				"stored_prefix_hash", shortHash8(st.Projection.CoveredPrefixHash),
-				"current_prefix_hash", shortHash8(coveredPrefixHash(msgs, n)),
-				"stored_pinned_hash", shortHash8(st.Projection.PinnedContextHash),
-				"current_pinned_hash", shortHash8(pinnedContextCoverageHash(msgs, n)),
-				"schema_version", st.SchemaVersion,
-				"session", filepath.Base(a.sess.path),
+			// tl2128 摘要书签锚定恢复（部分1）: before the fail-closed drop, a
+			// hash_mismatch body whose summary bookmarks validate (chain intact,
+			// 标签闭合+内容完整, a full anchor present) rebuilds a valid
+			// projection from them — canonical system + summary chain +
+			// canonical[C:] — skipping the full-canonical fallback episode and
+			// its full-price LLM rebuild (the 新17 941K shape). Every refusal
+			// below keeps the established drop semantics.
+			if failReason == projectionFailHashMismatch && st.SchemaVersion >= compactionStateSchemaV4 {
+				if rec, ok := a.recoverBookmarkProjection(st, msgs); ok {
+					st = rec
+					recovered = true
+				}
 			}
-			if verdict.refusal != "" {
-				args = append(args,
-					"keep_refusal", verdict.refusal,
-					"refusal_slot", verdict.detailIndex,
-					"refusal_role", verdict.detailRole,
-					"stored_pipeline_len", verdict.storedLen,
-					"current_pipeline_len", verdict.currentLen)
+			if !recovered {
+				// Keep blocked receipts / telemetry; drop unusable projection body.
+				// tl1203: first-load bodies that fail verification still drop — the
+				// stale-serving branch only trusts folds this process installed. The
+				// kick below re-arms the background rebuild for the gap.
+				//
+				// tl1644: name WHICH criterion failed and the readings behind it. The
+				// 20261116 新14 incident dropped a healthy-applied sidecar here
+				// (restart after a silent on-disk prefix rewrite) and the fallback
+				// episode ended in a 719-message overflow diet; every reading this log
+				// carries had to be reverse-engineered from the pre-repair backup. The
+				// drop itself stays fail-closed — only the visibility is new.
+				//
+				// tl1785: the drop remains the default for every shape the new
+				// attribution gates cannot prove — user/system edits, structural
+				// rewrites, missing evidence corpus.
+				mismatch := projectionInvalidReason(st, msgs)
+				n := st.Projection.CoveredCount
+				// tl1831c: name the stale-keep refusal class on the drop path —
+				// structural (pipeline shape moved against the sealed corpus),
+				// content (a user/system slot diverged: real divergence, the
+				// tl1203 security钉 line), or the evidence gaps. Empty string when
+				// the mismatch never reached the keep gate (pinned/legacy shapes).
+				args := []any{
+					"writer", SessionWriterID(),
+					"mismatch", mismatch,
+					"covered_count", n,
+					"projection_version", st.Projection.ProjectionVersion,
+					"transcript_version", st.TranscriptVersion,
+					"canonical_messages", len(msgs),
+					"stored_prefix_hash", shortHash8(st.Projection.CoveredPrefixHash),
+					"current_prefix_hash", shortHash8(coveredPrefixHash(msgs, n)),
+					"stored_pinned_hash", shortHash8(st.Projection.PinnedContextHash),
+					"current_pinned_hash", shortHash8(pinnedContextCoverageHash(msgs, n)),
+					"schema_version", st.SchemaVersion,
+					"session", filepath.Base(a.sess.path),
+				}
+				if verdict.refusal != "" {
+					args = append(args,
+						"keep_refusal", verdict.refusal,
+						"refusal_slot", verdict.detailIndex,
+						"refusal_role", verdict.detailRole,
+						"stored_pipeline_len", verdict.storedLen,
+						"current_pipeline_len", verdict.currentLen)
+				}
+				slog.Warn("agent: projection sidecar body dropped — covered-prefix verification failed", args...)
+				st.Projection = ContextProjection{}
 			}
-			slog.Warn("agent: projection sidecar body dropped — covered-prefix verification failed", args...)
-			st.Projection = ContextProjection{}
+		}
+		if recovered {
+			valid = true
+			needsNormalization = true
 		}
 	}
 	tr.record("sidecar_validate", sessionLoadNow().Sub(validateStart))
 	a.sess.compactionState = st
 	if valid {
-		traceOutcome = "restored"
+		if recovered {
+			traceOutcome = "bookmark_recovered"
+		} else {
+			traceOutcome = "restored"
+		}
 		a.sess.checkpointState = "restored"
 		if needsNormalization {
 			persistStart := sessionLoadNow()

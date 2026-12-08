@@ -161,7 +161,14 @@ func (a *Agent) snapshotExplicitCompression() explicitCompressionSnapshot {
 	state := a.sess.compactionState
 	a.sess.compactionMu.Unlock()
 	visible := canonical
-	if projectionValid(state, canonical) {
+	// tl2128 part 2: the view follows the projection body whenever its
+	// geometry is self-consistent — the valid state keeps the projected view,
+	// and a stale-but-aligned body (0 < CoveredCount ≤ len(canonical), the
+	// chain-hash-mismatch family) anchors the tool's view on the same
+	// bookmark splice the model sees (回退态 visible 的 abcd 原文不进 fold).
+	// Overflow/foreign shapes prove the geometry broken and keep the
+	// canonical fallback.
+	if n := state.Projection.CoveredCount; n > 0 && n <= len(canonical) {
 		if projected := modelVisibleFromProjection(state.Projection, canonical); len(projected) > 0 {
 			visible = projected
 		}
@@ -497,10 +504,19 @@ func (a *Agent) prepareVisibleCompression(ctx context.Context, trigger string, f
 }
 
 func buildVisibleCompressionProjection(visible []provider.Message, plan visibleCompressionPlan, summary string) []provider.Message {
+	// tl2128 part 3a: label the fresh digest by the SAME structural rule the
+	// kind-less judge uses (one logic source, a label can never disagree with
+	// the judge): a fold region starting at the system prefix covers the whole
+	// older history (full); a mid-view region leaves uncovered raw in front
+	// (range — the explicit compress tool's direction=after shape).
+	kind := SummaryKindFull
+	if plan.firstFold > headSystemPrefixLen(visible) {
+		kind = SummaryKindRange
+	}
 	projection := make([]provider.Message, 0, len(visible)-len(plan.fold)+1)
 	for i, msg := range visible {
 		if i == plan.firstFold {
-			projection = append(projection, formatSummaryMessage(summary))
+			projection = append(projection, formatSummaryMessage(kind, summary))
 		}
 		if !plan.foldMask[i] && (len(plan.dropMask) <= i || !plan.dropMask[i]) {
 			projection = append(projection, msg)
@@ -1615,8 +1631,25 @@ func projectionCoverageForFold(state CompactionState, msgs []provider.Message, s
 // visibleInputForFold prefers the prior projection + new history over full
 // canonical. The second return reports whether the projection was used, so
 // fold boundaries can be translated back to canonical indices.
+//
+// tl2128 part 2 (回退态 fold 只取增量 De): a body that is present but FAILED
+// validation no longer hands the raw canonical transcript to the fold planner.
+// While the covered geometry is self-consistent (0 < CoveredCount ≤
+// len(canonical) — the chain-hash-mismatch family; overflow/foreign shapes
+// prove the geometry broken and stay excluded), the fold consumes the same
+// bookmark-anchored stale splice the wire serves (tl1203): system + summary
+// bookmarks + the canonical tail past CoveredCount. The pre-bookmark abcd raw
+// prefix never re-enters a summarizer request (D 已代表它们) — the 新17
+// 3.25M full-price re-compression shape dies here. Boundaries translate back
+// through projectionCoverageForFold's onProjection mapping, which is exact
+// for this view (body length and CoveredCount are the stale state's own).
 func (a *Agent) visibleInputForFold(state CompactionState, canonical []provider.Message, transcriptVersion uint64) ([]provider.Message, bool) {
 	if projectionValid(state, canonical) {
+		if projected := modelVisibleFromProjection(state.Projection, canonical); len(projected) > 0 {
+			return projected, true
+		}
+	}
+	if n := state.Projection.CoveredCount; n > 0 && n <= len(canonical) {
 		if projected := modelVisibleFromProjection(state.Projection, canonical); len(projected) > 0 {
 			return projected, true
 		}
@@ -1628,7 +1661,10 @@ func checkpointProjectionMessages(msgs []provider.Message, head int, kept []prov
 	projMsgs := make([]provider.Message, 0, head+1+len(kept))
 	projMsgs = append(projMsgs, msgs[:head]...)
 	projMsgs = append(projMsgs, kept...)
-	projMsgs = append(projMsgs, formatSummaryMessage(summary))
+	// tl2128 part 3a: the fold plan always folds from the system prefix
+	// (planCompaction's head = pinnedPrefixLen), so this digest's coverage
+	// reaches the conversation beginning — a full anchor.
+	projMsgs = append(projMsgs, formatSummaryMessage(SummaryKindFull, summary))
 	return provider.ProjectionMessages(projMsgs)
 }
 

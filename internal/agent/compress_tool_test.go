@@ -201,7 +201,7 @@ func TestCompressContextConsecutiveCallsMergeSummary(t *testing.T) {
 
 func TestCompressionVisibleMessagesSplitsLegacyStrictSummary(t *testing.T) {
 	legacy := coalesceProjectionUserRuns([]provider.Message{
-		formatSummaryMessage("prior facts"),
+		formatSummaryMessage(SummaryKindFull, "prior facts"),
 		{Role: provider.RoleUser, Content: "legacy retained anchor", Images: []string{"data:image/png;base64,AA=="}},
 	})
 	if len(legacy) != 1 {
