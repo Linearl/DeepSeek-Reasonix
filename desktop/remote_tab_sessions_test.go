@@ -55,11 +55,11 @@ func TestCompleteRemoteTabTurnMakesFreshSessionNonReusable(t *testing.T) {
 			PendingEvents: map[string]json.RawMessage{"approval_request:1": json.RawMessage(`{"kind":"approval_request"}`)},
 		},
 	})
-	a.completeRemoteTabTurn("remote", 6)
+	a.registry.CompleteRemoteTabTurn("remote", 6)
 	if !a.registry.Tabs["remote"].Session.Reset {
 		t.Fatal("a stale stream generation cleared the reusable blank marker")
 	}
-	a.completeRemoteTabTurn("remote", 7)
+	a.registry.CompleteRemoteTabTurn("remote", 7)
 	if a.registry.Tabs["remote"].Session.Reset {
 		t.Fatal("a completed turn remained eligible for blank-session reuse")
 	}

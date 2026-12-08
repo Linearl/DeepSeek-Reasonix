@@ -90,7 +90,7 @@ func TestBackgroundCompletionNoticeRefreshesRemoteRows(t *testing.T) {
 		},
 	})
 	a.remoteEventHook = log.add // tl2066 预存红随件：断言面漏接线（同文件健康测试同款缝），补上后计数链可达
-	if a.routeRemoteTabFrame("remote-1", 7, backgroundPath, "notice") {
+	if a.registry.RouteRemoteTabFrame("remote-1", 7, backgroundPath, "notice") {
 		t.Fatal("background completion notice was routed to the foreground")
 	}
 	if got := log.count("remote-tab:updated"); got != 1 {
@@ -113,7 +113,7 @@ func TestRecoveredBackgroundTerminalFrameRefreshesRemoteRows(t *testing.T) {
 		},
 	})
 	a.remoteEventHook = log.add // tl2066 预存红随件：断言面漏接线（同文件健康测试同款缝）
-	if a.routeRemoteTabFrame("remote-1", 7, recoveredPath, "turn_done") {
+	if a.registry.RouteRemoteTabFrame("remote-1", 7, recoveredPath, "turn_done") {
 		t.Fatal("recovered background terminal frame was routed to the foreground")
 	}
 	if got := log.count("remote-tab:updated"); got != 1 {
@@ -284,10 +284,10 @@ func TestUnknownBackgroundPathReconcilesStatusOnlyOnce(t *testing.T) {
 	}
 	before := countStatusRequests()
 	beforeRefreshes := log.count("remote-tab:updated")
-	if a.routeRemoteTabFrameReconciled(meta.ID, gen, backgroundPath, "notice") {
+	if a.registry.RouteRemoteTabFrameReconciled(meta.ID, gen, backgroundPath, "notice") {
 		t.Fatal("unknown background frame was routed to the foreground")
 	}
-	if a.routeRemoteTabFrameReconciled(meta.ID, gen, backgroundPath, "turn_done") {
+	if a.registry.RouteRemoteTabFrameReconciled(meta.ID, gen, backgroundPath, "turn_done") {
 		t.Fatal("known background frame was routed to the foreground")
 	}
 	after := countStatusRequests()
@@ -314,8 +314,8 @@ func TestKnownBackgroundPathAdoptsFrameForegroundMarker(t *testing.T) {
 		},
 	})
 	a.remoteEventHook = log.add // tl2066 预存红随件：断言面漏接线（同文件健康测试同款缝）
-	a.adoptRemoteTabFrameCurrent("remote-1", 7, resumedPath, false)
-	if !a.routeRemoteTabFrameReconciled("remote-1", 7, resumedPath, "text") {
+	a.registry.AdoptRemoteTabFrameCurrent("remote-1", 7, resumedPath, false)
+	if !a.registry.RouteRemoteTabFrameReconciled("remote-1", 7, resumedPath, "text") {
 		t.Fatal("publication-time foreground marker did not reclassify a cached background path")
 	}
 	a.registry.Mu.Lock()
@@ -342,7 +342,7 @@ func TestForegroundMarkerPublishesRehydrateBeforeForwardedFrame(t *testing.T) {
 		},
 	})
 	a.remoteEventHook = log.add // tl2066 预存红随件：断言面漏接线（同文件健康测试同款缝）
-	if !a.routeRemoteTabWireFrame("remote-1", 7, resumedPath, "text", true, false) {
+	if !a.registry.RouteRemoteTabWireFrame("remote-1", 7, resumedPath, "text", true, false) {
 		t.Fatal("new foreground frame was not routed")
 	}
 	a.emitRemoteEvent("remote-tab:remote-1:event", map[string]any{"kind": "text", "sessionPath": resumedPath})
@@ -382,7 +382,7 @@ func TestKnownBackgroundPromptReconcilesLegacyServeStatus(t *testing.T) {
 	tab.Routing.Running[resumedPath] = true
 	gen := tab.Gen
 	a.registry.Mu.Unlock()
-	if !a.routeRemoteTabFrameReconciled(meta.ID, gen, resumedPath, "approval_request") {
+	if !a.registry.RouteRemoteTabFrameReconciled(meta.ID, gen, resumedPath, "approval_request") {
 		t.Fatal("legacy foreground prompt from a cached background path was discarded")
 	}
 	a.registry.Mu.Lock()
@@ -440,7 +440,7 @@ func TestProvisionalResumeRouteFencesStaleSessionListing(t *testing.T) {
 	}
 	resumeDone := make(chan struct{})
 	go func() {
-		a.resumeRemoteTabSessionPath(meta.ID, "target", targetPath, "Target")
+		a.registry.ResumeTabSessionPathForOpenSelection(meta.ID, "target", targetPath, "Target", 0, nil)
 		close(resumeDone)
 	}()
 	select {
@@ -538,7 +538,7 @@ func TestFailedProvisionalResumeRestoresRouteWithNewRevision(t *testing.T) {
 	fs.mu.Lock()
 	fs.failEnter = "resume rejected"
 	fs.mu.Unlock()
-	a.resumeRemoteTabSessionPath(meta.ID, "target", targetPath, "Target")
+	a.registry.ResumeTabSessionPathForOpenSelection(meta.ID, "target", targetPath, "Target", 0, nil)
 	a.registry.Mu.Lock()
 	tab := a.registry.Tabs[meta.ID]
 	path, revision := tab.Routing.CurrentPath, tab.Routing.Revision
@@ -607,7 +607,7 @@ func TestExternalSessionResetPreservesBlankIdentity(t *testing.T) {
 	}
 	a := newAppWithRemoteRegistry(map[string]*remoteTab{tab.Id: tab})
 	a.remoteEventHook = log.add // tl2066 预存红随件：断言面漏接线（同文件健康测试同款缝）
-	if !a.routeRemoteTabWireFrame(tab.Id, tab.Gen, freshPath, "session_changed", true, true) {
+	if !a.registry.RouteRemoteTabWireFrame(tab.Id, tab.Gen, freshPath, "session_changed", true, true) {
 		t.Fatal("fresh external session barrier was not routed")
 	}
 	a.registry.Mu.Lock()

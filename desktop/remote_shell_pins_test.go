@@ -41,7 +41,7 @@ func TestRemoteShellFilesDeclareNoDriftedWireViewTypes(t *testing.T) {
 	// （RemoteProjectView 留 main 属族③候选漂移，不在本钉面——漂移批次按
 	// 登记制逐批扩钉。）
 	typeRe := regexp.MustCompile(`^type\s+(RemoteTabOpenOptions|RemoteAskAnswer|RemoteTabSnapshot|RemoteSessionView|RemoteTabStateView|serveSessionEntry|remoteTabStatusPayload|remoteTabProvisionalResume|remoteRuntimeTarget|remoteRuntimeConnection|RemoteHostView|RemoteHostInput|RemoteFingerprintView|RemoteConnectionStatusView|RemoteSecretPromptView|RemoteKnownHostLocationView|RemoteConnectionErrorDetailsView|RemoteDirEntry|RemoteFilePreview|RemoteWriteResult|RemoteForwardInput|RemoteForwardView|RemoteServerView|remoteEventSink|remoteKernel|desktopRemoteManager|managedHost|serveEntry|remoteSecretAnswer|desktopSSHClient|remoteModelSettingsStatus|remoteModelSettingsRejection)\s+(struct|interface)\b`)
-	for _, file := range []string{"remote_projects.go", "remote_listing.go", "binds_remote.go", "remote_credproxy_seam.go", "remote_shims.go", "remote_model_settings.go", "remote_model_ownership.go"} {
+	for _, file := range []string{"remote_projects.go", "binds_remote.go", "remote_credproxy_seam.go", "remote_shims.go", "remote_model_settings.go", "remote_model_ownership.go"} {
 		for i, ln := range readRemotePinLines(t, file) {
 			if typeRe.MatchString(ln) {
 				t.Fatalf("%s:%d re-declares a drifted wire view type in the root package: %s — drifted view types live in internal/desktop/remote (tl2070 波1/波2)", file, i+1, ln)

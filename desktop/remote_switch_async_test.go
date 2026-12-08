@@ -80,10 +80,10 @@ func TestOpenRemoteProjectTabResumeReturnsBeforeServeRoundTrip(t *testing.T) {
 	if route != "/remote/sessions/s2.jsonl" {
 		t.Fatalf("route while resume is held = %q, want target", route)
 	}
-	if !a.routeRemoteTabFrame(switched.ID, gen, route, "approval_request") {
+	if !a.registry.RouteRemoteTabFrame(switched.ID, gen, route, "approval_request") {
 		t.Fatal("target frame was rejected while resume request was held")
 	}
-	a.cacheRemotePendingEvent(switched.ID, gen, "approval_request", json.RawMessage(`{"kind":"approval_request","callId":"during-resume"}`))
+	a.registry.CacheRemotePendingEvent(switched.ID, gen, "approval_request", json.RawMessage(`{"kind":"approval_request","callId":"during-resume"}`))
 	close(release)
 	waitForRemoteSessionIdentity(t, a, meta.ID, "s2", "/remote/sessions/s2.jsonl")
 	a.registry.Mu.Lock()

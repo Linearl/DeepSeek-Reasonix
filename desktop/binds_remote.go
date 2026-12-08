@@ -7,7 +7,6 @@ package main
 // 来源 28 文件 / 192 方法，字节级搬运（cut&paste）。
 
 import (
-	"bufio"
 	"bytes"
 	"context"
 	crand "crypto/rand"
@@ -629,14 +628,14 @@ func (a *App) EnsureRemoteProjectSessions(hostID, workspace string) ([]RemoteSes
 }
 
 func (a *App) remoteProjectSessions(ctx context.Context, client *http.Client, base, hostID, workspace string) ([]RemoteSessionView, error) {
-	listing, err := a.fetchRemoteSessionListing(ctx, client, base, hostID, workspace)
+	listing, err := a.registry.FetchSessionListing(ctx, client, base, hostID, workspace)
 	if err != nil {
 		return nil, err
 	}
-	entries := listing.entries
-	liveRunning := listing.liveRunning
-	liveCurrentPath := listing.liveCurrentPath
-	preferLiveCurrent := listing.preferLive
+	entries := listing.Entries
+	liveRunning := listing.LiveRunning
+	liveCurrentPath := listing.LiveCurrentPath
+	preferLiveCurrent := listing.PreferLive
 	out := make([]RemoteSessionView, 0, len(entries))
 	pinned := make([]RemoteSessionView, 0, len(entries))
 	prefs := remotePrefsSnapshot()
@@ -698,93 +697,6 @@ func (a *App) remoteProjectSessions(ctx context.Context, client *http.Client, ba
 		}
 	}
 	return append(pinned, out...), nil
-}
-
-func (a *App) fetchRemoteSessionListing(ctx context.Context, client *http.Client, base, hostID, workspace string) (remoteSessionListing, error) {
-	const maxRaceRetries = 2
-
-listingAttempt:
-	for attempt := 0; ; attempt++ {
-		a.registry.Mu.Lock()
-		var observedTab *remoteTab
-		var observedRevision uint64
-		for _, tab := range a.registry.Tabs {
-			if tab.Ref.HostID == hostID && tab.Ref.Workspace == workspace {
-				observedTab, observedRevision = tab, tab.Routing.Revision
-				break
-			}
-		}
-		a.registry.Mu.Unlock()
-		entries, err := serveSessions(ctx, client, base)
-		if err != nil {
-			return remoteSessionListing{}, err
-		}
-		authoritativeCurrent := singleCurrentServeSession(entries)
-		authoritativeTitle := remoteAuthoritativeSessionTitle(hostID, workspace, authoritativeCurrent)
-		unlockRoute := lockRemoteTabRoute(observedTab)
-		a.registry.Mu.Lock()
-		liveRunning := map[string]bool{}
-		liveCurrentPath := ""
-		preferLiveCurrent := false
-		var routeUpdate *TabMeta
-		routeReadyBarrier := false
-		for _, tab := range a.registry.Tabs {
-			if tab.Ref.HostID != hostID || tab.Ref.Workspace != workspace {
-				continue
-			}
-			// Without a newer SSE/status revision, /sessions replaces the running
-			// cache and current route. A raced revision preserves the newer live route
-			// instead of marking both its row and the stale server row current.
-			authoritativeListing := tab == observedTab && tab.Routing.Revision == observedRevision
-			if !authoritativeListing && attempt < maxRaceRetries && remoteSessionRunningConflict(entries, tab.Routing.Running) {
-				a.registry.Mu.Unlock()
-				unlockRoute()
-				continue listingAttempt
-			}
-			if authoritativeListing {
-				authoritative := make(map[string]bool, len(entries))
-				for _, entry := range entries {
-					authoritative[entry.Path] = entry.Running
-					if agent.CanonicalSessionPath(entry.Path) == agent.CanonicalSessionPath(tab.Routing.CurrentPath) {
-						tab.Session.TakenOver = entry.TakenOver
-					}
-				}
-				tab.Routing.Running = authoritative
-				if authoritativeCurrent != nil {
-					path := strings.TrimSpace(authoritativeCurrent.Path)
-					// The listing's "current" is Serve's foreground; it must not
-					// re-route a spectator's explicitly selected session.
-					if path == tab.Routing.CurrentPath || !tab.Session.TakenOver {
-						pathChanged := adoptRemoteTabSessionPathLocked(tab, path)
-						tab.Session.Name = strings.TrimSpace(authoritativeCurrent.Name)
-						if pathChanged {
-							tab.TopicTitle = authoritativeTitle
-							meta := remoteTabMetaLocked(tab)
-							routeUpdate = &meta
-							routeReadyBarrier = remoteTabReadyBarrier(tab, true)
-						}
-					}
-				}
-			} else {
-				preferLiveCurrent = true
-			}
-			liveCurrentPath = tab.Routing.CurrentPath
-			maps.Copy(liveRunning, tab.Routing.Running)
-			break
-		}
-		a.registry.Mu.Unlock()
-		if routeUpdate != nil {
-			a.emitRemoteEvent("remote-tab:updated", *routeUpdate)
-			if routeReadyBarrier {
-				a.emitRemoteEvent(fmt.Sprintf("remote-tab:%s:state", routeUpdate.ID), RemoteTabStateView{State: "ready"})
-			}
-		}
-		unlockRoute()
-		return remoteSessionListing{
-			entries: entries, liveRunning: liveRunning,
-			liveCurrentPath: liveCurrentPath, preferLive: preferLiveCurrent,
-		}, nil
-	}
 }
 
 func (a *App) installRemoteModelSettingsSnapshot(ctx context.Context, client *http.Client, base, host, workspace, path, ref string, bundle *config.ModelRuntimeSettings, prior remoteModelSettingsStatus) (remoteModelSettingsStatus, error) {
@@ -1421,7 +1333,7 @@ func (a *App) OpenRemoteProjectTab(hostID, workspace string, opts RemoteTabOpenO
 		} else if registration.Selection != nil && registration.Selection.Deferred {
 			// The reconnect/attach path applies the latest selection after ready.
 		} else if name := strings.TrimSpace(opts.SessionName); name != "" || strings.TrimSpace(opts.SessionPath) != "" {
-			a.resumeRemoteTabOpenAsync(registration.ReuseID, name, opts.SessionPath, opts.SessionTitle, registration.PreviousSelection)
+			a.registry.ResumeTabOpenAsync(registration.ReuseID, name, opts.SessionPath, opts.SessionTitle, registration.PreviousSelection)
 		} else {
 			// Reuse the pending blank like EnsureBlankTab does locally; only
 			// reset again once the current session earned content.
@@ -1635,7 +1547,7 @@ func (a *App) bootstrapRemoteTab(tabID, hostID, workspace string) {
 	a.registry.Mu.Unlock()
 	// ctx outlives the call: the pump derives from it, while the handshake
 	// and session entry inside run under a bounded sub-context.
-	entered, err := a.attachRemoteTabServe(ctx, tabID, view.LocalURL, token, view.InstanceID, opts)
+	entered, err := a.registry.AttachRemoteTabServe(ctx, tabID, view.LocalURL, token, view.InstanceID, opts)
 	if err != nil {
 		// Pump failures publish their own reconnecting/error state. Only a
 		// pre-attach failure should transition the original connecting shell.
@@ -1990,110 +1902,9 @@ func (a *App) keepOnlyRemoteVisibleTab(tabID string) (TabMeta, error) {
 // attachRemoteTabServe starts the event pump before entering the session so
 // /new or /resume frames are not missed. The caller's context owns the pump;
 // handshake and session entry use a bounded child context.
-func (a *App) attachRemoteTabServe(ctx context.Context, tabID, base, token, instanceID string, opts RemoteTabOpenOptions) (bool, error) {
-	callCtx, cancel := context.WithTimeout(ctx, 30*time.Second)
-	defer cancel()
-
-	client, err := newServeHTTPClient(base)
-	if err != nil {
-		return false, err
-	}
-	if err := serveHandshake(callCtx, client, base, token); err != nil {
-		log.Printf("[remote] attachRemoteTabServe: handshake FAILED tab=%s base=%q err=%v", tabID, base, err)
-		return false, err
-	}
-	a.registry.Mu.Lock()
-	tab := a.registry.Tabs[tabID]
-	a.registry.Mu.Unlock()
-	if tab == nil {
-		return false, fmt.Errorf("remote tab %q closed during bootstrap", tabID)
-	}
-	tab.SessionMu.Lock()
-	defer tab.SessionMu.Unlock()
-
-	// Resolve every non-new target before opening the all-session pump. A
-	// detached controller may replay pending prompts as soon as /resume starts;
-	// publishing its route first keeps those frames on the foreground surface.
-	focusOnly := !opts.NewSession && strings.TrimSpace(opts.SessionName) == "" && strings.TrimSpace(opts.SessionPath) == ""
-	var target serveSessionEntry
-	if !opts.NewSession {
-		target, err = preflightRemoteSessionTarget(callCtx, client, base, opts)
-		if err != nil {
-			return false, err
-		}
-	}
-
-	pumpCtx, gen, attachPathRevision, err := a.registry.InstallTabAttachPump(ctx, tabID, tab, client, base, token, target.Path, !opts.NewSession)
-	if err != nil {
-		return false, err
-	}
-
-	opened := make(chan error, 1)
-	procutil.GoRemoteTabSafe(&a.registry.Tasks, "remoteTabPump", func() { a.remoteTabPump(pumpCtx, tabID, gen, opened) }, a.panicSink)
-	select {
-	case err = <-opened:
-		if err != nil {
-			a.registry.RetireRemoteTabGeneration(tabID, gen)
-			return false, err
-		}
-	case <-callCtx.Done():
-		a.registry.RetireRemoteTabGeneration(tabID, gen)
-		return false, callCtx.Err()
-	}
-	entered := true
-	if !focusOnly {
-		enterOpts := opts
-		if !opts.NewSession {
-			enterOpts.SessionName, enterOpts.SessionPath, enterOpts.SessionTitle = target.Name, target.Path, target.Title
-		}
-		target, err = enterRemoteSessionTarget(callCtx, client, base, enterOpts)
-		entered = err == nil
-	}
-	if err != nil {
-		// A busy serve refuses session transitions with 409 but retains its
-		// usable current session. Keep the attach so pending work remains visible.
-		if remoteSessionTransitionBusy(err) {
-			log.Printf("[remote] attachRemoteTabServe: enterRemoteSession BUSY (attached to current session) tab=%s err=%v", tabID, err)
-			entered = false
-			target, _ = serveCurrentSession(callCtx, client, base)
-		} else if remoteSessionTakenOver(err) {
-			// A local runtime on the serve host owns the session. Pin the tab to
-			// the requested session as a read-only spectator: the mirror's frames
-			// route here, /history and /status serve the file-backed view, and
-			// the take-back banner drives /reclaim. No serve-frontend transition
-			// ran, but the tab must stay attached to render the mirror.
-			log.Printf("[remote] attachRemoteTabServe: enterRemoteSession TAKEN OVER (read-only spectator) tab=%s session=%q err=%v", tabID, target.Path, err)
-			entered = false
-			if strings.TrimSpace(target.Path) == "" {
-				current, _ := serveCurrentSession(callCtx, client, base)
-				target = current
-			}
-			target.TakenOver = true
-		} else {
-			log.Printf("[remote] attachRemoteTabServe: enterRemoteSession FAILED tab=%s err=%v", tabID, err)
-			a.registry.RetireRemoteTabGeneration(tabID, gen)
-			return false, err
-		}
-	}
-	if !a.registry.CommitTabAttachResponse(tabID, tab, gen, attachPathRevision, target, opts.NewSession) {
-		entered = false
-	}
-	if !a.registry.TabStreamStable(callCtx, tabID, gen) {
-		return false, fmt.Errorf("remote tab %q event stream closed during session attach", tabID)
-	}
-	a.registry.Mu.Lock()
-	if current := a.registry.Tabs[tabID]; current == tab && current.Gen == gen {
-		current.Session.InstanceID = instanceID
-	}
-	a.registry.Mu.Unlock()
-	// A 200 response is only the stream-open barrier. The stream can still die
-	// while /new or /resume is in flight; publish readiness only if its pump has
-	// not already moved this same generation into reconnecting/error.
-	if !a.registry.MarkTabAttached(tabID, gen) {
-		return false, fmt.Errorf("remote tab %q event stream closed during session attach", tabID)
-	}
-	return entered, nil
-}
+// ── tl2083 波3 批5：attach 编排迁 desktopremote/attach.go；tab 命令通道
+// （POST/GET）迁 tab_command.go。内核（Connect/EnsureServer）与 bootstrap/
+// spectator/takeover 域耦合段留 main（Kernel 接缝+跨域登记判据）。
 
 // markRemoteTabSpectatorIfLocalOwned reconciles ownership when a mid-view
 // status/notice needs an authoritative probe, or when an older Serve omitted
@@ -2193,251 +2004,8 @@ func (a *App) publishRemoteTabAttachedReady(tabID string, gen uint64) bool {
 	a.registry.Mu.Unlock()
 	a.emitRemoteEvent(fmt.Sprintf("remote-tab:%s:state", tabID), RemoteTabStateView{State: "ready"})
 	tab.RouteEventMu.Unlock()
-	a.applyPendingRemoteTabOpenSelection(tabID)
+	a.registry.ApplyPendingTabOpenSelection(tabID)
 	return true
-}
-
-// remoteTabPump forwards Serve events for one tab generation. Cancellation,
-// stream death, or a generation mismatch retires the pump.
-func (a *App) remoteTabPump(ctx context.Context, tabID string, gen uint64, opened chan<- error) {
-	signalOpened := func(err error) {
-		if opened == nil {
-			return
-		}
-		select {
-		case opened <- err:
-		default:
-		}
-		opened = nil
-	}
-	a.registry.Mu.Lock()
-	tab := a.registry.Tabs[tabID]
-	var client *http.Client
-	var base string
-	if tab != nil && tab.Gen == gen {
-		client, base = tab.Client, tab.Base
-	}
-	a.registry.Mu.Unlock()
-	if client == nil || base == "" {
-		if opened != nil {
-			opened <- fmt.Errorf("remote tab %q event stream was retired before opening", tabID)
-		}
-		return
-	}
-
-	req, err := http.NewRequestWithContext(ctx, http.MethodGet, serveURL(base, "/events?all=1"), nil)
-	if err != nil {
-		signalOpened(err)
-		a.registry.EmitRemoteTabStateForGeneration(tabID, gen, "error", err.Error())
-		return
-	}
-	req.Header.Set("Accept", "text/event-stream")
-	resp, err := client.Do(req)
-	if err != nil {
-		signalOpened(err)
-		if ctx.Err() == nil {
-			log.Printf("[remote] remoteTabPump: /events DO-FAILED tab=%s err=%v", tabID, err)
-			a.registry.EmitRemoteTabStateForGeneration(tabID, gen, "error", err.Error())
-		}
-		return
-	}
-	defer resp.Body.Close()
-	if resp.StatusCode != http.StatusOK {
-		err = fmt.Errorf("serve /events: status %d", resp.StatusCode)
-		signalOpened(err)
-		log.Printf("[remote] remoteTabPump: /events BAD-STATUS tab=%s status=%d", tabID, resp.StatusCode)
-		a.registry.EmitRemoteTabStateForGeneration(tabID, gen, "error", err.Error())
-		return
-	}
-	signalOpened(nil)
-	scanner := bufio.NewScanner(resp.Body)
-	scanner.Buffer(make([]byte, 64<<10), serveEventMaxBytes)
-	for scanner.Scan() {
-		line := scanner.Text()
-		line = strings.TrimRight(line, "\r\n")
-		if !strings.HasPrefix(line, "data:") {
-			continue // ": ping" keepalives and other SSE fields
-		}
-		frame := strings.TrimSpace(strings.TrimPrefix(line, "data:"))
-		if frame == "" {
-			continue
-		}
-		if !a.registry.TabGenerationCurrent(tabID, gen) {
-			return
-		}
-		kind, framePath, current, reset := probeRemoteTabFrame(frame)
-		if kind == "runtime_state" {
-			a.acceptRemoteRuntimeFrame(tabID, gen, framePath, json.RawMessage(frame))
-			continue
-		}
-		// A takeover notice for the session this tab is viewing flips the
-		// spectator pin live: the entry-time probe only runs when the tab
-		// enters a session, so a mid-view takeover (or its reversal) would
-		// otherwise leave the banner and the composer locked to stale state.
-		if kind == "notice" && framePath != "" &&
-			(strings.Contains(frame, event.NoticeCodeSessionTakenOver) ||
-				strings.Contains(frame, event.NoticeCodeSessionReclaimed)) {
-			procutil.GoRemoteTabSafe(&a.registry.Tasks, "remoteTabTakeoverNoticeProbe", func() {
-				a.probeSpectatorAfterNotice(tabID, gen, client, base, framePath)
-			}, a.panicSink)
-		}
-		if !a.routeRemoteTabWireFrame(tabID, gen, framePath, kind, current, reset) {
-			continue
-		}
-		if a.registry.BufferTabResumeFrame(tabID, gen, framePath, kind, json.RawMessage(frame)) {
-			continue
-		}
-		a.publishRemoteTabFrame(tabID, gen, framePath, kind, json.RawMessage(frame))
-	}
-	if err := scanner.Err(); err != nil {
-		log.Printf("[remote] remoteTabPump: READ-EXIT tab=%s gen=%d err=%v ctxErr=%v", tabID, gen, err, ctx.Err())
-	}
-	// Only the current generation reacts to an unexpected stream death.
-	// Reattach now; the host status hook also retries on connection recovery.
-	if ctx.Err() == nil {
-		if startRetry := a.registry.ReconnectRemoteTabGeneration(tabID, gen); startRetry {
-			log.Printf("[remote] remoteTabPump: DIED tab=%s gen=%d — reattaching", tabID, gen)
-			procutil.GoRemoteTabSafe(&a.registry.Tasks, "remoteTabReattach", func() { a.reattachRemoteTab(tabID) }, a.panicSink)
-		}
-	}
-}
-
-func (a *App) completeRemoteTabTurn(tabID string, gen uint64) {
-	a.registry.Mu.Lock()
-	tab := a.registry.Tabs[tabID]
-	if tab == nil || tab.Gen != gen {
-		a.registry.Mu.Unlock()
-		return
-	}
-	tab.Runtime.Revision++
-	tab.PendingEvents = nil
-	tab.Runtime.Running = false
-	tab.Runtime.TurnStartedAt = 0
-	tab.Runtime.PendingPrompt = false
-	tab.Runtime.CancelRequested = false
-	tab.Runtime.Cancellable = tab.Runtime.BackgroundJobs > 0
-	// A completed turn makes the fresh session non-blank even when the
-	// best-effort /sessions title lookup fails. New Topic must never reuse
-	// a conversation that already has a completed turn.
-	tab.Session.Reset = false
-	meta := remoteTabMetaLocked(tab)
-	a.registry.Mu.Unlock()
-	a.emitRemoteEvent("remote-tab:updated", meta)
-}
-
-func (a *App) recordRemoteTabTurnStarted(tabID string, gen uint64, frame json.RawMessage) {
-	var payload struct {
-		TurnStartedAt int64 `json:"turnStartedAt"`
-	}
-	_ = json.Unmarshal(frame, &payload)
-	if payload.TurnStartedAt <= 0 {
-		payload.TurnStartedAt = time.Now().UnixMilli()
-	}
-	a.registry.Mu.Lock()
-	tab := a.registry.Tabs[tabID]
-	if tab == nil || tab.Gen != gen {
-		a.registry.Mu.Unlock()
-		return
-	}
-	tab.Runtime.Revision++
-	tab.Runtime.Running = true
-	tab.Runtime.TurnStartedAt = payload.TurnStartedAt
-	tab.Runtime.PendingPrompt = false
-	tab.Runtime.CancelRequested = false
-	tab.Runtime.Cancellable = true
-	meta := remoteTabMetaLocked(tab)
-	a.registry.Mu.Unlock()
-	a.emitRemoteEvent("remote-tab:updated", meta)
-}
-
-func (a *App) cacheRemotePendingEvent(tabID string, gen uint64, kind string, frame json.RawMessage) {
-	key := remotePendingEventKey(kind, frame)
-	a.registry.Mu.Lock()
-	tab := a.registry.Tabs[tabID]
-	if tab == nil || tab.Gen != gen {
-		a.registry.Mu.Unlock()
-		return
-	}
-	tab.Runtime.Revision++
-	if tab.PendingEvents == nil {
-		tab.PendingEvents = make(map[string]json.RawMessage)
-	}
-	tab.PendingEvents[key] = append(json.RawMessage(nil), frame...)
-	tab.Runtime.PendingPrompt = true
-	tab.Runtime.Cancellable = true
-	meta := remoteTabMetaLocked(tab)
-	a.registry.Mu.Unlock()
-	a.emitRemoteEvent("remote-tab:updated", meta)
-}
-
-func (a *App) clearRemotePendingEvent(tabID, kind, callID string) {
-	a.registry.Mu.Lock()
-	var meta TabMeta
-	changed := false
-	if tab := a.registry.Tabs[tabID]; tab != nil {
-		tab.Runtime.Revision++
-		delete(tab.PendingEvents, kind+":"+strings.TrimSpace(callID))
-		pending := len(tab.PendingEvents) > 0
-		changed = tab.Runtime.PendingPrompt != pending
-		tab.Runtime.PendingPrompt = pending
-		meta = remoteTabMetaLocked(tab)
-	}
-	a.registry.Mu.Unlock()
-	if changed {
-		a.emitRemoteEvent("remote-tab:updated", meta)
-	}
-}
-
-// expireRemotePendingPromptEvent drops the cached ask/approval panel frame a
-// prompt_closed signal names (任务536). The prompt is gone backend-side, so a
-// reconnecting remote tab must not replay a dead panel whose submissions are
-// refused with "prompt is not pending". The frame carries promptKind ("ask" |
-// "approval" | ...) and the prompt id in promptId/itemId; an unparsable frame
-// clears nothing (fail-safe: a stale cache is the pre-536 behavior).
-func (a *App) expireRemotePendingPromptEvent(tabID string, gen uint64, frame json.RawMessage) {
-	var probe struct {
-		PromptKind string `json:"promptKind"`
-		PromptID   string `json:"promptId"`
-		ItemID     string `json:"itemId"`
-	}
-	_ = json.Unmarshal(frame, &probe)
-	id := strings.TrimSpace(probe.PromptID)
-	if id == "" {
-		id = strings.TrimSpace(probe.ItemID)
-	}
-	if id == "" {
-		return
-	}
-	switch strings.TrimSpace(probe.PromptKind) {
-	case "ask":
-		a.clearRemotePendingEvent(tabID, "ask_request", id)
-	case "approval", "plan", "recovery":
-		a.clearRemotePendingEvent(tabID, "approval_request", id)
-	}
-}
-
-// remoteTabCommandClient resolves a tabID to its live serve client. A tab
-// that has not finished bootstrap, is reconnecting, or has failed is an
-// error, not a silent no-op.
-// remoteTabAdmissionCurrent reports whether the tab still runs the generation
-// a run-admission decision (model-settings revision or legacy skip) was made
-// for. Generation 0 marks an ungated decision; any other replaced generation
-// must be re-admitted so a reconnect's newer Serve never receives an unfenced
-// request that was approved against the retired connection.
-// remoteTabRefFor returns the host+workspace ref when tabID belongs to a
-// remote tab; view builders use it to mark remote-shaped metas.
-func (a *App) remoteTabCurrentModel(tabID string) (string, bool) {
-	if !a.registry.IsTab(tabID) {
-		return "", false
-	}
-	a.registry.Mu.Lock()
-	tab := a.registry.Tabs[tabID]
-	cur := ""
-	if tab != nil {
-		cur = tab.Model
-	}
-	a.registry.Mu.Unlock()
-	return cur, true
 }
 
 // ReclaimRemoteTabSession takes a mirrored session back from the local
@@ -2510,115 +2078,33 @@ func (a *App) ReclaimRemoteTabSession(tabID string) error {
 }
 
 func (a *App) SubmitRemoteTab(tabID, text string) error {
-	for {
-		revision, admittedGen, err := a.ensureRemoteModelSettings(tabID)
-		if err != nil {
-			return err
-		}
-		client, base, expectedPath, err := a.registry.TabCommandTarget(tabID)
-		if err != nil {
-			return err
-		}
-		if !a.registry.TabAdmissionCurrent(tabID, admittedGen) {
-			continue
-		}
-		ctx, cancel := desktopremote.CommandContext(a.bootContext())
-		body, _ := json.Marshal(map[string]string{"input": text})
-		err = servePostForSession(ctx, client, serveURL(base, "/submit"), body, expectedPath, revision)
-		cancel()
-		return err
-	}
+	return a.registry.SubmitTab(tabID, text)
 }
 
 func (a *App) CancelRemoteTab(tabID string) error {
-	client, base, expectedPath, err := a.registry.TabCommandTarget(tabID)
-	if err != nil {
-		return err
-	}
-	ctx, cancel := desktopremote.CommandContext(a.bootContext())
-	defer cancel()
-	return servePostForSession(ctx, client, serveURL(base, "/cancel"), nil, expectedPath)
+	return a.registry.CancelTab(tabID)
 }
 
-// ApproveRemoteTab answers a tool-approval request. Serve takes
-// {id, allow, session, persist}; preserve the same once/session/persistent
-// scopes exposed by the local approval surface.
+// ApproveRemoteTab answers a tool-approval request (scopes preserved in
+// desktopremote.ApproveTab).
 func (a *App) ApproveRemoteTab(tabID, callID, decision string) error {
-	client, base, expectedPath, err := a.registry.TabCommandTarget(tabID)
-	if err != nil {
-		return err
-	}
-	ctx, cancel := desktopremote.CommandContext(a.bootContext())
-	defer cancel()
-	decision = strings.ToLower(strings.TrimSpace(decision))
-	allow, session, persist := false, false, false
-	switch decision {
-	case "allow", "once":
-		allow = true
-	case "session":
-		allow, session = true, true
-	case "persist", "persistent", "project":
-		allow, session, persist = true, true, true
-	case "deny":
-	default:
-		return fmt.Errorf("invalid remote approval decision %q", decision)
-	}
-	body, _ := json.Marshal(map[string]any{"id": callID, "allow": allow, "session": session, "persist": persist})
-	if err := servePostForSession(ctx, client, serveURL(base, "/approve"), body, expectedPath); err != nil {
-		return err
-	}
-	a.clearRemotePendingEvent(tabID, "approval_request", callID)
-	return nil
+	return a.registry.ApproveTab(tabID, callID, decision)
 }
 
 // ResolveRemoteTabPlanDecision preserves the three distinct exit_plan_mode
-// outcomes that the generic approval boolean cannot represent. Revision text
-// travels in the same Serve request so the controller can durably stage it
-// before resolving the approval; a tunnel failure can no longer split the
-// decision from the requested revision.
+// outcomes (semantics in desktopremote.ResolveTabPlanDecision).
 func (a *App) ResolveRemoteTabPlanDecision(tabID, callID, action, feedback string) error {
-	client, base, expectedPath, err := a.registry.TabCommandTarget(tabID)
-	if err != nil {
-		return err
-	}
-	action = strings.ToLower(strings.TrimSpace(action))
-	switch action {
-	case "start_execution", "revise_plan", "exit_plan":
-	default:
-		return fmt.Errorf("invalid remote plan decision %q", action)
-	}
-	ctx, cancel := desktopremote.CommandContext(a.bootContext())
-	defer cancel()
-	body, _ := json.Marshal(map[string]string{"id": callID, "action": action, "feedback": strings.TrimSpace(feedback)})
-	if err := servePostForSession(ctx, client, serveURL(base, "/plan-decision"), body, expectedPath); err != nil {
-		return err
-	}
-	a.clearRemotePendingEvent(tabID, "approval_request", callID)
-	return nil
+	return a.registry.ResolveTabPlanDecision(tabID, callID, action, feedback)
 }
 
-// AnswerRemoteTab preserves the batch ask id at the top level and sends every
-// question's own id/selections in the Serve AskAnswer wire shape.
+// AnswerRemoteTab preserves the batch ask id at the top level (wire shape in
+// desktopremote.AnswerTab).
 func (a *App) AnswerRemoteTab(tabID, callID string, answers []RemoteAskAnswer) error {
-	client, base, expectedPath, err := a.registry.TabCommandTarget(tabID)
-	if err != nil {
-		return err
-	}
-	ctx, cancel := desktopremote.CommandContext(a.bootContext())
-	defer cancel()
-	body, _ := json.Marshal(map[string]any{
-		"id":      callID,
-		"answers": answers,
-	})
-	if err := servePostForSession(ctx, client, serveURL(base, "/answer"), body, expectedPath); err != nil {
-		return err
-	}
-	a.clearRemotePendingEvent(tabID, "ask_request", callID)
-	return nil
+	return a.registry.AnswerTab(tabID, callID, answers)
 }
 
 func (a *App) SubmitRemoteTabExtensionForm(tabID, pluginID, surfaceID string, values map[string]any) error {
-	if err := a.remoteTabPost(tabID, "/extension-form", map[string]any{
+	if err := a.registry.TabPost(tabID, "/extension-form", map[string]any{
 		"pluginId": pluginID, "surfaceId": surfaceID, "values": values,
 	}); err != nil {
 		return err
@@ -2709,7 +2195,7 @@ func (a *App) SetRemoteTabGoal(tabID, goal string) error {
 }
 
 func (a *App) SetRemoteTabQualityFloor(tabID, floor string) error {
-	return a.remoteTabPost(tabID, "/quality-floor", map[string]any{"floor": floor})
+	return a.registry.TabPost(tabID, "/quality-floor", map[string]any{"floor": floor})
 }
 
 func (a *App) RenameRemoteProjectSession(hostID, workspace, name, title string) error {
@@ -2794,135 +2280,6 @@ func (a *App) RenameRemoteProjectSession(hostID, workspace, name, title string) 
 	return nil
 }
 
-func (a *App) resumeRemoteTabSession(tabID, name string) {
-	a.resumeRemoteTabSessionPath(tabID, name, "", "")
-}
-
-func (a *App) resumeRemoteTabSessionPath(tabID, name, sessionPath, sessionTitle string) {
-	a.resumeRemoteTabSessionPathForSelection(tabID, name, sessionPath, sessionTitle, 0)
-}
-
-func (a *App) resumeRemoteTabSessionPathForSelection(tabID, name, sessionPath, sessionTitle string, selectionRevision uint64) bool {
-	return a.resumeRemoteTabSessionPathForOpenSelection(tabID, name, sessionPath, sessionTitle, selectionRevision, nil)
-}
-
-func (a *App) resumeRemoteTabSessionPathForOpenSelection(tabID, name, sessionPath, sessionTitle string, selectionRevision uint64, previous *remoteTabOpenSelection) bool {
-	a.registry.Mu.Lock()
-	tab := a.registry.Tabs[tabID]
-	a.registry.Mu.Unlock()
-	if tab == nil {
-		return true
-	}
-	tab.SessionMu.Lock()
-	defer tab.SessionMu.Unlock()
-	a.registry.Mu.Lock()
-	if a.registry.Tabs[tabID] != tab || (selectionRevision != 0 && tab.SelectionRevision != selectionRevision) {
-		a.registry.Mu.Unlock()
-		return true
-	}
-	if tab.Client == nil || tab.State != "ready" {
-		if tab.State == "connecting" || tab.State == "reconnecting" {
-			// Always defer the selection while connecting: the first click
-			// after a fresh desktop start has selectionRevision 0, which
-			// previously fell through to "return false" — the user's click
-			// was silently dropped because the SSH tunnel wasn't ready yet.
-			requeueRemoteTabOpenSelectionLocked(tab, &remoteTabPendingOpenSelection{
-				Name: strings.TrimSpace(name), Path: strings.TrimSpace(sessionPath), Title: strings.TrimSpace(sessionTitle),
-				Revision: selectionRevision, Deferred: true, IdentityCommitted: true, Previous: previous,
-			})
-			a.registry.Mu.Unlock()
-			return true
-		}
-		a.registry.Mu.Unlock()
-		return false
-	}
-	consumeQueuedRemoteTabOpenSelectionLocked(tab, selectionRevision)
-	client, base, gen := tab.Client, tab.Base, tab.Gen
-	failureRoute := remoteTabProvisionalResume{
-		TargetPath: tab.Routing.CurrentPath, PathRevision: tab.Routing.PathRevision,
-		SelectionRevision: tab.SelectionRevision, PreviousSelection: previous,
-	}
-	a.registry.Mu.Unlock()
-
-	ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
-	defer cancel()
-	var target serveSessionEntry
-	if sessionPath != "" {
-		target = serveSessionEntry{Name: strings.TrimSpace(name), Path: strings.TrimSpace(sessionPath), Title: strings.TrimSpace(sessionTitle)}
-	} else {
-		entries, err := serveSessions(ctx, client, base)
-		if err != nil {
-			return a.completeRemoteTabResumeFailure(tabID, tab, client, gen, failureRoute, fmt.Sprintf("Could not open remote session %q: %v", name, err))
-		}
-		for _, entry := range entries {
-			if entry.Name == name {
-				target = entry
-				break
-			}
-		}
-	}
-	if target.Path != "" {
-		body, _ := json.Marshal(map[string]string{"path": target.Path})
-		// /resume may reattach a controller already producing frames. Route them
-		// before the request returns so the all-session pump does not discard its
-		// handoff output or prompt replay as background work.
-		route := a.registry.BeginTabProvisionalResume(tabID, tab, client, gen, target.Path)
-		route.PreviousSelection = previous
-		mountedPath, err := servePostSessionPath(ctx, client, serveURL(base, "/resume"), body)
-		if err != nil {
-			var statusErr *serveHTTPStatusError
-			if errors.As(err, &statusErr) {
-				message := err.Error()
-				if remoteSessionTransitionBusy(err) {
-					message = "Finish the current turn before switching sessions."
-				}
-				return a.completeRemoteTabResumeFailure(tabID, tab, client, gen, route, message)
-			}
-			// A transport failure is ambiguous: Serve may have committed the
-			// resume before the tunnel lost its response. Query its current route
-			// before deciding whether to commit or restore local state.
-			reconcileCtx, reconcileCancel := context.WithTimeout(context.Background(), 3*time.Second)
-			current, reconcileErr := serveCurrentSession(reconcileCtx, client, base)
-			reconcileCancel()
-			if reconcileErr != nil || current.Path == "" {
-				// Do not publish either transcript from an unconfirmed generation.
-				// A fresh attach resolves Serve's current session before ready.
-				if startRetry := a.registry.ReconnectRemoteTabGeneration(tabID, gen); startRetry {
-					procutil.GoRemoteTabSafe(&a.registry.Tasks, "remoteTabResumeReattach", func() { a.reattachRemoteTab(tabID) }, a.panicSink)
-				}
-				return true
-			}
-			if current.Path != target.Path {
-				return a.reconcileRemoteTabRejectedResume(tabID, tab, client, gen, route, current, err)
-			}
-			if target.Name == "" {
-				target.Name = current.Name
-			}
-			if target.Title == "" {
-				target.Title = current.Title
-			}
-			target.Running = target.Running || current.Running
-			target.TakenOver = current.TakenOver
-		} else {
-			target.TakenOver = strings.TrimSpace(mountedPath) != ""
-		}
-		title := strings.TrimSpace(target.Title)
-		if title == "" {
-			title = name
-		}
-		if !a.commitAndPublishRemoteTabResume(tabID, tab, client, gen, route, target, title) {
-			// A newer route won the publication fence; never restore the older
-			// selection over it. The spectator pin was for the losing route —
-			// drop it so the winning session renders as foreground.
-			a.registry.ClearTabSpectator(tabID, gen)
-			return true
-		}
-		procutil.GoRemoteTabSafe(&a.registry.Tasks, "remoteTabResumeStatus", func() { _, _ = a.RemoteTabStatus(tabID) }, a.panicSink)
-		return true
-	}
-	return a.completeRemoteTabResumeFailure(tabID, tab, client, gen, failureRoute, fmt.Sprintf("remote session %q not found", name))
-}
-
 func (a *App) SetRemoteSessionPinned(hostID, workspace, name string, pinned bool) error {
 	return setRemoteSessionPinned(hostID, workspace, name, pinned)
 }
@@ -2950,44 +2307,8 @@ func (a *App) DeleteRemoteProjectSession(hostID, workspace, name string) error {
 	return servePost(ctx, client, serveURL(base, "/delete-session"), body)
 }
 
-func (a *App) remoteTabPost(tabID, path string, body map[string]any) error {
-	gated := path == "/goal/resume" || path == "/compact" || path == "/summarize"
-	for {
-		revision, admittedGen := "", uint64(0)
-		if gated {
-			var err error
-			revision, admittedGen, err = a.ensureRemoteModelSettings(tabID)
-			if err != nil {
-				return err
-			}
-		}
-		client, base, expectedPath, err := a.registry.TabCommandTarget(tabID)
-		if err != nil {
-			return err
-		}
-		if !a.registry.TabAdmissionCurrent(tabID, admittedGen) {
-			continue
-		}
-		ctx, cancel := desktopremote.CommandContext(a.bootContext())
-		var payload []byte
-		if body != nil {
-			payload, _ = json.Marshal(body)
-		}
-		err = servePostForSession(ctx, client, serveURL(base, path), payload, expectedPath, revision)
-		cancel()
-		return err
-	}
-}
-
-func (a *App) remoteTabGet(tabID, path string) (json.RawMessage, error) {
-	client, base, err := a.registry.TabCommandClient(tabID)
-	if err != nil {
-		return nil, err
-	}
-	ctx, cancel := desktopremote.CommandContext(a.bootContext())
-	defer cancel()
-	return serveGet(ctx, client, serveURL(base, path))
-}
+// ── tl2083 批5：remoteTabPost/remoteTabGet 迁 desktopremote.TabPost/TabGet
+// （BootContext/EnsureRemoteModelSettings hooks 回壳）。
 
 func (a *App) SetRemoteTabModel(tabID, ref string) error {
 	ref = strings.TrimSpace(ref)
@@ -3095,7 +2416,7 @@ func (a *App) remoteTabLocalProxy(tabID string) bool {
 }
 
 func (a *App) remoteServeModelsForTab(tabID, current string) ([]ModelInfo, error) {
-	raw, err := a.remoteTabGet(tabID, "/models")
+	raw, err := a.registry.TabGet(tabID, "/models")
 	if err != nil {
 		return nil, err
 	}
@@ -3123,19 +2444,19 @@ func (a *App) remoteServeModelsForTab(tabID, current string) ([]ModelInfo, error
 }
 
 func (a *App) SetRemoteTabEffort(tabID, level string) error {
-	return a.remoteTabPost(tabID, "/effort", map[string]any{"level": level})
+	return a.registry.TabPost(tabID, "/effort", map[string]any{"level": level})
 }
 
 func (a *App) PauseRemoteTabGoal(tabID string) error {
-	return a.remoteTabPost(tabID, "/goal/pause", nil)
+	return a.registry.TabPost(tabID, "/goal/pause", nil)
 }
 
 func (a *App) ResumeRemoteTabGoal(tabID string) error {
-	return a.remoteTabPost(tabID, "/goal/resume", nil)
+	return a.registry.TabPost(tabID, "/goal/resume", nil)
 }
 
 func (a *App) CancelRemoteTabJobs(tabID string, jobIDs []string) error {
-	return a.remoteTabPost(tabID, "/jobs/cancel", map[string]any{"ids": jobIDs})
+	return a.registry.TabPost(tabID, "/jobs/cancel", map[string]any{"ids": jobIDs})
 }
 
 func (a *App) SteerRemoteTab(tabID, input string) error {
@@ -3143,23 +2464,23 @@ func (a *App) SteerRemoteTab(tabID, input string) error {
 	if input == "" {
 		return fmt.Errorf("guidance is required")
 	}
-	return a.remoteTabPost(tabID, "/inbox/items", map[string]any{"input": input, "intent": "steer"})
+	return a.registry.TabPost(tabID, "/inbox/items", map[string]any{"input": input, "intent": "steer"})
 }
 
 func (a *App) CompactRemoteTab(tabID, instructions string) error {
-	return a.remoteTabPost(tabID, "/compact", map[string]any{"instructions": strings.TrimSpace(instructions)})
+	return a.registry.TabPost(tabID, "/compact", map[string]any{"instructions": strings.TrimSpace(instructions)})
 }
 
 func (a *App) ReplayRemoteTabPrompts(tabID string) (json.RawMessage, error) {
-	return a.remoteTabGet(tabID, "/pending-prompts")
+	return a.registry.TabGet(tabID, "/pending-prompts")
 }
 
 func (a *App) ForkRemoteTab(tabID string, turn int, name string) error {
-	return a.remoteTabPost(tabID, "/fork", map[string]any{"turn": turn, "name": name})
+	return a.registry.TabPost(tabID, "/fork", map[string]any{"turn": turn, "name": name})
 }
 
 func (a *App) SummarizeRemoteTab(tabID string, turn int, mode string) error {
-	return a.remoteTabPost(tabID, "/summarize", map[string]any{"turn": turn, "mode": mode})
+	return a.registry.TabPost(tabID, "/summarize", map[string]any{"turn": turn, "mode": mode})
 }
 
 func (a *App) refreshRemoteTabTitle(tabID string) {
@@ -3277,438 +2598,29 @@ func (a *App) applyRemoteTabTitleOverride(tabID string, tab *remoteTab, client *
 	}
 }
 
+// ── tl2083 批6：命令体（submit/cancel/approve/plan/answer）与会话轮换
+// （/new、/clear）迁 desktopremote（tab_command.go）；壳只委托。
+
 func (a *App) resetRemoteTabSession(tabID string) error {
-	return a.rotateRemoteTabSession(tabID, "/new")
+	return a.registry.RotateTabSession(tabID, "/new")
 }
 
 // ClearRemoteTabSession clears the active remote transcript through Serve's
 // dedicated session-rotation endpoint. It intentionally bypasses /submit so
 // the frontend does not create an optimistic conversational turn for /clear.
 func (a *App) ClearRemoteTabSession(tabID string) error {
-	return a.rotateRemoteTabSession(tabID, "/clear")
+	return a.registry.RotateTabSession(tabID, "/clear")
 }
 
-func (a *App) rotateRemoteTabSession(tabID, path string) error {
-	a.registry.Mu.Lock()
-	tab := a.registry.Tabs[tabID]
-	if tab == nil {
-		a.registry.Mu.Unlock()
-		return fmt.Errorf("remote tab %q is not connected", tabID)
-	}
-	a.registry.Mu.Unlock()
-	tab.SessionMu.Lock()
-	defer tab.SessionMu.Unlock()
-	a.registry.Mu.Lock()
-	if a.registry.Tabs[tabID] != tab {
-		a.registry.Mu.Unlock()
-		return fmt.Errorf("remote tab %q closed while starting a new session", tabID)
-	}
-	if tab.Client == nil {
-		if path != "/new" {
-			a.registry.Mu.Unlock()
-			return fmt.Errorf("remote tab %q is not connected", tabID)
-		}
-		tab.Session.NewSession = true
-		tab.Session.Name = ""
-		tab.Session.Path = ""
-		if tab.Routing.CurrentPath != "" {
-			tab.Routing.CurrentPath = ""
-			tab.Routing.PathRevision++
-		}
-		tab.Routing.Revision++
-		a.registry.Mu.Unlock()
-		return nil
-	}
-	client, base := tab.Client, tab.Base
-	requestPath := tab.Routing.CurrentPath
-	requestPathRevision := tab.Routing.PathRevision
-	a.registry.Mu.Unlock()
 
-	ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
-	defer cancel()
-	rotatedPath, err := servePostSessionPathForSession(ctx, client, serveURL(base, path), nil, requestPath)
-	if err != nil {
-		// Session rotation can be rejected while the current remote turn is active.
-		// That does not invalidate the attached session or its event pump, so
-		// return an action error while leaving the tab ready and observable.
-		return err
-	}
-	target := serveSessionEntry{Path: rotatedPath, Current: true}
-	title := a.localizedDefaultTopicTitle()
-	tab.RouteEventMu.Lock()
-	defer tab.RouteEventMu.Unlock()
-	a.registry.Mu.Lock()
-	if a.registry.Tabs[tabID] != tab || tab.Client != client {
-		a.registry.Mu.Unlock()
-		return fmt.Errorf("remote tab %q changed while starting a new session", tabID)
-	}
-	if tab.Routing.PathRevision != requestPathRevision || tab.Routing.CurrentPath != requestPath {
-		alreadyAdopted := tab.Routing.CurrentPath == target.Path
-		a.registry.Mu.Unlock()
-		if alreadyAdopted {
-			a.saveTabsFromRemote()
-		}
-		// A session_changed frame won the race. Its foreground identity is newer
-		// than this HTTP response, even when a second rotation already moved on.
-		return nil
-	}
-	tab.TopicTitle = title
-	tab.Session.Reset = true
-	tab.Session.NewSession = true
-	tab.Session.Name = target.Name
-	tab.Session.Path = target.Path
-	tab.Routing.CurrentPath = target.Path
-	tab.Routing.PathRevision++
-	tab.Routing.Revision++
-	tab.PendingEvents = nil
-	tab.Runtime.Revision++
-	tab.Runtime.Running = false
-	tab.Runtime.TurnStartedAt = 0
-	tab.Runtime.PendingPrompt = false
-	tab.Runtime.BackgroundJobs = 0
-	tab.Runtime.CancelRequested = false
-	tab.Runtime.Cancellable = false
-	meta := remoteTabMetaLocked(tab)
-	a.registry.Mu.Unlock()
-	a.emitRemoteEvent("remote-tab:updated", meta)
-	a.saveTabsFromRemote()
-	a.registry.EmitRemoteTabStateLocked(tab, "ready", "")
-	return nil
-}
-
-func (a *App) publishRemoteTabFrame(tabID string, gen uint64, sessionPath, kind string, frame json.RawMessage) bool {
-	return a.publishRemoteTabFrameForRoute(tabID, nil, nil, gen, sessionPath, false, kind, frame)
-}
-
-// publishRemoteTabFrameForRoute holds the tab's route/event boundary from the
-// final route validation through frontend publication. A concurrent adoption
-// therefore publishes its barrier wholly before or after the validated frame.
-func (a *App) publishRemoteTabFrameForRoute(tabID string, expectedTab *remoteTab, expectedClient *http.Client, gen uint64, sessionPath string, requireRehydrating bool, kind string, frame json.RawMessage) bool {
-	a.registry.Mu.Lock()
-	tab := a.registry.Tabs[tabID]
-	a.registry.Mu.Unlock()
-	if tab == nil {
-		return false
-	}
-	tab.RouteEventMu.Lock()
-	defer tab.RouteEventMu.Unlock()
-	return a.publishRemoteTabFrameForRouteLocked(tabID, tab, expectedTab, expectedClient, gen, sessionPath, requireRehydrating, kind, frame)
-}
-
-// publishRemoteTabFrameForRouteLocked publishes while tab.RouteEventMu is held.
-func (a *App) publishRemoteTabFrameForRouteLocked(tabID string, tab, expectedTab *remoteTab, expectedClient *http.Client, gen uint64, sessionPath string, requireRehydrating bool, kind string, frame json.RawMessage) bool {
-	a.registry.Mu.Lock()
-	current := a.registry.Tabs[tabID]
-	valid := current == tab && current.Gen == gen &&
-		(expectedTab == nil || current == expectedTab) &&
-		(expectedClient == nil || current.Client == expectedClient) &&
-		(sessionPath == "" || current.Routing.CurrentPath == sessionPath) &&
-		(!requireRehydrating || current.Routing.RehydratingPath == sessionPath)
-	a.registry.Mu.Unlock()
-	if !valid {
-		return false
-	}
-	refreshRuntime := false
-	switch kind {
-	case "turn_started":
-		a.recordRemoteTabTurnStarted(tabID, gen, frame)
-		refreshRuntime = true
-	case "approval_request", "ask_request":
-		a.cacheRemotePendingEvent(tabID, gen, kind, frame)
-		refreshRuntime = true
-	case "extension_surface":
-		refreshRuntime = a.registry.CacheRemotePendingExtensionForm(tabID, gen, frame)
-	case "turn_done":
-		a.completeRemoteTabTurn(tabID, gen)
-	case "prompt_closed":
-		// 任务536: the prompt is gone backend-side (cancel/timeout/refusal), so
-		// the cached panel frame must not survive a reconnect replay — a remote
-		// tab would otherwise re-show a dead ask/approval panel whose every
-		// submission is refused with "prompt is not pending".
-		a.expireRemotePendingPromptEvent(tabID, gen, frame)
-	}
-	a.emitRemoteEvent(fmt.Sprintf("remote-tab:%s:event", tabID), frame)
-	if refreshRuntime {
-		procutil.GoRemoteTabSafe(&a.registry.Tasks, "remoteTabRuntimeStatus", func() { _, _ = a.RemoteTabStatus(tabID) }, a.panicSink)
-	}
-	if kind == "turn_done" {
-		// Capture the durable session name immediately, closing the window
-		// where a replacement Serve could otherwise lose a just-finished
-		// conversation before the slower generated-title refresh runs.
-		procutil.GoRemoteTabSafe(&a.registry.Tasks, "remoteTabTitle", func() {
-			_, _ = a.RemoteTabStatus(tabID)
-			// The serve generates the session title from the finished
-			// conversation; pick it up shortly after the turn settles.
-			time.Sleep(1500 * time.Millisecond)
-			a.refreshRemoteTabTitle(tabID)
-		}, a.panicSink)
-	}
-	return true
-}
-
-// routeRemoteTabFrame tracks background runtime without leaking its frames
-// into the foreground reducer. Untagged frames remain legacy-compatible.
-func (a *App) routeRemoteTabFrame(tabID string, gen uint64, sessionPath, kind string) bool {
-	a.registry.Mu.Lock()
-	tab := a.registry.Tabs[tabID]
-	if tab == nil || tab.Gen != gen {
-		a.registry.Mu.Unlock()
-		return false
-	}
-	if tab.Routing.Running == nil {
-		tab.Routing.Running = map[string]bool{}
-	}
-	changed := false
-	if sessionPath != "" {
-		switch kind {
-		case "turn_started":
-			tab.Routing.Revision++
-			changed = !tab.Routing.Running[sessionPath]
-			tab.Routing.Running[sessionPath] = true
-		case "turn_done":
-			tab.Routing.Revision++
-			changed = tab.Routing.Running[sessionPath]
-			tab.Routing.Running[sessionPath] = false
-		}
-	}
-	foreground := sessionPath == "" || tab.Routing.CurrentPath != "" && sessionPath == tab.Routing.CurrentPath
-	_, knownBackground := tab.Routing.Running[sessionPath]
-	// A detached turn can finish while background jobs remain. Its later notice
-	// makes /sessions authoritative again, so refresh project-tree rows without
-	// forwarding that background notice to the foreground reducer.
-	backgroundChanged := !foreground && (changed || kind == "turn_done" || kind == "notice" && knownBackground)
-	meta := remoteTabMetaLocked(tab)
-	a.registry.Mu.Unlock()
-	if backgroundChanged {
-		a.emitRemoteEvent("remote-tab:updated", meta)
-	}
-	return foreground
-}
-
-// adoptRemoteTabFrameCurrent consumes Serve's publication-time foreground
-// marker. Unlike the running cache, this marker follows switches initiated by
-// other HTTP clients and slash/recovery path changes while a tab stays open.
-func (a *App) adoptRemoteTabFrameCurrent(tabID string, gen uint64, sessionPath string, reset bool) {
-	if sessionPath == "" {
-		return
-	}
-	a.registry.Mu.Lock()
-	tab := a.registry.Tabs[tabID]
-	a.registry.Mu.Unlock()
-	if tab == nil {
-		return
-	}
-	tab.RouteEventMu.Lock()
-	defer tab.RouteEventMu.Unlock()
-	resetTitle := ""
-	if reset {
-		resetTitle = a.localizedDefaultTopicTitle()
-	}
-	a.registry.Mu.Lock()
-	current := a.registry.Tabs[tabID]
-	if current != tab || current.Gen != gen {
-		a.registry.Mu.Unlock()
-		return
-	}
-	// A spectator watches the session it explicitly selected; the serve's
-	// foreground keeps emitting current markers for other sessions, and
-	// adopting one silently re-routes the tab while the spectator banner
-	// (takenOver) stays pinned to the old session — reclaim and submit then
-	// target a session the tab is not displaying.
-	if sessionPath != current.Routing.CurrentPath && current.Session.TakenOver {
-		a.registry.Mu.Unlock()
-		return
-	}
-	if !adoptRemoteTabSessionPathLocked(current, sessionPath) {
-		a.registry.Mu.Unlock()
-		return
-	}
-	if reset {
-		current.Session.Name = ""
-		current.Session.NewSession = true
-		current.Session.Reset = true
-		current.TopicTitle = resetTitle
-	} else {
-		// The routing marker has no title. Stop displaying the previous
-		// session's title while the authoritative /sessions row is fetched.
-		current.TopicTitle = remoteWorkspaceName(current.Ref.Workspace)
-	}
-	meta := remoteTabMetaLocked(current)
-	ready := current.State == "ready"
-	a.registry.Mu.Unlock()
-	a.emitRemoteEvent("remote-tab:updated", meta)
-	if !reset {
-		procutil.GoRemoteTabSafe(&a.registry.Tasks, "remoteTabAdoptedTitle", func() { a.refreshRemoteTabTitle(tabID) }, a.panicSink)
-	}
-	if ready {
-		// The frontend treats ready -> ready as a new surface generation. Emit it
-		// before the triggering frame is forwarded so that frame is buffered until
-		// the newly current session snapshot replaces the old transcript.
-		a.emitRemoteEvent(fmt.Sprintf("remote-tab:%s:state", tabID), RemoteTabStateView{State: "ready"})
-	}
-}
-
-// remoteTabFramePathUnknown distinguishes a possible foreground recovery or
-// slash-command rotation from a path already observed as background work.
-func (a *App) reconcileRemoteTabFramePath(tabID string, gen uint64, sessionPath string) bool {
-	if _, err := a.RemoteTabStatus(tabID); err != nil {
-		return false
-	}
-	a.registry.Mu.Lock()
-	tab := a.registry.Tabs[tabID]
-	if tab == nil || tab.Gen != gen {
-		a.registry.Mu.Unlock()
-		return false
-	}
-	if tab.Routing.CurrentPath == sessionPath {
-		a.registry.Mu.Unlock()
-		return true
-	}
-	// The authoritative status confirmed another foreground path. Remember
-	// this tag as background so a lossy detached stream does not synchronously
-	// fetch /status for every later token or notice from the same session.
-	if tab.Routing.Running == nil {
-		tab.Routing.Running = map[string]bool{}
-	}
-	var refresh *TabMeta
-	if _, known := tab.Routing.Running[sessionPath]; !known {
-		tab.Routing.Running[sessionPath] = false
-		tab.Routing.Revision++
-		meta := remoteTabMetaLocked(tab)
-		refresh = &meta
-	}
-	a.registry.Mu.Unlock()
-	if refresh != nil {
-		a.emitRemoteEvent("remote-tab:updated", *refresh)
-	}
-	return false
-}
-
-func (a *App) routeRemoteTabFrameReconciled(tabID string, gen uint64, sessionPath, kind string) bool {
-	pathUnknown := a.registry.TabFramePathUnknown(tabID, gen, sessionPath, kind)
-	if a.routeRemoteTabFrame(tabID, gen, sessionPath, kind) {
-		return true
-	}
-	return pathUnknown && a.reconcileRemoteTabFramePath(tabID, gen, sessionPath) &&
-		a.routeRemoteTabFrame(tabID, gen, sessionPath, kind)
-}
-
-func (a *App) routeRemoteTabWireFrame(tabID string, gen uint64, sessionPath, kind string, current, reset bool) bool {
-	if current {
-		a.adoptRemoteTabFrameCurrent(tabID, gen, sessionPath, reset)
-	}
-	return a.routeRemoteTabFrameReconciled(tabID, gen, sessionPath, kind)
-}
+// ── tl2083 波3 批4：frame 发布/路由链与 turn 记录段、SSE 泵迁入
+// desktopremote（turn_record.go/frame_publish.go/pump.go）。main 侧能力经
+// Hooks 回壳：RemoteTabStatusProbe（绑定面 RemoteTabStatus）、
+// AcceptRemoteRuntimeFrame（runtime 投影编排）、ProbeSpectatorOwnership、
+// ReattachTab——装配双点 NewApp+测试 helper。
 
 // applyPendingRemoteTabOpenSelection commits only the newest deferred intent
 // once the shell reaches ready, then uses the normal transition path.
-func (a *App) applyPendingRemoteTabOpenSelection(tabID string) {
-	a.tabSelectionMu.Lock()
-	defer a.tabSelectionMu.Unlock()
-	a.registry.Mu.Lock()
-	tab := a.registry.Tabs[tabID]
-	a.registry.Mu.Unlock()
-	if tab == nil {
-		return
-	}
-	tab.RouteEventMu.Lock()
-	a.registry.Mu.Lock()
-	current := a.registry.Tabs[tabID]
-	if current != tab || current.State != "ready" || current.PendingSelection == nil || !current.PendingSelection.Deferred {
-		a.registry.Mu.Unlock()
-		tab.RouteEventMu.Unlock()
-		return
-	}
-	selection := current.PendingSelection
-	current.PendingSelection = nil
-	if selection.Revision == 0 {
-		current.SelectionRevision++
-		selection.Revision = current.SelectionRevision
-	} else if current.SelectionRevision != selection.Revision {
-		a.registry.Mu.Unlock()
-		tab.RouteEventMu.Unlock()
-		return
-	}
-	if selection.NewSession {
-		// Recheck the authoritative state at application time. The tab may have
-		// earned content while the shell was reconnecting, so reuseBlank from
-		// registration is only a snapshot and cannot discard this newer intent.
-		reuseCurrentBlank := current.Session.Reset
-		a.registry.Mu.Unlock()
-		tab.RouteEventMu.Unlock()
-		if reuseCurrentBlank {
-			return
-		}
-		if err := a.resetRemoteTabSession(tabID); err != nil {
-			a.registry.EmitRemoteTabState(tabID, "ready", err.Error())
-		}
-		return
-	}
-	previous := selection.Previous
-	identityChanged := !selection.IdentityCommitted
-	if previous == nil {
-		previous = &remoteTabOpenSelection{
-			Session: current.Session, TopicTitle: current.TopicTitle,
-			CurrentPath: current.Routing.CurrentPath,
-			Pending:     cloneRemotePendingEvents(current.PendingEvents), Runtime: current.Runtime,
-			Revision: selection.Revision,
-		}
-	}
-	if identityChanged {
-		current.Session.NewSession = false
-		current.Session.Name = selection.Name
-		current.Session.Path = selection.Path
-		if selection.Title != "" {
-			current.TopicTitle = selection.Title
-		}
-		if selection.Path != "" {
-			commitRemoteTabAttachRoute(current, selection.Path, false)
-		}
-	}
-	selection.Deferred = false
-	selection.IdentityCommitted = true
-	selection.Previous = previous
-	current.PendingSelection = selection
-	current.Err = ""
-	meta := remoteTabMetaLocked(current)
-	a.registry.Mu.Unlock()
-	tab.RouteEventMu.Unlock()
-
-	if identityChanged {
-		a.emitRemoteEvent("remote-tab:updated", meta)
-		a.saveTabsFromRemote()
-	}
-	a.resumeRemoteTabOpenAsync(tabID, selection.Name, selection.Path, selection.Title, previous)
-}
-
-func (a *App) resumeRemoteTabOpenAsync(tabID, name, sessionPath, sessionTitle string, selection *remoteTabOpenSelection) {
-	revision := uint64(0)
-	if selection != nil {
-		if selection.Revision == 0 {
-			a.registry.Mu.Lock()
-			if current := a.registry.Tabs[tabID]; current != nil {
-				selection.Revision = current.SelectionRevision
-			}
-			a.registry.Mu.Unlock()
-		}
-		revision = selection.Revision
-	}
-	procutil.GoRemoteTabSafe(&a.registry.Tasks, "remoteTabResume", func() {
-		a.registry.Mu.Lock()
-		tab := a.registry.Tabs[tabID]
-		a.registry.Mu.Unlock()
-		if tab == nil {
-			return
-		}
-		func() {
-			tab.SelectionMu.Lock()
-			defer tab.SelectionMu.Unlock()
-			a.resumeRemoteTabSessionPathForOpenSelection(tabID, name, sessionPath, sessionTitle, revision, selection)
-		}()
-		a.applyPendingRemoteTabOpenSelection(tabID)
-	}, a.panicSink)
-}
-
 // saveTabsFromRemote snapshots local state before joining it with the remote
 // registry. Callers must not hold remoteTabMu.
 func (a *App) saveTabsFromRemote() {
@@ -4099,7 +3011,7 @@ func (a *App) reattachRemoteTabOnce(tabID string) bool {
 	tab.RouteEventMu.Unlock()
 
 	opened := make(chan error, 1)
-	procutil.GoRemoteTabSafe(&a.registry.Tasks, "remoteTabPump", func() { a.remoteTabPump(pumpCtx, tabID, gen, opened) }, a.panicSink)
+	procutil.GoRemoteTabSafe(&a.registry.Tasks, "remoteTabPump", func() { a.registry.RemoteTabPump(pumpCtx, tabID, gen, opened) }, a.panicSink)
 	select {
 	case err := <-opened:
 		if err != nil {
@@ -4133,157 +3045,23 @@ func (a *App) reattachRemoteTabOnce(tabID string) bool {
 		a.registry.RetireRemoteTabGeneration(tabID, gen)
 		return false
 	}
-	procutil.GoRemoteTabSafe(&a.registry.Tasks, "remoteTabDeferredSelection", func() { a.applyPendingRemoteTabOpenSelection(tabID) }, a.panicSink)
+	procutil.GoRemoteTabSafe(&a.registry.Tasks, "remoteTabDeferredSelection", func() { a.registry.ApplyPendingTabOpenSelection(tabID) }, a.panicSink)
 	return true
 }
 
 // A rejection is one publication transaction: observers of its error must
 // already see the restored identity. The route fence also prevents a newer
 // selection or authoritative frame from being overwritten by the old failure.
-func (a *App) completeRemoteTabResumeFailure(tabID string, tab *remoteTab, client *http.Client, gen uint64, route remoteTabProvisionalResume, message string) bool {
-	tab.RouteEventMu.Lock()
-	defer tab.RouteEventMu.Unlock()
-	a.registry.Mu.Lock()
-	current := a.registry.Tabs[tabID]
-	if current != tab || current.Client != client || current.Gen != gen || current.State != "ready" ||
-		current.SelectionRevision != route.SelectionRevision || current.Routing.CurrentPath != route.TargetPath ||
-		route.Active && (current.Routing.RehydratingPath != route.TargetPath || current.Routing.PathRevision != route.PathRevision+1) ||
-		!route.Active && current.Routing.PathRevision != route.PathRevision ||
-		route.PreviousSelection != nil && current.SelectionRevision != route.PreviousSelection.Revision {
-		a.registry.Mu.Unlock()
-		return true
-	}
-	if route.PreviousSelection != nil {
-		restoreRemoteTabOpenSelectionLocked(current, route.PreviousSelection)
-	} else if route.Active {
-		restoreRemoteTabProvisionalRouteLocked(current, route)
-	}
-	current.Err = message
-	meta := remoteTabMetaLocked(current)
-	a.registry.Mu.Unlock()
-	if route.PreviousSelection != nil {
-		a.emitRemoteEvent("remote-tab:updated", meta)
-		a.saveTabsFromRemote()
-	}
-	a.emitRemoteEvent(fmt.Sprintf("remote-tab:%s:state", tabID), RemoteTabStateView{State: "ready", Error: message})
-	return false
-}
-
 // reconcileRemoteTabRejectedResume installs the route Serve reports after an
 // ambiguous transport failure. The common unchanged case restores the exact
 // preflight snapshot; an externally changed route drops controller-local state
 // and publishes the authoritative identity behind a new ready barrier. It
 // commits rejection and any pre-open restoration before publishing its error.
-func (a *App) reconcileRemoteTabRejectedResume(tabID string, tab *remoteTab, client *http.Client, gen uint64, route remoteTabProvisionalResume, authoritative serveSessionEntry, resumeErr error) bool {
-	authoritative.Path = strings.TrimSpace(authoritative.Path)
-	if authoritative.Path == route.PreviousPath || route.PreviousSelection != nil && authoritative.Path == route.PreviousSelection.CurrentPath {
-		return a.completeRemoteTabResumeFailure(tabID, tab, client, gen, route, resumeErr.Error())
-	}
-	tab.RouteEventMu.Lock()
-	defer tab.RouteEventMu.Unlock()
-	a.registry.Mu.Lock()
-	current := a.registry.Tabs[tabID]
-	if current != tab || current.Client != client || current.Gen != gen || current.State != "ready" ||
-		current.SelectionRevision != route.SelectionRevision ||
-		current.Routing.CurrentPath != route.TargetPath ||
-		route.Active && current.Routing.RehydratingPath != route.TargetPath ||
-		!route.Active && current.Routing.PathRevision != route.PathRevision {
-		a.registry.Mu.Unlock()
-		return true
-	}
-	if !adoptRemoteTabSessionPathLocked(current, authoritative.Path) {
-		current.Routing.RehydratingPath = ""
-		current.Routing.RehydratingFrames = nil
-	}
-	current.Session.Name = strings.TrimSpace(authoritative.Name)
-	current.Session.Path = authoritative.Path
-	current.Session.TakenOver = authoritative.TakenOver
-	current.Session.NewSession = false
-	current.Session.Reset = false
-	current.Runtime.Running = authoritative.Running || current.Routing.Running[authoritative.Path]
-	current.Runtime.Cancellable = current.Runtime.Running
-	title := strings.TrimSpace(authoritative.Title)
-	if title == "" {
-		title = strings.TrimSpace(authoritative.Name)
-	}
-	if title == "" {
-		title = remoteWorkspaceName(current.Ref.Workspace)
-	}
-	current.TopicTitle = title
-	meta := remoteTabMetaLocked(current)
-	a.registry.Mu.Unlock()
-	a.emitRemoteEvent("remote-tab:updated", meta)
-	a.saveTabsFromRemote()
-	a.registry.TransitionRemoteTabStateLocked(tab, gen, "ready", "ready", resumeErr.Error())
-	// The probed third path is Serve-authoritative. The generic open-selection
-	// rollback must not replace it with the preflight route.
-	return true
-}
-
 // commitAndPublishRemoteTabResume keeps the successful HTTP commit, metadata
 // publication, and ready/replay handoff in the same route epoch. Without this
 // fence a newer session_changed adoption could publish between those steps and
 // then be overwritten by the older resume metadata.
-func (a *App) commitAndPublishRemoteTabResume(tabID string, tab *remoteTab, client *http.Client, gen uint64, route remoteTabProvisionalResume, target serveSessionEntry, title string) bool {
-	tab.RouteEventMu.Lock()
-	defer tab.RouteEventMu.Unlock()
-	meta, committed := a.registry.CommitTabResume(tabID, tab, client, gen, route, target, title)
-	if !committed {
-		return false
-	}
-	a.emitRemoteEvent("remote-tab:updated", meta)
-	a.saveTabsFromRemote()
-	// Frames received while /resume was in flight were held behind the
-	// provisional route. Rehydrate the committed session before replaying its
-	// retained prompts or later live output.
-	a.publishRemoteTabResumeReadyLocked(tabID, tab, client, gen, route)
-	return true
-}
-
-func (a *App) publishRemoteTabResumeReady(tabID string, tab *remoteTab, client *http.Client, gen uint64, route remoteTabProvisionalResume) {
-	// Keep the ready barrier and the complete buffered drain in one ordered
-	// route-publication epoch. A later session adoption waits until every frame
-	// from this snapshot is visible, then publishes its own ready barrier.
-	tab.RouteEventMu.Lock()
-	defer tab.RouteEventMu.Unlock()
-	a.publishRemoteTabResumeReadyLocked(tabID, tab, client, gen, route)
-}
-
 // publishRemoteTabResumeReadyLocked publishes while tab.RouteEventMu is held.
-func (a *App) publishRemoteTabResumeReadyLocked(tabID string, tab *remoteTab, client *http.Client, gen uint64, route remoteTabProvisionalResume) {
-	if !a.registry.TransitionRemoteTabStateLocked(tab, gen, "ready", "ready", "") {
-		return
-	}
-	for {
-		a.registry.Mu.Lock()
-		current := a.registry.Tabs[tabID]
-		if current != tab || current.Client != client || current.Gen != gen || current.Routing.RehydratingPath != route.TargetPath {
-			a.registry.Mu.Unlock()
-			return
-		}
-		frames := current.Routing.RehydratingFrames
-		current.Routing.RehydratingFrames = nil
-		if len(frames) == 0 {
-			// Clearing the path under the same lock that producers use closes the
-			// replay/live race: a later frame either joined this drain or observes
-			// the committed live route after every older frame was published.
-			current.Routing.RehydratingPath = ""
-			a.registry.Mu.Unlock()
-			return
-		}
-		a.registry.Mu.Unlock()
-		for _, frame := range frames {
-			kind, path, _, _ := probeRemoteTabFrame(string(frame))
-			if path != "" && path != route.TargetPath {
-				return
-			}
-			if !a.publishRemoteTabFrameForRouteLocked(tabID, tab, tab, client, gen, route.TargetPath, true, kind, frame) {
-				return
-			}
-		}
-	}
-}
-
 // RemoteTabSnapshot merges the serve's GET members in parallel. Only
 // /history is required; the optional members degrade to absent on failure.
 func (a *App) RemoteTabSnapshot(tabID string) (RemoteTabSnapshot, error) {

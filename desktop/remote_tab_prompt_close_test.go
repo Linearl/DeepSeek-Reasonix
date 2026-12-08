@@ -22,7 +22,7 @@ func TestExpireRemotePendingPromptEventClearsCachedPanel(t *testing.T) {
 	a.registry.Mu.Unlock()
 
 	// ask 关闭信号（promptId 形态）：只清 ask 缓存，approval 缓存保留。
-	a.expireRemotePendingPromptEvent(meta.ID, 1, json.RawMessage(`{"kind":"prompt_closed","promptKind":"ask","promptId":"3"}`))
+	a.registry.ExpireRemotePendingPromptEvent(meta.ID, 1, json.RawMessage(`{"kind":"prompt_closed","promptKind":"ask","promptId":"3"}`))
 	a.registry.Mu.Lock()
 	tab := a.registry.Tabs[meta.ID]
 	_, askLeft := tab.PendingEvents["ask_request:3"]
@@ -41,7 +41,7 @@ func TestExpireRemotePendingPromptEventClearsCachedPanel(t *testing.T) {
 
 	// approval 关闭信号（itemId 形态 + promptKind=approval）：清掉最后一个，
 	// pendingPrompt 随之归零。
-	a.expireRemotePendingPromptEvent(meta.ID, 1, json.RawMessage(`{"kind":"prompt_closed","promptKind":"approval","itemId":"5"}`))
+	a.registry.ExpireRemotePendingPromptEvent(meta.ID, 1, json.RawMessage(`{"kind":"prompt_closed","promptKind":"approval","itemId":"5"}`))
 	a.registry.Mu.Lock()
 	pending := len(a.registry.Tabs[meta.ID].PendingEvents)
 	prompt = a.registry.Tabs[meta.ID].Runtime.PendingPrompt
@@ -54,7 +54,7 @@ func TestExpireRemotePendingPromptEventClearsCachedPanel(t *testing.T) {
 	}
 
 	// 缺 id/缺 kind 的坏帧是 fail-safe 无操作（保持 536 前行为）。
-	a.expireRemotePendingPromptEvent(meta.ID, 1, json.RawMessage(`{"kind":"prompt_closed"}`))
+	a.registry.ExpireRemotePendingPromptEvent(meta.ID, 1, json.RawMessage(`{"kind":"prompt_closed"}`))
 	a.registry.Mu.Lock()
 	pending = len(a.registry.Tabs[meta.ID].PendingEvents)
 	a.registry.Mu.Unlock()

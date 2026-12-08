@@ -60,7 +60,7 @@ func TestRemoteResumeFailurePathsPublishOneRestoredSnapshot(t *testing.T) {
 			if kind == "listing" || kind == "notfound" {
 				path = ""
 			}
-			a.resumeRemoteTabSessionPathForOpenSelection(tab.Id, "target", path, "Target", 9, previous)
+			a.registry.ResumeTabSessionPathForOpenSelection(tab.Id, "target", path, "Target", 9, previous)
 			if failures != 1 {
 				t.Fatalf("failure publications = %d, want 1", failures)
 			}
@@ -85,7 +85,7 @@ func TestRemoteRejectedResumePreservesProbedAuthoritativeSelection(t *testing.T)
 	}
 	route := a.registry.BeginTabProvisionalResume(tab.Id, tab, client, tab.Gen, targetPath)
 	route.PreviousSelection = previous
-	handled := a.reconcileRemoteTabRejectedResume(
+	handled := a.registry.ReconcileTabRejectedResume(
 		tab.Id, tab, client, tab.Gen, route,
 		serveSessionEntry{Name: "authoritative", Path: authoritativePath, Title: "Authoritative"},
 		errors.New("resume response lost"),
