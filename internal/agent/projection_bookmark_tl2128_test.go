@@ -431,6 +431,56 @@ func TestTl2128RecoveryRefusesWithoutValidBookmark(t *testing.T) {
 	}
 }
 
+// 验收1 补面（恢复保全链）：body=[sys][full][note(kind=range)] 链形态失配时，
+// 重建体保留整条摘要链（笔记段覆盖不丢），锚点=最新全量摘要。
+func TestTl2128RecoveryKeepsWholeSummaryChain(t *testing.T) {
+	canonical := []provider.Message{
+		{Role: provider.RoleSystem, Content: "sys"},
+		userTurn("A old raw"),
+		assistantTurn("B old raw"),
+		userTurn("C live"),
+	}
+	body := []provider.Message{
+		{Role: provider.RoleSystem, Content: "sys"},
+		formatSummaryMessage(SummaryKindFull, "baseline digest"),
+		formatSummaryMessage(SummaryKindRange, "- ranged note #5"),
+		provider.Message{Role: provider.RoleUser, Origin: provider.MessageOriginHost,
+			Content: sessioncontext.Build(sessioncontext.Sections{Environment: "env"}).Content},
+	}
+	a := New(nil, tool.NewRegistry(), &Session{Messages: append([]provider.Message(nil), canonical...)}, Options{}, event.Discard)
+	canonicalSnap, _ := a.sess.conversation.snapshotMessagesVersion()
+	st := CompactionState{
+		SchemaVersion:  compactionStateSchemaCurrent,
+		PromptCacheKey: promptCacheKey("workspace", BranchID("p"), "provider/model"),
+		Projection: ContextProjection{
+			Messages:          body,
+			ProjectionVersion: 1,
+			CoveredCount:      3,
+			CoveredPrefixHash: "deadbeefdeadbeefdeadbeefdeadbeef",
+		},
+	}
+	rec, ok := a.recoverBookmarkProjection(st, canonicalSnap)
+	if !ok {
+		t.Fatal("chain body must recover")
+	}
+	// 重建体 = [sys] + 摘要链两条（full+range 都在）+ canonical[3:] 一条。
+	if len(rec.Projection.Messages) != 4 {
+		t.Fatalf("recovered body = %d messages, want 4 ([sys, full, note, C] — 摘要链不得丢笔记段)", len(rec.Projection.Messages))
+	}
+	if got := explicitSummaryKind(rec.Projection.Messages[1]); got != SummaryKindFull {
+		t.Fatalf("chain slot 1 must stay the full anchor, got %q", got)
+	}
+	if got := explicitSummaryKind(rec.Projection.Messages[2]); got != SummaryKindRange {
+		t.Fatalf("chain slot 2 must keep the range note, got %q", got)
+	}
+	if !strings.Contains(UserMessageText(rec.Projection.Messages[3]), "C live") {
+		t.Fatalf("chain slot 3 must be the live tail, got %q", UserMessageText(rec.Projection.Messages[3]))
+	}
+	if rec.Projection.CoveredCount != len(canonicalSnap) {
+		t.Fatalf("recovered covered = %d, want %d", rec.Projection.CoveredCount, len(canonicalSnap))
+	}
+}
+
 // 验收3（写入面回归）：新产出摘要/笔记各带 kind 且值正确——全量道写 full、
 // ranges 道写 range、显式工具 mid-view 道按结构标 range。
 func TestTl2128WritersStampCorrectKinds(t *testing.T) {
