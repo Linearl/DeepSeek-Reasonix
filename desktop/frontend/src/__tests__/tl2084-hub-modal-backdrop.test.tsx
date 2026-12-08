@@ -148,13 +148,13 @@ await act(async () => { await new Promise((r) => setTimeout(r, 0)); });
     "the overlay z uses --z-overlay-backdrop (1300) — below the panel, above the app content");
   assert.match(bdRule, /--scrim-color/, "the overlay dims via --scrim-color (visible dimming, modal-backdrop recipe)");
 
-  // 面板规则：居中（inset:0+margin:auto，无 transform）+ 收窄 860；旧左下锚必须消失。
+  // 面板规则：居中（inset:0+margin:auto，无 transform）+ tl2097 ⑥ 对齐任务面板宽度 min(1180px, 96vw)；旧左下锚必须消失。
   const panelRule = ruleBody(".collab-hub-panel {");
   assert.match(panelRule, /inset:\s*0/, "the panel is centered via inset:0");
   assert.match(panelRule, /margin:\s*auto/, "the panel is centered via margin:auto");
   assert.doesNotMatch(panelRule, /transform/, "no transform — fixed descendants keep their containing block");
-  assert.match(panelRule, /width:\s*min\(860px,\s*calc\(100vw - 96px\)\)/,
-    "the panel narrows to 860px (1280→67%、1920→45%，两种窗口宽度下都明显小于主区)");
+  assert.match(panelRule, /width:\s*min\(1180px,\s*96vw\)/,
+    "the panel matches the task-panel width min(1180px, 96vw) per tl2097 ⑥ while staying centered");
   assert.doesNotMatch(panelRule, /left:\s*12px/, "the old left:12px floating anchor must NOT come back (破坏即红)");
   assert.doesNotMatch(panelRule, /bottom:\s*56px/, "the old bottom:56px floating anchor must NOT come back (破坏即红)");
 
