@@ -50,6 +50,11 @@ var sessionReset = map[string]bool{
 	// conversation — an old episode's round numbers must not ride into the new
 	// lineage's first compaction.
 	"compactionSessionPass": true,
+	// tl2105: the conversation-epoch sentinel belongs to the replaced lineage's
+	// stale-detection episode — reset bumps it (Add(1), not Store(0)) so any
+	// in-flight pass armed on the old epoch fail-fasts at its next request
+	// boundary instead of riding into the new lineage.
+	"conversationEpoch": true,
 	// 任务719: a new conversation starts unbounded — the cached tail view
 	// belongs to the replaced lineage's degraded window.
 	"tailView": true,
