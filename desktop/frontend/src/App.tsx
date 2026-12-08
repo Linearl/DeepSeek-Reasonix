@@ -100,6 +100,7 @@ import { applyLabFlags, applyTabPermissionIndicator, labFlagEnabled, onLabFlagsC
 import { useToast } from "./lib/toast";
 import { useGoalActionHandler } from "./lib/goalAction";
 import { clearWailsResizeEdge, useWailsResizeFix } from "./lib/useWailsResizeFix";
+import { bindCoalescedWindowResize } from "./lib/rafBatch";
 import { formatDayLabel, formatTimestampMs } from "./lib/messageTimestamp";
 import { asArray } from "./lib/array";
 import { activeLeaseBlockedTab, createBoundedRefreshCoordinator, sameTabMetaLists, shouldRefreshTabMetaForEvent, TAB_META_MAX_IN_FLIGHT } from "./lib/tabMetaRefresh";
@@ -1940,14 +1941,10 @@ export default function App() {
     });
   }, [closeTransientOverlays]);
   useEffect(() => {
-    if (typeof window === "undefined") return;
-    const onResize = () => {
-      setViewportWidth(window.innerWidth);
-      setViewportHeight(window.innerHeight);
-    };
-    window.addEventListener("resize", onResize);
-    return () => window.removeEventListener("resize", onResize);
-  }, []);
+    // tl2118 面 2：拖窗缩放 window.resize 走 rAF 帧级合流 + 值相等守卫，
+    // 消除逐像素直调 setViewportWidth/Height 引发的 8,084 行 App 根全树重协调。
+    return bindCoalescedWindowResize(setViewportWidth, setViewportHeight);
+  }, [setViewportHeight, setViewportWidth]);
 
   const [pendingPlanRevisionsByTab, setPendingPlanRevisionsByTab] = useState<Record<string, string>>({});
   // The hook owns both halves; App.tsx previously kept a local copy of the state and
