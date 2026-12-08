@@ -205,7 +205,7 @@ function messageDate(value?: number): Date | null {
 // lib/messageFold.ts so light consumers (task 446) can reuse it without
 // pulling this module's full graph; re-exported here to keep the 436 surface
 // (and its integrity anchors) where callers already expect it.
-import { COLLAB_MSG_FOLD_LINE_THRESHOLD, USER_MSG_FOLD_LINE_THRESHOLD, estimateUserMessageLines, firstDisplayLine } from "../lib/messageFold";
+import { COLLAB_MSG_FOLD_LINE_THRESHOLD, USER_MSG_FOLD_LINE_THRESHOLD, estimateUserMessageLines, firstDisplayLine, shouldFoldLongMessage } from "../lib/messageFold";
 // 任务1012: 消息时间补日期（同日 HH:mm / 跨天 MM-DD HH:mm / 跨年 YYYY-MM-DD
 // HH:mm）。分档与拼接规则与协作聊天面共用一份（lib/messageTimestamp.ts），
 // 此处只负责把消息发送时刻与渲染时刻（useTick 的 now）喂进去。
@@ -308,14 +308,28 @@ export const UserMessage = memo(function UserMessage({
   const [foldExpanded, setFoldExpanded] = useState(false);
   const foldActive = foldCandidate && !foldExpanded;
   // 任务 705: with the lab switch on, an over-long cross-session message
-  // collapses into a summary bar (sender + first line + expand toggle). Off
-  // (default) = the card renders exactly as before; display-only either way.
+  // collapses into a summary bar EARLY (8 estimated lines instead of 14).
+  // tl2125: the switch no longer gates folding itself — the universal floor
+  // below folds ANY provider past the shared 14-line threshold, so off
+  // (default) now folds at the floor instead of rendering in full
+  // (用户拍板通用口径「任意来源长消息一律可折叠」).
   const collabAutoFold = useCollabDisplayStore((state) => state.autoFold);
   const collabFoldCandidate =
     isCollabSource && collabAutoFold && estimateUserMessageLines(displayText) >= COLLAB_MSG_FOLD_LINE_THRESHOLD;
+  // tl2125: universal long-text floor for the im-source card — any provider
+  // (collab/lark/weixin/feishu) folds past the shared 14-line threshold
+  // (shouldFoldLongMessage, messageFold.ts 单一真相源). A merged-shaped
+  // delivery body cardifies through MergedMessageBody instead (tl2108
+  // presentation, default-folded on mount — the 20261209 06:37 现场: a collab
+  // 回信 carrying [合并消息 ×2] rendered full text because this face had no
+  // fold rail at all) and skips the summary bar so a body never wears two
+  // folds at once.
+  const imMerged = useMemo(() => (imSource ? parseMergedMessage(imSource.text) : null), [imSource]);
+  const imFoldFloorCandidate = !imMerged && shouldFoldLongMessage(displayText);
+  const imFoldCandidate = imFoldFloorCandidate || collabFoldCandidate;
   const [collabFoldExpanded, setCollabFoldExpanded] = useState(false);
-  const collabFoldActive = collabFoldCandidate && !collabFoldExpanded;
-  const collabPreviewLine = useMemo(() => (collabFoldCandidate ? firstDisplayLine(displayText) : ""), [collabFoldCandidate, displayText]);
+  const imFoldActive = imFoldCandidate && !collabFoldExpanded;
+  const imPreviewLine = useMemo(() => (imFoldCandidate ? firstDisplayLine(displayText) : ""), [imFoldCandidate, displayText]);
   // Task 234: upstream renamed the parsed list to `parsedAttachments` (its
   // render half moved into MessageAttachments); the edit-state draft seeds
   // from the same list.
@@ -595,12 +609,21 @@ export const UserMessage = memo(function UserMessage({
               <span>{t("msg.fromIm", { source: sourceLabel })}</span>
             </div>
             {displayText && (
-              collabFoldActive ? (
+              imMerged ? (
+                /* tl2125: 合并形投递正文在卡内走 tl2108 同款合并折叠卡（758
+                    one-text-one-presentation——与用户行 face 同一标题栏/分段
+                    展开）。MergedMessageBody 挂载即折叠（useState(false)），
+                    到达首帧 = 折叠标题栏，绝无全文直出帧。 */
+                <div className="im-source-card__text">
+                  <MergedMessageBody merged={imMerged} />
+                </div>
+              ) : imFoldActive ? (
                 // 任务 705: summary bar — sender + first line + expand toggle.
                 // The full body stays in context and reappears on expand.
+                // tl2125: gated by the universal floor OR the 705 early-fold.
                 <div className="im-source-card__text im-source-card__text--folded">
                   {imSource.sender && <span className="im-source-card__fold-sender">{collabLabel(imSource.sender)}</span>}
-                  <span className="im-source-card__preview">{collabPreviewLine}</span>
+                  <span className="im-source-card__preview">{imPreviewLine}</span>
                   <button
                     type="button"
                     className="im-source-card__fold-toggle"
@@ -618,7 +641,7 @@ export const UserMessage = memo(function UserMessage({
                       no-badge 时 InvocationRichText 原样返回文本，DOM 不变；
                       705 折叠态的摘要条预览行保持纯文本（折叠摘要不徽章）。 */}
                   <InvocationRichText text={displayText} />
-                  {collabFoldCandidate && collabFoldExpanded && (
+                  {imFoldCandidate && collabFoldExpanded && (
                     <button
                       type="button"
                       className="im-source-card__fold-toggle"

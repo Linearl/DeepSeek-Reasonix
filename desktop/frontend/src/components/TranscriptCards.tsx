@@ -40,7 +40,7 @@ import { formatTokens } from "../lib/format";
 // 任务811: steer 卡复用 705 的折叠门（同一开关/阈值/首行预览），让 ↪ notice
 // 实体与 user row 实体折叠行为一致。
 import { useCollabDisplayStore } from "../store/collabDisplay";
-import { COLLAB_MSG_FOLD_LINE_THRESHOLD, estimateUserMessageLines, firstDisplayLine } from "../lib/messageFold";
+import { COLLAB_MSG_FOLD_LINE_THRESHOLD, USER_MSG_FOLD_LINE_THRESHOLD, estimateUserMessageLines, firstDisplayLine, shouldFoldLongMessage } from "../lib/messageFold";
 import { ProcessCompactIcon, ProcessPhaseIcon } from "./ProcessCard";
 import { useTranscriptUserResizeIntent } from "./TranscriptLayoutIntentContext";
 import { useTick } from "../lib/workStatus";
@@ -101,7 +101,18 @@ function SteerCollabCard({ source, foldable = true }: { source: CollabImSourceMe
   const collabLabel = useCollabLabel();
   const autoFold = useCollabDisplayStore((state) => state.autoFold);
   const [foldExpanded, setFoldExpanded] = useState(false);
-  const foldCandidate = foldable && autoFold && estimateUserMessageLines(source.text) >= COLLAB_MSG_FOLD_LINE_THRESHOLD;
+  // tl2125: 合并形投递正文在卡内走 tl2108 同款合并折叠卡（与 Message.tsx
+  // imSource face 同一呈现——MergedMessageBody 挂载即折叠，到达首帧=标题栏），
+  // 不吃摘要条底门（一个正文不穿两件折叠）。
+  const merged = useMemo(() => parseMergedMessage(source.text), [source.text]);
+  // tl2125: universal floor（14 估算行，任意来源常开）+ 705 早折叠（8 估算行，
+  // 开关开启时）双门——与用户行 im-source 卡同构。foldable=false（723 deferred
+  // 用户显式点开）保留任务811 的不二次折叠契约，对两门同时生效。
+  const foldCandidate =
+    foldable &&
+    !merged &&
+    (shouldFoldLongMessage(source.text, USER_MSG_FOLD_LINE_THRESHOLD) ||
+      (autoFold && estimateUserMessageLines(source.text) >= COLLAB_MSG_FOLD_LINE_THRESHOLD));
   const foldActive = foldCandidate && !foldExpanded;
   const previewLine = foldActive ? firstDisplayLine(source.text) : "";
   return (
@@ -111,7 +122,13 @@ function SteerCollabCard({ source, foldable = true }: { source: CollabImSourceMe
         <span>{t("msg.fromIm", { source: t("msg.fromCollab") })}</span>
         <span className="im-source-card__steer-mark" title={t("transcript.steer")} aria-hidden="true">↪</span>
       </div>
-      {source.text && (foldActive ? (
+      {source.text && (merged ? (
+        /* tl2125: 合并形正文 → tl2108 合并折叠卡（758 one-text-one-presentation
+            扩展到 ↪ 面的跨会话卡内）。 */
+        <div className="im-source-card__text">
+          <MergedMessageBody merged={merged} />
+        </div>
+      ) : foldActive ? (
         // 任务811: 折叠态与 user-row 卡同款摘要条（发件人 chip + 首行 + 展开）。
         <div className="im-source-card__text im-source-card__text--folded">
           {source.sender && <span className="im-source-card__fold-sender">{collabLabel(source.sender)}</span>}
@@ -245,12 +262,19 @@ function SteerGuidanceBody({ body, className, asCardBottom = false, renderCopy =
 export function SteerCard({ id, text, deferred = false, createdAt }: { id: string; text: string; deferred?: boolean; createdAt?: number }) {
   const t = useT();
   const [expanded, setExpanded] = useState(false);
+  // tl2125: 普通引导长文接 clamp 折叠（14 估算行底门，Task 436 同形态同阈值：
+  // 内容留在 DOM、视觉 200px 截断+渐隐+展开钮）。合并/collab 形各走专用轨
+  // （MergedMessageBody / SteerCollabCard）不在此列；723 deferred 展开态不
+  // 二次折叠（任务811 显式意图优先）。
+  const [bodyFoldExpanded, setBodyFoldExpanded] = useState(false);
   const body = text.startsWith(STEER_NOTICE_PREFIX) ? text.slice(STEER_NOTICE_PREFIX.length) : text;
   const collab = useMemo(() => collabAsImSource(body), [body]);
   // tl2108: a merged body folds into the 合并消息 ×N title bar on BOTH faces.
   // Deferred-expanded stays plain on purpose (任务811 precedent: the user
   // explicitly opened the placeholder — explicit intent is not re-folded).
   const merged = useMemo(() => (collab ? null : parseMergedMessage(body)), [body, collab]);
+  const bodyFoldCandidate = !deferred && !collab && !merged && shouldFoldLongMessage(body, USER_MSG_FOLD_LINE_THRESHOLD);
+  const bodyFoldActive = bodyFoldCandidate && !bodyFoldExpanded;
   if (!deferred) {
     if (collab) {
       return (
@@ -273,8 +297,29 @@ export function SteerCard({ id, text, deferred = false, createdAt }: { id: strin
           {merged ? (
             <MergedMessageBody merged={merged} />
           ) : (
-            /* 任务1066: 正文剥除 @引用 + 图片缩略图（1091 起与文字上下分离、并排横排）。 */
-            <SteerGuidanceBody body={body} renderCopy={false} />
+            <>
+              {/* 任务1066: 正文剥除 @引用 + 图片缩略图（1091 起与文字上下分离、
+                  并排横排）。tl2125: 长引导文接 clamp 折叠容器（data-msg-fold
+                  契约与用户行一致），折叠态内容留在 DOM 仅视觉截断。 */}
+              <div
+                className={bodyFoldActive ? "msg-fold msg-fold--clamped" : "msg-fold"}
+                data-msg-fold={bodyFoldActive ? "clamped" : "open"}
+              >
+                <SteerGuidanceBody body={body} renderCopy={false} />
+              </div>
+              {bodyFoldCandidate && (
+                <button
+                  className="msg-fold__toggle"
+                  type="button"
+                  data-transcript-selection-ignore
+                  aria-expanded={bodyFoldExpanded}
+                  onClick={() => setBodyFoldExpanded((value) => !value)}
+                >
+                  <ChevronDown size={13} className={bodyFoldExpanded ? "msg-fold__chevron msg-fold__chevron--open" : "msg-fold__chevron"} />
+                  <span>{bodyFoldExpanded ? t("msg.foldCollapse") : t("msg.foldExpand")}</span>
+                </button>
+              )}
+            </>
           )}
         </div>
         {/* 任务998：入队时刻走 1012 三档（同日只显时分，宽度冲击最小）。
@@ -381,6 +426,12 @@ export function NoticeCard({ item, onAction, onAccept, onOpenVerification, onUnd
   const resultKey = result ? `${result.turnId ?? ""}:${result.checkpointTurn ?? ""}:${result.receipt?.diff?.id ?? ""}` : "";
   const [expandedKey, setExpandedKey] = useState<string | null>(null);
   const resultExpanded = Boolean(result) && expandedKey === resultKey;
+  // tl2125: unapplied_steer notice 体接 clamp 折叠（14 估算行底门）——与 steer
+  // 气泡同一引导文本同一折叠口径（任务1066 共用 SteerGuidanceBody 的呈现一致
+  // 性延伸到折叠轨）；短文 DOM 不变（仅多一层无样式 msg-fold 容器）。
+  const [noticeFoldExpanded, setNoticeFoldExpanded] = useState(false);
+  const noticeFoldCandidate = item.code === "unapplied_steer" && shouldFoldLongMessage(item.text, USER_MSG_FOLD_LINE_THRESHOLD);
+  const noticeFoldActive = noticeFoldCandidate && !noticeFoldExpanded;
   const showActions = Boolean((item.action && onAction) || onAccept || showVerification);
   const turn = result?.checkpointTurn;
   const actionsRow = showActions ? (
@@ -442,7 +493,24 @@ export function NoticeCard({ item, onAction, onAccept, onOpenVerification, onUnd
                 任务1091: 文字与附件上下分离（图片并排横排）；复制按钮保留卡片内右下（notice 块无独立 meta 行，1091 气泡/展开态按钮移出卡片不波及此处）。 */}
             {item.code === "unapplied_steer" ? (
               <div className="notice-line__body notice-line__body--unapplied-steer">
-                <SteerGuidanceBody body={item.text} className="notice-line__text-body" asCardBottom />
+                <div
+                  className={noticeFoldActive ? "msg-fold msg-fold--clamped" : "msg-fold"}
+                  data-msg-fold={noticeFoldActive ? "clamped" : "open"}
+                >
+                  <SteerGuidanceBody body={item.text} className="notice-line__text-body" asCardBottom />
+                </div>
+                {noticeFoldCandidate && (
+                  <button
+                    className="msg-fold__toggle"
+                    type="button"
+                    data-transcript-selection-ignore
+                    aria-expanded={noticeFoldExpanded}
+                    onClick={() => setNoticeFoldExpanded((value) => !value)}
+                  >
+                    <ChevronDown size={13} className={noticeFoldExpanded ? "msg-fold__chevron msg-fold__chevron--open" : "msg-fold__chevron"} />
+                    <span>{noticeFoldExpanded ? t("msg.foldCollapse") : t("msg.foldExpand")}</span>
+                  </button>
+                )}
               </div>
             ) : (
               <div className="notice-line__body">{item.text}</div>

@@ -9,6 +9,9 @@
 //     id，单行 preview 分支剥掉 hop 尾与时间尾后正文不再是时间戳残片；
 //  B. steer 卡折叠统一：与 user row 卡同一开关/阈值——开=长消息折叠+可展开，
 //     关=全文直渲；723 deferred 展开不再二次折叠；
+//     tl2125 修订：通用底门（14 估算行，任意来源常开，用户拍板「任意来源长
+//     消息一律可折叠」）接管「永不折叠」缺口——开关关 + ≥14 行仍折叠（B4）；
+//     开关保留的残余语义 = collab 面提前到 8 行早折叠（B6 用 10 行样本钉）；
 //  C. reconcile 气泡取全文：preview 气泡经 ReadInboxItem 升级为全文，读失败
 //     降级保留 preview。
 
@@ -264,13 +267,26 @@ async function main() {
   await renderSteer(`↪ ${SAMPLE_NOTIFICATION}`, false);
   ok(host.querySelector(".im-source-card__text--folded") !== null, "B3 换线通知全文同样折叠");
 
-  // 开关关 = 现状全量展示（705 铁律 2）。
+  // tl2125: 开关关 ≠ 永不折叠——SAMPLE_RECEIPT（20 估算行）由通用底门折叠。
   await setFold(undefined);
   freshRoot();
   await renderSteer(`↪ ${SAMPLE_RECEIPT}`, false);
-  ok(host.querySelector(".im-source-card__text--folded") === null, "B4 开关关: 不折叠");
-  ok((host.textContent ?? "").includes("五步转线清单"), "B4 开关关: 全文直渲");
-  ok(host.querySelectorAll(".im-source-card__fold-toggle").length === 0, "B4 开关关: 无折叠控件");
+  ok(host.querySelector(".im-source-card__text--folded") !== null, "B4 tl2125 底门: 开关关，20 行回执仍折叠");
+  ok((host.textContent ?? "").includes("五步转线清单") === false, "B4 tl2125 底门: 全文不再直渲");
+  ok(host.querySelectorAll(".im-source-card__fold-toggle").length === 1, "B4 tl2125 底门: 折叠控件存在");
+
+  // B6 (tl2125): 10 估算行（≥8 <14）——开关关=不折叠（底门未到），开关开=8 行
+  // 早折叠。钉 705 开关在底门时代的残余语义，防「开关彻底失义」漂移。
+  const SAMPLE_MID = Array.from({ length: 10 }, (_, i) => `第 ${i + 1} 行短内容 line`).join("\n");
+  const MID_DELIVERY = `${"[跨会话消息]"} 来自 contact_id=${FROM_ID} → 发至 contact_id=${TO_ID}\n${SAMPLE_MID}`;
+  freshRoot();
+  await renderSteer(`↪ ${MID_DELIVERY}`, false);
+  ok(host.querySelector(".im-source-card__text--folded") === null, "B6 开关关: 10 行样本不折叠（底门 14 未到）");
+  ok((host.textContent ?? "").includes("第 5 行短内容"), "B6 开关关: 全文直渲");
+  await setFold(true);
+  freshRoot();
+  await renderSteer(`↪ ${MID_DELIVERY}`, false);
+  ok(host.querySelector(".im-source-card__text--folded") !== null, "B6 开关开: 10 行样本折叠（8 行早折叠语义保留）");
 
   // 723 deferred 占位：展开后的卡片不再二次折叠（用户已显式点开）。
   await setFold(true);
