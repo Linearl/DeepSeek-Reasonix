@@ -1,7 +1,6 @@
-import { useEffect, useRef, useState, type ReactNode } from "react";
+import { lazy, Suspense, useEffect, useRef, useState, type ReactNode } from "react";
 import { Activity, CircleDollarSign, CircleGauge, Database, FileOutput, Folder, Gauge, GitBranch, HardDrive, Layers, Percent, PieChart, Puzzle, RefreshCw, Repeat, RotateCw, Server, Settings, Square, Timer, Unplug, Wallet, Zap, CircleAlert } from "lucide-react";
 import { AnchoredPopover } from "./AnchoredPopover";
-import { McpFailureAdvicePopover } from "./McpFailureAdvicePopover";
 import { RemoteConnectionErrorDialog } from "./RemoteConnectionErrorDialog";
 import { Tooltip } from "./Tooltip";
 import { cacheHitPercentTone, cacheHitRatePercent, formatCacheHitRate, resolveContextDisplayMetrics } from "../lib/contextPanelUtils";
@@ -19,6 +18,10 @@ import type { ExtensionStatusEntry } from "../lib/useController";
 import { type BackgroundRuntimeView, type BalanceInfo, type ContextInfo, type JobView, type RemoteConnectionStatus, type RemoteHostView, type UsageSourceStats, type WireUsage } from "../lib/types";
 import { useMcpStatusStore } from "../store/mcpStatus";
 import { useRemoteStore } from "../store/remote";
+
+const LazyMcpFailureAdvicePopover = lazy(() =>
+  import("./McpFailureAdvicePopover").then((m) => ({ default: m.McpFailureAdvicePopover })),
+);
 
 type StatusBarLabelStyle = "icon" | "text";
 
@@ -707,13 +710,17 @@ function McpStatusBarItem({ summary, onOpen }: { summary: McpStatusSummary & { s
             <b>{t("status.mcpFailed", { count: summary.failed })}</b>
           </button>
         </Tooltip>
-        <McpFailureAdvicePopover
-          open={adviceOpen}
-          anchorRef={adviceAnchorRef}
-          onClose={() => setAdviceOpen(false)}
-          servers={failedServers}
-          onOpenManager={onOpen}
-        />
+        {adviceOpen && (
+          <Suspense fallback={null}>
+            <LazyMcpFailureAdvicePopover
+              open={adviceOpen}
+              anchorRef={adviceAnchorRef}
+              onClose={() => setAdviceOpen(false)}
+              servers={failedServers}
+              onOpenManager={onOpen}
+            />
+          </Suspense>
+        )}
       </>
     );
   }

@@ -123,12 +123,16 @@ console.log("\nmcp failure advice: level 1 — the chip display is unchanged");
 }
 
 console.log("\nmcp failure advice: level 2 — chip click opens the advice popover");
+await import("../components/McpFailureAdvicePopover");
 
 {
   let opened = false;
   await act(async () => { useMcpStatusStore.setState({ servers: [server({ name: "a", status: "failed", error: "boom" })] }); });
   await renderChip(() => { opened = true; });
-  await act(async () => { failedButton()?.click(); });
+  await act(async () => {
+    failedButton()?.click();
+    await new Promise((resolve) => setTimeout(resolve, 10));
+  });
   const popover = advicePopover();
   ok(popover != null, "chip click opens the advice popover");
   ok(popover?.getAttribute("role") === null && popover?.querySelector("[role='dialog']") != null, "popover hosts a dialog section");
@@ -144,9 +148,15 @@ console.log("\nmcp failure advice: level 2 — chip click opens the advice popov
   await settle();
   ok(advicePopover() == null, "opening the manager closes the advice popover");
 
-  await act(async () => { failedButton()?.click(); });
+  await act(async () => {
+    failedButton()?.click();
+    await new Promise((resolve) => setTimeout(resolve, 10));
+  });
   ok(advicePopover() != null, "chip click reopens the advice popover");
-  await act(async () => { failedButton()?.click(); });
+  await act(async () => {
+    failedButton()?.click();
+    await new Promise((resolve) => setTimeout(resolve, 10));
+  });
   await settle();
   ok(advicePopover() == null, "clicking the chip again toggles the advice popover closed");
 }
@@ -156,7 +166,10 @@ console.log("\nmcp failure advice: level 3 — error details one hop below");
 {
   await act(async () => { useMcpStatusStore.setState({ servers: [server({ name: "net", status: "failed", error: "dial tcp: connect ECONNREFUSED 127.0.0.1:8080" })] }); });
   await renderChip();
-  await act(async () => { failedButton()?.click(); });
+  await act(async () => {
+    failedButton()?.click();
+    await new Promise((resolve) => setTimeout(resolve, 10));
+  });
   const popover = advicePopover();
   ok(popover?.textContent?.includes("Connection failure") === true, "network failure shows the connection-failure kind label");
   ok(popover?.textContent?.includes("Check the network and proxy") === true, "network failure shows the mapped suggestion");
@@ -193,7 +206,10 @@ console.log("\nmcp failure advice: mapping — all five kinds render their own a
   });
   const html = await renderChip();
   ok(html.includes("MCP failed 5"), "chip counts all five failures");
-  await act(async () => { failedButton()?.click(); });
+  await act(async () => {
+    failedButton()?.click();
+    await new Promise((resolve) => setTimeout(resolve, 10));
+  });
   const popover = advicePopover();
   ok(popover?.querySelector("[aria-label='MCP failure advice (5)']") != null, "advice title carries the full count");
   const text = popover?.textContent ?? "";
@@ -219,7 +235,10 @@ console.log("\nmcp failure advice: zero-change pins on the pre-existing display"
 
   await act(async () => { useMcpStatusStore.setState({ servers: [server({ name: "a", status: "failed" })] }); });
   await renderChip();
-  await act(async () => { failedButton()?.click(); });
+  await act(async () => {
+    failedButton()?.click();
+    await new Promise((resolve) => setTimeout(resolve, 10));
+  });
   ok(advicePopover() != null, "popover open before the fleet settles");
   await act(async () => { useMcpStatusStore.setState({ servers: [server({ name: "a" })] }); });
   await renderChip();

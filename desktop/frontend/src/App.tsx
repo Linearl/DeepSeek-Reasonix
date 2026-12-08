@@ -2,8 +2,9 @@ import { ManagementSurface } from "./components/ManagementSurface";
 import { useConfirmDialog } from "./components/ConfirmDialog";
 import { RewindPreflightList } from "./components/RewindPreflightList";
 import { registerRewindPreflightPresenter } from "./lib/rewindPreflight";
-import { VersionSwitchDialog, type VersionEntry } from "./components/VersionSwitchDialog";
-import { ForkNoticeDialog } from "./components/ForkNoticeDialog";
+import type { VersionEntry } from "./components/VersionSwitchDialog";
+const VersionSwitchDialog = lazy(() => import("./components/VersionSwitchDialog").then((m) => ({ default: m.VersionSwitchDialog })));
+const ForkNoticeDialog = lazy(() => import("./components/ForkNoticeDialog").then((m) => ({ default: m.ForkNoticeDialog })));
 import type { ForkNoticeState } from "./lib/bridge";
 import { batchClosePolicy } from "./lib/tabClosePolicy";
 import { useManagementWorkspace } from "./lib/useManagementWorkspace";
@@ -85,8 +86,8 @@ import { runExportLogs, type ExportLogsRunState } from "./lib/exportLogs";
 import { WorkflowPanelBoundary } from "./components/WorkflowPanelBoundary";
 // tl1456：资源管理器面板（命令面板 → 工具与诊断）。直接 import——组件轻
 //（无图表库/无独立 store），不值得为一次 palette 入口切 lazy chunk。
-import { ResourcePanel } from "./components/ResourcePanel";
-import { TasklistPanel } from "./components/TasklistPanel";
+const ResourcePanel = lazy(() => import("./components/ResourcePanel").then((m) => ({ default: m.ResourcePanel })));
+const TasklistPanel = lazy(() => import("./components/TasklistPanel").then((m) => ({ default: m.TasklistPanel })));
 // tl 1101：命令面板分组后仍沿用两条既有 lab 门控插条（task 505 / 任务 686）——
 // flag 关 = 原数组逐字节不变，flag 开 = 在「重载运行时」后插入对应入口。
 import { insertSessionWallEntry } from "./lib/sessionWall";
@@ -121,10 +122,30 @@ import { DecisionAckRow } from "./components/DecisionAckRow";
 // 任务 856 ①：信件/群聊两面板的挂载与入口合一进 CollabHubPanel；App 侧仅
 // 保留未读徽标 hook（320 遗留 #1 接线）。设置页副入口仍直接调
 // setCollabInboxOpen/setCollabGroupOpen（经转发缝重定向到 Hub）。
-import { useCollabInboxUnreadCount } from "./components/CollabInboxPanel";
-import { CollabHubPanel, setCollabHubOpen } from "./components/CollabHubPanel";
-import { onCollabChatOpenSession, openSessionFromCollabHub } from "./components/CollabChatView";
-import { setCollabGroupOpen } from "./components/CollabGroupPanel";
+import {
+  isCollabHubOpen,
+  onCollabChatOpenSession,
+  onCollabHubOpenChange,
+  openSessionFromCollabHub,
+  setCollabGroupOpen,
+  setCollabHubOpen,
+  useCollabInboxUnreadCount,
+} from "./lib/collabHubState";
+const LazyCollabHubPanel = lazy(() => import("./components/CollabHubPanel").then((m) => ({ default: m.CollabHubPanel })));
+
+function CollabHubHost() {
+  const open = useSyncExternalStore(
+    (cb) => onCollabHubOpenChange(() => cb()),
+    isCollabHubOpen,
+    () => false,
+  );
+  if (!open) return null;
+  return (
+    <Suspense fallback={null}>
+      <LazyCollabHubPanel />
+    </Suspense>
+  );
+}
 // tl1441 ①：群聊 tab 伪实体（前端注册表 + 标签栏投影 + 工作区面板）——
 // 「群聊 = 会话 tab 同型实体、数据源换 channel」的前端承载；零新后端。
 import {
@@ -153,8 +174,12 @@ import {
   type SubagentReplayTabEntry,
 } from "./lib/subagentReplayTabs";
 import { resolveSubagentReplayLiveProgress } from "./lib/subagentReplayLive";
-import { ChannelWorkspacePanel } from "./components/ChannelWorkspacePanel";
-import { SessionMonitorPanel } from "./components/SessionMonitorPanel";
+const ChannelWorkspacePanel = lazy(() =>
+  import("./components/ChannelWorkspacePanel").then((m) => ({ default: m.ChannelWorkspacePanel })),
+);
+const SessionMonitorPanel = lazy(() =>
+  import("./components/SessionMonitorPanel").then((m) => ({ default: m.SessionMonitorPanel })),
+);
 import { SessionWallBoundary } from "./components/SessionWallBoundary";
 import { effectiveSplitTier, loadSplitPreviewTier, persistSplitPreviewTier, splitPreviewTierFromPointer, SPLIT_PREVIEW_TIERS, setSplitPaneTitle, setSplitViewEnabled, type SplitPreviewTier } from "./lib/splitView";
 import { ContextMenu, contextMenuPointFromEvent, type ContextMenuItem, type ContextMenuPoint } from "./components/ContextMenu";
@@ -169,12 +194,16 @@ import { formatActionError } from "./lib/actionErrors";
 import { installNoticeEventArchive } from "./lib/notifyArchive";
 import { useConfigLoadWarnings } from "./lib/useConfigLoadWarnings";
 import { generativeMusic, isGenerativeMusicEnabled } from "./lib/generative-music";
-import { clearAttentionChimeKeys, maybePlayUpdateChime, normalizeUpdateChimeTune, playAttentionChime, playSuccessChime, playUpdateChime, shouldPlayAttentionChimeForEvent, turnDoneChimeChoice } from "./lib/sound";
+const loadSound = () => import("./lib/sound");
 import { Transcript } from "./components/Transcript";
 import { Composer } from "./components/Composer";
 // tl1835：goalMode 激活确认预算弹窗（lab-pick-dialog 壳，零新 CSS）。
-import { GoalBudgetConfirmDialog } from "./components/GoalBudgetConfirmDialog";
-import { QuickCommandsManagerDialog } from "./components/QuickCommandsManagerDialog";
+const GoalBudgetConfirmDialog = lazy(() =>
+  import("./components/GoalBudgetConfirmDialog").then((m) => ({ default: m.GoalBudgetConfirmDialog })),
+);
+const QuickCommandsManagerDialog = lazy(() =>
+  import("./components/QuickCommandsManagerDialog").then((m) => ({ default: m.QuickCommandsManagerDialog })),
+);
 import type { QuickCommandEntry } from "./lib/settingsViewTypes";
 import { TodoPanel, GoalObjectCard } from "./components/TodoPanel";
 import { TodoDockEmptyState } from "./components/TodoDockEmptyState";
@@ -210,19 +239,22 @@ import { setSurfaceViewTab, useSurfaceView, setSurfaceView } from "./lib/traject
 /** Footer decision surface kinds. Runtime blockers are explicit recovery choices. */
 import { StatusBar } from "./components/StatusBar";
 import { RemoteHostKeyDialog } from "./components/RemoteHostKeyDialog";
-import { RemoteSecretDialog } from "./components/RemoteSecretDialog";
+const RemoteSecretDialog = lazy(() =>
+  import("./components/RemoteSecretDialog").then((m) => ({ default: m.RemoteSecretDialog })),
+);
 import { RemoteConnectionTimeoutError, useRemoteStore, waitForRemoteConnection } from "./store/remote";
 import { RemoteWorkspaceLaunchGate, resolveRemoteWorkspace } from "./lib/remoteWorkspace";
-import { CommandPalette, type PaletteItem } from "./components/CommandPalette";
+import type { PaletteItem } from "./components/CommandPalette";
+const CommandPalette = lazy(() => import("./components/CommandPalette").then((m) => ({ default: m.CommandPalette })));
 import { UpdateBanner } from "./components/UpdateBanner";
 import { UpdaterProvider } from "./lib/useUpdater";
 import { Tooltip } from "./components/Tooltip";
 import { StartupSplash } from "./components/StartupSplash";
-import { OnboardingOverlay } from "./components/OnboardingOverlay";
+const OnboardingOverlay = lazy(() => import("./components/OnboardingOverlay").then((m) => ({ default: m.OnboardingOverlay })));
 import { dismissOnboarding, shouldOpenOnboarding } from "./lib/onboarding";
 import { pruneRecentClosedTabs, pushRecentClosedTab, type RecentClosedTab } from "./lib/tabOverviewModel";
 import { loadModeStylesheet, normalizeDesktopLayoutStyle, type DesktopLayoutStyle } from "./lib/desktopLayoutStyle";
-import { ShortcutsCheatsheet } from "./components/ShortcutsCheatsheet";
+const ShortcutsCheatsheet = lazy(() => import("./components/ShortcutsCheatsheet").then((m) => ({ default: m.ShortcutsCheatsheet })));
 import { WorktreeBadge } from "./components/WorktreeBadge";
 import { CopyButton } from "./components/CopyButton";
 import { shouldMountExternalOpener, openWorkspaceWithOpener, type ExternalOpenerBridge } from "./components/ExternalOpener";
@@ -890,11 +922,14 @@ export default function App() {
     void (async () => {
       try {
         const [view, versions] = await Promise.all([app.Settings(), app.ListInstalledVersions()]);
-        await maybePlayUpdateChime({
-          enabled: Boolean(view.updateChime),
-          listVersions: async () => versions,
-          play: () => playUpdateChime({ tune: normalizeUpdateChimeTune(view.updateChimeTune) }),
-        });
+        if (view.updateChime) {
+          const sound = await loadSound();
+          await sound.maybePlayUpdateChime({
+            enabled: Boolean(view.updateChime),
+            listVersions: async () => versions,
+            play: () => sound.playUpdateChime({ tune: sound.normalizeUpdateChimeTune(view.updateChimeTune) }),
+          });
+        }
       } catch { /* never block startup */ }
     })();
   }, []);
@@ -1270,15 +1305,17 @@ export default function App() {
       if (e.kind === "turn_done" || e.kind === "compaction_done") {
         bumpDockRefresh();
       }
-      if (shouldPlayAttentionChimeForEvent(e, attentionChimeEvents.current)) {
-        playAttentionChime();
-      }
-      if (e.kind === "turn_done") {
-        // 任务 907（上游 8859/PR11085）：paused 结局（final_readiness 等四类）
-        // 响 attention 而非静音；success 只留给干净结束。
-        const chime = turnDoneChimeChoice(e.err, e.outcome);
-        if (chime === "attention") playAttentionChime();
-        else if (chime === "success") playSuccessChime();
+      if (e.kind === "turn_done" || e.kind === "approval" || e.kind === "ask") {
+        void loadSound().then((sound) => {
+          if (sound.shouldPlayAttentionChimeForEvent(e, attentionChimeEvents.current)) {
+            sound.playAttentionChime();
+          }
+          if (e.kind === "turn_done") {
+            const chime = sound.turnDoneChimeChoice(e.err, e.outcome);
+            if (chime === "attention") sound.playAttentionChime();
+            else if (chime === "success") sound.playSuccessChime();
+          }
+        });
       }
     });
     // Runtime rebuilds (model/effort/settings switch) replace the controller,
@@ -1287,7 +1324,9 @@ export default function App() {
     // completes; clear that tab's keys (or all, for tab-less ready events).
     const unsubReady = onReady((readyTabId) => {
       recordFrontendDiagnostic("runtime", "runtime.ready", { ready: true, hasActiveTab: Boolean(readyTabId) });
-      clearAttentionChimeKeys(attentionChimeEvents.current, readyTabId);
+      if (attentionChimeEvents.current.size > 0) {
+        void loadSound().then((sound) => sound.clearAttentionChimeKeys(attentionChimeEvents.current, readyTabId));
+      }
       // A failed startup (lease blocked, no model) never emits agent events,
       // so the tabMetas list would keep the stale "starting" runtime and the
       // takeover banner/button would have nothing to render. Refresh the list
@@ -1302,7 +1341,9 @@ export default function App() {
     // (a ready here would trigger a full session reload the UI already did).
     const unsubRebuilt = onRuntimeRebuilt((rebuiltTabId) => {
       recordFrontendDiagnostic("runtime", "runtime.rebuilt", { ready: true, hasActiveTab: Boolean(rebuiltTabId) });
-      clearAttentionChimeKeys(attentionChimeEvents.current, rebuiltTabId);
+      if (attentionChimeEvents.current.size > 0) {
+        void loadSound().then((sound) => sound.clearAttentionChimeKeys(attentionChimeEvents.current, rebuiltTabId));
+      }
       if (!rebuiltTabId || rebuiltTabId === workspaceScopeActiveTabRef.current) {
         bumpWorkspaceControllerEpoch();
       }
@@ -6491,14 +6532,16 @@ export default function App() {
             if (!ref) return null;
             const entry = channelTabEntries.find((e) => e.ref === ref);
             return (
-              <ChannelWorkspacePanel
-                channelRef={ref}
-                fallbackName={entry?.name}
-                onBackToList={() => { activateChannelTab(null); setCollabGroupOpen(true); }}
-                onOpenSession={(contactId) => openSessionFromCollabHub(contactId)}
-                quickCommands={quickCommands}
-                onManageQuickCommands={() => setQuickCommandsManagerOpen(true)}
-              />
+              <Suspense fallback={<div className="channel-workspace" aria-busy="true" />}>
+                <ChannelWorkspacePanel
+                  channelRef={ref}
+                  fallbackName={entry?.name}
+                  onBackToList={() => { activateChannelTab(null); setCollabGroupOpen(true); }}
+                  onOpenSession={(contactId) => openSessionFromCollabHub(contactId)}
+                  quickCommands={quickCommands}
+                  onManageQuickCommands={() => setQuickCommandsManagerOpen(true)}
+                />
+              </Suspense>
             );
           })()}
           {/* tl1953 r2：子代理回放独立 tab 工作区（channel 叠层同位面先例）。
@@ -7306,12 +7349,14 @@ export default function App() {
         {/* Task 721: the composer picker's bottom "add" entry opens the same
             manager dialog the settings entry uses — one implementation. */}
         {quickCommandsManagerOpen && (
-          <QuickCommandsManagerDialog
-            entries={quickCommands}
-            busy={false}
-            save={saveQuickCommandsFromComposer}
-            onClose={() => setQuickCommandsManagerOpen(false)}
-          />
+          <Suspense fallback={null}>
+            <QuickCommandsManagerDialog
+              entries={quickCommands}
+              busy={false}
+              save={saveQuickCommandsFromComposer}
+              onClose={() => setQuickCommandsManagerOpen(false)}
+            />
+          </Suspense>
         )}
 
         {effectiveWorkspacePanelRenderable && (
@@ -7792,38 +7837,50 @@ export default function App() {
       {/* tl1835：goalMode 激活确认预算弹窗——开关开时的两处用户显式激活入口
           （goal 草稿提交 / /goal 命令）经 handleSend 挂起到这里；取消回填草稿。 */}
       {pendingGoalBudget && (
-        <GoalBudgetConfirmDialog
-          t={t}
-          goalName={pendingGoalBudget.goalText}
-          currentTokens={goalTokenBudgetTokens}
-          busy={false}
-          onConfirm={(tokens) => void runGoalAction(() => confirmPendingGoalBudget(tokens))}
-          onCancel={cancelPendingGoalBudget}
-        />
+        <Suspense fallback={null}>
+          <GoalBudgetConfirmDialog
+            t={t}
+            goalName={pendingGoalBudget.goalText}
+            currentTokens={goalTokenBudgetTokens}
+            busy={false}
+            onConfirm={(tokens) => void runGoalAction(() => confirmPendingGoalBudget(tokens))}
+            onCancel={cancelPendingGoalBudget}
+          />
+        </Suspense>
       )}
 
       <RemoteHostKeyDialog />
-      <RemoteSecretDialog />
+      <Suspense fallback={null}>
+        <RemoteSecretDialog />
+      </Suspense>
 
       {/* Task 670: fork first-launch notice (10s countdown auto-close). */}
-      <ForkNoticeDialog
-        open={forkNotice !== null}
-        version={forkNotice?.version ?? ""}
-        onClose={closeForkNotice}
-        onOpenLab={openLabFromForkNotice}
-        onDismissForever={() => {
-          void app.DismissForkNoticeForever().catch(() => { /* best effort */ });
-          closeForkNotice();
-        }}
-      />
+      {forkNotice !== null && (
+        <Suspense fallback={null}>
+          <ForkNoticeDialog
+            open
+            version={forkNotice.version}
+            onClose={closeForkNotice}
+            onOpenLab={openLabFromForkNotice}
+            onDismissForever={() => {
+              void app.DismissForkNoticeForever().catch(() => { /* best effort */ });
+              closeForkNotice();
+            }}
+          />
+        </Suspense>
+      )}
 
-      <CommandPalette
-        open={paletteOpen}
-        onClose={() => setPaletteOpen(false)}
-        items={paletteItems}
-        placeholder={t("palette.placeholder")}
-        emptyText={t("palette.empty")}
-      />
+      {paletteOpen && (
+        <Suspense fallback={null}>
+          <CommandPalette
+            open={paletteOpen}
+            onClose={() => setPaletteOpen(false)}
+            items={paletteItems}
+            placeholder={t("palette.placeholder")}
+            emptyText={t("palette.empty")}
+          />
+        </Suspense>
+      )}
 
       {/* Task 505: the session graph wall, reachable only through the gated
           palette entry (switch off → never opens, chunk never loads). tl 1175:
@@ -7876,39 +7933,49 @@ export default function App() {
       {/* tl1456：资源管理器——开才挂载、关即卸载；快照轮询 interval 挂在
           面板的 [open, refreshMs] 上，关闭后零定时器零在途请求。 */}
       {tasklistPanelOpen && (
-        <TasklistPanel open onClose={() => setTasklistPanelOpen(false)} activeTab={activeTab} />
+        <Suspense fallback={null}>
+          <TasklistPanel open onClose={() => setTasklistPanelOpen(false)} activeTab={activeTab} />
+        </Suspense>
       )}
       {resourcePanelOpen && (
-        <ResourcePanel open onClose={() => setResourcePanelOpen(false)} />
+        <Suspense fallback={null}>
+          <ResourcePanel open onClose={() => setResourcePanelOpen(false)} />
+        </Suspense>
       )}
 
-      <ShortcutsCheatsheet
-        open={shortcutsOpen}
-        platform={desktopPlatform}
-        onClose={() => setShortcutsOpen(false)}
-        t={t}
-      />
+      {shortcutsOpen && (
+        <Suspense fallback={null}>
+          <ShortcutsCheatsheet
+            open={shortcutsOpen}
+            platform={desktopPlatform}
+            onClose={() => setShortcutsOpen(false)}
+            t={t}
+          />
+        </Suspense>
+      )}
 
       {startupSplashVisible && (
         <StartupSplash hold={startupSplashHold} onDone={() => setStartupSplashVisible(false)} />
       )}
 
       {needsOnboarding && (
-        <OnboardingOverlay
-          onComplete={() => {
-            setProviderSetupNeeded(false);
-            setNeedsOnboarding(false);
-          }}
-          onChooseProvider={() => {
-            setNeedsOnboarding(false);
-            setSettingsFocus({ target: "model-access" });
-            setSettingsTarget("models");
-          }}
-          onSkip={() => {
-            dismissOnboarding();
-            setNeedsOnboarding(false);
-          }}
-        />
+        <Suspense fallback={null}>
+          <OnboardingOverlay
+            onComplete={() => {
+              setProviderSetupNeeded(false);
+              setNeedsOnboarding(false);
+            }}
+            onChooseProvider={() => {
+              setNeedsOnboarding(false);
+              setSettingsFocus({ target: "model-access" });
+              setSettingsTarget("models");
+            }}
+            onSkip={() => {
+              dismissOnboarding();
+              setNeedsOnboarding(false);
+            }}
+          />
+        </Suspense>
       )}
 
       <Suspense fallback={null}>
@@ -8046,33 +8113,39 @@ export default function App() {
             `远程设备已强制接管${takeoverYieldNotice.detail ? "：" + takeoverYieldNotice.detail : "，本地回合被中断"}`}
         </div>
       )}
-      <VersionSwitchDialog
-        open={versionSwitch.open}
-        versions={versionSwitch.versions}
-        switching={versionSwitch.switching}
-        deleting={versionSwitch.deleting}
-        error={versionSwitch.error}
-        onSwitch={(version) => void handleSwitchToVersion(version)}
-        onDelete={(version) => void handleDeleteVersion(version)}
-        onClose={() => setVersionSwitch((prev) => ({ ...prev, open: false }))}
-        onPublishStaging={() => {
-          setVersionSwitch((prev) => ({ ...prev, open: false }));
-          void handleRestartUpdate();
-        }}
-        formatTime={(unix) => formatTimestampMs(unix * 1000)}
-      />
+      {versionSwitch.open && (
+        <Suspense fallback={null}>
+          <VersionSwitchDialog
+            open={versionSwitch.open}
+            versions={versionSwitch.versions}
+            switching={versionSwitch.switching}
+            deleting={versionSwitch.deleting}
+            error={versionSwitch.error}
+            onSwitch={(version) => void handleSwitchToVersion(version)}
+            onDelete={(version) => void handleDeleteVersion(version)}
+            onClose={() => setVersionSwitch((prev) => ({ ...prev, open: false }))}
+            onPublishStaging={() => {
+              setVersionSwitch((prev) => ({ ...prev, open: false }));
+              void handleRestartUpdate();
+            }}
+            formatTime={(unix) => formatTimestampMs(unix * 1000)}
+          />
+        </Suspense>
+      )}
       {/* Task 121/123: the panels must live at the App root. Settings is a
           ManagementSurface overlay that replaces the shell, so the old mount
           point inside SidebarRegion was never in the render tree while the
           settings pane was open — that is why opening them from there did
           nothing. Both panels portal to document.body, so their position is
           unchanged. */}
-      <SessionMonitorPanel />
+      <Suspense fallback={null}>
+        <SessionMonitorPanel />
+      </Suspense>
       <FeedbackPanel />
       {/* Task 856 ①: 协作中心容器（信件 320 + 群聊 409/802 两入口合一）—
           same portal-at-root rule; 内部子面板各自 portal。老挂载点
           <CollabInboxPanel/>+<CollabGroupPanel/> 由本容器一处承担。 */}
-      <CollabHubPanel />
+      <CollabHubHost />
       {/* 任务991: 后台 tab 的 ask 感知 toast — 右下角限时提醒，计时与后端
           askWaitFor 同源（事件携带 waitMs）；点击走 handleTabChange 的完整
           切换路径（tab 已在后端存在，切换即打开其面板）。 */}

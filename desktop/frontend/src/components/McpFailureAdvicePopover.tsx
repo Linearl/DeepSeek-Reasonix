@@ -5,7 +5,7 @@ import { writeClipboardText } from "../lib/clipboard";
 import { useT, type DictKey } from "../lib/i18n";
 import type { ServerView } from "../lib/types";
 import { AnchoredPopover } from "./AnchoredPopover";
-import { failureKind, type FailureKind } from "./CapabilitiesPanel";
+import { failureKind, type FailureKind } from "../lib/mcpFailureKind";
 
 // tl1481 — the status-bar MCP failed chip drills down: click opens this
 // popover (level 2), each failed server carries a handling suggestion, and

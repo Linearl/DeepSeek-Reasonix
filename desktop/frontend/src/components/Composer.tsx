@@ -71,7 +71,7 @@ import {
 } from "../lib/tokenEstimate";
 import type { CancelOutcome } from "../lib/inboxCancel";
 import type { JobView, BackgroundRuntimeView } from "../lib/types";
-import { CapsuleIndicator } from "./CapsulePanel";
+const CapsuleIndicator = lazy(() => import("./CapsulePanel").then((m) => ({ default: m.CapsuleIndicator })));
 import type { ControllerLiveStore } from "../lib/useController";
 import { clearLayoutSize, loadOptionalLayoutSize, saveLayoutSize } from "../lib/layoutPreferences";
 import { createRafResizeUpdater } from "../lib/resizeDrag";
@@ -102,8 +102,8 @@ import { ComposerContextCard } from "./ComposerContextCard";
 import { Markdown } from "./Markdown";
 import { CodeViewer } from "./CodeViewer";
 import { ContextWindowRing } from "./ContextWindowRing";
-import { ImageViewer } from "./ImageViewer";
-import { ScreenshotOverlay } from "./ScreenshotOverlay";
+const ImageViewer = lazy(() => import("./ImageViewer").then((m) => ({ default: m.ImageViewer })));
+const ScreenshotOverlay = lazy(() => import("./ScreenshotOverlay").then((m) => ({ default: m.ScreenshotOverlay })));
 import type { PendingGuidance } from "./ComposerGuidanceShelf";
 import {
   RichComposerInput,
@@ -6366,17 +6366,25 @@ export function Composer({
           ))}
         </div>
       )}
-      <ImageViewer
-        open={imageViewer.open}
-        imageUrl={imageViewer.url}
-        imageName={imageViewer.name}
-        onClose={closeComposerImageViewer}
-      />
-      <ScreenshotOverlay
-        open={screenshotOverlayOpen}
-        onClose={closeScreenshotOverlay}
-        onConfirm={(dataUrl) => void onScreenshotConfirmed(dataUrl)}
-      />
+      {imageViewer.open && (
+        <Suspense fallback={null}>
+          <ImageViewer
+            open={imageViewer.open}
+            imageUrl={imageViewer.url}
+            imageName={imageViewer.name}
+            onClose={closeComposerImageViewer}
+          />
+        </Suspense>
+      )}
+      {screenshotOverlayOpen && (
+        <Suspense fallback={null}>
+          <ScreenshotOverlay
+            open={screenshotOverlayOpen}
+            onClose={closeScreenshotOverlay}
+            onConfirm={(dataUrl) => void onScreenshotConfirmed(dataUrl)}
+          />
+        </Suspense>
+      )}
       {activePastedBlocks.length > 0 && (
         <div className="composer__pasted">
           {activePastedBlocks.map((block) => {
@@ -6642,24 +6650,26 @@ export function Composer({
               <div className="composer-meta__control composer-meta__control--capsule">
                 {/* 任务 447 胶囊：悬浮窗面板——运行中任务 + 已结束子代理目录 + 子代理历史查看。
                     任务 440：面板列出全部运行中子代理/后台命令（跨 tab+分离会话）并按 tab 停止。 */}
-                <CapsuleIndicator
-                  jobs={capsuleJobs}
-                  runtimes={capsuleRuntimes}
-                  subagents={capsuleSubagents}
-                  subagentProgress={capsuleSubagentProgress}
-                  onCancelJob={onCapsuleCancelJob}
-                  onCancelRuntimeJob={onCapsuleCancelRuntimeJob}
-                  onCancelSubagent={onCapsuleCancelSubagent}
-                  onJobOutput={onCapsuleJobOutput}
-                  sessionPath={capsuleSessionPath}
-                  onListSubagents={onCapsuleListSubagents}
-                  onReadSubagent={onCapsuleReadSubagent}
-                  onDeleteSubagent={onCapsuleDeleteSubagent}
-                  onClearEndedSubagents={onCapsuleClearEndedSubagents}
-                  workflowRuns={capsuleWorkflowRuns}
-                  workflowRecentRuns={capsuleWorkflowRecentRuns}
-                  onOpenWorkflowRun={onCapsuleOpenWorkflowRun}
-                />
+                <Suspense fallback={null}>
+                  <CapsuleIndicator
+                    jobs={capsuleJobs}
+                    runtimes={capsuleRuntimes}
+                    subagents={capsuleSubagents}
+                    subagentProgress={capsuleSubagentProgress}
+                    onCancelJob={onCapsuleCancelJob}
+                    onCancelRuntimeJob={onCapsuleCancelRuntimeJob}
+                    onCancelSubagent={onCapsuleCancelSubagent}
+                    onJobOutput={onCapsuleJobOutput}
+                    sessionPath={capsuleSessionPath}
+                    onListSubagents={onCapsuleListSubagents}
+                    onReadSubagent={onCapsuleReadSubagent}
+                    onDeleteSubagent={onCapsuleDeleteSubagent}
+                    onClearEndedSubagents={onCapsuleClearEndedSubagents}
+                    workflowRuns={capsuleWorkflowRuns}
+                    workflowRecentRuns={capsuleWorkflowRecentRuns}
+                    onOpenWorkflowRun={onCapsuleOpenWorkflowRun}
+                  />
+                </Suspense>
               </div>
             )}
             {!channelMode && (

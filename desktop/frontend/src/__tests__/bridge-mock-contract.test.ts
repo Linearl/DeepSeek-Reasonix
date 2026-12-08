@@ -6,7 +6,7 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 
-const src = readFileSync(fileURLToPath(new URL("../lib/bridge.ts", import.meta.url)), "utf8");
+const src = readFileSync(fileURLToPath(new URL("../lib/bridgeBrowserMock.ts", import.meta.url)), "utf8");
 
 // 对账口径（tl1883）：**Channel 系必选**逐名点查 makeMockApp 函数体——
 // 漏一个 = dev shell 频道按钮 TypeError（ChannelRemoveMember 判例：接口/Go/
@@ -14,9 +14,11 @@ const src = readFileSync(fileURLToPath(new URL("../lib/bridge.ts", import.meta.u
 // 等）属 non-goal「不扩 mock 覆盖面」，由 _CheckGenToApp 生成面防线负责。
 // tl2099 随件：ChannelUnsetDeputy 并入 ChannelSetDeputy（空串=撤销，Go 绑定
 // 壳收敛一个方法），ChannelSetHumanMuted（人类免扰开关）补入必选清单。
+// tl2117 随件：mock 实现体随浏览器 dev mock 拆分迁至 bridgeBrowserMock.ts
+// （bridge.ts 仅留懒加载缝），契约测试随实现走，锚点口径不变。
 // 边界教训：花括号配对被嵌套 } 骗过、行首 export 截断被提前 export 骗过
 // （哨兵曾实测拦下 6 个的假绿）——直接用两个锚的源码子串点名查，不解析全量。
-const mockStart = src.indexOf("function makeMockApp(): AppBindings");
+const mockStart = src.indexOf("export function makeMockApp(");
 assert.ok(mockStart >= 0, "makeMockApp exists");
 const mockEnd = src.indexOf("\nexport ", mockStart + 10);
 const mockBody = src.slice(mockStart, mockEnd > 0 ? mockEnd : undefined);

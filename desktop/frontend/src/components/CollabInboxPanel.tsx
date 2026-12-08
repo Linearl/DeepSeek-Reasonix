@@ -24,7 +24,6 @@ import { collabTitleFor, rememberCollabContactNames, shortContactId } from "../l
 import { reportFrontendLog } from "../lib/frontendLog";
 import { useT } from "../lib/i18n";
 import { groupForProject, loadProjectGroupAssign, loadProjectGroups } from "../lib/projectGroups";
-import { onCollabMailChanged as onCollabMailChangedRuntime } from "../lib/inboxEvents";
 import { acquireOverlayOrder } from "../lib/stackingOrder";
 import { formatTimestampMs } from "../lib/messageTimestamp";
 
@@ -163,17 +162,6 @@ export type CollabSessionDirectory = {
   ListAddressableSessions(): Promise<CollabSessionDirectoryRow[]>;
 };
 
-let panelOpen = false;
-const openListeners = new Set<(open: boolean) => void>();
-
-/**
- * 任务587（失败后自动恢复刷新）：a failed read retries on this escalating
- * schedule while the panel stays open — the gateway that rejected the call
- * usually comes back on its own, and the panel must show the recovered mail
- * WITHOUT the user closing/reopening (验收②). It settles at the last value
- * and keeps a slow heartbeat until one attempt succeeds. Tests splice this
- * array down to milliseconds; production never reads it faster than 2s.
- */
 export const collabInboxRetryDelaysMs = [2_000, 4_000, 8_000, 15_000];
 
 /**
@@ -186,98 +174,22 @@ export const collabInboxRetryDelaysMs = [2_000, 4_000, 8_000, 15_000];
 export const collabInboxFirstPageSize = 20;
 export const collabInboxMaxPageSize = 500;
 
-export function isCollabInboxOpen(): boolean {
-  return panelOpen;
-}
-
-/** Opens/closes the panel (settings entry point, task 320).
- * 任务 856 ①：注册 forward 后本调用升级为「打开协作中心（信件视图）」的
- * 外部信号——调用方（设置页副入口、派单通知等）零改动。 */
-export function setCollabInboxOpen(next: boolean): void {
-  // 任务 856 ①：本地 listeners 只在真实变化时通知（幂等保护），但 forward
-  // 同值也转发——Hub 已开在聊天视图时，设置页的「打开信件中心」（同值 true）
-  // 仍要能切回信件视图。
-  if (panelOpen === next) {
-    openForward?.(next);
-    return;
-  }
-  panelOpen = next;
-  for (const listener of openListeners) listener(next);
-  openForward?.(next);
-}
-
-// 任务 856 ①：打开信号转发缝——协作中心（CollabHubPanel）挂载后把本面板的
-// open 信号重定向为「打开 Hub 并切到信件视图」。转发发生在本地 listeners
-// 通知之后；未注册时（独立面板模式，含全部既有测试）行为与 320 原样一致。
-let openForward: ((next: boolean) => void) | null = null;
-
-/** 任务 856 ①：CollabHubPanel 模块初始化时注册（传 null 撤销）。 */
-export function forwardCollabInboxOpen(fn: ((next: boolean) => void) | null): void {
-  openForward = fn;
-}
-
-/** 任务 856 ①：Hub 开合同步本面板模块 open（通知 listeners 使未读徽标的
- * 「面板开/合即刷」时机在 Hub 开/合时保持，但不触发 forward——防递归）。 */
-export function syncCollabInboxOpen(next: boolean): void {
-  if (panelOpen === next) return;
-  panelOpen = next;
-  for (const listener of openListeners) listener(next);
-}
-
-export function onCollabInboxOpenChange(cb: (open: boolean) => void): () => void {
-  openListeners.add(cb);
-  return () => openListeners.delete(cb);
-}
-
-// tl1226（用户验收实测「全部已读后角标不清零」）：面板内写操作（已读/消除/
-// 恢复/裁决/保留期/清理规则/清理/删除/清空）成功后广播——未读角标 hook 订阅
-// 本通知即时重查 CountUnreadCollabMail。计数真相源始终是后端（inbox.jsonl +
-// seen.json），这里只补「写侧→读侧」的刷新通路，不造第二份计数状态。
-const mailChangedListeners = new Set<() => void>();
-
-export function notifyCollabMailChanged(): void {
-  for (const listener of mailChangedListeners) listener();
-}
-
-export function onCollabMailChanged(cb: () => void): () => void {
-  mailChangedListeners.add(cb);
-  return () => mailChangedListeners.delete(cb);
-}
-
-/**
- * 任务 320 遗留 #1：图标行收件箱按钮的未读徽标数 —— 未读（收件方 seen 游标
- * 未覆盖）且未消除的统一表条目数，与面板默认视图的「待处理」口径一致。
- * 刷新时机（派单钦定 + tl1226 补口 + tl1226b 补口）：挂载时 + 面板每次开/合
- * 切换时 + 面板内任一写操作成功广播时 + 后端投递 CollabMailChanged 事件到达
- * 时（tl1226b ①「新信到达角标即涨」：投递侧观察者经 Wails 事件通知，不引轮
- * 询）——打开路径会应用保留期（可能清理旧信），关闭路径紧随刚发生的已读/消
- * 除，写广播让「全部已读」等面板内动作不必等开/合即清角标，投递广播让新信
- * 不必等任何面板交互即涨角标。网关不可达时保留上次数值（与面板 refresh 的
- * 容错同款）。
- */
-export function useCollabInboxUnreadCount(bindings?: CollabInboxBindings): number {
-  const b: CollabInboxBindings = bindings ?? app;
-  const [count, setCount] = useState(0);
-  useEffect(() => {
-    let alive = true;
-    const refresh = () => {
-      b.CountUnreadCollabMail()
-        .then((n) => { if (alive) setCount(n); })
-        .catch((err) => {
-          // 任务587：closed gateway keeps the last count, but the failure must
-          // leave a trace (console + ring buffer survive; the desktop.log hop
-          // is best effort) — silent swallowing is what made 511 复发无从诊断.
-          reportFrontendLog("collab-inbox", "unread count failed", String(err), "warn");
-        });
-    };
-    refresh();
-    const offOpen = onCollabInboxOpenChange(refresh);
-    const offChanged = onCollabMailChanged(refresh);
-    const offArrived = onCollabMailChangedRuntime(refresh);
-    return () => { alive = false; offOpen(); offChanged(); offArrived(); };
-  }, [b]);
-  return count;
-}
+export {
+  forwardCollabInboxOpen,
+  isCollabInboxOpen,
+  notifyCollabMailChanged,
+  onCollabInboxOpenChange,
+  onCollabMailChanged,
+  setCollabInboxOpen,
+  syncCollabInboxOpen,
+  useCollabInboxUnreadCount,
+} from "../lib/collabHubState";
+import {
+  isCollabInboxOpen,
+  notifyCollabMailChanged,
+  onCollabInboxOpenChange,
+  setCollabInboxOpen,
+} from "../lib/collabHubState";
 
 const BUCKETS = ["all", "approval", "mention", "automation", "system"] as const;
 const STATES = ["all", "pendingMe", "mine", "decided"] as const;
@@ -368,7 +280,7 @@ export function CollabInboxPanel({ bindings, directory, embedded }: { bindings?:
     }
     return app as CollabSessionDirectory;
   }, [bindings, directory]);
-  const [open, setOpen] = useState(panelOpen);
+  const [open, setOpen] = useState(isCollabInboxOpen);
   // 任务 856 ①：embedded（协作中心信件视图）= 渲染由 Hub 决定，忽略模块 open。
   const effectiveOpen = Boolean(embedded) || open;
   const [bucket, setBucket] = useState<Bucket>("all");

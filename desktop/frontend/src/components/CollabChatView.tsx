@@ -48,19 +48,8 @@ import {
   readCollabChatLastChannelId,
 } from "../lib/collabChatMemory";
 
-// ── ⑦ 打开会话的模块信号（App.tsx 注册；组件树经此发起导航）────────
-const sessionJumpListeners = new Set<(contactId: string) => void>();
-
-/** App.tsx 挂载时注册（contactId → 既有「打开会话」路由）。 */
-export function onCollabChatOpenSession(cb: (contactId: string) => void): () => void {
-  sessionJumpListeners.add(cb);
-  return () => sessionJumpListeners.delete(cb);
-}
-
-/** ⑦ 右键菜单/列表动作发起：前台打开某会话的对话窗口。 */
-export function openSessionFromCollabHub(contactId: string): void {
-  for (const listener of sessionJumpListeners) listener(contactId);
-}
+export { onCollabChatOpenSession, openSessionFromCollabHub } from "../lib/collabHubState";
+import { openSessionFromCollabHub } from "../lib/collabHubState";
 
 type ChatChannelTab = "directs" | "groups";
 

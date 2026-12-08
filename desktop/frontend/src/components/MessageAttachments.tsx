@@ -1,4 +1,4 @@
-import { useCallback, useContext, useEffect, useState } from "react";
+import { lazy, Suspense, useCallback, useContext, useEffect, useState } from "react";
 import { Copy, FileText, Folder, FolderOpen, Image } from "lucide-react";
 import { app } from "../lib/bridge";
 import { isChannelAttachmentRef, sortDisplayAttachments, type DisplayAttachment } from "../lib/attachmentDisplay";
@@ -7,7 +7,7 @@ import { writeClipboardText } from "../lib/clipboard";
 import { useToast } from "../lib/toast";
 import { ContextMenu, contextMenuPointFromEvent, type ContextMenuItem, type ContextMenuPoint } from "./ContextMenu";
 import { MarkdownImageTabContext } from "./MarkdownImageContext";
-import { ImageViewer } from "./ImageViewer";
+const ImageViewer = lazy(() => import("./ImageViewer").then((m) => ({ default: m.ImageViewer })));
 import { Tooltip } from "./Tooltip";
 
 function loadPreview(tabId: string, attachment: DisplayAttachment): Promise<string> {
@@ -257,14 +257,18 @@ export function MessageAttachments({ attachments, tabId = "" }: {
         );
         return image ? <Tooltip key={`${attachment.path}:${index}`} label={t("imageViewer.clickToPreview")} block>{card}</Tooltip> : card;
       })}
-      <ImageViewer
-        open={viewer.open}
-        imageUrl={viewer.images[viewer.index]?.url ?? ""}
-        imageName={viewer.images[viewer.index]?.name}
-        images={viewer.images}
-        initialIndex={viewer.index}
-        onClose={() => setViewer(value => value.open ? { ...value, open: false } : value)}
-      />
+      {viewer.open && (
+        <Suspense fallback={null}>
+          <ImageViewer
+            open={viewer.open}
+            imageUrl={viewer.images[viewer.index]?.url ?? ""}
+            imageName={viewer.images[viewer.index]?.name}
+            images={viewer.images}
+            initialIndex={viewer.index}
+            onClose={() => setViewer(value => value.open ? { ...value, open: false } : value)}
+          />
+        </Suspense>
+      )}
       <ContextMenu
         open={menu != null}
         point={menu?.point ?? null}
