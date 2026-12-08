@@ -6260,8 +6260,8 @@ export const en = {
   "updater.autoCheckHint": "When off, Reasonix won't check automatically when it opens. You can still check manually here.",
   // tl1998: the fork's own anonymous install beacon replaces the retired
   // upstream ping (user decision A: default on, collapsed-section switch).
-  "updater.beaconTelemetryLabel": "Anonymous install beacon",
-  "updater.beaconTelemetryHint": "When on, Reasonix sends one anonymous ping after startup (plus a daily counter tally): a random id, the version, and the OS — never conversations, keys, paths, or your computer name. Off means nothing is sent.",
+  "updater.beaconTelemetryLabel": "Install statistics",
+  "updater.beaconTelemetryHint": "When on, Reasonix sends one install statistics report after startup (plus a daily counter tally): a random install id, the version, OS type, UI entry points, surface (workbench/classic), timestamps, signal counts, and IP addresses (connection IP and the client-reported public IP). Never conversations, keys, paths, or your computer name. Off means nothing is sent.",
   // tl1680: the fork checks its own GitHub releases channel.
   "updater.officialReleaseHint": "Reasonix checks the latest fork release.",
   "updater.checkUnavailable": "Couldn't reach the update channel — check skipped. Your version is unchanged; try again later.",

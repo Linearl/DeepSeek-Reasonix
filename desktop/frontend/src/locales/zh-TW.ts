@@ -6370,8 +6370,8 @@ export const zhTW: Record<DictKey, string> = {
   "updater.autoCheckLabel": "啟動時檢測新版本",
   "updater.autoCheckHint": "關閉後，Reasonix 開啟時不會自動檢查更新；你仍可在此頁手動檢查。",
   // tl1998：fork 自有匿名安裝統計替代上游退役 ping（用戶拍板 A：預設開，摺疊區開關）。
-  "updater.beaconTelemetryLabel": "匿名安裝統計",
-  "updater.beaconTelemetryHint": "開啟後，Reasonix 在啟動完成後發送一次匿名統計（另有每日一次的計數彙總）：僅含隨機安裝號、版本號與作業系統類型，不含對話內容、金鑰、路徑或電腦名稱。關閉即完全不發送。",
+  "updater.beaconTelemetryLabel": "安裝統計",
+  "updater.beaconTelemetryHint": "開啟後，Reasonix 在啟動完成後發送一次安裝統計（另有每日一次的計數彙總）：收集隨機安裝號、版本號、作業系統類型、介面入口、使用面（工作台/經典）、時間戳與訊號計數，以及 IP 位址（連線 IP 與用戶端自報的公網 IP）。不含對話內容、金鑰、路徑或電腦名稱。關閉即完全不發送。",
   // tl1680：fork 檢查自己的 GitHub releases 渠道。
   "updater.officialReleaseHint": "Reasonix 檢查 fork 最新發布版本。",
   "updater.checkUnavailable": "暫時連不上更新渠道，已跳過本次檢查。目前版本未受影響，稍後可再試。",
