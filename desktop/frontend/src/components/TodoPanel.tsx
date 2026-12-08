@@ -1,4 +1,5 @@
-import { useEffect, useMemo, useRef, useState, type RefObject } from "react";
+import { memo, useEffect, useMemo, useRef, useState, type RefObject } from "react";
+import { createPortal } from "react-dom";
 import { useT } from "../lib/i18n";
 import type { Todo } from "../lib/tools";
 import type { GoalObjectInfo } from "../lib/types";
@@ -91,7 +92,7 @@ function saveGroupOpen(stateKey: string, kind: string, open: boolean): void {
 // (task 893-C) instead of two empty group headers. The current item's status
 // marker is the static arrow — a todo row is long-lived page chrome, and a
 // spinner there would read as a loading state.
-export function TodoPanel({
+export const TodoPanel = memo(function TodoPanel({
   stateKey,
   todos,
   running,
@@ -187,7 +188,7 @@ export function TodoPanel({
       {open && goal && <GoalObjectCard goal={goal} />}
     </PromptShelf>
   );
-}
+});
 
 // GoalObjectCard (tl1472) renders the objectified goal's digest line: summary
 // plus phase AND activation together — the activation badge is the half that
@@ -398,7 +399,7 @@ function TodoGroupRow({
           {title}
         </button>
       </div>
-      {preview && (
+      {preview && (typeof document !== "undefined" ? createPortal(
         <div
           className="todobar__group-preview"
           ref={cardRef}
@@ -424,8 +425,9 @@ function TodoGroupRow({
               );
             })}
           </ul>
-        </div>
-      )}
+        </div>,
+        document.body,
+      ) : null)}
       {expanded && (
         <ul className="todobar__group-list">
           {row.indices.map((anchor) => (

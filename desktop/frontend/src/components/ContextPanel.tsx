@@ -1,6 +1,6 @@
 // ContextPanel shows the active tab's context gauge and token usage.
 // All visible text is routed through the i18n dictionary.
-import { lazy, Suspense, useCallback, useEffect, useId, useRef, useState, type ReactNode } from "react";
+import { lazy, memo, Suspense, useCallback, useEffect, useId, useRef, useState, type ReactNode } from "react";
 import { ChevronDown, ChevronUp, RotateCcw } from "lucide-react";
 import { asArray } from "../lib/array";
 import { app } from "../lib/bridge";
@@ -450,7 +450,7 @@ function windowStatusTitleKey(key: DictKey): DictKey {
   }
 }
 
-export function ContextPanel({
+export const ContextPanel = memo(function ContextPanel({
   tabId,
   items,
   context,
@@ -989,7 +989,7 @@ export function ContextPanel({
 
     </div>
   );
-}
+});
 
 // 任务 932: events 文件大小卡。开关 = labFlags.perfMonitor（监控卡 perf
 // monitor 行，保存即换态）。关闭时返回 null——概览 DOM 零变化；开启时

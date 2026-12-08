@@ -642,10 +642,18 @@ tl1226Host.remove();
   const pagedPanel = pagedHost.querySelector(".collab-inbox-panel");
   assert.ok(pagedPanel, "tl1230: the paged panel renders");
   assert.deepEqual(pagedLimits, [20], "tl1230: the first screen fetches exactly limit=20");
+  // tl2121：列表已虚拟化——jsdom 无布局度量（rect 高 0 → 安全兜底 560px 视口
+  // + 96px 估计行高 ≈ 视口窗口行数），「首屏 20」的语义由 data-virtual-total
+  // 承载（挂载数据条数），可见行数交给视口窗口（虚拟化生效证据断言见
+  // tl2121-inbox-virtualization.test.tsx）。
   assert.equal(
-    pagedPanel!.querySelectorAll(".collab-inbox-panel__row").length,
-    20,
-    "tl1230: only the first 20 entries render on the first screen",
+    pagedPanel!.querySelector(".collab-inbox-panel__vrows")?.getAttribute("data-virtual-total"),
+    "20",
+    "tl1230: the first screen loads exactly 20 entries into the virtualized list",
+  );
+  assert.ok(
+    pagedPanel!.querySelectorAll(".collab-inbox-panel__row").length > 0,
+    "tl1230: the virtualized first screen mounts visible rows",
   );
 
   // 滚动近底 → 增量 +20。jsdom 的度量全为 0（自动续载效应按 clientHeight=0
@@ -662,9 +670,9 @@ tl1226Host.remove();
   });
   assert.deepEqual(pagedLimits, [20, 40], "tl1230: scrolling near the bottom fetches the next page");
   assert.equal(
-    pagedPanel!.querySelectorAll(".collab-inbox-panel__row").length,
-    40,
-    "tl1230: 40 entries render after one page growth",
+    pagedPanel!.querySelector(".collab-inbox-panel__vrows")?.getAttribute("data-virtual-total"),
+    "40",
+    "tl1230: 40 entries are loaded after one page growth",
   );
 
   await act(async () => {
@@ -672,9 +680,9 @@ tl1226Host.remove();
   });
   assert.deepEqual(pagedLimits, [20, 40, 60], "tl1230: the second scroll loads the tail page");
   assert.equal(
-    pagedPanel!.querySelectorAll(".collab-inbox-panel__row").length,
-    45,
-    "tl1230: all 45 entries render once fully loaded",
+    pagedPanel!.querySelector(".collab-inbox-panel__vrows")?.getAttribute("data-virtual-total"),
+    "45",
+    "tl1230: all 45 entries are loaded once fully loaded",
   );
 
   // Truncated 翻假：继续滚动不得再放页（后端已无更多，空拉 = 白读）。
@@ -752,8 +760,8 @@ tl1226Host.remove();
   const truncPanel = truncHost.querySelector(".collab-inbox-panel");
   assert.ok(truncPanel, "tl1230: the truncated 27-unread panel renders");
   assert.equal(
-    truncPanel!.querySelectorAll(".collab-inbox-panel__row").length,
-    20,
+    truncPanel!.querySelector(".collab-inbox-panel__vrows")?.getAttribute("data-virtual-total"),
+    "20",
     "tl1230: the 27-unread list starts at the 20-entry first screen",
   );
   const markAllBtn = Array.from(truncPanel!.querySelectorAll<HTMLButtonElement>("button"))

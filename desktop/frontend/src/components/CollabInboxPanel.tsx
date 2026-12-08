@@ -15,8 +15,9 @@
 // 任务 980 ②：协作中心嵌入形态（embedded in Hub）的列表滚动由 Hub 壳层 CSS
 // 承担（.collab-hub-panel__body 后代规则 overflow:auto），本组件零改动。
 
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode, type RefObject } from "react";
 import { createPortal } from "react-dom";
+import { useVirtualizer } from "@tanstack/react-virtual";
 import { useConfirmDialog } from "./ConfirmDialog";
 import { CollabDispatchPanel } from "./CollabDispatchPanel";
 import { app } from "../lib/bridge";
@@ -26,6 +27,7 @@ import { useT } from "../lib/i18n";
 import { groupForProject, loadProjectGroupAssign, loadProjectGroups } from "../lib/projectGroups";
 import { acquireOverlayOrder } from "../lib/stackingOrder";
 import { formatTimestampMs } from "../lib/messageTimestamp";
+import { createSafeMeasureElement, createSafeObserveElementRect } from "../lib/virtualViewport";
 
 export type CollabMailEntry = {
   id: string;
@@ -117,6 +119,16 @@ export type CollabMailChains = {
 
 /** 任务 620：立即清理的结果——物理移除数 + 清理后的默认视图快照。 */
 export type CollabInboxCleanResult = { removed: number; snapshot: CollabMailSnapshot };
+
+// tl2121：信件列表虚拟化参数（与 Tasklist/History 同款安全视口兜底）。
+// 滚动容器 = 面板根本体（.collab-inbox-panel 自身 overflow:auto，独立/嵌入
+// 两形态一致——tl1230 既有契约），所以 observe 的 rect 就是面板 rect；
+// estimateSize 覆盖 meta+按钮+正文三段 wrap 行高。
+const INBOX_ROW_ESTIMATE_PX = 96;
+const INBOX_OVERSCAN = 8;
+const INBOX_INITIAL_RECT = { width: 596, height: 560 };
+const INBOX_OBSERVE_RECT = createSafeObserveElementRect(INBOX_INITIAL_RECT);
+const INBOX_MEASURE_ELEMENT = createSafeMeasureElement(INBOX_ROW_ESTIMATE_PX);
 
 export type CollabInboxBindings = {
   ListCollabMail(bucket: string, from: string, to: string, state: string, limit: number, includeDismissed: boolean, order: string): Promise<CollabMailSnapshot>;
@@ -1082,131 +1094,138 @@ export function CollabInboxPanel({ bindings, directory, embedded }: { bindings?:
                 : t("collabInbox.empty")}
           </div>
         )}
-        {view === "list" &&
-          rows.map((entry) => (
-            <div key={entry.id} className={`collab-inbox-panel__row${entry.dismissed ? " collab-inbox-panel__row--dismissed" : ""}`}>
-              {/* 任务 856 ②：多选态行首复选框。 */}
-              {multi && (
-                <label className="collab-inbox-panel__check">
-                  <input
-                    type="checkbox"
-                    checked={selected.has(entry.id)}
-                    disabled={busy}
-                    onChange={() => toggleSelected(entry.id)}
-                  />
-                </label>
-              )}
-              <div className="collab-inbox-panel__meta">
-                <span className={`collab-inbox-panel__bucketbadge collab-inbox-panel__bucketbadge--${entry.bucket}`}>
-                  {t(`collabInbox.bucket.${entry.bucket as Bucket}` as "collabInbox.bucket.all")}
-                </span>
-                {entry.channel && (
+        {view === "list" && rows.length > 0 && (
+          <CollabInboxVirtualList
+            items={rows}
+            getKey={(entry) => entry.id}
+            scrollRef={panelScrollRef}
+            busy={busy}
+            renderItem={(entry) => (
+              <div className={`collab-inbox-panel__row${entry.dismissed ? " collab-inbox-panel__row--dismissed" : ""}`}>
+                {/* 任务 856 ②：多选态行首复选框。 */}
+                {multi && (
+                  <label className="collab-inbox-panel__check">
+                    <input
+                      type="checkbox"
+                      checked={selected.has(entry.id)}
+                      disabled={busy}
+                      onChange={() => toggleSelected(entry.id)}
+                    />
+                  </label>
+                )}
+                <div className="collab-inbox-panel__meta">
+                  <span className={`collab-inbox-panel__bucketbadge collab-inbox-panel__bucketbadge--${entry.bucket}`}>
+                    {t(`collabInbox.bucket.${entry.bucket as Bucket}` as "collabInbox.bucket.all")}
+                  </span>
+                  {entry.channel && (
+                    <span
+                      className="collab-inbox-panel__channel"
+                      title={channelLabel(entry.channel, t)}
+                    >
+                      #{entry.channel}
+                    </span>
+                  )}
+                  {/* 任务462: 双方显示会话名（查不到降级截短 id），完整
+                      contact_id 保留在 hover 里。
+                      任务 649 ②：补「发信方/收信方」标签词——箭头两侧只有会话名
+                      时分不清谁发谁收（用户截图实证），横向空间足够，就地标注。 */}
                   <span
-                    className="collab-inbox-panel__channel"
-                    title={channelLabel(entry.channel, t)}
+                    className="collab-inbox-panel__route"
+                    title={`${t("collabInbox.senderLabel")} ${contactHoverLabel(contactDisplayName(entry.from), entry.from)} → ${t("collabInbox.recipientLabel")} ${contactHoverLabel(contactDisplayName(entry.to, entry.toTitle), entry.to)}`}
                   >
-                    #{entry.channel}
+                    <span className="collab-inbox-panel__routelabel">{t("collabInbox.senderLabel")}</span>
+                    {" "}{contactDisplayName(entry.from)}
+                    {" → "}
+                    <span className="collab-inbox-panel__routelabel">{t("collabInbox.recipientLabel")}</span>
+                    {" "}{contactDisplayName(entry.to, entry.toTitle)}
                   </span>
-                )}
-                {/* 任务462: 双方显示会话名（查不到降级截短 id），完整
-                    contact_id 保留在 hover 里。
-                    任务 649 ②：补「发信方/收信方」标签词——箭头两侧只有会话名
-                    时分不清谁发谁收（用户截图实证），横向空间足够，就地标注。 */}
-                <span
-                  className="collab-inbox-panel__route"
-                  title={`${t("collabInbox.senderLabel")} ${contactHoverLabel(contactDisplayName(entry.from), entry.from)} → ${t("collabInbox.recipientLabel")} ${contactHoverLabel(contactDisplayName(entry.to, entry.toTitle), entry.to)}`}
-                >
-                  <span className="collab-inbox-panel__routelabel">{t("collabInbox.senderLabel")}</span>
-                  {" "}{contactDisplayName(entry.from)}
-                  {" → "}
-                  <span className="collab-inbox-panel__routelabel">{t("collabInbox.recipientLabel")}</span>
-                  {" "}{contactDisplayName(entry.to, entry.toTitle)}
-                </span>
-                <span className="collab-inbox-panel__time">{formatTime(entry.at)}</span>
-                <span className={`collab-inbox-panel__read${entry.read ? " collab-inbox-panel__read--on" : ""}`}>
-                  {entry.read ? t("collabInbox.read") : t("collabInbox.unread")}
-                </span>
-                {!!entry.duplicateCount && entry.duplicateCount > 1 && (
-                  <span className="collab-inbox-panel__dupcount" title={t("collabInbox.duplicateCount")}>
-                    ×{entry.duplicateCount}
+                  <span className="collab-inbox-panel__time">{formatTime(entry.at)}</span>
+                  <span className={`collab-inbox-panel__read${entry.read ? " collab-inbox-panel__read--on" : ""}`}>
+                    {entry.read ? t("collabInbox.read") : t("collabInbox.unread")}
                   </span>
-                )}
-                {entry.decidedBy && (
-                  <span className="collab-inbox-panel__decided">
-                    {t("collabInbox.decidedBy", { by: entry.decidedBy })}
-                  </span>
-                )}
-                {entry.pendingMe && !entry.decidedBy && (
-                  <span className="collab-inbox-panel__pending">{t("collabInbox.state.pendingMe")}</span>
-                )}
-              </div>
-              {/* tl2084 C：rowactions 在 DOM 中移到 preview 之前——配合
-                  .collab-inbox-panel__row 的 wrap 布局（正文 basis 100% 独占整行），
-                  行1 = meta+按钮（按钮 margin-left:auto 顶右）、行2 = 正文独占。
-                  按钮出现/消失/增减只影响行1，正文宽度恒等行宽。 */}
-              <div className="collab-inbox-panel__rowactions">
-                {/* 任务 980 ③：显式「详情」入口（用户报告的可发现性缺口——
-                    预览行可点但无提示时不被发现）。 */}
+                  {!!entry.duplicateCount && entry.duplicateCount > 1 && (
+                    <span className="collab-inbox-panel__dupcount" title={t("collabInbox.duplicateCount")}>
+                      ×{entry.duplicateCount}
+                    </span>
+                  )}
+                  {entry.decidedBy && (
+                    <span className="collab-inbox-panel__decided">
+                      {t("collabInbox.decidedBy", { by: entry.decidedBy })}
+                    </span>
+                  )}
+                  {entry.pendingMe && !entry.decidedBy && (
+                    <span className="collab-inbox-panel__pending">{t("collabInbox.state.pendingMe")}</span>
+                  )}
+                </div>
+                {/* tl2084 C：rowactions 在 DOM 中移到 preview 之前——配合
+                    .collab-inbox-panel__row 的 wrap 布局（正文 basis 100% 独占整行），
+                    行1 = meta+按钮（按钮 margin-left:auto 顶右）、行2 = 正文独占。
+                    按钮出现/消失/增减只影响行1，正文宽度恒等行宽。 */}
+                <div className="collab-inbox-panel__rowactions">
+                  {/* 任务 980 ③：显式「详情」入口（用户报告的可发现性缺口——
+                      预览行可点但无提示时不被发现）。 */}
+                  <button
+                    type="button"
+                    className="btn btn--secondary btn--small"
+                    onClick={() => void openDetail(entry)}
+                  >
+                    {t("collabInbox.detail")}
+                  </button>
+                  {/* 任务 1016 增强项②：条目可点开对应 md（意见箱通知指向权威
+                      md 文件；复用 RevealPath 在文件管理器中定位）。 */}
+                  {entry.refPath && (
+                    <button
+                      type="button"
+                      className="btn btn--secondary btn--small"
+                      onClick={() => void revealRef(entry.refPath)}
+                      title={entry.refPath}
+                    >
+                      {t("collabInbox.openSource")}
+                    </button>
+                  )}
+                  {entry.bucket === "approval" && !entry.decidedBy && !entry.dismissed && (
+                    <button
+                      type="button"
+                      className="btn btn--primary btn--small"
+                      disabled={busy}
+                      onClick={() => void act(() => b.MarkCollabMailDecided(entry.id, "human"))}
+                    >
+                      {t("collabInbox.decide")}
+                    </button>
+                  )}
+                  {!entry.dismissed ? (
+                    <button
+                      type="button"
+                      className="btn btn--secondary btn--small"
+                      disabled={busy}
+                      onClick={() => void act(() => b.DismissCollabMail([entry.id]))}
+                    >
+                      {t("collabInbox.dismiss")}
+                    </button>
+                  ) : (
+                    <button
+                      type="button"
+                      className="btn btn--secondary btn--small"
+                      disabled={busy}
+                      onClick={() => void act(() => b.UndismissCollabMail([entry.id]))}
+                    >
+                      {t("collabInbox.restore")}
+                    </button>
+                  )}
+                </div>
+                {/* 任务 980 ③：预览行可点 → 详情弹窗展示全文（hint 明示可点）。 */}
                 <button
                   type="button"
-                  className="btn btn--secondary btn--small"
+                  className="collab-inbox-panel__preview collab-inbox-panel__preview--btn"
+                  title={t("collabInbox.detailHint")}
                   onClick={() => void openDetail(entry)}
                 >
-                  {t("collabInbox.detail")}
+                  {entry.preview}
                 </button>
-                {/* 任务 1016 增强项②：条目可点开对应 md（意见箱通知指向权威
-                    md 文件；复用 RevealPath 在文件管理器中定位）。 */}
-                {entry.refPath && (
-                  <button
-                    type="button"
-                    className="btn btn--secondary btn--small"
-                    onClick={() => void revealRef(entry.refPath)}
-                    title={entry.refPath}
-                  >
-                    {t("collabInbox.openSource")}
-                  </button>
-                )}
-                {entry.bucket === "approval" && !entry.decidedBy && !entry.dismissed && (
-                  <button
-                    type="button"
-                    className="btn btn--primary btn--small"
-                    disabled={busy}
-                    onClick={() => void act(() => b.MarkCollabMailDecided(entry.id, "human"))}
-                  >
-                    {t("collabInbox.decide")}
-                  </button>
-                )}
-                {!entry.dismissed ? (
-                  <button
-                    type="button"
-                    className="btn btn--secondary btn--small"
-                    disabled={busy}
-                    onClick={() => void act(() => b.DismissCollabMail([entry.id]))}
-                  >
-                    {t("collabInbox.dismiss")}
-                  </button>
-                ) : (
-                  <button
-                    type="button"
-                    className="btn btn--secondary btn--small"
-                    disabled={busy}
-                    onClick={() => void act(() => b.UndismissCollabMail([entry.id]))}
-                  >
-                    {t("collabInbox.restore")}
-                  </button>
-                )}
               </div>
-              {/* 任务 980 ③：预览行可点 → 详情弹窗展示全文（hint 明示可点）。 */}
-              <button
-                type="button"
-                className="collab-inbox-panel__preview collab-inbox-panel__preview--btn"
-                title={t("collabInbox.detailHint")}
-                onClick={() => void openDetail(entry)}
-              >
-                {entry.preview}
-              </button>
-            </div>
-          ))}
+            )}
+          />
+        )}
 
         {view === "chains" && (chains?.chains?.length ?? 0) === 0 && !loadError && (
           <div className="collab-inbox-panel__empty">
@@ -1214,9 +1233,14 @@ export function CollabInboxPanel({ bindings, directory, embedded }: { bindings?:
             {loading ? t("collabInbox.loading") : t("collabInbox.empty")}
           </div>
         )}
-        {view === "chains" &&
-          (chains?.chains ?? []).map((chain) => (
-            <div key={chain.threadId} className="collab-inbox-panel__chain">
+        {view === "chains" && (chains?.chains?.length ?? 0) > 0 && (
+          <CollabInboxVirtualList
+            items={chains?.chains ?? []}
+            getKey={(chain) => chain.threadId}
+            scrollRef={panelScrollRef}
+            busy={busy}
+            renderItem={(chain) => (
+            <div className="collab-inbox-panel__chain">
               {/* 任务 856 ②：按链选择=删除链内全部信件（删除时展开 entries id）。 */}
               {multi && (
                 <label className="collab-inbox-panel__check">
@@ -1277,7 +1301,9 @@ export function CollabInboxPanel({ bindings, directory, embedded }: { bindings?:
                 </div>
               )}
             </div>
-          ))}
+            )}
+          />
+        )}
       </div>
 
       {/* 任务 856 ②：批量操作浮动条（选中后浮现：全选/消除/删除/取消）。
@@ -1425,4 +1451,73 @@ export function CollabInboxPanel({ bindings, directory, embedded }: { bindings?:
     </div>
   );
   return embedded ? panelTree : createPortal(panelTree, document.body);
+}
+
+/**
+ * tl2121：信件列表与链视图共享虚拟化挂载器。滚动容器 = 面板根本体
+ * （.collab-inbox-panel overflow:auto，tl1230 契约）；使用流式上下占位
+ * 维持总滚动高度并保留卡片间 gap，避免展开链条目或动态多行正文时与邻行重叠。
+ */
+function CollabInboxVirtualList<T>({
+  items,
+  getKey,
+  scrollRef,
+  busy,
+  renderItem,
+}: {
+  items: T[];
+  getKey: (item: T) => string;
+  scrollRef: RefObject<HTMLDivElement | null>;
+  busy: boolean;
+  renderItem: (item: T) => ReactNode;
+}) {
+  const virtualizer = useVirtualizer({
+    count: items.length,
+    getScrollElement: () => scrollRef.current,
+    estimateSize: () => INBOX_ROW_ESTIMATE_PX,
+    getItemKey: (index) => {
+      const item = items[index];
+      return item ? getKey(item) : index;
+    },
+    overscan: INBOX_OVERSCAN,
+    initialRect: INBOX_INITIAL_RECT,
+    observeElementRect: INBOX_OBSERVE_RECT,
+    measureElement: INBOX_MEASURE_ELEMENT,
+  });
+  const virtualItems = virtualizer.getVirtualItems();
+  const totalSize = virtualizer.getTotalSize();
+  const paddingTop = virtualItems.length > 0 ? virtualItems[0].start : 0;
+  const paddingBottom = virtualItems.length > 0
+    ? Math.max(0, totalSize - virtualItems[virtualItems.length - 1].end)
+    : 0;
+
+  return (
+    <div
+      className="collab-inbox-panel__vrows"
+      data-virtualized="true"
+      data-virtual-total={items.length}
+      aria-busy={busy || undefined}
+    >
+      {paddingTop > 0 && (
+        <div className="collab-inbox-panel__vspacer" aria-hidden="true" style={{ height: paddingTop }} />
+      )}
+      {virtualItems.map((virtualItem) => {
+        const item = items[virtualItem.index];
+        if (!item) return null;
+        return (
+          <div
+            key={getKey(item)}
+            data-index={virtualItem.index}
+            ref={virtualizer.measureElement}
+            className="collab-inbox-panel__vrow"
+          >
+            {renderItem(item)}
+          </div>
+        );
+      })}
+      {paddingBottom > 0 && (
+        <div className="collab-inbox-panel__vspacer" aria-hidden="true" style={{ height: paddingBottom }} />
+      )}
+    </div>
+  );
 }

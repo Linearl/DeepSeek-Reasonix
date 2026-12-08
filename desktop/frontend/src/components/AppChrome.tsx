@@ -1,5 +1,5 @@
+import { memo, type ReactNode } from "react";
 import { PanelLeft, PanelRight, Search } from "lucide-react";
-import type { ReactNode } from "react";
 import { TabBar } from "./TabBar";
 import type { TabHoverExtra } from "../lib/tabHoverCard";
 import type { LastSessionWorkspaceInfo, TabMeta } from "../lib/types";
@@ -44,7 +44,7 @@ export interface AppChromeProps {
   onFetchTabHoverInfo?: (tab: TabMeta) => Promise<TabHoverExtra | null>;
 }
 
-export function AppChrome({
+export const AppChrome = memo(function AppChrome({
   platform,
   browserPreviewChrome,
   workbenchChrome = false,
@@ -225,4 +225,4 @@ export function AppChrome({
       )}
     </header>
   );
-}
+});

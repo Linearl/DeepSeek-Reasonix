@@ -1,8 +1,10 @@
 import { useManagementT } from "../lib/managementLocale";
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import type { MouseEvent as ReactMouseEvent } from "react";
+import { useCallback, useDeferredValue, useEffect, useMemo, useRef, useState } from "react";
+import type { MouseEvent as ReactMouseEvent, ReactNode } from "react";
+import { useVirtualizer } from "@tanstack/react-virtual";
 import { Archive, GitBranch, Pencil, Search, Trash2, RotateCcw } from "lucide-react";
 import { app } from "../lib/bridge";
+import { createSafeMeasureElement, createSafeObserveElementRect } from "../lib/virtualViewport";
 import { getLocale, useT } from "../lib/i18n";
 import { historyIndexedTitle, historySearchHitDisplayTitle, historySessionDisplayTitle, sessionActivityTime } from "../lib/session";
 import { formatDayLabel, formatMessageTimestamp } from "../lib/messageTimestamp";
@@ -21,6 +23,25 @@ import { trashFamilyCopyBadge, trashFamilyRows, type TrashFamilyRow } from "../l
 type HistoryScopeFilter = "all" | "project" | "global";
 type HistoryStatusFilter = "all" | "current" | "open";
 type HistoryDateFilter = "all" | "today" | "yesterday" | "older";
+
+// tl2121：历史/回收站列表虚拟化参数（与 TasklistPanel 同款安全视口兜底，
+// 保证长列表仅挂载可视区 + overscan 节点，且首帧/jsdom 环境零白屏）。
+const HISTORY_ROW_ESTIMATE_PX = 62;
+const HISTORY_HEADER_ESTIMATE_PX = 30;
+const HISTORY_LOAD_MORE_ESTIMATE_PX = 36;
+const HISTORY_OVERSCAN = 8;
+const HISTORY_INITIAL_RECT = { width: 380, height: 520 };
+const HISTORY_OBSERVE_RECT = createSafeObserveElementRect(HISTORY_INITIAL_RECT);
+const HISTORY_MEASURE_ELEMENT = createSafeMeasureElement(HISTORY_ROW_ESTIMATE_PX);
+
+type HistoryVirtualRow =
+  | { kind: "body-hits-header"; key: string; count: number }
+  | { kind: "body-hit"; key: string; hit: HistorySearchHit }
+  | { kind: "group-header"; key: string; label: string; count: number; isFirst: boolean }
+  | { kind: "session"; key: string; session: SessionMeta; family?: TrashFamilyRow }
+  | { kind: "recovery-header"; key: string; count: number }
+  | { kind: "recovery-session"; key: string; session: SessionMeta }
+  | { kind: "load-more"; key: string };
 
 // HistoryPanel lists saved sessions newest-first. In the wide management modal,
 // a single click selects a read-only preview; explicit actions resume, restore,
@@ -64,6 +85,7 @@ export function HistoryPanel({
   const [editing, setEditing] = useState<string | null>(null);
   const [draft, setDraft] = useState("");
   const [query, setQuery] = useState("");
+  const deferredQuery = useDeferredValue(query);
   const [scopeFilter, setScopeFilter] = useState<HistoryScopeFilter>("all");
   const [statusFilter, setStatusFilter] = useState<HistoryStatusFilter>("all");
   const [dateFilter, setDateFilter] = useState<HistoryDateFilter>("all");
@@ -73,7 +95,7 @@ export function HistoryPanel({
   const [selectedVersions, setSelectedVersions] = useState<RecoveryLineageView | null>(null);
   const [searchContext, setSearchContext] = useState<{ hit: HistorySearchHit; lines: HistorySearchContextLine[]; loading: boolean } | null>(null);
   const { sessions, nextCursor, partial: catalogPartial, progress: catalogProgress, searchHits, loadMore } = useHistoryCatalog({
-    isTrash, suppliedSessions, scope: scopeFilter, status: statusFilter, timeFilter: dateFilter, query,
+    isTrash, suppliedSessions, scope: scopeFilter, status: statusFilter, timeFilter: dateFilter, query: deferredQuery,
   });
   const [menuSession, setMenuSession] = useState<SessionMeta | null>(null);
   const [menuPoint, setMenuPoint] = useState<ContextMenuPoint | null>(null);
@@ -173,7 +195,7 @@ export function HistoryPanel({
   }, [dateCounts, dateFilter, isTrash, presentation]);
 
   const filteredSessions = useMemo(() => {
-    const q = isTrash ? query.trim().toLowerCase() : "";
+    const q = isTrash ? deferredQuery.trim().toLowerCase() : "";
     return sessions.filter((s) => {
       if (scopeFilter !== "all" && sessionScope(s) !== scopeFilter) return false;
       if (!isTrash && statusFilter === "current" && !s.current) return false;
@@ -182,7 +204,7 @@ export function HistoryPanel({
       if (!q) return true;
       return [s.title, s.preview, s.path, s.topicTitle, s.workspaceRoot].some((part) => (part ?? "").toLowerCase().includes(q));
     });
-  }, [dateFilter, isTrash, query, scopeFilter, sessions, statusFilter]);
+  }, [dateFilter, deferredQuery, isTrash, scopeFilter, sessions, statusFilter]);
   // tl1429d2：同族多桶渲染层合并。回收站模式把（过滤后的）非 recoveryCopy
   // 记录按 trashFamilyKey 归组：主线记录为主体占一行，副本/同键旧记录进
   // children——默认视图行数=族数，明细走主体行上的计数徽标展开。桶仍是
@@ -212,13 +234,54 @@ export function HistoryPanel({
 
   // Sessions arrive newest-first; bucket consecutive ones under a day heading
   // (Today / Yesterday / a date) while preserving that order.
-  const groups: { label: string; items: SessionMeta[] }[] = [];
-  for (const s of displayedSessions) {
-    const label = formatDayLabel(sessionTimeForGrouping(s, isTrash), tr);
-    const last = groups[groups.length - 1];
-    if (last && last.label === label) last.items.push(s);
-    else groups.push({ label, items: [s] });
-  }
+  const groups = useMemo(() => {
+    const acc: { label: string; items: SessionMeta[] }[] = [];
+    for (const s of displayedSessions) {
+      const label = formatDayLabel(sessionTimeForGrouping(s, isTrash), tr);
+      const last = acc[acc.length - 1];
+      if (last && last.label === label) last.items.push(s);
+      else acc.push({ label, items: [s] });
+    }
+    return acc;
+  }, [displayedSessions, isTrash, tr]);
+
+  const hasBodyHits = !isTrash && searchHits.length > 0;
+  const virtualRows = useMemo<HistoryVirtualRow[]>(() => {
+    const rows: HistoryVirtualRow[] = [];
+    if (hasBodyHits) {
+      rows.push({ kind: "body-hits-header", key: "body-hits-header", count: searchHits.length });
+      for (const hit of searchHits) {
+        rows.push({
+          kind: "body-hit",
+          key: `hit:${hit.sessionPath}:${hit.messageIndex}:${hit.kind}:${hit.toolName ?? ""}`,
+          hit,
+        });
+      }
+    }
+    groups.forEach((g, idx) => {
+      rows.push({ kind: "group-header", key: `group:${g.label}`, label: g.label, count: g.items.length, isFirst: idx === 0 && !hasBodyHits });
+      for (const session of g.items) {
+        rows.push({
+          kind: "session",
+          key: `session:${session.path}`,
+          session,
+          family: familyByBodyPath.get(session.path),
+        });
+      }
+    });
+    if (isTrash && systemRecoverySessions.length > 0) {
+      rows.push({ kind: "recovery-header", key: "recovery-header", count: systemRecoverySessions.length });
+      if (showSystemRecoveryData) {
+        for (const session of systemRecoverySessions) {
+          rows.push({ kind: "recovery-session", key: `recovery:${session.path}`, session });
+        }
+      }
+    }
+    if (!isTrash && nextCursor) {
+      rows.push({ kind: "load-more", key: "load-more" });
+    }
+    return rows;
+  }, [familyByBodyPath, groups, hasBodyHits, isTrash, nextCursor, searchHits, showSystemRecoveryData, systemRecoverySessions]);
 
   useEffect(() => {
     setMenuSession(null);
@@ -609,83 +672,101 @@ export function HistoryPanel({
         )}
 
         <div className="history-content" data-detail={detailVisible}>
-          <div className={`history-list${isTrash ? " history-list--trash" : ""}`}>
-            {(() => {
-              const hasBodyHits = !isTrash && searchHits.length > 0;
-              if (ordinarySessions.length === 0 && (!isTrash || systemRecoverySessions.length === 0) && !hasBodyHits) {
-                return (
+          {(() => {
+            if (ordinarySessions.length === 0 && (!isTrash || systemRecoverySessions.length === 0) && !hasBodyHits) {
+              return (
+                <div className={`history-list${isTrash ? " history-list--trash" : ""}`}>
                   <div className={`mem-empty${isTrash ? " mem-empty--trash" : ""}`}>
                     {isTrash && <Trash2 size={22} />}
                     <span>{tr(isTrash ? "history.trashEmpty" : "history.empty")}</span>
                   </div>
-                );
-              }
-              if (displayedSessions.length === 0 && (!isTrash || systemRecoverySessions.length === 0) && !hasBodyHits) {
-                return <div className="mem-empty">{tr("history.noResults")}<button className="btn btn--small" onClick={() => { setQuery(""); setScopeFilter("all"); setDateFilter("all"); }}>{m("clearFilters")}</button></div>;
-              }
-              return (
-              <>
-              {hasBodyHits && (
-                <section className="mem-section history-search-results">
-                  <div className="mem-section__title hist-group__title">
-                    <span>Content matches</span>
-                    <span className="hist-group__count">{searchHits.length}</span>
-                  </div>
-                  {searchHits.map((hit) => (
-                    <div className="hist-item" key={`${hit.sessionPath}:${hit.messageIndex}:${hit.kind}:${hit.toolName ?? ""}`}>
-                      <button className="hist-item__main" type="button" onClick={() => void loadSearchContext(hit)}>
-                        <div className="hist-item__preview">{historySearchHitDisplayTitle(hit, tr("history.emptySession"))}</div>
-                        <div className="hist-item__meta">
-                          <span className="hist-item__badge">{hit.role} · {hit.kind}</span>
-                          {hit.toolName && <span className="hist-item__scope">{hit.toolName}</span>}
-                        </div>
-                        <div className="hist-item__meta">{hit.snippet}</div>
-                      </button>
-                    </div>
-                  ))}
-                </section>
-              )}
-              {groups.map((g) => (
-                <section className="mem-section" key={g.label}>
-                  <div className="mem-section__title hist-group__title">
-                    <span>{g.label}</span>
-                    <span className="hist-group__count">{g.items.length}</span>
-                  </div>
-                  {/* tl1429d2：主体行带上自己的族（副本徽标+展开明细）。 */}
-                  {g.items.map((session) => renderSessionItem(session, familyByBodyPath.get(session.path)))}
-                </section>
-              ))}
-              {isTrash && systemRecoverySessions.length > 0 && (
-                <section className="mem-section history-system-recovery">
-                  <button
-                    className="mem-section__title hist-group__title history-system-recovery__toggle"
-                    type="button"
-                    aria-expanded={showSystemRecoveryData}
-                    onClick={() => setShowSystemRecoveryData((value) => !value)}
-                  >
-                    <span>{tr("history.systemRecoveryData")}</span>
-                    <span className="hist-group__count">{systemRecoverySessions.length}</span>
-                  </button>
-                  {showSystemRecoveryData && (
-                    <div className="history-system-recovery__items" aria-label={tr("history.systemRecoveryData")}>
-                      {systemRecoverySessions.map((session) => renderSessionItem(session))}
-                    </div>
-                  )}
-                </section>
-              )}
-              {!isTrash && nextCursor && (
-                <button
-                  className="btn btn--secondary btn--small"
-                  type="button"
-                  onClick={loadMore}
-                >
-                  Load more
-                </button>
-              )}
-              </>
+                </div>
               );
-            })()}
-          </div>
+            }
+            if (displayedSessions.length === 0 && (!isTrash || systemRecoverySessions.length === 0) && !hasBodyHits) {
+              return (
+                <div className={`history-list${isTrash ? " history-list--trash" : ""}`}>
+                  <div className="mem-empty">
+                    {tr("history.noResults")}
+                    <button className="btn btn--small" onClick={() => { setQuery(""); setScopeFilter("all"); setDateFilter("all"); }}>{m("clearFilters")}</button>
+                  </div>
+                </div>
+              );
+            }
+            return (
+              <HistoryVirtualList
+                isTrash={isTrash}
+                rows={virtualRows}
+                expandedFamilies={expandedFamilies}
+                renderRow={(row) => {
+                  switch (row.kind) {
+                    case "body-hits-header":
+                      return (
+                        <div className="mem-section__title hist-group__title history-search-results">
+                          <span>Content matches</span>
+                          <span className="hist-group__count">{row.count}</span>
+                        </div>
+                      );
+                    case "body-hit":
+                      return (
+                        <div className="hist-item">
+                          <button className="hist-item__main" type="button" onClick={() => void loadSearchContext(row.hit)}>
+                            <div className="hist-item__preview">{historySearchHitDisplayTitle(row.hit, tr("history.emptySession"))}</div>
+                            <div className="hist-item__meta">
+                              <span className="hist-item__badge">{row.hit.role} · {row.hit.kind}</span>
+                              {row.hit.toolName && <span className="hist-item__scope">{row.hit.toolName}</span>}
+                            </div>
+                            <div className="hist-item__meta">{row.hit.snippet}</div>
+                          </button>
+                        </div>
+                      );
+                    case "group-header":
+                      return (
+                        <div
+                          className="mem-section__title hist-group__title"
+                          style={row.isFirst ? undefined : { marginTop: 12 }}
+                        >
+                          <span>{row.label}</span>
+                          <span className="hist-group__count">{row.count}</span>
+                        </div>
+                      );
+                    case "session":
+                      return renderSessionItem(row.session, row.family);
+                    case "recovery-header":
+                      return (
+                        <div className="history-system-recovery">
+                          <button
+                            className="mem-section__title hist-group__title history-system-recovery__toggle"
+                            type="button"
+                            aria-expanded={showSystemRecoveryData}
+                            onClick={() => setShowSystemRecoveryData((value) => !value)}
+                          >
+                            <span>{tr("history.systemRecoveryData")}</span>
+                            <span className="hist-group__count">{row.count}</span>
+                          </button>
+                        </div>
+                      );
+                    case "recovery-session":
+                      return (
+                        <div className="history-system-recovery__items" aria-label={tr("history.systemRecoveryData")}>
+                          {renderSessionItem(row.session)}
+                        </div>
+                      );
+                    case "load-more":
+                      return (
+                        <button
+                          className="btn btn--secondary btn--small"
+                          type="button"
+                          onClick={loadMore}
+                        >
+                          Load more
+                        </button>
+                      );
+                  }
+                }}
+              />
+            );
+          })()}
 
           <section className={`history-preview${!preview && !searchContext ? " history-preview--empty" : ""}`}>
             {presentation === "page" && <button className="btn btn--secondary btn--small management-list-back" onClick={() => setDetailVisible(false)}>{m("listBack")}</button>}
@@ -797,6 +878,81 @@ export function HistoryPanel({
   return <div className="management-modal-backdrop history-modal-backdrop" data-state={status} onMouseDown={(e) => { if (e.target === e.currentTarget) requestClose(); }}>
     <section className="management-modal history-modal" data-state={status} aria-label={tr(isTrash ? "history.trashTitle" : "history.title")} onClick={(e) => e.stopPropagation()}>{content}</section>
   </div>;
+}
+
+function HistoryVirtualList({
+  isTrash,
+  rows,
+  expandedFamilies,
+  renderRow,
+}: {
+  isTrash: boolean;
+  rows: HistoryVirtualRow[];
+  expandedFamilies: string[];
+  renderRow: (row: HistoryVirtualRow) => ReactNode;
+}) {
+  const scrollRef = useRef<HTMLDivElement>(null);
+  const estimateSize = useCallback((index: number) => {
+    const row = rows[index];
+    if (!row) return HISTORY_ROW_ESTIMATE_PX;
+    if (row.kind === "group-header" || row.kind === "body-hits-header" || row.kind === "recovery-header") {
+      return HISTORY_HEADER_ESTIMATE_PX;
+    }
+    if (row.kind === "load-more") return HISTORY_LOAD_MORE_ESTIMATE_PX;
+    if (row.kind === "session" && row.family && row.family.children.length > 0 && expandedFamilies.includes(row.family.body.path)) {
+      return HISTORY_ROW_ESTIMATE_PX * (1 + row.family.children.length) + 28;
+    }
+    return HISTORY_ROW_ESTIMATE_PX;
+  }, [expandedFamilies, rows]);
+  const getItemKey = useCallback((index: number) => rows[index]?.key ?? index, [rows]);
+
+  const virtualizer = useVirtualizer({
+    count: rows.length,
+    getScrollElement: () => scrollRef.current,
+    estimateSize,
+    getItemKey,
+    overscan: HISTORY_OVERSCAN,
+    initialRect: HISTORY_INITIAL_RECT,
+    observeElementRect: HISTORY_OBSERVE_RECT,
+    measureElement: HISTORY_MEASURE_ELEMENT,
+  });
+
+  const virtualItems = virtualizer.getVirtualItems();
+  const totalSize = virtualizer.getTotalSize();
+  const paddingTop = virtualItems.length > 0 ? virtualItems[0].start : 0;
+  const paddingBottom = virtualItems.length > 0
+    ? Math.max(0, totalSize - virtualItems[virtualItems.length - 1].end)
+    : 0;
+
+  return (
+    <div
+      ref={scrollRef}
+      className={`history-list${isTrash ? " history-list--trash" : ""}`}
+      data-virtualized="true"
+      data-virtual-total={rows.length}
+    >
+      {paddingTop > 0 && (
+        <div className="history-list__virtual-spacer" aria-hidden="true" style={{ height: paddingTop }} />
+      )}
+      {virtualItems.map((virtualItem) => {
+        const row = rows[virtualItem.index];
+        if (!row) return null;
+        return (
+          <div
+            key={row.key}
+            data-index={virtualItem.index}
+            ref={virtualizer.measureElement}
+            className="history-list__virtual-row"
+          >
+            {renderRow(row)}
+          </div>
+        );
+      })}
+      {paddingBottom > 0 && (
+        <div className="history-list__virtual-spacer" aria-hidden="true" style={{ height: paddingBottom }} />
+      )}
+    </div>
+  );
 }
 
 // tl2086：列表时间此前只有 toLocaleTimeString 时分（「14:30」），回收站里

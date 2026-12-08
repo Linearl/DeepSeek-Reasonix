@@ -48342,3 +48342,40 @@ button.statusbar__mcp:focus-visible {
   color: var(--fg);
   font-weight: 600;
 }
+
+/* tl2121：三面板虚拟列表容器与流式占位样式（配合 @tanstack/react-virtual） */
+.tlpanel__virtual-spacer td {
+  padding: 0;
+  border: 0;
+}
+.history-list__virtual-spacer,
+.collab-inbox-panel__vspacer {
+  flex: 0 0 auto;
+}
+.history-list__virtual-row,
+.collab-inbox-panel__vrow {
+  min-width: 0;
+}
+.collab-inbox-panel__vrows {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+/* tl2121：主界面常驻容器面 CSS containment 隔离（layout style，不启用 paint
+   以免裁切阴影或非 hidden 溢出）。侧栏/主对话区/右栏/状态栏各自独立布局与
+   样式子树，单侧滚动或文本更新不再引发整页 Layout 回流；所有 popover/tooltip/
+   context-menu/todobar 预览卡均已走 document.body portal，不受 layout
+   containing block 约束。Windows 带背景图主题包的 .chat-pane 内部含全视口
+   position: fixed 伪元素（::before/::after），该态回退为 contain: style
+   释放 fixed 包含块，避免背景图被裁在主对话列内。 */
+.sidebar,
+.chat-pane,
+.workbench-dock,
+.statusbar {
+  contain: layout style;
+}
+:root[data-platform="windows"][data-theme-pack][data-theme-has-bg="true"] .chat-pane {
+  contain: style;
+}
+
