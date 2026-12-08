@@ -48170,9 +48170,92 @@ button.statusbar__mcp:focus-visible {
   display: flex;
   flex-direction: column;
 }
+/* tl2116 随件: DevNotificationsPanel 基础样式（面板未挂载默认视图——挂载入口候
+   rx 拍板 UI 准则 9；本块为类契约真实定义锚，挂载后按视觉稿细调）。 */
+.dev-notify-panel {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 12px;
+}
+
+.dev-notify-list {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.dev-notify-card {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 10px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-md);
+  background: var(--bg-elevated, var(--bg));
+}
+
+.dev-notify-title {
+  margin: 0;
+  font-weight: 600;
+  color: var(--fg);
+}
+
+.dev-notify-content {
+  margin: 0;
+  color: var(--fg-dim);
+}
+
+.dev-notify-actions {
+  display: flex;
+  gap: 8px;
+}
+
+.dev-poll-list {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.dev-poll-card {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 10px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-md);
+  background: var(--bg-elevated, var(--bg));
+}
+
+.dev-poll-title {
+  margin: 0;
+  font-weight: 600;
+  color: var(--fg);
+}
+
+.dev-poll-desc {
+  margin: 0;
+  color: var(--fg-dim);
+}
+
+.dev-poll-options {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.dev-poll-pending {
+  color: var(--fg-dim);
+}
+
+
 .collab-stream__jump-bottom {
   position: absolute;
-  right: 16px;
+  /* tl2109 返修: 水平居中悬浮（微信样式——不贴边），margin auto 方案不占用
+     transform 通道（hover 的 translateY 过渡保留）。 */
+  left: 0;
+  right: 0;
+  margin: 0 auto;
   bottom: 16px;
   z-index: var(--z-inline-sticky);
   display: flex;
