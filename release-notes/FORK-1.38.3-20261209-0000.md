@@ -2,7 +2,7 @@
 
 包144：**历史债务清偿收官包+质量大年**——D14 分包收官（catalog C3/C4 接力+misc 乙档+E 批波3 编排段批1-7+泵链+effort 段，**方法棘轮五连降 2127→2033 锁定**）+**React#185 崩溃根治**（wire 泵 settle-paced bump，机制上不可达）+**压缩线四连修**（分段压缩三缺陷+拍板四增量/冷启动投影估算 136.8×→1×/合并投影失效消费侧兼容）+**回合卡死族收口**（repair 循环熔断+hydrate 看门狗/recovery fence 超时释放/守卫去静默/canceling 徽章诊断）+**协作中心体验三件**（信件留痕/群聊名称六需求/跳底+搜索）+**安全双告警清理**（CodeQL #359/#360 state=fixed）+**满载存量红按族整治**（known-failures family_caps fail-closed 防线，14 包满载 `unregistered_fail=0`）。
 
-<!-- claims: feat-tl2077,feat-tl2081,feat-tl2083,feat-tl2080,feat-tl2069b,feat-tl2078b,feat-tl2090,feat-tl2090b,feat-tl2056r2,feat-tl2094,feat-tl2056r3,feat-tl2095,feat-tl2088,feat-tl2089,feat-tl2075fix,feat-tl2087,feat-tl2102,feat-tl2097,feat-tl2103,feat-tl2106,feat-tl2098,feat-tl2111,feat-tl2105,feat-tl2108,feat-tl2110,feat-tl2107,feat-tl2104,feat-tl2105b,feat-tl2109,feat-tl2112,feat-tl2100,feat-tl2113 -->
+<!-- claims: feat-tl2077,feat-tl2081,feat-tl2083,feat-tl2080,feat-tl2069b,feat-tl2078b,feat-tl2090,feat-tl2090b,feat-tl2056r2,feat-tl2094,feat-tl2056r3,feat-tl2095,feat-tl2088,fix/dp-meta-recompute,feat-tl2075fix,feat-tl2087,feat-tl2102,feat-tl2097,feat-tl2103,feat-tl2106,feat-tl2098,feat-tl2111,feat-tl2105,feat-tl2108,feat-tl2110,feat-tl2107,feat-tl2104,feat-tl2105b,feat-tl2109,feat-tl2112,feat-tl2100,feat-tl2113 -->
 
 > 内部包（非 Release）。基线 = 包143 推讫点 `d36c416f6b`。范围三十二支滚合（含补滚一支/拍板增量一支/安全清理一支），`zcode_inflight --base d36c416f6b` 候验收滚合=0 防漏滚核验通过。
 
