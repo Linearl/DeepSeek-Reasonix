@@ -594,7 +594,36 @@ const subagentLiveStoreByKey = new Map<string, SubagentProgress>();
 const subagentLiveStoreListeners = new Set<() => void>();
 
 function subagentLiveStoreNotify(): void {
-  for (const listener of subagentLiveStoreListeners) listener();
+  // tl2100 候拍板项 A（用户拍板落地）：settle-paced notify，与 bump 同款三态。
+  // 同族机制：subagent 进度风暴（每事件 record→notify→App 级 uSES setState）×
+  // 大会话慢渲染 → 每事件一次 App 全树渲染（性能风暴面）。bump 侧已
+  // settle-paced（本件主修）；notify 是同一事件的第二渲染刺激源，同款收敛：
+  // 周期首发立即通知（单事件行为与从前一致），在途折叠，由
+  // drainSubagentLiveStoreNotifications（挂 useController 每-commit effect）
+  // post-commit 排干。实证备注：React 19.3.1 的 uSES store-rerender 走非
+  // 计数 lane，本形态当前不触发 #185 计数器——本收敛的即时收益是风暴下的
+  // 渲染/扫动降频（守护=tl2100-subagent-storm-nested-update 折叠判据），
+  // 并对 lane 语义未来变化保持防御。
+  if (!subagentNotifyCycleOpen) {
+    subagentNotifyCycleOpen = true;
+    for (const listener of subagentLiveStoreListeners) listener();
+    return;
+  }
+  subagentNotifyDirty = true;
+}
+// Store 侧 settle 周期旗标（模块级：store 与订阅者生命周期一致）。
+let subagentNotifyCycleOpen = false;
+let subagentNotifyDirty = false;
+// tl2100: post-commit 排干——由 useController 的每-commit drain effect 调用
+// （在该 effect 的 version-cycle 早退之前，保证无 bump 的纯 store 风暴也能收周期）。
+export function drainSubagentLiveStoreNotifications(): void {
+  if (!subagentNotifyCycleOpen) return;
+  if (subagentNotifyDirty) {
+    subagentNotifyDirty = false;
+    for (const listener of subagentLiveStoreListeners) listener();
+    return;
+  }
+  subagentNotifyCycleOpen = false;
 }
 
 // useSyncExternalStore 契约：父 tab 不活跃时其 delta 走 stream_delta 抑制路径
@@ -4216,7 +4245,47 @@ export function useController() {
   // A render-triggering counter so that mutations to a non-active tab's state still
   // cause a re-render when that tab becomes active.
   const [, setVersion] = useState(0);
-  const bump = useCallback(() => setVersion((v) => v + 1), []);
+  // tl2100：settle-paced version bump。#185（Maximum update depth exceeded）的
+  // 熔断机制：react-dom-client 在每次 commit 尾检查 root 是否仍有 pending lane
+  // （:20021-20024，有则 nestedUpdateCount++，干净则清零），连续 50 轮后下一个
+  // 任意 setState 在 enqueue 时抛出（:4915）——装机现场（build d36c416f6b）中
+  // ChannelChatPanel onChange 的 setDraft 就是那个随机撞线者。
+  //
+  // 根因：tool 事件风暴（wire 泵逐事件 dispatchTo→bump，≈8/s）× 大会话慢渲染
+  // （1461 条会话单次 load 457~900ms），渲染窗口内不断有新 bump 入队 → 每次
+  // commit 收尾时 root 永不干净 → 计数只增不清。
+  //
+  // 修法（修模式不修形态，与 tl2029 同熔断点不同根因）：settle 节奏合流——
+  // 一个 settle 周期的首个 bump 立即渲染（单次离散派发行为与从前逐字节一致，
+  // 零回归）；渲染周期在途期间的 bump 只标脏，由下方 post-commit effect 排干，
+  // 保证每次 commit 收尾 root 干净、计数清零，#185 从机制上不可达。风暴下
+  // UI 以「每 settle 周期一渲」的最大可持续频率追平（空载时一个周期≈一帧）。
+  // tl2029 扫描口径盲区（组件内死循环）不覆盖本形态：没有任何单组件在循环，
+  // 是跨组件事件驱动的 commit 尾 pending 累积。
+  const versionCycleOpenRef = useRef(false);
+  const versionDirtyRef = useRef(false);
+  const bump = useCallback(() => {
+    if (!versionCycleOpenRef.current) {
+      versionCycleOpenRef.current = true;
+      setVersion((v) => v + 1);
+      return;
+    }
+    versionDirtyRef.current = true;
+  }, []);
+  // 每个 commit 后运行：排干一个折叠周期。setVersion 只从事件任务与本 effect
+  // （均在 commit 窗口外）发起，渲染在途期间绝不 enqueue。subagent live store
+  // 的折叠 notify 同在此排干（tl2100 拍板 A）——置于 version 早退之前，纯 store
+  // 风暴（不触发 bump 的形态）也能收周期。
+  useEffect(() => {
+    drainSubagentLiveStoreNotifications();
+    if (!versionCycleOpenRef.current) return;
+    if (versionDirtyRef.current) {
+      versionDirtyRef.current = false;
+      setVersion((v) => v + 1);
+      return;
+    }
+    versionCycleOpenRef.current = false;
+  });
   const notifyLiveListeners = useCallback((tabId: string) => {
     for (const listener of liveListenersByTabRef.current.get(tabId) ?? []) listener();
   }, [t]);
