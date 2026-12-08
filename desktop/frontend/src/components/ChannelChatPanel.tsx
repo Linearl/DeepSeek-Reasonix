@@ -808,8 +808,8 @@ export function ChannelChatPanel({ bindings, onOpenSession, onViewDirectChains, 
 
   // tl2109：群聊消息流跳到底部 + 面板内关键字搜索（共用 ChannelStreamTools）。
   const streamRef = useRef<HTMLDivElement | null>(null);
-  const [searchOpen, setSearchOpen] = useState(false);
-  const [searchQuery, setSearchQuery] = useState("");
+  const [msgSearchOpen, setMsgSearchOpen] = useState(false);
+  const [msgSearchQuery, setMsgSearchQuery] = useState("");
   const [highlightedMsgId, setHighlightedMsgId] = useState<string | null>(null);
   const highlightTimerRef = useRef<number | null>(null);
   const { showJumpBottom, onStreamScroll, jumpToBottom } = useChatStreamScroll(streamRef, {
@@ -818,8 +818,8 @@ export function ChannelChatPanel({ bindings, onOpenSession, onViewDirectChains, 
   });
 
   useEffect(() => {
-    setSearchOpen(false);
-    setSearchQuery("");
+    setMsgSearchOpen(false);
+    setMsgSearchQuery("");
     setHighlightedMsgId(null);
     if (highlightTimerRef.current !== null) {
       window.clearTimeout(highlightTimerRef.current);
@@ -838,7 +838,7 @@ export function ChannelChatPanel({ bindings, onOpenSession, onViewDirectChains, 
     const list = chat?.messages ?? [];
     const out: ChatSearchItem[] = [];
     for (const m of list) {
-      if (m.cancelled) continue;
+      if (m.cancelledAt) continue;
       out.push({
         id: m.id,
         senderLabel: m.sender === HUMAN_LOCAL ? t("collabGroup.chat.you") : directoryTitle(m.sender),
@@ -1038,13 +1038,13 @@ export function ChannelChatPanel({ bindings, onOpenSession, onViewDirectChains, 
               <span className="channel-chat__chatmeta">{t("collabGroup.membersCount", { n: openCh.members?.length ?? 0 })}</span>
               <button
                 type="button"
-                className={`btn btn--small channel-chat__searchtoggle${searchOpen ? " channel-chat__searchtoggle--on" : ""}`}
-                aria-expanded={searchOpen}
+                className={`btn btn--small channel-chat__searchtoggle${msgSearchOpen ? " channel-chat__searchtoggle--on" : ""}`}
+                aria-expanded={msgSearchOpen}
                 aria-label={t("collabChat.search.toggle")}
                 title={t("collabChat.search.toggle")}
                 onClick={() => {
-                  setSearchOpen((v) => {
-                    if (v) setSearchQuery("");
+                  setMsgSearchOpen((v) => {
+                    if (v) setMsgSearchQuery("");
                     return !v;
                   });
                 }}
@@ -1084,15 +1084,15 @@ export function ChannelChatPanel({ bindings, onOpenSession, onViewDirectChains, 
               </div>
             )}
 
-            {searchOpen && (
+            {msgSearchOpen && (
               <ChatMessageSearchBar
                 items={groupSearchItems}
-                query={searchQuery}
-                onQueryChange={setSearchQuery}
+                query={msgSearchQuery}
+                onQueryChange={setMsgSearchQuery}
                 onSelectMessage={handleSelectSearchMessage}
                 onClose={() => {
-                  setSearchOpen(false);
-                  setSearchQuery("");
+                  setMsgSearchOpen(false);
+                  setMsgSearchQuery("");
                 }}
               />
             )}
