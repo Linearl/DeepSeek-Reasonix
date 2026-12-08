@@ -297,6 +297,80 @@ export function turnFinalizeStallVerdict(
   const transcriptStuck = !s.running && !s.turnActive && s.activeTurnId === undefined;
   return { fire: sessionStuck || transcriptStuck, quietForMs };
 }
+
+// tl2056r2（fence 超时释放·翻态面本体）: the stall flip extracted from the
+// turn_finalize_stall case so the fence-release notice can land the exact same
+// face — two triggers (sweep dispatch / backend release notice), one flip.
+// Exported for the acceptance test.
+export function applyFinalizeStallFlip(s: State): State {
+  const items = s.items.map((it) => {
+    if (it.kind === "tool" && it.status === "running") return { ...it, status: "unverified" as const };
+    if (it.kind === "assistant" && (it.streaming || !it.reasoningComplete)) {
+      return { ...it, streaming: false, reasoningComplete: true };
+    }
+    return it;
+  });
+  return {
+    ...s,
+    items,
+    live: undefined,
+    currentAssistant: undefined,
+    running: false,
+    turnActive: false,
+    turnPhase: undefined,
+    pendingPrompt: false,
+    cancelRequested: false,
+    cancellable: false,
+    finalizeStall: true,
+    turnLifecycleObservedAt: promptEventClock(),
+  };
+}
+
+// tl2056r2: wire contract for the Go fence-release notice (Go side:
+// internal/agent/tool_settle_watchdog.go noticeCodeToolSettleFenceReleased).
+export const TOOL_SETTLE_FENCE_RELEASED_NOTICE_CODE = "tool_settle_fence_released";
+// tl2056r2 R2-2: wire contract for the watchdog FIRED notice (Go side:
+// noticeCodeToolSettleWatchdog, Detail carries "settle_watchdog_fired call=<id>").
+export const TOOL_SETTLE_WATCHDOG_NOTICE_CODE = "tool_settle_watchdog";
+
+// tl2056r2 R2-2（UI 消费 watchdog 标记·消除「显示工作中」的黄牌缺口）: the
+// fired notice names the exact call whose settle confirmation broke — flip
+// THAT tool card out of its running spinner into the unverified yellow card
+// (包142 face, DOM testid tool-card-unverified). Card-targeted only: the turn
+// may legitimately still be working on later rounds, so the turn-level faces
+// are NOT touched here (the release notice / r1 sweep own those).
+export function maybeApplySettleWatchdogCardFlip(s: State, code: string | undefined, detail: string | undefined): State {
+  if (code !== TOOL_SETTLE_WATCHDOG_NOTICE_CODE) return s;
+  const m = /call=([A-Za-z0-9_\-:.]+)/.exec(detail ?? "");
+  if (!m) return s;
+  const callId = m[1];
+  let changed = false;
+  const items = s.items.map((it) => {
+    if (it.kind === "tool" && it.id === callId && it.status === "running") {
+      changed = true;
+      return { ...it, status: "unverified" as const };
+    }
+    return it;
+  });
+  return changed ? { ...s, items } : s;
+}
+
+// tl2056r2（前端共面·UI 落已结束）: the backend force-release notice rides the
+// ordinary notice channel; on THIS code the same user-gate guards as the sweep
+// apply and the flip lands — a fence released while residual working faces are
+// stuck falls to「已工作」past state immediately instead of waiting for the
+// next turn's turn_done. The notice line itself still renders (its append ran
+// first; the flip's items.map preserves notices). Exported for the test.
+export function maybeApplyFenceReleasedFlip(s: State, code: string | undefined): State {
+  if (code !== TOOL_SETTLE_FENCE_RELEASED_NOTICE_CODE) return s;
+  // Mid-turn safety: a fence can outlive its own turn while the turn keeps
+  // working on later rounds — never flip a live turn's session-level faces.
+  // Residual faces on a collected turn (running=false) are the target shape.
+  if (s.running || s.turnActive) return s;
+  if (!turnWorkingFacesPresent(s)) return s;
+  if (s.approval || s.ask || s.mcpInteraction || s.pendingPrompt || s.cancelRequested) return s;
+  return applyFinalizeStallFlip(s);
+}
 function terminalStatusOf(phase: string): ToolStatus {
   switch (phase) {
     case "completed": return "done";
@@ -2751,7 +2825,15 @@ function applyEvent(s: State, e: WireEvent, preserveToolPayloads = false): State
         return { ...s, running: s.turnActive ? s.running : false, seq: built.seq, items };
       }
       const next = appendNoticeToState(s, e.level ?? "info", e.text ?? "", e.detail, e.code, e.decisionReceipt, e.emittedAt ?? Date.now(), e.suggestion);
-      return e.code?.startsWith("stream_interrupted_") ? { ...next, streamInterruptNoticeShown: true } : next;
+      // tl2056r2: two backend anchors land here —
+      //   R2-2 fired (tool_settle_watchdog): card-targeted unknown→unverified
+      //   flip (the stuck card leaves its running spinner);
+      //   R2-1 release (tool_settle_fence_released): turn-level 共面翻态 with
+      //   the live-turn guard inside.
+      // The notice item appended above survives both flips' items.map.
+      const cardFlipped = maybeApplySettleWatchdogCardFlip(next, e.code, e.detail);
+      const fenceReleased = maybeApplyFenceReleasedFlip(cardFlipped, e.code);
+      return e.code?.startsWith("stream_interrupted_") ? { ...next, streamInterruptNoticeShown: true } : fenceReleased;
     }
     case "context_maintenance": {
       const m = e.maintenance;
@@ -3414,27 +3496,7 @@ export function reducer(s: State, a: Action): State {
     case "turn_finalize_stall": {
       if (!turnWorkingFacesPresent(s)) return s;
       if (s.approval || s.ask || s.mcpInteraction || s.pendingPrompt || s.cancelRequested) return s;
-      const items = s.items.map((it) => {
-        if (it.kind === "tool" && it.status === "running") return { ...it, status: "unverified" as const };
-        if (it.kind === "assistant" && (it.streaming || !it.reasoningComplete)) {
-          return { ...it, streaming: false, reasoningComplete: true };
-        }
-        return it;
-      });
-      return {
-        ...s,
-        items,
-        live: undefined,
-        currentAssistant: undefined,
-        running: false,
-        turnActive: false,
-        turnPhase: undefined,
-        pendingPrompt: false,
-        cancelRequested: false,
-        cancellable: false,
-        finalizeStall: true,
-        turnLifecycleObservedAt: promptEventClock(),
-      };
+      return applyFinalizeStallFlip(s);
     }
     case "backend_status": {
       const incomingEpoch = a.runtimeEpoch?.trim();

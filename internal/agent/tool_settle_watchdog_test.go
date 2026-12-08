@@ -204,20 +204,20 @@ func TestSetToolRecoveryRecordAttemptMismatchFails(t *testing.T) {
 // 1s（默认必须有、不给静默窗）。
 func TestToolSettleWatchdogEnvOverrideClamped(t *testing.T) {
 	t.Setenv("REASONIX_TOOL_SETTLE_WATCHDOG_MS", "250")
-	if got := envWatchdogMillis(); got != 250*time.Millisecond {
+	if got := envMillis("REASONIX_TOOL_SETTLE_WATCHDOG_MS"); got != 250*time.Millisecond {
 		t.Fatalf("env override = %v, want 250ms", got)
 	}
-	if got := max(envWatchdogMillis(), time.Second); got != time.Second {
+	if got := max(envMillis("REASONIX_TOOL_SETTLE_WATCHDOG_MS"), time.Second); got != time.Second {
 		t.Fatalf("250ms is below the 1s floor and must clamp to 1s, got %v", got)
 	}
 
 	t.Setenv("REASONIX_TOOL_SETTLE_WATCHDOG_MS", "250000")
-	if got := max(envWatchdogMillis(), time.Second); got != 250*time.Second {
+	if got := max(envMillis("REASONIX_TOOL_SETTLE_WATCHDOG_MS"), time.Second); got != 250*time.Second {
 		t.Fatalf("large override must pass through above the floor, got %v", got)
 	}
 
 	t.Setenv("REASONIX_TOOL_SETTLE_WATCHDOG_MS", "not-a-number")
-	if got := envWatchdogMillis(); got != 0 {
+	if got := envMillis("REASONIX_TOOL_SETTLE_WATCHDOG_MS"); got != 0 {
 		t.Fatalf("invalid env must fall back to the default (0 sentinel), got %v", got)
 	}
 }

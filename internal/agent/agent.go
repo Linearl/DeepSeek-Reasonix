@@ -2375,6 +2375,11 @@ func (a *Agent) Run(ctx context.Context, input string) (runErr error) {
 	// the task-717 dismissal and the controller's recovery_required turn
 	// status read the corrected state, and a plain-text turn (no tool call,
 	// hence no beginToolRecovery) still settles.
+	// tl2056r2（fence 超时释放·sweep 翼）: watch-dog-flagged records whose
+	// release timer died with a restart are force-released here, before the
+	// paired-transcript settle and the task-717 prior snapshot — the same
+	// corrected-state ordering the 1143 comment pins above.
+	a.releaseSettleTimeoutFences()
 	a.settlePairedTranscriptResults()
 	priorPending := a.PendingToolRecovery()
 	defer func() { a.ResolveInterruptedByNewTurn(priorPending) }()
