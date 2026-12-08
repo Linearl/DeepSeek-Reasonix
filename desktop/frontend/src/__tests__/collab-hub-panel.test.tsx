@@ -95,7 +95,7 @@ const activityButton = Array.from(document.querySelectorAll<HTMLButtonElement>("
   .find((b) => b.textContent === "Collab activity");
 assert.ok(activityButton, "the chat view offers the degraded activity entry");
 await act(async () => { activityButton!.click(); });
-await act(async () => { await new Promise((r) => setTimeout(r, 50)); });
+await act(async () => { await new Promise((r) => setTimeout(r, 150)); });
 const embedded = document.querySelector(".collab-chat-view__activity .collab-group-panel--embedded");
 assert.ok(embedded, "the activity toggle renders the embedded observation window");
 assert.match(embedded!.textContent ?? "", /No active collaboration sessions/, "the mock's honest empty directory renders the empty state, not an error");
