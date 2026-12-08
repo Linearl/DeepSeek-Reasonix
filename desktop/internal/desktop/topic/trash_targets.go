@@ -38,8 +38,15 @@ func AppendMissingFileTrashTargets(topicID, dir string, seen map[string]bool, ad
 			continue
 		}
 		path := filepath.Join(dir, transcriptName)
-		if _, statErr := os.Stat(path); !os.IsNotExist(statErr) {
-			continue // transcript present — the dir index covers it
+		// tl2127: "the dir index covers it" only holds for transcripts the scan
+		// can see. An unsaved-dump transcript is deliberately scan-invisible
+		// (store.IsSessionTranscriptName excludes it so it never gets adopted
+		// as a session row), so a dump whose meta still names this topic must
+		// reach the ownership chain here — otherwise UI-deleting its leaked
+		// topic tombstones the registry while the (potentially large) dump
+		// family stays stranded in the sessions dir forever.
+		if _, statErr := os.Stat(path); !os.IsNotExist(statErr) && store.IsSessionTranscriptName(transcriptName) {
+			continue // transcript present and scan-visible — the dir index covers it
 		}
 		meta, ok, metaErr := agent.LoadBranchMeta(path)
 		if metaErr != nil || !ok || strings.TrimSpace(meta.TopicID) != topicID {

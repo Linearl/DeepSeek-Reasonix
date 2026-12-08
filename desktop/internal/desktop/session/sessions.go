@@ -1080,18 +1080,25 @@ func RestoreSubagentArtifacts(dir, itemDir string) error {
 }
 
 // IsSessionShapedFileName reports whether a file name names a file the session
-// surfaces may touch as a conversation transcript: a primary transcript, or a
-// guardian sidecar. The guardian transcript is a session-shaped conversation in
-// its own right — it is written through the same save path as a main
-// transcript (internal/guardian Session.Save) and the versions panel lists it
-// as a conversation the user can scan and preview (任务 1146 返修). The
-// guardian exclusion in store.IsSessionTranscriptName is scan-time
-// classification — a sidecar must not shadow its parent session in directory
-// listings (incident F154-4) — not a containment verdict; this boundary only
-// asks whether the file is transcript-shaped at all, while directory
-// containment is enforced separately below.
+// surfaces may touch as a conversation transcript: a primary transcript, a
+// guardian sidecar, or an unsaved-dump crash-safety copy. The guardian
+// transcript is a session-shaped conversation in its own right — it is written
+// through the same save path as a main transcript (internal/guardian
+// Session.Save) and the versions panel lists it as a conversation the user can
+// scan and preview (任务 1146 返修). The guardian and unsaved-dump exclusions
+// in store.IsSessionTranscriptName are scan-time classification — a sidecar
+// must not shadow its parent session in directory listings (incident F154-4;
+// tl2127: a dump must never be ADOPTED as a session row) — not a containment
+// verdict; this boundary only asks whether the file is transcript-shaped at
+// all, while directory containment is enforced separately below. The dump
+// inclusion here keeps the ownership/trash chains (archive meta pass, path
+// validation) able to physically move an adopted dump family when the user
+// deletes its leaked topic (the e746256bda94 precedent), while the listing
+// exclusion keeps it invisible to every discovery surface.
 func IsSessionShapedFileName(name string) bool {
-	return store.IsSessionTranscriptName(name) || strings.HasSuffix(name, ".guardian.jsonl")
+	return store.IsSessionTranscriptName(name) ||
+		strings.HasSuffix(name, ".guardian.jsonl") ||
+		strings.HasSuffix(name, store.SessionUnsavedDumpSuffix)
 }
 
 func ValidateSessionPath(dir, sessionPath string) (string, string, error) {

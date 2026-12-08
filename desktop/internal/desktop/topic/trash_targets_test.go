@@ -82,6 +82,48 @@ func TestAppendMissingFileTrashTargetsGuardianShapeAndEmptyDir(t *testing.T) {
 	}
 }
 
+// TestAppendMissingFileTrashTargetsUnsavedDumpReachable (tl2127) pins the
+// dump catch-all: an unsaved-dump transcript is scan-invisible by design
+// (store.IsSessionTranscriptName excludes it so it is never adopted as a
+// session row), so the dir index can never cover it — present or missing, the
+// meta pass must hand it to the ownership chain, or UI-deleting its leaked
+// topic would tombstone the registry while the dump family stays stranded in
+// the sessions dir forever.
+func TestAppendMissingFileTrashTargetsUnsavedDumpReachable(t *testing.T) {
+	dir := t.TempDir()
+	// 形态①：dump 转录仍在盘上（现场两条泄漏条目的形态）——扫描面看不见它，
+	// meta 补扫必须补收（tl2127 前=直接跳过，删除只清注册表留 55MB 孤儿）。
+	present := filepath.Join(dir, "unsaved-mimo-v2.6-flash-20261208T223825.unsaved-dump.jsonl")
+	writeBranchMeta(t, present, "topic_leaked_dump")
+	if err := os.WriteFile(present, []byte("{\"role\":\"user\"}"), 0o644); err != nil {
+		t.Fatalf("write dump transcript: %v", err)
+	}
+	// 形态②：dump 转录已消失——缺失形态照常进集。
+	missing := filepath.Join(dir, "unsaved-mimo-v2.6-flash-20261208T223606.unsaved-dump.jsonl")
+	writeBranchMeta(t, missing, "topic_leaked_dump")
+	// 对照：present 且扫描可见的普通转录——目录索引已覆盖，仍不进集。
+	regular := filepath.Join(dir, "20261029.session.jsonl")
+	writeBranchMeta(t, regular, "topic_leaked_dump")
+	if err := os.WriteFile(regular, []byte("{}"), 0o644); err != nil {
+		t.Fatalf("write transcript: %v", err)
+	}
+
+	got := map[string]bool{}
+	addTarget := func(_, path string) error { got[path] = true; return nil }
+	if err := AppendMissingFileTrashTargets("topic_leaked_dump", dir, map[string]bool{}, addTarget); err != nil {
+		t.Fatalf("AppendMissingFileTrashTargets: %v", err)
+	}
+	if !got[present] {
+		t.Fatal("a scan-invisible present dump transcript must be added via the meta pass (tl2127)")
+	}
+	if !got[missing] {
+		t.Fatal("a missing dump transcript must be added via the meta pass")
+	}
+	if got[regular] {
+		t.Fatal("a present scan-visible transcript is the dir index's job — must stay skipped")
+	}
+}
+
 func TestAppendMissingFileTrashTargetsPropagatesAddTargetError(t *testing.T) {
 	dir := t.TempDir()
 	missing := filepath.Join(dir, "20261028.session.jsonl")
