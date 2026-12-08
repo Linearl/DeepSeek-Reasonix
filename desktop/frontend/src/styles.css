@@ -241,6 +241,14 @@
   --list-row-radius: 7px;
   --list-row-gap: 10px;
   --list-row-px: 10px;
+  /* tl2098: transcript row vertical spacing scale (single source of truth).
+     .transcript__row is display:flow-root (no cross-row margin collapse), so
+     adjacent visual spacing = prev row bottom + next row top. */
+  --transcript-row-gap: 12px;
+  --transcript-row-gap-compact: 8px;
+  --transcript-row-gap-message: 16px;
+  --transcript-row-gap-lead: 8px;
+  --transcript-row-gap-card: 24px;
   --list-row-title: var(--fg-dim);
   --list-row-meta: var(--fg-faint);
   --list-row-hover-bg: var(--sidebar-hover);
@@ -3682,6 +3690,13 @@ a[href] {
 .transcript__row > *:first-child {
   margin-top: 0;
 }
+/* tl2098: default floor for any block inside .transcript__row so new/unknown
+   block types can never collapse to 0px contact with neighbors; explicit tier
+   overrides live after :root[data-theme-style] .msg so theme layers cannot
+   regress row spacing. */
+.transcript__row > *:last-child {
+  margin-bottom: var(--transcript-row-gap);
+}
 .history-preview__body .transcript__row > * {
   max-width: none;
 }
@@ -5335,7 +5350,7 @@ a[href] {
   max-width: var(--maxw-inner);
   margin-left: auto;
   margin-right: auto;
-  margin-bottom: 6px;
+  margin-bottom: var(--transcript-row-gap-compact);
 }
 
 /* ── TurnCollapse: fold line for completed steps ──────────────────── */
@@ -35945,6 +35960,69 @@ button.statusbar__mcp:focus-visible {
 :root[data-theme-style] .msg {
   margin: 16px auto;
   animation: graphite-message-in var(--dur-slow) var(--ease-out) both;
+}
+
+/* ── tl2098: Transcript row vertical spacing tiers ────────────────────────
+   Placed after :root[data-theme-style] .msg so base, theme-style, mode-classic,
+   mode-workbench, and theme-pack layers resolve to the exact same vertical
+   rhythm without regression. .transcript__row is display:flow-root (required by
+   TranscriptWindow measurements), so margins do not collapse across rows:
+     visual gap(A -> B) = A bottom margin + B top margin.
+   - Card / bubble (top 8px, bottom 16px): card <-> card = 24px (>=24px)
+   - Message body  (top 8px, bottom 16px): preserves tl1540 16px density floor
+   - Turn actions  (top 0px, bottom 16px): 16px below answer, 24px to next card
+   - Compact rows  (top 0px, bottom 8px): 8-12px band; keeps .turn-collapse__body
+     border-left continuous across adjacent fold-body rows
+   - Unknown/new block fallback (.transcript__row > *:last-child): 12px */
+.transcript__row > .msg.msg--user,
+.transcript__row > .steer-line,
+.transcript__row > .im-source-card,
+.transcript__row > .extension-card,
+.transcript__row > .notice-line,
+.transcript__row > .ask-card,
+.transcript__row > .clear-context,
+.transcript__row > .prompt-shelf--clear-context {
+  margin-top: var(--transcript-row-gap-lead);
+  margin-bottom: calc(var(--transcript-row-gap-card) - var(--transcript-row-gap-lead));
+}
+.transcript__row > .msg.msg--assistant {
+  margin-top: var(--transcript-row-gap-lead);
+  margin-bottom: var(--transcript-row-gap-message);
+}
+.transcript__row > .completion-report {
+  margin-bottom: calc(var(--transcript-row-gap-card) - var(--transcript-row-gap-lead));
+}
+.transcript__row > .completion-report:first-child {
+  margin-top: var(--transcript-row-gap-lead);
+}
+.transcript__row > .turn-actions {
+  margin-top: 0;
+  margin-bottom: var(--transcript-row-gap-message);
+}
+.transcript__row > .msg.msg--process-only,
+.transcript__row > .notice-line.notice-line--host-protocol,
+.transcript__row > .host-protocol-bar,
+.transcript__row > .tool,
+.transcript__row > .tool-group,
+.transcript__row > .readonly-batch,
+.transcript__row > .process-card,
+.transcript__row > .skill-activation,
+.transcript__row > .phase,
+.transcript__row > .compaction,
+.transcript__row > .turn-collapse {
+  margin-top: 0;
+  margin-bottom: var(--transcript-row-gap-compact);
+}
+.transcript__row > .turn-collapse.turn-collapse--open {
+  margin-bottom: 4px;
+}
+.transcript__row > .turn-collapse__body {
+  margin-top: 0;
+  margin-bottom: 0;
+}
+.transcript__row > .turn-collapse__body > * {
+  margin-top: 0;
+  margin-bottom: var(--transcript-row-gap-compact);
 }
 
 :root[data-theme-style] .msg[data-history-restore] {
