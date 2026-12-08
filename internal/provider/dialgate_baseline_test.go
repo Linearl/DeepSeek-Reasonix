@@ -362,6 +362,103 @@ func TestConnectionReuseBaseline(t *testing.T) {
 	}
 }
 
+// TestConnectionReuseBaselineDetectsBrokenReuse 是 tl2110 的「破坏即红」对偶用例：
+// 人工构造四类真实复用/接线退化（真实回环连接，非 mock 读数），验证改造后的
+// 基线断言不会因为去竞速而变钝，能够确定性地抓住每一类真实破坏。
+func TestConnectionReuseBaselineDetectsBrokenReuse(t *testing.T) {
+	bs := newBaselineServer(t)
+	healthyDef := measureBaselineShape(t, bs, baselineClientSpec{
+		name:           "default",
+		maxIdlePerHost: 0,
+		gate:           false,
+	})
+	healthyTun := measureBaselineShape(t, bs, baselineClientSpec{
+		name:           "tuned",
+		maxIdlePerHost: ChatMaxIdleConnsPerHost,
+		gate:           false,
+	})
+
+	t.Run("tuned_missing_pool_tuning", func(t *testing.T) {
+		_, restore := dialGateForTest(DialGateSettings{}, nil)
+		defer restore()
+		brokenTun := measureBaselineShape(t, bs, baselineClientSpec{
+			name:           "broken-tuned(default-cap=2)",
+			maxIdlePerHost: 0,
+			gate:           false,
+		})
+		healthyGat := measureBaselineShape(t, bs, baselineClientSpec{
+			name:           "gated",
+			maxIdlePerHost: 0,
+			gate:           true,
+		})
+		snap := DialGateSnapshotNow()
+		if err := validateConnectionReuseBaseline(healthyDef, brokenTun, healthyGat, snap); err == nil {
+			t.Fatalf("expected failure when tuned lacks MaxIdleConnsPerHost=%d, got nil (brokenTun=%+v)", ChatMaxIdleConnsPerHost, brokenTun)
+		}
+		// 即使跳过字段检查，真实回环拨号与驱逐读数本身也必须触发失败。
+		spoofed := brokenTun
+		spoofed.maxIdlePerHost = ChatMaxIdleConnsPerHost
+		if err := validateConnectionReuseBaseline(healthyDef, spoofed, healthyGat, snap); err == nil {
+			t.Fatalf("expected wire-level reuse failure when tuned pool stays at default=2, got nil (brokenTun=%+v)", brokenTun)
+		}
+	})
+
+	t.Run("gated_missing_pool_tuning", func(t *testing.T) {
+		_, restore := dialGateForTest(DialGateSettings{}, nil)
+		defer restore()
+		brokenGat := measureBaselineShape(t, bs, baselineClientSpec{
+			name:           "broken-gated(pool-reset-to-2)",
+			maxIdlePerHost: 0,
+			gate:           true,
+			afterGate:      func(tr *http.Transport) { tr.MaxIdleConnsPerHost = 0 },
+		})
+		snap := DialGateSnapshotNow()
+		if err := validateConnectionReuseBaseline(healthyDef, healthyTun, brokenGat, snap); err == nil {
+			t.Fatalf("expected failure when GateHTTPClient fails to raise MaxIdleConnsPerHost, got nil (brokenGat=%+v)", brokenGat)
+		}
+		spoofed := brokenGat
+		spoofed.maxIdlePerHost = ChatMaxIdleConnsPerHost
+		if err := validateConnectionReuseBaseline(healthyDef, healthyTun, spoofed, snap); err == nil {
+			t.Fatalf("expected wire-level reuse failure when gated pool stays at default=2, got nil (brokenGat=%+v)", brokenGat)
+		}
+	})
+
+	t.Run("keepalive_disabled", func(t *testing.T) {
+		_, restore := dialGateForTest(DialGateSettings{}, nil)
+		defer restore()
+		brokenGat := measureBaselineShape(t, bs, baselineClientSpec{
+			name:              "broken-gated(keepalive-off)",
+			maxIdlePerHost:    0,
+			gate:              true,
+			disableKeepAlives: true,
+		})
+		snap := DialGateSnapshotNow()
+		if brokenGat.sequential != baselineSeqRequests {
+			t.Fatalf("expected DisableKeepAlives to dial every sequential request (%d), got %d", baselineSeqRequests, brokenGat.sequential)
+		}
+		if err := validateConnectionReuseBaseline(healthyDef, healthyTun, brokenGat, snap); err == nil {
+			t.Fatalf("expected failure when keep-alive is disabled, got nil (brokenGat=%+v)", brokenGat)
+		}
+	})
+
+	t.Run("dial_gate_bypassed", func(t *testing.T) {
+		_, restore := dialGateForTest(DialGateSettings{}, nil)
+		defer restore()
+		ungated := measureBaselineShape(t, bs, baselineClientSpec{
+			name:           "broken-gated(gate-bypassed)",
+			maxIdlePerHost: ChatMaxIdleConnsPerHost,
+			gate:           false,
+		})
+		snap := DialGateSnapshotNow()
+		if snap.PeakInFlight != 0 {
+			t.Fatalf("expected isolated gate PeakInFlight=0 when gate bypassed, got %d", snap.PeakInFlight)
+		}
+		if err := validateConnectionReuseBaseline(healthyDef, healthyTun, ungated, snap); err == nil {
+			t.Fatalf("expected failure when gated shape bypasses process dial gate, got nil (snap=%+v)", snap)
+		}
+	})
+}
+
 type baselineShape struct {
 	name            string
 	maxIdlePerHost  int
