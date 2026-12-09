@@ -30,7 +30,7 @@ import {
   searchTranscriptFind,
   type TranscriptFindHighlight,
 } from "../lib/transcriptFind";
-import { collectFindMatchDescriptors, peekTranscriptFindFlash, setTranscriptFindFlash } from "../lib/transcriptFindMark";
+import { collectFindMatchDescriptors, peekTranscriptFindFlash, setTranscriptFindFlash, watchTranscriptFindFlash } from "../lib/transcriptFindMark";
 import { isValidElement, type ReactNode } from "react";
 
 let passed = 0;
@@ -197,6 +197,28 @@ function countGroupChatMarks(text: string, query: string): string[] {
 // constant — neither face may grow its own literal again.
 {
   eq(SEARCH_HIGHLIGHT_FLASH_MS, 2600, "flash duration constant is the group-chat 2.6s");
+}
+
+// 5b. tl2148 ② second fold family: folded cards owning their expand locally
+// (merged card / compaction card) mount body text WITHOUT a row re-render —
+// the flash watcher repaints when the body mounts inside the window.
+{
+  const holder = document.createElement("div");
+  holder.innerHTML = "<span>needle here</span>";
+  document.body.appendChild(holder);
+  const stop = watchTranscriptFindFlash(holder, "u:localfold", "needle");
+  eq(peekTranscriptFindFlash("u:localfold").length, 0, "watcher alone does not paint (paint on commit/observer)");
+  setTranscriptFindFlash("u:localfold", collectFindMatchDescriptors(holder, "needle"));
+  eq(peekTranscriptFindFlash("u:localfold").length, 1, "commit paint lands before body mounts");
+  const body = document.createElement("div");
+  body.textContent = "and needle again";
+  holder.appendChild(body);
+  await new Promise((resolve) => setTimeout(resolve, 20));
+  eq(peekTranscriptFindFlash("u:localfold").length, 2, "watcher repaints when folded body mounts inside the window");
+  stop();
+  setTranscriptFindFlash("u:localfold", []);
+  eq(peekTranscriptFindFlash("u:localfold").length, 0, "cleanup drops the watcher entry");
+  holder.remove();
 }
 
 // 7. tl2148 ②: fold-expansion consistency (破坏即红) — the needle that hit a

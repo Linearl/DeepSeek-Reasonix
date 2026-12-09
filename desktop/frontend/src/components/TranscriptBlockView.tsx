@@ -8,7 +8,7 @@ import {
 } from "../lib/transcriptRows";
 import { transcriptRowLayoutVariant } from "../lib/transcriptRowGeometry";
 import type { TimelineBlock } from "../lib/transcriptTimeline";
-import { collectFindMatchDescriptors, setTranscriptFindFlash } from "../lib/transcriptFindMark";
+import { collectFindMatchDescriptors, setTranscriptFindFlash, watchTranscriptFindFlash } from "../lib/transcriptFindMark";
 import { useTranscriptFindHighlight } from "./TranscriptFindContext";
 import { useTranscriptRowRendererFn } from "./TranscriptRowRendererContext";
 
@@ -51,7 +51,14 @@ const TranscriptRowView = memo(function TranscriptRowView({
       return;
     }
     setTranscriptFindFlash(rowKey, collectFindMatchDescriptors(element, findQuery));
-    return () => setTranscriptFindFlash(rowKey, []);
+    // tl2148: folded cards owning their expand locally (merged card, compaction
+    // card) mount body text without a row re-render — inside the flash window
+    // a repaint watcher keeps the paint honest; disconnected on cleanup.
+    const stopWatching = watchTranscriptFindFlash(element, rowKey, findQuery);
+    return () => {
+      stopWatching();
+      setTranscriptFindFlash(rowKey, []);
+    };
   }, [findFlash, findQuery, content, rowKey]);
   return (
     <div

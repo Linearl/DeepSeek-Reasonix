@@ -38,6 +38,10 @@ interface HighlightRegistryLike {
   delete(name: string): unknown;
   has(name: string): boolean;
 }
+interface MutationObserverLike {
+  observe(node: Node, options: unknown): void;
+  disconnect(): void;
+}
 
 /** Registered pseudo-highlight name; styled by the `::highlight()` rule in
  *  styles.css (same visuals as the group-chat `collab-search__mark`). */
@@ -193,4 +197,31 @@ function syncTranscriptFindFlashPaint(): void {
     }
   }
   registry.set(TRANSCRIPT_FIND_FLASH_HIGHLIGHT_NAME, highlight);
+}
+
+/** Repaint watcher for one flashing row. Folded cards that own their
+ *  expand/collapse locally (merged-message card, compaction card) mount their
+ *  body WITHOUT a row re-render, so the flash must watch the row subtree and
+ *  re-collect while the window is open. Platform MutationObserver, scoped to
+ *  the flashing row, disconnected on cleanup — no idle observers. Null on
+ *  environments without MutationObserver (paint still happens on commit). */
+export function watchTranscriptFindFlash(
+  element: Node,
+  rowKey: string,
+  query: string,
+): () => void {
+  // globalThis first; fall back to the element's realm (tests wire only
+  // document/window, and cross-realm nodes carry their own constructors).
+  const defaultView = element.ownerDocument?.defaultView as
+    | { MutationObserver?: new (cb: () => void) => MutationObserverLike }
+    | null
+    | undefined;
+  const observerCtor = (globalThis as { MutationObserver?: new (cb: () => void) => MutationObserverLike }).MutationObserver
+    ?? defaultView?.MutationObserver;
+  if (typeof observerCtor !== "function") return () => undefined;
+  const observer = new observerCtor(() => {
+    setTranscriptFindFlash(rowKey, collectFindMatchDescriptors(element, query));
+  });
+  observer.observe(element, { childList: true, subtree: true, characterData: true });
+  return () => observer.disconnect();
 }
