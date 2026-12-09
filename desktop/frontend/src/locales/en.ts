@@ -5803,6 +5803,10 @@ export const en = {
   "msg.collabFoldCollapse": "Collapse",
   "msg.mergedExpand": "Show {n} messages",
   "msg.mergedCollapse": "Hide",
+  // tl2143: merged-title source summary — single source (same_sender tier) /
+  // multiple sources (all tier, first two listed, {count} = distinct sources).
+  "msg.mergedFrom": "· from {name}",
+  "msg.mergedFromMany": "· from {count} sessions: {name1}, {name2}",
   "msg.imSender": "Sender {id}",
   "msg.collabRoute": "From {from} → to {to}",
   "msg.resend": "Resend",

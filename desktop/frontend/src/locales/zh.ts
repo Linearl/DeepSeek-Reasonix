@@ -5745,6 +5745,10 @@ export const zh: Record<DictKey, string> = {
   "msg.collabFoldCollapse": "收起",
   "msg.mergedExpand": "展开 {n} 条",
   "msg.mergedCollapse": "收起",
+  // tl2143: 合并卡标题栏来源摘要——单来源（same_sender 档形态）/多来源（all
+  // 档，列前 2 名防过长，{count}=去重来源数）。名字解析走任务462 管线。
+  "msg.mergedFrom": "· 来自 {name}",
+  "msg.mergedFromMany": "· 来自 {name1}、{name2} 等 {count} 个会话",
   "msg.imSender": "发送者 {id}",
   "msg.collabRoute": "来自 {from} → 发至 {to}",
   "msg.resend": "重发",

@@ -6409,6 +6409,21 @@ a[href] {
   font-size: var(--text-sm);
   word-break: break-word;
 }
+/* tl2143: 标题栏来源摘要（· 来自 <名> / 等 N 个会话）——比机械计数标题弱
+   一档（同 hint 的 dim/sm），摘要只在有来源段时出现。 */
+.msg-merged__title-source {
+  min-width: 0;
+  color: var(--fg-dim);
+  font-size: var(--text-sm);
+  word-break: break-word;
+}
+/* tl2143: 分段正文路由行——成员投递文本 raw header 剥除后的人话化替换
+   （来自 <名> → 发至 <名>），与单条卡 .im-source-card__meta 同款弱化形态。 */
+.msg-merged__segment-route {
+  color: var(--fg-faint);
+  font-size: var(--text-sm);
+  word-break: break-word;
+}
 .msg-pasted-head {
   display: flex;
   align-items: center;

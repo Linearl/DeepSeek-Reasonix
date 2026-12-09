@@ -10,8 +10,16 @@
 // cannot drift again.
 //
 // The parser is display-only: it never mutates what the model reads.
+//
+// tl2143: 合并卡三面补接来源名解析——标题来源摘要 / 分段头 `collab:sc_…`→会话名
+// + 条目 UUID 缩写前 8 位 / 成员正文 raw header 剥除为人话化路由行。全部复用
+// 既有机制（任务462 collabContactNames 显示层名字管线 + 任务758
+// collabAsImSource 投递形态判定），不造新机制、不动投递文本（模型侧 id 稳定
+// 是设计，462 口径）。合并三档（off/same_sender/all，mergeGroupFor）机制不动
+// 只适配渲染：same_sender 各段同源 → 单名标题；all 段来源互异 → 多名标题，
+// 且每段头各自解析本段 Source；off 无合并卡，不涉及。
 
-import { useState } from "react";
+import { useCallback, useMemo, useState } from "react";
 import { ChevronDown } from "lucide-react";
 import { useT } from "../lib/i18n";
 // tl2124: 展开分段接技能徽章——与 tl1947 用户行、tl2124 steer 面同一提取器
@@ -20,10 +28,22 @@ import { useT } from "../lib/i18n";
 // 才是「一条原始消息」，徽章标识的是该条消息内的技能指令；标题行加徽章
 // 需要在折叠态解析全部分段并动 Go golden 字节契约面，违背最小面）。
 import { InvocationRichText } from "./InvocationRichText";
+// tl2143: 名字解析（任务462）与投递形态判定（任务758）——合并卡三面与单条
+// 卡共用同一管线，降级/hover 契约不另起一份。
+import { collabDisplayLabel, useCollabContactNames } from "../lib/collabContactNames";
+import { collabAsImSource } from "../lib/collabMessage";
 
 export type MergedMessage = { title: string; count: number; segments: { header: string; body: string }[] };
 const MERGED_TITLE_RE = /^\[合并消息 ×(\d+)\]$/;
 const MERGED_SEGMENT_PREFIX = "── 合并自 inbox 条目 ";
+// tl2143: segment header 的收尾与来源引子——与 Go writer/reader 同字面
+// （internal/control/inbox_merge.go mergedSegmentHeaderSuffix/SourceSep），
+// 双真相源禁漂移由 tl2108 golden 契约测试钉住。
+const MERGED_SEGMENT_SUFFIX = " ──";
+const MERGED_SEGMENT_SOURCE_SEP = "（来源 ";
+const COLLAB_SOURCE_PREFIX = "collab:";
+// tl2143: 分段头条目 id 的显示位——inbox UUID 缩写前 8 位，全量留 hover。
+const SEGMENT_ID_DISPLAY_CHARS = 8;
 
 export function parseMergedMessage(text: string): MergedMessage | null {
   const normalized = text.replace(/^[\uFEFF\u200B]+/, "");
@@ -61,9 +81,82 @@ export function parseMergedMessage(text: string): MergedMessage | null {
   };
 }
 
+// tl2143: decode one segment header into the member item id + optional
+// provenance — the display-side twin of Go parseMergedSegmentHeader
+// (internal/control/inbox_merge.go): 「── 合并自 inbox 条目 <id>（来源 <src>） ──」
+// or 「── 合并自 inbox 条目 <id> ──」. parseMergedMessage only feeds real
+// segment headers here, so null is defensive (odd lines render verbatim).
+export function parseMergedSegmentMeta(header: string): { id: string; source: string } | null {
+  let rest = header.trim();
+  if (!rest.startsWith(MERGED_SEGMENT_PREFIX)) return null;
+  rest = rest.slice(MERGED_SEGMENT_PREFIX.length);
+  if (rest.endsWith(MERGED_SEGMENT_SUFFIX)) {
+    rest = rest.slice(0, rest.length - MERGED_SEGMENT_SUFFIX.length);
+  } else if (rest.endsWith("──")) {
+    // task258 时代的 fixture 写过无前导空格的 `…）──`；Go writer 字节恒带
+    // 空格，这里的宽容只影响显示重建，不碰解析契约（tl2108 golden 面不动）。
+    rest = rest.slice(0, rest.length - 2);
+  }
+  let source = "";
+  const sepAt = rest.indexOf(MERGED_SEGMENT_SOURCE_SEP);
+  if (sepAt >= 0) {
+    source = rest.slice(sepAt + MERGED_SEGMENT_SOURCE_SEP.length);
+    if (source.endsWith("）")) source = source.slice(0, -1);
+    rest = rest.slice(0, sepAt);
+  }
+  const id = rest.trim();
+  return id ? { id, source } : null;
+}
+
+// tl2143: 来源 → 显示名。collab 来源剥 `collab:` 前缀走任务462 名字解析
+// （缓存有名字用名字，查不到降级截短 id，绝不空白）；其余来源（如 desktop）
+// 本就人类可读，原样透出。
+export function collabSourceLabel(source: string, label: (contactId: string) => string): string {
+  if (!source.startsWith(COLLAB_SOURCE_PREFIX)) return source;
+  return label(source.slice(COLLAB_SOURCE_PREFIX.length));
+}
+
+// tl2143: hover 用全量形态——collab 来源还原 `contact_id=<id>`（与单条卡
+// im-source-card__meta 的 title 契约同款），其余来源原样。
+function sourceHoverId(source: string): string {
+  return source.startsWith(COLLAB_SOURCE_PREFIX)
+    ? `contact_id=${source.slice(COLLAB_SOURCE_PREFIX.length)}`
+    : source;
+}
+
 export function MergedMessageBody({ merged }: { merged: MergedMessage }) {
   const t = useT();
   const [expanded, setExpanded] = useState(false);
+  // tl2143: 任务462 名单缓存订阅——名字与降级形态和单条卡同一管线（TTL 15s，
+  // 改名最迟一个 TTL 窗口收敛；名单变化经订阅推送就地重渲染，合并面同守）。
+  const contactNames = useCollabContactNames();
+  const label = useCallback(
+    (contactId: string) => contactNames.get(contactId.trim()) || collabDisplayLabel(contactId),
+    [contactNames],
+  );
+  // tl2143 标题面: 按 raw source 去重（段序取首个出现序）。单来源（same_sender
+  // 档形态）→「… · 来自 <名>」；多来源（all 档）→「… · 来自 <名1>、<名2> 等
+  // N 个会话」——列前 2 名防标题过长，N=去重来源数。无来源段（旧存量或无
+  // Source 条目）不参与；全无来源时摘要缺省，标题与 tl2143 前逐字节一致。
+  // hover title 与单条卡 meta 行同契约：collab 来源还原 contact_id 全量。
+  const titleSource = useMemo(() => {
+    const seen = new Map<string, string>();
+    for (const segment of merged.segments) {
+      const meta = parseMergedSegmentMeta(segment.header);
+      if (!meta || !meta.source || seen.has(meta.source)) continue;
+      seen.set(meta.source, collabSourceLabel(meta.source, label));
+    }
+    if (seen.size === 0) return null;
+    const names = [...seen.values()];
+    const hover = [...seen.keys()].map(sourceHoverId).join(" → ");
+    if (seen.size === 1) {
+      return { text: t("msg.mergedFrom", { name: names[0] }), hover };
+    }
+    return {
+      text: t("msg.mergedFromMany", { name1: names[0], name2: names[1], count: seen.size }),
+      hover,
+    };
+  }, [merged.segments, label, t]);
   return (
     <div className="msg-merged">
       <button
@@ -75,23 +168,60 @@ export function MergedMessageBody({ merged }: { merged: MergedMessage }) {
       >
         <ChevronDown size={14} className={expanded ? "msg-merged__chevron msg-merged__chevron--open" : "msg-merged__chevron"} />
         <span className="msg-merged__title">{merged.title}</span>
+        {/* tl2143 标题面: 来源摘要缀在机械计数标题之后——标题本体（golden
+            契约的 [合并消息 ×N] 字节形态）不动，摘要是有来源才出现的增额。 */}
+        {titleSource && <span className="msg-merged__title-source" title={titleSource.hover}>{titleSource.text}</span>}
         <span className="msg-merged__hint">{expanded ? t("msg.mergedCollapse") : t("msg.mergedExpand", { n: merged.count })}</span>
       </button>
       {expanded && (
         <div className="msg-merged__body">
           {merged.segments.length === 0
             ? null
-            : merged.segments.map((segment, index) => (
-              <div className="msg-merged__segment" key={`${segment.header}:${index}`}>
-                <div className="msg-merged__segment-head">{segment.header}</div>
-                {/* tl2124 面 B: 分段正文接技能徽章（no-badge 时原样返回文本，
-                    与改动前 DOM 一致）。成员正文是 Go mergeInboxEnvelope 逐字
-                    拼接的原始投递文本，slash 形态只在文本里（结构化
-                    envelope.Invocations 合并时仅保留 first 且前端 UI 契约不
-                    读），徽章走 metadata 白名单 leading-slash fallback。 */}
-                {segment.body && <div className="msg__text"><InvocationRichText text={segment.body} /></div>}
-              </div>
-            ))}
+            : merged.segments.map((segment, index) => {
+                // tl2143 分段头面: 「collab:sc_…」→ 会话名、inbox 条目 UUID
+                // 缩写前 8 位；hover（title）保全量 raw header——完整 UUID 与
+                // 完整来源 id 都在（462/758 hover 契约）。解析不了的行原样
+                // 透出，永不因解析丢字。all 档各段 Source 互异，这里逐段解析
+                // 本段来源（same_sender 档同名重复出现，段头各自如实）。
+                const meta = parseMergedSegmentMeta(segment.header);
+                const headText = meta
+                  ? `${MERGED_SEGMENT_PREFIX}${meta.id.slice(0, SEGMENT_ID_DISPLAY_CHARS)}${meta.source ? `${MERGED_SEGMENT_SOURCE_SEP}${collabSourceLabel(meta.source, label)}）` : ""}${MERGED_SEGMENT_SUFFIX}`
+                  : segment.header;
+                // tl2143 正文头面: 成员正文是原始投递文本时（任务758 形态，
+                // Go 逐字拼接的 stamping），首行 raw header
+                // `[跨会话消息] 来自 contact_id=…` 剥除，人话化为与单条卡
+                // msg.collabRoute 同款路由行（hover 同单条 meta 行全量契约）；
+                // 非投递形态正文原样（tl2124 徽章轨消费的 text 随之切换——
+                // 剥头后的正文与单条卡呈现同一份内容）。
+                const memberCollab = segment.body ? collabAsImSource(segment.body) : null;
+                return (
+                  <div className="msg-merged__segment" key={`${segment.header}:${index}`}>
+                    <div className="msg-merged__segment-head" title={segment.header}>{headText}</div>
+                    {segment.body && (
+                      <>
+                        {memberCollab && (
+                          <div
+                            className="msg-merged__segment-route"
+                            data-transcript-selection-ignore
+                            title={[memberCollab.sender, memberCollab.chat]
+                              .filter(Boolean)
+                              .map((id) => `contact_id=${id.trim()}`)
+                              .join(" → ") || undefined}
+                          >
+                            {t("msg.collabRoute", { from: label(memberCollab.sender), to: label(memberCollab.chat) })}
+                          </div>
+                        )}
+                        {/* tl2124 面 B: 分段正文接技能徽章（no-badge 时原样返回文本，
+                            与改动前 DOM 一致）。成员正文是 Go mergeInboxEnvelope 逐字
+                            拼接的原始投递文本，slash 形态只在文本里（结构化
+                            envelope.Invocations 合并时仅保留 first 且前端 UI 契约不
+                            读），徽章走 metadata 白名单 leading-slash fallback。 */}
+                        <div className="msg__text"><InvocationRichText text={memberCollab ? memberCollab.text : segment.body} /></div>
+                      </>
+                    )}
+                  </div>
+                );
+              })}
         </div>
       )}
     </div>
