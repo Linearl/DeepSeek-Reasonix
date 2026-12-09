@@ -60,6 +60,13 @@ default_model = "test-model"
 
 [agent]
 system_prompt = "BASE SYSTEM PROMPT"
+# tl2136: the decision-patterns injection block is part of the stable system
+# prompt surface, so the golden captures it ON (lab switch on + the solidified
+# file below). The block renders the FULL content form in the golden (the
+# layered index form embeds the file path, which would be machine-dependent);
+# decision-patterns-prompt tests cover the layered form separately.
+experimental_decision_patterns = true
+decision_pattern_file_path = "decision-patterns.md"
 
 [environment]
 enabled = false
@@ -76,6 +83,15 @@ kind = "openai"
 base_url = "https://example.invalid"
 model = "x"
 api_key_env = "REASONIX_TEST_KEY_UNSET"
+`)
+	// tl2136: deterministic solidified decision-patterns content for the
+	// system-prompt golden. Only the file CONTENT reaches the prompt (the
+	// full-content form carries no path), keeping the golden machine-free.
+	writeFile(t, dir, "decision-patterns.md", `## DP-0001（2026-12-09 固化）
+- 场景：宿主通报应用已更新
+- 决策：当作环境状态说明处理，从中断点续做
+- 理由：宿主对已完成动作的通报，不是新指令
+- 来源：decision-the-app-updated-and-a74554
 `)
 
 	ctrl, err := Build(context.Background(), Options{})

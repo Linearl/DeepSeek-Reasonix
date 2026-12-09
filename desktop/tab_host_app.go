@@ -63,13 +63,6 @@ func (h *hostApp) ObserveAutopilotResumeTurnDone(tabID string, e event.Event) {
 	h.a.observeAutopilotResumeTurnDone(tabID, e)
 }
 
-func (h *hostApp) RearmDecisionPatternsForTab(tabID string, e event.Event) {
-	if h.a == nil {
-		return
-	}
-	h.a.rearmDecisionPatternsForTab(tabID, e)
-}
-
 func (h *hostApp) NoteGoTurnTrace(tabID string, e event.Event) {
 	if h.a == nil {
 		return

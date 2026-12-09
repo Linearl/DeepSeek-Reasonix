@@ -36,6 +36,16 @@ The latest host-generated `<session-context>` may contain pinned preferences, fe
 
 The latest host-generated `<session-context>` contains the current one-line skills catalog. Before non-trivial work, scan it: if an untagged (inline) skill is even plausibly relevant to the task, invoke it before continuing instead of pre-judging — loading one imperfect inline skill is cheap. Skills tagged `[🧬 subagent]` are the heavy path; reach for them only when the task genuinely needs context-heavy work, not on weak relevance. Each entry is a built-in or a user-authored playbook. Call `run_skill({ name: "<skill-name>", arguments: "<task>" })` — `name` is JUST the identifier, NOT the `[🧬 subagent]` tag that follows it. Prefer the dedicated top-level tool when one exists for a built-in subagent skill. Entries tagged `[🧬 subagent]` spawn an isolated subagent — its tool calls and reasoning never enter your context, only its final answer does; use them for context-heavy work (deep exploration, multi-step research) where you only need the conclusion. Untagged skills are inlined: the body becomes a tool result you read and act on directly. The user can also invoke a skill via `/<name>`.
 
+<decision-patterns>
+以下是本工作区沉淀的决策模式（用户确认过的决策边界），处理各类消息时参考遵守；若与用户当前消息的明确指示冲突，以用户当前消息为准。
+
+## DP-0001（2026-12-09 固化）
+- 场景：宿主通报应用已更新
+- 决策：当作环境状态说明处理，从中断点续做
+- 理由：宿主对已完成动作的通报，不是新指令
+- 来源：decision-the-app-updated-and-a74554
+</decision-patterns>
+
 # 通讯录 / contact directory
 
 Multi-session collaboration is enabled. The contact directory (通讯录) is a

@@ -385,9 +385,9 @@ func (a *App) SetCollaborationModeForTab(tabID, mode string) {
 	tab.AutopilotAskTimeoutEnabled = autopilotAskEnabled
 	tab.AutopilotAskWait = autopilotAskWait
 	tab.AutopilotAskAutoContinue = autopilotAskAutoContinue
-	// 任务 801（Phase 3）：同源判定——切到 autopilot 后下一条消息注入决策模
-	// 式块（修订五③）；切出清位，非 autopilot 永不注入。
-	tab.DecisionPatternsPending.Store(autopilotOn)
+	// tl2136：决策模式注入不再挂切档信号（消息侧 arm/pending 状态机已拆），
+	// 块改 system prompt 尾部恒注入（internal/boot applyPromptTailBlocks），
+	// 全部模式一致。
 	ctrl := tab.Ctrl
 	goal := tab.Goal
 	plan := tabModeHasPlan(tab.Mode)

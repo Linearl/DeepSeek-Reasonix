@@ -1629,13 +1629,9 @@ func (a *App) submitToTabResult(tabID, input string, fromBridge, classifyManagem
 	tab := admission.tab
 	a.ensureTabTopicIndexedForUserTurn(tab)
 	result := control.SubmitResult{Disposition: control.SubmitTurnStarted}
-	// 任务 801（Phase 3）：autopilot 下待注入时把决策模式块前置进 model input
-	// （memory compose 同款：display 保持用户原文）。注入失败/未待注入时块为
-	// 空，提交路径零变化——绝不阻断。
-	display := input
-	if block, inject := a.decisionPatternsInjectBlock(tab); inject {
-		input = block + input
-	}
+	// tl2136：决策模式注入块已迁 system prompt 尾部恒注入（boot 两个组装点：
+	// boot 主路径 + 压缩后 memoryReload），提交路径不再前置任何块——消息侧
+	// arm/pending/CAS/rearm 状态机整套拆除，提交面回归纯 (input, input)。
 	// submitTurnBody submits the prepared (display, input) pair and harvests
 	// the admission receipt. Shared verbatim by the first attempt and the
 	// tl1342 retry so the two can never drift.
@@ -1643,9 +1639,9 @@ func (a *App) submitToTabResult(tabID, input string, fromBridge, classifyManagem
 		if submitter, ok := c.(interface {
 			SubmitDisplayWithResult(display, input string) control.SubmitResult
 		}); ok {
-			result = submitter.SubmitDisplayWithResult(display, input)
+			result = submitter.SubmitDisplayWithResult(input, input)
 		} else {
-			c.SubmitDisplay(display, input)
+			c.SubmitDisplay(input, input)
 		}
 		// 任务900（上游 #9806/PR10781 语义）：受理锁释放后 tab 可能已换上重建后
 		// 的控制器，替换者不持有本次提交的 receipt。ctrl 是受理本提交的那个控制
@@ -2544,57 +2540,10 @@ func (a *App) storeContextUsageCache(tabID string, compute contextUsageCompute) 
 	a.contextUsageCache[tabID] = contextUsageCacheEntry{compute: compute, at: time.Now()}
 }
 
-// decisionPatternsInjectBlock returns the prefix to prepend to the model input
-// for this submission, or ok=false when nothing should be injected. The pending
-// flag is consumed atomically so exactly one submission per arm carries the
-// block; a failed read still consumes the arm (no retry churn, no spam).
-func (a *App) decisionPatternsInjectBlock(tab *WorkspaceTab) (string, bool) {
-	if tab == nil || !tab.Autopilot {
-		// 非 autopilot 零注入：切档分支之外该标记永不置位，此处双保险短路。
-		return "", false
-	}
-	if !tab.DecisionPatternsPending.CompareAndSwap(true, false) {
-		return "", false
-	}
-	cfg := config.LoadForEdit(config.UserConfigPath())
-	if cfg == nil || !cfg.Agent.ExperimentalDecisionPatterns {
-		return "", false
-	}
-	path := strings.TrimSpace(cfg.Agent.DecisionPatternFilePath)
-	if path == "" {
-		path = config.DefaultDecisionPatternFilePath()
-	}
-	if path == "" {
-		return "", false
-	}
-	content := readDecisionPatternsContentFrom(path)
-	if content == "" {
-		return "", false
-	}
-	// tl1772 分层形态：开关开且文件能解析出至少一条索引行才走索引注入；解析
-	// 不出（格式漂移/全部条目缺场景与决策段）静默回退全文形态——永不注入空块。
-	if cfg.Agent.ExperimentalDecisionPatternsLayered {
-		if indexLines := decisionPatternsIndexLines(content); len(indexLines) > 0 {
-			return decisionPatternsLayeredBlockBody(path, indexLines), true
-		}
-	}
-	return decisionPatternsBlockBody(content), true
-}
-
-// rearmDecisionPatternsForTab re-arms the injection after a successful
-// compaction pass (修订五③：压缩后重注入，复用切换注入的同一条提交路径).
-// Aborted passes (empty Summary) leave the flag alone — the old context was
-// never folded, so the previously injected block is still in history.
-func (a *App) rearmDecisionPatternsForTab(tabID string, e event.Event) {
-	if a == nil || e.Kind != event.CompactionDone || strings.TrimSpace(e.Compaction.Summary) == "" {
-		return
-	}
-	tab, _ := a.tabAndCtrlByID(tabID)
-	if tab == nil || !tab.Autopilot {
-		return
-	}
-	tab.DecisionPatternsPending.Store(true)
-}
+// tl2136：decisionPatternsInjectBlock 与 rearmDecisionPatternsForTab 已随消息
+// 侧注入状态机（arm/pending/CAS/rearm）整体拆除——决策模式块改为 system
+// prompt 尾部恒注入（internal/boot applyPromptTailBlocks，boot 主路径与压缩后
+// memoryReload 两个组装点共用），桌面提交面不再承担任何注入职责。
 
 // detachedTurnWallClockLimit resolves the effective cap: env (seconds, test/
 // debug granularity) wins, then the config key, then the default. 0 disables.

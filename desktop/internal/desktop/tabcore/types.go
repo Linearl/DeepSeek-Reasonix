@@ -194,14 +194,9 @@ type WorkspaceTab struct {
 	// Task 544: the experimental ask auto-continue sub-option this tab runs
 	// with, fixed at toggle/creation time for the same reason.
 	AutopilotAskAutoContinue bool
-	// 任务 801（Phase 3）：决策模式块待注入标记——切到 autopilot 时置位，
-	// 下一条用户消息注入后清除；autopilot 下压缩成功完成后重新置位（重注入，
-	// 修订五③）。atomic：submit 路径（turnStartMu）与切档路径（App.Mu）无共
-	// 享锁，注入幂等，极端竞态下多/少一次无害（方案文档明示重复注入无害）。
-	DecisionPatternsPending atomic.Bool
-	DisabledMCP             map[string]ServerView
-	McpOrder                []string
-	LastBuildResult         *boot.BuildResult // incremental extension reload
+	DisabledMCP              map[string]ServerView
+	McpOrder                 []string
+	LastBuildResult          *boot.BuildResult // incremental extension reload
 
 	PinnedFiles              []string
 	PendingLegacyPinnedFiles []string // round-tripped until the session sidecar publishes
@@ -643,7 +638,6 @@ type Host interface {
 	NoteSubagentActivity(tabID, subagentRef string)
 	ObserveAutopilotResumeTurnStarted(tabID string)
 	ObserveAutopilotResumeTurnDone(tabID string, e event.Event)
-	RearmDecisionPatternsForTab(tabID string, e event.Event)
 	NoteGoTurnTrace(tabID string, e event.Event)
 	ObserveMetrics(tabID string, e event.Event)
 	NoteBackgroundAskToast(tabID string, e event.Event, emit func(context.Context, string, ...any))
@@ -3923,10 +3917,9 @@ func (s *TabEventSink) Emit(e event.Event) {
 		case event.TurnDone:
 			host.ObserveAutopilotResumeTurnDone(tabID, e)
 		}
-		// 任务 801（Phase 3）：autopilot 下压缩成功完成后重新置位决策模式注
-		// 入标记，下一条消息经同一条提交路径重注入（修订五③）。 aborted pass
-		// （空 Summary）不重注入——旧上下文未折叠，已注入块仍在历史中。
-		host.RearmDecisionPatternsForTab(tabID, e)
+		// tl2136：决策模式压缩后重注入钩子（RearmDecisionPatternsForTab）已
+		// 拆——块在 system prompt 尾部恒注入，压缩后 memoryReload 重组时从
+		// 固化文件现读现拼，桌面事件面不再承担注入职责。
 		// tl1979: turn 关闭时收 Go 侧 span 摘要进 telemetry 累计面（独立
 		// 打点行，不改变任何既有判定）。
 		host.NoteGoTurnTrace(tabID, e)

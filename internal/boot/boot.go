@@ -1115,7 +1115,19 @@ func build(ctx context.Context, opts Options) (*BuildResult, error) {
 	// 冷建路径输入无旧段，TrimSuffix 为 no-op，行为逐字节等价。
 	// tl1963：官方 DeepSeek-V4-Pro persona 拼接层已整体移除（上游遗留特性，
 	// 用户 20261203 拍板清理），system prompt 不再含任何 per-model 分支。
-	sysPrompt = applySessionCollabIndexBlock(sysPrompt)
+	// tl2136（方案 B 三点拍板）：决策模式注入块从 desktop 消息尾状态机
+	// （arm/pending/CAS/rearm）整体迁到 system prompt 尾部追加点——恒注入
+	// 无状态机，局部压缩只折叠消息区、system 前缀天然免疫（问题 A 根治）。
+	// 两个门是 boot 快照（restart-to-apply，与 boot 档位族一致）；固化文件
+	// 路径此处解析一次，文件【内容】由追加点每次重组现读（旧会话一次全量
+	// 压缩后 memoryReload 即拼出块，无需重启）。旧块剥离与追加次序见
+	// applyPromptTailBlocks。
+	dpBlockOpts := agent.DecisionPatternsSystemOptions{
+		Enabled: cfg.Agent.ExperimentalDecisionPatterns,
+		Layered: cfg.Agent.ExperimentalDecisionPatternsLayered,
+		Path:    decisionPatternFilePath(cfg),
+	}
+	sysPrompt = applyPromptTailBlocks(sysPrompt, dpBlockOpts)
 	promptSegs.mark("collab_block")
 	// tl1229: one greppable line for the prompt stage's internal segments —
 	// the before-data the 1193 family optimizes against. Emitted before the
@@ -1158,7 +1170,11 @@ func build(ctx context.Context, opts Options) (*BuildResult, error) {
 		// 会话在首次压缩后就丢掉该段教学（模型会对「通讯录」答 no such tool）。
 		// tl1859：与 boot 主路径共用幂等追加点（输入来自 sysPromptBase，无旧
 		// 段时行为与裸追加逐字节等价）。
-		rebuilt = applySessionCollabIndexBlock(rebuilt)
+		// tl2136：同构硬要求扩到决策模式块——boot 闭包旧底稿（sysPromptBase）
+		// 不含动态追加段，若块只拼进 boot 主路径，旧会话压缩后块不长出（要等
+		// 重启）。走同一个 applyPromptTailBlocks，块从固化文件现读现拼：旧会话
+		// 一次全量压缩后注入即生效（方案 B 拍板第 3 点）。
+		rebuilt = applyPromptTailBlocks(rebuilt, dpBlockOpts)
 		return rebuilt
 	}
 
@@ -4524,12 +4540,43 @@ tools. Prefer contact_id when you have one; the title is fine when you have not
 met the conversation yet.`
 }
 
+// decisionPatternFilePath resolves the tl2136 solidified decision-patterns
+// file path once at boot: config override wins, otherwise the default under
+// the user memory dir. Empty when neither resolves (solidification then
+// reports itself unavailable and the injection block renders nothing).
+func decisionPatternFilePath(cfg *config.Config) string {
+	if path := strings.TrimSpace(cfg.Agent.DecisionPatternFilePath); path != "" {
+		return path
+	}
+	return config.DefaultDecisionPatternFilePath()
+}
+
+// applyPromptTailBlocks is the single tail-application point shared by the
+// boot main path and the post-compaction memoryReload closure (tl1741/tl2136
+// 同构硬要求：两条重组路径必须产出同构 system prompt，否则首次压缩即丢段).
+// It keeps exactly one copy of each tail block across reuse generations
+// (a pooled assembly's stored prompt already carries them — the store saves
+// the final prompt).
+//
+// tl2136 剥离次序（关键）：决策模式块内容可漂移（用户编辑固化文件），只能
+// 标签区域剥离，且它被追加后不再是 collab 段的精确后缀匹配形态——所以必须
+// 先剥 collab（此刻它仍是 prompt 尾巴，tl1859 精确 TrimSuffix 命中）、再剥
+// 旧 decision 块、追加新 decision 块，最后走 collab 的 strip+append 收尾
+// （此刻其 strip 为 no-op）。次序颠倒会让 collab 的精确后缀剥离失配，
+// 每次重组多一份 collab 段。
+func applyPromptTailBlocks(prompt string, dp agent.DecisionPatternsSystemOptions) string {
+	prompt = strings.TrimSuffix(prompt, "\n\n"+sessionCollabIndexBlock())
+	prompt = agent.ApplyDecisionPatternsBlock(prompt, dp)
+	return applySessionCollabIndexBlock(prompt)
+}
+
 // applySessionCollabIndexBlock keeps exactly one copy of the collab index
 // block at the tail of the prompt: an older copy (a pooled assembly's stored
 // prompt already carries the block — the store saves the final prompt) is
 // stripped before the fresh one is appended, so reuse generations do not
 // accumulate duplicates. tl1859（撞面修复）：strip 旧段再追加的幂等化先例；
-// 冷建输入无旧段，行为与裸追加逐字节等价。
+// 冷建输入无旧段，行为与裸追加逐字节等价。tl2136 起由 applyPromptTailBlocks
+// 作为最后一步调用（boot 主路径与 memoryReload 两处组装点共用）。
 func applySessionCollabIndexBlock(prompt string) string {
 	prompt = strings.TrimSuffix(prompt, "\n\n"+sessionCollabIndexBlock())
 	if strings.TrimSpace(prompt) == "" {

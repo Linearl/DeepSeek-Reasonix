@@ -60,6 +60,9 @@ package agent
 // settings_app.go SettingsView tl2001 两字段插入致下游整体位移，
 // settings_app.go:850→854 / config.go:2676→2688 两项重钉（结构位移，
 // 字段语义全未变，disposition 维持原判）。
+// 20261209（tl2136）：WorkspaceTab.DecisionPatternsPending 登记随旧字段一并
+// 移除——决策模式注入改 system prompt 尾部恒注入（消息侧 arm/pending/CAS/
+// rearm 状态机整套拆除，固化文件内容每次重组现读，无跨步 pending 态）。
 // 20261205（包141 tl2049）锚形态换代：「file:line + Type.field」→「file +
 // Type.field」（行号锚退役）。依据：tl2042/tl2044/tl2045 三支交付均撞 7 锚
 // 预存红（agent.go 4+config.go 3，行号漂移欠账），复盘 git 史发现本清单自
@@ -169,7 +172,6 @@ var pendingStateManifest = []pendingStateEntry{
 	{"desktop\\internal\\desktop\\tabcore\\types.go", "TabEventSink.PendingRuntimeEvents", dispExplicitDrop, "事件转发瞬态"},
 	{"desktop\\internal\\desktop\\tabcore\\types.go", "TabEventSink.HookFlushDisplay", dispExplicitDrop, "tl2010e：Emit 域兄弟步骤钩子回调（函数值非数据），无待落盘态"},
 	{"desktop\\internal\\desktop\\tabcore\\types.go", "AsyncRuntimeEmitter.queue", dispExplicitDrop, "事件转发瞬态"},
-	{"desktop\\internal\\desktop\\tabcore\\types.go", "WorkspaceTab.DecisionPatternsPending", dispExplicitDrop, "懒加载待办；重启重建"},
 	{"desktop\\internal\\desktop\\tabcore\\types.go", "WorkspaceTab.PendingLegacyPinnedFiles", dispExplicitDrop, "懒加载待办；重启重建"},
 	{"desktop\\internal\\desktop\\tabcore\\types.go", "TabDisplayState.PendingWrites", dispExplicitDrop, "显示索引待写；display-index 派生可重建，save 链亦补写"},
 	{"desktop\\workspace_watch.go", "workspaceWatchRoot.pending", dispExplicitDrop, "watch 瞬态"},

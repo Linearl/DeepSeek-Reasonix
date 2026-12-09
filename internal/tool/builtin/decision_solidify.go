@@ -301,7 +301,8 @@ func maxDecisionPatternNumberIn(content string) int {
 // 实际注入的条目数恒等，合并后自动回落，不需要人工同步 meta。
 //
 // 判定必须与注入链 desktop/decision_patterns_inject.go 的
-// decisionPatternsIndexLines 保持一致（标题取 `DP-\d+` 首个匹配；bullet 前缀
+// agent.DecisionPatternsSystemBlock（internal/agent/decision_pattern_block.go，tl2136 起
+// 注入索引行唯一权威源）保持一致（标题取 `DP-\d+` 首个匹配；bullet 前缀
 // 为「- 场景」「- 决策」）。两侧分属不同包无法直接复用，此处是同源副本：
 // 改一侧必须同步改另一侧，否则 meta 计数会与实际注入量脱节。
 func effectiveDecisionPatternCount(content string) int {
