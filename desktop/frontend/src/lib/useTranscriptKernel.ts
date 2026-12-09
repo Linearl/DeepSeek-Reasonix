@@ -543,6 +543,11 @@ export function useTranscriptKernel({
           clientHeight: geometry.clientHeight,
           visibleBlocks: geometry.visibleBlocks,
           tailFloor: writer.lastTailFloor,
+          // tl 2131: the streaming reader-gap guard's witness inputs — the
+          // smooth transit verdict and the writer's last delivered position
+          // ride beside the tl 1776 floor witness.
+          smoothFollowPending: writer.smoothFollowPending,
+          tailDeliveryTop: writer.lastTailDeliveryTop,
         } : undefined);
       }
       // Task 267 (R2): tail-sync is the guarded subsidy for streaming growth,
