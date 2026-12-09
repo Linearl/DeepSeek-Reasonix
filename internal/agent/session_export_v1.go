@@ -8,6 +8,7 @@ import (
 	"strings"
 	"time"
 
+	"reasonix/internal/provider"
 	"reasonix/internal/store"
 )
 
@@ -33,6 +34,17 @@ func ExportSessionSchemaOne(src, dst string) error {
 	if !res.schema2 {
 		return fmt.Errorf("export session: %s is not a schema-2 session", src)
 	}
+	// tl2152 摘要持久化权威迁移: canonical 权威摘要随主记录落盘后，schema-1
+	// 导出若整条搬运会把摘要当用户原话交给旧二进制渲染/搜索（前端无消息
+	// Origin 字段，过滤只能在后端序列化侧）。导出剥摘要（判据 Origin==host
+	// AND 摘要身份，与 canonical 恢复道同一 judge），原文全量保留——迁移前
+	// 导出的 canonical 本就无摘要（摘要唯一存侧车），剥除即与迁移前行为逐
+	// 字节同构，零信息损失（被摘原文仍在导出流水里）。
+	// 已知边界（tl1227 交会，预存非本件引入）：schema-2 读面退役后
+	// loadSessionTranscript 恒返 schema2=false，上方 schema2 门恒拒——过滤器
+	// 语义以 stripCanonicalSummariesForExport 直测钉住；门本身的修法属
+	// tl1227 域，候拍板不在本件扩面。
+	res.msgs = stripCanonicalSummariesForExport(res.msgs)
 	if err := os.MkdirAll(filepath.Dir(dst), 0o755); err != nil {
 		return err
 	}
@@ -60,4 +72,20 @@ func ExportSessionSchemaOne(src, dst string) error {
 	}
 	_ = store.SessionEventLog(dst)
 	return nil
+}
+
+// stripCanonicalSummariesForExport (tl2152) drops canonical-authority summary
+// messages from an export head: 判据 Origin==host AND 摘要身份（与恢复道同一
+// judge，单 Origin/单前缀形态一律保留——第三方插入内容按用户内容搬运）。
+// Exporter-level E2E 走不通是预存 schema2 门问题（见上方注释），语义在此
+// 单元钉住。
+func stripCanonicalSummariesForExport(msgs []provider.Message) []provider.Message {
+	filtered := make([]provider.Message, 0, len(msgs))
+	for _, m := range msgs {
+		if canonicalSummaryIdentity(m) {
+			continue
+		}
+		filtered = append(filtered, m)
+	}
+	return filtered
 }

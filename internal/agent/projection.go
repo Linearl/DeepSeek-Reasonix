@@ -1603,6 +1603,11 @@ func projectionMatchesAfterSystemRefresh(st CompactionState, msgs []provider.Mes
 
 // modelVisibleFromProjection splices the projection with any messages appended
 // after it was built. LocalOnly messages stay excluded via ModelMessages later.
+// tl2152: the canonical tail splice dedups summary copies BY KEY (硬伤② 对策)
+// — the canonical-authority summary appended after the body was sealed already
+// rides the body; splicing the canonical copy verbatim would serve the digest
+// twice (尾部追加 + canonical[C:] 拼接把尾部摘要再拼一次). Dedup is by key,
+// not by position: the canonical copy's index moves with every fold.
 func modelVisibleFromProjection(proj ContextProjection, canonical []provider.Message) []provider.Message {
 	if len(proj.Messages) == 0 {
 		return nil
@@ -1615,9 +1620,66 @@ func modelVisibleFromProjection(proj ContextProjection, canonical []provider.Mes
 		out[i] = canonical[i]
 	}
 	if proj.CoveredCount >= 0 && proj.CoveredCount < len(canonical) {
-		out = append(out, canonical[proj.CoveredCount:]...)
+		out = append(out, spliceCanonicalTailDedupSummary(proj.Messages, canonical[proj.CoveredCount:])...)
 	}
 	return out
+}
+
+// spliceCanonicalTailDedupSummary filters the canonical tail splice: summary
+// messages whose content key already exists in the projection body are
+// skipped (the body copy is the one the view serves — 摘要提到 sys 之后、尾部
+// 之前的重排在体内已成立). The hot path pays one cheap prefix scan until the
+// tail actually contains a summary (zero summaries = zero behavior change for
+// 存量会话). The scan also guards WITHIN the tail: two identical copies in one
+// tail collapse to one.
+func spliceCanonicalTailDedupSummary(body, tail []provider.Message) []provider.Message {
+	hasSummary := false
+	for _, m := range tail {
+		if isCompactionSummary(m) {
+			hasSummary = true
+			break
+		}
+	}
+	if !hasSummary {
+		return tail
+	}
+	keys := summaryContentKeys(body)
+	filtered := make([]provider.Message, 0, len(tail))
+	for _, m := range tail {
+		if isCompactionSummary(m) {
+			key := summaryContentKey(m)
+			if keys[key] {
+				continue
+			}
+			if keys == nil {
+				keys = map[string]bool{}
+			}
+			keys[key] = true
+		}
+		filtered = append(filtered, m)
+	}
+	return filtered
+}
+
+// summaryContentKey keys a summary message by its exact content bytes — the
+// body copy and the canonical copy are byte-identical by construction (one
+// formatSummaryMessageCovered call, two destinations), so content equality is
+// the identity.
+func summaryContentKey(m provider.Message) string {
+	return summaryContentHash(m.Content)
+}
+
+func summaryContentKeys(msgs []provider.Message) map[string]bool {
+	var keys map[string]bool
+	for _, m := range msgs {
+		if isCompactionSummary(m) {
+			if keys == nil {
+				keys = map[string]bool{}
+			}
+			keys[summaryContentKey(m)] = true
+		}
+	}
+	return keys
 }
 
 // coalesceProjectionUserRuns keeps provider request copies compatible with
@@ -1667,14 +1729,70 @@ func coalesceProjectionUserRuns(msgs []provider.Message) []provider.Message {
 // so the isCompactionSummary prefix match and every legacy reader stay
 // byte-compatible; kind-less messages keep the structural fallback judge.
 func formatSummaryMessage(kind, summary string) provider.Message {
+	return formatSummaryMessageCovered(kind, summary, -1)
+}
+
+// summaryCoveredMarkerPrefix (tl2152 摘要持久化权威迁移) names the coverage
+// metadata line of a canonical-authority summary: the canonical message count
+// the digest represents (summaryProjectionCommit.covered at write time). It
+// sits after the kind line, before the lead header — another self-describing
+// text line inside the wrapper (the tl2128 kind-line pattern: 不触 schema，
+// 哈希口径不变), so canonical alone carries every number projection recovery
+// used to read from the sidecar. The ranges lane (compact_ranges) never adds
+// it — 局部摘要照旧只写侧车（注意项④）.
+const summaryCoveredMarkerPrefix = "compaction-summary-covered:"
+
+func summaryCoveredLine(covered int) string {
+	return fmt.Sprintf("%s %d", summaryCoveredMarkerPrefix, covered)
+}
+
+// summaryCoveredOf parses the coverage metadata line of a wrapped summary
+// message. 0 = absent or invalid (tl2128-era wrappers) — the caller falls back
+// to the lane that does not need it (bookmark recovery). Parsing stops at the
+// first non-metadata line after the open tag, so digest text quoting the
+// marker can never be read as coverage.
+func summaryCoveredOf(m provider.Message) int {
+	if !isCompactionSummary(m) {
+		return 0
+	}
+	for _, line := range strings.Split(m.Content, "\n") {
+		line = strings.TrimSpace(line)
+		if line == summaryTagOpen {
+			continue
+		}
+		if covered, ok := strings.CutPrefix(line, summaryCoveredMarkerPrefix); ok {
+			n, err := strconv.Atoi(strings.TrimSpace(covered))
+			if err != nil || n <= 0 {
+				return 0
+			}
+			return n
+		}
+		if !strings.HasPrefix(line, summaryMetadataLinePrefix) {
+			return 0
+		}
+	}
+	return 0
+}
+
+// formatSummaryMessageCovered is the wrapper builder behind both writers.
+// covered >= 0 adds the tl2152 coverage metadata line (the canonical-authority
+// full-compression summaries); covered < 0 reproduces formatSummaryMessage
+// byte-for-byte. The tl2152 write path constructs the message ONCE and embeds
+// the same object in the sidecar body and the canonical transcript, so the two
+// copies stay byte-identical and the wire dedup matches keys (硬伤② 对策).
+func formatSummaryMessageCovered(kind, summary string, covered int) provider.Message {
 	marker := ""
 	if kind == SummaryKindFull || kind == SummaryKindRange {
 		marker = summaryKindLine(kind) + "\n"
 	}
+	coverage := ""
+	if covered >= 0 {
+		coverage = summaryCoveredLine(covered) + "\n"
+	}
 	return provider.Message{
 		Role: provider.RoleUser, Origin: provider.MessageOriginHost,
 		Content: summaryTagOpen + "\n" +
-			marker +
+			marker + coverage +
 			"Summary of earlier conversation (older messages were compacted to save context):\n" +
 			summary + "\n" +
 			summaryTagClose,

@@ -155,13 +155,18 @@ func TestCompactToProjectionLeavesCanonicalIntact(t *testing.T) {
 		t.Fatalf("CompactNow: %v", err)
 	}
 	after := sess.Snapshot()
-	if len(after) != len(before) {
-		t.Fatalf("canonical length changed: before=%d after=%d", len(before), len(after))
+	// tl2152: canonical 权威道——原前缀逐字保留，digest 尾部追加恰一条
+	//（压缩不再改写历史，但摘要落主记录 = before + 1）。
+	if len(after) != len(before)+1 {
+		t.Fatalf("canonical = before + appended summary: before=%d after=%d", len(before), len(after))
 	}
 	for i := range before {
 		if before[i].Content != after[i].Content || before[i].Role != after[i].Role {
 			t.Fatalf("canonical message %d changed", i)
 		}
+	}
+	if !isCompactionSummary(after[len(after)-1]) {
+		t.Fatalf("canonical tail must be the appended summary: %+v", after[len(after)-1])
 	}
 	if len(a.sess.compactionState.Projection.Messages) == 0 {
 		t.Fatal("expected projection messages")
@@ -403,12 +408,14 @@ func TestCompactReplacesHistory(t *testing.T) {
 	if err := a.compact(context.Background(), "manual", "", true); err != nil {
 		t.Fatalf("compact: %v", err)
 	}
-	// Canonical transcript is never rewritten by projection compaction.
+	// Canonical transcript is never rewritten by projection compaction
+	//（append-only 语义不变——tl2152 摘要以尾部追加落主记录，非 rewrite）。
 	if got := sess.RewriteVersion(); got != 0 {
-		t.Fatalf("rewrite version = %d, want 0 (canonical intact)", got)
+		t.Fatalf("rewrite version = %d, want 0 (canonical append-only intact)", got)
 	}
-	if len(sess.Messages) != beforeLen {
-		t.Fatalf("canonical len changed: %d -> %d", beforeLen, len(sess.Messages))
+	// tl2152: canonical = before + 尾部追加摘要。
+	if len(sess.Messages) != beforeLen+1 {
+		t.Fatalf("canonical len = before + appended summary: %d -> %d", beforeLen, len(sess.Messages))
 	}
 
 	proj := visibleContext(a)
@@ -871,8 +878,9 @@ func TestCompactFoldsSingleLargeMessage(t *testing.T) {
 	if err := a.compact(context.Background(), "auto", "", false); err != nil {
 		t.Fatalf("compact: %v", err)
 	}
-	if len(sess.Messages) != before {
-		t.Fatalf("canonical changed: %d -> %d", before, len(sess.Messages))
+	// tl2152: canonical = before + 尾部追加摘要（append-only）。
+	if len(sess.Messages) != before+1 {
+		t.Fatalf("canonical = before + appended summary: %d -> %d", before, len(sess.Messages))
 	}
 	proj := visibleContext(a)
 	if !hasCompactionSummary(proj) || !strings.Contains(joinContents(proj), "large file contents") {

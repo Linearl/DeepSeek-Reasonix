@@ -191,8 +191,10 @@ func TestFullWindowSummaryInputStaysWithinSegmentBound(t *testing.T) {
 		}
 	}
 	// 全量送形态：首请求 = 整个视图 + 一条追加指令。
-	if got, want := len(reqs[0].Messages), viewMessages+1; got != want {
-		t.Fatalf("first summary request carries %d messages, want %d (whole view + appended instruction)", got, want)
+	// tl2152: 视图为按键去重后的形态——canonical 权威摘要副本被隐藏一份不占
+	// 视图槽，请求数 = canonical 长度（已含该扣减）+ 1 条指令。
+	if got, want := len(reqs[0].Messages), viewMessages; got != want {
+		t.Fatalf("first summary request carries %d messages, want %d (dedup'd whole view + appended instruction)", got, want)
 	}
 	if r := a.sess.compactionState.LastReceipt; r == nil || r.Status != "applied" || latestDigest(a.sess.compactionState.Projection.Messages) == "" {
 		t.Fatalf("receipt = %+v, want an applied summary with a digest", r)

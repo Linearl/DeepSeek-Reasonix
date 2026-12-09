@@ -119,10 +119,12 @@ func TestFoldRangeRegistrationMatchesGeometry_TL2007(t *testing.T) {
 	if rec.RefEnd < rec.RefStart {
 		t.Fatalf("empty/inverted ref interval [%d,%d]", rec.RefStart, rec.RefEnd)
 	}
-	// 几何恒等式：登记区间右端 + 1 == 本次折叠的覆盖终点（与
-	// projectionCoverageForFold 同构分支的结构性保证）。
-	if got := rec.CanonicalStart + (rec.RefEnd + 1 - rec.RefStart); got != covEnd {
-		t.Fatalf("interval end %d + 1 != committed coverage %d", got, covEnd)
+	// 几何恒等式（tl2152 可见槽口径）：commit 的覆盖终点 == 从登记起点走
+	// (end-segStart) 个可见 canonical 槽（与 projectionCoverageForFold 同一
+	// 映射的结构性保证；折叠段内嵌被去重隐藏的权威摘要副本时两者同步跳槽）。
+	if got := visibleCanonicalSlot(after.Projection.Messages, canonical, rec.CanonicalStart, rec.RefEnd+1-rec.RefStart); got != covEnd {
+		t.Fatalf("visible-slot walk from %d over %d slots = %d, want committed coverage %d",
+			rec.CanonicalStart, rec.RefEnd+1-rec.RefStart, got, covEnd)
 	}
 	// NoteHash 链到同折安装的投影（同一 summary 的 content hash）。
 	if rec.NoteHash != after.Projection.SummaryHash {
@@ -159,11 +161,13 @@ func TestFoldRangeRegistrationMatchesGeometry_TL2007(t *testing.T) {
 		t.Fatalf("note refs missing quoted citations: %+v", noteRefs)
 	}
 	for _, ref := range []int{2, 3} {
-		c, ok := foldRangeTranslate(after.FoldRanges, ref)
+		c, ok := foldRangeTranslate(after.FoldRanges, ref, after.Projection.Messages, canonical, prior)
 		if !ok {
 			t.Fatalf("ref #%d not found in the log", ref)
 		}
-		if want := prior + (ref - body); c != want {
+		// tl2152: 现算真值 = 可见槽行走（CanonicalStart 起第 (ref-RefStart) 个
+		// 可见槽），与登记/covered 同一映射；无隐藏槽时与线性公式逐槽等价。
+		if want := visibleCanonicalSlot(after.Projection.Messages, canonical, rec.CanonicalStart, ref-rec.RefStart); c != want {
 			t.Fatalf("ref #%d translated to #%d, want computed #%d", ref, c, want)
 		}
 		if c < prior || c >= covEnd {
@@ -185,8 +189,19 @@ func TestFoldRangeRegistrationMatchesGeometry_TL2007(t *testing.T) {
 	if quantumPos < 0 {
 		t.Fatal("fixture lost the quantumfern message")
 	}
-	quantumRef := rec.RefStart + (quantumPos - rec.CanonicalStart)
-	c, ok := foldRangeTranslate(after.FoldRanges, quantumRef)
+	// tl2152: ref 是视图坐标——canonical 段内嵌的被去重隐藏摘要副本不占视图
+	// 槽，deep ref 按「CanonicalStart→quantumPos 之间的可见槽数」反推（线性
+	// 算式会差隐藏槽位数）。
+	quantumRef := rec.RefStart
+	{
+		hkeys := summaryContentKeys(after.Projection.Messages)
+		for ci := rec.CanonicalStart; ci < quantumPos && ci < len(canonical); ci++ {
+			if !(isCompactionSummary(canonical[ci]) && hkeys[summaryContentKey(canonical[ci])]) {
+				quantumRef++
+			}
+		}
+	}
+	c, ok := foldRangeTranslate(after.FoldRanges, quantumRef, after.Projection.Messages, canonical, prior)
 	if !ok || c != quantumPos {
 		t.Fatalf("deep ref #%d (canonical #%d) translated to (%d,%v), want identity back", quantumRef, quantumPos, c, ok)
 	}
@@ -194,10 +209,10 @@ func TestFoldRangeRegistrationMatchesGeometry_TL2007(t *testing.T) {
 		t.Fatalf("deep ref #%d → #%d is not the folded-segment message (%.80q)", quantumRef, c, canonical[c].Content)
 	}
 	// 区间外不命中。
-	if _, ok := foldRangeTranslate(after.FoldRanges, rec.RefEnd+1); ok {
+	if _, ok := foldRangeTranslate(after.FoldRanges, rec.RefEnd+1, after.Projection.Messages, canonical, prior); ok {
 		t.Fatalf("position past the interval must not translate")
 	}
-	if _, ok := foldRangeTranslate(nil, 2); ok {
+	if _, ok := foldRangeTranslate(nil, 2, nil, nil, 0); ok {
 		t.Fatalf("nil log must not translate (legacy degradation guard)")
 	}
 }

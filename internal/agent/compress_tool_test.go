@@ -44,9 +44,7 @@ func TestCompressContextBeforePreservesCanonicalAndTail(t *testing.T) {
 	if got.ProjectionTokens >= got.SourceTokens {
 		t.Fatalf("projection did not shrink: %+v", got)
 	}
-	if !reflect.DeepEqual(sess.Snapshot(), before) {
-		t.Fatal("compress changed the canonical transcript")
-	}
+	assertCanonicalAppendOnly(t, before, sess) // tl2152: 前缀逐字 + 尾部追加摘要
 	visible := a.modelVisibleMessages()
 	if visible[0].Role != provider.RoleSystem || visible[0].Content != "system stays" {
 		t.Fatalf("system message changed: %+v", visible)
@@ -106,9 +104,7 @@ func TestCompressContextAfterExcludesActiveTurnAndAppendsToolResult(t *testing.T
 	if !strings.Contains(telemetry, "summary_input="+SummaryInputNonPrefix) {
 		t.Fatalf("telemetry = %q, want non-prefix summary input", telemetry)
 	}
-	if !reflect.DeepEqual(sess.Snapshot(), before) {
-		t.Fatal("compress changed the active canonical turn")
-	}
+	assertCanonicalAppendOnly(t, before, sess) // tl2152: 活轮前缀逐字 + 尾部追加摘要
 	visible := a.modelVisibleMessages()
 	if !strings.Contains(joinContents(visible), "active request") || len(visible[len(visible)-1].ToolCalls) != 1 || visible[len(visible)-1].ToolCalls[0].ID != "compress-1" {
 		t.Fatalf("active turn was not retained: %+v", visible)
@@ -194,9 +190,7 @@ func TestCompressContextConsecutiveCallsMergeSummary(t *testing.T) {
 			t.Fatalf("strict provider view has adjacent user roles: %+v", providerView)
 		}
 	}
-	if !reflect.DeepEqual(sess.Snapshot(), before) {
-		t.Fatal("consecutive compression changed canonical transcript")
-	}
+	assertCanonicalAppendOnlyN(t, before, sess, 2) // tl2152: 连续压缩各自尾部追加一条（S1+S2 append-only）
 }
 
 func TestCompressionVisibleMessagesSplitsLegacyStrictSummary(t *testing.T) {

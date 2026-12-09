@@ -567,6 +567,12 @@ func (a *Agent) LoadProjectionSidecar(sessionPath string) {
 		slog.Warn("agent: load context projection", "err", err)
 		_ = RemoveCompactionState(sessionPath)
 		a.resetCompactionState()
+		// tl2152: canonical 摘要权威道——主记录自带摘要链时直接重建投影，
+		// 不回退全量重算；无摘要（存量会话）走既有 kick。
+		if a.tryInstallCanonicalSummaryRecovery("sidecar_corrupt") {
+			traceOutcome = "canonical_recovered"
+			return
+		}
 		kickStart := sessionLoadNow()
 		a.kickProjectionRebuild("sidecar_corrupt")
 		tr.record("rebuild_kick", sessionLoadNow().Sub(kickStart))
@@ -575,6 +581,12 @@ func (a *Agent) LoadProjectionSidecar(sessionPath string) {
 	if !ok {
 		traceOutcome = "missing"
 		a.resetCompactionState()
+		// tl2152: 删侧车自愈入口——canonical 摘要链优先（权威道），失败才
+		// kick 全量重算（存量会话形态）。
+		if a.tryInstallCanonicalSummaryRecovery("sidecar_missing") {
+			traceOutcome = "canonical_recovered"
+			return
+		}
 		kickStart := sessionLoadNow()
 		a.kickProjectionRebuild("sidecar_missing")
 		tr.record("rebuild_kick", sessionLoadNow().Sub(kickStart))
@@ -665,6 +677,14 @@ func (a *Agent) LoadProjectionSidecar(sessionPath string) {
 			args = append(args, lineageKeyDiffArgs(st.PromptCacheKey, key)...)
 		}
 		slog.Info("agent: context projection not restored", args...)
+		// tl2152: canonical 权威道兜底——receipts-only 侧车或 lineage 变更丢弃
+		// 后，主记录自带摘要链时仍可零 LLM 重建（新 state 用当前 lineage key，
+		// 与旧侧车的 key 失配无关），不回退全量重算。
+		if a.tryInstallCanonicalSummaryRecovery(reason) {
+			tr.record("sidecar_validate", sessionLoadNow().Sub(validateStart))
+			traceOutcome = "canonical_recovered"
+			return
+		}
 		tr.record("sidecar_validate", sessionLoadNow().Sub(validateStart))
 		traceOutcome = reason
 		kickStart := sessionLoadNow()
@@ -724,6 +744,9 @@ func (a *Agent) LoadProjectionSidecar(sessionPath string) {
 	// through the needsNormalization lane, and traced as
 	// "bookmark_recovered" instead of "dropped".
 	recovered := false
+	// tl2152: set when the canonical-summary lane (not the tl2128 bookmark
+	// lane) produced the recovery — traced as "canonical_recovered".
+	canonicalRecovered := false
 	if !valid && len(st.Projection.Messages) > 0 {
 		// tl1651 打点 a/b: attribute the drop BEFORE the body is discarded —
 		// the diagnosis reads st's stored hashes. hash_mismatch additionally
@@ -800,7 +823,17 @@ func (a *Agent) LoadProjectionSidecar(sessionPath string) {
 			// canonical[C:] — skipping the full-canonical fallback episode and
 			// its full-price LLM rebuild (the 新17 941K shape). Every refusal
 			// below keeps the established drop semantics.
-			if failReason == projectionFailHashMismatch && st.SchemaVersion >= compactionStateSchemaV4 {
+			// tl2152 canonical 优先：主记录已带权威摘要链时，重建读 canonical
+			// 而不依赖失配侧车的书签链；canonical 无摘要（存量会话）落回书签
+			// 道兜底。两道共存不取代（§五-3）：有摘要走新路，无走书签道。
+			if failReason == projectionFailHashMismatch {
+				if rec, ok := a.recoverCanonicalSummaryProjection(msgs); ok {
+					st = rec
+					recovered = true
+					canonicalRecovered = true
+				}
+			}
+			if !recovered && failReason == projectionFailHashMismatch && st.SchemaVersion >= compactionStateSchemaV4 {
 				if rec, ok := a.recoverBookmarkProjection(st, msgs); ok {
 					st = rec
 					recovered = true
@@ -863,9 +896,12 @@ func (a *Agent) LoadProjectionSidecar(sessionPath string) {
 	tr.record("sidecar_validate", sessionLoadNow().Sub(validateStart))
 	a.sess.compactionState = st
 	if valid {
-		if recovered {
+		switch {
+		case canonicalRecovered:
+			traceOutcome = "canonical_recovered"
+		case recovered:
 			traceOutcome = "bookmark_recovered"
-		} else {
+		default:
 			traceOutcome = "restored"
 		}
 		a.sess.checkpointState = "restored"

@@ -24,6 +24,18 @@ type summaryProjectionCommit struct {
 	// appends it to the inherited FoldRanges so the registration lands atomically
 	// with the projection it describes, in the same persisted sidecar write.
 	foldRange *FoldRangeRecord
+	// canonicalSummary (tl2152 摘要持久化权威迁移) is the full-compression
+	// digest message: after the sidecar persist lands, the commit tail appends
+	// THIS EXACT object to the canonical transcript — same compactionMu
+	// section, append strictly after commit (硬伤① 时序约束：先 append 再
+	// commit 会撞 CAS 的 len(current) != len(commit.canonical)，同次 commit
+	// 即 errCompressStaleContext 压缩全失败). The object is the very message
+	// the sidecar body embeds (one construction, two destinations), so the
+	// canonical copy and the body copy stay byte-identical and the wire dedup
+	// matches keys. canonical is the authority; the sidecar degrades to the
+	// projection cache. nil = the ranges lane — 局部摘要照旧只写侧车，canonical
+	// 坐标零漂移（注意项④）.
+	canonicalSummary *provider.Message
 }
 
 // inheritRecallLedger (tl2042) carries the previous generation's recall spend
@@ -102,6 +114,18 @@ func (a *Agent) commitSummaryProjection(commit summaryProjectionCommit) (Compact
 			return CompactionState{}, err
 		}
 		return CompactionState{}, fmt.Errorf("persist projection: %w", err)
+	}
+	// tl2152: the canonical append rides the SAME compactionMu section,
+	// strictly AFTER the sidecar persist (硬伤① 时序约束). Session.Add has no
+	// error return, so "commit succeeded but the canonical append failed" —
+	// the dual-truth-source divergence shape — cannot exist structurally: 同笔
+	// 落盘封失配. The appended copy is the body's own message object, so the
+	// prefix hashes the sidecar sealed stay untouched (append is beyond
+	// covered) and the next read dedups the canonical copy by key. The write
+	// routes through the funnel-file appendCompactionSummaryLocked (tl1669
+	// source-level write pin: one file owns every canonical write shape).
+	if commit.canonicalSummary != nil && a.sess.conversation != nil {
+		a.appendCompactionSummaryLocked(*commit.canonicalSummary)
 	}
 	a.sess.checkpointState = "applied"
 	if commit.activeTurn != 0 && !IsManualClassTrigger(commit.trigger) {

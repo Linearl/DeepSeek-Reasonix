@@ -37,7 +37,7 @@ func TestCompactionExcludesAllContextsFromSummaryAndKeepsLatestFoldSnapshot(t *t
 		append([]provider.Message{{Role: provider.RoleSystem, Content: "stable"}}, region...),
 		1,
 		kept,
-		"conversation summary",
+		formatSummaryMessage(SummaryKindFull, "conversation summary"),
 	)
 	if len(projection) != 3 || projection[0].Role != provider.RoleSystem ||
 		projection[1].Content != latestSnapshot.Content || projection[1].Origin != provider.MessageOriginHost ||
@@ -87,7 +87,7 @@ func TestExplicitCompressionExcludesContextsAndDropsOnlySelectedOldSnapshots(t *
 			t.Fatalf("explicit summarizer retained context: %+v", message)
 		}
 	}
-	projection := buildVisibleCompressionProjection(visible, plan, "summary")
+	projection, _ := buildVisibleCompressionProjection(visible, plan, "summary", -1)
 	if got := countSessionContexts(projection); got != 1 {
 		t.Fatalf("projection context count = %d, want latest only: %+v", got, projection)
 	}

@@ -76,7 +76,7 @@ func (a *Agent) rebaseFoldInstallForCommit(in foldProjectionInstall) foldProject
 			"trigger", in.trigger, "head", in.head, "fold_start", in.foldStart)
 		return in
 	}
-	covered, bodySuffix := projectionCoverageForFold(stateSnapshot, msgs, in.foldStart, onProjection)
+	covered, bodySuffix := projectionCoverageForFold(stateSnapshot, canonical, msgs, in.foldStart, onProjection)
 	in.msgs, in.canonical, in.transcriptVersion = msgs, canonical, transcriptVersion
 	in.kept, in.fold, in.retention = kept, fold, retention
 	in.covered, in.bodySuffix = covered, bodySuffix
@@ -94,10 +94,22 @@ func (a *Agent) rebaseFoldInstallForCommit(in foldProjectionInstall) foldProject
 func (a *Agent) commitAndAnnounceFoldInstall(in foldProjectionInstall) (CompactionOutcome, error) {
 	in = a.rebaseFoldInstallForCommit(in)
 	tele := in.tele
+	// tl2152: ONE construction, two destinations — the canonical-authority copy
+	// and the sidecar body's embedded copy are the same message (built after
+	// the rebase, so the coverage metadata carries the commit-time covered).
+	// The commit tail appends it to canonical strictly after the sidecar
+	// persist lands. The tl1691 zero-summary POINTER lane is exempt: a pointer
+	// fold is not a summary (its receipt says so) — the pointer document is a
+	// host-minted index that must not masquerade as a canonical digest.
+	summaryMsg := formatSummaryMessageCovered(SummaryKindFull, in.summary, in.covered)
+	var canonicalSummary *provider.Message
+	if in.res.Mode != CompactionModePointer {
+		canonicalSummary = &summaryMsg
+	}
 	// The projection body freezes only prefix + digest + kept messages; the
 	// verbatim tail splices live from canonical[start:] so tail-side rewrites
 	// (rewind truncation, snips) stay visible without rebuilding the fold.
-	projMsgs := checkpointProjectionMessages(in.msgs, in.head, in.kept, in.summary)
+	projMsgs := checkpointProjectionMessages(in.msgs, in.head, in.kept, summaryMsg)
 	if len(in.bodySuffix) > 0 {
 		projMsgs = append(projMsgs, projectionMessagesPreservingPinnedContext(in.bodySuffix)...)
 	}
@@ -118,6 +130,7 @@ func (a *Agent) commitAndAnnounceFoldInstall(in foldProjectionInstall) (Compacti
 		generation: in.startGeneration, activeTurn: in.activeTurn, trigger: in.trigger,
 		summary: in.summary, inputHash: in.viewInputHash, outputHash: viewOutputHash,
 		sourceTokens: in.sourceTokens, projectionTokens: projTokens, covered: in.covered,
+		canonicalSummary: canonicalSummary,
 	})
 	if err != nil {
 		// 任务 867: the automatic path never recorded a stale CAS rejection —

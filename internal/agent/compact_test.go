@@ -337,15 +337,19 @@ func TestMaybeCompactThreshold(t *testing.T) {
 		t.Fatalf("60%% should not maintain: version=%d calls=%d", a.currentProjectionVersion(), len(prov.got))
 	}
 
-	// At/above compact_ratio: one summary projection; canonical stays full.
+	// At/above compact_ratio: one summary projection; tl2152 canonical 权威道
+	// —— digest 尾部追加进主记录（原 7 条 + 摘要 = 8），原文零删改。
 	sess = newSess()
 	a = New(&fakeProvider{reply: "s"}, tool.NewRegistry(), sess, opts, event.Discard)
 	prepareForObservedUsage(a, context.Background(), &provider.Usage{PromptTokens: 8500})
 	if !hasCompactionSummary(visibleContext(a)) {
 		t.Errorf("compact threshold should install a summary projection, got: %+v", visibleContext(a))
 	}
-	if len(sess.Messages) != 7 {
-		t.Errorf("canonical should stay full after projection compact, len=%d", len(sess.Messages))
+	if len(sess.Messages) != 8 {
+		t.Errorf("canonical = original + appended summary, len=%d want 8", len(sess.Messages))
+	}
+	if !isCompactionSummary(sess.Messages[len(sess.Messages)-1]) {
+		t.Errorf("canonical tail must be the appended summary (tl2152 B 方案), got %+v", sess.Messages[len(sess.Messages)-1])
 	}
 
 	// No context window: compaction disabled.
@@ -374,9 +378,10 @@ func TestMaybeCompactForceCeilingBypassesEconomics(t *testing.T) {
 	a := New(prov, tool.NewRegistry(), sess, Options{ContextWindow: window, CompactRatio: 0.85, RecentKeep: 2}, event.Discard)
 
 	// hard = 10000-256 = 9744; observe just above it.
+	// tl2152: 压缩摘要尾部追加，canonical = 原 5 条 + 摘要 = 6。
 	prepareForObservedUsage(a, context.Background(), &provider.Usage{PromptTokens: 9800})
-	if got := len(sess.Messages); got != 5 {
-		t.Fatalf("canonical len = %d, want 5: %+v", got, sess.Messages)
+	if got := len(sess.Messages); got != 6 {
+		t.Fatalf("canonical len = %d, want 6 (原 5 条 + 尾部追加摘要): %+v", got, sess.Messages)
 	}
 	if sess.Messages[1].Content != "task" {
 		t.Fatalf("first user turn not pinned verbatim in canonical: %+v", sess.Messages[1])
@@ -432,8 +437,9 @@ func TestMaybeCompactFoldsSingleLargeMessageAtThreshold(t *testing.T) {
 	}, event.Discard)
 
 	prepareForObservedUsage(a, context.Background(), &provider.Usage{PromptTokens: 8500})
-	if got := len(sess.Messages); got != 5 {
-		t.Fatalf("canonical len = %d, want 5: %+v", got, sess.Messages)
+	// tl2152: 压缩摘要尾部追加，canonical = 原 5 条 + 摘要 = 6。
+	if got := len(sess.Messages); got != 6 {
+		t.Fatalf("canonical len = %d, want 6 (原 5 条 + 尾部追加摘要): %+v", got, sess.Messages)
 	}
 	proj := visibleContext(a)
 	if !hasCompactionSummary(proj) || !strings.Contains(joinContents(proj), "single large summary") {
@@ -514,12 +520,17 @@ func TestCompactKeepsActiveTurnVerbatim(t *testing.T) {
 	if err := a.compact(context.Background(), "auto", "", true); err != nil {
 		t.Fatalf("compact: %v", err)
 	}
+	// tl2152: 活轮原文逐字保留，其后是尾部追加的权威摘要（canonical 存储形态
+	// =3 条活轮 + 1 条摘要；模型视图里活轮仍是末尾——按键去重剥 canonical 副本）。
 	start := a.activeTurnStart(sess.Messages)
-	if start < 0 || len(sess.Messages)-start != 3 {
-		t.Fatalf("active turn boundary = %d in %+v, want three-message verbatim tail", start, sess.Messages)
+	if start < 0 || len(sess.Messages)-start != 4 {
+		t.Fatalf("active turn boundary = %d in %+v, want three-message verbatim tail + appended summary", start, sess.Messages)
 	}
 	if sess.Messages[start].Content != "update a.txt" || sess.Messages[start+1].ToolCalls[0].Arguments != call.ToolCalls[0].Arguments || sess.Messages[start+2].Content != result.Content {
 		t.Fatalf("active turn changed during compaction: %+v", sess.Messages[start:])
+	}
+	if !isCompactionSummary(sess.Messages[len(sess.Messages)-1]) {
+		t.Fatalf("canonical tail must be the appended summary: %+v", sess.Messages[len(sess.Messages)-1])
 	}
 }
 
