@@ -6944,6 +6944,7 @@ export const zh: Record<DictKey, string> = {
   "collabGroup.chat.createConfirm": "创建",
   "collabGroup.chat.empty": "暂无群聊——自己建一个，或让群主拉你入群",
   "collabGroup.chat.placeholder": "选择一个群聊开始",
+  "collabGroup.chat.streamLabel": "群聊消息列表",
   "collabGroup.chat.emptyStream": "还没有消息，说点什么吧",
   "collabGroup.chat.back": "返回群列表",
   "collabGroup.chat.openTab": "打开标签页",

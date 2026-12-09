@@ -6931,6 +6931,7 @@ export const zhTW: Record<DictKey, string> = {
   "collabGroup.chat.createConfirm": "建立",
   "collabGroup.chat.empty": "暫無群聊——自己建一個，或讓群主拉你入群",
   "collabGroup.chat.placeholder": "選擇一個群聊開始",
+  "collabGroup.chat.streamLabel": "群聊訊息列表",
   "collabGroup.chat.emptyStream": "還沒有訊息，說點什麼吧",
   "collabGroup.chat.back": "返回群列表",
   "collabGroup.chat.openTab": "開啟分頁",

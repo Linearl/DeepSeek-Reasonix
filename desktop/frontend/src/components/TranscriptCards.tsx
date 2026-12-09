@@ -56,7 +56,9 @@ import { CompactionMetricsCard, compactionHasMetrics } from "./CompactionMetrics
 import { splitFoldNoteRefs } from "../lib/compactionFoldMap";
 
 export function PhaseCard({ id, text }: { id: string; text: string }) {
-  return <div className="phase" data-entrance={id}><ProcessPhaseIcon size={12} /><span>{text}</span></div>;
+  // tl2150 #10: 过程状态行接 role=status——读屏可辨「这是条过程状态行而非
+  // 消息」，新阶段插入时 polite 播报（TL2129 盘点 D10 缺口）。
+  return <div className="phase" data-entrance={id} role="status"><ProcessPhaseIcon size={12} /><span>{text}</span></div>;
 }
 
 // 任务998：卡片时间戳元素——createdAt（epoch ms）→ 三档绝对时间，title 保留
@@ -290,7 +292,10 @@ export function SteerCard({ id, text, deferred = false, createdAt }: { id: strin
             即视觉上下），右对齐。
             任务1122: 时间戳同样移出卡片（998 原在气泡内右对齐），统一放
             卡片下方 meta-time 行——与用户消息 msg-meta 同位同款。 */}
-        <div className="steer-line__bubble" title={t("transcript.steer")}>
+        {/* tl2150 #10: 非占位引导气泡接 role=status——723 deferred 占位是
+            button（可聚焦可辨），这里此前只有 title：读屏用户听不出引导注入。
+            status 让新引导到达时 polite 播报（TL2129 盘点 D10 缺口）。 */}
+        <div className="steer-line__bubble" role="status" title={t("transcript.steer")}>
           <span className="steer-line__icon" aria-hidden="true">↪</span>
           {/* tl2108: merged bodies fold to the title bar (expanded per
               segment on click) instead of the full-text wall. */}
@@ -458,8 +463,12 @@ export function NoticeCard({ item, onAction, onAccept, onOpenVerification, onUnd
       ) : null}
     </div>
   ) : null;
+  // tl2150 #10: notice 面统一 role=status——原仅 incomplete_read 挂载，
+  // 其余 notice（含 unapplied_steer/unapplied 引导块与 completion 变体）
+  // 读屏听不出「这是条状态条目」。status = polite live region：初始渲染
+  // 不播报，运行中新到的 notice/引导块 polite 播报（TL2129 盘点 D10）。
   return (
-    <div className={`notice-line notice-line--${item.level}${item.variant ? ` notice-line--${item.variant}` : ""}`} data-entrance={item.id} role={item.code === "incomplete_read" ? "status" : undefined}>
+    <div className={`notice-line notice-line--${item.level}${item.variant ? ` notice-line--${item.variant}` : ""}`} data-entrance={item.id} role="status">
       {!result && <StatusIcon className="notice-line__icon" size={14} aria-hidden="true" />}
       <div className="notice-line__text">
         {result ? (

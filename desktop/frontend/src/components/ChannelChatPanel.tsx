@@ -1119,7 +1119,9 @@ export function ChannelChatPanel({ bindings, onOpenSession, onViewDirectChains, 
             )}
 
             <div className="collab-stream-wrap">
-              <div className="channel-chat__stream" ref={streamRef} onScroll={onStreamScroll}>
+              {/* tl2150 #10: 消息流容器挂 role=list（行=listitem 见
+                  ChannelMessageStream），读屏「列表+条目」导航消息流。 */}
+              <div className="channel-chat__stream" role="list" aria-label={t("collabGroup.chat.streamLabel")} ref={streamRef} onScroll={onStreamScroll}>
                 {/* tl1441：消息流渲染抽取为 ChannelMessageStream 共用件（tab
                     工作区同用）；右键菜单本体仍归本面板（portal 挂载点相关）。 */}
                 <ChannelMessageStream

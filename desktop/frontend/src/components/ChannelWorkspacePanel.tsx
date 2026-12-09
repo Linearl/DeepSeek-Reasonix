@@ -432,7 +432,9 @@ export function ChannelWorkspacePanel({
 
         {openCh && (
           <>
-            <div className="channel-workspace__stream">
+            {/* tl2150 #10: 消息流容器挂 role=list（行=listitem 见
+                ChannelMessageStream），读屏「列表+条目」导航消息流。 */}
+            <div className="channel-workspace__stream" role="list" aria-label={t("collabGroup.chat.streamLabel")}>
               <ChannelMessageStream
                 messages={messages}
                 memberDetails={memberDetails}
