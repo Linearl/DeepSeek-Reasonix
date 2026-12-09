@@ -46,7 +46,7 @@ func (c *Controller) RunInboxTurn(ctx context.Context, id string) error {
 		c.inbox.mu.Lock()
 		c.inbox.trackActive(id)
 		c.inbox.mu.Unlock()
-		c.emitInboxUserInput(id, textutil.FirstTrimmed(env.DisplayText, env.SubmitText), meta.CreatedAt)
+		c.emitInboxUserInput(id, textutil.FirstTrimmed(env.DisplayText, env.SubmitText), meta.CreatedAt, env.Extra[mergedSegmentsExtraKey])
 		return nil
 	}, run)
 }
@@ -87,7 +87,13 @@ func (c *Controller) prepareInboxRun(env sessioninbox.PromptEnvelope) (func(cont
 // repair — stamps the bubble with the real send time instead of the replay
 // batch's processing time (the 2026-10-25 "overnight bubbles all show 09:34"
 // report). Zero keeps the legacy unstamped behaviour.
-func (c *Controller) emitInboxUserInput(itemID, display string, at time.Time) {
+//
+// mergedSegments (tl2151) is the merged carrier's structured segments stamp
+// (Extra[mergedSegmentsExtraKey] JSON, set by mergeInboxEnvelope). It rides
+// the event and the turn-event ledger the same way, so the merged card keeps
+// its per-segment faces across replays; empty (and wire-omitted) on non-merged
+// envelopes.
+func (c *Controller) emitInboxUserInput(itemID, display string, at time.Time, mergedSegments string) {
 	if c == nil || strings.TrimSpace(display) == "" {
 		return
 	}
@@ -95,7 +101,7 @@ func (c *Controller) emitInboxUserInput(itemID, display string, at time.Time) {
 	if !at.IsZero() {
 		atMs = at.UnixMilli()
 	}
-	c.sink.Emit(event.Event{Kind: event.UserInput, Text: display, ItemID: itemID, At: atMs})
+	c.sink.Emit(event.Event{Kind: event.UserInput, Text: display, ItemID: itemID, At: atMs, MergedSegments: mergedSegments})
 }
 
 // submitPreparedInboxTurn starts an already-classified inbox envelope without
@@ -104,12 +110,14 @@ func (c *Controller) emitInboxUserInput(itemID, display string, at time.Time) {
 // succeeds it is announced to frontends as a UserInput event so the consumed
 // message renders as a user row immediately instead of waiting for a history
 // reload. at is the item's durable CreatedAt (tl 1152, see emitInboxUserInput).
-func (c *Controller) submitPreparedInboxTurn(itemID, display string, at time.Time, run func(context.Context) error) admissionResult {
+// mergedSegments (tl2151) is the merged carrier's structured segments stamp
+// (Extra[mergedSegmentsExtraKey]); empty on non-merged envelopes.
+func (c *Controller) submitPreparedInboxTurn(itemID, display string, at time.Time, mergedSegments string, run func(context.Context) error) admissionResult {
 	return c.runGuardedInbox(run, func() {
 		c.inbox.mu.Lock()
 		c.inbox.trackActive(itemID)
 		c.inbox.mu.Unlock()
-		c.emitInboxUserInput(itemID, display, at)
+		c.emitInboxUserInput(itemID, display, at, mergedSegments)
 	})
 }
 

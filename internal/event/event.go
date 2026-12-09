@@ -734,6 +734,12 @@ type Event struct {
 	// the turn-event ledger (ToWire → Envelope.Event), so replays return the
 	// original time rather than re-stamping.
 	At           int64                    // domain time (unix ms); 0 = unstamped
+	// MergedSegments (tl2151) rides a merged user_input with the merge stamp's
+	// structured per-segment metadata (the carrier envelope's
+	// Extra["mergedSegmentsV1"] JSON verbatim). Empty on non-merged inputs,
+	// steer notices and older emitters; consumers fall back to the existing
+	// text-split path. Additive only - never mutated (只加不改).
+	MergedSegments string
 	SessionPath  string                   // routes Serve frames
 	SessionReset bool                     // SessionChanged came from /new or /clear, not resume/recovery
 	Workspace    *WorkspaceChangedPayload // WorkspaceChanged (host-local)
