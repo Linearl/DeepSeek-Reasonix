@@ -6349,6 +6349,10 @@ export const zhTW: Record<DictKey, string> = {
   "msg.collabFoldCollapse": "收起",
   "msg.mergedExpand": "展開 {n} 條",
   "msg.mergedCollapse": "收起",
+  // tl2143: 合併卡標題列來源摘要——單來源（same_sender 檔形態）/多來源（all
+  // 檔，列前 2 名防過長，{count}=去重來源數）。名字解析走任務462 管線。
+  "msg.mergedFrom": "· 來自 {name}",
+  "msg.mergedFromMany": "· 來自 {name1}、{name2} 等 {count} 個會話",
   "msg.imSender": "傳送者 {id}",
   "msg.collabRoute": "來自 {from} → 發至 {to}",
   "msg.resend": "重發",
