@@ -578,7 +578,12 @@ export function HostProtocolNoticeCard({ item }: { item: NoticeItem }) {
         {!open && firstLine && <span className="host-protocol-bar__summary">{firstLine}</span>}
         <ChevronRight size={12} className={open ? "host-protocol-bar__chevron host-protocol-bar__chevron--open" : "host-protocol-bar__chevron"} aria-hidden="true" />
       </button>
-      {open && <pre className="host-protocol-bar__body">{body}</pre>}
+      {/* tl2145: 展开态正文接技能徽章（tl2129 盘点 #4 / tl2124 延伸半边）——host
+          引导正文可能以已知技能命令开头（hostGuidanceRows 产物）。no-badge 时
+          InvocationRichText 原样返回字符串，<pre> 单文本节点与接线前逐字节一致；
+          徽章命中时 span/徽章均为 inline 元素，white-space:pre 继承不断行。
+          折叠态摘要条（host-protocol-bar__summary 首行预览）保持纯文本不动。 */}
+      {open && <pre className="host-protocol-bar__body"><InvocationRichText text={body} /></pre>}
     </div>
   );
 }

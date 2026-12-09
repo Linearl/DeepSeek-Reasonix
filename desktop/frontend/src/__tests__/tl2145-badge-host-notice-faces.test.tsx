@@ -140,6 +140,56 @@ console.log("── 面 D：一般 notice（NoticeCard 普通文本分支 notice
   ok(document.querySelector(".notice-line__body") === null, "D6 结构化分支不渲染 notice-line__body（徽章道不波及）");
 }
 
+console.log("── 面 E：host 注入块（HostProtocolNoticeCard 展开态 <pre>）──────────");
+{
+  // 现场同构 hostGuidanceRows 产物：↪ 前缀 + 正文以已知技能命令开头
+  // （hostProtocolNoticeBody 剥前缀后 slash 居首）。
+  const HOST_WITH_SKILL = "↪ /code-reviewer 请审查当前回合的改动";
+
+  // E1 验收②：折叠态（默认）不出徽章（摘要条首行预览保持纯文本、<pre> 不挂载）；
+  //   点击展开 → 徽章渲染在 host-protocol-bar__body 内。
+  await render(<HostProtocolNoticeCard item={noticeItem(HOST_WITH_SKILL)} />);
+  ok(document.querySelector(".notice-line--host-protocol .host-protocol-bar") !== null, "E1 折叠条形态在（tl1350 面不回归）");
+  ok(document.querySelector(".host-protocol-bar__summary")?.textContent === "/code-reviewer 请审查当前回合的改动", "E1 折叠态摘要条首行预览逐字（纯文本不加徽章）");
+  ok(document.querySelector(".host-protocol-bar__body") === null, "E1 折叠态 <pre> 不挂载（徽章不泄漏）");
+  await click(document.querySelector(".host-protocol-bar")!);
+  const badge = document.querySelector(".host-protocol-bar__body .invocation-display--message.invocation-display--skill");
+  ok(badge !== null, "E1 展开态 /code-reviewer → 徽章渲染在 host-protocol-bar__body 行内");
+  ok((badge?.querySelector(".invocation-display__name")?.textContent ?? "") === "Code Reviewer", "E1 徽章名 Code Reviewer");
+  ok((document.querySelector(".host-protocol-bar__body")?.textContent ?? "").includes("请审查当前回合的改动"), "E1 徽章不吞正文");
+  const preTag = document.querySelector(".host-protocol-bar__body");
+  ok(preTag?.tagName === "PRE", "E1 载体仍是 <pre>（白空间形态不换）");
+
+  // E2 破坏即红对偶（删白名单命中即红）：空 metadata 表 → 展开态无徽章。
+  await render(<HostProtocolNoticeCard item={noticeItem(HOST_WITH_SKILL)} />, {});
+  await click(document.querySelector(".host-protocol-bar")!);
+  ok(document.querySelector(".host-protocol-bar__body .invocation-display") === null,
+    "E2 空 metadata 表 → 无徽章（白名单守卫生效，删命中即 E1 红复绿后此处恒绿）");
+
+  // E3 白名单守卫三连（tl2124 同口径）。
+  await render(<HostProtocolNoticeCard item={noticeItem("↪ /usr/local/bin/tool --flag")} />);
+  await click(document.querySelector(".host-protocol-bar")!);
+  ok(document.querySelector(".host-protocol-bar__body .invocation-display") === null, "E3 路径形态 /usr/... → 纯文本");
+  await render(<HostProtocolNoticeCard item={noticeItem("↪ Compact the preceding conversation prefix into a durable resume briefing. Then run /code-reviewer") } />);
+  await click(document.querySelector(".host-protocol-bar")!);
+  ok(document.querySelector(".host-protocol-bar__body .invocation-display") === null,
+    "E3 host 引导语先行（slash 中段）→ 无徽章（leading-slash 契约，host lead 锚点形态）");
+  await render(<HostProtocolNoticeCard item={noticeItem("↪ /totally-unknown-cmd 参数")} />);
+  await click(document.querySelector(".host-protocol-bar")!);
+  ok(document.querySelector(".host-protocol-bar__body .invocation-display") === null, "E3 未知命令 → 纯文本");
+
+  // E4 零 DOM 变化断言（破坏即红对偶）：host 引导正文无已知命令开头 →
+  //   <pre> 保持单文本节点、逐字节同接线前（含换行的多行 host 块）。
+  const PLAIN_HOST = [
+    "<session-context>",
+    "project: reasonix fork",
+    "</session-context>",
+  ].join("\n");
+  await render(<HostProtocolNoticeCard item={noticeItem(PLAIN_HOST)} />);
+  await click(document.querySelector(".host-protocol-bar")!);
+  assertSingleTextNode(".host-protocol-bar__body", PLAIN_HOST, "E4 多行 host 块无命令开头 → <pre> 单文本节点逐字（no-badge DOM 零变化）");
+}
+
 try {
   if (liveRoot) {
     await act(async () => { liveRoot!.unmount(); });
