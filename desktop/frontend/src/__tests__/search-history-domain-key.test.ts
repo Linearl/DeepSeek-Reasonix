@@ -49,7 +49,7 @@ console.log("\ntl2142 domain keys: names and separation");
 
 eq(SEARCH_HISTORY_STORAGE_KEY, "search:history", "the shared/default key stays search:history (legacy)");
 eq(SEARCH_HISTORY_TASKLIST_STORAGE_KEY, "search:history:tasklist", "the tasklist domain key is search:history:tasklist");
-ok(SEARCH_HISTORY_STORAGE_KEY !== SEARCH_HISTORY_TASKLIST_STORAGE_KEY, "the two domain keys differ (no accidental convergence)");
+ok(SEARCH_HISTORY_STORAGE_KEY !== (SEARCH_HISTORY_TASKLIST_STORAGE_KEY as string), "the two domain keys differ (no accidental convergence; as string keeps the runtime guard alive across future refactors — TS2367 literal narrowing flags the current-form comparison)");
 
 console.log("\ntl2142 ① tasklist-domain writes never leak into the shared domain (breaks-red on the old single-key impl)");
 
