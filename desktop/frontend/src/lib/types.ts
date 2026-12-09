@@ -513,6 +513,13 @@ export interface WireEvent extends RecoveryEventFields {
    * message's own send time instead of collapsing onto the replay instant.
    * Absent on older backends — consumers keep their existing fallback. */
   at?: number;
+  /** tl2151: the merged carrier's structured segments stamp
+   * (Extra["mergedSegmentsV1"] JSON, a [{id,source,intent,createdAtMs}]
+   * array). Only merged user_input events carry it; absent on non-merged
+   * inputs, steer notices, history rows and older backends — consumers fall
+   * back to the existing text-split path (两形态兼容). Persists inside the
+   * turn-event ledger, so replays keep it like `at` does. */
+  mergedSegments?: string;
   sessionPath?: string; // Serve multi-session routing tag; absent locally.
   workspace?: WireWorkspaceChanged;
   /** turn_phase: working | checking | verifying | reviewing */

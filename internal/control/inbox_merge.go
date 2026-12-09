@@ -1,10 +1,12 @@
 package control
 
 import (
+	"encoding/json"
 	"log/slog"
 	"regexp"
 	"strconv"
 	"strings"
+	"time"
 	"sync/atomic"
 
 	"reasonix/internal/sessioninbox"
@@ -92,19 +94,31 @@ const (
 // item id: "── 合并自 inbox 条目 <id>（来源 <src>） ──" or, when the member had
 // no source, "── 合并自 inbox 条目 <id> ──".
 func parseMergedSegmentHeader(line string) (id string, ok bool) {
+	id, _, ok = parseMergedSegmentHeaderFull(line)
+	return id, ok
+}
+
+// parseMergedSegmentHeaderFull (tl2151) additionally returns the member's
+// provenance source so a flattened leaf segment (task 1106) — whose original
+// InboxItemMeta is long gone from the queue — still carries its source into
+// the structured segments stamp. The parse logic is byte-identical to
+// parseMergedSegmentHeader's (they share this one implementation; the id-only
+// variant stays for its existing callers).
+func parseMergedSegmentHeaderFull(line string) (id, source string, ok bool) {
 	rest, found := strings.CutPrefix(line, mergedSegmentHeaderPrefix)
 	if !found {
-		return "", false
+		return "", "", false
 	}
 	rest, found = strings.CutSuffix(rest, mergedSegmentHeaderSuffix)
 	if !found {
-		return "", false
+		return "", "", false
 	}
-	if before, _, hasSource := strings.Cut(rest, mergedSegmentSourceSep); hasSource {
+	if before, after, hasSource := strings.Cut(rest, mergedSegmentSourceSep); hasSource {
 		rest = before
+		source = strings.TrimSuffix(strings.TrimSpace(after), "）")
 	}
 	id = strings.TrimSpace(rest)
-	return id, id != ""
+	return id, source, id != ""
 }
 
 // parseMergedSteerSegments splits a merged steer body (task 221 format, see
@@ -162,6 +176,13 @@ type mergedLeafSegment struct {
 	header string // full "── 合并自 inbox 条目 <id>… ──" line
 	id     string // item id parsed from the header ("" when unparsable)
 	body   string
+	// tl2151 structured-stamp fields. Top-level members carry them from their
+	// InboxItemMeta; flattened leaves only recover source from the header —
+	// intent/createdAt died with the original queue row, so they stay zero and
+	// are omitted from the JSON (只加不改: consumers degrade per field).
+	source      string
+	intent      string
+	createdAtMs int64
 }
 
 // flattenMergedSegments splits one already-merged body into leaf segments,
@@ -184,9 +205,9 @@ func flattenMergedSegments(text string) ([]mergedLeafSegment, bool) {
 		body.Reset()
 	}
 	for _, line := range lines[1:] {
-		if id, isHeader := parseMergedSegmentHeader(strings.TrimSpace(line)); isHeader {
+		if id, source, isHeader := parseMergedSegmentHeaderFull(strings.TrimSpace(line)); isHeader {
 			flush()
-			current = &mergedLeafSegment{header: strings.TrimSpace(line), id: id}
+			current = &mergedLeafSegment{header: strings.TrimSpace(line), id: id, source: source}
 			continue
 		}
 		if current != nil {
@@ -235,7 +256,14 @@ func mergeInboxEnvelope(metas []sessioninbox.InboxItemMeta, envelopes []sessioni
 			}
 			continue
 		}
-		appendSegment(mergedLeafSegment{header: mergeSegmentHeader(metas[i]), id: metas[i].ID, body: text})
+		appendSegment(mergedLeafSegment{
+			header:      mergeSegmentHeader(metas[i]),
+			id:          metas[i].ID,
+			body:        text,
+			source:      metas[i].Source,
+			intent:      string(metas[i].Intent),
+			createdAtMs: createdAtMillis(metas[i].CreatedAt),
+		})
 	}
 	var b strings.Builder
 	b.WriteString("[合并消息 ×")
@@ -250,6 +278,17 @@ func mergeInboxEnvelope(metas []sessioninbox.InboxItemMeta, envelopes []sessioni
 	}
 	merged := strings.TrimSpace(b.String())
 	first := envelopes[0]
+	extra := mergeExtra(leafIDs(segments), mode)
+	// tl2151: structured segments stamp — 只加不改. The legacy three keys
+	// (mergedFrom/mergeMode/mergeSource) stay byte-identical (task 543 settle
+	// face reads them); the merged body TEXT is unchanged too (the tl2108
+	// golden contract pins it). The JSON rides Extra into the carrier blob and
+	// then the delivery chain (emitInboxUserInput → user_input wire event), so
+	// the merged card can render per-segment inherited faces (per-segment
+	// time/copy/fold) without re-deriving everything from the text.
+	if v1 := mergedSegmentsV1JSON(segments); v1 != "" {
+		extra[mergedSegmentsExtraKey] = v1
+	}
 	return sessioninbox.PromptEnvelope{
 		DisplayText:    merged,
 		RawText:        merged,
@@ -261,8 +300,60 @@ func mergeInboxEnvelope(metas []sessioninbox.InboxItemMeta, envelopes []sessioni
 		FrozenRefBlock: first.FrozenRefBlock,
 		FrozenImages:   first.FrozenImages,
 		ExplicitRefs:   first.ExplicitRefs,
-		Extra:          mergeExtra(leafIDs(segments), mode),
+		Extra:          extra,
 	}
+}
+
+// mergedSegmentsExtraKey (tl2151) names the structured segments stamp in the
+// envelope Extra map. Versioned key: a future shape change adds a new key and
+// never mutates this one (只加不改).
+const mergedSegmentsExtraKey = "mergedSegmentsV1"
+
+// createdAtMillis guards the stamp against zero-time meta (a hand-migrated
+// or legacy row without createdAt): UnixMilli on the zero time yields a large
+// negative number that omitempty would still serialize — a bogus 1970 face.
+// Zero stays zero, which both the JSON encoder omits and the consumer's
+// CardTime renders as no time (逐字段降级).
+func createdAtMillis(t time.Time) int64 {
+	if t.IsZero() {
+		return 0
+	}
+	return t.UnixMilli()
+}
+
+// mergedSegmentMetaV1 is one structured segment's stamp metadata. Fields are
+// omitempty everywhere so a flattened leaf whose original queue row is gone
+// (task 1106 re-merge) degrades to id+source only. Deliberately absent in v1:
+// turn/checkpoint (queued members have no turn yet — the carrier's own turn
+// is the single rewind target once admitted) and imSource (the member body
+// text is verbatim and the display-side parser collabAsImSource already
+// derives sender/chat from it — stamping a Go-side copy would create a second
+// truth for the same semantic).
+type mergedSegmentMetaV1 struct {
+	ID          string `json:"id,omitempty"`
+	Source      string `json:"source,omitempty"`
+	Intent      string `json:"intent,omitempty"` // followup | steer (sessioninbox.InboxIntent)
+	CreatedAtMs int64  `json:"createdAtMs,omitempty"`
+}
+
+// mergedSegmentsV1JSON serializes the segments' structured metadata in
+// dispatch order; "" when no segment carries an id (nothing worth stamping).
+func mergedSegmentsV1JSON(segments []mergedLeafSegment) string {
+	metas := make([]mergedSegmentMetaV1, 0, len(segments))
+	for _, seg := range segments {
+		if seg.id == "" {
+			continue
+		}
+		metas = append(metas, mergedSegmentMetaV1{ID: seg.id, Source: seg.source, Intent: seg.intent, CreatedAtMs: seg.createdAtMs})
+	}
+	if len(metas) == 0 {
+		return ""
+	}
+	b, err := json.Marshal(metas)
+	if err != nil {
+		return ""
+	}
+	return string(b)
 }
 
 // leafIDs lists the deduplicated item ids of the flattened segments in order;

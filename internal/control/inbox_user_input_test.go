@@ -176,7 +176,7 @@ func TestRunInboxTurnRejectedReplayEmitsNoSecondUserInput(t *testing.T) {
 func TestEmitInboxUserInputSkipsBlankDisplay(t *testing.T) {
 	rec := &inboxUserInputRecorder{}
 	c := newInboxUserInputController(t, rec)
-	c.emitInboxUserInput("item-1", "   ", time.Time{})
+	c.emitInboxUserInput("item-1", "   ", time.Time{}, "")
 	if events := rec.userInputEvents(); len(events) != 0 {
 		t.Fatalf("blank display emitted %d UserInput events, want 0", len(events))
 	}
@@ -267,7 +267,7 @@ func TestInboxUserInputCarriesEnqueueTime(t *testing.T) {
 	t.Run("zero time stays unstamped", func(t *testing.T) {
 		rec := &inboxUserInputRecorder{}
 		c := newInboxUserInputController(t, rec)
-		c.emitInboxUserInput("item-1", "无元数据时间的直发", time.Time{})
+		c.emitInboxUserInput("item-1", "无元数据时间的直发", time.Time{}, "")
 		events := rec.userInputEvents()
 		if len(events) != 1 {
 			t.Fatalf("UserInput events = %d, want 1", len(events))

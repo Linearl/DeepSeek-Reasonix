@@ -3,7 +3,7 @@
 
 import { Suspense, lazy, useCallback, useMemo, useState } from "react";
 import { CheckCheck, ChevronDown, ChevronRight, CirclePlay, ClipboardCheck, Cog, FileSearch, GitBranch, Info, MessageSquare, TriangleAlert } from "lucide-react";
-import { getLocale, useT, type DictKey, type Translator } from "../lib/i18n";
+import { useT, type DictKey, type Translator } from "../lib/i18n";
 import type { CompactionItem, NoticeItem } from "../lib/transcriptRows";
 import type { WireCompletionSummary } from "../lib/types";
 import { turnChangeText, turnCheckState, turnCheckText } from "../lib/turnResult";
@@ -32,10 +32,8 @@ import { InvocationRichText } from "./InvocationRichText";
 // 任务1066：MessageAttachments 复用 234 的 React.lazy 模式（Message.tsx 同款），
 // 避免 TranscriptCards 首屏 bundle 静载图片预览模块。
 const MessageAttachments = lazy(() => import("./MessageAttachments").then((module) => ({ default: module.MessageAttachments })));
-// 任务998：引导块/steer 块补时间戳——复用 1012 的 messageTimestamp 三档契约
-// （同日 HH:mm / 跨天 MM-DD HH:mm / 跨年 YYYY-MM-DD HH:mm），与消息气泡
-// 同一函数、同一 useTick 渲染时刻源，不另起格式化逻辑。
-import { formatMessageTimestamp, formatTimestampMs } from "../lib/messageTimestamp";
+// 任务998（tl2151 注）：messageTimestamp 三档契约随 CardTime 平移到
+// ./CardTime——本文件经 re-export 继续同一真相源。
 import { formatTokens } from "../lib/format";
 // 任务811: steer 卡复用 705 的折叠门（同一开关/阈值/首行预览），让 ↪ notice
 // 实体与 user row 实体折叠行为一致。
@@ -62,19 +60,12 @@ export function PhaseCard({ id, text }: { id: string; text: string }) {
   return <div className="phase" data-entrance={id} data-transcript-selectable="message" role="status"><ProcessPhaseIcon size={12} /><span>{text}</span></div>;
 }
 
-// 任务998：卡片时间戳元素——createdAt（epoch ms）→ 三档绝对时间，title 保留
-// 完整本地化日期兜底（与 Message.tsx 气泡同款契约）。useTick 只在有时间戳
-// 时挂（跨档只在跨天那一刻需要重绘）。
-export function CardTime({ createdAt, className }: { createdAt: number | undefined; className: string }) {
-  const sentAt = createdAt == null ? null : new Date(createdAt);
-  const now = useTick(sentAt !== null);
-  if (!sentAt) return null;
-  return (
-    <time className={className} dateTime={sentAt.toISOString()} title={formatTimestampMs(sentAt.getTime())}>
-      {formatMessageTimestamp(sentAt, new Date(now), getLocale())}
-    </time>
-  );
-}
+// 任务998（tl2151 平移注）：CardTime 本体平移到 ./CardTime（独立模块）——
+// MergedMessageCard 分段要接同一时间戳，而本文件反向 import MergedMessageCard
+// （tl2108），直接引用会成环。import（本文件自用）+re-export（既有 import 点
+// 零改动），函数体逐字节平移，单一真相源不另起一份。
+import { CardTime } from "./CardTime";
+export { CardTime };
 
 // 任务462: contact_id → 会话名 的显示解析（缓存有名字用名字，查不到降级
 // 截短 id，绝不空白；完整 id 留在 hover）。758 的 steer 卡片与 user row 卡

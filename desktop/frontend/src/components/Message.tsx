@@ -116,7 +116,7 @@ function imSourceLabel(source: ImSourceMessage, t: ReturnType<typeof useT>): str
 // one delivery text, one presentation, regardless of which entity carries it
 // (任务758's rule, now extended to merged bodies). Re-exported here to keep
 // the task 258 import surface where callers already expect it.
-import { MergedMessageBody, parseMergedMessage } from "./MergedMessageCard";
+import { MergedMessageBody, parseMergedMessage, parseMergedSegmentsV1 } from "./MergedMessageCard";
 export { parseMergedMessage, type MergedMessage } from "./MergedMessageCard";
 // tl2124 面 C: 跨会话卡正文接技能徽章——与用户消息行同一渲染半边（组件由
 // steer/合并面共享，见 InvocationRichText.tsx 头注）。
@@ -234,6 +234,7 @@ export const UserMessage = memo(function UserMessage({
   onResend,
   steerMark = false,
   editDisabled = false,
+  mergedSegments,
 }: {
   text: string;
   submitText?: string;
@@ -242,6 +243,11 @@ export const UserMessage = memo(function UserMessage({
   anchorId?: string;
   id?: string;
   createdAt?: number;
+  /** tl2151: the merged carrier's structured segments stamp (wire
+   * mergedSegments). Present only on live/replayed merged user_input rows;
+   * history rows and legacy data lack it — MergedMessageBody falls back to
+   * the text-split path (两形态兼容). */
+  mergedSegments?: string;
   onEdit?: (turn: number, displayText: string, submitText?: string) => boolean | void | Promise<boolean | void>;
   /** 任务461-P3: one-click resend of a failed submission — the same channel as
    * the edit-and-resend flow (rewind to the turn, re-submit the ORIGINAL
@@ -688,7 +694,8 @@ export const UserMessage = memo(function UserMessage({
             )}
           </div>
         ) : mergedMessage ? (
-          <MergedMessageBody merged={mergedMessage} />
+          /* tl2151: 结构化 segments 随行（无值=降级拆文本路径，逐字节同前）。 */
+          <MergedMessageBody merged={mergedMessage} segmentsMeta={parseMergedSegmentsV1(mergedSegments)} />
         ) : (
           <>
             {/* tl1611: mid-turn steer materialized as this user row — same ↪

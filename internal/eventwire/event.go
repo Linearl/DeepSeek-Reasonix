@@ -61,6 +61,15 @@ type Event struct {
 	// replayed user_input keeps its original send time and a replay batch no
 	// longer collapses every overnight bubble onto one wall-clock point.
 	At int64 `json:"at,omitempty"`
+	// MergedSegments (tl2151) mirrors event.Event.MergedSegments: the merge
+	// stamp's structured per-segment metadata (Extra["mergedSegmentsV1"] JSON,
+	// a [{id,source,intent,createdAtMs}] array) riding a merged user_input so
+	// the merged card renders per-segment inherited faces (per-segment
+	// time/copy/fold). Empty on non-merged inputs, steer notices and older
+	// emitters — consumers fall back to the existing text-split path (两形态
+	// 兼容). Additive omitempty; the field persists inside the turn-event
+	// ledger's Envelope.Event, so replays keep it like At does.
+	MergedSegments string `json:"mergedSegments,omitempty"`
 	// SessionPath routes frames emitted by detached Serve controllers. Older
 	// clients ignore the omitted/unknown field and keep single-session behavior.
 	SessionPath string `json:"sessionPath,omitempty"`
