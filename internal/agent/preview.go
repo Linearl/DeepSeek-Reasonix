@@ -31,6 +31,13 @@ var TransientUserBlockTags = []string{
 	"exec-speed-mode",
 	"context-state",
 	"current-time",
+	// retired (tl2136): the pre-tl2136 desktop injector (decision_patterns_inject.go)
+	// prepended <decision-patterns> to autopilot user turns, but never registered
+	// the tag here, so historical transcripts still carry the block — and its
+	// "\n\n---\n\n用户消息：" seam — into previews, titles, the StripComposePrefixes
+	// display fallback, and model replay (tl2133). Current injection is
+	// system-prompt-side (decision_pattern_block.go) and never passes this strip.
+	"decision-patterns",
 	// The boot snapshot the host prepends to a session's first user turn
 	// (task 200): environment, workspace, memory index, skill catalog. It is
 	// machine context for the model, not conversation, and used to surface as
@@ -41,6 +48,18 @@ var TransientUserBlockTags = []string{
 // reTrailingExecutionPolicy matches the host-appended execution-policy block at
 // the end of a user turn (attributes allowed on the open tag).
 var reTrailingExecutionPolicy = regexp.MustCompile(`(?s)\n*<execution-policy(?:\s+[^>]*)?>.*?</execution-policy>\s*$`)
+
+// reRetiredDecisionPatternsTurn matches the full retired pre-tl2136 message-tail
+// injection form (decisionPatternsBlockBody/decisionPatternsLayeredBlockBody in
+// desktop/decision_patterns_inject.go@5fa605839d~1): the block followed by the
+// literal "\n\n---\n\n用户消息：" seam that framed the user text. The seam lives
+// OUTSIDE the tags, so the generic block alternation alone would leave the
+// "--- 用户消息：" residue at the head of previews, titles, and the
+// StripComposePrefixes display fallback even after registering the tag. Run
+// this BEFORE the generic alternation so seam and block are consumed together;
+// the generic alternation still catches a seam-less orphan block.
+var reRetiredDecisionPatternsTurn = regexp.MustCompile(
+	`(?s)^\s*<decision-patterns(?:\s+[^>]*)?>.*?</decision-patterns>[ \t]*\n+---[ \t]*\n+用户消息：\n?`)
 
 var reTransientUserBlock = buildTransientUserBlockRE(TransientUserBlockTags)
 
@@ -100,7 +119,8 @@ func ContainsMemoryCompilerExecution(content string) bool {
 func StripTransientUserBlocks(content string) string {
 	s := unwrapMemoryCompilerExecution(content)
 	for {
-		next := reTransientUserBlock.ReplaceAllStringFunc(s, func(string) string {
+		next := reRetiredDecisionPatternsTurn.ReplaceAllString(s, "")
+		next = reTransientUserBlock.ReplaceAllStringFunc(next, func(string) string {
 			return ""
 		})
 		if next == s {
