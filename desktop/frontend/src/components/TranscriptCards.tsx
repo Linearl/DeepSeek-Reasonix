@@ -520,7 +520,13 @@ export function NoticeCard({ item, onAction, onAccept, onOpenVerification, onUnd
                 </div>
               )
             ) : (
-              <div className="notice-line__body">{item.text}</div>
+              /* tl2145: 一般 notice 正文接技能徽章（tl2129 盘点 #4 / tl2124 延伸半边）——
+                  host 引导与回执文本可能以已知技能命令开头。no-badge 时
+                  InvocationRichText 原样返回字符串（单文本节点，DOM 逐字节一致）；
+                  徽章道=tl2124 同一 metadata 白名单 leading-slash fallback
+                  （context 由 Transcript.tsx 全 transcript 包裹；provider 外的
+                  NoticePreviewPanel 落 context 默认空表=恒纯文本，天然零变化）。 */
+              <div className="notice-line__body"><InvocationRichText text={item.text} /></div>
             )}
             {/* 任务1079：notice 的「怎么办」行——detail 上方常显、弱化样式；
                 空值时不渲染（与改动前逐字一致）。 */}
