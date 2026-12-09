@@ -83,7 +83,8 @@ function installDom() {
 
 // DOM 先装、react-dom 后载（isInputEventSupported 判定依赖，见文件头注记）。
 installDom();
-const React = (await import("react")).default;
+// jsx=react-jsx（自动 runtime，tsconfig.json）——无需绑定 React 命名空间；
+// 动态 import 仅为取 act 与按序加载 react-dom。
 const { act } = await import("react");
 const { createRoot } = await import("react-dom/client");
 const { UserMessage } = await import("../components/Message");

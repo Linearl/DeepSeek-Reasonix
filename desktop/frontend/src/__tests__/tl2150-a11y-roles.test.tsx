@@ -75,7 +75,7 @@ function installDom() {
 }
 
 installDom();
-const React = (await import("react")).default;
+// jsx=react-jsx（自动 runtime，tsconfig.json）——无需绑定 React 命名空间。
 const { act } = await import("react");
 const { createRoot } = await import("react-dom/client");
 const { LocaleProvider } = await import("../lib/i18n");
