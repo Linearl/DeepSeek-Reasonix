@@ -531,6 +531,11 @@ type foldIndex struct {
 	foldPrimary map[string]string
 	// mailboxes maps any mail id to its owning mailbox contact.
 	mailboxes map[string]string
+	// bodies maps any mail id to its full untruncated body (tl2147): the
+	// direct-chain replay joins these onto its entries — the triage preview
+	// cap stays on the list faces, the playback face carries full text.
+	// Filled in the same row loop as mailboxes, so no extra scan.
+	bodies map[string]string
 }
 
 // build reads the transport layer once and derives every entry.
@@ -564,6 +569,7 @@ func (s *Store) buildIndex(ctx context.Context) (*foldIndex, error) {
 	st := s.loadState()
 	seen := map[string]bool{}
 	mailboxes := map[string]string{}
+	bodies := map[string]string{}
 	readByID := map[string]bool{}
 	var uniq []sessioncollab.HistoryRow
 	for _, row := range rows {
@@ -573,6 +579,7 @@ func (s *Store) buildIndex(ctx context.Context) (*foldIndex, error) {
 		}
 		seen[m.ID] = true
 		mailboxes[m.ID] = row.Mailbox
+		bodies[m.ID] = m.Body
 		readByID[m.ID] = row.Read
 		uniq = append(uniq, row)
 	}
@@ -640,6 +647,7 @@ func (s *Store) buildIndex(ctx context.Context) (*foldIndex, error) {
 		foldGroups:  foldGroups,
 		foldPrimary: foldPrimary,
 		mailboxes:   mailboxes,
+		bodies:      bodies,
 	}, nil
 }
 
@@ -1203,19 +1211,39 @@ func (s *Store) ListDirectChains(ctx context.Context, limit int) (DirectChainSna
 	}, nil
 }
 
+// DirectChainEntry is one replay row (tl2147): the unified-table entry plus
+// the mail's full untruncated body. The triage preview cap stays on the list
+// faces (inbox list, chain list — "enough to triage, never a transcript
+// dump"); the replay is a READ surface — its bubble renders and its search
+// indexes the complete text, so beyond the 160-rune first-line preview the
+// full body must travel with the entry. Body is derived from the archive mail
+// row at read time (no persisted-shape change, nothing to migrate): entries
+// archived before this field existed carry it exactly the same. Consumers
+// that don't know Body keep working off Preview (field addition, not a
+// rewrite); a frontend receiving no Body falls back to Preview consumer-side.
+type DirectChainEntry struct {
+	Entry
+	// Body is the complete mail body, untruncated — the reason this field
+	// exists (tl2147: 回放气泡全文 + 搜索全量索引). Empty only when the
+	// archive row itself is empty.
+	Body string `json:"body,omitempty"`
+}
+
 // DirectChainReadView is one 对话链 replay: the unordered pair plus its
 // bidirectional timeline (oldest first — a playback, not a notification list).
 type DirectChainReadView struct {
-	PairID  string  `json:"pairId"`
-	A       string  `json:"a"`
-	B       string  `json:"b"`
-	Entries []Entry `json:"entries"`
+	PairID  string             `json:"pairId"`
+	A       string             `json:"a"`
+	B       string             `json:"b"`
+	Entries []DirectChainEntry `json:"entries"`
 }
 
 // ReadDirectChain answers the replay for one pair (pairId as ListDirectChains
 // issued it). Same aggregation 口径 as the list; entries come back oldest
 // first with per-entry origin (from/to) intact so the UI can render both
 // sides with source-session marks. limit <= 0 → defaultLimit, max maxLimit.
+// Each entry carries the mail's full body joined from the same index scan the
+// entries themselves come from (tl2147).
 func (s *Store) ReadDirectChain(ctx context.Context, pairID string, limit int) (DirectChainReadView, error) {
 	a, b, ok := directChainPairParties(pairID)
 	if !ok {
@@ -1228,11 +1256,12 @@ func (s *Store) ReadDirectChain(ctx context.Context, pairID string, limit int) (
 	if unlock != nil {
 		defer unlock()
 	}
-	entries, err := s.build(ctx)
+	idx, err := s.buildIndex(ctx)
 	if err != nil {
 		return DirectChainReadView{}, err
 	}
-	out := make([]Entry, 0, len(entries))
+	entries := idx.entries
+	out := make([]DirectChainEntry, 0, len(entries))
 	for _, e := range entries {
 		if e.Dismissed || e.Channel != "" {
 			continue
@@ -1246,7 +1275,7 @@ func (s *Store) ReadDirectChain(ctx context.Context, pairID string, limit int) (
 		if e.From == e.To {
 			continue // a pair needs two distinct parties
 		}
-		out = append(out, e)
+		out = append(out, DirectChainEntry{Entry: e, Body: idx.bodies[e.ID]})
 	}
 	sort.SliceStable(out, func(i, j int) bool { return out[i].At < out[j].At })
 	if limit <= 0 {
