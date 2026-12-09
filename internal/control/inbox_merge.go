@@ -6,6 +6,7 @@ import (
 	"regexp"
 	"strconv"
 	"strings"
+	"time"
 	"sync/atomic"
 
 	"reasonix/internal/sessioninbox"
@@ -261,7 +262,7 @@ func mergeInboxEnvelope(metas []sessioninbox.InboxItemMeta, envelopes []sessioni
 			body:        text,
 			source:      metas[i].Source,
 			intent:      string(metas[i].Intent),
-			createdAtMs: metas[i].CreatedAt.UnixMilli(),
+			createdAtMs: createdAtMillis(metas[i].CreatedAt),
 		})
 	}
 	var b strings.Builder
@@ -307,6 +308,18 @@ func mergeInboxEnvelope(metas []sessioninbox.InboxItemMeta, envelopes []sessioni
 // envelope Extra map. Versioned key: a future shape change adds a new key and
 // never mutates this one (只加不改).
 const mergedSegmentsExtraKey = "mergedSegmentsV1"
+
+// createdAtMillis guards the stamp against zero-time meta (a hand-migrated
+// or legacy row without createdAt): UnixMilli on the zero time yields a large
+// negative number that omitempty would still serialize — a bogus 1970 face.
+// Zero stays zero, which both the JSON encoder omits and the consumer's
+// CardTime renders as no time (逐字段降级).
+func createdAtMillis(t time.Time) int64 {
+	if t.IsZero() {
+		return 0
+	}
+	return t.UnixMilli()
+}
 
 // mergedSegmentMetaV1 is one structured segment's stamp metadata. Fields are
 // omitempty everywhere so a flattened leaf whose original queue row is gone
