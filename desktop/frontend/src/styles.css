@@ -7469,6 +7469,25 @@ button.reasoning-summary:focus-visible {
   background: var(--bg-soft);
   font-weight: var(--font-weight-strong);
 }
+/* tl2135：深色主题 Markdown 表格边框感知补偿。暗色各风格档 --border 为 7-10%
+   白 alpha，格线与背景亮度差仅 ~24 灰阶，处于感知阈值边缘——末行底线因无相
+   邻内容对照最易被读成「缺失」（浅色 12% 深alpha 差 31 灰阶清晰可见；像素扫
+   描证实深色底线实际已渲染、非结构性缺失）。dark 上下文升用主题强边框 token
+   --border-2（各档 14-20% 白）；浅色两态不命中本组规则，渲染零变化。auto 模
+   式运行时移除 data-theme（theme.ts:108），dark-only 需媒体查询分支双覆盖；
+   根默认 dark --border #343945 对比充足（1.64:1）不在媒体块补面内。 */
+:root[data-theme="dark"] .md th,
+:root[data-theme="dark"] .md td,
+:root[data-theme="dark"] .md-table-virtual {
+  border-color: var(--border-2);
+}
+@media (prefers-color-scheme: dark) {
+  :root[data-theme-style]:not([data-theme]) .md th,
+  :root[data-theme-style]:not([data-theme]) .md td,
+  :root[data-theme-style]:not([data-theme]) .md-table-virtual {
+    border-color: var(--border-2);
+  }
+}
 /* Row-virtualized oversized markdown tables (see MarkdownTable.tsx): the
 /* Row-virtualized oversized markdown tables (see MarkdownTable.tsx): the
    wrapper owns vertical scroll, the thead stays pinned, and body rows are
