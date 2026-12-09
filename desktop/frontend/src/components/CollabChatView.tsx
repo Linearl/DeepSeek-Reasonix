@@ -36,6 +36,8 @@ import {
   type ChatSearchItem,
 } from "./ChannelStreamTools";
 import { CollabGroupPanel } from "./CollabGroupPanel";
+// tl2144: 对话链回放气泡复制钮——与群聊行 meta 尾同款 CopyButton 形态。
+import { CopyButton } from "./CopyButton";
 import { getLocale, useT } from "../lib/i18n";
 // 任务1012：回放视图时间戳补日期——与消息气泡同一三档契约（lib/messageTimestamp.ts）。
 import { formatMessageTimestamp, formatTimestampMs } from "../lib/messageTimestamp";
@@ -397,7 +399,15 @@ export function CollabChatView() {
                               <span className="collab-chat-view__msgfrom" title={e.from}>{displayName(e.from)}</span>
                               <span className="collab-chat-view__typebadge">{t("collabGroup.chat.typeSession")}</span>
                               <span className="collab-chat-view__msgtime" title={formatTimestampMs(e.at)}>{formatMessageTimestamp(new Date(e.at), new Date(), getLocale())}</span>
+                              {/* tl2144: 复制钮挂消息 meta 尾；payload=e.preview
+                                  （读口唯一文本载体；全文通道属 tl2129 #6 /
+                                  tl2147 数据面，不在本件范围）。 */}
+                              <CopyButton text={e.preview} label={t("msg.copy")} showInlineLabel={false} className="collab-chat-view__copy" />
                             </div>
+                            {/* tl2144: 气泡正文接划选通道——工具条经
+                                MESSAGE_SELECTION_SELECTOR（.collab-chat-view__bubble
+                                新增项）弹出；本容器在 transcript 外，无 retention
+                                marker 需求（原生选区不被清）。 */}
                             <div className="collab-chat-view__bubble" title={t("collabHub.directs.jumpHint")}>{e.preview}</div>
                             <span className="collab-chat-view__msgpeer">→ {displayName(other)}</span>
                           </div>

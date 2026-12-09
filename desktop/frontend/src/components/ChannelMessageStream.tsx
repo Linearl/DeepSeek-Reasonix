@@ -29,6 +29,9 @@
 
 import { lazy, Suspense, useState, type MouseEvent as ReactMouseEvent, type ReactNode } from "react";
 import { ChevronDown } from "lucide-react";
+// tl2144: 群聊气泡复制钮——与跨会话卡（im-source-card__copy）同款 CopyButton
+// 同款图标钮形态（showInlineLabel=false）。
+import { CopyButton } from "./CopyButton";
 import type { CollabChannelMemberView, CollabChannelMessageView } from "../lib/bridge";
 import { parseAttachmentRefsForDisplay } from "../lib/attachmentDisplay";
 import {
@@ -317,6 +320,10 @@ export function ChannelMessageStream({
                 {own ? t("collabGroup.identity.human") : t("collabGroup.chat.typeSession")}
               </span>
               <span className="channel-chat__time" title={formatTimestampMs(m.at)}>{formatChatTimestamp(m.at)}</span>
+              {/* tl2144: 复制钮挂行 meta 尾（撤回墓碑行不渲染到此处）；payload=
+                  body 原文（含 @ 提及与附件引用——与用户行复制钮 actionText
+                  语义一致，便于直接重发）。普通气泡与派活卡同享。 */}
+              <CopyButton text={m.body} label={t("msg.copy")} showInlineLabel={false} className="channel-chat__copy" />
             </div>
             {dispatchRecipients ? (
               <div

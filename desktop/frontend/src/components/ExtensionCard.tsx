@@ -45,12 +45,14 @@ export function ExtensionCard({ item, tabId }: { item: ExtensionItem; tabId?: st
         {card.title ? <span className="extension-card__title">{card.title}</span> : null}
         <span className="extension-card__plugin">{item.pluginId}</span>
       </div>
+      {/* tl2144: 正文接划选通道——marker 让 retention pointerdown 不再清选区，
+          工具条经 MESSAGE_SELECTION_SELECTOR（.extension-card__body 新增项）弹出。 */}
       {card.markdown ? (
-        <div className="extension-card__body">
+        <div className="extension-card__body" data-transcript-selectable="message">
           <Markdown text={card.markdown} />
         </div>
       ) : null}
-      {!card.markdown && card.text ? <div className="extension-card__body">{card.text}</div> : null}
+      {!card.markdown && card.text ? <div className="extension-card__body" data-transcript-selectable="message">{card.text}</div> : null}
       {card.fields && card.fields.length > 0 ? (
         <dl className="extension-card__fields">
           {card.fields.map((field, index) => (
