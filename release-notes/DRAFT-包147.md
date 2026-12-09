@@ -6,9 +6,13 @@
 
 > 内部包（非 Release）。基线 = 包146 装机版构建点 64f303d111（装机版 v1.38.3-20261209-1746 active healthy，5 项自动验收过）。**任务号-分支名对照**：fix-tl2120r2=tl2120 返修（聚焦件）、feat-tl2151=tl2143 方案 B 续件（A 显示面已随 2143 滚）、其余同名同号。
 
-## 一、分段压缩失败根治（tl2120r2，聚焦件——装机复验两异常返修）
+## 一、分段压缩失败根治（tl2120r2，聚焦件——装机复验两异常返修，rx 补丁27）
 
-<!-- tl2120r2 读数候交付回填：现象A ladder 真根因/现象B 成因链+对等重试/验收四条对照 -->
+- **现象A（16 段不按 ladder 递增）真根因**：r1 的 chunkDigestTokenCeiling=max(budget×8, min(tiers))=125K——250K/500K/750K 粗档全高于 ceiling 被 splitChunksToDigestCeiling 剁回最小档再撞 maxDigestSafeChunks=16 封顶（16 段×~144K=2.3M 与现场逐位吻合）。**r1 假绿判例**：验收只钉切分单级没钉全管线。修=ceiling 取 max(budget×8, 最大档×2)（×2 容住 overlap 加宽：cap 档 750K 经加宽到 800K，首跑实测定余量）。**修复读数：2.3M fold/1M 窗=5 段 [~700K,~800K,~500K,~250K,~150K]，ladder 递增可辨**（管线级请求断言）。
+- **现象B（分段摘要撞 8192 整轮中断）成因链（用户疑点 file:line 必答）**：①输出大小随独特事实密度+指令语义走，不随输入大小——单发 800K→3534 收住=compactionInstruction 带 supersede/dedupe（compact.go:132）；fragment 模板反 dedupe「capture everything」（session_extract.go:81）。②r1 形态 fragment 请求被 summaryRequest 无条件叠单发基底（「Be exhaustive」+「## Task tree 全量 reproduce」无界输出需求）双 spec 合流→密段写穿 8192。③**rx 疑点「分段走 summarize 无重试」不成立**：fragment→foldToSummary→runCompactionSummary→summarizeOnce 双倍预算重试+半分裂，与单发完全对等（wire 级实锤：恰 1 条 MaxTokens=16384）。修=standaloneBriefingInstruction 识别 fragment/merge 模板首行，完整规格原样放行不叠基底。④「整轮中断」真机制=16 段长跑≫5min awaitBound→CAS 失配整轮作废（非单段截断即死），随 A 修复收回。
+- **验收四条对照**：①5 段 ladder 可辨（管线级断言）✓ ②截断重试对等+半分裂恢复双绿 ✓ ③成因 file:line 见上 ✓ ④复压一次成功=装机复验项，交付侧证据=ladder 断言+截断对偶+整包绿 ✓。破坏即红：r1 公式还原实跑红（ceiling=125K<750K 断言）→还原回绿。
+- **新观察项（装机复验核，另案候选）**：admission 把 MaxTokens 钳到 provider 声明 MaxOutputTokens（output_budget.go:919-921）——目的地声明 8192 时 16384 重试被钳成同预算重放（结构性无效）。装机复验若见 8192×2 连发即此面。
+- 系统性教训：6 处 fixture 以「请求大小/单发 lead」隐式钉死旧段形几何，全部随件改按指令形态判别（改段形的件滚合前 grep 阈值与 lead 常量可枚举）。
 
 ## 二、压缩与协作体验批（tl2142~2151，tl2129 盘点拆项+方案 B）
 
@@ -31,7 +35,10 @@
 
 ## 四、质量账
 
-<!-- 候 tl2120r2 滚合后回填：满载统一终验读数/integrity/棘轮/bundle 口径 -->
+- tl2120r2 整包满载第四轮 431.910s 纯绿 0 FAIL（与 r1 基线 427s 同量级）；主会话复跑 ladder 管线级断言 PASS 实证+截断重试对偶绿。
+- 逐件合并点门禁全程（前端 tsc-test-gate/三道 CSS 门/bundle 口径；Go 定向+包级）；合并点拦截 3 度（TS2367×2/TS2741）均随件修复。
+- 15 支滚合序：2142→2143→2151→2147→2144→2145→2146→2148→2149→2150→2139→2140→2133→2132→2120r2（fix-tl2120r2 聚焦件末滚）。
+- 满载统一终验读数见出包台账（候跑）。
 
 ## 五、装机验收清单（rx/用户）
 
