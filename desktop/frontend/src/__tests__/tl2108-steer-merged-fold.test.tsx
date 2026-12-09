@@ -136,8 +136,12 @@ try {
   await click(head!);
   const bodyEl = document.querySelector<HTMLElement>(".msg-merged__body");
   ok(bodyEl !== null, "click expands the per-original segments");
-  ok((bodyEl?.textContent ?? "").includes("── 合并自 inbox 条目 4fc4930b（来源 collab:sc_aaa111） ──"),
-    "segment header renders with source");
+  // tl2143 随件更新: 分段头来源走 462 解析——本节目录为空（无名单），断言
+  // 钉「有来源 + 降级短 id 不回退」形态；裸 `collab:sc_` 前缀永不透出。
+  ok((bodyEl?.textContent ?? "").includes("── 合并自 inbox 条目 4fc4930b（来源 sc_aaa111） ──"),
+    "segment header renders with the resolved source (empty directory → 462 degraded short id)");
+  ok(!(bodyEl?.textContent ?? "").includes("collab:sc_aaa111"),
+    "segment header never leaks the bare collab:sc_ id (tl2143 三面补接)");
   ok((bodyEl?.textContent ?? "").includes("哨兵回执"), "segment body renders verbatim on expand");
   await click(document.querySelector<HTMLElement>(".msg-merged__head")!);
   ok(document.querySelector(".msg-merged__body") === null, "second click re-folds (toggle)");
