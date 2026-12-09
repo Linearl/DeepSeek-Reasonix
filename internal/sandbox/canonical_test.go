@@ -53,6 +53,15 @@ func resetCanonicalEngine(t *testing.T) {
 	// tl2104: clear any degraded-first state on entry too (not only cleanup) so
 	// a prior test's OS timeout cannot leak degraded results into local tests.
 	canonicalFastFailUntil.Store(0)
+	// pkg146 fullload: zeroing the window LENGTH is what makes the entry sweep
+	// re-arm-proof. Clearing only the deadline leaves the 30s window intact, so
+	// a zombie background walker timing out (or a pool overflow) between this
+	// reset and the test's own call re-arms a full window and the local test is
+	// served the degraded form again (TestNormalizeWriteDirResolvesSymlinkParent
+	// flake). With window=0 any mid-test re-arm expires instantly; the deadline
+	// sweep above already covers the quiet-entry case.
+	oldWindow := canonicalFastFailWindow
+	canonicalFastFailWindow = 0
 	drainCanonicalFlightsForTest()
 	canonicalMu.Lock()
 	canonicalCache = map[string]canonicalEntry{}
@@ -63,6 +72,7 @@ func resetCanonicalEngine(t *testing.T) {
 	t.Cleanup(func() {
 		canonicalEvalSymlinks, canonicalResolveTimeout, canonicalCacheTTL = oldEval, oldTimeout, oldTTL
 		canonicalCachePositiveTTL = oldPositiveTTL
+		canonicalFastFailWindow = oldWindow
 		canonicalFastFailUntil.Store(0)
 		drainCanonicalFlightsForTest()
 		canonicalMu.Lock()

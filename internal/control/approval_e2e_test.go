@@ -3,6 +3,7 @@ package control
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"strings"
 	"sync"
 	"testing"
@@ -241,9 +242,18 @@ func TestApprovalTimeoutDeniesWhenUnanswered(t *testing.T) {
 	if err == nil {
 		t.Fatal("Ask should error when the approval timeout elapses unanswered")
 	}
-	// Must return near the timeout, not hang. Allow generous slack for CI scheduling.
-	if elapsed > 2*time.Second {
-		t.Fatalf("Ask blocked for %v; timeout should have fired near 40ms", elapsed)
+	// The timeout denial is the deadline error itself (waitCtx.Err()) — assert
+	// the semantic, not the wall clock.
+	if !errors.Is(err, context.DeadlineExceeded) {
+		t.Fatalf("Ask error=%v; want the approval-timeout denial (context.DeadlineExceeded)", err)
+	}
+	// Must not hang. The bound is a hang guard, not a latency budget: full-suite
+	// parallel runs schedule the wait goroutine seconds late (observed 3.47s at
+	// a 40ms timeout under a 3-package load — pkg146 fullload3), so a tight
+	// bound pins scheduler luck, not the contract. Anything past 10s means the
+	// timeout never fired (the #4626/#4402 infinite-block regression).
+	if elapsed > 10*time.Second {
+		t.Fatalf("Ask blocked for %v; approval timeout should have fired (40ms config)", elapsed)
 	}
 }
 
