@@ -23,7 +23,7 @@
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
-import { Search } from "lucide-react";
+import { ChevronDown, Search } from "lucide-react";
 import { app as appBridge } from "../lib/bridge";
 import type { CollabDirectChainPairView, CollabDirectChainReadView } from "../lib/bridge";
 import { rememberCollabContactNames, collabTitleFor } from "../lib/collabContactNames";
@@ -37,6 +37,17 @@ import {
 } from "./ChannelStreamTools";
 import { CollabGroupPanel } from "./CollabGroupPanel";
 import { getLocale, useT } from "../lib/i18n";
+// tl2147：回放气泡全文 + tl2125 通用折叠——折叠判定只走 messageFold 单一真
+// 相源（通用底门 14 估算行常开 + 705 autoFold 8 行提前，与 im-source 卡双门
+// 同构），不造第二套估算。
+import {
+  COLLAB_MSG_FOLD_LINE_THRESHOLD,
+  USER_MSG_FOLD_LINE_THRESHOLD,
+  estimateUserMessageLines,
+  firstDisplayLine,
+  shouldFoldLongMessage,
+} from "../lib/messageFold";
+import { useCollabDisplayStore } from "../store/collabDisplay";
 // 任务1012：回放视图时间戳补日期——与消息气泡同一三档契约（lib/messageTimestamp.ts）。
 import { formatMessageTimestamp, formatTimestampMs } from "../lib/messageTimestamp";
 // tl1439 修②：「上次打开」记忆（tab/对话链/群聊三键，读侧恢复均先校验列表）。
@@ -52,6 +63,55 @@ export { onCollabChatOpenSession, openSessionFromCollabHub } from "../lib/collab
 import { openSessionFromCollabHub } from "../lib/collabHubState";
 
 type ChatChannelTab = "directs" | "groups";
+
+// tl2147：对话链回放气泡 = 全文正文 + tl2125 通用折叠。折叠判定只走
+// messageFold 单一真相源（14 估算行通用底门常开 + 705 autoFold 8 行提前，
+// 与 im-source 卡双门同构）；摘要条轨=首行+展开钮（内容离 DOM）。搜索命中
+// 高亮（forceExpanded）即自动展开——命中落在折叠体内时不能只露摘要条。
+// 旧 backend 无 body → 上层回落 preview（读路径两形态兼容），本件只收全文。
+function CollabDirectBubble({ text, jumpHint, forceExpanded }: { text: string; jumpHint: string; forceExpanded: boolean }) {
+  const t = useT();
+  const autoFold = useCollabDisplayStore((state) => state.autoFold);
+  const [manualExpanded, setManualExpanded] = useState(false);
+  const foldCandidate =
+    shouldFoldLongMessage(text, USER_MSG_FOLD_LINE_THRESHOLD) ||
+    (autoFold && estimateUserMessageLines(text) >= COLLAB_MSG_FOLD_LINE_THRESHOLD);
+  const expanded = manualExpanded || forceExpanded;
+  const foldActive = foldCandidate && !expanded;
+  if (foldActive) {
+    return (
+      <div className="collab-chat-view__bubble collab-chat-view__bubble--folded" title={jumpHint}>
+        <span className="collab-chat-view__bubbleline">{firstDisplayLine(text)}</span>
+        <button
+          type="button"
+          className="collab-chat-view__bubbletoggle"
+          aria-expanded={false}
+          onClick={() => setManualExpanded(true)}
+        >
+          <ChevronDown size={13} aria-hidden="true" />
+          {t("msg.collabFoldExpand")}
+        </button>
+      </div>
+    );
+  }
+  return (
+    <div className="collab-chat-view__bubble" title={jumpHint}>
+      {text}
+      {foldCandidate && (
+        <button
+          type="button"
+          className="collab-chat-view__bubbletoggle"
+          aria-expanded={true}
+          data-expanded="true"
+          onClick={() => setManualExpanded(false)}
+        >
+          <ChevronDown size={13} aria-hidden="true" />
+          {t("msg.collabFoldCollapse")}
+        </button>
+      )}
+    </div>
+  );
+}
 
 export function CollabChatView() {
   const t = useT();
@@ -158,10 +218,12 @@ export function CollabChatView() {
 
   const directSearchItems = useMemo<ChatSearchItem[]>(() => {
     const entries = replay?.entries ?? [];
+    // tl2147：搜索索引吃全量回放文本（全文 body；旧 backend 无 body 回落
+    // preview）——此前只吃 preview=只能命中首行前 160 rune。
     return entries.map((e) => ({
       id: e.id,
       senderLabel: displayName(e.from),
-      text: e.preview,
+      text: e.body || e.preview,
       at: e.at,
     }));
   }, [replay?.entries, displayName]);
@@ -398,7 +460,11 @@ export function CollabChatView() {
                               <span className="collab-chat-view__typebadge">{t("collabGroup.chat.typeSession")}</span>
                               <span className="collab-chat-view__msgtime" title={formatTimestampMs(e.at)}>{formatMessageTimestamp(new Date(e.at), new Date(), getLocale())}</span>
                             </div>
-                            <div className="collab-chat-view__bubble" title={t("collabHub.directs.jumpHint")}>{e.preview}</div>
+                            <CollabDirectBubble
+                              text={e.body || e.preview}
+                              jumpHint={t("collabHub.directs.jumpHint")}
+                              forceExpanded={isHighlighted}
+                            />
                             <span className="collab-chat-view__msgpeer">→ {displayName(other)}</span>
                           </div>
                         );

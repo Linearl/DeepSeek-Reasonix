@@ -10,6 +10,7 @@ package collabinbox
 
 import (
 	"context"
+	"strings"
 	"testing"
 
 	"reasonix/internal/sessioncollab"
@@ -103,5 +104,49 @@ func TestReadDirectChainReplaysBidirectionally(t *testing.T) {
 	// A malformed pair id is an explicit error, never an empty replay.
 	if _, err := store.ReadDirectChain(ctx, "garbage", 0); err == nil {
 		t.Fatal("a malformed pair id must error")
+	}
+}
+
+// tl2147（验收①）——the replay is a READ surface: each entry must carry the
+// mail's complete untruncated body (the 160-rune first-line preview stays on
+// the list faces only). 破坏即红对偶：body join 被撤（Body 退回空/截断形）
+// 本测试即红；两形态并存口径同笔钉住（Preview 列表面语义不动，Body 读时派生
+// 无迁移——旧留档信件同路径可读）。
+func TestReadDirectChainCarriesUntruncatedBody(t *testing.T) {
+	store, mail := fixtureStore(t)
+	ctx := context.Background()
+	base := store.now()
+	body := "first line of the dispatch\n" +
+		strings.Repeat("detail line with real operational content that must survive the replay read far beyond the 160-rune triage cap.\n", 6) +
+		"tail-token-beyond-160-runes"
+	if len([]rune(body)) <= 160 {
+		t.Fatal("fixture body must exceed the 160-rune preview cap to be a real red guard")
+	}
+	deliver(t, mail, sessioncollab.MailMessage{ID: "b1", From: "sc_main", To: "sc_dev", Body: body, At: base - dayMs})
+
+	snap, err := store.ListDirectChains(ctx, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	view, err := store.ReadDirectChain(ctx, snap.Pairs[0].PairID, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(view.Entries) != 1 {
+		t.Fatalf("replay has %d entries, want 1", len(view.Entries))
+	}
+	e := view.Entries[0]
+	if e.Body != body {
+		t.Fatalf("replay body truncated/absent (tl2147 破坏即红): got %d runes, want %d", len([]rune(e.Body)), len([]rune(body)))
+	}
+	if !strings.Contains(e.Body, "tail-token-beyond-160-runes") {
+		t.Fatal("replay body lost the tail beyond the preview cap")
+	}
+	// 两形态并存：preview 仍为首行 160-bounded（列表面 triage 语义不动）。
+	if e.Preview != previewOf(body) {
+		t.Fatalf("preview = %q, want the untouched list-face previewOf shape", e.Preview)
+	}
+	if e.Preview == body {
+		t.Fatal("preview must stay the capped first-line form, not the full body")
 	}
 }
