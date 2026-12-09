@@ -18,6 +18,7 @@ package agent
 import (
 	"context"
 	"errors"
+	"os"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -146,7 +147,7 @@ func tl2152Fixture(t *testing.T, path string) (*Agent, []provider.Message, uint6
 	sess.Add(userTurn("live request"))
 	msgs, version := sess.snapshotMessagesVersion()
 	a := New(nil, tool.NewRegistry(), sess, Options{
-		SessionPath: path, WorkspaceID: "ws", ModelRef: "p/m",
+		SessionPath: path, WorkspaceID: "workspace", ModelRef: "provider/model",
 	}, event.Discard)
 	return a, msgs, version
 }
@@ -256,7 +257,7 @@ func TestTl2152CompactNowAppendsSummaryToCanonical(t *testing.T) {
 	}}
 	a := New(prov, tool.NewRegistry(), sess, Options{
 		ContextWindow: 20_000, CompactRatio: 0.5, RecentKeep: 2,
-		SessionPath: path, WorkspaceID: "ws", ModelRef: "p/m",
+		SessionPath: path, WorkspaceID: "workspace", ModelRef: "provider/model",
 	}, event.Discard)
 	if err := a.CompactNow(context.Background(), ""); err != nil {
 		t.Fatalf("CompactNow: %v", err)
@@ -311,7 +312,7 @@ func TestTl2152WireServesSummaryExactlyOnce(t *testing.T) {
 	}}
 	a := New(prov, tool.NewRegistry(), sess, Options{
 		ContextWindow: 20_000, CompactRatio: 0.5, RecentKeep: 2,
-		SessionPath: path, WorkspaceID: "ws", ModelRef: "p/m",
+		SessionPath: path, WorkspaceID: "workspace", ModelRef: "provider/model",
 	}, event.Discard)
 	if err := a.CompactNow(context.Background(), ""); err != nil {
 		t.Fatalf("CompactNow: %v", err)
@@ -392,5 +393,293 @@ func TestTl2152SpliceDedupKeysNotPositions(t *testing.T) {
 	tail := canonical[7:9] // [m6, m7] — 无摘要尾部
 	if got := spliceCanonicalTailDedupSummary(plain, tail); len(got) != 2 || &got[0] != &tail[0] {
 		t.Fatal("summary-free tail must pass through the zero-copy fast path")
+	}
+}
+
+// 恢复道①（验收·删侧车自愈 E2E）：删侧车 → 重开 → 投影从 canonical 摘要链
+// 重建（outcome≠全量重算，无 LLM 请求）——视图 = sys + 摘要 + 尾部活拼，
+// billed 读数远低于全量 canonical；恢复态 sidecar 重发布，二次重开直接
+// restored。
+func TestTl2152DeleteSidecarRecoversFromCanonicalChain(t *testing.T) {
+	dir := t.TempDir()
+	path := filepath.Join(dir, "session.jsonl")
+	prov := &fakeProvider{reply: "digest of the folded history"}
+	sess := &Session{Messages: []provider.Message{
+		{Role: provider.RoleSystem, Content: "sys"},
+		{Role: provider.RoleUser, Content: "task"},
+		{Role: provider.RoleAssistant, Content: strings.Repeat("work line\n", 800)},
+		{Role: provider.RoleUser, Content: "continue"},
+		{Role: provider.RoleAssistant, Content: strings.Repeat("more work\n", 800)},
+		{Role: provider.RoleUser, Content: "tail"},
+		{Role: provider.RoleAssistant, Content: "ok"},
+	}}
+	a := New(prov, tool.NewRegistry(), sess, Options{
+		ContextWindow: 20_000, CompactRatio: 0.5, RecentKeep: 2,
+		SessionPath: path, WorkspaceID: "workspace", ModelRef: "provider/model",
+	}, event.Discard)
+	if err := a.CompactNow(context.Background(), ""); err != nil {
+		t.Fatalf("CompactNow: %v", err)
+	}
+	if err := a.sess.conversation.Save(path); err != nil {
+		t.Fatalf("save canonical with the appended summary: %v", err)
+	}
+	if err := os.Remove(ContextStatePath(path)); err != nil {
+		t.Fatalf("delete sidecar: %v", err)
+	}
+	after := reopenProjectionAgent(t, path)
+	snap := after.ContextMaintenanceSnapshot()
+	if !snap.ProjectionValid || snap.CheckpointState != "restored" {
+		t.Fatalf("canonical recovery must restore the projection: valid=%v checkpoint=%q",
+			snap.ProjectionValid, snap.CheckpointState)
+	}
+	if got := after.sess.compactionState.LastReceipt.Trigger; got != "canonical_recovery" {
+		t.Fatalf("recovery receipt trigger = %q, want canonical_recovery", got)
+	}
+	visible := after.modelVisibleMessages()
+	if got := countRangesSummaries(visible); got != 1 {
+		t.Fatalf("recovered view must serve exactly one summary, got %d", got)
+	}
+	if visible[len(visible)-1].Content != "ok" {
+		t.Fatalf("live tail must splice after the recovered summary, last=%q", visible[len(visible)-1].Content)
+	}
+	if snap.ProjectedTokens >= snap.CanonicalTokens {
+		t.Fatalf("recovered billed = %d must sit below full canonical = %d (重建≠全量重算读数)",
+			snap.ProjectedTokens, snap.CanonicalTokens)
+	}
+	// 恢复态随 LoadProjectionSidecar 的重发布通道落盘（receipt 保留
+	// canonical_recovery 触发名是设计行为——receipt=历史记录）：侧车文件在盘、
+	// 二次重开直接 restored。
+	if _, err := os.Stat(ContextStatePath(path)); err != nil {
+		t.Fatalf("recovered state must be republished to the sidecar path: %v", err)
+	}
+	second := reopenProjectionAgent(t, path)
+	snap2 := second.ContextMaintenanceSnapshot()
+	if !snap2.ProjectionValid || snap2.CheckpointState != "restored" {
+		t.Fatalf("republished sidecar must load clean: valid=%v checkpoint=%q",
+			snap2.ProjectionValid, snap2.CheckpointState)
+	}
+	// 水位单调：恢复态 transcript_version 不低于当前会话版本（注意项③ 新17 族）。
+	liveVersion := second.sess.conversation.TranscriptVersion()
+	if second.sess.compactionState.TranscriptVersion < liveVersion {
+		t.Fatalf("recovered transcript version %d below live %d", second.sess.compactionState.TranscriptVersion, liveVersion)
+	}
+}
+
+// 恢复道②（存量兼容·书签道兜底）：canonical 无摘要（迁移前形态）时
+// canonical 道拒绝、tl2128 书签道照常恢复——两道共存不取代。纯函数级：
+// recoverCanonicalSummaryProjection 对零摘要 canonical 返回 false。
+func TestTl2152LegacyCanonicalFallsThroughToBookmarkLane(t *testing.T) {
+	legacy := []provider.Message{
+		{Role: provider.RoleSystem, Content: "sys"},
+		userTurn("m1"), assistantTurn("m2"), userTurn("m3"),
+	}
+	if _, ok := recoverCanonicalSummaryProjectionForTest(t, legacy); ok {
+		t.Fatal("canonical without summaries must refuse the canonical lane (存量会话走书签道)")
+	}
+	// legacy 形态摘要（有 kind 行无 covered 行——tl2128 后、tl2152 前的过渡写侧）
+	// 也拒绝：无 coverage 元数据无法定位未摘要尾部，fail-closed。
+	transitional := formatSummaryMessage(SummaryKindFull, "old digest")
+	transitionalCanonical := append(append([]provider.Message(nil), legacy...), transitional)
+	if _, ok := recoverCanonicalSummaryProjectionForTest(t, transitionalCanonical); ok {
+		t.Fatal("coverage-less full anchors must refuse the canonical lane (covered 元数据=入场券)")
+	}
+}
+
+func recoverCanonicalSummaryProjectionForTest(t *testing.T, canonical []provider.Message) (CompactionState, bool) {
+	t.Helper()
+	a := New(nil, tool.NewRegistry(), &Session{Messages: append([]provider.Message(nil), canonical...)}, Options{}, event.Discard)
+	// 恢复道要求调用方持 compactionMu（lineage key 走 Locked 变体）。
+	a.sess.compactionMu.Lock()
+	defer a.sess.compactionMu.Unlock()
+	return a.recoverCanonicalSummaryProjection(canonical)
+}
+
+// 恢复道③（纯函数级）：链带 covered 元数据 → 重建合法投影，视图形状 =
+// sys + 链 + 尾部（链上副本剥除），哈希按既有 helper 对当前 canonical 封齐，
+// projectionValid 通过；坏形态（covered > 自身下标）拒绝 fail-closed。
+func TestTl2152CanonicalChainRebuildShape(t *testing.T) {
+	anchor := formatSummaryMessageCovered(SummaryKindFull, "digest of m1..m4", 5)
+	canonical := []provider.Message{
+		{Role: provider.RoleSystem, Content: "sys"},
+		userTurn("m1"), assistantTurn("m2"), userTurn("m3"), assistantTurn("m4"),
+		anchor,
+		userTurn("m5 live"), assistantTurn("m6 live"),
+	}
+	a := New(nil, tool.NewRegistry(), &Session{Messages: append([]provider.Message(nil), canonical...)}, Options{}, event.Discard)
+	rec, ok := a.recoverCanonicalSummaryProjection(canonical)
+	if !ok {
+		t.Fatal("canonical chain with coverage metadata must recover")
+	}
+	if !projectionValid(rec, canonical) {
+		t.Fatal("rebuilt state must pass the validator")
+	}
+	if rec.Projection.CoveredCount != len(canonical) {
+		t.Fatalf("rebuilt covered = %d, want len(canonical)=%d", rec.Projection.CoveredCount, len(canonical))
+	}
+	view := modelVisibleFromProjection(rec.Projection, canonical)
+	if len(view) != 4 { // sys + anchor + m5 + m6 — 链上副本剥除后恰 4 条
+		t.Fatalf("recovered view = %d messages, want 4 (sys+anchor+m5+m6)", len(view))
+	}
+	if !isCompactionSummary(view[1]) || view[1].Content != anchor.Content {
+		t.Fatal("view slot 1 must be the canonical anchor copy")
+	}
+	if view[len(view)-1].Content != "m6 live" {
+		t.Fatalf("live tail must splice after the anchor, last=%q", view[len(view)-1].Content)
+	}
+	// 坏形态 fail-closed：covered 越过自身下标（写入不可能形态）。
+	bad := formatSummaryMessageCovered(SummaryKindFull, "bogus coverage", 99)
+	badCanonical := append([]provider.Message{{Role: provider.RoleSystem, Content: "sys"}, userTurn("m1")}, bad)
+	if _, ok := recoverCanonicalSummaryProjectionForTest(t, badCanonical); ok {
+		t.Fatal("coverage beyond the anchor position must refuse (fail-closed)")
+	}
+}
+
+// 恢复道④（hash-mismatch 丢弃分支·canonical 优先）：侧车在而失配、canonical
+// 带权威链 → canonical 道赢（receipt trigger=canonical_recovery）；存量形态
+// （canonical 无链）由既有 tl2128 书签道测试继续兜底（本文件不重复其断言）。
+func TestTl2152CanonicalLaneWinsOnMismatchWhenChainPresent(t *testing.T) {
+	dir := t.TempDir()
+	path := filepath.Join(dir, "session.jsonl")
+	prov := &fakeProvider{reply: "digest of the folded history"}
+	sess := &Session{Messages: []provider.Message{
+		{Role: provider.RoleSystem, Content: "sys"},
+		{Role: provider.RoleUser, Content: "task"},
+		{Role: provider.RoleAssistant, Content: strings.Repeat("work line\n", 800)},
+		{Role: provider.RoleUser, Content: "continue"},
+		{Role: provider.RoleAssistant, Content: strings.Repeat("more work\n", 800)},
+		{Role: provider.RoleUser, Content: "tail"},
+		{Role: provider.RoleAssistant, Content: "ok"},
+	}}
+	a := New(prov, tool.NewRegistry(), sess, Options{
+		ContextWindow: 20_000, CompactRatio: 0.5, RecentKeep: 2,
+		SessionPath: path, WorkspaceID: "workspace", ModelRef: "provider/model",
+	}, event.Discard)
+	if err := a.CompactNow(context.Background(), ""); err != nil {
+		t.Fatalf("CompactNow: %v", err)
+	}
+	if err := a.sess.conversation.Save(path); err != nil {
+		t.Fatalf("save canonical: %v", err)
+	}
+	// 第三方改写被覆盖段原文 → 重开时 hash_mismatch；canonical 链仍在。
+	loaded, err := LoadSession(path)
+	if err != nil {
+		t.Fatalf("load for tamper: %v", err)
+	}
+	msgs, _ := loaded.snapshotMessagesVersion()
+	for i := range msgs {
+		if msgs[i].Content == "task" {
+			msgs[i].Content = "task rewritten by a third-party edit"
+			break
+		}
+	}
+	loaded.Rewrite(msgs, "tl2152 fixture: covered-prefix edit")
+	if err := loaded.Save(path); err != nil {
+		t.Fatalf("save tampered canonical: %v", err)
+	}
+	after := reopenProjectionAgent(t, path)
+	snap := after.ContextMaintenanceSnapshot()
+	if !snap.ProjectionValid || snap.CheckpointState != "restored" {
+		t.Fatalf("canonical-first recovery must restore on mismatch: valid=%v checkpoint=%q",
+			snap.ProjectionValid, snap.CheckpointState)
+	}
+	if got := after.sess.compactionState.LastReceipt.Trigger; got != "canonical_recovery" {
+		t.Fatalf("mismatch recovery must ride the canonical lane, got trigger %q", got)
+	}
+	if got := countRangesSummaries(after.modelVisibleMessages()); got != 1 {
+		t.Fatalf("recovered view must serve exactly one summary, got %d", got)
+	}
+}
+
+// 消费者①（验收·导出过滤）：导出剥 canonical 权威摘要（判据同恢复道），
+// 原文与第三方插入内容全量保留——迁移前导出的 canonical 本就无摘要，剥除即
+// 与迁移前行为同构；旧二进制不会再把摘要当用户原话渲染/搜索。Exporter
+// 级 E2E 走不通是预存 schema2 门问题（tl1227 读侧单路径化后恒拒，见
+// session_export_v1.go 注释），语义在 stripCanonicalSummariesForExport 直测
+// 钉住。
+func TestTl2152ExportFilterStripsCanonicalSummaries(t *testing.T) {
+	msgs := []provider.Message{
+		{Role: provider.RoleSystem, Content: "sys"},
+		userTurn("raw user question one"),
+		assistantTurn("raw assistant answer one"),
+		userTurn("raw user question two"),
+		formatSummaryMessageCovered(SummaryKindFull, "digest of question one", 3),
+		userTurn("raw user question three"),
+	}
+	got := stripCanonicalSummariesForExport(msgs)
+	if len(got) != 5 {
+		t.Fatalf("export filter = %d messages, want 5 (恰剥一条 canonical 摘要)", len(got))
+	}
+	for _, m := range got {
+		if isCompactionSummary(m) {
+			t.Fatalf("export must strip canonical summaries, found one: %.60q", m.Content)
+		}
+	}
+	text := make([]string, 0, len(got))
+	for _, m := range got {
+		text = append(text, m.Content)
+	}
+	joined := strings.Join(text, "\n")
+	for _, want := range []string{"raw user question one", "raw assistant answer one", "raw user question two", "raw user question three"} {
+		if !strings.Contains(joined, want) {
+			t.Fatalf("export must keep raw content %q, got:\n%s", want, joined)
+		}
+	}
+	// 身份判据两侧缺一不可在导出面同样成立：Origin 为 user 的摘要包装
+	// （第三方插入形态）按用户内容保留，不剥；host 非摘要（宿主注入）保留。
+	foreign := formatSummaryMessageCovered(SummaryKindFull, "third-party inserted digest", 2)
+	foreign.Origin = provider.MessageOriginUser
+	hostInject := provider.Message{Role: provider.RoleUser, Origin: provider.MessageOriginHost, Content: "<context-state>snapshot</context-state>"}
+	mixed := []provider.Message{userTurn("kept question"), foreign, hostInject}
+	got2 := stripCanonicalSummariesForExport(mixed)
+	if len(got2) != 3 || !strings.Contains(got2[1].Content, "third-party inserted digest") {
+		t.Fatalf("foreign-origin wrapper and host injections must be kept verbatim (user content), got %+v", got2)
+	}
+}
+
+// 恢复道⑤（receipts-only 侧车）：侧车在而投影体空（no_maintenance_signal
+// 丢弃形态）+ canonical 有链 → canonical 权威道兜底，不回退全量重算。
+func TestTl2152ReceiptsOnlySidecarFallsToCanonicalLane(t *testing.T) {
+	dir := t.TempDir()
+	path := filepath.Join(dir, "session.jsonl")
+	prov := &fakeProvider{reply: "digest of the folded history"}
+	sess := &Session{Messages: []provider.Message{
+		{Role: provider.RoleSystem, Content: "sys"},
+		{Role: provider.RoleUser, Content: "task"},
+		{Role: provider.RoleAssistant, Content: strings.Repeat("work line\n", 800)},
+		{Role: provider.RoleUser, Content: "continue"},
+		{Role: provider.RoleAssistant, Content: strings.Repeat("more work\n", 800)},
+		{Role: provider.RoleUser, Content: "tail"},
+		{Role: provider.RoleAssistant, Content: "ok"},
+	}}
+	a := New(prov, tool.NewRegistry(), sess, Options{
+		ContextWindow: 20_000, CompactRatio: 0.5, RecentKeep: 2,
+		SessionPath: path, WorkspaceID: "workspace", ModelRef: "provider/model",
+	}, event.Discard)
+	if err := a.CompactNow(context.Background(), ""); err != nil {
+		t.Fatalf("CompactNow: %v", err)
+	}
+	if err := a.sess.conversation.Save(path); err != nil {
+		t.Fatalf("save canonical: %v", err)
+	}
+	// 覆写为 receipts-only 侧车（无投影体、无覆盖哈希、无 receipt）。
+	if err := SaveCompactionState(path, CompactionState{TranscriptVersion: 7}); err != nil {
+		t.Fatalf("write receipts-only sidecar: %v", err)
+	}
+	after := reopenProjectionAgent(t, path)
+	snap := after.ContextMaintenanceSnapshot()
+	if !snap.ProjectionValid || snap.CheckpointState != "restored" {
+		t.Fatalf("receipts-only sidecar must fall through to the canonical lane: valid=%v checkpoint=%q",
+			snap.ProjectionValid, snap.CheckpointState)
+	}
+	if got := after.sess.compactionState.LastReceipt.Trigger; got != "canonical_recovery" {
+		t.Fatalf("recovery must ride the canonical lane, got trigger %q", got)
+	}
+	if got := countRangesSummaries(after.modelVisibleMessages()); got != 1 {
+		t.Fatalf("recovered view must serve exactly one summary, got %d", got)
+	}
+	// 注意项③（新17 水位族）：侧车在（:588 floor 已跑）时，恢复态水位必须
+	// 承接侧车记录的单调轨迹（receipts-only 侧车写了 7），不得塌 0。
+	if got := after.sess.compactionState.TranscriptVersion; got < 7 {
+		t.Fatalf("recovered transcript version = %d, want >= 7 (承接侧车水位，tl1785 单调轨迹不塌)", got)
 	}
 }
