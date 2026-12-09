@@ -27,7 +27,7 @@ func updateSessionListingProjectionIfCurrent(sessionPath, model, preview string,
 	// 946: bounded in-process wait; a wedged holder makes the publication
 	// decline (false, ErrSessionFileLockHeld) instead of queueing forever —
 	// the projection is advisory and the next turn-end republishes.
-	unlockSave, err := lockSessionSavePath(sessionPath)
+	unlockSave, err := lockSessionSavePath(sessionPath, "projection")
 	if err != nil {
 		return false, err
 	}
@@ -37,12 +37,35 @@ func updateSessionListingProjectionIfCurrent(sessionPath, model, preview string,
 		return false, fmt.Errorf("lock session file: %w", err)
 	}
 	defer unlockFile()
-	_, current, _, err := loadSessionDisplayMessagesUnlocked(sessionPath)
+	// tl2132 (tl885 同族复发): the generation CAS reads the CAS ledger instead
+	// of re-decoding the whole transcript. The save path records the transcript
+	// digest into the ledger atomically with the transcript bytes inside this
+	// same save-path lock window (recordSessionContentRevision runs under the
+	// mutex every save holds), so under this lock the ledger digest IS the
+	// on-disk transcript identity. The previous form paid a full
+	// O(messages) decode here on every turn-end and every navigation (measured
+	// 819ms per call on the 2042-message incident session, desktop.log
+	// 2026-12-09 10:07) while holding the exclusive lock readers queue on —
+	// chained turn-ends starved tab-switch loads into the 60s frontend
+	// timeout. Legacy sessions without a recorded ledger digest keep the
+	// decode-based fallback below.
+	revision, ledgerDigest, err := sessionContentRevision(sessionPath)
 	if err != nil {
 		return false, err
 	}
-	if current.DigestHex != expected.DigestHex || current.RevisionKnown != expected.RevisionKnown ||
-		current.RevisionKnown && current.Revision != expected.Revision {
+	if ledgerDigest == "" {
+		// No ledger digest recorded (legacy checkpoint): keep the decode-based
+		// generation check exactly as before.
+		_, current, _, err := loadSessionDisplayMessagesUnlocked(sessionPath)
+		if err != nil {
+			return false, err
+		}
+		if current.DigestHex != expected.DigestHex || current.RevisionKnown != expected.RevisionKnown ||
+			current.RevisionKnown && current.Revision != expected.Revision {
+			return false, nil
+		}
+	} else if !expected.RevisionKnown || expected.Revision != revision || expected.DigestHex != ledgerDigest {
+		// Ledger-backed CAS: same triple the decode produced, at O(1).
 		return false, nil
 	}
 

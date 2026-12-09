@@ -346,7 +346,7 @@ func LoadSession(path string) (*Session, error) {
 	}
 	tr := beginSessionLoadTrace("full", path)
 	lockStart := sessionLoadNow()
-	unlock, err := lockSessionSavePath(path)
+	unlock, err := lockSessionSavePath(path, "load:full")
 	tr.record("lock", sessionLoadNow().Sub(lockStart))
 	if err != nil {
 		tr.finish(0, false, false, false, err)
@@ -366,7 +366,7 @@ func LoadSession(path string) (*Session, error) {
 func LoadSessionTail(path string) (*Session, error) {
 	tr := beginSessionLoadTrace("tail", path)
 	lockStart := sessionLoadNow()
-	unlock, err := lockSessionSavePath(path)
+	unlock, err := lockSessionSavePath(path, "load:tail")
 	tr.record("lock", sessionLoadNow().Sub(lockStart))
 	if err != nil {
 		tr.finish(0, false, false, false, err)

@@ -50,7 +50,7 @@ func moveNativeFlatImport(oldPath, newPath string) (moved, decided bool) {
 	// active use, so leave the import for the next migrate pass rather than
 	// re-homing it without the lock (decided, not moved — the fallback link
 	// path below must not race an in-flight writer either).
-	unlockOld, err := lockSessionSavePath(oldPath)
+	unlockOld, err := lockSessionSavePath(oldPath, "migrate")
 	if err != nil {
 		return false, true
 	}
@@ -65,7 +65,7 @@ func moveNativeFlatImport(oldPath, newPath string) (moved, decided bool) {
 	}
 	defer oldFileUnlock()
 
-	unlockNew, err := lockSessionSavePath(newPath)
+	unlockNew, err := lockSessionSavePath(newPath, "migrate")
 	if err != nil {
 		return false, true
 	}

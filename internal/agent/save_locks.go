@@ -10,6 +10,7 @@ import (
 	"path/filepath"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"reasonix/internal/filelock"
@@ -18,6 +19,83 @@ import (
 
 // 会话文件锁域（tl1633 自 save.go 纯移动拆出）：跨进程文件锁、
 // 进程内 save-path 互斥、meta 锁与 save-path 锁 key 规范化漏斗。
+
+// sessionSaveHoldRecord is one completed hold of the save-path mutex: who
+// held it and for how long. The next waiter that finally acquires the lock
+// reads the record to attribute the wait it just paid (tl2132 acceptance:
+// every "save-path lock waited" line answers "who held, for how long" —
+// until then the holder never appeared in the log and lock storms could not
+// name their writer).
+type sessionSaveHoldRecord struct {
+	holder string
+	held   time.Duration
+}
+
+// sessionSaveLockEntry is the per-path save-path mutex plus hold attribution.
+// holderName/holdStart identify the current holder (stored under the mutex on
+// acquire); lastHold carries the most recent completed hold.
+type sessionSaveLockEntry struct {
+	mu         sync.Mutex
+	holderName atomic.Value // string
+	holdStart  atomic.Value // time.Time
+	lastHold   atomic.Value // sessionSaveHoldRecord
+}
+
+// tryLockNamed acquires the entry mutex and records the holder identity.
+// holder=="" is the lock-free probe form: no attribution is recorded, so a
+// speculative probe can never masquerade as a hold.
+func (e *sessionSaveLockEntry) tryLockNamed(holder string) (func(), bool) {
+	if !e.mu.TryLock() {
+		return nil, false
+	}
+	if holder == "" {
+		return e.mu.Unlock, true
+	}
+	e.holderName.Store(holder)
+	e.holdStart.Store(time.Now())
+	return func() {
+		if start, ok := e.holdStart.Load().(time.Time); ok && !start.IsZero() {
+			e.lastHold.Store(sessionSaveHoldRecord{holder: holder, held: time.Since(start)})
+		}
+		e.mu.Unlock()
+	}, true
+}
+
+// lastCompletedHold reports the most recent completed hold, if any.
+func (e *sessionSaveLockEntry) lastCompletedHold() (sessionSaveHoldRecord, bool) {
+	rec, ok := e.lastHold.Load().(sessionSaveHoldRecord)
+	return rec, ok && rec.holder != ""
+}
+
+// currentHold reports the hold in progress, if any (caller holds no lock —
+// atomic.Value loads are race-free).
+func (e *sessionSaveLockEntry) currentHold() (string, time.Duration, bool) {
+	name, _ := e.holderName.Load().(string)
+	if name == "" {
+		return "", 0, false
+	}
+	start, ok := e.holdStart.Load().(time.Time)
+	if !ok || start.IsZero() {
+		return "", 0, false
+	}
+	return name, time.Since(start), true
+}
+
+// sessionSaveLockLastHoldForTest reports the most recent completed save-path
+// hold for path. Tests only — production code reads attribution through the
+// wait log lines.
+func sessionSaveLockLastHoldForTest(path string) (string, time.Duration, bool) {
+	key := canonicalSessionSavePath(path)
+	v, ok := sessionSaveLocks.Load(key)
+	if !ok {
+		return "", 0, false
+	}
+	rec, ok := v.(*sessionSaveLockEntry).lastCompletedHold()
+	if !ok {
+		return "", 0, false
+	}
+	return rec.holder, rec.held, true
+}
 
 var (
 	sessionSaveLocks sync.Map
@@ -75,8 +153,10 @@ var (
 // with the save path on purpose: it sits above every healthy-but-slow
 // critical section observed in the field, so brief contention waits and only
 // a genuinely wedged holder fails.
-func lockSessionSavePath(path string) (func(), error) {
-	return lockSessionSavePathWithin(path, sessionSavePathLockWait)
+// holder names the caller (tl2132): save / load:full / projection / … — it
+// rides the wait log line as held_by so a lock storm names its holders.
+func lockSessionSavePath(path, holder string) (func(), error) {
+	return lockSessionSavePathWithin(path, sessionSavePathLockWait, holder)
 }
 
 // sessionSaveLockWarnWait is the queueing time above which the save-path lock is worth a
@@ -84,31 +164,31 @@ func lockSessionSavePath(path string) (func(), error) {
 const sessionSaveLockWarnWait = 250 * time.Millisecond
 
 // tryLockSessionSavePath lets low-priority maintenance yield immediately to a
-// foreground save. The returned unlock is non-nil only when acquired.
-func tryLockSessionSavePath(path string) (func(), bool) {
+// foreground save. The returned unlock is non-nil only when acquired. holder
+// names the caller for hold attribution (tl2132), same contract as
+// lockSessionSavePath.
+func tryLockSessionSavePath(path, holder string) (func(), bool) {
 	key := canonicalSessionSavePath(path)
-	v, _ := sessionSaveLocks.LoadOrStore(key, &sync.Mutex{})
-	mu := v.(*sync.Mutex)
-	if !mu.TryLock() {
-		return nil, false
-	}
-	return mu.Unlock, true
+	v, _ := sessionSaveLocks.LoadOrStore(key, &sessionSaveLockEntry{})
+	entry := v.(*sessionSaveLockEntry)
+	return entry.tryLockNamed(holder)
 }
 
 // savePathLockFree is an advisory, never-blocking probe of the in-process
 // save-path mutex: true means a save starting right now would not queue
 // behind anyone. The lock can change hands before a later try-lock, so this
 // must only be used to skip speculative work, never as authorization to
-// write.
+// write. The probe records no hold attribution (holder "") — a speculative
+// probe is not a hold.
 func savePathLockFree(path string) bool {
 	key := canonicalSessionSavePath(path)
 	v, ok := sessionSaveLocks.Load(key)
 	if !ok {
 		return true
 	}
-	mu := v.(*sync.Mutex)
-	if mu.TryLock() {
-		mu.Unlock()
+	entry := v.(*sessionSaveLockEntry)
+	if entry.mu.TryLock() {
+		entry.mu.Unlock()
 		return true
 	}
 	return false
@@ -119,14 +199,22 @@ func savePathLockFree(path string) bool {
 // save-path contention (the mutex itself is deliberately unexported). It keeps
 // a plain blocking Lock — a test deliberately holding the lock past the
 // production budget is exactly the wedged-holder scenario 946 bounds on the
-// real code paths. Tests only — production code must use lockSessionSavePath /
-// tryLockSessionSavePath.
+// real code paths. The hold is attributed to the name "test" (tl2132) so
+// contention tests can assert the attribution plumbing end to end. Tests
+// only — production code must use lockSessionSavePath / tryLockSessionSavePath.
 func HoldSessionSavePathForTest(path string) func() {
 	key := canonicalSessionSavePath(path)
-	v, _ := sessionSaveLocks.LoadOrStore(key, &sync.Mutex{})
-	mu := v.(*sync.Mutex)
-	mu.Lock()
-	return mu.Unlock
+	v, _ := sessionSaveLocks.LoadOrStore(key, &sessionSaveLockEntry{})
+	entry := v.(*sessionSaveLockEntry)
+	entry.mu.Lock()
+	entry.holderName.Store("test")
+	entry.holdStart.Store(time.Now())
+	return func() {
+		if start, ok := entry.holdStart.Load().(time.Time); ok && !start.IsZero() {
+			entry.lastHold.Store(sessionSaveHoldRecord{holder: "test", held: time.Since(start)})
+		}
+		entry.mu.Unlock()
+	}
 }
 
 // lockSessionFile waits briefly for the cross-process compatibility save lock.

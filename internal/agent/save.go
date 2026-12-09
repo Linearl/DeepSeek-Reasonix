@@ -9,7 +9,6 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
-	"sync"
 	"time"
 	"unicode/utf8"
 
@@ -297,7 +296,7 @@ func (s *Session) RewriteAndSaveCompact(path string, reason string, fold func(co
 		return fmt.Errorf("create session dir: %w", err)
 	}
 	lockWaitStart := time.Now()
-	unlock, lockErr := lockSessionSavePathWithin(path, sessionSavePathLockWait)
+	unlock, lockErr := lockSessionSavePathWithin(path, sessionSavePathLockWait, "save:rewrite-compact")
 	if lockErr != nil {
 		return lockErr
 	}
@@ -334,7 +333,7 @@ func (s *Session) withSessionSaveLocks(path string, fn func() error) error {
 		return fmt.Errorf("create session dir: %w", err)
 	}
 	lockWaitStart := time.Now()
-	unlock, lockErr := lockSessionSavePathWithin(path, sessionSavePathLockWait)
+	unlock, lockErr := lockSessionSavePathWithin(path, sessionSavePathLockWait, "save")
 	if lockErr != nil {
 		return lockErr
 	}
@@ -357,28 +356,46 @@ func (s *Session) withSessionSaveLocks(path string, fn func() error) error {
 // budget-out error carries the canonical key, the wait actually paid and the
 // budget itself, so a timed-out caller can name the wedged session in its
 // user-facing error and the log line points at the same facts.
-func lockSessionSavePathWithin(path string, budget time.Duration) (func(), error) {
+// holder names the calling path (tl2132): every wait≥warn line carries it as
+// held_by together with the previous holder's hold duration (the completed
+// hold this wait queued behind), and a budget-out line names the still-holding
+// holder and its hold-so-far — a lock storm answers "who held" from one grep.
+func lockSessionSavePathWithin(path string, budget time.Duration, holder string) (func(), error) {
 	key := canonicalSessionSavePath(path)
-	v, _ := sessionSaveLocks.LoadOrStore(key, &sync.Mutex{})
-	mu := v.(*sync.Mutex)
+	v, _ := sessionSaveLocks.LoadOrStore(key, &sessionSaveLockEntry{})
+	entry := v.(*sessionSaveLockEntry)
 	waitStart := time.Now()
 	deadline := waitStart.Add(budget)
 	for {
-		if mu.TryLock() {
+		if unlock, ok := entry.tryLockNamed(holder); ok {
 			waited := time.Since(waitStart)
 			if waited >= sessionSaveLockWarnWait {
-				slog.Warn("session: save-path lock waited", "path", key, "wait_ms", waited.Milliseconds())
+				attrs := []any{"path", key, "wait_ms", waited.Milliseconds(), "holder", holder}
+				// tl2132: name the hold this wait queued behind. The record is
+				// written under the mutex by the previous holder's unlock, and
+				// we now hold the mutex ourselves, so the read is stable.
+				// held_by may equal holder (a chained same-path writer is still
+				// the true answer — the tl2132 projection chain shape).
+				if rec, ok := entry.lastCompletedHold(); ok {
+					attrs = append(attrs, "held_by", rec.holder, "held_ms", rec.held.Milliseconds())
+				}
+				slog.Warn("session: save-path lock waited", attrs...)
 				// tl1977 steer②: the boot summary carries the previous run's
 				// aggregate wait count; the write is throttled inside the
 				// sink so a lock storm cannot become a write storm.
 				iostate.NoteLockWait(waited)
 			}
-			return mu.Unlock, nil
+			return unlock, nil
 		}
 		remaining := time.Until(deadline)
 		if remaining <= 0 {
 			waited := time.Since(waitStart)
-			slog.Warn("session: save-path lock wait exceeded budget; caller declines", "path", key, "wait_ms", waited.Milliseconds(), "budget_ms", budget.Milliseconds())
+			attrs := []any{"path", key, "wait_ms", waited.Milliseconds(), "budget_ms", budget.Milliseconds(), "holder", holder}
+			// tl2132: the lock is still held — the current hold IS the wedge.
+			if name, held, ok := entry.currentHold(); ok {
+				attrs = append(attrs, "held_by", name, "held_ms", held.Milliseconds())
+			}
+			slog.Warn("session: save-path lock wait exceeded budget; caller declines", attrs...)
 			// tl1977 steer②: a budget-exceeded wait is the worst kind — count
 			// it too, same aggregate.
 			iostate.NoteLockWait(waited)
@@ -405,7 +422,7 @@ func (s *Session) tryWithSessionSaveLocks(path string, fn func() error) (attempt
 	if strings.TrimSpace(path) == "" {
 		return false, fmt.Errorf("empty session path")
 	}
-	unlockPath, ok := tryLockSessionSavePath(path)
+	unlockPath, ok := tryLockSessionSavePath(path, "save:try")
 	if !ok {
 		return false, nil
 	}
@@ -955,7 +972,7 @@ func (s *Session) saveRecoveryBranch(opts RecoveryBranchOptions, shutdown bool) 
 	digestText := digestString(digest)
 
 	if !shutdown {
-		unlockOriginal, lockErr := lockSessionSavePath(originalPath)
+		unlockOriginal, lockErr := lockSessionSavePath(originalPath, "recovery")
 		if lockErr != nil {
 			return RecoveryBranchInfo{}, fmt.Errorf("lock original session path: %w", lockErr)
 		}

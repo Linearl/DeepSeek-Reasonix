@@ -195,12 +195,12 @@ func PromoteRecoveryBranchToMain(recoveryPath, mainPath string, opts ...Promotio
 			opt(&resolved)
 		}
 	}
-	unlockMain, ok := tryLockSessionSavePath(mainPath)
+	unlockMain, ok := tryLockSessionSavePath(mainPath, "recovery:try")
 	if !ok {
 		return "", fmt.Errorf("main save path busy: %w", ErrSessionFileLockHeld)
 	}
 	defer unlockMain()
-	unlockRecovery, ok := tryLockSessionSavePath(recoveryPath)
+	unlockRecovery, ok := tryLockSessionSavePath(recoveryPath, "recovery:try")
 	if !ok {
 		return "", fmt.Errorf("recovery save path busy: %w", ErrSessionFileLockHeld)
 	}

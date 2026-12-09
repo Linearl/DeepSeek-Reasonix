@@ -149,7 +149,7 @@ func TestTL1474MetadataOnlySkipsPreferredProofUnderSavePathLock(t *testing.T) {
 		t.Fatalf("UpdateSessionMeta: %v", err)
 	}
 
-	unlock, ok := tryLockSessionSavePath(path)
+	unlock, ok := tryLockSessionSavePath(path, "test:probe")
 	if !ok {
 		t.Fatalf("could not take the save-path lock for the pin")
 	}
@@ -202,7 +202,7 @@ func TestTL1474ProvingReadReallyLoadsUnderPreference(t *testing.T) {
 		t.Fatalf("SaveBranchMeta: %v", err)
 	}
 
-	unlock, ok := tryLockSessionSavePath(path)
+	unlock, ok := tryLockSessionSavePath(path, "test:probe")
 	if !ok {
 		t.Fatalf("could not take the save-path lock for the pin")
 	}
