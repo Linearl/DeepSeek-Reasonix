@@ -1763,6 +1763,41 @@ textarea {
   font-family: inherit;
 }
 
+/* tl2140: 原生元素分组基础皮肤——兜底层，量级=设计语言对齐非重绘。
+   现状全量核对（20261209 审计+剥注释重扫）：已类实例（31 details / 6 checkbox /
+   13 table / 21 select）全部有类级或作用域规则且特异性更高，本组仅补缺——
+   无类裸元素（4 details / 59 checkbox / 未来新增 select 等）从浏览器默认
+   转为 token 化面板观感；summary cursor 是全量 affordance（Chromium 默认
+   cursor 对折叠头不可感知）。禁在此处加 padding/height/font-size 类布局
+   属性——零布局漂移是本层的验收硬约束。 */
+select {
+  background: var(--bg-elev);
+  color: var(--fg);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  cursor: pointer;
+}
+summary {
+  cursor: pointer;
+}
+details:not([class]) {
+  box-sizing: border-box;
+  border: 1px solid var(--border-soft);
+  border-radius: var(--radius-sm);
+}
+input[type="checkbox"] {
+  accent-color: var(--accent);
+}
+input[type="checkbox"]:not([class]) {
+  cursor: pointer;
+}
+table {
+  border-collapse: collapse;
+}
+th {
+  text-align: left;
+}
+
 /* Independent typography regions. Missing custom properties deliberately fall
 /* Independent typography regions. Missing custom properties deliberately fall
    back to the global appearance settings, preserving existing installations. */
@@ -11062,6 +11097,17 @@ body > .mermaid-diagram--fullscreen {
   --wails-draggable: no-drag;
   position: fixed;
   z-index: var(--z-popover);
+  /* tl2140: 弹层通用底子——圆角/边框/分层阴影默认皮肤，未自带皮肤的消费方
+     （含未来新增）不再裸奔。级联安全：本块位于文件前部，已有皮肤的消费方
+     类规则（.capsule-panel 等）在后同特异性覆盖、:root 前缀者更高特异性
+     覆盖，覆盖关系与引入前一致；background 声明被后部 operational-surfaces
+     共享规则（--overlay-surface-bg）接手，行为不变。 */
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-md);
+  box-shadow:
+    0 2px 6px color-mix(in srgb, var(--shadow-color) 12%, transparent),
+    0 14px 34px color-mix(in srgb, var(--shadow-color) 24%, transparent);
 }
 
 .anchored-popover[data-ready="true"][data-state="open"] {
