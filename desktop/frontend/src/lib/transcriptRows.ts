@@ -584,7 +584,7 @@ type TranscriptRowContent =
   | { kind: "tool-group"; key: string; items: ToolItem[]; groupKind: ToolGroupKind }
   | { kind: "phase"; key: string; item: PhaseItem }
   | { kind: "process-notice"; key: string; item: NoticeItem }
-  | { kind: "compaction"; key: string; item: CompactionItem }
+  | { kind: "compaction"; key: string; item: CompactionItem; /** tl2134: 所在折叠段仍有在飞工作（segment.hasRunningWork）——终局卡标题据此保持「压缩中」中间态。 */ segmentActive?: boolean }
   | { kind: "answer"; key: string; item: AssistantItem }
   | { kind: "notice"; key: string; item: NoticeItem }
   | { kind: "extension"; key: string; item: ExtensionItem }
@@ -807,6 +807,9 @@ function processBodyRows(
           kind: "compaction",
           key: `c:${it.id}`,
           item: it as CompactionItem,
+          // tl2134: 段级活跃态直传卡面——压缩后思考续流期间，终局卡标题保持
+          // 「压缩中」中间态，不抢报「上下文已压缩」。
+          segmentActive: segment.hasRunningWork,
           layoutVariant: (it as CompactionItem).pending ? "static" : "compaction-collapsed",
         });
         break;
