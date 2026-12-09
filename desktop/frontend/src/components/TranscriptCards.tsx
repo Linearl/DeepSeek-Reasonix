@@ -658,7 +658,7 @@ function CompactionSegmentsCard({ segments }: { segments: NonNullable<Compaction
   );
 }
 
-export function CompactionCard({ item, onFoldRefClick }: { item: CompactionItem; /** tl2023: #n 源位置点击回调（Transcript 层滚动接线）；缺省 = 纯文本展示（预览面/旧调用点零变化）。 */ onFoldRefClick?: (item: CompactionItem) => void }) {
+export function CompactionCard({ item, onFoldRefClick, segmentActive }: { item: CompactionItem; /** tl2023: #n 源位置点击回调（Transcript 层滚动接线）；缺省 = 纯文本展示（预览面/旧调用点零变化）。 */ onFoldRefClick?: (item: CompactionItem) => void; /** tl2134: 所在折叠段仍有在飞工作（压缩后思考续流/投影未切）。缺省 false——既有调用点/水合卡卡面逐字节不变。 */ segmentActive?: boolean }) {
   const t = useT();
   const [open, setOpen] = useState(false);
   const beginUserResize = useTranscriptUserResizeIntent();
@@ -734,7 +734,12 @@ export function CompactionCard({ item, onFoldRefClick }: { item: CompactionItem;
   const head = (
     <button type="button" className="compaction__head" onClick={() => { beginUserResize(); setOpen((v) => !v); }} aria-expanded={open}>
       <ProcessCompactIcon size={12} />
-      <span>{t("compaction.title")}</span>
+      {/* tl2134: the terminal copy only once the episode has settled — while
+          the segment still streams (post-compaction thinking in flight), the
+          head keeps the intermediate「压缩中」title. Undefined segmentActive
+          (preview surfaces / hydrated cards / old callers) keeps the
+          historical byte-identical face. */}
+      <span>{segmentActive ? t("context.windowStatusCompacting") : t("compaction.title")}</span>
       {/* 任务 1021: the terminal card names the session's total pass count when
           more than one round ran, so「已压缩」reads as the SESSION's result. */}
       <span className="compaction__meta">{t("compaction.messages", { n: item.messages })}{(item.pass ?? 0) > 1 ? ` · ${t("compaction.rounds", { n: item.pass ?? 0 })}` : ""}{item.trigger ? ` · ${item.trigger}` : ""}</span>

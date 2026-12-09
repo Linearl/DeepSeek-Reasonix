@@ -133,7 +133,7 @@ export function useTranscriptRowRenderer({
       // nudge 等英文长段）折叠为一行紧凑条，不再全宽铺开。work-process fold 内
       // 同口径。
       case "process-notice": return <div className="turn-collapse__body">{isHostProtocolNoticeText(row.item.text) ? <HostProtocolNoticeCard item={row.item} /> : <NoticeCard item={row.item} />}</div>;
-      case "compaction": return <div className="turn-collapse__body"><CompactionCard item={row.item} onFoldRefClick={onFoldRefClick} /></div>;
+      case "compaction": return <div className="turn-collapse__body"><CompactionCard item={row.item} onFoldRefClick={onFoldRefClick} segmentActive={row.segmentActive} /></div>;
       case "answer": return <LiveAssistantMessage
         item={assistantAnswerOnly(row.item)}
         explicitFold={reasoningFoldIntent(row.item.id)}

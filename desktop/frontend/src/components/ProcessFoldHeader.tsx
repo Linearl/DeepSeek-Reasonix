@@ -51,7 +51,11 @@ export function ProcessFoldHeader({
   // pending, "context compacted" only once it has finished. Hide the
   // duration/counts that would otherwise imply timing for work that is really
   // async summarization.
-  const compactionItem = displayItems.find((it): it is CompactionItem => it.kind === "compaction");
+  // tl2134: the header must read the segment's STATE-DRIVING card — the LAST
+  // compaction item. A resolved pass kept as trace (tl1648) must not mask a
+  // later pending pass in the same fold, or the header claims「已压缩」while
+  // a Started is still in flight.
+  const compactionItem = [...displayItems].reverse().find((it): it is CompactionItem => it.kind === "compaction");
   const hasCompaction = compactionItem !== undefined;
   const hasRunningWork = segment.hasRunningWork;
   // 任务 973: a pending compaction also keeps the tick alive — segment
@@ -83,7 +87,13 @@ export function ProcessFoldHeader({
         ? (compactionItem.attempt ?? 0) > 0
           ? t("compaction.failedAttempt", { n: compactionItem.attempt ?? 0 })
           : t("compaction.failed")
-        : t("compaction.title") + ((compactionItem.pass ?? 0) > 1 ? ` · ${t("compaction.rounds", { n: compactionItem.pass ?? 0 })}` : "")
+        // tl2134: the terminal copy only once the episode has settled — a
+        // resolved card whose segment still streams (post-compaction thinking
+        // in flight, projection not yet switched) keeps the intermediate
+        // 「压缩中」title instead of prematurely claiming「上下文已压缩」.
+        // pass>1 keeps the rounds suffix in both states (任务 1021).
+        : (hasRunningWork ? t("context.windowStatusCompacting") : t("compaction.title"))
+          + ((compactionItem.pass ?? 0) > 1 ? ` · ${t("compaction.rounds", { n: compactionItem.pass ?? 0 })}` : "")
     : undefined;
   const baseLabel = compactionBaseLabel ?? workStatusLabel(effectiveDurationMs, hasRunningWork, t);
   // 任务 556/973: live "40s · 12.3k tokens · 45 tokens/s" readout while the
